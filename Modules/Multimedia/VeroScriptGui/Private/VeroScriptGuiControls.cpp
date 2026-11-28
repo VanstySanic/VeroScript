@@ -302,6 +302,7 @@ namespace VeroScript::Gui
 			Error = "gui.invalid_text_selection";
 			return false;
 		}
+		Owner->RequestFrame();
 		return Owner->Backend->SetTextSelection(Identity, Start, End, Error);
 	}
 
@@ -513,6 +514,7 @@ namespace VeroScript::Gui
 		bRefreshingTextServices = true;
 		try
 		{
+			RequestFrame();
 			return Backend->FocusTextControl(Id, Services, Error);
 		}
 		catch (const std::exception &Exception)

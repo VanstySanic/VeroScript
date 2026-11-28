@@ -47,7 +47,12 @@
   "debug.attach.program": "要在宿主中新建会话加载的已保存 .vs 入口文件。两侧必须存在相同绝对路径；相对路径以所属工作区或源文件目录为基准。",
   "command.attachToDomain": "附加到运行域",
   "debug.domain.label": "VeroScript: 附加到运行域",
-  "debug.attachMode": "program 在宿主中加载已保存的脚本（默认）。domain 连接宿主预备的持久运行域，不允许 program 或运行覆盖参数；宿主必须声明支持运行域附加。",
+  "debug.attachMode": "program 可加载已保存的脚本。与 ownerId 和 programId 一起使用时选择宿主预备的程序。domain 用于在线附加运行域。",
   "debug.domainId": "期望的宿主运行域 ID，仅用于 domain 模式。为空或省略时使用此端点提供的运行域。",
-  "setting.bracesOnNewLine": "在空声明块或控制块中按 Enter 时，将左大括号移到单独一行。沿用编辑器缩进，无需 Runtime。"
+  "setting.bracesOnNewLine": "在空声明块或控制块中按 Enter 时，将左大括号移到单独一行。沿用编辑器缩进，无需 Runtime。",
+  "debug.prepared.launch": "VeroScript: 启动预备程序",
+  "debug.prepared.attach": "VeroScript: 附加到预备程序",
+  "debug.launchMode": "启动 TCP DAP 宿主已准备的程序。",
+  "debug.prepared.ownerId": "预备 DAP 端点提供的宿主所有者 ID，须精确匹配。",
+  "debug.prepared.programId": "预备 DAP 端点提供的程序 ID，须精确匹配。"
 }

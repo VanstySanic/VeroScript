@@ -6,7 +6,7 @@
 
 安裝記錄中的可選 `fileAssociations` 保存選項、所有者身分、值及所建立的機碼；缺失欄位表示無關聯記錄。套用前記錄交易意圖，套用時重新檢查舊值和所有者標記，回復按逆序進行。修復／更新不能重新接管後續使用者修改，tombstone 保留失去所有權的狀態。僅清理所擁有的空機碼，保留其他應用程式和並行值。
 
-bundle Tool 的 `install` 接受無值旗標 `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults`，最後一個至少要求前兩個中的一個。這些是 Tool 參數，不是圖形安裝器參數。App 負責可選精靈頁和 `App/Resources/Localization/<locale>/associations.json`；六語言保持鍵與預留位置一致，設定開啟失敗與安裝成功分別報告。
+bundle Tool 的 `install` 接受無值旗標 `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults`，最後一個至少要求前兩個中的一個。這些是 Tool 參數，不是圖形安裝器參數。App 負責可選精靈頁和 `App/Resources/Localization/<locale>/associations.json`；各登記語言保持鍵與預留位置一致，設定開啟失敗與安裝成功分別報告。
 
 允許執行時，透過隔離的登記配接器／登錄區 hive 覆蓋能力缺失、取消 Runtime、既有所有者、使用者修改、修復／更新、部分套用、復原和解除安裝，再單獨驗證真實 Windows shell。靜態文件驗證不代表登錄副作用、圖示重新整理或預設應用程式 UI 已通過驗收。
 

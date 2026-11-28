@@ -2,7 +2,7 @@
 
 [可替換 VM 後端](vm-backends.md)
 
-位元組碼採用固定標識 `VSBC`，格式版本跟隨產品版本，目前均為 `0.1.1`。舊開發建置的產物須重新產生。
+位元組碼採用固定標識 `VSBC`，格式版本跟隨產品版本，目前均為 `0.2.1`。舊開發建置的產物須重新產生。
 
 核心擁有語言實現，是原生介面卡的依賴根。其公共範圍包括 lexer、parser、AST、preprocessor、compiler、bytecode、VM、程式碼生成、JIT、模組載入、包、除錯、宿主繫結、反射、序列化、併發、變更機制與區域設定選擇。
 
@@ -11,6 +11,8 @@
 實現會解析原始檔、覆蓋層、匯入和包輸入；在保留源位置的同時進行 token 化與預處理；解析公共 AST；完成語義分析和型別/泛型/可見性檢查；發射位元組碼和除錯後設資料；連結模組/包資訊；最後經由 VM 或選定的 JIT 策略執行。
 
 每個階段都會返回結構化診斷。消費者不得從流訊息或部分填充的位元組碼物件推斷操作成功。
+
+`VeroScriptCompile::InspectFile` 和 `InspectSource` 使用與編譯相同的載入與準備流程。預設的 `Declarations` 模式完成宣告繫結、編譯處理器與必要的常數求值後即停止。`GetDeclarations()` 提供準備好的宣告。`FullCompile` 用同一份準備結果繼續檢查函式本體並產生位元組碼。兩種模式都會傳回診斷、載入的模組路徑與前置處理行號對應。`bTrackInputSnapshot` 記錄讀取的實體檔案與匯入候選。重用結果前先比對建置計畫及編譯選項，再以 `InputSnapshot->AreInputsCurrent()` 確認輸入。
 
 ## 模組圖與載入器輸入
 
@@ -50,11 +52,11 @@ Core 負責程式、值、邏輯框架、語言操作、執行控制與排程；
 
 請參閱[預處理器 — 公開巨集](../../User/zh-TW/language-basics/preprocessor.md#exported-macro-contract)。
 
-VSBC 0.1.1 也在尾部保存經過驗證的公開巨集表；原始碼快取與 `.vslib` 保留此表，`.vsapp` 寫入空表。舊二進位套件與位元組碼快取都需重新產生。模組預處理於最終輸出的匯入路徑暫停，待目標介面準備完成後繼續；模組準備使用有界的堆積栈。
+VSBC 0.2.1 也在尾部保存經過驗證的公開巨集表；原始碼快取與 `.vslib` 保留此表，`.vsapp` 寫入空表。舊二進位套件與位元組碼快取都需重新產生。模組預處理於最終輸出的匯入路徑暫停，待目標介面準備完成後繼續；模組準備使用有界的堆積栈。
 
 ## 編譯期註記處理
 
-凍結後的原生處理器登錄表透過 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等同於 `@Name()`，保留有序標記、具名純量參數及巢狀群組；未知註記仍為中繼資料。單一宣告階段先繫結使用者補定義，再產生方法本文及輔助方法，之後沿用一般檢查、虛擬方法派送及泛型代入。跨檔案定義須載入宣告與實作模組。套件保留產生成員及開放範本，取用時不需要生產者處理器。Tooling 公開唯讀 `GeneratedDocuments`，嵌入工具負責顯示虛擬文件；獨立工具不會自動載入原生處理器，由宿主登錄。C# / Python 透過 Interop 接入原生服務控制代碼。VSBC 0.1.1 儲存結構化註記及產生操作，舊快取及二進位套件須重新產生。原生範例位於 `VeroScript/Resources/Examples/AnnotationProcessing`。
+凍結後的原生處理器登錄表透過 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等同於 `@Name()`，保留有序標記、具名純量參數及巢狀群組；未知註記仍為中繼資料。單一宣告階段先繫結使用者補定義，再產生方法本文及輔助方法，之後沿用一般檢查、虛擬方法派送及泛型代入。跨檔案定義須載入宣告與實作模組。套件保留產生成員及開放範本，取用時不需要生產者處理器。Tooling 公開唯讀 `GeneratedDocuments`，嵌入工具負責顯示虛擬文件；獨立工具不會自動載入原生處理器，由宿主登錄。C# / Python 透過 Interop 接入原生服務控制代碼。VSBC 0.2.1 儲存結構化註記及產生操作，舊快取及二進位套件須重新產生。原生範例位於 `VeroScript/Resources/Examples/AnnotationProcessing`。
 
 CLI 回歸涵蓋兩個庫各自編譯屬性實例化，以及移除偵錯資訊後的應用套件執行。
 
@@ -68,7 +70,7 @@ CLI 回歸涵蓋兩個庫各自編譯屬性實例化，以及移除偵錯資訊�
 
 `ModuleMeta::EnumerateTemplateDeclarations` 返回擁有自身資料的快照，不執行主體。函式和型別的 `TemplateInstance` 區分自有及外層引數。型別使用規範名稱；值使用精確 `@value:` 編碼，移除前綴後交由 `DecodeTemplateArgument`，不經 double。快照與返回物件同壽命；處理器視圖僅於回呼期間有效。
 
-原生 `TemplateParameters` 與腳本 `declaration_info.template_parameters` 保留一致的種類、預設項及外層標識。編譯庫保留一般匯出型別的開放方法及必要私有依賴；載入閉合應用不執行處理器。內部配置／建置身分會更新，產品及 VSBC 版本維持 0.1.1。消費 AST 的模組須統一重建；獨立原始碼匯出器於輸出前拒絕未支援樣板，Core AOT 使用已選具體實例。
+原生 `TemplateParameters` 與腳本 `declaration_info.template_parameters` 保留一致的種類、預設項及外層標識。編譯庫保留一般匯出型別的開放方法及必要私有依賴；載入閉合應用不執行處理器。內部配置與建置識別會隨契約更新。使用 AST 的模組須採用同一 Core 建置的標頭與程式庫重新建置。獨立原始碼匯出器於輸出前拒絕未支援樣板，Core AOT 使用已選具體實例。
 
 `VeroScriptTemplateQuery.h` 的 `FTemplateCallTypeQuery` 為已準備的唯讀程式提供簽章查詢，重用核心推導、預設項及多載選擇；不編譯主體、不執行處理器或宿主呼叫。呼叫端負責可見性與存取篩選。回傳字串採查詢用型別拼寫，不能作為顯示文字或序列化身分；程式與繫結目錄須長於查詢執行個體，每個執行個體只供單一分析執行緒使用，取消遵循既有契約。
 

@@ -1,5 +1,9 @@
 # 脚本编译扩展
 
+## 声明查询
+
+`context.declarations(target, module, owner)` 按目标、模块 ID 和 owner ID 筛选声明，保留原有顺序。模块或 owner 为空时，对应条件不限。`context.has_top_level_function("::Example::run")` 在当前模块查询顶层函数。替换类型后，同一阶段可以沿用它的 owner ID 追加该阶段允许的声明。
+
 <a id="source-extension-activation"></a>
 
 使用宿主或应用提供的扩展，可在普通检查前处理注解或生成声明。在入口文件开头、可选注释和已有编译器导入之后，用 import compiler 激活源码扩展；普通 import 不执行扩展注册。

@@ -95,6 +95,16 @@ namespace VeroScript::Gui
 		}
 	};
 
+	/** Optional owner-thread query for backends and frame services. A backend
+	 * keeps work pending through timers, unfinished rendering/presentation and
+	 * resource changes. Implementations must query without invoking frame work. */
+	class IFrameActivity
+	{
+	public:
+		virtual ~IFrameActivity() = default;
+		virtual bool HasPendingFrameWork() const noexcept = 0;
+	};
+
 	struct FBackendOptions
 	{
 		std::shared_ptr<Graphics::IDevice> Device;

@@ -363,6 +363,12 @@ A host can provide a resolved module environment and compilation processors. The
 
 When `capabilities.experimental.veroscriptModuleEnvironment` advertises `moduleSourceMethod`, a supporting client can use that method (`veroscript/moduleSource`) to open returned `veroscript-module:` locations as read-only source. These are snapshots, not editable workspace files. Navigate again after the server restarts or its compile fingerprint changes. A missing or inaccessible module returns `null`. Ordinary disk sources continue to use file URIs.
 
+<a id="rename-line-endings"></a>
+
+## Line endings for rename
+
+Both `textDocument/prepareRename` and `textDocument/rename` reject a bare CR. If a document affected by the rename contains one, the server returns no edits. Convert the affected documents to LF or CRLF and retry.
+
 <!-- docs-navigation -->
 
 ---

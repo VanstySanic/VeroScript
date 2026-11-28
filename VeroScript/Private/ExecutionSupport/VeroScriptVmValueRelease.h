@@ -7,6 +7,51 @@
 
 namespace VeroScript::VmDetail
 {
+	template <typename TTable>
+	void DetachScriptKeyValues(TTable& Table, std::vector<FValue>& Values)
+	{
+		constexpr bool bSet = std::is_same_v<typename TTable::value_type, FObjectHandle>;
+		Values.reserve(Values.size() + Table.size() * (bSet ? 1u : 2u));
+		while (!Table.empty())
+		{
+			auto Entry = Table.extract(Table.begin());
+			if constexpr (bSet)
+			{
+				Values.emplace_back(std::move(Entry.value()));
+			}
+			else
+			{
+				Values.emplace_back(std::move(Entry.key()));
+				Values.emplace_back(std::move(Entry.mapped()));
+			}
+		}
+	}
+
+	template <typename TTable, typename TRelease>
+	bool DrainScriptKeyValues(TTable& Table, TRelease&& Release,
+	    std::vector<FObjectHandle>* Order = nullptr)
+	{
+		std::vector<FValue> Detached;
+		bool bReleased = true;
+		while (!Table.empty())
+		{
+			// A destructor may reenter the container. Publish its empty state
+			// before dispatching a destructor and drain any resulting entries.
+			DetachScriptKeyValues(Table, Detached);
+			if (Order)
+			{
+				Order->clear();
+			}
+			bReleased = Release(Detached) && bReleased;
+		}
+		return bReleased;
+	}
+
+	inline bool SetOwnsScriptKeys(const FSetHandle& Set) noexcept
+	{
+		return Set && Set->ObjectElements && !Set->ObjectElements->empty();
+	}
+
 	inline bool IsTrivialLifetimeValue(const FValue& Value)
 	{
 		if (std::holds_alternative<std::int32_t>(Value) || Runtime::IsNumericValue(Value)

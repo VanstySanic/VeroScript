@@ -68,6 +68,14 @@
 
 `GetLastJitStats()` 的 `NativeLeafExecutions`、`NativeCfgExecutions`、`BridgeExecutions`、`LinearExecutions` 和 `VmTrampolineExecutions` 统计实际进入的执行路径。编译次数不代表执行次数；scalar／direct-call 和 typed-loop 计数可能是一次函数调用内的嵌套事件，不能与函数入口计数相加。诊断的 inclusive 时间也不能跨函数直接求和。
 
+## 已准备重载的值所有权
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication` 在初始化候选期间暂停上一代的值根。`FPreparedReloadView` 向所属线程上的验证回调提供候选模块和全局值。临时原型在候选事务中求值继承的默认值，同时禁用调试回调及原生值根保留。重载结算前清理临时值时应保护仍活动的值根。回滚恢复旧代际仍持有的值根，提交则使旧代际值根失效并结算可迁移值根。在验证回调和访问回调期间保持重入保护。
+
+Application 的 `VeroScriptPreparedInspectionTests` 覆盖 VM 中的验证、借用值、嵌套读取、回滚和提交。启用 AsmJit 后端目标时，`.Jit` 变体也覆盖 Mixed 和 JIT。
+
 <!-- docs-navigation -->
 
 ---

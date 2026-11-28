@@ -20,6 +20,8 @@ callback result は ABI callback status contract 経由です。callback excepti
 
 `vs_interop_get_abi_version()` は ABI contract を返します。runtime semantic version、capability bit、package metadata、ABI version は別です。user-facing version prose に pre-release numeric marker を置かず ABI number を product version と扱いません。additive field/function は compatibility decision、layout/enum change は ABI review/consumer update が必要です。
 
+現行のソースからビルドしたデスクトップ向け Interop SDK では、リリース検証が `lib/cmake/VeroScriptInterop/` にある 2 つの CMake バージョンエクスポートを確認します。`VeroScriptInteropConfig.cmake` の `VeroScriptInterop_VERSION` と `VeroScriptInteropConfigVersion.cmake` の `PACKAGE_VERSION` は、リリースで選択した Interop 製品バージョンと一致する必要があります。
+
 ## ローカライズ
 
 locale function は canonical BCP 47 catalog directory を select/enumerate します。locale discovery は fixed language count を想定しません。catalog key、exported function name、status code、ABI value、diagnostic ID、version string は translate しません。

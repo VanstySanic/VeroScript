@@ -74,7 +74,8 @@ namespace VeroScript
 	}
 
 	bool VeroScriptCompiler::CompileOperatorArgument(FEmitter& Emitter,
-	    const FExpr& RawArgument, const std::string& ParamType, const FSourceLocation& Location)
+	    const FExpr& RawArgument, const std::string& ParamType, const FSourceLocation& Location,
+	    const bool bNativeBaseView)
 	{
 		const FExpr& Argument = UnwrapRefOperand(RawArgument);
 		const bool bReference = Runtime::IsReferenceTypeName(ParamType);
@@ -91,7 +92,11 @@ namespace VeroScript
 			if (!TryResolveExprTypeName(Argument, ArgumentType)) return false;
 			const std::string ArgCanonical = CanonicalTypeNameForCoercion(ArgumentType);
 			const std::string ParamCanonical = CanonicalTypeNameForCoercion(ValueType);
-			if ((ArgCanonical == ParamCanonical || (bConstReference && IsSubtypeOf(ArgCanonical, ParamCanonical))) && CanBindImplicitRefArgument(Argument, !bConstReference))
+			const bool bCompatible = ArgCanonical == ParamCanonical ||
+			    (bConstReference && IsSubtypeOf(ArgCanonical, ParamCanonical)) ||
+			    (bNativeBaseView && !bConstReference && RawArgument.Kind == EExprKind::Ref &&
+			        CanBorrowNativeStructBase(ArgCanonical, ParamCanonical));
+			if (bCompatible && CanBindImplicitRefArgument(Argument, !bConstReference))
 			{
 				return CompileRefArgument(Emitter, Argument, Location, !bConstReference);
 			}

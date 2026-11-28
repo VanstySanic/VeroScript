@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+
 file(GLOB _build_sources CONFIGURE_DEPENDS Private/*.cpp)
 add_library(VeroScriptBuild STATIC ${_build_sources})
 target_include_directories(VeroScriptBuild PUBLIC
@@ -15,7 +18,7 @@ include(CMakePackageConfigHelpers)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptBuildConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBuildConfig.cmake" INSTALL_DESTINATION lib/cmake/VeroScriptBuild)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBuildConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 install(TARGETS VeroScriptBuild EXPORT VeroScriptBuildTargets ARCHIVE DESTINATION lib COMPONENT VeroScriptBuild)
 install(EXPORT VeroScriptBuildTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptBuild COMPONENT VeroScriptBuild)
 install(DIRECTORY Public/ DESTINATION include/Build COMPONENT VeroScriptBuild)

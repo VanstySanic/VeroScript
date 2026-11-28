@@ -3,6 +3,9 @@
 
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptVm.h"
+#include "VeroScriptContainerOrigin.h"
+#include "VeroScriptCoroutineInternal.h"
+#include "VeroScriptNativeBindingCache.h"
 #include "VeroScriptVmJitDiagnostics.h"
 #include "VeroScriptVmScalarCalls.h"
 #include "VeroScriptModuleEnvironment.h"
@@ -61,11 +64,8 @@ namespace VeroScript
 			return false;
 		}
 		const FValue CallableKeep = Callable;
-		const std::vector<FValue> ArgumentKeep = NativeValueRoots && NativeValueRoots->HasLiveRoots()
-		    ? InOutArguments
-		    : std::vector<FValue>{};
 		FNativeValueScope CallableScope(*this, &CallableKeep, 1, OutReturn);
-		FNativeValueScope ArgumentScope(*this, ArgumentKeep.data(), ArgumentKeep.size(), OutReturn);
+		FNativeValueScope ArgumentScope(*this, InOutArguments.data(), InOutArguments.size(), OutReturn);
 		return InvokeActiveFunctionAt(
 		    Callable->FunctionIndex,
 		    Callable->CapturedThis,
@@ -106,10 +106,7 @@ namespace VeroScript
 			    : "script function not found: " + std::string(FunctionName);
 			return false;
 		}
-		const std::vector<FValue> ArgumentKeep = NativeValueRoots && NativeValueRoots->HasLiveRoots()
-		    ? InOutArguments
-		    : std::vector<FValue>{};
-		FNativeValueScope ArgumentScope(*this, ArgumentKeep.data(), ArgumentKeep.size(), OutReturn);
+		FNativeValueScope ArgumentScope(*this, InOutArguments.data(), InOutArguments.size(), OutReturn);
 		return InvokeActiveFunctionAt(
 		    FunctionIndex,
 		    {},
@@ -246,8 +243,10 @@ namespace VeroScript
 		bool bDisableNestedJit =
 		    bDemandGlobalInitializing || (!Frames.empty() && Frames.back().bDisableNestedJit) || !ActiveContainerCopyReads.empty();
 		const bool bOrdinaryConstructor = bConstructor && Function.SpecialMemberKind != ESpecialMemberKind::CopyConstructor;
+		const bool bRequiresResumableFrame = Coroutine && MaySuspend(FunctionIndex);
 		// ThisObject retains the receiver across backend callbacks and execution.
 		if (bAllowJit && !bDisableNestedJit && (BackendCache || AotProgram) &&
+		    !bRequiresResumableFrame &&
 		    (!(ThisObject && ThisObject->bConstructionIncomplete) || bOrdinaryConstructor))
 		{
 			bool bJitOk = false;
@@ -291,6 +290,32 @@ namespace VeroScript
 			}
 		}
 
+		if (JitPolicy.Diagnostics.MaxFunctions && RequestedExecutionBackend != EExecutionBackend::Vm)
+		{
+			if (Debugger)
+			{
+				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Debugger);
+			}
+			else if (bRequiresResumableFrame)
+			{
+				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::CoroutineSuspension);
+			}
+			else if (!bAllowJit && !Function.Captures.empty())
+			{
+				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Closure);
+			}
+			else if (bAllowJit && !bDisableNestedJit && !BackendCache
+			    && BackendStats.CacheCapacitySkips != 0)
+			{
+				// Preparation could not retain even the slot table. Report the
+				// reason without allocating a cache just to hold that decision.
+				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::ResourceBudget);
+			}
+			else if (!BackendCache && HasExecutionGovernance())
+			{
+				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Governance);
+			}
+		}
 		// Backend selection and its error protocol precede interpreter shortcuts.
 		FValue ScalarReturn;
 		if (!bConstructor && !bDemandGlobalInitializing && TryCallScalarExpression(FunctionIndex, Arguments, ArgumentCount, ThisObject, nullptr, ScalarReturn))
@@ -307,21 +332,6 @@ namespace VeroScript
 		Frame.Function = &Function;
 		Frame.JitRuntimeFrameIdentity = 0;
 		Frame.DiagnosticToken = JitPolicy.Diagnostics.MaxFunctions ? BeginFunctionDiagnostic(FunctionIndex, EJitExecutionKind::Vm) : 0;
-		if (JitPolicy.Diagnostics.MaxFunctions && RequestedExecutionBackend != EExecutionBackend::Vm)
-		{
-			if (Debugger)
-			{
-				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Debugger);
-			}
-			else if (!bAllowJit && !Function.Captures.empty())
-			{
-				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Closure);
-			}
-			else if (!BackendCache && HasExecutionGovernance())
-			{
-				RecordFunctionFallback(FunctionIndex, EJitFallbackReason::Governance);
-			}
-		}
 		Frame.InstructionPointer = 0;
 		// A prepared frame has not entered any protected region. Dispatch records
 		// the first real offset; a backend rejection must not run this body's finally.
@@ -673,24 +683,28 @@ namespace VeroScript
 
 		if (bHasWritableRefs)
 		{
-			FCallFrame& Anchor = Frames[AnchorIndex];
-			std::vector<FValue> WriteBack(InOutArguments.size(), FValue{std::int32_t{0}});
 			for (std::size_t Index = 0; Index < InOutArguments.size(); ++Index)
 			{
-				if (IsWritableRef(Index))
+				if (!IsWritableRef(Index))
 				{
-					WriteBack[Index] = std::move(Anchor.Locals[Index]);
-					Anchor.Locals[Index] = std::int32_t{0};
+					continue;
 				}
-			}
-			for (std::size_t Index = 0; Index < InOutArguments.size(); ++Index)
-			{
-				if (IsWritableRef(Index) && !AssignValue(InOutArguments[Index], std::move(WriteBack[Index]), {}))
+				// A write may run a destructor. Keep pending refs in the anchor
+				// until each write so unwinding can release them on failure.
+				FValue Next = std::move(Frames[AnchorIndex].Locals[Index]);
+				Frames[AnchorIndex].Locals[Index] = std::int32_t{0};
+				if (!AssignValue(InOutArguments[Index], std::move(Next), {}))
 				{
 					OutError = Error.Message;
 					CleanupAnchor();
 					(void)ReleaseValue(ReturnValue, {});
 					return false;
+				}
+				if (bExitRequested)
+				{
+					CleanupAnchor();
+					(void)ReleaseValue(ReturnValue, {});
+					return !bHasError;
 				}
 			}
 		}
@@ -935,54 +949,69 @@ namespace VeroScript
 		}
 		if (ActiveNativeIndexSource != ActiveNatives)
 		{
-			ActiveNativeIndexByName.clear();
-			ActiveNativeProviderByType.clear();
-			ActiveHostTypeNames.clear();
-			ActiveZeroArgHostCtorByType.clear();
+			if (!NativeBindingIndices)
+			{
+				NativeBindingIndices = std::make_unique<FNativeBindingIndices>();
+			}
+			NativeBindingIndices->ByName.clear();
+			NativeBindingIndices->ProviderByType.clear();
+			NativeBindingIndices->TypeNames.clear();
+			NativeBindingIndices->ZeroArgConstructorByType.clear();
 			constexpr std::size_t MaxNativeCount =
 			    static_cast<std::size_t>(std::numeric_limits<std::uint16_t>::max()) + 1u;
 			const std::size_t IndexedCount =
 			    std::min<std::size_t>(ActiveNatives->size(), MaxNativeCount);
-			ActiveNativeIndexByName.reserve(IndexedCount * 2u);
-			ActiveHostTypeNames.reserve(IndexedCount * 2u);
-			ActiveZeroArgHostCtorByType.reserve(IndexedCount);
+			NativeBindingIndices->ByName.reserve(IndexedCount * 2u);
+			NativeBindingIndices->TypeNames.reserve(IndexedCount * 2u);
+			NativeBindingIndices->ZeroArgConstructorByType.reserve(IndexedCount);
 			for (std::size_t Index = 0; Index < IndexedCount; ++Index)
 			{
 				const FNativeFunction& Native = (*ActiveNatives)[Index];
 				// Match the prior forward scan: duplicate names resolve to the first
 				// registered entry. Catalog validation reports duplicates separately.
-				ActiveNativeIndexByName.emplace(
+				NativeBindingIndices->ByName.emplace(
 				    Native.Name,
 				    static_cast<std::uint16_t>(Index));
 				// Preserve CreateDefaultValue's historical host-type discovery rules.
-				ActiveHostTypeNames.emplace(Native.Name);
+				NativeBindingIndices->TypeNames.emplace(Native.Name);
 				if (!Native.HostTypeName.empty())
 				{
-					ActiveHostTypeNames.emplace(Native.HostTypeName);
+					NativeBindingIndices->TypeNames.emplace(Native.HostTypeName);
 					if (Native.ProviderIdentity)
 					{
 						// Registration identity uses the same first-provider rule as
 						// the authoritative forward scan, with per-entry invalidation.
-						ActiveNativeProviderByType.emplace(Native.HostTypeName,
+						NativeBindingIndices->ProviderByType.emplace(Native.HostTypeName,
 						    static_cast<std::uint16_t>(Index));
 					}
 				}
 				if (!Native.ReturnHostTypeName.empty())
 				{
-					ActiveHostTypeNames.emplace(Native.ReturnHostTypeName);
+					NativeBindingIndices->TypeNames.emplace(Native.ReturnHostTypeName);
 				}
 				if (!Native.Name.empty() && Native.ReturnType == ENativeType::HostObject && Native.ParamTypes.empty() && Native.Callback)
 				{
 					// The former forward scan retained the last matching zero-argument
 					// constructor when a manually supplied table contained duplicates.
-					ActiveZeroArgHostCtorByType[Native.Name] =
+					NativeBindingIndices->ZeroArgConstructorByType[Native.Name] =
 					    static_cast<std::uint16_t>(Index);
 				}
 			}
+			if (BoundNativeSnapshot)
+			{
+				NativeBindingCache::FBudget Budget(NativeBindingCache::MaxVersionedRetainedBytes);
+				const auto EntryKey = [](const auto& Entry) -> const std::string& { return Entry.first; };
+				Budget.Add(sizeof(FNativeBindingIndices));
+				Budget.HashIndex(NativeBindingIndices->ByName, EntryKey);
+				Budget.HashIndex(NativeBindingIndices->ProviderByType, EntryKey);
+				Budget.HashIndex(NativeBindingIndices->TypeNames, [](const auto& Name) -> const std::string& { return Name; });
+				Budget.HashIndex(NativeBindingIndices->ZeroArgConstructorByType, EntryKey);
+				NativeBindingIndexBytes = Budget.Bytes;
+			}
 			ActiveNativeIndexSource = ActiveNatives;
 		}
-		const auto It = ActiveNativeIndexByName.find(Name);
-		return It == ActiveNativeIndexByName.end()
+		const auto It = NativeBindingIndices->ByName.find(Name);
+		return It == NativeBindingIndices->ByName.end()
 		    ? static_cast<std::uint16_t>(-1)
 		    : It->second;
 	}
@@ -998,7 +1027,7 @@ namespace VeroScript
 		{
 			(void)FindActiveNativeIndexByName(TypeName);
 		}
-		return ActiveHostTypeNames.find(TypeName) != ActiveHostTypeNames.end();
+		return NativeBindingIndices->TypeNames.find(TypeName) != NativeBindingIndices->TypeNames.end();
 	}
 
 	std::uint16_t VeroScriptVm::FindActiveZeroArgHostCtor(
@@ -1012,8 +1041,8 @@ namespace VeroScript
 		{
 			(void)FindActiveNativeIndexByName(TypeName);
 		}
-		const auto It = ActiveZeroArgHostCtorByType.find(TypeName);
-		return It == ActiveZeroArgHostCtorByType.end()
+		const auto It = NativeBindingIndices->ZeroArgConstructorByType.find(TypeName);
+		return It == NativeBindingIndices->ZeroArgConstructorByType.end()
 		    ? static_cast<std::uint16_t>(-1)
 		    : It->second;
 	}
@@ -1486,7 +1515,7 @@ namespace VeroScript
 	    FScriptObject& Object,
 	    const std::uint16_t FieldIndex,
 	    const EMutationKind Kind,
-	    const std::size_t Depth)
+	    const std::size_t Depth, const FValue* const ObservedValue)
 	{
 		if (Depth >= 64)
 		{
@@ -1497,13 +1526,22 @@ namespace VeroScript
 		{
 			return;
 		}
+		if (bIsolatedReload)
+		{
+			ReportError("mutation callback is unavailable during reload preparation");
+			return;
+		}
 		FMutationEvent Event;
 		Event.Object = &Object;
 		Event.ObjectTypeName = Object.GetTypeName();
 		Event.FieldIndex = FieldIndex;
 		Event.Kind = Kind;
 		Event.ObjectMutationVersion = Object.MutationVersion;
-		if (FieldIndex < Object.Fields.size())
+		if (ObservedValue)
+		{
+			Event.Value = ObservedValue;
+		}
+		else if (FieldIndex < Object.Fields.size())
 		{
 			Event.Value = UnwrapClosureReferenceCell(&Object.Fields[FieldIndex]);
 		}
@@ -1517,7 +1555,8 @@ namespace VeroScript
 		}
 		try
 		{
-			MutationCallback(Event);
+			const auto Callback = MutationCallback;
+			(*Callback)(Event);
 		}
 		catch (const std::exception& Exception)
 		{
@@ -1556,38 +1595,16 @@ namespace VeroScript
 		{
 			(*NestedObject)->MutationOrigin = Origin;
 		}
-		else if (auto* Array = std::get_if<FDynamicArrayHandle>(&Value); Array && *Array)
-		{
-			(*Array)->MutationOrigin = Origin;
-		}
 		else if (auto* NativeArray = std::get_if<FNativeArray>(&Value))
 		{
 			NativeArray->Origin() = Origin;
 		}
-		else if (auto* Map = std::get_if<FMapHandle>(&Value); Map && *Map)
+		else if (auto* Existing = SharedContainerOrigin(Value))
 		{
-			(*Map)->MutationOrigin = Origin;
-		}
-		else if (auto* Set = std::get_if<FSetHandle>(&Value); Set && *Set)
-		{
-			(*Set)->MutationOrigin = Origin;
-		}
-		else if (auto* Queue = std::get_if<FQueueHandle>(&Value); Queue && *Queue)
-		{
-			(*Queue)->MutationOrigin = Origin;
-		}
-		else if (auto* Stack = std::get_if<FStackHandle>(&Value); Stack && *Stack)
-		{
-			(*Stack)->MutationOrigin = Origin;
-		}
-		else if (auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Value);
-		    OrderedMap && *OrderedMap)
-		{
-			(*OrderedMap)->MutationOrigin = Origin;
-		}
-		else if (auto* Deque = std::get_if<FDequeHandle>(&Value); Deque && *Deque)
-		{
-			(*Deque)->MutationOrigin = Origin;
+			if (!Existing->bObservedIdentity)
+			{
+				*Existing = Origin;
+			}
 		}
 		else if (auto* Channel = std::get_if<FChannelHandle>(&Value); Channel && *Channel)
 		{
@@ -1599,40 +1616,11 @@ namespace VeroScript
 	    const FValue& Container,
 	    const EMutationKind Kind)
 	{
-		const FContainerMutationOrigin* Origin = nullptr;
+		const FContainerMutationOrigin* Origin = SharedContainerOrigin(Container);
 		FContainerMutationOrigin ChannelOrigin;
-		if (auto* Array = std::get_if<FDynamicArrayHandle>(&Container); Array && *Array)
-		{
-			Origin = &(*Array)->MutationOrigin;
-		}
-		else if (auto* NativeArray = std::get_if<FNativeArray>(&Container))
+		if (auto* NativeArray = std::get_if<FNativeArray>(&Container))
 		{
 			Origin = &NativeArray->Origin();
-		}
-		else if (auto* Map = std::get_if<FMapHandle>(&Container); Map && *Map)
-		{
-			Origin = &(*Map)->MutationOrigin;
-		}
-		else if (auto* Set = std::get_if<FSetHandle>(&Container); Set && *Set)
-		{
-			Origin = &(*Set)->MutationOrigin;
-		}
-		else if (auto* Queue = std::get_if<FQueueHandle>(&Container); Queue && *Queue)
-		{
-			Origin = &(*Queue)->MutationOrigin;
-		}
-		else if (auto* Stack = std::get_if<FStackHandle>(&Container); Stack && *Stack)
-		{
-			Origin = &(*Stack)->MutationOrigin;
-		}
-		else if (auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Container);
-		    OrderedMap && *OrderedMap)
-		{
-			Origin = &(*OrderedMap)->MutationOrigin;
-		}
-		else if (auto* Deque = std::get_if<FDequeHandle>(&Container); Deque && *Deque)
-		{
-			Origin = &(*Deque)->MutationOrigin;
 		}
 		else if (auto* Channel = std::get_if<FChannelHandle>(&Container);
 		    Channel && *Channel)
@@ -1649,6 +1637,13 @@ namespace VeroScript
 		}
 		if (const FObjectHandle Object = Origin->Object.lock())
 		{
+			if (Origin->bObservedIdentity && MutationCallback)
+			{
+				// A field replacement does not retarget notifications from its aliases.
+				const FValue Observed = Container;
+				NotifyFieldMutation(*Object, Origin->FieldIndex, Kind, 0, &Observed);
+				return;
+			}
 			NotifyFieldMutation(*Object, Origin->FieldIndex, Kind);
 		}
 	}
@@ -1737,7 +1732,7 @@ namespace VeroScript
 	    const FValue& Binding,
 	    FContainerMutationOrigin& OutOrigin,
 	    bool& bOutContainerElement,
-	    const std::size_t Depth)
+	    const std::size_t Depth, FValue* const ObservedContainer)
 	{
 		if (Depth >= 64)
 		{
@@ -1753,6 +1748,30 @@ namespace VeroScript
 			OutOrigin = Origin;
 			bOutContainerElement = bContainerElement;
 			return true;
+		};
+		const auto AcceptTarget = [&](const FContainerElementReference& Target)
+		{
+			return std::visit([&](const auto& Container)
+			{
+				using T = std::decay_t<decltype(Container)>;
+				if constexpr (std::is_same_v<T, std::weak_ptr<const void>>)
+				{
+					return AcceptOrigin(Target.Origin, true);
+				}
+				else
+				{
+					const auto Live = Container.lock();
+					if (!Live) return false;
+					const auto& Current = Live->MutationOrigin;
+					if (!Current.bObservedIdentity) return AcceptOrigin(Target.Origin, true);
+					if (!AcceptOrigin(Current, true)) return false;
+					if (ObservedContainer)
+					{
+						*ObservedContainer = Live;
+					}
+					return true;
+				}
+			}, Target.Container);
 		};
 
 		if (IsClosureReferenceCell(Binding))
@@ -1772,7 +1791,7 @@ namespace VeroScript
 			    Frames[LocalRef->FrameIndex].Locals[LocalRef->Slot],
 			    OutOrigin,
 			    bOutContainerElement,
-			    Depth + 1);
+			    Depth + 1, ObservedContainer);
 		}
 		if (const auto* GlobalRef = std::get_if<FGlobalRef>(&Binding))
 		{
@@ -1784,7 +1803,7 @@ namespace VeroScript
 			    Globals[GlobalRef->Slot],
 			    OutOrigin,
 			    bOutContainerElement,
-			    Depth + 1);
+			    Depth + 1, ObservedContainer);
 		}
 		if (const auto* FieldRef = std::get_if<FThisFieldRef>(&Binding))
 		{
@@ -1799,7 +1818,7 @@ namespace VeroScript
 		}
 		if (const auto* IndexRef = std::get_if<FIndexRef>(&Binding))
 		{
-			if (IndexRef->Target) return AcceptOrigin(IndexRef->Target->Origin, true);
+			if (IndexRef->Target) return AcceptTarget(*IndexRef->Target);
 			if (IndexRef->FrameIndex >= Frames.size() || IndexRef->ArraySlot >= Frames[IndexRef->FrameIndex].Locals.size()) return false;
 			const auto* Container = ResolveRefStorage(Frames[IndexRef->FrameIndex].Locals[IndexRef->ArraySlot]);
 			if (!Container) return false;
@@ -1810,7 +1829,7 @@ namespace VeroScript
 		}
 		if (const auto* MapRef = std::get_if<FMapEntryRef>(&Binding))
 		{
-			return MapRef->Target && AcceptOrigin(MapRef->Target->Origin, true);
+			return MapRef->Target && AcceptTarget(*MapRef->Target);
 		}
 		return false;
 	}
@@ -1819,7 +1838,9 @@ namespace VeroScript
 	{
 		FContainerMutationOrigin Origin;
 		bool bContainerElement = false;
-		if (TryGetReferenceMutationOrigin(Binding, Origin, bContainerElement))
+		FValue Observed = std::int32_t{0};
+		if (TryGetReferenceMutationOrigin(Binding, Origin, bContainerElement, 0,
+		        MutationCallback ? &Observed : nullptr))
 		{
 			if (const FObjectHandle Object = Origin.Object.lock();
 			    Object && Origin.FieldIndex < Object->Fields.size())
@@ -1838,7 +1859,8 @@ namespace VeroScript
 				    Origin.FieldIndex,
 				    bContainerElement
 				        ? EMutationKind::ContainerSet
-				        : EMutationKind::FieldWrite);
+				        : EMutationKind::FieldWrite,
+				    0, std::holds_alternative<std::int32_t>(Observed) ? nullptr : &Observed);
 			}
 		}
 	}
@@ -2943,8 +2965,8 @@ namespace VeroScript
 				{
 					(void)FindActiveNativeIndexByName(Object->TypeName);
 				}
-				const auto Found = ActiveNativeProviderByType.find(Object->TypeName);
-				if (Found != ActiveNativeProviderByType.end() && Found->second < ActiveNatives->size())
+				const auto Found = NativeBindingIndices->ProviderByType.find(Object->TypeName);
+				if (Found != NativeBindingIndices->ProviderByType.end() && Found->second < ActiveNatives->size())
 				{
 					const auto& Native = (*ActiveNatives)[Found->second];
 					if (Native.HostTypeName == Object->TypeName && Native.ProviderIdentity)
@@ -3024,24 +3046,53 @@ namespace VeroScript
 		BindCallback(HashName, Handle->HashCallback, Handle->HashUserData, Handle->HashOwner);
 	}
 
+	bool VeroScriptVm::HostKeyMatchesType(const FHostObjectHandle& Key, const std::string_view TypeName) const
+	{
+		if (Key) return HostObjectMatchesType(Key, TypeName);
+		const auto* Catalog = bUseEnvironmentBindings && ModuleEnvironment && ModuleEnvironment->GetDescription().Bindings
+		    ? ModuleEnvironment->GetDescription().Bindings.get() : MemoryBindings;
+		const auto* Type = Catalog ? Catalog->FindType(TypeName) : nullptr;
+		return Type && Type->Kind == EHostTypeKind::Class;
+	}
+
 	bool VeroScriptVm::PrepareHostKeyForInsert(
 	    const FHostObjectHandle& Handle,
 	    FHostObjectHandle& OutKey,
-	    const FSourceLocation& Location)
+	    const FSourceLocation& Location, const bool bPreserveSourceHash)
 	{
 		if (!Handle)
 		{
-			ReportError("host key must not be null", Location);
-			return false;
+			// The caller validated the declared key type before reaching insertion.
+			OutKey.reset();
+			return true;
 		}
-		StampHostValueCallbacks(Handle);
-		if (!Handle->CloneCallback)
+		FHostObjectHandle Stamped = Handle;
+		if (bPreserveSourceHash && (!Handle->CloneCallback || !Handle->HashCallback || !Handle->EqualsCallback))
 		{
-			OutKey = Handle;
+			// A native producer may have indexed raw handles before the registered
+			// hash was stamped. Never change a source table's key hash while building
+			// its replacement. Aliased payload ownership also covers custom deleters.
+			auto Value = std::make_shared<FHostObject>(*Handle);
+			StampHostValueCallbacks(Value);
+			if (Value->CloneCallback != Handle->CloneCallback ||
+			    Value->HashCallback != Handle->HashCallback ||
+			    Value->EqualsCallback != Handle->EqualsCallback)
+			{
+				Value->PayloadOwner = std::shared_ptr<void>(Handle, Handle->Payload);
+				Stamped = std::move(Value);
+			}
+		}
+		else
+		{
+			StampHostValueCallbacks(Stamped);
+		}
+		if (!Stamped->CloneCallback)
+		{
+			OutKey = std::move(Stamped);
 			return true;
 		}
 		FValue Cloned;
-		if (!CloneValueOrReport(FValue(Handle), Cloned, Location))
+		if (!CloneValueOrReport(FValue(Stamped), Cloned, Location))
 		{
 			return false;
 		}

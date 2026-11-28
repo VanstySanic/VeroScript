@@ -8,19 +8,28 @@
 
 | Contenu | Original maintenu |
 | --- | --- |
+| Présentation du dépôt et premiers pas | [README anglais du dépôt](../../../../README.md) et ses traductions dans `Resources/Docs/Repository/` |
 | Intégration commune des éditeurs | [Maintenance de l’intégration des éditeurs](editors.md) |
 | Parcours communs, relations entre modules, tutoriels et règles de développement et de contribution au projet | `Resources/Docs` à la racine |
 | Comportement, API publiques, valeurs par défaut et limites ; architecture, compilation et maintenance du module | `Resources/Docs/User/<locale>` et `Developer/<locale>` du module propriétaire |
 | Maintenance commune des fournisseurs multimédias | [Maintenance multimédia](multimedia.md) |
 | Arborescences All/User exportées et archives ZIP | Sorties générées ; modifier l’original référencé puis republier |
 
-Maintenez un original par sujet et par langue. Les pages d’entrée résument et renvoient au responsable ; contrats complets, procédures et valeurs variables restent à cette destination. Actualisez les six originaux parallèles. Les procédures communes sont ici, les détails SDK/protocoles dans leur module. Les anciennes révisions restent dans le contrôle de version.
+Maintenez un original par sujet et par langue. Les pages d’entrée résument et renvoient au responsable ; contrats complets, procédures et valeurs variables restent à cette destination. Actualisez les originaux de toutes les langues enregistrées. Les procédures communes sont ici, les détails SDK/protocoles dans leur module. Les anciennes révisions restent dans le contrôle de version.
 
-`documentation.json` enregistre les langues de la collection, les manifestes et les ressources associées. Le `manifest.json` de chaque module associe ses originaux User à des chemins de publication stables ; les pages Developer restent rattachées à ce module. Une source est publiée une seule fois dans All. Le paquet User en projette le même contenu User/Tutorials. Les copies publiées ne sont pas d’autres sources à maintenir.
+`documentation.json` enregistre les manifestes des modules et les ressources associées. Le `manifest.json` de chaque module associe ses originaux User à des chemins de publication stables ; les pages Developer restent rattachées à ce module. Une source est publiée une seule fois dans All. Le paquet User en projette le même contenu User/Tutorials. Les copies publiées ne sont pas d’autres sources à maintenir.
 
 ## Localisation et chemins
 
-Alignez noms de fichiers et sens dans les six langues, Overview compris. Conservez API, ID de diagnostics, clés JSON, commandes et code exécutable. Les résultats antérieurs ne concernent que les sources, artefacts et environnements enregistrés.
+<a id="official-locale-registry"></a>
+
+Inscrivez chaque langue officielle une seule fois dans [Resources/locales.json](../../../locales.json). Indiquez sa balise canonique, son nom dans la langue et les libellés de documentation traduits. Ajoutez les documents et catalogues dans leurs répertoires respectifs. Conservez les noms de fichiers, les identifiants de messages et les arguments de format des originaux. Utilisez l’original en chinois simplifié pour les règles du projet et `en-US` pour le contrat des diagnostics.
+
+Depuis la racine du dépôt, exécutez `python Resources/Tools/Packaging/veroscript_docs.py sync-navigation` pour mettre à jour les sélecteurs des sources. Vérifiez ensuite la collection et les ressources localisées avant de publier. La synchronisation actualise le sélecteur à la fin d’un pied de page `<!-- docs-navigation -->`. Pour un sélecteur placé ailleurs, insérez `<!-- locale-navigation -->` juste avant sa ligne.
+
+Synchronisez le sélecteur de langue et les étapes de prise en main des README localisés du dépôt. `documentation.json` les enregistre comme points d’entrée des sources pour la validation des liens. Ces pages sont maintenues dans le dépôt, en dehors des paquets de documentation All et User.
+
+Alignez noms de fichiers et sens dans toutes les langues enregistrées, Overview compris. Conservez API, ID de diagnostics, clés JSON, commandes et code exécutable. Les résultats antérieurs ne concernent que les sources, artefacts et environnements enregistrés.
 
 Les manifestes mappent les originaux User aux chemins publiés stables. Réécrivez en URL relatives les liens vers pages/ressources incluses, en préservant langues, ancres, encodage, requêtes, images et références ; ne modifiez pas code et commentaires HTML. Les références source ouvrent le dépôt en ligne. Les anciennes documentations se retrouvent dans le contrôle de version, sans copie publiée.
 
@@ -28,7 +37,7 @@ Pour le format des documents et fichiers de localisation maintenus, suivez [les 
 
 ## Vérification et publication
 
-Exécutez les commandes suivantes depuis la racine du dépôt. Chaque publication reconstruit la collection depuis les originaux actuels ; modifier une page source ne nécessite pas de synchronisation. Validez uniquement les originaux maintenus dans Git. L’assemblage refuse les changements source intervenus pendant la génération et nettoie son dossier temporaire après succès ou échec. CI vérifie la parité linguistique, les inventaires, les octets publiés et les liens. Les textes Markdown/JSON publiés utilisent LF ; les avis de licence originaux, les ressources binaires et les originaux conservent leurs octets.
+Exécutez les commandes suivantes depuis la racine du dépôt. Chaque publication reconstruit la collection depuis les originaux actuels ; les modifications de texte figurent dans la publication suivante. Validez uniquement les originaux maintenus dans Git. L’assemblage refuse les changements source intervenus pendant la génération et nettoie son dossier temporaire après succès ou échec. CI vérifie la parité linguistique, les inventaires, les octets publiés et les liens. Les textes Markdown/JSON publiés utilisent LF ; les avis de licence originaux, les ressources binaires et les originaux conservent leurs octets.
 
 ```powershell
 python Resources/Tools/Packaging/veroscript_docs.py check
@@ -43,7 +52,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 <a id="integrated-publication-views"></a>
 
-`package-veroscript-docs.ps1` choisit All par défaut : Overview, User, Developer, Standards actuels, Tutorials complets et ressources liées. `-Audience User` publie les références dans `docs/<locale>/...`, les tutoriels complets dans `docs/Tutorials/<locale>/...` et leurs dépendances. Aucun public ne contient History.
+`package-veroscript-docs.ps1` exporte All par défaut avec Overview, User, Developer, Standards, Tutorials, les notes de version et les ressources liées. `-Audience User` publie les références dans `docs/User/<locale>/...`, les tutoriels complets dans `docs/Tutorials/<locale>/...` et les notes de version dans `docs/Releases/<locale>/...`, avec leurs dépendances. Dans les deux vues, les liens vers les pages User, tutoriels et notes inclus fonctionnent hors connexion. Les pages Developer et les références disponibles uniquement dans les sources ouvrent le dépôt. Les deux vues excluent History.
 
 Ce script exporte une documentation indépendante sans publier dans la collection de produits gérée. Sa destination par défaut est `dist/docs/<Audience>/<version>/`, ou `dist/docs/Custom/<version>/` avec `-SourceRoot`. Utilisez `-OutRoot` pour un autre répertoire dédié. Les publications complètes Resources assemblent la vue User par le producteur de produits.
 

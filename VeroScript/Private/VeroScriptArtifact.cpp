@@ -3,6 +3,7 @@
 
 #include "VeroScriptArtifact.h"
 #include "VeroScriptPath.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
 #include <algorithm>
 #include <cstring>
@@ -58,6 +59,10 @@ namespace VeroScript
 			Error = "artifact changed while reading";
 			return false;
 		}
+		if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+		{
+			Inputs->Read(Request.Path, {reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()});
+		}
 		return true;
 	}
 
@@ -102,9 +107,17 @@ namespace VeroScript
 				}
 				Data.SignatureRecords.emplace(Record.Bytes.begin(), Record.Bytes.end());
 			}
+			else if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Resolve(PathUtil::ToUtf8(Sidecar), false);
+			}
 		}
 		if (Decoder)
 		{
+			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Incomplete("external artifact decoder");
+			}
 			if (!Decoder->Decode(Request, Work, Data, Error))
 			{
 				Data = {};
@@ -142,6 +155,13 @@ namespace VeroScript
 	{
 		Data = {};
 		Error.clear();
+		if (Reader)
+		{
+			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Incomplete("external artifact reader");
+			}
+		}
 		if (!(Reader ? Reader->Read(Request, Work, Data, Error) :
 			ReadArtifactFile(Request, Work, Data, Error)))
 		{

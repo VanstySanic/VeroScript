@@ -52,6 +52,12 @@ program 模式的 attach 需要 program、port，可选 host，默认 127.0.0.1�
 
 编辑宿主 API 时通过 veroscript.bindingCatalogPaths 配置匹配的元数据，并使编辑器的导入、宏和标准库版本与宿主一致。这些设置不会给本地 Runtime 注册真实回调。附加命令不注入编译配置，需要覆盖时在 launch.json 中显式配置。插件无法发现宿主私有的导入配置，已配置源码/导入范围之外的宿主依赖请自行保存。连接地址由扩展宿主解析，包括 Remote-WSL/SSH/容器环境。
 
+### 调试宿主预备的程序
+
+在 `launch.json` 中添加 **VeroScript: 启动预备程序** 或 **VeroScript: 附加到预备程序** 模板。填入预备 DAP 端点的 `host`、`port`、`ownerId` 和 `programId`，两个 ID 须与宿主提供的值完全一致。使用 `request: "launch"` 和 `launchMode: "prepared"` 启动预备的入口，或使用 `request: "attach"` 和 `attachMode: "program"` 调试宿主已选定的程序。
+
+端点必须声明支持所选操作。程序、入口、参数、路径和执行设置由宿主管理。这两种模式无需本地 Runtime 或入口文件。断开只释放调试连接，程序仍由宿主管理。
+
 ### 运行域在线附加
 
 执行 **VeroScript: 附加到运行域**，或使用 launch.json 运行域模板。配置 request 为 attach、attachMode 为 domain，提供 host/port，可选 domainId 用来校验目标身份；为空或省略时使用端点提供的运行域。不需要打开文件或本地 Runtime。此模式不会保存、加载或重启脚本，拒绝 program、编译/运行覆盖参数及 debugServer。同一调试连接可跨越多次宿主调用。 宿主结束调试会话后，插件会完成断开流程，不请求取消脚本执行。

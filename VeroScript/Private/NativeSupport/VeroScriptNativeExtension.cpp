@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptNativeExtensionLoader.h"
+#include "VeroScriptValueRoot.h"
+#include "VeroScriptVariant.h"
 #include "ModuleSupport/VeroScriptModuleSupport.h"
 #include <algorithm>
 #include <cstring>
@@ -397,6 +399,16 @@ namespace VeroScript
 					return false;
 				}
 				return Options.ResourceEnvironment->ReadResource(R, Options.Origin.ProviderId, W, D, E);
+			}
+			const FValue* ReadValueRoot(const FValueRoot& Root) const noexcept override
+			{
+				return Root.Read();
+			}
+			bool SnapshotScriptVariant(const IScriptCallInvoker& Invoker, const FValue& Value,
+			    FValue& Output, std::string& Error) const override
+			{
+				return Variant::ValidateSource(Value, Invoker.GetProgramOwner(), Invoker.GetProgramGeneration(), Error) &&
+				    Variant::Snapshot(Value, Output, Error);
 			}
 			//~ End INativeExtensionHost Interface
 

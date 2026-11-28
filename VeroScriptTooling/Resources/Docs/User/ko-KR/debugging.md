@@ -39,7 +39,9 @@ event를 보냅니다.
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+제한된 호스트에서는 응답에 포함된 `supportsTerminateRequest`를 확인합니다. 이 값은 호스트가 디버깅 대상 프로그램의 종료를 허용하는지 나타냅니다.
 
 `jitCapability`는 코어 JIT 서비스 계약(현재 `backend-services`)을 나타내며,
 네이티브 backend 설치나 선택 여부를 나타내지 않습니다.
@@ -53,7 +55,7 @@ event를 보냅니다.
 host를 유지합니다. 이미 JIT를 실행 중인 VM을 중간에 인계받을 수 없습니다.
 자세한 내용은 [도메인 계약](../../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/session-debugging.md)을 참고하세요.
 
-아래 프로그램 로드 흐름은 `launch`와 프로그램 모드의 `attach`
+엔드포인트가 `clientProgram` 모드일 때 아래 프로그램 로드 흐름은 `launch`와 프로그램 모드의 `attach`
 (`attachMode: "program"` 또는 생략)에 적용됩니다. 둘은 동일한 debug loader로 로드합니다. `attach`는 IDE가
 live binding을 소유한 embed 또는 TCP host에 연결할 때 사용하는 request이며, 이미 실행 중인
 VM에 연결하는 기능은 아닙니다. breakpoint를 설정한 뒤 `configurationDone`을 보내면
@@ -186,6 +188,14 @@ tag를 지정하십시오. client는 번역된 message text가 아니라 DAP suc
 ## 네이티브 디버그 호스트 수명주기
 
 소유 스레드에서 수명주기 작업을 직렬화합니다. 콜백을 포함해 Run이 활성 상태이면 LoadSource/LoadFile과 중첩 Run을 거부하고 현재 프로그램을 유지합니다. Clear는 아무 작업도 하지 않습니다. Run이 반환하거나 예외로 끝난 뒤 Clear를 호출하세요. 인수는 Run 시작 시 고정되며 콜백에서 바꾼 내용은 다음 실행에 적용됩니다. SetStopHandler 또는 DAP 이벤트 핸들러 교체·해제는 다음 알림부터 적용되고 실행 중인 콜백과 캡처는 반환할 때까지 유지됩니다. 동시 접근을 허용하지는 않습니다.
+
+<a id="prepared-host-debugging"></a>
+
+## 호스트가 준비한 프로그램 디버깅
+
+호스트가 프로그램을 미리 선택한 엔드포인트를 사용합니다. `initialize` 후 해당 기능이 정확히 `true`인지 확인합니다. `veroscriptSupportsPreparedLaunch`가 활성화되면 `launchMode: "prepared"`가 포함된 `launch`를 보냅니다. `veroscriptSupportsPreparedProgramAttach`가 활성화되면 `attachMode: "program"`이 포함된 `attach`를 보냅니다. 어느 경우든 호스트가 준 `ownerId`와 `programId`를 그대로 전달합니다. 프로그램, 인수 및 실행 설정은 호스트가 제공합니다. `program`, `source`, `cwd`, `args`와 같은 클라이언트 로드 및 실행 옵션은 생략합니다.
+
+중단점을 설정하고 `configurationDone`을 보내 디버깅을 활성화합니다. 기능이나 ID가 일치하지 않으면 거부를 알리고 호스트가 선택한 대상을 유지합니다. `terminateDebuggee: false`가 포함된 `disconnect`로 연결을 해제하면 프로그램은 호스트의 제어 아래에 남습니다.
 
 <!-- docs-navigation -->
 

@@ -6,6 +6,12 @@ add_executable(VeroScriptModulePackageTool ModulePackageTool.cpp)
 target_link_libraries(VeroScriptModulePackageTool PRIVATE VeroScriptPackageManager VeroScript)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(_packaging_contract "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackagingContract.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_LIST_DIR}/../veroscript_target_contract.py"
+	"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public/VeroScriptCompilerAbi.h"
+	"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public/VeroScriptJitModule.h"
+	"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public/VeroScriptVmModule.h"
+	"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public/VeroScriptNativeExtension.h")
 execute_process(COMMAND "${Python3_EXECUTABLE}"
 	"${CMAKE_CURRENT_LIST_DIR}/../veroscript_target_contract.py" generate
 	--repo-root "${VEROSCRIPT_MODULE_ROOT}" --output "${_packaging_contract}"
@@ -32,6 +38,14 @@ function(vs_add_extension_package_tests)
 	set(_kinds)
 	if(TARGET VeroScriptAsmJitBackend AND VEROSCRIPT_ASMJIT_NATIVE_ENABLED)
 		list(APPEND _kinds jit)
+	endif()
+	if(TARGET VeroScriptJsonModule OR TARGET VeroScriptNetworkModule)
+		list(APPEND _kinds feature)
+		foreach(_module IN ITEMS Json Network Http WebSocket Boost Curl)
+			if(TARGET VeroScript${_module}Module)
+				add_dependencies(VeroScriptModulePackageTool VeroScript${_module}Module)
+			endif()
+		endforeach()
 	endif()
 	if(TARGET VeroScriptGuiToolsModule AND TARGET VeroScriptSdl3 AND TARGET VeroScriptRmlUiModule
 		AND VEROSCRIPT_VISUAL_SCRIPT_BINDINGS AND VEROSCRIPT_SDL3_NATIVE_EXTENSION)

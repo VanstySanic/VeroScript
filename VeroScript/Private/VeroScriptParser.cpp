@@ -3,6 +3,7 @@
 
 #include "VeroScriptParser.h"
 #include "VeroScriptAnalysisControl.h"
+#include "Compiler/VeroScriptCompilerStackGuard.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptDiagnostics.h"
@@ -14,6 +15,7 @@
 #include "Parser/VeroScriptParserBindings.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
 #include "VeroScriptFloatParsing.h"
+#include "VeroScriptCoroutineSyntax.h"
 
 #include <algorithm>
 #include <charconv>
@@ -2234,16 +2236,16 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!PendingDeclMeta.empty())
+				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
+				if (bUsingNamespace && !PendingDeclMeta.empty())
 				{
-					ReportErrorAt(Peek(), "annotations are not supported on using/typedef");
+					ReportErrorAt(Peek(), "annotations are not supported on using namespace directives");
 					if (!RecoverAfterDeclarationError())
 					{
 						return nullptr;
 					}
 					continue;
 				}
-				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
 				if (bUsingNamespace && bExported)
 				{
 					ReportErrorAt(Peek(), "using namespace directive cannot be exported");
@@ -2253,7 +2255,7 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported)))
+				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported, std::move(PendingDeclMeta))))
 				{
 					if (!RecoverAfterDeclarationError())
 					{
@@ -2857,7 +2859,7 @@ namespace VeroScript
 		{
 			const FSourceLocation Location = Peek().Location;
 			Advance();
-			if (!ParserDetail::IsNameToken(Peek()))
+			if (!ParserDetail::IsNameToken(Peek()) && !(Check(ETokenKind::Keyword) && Peek().Lexeme == "this"))
 			{
 				ReportErrorAt(
 				    Peek(),
@@ -2871,7 +2873,9 @@ namespace VeroScript
 			{
 				return nullptr;
 			}
-			if (Operand->Kind != EExprKind::Identifier && Operand->Kind != EExprKind::MemberAccess && Operand->Kind != EExprKind::IndexAccess && Operand->Kind != EExprKind::Call && Operand->Kind != EExprKind::MethodCall)
+			if (Operand->Kind != EExprKind::This && Operand->Kind != EExprKind::Identifier &&
+			    Operand->Kind != EExprKind::MemberAccess && Operand->Kind != EExprKind::IndexAccess &&
+			    Operand->Kind != EExprKind::Call && Operand->Kind != EExprKind::MethodCall)
 			{
 				ReportErrorAt(
 				    Previous(),
@@ -3446,7 +3450,7 @@ namespace VeroScript
 		// Type parsing recursively descends through generic and callable arguments.
 		// Reject pathological input before it can exhaust the native thread stack.
 		constexpr int MaxTypeNameParseDepth = 64;
-		if (TypeNameParseDepth > MaxTypeNameParseDepth)
+		if (TypeNameParseDepth > MaxTypeNameParseDepth || !HasCompilerStackHeadroom())
 		{
 			bTypeNameDepthExceeded = true;
 			ReportErrorAt(Peek(), "type name nested too deeply");
@@ -4950,7 +4954,12 @@ namespace VeroScript
 			return Statement;
 		}
 
-		if (CheckTypeName())
+		const bool bStartsYield = Check(ETokenKind::Identifier) && Peek().Lexeme == "yield" &&
+		    Current + 1 < Tokens.size() && CoroutineSyntax::StartsOperand(Tokens[Current + 1]);
+		// The declaration outline accepts unbound type names speculatively.
+		// Only a bound type can take precedence over a contextual yield here.
+		if ((!bStartsYield || !bDeclarationOutline || IsUserTypeName(ResolveNamespacedTypeName("yield"))) &&
+		    CheckTypeName())
 		{
 			// User type names can also be values (locals / this-fields) or enum qualifiers.
 			// Variable declaration form is only `TypeName Name ...` (Name may be a soft container keyword).
@@ -5106,6 +5115,28 @@ namespace VeroScript
 					}
 				}
 			}
+		}
+
+		// A type named yield may start a normal local declaration. A lone
+		// identifier keeps its ordinary syntax tree for binding and captures.
+		if (bStartsYield)
+		{
+			const auto Begin = Current;
+			Advance();
+			auto Value = ParseExpression();
+			if (!Value) return nullptr;
+			std::vector<std::unique_ptr<FExpr>> Arguments;
+			Arguments.push_back(std::move(Value));
+			auto Yield = std::make_unique<FCallExpr>(CoroutineSyntax::Yield, std::move(Arguments));
+			Yield->Location = Location;
+			auto Statement = std::make_unique<FExprStmt>(FinishExpressionRange(std::move(Yield), Begin));
+			Statement->Location = Location;
+			if (!MatchSymbol(";"))
+			{
+				ReportErrorAt(Peek(), "expected ';' after yield");
+				return nullptr;
+			}
+			return Statement;
 		}
 
 		// `(void) expression;` is an explicit result-discard statement. The
@@ -5621,7 +5652,7 @@ namespace VeroScript
 	bool VeroScriptParser::EnterExpressionNesting(const FSourceLocation& Location)
 	{
 		constexpr int MaxExpressionParseDepth = 256;
-		if (++ExpressionParseDepth <= MaxExpressionParseDepth)
+		if (++ExpressionParseDepth <= MaxExpressionParseDepth && HasCompilerStackHeadroom())
 		{
 			return true;
 		}
@@ -5641,7 +5672,7 @@ namespace VeroScript
 	bool VeroScriptParser::EnterUnaryNesting(const FSourceLocation& Location)
 	{
 		constexpr int MaxUnaryParseDepth = 256;
-		if (++UnaryParseDepth <= MaxUnaryParseDepth)
+		if (++UnaryParseDepth <= MaxUnaryParseDepth && HasCompilerStackHeadroom())
 		{
 			return true;
 		}
@@ -5666,7 +5697,7 @@ namespace VeroScript
 		// Alternating control-flow statements and blocks use substantially more
 		// stack per level than blocks alone on the default Windows thread stack.
 		constexpr int MaxStatementParseDepth = 32;
-		if (++StatementParseDepth <= MaxStatementParseDepth)
+		if (++StatementParseDepth <= MaxStatementParseDepth && HasCompilerStackHeadroom())
 		{
 			return true;
 		}

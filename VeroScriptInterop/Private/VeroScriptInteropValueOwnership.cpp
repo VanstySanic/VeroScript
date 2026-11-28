@@ -31,22 +31,34 @@ namespace VeroScript::Interop
 			{
 				return true;
 			}
-			if (Runtime::IsSetTypeName(Type) || Runtime::IsMultiSetTypeName(Type) || Runtime::IsOrderedMultiSetTypeName(Type) || Runtime::IsChannelTypeName(Type))
+			if (Runtime::IsChannelTypeName(Type))
 			{
 				return false;
 			}
-			std::string First, Value;
+			std::string Key, Value;
 			if (Runtime::IsDynamicArrayTypeName(Type))
 			{
 				return !Runtime::ParseDynamicArrayElementType(Type, Value) || DeclarationNeedsOwner(Value, Module, TrackUnknown, Depth + 1);
 			}
 			if (Runtime::IsMapTypeName(Type))
 			{
-				return !Runtime::ParseMapType(Type, First, Value) || DeclarationNeedsOwner(Value, Module, TrackUnknown, Depth + 1);
+				return !Runtime::ParseMapType(Type, Key, Value) ||
+				    DeclarationNeedsOwner(Key, Module, TrackUnknown, Depth + 1) ||
+				    DeclarationNeedsOwner(Value, Module, TrackUnknown, Depth + 1);
 			}
 			if (Runtime::IsOrderedMapTypeName(Type))
 			{
-				return !Runtime::ParseOrderedMapType(Type, First, Value) || DeclarationNeedsOwner(Value, Module, TrackUnknown, Depth + 1);
+				return !Runtime::ParseOrderedMapType(Type, Key, Value) ||
+				    DeclarationNeedsOwner(Key, Module, TrackUnknown, Depth + 1) ||
+				    DeclarationNeedsOwner(Value, Module, TrackUnknown, Depth + 1);
+			}
+			if (Runtime::IsSetTypeName(Type))
+			{
+				return !Runtime::ParseSetElementType(Type, Key) || DeclarationNeedsOwner(Key, Module, TrackUnknown, Depth + 1);
+			}
+			if (Runtime::IsMultiSetTypeName(Type) || Runtime::IsOrderedMultiSetTypeName(Type))
+			{
+				return !Runtime::ParseMultiSetElementType(Type, Key) || DeclarationNeedsOwner(Key, Module, TrackUnknown, Depth + 1);
 			}
 			if (Runtime::IsQueueTypeName(Type))
 			{
@@ -81,23 +93,30 @@ namespace VeroScript::Interop
 			return false;
 		}
 
-		std::string_view ValueSlotDeclaration(const FValue& Data)
+		bool ValueSlotsNeedOwner(const FValue& Data, const FBytecodeModule* Module, const bool TrackUnknown)
 		{
-			if (const auto* Value = std::get_if<FNativeArray>(&Data)) return Value->ElementTypeName();
-			return std::visit([](const auto& Value) -> std::string_view
+			const auto NeedsOwner = [&](std::string_view Type)
+			{
+				return !Type.empty() && DeclarationNeedsOwner(Type, Module, TrackUnknown);
+			};
+			return std::visit([&](const auto& Value)
 			{
 				using T = std::decay_t<decltype(Value)>;
-				if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FQueueHandle> || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle>)
+				if constexpr (std::is_same_v<T, FNativeArray>)
 				{
-					return Value ? std::string_view(Value->ElementTypeName) : std::string_view{};
+					return NeedsOwner(Value.ElementTypeName());
+				}
+				else if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FSetHandle> || std::is_same_v<T, FQueueHandle> || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle>)
+				{
+					return Value && NeedsOwner(Value->ElementTypeName);
 				}
 				else if constexpr (std::is_same_v<T, FMapHandle> || std::is_same_v<T, FOrderedMapHandle>)
 				{
-					return Value ? std::string_view(Value->ValueTypeName) : std::string_view{};
+					return Value && (NeedsOwner(Value->KeyTypeName) || NeedsOwner(Value->ValueTypeName));
 				}
 				else
 				{
-					return {};
+					return false;
 				}
 			}, Data);
 		}
@@ -107,7 +126,7 @@ namespace VeroScript::Interop
 			return std::visit([](const auto& Value) -> const void*
 			{
 				using T = std::decay_t<decltype(Value)>;
-				if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FMapHandle> || std::is_same_v<T, FOrderedMapHandle> || std::is_same_v<T, FQueueHandle> || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle>)
+				if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FMapHandle> || std::is_same_v<T, FOrderedMapHandle> || std::is_same_v<T, FSetHandle> || std::is_same_v<T, FQueueHandle> || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle>)
 				{
 					return Value.get();
 				}
@@ -208,15 +227,13 @@ namespace VeroScript::Interop
 		{
 			Module = State->Session.GetLoadedModule();
 		}
-		const auto Slot = ValueSlotDeclaration(Data);
-		if ((Module || Native) && !Slot.empty() && DeclarationNeedsOwner(Slot, Module, false)) return true;
+		if ((Module || Native) && ValueSlotsNeedOwner(Data, Module, false)) return true;
 		if (ValueRequiresOwner(Data)) return true;
 		if (!Module && !Native) return false;
 		bool Required = false;
 		const bool Completed = VisitValueGraph(Data, [&](const FValue& Value, const void*)
 		{
-			const auto Type = ValueSlotDeclaration(Value);
-			if (!Type.empty() && DeclarationNeedsOwner(Type, Module, false))
+			if (ValueSlotsNeedOwner(Value, Module, false))
 			{
 				Required = true;
 			}
@@ -231,7 +248,7 @@ namespace VeroScript::Interop
 		// private script values, but external C storage must not acquire a graph
 		// through a mutable variant/function slot on that worker.
 		if (!Native || !CanContainSharedBacking(Data)) return;
-		if (SharedBackingIdentity(Data) && !DeclarationNeedsOwner(ValueSlotDeclaration(Data), nullptr, true))
+		if (SharedBackingIdentity(Data) && !ValueSlotsNeedOwner(Data, nullptr, true))
 		{
 			return;
 		}
@@ -261,7 +278,7 @@ namespace VeroScript::Interop
 	{
 		if (!CanContainSharedBacking(Data)) return nullptr;
 		const auto TopIdentity = SharedBackingIdentity(Data);
-		if (TopIdentity && !DeclarationNeedsOwner(ValueSlotDeclaration(Data), nullptr, true)) return nullptr;
+		if (TopIdentity && !ValueSlotsNeedOwner(Data, nullptr, true)) return nullptr;
 		std::shared_ptr<FSharedValueOwnership> Result;
 		const auto Registry = OwnershipRegistry(TopIdentity != nullptr && CreateTop);
 		if (!Registry) return nullptr;
@@ -307,7 +324,7 @@ namespace VeroScript::Interop
 		// A private borrowed script result creates no cohort. In particular it
 		// must remain forwardable during replacement initialization.
 		if (!CanContainSharedBacking(Data)) return;
-		if (SharedBackingIdentity(Data) && !DeclarationNeedsOwner(ValueSlotDeclaration(Data), nullptr, true))
+		if (SharedBackingIdentity(Data) && !ValueSlotsNeedOwner(Data, nullptr, true))
 		{
 			return;
 		}

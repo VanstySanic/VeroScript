@@ -80,7 +80,7 @@ namespace VeroScript
 		}
 		else if (SupportData)
 		{
-			if (SupportData->CompletedCopyBases.empty())
+			if (SupportData->CompletedCopyBases.empty() && SupportData->AppliedPrototypeDefaults.empty())
 			{
 				SupportData.reset();
 			}
@@ -105,7 +105,7 @@ namespace VeroScript
 	void FScriptObject::ClearCompletedCopyBases()
 	{
 		if (!SupportData || SupportData->CompletedCopyBases.empty()) return;
-		if (!SupportData->HostBase)
+		if (!SupportData->HostBase && SupportData->AppliedPrototypeDefaults.empty())
 		{
 			SupportData.reset();
 		}

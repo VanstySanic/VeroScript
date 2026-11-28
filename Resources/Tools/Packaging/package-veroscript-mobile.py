@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
-"""Build and audit independent Android AAR or iOS XCFramework SDKs (0.1.1)."""
+"""Build and audit independent Android AAR or iOS XCFramework SDKs."""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,12 @@ def find_archive(build: Path, name: str) -> Path:
 	candidates = [path for path in library_root.rglob("lib" + name + ".a")
 				  if any(part in {"Release", "Release-iphoneos", "Release-iphonesimulator"}
 						 for part in path.parent.relative_to(library_root).parts)]
+	# A single-configuration Release generator writes directly to lib/.
+	cache = build / "CMakeCache.txt"
+	single_config_archive = library_root / f"lib{name}.a"
+	if (single_config_archive.is_file() and cache.is_file()
+			and "CMAKE_BUILD_TYPE:STRING=Release" in cache.read_text(encoding="utf-8").splitlines()):
+		candidates.append(single_config_archive)
 	if len(candidates) != 1:
 		raise ValueError(f"Expected exactly one Release archive for {name}: {candidates}")
 	return candidates[0]
@@ -134,6 +140,7 @@ def ios(repo: Path, stage: Path, cmake: str) -> dict:
 						"-DVEROSCRIPT_BUILD_APPLICATION=OFF", "-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=OFF",
 						"-DVEROSCRIPT_ENABLE_ASMJIT=OFF",
 						"-DVEROSCRIPT_BUILD_ASMJIT_BACKEND=OFF", "-DVEROSCRIPT_BUILD_VM_BACKEND=ON",
+						"-DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=OFF",
 						"-DVEROSCRIPT_INTEROP_DEFAULT_VM=ON", "-DVEROSCRIPT_INTEROP_STATIC=ON", "-DBUILD_TESTING=OFF"], check=True)
 		subprocess.run([cmake, "--build", str(build), "--config", "Release", "--target", "VeroScriptIOS"], check=True)
 		generated_headers.append(build / "VeroScript/Generated/VeroScriptJitBuild.h")

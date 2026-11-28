@@ -1,4 +1,11 @@
 {
+  "diag.coroutine_invalid_context": "la suspension est indisponible pendant l’initialisation, le nettoyage ou l’évaluation de constantes",
+  "diag.coroutine_requires_driver": "le bytecode de coroutine exige un moteur capable de reprendre l’exécution",
+  "diag.coroutine_invalid_yield": "yield exige une valeur ou une instruction yield vide",
+  "diag.coroutine_invalid_await": "await exige le type task<T> déclaré dans concurrent.vs",
+  "diag.hostbinding_invalid_base_class": "Les deux types d’une relation d’héritage hôte doivent être des classes du même fournisseur",
+  "diag.hostbinding_base_class_cycle": "cycle d’héritage de classes hôtes",
+  "diag.coroutine_restricted_call": "cet appel peut suspendre l’exécution pendant l’initialisation ou le nettoyage",
   "diag.no_matching_native_overload": "aucune surcharge native correspondante pour « {0} »",
   "diag.ambiguous_call_to": "appel ambigu à '{0}'",
   "diag.ambiguous_generic_function_call": "appel de fonction générique ambigu '{0}' ; spécifier des arguments de type (par exemple {0}<T...>(...))",

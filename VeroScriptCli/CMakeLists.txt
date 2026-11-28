@@ -14,7 +14,7 @@ vs_add_cli_executable(VeroScriptCli
 		Private/VeroScriptCliRepl.cpp
 		Private/VeroScriptCliWatch.cpp
 		Private/VeroScriptMain.cpp
-	LINK_LIBRARIES VeroScript VeroScriptCpp VeroScriptCppAot VeroScriptCSharpAot
+	LINK_LIBRARIES VeroScript VeroScriptCpp VeroScriptCppFrontend VeroScriptCppAot VeroScriptCSharpAot
 		VeroScriptPythonAot VeroScriptTooling)
 
 target_include_directories(VeroScriptCli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Private")
@@ -38,7 +38,7 @@ endif()
 set_target_properties(VeroScriptCli PROPERTIES OUTPUT_NAME veroscript)
 vs_set_solution_folder(VeroScriptCli "CLI")
 
-if(BUILD_TESTING AND TARGET VeroScriptBuild AND TARGET VeroScriptRuntime AND NOT CMAKE_CROSSCOMPILING AND NOT APPLE)
+if(BUILD_TESTING AND TARGET VeroScriptBuild AND TARGET VeroScriptRuntime AND NOT CMAKE_CROSSCOMPILING)
 	find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
 	if(Python3_Interpreter_FOUND)
 		set(_application_protection_test)
@@ -58,6 +58,7 @@ if(BUILD_TESTING AND TARGET VeroScriptBuild AND TARGET VeroScriptRuntime AND NOT
 				"${VEROSCRIPT_MODULE_ROOT}/VeroScriptApplication/Private/Tests/ApplicationSdkIntegration.py"
 				--repo "${VEROSCRIPT_MODULE_ROOT}" --build "${CMAKE_BINARY_DIR}"
 				--cmake "${CMAKE_COMMAND}" --generator "${CMAKE_GENERATOR}" "--platform=${CMAKE_GENERATOR_PLATFORM}"
+				--version "${PROJECT_VERSION}" --pointer-size "${CMAKE_SIZEOF_VOID_P}"
 				--config "$<CONFIG>" --core "$<TARGET_FILE:VeroScript>" --tooling "$<TARGET_FILE:VeroScriptTooling>")
 			set_tests_properties(VeroScriptApplicationSdkIntegration PROPERTIES LABELS "VeroScript;Application;Sdk" TIMEOUT 240)
 		endif()
@@ -106,6 +107,7 @@ if(BUILD_TESTING)
 			add_test(NAME VeroScriptCliModulesTests COMMAND "${Python3_EXECUTABLE}"
 				"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/Modules/test_cli_modules.py"
 				--cli "$<TARGET_FILE:VeroScriptCli>" --module "$<TARGET_FILE:VeroScriptCliModuleFixture>"
+				--version "${PROJECT_VERSION}"
 				--conflict "$<TARGET_FILE:VeroScriptCliModuleConflict>"
 				--throw-query "$<TARGET_FILE:VeroScriptCliModuleThrowQuery>"
 				--throw-create "$<TARGET_FILE:VeroScriptCliModuleThrowCreate>"
@@ -190,6 +192,14 @@ if(BUILD_TESTING)
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptEvalCliTest.cmake")
 
 	add_test(
+		NAME VeroScriptTemplateStackCliTests
+		COMMAND ${CMAKE_COMMAND}
+			"-DVERO_CLI=$<TARGET_FILE:VeroScriptCli>"
+			"-DVERO_SOURCE=${CMAKE_CURRENT_BINARY_DIR}/VeroScriptTemplateStackCliTest-$<CONFIG>.vs"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptTemplateStackCliTest.cmake")
+	set_tests_properties(VeroScriptTemplateStackCliTests PROPERTIES LABELS "VeroScript;Core;Templates" TIMEOUT 60)
+
+	add_test(
 		NAME VeroScriptUnicodeCliTests
 		COMMAND ${CMAKE_COMMAND}
 			"-DVERO_CLI=$<TARGET_FILE:VeroScriptCli>"
@@ -225,6 +235,8 @@ if(BUILD_TESTING)
 		COMMAND ${CMAKE_COMMAND}
 			"-DVERO_CLI=$<TARGET_FILE:VeroScriptCli>"
 			${_cli_jit_args}
+			"-DVERO_CPP_VERSION=${PROJECT_VERSION}"
+			"-DVERO_CSHARP_VERSION=$<TARGET_PROPERTY:VeroScriptCSharpAot,VEROSCRIPT_CSHARP_AOT_VERSION>"
 			"-DVERO_WORK=${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCSharpAotCliTest"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptCSharpAotCliTest.cmake")
 	set_tests_properties(VeroScriptCSharpAotCliTests PROPERTIES
@@ -284,6 +296,7 @@ if(BUILD_TESTING AND TARGET VeroScriptPackageManager)
 			--source "${VEROSCRIPT_MODULE_ROOT}" --build "${CMAKE_BINARY_DIR}"
 			--cmake "${CMAKE_COMMAND}" --generator "${CMAKE_GENERATOR}"
 			"--platform=${CMAKE_GENERATOR_PLATFORM}" --config "$<CONFIG>"
+			--version "${PROJECT_VERSION}"
 			--core "$<TARGET_FILE:VeroScript>" --tooling "$<TARGET_FILE:VeroScriptTooling>"
 			--core-generated "$<TARGET_PROPERTY:VeroScript,BINARY_DIR>/Generated"
 			--cli "$<TARGET_FILE:VeroScriptCli>")

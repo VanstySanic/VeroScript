@@ -8,6 +8,8 @@
 
 再分发时保留实际依赖的原始许可证及固定来源清单，第三方法律文本维持原文。
 
+从源码构建并启用 Core 绑定时，参照[Core SDK 选择说明](../../../../VeroScript/Resources/Docs/Developer/zh-CN/build-and-assets.md#source-core-sdk-selection)。
+
 ## 模块指南
 
 | 模块 | 使用 | 维护 |

@@ -367,7 +367,8 @@ class MobileBuildEntryTests(unittest.TestCase):
 		import veroscript_mobile_native as native
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
-			(root / 'mobile-native-sdk.json').write_text(json.dumps({'nativeVersion': '0.1.1', 'externalDependencies': ['OpenSSL']}))
+			(root / 'mobile-native-sdk.json').write_text(json.dumps({'nativeVersion': '0.1.1',
+				'bundledNativeVersions': {'Curl': '0.1.3'}, 'externalDependencies': ['OpenSSL']}))
 			template = root / 'Resources/Tools/Packaging/MobileNativeConsumer/CMakeLists.txt'
 			template.parent.mkdir(parents=True)
 			template.write_text('fixture mobile consumer')
@@ -378,7 +379,7 @@ class MobileBuildEntryTests(unittest.TestCase):
 				'OPENSSL_ROOT_DIR': '/target/ssl', 'OPENSSL_INCLUDE_DIR': '/target/ssl/include',
 				'OPENSSL_SSL_LIBRARY': '/target/ssl/lib/libssl.a', 'OPENSSL_CRYPTO_LIBRARY': '/target/ssl/lib/libcrypto.a'}
 			builds = {name: root / name for name in native.SLICES['ios']}
-			with patch.dict(os.environ, {'OPENSSL_ROOT_DIR': '/host/openssl'}), \
+			with patch('os.environ', dict(os.environ, OPENSSL_ROOT_DIR='/host/openssl')), \
 					patch('veroscript_modules.build_cache', return_value=settings), \
 					patch.object(native, 'consumer_executable', return_value=binary), \
 					patch.object(native.subprocess, 'run') as command:
@@ -387,6 +388,7 @@ class MobileBuildEntryTests(unittest.TestCase):
 				for call in command.call_args_list:
 					self.assertNotIn('OPENSSL_ROOT_DIR', call.kwargs['env'])
 					if '-S' in call.args[0]:
+						self.assertIn('-DVERO_SDK_VERSION=0.1.3', call.args[0])
 						for key in ('OPENSSL_ROOT_DIR', 'OPENSSL_INCLUDE_DIR', 'OPENSSL_SSL_LIBRARY', 'OPENSSL_CRYPTO_LIBRARY'):
 							self.assertIn('-D' + key + ':PATH=' + settings[key], call.args[0])
 
@@ -430,10 +432,27 @@ class MobileBuildEntryTests(unittest.TestCase):
 	def test_mobile_catalogs_include_complete_owned_profile(self):
 		repo = Path(__file__).resolve().parents[4]
 		catalogs = mobile_catalog_files(repo)
-		for tag in ("en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"):
+		from veroscript_locale_registry import load_locale_registry
+		for tag in load_locale_registry(repo):
 			self.assertTrue(all(f"{tag}/{name}.json" in catalogs for name in
 								("language", "runtime", "embedding", "interop", "mobile")))
 		self.assertFalse(any(key.endswith(("tooling.json", "lsp.json", "dap.json")) for key in catalogs))
+
+	def test_mobile_catalogs_reject_missing_registered_locale(self):
+		from veroscript_locale_registry import REGISTRY, load_locale_registry
+		with tempfile.TemporaryDirectory() as temporary:
+			repo = Path(temporary)
+			baseline = repo / "VeroScript/Resources/Localization/en-US"
+			baseline.mkdir(parents=True)
+			(repo / "VeroScript/Public").mkdir()
+			(repo / "VeroScript/Public/VeroScriptVersion.h").touch()
+			(baseline / "probe.json").write_bytes(b'{}')
+			registry = repo / REGISTRY
+			registry.parent.mkdir()
+			locales = list(load_locale_registry().values())
+			registry.write_text(json.dumps({"schemaVersion": 1, "locales": locales}), encoding="utf-8")
+			with self.assertRaisesRegex(ValueError, r'Official locale catalog mismatch.*fr-FR/probe\.json'):
+				mobile_catalog_files(repo)
 
 	def test_release_archive_selection_ignores_ancestor_directory_names(self):
 		with tempfile.TemporaryDirectory(prefix="ReleaseEngineering-") as directory:
@@ -470,7 +489,7 @@ class MobileBuildEntryTests(unittest.TestCase):
 			source_marker = root / 'VeroScript/Public/VeroScriptVersion.h'
 			source_marker.parent.mkdir(parents=True)
 			source_marker.write_text('// source root marker\n', encoding='utf-8')
-			with patch.dict(os.environ, {"PATH": str(root) + os.pathsep + os.environ["PATH"]}), \
+			with patch('os.environ', dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'])), \
 					patch.object(package_mobile, "mobile_catalog_files", return_value={}), \
 					patch.object(package_mobile, "verify_android_aar", return_value={}), \
 					patch.object(package_mobile, "stage_aot_headers", return_value={}), \
@@ -482,7 +501,8 @@ class MobileBuildEntryTests(unittest.TestCase):
 					header.write_text("a" * 64)
 				package_mobile.android(root, stage, "gradle")
 			self.assertTrue(marker.is_file(), "Gradle batch command was not executed")
-			self.assertTrue((stage / "VeroScriptAndroid-0.1.1.aar").is_file())
+			native_version = package_mobile.load_versions(root)["nativeVersion"]
+			self.assertTrue((stage / f"VeroScriptAndroid-{native_version}.aar").is_file())
 
 	def test_aot_service_header_bundle_preserves_matching_target_contract(self):
 		with tempfile.TemporaryDirectory() as directory:

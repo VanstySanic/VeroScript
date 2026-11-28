@@ -2,24 +2,33 @@
 # SPDX-License-Identifier: MIT
 
 """Verify .NET single-file installer payloads without executing the target apphost."""
+from contextlib import nullcontext
 import gzip
 import hashlib
+import io
+import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import tarfile
 import tempfile
+import zipfile
 import zlib
 
-from veroscript_products import NATIVE_TARGETS, installer_filename
+from veroscript_products import NATIVE_TARGETS, installer_filename, verify_functional_payload
 
 # .NET 9 HostModel AppHost/HostWriter.cs and Bundle/{Manifest,FileEntry}.cs.
 BUNDLE_SIGNATURE = bytes.fromhex('8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae')
 PART_PREFIX = 'VeroScriptInstaller.EmbeddedBundle.zip.'
 BLOCK = 1024 * 1024
 PART_LIMIT = 1024 * BLOCK
+# Mirror InstallerConstants and InstallerBundleArchive extraction limits.
+MAX_PAYLOAD_FILES = 200_000
+MAX_PAYLOAD_FILE_SIZE = 8 * 1024**3
+MAX_PAYLOAD_SIZE = 32 * 1024**3
 _VERIFIED_DOWNLOADS = set()
 
 
@@ -123,7 +132,153 @@ def _assembly_metadata(assembly, key):
 	return assembly[start:end].decode('ascii')
 
 
-def _verify_apphost(stream, target, expected_payload):
+class _BundlePayload(io.RawIOBase):
+	"""Read the ZIP from uncompressed apphost parts without copying it to disk."""
+
+	def __init__(self, stream, parts):
+		super().__init__()
+		self.stream = stream
+		self.parts = parts
+		self.size = sum(size for _, size, _ in parts)
+		self.position = 0
+
+	def readable(self):
+		return True
+
+	def seekable(self):
+		return True
+
+	def tell(self):
+		return self.position
+
+	def seek(self, offset, whence=os.SEEK_SET):
+		start = {os.SEEK_SET: 0, os.SEEK_CUR: self.position, os.SEEK_END: self.size}[whence]
+		if start + offset < 0:
+			raise OSError('Invalid installer ZIP seek')
+		self.position = start + offset
+		return self.position
+
+	def readinto(self, buffer):
+		written, start = 0, 0
+		for offset, size, _ in self.parts:
+			end = start + size
+			if self.position < end:
+				length = min(len(buffer) - written, end - self.position)
+				self.stream.seek(offset + self.position - start)
+				buffer[written:written + length] = _read(self.stream, length)
+				self.position += length
+				written += length
+				if written == len(buffer):
+					break
+			start = end
+		return written
+
+
+def _payload_members(archive):
+	from veroscript_business_release import portable_path
+	entries = archive.infolist()
+	if not 0 < len(entries) <= MAX_PAYLOAD_FILES + 1024:
+		raise ValueError('Invalid embedded installer entry count')
+	files, aliases = {}, set()
+	total_size = 0
+	for entry in entries:
+		directory = entry.is_dir()
+		name = portable_path(entry.orig_filename.removesuffix('/') if directory else entry.orig_filename)
+		alias = name.casefold()
+		mode = stat.S_IFMT(entry.external_attr >> 16)
+		if (entry.orig_filename != entry.filename or alias in aliases
+				or mode not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
+				or entry.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+			raise ValueError(f'Duplicate, linked or invalid installer ZIP entry: {name}')
+		aliases.add(alias)
+		if directory:
+			if entry.file_size:
+				raise ValueError(f'Nonempty directory entry in installer ZIP: {name}')
+			continue
+		if entry.file_size > MAX_PAYLOAD_FILE_SIZE:
+			raise ValueError(f'Installer ZIP entry exceeds its size limit: {name}')
+		total_size += entry.file_size
+		files[name] = entry
+	if total_size > MAX_PAYLOAD_SIZE:
+		raise ValueError('Installer ZIP exceeds its expanded size limit')
+	file_aliases = {name.casefold() for name in files}
+	for name in aliases:
+		if any(parent.as_posix() in file_aliases for parent in Path(name).parents):
+			raise ValueError(f'Installer ZIP uses a file as a directory: {name}')
+	return files
+
+
+def _verify_payload_files(archive, manifest, entries):
+	from veroscript_business_release import portable_path
+	components = manifest.get('components')
+	if not isinstance(components, list) or not components:
+		raise ValueError('Embedded installer manifest has no components')
+	declared = {}
+	for component in components:
+		if (not isinstance(component, dict) or not isinstance(component.get('payloadDirectory'), str)
+				or not isinstance(component.get('files'), list) or not component['files']):
+			raise ValueError('Invalid embedded installer component inventory')
+		prefix = portable_path(component['payloadDirectory'])
+		for item in component['files']:
+			if (not isinstance(item, dict) or not isinstance(item.get('path'), str)
+					or type(item.get('size')) is not int or not isinstance(item.get('sha256'), str)
+					or not re.fullmatch(r'[0-9a-fA-F]{64}', item['sha256'])):
+				raise ValueError('Invalid embedded installer file record')
+			name = prefix + '/' + portable_path(item['path'])
+			if name in declared:
+				raise ValueError(f'Duplicate embedded installer file record: {name}')
+			declared[name] = item
+	if len(declared) > MAX_PAYLOAD_FILES or declared.keys() != entries.keys():
+		raise ValueError('Embedded installer manifest and ZIP file inventories differ')
+	verify_functional_payload(declared)
+	for name, item in declared.items():
+		entry = entries[name]
+		if entry.file_size != item['size']:
+			raise ValueError(f'Embedded installer file size mismatch: {name}')
+		with archive.open(entry) as source:
+			checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+		if checksum != item['sha256'].lower():
+			raise ValueError(f'Embedded installer file SHA-256 mismatch: {name}')
+
+
+def _verify_payload_manifest(stream, target, business, version, native_version=None):
+	platform, architecture = NATIVE_TARGETS[target]
+	profile, product = {'CoreSDK': ('core-sdk', 'sdk'), 'WebAssembly': ('web', 'web')}.get(
+		business, (business.lower(), business.lower()))
+	expected = {'profileId': profile, 'productId': 'dev.veroscript.' + product,
+		'productVersion': version, 'platform': platform, 'architecture': architecture}
+	try:
+		with zipfile.ZipFile(stream) as archive:
+			entries = _payload_members(archive)
+			metadata = entries.pop('manifest.json', None)
+			if metadata is None or not 0 < metadata.file_size <= 64 * BLOCK:
+				raise ValueError('Missing or invalid embedded installer manifest')
+			manifest = json.loads(archive.read(metadata))
+			if not isinstance(manifest, dict) or type(manifest.get('schemaVersion')) is not int or manifest['schemaVersion'] != 1:
+				raise ValueError('Unsupported embedded installer manifest schema')
+			if any(manifest.get(key) != value for key, value in expected.items()):
+				raise ValueError(f'Embedded installer manifest does not match {business} {version} for {target}')
+			_verify_payload_files(archive, manifest, entries)
+			if business == 'Cpp':
+				from veroscript_cpp_host import contains_cpp_host, verify_cpp_host_payload
+				if contains_cpp_host(entries):
+					directories = [component['payloadDirectory'] + '/' for component in manifest['components']
+								   if component.get('id') == 'cpp-runtime']
+					if len(directories) != 1:
+						raise ValueError('C++ shared host installer is missing its runtime component')
+					prefix = directories[0]
+					runtime = {}
+					for name, entry in entries.items():
+						if name.startswith(prefix):
+							with archive.open(entry) as file:
+								runtime[name[len(prefix):]] = (file.read(BLOCK), entry.external_attr >> 16)
+					if not verify_cpp_host_payload(runtime, (platform, architecture), native_version=native_version):
+						raise ValueError('C++ shared host installer is missing its runtime payload')
+	except (zipfile.BadZipFile, UnicodeError, json.JSONDecodeError) as error:
+		raise ValueError('Invalid embedded installer ZIP or manifest') from error
+
+
+def _verify_apphost(stream, target, expected_payload, product=None, *, scratch=None):
 	from veroscript_release import native_identity
 	stream.seek(0)
 	if native_identity(stream.read(4096)) != NATIVE_TARGETS[target]:
@@ -140,22 +295,35 @@ def _verify_apphost(stream, target, expected_payload):
 	if _assembly_metadata(assembly, 'VeroScriptInstaller.BundlePartCount') != str(len(names)):
 		raise ValueError('Installer assembly content part count mismatch')
 	declared = _assembly_metadata(assembly, 'VeroScriptInstaller.BundleSha256').lower()
-	checksum = hashlib.sha256()
-	for name in names:
-		for data in _entry_chunks(stream, entries[name]):
-			checksum.update(data)
-	actual = checksum.hexdigest()
-	if actual != declared or (expected_payload is not None and actual != expected_payload):
-		raise ValueError('Embedded installer payload differs from its verified bundle SHA-256')
-	return actual
+	parts = [entries[name] for name in names]
+	# Compressed apphost parts need a seekable ZIP copy. Published content
+	# parts are normally stored as-is, allowing a direct read in that case.
+	temporary = tempfile.TemporaryFile(dir=scratch) if product and any(part[2] for part in parts) else nullcontext()
+	with temporary as expanded:
+		checksum = hashlib.sha256()
+		for part in parts:
+			for data in _entry_chunks(stream, part):
+				checksum.update(data)
+				if expanded is not None:
+					expanded.write(data)
+		actual = checksum.hexdigest()
+		if actual != declared or (expected_payload is not None and actual != expected_payload):
+			raise ValueError('Embedded installer payload differs from its verified bundle SHA-256')
+		if product:
+			if expanded is not None:
+				_verify_payload_manifest(expanded, target, *product)
+			else:
+				with io.BufferedReader(_BundlePayload(stream, parts)) as payload:
+					_verify_payload_manifest(payload, target, *product)
+		return actual
 
 
-def verify_apphost(path, target, expected_payload=None):
+def verify_apphost(path, target, expected_payload=None, *, product=None, scratch=None):
 	with Path(path).open('rb') as stream:
-		return _verify_apphost(stream, target, expected_payload)
+		return _verify_apphost(stream, target, expected_payload, product, scratch=scratch)
 
 
-def verify_linux_download(path, target, expected_payload=None, *, scratch=None):
+def verify_linux_download(path, target, expected_payload=None, *, product=None, scratch=None):
 	executable = path.name.removesuffix('.tar.gz')
 	with gzip.open(path, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r|') as archive:
 		member = archive.next()
@@ -169,15 +337,15 @@ def verify_linux_download(path, target, expected_payload=None, *, scratch=None):
 			while chunk := archive.fileobj.read(BLOCK):
 				if chunk.strip(b'\x00'):
 					raise ValueError('Unexpected data after the installer download archive')
-			return _verify_apphost(program, target, expected_payload)
+			return _verify_apphost(program, target, expected_payload, product, scratch=scratch)
 
 
-def verify_installer_download(path, business, version, target, checksum, repo=None):
+def verify_installer_download(path, business, version, target, checksum, repo=None, *, native_version=None):
 	if path.name != installer_filename(business, version, target):
 		raise ValueError('Installer download filename differs from the target contract')
 	if target.startswith('macos-'):
 		from veroscript_macos_installer import verify_disk_image
-		verify_disk_image(path, business, version, target, repo)
+		verify_disk_image(path, business, version, target, repo, native_version=native_version)
 		return
 	if repo is not None and target.startswith('win-'):
 		from veroscript_icons import verify_windows_executable_icon
@@ -185,13 +353,15 @@ def verify_installer_download(path, business, version, target, checksum, repo=No
 			verify_windows_executable_icon(repo, stream, path)
 	# The candidate verifier has already hashed the outer artifact. Reuse the
 	# payload audit when publication materializes the exact same artifact again.
-	key = (checksum.lower(), target, path.name)
+	key = (checksum.lower(), target, path.name, native_version)
 	if key not in _VERIFIED_DOWNLOADS:
+		from veroscript_release import scratch_directory
+		scratch = scratch_directory(repo) if repo is not None else None
+		product = (business, version, native_version)
 		if target.startswith('linux-'):
-			from veroscript_release import scratch_directory
-			verify_linux_download(path, target, scratch=scratch_directory(repo) if repo is not None else None)
+			verify_linux_download(path, target, product=product, scratch=scratch)
 		else:
-			verify_apphost(path, target)
+			verify_apphost(path, target, product=product, scratch=scratch)
 		_VERIFIED_DOWNLOADS.add(key)
 
 
@@ -208,7 +378,7 @@ def package_unix_installer(repo, program, output, business, version, target, exp
 				entry = archive.gettarinfo(program, arcname=filename.removesuffix('.tar.gz'))
 				entry.mode = 0o755
 				archive.addfile(entry, source)
-			verify_linux_download(stage, target, expected_payload, scratch=stage.parent)
+			verify_linux_download(stage, target, expected_payload, product=(business, version), scratch=stage.parent)
 		else:
 			raise ValueError('A Unix installer download requires a Linux or macOS target')
 		os.replace(stage, output / filename)

@@ -23,34 +23,41 @@ Directory.CreateDirectory(output);
 var parts = new List<Microsoft.Build.Framework.ITaskItem>();
 using (var input = File.OpenRead(Archive))
 {
-    if (input.Length == 0 || input.Length > 32L * partSize)
-        throw new InvalidDataException("The installer bundle archive has an unsupported size.");
-    using (var sha = System.Security.Cryptography.SHA256.Create())
-        Sha256 = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
-    input.Position = 0;
-    var buffer = new byte[1024 * 1024];
-    while (input.Position < input.Length)
-    {
-        var name = "VeroScriptInstaller.EmbeddedBundle.zip." + parts.Count.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
-        var path = Path.Combine(output, name);
-        using (var part = File.Create(path))
-        {
-            long remaining = Math.Min(partSize, input.Length - input.Position);
-            while (remaining > 0)
-            {
-                int read = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
-                if (read == 0) throw new EndOfStreamException("The installer bundle archive changed while reading.");
-                part.Write(buffer, 0, read);
-                remaining -= read;
-            }
-        }
-        var item = new Microsoft.Build.Utilities.TaskItem(path);
-        item.SetMetadata("Link", name);
-        item.SetMetadata("TargetPath", name);
-        item.SetMetadata("CopyToOutputDirectory", "PreserveNewest");
-        item.SetMetadata("CopyToPublishDirectory", "PreserveNewest");
-        parts.Add(item);
-    }
+	if (input.Length == 0 || input.Length > 32L * partSize)
+	{
+		throw new InvalidDataException("The installer bundle archive has an unsupported size.");
+	}
+	using (var sha = System.Security.Cryptography.SHA256.Create())
+	{
+		Sha256 = BitConverter.ToString(sha.ComputeHash(input)).Replace("-", "");
+	}
+	input.Position = 0;
+	var buffer = new byte[1024 * 1024];
+	while (input.Position < input.Length)
+	{
+		var name = "VeroScriptInstaller.EmbeddedBundle.zip." + parts.Count.ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
+		var path = Path.Combine(output, name);
+		using (var part = File.Create(path))
+		{
+			long remaining = Math.Min(partSize, input.Length - input.Position);
+			while (remaining > 0)
+			{
+				int read = input.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
+				if (read == 0)
+				{
+					throw new EndOfStreamException("The installer bundle archive changed while reading.");
+				}
+				part.Write(buffer, 0, read);
+				remaining -= read;
+			}
+		}
+		var item = new Microsoft.Build.Utilities.TaskItem(path);
+		item.SetMetadata("Link", name);
+		item.SetMetadata("TargetPath", name);
+		item.SetMetadata("CopyToOutputDirectory", "PreserveNewest");
+		item.SetMetadata("CopyToPublishDirectory", "PreserveNewest");
+		parts.Add(item);
+	}
 }
 Parts = parts.ToArray();
 PartCount = parts.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -79,8 +86,8 @@ PartCount = parts.Count.ToString(System.Globalization.CultureInfo.InvariantCultu
 var file = new System.IO.FileInfo(Executable);
 if (!file.Exists || file.Length == 0)
 {
-    Log.LogError("The single-file installer is missing or empty. Build from VeroScriptInstaller with its pinned .NET 9 SDK; affected .NET 10 bundlers silently produce empty files above 2 GiB.");
-    return false;
+	Log.LogError("The single-file installer is missing or empty. Build from VeroScriptInstaller with its pinned .NET 9 SDK; affected .NET 10 bundlers silently produce empty files above 2 GiB.");
+	return false;
 }
 			]]></Code>
 		</Task>

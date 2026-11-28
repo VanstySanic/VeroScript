@@ -6,16 +6,20 @@
 #include "VeroScriptCSharpAot.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptModuleLoader.h"
+#include "VeroScriptPath.h"
 #include "VeroScriptAst.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 
 #ifndef VEROSCRIPT_CSHARP_AOT_TEST_VERSION
-#define VEROSCRIPT_CSHARP_AOT_TEST_VERSION "0.1.1"
+#define VEROSCRIPT_CSHARP_AOT_TEST_VERSION "0.2.1"
 #endif
 
 namespace
@@ -40,6 +44,84 @@ namespace
 			++Count;
 		}
 		return Count;
+	}
+
+	bool TestImportedFileOutputProtection()
+	{
+		namespace fs = std::filesystem;
+		namespace Path = VeroScript::PathUtil;
+		const auto Directory = Path::MakeTemporarySiblingPath(fs::temp_directory_path() / "veroscript-csharp-aot-inputs");
+		if (!Expect(fs::create_directory(Directory), "create AOT file fixture directory"))
+		{
+			return false;
+		}
+		const auto Entry = Directory / "main.vs";
+		const auto Imported = Directory / "imported.vs";
+		const auto Generated = Directory / "Program.cs";
+		const std::string Source = "export int imported_value() { return 42; }\n";
+		std::ofstream(Entry, std::ios::binary) << "import \"imported.vs\";\nvoid main() { print(imported_value()); }\n";
+		std::ofstream(Imported, std::ios::binary) << Source;
+
+		std::string Error;
+		bool Passed = Expect(VeroScript::EmitCSharpFromFile(Path::ToUtf8(Entry), Path::ToUtf8(Generated), Error)
+		        && fs::is_regular_file(Generated),
+		    "AOT file API emits an entry with imports");
+		Passed &= Expect(!VeroScript::EmitCSharpFromFile(Path::ToUtf8(Entry), Path::ToUtf8(Imported), Error)
+		        && Error.find("output path must differ from AOT inputs") != std::string::npos,
+		    "AOT file API rejects overwriting an import");
+		{
+			std::ifstream Input(Imported, std::ios::binary);
+			const std::string Contents(std::istreambuf_iterator<char>{Input}, std::istreambuf_iterator<char>{});
+			Passed &= Expect(Contents == Source, "AOT file API preserves the imported file");
+		}
+
+		const auto Extension = Directory / "reader.vs";
+		const auto Dependency = Directory / "input.txt";
+		std::ofstream(Entry, std::ios::binary) << "import compiler \"reader.vs\"; int main(){return 0;}\n";
+		std::ofstream(Dependency, std::ios::binary) << "stable";
+		std::ofstream(Extension, std::ios::binary) << R"VS(
+import "compiler.vs";
+using callback=fn(std::compiler::context,std::compiler::output)->void;
+callback create(){
+	return [](std::compiler::context ctx,std::compiler::output out)->void{
+		auto dep=ctx.read_dependency("input.txt");
+		assert(dep.exists());
+		assert(dep.content()=="stable");
+	};
+}
+export void register_extension(std::compiler::registration reg){
+	std::compiler::subscription s=std::compiler::subscription();
+	s.event=std::compiler::event::module;
+	std::compiler::processor_definition d=std::compiler::processor_definition();
+	d.id="test.aot.input";
+	d.version="1.0.0";
+	d.phases=array<std::compiler::phase>{std::compiler::phase::bodies};
+	d.operations=array<std::compiler::operation>{};
+	d.subscriptions=array<std::compiler::subscription>{s};
+	reg.register_processor(d,create);
+}
+)VS";
+		VeroScript::FCodegenOptions Options;
+		Options.StdlibSearchPaths = {VEROSCRIPT_STDLIB_DIR};
+		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
+		VeroScript::FCSharpCodegenBackend Backend;
+		VeroScript::FCodegenResult Result;
+		std::vector<std::string> Inputs;
+		if (!Expect(Backend.EmitFromFileWithInputs(Path::ToUtf8(Entry), Options, Result, &Inputs),
+		        "AOT emits a program whose compiler extension reads a disk dependency"))
+		{
+			std::cerr << Result.Error << '\n';
+			Passed = false;
+		}
+		Passed &= Expect(std::any_of(Inputs.begin(), Inputs.end(), [&](const std::string& Input)
+		    { return Path::Equal(Input, Path::ToUtf8(Dependency)); }),
+		    "AOT reports the dependency read by a compiler extension during body preparation");
+		std::error_code Cleanup;
+		for (const auto& File : {Entry, Imported, Generated, Extension, Dependency, Directory})
+		{
+			fs::remove(File, Cleanup);
+		}
+		return Passed;
 	}
 
 	bool TestInitializationInspectionDepth()
@@ -91,7 +173,7 @@ namespace
 
 int main(int Argc, char** Argv)
 {
-	if (!TestInitializationInspectionDepth())
+	if (!TestInitializationInspectionDepth() || !TestImportedFileOutputProtection())
 	{
 		return EXIT_FAILURE;
 	}

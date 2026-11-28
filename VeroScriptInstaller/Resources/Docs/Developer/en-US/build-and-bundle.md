@@ -81,7 +81,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -126,10 +126,11 @@ The packaging pipeline runs `--verify-localization` and
 optional signing step. Check exit codes: these switches perform self-checks,
 not an interactive install or a manual GUI acceptance test.
 
-Localization verification checks all six built-in catalogs, all eight product
-profiles and their component resource keys, nonempty values and matching format
-placeholders. It also exercises partial external overlays, Chinese language-tag
-fallback and language switching for progress/results/common failures. Missing
+Localization verification checks every registered built-in catalog, every product
+profile and its component resource keys, nonempty values and matching format
+placeholders. It also exercises partial external overlays, language switching for
+progress, results and common failures, and Chinese script fallback with a fixed
+set of catalogs. Missing
 built-in translations cannot silently pass by falling back to English.
 
 Localization resource keys are part of the manifest fingerprint. Rebuild bundles

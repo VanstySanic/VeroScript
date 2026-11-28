@@ -1,5 +1,9 @@
 # Script compilation extensions
 
+## Declaration queries
+
+`context.declarations(target, module, owner)` filters declarations by target, module ID, and owner ID in their original order. An empty module or owner string leaves that dimension unrestricted. `context.has_top_level_function("::Example::run")` checks top-level functions in the current module. A processor can replace a type and then add declarations allowed in the same phase using the original owner ID.
+
 <a id="source-extension-activation"></a>
 
 Use an extension supplied by your host or application to process annotations or generate declarations before normal checking. Activate source extensions with import compiler at the start of the entry file, following optional comments and earlier compiler imports. Ordinary import does not execute extension registration.

@@ -574,6 +574,43 @@ try
 	Expect(reversedUnicode.Succeeded && unicodeNames.Files.All(file => reversedUnicode.Files.Single(
 		other => other.InputPath == file.InputPath).OutputName == file.OutputName),
 		"Unicode collision resolution must be stable when project inputs are reordered");
+
+	if (!OperatingSystem.IsWindows())
+	{
+		string unixRoot = Path.Combine(root, "literal-backslash");
+		Directory.CreateDirectory(unixRoot);
+		const string inputName = @"..\Outside.cs";
+		string inputPath = Path.Combine(unixRoot, inputName);
+		string encodedPath = Path.Combine(unixRoot, "..%5COutside.cs");
+		string callerPath = Path.Combine(unixRoot, "Caller.cs");
+		File.WriteAllText(inputPath, "public static class Outside { public static int Read() => 42; }");
+		File.WriteAllText(encodedPath, "public static class Encoded { public static int Read() => 7; }");
+		File.WriteAllText(callerPath, "public static class Caller { public static int Read() => Outside.Read(); }");
+		CSharpTranspileProjectResult unixNames = CSharpTranspiler.TranspileProject([inputPath, encodedPath, callerPath],
+			new() { ProjectRoot = unixRoot, ValidateGeneratedSources = false });
+		Expect(unixNames.Succeeded && unixNames.Files.Count == 3, "Unix filenames with a literal backslash remain valid source inputs");
+		CSharpTranspiledFile escaped = unixNames.Files.Single(file => file.InputPath == inputPath);
+		CSharpTranspiledFile encoded = unixNames.Files.Single(file => file.InputPath == encodedPath);
+		CSharpTranspiledFile caller = unixNames.Files.Single(file => file.InputPath == callerPath);
+		Expect(Path.GetFileName(escaped.OutputName) == escaped.OutputName && !escaped.OutputName.Contains('\\'),
+			"a literal backslash in a Unix source filename must not become an output directory separator");
+		Expect(escaped.OutputName != encoded.OutputName && caller.Source.Contains($"import \"{escaped.OutputName}\";", StringComparison.Ordinal),
+			"escaped filenames must remain distinct and imports must use the final allocated filename");
+		using JsonDocument manifest = JsonDocument.Parse(unixNames.ManifestJson);
+		Expect(manifest.RootElement.GetProperty("files").EnumerateArray().Any(file =>
+			file.GetProperty("input").GetString() == inputName && file.GetProperty("output").GetString() == escaped.OutputName),
+			"the manifest must preserve the real Unix input name alongside its portable output name");
+		if (args.Length != 0)
+		{
+			CSharpTranspileProjectResult validated = CSharpTranspiler.TranspileProject([inputPath, encodedPath, callerPath], new()
+			{
+				ProjectRoot = unixRoot,
+				ValidateGeneratedSources = true,
+				VeroScriptExecutable = args[0]
+			});
+			Expect(validated.Succeeded, string.Join(Environment.NewLine, validated.Diagnostics.Select(item => item.Message)));
+		}
+	}
 }
 finally
 {

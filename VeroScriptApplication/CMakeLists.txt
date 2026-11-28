@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+
 enable_language(C)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/miniz_export.h" "#pragma once\n#define MINIZ_EXPORT\n")
 set(_application_vendor "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty")
@@ -39,15 +42,15 @@ configure_package_config_file(Resources/Tools/CMake/VeroScriptApplicationConfig.
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptApplicationConfig.cmake"
 	INSTALL_DESTINATION lib/cmake/VeroScriptApplication)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptApplicationConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 install(TARGETS VeroScriptApplication VeroScriptApplicationZip EXPORT VeroScriptApplicationTargets
 	ARCHIVE DESTINATION lib COMPONENT VeroScriptApplication)
 install(EXPORT VeroScriptApplicationTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptApplication
 	COMPONENT VeroScriptApplication)
 install(CODE "
-    file(SHA256 \"$<TARGET_FILE:VeroScript>\" _application_core_sha)
-    file(WRITE \"\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptApplication/VeroScriptApplicationCoreBuild.cmake\"
-        \"set(VeroScriptApplication_CORE_BUILD_ID \\\"\${_application_core_sha}\\\")\\n\")
+	file(SHA256 \"$<TARGET_FILE:VeroScript>\" _application_core_sha)
+	file(WRITE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptApplication/VeroScriptApplicationCoreBuild.cmake\"
+		\"set(VeroScriptApplication_CORE_BUILD_ID \\\"\${_application_core_sha}\\\")\\n\")
 " COMPONENT VeroScriptApplication)
 install(DIRECTORY Public/ DESTINATION include/Application COMPONENT VeroScriptApplication
 	PATTERN VeroScriptApplicationPackages.h EXCLUDE)
@@ -64,7 +67,7 @@ if(TARGET VeroScriptApplicationPackages)
 	configure_package_config_file(Resources/Tools/CMake/VeroScriptApplicationPackagesConfig.cmake.in
 		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptApplicationPackagesConfig.cmake" INSTALL_DESTINATION lib/cmake/VeroScriptApplicationPackages)
 	write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptApplicationPackagesConfigVersion.cmake"
-		VERSION 0.1.1 COMPATIBILITY ExactVersion)
+		VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 	install(TARGETS VeroScriptApplicationPackages EXPORT VeroScriptApplicationPackagesTargets
 		ARCHIVE DESTINATION lib COMPONENT VeroScriptApplicationPackages)
 	install(EXPORT VeroScriptApplicationPackagesTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptApplicationPackages COMPONENT VeroScriptApplicationPackages)
@@ -83,11 +86,23 @@ if(BUILD_TESTING)
 	add_test(NAME VeroScriptApplicationTests COMMAND VeroScriptApplicationTests
 		"${CMAKE_CURRENT_BINARY_DIR}/Tests/$<CONFIG>" ${VEROSCRIPT_TEST_SODIUM_LIBRARY})
 	set_tests_properties(VeroScriptApplicationTests PROPERTIES LABELS "VeroScript;Application" TIMEOUT 120)
+	add_test(NAME VeroScriptPreparedInspectionTests COMMAND VeroScriptApplicationTests --prepared-inspection)
+	set_tests_properties(VeroScriptPreparedInspectionTests PROPERTIES LABELS "VeroScript;Application" TIMEOUT 90)
+	if(TARGET VeroScriptAsmJitBackend)
+		add_dependencies(VeroScriptApplicationTests VeroScriptAsmJitBackend)
+		add_test(NAME VeroScriptPreparedInspectionTests.Jit COMMAND VeroScriptApplicationTests --prepared-inspection
+			"$<TARGET_FILE:VeroScriptAsmJitBackend>")
+		set_tests_properties(VeroScriptPreparedInspectionTests.Jit PROPERTIES LABELS "VeroScript;Application;Jit" TIMEOUT 90)
+	endif()
 	if(VEROSCRIPT_BUILD_PACKAGE_MANAGER AND TARGET VeroScriptNativeExtensionFixture AND NOT CMAKE_CROSSCOMPILING)
 		add_executable(VeroScriptApplicationPackageServicesTests Private/Tests/PackageServicesTests.cpp)
 		target_include_directories(VeroScriptApplicationPackageServicesTests PRIVATE "${_application_vendor}")
 		target_link_libraries(VeroScriptApplicationPackageServicesTests PRIVATE
 			VeroScriptApplicationPackages VeroScriptPackageManager)
+		if(VEROSCRIPT_BUILD_BUILD_SYSTEM AND TARGET VeroScriptBytecodeVm)
+			target_link_libraries(VeroScriptApplicationPackageServicesTests PRIVATE VeroScriptBuild VeroScriptBytecodeVm)
+			target_compile_definitions(VeroScriptApplicationPackageServicesTests PRIVATE VEROSCRIPT_TEST_PACKAGE_BUILD=1)
+		endif()
 		add_dependencies(VeroScriptApplicationPackageServicesTests VeroScriptNativeExtensionFixture)
 		vs_apply_cxx_defaults(VeroScriptApplicationPackageServicesTests)
 		vs_set_solution_folder(VeroScriptApplicationPackageServicesTests "Tests/Application")

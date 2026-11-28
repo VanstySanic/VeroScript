@@ -49,10 +49,12 @@
 
 ## 문서와 출판
 
-전체 모듈 목록은 [사용자 진입 페이지](../../User/ko-KR/index.md)를 참조하세요. 문서 소유권, 여섯 언어 유지보수, 검증 명령과 All/User 패키징은 [문서 유지보수 가이드](../../Developer/ko-KR/index.md)에서 관리합니다.
+전체 모듈 목록은 [사용자 진입 페이지](../../User/ko-KR/index.md)를 참조하세요. 문서 소유권, 등록된 언어 유지보수, 검증 명령과 All/User 패키징은 [문서 유지보수 가이드](../../Developer/ko-KR/index.md)에서 관리합니다.
 
 출판된 문서의 링크와 앵커는 오프라인에서 사용할 수 있습니다. 소스 코드 참조와 외부 사이트는 네트워크가 필요합니다. 사용법과 튜토리얼에는 User를, 유지보수 가이드와 규약에는 All을 사용하세요. 두 컬렉션 모두 History를 포함하지 않습니다.
 
 [사용자 문서](../../User/ko-KR/index.md) · [개발자 문서](../../Developer/ko-KR/index.md)
+
+<!-- locale-navigation -->
 
 언어: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

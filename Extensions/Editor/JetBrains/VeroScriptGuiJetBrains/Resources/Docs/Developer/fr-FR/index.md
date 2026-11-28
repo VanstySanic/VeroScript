@@ -84,7 +84,7 @@ python -B Resources/Tools/check-static.py
 Windows : `gradlew.bat` ; POSIX : `bash ./gradlew` au besoin.
 `-PlocalIdePath=/absolute/path/to/Rider` choisit un SDK installé. Les tâches
 racines explicites évitent de sélectionner tous les tests des sous-projets.
-La sortie GUI est `VeroScriptGuiJetBrains-0.1.1.zip`, indépendante. L’empaquetage IDE
+La sortie GUI est `VeroScriptGuiJetBrains-0.2.1.zip`, indépendante. L’empaquetage IDE
 agrégé enregistre GuiJetBrains séparément, construit le plugin de base et vérifie
 les deux ZIP locaux ensemble avec leurs versions respectives. Les commandes
 ci-dessus restent disponibles pour les builds de développement autonomes.
@@ -101,7 +101,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 
 Les tests couvrent redémarrage des lexeurs, saisie incomplète, héritage/restrictions
 du catalogue, chemins déplaçables, ordre et séparation des arguments, entrées,
-limites d’images, ressources/écrasement, persistance, enregistrement et six langues.
+limites d’images, ressources/écrasement, persistance, enregistrement et les catalogues des langues enregistrées.
 Avec un Runtime GUI réel, validez ML/VS/artefacts en Check/Compile/Preview,
 déplacement, fournisseurs, chemins Unicode/espaces, arrêt et liens de diagnostic
 sur chaque OS. Vérifiez dans Rider coloration en ligne, présélection, guillemets,
@@ -118,7 +118,7 @@ L’interface Rider interactive, Preview/Stop avec une fenêtre réelle, la relo
 les autres OS et l’intégration à un véritable hôte restent à valider séparément.
 Ces résultats couvrent uniquement l’environnement testé.
 
-Maintenez ensemble les six langues UI/User/Developer. Le manifeste est enregistré
+Maintenez ensemble les langues enregistrées UI/User/Developer. Le manifeste est enregistré
 au catalogue partagé ; exécutez les contrôles de publication lors des modifications documentaires.
 
 [Guide utilisateur](../../User/fr-FR/index.md) · [Normes](../../../../../../../../Resources/Docs/Standards/fr-FR/GENERAL.md)

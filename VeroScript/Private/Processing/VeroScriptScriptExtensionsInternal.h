@@ -101,6 +101,7 @@ namespace VeroScript::ScriptExtensions
 	};
 	FDynamicArrayHandle Array(std::string Element, std::vector<FValue> Values = {});
 	std::string Text(const FValue&);
+	std::string NormalizeFunctionName(std::string_view);
 	std::int64_t Integer(const FValue&);
 	const std::vector<FValue>& Elements(const FValue&);
 	FValue Get(const FBridgeValue&, std::string_view Name);

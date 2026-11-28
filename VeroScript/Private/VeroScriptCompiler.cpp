@@ -35,6 +35,21 @@
 namespace VeroScript
 {
 
+	bool VeroScriptCompiler::InspectPrepared(const FPreparedProgram& Prepared,
+	    const std::vector<FNativeFunction>* Natives, const IHostBindingCatalog* Bindings)
+	{
+		struct FInspectionScope
+		{
+			bool& Active;
+			~FInspectionScope()
+			{
+				Active = false;
+			}
+		} Scope{bInspectDeclarations};
+		bInspectDeclarations = true;
+		return bool(CompilePrepared(Prepared, Natives, Bindings)) && !HasError();
+	}
+
 	std::unique_ptr<FBytecodeModule> VeroScriptCompiler::CompilePrepared(const FPreparedProgram& Prepared,
 	    const std::vector<FNativeFunction>* Natives, const IHostBindingCatalog* Bindings)
 	{
@@ -2479,6 +2494,10 @@ namespace VeroScript
 		}
 		for (const std::unique_ptr<FStmt>& Statement : Program.TopLevelStatements)
 		{
+			if (bInspectDeclarations && Statement->Kind != EStmtKind::VarDecl)
+			{
+				continue;
+			}
 			CurrentModulePath = Statement->ModulePath;
 			CurrentNamespacePrefix.clear();
 			if (Statement->Kind == EStmtKind::VarDecl)
@@ -2598,6 +2617,15 @@ namespace VeroScript
 		    std::max(Module->InitLocalCount, NextLocalSlot);
 
 		if (!FinalizeSpecialMembers()) return nullptr;
+		if ((bEmittedCoroutineBytecode || (bEmitCoroutineBytecode && !Program.PrecompiledPackageModules.empty())) &&
+		    !ValidateCoroutineCalls())
+		{
+			return nullptr;
+		}
+		if (bInspectDeclarations)
+		{
+			return HasError() ? nullptr : std::move(Module);
+		}
 		OptimizeInitBytecode();
 		OptimizeModuleCalls();
 		// Re-run local arithmetic fusion so Call→Add inlining can become IncLocal.

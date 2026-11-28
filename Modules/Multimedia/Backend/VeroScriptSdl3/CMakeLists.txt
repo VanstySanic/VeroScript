@@ -165,7 +165,7 @@ install(TARGETS VeroScriptSdl3 EXPORT VeroScriptVisualSdl3Targets
 	ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT VeroScriptSdl3)
 install(DIRECTORY Public/ DESTINATION include/VeroScriptVisual COMPONENT VeroScriptSdl3 FILES_MATCHING PATTERN "*.h")
 include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptFoundationSdk.cmake")
-vs_install_foundation_sdk(Sdl3)
+vs_install_foundation_sdk(Sdl3 Platform Graphics Audio)
 vs_install_windows_runtime("${CMAKE_INSTALL_BINDIR}" VeroScriptSdl3)
 install(FILES ThirdParty/SDL3/LICENSE.txt ThirdParty/SDL3.version.json
 	DESTINATION licenses/SDL3 COMPONENT VeroScriptSdl3)

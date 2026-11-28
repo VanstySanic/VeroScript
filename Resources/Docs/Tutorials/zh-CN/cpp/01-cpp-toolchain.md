@@ -19,11 +19,21 @@ VeroScriptCppBindGen Include/Types.hpp Include/Api.hpp `
   --manifest build/bindings.manifest.json
 ```
 
-绑定目录供编译器和工具使用，API 参考供人阅读；它不会替你注册回调。宿主完成对应注册后，校验目录并检查脚本：
+打开绑定目录和一份 API 参考。准备调用目录中某个函数的 `script.vs`，再校验目录并静态检查脚本。宿主实际执行脚本前，需要注册对应的原生回调。
 
 ```powershell
 veroscript bindings validate build/bindings.json
-veroscript --check script.vs --binding-catalog build/bindings.json
+veroscript --check --binding-catalog build/bindings.json script.vs
+```
+
+遇到不支持的声明时，应编写明确的宿主包装，而不是修改目录来掩盖指针或所有权问题。
+
+## 第三步　转换 C++ 源码
+
+```powershell
+VeroScriptCppTranspiler Source/Types.cpp `
+  -o build/Types.vs `
+  --source-map build/Types.vs.map.json
 ```
 
 多个输入应使用项目模式，在生成输出前合并声明：
@@ -32,19 +42,17 @@ veroscript --check script.vs --binding-catalog build/bindings.json
 VeroScriptCppTranspiler Source/Types.cpp Source/Game.cpp --output-dir build/generated --manifest build/generated/transpile.manifest.json
 ```
 
-遇到不支持的声明时，应编写明确的宿主包装，而不是修改目录来掩盖指针或所有权问题。
+将清单和源映射与生成的模块一同保存。接入前，用 `veroscript --check` 检查要使用的 `.vs` 文件。
 
-## 第三步：转换源码并生成 AOT
+## 第四步　用 AOT 生成 C++ 源码
+
+将可独立运行的 [hello.vs](../../../../../VeroScript/Resources/Scripts/examples/hello.vs) 复制到工作目录，命名为 `aot_input.vs`。
 
 ```powershell
-VeroScriptCppTranspiler Source/Types.cpp `
-  -o build/Types.vs `
-  --source-map build/Types.vs.map.json
-
-veroscript aot script.vs -o build/generated.cpp
+veroscript aot aot_input.vs -o build/generated.cpp
 ```
 
-多个输入应使用项目模式，并把 manifest 和源映射与生成源码一起保存。AOT 输出是 C++17 源码而不是可执行文件；请在目标项目中验证运行时链接、回调生命周期和宿主状态同步。
+AOT 输出为 C++17 源码。请在目标项目中检查运行时链接、回调生命周期和宿主状态同步。
 
 需要确定性的多文件 C++ 产物时，使用 `FCppAotSourceBundle` API，并将入口源码、生成片段及清单一起保存。这些文件是目标 C++ 项目的构建输入，不是已经构建的可执行文件。
 

@@ -838,7 +838,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*MapHandle)->IntEntries.size()
 			                                                      : (!(*MapHandle)->EnumEntries.empty()
 			                                                                ? (*MapHandle)->EnumEntries.size()
-			                                                                : (*MapHandle)->HostEntries.size()))))));
+			                                                                : (*MapHandle)->HostEntries.size() + (*MapHandle)->ObjectEntries.size()))))));
 			return (*MapHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* SetHandle = std::get_if<FSetHandle>(&Value))
@@ -865,7 +865,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*SetHandle)->IntElements.size()
 			                                                      : (!(*SetHandle)->EnumElements.empty()
 			                                                                ? (*SetHandle)->EnumElements.size()
-			                                                                : (*SetHandle)->HostElements.size()))))));
+			                                                                : (*SetHandle)->HostElements.size() + (*SetHandle)->ObjectElements.size()))))));
 			return (*SetHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* QueueHandle = std::get_if<FQueueHandle>(&Value))
@@ -904,7 +904,7 @@ namespace VeroScript::Runtime
 			                                                      ? (*OrderedMapHandle)->IntEntries.size()
 			                                                      : (!(*OrderedMapHandle)->EnumEntries.empty()
 			                                                                ? (*OrderedMapHandle)->EnumEntries.size()
-			                                                                : (*OrderedMapHandle)->HostEntries.size()))))));
+			                                                                : (*OrderedMapHandle)->HostEntries.size() + (*OrderedMapHandle)->ObjectEntries.size()))))));
 			return (*OrderedMapHandle)->TypeName + "[" + std::to_string(Size) + "]";
 		}
 		if (const auto* DequeHandle = std::get_if<FDequeHandle>(&Value))
@@ -2573,11 +2573,19 @@ namespace VeroScript::Runtime
 			bool bCallbackOk = false;
 			try
 			{
+				if (!CanContinueHostValueClone())
+				{
+					return false;
+				}
 				if (Context.ScriptInvoker)
 				{
 					Context.ScriptInvoker->NotifyExecutionCommitted();
 				}
 				bCallbackOk = Callback(Context, OutReturn, OutError);
+				if (!CanContinueHostValueClone())
+				{
+					return false;
+				}
 			}
 			catch (...)
 			{
@@ -2703,6 +2711,7 @@ namespace VeroScript::Runtime
 			const std::uint64_t RuntimeTypeGeneration = Object.RuntimeTypeGeneration;
 			const void* const RuntimeTypeModule = Object.RuntimeTypeModule;
 			const std::uint16_t RuntimeTypeIndex = Object.RuntimeTypeIndex;
+			const bool bHostDefaultStorage = Object.bHostDefaultStorage;
 			const std::vector<FValue> Fields = Object.Fields;
 			const FHostObjectHandle HostBase = Object.GetHostBase();
 
@@ -2714,6 +2723,7 @@ namespace VeroScript::Runtime
 			Cloned->DescriptorData = Object.DescriptorData;
 			Cloned->RuntimeTypeModule = RuntimeTypeModule;
 			Cloned->RuntimeTypeIndex = RuntimeTypeIndex;
+			Cloned->bHostDefaultStorage = bHostDefaultStorage;
 			Cloned->Fields.reserve(Fields.size());
 			for (const FValue& FieldValue : Fields)
 			{
@@ -3504,7 +3514,14 @@ bool VeroScript::FHostObjectKeyEqual::operator()(
 	{
 		return true;
 	}
-	if (!Left || !Right || Left->TypeId != Right->TypeId || Left->TypeName != Right->TypeName || !Left->EqualsCallback || !Left->HashCallback || !Right->EqualsCallback || !Right->HashCallback || Left->EqualsCallback != Right->EqualsCallback || Left->EqualsUserData != Right->EqualsUserData || Left->HashCallback != Right->HashCallback || Left->HashUserData != Right->HashUserData)
+	if (!Left || !Right || Left->TypeId != Right->TypeId || Left->TypeName != Right->TypeName ||
+	    Left->GenericTemplateId != Right->GenericTemplateId ||
+	    Left->GenericTypeArguments != Right->GenericTypeArguments ||
+	    Left->ProviderIdentity.owner_before(Right->ProviderIdentity) ||
+	    Right->ProviderIdentity.owner_before(Left->ProviderIdentity) ||
+	    !Left->EqualsCallback || !Left->HashCallback || !Right->EqualsCallback || !Right->HashCallback ||
+	    Left->EqualsCallback != Right->EqualsCallback || Left->EqualsUserData != Right->EqualsUserData ||
+	    Left->HashCallback != Right->HashCallback || Left->HashUserData != Right->HashUserData)
 	{
 		return false;
 	}

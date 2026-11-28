@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 @PACKAGE_INIT@
+@VEROSCRIPT_SDK_VERSION_CHECK@
 include(CMakeFindDependencyMacro)
 set(VeroScriptHttp_MODULE_DIR "${PACKAGE_PREFIX_DIR}/lib/veroscript/modules")
-find_dependency(VeroScriptNetwork 0.1.1 EXACT CONFIG)
+find_dependency(VeroScriptNetwork @VeroScriptNetwork_VERSION@ EXACT CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptHttpTargets.cmake")
 set(VeroScriptHttp_Json_FOUND FALSE)
 if("Json" IN_LIST VeroScriptHttp_FIND_COMPONENTS)
-	find_dependency(VeroScriptJson 0.1.1 EXACT CONFIG)
+	find_dependency(VeroScriptJson @VeroScriptJson_VERSION@ EXACT CONFIG)
 	if(NOT TARGET VeroScript::HttpJson)
 		add_library(VeroScript::HttpJson INTERFACE IMPORTED)
 		set_target_properties(VeroScript::HttpJson PROPERTIES
@@ -19,7 +20,14 @@ endif()
 set(VeroScriptHttp_Bindings_FOUND FALSE)
 if("Bindings" IN_LIST VeroScriptHttp_FIND_COMPONENTS AND
 		EXISTS "${CMAKE_CURRENT_LIST_DIR}/VeroScriptHttpBindingsTargets.cmake")
-	find_dependency(VeroScript 0.1.1 EXACT CONFIG)
+	find_dependency(VeroScript @VS_VEROSCRIPT_NATIVE_VERSION@ EXACT CONFIG)
+	get_target_property(_veroscript_core_build VeroScript::VeroScript VEROSCRIPT_CORE_TARGET_IMPLEMENTATION)
+	if(NOT _veroscript_core_build STREQUAL "@VS_VEROSCRIPT_CORE_IMPLEMENTATION@")
+		set(VeroScriptHttp_NOT_FOUND_MESSAGE "Bindings were built with a different VeroScript Core build")
+		check_required_components(VeroScriptHttp)
+		return()
+	endif()
+	unset(_veroscript_core_build)
 	include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptHttpBindingsTargets.cmake")
 	set(VeroScriptHttp_Bindings_FOUND TRUE)
 endif()

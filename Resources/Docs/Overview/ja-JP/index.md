@@ -55,4 +55,6 @@ OS と CPU アーキテクチャに合う配布パッケージを選んでくだ
 
 [ユーザー文書](../../User/ja-JP/index.md) · [開発者文書](../../Developer/ja-JP/index.md)
 
+<!-- locale-navigation -->
+
 言語: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

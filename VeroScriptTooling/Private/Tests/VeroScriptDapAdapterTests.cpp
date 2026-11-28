@@ -64,6 +64,7 @@ namespace
 
 		bool Activate(std::string&) override
 		{
+			++ActivateRequests;
 			return Connected;
 		}
 
@@ -159,6 +160,7 @@ namespace
 		std::atomic<bool> InControl{false}, DisconnectedDuringControl{false};
 
 		std::atomic<int> PauseRequests{0}, CancelRequests{0};
+		int ActivateRequests = 0;
 	};
 
 	bool CheckDomainControlIdentity(bool Cancel, int Reattach)
@@ -367,6 +369,93 @@ namespace
 int main()
 {
 	using namespace VeroScript::Tooling;
+	{
+		FControlTestDomain Domain("live-only");
+		VeroScriptDapAdapter Adapter({EDapHostMode::LiveOnly, "control-host", {}});
+		Adapter.Initialize();
+		FDapLaunchArgs RequestedProgram;
+		RequestedProgram.Source = "int main(){return 0;}";
+		if (!Expect(!Adapter.Launch(RequestedProgram).bSuccess && !Adapter.Attach(RequestedProgram).bSuccess
+				&& !Adapter.AttachDomain(Domain, "live-only", "wrong-owner").bSuccess && !Domain.Connected,
+		        "live-only rejects client programs and incorrect domain owner"))
+		{
+			return EXIT_FAILURE;
+		}
+		if (!Expect(Adapter.AttachDomain(Domain, "live-only", "control-host").bSuccess
+				&& Adapter.ConfigurationDone().bSuccess && Domain.ActivateRequests == 1,
+		        "live-only activates the matched domain"))
+		{
+			return EXIT_FAILURE;
+		}
+		Adapter.Disconnect();
+		if (!Expect(!Domain.Connected && Domain.CancelRequests == 0,
+		        "live-only disconnect leaves cancellation to the owner"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	for (const EDapHostMode Mode : {EDapHostMode::PreparedLaunch, EDapHostMode::PreparedProgramAttach})
+	{
+		FControlTestDomain Domain("host-program-domain");
+		Domain.Description.ProgramId = "program-1";
+		VeroScriptDapAdapter Adapter({Mode, "control-host", "program-1"});
+		Adapter.Initialize();
+		const bool bLaunch = Mode == EDapHostMode::PreparedLaunch;
+		const auto Select = [&](const std::string_view Owner, const std::string_view Program)
+		{
+			return bLaunch ? Adapter.LaunchPrepared(Domain, Owner, Program)
+				: Adapter.AttachPreparedProgram(Domain, Owner, Program);
+		};
+		const auto Other = bLaunch ? Adapter.AttachPreparedProgram(Domain, "control-host", "program-1")
+			: Adapter.LaunchPrepared(Domain, "control-host", "program-1");
+		if (!Expect(!Other.bSuccess && !Adapter.AttachDomain(Domain, {}).bSuccess
+				&& !Select("other-owner", "program-1").bSuccess && !Select("control-host", "program-2").bSuccess
+				&& !Select("control-host", {}).bSuccess && !Domain.Connected,
+		        "a prepared endpoint only authorizes its specified operation, owner and program"))
+		{
+			return EXIT_FAILURE;
+		}
+		Domain.Description.HostId = "other-owner";
+		if (!Expect(!Select("control-host", "program-1").bSuccess && !Domain.Connected,
+		        "client IDs cannot impersonate the owner of the actual bridge"))
+		{
+			return EXIT_FAILURE;
+		}
+		Domain.Description.HostId = "control-host";
+		Domain.Description.ProgramId = "program-2";
+		if (!Expect(!Select("control-host", "program-1").bSuccess && !Domain.Connected,
+		        "bridge program must match authorization before connect"))
+		{
+			return EXIT_FAILURE;
+		}
+		Domain.Description.ProgramId = "program-1";
+		if (!Expect(Select("control-host", "program-1").bSuccess && Domain.ActivateRequests == 0,
+		        "selecting the prepared target defers host activation until configurationDone"))
+		{
+			return EXIT_FAILURE;
+		}
+		Domain.Description.ProgramId = "program-2";
+		if (!Expect(!Adapter.ConfigurationDone().bSuccess && Domain.ActivateRequests == 0,
+		        "configurationDone cannot activate a program changed since connection"))
+		{
+			return EXIT_FAILURE;
+		}
+		Adapter.Disconnect();
+		Domain.Description.ProgramId = "program-1";
+		if (!Expect(Select("control-host", "program-1").bSuccess
+				&& Adapter.ConfigurationDone().bSuccess && Adapter.ConfigurationDone().bSuccess
+				&& Domain.ActivateRequests == 1,
+		        "an authorized prepared target activates once"))
+		{
+			return EXIT_FAILURE;
+		}
+		Adapter.Disconnect();
+		if (!Expect(!Domain.Connected && Domain.CancelRequests == 0 && Domain.Description.ProgramId == "program-1",
+		        "detaching a prepared target retains the host program"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
 	{
 		VeroScriptDapAdapter Adapter;
 		Adapter.Initialize();

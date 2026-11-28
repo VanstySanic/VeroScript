@@ -28,7 +28,7 @@ endif()
 if(DEFINED VS_VEROSCRIPT_CSHARP_VERSION)
 	set(_VeroScriptCSharpBindGen_package_version "${VS_VEROSCRIPT_CSHARP_VERSION}")
 else()
-	set(_VeroScriptCSharpBindGen_package_version "0.1.1")
+	vs_read_product_version(CSharp _VeroScriptCSharpBindGen_package_version)
 endif()
 add_custom_target(VeroScriptCSharpBindGen
 	COMMAND "${_VeroScriptCSharpBindGen_dotnet}" build "${CMAKE_CURRENT_SOURCE_DIR}/VeroScriptCSharpBindGen.csproj"
@@ -86,7 +86,8 @@ if(BUILD_TESTING)
 		add_test(NAME "VeroScriptCSharpBindGenTests-${_VeroScriptCSharpBindGen_tfm}"
 			COMMAND "${_VeroScriptCSharpBindGen_dotnet}" run
 				--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharpBindGen.Tests.csproj"
-				--configuration "${_VeroScriptCSharpBindGen_configuration}" --framework "${_VeroScriptCSharpBindGen_tfm}")
+				--configuration "${_VeroScriptCSharpBindGen_configuration}" --framework "${_VeroScriptCSharpBindGen_tfm}"
+				-p:Version=${_VeroScriptCSharpBindGen_package_version})
 		set_tests_properties("VeroScriptCSharpBindGenTests-${_VeroScriptCSharpBindGen_tfm}" PROPERTIES
 			LABELS "VeroScript;CSharp;BindGen" RESOURCE_LOCK VeroScriptCSharpDotNet TIMEOUT 120)
 	endforeach()
@@ -96,6 +97,7 @@ if(BUILD_TESTING)
 		COMMAND "${_VeroScriptCSharpBindGen_dotnet}" run
 			--project "${CMAKE_CURRENT_SOURCE_DIR}/Cli/VeroScriptCSharpBindGen.Cli.csproj"
 			--configuration "${_VeroScriptCSharpBindGen_configuration}" --framework net9.0
+			-p:Version=${_VeroScriptCSharpBindGen_package_version}
 			-- "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Examples/BindingInput.cs"
 			--catalog "${_VeroScriptCSharpBindGen_contract_catalog}"
 			--registration "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCSharpBindGen.contract.g.cs")
@@ -105,6 +107,7 @@ if(BUILD_TESTING)
 		COMMAND "${_VeroScriptCSharpBindGen_dotnet}" build
 			"${CMAKE_CURRENT_SOURCE_DIR}/Tests/GeneratedRegistration/VeroScriptCSharpBindGen.Generated.Tests.csproj"
 			--configuration "${_VeroScriptCSharpBindGen_configuration}" --nologo
+			-p:Version=${_VeroScriptCSharpBindGen_package_version}
 			"-p:GeneratedRegistrationSource=${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCSharpBindGen.contract.g.cs")
 	set_tests_properties(VeroScriptCSharpBindGenGeneratedRegistrationCompileTests PROPERTIES
 		DEPENDS VeroScriptCSharpBindGenGenerateContractCatalog
@@ -113,6 +116,7 @@ if(BUILD_TESTING)
 		COMMAND "${_VeroScriptCSharpBindGen_dotnet}" run
 			--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/GeneratedRegistration/VeroScriptCSharpBindGen.Generated.Tests.csproj"
 			--configuration "${_VeroScriptCSharpBindGen_configuration}" --framework net9.0
+			-p:Version=${_VeroScriptCSharpBindGen_package_version}
 			${_VeroScriptCSharpBindGen_run_arch_args}
 			"-p:GeneratedRegistrationSource=${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCSharpBindGen.contract.g.cs")
 	set_tests_properties(VeroScriptCSharpBindGenGeneratedRegistrationRuntimeTests PROPERTIES
@@ -156,12 +160,13 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Cli/bin/${_VeroScriptCSharpBindGe
 	DESTINATION "${CMAKE_INSTALL_BINDIR}/dotnet-tools/veroscript-csharp-bindgen"
 	COMPONENT VeroScriptCSharpTools OPTIONAL USE_SOURCE_PERMISSIONS
 	PATTERN "publish" EXCLUDE PATTERN "${_VeroScriptCSharpBindGen_foreign_apphost}" EXCLUDE)
-install(DIRECTORY "${CMAKE_BINARY_DIR}/nuget/"
-	DESTINATION "${CMAKE_INSTALL_DATADIR}/VeroScript/nuget"
-	COMPONENT VeroScriptCSharpTools OPTIONAL FILES_MATCHING
-	PATTERN "VeroScript.CSharpFrontend.*.nupkg"
-	PATTERN "VeroScript.CSharpFrontend.*.snupkg"
-	PATTERN "VeroScript.CSharpBindGen.*.nupkg"
-	PATTERN "VeroScript.CSharpBindGen.*.snupkg"
-	PATTERN "VeroScript.CSharpTranspiler.*.nupkg"
-	PATTERN "VeroScript.CSharpTranspiler.*.snupkg")
+foreach(_VeroScriptCSharp_package IN ITEMS
+		VeroScript.CSharpFrontend
+		VeroScript.CSharpBindGen VeroScript.CSharpBindGen.Tool
+		VeroScript.CSharpTranspiler VeroScript.CSharpTranspiler.Tool)
+	install(FILES
+		"${CMAKE_BINARY_DIR}/nuget/${_VeroScriptCSharp_package}.${_VeroScriptCSharpBindGen_package_version}.nupkg"
+		"${CMAKE_BINARY_DIR}/nuget/${_VeroScriptCSharp_package}.${_VeroScriptCSharpBindGen_package_version}.snupkg"
+		DESTINATION "${CMAKE_INSTALL_DATADIR}/VeroScript/nuget"
+		COMPONENT VeroScriptCSharpTools OPTIONAL)
+endforeach()

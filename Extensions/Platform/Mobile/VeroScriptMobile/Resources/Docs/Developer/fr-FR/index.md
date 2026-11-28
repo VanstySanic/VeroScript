@@ -30,9 +30,13 @@ Les empreintes d’implémentation Core et AOT cible incluent `Shared/Private/Ve
 
 <a id="mobile-message-coverage"></a>
 
-Maintenez le catalogue Mobile pour les erreurs C++ Session/runner, les validations AOT/Java Android et les erreurs de factory/backend iOS. C++ et Java passent par leurs entrées de traduction existantes ; JNI/NSError traduisent les exceptions à leur frontière. Pour std::system_error, traduisez le contexte du projet sans remplacer code/catégorie ; le suffixe système suit la langue de sa bibliothèque. Les échecs de ressources conservent le repli existant. Clés et paramètres doivent correspondre dans les six langues.
+Maintenez le catalogue Mobile pour les erreurs C++ Session/runner, les validations AOT/Java Android et les erreurs de factory/backend iOS. C++ et Java passent par leurs entrées de traduction existantes ; JNI/NSError traduisent les exceptions à leur frontière. Pour std::system_error, traduisez le contexte du projet sans remplacer code/catégorie ; le suffixe système suit la langue de sa bibliothèque. Les échecs de ressources conservent le repli existant. Clés et paramètres doivent correspondre dans les langues enregistrées.
 
 Les hôtes source Core/C++/C seuls peuvent désactiver les adaptateurs avec `VEROSCRIPT_BUILD_MOBILE_ADAPTERS=OFF`. `VEROSCRIPT_INTEROP_STATIC=ON` concerne les builds source/mobiles statiques, sans modifier la distribution Interop desktop partagée.
+
+Un SDK mobile officiel enregistre les valeurs exactes de `bundledNativeVersions` depuis les exports CMake installés. Cette table doit être identique pour toutes les tranches. Un composant peut avoir une version différente de celle du SDK ou de Core.
+
+Les exports du SDK Core mobile qui portent le contrat d’extension native fournissent la version native et les identifiants de build pour la sélection par CMake lors d’une compilation depuis les sources. C++ et Interop résolvent `VeroScriptBytecodeVm` à la version exacte du produit VM sélectionnée par `VS_VEROSCRIPT_VM_VERSION`. Les cibles mobiles importées refusent une identité de source Core ou une version de composant en conflit dans la même configuration CMake. [le guide de sélection du SDK Core](../../../../../../../../VeroScript/Resources/Docs/Developer/fr-FR/build-and-assets.md#source-core-sdk-selection)
 
 <!-- docs-navigation -->
 

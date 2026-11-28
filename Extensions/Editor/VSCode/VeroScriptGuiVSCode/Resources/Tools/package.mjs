@@ -4,6 +4,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
+import { vscodeLocalizationDirectory, writeVscodeLocalization } from '../../../../../../Resources/Tools/Packaging/veroscript_vscode_locales.mjs';
 import { moduleRoot, repositoryRoot, temporaryRoot, runNode } from './paths.mjs';
 
 const [license, original] = await Promise.all([moduleRoot, repositoryRoot].map(root => fs.readFile(path.join(root, 'LICENSE'))));
@@ -18,15 +19,16 @@ await fs.mkdir(temporaryRoot, { recursive: true });
 const stage = await fs.mkdtemp(path.join(temporaryRoot, 'package-'));
 try {
 	// The root README is the extension Details page; keep it in the VSIX.
-	const files = ['package.json', '.vscodeignore', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt',
-		...(await fs.readdir(moduleRoot)).filter(file => /^package\.nls(?:\.[^.]+)?\.json$/.test(file))];
+	const files = ['package.json', '.vscodeignore', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt'];
 	for (const file of files) {
 		await fs.copyFile(path.join(moduleRoot, file), path.join(stage, file));
 	}
-	for (const directory of ['dist', 'Resources/Assets', 'Resources/Language', 'Resources/Syntaxes', 'Resources/Schemas', 'Resources/Localization']) {
+	const generatedLocalization = path.join(moduleRoot, vscodeLocalizationDirectory);
+	for (const directory of ['dist', 'Resources/Assets', 'Resources/Language', 'Resources/Syntaxes', 'Resources/Schemas']) {
 		await fs.cp(path.join(moduleRoot, directory), path.join(stage, directory), { recursive: true,
-			filter: source => !/\.map$|(^|[/\\])(?:README|CHANGELOG)\.md$/i.test(source) });
+			filter: source => source !== generatedLocalization && !/\.map$|(^|[/\\])(?:README|CHANGELOG)\.md$/i.test(source) });
 	}
+	await writeVscodeLocalization(repositoryRoot, moduleRoot, stage);
 	const { pack, listFiles } = createRequire(import.meta.url)('@vscode/vsce/out/package.js');
 	const options = { cwd: stage, dependencies: false, allowMissingRepository: true,
 		packagePath: path.join(moduleRoot, 'out', `${pkg.name}-${pkg.version}.vsix`) };

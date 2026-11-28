@@ -93,7 +93,8 @@ if(BUILD_TESTING)
 			"-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
 			${_core_aot_mobile_args}
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/CoreAotNativeTest.cmake")
-		set_tests_properties(VeroScriptCppCoreAotNativeTests PROPERTIES LABELS "Core;Aot;Mobile" RUN_SERIAL TRUE TIMEOUT 180)
+		set_tests_properties(VeroScriptCppCoreAotNativeTests PROPERTIES LABELS "Core;Aot;Mobile" RUN_SERIAL TRUE
+			TIMEOUT "$<IF:$<CONFIG:Debug>,360,180>")
 	endif()
 	set(_cpp_script_fixture "${VEROSCRIPT_MODULE_ROOT}/Extensions/Language/Cpp/VeroScriptCpp/Private/Tests")
 	# The build defines C++ input tools before AOT. Exercise their complete native

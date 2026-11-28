@@ -56,12 +56,54 @@ namespace VeroScript::WebAssembly
 			Out += "null";
 		}
 
+		// Consume one UTF-8 sequence or replace its longest valid incomplete prefix.
+		// Script output can contain arbitrary bytes, but the C ABI promises UTF-8 JSON.
+		std::size_t AppendJsonUtf8(std::string& Out, const std::string_view Text)
+		{
+			const auto Lead = static_cast<unsigned char>(Text.front());
+			std::size_t Width = 1;
+			if (Lead >= 0xc2 && Lead <= 0xdf)
+			{
+				Width = 2;
+			}
+			else if (Lead >= 0xe0 && Lead <= 0xef)
+			{
+				Width = 3;
+			}
+			else if (Lead >= 0xf0 && Lead <= 0xf4)
+			{
+				Width = 4;
+			}
+
+			std::size_t Prefix = 1;
+			for (; Prefix < Width && Prefix < Text.size(); ++Prefix)
+			{
+				const auto Byte = static_cast<unsigned char>(Text[Prefix]);
+				if ((Byte & 0xc0) != 0x80 || (Prefix == 1 &&
+					((Lead == 0xe0 && Byte < 0xa0) || (Lead == 0xed && Byte >= 0xa0) ||
+						(Lead == 0xf0 && Byte < 0x90) || (Lead == 0xf4 && Byte >= 0x90))))
+				{
+					break;
+				}
+			}
+			if (Width != 1 && Prefix == Width)
+			{
+				Out.append(Text.data(), Width);
+			}
+			else
+			{
+				Out += "\\ufffd";
+			}
+			return Prefix;
+		}
+
 		void AppendJsonString(std::string& Out, const std::string_view Value)
 		{
 			static constexpr char Hex[] = "0123456789abcdef";
 			Out.push_back('"');
-			for (const unsigned char Byte : Value)
+			for (std::size_t Index = 0; Index < Value.size(); ++Index)
 			{
+				const auto Byte = static_cast<unsigned char>(Value[Index]);
 				switch (Byte)
 				{
 				case '"':
@@ -106,6 +148,10 @@ namespace VeroScript::WebAssembly
 							Out += "\\u00";
 							Out.push_back(Hex[(Byte >> 4) & 0x0f]);
 							Out.push_back(Hex[Byte & 0x0f]);
+						}
+						else if (Byte >= 0x80)
+						{
+							Index += AppendJsonUtf8(Out, Value.substr(Index)) - 1;
 						}
 						else
 						{

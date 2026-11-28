@@ -26,7 +26,9 @@ REPO = Path(__file__).resolve().parents[4]
 
 def populate_icon_sources(root):
 	(root / 'VeroScript/Public').mkdir(parents=True, exist_ok=True)
-	(root / 'VeroScript/Public/VeroScriptVersion.h').write_text('// Source module marker\n')
+	header = root / 'VeroScript/Public/VeroScriptVersion.h'
+	if not header.is_file():
+		header.write_text('inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 1, 1};\n')
 	for relative, source in source_icon_files(REPO).items():
 		destination = root / 'Resources/Assets' / relative
 		destination.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +183,7 @@ else:
 
 	def test_source_audit_rejects_stale_runtime_icons_even_after_archive_rehash(self):
 		from test_veroscript_release import elf, fixture_archive
-		from installer_fixtures import installer_apphost
+		from installer_fixtures import installer_apphost, installer_payload
 		repo = populate_icon_sources(self.root / 'checkout')
 		candidate = repo / '.tmp/candidate'
 		source = repo / '.tmp/VeroScriptRuntime-0.1.1-linux-x64'
@@ -199,7 +201,7 @@ else:
 		archive = candidate / 'runtime' / (source.name + '.tar.gz')
 		installer = candidate / 'installer/VeroScriptRuntimeInstaller-0.1.1-linux-x64'
 		installer.parent.mkdir(parents=True)
-		installer.write_bytes(installer_apphost(elf()))
+		installer.write_bytes(installer_apphost(elf(), installer_payload('Runtime', '0.1.1', 'linux-x64')))
 		installer.chmod(0o755)
 		fixture_archive(installer, installer.with_name(installer.name + '.tar.gz'))
 		installer.unlink()

@@ -49,4 +49,4 @@ C++ は ScriptCompileExtensions、C は vs_interop_session_set_script_compile_op
 
 [開発者ドキュメント](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-Language: [en-US](../en-US/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [ja-JP](script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [zh-CN](../zh-CN/script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)
+言語: [en-US](../en-US/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [ja-JP](script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [zh-CN](../zh-CN/script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)

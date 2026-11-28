@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 import zipfile
 
+from veroscript_locale_registry import official_catalog_files
+
 
 def checked(data: bytes, offset: int, size: int) -> bytes:
 	if offset < 0 or size < 0 or offset > len(data) or size > len(data) - offset:
@@ -281,20 +283,9 @@ def verify_android_jit_aar(path: Path) -> dict:
 
 def mobile_catalog_files(repo: Path) -> dict[str, bytes]:
 	"""The explicit mobile profile: Core, C++ session, Interop and adapter messages."""
-	catalogs = {}
-	for module in ("VeroScript", "Extensions/Language/Cpp/VeroScriptCpp", "VeroScriptInterop",
-				   "Extensions/Platform/Mobile/VeroScriptMobile"):
-		root = repo / module / "Resources/Localization"
-		if not (root / "en-US").is_dir():
-			raise ValueError(f"Missing mobile localization baseline: {root}")
-		for path in sorted(root.rglob("*.json")):
-			if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
-				raise ValueError(f"Linked mobile localization source: {path}")
-			key = path.relative_to(root).as_posix()
-			if key in catalogs:
-				raise ValueError(f"Duplicate mobile localization resource: {key}")
-			catalogs[key] = path.read_bytes()
-	return catalogs
+	modules = ("VeroScript", "Extensions/Language/Cpp/VeroScriptCpp", "VeroScriptInterop",
+			   "Extensions/Platform/Mobile/VeroScriptMobile")
+	return official_catalog_files(repo, modules)
 
 
 def verify_android_aar(path: Path, stdlib_root: Path | None = None,

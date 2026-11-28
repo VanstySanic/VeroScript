@@ -7,8 +7,8 @@ VeroScript は C++ ホストに埋め込むことができます。ホストは�
 Core は暗黙のインタープリタを提供しません。以下の例では別途配布される静的バイトコード VM を使用します。両方の SDK パッケージを検索して両方のターゲットにリンクし、エンジン設定または Session ごとに明示的に設定してください。リンクだけではバックエンドは選択されません。
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -364,6 +364,16 @@ Engine と Session は `FEngineConfig::CompileProcessing` を渡します。Sess
 
 Core/C++ SDK の更新時は新しいビルドディレクトリを使用するか、すべてのネイティブオブジェクトを再ビルドしてください。Windows のローカライズされた MSVC と Ninja では、CMake の構成とビルドの前に開発者コマンドプロンプトで `chcp 65001` を実行し、検出されるインクルード接頭辞とコンパイラー出力の文字コードを一致させてください。不一致の場合、Ninja がヘッダーファイルの変更を追跡できないことがあります。
 
+### 宣言を検査する
+
+<a id="declaration-inspection"></a>
+
+`VeroScriptCompile::InspectFile(path, options)` で宣言と診断を取得します。メモリー上のソースには `InspectSource(source, fileLabel, options, mode)` を使います。`InspectFile` にもモードを指定できるオーバーロードがあります。ホストと同じコンパイルオプションとモジュール環境を渡します。インポート、前処理、コンパイル拡張はどちらのモードにも適用されます。
+
+既定のモードは `Declarations` です。`bSuccess` を確認し、`GetDeclarations()` で宣言を読み取ります。通常の関数本体も検査し、同じ準備処理で `CompiledModule` を得るには `EDeclarationInspectionMode::FullCompile` を選びます。
+
+成功した検査結果を再利用するには `FCompileOptions::bTrackInputSnapshot` を有効にします。コンパイルオプションと該当するビルド計画を一致させ、オプションの `InputSnapshot` が存在し、`InputSnapshot->AreInputsCurrent()` が真を返すことを確認してから再利用します。
+
 ## スクリプトによるコンパイル拡張
 
 `FEngineConfig::ScriptCompileExtensions` でコンパイルスクリプトを設定します。Session は `SetScriptCompileExtensions`/`GetScriptCompileExtensions` を提供します。ロード前に `Roots`、任意の `RegistrationEntry`、`Configuration`、ソースオーバーレイ、標準ライブラリパスを設定してください。`import compiler "builder.vs";` は既定で有効です。`bAllowSourceImports=false` でこの入口を無効にできます。SDK と一致する `compiler.vs` を配布してください。
@@ -387,6 +397,23 @@ Core/C++ SDK の更新時は新しいビルドディレクトリを使用する�
 環境付きコンパイルは Core の準備処理を直接使い、Session/Engine の永続 bytecode キャッシュを使いません。純粋なスクリプトの AOT は対応しますが、実行時ネイティブパッケージ契約を必要とするプログラムは対象 runtime アダプターが提供されるまで拒否されます。
 
 `GetModuleEnvironment` で現在のスナップショットを保持できます。デバッグビューの借用 `ModuleEnvironment` はメモリソースと provider 契約を公開し、明示 overlay が優先されます。これはコンパイル入力で、ロード済みメインソースの凍結コピーではありません。ホストは実際の `LoadSource` リビジョンを公開します。
+
+## 共有 C++ ホストライブラリーを使う
+
+<a id="shared-cpp-host"></a>
+
+Windows、Linux、macOS 向けのビルドでは、オプションの `VeroScriptCppHost` ライブラリーを使えます。`VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON` でビルドしたデスクトップ向け C++ 配布物では、ライブラリーと対応する実行コントラクトが `Runtime` コンポーネントに含まれます。入手した配布物では、このコンポーネントに `lib/cmake/VeroScriptCppHost/VeroScriptCppHostConfig.cmake` があることを確認してください。Android と iOS の C++ SDK は静的な構成を使います。
+
+ソースからビルドする場合は、バイトコード VM ターゲットが利用できる構成で同じオプションを有効にし、`VeroScriptExecutionContract` と `VeroScriptCppHost` を同じプレフィックスにインストールします。ホストプロジェクトの `CMAKE_PREFIX_PATH` に、展開またはインストールした `Runtime` ディレクトリか、ソースビルドのインストール先を指定します。例の `my_host` は既存のターゲット名に置き換えます。Windows では起動時に DLL とランタイム依存関係を読み込めるよう、そのプレフィックスの `bin` ディレクトリを利用可能にします。
+
+```cmake
+find_package(VeroScriptCppHost CONFIG REQUIRED)
+target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCppHost)
+```
+
+`VeroScriptCppHost.h` をインクルードし、`IEngineHost` を渡して `CreateCppHostSession(host)` を呼び出します。SDK の ABI 識別子が一致しない場合など、null が返る場合を処理してください。作成したスレッドで、ソースを読み込む前に `Configure` を呼び出します。VM の選択を委ねる場合、リンクされたバイトコード VM がフォールバックになります。`ICppHostSession` の `LoadSource`、`Run`、`CallFunction` を使えます。
+
+独立したネイティブ拡張は、ヘッダー専用の `VeroScript::VeroScriptExecutionContract` ターゲットを使用できます。`FCppHostExtension` に拡張のパスと登録オプションを指定して `CreateEnvironment` に渡し、得られた環境を設定に使用します。ホスト、共有ライブラリー、拡張で SDK のビルド、C++ の言語モードとランタイムをそろえます。使用中は `IEngineHost` とライブラリーを保持し、作成したスレッドで `Release()` を呼び出します。返された値、環境、サービスもすべて解放してからライブラリーをアンロードします。
 
 ## 厳密数値 API
 
@@ -424,9 +451,45 @@ SessionのSetNumericLimits/GetNumericLimitsはFNumericLimitsを設定します�
 
 `RetainMigratableValue(value, root, error)` はホストの値グラフをグローバル状態と同じ移行グラフに明示的に登録します。オブジェクト、コンテナ、別名、循環、クロージャーの互換規則を共有します。置換初期化の確定待ちは `root.Read()` が null を返し、コミットまたは完了したロールバック後に読めます。待機中はコピーした生ハンドルへアクセスしないでください。生ハンドルは自動再配置されません。通常のルートは置換を阻止し、世代ルートは失効します。Load/Clear の前には移行ルートを解放します。 ソースのリロードには `SetHotReloadEnabled(true)` が必要です。トランザクション型のパッケージ／アプリのリロードもこの移行サービスを使います。
 
-所有スレッドで `GetReloadStatus()` を読みます。`OperationId` は `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration`、`CommittedGeneration` と独立しています。ロールバック後は候補世代番号を再利用できます。`Rejected` は未適用、`Pending` はステージ済み、`RolledBack` は復元完了、`Applied` は初期化コミット済み、`AppliedWithErrors` はその後の業務実行または退役値のクリーンアップ失敗です。`ResetRequired` は `RequiresReset()` と一致し、以降の実行を禁止します。復元や清掃を完了できない場合は Session を作り直します。直近の受理済みリロード要求の状態を返し、ネイティブホストの副作用はロールバックしません。
+アプリケーションを明示的に再読み込みするには、待機中の所有スレッドで `PrepareReloadApplication` を呼び出します。`main` を実行せずに候補を初期化し、準備が整うと `Prepared` になります。`CommitReload` で候補を公開するか、`RollbackReload` で元のプログラムを復元します。確定までは通常の実行、保持値の読み取り、設定変更が停止されます。
+
+`FReloadMigration` を取るオーバーロードでは、型、グローバル、関数の正規名を旧名から新名へ一対一で対応付けます。モジュール修飾やオーバーロードシグネチャがある場合は含めます。`HostKeys` は同じトランザクションで保持済みホストキーを再索引します。同じ登録型とキープロトコルの別々のハンドルを使い、検証中のハッシュを維持します。
+
+所有スレッドで `GetReloadStatus()` を読みます。`OperationId` は `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration`、`CommittedGeneration` と独立しています。ロールバックで有効な世代が復元され、後続の候補には新しい世代番号が割り当てられます。`Rejected` は未適用、`Pending` はステージ済み、`RolledBack` は復元完了、`Applied` は初期化コミット済み、`AppliedWithErrors` はその後の業務実行または退役値のクリーンアップ失敗です。`ResetRequired` は `RequiresReset()` と一致し、以降の実行を禁止します。復元や清掃を完了できない場合は Session を作り直します。直近の受理済みリロード要求の状態を返し、ネイティブホストの副作用はロールバックしません。
 
 Core、C++ 埋め込み、Application は `PathUtil::FromUtf8` / `ToUtf8` により C++17/C++20 の UTF-8 パスを扱います。`char8_t` を無効化する必要はありません。製品バージョンが同じでも、バックエンドとネイティブモジュールは対応する Core 実装で再ビルドします。
+
+### 準備済みの再読み込みを検証する
+
+<a id="prepared-reload-validation"></a>
+
+この手順には、`VeroScriptSession.h` に `ValidatePreparedReload` が宣言されている SDK が必要です。`PrepareReloadApplication` が成功した後、セッションの所有スレッドが待機中に、検証コールバックを `ValidatePreparedReload` に渡せます。候補のメタデータと世代は `FPreparedReloadView::GetModule()` と `GetGeneration()` で確認します。グローバル値を読むには `VisitGlobal` を使い、名前が曖昧な場合は修飾名を指定します。`VisitClassDefaults` は一時的な分離プロトタイプ上で、基底クラスも含めたフィールド初期化子と既定値ブロックを評価します。準備中の再読み込みの実行制限が適用されます。
+
+ビューとモジュール参照は検証コールバックの間、値とプロトタイプの参照はそれぞれの読み取りコールバックの間だけ有効です。必要な単純データはコールバック内でコピーします。借用したスクリプト値の読み取りだけを行い、セッション外に保持しません。値の読み取り中に別のグローバル値を参照できます。`VisitClassDefaults` は読み取りコールバックが戻ってから呼び出します。
+
+検証に成功した候補は `Prepared` のままです。`CommitReload` または `RollbackReload` で明示的に確定します。偽の戻り値、例外、またはプロトタイプ評価の失敗で、候補はロールバックされます。診断と `GetReloadStatus()` を確認してください。ロールバックすると有効な世代が復元され、存続するその世代の値ルートを再び読み取れます。コミットすると旧世代のルートが無効になり、移行可能なルートの移行が確定します。`RequiresReset()` が真ならセッションを作り直します。
+
+## ホスト駆動のコルーチン
+
+<a id="host-driven-coroutines"></a>
+
+コルーチンを有効にする前に、`VmCoroutineCapability` を公開する VM バックエンドを選択します。 プログラムの読み込み前に、Session の所有スレッドで `SetCoroutinesEnabled(true)` を呼び出します。`StartCoroutine(name, arguments, handle)` は自由関数を実行します。引数には一時的な実行ストレージを借用しない値を渡します。同じスレッドで `ResumeCoroutine(handle)` による再開、`GetCoroutineState(handle)` による状態確認、`CancelCoroutine(handle)` または `CancelCoroutines()` によるキャンセルを行います。プログラムの読み込みや再読み込みの前に、実行中のコルーチンを終了させます。
+
+`FCoroutineResult.State` と `Execution` を確認します。`Yielded` は `yield` による中断です。値を伴わない `yield` では `Value.Read()` が null を返し、`yield false` では値へのポインターを返します。`Waiting` は `await` の完了待ちです。タスクが未完了なら、再開しても `Waiting` が返ります。`Completed`、`Cancelled`、`Failed` は終了状態です。
+
+開始時の実行制限とキャンセルトークンが使われます。再開をまたいで命令数が累積され、中断中も期限までの時間は経過します。実行が中断された場合は [制限付きクリーンアップ](#bounded-interruption-cleanup) が適用されます。`RequiresReset()` が true の場合は、手順に従って初期化してから Session を再利用します。
+
+## ホストクラスの継承とオブジェクトのプロトタイプ
+
+`FHostBindingRegistry::SetTypeBase(derived, base, errorId)` は、同一プロバイダーが登録した 2 つのホストクラスの継承関係を設定します。循環は拒否されます。スクリプトクラスからの継承を許可するには、対象のホストクラスで `SetTypeInheritable` を別途有効にします。これらの型を使うスクリプトのコンパイル前にレジストリを構成します。
+
+`CreateObjectPrototype` はホストのサブクラスファクトリーを呼び出さずに、独立したフィールドストレージを初期化します。クラスの既定値ブロックが必要なら、プロトタイプに `ApplyClassDefaults` を適用します。`CreateObjectStorage` の実行中に、サブクラスファクトリーはコールバックのコンテキストから `ConstructionReceiver->FillFromPrototype` を呼び出せます。同じ Session とプログラム世代の、フィールドレイアウトの先頭部分が互換のプロトタイプを渡します。レシーバーのビューはコールバックの間だけ有効です。
+
+## コンテナーフィールドの監視とホストキーの置き換え
+
+`ObserveContainerField(object, field, error)` は、所有者が生存している間、共有コンテナの別名を経由した変更をそのフィールドの変更として報告します。アイドル状態の Session の所有スレッドで呼び出します。共有コンテナを監視するフィールドは一度に 1 つです。固定長配列は値の意味論を維持します。
+
+`RemapHostKeyIdentity(current, replacement, error)` は永続コンテナに保存したホストキーを再索引します。プログラムをロード済みで、コルーチンの実行やロールバックが保留されていないアイドル状態の Session が必要です。検証中に両方のキーの内容を変えないでください。古いオブジェクトへの通常の参照には影響しません。 登録型とキープロトコルが同じ置き換え先を使います。キーが衝突した場合は変更が反映される前に拒否されます。
 
 <!-- docs-navigation -->
 

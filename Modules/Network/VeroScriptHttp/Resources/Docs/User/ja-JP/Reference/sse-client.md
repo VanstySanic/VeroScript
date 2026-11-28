@@ -1,10 +1,38 @@
 # SSE クライアント
 
-FSseClient は有界 HTTPstream、Poll/accessor/Close は単一 caller で並行不可。perconnectionworker/scriptI/O なし。Connect は body なし GET、upload/factory/length/multipart 不可、Accept:text/event-stream と Last-Event-ID を管理、CA/proxy/requestlimit は継承します。
+`FSseClient` は容量制限のある HTTP 本文ストリームからイベントを読み取ります。`Poll`、アクセサー、`Close` は、同じクライアントについて単一の論理的な呼び出し元から順に呼び出します。バックグラウンドコンテキストは既存の I/O スレッドを使います。`HostDriven` コンテキストではホストが引き続き `PollIo` を呼び出します。接続ごとのスレッドは追加されず、I/O スレッド上でスクリプトを実行することもありません。
 
-既定 total 無限、head/bodyidle60s（HTTP30s を暗黙適用せず）、明示 Request は自身の期限保持。bodytotal 無限、ring256 KiB、line64 KiB、event1 MiB、Poll64 KiB。context は ring/parser 計上、eventcopy は caller。FSseWork は開始/各 block 前 0 で取消、実消費≤8 KiB だけ課金し suffix 二重なし。falseCancelled/例外 Callback、VM 予算/cancel は実行失敗です。
+## リクエストとイベント
 
-Poll0Pending/1EventReady のみ Out 更新/2Reconnecting/3Closed/4Failed。200 と media 必須、204 は再接続停止、誤 status/type も head 保持、EOF で未完 event 生成なし。再接続既定無限、3s 初期/60s 最大、network/timeout 可、protocol/config/parseLimit/allocation 不可。MaxReconnects は life 全体、0 無効、限界の正常 EOF は Closed、networkFailed。serverretry 保持上限、ID は空行完結時のみ確定（IDonly 含む）、後 event 継承。Closeidempotent、新 request は Poll 中だけ、businessreplay なし。scriptoptionslimits/reconnect/idle(-1)/request、connect_sse[_with_options]、poll/close/event_*/last_event_id/status/reconnect/error、event_*は直前 1 時だけ。serverreply_stream と bufferedreply_response は別です。
+`FSseClient::Connect(context, options, error)` は `options.Request.Url` への最初のリクエストを開始します。本文のない `GET` を指定します。本文、アップロード用リーダー、再送用ファクトリー、アップロード長、マルチパートデータは指定できません。クライアントが `Accept: text/event-stream` を設定し、再接続をまたいで `Last-Event-ID` を管理します。CA、プロキシ、明示的に指定したその他の制限は元のリクエストから引き継ぎます。
+
+既定ではリクエスト全体のタイムアウトと本文の総バイト数に上限はありません。応答ヘッダーや本文データを待つ間のアイドルタイムアウトは 60 秒です。`Request` を明示的に置き換えると、そのリクエストのタイムアウトとバイト数制限を使います。既定値はリングバッファーが 256 KiB、1 行が 64 KiB、1 イベントが 1 MiB、`Poll` 1 回あたりの解析が 64 KiB です。パイプとパーサーのメモリーはコンテキストが計上し、受け取ったイベントのコピーは呼び出し元が管理します。
+
+任意の `FSseWork` コールバックは `Poll` 1 回の間だけ借用されます。開始時と各入力ブロックの解析前に消費量 0 でキャンセルを確認し、その後は最大 8 KiB のブロックごとに実際に消費したバイト数だけを計上します。未消費のバイトは後続の呼び出しで読み取ったときに計上します。戻り値が `false` なら `Cancelled`、通常のコールバック例外なら `Callback` になります。スクリプトでのキャンセルや予算の枯渇は VM 呼び出しの失敗として伝わります。
+
+| `Poll` の結果 | 意味 |
+| --- | --- |
+| `0 / Pending` | I/O または次回の解析を待っています。 |
+| `1 / EventReady` | 完全なイベントを受信し、`Out` が更新されました。 |
+| `2 / Reconnecting` | 再接続の待機中です。 |
+| `3 / Closed` | 明示的な終了、コンテキストの終了、HTTP 204、または再試行のない EOF で終了しました。 |
+| `4 / Failed` | 回復不能なエラーです。`Error` から取得できます。 |
+
+`Out` は `EventReady` の場合だけ更新されます。サーバーには HTTP 200 とメディアタイプ `text/event-stream` が必要です。HTTP 204 を受け取ると再接続を終了します。ステータスやメディアタイプが無効な場合も、`ResponseHead` に受信済みのステータスとヘッダーが残ります。EOF で未完のイベントが補完されることはありません。
+
+## 再接続
+
+再試行までの既定の待ち時間は初回が 3 秒、最大が 60 秒です。`MaxReconnects` はクライアントの使用期間を通じた再接続回数の上限です。既定値は `UINT32_MAX` で、`0` にすると自動再接続が無効になります。EOF、名前解決、接続、読み書き、タイムアウトは再試行の対象です。プロトコル、設定、解析上限、メモリー割り当てのエラーは再試行しません。再試行回数を使い切ると、正常な EOF は `Closed`、ネットワークエラーは `Failed` になります。
+
+サーバーの `retry` の待ち時間は再接続後も保持され、`MaxReconnectDelay` を上限とします。完全な空行区切りを読み取った時点でイベント ID が確定します。ID だけの更新も対象で、新しい ID を持たない後続のイベントは確定済みの ID を引き継ぎます。再接続リクエストは待ち時間が過ぎた後の `Poll` で開始します。`Close` は繰り返し呼び出せます。再接続時は最後のイベント ID が空でなければ送信します。その後に送るイベントはサーバーが決定します。
+
+## スクリプト API
+
+`http::make_sse_options()` で `http::sse_options` を作成します。設定メソッドは `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` で無効化）、`set_request(request)`、`set_backend(id)` です。
+
+`http::connect_sse(context, url)` と `http::connect_sse_with_options(context, url, options)` は `http::sse_client` を返します。URL 引数は設定したリクエストの URL より優先されます。`poll()` で処理を進め、`close()` で終了します。`event_data()`、`event_type()`、`event_id()` は `poll()` が `1` を返した直後に読み取ります。ほかに `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（ミリ秒）、`error_code()`、`error()`、診断 ID を返す `message_id()` が使えます。
+
+サーバーから SSE を継続して送るには、`text/event-stream` を設定して [`reply_stream`](streaming.md) を使います。バッファーにまとめた応答には `create_response` と `reply_response` を使います。
 
 <!-- docs-navigation -->
 

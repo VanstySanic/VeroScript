@@ -8,6 +8,9 @@ endif()
 if(NOT EXISTS "${VSC_EXECUTABLE}")
 	message(FATAL_ERROR "VeroScript executable does not exist: ${VSC_EXECUTABLE}")
 endif()
+# These managed tool fixtures use the SDK's AnyCPU output layout. A native
+# developer shell can otherwise inject Platform=x64 and change the paths below.
+set(ENV{Platform} "AnyCPU")
 file(REMOVE_RECURSE "${VSC_WORK_DIR}")
 file(MAKE_DIRECTORY "${VSC_WORK_DIR}/packages" "${VSC_WORK_DIR}/consumer" "${VSC_WORK_DIR}/tool")
 set(_pack_artifacts_arguments)
@@ -361,6 +364,10 @@ if(NOT _link_result STREQUAL "0")
 endif()
 set(_path_test_source "public static class Input { public static int Main() => 0; }\n")
 file(WRITE "${_path_test_root}/source/Input.cs" "${_path_test_source}")
+set(_metadata_input "${_path_test_root}/source/Reference.dll")
+set(_metadata_alias "${_path_test_root}/alias/Reference.dll")
+file(COPY_FILE "${VSC_WORK_DIR}/consumer/bin/Release/net9.0/Consumer.dll" "${_metadata_input}")
+file(SHA256 "${_metadata_input}" _metadata_hash)
 set(_case_insensitive FALSE)
 if(EXISTS "${_path_test_root}/source/input.cs")
 	set(_case_insensitive TRUE)
@@ -372,12 +379,19 @@ foreach(_linked_tool IN ITEMS bindgen transpiler)
 		set(_duplicate_arguments --catalog "${_path_test_root}/source/duplicate.json"
 			--api-reference "${_path_test_root}/alias/duplicate.json")
 		set(_valid_arguments --catalog "${_path_test_root}/alias/bindings.json")
+		set(_reference_output "${_path_test_root}/reference/bindings.json")
+		set(_reference_single --catalog "${_metadata_input}")
+		set(_reference_project --catalog "${_reference_output}" --manifest "${_metadata_alias}")
 	else()
 		set(_linked_command "${_transpiler_tool}")
 		set(_overwrite_arguments --no-validate --output "${_path_test_root}/alias/Input.cs")
 		set(_duplicate_arguments --no-validate --output "${_path_test_root}/source/duplicate.vs"
 			--source-map "${_path_test_root}/alias/duplicate.vs")
 		set(_valid_arguments --no-validate --output "${_path_test_root}/alias/valid.vs")
+		set(_reference_output "${_path_test_root}/reference/Input.vs")
+		set(_reference_single --no-validate --output "${_metadata_input}")
+		set(_reference_project --no-validate --output-dir "${_path_test_root}/reference"
+			--manifest "${_metadata_alias}")
 	endif()
 	foreach(_rejected_arguments IN ITEMS _overwrite_arguments _duplicate_arguments)
 		execute_process(COMMAND "${_linked_command}" "${_path_test_root}/source/Input.cs"
@@ -392,8 +406,20 @@ foreach(_linked_tool IN ITEMS bindgen transpiler)
 				"Installed ${_linked_tool} did not reject a linked output before staging: ${_linked_output} ${_linked_error}")
 		endif()
 	endforeach()
+	foreach(_reference_arguments IN ITEMS _reference_single _reference_project)
+		execute_process(COMMAND "${_linked_command}" "${_path_test_root}/source/Input.cs"
+			--reference "${_metadata_input}" ${${_reference_arguments}}
+			RESULT_VARIABLE _reference_result OUTPUT_VARIABLE _reference_stdout
+			ERROR_VARIABLE _reference_stderr TIMEOUT 30)
+		file(SHA256 "${_metadata_input}" _metadata_after)
+		if(NOT _reference_result EQUAL 2 OR NOT _metadata_after STREQUAL _metadata_hash
+				OR EXISTS "${_reference_output}")
+			message(FATAL_ERROR
+				"Installed ${_linked_tool} did not preserve an input metadata reference: ${_reference_stdout} ${_reference_stderr}")
+		endif()
+	endforeach()
 	execute_process(COMMAND "${_linked_command}" "${_path_test_root}/source/Input.cs"
-		${_valid_arguments} RESULT_VARIABLE _linked_result TIMEOUT 30)
+		--reference "${_metadata_input}" ${_valid_arguments} RESULT_VARIABLE _linked_result TIMEOUT 30)
 	if(NOT _linked_result EQUAL 0)
 		message(FATAL_ERROR "Installed ${_linked_tool} rejected a distinct output in a linked directory")
 	endif()

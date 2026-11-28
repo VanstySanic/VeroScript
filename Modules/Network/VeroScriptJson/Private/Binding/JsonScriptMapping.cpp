@@ -3,7 +3,6 @@
 
 #include "JsonBindingInternal.h"
 #include "VeroScriptMemory.h"
-#include "VeroScriptVariant.h"
 #include "VeroScriptFloatFormatting.h"
 #include <charconv>
 #include <cmath>
@@ -305,7 +304,7 @@ namespace VeroScript::Json::Binding
 		if (!Add("runtime_type",
 				T::String,
 				{T::Variant},
-				[](auto& V, const auto& C, auto& Out, auto&)
+				[Host = S.Host](auto& V, const auto& C, auto& Out, auto&)
 				{
 					Out = std::string{};
 					if (V.Error)
@@ -314,12 +313,7 @@ namespace VeroScript::Json::Binding
 					}
 					std::string Problem;
 					VeroScript::FValue Snapshot;
-					if (!C.ScriptInvoker ||
-						!Variant::ValidateSource(C.Args[0],
-							C.ScriptInvoker->GetProgramOwner(),
-							C.ScriptInvoker->GetProgramGeneration(),
-							Problem) ||
-						!Variant::Snapshot(C.Args[0], Snapshot, Problem))
+					if (!C.ScriptInvoker || !Host->SnapshotScriptVariant(*C.ScriptInvoker, C.Args[0], Snapshot, Problem))
 					{
 						V.Fail(EError::Type,
 							Problem.empty() ? "Polymorphic mapping requires an active script value"

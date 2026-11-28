@@ -770,7 +770,6 @@ namespace VeroScript::AsmJit
 
 	inline void FExecutionContext::JitSetActiveInstructionOffset(const std::size_t InstructionOffset) noexcept
 	{
-		ActiveInstructionOffset = InstructionOffset;
 		if (Frame.Identity != 0)
 		{
 			(void)Frames->SetInstructionOffset(Frame, InstructionOffset);

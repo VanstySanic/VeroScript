@@ -104,9 +104,11 @@ apart.
 
 ## Exercises
 
-1. Add an annotated enum and confirm that BindGen includes its values.
-2. Add an unannotated local variable and observe the frontend/transpiler
-   diagnostic.
+1. Add an `IntEnum` to `host_api.py`. Repeat step 2 and check the member names
+   and values in the Catalog.
+2. Add a new local assignment such as `local_score = 1` inside a function in
+   `app.py`. Repeat step 3 and confirm that the Transpiler reports a missing type
+   annotation. Change it to `local_score: int = 1` and rerun the same command.
 3. Make a cross-module import, run project mode, and inspect both manifests.
 4. Load the generated Catalog in a Python host and verify that the registered
    implementation matches the generated signature.

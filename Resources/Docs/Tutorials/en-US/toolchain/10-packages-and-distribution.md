@@ -51,6 +51,8 @@ veroscript package inspect DemoApp.vsapp
 veroscript DemoApp.vsapp
 ```
 
+The final command prints `42`. If you switch Runtime versions, rebuild `DemoLibrary.vslib` and `DemoApp.vsapp` with the selected Runtime before running the application again.
+
 The application package contains its entry point and dependencies, so the source library package does not need to sit beside it at runtime. `package_app.vs` imports the source module by default; `-D VERO_USE_BINARY_PACKAGE` switches it to the generated `DemoLibrary.vslib`, which must therefore be available while compiling the application.
 
 ## Step 3: review the public boundary

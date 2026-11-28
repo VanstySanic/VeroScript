@@ -48,7 +48,7 @@ def require_unlinked_path(path: Path) -> None:
 			raise ValueError(f"Linked installation path is forbidden: {current}")
 
 
-def validate_install_root(repo: Path, source: Path, root: Path, home: Path, runtime_version: str = "0.1.1") -> Path:
+def validate_install_root(repo: Path, source: Path, root: Path, home: Path, runtime_version: str) -> Path:
 	repo, source, home = repo.resolve(), source.resolve(), home.resolve()
 	root = Path(os.path.abspath(root))
 	require_unlinked_path(root)
@@ -66,6 +66,8 @@ def validate_install_root(repo: Path, source: Path, root: Path, home: Path, runt
 			raise ValueError(f"Installation cannot modify a complete release: {root}")
 		if current.exists() and not current.is_dir():
 			raise ValueError(f"Installation has a file ancestor: {current}")
+	if not isinstance(runtime_version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", runtime_version):
+		raise ValueError("Invalid Runtime installation version")
 	destination = root / "Runtime" / runtime_version
 	require_unlinked_path(destination)
 	if destination.exists() and any(destination.iterdir()) and not (destination / ".veroscript-install.json").is_file():

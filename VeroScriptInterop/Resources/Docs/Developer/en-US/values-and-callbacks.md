@@ -14,6 +14,13 @@ Object slots accept script-derived objects assignable to the declared base class
 
 Map/set key declarations are validated even for empty containers, including multimap/multiset variants. Unsupported builtin types (`bool`, `float`, `double`, 8-bit unsigned and 16-bit integers, containers, callables and references) return `INVALID_ARGUMENT` without replacing the previous value. Primitive keys are `char`, `int`, `unsigned int`, `int64`, `uint64`, `string` and `wstring`, including spelling aliases. Named enum/host identities, including instantiated host types, are resolved by the consuming session.
 
+Script class keys compare by object identity. The declared key type may be the
+object's script base class. An interface key supplied with a value returns
+`TYPE_MISMATCH` and preserves the destination. An empty C-created container
+with script object keys acquires session ownership on first use in a session
+that resolves the key type to a script class. A worker cannot export such a
+container as an owned C value.
+
 Channel capacity is configured before first use. Send, receive, try, timed, count,
 capacity, closed, and close operations have separate status behavior. Closing a
 channel wakes blocked operations; error text is returned in an owned UTF-8

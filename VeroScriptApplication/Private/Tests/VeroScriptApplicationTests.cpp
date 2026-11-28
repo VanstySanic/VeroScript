@@ -6,6 +6,7 @@
 #include "VeroScriptTestVm.h"
 #include "VeroScriptLambdaStaticFixture.h"
 #include "VeroScriptApplication.h"
+#include "VeroScriptModuleMeta.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptHost.h"
 #include "VeroScriptSession.h"
@@ -13,6 +14,7 @@
 #include "VeroScriptProcess.h"
 #include "VeroScriptExecutable.h"
 #include "VeroScriptVmModule.h"
+#include "VeroScriptVariant.h"
 #include "json/json.hpp"
 
 #include <filesystem>
@@ -62,6 +64,187 @@ namespace
 		const auto Run = Session.Run();
 		Expect(Run.bSuccess && Run.ExitCode == Expected, "prepared application result: " + Run.Error.Message + Errors.str());
 	}
+	// Keep this fixture independent of the application archive's native catalog.
+	void CheckPreparedInspection(const EExecutionBackend Backend, std::string_view JitPath)
+	{
+		std::ostringstream Output, Errors;
+		FStreamEngineHost Host(Output, Errors);
+		FValueRoot GenerationRoot;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetExecutionBackend(Backend);
+		Session.SetHotReloadEnabled(true);
+		std::string Error;
+		const bool bJitReady = JitPath.empty() || Session.SetJitBackendPath(JitPath, Error);
+		Expect(bJitReady, "configure JIT for prepared inspection: " + Error);
+		const auto Retain = [](const FNativeCallContext& Call, FValue&, std::string& Failure)
+		{
+			return Call.ScriptInvoker && Call.ScriptInvoker->RetainForGeneration(Call.Args[0],
+			    *static_cast<FValueRoot*>(Call.UserData), Failure);
+		};
+		Expect(Session.RegisterNative("hold_generation", FNativeTypeDesc::Scalar(ENativeType::Void),
+		        {{FNativeTypeDesc::Function("fn()->int"), 0}}, Retain, &GenerationRoot), "bind generation root fixture");
+		const auto Old = Session.LoadSource(
+		    "export int value=18; int main(){int saved=value;hold_generation([saved]()->int{return saved;});"
+		    "return value;} int read(){return value;}", "candidate.vs");
+		Expect(Old.bSuccess && Session.Run().ExitCode == 18 && GenerationRoot.IsValid(),
+		    "retain original native generation root: " + Old.Error.Message + Errors.str());
+		const auto Original = Session.GetDebugProgram();
+
+		const auto Candidate = [](const std::string& Defaults)
+		{
+			const auto Code = VeroScriptCompile::CompileSource(
+			    "export int value=100; int marker=33; int ctor=0;"
+			    "export class Token{public:int Value=7;}; export Token token=Token();"
+			    "class Base{public:int BaseValue=5;default{BaseValue+=4;}};"
+			    "class Probe:Base{public:int Own=6;Probe(){ctor++;} default{" + Defaults + "}};"
+			    "int read(){return value+marker+ctor;} int main(){return read();}",
+			    "candidate.vs", VeroScript::Test::MakeCompileOptions());
+			Expect(Code.bSuccess && Code.Module, "compile candidate: " + Code.Error.Message);
+			FPackageBuildOptions Options;
+			Options.PackageName = "prepared-validation";
+			FDiagnostic Failure;
+			std::vector<FContentFile> Files;
+			std::vector<std::uint8_t> Archive;
+			ExpectOk(BuildApplication(*Code.Module, Options, "0.1.2", {}, Files, Failure) &&
+			        WriteArchive(Files, Archive, Failure), Failure, "build candidate");
+			auto App = FApplication::Open(std::move(Archive), CreateApplicationServices(), Failure);
+			ExpectOk(App != nullptr, Failure, "open candidate");
+			return App;
+		};
+		const auto App = Candidate("Own+=7;");
+		const auto CheckCandidate = [&](const FPreparedReloadView& View, std::string& Failure)
+		{
+			Expect(View.GetGeneration() != Original.Generation && &View.GetModule() != Original.Module &&
+			        Session.GetLoadedModule() == Original.Module &&
+			        !GenerationRoot.IsValid() && !Session.CallFunction("read").bSuccess &&
+			        !Session.CommitReload().bSuccess, "prepared view keeps public generation and reentry isolated");
+			const auto ReadInt = [&](std::string_view Name, int Expected)
+			{
+				return View.VisitGlobal(Name, [&](const FValue& Value, std::string& Reason)
+				{
+					const auto* Integer = std::get_if<std::int32_t>(&Value);
+					if (Integer && *Integer == Expected) return true;
+					Reason = "unexpected candidate value for " + std::string(Name);
+					return false;
+				}, Failure);
+			};
+			return ReadInt("value", 18) && ReadInt("marker", 33) &&
+			    View.VisitClassDefaults("Probe", [&](const FScriptObject& Object, std::string& Reason)
+			{
+				if (!ModuleMeta::TypeNameMatches(Object.GetTypeName(), "Probe") || Object.Fields.size() != 2)
+				{
+					Reason = "candidate prototype has unexpected type or layout";
+					return false;
+				}
+				const auto* Base = std::get_if<std::int32_t>(&Object.Fields[0]);
+				const auto* Own = std::get_if<std::int32_t>(&Object.Fields[1]);
+				if (Base && *Base == 9 && Own && *Own == 13) return true;
+				Reason = "candidate default values differ from the base and derived defaults";
+				return false;
+			}, Failure) && ReadInt("ctor", 0);
+		};
+		const auto Prepare = [&](const auto& Application)
+		{
+			const auto Result = Session.PrepareReloadApplication(Application);
+			Expect(Result.bSuccess, "prepare candidate inspection: " + Result.Error.Message + Errors.str());
+		};
+		const auto IsOriginal = [&]()
+		{
+			if (Session.GetLoadedModule() != Original.Module ||
+			    !Session.MatchesProgramGeneration(Original.Owner, Original.Generation))
+			{
+				return false;
+			}
+			const auto* Root = GenerationRoot.Read();
+			const auto* Function = Root ? std::get_if<FFunctionHandle>(Root) : nullptr;
+			if (!Function || !*Function) return false;
+			const auto Callable = Session.RetainCallable(*Function);
+			FValue Captured, Global;
+			const auto Invoked = Session.InvokeCallable(Callable, {}, &Captured);
+			const bool bReleased = Session.ReleaseCallable(Callable);
+			const auto Read = Session.CallFunction("read", {}, &Global);
+			const auto* CapturedValue = std::get_if<std::int32_t>(&Captured);
+			const auto* GlobalValue = std::get_if<std::int32_t>(&Global);
+			return Invoked.bSuccess && bReleased && Read.bSuccess && CapturedValue && *CapturedValue == 18 &&
+			    GlobalValue && *GlobalValue == 18;
+		};
+		Prepare(App);
+		const auto Rejected = Session.ValidatePreparedReload([&](const auto& View, std::string& Failure)
+		{
+			const bool bInspected = CheckCandidate(View, Failure);
+			Expect(bInspected, "inspect candidate defaults and migrated values: " + Failure);
+			Failure = "host validation rejected the candidate";
+			return false;
+		});
+		Expect(!Rejected.bSuccess && Rejected.Error.MessageId == "diag.hot_reload_candidate_validation_failed" &&
+		        Rejected.Error.MessageArgs == std::vector<std::string>{"host validation rejected the candidate"} && IsOriginal(),
+		    "candidate rejection restores the original session and generation root: " + Rejected.Error.Message + Errors.str());
+
+		Prepare(Candidate("throw 1;"));
+		const auto ScriptFailure = Session.ValidatePreparedReload([](const auto& View, std::string& Failure)
+		{
+			return View.VisitClassDefaults("Probe", [](const auto&, auto&)
+			{
+				return true;
+			}, Failure);
+		});
+		Expect(!ScriptFailure.bSuccess && IsOriginal(), "failing candidate defaults restore old state: " + ScriptFailure.Error.Message);
+		Prepare(Candidate("exit(0);"));
+		bool bVisited = false;
+		const auto ScriptExit = Session.ValidatePreparedReload([&](const auto& View, std::string& Failure)
+		{
+			return View.VisitClassDefaults("Probe", [&](const auto&, auto&)
+			{
+				bVisited = true;
+				return true;
+			}, Failure);
+		});
+		Expect(!ScriptExit.bSuccess && !ScriptExit.bExitRequested && !bVisited && IsOriginal(),
+		    "candidate defaults cannot validate a partial prototype after requesting exit");
+		Prepare(App);
+		const auto Exception = Session.ValidatePreparedReload([](const auto&, std::string&) -> bool
+		{
+			throw std::runtime_error("validator exception");
+		});
+		Expect(!Exception.bSuccess && Exception.Error.MessageArgs == std::vector<std::string>{"validator exception"} && IsOriginal(),
+		    "validator exception restores the original generation");
+
+		Prepare(Candidate("token=Token();"));
+		const auto Borrowed = Session.ValidatePreparedReload([&](const auto& View, std::string& Failure)
+		{
+			return View.VisitGlobal("token", [&](const auto& Value, std::string& Reason)
+			{
+				const auto* Token = std::get_if<FObjectHandle>(&Value);
+				Expect(Token && *Token, "candidate global holds a script object");
+				const std::weak_ptr<FScriptObject> BorrowedObject = *Token;
+				Expect(View.VisitGlobal("marker", [](const auto& Marker, auto&)
+				{
+					const auto* Integer = std::get_if<std::int32_t>(&Marker);
+					return Integer && *Integer == 33;
+				}, Reason), "nested global inspection remains available");
+				bool bNestedVisited = false;
+				const bool bNested = View.VisitClassDefaults("Probe", [&](const auto&, auto&)
+				{
+					bNestedVisited = true;
+					return true;
+				}, Reason);
+				Expect(!bNested && !bNestedVisited && !Reason.empty() && !BorrowedObject.expired(),
+				    "nested default evaluation must preserve the borrowed candidate global");
+				return true;
+			}, Failure);
+		});
+		Expect(Borrowed.bSuccess && Session.RollbackReload().bSuccess && IsOriginal(),
+		    "rejecting nested evaluation keeps candidate validation and rollback available: " + Borrowed.Error.Message);
+
+		Prepare(App);
+		const auto Accepted = Session.ValidatePreparedReload(CheckCandidate);
+		Expect(Accepted.bSuccess && Session.GetReloadStatus().State == EReloadState::Prepared &&
+		        !GenerationRoot.IsValid(), "valid candidate stays prepared: " + Accepted.Error.Message);
+		Expect(Session.CommitReload().bSuccess && !GenerationRoot.IsValid() && Session.Run().ExitCode == 51,
+		    "commit publishes the validated candidate and retires the old root: " + Errors.str());
+	}
+
 	void ExecutableEnvelope(const std::string& Self, const fs::path& Work)
 	{
 		FDiagnostic E;
@@ -394,16 +577,24 @@ namespace
 	void Reloading(const fs::path& Work)
 	{
 		FDiagnostic E;
-		const auto Make = [&](const std::string& Source)
+		const auto Make = [&](const std::string& Source, std::shared_ptr<const FModuleEnvironment> Environment = {})
 		{
-			auto C = VeroScriptCompile::CompileSource(Source);
+			FCompileOptions Options;
+			Options.ModuleEnvironment = Environment;
+			if (Environment)
+			{
+				Options.Bindings = Environment->GetDescription().Bindings.get();
+			}
+			auto C = VeroScriptCompile::CompileSource(Source, "<source>", Options);
 			Expect(C.bSuccess, "compile reload image: " + C.Error.Message);
 			FPackageBuildOptions O;
 			O.PackageName = "reload.app";
 			std::vector<FContentFile> Files;
 			std::vector<std::uint8_t> Bytes;
 			Expect(BuildApplication(*C.Module, O, "0.1.1", {}, Files, E) && WriteArchive(Files, Bytes, E), "build reload image");
-			return FApplication::Open(std::move(Bytes), CreateApplicationServices(), E);
+			auto Services = CreateApplicationServices();
+			Services.Environment = std::move(Environment);
+			return FApplication::Open(std::move(Bytes), std::move(Services), E);
 		};
 		std::ostringstream Out, Error;
 		FStreamEngineHost Host(Out, Error);
@@ -413,13 +604,482 @@ namespace
 		Expect(S.LoadApplication(Make("int counter = 1; int main() { counter += 1; return counter; }")).bSuccess, "load initial application");
 		Expect(S.Run().ExitCode == 2, "initial persistent state");
 		const auto OldEnvironment = S.GetModuleEnvironment();
+		FValueRoot Root;
+		std::string RootError;
+		Expect(S.RetainMigratableValue(FValue{std::int32_t{27}}, Root, RootError), "retain explicit application root");
 		Expect(S.ReloadApplication(Make("int counter = 100; int main() { counter += 2; return counter; }")).bSuccess, "stage application reload");
+		Expect(!Root.Read(), "application root is suspended during staging");
 		Expect(S.Run().ExitCode == 4, "application reload preserves state");
+		Expect(Root.Read() && std::get<std::int32_t>(*Root.Read()) == 27, "application root survives reload");
 		const auto CurrentEnvironment = S.GetModuleEnvironment();
 		Expect(OldEnvironment != CurrentEnvironment, "successful reload publishes new content environment");
 		Expect(S.ReloadApplication(Make("int zero() { return 0; } int counter = 100; int broken = 1 / zero(); int main() { return counter; }")).bSuccess, "stage failing initializer");
 		Expect(!S.Run().bSuccess && S.GetModuleEnvironment() == CurrentEnvironment, "failed reload restores original environment");
 		Expect(S.Run().ExitCode == 6, "old application remains usable after rollback");
+		const auto Committed = S.GetDebugProgram();
+		const auto PreparedSource =
+		    "int counter = 100; int calls = 0; int bump() { calls++; return counter + 30; } "
+		    "int initialized = bump(); int main() { return counter + initialized + calls; }";
+		const std::string DiscardedSource = std::string(PreparedSource) +
+		    " class Candidate { public: ~Candidate() { counter = 900; } } Candidate temporary = Candidate();";
+		Expect(S.PrepareReloadApplication(Make(DiscardedSource)).bSuccess, "prepare candidate without main");
+		const auto Prepared = S.GetReloadStatus();
+		Expect(Prepared.State == EReloadState::Prepared && Prepared.CandidateGeneration != Committed.Generation &&
+		    Prepared.CurrentGeneration == Committed.Generation && !Root.Read(), "prepared candidate is not yet published");
+		Expect(S.GetLoadedModule() == Committed.Module && S.GetModuleEnvironment() == CurrentEnvironment &&
+		    S.GetDebugProgram().Module == Committed.Module && !S.Run().bSuccess &&
+		    !S.LoadSource("void main() {}", "rejected.vs").bSuccess, "prepared session blocks ordinary execution and replacement");
+		Expect(S.RollbackReload().bSuccess && Root.Read() &&
+		    S.GetReloadStatus().State == EReloadState::RolledBack, "explicit rollback resumes the external root");
+		Expect(S.Run().ExitCode == 8 && S.GetModuleEnvironment() == CurrentEnvironment,
+		    "candidate cleanup cannot overwrite restored globals");
+		Expect(S.PrepareReloadApplication(Make(PreparedSource)).bSuccess && S.CommitReload().bSuccess &&
+		    S.GetReloadStatus().State == EReloadState::Applied, "explicit commit publishes the prepared candidate");
+		const auto Published = S.Run();
+		Expect(Published.bSuccess && Published.ExitCode == 47 && Root.Read(),
+		    "committed initializer runs exactly once: exit=" + std::to_string(Published.ExitCode) +
+		    ", root=" + std::to_string(static_cast<bool>(Root.Read())) + ", " + Published.Error.Message + Error.str());
+		Expect(!S.CommitReload().bSuccess && !S.RollbackReload().bSuccess, "settlement is single use");
+		const auto NoOutput = Out.str();
+		Expect(!S.PrepareReloadApplication(Make(
+		    "int counter = 100; int effect() { print(99); return 1; } int blocked = effect(); int main() { return 0; }")).bSuccess &&
+		    Out.str() == NoOutput && S.Run().ExitCode == 47, "side effects are rejected before prepared publication");
+		const auto* BeforeCleanupFailure = S.GetLoadedModule();
+		const auto BoundedCleanup = S.PrepareReloadApplication(Make(std::string(PreparedSource) +
+		    " class Candidate { public: ~Candidate() { while (true) {} } } "
+		    "Candidate temporary = Candidate();"));
+		Expect(BoundedCleanup.bSuccess, "prepare candidate with delayed cleanup: " + BoundedCleanup.Error.Message);
+		Expect(!S.RollbackReload().bSuccess && S.RequiresReset() &&
+		    S.GetReloadStatus().State == EReloadState::ResetRequired &&
+		    S.GetLoadedModule() == BeforeCleanupFailure,
+		    "explicit rollback exhausts its own cleanup reserve and prevents session reuse");
+		Expect(!S.Run().bSuccess, "a session with interrupted cleanup cannot run business code");
+		Root.Reset();
+		S.Clear();
+		Expect(!S.RequiresReset() && !S.GetLoadedModule() &&
+		    S.LoadApplication(Make("int main() { return 42; }")).bSuccess && S.Run().ExitCode == 42,
+		    "clearing the session releases the restored program and permits a new load");
+		S.Clear();
+		const std::string OriginalGraph =
+		    "class Owner { public: int Count = 3; array<int> Items = {4}; map<int,int> Entries; "
+		    "Owner() { Entries[6] = 9; } } Owner retained = Owner(); ";
+		const std::string ReadGraph =
+		    "int main() { return retained.Count + retained.Items[0] + retained.Entries[6]; }";
+		Expect(S.LoadApplication(Make(OriginalGraph + ReadGraph)).bSuccess && S.Run().ExitCode == 16,
+		    "load the original value graph");
+		FValue Owner;
+		Expect(S.GetGlobal("retained", Owner).bSuccess, "read the retained graph identity");
+		const auto Identity = std::get<FObjectHandle>(Owner).get();
+		const auto Version = Identity->MutationVersion;
+		Expect(S.RetainMigratableValue(Owner, Root, RootError), "retain the graph as a host root");
+		Owner = std::int32_t{0};
+		const auto ReorderedGraph =
+		    "class Owner { public: map<int,int> Entries; int Count = 300; array<int> Items = {400}; "
+		    "Owner() { Entries[6] = 900; } } Owner retained = Owner(); ";
+		const auto CleanupGraph =
+		    "class Candidate { public: ~Candidate() { retained.Count = 110; "
+		    "retained.Items[0] = 120; retained.Entries[6] = 130; } } "
+		    "Candidate temporary = Candidate(); ";
+		const auto PreparedGraph = S.PrepareReloadApplication(Make(std::string(ReorderedGraph) + CleanupGraph + ReadGraph));
+		Expect(PreparedGraph.bSuccess && S.RollbackReload().bSuccess,
+		    "retire candidate layouts before restoring the old graph: " + PreparedGraph.Error.Message);
+		Expect(Root.Read() && std::get<FObjectHandle>(*Root.Read()).get() == Identity &&
+		    Identity->MutationVersion == Version && S.Run().ExitCode == 16,
+		    "rollback preserves object identity, mutation version, nested array and map entries");
+		const auto* OriginalGraphModule = S.GetLoadedModule();
+		const auto FailedGraph = S.PrepareReloadApplication(Make(std::string(ReorderedGraph) +
+		    "class Candidate { public: ~Candidate() { retained.Count = 44; while (true) {} } } "
+		    "Candidate abandoned = Candidate(); int zero() { return 0; } int broken = 1 / zero(); " + ReadGraph));
+		Expect(!FailedGraph.bSuccess && FailedGraph.Error.MessageId == "diag.division_by_zero" &&
+		    S.RequiresReset() && S.GetLoadedModule() == OriginalGraphModule && Root.Read() &&
+		    Identity->MutationVersion == Version && std::get<std::int32_t>(Identity->Fields[0]) == 3,
+		    "failed initialization preserves the first error and restores values after cleanup exhaustion: " +
+		    FailedGraph.Error.MessageId + " " + FailedGraph.Error.Message);
+		Root.Reset();
+		S.Clear();
+		const std::string KeyGraph =
+		    "int released = 0; class Key { public: int field = 5; ~Key() { released++; } } "
+		    "ordered_map<Key,int> entries = ordered_map<Key,int>(); set<Key> keys = set<Key>(); "
+		    "void add(int value) { Key key = Key(); entries[key] = value; keys.add(key); } "
+		    "int initialized = setup(); int setup() { add(11); return 1; } "
+		    "int main() { Key key = entries.keys()[0]; return entries[key] + key.field + released; } ";
+		Expect(S.LoadApplication(Make(KeyGraph)).bSuccess && S.Run().ExitCode == 16,
+		    "initialize objects owned only as map or set keys");
+		const auto KeyCandidate = S.PrepareReloadApplication(Make(KeyGraph +
+		    "int changed = revise(); int revise() { Key key = entries.keys()[0]; "
+		    "key.field = 70; entries.clear(); keys.clear(); add(90); return 0; }"));
+		Expect(KeyCandidate.bSuccess && S.RollbackReload().bSuccess && S.Run().ExitCode == 16,
+		    "explicit rollback restores key identities and discards the candidate's cleanup writes");
+		S.Clear();
+		const std::string ClosureGraph =
+		    "int depth = 0; fn()->int make_saved() { fn()->int self = []()->int { return 0; }; "
+		    "self = [&self]()->int { if (depth > 5) return self(); return 7; }; return self; } "
+		    "fn()->int saved = make_saved(); int main() { return saved(); }";
+		Expect(S.LoadApplication(Make(ClosureGraph)).bSuccess && S.Run().ExitCode == 7,
+		    "load a retained callable with a cyclic reference capture");
+		FValue Saved;
+		Expect(S.GetGlobal("saved", Saved).bSuccess && S.RetainMigratableValue(Saved, Root, RootError),
+		    "retain cyclic callable");
+		const auto Closure = std::get<FFunctionHandle>(Saved);
+		Saved = std::int32_t{0};
+		Expect(S.PrepareReloadApplication(Make(ClosureGraph)).bSuccess && S.CommitReload().bSuccess &&
+		    S.Run().ExitCode == 7, "compatible closure cycles migrate without recursive re-entry");
+		const std::string NewClosureGraph =
+		    "int depth = 0; int replacement() { return 19; } fn()->int saved = replacement; "
+		    "int main() { return replacement(); } int call_saved() { return saved(); }";
+		const auto PreparedClosure = S.PrepareReloadApplication(Make(NewClosureGraph));
+		Expect(PreparedClosure.bSuccess && S.RollbackReload().bSuccess &&
+		    Root.Read() && std::get<FFunctionHandle>(*Root.Read()) == Closure && S.Run().ExitCode == 7,
+		    "rollback restores a callable removed by the prepared program: " + PreparedClosure.Error.Message);
+		Expect(S.PrepareReloadApplication(Make(NewClosureGraph)).bSuccess && S.CommitReload().bSuccess &&
+		    Root.Read() && std::get<FFunctionHandle>(*Root.Read()) == Closure && S.Run().ExitCode == 19 &&
+		    !S.CallFunction("call_saved", {}).bSuccess && !S.RequiresReset(),
+		    "published replacement invalidates only the incompatible callable");
+		Root.Reset();
+		S.Clear();
+
+		const std::string ObservedFields = "struct Payload { array<int> Items = {5}; }; ";
+		const std::string ObservedOperations =
+		    "Owner observed = Owner(); array<int> alias = observed.Value.Items; "
+		    "int main() { alias[0] += 1; return alias[0]; }";
+		const std::string OriginalObserved =
+		    ObservedFields + "class Owner { public: Payload Value; int Padding = 0; } " + ObservedOperations;
+		const std::string ReorderedObserved =
+		    ObservedFields + "class Owner { public: int Padding = 0; Payload Value; } " + ObservedOperations;
+		Expect(S.LoadApplication(Make(OriginalObserved)).bSuccess && S.Run().ExitCode == 6,
+		    "load an alias of a nested field container");
+		Expect(S.GetGlobal("observed", Owner).bSuccess, "read the container's parent");
+		const auto Outer = std::get<FObjectHandle>(Owner);
+		const auto Inner = std::get<FObjectHandle>(Outer->Fields[0]);
+		Expect(S.ObserveContainerField(Inner, "Items", RootError), "observe the nested container: " + RootError);
+		std::vector<std::string> ObservedNames;
+		S.SetMutationCallback([&](const FMutationEvent& Event)
+		{
+			ObservedNames.emplace_back(Event.FieldName);
+		});
+		Expect(S.PrepareReloadApplication(Make(ReorderedObserved)).bSuccess && S.RollbackReload().bSuccess &&
+		    S.Run().ExitCode == 7 && ObservedNames == std::vector<std::string>{"Items", "Value"},
+		    "rollback preserves both container and enclosing field origins");
+		ObservedNames.clear();
+		Expect(S.PrepareReloadApplication(Make(ReorderedObserved)).bSuccess && S.CommitReload().bSuccess &&
+		    S.Run().ExitCode == 8 && ObservedNames == std::vector<std::string>{"Items", "Value"},
+		    "commit remaps a nested alias's enclosing field after a layout reorder");
+		S.SetMutationCallback({});
+		S.Clear();
+
+		const std::string LegacyLayout = R"VS(
+class Dropped { public: ~Dropped() { print("retired {}", keep.saved); keep.saved = 999; } }
+class Legacy { public: int before = 4; Dropped drop = Dropped(); int saved = 7; }
+Legacy keep = Legacy();
+array<Legacy> aliases = {keep};
+variant boxed = keep;
+int tally() { static int count = 30; count++; return count; }
+fn()->int callback = tally;
+int main() { return callback() + keep.saved; }
+)VS";
+		const std::string NewLayout = R"VS(
+class Updated { public: int saved = 700; int more = 11; }
+Updated retained = Updated();
+array<Updated> aliases = {};
+variant boxed = variant();
+int next() { static int count = 30; count++; return count; }
+fn()->int callback = next;
+int main() {
+	assert(aliases[0] == retained && cast<Updated>(boxed) == retained);
+	return callback() + retained.saved + retained.more;
+}
+)VS";
+		Expect(S.LoadApplication(Make(LegacyLayout)).bSuccess && S.Run().ExitCode == 38,
+		    "initialize a script value graph with a retained callback and local static");
+		Expect(S.GetGlobal("keep", Owner).bSuccess && S.RetainMigratableValue(Owner, Root, RootError),
+		    "retain the instance crossing the renamed layout");
+		const auto OldInstance = std::get<FObjectHandle>(Owner);
+		const auto OldName = OldInstance->GetTypeName();
+		Owner = std::int32_t{0};
+		const auto NewCompiled = VeroScriptCompile::CompileSource(NewLayout);
+		Expect(NewCompiled.bSuccess, "compile the candidate's linkage metadata");
+		std::uint16_t Updated = 0, Tally = 0, Next = 0;
+		Expect(ModuleMeta::FindTypeIndex(*NewCompiled.Module, "Updated", Updated) &&
+		    ModuleMeta::TryResolveFreeFunction(*S.GetLoadedModule(), "tally", 0, Tally) == EMethodResolveStatus::Found &&
+		    ModuleMeta::TryResolveFreeFunction(*NewCompiled.Module, "next", 0, Next) == EMethodResolveStatus::Found,
+		    "resolve canonical migration identities");
+		const auto NewName = NewCompiled.Module->Types[Updated].Name;
+		const auto FindGlobal = [](const FBytecodeModule& Module, const std::string_view Name) -> std::string
+		{
+			for (const auto& Slot : Module.GlobalNames)
+			{
+				if (ModuleMeta::TypeNameMatches(Slot, Name)) return Slot;
+			}
+			return {};
+		};
+		FReloadMigration Migration;
+		Migration.Types.emplace(OldName, NewName);
+		Migration.Globals.emplace(FindGlobal(*S.GetLoadedModule(), "keep"), FindGlobal(*NewCompiled.Module, "retained"));
+		Migration.Functions.emplace(S.GetLoadedModule()->Functions[Tally].Name, NewCompiled.Module->Functions[Next].Name);
+		const auto PreparedRename = S.PrepareReloadApplication(Make(NewLayout), Migration);
+		Expect(PreparedRename.bSuccess && S.RollbackReload().bSuccess &&
+		    Root.Read() && std::get<FObjectHandle>(*Root.Read()) == OldInstance &&
+		    OldInstance->GetTypeName() == OldName && S.Run().ExitCode == 39,
+		    "rollback restores renamed globals, instances, variants and local statics: " + PreparedRename.Error.Message);
+		const auto PreparedCommit = S.PrepareReloadApplication(Make(NewLayout), Migration);
+		Expect(PreparedCommit.bSuccess && S.CommitReload().bSuccess &&
+		    Root.Read() && std::get<FObjectHandle>(*Root.Read()) == OldInstance &&
+		    OldInstance->GetTypeName() == NewName && S.Run().ExitCode == 51,
+		    "commit preserves identity, retained values and callable state: " + PreparedCommit.Error.Message);
+		const auto Transcript = Out.str();
+		const auto Retirement = Transcript.find("retired 7");
+		Expect(Retirement != std::string::npos && Transcript.find("retired ", Retirement + 1) == std::string::npos,
+		    "the removed field is destroyed once against the old layout");
+		Root.Reset();
+		S.Clear();
+
+		const std::string PlainVariant =
+		    "struct Plain { int value = 7; }; variant boxed = Plain(); int main() { return 0; }";
+		const std::string CustomVariant =
+		    "int copies = 0; struct Custom { int value = 99; Custom() = default; "
+		    "Custom(const ref Custom other) { value = other.value; copies++; } }; "
+		    "variant boxed = variant(); int main() { Custom value = cast<Custom>(boxed); "
+		    "assert(copies > 0); return value.value; }";
+		FValue Box, Payload;
+		Expect(S.LoadApplication(Make(PlainVariant)).bSuccess && S.Run().bSuccess &&
+		    S.GetGlobal("boxed", Box).bSuccess && Variant::Snapshot(Box, Payload, RootError),
+		    "a boxed plain struct supports a context-free snapshot");
+		const auto CustomProgram = VeroScriptCompile::CompileSource(CustomVariant);
+		std::uint16_t PlainType = 0, CustomType = 0;
+		Expect(CustomProgram.bSuccess && ModuleMeta::FindTypeIndex(*S.GetLoadedModule(), "Plain", PlainType) &&
+		    ModuleMeta::FindTypeIndex(*CustomProgram.Module, "Custom", CustomType),
+		    "resolve the layouts for renaming a boxed value");
+		FReloadMigration BoxRename;
+		BoxRename.Types.emplace(S.GetLoadedModule()->Types[PlainType].Name, CustomProgram.Module->Types[CustomType].Name);
+		const auto BoxPrepared = S.PrepareReloadApplication(Make(CustomVariant), BoxRename);
+		Expect(BoxPrepared.bSuccess && S.CommitReload().bSuccess && S.GetGlobal("boxed", Box).bSuccess &&
+		    !Variant::Snapshot(Box, Payload, RootError) && RootError.find("requires its owning VM") != std::string::npos &&
+		    S.Run().ExitCode == 7, "renamed boxed structs use the replacement copy protocol: " + BoxPrepared.Error.Message);
+		Box = std::int32_t{0};
+		Payload = std::int32_t{0};
+		S.Clear();
+
+		const std::string RetiredNode =
+		    "class Node { public: Node Child; int Tag = 1; ~Node() { print(\"old node {}\", Tag); } } "
+		    "array<Node> kept = {Node()}; int main() { return 9; }";
+		const std::string OrphanNode =
+		    "class Node { public: Node Child; int Tag = 1; ~Node() { print(\"new node {}\", Tag); } } "
+		    "array<Node> kept = {}; int grow() { kept[0].Child = Node(); kept[0].Child.Tag = 3; "
+		    "kept[0].Child.Child = kept[0].Child; kept.clear(); return 10; } "
+		    "int result = grow(); int main() { return result; }";
+		Out.str({});
+		Expect(S.LoadApplication(Make(RetiredNode)).bSuccess && S.Run().ExitCode == 9 &&
+		    S.GetGlobal("kept", Owner).bSuccess && std::get<FDynamicArrayHandle>(Owner)->Elements.size() == 1,
+		    "initialize a node that candidate initialization will replace");
+		const std::weak_ptr<FScriptObject> RetiredNodeLifetime =
+		    std::get<FObjectHandle>(std::get<FDynamicArrayHandle>(Owner)->Elements.front());
+		Owner = std::int32_t{0};
+		const auto PreparedOrphan = S.PrepareReloadApplication(Make(OrphanNode));
+		Expect(PreparedOrphan.bSuccess && Out.str().empty(),
+		    "candidate initialization keeps discarded graph nodes alive until settlement: " + PreparedOrphan.Error.Message);
+		const auto CommittedOrphan = S.CommitReload();
+		const auto RunOrphan = S.Run();
+		Expect(CommittedOrphan.bSuccess && RunOrphan.bSuccess && RunOrphan.ExitCode == 10 &&
+		    RetiredNodeLifetime.expired() && Out.str() == "new node 3\nold node 1\n",
+		    "candidate orphans and retired nodes each use their defining destructor: " +
+		        CommittedOrphan.Error.Message + " " + RunOrphan.Error.Message + " exit=" +
+		        std::to_string(RunOrphan.ExitCode) + " retired=" + std::to_string(RetiredNodeLifetime.expired()) + " " + Out.str());
+		S.Clear();
+
+		const std::string PublishDuringCleanup = R"VS(
+class Node {
+public:
+	Node Child;
+	int Tag = 1;
+	~Node() {
+		if (Tag == 3) {
+			Child.Child = nullptr;
+			saved = Child;
+		}
+	}
+}
+array<Node> kept = {};
+Node saved = nullptr;
+int grow() {
+	Node parent = kept[0];
+	parent.Tag = 7;
+	parent.Child = Node();
+	parent.Child.Tag = 3;
+	parent.Child.Child = parent;
+	kept.clear();
+	return 10;
+}
+int result = grow();
+int main() { return saved.Tag + result; }
+)VS";
+		Out.str({});
+		Expect(S.LoadApplication(Make(RetiredNode)).bSuccess && S.Run().ExitCode == 9,
+		    "initialize the graph for a root retained by candidate cleanup");
+		const auto PreparedPublish = S.PrepareReloadApplication(Make(PublishDuringCleanup));
+		Expect(PreparedPublish.bSuccess, "prepare a candidate whose orphan retains an old instance: " + PreparedPublish.Error.Message);
+		const auto CommittedPublish = S.CommitReload();
+		const auto RunPublished = S.Run();
+		Expect(CommittedPublish.bSuccess && RunPublished.bSuccess && RunPublished.ExitCode == 17 && Out.str().empty(),
+		    "an instance published by candidate cleanup keeps its live layout: " +
+		        CommittedPublish.Error.Message + " " + RunPublished.Error.Message + " " + Out.str());
+		S.Clear();
+
+		auto PublishDestroyedChild = PublishDuringCleanup;
+		constexpr std::string_view ClearChild = "Child.Child = nullptr;";
+		PublishDestroyedChild.erase(PublishDestroyedChild.find(ClearChild), ClearChild.size());
+		Expect(S.LoadApplication(Make(RetiredNode)).bSuccess && S.Run().ExitCode == 9 &&
+		    S.PrepareReloadApplication(Make(PublishDestroyedChild)).bSuccess,
+		    "prepare cleanup that attempts to keep a reference to the destroyed child");
+		const auto RejectedPublishedGraph = S.CommitReload();
+		Expect(!RejectedPublishedGraph.bSuccess && S.RequiresReset() && !S.Run().bSuccess,
+		    "a published graph with a destroyed receiver requires reset");
+		S.Clear();
+		Expect(!S.RequiresReset() && !S.IsLoaded(), "clear releases the rejected candidate graph");
+
+		const std::string OldClosure =
+		    "class Captured { public: int value = 6; ~Captured() { print(\"retired capture {}\", value); } } "
+		    "fn()->int build() { Captured object = Captured(); return [object]()->int { return object.value; }; } "
+		    "fn()->int callback = build(); int read() { return callback(); } int main() { return read(); }";
+		const std::string RemovedClosure =
+		    "int substitute() { return 99; } fn()->int callback = substitute; "
+		    "int read() { return callback(); } int main() { return 10; }";
+		Out.str({});
+		Expect(S.LoadApplication(Make(OldClosure)).bSuccess && S.Run().ExitCode == 6,
+		    "initialize a retained closure with a deleted-on-reload capture type");
+		const auto ClosureRollback = S.PrepareReloadApplication(Make(RemovedClosure));
+		Expect(ClosureRollback.bSuccess && S.RollbackReload().bSuccess &&
+		    Out.str().empty() && S.Run().ExitCode == 6,
+		    "rollback restores the closure and its capture lifetime: " + ClosureRollback.Error.Message);
+		const auto ClosureCommit = S.PrepareReloadApplication(Make(RemovedClosure));
+		Expect(ClosureCommit.bSuccess && S.CommitReload().bSuccess &&
+		    Out.str() == "retired capture 6\n" && !S.CallFunction("read").bSuccess && S.Run().ExitCode == 10,
+		    "commit invalidates the closure and retires its old captures: " + ClosureCommit.Error.Message);
+		S.Clear();
+
+		Expect(S.LoadApplication(Make(
+		    "class Retired { public: ~Retired() { while (true) {} } } "
+		    "Retired retired = Retired(); int main() { return 6; }")).bSuccess &&
+		    S.Run().ExitCode == 6 &&
+		    S.PrepareReloadApplication(Make("int main() { return 10; }")).bSuccess,
+		    "prepare a replacement with a retired destructor requiring a cleanup limit");
+		const auto CleanupLimit = S.CommitReload();
+		Expect(!CleanupLimit.bSuccess && S.RequiresReset() && !S.Run().bSuccess &&
+		    S.GetReloadStatus().State == EReloadState::ResetRequired,
+		    "commit cleanup exhaustion requires reset without re-executing application code");
+		S.Clear();
+		Expect(!S.RequiresReset() && !S.IsLoaded(), "clear can retire a published reload after bounded cleanup");
+
+		Out.str({});
+		Expect(S.LoadApplication(Make("int obsolete = 7; int main() { return obsolete; }")).bSuccess &&
+		    S.Run().ExitCode == 7, "initialize a program with only a removed global");
+		const auto Unisolated = S.PrepareReloadApplication(Make(
+		    "int initialize() { print(\"escaped candidate output\"); return 8; } "
+		    "int candidate = initialize(); int main() { return candidate; }"));
+		Expect(!Unisolated.bSuccess && Out.str().empty() && !S.RequiresReset() && S.Run().ExitCode == 7,
+		    "candidate initialization with no retained slots still isolates effects and rolls back");
+		S.Clear();
+
+		const auto MakeCatalog = [&](FHostTypeId& KeyId, std::int32_t& Number, const bool bIncompatible = false)
+		{
+			auto Catalog = std::make_shared<FHostBindingRegistry>();
+			std::string Failure;
+			if (bIncompatible)
+			{
+				Expect(Catalog->RegisterType("Extra", EHostTypeKind::Class, KeyId, Failure),
+				    "register a different type first in the incompatible catalog");
+			}
+			Expect(Catalog->RegisterType("NativeKey", EHostTypeKind::Class, KeyId, Failure),
+			    "register a native key in a replacement catalog");
+			Expect(Catalog->RegisterNative("make_key", FNativeTypeDesc::Host("NativeKey"), {},
+			    +[](const FNativeCallContext& Context, FValue& Output, std::string&)
+			    {
+				    const auto TypeId = *static_cast<const FHostTypeId*>(Context.UserData);
+				    Output = MakeHostObject(TypeId.Value, "NativeKey", nullptr, nullptr);
+				    return true;
+			    }, &KeyId, Failure), "register the native key factory");
+			Expect(Catalog->RegisterNative("read_number", ENativeType::Int, {},
+			    +[](const FNativeCallContext& Context, FValue& Output, std::string&)
+			    {
+				    Output = *static_cast<const std::int32_t*>(Context.UserData);
+				    return true;
+			    }, &Number, Failure), "register the catalog-specific native function");
+			FModuleEnvironmentDesc Description;
+			Description.EntryOwnerId = "host";
+			Description.Scopes.push_back({"host", {}, true});
+			Description.Bindings = std::move(Catalog);
+			auto Environment = FModuleEnvironment::Create(std::move(Description), Failure);
+			Expect(bool(Environment), "create the host catalog environment: " + Failure);
+			return Environment;
+		};
+		FHostTypeId OldKeyId, NewKeyId, IncompatibleKeyId;
+		std::int32_t OldNumber = 7, NewNumber = 13;
+		const auto OldCatalog = MakeCatalog(OldKeyId, OldNumber);
+		const auto NewCatalog = MakeCatalog(NewKeyId, NewNumber);
+		const auto IncompatibleCatalog = MakeCatalog(IncompatibleKeyId, NewNumber, true);
+		const std::string KeyScript =
+		    "map<NativeKey,int> items = map<NativeKey,int>(); "
+		    "ordered_map<NativeKey,int> ordered = ordered_map<NativeKey,int>(); "
+		    "set<NativeKey> members = set<NativeKey>(); "
+		    "NativeKey create_key() { NativeKey key = make_key(); items[key] = 20; "
+		    "ordered[key] = 1; members.add(key); return key; } "
+		    "int read(NativeKey key) { if (!items.has(key) || !members.has(key)) return -1; "
+		    "return items[key] + ordered[key] + read_number(); } "
+		    "int main() { return read_number(); }";
+		Expect(S.LoadApplication(Make(KeyScript, OldCatalog)).bSuccess && S.Run().ExitCode == 7,
+		    "load the original native catalog");
+		FValue Key, ExistingKey, Number;
+		Expect(S.CallFunction("create_key", {}, &Key).bSuccess && S.CallFunction("create_key", {}, &ExistingKey).bSuccess,
+		    "insert keys retained only by containers in the script graph");
+		const FValue Replacement = MakeHostObject(NewKeyId.Value, "NativeKey", nullptr, nullptr);
+		const auto ReadKey = [&](const FValue& Argument, const std::int32_t Expected)
+		{
+			return S.CallFunction("read", {Argument}, &Number).bSuccess && std::get<std::int32_t>(Number) == Expected;
+		};
+		FReloadMigration Rekey;
+		Rekey.HostKeys.push_back({std::get<FHostObjectHandle>(Key), std::get<FHostObjectHandle>(Replacement)});
+		const auto PreparedCatalog = S.PrepareReloadApplication(Make(KeyScript, NewCatalog), Rekey);
+		Expect(PreparedCatalog.bSuccess && S.RollbackReload().bSuccess && ReadKey(Key, 28) && ReadKey(Replacement, -1),
+		    "rollback restores the original binding catalog and its key index: " + PreparedCatalog.Error.Message);
+		const auto RejectedCatalog = S.PrepareReloadApplication(Make(KeyScript, IncompatibleCatalog));
+		Expect(!RejectedCatalog.bSuccess && RejectedCatalog.Error.Message.find("incompatible binding") != std::string::npos && ReadKey(Key, 28),
+		    "reject a replacement that changes the retained key type identity: " + RejectedCatalog.Error.Message);
+		FReloadMigration Collision = Rekey;
+		Collision.HostKeys.front().Replacement = std::get<FHostObjectHandle>(ExistingKey);
+		const auto ConflictingKey = S.PrepareReloadApplication(Make(KeyScript, NewCatalog), Collision);
+		Expect(!ConflictingKey.bSuccess && ConflictingKey.Error.Message.find("host key remapping conflicts") != std::string::npos &&
+		    !S.RequiresReset() && ReadKey(Key, 28) && ReadKey(ExistingKey, 28),
+		    "reject a collision before publishing any of the replacement indexes: " + ConflictingKey.Error.Message);
+		const auto CommittedCatalog = S.PrepareReloadApplication(Make(KeyScript, NewCatalog), Rekey);
+		Expect(CommittedCatalog.bSuccess && S.CommitReload().bSuccess && ReadKey(Key, -1) &&
+		    ReadKey(Replacement, 34) && ReadKey(ExistingKey, 34),
+		    "commit the replacement catalog and key indexes together: " + CommittedCatalog.Error.Message);
+		S.Clear();
+
+		const std::string Shallow =
+		    "class Node { public: Node Next; } Node head = Node(); int main() { return 7; } ";
+		Expect(S.LoadApplication(Make(Shallow)).bSuccess && S.Run().ExitCode == 7 &&
+		    S.GetGlobal("head", Owner).bSuccess && S.RetainMigratableValue(Owner, Root, RootError),
+		    "retain the head of a shallow graph");
+		const std::weak_ptr<FScriptObject> HeadLifetime = std::get<FObjectHandle>(Owner);
+		Owner = std::int32_t{0};
+		const auto Deep = S.PrepareReloadApplication(Make(Shallow +
+		    "int grow() { Node tail = head; for (int i = 0; i < 300; i++) "
+		    "{ tail.Next = Node(); tail = tail.Next; } tail.Next = head; return 0; } int added = grow();"));
+		Expect(Deep.bSuccess, "prepare the deeper value graph: " + Deep.Error.Message);
+		const auto CommitDeep = S.CommitReload();
+		Expect(!CommitDeep.bSuccess && S.RequiresReset() &&
+		    S.GetReloadStatus().State == EReloadState::ResetRequired,
+		    "a failed root settlement requires a reset");
+		S.Clear();
+		Expect(S.IsLoaded() && S.RequiresReset() && Root.IsRegistered(),
+		    "clear refuses to retire a live external root");
+		Root.Reset();
+		S.Clear();
+		Expect(!S.IsLoaded() && !S.RequiresReset(), "clear resets an unsettled reload: " + Error.str());
+		Expect(HeadLifetime.expired(), "clear releases the cyclic graph of an unsettled reload");
+		const auto Reloaded = S.LoadApplication(Make("int main() { return 11; }"));
+		Expect(Reloaded.bSuccess && S.Run().ExitCode == 11,
+		    "the reset session can load a new program: " + Reloaded.Error.Message);
 		(void)Work;
 	}
 	std::vector<std::uint8_t> Hex(std::string_view S)
@@ -606,6 +1266,19 @@ int main(int Argc, char** Argv)
 			std::cout << Argv[2] << '\n';
 			std::cerr << "child stderr\n";
 			return 7;
+		}
+		if (Argc == 2 && std::string_view(Argv[1]) == "--prepared-inspection")
+		{
+			CheckPreparedInspection(EExecutionBackend::Vm, {});
+			std::cout << Assertions << " prepared inspection assertions passed\n";
+			return 0;
+		}
+		if (Argc == 3 && std::string_view(Argv[1]) == "--prepared-inspection")
+		{
+			CheckPreparedInspection(EExecutionBackend::Mixed, Argv[2]);
+			CheckPreparedInspection(EExecutionBackend::Jit, Argv[2]);
+			std::cout << Assertions << " prepared inspection assertions passed\n";
+			return 0;
 		}
 		if (Argc != 2 && Argc != 3)
 		{

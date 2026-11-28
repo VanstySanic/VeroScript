@@ -45,6 +45,7 @@ namespace VeroScript::Build::Detail
 	std::string Read(const fs::path&, const FLimits&);
 	void Write(const fs::path&, std::string_view);
 	std::string Fingerprint(const fs::path&, const FLimits&);
+	void RecordInput(const fs::path&, const std::string& Hash, std::map<std::string, std::string>&, const FLimits&);
 	void Snapshot(const fs::path&, std::map<std::string, std::string>&, const FLimits&);
 	std::vector<Application::FContentFile> Tree(const fs::path&, const FLimits&);
 	void Copy(const fs::path&, const fs::path&, const FLimits&);
@@ -52,7 +53,7 @@ namespace VeroScript::Build::Detail
 	std::vector<J> ArtifactReferences(const J& Target);
 	std::set<std::string> References(const J&);
 	Application::FProtectionOptions Protection(const J&, bool Content);
-	void RunBuiltinStep(const std::string&, const FStepContext&, const FServices&);
+	void RunBuiltinStep(const std::string&, const FStepContext&, const FServices&, std::optional<FCompileInputSnapshot>&);
 }
 namespace VeroScript::Build
 {

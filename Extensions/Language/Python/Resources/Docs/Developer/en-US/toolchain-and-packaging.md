@@ -54,7 +54,7 @@ SDK/installer native modules retain the main build's single CPython ABI. Linux w
 
 Each Python tool owns its `Resources/Localization/<culture>/` catalogs; only shared messages belong to the Python area. Deployment combines them without duplicate `python_tools.*` IDs. Files must be UTF-8 JSON objects with unique IDs and nonblank string values. A corrupt culture is skipped and the next matching culture is tried.
 
-English catalogs define the accepted message IDs and positional argument contract. Translations may reorder `{0}`, `{1}`, and other numbered arguments, but must preserve their index set; named fields and attribute/index access are not supported. Escape literal braces as `{{` and `}}`. Missing or invalid templates fall back to the effective English catalog, then to built-in English if formatting fails. Keep the Frontend localization regression tests and the six-language deployment checks passing before publication.
+English catalogs define the accepted message IDs and positional argument contract. Translations may reorder `{0}`, `{1}`, and other numbered arguments, but must preserve their index set; named fields and attribute/index access are not supported. Escape literal braces as `{{` and `}}`. Missing or invalid templates fall back to the effective English catalog, then to built-in English if formatting fails. Keep the Frontend localization regression tests and the localized deployment checks passing before publication.
 
 Malformed JSON, duplicate message IDs, non-string or blank values, and invalid UTF-8 reject the affected culture. Translation-only IDs are ignored.
 
@@ -65,7 +65,7 @@ The Python group owns the PEP 517 project in `Extensions/Language/Python/pyproje
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.1.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
 ```
 
 ## Distribution metadata audits

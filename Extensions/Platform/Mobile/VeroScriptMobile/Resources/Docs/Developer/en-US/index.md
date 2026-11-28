@@ -30,9 +30,13 @@ Core and target-AOT implementation fingerprints include `Shared/Private/VeroScri
 
 <a id="mobile-message-coverage"></a>
 
-Keep the Mobile catalog complete for C++ session/runner errors, Android AOT/Java validation and iOS factory/backend errors. Native C++ and Java validation use the existing translation entry points; JNI/NSError translate adapter exceptions at their boundary. For std::system_error, translate the project context without replacing its error code/category; the OS suffix follows the system library’s language. Resource failures retain the existing fallback. Catalog keys and placeholder sets must match across all six languages.
+Keep the Mobile catalog complete for C++ session/runner errors, Android AOT/Java validation and iOS factory/backend errors. Native C++ and Java validation use the existing translation entry points; JNI/NSError translate adapter exceptions at their boundary. For std::system_error, translate the project context without replacing its error code/category; the OS suffix follows the system library’s language. Resource failures retain the existing fallback. Catalog keys and placeholder sets must match across all registered languages.
 
 Pure Core/C++/C source hosts can disable adapters with `VEROSCRIPT_BUILD_MOBILE_ADAPTERS=OFF`. `VEROSCRIPT_INTEROP_STATIC=ON` is a source/static-mobile build option, not a change to the shared desktop Interop distribution.
+
+An official mobile SDK records the exact `bundledNativeVersions` from the installed CMake exports. The component map must agree across all slices. A component’s version can differ from the enclosing SDK release or the Core version.
+
+Mobile Core SDK exports with the native extension contract provide the native version and build identities for CMake source selection. C++ and Interop resolve `VeroScriptBytecodeVm` at the exact VM product version selected by `VS_VEROSCRIPT_VM_VERSION`. Imported mobile targets reject a conflicting Core source identity or component version in the same CMake configuration. [Core SDK selection](../../../../../../../../VeroScript/Resources/Docs/Developer/en-US/build-and-assets.md#source-core-sdk-selection)
 
 <!-- docs-navigation -->
 

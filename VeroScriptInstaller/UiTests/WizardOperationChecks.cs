@@ -14,7 +14,7 @@ namespace VeroScriptInstaller.UiTests;
 
 internal static partial class Program
 {
-	private static readonly string[] Cultures = ["en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"];
+	private static readonly IReadOnlyList<string> Cultures = InstallerLocalizer.ReadOfficialCultures();
 	private static void PressKey(MainWindow window, PhysicalKey key)
 	{
 		window.KeyPressQwerty(key, RawInputModifiers.None);

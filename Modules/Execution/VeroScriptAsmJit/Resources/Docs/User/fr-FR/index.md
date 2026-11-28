@@ -26,13 +26,19 @@ Ces règles du chargeur fichier/répertoire concernent les chemins explicites, d
 
 C++ utilise `SetJitBackendPath` ; C utilise `vs_interop_session_set_jit_backend` et `vs_interop_session_get_jit_backend_info` ; C# utilise `SetJitBackend` et `GetJitBackendInfo` ; Python utilise `set_jit_backend` et `get_jit_backend_info`. Choisissez séparément la stratégie. Le module reste chargé tant que fabriques, instances, workers ou artefacts exécutables conservés en ont besoin.
 
-Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.1.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
+Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.2.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
+
+<a id="jit-execution-diagnostics"></a>
+
+## Inspecter l’exécution JIT
+
+Avant l’exécution dans un hôte C++, donnez une valeur positive à `Diagnostics.MaxFunctions` et appliquez la stratégie avec `SetJitPolicy`. Renseignez aussi `MaxSites` pour limiter les relevés de boucles typées et d’appels directs. Après l’exécution, consultez `VeroScriptSession::GetLastJitDiagnostics()` ou `VeroScriptVm::GetJitDiagnostics()` pour une VM gérée directement. La valeur par défaut de `MaxFunctions` est zéro. Si `DroppedRecords` est non nul, l’instantané est partiel.
 
 ## Exécution native contrôlée et AOT statique
 
 <a id="controlled-native-execution"></a>
 
-Core garde les limites, l’annulation, les permissions, les cadres et les valeurs. Les fonctions incompatibles passent à VM avant leur entrée ; aucune erreur ne rejoue une fonction. Le JIT Mixed contrôlé exige `FJitPolicy::bEnableControlledMixed` (C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`) : cette première version peut être plus lente que VM. Jit explicite reste indépendant. `ControlledNativeExecutions` / `AotExecutions` comptent les entrées natives réelles. La validation SDK et appareils Android/iOS reste à effectuer ; les tests de bureau ne suffisent pas.
+Core garde les limites, l’annulation, les permissions, les cadres et les valeurs. Les fonctions incompatibles passent à VM avant leur entrée ; aucune erreur ne rejoue une fonction. Le JIT Mixed contrôlé exige `FJitPolicy::bEnableControlledMixed` (C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`) : cette première version peut être plus lente que VM. Jit explicite reste indépendant. `ControlledNativeExecutions` / `AotExecutions` comptent les entrées natives réelles.
 
 Voir [Intégration mobile expérimentale — Exécution native contrôlée et AOT statique](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md#mobile-jit-selection).
 

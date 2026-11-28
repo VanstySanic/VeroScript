@@ -81,6 +81,11 @@ namespace VeroScript::Gui
 								   FPropertyGetter& Getter, std::string& Error) = 0;
 		virtual bool ResolveEvent(const FMarkupExpression& Expression, std::weak_ptr<FWidget> Self,
 								  std::function<void(FEvent&)>& Callback, std::string& Error) = 0;
+		// A context with only event handlers can keep its state without polling.
+		virtual bool RequiresFrameSynchronization() const noexcept
+		{
+			return true;
+		}
 	};
 
 	using FMarkupReader = std::function<bool(const std::string& Requester, const std::string& Reference,

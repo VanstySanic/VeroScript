@@ -40,7 +40,7 @@ internal static class OutputPathIdentity
 		var inputSet = inputPaths.ToHashSet(comparer);
 		if (outputPaths.Any(inputSet.Contains))
 		{
-			throw new ArgumentException("An output path cannot overwrite an input source file, including through a link.");
+			throw new ArgumentException("An output path cannot overwrite a source or metadata reference file, including through a link.");
 		}
 	}
 

@@ -46,6 +46,10 @@ Sans `--upgrade`, l’installation préfère une version verrouillée encore val
 
 `uninstall` accepte les dépendances racines déclarées. Il retire leur exigence et élague les dépendances devenues inutiles aux autres racines, en conservant les dépendances partagées. Retirez ou modifiez une racine dépendante au lieu de désinstaller directement une dépendance seulement transitive. `clean` peut récupérer séparément les générations non référencées après libération des baux actifs.
 
+<a id="retarget-upgraded-core"></a>
+
+Après avoir changé la version ou le build de Core sur le même système, la même architecture et dans le même environnement, exécutez `veroscript install --path ./app` avec le nouveau Runtime. Une installation réussie revalide les dépendances et met à jour le verrou pour ce Core. Les archives compatibles peuvent être réutilisées avec leurs empreintes existantes. Exécutez cette opération sans `--locked`, qui exige la cible d’origine. Utilisez un autre verrou pour une cible différente.
+
 ## Exécuter et déployer
 
 Exécution, vérification, eval, REPL, watch, paquets bytecode et AOT source pris en charge consomment l’environnement choisi. Sans sélecteur, les scripts découvrent un projet depuis l’entrée, eval/REPL depuis le démarrage, puis utilisent le composant courant. LSP/DAP/Interop nécessitent leur propre intégration et ne partagent pas automatiquement les sélecteurs CLI ; DAP refuse les sélections explicites non prises en charge. AOT exige toujours les ponts natifs du générateur.

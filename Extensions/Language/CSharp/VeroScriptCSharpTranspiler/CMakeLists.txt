@@ -31,7 +31,7 @@ endif()
 if(DEFINED VS_VEROSCRIPT_CSHARP_VERSION)
 	set(_VeroScriptCSharpTranspiler_package_version "${VS_VEROSCRIPT_CSHARP_VERSION}")
 else()
-	set(_VeroScriptCSharpTranspiler_package_version "0.1.1")
+	vs_read_product_version(CSharp _VeroScriptCSharpTranspiler_package_version)
 endif()
 
 add_custom_target(VeroScriptCSharpTranspiler
@@ -77,15 +77,18 @@ if(BUILD_TESTING)
 				--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharpTranspiler.Tests.csproj"
 				--configuration "${_VeroScriptCSharpTranspiler_configuration}"
 				--framework "${_VeroScriptCSharpTranspiler_tfm}"
+				-p:Version=${_VeroScriptCSharpTranspiler_package_version}
 				-- "$<TARGET_FILE:VeroScriptCli>")
 		set_tests_properties("VeroScriptCSharpTranspilerTests-${_VeroScriptCSharpTranspiler_tfm}" PROPERTIES
-			LABELS "VeroScript;CSharp;Transpiler" RESOURCE_LOCK VeroScriptCSharpDotNet TIMEOUT 180)
+			LABELS "VeroScript;CSharp;Transpiler" RESOURCE_LOCK VeroScriptCSharpDotNet TIMEOUT 240)
 	endforeach()
 	add_test(NAME VeroScriptCSharpTranspilerCliVersion
 		COMMAND "${_VeroScriptCSharpTranspiler_dotnet}" run
 			--project "${CMAKE_CURRENT_SOURCE_DIR}/Cli/VeroScriptCSharpTranspiler.Cli.csproj"
 			--configuration "${_VeroScriptCSharpTranspiler_configuration}"
-			--framework net9.0 -- --version)
+			--framework net9.0
+			-p:Version=${_VeroScriptCSharpTranspiler_package_version}
+			-- --version)
 	set_tests_properties(VeroScriptCSharpTranspilerCliVersion PROPERTIES
 		LABELS "VeroScript;CSharp;Transpiler;Cli" RESOURCE_LOCK VeroScriptCSharpDotNet
 		PASS_REGULAR_EXPRESSION

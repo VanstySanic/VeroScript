@@ -72,9 +72,16 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 [Package schema](../../../Schemas/veroscript-package.schema.json) · [Localization schema](../../../Schemas/veroscript-package-localization.schema.json) · [Example manifest](../../../Examples/Local/library/veroscript-package.json)
 
+<a id="native-package-targets"></a>
+
 ## Native entries and CLI packages
 
-Native entries require `id`, `path`, `linkage` and `roles` in `entries.native`. An optional `componentVersion` checks the native descriptor version; analysis of bindings/compiler entries requires both it and `catalog`. Supported role strings are `bindings`, `compiler`, `provider` and `cli`; the manifest role set must match the queried library descriptor. Native packages require the matching target identity, including OS, architecture, environment, Core build and `abis.native-extension`; obtain values from the corresponding `veroscript env --json`, not from the package version alone.
+Native entries require `id`, `path`, `linkage` and `roles` in `entries.native`. The `componentVersion` field checks the native descriptor version; analysis of bindings/compiler entries requires both it and `catalog`. Supported role strings are `bindings`, `compiler`, `provider` and `cli`; the manifest role set must match the queried library descriptor.
+
+Declare the OS, architecture and environment in `target.os`, `target.arch` and `target.environment`. Use `veroscript env --json` to inspect the intended Runtime's target information. Choose one of the two native-extension ABI fields.
+
+- For an exact-build package, set `target.abis["native-extension"]` and `target.coreBuild` to match the host build.
+- For a compatible dynamic package, set `target.abis["native-extension-compat"]` and a specific Core version requirement in `requires.core`. Each native entry must use `linkage: "dynamic"` and include `componentVersion` and `coreBuild`. This entry-level `coreBuild` identifies the Core build that produced the library. To pin the consuming host to an exact build as well, set `target.coreBuild`.
 
 A `cli` entry registers commands/options with the CLI host service. Once its package is installed and enabled in the selected environment, commands are available by their registered names; no library selector is needed. Disabling the package removes those commands from discovery. CLI-only entries are skipped in analysis and hosts without the CLI service. Combined bindings/compiler roles still require the normal analysis catalog and component version. Package installation validates the ordinary immutable artifact and loader metadata.
 
@@ -89,7 +96,7 @@ Native entry IDs use lowercase ASCII letters/digits separated by single hyphens,
 JIT and script-enabled foundation releases provide installable `.vspkg` files alongside the existing portable ZIP/tar archives with a product directory. Only an archive with a root `veroscript-package.json` is installable. Installation defaults to the current project; `--path` accepts a relative or absolute project path and `--root` selects a Runtime/SDK environment.
 
 ```text
-veroscript install ./vs-asmjit-0.1.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

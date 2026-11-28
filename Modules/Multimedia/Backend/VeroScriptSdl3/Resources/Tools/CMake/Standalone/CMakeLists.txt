@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-project(VeroScriptSdl3Native VERSION 0.1.1 LANGUAGES C CXX)
 get_filename_component(_vs_sdl3 "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 get_filename_component(VEROSCRIPT_MODULE_ROOT "${_vs_sdl3}/../../../.." ABSOLUTE)
+include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_product_version(Sdl3 _vs_sdl3_version)
+project(VeroScriptSdl3Native VERSION "${_vs_sdl3_version}" LANGUAGES C CXX)
 include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

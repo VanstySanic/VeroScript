@@ -375,7 +375,7 @@ namespace VeroScript::EngineInternal
 		// Defines are already folded into Loader fingerprint (normalized, once per load).
 		std::uint64_t SourceFingerprint = Loader.GetSourceFingerprint();
 		// Cached code must not bypass stricter declaration/default-argument
-		// validation while the public product/bytecode versions remain 0.1.1.
+		// validation when the public product and bytecode versions stay the same.
 		SourceFingerprint = Runtime::Fnv1a64(SourceFingerprint, "declaration-preparation-6");
 		SourceFingerprint = Runtime::Fnv1a64(SourceFingerprint, "compile-processing-source-metadata-1");
 		if (bCanReadBeforePreparation)
@@ -518,13 +518,14 @@ namespace VeroScript::EngineInternal
 	    const FAnnotationProcessingOptions* Processing,
 	    const FCompileProcessingOptions* CompileProcessing,
 	    const FScriptCompileExtensionsOptions* ScriptExtensions,
-	    std::shared_ptr<const FModuleEnvironment> Environment)
+	    std::shared_ptr<const FModuleEnvironment> Environment, const bool bEmitCoroutineBytecode)
 	{
 
-		if (Environment)
+		if (Environment || bEmitCoroutineBytecode)
 		{
 			FCompileOptions O;
 			O.ModuleEnvironment = Environment;
+			O.bEmitCoroutineBytecode = bEmitCoroutineBytecode;
 			O.ImportPaths = ImportPaths;
 			if (Defines)
 			{
@@ -662,7 +663,7 @@ namespace VeroScript::EngineInternal
 	    const FAnnotationProcessingOptions* Processing,
 	    const FCompileProcessingOptions* CompileProcessing,
 	    const FScriptCompileExtensionsOptions* ScriptExtensions,
-	    std::shared_ptr<const FModuleEnvironment> Environment)
+	    std::shared_ptr<const FModuleEnvironment> Environment, const bool bEmitCoroutineBytecode)
 	{
 		FRunResult PathFailure;
 		if (!ValidateFilePath(FilePath, ErrorStream, PathFailure))
@@ -671,10 +672,11 @@ namespace VeroScript::EngineInternal
 			return PathFailure;
 		}
 
-		if (Environment)
+		if (Environment || bEmitCoroutineBytecode)
 		{
 			FCompileOptions O;
 			O.ModuleEnvironment = Environment;
+			O.bEmitCoroutineBytecode = bEmitCoroutineBytecode;
 			O.ImportPaths = ImportPaths;
 			if (Defines)
 			{

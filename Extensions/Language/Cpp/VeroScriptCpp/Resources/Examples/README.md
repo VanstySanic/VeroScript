@@ -1,5 +1,7 @@
 # VeroScript C++ examples
 
+<!-- locale-navigation -->
+
 > **Documentation:** [English](../../../Resources/Docs/User/en-US/index.md) · [Français](../../../Resources/Docs/User/fr-FR/index.md) · [日本語](../../../Resources/Docs/User/ja-JP/index.md) · [한국어](../../../Resources/Docs/User/ko-KR/index.md) · [简体中文](../../../Resources/Docs/User/zh-CN/index.md) · [繁體中文](../../../Resources/Docs/User/zh-TW/index.md)
 
 This directory owns the C++ host integration examples. Script-only `.vs`

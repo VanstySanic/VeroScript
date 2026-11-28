@@ -971,14 +971,20 @@ class _VsMap(dict):
 			self[key] = value
 
 	def __getitem__(self, key: object) -> object:
+		if key is None:
+			raise TypeError("invalid script object key")
 		key = _vs_check_container_value(_vs_element_type(self._vs_type_name), key, "map key")
 		return super().__getitem__(key)
 
 	def __contains__(self, key: object) -> bool:
+		if key is None:
+			raise TypeError(f"invalid {_vs_base_type(self._vs_type_name)} key type")
 		key = _vs_check_container_value(_vs_element_type(self._vs_type_name), key, "map key")
 		return super().__contains__(key)
 
 	def __setitem__(self, key: object, value: object) -> None:
+		if key is None:
+			raise TypeError("invalid script object key")
 		args = _vs_type_args(self._vs_type_name)
 		cast_key = _vs_container_value(args[0] if args else "", key, "map key")
 		value_type = args[1] if len(args) > 1 else self._vs_value_type
@@ -1051,6 +1057,8 @@ class _VsSet(set):
 			self.add(value)
 
 	def __contains__(self, value: object) -> bool:
+		if value is None:
+			raise TypeError("invalid set element type")
 		value = _vs_check_container_value(_vs_element_type(self._vs_type_name), value, "set")
 		return super().__contains__(value)
 
@@ -1062,6 +1070,8 @@ class _VsSet(set):
 		return self
 
 	def add(self, value: object) -> _VsSet:
+		if value is None:
+			raise TypeError("invalid set element type")
 		args = _vs_type_args(self._vs_type_name)
 		super().add(_vs_container_value(args[0] if args else "", value, "set"))
 		return self

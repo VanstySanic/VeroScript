@@ -28,6 +28,10 @@ function namespaceAt(code, position) {
 }
 
 export function guiSchema(sources) {
+	const version = /\bchar\s+Version\[\]\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"/.exec(sources.version)?.[1];
+	if (!version) {
+		throw new Error('VeroScriptGuiVersion.h does not declare the GUI product version.');
+	}
 	const list = {
 		Layout: ['Vertical', 'Horizontal', 'Overlay', 'vertical', 'horizontal', 'overlay'],
 		Visibility: ['Visible', 'Hidden', 'Collapsed', 'visible', 'hidden', 'collapsed'],
@@ -94,10 +98,11 @@ export function guiSchema(sources) {
 	}
 	const routedEvents = [...sources.events.matchAll(/\{Platform::EEventType::\w+,\s*"(\w+)",\s*"([\w-]+)"/g)].map(match =>
 		({ name: match[1], mark: match[2], type: 'VS::Gui::Event' }));
-	return { schemaVersion: 1, productVersion: '0.1.1', generatedFrom: sources.generatedFrom, types, routedEvents };
+	return { schemaVersion: 1, productVersion: version, generatedFrom: sources.generatedFrom, types, routedEvents };
 }
 
 const files = {
+	version: 'Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h',
 	types: 'Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp',
 	events: 'Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiEvent.cpp',
 	widget: 'Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Widget.vs'

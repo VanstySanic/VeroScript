@@ -144,6 +144,12 @@ import 整理は連続ブロック内の完全に重複したグローバル imp
 
 `FDebugLoadOptions::VmBackendFactory` / `VmBackendPath` を読み込み処理へ伝播させます。`FDapLaunchArgs` と stdio/TCP オプションはホストが指定した選択を保持します。DAP リクエストでネイティブファクトリーは渡せません。ファクトリーとパスは排他的です。デバッグは VM 上で動作し、`backend` フィールド自体は VM をロードしません。実行確定後の選択は不変で、保持するドメインとの互換性が必要です。コンパイル拡張には `ScriptCompileExtensions` で独自の選択を指定でき、未指定ならデバッグ読み込みの選択を引き継ぎます。
 
+<a id="prepared-host-protocol"></a>
+
+## ホストが準備したプログラムのデバッグ
+
+制限付きエンドポイントでは `FDapStdioRunOptions::Host.Mode` に `PreparedLaunch` または `PreparedProgramAttach` を指定します。`ownerId` と `programId` をオプションおよびドメインの `Info()` に固定し、クライアントのソース、パス、実行上書きを拒否します。ホストの `EDapEventKind::Coroutine` は `veroscriptCoroutine` として転送します。ID を安定させ、実行区間を個別に扱います。中断時に DAP 停止フレームはなく、終了イベントでドメインは切断されません。
+
 <!-- docs-navigation -->
 
 ---

@@ -146,6 +146,8 @@ See [C# sessions and runtime — Explicit JIT selection](../../User/en-US/sessio
 
 See [C# sessions and runtime — Retained callable disposal](../../User/en-US/session.md#callable-disposal).
 
+Mark native calls that can run managed callbacks with `NativeLifetime(..., mayInvokeCallbacks: true)`, including calls that release values and trigger script cleanup. After a successful close, defer release of the callback roots until the outermost such call on that thread has returned. See [Session disposal](../../User/en-US/session.md#session-disposal).
+
 <a id="managed-marshalling-maintenance"></a>
 
 Native calls keep managed value and package owners alive until execution and native-view copying finish. Blocking channel operations and map/set visitors retain their receiver, and argument or element lists retain every value wrapper produced by their indexer until native use finishes. This prevents premature GC finalization; explicit disposal and callback-scope rules still apply. Regression checks force GC during native receives, visitors and on-demand list marshalling, using optimized .NET 8/9 execution and NativeAOT package consumers.

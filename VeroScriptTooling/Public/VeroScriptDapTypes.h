@@ -41,6 +41,29 @@ namespace VeroScript::Tooling
 		Exited,
 		Terminated,
 		Breakpoint,
+		Coroutine,
+	};
+
+	enum class EDapCoroutineState : std::uint8_t
+	{
+		Started,
+		Resumed,
+		Yielded,
+		Waiting,
+		Cancelled,
+		Completed,
+		Failed,
+	};
+
+	struct FDapCoroutineEvent
+	{
+		// Stable opaque ID of the host coroutine. Unique within a connection.
+		std::string Id;
+		EDapCoroutineState State = EDapCoroutineState::Started;
+		std::string Path;
+		// Optional one-based source coordinates, with UTF-16 columns.
+		std::uint32_t Line = 0;
+		std::uint32_t Column = 0;
 	};
 
 	struct FDapCapabilities
@@ -66,6 +89,23 @@ namespace VeroScript::Tooling
 		/** Core JIT service-contract identifier (currently "backend-services").
 		 * Does not indicate whether a native backend is installed or selected. */
 		std::string JitCapability;
+	};
+
+	// Selected by the host when creating the endpoint, never by client JSON.
+	enum class EDapHostMode : std::uint8_t
+	{
+		ClientProgram = 0, // Legacy client-configurable launch/program attach.
+		LiveOnly,
+		PreparedLaunch,
+		PreparedProgramAttach,
+	};
+
+	struct FDapHostOptions
+	{
+		EDapHostMode Mode = EDapHostMode::ClientProgram;
+		// Optional owner pin for LiveOnly. Both IDs are required for prepared modes.
+		std::string OwnerId;
+		std::string ProgramId;
 	};
 
 	struct FDapLaunchArgs
@@ -218,5 +258,6 @@ namespace VeroScript::Tooling
 		std::string Output;
 		int ExitCode = 0;
 		FDapBreakpoint Breakpoint;
+		FDapCoroutineEvent Coroutine;
 	};
 }

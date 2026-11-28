@@ -71,6 +71,14 @@ attribute.vs、std::attribute.get/set、Core のローカライズ／書式化�
 
 基本、コレクション、ナビゲーション、モーダルダイアログの各コントロールを提供します。GUI 有効の CLI は `gui-check`、`gui-compile`、`gui-preview` を提供します。コマンド、スキーマ、型付きファクトリーは[フレームワークガイド](Framework.md)を参照してください。[カウンター](../../../../Examples/Markup/counter.vswml)、[コンポーネント](../../../../Examples/Markup/card.vswml)、[共通スタイル](../../../../Examples/Markup/layout.vswcss)の例は統合 Resources 文書に含まれます。機能用 SDK アーカイブにサンプルディレクトリがあるとは限りません。
 
+## C++ から候補を検証するかスタイルシートを置き換える
+
+<a id="native-gui-validation"></a>
+
+`VeroScriptGuiContext.h` に `ValidateCandidate` と `ReplaceStyleSheet` が宣言されている GUI SDK を使います。GUI の所有スレッドが待機中に、使用中の `FContext` で `ValidateCandidate` を呼び出します。候補は別のコンテキストで準備し、そのコンテキストで `Update` を呼び出してレイアウトを検証します。コールバック中は使用中のツリーと購読は読み取り専用です。継承プロパティも含め、使用中のツリーの読み取りでは確定済みの値を取得します。未確定のプロパティは `gui.binding_uninitialized` を返します。偽を返すと候補は拒否されます。検証が成功した後、ホストがコンテキストを切り替えます。
+
+スタイルだけを更新する場合は、元のソース識別子を指定して `FStyleSheet::Compile` または `CompileTyped` で置き換え用のシートをコンパイルします。`FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)` には、スタイルシートが関連付けられている宣言スコープを指定します。マークアップのスコープはそのルートの `GetDeclarationScope()` で取得します。スコープと識別子は、関連付け済みのシート一つだけを指す必要があります。置き換え後のカスケードを事前に検証するため、拒否した場合は既存のシートが維持されます。成功後は描画前に `Update` を呼び出します。ウィジェットは再利用され、通常のレイアウトとフォーカス規則が適用されます。
+
 ## テキスト、フォント、画像と描画
 
 Text は UTF-8 の文字列で、attribute バインドが可能です。RML として解釈せず、ML 本文や混在するインライン要素は未対応です。フォントと文字装飾、方向、言語は親から継承します。Direction は段落の基底方向 auto/ltr/rtl で、auto は最初の強い方向文字を使い、なければ LTR です。Language は成形言語のみを指定します。RmlUi は混在方向を配置し、UTF-8 値と選択位置は論理順序を保ちます。ML の `Direction="auto" Language="ar"` と CSS の `direction: auto; language: ar;` は同じ属性で、left/right は物理方向です。

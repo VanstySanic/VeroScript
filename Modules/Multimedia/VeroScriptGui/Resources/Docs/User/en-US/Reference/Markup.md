@@ -143,6 +143,14 @@ GuiWidget/GuiProperty/GuiEvent schemas, builders, baked artifacts, direct ML imp
 
 Use the [counter markup](../../../../Examples/Markup/counter.vswml), [component markup](../../../../Examples/Markup/card.vswml) and [shared stylesheet](../../../../Examples/Markup/layout.vswcss) as inputs. These examples are included with the integrated Resources documentation; do not assume a functional SDK archive contains an examples directory.
 
+## Validate a candidate or replace a stylesheet from C++
+
+<a id="native-gui-validation"></a>
+
+Use a GUI SDK whose `VeroScriptGuiContext.h` declares `ValidateCandidate` and `ReplaceStyleSheet`. On the idle GUI owner thread, call `ValidateCandidate` on the live `FContext`. Prepare your candidate in a separate context and call `Update` on that context to check its layout. The current tree and its subscriptions are read-only during the callback. Property reads on the live tree retrieve committed values, including for inherited properties. A property without a committed value reports `gui.binding_uninitialized`. Returning false rejects the candidate. Switch to the new context yourself after validation succeeds.
+
+For a style-only update, compile the replacement with `FStyleSheet::Compile` or `CompileTyped` as appropriate, using the original source identity. Call `FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)` with the declaration scope of the attachment. For a markup scope, get it from its root via `GetDeclarationScope()`. The scope and identity must identify exactly one attached sheet. The method validates the replacement cascade before accepting it, so a rejected sheet leaves the current one in place. After success, call `Update` before rendering. The existing widgets are reused, and normal layout and focus rules apply.
+
 ## Text, fonts, images and drawing
 
 `Text` is literal UTF-8, never interpreted as RML. Use `Text="..."` or a string attribute binding; raw ML body text and mixed inline markup remain unsupported. Font family/size/weight/style, text color/alignment, whitespace, ellipsis, line height, letter spacing, direction and language inherit from the parent unless locally configured. `Direction` sets the paragraph base direction: auto/ltr/rtl. Auto uses each paragraph's first strong character, falling back to LTR; `Language` selects shaping language and does not override auto direction. RmlUi lays out mixed-direction runs while preserving logical UTF-8 values and code-point selection offsets. ML `Direction="auto" Language="ar"` and CSS `direction: auto; language: ar;` use these same properties; left/right alignment remains physical.

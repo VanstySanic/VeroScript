@@ -6,6 +6,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import stat
+
+
+def linked_path(path: Path) -> bool:
+	"""Detect Unix symlinks and Windows reparse points, including junctions."""
+	try:
+		info = path.lstat()
+	except FileNotFoundError:
+		return False
+	return stat.S_ISLNK(info.st_mode) or bool(
+		getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
 
 
 def is_module_catalog(path: Path) -> bool:

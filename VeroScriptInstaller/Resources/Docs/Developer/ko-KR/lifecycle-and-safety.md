@@ -1,30 +1,34 @@
-# Installer lifecycle과 safety
+# 설치 프로그램의 수명 주기와 안전성
 
-## component와 staging
+## 구성 요소와 준비 단계
 
-`Core/`는 manifest validation, bundle archive, package metadata, path safety, platform information, retry, install engine을 소유합니다. `App/`는 graphical host/localized progress, `Tool/`는 bundle/build entry point를 소유하며 Core는 graphical app 없이 사용 가능합니다.
+`Core/`는 매니페스트 검증, 배포 번들 아카이브, 패키지 메타데이터, 경로 안전성, 플랫폼 정보, 재시도와 설치 엔진을 담당합니다. `App/`는 그래픽 인터페이스와 선택한 언어의 진행 상황 표시를 제공하고, `Tool/`은 번들 생성과 빌드의 진입점을 제공합니다. 엔진은 그래픽 인터페이스 없이도 사용할 수 있습니다.
 
-installation은 selected component를 stage하고 copied file을 verify한 후 installation record를 쓰고 transition을 commit합니다. record는 product identity, component root, owned file, manifest fingerprint, runtime PATH mutation을 추적합니다.
+엔진은 선택한 구성 요소를 임시 위치에 준비하고 복사한 파일을 검증합니다. 설치 기록을 작성한 뒤 상태 전환을 확정합니다. 기록에는 제품 식별 정보, 구성 요소의 루트 디렉터리, 관리 대상 파일, 매니페스트 지문과 런타임을 위해 변경한 `PATH` 항목이 포함됩니다.
 
-PATH/live component directory 변경 전에 engine은 affected component root마다 atomic transaction journal을 쓰고 exclusive per-parent-directory transaction lock을 잡습니다. 뒤의 install/repair/uninstall/`LoadRecordAsync`는 interrupted prepared transaction을 recover하거나 durable committed transaction cleanup을 완료합니다. journal copy는 conservative하게 reconcile되어 final commit marker persist 중 crash가 completed commit을 rollback하지 않습니다. deterministically selected copy가 durable authority이며 마지막에 delete됩니다. post-commit backup cleanup failure는 나중에 retry하고 successful installation을 rollback으로 report하지 않습니다. successful rollback도 journal remove 전 terminal state로 기록하여 partial journal delete가 new installation 뒤 PATH change를 replay하지 않습니다.
+`PATH` 또는 사용 중인 구성 요소 디렉터리를 변경하기 전에 엔진은 영향을 받는 구성 요소의 루트 옆에 트랜잭션 저널을 원자적으로 쓰고 상위 디렉터리별로 배타적 잠금을 획득합니다. 이후 설치, 복구 설치, 제거 또는 `LoadRecordAsync` 호출은 준비 단계에서 중단된 트랜잭션을 복구하거나 영구적으로 확정된 트랜잭션의 정리를 완료합니다. 최종 확정 표시를 기록하는 도중 중단된 경우에도 저널 사본을 대조하여 완료된 변경을 보존합니다.
 
-`LoadRecordAsync`는 read-only inspection API가 아니며 requested component root 옆 transaction을 recover한 후 `.veroscript-install.json`을 엽니다. GUI repair/uninstall startup과 Tool record loading은 같은 path를 써 interrupted operation 중 backup으로 옮겨진 record를 UI 표시 전에 restore할 수 있습니다. active competing installer는 lock error를 일으킬 수 있고 recovery는 lock을 bypass하지 않습니다.
+일정한 규칙으로 선택한 저널 사본이 영구 확정 여부의 기준이며 마지막으로 삭제됩니다. 확정 후 백업 정리에 실패하면 이후 작업에서 다시 정리합니다. 완료된 설치는 성공으로 유지됩니다. 롤백에 성공했을 때도 저널을 삭제하기 전에 종료 상태를 기록합니다. 일부 사본이 남더라도 새 설치를 시작한 뒤 이전 `PATH` 변경을 다시 적용하지 않습니다.
 
-installation은 selected destination root 및 제공된 `ExistingInstallRecordPath`가 든 root 모두를 old record load 전에 check합니다. different new destination으로 interrupted relocation retry를 처리합니다. state는 `prepared`, `committed`, `rolledback`이며 terminal journal은 cleanup marker로 PATH change를 replay하지 않습니다.
+`LoadRecordAsync`는 요청한 구성 요소의 루트 옆에서 트랜잭션을 복구한 다음 `.veroscript-install.json`을 엽니다. 그래픽 인터페이스에서 복구 설치나 제거를 시작할 때와 `Tool/`에서 기록을 읽을 때 같은 경로를 사용합니다. 중단된 작업에서 기록을 임시로 백업으로 옮긴 경우 화면에 표시하기 전에 복원할 수 있습니다. 다른 설치 프로그램이 잠금을 보유 중이면 잠금 오류로 기록을 읽지 못할 수 있으며 복구 과정에도 해당 잠금이 적용됩니다.
+
+이전 기록을 읽기 전에 선택한 대상 루트와, 지정된 경우 `ExistingInstallRecordPath`가 속한 루트를 검사합니다. 따라서 재시도할 때 새 대상을 다르게 선택해도 중단된 이동 작업을 복구할 수 있습니다. 트랜잭션 상태는 `prepared`, `committed`, `rolledback`입니다. 종료 상태의 저널은 정리에 사용하며 이전 `PATH` 변경을 다시 적용하지 않습니다.
 
 ## 안전성 경계
 
-destination root는 protected payload/서로 overlap하지 않습니다. managed destination/ancestor는 link를 확인합니다. relative path는 intended root 아래 resolve하고 traversal, absolute escape, foreign entry, ambiguous ownership은 fail closed입니다. retried filesystem operation은 partial operation을 successful로 만들지 않습니다.
+대상 루트가 보호되는 배포 파일이나 다른 대상 루트와 겹치면 거부합니다. 관리 대상 경로와 상위 디렉터리에 링크가 있는지 검사합니다. 상대 경로는 지정한 루트 아래에서 해석합니다. 경로 탐색으로 루트를 벗어나거나 외부 절대 경로를 사용하거나, 예상하지 못한 항목이나 소유권이 모호한 항목을 발견하면 오류를 반환합니다. 파일 시스템 작업을 재시도해도 일부만 완료된 작업은 성공으로 보고하지 않습니다.
 
-## 복구, 이동과 제거
+## 복구 설치, 이동과 제거
 
-repair는 record의 product version/platform/architecture/manifest fingerprint을 요구합니다. relocation은 existing/sibling record, ownership, destination safety, staged path를 validate한 뒤 move합니다. uninstall은 all unowned file을 먼저 stage하고 owned PATH entry를 remove한 뒤 every component를 one recoverable transaction으로 commit합니다. recorded file/owned PATH entry만 remove하고 unowned file은 보존합니다. durable commit 전 failure는 rollback하며 failed rollback은 next recovery용 journal/backup을 남깁니다. durable commit 뒤 cleanup failure는 success를 failure로 report하지 않습니다.
+복구 설치에는 기록된 제품 버전, 플랫폼, 아키텍처 및 매니페스트 지문과의 일치가 필요합니다. 이동하기 전에 기존 기록과 인접 구성 요소의 기록, 파일 소유권, 대상의 안전성과 준비 경로를 검증합니다. 제거 시에는 관리 대상이 아닌 파일을 먼저 임시 위치에 보존하고 관리 중인 `PATH` 항목을 제거합니다. 모든 구성 요소의 변경을 하나의 복구 가능한 트랜잭션으로 확정합니다. 기록된 파일과 관리하던 `PATH` 항목만 제거하고 나머지 파일은 보존합니다.
 
-active operation/recovery 대기 중 transaction journal, stage directory, backup을 수동 delete하지 마십시오. original record/root에서 같은 product operation을 reopen합니다. recovery가 다시 failure면 file을 보존하고 reported filesystem/PATH error를 inspect 후 retry합니다.
+영구 확정 전에 실패하면 롤백합니다. 롤백도 실패하면 이후 복구를 위해 저널과 백업을 보존합니다. 영구 확정 이후 정리에 실패해도 완료된 설치는 성공으로 유지됩니다.
+
+작업이 실행 중이거나 복구를 기다리는 동안 트랜잭션 저널, 준비 디렉터리와 백업을 그대로 두세요. 원래 기록 또는 루트를 사용해 같은 작업을 다시 실행합니다. 복구에 다시 실패하면 파일을 보존하고 보고된 파일 시스템이나 `PATH` 오류를 확인한 후 재시도합니다.
 
 ## 회귀 테스트 범위
 
-test suite는 install, update, relocation, optional-component removal, repair, uninstall, user-file preservation, PATH ownership을 cover합니다. recovery에는 multi-parent journal reconciliation, stale terminal journal, GUI startup 전 record loading, old record root를 통한 relocation retry가 포함됩니다. [게시 검증 절차](release-validation.md)에 따라 후보를 검증하고 결과를 기록하세요. 엔진 테스트와 GUI 수동 검증을 구분합니다.
+테스트는 설치, 업데이트, 이동, 선택 구성 요소 제거, 복구 설치와 제거를 다룹니다. 사용자 파일 보존과 `PATH` 항목의 소유권도 확인합니다. 복구 시나리오에는 여러 상위 디렉터리의 저널 대조, 남아 있는 종료 상태의 저널, 그래픽 인터페이스가 열리기 전 기록 읽기, 이전 기록의 루트에서 이동 재시도가 포함됩니다. [게시 검증 절차](release-validation.md)에 따라 후보를 검증하고 결과를 기록하세요. 엔진 테스트와 그래픽 인터페이스의 수동 검증은 구분합니다.
 
 <!-- docs-navigation -->
 

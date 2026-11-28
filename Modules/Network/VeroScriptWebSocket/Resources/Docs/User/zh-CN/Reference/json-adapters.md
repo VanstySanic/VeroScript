@@ -5,7 +5,7 @@
 ## WebSocket
 
 ```cmake
-find_package(VeroScriptWebSocket 0.1.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptWebSocket 0.2.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::WebSocketJson)
 ```
 

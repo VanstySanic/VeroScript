@@ -43,7 +43,7 @@ Les callable handles disposent d’opérations explicites retain, validity, invo
 
 ## ABI de localisation
 
-`vs_interop_locale_translate` alloue un tampon appartenant au module selon l’initialisation normale et la langue du processus. Les octets inconnus, même NUL, sont conservés ; une entrée invalide efface la sortie. Libérez le tampon sur chaque chemin. Alignez l’en-tête C et les exports `.def`, puis vérifiez la validation native et les substitutions dans les six langues. Un échec d’allocation peut conserver un repli anglais.
+`vs_interop_locale_translate` alloue un tampon appartenant au module selon l’initialisation normale et la langue du processus. Les octets inconnus, même NUL, sont conservés ; une entrée invalide efface la sortie. Libérez le tampon sur chaque chemin. Alignez l’en-tête C et les exports `.def`, puis vérifiez la validation native et les substitutions dans les langues enregistrées. Un échec d’allocation peut conserver un repli anglais.
 
 ## Vérifications de publication
 

@@ -253,8 +253,9 @@ namespace VeroScript
 					continue;
 				}
 				constexpr std::uint8_t KnownFlags =
-				    NativeParamFlagRef | NativeParamFlagConstRef;
-				if ((Flag & static_cast<std::uint8_t>(~KnownFlags)) != 0)
+				    NativeParamFlagRef | NativeParamFlagConstRef | NativeParamFlagNullable;
+				if ((Flag & static_cast<std::uint8_t>(~KnownFlags)) != 0 ||
+				    ((Flag & NativeParamFlagNullable) != 0 && ParamTypes[Index] != ENativeType::HostObject))
 				{
 					OutErrorMessageId = "diag.hostbinding_param_flags_unknown_bits";
 					return false;
@@ -525,6 +526,51 @@ namespace VeroScript
 				}
 			}
 			return std::string_view::npos;
+		}
+
+		bool IsSupportedSignatureKeyType(const IHostBindingCatalog& Catalog, const std::string& Name)
+		{
+			if (Runtime::IsAllowedMapOrSetKeyType(Name))
+			{
+				return true;
+			}
+			if (const auto* HostType = FindSignatureType(Catalog, Name))
+			{
+				return HostTypeHasStrongEnumSemantics(HostType) || HostType->Kind == EHostTypeKind::Class ||
+				    (HostType->Kind == EHostTypeKind::Struct && HostType->CloneCallback &&
+				        HostType->EqualsCallback && HostType->HashCallback);
+			}
+			// Source classes are declared after host registration. Only defer named
+			// keys. The active bytecode module and object owner verify them at calls.
+			if (IsPrimitiveNativeElementTypeName(Name) || Name == "void" || Name == "variant" ||
+			    Runtime::IsCommonContainerTypeName(Name) || Runtime::IsDynamicArrayTypeName(Name) ||
+			    Runtime::IsPairTypeName(Name) || Runtime::IsChannelTypeName(Name))
+			{
+				return false;
+			}
+			std::string Base;
+			std::vector<std::string> Arguments;
+			const std::string_view Qualified = SplitGenericTypeName(Name, Base, Arguments)
+			    ? std::string_view(Base) : std::string_view(Name);
+			bool bIdentifierStart = true;
+			for (std::size_t Index = 0; Index < Qualified.size(); ++Index)
+			{
+				const auto Character = static_cast<unsigned char>(Qualified[Index]);
+				if (!bIdentifierStart && (Character == '.' ||
+				    (Character == ':' && Index + 1 < Qualified.size() && Qualified[Index + 1] == ':')))
+				{
+					Index += Character == ':' ? 1 : 0;
+					bIdentifierStart = true;
+					continue;
+				}
+				if (Character != '_' && !std::isalpha(Character) &&
+				    (bIdentifierStart || !std::isdigit(Character)))
+				{
+					return false;
+				}
+				bIdentifierStart = false;
+			}
+			return !bIdentifierStart;
 		}
 
 		bool ResolveHostRuntimeTypeNameImpl(
@@ -831,8 +877,7 @@ namespace VeroScript
 			}
 			const std::string Canonical = CanonicalizeNativeElementTypeName(
 			    RuntimeTypeForValidation(KeyName));
-			const FHostTypeDesc* const HostType = FindSignatureType(*this, Canonical);
-			if (!Runtime::IsAllowedMapOrSetKeyType(Canonical) && (!HostType || (!HostTypeHasStrongEnumSemantics(HostType) && HostType->Kind != EHostTypeKind::Class && (HostType->Kind != EHostTypeKind::Struct || !HostType->CloneCallback || !HostType->EqualsCallback || !HostType->HashCallback))))
+			if (!IsSupportedSignatureKeyType(*this, Canonical))
 			{
 				OutError = "diag.hostbinding_unsupported_map_or_set_key_type";
 				return false;
@@ -1719,6 +1764,15 @@ namespace VeroScript
 			RollBack();
 			return false;
 		}
+		if (!Prototype.BaseTypeName.empty())
+		{
+			const auto* Base = FindType(Prototype.BaseTypeName);
+			if (!SetTypeBase(ConcreteId, Base ? Base->Id : FHostTypeId{}, OutErrorMessageId))
+			{
+				RollBack();
+				return false;
+			}
+		}
 		if (Prototype.CloneCallback && !RegisterTypeClone(ConcreteId, Prototype.CloneCallback, Prototype.CloneUserData, OutErrorMessageId))
 		{
 			RollBack();
@@ -1942,12 +1996,7 @@ namespace VeroScript
 			const std::string Canonical =
 			    CanonicalizeNativeElementTypeName(
 			        RuntimeTypeForValidation(RawTypeName));
-			if (Runtime::IsAllowedMapOrSetKeyType(Canonical))
-			{
-				return true;
-			}
-			const FHostTypeDesc* const HostType = FindSignatureType(*this, Canonical);
-			return HostType && (HostTypeHasStrongEnumSemantics(HostType) || HostType->Kind == EHostTypeKind::Class || (HostType->Kind == EHostTypeKind::Struct && HostType->CloneCallback && HostType->EqualsCallback && HostType->HashCallback));
+			return IsSupportedSignatureKeyType(*this, Canonical);
 		};
 
 		if (Member.Kind != EHostMemberKind::EnumMember && Member.Kind != EHostMemberKind::Constructor && Member.Name.empty())
@@ -2798,6 +2847,44 @@ namespace VeroScript
 		return true;
 	}
 
+	bool FHostBindingRegistry::SetTypeBase(
+	    const FHostTypeId TypeId, const FHostTypeId BaseId, std::string& OutErrorMessageId)
+	{
+		OutErrorMessageId.clear();
+		const auto Type = std::find_if(Types.begin(), Types.end(), [TypeId](const auto& Candidate)
+		{
+			return Candidate.Id == TypeId;
+		});
+		const auto* Base = FindType(BaseId);
+		if (Type == Types.end() || !Base)
+		{
+			OutErrorMessageId = "diag.hostbinding_unknown_type_id";
+			return false;
+		}
+		if (Type->Kind != EHostTypeKind::Class || Base->Kind != EHostTypeKind::Class ||
+		    !SameHostTypeProvider(*Type, *Base))
+		{
+			OutErrorMessageId = "diag.hostbinding_invalid_base_class";
+			return false;
+		}
+		std::size_t Depth = 0;
+		for (const auto* Parent = Base; Parent; Parent = FindType(Parent->BaseTypeName))
+		{
+			if (Parent->Id == TypeId || ++Depth > Types.size())
+			{
+				OutErrorMessageId = "diag.hostbinding_base_class_cycle";
+				return false;
+			}
+			if (Parent->BaseTypeName.empty())
+			{
+				break;
+			}
+		}
+		Type->BaseTypeName = Base->Name;
+		InvalidateRuntimeBindings();
+		return true;
+	}
+
 	bool FHostBindingRegistry::SetEnumScoped(
 	    const FHostTypeId TypeId,
 	    const bool bScoped,
@@ -3123,12 +3210,20 @@ namespace VeroScript
 
 	void FHostBindingRegistry::InvalidateRuntimeBindings() noexcept
 	{
+		bRuntimeSnapshot = false;
 		// Keep the counter on the registry: host and module copies of Core may
 		// both mutate this instance. Assignment/swap must not copy its revision.
 		if (++Revision == 0)
 		{
 			std::terminate();
 		}
+	}
+
+	std::shared_ptr<const IHostBindingCatalog> FHostBindingRegistry::CreateRuntimeSnapshot() const
+	{
+		auto Result = std::make_shared<FHostBindingRegistry>(*this);
+		Result->bRuntimeSnapshot = true;
+		return Result;
 	}
 
 	void FHostBindingRegistry::Swap(FHostBindingRegistry& Other) noexcept
@@ -3259,6 +3354,23 @@ namespace VeroScript
 			if (!ResolveRuntime(DeclaredParamType, Entry.RuntimeParamTypeNames[Index]))
 			{
 				return false;
+			}
+			if (Entry.ParamTypes[Index] == ENativeType::HostObject)
+			{
+				const auto& Name = Entry.RuntimeParamTypeNames[Index];
+				const auto* Type = FindType(Name);
+				const bool Nullable = (Name == "object" || (Type && Type->Kind == EHostTypeKind::Class)) &&
+				    (Index != 0 || !NativeHasImplicitHostReceiver(Entry));
+				if (Nullable)
+				{
+					Entry.ParamFlags.resize(Entry.ParamTypes.size(), 0);
+					Entry.ParamFlags[Index] |= NativeParamFlagNullable;
+				}
+				else if ((NativeParamFlagAt(Entry, Index) & NativeParamFlagNullable) != 0)
+				{
+					OutErrorMessageId = "diag.invalid_native_parameter_flags";
+					return false;
+				}
 			}
 		}
 		if (Entry.ReturnType == ENativeType::HostObject)

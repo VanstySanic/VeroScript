@@ -140,7 +140,10 @@ namespace
 		std::shared_ptr<const P::FInstalledEnvironment> Installed;
 		P::FClientOptions Client;
 		Client.Offline = true;
-		if (!Manager.Load(Input, Installed, Diagnostic, Client))
+		const bool Deployment = Fs::is_regular_file(Fs::u8path(Input.Root) / "veroscript-deployment.json");
+		const bool Loaded = Deployment ? Manager.LoadDeployment(Input.Root, Installed, Diagnostic, Client) :
+		    Manager.Load(Input, Installed, Diagnostic, Client);
+		if (!Loaded)
 		{
 			throw std::runtime_error(Diagnostic.Code + ": " + Diagnostic.Message);
 		}

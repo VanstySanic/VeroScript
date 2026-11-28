@@ -68,7 +68,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -96,7 +96,7 @@ finally
 
 打包管线会在生成的 EXE 上执行 `--verify-localization` 和 `--verify-embedded-bundle`，包括可选签名之后。必须检查退出代码：这些开关执行自检，并非交互式安装或人工 GUI 验收测试。
 
-本地化验证检查所有六个内置目录、全部八个产品配置文件及其组件资源键、非空值和一致的格式占位符。它还演练部分外部覆盖层、中文语言标记回退，以及进度/结果/通用失败的语言切换。缺失的内置翻译不得通过回退到英语而静默通过。
+本地化验证检查所有已登记的内置语言资源、各产品配置及其组件资源键、非空值和一致的格式占位符。它还检查外部语言包的部分覆盖，以及进度、结果和常见失败消息的语言切换。中文按文字体系回退的检查使用固定的语言资源集合。缺失的内置翻译不得通过回退到英语而静默通过。
 
 本地化资源键属于清单指纹。更改它们时必须一起重建捆绑和安装程序 EXE。应保留原始安装程序以修复现有安装：同一版本但指纹不同的重建包会被有意拒绝用于修复；正常更新模式支持在同版本上安装重建包。
 

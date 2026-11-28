@@ -43,7 +43,7 @@ class VeroScriptLspStartup(private val project: Project) : Disposable {
 				if (project.isDisposed || epoch.get() + 1 != ticket || !VeroScriptProjectSettings.get(project).state.enabled) return@invokeLater
 				result.fold({ (runtime, version) ->
 					readyRuntime = runtime
-					if (!version.startsWith("VeroScript 0.1.1 ")) {
+					if (!version.startsWith("VeroScript 0.2.1 ")) {
 						NotificationGroupManager.getInstance().getNotificationGroup("VeroScript")
 							.createNotification("VeroScript", com.vanstysanic.veroscript.jetbrains.VeroScriptBundle.message("runtime.baseline", version.trim()),
 								NotificationType.WARNING).notify(project)

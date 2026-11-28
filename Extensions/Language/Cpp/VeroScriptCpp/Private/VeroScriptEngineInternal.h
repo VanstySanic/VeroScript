@@ -93,7 +93,8 @@ namespace VeroScript
 										 const FAnnotationProcessingOptions* Processing = nullptr,
 										 const FCompileProcessingOptions* CompileProcessing = nullptr,
 										 const FScriptCompileExtensionsOptions* ScriptExtensions = nullptr,
-										 std::shared_ptr<const FModuleEnvironment> Environment = {});
+										 std::shared_ptr<const FModuleEnvironment> Environment = {},
+										 bool bEmitCoroutineBytecode = false);
 
 		FRunResult CompileFileToModule(std::string_view FilePath,
 									   const std::vector<std::string_view>& ImportPaths,
@@ -112,6 +113,7 @@ namespace VeroScript
 									   const FAnnotationProcessingOptions* Processing = nullptr,
 									   const FCompileProcessingOptions* CompileProcessing = nullptr,
 									   const FScriptCompileExtensionsOptions* ScriptExtensions = nullptr,
-									   std::shared_ptr<const FModuleEnvironment> Environment = {});
+									   std::shared_ptr<const FModuleEnvironment> Environment = {},
+									   bool bEmitCoroutineBytecode = false);
 	}
 }

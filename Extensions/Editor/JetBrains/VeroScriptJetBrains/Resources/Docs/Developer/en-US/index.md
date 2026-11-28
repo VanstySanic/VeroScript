@@ -1,6 +1,6 @@
 # Developer documentation — Rider
 
-Shared editor/native responsibilities and six-language maintenance are maintained in [Common editor integration](../../../../../../../../Resources/Docs/Developer/en-US/editors.md).
+Shared editor/native responsibilities and localized maintenance are maintained in [Common editor integration](../../../../../../../../Resources/Docs/Developer/en-US/editors.md).
 
 Use `VeroScriptBundle` / `DynamicBundle` with localized `.properties` resources. Validate `MessageFormat` placeholders and escaped apostrophes, including real argument substitution when execution is permitted.
 
@@ -54,6 +54,12 @@ than displaying it as a configuration error.
 <a id="rider-platform-sdk"></a>
 
 When `localIdePath` is absent, both Rider projects resolve the multi-OS SDK archive with `rider(platformVersion) { useInstaller = false }`; a platform installer is not the development SDK. `-PlocalIdePath=<directory>` selects an existing local IDE instead. Keep the pinned Rider/build-branch, plugin dependency and JDK requirements above, and qualify each target OS separately.
+
+## Prepared host protocol
+
+The additional configuration modes `preparedLaunch` and `preparedProgramAttach` preserve the legacy `run`/`check`/`attach` values and defaults. Both use TCP host ownership. After initialize explicitly returns the matching boolean capability, send only `launchMode: "prepared"` or `attachMode: "program"`, plus the exact `ownerId` and `programId`. Do not inherit project semantics, resolve local tools or save documents for these targets. A missing/false/non-boolean or different prepared capability rejects the operation before any target request. No ordinary-loading fallback is permitted.
+
+Parse native metadata for both target responses. `veroscriptHostId` must match the requested owner, `veroscriptProgramId` must match the program, and a nonempty domain ID is required. Preserve opaque revisions. Capability-controlled operations, early stops, cancellation and teardown follow domain sessions; disconnect defaults to `terminateDebuggee=false`. Register `veroscriptCoroutine` once, consuming activity notifications without changing pause generation or frame selection. Protocol regressions cover the capability matrix, identity failures, restricted arguments, cancellation and legacy behavior. Raw protocol fixtures do not execute a VM. Qualify the distributed plugin and actual Runtime separately; change the verified Runtime baseline only after the matching formal candidate passes.
 
 <!-- docs-navigation -->
 

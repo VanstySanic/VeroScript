@@ -199,12 +199,6 @@ int main()
 	{
 		return EXIT_FAILURE;
 	}
-	if (!Expect(
-			Original->Version == VeroScript::FSemanticVersion{0, 1, 1},
-			"initial-release BC version should be exactly 0.1.1"))
-	{
-		return EXIT_FAILURE;
-	}
 	if (!Expect(!Original->WStringPool.empty(), "compiled module should contain wstring pool entries"))
 	{
 		return EXIT_FAILURE;
@@ -587,13 +581,18 @@ int main()
 		{
 			return EXIT_FAILURE;
 		}
-		if (!Expect(VeroScript::VEROSCRIPT_BC_VERSION == VeroScript::VEROSCRIPT_VERSION
+		const auto Version = VeroScript::VEROSCRIPT_BC_VERSION;
+		const std::uint16_t Parts[] = {Version.Major, Version.Minor, Version.Patch};
+		bool bVersionBytesMatch = true;
+		for (std::size_t Index = 0; Index < 3; ++Index)
+		{
+			bVersionBytesMatch &= CurrentBytes[4 + Index * 2] == static_cast<std::uint8_t>(Parts[Index])
+				&& CurrentBytes[5 + Index * 2] == static_cast<std::uint8_t>(Parts[Index] >> 8);
+		}
+		if (!Expect(Version == VeroScript::VEROSCRIPT_VERSION
 			&& CurrentBytes[0] == 'V' && CurrentBytes[1] == 'S' && CurrentBytes[2] == 'B'
-			&& CurrentBytes[3] == 'C'
-			&& CurrentBytes[4] == 0 && CurrentBytes[5] == 0
-			&& CurrentBytes[6] == 1 && CurrentBytes[7] == 0
-			&& CurrentBytes[8] == 1 && CurrentBytes[9] == 0,
-			"fixed VSBC identifier and product-aligned 0.1.1 format header"))
+			&& CurrentBytes[3] == 'C' && bVersionBytesMatch,
+			"fixed VSBC identifier and product-aligned version header"))
 		{
 			return EXIT_FAILURE;
 		}

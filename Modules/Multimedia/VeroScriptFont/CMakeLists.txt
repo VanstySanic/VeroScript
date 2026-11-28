@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.24)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(Font _vs_font_sdk_version)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptFont VERSION 0.1.1 LANGUAGES CXX)
+	project(VeroScriptFont VERSION "${_vs_font_sdk_version}" LANGUAGES CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -29,7 +33,8 @@ install(EXPORT VeroScriptFontTargets NAMESPACE VeroScript:: DESTINATION "${CMAKE
 install(DIRECTORY Public/ DESTINATION include/VeroScriptVisual COMPONENT VeroScriptFont FILES_MATCHING PATTERN "*.h" PATTERN "VeroScriptFontBindings.h" EXCLUDE)
 include(Resources/Tools/CMake/Bindings.cmake)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptFontConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfig.cmake" INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptFont")
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfigVersion.cmake"
+	VERSION "${_vs_font_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfigVersion.cmake" DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptFont" COMPONENT VeroScriptFont)
 install(FILES Resources/Assets/Fonts/LICENSE.txt DESTINATION licenses/Fonts RENAME LICENSE.Lato.txt COMPONENT VeroScriptFont)
 install(FILES "${VEROSCRIPT_MODULE_ROOT}/LICENSE" DESTINATION licenses/VeroScript COMPONENT VeroScriptFont)

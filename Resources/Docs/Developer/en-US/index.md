@@ -8,19 +8,28 @@
 
 | Content | Maintained original |
 | --- | --- |
+| Repository introduction and quick start | [English repository README](../../../../README.md) and the translations in `Resources/Docs/Repository/` |
 | Common editor integration | [Editor integration maintenance](editors.md) |
 | Shared reading paths, cross-module relationships, tutorials and project development and contribution standards | Root `Resources/Docs` |
 | Module behavior, public API, defaults and limits; module architecture, builds and maintenance | Owning module’s `Resources/Docs/User/<locale>` and `Developer/<locale>` |
 | Shared provider maintenance across multimedia modules | [Multimedia maintenance](multimedia.md) |
 | Exported All/User trees and ZIP archives | Generated output; edit the referenced original and publish again |
 
-Maintain one original for each topic and locale. Entry pages may summarize and link to the owner; complete contracts, procedures and changing defaults belong there. Update parallel originals in all six languages. Shared cross-module procedures belong here; protocol and SDK details belong to their module. Previous documentation revisions remain in version control.
+Maintain one original for each topic and locale. Entry pages may summarize and link to the owner; complete contracts, procedures and changing defaults belong there. Update parallel originals in all registered languages. Shared cross-module procedures belong here; protocol and SDK details belong to their module. Previous documentation revisions remain in version control.
 
-`documentation.json` registers collection-wide languages, module manifests and supporting resources. Each module’s `manifest.json` maps its User originals to stable publication routes; Developer pages stay with that module. A source may be published once in the All collection. The User package projects the same User/Tutorials content from it. Packaged copies are not additional maintenance sources.
+`documentation.json` registers module manifests and supporting resources. Each module’s `manifest.json` maps its User originals to stable publication routes; Developer pages stay with that module. A source may be published once in the All collection. The User package projects the same User/Tutorials content from it. Packaged copies are not additional maintenance sources.
 
 ## Localization and paths
 
-Keep page filenames and semantics aligned in all six languages, including Overview. Retain API names, diagnostic IDs, JSON keys, commands and runnable code. Previous acceptance results apply only to their recorded source, artifacts and environments.
+<a id="official-locale-registry"></a>
+
+Register each official language once in [Resources/locales.json](../../../locales.json). Enter its canonical tag, native display name and translated documentation labels. Add the matching documentation and message catalogs in their owning directories. Keep filenames, message IDs and format arguments aligned with their originals. Use the Simplified Chinese original for project standards and `en-US` for diagnostic message contracts.
+
+From the repository root, run `python Resources/Tools/Packaging/veroscript_docs.py sync-navigation` to update source language selectors. Then check the collection and the localized resource inventories before publishing. The synchronizer updates the selector at the end of a `<!-- docs-navigation -->` footer. For a selector elsewhere, put `<!-- locale-navigation -->` immediately before its row.
+
+Keep the repository README’s language selector and quick-start steps aligned across all localized versions. `documentation.json` registers these pages as source entrypoints for link validation. They are maintained with the repository, outside the All and User documentation packages.
+
+Keep page filenames and semantics aligned in all registered languages, including Overview. Retain API names, diagnostic IDs, JSON keys, commands and runnable code. Previous acceptance results apply only to their recorded source, artifacts and environments.
 
 Module manifests map User originals to stable publication paths. Rewrite included-page/resource links as relative URLs, preserving locales, anchors, encoded paths, queries, images and reference links; leave code and HTML comments intact. Source-only references open the online repository. Historical documentation is recovered through version control, not copied into publications.
 
@@ -28,7 +37,7 @@ For the source format of maintained documentation and localization files, follow
 
 ## Validation and publication
 
-Run the commands below from the repository root. Every publication rebuilds from current originals; editing a source page requires no synchronization step. Commit maintained originals only. Collection assembly rejects source changes made during generation and cleans its temporary directory on success or failure. CI checks locale parity, file inventories, exact publication bytes and links. Markdown/JSON publication text uses LF; original license notices, binary assets and author originals retain their bytes.
+Run the commands below from the repository root. Every publication rebuilds from current originals; ordinary prose edits go directly into the next publication. Commit maintained originals only. Collection assembly rejects source changes made during generation and cleans its temporary directory on success or failure. CI checks locale parity, file inventories, exact publication bytes and links. Markdown/JSON publication text uses LF; original license notices, binary assets and author originals retain their bytes.
 
 ```powershell
 python Resources/Tools/Packaging/veroscript_docs.py check
@@ -43,7 +52,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 <a id="integrated-publication-views"></a>
 
-`package-veroscript-docs.ps1` defaults to All: current Overview, User, Developer, Standards, complete Tutorials and linked resources. `-Audience User` publishes references at `docs/<locale>/...`, complete tutorials at `docs/Tutorials/<locale>/...` and their dependencies. Neither audience includes History.
+`package-veroscript-docs.ps1` defaults to All, with Overview, User, Developer, Standards, Tutorials, release notes and linked resources. `-Audience User` publishes references at `docs/User/<locale>/...`, complete tutorials at `docs/Tutorials/<locale>/...` and release notes at `docs/Releases/<locale>/...`, with their dependencies. In both views, release-note links to included User pages, tutorials and other release notes work offline. Developer pages and source-only references open the repository. Neither audience includes History.
 
 This script exports standalone documentation and does not publish to the managed product collection. Its default output is `dist/docs/<Audience>/<version>/`, or `dist/docs/Custom/<version>/` with `-SourceRoot`. Use `-OutRoot` for a dedicated alternative output directory. Full Resources releases assemble the User view through the product publisher.
 
@@ -108,7 +117,7 @@ Both All and User publish current documentation only. History directories, old p
 
 <a id="module-entrypoints"></a>
 
-A module-root README introduces its purpose, related modules, documentation and license links. Its Resources/Docs/README is the six-language audience selector used by collection publication. Detailed usage belongs in User, implementation/build/verification in Developer, and step-by-step lessons in Tutorials. Language-tool submodules link to their group’s guide originals. Keep these entries concise and update their relative links when moving files; do not maintain a second manual or acceptance record in a README.
+A module-root README introduces its purpose, related modules, documentation and license links. Its Resources/Docs/README is the language and audience selector used by collection publication. Detailed usage belongs in User, implementation/build/verification in Developer, and step-by-step lessons in Tutorials. Language-tool submodules link to their group’s guide originals. Keep these entries concise and update their relative links when moving files; do not maintain a second manual or acceptance record in a README.
 
 <!-- docs-navigation -->
 

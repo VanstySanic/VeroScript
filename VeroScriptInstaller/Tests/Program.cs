@@ -52,6 +52,7 @@ internal static partial class Program
 			("destination-cannot-overlap-installer", DestinationCannotOverlapInstallerAsync),
 			("tampered-path-ownership-is-rejected", TamperedPathOwnershipIsRejectedAsync),
 			("unsafe-manifest-path-is-rejected", UnsafeManifestPathIsRejectedAsync),
+			("missing-manifest-product-version-is-rejected", MissingManifestProductVersionIsRejectedAsync),
 			("runtime-requires-region-tagged-localization", RegionTaggedLocalizationRequiredAsync),
 			("runtime-requires-complete-standard-library", CompleteStandardLibraryRequiredAsync),
 			("runtime-requires-explicit-vm", RuntimeVmRequiredAsync),
@@ -1080,6 +1081,20 @@ internal static partial class Program
 		return Task.CompletedTask;
 	}
 
+	private static async Task MissingManifestProductVersionIsRejectedAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var valid = await ManifestValidator.LoadAsync(context.ManifestPath);
+			Expect(valid.ProductVersion == "1.0.0", "Loading changed the explicit product version.");
+			var document = JsonNode.Parse(await File.ReadAllTextAsync(context.ManifestPath))!.AsObject();
+			Expect(document.Remove("productVersion"), "The fixture had no product version to remove.");
+			await File.WriteAllTextAsync(context.ManifestPath, document.ToJsonString());
+			await ExpectThrowsAsync<InvalidDataException>(
+				() => ManifestValidator.LoadAsync(context.ManifestPath));
+		});
+	}
+
 	private static async Task TamperedPathOwnershipIsRejectedAsync()
 	{
 		await WithBundleAsync(async context =>
@@ -1245,6 +1260,7 @@ internal static partial class Program
 	{
 		var manifest = new InstallerManifest
 		{
+			ProductVersion = "1.0.0",
 			Components = null!
 		};
 		ExpectThrows<InvalidDataException>(() => ManifestValidator.Validate(manifest));
@@ -1488,6 +1504,7 @@ internal static partial class Program
 	{
 		return new InstallerManifest
 		{
+			ProductVersion = "1.0.0",
 			Components = [new InstallerComponent
 			{
 				Id = componentId,

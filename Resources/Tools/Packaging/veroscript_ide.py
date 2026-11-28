@@ -14,9 +14,11 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
+from veroscript_locale_registry import REGISTRY, read_locale_registry
 from veroscript_paths import module_root
 from veroscript_release import archive_entries, digest, scratch_directory
 from veroscript_products import IDE_PRODUCTS, check_product_inventory
+from veroscript_vscode_locales import verify_vscode_localization
 
 IDE_ARTIFACTS = {name: (info['artifact'], '.vsix' if info['family'] == 'vscode' else '.zip')
 				 for name, info in IDE_PRODUCTS.items()}
@@ -125,7 +127,8 @@ def verify_ide_artifact(path: Path, business: str, release_version: str, repo: P
 			if not (IDE_PRODUCTS[business]['family'] == 'vscode' and name == 'extension/readme.md'))
 	for name in entries:
 		_verify_payload_name(name)
-	source = module_root(repo) / IDE_MODULES[business] if repo else None
+	module = module_root(repo) if repo else None
+	source = module / IDE_MODULES[business] if module else None
 	license_text = (repo / 'LICENSE').read_bytes() if repo else None
 
 	def require(name):
@@ -164,12 +167,12 @@ def verify_ide_artifact(path: Path, business: str, release_version: str, repo: P
 			raise ValueError('VSIX identity/version/platform mismatch')
 		if license_text and not same(require('extension/LICENSE.txt'), license_text):
 			raise ValueError('Stale IDE project license')
+		if source and package != json.loads((source / 'package.json').read_text(encoding='utf-8')):
+			raise ValueError('Stale VS Code package contract')
+		verify_vscode_localization(entries, package, module, source)
 		if source:
-			# Compare the shipped declarative contract and resources with current sources.
-			if package != json.loads((source / 'package.json').read_text(encoding='utf-8')):
-				raise ValueError('Stale VS Code package contract')
-			files = [file for file in [source / 'README.md'] if file.is_file()] + list(source.glob('package.nls*.json'))
-			for directory in ('Resources/Assets', 'Resources/Language', 'Resources/Syntaxes', 'Resources/Snippets', 'Resources/Localization', 'Resources/Schemas'):
+			files = [file for file in [source / 'README.md'] if file.is_file()]
+			for directory in ('Resources/Assets', 'Resources/Language', 'Resources/Syntaxes', 'Resources/Snippets', 'Resources/Schemas'):
 				files += [file for file in (source / directory).rglob('*') if file.is_file()]
 			for file in files:
 				relative = file.relative_to(source).as_posix()
@@ -212,6 +215,13 @@ def verify_ide_artifact(path: Path, business: str, release_version: str, repo: P
 		if license_text and not same(jar['META-INF/LICENSE'], license_text):
 			raise ValueError('Stale IDE project license')
 		if source:
+			stem = 'VeroScriptGuiBundle' if product.get('base') else 'VeroScriptBundle'
+			bundles = set()
+			for tag in read_locale_registry(module / REGISTRY):
+				suffix = '' if tag == 'en-US' else '_' + tag.replace('-', '_')
+				bundles.add(f'Localization/messages/{stem}{suffix}.properties')
+			if bundles != {name for name in jar if name.startswith('Localization/messages/')}:
+				raise ValueError('JetBrains language inventory differs from the official locale registry')
 			if (source / 'Resources/Catalog').is_dir():
 				for file in (source / 'Resources/Catalog').rglob('*'):
 					if file.is_file() and jar.get(file.relative_to(source / 'Resources').as_posix()) != file.read_bytes():

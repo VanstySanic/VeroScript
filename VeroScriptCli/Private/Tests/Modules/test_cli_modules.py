@@ -13,6 +13,7 @@ import tempfile
 def main():
 	parser = argparse.ArgumentParser()
 	parser.add_argument('--cli', type=Path, required=True)
+	parser.add_argument('--version', required=True)
 	parser.add_argument('--module', type=Path, required=True)
 	parser.add_argument('--conflict', type=Path, required=True)
 	parser.add_argument('--throw-query', type=Path, required=True)
@@ -50,7 +51,7 @@ def main():
 		run(*prefix, 'cli-echo', 'exit', code=7)
 		run(*prefix, '--module-message=invalid', 'cli-echo', '--help', contains='Usage: veroscript cli-echo')
 		run(*prefix, '--help', contains='--module-message <text>')
-		run(*prefix, '--version', contains='VeroScript 0.1.1')
+		run(*prefix, '--version', contains=f'VeroScript {args.version} (')
 		run(*prefix, '--cli-module', args.module, 'cli-echo', code=2, contains='duplicate')
 		run('--cli-module', args.conflict, 'cli-echo', code=2, contains='reserved')
 		for module in (args.throw_query, args.throw_create):

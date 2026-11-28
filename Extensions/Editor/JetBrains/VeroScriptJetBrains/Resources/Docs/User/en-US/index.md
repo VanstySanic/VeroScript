@@ -34,6 +34,8 @@ Context actions accept saved local files and select Run/Check independently of a
 attach template. Check clears inherited script arguments, input and JIT paths;
 compatible working-directory, environment and compiler options remain.
 
+With parent environment inheritance disabled on Linux or macOS, set an absolute `XDG_CACHE_HOME` or `HOME` in the configuration’s environment if the Runtime requires a package cache directory.
+
 ## Local debugging and JIT
 
 Ordinary Run offers `vm`, `mixed` and `jit`. The JIT file/directory field optionally pins a compatible module. Leaving it empty omits the CLI path override and inherits module-environment selection: an unset backend choice defaults to auto. If JIT is disabled or no usable automatic candidate exists, mixed uses VM and forced jit fails before execution. Check and local Debug use no JIT module; attach requires an empty module path. Debug always uses VM. Entry pause is `inherit`/`true`/`false`; depth 0 retains defaults. Startup budget is 1–3600 seconds, default 30. Debug supports line/conditional breakpoints, pause, stepping, stack/scopes, paged variables, evaluation and assignment. Frames expire on resume. Automatic hover evaluates name paths only; use explicit evaluation for other expressions. Program-mode breakpoint edits while running wait for the next pause.
@@ -74,6 +76,12 @@ With matching current Runtime tools, `std::memory` completion, hover and semanti
 ## Compilation extensions and generated sources
 
 Current tools support public macros (`#define_export`, `export import`) and source compilation extensions (`import compiler "extension.vs";`). Use matching CLI/LSP/DAP tools and the same import paths. Generated methods and virtual modules with a DAP `sourceReference` open as read-only debug snapshots. These snapshots are not project sources: Run, Check, breakpoints and LSP synchronization are disabled for them. A source retrieval failure is reported without ending the paused session. Native host processing registries and module environments remain host configuration; the plugin does not expose them as additional semantic JSON fields.
+
+## Prepared host debugging
+
+Select `preparedLaunch` or `preparedProgramAttach` and use **Debug**. Enter the host DAP address/port and the exact `ownerId` and `programId` supplied by the host. These opaque IDs are preserved, including surrounding spaces. No local Runtime or source file is required. Keep attach mode `program`, domain ID empty and execution overrides at their defaults: program, arguments, working directory, input and JIT path empty; environment/semantics `{}`; entry `inherit`, depth 0, backend mixed and parent environment inheritance enabled. The host chooses source, entry, imports, environment and execution settings.
+
+The endpoint must explicitly advertise the matching boolean capability: `veroscriptSupportsPreparedLaunch: true` or `veroscriptSupportsPreparedProgramAttach: true`. Another capability does not authorize the operation. Missing support or an identity mismatch fails without falling back to ordinary program loading. Cancellation and disconnect retain the host and prepared program (`terminateDebuggee=false`); connection loss ends the IDE session without reconnect. Host operation capabilities and source handling follow domain attachment. Coroutine activity notifications do not move the selected frame or replace ordinary stopped/continued events.
 
 <!-- docs-navigation -->
 

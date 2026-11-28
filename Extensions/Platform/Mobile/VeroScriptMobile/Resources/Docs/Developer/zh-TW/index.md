@@ -30,9 +30,13 @@ Core 與目標 AOT 實作指紋納入 `Shared/Private/VeroScriptFloatParsing.h`�
 
 <a id="mobile-message-coverage"></a>
 
-Mobile 目錄應涵蓋 C++ Session／runner、Android AOT／Java 參數驗證及 iOS 工廠／後端錯誤。C++ 與 Java 驗證使用既有翻譯入口，JNI／NSError 在邊界翻譯適配例外。std::system_error 僅翻譯專案內容脈絡，保留錯誤碼和 category；作業系統後綴遵循系統函式庫語言。資源失敗繼續使用既有後援。六語言須保持訊息鍵及預留位置一致。
+Mobile 目錄應涵蓋 C++ Session／runner、Android AOT／Java 參數驗證及 iOS 工廠／後端錯誤。C++ 與 Java 驗證使用既有翻譯入口，JNI／NSError 在邊界翻譯適配例外。std::system_error 僅翻譯專案內容脈絡，保留錯誤碼和 category；作業系統後綴遵循系統函式庫語言。資源失敗繼續使用既有後援。各登記語言須保持訊息鍵及預留位置一致。
 
 純 Core／C++／C 原始碼宿主可用 `VEROSCRIPT_BUILD_MOBILE_ADAPTERS=OFF` 關閉適配器。`VEROSCRIPT_INTEROP_STATIC=ON` 是原始碼／靜態行動建置選項，不改變桌面共用 Interop 發行方式。
+
+官方行動 SDK 從已安裝的 CMake 匯出讀取並記錄準確的 `bundledNativeVersions`。各切片的元件版本表須一致。個別元件版本可與外層 SDK 或 Core 版本不同。
+
+含原生擴充契約的行動 Core SDK 匯出會提供原生版本和建置身分，供 CMake 建置原始碼時篩選。C++ 與 Interop 依 `VS_VEROSCRIPT_VM_VERSION` 選定的 VM 產品版本精確尋找 `VeroScriptBytecodeVm`。已匯入的行動目標會拒絕在同一 CMake 設定中使用衝突的 Core 原始碼身分或元件版本。 [Core SDK 選擇說明](../../../../../../../../VeroScript/Resources/Docs/Developer/zh-TW/build-and-assets.md#source-core-sdk-selection)
 
 <!-- docs-navigation -->
 

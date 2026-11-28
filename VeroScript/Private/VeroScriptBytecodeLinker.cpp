@@ -121,6 +121,7 @@ namespace VeroScript
 				case EOpcode::NewDeque:
 				case EOpcode::NewChannel:
 				case EOpcode::CheckedCast:
+				case EOpcode::SuspendAwait:
 				case EOpcode::BoxVariant:
 				case EOpcode::VariantIs:
 				case EOpcode::CloneValueOfType:

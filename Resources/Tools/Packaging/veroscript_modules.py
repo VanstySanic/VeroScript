@@ -16,7 +16,14 @@ import zipfile
 
 from veroscript_products import FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, clean_functional_payload, verify_module_payload
 from veroscript_release import TARGETS, binary_prefix, digest, native_identity, verify_windows_runtime
+from veroscript_locale_registry import load_locale_registry
+from veroscript_native_symbols import strip_linux_tree
 from veroscript_cmake_exports import normalize_curl_exports, verify_curl_export_entries
+
+
+def module_version_options(versions, selected=SDK_MODULE_BUSINESSES):
+	return {f'VS_VEROSCRIPT_{business.upper()}_VERSION': versions[business] for business in SDK_MODULE_BUSINESSES
+		if business in selected}
 
 
 def assemble_modules(repo, builds, destination, versions, target, selected, *, bindings=True, core_sdk=None, package_tool=None, cpp_sdk=None, symbol_status=None):
@@ -63,6 +70,45 @@ def read_module_metadata(archive):
 			return json.loads(reader.read(member))
 	with tarfile.open(archive) as reader:
 		return json.loads(reader.extractfile(member).read())
+
+
+def feature_sdk_core_contract(archive, business):
+	"""Read the exact Core dependency of the optional installed Bindings."""
+	archive = Path(archive)
+	prefix = archive.name.removesuffix('.tar.gz').removesuffix('.zip')
+	base = 'VeroScript' + business
+	config = f'{prefix}/lib/cmake/{base}/{base}Config.cmake'
+	bindings = f'{prefix}/lib/cmake/{base}/{base}BindingsTargets.cmake'
+	if archive.suffix == '.zip':
+		with zipfile.ZipFile(archive) as reader:
+			if bindings not in reader.namelist():
+				return None
+			with reader.open(config) as stream:
+				content = stream.read(64 * 1024 + 1)
+	else:
+		with tarfile.open(archive) as reader:
+			if bindings not in reader.getnames():
+				return None
+			if not reader.getmember(config).isfile():
+				raise ValueError('Invalid feature SDK CMake configuration')
+			with reader.extractfile(config) as stream:
+				content = stream.read(64 * 1024 + 1)
+	if len(content) > 64 * 1024:
+		raise ValueError('Feature SDK CMake configuration is too large')
+	return feature_binding_contract(content, business)
+
+
+def feature_binding_contract(content, business):
+	from veroscript_release import version
+	text = content.decode('utf-8')
+	matches = re.findall(r'(?m)^[ \t]*find_dependency\([ \t]*VeroScript[ \t]+([0-9.]+)[ \t]+EXACT[ \t]+CONFIG[ \t]*\)',
+						  text)
+	if len(matches) != 1:
+		raise ValueError('Feature SDK Bindings must declare their Core version: ' + business)
+	builds = re.findall(r'(?m)^[ \t]*if\(NOT _veroscript_core_build STREQUAL "([0-9a-f]{64})"\)', text)
+	if len(builds) > 1:
+		raise ValueError('Feature SDK Bindings declare conflicting Core builds: ' + business)
+	return version(matches[0]), next(iter(builds), None)
 
 
 def module_selection(businesses, builds=None):
@@ -163,6 +209,39 @@ def module_dependencies(business, versions, flags=None):
 	return {name: versions[name] for name in sorted(dependency_names(business, backend_services(business, flags)))}
 
 
+def matches_feature_version(value, requirement):
+	from veroscript_release import version
+	parse = lambda text: tuple(map(int, version(text).split('.')))
+	if not isinstance(requirement, str):
+		return False
+	match = re.fullmatch(r'>=([0-9.]+)(?: <([0-9.]+))?', requirement)
+	if match:
+		actual = parse(value)
+		return parse(match[1]) <= actual and (match[2] is None or actual < parse(match[2]))
+	return version(value) == version(requirement)
+
+
+def feature_requirements(metadata):
+	requirements = metadata.get('requirements')
+	if requirements is None:
+		return None
+	dependencies = metadata['dependencies']
+	build = metadata.get('bindingCoreBuild')
+	if (not isinstance(requirements, dict) or set(requirements) != {'core', 'dependencies'}
+			or not isinstance(requirements['dependencies'], dict)
+			or set(requirements['dependencies']) != set(dependencies)
+			or not isinstance(build, str) or not re.fullmatch('[0-9a-f]{64}', build)
+			or not matches_feature_version(binding_core_native_version(metadata), requirements['core'])
+			or any(not matches_feature_version(value, requirements['dependencies'][name])
+				   for name, value in dependencies.items())):
+		raise ValueError('Feature module requirements differ from its actual build dependencies')
+	return requirements
+
+
+def binding_core_native_version(metadata):
+	return metadata.get('bindingCoreNativeVersion', metadata.get('bindingCoreVersion', ''))
+
+
 def verify_module_entries(entries, business, package_version, target, repo=None, *, file_digests=None):
 	"""Validate independent package contents, including native target and notices."""
 	if business in FOUNDATION_BUSINESSES:
@@ -187,15 +266,24 @@ def verify_module_entries(entries, business, package_version, target, repo=None,
 	from veroscript_release import version
 	for dependency_version in dependencies.values():
 		version(dependency_version)
+	requirements = feature_requirements(meta)
 	base = 'VeroScript' + business
 	system, architecture = TARGETS[target]
 	static = 'lib/' + (base + '.lib' if system == 'windows' else 'lib' + base + '.a')
 	required = ['LICENSE', static, 'include/' + base + '/' + base + '.h',
 				'lib/cmake/' + base + '/' + base + 'Config.cmake',
 				'lib/cmake/' + base + '/' + base + 'ConfigVersion.cmake']
-	catalogs = [f'share/{base}/Resources/Localization/{locale}/{business.lower()}.json'
-				for locale in ('en-US', 'fr-FR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW')] if business not in {'Boost', 'Curl'} else []
-	required += catalogs
+	catalogs = []
+	if business not in {'Boost', 'Curl'}:
+		prefix = f'share/{base}/Resources/Localization/'
+		filename = business.lower() + '.json'
+		if repo is None:
+			# Archived packages retain the catalogs they shipped. Current sources govern new packages.
+			required.append(f'{prefix}en-US/{filename}')
+			catalogs = [path for path in entries if path.startswith(prefix) and path.endswith('.json')]
+		else:
+			catalogs = [f'{prefix}{locale}/{filename}' for locale in load_locale_registry(repo)]
+			required += catalogs
 	if business == 'Boost':
 		required += ['lib/veroscript/modules/' + ('' if system == 'windows' else 'lib')
 					 + 'VeroScriptBoostRuntime' + ('.dll' if system == 'windows' else '.dylib' if system == 'macos' else '.so')]
@@ -209,6 +297,11 @@ def verify_module_entries(entries, business, package_version, target, repo=None,
 	for path in required:
 		if path not in entries or not entries[path][0]:
 			raise ValueError('Missing feature module payload: ' + path)
+	if requirements is not None:
+		config = 'lib/cmake/' + base + '/' + base + 'Config.cmake'
+		if (meta['profile'] != 'native-script-sdk' or
+				feature_binding_contract(entries[config][0], business) != (meta['bindingCoreVersion'], meta['bindingCoreBuild'])):
+			raise ValueError('Feature SDK Bindings differ from the recorded Core build: ' + business)
 	for path in catalogs:
 		try:
 			catalog = json.loads(entries[path][0])
@@ -263,8 +356,6 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 		allowed_sources.update(repo / MODULE_SOURCES[name] for name in ('Boost', 'Curl'))
 	if Path(settings['CMAKE_HOME_DIRECTORY']).resolve() not in allowed_sources:
 		raise ValueError('Feature module build belongs to another source tree')
-	if versions[business] != '0.1.1':
-		raise ValueError('Feature module source version is 0.1.1; rebuild after updating the module version')
 	binding_option = 'VEROSCRIPT_JSON_BUILD_BINDINGS' if business == 'Json' else 'VEROSCRIPT_NETWORK_BUILD_BINDINGS'
 	if bindings and not enabled(settings.get(binding_option, 'OFF')):
 		raise ValueError('Script SDK requested from a data-only build')
@@ -275,6 +366,11 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 	for component in ['VeroScript' + business] + (['VeroScript' + business + 'Bindings'] if bindings else []):
 		subprocess.run([cmake, '--install', str(build), '--config', config, '--component', component,
 						'--prefix', str(destination)], check=True)
+	package = 'VeroScript' + business
+	version_file = destination / 'lib/cmake' / package / (package + 'ConfigVersion.cmake')
+	configured_versions = re.findall(r'(?m)^set\(PACKAGE_VERSION "([^"\r\n]+)"\)', version_file.read_text(encoding='utf-8'))
+	if configured_versions != [versions[business]]:
+		raise ValueError('Installed feature SDK version differs from its release version: ' + business)
 	# curl's own install/export is self-contained. Run only its subproject's
 	# installer, which also works when curl was shared with the package manager.
 	bundled_curl = enabled(settings.get('VEROSCRIPT_CURL_BUNDLED', 'OFF'))
@@ -292,12 +388,7 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 	shutil.copy2(repo / 'LICENSE', destination / 'LICENSE')
 	clean_functional_payload(destination)
 	if target.startswith('linux-'):
-		for path in sorted(destination.rglob('*')):
-			if path.is_file() and not path.is_symlink():
-				with path.open('rb') as stream:
-					magic = stream.read(8)
-				if magic == b'!<arch>\n' or magic.startswith(b'\x7fELF'):
-					subprocess.run([settings.get('CMAKE_OBJCOPY', 'objcopy'), '--strip-debug', str(path)], check=True)
+		strip_linux_tree(destination, settings.get('CMAKE_OBJCOPY', 'objcopy'))
 	elif target.startswith('macos-'):
 		from veroscript_native_symbols import strip_macos_tree
 		strip_macos_tree(destination, settings.get('CMAKE_STRIP', 'strip'))
@@ -307,6 +398,16 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 				'dependencies': module_dependencies(business, versions, settings),
 				'systemDependencies': ['CURL >= 8.13'] if business == 'Curl' and
 					not bundled_curl else []}
+	configured = build / f'veroscript-feature-{business}.json'
+	if bindings and configured.is_file():
+		actual = json.loads(configured.read_text(encoding='utf-8'))
+		if actual.get('version') != versions[business]:
+			raise ValueError('Configured feature module version differs from its release version: ' + business)
+		metadata['bindingCoreVersion'] = actual['coreVersion']
+		metadata['bindingCoreNativeVersion'] = actual.get('coreNativeVersion', actual['coreVersion'])
+		metadata['bindingCoreBuild'] = actual.get('coreBuild')
+		metadata['requirements'] = actual['requirements']
+		feature_requirements(metadata)
 	if business != 'Json':
 		identity = build / ('veroscript-network-identity-' + config + '.txt')
 		metadata['networkImplementationId'] = digest(identity)

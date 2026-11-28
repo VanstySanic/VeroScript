@@ -15,6 +15,7 @@ static_assert(VS_INTEROP_VM_CAP_GOVERNANCE == VeroScript::VmGovernanceCapability
 static_assert(VS_INTEROP_VM_CAP_DEBUG == VeroScript::VmDebugCapability);
 static_assert(VS_INTEROP_VM_CAP_HOT_RELOAD == VeroScript::VmHotReloadCapability);
 static_assert(VS_INTEROP_VM_CAP_CLEANUP == VeroScript::VmCleanupCapability);
+static_assert(VS_INTEROP_VM_CAP_COROUTINE == VeroScript::VmCoroutineCapability);
 
 extern "C"
 {

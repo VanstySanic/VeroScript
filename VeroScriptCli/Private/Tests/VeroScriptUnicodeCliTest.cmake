@@ -14,7 +14,7 @@ if(NOT DEFINED VERO_CLI OR NOT DEFINED VERO_WORK)
 endif()
 
 set(_root "${VERO_WORK}/路径-🚀")
-set(_main "${_root}/入口.vs")
+set(_main "${_root}/入口.🚀")
 set(_helper "${_root}/模块.vs")
 # Package identifiers intentionally use ASCII; exercise the Unicode parent path.
 set(_package "${_root}/UnicodeApp.vsapp")

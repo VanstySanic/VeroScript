@@ -47,7 +47,12 @@
   "debug.attach.program": "Saved .vs entry file to load as a new script session in the host. It must exist at the same absolute path on both sides; relative paths use the owning workspace or source directory.",
   "command.attachToDomain": "Attach to Domain",
   "debug.domain.label": "VeroScript: Attach to Domain",
-  "debug.attachMode": "program loads a saved script in the host (default). domain connects to a host-prepared persistent domain and accepts no program or execution overrides; the host must advertise domain attachment support.",
+  "debug.attachMode": "Use program with a saved script, or with ownerId and programId for a prepared host program. Use domain for live domain attachment.",
   "debug.domainId": "Expected host domain ID. Only valid in domain mode. Empty or omitted uses the domain supplied by this endpoint.",
-  "setting.bracesOnNewLine": "Move an empty declaration or control block opening brace to its own line when pressing Enter. Uses editor indentation and works without a Runtime."
+  "setting.bracesOnNewLine": "Move an empty declaration or control block opening brace to its own line when pressing Enter. Uses editor indentation and works without a Runtime.",
+  "debug.prepared.launch": "VeroScript: Launch Prepared Program",
+  "debug.prepared.attach": "VeroScript: Attach to Prepared Program",
+  "debug.launchMode": "Start the program prepared by the TCP DAP host.",
+  "debug.prepared.ownerId": "Exact owner ID supplied by the prepared DAP endpoint.",
+  "debug.prepared.programId": "Exact program ID supplied by the prepared DAP endpoint."
 }

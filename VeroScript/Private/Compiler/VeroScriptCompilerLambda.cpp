@@ -514,6 +514,18 @@ namespace VeroScript
 					OutNeedsThis = true;
 					return RequireThisContext();
 				}
+				const auto HostBase = CurrentMethodHostBaseTypeName();
+				if (!HostBase.empty() && ResolveGlobalLinkageName(Name, CurrentModulePath).empty() &&
+				    ResolveEnumConstantLinkageName(Name, CurrentModulePath).empty() &&
+				    !FindUniqueFreeFunction(Name, CurrentModulePath) && !IsForbiddenRuntimeCapture(Name))
+				{
+					std::uint16_t Getter = 0;
+					if (FindNative(MakeHostPropertyGetterNativeName(HostBase, Name), Getter))
+					{
+						OutNeedsThis = true;
+						return RequireThisContext();
+					}
+				}
 				return true;
 			}
 			if (SeenCaptures.insert(Name).second)

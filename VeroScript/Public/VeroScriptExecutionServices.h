@@ -191,6 +191,10 @@ namespace VeroScript
 		{
 			return bHasExternalCheck;
 		}
+		bool IsCoroutineSuspended() const noexcept
+		{
+			return Context.bCoroutineSuspended;
+		}
 		bool HasExecutionObservers() const noexcept
 		{
 			return Context.bMutationObserverPresent || Context.bInstanceCallInterceptorPresent;
@@ -225,6 +229,7 @@ namespace VeroScript
 		virtual bool ExecutionInterrupted(EExecutionInterruption Reason) = 0;
 		virtual bool CheckCleanupInstruction(bool Pause) = 0;
 		virtual void InstructionLimitExceeded() = 0;
+		virtual bool SuspendCoroutine(EOpcode Opcode, std::uint16_t Operand) = 0;
 		virtual bool CallFunctionAt(
 		    std::uint16_t FunctionIndex,
 		    const std::vector<FValue>& Arguments,
@@ -379,6 +384,8 @@ namespace VeroScript
 		    const FHostObjectHandle& Handle,
 		    FHostObjectHandle& OutKey,
 		    const FSourceLocation& Location) = 0;
+		virtual bool HostKeyMatchesType(const FHostObjectHandle& Key, std::string_view Type) = 0;
+		virtual bool ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type) = 0;
 		virtual bool CloneValueOrReport(
 		    const FValue& Value,
 		    FValue& Out,

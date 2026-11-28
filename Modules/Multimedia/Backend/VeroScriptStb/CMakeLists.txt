@@ -2,8 +2,13 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.24)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(Stb _vs_stb_sdk_version)
+vs_read_product_version(Image _vs_stb_image_version)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptStb VERSION 0.1.1 LANGUAGES C CXX)
+	project(VeroScriptStb VERSION "${_vs_stb_sdk_version}" LANGUAGES C CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -27,7 +32,8 @@ install(EXPORT VeroScriptStbTargets NAMESPACE VeroScript:: DESTINATION "${CMAKE_
 install(DIRECTORY Public/ DESTINATION include/VeroScriptVisual COMPONENT VeroScriptStb FILES_MATCHING PATTERN "*.h")
 include(Resources/Tools/CMake/Provider.cmake)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptStbConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptStbConfig.cmake" INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptStb")
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptStbConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptStbConfigVersion.cmake"
+	VERSION "${_vs_stb_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptStbConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptStbConfigVersion.cmake" DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptStb" COMPONENT VeroScriptStb)
 install(FILES README.md DESTINATION share/VeroScriptStb COMPONENT VeroScriptStb)
 install(FILES ThirdParty/stb/LICENSE ThirdParty/stb.version.json DESTINATION licenses/stb COMPONENT VeroScriptStb)

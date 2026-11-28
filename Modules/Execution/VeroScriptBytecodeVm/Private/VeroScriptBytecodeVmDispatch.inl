@@ -418,39 +418,61 @@
 					// that cannot enter the native scalar backend.
 					if (const auto* const I32 = std::get_if<std::int32_t>(&Local))
 					{
-						// Compare-and-branch is common in variable-bound loops. Avoid
-						// creating two operand variants and a bool just to consume them.
-						// Debug stops and execution budgets still visit every opcode.
-						if constexpr (!bInstrumented && !bGoverned)
+						// A local i32 comparison followed by a branch needs no
+						// operand values. Quota-only execution charges the exact
+						// tail, or visits it normally at an interruption boundary.
+						if constexpr ((!bInstrumented && !bGoverned) || bBatchArithmetic)
 						{
 							const std::size_t Next = Frame.InstructionPointer;
 							const std::size_t LoadSize = Bytecode::InstructionSize(EOpcode::LoadLocal);
 							const std::size_t CompareSize = Bytecode::InstructionSize(EOpcode::Lt);
 							const std::size_t BranchSize = Bytecode::InstructionSize(EOpcode::JmpIfFalse);
 							const std::size_t TailSize = LoadSize + CompareSize + BranchSize;
-							if (ActiveCode.size() - Next >= TailSize && static_cast<EOpcode>(ActiveCode[Next]) == EOpcode::LoadLocal && static_cast<EOpcode>(ActiveCode[Next + LoadSize]) == EOpcode::Lt && static_cast<EOpcode>(ActiveCode[Next + LoadSize + CompareSize]) == EOpcode::JmpIfFalse)
+							static_assert(LoadSize == Bytecode::InstructionSize(EOpcode::ConstI32));
+							if (ActiveCode.size() - Next >= TailSize &&
+							    static_cast<EOpcode>(ActiveCode[Next + LoadSize]) == EOpcode::Lt &&
+							    static_cast<EOpcode>(ActiveCode[Next + LoadSize + CompareSize]) == EOpcode::JmpIfFalse &&
+							    StateView.GetOperandStack().size() <= MaxOperandStackDepth - 2)
 							{
-								const std::uint16_t OtherSlot = Bytecode::ReadU16LE(ActiveCode.data() + Next + 1);
-								if (OtherSlot < Frame.Locals.size())
+								const auto BoundOp = static_cast<EOpcode>(ActiveCode[Next]);
+								const auto Operand = Bytecode::ReadU16LE(ActiveCode.data() + Next + 1);
+								const std::int32_t* Bound = nullptr;
+								if (BoundOp == EOpcode::LoadLocal && Operand < Frame.Locals.size())
 								{
-									if (const auto* const OtherI32 =
-									        std::get_if<std::int32_t>(&Frame.Locals[OtherSlot]))
+									Bound = std::get_if<std::int32_t>(&Frame.Locals[Operand]);
+								}
+								else if (BoundOp == EOpcode::ConstI32)
+								{
+									const auto& Constants = StateView.GetActiveModule()->Constants;
+									if (Operand < Constants.size() && Constants[Operand].Kind == EConstantKind::I32)
 									{
-										const std::size_t BranchIp = Next + LoadSize + CompareSize;
-										const std::int32_t Offset = Bytecode::ReadI32LE(
-										    ActiveCode.data() + BranchIp + 1);
-										Frame.InstructionPointer = Next + TailSize;
-										StateView.GetActiveInstructionStart() = BranchIp;
-										if (ActiveFunction && !ActiveFunction->ExceptionRegions.empty())
-										{
-											Frame.LastInstructionOffset = BranchIp;
-										}
-										if (*I32 >= *OtherI32 && !TryJump(Frame, ActiveCode.size(), Offset, SourceLocation))
-										{
-											return false;
-										}
-										break;
+										Bound = &Constants[Operand].I32;
 									}
+								}
+								if constexpr (bBatchArithmetic)
+								{
+									if (Bound && (StateView.GetExecutionCleanup() ||
+									        StateView.GetResetRequiredFlag() ||
+									        !StateView.GetExecutionGovernance().Charge(3, StateView.GetExecutionLimits().MaxInstructions)))
+									{
+										Bound = nullptr;
+									}
+								}
+								if (Bound)
+								{
+									const std::size_t BranchIp = Next + LoadSize + CompareSize;
+									const std::int32_t Offset = Bytecode::ReadI32LE(ActiveCode.data() + BranchIp + 1);
+									Frame.InstructionPointer = Next + TailSize;
+									StateView.GetActiveInstructionStart() = BranchIp;
+									if (bBatchArithmetic || (ActiveFunction && !ActiveFunction->ExceptionRegions.empty()))
+									{
+										Frame.LastInstructionOffset = BranchIp;
+									}
+									if (*I32 >= *Bound && !TryJump(Frame, ActiveCode.size(), Offset, SourceLocation))
+									{
+										return false;
+									}
+									break;
 								}
 							}
 						}
@@ -668,6 +690,13 @@
 						Stack.pop_back();
 						break;
 					}
+					if (const auto* Reference = std::get_if<FLocalRef>(&Local);
+					    Reference && Stack.size() > Frame.StackBase &&
+					    TryStoreScalarLocalReference(StateView, *Reference, Stack.back()))
+					{
+						Stack.pop_back();
+						break;
+					}
 					FValue NewValue = Pop();
 					if (StateView.GetErrorFlag())
 					{
@@ -755,6 +784,24 @@
 							return false;
 						}
 						*I32 = Result;
+						if constexpr (!bInstrumented && !bGoverned)
+						{
+							// The checked update and its following loop back edge can
+							// share one dispatch. Protected or metered code keeps the
+							// ordinary instruction and unwind boundaries.
+							const auto Jump = Frame.InstructionPointer;
+							constexpr auto JumpSize = Bytecode::InstructionSize(EOpcode::Jmp);
+							if (ActiveCode.size() - Jump >= JumpSize && static_cast<EOpcode>(ActiveCode[Jump]) == EOpcode::Jmp &&
+							    Frame.FinallyContinuations.empty() && (!ActiveFunction || ActiveFunction->ExceptionRegions.empty()))
+							{
+								const auto Target = static_cast<std::int64_t>(Jump + JumpSize) + Bytecode::ReadI32LE(ActiveCode.data() + Jump + 1u);
+								if (Target >= 0 && static_cast<std::size_t>(Target) < Jump)
+								{
+									Frame.InstructionPointer = static_cast<std::size_t>(Target);
+									StateView.GetActiveInstructionStart() = Jump;
+								}
+							}
+						}
 						break;
 					}
 					// Preserve the declared integer width; signed overflow is diagnosed
@@ -812,7 +859,17 @@
 					FValue& SrcLocal = Frame.Locals[SrcSlot];
 					if (auto* const DestI32 = std::get_if<std::int32_t>(&DestLocal))
 					{
-						if (const auto* const SrcI32 = std::get_if<std::int32_t>(&SrcLocal))
+						const auto* SrcI32 = std::get_if<std::int32_t>(&SrcLocal);
+						if (!SrcI32)
+						{
+							// A local alias terminating at an i32 can use the same checked
+							// addition. Chained and owned references use Core resolution.
+							if (const auto* Reference = std::get_if<FLocalRef>(&SrcLocal))
+							{
+								SrcI32 = std::get_if<std::int32_t>(FindLocalReferenceTarget(StateView, *Reference));
+							}
+						}
+						if (SrcI32)
 						{
 							std::int32_t Result = 0;
 							if (!Runtime::CheckedAdd(*DestI32, *SrcI32, Result))
@@ -1124,17 +1181,27 @@
 					}
 					if constexpr (!bInstrumented && !bGoverned)
 					{
-						// Read only while the receiver is owned locally. No callback or
-						// borrowed value crosses the load/len pair; other consumers use GetField.
-						if (FieldIndex < (*ObjectHandle)->Fields.size() && Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
+						auto& Object = **ObjectHandle;
+						if (!Object.bDestroyed && FieldIndex < Object.Fields.size())
 						{
-							const auto* Storage = ResolveRefStorage((*ObjectHandle)->Fields[FieldIndex]);
-							std::int64_t Length = 0;
-							if (Storage && VmStringLocals::TryFuseLength(*Storage, ActiveCode, Frame.InstructionPointer, Length))
+							FValue& Field = Object.Fields[FieldIndex];
+							// A direct scalar field has neither a reference nor a mutation origin.
+							if (const auto* I32 = std::get_if<std::int32_t>(&Field))
 							{
-								CompleteFusion(Frame, EOpcode::CallBuiltin);
-								Push(Length);
+								Push(*I32);
 								break;
+							}
+							// The local handle owns the receiver throughout the fused text read.
+							if (Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
+							{
+								const auto* Storage = ResolveRefStorage(Field);
+								std::int64_t Length = 0;
+								if (Storage && VmStringLocals::TryFuseLength(*Storage, ActiveCode, Frame.InstructionPointer, Length))
+								{
+									CompleteFusion(Frame, EOpcode::CallBuiltin);
+									Push(Length);
+									break;
+								}
 							}
 						}
 					}
@@ -1598,12 +1665,22 @@
 							return true;
 						}
 						if (const auto* Key = std::get_if<FHostObjectHandle>(&KeyValue);
-						    Key && *Key && Services.ValueMatchesElementType(KeyValue, KeyTypeName, SourceLocation))
+						    Key && Services.HostKeyMatchesType(*Key, KeyTypeName))
 						{
 							EntryKey = *Key;
 							return true;
 						}
+						if (const auto* Key = std::get_if<FObjectHandle>(&KeyValue);
+						    Key && Services.ScriptKeyMatchesType(*Key, KeyTypeName))
+						{
+							EntryKey = FScriptObjectKeyRef{*Key};
+							return true;
+						}
 						Services.ReportError(MissingMsg, SourceLocation);
+						if (std::holds_alternative<FObjectHandle>(KeyValue))
+						{
+							(void)Services.ReleaseValue(KeyValue, SourceLocation);
+						}
 						return false;
 					};
 					if (const auto* MapHandle = std::get_if<FMapHandle>(MapStorage))
@@ -1670,6 +1747,13 @@
 						else if (std::holds_alternative<FHostObjectHandle>(EntryKey) && !Services.FindHostMapValue(**MapHandle, std::get<FHostObjectHandle>(EntryKey)))
 						{
 							ReportError("map key not found", SourceLocation);
+							return false;
+						}
+						else if (const auto* Key = std::get_if<FScriptObjectKeyRef>(&EntryKey);
+						    Key && !VmDetail::FindScriptMapValue(**MapHandle, Key->lock()))
+						{
+							ReportError("map key not found", SourceLocation);
+							(void)Services.ReleaseValue(KeyValue, SourceLocation);
 							return false;
 						}
 					}
@@ -1739,6 +1823,13 @@
 						else if (std::holds_alternative<FHostObjectHandle>(EntryKey) && !Services.FindHostMapValue(**OrderedMapHandle, std::get<FHostObjectHandle>(EntryKey)))
 						{
 							ReportError("ordered_map key not found", SourceLocation);
+							return false;
+						}
+						else if (const auto* Key = std::get_if<FScriptObjectKeyRef>(&EntryKey);
+						    Key && !VmDetail::FindScriptMapValue(**OrderedMapHandle, Key->lock()))
+						{
+							ReportError("ordered_map key not found", SourceLocation);
+							(void)Services.ReleaseValue(KeyValue, SourceLocation);
 							return false;
 						}
 					}
@@ -2377,7 +2468,11 @@
 					    static_cast<std::uint32_t>(StateView.GetActiveInstructionStart()),
 					    SourceLocation,
 					    false);
-					if (!Services.ReleaseValue(ThisValue, SourceLocation))
+					// Class keys passed as temporaries can own the last handle after has/remove.
+					const bool bKeyReleased = ArgumentCount > 0 && std::holds_alternative<FObjectHandle>(Arguments[0]) &&
+					    VmDetail::HasScriptKeyStorage(ThisValue)
+					    ? ReleasePoppedArguments(Arguments, 1, SourceLocation) : true;
+					if (!Services.ReleaseValue(ThisValue, SourceLocation) || !bKeyReleased)
 					{
 						return false;
 					}
@@ -2900,6 +2995,22 @@
 						}
 						return !StateView.GetErrorFlag();
 					};
+					const auto ReadScriptMap = [&](const auto& Map, const FObjectHandle& Key, const char* Missing)
+					{
+						const FValue* Found = nullptr;
+						if (!Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
+						{
+							ReportError("invalid script object key", SourceLocation);
+						}
+						else if (!(Found = VmDetail::FindScriptMapValue(Map, Key)))
+						{
+							ReportError(Missing, SourceLocation);
+						}
+						const bool bRead = Found && PushVisible(*Found);
+						FValue Operands[] = {std::move(ContainerValue), std::move(IndexValue)};
+						const bool bReleased = Services.ReleasePoppedArguments(Operands, 2, SourceLocation);
+						return bRead && bReleased;
+					};
 					const auto PushArrayElement = [&](const FDynamicArray& Array, std::size_t Index)
 					{
 						if (Array.HasScalarElements())
@@ -3078,8 +3189,13 @@
 							}
 							break;
 						}
+						if (const auto* Key = std::get_if<FObjectHandle>(&IndexValue))
+						{
+							if (!ReadScriptMap(**MapHandle, *Key, "map key not found")) return false;
+							break;
+						}
 						if (const auto* Key = std::get_if<FHostObjectHandle>(&IndexValue);
-						    Key && *Key && Services.ValueMatchesElementType(IndexValue, (*MapHandle)->KeyTypeName, SourceLocation))
+						    Key && Services.HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 						{
 							const auto* It = Services.FindHostMapValue(**MapHandle, *Key);
 							if (!It)
@@ -3242,8 +3358,13 @@
 							}
 							break;
 						}
+						if (const auto* Key = std::get_if<FObjectHandle>(&IndexValue))
+						{
+							if (!ReadScriptMap(**OrderedMapHandle, *Key, "ordered_map key not found")) return false;
+							break;
+						}
 						if (const auto* Key = std::get_if<FHostObjectHandle>(&IndexValue);
-						    Key && *Key && Services.ValueMatchesElementType(IndexValue, (*OrderedMapHandle)->KeyTypeName, SourceLocation))
+						    Key && Services.HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 						{
 							const auto* It = Services.FindHostMapValue(**OrderedMapHandle, *Key);
 							if (!It)
@@ -3372,6 +3493,29 @@
 					{
 						return Services.AssignClonedValue(Destination, Value, SourceLocation);
 					};
+					const auto StoreScriptMap = [&](auto& Map, const FObjectHandle& Key,
+					    std::vector<FObjectHandle>* Order = nullptr)
+					{
+						bool bAssigned = false;
+						if (Services.ScriptKeyMatchesType(Key, Map.KeyTypeName))
+						{
+							bAssigned = VmDetail::AssignMapEntry(Map.ObjectEntries.emplace(), Key, AssignEntryValue, Order);
+						}
+						else
+						{
+							ReportError("invalid script object key", SourceLocation);
+						}
+						FValue Operands[] = {std::move(IndexValue), std::move(Value)};
+						const bool bReleased = Services.ReleasePoppedArguments(Operands, 2, SourceLocation);
+						if (!bAssigned || !bReleased)
+						{
+							MutationContainer = std::int32_t{0};
+							(void)Services.ReleasePoppedArguments(&ContainerValue, 1, SourceLocation);
+							return false;
+						}
+						Push(std::move(ContainerValue));
+						return !StateView.GetErrorFlag();
+					};
 					auto* MapHandle = std::get_if<FMapHandle>(&ContainerValue);
 					if (MapHandle)
 					{
@@ -3488,8 +3632,13 @@
 							Push(std::move(ContainerValue));
 							break;
 						}
+						if (const auto* Key = std::get_if<FObjectHandle>(&IndexValue))
+						{
+							if (!StoreScriptMap(**MapHandle, *Key)) return false;
+							break;
+						}
 						if (const auto* Key = std::get_if<FHostObjectHandle>(&IndexValue);
-						    Key && *Key && Services.ValueMatchesElementType(IndexValue, (*MapHandle)->KeyTypeName, SourceLocation))
+						    Key && Services.HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 						{
 							if (!Services.AssignHostMapValue(**MapHandle, *Key, Value, SourceLocation)) return false;
 							Push(std::move(ContainerValue));
@@ -3623,8 +3772,13 @@
 								Push(std::move(ContainerValue));
 								break;
 							}
+							if (const auto* Key = std::get_if<FObjectHandle>(&IndexValue))
+							{
+								if (!StoreScriptMap(**OrderedMapHandle, *Key, &(*OrderedMapHandle)->ObjectKeyOrder)) return false;
+								break;
+							}
 							if (const auto* Key = std::get_if<FHostObjectHandle>(&IndexValue);
-							    Key && *Key && Services.ValueMatchesElementType(IndexValue, (*OrderedMapHandle)->KeyTypeName, SourceLocation))
+							    Key && Services.HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 							{
 								if (!Services.AssignHostMapValue(**OrderedMapHandle, *Key, Value, SourceLocation)) return false;
 								Push(std::move(ContainerValue));
@@ -4046,6 +4200,17 @@
 				}
 			default:
 				{
+					// Suspension terminates this dispatch invocation. Handle the
+					// new opcodes outside the ordinary dispatch jump table.
+					if (Opcode == EOpcode::SuspendYield || Opcode == EOpcode::SuspendAwait)
+					{
+						const auto Operand = Opcode == EOpcode::SuspendYield
+						    ? static_cast<std::uint16_t>(Instruction[1])
+						    : Bytecode::ReadU16LE(Instruction + 1);
+						if (!Services.SuspendCoroutine(Opcode, Operand)) return false;
+						if (StateView.IsCoroutineSuspended()) return true;
+						break;
+					}
 					Services.ReportError(
 					    "unknown opcode " + std::to_string(Instruction[0]) + " at byte " + std::to_string(StateView.GetActiveInstructionStart()),
 					    SourceLocation);

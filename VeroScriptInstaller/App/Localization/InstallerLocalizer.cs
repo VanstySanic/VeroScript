@@ -179,7 +179,7 @@ internal sealed class InstallerLocalizer
 		return true;
 	}
 
-	private static string ResolveAvailableCulture(string? requested, IEnumerable<string> availableCultures)
+	internal static string ResolveAvailableCulture(string? requested, IEnumerable<string> availableCultures)
 	{
 		// Keep candidate filtering and scoring aligned with
 		// VeroScriptLocale.cpp::ResolveLanguageTag.
@@ -575,15 +575,29 @@ internal sealed class InstallerLocalizer
 		}
 	}
 
+	internal static IReadOnlyList<string> ReadOfficialCultures()
+	{
+		using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("VeroScriptInstaller.OfficialLocales.json")
+			?? throw new InvalidDataException("Missing official installer locale registry.");
+		using var document = JsonDocument.Parse(stream);
+		var registry = document.RootElement;
+		if (registry.GetProperty("schemaVersion").GetInt32() != 1)
+		{
+			throw new InvalidDataException("Unsupported official installer locale registry.");
+		}
+		return registry.GetProperty("locales").EnumerateArray()
+			.Select(entry => entry.GetProperty("tag").GetString()
+				?? throw new InvalidDataException("Missing tag in the official locale registry."))
+			.ToArray();
+	}
+
 	internal static void VerifyBuiltInCatalogs()
 	{
 		var cultures = DiscoverEmbeddedCultures();
-		foreach (var required in new[] { "en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW" })
+		var expected = ReadOfficialCultures();
+		if (expected.Count != cultures.Count || !cultures.ToHashSet(StringComparer.Ordinal).SetEquals(expected))
 		{
-			if (!cultures.Contains(required, StringComparer.Ordinal))
-			{
-				throw new InvalidDataException($"Missing built-in installer culture: {required}");
-			}
+			throw new InvalidDataException("Built-in installer cultures differ from the official locale registry.");
 		}
 
 		var english = LoadCulture(FallbackCulture);

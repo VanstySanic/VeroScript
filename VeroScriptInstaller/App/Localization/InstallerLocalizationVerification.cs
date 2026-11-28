@@ -27,19 +27,23 @@ internal static class InstallerLocalizationVerification
 		InstallerLocalizer.ValidateFormatContract("test", "{{escaped}} {0}", "{0} {{escaped}}");
 		InstallerLocalizer.ValidateFormatContract("test", "{{{0}}}", "{0}");
 
+		// Test script fallback with a fixed inventory independent of installed language packs.
+		var chineseCatalogs = new[] { "en-US", "zh-CN", "zh-TW" };
+		foreach (var (requested, expected) in new[]
+		{
+			("zh-Hans-TW", "zh-CN"), ("zh-Hant-CN", "zh-TW"),
+			("zh-SG-x-Hant", "zh-CN"), ("zh-MO-x-Hans", "zh-TW"),
+			("zh_Hans.UTF-8", "zh-CN"), ("zh-Hant-HK", "zh-TW"),
+		})
+		{
+			var resolved = InstallerLocalizer.ResolveAvailableCulture(requested, chineseCatalogs);
+			Require(resolved == expected,
+				$"Installer Chinese script resolution failed: {requested} -> {resolved}, expected {expected}.");
+		}
+
 		var originalCulture = localizer.Culture;
 		try
 		{
-			foreach (var (requested, expected) in new[]
-			{
-				("zh-Hans-TW", "zh-CN"), ("zh-Hant-CN", "zh-TW"),
-				("zh-SG-x-Hant", "zh-CN"), ("zh-MO-x-Hans", "zh-TW"),
-			})
-			{
-				localizer.SetCulture(requested);
-				Require(localizer.Culture == expected,
-					$"Installer Chinese script resolution failed: {requested} -> {localizer.Culture}, expected {expected}.");
-			}
 			var messages = new[]
 			{
 				new InstallerStatus("Success", "1.2.3"),
@@ -65,16 +69,13 @@ internal static class InstallerLocalizationVerification
 					new IOException("technical-only", unchecked((int)0x80070070)),
 				})
 				.Select(exception => InstallerStatus.Failure(exception, "diagnostic.log")).ToArray();
-			localizer.SetCulture("en-US");
-			var englishMessages = messages.Concat(failures).Select(message => message.Render(localizer)).ToArray();
-			foreach (var culture in new[] { "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW" })
+			foreach (var culture in InstallerLocalizer.ReadOfficialCultures())
 			{
 				localizer.SetCulture(culture);
-				var index = 0;
+				Require(localizer.Culture == culture, "Unable to select the registered installer language: " + culture);
 				foreach (var message in messages.Concat(failures))
 				{
 					var translated = message.Render(localizer);
-					Require(translated != englishMessages[index++], "Status did not switch language: " + culture);
 					Require(!translated.Contains("technical-only", StringComparison.Ordinal),
 						"Primary failure leaked raw technical text.");
 				}

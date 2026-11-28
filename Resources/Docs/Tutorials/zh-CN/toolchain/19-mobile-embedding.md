@@ -10,8 +10,6 @@
 
 3. 选用非英语语言，以 `void main() { int x = ; }` 重试，显示诊断并检查界面仍可响应。恢复正确脚本，配置执行限制，并在各支持目标上验证最终签名应用。
 
-[en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](../../ko-KR/toolchain/19-mobile-embedding.md) · [zh-CN](19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

@@ -45,7 +45,7 @@ class StandaloneRuntimeTests(unittest.TestCase):
 		self.interop = self.bin / "libVeroScriptInterop.so"
 		self.interop.write_bytes(elf())
 		files = {
-			"VeroScript/Public/VeroScriptVersion.h": "// Module marker\n",
+			"VeroScript/Public/VeroScriptVersion.h": "inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 1, 1};\n",
 			"Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/VERSION.txt": "fixture version\n",
 			"Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/LICENSE.md": "fixture backend license\n",
 			"VeroScript/Resources/Scripts/stdlib/core.vs": "// core\n",

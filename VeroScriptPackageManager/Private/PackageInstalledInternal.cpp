@@ -239,6 +239,7 @@ namespace VeroScript::Packages::Detail
 		{
 			Visit(N.first);
 		}
+		VerifyNativeDependencyDigests(G, W);
 		if (ActivateGraph)
 		{
 			W.Check();

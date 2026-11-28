@@ -1,0 +1,89 @@
+{
+	"schemaVersion": 1,
+	"locales": [
+		{
+			"tag": "en-US",
+			"name": "English",
+			"documentation": {
+				"source": "Source code on GitHub",
+				"developerTitle": "Developer documentation",
+				"language": "Language",
+				"overview": "Integrated overview and reading paths",
+				"standards": "Project development and contribution standards",
+				"userGuide": "User guide",
+				"developerGuide": "Developer guide",
+				"releaseNotes": "Release notes"
+			}
+		},
+		{
+			"tag": "fr-FR",
+			"name": "Français",
+			"documentation": {
+				"source": "Code source sur GitHub",
+				"developerTitle": "Documentation développeur",
+				"language": "Langue",
+				"overview": "Vue d’ensemble et parcours de lecture",
+				"standards": "Règles de développement et de contribution au projet",
+				"userGuide": "Guide utilisateur",
+				"developerGuide": "Guide de développement",
+				"releaseNotes": "Notes de version"
+			}
+		},
+		{
+			"tag": "ja-JP",
+			"name": "日本語",
+			"documentation": {
+				"source": "GitHub のソースコード",
+				"developerTitle": "開発者文書",
+				"language": "言語",
+				"overview": "総合概要と読む順序",
+				"standards": "本プロジェクトの開発・貢献規約",
+				"userGuide": "ユーザーガイド",
+				"developerGuide": "開発者ガイド",
+				"releaseNotes": "リリースノート"
+			}
+		},
+		{
+			"tag": "ko-KR",
+			"name": "한국어",
+			"documentation": {
+				"source": "GitHub 소스 코드",
+				"developerTitle": "개발자 문서",
+				"language": "언어",
+				"overview": "통합 개요와 읽기 순서",
+				"standards": "이 프로젝트의 개발 및 기여 규약",
+				"userGuide": "사용자 안내",
+				"developerGuide": "개발자 안내",
+				"releaseNotes": "릴리스 노트"
+			}
+		},
+		{
+			"tag": "zh-CN",
+			"name": "简体中文",
+			"documentation": {
+				"source": "GitHub 源码仓库",
+				"developerTitle": "开发文档",
+				"language": "语言",
+				"overview": "综合总览与阅读路线",
+				"standards": "本项目开发与贡献规范",
+				"userGuide": "用户文档",
+				"developerGuide": "开发文档",
+				"releaseNotes": "发行说明"
+			}
+		},
+		{
+			"tag": "zh-TW",
+			"name": "繁體中文",
+			"documentation": {
+				"source": "GitHub 原始碼儲存庫",
+				"developerTitle": "開發文件",
+				"language": "語言",
+				"overview": "綜合總覽與閱讀路線",
+				"standards": "本專案開發與貢獻規範",
+				"userGuide": "使用者文件",
+				"developerGuide": "開發文件",
+				"releaseNotes": "發行說明"
+			}
+		}
+	]
+}

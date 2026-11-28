@@ -25,6 +25,16 @@ The standalone repository owns the helpers under `Resources/Tools/CMake`; use th
 
 - [Localization resources and deployment](localization-and-resources.md)
 
+<a id="source-core-sdk-selection"></a>
+
+## Core SDK selection for adapter source builds
+
+Json and the Network family use `vs_select_source_core` for script bindings. The helper also serves Core integrations in Image, Font, Stb, FontBackend, Gui and RmlUi. Without an explicit requirement, the helper uses the native version declared in `VeroScriptVersion.h` as the minimum. It checks an existing Core target first. If the build has no Core target, it looks for an installed SDK using the native version recorded by that SDK.
+
+For Json, Network, Http, WebSocket, Boost and Curl, an unset or empty `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` selects `>=0.2.1`, with no upper bound. Use the uppercase module name, for example `VEROSCRIPT_JSON_CORE_REQUIREMENT`. Accepted forms are an exact version such as `0.2.1`, a minimum such as `>=0.2.1`, and a range such as `>=0.2.1 <0.3.0`. The upper bound is exclusive. Clear an old cached value or set it to an empty string to restore the default. The selected feature-module Core target must supply native contract and implementation identities.
+
+Installed Bindings exports pin the selected Core SDK product version. The Json and Network family exports also check the Core implementation identity. GUI scripting also uses the C++ Runtime SDK built with that Core and records the C++ SDK's own product version. Runtime reuse of a compatible dynamic package is checked separately against its `requires.core`, target ABI and dependencies.
+
 <!-- docs-navigation -->
 
 ---

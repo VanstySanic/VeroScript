@@ -62,7 +62,9 @@ node Resources/Tools/test.mjs --packaged --skip-build
 
 ## 分发
 
-安装包仅包括 bundle、清单、本地化、语法、Schema、图标及 MIT 许可，不含原生二进制、开发工具、测试和开发文档。当前 GUI 运行时代码没有第三方 JavaScript 依赖；增加依赖必须更新声明。LICENSE 应与仓库一致，六种 UI／文档同步。保留本模块独立 VSIX 打包；仓库综合 IDE 打包已独立登记 GuiVSCode，会构建基础插件并用两个本地 VSIX 联合验收。
+按[共享本地化指南](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md#vscode-localization)维护 GUI 扩展的消息和清单译文，保留现有消息 ID 和格式化参数。
+
+安装包仅包括 bundle、清单、本地化、语法、Schema、图标及 MIT 许可，不含原生二进制、开发工具、测试和开发文档。当前 GUI 运行时代码没有第三方 JavaScript 依赖；增加依赖必须更新声明。LICENSE 应与仓库一致，界面和文档按登记语言同步。保留本模块独立 VSIX 打包；仓库综合 IDE 打包已独立登记 GuiVSCode，会构建基础插件并用两个本地 VSIX 联合验收。
 
 本轮静态回归审查覆盖 EOF／标签边界、数值替换范围、带空格赋值、关闭引号后的重复属性、内嵌 XML 注释及空大纲项。CSS URL 在缓存的样式解析中单次读取，支持原生大小写与转义；链接请求复用范围，不再为每个链接重复遍历屏蔽区间。配置任务的准备阶段可能查询 CLI 版本；编辑与自动任务发现不会启动 GUI 命令。原生验收通过 VS Code 已注册的任务提供者获取配置任务，使安装包测试真正使用已安装插件。提供者需要包环境时，可将 `VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH` 设为已准备环境的绝对路径。回归用例也覆盖与 JavaScript 原型成员同名的自定义标签属性补全。隔离测试配置关闭单词建议以避免干扰插件结果，并使用受支持的编辑器关闭命令。原生验收要求匹配的 Runtime，以及成功完成检查、编译和预览。
 

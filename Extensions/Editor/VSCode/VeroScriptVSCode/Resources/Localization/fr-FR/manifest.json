@@ -47,7 +47,12 @@
   "debug.attach.program": "Fichier d’entrée .vs enregistré à charger dans une nouvelle session de l’hôte. Le même chemin absolu doit exister des deux côtés ; les chemins relatifs utilisent le dossier de travail ou source propriétaire.",
   "command.attachToDomain": "Attacher à un domaine",
   "debug.domain.label": "VeroScript : Attacher à un domaine",
-  "debug.attachMode": "program charge un script enregistré dans l’hôte (par défaut). domain se connecte à un domaine persistant préparé par l’hôte, sans program ni options d’exécution ; l’hôte doit annoncer cette capacité.",
+  "debug.attachMode": "Utilisez program avec un script enregistré, ou avec ownerId et programId pour un programme préparé. Utilisez domain pour un domaine actif.",
   "debug.domainId": "Identifiant attendu du domaine hôte, uniquement en mode domain. Vide ou absent : domaine fourni par ce point de connexion.",
-  "setting.bracesOnNewLine": "Place l’accolade ouvrante d’un bloc vide de déclaration ou de contrôle sur sa propre ligne avec Entrée. Respecte l’indentation de l’éditeur et fonctionne sans Runtime."
+  "setting.bracesOnNewLine": "Place l’accolade ouvrante d’un bloc vide de déclaration ou de contrôle sur sa propre ligne avec Entrée. Respecte l’indentation de l’éditeur et fonctionne sans Runtime.",
+  "debug.prepared.launch": "VeroScript : Démarrer un programme préparé",
+  "debug.prepared.attach": "VeroScript : Attacher à un programme préparé",
+  "debug.launchMode": "Démarre le programme préparé par l’hôte DAP TCP.",
+  "debug.prepared.ownerId": "Identifiant exact du propriétaire fourni par le point DAP préparé.",
+  "debug.prepared.programId": "Identifiant exact du programme fourni par le point DAP préparé."
 }

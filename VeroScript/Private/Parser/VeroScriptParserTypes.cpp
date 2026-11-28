@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptParser.h"
+#include "Compiler/VeroScriptCompilerStackGuard.h"
 #include "VeroScriptParserLookup.h"
 
 #include "VeroScriptAnalysisControl.h"
@@ -808,7 +809,7 @@ namespace VeroScript
 			}
 			int& Depth;
 		} DepthGuard{InitializerParseDepth};
-		if (++InitializerParseDepth > 128)
+		if (++InitializerParseDepth > 128 || !HasCompilerStackHeadroom())
 		{
 			ReportErrorAt(Peek(), "initializer nested too deeply");
 			return nullptr;

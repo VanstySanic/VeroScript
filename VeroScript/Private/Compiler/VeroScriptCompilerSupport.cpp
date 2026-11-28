@@ -20,14 +20,69 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <tuple>
 #include <unordered_set>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#include <pthread.h>
+#endif
+
 namespace VeroScript
 {
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+	bool HasCompilerStackHeadroom() noexcept
+	{
+		// Keep the same diagnostic and unwind reserve as the VM's native guard.
+		constexpr std::uintptr_t Reserve = 128u * 1024u;
+		std::uintptr_t Low = 0, High = 0;
+		const auto Current = reinterpret_cast<std::uintptr_t>(&Low);
+#if defined(_WIN32) && _WIN32_WINNT >= 0x0602
+		ULONG_PTR StackLow = 0, StackHigh = 0;
+		GetCurrentThreadStackLimits(&StackLow, &StackHigh);
+		Low = StackLow;
+		High = StackHigh;
+#elif defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+		static thread_local std::uintptr_t CachedLow = 0, CachedHigh = 0;
+		if (CachedLow && Current >= CachedLow && Current < CachedHigh)
+		{
+			return Current - CachedLow >= Reserve;
+		}
+#if defined(__APPLE__)
+		High = reinterpret_cast<std::uintptr_t>(pthread_get_stackaddr_np(pthread_self()));
+		Low = High - pthread_get_stacksize_np(pthread_self());
+#else
+		pthread_attr_t Attributes;
+		if (pthread_getattr_np(pthread_self(), &Attributes) == 0)
+		{
+			void* Address = nullptr;
+			std::size_t Size = 0;
+			if (pthread_attr_getstack(&Attributes, &Address, &Size) == 0)
+			{
+				Low = reinterpret_cast<std::uintptr_t>(Address);
+				High = Low + Size;
+			}
+			pthread_attr_destroy(&Attributes);
+		}
+#endif
+		CachedLow = Low;
+		CachedHigh = High;
+#endif
+		return !Low || Current < Low || Current >= High || Current - Low >= Reserve;
+	}
+#endif
+
 	void VeroScriptCompiler::SetCollectMultipleErrors(const bool bEnabled, const std::size_t MaxErrors)
 	{
 		bCollectMultipleErrors = bEnabled;
@@ -205,6 +260,30 @@ namespace VeroScript
 		static const std::vector<std::size_t> Empty;
 		const auto Found = Index.find(Linkage);
 		return Found == Index.end() ? Empty : Found->second;
+	}
+
+	const std::vector<std::size_t>& VeroScriptCompiler::FindDeclarationCandidates(
+	    const FDeclarationIndex& Index, const std::vector<std::string>& Names,
+	    std::vector<std::size_t>& Merged, const FDeclarationIndex* Aliases)
+	{
+		if (Names.size() == 1 && (!Aliases || !Aliases->count(Names.front())))
+		{
+			return FindDeclarationCandidates(Index, Names.front());
+		}
+		Merged.clear();
+		for (const auto& Name : Names)
+		{
+			const auto& Entries = FindDeclarationCandidates(Index, Name);
+			Merged.insert(Merged.end(), Entries.begin(), Entries.end());
+			if (Aliases)
+			{
+				const auto& Alternate = FindDeclarationCandidates(*Aliases, Name);
+				Merged.insert(Merged.end(), Alternate.begin(), Alternate.end());
+			}
+		}
+		std::sort(Merged.begin(), Merged.end());
+		Merged.erase(std::unique(Merged.begin(), Merged.end()), Merged.end());
+		return Merged;
 	}
 
 	std::uint16_t VeroScriptCompiler::FindRegisteredTypeIndex(const std::string& TypeName) const
@@ -490,7 +569,7 @@ namespace VeroScript
 		// Include aliases and container/callable wrappers in the native recursion
 		// budget, even when they do not introduce another layout in TypesInProgress.
 		static thread_local unsigned ValidationDepth = 0;
-		if (ValidationDepth >= 64 || !HasCompilerTypeStackHeadroom())
+		if (ValidationDepth >= 64 || !HasCompilerStackHeadroom())
 		{
 			ReportError("type resolution nesting limit exceeded", Location);
 			return false;
@@ -1024,18 +1103,15 @@ namespace VeroScript
 		}
 		for (const auto& Lookup : LookupNames)
 		{
-			for (std::size_t Index = 0; Index < ActiveNatives->size(); ++Index)
+			for (const auto Index : FindDeclarationCandidates(NativeFunctionNames, Lookup))
 			{
-				if (NativeNameMatchesLookup((*ActiveNatives)[Index].Name, Lookup))
+				const auto& Native = (*ActiveNatives)[Index];
+				if (!CanAccessNativeBinding(Native.Origin, !Native.Name.empty() && Native.Name.front() == '\x1f' ? Native.HostTypeName : std::string{}))
 				{
-					const auto& Native = (*ActiveNatives)[Index];
-					if (!CanAccessNativeBinding(Native.Origin, !Native.Name.empty() && Native.Name.front() == '\x1f' ? Native.HostTypeName : std::string{}))
-					{
-						continue;
-					}
-					OutIndex = static_cast<std::uint16_t>(Index);
-					return &Native;
+					continue;
 				}
+				OutIndex = static_cast<std::uint16_t>(Index);
+				return &Native;
 			}
 		}
 		return nullptr;

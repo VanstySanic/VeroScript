@@ -1058,7 +1058,11 @@ static void SseClientTests(std::uint16_t Port)
 		{
 			Options.Request.Url = "http://127.0.0.1:" + std::to_string(Port) + Path;
 			Options.Parser.MaxLineBytes = 32;
-			Options.IdleTimeout = std::chrono::milliseconds(80);
+			Options.IdleTimeout.reset();
+			if (std::string_view(Path) == "/sse-stall")
+			{
+				Options.IdleTimeout = std::chrono::milliseconds(80);
+			}
 			Client = VeroScript::Http::Test::ConnectSse(Context, Options, Error);
 			CHECK(Client && !Error);
 			Event.Data = "unchanged";
@@ -1083,6 +1087,7 @@ static void SseClientTests(std::uint16_t Port)
 			CHECK(Client->Error().Code == Expected && Client->Poll(Event) == Http::ESseClientState::Failed);
 			Client.reset();
 		}
+		Options.IdleTimeout.reset();
 		for (bool Throw : {false, true})
 		{
 			Options.Request.Url = "http://127.0.0.1:" + std::to_string(Port) + "/sse-limit";

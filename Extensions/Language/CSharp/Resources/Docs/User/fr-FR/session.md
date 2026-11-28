@@ -151,6 +151,12 @@ Interrogez `session.GetJitBackendInfo().CapabilityFlags` avec `VeroScriptJitBack
 
 `VeroScriptRuntime.Translate(englishMessage)` traduit un diagnostic avec la langue et les catalogues actuels du processus. Les messages inconnus, y compris les caractères NUL intégrés, restent inchangés ; une entrée vide produit une chaîne vide. Les entrées nulles et le UTF-16 invalide sont rejetés. La liaison copie le tampon UTF-8 appartenant au module, renvoyé par `vs_interop_locale_translate`, dans une chaîne managée et le libère avec `vs_interop_buffer_destroy`, en cas de succès comme en cas d’échec.
 
+<a id="session-disposal"></a>
+
+## Libération de la session
+
+Après un appel réussi à `VeroScriptSession.Dispose()`, l’objet managé ne peut plus être utilisé. Un appel natif ou une libération déjà en cours peut encore déclencher des callbacks jusqu’à son retour. Conservez jusque-là l’état de l’application utilisé par ces callbacks. Les règles du thread créateur et des valeurs empruntées continuent de s’appliquer.
+
 ## Libération des callables conservés
 
 <a id="callable-disposal"></a>

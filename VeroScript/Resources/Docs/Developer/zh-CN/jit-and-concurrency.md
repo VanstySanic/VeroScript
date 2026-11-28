@@ -18,7 +18,7 @@
 
 指定目录按 UTF-8 路径顺序检查根目录及两层子目录，跳过不兼容候选，选首个可用后端。文件路径固定具体版本。切换失败保留原选择，工厂、worker、实例和执行产物均保有动态库生命期。Windows 使用 `.dll`，Linux 使用 `.so`，macOS 使用 `.dylib`；需匹配公共头、工具链、C++ ABI、架构及运行库配置。
 
-安装根可选任意盘符或位置：`Runtime/<版本>/`、`SDK/<产品>/<版本>/`、`Jit/<后端>/<版本>/`。当前各版本为 **0.1.1**。仅 Runtime 可选加入 PATH；多个目录可共存，命令命中顺序由 PATH 顺序决定。SDK 通过构建配置定位，JIT 通过明确路径定位。嵌入宿主可将后端随应用放在任意目录，并计算绝对路径传入。
+便携后端的部署路径及选择方式见 [AsmJit 使用指南](../../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/zh-CN/index.md)。嵌入宿主可随应用部署对应的后端，并将解析后的绝对路径传给宿主 API。
 
 ## 编译与调用协议
 
@@ -66,6 +66,8 @@ session.SetJitPolicy(policy);
 ```
 
 裸 VM 使用 `GetJitDiagnostics()`。快照包含同代函数索引、名称、模块、实际执行类别、调用及结果计数、回退原因分布，以及可选的 inclusive / self 纳秒耗时。记录的是 Core 调用边界；内联操作和未经过 Core 的直接原生递归不会产生额外逐函数记录。inclusive 时间包含已记录子调用，不能跨函数求和；self 时间仅扣除已记录的子调用。快照在最外层执行入口重置，重入及清理归入当前执行。`ResetJitStats()` 同时清空快照。
+
+同时设置 `MaxSites` 和 `MaxFunctions`，可按上限记录循环和直接调用点。`BytecodeOffset` 表示已执行的 JIT 计划中的位置。内联可能改变它在原始函数字节码中的对应位置。定位源码时请查看源码诊断。
 
 `PlanReason` / `PlannedKind` 在读取快照时查询当前缓存计划；`Fallbacks` 保留本轮执行中实际发生的历史回退。因此预热后已进入原生代码的函数仍可能有早期热度回退计数。
 

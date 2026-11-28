@@ -73,15 +73,26 @@ correspondre exactement au catalogue. Une méthode d'instance doit également
 rester une méthode d'instance et une entrée `staticMethod` doit rester statique
 ou de classe.
 
-`Value(None)` représente désormais le `null` du script et
-`Value.priority_queue("int", [3, 1, 2])` crée une file de priorité. Affecter
-`None` à une valeur non nullable lève `TypeError`. Ajoutez ces vérifications aux
+Créez une valeur `null` de script et une file de priorité d’entiers.
+
+```python
+from veroscript import Value
+
+missing = Value(None)
+urgent = Value.priority_queue("int", [3, 1, 2])
+```
+
+Affecter `None` à une valeur non nullable lève `TypeError`. Ajoutez ces vérifications aux
 tests de l'hôte pour détecter toute dérive entre catalogue et module.
 
 ## Exercices
 
-1. Ajoutez une enum annotée et vérifiez ses valeurs dans le catalogue.
-2. Ajoutez une variable locale non annotée et lisez le diagnostic.
+1. Ajoutez un `IntEnum` à `host_api.py`. Répétez l’étape 2 et vérifiez les noms
+   et les valeurs des membres dans le catalogue.
+2. Ajoutez une nouvelle affectation locale, par exemple `local_score = 1`, dans
+   une fonction de `app.py`. Répétez l’étape 3 et vérifiez que le Transpiler
+   signale l’absence d’annotation de type. Remplacez l’affectation par
+   `local_score: int = 1` et relancez la même commande.
 3. Passez deux modules liés en mode projet et comparez les manifestes.
 4. Chargez le catalogue produit dans un hôte Python et vérifiez que
    l'implémentation enregistrée correspond à la signature générée.

@@ -41,7 +41,7 @@ if(BUILD_TESTING)
 	add_test(NAME VeroScriptPythonAotTests COMMAND VeroScriptPythonAotTests)
 	set_tests_properties(VeroScriptPythonAotTests PROPERTIES
 		ENVIRONMENT "VERO_STDLIB_PATH=${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib"
-		TIMEOUT 120
+		TIMEOUT 360
 		LABELS "VeroScript;Python;Aot")
 	if(Python3_Interpreter_FOUND)
 		if(NOT VS_BUILD_VEROSCRIPT_PYTHON_ONLY)

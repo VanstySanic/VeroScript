@@ -19,9 +19,11 @@ import com.intellij.xdebugger.breakpoints.XLineBreakpoint
 import com.intellij.xdebugger.frame.XSuspendContext
 import com.vanstysanic.veroscript.jetbrains.VeroScriptBundle.message
 import com.vanstysanic.veroscript.jetbrains.run.ResolvedRun
+import com.google.gson.JsonObject
 import org.eclipse.lsp4j.debug.*
 import org.eclipse.lsp4j.debug.services.IDebugProtocolClient
 import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
+import org.eclipse.lsp4j.jsonrpc.services.JsonNotification
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,8 +52,8 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 		private set
 	@Volatile var domainInfo: DomainDebugInfo? = null
 		private set
-	val canEvaluate: Boolean get() = !run.isDomainAttach || domainInfo?.veroscriptCanEvaluate == true
-	val canSetVariable: Boolean get() = if (run.isDomainAttach) domainInfo?.veroscriptCanSetVariable == true
+	val canEvaluate: Boolean get() = !run.isHostTarget || domainInfo?.veroscriptCanEvaluate == true
+	val canSetVariable: Boolean get() = if (run.isHostTarget) domainInfo?.veroscriptCanSetVariable == true
 		else capabilities.supportsSetVariable == true
 	val server: IDebugProtocolServer get() = requireNotNull(connection) { "Debug adapter is not connected" }.server
 	internal val processExit: CompletableFuture<Int>? get() = connection?.processExit
@@ -74,8 +76,8 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 				breakpoints.getOrPut(path) { linkedMapOf() }[breakpoint] = spec
 				dirtyFiles.add(path)
 			}
-			if (configured && !paused && !run.isDomainAttach) ui { session.setBreakpointInvalid(breakpoint, message("debug.breakpointQueued")) }
-			if (configured && (paused || run.isDomainAttach)) updateBreakpoints().exceptionally { failure ->
+			if (configured && !paused && !run.isHostTarget) ui { session.setBreakpointInvalid(breakpoint, message("debug.breakpointQueued")) }
+			if (configured && (paused || run.isHostTarget)) updateBreakpoints().exceptionally { failure ->
 				fail(failure)
 				null
 			}
@@ -86,7 +88,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 				breakpoints[path]?.remove(breakpoint)
 				dirtyFiles.add(path)
 			}
-			if (configured && (paused || run.isDomainAttach)) updateBreakpoints().exceptionally { failure ->
+			if (configured && (paused || run.isHostTarget)) updateBreakpoints().exceptionally { failure ->
 				fail(failure)
 				null
 			}
@@ -111,7 +113,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 	override fun doGetProcessHandler(): ProcessHandler = processHandler
 
 	override fun sessionInitialized() {
-		session.setPauseActionSupported(!run.isDomainAttach)
+		session.setPauseActionSupported(!run.isHostTarget)
 		ProgressManager.getInstance().run(object : Task.Backgroundable(session.project, message("debug.starting"), true) {
 			override fun run(indicator: ProgressIndicator) = connect(indicator)
 		})
@@ -120,7 +122,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 	internal fun connect(indicator: ProgressIndicator) {
 		try {
 			indicator.checkCanceled()
-			val transport = if (run.mode == "attach") DapConnection.attach(run.host, run.port, this@VeroScriptDebugProcess, ::transportClosed, ::stderr, run.isDomainAttach)
+			val transport = if (run.usesTcp) DapConnection.attach(run.host, run.port, this@VeroScriptDebugProcess, ::transportClosed, ::stderr, run.isHostTarget)
 				else DapConnection.launch(listOf(requireNotNull(run.runtime).tool("-dap").toString()), run.cwd, this@VeroScriptDebugProcess,
 					::transportClosed, ::stderr, run.inheritParentEnvironment)
 			connection = transport
@@ -142,19 +144,38 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 			val startup = server.initialize(arguments).orTimeout(10, TimeUnit.SECONDS).thenCompose { result ->
 				check(!stopped.get()) { message("debug.disconnected") }
 				capabilities = result
-				val prepare = if (run.isDomainAttach) {
-					require((result as? VeroScriptDapCapabilities)?.veroscriptSupportsDomainAttach == true) {
-						message("debug.domainUnsupported")
+				val prepare = if (run.isHostTarget) {
+					val native = result as? VeroScriptDapCapabilities
+					val supported = when {
+						run.isPreparedLaunch -> native?.supportsPreparedLaunch() == true
+						run.isPreparedTarget -> native?.supportsPreparedProgramAttach() == true
+						else -> native?.veroscriptSupportsDomainAttach == true
 					}
-					transport.attachDomain(run.debugArguments()).thenAccept { info ->
+					require(supported) {
+						message(when {
+							run.isPreparedLaunch -> "debug.preparedLaunchUnsupported"
+							run.isPreparedTarget -> "debug.preparedAttachUnsupported"
+							else -> "debug.domainUnsupported"
+						})
+					}
+					val target = when {
+						run.isPreparedLaunch -> transport.launchPrepared(run.debugArguments())
+						run.isPreparedTarget -> transport.attachPreparedProgram(run.debugArguments())
+						else -> transport.attachDomain(run.debugArguments())
+					}
+					target.thenAccept { info ->
 						if (stopped.get()) return@thenAccept
 						require(!info.veroscriptHostId.isNullOrBlank() && !info.veroscriptDomainId.isNullOrBlank() &&
-							(run.domainId.isBlank() || run.domainId == info.veroscriptDomainId)) { message("debug.domainIdentityMismatch") }
+							(if (run.isPreparedTarget) info.veroscriptHostId == run.ownerId && info.veroscriptProgramId == run.programId
+							else run.domainId.isBlank() || run.domainId == info.veroscriptDomainId)) {
+							message(if (run.isPreparedTarget) "debug.preparedIdentityMismatch" else "debug.domainIdentityMismatch")
+						}
 						domainInfo = info
 						ui {
 							session.setPauseActionSupported(info.veroscriptCanPause)
-							session.consoleView.print(message("debug.domainConnected", info.veroscriptHostId.orEmpty(),
-								info.veroscriptDomainId.orEmpty(), info.veroscriptTargetName.orEmpty()) + "\n" +
+							session.consoleView.print((if (run.isPreparedTarget) message("debug.preparedConnected", info.veroscriptHostId.orEmpty(),
+								info.veroscriptProgramId.orEmpty(), info.veroscriptDomainId.orEmpty())
+							else message("debug.domainConnected", info.veroscriptHostId.orEmpty(), info.veroscriptDomainId.orEmpty(), info.veroscriptTargetName.orEmpty())) + "\n" +
 								message("debug.domainRevisions", info.veroscriptSourceRevision.orEmpty(), info.veroscriptBindingRevision.orEmpty()) + "\n",
 								ConsoleViewContentType.SYSTEM_OUTPUT)
 						}
@@ -201,6 +222,10 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 	}
 
 	override fun initialized() { initialized.complete(null) }
+	/** Coroutine activity does not replace stopped/continued events or selected frames. */
+	@JsonNotification("veroscriptCoroutine")
+	fun coroutine(@Suppress("UNUSED_PARAMETER") arguments: JsonObject) {}
+
 	override fun output(arguments: OutputEventArguments) {
 		ui { session.consoleView.print(arguments.output,
 			if (arguments.category == "stderr") ConsoleViewContentType.ERROR_OUTPUT
@@ -256,7 +281,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 			if (stopped.get()) return@thenCompose CompletableFuture.completedFuture(null)
 			val requests = snapshot.map { (path, points) ->
 				val supported = points.filter { spec ->
-					val allowed = !run.isDomainAttach || domainInfo?.veroscriptCanUseConditionalBreakpoints == true || spec.condition.isNullOrBlank()
+					val allowed = !run.isHostTarget || domainInfo?.veroscriptCanUseConditionalBreakpoints == true || spec.condition.isNullOrBlank()
 					if (!allowed) ui {
 						if (!stopped.get() && synchronized(lock) { breakpoints[path]?.get(spec.point) == spec })
 							session.setBreakpointInvalid(spec.point, message("debug.domainConditionalUnsupported"))
@@ -285,7 +310,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 					}
 				}.exceptionally { failure ->
 					if (stopped.get()) return@exceptionally null
-					if (!run.isDomainAttach) throw java.util.concurrent.CompletionException(failure)
+					if (!run.isHostTarget) throw java.util.concurrent.CompletionException(failure)
 					val cause = generateSequence(failure) { it.cause }.last()
 					points.forEach { spec -> ui {
 						if (synchronized(lock) { breakpoints[path]?.get(spec.point) == spec })
@@ -336,7 +361,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 	}
 	override fun resume(context: XSuspendContext?) = command { server.continue_(ContinueArguments().apply { threadId = 1 }) }
 	private fun step(request: () -> CompletableFuture<*>) {
-		if (run.isDomainAttach && domainInfo?.veroscriptCanStep != true) {
+		if (run.isHostTarget && domainInfo?.veroscriptCanStep != true) {
 			ui { session.reportError(message("debug.domainStepUnsupported")) }
 			return
 		}
@@ -346,7 +371,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 	override fun startStepInto(context: XSuspendContext?) = step { server.stepIn(StepInArguments().apply { threadId = 1 }) }
 	override fun startStepOut(context: XSuspendContext?) = step { server.stepOut(StepOutArguments().apply { threadId = 1 }) }
 	override fun startPausing() {
-		if (run.isDomainAttach && domainInfo?.veroscriptCanPause != true) {
+		if (run.isHostTarget && domainInfo?.veroscriptCanPause != true) {
 			ui { session.reportError(message("debug.domainPauseUnsupported")) }
 			return
 		}
@@ -368,7 +393,7 @@ class VeroScriptDebugProcess(session: XDebugSession, private val run: ResolvedRu
 		if (transport == null) finishCleanup()
 		else
 		{
-			val disconnect = runCatching { transport.disconnect(run.mode != "attach") }
+			val disconnect = runCatching { transport.disconnect(!run.usesTcp) }
 				.getOrElse { CompletableFuture.failedFuture(it) }
 			disconnect.whenComplete { _, _ ->
 				transport.close()

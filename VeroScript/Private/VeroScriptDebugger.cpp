@@ -8,6 +8,7 @@
 #include "VeroScriptMethodKey.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptVm.h"
+#include "VeroScriptVmInternal.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -76,6 +77,16 @@ namespace VeroScript
 				Variable.Memory = GMemoryInspectionVm->DebugInspectMemory(Value, const_cast<FValue*>(&Value));
 			}
 			return Variable;
+		}
+
+		FDebugVariable MakeScriptKeyMapVariable(const FObjectHandle& Key, const FValue& Entry,
+		    const FValue& Owner, const FDebugVariable::ETargetKind TargetKind)
+		{
+			const std::string Identity = Key
+			    ? Key->GetTypeName() + "@" + std::to_string(reinterpret_cast<std::uintptr_t>(Key.get()))
+			    : "null";
+			return MakeMutableDebugVariable("[" + Identity + "]", Entry, Owner, TargetKind, 0,
+			    FScriptObjectKeyRef{Key});
 		}
 
 		bool IsDebugExpressionIdentifier(const std::string_view Name)
@@ -1131,6 +1142,22 @@ namespace VeroScript
 				}
 				break;
 			}
+		case FDebugVariable::ETargetKind::MapObjectValue:
+		case FDebugVariable::ETargetKind::OrderedMapObjectValue:
+			{
+				const auto Key = std::get<FScriptObjectKeyRef>(Variable.TargetKey).lock();
+				FValue* Entry = nullptr;
+				if (const auto* Map = std::get_if<FMapHandle>(&Variable.OwnerValue); Map && *Map)
+				{
+					Entry = VmDetail::FindScriptMapValue(**Map, Key);
+				}
+				else if (const auto* Map = std::get_if<FOrderedMapHandle>(&Variable.OwnerValue); Map && *Map)
+				{
+					Entry = VmDetail::FindScriptMapValue(**Map, Key);
+				}
+				bWritten = Entry && AttachedVm->DebugAssignValue(*Entry, Raw.Value);
+				break;
+			}
 		case FDebugVariable::ETargetKind::SetIntElement:
 			{
 				if (const auto* Owner = std::get_if<FSetHandle>(&Variable.OwnerValue);
@@ -1667,6 +1694,14 @@ namespace VeroScript
 					    Entry.first));
 				}
 			}
+			else if ((*Map)->ObjectEntries)
+			{
+				for (const auto& [Key, Entry] : *(*Map)->ObjectEntries)
+				{
+					Children.push_back(MakeScriptKeyMapVariable(Key, Entry, Value,
+					    FDebugVariable::ETargetKind::MapObjectValue));
+				}
+			}
 			else
 			{
 				for (const auto& Entry : (*Map)->HostEntries)
@@ -1754,6 +1789,14 @@ namespace VeroScript
 			{
 				Elements.reserve((*Set)->EnumElements.size());
 				for (const FEnumValue& Element : (*Set)->EnumElements)
+				{
+					Elements.emplace_back(Element);
+				}
+			}
+			else if ((*Set)->ObjectElements)
+			{
+				Elements.reserve((*Set)->ObjectElements->size());
+				for (const auto& Element : *(*Set)->ObjectElements)
 				{
 					Elements.emplace_back(Element);
 				}
@@ -1996,6 +2039,17 @@ namespace VeroScript
 						    FDebugVariable::ETargetKind::OrderedMapEnumValue,
 						    0,
 						    Key));
+					}
+				}
+			}
+			else if ((*OrderedMap)->ObjectEntries)
+			{
+				for (const auto& Key : (*OrderedMap)->ObjectKeyOrder)
+				{
+					if (const FValue* Entry = VmDetail::FindScriptMapValue(**OrderedMap, Key))
+					{
+						Children.push_back(MakeScriptKeyMapVariable(Key, *Entry, Value,
+						    FDebugVariable::ETargetKind::OrderedMapObjectValue));
 					}
 				}
 			}

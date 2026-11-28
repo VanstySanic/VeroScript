@@ -40,7 +40,7 @@ Standards는 소스 저장소에 유지하며 전체 `All` 문서에 개발자 �
 
 규칙 변경은 작고 명확하게 작성하고 규칙, 범위, 필요한 예와 예외를 설명합니다. 과거 한 파일의 우연한 작성 방식을 전역 규칙으로 승격하지 않습니다.
 
-- 먼저 `zh-CN` 정본을 수정하고 같은 변경에서 나머지 다섯 언어를 동기화합니다. 요구 수준, 범위, 예외 및 잠정 상태를 동일하게 유지합니다.
+- 먼저 `zh-CN` 정본을 수정하고 같은 변경에서 다른 등록 언어의 번역을 동기화합니다. 요구 수준, 범위, 예외 및 잠정 상태를 동일하게 유지합니다.
 - 이곳의 해당 언어에서 본문을 관리합니다. 규칙 변경 시 예를 검토하며 기존 코드에서 새 규칙을 추론하지 않습니다.
-- 규약은 `Resources/Docs/Standards/<locale>`에서 관리합니다. `zh-CN`이 규칙을 정의하고 나머지 다섯 언어는 동등하게 유지합니다. 변경 후 `python Resources/Tools/Packaging/veroscript_docs.py check`와 `check-collection`을 실행합니다. 규약 원본은 개발자 자료로 `All`에만 포함하며 `User` 또는 기능 배포물에는 포함하지 않습니다.
+- 규약은 `Resources/Docs/Standards/<locale>`에서 관리합니다. `zh-CN`이 규칙을 정의하고 등록된 언어의 번역은 동등하게 유지합니다. 변경 후 `python Resources/Tools/Packaging/veroscript_docs.py check`와 `check-collection`을 실행합니다. 규약 원본은 개발자 자료로 `All`에만 포함하며 `User` 또는 기능 배포물에는 포함하지 않습니다.
 - 코드, API, 프로토콜 필드, 명령 및 두 줄 SPDX 머리 문구는 번역하지 않습니다. 코드 예의 주석도 영어를 유지합니다.

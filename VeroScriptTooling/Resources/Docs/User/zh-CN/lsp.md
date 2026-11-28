@@ -262,6 +262,12 @@ JSON-RPC `-32601`；当方法要求特定文档或位置而参数格式错误时
 
 当 `capabilities.experimental.veroscriptModuleEnvironment` 声明 `moduleSourceMethod` 时，支持此能力的客户端可以通过该方法（`veroscript/moduleSource`），以只读方式打开返回的 `veroscript-module:` 位置。这些内容是源码快照，不是可编辑的工作区文件。服务器重启或编译指纹改变后，应从所属源码重新跳转；模块不存在或无权访问时返回 `null`。普通磁盘源码仍使用文件 URI。
 
+<a id="rename-line-endings"></a>
+
+## 重命名的换行要求
+
+`textDocument/prepareRename` 和 `textDocument/rename` 均拒绝独立的 CR。受重命名影响的文档含独立 CR 时，服务端不会返回任何编辑。将相关文档的换行符转换为 LF 或 CRLF 后重试。
+
 <!-- docs-navigation -->
 
 ---

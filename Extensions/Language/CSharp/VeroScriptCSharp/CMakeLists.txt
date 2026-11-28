@@ -45,8 +45,11 @@ endif()
 message(STATUS
 	"VeroScriptCSharp: using .NET SDK ${_VeroScriptCSharp_sdk_version} via ${_VeroScriptCSharp_dotnet}")
 
-set(VS_VEROSCRIPT_CSHARP_VERSION "0.1.1" CACHE STRING
-	"Version assigned to the VeroScript C# assembly and NuGet package")
+if(NOT DEFINED VS_VEROSCRIPT_CSHARP_VERSION)
+	vs_read_product_version(CSharp _VeroScriptCSharp_product_version)
+	set(VS_VEROSCRIPT_CSHARP_VERSION "${_VeroScriptCSharp_product_version}" CACHE STRING
+		"Version assigned to the VeroScript C# assembly and NuGet package")
+endif()
 if(NOT VS_VEROSCRIPT_CSHARP_VERSION MATCHES
 		"^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$")
 	message(FATAL_ERROR
@@ -148,6 +151,7 @@ if(BUILD_TESTING)
 				--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharp.Tests.csproj"
 				--configuration "${_VeroScriptCSharp_configuration}"
 				--framework "${_VeroScriptCSharp_test_tfm}"
+				-p:Version="${VS_VEROSCRIPT_CSHARP_VERSION}"
 				${_VeroScriptCSharp_run_arch_args} -- --memory-unsupported)
 		set_tests_properties("VeroScriptCSharpLegacyMemoryTests-${_VeroScriptCSharp_test_tfm}" PROPERTIES
 			ENVIRONMENT "VEROSCRIPT_INTEROP_LIBRARY=$<TARGET_FILE:VeroScriptCSharpLegacyMemoryRuntime>"
@@ -158,6 +162,7 @@ if(BUILD_TESTING)
 				--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharp.Tests.csproj"
 				--configuration "${_VeroScriptCSharp_configuration}"
 				--framework "${_VeroScriptCSharp_test_tfm}"
+				-p:Version="${VS_VEROSCRIPT_CSHARP_VERSION}"
 				${_VeroScriptCSharp_run_arch_args})
 		set_tests_properties("VeroScriptCSharpTests-${_VeroScriptCSharp_test_tfm}" PROPERTIES
 			ENVIRONMENT
@@ -172,6 +177,7 @@ if(BUILD_TESTING)
 					--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharp.Tests.csproj"
 					--configuration "${_VeroScriptCSharp_configuration}"
 					--framework "${_VeroScriptCSharp_test_tfm}"
+					-p:Version="${VS_VEROSCRIPT_CSHARP_VERSION}"
 					${_VeroScriptCSharp_run_arch_args} -- --vm-backend-contracts)
 			set_tests_properties("VeroScriptCSharpVmBackendTests-${_VeroScriptCSharp_test_tfm}" PROPERTIES
 				ENVIRONMENT "VEROSCRIPT_INTEROP_LIBRARY=$<TARGET_FILE:VeroScriptInterop>;VEROSCRIPT_TEST_VM_BACKEND=$<TARGET_FILE:VeroScriptBytecodeVmBackend>"
@@ -247,13 +253,12 @@ foreach(_VeroScriptCSharp_tfm IN ITEMS net8.0 net9.0)
 		COMPONENT VeroScriptCSharp
 		OPTIONAL)
 endforeach()
-install(DIRECTORY "${CMAKE_BINARY_DIR}/nuget/"
+install(FILES
+	"${CMAKE_BINARY_DIR}/nuget/VeroScript.CSharp.${VS_VEROSCRIPT_CSHARP_VERSION}.nupkg"
+	"${CMAKE_BINARY_DIR}/nuget/VeroScript.CSharp.${VS_VEROSCRIPT_CSHARP_VERSION}.snupkg"
 	DESTINATION "${CMAKE_INSTALL_DATADIR}/VeroScript/nuget"
 	COMPONENT VeroScriptCSharp
-	OPTIONAL
-	FILES_MATCHING
-		PATTERN "VeroScript.CSharp.*.nupkg"
-		PATTERN "VeroScript.CSharp.*.snupkg")
+	OPTIONAL)
 
 if(BUILD_TESTING AND TARGET VeroScriptAsmJitBackend)
 	set_property(TEST VeroScriptCSharpTests-net8.0 VeroScriptCSharpTests-net9.0 VeroScriptCSharpPackageTests APPEND PROPERTY ENVIRONMENT

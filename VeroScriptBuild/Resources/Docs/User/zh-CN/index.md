@@ -52,6 +52,16 @@ Windows Runtime 清单会保留已暂存的 MSVC 运行库及授权说明；携�
 
 嵌入宿主执行 `script` 构建步骤时，需通过 `FServices::Compile.ScriptCompileExtensions.VmBackendFactory` 或 `VmBackendPath` 显式提供 VM，两者互斥；缺失时报告 `script-vm`。桌面 `veroscript build` 自动使用该产品装配的 VM，保留步骤的权限、指令、期限、取消和内存限制。VM 路径与输入摘要参与缓存校验；使用自定义工厂时，应提供稳定的 `FServices::Identity`，否则脚本步骤不复用缓存。
 
+<a id="embedding-build-service"></a>
+
+## 嵌入构建服务
+
+使用 `FBuildRequest::SourceScanExcludedDirectories` 在递归扫描中跳过指定的目录末级名称。`AdditionalSourceExtensions` 添加单段扩展名，开头的点可省略。匹配遵循宿主文件系统的路径身份规则。显式入口及实际依赖仍参与构建校验。
+
+计划只包含一个编译型应用、直接指定源码入口，且目标与文件没有签名或加密配置时，可以调用 `FBuilder::InspectApplication` 检查声明。调用成功后查看 `Route`。`Declarations` 返回声明信息，跳过普通函数体的校验，也不发布构建产物。`StandardBuild` 执行常规构建，可能发布输出。对于 `Declarations` 路径，保留 `PlanIdentity` 和存在时的 `Declarations.InputSnapshot`。`CanReuseApplicationInspection` 检查计划是否匹配，以及输入和导入解析是否仍然有效。存在源码覆盖或无法证明输入稳定的动态提供者时，可以执行检查，但不能复用结果。
+
+通过 `FServices::WriteModulePackage` 提供包写入器。仅向给定的暂存 `OutputPath` 写入标准 Core 库或应用映像。使用传入的 `Options`，并在读取其他输入前把绝对路径传给 `TrackInput`。在 `Owners` 中保留回调状态。Build 校验映像，并在发布前通过传入的 Application 服务准备暂存应用。若要复用确定性写入器的构建回执，启用 `bModulePackageWriterDeterministic`，并设置涵盖写入器和提供者配置的稳定 `Identity`。
+
 <!-- docs-navigation -->
 
 ---

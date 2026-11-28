@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+import org.gradle.jvm.tasks.Jar
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
@@ -59,8 +60,13 @@ intellijPlatform {
 	}
 	pluginVerification { ides { current() } }
 }
-tasks.buildPlugin { archiveBaseName.set("VeroScriptJetBrains") }
+val distributionName = "VeroScriptJetBrains"
+// Keep the release layout when the GUI build includes this project as :veroscript.
+tasks.named<Jar>("composedJar") { archiveBaseName.set(distributionName) }
+tasks.named<Jar>("jarSearchableOptions") { archiveBaseName.set(distributionName) }
+tasks.buildPlugin { archiveBaseName.set(distributionName) }
 tasks.test {
+	inputs.property("veroScriptTestEvidenceDirectory", providers.environmentVariable("VEROSCRIPT_TEST_EVIDENCE_DIR").orElse(""))
 	inputs.property("veroScriptTestRuntime", providers.environmentVariable("VEROSCRIPT_TEST_RUNTIME").orElse(""))
 	inputs.property("veroScriptTestJitBackend", providers.environmentVariable("VEROSCRIPT_TEST_JIT_BACKEND").orElse(""))
 	for (variable in listOf("VEROSCRIPT_TEST_RUNTIME", "VEROSCRIPT_TEST_JIT_BACKEND")) {

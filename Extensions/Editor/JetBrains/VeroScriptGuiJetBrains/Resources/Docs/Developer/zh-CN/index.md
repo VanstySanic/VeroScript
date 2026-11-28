@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。通过
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安装 SDK。显式根任务路径避免误选所有子项目
-测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.1.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
+测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.2.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
 
 基础插件尚未发布时，单独执行 `:verifyPlugin` 无法从 Marketplace 解析这项依赖。
 应使用官方 Plugin Verifier CLI 同时校验两个 ZIP：在 `plugins.txt` 中逐行写入两者的绝对路径，
@@ -75,7 +75,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 ```
 
 测试覆盖词法器重启/不完整输入、目录继承与样式限制、可迁移路径、帧数与入口校验、CLI
-选项顺序与参数分隔、资源/覆盖检查、持久化、注册和六语言资源。SDK 夹具不能替代 Rider
+选项顺序与参数分隔、资源/覆盖检查、持久化、注册和各登记语言的资源。SDK 夹具不能替代 Rider
 实机验收。需用 GUI Runtime 实测 ML、VS、产物的 Check/Compile/Preview、迁移、提供者、
 空格及非 ASCII 路径、停止/取消和诊断导航；每个目标系统单独验证。检查内联着色、补全首项、
 引号/标签、`src` 导航，以及两插件同时安装时普通 `.vs` 的行为。
@@ -88,7 +88,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 Rider 交互界面、真实窗口的 Preview/Stop、迁移、其他操作系统和真实宿主集成仍需单独验收。
 上述结果仅覆盖已测试环境，不代表这些剩余场景已经通过。
 
-六语言界面、User 和 Developer 文档应同步维护；模块清单已注册到共享文档目录。
+各登记语言的界面、User 和 Developer 文档应同步维护；模块清单已注册到共享文档目录。
 修改文档后应执行文档出版校验。
 
 [用户指南](../../User/zh-CN/index.md) ·

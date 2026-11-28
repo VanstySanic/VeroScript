@@ -144,6 +144,12 @@ import 정리는 현재 전처리와 버퍼로 확인한 연속 블록의 완전
 
 `FDebugLoadOptions::VmBackendFactory` / `VmBackendPath`가 로드 경로로 전달되도록 유지하세요. `FDapLaunchArgs`와 stdio/TCP 옵션은 호스트의 선택을 전달합니다. DAP 요청으로 네이티브 팩터리를 보낼 수는 없습니다. 팩터리와 경로는 배타적입니다. 디버깅은 VM에서 실행하며 `backend` 필드 자체가 VM을 로드하지 않습니다. 실행이 확정되면 선택은 변경할 수 없으며 유지된 도메인과 호환되어야 합니다. 컴파일 확장은 `ScriptCompileExtensions`에 별도 선택을 지정할 수 있으며, 지정하지 않으면 디버그 로드의 선택을 상속합니다.
 
+<a id="prepared-host-protocol"></a>
+
+## 호스트가 준비한 프로그램 디버깅
+
+제한된 엔드포인트는 `FDapStdioRunOptions::Host.Mode`를 `PreparedLaunch` 또는 `PreparedProgramAttach`로 설정합니다. 옵션과 도메인 `Info()`에 `ownerId`와 `programId`를 고정합니다. 클라이언트 소스, 경로 및 실행 설정 변경은 거부합니다. 호스트의 `EDapEventKind::Coroutine`을 `veroscriptCoroutine`으로 전달합니다. ID를 유지하고 실행 구간을 개별 처리합니다. 일시 중단된 코루틴에는 DAP 정지 프레임이 없으며 종료 이벤트가 도메인 연결을 해제하지 않습니다.
+
 <!-- docs-navigation -->
 
 ---

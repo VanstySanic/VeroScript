@@ -76,7 +76,10 @@ internal sealed class EmbeddedInstallerBundle : IDisposable
 		}
 		catch
 		{
-			foreach (var part in parts) part.Dispose();
+			foreach (var part in parts)
+			{
+				part.Dispose();
+			}
 			throw;
 		}
 	}

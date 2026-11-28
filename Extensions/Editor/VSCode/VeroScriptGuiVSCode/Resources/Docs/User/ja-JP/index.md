@@ -4,7 +4,7 @@
 
 ウィジェット、プロパティ、`bind:`／`on:`、列挙値、パスの補完、ホバー、アウトライン、折りたたみ、対応タグ強調、6／8 桁の16進カラー編集を提供します。名前と Mark 別名は大文字小文字を区別し、`bind:`／`on:` に `xmlns` は不要です。VSWCSS はネイティブ GUI の対応範囲です。構造診断は情報レベルで、最終判断はネイティブコンパイラが行います。埋め込みスクリプトは着色のみで、GUI LSP や式の意味解析はありません。
 
-組み込みヒントは ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem、Dialog と、その継承プロパティ・イベントに対応します。SelectionColor / selection-color はマークアップの色編集に対応し、Popup Placement は below、right、center を候補にします。実行時は同じソースで再ビルドした GUI プロバイダーとスクリプトライブラリを使用し、更新後のネイティブ構造に以前の 0.1.1 バイナリを混在させないでください。 [GUI フレームワーク](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/ja-JP/Reference/Framework.md).
+組み込みヒントは ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem、Dialog と、その継承プロパティ・イベントに対応します。SelectionColor / selection-color はマークアップの色編集に対応し、Popup Placement は below、right、center を候補にします。実行時は、互換性のあるビルドの GUI プロバイダー、スクリプトライブラリ、ネイティブコンポーネントを使用してください。[GUI フレームワーク](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/ja-JP/Reference/Framework.md)。
 
 **VeroScript GUI** のチェック、コンパイル、プレビュー、エントリ選択、出力表示コマンドを使用します。プレビューはネイティブアプリを起動します。`veroscript.runtimePath` に GUI／GUI スクリプト対応の Runtime を指定し、必要なネイティブプロバイダーを用意してください。編集だけではネイティブプロセスを起動しません。
 

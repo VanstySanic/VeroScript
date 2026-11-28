@@ -14,7 +14,7 @@ REPO = TOOLS.parents[2]
 sys.path.insert(0, str(TOOLS))
 from veroscript_mobile_release import (load_tool, mobile_native_versions, optional_artifact_names,
 	portable_member, source_native_version, validate_csharp_symbol_entries, validate_zip_members)
-from veroscript_products import ALL_BUSINESSES, RELEASE_TARGETS, target_businesses
+from veroscript_products import ALL_BUSINESSES, DESKTOP_BUSINESSES, RELEASE_TARGETS, target_businesses
 from veroscript_release_plan import release_plan
 
 
@@ -94,7 +94,7 @@ class StaticMobileContracts(unittest.TestCase):
 		for target in ('', 'android-arm64', 'ios-x64', 'unknown'):
 			with self.subTest(target=target), self.assertRaises(ValueError):
 				target_businesses(target)
-		self.assertEqual(len(target_businesses('win-x64')), 31)
+		self.assertEqual(target_businesses('win-x64'), DESKTOP_BUSINESSES)
 		self.assertEqual(target_businesses('ios'), ('iOS', 'CoreSDK', 'Cpp', 'Interop', 'Vm', 'CSharp', 'Python'))
 
 	def test_native_versions_are_preserved_per_business_and_legacy_defaults_work(self):
@@ -112,7 +112,8 @@ class StaticMobileContracts(unittest.TestCase):
 		self.assertEqual(plan['businessVersions'], {'Android': '0.1.1'})
 		indices = sorted(plan['directories']['Release']['indexes'])
 		self.assertEqual(indices, ['android.json'])
-		self.assertEqual(source_native_version(REPO), '0.1.1')
+		from veroscript_business_release import load_versions
+		self.assertEqual(source_native_version(REPO), load_versions(REPO)['nativeVersion'])
 
 
 if __name__ == '__main__':

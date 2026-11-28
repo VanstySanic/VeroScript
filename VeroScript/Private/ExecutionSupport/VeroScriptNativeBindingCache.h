@@ -12,15 +12,19 @@ namespace VeroScript::NativeBindingCache
 	// Cache metadata only; opaque host resources remain owned by their catalog's
 	// callback leases. Oversized tables still execute without Session retention.
 	inline constexpr std::size_t MaxRetainedBytes = 4u * 1024u * 1024u;
+	inline constexpr std::size_t MaxVersionedRetainedBytes = 32u * 1024u * 1024u;
 
 	class FBudget
 	{
 	public:
+		explicit FBudget(std::size_t Limit = MaxRetainedBytes) noexcept : MaxBytes(Limit)
+		{
+		}
 		void Add(std::size_t Count, std::size_t Width = 1u) noexcept
 		{
-			if (Bytes > MaxRetainedBytes || Count > (MaxRetainedBytes - Bytes) / Width)
+			if (Bytes > MaxBytes || Count > (MaxBytes - Bytes) / Width)
 			{
-				Bytes = MaxRetainedBytes + 1u;
+				Bytes = MaxBytes + 1u;
 				return;
 			}
 			Bytes += Count * Width;
@@ -33,16 +37,16 @@ namespace VeroScript::NativeBindingCache
 			Storage(Values);
 			for (const auto& Value : Values)
 			{
-				if (Bytes > MaxRetainedBytes) return;
+				if (Bytes > MaxBytes) return;
 				String(Value);
 			}
 		}
 		void Type(const FNativeTypeDesc& Value, unsigned Depth = 0) noexcept
 		{
-			if (Bytes > MaxRetainedBytes) return;
+			if (Bytes > MaxBytes) return;
 			if (Depth > 64u)
 			{
-				Bytes = MaxRetainedBytes + 1u;
+				Bytes = MaxBytes + 1u;
 				return;
 			}
 			String(Value.HostTypeName);
@@ -52,7 +56,7 @@ namespace VeroScript::NativeBindingCache
 			Storage(Value.TypeArguments);
 			for (const auto& Argument : Value.TypeArguments)
 			{
-				if (Bytes > MaxRetainedBytes) return;
+				if (Bytes > MaxBytes) return;
 				Type(Argument, Depth + 1u);
 			}
 		}
@@ -61,7 +65,7 @@ namespace VeroScript::NativeBindingCache
 			Storage(Values);
 			for (const auto& Value : Values)
 			{
-				if (Bytes > MaxRetainedBytes) return;
+				if (Bytes > MaxBytes) return;
 				for (const auto *Text : {&Value.Origin.ProviderId, &Value.Origin.ModulePath, &Value.Name,
 						 &Value.HostTypeName, &Value.ReturnHostTypeName, &Value.ReturnElementTypeName,
 						 &Value.ReturnKeyTypeName, &Value.ReturnValueTypeName, &Value.RuntimeReturnTypeName,
@@ -90,13 +94,25 @@ namespace VeroScript::NativeBindingCache
 			Storage(Values);
 			for (const auto& Value : Values)
 			{
-				if (Bytes > MaxRetainedBytes) return;
+				if (Bytes > MaxBytes) return;
 				String(Value.Name);
 				String(Value.Signature);
 				String(Value.ProviderId);
 			}
 		}
+		template <typename TTable, typename TKey>
+		void HashIndex(const TTable& Table, TKey GetKey) noexcept
+		{
+			Add(Table.bucket_count(), sizeof(void*));
+			Add(Table.size(), sizeof(typename TTable::value_type) + 2u * sizeof(void*));
+			for (const auto& Entry : Table)
+			{
+				if (Bytes > MaxBytes) return;
+				String(GetKey(Entry));
+			}
+		}
 		std::size_t Bytes = 0;
+		const std::size_t MaxBytes;
 	};
 
 	inline std::size_t RetainedBytes(const std::vector<FNativeFunction>& Standard,

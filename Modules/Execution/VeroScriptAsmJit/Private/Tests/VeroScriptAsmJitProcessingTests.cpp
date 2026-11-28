@@ -220,6 +220,11 @@ namespace
 		const auto* Name = std::get_if<std::string>(&Result);
 		Expect(Name && *Name == "@Old", "descriptor keeps its source snapshot across JIT generations");
 		Expect(Vm.GetJitStats().Dispatches > 0, "retained descriptor query entered backend");
+		VeroScriptVm Foreign(Output);
+		VeroScript::Test::Configure(Foreign);
+		Foreign.SetProgramGeneration(2);
+		Expect(!Foreign.ExecuteFreeFunction(*Current.Module, "read", {Retained}, nullptr),
+			"retained descriptor from a different VM owner is rejected");
 	}
 }
 

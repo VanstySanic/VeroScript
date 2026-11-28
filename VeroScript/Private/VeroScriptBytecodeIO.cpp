@@ -1192,7 +1192,8 @@ namespace VeroScript
 		    const std::uint16_t LocalCount,
 		    const std::string& Context,
 		    std::string& OutError,
-		    std::vector<std::uint8_t>* const OutInstructionBoundaries = nullptr)
+		    std::vector<std::uint8_t>* const OutInstructionBoundaries = nullptr,
+		    const bool bAllowSuspension = false)
 		{
 			if (Code.size() > static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max()))
 			{
@@ -1203,7 +1204,7 @@ namespace VeroScript
 			for (std::size_t Ip = 0; Ip < Code.size();)
 			{
 				InstructionBoundary[Ip] = 1;
-				if (Code[Ip] > static_cast<std::uint8_t>(EOpcode::GetIndexPathRef))
+				if (Code[Ip] > static_cast<std::uint8_t>(EOpcode::SuspendAwait))
 				{
 					OutError = Context + ": invalid opcode at byte " + std::to_string(Ip);
 					return false;
@@ -1430,6 +1431,29 @@ namespace VeroScript
 								OutError = Context + ": try_cast requires matching builtin optional<T> metadata at byte " + std::to_string(Ip);
 								return false;
 							}
+						}
+						break;
+					}
+				case EOpcode::SuspendYield:
+					{
+						if (!bAllowSuspension || Code[Ip + 1] > 1)
+						{
+							OutError = Context + ": invalid coroutine yield";
+							return false;
+						}
+						break;
+					}
+				case EOpcode::SuspendAwait:
+					{
+						if (OperandU16() >= Module.StringPool.size())
+						{
+							return FailIndex("string", Ip);
+						}
+						const auto& Type = Module.StringPool[OperandU16()];
+						if (!bAllowSuspension || !NativeChannelElementTypeIsValid(Type))
+						{
+							OutError = Context + ": invalid coroutine await";
+							return false;
 						}
 						break;
 					}
@@ -2118,7 +2142,7 @@ namespace VeroScript
 			        Function.LocalCount,
 			        "function " + Function.Name,
 			        OutError,
-			        &InstructionBoundaries))
+			        &InstructionBoundaries, !Function.bConstexpr))
 			{
 				return false;
 			}

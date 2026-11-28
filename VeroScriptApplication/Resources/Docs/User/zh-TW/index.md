@@ -12,7 +12,7 @@ C++ 使用 `VeroScriptSession::LoadApplication`，或 `CreateApplicationServices
 
 可選 libsodium 提供 XChaCha20-Poly1305 IETF 與 Ed25519；外層 ZIP 保持可讀。信任金鑰與獨立簽章門檻由消費端指定，失敗不退回明文。目錄與單檔程式使用內容簽章，平台程式碼簽章另行處理；金鑰不得放入發行物。原生委託至多一次並轉送參數、輸出和退出碼。
 
-`VeroScriptSession::ReloadApplication` 同時暫存程式碼與環境，失敗回復。遵循 Session 所屬執行緒及資源生命週期；取消無法強制中斷阻塞的宿主回呼。SDK 以 `find_package(VeroScriptApplication 0.1.1 EXACT CONFIG REQUIRED)` 接入。
+`VeroScriptSession::ReloadApplication` 同時暫存程式碼與環境，失敗回復。遵循 Session 所屬執行緒及資源生命週期；取消無法強制中斷阻塞的宿主回呼。SDK 以 `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)` 接入。
 
 重新組裝已簽章應用時，必須明確指定新產物的簽章政策。
 
@@ -38,6 +38,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 ```
 
 應用程式內容與快取路徑須使用真實檔案系統項目。macOS 僅允許 root 所有、分別解析到 `/private/tmp`、`/private/var`、`/private/etc` 的系統別名 `/tmp`、`/var`、`/etc`。其他符號連結與特殊項目仍會被拒絕；這不允許應用程式內容或快取內部出現連結。
+
+應用描述元中的 `requirements.coreVersion` 為數字組成的 `major.minor.patch` 字串。Schema 檢查格式，應用載入器另要求該值與所用的 Core 完全一致。應為目標 Core 重建應用，避免直接修改現有封存檔的版本欄位。
 
 <!-- docs-navigation -->
 

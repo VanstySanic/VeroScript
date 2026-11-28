@@ -22,6 +22,8 @@ L’éligibilité du cache Session, l’exécution gouvernée, les limites et la
 
 La négociation POD `veroscript_jit_query` vérifie API, empreinte des en-têtes, compilateur/STL, mode C++, runtime et plateforme avant de créer la fabrique C++. Conservez la bibliothèque pendant la vie des fabriques, workers et artefacts. Testez Core seul, contrats injectés, bibliothèques incompatibles, sélection explicite, fallback sans rejeu, récupération des ressources et invalidation du cache Session. Utilisez `package-veroscript-jit.py` ; les versions indépendantes ne dispensent pas de l’ABI correspondante. iOS appareil et simulateur interdisent chargement dynamique et émission native ; les backends portables statiques exigent une validation distincte.
 
+La compilation Gradle de l’AAR Android lit `businesses.Jit` dans [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json). `-PveroscriptAsmJitVersion=<version>` sélectionne explicitement la version du produit AsmJit.
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/fr-FR/jit-and-concurrency.md)
 
 ## Quotas de rétention en octets

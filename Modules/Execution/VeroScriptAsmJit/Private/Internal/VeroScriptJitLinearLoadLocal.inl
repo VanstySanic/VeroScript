@@ -3981,6 +3981,7 @@
 							}
 							FValue FastReturn;
 							bool bHandled = false;
+							const FNativeCallSiteScope Site(*Vm, static_cast<std::uint32_t>(CallIp) + 1u);
 							if (!Vm->JitTryInvokeBoundMethodI32OnLocal(Slot, BoundFunctionIndex, BoundArgument, FastReturn, bHandled))
 							{
 								return FailVm();

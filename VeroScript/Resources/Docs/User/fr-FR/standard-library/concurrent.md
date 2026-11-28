@@ -152,6 +152,14 @@ Limite de l’AOT autonome : task<T>, task_group, when_all et mutex/semaphore/sy
 
 À la fin de la VM Core propriétaire, les attentes sur les canaux Core des workers possédés sont interrompues avant leur jonction. La fermeture existante des canaux transmis directement reste applicable ; la notification ne ferme pas les autres canaux. L’annulation explicite reste coopérative, les workers détachés restent indépendants et les callbacks hôtes bloquants nécessitent la coopération de l’hôte.
 
+<a id="host-driven-coroutines"></a>
+
+## Suspendre une coroutine pilotée par l’hôte
+
+Dans une Session C++ avec coroutines activées, `yield;` suspend l’appel sans valeur et `yield expression;` le suspend avec la valeur calculée. `await taskExpression` évalue une seule fois un `task<T>` de `concurrent.vs`. Si la tâche est encore en cours, le contrôle revient à l’hôte. Après reprise, `await` fournit le résultat. La méthode `task.await()` attend de manière synchrone. Utilisez un hôte capable de reprendre l’exécution. Les initialiseurs globaux, de champ et de variables locales statiques, les constructeurs, destructeurs, blocs `finally` et fonctions `constexpr` ne peuvent pas suspendre l’exécution.
+
+[Configuration de la Session C++](../../../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/embedding.md#host-driven-coroutines)
+
 <!-- docs-navigation -->
 
 ---

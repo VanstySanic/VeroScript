@@ -43,6 +43,53 @@ namespace VeroScript::Tooling
 		using Detail::ParseJson;
 		using Detail::ToJsonString;
 
+		const char* HostModeName(const EDapHostMode Mode)
+		{
+			switch (Mode)
+			{
+			case EDapHostMode::ClientProgram: return "clientProgram";
+			case EDapHostMode::LiveOnly: return "liveOnly";
+			case EDapHostMode::PreparedLaunch: return "preparedLaunch";
+			case EDapHostMode::PreparedProgramAttach: return "preparedProgramAttach";
+			default:
+				{
+					break;
+				}
+			}
+			return "unknown";
+		}
+
+		bool IsNonemptyString(const FJson* Field)
+		{
+			const auto* Value = Field ? std::get_if<std::string>(&Field->Value) : nullptr;
+			return Value && !Value->empty();
+		}
+
+		// Only target IDs and client presentation/transport metadata flow through
+		// protected selection. New compile settings cannot become overrides.
+		std::string HostTargetArgumentError(const FJson::FObject& Args)
+		{
+			for (const auto& [Key, Value] : Args)
+			{
+				if (Key == "noDebug")
+				{
+					const bool* Disabled = std::get_if<bool>(&Value.Value);
+					if (!Disabled || *Disabled) return "host debug targets require debugging to be enabled";
+					continue;
+				}
+				if (Key == "attachMode" || Key == "launchMode" || Key == "domainId"
+					|| Key == "ownerId" || Key == "programId" || Key == "name"
+					|| Key == "type" || Key == "request" || Key == "host" || Key == "port"
+					|| Key == "presentation" || Key == "internalConsoleOptions"
+					|| Key.rfind("__", 0) == 0)
+				{
+					continue;
+				}
+				return "host debug targets do not accept client configuration: " + Key;
+			}
+			return {};
+		}
+
 		const char* StopReasonName(const EDapStopReason Reason)
 		{
 			switch (Reason)
@@ -97,6 +144,7 @@ namespace VeroScript::Tooling
 				, Out(Out)
 				, Options(std::move(Options))
 				, LiveDomain(LiveDomain)
+				, Adapter(this->Options.Host)
 			{
 				Adapter.SetEventHandler(
 					[this](const FDapEvent& Event)
@@ -112,29 +160,44 @@ namespace VeroScript::Tooling
 					return StopRequested && StopRequested->load();
 				};
 				int ExitCode = VeroScriptDapStdio::ExitOk;
-				while (!bExit.load() && !Stopping())
+				try
 				{
-					std::optional<std::string> Body = ReadMessage();
-					if (Stopping())
+					while (!bExit.load() && !Stopping())
 					{
-						break;
+						std::optional<std::string> Body = ReadMessage();
+						if (Stopping())
+						{
+							break;
+						}
+						if (!Body)
+						{
+							bCancelExecutionOnShutdown = true;
+							ExitCode = bFramingError
+								? VeroScriptDapStdio::ExitError
+								: (bTerminateHost
+									? VeroScriptDapStdio::ExitTerminateHost
+									: VeroScriptDapStdio::ExitOk);
+							break;
+						}
+						if (!DispatchMessage(*Body, /*bFromStopPump=*/false))
+						{
+							bCancelExecutionOnShutdown = true;
+							ExitCode = VeroScriptDapStdio::ExitError;
+							break;
+						}
 					}
-					if (!Body)
-					{
-						bCancelExecutionOnShutdown = true;
-						ExitCode = bFramingError
-							? VeroScriptDapStdio::ExitError
-							: (bTerminateHost
-								? VeroScriptDapStdio::ExitTerminateHost
-								: VeroScriptDapStdio::ExitOk);
-						break;
-					}
-					if (!DispatchMessage(*Body, /*bFromStopPump=*/false))
-					{
-						bCancelExecutionOnShutdown = true;
-						ExitCode = VeroScriptDapStdio::ExitError;
-						break;
-					}
+				}
+				catch (const std::exception& Error)
+				{
+					std::fprintf(stderr, "veroscript-dap: input failed: %s\n", Error.what());
+					bCancelExecutionOnShutdown = true;
+					ExitCode = VeroScriptDapStdio::ExitError;
+				}
+				catch (...)
+				{
+					std::fputs("veroscript-dap: input failed with an unknown exception\n", stderr);
+					bCancelExecutionOnShutdown = true;
+					ExitCode = VeroScriptDapStdio::ExitError;
 				}
 				bCancelExecutionOnShutdown |= Stopping();
 				StopExecutionThread(StopRequested);
@@ -178,18 +241,11 @@ namespace VeroScript::Tooling
 				return bClientColumnsStartAt1 ? Internal : (Internal > 0 ? Internal - 1 : 0);
 			}
 
-			void WriteFramed(const std::string& Body)
-			{
-				Out << "Content-Length: " << Body.size() << "\r\n\r\n"
-					<< Body;
-				Out.flush();
-			}
-
 			void WriteJsonMessage(FJson::FObject Message)
 			{
 				const std::lock_guard<std::mutex> Lock(OutputMutex);
 				Message["seq"] = FJson::Number(static_cast<double>(NextSeq++));
-				WriteFramed(ToJsonString(FJson::Object(std::move(Message))));
+				Internal::WriteContentLengthMessage(Out, ToJsonString(FJson::Object(std::move(Message))));
 			}
 
 			void WriteEvent(const std::string& EventName, FJson Body = FJson::Object())
@@ -326,6 +382,73 @@ namespace VeroScript::Tooling
 						WriteEvent("breakpoint", FJson::Object({{"reason", FJson::String("changed")}, {"breakpoint", FJson::Object(std::move(Breakpoint))}}));
 						break;
 					}
+				case EDapEventKind::Coroutine:
+					{
+						const auto& Coroutine = Event.Coroutine;
+						const char* State = nullptr;
+						switch (Coroutine.State)
+						{
+						case EDapCoroutineState::Started:
+							{
+								State = "started";
+								break;
+							}
+						case EDapCoroutineState::Resumed:
+							{
+								State = "resumed";
+								break;
+							}
+						case EDapCoroutineState::Yielded:
+							{
+								State = "yielded";
+								break;
+							}
+						case EDapCoroutineState::Waiting:
+							{
+								State = "waiting";
+								break;
+							}
+						case EDapCoroutineState::Cancelled:
+							{
+								State = "cancelled";
+								break;
+							}
+						case EDapCoroutineState::Completed:
+							{
+								State = "completed";
+								break;
+							}
+						case EDapCoroutineState::Failed:
+							{
+								State = "failed";
+								break;
+							}
+						default:
+							{
+								break;
+							}
+						}
+						if (!State || Coroutine.Id.empty())
+						{
+							break;
+						}
+						FJson::FObject Body{{"id", FJson::String(Coroutine.Id)},
+						    {"state", FJson::String(State)}, {"threadId", FJson::Number(Event.ThreadId)}};
+						if (!Coroutine.Path.empty())
+						{
+							Body["source"] = FJson::Object({{"path", FJson::String(Coroutine.Path)}});
+							if (Coroutine.Line != 0)
+							{
+								Body["line"] = FJson::Number(ClientLine(Coroutine.Line));
+								if (Coroutine.Column != 0)
+								{
+									Body["column"] = FJson::Number(ClientColumn(Coroutine.Column));
+								}
+							}
+						}
+						WriteEvent("veroscriptCoroutine", FJson::Object(std::move(Body)));
+						break;
+					}
 				default:
 					{
 						break;
@@ -439,7 +562,7 @@ namespace VeroScript::Tooling
 				}
 			}
 
-			bool DispatchMessage(const std::string& Body, const bool bFromStopPump)
+			bool DispatchMessage(const std::string& Body, const bool bFromStopPump) try
 			{
 				FJson Root;
 				try
@@ -499,6 +622,11 @@ namespace VeroScript::Tooling
 
 				if (Command == "initialize")
 				{
+					if (bProtocolInitialized)
+					{
+						WriteResponse(RequestSeq, Command, false, FJson::Object(), "DAP session is already initialized.");
+						return true;
+					}
 					bClientLinesStartAt1 = Args.GetBool("linesStartAt1", true);
 					bClientColumnsStartAt1 = Args.GetBool("columnsStartAt1", true);
 					const std::string RequestedLocale = Args.GetString("locale");
@@ -525,16 +653,28 @@ namespace VeroScript::Tooling
 					Caps["supportsSetVariable"] =
 						FJson::Bool(Result.Capabilities.bSupportsSetVariable);
 					Caps["supportsTerminateRequest"] =
-						FJson::Bool(Result.Capabilities.bSupportsTerminateRequest);
+						FJson::Bool(Options.Host.Mode == EDapHostMode::ClientProgram
+							? Result.Capabilities.bSupportsTerminateRequest
+							: LiveDomain && LiveDomain->Info().bCanTerminate);
 					// Clients must confirm this before sending attachMode="domain";
 					// an older host may otherwise interpret attach as a program load.
-					Caps["veroscriptSupportsDomainAttach"] = FJson::Bool(LiveDomain != nullptr);
+					Caps["veroscriptHostMode"] = FJson::String(HostModeName(Options.Host.Mode));
+					Caps["veroscriptSupportsDomainAttach"] = FJson::Bool(LiveDomain
+						&& (Options.Host.Mode == EDapHostMode::ClientProgram
+							|| Options.Host.Mode == EDapHostMode::LiveOnly));
+					const bool bHasPreparedTarget = LiveDomain
+						&& !Options.Host.OwnerId.empty() && !Options.Host.ProgramId.empty();
+					Caps["veroscriptSupportsPreparedLaunch"] =
+						FJson::Bool(bHasPreparedTarget && Options.Host.Mode == EDapHostMode::PreparedLaunch);
+					Caps["veroscriptSupportsPreparedProgramAttach"] =
+						FJson::Bool(bHasPreparedTarget && Options.Host.Mode == EDapHostMode::PreparedProgramAttach);
 					// DAP body is capabilities; attach host metadata for multi-platform
 					// diagnostics (mirrors CLI --version platform/jit tags).
 					Caps["name"] = FJson::String("veroscript-dap");
 					Caps["version"] = FJson::String(Result.Version);
 					Caps["platform"] = FJson::String(Result.Platform);
 					Caps["jitCapability"] = FJson::String(Result.JitCapability);
+					bProtocolInitialized = true;
 					WriteResponse(RequestSeq, Command, Result.bSuccess, FJson::Object(std::move(Caps)));
 					WriteEvent("initialized");
 					return true;
@@ -553,11 +693,15 @@ namespace VeroScript::Tooling
 							Locale::TranslateId("dap.already_running"));
 						return true;
 					}
-					if (bAttach && !Adapter.IsLoaded())
+					const auto Reject = [&](std::string Message)
 					{
-						bAttachedSession = true;
-						GeneratedSources.clear();
-						GeneratedSourceBytes = 0;
+						WriteResponse(RequestSeq, Command, false, FJson::Object(), Locale::Translate(Message));
+						return true;
+					};
+					const FJson::FObject* const TargetArguments = Args.ObjectPtr();
+					if (!TargetArguments)
+					{
+						return Reject("debug target arguments must be an object");
 					}
 					const std::string AttachMode = Args.GetString("attachMode");
 					const FJson* AttachModeField = Args.Find("attachMode");
@@ -565,26 +709,46 @@ namespace VeroScript::Tooling
 						|| !std::holds_alternative<std::string>(AttachModeField->Value)
 						|| (AttachMode != "domain" && AttachMode != "program")))
 					{
-						WriteResponse(RequestSeq, Command, false, FJson::Object(),
-							"unsupported attach mode");
-						return true;
+						return Reject("unsupported attach mode");
 					}
+					const bool bDomainAttach = bAttach && AttachMode == "domain";
 					const FJson* DomainIdField = Args.Find("domainId");
-					if (DomainIdField && (!bAttach || AttachMode != "domain"
-						|| !std::holds_alternative<std::string>(DomainIdField->Value)))
+					if (DomainIdField && (!bDomainAttach || !IsNonemptyString(DomainIdField)))
 					{
-						WriteResponse(RequestSeq, Command, false, FJson::Object(),
-							"domainId must be a string used with domain attach");
-						return true;
+						return Reject("domainId must be a string, nonempty and used with domain attach");
 					}
-					if (bAttach && AttachMode == "domain")
+					const FJson* LaunchModeField = Args.Find("launchMode");
+					if (LaunchModeField && (bAttach || Args.GetString("launchMode") != "prepared"))
 					{
-						if (!LiveDomain || !Args.GetString("program").empty()
-							|| !Args.GetString("source").empty())
+						return Reject("unsupported launch mode");
+					}
+					const FJson* ProgramIdField = Args.Find("programId");
+					const bool bPreparedLaunch = !bAttach && LaunchModeField;
+					const bool bPreparedAttach = bAttach && AttachMode == "program"
+						&& (ProgramIdField || Options.Host.Mode == EDapHostMode::PreparedProgramAttach);
+					const bool bPreparedTarget = bPreparedLaunch || bPreparedAttach;
+					const FJson* OwnerIdField = Args.Find("ownerId");
+					if (OwnerIdField && ((!bPreparedTarget && !bDomainAttach) || !IsNonemptyString(OwnerIdField)))
+					{
+						return Reject("ownerId must be a nonempty string used with a host target");
+					}
+					if (ProgramIdField && !bPreparedTarget)
+					{
+						return Reject("programId requires a prepared host operation");
+					}
+					if (bPreparedTarget && (!IsNonemptyString(ProgramIdField) || !IsNonemptyString(OwnerIdField)))
+					{
+						return Reject("a prepared host target requires nonempty ownerId and programId strings");
+					}
+					if (bDomainAttach || bPreparedTarget)
+					{
+						if (!LiveDomain)
 						{
-							WriteResponse(RequestSeq, Command, false, FJson::Object(),
-								"live attach requires a host domain and cannot load a program");
-							return true;
+							return Reject("host debug target requires an available domain bridge");
+						}
+						if (std::string Error = HostTargetArgumentError(*TargetArguments); !Error.empty())
+						{
+							return Reject(std::move(Error));
 						}
 						struct FAttachScope
 						{
@@ -596,16 +760,31 @@ namespace VeroScript::Tooling
 							std::atomic<bool>& InProgress;
 						} AttachScope{bDomainAttachInProgress};
 						bDomainAttachInProgress.store(true);
-						const FDapLaunchResult Result = Adapter.AttachDomain(
-							*LiveDomain, Args.GetString("domainId"));
+						const std::string OwnerId = Args.GetString("ownerId");
+						const std::string ProgramId = Args.GetString("programId");
+						FDapLaunchResult Result;
+						if (bPreparedLaunch)
+						{
+							Result = Adapter.LaunchPrepared(*LiveDomain, OwnerId, ProgramId);
+						}
+						else if (bPreparedAttach)
+						{
+							Result = Adapter.AttachPreparedProgram(*LiveDomain, OwnerId, ProgramId);
+						}
+						else
+						{
+							Result = Adapter.AttachDomain(*LiveDomain, Args.GetString("domainId"), OwnerId);
+						}
 						if (!Result.bSuccess)
 						{
 							WriteResponse(RequestSeq, Command, false, FJson::Object(),
-								Result.Diagnostics.empty() ? "live domain attach failed"
+								Result.Diagnostics.empty() ? Locale::Translate("live domain attach failed")
 									: Result.Diagnostics.front().Message);
 							return true;
 						}
 						bAttachedSession = true;
+						GeneratedSources.clear();
+						GeneratedSourceBytes = 0;
 						const FLiveDebugDomainInfo Info = Adapter.AttachedDomainInfo();
 						FJson::FArray Sources;
 						for (const FLiveDebugSourceVersion& Source : Info.Sources)
@@ -617,6 +796,7 @@ namespace VeroScript::Tooling
 						WriteResponse(RequestSeq, Command, true, FJson::Object({
 							{"veroscriptHostId", FJson::String(Info.HostId)},
 							{"veroscriptDomainId", FJson::String(Info.DomainId)},
+							{"veroscriptProgramId", FJson::String(Info.ProgramId)},
 							{"veroscriptTargetName", FJson::String(Info.Name)},
 							{"veroscriptSourceRevision", FJson::String(Info.SourceRevision)},
 							{"veroscriptBindingRevision", FJson::String(Info.BindingRevision)},
@@ -629,6 +809,14 @@ namespace VeroScript::Tooling
 							{"veroscriptCanSetVariable", FJson::Bool(Info.bCanSetVariable)},
 							{"veroscriptCanTerminate", FJson::Bool(Info.bCanTerminate)}}));
 						return true;
+					}
+					if (Options.Host.Mode != EDapHostMode::ClientProgram)
+					{
+						return Reject("this host endpoint does not allow client-configured programs");
+					}
+					if (Adapter.IsDomainAttached())
+					{
+						return Reject("disconnect the live domain before loading a program");
 					}
 					FDapLaunchArgs LaunchArgs;
 					LaunchArgs.AnnotationProcessing = Options.AnnotationProcessing;
@@ -1655,10 +1843,17 @@ namespace VeroScript::Tooling
 						&& !Adapter.AttachedDomainInfo().bCanTerminate)
 					{
 						WriteResponse(RequestSeq, Command, false, FJson::Object(),
-							"host debug domain does not support termination");
+							Locale::Translate("host debug domain does not support termination"));
 						return true;
 					}
-					bTerminateHost = bTerminate;
+					if (bTerminate && Options.Host.Mode != EDapHostMode::ClientProgram
+						&& !Adapter.IsDomainAttached())
+					{
+						WriteResponse(RequestSeq, Command, false, FJson::Object(),
+							Locale::Translate("host debug termination requires an attached target"));
+						return true;
+					}
+					bTerminateHost = bTerminate && Options.Host.Mode == EDapHostMode::ClientProgram;
 					bCancelExecutionOnShutdown = bTerminate;
 					WriteResponse(RequestSeq, Command, true);
 					if (bTerminate)
@@ -1729,6 +1924,18 @@ namespace VeroScript::Tooling
 					Locale::TranslateId("dap.unsupported_command"));
 				return true;
 			}
+			catch (const std::exception& Error)
+			{
+				// Both request threads must report failure to Run so it can join
+				// the execution worker and detach while the callback is still valid.
+				std::fprintf(stderr, "veroscript-dap: request failed: %s\n", Error.what());
+				return false;
+			}
+			catch (...)
+			{
+				std::fputs("veroscript-dap: request failed with an unknown exception\n", stderr);
+				return false;
+			}
 
 			std::istream& In;
 			std::ostream& Out;
@@ -1739,7 +1946,6 @@ namespace VeroScript::Tooling
 			IVeroScriptLiveDebugDomain* LiveDomain = nullptr;
 			std::atomic<bool> bDomainAttachInProgress{false};
 			VeroScript::FHostBindingRegistry BindingCatalog;
-			VeroScriptDapAdapter Adapter;
 			int NextSeq = 1;
 			std::atomic<bool> bExit{false};
 			bool bFramingError = false;
@@ -1758,8 +1964,11 @@ namespace VeroScript::Tooling
 			// Client asked to stop the host DAP server (terminateDebuggee=true).
 			bool bTerminateHost = false;
 			bool bResumeRequested = false;
+			bool bProtocolInitialized = false;
 			bool bClientLinesStartAt1 = true;
 			bool bClientColumnsStartAt1 = true;
+			// The adapter drains its host callback before its captured state is destroyed.
+			VeroScriptDapAdapter Adapter;
 
 		};
 	}

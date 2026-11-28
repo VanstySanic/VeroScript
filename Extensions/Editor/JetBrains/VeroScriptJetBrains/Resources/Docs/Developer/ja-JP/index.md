@@ -55,6 +55,12 @@ Check は常に `--backend=vm` を渡し、保存済みの Run バックエン�
 
 `localIdePath` がない場合、両 Rider プロジェクトは `rider(platformVersion) { useInstaller = false }` で複数 OS 用 SDK アーカイブを解決します。プラットフォームのインストーラーを開発 SDK として使いません。`-PlocalIdePath=<directory>` は既存のローカル IDE を選択します。前述の Rider／ビルドブランチ、プラグイン依存と JDK 条件を維持し、各 OS を別途検証してください。
 
+## 準備済みホストのプロトコル
+
+追加モード `preparedLaunch`、`preparedProgramAttach` は既存の `run`/`check`/`attach` の値と既定動作を保持し、TCP ホストの所有権を使用します。initialize が対応する真偽値の能力を明示した後、`launchMode: "prepared"` または `attachMode: "program"` と正確な `ownerId`、`programId` だけを送信します。プロジェクトの意味設定、ローカルツールの解決、文書の保存は行いません。能力が欠落、false、非真偽値、または別の準備済みモードのみの場合はターゲット要求の前に拒否し、通常読み込みに戻りません。
+
+両応答のネイティブメタデータを解析します。`veroscriptHostId` は要求の owner、`veroscriptProgramId` は program と一致し、ドメイン ID は空でない必要があります。リビジョンは不透明値です。操作能力、先着する停止、キャンセル、破棄はドメインセッションに従い、切断の既定値は `terminateDebuggee=false` です。`veroscriptCoroutine` を一度だけ登録し、活動通知で停止世代や選択フレームを変えません。プロトコルテストは能力の組合せ、識別子不一致、制限引数、キャンセル、既存動作を検証しますが、VM は実行しません。配布プラグインと実際の Runtime は別途検証し、正式な対応候補が合格してから検証済み Runtime の基準を更新します。
+
 <!-- docs-navigation -->
 
 ---

@@ -38,6 +38,12 @@ Connect to a compatible TCP DAP endpoint supplied by the host application. Use i
 
 With a matching Runtime, `std::memory` types and generic calls use native completion, hover and signature help. Debugging exposes buffer/view inspection children in Variables. These fields are readonly and their handles expire after resuming or stepping. Host-provided memory metadata is forwarded unchanged; arbitrary memory read/write requests and a dedicated memory editor are not supported.
 
+### Debugging a prepared host program
+
+Choose **VeroScript: Launch Prepared Program** or **VeroScript: Attach to Prepared Program** when adding a configuration to `launch.json`. Use the prepared DAP endpoint's `host`, `port`, `ownerId` and `programId`. Copy both IDs exactly. Use `request: "launch"` with `launchMode: "prepared"` to start the prepared entry, or `request: "attach"` with `attachMode: "program"` to debug the selected program.
+
+The endpoint must advertise the selected capability. It supplies the program, entry, arguments, paths and execution settings. These configurations need no local Runtime or entry file. Disconnecting releases the debugger and leaves the host program under host control.
+
 ### Live domain attachment
 
 Use **VeroScript: Attach to Domain** or the domain launch.json template. Set request to attach and attachMode to domain, with host/port and an optional expected domainId. Empty/omitted domainId uses the endpoint’s domain. No open file or local Runtime is required. This mode does not save, load or restart scripts and rejects program, compile/run overrides and debugServer. Host calls can finish and start again in one connection. When the host ends the debug session, the plugin completes disconnection without requesting script cancellation.

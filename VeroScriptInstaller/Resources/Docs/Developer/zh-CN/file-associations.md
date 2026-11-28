@@ -6,7 +6,7 @@
 
 安装记录中的可选 `fileAssociations` 保存选项、所有者身份、值及所创建的键；缺失字段表示无关联记录。应用前记录事务意图，应用时重新检查旧值和所有者标记，回滚按逆序进行。修复／更新不能重新接管后续用户修改，tombstone 保留失去所有权的状态。仅清理所拥有的空键，保留其他应用和并发值。
 
-bundle Tool 的 `install` 接受无值开关 `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults`，最后一个至少要求前两个中的一个。这些是 Tool 参数，不是图形安装器参数。App 负责可选向导页和 `App/Resources/Localization/<locale>/associations.json`；六语言保持键与占位符一致，设置打开失败与安装成功分别报告。
+bundle Tool 的 `install` 接受无值开关 `--associate-vs`、`--associate-vsapp`、`--package-icon`、`--choose-defaults`，最后一个至少要求前两个中的一个。这些是 Tool 参数，不是图形安装器参数。App 负责可选向导页和 `App/Resources/Localization/<locale>/associations.json`；各登记语言保持键与占位符一致，设置打开失败与安装成功分别报告。
 
 允许执行时，通过隔离的登记适配器／注册表 hive 覆盖能力缺失、取消 Runtime、已有所有者、用户修改、修复／更新、部分应用、恢复和卸载，再单独验证真实 Windows shell。静态文档校验不代表注册表副作用、图标刷新或默认应用 UI 已通过验收。
 

@@ -40,7 +40,7 @@ Les normes restent en construction. Respectez directement les règles confirmée
 
 Les modifications de règle doivent être limitées et explicites : règle, champ, exemples nécessaires et exceptions. Ne transformez pas une écriture fortuite d’un fichier historique en norme globale.
 
-- Modifiez d’abord l’original `zh-CN`, puis les cinq traductions dans la même modification. Les niveaux, champs, exceptions et états provisoires restent équivalents.
+- Modifiez d’abord l’original `zh-CN`, puis synchronisez les traductions des autres langues enregistrées dans la même modification. Les niveaux, champs, exceptions et états provisoires restent équivalents.
 - Maintenez les textes dans leur langue ici. Relisez les exemples quand une règle change ; ne déduisez pas de nouvelles règles du code existant.
-- Maintenez les règles dans `Resources/Docs/Standards/<locale>` : `zh-CN` définit les règles et les cinq autres langues restent équivalentes. Après modification, exécutez `python Resources/Tools/Packaging/veroscript_docs.py check` et `check-collection`. Les règles originales figurent uniquement dans `All` comme documentation de développement, pas dans `User` ni dans les distributions fonctionnelles.
+- Maintenez les règles dans `Resources/Docs/Standards/<locale>` : `zh-CN` définit les règles et les traductions des langues enregistrées restent équivalentes. Après modification, exécutez `python Resources/Tools/Packaging/veroscript_docs.py check` et `check-collection`. Les règles originales figurent uniquement dans `All` comme documentation de développement, pas dans `User` ni dans les distributions fonctionnelles.
 - Ne traduisez pas le code, les API, les champs de protocole, les commandes ni les deux lignes de l’en-tête SPDX. Les commentaires des exemples restent en anglais.

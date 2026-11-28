@@ -40,7 +40,7 @@ SDK／安装器中的原生模块保留主构建的单一 CPython ABI。Linux wh
 
 各 Python 工具维护自身的 `Resources/Localization/<culture>/` 目录，只有多个工具共用的消息归入 Python 区域。部署时合并目录，不能重复定义 `python_tools.*` ID。文件必须是 UTF-8 JSON 对象，ID 唯一，值为非空白字符串。损坏的语言目录会被跳过，并尝试下一匹配候选。
 
-英文目录定义可用消息 ID 和位置参数契约。翻译可以调整 `{0}`、`{1}` 等编号参数的顺序，但必须保留相同的参数索引集合；不支持命名字段、属性访问或索引访问。字面花括号使用 `{{` 和 `}}` 转义。模板缺失或无效时回退到实际加载的英文目录，格式化失败时再使用内置英文。出版前须通过 Frontend 本地化回归测试和六语言部署校验。
+英文目录定义可用消息 ID 和位置参数契约。翻译可以调整 `{0}`、`{1}` 等编号参数的顺序，但必须保留相同的参数索引集合；不支持命名字段、属性访问或索引访问。字面花括号使用 `{{` 和 `}}` 转义。模板缺失或无效时回退到实际加载的英文目录，格式化失败时再使用内置英文。出版前须通过 Frontend 本地化回归测试和本地化部署校验。
 
 格式错误的 JSON、重复消息 ID、非字符串或空白值、无效 UTF-8 会使对应语言目录被拒绝；仅翻译中存在的 ID 会被忽略。
 
@@ -51,7 +51,7 @@ Python 工具组维护 `Extensions/Language/Python/pyproject.toml` 中的 PEP 51
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.1.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
 ```
 
 ## 分发元数据核验

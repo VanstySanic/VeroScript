@@ -8,10 +8,12 @@ target_link_libraries(VeroScriptCSharpAot PUBLIC VeroScript)
 if(DEFINED VS_VEROSCRIPT_CSHARP_VERSION)
 	set(_VeroScriptCSharpAot_version "${VS_VEROSCRIPT_CSHARP_VERSION}")
 else()
-	set(_VeroScriptCSharpAot_version "0.1.1")
+	vs_read_product_version(CSharp _VeroScriptCSharpAot_version)
 endif()
 target_compile_definitions(VeroScriptCSharpAot PRIVATE
 	VEROSCRIPT_CSHARP_AOT_VERSION="${_VeroScriptCSharpAot_version}")
+set_property(TARGET VeroScriptCSharpAot PROPERTY
+	VEROSCRIPT_CSHARP_AOT_VERSION "${_VeroScriptCSharpAot_version}")
 
 # The emitter walks the checked compiler AST. Keep that implementation detail
 # private even though the backend contract itself is public.
@@ -72,6 +74,7 @@ if(BUILD_TESTING)
 		target_compile_definitions(VeroScriptCSharpAotBindingTests PRIVATE
 			VEROSCRIPT_CSHARP_AOT_DOTNET="${_VeroScriptCSharpAot_dotnet}"
 			VEROSCRIPT_CSHARP_AOT_BINDING_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}/GeneratedBindingTest"
+			VEROSCRIPT_CSHARP_AOT_TEST_VERSION="${_VeroScriptCSharpAot_version}"
 			VEROSCRIPT_CSHARP_BINDGEN_CLI_PROJECT="${VEROSCRIPT_MODULE_ROOT}/Extensions/Language/CSharp/VeroScriptCSharpBindGen/Cli/VeroScriptCSharpBindGen.Cli.csproj")
 		vs_apply_cxx_defaults(VeroScriptCSharpAotBindingTests)
 		vs_set_solution_folder(VeroScriptCSharpAotBindingTests "Tests")

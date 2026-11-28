@@ -13,7 +13,7 @@ namespace VeroScript::Gui
 {
 	namespace
 	{
-		class FPinnedBackend final : public IBackendContext
+		class FPinnedBackend final : public IBackendContext, public IFrameActivity
 		{
 		public:
 			//~ Begin IBackendContext Interface
@@ -70,6 +70,12 @@ namespace VeroScript::Gui
 				return Backend->SetTextSelection(Id, Start, End, Error);
 			}
 			//~ End IBackendContext Interface
+
+			bool HasPendingFrameWork() const noexcept override
+			{
+				const auto* State = dynamic_cast<const IFrameActivity*>(Backend.get());
+				return !State || State->HasPendingFrameWork();
+			}
 
 			FPinnedBackend(std::shared_ptr<FNativeServiceInstance> InOwner, std::unique_ptr<IBackendContext> InBackend)
 			    : Owner(std::move(InOwner)), Backend(std::move(InBackend))

@@ -8,6 +8,8 @@ Lorsque l’exécution est autorisée, utilisez l’entrée CMake du module et s
 
 Conservez les licences originales et inventaires de sources épinglées des dépendances redistribuées. Les textes juridiques tiers restent dans leur langue originale.
 
+Pour compiler les liaisons Core depuis les sources, suivez [le guide de sélection du SDK Core](../../../../VeroScript/Resources/Docs/Developer/fr-FR/build-and-assets.md#source-core-sdk-selection).
+
 ## Guides des modules
 
 | Module | Utilisation | Maintenance |

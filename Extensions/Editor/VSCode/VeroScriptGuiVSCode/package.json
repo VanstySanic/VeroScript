@@ -2,7 +2,7 @@
   "name": "veroscript-gui",
   "displayName": "VeroScript GUI",
   "description": "%extension.description%",
-  "version": "0.1.1",
+  "version": "0.2.1",
   "publisher": "VanstySanic",
   "license": "MIT",
   "icon": "./Resources/Assets/Icons/product.png",
@@ -13,7 +13,7 @@
   "extensionDependencies": ["VanstySanic.veroscript"],
   "categories": ["Programming Languages"],
   "keywords": ["VeroScript", "VeroScriptGui", "vswml", "vswcss"],
-  "l10n": "./Resources/Localization/Bundles",
+  "l10n": "./dist/l10n",
   "activationEvents": ["onLanguage:veroscript-gui-markup", "onLanguage:veroscript-gui-style", "onTaskType:veroscript-gui"],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -24,6 +24,7 @@
     "test:integration": "node Resources/Tools/test.mjs",
     "package": "node Resources/Tools/package.mjs",
     "package:contents": "node Resources/Tools/package.mjs --list",
+    "schema:check": "node Resources/Tools/schema.mjs --check",
     "schema:update": "node Resources/Tools/schema.mjs"
   },
   "devDependencies": {

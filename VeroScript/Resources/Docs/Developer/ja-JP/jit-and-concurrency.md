@@ -48,6 +48,8 @@
 
 実行前に `FJitPolicy::Diagnostics` を設定し、例として `MaxFunctions=128`、`MaxDepth=256`、必要なら `bMeasureTime` を選びます。実行後に `VeroScriptVm::GetJitDiagnostics()` または `VeroScriptSession::GetLastJitDiagnostics()` を読みます。世代内の関数 identity、module、実入口、結果、fallback histogram、任意の inclusive/self ナノ秒を記録します。Core call 境界だけが対象で inline 操作や直接 native 再帰の独立記録はありません。inclusive は重なり、self は記録された子だけを引きます。最外実行で reset し、再入/cleanup は同じ実行に属します。`ResetJitStats()` も消去します。
 
+`MaxFunctions` とともに `MaxSites` を設定すると、ループと直接呼び出しの位置を指定した上限まで記録できます。`BytecodeOffset` は実行された JIT プラン内の位置です。インライン化によって元の関数のバイトコードから位置がずれることがあります。ソース上の位置はソース診断で確認してください。
+
 既定の `MaxFunctions=0` では記録 allocation・clock・logging はありません。上限は 4096 関数、深さ 32768、名前/理由ごと 4096 bytes、部分収集は `DroppedRecords` です。件数だけなら timing を切り、性能計測と診断 pass を分けます。
 
 `GetFunctionReason()`/`GetFunctionFallbackReason()` は成功 VM plan も含むコンパイル決定と最新 runtime 拒否を示します。例外/ref/ownership 制約と cost-model は別で、未知の runtime 制約は `RuntimeGuard` です。`CostModelVmFallbacks` に必須 finally/ref fallback は含めません。finally は Core unwinding/有界 cleanup を維持します。有界 scalar 式は callback/governance なしで一つの単純な writable ref capture を更新できますが、alias/複数 capture/readonly/mutation-origin/probe 失敗は正規経路です。frame cache は関数・module・generation で保護し getter の順序/回数と binding 状態を維持します。

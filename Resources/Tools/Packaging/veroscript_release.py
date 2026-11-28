@@ -4,17 +4,20 @@
 """Shared release contracts for native Unix packaging and portable auditing."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
-from veroscript_paths import module_root, repository_root, module_route, source_route
+from veroscript_paths import linked_path, module_root, repository_root, module_route, source_route
+from veroscript_cpp_host import CPP_HOST_HEADER, contains_cpp_host, verify_cpp_host_payload
 import platform
 import re
 import shutil
 import stat
 import struct
 import subprocess
+import sys
 import tarfile
 import time
 import uuid
@@ -37,7 +40,7 @@ WEBASSEMBLY_FILES = ("veroscript-engine.mjs", "veroscript-engine.wasm", "veroscr
 			 "veroscript-webassembly.ts", "veroscript-webassembly.d.ts")
 WINDOWS_NATIVE_NAMES = {"veroscript.exe", "veroscript-lsp.exe", "veroscript-dap.exe", "veroscriptinterop.dll",
 						"veroscript-runtime.exe", "veroscript-launcher.exe",
-						"veroscriptcppbindgen.exe", "veroscriptcpptranspiler.exe", "veroscriptjitasmjit.dll",
+						"veroscriptcppbindgen.exe", "veroscriptcpptranspiler.exe", "veroscriptcpphost.dll", "veroscriptjitasmjit.dll",
 						"veroscriptvmbytecode.dll", "veroscriptjsonmodule.dll", "veroscriptnetworkmodule.dll", "veroscripthttpmodule.dll",
 						"veroscriptboostmodule.dll", "veroscriptcurlmodule.dll", "veroscriptboostruntime.dll",
 						"veroscriptwebsocketmodule.dll", "veroscriptnetworkruntime.dll", "veroscriptsdl3.dll",
@@ -95,9 +98,28 @@ def binary_prefix(path: Path) -> bytes:
 
 
 def version(value: str) -> str:
-	if not re.fullmatch(r"\d+\.\d+\.\d+", value):
+	if not isinstance(value, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value):
 		raise ValueError(f"Invalid release version: {value}")
 	return value
+
+
+def source_native_version(repo: Path) -> str:
+	declarations = re.findall(r'\bVEROSCRIPT_VERSION\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}\s*;',
+		(module_root(repo) / 'VeroScript/Public/VeroScriptVersion.h').read_text(encoding='utf-8-sig'))
+	if len(declarations) != 1:
+		raise ValueError('Missing or ambiguous Core source version')
+	return '.'.join(str(int(value)) for value in declarations[0])
+
+
+def business_native_versions(manifest: dict, selected) -> dict:
+	"""Read the native version of each business in a composed candidate."""
+	native_version = version(manifest.get('nativeVersion', manifest.get('version')))
+	values = manifest.get('businessNativeVersions', dict.fromkeys(selected, native_version))
+	if not isinstance(values, dict) or set(values) != set(selected):
+		raise ValueError('Invalid per-business native versions')
+	for value in values.values():
+		version(value)
+	return values
 
 
 def jit_identity(version_output: str) -> dict:
@@ -109,22 +131,18 @@ def jit_identity(version_output: str) -> dict:
 
 def host_target() -> str:
 	system = {"Linux": "linux", "Darwin": "macos", "Windows": "win"}.get(platform.system())
-	arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64",
-			"x86": "x86", "i386": "x86", "i686": "x86"}.get(platform.machine().lower())
+	if system == "win":
+		# A WOW64 interpreter can report the OS architecture through platform.machine().
+		image_system, arch = native_identity(binary_prefix(Path(sys.executable)))
+		if image_system != "windows":
+			raise ValueError("The packaging interpreter is not a Windows executable")
+	else:
+		arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64",
+				"x86": "x86", "i386": "x86", "i686": "x86"}.get(platform.machine().lower())
 	target = f"{system}-{arch}"
 	if target not in TARGETS:
 		raise ValueError(f"Unsupported native host: {platform.system()} {platform.machine()}")
 	return target
-
-
-def linked_path(path: Path) -> bool:
-	"""Detect Unix symlinks and Windows reparse points, including junctions."""
-	try:
-		info = path.lstat()
-	except FileNotFoundError:
-		return False
-	return stat.S_ISLNK(info.st_mode) or bool(
-		getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
 def scratch_directory(repo: Path) -> Path:
@@ -310,18 +328,41 @@ def safe_member(name: str) -> str:
 	return path.as_posix()
 
 
+def _register_archive_path(raw_name: str, directory: bool, seen: set[str],
+						   paths: dict[str, tuple[str, bool]]) -> str:
+	"""Reject names and implicit directory prefixes that alias on portable filesystems."""
+	name = safe_member(raw_name)
+	if name != raw_name or name == ".":
+		raise ValueError(f"Non-canonical archive path: {raw_name}")
+	if name in seen:
+		raise ValueError(f"Duplicate archive entry: {name}")
+	seen.add(name)
+	parts = name.split("/")
+	prefix = ""
+	for index, part in enumerate(parts):
+		device = part.split(".", 1)[0].rstrip(" ").upper()
+		if (part.endswith((".", " ")) or any(ord(char) < 32 or char in '<>"|?*' for char in part)
+				or device in {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"}
+				or re.fullmatch(r"(?:COM|LPT)[1-9¹²³]", device)):
+			raise ValueError(f"Non-portable archive path: {name}")
+		prefix = f"{prefix}/{part}" if prefix else part
+		entry = (prefix, directory or index < len(parts) - 1)
+		previous = paths.setdefault(prefix.casefold(), entry)
+		if previous != entry:
+			raise ValueError(f"Colliding archive paths: {previous[0]} and {prefix}")
+	return name
+
+
 def archive_entries(path: Path, *, max_entry_bytes: int | None = None) -> dict[str, tuple[bytes, int]]:
 	"""Read regular entries, validating paths, symlinks, duplicates and CRCs."""
 	entries = {}
 	links = {}
 	seen = set()
+	paths = {}
 	if path.name.endswith(".tar.gz"):
 		with tarfile.open(path, "r:gz") as archive:
 			for item in archive:
-				name = safe_member(item.name)
-				if name in seen:
-					raise ValueError(f"Duplicate archive entry: {name}")
-				seen.add(name)
+				name = _register_archive_path(item.name, item.isdir(), seen, paths)
 				if item.isdir():
 					continue
 				if item.issym():
@@ -342,14 +383,15 @@ def archive_entries(path: Path, *, max_entry_bytes: int | None = None) -> dict[s
 	else:
 		with zipfile.ZipFile(path) as archive:
 			for item in archive.infolist():
-				name = safe_member(item.filename.rstrip("/"))
-				if name in seen:
-					raise ValueError(f"Duplicate archive entry: {name}")
-				seen.add(name)
+				if item.orig_filename != item.filename:
+					raise ValueError("ZIP filename was changed before validation")
+				directory = item.is_dir()
+				raw_name = item.filename.removesuffix("/") if directory else item.filename
+				name = _register_archive_path(raw_name, directory, seen, paths)
 				mode = item.external_attr >> 16
 				if stat.S_ISLNK(mode):
 					raise ValueError(f"ZIP link is not supported: {name}")
-				if not item.is_dir():
+				if not directory:
 					with archive.open(item) as stream:
 						data = stream.read(-1 if max_entry_bytes is None else max_entry_bytes)
 						if max_entry_bytes is not None:
@@ -370,8 +412,9 @@ def archive_entries(path: Path, *, max_entry_bytes: int | None = None) -> dict[s
 	return entries
 
 
-def archive_member_digest(path: Path, member: str) -> str:
-	"""Hash a regular archive member without retaining native libraries in memory."""
+@contextmanager
+def open_archive_member(path: Path, member: str):
+	"""Read a regular archive member without loading the other payloads."""
 	if path.name.endswith(".tar.gz"):
 		with tarfile.open(path, "r|gz") as archive:
 			for item in archive:
@@ -379,7 +422,8 @@ def archive_member_digest(path: Path, member: str) -> str:
 					if not item.isfile():
 						raise ValueError(f"Expected a regular archive member: {member}")
 					with archive.extractfile(item) as stream:
-						return hashlib.file_digest(stream, "sha256").hexdigest()
+						yield stream
+						return
 	else:
 		with zipfile.ZipFile(path) as archive:
 			for item in archive.infolist():
@@ -387,8 +431,14 @@ def archive_member_digest(path: Path, member: str) -> str:
 					if item.is_dir() or stat.S_ISLNK(item.external_attr >> 16):
 						raise ValueError(f"Expected a regular archive member: {member}")
 					with archive.open(item) as stream:
-						return hashlib.file_digest(stream, "sha256").hexdigest()
+						yield stream
+						return
 	raise ValueError(f"Missing archive member: {member}")
+
+
+def archive_member_digest(path: Path, member: str) -> str:
+	with open_archive_member(path, member) as stream:
+		return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def write_manifest(root: Path, release_version: str, target: str, build_id: str, *, build_environment: dict | None = None,
@@ -415,7 +465,8 @@ def write_manifest(root: Path, release_version: str, target: str, build_id: str,
 
 def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str] | None = None,
 				   partial_businesses: set[str] | None = None,
-				   allow_historical_module_dependencies: bool = False, allow_historical_ide_dependencies: bool = False) -> dict:
+				   allow_historical_module_dependencies: bool = False, allow_historical_ide_dependencies: bool = False,
+				   runtime_only: bool = False, resolved_module_dependencies=None) -> dict:
 	manifest = json.loads((root / "release-manifest.json").read_text(encoding="utf-8-sig"))
 	if 'pythonWheelVersions' in manifest:
 		from veroscript_python_wheels import validate_versions
@@ -449,6 +500,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	if len(lines) != len(expected) or set(lines) != expected:
 		raise ValueError("Checksum file does not match manifest")
 	if target in MOBILE_TARGETS:
+		if runtime_only:
+			raise ValueError('Runtime-only module reuse requires a desktop target')
 		from veroscript_mobile_release import verify_mobile_release
 		return verify_mobile_release(root, manifest, repo, businesses=businesses, partial_businesses=partial_businesses)
 	extension = ".zip" if identity[0] == "windows" else ".tar.gz"
@@ -469,21 +522,27 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	from veroscript_products import target_businesses
 	if not selected or not selected.issubset(target_businesses(target, optional=True)):
 		raise ValueError("Invalid business selection")
+	native_versions = business_native_versions(manifest, declared or selected)
 	functional = set(manifest.get('functionalPayloadBusinesses', []))
 	if not functional.issubset(ALL_BUSINESSES):
 		raise ValueError('Unknown functional payload business')
 	if repo:
 		functional.update(selected)
-	expected_files = {f"{category}/{name}-{versions[PREFIXES[name]]}-{target}{extension}"
-					  for category, names in PACKAGES.items() for name in names if PREFIXES[name] in selected}
 	installable = set(manifest.get('installableModuleBusinesses', []))
 	if not installable.issubset(INSTALLABLE_PACKAGE_NAMES) or not installable.issubset(selected):
 		raise ValueError('Invalid installable module business selection')
+	if runtime_only:
+		if not installable or selected != {'Runtime', *installable} or partial_businesses:
+			raise ValueError('Runtime-only audit requires a portable Runtime and selected installable module packages')
+	expected_files = {f"{category}/{name}-{versions[PREFIXES[name]]}-{target}{extension}"
+					  for category, names in PACKAGES.items() for name in names
+					  if PREFIXES[name] in selected and (not runtime_only or category == 'runtime')}
 	expected_files.update(installable_archive(b, versions[b], target) for b in installable)
 	from veroscript_module_symbols import MODULES, symbol_archive_name, verify_module_symbols
 	module_symbols = {'symbols/' + symbol_archive_name(b, versions[b], target): b for b in selected if b in MODULES}
 	# Debug-less builds have no placeholder archive; only registered module symbol identities are optional.
-	expected_files.update(name for name in module_symbols if name in listed)
+	if not runtime_only:
+		expected_files.update(name for name in module_symbols if name in listed)
 	if 'WebAssembly' in selected:
 		expected_files.add(f"webassembly/VeroScriptWebAssemblySDK-{versions['WebAssembly']}-wasm32.zip")
 	if 'CSharp' in selected:
@@ -495,7 +554,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if business in selected:
 			expected_files.add(f"ide/{prefix}-{versions[business]}{suffix}")
 	installers = {'installer/' + installer_filename(product, versions[product], target): product
-				  for product in PRODUCTS if product in selected}
+				  for product in PRODUCTS if product in selected and not runtime_only}
 	expected_files.update(installers)
 	actual_products = set(name for name in listed if not name.startswith("Resources/"))
 	from veroscript_business_release import artifact_business, distribution_identity
@@ -513,8 +572,16 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		and f'ide/{prefix}-{versions[business]}{suffix}' in listed}
 	verify_ide_dependencies(manifest.get('ideDependencies', {}), selected, versions, ide_identities,
 		allow_historical=allow_historical_ide_dependencies)
+	core_catalogs = {}
+	if repo is not None and selected.intersection({'Runtime', 'CoreSDK'}):
+		catalog_root = module_root(repo) / 'VeroScript/Resources/Localization'
+		core_catalogs = {source.relative_to(catalog_root).as_posix(): source.read_bytes()
+			for source in sorted(catalog_root.rglob('*.json'))}
 	feature_metadata = {}
 	installable_metadata = {}
+	installable_modules = {}
+	runtime_target = None
+	entry_limit = 1024 * 1024
 	for name in actual_products:
 		path = root / name
 		if name in module_symbols:
@@ -524,7 +591,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if name in installers:
 			from veroscript_installer import verify_installer_download
 			business = installers[name]
-			verify_installer_download(path, business, versions[business], target, listed[name]['sha256'], repo)
+			verify_installer_download(path, business, versions[business], target, listed[name]['sha256'], repo,
+				native_version=native_versions[business] if business == 'Cpp' else None)
 			continue
 		if name.startswith('ide/'):
 			business = artifact_business(name)
@@ -545,7 +613,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			continue
 		# Native static libraries can exceed a GiB with DWARF. The outer archive
 		# hash covers all bytes; member audits need headers and public sources.
-		entries = archive_entries(path, max_entry_bytes=1024 * 1024)
+		entries = archive_entries(path, max_entry_bytes=entry_limit)
 		if repo and identity[0] == 'windows':
 			from veroscript_icons import PRODUCT_EXECUTABLES, verify_windows_executable_icon
 			executables = [member for member in entries if Path(member).name.casefold() in PRODUCT_EXECUTABLES]
@@ -571,12 +639,36 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			else:
 				from veroscript_module_packages import verify_installable_entries
 				installable_metadata[business] = verify_installable_entries(entries, business, versions[business], target)
+			package = json.loads(entries['veroscript-package.json'][0])
+			installable_modules[package['name']] = (package, listed[name]['sha256'].lower())
 			if repo and entries['LICENSE'][0].decode('utf-8-sig').replace('\r\n', '\n').strip() != (repo / 'LICENSE').read_text(encoding='utf-8-sig').strip():
 				raise ValueError('Stale installable module license')
 			continue
 		prefix = path.name.removesuffix(".tar.gz").removesuffix(".zip") + "/"
 		if not entries or (not name.startswith("installer/") and any(not key.startswith(prefix) for key in entries)):
 			raise ValueError(f"Archive root mismatch: {name}")
+		if name.startswith('interop/'):
+			from veroscript_cmake_exports import sdk_package_version
+			for filename, variable in (('VeroScriptInteropConfig.cmake', 'VeroScriptInterop_VERSION'),
+					('VeroScriptInteropConfigVersion.cmake', 'PACKAGE_VERSION')):
+				entry = entries.get(prefix + 'lib/cmake/VeroScriptInterop/' + filename)
+				if entry is None:
+					raise ValueError('Missing Interop SDK version export: ' + filename)
+				config = entry[0].decode('utf-8-sig')
+				# Historical configs delegated version discovery to ConfigVersion.cmake.
+				if variable == 'VeroScriptInterop_VERSION' and config.strip() and not any(marker in config for marker in (
+						'VEROSCRIPT_SDK_TARGET_VERSION', variable)):
+					continue
+				if sdk_package_version(config, variable) != versions['Interop']:
+					raise ValueError('Interop SDK version mismatch: ' + filename)
+		has_cpp_host = False
+		if name.startswith('languages/VeroScriptCpp-'):
+			runtime_prefix = prefix + 'Runtime/'
+			has_cpp_host = verify_cpp_host_payload(
+				{key[len(runtime_prefix):]: value for key, value in entries.items() if key.startswith(runtime_prefix)},
+				identity, native_version=native_versions['Cpp'])
+			if not has_cpp_host and contains_cpp_host(key[len(prefix):] for key in entries):
+				raise ValueError('C++ shared host files require the shared host runtime payload')
 		if artifact_business(name) in MODULE_BUSINESSES and not name.startswith('installer/') :
 			verify_module_payload(key[len(prefix):] for key in entries)
 		if artifact_business(name) in functional and not name.startswith('installer/'):
@@ -608,13 +700,24 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			if archive_member_digest(path, prefix + library) != manifest["buildId"]:
 				raise ValueError("Core library build identity mismatch")
 		if name.startswith(('runtime/', 'sdk/')):
+			catalog_prefix = prefix + ('assets/localization/' if name.startswith('sdk/') else 'localization/')
+			for relative, data in core_catalogs.items():
+				member = catalog_prefix + relative
+				if (entries.get(member, (None, 0))[0] != data[:entry_limit]
+						or len(data) >= entry_limit and archive_member_digest(path, member) != hashlib.sha256(data).hexdigest()):
+					raise ValueError('Missing or stale Core localization: ' + member)
 			from veroscript_packages import verify_package_client_payload
 			verify_package_client_payload(entries, prefix, 'core-sdk' if name.startswith('sdk/') else 'runtime',
 										  core_version=versions['CoreSDK'] if name.startswith('sdk/') else None,
 										  build_id=manifest['buildId'])
+			if name.startswith('runtime/') and prefix + 'veroscript-component.json' in entries:
+				runtime_target = json.loads(entries[prefix + 'veroscript-component.json'][0])['target']
+				if (not isinstance(runtime_target, dict) or runtime_target.get('core') != native_versions['Runtime']
+						or (runtime_target.get('os'), runtime_target.get('arch')) != identity):
+					raise ValueError('Package-client context differs from its Runtime identity')
 			from veroscript_applications import verify_application_payload
 			verify_application_payload(path, entries, prefix, 'core-sdk' if name.startswith('sdk/') else 'runtime',
-				identity, versions.get('CoreSDK'), manifest['buildId'], manifest.get('nativeVersion', v))
+				identity, versions.get('CoreSDK'), manifest['buildId'], native_versions[artifact_business(name)])
 			vm_library = "VeroScriptVmBytecode.dll" if identity[0] == "windows" else "libVeroScriptVmBytecode." + ("so" if identity[0] == "linux" else "dylib")
 			vm_path = ("bin/" if name.startswith('sdk/') else "") + "Vm/" + vm_library
 			vm_data = entries.get(prefix + vm_path, (b'', 0))[0]
@@ -682,7 +785,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 				if manifest["buildId"].encode() not in relative_entries["lib/cmake/VeroScript/VeroScriptConfig.cmake"][0]:
 					raise ValueError("Core SDK build identity mismatch")
 			elif name.startswith("interop/"):
-				require("lib/" + shared, "include/VeroScript/VeroScriptInterop.h", "lib/cmake/VeroScriptInterop/VeroScriptInteropConfig.cmake")
+				require("lib/" + shared, "include/VeroScript/VeroScriptInterop.h")
 			elif name.startswith("languages/"):
 				for module in ("Runtime", "Tools", "Aot", "Symbols"):
 					if not any(key.startswith(module + "/") for key in relative_entries):
@@ -736,6 +839,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 						sources['sdk/'].append(('share/VeroScript/' + folder.lower() + '/Resources/Schemas', product + '/Resources/Schemas'))
 				if prefix + 'lib/cmake/VeroScriptPackageManager/VeroScriptPackageManagerConfig.cmake' in entries:
 					sources['sdk/'].append(('share/VeroScript/package-manager/Resources/Schemas', 'VeroScriptPackageManager/Resources/Schemas'))
+			if has_cpp_host:
+				sources['languages/VeroScriptCpp-'].append(('Runtime/include/Script', 'VeroScript/Public'))
 			for category, pairs in sources.items():
 				if not name.startswith(category):
 					continue
@@ -746,6 +851,8 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 						if file.is_file() and file.suffix not in GENERATED:
 							if (file.name == 'VeroScriptApplicationPackages.h' and
 								prefix + 'lib/cmake/VeroScriptApplicationPackages/VeroScriptApplicationPackagesConfig.cmake' not in entries):
+								continue
+							if dest == 'Runtime/include/Cpp' and file.name == CPP_HOST_HEADER and not has_cpp_host:
 								continue
 							key = prefix + (dest + "/" if dest else "") + file.relative_to(source_root).as_posix()
 							source_files.add(key)
@@ -761,10 +868,18 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 					if dest and {key for key in entries if key.startswith(prefix + dest + "/")} != source_files:
 						raise ValueError(f"Unexpected public headers in {name}/{dest}")
 	for business, metadata in installable_metadata.items():
-		if metadata != feature_metadata.get(business):
+		if not runtime_only and metadata != feature_metadata.get(business):
 			raise ValueError('Installable module and SDK payload identities differ')
 		if metadata['payloadId'] != manifest.get('businessBuildIds', {}).get(business):
 			raise ValueError('Installable module/business payload identity mismatch')
+	if installable_modules:
+		from veroscript_module_packages import verify_installable_dependencies, verify_installable_runtime
+		if resolved_module_dependencies is None:
+			for package, _ in installable_modules.values():
+				verify_installable_dependencies(package, installable_modules)
+		if 'Runtime' in selected:
+			verify_installable_runtime(installable_modules, runtime_target, check_all=runtime_only,
+									   resolved_dependencies=resolved_module_dependencies)
 	network_metadata = feature_metadata.get('Network', {})
 	network_identity = network_metadata.get('networkImplementationId')
 	for business, metadata in feature_metadata.items():
@@ -809,14 +924,18 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	if repo and 'Resources' in selected and 'Resources' not in (partial_businesses or set()):
 		expected_resources = {relative: hashlib.sha256(portable_asset_bytes(file)).hexdigest()
 							  for relative, file in release_asset_files(repo)}
-		from veroscript_docs import publication_bundle, verify_publication
-		expected_resources.update({"Resources/Docs/" + relative: hashlib.sha256(data).hexdigest() for relative, data in publication_bundle(repo, 'User').items()})
-		verify_publication(repo, root / "Resources/Docs", 'User')
+		from veroscript_docs import check_links, verify_publication
+		docs = verify_publication(repo, root / 'Resources/Docs', 'User')
+		expected_resources.update({'Resources/Docs/' + relative: hashlib.sha256(data).hexdigest() for relative, data in docs.items()})
 		if set(expected_resources) != {key for key in listed if key.startswith("Resources/")}:
 			raise ValueError("Source/release resource inventory mismatch")
 		for name, hash_value in expected_resources.items():
 			if hash_value.lower() != listed[name]["sha256"].lower():
 				raise ValueError(f"Stale release resource: {name}")
+		loose_resources = (root / name for name in expected_resources if not name.startswith('Resources/Docs/'))
+		errors = check_links(loose_resources, boundary=root / 'Resources')
+		if errors:
+			raise ValueError('Invalid published Resources links:\n' + '\n'.join(errors))
 	return manifest
 
 

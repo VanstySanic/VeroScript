@@ -278,6 +278,20 @@ namespace VeroScript
 		std::uint8_t Flags = 0;
 	};
 
+	/** A borrowed view of the receiver, valid only inside its subclass factory. */
+	class IScriptConstructionReceiver
+	{
+	public:
+		virtual std::string_view GetTypeName() const noexcept = 0;
+		virtual const FValue* ReadInitializedField(std::string_view Name) const noexcept = 0;
+		// Only explicit host storage supports prefilled fields. The prototype
+		// must be detached storage from this program and have a matching prefix.
+		virtual bool FillFromPrototype(const FObjectHandle& Prototype, std::string& Error) = 0;
+
+	protected:
+		~IScriptConstructionReceiver() = default;
+	};
+
 	/**
 	 * Arguments passed to a host native callback.
 	 */
@@ -336,6 +350,7 @@ namespace VeroScript
 		I18n::II18nCallServices* I18nServices = nullptr;
 		FScriptError* DiagnosticOutput = nullptr;
 		INumericCallServices* NumericServices = nullptr;
+		IScriptConstructionReceiver* ConstructionReceiver = nullptr;
 	};
 
 	/**
@@ -442,6 +457,8 @@ namespace VeroScript
 	// Match VeroScriptBytecode.h ParamFlags (kept here so Native.h stays independent).
 	inline constexpr std::uint8_t NativeParamFlagRef = 0x01u;
 	inline constexpr std::uint8_t NativeParamFlagConstRef = 0x02u;
+	// Registry evidence for a class value slot when the VM receives only a function table.
+	inline constexpr std::uint8_t NativeParamFlagNullable = 0x04u;
 
 	inline std::uint8_t NativeParamFlagAt(
 	    const FNativeFunction& Native,
@@ -495,7 +512,7 @@ namespace VeroScript
 			return false;
 		}
 		constexpr std::uint8_t KnownFlags =
-		    NativeParamFlagRef | NativeParamFlagConstRef;
+		    NativeParamFlagRef | NativeParamFlagConstRef | NativeParamFlagNullable;
 		for (std::size_t Index = 0; Index < Native.ParamFlags.size(); ++Index)
 		{
 			const std::uint8_t Flag = Native.ParamFlags[Index];
@@ -504,6 +521,10 @@ namespace VeroScript
 				return false;
 			}
 			if ((Flag & NativeParamFlagConstRef) != 0 && (Flag & NativeParamFlagRef) == 0)
+			{
+				return false;
+			}
+			if ((Flag & NativeParamFlagNullable) != 0 && Native.ParamTypes[Index] != ENativeType::HostObject)
 			{
 				return false;
 			}

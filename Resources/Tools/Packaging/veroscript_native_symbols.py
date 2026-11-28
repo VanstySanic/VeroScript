@@ -13,6 +13,25 @@ import tempfile
 from veroscript_release import digest
 
 
+def strip_linux_debug(source, destination=None, *, objcopy='objcopy', archive=False):
+	"""Strip a staging copy using deterministic archive headers."""
+	options = ['-D', '--strip-debug'] if archive else ['--strip-debug']
+	paths = [str(source)] if destination is None else [str(source), str(destination)]
+	subprocess.run([objcopy, *options, *paths], check=True)
+
+
+def strip_linux_tree(root, objcopy='objcopy'):
+	"""Strip regular ELF files and archives in a Linux staging tree."""
+	for path in sorted(root.rglob('*')):
+		if not path.is_file() or path.is_symlink():
+			continue
+		with path.open('rb') as stream:
+			magic = stream.read(8)
+		archive = magic == b'!<arch>\n'
+		if archive or magic.startswith(b'\x7fELF'):
+			strip_linux_debug(path, objcopy=objcopy, archive=archive)
+
+
 class LinuxNativeSymbols:
 	def __init__(self, scratch: Path, objcopy='objcopy', objdump='objdump'):
 		self.scratch = scratch
@@ -45,7 +64,7 @@ class LinuxNativeSymbols:
 			shutil.copy2(source, symbols)
 		else:
 			subprocess.run([self.objcopy, '--only-keep-debug', str(source), str(symbols)], check=True)
-		subprocess.run([self.objcopy, '--strip-debug', str(source), str(released)], check=True)
+		strip_linux_debug(source, released, objcopy=self.objcopy, archive=archive)
 		if not archive:
 			subprocess.run([self.objcopy, '--remove-section=.gnu_debuglink',
 							'--add-gnu-debuglink=' + str(symbols), str(released)], check=True)

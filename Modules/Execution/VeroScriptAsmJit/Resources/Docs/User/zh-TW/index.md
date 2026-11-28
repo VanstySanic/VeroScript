@@ -26,13 +26,19 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` 和 `vs_interop_session_get_jit_backend_info`；C# 使用 `SetJitBackend` 和 `GetJitBackendInfo`；Python 使用 `set_jit_backend` 和 `get_jit_backend_info`。執行策略單獨設定。只要工廠、執行個體、工作執行緒或保留的可執行成品仍需要模組，模組就維持載入。
 
-官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.1.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
+官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.2.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
+
+<a id="jit-execution-diagnostics"></a>
+
+## 檢查 JIT 執行結果
+
+在 C++ 宿主中，執行前將 `Diagnostics.MaxFunctions` 設為正數，並透過 `SetJitPolicy` 套用。也可設定 `MaxSites`，依上限收集型別化迴圈及直接呼叫點的結果。執行後使用 `VeroScriptSession::GetLastJitDiagnostics()` 查閱診斷。直接管理 VM 時使用 `VeroScriptVm::GetJitDiagnostics()`。`MaxFunctions` 預設為 0。`DroppedRecords` 非零時，診斷快照只涵蓋部分記錄。
 
 ## 受控原生執行與靜態 AOT
 
 <a id="controlled-native-execution"></a>
 
-限額、取消、權限、框架與值由 Core 管理。不支援或未插樁的函式在進入前回退；故障後不重播函式。受控 Mixed JIT 須透過 `FJitPolicy::bEnableControlledMixed` 明確啟用（C ABI `enable_controlled_mixed`、C# `EnableControlledMixed`、Python `enable_controlled_mixed`）；首版逐步原生基線可能慢於 VM。明確的 Jit 不受此成本策略限制。`ControlledNativeExecutions`／`AotExecutions` 計算實際原生入口。Android／iOS SDK 與裝置驗收仍待完成，桌面測試不能替代。
+限額、取消、權限、框架與值由 Core 管理。不支援或未插樁的函式在進入前回退；故障後不重播函式。受控 Mixed JIT 須透過 `FJitPolicy::bEnableControlledMixed` 明確啟用（C ABI `enable_controlled_mixed`、C# `EnableControlledMixed`、Python `enable_controlled_mixed`）；首版逐步原生基線可能慢於 VM。明確的 Jit 不受此成本策略限制。`ControlledNativeExecutions`／`AotExecutions` 計算實際原生入口。
 
 請參閱[實驗性行動嵌入 — 受控原生執行與靜態 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md#mobile-jit-selection)。
 

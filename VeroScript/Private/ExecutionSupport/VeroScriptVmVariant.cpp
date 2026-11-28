@@ -16,6 +16,13 @@ namespace VeroScript
 	bool VeroScriptVm::DiscardExternalValues(const FBytecodeModule& Module, std::vector<FValue>& Values,
 	    const std::vector<FValue>& Keep, const std::vector<FNativeFunction>* Natives, FHotReloadState* Persistent)
 	{
+		return DiscardExternalValuesInternal(Module, Values, Keep, Natives, Persistent, nullptr);
+	}
+
+	bool VeroScriptVm::DiscardExternalValuesInternal(const FBytecodeModule& Module, std::vector<FValue>& Values,
+	    const std::vector<FValue>& Keep, const std::vector<FNativeFunction>* Natives, FHotReloadState* Persistent,
+	    const std::unordered_set<const void*>* const KeepIdentities)
+	{
 		if (Persistent && Persistent->bExecutionResetRequired)
 		{
 			MarkExecutionResetRequired();
@@ -54,9 +61,9 @@ namespace VeroScript
 		// any Keep root. Still use the ordinary three-phase destructor/detach pass.
 		// Shared subgraphs and cycles conservatively retain the full protection scan.
 		bool NeedsKeep = false;
-		for (const auto& Value : Values)
+		for (auto It = Values.begin(); !KeepIdentities && It != Values.end(); ++It)
 		{
-			if (!VisitValueGraph(Value, [](const FValue& V, const void*)
+			if (!VisitValueGraph(*It, [](const FValue& V, const void*)
 			{
 				return std::visit([](const auto& Handle)
 				{
@@ -115,7 +122,7 @@ namespace VeroScript
 			ActiveNatives = nullptr;
 			return false;
 		}
-		const bool Released = DiscardValueRoots(Values, &Identities);
+		const bool Released = DiscardValueRoots(Values, KeepIdentities ? KeepIdentities : &Identities);
 		const bool Exceptions = ReleasePendingScriptException();
 		const bool Ok = !bHasError && ((Released && Exceptions) || bExitRequested);
 		if (Persistent && RequiresReset())

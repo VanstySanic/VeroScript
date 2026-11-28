@@ -22,6 +22,8 @@ Session コードの再利用条件、制限付き実行、保持上限、集計
 
 `veroscript_jit_query` の POD 交渉は C++ ファクトリー作成前に API、ヘッダー指紋、コンパイラー/STL、C++ モード、ランタイム、プラットフォームを照合します。ファクトリー、ワーカー、実行コードの寿命までライブラリを保持します。Core 単独、注入契約、非互換ライブラリ、明示選択、再実行しないフォールバック、資源回収、Session キャッシュ無効化を検証します。配布は `package-veroscript-jit.py` を使い、独立バージョンでも ABI 照合は必要です。iOS 実機／シミュレーターは動的ロードとネイティブ生成を禁止し、静的ポータブルバックエンドは別途検証が必要です。
 
+Android AAR の Gradle ビルドは [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json) の `businesses.Jit` を読み取ります。`-PveroscriptAsmJitVersion=<version>` で AsmJit の製品バージョンを明示できます。
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/ja-JP/jit-and-concurrency.md)
 
 ## 保持バイト割当量

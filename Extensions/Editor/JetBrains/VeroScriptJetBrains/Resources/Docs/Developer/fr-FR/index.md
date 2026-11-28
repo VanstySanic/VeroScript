@@ -1,6 +1,6 @@
 # Documentation développeur — Rider
 
-Les responsabilités communes éditeur/natif et la maintenance des six langues sont décrites dans [Intégration commune des éditeurs](../../../../../../../../Resources/Docs/Developer/fr-FR/editors.md).
+Les responsabilités communes éditeur/natif et la maintenance des langues enregistrées sont décrites dans [Intégration commune des éditeurs](../../../../../../../../Resources/Docs/Developer/fr-FR/editors.md).
 
 Utilisez `VeroScriptBundle` / `DynamicBundle` et les ressources `.properties` localisées. Vérifiez les paramètres `MessageFormat` et les apostrophes échappées, avec substitution réelle lorsque l’exécution est autorisée.
 
@@ -55,6 +55,12 @@ Check passe toujours `--backend=vm` sans changer la préférence de backend Run 
 <a id="rider-platform-sdk"></a>
 
 Sans `localIdePath`, les deux projets Rider résolvent l’archive SDK multi-OS avec `rider(platformVersion) { useInstaller = false }` ; l’installateur plateforme n’est pas le SDK de développement. `-PlocalIdePath=<directory>` sélectionne un IDE local existant. Préservez versions/branche Rider, dépendances de plugins et JDK ci-dessus, et validez chaque OS séparément.
+
+## Protocole des hôtes préparés
+
+Les modes supplémentaires `preparedLaunch` et `preparedProgramAttach` conservent les valeurs et comportements par défaut de `run`/`check`/`attach`, avec un hôte TCP externe. Après la capacité booléenne correspondante explicitement retournée par initialize, envoyez uniquement `launchMode: "prepared"` ou `attachMode: "program"`, avec les `ownerId` et `programId` exacts. Ces cibles n’héritent pas de la sémantique du projet, ne résolvent pas les outils locaux et ne sauvegardent pas les documents. Une capacité absente, false, non booléenne ou correspondant à l’autre mode rejette l’opération avant toute requête cible. Aucun chargement ordinaire de secours n’est permis.
+
+Analysez les métadonnées natives des deux réponses. `veroscriptHostId` doit correspondre au propriétaire demandé, `veroscriptProgramId` au programme et l’identifiant de domaine doit être non vide. Préservez les révisions opaques. Les opérations, arrêts précoces, annulations et nettoyages suivent les sessions de domaine ; la déconnexion utilise par défaut `terminateDebuggee=false`. Enregistrez `veroscriptCoroutine` une seule fois sans changer la génération de pause ni la frame sélectionnée. Les tests de protocole couvrent capacités, identités, arguments restreints, annulation et comportement historique sans exécuter de VM. Validez séparément le plugin distribué et le Runtime réel ; ne relevez la référence du Runtime validé qu’après réussite du candidat officiel correspondant.
 
 <!-- docs-navigation -->
 

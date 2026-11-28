@@ -32,7 +32,9 @@ Core 接收已解析、篩選啟用狀態的不可變快照，並提供共用後
 
 包含 `VeroScriptNativeExtensionLoader.h`。`LoadNativeExtension` 只接受明確的絕對程式庫檔案，不探索套件名稱、PATH 或工作目錄。靜態連結模組以相同查詢函式及擁有者呼叫 `QueryNativeExtension`。C 匯出符號為 `veroscript_extension_query`，`NativeExtensionApiVersion` 為 **0.1.1**。登錄前檢查預期 ID、版本與角色。
 
-固定配置查詢描述元須符合公開 SDK ABI、Core 實作身分、編譯器/STL/執行階段、架構/平台、RTTI 及例外模式。C 查詢不代表後續 C++ 物件具穩定 C ABI。MSVC 動態擴充要求共用 CRT；iOS 與 WebAssembly 使用靜態登錄。二進位雜湊只識別快取，不驗證真實性或簽章；套件客戶端驗證可信產物並保留不可變檔案租約。
+直接載入程式庫或靜態登錄時，固定配置查詢描述元須符合公開 SDK ABI、Core 實作身分、編譯器、STL、執行階段、架構、平台、RTTI 與例外模式。C 查詢不代表後續 C++ 物件具穩定 C ABI。MSVC 動態擴充要求共用 CRT；iOS 與 WebAssembly 使用靜態登錄。二進位雜湊只識別快取，不驗證真實性或簽章；套件客戶端驗證可信產物並保留不可變檔案租約。
+
+支援相容 ABI 的動態模組透過 `QueryCompatibleNativeExtension` 公開該 ABI。對於已驗證的套件項目，套件管理器提供 `FNativeExtensionArtifactContract`，供載入器檢查宿主相容 ABI 與該項目的生成建置。請參閱[原生模組相容性](../../../../../VeroScriptPackageManager/Resources/Docs/Developer/zh-TW/index.md#native-module-compatibility)。
 
 以 `FNativeExtensionRegistry::Add` 暫存模組。其 `Create` 接收 `INativeExtensionHost`，登錄函式、型別/成員、泛型範本、別名、註解詞彙、編譯處理器與服務提供者。擴充使用宿主虛擬函式表，不連結自己的靜態 Core。登錄具有原子性，失敗時保留先前快照。透過 `GetBindings`、`GetProcessors`、`GetProviders`、`GetOwners`、`GetDependencies`、`GetFingerprint` 建立已解析環境。可用契約應取自 `GetDependencies` 中已驗證的載入描述元與二進位身分，不可只由套件版本推測；其中的版本是原生元件版本，不會自動替換成發行套件版本。每個原生繫結提供者都須具精確的可用外部相依契約。
 
@@ -46,7 +48,7 @@ Core 接收已解析、篩選啟用狀態的不可變快照，並提供共用後
 
 編譯指紋包含圖形擁有權、原始碼身分、繫結、處理器版本/設定、註解定義與編譯策略。即使沒有另外提供宿主設定指紋，原生登錄的設定項目也會自動加入處理器身分。資源另加入精確讀取相依。執行專用設定具有獨立執行身分。缺乏身分或非決定性的原生宿主服務會停用處理器快取；其他影響生成輸出的不透明回呼及設定也須由宿主提供穩定身分。
 
-`FExternalDependency` 記錄精確 ID/版本/ABI/建置/內容身分；Core 只驗證、合併及序列化，不求解版本。必要契約保留於位元碼、`.vslib`/`.vsapp` 及連結結果；執行契約缺少或不符時，在初始化程式或 JIT 執行前失敗。開放泛型套件原始碼保留生產者範圍，匯入宿主須提供相容原生繫結及對應要求。套件輔助模組保留的擁有者 ID，即使其原始碼已內嵌於程式庫，也須在有效環境中宣告範圍與直接相依。產品及位元碼版本仍為 **0.1.1**，不接受較舊的開發版位元碼。
+`FExternalDependency` 記錄精確 ID/版本/ABI/建置/內容身分；Core 只驗證、合併及序列化，不求解版本。必要契約保留於位元碼、`.vslib`/`.vsapp` 及連結結果；執行契約缺少或不符時，在初始化程式或 JIT 執行前失敗。開放泛型套件原始碼保留生產者範圍，匯入宿主須提供相容原生繫結及對應要求。套件輔助模組保留的擁有者 ID，即使其原始碼已內嵌於程式庫，也須在有效環境中宣告範圍與直接相依。產品及位元碼版本仍為 **0.2.1**，不接受較舊的開發版位元碼。
 
 獨立 AOT 可透過相同環境與生成宣告匯出純腳本結果。具有執行相依的原生套件契約時，在目標執行階段配接器提供部署與繫結契約前會拒絕匯出，不會默默以無關 extern 宣告替換擴充回呼。
 

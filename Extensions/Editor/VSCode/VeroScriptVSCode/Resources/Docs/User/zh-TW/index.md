@@ -32,6 +32,12 @@ program 模式的 attach 使用 program、host、port 連線至已接聽的 TCP 
 
 連線至宿主應用程式提供的相容 TCP DAP 端點。原生程式碼使用對應偵錯器，腳本使用本外掛偵錯。
 
+### 偵錯宿主備妥的程式
+
+在 `launch.json` 中加入 **VeroScript: 啟動預備程式** 或 **VeroScript: 附加至預備程式** 範本。使用預備 DAP 端點的 `host`、`port`、`ownerId` 和 `programId`，兩個 ID 須與宿主提供的值完全相符。使用 `request: "launch"` 和 `launchMode: "prepared"` 啟動備妥的進入點，或使用 `request: "attach"` 和 `attachMode: "program"` 偵錯宿主選定的程式。
+
+端點必須宣告支援所選操作。程式、進入點、引數、路徑和執行設定由宿主負責。這兩種模式不需要本機 Runtime 或進入檔案。中斷連線會釋放偵錯器，程式仍由宿主管理。
+
 ### 執行域線上附加
 
 執行 **VeroScript: 附加至執行域** 或使用 launch.json 範本。request 為 attach、attachMode 為 domain，提供 host/port，可選 domainId 校驗目標身分；留空或省略時使用端點提供的執行域。不需要開啟檔案或本機 Runtime。此模式不會儲存、載入或重新啟動指令碼，拒絕 program、編譯/執行覆寫參數及 debugServer。同一偵錯連線可跨越多次宿主呼叫。 宿主結束偵錯工作階段後，外掛會完成斷開流程，不要求取消腳本執行。

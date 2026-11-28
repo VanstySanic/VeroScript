@@ -1014,8 +1014,16 @@ namespace VeroScript
 		{
 			return "invalid function index";
 		}
+		const auto RuntimeFallback = Impl->Slots[FunctionIndex].RuntimeFallback;
+		return RuntimeFallback == EJitFallbackReason::None
+		    ? GetFunctionPlanReason(FunctionIndex)
+		    : JitFallbackReasonName(RuntimeFallback);
+	}
+
+	std::string_view FJitBackendCache::GetFunctionPlanReason(const std::uint16_t FunctionIndex) const noexcept
+	{
+		if (FunctionIndex >= Impl->Slots.size()) return {};
 		const auto& Slot = Impl->Slots[FunctionIndex];
-		if (Slot.RuntimeFallback != EJitFallbackReason::None) return JitFallbackReasonName(Slot.RuntimeFallback);
 		if (!Slot.Reason.empty())
 		{
 			return Slot.Reason;

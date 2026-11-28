@@ -25,12 +25,18 @@ export class VeroTasks implements vscode.TaskProvider {
 		try {
 			const folder = typeof task.scope === 'object' ? task.scope : undefined;
 			const active = vscode.window.activeTextEditor?.document.uri;
-			const baseUri = folder?.uri ?? active;
+			const definition = task.definition as VeroTaskDefinition;
+			const program = definition.program;
+			const absoluteProgram = typeof program === 'string' && path.isAbsolute(program)
+				&& (process.platform !== 'win32' || path.parse(program).root.length > 1)
+				&& !/\$\{[^}]+\}/.test(program) ? vscode.Uri.file(path.normalize(program)) : undefined;
+			const baseUri = folder?.uri ?? absoluteProgram ?? active;
 			if (!baseUri) {
 				throw new Error(vscode.l10n.t('This task needs a workspace folder or an active file.'));
 			}
-			const context = this.services.context(baseUri, active?.scheme === 'file' ? active.fsPath : undefined);
-			const execution = await this.execution(task.definition as VeroTaskDefinition, context, active?.fsPath);
+			const activeFile = active?.scheme === 'file' ? active.fsPath : undefined;
+			const context = this.services.context(baseUri, activeFile);
+			const execution = await this.execution(definition, context, activeFile);
 			const resolved = new vscode.Task(task.definition, task.scope ?? vscode.TaskScope.Workspace, task.name, task.source, execution, task.problemMatchers);
 			resolved.group = task.group;
 			resolved.presentationOptions = task.presentationOptions;

@@ -222,12 +222,13 @@
 						(*OrderedMapHandle)->EnumKeyOrder,
 						*EnumKey);
 				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*OrderedMapHandle)->KeyTypeName))
+				{
+					VisitBucket((*OrderedMapHandle)->ObjectEntries.emplace(), (*OrderedMapHandle)->ObjectKeyOrder, *ObjectKey);
+				}
 				else if (const auto* HostKey = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					HostKey && *HostKey
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*OrderedMapHandle)->KeyTypeName,
-							SourceLocation))
+					HostKey && HostKeyMatchesType(*HostKey, (*OrderedMapHandle)->KeyTypeName))
 				{
 					VisitBucket(
 						(*OrderedMapHandle)->HostEntries,
@@ -319,7 +320,9 @@
 						}
 						return true;
 					};
-				const bool bAppended = VmDetail::IsSigned32KeyStorageType(
+				const bool bAppended = (*OrderedMapHandle)->ObjectEntries
+					? AppendOrdered(*(*OrderedMapHandle)->ObjectEntries, (*OrderedMapHandle)->ObjectKeyOrder)
+					: VmDetail::IsSigned32KeyStorageType(
 					(*OrderedMapHandle)->KeyTypeName)
 					? AppendOrdered(
 						(*OrderedMapHandle)->IntEntries,
@@ -473,12 +476,13 @@
 						(*OrderedMapHandle)->EnumKeyOrder,
 						*EnumKey);
 				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*OrderedMapHandle)->KeyTypeName))
+				{
+					bAdded = AddValue((*OrderedMapHandle)->ObjectEntries.emplace(), (*OrderedMapHandle)->ObjectKeyOrder, *ObjectKey);
+				}
 				else if (const auto* HostKey = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					HostKey && *HostKey
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*OrderedMapHandle)->KeyTypeName,
-							SourceLocation))
+					HostKey && HostKeyMatchesType(*HostKey, (*OrderedMapHandle)->KeyTypeName))
 				{
 					bAdded = AddValue(
 						(*OrderedMapHandle)->HostEntries,
@@ -587,12 +591,14 @@
 						!= (*OrderedMapHandle)->EnumEntries.end());
 					return true;
 				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
+				{
+					Push((*OrderedMapHandle)->ObjectEntries.emplace().count(*Key) != 0);
+					return true;
+				}
 				if (const auto* Key = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Key && *Key
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*OrderedMapHandle)->KeyTypeName,
-							SourceLocation))
+					Key && HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 				{
 					Push(
 						(*OrderedMapHandle)->HostEntries.find(*Key)
@@ -784,12 +790,23 @@
 					Push(true);
 					return true;
 				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
+				{
+					auto Removed = (*OrderedMapHandle)->ObjectEntries.emplace().extract(*Key);
+					if (!Removed)
+					{
+						Push(false);
+						return true;
+					}
+					auto& Order = (*OrderedMapHandle)->ObjectKeyOrder;
+					Order.erase(std::remove(Order.begin(), Order.end(), *Key), Order.end());
+					if (!ReleaseValue(Removed.mapped(), SourceLocation)) return false;
+					Push(true);
+					return true;
+				}
 				if (const auto* Key = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Key && *Key
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*OrderedMapHandle)->KeyTypeName,
-							SourceLocation))
+					Key && HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 				{
 					auto It = (*OrderedMapHandle)->HostEntries.find(*Key);
 					if (It == (*OrderedMapHandle)->HostEntries.end())
@@ -917,6 +934,14 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*OrderedMapHandle)->ObjectEntries)
+				{
+					ReserveDynamicArrayStorage(*KeysArray, (*OrderedMapHandle)->ObjectKeyOrder.size());
+					for (const auto& Key : (*OrderedMapHandle)->ObjectKeyOrder)
+					{
+						if (!AppendDynamicArrayValue(*KeysArray, FValue{Key}, SourceLocation)) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName))
@@ -1079,6 +1104,20 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*OrderedMapHandle)->ObjectEntries)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*OrderedMapHandle)->ObjectKeyOrder.size());
+					for (const auto& Key : (*OrderedMapHandle)->ObjectKeyOrder)
+					{
+						const auto* Value = VmDetail::FindScriptMapValue(**OrderedMapHandle, Key);
+						if (!Value)
+						{
+							ReportError("ordered_map key order desync", SourceLocation);
+							return false;
+						}
+						if (!AppendDynamicArrayValue(*ValuesArray, *Value, SourceLocation)) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName))
@@ -1320,6 +1359,21 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*OrderedMapHandle)->ObjectEntries)
+				{
+					EntriesArray->Elements.reserve((*OrderedMapHandle)->ObjectKeyOrder.size());
+					for (const auto& Key : (*OrderedMapHandle)->ObjectKeyOrder)
+					{
+						const auto* Value = VmDetail::FindScriptMapValue(**OrderedMapHandle, Key);
+						if (!Value)
+						{
+							ReportError("ordered_map key order desync", SourceLocation);
+							return false;
+						}
+						FValue Cloned;
+						if (!CloneValueOrReport(*Value, Cloned, SourceLocation) || !PushEntry(Key, std::move(Cloned))) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName))

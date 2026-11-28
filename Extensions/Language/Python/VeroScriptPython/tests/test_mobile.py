@@ -190,6 +190,8 @@ class MobileContracts(unittest.TestCase):
 				self.assertIn("--check-host", command)
 				self.assertEqual(Path(command[1]), TOOLS / "mobile_sdk.py")
 			elif command[0] == "cmake":
+				if "-B" in command:
+					Path(command[command.index("-B") + 1]).mkdir(parents=True, exist_ok=True)
 				if "--build" in command and Path(command[2]).name == "build-" + str(fail_target):
 					raise subprocess.CalledProcessError(1, command)
 				if "--install" in command:

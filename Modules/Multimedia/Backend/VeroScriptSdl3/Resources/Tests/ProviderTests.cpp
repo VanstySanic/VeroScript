@@ -5,6 +5,7 @@
 #include "VeroScriptPath.h"
 #include "VeroScriptPlatformApi.h"
 #include "VeroScriptGraphicsComposition2D.h"
+#include "VeroScriptSdl3.h"
 #if VS_TEST_AUDIO
 #include "VeroScriptAudio.h"
 #endif
@@ -35,7 +36,7 @@ int main(int Count, char** Args)
 	{
 		FNativeExtensionLoadOptions Load;
 		Load.ExpectedId = "veroscript-sdl3";
-		Load.ExpectedVersion = "0.1.1";
+		Load.ExpectedVersion = Sdl3::ModuleVersion;
 		Load.ExpectedRoles =
 			NativeExtensionRole(ENativeExtensionRole::Provider) | NativeExtensionRole(ENativeExtensionRole::Bindings);
 		auto Module = LoadNativeExtension(PathUtil::ToUtf8(std::filesystem::absolute(Args[1])), Error, Load);

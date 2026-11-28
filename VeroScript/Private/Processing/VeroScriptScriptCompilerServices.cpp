@@ -1092,6 +1092,7 @@ namespace VeroScript::ScriptExtensions
 		            {"constructor", 256},
 		            {"destructor", 512},
 		            {"function", 1024},
+		            {"free_function", 1024},
 		            {"global_variable", 2048},
 		            {"enum_member", 4096},
 		            {"type_alias", 8192},
@@ -1666,6 +1667,44 @@ namespace VeroScript::ScriptExtensions
 			}
 
 			return Array("std.compiler.declaration_info", std::move(V));
+		});
+		Member(*this, "context", "declarations", A("declaration_info"), {E("target"), S(String), S(String)},
+		    [this](const auto& C) -> FValue
+		{
+			Validate(This(C), "context");
+			const auto Target = Integer(Arg(C, 0));
+			const auto Module = Text(Arg(C, 1));
+			const auto Owner = Text(Arg(C, 2));
+			if (Target <= 0 || Target > AnnotationAllTargets)
+			{
+				throw std::runtime_error("invalid declaration target mask");
+			}
+
+			std::vector<FValue> V;
+			for (const auto& D : Context->Declarations)
+			{
+				CheckAnalysisCancellation();
+				if ((AnnotationTargetMask(D.Target) & static_cast<std::uint32_t>(Target)) != 0 &&
+				    (Module.empty() || D.ModulePath == Module) &&
+				    (Owner.empty() || D.OwnerId == Owner))
+				{
+					V.push_back(Declaration(&D));
+				}
+			}
+			return Array("std.compiler.declaration_info", std::move(V));
+		});
+		Member(*this, "context", "has_top_level_function", S(Bool), {S(String)},
+		    [this](const auto& C) -> FValue
+		{
+			Validate(This(C), "context");
+			const auto Name = NormalizeFunctionName(Text(Arg(C, 0)));
+			return std::any_of(Context->Declarations.begin(), Context->Declarations.end(),
+			    [&](const auto& D)
+			{
+				CheckAnalysisCancellation();
+				return D.Target == EAnnotationTarget::Function && D.ModulePath == Context->ModuleId &&
+				    D.OwnerId.empty() && !D.bLocal && D.Name == Name;
+			});
 		});
 		Member(*this, "context", "blocks", A("block_info"), {},
 		    [this](const auto& C) -> FValue

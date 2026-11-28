@@ -8,6 +8,7 @@
 #include <map>
 #include <atomic>
 #include <mutex>
+#include <string_view>
 
 namespace VeroScript::Gui
 {
@@ -39,6 +40,7 @@ namespace VeroScript::Gui
 	class FContext : public std::enable_shared_from_this<FContext>
 	{
 		friend class FWidget;
+		friend class FSubscription;
 		friend struct FMarkupRuntime;
 
 	public:
@@ -51,16 +53,33 @@ namespace VeroScript::Gui
 												std::string& Error);
 		/** Reclaims contexts retired by final release on another thread. Call on the owner before shutdown. */
 		static bool CollectRetired(std::string& Error);
+		/** Runs host validation on the owner thread while this mounted tree is read-only.
+		 * Use a separate context to mount and lay out candidate widgets. */
+		bool ValidateCandidate(const std::function<bool(std::string&)>& Validate, std::string& Error);
 		bool SetRoot(std::shared_ptr<FWidget> Value, std::string& Error);
 		std::shared_ptr<FWidget> GetRoot() const;
 		bool SetViewport(const FViewport& Value, std::string& Error);
 		/** Lowest style layer, evaluated independently inside each declaration scope. */
 		bool SetTheme(std::shared_ptr<const FStyleSheet> Value, std::string& Error);
+		/** Validate a replacement against the current tree before changing a single attached sheet.
+		 * Scope and source identity select one sheet. The next update applies the validated cascade. */
+		bool ReplaceStyleSheet(std::uint64_t Scope, std::string_view SourceIdentity,
+		    std::shared_ptr<const FStyleSheet> Replacement, std::string& Error);
 		bool SetResourceReader(FResourceReader Reader, std::string& Error);
 		bool LoadFont(const FFontFace& Font, std::string& Error);
 		bool SetFrameService(std::string Id, std::shared_ptr<IFrameService> Service, std::string& Error);
 		std::shared_ptr<IFrameService> GetFrameService(const std::string& Id, std::string& Error) const;
 		bool SetWindowMetrics(std::uint64_t WindowId, const Platform::FWindowMetrics& Metrics, std::string& Error);
+		/** Opt into checking NeedsUpdate/NeedsFrame before calling Update/Render.
+		 * Explicit Update and Render still execute. Opt in only if the target can
+		 * be reused; request a frame after externally invalidating its contents. */
+		bool SetIdleFrameReuseEnabled(bool bEnabled, std::string& Error);
+		bool NeedsUpdate() const noexcept;
+		/** Includes pending updates and any rendering still required after Update. */
+		bool NeedsFrame() const noexcept;
+		/** Thread-safe invalidation, for example on resource completion or exposure.
+		 * A host that sleeps on an external event loop must also wake that loop. */
+		void RequestFrame() noexcept;
 		bool Update(double ElapsedSeconds, std::string& Error);
 		bool Render(bool& bPresented, std::string& Error);
 		bool ProcessEvent(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
@@ -117,6 +136,7 @@ namespace VeroScript::Gui
 		bool SelectRadio(const std::shared_ptr<FWidget> &Widget, std::string &Error);
 		FContext(std::unique_ptr<IBackendContext> Backend, const FViewport& Viewport);
 		bool Check(std::string& Error) const;
+		void CaptureFrameActivity(const std::vector<std::shared_ptr<FWidget>>& Nodes);
 		bool Gather(std::vector<std::shared_ptr<FWidget>>& Nodes, std::string& Error) const;
 		bool Eligible(const std::shared_ptr<FWidget>& Value, bool bPointer, bool bFocus) const;
 		std::shared_ptr<FWidget> GetModalRoot() const;
@@ -151,12 +171,17 @@ namespace VeroScript::Gui
 		std::vector<std::function<bool(std::string&)>> Pending;
 		std::mutex PendingMutex;
 		std::atomic<bool> bAcceptingWork{true};
+		std::atomic<bool> bFrameRequested{false};
+		bool bIdleFrameReuseEnabled = false, bUpdateComplete = false, bFrameRendered = false;
+		bool bHasPollingWidgets = true;
+		std::vector<std::weak_ptr<FWidget>> IdleLifecycleNodes;
 		FContext* RetiredNext = nullptr;
 		std::vector<std::weak_ptr<FWidget>> LayoutNodes;
 		std::uint64_t Round = 0, Frame = 0, WindowId = 0;
 		double WindowScaleX = 1, WindowScaleY = 1, LastTime = 0;
 		bool bUpdating = false, bDraining = false, bDispatching = false, bRendering = false;
 		bool bSynchronizingScripts = false;
+		bool bValidatingCandidate = false;
 		bool bDirty = true, bReady = false;
 		bool bNotifyingLayout = false, bNextFrameDirty = false, bFinalizing = false;
 		std::map<std::uint64_t, FFloatingState> FloatingStates;

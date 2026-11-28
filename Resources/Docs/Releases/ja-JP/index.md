@@ -1,0 +1,14 @@
+# リリースノート
+
+製品を横断する変更点、互換性と移行の案内、各製品のリリースノートを確認できます。
+
+- [VeroScript 0.2.1](0.2.1.md)
+- [Core 0.2.1 リリースガイド](core-0.2.1.md)
+
+---
+
+[ユーザーガイド](../../User/ja-JP/index.md)
+
+<!-- locale-navigation -->
+
+[English](../en-US/index.md) · [Français](../fr-FR/index.md) · **日本語** · [한국어](../ko-KR/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)

@@ -50,7 +50,7 @@ public sealed unsafe class VeroScriptCallable : IDisposable
 					? stackalloc nint[arguments.Length]
 					: new nint[arguments.Length];
 		using var nativeArgumentsLifetime = new NativeLifetime(ValueHandleMarshaller.Copy(arguments, nativeArguments, nameof(arguments),
-			"Arguments cannot contain null."));
+			"Arguments cannot contain null."), mayInvokeCallbacks: true);
 		var returnValue = new VeroScriptValue();
 		var result = new NativeRunResult { StructSize = (uint)sizeof(NativeRunResult) };
 		try
@@ -137,6 +137,7 @@ public sealed unsafe class VeroScriptCallable : IDisposable
 		}
 		if (destroy != 0)
 		{
+			using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 			NativeMethods.vs_interop_callable_destroy(destroy);
 		}
 	}

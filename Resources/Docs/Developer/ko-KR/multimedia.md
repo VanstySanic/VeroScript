@@ -8,6 +8,8 @@
 
 재배포하는 모든 종속성의 원문 라이선스와 고정 소스 목록을 보존합니다. 타사 법적 문서는 원래 언어로 유지합니다.
 
+소스에서 Core 바인딩을 빌드할 때는 [Core SDK 선택 안내](../../../../VeroScript/Resources/Docs/Developer/ko-KR/build-and-assets.md#source-core-sdk-selection)를 따르세요.
+
 ## 모듈 가이드
 
 | 모듈 | 사용 | 유지보수 |

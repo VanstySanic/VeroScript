@@ -3,6 +3,7 @@
 
 #include "TypeSupport/VeroScriptConstantRepresentation.h"
 #include "VeroScriptParser.h"
+#include "Compiler/VeroScriptCompilerStackGuard.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptDiagnostics.h"
@@ -2594,7 +2595,7 @@ namespace VeroScript
 		return true;
 	}
 
-	bool VeroScriptParser::ParseUsingDecl(const bool bExported)
+	bool VeroScriptParser::ParseUsingDecl(const bool bExported, FDeclMeta DeclMeta)
 	{
 		const FSourceLocation Location = Peek().Location;
 		if (!Match(ETokenKind::Keyword) || (Previous().Lexeme != "using" && Previous().Lexeme != "typedef"))
@@ -2639,6 +2640,7 @@ namespace VeroScript
 		AliasDecl.DeclarationContext = CaptureDeclarationContext();
 		AliasDecl.Scope.Kind = "alias";
 		AliasDecl.Scope.bExported = bExported;
+		AliasDecl.DeclMeta = std::move(DeclMeta);
 		Program->TypeAliases.push_back(std::move(AliasDecl));
 		ForwardTypeNames.insert(AliasName);
 		return true;
@@ -2696,7 +2698,7 @@ namespace VeroScript
 			}
 			int& Depth;
 		} DepthGuard{NamespaceParseDepth};
-		if (++NamespaceParseDepth > 128)
+		if (++NamespaceParseDepth > 128 || !HasCompilerStackHeadroom())
 		{
 			ReportErrorAt(Location, "namespace nested too deeply");
 			return false;
@@ -2902,9 +2904,10 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!PendingDeclMeta.empty())
+				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
+				if (bUsingNamespace && !PendingDeclMeta.empty())
 				{
-					ReportErrorAt(Peek(), "annotations are not supported on using/typedef");
+					ReportErrorAt(Peek(), "annotations are not supported on using namespace directives");
 					if (!RecoverAfterDeclarationError())
 					{
 						ActiveNamespacePrefix = PreviousPrefix;
@@ -2912,7 +2915,6 @@ namespace VeroScript
 					}
 					continue;
 				}
-				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
 				if (bUsingNamespace && bExported)
 				{
 					ReportErrorAt(Peek(), "using namespace directive cannot be exported");
@@ -2923,7 +2925,7 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported)))
+				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported, std::move(PendingDeclMeta))))
 				{
 					if (!RecoverAfterDeclarationError())
 					{

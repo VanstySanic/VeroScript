@@ -365,7 +365,10 @@ namespace VeroScript::VmStringLocals
 					Bytecode::ReadU16LE(Code.data() + Next + StoreOffset + 1u) == Slot)
 				{
 					if (Source->size() > Target->max_size() - Target->size()) return EFusionResult::None;
-					try {Runtime::AppendString(*Target, *Source);}
+					try
+					{
+						Runtime::AppendString(*Target, *Source);
+					}
 					catch (const std::bad_alloc &)
 					{
 						return EFusionResult::None;

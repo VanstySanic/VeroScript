@@ -22,6 +22,8 @@ Session 程式碼重用資格、執行治理、保留限制與記帳統一維護
 
 `veroscript_jit_query` POD 交握在建立 C++ 工廠前檢查 API、公開標頭指紋、編譯器／STL、C++ 模式、執行程式庫與平台。工廠、工作執行緒和可執行成品存活時保留程式庫。驗證純 Core、注入契約、不相容程式庫、明確檔案／目錄選擇、不重播的退回、資源回收和 Session 快取失效。用 `package-veroscript-jit.py` 打包；獨立版本不能免除 ABI 相符。iOS 真機和模擬器均禁止動態載入及原生發碼；靜態可攜式後端須另行驗證。
 
+Android AAR 的 Gradle 建置會從 [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json) 讀取 `businesses.Jit`。可用 `-PveroscriptAsmJitVersion=<version>` 明確指定 AsmJit 產品版本。
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/zh-TW/jit-and-concurrency.md)
 
 ## 保留位元組配額

@@ -2,14 +2,16 @@
 
 ## Use the service
 
-`RmlUi::CreateBackend` adapts GUI trees to the Graphics renderer. A native host provides both font and text-layout services, and Image unless it supplies a decoder for loaded images. Rendering borrows a device and exactly one surface/texture target; explicit layout-only mode requires neither rendering target. Synchronize and update successfully before rendering. GUI service: `gui` / `veroscript.gui`; its interface version follows the Gui release version, currently `0.1.1`.
+`RmlUi::CreateBackend` adapts GUI trees to the Graphics renderer. A native host provides both font and text-layout services, and Image unless it supplies a decoder for loaded images. Rendering borrows a device and exactly one surface/texture target; explicit layout-only mode requires neither rendering target. Synchronize and update successfully before rendering. GUI service `gui` / `veroscript.gui` uses the interface version of the Gui build.
 
 The adapter supports typed layout, text, basic controls, input and the Graphics composition capabilities it reports. ML/CSS use the GUI frontend, not arbitrary browser CSS or native RML. Close the backend on its owner thread and collect deferred retirement before closing borrowed resources. Failed cleanup retains resources for retry. Layout/renderer/font capabilities and limits are part of the selected native providers; installing an editor plug-in does not supply them.
 
 ## SDK and integration
 
+For a desktop CMake project, point CMake at a matching set of installed RmlUi and Gui SDKs. For a source upgrade, rebuild RmlUi and its dependencies against the selected SDK.
+
 ```cmake
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptRmlUi CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::RmlUi)
 ```
 

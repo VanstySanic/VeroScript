@@ -351,20 +351,23 @@ namespace VeroScript
 		std::string ExpectedReturn;
 		const bool Contextual = Runtime::ParseFunctionType(ExpressionExpectedType, ExpectedParameters, ExpectedReturn);
 		const auto Names = BuildFreeFunctionLookupNames(Reference.Name, CurrentModulePath);
+		std::vector<std::size_t> MergedIndices;
+		const auto& Indices = FindDeclarationCandidates(SourceFunctionNames, Names, MergedIndices);
 		bool Local = false;
-		for (const auto &Declaration : ActiveProgram->Functions)
+		for (const auto Index : Indices)
 		{
-			if (Declaration.ModulePath == CurrentModulePath && !TemplateParameterNames(Declaration).empty() &&
-			    std::find(Names.begin(), Names.end(), Declaration.Name) != Names.end())
+			const auto& Declaration = ActiveProgram->Functions[Index];
+			if (Declaration.ModulePath == CurrentModulePath && !TemplateParameterNames(Declaration).empty())
 			{
 				Local = true;
+				break;
 			}
 		}
-		for (const auto &Declaration : ActiveProgram->Functions)
+		for (const auto Index : Indices)
 		{
 			CheckAnalysisCancellation();
+			const auto& Declaration = ActiveProgram->Functions[Index];
 			if (TemplateParameterNames(Declaration).empty() ||
-			    std::find(Names.begin(), Names.end(), Declaration.Name) == Names.end() ||
 			    (Local && Declaration.ModulePath != CurrentModulePath) ||
 			    !CanAccessSymbol(Declaration.ModulePath, Declaration.bExported, CurrentModulePath))
 			{

@@ -7,8 +7,8 @@ VeroScript peut être intégré dans un hôte C++. Les hôtes utilisent généra
 Core ne fournit pas d’interpréteur implicite. Les exemples ci-dessous utilisent la VM de bytecode statique distribuée séparément : recherchez les deux SDK, liez les deux cibles et configurez explicitement chaque configuration moteur ou Session. L’édition de liens seule ne sélectionne aucun backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -391,6 +391,16 @@ Les noms d’annotations respectent la casse par défaut. Pour accepter les vari
 
 Après une mise à niveau des SDK Core/C++, utilisez un nouveau répertoire de compilation ou recompilez tous les objets natifs. Avec MSVC localisé et Ninja sous Windows, exécutez `chcp 65001` dans l’invite de commandes développeur avant la configuration CMake et les compilations : le préfixe des inclusions détecté et la sortie du compilateur doivent utiliser le même encodage, sinon Ninja peut ignorer des modifications d’en-têtes.
 
+### Examiner les déclarations
+
+<a id="declaration-inspection"></a>
+
+Utilisez `VeroScriptCompile::InspectFile(path, options)` pour obtenir les déclarations et les diagnostics. Pour une source en mémoire, appelez `InspectSource(source, fileLabel, options, mode)`. La surcharge d’`InspectFile` accepte également un mode. Utilisez les mêmes options de compilation et le même environnement de modules que l’hôte. Les deux modes traitent les imports, le prétraitement et les extensions de compilation.
+
+`Declarations` est le mode par défaut. Après avoir vérifié `bSuccess`, lisez les déclarations avec `GetDeclarations()`. Choisissez `EDeclarationInspectionMode::FullCompile` pour vérifier le corps des fonctions ordinaires et obtenir `CompiledModule` à partir de la même préparation.
+
+Pour réutiliser une inspection réussie, activez `FCompileOptions::bTrackInputSnapshot`. Conservez les options de compilation et le plan de construction applicable. Avant la réutilisation, vérifiez que le champ optionnel `InputSnapshot` est présent et que `InputSnapshot->AreInputsCurrent()` renvoie vrai.
+
 ## Extensions de compilation en script
 
 `FEngineConfig::ScriptCompileExtensions` configure les scripts de compilation ; Session expose `SetScriptCompileExtensions`/`GetScriptCompileExtensions`. Définissez `Roots`, l'éventuel `RegistrationEntry`, `Configuration`, les sources en mémoire et les chemins de bibliothèque avant le chargement. `import compiler "builder.vs";` est autorisé par défaut ; `bAllowSourceImports=false` désactive cette entrée. Déployez le fichier `compiler.vs` correspondant au SDK.
@@ -414,6 +424,23 @@ L'environnement ne peut pas être remplacé tant qu'un programme est chargé. Te
 La compilation avec environnement utilise directement la préparation Core et ne consulte pas le cache persistant de bytecode Session/Engine. L'AOT de script pur prend en charge cet instantané ; les contrats natifs d'exécution sont refusés en attendant un adaptateur pour le runtime cible.
 
 `GetModuleEnvironment` retient l'instantané courant ; le `ModuleEnvironment` emprunté de la vue de débogage expose sources en mémoire et contrats des fournisseurs. Les overlays explicites sont prioritaires. Ces données décrivent les entrées de compilation, pas une copie figée de la source principale chargée ; l'hôte publie les révisions réelles de `LoadSource`.
+
+## Utiliser la bibliothèque d’hôte C++ partagée
+
+<a id="shared-cpp-host"></a>
+
+La bibliothèque facultative `VeroScriptCppHost` est disponible pour les builds Windows, Linux et macOS. Une distribution C++ de bureau construite avec `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON` inclut la bibliothèque et le contrat d’exécution correspondant dans son composant `Runtime`. Pour vérifier votre paquet, recherchez `lib/cmake/VeroScriptCppHost/VeroScriptCppHostConfig.cmake` dans ce composant. Les SDK C++ Android et iOS conservent leur structure statique.
+
+Pour construire la bibliothèque depuis les sources, activez la même option avec la cible de VM à bytecode disponible. Installez ensuite `VeroScriptExecutionContract` et `VeroScriptCppHost` dans le même préfixe. Dans `CMAKE_PREFIX_PATH`, indiquez le répertoire `Runtime` extrait ou installé, ou le préfixe d’installation de votre build. Remplacez `my_host` par la cible existante de votre hôte. Sous Windows, rendez le répertoire `bin` du préfixe accessible au démarrage de l’hôte pour charger la DLL et ses dépendances d’exécution.
+
+```cmake
+find_package(VeroScriptCppHost CONFIG REQUIRED)
+target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCppHost)
+```
+
+Incluez `VeroScriptCppHost.h` et passez votre `IEngineHost` à `CreateCppHostSession(host)`. Vérifiez si le résultat est nul, notamment si l’identité ABI du SDK diffère. Depuis le thread de création, appelez `Configure` avant de charger la source. La bibliothèque propose sa VM à bytecode liée comme solution de repli si vous laissez le choix de VM ouvert. Utilisez `LoadSource`, `Run` et `CallFunction` sur `ICppHostSession`.
+
+Une extension native indépendante peut utiliser la cible d’en-têtes `VeroScript::VeroScriptExecutionContract`. Passez son chemin et ses options d’enregistrement dans un `FCppHostExtension` à `CreateEnvironment`, puis utilisez l’environnement renvoyé dans la configuration. Employez la même build du SDK, le même mode C++ et le même runtime dans l’hôte, la bibliothèque et les extensions. Gardez le `IEngineHost` et la bibliothèque en vie pendant l’utilisation. Appelez `Release()` sur le thread de création et libérez les valeurs, environnements et services renvoyés avant de décharger la bibliothèque.
 
 ## API numériques exactes
 
@@ -447,9 +474,45 @@ Des liaisons natives et rappels stables peuvent réutiliser le code d’une gén
 
 `RetainMigratableValue(value, root, error)` inscrit explicitement le graphe détenu par l’hôte dans la migration des variables globales. Objets, conteneurs, alias, cycles et fermetures partagent les mêmes règles de compatibilité. `root.Read()` renvoie null pendant l’initialisation en attente, puis redevient disponible après validation ou restauration terminée. N’utilisez pas les handles bruts copiés pendant cette attente : ils ne sont pas automatiquement relocalisés. Les racines ordinaires bloquent toujours le remplacement, les racines de génération expirent, et Load/Clear exigent la libération des racines migrables. Le rechargement des sources exige `SetHotReloadEnabled(true)` ; les rechargements transactionnels de paquet/application utilisent aussi ce service de migration.
 
-Lisez `GetReloadStatus()` sur le thread propriétaire. `OperationId` est indépendant de `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` et `CommittedGeneration` : un numéro candidat peut être réutilisé après annulation. `Rejected` signifie non appliqué ; `Pending`, préparé ; `RolledBack`, restauration terminée ; `Applied`, initialisation validée ; `AppliedWithErrors`, échec ultérieur du traitement métier ou du nettoyage des valeurs retirées. `ResetRequired` concorde avec `RequiresReset()` et interdit de poursuivre ; recréez la Session si la restauration ou le nettoyage ne peuvent aboutir. Le résultat décrit la dernière demande de rechargement acceptée. Les effets natifs de l’hôte ne sont pas annulés.
+Pour un rechargement applicatif explicite, appelez `PrepareReloadApplication` sur le thread propriétaire au repos. La méthode initialise le candidat sans exécuter `main` et signale l’état `Prepared` quand il est prêt. Appelez `CommitReload` pour le publier ou `RollbackReload` pour restaurer le programme précédent. L’exécution ordinaire, la lecture des valeurs conservées et la reconfiguration sont suspendues jusqu’au règlement.
+
+La surcharge avec `FReloadMigration` associe les anciens noms canoniques aux nouveaux pour les types, variables globales et fonctions. Chaque correspondance est bijective sur les entrées fournies. Incluez la qualification du module et la signature de surcharge si présentes. `HostKeys` réindexe les clés hôtes conservées dans la même transaction. Utilisez des handles distincts du même type enregistré et du même protocole de clé, avec des hachages stables pendant la validation.
+
+Lisez `GetReloadStatus()` sur le thread propriétaire. `OperationId` est indépendant de `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` et `CommittedGeneration`. L’annulation rétablit la génération active. Les candidats suivants reçoivent de nouveaux numéros de génération. `Rejected` signifie non appliqué ; `Pending`, préparé ; `RolledBack`, restauration terminée ; `Applied`, initialisation validée ; `AppliedWithErrors`, échec ultérieur du traitement métier ou du nettoyage des valeurs retirées. `ResetRequired` concorde avec `RequiresReset()` et interdit de poursuivre ; recréez la Session si la restauration ou le nettoyage ne peuvent aboutir. Le résultat décrit la dernière demande de rechargement acceptée. Les effets natifs de l’hôte ne sont pas annulés.
 
 Core, l’intégration C++ et Application prennent en charge les chemins UTF-8 C++17/C++20 via `PathUtil::FromUtf8` / `ToUtf8`, sans désactiver `char8_t`. Même si les versions produit sont identiques, reconstruisez les backends et modules natifs avec la même implémentation Core.
+
+### Valider un rechargement préparé
+
+<a id="prepared-reload-validation"></a>
+
+Cette procédure s’applique si `VeroScriptSession.h` déclare `ValidatePreparedReload`. Après la réussite de `PrepareReloadApplication`, vous pouvez transmettre une fonction de validation à `ValidatePreparedReload` sur le thread propriétaire au repos. `FPreparedReloadView::GetModule()` et `GetGeneration()` donnent accès aux métadonnées et à la génération du candidat. Lisez une valeur globale avec `VisitGlobal`. Utilisez un nom qualifié en cas d’ambiguïté. `VisitClassDefaults` évalue les initialisations de champs et les blocs de valeurs par défaut, classes de base comprises, sur un prototype temporaire détaché. Les restrictions d’exécution du rechargement préparé s’appliquent.
+
+La vue et la référence de module sont valides pendant la validation. Les valeurs et le prototype sont accessibles pendant leur rappel respectif. Copiez les données simples dont vous avez besoin avant de rendre la main. Les valeurs de script empruntées restent en lecture seule et appartiennent à la session. Un rappel de lecture peut lire d’autres variables globales. Appelez `VisitClassDefaults` après le retour de tout rappel de lecture en cours.
+
+Une validation réussie laisse le candidat dans l’état `Prepared`. Appelez ensuite explicitement `CommitReload` ou `RollbackReload`. Un retour faux, une exception ou un échec d’évaluation du prototype annule le candidat. Consultez les diagnostics et `GetReloadStatus()`. L’annulation restaure la génération active et rend de nouveau lisibles ses racines encore détenues. La validation finale retire les racines de l’ancienne génération et termine la migration des racines migrables. Recréez la session si `RequiresReset()` renvoie vrai.
+
+## Coroutines pilotées par l’hôte
+
+<a id="host-driven-coroutines"></a>
+
+Sélectionnez un moteur VM qui annonce `VmCoroutineCapability` avant d’activer les coroutines. Appelez `SetCoroutinesEnabled(true)` sur le thread propriétaire de la Session avant de charger le programme. `StartCoroutine(name, arguments, handle)` exécute une fonction libre avec des arguments par valeur qui n’empruntent aucun stockage d’exécution. Sur le même thread, appelez `ResumeCoroutine(handle)` pour reprendre ou `GetCoroutineState(handle)` pour consulter l’état. Annulez avec `CancelCoroutine(handle)` ou `CancelCoroutines()`. Terminez les coroutines actives avant de charger ou de recharger un autre programme.
+
+Consultez `FCoroutineResult.State` et `Execution`. `Yielded` signale une suspension sur `yield`. `Value.Read()` renvoie un pointeur nul pour un `yield` sans valeur et un pointeur vers la valeur pour `yield false`. `Waiting` signale un `await` en cours. Une tentative de reprise renvoie encore `Waiting` tant que la tâche est en attente. `Completed`, `Cancelled` et `Failed` sont des états terminaux.
+
+Le démarrage capture les limites d’exécution et le jeton d’annulation. Les instructions s’additionnent au fil des reprises et l’échéance continue de courir pendant la suspension. Une interruption déclenche le [nettoyage borné](#bounded-interruption-cleanup). Si `RequiresReset()` renvoie vrai, suivez la procédure de réinitialisation avant de réutiliser la Session.
+
+## Héritage des classes hôtes et prototypes d’objets
+
+`FHostBindingRegistry::SetTypeBase(derived, base, errorId)` déclare une relation entre deux classes hôtes enregistrées par le même fournisseur. Les cycles sont refusés. Activez séparément `SetTypeInheritable` sur la classe hôte pour permettre à une classe de script d’en hériter. Configurez le registre avant de compiler les scripts concernés.
+
+`CreateObjectPrototype` initialise le stockage détaché des champs sans appeler la fabrique de sous-classe hôte. Si les blocs de valeurs par défaut de classe sont nécessaires, appelez `ApplyClassDefaults` sur le prototype. Pendant `CreateObjectStorage`, la fabrique de sous-classe peut appeler `ConstructionReceiver->FillFromPrototype` depuis le contexte du rappel. Utilisez un préfixe de disposition des champs compatible de la même Session et génération du programme. La vue du receveur est valide uniquement pendant le rappel.
+
+## Observation des champs conteneurs et remplacement des clés hôtes
+
+`ObserveContainerField(object, field, error)` attribue les mutations via les alias du conteneur partagé à ce champ tant que son propriétaire est vivant. Appelez-le sur le thread propriétaire d’une Session inactive. Un conteneur partagé ne peut être observé que par un champ à la fois. Les tableaux fixes gardent leur sémantique de valeur.
+
+`RemapHostKeyIdentity(current, replacement, error)` réindexe une clé hôte dans les conteneurs persistants. Il exige une Session chargée et inactive, sans coroutine active ni annulation en attente. Gardez les deux clés intactes pendant la validation. Les références ordinaires à l’ancien objet restent valides. Utilisez un remplacement du même type enregistré, avec le même protocole de clé. Une collision de clés fait échouer la modification avant sa publication.
 
 <!-- docs-navigation -->
 

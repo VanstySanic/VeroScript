@@ -20,6 +20,8 @@ callback result는 ABI callback status contract로 반환합니다. callback exc
 
 `vs_interop_get_abi_version()`은 ABI contract를 보고합니다. runtime semantic version, capability bit, package metadata, ABI version은 서로 다릅니다. user-facing version prose에 pre-release numeric marker를 넣거나 ABI number를 product version처럼 다루면 안 됩니다. additive field/function은 compatibility decision, layout/enum change는 ABI review/consumer update를 요구합니다.
 
+현재 소스에서 빌드한 데스크톱 Interop SDK의 릴리스 검증은 `lib/cmake/VeroScriptInterop/`에 있는 두 CMake 버전 내보내기를 확인합니다. `VeroScriptInteropConfig.cmake`의 `VeroScriptInterop_VERSION`과 `VeroScriptInteropConfigVersion.cmake`의 `PACKAGE_VERSION`은 릴리스에 선택한 Interop 제품 버전과 일치해야 합니다.
+
 ## 현지화
 
 locale function은 canonical BCP 47 catalog directory를 select/enumerate합니다. locale discovery는 fixed language count를 가정하지 않습니다. catalog key, exported function name, status code, ABI value, diagnostic ID, version string은 translate하지 않습니다.

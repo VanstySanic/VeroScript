@@ -219,6 +219,8 @@ namespace VeroScript::AsmJit
 		FJitNativeEntry Entry = nullptr;
 		EJitCompileStatus Status = EJitCompileStatus::Unsupported;
 		EJitEntryKind Kind = EJitEntryKind::Unsupported;
+		static constexpr std::size_t MaxSnapshotParameters = 4;
+		bool bSnapshotsConstRefI32 = false;
 
 		// Optional generation-owned bytecode used by the ownership-aware Linear
 		// executor.  It contains only verifier-approved expansion of pure scalar

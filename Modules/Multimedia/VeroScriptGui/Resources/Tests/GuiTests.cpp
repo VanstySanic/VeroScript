@@ -257,6 +257,43 @@ namespace
 		Require(Context->Close(Error), Error);
 	}
 
+	void CheckFailedInputRefreshInvalidatesFrame()
+	{
+		using namespace VeroScript;
+		using namespace Gui;
+		std::string Error;
+		auto Context = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Error);
+		auto Root = FWidget::Create();
+		bool bRejectCursor = false;
+		FPointerServices Services;
+		Services.SetCursor = [&](Platform::ECursor Shape, bool, std::string& Failure)
+		{
+			if (bRejectCursor && Shape == Platform::ECursor::Crosshair)
+			{
+				Failure = "test cursor failure";
+				return false;
+			}
+			return true;
+		};
+		Platform::FEvent Move;
+		Move.Type = Platform::EEventType::PointerMove;
+		Move.WindowId = 1;
+		Move.X = Move.Y = 1;
+		bool bHandled = false, bPresented = false;
+		Require(Context->SetRoot(Root, Error) && Context->SetIdleFrameReuseEnabled(true, Error) &&
+		        Context->SetPointerServices(std::move(Services), Error) && Context->Update(0, Error) &&
+		        Context->ProcessEvent(Move, bHandled, Error) && Context->Render(bPresented, Error), Error);
+
+		bRejectCursor = true;
+		Require(Root->Set(EProperty::Cursor, ECursor::Crosshair, Error), Error);
+		Require(!Context->Update(1, Error) && Error == "test cursor failure", "lost input service error");
+		Require(Context->NeedsUpdate() && !Context->Render(bPresented, Error) && Error == "gui.update_required",
+		    "render accepted an incomplete frame after input service failure");
+
+		bRejectCursor = false;
+		Require(Context->Update(1, Error) && Context->Render(bPresented, Error) && Context->Close(Error), Error);
+	}
+
 	void CheckPaintCallbacks()
 	{
 		using namespace VeroScript::Gui;
@@ -346,6 +383,7 @@ int main()
 		CheckSynchronizedOutputs();
 		CheckSynchronizedRemount();
 		CheckSynchronizedInheritedReads();
+		CheckFailedInputRefreshInvalidatesFrame();
 		CheckPaintCallbacks();
 		{
 			std::string Failure;

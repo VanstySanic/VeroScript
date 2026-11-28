@@ -1,43 +1,64 @@
-# Tooling test와 extension rule
+# Tooling 테스트와 확장 규칙
 
-이 page는 tooling layer extension의 compatibility rule을 기록합니다.
+Tooling을 확장할 때 아래 호환성 규칙을 적용합니다.
 
-## feature와 protocol coverage
+## 기능과 프로토콜의 테스트 범위
 
-모든 public feature에는 result-level test가 필요하고 LSP/DAP boundary를 넘으면 serialization/transport coverage도 필요합니다. LSP test는 framing, JSON-RPC correlation, malformed input, initialization, lifecycle notification, incremental synchronization, document version, cancellation, diagnostic, configuration, completion, hover, navigation, symbol, semantic token, signature help, reference, highlight, rename, formatting, workspace symbol, shutdown, exit, unsupported-method error를 포함합니다. completion coverage에는 textual-match ranking, `sortText`, conservative `preselect` rule이, semantic token coverage에는 lexer fallback span, incomplete-buffer recovery, primitive type word의 `keyword`, container type word의 `type`이 포함됩니다. built-in type test는 localized hover, source definition 부재, rename refusal도 cover합니다.
+모든 공개 기능은 반환 결과를 검증하는 테스트가 필요합니다. LSP 또는 DAP를 경유하는 기능은 직렬화와 전송도 테스트합니다. LSP 테스트는 메시지 프레이밍, JSON-RPC 요청과 응답의 연결, 잘못된 입력, 초기화, 수명 주기 알림, 증분 동기화, 문서 버전, 취소, 진단 및 구성을 검증합니다. 자동 완성, 오버라이드와 인터페이스 멤버 구현 생성, 호버, 탐색, 심볼, 시맨틱 토큰, 시그니처 도움말, 참조, 강조 표시, 이름 변경, 서식 지정, 작업 영역 심볼, 서버 종료 요청과 프로세스 종료, 지원하지 않는 메서드 오류도 다룹니다.
 
-qualified completion coverage는 마지막 이름의 `Label`과 `InsertText`가 삽입 contract를 유지하고, `LabelDescription`이 `labelDetails.description`으로 serialize되며, 선택적 `$valencePresentation`이 filtering/sorting을 바꾸지 않는 정확한 UTF-16 display span을 갖는지도 증명해야 합니다.
+자동 완성 테스트는 텍스트 일치 순위, `sortText`, 신중한 `preselect` 규칙, 표시 이름별 오버로드 묶음과 컴파일 가능한 메서드 골격 생성을 검증합니다. 시맨틱 토큰 테스트는 어휘 분석으로 대체되는 범위, 불완전한 버퍼에서의 복구, 기본 자료형의 `keyword` 분류와 컨테이너 자료형의 `type` 분류를 확인합니다. 기본 제공 자료형에는 현지화된 호버, 원본 정의가 없음, 이름 변경 거부도 확인합니다.
 
-namespace segment test는 expression/statement completion이 replace range 뒤에 separator가 없을 때만 `::`를 추가하고,
-`using namespace` 대상에는 마지막 이름만 삽입하는지도 확인해야 합니다.
+한정 이름의 자동 완성에서는 끝 이름을 제공하는 `Label`과 `InsertText`가 계속 삽입 기준이 되는지 확인합니다. `LabelDescription`은 `labelDetails.description`으로 직렬화되어야 합니다. 선택 사항인 `$valencePresentation`은 맞는 UTF-16 표시 범위를 가지며 필터링과 정렬을 바꾸지 않습니다.
 
-workspace test는 overlay, imported-file analysis, import path, define/predefined macro, circular import, project-wide access, ordered binding catalog, duplicate definition, catalog reload, stale diagnostic clear를 포함합니다. localization test는 catalog-key/placeholder parity, fallback, stable diagnostic identifier, localized built-in type display text, non-translatable protocol/language identifier를 검증합니다. test는 runtime에서 catalog directory를 discover하고 fixed locale count를 가정하면 안 됩니다.
+네임스페이스의 각 구간에 대해서는 식이나 문에서 자동 완성할 때 교체 범위 바로 뒤에 구분자가 없는 경우에만 `::`를 덧붙이는지 확인합니다. `using namespace` 대상에는 끝 이름만 삽입합니다.
+
+작업 영역 테스트는 메모리에 반영한 파일 변경, 가져온 파일 분석, 가져오기 경로, 정의 및 미리 정의된 매크로, 순환 가져오기, 프로젝트 전체 접근, 바인딩 카탈로그 순서, 중복 정의, 카탈로그 다시 읽기, 오래된 진단 지우기를 검증합니다. 현지화 테스트는 카탈로그 키와 자리표시자의 일치, 대체 언어 선택, 진단 ID의 안정성, 기본 제공 자료형 표시 텍스트의 현지화, 번역하지 않는 프로토콜과 언어 식별자의 보존을 확인합니다. 코드를 생성하는 자동 완성의 설명과 `refactor.rewrite` 제목도 시그니처 자리표시자까지 검증합니다. 테스트는 실행 중에 카탈로그 디렉터리를 찾아야 하며 언어 수를 고정해서는 안 됩니다.
 
 ## 확장 경계
 
-language semantics를 core에 먼저 추가합니다. Tooling은 public source/AST/diagnostic/module-metadata/debugger API만 consume하고 private compiler/VM state를 query하면 안 됩니다.
+언어의 의미 규칙은 코어에 먼저 추가합니다. Tooling은 소스, AST, 진단, 모듈 메타데이터 및 디버거의 공개 API를 사용합니다. 도구의 질의는 이 경계를 지켜 컴파일러나 VM의 내부 상태를 직접 참조하지 않습니다.
 
-new feature에서는 public result/option type(source/range/version/failure semantics), direct service/workspace behavior, safe/complete할 때만 protocol serialization/capability advertisement, genuine user prose localization, focused feature/localization/transport test를 함께 update합니다.
+새 기능을 추가할 때 아래 계약을 함께 갱신합니다.
 
-LSP capability는 real safe handler와 일치합니다. unsupported operation을 available로 advertise하지 않으며 handler가 edit/location을 fabricate하면 안 됩니다. server는 completion resolve, type definition, implementation, selection range, document link, full/delta semantic token, document/range/on-type formatting을 advertise합니다. advertise하는 code action kind는 `source.formatDocument`, `source.organizeImports`, `refactor.rewrite`입니다. organize action은 안전하게 삭제할 수 있는 완전히 같은 import가 있을 때만, rewrite action은 type body에 생성할 method가 있을 때만 반환합니다. range formatting은 selection을 complete physical line으로 expand하고 actual replacement range를 반환합니다.
+1. 소스, 범위, 버전, 실패의 의미를 포함한 공개 결과 형식과 옵션 형식.
+2. 직접 호출 서비스와 작업 영역에서의 동작.
+3. 동작이 안전하게 완성된 경우의 프로토콜 직렬화 및 기능 공지.
+4. 사용자에게 표시되는 문구의 현지화.
+5. 기능, 현지화와 전송을 검증하는 테스트.
 
-## failure와 recovery
+서버가 알리는 LSP 기능은 실제로 안전하게 동작하는 처리기가 있어야 합니다. 처리기는 실제 분석 결과에 근거한 편집과 위치를 반환합니다. 서버는 자동 완성 항목 확인, 자료형 정의, 구현, 선택 범위, 문서 링크, 전체 및 증분 시맨틱 토큰, 문서 전체·범위·입력 시 서식 지정을 지원한다고 알립니다. 코드 작업 종류는 `source.formatDocument`, `source.organizeImports`, `refactor.rewrite`입니다. 가져오기 정리는 완전히 같은 가져오기를 안전하게 삭제할 수 있을 때 제공됩니다. 재작성은 자료형 본문에서 커서가 빈 위치에 있을 때 조건에 맞는 상속 메서드나 인터페이스 메서드의 구현을 생성합니다. 범위 서식 지정은 선택 범위를 실제 줄 전체로 넓히고 교체할 범위를 반환합니다.
 
-malformed document, incomplete input, invalid request, cancellation, duplicate catalog definition, unsupported locale, stale workspace state는 expected state입니다. recovery는 declaration/range/diagnostic/edit을 fabricate하지 않고 host responsive를 유지합니다.
+## 실패 처리와 복구
 
-empty feature result는 protocol/transport failure와 다르고 language diagnostic은 framing error/invalid JSON-RPC request와 다릅니다. direct service, adapter, host는 구분을 보존합니다. tracked version보다 새롭지 않은 change는 ignore하고 clean document는 empty diagnostic list를 publish하며 new analysis에서 사라진 imported file은 previous diagnostic을 clear합니다.
+잘못된 문서, 불완전한 입력, 유효하지 않은 요청, 취소, 카탈로그 중복 정의, 지원하지 않는 언어, 오래된 작업 영역 상태는 예상할 수 있는 상황입니다. 복구 중에도 호스트는 응답해야 하며 실제로 얻은 선언, 범위, 진단과 편집 결과만 사용합니다.
+
+기능의 빈 결과, 프로토콜 또는 전송 실패, 언어 진단, 프레이밍 오류 및 유효하지 않은 JSON-RPC 요청을 구분합니다. 직접 호출 서비스, 어댑터와 호스트가 이 구분을 유지해야 합니다. 문서 버전이 추적 중인 버전보다 새롭지 않으면 변경을 무시합니다. 문서의 진단이 해결되면 빈 진단 목록을 알리고, 새 분석에서 가져온 파일이 사라지면 해당 파일의 기존 진단을 지웁니다.
 
 ## 검토 항목
 
-publish 전에 header/implementation, range/edit coordinate, document identity/overlay/version, imported diagnostic/stale cleanup, advertised capability handler/test, localized message/placeholder, completion rank/`sortText` 및 conservative `preselect`, 모든 locale의 built-in type hover key와 불변인 identifier/no definition/rename refusal, semantic token legend/lexer recovery, exact protocol token/identifier/path/source fragment, 관련 Tooling/LSP user page를 확인합니다.
+Tooling 변경을 게시하기 전에 아래 내용을 확인합니다.
 
-## Debug와 DAP coverage
+- 공개 헤더와 구현의 결과 및 옵션 형식이 일치합니다.
+- 소스 범위와 편집에 같은 좌표 규칙을 적용합니다.
+- 문서 ID, 메모리 변경 사항의 수명과 버전 검사가 유지됩니다.
+- 가져온 파일의 진단과 오래된 결과 지우기에 대한 테스트가 있습니다.
+- 공지하는 모든 기능에 처리기와 테스트가 있습니다.
+- 현지화 문구를 테스트하며 자리표시자는 유지합니다.
+- 자동 완성 순위와 `sortText`가 일치하고 동점 또는 약한 일치를 `preselect`로 강제 선택하지 않습니다.
+- 모든 언어에서 기본 제공 자료형의 호버 키가 있으며 식별자, 원본 정의가 없음, 이름 변경 거부가 유지됩니다.
+- 시맨틱 토큰 범례와 어휘 분석 복구 범위를 문서화하고 테스트합니다.
+- 프로토콜 토큰, 식별자, 경로 및 소스 조각을 정확하게 보존합니다.
+- 해당 Tooling 및 LSP 사용자 문서에 계약을 설명합니다.
 
-debug test는 source/file loading, overlay, conditional breakpoint, entry/step stop reason, output/error output, script exit code와 독립적인 success, local/child/evaluate/write, call-depth limit, JIT policy snapshot, debugger attachment가 선택하는 `Vm`을 cover합니다. breakpoint test는 multiline declaration/initializer pause location, preprocessor line map, inactive/out-of-range failure, 같은 basename을 공유하는 import, compiler pause marker가 instruction budget을 소모하지 않는 것도 cover합니다.
+## 디버깅과 DAP의 테스트 범위
 
-DAP adapter test는 initialize, launch/attach, breakpoint, configuration-done, stopped, output, exited, terminated, disconnect lifecycle을 test합니다. stopped callback 한정 method는 callback에서 test하고 active run 중 disconnect는 `ConfigurationDone` 후 resume/cleanup합니다. live binding pointer/serialized catalog는 in/out-process test를 분리합니다. 또한 pre-launch pending breakpoint, stable DAP ID, relocated verified line, localized unverified message, post-load `breakpoint` event의 `reason: "changed"`를 cover합니다.
+디버깅 테스트는 소스와 파일 읽기, 메모리 변경 사항, 조건부 중단점, 진입과 단계 실행 시 정지 이유, 표준 출력과 오류 출력, 실행 성공 여부와 스크립트 종료 코드의 독립성을 검증합니다. 지역 변수와 하위 값, 식 평가, 지역 변수와 하위 값 변경, 호출 깊이 제한, JIT 정책 스냅샷과 디버거 연결 시 `Vm`을 선택하는 규칙도 확인합니다.
 
-new adapter는 `VeroScriptDebugSession`, `VeroScriptDapAdapter`를 consume하며 compiler, VM inspection, breakpoint resolution, value lifetime을 duplicate하지 않습니다. transport test는 JSON/framing을 in-process DAP contract와 분리합니다. TCP는 IPv4, `Port == 0`, `OnListening`, sequential `MaxSessions`, clean termination, client disconnect, DAP request metadata/locale/script argument/stdlib root/working directory/scoped environment/initial input/collection limit을 verify합니다.
+중단점 테스트는 여러 줄에 걸친 선언과 초기화의 정지 위치, 전처리 줄 매핑, 비활성 줄과 범위 밖에서의 실패, 파일 이름이 같은 가져오기 및 컴파일러의 일시 정지 표지가 명령 예산을 소모하지 않는 것을 확인합니다.
+
+DAP 어댑터 테스트는 초기화, 시작 또는 연결, 중단점, 구성 완료, 정지, 출력, 프로세스 종료, 세션 종료, 연결 해제까지 확인합니다. 정지 콜백 안에서만 호출할 수 있는 메서드는 그 콜백에서 테스트합니다. 로컬 실행 중에 연결을 해제하면 정지 상태인 실행을 재개합니다. 실행이 끝나면 `ConfigurationDone`이 세션을 정리한 후 반환합니다. 현재 바인딩을 가리키는 포인터와 직렬화된 카탈로그는 각각 프로세스 내부와 외부에서 따로 테스트합니다. 시작 전에 대기 중인 중단점, 안정적인 DAP ID, 조정된 검증 줄, 미검증 중단점 메시지의 현지화와 로드 후 `reason: "changed"`를 포함한 `breakpoint` 이벤트도 확인합니다.
+
+새 프로토콜 어댑터는 `VeroScriptDebugSession`과 `VeroScriptDapAdapter`를 사용해 컴파일, VM 검사, 중단점 확인, 값의 수명 관리를 공유합니다. 전송 테스트는 프로세스 내부 DAP 계약을 보존하면서 JSON과 프레이밍을 따로 검증합니다. TCP 테스트는 IPv4 바인딩, `Port == 0`과 `OnListening`, `MaxSessions`에 따른 순차 세션, 정상 종료의 전달 및 클라이언트 연결 해제를 확인합니다. DAP 요청 테스트는 초기화 메타데이터, 언어 선택, 스크립트 인자, 표준 라이브러리 루트, 작업 디렉터리, 세션에 적용되는 환경, 초기 입력과 컬렉션 한도 검증을 다룹니다.
 
 <!-- docs-navigation -->
 

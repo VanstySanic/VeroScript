@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "不允許在會話呼叫進行中執行 {0}",
   "diag.hot_reload_state_migration_failed": "熱重載狀態遷移失敗：{0}",
   "diag.hot_reload_initialization_failed": "熱重載初始化未完成，已恢復上一版模組",
+  "diag.hot_reload_validation_requires_prepared": "請在工作階段所屬執行緒閒置時，使用已準備的候選程式與驗證回呼執行熱重載驗證",
+  "diag.hot_reload_candidate_rejected": "熱重載候選程式未通過驗證",
+  "diag.hot_reload_candidate_validation_failed": "熱重載候選程式驗證失敗（{0}）",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "不允許在 Run 進行中呼叫 LoadFile",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "不允許在 Run 進行中呼叫 LoadSource",
   "diag.nothing_to_reload": "沒有可重載的模組",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults 需要非空對象",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults 收到的物件類型不在已載入模組中：{0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults 遇到無效的類型繼承圖：{0}",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults 找不到類型的已編譯預設初始化函式體：{0}"
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults 找不到類型的已編譯預設初始化函式體：{0}",
+  "diag.session_coroutine_start_requires_loaded_program": "啟動協程需要閒置的擁有者執行緒及已載入且啟用協程的程式",
+  "diag.session_coroutine_entry_requires_free_function": "協程入口必須唯一解析至一個自由函式",
+  "diag.session_coroutine_borrowed_argument": "協程引數不可借用執行儲存空間",
+  "diag.session_coroutine_invalid_or_busy": "協程控制代碼無效或工作階段正在執行",
+  "diag.session_coroutine_ended": "協程已結束",
+  "diag.session_coroutine_value_safe_point_failed": "無法進入協程的值安全點"
 }

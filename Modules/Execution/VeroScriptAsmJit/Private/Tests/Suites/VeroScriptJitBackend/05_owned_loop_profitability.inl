@@ -129,8 +129,15 @@
 	VeroScript::AsmJit::FJitCodeCache Cache;
 	Cache.PrepareModule(*Module, VeroScript::EExecutionBackend::Jit);
 	const auto* Entry = Cache.GetCandidate(FindFunctionIndex(*Module, "main"));
-	if (!Expect(Entry && Entry->bPreferVmForExecution,
-			"boxed prefix does not make an unlowered scalar loop profitable in Linear"))
+	if (!Expect(Entry &&
+	#if VEROSCRIPT_HAS_ASMJIT && VEROSCRIPT_ASMJIT_X64
+			!Entry->bPreferVmForExecution,
+			"boxed prefix admits a native scalar region"
+	#else
+			Entry->bPreferVmForExecution,
+			"unlowered scalar region uses the VM"
+	#endif
+			))
 	{
 		return EXIT_FAILURE;
 	}
@@ -147,9 +154,15 @@
 		if (!Expect(Vm.Execute(*Module, VeroScript::ERunMode::Script, {Argument})
 				&& Output.str() == "810781\n",
 				"boxed scalar entry preserves argument and loop semantics")
-			|| !Expect(Backend == VeroScript::EExecutionBackend::Vm
-					|| Vm.GetJitStats().CostModelVmFallbacks > 0,
-				"boxed scalar entry falls back before running the Linear loop"))
+			|| !Expect(Backend == VeroScript::EExecutionBackend::Vm ||
+	#if VEROSCRIPT_HAS_ASMJIT && VEROSCRIPT_ASMJIT_X64
+					Vm.GetJitStats().NativeTypedLoopExecutions == 1,
+				"the scalar loop enters native code"
+	#else
+					Vm.GetJitStats().CostModelVmFallbacks > 0,
+				"boxed scalar entry falls back before running the Linear loop"
+	#endif
+				))
 		{
 			return EXIT_FAILURE;
 		}

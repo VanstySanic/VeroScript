@@ -679,9 +679,15 @@ bool AnalyzeMixStates(
 			{
 				const auto D = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 				const auto S = Bytecode::ReadU16LE(Code.data() + Ip + 3);
-				if (D >= State.Locals.size() || S >= State.Locals.size()
-					|| State.Locals[D] != State.Locals[S]
-					|| !IsMixNumeric(State.Locals[D]))
+				if (D >= State.Locals.size() || S >= State.Locals.size())
+				{
+					return false;
+				}
+				const auto Dest = State.Locals[D];
+				const auto Source = State.Locals[S];
+				EMixTag Result = EMixTag::Uninitialized;
+				if (!TryMixNumericPromotion(Dest, Source, Result) || Result != Dest
+					|| (Source != Dest && !IsMixInteger(Dest)))
 				{
 					return false;
 				}
@@ -4172,7 +4178,7 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 				A.mov(x86::edx, FnIdx);
 				A.lea(x86::r8, x86::qword_ptr(x86::r12,
 					static_cast<std::int32_t>(NativeStackDepth * 8u)));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				CallHelperAndCheck(reinterpret_cast<std::uint64_t>(
@@ -4235,7 +4241,7 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 				A.mov(x86::edx, (!bAmbiguous && bSaw) ? ResolvedFnIdx : NameIdx);
 				A.lea(x86::r8, x86::qword_ptr(x86::r12,
 					static_cast<std::int32_t>(NativeStackDepth * 8u)));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				CallHelperAndCheck(reinterpret_cast<std::uint64_t>(
@@ -4334,6 +4340,10 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 				}
 				LoadLocalRaw(x86::r8, D);
 				LoadLocalRaw(x86::r9, S);
+				if (Tag == EMixTag::I64 && LocalTags[S] == EMixTag::I32)
+				{
+					A.movsxd(x86::r9, x86::r9d);
+				}
 				if (!EmitAdd(Tag))
 				{
 					return nullptr;
@@ -4655,7 +4665,7 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 						A.mov(x86::edx, FnIdx);
 						A.lea(x86::r8, x86::qword_ptr(x86::r12,
 							static_cast<std::int32_t>(NativeStackDepth * 8u)));
-						A.mov(x86::r9d, N);
+						A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 						A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 						A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 						CallHelperAndCheck(reinterpret_cast<std::uint64_t>(
@@ -4814,7 +4824,7 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 					A.mov(x86::edx, FnIdx);
 					A.lea(x86::r8, x86::qword_ptr(x86::r12,
 						static_cast<std::int32_t>(NativeStackDepth * 8u)));
-					A.mov(x86::r9d, N);
+					A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 					A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 					A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 					CallHelperAndCheck(reinterpret_cast<std::uint64_t>(
@@ -4838,7 +4848,7 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 				A.mov(x86::edx, FnIdx);
 				A.lea(x86::r8, x86::qword_ptr(x86::r12,
 					static_cast<std::int32_t>(NativeStackDepth * 8u)));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				CallHelperAndCheck(reinterpret_cast<std::uint64_t>(

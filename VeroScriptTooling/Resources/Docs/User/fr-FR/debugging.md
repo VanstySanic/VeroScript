@@ -39,7 +39,9 @@ L'adaptateur annonce actuellement les capacités DAP suivantes :
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+Sur un hôte restreint, utilisez la valeur déclarée de `supportsTerminateRequest`. Elle indique si l’hôte permet d’arrêter le programme débogué.
 
 `jitCapability` identifie le contrat de services JIT du cœur (actuellement
 `backend-services`), pas un backend natif installé ou sélectionné.
@@ -54,7 +56,7 @@ reprend l'exécution suspendue selon la politique de l'hôte et le laisse actif.
 Ce mode ne prend pas le contrôle d'une VM déjà en exécution JIT. Voir le
 [contrat du domaine](../../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/session-debugging.md).
 
-Le chargement décrit ci-dessous concerne `launch` et `attach` en mode programme
+En mode `clientProgram`, le parcours ci-dessous concerne `launch` et `attach` en mode programme
 (`attachMode: "program"` ou absent). Ils chargent le programme avec le même chargeur de
 débogage. `attach` est la requête utilisée lorsqu'un IDE se connecte à un hôte
 intégré ou TCP qui possède des bindings actifs ; elle ne s'attache pas à une VM
@@ -205,6 +207,14 @@ Lorsqu’une trame fournit un `sourceReference` positif, le client doit demander
 ## Cycle de vie du débogueur natif
 
 Sérialisez les opérations sur le thread propriétaire. Pendant Run, rappels compris, LoadSource/LoadFile et un Run imbriqué sont rejetés sans remplacer le programme ; Clear ne fait rien. Effacez après le retour ou le déroulement d’exception de Run. Run fige les arguments : un changement dans un rappel concerne l’exécution suivante. Remplacer/effacer SetStopHandler ou le rappel d’événement DAP affecte les notifications suivantes ; le rappel actif et ses captures restent vivants jusqu’à son retour. Cela n’autorise pas les accès concurrents.
+
+<a id="prepared-host-debugging"></a>
+
+## Débogage d’un programme préparé par l’hôte
+
+Utilisez un point d’accès dont l’hôte a déjà sélectionné le programme. Après `initialize`, exigez que la capacité correspondante vaille exactement `true`. Envoyez `launch` avec `launchMode: "prepared"` si `veroscriptSupportsPreparedLaunch` est activé. Envoyez `attach` avec `attachMode: "program"` si `veroscriptSupportsPreparedProgramAttach` est activé. Dans les deux cas, transmettez les valeurs exactes de `ownerId` et `programId` fournies par l’hôte. L’hôte fournit le programme, les arguments et les paramètres d’exécution. Omettez les options de chargement et d’exécution du client telles que `program`, `source`, `cwd` et `args`.
+
+Définissez les points d’arrêt et envoyez `configurationDone` pour activer le débogage. Si les capacités ou les identifiants ne correspondent pas, signalez le rejet et conservez la cible choisie par l’hôte. Envoyez `disconnect` avec `terminateDebuggee: false` pour vous détacher et laisser le programme sous le contrôle de l’hôte.
 
 <!-- docs-navigation -->
 

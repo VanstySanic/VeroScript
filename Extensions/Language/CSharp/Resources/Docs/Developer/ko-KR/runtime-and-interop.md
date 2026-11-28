@@ -48,6 +48,8 @@ session은 `LoadSource`, `LoadFile`, `LoadPackage`, `Reload`, `ReloadPackage`, `
 
 [C# 세션과 런타임 — 유지된 callable 해제](../../User/ko-KR/session.md#callable-disposal)을 참조하세요.
 
+관리 콜백을 실행할 수 있는 네이티브 호출에는 `NativeLifetime(..., mayInvokeCallbacks: true)`를 사용합니다. 스크립트 정리를 실행하는 값 해제도 포함됩니다. 성공적으로 닫은 뒤 해당 스레드에서 이런 가장 바깥 호출이 반환될 때까지 콜백 루트 해제를 미룹니다. [세션 해제](../../User/ko-KR/session.md#session-disposal)를 참조하세요.
+
 네이티브 호출은 실행과 네이티브 뷰 복사가 끝날 때까지 값과 패키지의 관리 소유자를 유지합니다. 블로킹 채널 작업과 map/set 방문자는 수신 객체를 유지하며 인수 및 요소 목록은 인덱서가 생성한 각 값 래퍼를 네이티브 사용이 끝날 때까지 유지합니다. GC의 조기 종료 처리를 방지하지만 명시적 해제와 콜백 범위 규칙은 계속 적용됩니다. 회귀 검증은 네이티브 수신, 방문자 및 요청 시 생성되는 목록의 마샬링 중 GC를 강제하며 최적화된 .NET 8/9 실행과 NativeAOT 패키지 소비자에서 확인합니다.
 
 <a id="managed-marshalling-maintenance"></a>

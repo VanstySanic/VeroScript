@@ -2,14 +2,14 @@
 
 [Source code / 源码](https://github.com/VanstySanic/VeroScript)
 
-| Language | Overview | User | Developer |
-| --- | --- | --- | --- |
-| en-US | [en-US](Overview/en-US/index.md) | [User guide](User/en-US/index.md) | [Developer guide](Developer/en-US/index.md) |
-| fr-FR | [fr-FR](Overview/fr-FR/index.md) | [Guide utilisateur](User/fr-FR/index.md) | [Guide de développement](Developer/fr-FR/index.md) |
-| ja-JP | [ja-JP](Overview/ja-JP/index.md) | [ユーザーガイド](User/ja-JP/index.md) | [開発者ガイド](Developer/ja-JP/index.md) |
-| ko-KR | [ko-KR](Overview/ko-KR/index.md) | [사용자 안내](User/ko-KR/index.md) | [개발자 안내](Developer/ko-KR/index.md) |
-| zh-CN | [zh-CN](Overview/zh-CN/index.md) | [用户文档](User/zh-CN/index.md) | [开发文档](Developer/zh-CN/index.md) |
-| zh-TW | [zh-TW](Overview/zh-TW/index.md) | [使用者文件](User/zh-TW/index.md) | [開發文件](Developer/zh-TW/index.md) |
+| Language | Overview | User | Developer | Release notes |
+| --- | --- | --- | --- | --- |
+| en-US | [en-US](Overview/en-US/index.md) | [User guide](User/en-US/index.md) | [Developer guide](Developer/en-US/index.md) | [Release notes](Releases/en-US/index.md) |
+| fr-FR | [fr-FR](Overview/fr-FR/index.md) | [Guide utilisateur](User/fr-FR/index.md) | [Guide de développement](Developer/fr-FR/index.md) | [Notes de version](Releases/fr-FR/index.md) |
+| ja-JP | [ja-JP](Overview/ja-JP/index.md) | [ユーザーガイド](User/ja-JP/index.md) | [開発者ガイド](Developer/ja-JP/index.md) | [リリースノート](Releases/ja-JP/index.md) |
+| ko-KR | [ko-KR](Overview/ko-KR/index.md) | [사용자 안내](User/ko-KR/index.md) | [개발자 안내](Developer/ko-KR/index.md) | [릴리스 노트](Releases/ko-KR/index.md) |
+| zh-CN | [zh-CN](Overview/zh-CN/index.md) | [用户文档](User/zh-CN/index.md) | [开发文档](Developer/zh-CN/index.md) | [发行说明](Releases/zh-CN/index.md) |
+| zh-TW | [zh-TW](Overview/zh-TW/index.md) | [使用者文件](User/zh-TW/index.md) | [開發文件](Developer/zh-TW/index.md) | [發行說明](Releases/zh-TW/index.md) |
 
 [Tutorials / 教程](Tutorials/README.md)
 

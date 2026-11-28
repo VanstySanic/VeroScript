@@ -290,6 +290,12 @@ text가 아니라 message ID/code를 logic 경계로 사용해야 합니다. 누
 
 `capabilities.experimental.veroscriptModuleEnvironment`가 `moduleSourceMethod`를 알리면 지원 클라이언트는 해당 메서드(`veroscript/moduleSource`)로 반환된 `veroscript-module:` 위치를 읽기 전용으로 열 수 있습니다. 이는 편집 가능한 작업 영역 파일이 아닌 스냅샷입니다. 서버가 다시 시작되거나 컴파일 지문이 바뀌면 원본 소스에서 다시 이동하세요. 없거나 접근할 수 없는 모듈은 `null`을 반환합니다. 일반 디스크 소스는 계속 파일 URI를 사용합니다.
 
+<a id="rename-line-endings"></a>
+
+## 이름 변경과 줄 끝
+
+`textDocument/prepareRename`과 `textDocument/rename`은 모두 단독 CR을 거부합니다. 이름 변경의 영향을 받는 문서에 단독 CR이 있으면 서버가 편집 결과를 반환하지 않습니다. 해당 문서의 줄바꿈을 LF 또는 CRLF로 바꾼 다음 다시 시도하세요.
+
 <!-- docs-navigation -->
 
 ---

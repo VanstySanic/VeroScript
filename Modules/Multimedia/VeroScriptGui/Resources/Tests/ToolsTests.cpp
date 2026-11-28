@@ -274,9 +274,38 @@ int main(int Argc, char** Argv)
 			FHostBindingRegistry Bindings;
 			Require(Registration.RegisterBindings(Bindings, Error), Error);
 			FEngineConfig Engine = Options.Engine;
+			// The script processor runs after cold preparation of the complete GUI source graph.
+			Engine.ScriptCompileExtensions.TimeoutMilliseconds = 180000;
+			Engine.ScriptCompileExtensions.MaxInstructions = 2000000;
 			Require(Registration.ConfigureEngine(Engine, &Bindings, Error), Error);
 			Require(Registration.ConfigureEngine(Engine, &Bindings, Error), Error);
 			Require(Engine.ImplicitImportPaths.empty(), "ordinary CLI still implicitly loads GUI");
+			Require(Engine.ModuleEnvironment != nullptr, "GUI tools did not create a module environment");
+			FCompileOptions CallerLimits;
+			CallerLimits.ScriptCompileExtensions.TimeoutMilliseconds = 240000;
+			CallerLimits.ScriptCompileExtensions.MaxInstructions = 3000000;
+			CallerLimits.ScriptCompileExtensions.MaxRoots = 80;
+			Require(Engine.ModuleEnvironment->Apply(CallerLimits, Error), Error);
+			Require(CallerLimits.ScriptCompileExtensions.TimeoutMilliseconds == 240000 &&
+			    CallerLimits.ScriptCompileExtensions.MaxInstructions == 3000000 &&
+			    CallerLimits.ScriptCompileExtensions.MaxRoots == 80,
+			    "GUI tools added limits to caller compiler extension options");
+
+			auto RestrictedEngine = Engine;
+			auto RestrictedEnvironment = Engine.ModuleEnvironment->GetDescription();
+			RestrictedEnvironment.ScriptCompileExtensions.TimeoutMilliseconds = 50;
+			RestrictedEnvironment.ScriptCompileExtensions.MaxInstructions = 10000;
+			RestrictedEnvironment.ScriptCompileExtensions.MaxRoots = 4;
+			RestrictedEngine.ModuleEnvironment = FModuleEnvironment::Create(std::move(RestrictedEnvironment), Error);
+			Require(RestrictedEngine.ModuleEnvironment != nullptr, Error);
+			Require(Registration.ConfigureEngine(RestrictedEngine, &Bindings, Error), Error);
+			FCompileOptions RestrictedLimits;
+			RestrictedLimits.ScriptCompileExtensions = Engine.ScriptCompileExtensions;
+			Require(RestrictedEngine.ModuleEnvironment->Apply(RestrictedLimits, Error), Error);
+			Require(RestrictedLimits.ScriptCompileExtensions.TimeoutMilliseconds == 50 &&
+			    RestrictedLimits.ScriptCompileExtensions.MaxInstructions == 10000 &&
+			    RestrictedLimits.ScriptCompileExtensions.MaxRoots == 4,
+			    "GUI tools relaxed the supplied module environment compiler extension policy");
 			const auto& Processing = Engine.ModuleEnvironment ? Engine.ModuleEnvironment->GetDescription().CompileProcessing
 			                                                  : Engine.CompileProcessing;
 			Require(Processing.Registry != nullptr, "GUI source processor is missing");
@@ -421,8 +450,8 @@ int main(int Argc, char** Argv)
 				Input.ImplicitImportPaths = Engine.ImplicitImportPaths;
 				Input.ModuleEnvironment = Engine.ModuleEnvironment;
 				Input.CompileProcessing = Engine.CompileProcessing;
-				// Include preparation of the complete GUI graph in this integration fixture's budget.
-				Input.ScriptCompileExtensions.TimeoutMilliseconds = 20000;
+				Input.ScriptCompileExtensions.TimeoutMilliseconds = Engine.ScriptCompileExtensions.TimeoutMilliseconds;
+				Input.ScriptCompileExtensions.MaxInstructions = Engine.ScriptCompileExtensions.MaxInstructions;
 				return Input;
 			};
 			const auto Compile = [&](const std::string& Source, bool NeedsGui)

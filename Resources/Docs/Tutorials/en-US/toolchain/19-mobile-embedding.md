@@ -10,8 +10,6 @@ Use a matching mobile-enabled SDK in an Android/iOS application. The application
 
 3. Retry with `void main() { int x = ; }` and a non-English language. Show the diagnostics and confirm that the UI stays responsive. Restore the valid script, enforce execution limits, and validate the final signed application on each supported target.
 
-[en-US](19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](../../ko-KR/toolchain/19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

@@ -970,7 +970,7 @@ FLinearF64Kernel EmitLinearF64CfgA64Kernel(
 			A.mov(x4, x3);
 			A.mov(x2, x1);
 			A.mov(w1, Target);
-			A.mov(w3, ArgCount);
+			A.mov(w3, LinearHelpers::PackCallSite(CallOffset, ArgCount));
 			A.mov(x16, reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCallF64));
 			FAapcs64CfgCallFrame::SaveLink(A);
 			A.blr(x16);
@@ -1374,7 +1374,7 @@ FLinearF64Kernel EmitLinearF64CfgA64Kernel(
 					A.mov(x0, x19);
 					A.mov(w1, Target);
 					A.add(x2, x21, x23, lsl(3));
-					A.mov(w3, ArgCount);
+					A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 					A.mov(x4, sp);
 					A.mov(x16, reinterpret_cast<std::uint64_t>(
 						&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCallF64));
@@ -1395,7 +1395,7 @@ FLinearF64Kernel EmitLinearF64CfgA64Kernel(
 				A.mov(x0, x19);
 				A.mov(w1, Target);
 				A.add(x2, x21, x23, lsl(3));
-				A.mov(w3, ArgCount);
+				A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 				A.mov(x4, sp);
 				A.mov(x16, reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCallF64));
 				A.blr(x16);
@@ -1422,7 +1422,7 @@ FLinearF64Kernel EmitLinearF64CfgA64Kernel(
 				A.mov(x0, x19);
 				A.mov(w1, TargetOrName);
 				A.add(x2, x21, x23, lsl(3));
-				A.mov(w3, ArgCount);
+				A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 				A.mov(x4, sp);
 				A.mov(x16, Op == EOpcode::CallBoundMethod
 					? reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeBoundMethodFromThisF64)
@@ -1808,7 +1808,7 @@ FLinearI32Kernel EmitLinearI32CfgA64Kernel(
 			A.mov(x4, x3);
 			A.mov(x2, x1);
 			A.mov(w1, Target);
-			A.mov(w3, ArgCount);
+			A.mov(w3, LinearHelpers::PackCallSite(CallOffset, ArgCount));
 			A.mov(x16, reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCall));
 			FAapcs64CfgCallFrame::SaveLink(A);
 			A.blr(x16);
@@ -2225,7 +2225,7 @@ FLinearI32Kernel EmitLinearI32CfgA64Kernel(
 					A.mov(x0, x19);
 					A.mov(w1, Target);
 					A.add(x2, x21, x23, lsl(2));
-					A.mov(w3, ArgCount);
+					A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 					A.mov(x4, sp);
 					A.mov(x16, bUnsigned
 						? reinterpret_cast<std::uint64_t>(
@@ -2331,7 +2331,7 @@ FLinearI32Kernel EmitLinearI32CfgA64Kernel(
 					A.mov(x0, x19);
 					A.mov(w1, Target);
 					A.add(x2, x21, x23, lsl(2));
-					A.mov(w3, ArgCount);
+					A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 					A.mov(x4, sp);
 					A.mov(x16, bUnsigned
 						? reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCallU32)
@@ -2350,7 +2350,7 @@ FLinearI32Kernel EmitLinearI32CfgA64Kernel(
 				A.mov(x0, x19);
 				A.mov(w1, Target);
 				A.add(x2, x21, x23, lsl(2));
-				A.mov(w3, ArgCount);
+				A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 				A.mov(x4, sp);
 				A.mov(x16, bUnsigned
 					? reinterpret_cast<std::uint64_t>(&VeroScript::AsmJit::JitNative::LinearHelpers::InvokeCallU32)
@@ -2391,7 +2391,7 @@ FLinearI32Kernel EmitLinearI32CfgA64Kernel(
 				A.mov(x0, x19);
 				A.mov(w1, TargetOrName);
 				A.add(x2, x21, x23, lsl(2));
-				A.mov(w3, ArgCount);
+				A.mov(w3, LinearHelpers::PackCallSite(Ip, ArgCount));
 				A.mov(x4, sp);
 				bool bCallVoid = false;
 				bool bSaw = false;

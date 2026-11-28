@@ -13,6 +13,7 @@
 
 #include "VeroScriptAst.h"
 #include "VeroScriptAstTraversal.h"
+#include "VeroScriptCoroutineSyntax.h"
 #include "VeroScriptTemplateQuery.h"
 #include "VeroScriptModuleVisibility.h"
 #include "VeroScriptNamespaceLookup.h"
@@ -1179,6 +1180,23 @@ namespace VeroScript::Tooling::Detail
 				Result.Tokens.push_back(std::move(Semantic));
 				continue;
 			}
+			const auto QueryToken = [&]()
+			{
+				return QueryLoaded(*Program, SymbolsResult, Source, FileLabel,
+				    {Token.Location.Line, Token.Location.Column}, Options.ImportPaths, Options.Defines,
+				    Options.PredefinedMacros, SemanticBindings.get(), &LineMap, false);
+			};
+			std::optional<FSymbolQueryResult> CoroutineQuery;
+			if (IsCoroutineWord(Token.Lexeme))
+			{
+				CoroutineQuery = QueryToken();
+				if (CoroutineQuery->bContextualKeyword)
+				{
+					Semantic.Kind = EDocumentSymbolKind::Keyword;
+					Result.Tokens.push_back(std::move(Semantic));
+					continue;
+				}
+			}
 
 			if (const auto Generic = GenericTokens.find(TokenIndex); Generic != GenericTokens.end())
 			{
@@ -1209,18 +1227,7 @@ namespace VeroScript::Tooling::Detail
 				continue;
 			}
 
-			const FSymbolQueryResult Query = QueryLoaded(
-			    *Program,
-			    SymbolsResult,
-			    Source,
-			    FileLabel,
-			    FTextPosition{Token.Location.Line, Token.Location.Column},
-			    Options.ImportPaths,
-			    Options.Defines,
-			    Options.PredefinedMacros,
-			    SemanticBindings.get(),
-			    &LineMap,
-			    false);
+			const FSymbolQueryResult Query = CoroutineQuery ? std::move(*CoroutineQuery) : QueryToken();
 			if (!Query.bSuccess || Query.Definitions.empty())
 			{
 				continue;

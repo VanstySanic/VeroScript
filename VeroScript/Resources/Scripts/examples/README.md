@@ -1,5 +1,7 @@
 # VeroScript examples
 
+<!-- locale-navigation -->
+
 > **Documentation:** [English](../../Docs/User/en-US/examples.md) · [Français](../../Docs/User/fr-FR/examples.md) · [日本語](../../Docs/User/ja-JP/examples.md) · [한국어](../../Docs/User/ko-KR/examples.md) · [简体中文](../../Docs/User/zh-CN/examples.md) · [繁體中文](../../Docs/User/zh-TW/examples.md)
 
 With `veroscript` on `PATH`, run these commands from this directory:

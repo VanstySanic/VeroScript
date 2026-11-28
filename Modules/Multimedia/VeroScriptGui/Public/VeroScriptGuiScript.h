@@ -54,6 +54,7 @@ namespace VeroScript::Gui
 		// Copied by the adapter. Hosts retain the resources referenced by their engine configuration.
 		FEngineConfig Engine;
 		std::function<void(std::string_view)> Print;
+		FGuiCompilationConfiguration Compilation;
 	};
 
 	/** Optional Core/C++ embedding adapter; generated getters/events use ordinary VS type checking and execution. */

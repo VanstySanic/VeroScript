@@ -6,7 +6,17 @@ The client owns acquisition, ZIP handling, resolution, receipts, transactions, p
 
 Desktop defaults to VEROSCRIPT_BUILD_PACKAGE_MANAGER=ON; embedded/mobile/Wasm/Python-only builds default off. Keep pinned static curl, miniz, nlohmann/json and PicoSHA2 ownership and licenses local. VEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL or an existing CURL target requires CURL 7.85+ and matching deployment dependencies. The bundled curl source is pinned by SHA-256.
 
-The VeroScriptPackageManager install component exports headers, libraries, schemas, dependency identities and legal notices. Examples and README are not installed; publish the six-language documentation through Resources. With bundled curl, install its build component too; Core SDK packaging performs both steps. Official packaging then finalizes the dependency on the published Core SDK version and the SHA-256 of the actual staged Core library, including after stripping; checking only the native product version or an earlier build hash is insufficient. The external Core SDK consumer also creates the HTTP transport so that package-manager ZIP/HTTP link dependencies are exercised. Preserve the source API’s English diagnostic message and structured code contract independently from package display snapshots.
+The VeroScriptPackageManager install component exports headers, libraries, schemas, dependency identities and legal notices. Examples and README are not installed; publish the localized documentation through Resources. With bundled curl, install its build component too; Core SDK packaging performs both steps. Official packaging then finalizes the dependency on the published Core SDK version and the SHA-256 of the actual staged Core library, including after stripping; checking only the native product version or an earlier build hash is insufficient. The external Core SDK consumer also creates the HTTP transport so that package-manager ZIP/HTTP link dependencies are exercised. Preserve the source API’s English diagnostic message and structured code contract independently from package display snapshots.
+
+<a id="native-module-compatibility"></a>
+
+## Native module compatibility
+
+A dynamic native package can declare `target.abis["native-extension-compat"]` and `requires.core`. The entry's `coreBuild` records the Core build used to produce the binary. The loader checks the actual host ABI and the verified package entry. A declared `target.coreBuild` pins the host build. Direct library loads and static registrations require the matching Core build.
+
+Declare each dependency's supported versions in `dependencies.<name>.version`. For a target that needs a specific native dependency, record the direct dependency's archive SHA-256 in `extensions["veroscript.native-dependencies"]`. Installation, environment composition and deployment validate the selected archive identity.
+
+After upgrading Core on the same platform, `install` revalidates the graph and commits an updated lock. Compatible archives retain their versions and digests. `--locked` requires the target recorded in the original lock.
 
 ## Transactions and lifetime
 

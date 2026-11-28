@@ -22,7 +22,7 @@ namespace VeroScript::Gui::ScriptBindings
 			return PublishBindingChanges(Bridge, Error);
 		}
 
-		class FBindingFrameService final : public IFrameBindingService
+		class FBindingFrameService final : public IFrameBindingService, public IFrameActivity
 		{
 		public:
 			//~ Begin IFrameBindingService Interface
@@ -51,6 +51,18 @@ namespace VeroScript::Gui::ScriptBindings
 				return true;
 			}
 			//~ End IFrameBindingService Interface
+
+			bool HasPendingFrameWork() const noexcept override
+			{
+				for (const auto& Owner : Owners)
+				{
+					if (const auto Bridge = Owner.lock(); Bridge && (Bridge->BindingBatchDepth || !Bridge->BindingSources.empty()))
+					{
+						return true;
+					}
+				}
+				return false;
+			}
 
 			void Add(const std::shared_ptr<FBridge>& Bridge)
 			{
@@ -513,7 +525,7 @@ namespace VeroScript::Gui::ScriptBindings
 				State->bAllowStableSources = bSourceState && std::get<bool>(Call.Args[3]);
 				State->bSourceSnapshot = false;
 				State->Fields.clear();
-				if (bInstall && !Widget->SetLifecycleObserver([State, Target = std::weak_ptr<FWidget>(Widget)](EWidgetLifecycle Stage, auto& Error)
+				if (bInstall && !Widget->SetLifecycleObserverWithActivity([State, Target = std::weak_ptr<FWidget>(Widget)](EWidgetLifecycle Stage, auto& Error)
 				{
 					const auto Bridge = State->Owner.lock();
 					const auto Widget = Target.lock();
@@ -607,6 +619,12 @@ namespace VeroScript::Gui::ScriptBindings
 						}
 					}
 					return Success;
+				}, [State](const FWidget& Widget)
+				{
+					// Host frame queries can occur between script entries.
+					bool bScriptChanged = false;
+					return !State->Owner.expired() && State->Callback.IsValid() &&
+					    (State->bPolling || State->SourcesChanged(Widget, bScriptChanged));
 				}, Failure))
 				{
 					return false;

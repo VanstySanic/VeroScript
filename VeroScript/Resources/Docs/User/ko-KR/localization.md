@@ -6,7 +6,7 @@
 
 ## 지원 정책
 
-표준 패키지는 `en-US`, `fr-FR`, `ja-JP`, `ko-KR`, `zh-CN`, `zh-TW`를 제공합니다. 사용 가능한 언어는 실제로 로드한 카탈로그에 따라 달라집니다. `GetAvailableLanguageTags` 또는 해당 SDK API로 확인하세요. 유효한 문화권 디렉터리를 추가하면 다른 언어를 제공할 수 있습니다. 애플리케이션에 함께 배포하거나 카탈로그 루트를 명시적으로 로드하세요.
+표준 패키지에는 프로젝트가 배포하는 진단 카탈로그가 포함됩니다. 사용 가능한 언어는 실제로 로드한 카탈로그에 따라 달라집니다. `GetAvailableLanguageTags` 또는 해당 SDK API로 확인하세요. 유효한 문화권 디렉터리를 추가하면 다른 언어를 제공할 수 있습니다. 애플리케이션에 함께 배포하거나 카탈로그 루트를 명시적으로 로드하세요.
 
 애플리케이션은 `en-US`, `zh-CN` 및 `zh-TW`와 같은 표준 BCP 47 태그를 사용해야 합니다. 또한 런타임은 `ja_JP.UTF-8`, `@modifier`가 포함된 태그, `C`/`POSIX`과 같은 일반적인 운영 체제 형식을 정규화합니다. 확인된 형식은 하이픈, 소문자 언어, 제목 대/소문자 스크립트 및 대문자 알파벳 영역 하위 태그를 사용합니다.
 
@@ -134,7 +134,7 @@ CLI 옵션 및 환경 변수는 [명령줄 도구](../../../../../VeroScriptCli/
 
 ## 모바일 언어 명시 설정
 
-네이티브 Android AAR 및 iOS C ABI SDK는 여섯 언어 카탈로그를 제공하며 명시적으로 로드해야 합니다. 스크립트 실행 전에 전체 트리를 앱이 관리하는 실제 디렉터리로 복사하세요. APK 자산 경로는 파일 시스템 디렉터리가 아닙니다. Android AAR 리소스는 `veroscript/localization`, iOS SDK 리소스는 `assets/localization`에 있습니다. Android의 `VeroScriptEngine.loadCatalogDirectory(path)`와 `setLanguage(tag)`는 성공 여부를 bool로 반환합니다. iOS C ABI에서는 `vs_interop_locale_load_catalog_directory` 및 `vs_interop_locale_set_language`를 사용하고 오류 버퍼를 `vs_interop_buffer_destroy`로 해제합니다. 모든 반환값을 확인하세요.
+네이티브 Android AAR 및 iOS C ABI SDK는 등록된 언어 카탈로그를 제공하며 명시적으로 로드해야 합니다. 스크립트 실행 전에 전체 트리를 앱이 관리하는 실제 디렉터리로 복사하세요. APK 자산 경로는 파일 시스템 디렉터리가 아닙니다. Android AAR 리소스는 `veroscript/localization`, iOS SDK 리소스는 `assets/localization`에 있습니다. Android의 `VeroScriptEngine.loadCatalogDirectory(path)`와 `setLanguage(tag)`는 성공 여부를 bool로 반환합니다. iOS C ABI에서는 `vs_interop_locale_load_catalog_directory` 및 `vs_interop_locale_set_language`를 사용하고 오류 버퍼를 `vs_interop_buffer_destroy`로 해제합니다. 모든 반환값을 확인하세요.
 
 C# 모바일 앱은 `VeroScriptMobileResources.InstallAsync`로 리소스를 설치한 뒤 `VeroScriptRuntime.LoadCatalogDirectory`를 호출하고 `VeroScriptRuntime.CurrentLanguage`를 설정합니다. Python은 `veroscript`를 가져올 때 인접한 `veroscript/localization` 트리를 로드합니다. 배포 패키지에 이 트리를 보존한 다음 `veroscript.set_language`를 호출하세요. [C# 모바일 통합](../../../../../Extensions/Language/CSharp/Resources/Docs/User/ko-KR/mobile.md) 및 [Python 모바일 통합](../../../../../Extensions/Language/Python/Resources/Docs/User/ko-KR/mobile.md)을 참조하세요.
 

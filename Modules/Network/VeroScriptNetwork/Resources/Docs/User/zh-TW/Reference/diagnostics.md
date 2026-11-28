@@ -1,6 +1,6 @@
 # 診斷與本地化
 
-各模組 Resources/Localization 的六語言 network.json/http.json/websocket.json 擁有各自訊息。FError::Id 穩定且不配置，成功空、未知列舉 network.unknown；原生協定共用傳輸錯誤域。operation.message_id/error_code/error 為 ID/碼/原詳細，pending 也可空 ID，須另查完成/成功。串流、SSE、multipart、歷史、重連同規則。
+各模組 Resources/Localization 的各登記語言的 network.json/http.json/websocket.json 擁有各自訊息。FError::Id 穩定且不配置，成功空、未知列舉 network.unknown；原生協定共用傳輸錯誤域。operation.message_id/error_code/error 為 ID/碼/原詳細，pending 也可空 ID，須另查完成/成功。串流、SSE、multipart、歷史、重連同規則。
 
 參數0為原詳細，類別翻譯而後端詳細原文；不依翻譯/OS 文字分支。同步繫結用 network.binding/http.binding/websocket.binding 與 `FScriptError.MessageId/MessageArgs`，顯示配置失敗保留原始首錯。獨立 SDK 不依 Core/全域語言。
 

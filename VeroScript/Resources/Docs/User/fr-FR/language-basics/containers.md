@@ -46,6 +46,8 @@ Les opérations courantes comprennent :
 
 `map` n’est pas ordonné ; l’ordre des clés renvoyées par `keys()` n'est pas spécifiée. `ordered_map` conserve l’ordre de première insertion des clés distinctes. La mise à jour d'une clé existante ne la déplace pas.
 
+Une classe de script peut servir de clé dans une table ou d’élément dans un ensemble, y compris dans les variantes ordonnées et multiples. Le conteneur conserve une référence forte à ces objets et les compare par identité. Deux instances distinctes restent distinctes même si leurs champs ont les mêmes valeurs. Une référence de script nulle ne possède pas d’identité de clé.
+
 ## `multimap` et `ordered_multimap`
 
 `multimap<K, V>` permet à une clé d'avoir plusieurs valeurs. Utilisez `add` pour ajouter une valeur ; l'indexation renvoie le `array<V>` associé à la clé :

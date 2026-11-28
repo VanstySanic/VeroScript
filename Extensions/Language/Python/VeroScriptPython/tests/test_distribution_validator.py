@@ -213,6 +213,8 @@ class DistributionValidatorTests(unittest.TestCase):
 				'Shared/Private/VeroScriptDarwinPaths.h',
 				'Resources/Tools/Packaging/veroscript_products.py',
 				'Resources/Tools/Packaging/veroscript_paths.py',
+				'Resources/Tools/Packaging/veroscript_locale_registry.py',
+				'Resources/locales.json',
 				'VeroScript/Resources/Localization/fr-FR/memory.json',
 				'Extensions/Language/Python/VeroScriptPython/Private/VeroScriptPythonMemory.inl',
 				'Extensions/Language/Python/VeroScriptPython/Private/VeroScriptPythonNumerics.inl',

@@ -26,8 +26,10 @@ from veroscript_mobile_release import host_interpreters, load_tool
 from veroscript_products import target_businesses, INSTALLER_BUSINESSES
 from veroscript_release import safe_output, verify_release, write_manifest, digest, scratch_directory
 from veroscript_release_plan import release_plan
-from mobile_release_fixtures import create_inputs, write_zip
+from mobile_release_fixtures import BUSINESS_VERSIONS, NATIVE_VERSION, create_inputs, next_patch, write_zip
 from test_veroscript_mobile import ar, macho, elf
+
+CSHARP_VERSION = BUSINESS_VERSIONS['CSharp']
 
 
 class MobileReleaseTests(unittest.TestCase):
@@ -65,7 +67,7 @@ class MobileReleaseTests(unittest.TestCase):
 		from veroscript_module_symbols import symbol_archive_name
 		directory = self.root / 'module-symbols'
 		directory.mkdir()
-		name = symbol_archive_name('Vm', '0.1.1', 'android')
+		name = symbol_archive_name('Vm', BUSINESS_VERSIONS['Vm'], 'android')
 		(directory / name).write_bytes(b'sealed symbol archive fixture; native verifier is tested separately')
 		stage = self.root / 'with-module-symbols'
 		with patch('veroscript_module_symbols.verify_module_symbols', return_value={'libraries': [{}]}) as verify:
@@ -73,7 +75,7 @@ class MobileReleaseTests(unittest.TestCase):
 			self.assertGreaterEqual(verify.call_count, 2)
 		manifest = json.loads((stage / 'release-manifest.json').read_text())
 		self.assertEqual({item['path'] for item in manifest['artifacts']},
-			{'mobile/VeroScriptVmMobileSDK-0.1.1-android.zip', 'symbols/' + name})
+			{f"mobile/VeroScriptVmMobileSDK-{BUSINESS_VERSIONS['Vm']}-android.zip", 'symbols/' + name})
 		self.assertEqual(manifest['moduleSymbolStatus']['Vm']['archive'], 'symbols/' + name)
 		with self.assertRaisesRegex(ValueError, 'exactly one native mobile SDK'):
 			stage_mobile_candidate(REPO, self.root / 'missing-functional-sdk', self.config, 'android', {'Vm': []}, module_symbol_directory=directory)
@@ -82,7 +84,7 @@ class MobileReleaseTests(unittest.TestCase):
 		from veroscript_module_symbols import symbol_archive_name
 		directory = self.root / 'foreign-module-symbols'
 		directory.mkdir()
-		(directory / symbol_archive_name('Json', '0.1.1', 'android')).write_bytes(b'foreign symbols')
+		(directory / symbol_archive_name('Json', BUSINESS_VERSIONS['Json'], 'android')).write_bytes(b'foreign symbols')
 		with self.assertRaisesRegex(ValueError, 'unselected mobile module symbol'):
 			stage_mobile_candidate(REPO, self.root / 'foreign-symbols', self.config, 'android', {'Vm': self.inputs['android']['Vm']}, module_symbol_directory=directory)
 		stage = self.root / 'unselected-originals'
@@ -110,19 +112,19 @@ class MobileReleaseTests(unittest.TestCase):
 		frameworks = ('net8.0', 'net9.0', 'net10.0-android36.0', 'net10.0-ios26.0')
 		for package_id in PACKAGE_IDS:
 			for suffix in ('nupkg', 'snupkg'):
-				path = feed / f'{package_id}.0.1.1.{suffix}'
+				path = feed / f'{package_id}.{CSHARP_VERSION}.{suffix}'
 				if path.exists():
 					continue
 				symbols = suffix == 'snupkg'
 				kind = 'SymbolsPackage' if symbols else 'DotnetTool' if package_id.endswith('.Tool') else 'Dependency'
-				entries = {package_id + '.nuspec': ('<package><metadata><id>' + package_id + '</id><version>0.1.1</version><packageTypes><packageType name="' + kind + '"/></packageTypes></metadata></package>').encode()}
+				entries = {package_id + '.nuspec': (f'<package><metadata><id>{package_id}</id><version>{CSHARP_VERSION}</version><packageTypes><packageType name="' + kind + '"/></packageTypes></metadata></package>').encode()}
 				if package_id == 'VeroScript.CSharp':
 					entries.update({f'lib/{tfm}/VeroScriptCSharp.pdb': b'BSJB portable PDB fixture' for tfm in frameworks})
 				else:
 					folder = 'tools/net8.0/any/' if package_id.endswith('.Tool') else 'lib/net8.0/'
 					entries[folder + 'Tool.' + ('pdb' if symbols else 'dll')] = b'BSJB managed fixture'
 				write_zip(path, entries)
-		with patch.dict(os.environ, {'VEROSCRIPT_CSHARP_PACKAGE_DIRECTORY': str(feed)}):
+		with patch('os.environ', dict(os.environ, VEROSCRIPT_CSHARP_PACKAGE_DIRECTORY=str(feed))):
 			for target in ('android', 'ios'):
 				candidate = self.stage(target, inputs={'CSharp': [main]}, name='canonical-' + target)
 				self.assertEqual(len(json.loads((candidate / 'release-manifest.json').read_text())['artifacts']), 12)
@@ -142,7 +144,7 @@ class MobileReleaseTests(unittest.TestCase):
 				index = verify_collection(self.output, target, REPO, require_complete=True)
 				self.assertEqual(set(index['businesses']), set(target_businesses(target)))
 				for business, item in index['businesses'].items():
-					self.assertEqual(item['version'], '0.1.1')
+					self.assertEqual(item['version'], BUSINESS_VERSIONS[business])
 					scope = item['manifests'][0]['target']
 					leaf = business_root(self.output, business, scope) / item['version']
 					manifest = read_business(leaf, scope)
@@ -181,7 +183,7 @@ class MobileReleaseTests(unittest.TestCase):
 		new_abi.mkdir()
 		file = next((complete / 'mobile').glob('*cp314.zip'))
 		shutil.copy2(file, new_abi / file.name)
-		publish_component(REPO, new_abi, self.output, 'Python', '0.1.1', 'android')
+		publish_component(REPO, new_abi, self.output, 'Python', BUSINESS_VERSIONS['Python'], 'android')
 		index = verify_collection(self.output, 'android', REPO, require_complete=True)
 		leaf = business_root(self.output, 'Python', 'android') / index['businesses']['Python']['version']
 		self.assertEqual(len(read_business(leaf, 'android')['artifacts']), 2)
@@ -190,25 +192,25 @@ class MobileReleaseTests(unittest.TestCase):
 		publish_businesses(REPO, self.stage(), self.output)
 		publish_businesses(REPO, self.stage('ios', name='ios-candidate'), self.output)
 		config = copy.deepcopy(self.config)
-		config['businesses']['Android'] = '0.1.2'
+		config['businesses']['Android'] = next_patch(BUSINESS_VERSIONS['Android'])
 		candidate = self.stage(inputs={'Android': self.inputs['android']['Android']}, config=config, name='new-android')
 		publish_businesses(REPO, candidate, self.output)
 		index = verify_collection(self.output, 'android', require_complete=True)
-		self.assertEqual(index['businesses']['Android']['version'], '0.1.2')
-		self.assertEqual(index['businesses']['Python']['version'], '0.1.1')
-		self.assertFalse((business_root(self.output, 'Android', 'android') / '0.1.1').exists())
-		self.assertEqual(verify_collection(self.output, 'ios', require_complete=True)['businesses']['Python']['version'], '0.1.1')
+		self.assertEqual(index['businesses']['Android']['version'], config['businesses']['Android'])
+		self.assertEqual(index['businesses']['Python']['version'], BUSINESS_VERSIONS['Python'])
+		self.assertFalse((business_root(self.output, 'Android', 'android') / BUSINESS_VERSIONS['Android']).exists())
+		self.assertEqual(verify_collection(self.output, 'ios', require_complete=True)['businesses']['Python']['version'], BUSINESS_VERSIONS['Python'])
 
 	def test_failed_commit_restores_the_previous_index_and_payloads(self):
 		publish_businesses(REPO, self.stage(), self.output)
 		before = {p.relative_to(self.output).as_posix(): p.read_bytes() for p in self.output.rglob('*') if p.is_file()}
 		config = copy.deepcopy(self.config)
-		config['businesses']['Android'] = '0.1.2'
+		config['businesses']['Android'] = next_patch(BUSINESS_VERSIONS['Android'])
 		candidate = self.stage(inputs={'Android': self.inputs['android']['Android']}, config=config, name='new')
 		verify = verify_collection
 		def fail_after_swap(root, target, *args, **kwargs):
 			index = json.loads(collection_index(root, target).read_text())
-			if index['businesses'].get('Android', {}).get('version') == '0.1.2':
+			if index['businesses'].get('Android', {}).get('version') == config['businesses']['Android']:
 				raise OSError('simulated verification interruption')
 			return verify(root, target, *args, **kwargs)
 		with patch('veroscript_business_release.verify_collection', side_effect=fail_after_swap), \
@@ -225,49 +227,49 @@ class MobileReleaseTests(unittest.TestCase):
 		aar = next(native.glob('*.aar'))
 		self.rewrite_zip(aar, lambda entries: entries.pop('jni/x86_64/libVeroScriptInterop.so'))
 		with self.assertRaisesRegex(ValueError, 'ABI dependency'):
-			verify_native_sdk(native, 'android', '0.1.1')
+			verify_native_sdk(native, 'android', NATIVE_VERSION)
 		shutil.copy2(next(self.inputs['android']['Android'][0].glob('*.aar')), aar)
 		self.rewrite_zip(aar, lambda entries: entries.update({'assets/veroscript/stdlib/core.vs': b'stale'}))
-		verify_native_sdk(native, 'android', '0.1.1')
+		verify_native_sdk(native, 'android', NATIVE_VERSION)
 		with self.assertRaisesRegex(ValueError, 'stale Android standard'):
-			verify_native_sdk(native, 'android', '0.1.1', REPO)
+			verify_native_sdk(native, 'android', NATIVE_VERSION, REPO)
 
 	def test_ios_rejects_a_macos_archive_even_for_arm64(self):
 		native = self.root / 'native'
 		shutil.copytree(self.inputs['ios']['iOS'][0], native)
 		(native / 'VeroScriptIOS.xcframework/ios-arm64/mobile.a').write_bytes(ar(macho(platform=1)))
 		with self.assertRaisesRegex(ValueError, 'Apple platform'):
-			verify_native_sdk(native, 'ios', '0.1.1')
+			verify_native_sdk(native, 'ios', NATIVE_VERSION)
 
 	def test_csharp_rejects_desktop_only_nuget_and_stale_build_integration(self):
 		package = self.root / self.inputs['android']['CSharp'][0].name
 		shutil.copy2(self.inputs['android']['CSharp'][0], package)
 		self.rewrite_zip(package, lambda entries: entries.pop('lib/net10.0-ios26.0/VeroScriptCSharp.dll'))
 		with self.assertRaisesRegex(ValueError, 'managed assemblies'):
-			verify_csharp_package(package, '0.1.1')
+			verify_csharp_package(package, CSHARP_VERSION)
 		shutil.copy2(self.inputs['android']['CSharp'][0], package)
 		self.rewrite_zip(package, lambda entries: entries.update({'buildTransitive/VeroScript.CSharp.targets': b'<Project/>'}))
-		verify_csharp_package(package, '0.1.1')
+		verify_csharp_package(package, CSHARP_VERSION)
 		with self.assertRaisesRegex(ValueError, 'Stale C#'):
-			verify_csharp_package(package, '0.1.1', REPO)
+			verify_csharp_package(package, CSHARP_VERSION, REPO)
 
 	def test_csharp_rejects_native_dll_masquerading_as_managed(self):
 		package = self.root / self.inputs['android']['CSharp'][0].name
 		shutil.copy2(self.inputs['android']['CSharp'][0], package)
 		self.rewrite_zip(package, lambda entries: entries.update({'lib/net10.0-ios26.0/VeroScriptCSharp.dll': b'MZ' + bytes(1000)}))
 		with self.assertRaisesRegex(ValueError, 'managed assemblies'):
-			verify_csharp_package(package, '0.1.1')
+			verify_csharp_package(package, CSHARP_VERSION)
 
 	def test_python_platform_matrix_and_duplicate_minor_are_rejected(self):
 		with self.assertRaisesRegex(ValueError, 'platform/ABI matrix'):
-			verify_python_sdk(self.inputs['ios']['Python'][0], 'android', '0.1.1')
+			verify_python_sdk(self.inputs['ios']['Python'][0], 'android', NATIVE_VERSION)
 		with self.assertRaisesRegex(ValueError, 'Duplicate mobile CPython'):
 			self.stage(inputs={'Python': [self.inputs['android']['Python'][0]] * 2})
 
 	def test_checksum_index_and_unowned_file_tampering_are_rejected(self):
 		publish_businesses(REPO, self.stage(), self.output)
 		index = verify_collection(self.output, 'android')
-		leaf = business_root(self.output, 'Android', 'android') / '0.1.1'
+		leaf = business_root(self.output, 'Android', 'android') / BUSINESS_VERSIONS['Android']
 		(leaf / 'unowned.txt').write_text('keep user data')
 		with self.assertRaisesRegex(ValueError, 'unowned'):
 			verify_collection(self.output, 'android')
@@ -282,7 +284,7 @@ class MobileReleaseTests(unittest.TestCase):
 		candidate = self.stage(inputs={'Android': self.inputs['android']['Android']})
 		archive = next((candidate / 'mobile').glob('*.zip'))
 		self.rewrite_zip(archive, lambda entries: entries.update({'../escape.txt': b'bad'}))
-		write_manifest(candidate, '0.1.1', 'android', 'a' * 64, business_versions=self.config['businesses'], native_version='0.1.1')
+		write_manifest(candidate, NATIVE_VERSION, 'android', 'a' * 64, business_versions=self.config['businesses'], native_version=NATIVE_VERSION)
 		path = candidate / 'release-manifest.json'
 		manifest = json.loads(path.read_text())
 		manifest.update(selectedBusinesses=['Android'], businessBuildIds={'Android': digest(archive)})
@@ -295,8 +297,10 @@ class MobileReleaseTests(unittest.TestCase):
 		before = set(self.root.iterdir())
 		plan = release_plan(REPO, self.config, ['android', 'ios'])
 		tree = plan['directories']['Release']['Extensions']
-		self.assertIn('VeroScriptAndroidSDK-0.1.1-android.zip', tree['Platform']['Mobile']['Android']['android']['0.1.1']['sdks'])
-		self.assertIn('VeroScriptIOSSDK-0.1.1-ios.zip', tree['Platform']['Mobile']['iOS']['ios']['0.1.1']['sdks'])
+		android_version = BUSINESS_VERSIONS['Android']
+		self.assertIn(f'VeroScriptAndroidSDK-{android_version}-android.zip', tree['Platform']['Mobile']['Android']['android'][android_version]['sdks'])
+		ios_version = BUSINESS_VERSIONS['iOS']
+		self.assertIn(f'VeroScriptIOSSDK-{ios_version}-ios.zip', tree['Platform']['Mobile']['iOS']['ios'][ios_version]['sdks'])
 		text = json.dumps(plan)
 		self.assertNotIn('Installer-', text)
 		self.assertNotIn('.whl', text)
@@ -327,7 +331,7 @@ class MobileReleaseTests(unittest.TestCase):
 			publish_businesses(REPO, candidate, self.output)
 			index = verify_collection(self.output, target, REPO)
 			self.assertEqual(set(index['businesses']), {'Cpp'})
-			leaf = business_root(self.output, 'Cpp', target) / '0.1.1'
+			leaf = business_root(self.output, 'Cpp', target) / BUSINESS_VERSIONS['Cpp']
 			manifest = read_business(leaf, target)
 			self.assertEqual(manifest['dependencies'], {})
 			self.assertEqual(manifest['mobileNativeSdkPolicyVersion'], 1)
@@ -367,7 +371,7 @@ class MobileReleaseTests(unittest.TestCase):
 		self.assertEqual(set(verify_release(candidate)['selectedBusinesses']), set(target_businesses('android')))
 
 	def test_optional_android_backend_is_a_module_and_ios_rejects_it(self):
-		aar = self.root / 'vs-asmjit-0.1.1-android.aar'
+		aar = self.root / f"vs-asmjit-{BUSINESS_VERSIONS['Jit']}-android.aar"
 		entries = {name: b'license' for name in ('AndroidManifest.xml', 'assets/veroscript/licenses/asmjit/LICENSE',
 			'assets/veroscript/licenses/asmjit/LICENSE.md', 'assets/veroscript/licenses/asmjit/VERSION.txt')}
 		for name, source in {'LICENSE': 'LICENSE', 'LICENSE.md': 'Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/LICENSE.md',
@@ -378,7 +382,7 @@ class MobileReleaseTests(unittest.TestCase):
 		write_zip(aar, entries)
 		candidate = self.stage(inputs={'Jit': [aar]})
 		publish_businesses(REPO, candidate, self.output)
-		leaf = self.output / 'Modules/Execution/Jit/android/0.1.1'
+		leaf = business_root(self.output, 'Jit', 'android') / BUSINESS_VERSIONS['Jit']
 		self.assertTrue((leaf / 'packages' / aar.name).is_file())
 		self.assertFalse(any('Installer' in p.name for p in leaf.iterdir()))
 		with self.assertRaisesRegex(ValueError, 'Invalid mobile platform'):
@@ -394,9 +398,9 @@ class MobileReleaseTests(unittest.TestCase):
 		path.write_text(json.dumps(metadata))
 		header = native / 'aot/include/VeroScriptJitBuild.h'
 		header.write_bytes(header.read_bytes().replace(old_abi.encode(), b'0' * 64))
-		verify_native_sdk(native, 'android', '0.1.1')
+		verify_native_sdk(native, 'android', NATIVE_VERSION)
 		with self.assertRaisesRegex(ValueError, 'current Core sources'):
-			verify_native_sdk(native, 'android', '0.1.1', REPO)
+			verify_native_sdk(native, 'android', NATIVE_VERSION, REPO)
 
 	def test_renamed_python_archive_cannot_change_its_cpython_abi(self):
 		candidate = self.stage(inputs={'Python': [self.inputs['android']['Python'][0]]}, partial=True)
@@ -406,7 +410,7 @@ class MobileReleaseTests(unittest.TestCase):
 			entries = {name.replace(archive.stem + '/', replacement.stem + '/'): package.read(name) for name in package.namelist()}
 		write_zip(replacement, entries)
 		archive.unlink()
-		write_manifest(candidate, '0.1.1', 'android', 'a' * 64, business_versions=self.config['businesses'], native_version='0.1.1')
+		write_manifest(candidate, NATIVE_VERSION, 'android', 'a' * 64, business_versions=self.config['businesses'], native_version=NATIVE_VERSION)
 		path = candidate / 'release-manifest.json'
 		manifest = json.loads(path.read_text())
 		manifest.update(selectedBusinesses=['Python'], partialBusinesses=['Python'], businessBuildIds={'Python': digest(replacement)})
@@ -485,31 +489,32 @@ class MobileReleaseTests(unittest.TestCase):
 		metadata = json.loads(path.read_text())
 		metadata['files']['device_smoke.py'] = digest(deployment / 'device_smoke.py')
 		path.write_text(json.dumps(metadata))
-		verify_python_sdk(deployment, 'android', '0.1.1')
+		verify_python_sdk(deployment, 'android', NATIVE_VERSION)
 		with self.assertRaisesRegex(ValueError, 'Stale Python mobile'):
-			verify_python_sdk(deployment, 'android', '0.1.1', REPO)
+			verify_python_sdk(deployment, 'android', NATIVE_VERSION, REPO)
 
 	def test_shared_csharp_symbols_are_immutable_and_a_new_version_drops_old_symbols(self):
 		from mobile_release_fixtures import write_zip
-		symbols = self.root / 'VeroScript.CSharp.0.1.1.snupkg'
+		symbols = self.root / f'VeroScript.CSharp.{CSHARP_VERSION}.snupkg'
 		frameworks = ['net8.0', 'net9.0', 'net10.0-android36.0', 'net10.0-ios26.0']
 		entries = {f'lib/{framework}/VeroScriptCSharp.pdb': b'BSJB portable PDB fixture' for framework in frameworks}
-		entries['VeroScript.CSharp.nuspec'] = b'<package><metadata><id>VeroScript.CSharp</id><version>0.1.1</version><packageTypes><packageType name="SymbolsPackage"/></packageTypes></metadata></package>'
+		entries['VeroScript.CSharp.nuspec'] = f'<package><metadata><id>VeroScript.CSharp</id><version>{CSHARP_VERSION}</version><packageTypes><packageType name="SymbolsPackage"/></packageTypes></metadata></package>'.encode()
 		write_zip(symbols, entries)
 		inputs = {'CSharp': [self.inputs['android']['CSharp'][0], symbols]}
 		publish_businesses(REPO, self.stage(inputs=inputs), self.output)
-		leaf = business_root(self.output, 'CSharp', 'any') / '0.1.1'
+		leaf = business_root(self.output, 'CSharp', 'any') / CSHARP_VERSION
 		self.assertTrue((leaf / 'symbols' / symbols.name).is_file())
 		source = self.root / 'replacement'
 		source.mkdir()
 		package = source / inputs['CSharp'][0].name
 		shutil.copy2(inputs['CSharp'][0], package)
 		with self.assertRaisesRegex(ValueError, 'Shared artifact identity differs'):
-			publish_component(REPO, source, self.output, 'CSharp', '0.1.1', 'android')
-		self.rewrite_zip(package, lambda files: files.update({'VeroScript.CSharp.nuspec': files['VeroScript.CSharp.nuspec'].replace(b'0.1.1', b'0.1.2')}))
-		package.rename(source / 'VeroScript.CSharp.0.1.2.nupkg')
-		publish_component(REPO, source, self.output, 'CSharp', '0.1.2', 'android')
-		current = business_root(self.output, 'CSharp', 'any') / '0.1.2'
+			publish_component(REPO, source, self.output, 'CSharp', CSHARP_VERSION, 'android')
+		updated_version = next_patch(CSHARP_VERSION)
+		self.rewrite_zip(package, lambda files: files.update({'VeroScript.CSharp.nuspec': files['VeroScript.CSharp.nuspec'].replace(CSHARP_VERSION.encode(), updated_version.encode())}))
+		package.rename(source / f'VeroScript.CSharp.{updated_version}.nupkg')
+		publish_component(REPO, source, self.output, 'CSharp', updated_version, 'android')
+		current = business_root(self.output, 'CSharp', 'any') / updated_version
 		self.assertFalse((current / 'symbols').exists())
 		verify_collection(self.output, 'android', REPO)
 
@@ -518,7 +523,7 @@ class MobileReleaseTests(unittest.TestCase):
 		shutil.copytree(self.inputs['ios']['iOS'][0], native)
 		(native / 'VeroScriptIOS.xcframework/ios-arm64/Headers/VeroScriptIOS.h').unlink()
 		with self.assertRaisesRegex(ValueError, 'adapter header/module map'):
-			verify_native_sdk(native, 'ios', '0.1.1')
+			verify_native_sdk(native, 'ios', NATIVE_VERSION)
 
 
 if __name__ == '__main__':

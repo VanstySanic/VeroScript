@@ -6,7 +6,17 @@
 
 桌面預設 VEROSCRIPT_BUILD_PACKAGE_MANAGER=ON，embedded/mobile/Wasm/Python 精簡建置預設關閉。固定的靜態 curl、miniz、nlohmann/json、PicoSHA2 及授權由模組維護。VEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL 或既有 CURL 目標要求 CURL 7.85+ 及相符執行相依。內附 curl 原始碼固定 SHA-256。
 
-VeroScriptPackageManager 安裝元件匯出標頭、程式庫、Schema、相依身分與法律聲明，不再安裝範例和 README；六語言文件透過 Resources 出版。使用內附 curl 時也安裝其建置元件，Core SDK 封裝會執行兩步。正式封裝隨後依據發布的 Core SDK 版本及實際暫存 Core 程式庫的 SHA-256 確定相依資訊，包含移除符號後的程式庫；僅比較原生產品版本或沿用較早建置的摘要不足以證明相符。外部 Core SDK 使用端測試也會建立 HTTP transport，實際驗證套件管理員 ZIP/HTTP 連結相依項目。原始碼 API 的英文診斷與結構化 code 契約仍獨立於套件顯示快照。
+VeroScriptPackageManager 安裝元件匯出標頭、程式庫、Schema、相依身分與法律聲明，不再安裝範例和 README；本地化文件透過 Resources 出版。使用內附 curl 時也安裝其建置元件，Core SDK 封裝會執行兩步。正式封裝隨後依據發布的 Core SDK 版本及實際暫存 Core 程式庫的 SHA-256 確定相依資訊，包含移除符號後的程式庫；僅比較原生產品版本或沿用較早建置的摘要不足以證明相符。外部 Core SDK 使用端測試也會建立 HTTP transport，實際驗證套件管理員 ZIP/HTTP 連結相依項目。原始碼 API 的英文診斷與結構化 code 契約仍獨立於套件顯示快照。
+
+<a id="native-module-compatibility"></a>
+
+## 原生模組相容性
+
+動態原生套件可以宣告 `target.abis["native-extension-compat"]` 和 `requires.core`。項目的 `coreBuild` 識別產生二進位檔所用的 Core 建置。載入器會核對宿主實際的 ABI 和已驗證的套件項目。宣告 `target.coreBuild` 時，也會精確固定宿主建置。直接載入程式庫與靜態登錄均需要相符的 Core 建置。
+
+各相依套件在 `dependencies.<name>.version` 宣告支援的版本。目標若要求特定原生相依，請在 `extensions["veroscript.native-dependencies"]` 記錄直接相依封存檔的 SHA-256。安裝、環境組合和部署都會驗證選定封存檔的身分。
+
+在相同平台升級 Core 後，`install` 會重新驗證相依圖並提交新的鎖定檔。相容封存檔保留原版本和雜湊。`--locked` 要求沿用原鎖定檔記錄的目標。
 
 ## 交易與壽命
 

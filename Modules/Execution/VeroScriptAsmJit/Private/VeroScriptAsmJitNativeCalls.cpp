@@ -1681,6 +1681,9 @@ namespace VeroScript::AsmJit
 		}
 
 		// Pack every live slot before entry; unused capacity is outside the scalar ABI.
+		// The dynamic method cache also carries the exact site of fused Linear
+		// calls. Native dynamic bridges without this offset keep their scope.
+		const FNativeCallSiteScope Site(*this, CallSiteOffset + 1u);
 		bool bNativeHandled = false;
 		switch (Entry->ScalarAbi)
 		{
@@ -2240,10 +2243,21 @@ namespace VeroScript::AsmJit
 		    : std::is_same_v<T, std::uint64_t> ? EJitScalarAbi::Mixed
 		                                       : EJitScalarAbi::F64;
 
+		const bool bTraceCall = !bRootInvocation && NativeCallSite != 0;
+		const auto CallOffset = NativeCallSite - 1u;
+		const auto Decline = [&](const EJitSiteGuard Guard)
+		{
+			if (bTraceCall)
+			{
+				RecordSite(CallOffset, EJitSiteKind::DirectCall, EJitSiteOutcome::Declined, Guard);
+			}
+			return true;
+		};
 		bOutHandled = false;
 		if ((bMethodCall && (JitHasInstanceCallInterceptor() || !ThisObject)) || !ActiveModule || FunctionIndex >= ActiveModule->Functions.size() || (ArgumentCount != 0 && !Arguments))
 		{
-			return true;
+			return Decline(bMethodCall && JitHasInstanceCallInterceptor()
+			    ? EJitSiteGuard::Observation : EJitSiteGuard::Receiver);
 		}
 		if (!bMethodCall && PendingJitFunctionIndex == FunctionIndex && PendingJitNativeCode)
 		{
@@ -2256,6 +2270,11 @@ namespace VeroScript::AsmJit
 			    bRecursiveHandled, bRootInvocation);
 			if (bRecursiveHandled || !bRecursiveOk)
 			{
+				if (bTraceCall)
+				{
+					RecordSite(CallOffset, EJitSiteKind::DirectCall,
+					    HasError() ? EJitSiteOutcome::Failed : EJitSiteOutcome::Native, EJitSiteGuard::None);
+				}
 				bOutHandled = bRecursiveHandled;
 				return bRecursiveOk;
 			}
@@ -2264,7 +2283,7 @@ namespace VeroScript::AsmJit
 		const EExecutionBackend Backend = EExecutionBackend::Jit;
 		if (Backend == EExecutionBackend::Vm || !JitCache)
 		{
-			return true;
+			return Decline(EJitSiteGuard::NoPlan);
 		}
 		const FJitFunctionEntry* Entry = PreparedEntry;
 		if (!Entry)
@@ -2277,7 +2296,7 @@ namespace VeroScript::AsmJit
 			Entry = JitCache->TryGet(FunctionIndex);
 		}
 		const FBytecodeFunction& Function = ActiveModule->Functions[FunctionIndex];
-		if (!bRootInvocation && RequiresCoreLifetimeMethodCall(Function, ThisObject)) return true;
+		if (!bRootInvocation && RequiresCoreLifetimeMethodCall(Function, ThisObject)) return Decline(EJitSiteGuard::Receiver);
 		const bool bRawAbiMatches = Entry && [&]()
 		{
 			if constexpr (std::is_same_v<T, double>)
@@ -2295,25 +2314,32 @@ namespace VeroScript::AsmJit
 		}();
 		if (!Entry || (Entry->bMutatesScriptFields && JitHasMutationCallback()) || Entry->Kind != EJitEntryKind::NativeCfg || !Entry->NativeCode || !bRawAbiMatches || Function.ParamCount != ArgumentCount || Function.LocalCount < ArgumentCount || Function.bIsMethod != bMethodCall)
 		{
-			return true;
+			if (!Entry) return Decline(EJitSiteGuard::NoPlan);
+			if (Entry->bMutatesScriptFields && JitHasMutationCallback()) return Decline(EJitSiteGuard::Observation);
+			return Decline(Entry->Kind != EJitEntryKind::NativeCfg || !Entry->NativeCode
+			    ? EJitSiteGuard::NoNativeCode : EJitSiteGuard::TypeOrLayout);
 		}
 		if (!bRootInvocation && Entry->InlinedCallSites != 0)
 		{
 			const auto Depth = GetLogicalCallDepth();
-			if (Depth >= CallDepthLimit || Entry->InlinedCallSites >= CallDepthLimit - Depth) return true;
+			if (Depth >= CallDepthLimit || Entry->InlinedCallSites >= CallDepthLimit - Depth) return Decline(EJitSiteGuard::InvocationDepth);
 		}
 
 		if (!bRootInvocation && GetLogicalCallDepth() >= CallDepthLimit)
 		{
 			bOutHandled = true;
 			ReportErrorId("diag.call_stack_overflow");
+			if (bTraceCall)
+			{
+				RecordSite(CallOffset, EJitSiteKind::DirectCall, EJitSiteOutcome::Failed, EJitSiteGuard::InvocationDepth);
+			}
 			return false;
 		}
 		if (!bRootInvocation && ActiveJitCallDepth >= MaxJitCallDepth)
 		{
 			// Let the boxed bridge enter the iterative interpreter. This protects
 			// the host stack without lowering the language-level recursion limit.
-			return true;
+			return Decline(EJitSiteGuard::InvocationDepth);
 		}
 		bOutHandled = true;
 		struct FJitCallDepthScope
@@ -2677,6 +2703,11 @@ namespace VeroScript::AsmJit
 			PendingJitDirectThisFieldIndex = SavedDirectThisFieldIndex;
 		}
 
+		if (bTraceCall)
+		{
+			RecordSite(CallOffset, EJitSiteKind::DirectCall,
+			    HasError() ? EJitSiteOutcome::Failed : EJitSiteOutcome::Native, EJitSiteGuard::None);
+		}
 		// A successful exit() may leave the innermost kernel with status 0. The
 		// enclosing helper still needs a false result so it returns a non-zero
 		// native status and prevents every caller from executing its next opcode.

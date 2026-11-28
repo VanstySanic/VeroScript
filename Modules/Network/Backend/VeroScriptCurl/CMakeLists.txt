@@ -2,8 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+foreach(_component IN ITEMS Curl Network Http WebSocket)
+	vs_read_product_version("${_component}" VeroScript${_component}_VERSION)
+endforeach()
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-	project(VeroScriptCurl VERSION 0.1.1 LANGUAGES C CXX)
+	project(VeroScriptCurl VERSION "${VeroScriptCurl_VERSION}" LANGUAGES C CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -44,9 +50,11 @@ install(FILES Public/VeroScriptCurl.h DESTINATION include/VeroScriptCurl COMPONE
 install(EXPORT VeroScriptCurlTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptCurl COMPONENT VeroScriptCurl)
 install(FILES ThirdParty/curl/COPYING ThirdParty/curl-source.json DESTINATION licenses/VeroScriptCurl/curl COMPONENT VeroScriptCurl)
 install(FILES ThirdParty/patches/curl-docs-opt-in.patch DESTINATION licenses/VeroScriptCurl/patches COMPONENT VeroScriptCurl)
+vs_prepare_sdk_version_check(VeroScriptCurl "${VeroScriptCurl_VERSION}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptCurlConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCurlConfig.cmake" INSTALL_DESTINATION lib/cmake/VeroScriptCurl)
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCurlConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCurlConfigVersion.cmake"
+	VERSION "${VeroScriptCurl_VERSION}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCurlConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCurlConfigVersion.cmake"
 	DESTINATION lib/cmake/VeroScriptCurl COMPONENT VeroScriptCurl)
 install(FILES "${VEROSCRIPT_MODULE_ROOT}/LICENSE" DESTINATION licenses/VeroScriptCurl COMPONENT VeroScriptCurl)

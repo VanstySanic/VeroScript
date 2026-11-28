@@ -11,7 +11,7 @@ veroscript --version
 
 ## 文件格式兼容性
 
-产品、字节码、Interop ABI 和 WebAssembly ABI 统一使用初始版本 `0.1.1`。字节码加载器要求格式版本与魔数完全匹配。请从源码重建旧开发构建生成的 `.vsbc`、`.vsapp` 和 `.vslib`；不提供这些旧二进制文件的兼容性。
+Core 字节码格式跟随 `veroscript --version` 报告的原生版本。Interop 与 WebAssembly 各有独立的 ABI 版本，目前两者均为 `0.1.1`。字节码加载器要求格式版本与魔数完全匹配。请从源码重建旧开发构建生成的 `.vsbc`、`.vsapp` 和 `.vslib`；不提供这些旧二进制文件的兼容性。
 
 - `.vs` 是源文件，通常需要由对应版本的编译器重新检查；
 - `.vsbc` 是字节码缓存，不应作为跨版本发布格式；
@@ -27,6 +27,8 @@ veroscript --version
 当前实现不提供脚本指针语义和独立的 C++ concepts 语法；可变参数宏的 `__VA_OPT__`、Lambda 引用捕获、引用返回和运行时反射已经属于公开能力。图形界面也不属于核心运行时。文档中的能力列表以当前实现和版本说明为准，不应把 C++ 中存在的语法自动推断为 VeroScript 能力。
 
 ## 宿主绑定兼容性
+
+`find_package(VeroScript ...)` 使用已安装 SDK 的包版本。预编译绑定可能要求与构建时使用的 SDK 版本和构建完全一致。原生安装包的 `requires.core` 检查 Runtime 的原生版本。复用时还须满足归档记录的 ABI、目标和依赖要求。 [原生包目标要求](../../../../../../VeroScriptPackageManager/Resources/Docs/User/zh-CN/authoring.md#native-package-targets)
 
 宿主绑定不仅依赖函数名称，还依赖参数类型、返回类型、容器元素类型、键值类型和宿主对象生命周期。修改这些边界时，应同时更新绑定目录、宿主代码和脚本调用方，并进行完整的检查和运行验证。
 

@@ -31,7 +31,8 @@ file(COPY_FILE "${CORE_LIBRARY}" "${WORK}/core/lib/${core_library_name}")
 file(COPY_FILE "${TEST_SOURCE}" "${WORK}/source/main.cpp")
 file(WRITE "${WORK}/source/CMakeLists.txt" "cmake_minimum_required(VERSION 3.25)
 project(InteropNativeSdk LANGUAGES CXX)
-find_package(VeroScriptInterop 0.1.1 EXACT CONFIG REQUIRED PATHS \"${WORK}/sdk\" NO_DEFAULT_PATH)
+find_package(VeroScriptInterop ${SDK_VERSION} EXACT CONFIG REQUIRED
+    PATHS \"${WORK}/sdk/${SDK_CONFIG_DIR}\" NO_DEFAULT_PATH)
 add_library(Core STATIC IMPORTED)
 set_target_properties(Core PROPERTIES IMPORTED_LOCATION \"${WORK}/core/lib/${core_library_name}\"
     INTERFACE_INCLUDE_DIRECTORIES \"${WORK}/core/include\")
@@ -40,7 +41,7 @@ target_compile_features(consumer PRIVATE cxx_std_17)
 target_link_libraries(consumer PRIVATE Core VeroScript::VeroScriptInterop)
 if(WIN32)
     add_custom_command(TARGET consumer POST_BUILD COMMAND \"${CMAKE_COMMAND}\" -E copy_directory
-        \"${WORK}/sdk/bin\" \"$<TARGET_FILE_DIR:consumer>\" VERBATIM)
+        \"$<TARGET_FILE_DIR:VeroScript::VeroScriptInterop>\" \"$<TARGET_FILE_DIR:consumer>\" VERBATIM)
 endif()
 enable_testing()
 add_test(NAME native-annotation-consumer COMMAND consumer)

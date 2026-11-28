@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "BuildInternal.h"
+#include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptJitBuild.h"
 #include "VeroScriptVersion.h"
 #include "VeroScriptPath.h"
@@ -63,6 +64,62 @@ namespace VeroScript::Build
 			}
 			Snapshot(Path, P.Inputs, P.Request.Limits);
 		}
+
+		bool IsScanLeaf(const std::string& Value)
+		{
+			return !Value.empty() && Value != "." && Value != ".." &&
+			    Value.find_first_of("/\\*?") == std::string::npos &&
+			    std::none_of(Value.begin(), Value.end(), [](unsigned char C)
+			    {
+				    return C < 32 || C == 127;
+			    });
+		}
+
+		std::set<std::string> ScanExclusions(const FBuildRequest& Request)
+		{
+			std::set<std::string> Excluded{".git", ".veroscript"};
+			for (const auto& Value : Request.SourceScanExcludedDirectories)
+			{
+				if (!IsScanLeaf(Value))
+				{
+					Fail("source-scan-directory", "scan exclusions must be literal directory leaf names", Value);
+				}
+				#if defined(_WIN32)
+				std::string Reason;
+				if (!Application::ValidateContentPath(Value, Reason))
+				{
+					Fail("source-scan-directory", Reason, Value);
+				}
+				#endif
+				Excluded.insert(PathUtil::LexicalIdentityKey(Value));
+			}
+			return Excluded;
+		}
+
+		std::set<std::string> ScanExtensions(const FBuildRequest& Request)
+		{
+			std::set<std::string> Extensions{".vs", ".vslib"};
+			for (auto Value : Request.AdditionalSourceExtensions)
+			{
+				if (!Value.empty() && Value.front() == '.')
+				{
+					Value.erase(0, 1);
+				}
+				if (!IsScanLeaf(Value) || Value.find('.') != std::string::npos || Value.back() == ' ')
+				{
+					Fail("source-scan-extension", "expected a single source extension, with an optional leading dot", Value);
+				}
+				#if defined(_WIN32)
+				std::string Reason;
+				if (!Application::ValidateContentPath("file." + Value, Reason))
+				{
+					Fail("source-scan-extension", Reason, Value);
+				}
+				#endif
+				Extensions.insert(PathUtil::LexicalIdentityKey("." + Value));
+			}
+			return Extensions;
+		}
 	}
 	std::string FBuildPlan::ToJson() const
 	{
@@ -85,6 +142,11 @@ namespace VeroScript::Build
 	const std::vector<std::string>& FBuildPlan::GetOrder() const
 	{
 		return Impl->Order;
+	}
+
+	const std::string& FBuildPlan::GetIdentity() const
+	{
+		return Impl->Identity;
 	}
 
 	FBuildPlan::FBuildPlan(std::shared_ptr<FImpl> P) : Impl(std::move(P))
@@ -120,6 +182,8 @@ namespace VeroScript::Build
 			auto P = std::make_shared<FBuildPlan::FImpl>();
 			P->Request = Request;
 			P->Services = Services;
+			const auto ExcludedDirectories = ScanExclusions(Request);
+			const auto SourceExtensions = ScanExtensions(Request);
 			const auto FreezePaths = [](const auto& Source, auto& Storage, auto& Views)
 			{
 				for (const auto V : Source)
@@ -148,7 +212,8 @@ namespace VeroScript::Build
 			const auto ConfigPath = Request.BuildFile.empty() ? Root / "veroscript-build.json" : PathUtil::FromUtf8(Request.BuildFile);
 			Physical(ConfigPath);
 			P->Request.BuildFile = NativePathText(ConfigPath.lexically_normal());
-			P->Configuration = ValidateConfiguration(Read(ConfigPath, P->Request.Limits), P->Request);
+			const auto ConfigurationText = Read(ConfigPath, P->Request.Limits);
+			P->Configuration = ValidateConfiguration(ConfigurationText, P->Request);
 			if (!P->Configuration.at("profiles").contains(Request.Profile))
 			{
 				Fail("profile", "unknown build profile", Request.Profile);
@@ -292,7 +357,7 @@ namespace VeroScript::Build
 			{
 				Visit(T, 0);
 			}
-			Snapshot(ConfigPath, P->Inputs, P->Request.Limits);
+			RecordInput(ConfigPath.lexically_normal(), Application::ContentSha256(ConfigurationText), P->Inputs, P->Request.Limits);
 			for (const auto& N : P->Order)
 			{
 				Current = N;
@@ -432,7 +497,7 @@ namespace VeroScript::Build
 						}
 						ExistingInput(O.at(Provider == "process" ? "program" : "entry"), *P, false);
 						P->ProviderIdentities[Provider] = "veroscript." + Provider;
-						P->ProviderVersions[Provider] = "0.1.1";
+						P->ProviderVersions[Provider] = FormatVersion(VEROSCRIPT_VERSION);
 						if (T.value("cache", false) && O.value("toolchainIdentity", "").empty())
 						{
 							Fail("step-cache", "cached custom steps require an explicit toolchain identity");
@@ -458,28 +523,6 @@ namespace VeroScript::Build
 					}
 				}
 			}
-			// Conservative source graph snapshot; skip builder-owned and VCS directories.
-			for (auto I = fs::recursive_directory_iterator(Root); I != fs::recursive_directory_iterator(); ++I)
-			{
-				if (Request.CheckCancelled)
-				{
-					Request.CheckCancelled();
-				}
-				if (I->is_directory() && (I->path().filename() == ".veroscript" || I->path().filename() == ".git" || Under(I->path(), Output)))
-				{
-					I.disable_recursion_pending();
-					continue;
-				}
-				if (I->is_symlink())
-				{
-					I.disable_recursion_pending();
-					continue;
-				}
-				if (I->is_regular_file() && (I->path().extension() == ".vs" || I->path().extension() == ".vslib"))
-				{
-					Snapshot(I->path(), P->Inputs, P->Request.Limits);
-				}
-			}
 			for (const auto* Name : {"veroscript-project.json", "veroscript.lock"})
 			{
 				if (fs::exists(Root / Name))
@@ -487,7 +530,7 @@ namespace VeroScript::Build
 					Snapshot(Root / Name, P->Inputs, P->Request.Limits);
 				}
 			}
-			std::set<fs::path> SearchRoots;
+			std::set<fs::path> SearchRoots{Root};
 			for (const auto& V : P->ImportPaths)
 			{
 				SearchRoots.insert(Absolute(V, Root));
@@ -513,28 +556,43 @@ namespace VeroScript::Build
 					}
 				}
 			}
+			std::set<std::string> ScannedDirectories;
+			const auto SkipDirectory = [&](const fs::path& Path)
+			{
+				return ExcludedDirectories.count(PathUtil::LexicalIdentityKey(NativePathText(Path.filename()))) ||
+				    Under(Path, Output) || !ScannedDirectories.insert(PhysicalIdentity(Path)).second;
+			};
 			for (const auto& SearchRoot : SearchRoots)
 			{
 				Physical(SearchRoot);
+				if (PathUtil::Equal(NativePathText(SearchRoot), P->Request.ProjectRoot))
+				{
+					if (!ScannedDirectories.insert(PhysicalIdentity(SearchRoot)).second)
+					{
+						continue;
+					}
+				}
+				else if (SkipDirectory(SearchRoot))
+				{
+					continue;
+				}
 				for (auto I = fs::recursive_directory_iterator(SearchRoot); I != fs::recursive_directory_iterator(); ++I)
 				{
 					if (Request.CheckCancelled)
 					{
 						Request.CheckCancelled();
 					}
-					if (I->is_directory() && (I->path().filename() == ".veroscript" || I->path().filename() == ".git" || Under(I->path(), Output)))
+					const auto& Path = I->path();
+					if (I->is_symlink() || (I->is_directory() && SkipDirectory(Path)))
 					{
 						I.disable_recursion_pending();
-						continue;
 					}
-					if (I->is_symlink())
+					else if (I->is_regular_file() && SourceExtensions.count(PathUtil::LexicalIdentityKey(NativePathText(Path.extension()))))
 					{
-						I.disable_recursion_pending();
-						continue;
-					}
-					if (I->is_regular_file() && (I->path().extension() == ".vs" || I->path().extension() == ".vslib"))
-					{
-						Snapshot(I->path(), P->Inputs, P->Request.Limits);
+						if (!P->Inputs.count(NativePathText(Path)))
+						{
+							Snapshot(Path, P->Inputs, P->Request.Limits);
+						}
 					}
 				}
 			}
@@ -551,6 +609,26 @@ namespace VeroScript::Build
 			}
 			HostCompile["processors"] = Services.Compile.CompileProcessing.Registry ? Services.Compile.CompileProcessing.Registry->GetFingerprint() : "";
 			HostCompile["processorConfiguration"] = Services.Compile.CompileProcessing.ImplementationFingerprint;
+			const auto& Compiler = Services.Compile;
+			const auto& Constants = Compiler.ConstantEvaluationLimits;
+			const auto& Processing = Compiler.CompileProcessing;
+			const auto& Annotation = Compiler.AnnotationProcessing;
+			HostCompile["constantLimits"] = {Constants.MaxWork, Constants.MaxCallDepth, Constants.MaxExpressionDepth,
+			    Constants.MaxMemoryBytes, Constants.MaxCacheBytes};
+			HostCompile["processingOptions"] = {Processing.MaxOperations, Processing.MaxSourceBytes, Processing.MaxInputBytes,
+			    Processing.MaxEvents, Processing.MaxDependencies, Processing.CommentRetention, Processing.WritableModules, Processing.bCacheable};
+			HostCompile["annotationLimits"] = {Annotation.MaxOperations, Annotation.MaxSourceBytes, Annotation.MaxProcessorsPerAnnotation};
+			HostCompile["modes"] = {Compiler.bUseEnvironmentImplicitImports, Compiler.bEmitCoroutineBytecode, Compiler.bBuildPreprocessLineMaps};
+			if (Compiler.Bindings && !Services.Identity.empty())
+			{
+				std::string Catalog;
+				if (!ExportBindingCatalogJson(*Compiler.Bindings, Catalog))
+				{
+					Fail("binding-catalog", "cannot fingerprint the build binding catalog");
+				}
+				HostCompile["bindingCatalog"] = Application::ContentSha256(Catalog);
+				HostCompile["bindingRevision"] = Compiler.Bindings->GetRevision();
+			}
 			HostCompile["annotations"] = J::array();
 			if (Services.Compile.AnnotationProcessing.Registry)
 			{
@@ -568,7 +646,11 @@ namespace VeroScript::Build
 				HostCompile["scriptRoots"].push_back({R.Path, R.RegistrationEntry});
 			}
 			// Assembly rule changes must not reuse receipts from the previous pipeline.
-			P->Identity = Application::ContentSha256(J{{"cacheRevision", 3}, {"config", P->Configuration}, {"profile", Request.Profile}, {"platform", P->Platform},
+			P->Identity = Application::ContentSha256(J{{"cacheRevision", 4}, {"config", P->Configuration}, {"profile", Request.Profile}, {"platform", P->Platform},
+			    {"roots", {P->Request.ProjectRoot, P->Request.BuildFile, P->OutputRoot}}, {"order", P->Order},
+			    {"sourceScan", {ExcludedDirectories, SourceExtensions}},
+			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
+			    {"applicationEnvironment", Services.Application.Environment ? Services.Application.Environment->GetExecutionFingerprint() : ""},
 			    {"environment", Services.Identity}, {"core", VEROSCRIPT_CORE_IMPLEMENTATION_ID}, {"inputs", P->Inputs},
 			    {"compilePaths", {P->ImportPaths, P->StdlibPaths, P->Defines, P->ImplicitImports}},
 			    {"moduleEnvironment", Services.Compile.ModuleEnvironment ? Services.Compile.ModuleEnvironment->GetCompileFingerprint() : ""},

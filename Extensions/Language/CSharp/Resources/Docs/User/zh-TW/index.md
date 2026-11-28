@@ -44,7 +44,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print` 接收指令碼輸出行，`VeroScriptSessionOptions.Diagnostic` 接收診斷行。兩個回呼皆可省略，其受控參考會保留至工作階段釋放。
+`VeroScriptSessionOptions.Print` 接收指令碼輸出行，`VeroScriptSessionOptions.Diagnostic` 接收診斷行。兩個回呼皆可省略。請參閱[釋放時的回呼生命週期](session.md#session-disposal)。
 
 請參閱[工作階段與執行時期](session.md)、[值與所有權](values.md)、[宿主繫結](host-bindings.md)、[套件、反射與在地化](packages.md)以及[C# AOT](aot.md)。
 

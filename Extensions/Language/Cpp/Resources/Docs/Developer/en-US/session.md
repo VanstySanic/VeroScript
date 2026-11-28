@@ -111,6 +111,14 @@ old request cannot cancel the next execution that reuses the token.
 
 `GetLastJitStats()` reports actual executable entries through `NativeLeafExecutions`, `NativeCfgExecutions`, `BridgeExecutions`, `LinearExecutions` and `VmTrampolineExecutions`. Compilation counts are not execution counts. Scalar/direct-call and typed-loop counts can be nested events within one function invocation; do not add them to function-entry counts. Inclusive diagnostic times must not be summed across functions either.
 
+## Prepared reload ownership
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication` keeps the previous generation roots suspended while it initializes the candidate. `FPreparedReloadView` gives the owner-thread validator access to the candidate module and globals. Temporary prototypes evaluate inherited defaults through the candidate transaction, with debugger callbacks suppressed and native root retention disabled. Release the temporary values against the live roots before settling the reload. Rollback resumes the surviving old roots. Commit invalidates the old generation roots and settles the migratable roots. Keep the reentry guard active throughout the validator and its visitors.
+
+`VeroScriptPreparedInspectionTests` in the Application suite exercises validation, borrowed values, nested reads, rollback and commit in the VM. The `.Jit` variant also covers Mixed and JIT when the AsmJit backend target is present.
+
 <!-- docs-navigation -->
 
 ---

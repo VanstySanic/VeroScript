@@ -184,8 +184,11 @@ namespace
 				{
 					return true;
 				};
-				Require(Context->SetPointerServices(std::move(Services), Error) &&
-				        Context->SetPointerServices({}, Error), Error);
+				Require(Context->SetPointerServices(std::move(Services), Error), Error);
+				// A moved-from std::function may still own its target.
+				Services.SetCursor = nullptr;
+				Require(!Released, "the context did not retain the pointer service callback");
+				Require(Context->SetPointerServices({}, Error), Error);
 			}
 			else
 			{
@@ -194,8 +197,10 @@ namespace
 				{
 					return true;
 				};
-				Require(Context->SetTextInputServices(std::move(Services), Error) &&
-				        Context->SetTextInputServices({}, Error), Error);
+				Require(Context->SetTextInputServices(std::move(Services), Error), Error);
+				Services.SetInputArea = nullptr;
+				Require(!Released, "the context did not retain the text input service callback");
+				Require(Context->SetTextInputServices({}, Error), Error);
 			}
 			Require(Released && !CloseAccepted && Context->IsOpen(),
 			    "configuration destruction closed its context during replacement");

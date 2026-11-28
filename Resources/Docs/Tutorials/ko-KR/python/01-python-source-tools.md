@@ -65,14 +65,22 @@ bind_modules(session, (models, service), project_bindings)
 `enum.Enum`은 거부됩니다. enum 멤버 이름과 정수 값은 Catalog와 정확히 일치해야
 하며 instance method와 `staticMethod`의 descriptor 종류도 일치해야 합니다.
 
-`Value(None)`은 script의 `null`을 나타내고 `Value.priority_queue("int", [3, 1, 2])`
-는 priority queue를 만듭니다. nullable이 아닌 값에 `None`을 대입하면 `TypeError`가
+스크립트의 `null` 값과 정수 우선순위 큐를 만듭니다.
+
+```python
+from veroscript import Value
+
+missing = Value(None)
+urgent = Value.priority_queue("int", [3, 1, 2])
+```
+
+nullable이 아닌 값에 `None`을 대입하면 `TypeError`가
 발생합니다. Catalog와 런타임 module의 불일치를 찾도록 host test에 추가하십시오.
 
 ## 연습
 
-1. 주석이 있는 enum을 추가하고 Catalog의 값을 확인합니다.
-2. 주석 없는 local을 추가하고 진단을 읽습니다.
+1. `host_api.py`에 `IntEnum`을 추가합니다. 2단계를 반복하여 Catalog에서 열거형 멤버의 이름과 값을 확인합니다.
+2. `app.py`의 함수 안에 `local_score = 1`처럼 새 지역 변수를 대입하는 문을 추가합니다. 3단계를 반복하여 Transpiler가 타입 어노테이션 누락을 보고하는지 확인합니다. `local_score: int = 1`로 고친 뒤 같은 명령을 다시 실행합니다.
 3. 연결된 두 module을 project mode로 처리하고 manifest를 비교합니다.
 4. 생성된 Catalog를 Python host에 로드하고 등록 구현이 생성된 signature와
    일치하는지 확인합니다.

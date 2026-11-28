@@ -36,13 +36,18 @@ export class GuiTasks implements vscode.TaskProvider {
 
 	async resolveTask(task: vscode.Task): Promise<vscode.Task | undefined> {
 		try {
+			const definition = task.definition as GuiTaskDefinition;
 			const folder = typeof task.scope === 'object' ? task.scope : undefined;
 			const active = vscode.window.activeTextEditor?.document.uri;
-			const anchor = folder?.uri ?? active;
+			const input = definition.input;
+			const inputUri = typeof input === 'string' && path.isAbsolute(input)
+				&& (process.platform !== 'win32' || path.parse(input).root.length > 1)
+				&& !/\$\{[^}]+\}/.test(input) ? vscode.Uri.file(path.normalize(input)) : undefined;
+			const anchor = folder?.uri ?? inputUri ?? active;
 			if (!anchor) {
 				throw new Error(vscode.l10n.t('This GUI task needs a workspace folder or an active file.'));
 			}
-			const prepared = await this.prepare(task.definition as GuiTaskDefinition, anchor, active);
+			const prepared = await this.prepare(definition, anchor, active);
 			const resolved = new vscode.Task(task.definition, task.scope ?? vscode.TaskScope.Workspace,
 				task.name, task.source, prepared.execution, task.problemMatchers.length ? task.problemMatchers : ['$veroscript-gui']);
 			resolved.group = task.group;
@@ -64,8 +69,10 @@ export class GuiTasks implements vscode.TaskProvider {
 			filters: { 'VeroScript GUI': ['vs', 'vswml', 'vsapp'] }, openLabel: vscode.l10n.t('Select GUI Entry') }))?.[0];
 		if (!selected) return;
 		const { folder, base } = localContext(selected);
-		await vscode.workspace.getConfiguration('veroscriptGui', selected).update('entry', folder ? path.relative(base, selected.fsPath) : selected.fsPath,
-			folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
+		const settings = vscode.workspace.getConfiguration('veroscriptGui', selected);
+		const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder
+			: settings.inspect('entry')?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+		await settings.update('entry', folder ? path.relative(base, selected.fsPath) : selected.fsPath, target);
 	}
 
 	async run(action: GuiInvocation['action'], argument?: unknown): Promise<vscode.TaskExecution | undefined> {

@@ -49,10 +49,12 @@
 
 ## 文件與出版
 
-完整模組目錄見[使用者入口](../../User/zh-TW/index.md)。文件歸屬、六語言維護、驗證命令和 All/User 打包流程統一維護在[文件維護指南](../../Developer/zh-TW/index.md)。
+完整模組目錄見[使用者入口](../../User/zh-TW/index.md)。文件歸屬、本地化維護、驗證命令和 All/User 打包流程統一維護在[文件維護指南](../../Developer/zh-TW/index.md)。
 
 出版文件之間的連結和錨點支援離線閱讀；原始碼引用及外部網站需要網路。使用說明和教學選擇 User，維護指南與規範選擇 All。兩種出版套件均不包含 History。
 
 [使用者文件](../../User/zh-TW/index.md) · [開發文件](../../Developer/zh-TW/index.md)
+
+<!-- locale-navigation -->
 
 語言: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](index.md)

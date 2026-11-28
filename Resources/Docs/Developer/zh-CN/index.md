@@ -8,19 +8,28 @@
 
 | 内容 | 维护正本 |
 | --- | --- |
+| 仓库介绍与快速开始 | [英文仓库 README](../../../../README.md) 和 `Resources/Docs/Repository/` 下的译文 |
 | 公共编辑器集成 | [编辑器集成维护](editors.md) |
 | 公共阅读路线、跨模块关系、教程和本项目开发与贡献规范 | 根目录 `Resources/Docs` |
 | 模块行为、公开 API、默认值和限制，以及模块架构、构建与维护 | 所属模块的 `Resources/Docs/User/<locale>` 和 `Developer/<locale>` |
 | 多媒体模块共用的提供者维护说明 | [多媒体维护](multimedia.md) |
 | 导出的 All/User 目录与 ZIP | 生成产物；修改链接指向的正本后重新出版 |
 
-每个主题、每种语言只维护一份正本。入口页可摘要并链接，完整契约、操作流程和会变化的默认值由归属处维护。六语言并行正本同步更新；跨模块公共流程归此处，协议和 SDK 细节归所属模块。文档旧版本由版本控制保留。
+每个主题、每种语言只维护一份正本。入口页可摘要并链接，完整契约、操作流程和会变化的默认值由归属处维护。所有已登记语言的正本同步更新；跨模块公共流程归此处，协议和 SDK 细节归所属模块。文档旧版本由版本控制保留。
 
-`documentation.json` 登记集合的语言、模块清单和配套资源；各模块的 `manifest.json` 将本模块 User 正本映射到稳定出版路径，Developer 页面仍按所属模块归集。同一源文件在 All 集合中只出版一次；User 包从中投影相同的 User/Tutorials 内容。出版副本不是另一份维护正本。
+`documentation.json` 登记模块清单和配套资源；各模块的 `manifest.json` 将本模块 User 正本映射到稳定出版路径，Developer 页面仍按所属模块归集。同一源文件在 All 集合中只出版一次；User 包从中投影相同的 User/Tutorials 内容。出版副本不是另一份维护正本。
 
 ## 本地化与路径
 
-包括 Overview 在内，六语言保持相同页面文件名和语义；API 名、诊断 ID、JSON 键、命令和可运行代码保持原样。既有验收结果只适用于记录的源码、产物及环境。
+<a id="official-locale-registry"></a>
+
+在 [Resources/locales.json](../../../locales.json) 一次登记每种官方语言的规范标签、本地语言名称和文档导航译文。在各自归属目录补齐文档和消息资源，保持文件名、消息 ID 和格式化参数一致。项目规范以简体中文正本为准，诊断消息契约以 `en-US` 为准。
+
+在仓库根目录运行 `python Resources/Tools/Packaging/veroscript_docs.py sync-navigation`，更新源码中的语言切换入口。出版前校验文档集合和本地化资源清单。 同步工具更新 `<!-- docs-navigation -->` 页脚末尾的语言切换行。如果切换行位于其他位置，在它前一行放置 `<!-- locale-navigation -->`。
+
+各语言仓库 README 的语言切换和快速开始步骤须保持一致。`documentation.json` 将它们登记为源码入口，用于链接校验。这些页面随仓库维护，位于 All 和 User 文档包的范围之外。
+
+包括 Overview 在内，所有已登记语言使用相同页面文件名和语义；API 名、诊断 ID、JSON 键、命令和可运行代码保持原样。既有验收结果只适用于记录的源码、产物及环境。
 
 模块清单将 User 正本映射到稳定出版路径。所包含页面和资源间改写为相对链接，保留语言、锚点、编码路径、查询参数、图片和引用式链接，代码及 HTML 注释保持原样。仅属于源码的引用跳转在线仓库。旧文档通过版本控制查看，不复制到出版包。
 
@@ -28,7 +37,7 @@
 
 ## 校验与出版
 
-从仓库根目录运行下列命令。每次出版都从当前正本重新集成，修改源页面后无需同步生成副本；仅提交维护的正本。集成期间若正本发生变化则拒绝出版，无论成功或失败都会清理临时目录。CI 校验语言对齐、文件集合、出版字节和链接。Markdown/JSON 出版文本使用 LF；原始许可证声明、二进制资源和正本保持原始字节。
+从仓库根目录运行下列命令。每次出版都从当前正本重新集成，正文修改会在下次出版时合入。提交正本和同步后的源码导航。集成期间若正本发生变化则拒绝出版，无论成功或失败都会清理临时目录。CI 校验语言对齐、文件集合、出版字节和链接。Markdown/JSON 出版文本使用 LF；原始许可证声明、二进制资源和正本保持原始字节。
 
 ```powershell
 python Resources/Tools/Packaging/veroscript_docs.py check
@@ -43,7 +52,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 <a id="integrated-publication-views"></a>
 
-`package-veroscript-docs.ps1` 默认导出 All：现行 Overview、User、Developer、Standards、完整 Tutorials 与链接资源。`-Audience User` 将参考发布到 `docs/<locale>/...`，完整教程发布到 `docs/Tutorials/<locale>/...`，并包含其依赖。两种受众均不包含 History。
+`package-veroscript-docs.ps1` 默认导出 All，包含总览、用户文档、开发文档、规范、完整教程、发行说明及链接资源。`-Audience User` 将用户参考发布到 `docs/User/<locale>/...`，完整教程发布到 `docs/Tutorials/<locale>/...`，发行说明发布到 `docs/Releases/<locale>/...`，并一并导出所需资源。两种视图中，发行说明指向包内用户文档、教程及其他发行说明的链接可离线访问。开发文档和仅在源码中提供的参考链接打开在线仓库。两种视图均不包含 History。
 
 该脚本导出独立文档，不发布到受管产品集合。默认输出为 `dist/docs/<Audience>/<version>/`，指定 `-SourceRoot` 时为 `dist/docs/Custom/<version>/`；可用 `-OutRoot` 指定其他专用输出目录。完整 Resources 发行仍通过产品发布器集成 User 视图。
 
@@ -108,7 +117,7 @@ All 和 User 均只出版现行文档。History 目录、旧计划和验收快�
 
 <a id="module-entrypoints"></a>
 
-模块根 README 介绍用途、关联模块、文档和许可入口；Resources/Docs/README 负责六语言及读者导航，也是集成出版使用的入口。完整使用说明归 User，架构、构建和验证归 Developer，分步骤教学归 Tutorials。语言工具子模块链接到所属工具组的文档正本。入口保持简短，文件移动时同步相对链接，不在 README 维护另一份完整手册或验收记录。
+模块根 README 介绍用途、关联模块、文档和许可入口；Resources/Docs/README 负责语言切换及读者导航，也是集成出版使用的入口。完整使用说明归 User，架构、构建和验证归 Developer，分步骤教学归 Tutorials。语言工具子模块链接到所属工具组的文档正本。入口保持简短，文件移动时同步相对链接，不在 README 维护另一份完整手册或验收记录。
 
 <!-- docs-navigation -->
 

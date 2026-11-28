@@ -2,9 +2,11 @@
 
 前提はBuild/Application対応CLI、書込可能領域、配布hello例です。script内容だけを使い、nativeproviderやnetworkserviceは不要です。
 
-1. リンクしたhelloディレクトリ全体を/absolute/helloなど絶対書込先へコピーし、src/packageを保ちます。先にplan、次にapplication targetだけbuildします。依存libraryは自動構築、profileはreleaseを明示します。
+`/absolute/hello` は環境の絶対パスに置き換え、Windows なら `C:/work/hello` などを使用します。
 
-   [hello](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
+1. マニフェストへのリンクから `hello` サンプルを見つけます。選んだ書き込み可能な絶対パスにディレクトリ全体をコピーし、`src` と `package` を保持します。計画を確認してから、`release` プロファイルで `application` ターゲットをビルドします。依存ライブラリも自動でビルドされます。
+
+   [veroscript-build.json](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
 
 ```sh
 veroscript build --path /absolute/hello --profile release --target application --plan --json
@@ -17,10 +19,6 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 3. libraryのanswerを43へ変え、新planで再buildしてresult: 43を確認します。生成containerは編集せずsourceと設定を入力に保ちます。
 
 [Build](../../../../../VeroScriptBuild/Resources/Docs/User/ja-JP/index.md) · [Application](../../../../../VeroScriptApplication/Resources/Docs/User/ja-JP/index.md)
-
-[en-US](../../en-US/toolchain/23-application-build.md) · [fr-FR](../../fr-FR/toolchain/23-application-build.md) · [ja-JP](23-application-build.md) · [ko-KR](../../ko-KR/toolchain/23-application-build.md) · [zh-CN](../../zh-CN/toolchain/23-application-build.md) · [zh-TW](../../zh-TW/toolchain/23-application-build.md)
-
-/absolute/hello は環境の絶対パスに置き換え、Windows なら C:/work/hello などを使用します。
 
 ## 入力ファイル
 

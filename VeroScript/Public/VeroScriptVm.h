@@ -198,7 +198,8 @@ namespace VeroScript
 
 		const FMutationCallback& GetMutationCallback() const
 		{
-			return MutationCallback;
+			static const FMutationCallback Empty;
+			return MutationCallback ? *MutationCallback : Empty;
 		}
 
 		bool HasInstanceCallInterceptor() const
@@ -245,7 +246,7 @@ namespace VeroScript
 			return JitBackendFactory;
 		}
 
-		// Optional real module owner for artifacts retained across execution calls.
+		// Optional owner of an immutable module for artifacts retained across execution calls.
 		bool SetJitProgramOwner(std::shared_ptr<const FBytecodeModule> Owner, std::string& OutError);
 
 		bool SetJitResourceLimits(FJitResourceLimits Limits, std::string& OutError);
@@ -614,6 +615,7 @@ namespace VeroScript
 		    VEROSCRIPT_DEFAULT_MAX_CALL_DEPTH;
 
 	private:
+		void SetMutationCallbackOwner(std::shared_ptr<const FMutationCallback> Callback) noexcept;
 		std::uint64_t BeginFunctionDiagnostic(std::uint16_t FunctionIndex, EJitExecutionKind Kind) noexcept;
 		void EndFunctionDiagnostic(std::uint64_t Token, bool Entered = true) noexcept;
 		void SetFunctionDiagnosticKind(std::uint64_t Token, EJitExecutionKind Kind) noexcept;
@@ -625,6 +627,8 @@ namespace VeroScript
 			}
 		}
 		void RecordFunctionFallbackEnabled(std::uint16_t FunctionIndex, EJitFallbackReason Reason) noexcept;
+		void RecordJitSite(std::uint16_t FunctionIndex, std::size_t Offset, EJitSiteKind Kind,
+		    EJitSiteOutcome Outcome, EJitSiteGuard Guard) noexcept;
 		VeroScriptVm(std::ostream& Output, std::istream& Input, std::ostream& Error,
 		    std::shared_ptr<FVmExecutionDomain> Domain, std::shared_ptr<const void> Owner);
 		bool DrainNativeValueRoots(std::string& Error);
@@ -1161,6 +1165,20 @@ namespace VeroScript
 		    FHotReloadRollback* InitializationRollback,
 		    const FInstanceMethodCall* InstanceCall = nullptr);
 
+		bool FinishExecution(FHotReloadState* State, bool bStateInstalled, bool bOk);
+		bool DiscardPreparedReloadValues(const FBytecodeModule& Module,
+		    FHotReloadState& State, const FHotReloadRollback& Rollback);
+		bool StartCoroutineExecution(const FBytecodeModule& Module, std::uint16_t Function,
+		    const std::vector<FValue>& Arguments, FHotReloadState& State,
+		    const std::vector<FNativeFunction>& Natives, FValue& Return,
+		    std::shared_ptr<const std::vector<std::uint8_t>> SuspensionIndex);
+		bool ResumeCoroutineExecution(FHotReloadState& State, bool bCancel, FValue& Return);
+		bool SuspendCoroutine(EOpcode Opcode, std::uint16_t Operand);
+		bool MaySuspend(std::uint16_t Function) const noexcept;
+		bool PollCoroutineTask();
+		void ParkCoroutine(FHotReloadState& State);
+		std::unique_ptr<FCoroutineExecution> Coroutine;
+
 		/**
 		 * Execute InitCode through an ephemeral function/JIT cache without changing
 		 * the serialized module. OutHandled remains false when the VM path should be
@@ -1274,7 +1292,8 @@ namespace VeroScript
 		bool CallNative(
 		    std::uint16_t NativeIndex,
 		    std::uint8_t ArgumentCount,
-		    const FSourceLocation& Location);
+		    const FSourceLocation& Location,
+		    IScriptConstructionReceiver* ConstructionReceiver = nullptr);
 
 		bool JitTryCallNativeScalar(
 		    std::uint16_t NativeIndex,
@@ -1391,6 +1410,10 @@ namespace VeroScript
 		std::uint16_t FindJitFieldIndex(std::uint16_t TypeIndex, std::uint16_t NameIndex) const;
 
 		bool InitializeObjectHostBase(const FObjectHandle& Object, const FSourceLocation& Location);
+		class FConstructionReceiver;
+		bool DiscardExternalValuesInternal(const FBytecodeModule& Module, std::vector<FValue>& Values,
+		    const std::vector<FValue>& Keep, const std::vector<FNativeFunction>* Natives,
+		    FHotReloadState* Persistent, const std::unordered_set<const void*>* KeepIdentities);
 
 		void CompleteObjectConstruction(const FObjectHandle& Object, std::uint16_t ConstructedType);
 
@@ -1399,10 +1422,15 @@ namespace VeroScript
 		FObjectTypePlan& GetObjectTypePlan(std::uint16_t TypeIndex);
 		bool TryRunTrivialDefaultConstructor(std::uint16_t FunctionIndex, const FObjectHandle& Object);
 
+		bool ConstructObjectInternal(const FBytecodeModule& Module, std::string_view TypeName,
+		    const std::vector<FValue>& Arguments, FObjectHandle& OutObject, FHotReloadState* PersistentState,
+		    const std::vector<FNativeFunction>* Natives, FHotReloadRollback* InitializationRollback,
+		    bool bHostStorage, bool bDetachedPrototype = false);
 		FObjectHandle CreateObject(std::uint16_t TypeIndex, const FSourceLocation& Location,
-		    bool bUninitialized = false);
+		    bool bUninitialized = false, bool bHostStorage = false, bool bDetachedPrototype = false);
 		bool CopyConstructFields(const FObjectHandle& Target, const FObjectHandle& Source,
 		    std::uint16_t TypeIndex, const FSourceLocation& Location);
+		bool DetermineLanguageCopyHooks(std::uint16_t TypeIndex, bool& bRequiresHooks);
 		bool CopyLanguageValue(const FValue& Value, FValue& Out,
 		    const FSourceLocation& Location, bool bAllowExplicit = false, std::string_view DeclaredType = {});
 
@@ -1538,7 +1566,7 @@ namespace VeroScript
 		    FScriptObject& Object,
 		    std::uint16_t FieldIndex,
 		    EMutationKind Kind = EMutationKind::FieldWrite,
-		    std::size_t Depth = 0);
+		    std::size_t Depth = 0, const FValue* ObservedValue = nullptr);
 
 		void NotifyFieldMutationJitFast(
 		    FScriptObject& Object,
@@ -1569,7 +1597,7 @@ namespace VeroScript
 		    const FValue& Binding,
 		    FContainerMutationOrigin& OutOrigin,
 		    bool& bOutContainerElement,
-		    std::size_t Depth = 0);
+		    std::size_t Depth = 0, FValue* ObservedContainer = nullptr);
 
 		void NotifyReferenceMutation(FValue& Binding);
 		bool BindElementReference(FValue& Binding, const FSourceLocation& Location = {});
@@ -1656,12 +1684,15 @@ namespace VeroScript
 		 * ActiveNatives `@clone` for unstamped bare hosts before falling back.
 		 */
 		bool HostObjectMatchesType(const FHostObjectHandle&, std::string_view) const;
+		bool HostKeyMatchesType(const FHostObjectHandle&, std::string_view) const;
+		bool IsScriptObjectKeyType(const std::string& Type) const;
+		bool ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type);
 		void StampHostValueCallbacks(const FHostObjectHandle& Handle);
 
 		bool PrepareHostKeyForInsert(
 		    const FHostObjectHandle& Handle,
 		    FHostObjectHandle& OutKey,
-		    const FSourceLocation& Location);
+		    const FSourceLocation& Location, bool bPreserveSourceHash = false);
 
 		// TryCloneValue + ReportError (hard-fail).
 		bool CloneValueOrReport(

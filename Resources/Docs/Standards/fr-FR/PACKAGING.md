@@ -76,7 +76,9 @@ Consigner séparément version native, version produit, ABI publique, identité 
 
 Une identité de paquet doit désigner un contenu unique. Ne pas placer des NuGet ou sdists différents avec mêmes ID/version dans plusieurs dossiers plateforme pour les distinguer par leur chemin. Employer TFM, RID, ABI ou tags de l’écosystème pour les variantes ; si la fusion est impossible, définir explicitement des identités distinctes en respectant les contrats ID/version existants.
 
-Après publication d’un manifeste partagé `any`/`wasm32` dans une collection gérée, son identité produit/périmètre/version est immuable, y compris les symboles facultatifs et les cibles déclarées. Rassembler l’inventaire partagé complet avant de le sceller ; toute modification exige une nouvelle version du produit. Une reconstruction propre ne conserve la version configurée qu’après suppression explicite des sorties locales non publiées ; supprimer les fichiers locaux n’autorise pas à modifier une identité déjà distribuée aux utilisateurs.
+Rassemblez l’inventaire partagé complet avant de sceller un manifeste `any` ou `wasm32`. Toute modification du contenu, des symboles facultatifs ou des cibles déclarées d’une identité produit/périmètre/version gérée exige une nouvelle version du produit.
+
+Pour des sorties locales non distribuées, une reconstruction propre peut conserver la version enregistrée après la suppression explicite des sorties précédentes. Une entrée locale `Resources/any` encore non distribuée peut aussi être remplacée sur place avec `--rebuild-local-resources`. Utilisez un candidat complet limité à Resources et mettez à jour tous les index qui y font référence dans une seule transaction. Actualisez les empreintes et répétez les contrôles de validation concernés. Un paquet déjà distribué conserve son contenu d’origine pour cette version.
 
 Les manifestes `any`/`wasm32` ne portent pas la version native de l’hôte éditeur. Le contexte de version native C# appartient à chaque entrée métier de l’index consommateur ; l’identité partagée dépend du contenu et du contrat du paquet.
 
@@ -150,7 +152,7 @@ Avant suppression, vérifier propriété, protection des sources, processus acti
 
 Fournir planification partagée avec producteurs, références/versions communes, validation des catégories/métadonnées, tests de dépendances/verrous/restauration/nettoyage entre périmètres, refus des sources polluées et anciens formats, capacités/preuves cibles, reconstruction propre et récupération. Avant conformité des producteurs et vérificateurs, aucune nouvelle publication ni certification par ancien planificateur.
 
-Une modification de norme seule ne lance aucune compilation, génération d’installateur ou distribution. Synchroniser six langues, navigation et guides d’implémentation, puis exécuter les contrôles documentaires temporaires sans publier dans Release :
+Une modification de norme seule ne lance aucune compilation, génération d’installateur ou distribution. Synchroniser les langues enregistrées, navigation et guides d’implémentation, puis exécuter les contrôles documentaires temporaires sans publier dans Release :
 
 ```text
 python Resources/Tools/Packaging/veroscript_docs.py check

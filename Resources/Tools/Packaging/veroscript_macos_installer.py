@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,7 @@ def icon_source(repo):
 
 def build_disk_image(repo, executable, output, business, package_version, target, *, expected_payload=None):
 	from veroscript_products import INSTALLER_BUSINESSES
-	from veroscript_release import TARGETS, native_identity, binary_prefix, digest
+	from veroscript_release import TARGETS, native_identity, binary_prefix, digest, host_target
 	if sys.platform!='darwin' or target not in {'macos-x64','macos-arm64'} or business not in INSTALLER_BUSINESSES:
 		raise ValueError('Native macOS installer creation requires macOS and a registered installer business')
 	executable,output=Path(executable).resolve(),Path(output).resolve()
@@ -70,6 +71,11 @@ def build_disk_image(repo, executable, output, business, package_version, target
 			'version':package_version,'target':target,'executableSha256':digest(program),
 			'iconSha256':digest(resources/'VeroScript.icns'),'signing':'ad-hoc','notarized':False},indent=2)+'\n',encoding='utf-8')
 		subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',str(app)],check=True)
+		if target==host_target():
+			with tempfile.TemporaryDirectory(prefix='runtime-',dir=work) as extraction:
+				environment=os.environ|{'DOTNET_BUNDLE_EXTRACT_BASE_DIR':extraction}
+				for argument in ('--verify-embedded-bundle','--verify-localization'):
+					subprocess.run([str(program),argument],env=environment,check=True,stdout=subprocess.DEVNULL)
 		subprocess.run(['/usr/bin/hdiutil','create','-ov','-fs','HFS+','-volname',('VeroScript '+business+' '+package_version)[:27],
 			'-srcfolder',str(volume),'-format','UDZO',str(output)],check=True)
 		subprocess.run(['/usr/bin/hdiutil','verify',str(output)],check=True)
@@ -85,16 +91,61 @@ def _sevenzip():
 
 
 def _extract_with_7zip(image, output):
-	tool=_sevenzip()
-	listing=subprocess.check_output([tool,'l','-slt','-sccUTF-8','--',str(image)],text=True,encoding='utf-8',errors='strict')
-	entries=listing.split('----------',1)[-1]
+	tool=[_sevenzip()]
+	listing=subprocess.check_output([*tool,'l','-slt','-sccUTF-8','--',str(image)],text=True,encoding='utf-8',errors='strict')
+	_, marker, entries=listing.partition('\n----------\n')
+	if not marker or not re.search(r'^Path = .+$',entries,re.MULTILINE):
+		raise ValueError('DMG archive has no readable file inventory')
 	for name in re.findall(r'^Path = (.+)$',entries,re.MULTILINE):
 		parts=name.replace('\\','/').split('/')
-		if name.startswith(('/','\\')) or '..' in parts or re.match(r'^[A-Za-z]:',name):
+		if name.startswith(('/','\\')) or '..' in parts or ':' in name:
 			raise ValueError('Unsafe DMG archive path')
+	if re.search(r'^(?:Symbolic Link|Hard Link) = .+|^Mode = [^-d\r\n]',entries,re.MULTILINE):
+		raise ValueError('Links and special files are not allowed in an installer DMG')
 	if sum(map(int,re.findall(r'^Size = (\d+)$',entries,re.MULTILINE)))>8*1024**3:
 		raise ValueError('DMG expansion exceeds the installer audit limit')
-	subprocess.run([tool,'x','-y','-o'+str(output),'--',str(image)],check=True,stdout=subprocess.DEVNULL)
+	subprocess.run([*tool,'x','-y','-o'+str(output),'--',str(image)],check=True,stdout=subprocess.DEVNULL)
+
+
+def _plain_entry(path):
+	from veroscript_release import linked_path
+	info=path.lstat()
+	if linked_path(path) or not (stat.S_ISDIR(info.st_mode)
+			or stat.S_ISREG(info.st_mode) and info.st_nlink==1):
+		raise ValueError(f'Link or special file in installer DMG: {path.name}')
+	return info
+
+
+def _verify_in_wsl(distribution, path, business, package_version, target, repo, expected_payload, native_version):
+	wsl=shutil.which('wsl.exe')
+	if not wsl:
+		raise ValueError('The configured WSL distribution requires wsl.exe for DMG auditing')
+	prefix=[wsl,'--distribution',distribution,'--exec']
+	environment=os.environ|{'WSL_UTF8':'1'}
+
+	def linux_path(value):
+		return subprocess.check_output([*prefix,'wslpath','-a',str(Path(value).resolve())],
+			encoding='utf-8',env=environment).strip()
+
+	# HFS names can end with dots, which Windows cannot reliably traverse or remove.
+	# Keep the entire read-only extraction and audit in the Linux filesystem.
+	code="""import json
+from pathlib import Path
+import sys
+import tempfile
+sys.path.insert(0, sys.argv[1])
+tempfile.tempdir = '/tmp'
+from veroscript_macos_installer import verify_disk_image
+result = verify_disk_image(Path(sys.argv[2]), *sys.argv[3:6],
+    Path(sys.argv[6]) if sys.argv[6] != '-' else None,
+    expected_payload=sys.argv[7] if sys.argv[7] != '-' else None,
+    native_version=sys.argv[8] if sys.argv[8] != '-' else None)
+print(json.dumps(result))
+"""
+	arguments=[linux_path(Path(__file__).parent),linux_path(path),business,package_version,target,
+		linux_path(repo) if repo is not None else '-',expected_payload or '-',native_version or '-']
+	return json.loads(subprocess.check_output([*prefix,'python3','-I','-B','-c',code,*arguments],
+		encoding='utf-8',env=environment))
 
 
 @contextmanager
@@ -115,7 +166,8 @@ def mounted_contents(path):
 			_extract_with_7zip(path,outer)
 			apps=list(outer.rglob('*.app'))
 			if not apps:
-				files=[p for p in outer.rglob('*') if p.is_file() and p.suffix.casefold() in {'.hfs','.hfsx','.img'}]
+				files=[p for p in outer.rglob('*') if p.suffix.casefold() in {'.hfs','.hfsx','.img'}
+					and stat.S_ISREG(_plain_entry(p).st_mode)]
 				if len(files)!=1:
 					raise ValueError('DMG has no unique HFS installer filesystem')
 				inner=work/'inner'
@@ -126,15 +178,20 @@ def mounted_contents(path):
 				yield outer
 
 
-def verify_disk_image(path,business,package_version,target,repo=None,*,expected_payload=None):
+def verify_disk_image(path,business,package_version,target,repo=None,*,expected_payload=None,native_version=None):
 	from veroscript_release import TARGETS,binary_prefix,digest,native_identity
 	from veroscript_products import INSTALLER_BUSINESSES
 	from veroscript_installer import verify_apphost
 	if business not in INSTALLER_BUSINESSES or target not in {'macos-x64','macos-arm64'}:
 		raise ValueError('Invalid macOS installer product/target')
-	key=(digest(Path(path)),business,package_version,target,digest(icon_source(repo)) if repo else None,expected_payload)
+	key=(digest(Path(path)),business,package_version,target,digest(icon_source(repo)) if repo else None,expected_payload,native_version)
 	if key in _VERIFIED_IMAGES:
 		return dict(_VERIFIED_IMAGES[key])
+	distribution=os.environ.get('VEROSCRIPT_7ZIP_WSL_DISTRO')
+	if sys.platform=='win32' and distribution:
+		record=_verify_in_wsl(distribution,path,business,package_version,target,repo,expected_payload,native_version)
+		_VERIFIED_IMAGES[key]=dict(record)
+		return record
 	with Path(path).open('rb') as stream:
 		stream.seek(-512,2)
 		if stream.read(4)!=b'koly':
@@ -146,26 +203,32 @@ def verify_disk_image(path,business,package_version,target,repo=None,*,expected_
 		app=apps[0]
 		program=app/'Contents/MacOS/VeroScriptInstaller'
 		resources=app/'Contents/Resources'
-		info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+		metadata=app.parent/'installer-distribution.json'
+		plist=app/'Contents/Info.plist'
+		for directory in app.relative_to(contents).parents:
+			_plain_entry(contents/directory)
+		_plain_entry(app)
+		for entry in app.rglob('*'):
+			_plain_entry(entry)
+		for file in (metadata,plist):
+			if not 0 < _plain_entry(file).st_size <= 65536:
+				raise ValueError('Missing or oversized installer DMG metadata')
+		info=plistlib.loads(plist.read_bytes())
 		if info!=bundle_info(business,package_version,program.name):
 			raise ValueError('Installer application Info.plist differs from its product contract')
 		if native_identity(binary_prefix(program))!=TARGETS[target]:
 			raise ValueError('DMG installer architecture mismatch')
-		if sys.platform=='darwin' and not program.stat().st_mode&0o111:
+		if sys.platform=='darwin' and not _plain_entry(program).st_mode&0o111:
 			raise ValueError('Application executable is not executable')
-		record=json.loads((app.parent/'installer-distribution.json').read_text(encoding='utf-8'))
+		record=json.loads(metadata.read_text(encoding='utf-8'))
 		if record!={'schemaVersion':1,'business':business,'version':package_version,'target':target,
 			'executableSha256':digest(program),'iconSha256':digest(resources/'VeroScript.icns'),'signing':'ad-hoc','notarized':False}:
 			raise ValueError('Installer application inventory/hash mismatch')
 		if repo and digest(resources/'VeroScript.icns')!=digest(icon_source(repo)):
 			raise ValueError('Installer application icon differs from the official source icon')
-		verify_apphost(program,target,expected_payload)
+		verify_apphost(program,target,expected_payload,product=(business,package_version,native_version))
 		if sys.platform=='darwin':
-			from veroscript_release import host_target
-			if target==host_target():
-				with tempfile.TemporaryDirectory(prefix='veroscript-dmg-runtime-') as extraction:
-					environment=os.environ|{'DOTNET_BUNDLE_EXTRACT_BASE_DIR':extraction}
-					for argument in ('--verify-embedded-bundle','--verify-localization'):
-						subprocess.run([str(program),argument],env=environment,check=True,stdout=subprocess.DEVNULL)
+			# Static disk-image verification never executes code from the download.
+			subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',str(app)],check=True,stdout=subprocess.DEVNULL)
 	_VERIFIED_IMAGES[key]=dict(record)
 	return record

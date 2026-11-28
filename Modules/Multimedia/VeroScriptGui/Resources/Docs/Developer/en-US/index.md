@@ -14,7 +14,7 @@ Core may keep getters and forwarders in the VM for cost, reference or finally se
 
 `VeroScriptGuiMarkupTests` covers parsing, diagnostics, selectors/states, scopes, variables/themes and relative dependencies. Optional `VeroScriptGuiScriptTests` runs real VS, including external/inline/component state, property dependencies, std::attribute and module environments. The GPU integration test checks ML/CSS layout, offscreen colors and hover changes. A direct CMake installation includes `Resources/Examples/Markup` under the module share directory; release packaging removes authored examples from functional SDK payloads and publishes them through Resources documentation. See also the [framework guide](../../User/en-US/Reference/Framework.md).
 
-`ApplicationOptions.FontBackend` and `TextLayoutBackend` select independent services. Empty fields inherit `FApplicationFactories.DefaultBackend` or the host/CLI choices (`--font-backend`, `--text-layout-backend`); explicit `auto` selects a candidate, while `none` disables the optional service. Only when a native host supplies no default for that service does `FApplication::Create` use `font-backend` as its conventional fallback. Supply `FApplicationFactories.Font` / `TextLayout` or native `Fonts` / `TextLayouts` instances. Live RmlUi contexts share immutable instances; registered factories use weak caches. Close contexts before changing configuration. `FTextLayout::Create` receives the selected layout service first, and paragraph caches include its instance identity. Rebuild matched providers and consumers for GUI `0.1.1`, Font `0.1.2` and text-layout `0.1.0`; `ContractVersion` references the Gui `Version`. Static review does not establish runtime acceptance.
+`ApplicationOptions.FontBackend` and `TextLayoutBackend` select independent services. Empty fields inherit `FApplicationFactories.DefaultBackend` or the host/CLI choices (`--font-backend`, `--text-layout-backend`); explicit `auto` selects a candidate, while `none` disables the optional service. Only when a native host supplies no default for that service does `FApplication::Create` use `font-backend` as its conventional fallback. Supply `FApplicationFactories.Font` / `TextLayout` or native `Fonts` / `TextLayouts` instances. Live RmlUi contexts share immutable instances; registered factories use weak caches. Close contexts before changing configuration. `FTextLayout::Create` receives the selected layout service first, and paragraph caches include its instance identity. Build providers and consumers against the same Gui implementation. The GUI `ContractVersion` uses the selected build's Gui `Version`. The Font contract `0.1.2` and `text-layout` contract `0.1.0` are defined separately. Static review does not establish runtime acceptance.
 
 ## Regression and lifetime details
 
@@ -115,6 +115,20 @@ GUI `CompilerOptions` forwards the chosen VM to script compile extensions, uses 
 ## Text-layout consumer invariants
 
 Keep the selected service instance and immutable configuration in paragraph-cache identity together with logical text and direction; a backend ID alone is insufficient. Preserve the full logical paragraph across styled spans, choose wrapping before line-specific bidi ordering and retain module leases through resolved services. Render letter spacing once after the final glyph of each visible cluster, preserving original advances and offsets, so drawing agrees with line width and caret positions. Preserve finite negative spacing and the nonnegative final-width clamp. Keep clipboard values and offsets logical. The public shaping, cluster and capability limits belong to the [Font contract](../../../../../VeroScriptFont/Resources/Docs/User/en-US/index.md).
+
+## Candidate validation and event-only pages
+
+The generated code retains an event-only page’s controller using `VsguiRetainEventState`. Keep it alive through event dispatch and release its bindings with the tree. Keep binding-driven pages on the `VsguiRetainBindings` synchronization path. In runtime markup, an `IMarkupScriptContext` opts out of per-frame synchronization by returning false from `RequiresFrameSynchronization()`. The default is true. Inline scripts, components and property expressions in the built-in adapter still request synchronization. Event callbacks check session and generation when invoked. Keep `NeedsFrame()` usable between entries into the script session.
+
+Candidate validation guards the mounted context against widget mutations, subscription disconnection and fresh property getter evaluation. Stylesheet replacement previews the cascade in a separate evaluation pass and keeps the previous attachment if validation fails. Cover both runtime markup and compiler-attached sheets when changing this path. The [native host guide](../../User/en-US/Reference/Markup.md#native-gui-validation) describes the caller workflow.
+
+The root GUI integration also enables `/LARGEADDRESSAWARE` for the 32-bit MSVC CLI and Runtime targets that link GuiScript.
+
+<a id="gui-release-version"></a>
+
+## Gui release version
+
+The installed SDK and markup processor descriptor use the version in `Public/VeroScriptGuiVersion.h`. CMake checks that the configured version matches the header. It uses `VS_VEROSCRIPT_GUI_VERSION` when supplied and the Gui entry in `ReleaseVersions.json` by default. Update the public header and registry together when preparing a new Gui version.
 
 <!-- docs-navigation -->
 

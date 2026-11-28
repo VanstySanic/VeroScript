@@ -21,7 +21,8 @@ class VeroScriptDebugRunner : GenericProgramRunner<RunnerSettings>() {
 		profile is VeroScriptRunConfiguration && profile.options.mode != "check"
 	override fun doExecute(state: RunProfileState, environment: ExecutionEnvironment): com.intellij.execution.ui.RunContentDescriptor? {
 		val configuration = environment.runProfile as VeroScriptRunConfiguration
-		if (configuration.options.mode != "attach" || configuration.options.attachMode != "domain") {
+		if (configuration.options.mode !in com.vanstysanic.veroscript.jetbrains.run.VeroScriptRunOptions.preparedModes &&
+			(configuration.options.mode != "attach" || configuration.options.attachMode != "domain")) {
 			FileDocumentManager.getInstance().saveAllDocuments()
 		}
 		val run = configuration.resolve(includeJitBackend = false)

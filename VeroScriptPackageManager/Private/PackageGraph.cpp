@@ -34,6 +34,31 @@ namespace VeroScript::Packages::Detail
 		return When(D, Target) && Relevant(D, Development) &&
 			   (!D.value("optional", false) || SelectedOptional(Project, Name));
 	}
+
+	void VerifyNativeDependencyDigests(const FGraph& G, const FWork& W)
+	{
+		for (const auto& Pair : G.Nodes)
+		{
+			W.Check();
+			const auto* Digests = NativeDependencyDigests(Pair.second.Manifest);
+			if (!Digests)
+			{
+				continue;
+			}
+			const auto& Edges = G.Edges.at(Pair.first);
+			for (const auto& Dependency : Edges)
+			{
+				if (const auto I = Digests->find(Dependency); I != Digests->end() &&
+				    G.Nodes.at(Dependency).Artifact.at("sha256") != *I)
+				{
+					FFailure F("native-dependency", "selected native dependency archive differs from its target requirement", Pair.first);
+					F.Diagnostic.DependencyChain = {Pair.first, Dependency};
+					throw F;
+				}
+			}
+		}
+	}
+
 	void Activate(FGraph& G, const J& P, const FTargetContext& Target, bool Development)
 	{
 		G.Active.clear();

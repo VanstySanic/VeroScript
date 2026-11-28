@@ -52,6 +52,17 @@ namespace VeroScript::Build
 		}
 		virtual bool Execute(const FStepContext&, FDiagnostic&) const = 0;
 	};
+	struct FModulePackageWriteContext
+	{
+		const FBytecodeModule& Module;
+		const FPackageBuildOptions& Options;
+		const std::string& Target;
+		const std::string& OutputPath;
+		const FLimits& Limits;
+		const std::function<void()>& CheckCancelled;
+		// Report additional inputs before reading them. Only OutputPath is writable.
+		const std::function<void(const std::string& AbsolutePath)>& TrackInput;
+	};
 	struct FServices
 	{
 		FCompileOptions Compile;
@@ -72,6 +83,10 @@ namespace VeroScript::Build
 		std::string LauncherTemplate;
 		bool AllowProcess = false, AllowScript = false;
 		std::function<void(const std::string& Target, const std::string& Text)> Log;
+		// Write a standard Core image. Build validates it before protection and publication.
+		// Keep callback state in Owners. Deterministic writers must supply a stable Identity.
+		std::function<bool(const FModulePackageWriteContext&, FDiagnostic&)> WriteModulePackage;
+		bool bModulePackageWriterDeterministic = false;
 	};
 	struct FBuildRequest
 	{
@@ -81,6 +96,8 @@ namespace VeroScript::Build
 		std::vector<std::string> Targets;
 		FLimits Limits;
 		std::function<void()> CheckCancelled;
+		std::vector<std::string> SourceScanExcludedDirectories;
+		std::vector<std::string> AdditionalSourceExtensions;
 	};
 	class FBuildPlan final
 	{
@@ -88,6 +105,7 @@ namespace VeroScript::Build
 		struct FImpl;
 		std::string ToJson() const;
 		const std::vector<std::string>& GetOrder() const;
+		const std::string& GetIdentity() const;
 
 	private:
 		friend class FBuilder;
@@ -99,6 +117,7 @@ namespace VeroScript::Build
 		std::string Id;
 		bool Cached = false;
 		std::vector<FArtifact> Artifacts;
+		std::optional<FCompileInputSnapshot> InputSnapshot;
 	};
 	struct FBuildResult
 	{
@@ -106,10 +125,28 @@ namespace VeroScript::Build
 		std::vector<FDiagnostic> Diagnostics;
 		std::string ToJson() const;
 	};
+	enum class EApplicationInspectionRoute
+	{
+		Declarations,
+		StandardBuild,
+	};
+	struct FApplicationInspectionResult
+	{
+		std::shared_ptr<const void> Owner;
+		EApplicationInspectionRoute Route = EApplicationInspectionRoute::Declarations;
+		FDeclarationInspectionResult Declarations;
+		FBuildResult Build;
+		std::string PlanIdentity;
+	};
 	class FBuilder final
 	{
 	public:
 		static bool Plan(const FBuildRequest&, const FServices&, std::shared_ptr<const FBuildPlan>&, FDiagnostic&);
 		static bool Execute(const FBuildPlan&, FBuildResult&, FDiagnostic&);
+		// Inspect an explicit, unprotected compiled application. Other graphs use Execute.
+		static bool InspectApplication(const FBuildPlan&, FApplicationInspectionResult&, FDiagnostic&);
+		// Validate proof from a successful declaration inspection. The proof contains no AST.
+		static bool CanReuseApplicationInspection(const FBuildPlan&, std::string_view PlanIdentity,
+		    const FCompileInputSnapshot&);
 	};
 }

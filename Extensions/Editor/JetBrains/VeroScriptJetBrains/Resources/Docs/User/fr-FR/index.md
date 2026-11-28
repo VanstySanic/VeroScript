@@ -10,7 +10,7 @@ défaut ; aucun réglage Rider supplémentaire n’est nécessaire.
 
 ## Paramètres
 
-Les options sémantiques sont un objet JSON validé : `importPaths`, `implicitImportPaths`, `stdlibPath` ou `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles`, `maxWorkspaceFileBytes`. Les catalogues décrivent les symboles ; les callbacks exécutables sont enregistrés par l’hôte. Options partagées dans `.idea/veroscript.xml`, chemins Runtime personnels. Langue des outils : BCP 47, vide = langue IDE ; interface disponible dans les six langues.
+Les options sémantiques sont un objet JSON validé : `importPaths`, `implicitImportPaths`, `stdlibPath` ou `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles`, `maxWorkspaceFileBytes`. Les catalogues décrivent les symboles ; les callbacks exécutables sont enregistrés par l’hôte. Options partagées dans `.idea/veroscript.xml`, chemins Runtime personnels. Langue des outils : BCP 47, vide = langue IDE ; interface disponible dans les langues enregistrées.
 
 ## Édition
 
@@ -34,6 +34,8 @@ Les actions contextuelles utilisent les fichiers locaux enregistrés, sélection
 Run/Check et effacent les champs d’attachement du modèle. Check efface aussi les
 arguments, entrée et chemin JIT hérités ; répertoire, environnement et options
 de compilation compatibles sont conservés.
+
+Sur Linux ou macOS, si l’héritage de l’environnement parent est désactivé et que le Runtime exige un cache de paquets, définissez un chemin absolu dans `XDG_CACHE_HOME` ou `HOME` dans la configuration.
 
 ## Débogage local et JIT
 
@@ -75,6 +77,12 @@ Avec les outils Runtime actuels correspondants, LSP fournit la complétion, le s
 ## Extensions de compilation et sources générées
 
 Les outils actuels prennent en charge les macros publiques (`#define_export`, `export import`) et les extensions de compilation source (`import compiler "extension.vs";`). Utilisez des outils CLI/LSP/DAP correspondants et les mêmes chemins d’importation. Les méthodes générées et modules virtuels avec un `sourceReference` DAP s’ouvrent comme instantanés de débogage en lecture seule. Run, Check, points d’arrêt et synchronisation LSP sont désactivés pour ces instantanés. Un échec de lecture est signalé sans terminer la session suspendue. Les registres de traitement natifs et environnements de modules restent configurés par l’hôte ; le plugin ne les expose pas comme champs JSON sémantiques supplémentaires.
+
+## Débogage des cibles préparées par un hôte
+
+Sélectionnez `preparedLaunch` ou `preparedProgramAttach`, puis **Debug**. Renseignez l’adresse et le port DAP ainsi que les `ownerId` et `programId` exacts fournis par l’hôte. Ces identifiants opaques conservent même leurs espaces initiaux et finaux. Aucun Runtime ni fichier source local n’est requis. Gardez le mode d’attachement `program`, le domaine vide et les valeurs d’exécution par défaut : programme, arguments, répertoire, entrée et chemin JIT vides ; environnement et sémantique `{}` ; arrêt initial `inherit`, profondeur 0, backend mixed et héritage de l’environnement parent activé. L’hôte choisit les sources, le point d’entrée, les imports, l’environnement et l’exécution.
+
+Le point de terminaison doit annoncer explicitement la capacité booléenne correspondante : `veroscriptSupportsPreparedLaunch: true` ou `veroscriptSupportsPreparedProgramAttach: true`. Une autre capacité ne suffit pas. Une capacité absente ou une identité incorrecte produit une erreur sans chargement ordinaire de secours. Annuler ou déconnecter préserve l’hôte et le programme préparé (`terminateDebuggee=false`). Une perte de connexion termine la session IDE sans reconnexion. Les capacités des opérations et le traitement des sources suivent l’attachement de domaine. Les notifications d’activité des coroutines ne changent pas la frame sélectionnée et ne remplacent pas les événements stopped/continued standard.
 
 <!-- docs-navigation -->
 

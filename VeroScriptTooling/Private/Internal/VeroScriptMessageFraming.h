@@ -89,6 +89,19 @@ namespace VeroScript::Tooling::Internal
 		return true;
 	}
 
+	inline void WriteContentLengthMessage(std::ostream& Output, const std::string& Body)
+	{
+		constexpr std::string_view Prefix = "Content-Length: ";
+		char Decimal[std::numeric_limits<std::size_t>::digits10 + 1];
+		const auto Length = std::to_chars(Decimal, Decimal + sizeof(Decimal), Body.size());
+		// Wire framing is decimal regardless of the caller's ostream format or locale.
+		Output.write(Prefix.data(), static_cast<std::streamsize>(Prefix.size()));
+		Output.write(Decimal, static_cast<std::streamsize>(Length.ptr - Decimal));
+		Output.write("\r\n\r\n", 4);
+		Output.write(Body.data(), static_cast<std::streamsize>(Body.size()));
+		Output.flush();
+	}
+
 	inline FMessageReadResult ReadContentLengthMessage(std::istream& Input)
 	{
 		std::optional<std::size_t> ContentLength;

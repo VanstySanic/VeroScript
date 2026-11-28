@@ -88,6 +88,10 @@ Avant l’exécution, sélectionnez une VM compatible via `FEngineConfig::VmBack
 
 Les éditeurs, les jeux et les outils hôtes ayant une longue durée de vie de script utilisent normalement `VeroScriptSession` pour les modules, les liaisons, l'état d'exécution et le rechargement à chaud. L'exécution unique peut utiliser les points d'entrée source et fichier sur `VeroScriptEngine`.
 
+### Exercice facultatif pour un hôte qui recharge des applications
+
+Partez d’une application chargée et d’un SDK Session qui fournit `ValidatePreparedReload`. Sur le thread propriétaire au repos, préparez une application de remplacement avec `PrepareReloadApplication`. Dans le rappel de validation, lisez une valeur connue avec `VisitGlobal` et renvoyez faux lors du premier essai. Si la restauration réussit, l’application précédente reste active et `GetReloadStatus()` indique `RolledBack`. Préparez ensuite un remplacement valide et acceptez-le. L’état reste `Prepared` jusqu’à l’appel de `CommitReload`. Consultez la [validation du rechargement préparé](../../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/embedding.md#prepared-reload-validation) pour les durées de validité et la gestion des erreurs.
+
 ## Étape 4 : garder l'interface stable
 
 Traitez les liaisons comme une API versionnée. L'ajout d'une fonction est normalement une extension compatible ; la suppression de membres, la modification des types de paramètres, la modification des valeurs d'énumération ou la modification de la sémantique de propriété peuvent interrompre les scripts. Avant d'expédier une version hôte, vérifiez :

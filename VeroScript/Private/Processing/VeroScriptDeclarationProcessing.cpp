@@ -1911,6 +1911,12 @@ namespace VeroScript
 	{
 		auto Session = P.CompileProcessingSession;
 		if (!Session) return true;
+		FScriptError Failure;
+		const auto Locate = [&](const FCompileGenerationOperation& Operation)
+		{
+			const auto& Position = Operation.Origin.Range.Position.Begin;
+			Failure.Location = FSourceLocation{Position.FileLabel, Position.Line, Position.Column};
+		};
 		try
 		{
 			const auto& Registry = Session->Options.Registry;
@@ -2041,6 +2047,7 @@ namespace VeroScript
 			for (std::size_t OpIndex = 0; OpIndex < Ops.size(); ++OpIndex)
 			{
 				auto& O = Ops[OpIndex];
+				Locate(O);
 				const bool Replay = OpIndex >= LiveCount;
 				if (O.Kind == ECompileOperation::AddDeclaration)
 				{
@@ -2195,17 +2202,21 @@ namespace VeroScript
 					}
 				}
 			}
-			for (const auto& O : Ops)
+			std::unordered_map<std::string_view, std::string_view> Parents;
+			if (std::any_of(Ops.begin(), Ops.end(), [](const auto& O)
 			{
+				return O.Kind == ECompileOperation::ReplaceDeclaration;
+			}))
+			{
+				Parents.reserve(Refs.size());
 				for (const auto& D : Refs)
 				{
-					if (D.View.OwnerId == O.TargetId && Mutations.count(D.View.Id) &&
-					    O.Kind == ECompileOperation::ReplaceDeclaration)
-					{
-						throw std::runtime_error("parent replacement conflicts with child operations");
-					}
+					Parents.emplace(D.View.Id, D.View.OwnerId);
 				}
-
+			}
+			for (const auto& O : Ops)
+			{
+				Locate(O);
 				if (O.Kind == ECompileOperation::ReplaceBody)
 				{
 					for (const auto& N : Session->Metadata->Nodes)
@@ -2222,6 +2233,20 @@ namespace VeroScript
 				{
 					for (const auto& A : Ops)
 					{
+						const bool AddsToReplacement = A.Kind == ECompileOperation::AddDeclaration &&
+						    A.Scope.OwnerId == O.TargetId && A.Scope.ScopeId.empty() && &A > &O;
+						const auto Parent = Parents.find(A.TargetId);
+						std::string_view Owner = Parent == Parents.end() ? std::string_view(A.Scope.OwnerId) : Parent->second;
+						while (!Owner.empty() && !AddsToReplacement)
+						{
+							if (Owner == O.TargetId)
+							{
+								Locate(A);
+								throw std::runtime_error("parent replacement conflicts with child operations");
+							}
+							const auto Enclosing = Parents.find(Owner);
+							Owner = Enclosing == Parents.end() ? std::string_view{} : Enclosing->second;
+						}
 						if (!A.Scope.ScopeId.empty())
 						{
 							const auto Insertion = ResolveInsertion(A);
@@ -2234,13 +2259,10 @@ namespace VeroScript
 								const auto& R = Target->Meta->SourceRange;
 								if (Insertion.Anchor.SourceId == R.SourceId && Insertion.Anchor.Begin >= R.Begin && Insertion.Anchor.End <= R.End)
 								{
+									Locate(A);
 									throw std::runtime_error("declaration replacement conflicts with a descendant block insertion");
 								}
 							}
-						}
-						if (A.Scope.OwnerId == O.TargetId)
-						{
-							throw std::runtime_error("type replacement conflicts with member additions");
 						}
 					}
 				}
@@ -2263,6 +2285,7 @@ namespace VeroScript
 			for (auto O : Ops)
 			{
 				Session->Check();
+				Locate(O);
 				const bool Replay =
 				    std::any_of(Session->ReplayOperations.begin(), Session->ReplayOperations.end(),
 				        [&](const auto& R)
@@ -2279,15 +2302,29 @@ namespace VeroScript
 				    P.Structs.data() == StructStorage && P.Interfaces.data() == InterfaceStorage;
 				auto Current = ReuseOwners ? std::vector<FDecl>{} : Collect(P);
 				auto& CurrentDeclarations = ReuseOwners ? Refs : Current;
-				auto Find = [&](const std::string& Id) -> FDecl*
+				const auto Find = [&](const std::string& Id, bool Required = true) -> FDecl*
 				{
+					if (Id.empty()) return nullptr;
+					FDecl* Found = nullptr;
 					for (auto& D : CurrentDeclarations)
 					{
-						if (D.View.Id == Id) return &D;
+						if (D.View.Id != Id)
+						{
+							continue;
+						}
+						if (Found)
+						{
+							throw std::runtime_error("declaration identity is ambiguous in the current syntax tree");
+						}
+						Found = &D;
 					}
-					return nullptr;
+					if (!Found && Required)
+					{
+						throw std::runtime_error("declaration identity is missing from the current syntax tree");
+					}
+					return Found;
 				};
-				auto* Target = ReuseOwners ? nullptr : Find(O.TargetId);
+				auto* Target = ReuseOwners ? nullptr : Find(O.TargetId, O.Kind != ECompileOperation::SetMetadata);
 				if (O.Kind == ECompileOperation::AddDeclaration && !O.Scope.ScopeId.empty())
 				{
 					const auto Insertion = ResolveInsertion(O);
@@ -2493,10 +2530,10 @@ namespace VeroScript
 				}
 				else
 				{
-					auto* Owner = Find(O.Scope.OwnerId);
-					if (Target && !Target->View.OwnerId.empty())
+					auto* Owner = Find(Target ? Target->View.OwnerId : O.Scope.OwnerId);
+					if (Owner && Owner->View.ModulePath != (Target ? Target->View.ModulePath : O.Scope.ModuleId))
 					{
-						Owner = Find(Target->View.OwnerId);
+						throw std::runtime_error("declaration owner belongs to a different module");
 					}
 
 					if (Owner)
@@ -2769,9 +2806,8 @@ namespace VeroScript
 		}
 		catch (const std::exception& E)
 		{
-			FScriptError D;
-			D.Message = std::string("compile processing failed: ") + E.what();
-			Diagnostics.push_back(std::move(D));
+			Failure.Message = std::string("compile processing failed: ") + E.what();
+			Diagnostics.push_back(std::move(Failure));
 			return false;
 		}
 	}

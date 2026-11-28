@@ -60,6 +60,8 @@
 
 参阅[C# 会话与运行时 — 保留调用句柄的释放](../../User/zh-CN/session.md#callable-disposal)。
 
+可能执行托管回调的原生调用使用 `NativeLifetime(..., mayInvokeCallbacks: true)`，包括会触发脚本清理的值释放操作。成功关闭会话后，将回调根保留到同一线程最外层的这类调用返回。参阅[释放会话](../../User/zh-CN/session.md#session-disposal)。
+
 <a id="managed-marshalling-maintenance"></a>
 
 原生调用保持值和包的托管所有者存活，直到执行及原生视图复制完成。阻塞通道操作与 map/set 访问器保持接收对象存活；参数或元素列表保持索引器返回的每个值包装器存活，直到原生使用结束，包含按需生成的值。这可防止 GC 提前终结对象，显式释放和回调有效范围的规则仍然适用。回归检查在原生接收、访问器及按需列表编组期间强制 GC，并覆盖优化后的 .NET 8/9 执行与 NativeAOT 包消费者。

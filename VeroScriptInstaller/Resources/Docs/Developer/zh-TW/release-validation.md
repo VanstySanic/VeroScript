@@ -2,6 +2,16 @@
 
 本頁遵循唯一的[打包與發行規範](../../../../../Resources/Docs/Standards/zh-TW/PACKAGING.md)，不相容或轉換舊布局。清理舊 Release 與無用候選後依新規則重建，產品版本以發行登錄為準。
 
+<a id="release-source-preparation"></a>
+
+## 準備發行原始碼
+
+發行前檢查 `git status --short` 和 `git diff --cached --stat`。確認預計發行的原始碼修訂包含所需的程式碼、公開標頭、資源、測試、範例、文件、建置與封裝指令碼、CI 工作流程、相依性鎖定檔、隨附的第三方原始碼與授權聲明。儲存庫內容清單請參閱[原始碼配置](../../../../../Resources/Docs/source-layout.md)。
+
+本機試驗放在 `.tmp/`，建置輸出放在 `build/`，發行集合放在 `Release/`。已由 Git 追蹤的檔案會繼續列在追蹤清單中，請一併檢查 [.gitignore](../../../../../.gitignore) 和目前追蹤的檔案。共用介面與其使用端一併審查。
+
+從同一個 Git 提交建置產物並驗證發行。Runtime、SDK、模組和編輯器產品使用各自登記的版本。依照[版本登記表](../../../../../Resources/Tools/Packaging/ReleaseVersions.json)、[發行配置](release-layout.md)和[封裝工具](../../../../../Resources/Tools/Packaging/README.md)準備候選產物。透過 GitHub Releases 或對應的套件登錄服務散布已驗證的套件。
+
 ## 驗收階段
 
 先固定預期原始碼、設定與目標發行設定，產生器前置條件見[建置與捆綁](build-and-bundle.md)。核對候選庫存後，在目標環境完成必要的使用端、應用與安裝生命週期驗收。交叉編譯成功不等於執行通過；簽章及其他改變位元組的步驟結束後，將結果綁定至最終產物摘要。
@@ -36,6 +46,8 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 ## 安裝程式下載檔案的靜態驗證
 
 `veroscript_installer.py` 核對下載檔名及目標架構，讀取 .NET 單一檔案 bundle，將內嵌內容分片與組件記錄的完整 bundle SHA-256 及分片數比較。跨目標組包亦與暫存階段驗證的 ZIP 摘要比較。Linux 驗證 `.tar.gz` 內唯一可執行程式及其權限，macOS 驗證 `.dmg` 內的應用程式與內嵌負載。其他作業系統上檢查 DMG 需要透過 `VEROSCRIPT_7ZIP` 或 PATH 提供 7-Zip。目標執行及安裝生命週期檢查分別記錄。
+
+靜態驗證也會檢查內嵌 `manifest.json` 的 Schema，並逐項比對其設定檔、產品 ID、產品版本、平台與架構是否符合所選下載。
 
 <!-- docs-navigation -->
 

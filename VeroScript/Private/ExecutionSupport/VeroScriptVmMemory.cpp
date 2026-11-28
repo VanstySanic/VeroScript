@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptVm.h"
+#include "VeroScriptCoroutineInternal.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptStandardLibrary.h"
@@ -399,16 +400,29 @@ namespace VeroScript
 
 	bool VeroScriptVm::SetActiveNatives(const std::vector<FNativeFunction>* Natives)
 	{
-		if (!Natives && bUseEnvironmentBindings && ModuleEnvironment &&
-		    ModuleEnvironment->GetDescription().Bindings)
+		const auto* EnvironmentCatalog = bUseEnvironmentBindings && ModuleEnvironment
+		    ? &ModuleEnvironment->GetDescription().Bindings : nullptr;
+		if (!Natives && EnvironmentCatalog && *EnvironmentCatalog)
 		{
-			Natives = &ModuleEnvironment->GetDescription().Bindings->GetNativeFunctions();
+			Natives = &(*EnvironmentCatalog)->GetNativeFunctions();
 		}
+		const bool bVersioned = bAllowVersionedNativeBindingCache && EnvironmentCatalog && *EnvironmentCatalog &&
+		    (*EnvironmentCatalog)->IsRuntimeSnapshot() && (*EnvironmentCatalog)->GetRevision() != 0 &&
+		    Natives == &(*EnvironmentCatalog)->GetNativeFunctions() && ActiveModule && JitProgramOwner.get() == ActiveModule;
+		const auto Revision = bVersioned ? (*EnvironmentCatalog)->GetRevision() : JitNativeBindingsRevision;
+		const bool bVersionedHit = bVersioned && BoundNativeSnapshot == *EnvironmentCatalog &&
+		    !BoundNativeSnapshot.owner_before(*EnvironmentCatalog) && !EnvironmentCatalog->owner_before(BoundNativeSnapshot) &&
+		    BoundNativeSource == Natives && BoundNativeRevision == Revision && BoundNativeModule == ActiveModule &&
+		    !BoundNativeProgram.owner_before(JitProgramOwner) && !JitProgramOwner.owner_before(BoundNativeProgram) &&
+		    BoundNativeOwner == ProgramOwner && !BoundNativeOwner.owner_before(ProgramOwner) &&
+		    !ProgramOwner.owner_before(BoundNativeOwner);
+		bVersionedNativeBindingHit = bVersionedHit;
+		bVersionedNativeBindingValidated = false;
 
 		// A raw host table may be modified in place. Compare complete descriptors,
 		// callbacks, userdata and both ownership identities before reusing copies;
 		// a vector address or a revision number alone is never a proof of equality.
-		const bool bSourceUnchanged = Natives && !Natives->empty()
+		const bool bSourceUnchanged = bVersioned ? bVersionedHit : !BoundNativeSnapshot && (Natives && !Natives->empty()
 		    ? Natives->size() == NativeBindingSourceSnapshot.size() &&
 		        std::equal(Natives->begin(), Natives->end(), NativeBindingSourceSnapshot.begin(),
 		            [](const FNativeFunction& Left, const FNativeFunction& Right)
@@ -420,8 +434,8 @@ namespace VeroScript
 			            !Left.ProviderIdentity.owner_before(Right.ProviderIdentity) &&
 			            !Right.ProviderIdentity.owner_before(Left.ProviderIdentity);
 		        })
-		    : NativeBindingSourceSnapshot.empty() && !bJitHadNativeBindings;
-		const bool bKnownSourceChange = !bSourceUnchanged && !NativeBindingSourceSnapshot.empty();
+		    : NativeBindingSourceSnapshot.empty() && !bJitHadNativeBindings);
+		const bool bKnownSourceChange = !bSourceUnchanged && (!NativeBindingSourceSnapshot.empty() || BoundNativeSnapshot);
 		if (!Natives || Natives->empty())
 		{
 			ActiveNatives = &StandardLibrary::GetBindingCatalog().GetNativeFunctions();
@@ -444,10 +458,10 @@ namespace VeroScript
 		bool bRefreshSnapshot = !bSourceUnchanged;
 		if (ActiveModule && !ActiveModule->NativeReferences.empty())
 		{
-			const bool bCached = bSourceUnchanged && BoundNativeModule == ActiveModule
+			const bool bCached = bVersionedHit || (bSourceUnchanged && BoundNativeModule == ActiveModule
 			    && BoundNativeSource == Natives && BoundNativeRevision == JitNativeBindingsRevision
 			    && BoundNativeOwner == ProgramOwner && !BoundNativeOwner.owner_before(ProgramOwner) &&
-			    !ProgramOwner.owner_before(BoundNativeOwner) && BoundNativeReferenceSnapshot == ActiveModule->NativeReferences;
+			    !ProgramOwner.owner_before(BoundNativeOwner) && BoundNativeReferenceSnapshot == ActiveModule->NativeReferences);
 			if (!bCached)
 			{
 				bRefreshSnapshot = true;
@@ -461,6 +475,9 @@ namespace VeroScript
 					BoundNativeModule = nullptr;
 					NativeBindingSourceSnapshot.clear();
 					BoundNativeReferenceSnapshot.clear();
+					BoundNativeSnapshot.reset();
+					BoundNativeProgram.reset();
+					ActiveNativeIndexSource = nullptr;
 					NativeBindingCacheBytes = 0;
 					return false;
 				}
@@ -471,15 +488,41 @@ namespace VeroScript
 			}
 			ActiveNatives = &BoundNativeStorage;
 		}
-		else
+		else if (!bVersionedHit)
 		{
 			BoundNativeStorage.clear();
 			BoundNativeModule = nullptr;
 			BoundNativeOwner.reset();
 			BoundNativeReferenceSnapshot.clear();
 		}
-		if (bRefreshSnapshot)
+		if (bVersioned && !bVersionedHit)
 		{
+			bVersionedNativeBindingValidated = true;
+			// Snapshot identity proves the table and the session-owned bytecode's
+			// reference order. No duplicate source descriptors are needed.
+			decltype(NativeBindingSourceSnapshot){}.swap(NativeBindingSourceSnapshot);
+			decltype(BoundNativeReferenceSnapshot){}.swap(BoundNativeReferenceSnapshot);
+			NativeBindingCache::FBudget Budget(NativeBindingCache::MaxVersionedRetainedBytes);
+			Budget.Add(sizeof(BoundNativeSnapshot) + sizeof(BoundNativeProgram));
+			Budget.Functions(StandardNativeStorage);
+			Budget.Functions(BoundNativeStorage);
+			NativeBindingCacheBytes = Budget.Bytes;
+			BoundNativeSnapshot.reset();
+			BoundNativeProgram.reset();
+			if (Budget.Bytes <= Budget.MaxBytes)
+			{
+				BoundNativeSnapshot = *EnvironmentCatalog;
+				BoundNativeProgram = JitProgramOwner;
+				BoundNativeOwner = ProgramOwner;
+				BoundNativeModule = ActiveModule;
+				BoundNativeSource = Natives;
+				BoundNativeRevision = Revision;
+			}
+		}
+		else if (!bVersioned && bRefreshSnapshot)
+		{
+			BoundNativeSnapshot.reset();
+			BoundNativeProgram.reset();
 			const std::vector<FNativeFunction> EmptySource;
 			const std::vector<FBytecodeNativeReference> EmptyReferences;
 			const auto& Source = Natives ? *Natives : EmptySource;
@@ -513,16 +556,16 @@ namespace VeroScript
 		}
 		const bool bHasBindings =
 		    ActiveNatives->size() > StandardLibrary::GetBindingCatalog().GetNativeFunctions().size();
-		if (JitNativeBindingsRevision != 0)
+		if (Revision != 0)
 		{
 			// Session/catalog revisions promise immutable registrations for that
 			// revision. Preserve this contract when the optional metadata snapshot
 			// is over budget or unavailable; known snapshot changes still retire code.
-			if (BackendCache && (bKnownSourceChange || BackendCache->GetProgram().Identity.NativeBindingsGeneration != JitNativeBindingsRevision))
+			if (BackendCache && (bKnownSourceChange || BackendCache->GetProgram().Identity.NativeBindingsGeneration != Revision))
 			{
 				BackendCache.reset();
 			}
-			JitNativeBindingsGeneration = JitNativeBindingsRevision;
+			JitNativeBindingsGeneration = Revision;
 		}
 		else if ((bHasBindings || bJitHadNativeBindings) && !bSourceUnchanged)
 		{
@@ -540,7 +583,11 @@ namespace VeroScript
 		// A host may reuse the vector object while changing registrations between
 		// runs. Invalidate explicitly at every execution/API entry instead of
 		// trusting pointer identity.
-		ActiveNativeIndexSource = nullptr;
+		if (!bVersionedHit)
+		{
+			ActiveNativeIndexSource = nullptr;
+			NativeBindingIndexBytes = 0;
+		}
 		return true;
 	}
 } // namespace VeroScript

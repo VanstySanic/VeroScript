@@ -10,8 +10,6 @@
 
 3. 選用非英語語言，以 `void main() { int x = ; }` 重試，顯示診斷並檢查介面仍可回應。恢復正確指令碼，設定執行限制，並在各支援目標驗證最終簽署應用程式。
 
-[en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](../../ko-KR/toolchain/19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

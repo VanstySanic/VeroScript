@@ -4,6 +4,8 @@
 import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import stat
 import tempfile
@@ -13,8 +15,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from veroscript_ide import check_ide_sources, verify_ide_artifact
+from veroscript_locale_registry import REGISTRY, load_locale_registry
 from veroscript_release import digest, verify_release, write_manifest
 from veroscript_business_release import ALL_BUSINESSES, publish_businesses, publish_component, verify_collection
+from veroscript_vscode_locales import DISPLAY_LOCALES, vscode_locales
 
 
 def vsix(path, version='0.1.1', extra=None):
@@ -56,6 +60,7 @@ class IdeReleaseTests(unittest.TestCase):
 			for target in ('win-x64', 'linux-x64'):
 				self.manifest(target)
 				publish_businesses(self.repo, self.candidate, root)
+		self.assertEqual({file.stem for file in (root / 'indexes').glob('*.json')}, {'any', 'win-x64', 'linux-x64'})
 		for target in ('win-x64', 'linux-x64'):
 			index = verify_collection(root, target)
 			self.assertEqual(set(index['businesses']), {'VSCode'})
@@ -226,12 +231,145 @@ class IdeReleaseTests(unittest.TestCase):
 			lock.write_text(json.dumps({'version': '0.1.1', 'packages': {'': {'version': '0.1.1'}}}))
 			check_ide_sources(self.repo, self.versions, ['VSCode'])
 
+	def test_vscode_projects_host_locales_and_rejects_conflicts(self):
+		registry = load_locale_registry()
+		settings = self.repo / REGISTRY
+		settings.parent.mkdir(parents=True, exist_ok=True)
+		display = self.repo / DISPLAY_LOCALES
+		display.parent.mkdir(parents=True)
+		display.write_bytes((Path(__file__).resolve().parents[4] / DISPLAY_LOCALES).read_bytes())
+		helper = Path(__file__).resolve().parents[1] / 'veroscript_vscode_locales.mjs'
+
+		def write_tags(*tags):
+			records = [{**registry['en-US'], 'tag': tag} for tag in ('en-US', *tags)]
+			settings.write_text(json.dumps({'schemaVersion': 1, 'locales': records}), encoding='utf-8')
+
+		def node_projection():
+			return subprocess.run(['node', '--input-type=module', '-e',
+				f'import {{ readVscodeLocales }} from {json.dumps(helper.as_uri())}; '
+				'try { console.log(JSON.stringify(Object.fromEntries(await readVscodeLocales(process.argv[1])))); } '
+				'catch (error) { console.error(error.message); process.exitCode = 1; }', str(self.repo)],
+				capture_output=True, text=True, timeout=20)
+
+		write_tags('fr-FR', 'de-DE', 'pt-BR', 'zh-CN', 'zh-TW')
+		expected = {'en-US': '', 'fr-FR': 'fr', 'de-DE': 'de', 'pt-BR': 'pt-br', 'zh-CN': 'zh-cn', 'zh-TW': 'zh-tw'}
+		self.assertEqual(expected, vscode_locales(self.repo))
+		if shutil.which('node'):
+			result = node_projection()
+			self.assertEqual(0, result.returncode, result.stderr)
+			self.assertEqual(expected, json.loads(result.stdout))
+		for tags, error in [
+			(('fr-FR', 'fr-CA'), 'VS Code locale conflict for fr'),
+			(('en-GB',), 'VS Code locale conflict for en'),
+			(('qaa-QM',), 'No VS Code display locale for qaa-QM'),
+		]:
+			with self.subTest(tags=tags):
+				write_tags(*tags)
+				with self.assertRaisesRegex(ValueError, error):
+					vscode_locales(self.repo)
+				if shutil.which('node'):
+					result = node_projection()
+					self.assertNotEqual(0, result.returncode)
+					self.assertIn(error, result.stderr)
+
+	def vscode_translations(self, source):
+		registry = load_locale_registry()
+		locales = [registry['en-US'], registry['zh-CN']]
+		settings = self.repo / REGISTRY
+		settings.parent.mkdir(parents=True, exist_ok=True)
+		settings.write_text(json.dumps({'schemaVersion': 1, 'locales': locales}), encoding='utf-8')
+		display = self.repo / DISPLAY_LOCALES
+		display.parent.mkdir(parents=True)
+		display.write_text(json.dumps(['en', 'zh-cn']), encoding='utf-8')
+		translations = {}
+		for tag, suffix in [('en-US', ''), ('zh-CN', '.zh-cn')]:
+			folder = source / 'Resources/Localization' / tag
+			folder.mkdir(parents=True)
+			for source_file, output, key in [
+				('manifest.json', f'package.nls{suffix}.json', 'setting'),
+				('messages.json', f'dist/l10n/bundle.l10n{suffix}.json', 'message'),
+			]:
+				data = json.dumps({key: tag}).encode('utf-8')
+				(folder / source_file).write_bytes(data)
+				translations[f'extension/{output}'] = data
+		return translations
+
+	def test_detached_release_checks_vscode_localization(self):
+		source = self.repo / 'extension-source'
+		translations = self.vscode_translations(source)
+		package = {'name': 'veroscript', 'publisher': 'VanstySanic', 'version': '0.1.1',
+				   'main': './dist/extension.cjs', 'l10n': './dist/l10n'}
+		extension = {**translations, 'extension/package.json': json.dumps(package)}
+		vsix(self.artifact, extra=extension)
+		self.manifest()
+		verify_release(self.candidate)
+
+		for entry, content, error in (
+			('extension/dist/l10n/bundle.l10n.json', None, 'Missing default VS Code localization'),
+			('extension/dist/l10n/bundle.l10n.zh-cn.json', None, 'manifest language inventory'),
+			('extension/package.nls.zh-cn.json', b'{"setting":"bad \xff"}', 'Invalid VS Code translation catalog'),
+			('extension/package.nls.zh-cn.json', b'{"other":"setting"}', 'keys or placeholders differ'),
+			('extension/dist/l10n/bundle.l10n.zh-cn.json', b'{"message":"message {0}"}', 'keys or placeholders differ'),
+			('extension/Resources/Localization/en-US/messages.json', b'{"message":"message"}', 'authored localization'),
+		):
+			with self.subTest(entry=entry, error=error):
+				corrupted = extension.copy()
+				if content is None:
+					del corrupted[entry]
+				else:
+					corrupted[entry] = content
+				vsix(self.artifact, extra=corrupted)
+				self.manifest()
+				with self.assertRaisesRegex(ValueError, error):
+					verify_release(self.candidate)
+
+	@unittest.skipUnless(shutil.which('node'), 'requires Node.js')
+	def test_vscode_generation_replaces_outputs_and_preserves_existing_files_on_invalid_input(self):
+		source = self.repo / 'extension-source'
+		translations = self.vscode_translations(source)
+		(source / 'package.json').write_text('{"l10n":"./dist/l10n"}', encoding='utf-8')
+		helper = Path(__file__).resolve().parents[1] / 'veroscript_vscode_locales.mjs'
+		output = self.repo / 'generated'
+		bundles = output / 'dist/l10n'
+		bundles.mkdir(parents=True)
+		original = self.repo / 'source-sentinel'
+		original.write_bytes(b'keep original bytes')
+		try:
+			(output / 'package.nls.json').hardlink_to(original)
+		except OSError as error:
+			self.skipTest(f'Test filesystem does not support hard links: {error}')
+		(output / 'PACKAGE.NLS.ZH-CN.JSON').write_text('old name', encoding='utf-8')
+		(bundles / 'bundle.l10n.fr.json').write_text('stale', encoding='utf-8')
+
+		def generate():
+			return subprocess.run(['node', '--input-type=module', '-e',
+				f'import {{ writeVscodeLocalization }} from {json.dumps(helper.as_uri())}; '
+				'await writeVscodeLocalization(...process.argv.slice(1));', str(self.repo), str(source), str(output)],
+				capture_output=True, text=True, timeout=20)
+
+		def generated():
+			return {'extension/' + path.relative_to(output).as_posix(): path.read_bytes()
+					for path in output.rglob('*') if path.is_file()}
+
+		result = generate()
+		self.assertEqual(0, result.returncode, result.stderr)
+		self.assertEqual(b'keep original bytes', original.read_bytes())
+		self.assertEqual(translations, generated())
+		self.assertFalse(list(output.rglob('.l10n-*')))
+
+		(source / 'Resources/Localization/zh-CN/messages.json').write_bytes(b'{"message":"bad \xff"}')
+		result = generate()
+		self.assertNotEqual(0, result.returncode)
+		self.assertIn('Invalid VS Code translation catalog', result.stderr)
+		self.assertEqual(translations, generated())
+		self.assertFalse(list(output.rglob('.l10n-*')))
+
 	def test_source_audit_accepts_functional_vsix_and_checks_retained_resources(self):
 		source = self.repo / 'Extensions/Editor/VSCode/VeroScriptVSCode'
 		source.mkdir(parents=True)
 		(self.repo / 'LICENSE').write_text('MIT')
 		package = {'name': 'veroscript', 'publisher': 'VanstySanic',
-				   'version': '0.1.1', 'main': './dist/extension.cjs'}
+				   'version': '0.1.1', 'main': './dist/extension.cjs', 'l10n': './dist/l10n'}
 		(source / 'package.json').write_text(json.dumps(package))
 		readme = source / 'README.md'
 		readme.write_text('# VeroScript\n\nUse Select Runtime before running a script.')
@@ -239,13 +377,12 @@ class IdeReleaseTests(unittest.TestCase):
 		asset.parent.mkdir(parents=True)
 		asset.write_text('<svg/>')
 		(asset.parent / 'CHANGELOG.zh-CN.md').write_text('Source asset history.')
-		bundle = source / 'package.nls.zh-cn.json'
-		bundle.write_text('{"setting": "translated"}')
+		translations = self.vscode_translations(source)
+		bundle = source / 'Resources/Localization/zh-CN/messages.json'
 		with zipfile.ZipFile(self.artifact) as archive:
 			files = {item.filename: archive.read(item) for item in archive.infolist()}
-		files.update({'extension/Resources/Assets/icon.svg': asset.read_bytes(),
-					  'extension/package.nls.zh-cn.json': bundle.read_bytes(),
-					  'extension/readme.md': readme.read_bytes()})
+		files.update({**translations, 'extension/Resources/Assets/icon.svg': asset.read_bytes(),
+					  'extension/package.json': json.dumps(package), 'extension/readme.md': readme.read_bytes()})
 
 		def save():
 			with zipfile.ZipFile(self.artifact, 'w') as archive:
@@ -265,10 +402,21 @@ class IdeReleaseTests(unittest.TestCase):
 				verify_ide_artifact(self.artifact, 'VSCode', '0.1.1', self.repo)
 			files['extension/readme.md'] = original_readme
 			save()
-			bundle.write_text('{"setting": "changed"}')
+			bundle.write_text('{"message": "changed"}')
 			with self.assertRaisesRegex(ValueError, 'Stale VS Code resource'):
 				verify_ide_artifact(self.artifact, 'VSCode', '0.1.1', self.repo)
-			bundle.write_text('{"setting": "translated"}')
+			bundle.write_bytes(translations['extension/dist/l10n/bundle.l10n.zh-cn.json'])
+			authored = 'extension/Resources/Localization/zh-CN/messages.json'
+			files[authored] = bundle.read_bytes()
+			save()
+			with self.assertRaisesRegex(ValueError, 'includes authored localization catalogs'):
+				verify_ide_artifact(self.artifact, 'VSCode', '0.1.1', self.repo)
+			del files[authored]
+			files['extension/package.nls.de.json'] = b'{}'
+			save()
+			with self.assertRaisesRegex(ValueError, 'manifest language inventory'):
+				verify_ide_artifact(self.artifact, 'VSCode', '0.1.1', self.repo)
+			del files['extension/package.nls.de.json']
 			del files['extension/Resources/Assets/icon.svg']
 			save()
 			with self.assertRaisesRegex(ValueError, 'Missing/empty IDE payload'):
@@ -300,9 +448,9 @@ class IdeReleaseTests(unittest.TestCase):
 		from veroscript_products import IDE_PRODUCTS
 		publisher = IDE_PRODUCTS['VSCode']['id'].rsplit('.', 1)[0]
 		package = {'name': 'veroscript', 'publisher': publisher, 'version': '0.1.1',
-			'main': './dist/extension.cjs', 'icon': './Resources/Assets/Icons/product.png'}
+			'main': './dist/extension.cjs', 'icon': './Resources/Assets/Icons/product.png', 'l10n': './dist/l10n'}
 		(source / 'package.json').write_text(json.dumps(package))
-		base = {'extension/package.json': json.dumps(package)}
+		base = {**self.vscode_translations(source), 'extension/package.json': json.dumps(package)}
 		name = 'extension/Resources/Assets/Icons/product.png'
 		# A clean checkout has no build-generated product.png to compare against.
 		self.assertFalse((source / 'Resources/Assets/Icons/product.png').exists())

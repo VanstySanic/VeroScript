@@ -9,7 +9,7 @@ Utilisez les fabriques natives ou l’API Font enregistrée avec le fournisseur 
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptFontBackend 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFontBackend 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::FontBackend)
 ```
 

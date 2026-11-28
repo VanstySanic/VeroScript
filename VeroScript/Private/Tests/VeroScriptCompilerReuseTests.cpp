@@ -3,7 +3,9 @@
 
 #include "VeroScriptTestVm.h"
 #include "VeroScriptAst.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptBytecodeIO.h"
+#include "VeroScriptCompile.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptLexer.h"
 #include "VeroScriptParser.h"
@@ -11,10 +13,16 @@
 #include "Parser/VeroScriptParserLookup.h"
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptModuleLoader.h"
+#include "VeroScriptPath.h"
+#include "VeroScriptProgramPreparation.h"
 #include "VeroScriptVm.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iostream>
 #include <memory>
@@ -34,6 +42,253 @@ namespace
 			std::cerr << "FAIL: " << Message << '\n';
 		}
 		return Condition;
+	}
+
+	bool TestDeclarationInspection()
+	{
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-frontend-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		auto Search = Root / "search";
+		const auto Alternate = Root / "alternate";
+		std::filesystem::create_directories(Search);
+		std::filesystem::create_directories(Alternate);
+		struct FRemoveFixture
+		{
+			const std::filesystem::path& Path;
+			~FRemoveFixture()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Path, Error);
+			}
+		} Cleanup{Root};
+		const auto Main = Root / PathUtil::FromUtf8("声明.vs");
+		const auto Import = Search / "dep.vs";
+		const auto Write = [](const auto& Path, const char* Source)
+		{
+			std::ofstream File(Path, std::ios::binary);
+			File << Source;
+			return bool(File);
+		};
+		const auto Label = PathUtil::ToUtf8(Main);
+		const auto SearchPath = PathUtil::ToUtf8(Search);
+		const auto AlternatePath = PathUtil::ToUtf8(Alternate);
+		constexpr char SearchSource[] = "export constexpr int Extent(){return 2;}\n";
+		constexpr char AlternateSource[] = "export constexpr int Extent(){return 4;}\n";
+		auto Options = VeroScript::Test::MakeCompileOptions();
+		Options.bTrackInputSnapshot = true;
+		Options.ImportPaths.push_back(SearchPath);
+		Options.ImportPaths.push_back(AlternatePath);
+		if (!Write(Import, SearchSource) ||
+		    !Write(Alternate / "dep.vs", AlternateSource) ||
+		    !Write(Main, "import \"dep.vs\";\n"
+		        "/// A wide value\n@Hint using Slot = int64;\n"
+		        "namespace Lexical { @Hint typedef Value = int; }\n"
+		        "int elements[Extent()];\n"
+		        "Slot declared(Lexical::Value count=2){ return undefined_value+count; }\n"))
+		{
+			return false;
+		}
+		{
+			CompileInputs::FTrackingScope Tracking(true);
+			bool bReadNested = false;
+			FAnalysisControlScope Control([&]()
+			{
+				if (!bReadNested)
+				{
+					bReadNested = true;
+					Tracking.Read(PathUtil::ToUtf8(Alternate / "dep.vs"), AlternateSource);
+				}
+				return false;
+			});
+			Tracking.Read(PathUtil::ToUtf8(Import), SearchSource);
+			const auto Inputs = Tracking.Finish(true, 0);
+			if (!Expect(bReadNested && Inputs && Inputs->Files.size() == 2 && Inputs->AreInputsCurrent(),
+			        "a synchronous input read during hashing preserves both recorded file identities"))
+			{
+				return false;
+			}
+		}
+		const auto Inspection = VeroScriptCompile::InspectFile(Label, Options);
+		if (!Inspection.bSuccess)
+		{
+			std::cerr << Inspection.Error.Message << '\n';
+		}
+		if (!Expect(Inspection.bSuccess && Inspection.PreparedProgram, "declaration checks retain constexpr layout and skip ordinary body lowering"))
+		{
+			return false;
+		}
+		const auto& Decls = Inspection.GetDeclarations();
+		const auto InvalidBody = VeroScriptCompile::InspectFile(Label, Options, EDeclarationInspectionMode::FullCompile);
+		if (!Expect(!InvalidBody.bSuccess && !InvalidBody.CompiledModule && !InvalidBody.Diagnostics.empty(),
+		        "full inspection validates ordinary function bodies"))
+		{
+			return false;
+		}
+		const auto Full = VeroScriptCompile::InspectSource(
+		    "import \"dep.vs\";\n#define VALUE 7\n"
+		    "export class Base{public:int base = 5;};"
+		    "@Hint export class Item:public Base{public:@Hint int field = VALUE;"
+		    "int Read(int offset=11){return field+offset;}};"
+		    "int main(){return Item().Read()+Extent();}", Label, Options, EDeclarationInspectionMode::FullCompile);
+		const auto Has = [&](const auto& Test)
+		{
+			return std::any_of(Full.GetDeclarations().begin(), Full.GetDeclarations().end(), Test);
+		};
+		if (!Expect(Full.bSuccess && Full.CompiledModule &&
+			Has([](const auto& D)
+			{
+				return D.Name == "Extent";
+			}) &&
+			Has([](const auto& D)
+			{
+				return D.Name == "Item" && D.CanonicalBaseTypes.size() == 1 && D.Metadata.Annotations.size() == 1;
+			}) &&
+			Has([](const auto& D)
+			{
+				return D.Name == "field" && D.bHasDefault && D.Metadata.Annotations.size() == 1;
+			}) &&
+			Has([](const auto& D)
+			{
+				return D.Name == "Read" && D.Parameters.size() == 1 && D.Parameters[0].bHasDefault;
+			}),
+			"full inspection provides imported declarations and a compiled candidate with canonical metadata"))
+		{
+			std::cerr << Full.Error.Message << '\n';
+			return false;
+		}
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		if (!Expect(Vm.Execute(*Full.CompiledModule, ERunMode::Script) && Vm.GetProcessExitCode() == 20,
+		        "the compiled candidate executes with the inspected defaults and imports"))
+		{
+			return false;
+		}
+		const auto Count = std::count_if(Decls.begin(), Decls.end(), [](const auto& D)
+		{
+			return D.Target == EAnnotationTarget::TypeAlias &&
+			    (D.Name == "Slot" || D.Name == "Lexical.Value") && D.Metadata.Annotations.size() == 1;
+		});
+		if (!Expect(Count == 2, "annotations survive on top-level and namespace aliases") ||
+		    !Expect(!VeroScriptCompile::CompileFile(Label, Options).bSuccess, "executable compilation checks the complete function body") ||
+		    !Expect(Inspection.InputSnapshot && Inspection.InputSnapshot->Files.size() == 2 &&
+		            Inspection.InputSnapshot->AreInputsCurrent(), "unchanged physical inspection inputs are reusable"))
+		{
+			return false;
+		}
+		std::swap(Options.ImportPaths.front(), Options.ImportPaths.back());
+		const auto Reordered = VeroScriptCompile::InspectFile(Label, Options);
+		if (!Expect(Reordered.bSuccess && Reordered.InputSnapshot && Reordered.InputSnapshot->AreInputsCurrent() &&
+		        Reordered.InputSnapshot->ModuleResolutionFingerprint != Inspection.InputSnapshot->ModuleResolutionFingerprint &&
+		        Inspection.InputSnapshot->AreInputsCurrent(), "changing root priority changes resolution identity even when the files are unchanged"))
+		{
+			return false;
+		}
+		if (!Write(Root / "dep.vs", "export constexpr int Extent(){return 3;}\n") ||
+		    !Expect(!Inspection.InputSnapshot->AreInputsCurrent(), "a newly visible nearer import invalidates the input snapshot"))
+		{
+			return false;
+		}
+		Options.SourceOverlays.push_back({Label, "int main(){return 0;}"});
+		const auto Overlay = VeroScriptCompile::InspectFile(Label, Options);
+		return Expect(Overlay.bSuccess && Overlay.InputSnapshot && !Overlay.InputSnapshot->bComplete &&
+		        !Overlay.InputSnapshot->AreInputsCurrent(), "overlays inspect normally without persistent physical reuse");
+	}
+
+	bool TestReceiverInitializerAndWideEnum()
+	{
+		const auto Result = VeroScriptCompile::CompileSource(
+		    "namespace N { enum Large : int64 { Big = 5000000000L }; }"
+		    "using Alias = N::Large;"
+		    "struct Item { int value=7; int Read(); };"
+		    "void Set(ref Item item){item.value=42;}"
+		    "int Item::Read(){ Set(ref this); int k=1; int data[2]={k, this.value}; return data[0]+data[1]; }"
+		    "void main(){ Item item=Item(); print(item.Read()); print(item.value); print(Alias::Big); }",
+		    "receiver-context.vs");
+		if (!Result.bSuccess)
+		{
+			std::cerr << Result.Error.Message << '\n';
+		}
+		if (!Expect(Result.bSuccess, "reference receiver and array initializer use the enclosing callable")) return false;
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		return Expect(Vm.Execute(*Result.Module, ERunMode::Script) && Output.str() == "43\n42\n5000000000\n",
+		    "receiver writes and scoped wide enum values survive execution");
+	}
+
+	bool TestCoroutineBytecode()
+	{
+		auto Options = VeroScript::Test::MakeCompileOptions();
+		Options.bEmitCoroutineBytecode = true;
+		const auto Result = VeroScriptCompile::CompileSource(
+		    "import \"concurrent.vs\";"
+		    "int await(int value){return value;} namespace Ordinary{int yield(){return await(1);}}"
+		    "int suspend(task<int> waiting){bool flag=false; yield; yield false; yield flag; return await waiting;}"
+		    "int blocking(task<int> waiting){return waiting.await();}"
+		    "void main(){int yield=3;yield;print(Ordinary::yield());}",
+		    "coroutine-codegen.vs", Options);
+		if (!Result.bSuccess)
+		{
+			std::cerr << Result.Error.Message << '\n';
+		}
+		if (!Expect(Result.bSuccess, "contextual coroutine forms coexist with identifier and method calls")) return false;
+		std::vector<std::uint8_t> Yields;
+		std::vector<std::string> AwaitTypes;
+		for (const auto& Function : Result.Module->Functions)
+		{
+			for (std::size_t Ip = 0; Ip < Function.Code.size();)
+			{
+				const auto Op = static_cast<EOpcode>(Function.Code[Ip]);
+				if (Op == EOpcode::SuspendYield)
+				{
+					Yields.push_back(Function.Code.at(Ip + 1));
+				}
+				else if (Op == EOpcode::SuspendAwait)
+				{
+					AwaitTypes.push_back(Result.Module->StringPool.at(Bytecode::ReadU16LE(Function.Code.data() + Ip + 1)));
+				}
+				Ip += Bytecode::InstructionSize(Op);
+			}
+		}
+		std::vector<std::uint8_t> Bytes;
+		std::string Error;
+		if (!Expect(Yields == std::vector<std::uint8_t>{0, 1, 1} && AwaitTypes == std::vector<std::string>{"int"},
+		        "yield operand and await result type are encoded separately") ||
+		    !VeroScriptBytecodeIO::SerializeBytecode(*Result.Module, 123, Bytes, Error) ||
+		    !VeroScriptBytecodeIO::DeserializeBytecode(FByteView(Bytes), 123, Error))
+		{
+			if (!Error.empty())
+			{
+				std::cerr << Error << '\n';
+			}
+			return false;
+		}
+		for (const char* Invalid : {"int bad(){return await 1;}",
+		         "void bad(){try{}finally{yield;}}",
+		         "void point(){yield;}void relay(){point();}void bad(){try{}finally{relay();}}",
+		         "void point(){yield;}struct A{A(){point();}};",
+		         "void point(){yield;}class A{public:~A(){point();}};"})
+		{
+			if (!Expect(!VeroScriptCompile::CompileSource(Invalid, "invalid-suspension.vs", Options).bSuccess,
+			        "forbidden suspension and await operands are diagnosed"))
+			{
+				return false;
+			}
+		}
+		for (const char* Ordinary : {
+		         "int main(){using yield=int; yield n=4; return n;}",
+		         "int await(int n){return n;} void main(){int yield=await(3);yield;auto read=[=]()->void{yield;};read();}",
+		         "constexpr int read(int yield){yield;return yield;} constexpr int n=read(7);int main(){return n;}"})
+		{
+			if (!Expect(VeroScriptCompile::CompileSource(Ordinary, "ordinary-identifiers.vs").bSuccess,
+			        "contextual yield preserves local types, capture analysis and constant evaluation"))
+			{
+				return false;
+			}
+		}
+		return Expect(!VeroScriptCompile::CompileSource("void main(){yield;}", "synchronous.vs").bSuccess,
+		    "suspending code requires an opt-in frontend consumer");
 	}
 
 	std::unique_ptr<FProgram> Parse(const char* Source, const char* FileLabel)
@@ -636,6 +891,9 @@ namespace
 int main()
 {
 	bool Success = TestDiagnosticsAfterFailure();
+	Success = TestDeclarationInspection() && Success;
+	Success = TestReceiverInitializerAndWideEnum() && Success;
+	Success = TestCoroutineBytecode() && Success;
 	Success = TestDeterministicReuse() && Success;
 	Success = TestRetainedClosureMigration() && Success;
 	Success = TestCompilationStateIsolation() && Success;

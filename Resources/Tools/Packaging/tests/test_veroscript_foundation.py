@@ -95,12 +95,21 @@ class FoundationReleaseTests(unittest.TestCase):
 		from unittest.mock import patch
 		with patch('veroscript_modules.build_cache', return_value={}):
 			builds = dict.fromkeys(FOUNDATION_BUSINESSES, Path('unused'))
-			self.assertEqual(foundation_selection(['RmlUi'], builds, False),
+			self.assertEqual(foundation_selection(['RmlUi'], builds, False, 'linux-x64'),
 							 ['Platform', 'Graphics', 'Image', 'Font', 'Gui', 'RmlUi'])
-			self.assertEqual(foundation_selection(['Gui'], builds, False),
+			self.assertEqual(foundation_selection(['Gui'], builds, False, 'linux-x64'),
 							 ['Platform', 'Graphics', 'Image', 'Font', 'Gui'])
-			self.assertEqual(foundation_selection(['Stb', 'FontBackend'], builds, False),
+			self.assertEqual(foundation_selection(['Stb', 'FontBackend'], builds, False, 'linux-x64'),
 							 ['Image', 'Font', 'Stb', 'FontBackend'])
+
+	def test_sdl3_dependencies_follow_the_target_platform(self):
+		from unittest.mock import patch
+		with patch('veroscript_modules.build_cache', return_value={'VEROSCRIPT_SDL3_D3D11': 'ON'}):
+			builds = dict.fromkeys(FOUNDATION_BUSINESSES, Path('unused'))
+			self.assertEqual(foundation_selection(['Sdl3'], builds, False, 'win-arm64'),
+							 ['Platform', 'Graphics', 'Sdl3'])
+			self.assertEqual(foundation_selection(['Sdl3'], builds, False, 'linux-arm64'),
+							 ['Platform', 'Sdl3'])
 
 	def test_gui_and_resource_native_payloads_and_notices(self):
 		for business in ('Image', 'Font', 'Stb', 'FontBackend', 'Gui', 'RmlUi'):
@@ -235,7 +244,7 @@ class FoundationReleaseTests(unittest.TestCase):
 			config = sdk / 'lib/cmake/VeroScript'
 			config.mkdir(parents=True)
 			library = sdk / 'lib/libVeroScript.a'
-			subprocess.run(['objcopy', '--strip-debug', str(built), str(library)], check=True)
+			subprocess.run(['objcopy', '-D', '--strip-debug', str(built), str(library)], check=True)
 			identity = hashlib.sha256(library.read_bytes()).hexdigest()
 			(config / 'VeroScriptConfig.cmake').write_text(
 				f'set(VeroScript_VERSION "0.1.1")\nset(VeroScript_BUILD_ID "{identity}")\n')
@@ -271,7 +280,7 @@ class FoundationReleaseTests(unittest.TestCase):
 							  f'#define VEROSCRIPT_CORE_IMPLEMENTATION_ID "{implementation}"\n', encoding='utf-8')
 			build = repo / 'build'
 			build.mkdir()
-			info = {'version': '0.1.1', 'Platform': 'unused', 'Sdl3': 'unused', 'CoreBuildHeader': str(header)}
+			info = {'Platform': 'unused', 'Sdl3': 'unused', 'CoreBuildHeader': str(header)}
 			build_info = build / 'veroscript-foundation-Release.json'
 			build_info.write_text(json.dumps(info), encoding='utf-8')
 			settings = {'CMAKE_HOME_DIRECTORY': str(repo), 'CMAKE_COMMAND': 'fixture-cmake',
@@ -305,6 +314,42 @@ class FoundationReleaseTests(unittest.TestCase):
 				with self.assertRaisesRegex(ValueError, 'generated Core build header recorded by CMake'):
 					assemble_foundation(repo, dict.fromkeys(('Platform', 'Sdl3'), build),
 										repo / 'missing-header-release', versions, 'linux-x64', ['Sdl3'], bindings=False)
+
+	def test_foundation_staging_checks_each_installed_sdk_version(self):
+		from unittest.mock import patch
+		with tempfile.TemporaryDirectory() as temporary:
+			repo = Path(temporary).resolve()
+			build = repo / 'build'
+			build.mkdir()
+			businesses = ('Platform', 'Graphics', 'Image', 'Font', 'Gui', 'RmlUi')
+			(build / 'veroscript-foundation-Release.json').write_text(
+				json.dumps(dict.fromkeys(businesses, 'unused')), encoding='utf-8')
+			built = dict.fromkeys(businesses, '0.1.1')
+			built.update(Gui='0.1.2', RmlUi='0.1.2')
+			settings = {'CMAKE_HOME_DIRECTORY': str(repo), 'CMAKE_COMMAND': 'fixture-cmake'}
+
+			def install(command, *, check):
+				self.assertEqual(command[:2], ['fixture-cmake', '--install'])
+				business = command[command.index('--component') + 1].removeprefix('VeroScript')
+				if business == 'GuiNative':
+					business = 'Gui'
+				prefix = Path(command[command.index('--prefix') + 1])
+				for name, data in foundation_files(business, built, 'linux-x64', elf(), b'MIT notice').items():
+					if name == 'veroscript-module.json' or name.endswith('Release.cmake'):
+						continue
+					output = prefix / name
+					output.parent.mkdir(parents=True, exist_ok=True)
+					output.write_bytes(data)
+
+			with patch('veroscript_modules.build_cache', return_value=settings), \
+					patch('veroscript_foundation.subprocess.run', side_effect=install):
+				assembled = assemble_foundation(repo, dict.fromkeys(businesses, build), repo / 'release',
+					built, 'linux-x64', ['RmlUi'], bindings=False)
+				self.assertEqual(set(assembled), set(businesses))
+				requested = dict(built, Gui='0.1.3')
+				with self.assertRaisesRegex(ValueError, 'Foundation SDK version does not match package version: Gui'):
+					assemble_foundation(repo, dict.fromkeys(businesses, build), repo / 'wrong-release',
+						requested, 'linux-x64', ['RmlUi'], bindings=False)
 
 	def test_changed_payload_fails_even_if_outer_archive_is_rehashed(self):
 		files = self.files()

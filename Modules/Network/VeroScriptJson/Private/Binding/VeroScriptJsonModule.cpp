@@ -537,7 +537,7 @@ namespace VeroScript::Json
 		std::memcpy(D.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(D.Platform, GetHostPlatformInfo().Platform, std::strlen(GetHostPlatformInfo().Platform) + 1);
 		std::memcpy(D.Id, "json", sizeof("json"));
-		std::memcpy(D.Version, Version, 6);
+		std::memcpy(D.Version, VEROSCRIPT_FEATURE_MODULE_VERSION, sizeof(VEROSCRIPT_FEATURE_MODULE_VERSION));
 		D.Roles =
 			NativeExtensionRole(ENativeExtensionRole::Bindings) | NativeExtensionRole(ENativeExtensionRole::Compiler);
 		D.Flags = NativeExtensionParallelRegistrations;

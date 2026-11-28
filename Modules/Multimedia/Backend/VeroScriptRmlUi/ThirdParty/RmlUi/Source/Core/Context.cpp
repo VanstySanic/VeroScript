@@ -620,6 +620,11 @@ static Element* FindFocusElement(Element* element)
 
 bool Context::ProcessMouseButtonDown(int button_index, int key_modifier_state)
 {
+	return ProcessMouseButtonDown(button_index, key_modifier_state, 0);
+}
+
+bool Context::ProcessMouseButtonDown(int button_index, int key_modifier_state, std::uint64_t timestamp_nanoseconds)
+{
 	Dictionary parameters;
 	GenerateMouseEventParameters(parameters, button_index);
 	GenerateKeyModifierEventParameters(parameters, key_modifier_state);
@@ -650,30 +655,35 @@ bool Context::ProcessMouseButtonDown(int button_index, int key_modifier_state)
 
 		if (propagate)
 		{
-			// Check for a double-click on an element; if one has occured, we send the 'dblclick' event to the hover
-			// element. If not, we'll start a timer to catch the next one.
-			float mouse_distance_squared = float((mouse_position - last_click_mouse_position).SquaredMagnitude());
-			float max_mouse_distance = DOUBLE_CLICK_MAX_DIST * density_independent_pixel_ratio;
-
-			double click_time = GetSystemInterface()->GetElapsedTime();
-
-			if (active == last_click_element && float(click_time - last_click_time) < DOUBLE_CLICK_TIME &&
-				mouse_distance_squared < max_mouse_distance * max_mouse_distance)
+			const bool event_clock = timestamp_nanoseconds != 0;
+			const bool same_clock = event_clock == (last_click_timestamp_nanoseconds != 0);
+			const double click_time = event_clock ? 0.0 : GetSystemInterface()->GetElapsedTime();
+			const bool ordered = !same_clock || (event_clock ? timestamp_nanoseconds >= last_click_timestamp_nanoseconds
+			                                              : click_time >= last_click_time);
+			if (ordered)
 			{
-				if (hover)
-					propagate = hover->DispatchEvent(EventId::Dblclick, parameters);
+				const bool close_in_time = same_clock && (event_clock
+				    ? timestamp_nanoseconds - last_click_timestamp_nanoseconds < std::uint64_t(DOUBLE_CLICK_TIME * 1'000'000'000.0)
+				    : click_time - last_click_time < DOUBLE_CLICK_TIME);
+				const double dx = double(mouse_position.x) - last_click_mouse_position.x;
+				const double dy = double(mouse_position.y) - last_click_mouse_position.y;
+				const double max_distance = DOUBLE_CLICK_MAX_DIST * density_independent_pixel_ratio;
+				const bool double_click = active && active == last_click_element && close_in_time &&
+				    dx * dx + dy * dy < max_distance * max_distance;
 
-				last_click_element = nullptr;
-				last_click_time = 0;
+				last_click_element = double_click ? nullptr : active;
+				last_click_time = click_time;
+				last_click_timestamp_nanoseconds = timestamp_nanoseconds;
+				last_click_mouse_position = mouse_position;
+				if (double_click && hover)
+					propagate = hover->DispatchEvent(EventId::Dblclick, parameters);
 			}
 			else
 			{
-				last_click_element = active;
-				last_click_time = click_time;
+				// Keep the clock's last reading, but don't pair with a late event.
+				last_click_element = nullptr;
 			}
 		}
-
-		last_click_mouse_position = mouse_position;
 
 		active_chain.insert(active_chain.end(), hover_chain.begin(), hover_chain.end());
 
@@ -1115,6 +1125,9 @@ bool Context::RemoveDataModel(const String& name)
 
 void Context::OnElementDetach(Element* element)
 {
+	if (last_click_element == element)
+		last_click_element = nullptr;
+
 	auto it_hover = hover_chain.find(element);
 	if (it_hover != hover_chain.end())
 	{

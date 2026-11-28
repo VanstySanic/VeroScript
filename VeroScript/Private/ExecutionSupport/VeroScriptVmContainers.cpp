@@ -12,7 +12,9 @@
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptJit.h"
 #include "VeroScriptMethodKey.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleMeta.h"
+#include "VeroScriptNumericBindings.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptVmInternal.h"
 
@@ -32,6 +34,30 @@
 
 namespace VeroScript
 {
+	bool VeroScriptVm::IsScriptObjectKeyType(const std::string& Type) const
+	{
+		if (!ActiveModule || ActiveModule->Types.empty() || Runtime::IsAllowedMapOrSetKeyType(Type))
+		{
+			return false;
+		}
+		const auto Index = FindTypeIndex(Type);
+		return Index < ActiveModule->Types.size() && ActiveModule->Types[Index].Kind == EScriptObjectKind::Class;
+	}
+
+	bool VeroScriptVm::ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type)
+	{
+		if (!Key || Key->Kind != EScriptObjectKind::Class || Key->bDestroyed || Key->ProgramOwner != ProgramOwner)
+		{
+			return false;
+		}
+		// Exact class names need no lookup. A derived key must target a class,
+		// including when an empty container has arrived from a host.
+		const auto& Actual = Key->GetTypeName();
+		const auto KnownIndex = Key->RuntimeTypeModule == ActiveModule &&
+		        Key->RuntimeTypeGeneration == ProgramGeneration ? Key->RuntimeTypeIndex : std::uint16_t{0xFFFF};
+		return Actual == Type || (IsScriptObjectKeyType(Type) && IsActiveObjectTypeAssignableTo(Actual, Type, KnownIndex));
+	}
+
 	FNativeArray VeroScriptVm::CreateNativeArray(const std::string& TypeName, const FSourceLocation& Location,
 	    const bool bUninitialized)
 	{
@@ -101,12 +127,17 @@ namespace VeroScript
 	{
 		if (Array.HasScalarElements())
 		{
-			if (!Array.TryPushScalar(Value))
+			if (Array.TryPushScalar(Value))
 			{
-				ReportError("scalar array value type mismatch", Location);
-				return false;
+				return true;
 			}
-			return true;
+			const FValue* const Visible = UnwrapClosureReferenceCell(&Value);
+			if (Visible && Visible != &Value && Array.TryPushScalar(*Visible))
+			{
+				return true;
+			}
+			ReportError("scalar array value type mismatch", Location);
+			return false;
 		}
 		return AppendClonedValue(Array.Elements, Value, Location);
 	}
@@ -148,6 +179,10 @@ namespace VeroScript
 		Map->TypeName = TypeName;
 		Map->KeyTypeName = KeyType;
 		Map->ValueTypeName = ValueType;
+		if (IsScriptObjectKeyType(KeyType))
+		{
+			Map->ObjectEntries.emplace();
+		}
 		return Map;
 	}
 
@@ -163,6 +198,10 @@ namespace VeroScript
 		auto Set = std::make_shared<FSet>();
 		Set->TypeName = TypeName;
 		Set->ElementTypeName = ElementType;
+		if (IsScriptObjectKeyType(ElementType))
+		{
+			Set->ObjectElements.emplace();
+		}
 		return Set;
 	}
 
@@ -247,6 +286,10 @@ namespace VeroScript
 		OrderedMap->TypeName = TypeName;
 		OrderedMap->KeyTypeName = KeyType;
 		OrderedMap->ValueTypeName = ValueType;
+		if (IsScriptObjectKeyType(KeyType))
+		{
+			OrderedMap->ObjectEntries.emplace();
+		}
 		return OrderedMap;
 	}
 
@@ -415,7 +458,8 @@ namespace VeroScript
 			{
 				return true;
 			}
-			if ((*FunctionHandle)->ProgramGeneration != ProgramGeneration)
+			if ((*FunctionHandle)->ProgramOwner != ProgramOwner ||
+			    (*FunctionHandle)->ProgramGeneration != ProgramGeneration)
 			{
 				return false;
 			}
@@ -609,6 +653,21 @@ namespace VeroScript
 			    ? &ExpectedDesc->TypeArguments[Index]
 			    : nullptr;
 		};
+		const auto ValidateScriptMapKeys = [this](const auto& Entries, const std::string& Type)
+		{
+			return std::all_of(Entries.begin(), Entries.end(), [&](const auto& Entry)
+			{
+				return ScriptKeyMatchesType(Entry.first, Type);
+			});
+		};
+		const auto IsRegisteredHostKey = [this](const std::string& Type)
+		{
+			const auto* Catalog = bUseEnvironmentBindings && ModuleEnvironment && ModuleEnvironment->GetDescription().Bindings
+			    ? ModuleEnvironment->GetDescription().Bindings.get() : MemoryBindings;
+			// Raw VM callers may supply a function table without a registry.
+			// A catalog-bound signature may only defer names to actual source classes.
+			return !Catalog || Catalog->FindType(Type) || Numerics::IsTypeName(Type);
+		};
 		std::string ElementType;
 		if (Runtime::ParseDynamicArrayElementType(Expected, ElementType))
 		{
@@ -747,13 +806,22 @@ namespace VeroScript
 			// Their strongly typed storage is therefore also authoritative at the
 			// native boundary; every key is still checked against KeyType below.
 			const FNativeTypeDesc* const KeyDesc = DescArgument(0);
-			const bool bEnumKey = KeyDesc
+			const bool bScriptKey = IsScriptObjectKeyType(KeyType);
+			const bool bEnumKey = !bScriptKey && (KeyDesc
 			    ? KeyDesc->Type == ENativeType::Enum
-			    : (VmDetail::IsScopedEnumType(ActiveModule, KeyType) || !(*Handle)->EnumEntries.empty());
-			const bool bHostKey =
+			    : (VmDetail::IsScopedEnumType(ActiveModule, KeyType) || !(*Handle)->EnumEntries.empty()));
+			const bool bHostKey = !bScriptKey && (
 			    KeyDesc
 			    ? KeyDesc->Type == ENativeType::HostObject
-			    : (!bIntKey && !bUIntKey && !bInt64Key && !bUInt64Key && !bStringKey && !bWStringKey && !bEnumKey);
+			    : (!bIntKey && !bUIntKey && !bInt64Key && !bUInt64Key && !bStringKey && !bWStringKey && !bEnumKey));
+			if ((bHostKey && !IsRegisteredHostKey(KeyType)) ||
+			    (!bScriptKey && ((*Handle)->ObjectEntries || !(*Handle)->ObjectKeyOrder.empty())) ||
+			    (bScriptKey && ((*Handle)->ObjectEntries
+			        ? !ValidateScriptMapKeys(*(*Handle)->ObjectEntries, KeyType)
+			        : !(*Handle)->ObjectKeyOrder.empty())))
+			{
+				return false;
+			}
 			if ((!bIntKey && !(*Handle)->IntEntries.empty()) || (!bUIntKey && !(*Handle)->UIntEntries.empty()) || (!bInt64Key && !(*Handle)->Int64Entries.empty()) || (!bUInt64Key && !(*Handle)->UInt64Entries.empty()) || (!bStringKey && !(*Handle)->StrEntries.empty()) || (!bWStringKey && !(*Handle)->WStrEntries.empty()) || (!bEnumKey && !(*Handle)->EnumEntries.empty()) || (!bHostKey && !(*Handle)->HostEntries.empty()))
 			{
 				return false;
@@ -789,22 +857,27 @@ namespace VeroScript
 				}
 				return true;
 			};
+			if ((*Handle)->ObjectEntries && !ValidateOrder((*Handle)->ObjectKeyOrder, *(*Handle)->ObjectEntries))
+			{
+				return false;
+			}
 			if ((bIntKey && !ValidateOrder((*Handle)->IntKeyOrder, (*Handle)->IntEntries)) || (bUIntKey && !ValidateOrder((*Handle)->UIntKeyOrder, (*Handle)->UIntEntries)) || (bInt64Key && !ValidateOrder((*Handle)->Int64KeyOrder, (*Handle)->Int64Entries)) || (bUInt64Key && !ValidateOrder((*Handle)->UInt64KeyOrder, (*Handle)->UInt64Entries)) || (bStringKey && !ValidateOrder((*Handle)->StrKeyOrder, (*Handle)->StrEntries)) || (bWStringKey && !ValidateOrder((*Handle)->WStrKeyOrder, (*Handle)->WStrEntries)) || (bEnumKey && !ValidateOrder((*Handle)->EnumKeyOrder, (*Handle)->EnumEntries)) || (bHostKey && !ValidateOrder((*Handle)->HostKeyOrder, (*Handle)->HostEntries)))
 			{
 				return false;
 			}
+			std::optional<decltype((*Handle)->HostEntries)> ReindexedEntries;
+			std::vector<FHostObjectHandle> ReindexedOrder;
 			if (bHostKey)
 			{
+				auto& NewEntries = ReindexedEntries.emplace();
 				for (const auto& Pair : (*Handle)->HostEntries)
 				{
-					if (!HostObjectMatchesType(Pair.first, KeyType))
+					if (!HostKeyMatchesType(Pair.first, KeyType))
 					{
 						return false;
 					}
 				}
-				decltype((*Handle)->HostEntries) ReindexedEntries;
-				std::vector<FHostObjectHandle> ReindexedOrder;
-				ReindexedEntries.reserve((*Handle)->HostEntries.size());
+				NewEntries.reserve((*Handle)->HostEntries.size());
 				ReindexedOrder.reserve((*Handle)->HostKeyOrder.size());
 				for (const FHostObjectHandle& Key : (*Handle)->HostKeyOrder)
 				{
@@ -814,12 +887,12 @@ namespace VeroScript
 						return false;
 					}
 					FHostObjectHandle StoredKey;
-					if (!PrepareHostKeyForInsert(Key, StoredKey, Location))
+					if (!PrepareHostKeyForInsert(Key, StoredKey, Location, true))
 					{
 						return false;
 					}
-					auto Inserted = ReindexedEntries.emplace(
-					    StoredKey, std::move(Existing->second));
+					auto Inserted = NewEntries.emplace(
+					    StoredKey, Existing->second);
 					if (!Inserted.second)
 					{
 						// Native identity-keyed input may contain keys that collapse
@@ -828,8 +901,6 @@ namespace VeroScript
 					}
 					ReindexedOrder.push_back(Inserted.first->first);
 				}
-				(*Handle)->HostEntries = std::move(ReindexedEntries);
-				(*Handle)->HostKeyOrder = std::move(ReindexedOrder);
 			}
 			if (bEnumKey)
 			{
@@ -858,9 +929,18 @@ namespace VeroScript
 				}
 				return true;
 			};
-			if ((bIntKey && !ValidateEntries((*Handle)->IntEntries)) || (bUIntKey && !ValidateEntries((*Handle)->UIntEntries)) || (bInt64Key && !ValidateEntries((*Handle)->Int64Entries)) || (bUInt64Key && !ValidateEntries((*Handle)->UInt64Entries)) || (bStringKey && !ValidateEntries((*Handle)->StrEntries)) || (bWStringKey && !ValidateEntries((*Handle)->WStrEntries)) || (bEnumKey && !ValidateEntries((*Handle)->EnumEntries)) || (bHostKey && !ValidateEntries((*Handle)->HostEntries)))
+			if ((bIntKey && !ValidateEntries((*Handle)->IntEntries)) || (bUIntKey && !ValidateEntries((*Handle)->UIntEntries)) || (bInt64Key && !ValidateEntries((*Handle)->Int64Entries)) || (bUInt64Key && !ValidateEntries((*Handle)->UInt64Entries)) || (bStringKey && !ValidateEntries((*Handle)->StrEntries)) || (bWStringKey && !ValidateEntries((*Handle)->WStrEntries)) || (bEnumKey && !ValidateEntries((*Handle)->EnumEntries)) || (ReindexedEntries && !ValidateEntries(*ReindexedEntries)))
 			{
 				return false;
+			}
+			if (bScriptKey && !ValidateEntries((*Handle)->ObjectEntries.emplace()))
+			{
+				return false;
+			}
+			if (ReindexedEntries)
+			{
+				(*Handle)->HostEntries.swap(*ReindexedEntries);
+				(*Handle)->HostKeyOrder.swap(ReindexedOrder);
 			}
 			(*Handle)->KeyTypeName = KeyType;
 			(*Handle)->ValueTypeName = ValueType;
@@ -899,13 +979,19 @@ namespace VeroScript
 			// See ordered-map path above: non-empty EnumEntries identifies a scoped
 			// host enum whose declaration is owned by the binding registry.
 			const FNativeTypeDesc* const KeyDesc = DescArgument(0);
-			const bool bEnumKey = KeyDesc
+			const bool bScriptKey = IsScriptObjectKeyType(KeyType);
+			const bool bEnumKey = !bScriptKey && (KeyDesc
 			    ? KeyDesc->Type == ENativeType::Enum
-			    : (VmDetail::IsScopedEnumType(ActiveModule, KeyType) || !(*Handle)->EnumEntries.empty());
-			const bool bHostKey =
+			    : (VmDetail::IsScopedEnumType(ActiveModule, KeyType) || !(*Handle)->EnumEntries.empty()));
+			const bool bHostKey = !bScriptKey && (
 			    KeyDesc
 			    ? KeyDesc->Type == ENativeType::HostObject
-			    : (!bIntKey && !bUIntKey && !bInt64Key && !bUInt64Key && !bStringKey && !bWStringKey && !bEnumKey);
+			    : (!bIntKey && !bUIntKey && !bInt64Key && !bUInt64Key && !bStringKey && !bWStringKey && !bEnumKey));
+			if ((bHostKey && !IsRegisteredHostKey(KeyType)) || ((*Handle)->ObjectEntries &&
+			    (!bScriptKey || !ValidateScriptMapKeys(*(*Handle)->ObjectEntries, KeyType))))
+			{
+				return false;
+			}
 			if ((!bIntKey && !(*Handle)->IntEntries.empty()) || (!bUIntKey && !(*Handle)->UIntEntries.empty()) || (!bInt64Key && !(*Handle)->Int64Entries.empty()) || (!bUInt64Key && !(*Handle)->UInt64Entries.empty()) || (!bStringKey && !(*Handle)->StrEntries.empty()) || (!bWStringKey && !(*Handle)->WStrEntries.empty()) || (!bEnumKey && !(*Handle)->EnumEntries.empty()) || (!bHostKey && !(*Handle)->HostEntries.empty()))
 			{
 				return false;
@@ -922,26 +1008,26 @@ namespace VeroScript
 			{
 				return false;
 			}
+			std::optional<decltype((*Handle)->HostEntries)> ReindexedEntries;
 			if (bHostKey)
 			{
+				auto& NewEntries = ReindexedEntries.emplace();
 				for (const auto& Pair : (*Handle)->HostEntries)
 				{
-					if (!HostObjectMatchesType(Pair.first, KeyType))
+					if (!HostKeyMatchesType(Pair.first, KeyType))
 					{
 						return false;
 					}
 				}
-				decltype((*Handle)->HostEntries) ReindexedEntries;
-				ReindexedEntries.reserve((*Handle)->HostEntries.size());
-				for (auto& Pair : (*Handle)->HostEntries)
+				NewEntries.reserve((*Handle)->HostEntries.size());
+				for (const auto& Pair : (*Handle)->HostEntries)
 				{
 					FHostObjectHandle StoredKey;
-					if (!PrepareHostKeyForInsert(Pair.first, StoredKey, Location) || !ReindexedEntries.emplace(std::move(StoredKey), std::move(Pair.second)).second)
+					if (!PrepareHostKeyForInsert(Pair.first, StoredKey, Location, true) || !NewEntries.emplace(std::move(StoredKey), Pair.second).second)
 					{
 						return false;
 					}
 				}
-				(*Handle)->HostEntries = std::move(ReindexedEntries);
 			}
 			if (bEnumKey)
 			{
@@ -968,9 +1054,17 @@ namespace VeroScript
 				}
 				return true;
 			};
-			if ((bIntKey && !ValidateEntries((*Handle)->IntEntries)) || (bUIntKey && !ValidateEntries((*Handle)->UIntEntries)) || (bInt64Key && !ValidateEntries((*Handle)->Int64Entries)) || (bUInt64Key && !ValidateEntries((*Handle)->UInt64Entries)) || (bStringKey && !ValidateEntries((*Handle)->StrEntries)) || (bWStringKey && !ValidateEntries((*Handle)->WStrEntries)) || (bEnumKey && !ValidateEntries((*Handle)->EnumEntries)) || (bHostKey && !ValidateEntries((*Handle)->HostEntries)))
+			if ((bIntKey && !ValidateEntries((*Handle)->IntEntries)) || (bUIntKey && !ValidateEntries((*Handle)->UIntEntries)) || (bInt64Key && !ValidateEntries((*Handle)->Int64Entries)) || (bUInt64Key && !ValidateEntries((*Handle)->UInt64Entries)) || (bStringKey && !ValidateEntries((*Handle)->StrEntries)) || (bWStringKey && !ValidateEntries((*Handle)->WStrEntries)) || (bEnumKey && !ValidateEntries((*Handle)->EnumEntries)) || (ReindexedEntries && !ValidateEntries(*ReindexedEntries)))
 			{
 				return false;
+			}
+			if (bScriptKey && !ValidateEntries((*Handle)->ObjectEntries.emplace()))
+			{
+				return false;
+			}
+			if (ReindexedEntries)
+			{
+				(*Handle)->HostEntries.swap(*ReindexedEntries);
 			}
 			(*Handle)->KeyTypeName = KeyType;
 			(*Handle)->ValueTypeName = ValueType;
@@ -996,13 +1090,20 @@ namespace VeroScript
 			const bool bStringElement = ElementType == "string";
 			const bool bWStringElement = ElementType == "wstring";
 			const FNativeTypeDesc* const ElementDesc = DescArgument(0);
-			const bool bEnumElement = ElementDesc
+			const bool bScriptElement = IsScriptObjectKeyType(ElementType);
+			const bool bEnumElement = !bScriptElement && (ElementDesc
 			    ? ElementDesc->Type == ENativeType::Enum
-			    : (VmDetail::IsScopedEnumType(ActiveModule, ElementType) || !(*Handle)->EnumElements.empty());
-			const bool bHostElement =
+			    : (VmDetail::IsScopedEnumType(ActiveModule, ElementType) || !(*Handle)->EnumElements.empty()));
+			const bool bHostElement = !bScriptElement && (
 			    ElementDesc
 			    ? ElementDesc->Type == ENativeType::HostObject
-			    : (!bIntElement && !bUIntElement && !bInt64Element && !bUInt64Element && !bStringElement && !bWStringElement && !bEnumElement);
+			    : (!bIntElement && !bUIntElement && !bInt64Element && !bUInt64Element && !bStringElement && !bWStringElement && !bEnumElement));
+			if ((bHostElement && !IsRegisteredHostKey(ElementType)) || ((*Handle)->ObjectElements && (!bScriptElement ||
+			    !std::all_of((*Handle)->ObjectElements->begin(), (*Handle)->ObjectElements->end(),
+			        [&](const auto& Element) { return ScriptKeyMatchesType(Element, ElementType); }))))
+			{
+				return false;
+			}
 			if ((!bIntElement && !(*Handle)->IntElements.empty()) || (!bUIntElement && !(*Handle)->UIntElements.empty()) || (!bInt64Element && !(*Handle)->Int64Elements.empty()) || (!bUInt64Element && !(*Handle)->UInt64Elements.empty()) || (!bStringElement && !(*Handle)->StrElements.empty()) || (!bWStringElement && !(*Handle)->WStrElements.empty()) || (!bEnumElement && !(*Handle)->EnumElements.empty()) || (!bHostElement && !(*Handle)->HostElements.empty()))
 			{
 				return false;
@@ -1023,7 +1124,7 @@ namespace VeroScript
 			{
 				for (const FHostObjectHandle& HostElement : (*Handle)->HostElements)
 				{
-					if (!HostObjectMatchesType(HostElement, ElementType))
+					if (!HostKeyMatchesType(HostElement, ElementType))
 					{
 						return false;
 					}
@@ -1034,7 +1135,7 @@ namespace VeroScript
 				{
 					FHostObjectHandle StoredElement;
 					if (!PrepareHostKeyForInsert(
-					        Element, StoredElement, Location) ||
+					        Element, StoredElement, Location, true) ||
 					    !ReindexedElements.insert(std::move(StoredElement)).second)
 					{
 						return false;
@@ -1051,6 +1152,10 @@ namespace VeroScript
 						return false;
 					}
 				}
+			}
+			if (bScriptElement)
+			{
+				(*Handle)->ObjectElements.emplace();
 			}
 			(*Handle)->ElementTypeName = ElementType;
 			(*Handle)->TypeName = Expected;

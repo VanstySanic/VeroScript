@@ -634,9 +634,13 @@ namespace VeroScript::RmlUi
 		const auto DiscardUploads = [&](Graphics::IRenderSubmission2D& Submission)
 		{
 			std::string Ignored;
-			try { Submission.CancelSubmission(Ignored); }
+			try
+			{
+				Submission.CancelSubmission(Ignored);
+			}
 			catch (...)
-			{ /* Keep invalidating failed uploads even if provider cleanup throws. */
+			{
+				// Keep invalidating failed uploads even if provider cleanup throws.
 			}
 			Rml::ReleaseCompiledGeometry(this);
 			while (!Painters.empty())

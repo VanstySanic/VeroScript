@@ -9,7 +9,7 @@ Runtime을 업데이트하거나 이동할 때는 `Vm/`과 해당 네이티브 �
 
 ## 설정
 
-의미 설정은 검증된 JSON 객체입니다. 지원 필드: `importPaths`, `implicitImportPaths`, `stdlibPath` 또는 `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles`, `maxWorkspaceFileBytes`. 카탈로그는 기호 설명이며 실행 콜백은 호스트가 등록합니다. 공유 설정은 `.idea/veroscript.xml`, Runtime 경로는 개인 설정입니다. 도구 언어는 BCP 47, 빈 값은 IDE 언어이며 UI는 여섯 언어를 제공합니다.
+의미 설정은 검증된 JSON 객체입니다. 지원 필드: `importPaths`, `implicitImportPaths`, `stdlibPath` 또는 `stdlibSearchPaths`, `bindingCatalogPaths`, `defines`, `predefinedMacros`, `allowCircularImports`, `allowProjectWideAccess`, `lspTraceAnalysis`, `lspRequestTimeoutMs`, `lspAnalysisTimeoutMs`, `maxCompletionItems`, `maxWorkspaceSymbolResults`, `maxReferenceResults`, `maxWorkspaceFiles`, `maxWorkspaceFileBytes`. 카탈로그는 기호 설명이며 실행 콜백은 호스트가 등록합니다. 공유 설정은 `.idea/veroscript.xml`, Runtime 경로는 개인 설정입니다. 도구 언어는 BCP 47, 빈 값은 IDE 언어이며 UI는 등록된 언어를 제공합니다.
 
 ## 편집
 
@@ -32,6 +32,8 @@ VeroScript 설정의 “빈 블록에서 Enter를 누르면 여는 중괄호를 
 컨텍스트 작업은 저장된 로컬 파일에서 Run/Check를 선택하고 템플릿의 연결 전용 필드를 지웁니다.
 Check는 상속된 스크립트 인수, 입력 및 JIT 경로도 지우며 적용 가능한 작업 디렉터리, 환경과
 컴파일러 설정은 유지합니다.
+
+Linux 또는 macOS에서 부모 환경 상속을 끄고 Runtime에 패키지 캐시가 필요한 경우 구성의 환경 변수 `XDG_CACHE_HOME` 또는 `HOME`에 절대 경로를 지정하세요.
 
 ## 로컬 디버깅과 JIT
 
@@ -73,6 +75,12 @@ attach/domain은 선택적 예상 ID를 받으며 로컬 Runtime/파일이 필�
 ## 컴파일 확장과 생성 소스
 
 현재 도구는 공개 매크로(`#define_export`, `export import`)와 소스 컴파일 확장(`import compiler "extension.vs";`)을 지원합니다. 호환되는 CLI/LSP/DAP 도구와 동일한 가져오기 경로를 사용하세요. DAP `sourceReference`가 있는 생성 메서드와 가상 모듈은 읽기 전용 디버그 스냅샷으로 열립니다. 스냅샷에서는 Run, Check, 중단점 및 LSP 동기화가 비활성화됩니다. 소스 읽기 실패는 표시되지만 일시 중지된 세션을 종료하지 않습니다. 네이티브 호스트의 처리 레지스트리와 모듈 환경은 호스트에서 설정하며, 플러그인은 이를 추가 의미 설정 JSON 필드로 노출하지 않습니다.
+
+## 호스트의 준비된 대상 디버깅
+
+`preparedLaunch` 또는 `preparedProgramAttach`를 선택하고 **Debug**를 사용합니다. 호스트 DAP 주소/포트와 호스트가 제공한 정확한 `ownerId`, `programId`를 입력합니다. ID는 불투명 문자열로 취급하며 앞뒤 공백도 보존합니다. 로컬 Runtime이나 소스 파일은 필요하지 않습니다. 연결 모드는 `program`, 도메인 ID는 빈 값으로 유지하고 실행 재정의는 기본값을 사용합니다. 프로그램, 인수, 작업 디렉터리, 입력, JIT 경로는 비우고 환경/의미 설정은 `{}`, 진입 중단은 `inherit`, 깊이는 0, 백엔드는 mixed, 부모 환경 상속은 활성화합니다. 소스, 진입점, 가져오기, 환경 및 실행 설정은 호스트가 결정합니다.
+
+엔드포인트는 해당 불리언 기능 `veroscriptSupportsPreparedLaunch: true` 또는 `veroscriptSupportsPreparedProgramAttach: true`를 명시해야 합니다. 다른 기능으로 대신할 수 없습니다. 기능 누락이나 대상 식별자 불일치는 오류로 처리하며 일반 프로그램 로딩으로 돌아가지 않습니다. 취소 및 연결 해제는 호스트와 준비된 프로그램을 유지합니다(`terminateDebuggee=false`). 연결 손실은 IDE 세션을 종료하며 자동 재연결하지 않습니다. 디버깅 작업 기능과 소스 처리는 도메인 연결 규칙을 따릅니다. 코루틴 활동 알림은 선택 프레임을 변경하거나 표준 stopped/continued 이벤트를 대체하지 않습니다.
 
 <!-- docs-navigation -->
 

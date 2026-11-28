@@ -1398,6 +1398,12 @@ namespace VeroScript
 			OutJson += HostTypeKindName(Type.Kind);
 			OutJson += "\",\n      \"inheritable\": ";
 			OutJson += Type.bInheritable ? "true" : "false";
+			if (!Type.BaseTypeName.empty())
+			{
+				OutJson += ",\n      \"baseType\": \"";
+				OutJson += EscapeJsonString(Type.BaseTypeName);
+				OutJson += "\"";
+			}
 			OutJson += ",\n      \"scopedEnum\": ";
 			OutJson += Type.bScopedEnum ? "true" : "false";
 			OutJson += ",\n      \"enumUnderlyingType\": \"";
@@ -1620,6 +1626,7 @@ namespace VeroScript
 			FHostMemberDesc Member;
 		};
 		std::vector<FPendingMember> PendingMembers;
+		std::vector<std::pair<FHostTypeId, std::string>> PendingBases;
 
 		const FJsonValue* Templates = nullptr;
 		if (!ReadOptionalArrayField(
@@ -1753,6 +1760,12 @@ namespace VeroScript
 				{
 					OutErrorMessage = ErrorId.empty() ? "RegisterType failed" : ErrorId;
 					return false;
+				}
+				std::string BaseType;
+				if (!ReadStringField(TypeJson, "baseType", BaseType, false, OutErrorMessage)) return false;
+				if (!BaseType.empty())
+				{
+					PendingBases.emplace_back(TypeId, std::move(BaseType));
 				}
 				if (!Dest.SetTypeDocumentation(
 				        TypeId, std::move(Documentation), ErrorId))
@@ -1946,6 +1959,12 @@ namespace VeroScript
 					PendingMembers.push_back(std::move(Pending));
 				}
 			}
+		}
+
+		for (const auto& [TypeId, Name] : PendingBases)
+		{
+			const auto* Base = Dest.FindType(Name);
+			if (!Dest.SetTypeBase(TypeId, Base ? Base->Id : FHostTypeId{}, OutErrorMessage)) return false;
 		}
 
 		// Pass 2: members after all types exist (cross-type HostObject refs).

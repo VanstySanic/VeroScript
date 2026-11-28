@@ -12,6 +12,7 @@
 namespace VeroScript
 {
 	struct FBytecodeModule;
+	struct FLanguageCopyPlan;
 	struct FVmExecutionView;
 	struct FVmHostServices;
 	class IVmExecutionServices;
@@ -20,7 +21,8 @@ namespace VeroScript
 	inline constexpr std::uint64_t VmDebugCapability = 1ull << 2;
 	inline constexpr std::uint64_t VmHotReloadCapability = 1ull << 3;
 	inline constexpr std::uint64_t VmCleanupCapability = 1ull << 4;
-	inline constexpr std::uint64_t VmAllCapabilities = (1ull << 5) - 1;
+	inline constexpr std::uint64_t VmCoroutineCapability = 1ull << 5;
+	inline constexpr std::uint64_t VmAllCapabilities = (1ull << 6) - 1;
 	struct FVmBackendDescription
 	{
 		std::string Id;
@@ -36,7 +38,8 @@ namespace VeroScript
 		NotEntered,
 		Returned,
 		ControlTransfer,
-		Failed
+		Failed,
+		Suspended
 	};
 	/** Prepared Core frames: arguments and frame entry must not be repeated. */
 	struct FVmInvocation
@@ -117,5 +120,7 @@ namespace VeroScript
 		std::size_t ActiveDepth = 0;
 		std::shared_ptr<IVmBackendInstance> IdleInstance;
 		std::thread::id IdleThread;
+		// Completed copy-hook decisions for the current owned program.
+		std::shared_ptr<FLanguageCopyPlan> LanguageCopyPlan;
 	};
 }

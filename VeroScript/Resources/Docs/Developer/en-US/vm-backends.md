@@ -7,8 +7,8 @@ Core owns programs, values, logical frames, language operations, governance and 
 ## Static assembly
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -56,14 +56,14 @@ cmake -S Modules/Execution/VeroScriptBytecodeVm -B <vm-build> -DCMAKE_PREFIX_PAT
 
 ## Execution and publication constraints
 
-EExecutionBackend::Vm/Mixed/Jit remains a separate policy. No JIT is selected by default. Missing VM/capability reports an error without preparing arguments twice or hiding fallback. Limits, cancellation, permissions and shared bounded cleanup retain Core semantics. Incomplete cleanup or invalid backend state requires Session reset. Product version is 0.1.1; binaries must also match public-header fingerprints, compiler, STL, CRT, platform and layouts. Windows uses matching /MD settings; iOS/Web use static assembly. Desktop tests do not replace mobile toolchain/device validation.
+EExecutionBackend::Vm/Mixed/Jit remains a separate policy. No JIT is selected by default. Missing VM/capability reports an error without preparing arguments twice or hiding fallback. Limits, cancellation, permissions and shared bounded cleanup retain Core semantics. Incomplete cleanup or invalid backend state requires Session reset. Product version is 0.2.1; binaries must also match public-header fingerprints, compiler, STL, CRT, platform and layouts. Windows uses matching /MD settings; iOS/Web use static assembly. Desktop tests do not replace mobile toolchain/device validation.
 
-The independent distribution provides a portable ZIP/tar archive and an installable `.vspkg` with its manifest at the archive root. Install the latter with `veroscript install ./vs-bytecode-vm-0.1.1-<target>.vspkg --path=<project>`. Installation records the `vm` service and `vs-bytecode` ID; it does not change an existing execution domain. A portable extraction can be selected directly by file or directory.
+The independent distribution provides a portable ZIP/tar archive and an installable `.vspkg` with its manifest at the archive root. Install the latter with `veroscript install ./vs-bytecode-vm-0.2.1-<target>.vspkg --path=<project>`. Installation records the `vm` service and `vs-bytecode` ID; it does not change an existing execution domain. A portable extraction can be selected directly by file or directory.
 
 ## Compilation without a VM
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript)
 ```
 

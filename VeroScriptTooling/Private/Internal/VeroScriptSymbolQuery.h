@@ -90,6 +90,8 @@ namespace VeroScript::Tooling::Detail
 		std::vector<FScriptError> Diagnostics;
 		// True when an identifier / operator token covers the caret.
 		bool bHasToken = false;
+		// Parsed contextual syntax has no symbol definition, even if a same-named symbol exists.
+		bool bContextualKeyword = false;
 		// Resolved from a callable/block scope, rather than a module or type.
 		bool bLocalSymbol = false;
 		std::string TokenText;

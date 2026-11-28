@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
-set(VS_VEROSCRIPT_ASMJIT_VERSION "0.1.1" CACHE STRING "Independent AsmJit backend version")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+
+set(VS_VEROSCRIPT_ASMJIT_VERSION "${VS_VEROSCRIPT_NATIVE_VERSION}" CACHE STRING "Independent AsmJit backend version")
 if(NOT VS_VEROSCRIPT_ASMJIT_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
 	message(FATAL_ERROR "VS_VEROSCRIPT_ASMJIT_VERSION must be a three-part version")
 endif()
@@ -225,7 +228,16 @@ if(BUILD_TESTING)
 		add_dependencies(VeroScriptPerformanceRegressionTests VeroScriptAsmJitBackend)
 		add_test(NAME VeroScriptAsmJitPerformanceRegressionTests COMMAND VeroScriptPerformanceRegressionTests
 			"$<TARGET_FILE:VeroScriptAsmJitBackend>")
-		set_tests_properties(VeroScriptAsmJitPerformanceRegressionTests PROPERTIES LABELS "Core;Jit;Performance" TIMEOUT 120)
+		set_tests_properties(VeroScriptAsmJitPerformanceRegressionTests PROPERTIES LABELS "Core;Jit;Performance"
+			TIMEOUT "$<IF:$<CONFIG:Debug>,600,120>")
+	endif()
+	if(TARGET VeroScriptSessionApiTests AND TARGET VeroScriptAsmJitBackend)
+		add_dependencies(VeroScriptSessionApiTests VeroScriptAsmJitBackend)
+		add_test(NAME VeroScriptSessionApiJitTests COMMAND VeroScriptSessionApiTests
+			"$<TARGET_FILE:VeroScriptAsmJitBackend>"
+			WORKING_DIRECTORY "${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts")
+		set_tests_properties(VeroScriptSessionApiJitTests PROPERTIES LABELS "Core;Jit"
+			TIMEOUT "$<IF:$<CONFIG:Debug>,300,120>")
 	endif()
 	if(TARGET VeroScriptInheritancePathTests AND TARGET VeroScriptAsmJitBackend)
 		add_dependencies(VeroScriptInheritancePathTests VeroScriptAsmJitBackend)
@@ -328,7 +340,8 @@ if(BUILD_TESTING)
 		add_dependencies(VeroScriptSessionReloadTests VeroScriptAsmJitBackend)
 		add_test(NAME VeroScriptSessionReloadDynamicTests COMMAND VeroScriptSessionReloadTests
 			"$<TARGET_FILE:VeroScriptAsmJitBackend>" WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
-		set_tests_properties(VeroScriptSessionReloadDynamicTests PROPERTIES LABELS "VeroScript;Jit" TIMEOUT 60)
+		set_tests_properties(VeroScriptSessionReloadDynamicTests PROPERTIES LABELS "VeroScript;Jit"
+			TIMEOUT "$<IF:$<CONFIG:Debug>,180,60>")
 	endif()
 	add_test(NAME VeroScriptBackendPerfTests COMMAND VeroScriptPerfTests --compare-backends WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 	set_tests_properties(VeroScriptPerfTests VeroScriptBackendPerfTests PROPERTIES RUN_SERIAL TRUE)

@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from veroscript_modules import build_cache
+from veroscript_modules import build_cache, read_module_metadata
 from veroscript_release import scratch_directory
 
 
@@ -24,12 +24,17 @@ def verify_consumers(repo, candidate, builds, selected, target, core_sdk=None, *
 	with tempfile.TemporaryDirectory(prefix='veroscript-installed-模块 SDK-', dir=scratch_directory(repo)) as temporary:
 		work = Path(temporary)
 		prefixes = []
+		versions = {}
 		for archive in sorted((candidate / 'modules').iterdir()):
 			if archive.suffix == '.vspkg':
 				continue
 			from veroscript_business_release import artifact_business
-			if artifact_business(archive.name) not in selected:
+			business = artifact_business(archive.name)
+			if business not in selected:
 				continue
+			if business in versions:
+				raise ValueError('Ambiguous SDK archive for ' + business)
+			versions[business] = read_module_metadata(archive)['version']
 			if archive.suffix == '.zip':
 				with zipfile.ZipFile(archive) as reader:
 					reader.extractall(work)
@@ -39,6 +44,8 @@ def verify_consumers(repo, candidate, builds, selected, target, core_sdk=None, *
 					reader.extractall(work, filter='data')
 				root_name = archive.name.removesuffix('.tar.gz')
 			prefixes.append(work / root_name)
+		if set(versions) != set(selected):
+			raise ValueError('Missing selected module SDK archives')
 		settings = build_cache(builds[selected[0]])
 		if bindings:
 			if core_sdk is None:
@@ -71,6 +78,7 @@ def verify_consumers(repo, candidate, builds, selected, target, core_sdk=None, *
 					 '-DVEROSCRIPT_TEST_BINDINGS=' + ('ON' if bindings else 'OFF'),
 					 '-DVEROSCRIPT_JSON_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptJson/Private/Tests/Consumer/main.cpp'),
 					 '-DVEROSCRIPT_NETWORK_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptNetwork/Resources/Tests/Integration/Consumer/main.cpp')]
+		arguments.extend(f'-DVEROSCRIPT_TEST_{business}_VERSION={version}' for business, version in versions.items())
 		if bindings:
 			arguments.append('-DVEROSCRIPT_TEST_VM_LIBRARY=' + str(vm_library))
 		if settings.get('CMAKE_CXX_STANDARD'):

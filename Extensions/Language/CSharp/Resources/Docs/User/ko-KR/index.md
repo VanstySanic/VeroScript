@@ -44,7 +44,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print`는 스크립트 출력 줄을 받고 `VeroScriptSessionOptions.Diagnostic`은 진단 줄을 받습니다. 두 콜백 모두 선택 사항이며 세션이 해제될 때까지 참조가 유지됩니다.
+`VeroScriptSessionOptions.Print`는 스크립트 출력 줄을, `VeroScriptSessionOptions.Diagnostic`은 진단 줄을 받습니다. 두 콜백 모두 선택 사항입니다. [해제 시 콜백 수명](session.md#session-disposal)을 참조하세요.
 
 [세션과 런타임](session.md), [값과 소유권](values.md), [호스트 바인딩](host-bindings.md), [패키지와 리플렉션](packages.md), [C# AOT](aot.md)을 참조하십시오.
 

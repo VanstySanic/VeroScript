@@ -28,7 +28,8 @@ from veroscript_paths import module_root
 from veroscript_products import (MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES,
 	MODULE_BUSINESSES, target_businesses, verify_functional_payload)
 from veroscript_release import (archive_entries, archive_tree, digest, linked_path,
-	MOBILE_TARGETS, safe_member, scratch_directory, version, write_manifest)
+	MOBILE_TARGETS, safe_member, scratch_directory, source_native_version, version, write_manifest)
+from veroscript_release import business_native_versions as mobile_native_versions
 from veroscript_mobile import (mobile_catalog_files, verify_android_aar,
 	verify_android_elf, verify_android_jit_aar, verify_ios_archive)
 
@@ -38,13 +39,6 @@ APPLICATION_NOTICES = {'MINIZ-LICENSE.txt': 'VeroScriptApplication/ThirdParty/mi
 	'JSON-LICENSE.txt': 'VeroScriptApplication/ThirdParty/json/LICENSE.MIT',
 	'SHA256-LICENSE.txt': 'VeroScriptApplication/ThirdParty/sha256/LICENSE'}
 
-
-def source_native_version(repo: Path) -> str:
-	declarations = re.findall(r'\bVEROSCRIPT_VERSION\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}\s*;',
-		(module_root(repo) / 'VeroScript/Public/VeroScriptVersion.h').read_text(encoding='utf-8-sig'))
-	if len(declarations) != 1:
-		raise ValueError('Missing or ambiguous Core source version')
-	return '.'.join(str(int(value)) for value in declarations[0])
 
 
 def load_tool(relative: str, repo: Path | None = None):
@@ -547,16 +541,6 @@ def host_interpreters(required, explicit) -> dict[str, str]:
 def artifact_build_id(items) -> str:
 	values = sorted(item['sha256'] for item in items)
 	return values[0] if len(values) == 1 else hashlib.sha256(''.join(values).encode()).hexdigest()
-
-
-def mobile_native_versions(manifest: dict, selected) -> dict:
-	native_version = version(manifest['nativeVersion'])
-	values = manifest.get('businessNativeVersions', {business: native_version for business in selected})
-	if not isinstance(values, dict) or set(values) != set(selected):
-		raise ValueError('Invalid per-business mobile native versions')
-	for value in values.values():
-		version(value)
-	return values
 
 
 def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, businesses=None, partial_businesses=None) -> dict:

@@ -33,7 +33,7 @@ endif()
 if(DEFINED VS_VEROSCRIPT_CSHARP_VERSION)
 	set(_VeroScriptCSharpFrontend_version "${VS_VEROSCRIPT_CSHARP_VERSION}")
 else()
-	set(_VeroScriptCSharpFrontend_version "0.1.1")
+	vs_read_product_version(CSharp _VeroScriptCSharpFrontend_version)
 endif()
 
 add_custom_target(VeroScriptCSharpFrontend
@@ -52,7 +52,8 @@ if(BUILD_TESTING)
 			COMMAND "${_VeroScriptCSharpFrontend_dotnet}" run
 				--project "${CMAKE_CURRENT_SOURCE_DIR}/Tests/VeroScriptCSharpFrontend.Tests.csproj"
 				--configuration "${_VeroScriptCSharpFrontend_configuration}"
-				--framework "${_VeroScriptCSharpFrontend_tfm}")
+				--framework "${_VeroScriptCSharpFrontend_tfm}"
+				-p:Version=${_VeroScriptCSharpFrontend_version})
 		set_tests_properties("VeroScriptCSharpFrontendTests-${_VeroScriptCSharpFrontend_tfm}" PROPERTIES
 			LABELS "VeroScript;CSharp;Frontend"
 			RESOURCE_LOCK VeroScriptCSharpDotNet

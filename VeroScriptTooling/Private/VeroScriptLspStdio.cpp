@@ -133,31 +133,25 @@ namespace VeroScript::Tooling
 			static constexpr std::string_view Prefix = "file://";
 			std::string Rest = Uri;
 			bool bUncAuthority = false;
+			bool bLocalAuthority = false;
 			if (Rest.size() >= Prefix.size() && Rest.compare(0, Prefix.size(), Prefix) == 0)
 			{
 				Rest.erase(0, Prefix.size());
 				// A file URI whose authority is non-empty represents a UNC host:
 				// `file://server/share/a.vs` -> `//server/share/a.vs`.
 				bUncAuthority = !Rest.empty() && Rest.front() != '/';
-				#if !defined(_WIN32)
 				if (bUncAuthority)
 				{
 					const std::size_t Slash = Rest.find('/');
 					const std::string_view Authority(Rest.data(),
 					    Slash == std::string::npos ? Rest.size() : Slash);
 					constexpr std::string_view LocalHost = "localhost";
-					if (std::equal(Authority.begin(), Authority.end(),
-					        LocalHost.begin(), LocalHost.end(), [](const char Left, const char Right)
+					bLocalAuthority = std::equal(Authority.begin(), Authority.end(),
+					    LocalHost.begin(), LocalHost.end(), [](const char Left, const char Right)
 					{
 						return std::tolower(static_cast<unsigned char>(Left)) == Right;
-					}))
-					{
-						// RFC 8089 treats localhost exactly as an empty authority.
-						Rest = Slash == std::string::npos ? "/" : Rest.substr(Slash);
-						bUncAuthority = false;
-					}
+					});
 				}
-				#endif
 			}
 			Rest = PercentDecode(Rest);
 			#if defined(_WIN32)
@@ -168,6 +162,26 @@ namespace VeroScript::Tooling
 					C = '/';
 				}
 			}
+			#endif
+			if (bLocalAuthority)
+			{
+				const auto Slash = Rest.find('/');
+				#if defined(_WIN32)
+				const auto LocalPath = Slash == std::string::npos
+				    ? std::string_view{} : std::string_view(Rest).substr(Slash + 1);
+				// A drive-absolute localhost URI is local. Preserve localhost UNC shares.
+				if (LocalPath.size() >= 3 && LooksLikeWindowsDriveRoot(LocalPath) && LocalPath[2] == '/')
+				{
+					Rest.erase(0, Slash);
+					bUncAuthority = false;
+				}
+				#else
+				// RFC 8089 treats localhost exactly as an empty authority.
+				Rest = Slash == std::string::npos ? "/" : Rest.substr(Slash);
+				bUncAuthority = false;
+				#endif
+			}
+			#if defined(_WIN32)
 			// "/d:/foo/bar" (leading slash before a Windows drive letter) -> "d:/foo/bar".
 			if (!Rest.empty() && Rest.front() == '/' && LooksLikeWindowsDriveRoot(std::string_view(Rest).substr(1)))
 			{
@@ -1923,10 +1937,15 @@ namespace VeroScript::Tooling
 
 		bool HasBareCarriageReturn(const std::string_view Source)
 		{
+			std::size_t NextCancellationCheck = 0;
 			for (auto Offset = Source.find('\r'); Offset != std::string_view::npos;
 			    Offset = Source.find('\r', Offset + 1))
 			{
-				CheckAnalysisCancellation();
+				if (Offset >= NextCancellationCheck)
+				{
+					CheckAnalysisCancellation();
+					NextCancellationCheck = Offset + 2048;
+				}
 				if (Offset + 1 == Source.size() || Source[Offset + 1] != '\n') return true;
 			}
 			return false;
@@ -2470,17 +2489,10 @@ namespace VeroScript::Tooling
 
 			// ---- Framing / wire I/O
 
-			void WriteFramed(const std::string& Body)
-			{
-				Out << "Content-Length: " << Body.size() << "\r\n\r\n"
-				    << Body;
-				Out.flush();
-			}
-
 			void WriteMessage(FJson::FObject Message)
 			{
 				Message["jsonrpc"] = FJson::String("2.0");
-				WriteFramed(ToJsonString(FJson::Object(std::move(Message))));
+				Internal::WriteContentLengthMessage(Out, ToJsonString(FJson::Object(std::move(Message))));
 			}
 
 			void WriteResponseResultRaw(const FJson& Id, FJson Result)
@@ -3480,6 +3492,11 @@ namespace VeroScript::Tooling
 				}
 
 				const std::string Source = SourceForPath(Path);
+				if (HasBareCarriageReturn(Source))
+				{
+					WriteResponseResult(Id, FJson::Object({{"isIncomplete", FJson::Bool(false)}, {"items", FJson::Array()}}));
+					return;
+				}
 				// LSP can only register one-character triggers, so `:` fires after both
 				// colons. Suppress single-colon contexts (`public:`, `case ...:` etc.)
 				// and retain automatic completion only after a complete `::`.
@@ -4647,6 +4664,12 @@ namespace VeroScript::Tooling
 					return;
 				}
 
+				std::unordered_map<std::string, std::string> Sources;
+				if (HasBareCarriageReturn(SourceForPath(Path, Sources)))
+				{
+					WriteResponseError(Id, -32602, Locale::TranslateId("lsp.rename.unsupported_line_endings"));
+					return;
+				}
 				const std::string NewName = Params.GetString("newName");
 				const FRenameResult Result = Workspace.RenameDocument(Path, Position, NewName);
 				if (!Result.bCanRename)
@@ -4661,11 +4684,21 @@ namespace VeroScript::Tooling
 				}
 
 				std::map<std::string, FJson::FArray> EditsByUri;
-				std::unordered_map<std::string, std::string> Sources;
 				for (const FTextEdit& Edit : Result.Edits)
 				{
+					const auto [Source, bInserted] = Sources.try_emplace(Edit.FileLabel);
+					if (bInserted)
+					{
+						Source->second = SourceForPath(Edit.FileLabel);
+						// Decline the entire rename if any target uses a newline that shifts AST positions.
+						if (HasBareCarriageReturn(Source->second))
+						{
+							WriteResponseError(Id, -32602, Locale::TranslateId("lsp.rename.unsupported_line_endings"));
+							return;
+						}
+					}
 					FJson::FObject TextEdit;
-					TextEdit["range"] = RangeToJson(Edit.Range, SourceForPath(Edit.FileLabel, Sources));
+					TextEdit["range"] = RangeToJson(Edit.Range, Source->second);
 					TextEdit["newText"] = FJson::String(Edit.NewText);
 					EditsByUri[PathToUri(Edit.FileLabel)].push_back(FJson::Object(std::move(TextEdit)));
 				}
@@ -4693,6 +4726,11 @@ namespace VeroScript::Tooling
 				}
 
 				const std::string Source = SourceForPath(Path);
+				if (HasBareCarriageReturn(Source))
+				{
+					WriteResponseError(Id, -32602, Locale::TranslateId("lsp.rename.unsupported_line_endings"));
+					return;
+				}
 				FTextRange TokenRange;
 				const std::string Token = IdentifierAtPosition(Source, Position, &TokenRange);
 				if (Token.empty())
@@ -4928,6 +4966,12 @@ namespace VeroScript::Tooling
 				}
 				const std::string Path = UriToPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
+				// Structural actions use Core coordinates, which count lines by LF.
+				if ((bOverrideRequested || bOrganizeImportsRequested) && HasBareCarriageReturn(Source))
+				{
+					bOverrideRequested = false;
+					bOrganizeImportsRequested = false;
+				}
 				FJson::FArray Actions;
 				const auto MakeFullDocumentEdit = [&Path, &Source](const std::string& NewText)
 				{

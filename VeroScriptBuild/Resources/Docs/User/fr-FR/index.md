@@ -41,6 +41,16 @@ Les références d’artefacts ne sont reconnues que dans les champs d’entrée
 
 L’inventaire du Runtime Windows conserve les bibliothèques redistribuables MSVC préparées et leur notice. Les applications en répertoire ou ZIP avec Runtime intégré les placent aussi à côté du lanceur. Un lanceur en fichier unique reste soumis aux prérequis du chargeur natif : une compilation avec CRT dynamique nécessite le VC++ Redistributable correspondant sur la cible ; pour supprimer ce prérequis, compilez les composants natifs depuis les sources avec un profil CRT statique cohérent.
 
+<a id="embedding-build-service"></a>
+
+## Intégrer le service de construction
+
+Utilisez `FBuildRequest::SourceScanExcludedDirectories` pour ignorer des noms de répertoires lors du parcours récursif. `AdditionalSourceExtensions` ajoute des extensions simples avec un point initial facultatif. La comparaison suit les règles d’identité des chemins du système hôte. Les points d’entrée explicites et leurs dépendances effectives restent vérifiés.
+
+Appelez `FBuilder::InspectApplication` pour un plan contenant une seule application compilée avec un point d’entrée source direct et sans politique de signature ou de chiffrement sur la cible ou ses fichiers. En cas de réussite, lisez `Route`. `Declarations` renvoie les déclarations sans vérifier les corps ordinaires des fonctions ni publier d’artefacts. `StandardBuild` effectue la construction normale et peut publier ses sorties. Pour `Declarations`, conservez `PlanIdentity` et `Declarations.InputSnapshot`, s’il est disponible. `CanReuseApplicationInspection` vérifie la correspondance du plan et la validité des entrées et des résolutions d’import. Les surcharges de source et les fournisseurs dynamiques qui ne peuvent prouver la stabilité des entrées autorisent l’inspection mais empêchent sa réutilisation.
+
+Pour fournir un générateur de paquet, définissez `FServices::WriteModulePackage`. Écrivez une image Core standard de bibliothèque ou d’application uniquement dans le chemin temporaire `OutputPath`. Utilisez les `Options` fournies et appelez `TrackInput` avec un chemin absolu avant de lire une autre entrée. Conservez l’état du callback dans `Owners`. Build vérifie l’image et prépare les applications temporaires avec les services Application fournis avant publication. Pour réutiliser les reçus produits par un générateur déterministe, activez `bModulePackageWriterDeterministic` et fournissez une `Identity` stable qui couvre le générateur et la configuration des fournisseurs.
+
 <!-- docs-navigation -->
 
 ---

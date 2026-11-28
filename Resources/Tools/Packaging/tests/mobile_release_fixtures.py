@@ -11,9 +11,18 @@ import struct
 import zipfile
 
 from test_veroscript_mobile import aar_entries, ar, macho, elf, package_mobile
+from veroscript_business_release import load_versions
 from veroscript_mobile_release import csharp_tool, load_tool, APPLICATION_NOTICES
 
 REPO = Path(__file__).resolve().parents[4]
+RELEASE = load_versions(REPO)
+NATIVE_VERSION = RELEASE['nativeVersion']
+BUSINESS_VERSIONS = RELEASE['businesses']
+
+
+def next_patch(version):
+	major, minor, patch = map(int, version.split('.'))
+	return f'{major}.{minor}.{patch + 1}'
 
 
 def native_cmake_fixture(root: Path, business: str, target: str) -> Path:
@@ -35,7 +44,7 @@ def native_cmake_fixture(root: Path, business: str, target: str) -> Path:
 		for library in BASE_LIBRARIES[business]:
 			(build / 'lib/Release' / ('lib' + library + '.a')).write_bytes(data)
 		prefix = stage / 'slices' / name
-		install_base(REPO, build, prefix, business, '0.1.1')
+		install_base(REPO, build, prefix, business, NATIVE_VERSION, vm_version=BUSINESS_VERSIONS['Vm'])
 		if target == 'android':
 			(prefix / 'lib/libc++_shared.so').write_bytes(elf(machine=183 if arch == 'arm64-v8a' else 62))
 			for notice in ('NOTICE', 'NOTICE.toolchain'):
@@ -55,10 +64,11 @@ def native_cmake_fixture(root: Path, business: str, target: str) -> Path:
 		path.write_bytes(data)
 	shutil.copy2(REPO / 'LICENSE', stage / 'LICENSE')
 	(stage / 'mobile-native-sdk.json').write_text(json.dumps({'schemaVersion': 1, 'product': 'VeroScript Mobile Native SDK',
-		'business': business, 'target': target, 'nativeVersion': '0.1.1', 'profile': 'embedding-static-sdk',
+		'business': business, 'target': target, 'nativeVersion': NATIVE_VERSION, 'profile': 'embedding-static-sdk',
 		'bundledBusinesses': list(sdk_closure(business)), 'packages': packages, 'slices': records, 'sourceHeaders': headers,
 		'capabilities': dict.fromkeys(CAPABILITY_OPTIONS, False), 'externalDependencies': [], 'coreContract': contract,
-		'bundledNativeVersions': dict.fromkeys(sdk_closure(business), '0.1.1'),
+		'bundledNativeVersions': {name: BUSINESS_VERSIONS['Vm'] if name == 'Vm' else NATIVE_VERSION
+			for name in sdk_closure(business)},
 		'consumerValidation': {'profile': 'whole-archive-cross-link', 'executed': False, 'slices': dict.fromkeys(SLICES[target], 'a' * 64),
 			'templateSha256': hashlib.sha256((REPO / 'Resources/Tools/Packaging/MobileNativeConsumer/CMakeLists.txt').read_bytes()).hexdigest()},
 		'minimumApi': 26 if target == 'android' else None, 'minimumOS': '15.0' if target == 'ios' else None,
@@ -93,7 +103,7 @@ def create_inputs(root: Path):
 	helper = csharp_tool(REPO)
 	android = root / 'android'
 	android.mkdir(parents=True)
-	aar = android / 'VeroScriptAndroid-0.1.1.aar'
+	aar = android / f'VeroScriptAndroid-{NATIVE_VERSION}.aar'
 	entries = aar_entries()
 	for name, source in {'LICENSE': 'LICENSE', **APPLICATION_NOTICES}.items():
 		entries['assets/veroscript/licenses/' + name] = (REPO / source).read_bytes()
@@ -132,13 +142,14 @@ def create_inputs(root: Path):
 	for platform, stage in (('android', android), ('ios', ios)):
 		aot = package_mobile.stage_aot_headers(REPO, [header], stage)
 		(stage / 'LICENSE').write_bytes((REPO / 'LICENSE').read_bytes())
-		(stage / 'mobile-sdk.json').write_text(json.dumps({'product': 'VeroScript Mobile SDK', 'version': '0.1.1',
+		(stage / 'mobile-sdk.json').write_text(json.dumps({'product': 'VeroScript Mobile SDK', 'version': NATIVE_VERSION,
 			'platform': platform, 'nativeJit': False, 'defaultExecution': 'vm', 'aotHeaders': aot}), encoding='utf-8')
 	native = root / 'csharp-native'
 	helper.prepare(aar, ios, native)
-	package = root / 'VeroScript.CSharp.0.1.1.nupkg'
+	csharp_version = BUSINESS_VERSIONS['CSharp']
+	package = root / f'VeroScript.CSharp.{csharp_version}.nupkg'
 	managed = {f'lib/{tfm}/VeroScriptCSharp.dll': managed_pe() for tfm in ('net8.0', 'net9.0', 'net10.0-android36.0', 'net10.0-ios26.0')}
-	managed['VeroScript.CSharp.nuspec'] = b'<package><metadata><id>VeroScript.CSharp</id><version>0.1.1</version></metadata></package>'
+	managed['VeroScript.CSharp.nuspec'] = f'<package><metadata><id>VeroScript.CSharp</id><version>{csharp_version}</version></metadata></package>'.encode()
 	managed['LICENSE'] = (REPO / 'LICENSE').read_bytes()
 	managed['buildTransitive/VeroScript.CSharp.targets'] = (REPO / 'Extensions/Language/CSharp/VeroScriptCSharp/buildTransitive/VeroScript.CSharp.targets').read_bytes()
 	managed.update({'native/' + file.relative_to(native).as_posix(): file.read_bytes() for file in native.rglob('*') if file.is_file()})

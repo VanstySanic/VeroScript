@@ -53,6 +53,7 @@ namespace VeroScript
 		bool NeedsValueRelease(const FValue& Value)
 		{
 			if (VmDetail::IsFlatArrayLifetime(Value)) return false;
+			if (const auto* Set = std::get_if<FSetHandle>(&Value)) return VmDetail::SetOwnsScriptKeys(*Set);
 			return std::holds_alternative<FObjectHandle>(Value) || std::holds_alternative<FNativeArray>(Value)
 			    || std::holds_alternative<FDynamicArrayHandle>(Value) || std::holds_alternative<FMapHandle>(Value)
 			    || std::holds_alternative<FOrderedMapHandle>(Value) || std::holds_alternative<FQueueHandle>(Value)
@@ -81,6 +82,10 @@ namespace VeroScript
 			Detach(Map.WStrEntries);
 			Detach(Map.EnumEntries);
 			Detach(Map.HostEntries);
+			if (Map.ObjectEntries)
+			{
+				VmDetail::DetachScriptKeyValues(*Map.ObjectEntries, Children);
+			}
 			std::reverse(Children.begin(), Children.end());
 		}
 
@@ -94,6 +99,7 @@ namespace VeroScript
 			Map.WStrKeyOrder.clear();
 			Map.EnumKeyOrder.clear();
 			Map.HostKeyOrder.clear();
+			Map.ObjectKeyOrder.clear();
 		}
 	}
 
@@ -264,6 +270,10 @@ namespace VeroScript
 						{
 							return true;
 						}
+						else if constexpr (std::is_same_v<T, FSetHandle>)
+						{
+							return VmDetail::SetOwnsScriptKeys(Handle) && Handle.use_count() == 1;
+						}
 						else if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FMapHandle>
 						    || std::is_same_v<T, FOrderedMapHandle> || std::is_same_v<T, FQueueHandle>
 						    || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle> || std::is_same_v<T, FFunctionHandle>)
@@ -385,6 +395,10 @@ namespace VeroScript
 									ClearMapOrder(*Handle);
 								}
 								DetachMapChildren(*Handle, Frame.Children);
+							}
+							else if constexpr (std::is_same_v<T, FSetHandle>)
+							{
+								VmDetail::DetachScriptKeyValues(*Handle->ObjectElements, Frame.Children);
 							}
 							else if constexpr (std::is_same_v<T, FFunctionHandle>)
 							{

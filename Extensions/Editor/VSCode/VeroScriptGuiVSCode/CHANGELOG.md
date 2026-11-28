@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Align the bundled schema and GUI tooling with the VeroScript 0.2.1 release.
+- Build manifest translations and runtime messages from the official locale registry.
+- Resolve GUI tasks with an absolute input path when no editor or workspace folder is active.
+- Save a selected GUI entry at workspace scope when the workspace already defines an entry.
+
 ## 0.1.1
 
 - Ship a self-contained README in the VS Code Details view and follow the base extension's declared publisher identity.

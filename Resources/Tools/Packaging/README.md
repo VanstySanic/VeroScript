@@ -9,8 +9,10 @@ shared/native manifests. Collection versions never replace independent product v
 
 Do not support, convert, dual-write or migrate old release formats. Remove obsolete
 owned release outputs and unused build data, preserve sources, credentials, useful
-toolchains and diagnostics, then rebuild from clean staging. Product versions stay
-at `0.1.1`. Producers, planning and verification share classified business routes,
+toolchains and diagnostics, then rebuild from clean staging. Product versions are
+declared independently in `ReleaseVersions.json`. Native binaries built against a
+specific Core SDK must be shipped with matching headers and build identities.
+Producers, planning and verification share classified business routes,
 artifact categories and explicit shared-manifest references. Old-format readers
 and the migration command are removed. Static contract checks do not replace
 clean target builds, runtime/device acceptance, signing or installer lifecycle checks.
@@ -23,8 +25,12 @@ recoverable commits, explicit target/profile acceptance and reference-based clea
 
 Standalone documentation uses `package-veroscript-docs.ps1`, with default output
 under `dist/docs/<Audience>/<version>/`. It exports independently of managed
-product publication; full Resources releases carry the User view. See
+product publication. Resources releases carry the User view, including the
+localized `Releases` index and module release notes. Links to included User guides
+work offline. Links to source-only references open the repository. See
 [documentation publication](../../Docs/Developer/en-US/index.md#integrated-publication-views).
+The [local Resources rebuild procedure](../../../VeroScriptInstaller/Resources/Docs/Developer/en-US/release-layout.md#rebuild-local-resources)
+explains how to refresh an unpublished collection at its configured version.
 
 Plural spellings `archives`, `sdks`, `packages`, `installers`, `symbols` and
 `indexes` are fixed even for a single item.
@@ -64,8 +70,10 @@ when its content changes, even after local cleanup.
 Every publication uses the collection lock, restores all affected payloads and
 indexes on failure, and commits the root digest index last. Cleanup validates
 ownership and follows references and dependency pins across every target.
-Unknown files or directories stop cleanup. macOS installers are standard .app bundles in verified .dmg downloads; Linux
-installers use tar.gz downloads. Bare executables remain internal build/test
+Unowned entries at the collection root stop publication during preflight. Cleanup
+also checks ownership within each business directory. macOS installers are standard
+.app bundles in verified .dmg downloads. Linux installers use tar.gz downloads.
+Bare executables remain internal build/test
 inputs when a wrapper is present. Canonical ZIP creation fixes timestamps and preserves bytes.
 
 ## Native module layout and JIT distribution
@@ -76,6 +84,8 @@ and tests live under `Private/`. Packaging keeps the SDK's module-specific
 The Core SDK also carries the build-generated `VeroScriptJitBuild.h`. Source
 publication audits compare its ABI digest with the normalized, sorted current
 Core public headers and reject missing or stale contracts and extra headers.
+Current-source audits also compare the Core localization catalogs in Runtime
+and CoreSDK archives to their source bytes.
 Earlier versions in the current format are verified from recorded checksums; pinned dependencies remain protected.
 
 The release registry currently defines 32 businesses: four main products, ten
@@ -111,7 +121,7 @@ notices. A selected or partial release is audited against its recorded business
 selection; it does not imply that omitted businesses were rebuilt or published.
 
 The official package name and archive prefix are `vs-asmjit`, for example
-`vs-asmjit-0.1.1-win-x64.zip` or `vs-asmjit-0.1.1-linux-x64.tar.gz`.
+`vs-asmjit-0.2.1-win-x64.zip` or `vs-asmjit-0.2.1-linux-x64.tar.gz`.
 The service backend ID is `asmjit`; native library names and ABI handshakes are
 independent of distribution names. Official installable packages use the `vs-`
 prefix. The official registry must reserve that prefix for authorized official
@@ -129,7 +139,7 @@ the `.vspkg` through `veroscript publish`; keep the enclosing-directory archive
 for manual deployment.
 
 ```text
-veroscript install ./vs-asmjit-0.1.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -140,6 +150,10 @@ Installable packages omit SDK headers, CMake exports, static archives and debug
 symbols, retaining runtime data, dynamic libraries, SONAME aliases, binding
 catalogs and licenses. Dependencies name other installable packages; CoreSDK
 and Cpp are build-time SDK contracts rather than installable runtime dependencies.
+The desktop Json and network SDKs record their optional Bindings requirement as
+the business manifest's `bindingCoreVersion`. Verification also reads this
+requirement from the CMake export in historical archives. Publishing and
+pruning verify and retain the required CoreSDK archive for each target.
 
 The current Gui native module forwards to the host's `veroscript.gui.tools`
 service. Use a matching GUI-enabled Runtime/CLI or a host explicitly assembled
@@ -447,6 +461,20 @@ the final receipt is generated after symbol processing and license staging.
 Receipt file contracts, executable permissions and the complete shipped runtime
 resource inventory must agree with the native application reader.
 
+## Optional desktop C++ shared host
+
+Configure the desktop build directory with `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON`
+to include the shared host in the C++ SDK and installer. The C++ Runtime component
+contains the host library, its CMake export and the matching header-only
+`VeroScriptExecutionContract`. Windows includes the import library and matching
+CRT under Runtime, with the paired PDB under Symbols. The regular desktop build
+uses the static C++ SDK by default. Android and iOS use their static SDK layout.
+
+Desktop producers verify the staged host files alongside the C++ SDK.
+Native packaging also builds and runs the shared-host consumer against the
+staged Runtime prefix. Cross packaging verifies the target image and CMake
+imports and records target execution separately.
+
 ## Python wheel matrix
 
 Complete Python business publication builds a source distribution and a wheel
@@ -642,8 +670,8 @@ Each script-enabled native release includes two distinct artifacts:
 
 | Artifact | Use |
 | --- | --- |
-| `vs-json-0.1.1-win-x64.zip` (or `.tar.gz` on Unix) | Relocatable C++ SDK |
-| `vs-json-0.1.1-win-x64.vspkg` | Installable native script extension |
+| `vs-json-0.2.1-win-x64.zip` (or `.tar.gz` on Unix) | Relocatable C++ SDK |
+| `vs-json-0.2.1-win-x64.vspkg` | Installable native script extension |
 
 The `.vspkg` is produced by the actual package client, with
 `veroscript-package.json` at its root. It includes the native library, its owned
@@ -670,31 +698,54 @@ With a matching package-enabled CLI, install local packages explicitly:
 
 ```sh
 mkdir app
-veroscript install ./vs-json-0.1.1-win-x64.vspkg --path ./app --offline
-veroscript install ./vs-network-0.1.1-win-x64.vspkg --path ./app --offline
-veroscript install ./vs-http-0.1.1-win-x64.vspkg --path ./app --offline
-veroscript install ./vs-websocket-0.1.1-win-x64.vspkg --path ./app --offline
-veroscript install ./vs-boost-0.1.1-win-x64.vspkg --path ./app --offline
-veroscript install ./vs-curl-0.1.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-json-0.2.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-network-0.2.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-http-0.2.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-websocket-0.2.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-boost-0.2.1-win-x64.vspkg --path ./app --offline
+veroscript install ./vs-curl-0.2.1-win-x64.vspkg --path ./app --offline
 veroscript verify --path ./app
 veroscript install --path ./app --locked --offline
 ```
 
-Use the archives for the CLI's OS, architecture, toolchain environment and
-Core implementation. Keep declared local archive sources available for future
-locked installs. Installing Network first declares its local source explicitly;
+Use archives that match the CLI's OS, architecture and native ABI.
+Compatible archives also declare a Core version range and keep the Core build
+that produced each native entry. Keep declared local archive sources available
+for future locked installs. Installing Network first declares its local source explicitly;
 adjacent archives are not an implicit package registry. The release gate checks
 relocated SDK consumption, actual package installation, locked offline reuse,
 native execution (including JSON object mapping), catalog-only analysis,
 dependency failures and uninstall/reinstall before transactional publication.
 Both artifact types appear in the business manifest and checksum inventory.
 
-`package-veroscript-modules.py` stages Json, Network, Http, WebSocket, Boost and Curl.
+To verify a published Runtime with only the original installable module archives,
+materialize its target index with `veroscript_business_release.py materialize
+--runtime-only`. Repeat `--business` for each module in the required dependency
+closure. The command copies the portable Runtime and the selected `.vspkg`
+files, then validates the Runtime target and dependency archive identities.
+Resource packages, native providers, and execution backends follow their own
+target declarations. An exact Core build requirement still applies when declared.
+The source collection retains the original business manifests and SDKs.
+
+`package-veroscript-modules.py` stages Json, Network, Http, WebSocket, Boost and Curl by default.
 It accepts a combined root build or separate `--json-build-directory` and
 `--network-build-directory` paths, plus optional `--boost-build-directory` and `--curl-build-directory` overrides. `--business` is repeatable; selecting Http or
 WebSocket also selects Network. Curl adds Http; Boost adds the contract packages for the services actually enabled in its build. Frontend selection alone does not add a backend. Full releases include both backend businesses. `--data-only` omits script registration. Otherwise,
 bindings must have been built against a matching Core SDK; supply `--core-sdk`
 for a root build, or use the Core SDK recorded by a standalone binding build.
+The module-only entry passes the selected SDK module versions to CMake before
+compiling. `--version` applies to the explicitly selected businesses.
+Required module dependencies use the versions in `--versions-file` or the
+default release registry. The GUI version also needs to match its public
+version header. With `--skip-build` or a separately built cross target,
+configure the native build with the matching `VS_VEROSCRIPT_<MODULE>_VERSION`
+values before packaging.
+
+Full desktop builds pass the selected Core SDK and C++ SDK product versions to
+CMake. When preparing a build separately, use `VS_VEROSCRIPT_CORESDK_VERSION` and
+`VS_VEROSCRIPT_CPP_VERSION` if they differ from the source release registry.
+Bindings record the SDK product they link against. A module's runtime Core
+requirement continues to use the native version reported by the runtime.
 
 ```sh
 python Resources/Tools/Packaging/package-veroscript-modules.py \
@@ -714,8 +765,31 @@ Before updating the transactional collection, the tool unpacks archives into
 a path containing spaces and non-ASCII characters, builds public data and JSON
 adapter consumers, and runs selected static/dynamic script registration.
 Module-only selections in `package-veroscript-all.py` and `.ps1` use this same path;
-full native packaging stages all four modules. Script-enabled builds produce
+full native packaging stages all six feature modules. Script-enabled builds produce
 installable `.vspkg` packages; data-only builds produce SDK archives only.
+The JSON and Network family dynamic packages record a Core version requirement,
+a native ABI, and the build provenance of each entry. The default requirement is
+`>=0.2.1`. Set `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` to override it with a
+minimum, a bounded range such as `>=0.2.1 <0.3.0`, or an exact version. CMake
+checks the requirement when building the source module and emits it in the package
+metadata. Runtime reuse also requires the recorded ABI and native dependency
+identities to match. Installed precompiled Bindings require their exact Core SDK
+build. Each published archive keeps its checksum when reused with a compatible Runtime.
+For an existing build directory, clear a previously cached requirement or set
+it to an empty string to pick up the current default.
+Source selection and `requires.core` use the native Core version. The exact
+CMake dependency records the selected Core SDK product version and build.
+The business manifest pins the original Core SDK library and checks its build
+against the module's CMake export. It resolves each archived dependency at the
+version and digest recorded by its consumer. Replacing the bytes of a published
+`.vspkg` requires a new version of that module.
+
+Use `ExtensionPackageTests.py --kind feature` to build the acceptance case from
+the original module binaries. Pass `--reuse-tool` with the
+`VeroScriptModulePackageTool` from an independently built, compatible Core to
+verify the same archives through installation, lock migration, analysis and
+execution. Each tool reports its real target ABI and Core build identity.
+
 The modules do not produce standalone executable installers.
 These native profiles do not certify unfinished browser/Node providers, mobile
 host packages, AOT bridges, or the remaining implementation-plan features.
@@ -739,7 +813,7 @@ The independent foundation businesses and official archive prefixes are:
 
 Product versions are independently registered in
 `ReleaseVersions.json`. Names use `<package>-<version>-<target>.zip` on Windows
-and `.tar.gz` on Linux/macOS, for example `vs-sdl3-0.1.1-linux-x64.tar.gz`.
+and `.tar.gz` on Linux/macOS, for example `vs-sdl3-0.2.1-linux-x64.tar.gz`.
 The release route is `Release/Modules/<category-route>/<Business>/<target>/<version>/`.
 Native library names, CMake targets and script namespaces are unchanged.
 
@@ -807,8 +881,8 @@ Individual CMake install components are `VeroScriptPlatform`,
 available for existing source hosts. Independent archives are consumed with:
 
 ```cmake
-find_package(VeroScriptAudio 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
-find_package(VeroScriptSdl3 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptAudio 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
+find_package(VeroScriptSdl3 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::AudioBindings VeroScript::Sdl3)
 ```
 
@@ -848,26 +922,28 @@ arm64/x86_64 simulator. They do not imply that a desktop ARM64 binary runs on mo
 Release/
   release-index.json
   indexes/{any,android,ios}.json
-  CoreSDK/{android,ios}/0.1.1/sdks/VeroScriptCoreMobileSDK-0.1.1-<target>.zip
-  Interop/{android,ios}/0.1.1/sdks/VeroScriptInteropMobileSDK-0.1.1-<target>.zip
+  CoreSDK/{android,ios}/0.2.1/sdks/VeroScriptCoreMobileSDK-0.2.1-<target>.zip
+  Interop/{android,ios}/0.2.1/sdks/VeroScriptInteropMobileSDK-0.2.1-<target>.zip
   Extensions/
-    Platform/Mobile/Android/android/0.1.1/sdks/VeroScriptAndroidSDK-0.1.1-android.zip
-    Platform/Mobile/iOS/ios/0.1.1/sdks/VeroScriptIOSSDK-0.1.1-ios.zip
-    Language/Cpp/{android,ios}/0.1.1/sdks/VeroScriptCppMobileSDK-0.1.1-<target>.zip
-    Language/CSharp/any/0.1.1/packages/VeroScript.CSharp.0.1.1.nupkg
-    Language/CSharp/any/0.1.1/symbols/VeroScript.CSharp.0.1.1.snupkg
-    Language/Python/any/0.1.1/packages/veroscript-0.1.1.tar.gz
-    Language/Python/{android,ios}/0.1.1/sdks/VeroScriptPythonMobile-0.1.1-<target>-cp<minor>.zip
+    Platform/Mobile/Android/android/0.2.1/sdks/VeroScriptAndroidSDK-0.2.1-android.zip
+    Platform/Mobile/iOS/ios/0.2.1/sdks/VeroScriptIOSSDK-0.2.1-ios.zip
+    Language/Cpp/{android,ios}/0.2.1/sdks/VeroScriptCppMobileSDK-0.2.1-<target>.zip
+    Language/CSharp/any/0.2.1/packages/VeroScript.CSharp.0.2.1.nupkg
+    Language/CSharp/any/0.2.1/symbols/VeroScript.CSharp.0.2.1.snupkg
+    Language/Python/any/0.2.1/packages/veroscript-0.2.1.tar.gz
+    Language/Python/{android,ios}/0.2.1/sdks/VeroScriptPythonMobile-0.2.1-<target>-cp<minor>.zip
   Modules/
-    Execution/Vm/{android,ios}/0.1.1/sdks/VeroScriptVmMobileSDK-0.1.1-<target>.zip
-    <category-route>/<optional-module>/{android,ios}/0.1.1/sdks/<native-sdk>.zip
+    Execution/Vm/{android,ios}/0.2.1/sdks/VeroScriptVmMobileSDK-0.2.1-<target>.zip
+    <category-route>/<optional-module>/{android,ios}/<version>/sdks/<native-sdk>.zip
 ```
 
 Every leaf also has `release-manifest.json` and `checksums.txt`.
 Android/iOS, CoreSDK, Cpp, Interop, Vm, CSharp/Python and optional modules use
 their existing independent business version keys, selected by each platform index.
-Archive release versions and native-source versions are recorded separately;
-NuGet metadata must match its actual package version. No mobile business produces
+Archive release versions and native-source versions are recorded separately.
+Optional native SDKs record the installed CMake versions of each bundled
+component and require the same component versions across slices. NuGet
+metadata must match its actual package version. No mobile business produces
 a product installer. ZIPs retain a canonical enclosing directory, functional
 resources, AOT headers and licenses, and omit README/docs/examples. The optional
 Android AsmJit AAR is published separately under
@@ -883,7 +959,7 @@ VEROSCRIPT_CSHARP_PACKAGE_DIRECTORY="$PWD/dist/csharp-canonical" \
 python3 Resources/Tools/Packaging/package-veroscript-mobile-release.py android \
   --native-sdk dist/mobile/android \
   --native-cmake-sdk dist/mobile-native/android \
-  --csharp-package dist/csharp-canonical/VeroScript.CSharp.0.1.1.nupkg \
+  --csharp-package dist/csharp-canonical/VeroScript.CSharp.0.2.1.nupkg \
   --python-sdk-directory dist/python/android-cp313 \
   --python-sdk-directory dist/python/android-cp314
 python3 Resources/Tools/Packaging/verify-veroscript-release.py \
@@ -942,6 +1018,10 @@ desktop CoreSDK release. Choose one runtime linkage profile per application:
 do not combine these static runtime archives with the platform SDK's second copy
 of Interop/Core in the same runtime integration.
 
+The consumer qualification uses each bundled component's CMake version. The
+static VM keeps its own product version when bundled with Cpp or Interop, and
+its execution contract still uses the Core native version.
+
 Each SDK contains `slices/<slice>/{include,lib,...}`, root CMake package selectors,
 `LICENSE`, functional resources where required, and `mobile-native-sdk.json`.
 Android contains arm64-v8a/x86_64 archives, one matching shared libc++ per slice,
@@ -952,7 +1032,7 @@ Objective-C XCFramework. Root selectors reject desktop systems, unsupported ABIs
 old OS targets and ambiguous device/simulator choices. A C++ consumer uses:
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
 target_link_libraries(app PRIVATE VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -1044,8 +1124,10 @@ under repository `.tmp`, validate its links, then remove the temporary collectio
 `All` publication includes maintenance documents and Standards, which apply only to
 development of and contributions to this project and add no license conditions.
 `documentation.json` classifies Standards as `Developer` through `standardsAudience`.
-The Resources release carries the integrated `User` publication without Standards;
-User links cannot include Standards even through registered resource dependencies.
+The Resources release carries the integrated `User` publication. Open `Docs/README.md`
+for the language selector. The tree keeps `User/<locale>/`, `Tutorials/<locale>/`,
+`Releases/<locale>/` and the linked files under `User/_resources/`. User links cannot
+include Standards even through registered resource dependencies.
 Runtime/SDK/extension archives and product installers contain functional payloads
 and omit Standards, authored documentation and examples. Source copyright and license
 notices remain intact. Publication verification rebuilds the expected contents
@@ -1089,7 +1171,7 @@ third-party notices with redistributed code and font assets.
 
 Gui and RmlUi product versions are independently recorded in
 `ReleaseVersions.json`. Official archives include one enclosing directory:
-`vs-gui-0.1.1-win-x64.zip`, `vs-rmlui-0.1.1-win-x64.zip`, or the corresponding
+`vs-gui-0.2.1-win-x64.zip`, `vs-rmlui-0.2.1-win-x64.zip`, or the corresponding
 `*-linux-x64.tar.gz` / `*-macos-arm64.tar.gz`. Their routes are
 `Release/Modules/Multimedia/Gui/<target>/<version>/sdks/` and
 `Release/Modules/Multimedia/Backend/RmlUi/<target>/<version>/sdks/`.
@@ -1139,8 +1221,8 @@ keep both script options off. Build evidence records the imported libraries and
 their generated Core identity header for the same publication checks.
 
 ```cmake
-find_package(VeroScriptGui 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
+find_package(VeroScriptGui 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
+find_package(VeroScriptRmlUi 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)
 target_link_libraries(app PRIVATE VeroScript::GuiScript VeroScript::RmlUi)
 ```
 
@@ -1178,6 +1260,10 @@ pure Core host or select optional providers.
 build, explicit CPython SDKs, a compiler-evaluated ABI record and source-bound
 native catalog references. Use empty, separate candidate and work directories
 under source-owned `.tmp` or `dist`; a failed run uses a new staging pair.
+Configure the target build with shared Interop and its built-in bytecode VM
+(`VEROSCRIPT_INTEROP_STATIC=OFF` and `VEROSCRIPT_INTEROP_DEFAULT_VM=ON`).
+The release layout requires `CMAKE_INSTALL_BINDIR=bin`, `CMAKE_INSTALL_LIBDIR=lib`,
+and `CMAKE_INSTALL_INCLUDEDIR=include`.
 The target compiler checks CPython header version, pointer size and the normal
 release ABI before building each wheel. Reference wheel and sdist `Requires-Python`
 metadata must cover the declared matrix. macOS wheel tags must cover the minimum
@@ -1195,8 +1281,14 @@ inventory and all mandatory checks passed. Missing records are `not-recorded`.
 Verification recomputes completeness from the registered target businesses and
 actual manifests. Publishing unchanged manifest references preserves their bound
 acceptance records; changed references require new records.
-Static installer verification reads the published .NET apphost and hashes the
-embedded content parts against the bundle digest. Cross assembly also compares
-that digest to the verified staging ZIP. Actual installation enforces OS and
+Static installer verification reads the published .NET apphost, hashes the
+embedded content parts against the bundle digest, and checks the embedded
+manifest against the business, version, and target of the download. It checks
+each payload file against the manifest size and SHA-256 without extracting the
+embedded ZIP. Cross assembly also compares the bundle digest to the verified
+staging ZIP. Static checks do not execute a verifier input. Native producer
+smoke tests run on the staged executable. Actual installation enforces OS and
 architecture matching. DMG validation on Windows/Linux requires
-7-Zip through `VEROSCRIPT_7ZIP` or PATH. This is a build tool, not a runtime dependency.
+7-Zip through `VEROSCRIPT_7ZIP` or PATH. On Windows,
+`VEROSCRIPT_7ZIP_WSL_DISTRO` runs the audit with `python3` and `7z` inside the
+named WSL distribution so HFS volume names are preserved during extraction.

@@ -47,7 +47,8 @@ namespace VeroScript::Tooling
 	 *
 	 * IDE: Debug → Attach to Host sends DAP attach + configurationDone (not launch).
 	 * Stop/disconnect with terminateDebuggee=false keeps MaxSessions listening;
-	 * terminateDebuggee=true stops the listen loop.
+	 * on the default client-program endpoint, terminateDebuggee=true stops the
+	 * listen loop. Restricted host endpoints preserve the server lifetime.
 	 */
 	struct FDapTcpRunOptions
 	{

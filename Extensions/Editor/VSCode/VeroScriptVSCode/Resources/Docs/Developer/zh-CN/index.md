@@ -1,10 +1,10 @@
 # 开发文档 — VS Code
 
-编辑器与原生宿主的公共职责及六语言维护统一见 [公共编辑器集成](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md)。
+编辑器与原生宿主的公共职责及本地化维护统一见 [公共编辑器集成](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md)。
 
 Core、Tooling、VM、JIT 与 GUI 提供者应来自匹配的原生源码／构建配置，包括 C++ 语言模式；仅产品版本相同不能证明 ABI 兼容。SDK 集成用例通过补全和悬停覆盖静态泛型、handle 和嵌套类型接收者。可选的 `GetLastJitDiagnostics` 快照属于 C++ 宿主 API，当前 LSP／DAP 线协议不提供该接口。
 
-运行时 UI 消息采用 `vscode.l10n.t` 与 `Resources/Localization/Bundles`。`Resources/Localization/<locale>/manifest.json` 生成 `package.nls`；保持参数编号与清单引用一致。
+运行时界面消息使用 `vscode.l10n.t`。译文正本和生成文件见[共享本地化指南](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md#vscode-localization)。保留消息 ID、参数编号和清单引用。
 
 使用 Node.js 22.18.0+ 和桌面 VS Code 1.106.0+，在模块目录执行以下命令。单元测试覆盖配置和界面资源；集成测试需要桌面 Electron/VS Code 和当前 Runtime。运行域协议夹具不执行 VM。检查 package:contents 和 VSIX 许可证；原生验收、远程宿主、真实应用运行域分别提供报告。
 
@@ -28,7 +28,7 @@ npm run package:contents
 
 ## 开发调试与验收
 
-在本模块运行 npm ci、npm run typecheck、npm run test:unit、npm run package，VSIX 生成于 out/veroscript-0.1.1.vsix。npm run dev:setup 创建不会覆盖现有配置的开发调试文件。npm run watch 监听源码和本地化。
+在本模块运行 `npm ci`、`npm run typecheck`、`npm run test:unit` 和 `npm run package`。VSIX 输出为 `out/veroscript-<version>.vsix`，其中版本取自 `package.json`。`npm run dev:setup` 创建开发调试文件并保留已有配置。`npm run watch` 监听源码和本地化。
 
 设置 VEROSCRIPT_TEST_RUNTIME 为解压后的 Runtime 绝对目录，再运行 npm run test:integration 可执行真实编辑器测试；追加 -- --packaged 可测试安装后的 VSIX。VEROSCRIPT_TEST_VSCODE_VERSION 可指定编辑器版本。下载和测试工作区默认位于仓库 .tmp/vscode-plugin；VEROSCRIPT_TEST_DIRECTORY 可将测试工作区和用户配置重定向到其他绝对目录，例如 WSL 中的 Linux 原生文件系统。结束相关进程后可以清理。
 

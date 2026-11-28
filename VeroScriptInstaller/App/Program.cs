@@ -45,7 +45,7 @@ internal static class Program
 					File.WriteAllText(
 						Path.Combine(cultureRoot, "ui.json"),
 						"{\"Title\":\"Programme d’installation VeroScript\"}");
-					foreach (var culture in new[] { "pt-BR", "pt-PT-x-pack1" })
+					foreach (var culture in new[] { "qaa-QM", "qaa-QN-x-pack1" })
 					{
 						var root = Path.Combine(temporaryRoot, culture);
 						Directory.CreateDirectory(root);
@@ -99,24 +99,24 @@ internal static class Program
 							$"Installer localization culture '{culture}' cannot be selected or is missing Title.");
 					}
 				}
-				localizer.SetCulture("zh_Hans.UTF-8");
+				localizer.SetCulture("zh_CN.UTF-8");
 				if (localizer.Culture != "zh-CN"
 					|| (verifySyntheticExtension
 						&& localizer["Title"] != "VeroScript 扩展安装"))
 				{
 					throw new InvalidDataException(
-						"Installer failed to resolve Simplified Chinese through BCP 47 fallback.");
+						"Installer failed to select the Simplified Chinese catalog.");
 				}
-				localizer.SetCulture("zh-Hant-HK");
+				localizer.SetCulture("zh_TW");
 				if (localizer.Culture != "zh-TW")
 				{
 					throw new InvalidDataException(
-						"Installer failed to resolve Traditional Chinese through BCP 47 fallback.");
+						"Installer failed to select the Traditional Chinese catalog.");
 				}
 				if (verifySyntheticExtension)
 				{
-					localizer.SetCulture("pt-PT");
-					if (localizer.Culture != "pt-PT-x-pack1")
+					localizer.SetCulture("qaa-QN");
+					if (localizer.Culture != "qaa-QN-x-pack1")
 					{
 						throw new InvalidDataException(
 							"Installer failed to prefer the closest BCP 47 language-pack candidate.");
@@ -133,7 +133,7 @@ internal static class Program
 							"Installer external language-pack override replaced an unrelated built-in translation.");
 					}
 
-					localizer.SetCulture("pt-BR");
+					localizer.SetCulture("qaa-QM");
 					if (localizer["Heading"] != "Install VeroScript Extended")
 					{
 						throw new InvalidDataException(

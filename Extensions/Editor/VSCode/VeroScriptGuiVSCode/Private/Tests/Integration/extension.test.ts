@@ -263,6 +263,45 @@ suite('VeroScript GUI editor and dependency', () => {
 		assert.ok(task.execution.args.includes(page.fsPath));
 	});
 
+	test('resolves workspace-scoped GUI tasks using the absolute input folder', async () => {
+		const [primary, other] = vscode.workspace.workspaceFolders ?? [];
+		const workspaceFile = vscode.workspace.workspaceFile;
+		assert.ok(primary && other && workspaceFile);
+		const initial = await vscode.workspace.fs.readFile(workspaceFile);
+		const configuration = JSON.parse(Buffer.from(initial).toString('utf8'));
+		const firstInput = vscode.Uri.joinPath(primary.uri, 'workspace task no editor.vswml');
+		const secondInput = vscode.Uri.joinPath(primary.uri, 'workspace task other editor.vswml');
+		const otherFile = vscode.Uri.joinPath(other.uri, 'other.vs');
+		await vscode.workspace.fs.writeFile(firstInput, encode('<Stack />'));
+		await vscode.workspace.fs.writeFile(secondInput, encode('<Stack />'));
+		await vscode.workspace.fs.writeFile(otherFile, encode('void main() {}'));
+		const resolve = async (input: vscode.Uri) => {
+			const task = { label: 'Resolve workspace GUI check', type: 'veroscript-gui', action: 'check', input: input.fsPath };
+			await vscode.workspace.fs.writeFile(workspaceFile, encode(JSON.stringify({
+				...configuration, tasks: { version: '2.0.0', tasks: [task] }
+			})));
+			const resolved = await eventually(async () => (await vscode.tasks.fetchTasks({ type: 'veroscript-gui' }))
+				.find(value => value.definition.input === input.fsPath),
+				value => value?.execution instanceof vscode.ProcessExecution, 'workspace-scoped GUI task resolution');
+			assert.ok(resolved?.execution instanceof vscode.ProcessExecution);
+			assert.ok(resolved.execution.args.includes(input.fsPath));
+			assert.equal(path.relative(primary.uri.fsPath, resolved.execution.options?.cwd ?? ''), '');
+		};
+		try {
+			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+			await eventually(() => vscode.window.activeTextEditor, value => value === undefined, 'no active editor');
+			await resolve(firstInput);
+			const document = await vscode.workspace.openTextDocument(otherFile);
+			await vscode.window.showTextDocument(document);
+			await resolve(secondInput);
+		}
+		finally
+		{
+			await vscode.workspace.fs.writeFile(workspaceFile, initial);
+			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		}
+	});
+
 	test('checks and compiles a real GUI entry through the installed dependency API', async function () {
 		if (process.env.VEROSCRIPT_GUI_TEST_NATIVE !== '1') {
 			this.skip();

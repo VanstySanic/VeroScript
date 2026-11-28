@@ -31,4 +31,4 @@ if(VEROSCRIPT_VISUAL_SCRIPT_BINDINGS)
 endif()
 
 include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptFoundationSdk.cmake")
-vs_install_foundation_sdk(Graphics)
+vs_install_foundation_sdk(Graphics Platform)

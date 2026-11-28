@@ -37,6 +37,7 @@
 namespace VeroScript
 {
 	struct FHotReloadRollback;
+	struct FCoroutineExecution;
 	struct FHotReloadState;
 	struct FLocalStaticState;
 	struct FSessionExecutionScratch;
@@ -108,6 +109,8 @@ namespace VeroScript
 			FValue* OutArguments = nullptr;
 			std::string ConstructTypeName;
 			FObjectHandle* OutConstructed = nullptr;
+			bool bConstructHostStorage = false;
+			bool bConstructDetachedPrototype = false;
 			bool bFreeFunction = false;
 			bool bResolvedFreeFunction = false;
 			ModuleMeta::FFreeFunctionLookupCache* FreeFunctionLookup = nullptr;
@@ -400,7 +403,7 @@ namespace VeroScript
 		const FValue* NativeOriginalReferences = nullptr;
 		std::size_t NativeOriginalReferenceCount = 0;
 		FInstanceCallInterceptor InstanceCallInterceptor;
-		FMutationCallback MutationCallback;
+		std::shared_ptr<const FMutationCallback> MutationCallback;
 		// Updated at callback registration; borrowed status readers observe changes
 		// synchronously, including registration from a reentrant host callback.
 		bool bInstanceCallInterceptorPresent = false;
@@ -446,6 +449,7 @@ namespace VeroScript
 		 */
 		std::vector<std::uint8_t> HotReloadSkipInitByte;
 		bool bHotReloadModuleInitializing = false;
+		bool bIsolatedReload = false;
 
 		// Persistent requests require the VM's hot-reload services for initialization
 		// and fallback; ordinary functions retain their selected JIT eligibility.
@@ -536,10 +540,13 @@ namespace VeroScript
 		// callbacks. Rebuilt lazily after SetActiveNatives, then allocation-free on
 		// hot hits.
 		mutable const std::vector<FNativeFunction>* ActiveNativeIndexSource = nullptr;
-		mutable std::unordered_map<std::string, std::uint16_t> ActiveNativeIndexByName;
-		mutable std::unordered_map<std::string, std::uint16_t> ActiveNativeProviderByType;
-		mutable std::unordered_set<std::string> ActiveHostTypeNames;
-		mutable std::unordered_map<std::string, std::uint16_t> ActiveZeroArgHostCtorByType;
+		struct FNativeBindingIndices
+		{
+			std::unordered_map<std::string, std::uint16_t> ByName, ProviderByType;
+			std::unordered_set<std::string> TypeNames;
+			std::unordered_map<std::string, std::uint16_t> ZeroArgConstructorByType;
+		};
+		mutable std::unique_ptr<FNativeBindingIndices> NativeBindingIndices;
 
 		// Small polymorphic JIT helper cache for object field name/type lookups.
 		mutable std::array<FJitFieldCacheEntry, 64> JitFieldIc{};
@@ -586,14 +593,14 @@ namespace VeroScript
 		bool bHasPendingScriptException = false;
 		std::uint32_t LanguageCopyDepth = 0;
 		std::vector<const void*> ActiveContainerCopyReads;
-		const FBytecodeModule* LanguageCopyPlanModule = nullptr;
-		std::vector<bool> LanguageCopyHookTypes;
+		std::shared_ptr<FLanguageCopyPlan> LanguageCopyPlan;
 		FValue PendingScriptException = std::int32_t{0};
 		FSourceLocation PendingScriptExceptionLocation;
 		bool bExitRequested = false;
 		int RequestedExitCode = 0;
 		int EntryExitCode = 0;
 		FScriptError Error;
+		bool bCoroutineSuspended = false;
 
 		// Session-only cold state stays after the interpreter/JIT hot fields.
 		// The snapshot belongs to the session lease owner, never to a raw VM.
@@ -626,6 +633,12 @@ namespace VeroScript
 		std::vector<FNativeFunction> NativeBindingSourceSnapshot;
 		std::vector<FBytecodeNativeReference> BoundNativeReferenceSnapshot;
 		std::size_t NativeBindingCacheBytes = 0;
+		mutable std::size_t NativeBindingIndexBytes = 0;
+		std::shared_ptr<const IHostBindingCatalog> BoundNativeSnapshot;
+		std::weak_ptr<const FBytecodeModule> BoundNativeProgram;
+		bool bAllowVersionedNativeBindingCache = false;
+		bool bVersionedNativeBindingValidated = false;
+		bool bVersionedNativeBindingHit = false;
 		// Optional profiling is cold; keep its owner away from dispatch fields.
 		std::shared_ptr<FJitDiagnosticState> JitDiagnostics;
 	};

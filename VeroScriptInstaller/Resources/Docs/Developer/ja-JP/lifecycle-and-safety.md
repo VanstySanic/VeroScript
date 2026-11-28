@@ -1,30 +1,34 @@
-# Installer lifecycle と safety
+# インストーラーのライフサイクルと安全性
 
-## component と staging
+## コンポーネントとステージング
 
-`Core/` は manifest validation、bundle archive、package metadata、path safety、platform information、retry、install engine を所有します。`App/` は graphical host/localized progress、`Tool/` は bundle/build entry point を所有し Core は graphical app なしで使用可能です。
+`Core/` はマニフェストの検証、バンドルのアーカイブ、パッケージのメタデータ、パスの安全性、プラットフォーム情報、再試行、インストールエンジンを担当します。`App/` はグラフィカルインターフェイスと各言語の進捗表示を担当し、`Tool/` はバンドルの作成とビルドのエントリーポイントを提供します。エンジンはグラフィカルインターフェイスから独立して利用できます。
 
-installation は selected component を stage し copied file を verify、installation record を書き transition を commit します。record は product identity、component root、owned file、manifest fingerprint、runtime PATH mutation を追跡します。
+エンジンは選択したコンポーネントをステージングし、コピーしたファイルを検証します。インストール記録を書き込んだ後に変更を確定します。記録には製品の識別情報、コンポーネントのルート、管理対象のファイル、マニフェストのフィンガープリント、ランタイムのために行った `PATH` の変更が含まれます。
 
-PATH/live component directory 変更前に engine は affected component root ごとに atomic transaction journal を書き exclusive per-parent-directory transaction lock を保持します。後の install/repair/uninstall/`LoadRecordAsync` は interrupted prepared transaction を recover 又は durable committed transaction の cleanup を完了します。journal copy は conservative に reconcile され final commit marker persist 中の crash でも completed commit を rollback しません。deterministically selected copy が durable authority で最後に delete され、post-commit backup cleanup failure は後で retry し successful installation を rollback と report しません。successful rollback も journal remove 前の terminal state で、partial journal delete が new installation 後 PATH change を replay しません。
+`PATH` や使用中のコンポーネントディレクトリを変更する前に、エンジンは影響を受けるコンポーネントのルートの隣にトランザクションジャーナルをアトミックに書き込み、親ディレクトリごとの排他ロックを取得します。後続のインストール、修復、アンインストール、または `LoadRecordAsync` の呼び出しで、準備済みのまま中断したトランザクションを復旧するか、永続的に確定済みのトランザクションの後処理を完了します。最終確定マーカーの書き込み中に異常終了しても、ジャーナルの照合では完了済みの変更を保持します。
 
-`LoadRecordAsync` は read-only inspection API ではなく requested component root の隣の transaction を recover してから `.veroscript-install.json` を開きます。GUI repair/uninstall startup と Tool record loading は同じ path を使い interrupted operation 中 backup に移った record を UI 前に restore できます。active competing installer は lock error を起こせ、recovery は lock を bypass しません。
+決定的な方法で選んだジャーナルのコピーを、永続的な確定を判断する根拠とし、最後に削除します。確定後にバックアップの削除に失敗した場合は、後続の操作で削除を再試行します。完了したインストールは成功のまま扱います。ロールバックが成功した場合も、ジャーナルを削除する前に終了状態を記録します。コピーの一部が残っていても、新しいインストールを開始した後に以前の `PATH` の変更を再適用することはありません。
 
-installation は selected destination root と、指定時は `ExistingInstallRecordPath` を含む root の両方を old record load 前に check します。different new destination で interrupted relocation retry を扱います。state は `prepared`、`committed`、`rolledback`。terminal journal は cleanup marker で PATH change を replay しません。
+`LoadRecordAsync` は、要求されたコンポーネントのルートの隣にあるトランザクションを復旧してから `.veroscript-install.json` を開きます。グラフィカルインターフェイスから修復やアンインストールを開始するときも、`Tool/` が記録を読み込むときも同じ経路を使います。中断した操作でバックアップに移された記録は、画面に表示する前に復元できます。別のインストーラーがロックを保持している場合は読み込みがロックエラーで失敗することがあります。復旧処理もそのロックに従います。
+
+エンジンは古い記録を読み込む前に、選択された移動先のルートと、指定されている場合は `ExistingInstallRecordPath` を含むルートを確認します。中断した移動は、次の試行で移動先を変えても復旧できます。トランザクションの状態は `prepared`、`committed`、`rolledback` です。終了状態のジャーナルは後処理に使い、以前の `PATH` の変更は再適用しません。
 
 ## 安全性の境界
 
-destination root は protected payload/互いに overlap しません。managed destination/ancestor は link を検査します。relative path は intended root の下で resolve し traversal、absolute escape、foreign entry、ambiguous ownership は fail closed。retry filesystem operation は partial operation を successful にしません。
+移動先のルートが保護対象のペイロードや別の移動先のルートと重なる構成は拒否します。管理対象の移動先とその祖先ディレクトリにリンクがないかを確認します。相対パスは指定されたルートの下で解決します。ルート外への相対パスや絶対パス、想定外の項目、所有関係が曖昧な項目はエラーとして扱います。ファイルシステム操作を再試行しても、途中まで完了した処理を成功とは報告しません。
 
-## repair、relocation、uninstall
+## 修復、移動、アンインストール
 
-repair は record の product version/platform/architecture/manifest fingerprint を必要とします。relocation は existing/sibling record、ownership、destination safety、staged path を validate してから move します。uninstall は all unowned file を先に stage、owned PATH entry を remove、全 component を one recoverable transaction で commit します。recorded file/owned PATH entry のみを remove し unowned file を保存します。durable commit 前 failure は rollback、failed rollback は next recovery 用 journal/backup を残します。durable commit 後の cleanup failure は success を failure と report しません。
+修復には、記録された製品バージョン、プラットフォーム、アーキテクチャ、マニフェストのフィンガープリントとの一致が必要です。移動の前には、既存の記録と同じ階層にあるコンポーネントの記録、ファイルの所有関係、移動先の安全性、ステージング先のパスを検証します。アンインストールでは管理対象外のファイルを先に退避し、管理している `PATH` 項目を取り除きます。すべてのコンポーネントの変更を一つの復旧可能なトランザクションとして確定します。記録されたファイルと管理対象の `PATH` 項目だけを削除し、管理対象外のファイルは残します。
 
-active operation/recovery 待ちの transaction journal、stage directory、backup を手動 delete しません。original record/root で同じ product operation を reopen します。recovery がまだ failure なら file を保持し reported filesystem/PATH error を inspect してから retry します。
+変更を永続的に確定する前に失敗した場合はロールバックします。ロールバックにも失敗した場合は、後で復旧できるようにジャーナルとバックアップを残します。確定後に後処理が失敗しても、完了したインストールは成功のまま扱います。
+
+操作の実行中や復旧待ちの間は、ジャーナル、ステージングディレクトリ、バックアップをそのまま残してください。元の記録またはルートを指定して同じ操作を再実行します。復旧が再び失敗した場合はファイルを残し、報告されたファイルシステムまたは `PATH` のエラーを確認してから再試行します。
 
 ## 回帰テストの範囲
 
-test suite は install/update/relocation/optional-component removal/repair/uninstall、user-file preservation、PATH ownership を cover します。recovery は multi-parent journal reconciliation、stale terminal journal、GUI startup 前 record loading、old record root 経由 relocation retry を含みます。[公開の検証手順](release-validation.md)に従って候補を検証し、結果を記録してください。エンジンのテストと GUI の手動検証は区別します。
+インストール、更新、移動、オプションコンポーネントの削除、修復、アンインストールをテストします。ユーザーファイルの保持と `PATH` 項目の管理も確認します。復旧テストには、複数の親ディレクトリにあるジャーナルの照合、残留した終了状態のジャーナル、画面を開く前の記録読み込み、元の記録のルートを使った移動の再試行が含まれます。[公開の検証手順](release-validation.md)に従って候補を検証し、結果を記録します。エンジンのテストとグラフィカルインターフェイスの手動検証は区別します。
 
 <!-- docs-navigation -->
 

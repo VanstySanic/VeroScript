@@ -8,7 +8,7 @@ set(VeroScriptPlatform_Bindings_FOUND FALSE)
 include("${CMAKE_CURRENT_LIST_DIR}/../VeroScriptVisual/VeroScriptVisualPlatformTargets.cmake")
 if("Bindings" IN_LIST VeroScriptPlatform_FIND_COMPONENTS AND
 		EXISTS "${CMAKE_CURRENT_LIST_DIR}/../VeroScriptVisual/VeroScriptVisualPlatformBindingsTargets.cmake")
-	find_dependency(VeroScript 0.1.1 EXACT CONFIG)
+	find_dependency(VeroScript @VS_VEROSCRIPT_NATIVE_VERSION@ EXACT CONFIG)
 	if(NOT TARGET VeroScript::Core AND TARGET VeroScript::VeroScript)
 		add_library(VeroScript::Core ALIAS VeroScript::VeroScript)
 	endif()

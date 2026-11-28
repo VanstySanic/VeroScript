@@ -25,7 +25,7 @@ Gradle이 다른 이름으로 출력하면 실제 AAR 파일명을 사용하세�
 
 ## 통합 계약
 
-준비 단계는 원본 헤더, 표준 라이브러리, 여섯 언어 카탈로그, 재배포 고지 및 SHA-256 파일 목록을 검증합니다. Android ID/API 및 16 KB ELF LOAD 정렬을 확인하고 두 ABI의 `libVeroScriptInterop.so`와 호환되는 `libc++_shared.so`를 보존합니다. iOS 정적 아카이브 객체의 기기/시뮬레이터 아키텍처 및 최소 OS를 검사합니다. iOS SDK에는 Foundation/libc++가 필요합니다. 기존 출력 디렉터리는 거부합니다.
+준비 단계는 원본 헤더, 표준 라이브러리, 등록된 언어 카탈로그, 재배포 고지 및 SHA-256 파일 목록을 검증합니다. Android ID/API 및 16 KB ELF LOAD 정렬을 확인하고 두 ABI의 `libVeroScriptInterop.so`와 호환되는 `libc++_shared.so`를 보존합니다. iOS 정적 아카이브 객체의 기기/시뮬레이터 아키텍처 및 최소 OS를 검사합니다. iOS SDK에는 Foundation/libc++가 필요합니다. 기존 출력 디렉터리는 거부합니다.
 
 NuGet은 `buildTransitive/VeroScript.CSharp.targets`를 자동으로 가져옵니다. 소스 `ProjectReference` 사용자는 이 파일을 가져오고 `VeroScriptMobileNativeRoot`를 제공해야 합니다. Android 라이브러리/자산 및 iOS의 `__Internal`, `NativeReference`, `ForceLoad`, 생성된 `ReferenceNativeSymbol` 유지를 보존합니다. 참조 해석 후 전이 참조를 포함한 실제 iOS 바인딩 어셈블리를 확인하고 데스크톱/Android 어셈블리는 거부합니다. 표준 라이브러리와 카탈로그는 앱 리소스이며 바이트코드 캐시는 앱이 관리하는 쓰기 가능한 디렉터리를 사용합니다.
 

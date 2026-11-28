@@ -119,6 +119,7 @@ namespace VeroScript
 					Cleanup.ExternalExecutionResetRequired = ExternalExecutionResetRequired
 						? ExternalExecutionResetRequired : &bExecutionResetRequired;
 					Cleanup.bNativeRetentionAllowed = false;
+					Cleanup.bIsolatedReload = bIsolatedReload;
 					Cleanup.SetProgramOwner(ProgramOwner);
 					Cleanup.SetProgramGeneration(ProgramGeneration);
 					Cleanup.SetCapabilities(Capabilities);
@@ -140,7 +141,7 @@ namespace VeroScript
 					Cleanup.SetExecutionCheck(ExternalExecutionCheck);
 					Cleanup.SetExecutionControl(ExecutionControl);
 					Cleanup.SetInstanceCallInterceptor(InstanceCallInterceptor);
-					Cleanup.SetMutationCallback(MutationCallback);
+					Cleanup.SetMutationCallbackOwner(MutationCallback);
 					Cleanup.SetExecutionBackend(EExecutionBackend::Vm);
 					Cleanup.Executor = Executor;
 					FHotReloadState State;

@@ -58,11 +58,11 @@
 		std::string ResolveReceiverExpressionType(const FProgram& Program,
 		    const FDocumentSymbolResult& Symbols, FTextPosition Position, std::string_view Expression,
 		    const VeroScript::IHostBindingCatalog* Bindings, std::string_view ActiveNamespace,
-		    const std::vector<FSymbolQueryHit>* PreLocals = nullptr);
+		    const std::vector<FSymbolQueryHit>* PreLocals = nullptr, bool* OutAwait = nullptr);
 		bool IsKnownValueReceiver(const FProgram& Program, FTextPosition Position,
 		    std::string_view Name, const std::vector<FSymbolQueryHit>& Locals,
 		    const FDocumentSymbolResult& Symbols, std::string_view ActiveNamespace);
-		void RefineCallableLocalType(const FProgram& Program, const FDocumentSymbolResult& Symbols,
+		void RefineLocalInitializerType(const FProgram& Program, const FDocumentSymbolResult& Symbols,
 		    const IHostBindingCatalog* Bindings, FSymbolQueryHit& Hit);
 		FSymbolQueryResult QueryLoaded(
 		    const FProgram& Program,
@@ -1156,6 +1156,10 @@
 			SuppressGenericSnippetBeforeExistingAngle(Source, Result, Items);
 			ApplyCallableSnippets(Source, Result, KeywordMode, Position, Items);
 			MergeCallableOverloadItems(Items);
+			if (!bConstructorInitializerTargets)
+			{
+				AppendCoroutineKeywordCompletions(Result.Prefix, Items, KeywordMode);
+			}
 			Result.Items.reserve(Items.size());
 			for (auto& Pair : Items)
 			{
@@ -3146,7 +3150,7 @@
 				{
 					continue;
 				}
-				RefineCallableLocalType(Program, SymbolsResult, Bindings, Local);
+				RefineLocalInitializerType(Program, SymbolsResult, Bindings, Local);
 				FCompletionItem Item;
 				Item.Kind = Local.Kind;
 				Item.Label = Local.Name;
@@ -3179,6 +3183,7 @@
 			SuppressGenericSnippetBeforeExistingAngle(OriginalSource, Result, Items);
 			ApplyContextualSnippets(KeywordMode, Items);
 			MergeCallableOverloadItems(Items);
+			AppendCoroutineKeywordCompletions(Result.Prefix, Items, KeywordMode);
 
 			Result.Items.reserve(Items.size());
 			for (auto& Pair : Items)

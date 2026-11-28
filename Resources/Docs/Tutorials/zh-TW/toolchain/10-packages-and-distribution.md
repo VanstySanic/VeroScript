@@ -51,6 +51,8 @@ veroscript package inspect DemoApp.vsapp
 veroscript DemoApp.vsapp
 ```
 
+最後一條命令會輸出 `42`。切換 Runtime 版本後，請使用所選 Runtime 重新建置 `DemoLibrary.vslib` 與 `DemoApp.vsapp`，再執行應用程式。
+
 產生的應用程式套件包含入口及其依賴，執行階段不必把來源函式庫套件放在旁邊。 `package_app.vs` 預設從同目錄原始檔匯入庫；使用 `-D VERO_USE_BINARY_PACKAGE` 後才會切換為匯入已產生的 `DemoLibrary.vslib`，因此函式庫套件必須在編譯應用時可見。
 
 ## 第三步：檢查公開邊界

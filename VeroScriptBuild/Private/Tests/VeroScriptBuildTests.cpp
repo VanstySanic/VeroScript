@@ -13,6 +13,7 @@
 #include <fstream>
 #include <chrono>
 #include <iostream>
+#include <iterator>
 #include <sstream>
 
 namespace
@@ -41,6 +42,12 @@ namespace
 		fs::create_directories(P.parent_path());
 		std::ofstream O(P, std::ios::binary | std::ios::trunc);
 		O << Text;
+	}
+	std::string Read(const fs::path& Path)
+	{
+		std::ifstream File(Path, std::ios::binary);
+		Check(bool(File), "could not read test file");
+		return {std::istreambuf_iterator<char>(File), std::istreambuf_iterator<char>()};
 	}
 	class FGenerator final : public B::IBuildStepProvider
 	{
@@ -333,6 +340,394 @@ namespace
 		CheckBuild(B::FBuilder::Execute(*Plan, Result, E), E, "host import root execution");
 		Run(Result, "application", 63);
 	}
+
+	J ApplicationConfig(const std::string& Entry)
+	{
+		J Target{{"kind", "application"}, {"entry", Entry}, {"packageName", "test.application"},
+		    {"options", {{"version", "0.1.1"}}}, {"output", "test.vsapp"}};
+		return {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "portable"},
+		    {"defaultTargets", {"application"}}, {"targets", {{"application", Target}}}};
+	}
+
+	void PublicationCancellation(const fs::path& Root)
+	{
+		const auto Entry = Root / "main.vs";
+		const auto BuildFile = Root / "veroscript-build.json";
+		auto Config = ApplicationConfig("main.vs");
+		Write(Entry, "int main(){return 13;}\n");
+		Write(BuildFile, Config.dump());
+		B::FBuildRequest Request;
+		Request.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FServices Services;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		B::FDiagnostic Error;
+		B::FBuildResult Result;
+		CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan initial publication");
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "initial publication");
+		const auto Artifact = PathUtil::FromUtf8(Result.Targets.front().Artifacts.front().Path);
+		auto Previous = Read(Artifact);
+		int LatePolls = 0;
+		Request.CheckCancelled = [&]()
+		{
+			if (fs::exists(Artifact) && Read(Artifact) != Previous)
+			{
+				++LatePolls;
+				throw std::runtime_error("cancelled after publication became visible");
+			}
+		};
+		Write(Entry, "int main(){return 19;}\n");
+		CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan replacement publication");
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "replacement publication must report success once committed");
+		Check(LatePolls == 0 && Result.Diagnostics.empty() && Read(Artifact) != Previous,
+		    "replacement publication was cancelled or left an incomplete result");
+		Run(Result, "application", 19);
+
+		Previous = Read(Artifact);
+		Config["defaultTargets"] = {"all"};
+		Config["targets"]["all"] = {{"kind", "group"}, {"dependsOn", {"application"}}};
+		Write(BuildFile, Config.dump());
+		Write(Entry, "int main(){return 23;}\n");
+		CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan successive targets");
+		Check(!B::FBuilder::Execute(*Plan, Result, Error) && Error.Target == "all" && LatePolls == 1 &&
+		        Result.Targets.size() == 1 && Result.Targets.front().Id == "application",
+		    "cancelling the next target lost or misattributed the committed application");
+		Run(Result, "application", 23);
+	}
+
+	void ApplicationInspection(const fs::path& Root)
+	{
+		const auto Area = PathUtil::FromUtf8("扫描区");
+		const auto Entry = Root / Area / "main.vsx", Near = Root / Area / "dep.vsx";
+		const auto Far = Root / "fallback/dep.vsx";
+		const auto ConfigPath = Root / "veroscript-build.json";
+		const std::string Source =
+		    "import \"dep.vsx\";\n"
+		    "template<typename T> T Pick(T value){return value;}\n"
+		    "int Answer(int n=2){return Dep()+n;}\n"
+		    "int main(){return Pick<int>(Answer());}\n";
+		Write(Entry, Source);
+		Write(Far, "export int Dep(){return 21;}\n");
+		Write(Root / Area / "unused.vs", "");
+		auto Config = ApplicationConfig(PathUtil::ToUtf8(Area / "../" / Area / "main.vsx"));
+		Config["targets"]["application"]["compile"]["importPaths"] = {"fallback"};
+		Write(ConfigPath, Config.dump());
+		B::FBuildRequest Request;
+		Request.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FServices Services;
+		Services.Application = A::CreateApplicationServices();
+		B::FDiagnostic Error;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		const auto Replan = [&]()
+		{
+			CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan direct application");
+		};
+		Replan();
+		const auto DefaultIdentity = Plan->GetIdentity();
+		const auto DefaultInputs = J::parse(Plan->ToJson()).at("inputFiles").get<unsigned>();
+		Write(Root / ".git/ignored.vs", "unexpected input");
+		fs::create_directory(Root / ".vs");
+		const auto PreviousCwd = fs::current_path();
+		fs::current_path(Root);
+		const bool PlannedInProject = B::FBuilder::Plan(Request, Services, Plan, Error);
+		fs::current_path(PreviousCwd);
+		CheckBuild(PlannedInProject, Error, "plan without ambient scan identity");
+		Check(Plan->GetIdentity() == DefaultIdentity, "scanning changed when the working directory contains a matching leaf");
+		Request.SourceScanExcludedDirectories = {PathUtil::ToUtf8(Area)};
+		Replan();
+		const auto ExcludedIdentity = Plan->GetIdentity();
+		Check(J::parse(Plan->ToJson()).at("inputFiles") == DefaultInputs - 1,
+		    "scan exclusion skipped an explicit entry or kept the unused file");
+		B::FApplicationInspectionResult Inspection;
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspect additional extension");
+		Check(Inspection.Declarations.InputSnapshot && !Inspection.Declarations.InputSnapshot->bCacheable,
+		    "an imported physical file outside the source scan was reusable");
+
+		Request.AdditionalSourceExtensions = {"vsx", ".vsx"};
+		Replan();
+		Check(Plan->GetIdentity() != ExcludedIdentity, "extra extension is absent from plan identity");
+		const auto Identity = Plan->GetIdentity();
+		Request.AdditionalSourceExtensions = {".vsx"};
+		Replan();
+		Check(Plan->GetIdentity() == Identity, "equivalent scan options have different identities");
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspect direct application");
+		Check(Inspection.Route == B::EApplicationInspectionRoute::Declarations && Inspection.Build.Targets.empty() &&
+		    Inspection.Declarations.PreparedProgram && !fs::exists(Root / "dist"), "declaration inspection published an artifact");
+		const auto Snapshot = *Inspection.Declarations.InputSnapshot;
+		Check(Snapshot.Files.size() == 2 && Snapshot.bCacheable &&
+		    B::FBuilder::CanReuseApplicationInspection(*Plan, Inspection.PlanIdentity, Snapshot),
+		    "explicit entry and imported file did not produce reusable physical proof");
+		Check(fs::remove(Far) && !B::FBuilder::CanReuseApplicationInspection(*Plan, Inspection.PlanIdentity, Snapshot),
+		    "inspection reused an input that no longer exists");
+		Write(Far, "export int Dep(){return 21;}\n");
+		const auto ImportRoot = PathUtil::ToUtf8(Far.parent_path());
+		FCompileOptions Options;
+		Options.ImportPaths = {ImportRoot};
+		const auto Full = VeroScriptCompile::CompileFile(PathUtil::ToUtf8(Entry), Options);
+		Check(Full.bSuccess && Full.PreparedProgram, "full compile of declaration comparison source: " + Full.Error.Message);
+		const auto& Declarations = Inspection.Declarations.PreparedProgram->GetDeclarations();
+		const auto& OtherDeclarations = Full.PreparedProgram->GetDeclarations();
+		const auto IsAnswer = [](const auto& Decl)
+		{
+			return Decl.Name == "Answer";
+		};
+		const auto Answer = std::find_if(Declarations.begin(), Declarations.end(), IsAnswer);
+		const auto FullAnswer = std::find_if(OtherDeclarations.begin(), OtherDeclarations.end(), IsAnswer);
+		Check(Answer != Declarations.end() && Answer->Parameters.size() == 1 &&
+		    FullAnswer != OtherDeclarations.end() && FullAnswer->Parameters.size() == 1 &&
+		    Answer->CanonicalTypeName == FullAnswer->CanonicalTypeName &&
+		    Answer->Parameters.front().CanonicalTypeName == FullAnswer->Parameters.front().CanonicalTypeName &&
+		    Answer->Parameters.front().DefaultValueSource == "2" &&
+		    Answer->Parameters.front().DefaultValueSource == FullAnswer->Parameters.front().DefaultValueSource,
+		    "inspection and full compilation disagree on the declaration or default argument");
+		Check(std::any_of(Declarations.begin(), Declarations.end(), [](const auto& Decl)
+		{
+			return Decl.Name == "Pick" && Decl.TemplateParameters.size() == 1;
+		}), "inspection lost the generic declaration");
+
+		Request.SourceScanExcludedDirectories = {"../invalid"};
+		Check(!B::FBuilder::Plan(Request, Services, Plan, Error) && Error.Code == "source-scan-directory",
+		    "scan accepted an exclusion path");
+		Request.SourceScanExcludedDirectories = {PathUtil::ToUtf8(Area)};
+		Request.AdditionalSourceExtensions = {".multi.part"};
+		Check(!B::FBuilder::Plan(Request, Services, Plan, Error) && Error.Code == "source-scan-extension",
+		    "scan accepted a compound extension that cannot match");
+		Request.AdditionalSourceExtensions = {".vsx"};
+		Services.Compile.Defines = {"INSPECTION_CONFIGURATION=1"};
+		Replan();
+		Check(!B::FBuilder::CanReuseApplicationInspection(*Plan, Inspection.PlanIdentity, Snapshot),
+		    "checked declarations were reused under changed macros");
+		Services.Compile.Defines.clear();
+		Replan();
+
+		B::FBuildResult Result;
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "publish compiled application");
+		Run(Result, "application", 23);
+		const auto Output = PathUtil::FromUtf8(Result.Targets.front().Artifacts.front().Path);
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "reuse persisted input snapshot");
+		Check(Result.Targets.front().Cached && Result.Targets.front().InputSnapshot &&
+		    Result.Targets.front().InputSnapshot->AreInputsCurrent(), "unchanged build missed its physical input receipt");
+		Write(Near, "export int Dep(){return 30;}\n");
+		Replan();
+		Check(Plan->GetIdentity() == Identity && !B::FBuilder::CanReuseApplicationInspection(*Plan, Identity, Snapshot),
+		    "a new higher-priority candidate inside an excluded directory did not invalidate inspection");
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "rebuild after import shadowing");
+		Check(!Result.Targets.front().Cached && !Result.Targets.front().InputSnapshot->bCacheable,
+		    "receipt reused an older import or ignored the new file outside scanning");
+		Run(Result, "application", 32);
+		Check(fs::remove(Near), "could not remove the shadowing source");
+		Replan();
+
+		Services.Compile.SourceOverlays = {{PathUtil::ToUtf8(Entry), "int main(){return 11;}"}};
+		Replan();
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspect edited source overlay");
+		Check(Inspection.Declarations.InputSnapshot && !Inspection.Declarations.InputSnapshot->bCacheable,
+		    "unsaved source received persistent reuse eligibility");
+		Services.Compile.SourceOverlays.clear();
+		Write(Entry, "int main(){return missing_value;}\n");
+		Replan();
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspect declarations with invalid body");
+		Check(!B::FBuilder::Execute(*Plan, Result, Error) && Error.Code == "compile" && fs::exists(Output),
+		    "ordinary compilation skipped a body error or lost the published output");
+
+		Write(Entry, Source);
+		Config["targets"]["application"]["protection"]["signature"] =
+		    {{"algorithm", "ed25519"}, {"keyRef", "fixture"}, {"keyVersion", "1"}};
+		Write(ConfigPath, Config.dump());
+		Services.Protection = std::make_shared<A::FProtection>(nullptr, nullptr);
+		Replan();
+		Check(!B::FBuilder::InspectApplication(*Plan, Inspection, Error) &&
+		    Inspection.Route == B::EApplicationInspectionRoute::StandardBuild && !Inspection.Declarations.PreparedProgram,
+		    "a protected application bypassed the standard build path");
+		Services.Protection.reset();
+		Config["targets"]["application"].erase("protection");
+		Config["targets"]["all"] = {{"kind", "group"}, {"dependsOn", {"application"}}};
+		Config["defaultTargets"] = {"all"};
+		Write(ConfigPath, Config.dump());
+		Replan();
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspection fallback for multiple targets");
+		Check(Inspection.Route == B::EApplicationInspectionRoute::StandardBuild && !Inspection.Declarations.PreparedProgram,
+		    "unsupported graph was declared inspected without building it");
+		Run(Inspection.Build, "application", 23);
+	}
+
+	struct FInspectionGenerator final : ICompileProcessor
+	{
+		void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+		{
+			Output.AddDeclaration({Context.ModuleId, {}, {}, Context.Snapshot}, "struct Generated { int value=14; };");
+		}
+	};
+
+	void InspectionProcessing(const fs::path& Root)
+	{
+		const auto Entry = Root / "main.vs";
+		Write(Entry, "int main(){Generated item=Generated(); return item.value;}\n");
+		Write(Root / "veroscript-build.json", ApplicationConfig("main.vs").dump());
+		B::FBuildRequest Request;
+		Request.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FServices Services;
+		Services.Application = A::CreateApplicationServices();
+		auto Processors = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Generator;
+		Generator.ProcessorId = "test.inspection-generator";
+		Generator.Version = "1";
+		Generator.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Generator.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+		Generator.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Generator.Factory = []()
+		{
+			return std::make_unique<FInspectionGenerator>();
+		};
+		std::string Message;
+		Check(Processors->Register(std::move(Generator), Message), "register inspection processor: " + Message);
+		Processors->Freeze();
+		Services.Compile.CompileProcessing.Registry = Processors;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		B::FDiagnostic Error;
+		B::FApplicationInspectionResult Inspection;
+		CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan generated declarations");
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspection, Error), Error, "inspect generated declarations");
+		const auto& Declarations = Inspection.Declarations.PreparedProgram->GetDeclarations();
+		Check(std::any_of(Declarations.begin(), Declarations.end(), [](const auto& D)
+		{
+			return D.Name == "Generated" && D.bGenerated;
+		}), "inspection did not include the processor's generated type");
+		Check(!Inspection.Declarations.InputSnapshot->bCacheable, "dynamic processor unexpectedly received physical reuse");
+		B::FBuildResult Result;
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "build with generated declarations");
+		Run(Result, "application", 14);
+		const auto Path = PathUtil::FromUtf8(Result.Targets.front().Artifacts.front().Path);
+		const auto Published = Read(Path);
+		Services.Compile.CompileProcessing.PrepareSource = [&](std::string_view, std::string&)
+		{
+			Write(Entry, "int main(){return 9;}\n");
+			return std::vector<FSourceRange>{};
+		};
+		CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan before physical input mutation");
+		Check(!B::FBuilder::Execute(*Plan, Result, Error) && (Error.Code == "compile" || Error.Code == "plan-stale") &&
+		    Read(Path) == Published, "mid-compilation physical source change published a stale application");
+	}
+
+	void ModulePackageWriter(const fs::path& Root)
+	{
+		const auto Metadata = Root / "provider.txt";
+		Write(Metadata, "provider-1");
+		Write(Root / "main.vs", "int main(){return 27;}\n");
+		Write(Root / "veroscript-build.json", ApplicationConfig("main.vs").dump());
+		B::FBuildRequest Request;
+		Request.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FServices Services;
+		Services.Application = A::CreateApplicationServices();
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		B::FDiagnostic Error;
+		B::FBuildResult Result;
+		const auto Replan = [&]()
+		{
+			CheckBuild(B::FBuilder::Plan(Request, Services, Plan, Error), Error, "plan writer fixture");
+		};
+		Replan();
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "standard module writer");
+		Run(Result, "application", 27);
+		const auto Path = PathUtil::FromUtf8(Result.Targets.front().Artifacts.front().Path);
+		struct FWriterState
+		{
+			int Mode = 0, Calls = 0, Prepared = 0;
+			bool Cancel = false;
+			fs::path StagingRoot;
+		};
+		auto State = std::make_shared<FWriterState>();
+		const std::weak_ptr<FWriterState> Weak = State;
+		Services.Owners = {State};
+		Services.Identity = "test.module-writer/1";
+		Services.bModulePackageWriterDeterministic = true;
+		Request.CheckCancelled = [Weak]()
+		{
+			if (const auto Context = Weak.lock(); Context && Context->Cancel)
+			{
+				throw std::runtime_error("writer cancelled");
+			}
+		};
+		Services.WriteModulePackage = [Weak, Metadata, Path](const auto& Context, B::FDiagnostic& Diagnostic)
+		{
+			const auto State = Weak.lock();
+			Check(bool(State), "writer lost state after planning");
+			++State->Calls;
+			const auto StagedPath = PathUtil::FromUtf8(Context.OutputPath);
+			State->StagingRoot = StagedPath.parent_path();
+			Check(Context.Target == "application" && Path.parent_path() != StagedPath.parent_path(), "writer received a published path");
+			Context.CheckCancelled();
+			Context.TrackInput(PathUtil::ToUtf8(Metadata));
+			if (State->Mode >= 1 && State->Mode <= 3)
+			{
+				Write(StagedPath, "partially written");
+				if (State->Mode == 2)
+				{
+					throw std::runtime_error("writer exception");
+				}
+				if (State->Mode == 3)
+				{
+					State->Cancel = true;
+				}
+				Diagnostic = {"writer-fixture-failure", "partial module image", {}, {}};
+				return false;
+			}
+			auto Options = Context.Options;
+			const auto Text = Read(Metadata);
+			Options.HostMetadata["test.provider"] = {Text.begin(), Text.end()};
+			if (State->Mode == 4)
+			{
+				Options.PackageName = "wrong.application";
+			}
+			std::vector<std::uint8_t> Image;
+			Check(BuildPackage(Context.Module, Options, Image, Diagnostic.Message), "host writer could not make a Core image");
+			Write(StagedPath, std::string(Image.begin(), Image.end()));
+			return true;
+		};
+		Services.Application.PreparePackage = [Weak](const FPackageData& Package, std::string& Failure)
+		{
+			const auto State = Weak.lock();
+			Check(bool(State), "package provider lost state after planning");
+			++State->Prepared;
+			if (State->Mode == 5 || !Package.HostMetadata.count("test.provider"))
+			{
+				Failure = "provider declined the package";
+				return false;
+			}
+			return true;
+		};
+		Replan();
+		Services.Owners.clear();
+		State.reset();
+		Check(!Weak.expired(), "plan did not retain the writer and provider owner");
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "publish host-written package");
+		State = Weak.lock();
+		Check(State->Calls == 1 && State->Prepared == 1, "writer or provider did not validate the staged application");
+		Services.Owners = {State};
+		Run(Result, "application", 27);
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "reuse deterministic writer image");
+		Check(State->Calls == 1 && Result.Targets.front().Cached, "unchanged deterministic writer missed the build cache");
+		Write(Metadata, "provider-2");
+		CheckBuild(B::FBuilder::Execute(*Plan, Result, Error), Error, "rebuild when writer input changes");
+		Check(State->Calls == 2 && !Result.Targets.front().Cached, "writer's tracked input did not invalidate the build");
+		const auto Published = Read(Path);
+		A::FDiagnostic AppError;
+		const auto App = A::FApplication::Open(PathUtil::ToUtf8(Path), Services.Application, AppError);
+		A::FPreparedApplication Prepared;
+		Check(App && App->Prepare(Prepared, AppError), "could not load published provider image: " + AppError.Message);
+		const auto& HostMetadata = Prepared.Package->HostMetadata.at("test.provider");
+		Check(std::string(HostMetadata.begin(), HostMetadata.end()) == "provider-2", "provider metadata was not preserved");
+		Services.bModulePackageWriterDeterministic = false;
+		Replan();
+		for (const auto* Code : {"writer-fixture-failure", "module-package-writer", "module-package-writer",
+		         "module-package-identity", "application-package"})
+		{
+			++State->Mode;
+			const bool Succeeded = B::FBuilder::Execute(*Plan, Result, Error);
+			State->Cancel = false;
+			Check(!Succeeded && Error.Code == Code && Read(Path) == Published && !fs::exists(State->StagingRoot),
+			    "writer failure, exception, cancellation or provider rejection did not preserve publication: " + Error.Code);
+		}
+	}
 	void LauncherInputs(const fs::path& Root)
 	{
 		Write(Root / "main.vs", "int main() { return 0; }");
@@ -449,6 +844,10 @@ int main(int Count, char** Values)
 		ScriptSteps(Root / "script-steps");
 		SourceCompilation(Root / "source-options");
 		HostImportPaths(Root / "host-imports");
+		PublicationCancellation(Root / "publication-cancellation");
+		ApplicationInspection(Root / "application-inspection");
+		InspectionProcessing(Root / "inspection-processing");
+		ModulePackageWriter(Root / "module-writer");
 		LauncherInputs(Root / "launcher-inputs");
 		CrossTargetApplications(Root / "cross-target");
 		std::cout << "Build graph, references, source trees, cache and output ownership: passed\n";

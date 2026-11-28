@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。透過
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安裝 SDK。明確的根任務路徑避免誤選所有子專案
-測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.1.1.zip`。倉庫綜合 IDE 打包已登記
+測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.2.1.zip`。倉庫綜合 IDE 打包已登記
 GuiJetBrains；正式流程會建置基礎插件，並按各自版本聯合校驗兩個本機 ZIP。
 獨立開發建置仍可使用上述命令。
 
@@ -77,7 +77,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 ```
 
 測試涵蓋詞法器重啟/不完整輸入、目錄繼承與樣式限制、可遷移路徑、影格數與入口驗證、CLI
-選項順序與參數分隔、資源/覆寫檢查、持久化、註冊和六語言資源。SDK 夾具不能取代 Rider
+選項順序與參數分隔、資源/覆寫檢查、持久化、註冊和各登記語言的資源。SDK 夾具不能取代 Rider
 實機驗收。需用 GUI Runtime 實測 ML、VS、產物的 Check/Compile/Preview、遷移、提供者、
 空白及非 ASCII 路徑、停止/取消和診斷導覽；每個目標系統分別驗證。檢查內嵌著色、補全首項、
 引號/標籤、`src` 導覽，以及兩插件同時安裝時普通 `.vs` 的行為。
@@ -90,7 +90,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 Rider 互動介面、真實視窗的 Preview/Stop、遷移、其他作業系統和真實宿主整合仍需單獨驗收。
 上述結果僅涵蓋已測試環境，不代表這些剩餘情境已經通過。
 
-六語言介面、User 和 Developer 文件應同步維護；模組清單已註冊到共享文件目錄。
+各登記語言的介面、User 和 Developer 文件應同步維護；模組清單已註冊到共享文件目錄。
 修改文件後應執行文件出版校驗。
 
 [使用者指南](../../User/zh-TW/index.md) ·

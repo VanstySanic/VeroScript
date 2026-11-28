@@ -7,7 +7,17 @@ include(CMakePackageConfigHelpers)
 
 # Each module owns its dependency contract; this helper only installs the SDK.
 function(vs_install_foundation_sdk module)
+	include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/VeroScriptNativeVersion.cmake")
 	set(_vs_package VeroScript${module})
+	vs_read_product_version("${module}" _vs_package_version)
+	foreach(_vs_dependency IN LISTS ARGN)
+		vs_read_product_version("${_vs_dependency}" _vs_dependency_${_vs_dependency}_version)
+	endforeach()
+	if(TARGET ${_vs_package}Bindings)
+		vs_select_source_core(VS_VEROSCRIPT_NATIVE_VERSION _vs_foundation_core)
+	else()
+		vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+	endif()
 	foreach(_vs_component ${module} ${module}Bindings)
 		if(TARGET VeroScript${_vs_component})
 			install(EXPORT VeroScriptVisual${_vs_component}Targets NAMESPACE VeroScript::
@@ -19,7 +29,7 @@ function(vs_install_foundation_sdk module)
 		"${CMAKE_CURRENT_BINARY_DIR}/${_vs_package}Config.cmake"
 		INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_vs_package}")
 	write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/${_vs_package}ConfigVersion.cmake"
-		VERSION 0.1.1 COMPATIBILITY ExactVersion)
+		VERSION "${_vs_package_version}" COMPATIBILITY ExactVersion)
 	install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${_vs_package}Config.cmake"
 		"${CMAKE_CURRENT_BINARY_DIR}/${_vs_package}ConfigVersion.cmake"
 		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${_vs_package}" COMPONENT ${_vs_package})
@@ -71,7 +81,8 @@ function(vs_write_foundation_release)
 		file(TO_CMAKE_PATH "${_vs_test_vm}" _vs_test_vm)
 		string(APPEND _vs_build_info "\"TestVmBackend\": \"${_vs_test_vm}\",\n")
 	endif()
-	string(APPEND _vs_build_info "\"version\": \"0.1.1\"\n}\n")
+	string(REGEX REPLACE ",\n$" "\n" _vs_build_info "${_vs_build_info}")
+	string(APPEND _vs_build_info "}\n")
 	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/veroscript-foundation-$<CONFIG>.json" CONTENT "${_vs_build_info}")
 endfunction()
 

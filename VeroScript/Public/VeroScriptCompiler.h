@@ -49,6 +49,8 @@ namespace VeroScript
 	public:
 		std::unique_ptr<FBytecodeModule> CompilePrepared(const class FPreparedProgram&,
 		    const std::vector<FNativeFunction>* = nullptr, const IHostBindingCatalog* = nullptr);
+		bool InspectPrepared(const FPreparedProgram&, const std::vector<FNativeFunction>* = nullptr,
+		    const IHostBindingCatalog* = nullptr);
 		std::unique_ptr<FBytecodeModule> Compile(const FProgram& Program,
 		    const std::vector<FNativeFunction>* Natives = nullptr,
 		    const IHostBindingCatalog* Bindings = nullptr);
@@ -70,6 +72,10 @@ namespace VeroScript
 		}
 		// Collect independent unit failures (functions/methods) up to MaxErrors.
 		void SetCollectMultipleErrors(bool bEnabled, std::size_t MaxErrors = 32);
+		void SetEmitCoroutineBytecode(bool Enabled)
+		{
+			bEmitCoroutineBytecode = Enabled;
+		}
 		// Canonical declaration types, including aliases and using directives.
 		// Standalone emitters must reject runtime-only types even in unused signatures.
 		void SetCollectRuntimeMemoryTypes(bool bEnabled)
@@ -89,6 +95,14 @@ namespace VeroScript
 		}
 
 	private:
+		bool bInspectDeclarations = false;
+		bool bEmitCoroutineBytecode = false;
+		bool bEmittedCoroutineBytecode = false;
+		class FEmitter;
+		bool ResolveAwaitType(const FCallExpr&, std::string& ResultType) const;
+		bool CompileSuspension(const FCallExpr&, FEmitter&, bool bYield);
+		bool ValidateCoroutineCalls();
+		bool IsNonSuspendingCallable(const FBytecodeFunction&) const;
 		struct FSourceMethodContext
 		{
 			const FMethodDecl* Method = nullptr;
@@ -300,6 +314,9 @@ namespace VeroScript
 
 		static const std::vector<std::size_t>& FindDeclarationCandidates(
 		    const FDeclarationIndex& Index, const std::string& Linkage);
+		static const std::vector<std::size_t>& FindDeclarationCandidates(
+		    const FDeclarationIndex& Index, const std::vector<std::string>& Names,
+		    std::vector<std::size_t>& Merged, const FDeclarationIndex* Aliases = nullptr);
 		std::uint16_t FindRegisteredTypeIndex(const std::string& TypeName) const;
 		std::uint16_t FindOrAddType(const std::string& TypeName);
 		void PopulateSourceTypeScope(const FTypeDeclarationScope& Declaration,
@@ -383,6 +400,8 @@ namespace VeroScript
 		FDeclarationIndex SourceClassIndices;
 		FDeclarationIndex SourceInterfaceIndices;
 		FDeclarationIndex SourceStructNames, SourceClassNames, SourceInterfaceNames, SourceEnumNames;
+		FDeclarationIndex SourceFunctionNames, SourceOperatorAliases, NativeFunctionNames;
+		bool bHasNativePropertyGetters = false;
 		// Positions are rebuilt for each immutable input program alongside the
 		// existing source-name indices. Runtime metadata queries keep all filters.
 		FDeclarationIndex SourceTypeScopeIndices[3];
@@ -739,10 +758,6 @@ namespace VeroScript
 		    const struct FFunctionDecl& Function,
 		    const std::vector<std::string>& GenericConcreteTypes) const;
 
-		static bool FreeFunctionNameMatches(
-		    const std::string& RequestedName,
-		    const std::string& DeclName);
-
 		std::string MakeFreeFunctionLinkageName(const struct FFunctionDecl& Function) const;
 
 		bool IsClassOrStructType(const std::string& TypeName) const;
@@ -766,7 +781,8 @@ namespace VeroScript
 		    const std::vector<std::string>& Left, const std::vector<std::string>& Right) const;
 		std::string EncodeOperatorArgType(const FExpr& Argument) const;
 		bool CompileOperatorArgument(FEmitter& Emitter, const FExpr& Argument,
-		    const std::string& ParamType, const FSourceLocation& Location);
+		    const std::string& ParamType, const FSourceLocation& Location, bool bNativeBaseView = false);
+		bool CanBorrowNativeStructBase(const std::string& SourceType, const std::string& BaseType) const;
 		bool ResolveScriptOperator(const std::string& Name, const FExpr& Receiver,
 		    const std::vector<const FExpr*>& Arguments, FResolvedScriptOperator& Out,
 		    bool& OutAmbiguous) const;
@@ -855,6 +871,8 @@ namespace VeroScript
 		    bool* OutIsMutable = nullptr) const;
 
 		bool IsConstAssignTarget(const struct FExpr& Target) const;
+		std::optional<bool> CompileComputedPropertyMutation(FEmitter&, const FExpr&, bool bMethodCall);
+		bool CompilePropertyReceiver(FEmitter&, const FExpr&, const FNativeFunction* Setter);
 
 		bool IsKnownContainerMutator(const std::string& MethodName) const;
 
@@ -1728,7 +1746,8 @@ namespace VeroScript
 		    const std::string& MemberName,
 		    std::int64_t& OutValue,
 		    std::string& OutDisplayName,
-		    std::string* OutScopedEnumTypeName = nullptr) const;
+		    std::string* OutScopedEnumTypeName = nullptr,
+		    std::string* OutUnderlyingTypeName = nullptr) const;
 
 		bool IsTypeNameWithoutValueBinding(const std::string& Name) const;
 

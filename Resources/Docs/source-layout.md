@@ -4,9 +4,15 @@ Source-tree developer reference. Use the localized User guides below for consume
 
 [Integrated documentation / 集成文档](README.md)
 
+<!-- locale-navigation -->
+
 > **Integrated overview / 综合总览:** [English](Overview/en-US/index.md) · [Français](Overview/fr-FR/index.md) · [日本語](Overview/ja-JP/index.md) · [한국어](Overview/ko-KR/index.md) · [简体中文](Overview/zh-CN/index.md) · [繁體中文](Overview/zh-TW/index.md)
 
+<!-- locale-navigation -->
+
 > **User documentation:** [English](User/en-US/index.md) · [Français](User/fr-FR/index.md) · [日本語](User/ja-JP/index.md) · [한국어](User/ko-KR/index.md) · [简体中文](User/zh-CN/index.md) · [繁體中文](User/zh-TW/index.md)
+
+<!-- locale-navigation -->
 
 > **Developer documentation:** [English](Developer/en-US/index.md) · [Français](Developer/fr-FR/index.md) · [日本語](Developer/ja-JP/index.md) · [한국어](Developer/ko-KR/index.md) · [简体中文](Developer/zh-CN/index.md) · [繁體中文](Developer/zh-TW/index.md)
 
@@ -147,11 +153,14 @@ implementation headers or reproduce compiler/runtime behavior.
 | `Modules/Execution/VeroScriptAsmJit/` | Optional concrete JIT backend, explicitly injected into Core. |
 | `Modules/Execution/VeroScriptAsmJit/ThirdParty/asmjit/` | Pinned, offline dependency owned by the backend module. |
 | `<module>/README.md` | Source-module purpose, relationships and links to its guide originals. |
-| `<module>/Resources/Docs/README.md` | Six-language User/Developer selector and collection publication entry. |
+| `<module>/Resources/Docs/README.md` | Localized User/Developer selector and collection publication entry. |
 | `<module>/Resources/Docs/User/<locale>/` | Canonical language, SDK and tool user documentation. |
 | `<module>/Resources/Docs/User/<locale>/Reference/` | Detailed module reference pages, published through the module's User manifest. |
 | `<module>/Resources/Docs/Developer/<locale>/` | Module architecture, maintenance, tests and release contracts. |
+| [`Resources/Docs/Releases/<locale>/`](Releases/en-US/index.md) | Release index, Core-versioned cross-product guides and notes for products assembled from multiple modules, such as Runtime. |
+| `<module>/Resources/Docs/Releases/<locale>/` | Product-specific originals named for the owning product's release version. All, User and Resources publish them under `Releases/<locale>/<module>/`, using the module identifier from its documentation manifest. |
 | `Resources/Docs/` | Authored shared User/Developer entry guides, Overview, Standards and Tutorials. |
+| `README.md` and `Resources/Docs/Repository/` | English repository homepage and translations. Link validation covers the registered source entrypoints. |
 | Repository `.tmp/docs-collection-*/` | Temporary complete collection assembled and validated during publication, then removed. |
 | `Resources/Assets/` | Shared product icons and platform file-association templates. |
 | [`Resources/Docs/Standards/`](Standards/README.md) | Canonical general and language coding standards for repository-owned source code. |
@@ -259,7 +268,7 @@ Source examples have their own local entries:
 
 [Documentation sources](README.md) link directly to the maintained originals. Shared reading paths, cross-module maintenance, Tutorials and Standards belong to `Resources/Docs`; module-specific User contracts and Developer implementation notes belong to the owning module's `Resources/Docs`.
 
-The [documentation maintenance guide](Developer/en-US/index.md) owns the six-language rules, manifests, link boundaries, validation commands and All/User publication procedure. Publication validates a temporary collection assembled from current originals and removes it afterwards. Source Docs directories contain no persistent generated collection. Full Resources releases carry the User view, including Tutorials, at `Resources/Docs`.
+The [documentation maintenance guide](Developer/en-US/index.md) owns the localized rules, manifests, link boundaries, validation commands and All/User publication procedure. Publication validates a temporary collection assembled from current originals and removes it afterwards. Source Docs directories contain no persistent generated collection. Full Resources releases carry the User view, including Tutorials, at `Resources/Docs`.
 
 ## Application artifacts and build graph
 

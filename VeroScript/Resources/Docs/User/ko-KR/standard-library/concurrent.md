@@ -151,6 +151,14 @@ int main()
 
 소유 Core VM이 끝나면 소유 워커의 Core 채널 대기를 중단한 뒤 워커 종료를 기다립니다. 직접 인수로 전달된 채널을 닫는 기존 동작은 유지되며 이 알림 자체는 다른 채널을 닫지 않습니다. 명시적 취소는 계속 협력 방식이며 분리된 워커는 독립적이고 차단되는 호스트 콜백은 호스트의 협력이 필요합니다.
 
+<a id="host-driven-coroutines"></a>
+
+## 호스트가 구동하는 코루틴 일시 중단
+
+코루틴을 활성화한 C++ Session에서 `yield;`는 값 없이, `yield expression;`은 계산한 값을 반환하고 호출을 일시 중단합니다. `await taskExpression`은 `concurrent.vs`의 `task<T>`를 한 번만 평가합니다. 작업이 끝나지 않았으면 호스트에 제어를 반환하고, 재개 후 결과를 얻습니다. 일반 `task.await()`는 동기적으로 대기합니다. 실행을 재개할 수 있는 호스트가 필요합니다. 전역, 필드 및 지역 정적 변수의 초기화 식, 생성자, 소멸자, `finally` 블록, `constexpr` 함수에서는 실행을 중단할 수 없습니다.
+
+[C++ Session 설정](../../../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/embedding.md#host-driven-coroutines)
+
 <!-- docs-navigation -->
 
 ---

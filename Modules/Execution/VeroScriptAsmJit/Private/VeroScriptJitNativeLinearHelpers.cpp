@@ -154,12 +154,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::int32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::int32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -176,7 +178,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			if (!Vm->JitInvokeFunctionI32Fast(
 					FunctionIndex,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bDirectHandled))
 			{
@@ -192,7 +194,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 				Vm->JitReportRuntimeError("JIT native call: bad arg pack");
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
-			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -256,12 +258,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::uint32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -278,7 +282,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			if (!Vm->JitInvokeFunctionU32Fast(
 					FunctionIndex,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bDirectHandled))
 			{
@@ -293,7 +297,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			{
 				Values[I] = Args[I];
 			}
-			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -337,12 +341,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		double* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		double* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -359,7 +365,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			if (!Vm->JitInvokeFunctionF64Fast(
 					FunctionIndex,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bDirectHandled))
 			{
@@ -374,7 +380,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			{
 				Values[I] = Args[I];
 			}
-			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -524,12 +530,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::int32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::int32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -553,7 +561,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 					FunctionIndex,
 					ThisObject,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bFastHandled))
 			{
@@ -574,7 +582,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitInvokeBoundMethod(
-					FunctionIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					FunctionIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -600,12 +608,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::uint32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -629,7 +639,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 					FunctionIndex,
 					ThisObject,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bFastHandled))
 			{
@@ -652,7 +662,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitInvokeBoundMethod(
-					FunctionIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					FunctionIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -696,12 +706,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		double* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		double* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size() || (ArgCount > 0 && !Args))
 			{
@@ -725,7 +737,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 					FunctionIndex,
 					ThisObject,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bFastHandled))
 			{
@@ -748,7 +760,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitInvokeBoundMethod(
-					FunctionIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					FunctionIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -792,12 +804,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t NameIndex,
 		std::int32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::int32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || NameIndex >= Module->StringPool.size() || (ArgCount > 0 && !Args))
 			{
@@ -831,7 +845,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitCallMethod(
-					NameIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					NameIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -857,12 +871,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t NameIndex,
 		std::uint32_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint32_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || NameIndex >= Module->StringPool.size() || (ArgCount > 0 && !Args))
 			{
@@ -895,7 +911,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitCallMethod(
-					NameIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					NameIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -939,12 +955,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t NameIndex,
 		double* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		double* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || NameIndex >= Module->StringPool.size() || (ArgCount > 0 && !Args))
 			{
@@ -977,7 +995,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitCallMethod(
-					NameIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					NameIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -2085,15 +2103,16 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::uint64_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint64_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size()
-				|| ArgCount > std::numeric_limits<std::uint8_t>::max()
 				|| (ArgCount > 0 && !Args))
 			{
 				Vm->JitReportRuntimeError("JIT mixed call: invalid target");
@@ -2103,7 +2122,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			if (!Vm->JitInvokeFunctionMixedFast(
 					FunctionIndex,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bFastHandled))
 			{
@@ -2134,7 +2153,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 					return JitStatus(EJitRuntimeStatus::GenericFailure);
 				}
 			}
-			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+			if (!Vm->JitInvokeCall(FunctionIndex, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -2178,15 +2197,16 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t FunctionIndex,
 		std::uint64_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint64_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || FunctionIndex >= Module->Functions.size()
-				|| ArgCount > std::numeric_limits<std::uint8_t>::max()
 				|| (ArgCount > 0 && !Args))
 			{
 				Vm->JitReportRuntimeError("JIT mixed bound-from-this: invalid target");
@@ -2203,7 +2223,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 					FunctionIndex,
 					ThisObject,
 					Args,
-					static_cast<std::uint8_t>(ArgCount),
+					ArgCount,
 					OutResult,
 					bFastHandled))
 			{
@@ -2237,7 +2257,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitInvokeBoundMethod(
-					FunctionIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					FunctionIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}
@@ -2281,12 +2301,14 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* const VmContext,
 		const std::uint16_t NameIndex,
 		std::uint64_t* const Args,
-		const std::uint32_t ArgCount,
+		const std::uint32_t PackedCallSite,
 		std::uint64_t* const OutResult)
 	{
 		try
 		{
 			auto* const Vm = static_cast<FExecutionContext*>(VmContext);
+			const FNativeCallSiteScope Site(*Vm, PackedCallSite >> 8u);
+			const auto ArgCount = static_cast<std::uint8_t>(PackedCallSite);
 			const FBytecodeModule* const Module = Vm->DebugGetModule();
 			if (!Module || NameIndex >= Module->StringPool.size() || (ArgCount > 0 && !Args))
 			{
@@ -2350,7 +2372,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 			}
 			const FValue ThisValue = ThisObject;
 			if (!Vm->JitCallMethod(
-					NameIndex, ThisValue, Values.Data(), static_cast<std::uint8_t>(ArgCount)))
+					NameIndex, ThisValue, Values.Data(), ArgCount))
 			{
 				return JitStatus(EJitRuntimeStatus::GenericFailure);
 			}

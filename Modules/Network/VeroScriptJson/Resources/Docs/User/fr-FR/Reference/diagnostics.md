@@ -1,6 +1,6 @@
 # Diagnostics et localisation
 
-Pilotez le programme avec FError::Code/Id() et error.message_id(), jamais avec le texte brut. Resources/Localization/<locale>/json.json fournit six langues. Catégories, chemins présentés et erreurs de liaison sont traduits ; détails du moteur et du convertisseur utilisateur conservés.
+Pilotez le programme avec FError::Code/Id() et error.message_id(), jamais avec le texte brut. Resources/Localization/<locale>/json.json fournit des diagnostics localisés. Catégories, chemins présentés et erreurs de liaison sont traduits ; détails du moteur et du convertisseur utilisateur conservés.
 
 FScriptError.MessageId/MessageArgs se rendent via le service de diagnostic hôte. Erreur JSON : deux arguments, détail brut et JSON Pointer d’instance (vide à la racine). json.mapping.declaration : un détail. Catalogue/langue absent : anglais de référence, sans changer catégorie/chemin. Une allocation de présentation échouée garde l’erreur initiale.
 

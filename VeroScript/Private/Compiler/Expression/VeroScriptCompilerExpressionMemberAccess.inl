@@ -107,94 +107,33 @@
 				std::int64_t EnumValue = 0;
 				std::string DisplayName;
 				std::string ScopedEnumType;
+				std::string UnderlyingType;
 				if (TryResolveEnumQualifiedConstant(
 				        *MemberAccess.Object,
 				        MemberAccess.Member,
 				        EnumValue,
 				        DisplayName,
-				        &ScopedEnumType))
+				        &ScopedEnumType, &UnderlyingType))
 				{
-					FBytecodeConstant Constant;
-					std::string UnderlyingType = "int";
-					if (ScopedEnumType.empty() && MemberAccess.Object->Kind == EExprKind::Identifier && ActiveProgram)
+					if (ScopedEnumType.empty())
 					{
-						const std::string& EnumName =
-						    static_cast<const FIdentifierExpr&>(
-						        *MemberAccess.Object)
-						        .Name;
-						for (const FEnumDecl& EnumDecl : ActiveProgram->Enums)
+						FTemplateConstant Constant;
+						if (!TryGetTemplateValueType(UnderlyingType, Constant.Type))
 						{
-							if (EnumDecl.Name == EnumName)
-							{
-								UnderlyingType = EnumDecl.UnderlyingTypeName;
-								break;
-							}
+							ReportError("invalid enum constant underlying type", Expression.Location);
+							return false;
 						}
+						Constant.Bits = static_cast<std::uint64_t>(EnumValue);
+						if (Constant.Type.Width < 64)
+						{
+							Constant.Bits &= (std::uint64_t{1} << Constant.Type.Width) - 1;
+						}
+						return CompileExpression(*MakeConstantExpression(Constant, Expression.Location));
 					}
-					if (!ScopedEnumType.empty())
-					{
-						Constant.Kind = EConstantKind::Enum;
-					}
-					else if (UnderlyingType == "char")
-					{
-						Constant.Kind = EConstantKind::I8;
-					}
-					else if (UnderlyingType == "unsigned char")
-					{
-						Constant.Kind = EConstantKind::U8;
-					}
-					else if (UnderlyingType == "short")
-					{
-						Constant.Kind = EConstantKind::I16;
-					}
-					else if (UnderlyingType == "unsigned short")
-					{
-						Constant.Kind = EConstantKind::U16;
-					}
-					else if (UnderlyingType == "unsigned int")
-					{
-						Constant.Kind = EConstantKind::U32;
-					}
-					else if (UnderlyingType == "long" || UnderlyingType == "int64")
-					{
-						Constant.Kind = EConstantKind::I64;
-					}
-					else
-					{
-						Constant.Kind = EConstantKind::I32;
-					}
-					if (Constant.Kind == EConstantKind::I8)
-					{
-						Constant.I8 = static_cast<std::int8_t>(EnumValue);
-					}
-					else if (Constant.Kind == EConstantKind::U8)
-					{
-						Constant.U8 = static_cast<std::uint8_t>(EnumValue);
-					}
-					else if (Constant.Kind == EConstantKind::I16)
-					{
-						Constant.I16 = static_cast<std::int16_t>(EnumValue);
-					}
-					else if (Constant.Kind == EConstantKind::U16)
-					{
-						Constant.U16 = static_cast<std::uint16_t>(EnumValue);
-					}
-					else if (Constant.Kind == EConstantKind::I32)
-					{
-						Constant.I32 = static_cast<std::int32_t>(EnumValue);
-					}
-					else if (Constant.Kind == EConstantKind::U32)
-					{
-						Constant.U32 = static_cast<std::uint32_t>(EnumValue);
-					}
-					else
-					{
-						Constant.I64 = EnumValue;
-					}
-					if (!ScopedEnumType.empty())
-					{
-						Constant.StringIndex = AddString(Runtime::EnumValueTypeName(*Module, ScopedEnumType));
-					}
+					FBytecodeConstant Constant;
+					Constant.Kind = EConstantKind::Enum;
+					Constant.I64 = EnumValue;
+					Constant.StringIndex = AddString(Runtime::EnumValueTypeName(*Module, ScopedEnumType));
 					Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Constant));
 					return true;
 				}

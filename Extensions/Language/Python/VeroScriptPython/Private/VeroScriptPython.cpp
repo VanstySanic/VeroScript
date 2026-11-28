@@ -93,6 +93,50 @@ namespace
 	struct FPyValue
 	{
 		PyObject_HEAD vs_interop_value* Handle = nullptr;
+		// Updated under the GIL even when the native operation releases it.
+		Py_ssize_t ActiveUses = 0;
+	};
+
+	enum class EValueAccess
+	{
+		Borrow,
+		Mutate,
+	};
+
+	struct FScopedValueUse
+	{
+		explicit FScopedValueUse(FPyValue* InValue,
+		    const EValueAccess Access = EValueAccess::Borrow)
+		{
+			const bool bMutating = Access == EValueAccess::Mutate;
+			if (InValue->ActiveUses < 0 || (bMutating && InValue->ActiveUses != 0))
+			{
+				PyErr_SetString(GError, "cannot use a Value while it is being modified or modify it during a native operation");
+				return;
+			}
+			Value = InValue;
+			Value->ActiveUses = bMutating ? -1 : Value->ActiveUses + 1;
+		}
+
+		FScopedValueUse(FScopedValueUse&& Other) noexcept
+		    : Value(std::exchange(Other.Value, nullptr))
+		{
+		}
+
+		~FScopedValueUse()
+		{
+			if (Value != nullptr)
+			{
+				Value->ActiveUses = Value->ActiveUses < 0 ? 0 : Value->ActiveUses - 1;
+			}
+		}
+
+		explicit operator bool() const
+		{
+			return Value != nullptr;
+		}
+
+		FPyValue* Value = nullptr;
 	};
 
 	struct FPyPackage
@@ -163,7 +207,18 @@ namespace
 
 	PyObject* CheckedMappingItems(PyObject* Mapping)
 	{
-		FPyOwnedRef Items(PyMapping_Items(Mapping));
+		if (PyDict_CheckExact(Mapping))
+		{
+			return PyDict_Items(Mapping);
+		}
+		FPyOwnedRef Source(PyMapping_Items(Mapping));
+		if (Source.Get() == nullptr)
+		{
+			return nullptr;
+		}
+		// A custom mapping can return its own list. Keep a private snapshot
+		// across conversions that can call back into Python.
+		FPyOwnedRef Items(PyList_GetSlice(Source.Get(), 0, PyList_GET_SIZE(Source.Get())));
 		if (Items.Get() == nullptr)
 		{
 			return nullptr;
@@ -1665,6 +1720,11 @@ namespace
 	int ValueInit(FPyValue* Self, PyObject* Args, PyObject* Keywords)
 	try
 	{
+		const FScopedValueUse Write(Self, EValueAccess::Mutate);
+		if (!Write)
+		{
+			return -1;
+		}
 		PyObject* Object = nullptr;
 		const char* Kind = nullptr;
 		const char* TypeName = nullptr;
@@ -1736,6 +1796,11 @@ namespace
 
 	int ValueSetValue(FPyValue* Self, PyObject* Object, void*)
 	{
+		const FScopedValueUse Write(Self, EValueAccess::Mutate);
+		if (!Write)
+		{
+			return -1;
+		}
 		if (Object == nullptr)
 		{
 			PyErr_SetString(PyExc_TypeError, "VeroScript Value.value cannot be deleted");
@@ -1827,6 +1892,8 @@ namespace
 		std::vector<vs_interop_value*> Handles;
 		std::vector<vs_interop_value*> Owned;
 		FPyOwnedRef RetainedElements;
+		// Keep the native slots stable if a host protocol callback re-enters Python.
+		std::vector<FScopedValueUse> ActiveValues;
 	};
 
 	void RememberOwnedValue(std::vector<vs_interop_value*>& Owned,
@@ -1843,13 +1910,24 @@ namespace
 		}
 	}
 
+	bool RememberBorrowedValue(std::vector<FScopedValueUse>& ActiveValues,
+	    std::vector<vs_interop_value*>& Handles, FPyValue* Value)
+	{
+		if (!ActiveValues.emplace_back(Value))
+		{
+			return false;
+		}
+		Handles.push_back(Value->Handle);
+		return true;
+	}
+
 	bool AppendTypedValue(FTemporaryValues& Values, PyObject* Object,
 	    const std::string_view DeclaredType)
 	{
 		if (PyObject_TypeCheck(Object, &GValueType))
 		{
-			Values.Handles.push_back(reinterpret_cast<FPyValue*>(Object)->Handle);
-			return true;
+			return RememberBorrowedValue(Values.ActiveValues, Values.Handles,
+			    reinterpret_cast<FPyValue*>(Object));
 		}
 		const char* Kind = ScriptScalarValueKindName(DeclaredType);
 		if (Kind == nullptr)
@@ -2439,6 +2517,11 @@ namespace
 	try
 	{
 		bFound = false;
+		const FScopedValueUse ActiveMap(Self);
+		if (!ActiveMap)
+		{
+			return nullptr;
+		}
 		const vs_interop_value_kind Kind = vs_interop_value_get_kind(Self->Handle);
 		if (Kind != VS_INTEROP_VALUE_MAP && Kind != VS_INTEROP_VALUE_ORDERED_MAP)
 		{
@@ -2523,6 +2606,11 @@ namespace
 		}
 		if (Kind == VS_INTEROP_VALUE_SET)
 		{
+			const FScopedValueUse ActiveSet(Self);
+			if (!ActiveSet)
+			{
+				return -1;
+			}
 			std::vector<std::string> TypeArguments;
 			if (!ReadContainerTypeArguments(Self->Handle, TypeArguments) || TypeArguments.size() != 1)
 			{
@@ -2799,6 +2887,11 @@ namespace
 			PyErr_SetString(GTypeMismatchError, "Value.send requires a channel value");
 			return nullptr;
 		}
+		const FScopedValueUse ActiveChannel(Self);
+		if (!ActiveChannel)
+		{
+			return nullptr;
+		}
 		std::vector<std::string> TypeArguments;
 		if (!ReadContainerTypeArguments(Self->Handle, TypeArguments) || TypeArguments.size() != 1)
 		{
@@ -2839,6 +2932,11 @@ namespace
 		if (vs_interop_value_get_kind(Self->Handle) != VS_INTEROP_VALUE_CHANNEL)
 		{
 			PyErr_SetString(GTypeMismatchError, "Value.try_send requires a channel value");
+			return nullptr;
+		}
+		const FScopedValueUse ActiveChannel(Self);
+		if (!ActiveChannel)
+		{
 			return nullptr;
 		}
 		std::vector<std::string> TypeArguments;
@@ -2887,6 +2985,11 @@ namespace
 			PyErr_SetString(GTypeMismatchError, "Value.send_for requires a channel value");
 			return nullptr;
 		}
+		const FScopedValueUse ActiveChannel(Self);
+		if (!ActiveChannel)
+		{
+			return nullptr;
+		}
 		std::vector<std::string> TypeArguments;
 		if (!ReadContainerTypeArguments(Self->Handle, TypeArguments) || TypeArguments.size() != 1)
 		{
@@ -2928,6 +3031,11 @@ namespace
 			PyErr_SetString(GTypeMismatchError, "Value.receive requires a channel value");
 			return nullptr;
 		}
+		const FScopedValueUse ActiveChannel(Self);
+		if (!ActiveChannel)
+		{
+			return nullptr;
+		}
 		vs_interop_value* Output = nullptr;
 		vs_interop_status Status = vs_interop_value_create(&Output);
 		if (Status != VS_INTEROP_STATUS_OK)
@@ -2954,6 +3062,11 @@ namespace
 		if (vs_interop_value_get_kind(Self->Handle) != VS_INTEROP_VALUE_CHANNEL)
 		{
 			PyErr_SetString(GTypeMismatchError, "channel receive requires a channel value");
+			return nullptr;
+		}
+		const FScopedValueUse ActiveChannel(Self);
+		if (!ActiveChannel)
+		{
 			return nullptr;
 		}
 		vs_interop_value* Output = nullptr;
@@ -5058,6 +5171,7 @@ namespace
 
 		std::vector<vs_interop_value*> Values;
 		std::vector<vs_interop_value*> Owned;
+		std::vector<FScopedValueUse> ActiveValues;
 	};
 
 	bool BuildArguments(PyObject* Tuple, const Py_ssize_t First, FArguments& Out)
@@ -5072,7 +5186,11 @@ namespace
 				PyObject* Object = PyTuple_GET_ITEM(Tuple, Index);
 				if (PyObject_TypeCheck(Object, &GValueType))
 				{
-					Out.Values.push_back(reinterpret_cast<FPyValue*>(Object)->Handle);
+					if (!RememberBorrowedValue(Out.ActiveValues, Out.Values,
+					        reinterpret_cast<FPyValue*>(Object)))
+					{
+						return false;
+					}
 					continue;
 				}
 				vs_interop_value* Value = nullptr;
@@ -5378,6 +5496,11 @@ namespace
 		{
 			return nullptr;
 		}
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		FArguments Arguments;
 		if (!BuildArguments(Args, 2, Arguments))
 		{
@@ -5422,6 +5545,11 @@ namespace
 		{
 			return nullptr;
 		}
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		vs_interop_value* Output = nullptr;
 		vs_interop_status Status = vs_interop_value_create(&Output);
 		if (Status != VS_INTEROP_STATUS_OK)
@@ -5457,6 +5585,12 @@ namespace
 		{
 			return nullptr;
 		}
+		auto* Instance = reinterpret_cast<FPyValue*>(InstanceObject);
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		FArguments Values;
 		PyObject* Single = PyTuple_Pack(1, ValueObject);
 		if (Single == nullptr)
@@ -5475,7 +5609,7 @@ namespace
 		vs_interop_status Status = VS_INTEROP_STATUS_INTERNAL_ERROR;
 		Py_BEGIN_ALLOW_THREADS
 		    Status = vs_interop_session_set_field(Self->Handle,
-		        reinterpret_cast<FPyValue*>(InstanceObject)->Handle, View(Name, NameSize),
+		        Instance->Handle, View(Name, NameSize),
 		        Values.Values[0], &Result);
 		Py_END_ALLOW_THREADS return FinishRunOperation(Self, Status, Result, "set field");
 	}
@@ -8070,6 +8204,12 @@ namespace
 		{
 			return nullptr;
 		}
+		auto* Instance = reinterpret_cast<FPyValue*>(Object);
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		const FCallbackActivity Activity(Self->Callbacks);
 		const FCallbackErrorScope ErrorScope(Self);
 		vs_interop_buffer* Buffer = nullptr;
@@ -8077,7 +8217,7 @@ namespace
 		vs_interop_status Status = VS_INTEROP_STATUS_INTERNAL_ERROR;
 		Py_BEGIN_ALLOW_THREADS
 		    Status = vs_interop_session_serialize_object(Self->Handle,
-		        reinterpret_cast<FPyValue*>(Object)->Handle, &Buffer, &Version);
+		        Instance->Handle, &Buffer, &Version);
 		Py_END_ALLOW_THREADS if (RaiseCallbackError(Self))
 		{
 			vs_interop_buffer_destroy(Buffer);
@@ -8136,6 +8276,12 @@ namespace
 		{
 			return nullptr;
 		}
+		auto* Instance = reinterpret_cast<FPyValue*>(Object);
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		Py_buffer Buffer{};
 		if (PyObject_GetBuffer(Data, &Buffer, PyBUF_CONTIG_RO) != 0)
 		{
@@ -8152,7 +8298,7 @@ namespace
 		vs_interop_status Status = VS_INTEROP_STATUS_INTERNAL_ERROR;
 		Py_BEGIN_ALLOW_THREADS
 		    Status = vs_interop_session_deserialize_object(Self->Handle,
-		        reinterpret_cast<FPyValue*>(Object)->Handle,
+		        Instance->Handle,
 		        {static_cast<const std::uint8_t*>(Buffer.buf),
 		            static_cast<std::uint64_t>(Buffer.len)},
 		        Version);
@@ -8185,13 +8331,19 @@ namespace
 		{
 			return nullptr;
 		}
+		auto* Instance = reinterpret_cast<FPyValue*>(Object);
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		const FCallbackActivity Activity(Self->Callbacks);
 		const FCallbackErrorScope ErrorScope(Self);
 		vs_interop_run_result Result{sizeof(Result)};
 		vs_interop_status Status = VS_INTEROP_STATUS_INTERNAL_ERROR;
 		Py_BEGIN_ALLOW_THREADS
 		    Status = vs_interop_session_apply_class_defaults(Self->Handle,
-		        reinterpret_cast<FPyValue*>(Object)->Handle, &Result);
+		        Instance->Handle, &Result);
 		Py_END_ALLOW_THREADS return FinishRunOperation(Self, Status, Result, "apply class defaults");
 	}
 
@@ -8212,6 +8364,12 @@ namespace
 		{
 			return nullptr;
 		}
+		auto* Instance = reinterpret_cast<FPyValue*>(Object);
+		const FScopedValueUse ActiveInstance(Instance);
+		if (!ActiveInstance)
+		{
+			return nullptr;
+		}
 		FPyOwnedRef References(PyList_New(0));
 		if (References.Get() == nullptr)
 		{
@@ -8223,7 +8381,7 @@ namespace
 		vs_interop_status Status = VS_INTEROP_STATUS_INTERNAL_ERROR;
 		Py_BEGIN_ALLOW_THREADS
 		    Status = vs_interop_session_enumerate_object_references(Self->Handle,
-		        reinterpret_cast<FPyValue*>(Object)->Handle,
+		        Instance->Handle,
 		        &VisitObjectReference, &Visitor);
 		Py_END_ALLOW_THREADS if (RaiseCallbackError(Self)) return nullptr;
 		if (Status != VS_INTEROP_STATUS_OK)

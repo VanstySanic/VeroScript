@@ -25,7 +25,7 @@ Gradle 若輸出其他檔名，請使用實際 AAR 名稱。Android 需要已設
 
 ## 整合契約
 
-準備階段驗證正本標頭檔、標準函式庫、六語言目錄、再散發聲明與 SHA-256 檔案清單。檢查 Android 識別碼／API 和 16 KB ELF LOAD 對齊，保留兩個 ABI 的 `libVeroScriptInterop.so` 與相符的 `libc++_shared.so`；稽核靜態 iOS 封存物件的真機／模擬器架構及最低 OS。iOS SDK 需要 Foundation/libc++。拒絕已有輸出目錄。
+準備階段驗證正本標頭檔、標準函式庫、本地化目錄、再散發聲明與 SHA-256 檔案清單。檢查 Android 識別碼／API 和 16 KB ELF LOAD 對齊，保留兩個 ABI 的 `libVeroScriptInterop.so` 與相符的 `libc++_shared.so`；稽核靜態 iOS 封存物件的真機／模擬器架構及最低 OS。iOS SDK 需要 Foundation/libc++。拒絕已有輸出目錄。
 
 NuGet 自動匯入 `buildTransitive/VeroScript.CSharp.targets`。原始碼 `ProjectReference` 使用者必須匯入該檔案並提供 `VeroScriptMobileNativeRoot`。保留 Android 原生程式庫／資產，以及 iOS 的 `__Internal`、`NativeReference`、`ForceLoad` 和產生的 `ReferenceNativeSymbol` 符號保留項目。參考解析後檢查實際 iOS 繫結組件，包括轉移參考；拒絕桌面／Android 繫結組件。標準函式庫與本地化目錄屬於應用資源；位元組碼快取使用應用管理的可寫入目錄。
 

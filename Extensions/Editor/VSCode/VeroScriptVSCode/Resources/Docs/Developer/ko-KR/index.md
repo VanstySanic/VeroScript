@@ -1,10 +1,10 @@
 # 개발자 문서 — VS Code
 
-에디터/네이티브 공통 책임과 여섯 언어 유지보수는 [공통 에디터 통합](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md)에서 관리합니다.
+에디터/네이티브 공통 책임과 등록된 언어 유지보수는 [공통 에디터 통합](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md)에서 관리합니다.
 
 Core, Tooling, VM, JIT 및 GUI 공급자는 C++ 언어 모드를 포함하여 일치하는 네이티브 소스/빌드 구성을 사용해야 합니다. 제품 버전만 같다고 ABI 호환성이 보장되지는 않습니다. SDK 통합 테스트는 정적 제네릭, handle 및 중첩 형식 수신자의 완성과 호버를 검증합니다. 선택적인 `GetLastJitDiagnostics` 스냅샷은 C++ 호스트 API이며 현재 LSP/DAP 통신 프로토콜에는 노출되지 않습니다.
 
-UI 메시지는 `vscode.l10n.t`와 `Resources/Localization/Bundles`를 사용합니다. `Resources/Localization/<locale>/manifest.json`에서 `package.nls` 파일을 생성하며 인수 번호와 매니페스트 참조를 유지합니다.
+실행 중 표시하는 메시지에는 `vscode.l10n.t`를 사용합니다. 번역 원본과 생성 파일은 [공통 현지화 가이드](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md#vscode-localization)를 참고하세요. 메시지 ID, 인수 번호, 매니페스트 참조를 유지합니다.
 
 Node.js 22.18.0+와 데스크톱 VS Code 1.106.0+를 사용하고 모듈에서 아래 명령을 실행합니다. 단위 테스트는 설정/UI, 통합 테스트는 데스크톱 Electron/VS Code와 현재 Runtime이 필요합니다. domain fixture는 VM을 실행하지 않습니다. package:contents/VSIX 라이선스를 확인하고 네이티브, 원격 호스트, 실제 앱 domain은 별도로 검증합니다.
 

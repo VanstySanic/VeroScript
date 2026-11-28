@@ -2,7 +2,7 @@
 
 SendStream 提供 Operation/Body/TryHead，pending 是 false/無錯，頭不變，正文不另聚合 response.Body；終態有 BodyBytes/trailers。buffer 至少16 KiB、不超 context，總量另限；須邊傳邊排空再等待。curl 整塊 pause/replay 不重複、上下獨立、其他連線繼續。reader 取消/丟棄取消請求，先讀保有資料再報終錯，不限制完整 TLS/curl/HTTP2/OS 儲存。
 
-Upload 是單消費 reader，可省長度、後端 framing；MaxUploadBytes 預設64 MiB，已知不足失敗，WouldBlock 等 write/Finish。單次來源不可重用或混用緩衝/multipart/HEAD/自動 redirect；原生 factory 允許明確重放。後端管理 Content-Length/Transfer-Encoding。腳本 set_upload(length=-1)/upload_limit/send_stream/operation/body/head_ready/head/body_bytes，保留 VM 預算並持續 HostDriven/yield。
+上傳讀取端只允許一個讀取者。未指定 `UploadLength` 時，由後端選擇 HTTP/1.1 的分幀方式。`MaxUploadBytes` 預設為 64 MiB。若輸入在指定長度前結束，上傳會失敗。`WouldBlock` 會暫停傳輸，直到有新資料寫入或寫入端通知完成。用於整個請求的一次性上傳來源不得重複使用，也不能與緩衝本文、多部分本文、`HEAD` 或自動重新導向併用。原生 `UploadFactory` 可明確啟用重送。多部分本文可以同時包含緩衝與串流部分。後端負責設定 `Content-Length` 與 `Transfer-Encoding`，並拒絕衝突。在指令碼中，呼叫 `request.set_upload(reader, length)` 時須提供兩個引數，長度未知時傳入 `-1`。以 `request.set_upload_limit(bytes)` 設定上傳上限。`send_stream` 傳回的作業提供 `operation()`、`body()`、`head_ready()` 與 `head()`，最終回應提供 `body_bytes()`。VM 工作量受限。遇到 `WouldBlock` 時讓出執行權，並在 `HostDriven` 模式下持續驅動 I/O。
 
 ReplyStream 快照頭/固定 trailer，BodySource 與非空 Body 互斥。狀態0 Uncommitted/1 HeadersSent/2 BodyStreaming/3 Finished/4 Aborted，BodyBytes 算完整寫出塊；完成只代表本地接受、不代表對端業務，已送不可回復。HTTP1.1 未知長/trailer 用 chunked、其他 Content-Length；1.0 未知長關閉、不支援 trailer；HEAD 僅頭、204/304 無正文且取消來源。長錯 Protocol、總限 Limit，framing 重建、trailer 禁 framing/連線/路由欄位；提交前引數失敗不消耗 exchange。傳輸塊≤16 KiB、管道另計，錯/取消/期限關閉；ResponseTimeout 為 idle、options.Timeout 為 total，SSE 可關 total 但總量仍限。腳本 reply_stream 長/總期限 -1、同 context、operation/state/body_bytes，trailer 提交前固定。
 

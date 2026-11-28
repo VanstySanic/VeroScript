@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "PackageInternal.h"
+#include "VeroScriptVersion.h"
 #include <algorithm>
 #include <climits>
 #include <curl/curl.h>
@@ -157,7 +158,9 @@ namespace VeroScript::Packages::Detail
 						static_cast<long>(std::min<std::uint64_t>(Request.TimeoutMilliseconds, LONG_MAX)));
 					curl_easy_setopt(Raw, CURLOPT_SSL_VERIFYPEER, 1L);
 					curl_easy_setopt(Raw, CURLOPT_SSL_VERIFYHOST, 2L);
-					curl_easy_setopt(Raw, CURLOPT_USERAGENT, "VeroScriptPackageManager/0.1.1");
+					static const std::string UserAgent = "VeroScriptPackageManager/" +
+					    VeroScript::FormatVersion(VeroScript::VEROSCRIPT_VERSION);
+					curl_easy_setopt(Raw, CURLOPT_USERAGENT, UserAgent.c_str());
 					if (!Request.Proxy.empty())
 					{
 						curl_easy_setopt(Raw, CURLOPT_PROXY, Request.Proxy.c_str());

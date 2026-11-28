@@ -286,6 +286,8 @@ namespace VeroScript
 
 		explicit FJitBackendCache(std::unique_ptr<FImpl> Impl) noexcept;
 
+		std::string_view GetFunctionPlanReason(std::uint16_t FunctionIndex) const noexcept;
+
 		// Inspect metadata while the caller owns the cache and cannot reenter.
 		const FJitCompiledFunction* FindBorrowed(std::uint16_t FunctionIndex) const noexcept;
 

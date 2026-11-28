@@ -32,6 +32,26 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Real TCP framing and plugin controller; this host is a protocol fixture, not a VM. */
 class DomainDebugTest {
+	@Test fun preparedConfigurationsUseOnlyHostIdentityWithoutResolvingRuntime() {
+		val settings = VeroScriptProjectSettings()
+		val project = proxy<Project> { name, arguments -> when (name) {
+			"getBasePath" -> Path.of(".").toAbsolutePath().toString()
+			"getService" -> if (arguments?.firstOrNull() == VeroScriptProjectSettings::class.java) settings
+			else error("Prepared targets must not resolve a local Runtime")
+			else -> null
+		} }
+		for (mode in listOf("preparedLaunch", "preparedProgramAttach")) {
+			val configuration = VeroScriptRunConfiguration(project, VeroScriptConfigurationType().configurationFactories.single(), "Prepared")
+			com.intellij.util.xmlb.XmlSerializer.deserializeInto(configuration.options, com.intellij.openapi.util.JDOMUtil.load(
+				"""<VeroScriptRunOptions><option name="mode" value="$mode"/><option name="ownerId" value="owner-α"/><option name="programId" value="program/42:调试"/></VeroScriptRunOptions>"""))
+			val run = configuration.resolve()
+			assertNull(run.runtime)
+			assertNull(run.program)
+			assertEquals(mapOf((if (mode == "preparedLaunch") "launchMode" else "attachMode") to
+				(if (mode == "preparedLaunch") "prepared" else "program"), "ownerId" to "owner-α", "programId" to "program/42:调试"), run.debugArguments())
+		}
+	}
+
 	@Test fun aStopDuringAttachmentPreservesTheDomainPauseAndItsCapabilities() {
 		Fixture(enableOperations = true).use { fixture ->
 			fixture.host.stopDuringAttach = true
@@ -325,7 +345,8 @@ class DomainDebugTest {
 		assertThrows(IllegalArgumentException::class.java) { configuration.resolve() }
 	}
 
-	private class Fixture(advertise: Boolean? = true, returnedId: String = "game", enableOperations: Boolean = false) : AutoCloseable {
+	internal class Fixture(advertise: Boolean? = true, returnedId: String = "game", enableOperations: Boolean = false,
+		mode: String = "attach", ownerId: String = "", programId: String = "") : AutoCloseable {
 		val host = DomainDapTestHost(advertise, returnedId, enableOperations)
 		val errors = CopyOnWriteArrayList<String>()
 		val output = CopyOnWriteArrayList<String>()
@@ -349,9 +370,11 @@ class DomainDebugTest {
 			else -> null
 		} }
 		val process = VeroScriptDebugProcess(session, ResolvedRun(null, null, Path.of(".").toAbsolutePath(), emptyList(), emptyMap(),
-			SemanticOptions.parse("{}"), "attach", "mixed", null, null, "127.0.0.1", host.port, 0, "en-US", attachMode = "domain", domainId = "game"))
+			SemanticOptions.parse("{}"), mode, "mixed", null, null, "127.0.0.1", host.port, 0, "en-US",
+			attachMode = if (mode == "attach") "domain" else "program", domainId = if (mode == "attach") "game" else "",
+			ownerId = ownerId, programId = programId))
 		init { process.processHandler.startNotify() }
-		fun startAsync() = CompletableFuture.runAsync { process.connect(ProgressIndicatorBase()) }
+		fun startAsync(indicator: ProgressIndicatorBase = ProgressIndicatorBase()) = CompletableFuture.runAsync { process.connect(indicator) }
 		fun start() {
 			startAsync().get(15, TimeUnit.SECONDS)
 			ApplicationManager.getApplication().invokeAndWait {}
@@ -372,7 +395,7 @@ class DomainDebugTest {
 
 	companion object {
 		@JvmStatic @BeforeClass fun initializeApplication() { TestApplicationManager.getInstance() }
-		private fun point(line: Int, conditional: Boolean = false): XLineBreakpoint<VeroScriptBreakpointProperties> = proxy { name, _ -> when (name) {
+		internal fun point(line: Int, conditional: Boolean = false): XLineBreakpoint<VeroScriptBreakpointProperties> = proxy { name, _ -> when (name) {
 			"getFileUrl" -> "file:///host/main.vs"
 			"getLine" -> line
 			"getConditionExpression" -> if (conditional) XExpressionImpl.fromText("true")

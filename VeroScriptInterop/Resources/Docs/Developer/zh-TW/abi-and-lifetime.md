@@ -43,7 +43,7 @@ callable handle 有 explicit retain、validity、invoke、destroy operation。ow
 
 ## 本地化 ABI
 
-`vs_interop_locale_translate` 遵循正常初始化與程序語言選擇，配置模組所有的緩衝區。未知位元組（包含 NUL）保留，無效輸入清空輸出；每條路徑都須釋放緩衝區。同步 C 標頭與 `.def` 匯出，驗證原生檢查和六語言替換。記憶體配置失敗可能保留英文備援。
+`vs_interop_locale_translate` 遵循正常初始化與程序語言選擇，配置模組所有的緩衝區。未知位元組（包含 NUL）保留，無效輸入清空輸出；每條路徑都須釋放緩衝區。同步 C 標頭與 `.def` 匯出，驗證原生檢查和各語言的引數替換。記憶體配置失敗可能保留英文備援。
 
 ## 出版驗證
 

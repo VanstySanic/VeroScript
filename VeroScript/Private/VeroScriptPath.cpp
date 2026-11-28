@@ -234,6 +234,13 @@ namespace VeroScript::PathUtil
 		}
 	}
 
+	static std::string FoldIdentityCase(std::string Result);
+
+	std::string LexicalIdentityKey(std::string Path)
+	{
+		return FoldIdentityCase(Normalize(std::move(Path)));
+	}
+
 	std::string IdentityKey(std::string Path)
 	{
 		std::string Result = Normalize(std::move(Path));
@@ -259,6 +266,11 @@ namespace VeroScript::PathUtil
 		{
 			// Keep the normalized UTF-8 spelling for invalid/unrepresentable paths.
 		}
+		return FoldIdentityCase(std::move(Result));
+	}
+
+	static std::string FoldIdentityCase(std::string Result)
+	{
 		#ifdef _WIN32
 		bool bCaseFolded = false;
 		try

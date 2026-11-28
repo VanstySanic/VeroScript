@@ -36,9 +36,11 @@ namespace VeroScript
 		const FFunctionDecl* SelectedFunction = nullptr;
 		const std::vector<std::string> LookupNames =
 		    BuildFreeFunctionLookupNames(Name, ReferenceModulePath);
-		for (const FFunctionDecl& Function : ActiveProgram->Functions)
+		std::vector<std::size_t> MergedIndices;
+		for (const auto Index : FindDeclarationCandidates(SourceFunctionNames, LookupNames, MergedIndices))
 		{
-			if (std::find(LookupNames.begin(), LookupNames.end(), Function.Name) == LookupNames.end() || !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
+			const auto& Function = ActiveProgram->Functions[Index];
+			if (!CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
 			{
 				continue;
 			}
@@ -72,9 +74,11 @@ namespace VeroScript
 		std::vector<const FFunctionDecl*> Candidates;
 		const std::vector<std::string> LookupNames =
 		    BuildFreeFunctionLookupNames(Name, ReferenceModulePath);
-		for (const FFunctionDecl& Function : ActiveProgram->Functions)
+		std::vector<std::size_t> MergedIndices;
+		for (const auto Index : FindDeclarationCandidates(SourceFunctionNames, LookupNames, MergedIndices))
 		{
-			if (std::find(LookupNames.begin(), LookupNames.end(), Function.Name) == LookupNames.end() || TypeArgs.size() > TemplateParameterNames(Function).size() || TemplateParameterNames(Function).empty() || !ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size()) || !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
+			const auto& Function = ActiveProgram->Functions[Index];
+			if (TypeArgs.size() > TemplateParameterNames(Function).size() || TemplateParameterNames(Function).empty() || !ParamsAcceptArgCount(Function.Parameters, ArgTypeNames.size()) || !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
 			{
 				continue;
 			}
@@ -311,17 +315,13 @@ namespace VeroScript
 		const std::size_t ArgCount = ArgTypeNames.size();
 		const std::vector<std::string> LookupNames =
 		    BuildFreeFunctionLookupNames(Name, CurrentModulePath);
+		std::vector<std::size_t> MergedIndices;
+		const auto& Indices = FindDeclarationCandidates(
+		    SourceFunctionNames, LookupNames, MergedIndices, &SourceOperatorAliases);
 		const auto ScoreCandidate =
 		    [&](const FFunctionDecl& Function, bool& Boxing) -> int
 		{
-			const bool bNameMatch = std::any_of(
-			    LookupNames.begin(),
-			    LookupNames.end(),
-			    [&](const std::string& LookupName)
-			{
-				return FreeFunctionNameMatches(LookupName, Function.Name);
-			});
-			if (!bNameMatch || !TemplateParameterNames(Function).empty() || !ParamsAcceptArgCount(Function.Parameters, ArgCount) || !CanAccessSymbol(Function.ModulePath, Function.bExported, CurrentModulePath))
+			if (!TemplateParameterNames(Function).empty() || !ParamsAcceptArgCount(Function.Parameters, ArgCount) || !CanAccessSymbol(Function.ModulePath, Function.bExported, CurrentModulePath))
 			{
 				return -1;
 			}
@@ -409,8 +409,9 @@ namespace VeroScript
 			}
 		};
 		std::vector<FScoredCandidate> Scored;
-		for (const FFunctionDecl& Function : ActiveProgram->Functions)
+		for (const auto Index : Indices)
 		{
+			const auto& Function = ActiveProgram->Functions[Index];
 			bool Boxing = false;
 			const int Score = ScoreCandidate(Function, Boxing);
 			if (Score >= 0 || Score == -2)
@@ -444,12 +445,10 @@ namespace VeroScript
 				Unified.push_back({Candidate.second, {}, CanonicalParamTypeNames(Candidate.second->Parameters, Candidate.second->ModulePath, {}), Candidate.first, false});
 			}
 		}
-		for (const auto& Function : ActiveProgram->Functions)
+		for (const auto Index : Indices)
 		{
-			if (TemplateParameterNames(Function).empty() || !CanAccessSymbol(Function.ModulePath, Function.bExported, CurrentModulePath) || !std::any_of(LookupNames.begin(), LookupNames.end(), [&](const auto& Lookup)
-			{
-				return FreeFunctionNameMatches(Lookup, Function.Name);
-			}))
+			const auto& Function = ActiveProgram->Functions[Index];
+			if (TemplateParameterNames(Function).empty() || !CanAccessSymbol(Function.ModulePath, Function.bExported, CurrentModulePath))
 			{
 				continue;
 			}
@@ -1017,13 +1016,6 @@ namespace VeroScript
 		}
 		// Keep encoding in sync with CanonicalParamTypeNames (ref / const ref / ...).
 		return CanonicalParamTypeNames(Function.Parameters, Function.ModulePath, FunctionSubst);
-	}
-
-	bool VeroScriptCompiler::FreeFunctionNameMatches(
-	    const std::string& RequestedName,
-	    const std::string& DeclName)
-	{
-		return DeclName == RequestedName || (RequestedName.rfind("operator", 0) == 0 && TypeNameLeaf(DeclName) == RequestedName);
 	}
 
 	std::string VeroScriptCompiler::MakeFreeFunctionLinkageName(const FFunctionDecl& Function) const

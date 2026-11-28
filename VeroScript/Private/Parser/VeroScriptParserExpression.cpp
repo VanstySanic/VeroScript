@@ -3,6 +3,7 @@
 
 #include "VeroScriptParser.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptCoroutineSyntax.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptDiagnostics.h"
@@ -519,6 +520,18 @@ namespace VeroScript
 			VeroScriptParser& Parser;
 
 		} DepthGuard{*this};
+		if (Check(ETokenKind::Identifier) && Peek().Lexeme == "await" && Current + 1 < Tokens.size() &&
+		    CoroutineSyntax::StartsOperand(Tokens[Current + 1]))
+		{
+			const auto Location = Advance().Location;
+			auto Operand = ParseUnary();
+			if (!Operand) return nullptr;
+			std::vector<std::unique_ptr<FExpr>> Arguments;
+			Arguments.push_back(std::move(Operand));
+			auto Await = std::make_unique<FCallExpr>(CoroutineSyntax::Await, std::move(Arguments));
+			Await->Location = Location;
+			return FinishExpressionRange(std::move(Await), Begin);
+		}
 		if (CheckSymbol("("))
 		{
 			std::string CastTypeName;

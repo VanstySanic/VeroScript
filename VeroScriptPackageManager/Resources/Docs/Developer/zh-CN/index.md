@@ -6,7 +6,17 @@
 
 桌面默认 VEROSCRIPT_BUILD_PACKAGE_MANAGER=ON；嵌入式/移动/Wasm/Python 精简构建默认关闭。固定的静态 curl、miniz、nlohmann/json、PicoSHA2 及许可证由模块维护。VEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL 或已有 CURL 目标要求 CURL 7.85+ 和匹配运行依赖。自带 curl 源码固定 SHA-256。
 
-VeroScriptPackageManager 安装组件导出头、库、Schema、依赖身份与法律声明，不再安装示例和 README；六语言文档通过 Resources 出版。使用内置 curl 时也安装其构建组件，Core SDK 打包会执行两步。正式打包随后根据已发布 Core SDK 版本及实际暂存 Core 库的 SHA-256 确定依赖，包括去除符号后的库；仅比较原生产品版本或沿用较早构建的摘要不足以证明匹配。外部 Core SDK 消费测试还会创建 HTTP transport，以实际验证包管理器 ZIP/HTTP 链接依赖。源码 API 的英文诊断及结构化 code 契约仍独立于包显示快照。
+VeroScriptPackageManager 安装组件导出头、库、Schema、依赖身份与法律声明，不再安装示例和 README；本地化文档通过 Resources 出版。使用内置 curl 时也安装其构建组件，Core SDK 打包会执行两步。正式打包随后根据已发布 Core SDK 版本及实际暂存 Core 库的 SHA-256 确定依赖，包括去除符号后的库；仅比较原生产品版本或沿用较早构建的摘要不足以证明匹配。外部 Core SDK 消费测试还会创建 HTTP transport，以实际验证包管理器 ZIP/HTTP 链接依赖。源码 API 的英文诊断及结构化 code 契约仍独立于包显示快照。
+
+<a id="native-module-compatibility"></a>
+
+## 原生模块兼容性
+
+动态原生包可以声明 `target.abis["native-extension-compat"]` 和 `requires.core`。入口的 `coreBuild` 记录生成该二进制的 Core 指纹。宿主同时核对实际 ABI、包要求和入口身份。有 `target.coreBuild` 时还精确核对宿主构建。裸路径加载和静态登记继续校验实际 Core 构建。
+
+各依赖用 `dependencies.<name>.version` 独立声明范围。特定目标需要固定原生依赖时，在 `extensions["veroscript.native-dependencies"]` 记录直接依赖的归档 SHA-256。安装、环境合并和部署都核对所选归档的身份。
+
+同平台更换 Core 后，普通 `install` 重新验证依赖图并提交新锁。满足要求的归档保留原版本和摘要。`--locked` 要求继续使用原锁所记录的目标。
 
 ## 事务与寿命
 

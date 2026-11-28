@@ -22,6 +22,8 @@ Session 코드 재사용 조건, 제어된 실행, 보존 제한과 집계는 [C
 
 `veroscript_jit_query` POD 핸드셰이크는 C++ 팩터리 생성 전에 API, 헤더 지문, 컴파일러/STL, C++ 모드, 런타임과 플랫폼을 검사합니다. 팩터리, 작업자와 실행 산출물의 수명 동안 라이브러리를 유지합니다. Core 단독, 주입 계약, 비호환 라이브러리, 명시적 선택, 재실행 없는 폴백, 자원 회수와 Session 캐시 무효화를 검증합니다. `package-veroscript-jit.py`로 패키징하며 독립 버전도 ABI 일치가 필요합니다. iOS 기기와 시뮬레이터는 동적 로드와 네이티브 생성을 금지하며 정적 이식 백엔드는 별도 검증이 필요합니다.
 
+Android AAR의 Gradle 빌드는 [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json)의 `businesses.Jit`을 읽습니다. `-PveroscriptAsmJitVersion=<version>`으로 AsmJit 제품 버전을 명시할 수 있습니다.
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/ko-KR/jit-and-concurrency.md)
 
 ## 보관 바이트 할당량

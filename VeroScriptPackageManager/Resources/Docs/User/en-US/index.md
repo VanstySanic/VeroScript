@@ -46,6 +46,10 @@ Without `--upgrade`, installation prefers a still-valid locked version and reuse
 
 `uninstall` accepts declared root dependencies. It removes the root requirement and prunes dependencies no longer needed by the remaining roots, while preserving shared dependencies. Remove or update a dependent root instead of uninstalling an indirect-only dependency by name. Unreferenced installation generations can be reclaimed separately with `clean` once no active leases remain.
 
+<a id="retarget-upgraded-core"></a>
+
+After changing the Core version or build on the same OS, architecture and environment, run `veroscript install --path ./app` using the new Runtime. A successful installation revalidates the dependencies and updates the lock for that Core. Compatible archives can be reused with their existing digests. Leave off `--locked` for this operation because it requires the original target. Use a separate lockfile for a different target.
+
 ## Run and deploy
 
 Run/check/eval/REPL/watch, bytecode packaging and supported source AOT consume the selected installed environment. Without explicit selectors, script runs discover a project from the entry, eval/REPL from startup, then fall back to the executing component. LSP/DAP/Interop integration is adapter-specific; these interfaces do not automatically share the CLI’s package selectors. DAP rejects unsupported explicit selectors. AOT still requires the target’s native bridges.

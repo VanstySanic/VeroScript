@@ -12,7 +12,7 @@ Gui는 widget/property/event, 범위/Schema, ML/CSS와 수명주기를 소유합
 
 코어는 비용, 참조 또는 finally 의미를 보존하기 위해 getter를 VM에 남길 수 있습니다. JitSynchronization은 NativeLeafExecutions／NativeCfgExecutions, 디스패치, Linear／Bridge／VM trampoline 진입과 폴백을 구분하며 Session을 재사용하는 연속 호출에서 지원되는 네이티브 진입과 호출별 카운터도 검증합니다. ScalarNativeFastPathCalls는 호스트 스칼라 호출이며 모든 스크립트 네이티브 실행을 뜻하지 않습니다. 중첩 카운터를 독립 호출로 합산하지 마세요. 상세 진단은 기본적으로 꺼져 있습니다. 별도 진단 실행에서만 FJitPolicy.Diagnostics를 설정하고 GetLastJitDiagnostics()를 읽으며 처리량 측정에서는 끈 상태를 유지합니다.
 
-`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 별도 서비스를 선택합니다. 빈 필드는 `FApplicationFactories.DefaultBackend` 또는 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하고, `auto`는 후보 선택, `none`은 선택 서비스 비활성화를 뜻합니다. 네이티브 호스트가 해당 서비스의 기본 선택을 제공하지 않을 때만 `FApplication::Create`가 관례적 대체 값 `font-backend`를 사용합니다. `FApplicationFactories.Font` / `TextLayout` 또는 네이티브 `Fonts` / `TextLayouts` 인스턴스를 전달합니다. 동시에 살아 있는 RmlUi 컨텍스트는 불변 인스턴스를 공유하고 등록 팩터리는 약한 캐시를 사용합니다. 구성 변경 전에 컨텍스트를 닫으세요. `FTextLayout::Create`는 선택한 서비스를 첫 인수로 받고 단락 캐시에 인스턴스 ID를 포함합니다. GUI `0.1.1`, Font `0.1.2`, text-layout `0.1.0`에 맞는 제공자와 소비자를 다시 빌드합니다. `ContractVersion`은 Gui의 `Version`을 참조합니다. 정적 검토는 실행 검증을 대신하지 않습니다.
+`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 별도 서비스를 선택합니다. 빈 필드는 `FApplicationFactories.DefaultBackend` 또는 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하고, `auto`는 후보 선택, `none`은 선택 서비스 비활성화를 뜻합니다. 네이티브 호스트가 해당 서비스의 기본 선택을 제공하지 않을 때만 `FApplication::Create`가 관례적 대체 값 `font-backend`를 사용합니다. `FApplicationFactories.Font` / `TextLayout` 또는 네이티브 `Fonts` / `TextLayouts` 인스턴스를 전달합니다. 동시에 살아 있는 RmlUi 컨텍스트는 불변 인스턴스를 공유하고 등록 팩터리는 약한 캐시를 사용합니다. 구성 변경 전에 컨텍스트를 닫으세요. `FTextLayout::Create`는 선택한 서비스를 첫 인수로 받고 단락 캐시에 인스턴스 ID를 포함합니다. 같은 Gui 구현으로 공급자와 소비자를 빌드하세요. GUI의 `ContractVersion`은 선택한 빌드의 Gui `Version`을 사용합니다. Font 계약 `0.1.2`와 `text-layout` 계약 `0.1.0`은 별도로 정의됩니다. 정적 검토는 실행 검증을 대신하지 않습니다.
 
 ## 회귀 및 수명주기 세부 사항
 
@@ -111,6 +111,20 @@ GUI `CompilerOptions`는 선택한 VM을 컴파일 확장으로 전달합니다.
 ## 텍스트 레이아웃 소비자의 불변 조건
 
 문단 캐시 식별에는 논리 텍스트와 방향뿐 아니라 선택한 서비스 인스턴스 및 불변 설정을 포함합니다. 백엔드 ID만으로는 부족합니다. 스타일 구간을 가로질러 논리 문단을 유지하고 줄바꿈을 정한 뒤 줄별 bidi 순서를 구하며 해결된 서비스를 통해 모듈 lease를 보존합니다. 원래 advance와 offset을 유지하고 각 보이는 클러스터의 마지막 글리프 뒤에만 자간을 한 번 더해 그리기 결과를 줄 너비와 캐럿 위치에 맞춥니다. 유한한 음수 자간을 허용하며 최종 너비가 음수가 되지 않도록 제한합니다. 클립보드와 offset은 논리 순서를 유지합니다. 공개 셰이핑·클러스터·기능 제한의 정본은 [Font 계약](../../../../../VeroScriptFont/Resources/Docs/User/ko-KR/index.md)입니다.
+
+## 후보 검증과 이벤트 전용 페이지
+
+생성된 코드는 이벤트 전용 페이지의 컨트롤러를 `VsguiRetainEventState`로 보존합니다. 이벤트를 전달하는 동안 유지하고 트리의 수명이 끝날 때 바인딩을 해제합니다. 바인딩으로 동기화되는 페이지는 `VsguiRetainBindings` 경로를 유지합니다. 런타임 마크업의 `IMarkupScriptContext`는 `RequiresFrameSynchronization()`에서 거짓을 반환해 프레임별 동기화를 건너뛸 수 있습니다. 기본값은 참입니다. 내장 어댑터의 인라인 스크립트, 구성 요소와 속성 식은 계속 동기화를 요청합니다. 이벤트 콜백은 호출할 때 세션과 세대를 검사합니다. 스크립트 세션 진입 사이에도 `NeedsFrame()`을 호출할 수 있어야 합니다.
+
+후보 검증은 탑재된 컨텍스트의 위젯 변경, 구독 해제, 속성 게터의 새 평가를 막습니다. 스타일시트 교체는 별도 평가에서 캐스케이드를 검사하고 검증에 실패하면 이전 연결을 보존합니다. 이 경로를 수정할 때 런타임 마크업과 컴파일러가 연결한 시트를 모두 검증합니다. 호출 절차는 [네이티브 호스트 가이드](../../User/ko-KR/Reference/Markup.md#native-gui-validation)를 참조하세요.
+
+루트 GUI 통합은 GuiScript에 링크하는 32비트 MSVC CLI 및 Runtime 타깃에 `/LARGEADDRESSAWARE`를 추가합니다.
+
+<a id="gui-release-version"></a>
+
+## Gui 릴리스 버전
+
+설치된 SDK와 마크업 프로세서 설명자는 `Public/VeroScriptGuiVersion.h`의 버전을 사용합니다. CMake는 설정한 버전이 이 헤더와 일치하는지 확인합니다. `VS_VEROSCRIPT_GUI_VERSION`을 지정하면 해당 값을 사용하며 기본값은 `ReleaseVersions.json`의 Gui 항목입니다. 새 Gui 버전을 준비할 때 공개 헤더와 버전 등록 정보를 함께 변경하세요.
 
 <!-- docs-navigation -->
 

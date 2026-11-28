@@ -496,6 +496,8 @@ extern "C"
 #define VS_INTEROP_VM_CAP_DEBUG UINT64_C(0x4)
 #define VS_INTEROP_VM_CAP_HOT_RELOAD UINT64_C(0x8)
 #define VS_INTEROP_VM_CAP_CLEANUP UINT64_C(0x10)
+/* Reports VM backend support. C session calls are synchronous. */
+#define VS_INTEROP_VM_CAP_COROUTINE UINT64_C(0x20)
 	typedef struct vs_interop_vm_backend_info
 	{
 		uint32_t struct_size;
@@ -1470,10 +1472,11 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 
 	/* Module-dependent values are confined to their session's creator thread and
  * become unavailable when it closes. Mutable containers with module-value slots
- * retain this ownership even while empty; C-created containers bind when first
- * passed to a session. Shared aliases/clones retain their graph until released.
- * Worker callbacks may export only independent owned values; empty containers
- * with variant/function slots cannot be exported or supplied as external storage. */
+ * retain this ownership even while empty, including slots for script object keys.
+ * C-created containers bind when first passed to a session. Shared aliases/clones
+ * retain their graph until released. Worker callbacks may export only independent
+ * owned values, which excludes containers with script object keys or
+ * variant/function slots even while empty. */
 	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_value_create(
 	vs_interop_value** out_value);
 	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_value_clone(
@@ -1587,8 +1590,10 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	const vs_interop_value* value,
 	uint64_t index,
 	vs_interop_value* out_element);
-	/* Map construction uses normal script key semantics and is transactional. A
- * duplicate key replaces its value; ordered maps preserve first insertion order.
+	/* Map construction uses normal script key semantics and is transactional.
+ * Script object keys retain session ownership and compare by identity. Their
+ * key type must be a script class and may be a base class of the object.
+ * A duplicate key replaces its value; ordered maps preserve first insertion order.
  * Unsupported builtin key declarations return INVALID_ARGUMENT even for empty
  * maps; a rejected construction does not replace value. */
 	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_value_create_map(

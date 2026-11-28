@@ -88,6 +88,10 @@ int main()
 
 长期运行的编辑器、游戏或宿主工具通常使用 `VeroScriptSession` 管理模块、绑定、运行状态和热重载；一次性执行可以使用 `VeroScriptEngine` 的源代码或文件入口。
 
+### 选做练习：在宿主中验证应用重载
+
+先加载一个应用，并使用提供 `ValidatePreparedReload` 的 Session SDK。在所属线程空闲时，调用 `PrepareReloadApplication` 准备候选应用。在验证回调中用 `VisitGlobal` 检查已知值，第一次返回假值测试拒绝。如果回滚成功，旧应用依然活动，`GetReloadStatus()` 报告 `RolledBack`。然后再准备一个有效候选并接受它。调用 `CommitReload` 之前，状态保持为 `Prepared`。引用寿命和错误处理见[验证已准备的重载](../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-CN/embedding.md#prepared-reload-validation)。
+
 ## 第四步：控制接口稳定性
 
 把绑定当作版本化 API：新增函数通常是兼容扩展，但删除成员、改变参数类型、改变枚举值或改变所有权语义都可能破坏脚本。发布宿主版本时，同时检查：

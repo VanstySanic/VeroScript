@@ -134,11 +134,16 @@ try
 		"-p:Version=$Version", "-p:InstallerBundleArchive=$EmbeddedArchive", '-o', $PublishDirectory)
 
 	$PublishedInstaller = Join-Path $PublishDirectory "VeroScriptInstaller.exe"
-	Assert-VeroScriptInstallerLicense $PublishedInstaller (Join-Path $RepoRoot 'LICENSE')
-	foreach ($Arguments in @("--verify-localization", "--verify-embedded-bundle"))
+	$CanRunInstaller = $Architecture -ne 'arm64' -or
+		[Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::Arm64
+	if ($CanRunInstaller)
 	{
-		$Process = Start-Process -FilePath $PublishedInstaller -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru
-		if ($Process.ExitCode -ne 0) { throw "Installer verification '$Arguments' failed ($($Process.ExitCode))." }
+		Assert-VeroScriptInstallerLicense $PublishedInstaller (Join-Path $RepoRoot 'LICENSE')
+		foreach ($Arguments in @("--verify-localization", "--verify-embedded-bundle"))
+		{
+			$Process = Start-Process -FilePath $PublishedInstaller -ArgumentList $Arguments -WindowStyle Hidden -Wait -PassThru
+			if ($Process.ExitCode -ne 0) { throw "Installer verification '$Arguments' failed ($($Process.ExitCode))." }
+		}
 	}
 
 	New-Item -ItemType Directory -Path $OutRootPath -Force | Out-Null
@@ -149,13 +154,30 @@ try
 		-CertificateThumbprint $SigningCertificateThumbprint `
 		-TimestampServer $TimestampServer `
 		-RequireSignature:$RequireSignature
-	foreach ($VerificationArgument in @('--verify-localization', '--verify-embedded-bundle'))
+	if ($CanRunInstaller)
 	{
-		$SignedVerification = Start-Process -FilePath $Stage `
-			-ArgumentList $VerificationArgument -WindowStyle Hidden -Wait -PassThru
-		if ($SignedVerification.ExitCode -ne 0) {
-			throw "Signed installer verification '$VerificationArgument' failed ($($SignedVerification.ExitCode))."
+		foreach ($VerificationArgument in @('--verify-localization', '--verify-embedded-bundle'))
+		{
+			$SignedVerification = Start-Process -FilePath $Stage `
+				-ArgumentList $VerificationArgument -WindowStyle Hidden -Wait -PassThru
+			if ($SignedVerification.ExitCode -ne 0) {
+				throw "Signed installer verification '$VerificationArgument' failed ($($SignedVerification.ExitCode))."
+			}
 		}
+	}
+	else
+	{
+		$PayloadHash = (Get-FileHash -LiteralPath $EmbeddedArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+		$ApphostCheck = @(
+			'import sys',
+			'from pathlib import Path',
+			'sys.path.insert(0, sys.argv[1])',
+			'from veroscript_installer import verify_apphost',
+			'verify_apphost(Path(sys.argv[2]), sys.argv[3], sys.argv[4], product=(sys.argv[5], sys.argv[6]))'
+		) -join "`n"
+		& python -B -c $ApphostCheck $PSScriptRoot $Stage ($Runtime -replace '^windows-', 'win-') $PayloadHash $ReleaseBusiness $Version
+		if ($LASTEXITCODE -ne 0) { throw "Cross-target installer payload verification failed ($LASTEXITCODE)." }
+		Write-Warning "Installer execution checks require a Windows ARM64 host. Target architecture and embedded payload verified."
 	}
 	Move-Item -LiteralPath $Stage -Destination $InstallerPath -Force
 	$Stage = $null

@@ -82,7 +82,7 @@ C++ 会话默认将执行取消控制器用于编译扩展；通过 `SetExecutio
 
 核心缓存不可变的扩展代码，复核源码、普通依赖及导入解析；每个任务重新创建执行状态、运行注册并创建工厂。准备结果缓存由宿主管理，可在加载任务完成后调用 `MatchesPreparedProgram` 校验处理配置和全部依赖；宿主还需以自己的入口源码和导入图作为缓存键。命中时调用 `CompilePrepared` 复用快照并关闭任务，不运行处理回调；未命中时用该任务的处理配置加载原始源码，并将任务附到待准备的 `FProgram::ScriptCompileExtensionTask`，随后进行普通准备。清理成功后才发布结果。
 
-源码 `VeroScript/Resources/Examples/ScriptCompileExtensions` 可独立使用 `find_package(VeroScript 0.1.1 EXACT CONFIG REQUIRED)` 构建。样例运行接受入口脚本和标准库目录参数；安装后 CTest 使用 SDK 的 `assets/stdlib`，不依赖开发源码路径。
+构建此示例时，请提供 Core SDK 和与其匹配的 Bytecode VM SDK 前缀。宿主程序接受入口脚本和标准库目录两个可选参数。CTest 默认使用已安装 Core SDK 的 `assets/stdlib`，也可用 `VEROSCRIPT_EXAMPLE_STDLIB_PATH` 指定其他标准库目录。具体命令见[示例说明](../../../Examples/ScriptCompileExtensions/README.md)。
 
 <!-- docs-navigation -->
 
@@ -90,4 +90,4 @@ C++ 会话默认将执行取消控制器用于编译扩展；通过 `SetExecutio
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-Language: [en-US](../en-US/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [ja-JP](../ja-JP/script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [zh-CN](script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)
+语言: [en-US](../en-US/script-compile-extensions.md) · [fr-FR](../fr-FR/script-compile-extensions.md) · [ja-JP](../ja-JP/script-compile-extensions.md) · [ko-KR](../ko-KR/script-compile-extensions.md) · [zh-CN](script-compile-extensions.md) · [zh-TW](../zh-TW/script-compile-extensions.md)

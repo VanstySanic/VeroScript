@@ -56,6 +56,14 @@ public call surface は `HasFreeFunction`、`HasInstanceMethod`、`CallFunction`
 
 `GetLastJitStats()` の実際の入口は `NativeLeafExecutions`、`NativeCfgExecutions`、`BridgeExecutions`、`LinearExecutions`、`VmTrampolineExecutions` です。コンパイル数と区別し、入れ子の scalar/direct-call/typed-loop を関数入口数に加算しません。inclusive 時間も関数間で合算しません。
 
+## 準備済み再読み込みの値の所有権
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication` は候補の初期化中に、前の世代の値ルートを一時停止します。`FPreparedReloadView` は、所有スレッド上の検証処理に候補モジュールとグローバル値を提供します。一時プロトタイプは候補トランザクション内で継承した既定値を評価します。この間、デバッガーのコールバックとネイティブルートの保持を無効にします。再読み込みを確定する前に、存続するルートを考慮して一時値を解放します。ロールバックは前の世代の存続するルートを再開し、コミットはその世代のルートを無効にして移行可能なルートを確定します。検証処理と読み取りコールバックの間は再入防止を維持します。
+
+Application の `VeroScriptPreparedInspectionTests` は VM で、検証、借用値、入れ子の読み取り、ロールバック、コミットを検証します。AsmJit バックエンドのターゲットがある場合は `.Jit` のテストで Mixed と JIT も検証します。
+
 <!-- docs-navigation -->
 
 ---

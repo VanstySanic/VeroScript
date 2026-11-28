@@ -1,4 +1,11 @@
 {
+  "diag.coroutine_invalid_context": "초기화, 정리 또는 상수 평가 중에는 중단할 수 없습니다",
+  "diag.coroutine_requires_driver": "코루틴 바이트코드에는 재개 가능한 실행 드라이버가 필요합니다",
+  "diag.coroutine_invalid_yield": "yield에 값을 지정하거나 빈 yield 문을 사용해야 합니다",
+  "diag.coroutine_invalid_await": "await에는 concurrent.vs의 task<T>가 필요합니다",
+  "diag.hostbinding_invalid_base_class": "호스트 상속 관계의 파생 타입과 기반 타입은 동일한 공급자가 제공하는 클래스여야 합니다",
+  "diag.hostbinding_base_class_cycle": "호스트 클래스 상속에 순환이 있습니다",
+  "diag.coroutine_restricted_call": "이 호출로 인해 초기화 또는 정리 중에 중단될 수 있습니다",
   "diag.no_matching_native_overload": "일치하는 네이티브 오버로드가 없습니다: {0}",
   "diag.ambiguous_call_to": "'{0}'에 대한 모호한 호출",
   "diag.ambiguous_generic_function_call": "모호한 일반 함수 호출 '{0}'; 유형 인수 지정(예: {0}<T...>(...))",

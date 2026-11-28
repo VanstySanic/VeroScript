@@ -290,6 +290,12 @@ server は CLI と runtime と同じ localization policy を使用します。`i
 
 `capabilities.experimental.veroscriptModuleEnvironment` が `moduleSourceMethod` を通知した場合、対応クライアントはそのメソッド（`veroscript/moduleSource`）を使って `veroscript-module:` の参照先を読み取り専用で開けます。これは編集可能なワークスペースファイルではなくスナップショットです。サーバーの再起動やコンパイルフィンガープリントの変更後は、元のソースから再度移動してください。存在しない、またはアクセスできないモジュールは `null` を返します。通常のディスク上のソースには引き続きファイル URI を使います。
 
+<a id="rename-line-endings"></a>
+
+## 名前変更時の改行
+
+`textDocument/prepareRename` と `textDocument/rename` は単独の CR を拒否します。名前変更の対象ファイルに単独の CR がある場合、サーバーは編集結果を返しません。対象の文書を LF または CRLF に変換してから再試行してください。
+
 <!-- docs-navigation -->
 
 ---

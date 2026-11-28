@@ -34,6 +34,12 @@ program 모드의 attach는 program, host, port를 사용하여 수신 대기 �
 
 호스트 앱이 제공하는 호환 TCP DAP 연결점에 접속하세요. 편집용 `bindingCatalogPaths`, 가져오기 경로, 매크로와 표준 라이브러리 버전을 호스트와 맞추세요. 심볼 메타데이터만으로 로컬 Runtime에서 호스트 API를 실행할 수는 없습니다. 필요하면 `launch.json`에 컴파일 옵션을 명시하고 설정된 소스/가져오기 범위 밖의 의존 소스는 직접 저장하세요. 주소는 원격 환경을 포함한 확장 호스트에서 해석됩니다. 네이티브 코드는 해당 디버거로, 스크립트는 이 플러그인으로 디버깅하세요.
 
+### 호스트가 준비한 프로그램 디버깅
+
+`launch.json`에 **VeroScript: 준비된 프로그램 시작** 또는 **VeroScript: 준비된 프로그램에 연결** 템플릿을 추가하세요. 준비된 DAP 연결점의 `host`, `port`, `ownerId`, `programId`를 사용하고 두 ID를 정확히 입력하세요. 준비된 진입점을 시작하려면 `request: "launch"`와 `launchMode: "prepared"`를 지정합니다. 선택된 프로그램을 디버깅하려면 `request: "attach"`와 `attachMode: "program"`을 지정합니다.
+
+연결점이 선택한 기능을 알려야 합니다. 프로그램, 진입점, 인수, 경로 및 실행 설정은 호스트에서 관리합니다. 로컬 Runtime이나 진입 파일은 필요하지 않습니다. 연결을 해제해도 프로그램은 호스트에서 계속 관리합니다.
+
 ### 실행 도메인 연결
 
 **VeroScript: 실행 도메인에 연결** 또는 launch.json 템플릿을 사용하세요. request는 attach, attachMode는 domain이며 host/port와 선택적인 예상 domainId를 지정합니다. domainId를 비우거나 생략하면 연결점의 도메인을 사용합니다. 열린 파일이나 로컬 Runtime이 필요 없습니다. 스크립트를 저장, 불러오기 또는 재시작하지 않으며 program, 컴파일/실행 재정의와 debugServer를 거부합니다. 여러 호스트 호출이 같은 연결을 유지할 수 있습니다. 호스트가 디버그 세션을 종료하면 플러그인은 스크립트 실행 취소를 요청하지 않고 연결 해제를 완료합니다.

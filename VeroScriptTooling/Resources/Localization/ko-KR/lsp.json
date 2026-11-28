@@ -10,6 +10,7 @@
   "lsp.rename.missing_document_position": "textDocument/position이 없습니다",
   "lsp.rename.no_identifier_under_caret": "커서 아래에 이름을 바꿀 수 있는 식별자가 없습니다",
   "lsp.rename.symbol_cannot_be_renamed": "이 심볼은 이름을 바꿀 수 없습니다",
+  "lsp.rename.unsupported_line_endings": "이름 변경은 단독 CR 줄바꿈을 지원하지 않습니다. 해당 문서를 LF 또는 CRLF로 변환한 다음 다시 시도하세요.",
   "lsp.request_cancelled": "요청이 취소되었습니다",
   "lsp.request_timed_out": "요청 시간이 초과되었습니다",
   "lsp.semantic_queue_full": "의미 분석 큐가 가득 찼습니다",

@@ -34,6 +34,65 @@ namespace
 		    Error);
 		return W;
 	}
+
+	void CheckNestedClipboardEdits()
+	{
+		auto OuterText = Make(EControlKind::TextBox);
+		auto InnerText = Make(EControlKind::TextBox);
+		auto Outer = FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(), Error), {200, 80, 1}, Error);
+		auto Inner = FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(), Error), {200, 80, 1}, Error);
+		Require(Outer && Inner && Outer->SetRoot(OuterText, Error) && Inner->SetRoot(InnerText, Error) &&
+		        Outer->Update(0, Error) && Inner->Update(0, Error),
+		    Error);
+
+		Platform::FEvent Paste;
+		Paste.WindowId = 1;
+		Paste.Type = Platform::EEventType::KeyDown;
+		Paste.Key = Platform::EKey::V;
+		Paste.Modifiers = 2;
+		bool bInnerSucceeds = false;
+		bool bInnerSucceeded = false;
+		std::string InnerError;
+		FTextInputServices InnerServices;
+		InnerServices.ReadClipboard = [&](auto &Value, auto &Failure)
+		{
+			if (bInnerSucceeds)
+			{
+				Value = "inner";
+				return true;
+			}
+			Failure = "test.inner_clipboard_failure";
+			return false;
+		};
+		FTextInputServices OuterServices;
+		OuterServices.ReadClipboard = [&](auto &Value, auto &Failure)
+		{
+			if (bInnerSucceeds)
+			{
+				Failure = "test.outer_clipboard_failure";
+			}
+			FEventResult Result;
+			bInnerSucceeded = Inner->ProcessEvent(Paste, Result, InnerError);
+			Value = "outer";
+			return !bInnerSucceeds;
+		};
+		Require(Inner->SetTextInputServices(InnerServices, Error) && Outer->SetTextInputServices(OuterServices, Error) &&
+		        Outer->SetFocus(OuterText, Error) && Inner->SetFocus(InnerText, Error),
+		    Error);
+		FEventResult Result;
+		const bool bOuterSucceeded = Outer->ProcessEvent(Paste, Result, Error);
+		Require(bOuterSucceeded && !bInnerSucceeded &&
+		        InnerError == "test.inner_clipboard_failure" && InnerText->GetControlOptions().Text.empty() &&
+		        OuterText->GetControlOptions().Text == "outer",
+		    "the inner clipboard failure affected the outer edit: " + Error);
+		bInnerSucceeds = true;
+		const bool bOuterFailed = !Outer->ProcessEvent(Paste, Result, Error);
+		Require(bOuterFailed && bInnerSucceeded &&
+		        Error == "test.outer_clipboard_failure" && InnerText->GetControlOptions().Text == "inner" &&
+		        OuterText->GetControlOptions().Text == "outer",
+		    "the nested edit lost the outer clipboard failure: " + Error);
+		Require(Outer->Close(Error) && Inner->Close(Error), Error);
+	}
 } // namespace
 
 int main()
@@ -588,6 +647,75 @@ int main()
 		auto OtherTarget = Make(EControlKind::None);
 		Require(Root->AddChild(OtherTarget, Error), Error);
 		Update();
+		const auto TouchAt = [&](const auto &Target, Platform::EEventType Type, double Offset, std::uint64_t Id)
+		{
+			auto Event = Pointer(Target, Type, Offset, 19);
+			Event.PointerKind = Platform::EPointerKind::Touch;
+			Event.PointerId = Id;
+			Event.Button = 0;
+			Event.TimestampNanoseconds = 1'000'000'000;
+			return Event;
+		};
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerDown, 0, 9));
+		Require(DeviceText->SetTextSelection(0, 0, Error), Error);
+		Send(TouchAt(OtherTarget, Platform::EEventType::PointerDown, 5, 10));
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerMove, 180, 10));
+		Clipboard.clear();
+		Send(Key);
+		const bool bCompetingTouchMovedSelection = !Clipboard.empty();
+		Require(DeviceText->SetTextSelection(0, 0, Error), Error);
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerUp, 180, 10));
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerDown, 180, 11));
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerCancelled, 180, 11));
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerMove, 175, 9));
+		Clipboard.clear();
+		Send(Key);
+		Require(!bCompetingTouchMovedSelection && Clipboard == DeviceText->GetControlOptions().Text,
+		    "unowned touch events changed the captured text selection");
+		Send(TouchAt(DeviceText, Platform::EEventType::PointerUp, 175, 9));
+		auto ReleasedTouch = TouchAt(DeviceText, Platform::EEventType::PointerDown, 0, 9);
+		ReleasedTouch.TimestampNanoseconds = 2'000'000'000;
+		Send(ReleasedTouch);
+		Require(Context->ReleasePointer(FPointerIdentity::FromEvent(ReleasedTouch), Error), Error);
+		ReleasedTouch.Type = Platform::EEventType::PointerUp;
+		Send(ReleasedTouch);
+		Require(DeviceText->SetTextSelection(0, 0, Error), Error);
+		Send(Pointer(DeviceText, Platform::EEventType::PointerMove, 180, 18));
+		Clipboard.clear();
+		Send(Key);
+		Require(Clipboard.empty(), "pointer up after explicit capture release left a text drag active");
+		std::uint64_t PressTimestamp = 3'000'000'000;
+		for (const auto Type : {Platform::EEventType::PointerUp, Platform::EEventType::PointerCancelled})
+		{
+			for (const bool bThrow : {false, true})
+			{
+				auto Listener = DeviceText->Subscribe(Type, false, [bThrow](auto &Event)
+				{
+					if (bThrow)
+					{
+						throw std::runtime_error("terminal pointer listener");
+					}
+					Event.PreventDefault();
+				}, Error);
+				Require(Listener.IsConnected(), Error);
+				auto Start = TouchAt(DeviceText, Platform::EEventType::PointerDown, 0, 9);
+				Start.TimestampNanoseconds = PressTimestamp;
+				PressTimestamp += 1'000'000'000;
+				Send(Start);
+				Start.Type = Type;
+				FEventResult Terminal;
+				const bool bSucceeded = Context->ProcessEvent(Start, Terminal, Error);
+				Require(bSucceeded == !bThrow && Terminal.bDefaultPrevented == !bThrow &&
+				        Terminal.bHandled == !bThrow && !Terminal.bPropagationStopped &&
+				        (!bThrow || Error == "gui.event_exception: terminal pointer listener"),
+				    "text drag cleanup changed the listener result or error: " + Error);
+				Require(Listener.Disconnect(Error) && DeviceText->SetTextSelection(0, 0, Error), Error);
+				Send(Pointer(DeviceText, Platform::EEventType::PointerMove, 180, 18));
+				Clipboard.clear();
+				Send(Key);
+				Require(Clipboard.empty(), "skipped terminal pointer action left a text drag active");
+			}
+		}
 		int InputAreaFailure = 0;
 		auto BrokenArea = Services;
 		BrokenArea.SetInputArea = [&](bool Enabled, const auto &, auto, auto &Failure)
@@ -879,6 +1007,7 @@ int main()
 		Require(std::abs(InputArea.Y - RtlParagraphFirstY) < .01,
 		    "visual Right did not return from a Latin soft line to its RTL predecessor");
 		Require(Context->Close(Error) && !InputEnabled, "closing did not stop text input: " + Error);
+		CheckNestedClipboardEdits();
 		std::cout << "GUI controls: activation, focus, range, scroll, Unicode editing, clipboard, undo, IME and "
 		             "rebuild passed\n";
 		return 0;

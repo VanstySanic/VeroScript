@@ -17,6 +17,7 @@
 #include "VeroScriptRuntime.h"
 #include "Parser/VeroScriptParserBindings.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
+#include "TypeSupport/VeroScriptConstantRepresentation.h"
 #include "VeroScriptStandardLibrary.h"
 
 #include <algorithm>
@@ -397,6 +398,11 @@ namespace VeroScript
 			return true;
 		}
 		if (IsScopedEnumTypeName(TypeName))
+		{
+			return true;
+		}
+		const std::string KeyType(TypeName);
+		if (IsClassOrStructType(KeyType) && !IsStructType(KeyType))
 		{
 			return true;
 		}
@@ -873,9 +879,7 @@ namespace VeroScript
 			if (const FHostTypeDesc* const HostType = ActiveBindings->FindType(TypeName);
 			    HostType && HostType->Kind == EHostTypeKind::Enum)
 			{
-				// Strong host enums retain their complete runtime identity; legacy
-				// unscoped bindings keep the established integer ABI.
-				return IsScopedEnumTypeName(TypeName) ? TypeName : "int";
+				return IsScopedEnumTypeName(TypeName) ? TypeName : HostType->EnumUnderlyingTypeName;
 			}
 		}
 		if (IsEnumTypeName(TypeName) && !IsScopedEnumTypeName(TypeName))
@@ -1023,7 +1027,8 @@ namespace VeroScript
 	    const std::string& MemberName,
 	    std::int64_t& OutValue,
 	    std::string& OutDisplayName,
-	    std::string* const OutScopedEnumTypeName) const
+	    std::string* const OutScopedEnumTypeName,
+	    std::string* const OutUnderlyingTypeName) const
 	{
 		if (OutScopedEnumTypeName)
 		{
@@ -1047,7 +1052,10 @@ namespace VeroScript
 		{
 			return false;
 		}
-		std::string TypeName = SubstituteTypeName(NormalizeTypeAlias(WrittenTypeName));
+		// Qualified member lookup needs the enum declaration before unscoped
+		// values are reduced to their integral representation.
+		std::string TypeName = SubstituteTypeName(
+		    ExpandHostTypeAlias(ExpandUserTypeAlias(WrittenTypeName, CurrentModulePath)));
 		if (!IsEnumTypeName(TypeName))
 		{
 			bool bFoundLexical = false;
@@ -1134,12 +1142,16 @@ namespace VeroScript
 						{
 							Bits |= ~((std::uint64_t{1} << Type.Width) - 1);
 						}
-						OutValue = static_cast<std::int64_t>(Bits);
+						OutValue = DecodeConstantSignedBits(Bits);
 					}
 					OutDisplayName = (SelectedEnum->Scope.DisplayName.empty() ? SelectedEnum->Name : SelectedEnum->Scope.DisplayName) + "." + MemberName;
 					if (OutScopedEnumTypeName && SelectedEnum->bScoped)
 					{
 						*OutScopedEnumTypeName = QualifyTypeName(SubstituteTypeName(TypeName), CurrentModulePath);
+					}
+					if (OutUnderlyingTypeName)
+					{
+						*OutUnderlyingTypeName = SelectedEnum->UnderlyingTypeName;
 					}
 					return true;
 				}
@@ -1172,6 +1184,10 @@ namespace VeroScript
 						*OutScopedEnumTypeName =
 						    HostMember.ReturnHostTypeName;
 					}
+					if (OutUnderlyingTypeName)
+					{
+						*OutUnderlyingTypeName = HostEnum->EnumUnderlyingTypeName;
+					}
 					return true;
 				}
 			}
@@ -1183,6 +1199,11 @@ namespace VeroScript
 			{
 				OutValue = It->second;
 				OutDisplayName = TypeName + "." + MemberName;
+				if (OutUnderlyingTypeName)
+				{
+					const auto Type = EnumConstantTypeNames.find(OutDisplayName);
+					*OutUnderlyingTypeName = Type == EnumConstantTypeNames.end() ? "int" : Type->second;
+				}
 				return true;
 			}
 		}

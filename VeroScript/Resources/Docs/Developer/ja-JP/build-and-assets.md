@@ -22,6 +22,16 @@ bytecode と package の互換性は asmjit の有無から独立しています
 
 - [ローカライズ資源と配布](localization-and-resources.md)
 
+<a id="source-core-sdk-selection"></a>
+
+## アダプターをソースからビルドする際の Core SDK の選択
+
+Json と Network 系モジュールはスクリプトバインディングに `vs_select_source_core` を使います。Image、Font、Stb、FontBackend、Gui、RmlUi の Core 連携でも同じヘルパーを使います。明示的な要件がない場合、`VeroScriptVersion.h` に記載されたネイティブバージョンが最低要件です。既存の Core ターゲットを先に確認し、なければ SDK に記録されたネイティブバージョンに基づいてインストール済み SDK を検索します。
+
+Json、Network、Http、WebSocket、Boost、Curl では、`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` が未設定または空なら上限なしの `>=0.2.1` を使用します。`VEROSCRIPT_JSON_CORE_REQUIREMENT` のようにモジュール名を大文字で指定します。`0.2.1` のような完全一致、`>=0.2.1` のような下限、`>=0.2.1 <0.3.0` のような範囲を指定できます。上限のバージョンは含みません。古いキャッシュ値を削除するか空にすると既定値に戻ります。選んだ Core ターゲットはネイティブ契約と実装の識別情報を提供する必要があります。
+
+インストール済み Bindings のエクスポートは、選んだ Core SDK の製品バージョンを固定します。Json と Network 系のエクスポートでは、Core 実装の識別情報も確認します。GUI スクリプトは、その Core でビルドした C++ Runtime SDK も使用し、その SDK 自体の製品バージョンを記録します。互換動的パッケージの実行時の再利用は、`requires.core`、対象 ABI、依存関係を別途照合します。
+
 <!-- docs-navigation -->
 
 ---

@@ -52,9 +52,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print` receives script output lines and
-`VeroScriptSessionOptions.Diagnostic` receives diagnostic lines. These
-callbacks are optional and remain rooted until the session is disposed.
+`VeroScriptSessionOptions.Print` receives script output lines and `VeroScriptSessionOptions.Diagnostic` receives diagnostic lines. Both are optional. See [callback lifetime during disposal](session.md#session-disposal).
 
 ## Documentation map
 

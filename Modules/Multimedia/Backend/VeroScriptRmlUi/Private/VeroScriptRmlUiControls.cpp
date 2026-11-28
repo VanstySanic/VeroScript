@@ -431,7 +431,7 @@ namespace VeroScript::RmlUi
 					    static_cast<int>(std::lround(std::clamp(I.X * Scale, -16777216.0, 16777216.0))),
 					    static_cast<int>(std::lround(std::clamp(I.Y * Scale, -16777216.0, 16777216.0))),
 					    Modifiers(I.Modifiers));
-					Context.ProcessMouseButtonDown(0, Modifiers(I.Modifiers));
+					Context.ProcessMouseButtonDown(0, Modifiers(I.Modifiers), I.TimestampNanoseconds);
 					break;
 				}
 			case EEventType::PointerCancelled:

@@ -1,43 +1,64 @@
-# Tooling test と extension rule
+# Tooling のテストと拡張のルール
 
-この page は tooling layer extension の compatibility rule を記録します。
+Tooling を拡張する際は、以下の互換性要件を守ります。
 
-## feature と protocol coverage
+## 機能とプロトコルのテスト範囲
 
-全 public feature は result-level test が必要で LSP/DAP boundary を越える feature は serialization/transport coverage も必要です。LSP test は framing、JSON-RPC correlation、malformed input、initialization、lifecycle notification、incremental synchronization、document version、cancellation、diagnostic、configuration、completion、hover、navigation、symbol、semantic token、signature help、reference、highlight、rename、formatting、workspace symbol、shutdown、exit、unsupported-method error を含みます。completion coverage は textual-match ranking、`sortText`、conservative `preselect` rule を、semantic token coverage は lexer fallback span、incomplete-buffer recovery、primitive type word の `keyword` と container type word の `type` を含みます。built-in type test は localized hover、source definition がないこと、rename refusal も cover します。
+公開機能ごとに、返される結果を検証するテストが必要です。LSP または DAP を経由する機能には、シリアル化と通信のテストも追加します。LSP テストでは、メッセージのフレーミング、JSON-RPC のリクエストと応答の対応、不正な入力、初期化、ライフサイクル通知、差分同期、ドキュメントのバージョン、キャンセル、診断、設定を検証します。補完、オーバーライドやインターフェイスメンバーの実装生成、ホバー、ナビゲーション、シンボル、セマンティックトークン、シグネチャヘルプ、参照、ハイライト、名前変更、整形、ワークスペースシンボル、シャットダウン、終了、未対応メソッドのエラーも対象です。
 
-qualified completion の coverage では、末尾名の `Label` と `InsertText` が挿入 contract のままであること、`LabelDescription` が `labelDetails.description` に serialize されること、任意の `$valencePresentation` が filtering/sorting を変えず正しい UTF-16 display span を持つことも証明します。
+補完では文字列の一致度による順位、`sortText`、`preselect` の慎重な選択規則、表示名によるオーバーロードのグループ化、コンパイル可能なメソッドのひな形の生成を検証します。セマンティックトークンでは字句解析へフォールバックする範囲、未完成の入力からの復帰、プリミティブ型の `keyword` とコンテナー型の `type` を確認します。組み込み型では、各言語のホバー表示、ソース定義が存在しないこと、名前変更が拒否されることも確認します。
 
-namespace segment の test では、expression/statement completion が置換範囲の後ろに separator がない場合だけ
-`::` を追加することと、`using namespace` の target には末尾名だけを挿入することも確認します。
+修飾名の補完では、末尾の名前を示す `Label` と `InsertText` が挿入時の契約であり続けることを確認します。`LabelDescription` は `labelDetails.description` にシリアル化されます。任意の `$valencePresentation` には正しい UTF-16 の表示範囲を指定し、絞り込みや並び順は維持します。
 
-workspace test は overlay、imported-file analysis、import path、define/predefined macro、circular import、project-wide access、ordered binding catalog、duplicate definition、catalog reload、stale diagnostic clear を含みます。localization test は catalog-key/placeholder parity、fallback、stable diagnostic identifier、localized built-in type display text、non-translatable protocol/language identifier を検証します。test は runtime で catalog directory を discover し fixed locale count を仮定しません。
+名前空間の区切りについては、式や文で補完する際、置換範囲の直後に区切りがない場合だけ `::` を追加することを確認します。`using namespace` の対象には末尾の名前だけを挿入します。
+
+ワークスペースのテストでは、メモリー上のファイル内容による上書き、インポート先の解析、インポートパス、マクロ定義と事前定義マクロ、循環インポート、プロジェクト全体のアクセス、バインディングカタログの順序、重複定義、カタログの再読み込み、古い診断の消去を確認します。ローカライズのテストでは、カタログキーとプレースホルダーの一致、フォールバック、診断 ID の安定性、組み込み型のローカライズ、翻訳対象外のプロトコルおよび言語識別子の保持を確認します。コード生成を行う補完の説明と `refactor.rewrite` のタイトルも、シグネチャのプレースホルダーを含めて検証します。テストは実行時にカタログディレクトリを列挙し、言語数を固定値にしません。
 
 ## 拡張の境界
 
-language semantics は core に先に追加します。Tooling は public source/AST/diagnostic/module-metadata/debugger API だけを消費し private compiler/VM state を query しません。
+言語の意味規則は最初にコアに実装します。Tooling が使うのは、ソース、AST、診断、モジュールのメタデータ、デバッガーの公開 API です。Tooling の問い合わせはこの境界を守り、コンパイラーや VM の内部状態を直接調べないようにします。
 
-新 feature では public result/option type（source/range/version/failure semantics）、direct service/workspace behavior、safe/complete な場合だけの protocol serialization/capability advertisement、genuine user prose の localization、focused feature/localization/transport test を同時に更新します。
+新しい機能では、以下を併せて更新します。
 
-LSP capability は real safe handler と一致します。unsupported operation を available と表示せず handler が edit/location を fabricate しません。server は completion resolve、type definition、implementation、selection range、document link、full/delta semantic token、document/range/on-type formatting を advertise します。advertise する code action kind は `source.formatDocument`、`source.organizeImports`、`refactor.rewrite` です。organize action は安全に削除できる完全一致の重複 import がある場合だけ、rewrite action は type body に生成可能な method がある場合だけ返します。range formatting は selection を complete physical line に広げ actual replacement range を返します。
+1. ソース、範囲、バージョン、失敗時の意味を含む、公開の結果型とオプション型。
+2. 直接呼び出すサービスとワークスペースでの動作。
+3. 安全に動作し機能が完成している場合の、プロトコルでのシリアル化と機能の通知。
+4. ユーザー画面に表示する文章のローカライズ。
+5. 機能、ローカライズ、通信のテスト。
 
-## failure と recovery
+実際に安全に動作するハンドラーを備えた機能だけを、LSP の対応機能として通知します。ハンドラーは実際に得られた編集内容と位置を返します。サーバーは補完項目の解決、型定義への移動、実装への移動、選択範囲、ドキュメント内リンク、セマンティックトークンの全量と差分、ドキュメント全体・範囲指定・入力時の整形に対応します。コードアクションの種類は `source.formatDocument`、`source.organizeImports`、`refactor.rewrite` です。インポート整理は完全に重複するインポートを安全に削除できる場合に提示します。書き換えでは、型の本体内の空のカーソル位置に、対象となる継承メソッドやインターフェイスメソッドの実装を生成します。範囲指定の整形は選択を物理行の端まで広げ、実際に置き換える範囲を返します。
 
-malformed document、incomplete input、invalid request、cancellation、duplicate catalog definition、unsupported locale、stale workspace state は expected state です。recovery は declaration/range/diagnostic/edit を fabricate せず host responsive を維持します。
+## 失敗時の処理と復旧
 
-empty feature result は protocol/transport failure と異なり、language diagnostic は framing error/invalid JSON-RPC request と異なります。direct service、adapter、host は区別を保ちます。tracked version より新しくない change は ignore、clean document は empty diagnostic list、new analysis で消えた imported file は previous diagnostic を clear します。
+不正なドキュメント、未完成の入力、無効なリクエスト、キャンセル、重複するカタログ定義、未対応の言語、古いワークスペース状態は想定内です。復旧中もホストが応答できるようにし、実際に得られた宣言、範囲、診断、編集だけを扱います。
+
+結果が空の場合、プロトコルや通信で失敗した場合、言語の診断、フレーミングエラー、無効な JSON-RPC リクエストを区別します。この区別はサービス、アダプター、ホストを通して維持します。追跡中のバージョンより新しくない変更は無視します。診断が解消したドキュメントには空の診断リストを通知し、新しい解析結果からインポート先が消えた場合は、そのファイルの以前の診断を消去します。
 
 ## レビュー項目
 
-publish 前に header/implementation、range/edit coordinate、document identity/overlay/version、imported diagnostic/stale cleanup、advertised capability の handler/test、localized message/placeholder、completion rank/`sortText` と conservative `preselect`、全 locale の built-in type hover key と不変の identifier/no definition/rename refusal、semantic token legend/lexer recovery、exact protocol token/identifier/path/source fragment、関連 Tooling/LSP user page を確認します。
+Tooling の変更を公開する前に以下を確認します。
 
-## Debug と DAP coverage
+- 公開ヘッダーと実装で結果とオプションの形式が一致している。
+- ソース範囲と編集が共通の座標規則を使っている。
+- ドキュメントの識別情報、メモリー上の変更の有効期間、バージョン確認が保たれている。
+- インポート先の診断と古い結果の消去をテストしている。
+- 通知されるすべての機能にハンドラーとテストがある。
+- ローカライズされたメッセージがテストされ、プレースホルダーが保たれている。
+- 補完の順位と `sortText` が一致し、同順位や弱い一致を `preselect` で強制選択しない。
+- 組み込み型のホバー表示のキーがすべての言語にあり、型の識別子、ソース定義がないこと、名前変更の拒否が維持されている。
+- セマンティックトークンの凡例と字句解析からの復帰範囲が文書化され、テストされている。
+- プロトコルのトークン、識別子、パス、ソースの断片が正確に保たれている。
+- Tooling と LSP の該当するユーザー文書に契約が記載されている。
 
-debug test は source/file loading、overlay、conditional breakpoint、entry/step stop reason、output/error output、script exit code と独立した success、local/child/evaluate/write、call-depth limit、JIT policy snapshot、debugger attachment の `Vm` 選択を cover します。breakpoint test は multiline declaration/initializer の pause location、preprocessor line map、inactive/out-of-range failure、同じ basename を共有する import、compiler pause marker の instruction budget が増えないことも cover します。
+## デバッグと DAP のテスト範囲
 
-DAP adapter test は initialize、launch/attach、breakpoint、configuration-done、stopped、output、exited、terminated、disconnect lifecycle を test します。stopped callback 限定 method は callback 内で test し active run 中 disconnect は `ConfigurationDone` 後 resume/cleanup します。live binding pointer/serialized catalog は in/out-process test を分離します。さらに pre-launch pending breakpoint、stable DAP ID、relocated verified line、localized unverified message、post-load `breakpoint` event の `reason: "changed"` を cover します。
+デバッグテストでは、ソースとファイルの読み込み、メモリー上の変更、条件付きブレークポイント、開始時とステップ実行時の停止理由、標準出力とエラー出力、実行結果とスクリプトの終了コードが独立していることを確認します。ローカル変数と子要素、式の評価、ローカル変数や子要素の書き換え、呼び出し深度の上限、JIT ポリシーのスナップショット、デバッガー接続時の `Vm` の選択も対象です。
 
-new adapter は `VeroScriptDebugSession` と `VeroScriptDapAdapter` を consume し compiler、VM inspection、breakpoint resolution、value lifetime を duplicate しません。transport test は JSON/framing を in-process DAP contract と分離します。TCP は IPv4、`Port == 0`、`OnListening`、sequential `MaxSessions`、clean termination、client disconnect、DAP request metadata/locale/script argument/stdlib root/working directory/scoped environment/initial input/collection limit を verify します。
+ブレークポイントでは、複数行の宣言や初期化式で停止する位置、プリプロセッサーによる行の対応、無効行や範囲外のエラー、同じファイル名を持つインポート先、コンパイラーの一時停止マーカーが命令予算を消費しないことを確認します。
+
+DAP アダプターでは、初期化、起動または接続、ブレークポイント、設定完了、停止、出力、プロセスの終了、セッションの終了、切断の流れをテストします。停止時のコールバック専用のメソッドはそのコールバック内でテストします。ローカル実行中に切断したときは、停止中の実行を再開します。実行完了後、`ConfigurationDone` はセッションを片付けてから戻ります。バインディングのポインターとシリアル化済みカタログは、それぞれプロセス内とプロセス外で別々にテストします。起動前に保留されたブレークポイント、安定した DAP ID、調整後の検証済み行、未検証であることを示すメッセージの翻訳、読み込み後の `reason: "changed"` を持つ `breakpoint` イベントも対象です。
+
+新しいプロトコルアダプターは `VeroScriptDebugSession` と `VeroScriptDapAdapter` を使い、コンパイル、VM の調査、ブレークポイントの解決、値の寿命管理を共通化します。通信のテストでは、プロセス内の DAP 契約を維持しながら、JSON とフレーミングを別に検証します。TCP では IPv4 の待ち受け、`Port == 0` と `OnListening`、`MaxSessions` による順次実行、正常終了の通知、クライアントの切断を確認します。DAP リクエストでは初期化メタデータ、言語、スクリプト引数、標準ライブラリーのルート、作業ディレクトリ、セッションに限定した環境変数、初期入力、コレクション上限の検証を確認します。
 
 <!-- docs-navigation -->
 

@@ -4,6 +4,7 @@
 import io
 import importlib.util
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -49,7 +50,9 @@ class PythonWheelMatrixTests(unittest.TestCase):
 			entry.size = len(data)
 			archive.addfile(entry, io.BytesIO(data))
 
-	def wheel(self, minor, *, tag='win_amd64', machine=0x8664, metadata_tag=None, extension_minor=None, license_text='Project license notice\n', metadata=METADATA):
+	def wheel(self, minor, *, tag='win_amd64', machine=0x8664, metadata_tag=None,
+			  extension_minor=None, license_text='Project license notice\n', metadata=METADATA,
+			  interop=True):
 		abi = f'cp3{minor}'
 		path = self.output / f'veroscript-1.0.0-{abi}-{abi}-{tag}.whl'
 		with zipfile.ZipFile(path, 'w') as archive:
@@ -57,6 +60,8 @@ class PythonWheelMatrixTests(unittest.TestCase):
 			archive.writestr('veroscript-1.0.0.dist-info/WHEEL', 'Tag: ' + (metadata_tag or f'{abi}-{abi}-{tag}') + '\n')
 			archive.writestr('veroscript-1.0.0.dist-info/licenses/LICENSE', license_text)
 			archive.writestr(f'veroscript/_veroscript.cp3{extension_minor or minor}-win_amd64.pyd', pe(machine))
+			if interop:
+				archive.writestr('veroscript/VeroScriptInterop.dll', pe(machine))
 			for name in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'):
 				archive.writestr('veroscript/' + name, pe())
 			archive.writestr('veroscript/licenses/MicrosoftVisualCpp/NOTICE.txt', 'Microsoft runtime notice')
@@ -100,11 +105,17 @@ class PythonWheelMatrixTests(unittest.TestCase):
 				archive.writestr('veroscript-1.0.0.dist-info/WHEEL', f'Tag: cp315-cp315-{platform}\n')
 				archive.writestr('veroscript-1.0.0.dist-info/licenses/LICENSE', 'Project license notice\n')
 				archive.writestr('veroscript/_veroscript.cpython-315-darwin.so', library)
+				archive.writestr('veroscript/libVeroScriptInterop.dylib', library)
 			if major == 15:
 				with self.assertRaisesRegex(ValueError, 'deployment tag is older'):
 					verify_matrix([path], self.repo, 'macos-arm64', '1.0.0', require_complete=False)
 			else:
 				verify_matrix([path], self.repo, 'macos-arm64', '1.0.0', require_complete=False)
+
+	def test_wheel_requires_a_bundled_interop_runtime(self):
+		path = self.wheel(15, interop=False)
+		with self.assertRaisesRegex(ValueError, 'exactly one Interop runtime'):
+			verify_matrix([path], self.repo, 'win-x64', '1.0.0', require_complete=False)
 
 	def test_windows_wheel_requires_the_importable_target_extension_suffix(self):
 		path = self.wheel(15, tag='win_arm64', machine=0xAA64)
@@ -148,6 +159,36 @@ class PythonWheelMatrixTests(unittest.TestCase):
 				with self.assertRaisesRegex(ValueError,'missing desktop cross-build tools'):
 					verify_source_distribution(self.sdist)
 
+	def test_source_distribution_requires_locale_registry_inputs(self):
+		from veroscript_locale_registry import REGISTRY, load_locale_registry
+		from veroscript_python_wheels import verify_source_distribution
+
+		base = 'veroscript-1.0.0/_native/'
+		localization = 'Resources/Tools/CMake/VeroScriptLocalization.cmake'
+		reader = 'Resources/Tools/Packaging/veroscript_locale_registry.py'
+		files = {
+			localization: f'set(registry "${{module_root}}/{REGISTRY}")'.encode('ascii'),
+			reader: b'# registry reader',
+			REGISTRY: json.dumps({'schemaVersion': 1, 'locales': list(load_locale_registry().values())}).encode('utf-8'),
+		}
+		for historical, omitted in ((False, (REGISTRY,)), (False, (reader,)), (False, (REGISTRY, reader)),
+									 (False, ()), (True, (REGISTRY, reader))):
+			with self.subTest(historical=historical, omitted=omitted):
+				with tarfile.open(self.sdist, 'w:gz') as archive:
+					for name, data in files.items():
+						if name in omitted:
+							continue
+						if historical and name == localization:
+							data = b'# Localization profiles with no external registry'
+						entry = tarfile.TarInfo(base + name)
+						entry.size = len(data)
+						archive.addfile(entry, io.BytesIO(data))
+				if historical or not omitted:
+					verify_source_distribution(self.sdist)
+				else:
+					with self.assertRaisesRegex(ValueError, 'missing the official locale registry inputs'):
+						verify_source_distribution(self.sdist)
+
 	def test_wrong_platform_native_abi_metadata_and_license_are_rejected(self):
 		cases = ({'tag': 'win_arm64'}, {'machine': 0xAA64}, {'extension_minor': 14},
 				 {'metadata_tag': 'cp311-cp311-win_arm64'}, {'license_text': 'stale notice'})
@@ -168,7 +209,7 @@ class PythonWheelMatrixTests(unittest.TestCase):
 		identity = {'executable': sys.executable, 'version': '3.14', 'patch': '3.14.7',
 					'implementation': 'cpython', 'system': 'Windows', 'machine': 'amd64',
 					'bits': 64, 'debug': False, 'freeThreaded': False}
-		with patch('veroscript_python_wheels.shutil.which', return_value=None), patch.dict('os.environ', {}, clear=True), patch('veroscript_python_wheels.interpreter_identity', return_value=identity):
+		with patch('veroscript_python_wheels.shutil.which', return_value=None), patch('os.environ', {}), patch('veroscript_python_wheels.interpreter_identity', return_value=identity):
 			with self.assertRaisesRegex(ValueError, 'Missing CPython interpreters'):
 				discover_interpreters(self.repo, 'win-x64', [])
 
@@ -176,7 +217,7 @@ class PythonWheelMatrixTests(unittest.TestCase):
 		for change in ({'machine': 'arm64'}, {'freeThreaded': True}, {'debug': True}):
 			identity = {'executable': 'python311', 'version': '3.11', 'implementation': 'cpython',
 						'system': 'Windows', 'machine': 'amd64', 'bits': 64, 'debug': False, 'freeThreaded': False, **change}
-			with self.subTest(change=change), patch('veroscript_python_wheels.shutil.which', return_value=None), patch.dict('os.environ', {}, clear=True), patch('veroscript_python_wheels.interpreter_identity', return_value=identity):
+			with self.subTest(change=change), patch('veroscript_python_wheels.shutil.which', return_value=None), patch('os.environ', {}), patch('veroscript_python_wheels.interpreter_identity', return_value=identity):
 				with self.assertRaisesRegex(ValueError, 'does not match'):
 					discover_interpreters(self.repo, 'win-x64', ['python311'])
 
@@ -188,20 +229,20 @@ class PythonWheelMatrixTests(unittest.TestCase):
 			return {'executable': executable, 'version': executable.removeprefix('requested-python'),
 					'implementation': 'cpython', 'system': 'Windows', 'machine': 'amd64',
 					'bits': 64, 'debug': False, 'freeThreaded': False}
-		with patch('veroscript_python_wheels.shutil.which', return_value=None), patch.dict('os.environ', {}, clear=True), patch('veroscript_python_wheels.interpreter_identity', side_effect=identity):
+		with patch('veroscript_python_wheels.shutil.which', return_value=None), patch('os.environ', {}), patch('veroscript_python_wheels.interpreter_identity', side_effect=identity):
 			self.assertEqual(set(discover_interpreters(self.repo, 'win-x64', requested)),
 							 {'3.11', '3.12', '3.13', '3.14', '3.15'})
 
 	def test_broken_requested_path_is_rejected_including_environment_selection(self):
 		for explicit, environment in ((['broken-python'], {}), ([], {'VEROSCRIPT_PYTHON_EXECUTABLES': 'broken-python'})):
-			with self.subTest(explicit=explicit), patch('veroscript_python_wheels.shutil.which', return_value=None), patch.dict('os.environ', environment, clear=True), patch('veroscript_python_wheels.interpreter_identity', side_effect=OSError('Missing executable')):
+			with self.subTest(explicit=explicit), patch('veroscript_python_wheels.shutil.which', return_value=None), patch('os.environ', environment), patch('veroscript_python_wheels.interpreter_identity', side_effect=OSError('Missing executable')):
 				with self.assertRaisesRegex(ValueError, 'requested CPython interpreter'):
 					discover_interpreters(self.repo, 'win-x64', explicit)
 
 	def test_generator_platform_is_only_supplied_to_visual_studio(self):
 		self.project.write_text(self.project.read_text() + '\n[build-system]\nrequires=[]\n')
 		for generator in ('Ninja', 'Visual Studio 18 2026'):
-			with self.subTest(generator=generator), patch.dict('os.environ', {'CMAKE_GENERATOR_PLATFORM': 'ARM64'}), patch('veroscript_python_wheels.run', side_effect=RuntimeError('Stop before creating a builder')) as invocation:
+			with self.subTest(generator=generator), patch('os.environ', dict(os.environ, CMAKE_GENERATOR_PLATFORM='ARM64')), patch('veroscript_python_wheels.run', side_effect=RuntimeError('Stop before creating a builder')) as invocation:
 				with self.assertRaisesRegex(RuntimeError, 'Stop before'):
 					build_matrix(self.repo, self.output, self.repo / 'work', 'win-x64', '1.0.0',
 								 {'3.11': {'executable': 'python311'}}, self.repo / 'veroscript.exe', 4, generator)

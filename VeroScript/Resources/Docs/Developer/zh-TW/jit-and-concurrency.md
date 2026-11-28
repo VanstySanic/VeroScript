@@ -48,11 +48,13 @@
 
 執行前設定 `FJitPolicy::Diagnostics`，例如 `MaxFunctions=128`、`MaxDepth=256` 及選用 `bMeasureTime`；執行後查詢 `VeroScriptVm::GetJitDiagnostics()` 或 `VeroScriptSession::GetLastJitDiagnostics()`。記錄包含世代內函式身分、模組、實際入口類型、結果、回退分布及選用 inclusive／self 奈秒。只記錄 Core 呼叫邊界，內聯操作與未經 Core 入口的直接原生遞迴沒有獨立記錄。inclusive 重疊，self 只扣除已記錄子呼叫；最外執行重設快照，重入與清理歸同一執行。`ResetJitStats()` 亦清空。
 
+同時設定 `MaxSites` 和 `MaxFunctions`，可依上限記錄迴圈和直接呼叫點。`BytecodeOffset` 表示已執行的 JIT 計畫中的位置。內聯可能改變它在原始函式位元組碼中的對應位置。定位原始碼時請查看原始碼診斷。
+
 預設 `MaxFunctions=0` 不配置記錄、不讀時鐘、不寫日誌。上限為 4096 函式、深度 32768、每個名稱／理由 4096 位元組，部分收集以 `DroppedRecords` 表示。只需計數時關閉計時，效能量測與診斷分開進行。
 
 `GetFunctionReason()`／`GetFunctionFallbackReason()` 顯示編譯決定及最近執行期拒絕，包含成功 VM 計畫。例外／ref／所有權限制與成本模型分開；未知執行限制使用 `RuntimeGuard`。`CostModelVmFallbacks` 不含必須的 finally／ref 回退。finally 保留 Core 解捲與有界清理；無回呼／治理的有界純量運算可更新一個普通可寫 ref 捕獲，別名／多捕獲／readonly／變更來源／探測失敗仍走標準路徑。frame 快取以函式／模組／世代保護，getter 順序／次數及明確綁定狀態不變。
 
-聚合計數映射到 C Interop／C++／C#／Python，詳細快照提供於 Core／C++。公開佈局／服務變更後，即使產品仍為 0.1.1，也須重建匹配的 Core、VM、JIT、Interop 與原生消費端。
+聚合計數映射到 C Interop／C++／C#／Python，詳細快照提供於 Core／C++。公開配置或服務契約變更後，請用相符的來源重新建置 Core、VM、JIT、Interop 與原生取用端。
 
 <!-- docs-navigation -->
 

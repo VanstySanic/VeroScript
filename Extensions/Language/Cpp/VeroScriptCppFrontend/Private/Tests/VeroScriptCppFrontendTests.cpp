@@ -1404,6 +1404,18 @@ int Qualified::Read() { return Value; }
 	};
 	Ok &= Expect(ReadFile(FirstOutput) == "new-first" && ReadFile(SecondOutput) == "new-second",
 	    "transactional output contents were not committed correctly");
+	std::error_code CaseError;
+	if (std::filesystem::equivalent(FirstOutput, OutputRoot / "FIRST.TXT", CaseError))
+	{
+		const auto Alias = OutputRoot / "case-alias.txt";
+		const auto UpperAlias = OutputRoot / "CASE-ALIAS.TXT";
+		Ok &= Expect(!WriteOutputFilesAtomically({{Path::ToUtf8(FirstOutput), "must-not-commit"},
+		                                             {Path::ToUtf8(Alias), "first"},
+		                                             {Path::ToUtf8(UpperAlias), "second"}}, OutputError) &&
+		        !OutputError.empty() && ReadFile(FirstOutput) == "new-first" &&
+		        !std::filesystem::exists(Alias) && !std::filesystem::exists(UpperAlias),
+		    "new outputs that alias on the current volume must fail without replacing another output");
+	}
 	FFilePathSet IndexedPaths;
 	const FOutputFileNameLess NameLess;
 	Ok &= Expect(!NameLess("Shared", "shared") && !NameLess("shared", "Shared") && NameLess("a", "B"), "generated-name ordering preserves ASCII case collision groups");

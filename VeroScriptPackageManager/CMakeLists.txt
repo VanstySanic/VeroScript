@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+include("${CMAKE_CURRENT_LIST_DIR}/../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+
 enable_language(C)
 # The installed static SDK and its private dependencies must also link into
 # shared embedding hosts. Keep this default local to the package-manager tree.
@@ -93,12 +96,12 @@ configure_package_config_file(Resources/Tools/CMake/VeroScriptPackageManagerConf
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageManagerConfig.cmake"
 	INSTALL_DESTINATION lib/cmake/VeroScriptPackageManager)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageManagerConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptPackageRuntimeConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfig.cmake"
 	INSTALL_DESTINATION lib/cmake/VeroScriptPackageRuntime)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 install(TARGETS VeroScriptPackageRuntime VeroScriptPackageZip EXPORT VeroScriptPackageRuntimeTargets
 	ARCHIVE DESTINATION lib COMPONENT VeroScriptPackageRuntime)
 install(EXPORT VeroScriptPackageRuntimeTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptPackageRuntime COMPONENT VeroScriptPackageRuntime)
@@ -106,9 +109,9 @@ install(FILES Public/VeroScriptPackageManager.h DESTINATION include/PackageManag
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfigVersion.cmake"
 	DESTINATION lib/cmake/VeroScriptPackageRuntime COMPONENT VeroScriptPackageRuntime)
 install(CODE "
-    file(SHA256 \"$<TARGET_FILE:VeroScript>\" _pm_core_sha)
-    file(WRITE \"\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageRuntime/VeroScriptPackageRuntimeCoreBuild.cmake\"
-        \"set(VeroScriptPackageRuntime_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
+	file(SHA256 \"$<TARGET_FILE:VeroScript>\" _pm_core_sha)
+	file(WRITE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageRuntime/VeroScriptPackageRuntimeCoreBuild.cmake\"
+		\"set(VeroScriptPackageRuntime_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
 " COMPONENT VeroScriptPackageRuntime)
 if(TARGET VeroScriptPackageManager)
 	# Include the actual bundled dependency, including when a sibling backend
@@ -116,12 +119,12 @@ if(TARGET VeroScriptPackageManager)
 	get_target_property(_pm_curl_imported CURL::libcurl IMPORTED)
 	if(NOT _pm_curl_imported AND IS_ABSOLUTE "${CURL_BINARY_DIR}")
 		install(CODE "
-            set(_pm_curl_install_component \"\${CMAKE_INSTALL_COMPONENT}\")
-            set(CMAKE_INSTALL_COMPONENT \"Unspecified\")
-            include(\"${CURL_BINARY_DIR}/cmake_install.cmake\")
-            set(CMAKE_INSTALL_COMPONENT \"\${_pm_curl_install_component}\")
-            unset(_pm_curl_install_component)
-        " COMPONENT VeroScriptPackageManager)
+			set(_pm_curl_install_component \"\${CMAKE_INSTALL_COMPONENT}\")
+			set(CMAKE_INSTALL_COMPONENT \"Unspecified\")
+			include(\"${CURL_BINARY_DIR}/cmake_install.cmake\")
+			set(CMAKE_INSTALL_COMPONENT \"\${_pm_curl_install_component}\")
+			unset(_pm_curl_install_component)
+		" COMPONENT VeroScriptPackageManager)
 	endif()
 	# Installing the full client also installs its local runtime dependency.
 	install(TARGETS VeroScriptPackageRuntime VeroScriptPackageZip ARCHIVE DESTINATION lib COMPONENT VeroScriptPackageManager)
@@ -135,12 +138,12 @@ if(TARGET VeroScriptPackageManager)
 	install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageManagerConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageManagerConfigVersion.cmake"
 		DESTINATION lib/cmake/VeroScriptPackageManager COMPONENT VeroScriptPackageManager)
 	install(CODE "
-        file(SHA256 \"$<TARGET_FILE:VeroScript>\" _pm_core_sha)
-        file(WRITE \"\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageManager/VeroScriptPackageManagerCoreBuild.cmake\"
-            \"set(VeroScriptPackageManager_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
-        file(WRITE \"\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageRuntime/VeroScriptPackageRuntimeCoreBuild.cmake\"
-            \"set(VeroScriptPackageRuntime_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
-    " COMPONENT VeroScriptPackageManager)
+		file(SHA256 \"$<TARGET_FILE:VeroScript>\" _pm_core_sha)
+		file(WRITE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageManager/VeroScriptPackageManagerCoreBuild.cmake\"
+			\"set(VeroScriptPackageManager_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
+		file(WRITE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/lib/cmake/VeroScriptPackageRuntime/VeroScriptPackageRuntimeCoreBuild.cmake\"
+			\"set(VeroScriptPackageRuntime_CORE_BUILD_ID \\\"\${_pm_core_sha}\\\")\\n\")
+	" COMPONENT VeroScriptPackageManager)
 endif()
 install(FILES ThirdParty/json/LICENSE.MIT DESTINATION licenses/package-runtime/json COMPONENT VeroScriptPackageRuntime)
 install(FILES ThirdParty/miniz/LICENSE DESTINATION licenses/package-runtime/miniz COMPONENT VeroScriptPackageRuntime)

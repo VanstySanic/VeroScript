@@ -1,11 +1,19 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+import groovy.json.JsonSlurper
+
 plugins { id("com.android.library") version "8.9.2" }
 group = "com.vanstysanic.veroscript"
-val veroscriptAsmJitVersion = providers.gradleProperty("veroscriptAsmJitVersion").orElse("0.1.1")
-require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(veroscriptAsmJitVersion.get())) { "Invalid AsmJit release version" }
-version = veroscriptAsmJitVersion.get()
+val releaseVersions = layout.projectDirectory.file("../../../../../../Resources/Tools/Packaging/ReleaseVersions.json")
+val defaultAsmJitVersion = providers.fileContents(releaseVersions).asText.map { contents ->
+	val registry = JsonSlurper().parseText(contents.removePrefix("\uFEFF")) as? Map<*, *>
+	val businesses = registry?.get("businesses") as? Map<*, *>
+	businesses?.get("Jit") as? String ?: error("ReleaseVersions.json does not define a Jit version")
+}
+val veroscriptAsmJitVersion = providers.gradleProperty("veroscriptAsmJitVersion").orElse(defaultAsmJitVersion).get()
+require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(veroscriptAsmJitVersion)) { "Invalid AsmJit release version" }
+version = veroscriptAsmJitVersion
 
 android {
 	namespace = "com.vanstysanic.veroscript.asmjit"
@@ -17,7 +25,7 @@ android {
 		externalNativeBuild {
 			cmake {
 				arguments += listOf("-DVS_BUILD_VEROSCRIPT_EMBEDDED_ONLY=ON", "-DBUILD_TESTING=OFF",
-					"-DVS_VEROSCRIPT_ASMJIT_VERSION=${veroscriptAsmJitVersion.get()}",
+					"-DVS_VEROSCRIPT_ASMJIT_VERSION=${veroscriptAsmJitVersion}",
 					"-DVEROSCRIPT_BUILD_ASMJIT_BACKEND=ON", "-DVEROSCRIPT_ENABLE_ASMJIT=ON",
 					"-DVEROSCRIPT_BUILD_MOBILE_ADAPTERS=OFF", "-DANDROID_STL=c++_shared")
 				targets += listOf("VeroScriptAsmJitBackend")

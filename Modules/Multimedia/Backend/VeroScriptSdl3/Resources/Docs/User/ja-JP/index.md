@@ -9,7 +9,7 @@ SDL3 バックエンドは SDL 3.4.18 とプロバイダー ID `sdl3` を使用�
 ## インストール済みネイティブ SDK の使用
 
 ```cmake
-find_package(VeroScriptSdl3 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice と CreateDeviceAsync は既定 API の選択を共有します。�
 
 ## 音声
 
-音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.1.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
+音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.2.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
 
 ストリームは一時停止状態で開始し、それぞれ独立しています。録音のオーバーフローは未読データを破棄してフラグを保持し、音声スレッドでスクリプトコールバックは実行しません。ストリームを閉じ、所有スレッドで遅延解放を完了します。Linux の配布 SDK には ALSA/PulseAudio などの実ドライバーが必要です。マイク権限とブラウザーのユーザー操作はホストの責任であり、機器の利用可否は実ターゲットで確認します。
 

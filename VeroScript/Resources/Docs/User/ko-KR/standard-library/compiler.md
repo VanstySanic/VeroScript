@@ -1,5 +1,9 @@
 # 스크립트 컴파일 확장
 
+## 선언 조회
+
+`context.declarations(target, module, owner)`는 대상, 모듈 ID, 소유자 ID로 필터링하며 원래 순서를 유지합니다. 모듈이나 소유자에 빈 문자열을 지정하면 해당 조건이 적용되지 않습니다. `context.has_top_level_function("::Example::run")`은 현재 모듈의 최상위 함수를 조회합니다. 타입 교체 후 같은 단계에서 원래 소유자 ID로 허용된 선언을 추가할 수 있습니다.
+
 <a id="source-extension-activation"></a>
 
 호스트나 앱이 제공하는 확장으로 일반 검사 전에 애너테이션을 처리하거나 선언을 생성할 수 있습니다. 진입 파일의 시작 부분에서 선택적 주석과 앞선 컴파일러 import 다음에 import compiler로 활성화합니다. 일반 import는 확장 등록을 실행하지 않습니다.

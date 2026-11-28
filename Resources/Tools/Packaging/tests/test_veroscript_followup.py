@@ -5,6 +5,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -205,7 +206,7 @@ class FollowupTests(unittest.TestCase):
 						patch('veroscript_ide.shutil.which', side_effect=lambda name: str(repo / name)), \
 						patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact'), \
 						patch('veroscript_ide.verify_jetbrains_pair') as pair, \
-						patch.dict('os.environ', {'VEROSCRIPT_JETBRAINS_IDE_PATH': str(repo / 'rider')}):
+						patch('os.environ', dict(os.environ, VEROSCRIPT_JETBRAINS_IDE_PATH=str(repo / 'rider'))):
 					pins = {}
 					result = stage_ide(repo, repo / 'candidate', versions, [addon], runtime, dependency_pins=pins)
 					if addon == 'GuiJetBrains':
@@ -250,7 +251,7 @@ class FollowupTests(unittest.TestCase):
 		with patch('veroscript_ide.module_root', return_value=self.root), patch('veroscript_ide.check_ide_sources'), \
 				patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact'), \
 				patch('veroscript_ide.verify_jetbrains_pair', side_effect=verify_pair) as pair, \
-				patch.dict('os.environ', {'VEROSCRIPT_JETBRAINS_IDE_PATH': str(self.root / 'rider')}):
+				patch('os.environ', dict(os.environ, VEROSCRIPT_JETBRAINS_IDE_PATH=str(self.root / 'rider'))):
 			output = self.root / 'candidate'
 			stage_ide(self.root, output, versions, products, runtime)
 			pair.assert_called_once()
@@ -328,6 +329,7 @@ class FollowupTests(unittest.TestCase):
 	@unittest.skipUnless(shutil.which('cmake'), 'CMake is required for export consumption')
 	def test_application_exports_consume_an_independently_versioned_core_sdk(self):
 		import hashlib
+		from veroscript_release import source_native_version
 		stage = self.root / 'sdk'
 		lib = stage / 'lib'
 		lib.mkdir(parents=True)
@@ -340,14 +342,63 @@ class FollowupTests(unittest.TestCase):
 			folder = lib / 'cmake' / name
 			folder.mkdir()
 			source = REPO / owner / 'Resources/Tools/CMake' / (name + 'Config.cmake.in')
-			(folder / (name + 'Config.cmake')).write_text(source.read_text().replace('@PACKAGE_INIT@', ''))
+			configured = source.read_text().replace('@PACKAGE_INIT@', '').replace(
+				'@VS_VEROSCRIPT_NATIVE_VERSION@', source_native_version(REPO))
+			(folder / (name + 'Config.cmake')).write_text(configured)
 			(folder / (name + 'Targets.cmake')).write_text('# fixture targets')
 		finalize_application_sdk(stage, '2.3.4')
+		version_config = (core / 'VeroScriptConfigVersion.cmake').read_text()
+		application = lib / 'cmake/VeroScriptApplication'
+		(application / 'VeroScriptApplicationConfigVersion.cmake').write_text(version_config.replace('2.3.4', '0.1.1'))
+		(application / 'VeroScriptApplicationTargets.cmake').write_text(
+			'add_library(VeroScript::VeroScriptApplication INTERFACE IMPORTED)\n')
+
+		cpp_runtime = self.root / 'Cpp/Runtime'
+		cpp = cpp_runtime / 'lib/cmake/VeroScriptCpp'
+		cpp.mkdir(parents=True)
+		cpp_headers = cpp_runtime / 'include/Cpp'
+		cpp_headers.mkdir(parents=True)
+		(cpp_headers / 'VeroScriptCpp.h').touch()
+		(cpp_runtime / 'lib/VeroScriptCpp.lib').touch()
+		template = REPO / 'Extensions/Language/Cpp/VeroScriptCpp/Resources/Tools/CMake/VeroScriptCppConfig.cmake.in'
+		config = template.read_text(encoding='utf-8-sig')
+		values = {'VERSION': '3.4.5', 'CORE_VERSION': '2.3.4', 'BUILD_ID': hashlib.sha256(b'published core').hexdigest(),
+			'APPLICATION_ENABLED': '1', 'STATIC_PREFIX': '', 'STATIC_SUFFIX': '.lib', 'EXE_SUFFIX': '.exe'}
+		for name, value in values.items():
+			config = config.replace(f'@{name}@', value)
+		(cpp / 'VeroScriptCppConfig.cmake').write_text(config)
+		(cpp / 'VeroScriptCppConfigVersion.cmake').write_text(version_config.replace('2.3.4', '3.4.5'))
+
 		consumer = self.root / 'consumer'
 		consumer.mkdir()
-		(consumer / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.25)\nproject(ExportConsumer NONE)\nmacro(check_required_components name)\nendmacro()\nfind_package(VeroScriptApplication CONFIG REQUIRED)\nfind_package(VeroScriptPackageRuntime CONFIG REQUIRED)\n')
-		result = subprocess.run(['cmake', '-S', str(consumer), '-B', str(self.root / 'consumer-build'), '-DCMAKE_PREFIX_PATH=' + str(stage)], capture_output=True, text=True)
+		(consumer / 'CMakeLists.txt').write_text(
+			'cmake_minimum_required(VERSION 3.25)\n'
+			'project(ExportConsumer NONE)\n'
+			'macro(check_required_components name)\nendmacro()\n'
+			'find_package(VeroScriptCpp 3.4.5 EXACT CONFIG REQUIRED COMPONENTS Runtime)\n'
+			'find_package(VeroScriptPackageRuntime CONFIG REQUIRED)\n'
+			'if(NOT TARGET VeroScript::VeroScriptApplication OR NOT TARGET VeroScript::VeroScriptCpp)\n'
+			'\tmessage(FATAL_ERROR "C++ Runtime must import its Application dependency")\n'
+			'endif()\n')
+
+		def configure(name):
+			return subprocess.run(['cmake', '-S', str(consumer), '-B', str(self.root / name),
+				'-DCMAKE_PREFIX_PATH=' + str(cpp_runtime) + ';' + str(stage),
+				'-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF'],
+				capture_output=True, text=True, timeout=60)
+
+		result = configure('matching')
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		(application / 'VeroScriptApplicationCoreBuild.cmake').write_text(
+			f'set(VeroScriptApplication_CORE_BUILD_ID "{"0" * 64}")\n')
+		result = configure('wrong-build')
+		self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn('Application requires the matching Core SDK library build', result.stderr)
+		finalize_application_sdk(stage, '2.3.5')
+		result = configure('wrong-version')
+		self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertIn('2.3.5', result.stderr)
+		self.assertRegex(result.stderr, r'exactly\s+matches requested version\s+"2\.3\.5"')
 
 
 if __name__ == '__main__':

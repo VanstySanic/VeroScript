@@ -47,7 +47,12 @@
   "debug.attach.program": "호스트의 새 세션에 불러올 저장된 .vs 진입 파일입니다. 양쪽에서 동일한 절대 경로가 존재해야 합니다. 상대 경로는 소속 작업 공간 또는 소스 디렉터리를 기준으로 합니다.",
   "command.attachToDomain": "실행 도메인에 연결",
   "debug.domain.label": "VeroScript: 실행 도메인에 연결",
-  "debug.attachMode": "program은 저장된 스크립트를 호스트에 불러옵니다(기본값). domain은 호스트가 준비한 영구 도메인에 연결하며 program 또는 실행 옵션 재정의를 허용하지 않습니다. 호스트의 지원 선언이 필요합니다.",
+  "debug.attachMode": "저장된 스크립트에는 program을 사용합니다. ownerId와 programId를 함께 지정하면 준비된 프로그램을 선택합니다. 실행 도메인에는 domain을 사용합니다.",
   "debug.domainId": "예상 호스트 도메인 ID입니다. domain 모드 전용입니다. 비우거나 생략하면 해당 연결점에서 제공하는 도메인을 사용합니다.",
-  "setting.bracesOnNewLine": "빈 선언 또는 제어 블록에서 Enter를 누르면 여는 중괄호를 별도 줄로 옮깁니다. 편집기 들여쓰기를 따르며 Runtime이 필요하지 않습니다."
+  "setting.bracesOnNewLine": "빈 선언 또는 제어 블록에서 Enter를 누르면 여는 중괄호를 별도 줄로 옮깁니다. 편집기 들여쓰기를 따르며 Runtime이 필요하지 않습니다.",
+  "debug.prepared.launch": "VeroScript: 준비된 프로그램 시작",
+  "debug.prepared.attach": "VeroScript: 준비된 프로그램에 연결",
+  "debug.launchMode": "TCP DAP 호스트가 준비한 프로그램을 시작합니다.",
+  "debug.prepared.ownerId": "준비된 DAP 연결점이 제공하는 정확한 소유자 ID입니다.",
+  "debug.prepared.programId": "준비된 DAP 연결점이 제공하는 정확한 프로그램 ID입니다."
 }

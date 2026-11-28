@@ -159,6 +159,14 @@ GuiWidget／GuiProperty／GuiEvent Schema、Builder、烘焙产物、普通 VS �
 
 可使用[计数器标记](../../../../Examples/Markup/counter.vswml)、[组件标记](../../../../Examples/Markup/card.vswml)和[共享样式](../../../../Examples/Markup/layout.vswcss)作为输入。这些示例随 Resources 集成文档分发，不应假定功能 SDK 归档内含有示例目录。
 
+## 在 C++ 中验证候选页面或替换样式表
+
+<a id="native-gui-validation"></a>
+
+使用在 `VeroScriptGuiContext.h` 中声明了 `ValidateCandidate` 和 `ReplaceStyleSheet` 的 GUI SDK。在 GUI 所属线程空闲时，对当前 `FContext` 调用 `ValidateCandidate`。在独立上下文准备候选页面，并调用该上下文的 `Update` 检查布局。回调期间，当前挂载树及其订阅只读。读取挂载树上的属性时，包括继承属性，使用已提交的值。属性尚无已提交值时返回 `gui.binding_uninitialized`。回调返回假值即拒绝候选。验证成功后，由宿主切换到候选上下文。
+
+仅更新样式时，用原样式源标识通过 `FStyleSheet::Compile` 或 `CompileTyped` 编译替换表。调用 `FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)` 时传入样式表挂载的声明作用域。对于标记作用域，可在其根控件上调用 `GetDeclarationScope()`。作用域与源标识须唯一定位一份已挂载的样式表。接口先检查替换后的级联，拒绝时保留原表。成功后，在渲染前调用 `Update`。更新沿用已有控件，并按常规规则处理布局和焦点。
+
 ## 文本、字体、图片与绘制
 
 `Text` 是字面 UTF-8 文本，不作为 RML 解释。使用 `Text="..."` 或字符串 attribute 绑定；暂不支持 ML 正文文本或混合行内标记。字体族、字号、字重、字体样式、文本颜色／对齐、空白、溢出、省略、行高、字距、方向与语言默认从父级继承。`Direction` 指定段落基础方向，可为 auto/ltr/rtl；auto 使用每段的首个强方向字符，无强方向字符时使用 LTR。`Language` 只影响塑形，不覆盖 auto。RmlUi 对混合方向运行段排版，文本值仍保存逻辑 UTF-8 顺序，选区仍使用逻辑码点。ML 的 `Direction="auto" Language="ar"` 与 CSS 的 `direction: auto; language: ar;` 使用相同属性；left/right 对齐保持物理方向含义。

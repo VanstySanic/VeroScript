@@ -61,6 +61,13 @@ namespace VeroScript
 				return Vm.CheckExecutionGovernance();
 			});
 		}
+		bool SuspendCoroutine(EOpcode Opcode, std::uint16_t Operand) override
+		{
+			return Invoke([&]()
+			{
+				return Vm.SuspendCoroutine(Opcode, Operand);
+			});
+		}
 		bool ExecutionInterrupted(EExecutionInterruption Reason) override
 		{
 			return Invoke([&]()
@@ -609,6 +616,15 @@ namespace VeroScript
 			{
 				return Vm.PrepareHostKeyForInsert(Handle, OutKey, Location);
 			});
+		}
+		bool HostKeyMatchesType(const FHostObjectHandle& Key, std::string_view Type) override
+		{
+			return Invoke([&]() { return Vm.HostKeyMatchesType(Key, Type); });
+		}
+
+		bool ScriptKeyMatchesType(const FObjectHandle& Key, const std::string& Type) override
+		{
+			return Invoke([&]() { return Vm.ScriptKeyMatchesType(Key, Type); });
 		}
 		bool CloneValueOrReport(const FValue& Value, FValue& Out, const FSourceLocation& Location) override
 		{

@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <iostream>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -416,6 +417,257 @@ namespace
 		return vs_interop_value_create_set(Set.Handle, View("char"), Keys, 1) == VS_INTEROP_STATUS_OK && vs_interop_value_set_contains(Set.Handle, Key.Handle, &Contains) == VS_INTEROP_STATUS_OK && Contains && vs_interop_value_set_enumerate(Set.Handle, VisitCharacterSetElement, &Enumeration) == VS_INTEROP_STATUS_OK && Enumeration.bSawElement;
 	}
 
+	bool TestScriptObjectKeys()
+	{
+		vs_interop_session* Raw = nullptr;
+		if (vs_interop_session_create(nullptr, &Raw) != VS_INTEROP_STATUS_OK) return false;
+		std::unique_ptr<vs_interop_session, decltype(&vs_interop_session_destroy)>
+		    Session(Raw, vs_interop_session_destroy);
+		FValue First, Second, Number, Map, Set, Result;
+		vs_interop_run_result Run{sizeof(Run)};
+		const auto Fail = [&](const char* Stage)
+		{
+			char Error[512]{};
+			std::uint64_t Size = 0;
+			(void)vs_interop_session_copy_last_error(Raw, Error, sizeof(Error), &Size);
+			std::cerr << "object key fixture " << Stage << ": " << Error << '\n';
+			return false;
+		};
+		const char* Source =
+		    "export interface IKey { virtual int read()=0; }; "
+		    "export class Key : public IKey { public: int value = 7; virtual int read(){return value;} } "
+		    "export class DerivedKey : public Key {} "
+		    "int update(map<Key,int> m, set<Key> s, DerivedKey object) { Key k = object; "
+		    "m[k] = 9; s.add(k); if (!s.has(k)) return 0; return m[k]; }";
+		if (vs_interop_session_load_source(Raw, View(Source), View("interop-object-keys.vs"), &Run) != VS_INTEROP_STATUS_OK ||
+		    !Run.success || vs_interop_session_construct_object(Raw, View("DerivedKey"), nullptr, 0, First.Handle, &Run) != VS_INTEROP_STATUS_OK ||
+		    !Run.success || vs_interop_session_construct_object(Raw, View("DerivedKey"), nullptr, 0, Second.Handle, &Run) != VS_INTEROP_STATUS_OK ||
+		    !Run.success || vs_interop_value_set_int32(Number.Handle, 15) != VS_INTEROP_STATUS_OK)
+		{
+			return Fail("construct");
+		}
+		const vs_interop_value* Keys[] = {First.Handle, First.Handle};
+		const vs_interop_value* Values[] = {Number.Handle, Number.Handle};
+		if (vs_interop_value_set_int32(Result.Handle, 77) != VS_INTEROP_STATUS_OK)
+		{
+			return Fail("prepare rejected replacement");
+		}
+		const auto RejectsInterfaceKey = [&](vs_interop_status Status)
+		{
+			std::int32_t Preserved = 0;
+			return Status == VS_INTEROP_STATUS_TYPE_MISMATCH &&
+			    vs_interop_value_get_int32(Result.Handle, &Preserved) == VS_INTEROP_STATUS_OK && Preserved == 77;
+		};
+		for (const auto Kind : {VS_INTEROP_VALUE_MAP, VS_INTEROP_VALUE_ORDERED_MAP,
+		         VS_INTEROP_VALUE_MULTI_MAP, VS_INTEROP_VALUE_ORDERED_MULTI_MAP})
+		{
+			if (!RejectsInterfaceKey(vs_interop_value_create_map_kind(
+			        Result.Handle, Kind, View("IKey"), View("int"), Keys, Values, 2)))
+			{
+				return Fail("map accepted an interface key declaration or changed the output");
+			}
+		}
+		for (const auto Kind : {VS_INTEROP_VALUE_SET, VS_INTEROP_VALUE_MULTI_SET, VS_INTEROP_VALUE_ORDERED_MULTI_SET})
+		{
+			if (!RejectsInterfaceKey(vs_interop_value_create_set_kind(
+			        Result.Handle, Kind, View("IKey"), Keys, 2)))
+			{
+				return Fail("set accepted an interface key declaration or changed the output");
+			}
+		}
+		for (const std::uint8_t Ordered : {std::uint8_t{0}, std::uint8_t{1}})
+		{
+			std::uint64_t Count = 0;
+			std::uint8_t Found = 0;
+			std::int32_t Mapped = 0;
+			if (vs_interop_value_create_map(Map.Handle, View("Key"), View("int"), Ordered, Keys, Values, 2) != VS_INTEROP_STATUS_OK ||
+			    vs_interop_value_map_count(Map.Handle, &Count) != VS_INTEROP_STATUS_OK || Count != 1 ||
+			    vs_interop_value_map_get(Map.Handle, First.Handle, Result.Handle, &Found) != VS_INTEROP_STATUS_OK || !Found ||
+			    vs_interop_value_get_int32(Result.Handle, &Mapped) != VS_INTEROP_STATUS_OK || Mapped != 15 ||
+			    vs_interop_value_map_get(Map.Handle, Second.Handle, Result.Handle, &Found) != VS_INTEROP_STATUS_OK || Found)
+			{
+				return Fail("map");
+			}
+			Count = 0;
+			if (vs_interop_value_map_enumerate(Map.Handle,
+			        [](const vs_interop_value*, const vs_interop_value*, void* UserData)
+			        {
+				        ++*static_cast<std::uint64_t*>(UserData);
+				        return VS_INTEROP_CALLBACK_OK;
+			        }, &Count) != VS_INTEROP_STATUS_OK || Count != 1)
+			{
+				return Fail("map enumeration");
+			}
+		}
+		for (const auto Kind : {VS_INTEROP_VALUE_SET, VS_INTEROP_VALUE_MULTI_SET, VS_INTEROP_VALUE_ORDERED_MULTI_SET})
+		{
+			std::uint64_t Count = 0;
+			std::uint8_t Contains = 0;
+			if (vs_interop_value_create_set_kind(Set.Handle, Kind, View("Key"), Keys, 2) != VS_INTEROP_STATUS_OK ||
+			    vs_interop_value_set_count(Set.Handle, &Count) != VS_INTEROP_STATUS_OK ||
+			    Count != (Kind == VS_INTEROP_VALUE_SET ? 1u : 2u) ||
+			    vs_interop_value_set_contains(Set.Handle, First.Handle, &Contains) != VS_INTEROP_STATUS_OK || !Contains ||
+			    vs_interop_value_set_contains(Set.Handle, Second.Handle, &Contains) != VS_INTEROP_STATUS_OK || Contains)
+			{
+				return Fail("set");
+			}
+		}
+		if (vs_interop_value_create_map(Map.Handle, View("Key"), View("int"), 0, nullptr, nullptr, 0) != VS_INTEROP_STATUS_OK ||
+		    vs_interop_value_create_set(Set.Handle, View("Key"), nullptr, 0) != VS_INTEROP_STATUS_OK)
+		{
+			return Fail("empty containers");
+		}
+		vs_interop_value* Args[] = {Map.Handle, Set.Handle, First.Handle};
+		std::int32_t Mapped = 0;
+		if (vs_interop_session_call_function(Raw, View("update"), Args, 3, Result.Handle, &Run) != VS_INTEROP_STATUS_OK ||
+		    !Run.success || vs_interop_value_get_int32(Result.Handle, &Mapped) != VS_INTEROP_STATUS_OK || Mapped != 9 ||
+		    vs_interop_value_reset(First.Handle) != VS_INTEROP_STATUS_OK)
+		{
+			return Fail("first insertion into host-created empty containers");
+		}
+		std::uint64_t MapCount = 77, SetCount = 88;
+		vs_interop_status MapStatus = VS_INTEROP_STATUS_OK, SetStatus = VS_INTEROP_STATUS_OK;
+		std::thread Reader([&]
+		{
+			MapStatus = vs_interop_value_map_count(Map.Handle, &MapCount);
+			SetStatus = vs_interop_value_set_count(Set.Handle, &SetCount);
+		});
+		Reader.join();
+		if (MapStatus != VS_INTEROP_STATUS_WRONG_THREAD || SetStatus != VS_INTEROP_STATUS_WRONG_THREAD ||
+		    MapCount != 77 || SetCount != 88)
+		{
+			return Fail("foreign thread access to object key containers");
+		}
+		Raw = Session.release();
+		if (vs_interop_session_destroy(Raw) != VS_INTEROP_STATUS_OK)
+		{
+			return Fail("owner session shutdown");
+		}
+		if (vs_interop_value_map_count(Map.Handle, &MapCount) != VS_INTEROP_STATUS_ENGINE_ERROR ||
+		    vs_interop_value_set_count(Set.Handle, &SetCount) != VS_INTEROP_STATUS_ENGINE_ERROR ||
+		    MapCount != 77 || SetCount != 88)
+		{
+			std::cerr << "object key containers must become unavailable when their session closes\n";
+			return false;
+		}
+		return true;
+	}
+
+	bool TestEmptyScriptObjectKeyOwnership()
+	{
+		const auto CreateSession = []()
+		{
+			vs_interop_session* Raw = nullptr;
+			(void)vs_interop_session_create(nullptr, &Raw);
+			return std::unique_ptr<vs_interop_session, decltype(&vs_interop_session_destroy)>(
+			    Raw, vs_interop_session_destroy);
+		};
+		const auto Owner = CreateSession();
+		const auto Other = CreateSession();
+		const char* Source =
+		    "export class Key { public: int value = 7; } "
+		    "int take_map(map<Key,int> value) { return 12; } "
+		    "int take_ordered_map(ordered_map<Key,int> value) { return 12; } "
+		    "int take_multimap(multimap<Key,int> value) { return 12; } "
+		    "int take_ordered_multimap(ordered_multimap<Key,int> value) { return 12; } "
+		    "int take_set(set<Key> value) { return 12; } "
+		    "int take_multiset(multiset<Key> value) { return 12; } "
+		    "int take_ordered_multiset(ordered_multiset<Key> value) { return 12; } "
+		    "int take_nested(array<ordered_multiset<Key>> value) { return 12; } "
+		    "int take_scalar(set<int> value) { return 12; }";
+		vs_interop_run_result Run{sizeof(Run)};
+		for (auto* Session : {Owner.get(), Other.get()})
+		{
+			if (!Session ||
+			    vs_interop_session_load_source(Session, View(Source), View("interop-empty-object-keys.vs"), &Run) != VS_INTEROP_STATUS_OK ||
+			    !Run.success)
+			{
+				return false;
+			}
+		}
+
+		const struct
+		{
+			vs_interop_value_kind Kind;
+			const char* Function;
+			const char* ElementType;
+			bool NeedsOwner;
+		} Cases[] = {
+		    {VS_INTEROP_VALUE_MAP, "take_map", "Key", true},
+		    {VS_INTEROP_VALUE_ORDERED_MAP, "take_ordered_map", "Key", true},
+		    {VS_INTEROP_VALUE_MULTI_MAP, "take_multimap", "Key", true},
+		    {VS_INTEROP_VALUE_ORDERED_MULTI_MAP, "take_ordered_multimap", "Key", true},
+		    {VS_INTEROP_VALUE_SET, "take_set", "Key", true},
+		    {VS_INTEROP_VALUE_MULTI_SET, "take_multiset", "Key", true},
+		    {VS_INTEROP_VALUE_ORDERED_MULTI_SET, "take_ordered_multiset", "Key", true},
+		    {VS_INTEROP_VALUE_ARRAY, "take_nested", "ordered_multiset<Key>", true},
+		    {VS_INTEROP_VALUE_SET, "take_scalar", "int", false},
+		};
+		bool Success = true;
+		for (const auto& Case : Cases)
+		{
+			FValue Container, Result;
+			const auto Type = View(Case.ElementType);
+			vs_interop_status Created;
+			switch (Case.Kind)
+			{
+			case VS_INTEROP_VALUE_MAP:
+			case VS_INTEROP_VALUE_ORDERED_MAP:
+				{
+					Created = vs_interop_value_create_map(Container.Handle, Type, View("int"),
+					    Case.Kind == VS_INTEROP_VALUE_ORDERED_MAP, nullptr, nullptr, 0);
+					break;
+				}
+			case VS_INTEROP_VALUE_MULTI_MAP:
+			case VS_INTEROP_VALUE_ORDERED_MULTI_MAP:
+				{
+					Created = vs_interop_value_create_map_kind(Container.Handle, Case.Kind, Type, View("int"), nullptr, nullptr, 0);
+					break;
+				}
+			case VS_INTEROP_VALUE_ARRAY:
+				{
+					Created = vs_interop_value_create_array(Container.Handle, Type, nullptr, 0);
+					break;
+				}
+			default:
+				{
+					Created = vs_interop_value_create_set_kind(Container.Handle, Case.Kind, Type, nullptr, 0);
+					break;
+				}
+			}
+			// Clone before either session sees this backing. The first use must
+			// bind both aliases, even though there is no key object to inspect.
+			vs_interop_value* RawAlias = nullptr;
+			if (Created != VS_INTEROP_STATUS_OK ||
+			    vs_interop_value_clone(Container.Handle, &RawAlias) != VS_INTEROP_STATUS_OK)
+			{
+				return false;
+			}
+			const std::unique_ptr<vs_interop_value, decltype(&vs_interop_value_destroy)>
+			    Alias(RawAlias, vs_interop_value_destroy);
+			vs_interop_value* Args[] = {Container.Handle};
+			const auto Function = View(Case.Function);
+			if (vs_interop_session_call_function(Owner.get(), Function, Args, 1, Result.Handle, &Run) != VS_INTEROP_STATUS_OK ||
+			    !Run.success || vs_interop_value_set_int32(Result.Handle, 77) != VS_INTEROP_STATUS_OK)
+			{
+				std::cerr << "first use failed for " << Case.Function << '\n';
+				return false;
+			}
+			Args[0] = Alias.get();
+			const auto Status = vs_interop_session_call_function(Other.get(), Function, Args, 1, Result.Handle, &Run);
+			std::int32_t Returned = 0;
+			if (Status != (Case.NeedsOwner ? VS_INTEROP_STATUS_ENGINE_ERROR : VS_INTEROP_STATUS_OK) ||
+			    static_cast<bool>(Run.success) == Case.NeedsOwner ||
+			    vs_interop_value_get_int32(Result.Handle, &Returned) != VS_INTEROP_STATUS_OK ||
+			    Returned != (Case.NeedsOwner ? 77 : 12))
+			{
+				std::cerr << "unexpected second-session result for " << Case.Function << ": " << Status << '\n';
+				Success = false;
+			}
+		}
+		return Success;
+	}
+
 	bool TestMapAndSetKeyTypes()
 	{
 		FValue Container, Element, Mapped;
@@ -515,6 +767,16 @@ int main()
 	if (!TestCharacterKeys())
 	{
 		std::cerr << "FAIL: char keys use stable INT8 semantics\n";
+		Success = false;
+	}
+	if (!TestScriptObjectKeys())
+	{
+		std::cerr << "FAIL: script object identity keys round-trip across Interop\n";
+		Success = false;
+	}
+	if (!TestEmptyScriptObjectKeyOwnership())
+	{
+		std::cerr << "FAIL: empty object-key containers retain session ownership\n";
 		Success = false;
 	}
 	if (!TestMapAndSetKeyTypes())

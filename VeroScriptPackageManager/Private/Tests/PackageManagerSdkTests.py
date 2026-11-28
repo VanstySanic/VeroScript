@@ -16,7 +16,7 @@ import tempfile
 
 def main():
 	parser = argparse.ArgumentParser()
-	for name in ("source", "build", "cmake", "generator", "config", "core", "core-generated", "tooling", "cli"):
+	for name in ("source", "build", "cmake", "generator", "config", "version", "core", "core-generated", "tooling", "cli"):
 		parser.add_argument("--" + name, required=True)
 	parser.add_argument("--platform", default="")
 	args = parser.parse_args()
@@ -56,14 +56,14 @@ def main():
 		config.mkdir(parents=True)
 		template = (source / "VeroScript/Resources/Tools/CMake/VeroScriptConfig.cmake.in").read_text(
 			encoding="utf-8")
-		for key, value in {"VERSION": "0.1.1", "BUILD_ID": sha,
+		for key, value in {"VERSION": args.version, "BUILD_ID": sha,
 						   "STATIC_PREFIX": "lib" if core.name.startswith("lib") else "",
 						   "STATIC_SUFFIX": core.suffix}.items():
 			template = template.replace("@" + key + "@", value)
 		config_file = config / "VeroScriptConfig.cmake"
 		config_file.write_text(template, encoding="utf-8")
 		run(args.cmake, "-DOUTPUT_FILE:FILEPATH=" + str(config / "VeroScriptConfigVersion.cmake"),
-			"-DPACKAGE_SEMANTIC_VERSION:STRING=0.1.1",
+			"-DPACKAGE_SEMANTIC_VERSION:STRING=" + args.version,
 			"-DPACKAGE_POINTER_SIZE:STRING=" + str(struct.calcsize("P")), "-P",
 			source / "Resources/Tools/CMake/write-cmake-package-version.cmake")
 		consumer = source / "VeroScriptPackageManager/Resources/Examples/Embed"
@@ -152,7 +152,7 @@ def main():
 		(shared_source / "CMakeLists.txt").write_text(
 			'cmake_minimum_required(VERSION 3.25)\n'
 			'project(PackageSharedHost LANGUAGES CXX)\n'
-			'find_package(VeroScriptPackageManager 0.1.1 EXACT CONFIG REQUIRED)\n'
+			f'find_package(VeroScriptPackageManager {args.version} EXACT CONFIG REQUIRED)\n'
 			'add_library(package-shared-host SHARED host.cpp)\n'
 			'set_target_properties(package-shared-host PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)\n'
 			'target_link_libraries(package-shared-host PRIVATE VeroScript::VeroScriptPackageManager)\n'

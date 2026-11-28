@@ -28,7 +28,7 @@ Platform code signing remains a platform build step. Append single-file content 
 
 `VeroScriptSession::ReloadApplication` stages script state and the content environment together and rolls both back if initialization fails. A changed native binding catalog requires `LoadApplication` and a fresh application lifetime. Release external script value roots before replacing code. Use the existing owning-thread Session contract; cancellation cannot interrupt an arbitrary blocking host callback.
 
-Install SDK targets with `find_package(VeroScriptApplication 0.1.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
+Install SDK targets with `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
 
 Source entries retain owned `compile` defaults (defines, function macros, safe implicit import paths and visibility flags). Use `FPreparedApplication::CompileSource` for the common compilation entry; `VeroScriptSession::LoadApplication` calls it automatically. Directory and single-file application signatures use content scope; native platform signing remains separate.
 
@@ -48,6 +48,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 ```
 
 Application content and cache paths must use physical filesystem entries. On macOS, the root-owned system aliases `/tmp`, `/var` and `/etc` are accepted only when they resolve to `/private/tmp`, `/private/var` and `/private/etc` respectively. Other symbolic links and special entries remain rejected; this does not permit links inside application content or caches.
+
+The application descriptor’s `requirements.coreVersion` uses a numeric `major.minor.patch` string. The schema checks its shape. The application loader requires an exact match with the installed Core when it validates the descriptor. Rebuild an application for the selected Core instead of changing the version field in an existing archive.
 
 <!-- docs-navigation -->
 

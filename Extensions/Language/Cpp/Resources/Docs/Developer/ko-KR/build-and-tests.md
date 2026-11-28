@@ -68,6 +68,24 @@ C++ package는 같은 release build에서 만든 Core library의 SHA-256 identit
 
 검증에는 직접 및 중첩 필드 별칭, for 초기화의 참조, 멤버 및 캡처된 수신자, 제네릭 필드와 구조체 필드의 기본 저장소도 포함됩니다. 생성 테스트는 지속되는 인덱스 저장소와 임시 값 타입 수신자의 별칭을 거부합니다. 재귀 정리 검사는 제네릭 특수화를 등록할 수 있는 조회 전에 타입 이름의 스냅샷을 저장합니다.
 
+## 공유 C++ 호스트 라이브러리 빌드와 설치 및 테스트
+
+<a id="shared-host-build"></a>
+
+Windows, Linux 또는 macOS용 전체 소스 빌드에서는 `VeroScriptCppHost`를 선택해 사용할 수 있습니다. `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY`의 기본값은 `OFF`이고 `VeroScriptBytecodeVm` 타깃이 필요합니다. 저장소 루트에서 실행하고 쓰기 가능한 설치 경로를 사용합니다.
+
+```sh
+cmake -S . -B build/cpp-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVEROSCRIPT_BUILD_VM_BACKEND=ON -DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON
+cmake --build build/cpp-host --config Release --target VeroScriptCppHost
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptExecutionContract
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptCppHost
+ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$' --output-on-failure
+```
+
+`VeroScriptCppHostConfig.cmake`는 정확히 같은 버전의 `VeroScriptExecutionContract` SDK를 요구합니다. 팩터리는 호스트에 접근하기 전에 네이티브 확장 ABI와 C++ 호스트 레이아웃 ID를 검사합니다. 호스트, 공급자와 라이브러리 구성 요소는 한 빌드에서 가져옵니다. `BUILD_TESTING`을 켠 네이티브 빌드에서는 `VeroScriptCppHostInstalledTests`가 두 구성 요소를 테스트용 경로에 설치한 후 독립 호스트와 헤더 전용 공급자를 빌드합니다. ABI 불일치 거부, 등록, 스크립트 실행과 세션을 해제한 뒤의 공급자 수명을 검증합니다.
+
+이 옵션을 켜면 데스크톱 패키저가 공유 호스트의 CMake 내보내기와 일치하는 실행 계약을 C++ `Runtime` 구성 요소에 배치합니다. 네이티브 패키징은 이 경로를 사용하는 독립 소비자를 검증합니다. 크로스 조립은 대상 바이너리와 재배치 가능한 CMake 임포트를 검증하며 대상에서의 실행 검증은 별도로 기록합니다. 모바일 C++ 패키지는 공유 호스트를 명시적으로 끄고 관련 헤더와 바이너리를 제외합니다.
+
 <!-- docs-navigation -->
 
 ---

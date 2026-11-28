@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

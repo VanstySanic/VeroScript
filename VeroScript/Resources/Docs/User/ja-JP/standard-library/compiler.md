@@ -1,5 +1,9 @@
 # スクリプトによるコンパイル拡張
 
+## 宣言の検索
+
+`context.declarations(target, module, owner)` は対象、モジュール ID、owner ID で宣言を絞り込み、元の順序を保ちます。空文字列を指定するとその条件を外せます。`context.has_top_level_function("::Example::run")` は現在のモジュールのトップレベル関数を調べます。型の置換後、同じフェーズで許可される宣言を元の owner ID を使って追加できます。
+
 <a id="source-extension-activation"></a>
 
 ホストやアプリが提供する拡張で、通常の検査前に注釈を処理したり宣言を生成できます。エントリーファイル先頭で、任意のコメントや先行するコンパイラー import の後に import compiler を置いて有効化します。通常の import は拡張登録を実行しません。

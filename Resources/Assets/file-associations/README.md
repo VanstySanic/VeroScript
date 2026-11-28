@@ -1,5 +1,7 @@
 # VeroScript file icons and source-file integration
 
+<!-- locale-navigation -->
+
 > **Documentation:** [English](../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md) · [Français](../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md) · [日本語](../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md) · [한국어](../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) · [简体中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md) · [繁體中文](../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md)
 
 This directory supplies file icons and editor-independent `.vs` document

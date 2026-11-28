@@ -737,6 +737,7 @@ namespace VeroScript::AsmJit::JitLinear
 		FTypedLoopExecutionResult Result;
 		Result.NextBytecodeOffset = HeaderOffset;
 		Result.ErrorBytecodeOffset = HeaderOffset;
+		Result.Guard = EJitSiteGuard::NoPlan;
 		if (HeaderOffset >= Plans.PlanAtOffset.size())
 		{
 			return Result;
@@ -747,6 +748,11 @@ namespace VeroScript::AsmJit::JitLinear
 			return Result;
 		}
 		const FTypedLoopPlan& Plan = Plans.Plans[EncodedIndex - 1u];
+		Result.Guard = Plan.bRuntimeBoundArrayPush ? EJitSiteGuard::ArrayPushBinding : EJitSiteGuard::TypeOrLayout;
+		const auto Decline = [HeaderOffset](const EJitSiteGuard Reason)
+		{
+			return FTypedLoopExecutionResult{ETypedLoopExecution::NotHandled, HeaderOffset, HeaderOffset, Reason};
+		};
 		if (!Plan.FieldMethods.empty() || std::any_of(Plan.GenericPureMethods.begin(), Plan.GenericPureMethods.end(),
 			[](const auto& Method) {return !Method.FieldNameIndices.empty();}))
 		{
@@ -776,11 +782,11 @@ namespace VeroScript::AsmJit::JitLinear
 					: Instructions[1].Opcode == EOpcode::ConstI32 && !Instructions[1].bImmediateU32 && !Instructions[1].bImmediateF32 && Instructions[1].WideImmediateKind == ETypedLoopLocalKind::Unsupported ? &Instructions[1].Immediate : nullptr;
 				bEmpty = Counter && Limit && *Counter >= *Limit;
 			}
-			if (bEmpty) return {ETypedLoopExecution::Completed, Plan.ExitOffset, Plan.HeaderOffset};
+			if (bEmpty) return {ETypedLoopExecution::Completed, Plan.ExitOffset, Plan.HeaderOffset, EJitSiteGuard::ZeroIterations};
 		}
 		if (Plan.bRuntimeBoundArrayPush && (Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback()))
 		{
-			return Result;
+			return Decline(EJitSiteGuard::Observation);
 		}
 
 		using FDirectFieldBinding = FTypedLoopNativeFieldBinding;
@@ -901,19 +907,29 @@ namespace VeroScript::AsmJit::JitLinear
 			}
 			return true;
 		};
-		if (!Plan.bHoistsNonEscapingObject && !PrepareDirectFieldMethods()) return Result;
+		if (!Plan.bHoistsNonEscapingObject && !PrepareDirectFieldMethods())
+		{
+			return Decline(Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback()
+			    ? EJitSiteGuard::Observation : EJitSiteGuard::Receiver);
+		}
 
-		if (Plan.bUsesTextOperations && (Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback())) return Result;
+		if (Plan.bUsesTextOperations && (Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback()))
+		{
+			return Decline(EJitSiteGuard::Observation);
+		}
 		if (std::any_of(Plan.Instructions.begin(), Plan.Instructions.end(), [](const auto &I)
 				{
 					return I.TextFunctionIndex != 0xFFFFu;
 				}) &&
 			!Vm.JitCanInlineTextProjection())
 		{
-			return Result;
+			return Decline(EJitSiteGuard::Receiver);
 		}
 		auto* const TextBuffers = Plan.TextBuffers.get();
-		if (TextBuffers && TextBuffers->Active.exchange(true, std::memory_order_acquire)) return Result;
+		if (TextBuffers && TextBuffers->Active.exchange(true, std::memory_order_acquire))
+		{
+			return Decline(EJitSiteGuard::ScratchInUse);
+		}
 		struct FTextBufferLease
 		{
 			FTypedLoopTextBufferPool* Pool;
@@ -931,7 +947,7 @@ namespace VeroScript::AsmJit::JitLinear
 		std::vector<FLocalBinding> ExtendedLocals;
 		FLocalBinding* Locals = InlineLocals.data();
 		const std::size_t LocalCount = Plan.LocalCount;
-		if (Plan.bRuntimeBoundArrayPush && LocalCount > InlineLocals.size()) return Result;
+		if (Plan.bRuntimeBoundArrayPush && LocalCount > InlineLocals.size()) return Decline(EJitSiteGuard::ArrayPushBinding);
 		// Compact, rooted receiver views for object arrays. Each element binding
 		// retains its authoritative FValue while exposing only the raw object pointer
 		// to generated code; no shared_ptr/FValue work remains inside the loop.
@@ -1245,7 +1261,11 @@ namespace VeroScript::AsmJit::JitLinear
 		std::int32_t HoistedObjectCounterBefore = 0;
 		if (Plan.bHoistsNonEscapingObject)
 		{
-			if (!Vm.JitCanUseDirectScalarMethod() || Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback() || Plan.HoistedObjectSlot >= LocalCount || Plan.HoistedObjectCounterSlot >= LocalCount)
+			if (Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback())
+			{
+				return Decline(EJitSiteGuard::Observation);
+			}
+			if (!Vm.JitCanUseDirectScalarMethod() || Plan.HoistedObjectSlot >= LocalCount || Plan.HoistedObjectCounterSlot >= LocalCount)
 			{
 				return Result;
 			}
@@ -1291,7 +1311,8 @@ namespace VeroScript::AsmJit::JitLinear
 			}
 			if (!bEntryGuardKnown || !bEntersLoop)
 			{
-				return Result;
+				// Leave branch interpretation authoritative for the hoisted plan.
+				return Decline(bEntryGuardKnown ? EJitSiteGuard::ZeroIterations : EJitSiteGuard::Range);
 			}
 			HoistedObjectCounterBefore = *Counter;
 			FValue* const PreviousObject = Vm.JitBorrowDirectLinearLocal(
@@ -1568,14 +1589,15 @@ namespace VeroScript::AsmJit::JitLinear
 				}
 			}
 		}
-		if (Plan.bHoistsNonEscapingObject && !PrepareDirectFieldMethods()) return Result;
+		if (Plan.bHoistsNonEscapingObject && !PrepareDirectFieldMethods()) return Decline(EJitSiteGuard::Receiver);
 		if (!Plan.GenericPureMethods.empty())
 		{
 			if (!Vm.JitCanUseDirectScalarMethod() || Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback())
 			{
-				return Result;
+				return Decline(Vm.JitHasInstanceCallInterceptor() || Vm.JitHasMutationCallback()
+				    ? EJitSiteGuard::Observation : EJitSiteGuard::Receiver);
 			}
-			if (bHasLifetimeVirtualReceiver) return Result;
+			if (bHasLifetimeVirtualReceiver) return Decline(EJitSiteGuard::Receiver);
 			PolymorphicMethods.resize(Plan.Instructions.size());
 			PolymorphicCandidates.resize(Plan.Instructions.size());
 			PolymorphicCaches.resize(Plan.Instructions.size());
@@ -1602,7 +1624,7 @@ namespace VeroScript::AsmJit::JitLinear
 				}
 				if (Candidates.empty())
 				{
-					return Result;
+					return Decline(EJitSiteGuard::NoNativeCode);
 				}
 				auto& Cache = PolymorphicCaches[Index];
 				const bool bFieldAware = std::any_of(Candidates.begin(), Candidates.end(),
@@ -1689,7 +1711,7 @@ namespace VeroScript::AsmJit::JitLinear
 			// that retains raw slots therefore declines before its first mutation.
 			if (Plan.bMutatesDirectScalarFields && Vm.JitHasMutationCallback())
 			{
-				return Result;
+				return Decline(EJitSiteGuard::Observation);
 			}
 			for (std::size_t Index = 0; Index < Plan.Instructions.size(); ++Index)
 			{
@@ -2378,7 +2400,10 @@ namespace VeroScript::AsmJit::JitLinear
 			{
 				return Instruction.Opcode == EOpcode::CallBuiltin && (static_cast<EBuiltinId>(Instruction.Immediate) == EBuiltinId::ToInt64 || static_cast<EBuiltinId>(Instruction.Immediate) == EBuiltinId::ToUInt64 || static_cast<EBuiltinId>(Instruction.Immediate) == EBuiltinId::Len);
 			});
-			if (Plan.bOwnsStringTemporaries && bUsesWide && !Plan.NativeWideCode) return Result;
+			if (Plan.bOwnsStringTemporaries && bUsesWide && !Plan.NativeWideCode)
+			{
+				return Decline(EJitSiteGuard::NoNativeCode);
+			}
 			if (Plan.bUsesTextOperations)
 			{
 				for (std::size_t Pc = 0; Pc < Plan.Instructions.size(); ++Pc)
@@ -2394,7 +2419,7 @@ namespace VeroScript::AsmJit::JitLinear
 			}
 			if (Plan.bRuntimeBoundArrayPush && (bUsesWide || !bNativeKindsValid))
 			{
-				return Result;
+				return Decline(EJitSiteGuard::ArrayPushBinding);
 			}
 			if (bUsesWide)
 			{
@@ -2437,7 +2462,7 @@ namespace VeroScript::AsmJit::JitLinear
 					}
 					// Optional runtime-bound plans may decline after validation.
 					// Their preflight cannot change local tags or release owners.
-					if (Plan.bRuntimeBoundArrayPush) return Result;
+					if (Plan.bRuntimeBoundArrayPush) return Decline(EJitSiteGuard::ArrayPushBinding);
 					Locals[Slot] = {};
 					if (LocalKinds[Slot] == K::I32)
 					{
@@ -3000,7 +3025,7 @@ namespace VeroScript::AsmJit::JitLinear
 				if (Status == 0)
 				{
 					return {ETypedLoopExecution::Completed, Plan.ExitOffset,
-					    Plan.HeaderOffset};
+					    Plan.HeaderOffset, EJitSiteGuard::None, Kernel != nullptr};
 				}
 				if (Plan.bUsesTextOperations)
 				{
@@ -3047,13 +3072,13 @@ namespace VeroScript::AsmJit::JitLinear
 		// Direct object methods are implemented by the native loop kernel only.
 		// If that kernel is unavailable (for example on A64), reject the plan
 		// before the portable executor can mutate locals and reach an unsupported call.
-		if (Plan.bRuntimeBoundArrayPush) return Result;
+		if (Plan.bRuntimeBoundArrayPush) return Decline(EJitSiteGuard::ArrayPushBinding);
 		if (Plan.FusedKind == FTypedLoopPlan::EFusedKind::None && std::any_of(Plan.Instructions.begin(), Plan.Instructions.end(), [](const FTypedLoopInstruction& Instruction)
 		{
 			return Instruction.Opcode == EOpcode::CallBoundMethod || (Instruction.Opcode == EOpcode::CallMethod && Instruction.Immediate == 0);
 		}))
 		{
-			return Result;
+			return Decline(EJitSiteGuard::NoNativeCode);
 		}
 		if (Plan.FusedKind == FTypedLoopPlan::EFusedKind::DirectFieldAccumulate)
 		{

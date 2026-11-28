@@ -2371,6 +2371,7 @@ namespace VeroScript::AsmJit::JitLinear
 		    const std::size_t Header,
 		    const std::size_t BackEdgeIp,
 		    const bool bFunctionMayUseWideIntegers,
+		    const bool bAllowLocalScalarRegion,
 		    const std::vector<JitIr::EValueType>* const LocalTypes,
 		    const std::vector<bool>& UnsupportedWideLocals,
 		    const std::vector<std::size_t>* const TextAddOffsets,
@@ -2498,12 +2499,15 @@ namespace VeroScript::AsmJit::JitLinear
 				Offsets.push_back(Ip);
 				Ip += Size;
 			}
-			if ((!bUsesContainer && !bUsesDirectField && !bUsesWide && !bUsesText) || ExitOffset == 0 || ((bUsesWide || bUsesStringConversions) && bUsesUnsupportedWideValues))
+			const bool bLocalScalarRegion = !bUsesContainer && !bUsesDirectField && !bUsesWide && !bUsesText;
+			if ((bLocalScalarRegion && !bAllowLocalScalarRegion) || ExitOffset == 0
+			    || ((bUsesWide || bUsesStringConversions) && bUsesUnsupportedWideValues))
 			{
 				return false;
 			}
 
 			OutPlan = {};
+			OutPlan.bLocalScalarRegion = bLocalScalarRegion;
 			OutPlan.bWideCandidate = bUsesWide;
 			OutPlan.bUsesTextOperations = bUsesText;
 			OutPlan.HeaderOffset = static_cast<std::uint32_t>(Header);
@@ -3570,6 +3574,7 @@ namespace VeroScript::AsmJit::JitLinear
 	    const bool bAllowScalarArrayStorage,
 	    const bool bAllowScalarMapStorage,
 	    const bool bAllowScalarSetStorage,
+	    const bool bAllowLocalScalarRegion,
 	    const std::vector<std::size_t>* const TextAddOffsets,
 	    const std::vector<std::size_t>* const UnsupportedTextFormatOffsets)
 	{
@@ -3720,7 +3725,9 @@ namespace VeroScript::AsmJit::JitLinear
 					++Plans->BackwardLoopCount;
 					FTypedLoopPlan Plan;
 					const bool bBuiltTypedPlan =
-					    TryBuildPlan(Module, Function, Target, Ip, bFunctionMayUseWideIntegers, LocalTypes, UnsupportedWideLocals, TextAddOffsets, UnsupportedTextFormatOffsets, Plan) || TryBuildHoistedNonEscapingObjectPlan(Module, Function, Target, Ip, Plan);
+					    TryBuildPlan(Module, Function, Target, Ip, bFunctionMayUseWideIntegers, bAllowLocalScalarRegion,
+					        LocalTypes, UnsupportedWideLocals, TextAddOffsets, UnsupportedTextFormatOffsets, Plan)
+					    || TryBuildHoistedNonEscapingObjectPlan(Module, Function, Target, Ip, Plan);
 					const bool bHasStorageProof = bBuiltTypedPlan && TypedContainerMethodsHaveProvenStorage(
 					    Plan, bFusedScalarStorageSafe, bAllowScalarArrayStorage, bAllowScalarMapStorage, bAllowScalarSetStorage);
 					// A call outside the loop can defeat whole-function escape analysis
@@ -3965,6 +3972,14 @@ namespace VeroScript::AsmJit::JitLinear
 							{
 								Plan.NativeI32Code = reinterpret_cast<void*>(
 								    Arena.EmitTypedLoopI32(Plan));
+								if (Plan.bLocalScalarRegion)
+								{
+									// Whole-function NativeCfg has already been tried.
+									// Admit a mixed function's numeric region only with
+									// a real kernel, leaving ownership on the Core frame.
+									bAdmitPlan = Plan.NativeI32Code != nullptr;
+									Plans->bHasProfitablePlan |= bAdmitPlan;
+								}
 								if (Plan.bRuntimeBoundArrayPush && !Plan.NativeI32Code)
 								{
 									bAdmitPlan = false;
@@ -4071,7 +4086,7 @@ namespace VeroScript::AsmJit::JitLinear
 							    Plans->Plans.size());
 							++Plans->PlannedBackwardLoopCount;
 						}
-						else
+						else if (!Plan.bLocalScalarRegion)
 						{
 							Plans->bHasUnplannedComplexLoop = true;
 							Plans->bNativeOnlyPlanUnavailable |= !Plan.bRuntimeBoundArrayPush;

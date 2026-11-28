@@ -18,6 +18,7 @@
 #include "VeroScriptStandardLibrary.h"
 #include "VeroScriptVariant.h"
 #include "VeroScriptStandardLibraryServices.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
 #include <algorithm>
 #include <cctype>
@@ -37,7 +38,7 @@
 #include <unordered_set>
 
 #ifndef VEROSCRIPT_CSHARP_AOT_VERSION
-#define VEROSCRIPT_CSHARP_AOT_VERSION "0.1.1"
+#define VEROSCRIPT_CSHARP_AOT_VERSION "0.2.1"
 #endif
 
 namespace VeroScript
@@ -12046,14 +12047,16 @@ internal static partial class VeroScriptGeneratedProgram
 		    const std::string_view SourceLabel,
 		    std::string& OutError,
 		    const FCodegenOptions& Options,
-		    const bool bLoadEntryFile = false)
+		    const bool bLoadEntryFile = false,
+		    std::vector<std::string>* OutInputFiles = nullptr)
 		{
 			if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 			{
 				auto Effective = Options;
 				if (!ApplyCodegenModuleEnvironment(Effective, OutError)) return {};
-				return LoadCSharpProgram(Source, SourceLabel, OutError, Effective, bLoadEntryFile);
+				return LoadCSharpProgram(Source, SourceLabel, OutError, Effective, bLoadEntryFile, OutInputFiles);
 			}
+			CompileInputs::FTrackingScope Tracking(OutInputFiles != nullptr);
 			const std::string OwnedSource(Source);
 			const std::string Label(SourceLabel.empty() && !bLoadEntryFile ? "csharp_aot.vs" : std::string(SourceLabel));
 			VeroScriptModuleLoader Loader(Label, Options.CompileProcessing.ModuleEnvironment);
@@ -12113,7 +12116,25 @@ internal static partial class VeroScriptGeneratedProgram
 				    : CSharpDiagnostic("module load failed");
 				return nullptr;
 			}
-			return PrepareCodegenProgram(std::move(Program), Options.AnnotationProcessing, Options.Bindings, OutError);
+			auto Prepared = PrepareCodegenProgram(std::move(Program), Options.AnnotationProcessing, Options.Bindings, OutError);
+			if (Prepared && OutInputFiles)
+			{
+				const auto& Stamps = Loader.GetLoadedFileStamps();
+				OutInputFiles->reserve(OutInputFiles->size() + Stamps.size());
+				for (const auto& Stamp : Stamps)
+				{
+					OutInputFiles->push_back(Stamp.Path);
+				}
+				// Declaration preparation can read additional inputs through compiler extensions.
+				if (auto Snapshot = Tracking.Finish(true, 0))
+				{
+					for (auto& File : Snapshot->Files)
+					{
+						OutInputFiles->push_back(std::move(File.PhysicalPath));
+					}
+				}
+			}
+			return Prepared;
 		}
 
 		bool EmitCSharpFromSourceInternal(
@@ -12121,12 +12142,13 @@ internal static partial class VeroScriptGeneratedProgram
 		    const std::string_view SourceLabel,
 		    std::string& OutCSharp,
 		    std::string& OutError,
-		    const FCodegenOptions& Options)
+		    const FCodegenOptions& Options,
+		    std::vector<std::string>* OutInputFiles = nullptr)
 		{
 			OutCSharp.clear();
 			OutError.clear();
 			const std::unique_ptr<FProgram> Program =
-			    LoadCSharpProgram(Source, SourceLabel, OutError, Options);
+			    LoadCSharpProgram(Source, SourceLabel, OutError, Options, false, OutInputFiles);
 			if (!Program)
 			{
 				return false;
@@ -12374,11 +12396,27 @@ internal static partial class VeroScriptGeneratedProgram
 			OutError = CSharpDiagnostic("cannot open script: " + InputPath);
 			return false;
 		}
+		FCodegenOptions Options;
+		Options.ImportPaths = ImportPaths;
+		Options.Defines = Defines;
+		Options.ImplicitImportPaths = ImplicitImportPaths;
+		Options.bAllowCircularImports = bAllowCircularImports;
+		Options.bAllowProjectWideAccess = bAllowProjectWideAccess;
+		std::vector<std::string> InputFiles{InputPath};
 		std::string CSharp;
-		if (!EmitCSharpFromSource(Source, InputPath, CSharp, OutError,
-		        ImportPaths, Defines, ImplicitImportPaths,
-		        bAllowCircularImports, bAllowProjectWideAccess))
+		if (!EmitCSharpFromSourceInternal(Source, InputPath, CSharp, OutError, Options, &InputFiles))
 		{
+			return false;
+		}
+		const auto Output = PathUtil::FromUtf8(OutPath);
+		const auto IsOutput = [&](const std::string& Input)
+		{
+			std::error_code Error;
+			return std::filesystem::equivalent(Output, PathUtil::FromUtf8(Input), Error);
+		};
+		if (std::any_of(InputFiles.begin(), InputFiles.end(), IsOutput))
+		{
+			OutError = CSharpDiagnostic("output path must differ from AOT inputs: " + OutPath);
 			return false;
 		}
 		return WriteTextFileAtomically(OutPath, CSharp, OutError);
@@ -12411,17 +12449,32 @@ internal static partial class VeroScriptGeneratedProgram
 	    FCSharpAotSourceBundle& OutBundle,
 	    std::string& OutError)
 	{
+		return EmitCSharpSourceBundleFromFile(ScriptPath, BundleName, Options, OutBundle, OutError, nullptr);
+	}
+
+	bool EmitCSharpSourceBundleFromFile(
+	    const std::string_view ScriptPath,
+	    const std::string_view BundleName,
+	    const FCodegenOptions& Options,
+	    FCSharpAotSourceBundle& OutBundle,
+	    std::string& OutError,
+	    std::vector<std::string>* OutInputFiles)
+	{
+		if (OutInputFiles)
+		{
+			OutInputFiles->clear();
+		}
 		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 		{
 			auto Effective = Options;
 			OutBundle = {};
 			OutError.clear();
 			if (!ApplyCodegenModuleEnvironment(Effective, OutError)) return false;
-			return EmitCSharpSourceBundleFromFile(ScriptPath, BundleName, Effective, OutBundle, OutError);
+			return EmitCSharpSourceBundleFromFile(ScriptPath, BundleName, Effective, OutBundle, OutError, OutInputFiles);
 		}
 		OutBundle = {};
 		OutError.clear();
-		const auto Program = LoadCSharpProgram({}, ScriptPath, OutError, Options, true);
+		const auto Program = LoadCSharpProgram({}, ScriptPath, OutError, Options, true, OutInputFiles);
 		return Program && EmitCSharpSourceBundleFromProgram(*Program, BundleName, Options, OutBundle, OutError);
 	}
 
@@ -12449,15 +12502,28 @@ internal static partial class VeroScriptGeneratedProgram
 	    const FCodegenOptions& Options,
 	    FCodegenResult& OutResult)
 	{
+		return EmitFromFileWithInputs(ScriptPath, Options, OutResult, nullptr);
+	}
+
+	bool FCSharpCodegenBackend::EmitFromFileWithInputs(
+	    const std::string_view ScriptPath,
+	    const FCodegenOptions& Options,
+	    FCodegenResult& OutResult,
+	    std::vector<std::string>* OutInputFiles)
+	{
+		if (OutInputFiles)
+		{
+			OutInputFiles->clear();
+		}
 		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 		{
 			auto Effective = Options;
 			OutResult = {};
 			if (!ApplyCodegenModuleEnvironment(Effective, OutResult.Error)) return false;
-			return EmitFromFile(ScriptPath, Effective, OutResult);
+			return EmitFromFileWithInputs(ScriptPath, Effective, OutResult, OutInputFiles);
 		}
 		OutResult = {};
-		const auto Program = LoadCSharpProgram({}, ScriptPath, OutResult.Error, Options, true);
+		const auto Program = LoadCSharpProgram({}, ScriptPath, OutResult.Error, Options, true, OutInputFiles);
 		OutResult.bSuccess = Program && EmitCSharpFromProgramInternal(*Program, OutResult.Output, OutResult.Error, Options.Bindings);
 		return OutResult.bSuccess;
 	}

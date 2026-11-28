@@ -41,6 +41,16 @@ Runtime、依存環境、ランチャーは個別に省略できます。ソー�
 
 Windows Runtime の一覧には、配置済みの MSVC 再頒布可能ライブラリとライセンス通知が含まれます。Runtime を同梱するディレクトリ／ZIP アプリでは、これらをランチャーの隣にも配置します。単一ファイルのランチャーにもネイティブローダーの前提条件が適用されます。動的 CRT ビルドでは対象システムに対応する VC++ Redistributable が必要です。この前提条件をなくす場合は、関連するネイティブコンポーネントを一貫した静的 CRT 設定でソースからビルドしてください。
 
+<a id="embedding-build-service"></a>
+
+## ビルドサービスの組み込み
+
+再帰走査でディレクトリの末尾名を除外するには `FBuildRequest::SourceScanExcludedDirectories` を使います。`AdditionalSourceExtensions` は、先頭のドットを省略可能な単一の拡張子を追加します。照合はホストのファイルシステムにおけるパスの同一性規則に従います。明示的な入口と実際の依存先は引き続き検証されます。
+
+ソース入口が直接指定された単一のコンパイル方式のアプリケーションを対象とし、ターゲットとファイルに署名・暗号化ポリシーがない計画で `FBuilder::InspectApplication` を呼び出します。成功時は `Route` を確認してください。`Declarations` は通常の関数本体を検証せず、成果物を公開せずに宣言情報を返します。`StandardBuild` は通常のビルドを実行し、出力を公開することがあります。`Declarations` では `PlanIdentity` と、存在する場合は `Declarations.InputSnapshot` を保持します。`CanReuseApplicationInspection` は計画が一致し、入力とインポート先が現在も有効かを確認します。ソースの上書きや入力の安定性を証明できない動的プロバイダーがある場合も検査できますが、結果は再利用できません。
+
+パッケージの書き込み処理は `FServices::WriteModulePackage` で指定します。標準の Core ライブラリまたはアプリケーションイメージは、指定された一時 `OutputPath` にのみ書き込みます。指定された `Options` を使用し、追加入力を読む前にその絶対パスを `TrackInput` に渡します。コールバックの状態は `Owners` に保持します。Build はイメージを検証し、指定された Application サービスで一時アプリケーションを準備してから公開します。決定的な書き込みでビルドの記録を再利用するには `bModulePackageWriterDeterministic` を有効にし、書き込み処理とプロバイダー設定を表す安定した `Identity` を指定します。
+
 <!-- docs-navigation -->
 
 ---

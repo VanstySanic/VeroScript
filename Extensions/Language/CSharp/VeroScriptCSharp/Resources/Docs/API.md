@@ -1,8 +1,8 @@
 # VeroScript C# documentation sources
 
-Source-checkout navigation. The C# family owns the maintained six-language User and Developer originals; this entry contains no separate API contract. Integrated Resources documentation is assembled from those originals.
+Source-checkout navigation. The C# family owns the maintained localized User and Developer originals; this entry contains no separate API contract. Integrated Resources documentation is assembled from those originals.
 
-源码导航入口。C# 模块组维护六语言 User 与 Developer 正本；此处不另行维护 API 契约。Resources 集成文档直接抽取这些正本。
+源码导航入口。C# 模块组维护各登记语言的 User 与 Developer 正本；此处不另行维护 API 契约。Resources 集成文档直接抽取这些正本。
 
 | Locale / 语言 | User / 用户 | Developer / 开发 |
 | --- | --- | --- |

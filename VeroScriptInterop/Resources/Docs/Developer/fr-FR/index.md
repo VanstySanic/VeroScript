@@ -20,6 +20,8 @@ Les callback result passent par le callback status contract ABI. Callback except
 
 `vs_interop_get_abi_version()` rapporte le contrat ABI. Runtime semantic version, capability bits, package metadata et ABI version sont distincts. Ne mettez pas un pre-release numeric marker dans le texte de version utilisateur et ne traitez jamais un ABI number comme version produit. Additive field/function exige une décision de compatibilité ; layout/enum change exige ABI review et consumer updates.
 
+Pour un SDK Interop de bureau construit à partir des sources actuelles, la vérification de la publication contrôle les deux exports de version CMake sous `lib/cmake/VeroScriptInterop/`. La valeur `VeroScriptInterop_VERSION` de `VeroScriptInteropConfig.cmake` et la valeur `PACKAGE_VERSION` de `VeroScriptInteropConfigVersion.cmake` doivent correspondre à la version du produit Interop choisie pour la publication.
+
 ## Localisation
 
 Les fonctions locale sélectionnent et énumèrent les répertoires catalog BCP 47 canoniques. Locale discovery ne suppose pas un nombre fixe de langues. Catalog key, exported function name, status code, ABI value, diagnostic ID et version string ne sont jamais traduits.

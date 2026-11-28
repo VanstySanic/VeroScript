@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.vanstysanic.veroscript"
-version = "0.1.1"
+version = "0.2.1"
 
 android {
 	namespace = "com.vanstysanic.veroscript.android"

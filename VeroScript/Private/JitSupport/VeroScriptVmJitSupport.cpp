@@ -33,7 +33,14 @@ namespace VeroScript
 			Vm.bInstanceCallInterceptorPresent = static_cast<bool>(Vm.InstanceCallInterceptor);
 			Vm.bMutationObserverPresent = static_cast<bool>(Vm.MutationCallback);
 			return {&Vm.bHasError, &Vm.bHasPendingScriptException, &Vm.bExitRequested,
-			    &Vm.bInstanceCallInterceptorPresent, &Vm.bMutationObserverPresent};
+			    &Vm.bInstanceCallInterceptorPresent, &Vm.bMutationObserverPresent,
+			    Vm.JitPolicy.Diagnostics.MaxFunctions != 0 && Vm.JitPolicy.Diagnostics.MaxSites != 0};
+		}
+
+		void RecordSite(const std::uint16_t Function, const std::size_t Offset, const EJitSiteKind Kind,
+		    const EJitSiteOutcome Outcome, const EJitSiteGuard Reason) noexcept override
+		{
+			Vm.RecordJitSite(Function, Offset, Kind, Outcome, Reason);
 		}
 
 		bool HasError() const noexcept override
@@ -341,6 +348,45 @@ namespace VeroScript
 			{
 				return Vm.AssignValue(Value, FValue{std::int32_t{0}}, {});
 			});
+		}
+		bool TryReadConstRefI32(const FValue& Binding, std::int32_t& Out) noexcept override
+		{
+			const FValue* Value = &Binding;
+			for (unsigned Depth = 0; Depth < 64; ++Depth)
+			{
+				if (const auto* Int = std::get_if<std::int32_t>(Value))
+				{
+					Out = *Int;
+					return true;
+				}
+				if (const auto* Local = std::get_if<FLocalRef>(Value))
+				{
+					if (Local->FrameIndex >= Vm.Frames.size()) return false;
+					const auto& Locals = Vm.Frames[Local->FrameIndex].Locals;
+					if (Local->Slot >= Locals.size()) return false;
+					Value = &Locals[Local->Slot];
+				}
+				else if (const auto* Global = std::get_if<FGlobalRef>(Value))
+				{
+					if (Global->Slot >= Vm.Globals.size()) return false;
+					Value = &Vm.Globals[Global->Slot];
+				}
+				else if (const auto* Field = std::get_if<FThisFieldRef>(Value))
+				{
+					if (!Field->Object || Field->Object->bDestroyed || Field->FieldIndex >= Field->Object->Fields.size()) return false;
+					Value = &Field->Object->Fields[Field->FieldIndex];
+				}
+				else if (IsClosureReferenceCell(*Value))
+				{
+					Value = UnwrapClosureReferenceCell(Value);
+					if (!Value) return false;
+				}
+				else
+				{
+					return false;
+				}
+			}
+			return false;
 		}
 		IJitFrameServices* GetFrameServices() noexcept override
 		{
@@ -970,7 +1016,8 @@ namespace VeroScript
 		        GetEffectiveExecutionBackend() == EExecutionBackend::Mixed
 		    ? StaticProgramOwner->Find(FunctionIndex)
 		    : nullptr;
-		if ((!Cached && !StaticFunction) || GetEffectiveExecutionBackend() == EExecutionBackend::Vm ||
+		if (!Cached && !StaticFunction) return false;
+		if (GetEffectiveExecutionBackend() == EExecutionBackend::Vm ||
 		    bHasPendingScriptException || !ActiveContainerCopyReads.empty())
 		{
 			if (JitPolicy.Diagnostics.MaxFunctions)

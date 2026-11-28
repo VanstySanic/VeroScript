@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "{0} is not allowed while a session call is in progress",
   "diag.hot_reload_state_migration_failed": "hot reload state migration failed: {0}",
   "diag.hot_reload_initialization_failed": "hot reload initialization did not complete; restored the previous module",
+  "diag.hot_reload_validation_requires_prepared": "hot reload validation needs an idle session owner thread, a prepared candidate and a validation callback",
+  "diag.hot_reload_candidate_rejected": "hot reload candidate was rejected",
+  "diag.hot_reload_candidate_validation_failed": "hot reload candidate validation failed ({0})",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "LoadFile is not allowed while Run is in progress",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "LoadSource is not allowed while Run is in progress",
   "diag.nothing_to_reload": "nothing to reload",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults requires a non-null object",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults received an object type that is not present in the loaded module: {0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults encountered an invalid inheritance graph for type: {0}",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults could not find the compiled defaults body for type: {0}"
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults could not find the compiled defaults body for type: {0}",
+  "diag.session_coroutine_start_requires_loaded_program": "start requires an idle owner thread and a loaded coroutine-enabled program",
+  "diag.session_coroutine_entry_requires_free_function": "coroutine entry must resolve to one free function",
+  "diag.session_coroutine_borrowed_argument": "coroutine arguments cannot borrow execution storage",
+  "diag.session_coroutine_invalid_or_busy": "invalid coroutine handle or execution is busy",
+  "diag.session_coroutine_ended": "coroutine has already ended",
+  "diag.session_coroutine_value_safe_point_failed": "cannot enter coroutine value safe point"
 }

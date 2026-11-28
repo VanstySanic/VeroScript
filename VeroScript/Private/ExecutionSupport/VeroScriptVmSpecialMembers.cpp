@@ -9,9 +9,154 @@
 #include "VeroScriptVmNativeLeaves.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 namespace VeroScript
 {
+	struct FLanguageCopyPlan
+	{
+		enum class EHooks : std::uint8_t
+		{
+			Unknown,
+			None,
+			Required
+		};
+
+		FLanguageCopyPlan(const FBytecodeModule& InModule, const std::uint64_t InGeneration,
+		    std::weak_ptr<const FBytecodeModule> InOwner = {})
+		    : Module(&InModule), Generation(InGeneration), Owner(std::move(InOwner)),
+		      Hooks(InModule.Types.size(), EHooks::Unknown)
+		{
+		}
+
+		const FBytecodeModule* const Module;
+		const std::uint64_t Generation;
+		const std::weak_ptr<const FBytecodeModule> Owner;
+		std::vector<EHooks> Hooks;
+	};
+
+	bool VeroScriptVm::DetermineLanguageCopyHooks(const std::uint16_t TypeIndex, bool& bRequiresHooks)
+	{
+		using EHooks = FLanguageCopyPlan::EHooks;
+		const auto& Module = *ActiveModule;
+		if (!LanguageCopyPlan || LanguageCopyPlan->Module != &Module || LanguageCopyPlan->Generation != ProgramGeneration)
+		{
+			if (JitProgramOwner.get() == &Module && JitProgramOwner.use_count() != 0)
+			{
+				auto& Retained = VmExecutionDomain->LanguageCopyPlan;
+				if (!Retained || Retained->Module != &Module || Retained->Generation != ProgramGeneration ||
+				    Retained->Owner.owner_before(JitProgramOwner) || JitProgramOwner.owner_before(Retained->Owner))
+				{
+					Retained = std::make_shared<FLanguageCopyPlan>(Module, ProgramGeneration, JitProgramOwner);
+				}
+				LanguageCopyPlan = Retained;
+			}
+			else
+			{
+				LanguageCopyPlan = std::make_shared<FLanguageCopyPlan>(Module, ProgramGeneration);
+			}
+		}
+		const auto Known = LanguageCopyPlan->Hooks[TypeIndex];
+		if (Known != EHooks::Unknown)
+		{
+			bRequiresHooks = Known == EHooks::Required;
+			return true;
+		}
+
+		// Charge only the reachable declarations and keep traversal state local.
+		// A governance callback may reenter or interrupt this copy at any check.
+		const auto Plan = LanguageCopyPlan;
+		std::vector<std::uint16_t> Pending{TypeIndex};
+		std::vector<bool> Visited(Module.Types.size());
+		Visited[TypeIndex] = true;
+		struct FFieldDependency
+		{
+			std::uint16_t TypeIndex = 0xFFFF;
+			bool bInterface = false;
+		};
+		std::unordered_map<std::string_view, FFieldDependency> FieldDependencies;
+		const auto RequiresDependencyHooks = [&](const std::uint16_t Index)
+		{
+			const auto State = Plan->Hooks[Index];
+			if (State == EHooks::Unknown && !Visited[Index])
+			{
+				Visited[Index] = true;
+				Pending.push_back(Index);
+			}
+			return State == EHooks::Required;
+		};
+		bRequiresHooks = false;
+		for (std::size_t I = 0; I < Pending.size() && !bRequiresHooks; ++I)
+		{
+			if (!ChargeExecutionWork(1)) return false;
+			const auto Index = Pending[I];
+			const auto& Type = Module.Types[Index];
+			if (Type.CopyConstructorIndex != 0xFFFF || Plan->Hooks[Index] == EHooks::Required)
+			{
+				bRequiresHooks = true;
+				break;
+			}
+			if (Plan->Hooks[Index] == EHooks::None)
+			{
+				continue;
+			}
+			for (const auto Base : Type.BaseTypeIndices)
+			{
+				if (!ChargeExecutionWork(1)) return false;
+				bRequiresHooks = RequiresDependencyHooks(Base);
+				if (bRequiresHooks)
+				{
+					break;
+				}
+			}
+			if (bRequiresHooks)
+			{
+				break;
+			}
+			for (const auto& Field : Type.Fields)
+			{
+				if (!ChargeExecutionWork(1)) return false;
+				const auto [Entry, bAdded] = FieldDependencies.try_emplace(Field.TypeName);
+				auto& Dependency = Entry->second;
+				if (bAdded)
+				{
+					std::string Name = Field.TypeName, Element;
+					std::uint32_t Length = 0;
+					while (Runtime::ParseNativeArrayType(Name, Element, Length))
+					{
+						Name.swap(Element);
+					}
+					std::uint16_t Interface = 0xFFFF;
+					Dependency.bInterface = ModuleMeta::FindInterfaceIndex(Module, Name, Interface);
+					if (!Dependency.bInterface)
+					{
+						(void)ModuleMeta::FindTypeIndex(Module, Name, Dependency.TypeIndex);
+					}
+				}
+				bRequiresHooks = Dependency.bInterface ||
+				    (Dependency.TypeIndex != 0xFFFF && RequiresDependencyHooks(Dependency.TypeIndex));
+				if (bRequiresHooks)
+				{
+					break;
+				}
+			}
+		}
+		if (bRequiresHooks)
+		{
+			Plan->Hooks[TypeIndex] = EHooks::Required;
+		}
+		else
+		{
+			// All visited declarations are hook-free only after the search finishes.
+			// Encountering a cycle alone cannot establish that property.
+			for (const auto Index : Pending)
+			{
+				Plan->Hooks[Index] = EHooks::None;
+			}
+		}
+		return true;
+	}
+
 	bool VeroScriptVm::CopyConstructFields(const FObjectHandle& Target,
 	    const FObjectHandle& Source, const std::uint16_t TypeIndex,
 	    const FSourceLocation& Location)
@@ -107,7 +252,21 @@ namespace VeroScript
 			}
 		}
 
-		const Runtime::FHostValueServicesScope HostServices(this, this, this, this);
+		const Runtime::FHostValueServicesScope HostServices(this, this, this, this,
+		    [](IScriptCallInvoker* Invoker)
+		{
+			auto& Vm = *static_cast<VeroScriptVm*>(Invoker);
+			if (Vm.bHasError || Vm.bHasPendingScriptException || Vm.bExitRequested) return false;
+			if (Vm.ExecutionCleanup) return Vm.CheckExecutionCleanup();
+			if (Vm.RejectExecutionReuse()) return false;
+			// Native clone boundaries poll the active limits without reentering
+			// through the external execution hook during value preparation.
+			return ExecutionDetail::PollCancellationAndDeadline(Vm.ExecutionGovernance, Vm.ExecutionControl,
+			    Vm.ExternalExecutionDeadline, [&](EExecutionInterruption Reason)
+			{
+				return Vm.ExecutionInterrupted(Reason);
+			});
+		});
 		// Sealed numeric value copies have no script hooks or nested language
 		// roots. Preserve distinct wrapper identities without a generic graph copy.
 		if (LanguageCopyDepth < 128)
@@ -190,6 +349,15 @@ namespace VeroScript
 		}
 		if (!DeclaredType.empty() && !Runtime::IsPrimitiveValueTypeName(DeclaredType) && !EnumMatches && !ValueMatchesElementType(Stable, std::string(DeclaredType), Location))
 		{
+			if (const auto* Callable = std::get_if<FFunctionHandle>(&Stable); Callable && *Callable &&
+			    ((*Callable)->ProgramOwner != ProgramOwner || (*Callable)->ProgramGeneration != ProgramGeneration))
+			{
+				if (!bHasError)
+				{
+					ReportError("cannot copy a callable from a foreign or stale program", Location);
+				}
+				return false;
+			}
 			std::string Actual;
 			if (const auto* Object = std::get_if<FObjectHandle>(&Stable); Object && *Object)
 			{
@@ -236,78 +404,23 @@ namespace VeroScript
 				ReportError("incompatible copy construction view", Location);
 				return false;
 			}
+			// Host arguments can reach this boundary before the callee's first
+			// instruction. Poll even for a cached plan before any copy callback.
+			if (!CheckExecutionGovernance()) return false;
 			const auto Ctor = ActiveModule->Types[TypeIndex].CopyConstructorIndex;
-			if (LanguageCopyPlanModule != ActiveModule || LanguageCopyHookTypes.size() != ActiveModule->Types.size())
+			if (Ctor == 0xFFFF && TypeIndex == ActualIndex)
 			{
-				// Governance checks can interrupt or reenter through the host. Build
-				// privately so cleanup never sees a partial plan and nested copies
-				// cannot publish a table that the outer build then overwrites.
-				LanguageCopyPlanModule = nullptr;
-				auto PreparedHookTypes = std::move(LanguageCopyHookTypes);
-				PreparedHookTypes.assign(ActiveModule->Types.size(), false);
-				for (std::size_t I = 0; I < ActiveModule->Types.size(); ++I)
+				bool bRequiresHooks = false;
+				if (!DetermineLanguageCopyHooks(TypeIndex, bRequiresHooks)) return false;
+				if (!bRequiresHooks)
 				{
-					if (!ChargeExecutionWork(1)) return false;
-					PreparedHookTypes[I] = ActiveModule->Types[I].CopyConstructorIndex != 0xFFFF;
-				}
-				bool Changed;
-				do
-				{
-					Changed = false;
-					for (std::size_t I = 0; I < ActiveModule->Types.size(); ++I)
+					if (Runtime::TryCloneValue(Stable, Out)) return true;
+					if (!bHasPendingScriptException && !bExitRequested)
 					{
-						if (!ChargeExecutionWork(1)) return false;
-						if (PreparedHookTypes[I])
-						{
-							continue;
-						}
-						for (const auto Base : ActiveModule->Types[I].BaseTypeIndices)
-						{
-							if (PreparedHookTypes[Base])
-							{
-								PreparedHookTypes[I] = true;
-								Changed = true;
-								break;
-							}
-						}
-						if (PreparedHookTypes[I])
-						{
-							continue;
-						}
-						for (const auto& Field : ActiveModule->Types[I].Fields)
-						{
-							std::string Type = Field.TypeName, Element;
-							std::uint32_t Length = 0;
-							while (Runtime::ParseNativeArrayType(Type, Element, Length))
-							{
-								Type = Element;
-							}
-							std::uint16_t Child = 0xFFFF;
-							std::uint16_t Interface = 0xFFFF;
-							if (ModuleMeta::FindInterfaceIndex(*ActiveModule, Type, Interface))
-							{
-								PreparedHookTypes[I] = true;
-								Changed = true;
-								break;
-							}
-							if (ModuleMeta::FindTypeIndex(*ActiveModule, Type, Child) && PreparedHookTypes[Child])
-							{
-								PreparedHookTypes[I] = true;
-								Changed = true;
-								break;
-							}
-						}
+						ReportError("failed to clone value", Location);
 					}
+					return false;
 				}
-				while (Changed);
-				LanguageCopyHookTypes = std::move(PreparedHookTypes);
-				LanguageCopyPlanModule = ActiveModule;
-			}
-			if (!LanguageCopyHookTypes[TypeIndex] && TypeIndex == ActualIndex)
-			{
-				if (Runtime::TryCloneValue(Stable, Out)) return true;
-				ReportError("failed to clone value", Location);
-				return false;
 			}
 			if (Ctor != 0xFFFF)
 			{
@@ -368,6 +481,7 @@ namespace VeroScript
 				return false;
 			}
 			Target->bConstructionIncomplete = false;
+			Target->bHostDefaultStorage = false;
 			Target->ClearCompletedCopyBases();
 			Out = std::move(Target);
 			return true;
@@ -415,7 +529,10 @@ namespace VeroScript
 		}
 		if (!Runtime::TryCloneValue(Stable, Out))
 		{
-			ReportError("failed to clone value", Location);
+			if (!bHasPendingScriptException && !bExitRequested)
+			{
+				ReportError("failed to clone value", Location);
+			}
 			return false;
 		}
 		return true;

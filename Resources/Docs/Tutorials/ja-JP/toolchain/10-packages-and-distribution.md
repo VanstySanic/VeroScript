@@ -51,6 +51,8 @@ veroscript package inspect DemoApp.vsapp
 veroscript DemoApp.vsapp
 ```
 
+最後のコマンドは `42` を表示します。Runtime のバージョンを切り替えた場合は、選択した Runtime で `DemoLibrary.vslib` と `DemoApp.vsapp` を再構築してからアプリケーションを実行してください。
+
 アプリケーション パッケージにはそのエントリ ポイントと依存関係が含まれているため、実行時にソース ライブラリ パッケージをそばに置く必要はありません。 `package_app.vs` は、デフォルトでソース モジュールをインポートします。 `-D VERO_USE_BINARY_PACKAGE` は、生成された `DemoLibrary.vslib` に切り替えます。したがって、アプリケーションのコンパイル中にこれを使用できる必要があります。
 
 ## ステップ 3: 公共の境界を確認する

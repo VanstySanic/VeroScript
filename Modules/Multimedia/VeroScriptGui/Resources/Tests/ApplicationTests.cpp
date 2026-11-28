@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-#include "VeroScriptTestVm.h"
 #include "VeroScriptGuiApplication.h"
 #include <deque>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
 #if VEROSCRIPT_GUI_SCRIPTING_TESTS
+#include "VeroScriptTestVm.h"
 #include "VeroScriptGuiScript.h"
 #include "VeroScriptGuiServices.h"
 #include "VeroScriptGuiTools.h"
@@ -297,7 +297,7 @@ namespace
 		std::shared_ptr<FState> State;
 	};
 
-	class FBackend final : public IBackendContext
+	class FBackend final : public IBackendContext, public IFrameActivity
 	{
 	public:
 		explicit FBackend(std::shared_ptr<FState> InState) : State(std::move(InState))
@@ -328,6 +328,7 @@ namespace
 			bPresented = true;
 			return true;
 		}
+		bool HasPendingFrameWork() const noexcept override { return false; }
 		bool Close(std::string &) override
 		{
 			Require(State->bSurface && State->bDevice, "GUI backend lost its target before closing");
@@ -514,7 +515,16 @@ namespace
 		Require(Root->Set(EProperty::Focusable, true, Error) && Application->SetRoot(Root, Error) &&
 		        Application->Tick(Error),
 		    Error);
-		Require(State->Rendered == 1 && Application->GetContext()->SetFocus(Root, Error), Error);
+		const auto Context = Application->GetContext();
+		Require(State->Rendered == 1 && Context->SetFocus(Root, Error), Error);
+		const auto Frames = State->Frames;
+		Require(Context->SetIdleFrameReuseEnabled(true, Error) && Application->Tick(Error), Error);
+		Require(State->Frames == Frames + 1 && State->Rendered == 2, "enabled application did not complete a frame");
+		Require(Application->Tick(Error) && State->Frames == Frames + 1 && State->Rendered == 2,
+		    "unchanged application metrics prevented frame reuse");
+		Context->RequestFrame();
+		Require(Application->Tick(Error) && State->Frames == Frames + 2 && State->Rendered == 3,
+		    "frame request did not wake the application");
 		auto Cancel = Root->Subscribe(
 		    Platform::EEventType::CloseRequested, false, [](auto &Event)
 		{

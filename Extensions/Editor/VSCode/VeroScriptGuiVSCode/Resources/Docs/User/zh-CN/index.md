@@ -4,7 +4,7 @@
 
 编辑支持控件、属性、`bind:`／`on:`、枚举值和资源路径提示，悬停、大纲、折叠、匹配标签高亮和六／八位十六进制颜色编辑。原名及 Mark 别名区分大小写，`bind:`／`on:` 不需要声明 `xmlns`。VSWCSS 使用原生 GUI 支持的子集。结构提示为信息级别，最终正确性由原生编译器判定。内嵌脚本提供语法着色，不提供独立 GUI LSP 或表达式语义分析。
 
-内建提示已覆盖 ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem 和 Dialog，包括继承的属性与事件。SelectionColor / selection-color 支持标记颜色编辑，Popup Placement 提供 below、right、center 候选。执行时需使用配套重建的 GUI 提供者和脚本库；更新后的原生结构不可混用之前的 0.1.1 二进制。 [GUI 框架](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/zh-CN/Reference/Framework.md).
+内建提示已覆盖 ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem 和 Dialog，包括继承的属性与事件。SelectionColor / selection-color 支持标记颜色编辑，Popup Placement 提供 below、right、center 候选。运行时请使用来自兼容构建的 GUI 提供者、脚本库和原生组件。参见[GUI 框架](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/zh-CN/Reference/Framework.md)。
 
 使用 **VeroScript GUI：检查 GUI、编译 GUI 应用、预览 GUI、选择 GUI 入口、显示 GUI 输出** 命令。预览启动原生应用。通过主插件的 `veroscript.runtimePath` 选择启用了 GUI 和 GUI 脚本的匹配 Runtime，并准备应用需要的原生提供者。单纯编辑不会启动原生进程。
 

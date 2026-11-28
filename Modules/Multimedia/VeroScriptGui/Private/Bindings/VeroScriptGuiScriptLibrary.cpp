@@ -89,7 +89,7 @@ namespace VeroScript::Gui
 		});
 	}
 
-	bool ConfigureGuiLibrarySources(FEngineConfig& Config, std::string& Error)
+	bool ConfigureGuiLibrarySources(FEngineConfig& Config, bool bImplicitFramework, std::string& Error)
 	{
 		auto Next = Config;
 		auto Description = Next.ModuleEnvironment ? Next.ModuleEnvironment->GetDescription() : FModuleEnvironmentDesc{};
@@ -160,7 +160,7 @@ namespace VeroScript::Gui
 			}
 		}
 		const auto& Entry = GetGuiScriptLibraryPath();
-		if (std::find(Next.ImplicitImportPaths.begin(), Next.ImplicitImportPaths.end(), Entry) ==
+		if (bImplicitFramework && std::find(Next.ImplicitImportPaths.begin(), Next.ImplicitImportPaths.end(), Entry) ==
 		    Next.ImplicitImportPaths.end())
 		{
 			Next.ImplicitImportPaths.push_back(Entry);

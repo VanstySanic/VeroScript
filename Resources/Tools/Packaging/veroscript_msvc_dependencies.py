@@ -13,7 +13,10 @@ def verify_msvc_dependencies(build: Path, settings: dict) -> None:
 			or Path(settings.get('CMAKE_CXX_COMPILER', '')).name.lower() not in {'cl.exe', 'clang-cl.exe'}):
 		return
 	build = build.resolve()
-	object_file = build / 'VeroScriptPackageManager/CMakeFiles/VeroScriptPackageRuntime.dir/Private/PackageFilesystem.cpp.obj'
+	object_directory = build / 'VeroScriptPackageManager/CMakeFiles/VeroScriptPackageRuntime.dir'
+	if settings['CMAKE_GENERATOR'] == 'Ninja Multi-Config':
+		object_directory /= 'Release'
+	object_file = object_directory / 'Private/PackageFilesystem.cpp.obj'
 	header = build / 'VeroScript/Generated/VeroScriptJitBuild.h'
 	problem = ('MSVC Ninja cache does not track the current generated Core identity header. '
 		'Use matching compiler language resources for configure and build, recreate the CMake cache, '

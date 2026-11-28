@@ -49,10 +49,12 @@
 
 ## 文档与出版
 
-完整模块目录见[用户入口](../../User/zh-CN/index.md)。文档归属、六语言维护、校验命令和 All/User 打包流程统一维护在[文档维护指南](../../Developer/zh-CN/index.md)。
+完整模块目录见[用户入口](../../User/zh-CN/index.md)。文档归属、本地化维护、校验命令和 All/User 打包流程统一维护在[文档维护指南](../../Developer/zh-CN/index.md)。
 
 出版文档之间的链接和锚点支持离线阅读；源码引用及外部网站需要网络。使用说明和教程选择 User，维护指南与规范选择 All。两种出版包均不包含 History。
 
 [用户文档](../../User/zh-CN/index.md) · [开发文档](../../Developer/zh-CN/index.md)
+
+<!-- locale-navigation -->
 
 语言: [en-US](../en-US/index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](index.md) · [zh-TW](../zh-TW/index.md)

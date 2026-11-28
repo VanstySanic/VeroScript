@@ -2,7 +2,7 @@
   "name": "veroscript",
   "displayName": "VeroScript",
   "description": "%extension.description%",
-  "version": "0.1.1",
+  "version": "0.2.1",
   "publisher": "VanstySanic",
   "license": "MIT",
   "icon": "./Resources/Assets/Icons/product.png",
@@ -25,7 +25,7 @@
     "vero",
     "lsp"
   ],
-  "l10n": "./Resources/Localization/Bundles",
+  "l10n": "./dist/l10n",
   "activationEvents": [
     "onDebugResolve:veroscript",
     "onDebugInitialConfigurations",
@@ -536,10 +536,32 @@
         ],
         "configurationAttributes": {
           "launch": {
-            "required": [
-              "program"
-            ],
             "properties": {
+              "launchMode": {
+                "type": "string",
+                "enum": ["prepared"],
+                "description": "%debug.launchMode%"
+              },
+              "ownerId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "%debug.prepared.ownerId%"
+              },
+              "programId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "%debug.prepared.programId%"
+              },
+              "host": {
+                "type": "string",
+                "description": "%debug.host%"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535,
+                "description": "%debug.port%"
+              },
               "stdlibSearchPaths": {
                 "type": "array",
                 "items": {
@@ -651,6 +673,24 @@
                   "type": "string"
                 },
                 "description": "%setting.env%"
+              }
+            },
+            "if": {
+              "required": ["launchMode"]
+            },
+            "then": {
+              "required": ["ownerId", "programId", "port"],
+              "propertyNames": {
+                "enum": ["type", "name", "request", "launchMode", "ownerId", "programId", "host", "port", "presentation", "internalConsoleOptions"]
+              }
+            },
+            "else": {
+              "required": ["program"],
+              "properties": {
+                "ownerId": false,
+                "programId": false,
+                "host": false,
+                "port": false
               }
             }
           },
@@ -780,6 +820,16 @@
               "domainId": {
                 "type": "string",
                 "description": "%debug.domainId%"
+              },
+              "ownerId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "%debug.prepared.ownerId%"
+              },
+              "programId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "%debug.prepared.programId%"
               }
             },
             "oneOf": [
@@ -789,7 +839,10 @@
                     "enum": [
                       "program"
                     ]
-                  }
+                  },
+                  "domainId": false,
+                  "ownerId": false,
+                  "programId": false
                 },
                 "required": [
                   "program"
@@ -801,11 +854,25 @@
                     "enum": [
                       "domain"
                     ]
-                  }
+                  },
+                  "program": false,
+                  "ownerId": false,
+                  "programId": false
                 },
                 "required": [
                   "attachMode"
                 ]
+              },
+              {
+                "properties": {
+                  "attachMode": {
+                    "enum": ["program"]
+                  }
+                },
+                "required": ["attachMode", "ownerId", "programId", "port"],
+                "propertyNames": {
+                  "enum": ["type", "name", "request", "attachMode", "ownerId", "programId", "host", "port", "presentation", "internalConsoleOptions"]
+                }
               }
             ]
           }
@@ -832,6 +899,26 @@
             "type": "veroscript",
             "request": "attach",
             "attachMode": "domain",
+            "host": "127.0.0.1",
+            "port": 4711
+          },
+          {
+            "name": "%debug.prepared.launch%",
+            "type": "veroscript",
+            "request": "launch",
+            "launchMode": "prepared",
+            "ownerId": "host",
+            "programId": "game",
+            "host": "127.0.0.1",
+            "port": 4711
+          },
+          {
+            "name": "%debug.prepared.attach%",
+            "type": "veroscript",
+            "request": "attach",
+            "attachMode": "program",
+            "ownerId": "host",
+            "programId": "game",
             "host": "127.0.0.1",
             "port": 4711
           }
@@ -866,6 +953,32 @@
               "type": "veroscript",
               "request": "attach",
               "attachMode": "domain",
+              "host": "127.0.0.1",
+              "port": 4711
+            }
+          },
+          {
+            "label": "%debug.prepared.launch%",
+            "body": {
+              "name": "%debug.prepared.launch%",
+              "type": "veroscript",
+              "request": "launch",
+              "launchMode": "prepared",
+              "ownerId": "host",
+              "programId": "game",
+              "host": "127.0.0.1",
+              "port": 4711
+            }
+          },
+          {
+            "label": "%debug.prepared.attach%",
+            "body": {
+              "name": "%debug.prepared.attach%",
+              "type": "veroscript",
+              "request": "attach",
+              "attachMode": "program",
+              "ownerId": "host",
+              "programId": "game",
               "host": "127.0.0.1",
               "port": 4711
             }

@@ -8,6 +8,8 @@
 
 重新散布時保留實際相依的原始授權及固定來源清單，第三方法律文字維持原文。
 
+從原始碼建置並啟用 Core 繫結時，請參閱[Core SDK 選擇說明](../../../../VeroScript/Resources/Docs/Developer/zh-TW/build-and-assets.md#source-core-sdk-selection)。
+
 ## 模組指南
 
 | 模組 | 使用 | 維護 |

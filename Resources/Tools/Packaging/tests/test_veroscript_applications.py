@@ -29,6 +29,9 @@ class ApplicationPackagingTests(unittest.TestCase):
 		with tempfile.TemporaryDirectory() as tmp:
 			root=Path(tmp)
 			repo=root/'repo'
+			header = repo / 'VeroScript/Public/VeroScriptVersion.h'
+			header.parent.mkdir(parents=True)
+			header.write_text('inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 1, 1};\n')
 			binaries=root/'bin'
 			stage=root/'sdk'
 			binaries.mkdir()

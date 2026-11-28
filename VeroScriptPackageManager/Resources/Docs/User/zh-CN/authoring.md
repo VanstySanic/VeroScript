@@ -72,9 +72,16 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 [包结构定义](../../../Schemas/veroscript-package.schema.json) · [本地化结构定义](../../../Schemas/veroscript-package-localization.schema.json) · [清单示例](../../../Examples/Local/library/veroscript-package.json)
 
+<a id="native-package-targets"></a>
+
 ## 原生条目与 CLI 包
 
-`entries.native` 必须提供 `id`、`path`、`linkage` 和 `roles`。可选的 `componentVersion` 用于核对原生描述符版本；分析 bindings/compiler 条目时，必须同时提供它和 `catalog`。角色支持 `bindings`、`compiler`、`provider`、`cli`，其集合须与库查询描述符一致。原生包需要匹配的目标身份，包括 OS、架构、环境、Core 构建及 `abis.native-extension`；使用对应 `veroscript env --json` 提供的值，不应只根据包版本推测。
+`entries.native` 必须提供 `id`、`path`、`linkage` 和 `roles`。`componentVersion` 用于核对原生描述符版本；分析 bindings/compiler 条目时，必须同时提供它和 `catalog`。角色支持 `bindings`、`compiler`、`provider`、`cli`，其集合须与库查询描述符一致。
+
+在 `target.os`、`target.arch` 和 `target.environment` 中声明操作系统、架构和环境。用 `veroscript env --json` 查看目标 Runtime 的信息。在下列两个原生扩展 ABI 字段中选用一个。
+
+- 精确构建包填写与宿主构建匹配的 `target.abis["native-extension"]` 和 `target.coreBuild`。
+- 兼容动态包填写 `target.abis["native-extension-compat"]`，并在 `requires.core` 中写明具体 Core 版本要求。每个原生条目都须声明 `linkage: "dynamic"`、`componentVersion` 和 `coreBuild`。条目中的 `coreBuild` 标识生成该库的 Core 构建。若还需要固定使用该包的宿主构建，可设置 `target.coreBuild`。
 
 `cli` 条目向 CLI 宿主服务注册命令及选项。包在选定环境安装并启用后，直接使用注册名称，无需指定库选择器；禁用包后不再发现其命令。分析模式及不提供 CLI 服务的宿主会跳过仅有 CLI 角色的条目。组合的 bindings/compiler 角色仍须满足分析目录及组件版本要求。安装过程照常验证不可变产物和加载器元数据。
 
@@ -89,7 +96,7 @@ VeroScript 官方安装分发包统一使用 `vs-` 前缀，例如 `vs-asmjit`�
 JIT 和启用脚本适配的 GUI／基础模块同时提供可安装 `.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。仅安装 `.vspkg`；普通发行 ZIP 不能通过改后缀变成安装包。安装默认使用当前项目，`--path` 支持相对或绝对项目路径，`--root` 选择 Runtime／SDK 环境。
 
 ```text
-veroscript install ./vs-asmjit-0.1.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

@@ -120,6 +120,15 @@ namespace VeroScript
 		FCSharpAotSourceBundle& OutBundle,
 		std::string& OutError);
 
+	// Optionally report the physical files read by the module loader for output checks.
+	bool EmitCSharpSourceBundleFromFile(
+		std::string_view ScriptPath,
+		std::string_view BundleName,
+		const FCodegenOptions& Options,
+		FCSharpAotSourceBundle& OutBundle,
+		std::string& OutError,
+		std::vector<std::string>* OutInputFiles);
+
 	/**
 	 * ICodegenBackend adapter for tooling that selects generators by backend id.
 	 */
@@ -147,5 +156,12 @@ namespace VeroScript
 			const FCodegenOptions& Options,
 			FCodegenResult& OutResult) override;
 		//~ End ICodegenBackend Interface
+
+		// Optionally report the physical files read by the module loader for output checks.
+		bool EmitFromFileWithInputs(
+			std::string_view ScriptPath,
+			const FCodegenOptions& Options,
+			FCodegenResult& OutResult,
+			std::vector<std::string>* OutInputFiles);
 	};
 }

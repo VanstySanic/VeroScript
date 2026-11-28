@@ -20,6 +20,8 @@ callback result 经 ABI callback status contract 返回。callback exception、f
 
 `vs_interop_get_abi_version()` 报告 ABI contract。runtime semantic version、capability bit、package metadata、ABI version 是不同值。不得把 pre-release numeric marker 放进 user-facing version prose，也不得将 ABI number 作为 product version。additive field/function 需要 compatibility decision；layout/enum change 需要 ABI review 与 consumer update。
 
+对于从当前源码构建的桌面 Interop SDK，发行校验会检查 `lib/cmake/VeroScriptInterop/` 下的两份 CMake 版本导出。`VeroScriptInteropConfig.cmake` 中的 `VeroScriptInterop_VERSION` 和 `VeroScriptInteropConfigVersion.cmake` 中的 `PACKAGE_VERSION` 都必须与本次发行选定的 Interop 产品版本一致。
+
 ## 本地化
 
 locale function 选择并 enumerate canonical BCP 47 catalog directory。locale discovery 不得假定 fixed language count。catalog key、exported function name、status code、ABI value、diagnostic ID、version string 永不 translate。

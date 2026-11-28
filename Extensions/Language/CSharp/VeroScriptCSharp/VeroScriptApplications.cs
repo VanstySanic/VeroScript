@@ -11,6 +11,7 @@ public sealed unsafe partial class VeroScriptSession
 	/// <remarks>Paths in the JSON and the application path must be absolute. The application retains its services.</remarks>
 	public VeroScriptRunResult LoadApplication(string absolutePath, string optionsJson = "{}")
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var services = new NativeApplicationServices(optionsJson);
 		using var path = new Utf8(absolutePath);

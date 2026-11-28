@@ -132,6 +132,7 @@ namespace
 		const auto Entry = (Directory / "main.vs").generic_string();
 		FCodegenOptions O;
 		O.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
+		O.ScriptCompileExtensions.TimeoutMilliseconds = 20000;
 		O.StdlibSearchPaths = {VEROSCRIPT_STDLIB_DIR};
 		O.ScriptCompileExtensions.Roots = {{(Directory / "builder.vs").generic_string(), {}}};
 		O.ScriptCompileExtensions.Configuration = {{"amount", "5"}};

@@ -48,6 +48,8 @@
 
 실행 전 `FJitPolicy::Diagnostics`에 예를 들어 `MaxFunctions=128`, `MaxDepth=256`, 선택적 `bMeasureTime`을 지정합니다. 실행 뒤 `VeroScriptVm::GetJitDiagnostics()` 또는 `VeroScriptSession::GetLastJitDiagnostics()`를 읽습니다. 세대별 함수 identity, module, 실제 진입 종류, 결과, fallback histogram, 선택적 inclusive/self 나노초를 기록합니다. Core 호출 경계만 기록하며 inline 연산/직접 native 재귀에는 별도 기록이 없습니다. inclusive는 겹치며 self는 기록된 자식만 제외합니다. 최외곽 실행이 reset하고 재진입/cleanup은 같은 실행에 속하며 `ResetJitStats()`도 지웁니다.
 
+`MaxFunctions`와 함께 `MaxSites`를 설정하면 루프와 직접 호출 지점을 지정한 한도까지 기록합니다. `BytecodeOffset`은 실행된 JIT 계획 안의 위치입니다. 인라이닝으로 인해 원래 함수의 바이트코드에서 해당 위치가 달라질 수 있습니다. 소스 위치는 소스 진단에서 확인하세요.
+
 기본 `MaxFunctions=0`에서는 기록 allocation/clock/logging을 하지 않습니다. 최대 4096 함수, 깊이 32768, 이름/이유당 4096 bytes이며 `DroppedRecords`는 부분 수집을 뜻합니다. 집계만 필요하면 timing을 끄고 성능 측정과 진단 pass를 분리합니다.
 
 `GetFunctionReason()`/`GetFunctionFallbackReason()`는 성공 VM plan까지 포함해 컴파일 결정과 최근 runtime 거부를 제공합니다. 예외/ref/소유권 제한은 cost-model과 구별하고 알 수 없는 runtime 제한은 `RuntimeGuard`입니다. `CostModelVmFallbacks`는 필수 finally/ref fallback을 제외합니다. finally는 Core unwinding/제한 정리를 유지합니다. 제한된 scalar 식은 callback/governance 없이 단순 writable ref capture 하나를 갱신할 수 있으나 alias/다중 capture/readonly/mutation-origin/probe 실패는 기본 경로를 사용합니다. frame cache는 함수/module/generation으로 보호하며 getter 순서/횟수와 binding 상태를 유지합니다.

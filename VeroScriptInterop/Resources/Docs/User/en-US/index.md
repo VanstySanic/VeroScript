@@ -350,11 +350,13 @@ semantics. The operation rejects read-only borrowed destinations.
 
 Arrays, queues, stacks, deques, maps, sets, and channels have dedicated create,
 count, read, contains, send, receive, and close operations. Map and set keys
-must be language-supported exact types: signed/unsigned integers, UTF-8/UTF-16
-strings, scoped enums, or host values. Host values use identity by default, or
-a registered equality/hash stamp protocol. A missing map key returns success
-with `out_found == 0` and does not overwrite the output value. Receiving from
-an open channel may block; closing a channel wakes waiters.
+support the language's key types, including supported integers and strings,
+scoped enums, host values, and script class objects. Script objects compare by
+identity. A derived object can be used with its script base class as the declared
+key type. Host values use identity by default or a registered equality and hash
+protocol. A missing map key returns success with `out_found == 0` and preserves
+the output value. Receiving from an open channel may block. Closing a channel
+wakes waiters.
 
 ### Value kinds in ABI
 
@@ -604,7 +606,9 @@ Values stay HOST_OBJECT; numeric_kind verifies 0 other/unavailable, 1 bigint, 2 
 
 <a id="value-domain-confinement"></a>
 
-Owning a value handle does not detach its payload from a session. Script objects/functions and mutable containers with module-value slots remain confined to the session creator thread and become unavailable when it closes, including empty containers. Host-created storage binds when first used by a session, and shared aliases/clones retain that ownership. VM worker callbacks may export only independent owned values; an empty container with variant/function slots is not independent. Release owned handles after use, including after session close.
+Owning a value handle does not detach the payload from its session. Script objects, functions and containers with module-value slots are confined to the session creator thread and become unavailable when it closes, even when the container is empty. A map whose key type is a script class or a set whose element type is a script class follows the same rule. C-created containers bind when first used by a session. Aliases and clones preserve ownership. VM worker callbacks can export only independent owned values. This excludes containers with script object keys or variant/function slots, including empty containers. Release owned handles after use, including after session close.
+
+For maps and sets, including ordered and multi variants, a live script object key compares by identity. The declared key or set element type must be the object’s script class or one of its script base classes. For example, two instances of the same class with identical fields are distinct keys.
 
 ## Session backend selection arguments
 
@@ -613,6 +617,8 @@ Owning a value handle does not detach its payload from a session. Script objects
 These Session setters accept a compatible file/directory or an installed backend ID when the supplied module environment provides its resolver. `auto` requests environment candidates; for VM it may use the retained product fallback. `none` or an empty native string disables selection; `{NULL, 0}` map to that empty request. On a new session, omitting a backend setting allows environment selection; it differs from explicitly clearing that setting. When reconfiguring an existing session, omitting the VM selection preserves its execution domain. A failed explicit selection preserves the previous backend. Set on the idle creator thread; VM changes must precede execution because the domain remains frozen after Clear/reload. JIT selection remains independent of VM/Mixed/JIT execution policy.
 
 Unified automatic, explicit and disabled selection rules are documented in [Service backend selection](../../../../../VeroScript/Resources/Docs/User/en-US/introduction.md#backend-selection).
+
+`VS_INTEROP_VM_CAP_COROUTINE` in `vs_interop_session_get_vm_backend_info` describes the selected VM backend. C session calls remain synchronous. Use the [C++ Session API](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/embedding.md#host-driven-coroutines) to drive a resumable coroutine.
 
 <a id="host-memory-ownership"></a>
 

@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+#include "VeroScriptMessageFraming.h"
 #include "VeroScriptToolingJson.h"
 
 #include <initializer_list>
 #include <iostream>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -16,6 +19,12 @@ namespace
 	using VeroScript::Tooling::Detail::FJson;
 	using VeroScript::Tooling::Detail::ParseJson;
 	using VeroScript::Tooling::Detail::ToJsonString;
+
+	class FGroupedNumbers final : public std::numpunct<char>
+	{
+		char do_thousands_sep() const override { return ','; }
+		std::string do_grouping() const override { return "\1"; }
+	};
 
 	bool Expect(const bool Condition, const char* Message)
 	{
@@ -43,6 +52,24 @@ namespace
 int main()
 {
 	bool Ok = true;
+	{
+		using namespace VeroScript::Tooling::Internal;
+		const std::string Body = std::string(1000, 'x') + "\xe4\xb8\xad";
+		const std::locale Grouped(std::locale::classic(), new FGroupedNumbers);
+		std::ostringstream Wire;
+		Wire.imbue(Grouped);
+		Wire << std::hex << std::showbase;
+		Wire.width(24);
+		Wire.fill('*');
+		const auto Flags = Wire.flags();
+		WriteContentLengthMessage(Wire, Body);
+		std::istringstream Input(Wire.str());
+		const auto Frame = ReadContentLengthMessage(Input);
+		Ok &= Expect(Wire.str() == "Content-Length: 1003\r\n\r\n" + Body &&
+		    Frame.Status == EMessageReadStatus::Message && Frame.Body == Body &&
+		    Wire.getloc() == Grouped && Wire.flags() == Flags && Wire.width() == 24 && Wire.fill() == '*',
+		    "Protocol framing must preserve caller formatting and report the decimal byte length");
+	}
 	const auto Root = ParseJson(
 		R"JSON({"z":[null,true,false,12.5,-2e3],"s":"\"\\\/\b\f\n\r\t\u0000\uD83D\uDE00","i":42,"fraction":1.5})JSON");
 	const std::string Expected = std::string("\"\\/\b\f\n\r\t\0", 9) + "\xf0\x9f\x98\x80";

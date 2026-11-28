@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { boolean, compileFields, compileOptions, environment, expand, mergedCompileOptions, processEnvironment, resolvePath, strings, text } from './configuration';
 import { participating, saveDocuments, Services, sourceContext, targetUri } from './context';
 import { requireDirectory, requireFile } from './runtime';
-import { DomainDebugAdapter } from './domainDebugAdapter';
+import { DomainDebugAdapter, type PreparedDebugTarget } from './domainDebugAdapter';
 
 function validHost(value: string): boolean {
 	return value.length > 0 && (isIP(value) !== 0 || !/[\s\0/:\\[\]]/.test(value));
@@ -20,7 +20,11 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 		return [
 			{ name: 'VeroScript', type: 'veroscript', request: 'launch', program: '${file}', stopOnEntry: false },
 			{ name: vscode.l10n.t('VeroScript: Attach to Host'), type: 'veroscript', request: 'attach', program: '${file}', host: '127.0.0.1', port: 4711, stopOnEntry: true },
-			{ name: vscode.l10n.t('VeroScript: Attach to Domain'), type: 'veroscript', request: 'attach', attachMode: 'domain', host: '127.0.0.1', port: 4711 }
+			{ name: vscode.l10n.t('VeroScript: Attach to Domain'), type: 'veroscript', request: 'attach', attachMode: 'domain', host: '127.0.0.1', port: 4711 },
+			{ name: vscode.l10n.t('VeroScript: Launch Prepared Program'), type: 'veroscript', request: 'launch', launchMode: 'prepared',
+				host: '127.0.0.1', port: 4711, ownerId: 'host', programId: 'game' },
+			{ name: vscode.l10n.t('VeroScript: Attach to Prepared Program'), type: 'veroscript', request: 'attach', attachMode: 'program',
+				host: '127.0.0.1', port: 4711, ownerId: 'host', programId: 'game' }
 		];
 	}
 
@@ -77,13 +81,7 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 			if (config.noDebug) {
 				throw new Error(vscode.l10n.t('Use VeroScript: Run File to run without debugging.'));
 			}
-			if (config.request !== 'launch' && config.request !== 'attach') {
-				throw new Error('request: expected launch or attach.');
-			}
-			if (config.request === 'attach' && config.attachMode === 'domain') {
-				return this.domainConfiguration(config, false);
-			}
-			this.validateAttachMode(config);
+			if (this.hostTarget(config)) return config;
 			const active = vscode.window.activeTextEditor?.document.uri;
 			const base = folder?.uri.fsPath ?? (typeof config.program === 'string' && path.isAbsolute(config.program) ? path.dirname(config.program)
 				: active?.scheme === 'file' ? path.dirname(active.fsPath) : undefined);
@@ -135,10 +133,10 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 	async resolveDebugConfigurationWithSubstitutedVariables(folder: vscode.WorkspaceFolder | undefined, configuration: vscode.DebugConfiguration): Promise<vscode.DebugConfiguration | undefined> {
 		try {
 			const config = { ...configuration };
-			if (config.request === 'attach' && config.attachMode === 'domain') {
-				return this.domainConfiguration(config);
+			if (this.hostTarget(config)) {
+				this.connectionConfiguration(config);
+				return config;
 			}
-			this.validateAttachMode(config);
 			const active = vscode.window.activeTextEditor?.document.uri;
 			const rawProgram = text(config.program, 'program');
 			const base = folder?.uri.fsPath ?? (path.isAbsolute(rawProgram) ? path.dirname(rawProgram)
@@ -208,16 +206,19 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 	}
 
 	async createDebugAdapterDescriptor(session: vscode.DebugSession): Promise<vscode.DebugAdapterDescriptor> {
-		const config = session.configuration;
-		if (config.request === 'attach' && config.attachMode === 'domain') {
-			return new vscode.DebugAdapterInlineImplementation(new DomainDebugAdapter(config.host, config.port, this.services.output));
+		const config = { ...session.configuration };
+		const target = this.hostTarget(config);
+		if (target) {
+			this.connectionConfiguration(config);
+			return new vscode.DebugAdapterInlineImplementation(new DomainDebugAdapter(config.host, config.port, this.services.output,
+				target === 'domain' ? undefined : target));
 		}
 		if (config.request === 'attach') return new vscode.DebugAdapterServer(config.port, config.host);
 		const runtime = await this.services.resolver.resolve(text(config._veroscriptRuntimeRoot, 'Runtime'));
 		return new vscode.DebugAdapterExecutable(runtime.dap, [], { cwd: config.cwd, env: processEnvironment(environment(config.env ?? {})) as Record<string, string> });
 	}
 
-	private domainConfiguration(config: vscode.DebugConfiguration, substituted = true): vscode.DebugConfiguration {
+	private validateDomainConfiguration(config: vscode.DebugConfiguration): void {
 		if (config.noDebug) {
 			throw new Error(vscode.l10n.t('Use VeroScript: Run File to run without debugging.'));
 		}
@@ -227,19 +228,57 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 			}
 		}
 		this.rejectUnsupported(config);
-		if (substituted) {
-			this.connectionConfiguration(config);
-		}
 		if (config.domainId !== undefined) {
-			config.domainId = text(config.domainId, 'domainId');
+			text(config.domainId, 'domainId');
 		}
-		return config;
 	}
 
-	private validateAttachMode(config: vscode.DebugConfiguration): void {
-		if ((config.attachMode !== undefined && (config.request !== 'attach' || config.attachMode !== 'program')) || config.domainId !== undefined) {
+	private hostTarget(config: vscode.DebugConfiguration): 'domain' | PreparedDebugTarget | undefined {
+		const { request, launchMode, attachMode, ownerId, programId } = config;
+		if (request !== 'launch' && request !== 'attach') {
+			throw new Error('request: expected launch or attach.');
+		}
+		if (request === 'launch' && launchMode === 'prepared') {
+			return this.preparedTarget(config, request, 'launchMode');
+		}
+		if (request === 'attach' && launchMode === undefined && attachMode === 'program'
+			&& (ownerId !== undefined || programId !== undefined)) {
+			return this.preparedTarget(config, request, 'attachMode');
+		}
+		// Reserved target fields must never reach the ordinary program loader.
+		for (const field of ['launchMode', 'ownerId', 'programId']) {
+			if (config[field] !== undefined) {
+				throw new Error('Unsupported host debug setting: ' + field);
+			}
+		}
+		if (request === 'attach' && attachMode === 'domain') {
+			this.validateDomainConfiguration(config);
+			return 'domain';
+		}
+		if ((attachMode !== undefined && (request !== 'attach' || attachMode !== 'program')) || config.domainId !== undefined) {
 			throw new Error(vscode.l10n.t('Use attachMode domain for a domain ID; other attachment modes only support program.'));
 		}
+		return undefined;
+	}
+
+	private preparedTarget(config: vscode.DebugConfiguration, request: PreparedDebugTarget['request'],
+		modeField: 'launchMode' | 'attachMode'): PreparedDebugTarget {
+		if (config.noDebug !== undefined && config.noDebug !== false) {
+			throw new Error(vscode.l10n.t('Use VeroScript: Run File to run without debugging.'));
+		}
+		const fields = ['type', 'name', 'request', 'host', 'port', 'presentation', 'internalConsoleOptions',
+			'noDebug', 'ownerId', 'programId', modeField];
+		for (const [key, value] of Object.entries(config)) {
+			if (value !== undefined && !fields.includes(key) && !key.startsWith('__')) {
+				throw new Error(vscode.l10n.t('Prepared host debugging does not support this setting: {0}.', key));
+			}
+		}
+		const { ownerId, programId } = config;
+		if (typeof ownerId !== 'string' || !ownerId || ownerId.includes('\0')
+			|| typeof programId !== 'string' || !programId || programId.includes('\0')) {
+			throw new Error(vscode.l10n.t('Enter both the owner ID and the program ID supplied by the host.'));
+		}
+		return { request, ownerId, programId };
 	}
 
 	private connectionConfiguration(config: vscode.DebugConfiguration): void {

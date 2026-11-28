@@ -26,6 +26,25 @@ namespace VeroScript
 		SourceClassNames.clear();
 		SourceInterfaceNames.clear();
 		SourceEnumNames.clear();
+		SourceFunctionNames.clear();
+		SourceOperatorAliases.clear();
+		for (std::size_t Position = 0; Position < Program.Functions.size(); ++Position)
+		{
+			if ((Position & 255u) == 0u)
+			{
+				CheckAnalysisCancellation();
+			}
+			const auto& Name = Program.Functions[Position].Name;
+			SourceFunctionNames[Name].push_back(Position);
+			if (Name.find("operator") != std::string::npos)
+			{
+				const auto Leaf = TypeNameLeaf(Name);
+				if (Leaf != Name && Leaf.rfind("operator", 0) == 0)
+				{
+					SourceOperatorAliases[Leaf].push_back(Position);
+				}
+			}
+		}
 		SourceMethodContexts.clear();
 		for (auto& Index : SourceTypeScopeIndices)
 		{
@@ -115,6 +134,7 @@ namespace VeroScript
 			ConstantEvaluationState->Limits = ConstantEvaluationLimits;
 		}
 		bHasError = false;
+		bEmittedCoroutineBytecode = false;
 		Error = {};
 		Diagnostics.clear();
 		CopyRequirements.clear();
@@ -201,8 +221,27 @@ namespace VeroScript
 				}
 			}
 		}
+		NativeFunctionNames.clear();
+		bHasNativePropertyGetters = false;
 		StandardBindings = StandardLibrary::MergeBindingCatalog(Bindings, Natives);
 		ActiveNatives = &StandardBindings->GetNativeFunctions();
+		for (std::size_t Position = 0; Position < ActiveNatives->size(); ++Position)
+		{
+			if ((Position & 255u) == 0u)
+			{
+				CheckAnalysisCancellation();
+			}
+			const auto& Name = (*ActiveNatives)[Position].Name;
+			NativeFunctionNames[Name].push_back(Position);
+			if (Name.rfind("\x1f" "host.", 0) == 0)
+			{
+				bHasNativePropertyGetters |= Name.find(".@get.") != std::string::npos;
+				for (auto End = Name.find('#', 6); End != std::string::npos; End = Name.find('#', End + 1))
+				{
+					NativeFunctionNames[Name.substr(0, End)].push_back(Position);
+				}
+			}
+		}
 		ActiveBindings = StandardBindings.get();
 		ScopedBindings.reset();
 		NativeExposure.clear();

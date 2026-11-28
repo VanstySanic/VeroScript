@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+if(DEFINED VeroScript_SOURCE_NATIVE_MINIMUM)
+	set(_veroscript_native "@PACKAGE_NATIVE_VERSION@")
+	if(_veroscript_native VERSION_LESS VeroScript_SOURCE_NATIVE_MINIMUM
+			OR (VeroScript_SOURCE_NATIVE_MAXIMUM AND NOT _veroscript_native VERSION_LESS VeroScript_SOURCE_NATIVE_MAXIMUM)
+			OR (VeroScript_SOURCE_NATIVE_EXACT
+				AND NOT _veroscript_native VERSION_EQUAL VeroScript_SOURCE_NATIVE_MINIMUM))
+		set(PACKAGE_VERSION_UNSUITABLE TRUE)
+	else()
+		# Source compatibility uses the native version. Let the SDK version
+		# file check the selected product version and architecture as usual.
+		set(PACKAGE_FIND_VERSION "@PACKAGE_SEMANTIC_VERSION@")
+		string(REGEX MATCH "^[0-9]+" PACKAGE_FIND_VERSION_MAJOR "${PACKAGE_FIND_VERSION}")
+	endif()
+endif()

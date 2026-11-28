@@ -8,6 +8,13 @@ Les emplacements objet acceptent les objets de script dérivés assignables à l
 
 Les déclarations de clés map/set sont validées même pour les conteneurs vides, y compris multimap/multiset. Les types intégrés non pris en charge (`bool`, `float`, `double`, entiers non signés de 8 bits et entiers de 16 bits, conteneurs, fonctions et références) retournent `INVALID_ARGUMENT` sans remplacer la valeur précédente. Les clés primitives sont `char`, `int`, `unsigned int`, `int64`, `uint64`, `string` et `wstring`, avec leurs alias. Les identités enum/host nommées, y compris les types host instanciés, sont résolues par la session consommatrice.
 
+Les clés de classes de script sont comparées par identité d’objet. Le type
+déclaré de la clé peut être la classe de base de script de l’objet. Fournir un
+objet pour une clé déclarée comme interface renvoie `TYPE_MISMATCH` et préserve
+la destination. Un conteneur C vide destiné à des clés objets est lié à la
+première session qui résout le type de clé comme une classe de script. Un thread
+de travail ne peut pas exporter ce conteneur en tant que valeur C possédée.
+
 La capacity channel se configure avant first use. Send, receive, try, timed, count, capacity, closed et close ont des status behavior séparés. Closing réveille les opérations bloquées ; error text est rendu dans un owned UTF-8 buffer lorsque l’API le fournit.
 
 ## Contextes callback

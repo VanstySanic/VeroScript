@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.25)
 # External Core SDK consumer used by package smoke tests.
 project(VeroScriptSdkEmbedMinimal LANGUAGES CXX)
 
-set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.1.1" CACHE STRING
+set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.2.1" CACHE STRING
   "Version of the SDK package under test")
 if(NOT VEROSCRIPT_SDK_PACKAGE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
 	message(FATAL_ERROR "VEROSCRIPT_SDK_PACKAGE_VERSION must be major.minor.patch")

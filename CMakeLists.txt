@@ -8,7 +8,9 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
 		"VeroScript requires an out-of-source build. Use cmake --preset <preset> or cmake -S . -B build/native.")
 endif()
 
-project(VeroScript VERSION 0.1.1 LANGUAGES CXX)
+include("${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+project(VeroScript VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} LANGUAGES CXX)
 
 # Windows product executables embed the maintained application icon. Library-only
 # builds can still configure without a resource compiler.
@@ -274,7 +276,8 @@ if(BUILD_TESTING AND TARGET VeroScriptNativeOverloadTests AND TARGET VeroScriptA
 	add_dependencies(VeroScriptNativeOverloadTests VeroScriptAsmJitBackend)
 	add_test(NAME VeroScriptNativeOverloadBackendTests COMMAND VeroScriptNativeOverloadTests
 		"$<TARGET_FILE:VeroScriptAsmJitBackend>")
-	set_tests_properties(VeroScriptNativeOverloadBackendTests PROPERTIES TIMEOUT 60 LABELS "Core;Jit;VeroScript")
+	set_tests_properties(VeroScriptNativeOverloadBackendTests PROPERTIES LABELS "Core;Jit;VeroScript"
+		TIMEOUT "$<IF:$<CONFIG:Debug>,180,60>")
 endif()
 if(TARGET build_native AND TARGET VeroScriptGui)
 	add_dependencies(build_native VeroScriptGui)
@@ -302,8 +305,9 @@ endif()
 
 # Keep native Windows deployment dependencies with their consuming products.
 vs_install_windows_runtime("." VeroScriptWindowsRuntime)
-if(TARGET VeroScriptInterop)
-	vs_install_windows_runtime("bin" VeroScriptInterop)
+if(MSVC AND TARGET VeroScriptInterop)
+	include(GNUInstallDirs)
+	vs_install_windows_runtime("${CMAKE_INSTALL_BINDIR}" VeroScriptInterop)
 endif()
 if(TARGET VeroScriptCppBindGen)
 	vs_install_windows_runtime("bin" VeroScriptCppTools)

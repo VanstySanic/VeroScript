@@ -10,8 +10,6 @@ Android/iOS アプリで対象に合うモバイル SDK を使用します。ア
 
 3. 英語以外の言語を選び、`void main() { int x = ; }` で再試行します。診断を表示し、UI が応答することを確認します。正常なスクリプトに戻し、実行制限を設定し、各対象で最終的な署名済みアプリを検証してください。
 
-[en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](19-mobile-embedding.md) · [ko-KR](../../ko-KR/toolchain/19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

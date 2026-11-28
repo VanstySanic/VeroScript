@@ -71,6 +71,14 @@ Les fabriques natives doivent retourner des widgets neufs sur le thread proprié
 
 Les contrôles de base, collections, navigation et dialogues modaux sont disponibles. Le CLI avec GUI fournit `gui-check`, `gui-compile` et `gui-preview` ; consultez le [guide du framework](Framework.md) pour les commandes, les schémas et les fabriques typées. Utilisez les exemples de [compteur](../../../../Examples/Markup/counter.vswml), de [composant](../../../../Examples/Markup/card.vswml) et de [style partagé](../../../../Examples/Markup/layout.vswcss), fournis avec la documentation Resources intégrée. Ne supposez pas qu’une archive SDK fonctionnelle contient un dossier d’exemples.
 
+## Valider un candidat ou remplacer une feuille de style en C++
+
+<a id="native-gui-validation"></a>
+
+Utilisez un SDK GUI dont `VeroScriptGuiContext.h` déclare `ValidateCandidate` et `ReplaceStyleSheet`. Appelez `ValidateCandidate` sur le `FContext` actif depuis le thread propriétaire de l’interface au repos. Préparez le candidat dans un contexte distinct et appelez `Update` sur ce contexte pour en vérifier la disposition. L’arbre en place et ses abonnements sont en lecture seule pendant le rappel. Les lectures sur l’arbre en place utilisent les valeurs déjà validées, y compris pour les propriétés héritées. Une propriété sans valeur validée renvoie `gui.binding_uninitialized`. Une valeur de retour fausse rejette le candidat. L’hôte effectue le changement de contexte après une validation réussie.
+
+Pour une mise à jour des styles, compilez la feuille de remplacement avec `FStyleSheet::Compile` ou `CompileTyped` selon le type de propriétés, en gardant l’identité de source d’origine. Appelez `FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)` avec la portée de déclaration du rattachement. Pour une portée de balisage, obtenez-la sur sa racine avec `GetDeclarationScope()`. La portée et l’identité doivent désigner une seule feuille rattachée. La méthode vérifie la cascade de remplacement avant de l’accepter. Un refus laisse la feuille précédente en place. Après la réussite, appelez `Update` avant le rendu. Les widgets existants sont réutilisés et les règles ordinaires de placement et de focus s’appliquent.
+
 ## Texte, polices, images et dessin
 
 Text est une chaîne UTF-8, liée éventuellement par attribute, jamais interprétée comme RML. Le texte brut ML et le contenu mixte ne sont pas acceptés. Polices, styles du texte, direction et langue héritent du parent. Direction définit la base auto/ltr/rtl de chaque paragraphe ; auto suit son premier caractère fort, avec LTR par défaut. Language agit uniquement sur le façonnage. RmlUi gère les séquences bidirectionnelles en conservant les valeurs UTF-8 et sélections logiques. ML `Direction="auto" Language="ar"` et CSS `direction: auto; language: ar;` désignent les mêmes propriétés ; left/right gardent leur sens physique.

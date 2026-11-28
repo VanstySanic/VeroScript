@@ -11,9 +11,9 @@ $tool = '.\VeroScriptInstaller\Tool\VeroScriptInstaller.Tool.csproj'
 $bundle = 'D:\Bundles\runtime-installer-bundle'
 dotnet run --project $tool -c Release -- verify --bundle $bundle
 dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScript' --components runtime
-dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json' --components runtime
-dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.1.1\.veroscript-install.json'
-dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.1.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json' --components runtime
+dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.2.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.2.1\.veroscript-install.json'
 ```
 
 Un bundle d'installateur développé contient `manifest.json` et `payload/`; ce n'est pas un ZIP Runtime. `--add-to-path` est un commutateur sans valeur qui doit être fourni explicitement. L'omettre lors d'une mise à jour ou relocalisation retire l'entrée PATH possédée précédemment. Un downgrade est refusé sauf avec `--allow-downgrade`.

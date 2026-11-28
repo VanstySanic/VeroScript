@@ -119,6 +119,7 @@ namespace VeroScript::BytecodeVm
 					              : Execution.RunLoop<false, false>();
 				}
 				if (Invocation.State.GetExitRequestedFlag()) return EVmExecutionResult::ControlTransfer;
+				if (Ok && Invocation.State.IsCoroutineSuspended()) return EVmExecutionResult::Suspended;
 				if (Ok) return EVmExecutionResult::Returned;
 				return Invocation.State.GetPendingExceptionFlag() || Invocation.State.GetExitRequestedFlag()
 				    ? EVmExecutionResult::ControlTransfer

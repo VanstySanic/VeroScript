@@ -2,13 +2,15 @@
 
 [교체 가능한 VM 백엔드](vm-backends.md)
 
-바이트코드 식별자는 고정된 `VSBC`입니다. 형식 버전은 제품 버전을 따르며 현재 `0.1.1`입니다. 이전 개발 빌드의 산출물은 다시 생성해야 합니다.
+바이트코드 식별자는 고정된 `VSBC`입니다. 형식 버전은 제품 버전을 따르며 현재 `0.2.1`입니다. 이전 개발 빌드의 산출물은 다시 생성해야 합니다.
 
 코어는 lexer, parser, AST, preprocessor, compiler, bytecode, VM, code generation, JIT, module, package, debugger, host binding, reflection, serialization, concurrency, mutation, localization을 소유합니다.
 
 ## 파이프라인
 
 컴파일은 source, overlay, import, package 해석으로 시작합니다. 토큰화와 전처리는 source location을 보존하고, public AST, semantic/type/generic/visibility 검사, debug 정보가 있는 bytecode, module/package, VM/JIT 실행으로 이어집니다. 모든 단계는 code, message, source location, 관련 token/declaration을 포함한 구조화 diagnostic을 반환합니다. 출력 스트림의 오류 한 줄은 result object를 대신하지 않습니다.
+
+`VeroScriptCompile::InspectFile`과 `InspectSource`는 컴파일과 같은 로더 및 준비 과정을 사용합니다. 기본 `Declarations` 모드는 선언 바인딩, 컴파일 프로세서와 필요한 상수 평가까지 수행합니다. `GetDeclarations()`가 준비된 선언을 제공합니다. `FullCompile`은 같은 준비 결과로 함수 본문을 검사하고 바이트코드를 생성합니다. 두 모드는 진단, 가져온 모듈 경로와 전처리 줄 매핑을 반환합니다. `bTrackInputSnapshot`은 읽은 실제 파일과 가져오기 후보를 기록합니다. 결과를 재사용하기 전에 빌드 계획과 컴파일 옵션을 비교한 후 `InputSnapshot->AreInputsCurrent()`로 입력이 유효한지 확인합니다.
 
 ## 모듈, 가져오기와 매크로
 
@@ -48,11 +50,11 @@ compiler는 lambda capture와 generic bound를 AST에 기록하고 source locati
 
 [전처리기 — 공개 매크로](../../User/ko-KR/language-basics/preprocessor.md#exported-macro-contract)을 참조하세요.
 
-VSBC 0.1.1는 검증된 공개 매크로 표를 끝에 저장합니다. 캐시와 `.vslib`는 표를 보존하며 `.vsapp`는 빈 표를 기록합니다. 이전 바이너리 패키지도 다시 생성해야 합니다. 전처리는 최종 출력의 가져오기 지점에서 멈추고 대상 인터페이스 준비 후 계속됩니다. 모듈 준비에는 제한된 힙 스택을 사용합니다.
+VSBC 0.2.1은 검증된 공개 매크로 표를 끝에 저장합니다. 캐시와 `.vslib`는 표를 보존하며 `.vsapp`는 빈 표를 기록합니다. 이전 바이너리 패키지도 다시 생성해야 합니다. 전처리는 최종 출력의 가져오기 지점에서 멈추고 대상 인터페이스 준비 후 계속됩니다. 모듈 준비에는 제한된 힙 스택을 사용합니다.
 
 ## 컴파일 시점 주석 처리
 
-동결된 네이티브 처리기 레지스트리는 `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling 또는 `FCodegenOptions`로 전달합니다. `@Name`은 `@Name()`과 같으며 순서가 있는 플래그, 이름 있는 스칼라 인수와 중첩 그룹을 보존합니다. 미등록 주석은 메타데이터로 남습니다. 단일 선언 단계에서 사용자 정의를 연결한 뒤 메서드 본문과 보조 메서드를 생성하고, 일반 검사, 가상 디스패치와 제네릭 치환을 적용합니다. 다른 파일의 정의는 선언과 구현 모듈을 모두 로드해야 합니다. 패키지는 생성 멤버와 열린 템플릿을 보존하므로 소비 시 생산자 처리기가 필요하지 않습니다. Tooling은 읽기 전용 `GeneratedDocuments`를 공개하며 내장 도구가 가상 문서를 표시합니다. 독립 도구는 네이티브 처리기를 자동 로드하지 않고 호스트가 등록합니다. C# / Python은 Interop을 통해 네이티브 서비스 핸들을 연결합니다. VSBC 0.1.1는 구조화된 주석과 생성 작업을 저장하므로 이전 캐시와 바이너리 패키지를 다시 생성해야 합니다. 네이티브 예제는 `VeroScript/Resources/Examples/AnnotationProcessing`에 있습니다.
+동결된 네이티브 처리기 레지스트리는 `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling 또는 `FCodegenOptions`로 전달합니다. `@Name`은 `@Name()`과 같으며 순서가 있는 플래그, 이름 있는 스칼라 인수와 중첩 그룹을 보존합니다. 미등록 주석은 메타데이터로 남습니다. 단일 선언 단계에서 사용자 정의를 연결한 뒤 메서드 본문과 보조 메서드를 생성하고, 일반 검사, 가상 디스패치와 제네릭 치환을 적용합니다. 다른 파일의 정의는 선언과 구현 모듈을 모두 로드해야 합니다. 패키지는 생성 멤버와 열린 템플릿을 보존하므로 소비 시 생산자 처리기가 필요하지 않습니다. Tooling은 읽기 전용 `GeneratedDocuments`를 공개하며 내장 도구가 가상 문서를 표시합니다. 독립 도구는 네이티브 처리기를 자동 로드하지 않고 호스트가 등록합니다. C# / Python은 Interop을 통해 네이티브 서비스 핸들을 연결합니다. VSBC 0.2.1은 구조화된 주석과 생성 작업을 저장하므로 이전 캐시와 바이너리 패키지를 다시 생성해야 합니다. 네이티브 예제는 `VeroScript/Resources/Examples/AnnotationProcessing`에 있습니다.
 
 CLI 회귀는 두 라이브러리의 구체화와 디버그 정보를 제거한 애플리케이션을 검증합니다.
 
@@ -66,7 +68,7 @@ CLI 회귀는 두 라이브러리의 구체화와 디버그 정보를 제거한 
 
 `ModuleMeta::EnumerateTemplateDeclarations`는 본문 실행 없이 데이터를 소유하는 열린 선언을 반환합니다. 함수와 형식의 `TemplateInstance`는 자체／외부 인수를 구분합니다. 형식은 정규 이름, 값은 정확한 `@value:` 인코딩을 사용합니다. 접두사를 제거한 뒤 `DecodeTemplateArgument`로 해석하며 double을 거치지 않습니다. 스냅샷의 수명은 반환 객체와 같고 처리기 뷰는 콜백 중에만 유효합니다.
 
-네이티브 `TemplateParameters`와 스크립트 `declaration_info.template_parameters`는 종류, 기본값, 외부 플래그를 공유합니다. 라이브러리는 일반 공개 형식의 열린 메서드와 필요한 비공개 의존성을 보존합니다. 닫힌 앱 로드는 처리기를 실행하지 않습니다. 내부 레이아웃／빌드 식별은 갱신하고 제품과 VSBC 버전은 0.1.1을 유지합니다. AST 소비 모듈은 같은 Core로 다시 빌드해야 합니다. 독립 소스 내보내기는 미지원 구문을 출력 전에 진단합니다.
+네이티브 `TemplateParameters`와 스크립트 `declaration_info.template_parameters`는 종류, 기본값, 외부 플래그를 공유합니다. 라이브러리는 일반 공개 형식의 열린 메서드와 필요한 비공개 의존성을 보존합니다. 닫힌 앱 로드는 처리기를 실행하지 않습니다. 계약이 바뀌면 내부 레이아웃과 빌드 식별자도 바뀝니다. AST를 사용하는 모듈은 동일한 Core 빌드의 헤더와 라이브러리로 다시 빌드해야 합니다. 독립 소스 내보내기는 미지원 구문을 출력 전에 진단합니다.
 
 `VeroScriptTemplateQuery.h`의 `FTemplateCallTypeQuery`는 준비된 불변 프로그램에서 Core의 추론, 기본값, 오버로드 선택으로 시그니처를 조회합니다. 본문을 컴파일하거나 처리기 및 네이티브 호출을 실행하지 않습니다. 가시성과 접근 필터링은 호출자가 담당합니다. 반환 형식 표기는 조회용이며 표시나 직렬화 식별자로 사용하지 않습니다. 프로그램과 바인딩은 조회보다 오래 유지해야 하며 각 인스턴스는 단일 분석 스레드에서 사용하고 취소를 전파합니다.
 

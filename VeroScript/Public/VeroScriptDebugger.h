@@ -79,6 +79,8 @@ namespace VeroScript
 			ObjectField,
 			// Appended to preserve the numeric values of the public target kinds.
 			NativeArrayObjectFieldElement,
+			MapObjectValue,
+			OrderedMapObjectValue,
 		};
 
 		std::string Name;

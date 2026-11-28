@@ -1125,6 +1125,7 @@ namespace VeroScript
 		// Reference cells use the same origin record. This bit distinguishes a
 		// direct field alias from an alias to an element of a field-owned container.
 		bool bContainerElement = false;
+		bool bObservedIdentity = false;
 	};
 
 	struct FNativeArray
@@ -1306,6 +1307,8 @@ namespace VeroScript
 
 	// FMapEntryKey needs complete scalar alternatives before FMapEntryRef can use it.
 	// Map / ordered_map key payload for FMapEntryRef (avoids nesting full FValue).
+	// A reference to an entry borrows its script key. Only the container owns it.
+	using FScriptObjectKeyRef = std::weak_ptr<FScriptObject>;
 	using FMapEntryKey =
 	    std::variant<
 	        std::int32_t,
@@ -1315,7 +1318,8 @@ namespace VeroScript
 	        std::string,
 	        std::u16string,
 	        FEnumValue,
-	        FHostObjectHandle>;
+	        FHostObjectHandle,
+	        FScriptObjectKeyRef>;
 
 	/**
 	 * Alias to a map/ordered_map value for a specific key.
@@ -1888,6 +1892,58 @@ namespace VeroScript
 		return nullptr;
 	}
 
+	// The uncommon source-object table is allocated only for its key type.
+	// Copying container storage for a reload journal copies the table, while
+	// the keys themselves keep their original object identity.
+	template <typename TTable>
+	class TScriptKeyStorage
+	{
+	public:
+		TScriptKeyStorage() = default;
+		TScriptKeyStorage(TScriptKeyStorage&&) noexcept = default;
+		TScriptKeyStorage& operator=(TScriptKeyStorage&&) noexcept = default;
+
+		TScriptKeyStorage(const TScriptKeyStorage& Other)
+		    : Table(Other.Table ? std::make_unique<TTable>(*Other.Table) : nullptr)
+		{
+		}
+		TScriptKeyStorage& operator=(const TScriptKeyStorage& Other)
+		{
+			if (this != &Other)
+			{
+				Table = Other.Table ? std::make_unique<TTable>(*Other.Table) : nullptr;
+			}
+			return *this;
+		}
+
+		explicit operator bool() const noexcept { return !!Table; }
+		TTable& operator*() noexcept { return *Table; }
+		const TTable& operator*() const noexcept { return *Table; }
+		TTable* operator->() noexcept { return Table.get(); }
+		const TTable* operator->() const noexcept { return Table.get(); }
+		TTable& emplace()
+		{
+			if (!Table)
+			{
+				Table = std::make_unique<TTable>();
+			}
+			return *Table;
+		}
+		std::size_t size() const noexcept { return Table ? Table->size() : 0; }
+		bool empty() const noexcept { return size() == 0; }
+		void clear() noexcept
+		{
+			if (Table)
+			{
+				Table->clear();
+			}
+		}
+		void swap(TScriptKeyStorage& Other) noexcept { Table.swap(Other.Table); }
+
+	private:
+		std::unique_ptr<TTable> Table;
+	};
+
 	/**
 	 * Map value (map<K,V>) with reference semantics via shared handle.
 	 * Unordered dictionary (hash); keys() iteration order is unspecified.
@@ -2003,6 +2059,9 @@ namespace VeroScript
 		    FHostObjectKeyHash,
 		    FHostObjectKeyEqual>
 		    HostEntries;
+		// Lazily constructed for source class keys. Shared-pointer hashing uses
+		// the instance address, independent of fields and the current layout.
+		TScriptKeyStorage<std::unordered_map<FObjectHandle, FValue>> ObjectEntries;
 	};
 
 	/**
@@ -2043,6 +2102,7 @@ namespace VeroScript
 		    FHostObjectKeyHash,
 		    FHostObjectKeyEqual>
 		    HostElements;
+		TScriptKeyStorage<std::unordered_set<FObjectHandle>> ObjectElements;
 	};
 
 	/**
@@ -2100,6 +2160,8 @@ namespace VeroScript
 		    FHostObjectKeyHash,
 		    FHostObjectKeyEqual>
 		    HostEntries;
+		TScriptKeyStorage<std::unordered_map<FObjectHandle, FValue>> ObjectEntries;
+		std::vector<FObjectHandle> ObjectKeyOrder;
 	};
 
 	/**
@@ -2134,6 +2196,7 @@ namespace VeroScript
 	{
 		FHostObjectHandle HostBase;
 		std::vector<std::uint16_t> CompletedCopyBases;
+		std::vector<std::string> AppliedPrototypeDefaults;
 	};
 
 	/**
@@ -2142,6 +2205,8 @@ namespace VeroScript
 	struct FScriptObject : std::enable_shared_from_this<FScriptObject>
 	{
 		friend class VeroScriptVm;
+		friend struct FHotReloadObjectUndo;
+		friend class VeroScriptSession;
 
 		// Immutable names are shared by equal runtime types. The returned reference
 		// remains valid until this object's type identity is replaced.
@@ -2171,6 +2236,10 @@ namespace VeroScript
 		bool bDestroyed = false;
 		// Failed construction releases completed subobjects without the enclosing dtor.
 		bool bConstructionIncomplete = false;
+		// Explicit host storage never starts the enclosing script lifetime.
+		bool bHostDefaultStorage = false;
+		bool bDetachedPrototype = false;
+		bool bFilledFromPrototype = false;
 		/**
 		 * VM-owned native type tag. It is deliberately module- and
 		 * generation-qualified: bytecode type indices may change between modules or

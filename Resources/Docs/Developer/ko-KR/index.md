@@ -8,19 +8,28 @@
 
 | 내용 | 유지보수하는 원본 |
 | --- | --- |
+| 저장소 소개와 빠른 시작 | [영어 저장소 README](../../../../README.md)와 `Resources/Docs/Repository/`의 번역 |
 | 공통 에디터 통합 | [에디터 통합 유지보수](editors.md) |
 | 공통 읽기 순서, 모듈 간 관계, 튜토리얼과 이 프로젝트의 개발 및 기여 규약 | 루트 `Resources/Docs` |
 | 모듈 동작, 공개 API, 기본값과 제한 및 구조, 빌드와 유지보수 | 소유 모듈의 `Resources/Docs/User/<locale>` 및 `Developer/<locale>` |
 | 멀티미디어 공급자 공통 유지보수 | [멀티미디어 유지보수](multimedia.md) |
 | 내보낸 All/User 트리와 ZIP 파일 | 생성물이며 참조된 원본을 수정한 뒤 다시 출판 |
 
-주제와 언어마다 정본 하나를 유지합니다. 진입 페이지는 요약하고 정본으로 연결하며 전체 계약·절차·변경되는 기본값은 소유 위치에 둡니다. 여섯 언어의 병행 정본을 함께 갱신합니다. 공통 절차는 여기, 프로토콜과 SDK 세부 내용은 해당 모듈에 두고 이전 개정은 버전 관리에 보존합니다.
+주제와 언어마다 정본 하나를 유지합니다. 진입 페이지는 요약하고 정본으로 연결하며 전체 계약·절차·변경되는 기본값은 소유 위치에 둡니다. 등록된 모든 언어의 병행 정본을 함께 갱신합니다. 공통 절차는 여기, 프로토콜과 SDK 세부 내용은 해당 모듈에 두고 이전 개정은 버전 관리에 보존합니다.
 
-`documentation.json`은 전체 문서의 언어, 모듈 매니페스트와 보조 리소스를 등록합니다. 각 모듈의 `manifest.json`은 User 원본을 안정적인 출판 경로에 연결하며 Developer 페이지는 해당 모듈에 속합니다. 각 소스는 All 컬렉션에 한 번만 출판됩니다. User 패키지는 같은 User/Tutorials 내용을 추출합니다. 출판된 사본은 별도의 유지보수 원본이 아닙니다.
+`documentation.json`은 모듈 매니페스트와 보조 리소스를 등록합니다. 각 모듈의 `manifest.json`은 User 원본을 안정적인 출판 경로에 연결하며 Developer 페이지는 해당 모듈에 속합니다. 각 소스는 All 컬렉션에 한 번만 출판됩니다. User 패키지는 같은 User/Tutorials 내용을 추출합니다. 출판된 사본은 별도의 유지보수 원본이 아닙니다.
 
 ## 현지화와 경로
 
-Overview를 포함해 여섯 언어의 파일명과 의미를 맞춥니다. API 이름, 진단 ID, JSON 키, 명령과 실행 코드는 유지합니다. 이전 검증 결과는 기록된 소스·산출물·환경에만 적용됩니다.
+<a id="official-locale-registry"></a>
+
+공식 언어는 [Resources/locales.json](../../../locales.json)에 한 번 등록합니다. 정규 언어 태그, 해당 언어의 표시 이름과 번역된 문서 레이블을 입력합니다. 문서와 메시지 카탈로그는 각 소유 디렉터리에 추가하고 파일 이름, 메시지 ID와 서식 인수를 맞춥니다. 프로젝트 규약은 중국어 간체 정본을, 진단 메시지 계약은 `en-US`를 기준으로 합니다.
+
+저장소 루트에서 `python Resources/Tools/Packaging/veroscript_docs.py sync-navigation`을 실행하여 소스의 언어 선택 링크를 갱신합니다. 게시 전에 문서 모음과 현지화 리소스 목록을 확인합니다. 동기화는 `<!-- docs-navigation -->` 바닥글 끝에 있는 언어 선택 줄을 갱신합니다. 다른 위치에 선택 줄을 둘 때는 바로 앞에 `<!-- locale-navigation -->`를 놓으세요.
+
+저장소의 현지화된 README에서 언어 전환과 빠른 시작 단계를 일치시킵니다. `documentation.json`은 링크 검증을 위한 소스 진입점으로 이 페이지를 등록합니다. 이 페이지는 저장소에서 관리하며 All 및 User 문서 패키지의 범위에서 제외됩니다.
+
+Overview를 포함해 등록된 모든 언어의 파일명과 의미를 맞춥니다. API 이름, 진단 ID, JSON 키, 명령과 실행 코드는 유지합니다. 이전 검증 결과는 기록된 소스·산출물·환경에만 적용됩니다.
 
 매니페스트는 User 정본을 안정된 출판 경로에 연결합니다. 포함된 페이지/리소스 링크는 언어·앵커·인코딩·쿼리·이미지·참조를 유지한 상대 URL로 바꾸고 코드와 HTML 주석은 보존합니다. 소스 전용 참조는 온라인 저장소를 엽니다. 이전 문서는 버전 관리로 조회하며 출판물에 복사하지 않습니다.
 
@@ -28,7 +37,7 @@ Overview를 포함해 여섯 언어의 파일명과 의미를 맞춥니다. API 
 
 ## 검증과 출판
 
-아래 명령은 저장소 루트에서 실행합니다. 매번 현재 원본에서 다시 통합하므로 소스 페이지를 수정한 뒤 동기화할 필요가 없습니다. 관리하는 원본만 커밋합니다. 생성 중 원본이 바뀌면 출판을 거부하며 성공 또는 실패 후 임시 디렉터리를 정리합니다. CI는 언어별 파일 일치, 목록, 출판 바이트와 링크를 검증합니다. 출판 Markdown/JSON 텍스트는 LF를 사용하며 라이선스 고지 원문, 바이너리 에셋과 원본 바이트는 유지합니다.
+아래 명령은 저장소 루트에서 실행합니다. 매번 현재 원본에서 다시 통합하므로 본문 변경은 다음 출판물에 반영됩니다. 관리하는 원본만 커밋합니다. 생성 중 원본이 바뀌면 출판을 거부하며 성공 또는 실패 후 임시 디렉터리를 정리합니다. CI는 언어별 파일 일치, 목록, 출판 바이트와 링크를 검증합니다. 출판 Markdown/JSON 텍스트는 LF를 사용하며 라이선스 고지 원문, 바이너리 에셋과 원본 바이트는 유지합니다.
 
 ```powershell
 python Resources/Tools/Packaging/veroscript_docs.py check
@@ -43,7 +52,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 <a id="integrated-publication-views"></a>
 
-`package-veroscript-docs.ps1`의 기본 All은 현행 Overview, User, Developer, Standards, 전체 Tutorials와 링크 리소스를 포함합니다. `-Audience User`는 참조를 `docs/<locale>/...`, 전체 튜토리얼을 `docs/Tutorials/<locale>/...`에 의존 리소스와 함께 출판합니다. 두 대상 모두 History를 포함하지 않습니다.
+`package-veroscript-docs.ps1`의 기본 출력 All은 Overview, User, Developer, Standards, Tutorials, 릴리스 노트와 링크된 리소스를 포함합니다. `-Audience User`는 레퍼런스를 `docs/User/<locale>/...`, 전체 튜토리얼을 `docs/Tutorials/<locale>/...`, 릴리스 노트를 `docs/Releases/<locale>/...`에 종속 리소스와 함께 게시합니다. 두 보기에서 포함된 User 페이지, 튜토리얼, 다른 릴리스 노트로 가는 링크는 오프라인으로 사용할 수 있습니다. Developer 페이지와 소스에만 있는 참조는 저장소에서 열립니다. 두 보기 모두 History를 제외합니다.
 
 이 스크립트는 독립 문서를 내보내며 관리되는 제품 모음에 게시하지 않습니다. 기본 출력은 `dist/docs/<Audience>/<version>/`이고 `-SourceRoot`를 사용하면 `dist/docs/Custom/<version>/`입니다. 다른 전용 출력 디렉터리는 `-OutRoot`로 지정하세요. 전체 Resources 배포는 제품 게시 도구로 User 보기를 조립합니다.
 
@@ -108,7 +117,7 @@ All과 User는 현행 문서만 출판합니다. History 디렉터리, 이전 �
 
 <a id="module-entrypoints"></a>
 
-모듈 루트 README는 목적, 관련 모듈, 문서와 라이선스의 진입점입니다. Resources/Docs/README는 통합 출판에서 사용하는 여섯 언어와 독자별 선택 페이지입니다. 상세 사용법은 User, 구현·빌드·검증은 Developer, 단계별 학습은 Tutorials에서 관리합니다. 언어 도구 하위 모듈은 그룹의 정본 안내에 연결합니다. 진입점은 간결하게 유지하고 파일 이동 시 상대 링크를 갱신하며 README에 별도 전체 설명서나 검증 기록을 유지하지 않습니다.
+모듈 루트 README는 목적, 관련 모듈, 문서와 라이선스의 진입점입니다. Resources/Docs/README는 통합 출판에서 사용하는 등록된 언어와 독자별 선택 페이지입니다. 상세 사용법은 User, 구현·빌드·검증은 Developer, 단계별 학습은 Tutorials에서 관리합니다. 언어 도구 하위 모듈은 그룹의 정본 안내에 연결합니다. 진입점은 간결하게 유지하고 파일 이동 시 상대 링크를 갱신하며 README에 별도 전체 설명서나 검증 기록을 유지하지 않습니다.
 
 <!-- docs-navigation -->
 

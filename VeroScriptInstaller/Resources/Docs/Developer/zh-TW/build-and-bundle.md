@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -77,7 +77,7 @@ finally
 
 內嵌與外部 bundle 必須通過相同的清單、路徑、雜湊、元件及平台驗證。變更壓縮布局、清單指紋或安裝記錄格式時，必須一併更新修復、遷移、解除安裝與打包測試。元件須攜帶目前的公開 API 和二進位產物，包括 Core 標頭、C++ session/CMake 套件、Python 擴充、型別資訊及相符的 Interop DLL。最終發行驗證亦檢查 session 快取 API、獨立與 NuGet 內的 C# 組件、符號套件，以及兩種 WebAssembly SDK 與型別宣告。
 
-流程會對產生的安裝程式執行 `--verify-localization` 與 `--verify-embedded-bundle`，簽章後亦會再檢查。必須檢查結束碼；此為自檢，不等同人工圖形介面驗收。語言驗證涵蓋六種內建目錄、八種產品設定、元件資源鍵、非空值、格式參數、部分外部覆寫、中文文字體系與語言切換；不得以英文回退掩蓋內建翻譯缺失。
+流程會對產生的安裝程式執行 `--verify-localization` 與 `--verify-embedded-bundle`，簽章後亦會再檢查。必須檢查結束碼；此為自檢，不等同人工圖形介面驗收。語言驗證涵蓋所有已登錄的內建語言資源、各產品設定及其元件資源鍵、非空值和格式參數。它也檢查外部語言套件的部分覆寫及訊息的語言切換，並使用固定的語言資源集合檢查中文依文字系統回退的行為。內建翻譯缺漏必須回報。
 
 在地化資源鍵是清單指紋的一部分；變更時需一起重建 bundle 和安裝程式。保留原安裝程式以修復既有安裝。同版本但指紋不同的重建包會在修復模式被拒絕，正常更新模式則可使用。
 

@@ -141,7 +141,7 @@ test('real Runtime preserves Unicode and shell characters in script argv', { ski
 	});
 	assert.equal((await execute('run')).trim().replaceAll('\r\n', '\n'), args.join('\n'));
 	assert.equal((await execute('check')).trim(), '');
-	assert.equal(runtime.version, '0.1.1');
+	assert.equal(runtime.version, /^VeroScript (\d+\.\d+\.\d+) \(/u.exec(runtime.description)?.[1]);
 });
 
 test('real Runtime loads an explicit independent JIT file and directory', {

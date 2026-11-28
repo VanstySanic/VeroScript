@@ -1,7 +1,7 @@
 # 网络诊断与本地化
 
 Network、Http、WebSocket 分别拥有 Resources/Localization/<locale>/network.json、http.json、websocket.json，
-支持 en-US、fr-FR、ja-JP、ko-KR、zh-CN、zh-TW。
+
 
 共享的 Network::FError 提供稳定 Id()，例如 network.cancelled、network.timed_out、network.connect。
 成功时 ID 为空，未知枚举值返回 network.unknown；它不分配内存。

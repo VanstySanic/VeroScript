@@ -25,6 +25,29 @@ namespace VeroScript::VmDetail
 		return FLocalRef{Frame, Slot};
 	}
 
+	template <typename TMap>
+	auto* FindScriptMapValue(TMap& Map, const FObjectHandle& Key)
+	{
+		using TValue = std::conditional_t<std::is_const_v<TMap>, const FValue, FValue>;
+		if (!Map.ObjectEntries || !Key) return static_cast<TValue*>(nullptr);
+		const auto Found = Map.ObjectEntries->find(Key);
+		return Found == Map.ObjectEntries->end() ? nullptr : &Found->second;
+	}
+
+	inline bool HasScriptKeyStorage(const FValue& Value) noexcept
+	{
+		if (const auto* Map = std::get_if<FMapHandle>(&Value); Map && *Map)
+		{
+			return static_cast<bool>((*Map)->ObjectEntries);
+		}
+		if (const auto* Map = std::get_if<FOrderedMapHandle>(&Value); Map && *Map)
+		{
+			return static_cast<bool>((*Map)->ObjectEntries);
+		}
+		const auto* Set = std::get_if<FSetHandle>(&Value);
+		return Set && *Set && static_cast<bool>((*Set)->ObjectElements);
+	}
+
 	// Stage a new value before publishing the entry or its ordered-map key.
 	// The caller holds a container copy scope across user callbacks.
 	template <typename TEntries, typename TKey, typename TAssign>

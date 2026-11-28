@@ -484,7 +484,12 @@ namespace VeroScript
 					bool bFieldConst = false;
 					return FindFieldIsConstOnOwnerType(OwnerTypeName, Name, bFieldConst) && bFieldConst;
 				}
-				// Bare host-base property is an alias of `this.Prop` → const in const methods.
+				const std::string GlobalLinkageName = ResolveGlobalLinkageName(Name, CurrentModulePath);
+				if (!GlobalLinkageName.empty())
+				{
+					return GlobalVarConsts.count(GlobalLinkageName) != 0;
+				}
+				// A bare host-base property uses the constness of the receiver.
 				if (CurrentFunction && CurrentFunction->bIsConstMethod)
 				{
 					if (const std::string HostBase = CurrentMethodHostBaseTypeName();
@@ -500,9 +505,7 @@ namespace VeroScript
 						}
 					}
 				}
-				const std::string GlobalLinkageName = ResolveGlobalLinkageName(Name, CurrentModulePath);
-				return !GlobalLinkageName.empty()
-					&& GlobalVarConsts.find(GlobalLinkageName) != GlobalVarConsts.end();
+				return false;
 			}
 		case EExprKind::MemberAccess:
 			{
@@ -1647,6 +1650,17 @@ namespace VeroScript
 				int Contribution = 0;
 				std::string ParamTypeName = ResolveNativeParamTypeName(Signature, Index);
 				const std::uint8_t ParamFlag = NativeParamFlagAt(Signature, Index);
+				if (ArgTypeNames[Index] == "nullptr" && Signature.ParamTypes[Index] == ENativeType::HostObject)
+				{
+					if (NativeParamFlagIsMutableRef(ParamFlag) ||
+					    !NativeHostParameterAllowsNull(ActiveBindings, Signature, Index, ParamTypeName))
+					{
+						bMatches = false;
+						break;
+					}
+					ParameterTypes.push_back(std::move(ParamTypeName));
+					continue;
+				}
 				if (NativeParamFlagIsRef(ParamFlag))
 				{
 					ParamTypeName = (ParamFlag & NativeParamFlagConstRef) != 0 ? "const ref " + ParamTypeName

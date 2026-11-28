@@ -51,12 +51,9 @@ endif()
 target_compile_features(VeroScriptPython PRIVATE cxx_std_17)
 target_link_libraries(VeroScriptPython PRIVATE VeroScriptInterop)
 if(MSVC)
-	# Keep build-machine paths out of the Windows wheel binaries. MSVC otherwise
-	# records the absolute PDB output path in each linked image.
+	# Keep the native extension's debug reference relative in Windows wheels.
 	target_link_options(VeroScriptPython PRIVATE
 		"/PDBALTPATH:$<TARGET_PDB_FILE_NAME:VeroScriptPython>")
-	target_link_options(VeroScriptInterop PRIVATE
-		"/PDBALTPATH:$<TARGET_PDB_FILE_NAME:VeroScriptInterop>")
 endif()
 target_include_directories(VeroScriptPython PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/Private")
@@ -210,12 +207,7 @@ install(DIRECTORY python/veroscript/
 	DESTINATION "${VEROSCRIPT_PYTHON_INSTALL_DIR}"
 	COMPONENT VeroScriptPython
 	FILES_MATCHING PATTERN "*.py" PATTERN "*.pyi" PATTERN "py.typed")
-vs_localization_roots(_VeroScriptPython_localization_roots "${CMAKE_SOURCE_DIR}" python)
-foreach(_VeroScriptPython_localization_root IN LISTS _VeroScriptPython_localization_roots)
-	install(DIRECTORY "${_VeroScriptPython_localization_root}/"
-		DESTINATION "${VEROSCRIPT_PYTHON_INSTALL_DIR}/localization"
-		COMPONENT VeroScriptPython)
-endforeach()
+vs_install_localization("${CMAKE_SOURCE_DIR}" python "${VEROSCRIPT_PYTHON_INSTALL_DIR}/localization" VeroScriptPython)
 install(DIRECTORY
 	"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib"
 	DESTINATION "${VEROSCRIPT_PYTHON_INSTALL_DIR}"

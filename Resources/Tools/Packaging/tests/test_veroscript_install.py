@@ -96,7 +96,7 @@ class LocalInstallTests(unittest.TestCase):
 		for root in (Path(self.repo.anchor), self.repo, self.home, self.source,
 					 self.source.parent, self.source / "nested", self.repo / "Script/new", release / "nested"):
 			with self.subTest(root=root), self.assertRaises(ValueError):
-				install.validate_install_root(self.repo, self.source, root, self.home)
+				install.validate_install_root(self.repo, self.source, root, self.home, "0.1.1")
 		self.assertEqual(sentinel.read_text(), "preserve me")
 
 	def test_unmanaged_existing_installation_is_preserved(self):
@@ -104,16 +104,16 @@ class LocalInstallTests(unittest.TestCase):
 		root.mkdir(parents=True)
 		sentinel = root / "user-file.vs"
 		sentinel.write_text("user content")
-		self.assertEqual(install.validate_install_root(self.repo, self.source, root, self.home), root)
+		self.assertEqual(install.validate_install_root(self.repo, self.source, root, self.home, "0.1.1"), root)
 		destination = root / "Runtime/0.1.1"
 		destination.mkdir(parents=True)
 		(destination / "foreign-file").write_text("preserve")
 		with self.assertRaisesRegex(ValueError, "unmanaged"):
-			install.validate_install_root(self.repo, self.source, root, self.home)
+			install.validate_install_root(self.repo, self.source, root, self.home, "0.1.1")
 		self.assertEqual(sentinel.read_text(), "user content")
 		empty = self.repo / ".tmp/empty"
 		empty.mkdir()
-		self.assertEqual(install.validate_install_root(self.repo, self.source, empty, self.home), empty)
+		self.assertEqual(install.validate_install_root(self.repo, self.source, empty, self.home, "0.1.1"), empty)
 
 	def test_linked_installation_is_rejected_without_modifying_target(self):
 		target = self.repo / "other-data"
@@ -127,7 +127,7 @@ class LocalInstallTests(unittest.TestCase):
 		else:
 			link.symlink_to(target, target_is_directory=True)
 		with self.assertRaisesRegex(ValueError, "Linked"):
-			install.validate_install_root(self.repo, self.source, link / "install", self.home)
+			install.validate_install_root(self.repo, self.source, link / "install", self.home, "0.1.1")
 		self.assertEqual(sentinel.read_text(), "user content")
 
 	@unittest.skipIf(os.name == "nt", "Unix installer entry requires Bash and a Unix host")

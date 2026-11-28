@@ -8,6 +8,12 @@ ABI는 fixed-width scalar, string, enum, host object, array, map, ordered map, s
 
 map/set 키 타입 선언은 빈 컨테이너와 multimap/multiset에서도 검증합니다. 지원하지 않는 내장 타입(`bool`, `float`, `double`, 8비트 부호 없는 정수, 16비트 정수, 컨테이너, 함수, 참조)은 이전 값을 바꾸지 않고 `INVALID_ARGUMENT`를 반환합니다. 기본 키 타입은 `char`, `int`, `unsigned int`, `int64`, `uint64`, `string`, `wstring`과 해당 별칭입니다. 이름이 있는 enum/host 타입과 구체화된 host 타입은 이를 사용하는 세션에서 해석합니다.
 
+스크립트 클래스 키는 객체의 동일성으로 비교합니다. 키 타입은 객체의
+스크립트 기반 클래스로 선언할 수 있습니다. 인터페이스로 선언된 키에 객체를
+넘기면 `TYPE_MISMATCH`를 반환하고 대상 값을 유지합니다. C에서 만든 빈 객체 키
+컨테이너는 해당 키 타입을 스크립트 클래스로 해석하는 세션에서 처음 사용할 때
+그 세션에 귀속됩니다. 작업 스레드는 이 컨테이너를 소유 C 값으로 내보낼 수 없습니다.
+
 channel capacity는 first use 전에 configure합니다. send, receive, try, timed, count, capacity, closed, close는 separate status behavior를 가집니다. closing은 blocked operation을 wake하고 API가 제공하면 error text는 owned UTF-8 buffer로 반환됩니다.
 
 ## 콜백 컨텍스트

@@ -106,7 +106,7 @@ namespace VeroScript::Curl
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "curl", sizeof("curl"));
-		std::memcpy(Descriptor.Version, "0.1.1", sizeof("0.1.1"));
+		std::memcpy(Descriptor.Version, VEROSCRIPT_FEATURE_MODULE_VERSION, sizeof(VEROSCRIPT_FEATURE_MODULE_VERSION));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::Provider);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = Register;

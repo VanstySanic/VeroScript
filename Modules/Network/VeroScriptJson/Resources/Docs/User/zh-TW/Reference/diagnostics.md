@@ -1,6 +1,6 @@
 # 診斷與本地化
 
-程式判斷使用 FError::Code/Id() 和 error.message_id()，不依原始顯示文字。Resources/Localization/<locale>/json.json 支援六語言。類別、路徑顯示與繫結錯誤有翻譯，後端/使用者轉換器詳細資訊保留原文。
+程式判斷使用 FError::Code/Id() 和 error.message_id()，不依原始顯示文字。Resources/Localization/<locale>/json.json 提供本地化診斷。類別、路徑顯示與繫結錯誤有翻譯，後端/使用者轉換器詳細資訊保留原文。
 
 FScriptError.MessageId/MessageArgs 可交宿主診斷服務。普通 JSON 錯誤有兩參數：原始詳細資訊及實例 JSON Pointer（根為空）；json.mapping.declaration 一個詳細資訊參數。語言/目錄缺失回退基準英文，不改類別/路徑。顯示中繼資料配置失敗保留原錯誤。
 

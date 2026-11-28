@@ -857,7 +857,7 @@
 			    PushName, ProjectionFunction, Out);
 		}
 
-		bool PreferBoundedReceiverExpression(const FBytecodeFunction& Function,
+		bool PreferBoundedScalarMethod(const FBytecodeFunction& Function,
 		    const std::vector<EStackTag>& Parameters, const EStackTag Return)
 		{
 			if (!Function.bIsMethod || Function.bReturnsVoid || Function.bReturnsRef || Return != EStackTag::I32 || Function.LocalCount > 32 || Function.Code.size() > 512 || !Function.ExceptionRegions.empty() || BytecodeFunctionHasRefParams(Function) || std::any_of(Parameters.begin(), Parameters.end(), [](auto Tag)
@@ -906,7 +906,11 @@
 						break;
 					}
 				case EOpcode::Return:
-					return Receiver && Depth == 1 && Offset + Size == Function.Code.size();
+					// Constant virtual targets are cheap in a VM caller. Keep the
+					// existing native direct-call and PIC paths for computed targets.
+					return (Receiver || (Function.bIsVirtual && Function.ParamCount == 0 && Count == 2u &&
+					            static_cast<EOpcode>(Function.Code.front()) == EOpcode::ConstI32)) &&
+					    Depth == 1 && Offset + Size == Function.Code.size();
 				default:
 					return false;
 				}
@@ -1013,6 +1017,7 @@
 			std::vector<std::size_t> StringConstantOffsets;
 			std::vector<std::size_t> StringConversionOffsets;
 			std::vector<std::size_t> ManagedBuiltinOffsets;
+			std::vector<std::size_t> ConstructorAllocationOffsets;
 			std::size_t FirstObjectCreationIp = std::numeric_limits<std::size_t>::max();
 			std::size_t EarliestBackEdgeTarget = std::numeric_limits<std::size_t>::max();
 			std::size_t LastMethodCallIp = 0;
@@ -1103,6 +1108,10 @@
 				case EOpcode::NewUninitializedObject:
 					{
 						++ObjectCreations;
+						if (Op == EOpcode::NewUninitializedObject)
+						{
+							ConstructorAllocationOffsets.push_back(Ip);
+						}
 						FirstObjectCreationIp = std::min(FirstObjectCreationIp, Ip);
 						break;
 					}
@@ -1199,6 +1208,19 @@
 			if (BackEdges == 0)
 			{
 				return false;
+			}
+			// A fresh receiver used by direct field reads pays the constructor
+			// bridge on every iteration. Separate construction-and-method kernels
+			// still handle their complete projected loop in Linear.
+			if (ObjectCreations == 1 && MethodCalls == 1 && FieldOperations != 0 &&
+			    std::any_of(BackwardLoopRanges.begin(), BackwardLoopRanges.end(), [&](const auto& Range)
+			{
+				const auto Allocation = std::lower_bound(ConstructorAllocationOffsets.begin(),
+				    ConstructorAllocationOffsets.end(), Range.first);
+				return Allocation != ConstructorAllocationOffsets.end() && *Allocation <= Range.second;
+			}))
+			{
+				return true;
 			}
 			if (std::any_of(BackwardLoopRanges.begin(), BackwardLoopRanges.end(), [&](const auto& Range)
 			{
@@ -2257,7 +2279,8 @@
 
 		bool IsNonEscapingScalarMapCandidate(
 		    const FBytecodeModule& Module,
-		    const FBytecodeFunction& Function)
+		    const FBytecodeFunction& Function,
+		    const bool bOnlyScalarComparisons)
 		{
 			if (BytecodeFunctionHasRefParams(Function))
 			{
@@ -2375,9 +2398,11 @@
 					}
 				case EOpcode::Eq:
 				case EOpcode::Ne:
-					// Map equality observes canonical entries. Without typed
-					// stack dataflow we cannot prove that these compare scalars.
-					return false;
+					{
+						// Two map operands would observe the canonical entry table.
+						if (!bOnlyScalarComparisons) return false;
+						break;
+					}
 				case EOpcode::TakeLocal:
 					// The compiler transfers an owned construction temporary directly
 					// into its final local. Other consuming shapes stay conservative.
@@ -2485,6 +2510,12 @@
 						{
 							const EBuiltinId Builtin =
 							    static_cast<EBuiltinId>(Function.Code[Ip + 1]);
+							// Assert only checks bool and an optional message. It
+							// cannot publish the map or observe its entries.
+							if (Builtin == EBuiltinId::Assert && Function.Code[Ip + 2] <= 2)
+							{
+								break;
+							}
 							const bool bPrimitiveConversion = Function.Code[Ip + 2] == 1 && (Builtin == EBuiltinId::ToString || Builtin == EBuiltinId::ToInt || Builtin == EBuiltinId::ToUnsigned || Builtin == EBuiltinId::ToInt64 || Builtin == EBuiltinId::ToUInt64 || Builtin == EBuiltinId::ToFloat || Builtin == EBuiltinId::ToDouble || Builtin == EBuiltinId::ToInt8 || Builtin == EBuiltinId::ToUInt8 || Builtin == EBuiltinId::ToInt16 || Builtin == EBuiltinId::ToUInt16);
 							if (!bPrimitiveConversion)
 							{
@@ -2494,10 +2525,12 @@
 						break;
 					}
 				default:
-					// Calls, natives, globals, fields, refs, closures and other
-					// containers can publish the handle. Keep their canonical
-					// FValue-backed map representation.
-					return false;
+					{
+						// Calls, natives, globals, fields, refs, closures and other
+						// containers can publish the handle. Keep their canonical
+						// FValue-backed map representation.
+						return false;
+					}
 				}
 				const std::size_t Size = Bytecode::InstructionSize(Op);
 				if (Size == 0 || Ip + Size > Function.Code.size())
@@ -2506,7 +2539,8 @@
 				}
 				// The validated primitive conversion above keeps the producer and
 				// receiver identity. Retain reserve's shape without removing its checks.
-				const bool bScalarConversion = Op == EOpcode::CallBuiltin && Function.Code[Ip + 2] == 1;
+				const bool bScalarConversion = Op == EOpcode::CallBuiltin && Function.Code[Ip + 2] == 1 &&
+				    static_cast<EBuiltinId>(Function.Code[Ip + 1]) != EBuiltinId::Assert;
 				if (!bScalarConversion)
 				{
 					PreviousPreviousIp = PreviousIp;
@@ -2850,7 +2884,8 @@
 		    std::uint16_t* OutMaxBoxedStackSlots = nullptr,
 		    std::vector<std::size_t>* OutTextAddOffsets = nullptr,
 		    std::vector<FScalarStackPoint>* OutStackPoints = nullptr,
-		    std::vector<std::size_t>* OutUnsupportedTextFormatOffsets = nullptr);
+		    std::vector<std::size_t>* OutUnsupportedTextFormatOffsets = nullptr,
+		    bool* OutOnlyScalarComparisons = nullptr);
 
 		bool IsInlineableScalarCallee(
 		    const FBytecodeModule& Module,
@@ -4144,8 +4179,13 @@
 		    std::uint16_t* const OutMaxBoxedStackSlots,
 		    std::vector<std::size_t>* const OutTextAddOffsets,
 		    std::vector<FScalarStackPoint>* const OutStackPoints,
-		    std::vector<std::size_t>* const OutUnsupportedTextFormatOffsets)
+		    std::vector<std::size_t>* const OutUnsupportedTextFormatOffsets,
+		    bool* const OutOnlyScalarComparisons)
 		{
+			if (OutOnlyScalarComparisons)
+			{
+				*OutOnlyScalarComparisons = false;
+			}
 			if (OutUnsupportedTextFormatOffsets)
 			{
 				OutUnsupportedTextFormatOffsets->clear();
@@ -4440,11 +4480,23 @@
 					{
 						const auto D = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto S = Bytecode::ReadU16LE(Code.data() + Ip + 3);
-						if (D >= State.Locals.size() || S >= State.Locals.size() || (!IsNumeric(State.Locals[D]) && State.Locals[D] != EStackTag::String && State.Locals[D] != EStackTag::WString) || !TagsCompatible(State.Locals[D], State.Locals[S]))
+						if (D >= State.Locals.size() || S >= State.Locals.size())
 						{
 							return false;
 						}
-						if (OutTextAddOffsets && (State.Locals[D] == EStackTag::String || State.Locals[D] == EStackTag::WString))
+						const auto Dest = State.Locals[D];
+						const auto Source = State.Locals[S];
+						const bool bText = Dest == EStackTag::String || Dest == EStackTag::WString;
+						// A fused local addition stores the promoted result directly.
+						// Widen only when the result keeps the destination's verified kind.
+						const bool bWidenSource = (Dest == EStackTag::I64 && Source == EStackTag::I32)
+						    || (Dest == EStackTag::U64 && Source == EStackTag::U32);
+						if ((!IsNumeric(Dest) && !bText)
+						    || (!TagsCompatible(Dest, Source) && !bWidenSource))
+						{
+							return false;
+						}
+						if (OutTextAddOffsets && bText)
 						{
 							OutTextAddOffsets->push_back(Ip);
 						}
@@ -5018,20 +5070,36 @@
 					}
 				}
 			}
-			if (OutUnsupportedTextFormatOffsets)
+			if (OutUnsupportedTextFormatOffsets || OutOnlyScalarComparisons)
 			{
 				// Only a converged, concrete input kind can rule out the native
 				// integer formatter. Unknown container reads keep runtime admission.
+				bool bOnlyScalarComparisons = true;
 				for (std::size_t Ip = 0; Ip < CodeSize; ++Ip)
 				{
 					const auto& State = Entries[Ip];
-					if (State && !State->Stack.empty() &&
-						static_cast<EOpcode>(Code[Ip]) == EOpcode::CallBuiltin &&
+					if (!State)
+					{
+						continue;
+					}
+					const auto Op = static_cast<EOpcode>(Code[Ip]);
+					if (OutUnsupportedTextFormatOffsets && !State->Stack.empty() &&
+						Op == EOpcode::CallBuiltin &&
 						static_cast<EBuiltinId>(Code[Ip + 1u]) == EBuiltinId::ToString && Code[Ip + 2u] == 1u &&
 						State->Stack.back() != EStackTag::Any && !IsInteger(State->Stack.back()))
 					{
 						OutUnsupportedTextFormatOffsets->push_back(Ip);
 					}
+					if (OutOnlyScalarComparisons && (Op == EOpcode::Eq || Op == EOpcode::Ne))
+					{
+						bOnlyScalarComparisons &= State->Stack.size() >= 2 &&
+						    (IsInlineScalarTag(State->Stack.back()) ||
+						        IsInlineScalarTag(State->Stack[State->Stack.size() - 2]));
+					}
+				}
+				if (OutOnlyScalarComparisons)
+				{
+					*OutOnlyScalarComparisons = bOnlyScalarComparisons;
 				}
 			}
 			return true;

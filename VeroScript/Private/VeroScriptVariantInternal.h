@@ -26,7 +26,8 @@ namespace VeroScript
 	};
 	namespace Variant
 	{
-		bool CopyRequiresVm(const FBytecodeModule& Module, const FValue& Value);
+		bool CopyRequiresVm(const FBytecodeModule& Module, const FValue& Value,
+		    std::string_view PlannedType = {});
 	}
 	struct FVariantAccess
 	{

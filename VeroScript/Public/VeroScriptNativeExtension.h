@@ -5,6 +5,7 @@
 
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptJitModule.h"
+#include <cstring>
 #include <map>
 
 #if defined(_WIN32)
@@ -22,6 +23,8 @@ namespace VeroScript
 	// Packed major:16/minor:8/patch:8; the initial protocol is 0.1.1.
 	inline constexpr std::uint32_t NativeExtensionApiVersion = 0x00000101u;
 	inline constexpr const char* NativeExtensionQuerySymbol = "veroscript_extension_query";
+	inline constexpr const char* NativeExtensionCompatibilityAbiKey = "native-extension-compat";
+	inline constexpr const char* NativeExtensionCompatibilityAbiPrefix = "native-extension:compat:";
 	enum class ENativeExtensionRole : std::uint32_t
 	{
 		Bindings = 1,
@@ -60,6 +63,37 @@ namespace VeroScript
 		#endif
 		return Result;
 	}
+	static inline std::string BuildNativeExtensionCompatibilityAbi()
+	{
+		std::string Result = std::string(NativeExtensionCompatibilityAbiPrefix) + VEROSCRIPT_NATIVE_EXTENSION_CONTRACT;
+		Result += BuildCompilerAbi();
+		auto Add = [&](std::uint64_t Value)
+		{
+			Result += ':';
+			Result += std::to_string(Value);
+		};
+		Add(sizeof(FNativeExtensionDescriptor));
+		Add(alignof(FNativeExtensionDescriptor));
+		Add(sizeof(FValue));
+		Add(alignof(FValue));
+		Add(sizeof(FHostTypeDesc));
+		Add(alignof(FHostTypeDesc));
+		Add(sizeof(FHostMemberDesc));
+		Add(alignof(FHostMemberDesc));
+		Add(sizeof(FCompileProcessorDesc));
+		Add(alignof(FCompileProcessorDesc));
+		#if defined(_CPPRTTI) || defined(__GXX_RTTI) || defined(__cpp_rtti)
+		Result += ":rtti";
+		#else
+		Result += ":no-rtti";
+		#endif
+		#if defined(_CPPUNWIND) || defined(__EXCEPTIONS) || defined(__cpp_exceptions)
+		Result += ":exceptions";
+		#else
+		Result += ":no-exceptions";
+		#endif
+		return Result;
+	}
 	struct FNativeExtensionServiceBinding
 	{
 		std::shared_ptr<const void> Owner;
@@ -78,6 +112,26 @@ namespace VeroScript
 	};
 
 	using FNativeExtensionQuery = std::uint32_t (VEROSCRIPT_EXTENSION_CALL *)(std::uint32_t, std::uint32_t, void*);
+	// Publish the compatibility ABI only for dynamic modules that use the host
+	// interface. The static SDK query retains the exact build ABI.
+	static inline std::uint32_t QueryCompatibleNativeExtension(FNativeExtensionQuery Query,
+		std::uint32_t Api, std::uint32_t Size, void* Output)
+	{
+		if (!Output || Size < sizeof(FNativeExtensionDescriptor) || Query(Api, Size, Output) != NativeExtensionApiVersion)
+		{
+			return 0;
+		}
+		auto& D = *static_cast<FNativeExtensionDescriptor*>(Output);
+		const auto Exact = BuildNativeExtensionAbi();
+		const auto Compatible = BuildNativeExtensionCompatibilityAbi();
+		if (Exact.size() >= sizeof(D.Abi) || Compatible.size() >= sizeof(D.Abi) ||
+			std::memcmp(D.Abi, Exact.c_str(), Exact.size() + 1) != 0)
+		{
+			return 0;
+		}
+		std::memcpy(D.Abi, Compatible.c_str(), Compatible.size() + 1);
+		return NativeExtensionApiVersion;
+	}
 
 	class INativeExtensionService
 	{
@@ -143,6 +197,8 @@ namespace VeroScript
 		virtual FHostObjectHandle MakeHostObject(FHostTypeId, void* Payload, void (*DestroyPayload)(void*), std::string&) = 0;
 		virtual FHostObjectHandle MakeHostObjectNamed(const std::string& TypeName, void* Payload, void (*DestroyPayload)(void*), std::string&) = 0;
 		virtual bool ReadResource(const FResourceRequest&, const FResourceWork&, FResourceData&, std::string&) const = 0;
+		virtual const FValue* ReadValueRoot(const FValueRoot&) const noexcept = 0;
+		virtual bool SnapshotScriptVariant(const IScriptCallInvoker&, const FValue&, FValue&, std::string&) const = 0;
 	};
 	class FLoadedNativeExtension;
 	class FNativeExtensionRegistry final

@@ -11,6 +11,9 @@ import org.eclipse.lsp4j.debug.Source
 import org.eclipse.lsp4j.debug.SourceArguments
 import org.eclipse.lsp4j.debug.StackTraceResponse
 import org.eclipse.lsp4j.debug.services.IDebugProtocolServer
+import java.io.File
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -63,7 +66,20 @@ internal class VeroScriptDebugSources : AutoCloseable {
 		// A positive reference is authoritative, even if the adapter also supplies a local path.
 		if (reference > 0) return requests[reference]?.getNow(null)
 		val path = source.path ?: return null
-		return LocalFileSystem.getInstance().findFileByPath(com.intellij.openapi.util.io.FileUtil.toSystemIndependentName(path))
+		val local = LocalFileSystem.getInstance()
+		if (File.separatorChar != '/' || '\\' !in path) {
+			return local.findFileByPath(path.replace(File.separatorChar, '/'))
+		}
+		// The SDK's whole-path lookup treats backslashes as separators even on POSIX.
+		val nativePath = try { Path.of(path).normalize() }
+		catch (_: InvalidPathException)
+		{
+			return null
+		}
+		val root = nativePath.root ?: return null
+		var file = local.findFileByNioFile(root) ?: return null
+		for (part in nativePath) file = file.findChild(part.toString()) ?: return null
+		return file
 	}
 
 	override fun close() {

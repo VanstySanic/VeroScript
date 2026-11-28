@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-// string.vs - VeroScript string helpers (v0.1.1)
+// string.vs - VeroScript string helpers
 
 export string __std_substring(string s, int64 start, int64 count)
 {

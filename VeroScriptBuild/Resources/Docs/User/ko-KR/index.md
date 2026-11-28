@@ -41,6 +41,16 @@ Runtime, 종속 환경, 실행기는 각각 선택 사항입니다. 소스 응�
 
 Windows Runtime 목록에는 준비된 MSVC 재배포 라이브러리와 라이선스 고지가 포함됩니다. Runtime을 포함하는 디렉터리／ZIP 앱은 이 파일들을 실행기 옆에도 배치합니다. 단일 파일 실행기에도 네이티브 로더의 사전 조건이 적용됩니다. 동적 CRT 빌드는 대상 시스템에 맞는 VC++ Redistributable이 필요합니다. 이 사전 조건을 없애려면 관련 네이티브 구성 요소를 일관된 정적 CRT 설정으로 소스에서 빌드하세요.
 
+<a id="embedding-build-service"></a>
+
+## 빌드 서비스 임베딩
+
+`FBuildRequest::SourceScanExcludedDirectories`로 재귀 검색 중 디렉터리의 마지막 이름을 제외합니다. `AdditionalSourceExtensions`는 앞의 점을 생략할 수 있는 단일 확장자를 추가합니다. 비교는 호스트 파일 시스템의 경로 식별 규칙을 따릅니다. 명시적 진입점과 실제 종속 파일은 계속 빌드 검증에 포함됩니다.
+
+직접 지정한 소스 진입점이 있는 단일 컴파일 애플리케이션의 계획에서 `FBuilder::InspectApplication`을 호출합니다. 대상과 파일에 서명 또는 암호화 정책이 없어야 합니다. 성공 시 `Route`를 확인합니다. `Declarations`는 일반 함수 본문을 검증하거나 빌드 아티팩트를 게시하지 않고 선언 정보를 반환합니다. `StandardBuild`는 일반 빌드를 실행하며 출력을 게시할 수 있습니다. `Declarations` 경로에서는 `PlanIdentity`와 사용 가능한 `Declarations.InputSnapshot`을 보관합니다. `CanReuseApplicationInspection`은 계획 일치 여부와 입력 및 가져오기 해석이 여전히 유효한지 확인합니다. 소스 재정의나 안정적인 입력을 증명할 수 없는 동적 공급자가 있는 경우 검사할 수 있지만 재사용할 수 없습니다.
+
+패키지 작성기를 제공하려면 `FServices::WriteModulePackage`를 설정합니다. 표준 Core 라이브러리 또는 애플리케이션 이미지를 제공된 임시 `OutputPath`에만 씁니다. 제공된 `Options`를 사용하고 추가 입력을 읽기 전에 절대 경로를 `TrackInput`으로 전달합니다. 콜백 상태는 `Owners`에 유지합니다. Build는 이미지를 검증하고 게시 전에 제공된 Application 서비스로 임시 애플리케이션을 준비합니다. 결정적 작성기의 빌드 기록을 재사용하려면 `bModulePackageWriterDeterministic`을 활성화하고 작성기와 공급자 구성을 포함하는 안정적인 `Identity`를 사용합니다.
+
 <!-- docs-navigation -->
 
 ---

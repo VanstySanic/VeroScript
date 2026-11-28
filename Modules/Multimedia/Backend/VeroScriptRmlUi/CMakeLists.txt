@@ -1,6 +1,9 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+
 if(NOT TARGET VeroScriptGui)
 	message(FATAL_ERROR "Add VeroScriptGui before VeroScriptRmlUi, or configure VeroScriptGui as the standalone project.")
 endif()
@@ -76,18 +79,7 @@ if(ANDROID OR EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "iOS" OR
 endif()
 option(VEROSCRIPT_RMLUI_STATIC_PROVIDER "Link the provider into a static application" ${_vs_rml_static_default})
 if(VEROSCRIPT_RMLUI_NATIVE_EXTENSION)
-	if(TARGET VeroScript)
-		set(_vs_rml_core VeroScript)
-	elseif(TARGET VeroScriptCore)
-		set(_vs_rml_core VeroScriptCore)
-	elseif(TARGET VeroScript::Core)
-		set(_vs_rml_core VeroScript::Core)
-	elseif(TARGET VeroScript::VeroScript)
-		set(_vs_rml_core VeroScript::VeroScript)
-	else()
-		find_package(VeroScript 0.1.1 EXACT CONFIG REQUIRED)
-		set(_vs_rml_core VeroScript::VeroScript)
-	endif()
+	vs_select_source_core(VS_VEROSCRIPT_NATIVE_VERSION _vs_rml_core)
 	if(VEROSCRIPT_RMLUI_STATIC_PROVIDER)
 		add_library(VeroScriptRmlUiModule STATIC Private/VeroScriptRmlUiModule.cpp)
 		target_compile_definitions(VeroScriptRmlUiModule PUBLIC VEROSCRIPT_RMLUI_STATIC_PROVIDER=1)
@@ -267,11 +259,13 @@ endif()
 
 install(EXPORT VeroScriptRmlUiTargets NAMESPACE VeroScript::
 	DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptRmlUi" COMPONENT VeroScriptRmlUi)
+vs_read_product_version(RmlUi _vs_rmlui_sdk_version)
+vs_prepare_sdk_version_check(VeroScriptRmlUi "${_vs_rmlui_sdk_version}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptRmlUiConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptRmlUiConfig.cmake"
 	INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptRmlUi")
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptRmlUiConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION "${_vs_rmlui_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptRmlUiConfig.cmake"
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptRmlUiConfigVersion.cmake"
 	DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptRmlUi" COMPONENT VeroScriptRmlUi)

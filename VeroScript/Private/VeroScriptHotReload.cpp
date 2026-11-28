@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -19,6 +20,13 @@ namespace VeroScript
 {
 	namespace
 	{
+		std::string_view ResolveRename(const std::map<std::string, std::string, std::less<>>& Renames,
+		    const std::string_view Name)
+		{
+			const auto Found = Renames.find(Name);
+			return Found == Renames.end() ? Name : std::string_view(Found->second);
+		}
+
 		const FBytecodeTypeDesc* FindType(
 		    const std::vector<FBytecodeTypeDesc>& Types,
 		    const std::string_view Name)
@@ -173,14 +181,17 @@ namespace VeroScript
 			    const FBytecodeModule& InNewModule,
 			    const IHostBindingCatalog* const InHostBindings,
 			    const std::uint64_t InNewProgramGeneration,
-			    std::shared_ptr<const void> InProgramOwner)
-			    : OldState(InOldState), NewModule(InNewModule), HostBindings(InHostBindings), NewProgramGeneration(InNewProgramGeneration), ProgramOwner(std::move(InProgramOwner))
+			    std::shared_ptr<const void> InProgramOwner, const bool bInExplicitMigration = false,
+			    const FReloadMigration* const InMigration = nullptr, const IHostBindingCatalog* const InPreviousBindings = nullptr)
+			    : OldState(InOldState), NewModule(InNewModule), HostBindings(InHostBindings), NewProgramGeneration(InNewProgramGeneration), ProgramOwner(std::move(InProgramOwner)),
+			      bExplicitMigration(bInExplicitMigration), Migration(InMigration), PreviousBindings(InPreviousBindings)
 			{
 			}
 
 			bool Build(std::vector<FValue>& OutGlobals, std::vector<std::string>& OutNames,
 			    std::shared_ptr<FLocalStaticState>& OutStatics, std::vector<FValue>& OutExternalRoots, std::string& OutError)
 			{
+				if (!ValidateRenames(OutError)) return false;
 				if (OldState.GlobalNames.size() != OldState.Globals.size())
 				{
 					OutError = "hot reload state has inconsistent global metadata";
@@ -239,6 +250,7 @@ namespace VeroScript
 				}
 				OutGlobals.reserve(OldState.Globals.size());
 				OutNames.reserve(OldState.GlobalNames.size());
+				std::unordered_set<std::uint16_t> UsedGlobalSlots;
 				for (std::size_t Index = 0; Index < OldState.Globals.size(); ++Index)
 				{
 					const std::string& Name = OldState.GlobalNames[Index];
@@ -249,20 +261,39 @@ namespace VeroScript
 						// Unreached declarations own no constructed value and may change or disappear.
 						continue;
 					}
-					const auto NewSlot = NewModule.GlobalSlots.find(Name);
+					const auto NewName = Migration ? ResolveRename(Migration->Globals, Name) : std::string_view(Name);
+					auto NewSlot = NewModule.GlobalSlots.find(std::string(NewName));
+					const auto* StaticOwner = bStatic ? StaticOwners.at(Name) : nullptr;
+					const auto NewOwner = bStatic ? NewModule.FunctionIndices.find(std::string(
+					    Migration ? ResolveRename(Migration->Functions, StaticOwner->Name) : std::string_view(StaticOwner->Name)))
+					    : NewModule.FunctionIndices.end();
+					if (bStatic && NewOwner != NewModule.FunctionIndices.end() &&
+					    NewModule.Functions[NewOwner->second].Name != StaticOwner->Name)
+					{
+						const auto& Initializers = NewModule.Functions[NewOwner->second].LocalStaticInitializers;
+						const auto Old = std::find_if(StaticOwner->LocalStatics.begin(), StaticOwner->LocalStatics.end(),
+						    [&](const auto& Item) { return Item.GlobalSlot == Static->second; });
+						const auto Ordinal = static_cast<std::size_t>(Old - StaticOwner->LocalStatics.begin());
+						if (Ordinal < Initializers.size() && Initializers[Ordinal].GlobalSlot < NewModule.GlobalNames.size())
+						{
+							NewSlot = NewModule.GlobalSlots.find(NewModule.GlobalNames[Initializers[Ordinal].GlobalSlot]);
+						}
+					}
 					if (NewSlot == NewModule.GlobalSlots.end())
 					{
+						if (bExplicitMigration)
+						{
+							continue;
+						}
 						OutError = "hot reload cannot remove retained global '" + Name + "'";
 						return false;
 					}
 
 					if (bStatic)
 					{
-						const auto* Owner = StaticOwners.at(Name);
-						const auto NewOwner = NewModule.FunctionIndices.find(Owner->Name);
-						if (NewOwner == NewModule.FunctionIndices.end() || NewSlot->second >= NewModule.GlobalMetadata.size() || !NewModule.GlobalMetadata[NewSlot->second].bLocalStatic || NewModule.Functions[NewOwner->second].LocalStaticSemanticIdentity != Owner->LocalStaticSemanticIdentity)
+						if (NewOwner == NewModule.FunctionIndices.end() || NewSlot->second >= NewModule.GlobalMetadata.size() || !NewModule.GlobalMetadata[NewSlot->second].bLocalStatic || NewModule.Functions[NewOwner->second].LocalStaticSemanticIdentity != StaticOwner->LocalStaticSemanticIdentity)
 						{
-							OutError = "hot reload cannot change an initialized local static's owning function: " + Owner->Name + "; clear the session first";
+							OutError = "hot reload cannot change an initialized local static's owning function: " + StaticOwner->Name + "; clear the session first";
 							return false;
 						}
 						SlotMap[Static->second] = NewSlot->second;
@@ -281,14 +312,14 @@ namespace VeroScript
 					    NewSlot->second < NewModule.GlobalTypeNames.size()
 					    ? std::string_view(NewModule.GlobalTypeNames[NewSlot->second])
 					    : std::string_view{};
-					if (!OldType.empty() && !NewType.empty() && OldType != NewType)
+					if (!OldType.empty() && !NewType.empty() && !MatchesType(OldType, NewType))
 					{
 						OutError = "hot reload cannot change type of global '" + Name + "' from '" + std::string(OldType) + "' to '" + std::string(NewType) + "'";
 						return false;
 					}
 
 					FValue Value = OldState.Globals[Index];
-					if (bStatic && !ValueGraphInternal::Visit(Value, [&](const FValue& Node, const void*)
+					if (bStatic && !bExplicitMigration && !ValueGraphInternal::Visit(Value, [&](const FValue& Node, const void*)
 					{
 						const auto* Object = std::get_if<FObjectHandle>(&Node);
 						return !Object || !*Object || CompatibleStaticType((*Object)->GetTypeName(), CompatibleStaticType);
@@ -301,8 +332,13 @@ namespace VeroScript
 					{
 						return false;
 					}
+					if (!UsedGlobalSlots.insert(NewSlot->second).second)
+					{
+						OutError = "hot reload maps multiple globals to '" + NewSlot->first + "'";
+						return false;
+					}
 					OutGlobals.push_back(std::move(Value));
-					OutNames.push_back(Name);
+					OutNames.push_back(NewSlot->first);
 				}
 				OutExternalRoots.reserve(OldState.ExternalRoots.size());
 				for (std::size_t Index = 0; Index < OldState.ExternalRoots.size(); ++Index)
@@ -315,6 +351,11 @@ namespace VeroScript
 				{
 					for (const auto Slot : OldState.LocalStatics->Completed)
 					{
+						if (bExplicitMigration && Slot < SlotMap.size() &&
+						    SlotMap[Slot] == std::numeric_limits<std::uint16_t>::max())
+						{
+							continue;
+						}
 						if (Slot >= SlotMap.size() || SlotMap[Slot] == std::numeric_limits<std::uint16_t>::max())
 						{
 							OutError = "hot reload local static completion order is inconsistent";
@@ -383,48 +424,227 @@ namespace VeroScript
 					{
 						Rollback->Deques.push_back({Value, *Value});
 					}
+					for (const auto& [Function, Plan] : FunctionPlans)
+					{
+						Rollback->Functions.push_back(
+						    {Function, Function->FunctionIndex, Function->ProgramGeneration, Function->Captures,
+					        Function->FunctionName, Function->TypeName, Function->CapturedThis});
+					}
 				}
+				// The owner survives a layout reorder, including owners reached
+				// through nested struct fields and retained container aliases.
+				const auto RemapOrigin = [&](FContainerMutationOrigin& Origin)
+				{
+					const auto Owner = Origin.Object.lock();
+					if (!Owner) return;
+					const auto Plan = ObjectPlans.find(Owner.get());
+					if (Plan == ObjectPlans.end())
+					{
+						if (bExplicitMigration)
+						{
+							Origin.Object.reset();
+							Origin.FieldIndex = 0xFFFF;
+						}
+						return;
+					}
+					const auto* OldType = Plan->second.PreviousType;
+					const auto* NewType = Plan->second.Type;
+					if (!OldType || !NewType || Origin.FieldIndex >= OldType->Fields.size()) return;
+					std::size_t NewSlot = 0;
+					if (FindFieldOccurrence(NewType->Fields, OldType->Fields[Origin.FieldIndex].Name,
+					        FieldOccurrenceBefore(OldType->Fields, Origin.FieldIndex), &NewSlot))
+					{
+						Origin.FieldIndex = static_cast<std::uint16_t>(NewSlot);
+					}
+					else
+					{
+						// Retained aliases can outlive a removed field. Keep their
+						// container identity without emitting writes to a reused slot.
+						Origin.Object.reset();
+						Origin.FieldIndex = 0xFFFF;
+					}
+				};
+				const auto RemapContainerOrigins = [&](auto& Values)
+				{
+					for (auto* Value : Values)
+					{
+						RemapOrigin(Value->MutationOrigin);
+					}
+				};
+				RemapContainerOrigins(DynamicArrays);
+				RemapContainerOrigins(Maps);
+				RemapContainerOrigins(OrderedMaps);
+				RemapContainerOrigins(Sets);
+				RemapContainerOrigins(Queues);
+				RemapContainerOrigins(Stacks);
+				RemapContainerOrigins(Deques);
 				for (auto& [Slot, Value] : VariantSlots)
 				{
 					*Slot = std::move(Value);
 				}
-				for (auto& [Object, Fields] : ObjectPlans)
+				for (auto& [Slot, Name] : TypeNameSlots)
+				{
+					Slot->swap(Name);
+				}
+				for (auto& [Object, Plan] : ObjectPlans)
 				{
 					if (Rollback != nullptr)
 					{
-						FHotReloadObjectUndo Undo;
-						Undo.Object = Object;
-						Undo.Fields = std::move(Object->Fields);
-						Undo.bDestroying = Object->bDestroying;
-						Undo.bDestroyed = Object->bDestroyed;
-						Rollback->Objects.push_back(std::move(Undo));
+						Rollback->Objects.emplace_back(*Object);
 					}
-					Object->Fields = std::move(Fields);
+					Object->Fields = std::move(Plan.Fields);
+					RemapOrigin(Object->MutationOrigin);
+					FHotReloadObjectUndo::StampType(*Object, std::move(Plan.Name), NewModule,
+					    static_cast<std::uint16_t>(Plan.Type - NewModule.Types.data()),
+					    NewProgramGeneration ? NewProgramGeneration : OldState.ProgramGeneration);
 					Object->bDestroying = false;
 					Object->bDestroyed = false;
 				}
 				for (auto& [Function, Plan] : FunctionPlans)
 				{
-					if (Rollback != nullptr)
-					{
-						Rollback->Functions.push_back(
-						    {Function, Function->FunctionIndex,
-						        Function->ProgramGeneration, Function->Captures});
-					}
 					Function->FunctionIndex = Plan.NewIndex;
 					if (NewProgramGeneration != 0)
 					{
 						Function->ProgramGeneration = NewProgramGeneration;
 					}
 					Function->Captures = std::move(Plan.Captures);
+					Function->CapturedThis = std::move(Plan.CapturedThis);
+					if (Plan.NewIndex != 0xFFFF)
+					{
+						Function->FunctionName.swap(Plan.Name);
+						Function->TypeName.swap(Plan.TypeName);
+					}
 				}
 			}
 
 		private:
+			bool ValidateRenames(std::string& OutError) const
+			{
+				if (!Migration) return true;
+				const auto Validate = [&](const auto& Renames, auto HasOld, auto HasNew, const char* Kind)
+				{
+					std::unordered_set<std::string> Targets;
+					for (const auto& [Old, New] : Renames)
+					{
+						if (!HasOld(Old) || !HasNew(New) || !Targets.insert(New).second ||
+						    (Old != New && HasOld(New) && Renames.count(New) == 0))
+						{
+							OutError = std::string("invalid hot reload ") + Kind + " rename: '" + Old + "' -> '" + New + "'";
+							return false;
+						}
+					}
+					return true;
+				};
+				return Validate(Migration->Types,
+				    [&](const std::string& Name) { return FindType(OldState.Types, Name) != nullptr; },
+				    [&](const std::string& Name) { return FindType(NewModule.Types, Name) != nullptr; }, "type") &&
+				    Validate(Migration->Globals,
+				    [&](const std::string& Name)
+				    {
+					    return std::find(OldState.GlobalNames.begin(), OldState.GlobalNames.end(), Name) != OldState.GlobalNames.end();
+				    },
+				    [&](const std::string& Name) { return NewModule.GlobalSlots.count(Name) != 0; }, "global") &&
+				    Validate(Migration->Functions,
+				    [&](const std::string& Name)
+				    {
+					    return std::any_of(OldState.Functions.begin(), OldState.Functions.end(),
+					        [&](const auto& Function) { return Function.Name == Name; });
+				    },
+				    [&](const std::string& Name) { return NewModule.FunctionIndices.count(Name) != 0; }, "function");
+			}
+
+			std::string RemapType(const std::string_view Type) const
+			{
+				if (!Migration || Migration->Types.empty()) return std::string(Type);
+				// Replace complete type names in containers, arrays and callable
+				// signatures. A namespace prefix or identifier substring is not a type.
+				const auto Boundary = [](const char C)
+				{
+					return std::string_view("<>,()[] *&").find(C) != std::string_view::npos;
+				};
+				std::string Result;
+				Result.reserve(Type.size());
+				for (std::size_t I = 0; I < Type.size();)
+				{
+					std::size_t Count = 0;
+					const std::string* Replacement = nullptr;
+					if (I == 0 || Boundary(Type[I - 1]))
+					{
+						for (const auto& [From, To] : Migration->Types)
+						{
+							if (From.size() <= Count || From.size() > Type.size() - I ||
+							    Type.compare(I, From.size(), From) != 0)
+							{
+								continue;
+							}
+							const auto End = I + From.size();
+							if (End != Type.size() && !Boundary(Type[End]))
+							{
+								continue;
+							}
+							Count = From.size();
+							Replacement = &To;
+						}
+					}
+					if (Replacement)
+					{
+						Result += *Replacement;
+						I += Count;
+					}
+					else
+					{
+						Result += Type[I++];
+					}
+				}
+				return Result;
+			}
+
+			bool MatchesType(const std::string_view Previous, const std::string_view Replacement) const
+			{
+				return Migration && !Migration->Types.empty() ? RemapType(Previous) == Replacement : Previous == Replacement;
+			}
+
+			void PlanTypeName(std::string& Slot)
+			{
+				if (!Migration || Migration->Types.empty()) return;
+				auto Name = RemapType(Slot);
+				if (Name != Slot)
+				{
+					TypeNameSlots.emplace_back(&Slot, std::move(Name));
+				}
+			}
+
+			bool PlanHostValue(const FHostObjectHandle& Value, const std::string& Path, std::string& OutError) const
+			{
+				if (!Value || !PreviousBindings || PreviousBindings == HostBindings) return true;
+				const auto* Old = PreviousBindings->FindType(Value->TypeName);
+				const auto* New = HostBindings ? HostBindings->FindType(Value->TypeName) : nullptr;
+				if (!Old && !New) return true; // Core-owned payloads are not catalog registrations.
+				if (!Old || !New || Old->Id != New->Id || Old->Kind != New->Kind ||
+				    (Value->ProviderIdentity && (Value->ProviderIdentity.owner_before(Old->ProviderIdentity) ||
+				        Old->ProviderIdentity.owner_before(Value->ProviderIdentity))) ||
+				    Old->ProviderIdentity.owner_before(New->ProviderIdentity) ||
+				    New->ProviderIdentity.owner_before(Old->ProviderIdentity) ||
+				    Old->GenericTemplateId != New->GenericTemplateId ||
+				    Old->GenericTypeArguments != New->GenericTypeArguments ||
+				    Old->BaseTypeName != New->BaseTypeName ||
+				    Old->CloneCallback != New->CloneCallback || Old->CloneUserData != New->CloneUserData ||
+				    Old->EqualsCallback != New->EqualsCallback || Old->EqualsUserData != New->EqualsUserData ||
+				    Old->HashCallback != New->HashCallback || Old->HashUserData != New->HashUserData)
+				{
+					OutError = "retained host value has an incompatible binding in the replacement at '" + Path + "'";
+					return false;
+				}
+				return true;
+			}
+
 			struct FFunctionPlan
 			{
 				std::uint16_t NewIndex = 0;
 				std::vector<FValue> Captures;
+				std::string Name;
+				std::string TypeName;
+				FObjectHandle CapturedThis;
 			};
 
 			bool TypeAcceptsValue(
@@ -503,6 +723,17 @@ namespace VeroScript
 			    std::string& OutError,
 			    const bool Detached = false)
 			{
+				if (PlanDepth >= 128)
+				{
+					OutError = "hot reload value graph exceeds the migration nesting limit at '" + Path + "'";
+					return false;
+				}
+				struct FPlanScope
+				{
+					std::size_t& Depth;
+					explicit FPlanScope(std::size_t& InDepth) : Depth(InDepth) { ++Depth; }
+					~FPlanScope() { --Depth; }
+				} Scope(PlanDepth);
 				if (auto* Box = std::get_if<FScriptVariantHandle>(&Value))
 				{
 					if (!ExpectedType.empty() && ExpectedType != "variant")
@@ -511,6 +742,7 @@ namespace VeroScript
 						return false;
 					}
 					if (!*Box) return true;
+					if (!Variant::ValidateSource(Value, ProgramOwner, OldState.ProgramGeneration, OutError)) return false;
 					const auto Existing = Variants.find(Box->get());
 					FScriptVariantHandle Replacement;
 					if (Existing != Variants.end())
@@ -520,9 +752,20 @@ namespace VeroScript
 					else
 					{
 						Replacement = std::make_shared<FScriptVariantStorage>();
-						Replacement->CanonicalTypeName = (*Box)->CanonicalTypeName;
+						Replacement->CanonicalTypeName = RemapType((*Box)->CanonicalTypeName);
 						Replacement->Value = (*Box)->Value;
-						Replacement->bCopyRequiresVm = Variant::CopyRequiresVm(NewModule, Replacement->Value);
+						// The value still carries its old runtime type during planning.
+						std::string PlannedType;
+						if (const auto* Object = std::get_if<FObjectHandle>(&Replacement->Value); Object && *Object)
+						{
+							PlannedType = RemapType((*Object)->GetTypeName());
+						}
+						else if (const auto* Array = std::get_if<FNativeArray>(&Replacement->Value))
+						{
+							PlannedType = RemapType(Array->TypeName());
+						}
+						Replacement->bCopyRequiresVm =
+						    Variant::CopyRequiresVm(NewModule, Replacement->Value, PlannedType);
 						if ((*Box)->Source)
 						{
 							auto Stamp = std::make_shared<FVariantSourceStamp>();
@@ -573,19 +816,26 @@ namespace VeroScript
 					}
 					return PlanObject(**Object, Path, OutError);
 				}
+				if (const auto* Host = std::get_if<FHostObjectHandle>(&Value))
+				{
+					return PlanHostValue(*Host, Path, OutError);
+				}
 				if (auto* Array = std::get_if<FNativeArray>(&Value))
 				{
-					if (!ExpectedType.empty() && Array->TypeName() != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType(Array->TypeName(), ExpectedType))
 					{
 						OutError = "hot reload array type changed at '" + Path + "'";
 						return false;
 					}
+					PlanTypeName(Array->TypeName());
+					PlanTypeName(Array->ElementTypeName());
+					const auto ElementType = RemapType(Array->ElementTypeName());
 					for (std::size_t Index = 0;
 					    Index < Array->Storage().Elements.size(); ++Index)
 					{
 						if (!PlanValue(
 						        Array->Storage().Elements[Index],
-						        Array->ElementTypeName(),
+						        ElementType,
 						        Path + "[" + std::to_string(Index) + "]",
 						        OutError))
 						{
@@ -600,7 +850,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Array)->TypeName != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType((*Array)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload dynamic array type changed at '" + Path + "'";
 						return false;
@@ -609,11 +859,14 @@ namespace VeroScript
 					{
 						return true;
 					}
+					PlanTypeName((*Array)->TypeName);
+					PlanTypeName((*Array)->ElementTypeName);
+					const auto ElementType = RemapType((*Array)->ElementTypeName);
 					for (std::size_t Index = 0; Index < (*Array)->Elements.size(); ++Index)
 					{
 						if (!PlanValue(
 						        (*Array)->Elements[Index],
-						        (*Array)->ElementTypeName,
+						        ElementType,
 						        Path + "[" + std::to_string(Index) + "]",
 						        OutError))
 						{
@@ -628,7 +881,12 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Map)->TypeName != ExpectedType)
+					if (bExplicitMigration && (*Map)->ScalarEntries.index() != 0)
+					{
+						OutError = "cannot migrate temporary scalar map storage at '" + Path + "'";
+						return false;
+					}
+					if (!ExpectedType.empty() && !MatchesType((*Map)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload map type changed at '" + Path + "'";
 						return false;
@@ -645,7 +903,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Map)->TypeName != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType((*Map)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload ordered_map type changed at '" + Path + "'";
 						return false;
@@ -654,18 +912,38 @@ namespace VeroScript
 					{
 						return true;
 					}
-					return PlanOrderedMapValues(**Map, Path, OutError);
+					return PlanMapValues(**Map, Path, OutError);
 				}
 				if (auto* Set = std::get_if<FSetHandle>(&Value))
 				{
 					if (*Set)
 					{
-						if (!ExpectedType.empty() && (*Set)->TypeName != ExpectedType)
+						if (bExplicitMigration && (*Set)->ScalarElements.index() != 0)
+						{
+							OutError = "cannot migrate temporary scalar set storage at '" + Path + "'";
+							return false;
+						}
+						if (!ExpectedType.empty() && !MatchesType((*Set)->TypeName, ExpectedType))
 						{
 							OutError = "hot reload set type changed at '" + Path + "'";
 							return false;
 						}
-						Sets.insert(Set->get());
+						if (!Sets.insert(Set->get()).second) return true;
+						PlanTypeName((*Set)->TypeName);
+						PlanTypeName((*Set)->ElementTypeName);
+						for (const auto& Key : (*Set)->HostElements)
+						{
+							if (!PlanHostValue(Key, Path + "[key]", OutError)) return false;
+						}
+						if ((*Set)->ObjectElements)
+						{
+							const auto KeyType = RemapType((*Set)->ElementTypeName);
+							for (const auto& Key : *(*Set)->ObjectElements)
+							{
+								FValue HeldKey = Key;
+								if (!PlanValue(HeldKey, KeyType, Path + "[key]", OutError)) return false;
+							}
+						}
 					}
 					return true;
 				}
@@ -675,7 +953,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Queue)->TypeName != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType((*Queue)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload queue type changed at '" + Path + "'";
 						return false;
@@ -684,8 +962,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					return PlanSequence(
-					    (*Queue)->Elements, (*Queue)->ElementTypeName, Path, OutError);
+					return PlanSequence(**Queue, Path, OutError);
 				}
 				if (auto* Stack = std::get_if<FStackHandle>(&Value))
 				{
@@ -693,7 +970,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Stack)->TypeName != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType((*Stack)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload stack type changed at '" + Path + "'";
 						return false;
@@ -702,8 +979,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					return PlanSequence(
-					    (*Stack)->Elements, (*Stack)->ElementTypeName, Path, OutError);
+					return PlanSequence(**Stack, Path, OutError);
 				}
 				if (auto* Deque = std::get_if<FDequeHandle>(&Value))
 				{
@@ -711,7 +987,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					if (!ExpectedType.empty() && (*Deque)->TypeName != ExpectedType)
+					if (!ExpectedType.empty() && !MatchesType((*Deque)->TypeName, ExpectedType))
 					{
 						OutError = "hot reload deque type changed at '" + Path + "'";
 						return false;
@@ -720,8 +996,7 @@ namespace VeroScript
 					{
 						return true;
 					}
-					return PlanSequence(
-					    (*Deque)->Elements, (*Deque)->ElementTypeName, Path, OutError);
+					return PlanSequence(**Deque, Path, OutError);
 				}
 				if (auto* Function = std::get_if<FFunctionHandle>(&Value))
 				{
@@ -755,21 +1030,46 @@ namespace VeroScript
 				}
 
 				const FBytecodeTypeDesc* OldType = FindType(OldState.Types, Object.GetTypeName());
-				const FBytecodeTypeDesc* NewType = FindType(NewModule.Types, Object.GetTypeName());
+				const auto Name = RemapType(Object.GetTypeName());
+				const FBytecodeTypeDesc* NewType = FindType(NewModule.Types, Name);
 				if (OldType == nullptr || NewType == nullptr || OldType->Kind != NewType->Kind || OldType->bIsStatic != NewType->bIsStatic)
 				{
 					OutError = "hot reload type is missing or changed kind/static contract: '" + Object.GetTypeName() + "'";
 					return false;
 				}
-				if (Object.Fields.size() != OldType->Fields.size())
+				if (OldType->HostBaseTypeName != NewType->HostBaseTypeName)
+				{
+					OutError = "hot reload cannot replace the native base of retained object '" + Path + "'";
+					return false;
+				}
+				if (const auto& Base = Object.GetHostBase(); Base && Base->ProviderIdentity && HostBindings)
+				{
+					const auto* Binding = HostBindings->FindType(NewType->HostBaseTypeName);
+					if (!Binding || Base->ProviderIdentity.owner_before(Binding->ProviderIdentity) ||
+					    Binding->ProviderIdentity.owner_before(Base->ProviderIdentity))
+					{
+						OutError = "hot reload cannot retarget an attached native payload at '" + Path + "'";
+						return false;
+					}
+				}
+				if (!PlanHostValue(Object.GetHostBase(), Path, OutError)) return false;
+				if (Object.Fields.size() != OldType->Fields.size() || Object.bDestroyed ||
+				    Object.bDestroying || Object.bConstructionIncomplete ||
+				    (ProgramOwner && Object.ProgramOwner != ProgramOwner))
 				{
 					OutError = "hot reload object layout is inconsistent for '" + Object.GetTypeName() + "'";
 					return false;
 				}
 
 				// Reserve the identity before descending so cyclic class graphs terminate.
-				auto PlanResult = ObjectPlans.emplace(&Object, std::vector<FValue>{});
-				std::vector<FValue>& NewFields = PlanResult.first->second;
+				auto& Plan = ObjectPlans.try_emplace(&Object).first->second;
+				Plan.PreviousType = OldType;
+				Plan.Type = NewType;
+				if (Name != Object.GetTypeName())
+				{
+					Plan.Name = std::make_shared<const std::string>(Name);
+				}
+				auto& NewFields = Plan.Fields;
 				NewFields.reserve(NewType->Fields.size());
 
 				for (std::size_t OldIndex = 0;
@@ -783,11 +1083,15 @@ namespace VeroScript
 					    FieldOccurrenceBefore(OldType->Fields, OldIndex));
 					if (Found == nullptr)
 					{
+						if (bExplicitMigration)
+						{
+							continue;
+						}
 						ObjectPlans.erase(&Object);
 						OutError = "hot reload cannot remove retained field '" + Object.GetTypeName() + "." + OldField.Name + "'";
 						return false;
 					}
-					if (Found->TypeName != OldField.TypeName)
+					if (!MatchesType(OldField.TypeName, Found->TypeName))
 					{
 						ObjectPlans.erase(&Object);
 						OutError = "hot reload cannot change type of retained field '" + Object.GetTypeName() + "." + OldField.Name + "'";
@@ -809,7 +1113,7 @@ namespace VeroScript
 					if (Found == nullptr)
 					{
 						FValue Default;
-						if (NewField.bHasInitCode)
+						if (NewField.bHasInitCode && !bExplicitMigration)
 						{
 							ObjectPlans.erase(&Object);
 							OutError = "hot reload cannot add retained field '" + Object.GetTypeName() + "." + NewField.Name + "' with a runtime initializer";
@@ -849,14 +1153,13 @@ namespace VeroScript
 			}
 
 			template <typename TSequence>
-			bool PlanSequence(
-			    TSequence& Values,
-			    const std::string& ElementType,
-			    const std::string& Path,
-			    std::string& OutError)
+			bool PlanSequence(TSequence& Sequence, const std::string& Path, std::string& OutError)
 			{
+				PlanTypeName(Sequence.TypeName);
+				PlanTypeName(Sequence.ElementTypeName);
+				const auto ElementType = RemapType(Sequence.ElementTypeName);
 				std::size_t Index = 0;
-				for (FValue& Value : Values)
+				for (FValue& Value : Sequence.Elements)
 				{
 					if (!PlanValue(
 					        Value,
@@ -888,20 +1191,38 @@ namespace VeroScript
 				return true;
 			}
 
-			bool PlanMapValues(
-			    FMap& Map,
-			    const std::string& Path,
-			    std::string& OutError)
+			template <typename TMap>
+			bool PlanMapValues(TMap& Map, const std::string& Path, std::string& OutError)
 			{
-				return PlanEntries(Map.IntEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.UIntEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.Int64Entries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.UInt64Entries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.StrEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.WStrEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.EnumEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.HostEntries, Map.ValueTypeName, Path, OutError);
-			}
-
-			bool PlanOrderedMapValues(
-			    FOrderedMap& Map,
-			    const std::string& Path,
-			    std::string& OutError)
-			{
-				return PlanEntries(Map.IntEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.UIntEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.Int64Entries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.UInt64Entries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.StrEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.WStrEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.EnumEntries, Map.ValueTypeName, Path, OutError) && PlanEntries(Map.HostEntries, Map.ValueTypeName, Path, OutError);
+				PlanTypeName(Map.TypeName);
+				PlanTypeName(Map.KeyTypeName);
+				PlanTypeName(Map.ValueTypeName);
+				const auto Type = RemapType(Map.ValueTypeName);
+				for (const auto& Entry : Map.HostEntries)
+				{
+					if (!PlanHostValue(Entry.first, Path + "[key]", OutError)) return false;
+				}
+				if (Map.ObjectEntries)
+				{
+					const auto KeyType = RemapType(Map.KeyTypeName);
+					for (auto& [Key, Entry] : *Map.ObjectEntries)
+					{
+						FValue HeldKey = Key;
+						if (!PlanValue(HeldKey, KeyType, Path + "[key]", OutError) ||
+						    !PlanValue(Entry, Type, Path + "[entry]", OutError))
+						{
+							return false;
+						}
+					}
+				}
+				return PlanEntries(Map.IntEntries, Type, Path, OutError) &&
+				    PlanEntries(Map.UIntEntries, Type, Path, OutError) &&
+				    PlanEntries(Map.Int64Entries, Type, Path, OutError) &&
+				    PlanEntries(Map.UInt64Entries, Type, Path, OutError) &&
+				    PlanEntries(Map.StrEntries, Type, Path, OutError) &&
+				    PlanEntries(Map.WStrEntries, Type, Path, OutError) &&
+				    PlanEntries(Map.EnumEntries, Type, Path, OutError) &&
+				    PlanEntries(Map.HostEntries, Type, Path, OutError);
 			}
 
 			bool PlanFunction(
@@ -913,6 +1234,23 @@ namespace VeroScript
 				{
 					return true;
 				}
+				if (Function.ProgramGeneration != OldState.ProgramGeneration ||
+				    (ProgramOwner && (Function.ProgramOwner.owner_before(ProgramOwner) ||
+				        ProgramOwner.owner_before(Function.ProgramOwner))))
+				{
+					OutError = "hot reload closure belongs to a different program at '" + Path + "'";
+					return false;
+				}
+				// Reserve the callable identity before walking captures. Reference
+				// captures can point back to this closure or form a larger cycle.
+				auto& Plan = FunctionPlans.try_emplace(&Function).first->second;
+				const auto Invalidate = [&]()
+				{
+					Plan.NewIndex = 0xFFFF;
+					// The old graph owns retired captures until settlement.
+					return true;
+				};
+				if (Function.FunctionIndex == 0xFFFF) return Invalidate();
 				if (Function.FunctionIndex >= OldState.Functions.size())
 				{
 					OutError = "hot reload closure has invalid function at '" + Path + "'";
@@ -930,21 +1268,32 @@ namespace VeroScript
 					OutError = "hot reload closure has incomplete capture metadata at '" + Path + "'";
 					return false;
 				}
+				const auto Name = Migration ? ResolveRename(Migration->Functions, Old.Name) : std::string_view(Old.Name);
 				for (std::size_t Index = 0; Index < NewModule.Functions.size(); ++Index)
 				{
 					const FBytecodeFunction& Candidate = NewModule.Functions[Index];
-					if (Candidate.Name == Old.Name && Candidate.ParamCount == Old.ParamCount && Candidate.ClosureTypeName == Old.ClosureTypeName)
+					if (!Candidate.bDeleted && Candidate.Name == Name && Candidate.ParamCount == Old.ParamCount &&
+					    MatchesType(Old.ClosureTypeName, Candidate.ClosureTypeName))
 					{
-						if (Candidate.Captures.size() != Old.Captures.size())
-						{
-							OutError = "hot reload cannot add or remove closure captures at '" + Path + "'";
-							return false;
-						}
-						FFunctionPlan Plan;
 						Plan.NewIndex = static_cast<std::uint16_t>(Index);
-						Plan.Captures.reserve(Candidate.Captures.size());
+						Plan.Name = Candidate.Name;
+						Plan.TypeName = Candidate.ClosureTypeName;
+						auto OldCaptureSchema = Old;
+						if (Migration && !Migration->Types.empty())
+						{
+							for (auto& Capture : OldCaptureSchema.Captures)
+							{
+								Capture.TypeName = RemapType(Capture.TypeName);
+							}
+						}
 						std::vector<std::size_t> PreviousSlots;
-						if (!BuildHotReloadCaptureSlots(Old, Candidate, PreviousSlots, Path, OutError)) return false;
+						if (!BuildHotReloadCaptureSlots(OldCaptureSchema, Candidate, PreviousSlots, Path, OutError))
+						{
+							if (!bExplicitMigration || Name != Old.Name) return false;
+							OutError.clear();
+							return Invalidate();
+						}
+						Plan.Captures.reserve(Candidate.Captures.size());
 						for (std::size_t NewSlot = 0;
 						    NewSlot < Candidate.Captures.size();
 						    ++NewSlot)
@@ -982,14 +1331,15 @@ namespace VeroScript
 							}
 							Plan.Captures.push_back(std::move(Capture));
 						}
-						FunctionPlans.emplace(&Function, std::move(Plan));
 						if (Function.CapturedThis && !PlanObject(*Function.CapturedThis, Path + ".this", OutError))
 						{
 							return false;
 						}
+						Plan.CapturedThis = Function.CapturedThis;
 						return true;
 					}
 				}
+				if (bExplicitMigration && Name == Old.Name) return Invalidate();
 				OutError = "hot reload cannot remap closure function at '" + Path + "'; clear the session first";
 				return false;
 			}
@@ -1252,6 +1602,7 @@ namespace VeroScript
 				auto Object = std::make_shared<FScriptObject>();
 				Object->ProgramOwner = ProgramOwner;
 				Object->Kind = Type->Kind;
+				Object->bHostDefaultStorage = bExplicitMigration;
 				Object->SetTypeName(Type->Name);
 				Object->Fields.reserve(Type->Fields.size());
 				for (const FBytecodeFieldDesc& Field : Type->Fields)
@@ -1299,9 +1650,21 @@ namespace VeroScript
 			const IHostBindingCatalog* HostBindings = nullptr;
 			std::uint64_t NewProgramGeneration = 0;
 			std::shared_ptr<const void> ProgramOwner;
-			std::unordered_map<FScriptObject*, std::vector<FValue>> ObjectPlans;
+			std::size_t PlanDepth = 0;
+			bool bExplicitMigration = false;
+			const FReloadMigration* Migration = nullptr;
+			const IHostBindingCatalog* PreviousBindings = nullptr;
+			struct FObjectPlan
+			{
+				const FBytecodeTypeDesc* PreviousType = nullptr;
+				const FBytecodeTypeDesc* Type = nullptr;
+				std::shared_ptr<const std::string> Name;
+				std::vector<FValue> Fields;
+			};
+			std::unordered_map<FScriptObject*, FObjectPlan> ObjectPlans;
 			std::unordered_map<FScriptVariantStorage*, FScriptVariantHandle> Variants;
 			std::vector<std::pair<FValue*, FValue>> VariantSlots;
+			std::vector<std::pair<std::string*, std::string>> TypeNameSlots;
 			std::unordered_map<FFunctionValue*, FFunctionPlan> FunctionPlans;
 			std::unordered_set<FDynamicArray*> DynamicArrays;
 			std::unordered_set<FMap*> Maps;
@@ -1417,6 +1780,121 @@ namespace VeroScript
 		return true;
 	}
 
+	void FHotReloadRollback::ExchangePreparedGraph(const std::unordered_set<const void*>* const Kept) noexcept
+	{
+		const auto ExchangeContainers = [Kept](auto& Entries)
+		{
+			for (auto& Entry : Entries)
+			{
+				if (Kept && Kept->count(Entry.Target) == 0)
+				{
+					continue;
+				}
+				using T = std::decay_t<decltype(Entry.Value)>;
+				auto& Target = *Entry.Target;
+				auto& Saved = Entry.Value;
+				if constexpr (std::is_same_v<T, FMap> || std::is_same_v<T, FOrderedMap>)
+				{
+					Target.TypeName.swap(Saved.TypeName);
+					Target.KeyTypeName.swap(Saved.KeyTypeName);
+					Target.ValueTypeName.swap(Saved.ValueTypeName);
+					Target.IntEntries.swap(Saved.IntEntries);
+					Target.UIntEntries.swap(Saved.UIntEntries);
+					Target.Int64Entries.swap(Saved.Int64Entries);
+					Target.UInt64Entries.swap(Saved.UInt64Entries);
+					Target.StrEntries.swap(Saved.StrEntries);
+					Target.WStrEntries.swap(Saved.WStrEntries);
+					Target.EnumEntries.swap(Saved.EnumEntries);
+					Target.HostEntries.swap(Saved.HostEntries);
+					Target.ObjectEntries.swap(Saved.ObjectEntries);
+					std::swap(Target.MutationOrigin, Saved.MutationOrigin);
+					if constexpr (std::is_same_v<T, FMap>)
+					{
+						// Scalar storage is limited to non-escaping locals.
+						std::swap(Target.ReservedCapacityHint, Saved.ReservedCapacityHint);
+					}
+					else
+					{
+						Target.IntKeyOrder.swap(Saved.IntKeyOrder);
+						Target.UIntKeyOrder.swap(Saved.UIntKeyOrder);
+						Target.Int64KeyOrder.swap(Saved.Int64KeyOrder);
+						Target.UInt64KeyOrder.swap(Saved.UInt64KeyOrder);
+						Target.StrKeyOrder.swap(Saved.StrKeyOrder);
+						Target.WStrKeyOrder.swap(Saved.WStrKeyOrder);
+						Target.EnumKeyOrder.swap(Saved.EnumKeyOrder);
+						Target.HostKeyOrder.swap(Saved.HostKeyOrder);
+						Target.ObjectKeyOrder.swap(Saved.ObjectKeyOrder);
+					}
+				}
+				else if constexpr (std::is_same_v<T, FSet>)
+				{
+					Target.TypeName.swap(Saved.TypeName);
+					Target.ElementTypeName.swap(Saved.ElementTypeName);
+					std::swap(Target.ReservedCapacityHint, Saved.ReservedCapacityHint);
+					Target.IntElements.swap(Saved.IntElements);
+					Target.UIntElements.swap(Saved.UIntElements);
+					Target.Int64Elements.swap(Saved.Int64Elements);
+					Target.UInt64Elements.swap(Saved.UInt64Elements);
+					Target.StrElements.swap(Saved.StrElements);
+					Target.WStrElements.swap(Saved.WStrElements);
+					Target.EnumElements.swap(Saved.EnumElements);
+					Target.HostElements.swap(Saved.HostElements);
+					Target.ObjectElements.swap(Saved.ObjectElements);
+					std::swap(Target.MutationOrigin, Saved.MutationOrigin);
+				}
+				else if constexpr (std::is_same_v<T, FQueue> || std::is_same_v<T, FDeque>)
+				{
+					// std::deque move construction may allocate on MSVC.
+					Target.Elements.swap(Saved.Elements);
+					Target.TypeName.swap(Saved.TypeName);
+					Target.ElementTypeName.swap(Saved.ElementTypeName);
+					std::swap(Target.MutationOrigin, Saved.MutationOrigin);
+				}
+				else
+				{
+					static_assert(std::is_nothrow_swappable_v<T>);
+					std::swap(Target, Saved);
+				}
+			}
+		};
+		ExchangeContainers(DynamicArrays);
+		ExchangeContainers(Maps);
+		ExchangeContainers(Sets);
+		ExchangeContainers(Queues);
+		ExchangeContainers(Stacks);
+		ExchangeContainers(OrderedMaps);
+		ExchangeContainers(Deques);
+		for (auto& Entry : Objects)
+		{
+			if (!Kept || Kept->count(Entry.Object) != 0)
+			{
+				Entry.Exchange();
+			}
+		}
+		for (auto& Entry : Functions)
+		{
+			if (Kept && Kept->count(Entry.Function) == 0)
+			{
+				continue;
+			}
+			std::swap(Entry.Function->FunctionIndex, Entry.FunctionIndex);
+			std::swap(Entry.Function->ProgramGeneration, Entry.ProgramGeneration);
+			Entry.Function->Captures.swap(Entry.Captures);
+			Entry.Function->CapturedThis.swap(Entry.CapturedThis);
+			Entry.Function->FunctionName.swap(Entry.Name);
+			Entry.Function->TypeName.swap(Entry.TypeName);
+		}
+	}
+
+	void FHotReloadRollback::RestorePreparedState(FHotReloadState& State) noexcept
+	{
+		if (bStateRestored) return;
+		ExchangePreparedGraph();
+		State = std::move(PreviousState);
+		Clear();
+		bStateRestored = true;
+	}
+
 	bool MigrateHotReloadState(
 	    FHotReloadState& State,
 	    const FBytecodeModule& NewModule,
@@ -1424,10 +1902,13 @@ namespace VeroScript
 	    std::string& OutError,
 	    const IHostBindingCatalog* const HostBindings,
 	    const std::uint64_t NewProgramGeneration,
-	    std::shared_ptr<const void> ProgramOwner)
+	    std::shared_ptr<const void> ProgramOwner,
+	    const FReloadMigration* const Migration,
+	    const IHostBindingCatalog* const PreviousBindings)
 	{
 		OutError.clear();
-		if (State.Empty())
+		if (State.Empty() && (!Migration ||
+		    (Migration->Types.empty() && Migration->Globals.empty() && Migration->Functions.empty())))
 		{
 			if (OutRollback != nullptr)
 			{
@@ -1436,50 +1917,67 @@ namespace VeroScript
 			return true;
 		}
 
+		if (OutRollback)
+		{
+			OutRollback->Clear();
+			if (OutRollback->bDeferPublication)
+			{
+				std::unordered_set<const void*> Seen;
+				const auto Record = [&](const FValue& Value, const void* Identity)
+				{
+					if (Identity && OutRollback->RetainedIdentities.insert(Identity).second)
+					{
+						OutRollback->RetainedValues.push_back(Value);
+					}
+					return true;
+				};
+				const auto Capture = [&](const auto& Roots)
+				{
+					return std::all_of(Roots.begin(), Roots.end(), [&](const FValue& Value)
+					{
+						return ValueGraphInternal::Visit(Value, Record, Seen);
+					});
+				};
+				if (!Capture(State.Globals) || !Capture(State.ExternalRoots))
+				{
+					OutError = "hot reload value graph exceeds the traversal limit";
+					return false;
+				}
+			}
+		}
 		FStateMigrator Migrator(
 		    State, NewModule, HostBindings, NewProgramGeneration,
-		    std::move(ProgramOwner));
-		std::vector<FValue> MigratedGlobals;
-		std::vector<std::string> MigratedNames;
-		std::shared_ptr<FLocalStaticState> MigratedStatics;
-		std::vector<FValue> MigratedExternalRoots;
-		if (!Migrator.Build(MigratedGlobals, MigratedNames, MigratedStatics, MigratedExternalRoots, OutError))
+		    std::move(ProgramOwner), OutRollback && OutRollback->bDeferPublication, Migration, PreviousBindings);
+		FHotReloadState Replacement;
+		if (!Migrator.Build(Replacement.Globals, Replacement.GlobalNames, Replacement.LocalStatics,
+		        Replacement.ExternalRoots, OutError))
 		{
 			return false;
 		}
-		if (OutRollback != nullptr)
-		{
-			OutRollback->Clear();
-			OutRollback->PreviousState = State;
-		}
-		Migrator.Apply(OutRollback);
-		State.InvalidateCapturedModule();
-		State.Globals = std::move(MigratedGlobals);
-		State.ExternalRoots = std::move(MigratedExternalRoots);
-		State.GlobalNames = std::move(MigratedNames);
-		State.LocalStatics = std::move(MigratedStatics);
-		State.GlobalTypeNames.clear();
-		State.GlobalTypeNames.reserve(State.GlobalNames.size());
-		for (const std::string& Name : State.GlobalNames)
+		Replacement.GlobalTypeNames.reserve(Replacement.GlobalNames.size());
+		for (const std::string& Name : Replacement.GlobalNames)
 		{
 			const auto Slot = NewModule.GlobalSlots.find(Name);
-			State.GlobalTypeNames.push_back(
+			Replacement.GlobalTypeNames.push_back(
 			    Slot != NewModule.GlobalSlots.end() && Slot->second < NewModule.GlobalTypeNames.size()
 			        ? NewModule.GlobalTypeNames[Slot->second]
 			        : std::string{});
 		}
-		State.Types = NewModule.Types;
-		if (NewProgramGeneration != 0)
-		{
-			State.ProgramGeneration = NewProgramGeneration;
-		}
-		State.Functions.clear();
-		State.Functions.reserve(NewModule.Functions.size());
+		Replacement.Types = NewModule.Types;
+		Replacement.ProgramGeneration = NewProgramGeneration ? NewProgramGeneration : State.ProgramGeneration;
+		Replacement.WeakReferences = State.WeakReferences;
+		Replacement.bExecutionResetRequired = State.bExecutionResetRequired;
+		Replacement.Functions.reserve(NewModule.Functions.size());
 		for (const FBytecodeFunction& Function : NewModule.Functions)
 		{
-			State.Functions.emplace_back(Function, NewModule);
+			Replacement.Functions.emplace_back(Function, NewModule);
 		}
-		State.bNeedsModuleInitialization = true;
+		if (OutRollback)
+		{
+			OutRollback->PreviousState = State;
+		}
+		Migrator.Apply(OutRollback);
+		State = std::move(Replacement);
 		return true;
 	}
 

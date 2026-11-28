@@ -6,6 +6,10 @@
 
 `FBuilder::Execute` revérifie les entrées figées ; leur modification exige un nouveau plan. Déclarez les entrées supplémentaires via `FStepContext::TrackInput` sans remplacer une empreinte existante. Seuls les champs d’entrée déclarés interprètent les références d’artefacts ; les `options` fournisseur restent du JSON opaque. Les clés de cache incluent configuration, contenu amont, identité fournisseur et empreintes des sorties. Un cache personnalisé exige déterminisme et identité d’outillage explicites ; les processeurs dynamiques et compilations sensibles à la confiance/cryptographie sont réexécutés prudemment.
 
+## Analyse des sources et inspection des déclarations
+
+Voir [Intégrer le service de construction](../../User/fr-FR/index.md#embedding-build-service) pour l’interface publique. Vérifiez séparément le routage vers l’inspection des déclarations et vers la construction standard. Couvrez les entrées protégées ou générées, les résolutions d’import périmées, les preuves non réutilisables et les sorties de génération invalides.
+
 ## Publication et politique de cible
 
 Publiez chaque cible atomiquement sur son volume avec un reçu de possession. Ne remplacez jamais des sorties étrangères ou modifiées. L’échec ultérieur d’une cible n’annule pas les cibles indépendantes publiées. Conservez propriétaires d’artefacts et baux de déploiement pendant leur utilisation. `Deploy` et `LeaseDeployment` consomment des environnements figés installés sans repli vers une installation.

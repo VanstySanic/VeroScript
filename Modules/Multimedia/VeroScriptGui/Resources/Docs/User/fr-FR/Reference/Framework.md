@@ -4,6 +4,8 @@
 
 Les API natives utilisent `VeroScript::Gui`, les scripts `VS::Gui`. Le framework fournit l’arbre de widgets, les identifiants par portée, le cycle de vie, les propriétés typées, les attributs, les événements, Context/Application, les thèmes, les animations de présentation et les instantanés i18n. Les contrôles de base, les collections, la navigation et les dialogues modaux sont inclus. Les compagnons d’éditeur sont documentés séparément.
 
+Cette référence suit le code source actuel de Gui. Si vous utilisez un SDK installé, choisissez des fournisseurs compatibles avec le contrat GUI et la compilation de ce SDK.
+
 ## Compilation et construction
 
 L’hôte enregistre `RegisterScriptBindings` sur son catalogue puis appelle `ConfigureGuiScriptEngine` avant de charger les sources. Dans un environnement publié, le catalogue faisant autorité doit également contenir les liaisons GUI. Le module copie les environnements modifiés sans les muter.
@@ -31,6 +33,8 @@ Les attributs ordinaires sont fixes. `bind:gap="{ Count }"` installe un Getter t
 Les événements personnalisés suivent leur signature exacte, leur retour et leur nature delegate/multicast_delegate. Les événements natifs utilisent le routeur capture/cible/bulle. StopPropagation, StopImmediatePropagation et PreventDefault restent distincts. Les rappels ML sont faibles; les liaisons fortes explicites du Core conservent leur sémantique.
 
 Chaque déclaration possède une portée d’id privée. Les enfants ajoutés à l’utilisation ne deviennent pas des parties privées du composant. `elements.Require("part")` retrouve une partie dans la portée de la déclaration. Les ressources sont relatives au module ML/CSS/VS propriétaire, jamais au répertoire courant. `elements.Find("part")` rend `nullptr` si aucun widget n’est trouvé ; `elements.Require("part")` exige le succès de la recherche par une assertion.
+
+`AddInternalChildren(values)` ajoute en un lot les enfants internes du composant, dans l’ordre fourni. Utilisez-la pour créer plusieurs widgets internes. `AddInternalChild` ajoute un enfant à la fin et `PrependInternalChild` en place un avant les autres enfants internes. `SetChildren` remplace le contenu déclaré et conserve les enfants internes. Modifiez la structure en dehors des getters de propriétés.
 
 VSWCSS prend en charge types/Mark, *, class/id, combinaisons, descendants/enfants, états et variables bornées `var(...)`. Les syntaxes non prises en charge produisent un diagnostic. L’ordre est défaut/type, thème, feuille locale, puis configuration locale/liaison. Un Setter remplace la liaison; ClearX ne restaure pas un ancien Getter. Style n’accorde pas automatiquement une animation aux objets personnalisés.
 
@@ -80,7 +84,7 @@ Les getters Image, BackgroundImage et MaskImage renvoient des identités/URL ré
 
 OnPaint(PaintContext canvas) dessine dans le contenu après le fond et avant les enfants. VS expose FillRect, DrawLine, DrawImage, PushClip/PopClip, GetWidth/GetHeight ; le `FPaintContext` natif ajoute maillages et transformations. Les clips restent dans les coordonnées du contenu et les transformations touchent les géométries suivantes. Le canevas expire à la sortie ; aucune modification GUI ni conservation du canevas.
 
-Utilisez FGuiAssetOptions avec BakeGuiApplication ou répétez --asset dans gui-compile pour intégrer images et polices. Les chemins de liste suivent le répertoire de travail, les références restent relatives au module. Le SDK installe les licences des dépendances. Contrat GUI 0.1.1 .
+Utilisez FGuiAssetOptions avec BakeGuiApplication ou répétez --asset dans gui-compile pour intégrer images et polices. Les chemins de liste suivent le répertoire de travail, les références restent relatives au module. Le SDK installe les licences des dépendances.
 
 ```cpp
 @GuiWidget
@@ -114,7 +118,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage et VeroScriptFont définissent les interfaces communes. VeroScriptStb fournit `image/stb` ; VeroScriptFontBackend fournit `font/font-backend` et le service distinct `text-layout/font-backend`. Un hôte GUI natif injecte images et polices par `FBackendOptions.Images` / `Fonts` / `TextLayouts`. Choisissez un hôte et des SDK compatibles avec les contrats Font et de disposition sélectionnés ; installez les paquets de services et de fournisseurs nécessaires avec leurs notices.
 
-`ApplicationOptions.FontBackend` et `TextLayoutBackend` sélectionnent les services indépendamment. Les valeurs vides héritent des choix de l’hôte ou de la CLI (`--font-backend`, `--text-layout-backend`) ; `auto` délègue le choix du fournisseur et `none` désactive ce service facultatif. Sans choix par défaut pour ce service, l’hôte natif utilise `font-backend` comme repli habituel. L’hôte fournit `FApplicationFactories.Font`/`TextLayout` ou les instances `Fonts`/`TextLayouts`. Utilisez des fournisseurs compatibles avec GUI `0.1.1`, Font `0.1.2` et text-layout `0.1.0`. Conservez les services tant que leurs contextes existent et fermez tous les contextes avant de remplacer la configuration partagée. Passez le service choisi en premier argument de `FTextLayout::Create`.
+`ApplicationOptions.FontBackend` et `TextLayoutBackend` sélectionnent les services indépendamment. Les valeurs vides héritent des choix de l’hôte ou de la CLI (`--font-backend`, `--text-layout-backend`) ; `auto` délègue le choix du fournisseur et `none` désactive ce service facultatif. Sans choix par défaut pour ce service, l’hôte natif utilise `font-backend` comme repli habituel. L’hôte fournit `FApplicationFactories.Font`/`TextLayout` ou les instances `Fonts`/`TextLayouts`. Choisissez des fournisseurs compatibles avec la compilation de Gui installée. Les contrats de service Font et `text-layout` sont respectivement en `0.1.2` et `0.1.0` dans ce code source. Conservez les services tant que leurs contextes existent et fermez tous les contextes avant de remplacer la configuration partagée. Passez le service choisi en premier argument de `FTextLayout::Create`.
 
 ## Contrôles de base
 
@@ -126,7 +130,7 @@ Clicked, CheckedChanged, ValueChanged, Scrolled et TextChanged/Submitted signale
 
 Souris, tactile, Space/Enter, Tab/Shift+Tab, flèches, Home/End et PageUp/PageDown sont pris en charge. PreventDefault bloque l’action par défaut ; :checked/:read-only complètent les styles. ScrollView accepte molette/tactile/clavier. ScrollX/Y sont des demandes, GetActualScrollX/Y et GetScrollWidth/Height lisent la dernière géométrie.
 
-Sélection en points de code logiques, presse-papiers, annuler/rétablir, lecture seule, texte indicatif et IME sont disponibles. La fin de Select est exclusive ; une plage logique peut couvrir plusieurs intervalles visuels. Flèches, pointage et caret IME utilisent les mêmes lignes affichées ; Backspace/Delete conservent l’ordre logique. L’extrémité active et l’affinité du caret sont préservées lors des restaurations, changements de focus et reconstructions. Limites : texte UTF-8 de1 Mio, chaque historique de128 instantanés/8 Mio. Application raccorde la plateforme ; les hôtes intégrés fournissent FTextInputServices. Un échec du presse-papiers restaure l’édition. IME physique, accessibilité, navigation complète par graphèmes et autres plateformes demandent une validation ou implémentation distincte. Reconstruire ensemble les utilisateurs du contrat GUI0.1.1 . [ML](../../../../Examples/Controls/main.vs), [page](../../../../Examples/Controls/page.vswml), [styles](../../../../Examples/Controls/page.vswcss), [code](../../../../Examples/Controls/code.vs).
+Sélection en points de code logiques, presse-papiers, annuler/rétablir, lecture seule, texte indicatif et IME sont disponibles. La fin de Select est exclusive ; une plage logique peut couvrir plusieurs intervalles visuels. Flèches, pointage et caret IME utilisent les mêmes lignes affichées ; Backspace/Delete conservent l’ordre logique. L’extrémité active et l’affinité du caret sont préservées lors des restaurations, changements de focus et reconstructions. Limites : texte UTF-8 de1 Mio, chaque historique de128 instantanés/8 Mio. Application raccorde la plateforme ; les hôtes intégrés fournissent FTextInputServices. Un échec du presse-papiers restaure l’édition. IME physique, accessibilité, navigation complète par graphèmes et autres plateformes demandent une validation ou implémentation distincte. [ML](../../../../Examples/Controls/main.vs), [page](../../../../Examples/Controls/page.vswml), [styles](../../../../Examples/Controls/page.vswcss), [code](../../../../Examples/Controls/code.vs).
 
 Checked, Value, bornes/pas, ReadOnly et défilement se règlent en code/ML ; les styles règlent l’apparence et l’orientation. TextBox retire les sauts de ligne/tabulations des valeurs non liées ; GetActualValue lit le texte effectif.
 
@@ -146,7 +150,7 @@ NumberBox expose double Value/Minimum/Maximum/Step (0/0/100/1 par défaut), Read
 
 Popup est non modal et ancré au parent logique. Son élément est placé au-dessus du contenu normal, hors flux et hors découpage des ancêtres, tout en conservant propriété et chemin des événements. OffsetX/Y et le viewport limitent la position, éventuellement au-dessus de l'ancre. Open vaut false par défaut. Escape ou un appui extérieur (DismissOnOutside=true) signale OpenChanged(Popup,bool) et consomme l'appui. Une liaison reste intacte ; le focus est explicite et la fermeture restaure le précédent focus encore éligible. La composition IME traite Escape en premier. ToolTip et ses descendants sont non interactifs. AutoOpen=true utilise le survol du parent et Delay (0.5 seconde), puis masque au départ ou à la réinitialisation de la souris ; false utilise Open. IsActuallyOpen lit l'état récent. Modal=true active le confinement ; Dialog fournit ce réglage par défaut.
 
-Columns, DividerSize, Vertical, OffsetX/Y et Delay sont des propriétés CSS ; les autres valeurs et politiques de liaison viennent du code/ML. Les contrôles réutilisent les générateurs et événements existants. Reconstruisez fournisseurs et consommateurs pour le contrat GUI **0.1.1**, avec bExtendedControls pour ces contrôles . [Entrée](../../../../Examples/AdditionalControls/main.vs), [ML](../../../../Examples/AdditionalControls/page.vswml), [CSS](../../../../Examples/AdditionalControls/page.vswcss).
+Columns, DividerSize, Vertical, OffsetX/Y et Delay sont des propriétés CSS ; les autres valeurs et politiques de liaison viennent du code/ML. Les contrôles réutilisent les générateurs et événements existants. Les moteurs qui implémentent ces contrôles déclarent `bExtendedControls=true`. [Entrée](../../../../Examples/AdditionalControls/main.vs), [ML](../../../../Examples/AdditionalControls/page.vswml), [CSS](../../../../Examples/AdditionalControls/page.vswcss).
 
 Le contenu Image/Text occupe aussi des cellules de même largeur avant les widgets enfants. La hauteur initiale de Splitter est de 120 unités GUI.
 
@@ -174,7 +178,7 @@ Application raccorde les capacités Platform. Les hôtes intégrés fournissent 
 
 Le glissement conserve curseur et capture hors fenêtre. Relâchement, annulation, retrait du périphérique, perte de focus, réinitialisation et fermeture nettoient les états. La mise en page actualise aussi une souris immobile. MouseEntered/MouseLeft sont des notifications de fenêtre, exposées à la racine comme mouse-entered/mouse-left ; la sortie efface survol et ToolTip sans annuler un glissement ni le focus clavier. Les hôtes externes les transmettent.
 
-Erreurs et exceptions sont retournées. Un échec d’acquisition annule la capture logique ; Update peut réessayer un curseur. Remplacement du service et Close conservent le nettoyage inachevé ; le détachement restaure une flèche visible et libère la capture détenue. Contrat GUI **0.1.1** : reconstruire fournisseurs et consommateurs ensemble.
+Erreurs et exceptions sont retournées. Un échec d’acquisition annule la capture logique ; Update peut réessayer un curseur. Remplacement du service et Close conservent le nettoyage inachevé ; le détachement restaure une flèche visible et libère la capture détenue.
 
 La capture est synchronisée avant l’évaluation du curseur : une erreur de curseur ne bloque donc pas sa libération native. Un hôte qui fournit seulement SetMouseCapture n’évalue pas Cursor pour ce service. Les opérations publiques maintiennent le contexte en vie jusqu’au retour des rappels, même si l’hôte y libère sa dernière référence.
 
@@ -188,7 +192,7 @@ Les getters liés, y compris ceux dont le résultat optional est vide, sont éva
 
 GUI reprend la configuration de l’hôte. Utilisez `--backend=vm` ou `--jit-backend="/path/to/Jit" --backend=jit`, avant `gui-preview`. Les hôtes C++ définissent FEngineConfig.ExecutionBackend et JitBackendFactory (LoadJitBackend). Le mode mixed sans fabrique JIT, le débogage, l’initialisation persistante et le nettoyage borné utilisent la VM. Les fonctions ordinaires d’une session persistante peuvent utiliser le backend JIT sélectionné. Vérifiez le résultat de `VeroScriptSession::ApplyConfig` et transmettez la raison du refus avant de charger les sources.
 
-Les archives officielles sont `vs-gui` et `vs-rmlui`. Gui dépend de Platform/Graphics/Image/Font ; RmlUi dépend de Gui. Les backends restent sélectionnables. Utiliser `find_package(VeroScriptGui)` ; ajouter `COMPONENTS Bindings` et les SDK Core/C++ Runtime correspondants pour les scripts. L’entrée compatible `VeroScriptGuiFramework` est conservée.
+Les paquets de distribution sont `vs-gui` et `vs-rmlui`. Choisissez un ensemble de paquets compatibles pour votre cible en consultant leurs manifestes de distribution. Gui dépend de Platform/Graphics/Image/Font ; RmlUi dépend de Gui. Les backends restent sélectionnables. Utiliser `find_package(VeroScriptGui)` ; ajouter `COMPONENTS Bindings` et les SDK Core/C++ Runtime correspondants pour les scripts. L’entrée compatible `VeroScriptGuiFramework` est conservée.
 
 ## Contrats des scripts et de l’hôte
 

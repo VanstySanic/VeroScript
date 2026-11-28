@@ -1,10 +1,10 @@
 # 開発者文書 — VS Code
 
-エディタとネイティブ間の共通担当範囲と六言語の保守は [共通エディタ統合](../../../../../../../../Resources/Docs/Developer/ja-JP/editors.md) で管理します。
+エディタとネイティブ間の共通担当範囲と登録言語の保守は [共通エディタ統合](../../../../../../../../Resources/Docs/Developer/ja-JP/editors.md) で管理します。
 
 Core、Tooling、VM、JIT、GUI プロバイダーは、C++ 言語モードを含む対応したネイティブソース／ビルド構成を使用してください。製品バージョンが同じだけでは ABI 互換性を確認できません。SDK 統合テストは静的ジェネリック、handle、入れ子の型のレシーバーについて補完とホバーを検証します。任意の `GetLastJitDiagnostics` スナップショットは C++ ホスト API に属し、現在の LSP/DAP 通信プロトコルでは公開されません。
 
-UI メッセージには `vscode.l10n.t` と `Resources/Localization/Bundles` を使います。`Resources/Localization/<locale>/manifest.json` から `package.nls` を生成し、引数番号とマニフェスト参照を保持します。
+実行時メッセージには `vscode.l10n.t` を使用します。翻訳元と生成ファイルについては[共通のローカライズガイド](../../../../../../../../Resources/Docs/Developer/ja-JP/editors.md#vscode-localization)を参照してください。メッセージ ID、引数番号、マニフェスト参照を保持します。
 
 Node.js 22.18.0+ とデスクトップ VS Code 1.106.0+ を使用し、モジュール内で以下を実行します。単体テストは設定/UI、統合テストはデスクトップ Electron/VS Code と現行 Runtime を必要とします。domain fixture は VM を実行しません。package:contents と VSIX ライセンスを確認し、ネイティブ、遠隔ホスト、実アプリ domain は別途検証します。
 

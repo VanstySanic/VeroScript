@@ -2,9 +2,11 @@
 
 Prerequisites: a matching CLI with Build and Application services, writable storage, and the shipped hello example. This task uses script content only; no native provider installation or network service is needed.
 
-1. Copy the entire linked hello directory to a writable absolute path such as /absolute/hello, preserving src and package. First inspect the plan; then build only the application target. The library dependency is built automatically. Keep the release profile explicit.
+Replace `/absolute/hello` with an absolute path on your system; on Windows, for example, `C:/work/hello`.
 
-   [hello](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
+1. Use the manifest link to locate the `hello` example, then copy the entire example directory to the writable absolute path you chose. Keep `src` and `package`. Inspect the plan first, then build the `application` target with the `release` profile. The build includes the library dependency automatically.
+
+   [veroscript-build.json](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
 
 ```sh
 veroscript build --path /absolute/hello --profile release --target application --plan --json
@@ -17,10 +19,6 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 3. Change the library answer to 43, obtain a fresh plan and rebuild. Expected output becomes result: 43. Do not edit the generated container; keep source and build configuration as the inputs.
 
 [Build](../../../../../VeroScriptBuild/Resources/Docs/User/en-US/index.md) · [Application](../../../../../VeroScriptApplication/Resources/Docs/User/en-US/index.md)
-
-[en-US](23-application-build.md) · [fr-FR](../../fr-FR/toolchain/23-application-build.md) · [ja-JP](../../ja-JP/toolchain/23-application-build.md) · [ko-KR](../../ko-KR/toolchain/23-application-build.md) · [zh-CN](../../zh-CN/toolchain/23-application-build.md) · [zh-TW](../../zh-TW/toolchain/23-application-build.md)
-
-Replace /absolute/hello with an absolute path on your system; on Windows, for example, C:/work/hello.
 
 ## Source inputs
 

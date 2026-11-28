@@ -38,7 +38,9 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+连接受限宿主时，以响应中的 `supportsTerminateRequest` 为准。该值表示宿主是否允许终止调试目标。
 
 `jitCapability` 表示核心 JIT 服务契约（当前为 `backend-services`），不表示已安装或选用原生后端。
 
@@ -48,7 +50,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 附加响应为准。默认断开按宿主约定恢复暂停执行并保留宿主。该模式不能接管已经进入 JIT 执行的 VM。
 详见[运行域契约](../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-CN/session-debugging.md)。
 
-下文的程序加载流程适用于 `launch` 和程序模式的 `attach`（`attachMode: "program"` 或省略）。
+端点处于 `clientProgram` 模式时，下文的程序加载流程适用于 `launch` 和程序模式的 `attach`（`attachMode: "program"` 或省略）。
 两者都通过相同的调试加载器加载程序。`attach` 用于 IDE 连接到由嵌入式
 宿主或 TCP 宿主持有真实绑定的会话；它不是附加到已经运行的 VM。设置断点后发送
 `configurationDone`，程序才开始执行。
@@ -167,6 +169,14 @@ CLI TCP 宿主默认服务一个客户端会话。SDK 宿主可以使用 `VeroSc
 ## 原生调试宿主生命周期
 
 在所属线程串行处理生命周期操作。Run 执行期间（含回调）会拒绝 LoadSource/LoadFile 和嵌套 Run，保留当前程序；Clear 不执行操作，应在 Run 返回或异常退出后调用。Run 在开始时快照脚本参数，回调内修改仅影响下次执行。替换／清空 SetStopHandler 或 DAP 事件处理器仅影响后续通知；当前回调及捕获值保留到返回。这不允许并发访问。
+
+<a id="prepared-host-debugging"></a>
+
+## 调试宿主预备的程序
+
+连接到宿主已选定程序的端点。完成 `initialize` 后，确认对应能力明确为 `true`。`veroscriptSupportsPreparedLaunch` 启用时，发送带 `launchMode: "prepared"` 的 `launch`。`veroscriptSupportsPreparedProgramAttach` 启用时，发送带 `attachMode: "program"` 的 `attach`。两种请求都须原样传入宿主给出的 `ownerId` 和 `programId`。程序、参数和执行设置由宿主提供。省略 `program`、`source`、`cwd` 和 `args` 等客户端加载与执行选项。
+
+设置断点后发送 `configurationDone`，激活调试。能力或标识不匹配时，报告请求被拒绝，保留宿主选定的目标。用带 `terminateDebuggee: false` 的 `disconnect` 断开调试器，程序继续由宿主管理。
 
 <!-- docs-navigation -->
 

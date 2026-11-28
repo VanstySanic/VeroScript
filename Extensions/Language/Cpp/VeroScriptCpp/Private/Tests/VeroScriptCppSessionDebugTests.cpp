@@ -329,11 +329,23 @@ namespace
 							&& State.Bridge->Detaches == (State.bClear ? 0 : 1);
 						return true;
 					}, &Probe), "register cleanup observer");
-				Require(Session.LoadSource(
+				std::string Source =
 					"class Trace { public: ~Trace() { observe_cleanup(); } }\n"
-					"Trace root = Trace();\nvoid main() {}\n", "teardown.vs").bSuccess,
+					"Trace root = Trace();\nvoid main() {}\n";
+				if (!bClear)
+				{
+					Require(Session.SetCoroutinesEnabled(true), "enable coroutine teardown test");
+					Source += "void parked() { try { yield; } finally { observe_cleanup(); } }\n";
+				}
+				Require(Session.LoadSource(Source, "teardown.vs").bSuccess,
 					"load persistent destructor test");
 				Require(Session.Run().bSuccess, "initialize retained destructor test");
+				if (!bClear)
+				{
+					FCoroutineHandle Parked;
+					Require(Session.StartCoroutine("parked", {}, Parked).State == ECoroutineState::Yielded,
+						"park a coroutine before destruction");
+				}
 				Bridge->Debugger->SetBreakpoint("", 1);
 				Bridge->Debugger->SetStopCallback([&](VeroScriptDebugger&, EDebugStopReason)
 				{
@@ -344,9 +356,11 @@ namespace
 					Session.Clear();
 				}
 			}
-			Require(Probe.Calls == 1 && Probe.bValid && CleanupStops == 0
-				&& Bridge->Begins == 1 && Bridge->Ends == 1 && Bridge->Detaches == 1,
-				"cleanup must run destructors without entering debug callbacks");
+			const int ExpectedExecutions = bClear ? 1 : 2;
+			Require(Probe.Calls == (bClear ? 1 : 2) && Probe.bValid && CleanupStops == 0
+				&& Bridge->Begins == ExpectedExecutions && Bridge->Ends == ExpectedExecutions
+				&& Bridge->Detaches == 1,
+				"teardown must run destructors and settle parked coroutines without debugging cleanup");
 		}
 	}
 

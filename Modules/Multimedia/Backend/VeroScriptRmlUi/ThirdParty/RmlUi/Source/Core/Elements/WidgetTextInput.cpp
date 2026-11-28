@@ -237,7 +237,6 @@ WidgetTextInput::WidgetTextInput(ElementFormControl* _parent)
 	ime_composition_begin_index = 0;
 	ime_composition_end_index = 0;
 
-	last_update_time = 0;
 	ink_overflow = false;
 
 	ShowCursor(false);
@@ -485,14 +484,21 @@ void WidgetTextInput::OnUpdate()
 {
 	if (cursor_timer > 0)
 	{
-		double current_time = Clock::GetElapsedTime();
-		cursor_timer -= float(current_time - last_update_time);
-		last_update_time = current_time;
-
-		while (cursor_timer <= 0)
+		const double current_time = Clock::GetElapsedTime();
+		if (std::isfinite(current_time))
 		{
-			cursor_timer += CURSOR_BLINK_TIME;
-			cursor_visible = !cursor_visible;
+			if (!cursor_blink_start_time || current_time < *cursor_blink_start_time)
+				cursor_blink_start_time = current_time;
+			const double cycle = 2.0 * CURSOR_BLINK_TIME;
+			// Reduce both readings before subtracting, even after a long pause.
+			double phase = std::fmod(std::fmod(current_time, cycle) - std::fmod(*cursor_blink_start_time, cycle), cycle);
+			if (phase < 0)
+				phase += cycle;
+			if (phase == cycle)
+				phase = 0;
+
+			cursor_visible = phase < CURSOR_BLINK_TIME;
+			cursor_timer = (cursor_visible ? CURSOR_BLINK_TIME : cycle) - phase;
 		}
 
 		if (parent->IsVisible(true))
@@ -1404,15 +1410,17 @@ void WidgetTextInput::ShowCursor(bool show)
 	{
 		cursor_visible = true;
 		cursor_timer = CURSOR_BLINK_TIME;
-		last_update_time = GetSystemInterface()->GetElapsedTime();
 	}
 	else
 	{
 		cursor_visible = false;
 		cursor_timer = -1;
-		last_update_time = 0;
 	}
 
+	// Start the blink interval when the next update actually displays this state.
+	cursor_blink_start_time.reset();
+	if (Context* ctx = parent->GetContext())
+		ctx->RequestNextUpdate(0);
 	SetKeyboardActive(show);
 }
 

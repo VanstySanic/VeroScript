@@ -174,6 +174,7 @@ namespace VeroScript::Tooling::Detail
 			}
 			Result.PreparedProgram = std::move(Preparation.Prepared);
 			VeroScriptCompiler Compiler;
+			Compiler.SetEmitCoroutineBytecode(Options.bEmitCoroutineBytecode);
 			Result.Module = Compiler.CompilePrepared(*Result.PreparedProgram, Natives, Options.Bindings);
 			if (Compiler.HasError() || !Result.Module)
 			{

@@ -22,6 +22,29 @@
 }
 
 {
+	// The index temporary needs language teardown even when lookup reports a miss.
+	const std::string_view Source = R"VS(
+class Key
+{
+public:
+	~Key() { print("key destroyed"); }
+}
+
+int lookup()
+{
+	map<Key, int> values = map<Key, int>();
+	return values[Key()];
+}
+
+void main() { print("{}", lookup()); }
+)VS";
+	if (!ExpectDifferentialRun(Source, "release object-key index after a failed lookup"))
+	{
+		return EXIT_FAILURE;
+	}
+}
+
+{
 	// A receiver selected through an Array and a separate index expression must
 	// retain virtual resolution while the proven pure i32 targets execute as one
 	// typed loop. This guards the non-canonical receiver path: a local-only PIC

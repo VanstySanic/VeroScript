@@ -40,11 +40,22 @@ const sizeBudgets = new Map([
 
 const sizes = {};
 for (const fileName of requiredFiles) {
-	const file = await stat(resolve(outputDirectory, fileName));
+	const artifactPath = resolve(outputDirectory, fileName);
+	const file = await stat(artifactPath);
 	if (!file.isFile() || file.size === 0) {
 		throw new Error(`required WebAssembly SDK artifact is missing or empty: ${fileName}`);
 	}
 	sizes[fileName] = file.size;
+
+	if (fileName.endsWith(".ts") || fileName.endsWith(".mts")) {
+		const [source, staged] = await Promise.all([
+			readFile(new URL("../Bindings/" + fileName, import.meta.url)),
+			readFile(artifactPath),
+		]);
+		if (!source.equals(staged)) {
+			throw new Error(`staged WebAssembly SDK declaration or binding is stale: ${fileName}`);
+		}
+	}
 
 	const budget = sizeBudgets.get(fileName);
 	if (configuration === "Release" && budget !== undefined && file.size > budget) {

@@ -1,4 +1,11 @@
 {
+  "diag.coroutine_invalid_context": "初始化、清理或常數求值期間不能掛起",
+  "diag.coroutine_requires_driver": "協程位元組碼需要可恢復的執行驅動程式",
+  "diag.coroutine_invalid_yield": "yield 需要一個值，或寫成空 yield 敘述",
+  "diag.coroutine_invalid_await": "await 需要 concurrent.vs 宣告的 task<T>",
+  "diag.hostbinding_invalid_base_class": "宿主繼承關係的衍生型別與基底型別必須是同一提供者註冊的類別",
+  "diag.hostbinding_base_class_cycle": "宿主類別的繼承關係存在循環",
+  "diag.coroutine_restricted_call": "此呼叫可能在初始化或清理期間掛起",
   "diag.no_matching_native_overload": "沒有相符的原生多載：{0}",
   "diag.ambiguous_call_to": "呼叫歧義：'{0}'",
   "diag.ambiguous_generic_function_call": "泛型函式呼叫歧義：'{0}'；請明確指定類型實參（例如 {0}<T...>(...)）",

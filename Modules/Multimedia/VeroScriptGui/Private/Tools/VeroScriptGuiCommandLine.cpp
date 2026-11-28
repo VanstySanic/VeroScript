@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <set>
 
 namespace VeroScript::Gui
@@ -150,6 +151,16 @@ namespace VeroScript::Gui
 					Description.bAllowAmbientSearch = true;
 					Description.EntryOwnerId = "veroscript.gui.cli.entry";
 					Description.Scopes.push_back({Description.EntryOwnerId, {}, false});
+					// The caller supplies the compiler extension limits for this synthetic catalog.
+					auto &Limits = Description.ScriptCompileExtensions;
+					const auto Unlimited = std::numeric_limits<std::size_t>::max();
+					Limits.MaxInstructions = 0;
+					Limits.TimeoutMilliseconds = 0;
+					Limits.MaxRoots = Unlimited;
+					Limits.MaxDependencyDepth = Unlimited;
+					Limits.MaxRegistrations = Unlimited;
+					Limits.MaxBridgeBytes = Unlimited;
+					Limits.MaxBridgeValues = Unlimited;
 					if (Base)
 					{
 						Description.Bindings = std::make_shared<FHostBindingRegistry>(*Base);

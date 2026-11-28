@@ -30,7 +30,15 @@ VeroScriptCppBindGen Include/Types.hpp Include/Api.hpp `
 
 ```powershell
 veroscript bindings validate build/bindings.json
-veroscript --check script.vs --binding-catalog build/bindings.json
+veroscript --check --binding-catalog build/bindings.json script.vs
+```
+
+## 3단계. C++ 소스 변환
+
+```powershell
+VeroScriptCppTranspiler Source/Types.cpp `
+  -o build/Types.vs `
+  --source-map build/Types.vs.map.json
 ```
 
 여러 입력은 project mode로 처리하여 출력 전에 선언을 병합하십시오.
@@ -39,19 +47,17 @@ veroscript --check script.vs --binding-catalog build/bindings.json
 VeroScriptCppTranspiler Source/Types.cpp Source/Game.cpp --output-dir build/generated --manifest build/generated/transpile.manifest.json
 ```
 
-## 3단계: 변환과 AOT
+매니페스트와 소스 맵을 생성된 모듈과 함께 보관하세요. 통합할 `.vs` 파일은 `veroscript --check`로 확인하세요.
+
+## 4단계. AOT로 C++ 소스 생성
+
+이 단계에서는 독립적으로 실행할 수 있는 [hello.vs](../../../../../VeroScript/Resources/Scripts/examples/hello.vs)를 작업 디렉터리에 `aot_input.vs`라는 이름으로 복사하세요.
 
 ```powershell
-VeroScriptCppTranspiler Source/Types.cpp `
-  -o build/Types.vs `
-  --source-map build/Types.vs.map.json
-
-veroscript aot script.vs -o build/generated.cpp
+veroscript aot aot_input.vs -o build/generated.cpp
 ```
 
-여러 입력은 project mode로 처리하여 manifest와 source map을 생성 소스와 함께
-보관하십시오. AOT 결과는 실행 파일이 아니라 C++17 소스입니다. 대상 프로젝트에서
-런타임 연결, callback 수명과 호스트 상태 동기화를 확인하십시오.
+AOT 결과는 C++17 소스입니다. 대상 프로젝트에서 런타임 연결, 콜백 수명과 호스트 상태 동기화를 확인하세요.
 
 결정적인 다중 파일 C++ 산출물이 필요하면 `FCppAotSourceBundle` API를 사용하세요. 진입 소스, 생성된 조각과 매니페스트를 함께 보관합니다. 이 파일들은 대상 C++ 프로젝트의 입력이며 이미 빌드된 실행 파일이 아닙니다.
 

@@ -18,6 +18,8 @@ Runtime n’installe pas de SDK. L’installateur propose les outils, AOT et sym
 
 Dans `Release/<business-route>/<target>/<version>/`, choisissez `installers` pour les installateurs de bureau, `archives` pour les archives portables de Runtime ou de modules, `sdks` pour les SDK de développement, `packages` pour les paquets d’écosystème et les extensions d’éditeur, et `symbols` pour les symboles de débogage. Les distributions communes utilisent `any` ; le SDK WebAssembly portable utilise `wasm32`. Les Modules facultatifs sont distribués séparément, sans installateur autonome.
 
+Pour une collection indexée, ouvrez `release-index.json` et suivez l’entrée de votre cible jusqu’à `indexes/<target>.json`. Cet index indique les versions disponibles et leurs manifestes. Pour la distribution commune Resources, suivez l’entrée `any` de l’index racine. Pour le SDK WebAssembly portable, suivez l’entrée `wasm32`. Choisissez les versions et les compilations des dépendances déclarées par le paquet que vous utiliserez.
+
 ## Installer, mettre à jour et déplacer
 
 Sous Windows, lancez l’installateur `.exe`. Sous Linux, extrayez le `.tar.gz` puis lancez son programme ; sous macOS, ouvrez le `.dmg` puis lancez son `.app`. Suivez l’assistant : composants fonctionnels, dossier de destination, associations de fichiers si proposées, vérification des choix, puis installation. Les boutons Suivant et Précédent permettent de changer de page ; les longues listes de composants sont réparties sur plusieurs pages sans faire défiler la fenêtre. La documentation et les exemples ne sont pas proposés comme options d’installation. L’installateur est autonome et ne requiert pas de .NET Runtime séparé sur la machine cible. L’ajout de Runtime au `PATH` est désactivé par défaut ; ouvrez un nouveau terminal après l’avoir activé.
@@ -41,16 +43,16 @@ Choisissez une seule opération ci-dessous. Remplacez les chemins de l’install
 Réparation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Désinstallation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -61,7 +63,7 @@ La désinstallation ne retire que les fichiers gérés, les entrées PATH et les
 Ajoutez la racine SDK extraite à `CMAKE_PREFIX_PATH` :
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -70,11 +72,13 @@ Le Core SDK fournit `VeroScript::VeroScript` et `VeroScript::VeroScriptTooling`.
 Le SDK C++ exige le Core SDK correspondant et son répertoire `Runtime` :
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
 `VeroScriptCppConfig.cmake` exige la version exacte du Core SDK enregistrée à la compilation du paquet C++ et vérifie l’identifiant SHA-256 de la bibliothèque Core. La version Core peut différer de celle du produit C++. Utilisez la dépendance Core indiquée dans le manifeste de publication C++ ; des numéros de version égaux ne suffisent pas. Ajoutez `<cpp-package>/Runtime` pour un paquet portable ou `<install-root>/SDK/Cpp/<version>/Runtime` après installation. Demandez `COMPONENTS Tools Aot` si ces composants sont installés.
+
+Utilisez un ensemble de SDK Core et C++ compatibles par répertoire de compilation CMake. Pour changer de compilation du SDK, configurez un nouveau répertoire avec les préfixes des SDK sélectionnés.
 
 Les outils du Core SDK trouvent `assets/stdlib` et `assets/localization` relativement à `bin`. Depuis la racine du Core SDK sous Windows, exécutez un exemple de la distribution Resources obtenue séparément ; remplacez le chemin absolu par son emplacement réel :
 
@@ -82,16 +86,18 @@ Les outils du Core SDK trouvent `assets/stdlib` et `assets/localization` relativ
 .\bin\veroscript.exe --bc-cache=off 'D:\Packages\Resources\Scripts\examples\standard_library_algorithms.vs'
 ```
 
+Si le paquet C++ de bureau inclut la bibliothèque partagée facultative, le répertoire C++ Runtime sert aussi de préfixe à l’[hôte C++ partagé](../../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/embedding.md#shared-cpp-host). Vérifiez que le paquet contient son export CMake avant de choisir cette intégration.
+
 ## Documentation hors ligne et exemples
 
-Obtenez séparément la distribution Resources correspondante. Ouvrez `Resources/Docs/README.md`, choisissez une langue et suivez les liens relatifs vers les références et tutoriels. Un ZIP documentaire autonome utilise `docs/README.md` dans son dossier extrait. Resources fournit aussi les exemples de scripts sous `Resources/Scripts/examples`. Les archives SDK et installateurs actuels n’incluent pas de composants documentation/exemples. Les références aux sources en ligne nécessitent le réseau ; les exemples peuvent nécessiter le SDK correspondant et ses dépendances.
+Obtenez séparément la distribution Resources correspondante. Ouvrez `Resources/Docs/README.md`, choisissez une langue et suivez les liens relatifs vers les références, les tutoriels et les notes de version. Un ZIP documentaire autonome utilise `docs/README.md` dans son dossier extrait. Resources fournit aussi les exemples de scripts sous `Resources/Scripts/examples`. Les archives SDK et installateurs actuels n’incluent pas de composants documentation/exemples. Les références aux sources en ligne nécessitent le réseau ; les exemples peuvent nécessiter le SDK correspondant et ses dépendances.
 
 ## Langue de l’installateur
 
 L’installateur fournit l’anglais, le français, le japonais, le coréen et les chinois simplifié et traditionnel. Choisissez la langue dans la fenêtre ou passez `--language` au lancement. Par défaut il suit la langue d’interface du système, avec repli en anglais si aucune langue ne correspond. Ce choix concerne l’installateur ; utilisez CLI `--lang` ou les API des SDK pour les diagnostics. Dans cet exemple Windows, remplacez le chemin et la version par votre fichier téléchargé :
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe' --language fr-FR
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language fr-FR
 ```
 
 ## Installation Linux/macOS
@@ -103,8 +109,8 @@ Choisissez une seule opération ci-dessous. Remplacez les chemins de l’install
 Réparation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.1.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.1.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -112,8 +118,8 @@ chmod +x "$installer"
 Désinstallation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.1.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.1.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -125,7 +131,7 @@ Le texte complet de la [licence MIT](../../../../../LICENSE) du projet est inclu
 L’exemple utilise temporairement UTF-8 pour afficher correctement les caractères des avis dans Windows PowerShell 5.1, puis rétablit l’encodage initial du terminal.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

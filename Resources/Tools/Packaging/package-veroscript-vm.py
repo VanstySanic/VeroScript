@@ -32,7 +32,7 @@ def main() -> None:
 	if Path(settings['CMAKE_HOME_DIRECTORY']).resolve() != repo:
 		raise ValueError('VM build belongs to another source tree')
 	package_version = args.version or load_versions(repo)['businesses']['Vm']
-	if package_version != settings.get('VS_VEROSCRIPT_VM_VERSION', '0.1.1'):
+	if package_version != settings.get('VS_VEROSCRIPT_VM_VERSION'):
 		raise ValueError('Rebuild the VM when its product version changes')
 	# A cross-built backend is not executed by this host-side descriptor tool.
 	if args.target != host_target():

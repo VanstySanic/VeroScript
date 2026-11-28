@@ -49,7 +49,8 @@ namespace
 		(void)vs_interop_session_create(nullptr, &Session);
 		return FSession(Session);
 	}
-	constexpr uint64_t Capabilities = VS_INTEROP_VM_CAP_BYTECODE | VS_INTEROP_VM_CAP_GOVERNANCE | VS_INTEROP_VM_CAP_DEBUG | VS_INTEROP_VM_CAP_HOT_RELOAD | VS_INTEROP_VM_CAP_CLEANUP;
+	constexpr uint64_t Capabilities = VS_INTEROP_VM_CAP_BYTECODE | VS_INTEROP_VM_CAP_GOVERNANCE
+		| VS_INTEROP_VM_CAP_DEBUG | VS_INTEROP_VM_CAP_HOT_RELOAD | VS_INTEROP_VM_CAP_CLEANUP | VS_INTEROP_VM_CAP_COROUTINE;
 
 	bool TestMetadataAndFailedSelection()
 	{

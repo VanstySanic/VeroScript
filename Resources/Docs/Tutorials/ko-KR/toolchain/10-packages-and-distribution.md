@@ -51,6 +51,8 @@ veroscript package inspect DemoApp.vsapp
 veroscript DemoApp.vsapp
 ```
 
+마지막 명령은 `42`를 출력합니다. Runtime 버전을 바꾼 경우 선택한 Runtime으로 `DemoLibrary.vslib`와 `DemoApp.vsapp`을 다시 빌드한 뒤 애플리케이션을 실행하세요.
+
 애플리케이션 패키지에는 진입점과 종속성이 포함되어 있으므로 소스 라이브러리 패키지는 런타임 시 패키지 옆에 있을 필요가 없습니다. `package_app.vs`은 기본적으로 소스 모듈을 가져옵니다. `-D VERO_USE_BINARY_PACKAGE`은 이를 생성된 `DemoLibrary.vslib`로 전환하므로 애플리케이션을 컴파일하는 동안 사용할 수 있어야 합니다.
 
 ## 3단계: 공개 경계 검토

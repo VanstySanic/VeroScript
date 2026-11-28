@@ -39,15 +39,19 @@ class DapConnection private constructor(
 			override fun getSupportedMethods(): MutableMap<String, JsonRpcMethod> = super.getSupportedMethods().apply {
 				put("initialize", JsonRpcMethod.request("initialize", VeroScriptDapCapabilities::class.java, InitializeRequestArguments::class.java))
 				put("attach", JsonRpcMethod.request("attach", DomainDebugInfo::class.java, Map::class.java))
+				put("launch", JsonRpcMethod.request("launch", DomainDebugInfo::class.java, Map::class.java))
 			}
 		}.setLocalService(client).setRemoteInterface(IDebugProtocolServer::class.java)
 			.setInput(input).setOutput(output).setExecutorService(io).create()
 	val server: IDebugProtocolServer = launcher.remoteProxy
 	private val listening = launcher.startListening()
 
-	/** Standard attach returns Void; the native domain response carries required metadata. */
-	fun attachDomain(arguments: Map<String, Any>): CompletableFuture<DomainDebugInfo> =
-		launcher.remoteEndpoint.request("attach", arguments).thenApply { result ->
+	/** Host-owned targets return domain metadata instead of the standard Void response. */
+	fun attachDomain(arguments: Map<String, Any>) = hostTarget("attach", arguments)
+	fun attachPreparedProgram(arguments: Map<String, Any>) = hostTarget("attach", arguments)
+	fun launchPrepared(arguments: Map<String, Any>) = hostTarget("launch", arguments)
+	private fun hostTarget(command: String, arguments: Map<String, Any>): CompletableFuture<DomainDebugInfo> =
+		launcher.remoteEndpoint.request(command, arguments).thenApply { result ->
 			requireNotNull(result as? DomainDebugInfo) { "Missing host domain attachment metadata" }
 		}
 

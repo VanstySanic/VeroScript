@@ -7,8 +7,8 @@ Core 負責程式、值、邏輯框架、語言操作、執行控制與排程；
 ## 靜態裝配
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -56,14 +56,14 @@ cmake -S Modules/Execution/VeroScriptBytecodeVm -B <vm-build> -DCMAKE_PREFIX_PAT
 
 ## 執行與發行約束
 
-EExecutionBackend::Vm/Mixed/Jit 仍是獨立策略，JIT 沒有預設後端。缺少 VM 或能力不足會明確報錯，不重複準備參數或隱藏回退。限額、取消、權限與共享的有界清理保留 Core 語意；清理未完成或後端狀態無效時必須重設 Session。版本為 0.1.1；二進位檔也須符合公開標頭指紋、編譯器、STL、CRT、平台與佈局。Windows 使用匹配的 /MD；iOS/Web 使用靜態裝配。桌面測試不能替代行動工具鏈及裝置驗證。
+EExecutionBackend::Vm/Mixed/Jit 仍是獨立策略，JIT 沒有預設後端。缺少 VM 或能力不足會明確報錯，不重複準備參數或隱藏回退。限額、取消、權限與共享的有界清理保留 Core 語意；清理未完成或後端狀態無效時必須重設 Session。版本為 0.2.1；二進位檔也須符合公開標頭指紋、編譯器、STL、CRT、平台與佈局。Windows 使用匹配的 /MD；iOS/Web 使用靜態裝配。桌面測試不能替代行動工具鏈及裝置驗證。
 
-獨立發行同時提供可攜 ZIP/tar 和可安裝的 `.vspkg`；後者的套件清單位於壓縮檔根目錄。使用 `veroscript install ./vs-bytecode-vm-0.1.1-<target>.vspkg --path=<專案目錄>` 安裝。安裝記錄 `vm` 服務及 `vs-bytecode` 代號，不修改既有執行域的選擇；可攜套件解壓後也可直接以檔案或目錄指定。
+獨立發行同時提供可攜 ZIP/tar 和可安裝的 `.vspkg`；後者的套件清單位於壓縮檔根目錄。使用 `veroscript install ./vs-bytecode-vm-0.2.1-<target>.vspkg --path=<專案目錄>` 安裝。安裝記錄 `vm` 服務及 `vs-bytecode` 代號，不修改既有執行域的選擇；可攜套件解壓後也可直接以檔案或目錄指定。
 
 ## 僅編譯，不裝配 VM
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript)
 ```
 

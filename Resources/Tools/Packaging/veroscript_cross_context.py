@@ -14,8 +14,8 @@ import json
 from pathlib import Path
 import subprocess
 
-from veroscript_products import INSTALLABLE_PACKAGE_NAMES
-from veroscript_release import TARGETS,binary_prefix,core_public_abi,digest,native_identity
+from veroscript_products import FEATURE_MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES
+from veroscript_release import TARGETS,binary_prefix,core_public_abi,digest,native_identity,version
 from veroscript_target_contract import read_contract
 
 
@@ -30,7 +30,7 @@ def normalized_digest(data):
 
 
 class CrossPackagingContext:
-	def __init__(self,repo,compiled_contract,catalogs,host_cli,work,*,native_jit,target_tool=None):
+	def __init__(self,repo,compiled_contract,catalogs,host_cli,work,*,native_jit,backend_versions,target_tool=None):
 		self.repo=Path(repo)
 		self.contract=read_contract(compiled_contract)
 		self.target=self.contract['target']
@@ -39,6 +39,7 @@ class CrossPackagingContext:
 		self.work=Path(work)
 		self.work.mkdir(parents=True,exist_ok=True)
 		self.native_jit=bool(native_jit)
+		self.backend_versions = backend_versions
 		if (self.bundle.get('schemaVersion')!=1 or self.bundle.get('publicAbi')!=self.contract['publicAbi']
 			or self.bundle.get('coreBuild')!=self.contract['coreBuild']
 			or core_public_abi(self.repo/'VeroScript/Public')!=self.contract['publicAbi']):
@@ -83,8 +84,11 @@ class CrossPackagingContext:
 			return json.dumps(value)
 		if operation in {'describe-jit','describe-vm'}:
 			self._check_library(arguments[1])
-			return json.dumps({'target':self.context,'id':'asmjit' if operation=='describe-jit' else 'vs-bytecode',
-				'version':self.bundle['coreVersion'],'nativeCode':self.native_jit})
+			business, name = ('Jit', 'asmjit') if operation == 'describe-jit' else ('Vm', 'vs-bytecode')
+			if business not in self.backend_versions:
+				raise ValueError('Cross build does not record the backend version: ' + business)
+			return json.dumps({'target': self.context, 'id': name,
+				'version': version(self.backend_versions[business]), 'nativeCode': self.native_jit})
 		if operation!='describe' or len(arguments) not in {5,6}:
 			raise ValueError('Unsupported cross metadata request')
 		library,package,sha,catalog=arguments[1:5]
@@ -113,8 +117,10 @@ class CrossPackagingContext:
 					replace_origin(child)
 		replace_origin(value)
 		Path(catalog).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+		abi_key = 'native-extension-compat' if (business in FEATURE_MODULE_BUSINESSES and
+			'native-extension-compat' in self.contract['abis']) else 'native-extension'
 		return json.dumps({'target':self.context,'id':reference['id'],'componentVersion':reference['version'],
-			'roles':reference['roles'],'backends':reference['backends'],'abi':self.contract['abis']['native-extension'],
+			'roles':reference['roles'],'backends':reference['backends'],'abi':self.contract['abis'][abi_key],
 			'coreBuild':self.contract['coreBuild']})
 
 	def packaging_run(self,*arguments):

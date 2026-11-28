@@ -67,6 +67,8 @@ if(VEROSCRIPT_INTEROP_STATIC)
 	set(_VeroScriptInterop_library_type STATIC)
 else()
 	set(_VeroScriptInterop_library_type SHARED)
+	include("${CMAKE_CURRENT_SOURCE_DIR}/../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+	vs_read_native_version(_VeroScriptInterop_sdk_version)
 endif()
 add_library(VeroScriptInterop ${_VeroScriptInterop_library_type}
 	${_VeroScriptInterop_sources}
@@ -155,12 +157,19 @@ if(ANDROID AND NOT VEROSCRIPT_INTEROP_STATIC)
 endif()
 target_compile_features(VeroScriptInterop PRIVATE cxx_std_17)
 target_link_libraries(VeroScriptInterop PRIVATE VeroScriptCpp)
+include(GNUInstallDirs)
+set(_VeroScriptInterop_cmake_install_dir "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptInterop")
 target_include_directories(VeroScriptInterop
 	PUBLIC
 		"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>"
-		"$<INSTALL_INTERFACE:include/VeroScript>"
+		"$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/VeroScript>"
 	PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Private")
 vs_apply_cxx_defaults(VeroScriptInterop)
+if(MSVC AND NOT VEROSCRIPT_INTEROP_STATIC)
+	# Installed SDKs also supply the Interop DLL for Windows Python wheels.
+	target_link_options(VeroScriptInterop PRIVATE
+		"/PDBALTPATH:$<TARGET_PDB_FILE_NAME:VeroScriptInterop>")
+endif()
 vs_set_solution_folder(VeroScriptInterop "Libraries")
 
 # The shared ABI links the static core. ELF requires every contributing object
@@ -302,6 +311,8 @@ if(BUILD_TESTING)
 			"-DJIT_BACKEND_TARGET=${_VeroScriptInterop_native_sdk_jit_target}"
 			"-DCONFIG=$<CONFIG>"
 			"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/native-sdk-test"
+			"-DSDK_VERSION=${_VeroScriptInterop_sdk_version}"
+			"-DSDK_CONFIG_DIR=${_VeroScriptInterop_cmake_install_dir}"
 			"-DCORE_INCLUDE=${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public"
 			"-DCORE_GENERATED=$<TARGET_PROPERTY:VeroScript,BINARY_DIR>/Generated"
 			"-DCORE_LIBRARY=$<TARGET_FILE:VeroScript>"
@@ -325,24 +336,16 @@ if(BUILD_TESTING)
 	endif()
 endif()
 
-include(GNUInstallDirs)
-vs_localization_roots(_VeroScriptInterop_localization_roots "${CMAKE_SOURCE_DIR}" interop)
-foreach(_VeroScriptInterop_localization_root IN LISTS _VeroScriptInterop_localization_roots)
-	install(DIRECTORY "${_VeroScriptInterop_localization_root}/"
-		DESTINATION "${CMAKE_INSTALL_BINDIR}/localization"
-		COMPONENT VeroScriptInterop)
-endforeach()
+vs_install_localization("${CMAKE_SOURCE_DIR}" interop "${CMAKE_INSTALL_BINDIR}/localization" VeroScriptInterop)
 if(NOT VEROSCRIPT_INTEROP_STATIC)
 	include(CMakePackageConfigHelpers)
-	set(_VeroScriptInterop_cmake_install_dir
-		"${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptInterop")
 	configure_package_config_file(
 		Resources/Tools/CMake/VeroScriptInteropConfig.cmake.in
 		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptInteropConfig.cmake"
 		INSTALL_DESTINATION "${_VeroScriptInterop_cmake_install_dir}")
 	write_basic_package_version_file(
 		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptInteropConfigVersion.cmake"
-		VERSION 0.1.1
+		VERSION "${_VeroScriptInterop_sdk_version}"
 		COMPATIBILITY SameMajorVersion)
 	install(TARGETS VeroScriptInterop
 		EXPORT VeroScriptInteropTargets

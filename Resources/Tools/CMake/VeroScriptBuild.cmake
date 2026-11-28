@@ -138,6 +138,7 @@ function(vs_get_veroscript_native_targets result)
 	set(targets
 		VeroScript
 		VeroScriptCpp
+		VeroScriptCppHost
 		VeroScriptCppFrontend
 		VeroScriptCppBindGenLib
 		VeroScriptCppBindGen

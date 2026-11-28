@@ -238,6 +238,47 @@ child.on('exit', code => {
 		assert.equal(path.relative(runtime, api.snapshot()[0]?.runtime ?? ''), '');
 	});
 
+	test('times out a silent Runtime server and keeps the other workspace server available', async function () {
+		this.timeout(120000);
+		const runtime = (await api.getToolchain(program)).runtimeRoot;
+		const stalled = path.join(sessionRoot, 'silent Runtime');
+		const executable = process.platform === 'win32' ? 'veroscript-lsp.exe' : 'veroscript-lsp';
+		await fs.cp(runtime, stalled, { recursive: true, dereference: true,
+			filter: file => path.relative(runtime, file) !== executable });
+		const server = path.join(stalled, executable);
+		// Node without a script reads piped stdin until EOF, so it stays alive without replying to initialize.
+		await fs.copyFile(process.env.VEROSCRIPT_TEST_NODE!, server);
+		if (process.platform !== 'win32') {
+			await fs.chmod(server, 0o755);
+		}
+
+		const configuration = vscode.workspace.getConfiguration('veroscript', program);
+		const target = vscode.ConfigurationTarget.WorkspaceFolder;
+		const previous = configuration.inspect('runtimePath')?.workspaceFolderValue;
+		const other = vscode.Uri.file(path.join(rootB, 'other.vs'));
+		const otherDocument = await vscode.workspace.openTextDocument(other);
+		await vscode.window.showTextDocument(otherDocument);
+		try {
+			const healthy = await eventually(() => api.ready(other), client => !!client?.initializeResult, 'healthy workspace server');
+			const started = performance.now();
+			await configuration.update('runtimePath', stalled, target);
+			await eventually(() => api.snapshot(), states => states.some(state => state.state === 'Starting'
+				&& path.relative(stalled, state.runtime) === ''), 'silent Runtime server starts');
+			assert.equal(await api.ready(program), undefined, 'the silent Runtime releases reconciliation');
+			assert.ok(performance.now() - started >= 29000, 'the Runtime child reached its startup deadline');
+			assert.equal(await api.ready(other), healthy, 'the healthy workspace keeps its connection');
+		}
+		finally
+		{
+			await configuration.update('runtimePath', previous, target);
+			await vscode.window.showTextDocument(otherDocument);
+			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+			await vscode.window.showTextDocument(program);
+			await vscode.commands.executeCommand('veroscript.restartLanguageServer');
+		}
+		assert.ok((await api.ready(program))?.initializeResult);
+	});
+
 	test('coalesces document event bursts while retaining resets and work queued during a failed pass', async () => {
 		const errors: string[] = [];
 		const output = { error: (message: string) => { errors.push(message); } } as unknown as vscode.LogOutputChannel;
@@ -1480,6 +1521,42 @@ child.on('exit', code => {
 		assert.equal(resolved.execution.process.includes('veroscript'), true);
 	});
 
+	test('resolves a workspace-scoped absolute script task using its program folder', async () => {
+		const workspace = vscode.workspace.workspaceFile;
+		assert.ok(workspace);
+		const originalWorkspace = await vscode.workspace.fs.readFile(workspace);
+		const config = JSON.parse(Buffer.from(originalWorkspace).toString('utf8'));
+		const verifyTask = async (input: string) => {
+			const tasks = [{ label: 'Check workspace B script', type: 'veroscript', action: 'check', program: input }];
+			await vscode.workspace.fs.writeFile(workspace, Buffer.from(JSON.stringify({ ...config, tasks: { version: '2.0.0', tasks } })));
+			const task = await eventually(async () => (await vscode.tasks.fetchTasks({ type: 'veroscript' }))
+				.find(item => item.definition.program === input), item => item?.execution instanceof vscode.ProcessExecution,
+				'workspace-scoped script task resolution');
+			assert.ok(task?.execution instanceof vscode.ProcessExecution);
+			assert.ok(task.execution.args.includes(input));
+			assert.equal(path.relative(rootB, task.execution.options?.cwd ?? ''), '');
+		};
+		const previous = vscode.window.activeTextEditor?.document;
+		const second = path.join(rootB, 'workspace task without editor.vs');
+		await fs.writeFile(second, 'void main() {}');
+		try {
+			await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(program));
+			await verifyTask(path.join(rootB, 'other.vs'));
+			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+			await eventually(() => vscode.window.activeTextEditor, editor => editor === undefined, 'no active editor');
+			await verifyTask(second);
+		}
+		finally
+		{
+			await vscode.workspace.fs.writeFile(workspace, originalWorkspace);
+			await fs.unlink(second);
+			if (previous)
+			{
+				await vscode.window.showTextDocument(previous);
+			}
+		}
+	});
+
 	test('runs independent JIT modules with inherited, cleared and compile-only task paths', async function () {
 		const configuredModule = process.env.VEROSCRIPT_TEST_JIT_BACKEND;
 		if (!configuredModule) return this.skip();
@@ -1741,12 +1818,15 @@ child.on('exit', code => {
 			return undefined;
 		});
 		const initial = provider.provideDebugConfigurations();
-		assert.deepEqual(initial.map(config => config.request), ['launch', 'attach', 'attach']);
+		assert.deepEqual(initial.map(config => config.request), ['launch', 'attach', 'attach', 'launch', 'attach']);
 		assert.equal(initial[1]!.host, '127.0.0.1');
 		assert.equal(initial[1]!.port, 4711);
 		assert.equal(initial[1]!.stopOnEntry, true);
 		assert.equal(initial[2]!.attachMode, 'domain');
 		assert.equal(initial[2]!.program, undefined);
+		assert.equal(initial[3]!.launchMode, 'prepared');
+		assert.equal(initial[4]!.attachMode, 'program');
+		assert.ok(initial.slice(3).every(config => config.ownerId && config.programId && config.program === undefined));
 		const manifest = (await extensionUnderTest()).packageJSON.contributes.debuggers[0];
 		assert.ok(manifest.initialConfigurations.some((config: vscode.DebugConfiguration) => config.request === 'attach'));
 		assert.ok(manifest.configurationSnippets.some((snippet: { body: vscode.DebugConfiguration }) => snippet.body.request === 'attach'));

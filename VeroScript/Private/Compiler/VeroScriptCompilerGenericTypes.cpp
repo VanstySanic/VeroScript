@@ -104,6 +104,7 @@ namespace VeroScript
 			}
 			return true;
 		}
+		if (bParamIsRef && !bParamIsConstRef) return false;
 		if (IsSubtypeOf(ArgBase, ParamBase))
 		{
 			OutScoreContribution = 12;

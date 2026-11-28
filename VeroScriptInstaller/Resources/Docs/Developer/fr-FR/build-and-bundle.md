@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -77,7 +77,7 @@ Un échec supprime normalement le staging de publication possédé. `-KeepFailed
 
 Bundles embarqués et externes doivent passer les mêmes validations de manifeste, chemins, hachages, composants et plateforme. Une modification du format d’archive, de l’empreinte ou du schéma d’enregistrement impose d’actualiser ensemble les tests de réparation, déplacement, désinstallation et publication. Les contrats des composants doivent inclure les API et binaires actuels : en-têtes Core, session et paquet CMake C++, extension Python, types et DLL Interop correspondante. Le vérificateur final contrôle aussi les API de cache des sessions, les assemblies C# libres et NuGet, les paquets de symboles et les deux SDK WebAssembly avec déclarations.
 
-La chaîne exécute `--verify-localization` et `--verify-embedded-bundle` sur l’installateur, également après signature. Vérifiez les codes de sortie ; ces contrôles ne remplacent pas un essai graphique. La vérification linguistique couvre les six catalogues, huit profils, clés des composants, valeurs non vides et paramètres de format, ainsi que les surcharges partielles, les variantes chinoises et les changements de langue. Les traductions intégrées manquantes doivent échouer sans être masquées par un repli anglais.
+La chaîne exécute `--verify-localization` et `--verify-embedded-bundle` sur l’installateur, également après signature. Vérifiez les codes de sortie ; ces contrôles ne remplacent pas un essai graphique. La vérification linguistique couvre tous les catalogues intégrés enregistrés, chaque profil et les clés de ses composants, les valeurs non vides et les paramètres de format. Elle vérifie aussi les surcharges externes partielles, le changement de langue des messages et le repli selon le système d’écriture du chinois au moyen d’un ensemble fixe de catalogues. Le contrôle échoue lorsqu’il manque une traduction intégrée, même si l’anglais est disponible comme langue de repli.
 
 Les clés de localisation participent à l’empreinte du manifeste. Reconstruisez bundle et application ensemble. Conservez l’installateur original pour la réparation ; une reconstruction de même version avec une empreinte différente n’est acceptée qu’en mise à jour.
 

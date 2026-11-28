@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { suite, test, suiteSetup, suiteTeardown } from 'mocha';
 import { Services } from '../../context';
 import { VeroDebugger } from '../../debugger';
-import { DomainDebugAdapter } from '../../domainDebugAdapter';
+import { DomainDebugAdapter, type PreparedDebugTarget } from '../../domainDebugAdapter';
 import { extensionUnderTest } from './host';
 
 interface Message {
@@ -17,10 +18,17 @@ interface Message {
 	command?: string;
 	event?: string;
 	request_seq?: number;
+	message?: string;
 	body?: Record<string, any>;
 	arguments?: Record<string, any>;
 	success?: boolean;
 }
+
+const preparedCases = [
+	{ request: 'launch', mode: { launchMode: 'prepared' }, capability: 'veroscriptSupportsPreparedLaunch' },
+	{ request: 'attach', mode: { attachMode: 'program' }, capability: 'veroscriptSupportsPreparedProgramAttach' }
+] as const;
+const preparedIds = { ownerId: 'Host:主体', programId: 'Game.Σ' };
 
 async function until(ready: () => boolean, description: string): Promise<void> {
 	const deadline = Date.now() + 10000;
@@ -51,6 +59,7 @@ class DomainHost {
 					const request: Message = JSON.parse(buffer.subarray(offset + 4, offset + 4 + length).toString());
 					buffer = buffer.subarray(offset + 4 + length);
 					this.requests.push(request);
+					this.transcript.push({ direction: 'client-to-host', message: request });
 					this.dispatch(request);
 				}
 			});
@@ -67,6 +76,17 @@ class DomainHost {
 	finish(): void {
 		this.activeContext = false;
 		this.event('terminated', {});
+	}
+
+	coroutine(state: string): void {
+		this.event('veroscriptCoroutine', { id: 'coroutine-1', threadId: 1, state });
+	}
+
+	async record(label: string): Promise<void> {
+		const file = process.env.VEROSCRIPT_TEST_HOST_DAP_TRACE;
+		if (file) {
+			await fs.appendFile(file, JSON.stringify({ label, transcript: this.transcript }) + '\n');
+		}
 	}
 
 	completeRequest(command: string, body: object): void {
@@ -89,8 +109,14 @@ class DomainHost {
 	}
 
 	private send(message: object): void {
-		const body = Buffer.from(JSON.stringify({ seq: this.sequence++, ...message }));
-		this.socket!.write(Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]));
+		this.socket!.write(this.frame(message));
+	}
+
+	private frame(message: object): Buffer {
+		const packet = { seq: this.sequence++, ...message };
+		this.transcript.push({ direction: 'host-to-client', message: packet });
+		const body = Buffer.from(JSON.stringify(packet));
+		return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]);
 	}
 
 	private event(event: string, body: object): void {
@@ -108,10 +134,10 @@ class DomainHost {
 					return;
 				}
 				// Fragment both the header and a multibyte UTF-8 body across TCP writes.
-				const body = Buffer.from(JSON.stringify({ seq: this.sequence++, type: 'response', request_seq: request.seq, command: 'initialize', success: true,
+				const frame = this.frame({ type: 'response', request_seq: request.seq, command: 'initialize', success: true,
 					body: { supportsConfigurationDoneRequest: true, supportsSetVariable: true, supportsTerminateRequest: true, supportTerminateDebuggee: true,
-						...(this.advertise === undefined ? {} : { veroscriptSupportsDomainAttach: this.advertise }), name: '宿主' } }));
-				const frame = Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]);
+						...(this.advertise === undefined ? {} : { veroscriptSupportsDomainAttach: this.advertise }),
+						...this.initializeCapabilities, name: '宿主' } });
 				const socket = this.socket!;
 				socket.write(frame.subarray(0, 9));
 				setTimeout(() => {
@@ -125,7 +151,14 @@ class DomainHost {
 				}, 5);
 				return;
 			}
+			// Both requests select the prepared target before configurationDone.
+			case 'launch':
 			case 'attach': {
+				if (this.prepared && (this.prepared.request !== request.command || this.prepared.ownerId !== request.arguments?.ownerId
+					|| this.prepared.programId !== request.arguments?.programId)) {
+					reply({}, false, 'prepared host or program identity does not match');
+					return;
+				}
 				if (request.arguments?.domainId && request.arguments.domainId !== 'game') {
 					reply({}, false, 'domain identity does not match');
 					return;
@@ -172,6 +205,8 @@ class DomainHost {
 	}
 
 	advertise: boolean | undefined = true;
+	readonly initializeCapabilities: Record<string, unknown> = {};
+	prepared: PreparedDebugTarget | undefined;
 	malformed = false;
 	finishOnDisconnect = false;
 	ignoreCommand: string | undefined;
@@ -180,6 +215,7 @@ class DomainHost {
 		veroscriptCanUseConditionalBreakpoints: false, veroscriptCanSetVariable: false, veroscriptCanTerminate: false
 	};
 	readonly requests: Message[] = [];
+	private readonly transcript: { direction: 'client-to-host' | 'host-to-client'; message: object }[] = [];
 	private readonly server = net.createServer();
 	private readonly sockets = new Set<net.Socket>();
 	private socket: net.Socket | undefined;
@@ -222,6 +258,228 @@ suite('VeroScript domain attachment', () => {
 		const canceled = new VeroDebugger(services, async options => { prompts.push(options!); return undefined; });
 		assert.equal(await canceled.attachToDomain(), undefined);
 		assert.equal(prompts.length, 1, 'domain command needs no file picker');
+	});
+
+	test('rejects unsupported host target settings before default launch or attach', async () => {
+		const services = new Services(output);
+		let runtimeLookups = 0;
+		services.runtime = async () => { ++runtimeLookups; throw new Error('Unexpected Runtime lookup'); };
+		const errors: unknown[] = [];
+		services.report = error => errors.push(error);
+		const provider = new VeroDebugger(services);
+		const program = path.join(process.env.VEROSCRIPT_TEST_SESSION!, 'workspace A/hello world 中文.vs');
+		const base = { name: 'guarded', type: 'veroscript' };
+		for (const [settings, field] of [
+			[{ request: 'launch', program, launchMode: 'unsupported' }, 'launchMode'],
+			[{ request: 'attach', program, port: 4711, programId: 'game' }, 'programId'],
+			[{ request: 'attach', attachMode: 'domain', port: 4711, ownerId: 'host' }, 'ownerId']
+		] as const) {
+			const config = { ...base, ...settings };
+			const reason = new RegExp('Unsupported host debug setting: ' + field);
+			assert.equal(await provider.resolveDebugConfiguration(undefined, config), undefined);
+			assert.match(String(errors.at(-1)), reason);
+			assert.equal(await provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, config), undefined);
+			assert.match(String(errors.at(-1)), reason);
+			await assert.rejects(provider.createDebugAdapterDescriptor({ configuration: config } as unknown as vscode.DebugSession), reason);
+		}
+		assert.equal(runtimeLookups, 0);
+	});
+
+	test('validates prepared program settings before using a file, Runtime or adapter', async () => {
+		const services = new Services(output);
+		let runtimeLookups = 0;
+		services.runtime = async () => { ++runtimeLookups; throw new Error('Unexpected Runtime lookup'); };
+		const errors: unknown[] = [];
+		services.report = error => errors.push(error);
+		const provider = new VeroDebugger(services);
+		for (const fixture of preparedCases) {
+			const config = { type: 'veroscript', name: 'Prepared', request: fixture.request, ...fixture.mode, port: 4711, ...preparedIds };
+			const unresolved = { ...config, ownerId: '${input:owner}', programId: '${input:program}', host: '${input:host}' };
+			assert.deepEqual(await provider.resolveDebugConfiguration(undefined, unresolved), unresolved);
+			assert.deepEqual(await provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, config), { ...config, host: '127.0.0.1' });
+			for (const key of ['program', 'cwd', 'env', 'args', 'stopOnEntry', 'defines', 'source', 'entry', 'importPaths', 'debugServer']) {
+				const invalid = { ...config, [key]: '' };
+				assert.equal(await provider.resolveDebugConfiguration(undefined, invalid), undefined, key);
+				assert.match(String(errors.at(-1)), new RegExp(key));
+				await assert.rejects(provider.createDebugAdapterDescriptor({ configuration: invalid } as unknown as vscode.DebugSession));
+			}
+			for (const patch of [{ ownerId: undefined }, { programId: undefined }, { ownerId: '' }, { programId: 42 },
+				{ programId: '\0' }, { domainId: 'domain' }, { noDebug: true }, { port: -1 }]) {
+				assert.equal(await provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, { ...config, ...patch }), undefined);
+			}
+		}
+		assert.equal(runtimeLookups, 0);
+	});
+
+	test('validates prepared launch.json templates in the editor', async () => {
+		const file = path.join(process.env.VEROSCRIPT_TEST_SESSION!, 'launch schema/.vscode/launch.json');
+		const base = { type: 'veroscript', host: '127.0.0.1', port: 4711 };
+		const launch = { ...base, name: 'prepared launch', request: 'launch', launchMode: 'prepared', ...preparedIds };
+		const attach = { ...base, name: 'prepared attach', request: 'attach', attachMode: 'program', ...preparedIds };
+		const configurations = [
+			{ ...base, name: 'ordinary launch', request: 'launch', program: 'main.vs', host: undefined, port: undefined },
+			{ ...base, name: 'ordinary attach', request: 'attach', program: 'main.vs' },
+			{ ...base, name: 'live domain', request: 'attach', attachMode: 'domain' },
+			launch, attach,
+			{ ...launch, name: 'prepared launch with an override', program: 'main.vs' },
+			{ ...attach, name: 'prepared attach with an override', args: [] },
+			{ ...attach, name: 'prepared attach without an identity', ownerId: undefined },
+			{ ...attach, name: 'domain with prepared identity', attachMode: 'domain' },
+			{ ...launch, name: 'invalid port', port: -1 }
+		];
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, '{"version":"0.2.0","configurations":[\n'
+			+ configurations.map(config => JSON.stringify(config)).join(',\n') + '\n]}');
+		const document = await vscode.workspace.openTextDocument(file);
+		await vscode.window.showTextDocument(document);
+		try {
+			const diagnostics = () => vscode.languages.getDiagnostics(document.uri);
+			await until(() => diagnostics().some(item => item.range.start.line === configurations.length), 'launch.json diagnostics');
+			for (const [index, config] of configurations.entries()) {
+				assert.equal(diagnostics().some(item => item.range.start.line === index + 1), index >= 5, config.name);
+			}
+		}
+		finally
+		{
+			await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+		}
+	});
+
+	for (const fixture of preparedCases) {
+		test(`selects and configures the prepared ${fixture.request} in VS Code`, async () => {
+			const host = new DomainHost();
+			host.prepared = { request: fixture.request, ...preparedIds };
+			host.initializeCapabilities[fixture.capability] = true;
+			const port = await host.listen();
+			const name = `Prepared ${fixture.request} fixture`;
+			const events: string[] = [];
+			const listener = vscode.debug.onDidReceiveDebugSessionCustomEvent(event => {
+				if (event.session.name === name && event.event === 'veroscriptCoroutine') {
+					events.push(event.body.state);
+				}
+			});
+			try {
+				assert.ok(await vscode.debug.startDebugging(undefined, { name, type: 'veroscript', request: fixture.request,
+					...fixture.mode, port, ...preparedIds, internalConsoleOptions: 'neverOpen' }));
+				await until(() => host.requests.some(message => message.command === 'configurationDone'), 'prepared program configuration');
+				const operations = host.requests.filter(message => ['launch', 'attach'].includes(message.command ?? ''));
+				assert.equal(operations.length, 1);
+				assert.equal(operations[0]!.command, fixture.request);
+				assert.deepEqual(operations[0]!.arguments, { ...fixture.mode, ...preparedIds });
+				assert.ok(host.requests.indexOf(operations[0]!) < host.requests.findIndex(message => message.command === 'configurationDone'));
+				const session = vscode.debug.activeDebugSession!;
+				assert.equal(session.name, name);
+				assert.equal(session.configuration._veroscriptRuntimeRoot, undefined);
+				assert.equal(session.configuration.program, undefined);
+				host.coroutine('yielded');
+				host.coroutine('resumed');
+				host.coroutine('completed');
+				await until(() => events.length === 3, 'coroutine events');
+				assert.deepEqual(events, ['yielded', 'resumed', 'completed']);
+				assert.equal(vscode.debug.activeDebugSession?.id, session.id);
+				await assert.rejects(Promise.resolve(session.customRequest('terminate')));
+				await vscode.debug.stopDebugging(session);
+				await until(() => host.requests.some(message => message.command === 'disconnect'), 'prepared disconnect');
+				assert.equal(host.requests.find(message => message.command === 'disconnect')!.arguments!.terminateDebuggee, false);
+				assert.ok(!host.requests.some(message => message.command === 'terminate'));
+				await host.record(`editor-${fixture.request}`);
+			}
+			finally
+			{
+				listener.dispose();
+				await host.close();
+				const session = vscode.debug.activeDebugSession;
+				if (session?.name === name) {
+					await vscode.debug.stopDebugging(session);
+				}
+			}
+		});
+
+		test(`rejects missing, false and different capabilities for prepared ${fixture.request}`, async () => {
+			for (const kind of ['missing', 'false', 'wrong-mode', 'non-boolean']) {
+				const host = new DomainHost();
+				if (kind === 'wrong-mode') {
+					const other = preparedCases.find(candidate => candidate.request !== fixture.request)!;
+					host.initializeCapabilities[other.capability] = true;
+				}
+				else if (kind !== 'missing')
+				{
+					host.initializeCapabilities[fixture.capability] = kind === 'false' ? false : 'true';
+				}
+				const port = await host.listen();
+				const adapter = new DomainDebugAdapter('127.0.0.1', port, output, { request: fixture.request, ...preparedIds });
+				const messages: Message[] = [];
+				const listener = adapter.onDidSendMessage(message => messages.push(message as Message));
+				try {
+					adapter.handleMessage({ seq: 1, type: 'request', command: 'initialize' });
+					await until(() => messages.some(message => message.event === 'terminated'), 'capability rejection');
+					const response = messages.find(message => message.command === 'initialize');
+					assert.equal(response?.success, false);
+					assert.match(response?.message ?? '', new RegExp(fixture.capability));
+					adapter.handleMessage({ seq: 2, type: 'request', command: fixture.request });
+					assert.equal(messages.find(message => message.request_seq === 2)?.success, false);
+					assert.deepEqual(host.requests.map(message => message.command), ['initialize']);
+					await host.record(`${kind}-${fixture.request}`);
+				}
+				finally
+				{
+					listener.dispose();
+					adapter.dispose();
+					await host.close();
+				}
+			}
+		});
+	}
+
+	test('forwards a host identity rejection and cancels pending prepared selection without terminating the host', async () => {
+		for (const cancel of [false, true]) {
+			const host = new DomainHost();
+			host.prepared = { request: 'launch', ...preparedIds };
+			host.initializeCapabilities.veroscriptSupportsPreparedLaunch = true;
+			host.ignoreCommand = cancel ? 'launch' : undefined;
+			const port = await host.listen();
+			const adapter = new DomainDebugAdapter('127.0.0.1', port, output,
+				{ request: 'launch', ...preparedIds, ownerId: 'wrong-owner' });
+			const messages: Message[] = [];
+			const listener = adapter.onDidSendMessage(message => messages.push(message as Message));
+			try {
+				adapter.handleMessage({ seq: 1, type: 'request', command: 'initialize' });
+				await until(() => messages.some(message => message.command === 'initialize'), 'initialize prepared host');
+				adapter.handleMessage({ seq: 2, type: 'request', command: 'attach', arguments: { program: 'ordinary.vs' } });
+				assert.equal(messages.find(message => message.request_seq === 2)?.success, false);
+				adapter.handleMessage({ seq: 3, type: 'request', command: 'launch', arguments: { program: 'ordinary.vs', args: [], ...preparedIds } });
+				await until(() => host.requests.some(message => message.command === 'launch'), 'prepared selection');
+				assert.deepEqual(host.requests.find(message => message.command === 'launch')!.arguments,
+					{ launchMode: 'prepared', ...preparedIds, ownerId: 'wrong-owner' });
+				if (cancel) {
+					adapter.handleMessage({ seq: 4, type: 'request', command: 'configurationDone' });
+					assert.equal(messages.find(message => message.request_seq === 4)?.success, false);
+					adapter.handleMessage({ seq: 5, type: 'request', command: 'disconnect', arguments: { terminateDebuggee: true } });
+					adapter.handleMessage({ seq: 6, type: 'request', command: 'launch' });
+					assert.equal(messages.find(message => message.request_seq === 6)?.success, false);
+				}
+				await until(() => messages.some(message => message.event === 'terminated'), 'prepared connection closed');
+				assert.equal(messages.filter(message => message.request_seq === 3).length, 1);
+				const response = messages.find(message => message.request_seq === 3);
+				assert.equal(response?.success, false);
+				if (cancel) {
+					assert.equal(host.requests.find(message => message.command === 'disconnect')!.arguments!.terminateDebuggee, false);
+				}
+				else
+				{
+					assert.equal(response?.message, 'prepared host or program identity does not match');
+				}
+				assert.ok(!messages.some(message => message.event === 'initialized'));
+				assert.ok(!host.requests.some(message => ['attach', 'configurationDone', 'terminate'].includes(message.command ?? '')));
+				await host.record(cancel ? 'cancel-prepared-selection' : 'identity-rejected');
+			}
+			finally
+			{
+				listener.dispose();
+				adapter.dispose();
+				await host.close();
+			}
+		}
 	});
 
 	test('uses a persistent domain, reports host capabilities and disconnects without termination', async () => {

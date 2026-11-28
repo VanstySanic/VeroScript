@@ -234,6 +234,7 @@ namespace VeroScript::Gui
 	bool ConfigureGuiSourceImports(FEngineConfig& Config, const FGuiCompilationConfiguration& Compilation,
 	    std::string& Error)
 	{
+		if (Compilation.ImportPolicy != EGuiScriptImportPolicy::Full) return true;
 		if ((!Config.Defines.empty() || !Config.PredefinedMacros.empty()) &&
 		    (std::any_of(Config.ImplicitImportPaths.begin(), Config.ImplicitImportPaths.end(),
 		         [](const auto Path)

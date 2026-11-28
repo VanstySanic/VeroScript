@@ -94,6 +94,10 @@ namespace VeroScript
 		{
 			Required |= VmCleanupCapability;
 		}
+		if (Coroutine)
+		{
+			Required |= VmCoroutineCapability;
+		}
 		if ((Factory->GetDescription().Capabilities & Required) != Required)
 		{
 			ReportErrorId("diag.vm_backend_capabilities", {}, {Factory->GetDescription().Id});
@@ -236,7 +240,10 @@ namespace VeroScript
 				ReportErrorId("diag.vm_backend_failed", {}, {"selected VM did not enter the prepared call"});
 				return false;
 			}
-			const bool BadResult = (Result != EVmExecutionResult::Returned && Result != EVmExecutionResult::ControlTransfer && Result != EVmExecutionResult::Failed) || !Invocation.bEntered || StopFrameDepth != Boundary || Invocation.FrameBoundary != Boundary || (!bExitRequested && Frames.size() < Boundary) || ActiveModule != Program || ProgramGeneration != Generation || (Result == EVmExecutionResult::Returned && ((bHasError && !InitialError) || (bHasPendingScriptException && !InitialPendingException) || (!bExitRequested && Frames.size() > StopFrameDepth))) || (Result == EVmExecutionResult::ControlTransfer && !bHasError && !bHasPendingScriptException && !bExitRequested) || (Result == EVmExecutionResult::Failed && !bHasError && !bHasPendingScriptException && !bExitRequested);
+			const bool Suspended = Result == EVmExecutionResult::Suspended;
+			const bool BadSuspension = Suspended != bCoroutineSuspended ||
+			    (Suspended && (!Coroutine || Frames.size() <= Boundary || bHasError || bHasPendingScriptException || bExitRequested));
+			const bool BadResult = BadSuspension || (Result != EVmExecutionResult::Returned && Result != EVmExecutionResult::ControlTransfer && Result != EVmExecutionResult::Failed && !Suspended) || !Invocation.bEntered || StopFrameDepth != Boundary || Invocation.FrameBoundary != Boundary || (!bExitRequested && Frames.size() < Boundary) || ActiveModule != Program || ProgramGeneration != Generation || (Result == EVmExecutionResult::Returned && ((bHasError && !InitialError) || (bHasPendingScriptException && !InitialPendingException) || (!bExitRequested && Frames.size() > StopFrameDepth))) || (Result == EVmExecutionResult::ControlTransfer && !bHasError && !bHasPendingScriptException && !bExitRequested) || (Result == EVmExecutionResult::Failed && !bHasError && !bHasPendingScriptException && !bExitRequested);
 			if (BadResult)
 			{
 				ReportErrorId("diag.vm_backend_contract", {}, {"inconsistent execution result (frames=" + std::to_string(Frames.size()) + ", boundary=" + std::to_string(Boundary) + ", stop=" + std::to_string(StopFrameDepth) + ", result=" + std::to_string(static_cast<int>(Result)) + ")"});
@@ -244,7 +251,7 @@ namespace VeroScript
 				bExecutionStateInvalid = true;
 				return false;
 			}
-			return Result == EVmExecutionResult::Returned;
+			return Result == EVmExecutionResult::Returned || Suspended;
 		}
 		catch (const FVmServiceException& Transfer)
 		{

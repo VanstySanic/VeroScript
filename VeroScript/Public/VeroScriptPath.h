@@ -24,6 +24,8 @@ namespace VeroScript::PathUtil
 
 	// Build the platform identity key used for module/import deduplication.
 	std::string IdentityKey(std::string Path);
+	// Normalize spelling and platform case without observing the filesystem or cwd.
+	std::string LexicalIdentityKey(std::string Path);
 
 	// Compare two UTF-8 paths using the platform module-identity rules.
 	bool Equal(const std::string& Left, const std::string& Right);

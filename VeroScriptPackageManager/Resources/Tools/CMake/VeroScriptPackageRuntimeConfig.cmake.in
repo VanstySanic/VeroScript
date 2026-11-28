@@ -3,7 +3,7 @@
 
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
-find_dependency(VeroScript 0.1.1 EXACT CONFIG)
+find_dependency(VeroScript @VS_VEROSCRIPT_NATIVE_VERSION@ EXACT CONFIG)
 include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptPackageRuntimeCoreBuild.cmake")
 if(NOT VeroScript_BUILD_ID STREQUAL VeroScriptPackageRuntime_CORE_BUILD_ID)
 	set(VeroScriptPackageRuntime_FOUND FALSE)

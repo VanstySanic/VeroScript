@@ -3,6 +3,12 @@
 
 #include "VeroScriptApplicationPackages.h"
 #include "VeroScriptPath.h"
+#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
+#include "VeroScriptBuild.h"
+#include "VeroScriptBytecodeVmAssembly.h"
+#include "VeroScriptVm.h"
+#include <sstream>
+#endif
 #include "json/json.hpp"
 #include <chrono>
 #include <filesystem>
@@ -30,6 +36,82 @@ namespace
 		File << Value.dump();
 		Require(bool(File), "cannot write package fixture");
 	}
+
+	#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
+	void BuildProviderApplication(const fs::path& Project,
+	    const std::shared_ptr<const Packages::FInstalledEnvironment>& Installed)
+	{
+		const auto Entry = Project / "main.vs";
+		{
+			std::ofstream Source(Entry, std::ios::binary);
+			Source << "import \"provider.vslib\"; int main(){return fixture_value();}";
+			Require(bool(Source), "write native provider application");
+		}
+		{
+			std::ofstream Source(Project / "provider.vs", std::ios::binary);
+			Source << "export int fixture_value(){return native_fixture_number();}";
+			Require(bool(Source), "write native provider library");
+		}
+		const J Library{{"kind", "library"}, {"entry", "provider.vs"}, {"packageName", "test.provider-library"},
+		    {"output", "provider.vslib"}};
+		const J Target{{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "test.provider-app"},
+		    {"output", "provider.vsapp"}, {"options", {{"version", "0.1.1"}}},
+		    {"modules", {{"provider.vslib", {{"target", "lib"}, {"output", "main"}}}}}};
+		Write(Project / "veroscript-build.json", {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"},
+		    {"platform", "host"}, {"defaultTargets", {"app"}}, {"targets", {{"lib", Library}, {"app", Target}}}});
+		Build::FBuildRequest Request;
+		Request.ProjectRoot = PathUtil::ToUtf8(Project);
+		Build::FServices Services;
+		Services.Application = CreateApplicationServices();
+		int ProviderLoads = 0;
+		ConfigurePackageApplicationServices(Services.Application, Installed, {},
+		    [&](auto Providers, auto, auto)
+		{
+			Require(Providers.size() == 1 && Providers.front().BackendId == "fixture", "loading this image did not publish the installed provider");
+			++ProviderLoads;
+		});
+		Packages::FCoreEnvironmentOptions Options;
+		Options.EntryRoot = Request.ProjectRoot;
+		Packages::FDiagnostic PackageError;
+		Require(Installed->BuildCoreEnvironment(Options, Services.Compile.ModuleEnvironment, PackageError), PackageError.Message);
+		Services.Identity = Installed->GetFingerprint();
+		Services.WriteModulePackage = [](const auto& Context, Build::FDiagnostic& Diagnostic)
+		{
+			auto Options = Context.Options;
+			Options.HostMetadata["test.provider"] = {3, 7};
+			std::vector<std::uint8_t> Image;
+			if (!BuildPackage(Context.Module, Options, Image, Diagnostic.Message)) return false;
+			std::ofstream File(PathUtil::FromUtf8(Context.OutputPath), std::ios::binary);
+			return bool(File.write(reinterpret_cast<const char*>(Image.data()), static_cast<std::streamsize>(Image.size())));
+		};
+		Services.Application.PreparePackage = [](const FPackageData& Package, std::string& Error)
+		{
+			if (Package.HostMetadata.count("test.provider")) return true;
+			Error = "host-written package metadata was not preserved";
+			return false;
+		};
+		std::shared_ptr<const Build::FBuildPlan> Plan;
+		Build::FDiagnostic BuildError;
+		const bool Planned = Build::FBuilder::Plan(Request, Services, Plan, BuildError);
+		Require(Planned && ProviderLoads == 0, "plan should not activate the provider: " + BuildError.Message);
+		Build::FBuildResult Result;
+		const bool Built = Build::FBuilder::Execute(*Plan, Result, BuildError);
+		Require(Built && ProviderLoads == 1, "build and validate host-written provider application: " + BuildError.Message);
+		FDiagnostic Error;
+		const auto App = FApplication::Open(Result.Targets.back().Artifacts.front().Path, Services.Application, Error);
+		Require(bool(App), "open published provider application: " + Error.Message);
+		FPreparedApplication Prepared;
+		const bool Loaded = App->Prepare(Prepared, Error);
+		Require(Loaded && ProviderLoads == 2, "prepare published provider application: " + Error.Message);
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		BytecodeVm::Configure(Vm);
+		std::string Failure;
+		Require(Vm.SetModuleEnvironment(Prepared.Environment, Failure) &&
+		    Vm.Execute(*Prepared.Package->Module, ERunMode::Script) && Vm.GetProcessExitCode() == 37,
+		    "host-written application did not execute its installed native binding: " + Failure);
+	}
+	#endif
 }
 
 int main(int Count, char** Args)
@@ -55,9 +137,20 @@ int main(int Count, char** Args)
 		Packages::FPackageManager Manager;
 		Packages::FResult Installed;
 		Packages::FDiagnostic Diagnostic;
+		auto Pack = Request;
+		Pack.Operation = Packages::EOperation::Pack;
+		Pack.Environment.Root = PathUtil::ToUtf8(Vendor);
+		Pack.OutputPath = PathUtil::ToUtf8(Work / "provider.vspkg");
+		Packages::FResult Packed;
+		const bool WrotePackage = Manager.Execute(Pack, Packed, Diagnostic);
+		Require(WrotePackage, "pack native provider fixture: " + Diagnostic.Message);
+		Request.Arguments = {Pack.OutputPath};
 		const auto Executed = Manager.Execute(Request, Installed, Diagnostic);
 		Require(Executed && Installed.Environment,
 		    "install native provider fixture: " + Diagnostic.Message);
+		#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
+		BuildProviderApplication(Project, Installed.Environment);
+		#endif
 		const auto Check = [&](bool Bundled, Packages::FCoreEnvironmentOptions Options,
 		                       const std::string& ServicesJson, const std::string& Expected)
 		{

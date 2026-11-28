@@ -28,7 +28,7 @@ namespace VeroScript
 
 	};
 
-	inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 1, 1};
+	inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 2, 1};
 	// Binary descriptors use the product version directly, encoded as
 	// major:8/minor:8/patch:16, without an additional version counter.
 	static_assert(VEROSCRIPT_VERSION.Major <= 0xff && VEROSCRIPT_VERSION.Minor <= 0xff,

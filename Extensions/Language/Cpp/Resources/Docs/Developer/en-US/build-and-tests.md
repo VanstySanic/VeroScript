@@ -88,6 +88,24 @@ The native gate checks retained local field aliases, zero-argument receiver life
 
 The gate also checks direct and nested field aliases, references in for initializers, member and captured receivers, generic fields and default struct field storage. Emission tests reject persistent indexed storage and temporary value receiver aliases. Recursive cleanup checks snapshot type names before lookups that may register generic specializations.
 
+## Build, install and test the shared C++ host
+
+<a id="shared-host-build"></a>
+
+The full desktop source build can opt in to `VeroScriptCppHost` on Windows, Linux or macOS. `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY` defaults to `OFF` and requires the `VeroScriptBytecodeVm` target. Build from the repository root and use a writable install prefix.
+
+```sh
+cmake -S . -B build/cpp-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVEROSCRIPT_BUILD_VM_BACKEND=ON -DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON
+cmake --build build/cpp-host --config Release --target VeroScriptCppHost
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptExecutionContract
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptCppHost
+ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$' --output-on-failure
+```
+
+`VeroScriptCppHostConfig.cmake` requires the exact SDK version of `VeroScriptExecutionContract`. The factory checks the native extension ABI plus the C++ host layout ID before it accesses the host. Keep host, provider and library components from one build. In a native build with `BUILD_TESTING` enabled, `VeroScriptCppHostInstalledTests` installs the two components into its test prefix and builds a separate host and headers-only provider. It checks ABI rejection, registration, script execution and provider lifetime after session release.
+
+The desktop packager stages the shared-host exports and the matching execution contract in the C++ `Runtime` component when the build enables the option. Native packaging verifies an independent consumer against that staged prefix. The cross assembler checks the target image and relocatable CMake imports, with target runtime verification recorded separately. Mobile C++ packages explicitly disable the shared host and omit its headers and binaries.
+
 <!-- docs-navigation -->
 
 ---

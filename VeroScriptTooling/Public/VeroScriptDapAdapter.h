@@ -50,6 +50,7 @@ namespace VeroScript::Tooling
 		using FEventHandler = std::function<void(const FDapEvent&)>;
 
 		VeroScriptDapAdapter();
+		explicit VeroScriptDapAdapter(FDapHostOptions Options);
 		~VeroScriptDapAdapter();
 
 		VeroScriptDapAdapter(const VeroScriptDapAdapter&) = delete;
@@ -69,6 +70,14 @@ namespace VeroScript::Tooling
 		/** Connect to a host-prepared domain without loading or executing a program. */
 		FDapLaunchResult AttachDomain(
 			IVeroScriptLiveDebugDomain& Domain, std::string_view ExpectedDomainId);
+		FDapLaunchResult AttachDomain(IVeroScriptLiveDebugDomain& Domain,
+			std::string_view ExpectedDomainId, std::string_view ExpectedOwnerId);
+		// Selects the already prepared host program and entry configuration.
+		// ConfigurationDone asks its bridge to activate the authorized operation.
+		FDapLaunchResult LaunchPrepared(IVeroScriptLiveDebugDomain& Domain,
+			std::string_view OwnerId, std::string_view ProgramId);
+		FDapLaunchResult AttachPreparedProgram(IVeroScriptLiveDebugDomain& Domain,
+			std::string_view OwnerId, std::string_view ProgramId);
 		bool IsDomainAttached() const;
 		FLiveDebugDomainInfo AttachedDomainInfo() const;
 
@@ -123,6 +132,10 @@ namespace VeroScript::Tooling
 		void Emit(FDapEvent Event) const;
 
 		void ReapplyBreakpoints();
+		FDapLaunchResult ConnectPreparedProgram(IVeroScriptLiveDebugDomain& Domain,
+			EDapHostMode RequestedMode, std::string_view OwnerId, std::string_view ProgramId);
+		FDapLaunchResult ConnectHostDomain(IVeroScriptLiveDebugDomain& Domain,
+			std::string_view ExpectedDomainId, std::string_view ExpectedOwnerId);
 
 		void ClearSessionState();
 

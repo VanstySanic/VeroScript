@@ -10,6 +10,15 @@
 
 namespace VeroScript
 {
+	bool VeroScriptCompiler::CanBorrowNativeStructBase(const std::string& SourceType, const std::string& BaseType) const
+	{
+		const auto* Base = ActiveBindings ? ActiveBindings->FindType(BaseType) : nullptr;
+		if (!Base || Base->Kind != EHostTypeKind::Struct || !Module) return false;
+		const auto Source = FindRegisteredTypeIndex(SourceType);
+		return Source < Module->Types.size() && Module->Types[Source].Kind == EScriptObjectKind::Struct &&
+		    Module->Types[Source].HostBaseTypeName == Base->Name;
+	}
+
 	const FNativeFunction* VeroScriptCompiler::FindNativeForCall(const std::string& Name,
 	    FExprArgumentView Arguments, std::uint16_t& OutIndex, const FSourceLocation& Location,
 	    const bool bReportErrors, const int ReceiverMode, const bool bReceiverIsConst) const
@@ -31,19 +40,16 @@ namespace VeroScript
 		{
 			LookupNames.push_back(Name);
 		}
-		for (std::size_t I = 0; I < ActiveNatives->size() && I <= 0xFFFF; ++I)
+		std::vector<std::size_t> MergedIndices;
+		for (const auto I : FindDeclarationCandidates(NativeFunctionNames, LookupNames, MergedIndices))
 		{
 			const auto& N = (*ActiveNatives)[I];
-			if (!std::any_of(LookupNames.begin(), LookupNames.end(), [&](const auto& Lookup)
-			{
-				return NativeNameMatchesLookup(N.Name, Lookup);
-			}) ||
-			    !CanAccessNativeBinding(N.Origin, !N.Name.empty() && N.Name.front() == '\x1f' ? N.HostTypeName : std::string{}))
+			if (!CanAccessNativeBinding(N.Origin, !N.Name.empty() && N.Name.front() == '\x1f' ? N.HostTypeName : std::string{}))
 			{
 				continue;
 			}
 			FoundName = true;
-			const bool Static = N.bHostStaticMethod || N.ParamTypes.empty() || N.ParamTypes[0] != ENativeType::HostObject;
+			const bool Static = !NativeHasImplicitHostReceiver(N);
 			if (ReceiverMode == 1 && !Static)
 			{
 				continue;
@@ -73,8 +79,20 @@ namespace VeroScript
 		// single signature. Overloaded names always go through typed selection.
 		if (Candidates.size() == 1)
 		{
-			OutIndex = Candidates.front().Index;
-			return &(*ActiveNatives)[OutIndex];
+			bool HasNullArgument = false;
+			for (const auto* Argument : Arguments)
+			{
+				if (Argument && Argument->Kind == EExprKind::NullptrLiteral)
+				{
+					HasNullArgument = true;
+					break;
+				}
+			}
+			if (!HasNullArgument)
+			{
+				OutIndex = Candidates.front().Index;
+				return &(*ActiveNatives)[OutIndex];
+			}
 		}
 		if (Candidates.empty())
 		{
@@ -122,10 +140,17 @@ namespace VeroScript
 				{
 					if (Types[I].rfind("ref ", 0) == 0 || Types[I].rfind("const ref ", 0) == 0)
 					{
-						if (NativeParamFlagIsMutableRef(Flags) && CanonicalTypeNameForCoercion(std::string(Runtime::StripReferenceTypeName(Types[I]))) != CanonicalTypeNameForCoercion(Type))
+						const auto ArgumentType = CanonicalTypeNameForCoercion(std::string(Runtime::StripReferenceTypeName(Types[I])));
+						if (NativeParamFlagIsMutableRef(Flags) && ArgumentType != CanonicalTypeNameForCoercion(Type))
 						{
-							Viable = false;
-							break;
+							if (N.ParamTypes[P] != ENativeType::HostObject || Runtime::IsConstReferenceTypeName(Types[I]) ||
+							    !CanBorrowNativeStructBase(ArgumentType, CanonicalTypeNameForCoercion(Type)))
+							{
+								Viable = false;
+								break;
+							}
+							Type = ArgumentType;
+							ReferencePenalty = 1;
 						}
 						Type = ((Flags & NativeParamFlagConstRef) ? "const ref " : "ref ") + Type;
 					}
@@ -137,7 +162,12 @@ namespace VeroScript
 					}
 				}
 				int Contribution = 0;
-				if (Types[I].empty() || !Numerics::ValidateArgumentType(N, P, CanonicalTypeNameForCoercion(Types[I])) || !TryScoreArgParamTypes(Types[I], Type, Contribution))
+				const bool NullHostArgument = Types[I] == "nullptr" && N.ParamTypes[P] == ENativeType::HostObject;
+				const bool Matches = NullHostArgument
+				    ? !NativeParamFlagIsMutableRef(Flags) && NativeHostParameterAllowsNull(ActiveBindings, N, P, Type)
+				    : !Types[I].empty() && Numerics::ValidateArgumentType(N, P, CanonicalTypeNameForCoercion(Types[I])) &&
+				        TryScoreArgParamTypes(Types[I], Type, Contribution);
+				if (!Matches)
 				{
 					Viable = false;
 					break;

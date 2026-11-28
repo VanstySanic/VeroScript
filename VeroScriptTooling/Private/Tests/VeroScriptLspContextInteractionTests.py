@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from VeroScriptLspResponsivenessTest import Client
-from VeroScriptLspInteractionTests import marked_source, items, item_with_label, physical_lsp_position, apply_edit
+from VeroScriptLspInteractionTests import marked_source, items, item_with_label, physical_lsp_position, apply_edit, utf16_offset
 
 
 def check_namespace_lookup(client, folder, records):
@@ -412,6 +412,111 @@ def check_trailing_namespace_recovery(client, folder, records):
 					client.send("textDocument/didClose", {"textDocument": {"uri": uri}})
 
 
+def check_coroutines(client, folder, records, legend):
+	def open_doc(name, source):
+		uri = (folder / (name + ".vs")).as_uri()
+		client.send("textDocument/didOpen", {"textDocument": {
+			"uri": uri, "languageId": "veroscript", "version": 1, "text": source}})
+		return uri
+
+	def ask(name, source, uri, method, position=None, **extra):
+		params = {"textDocument": {"uri": uri}, **extra}
+		if position is not None:
+			params["position"] = position
+		response, _ = client.wait(client.request(method, params))
+		records.append({"name": name, "document": source, "position": position,
+			"method": method, "request": params, "response": response})
+		return response
+
+	def semantic_tokens(name, source, uri):
+		response = ask(name, source, uri, "textDocument/semanticTokens/full")
+		data = response["result"]["data"]
+		line = column = 0
+		tokens = {}
+		for offset in range(0, len(data), 5):
+			delta_line, delta_column, length, kind, _ = data[offset:offset + 5]
+			line += delta_line
+			column = delta_column if delta_line else column + delta_column
+			tokens[line, column] = (length, legend[kind])
+		return tokens
+
+	for name, marked, label, keyword in (
+		("await_expression", "void use(){auto value=aw|;}", "await", True),
+		("yield_statement", "void use(){yi|;}", "yield", True),
+		("yield_not_expression", "void use(){auto value=yi|;}", "yield", False),
+		("await_not_name", "void use(){int aw|;}", "await", False),
+		("await_shadowed_completion", "int await(int n){return n;}void use(){print(aw|(1));}", "await", False),
+	):
+		source, position = marked_source(marked)
+		uri = open_doc(name, source)
+		try:
+			response = ask(name, source, uri, "textDocument/completion", position)
+			assert "error" not in response, response
+			matches = [entry for entry in items(response) if entry["label"] == label]
+			assert any(entry["kind"] == 14 for entry in matches) == keyword, (name, matches)
+			if keyword or name == "await_shadowed_completion":
+				assert len(matches) == 1, (name, matches)
+				edit = matches[0]["textEdit"]
+				assert edit["newText"] == label, edit
+				offset = utf16_offset(source, position)
+				assert apply_edit(source, edit) == source[:offset - 2] + label + source[offset:], edit
+		finally:
+			client.send("textDocument/didClose", {"textDocument": {"uri": uri}})
+
+	source = ('import "concurrent.vs";\n'
+		'task<T> passTask<T>(task<T> pending){return pending;}\n'
+		'int await(int value){return value;}\n'
+		'class Ordinary{public:int yield; int await(){return yield;}};\n'
+		'void suspend(task<channel<channel<int>>> pending){\n'
+		'  auto result=await passTask<channel<channel<int>>>(pending);\n'
+		'  yield false;\n  yield;\n  print(await(1));\n  print(result);\n}\n'
+		'void normal(Ordinary object){int yield=2;yield;object.await();print(object.yield);}\n'
+		'void main(){}\n')
+	uri = open_doc("coroutine_symbols", source)
+	try:
+		position = lambda leaf, offset=0: physical_lsp_position(source, source.index(leaf) + offset)
+		response = ask("await_nested_generic_result", source, uri, "textDocument/hover", position("result);"))
+		assert "channel<channel<int>>" in response["result"]["contents"]["value"], response
+		tokens = semantic_tokens("coroutine_keyword_semantic_tokens", source, uri)
+		for text, offset, length in (("await passTask", 0, 5), ("yield false", 0, 5), ("\n  yield;", 3, 5)):
+			pos = position(text, offset)
+			assert tokens[pos["line"], pos["character"]] == (length, "keyword"), (text, tokens)
+			response = ask("coroutine_not_renameable_" + text.strip(), source, uri, "textDocument/prepareRename", pos)
+			assert response.get("error", {}).get("code") == -32602, response
+		for text, offset in (("await(int", 0), ("await(1)", 0), ("object.await", 7),
+			("yield=2;yield", 0), ("yield=2;yield", 8), ("object.yield", 7)):
+			pos = position(text, offset)
+			assert tokens[pos["line"], pos["character"]][1] != "keyword", (text, tokens)
+		for text, new_name, expected in (
+			("await(int", "ordinaryAwait", source.replace("int await(int", "int ordinaryAwait(int").replace("print(await(1))", "print(ordinaryAwait(1))")),
+			("yield=2;yield", "ordinaryYield", source.replace("int yield=2;yield;", "int ordinaryYield=2;ordinaryYield;")),
+		):
+			response = ask("rename_ordinary_" + new_name, source, uri, "textDocument/rename", position(text), newName=new_name)
+			edits = response["result"]["changes"][uri]
+			assert len(edits) == 2, response
+			applied = source
+			for edit in sorted(edits, key=lambda edit: utf16_offset(source, edit["range"]["start"]), reverse=True):
+				applied = apply_edit(applied, edit)
+			assert applied == expected, (response, applied)
+	finally:
+		client.send("textDocument/didClose", {"textDocument": {"uri": uri}})
+
+	for name, source, keyword in (
+		("ordinary_enum_yield", "enum State{yield=4};\nvoid use(){yield;}\nvoid main(){}", False),
+		("unrelated_enum_yield", "namespace Other{enum State{yield=4};}\nvoid use(){yield;}\nvoid main(){}", True),
+		("ordinary_template_value_yield", "template<int yield> void use(){yield;}\nvoid main(){use<3>();}", False),
+		("ordinary_template_reference_yield", "int yield<T>(){return 1;}\nvoid use(){yield<int>;}\nvoid main(){}", False),
+	):
+		uri = open_doc(name, source)
+		try:
+			pos = physical_lsp_position(source, source.rindex("yield"))
+			tokens = semantic_tokens(name, source, uri)
+			key = pos["line"], pos["character"]
+			assert key in tokens and (tokens[key][1] == "keyword") == keyword, (name, tokens)
+		finally:
+			client.send("textDocument/didClose", {"textDocument": {"uri": uri}})
+
+
 def main():
 	executable, destination = map(Path, sys.argv[1:3])
 	records = []
@@ -438,6 +543,7 @@ def main():
 			check_host_generic_chains(client, folder, records)
 			check_preprocessed_completion(client, folder, records)
 			check_trailing_namespace_recovery(client, folder, records)
+			check_coroutines(client, folder, records, initialize["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"])
 
 			def open_document(name, source):
 				uri = (folder / (name + ".vs")).as_uri()

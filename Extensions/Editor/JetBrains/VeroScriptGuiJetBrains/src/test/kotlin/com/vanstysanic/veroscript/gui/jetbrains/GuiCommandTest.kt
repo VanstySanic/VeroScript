@@ -133,19 +133,38 @@ class GuiCommandTest {
 		val options = options().apply {
 			task = "compile"
 			output = "dist/app.vsapp"
-			applicationName = "Demo 中文"
+			applicationName = "Demo.Gui_1"
 			assets = "[\"image one.png\",\"font.ttf\"]"
 		}
 		temporary.newFile("image one.png")
 		temporary.newFile("font.ttf")
 		val args = resolve(options).arguments()
 		assertEquals(2, args.count { it == "--asset" })
-		assertEquals("Demo 中文", args[args.indexOf("--name") + 1])
+		assertEquals("Demo.Gui_1", args[args.indexOf("--name") + 1])
 		assertFalse("--" in args)
 		val asset = temporary.newFile("asset.vsapp")
 		options.output = asset.path
 		options.assets = "[\"asset.vsapp\"]"
 		assertThrows(IllegalArgumentException::class.java) { resolve(options) }
+	}
+
+	@Test fun bakeRejectsInvalidNativePackageNamesBeforeStartingTheCli() {
+		val options = options().apply {
+			task = "compile"
+			output = "app.vsapp"
+		}
+		for (blank in listOf("", " \t")) {
+			options.applicationName = blank
+			assertFalse("--name" in resolve(options).arguments())
+		}
+		for (invalid in listOf("Rider GUI smoke", "Demo 中文", "1Demo", "_Demo", " Demo", "Demo ", "Demo\u0000", "a".repeat(256))) {
+			options.applicationName = invalid
+			assertThrows(IllegalArgumentException::class.java) { resolve(options) }
+		}
+		val valid = "V" + "A".repeat(251) + "._9"
+		options.applicationName = valid
+		val args = resolve(options).arguments()
+		assertEquals(valid, args[args.indexOf("--name") + 1])
 	}
 
 	@Test fun nativeEntryAndFrameRestrictionsAreNotSilentlyIgnored() {

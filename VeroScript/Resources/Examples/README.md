@@ -3,6 +3,8 @@
 [`I18n/`](I18n) demonstrates an immutable resource provider and typed message
 resolution through independent application contexts using Core and the Bytecode VM SDK.
 
+<!-- locale-navigation -->
+
 > **User documentation:** [English](../Docs/User/en-US/examples.md) · [Français](../Docs/User/fr-FR/examples.md) · [日本語](../Docs/User/ja-JP/examples.md) · [한국어](../Docs/User/ko-KR/examples.md) · [简体中文](../Docs/User/zh-CN/examples.md) · [繁體中文](../Docs/User/zh-TW/examples.md)
 
 `EmbedMinimal/` consumes installed Core and Bytecode VM SDKs. SDK consumer projects are
@@ -27,9 +29,8 @@ The full-release Core SDK contains the language core and tooling; C++, C# and
 Python integrations and their AOT backends are separate products. The standalone
 `package-veroscript-sdk.ps1` follows the same split; legacy combined SDK layouts
 are not supported.
-Generated C# and Python applications do not link the
-VeroScript runtime; the targets are used only by native tools that perform
-generation.
+Standalone C# and Python source exports run without linking Core. The native
+source-generation tools use the corresponding SDKs.
 
 The packaging scripts configure these source projects against the staged SDK. Final product archives omit examples;
 obtain these source projects separately when building a consumer. Product implementation code does
@@ -80,10 +81,9 @@ imported SDK targets propagate the minimum language standard. The consumer also
 rejects concrete-backend and test-hook macros leaking into Core's public compile
 settings. Its CMake configuration first verifies that the installed Core package
 rejects a higher same-major minimum version, then requires the actual package version.
-`InteropMinimal` also compares
-that package semantic version with the leading semantic-version field reported by
-the loaded DLL, preventing a package from advertising a version its runtime does
-not implement.
+`InteropMinimal` requests the installed SDK using `VEROSCRIPT_SDK_PACKAGE_VERSION`.
+It compares the leading version reported by the loaded runtime with the separately
+configured `VEROSCRIPT_NATIVE_VERSION` and checks the public C ABI.
 
 The packaging checks also run a standard-library example through the packaged CLI
 with repository and environment search paths disabled. This covers automatic

@@ -615,12 +615,13 @@ namespace VeroScript::Gui
 		{
 			return true;
 		}
-		if ((BeforeUpdate && !BeforeUpdate(Error)) || !Context->Update(Elapsed(), Error))
+		if ((BeforeUpdate && !BeforeUpdate(Error)) ||
+		    ((!Context->IsOpen() || Context->NeedsUpdate()) && !Context->Update(Elapsed(), Error)))
 		{
 			return false;
 		}
 		bool bPresented = false;
-		return !Options.bRendering || Context->Render(bPresented, Error);
+		return !Options.bRendering || !Context->NeedsFrame() || Context->Render(bPresented, Error);
 	}
 
 	bool FApplication::CloseOwned(std::string &Error)

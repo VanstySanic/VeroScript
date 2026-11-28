@@ -226,12 +226,13 @@
 				{
 					VisitBucket((*MapHandle)->EnumEntries, *EnumKey);
 				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*MapHandle)->KeyTypeName))
+				{
+					VisitBucket((*MapHandle)->ObjectEntries.emplace(), *ObjectKey);
+				}
 				else if (const auto* HostKey = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					HostKey && *HostKey
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*MapHandle)->KeyTypeName,
-							SourceLocation))
+					HostKey && HostKeyMatchesType(*HostKey, (*MapHandle)->KeyTypeName))
 				{
 					VisitBucket((*MapHandle)->HostEntries, *HostKey);
 				}
@@ -309,7 +310,9 @@
 					}
 					return true;
 				};
-				const bool bAppended = VmDetail::IsSigned32KeyStorageType(
+				const bool bAppended = (*MapHandle)->ObjectEntries
+					? AppendEntries(*(*MapHandle)->ObjectEntries)
+					: VmDetail::IsSigned32KeyStorageType(
 					(*MapHandle)->KeyTypeName)
 					? AppendEntries((*MapHandle)->IntEntries)
 					: (*MapHandle)->KeyTypeName == "unsigned int"
@@ -420,12 +423,13 @@
 				{
 					bAdded = AddValue((*MapHandle)->EnumEntries, *EnumKey);
 				}
+				else if (const auto* ObjectKey = std::get_if<FObjectHandle>(&Arguments[0]);
+				    ObjectKey && ScriptKeyMatchesType(*ObjectKey, (*MapHandle)->KeyTypeName))
+				{
+					bAdded = AddValue((*MapHandle)->ObjectEntries.emplace(), *ObjectKey);
+				}
 				else if (const auto* HostKey = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					HostKey && *HostKey
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*MapHandle)->KeyTypeName,
-							SourceLocation))
+					HostKey && HostKeyMatchesType(*HostKey, (*MapHandle)->KeyTypeName))
 				{
 					bAdded = AddValue((*MapHandle)->HostEntries, *HostKey);
 				}
@@ -522,12 +526,14 @@
 						!= (*MapHandle)->EnumEntries.end());
 					return true;
 				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
+				{
+					Push((*MapHandle)->ObjectEntries.emplace().count(*Key) != 0);
+					return true;
+				}
 				if (const auto* Key = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Key && *Key
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*MapHandle)->KeyTypeName,
-							SourceLocation))
+					Key && HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 				{
 					Push((*MapHandle)->HostEntries.find(*Key) != (*MapHandle)->HostEntries.end());
 					return true;
@@ -699,12 +705,21 @@
 					Push(true);
 					return true;
 				}
+				if (const auto* Key = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
+				{
+					auto Removed = (*MapHandle)->ObjectEntries.emplace().extract(*Key);
+					if (!Removed)
+					{
+						Push(false);
+						return true;
+					}
+					if (!ReleaseValue(Removed.mapped(), SourceLocation)) return false;
+					Push(true);
+					return true;
+				}
 				if (const auto* Key = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Key && *Key
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*MapHandle)->KeyTypeName,
-							SourceLocation))
+					Key && HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 				{
 					auto It = (*MapHandle)->HostEntries.find(*Key);
 					if (It == (*MapHandle)->HostEntries.end())
@@ -820,6 +835,14 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*MapHandle)->ObjectEntries)
+				{
+					ReserveDynamicArrayStorage(*KeysArray, (*MapHandle)->ObjectEntries->size());
+					for (const auto& Entry : *(*MapHandle)->ObjectEntries)
+					{
+						if (!AppendDynamicArrayValue(*KeysArray, FValue{Entry.first}, SourceLocation)) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*MapHandle)->KeyTypeName))
@@ -941,6 +964,14 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*MapHandle)->ObjectEntries)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*MapHandle)->ObjectEntries->size());
+					for (const auto& Entry : *(*MapHandle)->ObjectEntries)
+					{
+						if (!AppendDynamicArrayValue(*ValuesArray, Entry.second, SourceLocation)) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*MapHandle)->KeyTypeName))
@@ -1128,6 +1159,15 @@
 						{
 							return false;
 						}
+					}
+				}
+				else if ((*MapHandle)->ObjectEntries)
+				{
+					EntriesArray->Elements.reserve((*MapHandle)->ObjectEntries->size());
+					for (const auto& Entry : *(*MapHandle)->ObjectEntries)
+					{
+						FValue Cloned;
+						if (!CloneValueOrReport(Entry.second, Cloned, SourceLocation) || !PushEntry(Entry.first, std::move(Cloned))) return false;
 					}
 				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*MapHandle)->KeyTypeName))

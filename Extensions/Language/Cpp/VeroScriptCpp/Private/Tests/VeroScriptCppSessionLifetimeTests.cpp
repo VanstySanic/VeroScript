@@ -897,14 +897,21 @@ static bool TestDeepObjectReferences()
 		return false;
 	}
 	const auto Source = std::string("class DeepReferenceNode { public: int number=0; DeepReferenceNode next=nullptr; ") + "~DeepReferenceNode(){count_reference_destruction();} } DeepReferenceNode root=nullptr; " + "void main(){for(int i=0;i<" + std::to_string(Depth) + ";i++){DeepReferenceNode node=DeepReferenceNode();node.number=i;node.next=root;root=node;}}";
-	if (!Session.LoadSource(Source, "deep-object-references.vs").bSuccess || !Session.Run().bSuccess)
+	if (!Session.LoadSource(Source + "int read_head(DeepReferenceNode node){return node.number;}",
+	        "deep-object-references.vs").bSuccess || !Session.Run().bSuccess)
 	{
 		std::cerr << "deep reference graph construction failed\n"
 		          << Errors.str();
 		return false;
 	}
-	FValue Root;
+	FValue Root, Head;
 	if (!Session.GetGlobal("root", Root).bSuccess || !std::holds_alternative<FObjectHandle>(Root)) return false;
+	if (!Session.CallFunction("read_head", {Root}, &Head).bSuccess ||
+	    !std::holds_alternative<std::int32_t>(Head) || std::get<std::int32_t>(Head) != Depth - 1)
+	{
+		std::cerr << "deep reference graph cannot be passed back to its owning session\n" << Errors.str();
+		return false;
+	}
 	int ExpectedNumber = Depth - 2;
 	bool InOrder = true;
 	std::string Error;
@@ -930,6 +937,59 @@ static bool TestDeepObjectReferences()
 		return false;
 	}
 	return true;
+}
+
+static bool TestReplacedObjectLayout()
+{
+	using namespace VeroScript;
+	std::ostringstream Output, Errors;
+	FStreamEngineHost Host(Output, Errors);
+	VeroScriptSession Session(Host);
+	Test::Configure(Session);
+	Session.SetHotReloadEnabled(true);
+	FObjectHandle Previous, Current, Holder;
+	FValue Value, PreviousItems, CurrentItems;
+	const char* MakeItems = "array<Data> make_items(){array<Data> values=array<Data>();"
+	                        "values.push(Data());return values;}";
+	if (!Session.LoadSource(std::string("struct Data{int first=9;int second=7;int read(){return first;}};") + MakeItems,
+	        "layout.vs").bSuccess ||
+	    !Session.CreateObjectStorage("Data", Previous).bSuccess ||
+	    !Session.GetField(Previous, "first", Value).bSuccess || std::get<std::int32_t>(Value) != 9 ||
+	    !Session.CallFunction("make_items", {}, &PreviousItems).bSuccess ||
+	    !Session.LoadSource(std::string("struct Data{int second=70;int first=90;int read(){return first;}};") +
+	            MakeItems +
+	            "class Container{public:Data item=Data();};"
+	            "Data stored=Data();array<Data> stored_items=make_items();"
+	            "int read_stored(){return stored.first;}int read_stored_items(){return stored_items[0].first;}"
+	            "int read_items(const ref array<Data> items){return items[0].first;}"
+	            "int by_value(Data x){return x.first;}int by_ref(const ref Data x){return x.first;}void main(){}",
+	        "layout.vs").bSuccess ||
+	    !Session.CreateObjectStorage("Container", Holder).bSuccess ||
+	    !Session.Run(ERunMode::Eval).bSuccess)
+	{
+		return false;
+	}
+	return !Session.GetField(Previous, "first", Value).bSuccess &&
+	    !Session.SetField(Previous, "first", std::int32_t{25}).bSuccess &&
+	    !Session.SetField(Holder, "item", Previous).bSuccess &&
+	    !Session.SetGlobal("stored", Previous).bSuccess &&
+	    !Session.SetGlobal("stored_items", PreviousItems).bSuccess &&
+	    !Session.CallFunction("read_items", {PreviousItems}, &Value).bSuccess &&
+	    Session.CallFunction("read_stored", {}, &Value).bSuccess && std::get<std::int32_t>(Value) == 90 &&
+	    Session.CallFunction("read_stored_items", {}, &Value).bSuccess && std::get<std::int32_t>(Value) == 90 &&
+	    Session.CallFunction("make_items", {}, &CurrentItems).bSuccess &&
+	    Session.CallFunction("read_items", {CurrentItems}, &Value).bSuccess && std::get<std::int32_t>(Value) == 90 &&
+	    !Session.CallMethod(Previous, "read", {}, &Value).bSuccess &&
+	    !Session.CallFunction("by_value", {Previous}, &Value).bSuccess &&
+	    !Session.CallFunction("by_ref", {Previous}, &Value).bSuccess &&
+	    std::get<std::int32_t>(Previous->Fields[0]) == 9 &&
+	    std::get<std::int32_t>(Previous->Fields[1]) == 7 &&
+	    Session.CreateObjectStorage("Data", Current).bSuccess &&
+	    Session.GetField(Current, "first", Value).bSuccess && std::get<std::int32_t>(Value) == 90 &&
+	    Session.SetField(Current, "first", std::int32_t{91}).bSuccess &&
+	    Session.CallMethod(Current, "read", {}, &Value).bSuccess && std::get<std::int32_t>(Value) == 91 &&
+	    Session.CallFunction("by_value", {Current}, &Value).bSuccess && std::get<std::int32_t>(Value) == 91 &&
+	    Session.CallFunction("by_ref", {Current}, &Value).bSuccess && std::get<std::int32_t>(Value) == 91;
 }
 
 static bool TestIndexedObjectField()
@@ -1373,6 +1433,7 @@ int main(const int ArgumentCount, char** Arguments)
 		return Passed;
 	};
 	if (!Check("Entry configuration and native binding cache", TestEntryConfigurationAndNativeBindings())) return 1;
+	if (!Check("Object layout after full replacement", TestReplacedObjectLayout())) return 1;
 	if (!Check("Aliased session outputs", TestAliasedSessionOutputs()) || !Check("Retained callable ownership", TestRetainedCallableOwnership()) || !Check("Retained callable reload", TestRetainedCallableReload()) || !Check("Pending reload callable cleanup", TestPendingReloadCallableCleanup()) || !Check("Failed initialization exports", TestFailedInitializationExports()) || !Check("Rollback journal values", TestFailedInitializationPreservesJournalValues()) || !Check("Cleanup weak references", TestCleanupPreservesWeakReferences()) || !Check("Reload retirement context", TestReloadRetirementUsesCurrentContext()) || !Check("Class defaults value cleanup", TestClassDefaultsValueSafePoint()) || !Check("Failed commit module ownership", TestFailedCommitPreservesModuleOwnership()) || !Check("Variant object references", TestVariantObjectReferences()) || !Check("Deep object references", TestDeepObjectReferences()) || !Check("Reentrant map cleanup", TestReentrantMapCleanup()) || !Check("Local static value operations", TestLocalStaticValueOperations()) || !Check("Local static retired roots", TestLocalStaticRetiredRoots()) || !Check("Local static visibility", TestLocalStaticVisibility()) || !Check("Local static callable cleanup", TestLocalStaticCallableCleanup()) || !Check("Local static variant copy", TestLocalStaticVariantCopy()) || !Check("Indexed object field", TestIndexedObjectField()))
 	{
 		std::cerr << "C++ Session lifetime regression failed\n";

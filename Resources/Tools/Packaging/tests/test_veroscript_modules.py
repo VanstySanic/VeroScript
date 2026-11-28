@@ -5,8 +5,10 @@ import json
 import copy
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_veroscript_release as release_tests
@@ -14,6 +16,112 @@ import test_veroscript_business_release as business_tests
 from veroscript_modules import module_selection, verify_module_entries, backend_services, module_dependencies, required_notices
 from veroscript_products import FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, INSTALLER_BUSINESSES, business_route
 from veroscript_release import archive_entries
+
+
+class ModuleReleaseVersionTests(unittest.TestCase):
+	def test_single_module_override_keeps_its_required_dependency_version(self):
+		from veroscript_business_release import load_versions
+		from veroscript_mobile_release import load_tool
+		repo = Path(__file__).resolve().parents[4]
+		tool = load_tool('Resources/Tools/Packaging/package-veroscript-modules.py', repo)
+		with tempfile.TemporaryDirectory() as temporary:
+			work = Path(temporary)
+			build = work / 'build'
+			build.mkdir()
+			(build / 'CMakeCache.txt').write_text(f'CMAKE_HOME_DIRECTORY:INTERNAL={repo.as_posix()}\n', encoding='utf-8')
+			arguments = ['package-veroscript-modules.py', '--repo-root', str(repo), '--build-directory',
+				str(build), '--business', 'Http', '--version', '9.5.7', '--data-only']
+			with patch.object(sys, 'argv', arguments), patch.object(tool, 'host_target', return_value='linux-x64'), \
+					patch.object(tool, 'collection_root', return_value=work / 'Release'), \
+					patch.object(tool, 'scratch_directory', return_value=work), patch.object(tool.subprocess, 'run') as cmake, \
+					patch.object(tool, 'assemble_modules', side_effect=ValueError('stop after checking build configuration')) as assemble:
+				with self.assertRaisesRegex(ValueError, 'stop after checking build configuration'):
+					tool.main()
+			versions = assemble.call_args.args[3]
+			self.assertEqual(versions['Http'], '9.5.7')
+			self.assertEqual(versions['Network'], load_versions(repo)['businesses']['Network'])
+			options = cmake.call_args_list[0].args[0]
+			self.assertIn('-DVS_VEROSCRIPT_HTTP_VERSION:STRING=9.5.7', options)
+			self.assertIn('-DVS_VEROSCRIPT_NETWORK_VERSION:STRING=' + versions['Network'], options)
+
+
+class CompatibleRuntimeTests(unittest.TestCase):
+	def test_runtime_bundle_checks_resource_and_exact_backend_requirements(self):
+		from veroscript_module_packages import NATIVE_DEPENDENCIES, verify_installable_runtime
+		target = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop'}
+		context = {**target, 'core': '0.1.3', 'coreBuild': 'a' * 64, 'abis': {'vm': 'vm-abi'}}
+		platform = {'name': 'vs-platform', 'version': '0.1.1', 'target': target}
+		graphics = {'name': 'vs-graphics', 'version': '0.1.1', 'target': target,
+			'dependencies': {'vs-platform': {'version': '0.1.1'}},
+			'extensions': {NATIVE_DEPENDENCIES: {'vs-platform': 'b' * 64}}}
+		vm = {'name': 'vs-bytecode-vm', 'version': '0.1.2', 'requires': {'core': '0.1.3'},
+			'target': {**target, 'coreBuild': context['coreBuild'], 'abis': context['abis']}}
+		modules = {'vs-platform': (platform, 'b' * 64), 'vs-graphics': (graphics, 'c' * 64),
+			'vs-bytecode-vm': (vm, 'd' * 64)}
+		verify_installable_runtime(modules, context, check_all=True)
+		with self.assertRaisesRegex(ValueError, 'native dependency mismatch: vs-graphics/vs-platform'):
+			verify_installable_runtime({**modules, 'vs-platform': (platform, 'e' * 64)}, context, check_all=True)
+		with self.assertRaisesRegex(ValueError, 'incompatible with the selected Runtime: vs-bytecode-vm'):
+			verify_installable_runtime(modules, {**context, 'coreBuild': 'e' * 64}, check_all=True)
+
+	def test_original_module_archive_is_bound_to_runtime_abi_and_actual_dependencies(self):
+		from veroscript_module_packages import COMPAT_ABI, NATIVE_DEPENDENCIES, verify_installable_runtime
+		target = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop', 'abis': {COMPAT_ABI: 'compat'}}
+		target.update(capabilities=['dynamic-native'], minimumVersions={'os': '1.2.0'})
+		context = {**target, 'core': '0.2.1', 'coreBuild': 'a' * 64, 'minimumVersions': {'os': '1.3.0'}}
+		network = {'name': 'vs-network', 'version': '0.2.1', 'requires': {'core': '>=0.2.1'}, 'target': target}
+		http = {**network, 'name': 'vs-http', 'dependencies': {'vs-network': {'version': '>=0.2.1'}},
+			'extensions': {NATIVE_DEPENDENCIES: {'vs-network': 'b' * 64}}}
+		modules = {'vs-network': (network, 'b' * 64), 'vs-http': (http, 'c' * 64)}
+		verify_installable_runtime(modules, context)
+		verify_installable_runtime(modules, {**context, 'core': '1.0.0', 'coreBuild': 'e' * 64})
+		with self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+			verify_installable_runtime(modules, {**context, 'core': '0.2.0'})
+		with self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+			verify_installable_runtime(modules, {**context, 'abis': {COMPAT_ABI: 'other'}})
+		with self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+			verify_installable_runtime(modules, {**context, 'minimumVersions': {'os': '1.1.0'}})
+		with self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+			verify_installable_runtime(modules, {**context, 'capabilities': []})
+		with self.assertRaisesRegex(ValueError, 'native dependency mismatch'):
+			verify_installable_runtime({**modules, 'vs-network': (network, 'd' * 64)}, context)
+
+	def test_release_resolves_the_retained_dependency_instead_of_the_current_version(self):
+		from veroscript_business_release import _installable_dependency_records
+		from veroscript_module_packages import COMPAT_ABI, NATIVE_DEPENDENCIES, verify_installable_runtime
+		from veroscript_release import digest
+		scope = 'linux-x64'
+		target = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop', 'abis': {COMPAT_ABI: 'compatible'}}
+		context = {**target, 'core': '0.1.3'}
+		network = {'name': 'vs-network', 'version': '0.1.2', 'target': target, 'requires': {'core': '>=0.1.3 <0.2.0'}}
+		new_network = {**network, 'version': '0.1.3', 'requires': {'core': '>=0.1.2 <0.2.0'}}
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			retained = {}
+			def record(business, manifest, dependencies):
+				version = manifest['version']
+				archive = root / f'{business}-{version}.vspkg'
+				with zipfile.ZipFile(archive, 'w') as writer:
+					writer.writestr('veroscript-package.json', json.dumps(manifest))
+				checksum = digest(archive)
+				retained[(business, scope, version)] = (root, {
+					'artifacts': [{'path': archive.name, 'sha256': checksum}], 'dependencies': dependencies})
+				return manifest, checksum
+			_, original_digest = record('Network', network, {})
+			http = {**new_network, 'name': 'vs-http', 'version': '0.1.2', 'dependencies': {'vs-network': {'version': '0.1.2'}},
+					'extensions': {NATIVE_DEPENDENCIES: {'vs-network': original_digest}}}
+			current = {
+				'vs-network': record('Network', new_network, {}),
+				'vs-http': record('Http', http, {'Network': {'version': '0.1.2'}})}
+			with self.assertRaisesRegex(ValueError, 'native dependency mismatch'):
+				verify_installable_runtime(current, context)
+			resolved = _installable_dependency_records(retained, scope)
+			verify_installable_runtime(current, context, resolved_dependencies=resolved)
+			with self.assertRaisesRegex(ValueError, 'incompatible with the selected Runtime: vs-network'):
+				verify_installable_runtime(current, {**context, 'core': '0.1.2'}, resolved_dependencies=resolved)
+			retained[('Http', scope, '0.1.2')][1]['dependencies']['Network']['version'] = '0.1.3'
+			with self.assertRaisesRegex(ValueError, 'native dependency mismatch'):
+				_installable_dependency_records(retained, scope)
 
 
 class ModuleReleaseTests(unittest.TestCase):
@@ -105,7 +213,20 @@ class ModuleReleaseTests(unittest.TestCase):
 				else:
 					broken[path] = (content, 0)
 				with self.assertRaisesRegex(ValueError, 'feature module (payload|localization)'):
-					verify_module_entries(broken, 'Json', '1.0.0', 'linux-x64')
+					verify_module_entries(broken, 'Json', '1.0.0', 'linux-x64', Path(__file__).resolve().parents[4])
+
+	def test_historical_module_localization_is_independent_of_the_current_registry(self):
+		from veroscript_locale_registry import load_locale_registry
+
+		entries = self.entries('Json')
+		registry = {**load_locale_registry(), 'de-DE': {}}
+		with patch('veroscript_modules.load_locale_registry', return_value=registry):
+			verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64')
+			with self.assertRaisesRegex(ValueError, 'de-DE/json.json'):
+				verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64', Path(__file__).resolve().parents[4])
+		del entries['share/VeroScriptJson/Resources/Localization/en-US/json.json']
+		with self.assertRaisesRegex(ValueError, 'en-US/json.json'):
+			verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64')
 
 	def test_protocol_cannot_bundle_a_second_runtime(self):
 		entries = self.entries('Http')
@@ -134,6 +255,25 @@ class ModuleReleaseTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'dependency version/build mismatch'):
 			self.fixture.publish(changed, ['Http'])
 		self.assertEqual(index.read_bytes(), before)
+
+	def test_standalone_protocol_keeps_the_published_network_build(self):
+		from veroscript_business_release import publish_component, read_business, verify_collection
+		from veroscript_release import verify_release
+		candidate = self.fixture.candidate('standalone-protocol')
+		path = candidate / 'release-manifest.json'
+		manifest = json.loads(path.read_text())
+		network_build = 'a' * 64
+		manifest['businessBuildIds']['Network'] = network_build
+		path.write_text(json.dumps(manifest))
+		self.fixture.publish(candidate, ['Network', 'Http'])
+		target = 'linux-x64'
+		version = self.fixture.versions['Http']
+		leaf = self.fixture.root / business_route('Http') / target / version
+		with patch('veroscript_release.verify_release', side_effect=lambda root, repo=None, **kw: verify_release(root, **kw)):
+			publish_component(self.fixture.repo, leaf / 'sdks', self.fixture.root, 'Http', version, target)
+		verify_collection(self.fixture.root, target)
+		self.assertEqual(read_business(leaf, target)['dependencies']['Network'],
+			{'version': self.fixture.versions['Network'], 'buildId': network_build})
 
 	def test_required_network_version_is_retained_during_update(self):
 		from veroscript_business_release import obsolete_business_versions
@@ -219,6 +359,33 @@ class ModuleReleaseTests(unittest.TestCase):
 			entries[path] = (release_tests.elf(), 0)
 			with self.subTest(path=path), self.assertRaises(ValueError):
 				verify_installable_entries(entries, 'Http', '1.0.0', 'linux-x64')
+
+	def test_compatible_release_checks_the_original_core_and_dependency_digests(self):
+		from veroscript_module_packages import COMPAT_ABI, NATIVE_DEPENDENCIES, verify_installable_entries
+		manifest, encode = self.installable('Http')
+		build = manifest['target'].pop('coreBuild')
+		manifest['target']['abis'] = {COMPAT_ABI: f'native-extension:compat:{build}:fixture'}
+		manifest['entries']['native'][0]['coreBuild'] = build
+		manifest['requires'] = {'core': '>=1.0.0 <2.0.0'}
+		manifest['extensions'] = {NATIVE_DEPENDENCIES: {'vs-network': 'b' * 64}}
+
+		def entries(value):
+			result = encode(value)
+			metadata = json.loads(result['veroscript-module.json'][0])
+			metadata.update(bindingCoreVersion='3.0.0', bindingCoreNativeVersion='1.0.0', bindingCoreBuild=build,
+				requirements={'core': '>=1.0.0 <2.0.0', 'dependencies': metadata['dependencies']})
+			result['veroscript-module.json'] = (json.dumps(metadata).encode(), 0)
+			return result
+
+		verify_installable_entries(entries(manifest), 'Http', '1.0.0', 'linux-x64')
+		modified = copy.deepcopy(manifest)
+		modified['entries']['native'][0]['coreBuild'] = 'c' * 64
+		with self.assertRaisesRegex(ValueError, 'compatibility ABI or native dependency identity'):
+			verify_installable_entries(entries(modified), 'Http', '1.0.0', 'linux-x64')
+		modified = copy.deepcopy(manifest)
+		modified['dependencies']['vs-network']['sha256'] = 'c' * 64
+		with self.assertRaisesRegex(ValueError, 'digest conflicts'):
+			verify_installable_entries(entries(modified), 'Http', '1.0.0', 'linux-x64')
 
 	def test_installable_profile_requires_an_archive_in_inventory(self):
 		from veroscript_release import verify_release

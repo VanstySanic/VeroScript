@@ -22,6 +22,8 @@ Session 代码复用资格、执行治理、保留限制与记账统一维护在
 
 `veroscript_jit_query` POD 握手在创建 C++ 工厂前检查 API、公开头指纹、编译器／STL、C++ 模式、运行库与平台。工厂、工作线程和可执行产物存活时保留库。验证纯 Core、注入契约、不兼容库、显式文件／目录选择、不重放的回退、资源回收和 Session 缓存失效。用 `package-veroscript-jit.py` 打包；独立版本不能免除 ABI 匹配。iOS 真机和模拟器均禁止动态加载及原生发码；静态可移植后端须另行验证。
 
+Android AAR 的 Gradle 构建从 [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json) 读取 `businesses.Jit`。可用 `-PveroscriptAsmJitVersion=<version>` 显式指定 AsmJit 产品版本。
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/zh-CN/jit-and-concurrency.md)
 
 ## 保留字节配额
@@ -41,7 +43,7 @@ cmake --build <build> --config Release --target VeroScriptAsmJitProcessingTests
 ctest --test-dir <build> -C Release -R VeroScriptAsmJitProcessingTests --output-on-failure
 ```
 
-公开头指纹已经涵盖新处理接口与元数据布局。产品和后端版本仍为 0.1.1；现有二进制后端须使用当前 Core 的公开头及构建契约重新编译。
+公开头指纹涵盖编译处理接口与元数据布局。后端需要使用匹配的 Core 公开头及构建契约重新编译。
 
 官方后端归档发布到 `Release/Modules/Execution/Jit/<target>/<version>/archives/`。Modules 不再新建独立安装器；功能载荷保留运行依赖及法律声明，不含文档、示例、测试、基准和符号。源码文档正本仍放在 Resources/Docs，通过 Resources 集成文档出版。
 

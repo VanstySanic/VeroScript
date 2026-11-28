@@ -11,7 +11,7 @@ veroscript --version
 
 ## 檔案格式相容性
 
-產品、位元組碼、Interop ABI 和 WebAssembly ABI 統一使用初始版本 `0.1.1`。位元組碼載入器要求格式版本與魔數完全匹配。請從原始碼重建舊開發版本產生的 `.vsbc`、`.vsapp` 與 `.vslib`；不提供這些舊二進位檔案的相容性。
+Core 位元組碼格式跟隨 `veroscript --version` 顯示的原生版本。Interop 與 WebAssembly 分別使用獨立的 ABI 版本，目前兩者均為 `0.1.1`。位元組碼載入器要求格式版本與魔數完全匹配。請從原始碼重建舊開發版本產生的 `.vsbc`、`.vsapp` 與 `.vslib`；不提供這些舊二進位檔案的相容性。
 
 - `.vs` 是原始檔案，通常需要由對應版本的編譯器重新檢查；
 - `.vsbc` 是位元組碼快取，不應作為跨版本發佈格式；
@@ -27,6 +27,8 @@ veroscript --version
 目前實作不提供腳本指標語意和獨立的 C++ concepts 語法；可變參數巨集的 `__VA_OPT__`、Lambda 引用擷取、引用回傳和執行階段反射已經屬於公開能力。圖形介面也不屬於核心執行階段。檔案中的能力清單以目前實作和版本說明為準，不應把 C++ 中存在的語法自動推斷為 VeroScript 能力。
 
 ## 宿主綁定相容性
+
+`find_package(VeroScript ...)` 使用已安裝 SDK 的套件版本。預建置的繫結可能要求與建置時使用的 SDK 版本及建置完全相同。可安裝原生套件的 `requires.core` 會核對 Runtime 的原生版本。重用時也須符合封存檔記錄的 ABI、目標與相依性需求。 [原生套件目標需求](../../../../../../VeroScriptPackageManager/Resources/Docs/User/zh-TW/authoring.md#native-package-targets)
 
 宿主綁定不僅依賴函式名稱，還依賴參數類型、傳回類型、容器元素類型、鍵值類型和宿主物件生命週期。修改這些邊界時，應同時更新綁定目錄、宿主程式碼和腳本呼叫方，並進行完整的檢查和執行驗證。
 

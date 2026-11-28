@@ -151,6 +151,14 @@ lock-free 保証を意味しません。
 
 所有元の Core VM が終了すると、所有するワーカーの Core チャネル待機を中断してから終了を待ちます。直接引数のチャネルを閉じる既存動作は維持され、この通知自体は他のチャネルを閉じません。明示的キャンセルは協調的なままで、分離済みワーカーは独立し、ブロックするホストコールバックにはホスト側の協力が必要です。
 
+<a id="host-driven-coroutines"></a>
+
+## ホスト駆動コルーチンを中断する
+
+コルーチンを有効にした C++ Session では、`yield;` は値なしで、`yield expression;` は評価した値付きで呼び出しを中断します。`await taskExpression` は `concurrent.vs` の `task<T>` を一度だけ評価します。タスクが未完了なら制御をホストへ返し、再開後に結果を取得します。通常の `task.await()` は同期的に待機します。 再開を制御できるホストが必要です。グローバル、フィールド、ローカル静的変数の初期化子、コンストラクター、デストラクター、`finally` ブロック、`constexpr` 関数では中断できません。
+
+[C++ Session の設定](../../../../../../Extensions/Language/Cpp/Resources/Docs/User/ja-JP/embedding.md#host-driven-coroutines)
+
 <!-- docs-navigation -->
 
 ---

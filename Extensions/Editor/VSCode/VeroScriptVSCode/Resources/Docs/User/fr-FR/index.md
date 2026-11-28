@@ -34,6 +34,12 @@ Le mode program utilise program, host et port pour un hôte TCP DAP déjà à l�
 
 Connectez-vous au point TCP DAP fourni par l’application hôte. Pour l’édition, utilisez ses `bindingCatalogPaths`, imports, macros et version de bibliothèque standard. Les métadonnées ne rendent pas les API hôte exécutables dans un Runtime local. Définissez les remplacements de compilation dans `launch.json` si nécessaire et enregistrez les dépendances hors des chemins configurés. L’adresse est résolue sur l’hôte de l’extension, y compris à distance. Utilisez le débogueur natif pour le code natif ; ce plugin débogue les scripts.
 
+### Déboguer un programme préparé par l’hôte
+
+Ajoutez le modèle **VeroScript : Démarrer un programme préparé** ou **VeroScript : Attacher à un programme préparé** dans `launch.json`. Renseignez `host`, `port`, `ownerId` et `programId` à partir du point DAP préparé. Recopiez les deux identifiants à l’identique. Utilisez `request: "launch"` avec `launchMode: "prepared"` pour démarrer le point d’entrée préparé, ou `request: "attach"` avec `attachMode: "program"` pour déboguer le programme sélectionné.
+
+Le point DAP doit annoncer la capacité choisie. Il fournit le programme, le point d’entrée, les arguments, les chemins et les options d’exécution. Le Runtime et le fichier d’entrée locaux sont facultatifs. La déconnexion libère le débogueur et laisse le programme sous le contrôle de l’hôte.
+
 ### Attachement au domaine actif
 
 Utilisez **VeroScript : Attacher à un domaine** ou son modèle launch.json : request attach, attachMode domain, host/port et domainId attendu facultatif. Vide ou absent, domainId sélectionne le domaine du point de connexion. Aucun fichier ouvert ni Runtime local n’est requis. Ce mode n’enregistre, ne charge ni ne redémarre les scripts ; program, les remplacements de compilation/exécution et debugServer sont refusés. Plusieurs appels hôte peuvent partager une connexion. Quand l’hôte termine la session de débogage, le plugin achève la déconnexion sans demander l’annulation du script.

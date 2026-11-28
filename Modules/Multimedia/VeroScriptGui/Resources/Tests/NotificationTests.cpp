@@ -24,7 +24,7 @@ namespace
 		}
 	}
 
-	class FBackend final : public IBackendContext
+	class FBackend final : public IBackendContext, public IFrameActivity
 	{
 	public:
 		//~ Begin IBackendContext Interface
@@ -57,6 +57,7 @@ namespace
 			return true;
 		}
 		//~ End IBackendContext Interface
+		bool HasPendingFrameWork() const noexcept override { return false; }
 
 	private:
 		std::vector<FBackendNode> Nodes;
@@ -923,6 +924,39 @@ void CheckInputTree()
     inputSlider.Dispose();
     gui.Close();
 }
+VS::Gui::Widget idleRoot = nullptr;
+VS::Gui::Widget idleFirst = nullptr;
+VS::Gui::Widget idleSecond = nullptr;
+VS::Gui::ChangeSignal idleSignal = nullptr;
+int idleReads = 0;
+double idleValue = 0.25;
+
+void CreateIdleTree()
+{
+    idleSignal = VS::Gui::ChangeSignal();
+    idleReads = 0;
+    array<VS::Gui::ChangeSignal> sources = {idleSignal};
+    auto binding = VS::Gui::Binding<double>([]()->double { idleReads++; return idleValue; }, sources);
+    idleFirst = VS::Gui::Widget::Create().Opacity(binding);
+    idleSecond = VS::Gui::Widget::Create().Opacity(binding);
+    idleRoot = VS::Gui::Widget::Create();
+    idleRoot.AddChild(idleFirst);
+    idleRoot.AddChild(idleSecond);
+    gui = VS::Gui::Context("test", 100, 100);
+    gui.SetRoot(idleRoot);
+}
+void NotifyIdleTree() { idleValue = 0.75; idleSignal.Notify(); }
+int ReadIdleCalls() { return idleReads; }
+void CheckIdleTree()
+{
+    assert(idleFirst.GetPresentedOpacity() == 0.75 && idleSecond.GetPresentedOpacity() == 0.75,
+        "a notified idle binding missed a consumer");
+    gui.SetRoot(nullptr);
+    idleRoot.Dispose();
+    idleRoot = nullptr;
+    idleFirst = nullptr;
+    idleSecond = nullptr;
+}
 void CheckDisposedInputTree()
 {
     assert(inputSlider.IsDisposed() && inputEvents == 0,
@@ -1217,6 +1251,25 @@ void CheckDisposedInputTree()
 			Result = Session.CallFunction("CheckDisposedInputTree", {});
 			Require(Result.bSuccess, Result.Error.Message);
 		}
+
+		Result = Session.CallFunction("CreateIdleTree", {});
+		Require(Result.bSuccess && Native && Native->SetIdleFrameReuseEnabled(true, Error) &&
+		        Native->Update(0, Error) && Native->NeedsUpdate(), "unknown frame service suspended: " + Result.Error.Message + Error);
+		Require(Native->SetFrameService("zz.test-snapshot", {}, Error) && Native->Update(1, Error) &&
+		        !Native->NeedsFrame(), "clean notification bindings did not settle: " + Error);
+		FValue Calls;
+		Require(Session.CallFunction("ReadIdleCalls", {}, &Calls).bSuccess, "read idle calls");
+		const auto Before = std::get<std::int32_t>(Calls);
+		Require(!Native->NeedsUpdate() && Session.CallFunction("ReadIdleCalls", {}, &Calls).bSuccess &&
+		        std::get<std::int32_t>(Calls) == Before, "idle query ran a binding getter");
+		Require(Session.CallFunction("NotifyIdleTree", {}).bSuccess && Native->NeedsUpdate() &&
+		        Native->Update(2, Error) && !Native->NeedsFrame(), "notification did not wake the idle context: " + Error);
+		Require(Session.CallFunction("ReadIdleCalls", {}, &Calls).bSuccess &&
+		        std::get<std::int32_t>(Calls) == Before + 1, "a shared notified getter did not execute exactly once");
+		const auto Root = std::weak_ptr<FWidget>(Native->GetRoot());
+		Result = Session.CallFunction("CheckIdleTree", {});
+		Require(Result.bSuccess && Root.expired() && Native->NeedsUpdate() && Native->Close(Error),
+		    "disposed notification tree survived or still blocked cleanup: " + Result.Error.Message + Error);
 	}
 }
 

@@ -12,7 +12,7 @@ Gui は widget/property/event、scope/Schema、ML/CSS と lifecycle を所有し
 
 コアはコスト、参照、finally の意味を保つため getter を VM に残す場合があります。JitSynchronization は NativeLeafExecutions／NativeCfgExecutions、dispatch、Linear／Bridge／VM trampoline の入口とフォールバックを分け、Session を再利用した連続呼び出しで対応するネイティブ入口と呼び出しごとの計数も検証します。ScalarNativeFastPathCalls はホストのスカラー呼び出しであり、スクリプトの全ネイティブ実行ではありません。入れ子の計数を独立した呼び出しとして加算しないでください。詳細診断は既定で無効です。別の診断実行でのみ FJitPolicy.Diagnostics を設定し GetLastJitDiagnostics() を読み、スループット測定では無効のままにします。
 
-`ApplicationOptions.FontBackend` と `TextLayoutBackend` は別々のサービスを選択します。空フィールドは `FApplicationFactories.DefaultBackend` またはホスト／CLI の選択（`--font-backend`、`--text-layout-backend`）を継承し、`auto` は候補選択、`none` は任意サービスの無効化です。ネイティブホストがそのサービスの既定値を提供しない場合だけ、`FApplication::Create` は従来の代替値 `font-backend` を使います。`FApplicationFactories.Font` / `TextLayout` またはネイティブの `Fonts` / `TextLayouts` を渡します。同時に存続する RmlUi コンテキストは不変のインスタンスを共有し、登録ファクトリは弱いキャッシュを使います。設定変更前にコンテキストを閉じてください。`FTextLayout::Create` は選択したサービスを先頭に受け取り、そのインスタンス ID を段落キャッシュに含めます。GUI `0.1.1`、Font `0.1.2`、text-layout `0.1.0` に一致する提供者と利用者を再ビルドします。`ContractVersion` は Gui の `Version` を参照します。静的レビューは実行検証の代わりにはなりません。
+`ApplicationOptions.FontBackend` と `TextLayoutBackend` は別々のサービスを選択します。空フィールドは `FApplicationFactories.DefaultBackend` またはホスト／CLI の選択（`--font-backend`、`--text-layout-backend`）を継承し、`auto` は候補選択、`none` は任意サービスの無効化です。ネイティブホストがそのサービスの既定値を提供しない場合だけ、`FApplication::Create` は従来の代替値 `font-backend` を使います。`FApplicationFactories.Font` / `TextLayout` またはネイティブの `Fonts` / `TextLayouts` を渡します。同時に存続する RmlUi コンテキストは不変のインスタンスを共有し、登録ファクトリは弱いキャッシュを使います。設定変更前にコンテキストを閉じてください。`FTextLayout::Create` は選択したサービスを先頭に受け取り、そのインスタンス ID を段落キャッシュに含めます。提供側と利用側は同じ Gui 実装でビルドしてください。GUI の `ContractVersion` は選択したビルドの Gui の `Version` を使います。Font の契約 `0.1.2` と `text-layout` の契約 `0.1.0` は個別に定義されています。静的レビューは実行検証の代わりにはなりません。
 
 ## 回帰とライフサイクルの詳細
 
@@ -111,6 +111,20 @@ GUI の `CompilerOptions` は選択 VM をコンパイル拡張へ渡します�
 ## レイアウト利用側の不変条件
 
 段落キャッシュの識別には、論理テキストと方向に加え、選択したサービスのインスタンスと不変の設定を含めます。バックエンド ID だけでは不十分です。スタイル範囲をまたぐ論理段落を保持し、折り返しを決めてから行単位の bidi 順序を求め、解決したサービスを通じてモジュールの lease を保持します。元のアドバンスとオフセットを保ち、可視クラスタの最後のグリフの後で一度だけ文字間隔を加え、描画を行幅とキャレット位置に一致させます。有限の負の文字間隔と最終行幅の非負クランプを保持します。クリップボードとオフセットは論理順を保ちます。公開の整形・クラスタ・機能制限は [Font 契約](../../../../../VeroScriptFont/Resources/Docs/User/ja-JP/index.md) を正本とします。
+
+## 候補の検証とイベントのみを扱うページ
+
+生成コードはイベントのみを扱うページのコントローラーを `VsguiRetainEventState` で保持します。イベントの配信中は保持し、ツリーの解放時にバインディングも解放します。バインディングによる同期を行うページは `VsguiRetainBindings` を使い続けます。実行時マークアップでは `IMarkupScriptContext` が `RequiresFrameSynchronization()` から偽を返すと、フレームごとの同期を省略できます。既定値は真です。組み込みアダプターではインラインスクリプト、コンポーネント、プロパティ式が引き続き同期を要求します。イベントコールバックは呼び出し時にセッションと世代を確認します。スクリプトセッションを実行していない間も `NeedsFrame()` を呼び出せるようにします。
+
+検証中はマウント済みのコンテキストでウィジェットの変更、購読の解除、プロパティゲッターの新規評価が抑止されます。スタイルシートの置き換え時は別の評価パスでカスケードを検証し、失敗時は既存の関連付けを維持します。この処理を変更するときは、実行時マークアップとコンパイラーが関連付けたシートの両方を検証します。呼び出し側の手順は [ネイティブホストガイド](../../User/ja-JP/Reference/Markup.md#native-gui-validation)を参照してください。
+
+ルートの GUI 統合では、GuiScript にリンクする 32 ビットの MSVC CLI と Runtime に `/LARGEADDRESSAWARE` を指定します。
+
+<a id="gui-release-version"></a>
+
+## Gui のバージョン
+
+インストールした SDK とマークアッププロセッサーの記述子は、`Public/VeroScriptGuiVersion.h` のバージョンを使用します。CMake は設定されたバージョンとヘッダーの一致を検証します。`VS_VEROSCRIPT_GUI_VERSION` が明示されている場合はその値を使い、既定では `ReleaseVersions.json` の Gui の登録値を使います。Gui のバージョンを更新するときは、公開ヘッダーと登録値を同時に更新します。
 
 <!-- docs-navigation -->
 

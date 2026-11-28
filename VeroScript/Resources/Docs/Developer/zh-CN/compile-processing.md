@@ -1,6 +1,6 @@
 # 通用编译处理与源码元数据
 
-核心 0.1.1 提供宿主注册的原生编译处理器。处理器可以转换源码、生成完整类型和成员、修改声明、补全或替换正文，并附加注释和注解。生成结果进入普通访问检查、泛型实例化和字节码编译。GUI、RPC 或序列化的业务规则由扩展定义。
+Core 提供宿主注册的原生编译处理器。处理器可以转换源码、生成完整类型和成员、修改声明、补全或替换正文，并附加注释和注解。生成结果进入普通访问检查、泛型实例化和字节码编译。GUI、RPC 或序列化的业务规则由扩展定义。
 
 ## 注册与调用
 
@@ -96,7 +96,7 @@ annotation_info 与 annotation_argument_info 的 `argument_count()`／`arguments
 
 脚本处理器使用 `context.blocks()`、`context.block_scope(scope_id, before_id)`。块和锚点通过 `scope_id()`、`statements()`、`id()`、`range()` 等 getter 查询；源码范围保持普通值字段。不能自行构造 scope 或任意偏移绕过快照校验。
 
-同一锚点上的操作顺序确定，声明从插入位置起可见。替换包含它的正文或声明与操作旧子锚点冲突；补全或替换正文会重建局部声明目录。生成的子声明接受普通检查，不再次触发处理器；泛型实例化替换准备后的声明，也不重跑处理器。作用域身份、生成操作、子目录及所属关系随 VSBC 和库包保留。0.1.1 布局身份变化后应重新生成开发产物。
+同一锚点上的操作顺序确定，声明从插入位置起可见。替换包含它的正文或声明与操作旧子锚点冲突；补全或替换正文会重建局部声明目录。生成的子声明接受普通检查，不再次触发处理器；泛型实例化替换准备后的声明，也不重跑处理器。作用域身份、生成操作、子目录及所属关系随 VSBC 和库包保留。布局身份变化后应重新生成开发产物。
 
 ## 声明追加批次与所属类型引用
 
@@ -110,4 +110,4 @@ annotation_info 与 annotation_argument_info 的 `argument_count()`／`arguments
 
 [开发文档](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-CN/index.md)
 
-Language: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+语言: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

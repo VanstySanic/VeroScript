@@ -10,8 +10,6 @@ Android/iOS 앱에서 대상에 맞는 모바일 SDK를 사용합니다. 앱에�
 
 3. 영어 이외의 언어로 `void main() { int x = ; }`를 실행해 진단을 표시하고 UI 응답성을 확인합니다. 올바른 스크립트로 복구하고 실행 제한을 적용한 뒤 지원 대상마다 최종 서명된 앱을 검증하세요.
 
-[en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](../../fr-FR/toolchain/19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

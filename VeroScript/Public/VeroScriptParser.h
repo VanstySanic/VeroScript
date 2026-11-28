@@ -286,7 +286,7 @@ namespace VeroScript
 			FTemplateParameterList PrefixTemplateParameters = {});
 		bool ParseEnumDecl(bool bExported = false, FDeclMeta&& DeclMeta = {});
 		bool ParseImportDecl(bool bReExport = false);
-		bool ParseUsingDecl(bool bExported = false);
+		bool ParseUsingDecl(bool bExported = false, FDeclMeta DeclMeta = {});
 		bool ParseUsingNamespaceDecl();
 		bool ParseNamespaceDecl();
 		// Parses `template<T, U = int>` and validates the declaration parameters.

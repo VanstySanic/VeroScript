@@ -1,65 +1,38 @@
 # SSE 客户端
 
-`VeroScriptHttpSseClient.h` 提供 `FSseClient`，在 HTTP 有界正文流上解析事件。
-一个逻辑调用方使用 Poll、访问器和 Close；它们不支持对同一对象并发调用。
-后台 context 继续使用自身 I/O 线程；HostDriven context 仍由宿主调用 PollIo。
-没有每连接新增工作线程，也不会从 I/O 线程执行脚本。
+`VeroScriptHttpSseClient.h` 中的 `FSseClient` 从有界 HTTP 正文流读取事件。同一个逻辑调用方依次使用 `Poll`、访问器和 `Close`，同一客户端上的调用不能并发。后台上下文使用已有的 I/O 线程。使用 `HostDriven` 上下文时，宿主仍需调用 `PollIo`。SSE 客户端不会为每个连接创建线程，也不会在 I/O 线程上执行脚本。
 
 ## 请求与事件
 
-通过 `FSseClient::Connect(context, options, error)` 创建，URL 位于 options.Request.Url。
-SSE 使用无正文 GET；不接受上传源、重放工厂、上传长度、multipart 或原始正文。请求自动设置 Accept: text/event-stream，
-重连时由客户端管理 Last-Event-ID。其余请求配置（例如请求专属 CA、代理和显式总期限）沿用 HTTP。
+`FSseClient::Connect(context, options, error)` 向 `options.Request.Url` 发起初始请求。使用无正文的 `GET`，不要设置正文、上传读取器、重放工厂、上传长度或多部分数据。客户端设置 `Accept: text/event-stream`，并在重连时管理 `Last-Event-ID`。请求的 CA、代理和其他显式限制保持有效。
 
-默认总期限为无限，空闲期限为 60 秒，同时覆盖等待响应头和等待后续正文。
-普通 HTTP 请求的 30 秒总期限不自动套用到 SSE。显式替换 Request 会保留该请求自己的期限和总字节限制。
-默认正文流总字节数不限，环缓冲为 256 KiB，单行 64 KiB、单事件 1 MiB，单次 Poll 最多处理 64 KiB。
-管道容量和解析器的保守保留量计入 context，调用方取走的事件副本由调用方管理。
-Poll 可接收借用的 FSseWork，在开始和每个有界输入块解析前以 0 检查取消，
-解析后仅按实际消费字节计费；单块最多 8 KiB，事件边界后的未消费字节不会重复计费。
-回调仅在本次调用内使用。
-返回 false 停止并报告 Cancelled，普通回调异常报告 Callback。脚本转发当前调用的工作检查，
-预算耗尽或取消仍作为 VM 调用失败传播，不作为普通可忽略的 SSE 状态。
+默认不设请求总超时或正文总字节上限。空闲超时为 60 秒，适用于等待响应头和等待正文数据。显式替换 `Request` 时，使用所提供请求的超时和字节限制。默认环形缓冲区为 256 KiB，单行为 64 KiB，单个事件为 1 MiB，单次 `Poll` 最多解析 64 KiB。管道和解析器的内存计入上下文，取出的事件副本由调用方管理。
 
-| Poll 状态 | 含义 |
+可选的 `FSseWork` 回调只在本次 `Poll` 调用中借用。调用开始及解析每块输入前以零开销检查取消，随后按实际消耗的字节数计费，每块最多 8 KiB。未消耗的尾部在之后读取时计费。回调返回 `false` 时报告 `Cancelled`，普通回调异常报告 `Callback`。脚本取消或预算耗尽会作为 VM 调用失败传播。
+
+| `Poll` 结果 | 含义 |
 | --- | --- |
-| Pending / 0 | 等待 I/O，或本次解析预算已耗尽 |
-| EventReady / 1 | 返回一个完整事件，提交 Out |
-| Reconnecting / 2 | 等待重连时间；可查询 ReconnectRemaining |
-| Closed / 3 | 显式关闭、context 关闭、204 或正常结束且不再重连 |
-| Failed / 4 | 永久错误；Error 保留首个失败 |
+| `0 / Pending` | 等待 I/O，或等到下次调用继续解析。 |
+| `1 / EventReady` | 收到完整事件并更新 `Out`。 |
+| `2 / Reconnecting` | 等待重连。 |
+| `3 / Closed` | 显式关闭、上下文关闭、HTTP 204，或正常结束且不再重试。 |
+| `4 / Failed` | 发生终止性错误，可通过 `Error` 查询。 |
 
-只有 EventReady 改写 Out。响应必须是 HTTP 200 且媒体类型为 text/event-stream；204 停止重连。
-类型或状态错误保留 ResponseHead，调用方仍能读取原状态与头。EOF 不补造未完成事件。
+只有 `EventReady` 更新 `Out`。服务器须返回 HTTP 200，并将媒体类型设为 `text/event-stream`。收到 HTTP 204 时停止重连。状态码或媒体类型无效时，`ResponseHead` 仍保留已收到的状态码和响应头。EOF 不会补全未完成的事件。
 
 ## 重连
 
-默认无限次重连，初始间隔 3 秒，最大间隔 60 秒。网络地址解析、连接、收发失败和超时可重连；
-SSE 协议、配置、解析限额及分配失败不会自动重试。
-MaxReconnects 是整个生命周期的重连次数上限，0 关闭自动重连。
-达到上限后，正常 EOF 为 Closed，网络失败保留为 Failed。
+默认初始间隔为 3 秒，最长间隔为 60 秒。`MaxReconnects` 是客户端生命周期内的重连次数上限，默认为 `UINT32_MAX`，设为 `0` 可关闭自动重连。正常 EOF、域名解析、连接、读写或超时错误可以触发重试。协议、配置、解析限额或分配失败会终止接收。重试用尽时，正常 EOF 返回 `Closed`，网络错误返回 `Failed`。
 
-服务端 retry 覆盖后续重连间隔并跨连接保留，受 MaxReconnectDelay 限制。
-已提交的事件 ID 跨连接保留；只有完整空行分隔提交 ID，包括没有 data 的 ID 更新。
-重连后没有新 id 的事件继承之前的 ID。Close 幂等，不重新发送业务操作。
-重连只在 Poll 中启动；调用方不轮询时不会自动开始新请求。
+服务端的 `retry` 跨连接保留，并受 `MaxReconnectDelay` 限制。收到完整的空行分隔符时提交事件 ID，包括仅更新 ID 的情况。后续没有新 ID 的事件继承已提交的 ID。等待间隔结束后，重连请求由 `Poll` 发起。`Close` 可以重复调用。重连时客户端发送最近一个已提交的事件 ID（若非空），由服务端决定接下来发送哪些事件。
 
 ## 脚本
 
-http::make_sse_options() 创建选项，支持：
+通过 `http::make_sse_options()` 创建 `http::sse_options`，可调用 `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` 关闭空闲超时）、`set_request(request)` 和 `set_backend(id)`。
 
-- set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)
-- set_reconnect(initial_ms, maximum_ms, maximum_reconnects)
-- set_idle_timeout(milliseconds)，-1 关闭空闲期限
-- set_request(http::request)，显式复制配置；connect 的 URL 参数覆盖其中 URL
+`http::connect_sse(context, url)` 和 `http::connect_sse_with_options(context, url, options)` 返回 `http::sse_client`。URL 参数覆盖选项中请求的 URL。调用 `poll()` 推进处理，调用 `close()` 关闭。`poll()` 返回 `1` 后可读取 `event_data()`、`event_type()` 和 `event_id()`。其他访问器包括 `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（毫秒）、`error_code()`、`error()` 和返回诊断 ID 的 `message_id()`。
 
-http::connect_sse(context, url) 和 connect_sse_with_options(context, url, options) 返回 sse_client。
-客户端提供 poll、close、event_data、event_type、event_id、last_event_id、response_status、
-reconnect_count、reconnect_remaining、error_code、error。event_* 只在上一次 poll 为 1 时可读。
-
-脚本服务端可用 http::create_response(status, body) 创建独立 response_builder，
-通过 set_header / add_header 设置响应头，再调用 exchange.reply_response(builder, timeout)。
-这是缓冲响应入口；需要持续推送时，可使用[服务端流式响应](streaming.md)，并设置 text/event-stream 媒体类型。
+服务端持续发送 SSE 时，使用 [`reply_stream`](streaming.md) 并设置 `text/event-stream`。缓冲响应使用 `create_response` 和 `reply_response`。
 
 <!-- docs-navigation -->
 

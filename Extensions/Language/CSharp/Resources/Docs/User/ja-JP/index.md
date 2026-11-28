@@ -44,7 +44,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print` はスクリプトの出力行を、`VeroScriptSessionOptions.Diagnostic` は診断行を受け取ります。どちらも省略可能で、セッションを破棄するまで参照が保持されます。
+`VeroScriptSessionOptions.Print` はスクリプトの出力行を、`VeroScriptSessionOptions.Diagnostic` は診断行を受け取ります。どちらも省略できます。[破棄時のコールバックの寿命](session.md#session-disposal)を参照してください。
 
 [セッション](session.md)、[値と所有権](values.md)、[ホストバインディング](host-bindings.md)、[パッケージとリフレクション](packages.md)、[C# AOT](aot.md)を参照してください。
 

@@ -16,6 +16,7 @@
 #include "VeroScriptProcessingSession.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptScriptExtensionsInternal.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 #include <algorithm>
 #include <atomic>
 #include <fstream>
@@ -511,20 +512,25 @@ namespace VeroScript::ScriptExtensions
 		Content = It->second.Content;
 		return It->second.bExists;
 	}
+	std::string NormalizeFunctionName(std::string_view Name)
+	{
+		while (Name.substr(0, 2) == "::")
+		{
+			Name.remove_prefix(2);
+		}
+
+		std::string Result(Name);
+		for (std::size_t P = 0; (P = Result.find("::", P)) != std::string::npos;)
+		{
+			Result.replace(P, 2, ".");
+		}
+		return Result;
+	}
+
 	void FTask::Load(const std::string& Path, const std::string& Entry, std::size_t Depth)
 	{
 		Check();
-		std::string RequestedEntry = Entry;
-		while (RequestedEntry.rfind("::", 0) == 0)
-		{
-			RequestedEntry.erase(0, 2);
-		}
-
-		for (std::size_t P = 0; (P = RequestedEntry.find("::", P)) != std::string::npos;)
-		{
-			RequestedEntry.replace(P, 2, ".");
-		}
-
+		const std::string RequestedEntry = NormalizeFunctionName(Entry);
 		auto Identity = PathUtil::IdentityKey(Path);
 		if (Visiting.count(Identity))
 		{
@@ -643,6 +649,7 @@ namespace VeroScript::ScriptExtensions
 			Boot.Bindings = &Bindings;
 			Boot.Natives = nullptr;
 			Boot.ImplicitImportPaths.clear();
+			Boot.bUseEnvironmentImplicitImports = false;
 			Boot.SourceOverlays.erase(std::remove_if(Boot.SourceOverlays.begin(), Boot.SourceOverlays.end(),
 										  [&](const auto& O)
 										  {
@@ -1005,6 +1012,10 @@ namespace VeroScript::ScriptExtensions
 				}
 
 				Source = I->Source;
+				if (auto* Tracked = CompileInputs::FTrackingScope::Current())
+				{
+					Tracked->Supplied(Path, Source);
+				}
 				return true;
 			}
 		}
@@ -1015,6 +1026,10 @@ namespace VeroScript::ScriptExtensions
 			std::error_code Error;
 			if (!std::filesystem::exists(PathUtil::FromUtf8(Path), Error) && !Error)
 			{
+				if (auto* Tracked = CompileInputs::FTrackingScope::Current())
+				{
+					Tracked->Resolve(Path, false);
+				}
 				return false;
 			}
 
@@ -1033,6 +1048,10 @@ namespace VeroScript::ScriptExtensions
 		if (!In && Size)
 		{
 			throw std::runtime_error("failed to read compilation extension source");
+		}
+		if (auto* Tracked = CompileInputs::FTrackingScope::Current())
+		{
+			Tracked->Read(Path, Source);
 		}
 
 		return true;

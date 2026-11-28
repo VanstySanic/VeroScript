@@ -651,7 +651,9 @@ namespace VeroScript::Packages
 		T.Os = P.OperatingSystem;
 		T.Architecture = P.Architecture;
 		T.Environment = P.Environment;
-		T.Abis = {{"native-extension", BuildNativeExtensionAbi()}, {"jit", BuildJitModuleAbi()}, {"vm", BuildVmModuleAbi()}};
+		T.Abis = {{"native-extension", BuildNativeExtensionAbi()},
+		    {NativeExtensionCompatibilityAbiKey, BuildNativeExtensionCompatibilityAbi()},
+		    {"jit", BuildJitModuleAbi()}, {"vm", BuildVmModuleAbi()}};
 		if (P.bAllowsNativeJit)
 		{
 			T.Capabilities.push_back("native-jit");

@@ -6,6 +6,7 @@
 #include "VeroScriptPath.h"
 #include "VeroScriptProgramPreparation.h"
 #include "VeroScriptExecutable.h"
+#include "VeroScriptVersion.h"
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -206,6 +207,43 @@ namespace VeroScript::Build
 			};
 			return Services;
 		}
+
+		std::function<void()> ExecutionCheck(const FBuildRequest& Request)
+		{
+			return [Cancel = Request.CheckCancelled, Timeout = Request.Limits.TimeoutMilliseconds,
+			    Started = std::chrono::steady_clock::now()]()
+			{
+				if (Cancel)
+				{
+					Cancel();
+				}
+				if (Timeout && std::chrono::steady_clock::now() - Started > std::chrono::milliseconds(Timeout))
+				{
+					Fail("build-timeout", "build deadline exceeded");
+				}
+			};
+		}
+
+		bool IsCompiledTarget(const J& Target)
+		{
+			return Target.at("kind") == "library" ||
+			    (Target.at("kind") == "application" && Target.value("mode", "compiled") == "compiled");
+		}
+
+		bool CanInspectDeclarations(const FBuildPlan::FImpl& P)
+		{
+			if (P.Order.size() != 1) return false;
+			const auto& Target = P.Targets.at(P.Order.front());
+			if (!IsCompiledTarget(Target) || Target.at("kind") != "application" || !Target.at("entry").is_string()) return false;
+			const auto Policy = Protection(Target.value("protection", J::object()), true);
+			if (!Policy.SigningKey.empty() || !Policy.EncryptionKey.empty()) return false;
+			for (const auto& File : Target.value("files", J::array()))
+			{
+				if (File.contains("signature") || File.contains("protection")) return false;
+			}
+			return true;
+		}
+
 		void VerifyInputs(const std::map<std::string, std::string>& Inputs, const FLimits& L)
 		{
 			for (const auto& I : Inputs)
@@ -219,6 +257,133 @@ namespace VeroScript::Build
 					Fail("plan-stale", "build input changed after it was frozen", I.first);
 				}
 			}
+		}
+
+		bool HasStableCompileInputs(const FServices& Services)
+		{
+			const auto& O = Services.Compile;
+			if (Services.Protection || O.CompileProcessing.Registry || O.AnnotationProcessing.Registry ||
+			    O.CompileProcessing.PrepareSource || O.CompileProcessing.ReadDependency || O.AnnotationProcessing.ReadDependency ||
+			    !O.CompileProcessing.InitialDependencies.empty() || !O.ScriptCompileExtensions.Roots.empty() ||
+			    !O.SourceOverlays.empty() || !O.CompileProcessing.bCacheable ||
+			    (Services.Identity.empty() && (O.Bindings || O.Natives || !O.CompileProcessing.AnnotationDefinitions.empty())))
+			{
+				return false;
+			}
+			if (!O.ModuleEnvironment) return true;
+			const auto& E = O.ModuleEnvironment->GetDescription();
+			return (!E.Bindings || !Services.Identity.empty()) &&
+			    !E.ArtifactReader && !E.ArtifactDecoder && !E.CompileProcessing.Registry &&
+			    !E.CompileProcessing.PrepareSource && !E.CompileProcessing.ReadDependency &&
+			    E.CompileProcessing.InitialDependencies.empty() && E.CompileProcessing.bCacheable &&
+			    E.ScriptCompileExtensions.Roots.empty();
+		}
+
+		void RecordCompilationInputs(std::optional<FCompileInputSnapshot>& Snapshot,
+		    std::map<std::string, std::string>& Inputs, const FLimits& Limits, bool Stable)
+		{
+			if (!Snapshot) return;
+			std::map<std::string, std::string> KnownPaths;
+			for (const auto& I : Inputs)
+			{
+				KnownPaths.emplace(PhysicalIdentity(PathUtil::FromUtf8(I.first)), I.first);
+			}
+			bool OutsideScan = false;
+			for (const auto& File : Snapshot->Files)
+			{
+				const auto Path = PathUtil::FromUtf8(File.PhysicalPath);
+				if (File.Size > Limits.Content.MaxFileBytes)
+				{
+					Fail("input-budget", "compiled file exceeds the build file size budget", File.PhysicalPath);
+				}
+				const auto Known = KnownPaths.find(PhysicalIdentity(Path));
+				OutsideScan = OutsideScan || Known == KnownPaths.end();
+				RecordInput(Known == KnownPaths.end() ? Path : PathUtil::FromUtf8(Known->second), File.Sha256, Inputs, Limits);
+			}
+			if (OutsideScan)
+			{
+				Snapshot->ReuseFailures.emplace_back("compilation read a file outside the planned inputs");
+			}
+			if (!Stable)
+			{
+				Snapshot->ReuseFailures.emplace_back("compile services do not have stable physical inputs");
+			}
+			Snapshot->bCacheable = Snapshot->bCacheable && Snapshot->ReuseFailures.empty();
+		}
+
+		bool ResolutionsCurrent(const FCompileInputSnapshot& Snapshot, const std::function<void()>& Check)
+		{
+			FAnalysisControlScope Scope([&]()
+			{
+				Check();
+				return false;
+			});
+			return Snapshot.AreResolutionsCurrent();
+		}
+
+		J EncodeSnapshot(const FCompileInputSnapshot& Snapshot)
+		{
+			J Files = J::array(), Resolutions = J::array();
+			for (const auto& F : Snapshot.Files)
+			{
+				Files.push_back({F.PhysicalPath, F.Sha256, F.Size});
+			}
+			for (const auto& R : Snapshot.Resolutions)
+			{
+				Resolutions.push_back({R.RequestedPath, R.PhysicalPath});
+			}
+			return {{"fingerprint", Snapshot.ModuleResolutionFingerprint}, {"files", Files}, {"resolutions", Resolutions}};
+		}
+
+		std::optional<FCompileInputSnapshot> ReadSnapshot(const J& Value, const J& Inputs, const FLimits& Limits,
+		    const std::function<void()>& Check)
+		{
+			try
+			{
+				FCompileInputSnapshot Snapshot;
+				Snapshot.ModuleResolutionFingerprint = Value.at("fingerprint").get<std::uint64_t>();
+				const auto& Files = Value.at("files");
+				const auto& Resolutions = Value.at("resolutions");
+				if (!Files.is_array() || Files.empty() || Files.size() > Limits.Content.MaxFiles ||
+				    !Resolutions.is_array() || Resolutions.empty() || !Inputs.is_object())
+				{
+					return std::nullopt;
+				}
+				std::map<std::string, const J*> Digests;
+				for (auto I = Inputs.begin(); I != Inputs.end(); ++I)
+				{
+					Digests.emplace(PhysicalIdentity(PathUtil::FromUtf8(I.key())), &I.value());
+				}
+				for (const auto& File : Files)
+				{
+					Check();
+					FCompileFileInput Input{File.at(0).get<std::string>(), File.at(1).get<std::string>(), File.at(2).get<std::uint64_t>()};
+					const auto Path = PathUtil::FromUtf8(Input.PhysicalPath);
+					const auto Digest = Digests.find(PhysicalIdentity(Path));
+					if (!Path.is_absolute() || Input.Size > Limits.Content.MaxFileBytes || Input.Sha256.size() != 64 ||
+					    Digest == Digests.end() || *Digest->second != Input.Sha256)
+					{
+						return std::nullopt;
+					}
+					Snapshot.Files.push_back(std::move(Input));
+				}
+				for (const auto& Resolution : Resolutions)
+				{
+					FCompileInputResolution Input{Resolution.at(0).get<std::string>(), Resolution.at(1).get<std::string>()};
+					if (!PathUtil::FromUtf8(Input.RequestedPath).is_absolute() ||
+					    (!Input.PhysicalPath.empty() && !PathUtil::FromUtf8(Input.PhysicalPath).is_absolute()))
+					{
+						return std::nullopt;
+					}
+					Snapshot.Resolutions.push_back(std::move(Input));
+				}
+				Snapshot.bCacheable = true;
+				return Snapshot;
+			}
+			catch (const J::exception&)
+			{
+			}
+			return std::nullopt;
 		}
 		void CheckOwned(const fs::path& Root, const std::string& Owner, const FLimits& L)
 		{
@@ -346,13 +511,14 @@ namespace VeroScript::Build
 			return {{"format", "veroscript-application"}, {"formatVersion", "0.1.1"},
 			    {"id", T.value("options", J::object()).value("applicationId", T.at("packageName").get<std::string>())},
 			    {"version", Version(P, T)}, {"entry", Entry}, {"platform", P.Platform},
-			    {"requirements", {{"coreVersion", "0.1.1"}, {"capabilities", J::array()}}},
+			    {"requirements", {{"coreVersion", FormatVersion(VEROSCRIPT_VERSION)}, {"capabilities", J::array()}}},
 			    {"runtime", {{"mode", "external"}}}, {"environment", {{"mode", "external"}, {"requirements", Required}}},
 			    {"services", J::object()}, {"resources", J::array()}, {"files", "veroscript-app.files.json"}, {"extensions", J::object()}};
 		}
-		FCompileResult Compile(const FArtifact& Entry, const J& T, const FBuildPlan::FImpl& P,
+		template<typename FCompile>
+		auto Compile(const FArtifact& Entry, const J& T, const FBuildPlan::FImpl& P,
 		    const std::map<std::string, std::map<std::string, FArtifact>>& Produced,
-		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check)
+		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check, FCompile Invoke)
 		{
 			auto O = P.Services.Compile;
 			const auto Settings = T.value("compile", J::object());
@@ -446,18 +612,9 @@ namespace VeroScript::Build
 				M.Path = A.Path;
 				M.OwnerId = D.EntryOwnerId;
 				M.ContentIdentity = A.Identity;
-				auto Extension = NativePathText(PathUtil::FromUtf8(A.Path).extension());
-				std::transform(Extension.begin(), Extension.end(), Extension.begin(), [](unsigned char C)
+				if (A.Type != "file")
 				{
-					return static_cast<char>(std::tolower(C));
-				});
-				if (A.Kind == "library" || Extension == ".vslib")
-				{
-					M.Binary = std::make_shared<const std::vector<std::uint8_t>>(Data(Read(PathUtil::FromUtf8(A.Path), P.Request.Limits)));
-				}
-				else
-				{
-					M.Source = Read(PathUtil::FromUtf8(A.Path), P.Request.Limits);
+					Fail("module-type", "mapped modules must be source or library files", A.Path);
 				}
 				D.Modules.push_back(std::move(M));
 			}
@@ -473,18 +630,9 @@ namespace VeroScript::Build
 			{
 				Fail("compile-environment", Error);
 			}
-			for (const auto& I : Inputs)
-			{
-				if (PathUtil::FromUtf8(I.first).extension() == ".vs" && fs::is_regular_file(PathUtil::FromUtf8(I.first)) &&
-				    std::none_of(O.SourceOverlays.begin(), O.SourceOverlays.end(), [&](const auto& V)
-				{
-					return PathUtil::Equal(V.Path, I.first);
-				}))
-				{
-					O.SourceOverlays.push_back({I.first, Read(PathUtil::FromUtf8(I.first), P.Request.Limits)});
-				}
-			}
+			O.bTrackInputSnapshot = true;
 			const auto Previous = O.CompileProcessing.CheckCancelled;
+			const auto PreviousAnnotation = O.AnnotationProcessing.CheckCancelled;
 			O.CompileProcessing.CheckCancelled = [&]()
 			{
 				Check();
@@ -493,33 +641,23 @@ namespace VeroScript::Build
 					Previous();
 				}
 			};
-			O.AnnotationProcessing.CheckCancelled = O.CompileProcessing.CheckCancelled;
+			O.AnnotationProcessing.CheckCancelled = [&]()
+			{
+				Check();
+				if (PreviousAnnotation)
+				{
+					PreviousAnnotation();
+				}
+			};
 			FAnalysisControlScope Scope([&]()
 			{
 				Check();
 				return false;
 			});
-			auto C = VeroScriptCompile::CompileFile(Entry.Path, O);
-			if (!C.bSuccess)
+			auto C = Invoke(Entry.Path, O);
+			if (C.bSuccess)
 			{
-				Fail("compile", C.Error.Message, Entry.Path);
-			}
-			for (const auto& Path : C.LoadedModulePaths)
-			{
-				if (PathUtil::FromUtf8(Path).is_absolute() && fs::exists(PathUtil::FromUtf8(Path)))
-				{
-					Snapshot(PathUtil::FromUtf8(Path), Inputs, P.Request.Limits);
-				}
-			}
-			if (C.PreparedProgram)
-			{
-				for (const auto& Dp : C.PreparedProgram->GetDependencies())
-				{
-					if (Dp.bExists && PathUtil::FromUtf8(Dp.Path).is_absolute() && fs::exists(PathUtil::FromUtf8(Dp.Path)))
-					{
-						Snapshot(PathUtil::FromUtf8(Dp.Path), Inputs, P.Request.Limits);
-					}
-				}
+				RecordCompilationInputs(C.InputSnapshot, Inputs, P.Request.Limits, HasStableCompileInputs(P.Services));
 			}
 			return C;
 		}
@@ -554,9 +692,80 @@ namespace VeroScript::Build
 				Write(PathUtil::FromUtf8(NativePathText(File) + ".sig.json"), Signature);
 			}
 		}
-		void CompileTarget(const std::string& K, const J& T, const fs::path& Stage,
+
+		std::vector<std::uint8_t> WriteModulePackage(const FBytecodeModule& Module, const FPackageBuildOptions& Options,
+		    const std::string& Target, const fs::path& Stage, const FBuildPlan::FImpl& P,
+		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check)
+		{
+			const auto& Writer = P.Services.WriteModulePackage;
+			if (!Writer)
+			{
+				std::vector<std::uint8_t> Image;
+				std::string Error;
+				if (!BuildPackage(Module, Options, Image, Error))
+				{
+					Fail("package", Error);
+				}
+				return Image;
+			}
+			const auto Output = PathUtil::MakeTemporarySiblingPath(Stage / "module-image");
+			const auto OutputPath = NativePathText(Output);
+			const std::function<void(const std::string&)> Track = [&](const std::string& Input)
+			{
+				Check();
+				const auto Path = PathUtil::FromUtf8(Input).lexically_normal();
+				if (!Path.is_absolute() || Under(Path, Stage))
+				{
+					Fail("module-package-input", "writer inputs must be absolute paths outside staging", Input);
+				}
+				Snapshot(Path, Inputs, P.Request.Limits);
+			};
+			FDiagnostic Diagnostic;
+			try
+			{
+				Check();
+				const bool Written = Writer({Module, Options, Target, OutputPath, P.Request.Limits, Check, Track}, Diagnostic);
+				Check();
+				if (!Written)
+				{
+					Fail(Diagnostic.Code.empty() ? "module-package-writer" : Diagnostic.Code,
+					    Diagnostic.Message.empty() ? "host module package writer failed" : Diagnostic.Message, Diagnostic.Path);
+				}
+			}
+			catch (const FFailure&)
+			{
+				throw;
+			}
+			catch (const std::exception& Error)
+			{
+				Fail("module-package-writer", Error.what(), OutputPath);
+			}
+			catch (...)
+			{
+				Fail("module-package-writer", "host module package writer threw an exception", OutputPath);
+			}
+			Physical(Output);
+			FArtifactData Image;
+			FPackageData Decoded;
+			std::string Error;
+			if (!ReadArtifactFile({OutputPath, {}, {}}, {P.Request.Limits.Content.MaxFileBytes, Check}, Image, Error) ||
+			    !ReadPackage(FByteView(Image.Bytes), Decoded, Error))
+			{
+				Fail("module-package-image", Error, OutputPath);
+			}
+			if (Decoded.Kind != Options.Kind || Decoded.PackageName != Options.PackageName ||
+			    Decoded.PackageVersion != Options.PackageVersion)
+			{
+				Fail("module-package-identity", "written image differs from the planned package identity", OutputPath);
+			}
+			fs::remove(Output);
+			return std::move(Image.Bytes);
+		}
+
+		void CompileTarget(const std::string& Target, const std::string& K, const J& T, const fs::path& Stage,
 		    const FBuildPlan::FImpl& P, const std::map<std::string, std::map<std::string, FArtifact>>& Produced,
-		    std::map<std::string, std::string>& Inputs, bool& Cacheable, const std::function<void()>& Check)
+		    std::map<std::string, std::string>& Inputs, FTargetResult& Result, bool& Cacheable,
+		    const std::function<void()>& Check)
 		{
 			const auto Entry = Resolve(T.at("entry"), P, Produced, Inputs);
 			if (Entry.Type != "file")
@@ -704,34 +913,23 @@ namespace VeroScript::Build
 				RemoveOwnedTree(Content, Stage);
 				return;
 			}
-			auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check);
-			Cacheable = Cacheable && (!Compiled.PreparedProgram || Compiled.PreparedProgram->IsCacheable());
-			if (!Compiled.CompileExtensionDependencies.empty())
+			auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check, VeroScriptCompile::CompileFile);
+			if (!Compiled.bSuccess)
 			{
-				Cacheable = false;
+				Check();
+				Fail("compile", Compiled.Error.Message,
+				    Compiled.Error.Location.FileLabel.empty() ? Entry.Path : Compiled.Error.Location.FileLabel);
 			}
-			if (Compiled.PreparedProgram)
-			{
-				for (const auto& D : Compiled.PreparedProgram->GetDependencies())
-				{
-					if (!PathUtil::FromUtf8(D.Path).is_absolute())
-					{
-						Cacheable = false;
-					}
-				}
-			}
+			Result.InputSnapshot = std::move(Compiled.InputSnapshot);
+			Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->bCacheable &&
+			    Compiled.CompileExtensionDependencies.empty();
 			FPackageBuildOptions Options;
 			Options.Kind = K == "library" ? EPackageKind::Library : EPackageKind::Application;
 			Options.PackageName = T.at("packageName");
 			const auto Version = T.value("packageVersion", "0");
 			std::from_chars(Version.data(), Version.data() + Version.size(), Options.PackageVersion);
 			Options.bStripDebugInfo = T.value("compile", J::object()).value("stripDebugInfo", false);
-			std::vector<std::uint8_t> Image;
-			std::string Error;
-			if (!BuildPackage(*Compiled.Module, Options, Image, Error))
-			{
-				Fail("package", Error);
-			}
+			auto Image = WriteModulePackage(*Compiled.Module, Options, Target, Stage, P, Inputs, Check);
 			if (K == "library")
 			{
 				Write(Output, Text(Image));
@@ -761,6 +959,15 @@ namespace VeroScript::Build
 				auto Signature = Protection;
 				Signature.EncryptionKey.clear();
 				ProtectFile(Output, "application", Signature, P);
+			}
+			if (P.Services.WriteModulePackage)
+			{
+				// Validate the actual staged application with the consumer's provider services.
+				const auto App = Application::FApplication::Open(NativePathText(Output), ApplicationServices(P),
+				    E, P.Request.Limits.Content);
+				Require(bool(App), E);
+				Application::FPreparedApplication Prepared;
+				Require(App->Prepare(Prepared, E), E);
 			}
 			RemoveOwnedTree(Content, Stage);
 		}
@@ -1025,21 +1232,11 @@ namespace VeroScript::Build
 		{
 			// Keep the shared plan immutable; all local readers use this execution deadline.
 			auto P = *Plan.Impl;
-			const auto Started = std::chrono::steady_clock::now();
-			const auto Check = [Cancel = P.Request.CheckCancelled, Timeout = P.Request.Limits.TimeoutMilliseconds, Started]()
-			{
-				if (Cancel)
-				{
-					Cancel();
-				}
-				if (Timeout && std::chrono::steady_clock::now() - Started > std::chrono::milliseconds(Timeout))
-				{
-					Fail("build-timeout", "build deadline exceeded");
-				}
-			};
+			const auto Check = ExecutionCheck(P.Request);
 			auto Limits = P.Request.Limits;
 			Limits.Content.CheckCancelled = Check;
 			P.Request.Limits.Content.CheckCancelled = Check;
+			P.Request.CheckCancelled = Check;
 			std::shared_ptr<const FBuildPlan> Refreshed;
 			if (!FBuilder::Plan(P.Request, P.Services, Refreshed, Error)) return false;
 			if (Refreshed->Impl->Identity != P.Identity)
@@ -1048,12 +1245,15 @@ namespace VeroScript::Build
 			}
 			std::map<std::string, std::map<std::string, FArtifact>> Produced;
 			std::map<std::string, std::string> Inputs = P.Inputs;
+			Result.Targets.reserve(P.Order.size());
 			for (const auto& N : P.Order)
 			{
-				Check();
 				Current = N;
+				Check();
 				const auto& T = P.Targets.at(N);
 				const auto K = T.at("kind").get<std::string>();
+				const bool CompiledTarget = IsCompiledTarget(T);
+				const bool ScriptStep = K == "custom" && T.value("provider", "") == "script";
 				FTargetResult R;
 				R.Id = N;
 				if (K == "group")
@@ -1091,14 +1291,16 @@ namespace VeroScript::Build
 				{
 					Cacheable = false;
 				}
-				if (K == "custom" && T.value("provider", "") == "script" && P.Services.Identity.empty() &&
-				    P.Services.Compile.ScriptCompileExtensions.VmBackendFactory)
+				if (ScriptStep && P.Services.Identity.empty() && P.Services.Compile.ScriptCompileExtensions.VmBackendFactory)
 				{
 					Cacheable = false;
 				}
-				// Native callbacks without a stable service identity cannot reuse compilation outputs.
-				if ((K == "library" || K == "application") && P.Services.Identity.empty() &&
-				    (P.Services.Compile.Bindings || P.Services.Compile.Natives || P.Services.Compile.CompileProcessing.Registry || P.Services.Compile.AnnotationProcessing.Registry))
+				if ((K == "library" || K == "application") && !HasStableCompileInputs(P.Services))
+				{
+					Cacheable = false;
+				}
+				if (CompiledTarget && P.Services.WriteModulePackage &&
+				    (!P.Services.bModulePackageWriterDeterministic || P.Services.Identity.empty()))
 				{
 					Cacheable = false;
 				}
@@ -1110,17 +1312,21 @@ namespace VeroScript::Build
 				}
 				if (Cacheable && !Previous.is_null() && Previous.value("cacheable", false) && Previous.at("step") == StepKey)
 				{
-					bool Valid = true;
-					for (auto I = Previous.at("inputs").begin(); I != Previous.at("inputs").end(); ++I)
+					if ((CompiledTarget || ScriptStep) && Previous.contains("compileInputs"))
+					{
+						R.InputSnapshot = ReadSnapshot(Previous.at("compileInputs"), Previous.at("inputs"), Limits, Check);
+					}
+					bool Valid = !(CompiledTarget || ScriptStep) || R.InputSnapshot.has_value();
+					for (auto I = Previous.at("inputs").begin(); Valid && I != Previous.at("inputs").end(); ++I)
 					{
 						Check();
 						const auto Path = PathUtil::FromUtf8(I.key());
 						if (!fs::exists(Path) || I.value() != Fingerprint(Path, Limits))
 						{
 							Valid = false;
-							break;
 						}
 					}
+					Valid = Valid && (!R.InputSnapshot || ResolutionsCurrent(*R.InputSnapshot, Check));
 					if (Valid)
 					{
 						for (auto I = Previous.at("inputs").begin(); I != Previous.at("inputs").end(); ++I)
@@ -1144,6 +1350,7 @@ namespace VeroScript::Build
 						Result.Targets.push_back(std::move(R));
 						continue;
 					}
+					R.InputSnapshot.reset();
 				}
 				Staging = PathUtil::MakeTemporarySiblingPath(FinalRoot);
 				std::vector<std::shared_ptr<const void>> DirectoryLeases;
@@ -1190,7 +1397,7 @@ namespace VeroScript::Build
 				}
 				if (K == "library" || K == "application")
 				{
-					CompileTarget(K, T, Staging, P, Produced, Inputs, Cacheable, Check);
+					CompileTarget(N, K, T, Staging, P, Produced, Inputs, R, Cacheable, Check);
 				}
 				else if (K == "distribution")
 				{
@@ -1261,7 +1468,12 @@ namespace VeroScript::Build
 					const auto Provider = T.at("provider").get<std::string>();
 					if (Provider == "process" || Provider == "script")
 					{
-						RunBuiltinStep(Provider, C, P.Services);
+						RunBuiltinStep(Provider, C, P.Services, R.InputSnapshot);
+						if (ScriptStep)
+						{
+							RecordCompilationInputs(R.InputSnapshot, Inputs, Limits, true);
+							Cacheable = Cacheable && R.InputSnapshot && R.InputSnapshot->bCacheable;
+						}
 					}
 					else
 					{
@@ -1279,6 +1491,10 @@ namespace VeroScript::Build
 				}
 				Check();
 				VerifyInputs(Inputs, Limits);
+				if (R.InputSnapshot && !ResolutionsCurrent(*R.InputSnapshot, Check))
+				{
+					Fail("plan-stale", "compile input resolution changed after compilation");
+				}
 				J Outputs = J::array();
 				for (const auto& O : P.Outputs.at(N))
 				{
@@ -1301,13 +1517,30 @@ namespace VeroScript::Build
 					Produced[N][O.first] = A;
 					R.Artifacts.push_back(std::move(A));
 				}
-				const J Receipt{{"format", "veroscript-build-output"}, {"formatVersion", "0.1.1"}, {"owner", Owner},
+				J Receipt{{"format", "veroscript-build-output"}, {"formatVersion", "0.1.1"}, {"owner", Owner},
 				    {"step", StepKey}, {"cacheable", Cacheable}, {"inputs", Inputs}, {"outputs", Outputs}};
-				Write(Staging / ReceiptName, Receipt.dump());
+				auto ReceiptText = Receipt.dump();
+				if (Cacheable && R.InputSnapshot)
+				{
+					Receipt["compileInputs"] = EncodeSnapshot(*R.InputSnapshot);
+					auto WithSnapshot = Receipt.dump();
+					if (WithSnapshot.size() <= Limits.Content.MaxMetadataBytes)
+					{
+						ReceiptText = std::move(WithSnapshot);
+					}
+					else
+					{
+						Receipt.erase("compileInputs");
+						Receipt["cacheable"] = false;
+						ReceiptText = Receipt.dump();
+					}
+				}
+				Write(Staging / ReceiptName, ReceiptText);
 				CheckOwned(Staging, Owner, Limits);
 				Check();
 				const auto Backup = PathUtil::MakeTemporarySiblingPath(FinalRoot);
-				if (fs::exists(FinalRoot))
+				const bool HadPreviousOutput = fs::exists(FinalRoot);
+				if (HadPreviousOutput)
 				{
 					CheckOwned(FinalRoot, Owner, Limits);
 					fs::rename(FinalRoot, Backup);
@@ -1320,20 +1553,36 @@ namespace VeroScript::Build
 				}
 				catch (...)
 				{
-					if (fs::exists(Backup) && !fs::exists(FinalRoot))
+					if (HadPreviousOutput && fs::exists(Backup) && !fs::exists(FinalRoot))
 					{
 						fs::rename(Backup, FinalRoot);
 					}
 					throw;
 				}
-				DirectoryLeases.clear();
-				if (fs::exists(Backup))
-				{
-					Physical(Backup);
-					CheckOwned(Backup, Owner, Limits);
-					RemoveOwnedTree(Backup, FinalRoot.parent_path());
-				}
 				Result.Targets.push_back(std::move(R));
+				DirectoryLeases.clear();
+				if (HadPreviousOutput)
+				{
+					// Publication has committed. Cleanup cannot cancel or undo this target.
+					try
+					{
+						auto CleanupLimits = Limits;
+						CleanupLimits.Content.CheckCancelled = {};
+						CheckOwned(Backup, Owner, CleanupLimits);
+						RemoveOwnedTree(Backup, FinalRoot.parent_path());
+					}
+					catch (const FFailure& Failure)
+					{
+						auto Diagnostic = Failure.Diagnostic;
+						Diagnostic.Target = N;
+						Diagnostic.Stage = "cleanup";
+						Result.Diagnostics.push_back(std::move(Diagnostic));
+					}
+					catch (const std::exception& Failure)
+					{
+						Result.Diagnostics.push_back({"build-cleanup", Failure.what(), N, NativePathText(Backup), "cleanup"});
+					}
+				}
 			}
 			Error = {};
 			return true;
@@ -1362,5 +1611,102 @@ namespace VeroScript::Build
 		}
 		Result.Diagnostics.push_back(Error);
 		return false;
+	}
+
+	bool FBuilder::InspectApplication(const FBuildPlan& Plan, FApplicationInspectionResult& Result, FDiagnostic& Error)
+	{
+		Result = {};
+		Result.Owner = Plan.Impl;
+		if (!CanInspectDeclarations(*Plan.Impl))
+		{
+			Result.Route = EApplicationInspectionRoute::StandardBuild;
+			return Execute(Plan, Result.Build, Error);
+		}
+
+		const auto& Target = Plan.GetOrder().front();
+		try
+		{
+			auto P = *Plan.Impl;
+			const auto Check = ExecutionCheck(P.Request);
+			P.Request.CheckCancelled = P.Request.Limits.Content.CheckCancelled = Check;
+			std::shared_ptr<const FBuildPlan> Refreshed;
+			if (!FBuilder::Plan(P.Request, P.Services, Refreshed, Error)) return false;
+			if (Refreshed->GetIdentity() != P.Identity)
+			{
+				Fail("plan-stale", "build inputs or provider configuration changed since planning");
+			}
+
+			auto Inputs = P.Inputs;
+			const auto& T = P.Targets.at(Target);
+			const auto Entry = Resolve(T.at("entry"), P, {}, Inputs);
+			if (Entry.Type != "file")
+			{
+				Fail("entry-type", "compile entry must be a source file", Entry.Path);
+			}
+			auto Inspected = Compile(Entry, T, P, {}, Inputs, Check,
+			    [](std::string_view Label, const FCompileOptions& Options)
+			{
+				return VeroScriptCompile::InspectFile(Label, Options);
+			});
+			if (!Inspected.bSuccess)
+			{
+				Result.Declarations = std::move(Inspected);
+				Check();
+				const auto& Failure = Result.Declarations.Error;
+				Fail("inspect-compile", Failure.Message,
+				    Failure.Location.FileLabel.empty() ? Entry.Path : Failure.Location.FileLabel);
+			}
+			VerifyInputs(Inputs, P.Request.Limits);
+			if (Inspected.InputSnapshot && !ResolutionsCurrent(*Inspected.InputSnapshot, Check))
+			{
+				Fail("plan-stale", "compile input resolution changed during inspection");
+			}
+			Check();
+			Result.Declarations = std::move(Inspected);
+			Result.PlanIdentity = P.Identity;
+			Error = {};
+			return true;
+		}
+		catch (const FFailure& Failure)
+		{
+			Error = Failure.Diagnostic;
+			Error.Target = Target;
+			Error.Stage = "inspect";
+		}
+		catch (const std::exception& Failure)
+		{
+			Error = {"build-inspect", Failure.what(), Target, {}, "inspect"};
+		}
+		return false;
+	}
+
+	bool FBuilder::CanReuseApplicationInspection(const FBuildPlan& Plan, std::string_view Identity,
+	    const FCompileInputSnapshot& Snapshot)
+	{
+		const auto& P = *Plan.Impl;
+		if (P.Identity != Identity || !Snapshot.bCacheable || !HasStableCompileInputs(P.Services) ||
+		    !CanInspectDeclarations(P))
+		{
+			return false;
+		}
+		try
+		{
+			auto Request = P.Request;
+			const auto Check = ExecutionCheck(Request);
+			Request.CheckCancelled = Check;
+			std::shared_ptr<const FBuildPlan> Refreshed;
+			FDiagnostic Diagnostic;
+			if (!FBuilder::Plan(Request, P.Services, Refreshed, Diagnostic) || Refreshed->GetIdentity() != Identity) return false;
+			FAnalysisControlScope Scope([&]()
+			{
+				Check();
+				return false;
+			});
+			return Snapshot.AreInputsCurrent();
+		}
+		catch (const std::exception&)
+		{
+			return false;
+		}
 	}
 }

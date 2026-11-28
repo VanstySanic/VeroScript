@@ -9,7 +9,7 @@ SDL3 백엔드는 SDL 3.4.18과 공급자 ID `sdl3`를 사용합니다. `platfor
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptSdl3 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice와 CreateDeviceAsync는 기본 API 선택을 공유합니다. 네�
 
 ## 오디오
 
-오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.1.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
+오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.2.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
 
 스트림은 일시정지 상태로 시작하며 서로 독립적입니다. 녹음 초과 시 읽지 않은 데이터를 비우고 플래그를 유지합니다. 오디오 스레드는 스크립트 콜백을 실행하지 않습니다. 스트림을 닫고 소유 스레드에서 지연 해제를 마칩니다. 배포한 Linux SDK에는 ALSA/PulseAudio 같은 실제 드라이버가 필요합니다. 마이크 권한과 브라우저 사용자 동작은 호스트 책임이며 장치 가용성은 실제 대상에서 확인합니다.
 

@@ -15,6 +15,7 @@ from collections import deque
 import json
 import os
 from pathlib import Path, PurePosixPath
+from veroscript_locale_registry import REGISTRY, load_locale_registry
 from veroscript_paths import module_root, repository_root, module_route, source_route
 import re
 import string
@@ -31,6 +32,8 @@ INTEGRATION_MARKER = '.documentation.json'
 OVERVIEW = 'Overview'
 STANDARDS = 'Standards'
 TUTORIALS = 'Tutorials'
+RELEASES = 'Releases'
+USER_SECTIONS = ('User/', TUTORIALS + '/', RELEASES + '/')
 DOC_TEXT_SUFFIXES = {'.md', '.json', '.vs', '.svg', '.txt', '.html', '.css', '.js', '.ts', '.xml', '.yaml', '.yml'}
 
 
@@ -47,6 +50,10 @@ def require_current_documentation(path):
 def load_settings(repo):
 	"""Expand module-relative catalog routes without tying them to a folder name."""
 	settings = json.loads(read_text(module_root(repo) / 'Resources/Docs/documentation.json'))
+	if 'locales' in settings:
+		raise ValueError(f'Maintain the official language list in {REGISTRY}')
+	settings['localeRegistry'] = load_locale_registry(repo)
+	settings['locales'] = list(settings['localeRegistry'])
 	if 'integrationRoot' in settings:
 		raise ValueError('integrationRoot is obsolete; collections are assembled temporarily at publication')
 	if settings.get('standardsRoot') and settings.get('standardsAudience', 'Developer') != 'Developer':
@@ -104,7 +111,7 @@ def _escaped(text, index):
 	return bool(count % 2)
 
 
-def prose_mask(text, *, inline=True):
+def prose_mask(text, *, inline=True, keep_comments=()):
 	"""Keep source offsets, excluding code/comments but retaining list prose.
 
     Recognize quote/list containers before deciding whether indentation is code.
@@ -171,7 +178,8 @@ def prose_mask(text, *, inline=True):
 		else:
 			index = match.end()
 			continue
-		masked = masked[:match.start()] + _erase(masked[match.start():end]) + masked[end:]
+		if masked[match.start():end] not in keep_comments:
+			masked = masked[:match.start()] + _erase(masked[match.start():end]) + masked[end:]
 		index = end
 	return masked
 
@@ -583,8 +591,6 @@ def catalog(repo):
 	if settings['schemaVersion'] != 1:
 		raise ValueError('Unsupported documentation catalog schema')
 	locales = settings['locales']
-	if not locales or len(locales) != len(set(locales)):
-		raise ValueError('Empty/duplicate documentation locales')
 	user, developer, manifests = {}, [], []
 	seen_modules = set()
 	for entry in settings['modules']:
@@ -720,7 +726,10 @@ def user_mapping(repo):
 	for locale in settings['locales']:
 		if locale + '/index.md' not in mapping.values():
 			raise ValueError(f'Missing published User locale entrypoint: {locale}/index.md')
-	return settings, mapping
+	return settings, {
+		source: output if output.startswith(TUTORIALS + '/') else 'User/' + output
+		for source, output in mapping.items()
+	}
 
 
 def source_repository_navigation(settings, locale=None):
@@ -728,17 +737,15 @@ def source_repository_navigation(settings, locale=None):
 	repository = settings.get('repositoryBaseUrl')
 	if not repository:
 		return ''
-	labels = {'en-US': 'Source code on GitHub', 'fr-FR': 'Code source sur GitHub',
-			  'ja-JP': 'GitHub のソースコード', 'ko-KR': 'GitHub 소스 코드',
-			  'zh-CN': 'GitHub 源码仓库', 'zh-TW': 'GitHub 原始碼儲存庫'}
-	return '[' + labels.get(locale, 'Source code / 源码') + '](' + repository.rstrip('/') + ')\n\n'
+	label = settings['localeRegistry'][locale]['documentation']['source'] if locale else 'Source code / 源码'
+	return '[' + label + '](' + repository.rstrip('/') + ')\n\n'
 
 
 def user_bundle(repo):
 	"""Return portable, self-contained User bytes at stable published routes."""
 	settings, mapping = user_mapping(repo)
 	result = {}
-	index = '# VeroScript\n\n' + source_repository_navigation(settings) + '\n'.join('- [' + locale + '](' + locale + '/index.md)' for locale in settings['locales']) + '\n'
+	index = '# VeroScript\n\n' + source_repository_navigation(settings) + '\n'.join('- [' + locale + '](User/' + locale + '/index.md)' for locale in settings['locales']) + '\n'
 	if settings.get('tutorialsRoot'):
 		index += '\n[Tutorials / 教程](Tutorials/README.md)\n'
 	index = re.sub(r'(?<![A-Za-z])Script/', module_route(repo) + '/', index)
@@ -811,14 +818,41 @@ def localized_bundle(repo, route, output, locales, entrypoint):
 	return result, sources
 
 
+def release_note_sources(repo, locales, manifests):
+	shared = repo / source_route(repo, DOCS_ROOT + '/' + RELEASES)
+	roots = [(shared, PurePosixPath())]
+	roots.extend((path.parent / RELEASES, safe_route(manifest['module'])) for path, manifest in manifests
+		if path.parent / RELEASES != shared)
+	for root, module in roots:
+		reject_linked_ancestors(root, repo)
+		if not root.exists():
+			continue
+		inventories = {locale: set() for locale in locales}
+		for file in check_tree(root, validate_links=False):
+			parts = file.relative_to(root).parts
+			if len(parts) < 2 or parts[0] not in inventories:
+				raise ValueError(f'Unlisted release note locale/path: {file}')
+			locale, *rest = parts
+			name = PurePosixPath(*rest)
+			if file.suffix.lower() == '.md' and not read_text(file).strip():
+				raise ValueError(f'Empty release note: {file}')
+			inventories[locale].add(name)
+			yield file.resolve(), (PurePosixPath(RELEASES, locale) / module / name).as_posix()
+		baseline = inventories[locales[0]]
+		if not baseline or any(pages != baseline for pages in inventories.values()):
+			raise ValueError(f'Release note locale page parity mismatch: {root}')
+		if root == shared and PurePosixPath('index.md') not in baseline:
+			raise ValueError(f'Missing release note locale entrypoint: {root}')
+
+
 def collection_bundle(repo):
 	"""Extract module User/Developer docs into one portable integrated tree."""
 	repo = repo.resolve()
-	settings, users = user_mapping(repo)
-	_, _, _, manifests = catalog(repo)
+	settings, mapping = user_mapping(repo)
+	_, user_sources, developer, manifests = catalog(repo)
+	from veroscript_doc_navigation import check_navigation
+	check_navigation(repo, settings, user_sources, developer, manifests)
 	module_entrypoints(repo, settings, manifests)
-	mapping = {source: output if output.startswith(TUTORIALS + '/') else 'User/' + output
-			   for source, output in users.items()}
 	routes = {output.casefold() for output in mapping.values()}
 	def add(source, output):
 		output = safe_route(output).as_posix()
@@ -851,6 +885,9 @@ def collection_bundle(repo):
 	_, overview_sources = overview_bundle(repo, settings['locales'])
 	for source, output in overview_sources.items():
 		add(source, output)
+	for source, output in release_note_sources(repo, settings['locales'], manifests):
+		add(source, output)
+	release_indexes = [locale for locale in settings['locales'] if f'{RELEASES}/{locale}/index.md'.casefold() in routes]
 	# User's existing dependencies keep their published locations. Dependencies
 	# added by Developer or Overview pages live beside the audiences, outside User.
 	support = [(repo / safe_route(item['source']), item['output']) for item in settings['resources']]
@@ -878,6 +915,8 @@ def collection_bundle(repo):
 	selector = '# VeroScript\n\n' + source_repository_navigation(settings) + '\n'.join('- [' + locale + '](' + locale + '/index.md)' for locale in settings['locales']) + '\n'
 	if settings.get('tutorialsRoot'):
 		selector += '\n[Tutorials / 教程](../Tutorials/README.md)\n'
+	if release_indexes:
+		selector += '\n## Release notes / 发行说明\n\n' + ''.join(f'- [{locale}](../{RELEASES}/{locale}/index.md)\n' for locale in release_indexes)
 	result = {'User/README.md': selector.encode('utf-8')}
 	for source, output in mapping.items():
 		if output in result:
@@ -892,13 +931,14 @@ def collection_bundle(repo):
 						raise ValueError(f'Root-relative integrated documentation link: {source}: {url}')
 					return None
 				target, query, fragment = resolved
-				if target == repo / source_route(repo, DOCS_ROOT) / 'README.md':
+				is_release_note = output.startswith(RELEASES + '/')
+				if not is_release_note and target == repo / source_route(repo, DOCS_ROOT) / 'README.md':
 					return relative_url(Path(output), Path('README.md'), query, fragment)
-				if target in mapping:
+				if target in mapping and (not is_release_note or mapping[target].startswith(USER_SECTIONS)):
 					return relative_url(Path(output), Path(mapping[target]), query, fragment)
 				if target.is_dir():
 					index = target / 'index.md'
-					if index in mapping:
+					if index in mapping and (not is_release_note or mapping[index].startswith(USER_SECTIONS)):
 						return relative_url(Path(output), Path(mapping[index]), query, fragment)
 				base = settings.get('repositoryBaseUrl')
 				if not base or not target.is_relative_to(repo):
@@ -907,27 +947,17 @@ def collection_bundle(repo):
 				return base.rstrip('/') + '/' + kind + '/' + quote(settings['repositoryRef'], safe='') + '/' + quote(target.relative_to(repo).as_posix(), safe='/._-~') + ('?' + query if query else '') + ('#' + quote(fragment, safe='-_') if fragment else '')
 			data = rewrite_links(data.decode('utf-8'), convert).encode('utf-8')
 		result[output] = publication_bytes(source, data)
-	titles = {'en-US': 'Developer documentation', 'fr-FR': 'Documentation développeur',
-			  'ja-JP': '開発者文書', 'ko-KR': '개발자 문서', 'zh-CN': '开发文档', 'zh-TW': '開發文件'}
-	language_labels = {'en-US': 'Language', 'fr-FR': 'Langue', 'ja-JP': '言語',
-					   'ko-KR': '언어', 'zh-CN': '语言', 'zh-TW': '語言'}
-	overview_labels = {'en-US': 'Integrated overview and reading paths', 'fr-FR': 'Vue d’ensemble et parcours de lecture',
-					   'ja-JP': '総合概要と読む順序', 'ko-KR': '통합 개요와 읽기 순서',
-					   'zh-CN': '综合总览与阅读路线', 'zh-TW': '綜合總覽與閱讀路線'}
-	standards_labels = {'en-US': 'Project development and contribution standards',
-					'fr-FR': 'Règles de développement et de contribution au projet',
-					'ja-JP': '本プロジェクトの開発・貢献規約', 'ko-KR': '이 프로젝트의 개발 및 기여 규약',
-					'zh-CN': '本项目开发与贡献规范', 'zh-TW': '本專案開發與貢獻規範'}
-	for locale in settings['locales']:
-		index = '# VeroScript — ' + titles.get(locale, 'Developer documentation') + '\n\n' + source_repository_navigation(settings, locale)
-		index += '[' + overview_labels.get(locale, 'Integrated overview') + '](../../Overview/' + locale + '/index.md)\n\n'
+	for locale, entry in settings['localeRegistry'].items():
+		labels = entry['documentation']
+		index = '# VeroScript — ' + labels['developerTitle'] + '\n\n' + source_repository_navigation(settings, locale)
+		index += '[' + labels['overview'] + '](../../Overview/' + locale + '/index.md)\n\n'
 		if settings.get('standardsRoot'):
-			index += '[' + standards_labels.get(locale, 'Project development and contribution standards') + '](../../Standards/' + locale + '/README.md)\n\n'
+			index += '[' + labels['standards'] + '](../../Standards/' + locale + '/README.md)\n\n'
 		for _, manifest in manifests:
 			if manifest.get('developer'):
 				module = manifest['module']
 				index += '- [' + module + '](' + quote(module, safe='/._-~') + '/index.md)\n'
-		index += '\n' + language_labels.get(locale, 'Language') + ': ' + ' · '.join('[' + other + '](' + ('index.md' if other == locale else '../' + other + '/index.md') + ')' for other in settings['locales']) + '\n'
+		index += '\n' + labels['language'] + ': ' + ' · '.join('[' + other + '](' + ('index.md' if other == locale else '../' + other + '/index.md') + ')' for other in settings['locales']) + '\n'
 		result[f'Developer/{locale}/index.md'] = index.encode('utf-8')
 	result['Developer/README.md'] = ('# VeroScript — Developer\n\n' + source_repository_navigation(settings) + '\n'.join('- [' + locale + '](' + locale + '/index.md)' for locale in settings['locales']) + '\n').encode('utf-8')
 	docs_route = module_route(repo, 'Resources/Docs')
@@ -955,6 +985,10 @@ def collection_bundle(repo):
 		if settings.get(key):
 			title = 'Standards — Project development and contributions / 本项目开发与贡献' if section == STANDARDS else section
 			index += '\n## ' + title + '\n\n' + '\n'.join('- [' + locale + '](' + section + '/' + locale + '/' + entrypoint + ')' for locale in settings['locales']) + '\n'
+	if release_indexes:
+		index += ('\n## Release notes / 发行说明\n\n'
+			'All and User include the localized release notes. / All 和 User 均包含多语言发行说明。\n\n'
+			+ ''.join(f'- [{locale}]({RELEASES}/{locale}/index.md)\n' for locale in release_indexes))
 	result['README.md'] = index.encode('utf-8')
 	routes = {name.casefold() for name in result}
 	if len(routes) != len(result):
@@ -976,7 +1010,7 @@ def authored_snapshot(repo):
 	reject_linked_ancestors(config_path, repo)
 	settings = load_settings(repo)
 	result = {CATALOG: config_path.read_bytes()}
-	roots = [root]
+	roots = [root, module_root(repo) / REGISTRY, module_root(repo) / 'README.md']
 	roots.extend((repo / safe_route(route)).parent for route in settings['modules'])
 	roots.extend((repo / safe_route(route)).parent.parent.parent / 'README.md' for route in settings['modules'])
 	roots.extend(repo / safe_route(item['source']) for item in settings['resources'])
@@ -1051,9 +1085,9 @@ def publication_bundle(repo, audience='All'):
 
 
 def user_projection(bundle):
-	"""Project an intact All collection into one complete offline User tree."""
-	routes = {name: name.removeprefix('User/') for name in bundle
-			  if name.startswith(('User/', TUTORIALS + '/'))}
+	"""Keep the published sections and rebase the User selector to the root."""
+	routes = {name: 'README.md' if name == 'User/README.md' else name for name in bundle
+			  if name.startswith(USER_SECTIONS)}
 	outputs = {name.casefold() for name in routes.values()}
 	if len(outputs) != len(routes):
 		raise ValueError('Duplicate User publication output')
@@ -1105,7 +1139,8 @@ def select_user_source(repo, source):
 	scratch = repo.resolve() / '.tmp'
 	reject_linked_ancestors(scratch, repo.resolve())
 	scratch.mkdir(exist_ok=True)
-	key = hashlib.sha256(actual[INTEGRATION_MARKER]).hexdigest()
+	projected_files = {name: hashlib.sha256(data).hexdigest() for name, data in bundle.items()}
+	key = hashlib.sha256(json.dumps(projected_files, sort_keys=True).encode('utf-8')).hexdigest()
 	destination = scratch / ('docs-user-view-' + key)
 	reject_linked_ancestors(destination, repo.resolve())
 	if destination.exists():
@@ -1339,6 +1374,7 @@ def verify_publication(repo, destination, audience='All'):
 		changed = sorted(name for name in set(actual) | set(expected) if actual.get(name) != expected.get(name))
 		raise ValueError('Missing/stale/unexpected published documentation: ' + ', '.join(changed[:20]))
 	check_tree(destination)
+	return expected
 
 
 def verify_bundle(repo, destination):
@@ -1452,7 +1488,7 @@ def portable_tree(repo, source, destination):
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument('command', choices=('check', 'build', 'verify', 'publish', 'verify-publication', 'sync-standards', 'check-collection', 'select-user', 'portable', 'portable-file', 'asset-file', 'sdk', 'check-tree', 'archive', 'resources-index'))
+	parser.add_argument('command', choices=('check', 'build', 'verify', 'publish', 'verify-publication', 'sync-standards', 'sync-navigation', 'check-collection', 'select-user', 'portable', 'portable-file', 'asset-file', 'sdk', 'check-tree', 'archive', 'resources-index'))
 	parser.add_argument('--repo', type=Path, default=repository_root())
 	parser.add_argument('--output', type=Path)
 	parser.add_argument('--source', type=Path)
@@ -1473,6 +1509,11 @@ def main():
 		else:
 			verify_publication(args.repo, args.output, audience)
 			print(f'Integrated {audience} publication verified: {args.output}')
+	elif args.command == 'sync-navigation':
+		if args.output is not None or args.source is not None:
+			parser.error('sync-navigation updates source language selectors; do not pass --source/--output')
+		from veroscript_doc_navigation import sync_navigation
+		print(f'Documentation language navigation synchronized: {sync_navigation(args.repo)} files')
 	elif args.command in {'sync-standards', 'check-collection'}:
 		if args.output is not None or args.source is not None:
 			parser.error('sync-standards/check-collection read author originals; do not pass --source/--output')
@@ -1518,6 +1559,8 @@ def main():
 		portable_tree(args.repo, args.source, args.output)
 	elif args.command == 'check':
 		settings, user, developer, manifests = catalog(args.repo)
+		from veroscript_doc_navigation import check_navigation
+		check_navigation(args.repo, settings, user, developer, manifests)
 		entrypoints = module_entrypoints(args.repo, settings, manifests)
 		entrypoints.extend(documentation_entrypoints(args.repo, settings))
 		tutorials = list((args.repo / settings.get('tutorialsRoot', module_route(args.repo, 'Resources/Docs/Tutorials'))).rglob('*.md'))

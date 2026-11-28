@@ -138,6 +138,38 @@ namespace
 		Require(std::get<std::int32_t>(Value) == 13 && std::get<std::int32_t>(Arguments.front()) == 13 &&
 			Events == std::vector<std::string>{"call:Set", "write:12"}, "Proceed preserves ref write-back and notification order");
 	}
+	void CopyHooksAfterReload(const EExecutionBackend Backend)
+	{
+		FHost Host;
+		VeroScriptSession Session(Host);
+		Configure(Session, Backend);
+		const auto Source = [](const bool bWithHook)
+		{
+			return std::string("struct Item{int value=7;") +
+			    (bWithHook ? "Item()=default;Item(const ref Item other){value=other.value+100;}" : "") +
+			    "};struct Options{Item child;};Options input=Options();"
+			    "int set_input(){input.child.value=13;return input.child.value;}"
+			    "int consume(Options value){int saved=value.child.value;value.child.value=0;return saved;}"
+			    "int copy_input(){return consume(input);}int read_input(){return input.child.value;}"
+			    "void main(){}";
+		};
+		const char* const Label = "copy-hooks-reload.vs";
+		Check(Session.LoadSource(Source(false), Label), "load plain copy");
+		Check(Session.Run(), "initialize copy source");
+		Require(Call(Session, "set_input") == 13, "update retained copy source");
+		Require(Call(Session, "copy_input") == 13 && Call(Session, "read_input") == 13,
+		    "plain copy isolates the input");
+		for (const bool bWithHook : {true, false})
+		{
+			auto Replacement = VeroScriptCompile::CompileSource(Source(bWithHook), Label, Test::MakeCompileOptions());
+			Require(Replacement.bSuccess, "compile copy hook replacement: " + Replacement.Error.Message);
+			Check(Session.ReloadCompiledModule(Replacement.Module, Label), "stage copy hook replacement");
+			Check(Session.Run(), "commit copy hook replacement");
+			const auto Expected = bWithHook ? 113 : 13;
+			Require(Call(Session, "copy_input") == Expected && Call(Session, "copy_input") == Expected &&
+			    Call(Session, "read_input") == 13, "copy after reload uses current hooks and preserves its source");
+		}
+	}
 	void InterceptorCallLocation(const EExecutionBackend Backend)
 	{
 		FHost Host;
@@ -473,6 +505,10 @@ namespace
 		Check(Stage(Source("int added=9;int failed=12;", "return value+added+failed;",
 			"int divide(int n){return 10/n;}int trigger=divide(0);void main(){}")), "stage failing initialization");
 		const auto FailedOperation = Session.GetReloadStatus();
+		const auto FailedProgram = Session.GetDebugProgram();
+		Require(Session.MatchesProgramGeneration(FailedProgram.Owner, FailedProgram.Generation) &&
+		    !Session.MatchesProgramGeneration(std::make_shared<int>(0), FailedProgram.Generation),
+		    "a program identity requires the session owner as well as the generation");
 		Require(!Session.Run().bSuccess, "initialization fails");
 		const auto RolledBack = Session.GetReloadStatus();
 		Require(RolledBack.State == EReloadState::RolledBack && RolledBack.CurrentGeneration == Applied.CurrentGeneration &&
@@ -483,8 +519,9 @@ namespace
 		Check(Stage(Source("int added=9;int committed=13;", "return value+added+committed;",
 			"int divide(int n){return 10/n;}void main(){divide(0);}")), "stage business error");
 		Require(Session.GetReloadStatus().OperationId > FailedOperation.OperationId &&
-			Session.GetReloadStatus().CandidateGeneration == FailedOperation.CandidateGeneration,
-			"operation identity remains unique when a rolled-back candidate generation is reused");
+		    Session.GetReloadStatus().CandidateGeneration > FailedOperation.CandidateGeneration &&
+		    !Session.MatchesProgramGeneration(FailedProgram.Owner, FailedProgram.Generation),
+		    "a later candidate cannot reuse the identity of a rolled-back generation");
 		Require(!Session.Run().bSuccess, "business failure after initialization");
 		const auto BusinessFailure = Session.GetReloadStatus();
 		Require(BusinessFailure.State == EReloadState::AppliedWithErrors && First.Read() && Object->Fields.size() == 3 &&
@@ -544,6 +581,30 @@ namespace
 		*Catalog = std::move(Moved);
 		Require(Call(Session, "value") == 73 && Session.GetLastJitStats().CompileAttempts > 0,
 			"restored catalog ownership is validated before reuse");
+		Require(Session.GetNativeBindingCacheStats().VersionedHits == 0,
+		    "a mutable registry never opts in to the versioned table cache");
+
+		VeroScriptSession FrozenSession(Host);
+		Test::Configure(FrozenSession);
+		auto FrozenDescription = Config.ModuleEnvironment->GetDescription();
+		FrozenDescription.Bindings = Catalog->CreateRuntimeSnapshot();
+		Config.ModuleEnvironment = FModuleEnvironment::Create(std::move(FrozenDescription), Error);
+		Require(Config.ModuleEnvironment && FrozenSession.ApplyConfig(Config), "install owning snapshot: " + Error);
+		const char* Source = "int value(){return host_value();}void main(){}";
+		Check(FrozenSession.LoadSource(Source, "<immutable-bindings>"), "load immutable catalog");
+		Catalog->Clear();
+		Require(Call(FrozenSession, "value") == 73, "editing the original registry does not change its snapshot");
+		const auto Cold = FrozenSession.GetNativeBindingCacheStats();
+		Require(Cold.VersionedBuilds == 1 && Cold.VersionedHits == 0 && Cold.DispatchTableBytes > 0,
+		    "first call builds and retains the versioned table");
+		Require(Call(FrozenSession, "value") == 73, "reuse immutable binding result");
+		const auto Warm = FrozenSession.GetNativeBindingCacheStats();
+		Require(Warm.VersionedBuilds == Cold.VersionedBuilds && Warm.VersionedHits == 1,
+		    "repeat calls reuse the verified table without scanning the source descriptors");
+		Check(FrozenSession.LoadSource(Source, "<immutable-bindings>"), "replace owned program");
+		Require(Call(FrozenSession, "value") == 73 &&
+		    FrozenSession.GetNativeBindingCacheStats().VersionedBuilds == 2,
+		    "new program identity rebuilds the table even for the same catalog");
 	}
 	void MigratableGraphs(const EExecutionBackend Backend)
 	{
@@ -679,6 +740,7 @@ int main(int Argc, char** Argv)
 		for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
 		{
 			PersistentCalls(Backend);
+			CopyHooksAfterReload(Backend);
 			InterceptorCallLocation(Backend);
 			ObservableCalls(Backend);
 			NestedInterception(Backend);

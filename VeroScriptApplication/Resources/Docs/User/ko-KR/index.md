@@ -12,7 +12,7 @@ C++에서는 `VeroScriptSession::LoadApplication` 또는 `CreateApplicationServi
 
 선택적 libsodium 어댑터는 XChaCha20-Poly1305 IETF와 Ed25519를 제공합니다. 외부 ZIP은 읽을 수 있는 상태로 유지됩니다. 신뢰 키와 독립 서명자 임계값은 소비자가 정하며 실패 시 평문으로 대체하지 않습니다. 디렉터리와 단일 실행 파일에는 콘텐츠 서명을 사용하고 OS 코드 서명은 별도 단계에서 수행합니다. 키 파일을 배포물에 포함하지 마세요.
 
-Runtime 위임은 한 번만 수행하며 인수, 출력, 종료 코드를 전달합니다. `VeroScriptSession::ReloadApplication`은 코드와 환경을 함께 변경하고 실패 시 복원합니다. Session 소유 스레드와 수명 규칙을 지키세요. 취소는 차단된 네이티브 콜백을 강제로 중단하지 않습니다. SDK는 `find_package(VeroScriptApplication 0.1.1 EXACT CONFIG REQUIRED)`로 사용합니다.
+Runtime 위임은 한 번만 수행하며 인수, 출력, 종료 코드를 전달합니다. `VeroScriptSession::ReloadApplication`은 코드와 환경을 함께 변경하고 실패 시 복원합니다. Session 소유 스레드와 수명 규칙을 지키세요. 취소는 차단된 네이티브 콜백을 강제로 중단하지 않습니다. SDK는 `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)`로 사용합니다.
 
 서명된 앱을 다시 구성할 때는 새 콘텐츠의 서명 정책을 명시해야 합니다.
 
@@ -38,6 +38,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 ```
 
 애플리케이션 콘텐츠와 캐시 경로에는 실제 파일시스템 항목을 사용합니다. macOS에서는 root 소유 시스템 별칭 `/tmp`, `/var`, `/etc`가 각각 `/private/tmp`, `/private/var`, `/private/etc`로 해석될 때만 허용됩니다. 다른 심볼릭 링크와 특수 항목은 계속 거부하며 콘텐츠나 캐시 안의 링크를 허용하는 규칙은 아닙니다.
+
+애플리케이션 설명자의 `requirements.coreVersion`은 숫자로 된 `major.minor.patch` 문자열입니다. 스키마는 형식을 검사하며 로더는 설치된 Core와 정확히 일치할 것을 요구합니다. 기존 아카이브의 버전 필드를 바꾸지 말고 선택한 Core에 맞춰 다시 빌드합니다.
 
 <!-- docs-navigation -->
 

@@ -11,9 +11,9 @@ $tool = '.\VeroScriptInstaller\Tool\VeroScriptInstaller.Tool.csproj'
 $bundle = 'D:\Bundles\runtime-installer-bundle'
 dotnet run --project $tool -c Release -- verify --bundle $bundle
 dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScript' --components runtime
-dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json' --components runtime
-dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.1.1\.veroscript-install.json'
-dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.1.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- install --bundle $bundle --root 'D:\Apps\VeroScriptMoved' --existing-record 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json' --components runtime
+dotnet run --project $tool -c Release -- repair --bundle $bundle --record 'D:\Apps\VeroScriptMoved\Runtime\0.2.1\.veroscript-install.json'
+dotnet run --project $tool -c Release -- uninstall --record 'D:\Apps\VeroScriptMoved\Runtime\0.2.1\.veroscript-install.json'
 ```
 
 Tool의 설치 관리자 번들은 `manifest.json`과 `payload/`를 포함하며 일반 Runtime ZIP이 아닙니다. `--add-to-path`는 값을 취하지 않는 명시적 스위치입니다. 업데이트/이전 중 이를 생략하면 이전 설치가 소유하던 PATH 항목이 제거됩니다. 다운그레이드는 기본적으로 거부되며 필요한 경우에만 `--allow-downgrade`를 사용하십시오.

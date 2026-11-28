@@ -26,13 +26,19 @@ These file/directory loader rules apply to explicit paths, separately from modul
 
 C++ uses `SetJitBackendPath`; C uses `vs_interop_session_set_jit_backend` and `vs_interop_session_get_jit_backend_info`; C# uses `SetJitBackend` and `GetJitBackendInfo`; Python uses `set_jit_backend` and `get_jit_backend_info`. Choose the execution policy separately. The module stays loaded while factories, instances, workers or retained executable artifacts need it.
 
-The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.1.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
+The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.2.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
+
+<a id="jit-execution-diagnostics"></a>
+
+## Inspect JIT execution
+
+Before execution in a C++ host, set `Diagnostics.MaxFunctions` to a positive value and apply the policy with `SetJitPolicy`. Set `MaxSites` as well to collect bounded typed-loop and direct-call results. After execution, read `VeroScriptSession::GetLastJitDiagnostics()` or `VeroScriptVm::GetJitDiagnostics()` for a directly managed VM. `MaxFunctions` defaults to zero. If `DroppedRecords` is nonzero, treat the snapshot as partial.
 
 ## Controlled native execution and static AOT
 
 <a id="controlled-native-execution"></a>
 
-Execution limits, cancellation, permissions, frames and values remain Core-owned. Unsupported/uninstrumented functions fall back before entry; errors never replay a function. Controlled Mixed JIT is opt-in through `FJitPolicy::bEnableControlledMixed` (C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`); the initial per-step native baseline can be slower than VM. Explicit Jit is independent of that policy. `ControlledNativeExecutions` / `AotExecutions` count actual native entries. Android/iOS SDK and device acceptance remain pending; desktop tests are insufficient.
+Execution limits, cancellation, permissions, frames and values remain Core-owned. Unsupported/uninstrumented functions fall back before entry; errors never replay a function. Controlled Mixed JIT is opt-in through `FJitPolicy::bEnableControlledMixed` (C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`); the initial per-step native baseline can be slower than VM. Explicit Jit is independent of that policy. `ControlledNativeExecutions` / `AotExecutions` count actual native entries.
 
 See [Experimental mobile embedding — Controlled native execution and static AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/en-US/index.md#mobile-jit-selection).
 

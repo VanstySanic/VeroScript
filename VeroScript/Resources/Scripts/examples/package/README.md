@@ -1,5 +1,7 @@
 # `.vslib` library and `.vsapp` application
 
+<!-- locale-navigation -->
+
 > **Documentation:** [English](../../../../../VeroScriptCli/Resources/Docs/User/en-US/packages.md) · [Français](../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/packages.md) · [日本語](../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/packages.md) · [한국어](../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/packages.md) · [简体中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-CN/packages.md) · [繁體中文](../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/packages.md)
 
 Run these commands from this directory with `veroscript` on `PATH`:

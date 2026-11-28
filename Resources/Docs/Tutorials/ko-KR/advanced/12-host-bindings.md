@@ -88,6 +88,10 @@ C++ 호스트에서는 다음 순서를 사용합니다.
 
 스크립트 수명이 긴 편집기, 게임 및 호스트 도구는 일반적으로 모듈, 바인딩, 실행 상태 및 핫 리로드에 `VeroScriptSession`을 사용합니다. 원샷 실행은 `VeroScriptEngine`의 소스 및 파일 진입점을 사용할 수 있습니다.
 
+### 선택 실습 — 애플리케이션을 다시 로드하는 호스트
+
+애플리케이션을 로드한 상태에서 `ValidatePreparedReload`를 제공하는 Session SDK를 사용합니다. 소유 스레드가 대기 중일 때 `PrepareReloadApplication`으로 교체 후보를 준비합니다. 검증 콜백에서 `VisitGlobal`로 알고 있는 값을 조회하고 처음에는 거짓을 반환해 거부를 확인합니다. 복원에 성공하면 이전 애플리케이션이 계속 활성 상태이고 `GetReloadStatus()`가 `RolledBack`을 보고합니다. 다음으로 유효한 후보를 준비해 승인합니다. `CommitReload`를 호출하기 전까지 상태는 `Prepared`입니다. 참조 수명과 오류 처리는 [준비된 리로드 검증](../../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/embedding.md#prepared-reload-validation)을 참조하세요.
+
 ## 4단계: 인터페이스를 안정적으로 유지
 
 바인딩을 버전이 지정된 API로 처리합니다. 기능 추가는 일반적으로 호환 가능한 확장입니다. 멤버 제거, 매개변수 유형 변경, 열거형 값 변경 또는 소유권 의미 체계 변경으로 인해 스크립트가 중단될 수 있습니다. 호스트 버전을 배송하기 전에 다음을 확인하세요.

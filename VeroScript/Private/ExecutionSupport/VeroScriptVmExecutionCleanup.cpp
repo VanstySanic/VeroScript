@@ -11,7 +11,7 @@ namespace VeroScript
 	const FScriptError& VeroScriptVm::GetError() const
 	{
 		if (Error.MessageId == "diag.execution_state_reset_required") return Error;
-		return ExecutionCleanup ? ExecutionCleanup->Primary : Error;
+		return ExecutionCleanup && !ExecutionCleanup->Primary.Message.empty() ? ExecutionCleanup->Primary : Error;
 	}
 
 	const std::vector<FScriptError>& VeroScriptVm::GetCleanupDiagnostics() const

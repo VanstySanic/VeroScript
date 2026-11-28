@@ -486,11 +486,51 @@
 			const std::string ActiveNamespace =
 			    VeroScriptSymbolQuery::ResolveEnclosingNamespaceName(Program, AstPosition,
 			        FindActiveNamespaceAt(Source, FileLabel, Position));
+			bool bUnresolvedBareYield = false;
 			const auto Finalize = [&](FSymbolQueryResult Out) -> FSymbolQueryResult
 			{
+				// The type query can leave enum constants and template values
+				// unresolved. Keep ordinary binding and namespace visibility here.
+				if (bUnresolvedBareYield && std::none_of(Out.Definitions.begin(), Out.Definitions.end(), [](const FSymbolQueryHit& Hit)
+				{
+					return Hit.Detail.rfind("template value parameter", 0) == 0;
+				}))
+				{
+					std::vector<FSymbolQueryHit> InjectedMembers;
+					for (const auto& Hit : Out.Definitions)
+					{
+						if (Hit.Kind != EDocumentSymbolKind::EnumMember)
+						{
+							continue;
+						}
+						auto Member = Hit;
+						const auto Dot = Member.ContainerName.rfind('.');
+						Member.Name = (Dot == std::string::npos ? std::string{} : Member.ContainerName.substr(0, Dot + 1)) + Out.TokenText;
+						Member.ContainerName.clear();
+						InjectedMembers.push_back(std::move(Member));
+					}
+					if (!InjectedMembers.empty())
+					{
+						const auto Owner = VeroScriptSymbolQuery::ResolveEnclosingTypeName(Program, AstPosition);
+						PreferVisibleNamespaceHits(Program, SymbolsResult.Symbols, Owner.empty() ? ActiveNamespace : Owner,
+						    AstPosition, Out.TokenText, InjectedMembers);
+					}
+					Out.Definitions.erase(std::remove_if(Out.Definitions.begin(), Out.Definitions.end(), [&](const auto& Hit)
+					{
+						return Hit.Kind != EDocumentSymbolKind::EnumMember || std::none_of(InjectedMembers.begin(), InjectedMembers.end(), [&](const auto& Visible)
+						{
+							return Hit.FileLabel == Visible.FileLabel && Hit.DefLine == Visible.DefLine && Hit.DefColumn == Visible.DefColumn;
+						});
+					}), Out.Definitions.end());
+					if (Out.Definitions.empty())
+					{
+						Out.bContextualKeyword = true;
+						return Out;
+					}
+				}
 				for (auto& Hit : Out.Definitions)
 				{
-					RefineCallableLocalType(Program, SymbolsResult, Bindings, Hit);
+					RefineLocalInitializerType(Program, SymbolsResult, Bindings, Hit);
 					const auto* Type = Hit.bTypeDefinition ? FindTypeSymbolInTree(SymbolsResult.Symbols, Hit.Detail) : nullptr;
 					if (!Type && IsTypeSymbolKind(Hit.Kind))
 					{
@@ -666,10 +706,38 @@
 				}
 			}
 
+			// A contextual operation cannot resolve to a same-named declaration.
+			if (IsCoroutineWord(Result.TokenText))
+			{
+				std::optional<FCallableQueryScope> LocalScope;
+				if (!ActiveCallableQueryScope || !ActiveCallableQueryScope->Matches(Program))
+				{
+					LocalScope.emplace(Program);
+				}
+				const auto KeywordPosition = PhysicalToAstPosition(LineMap,
+				    {Result.TokenLine, Result.TokenColumn});
+				const auto Kind = ActiveCallableQueryScope->CoroutineKeywordAt(FileLabel, KeywordPosition);
+				const bool bKeyword = (Kind == ECoroutineKeyword::Await && Result.TokenText == "await") ||
+				    (Kind == ECoroutineKeyword::Yield && Result.TokenText == "yield");
+				if (Kind == ECoroutineKeyword::BareYield && Result.TokenText == "yield")
+				{
+					std::vector<FSymbolQueryHit> Locals;
+					CollectVisibleLocals(Program, KeywordPosition, Locals);
+					bUnresolvedBareYield = !IsKnownValueReceiver(Program, KeywordPosition, Result.TokenText, Locals, SymbolsResult, ActiveNamespace) &&
+					    ResolveReceiverExpressionType(Program, SymbolsResult, KeywordPosition,
+					        Result.TokenText, Bindings, ActiveNamespace, &Locals).empty();
+				}
+				if (bKeyword)
+				{
+					Result.bContextualKeyword = true;
+					return Result;
+				}
+			}
+
 			// Generic parameters are lexical type declarations. They are not
 			// emitted as ordinary document symbols, so resolve their physical tokens
 			// before falling back to the expanded AST and global symbol tables.
-			if (bResolveGenericTypeParameters)
+			if (bResolveGenericTypeParameters || bUnresolvedBareYield)
 			{
 				FQueryLexer Lexer(Source, FileLabel);
 				const std::vector<FToken>& Tokens = Lexer.Tokenize();

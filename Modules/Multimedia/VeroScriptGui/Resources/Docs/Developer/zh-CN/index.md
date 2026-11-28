@@ -14,7 +14,7 @@ Gui 负责控件/属性/事件、作用域/Schema、ML/CSS 和生命周期。Pla
 
 核心可能因成本、引用或 finally 语义将 getter、转发方法留在 VM 中。JitSynchronization 分别输出 NativeLeafExecutions／NativeCfgExecutions、派发、Linear／Bridge／VM trampoline 及回退，并在复用 Session 的连续调用中验证受支持的原生入口与逐次执行计数。ScalarNativeFastPathCalls 只统计宿主标量调用，不代表所有脚本原生执行；嵌套计数不能相加当成独立调用。详细诊断默认关闭；仅在独立诊断运行中设置 FJitPolicy.Diagnostics 并读取 GetLastJitDiagnostics()，吞吐测量时保持关闭。
 
-`ApplicationOptions.FontBackend` 与 `TextLayoutBackend` 独立选择服务。字段为空时继承 `FApplicationFactories.DefaultBackend` 或宿主／CLI 选择（`--font-backend`、`--text-layout-backend`）；显式 `auto` 选择候选，`none` 禁用可选服务。仅当原生宿主没有为该服务提供默认选择时，`FApplication::Create` 才用 `font-backend` 作为常规后备。提供 `FApplicationFactories.Font`／`TextLayout` 或原生 `Fonts`／`TextLayouts` 实例。存活的 RmlUi 上下文共享不可变实例，注册工厂使用弱缓存；更换配置前关闭上下文。`FTextLayout::Create` 首参是选定布局服务，段落缓存包含其实例身份。按 GUI `0.1.1`、Font `0.1.2` 和 text-layout `0.1.0` 契约配套重建提供者与消费者；`ContractVersion` 引用 Gui 的 `Version`。静态审查不代表运行验收。
+`ApplicationOptions.FontBackend` 与 `TextLayoutBackend` 独立选择服务。字段为空时继承 `FApplicationFactories.DefaultBackend` 或宿主／CLI 选择（`--font-backend`、`--text-layout-backend`）；显式 `auto` 选择候选，`none` 禁用可选服务。仅当原生宿主没有为该服务提供默认选择时，`FApplication::Create` 才用 `font-backend` 作为常规后备。提供 `FApplicationFactories.Font`／`TextLayout` 或原生 `Fonts`／`TextLayouts` 实例。存活的 RmlUi 上下文共享不可变实例，注册工厂使用弱缓存；更换配置前关闭上下文。`FTextLayout::Create` 首参是选定布局服务，段落缓存包含其实例身份。使用同一 Gui 实现构建提供者与消费者。GUI 的 `ContractVersion` 取所选构建的 Gui `Version`。Font 契约 `0.1.2` 和 `text-layout` 契约 `0.1.0` 各自定义。静态审查不代表运行验收。
 
 ## 回归与生命周期细节
 
@@ -113,6 +113,20 @@ GUI 的 `CompilerOptions` 向脚本编译扩展传递所选 VM；仅在没有显
 ## 文本布局消费方约束
 
 段落缓存身份除逻辑文本与方向外，还须包含所选服务实例及不可变配置；仅后端 ID 不足以区分。样式片段之间保留完整逻辑段落，先确定换行，再查询该行的双向排列；通过解析后的服务保留模块租约。绘制时保留原始 advance 和 offset，只在每个可见簇的最后一个字形后增加一次字间距，使绘制与行宽、光标位置一致。保留有限负字间距，并将最终行宽限制为非负。剪贴板内容与偏移保持逻辑顺序。公开整形、簇及能力限制以 [Font 契约](../../../../../VeroScriptFont/Resources/Docs/User/zh-CN/index.md)为正本。
+
+## 候选验证与仅含事件的页面
+
+生成代码通过 `VsguiRetainEventState` 保留仅含事件的页面控制器。在派发事件期间保留该状态，释放控件树时清理其绑定。需要绑定同步的页面继续走 `VsguiRetainBindings`。对于运行时标记，`IMarkupScriptContext` 可以让 `RequiresFrameSynchronization()` 返回假值，跳过逐帧同步，默认返回真值。内置适配器中的内联脚本、组件和属性表达式仍需要同步。事件回调在调用时检查会话及代际。`NeedsFrame()` 应能在两次进入脚本会话之间使用。
+
+候选验证禁止修改已挂载控件、断开订阅和重新执行属性读取器。替换样式表时，以单独一次求值检查候选级联，在验证失败时保留旧的挂载。修改此路径时应同时覆盖运行时标记和编译器挂载的样式表。宿主调用流程见[原生宿主指南](../../User/zh-CN/Reference/Markup.md#native-gui-validation)。
+
+根目录的 GUI 集成还为链接 GuiScript 的 32 位 MSVC CLI 和 Runtime 目标加入 `/LARGEADDRESSAWARE`。
+
+<a id="gui-release-version"></a>
+
+## Gui 发行版本
+
+已安装的 SDK 和标记处理器描述符采用 `Public/VeroScriptGuiVersion.h` 中的版本。CMake 校验配置版本是否与头文件一致。显式设置时采用 `VS_VEROSCRIPT_GUI_VERSION`，默认采用 `ReleaseVersions.json` 中的 Gui 登记版本。准备新的 Gui 版本时，请同时更新公开头文件和版本登记表。
 
 <!-- docs-navigation -->
 

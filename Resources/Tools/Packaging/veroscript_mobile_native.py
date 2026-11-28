@@ -19,11 +19,13 @@ import struct
 import subprocess
 
 from veroscript_paths import module_root
+from veroscript_locale_registry import official_catalog_files
 from veroscript_products import (MOBILE_EMBEDDING_BUSINESSES, MOBILE_NATIVE_BUSINESSES,
 	MODULE_SOURCE_DIRECTORIES, SDK_MODULE_BUSINESSES, FEATURE_MODULE_BUSINESSES,
 	clean_functional_payload, verify_functional_payload)
 from veroscript_mobile import checked, verify_android_elf, verify_ios_archive, strip_mobile_debug, verify_mobile_no_debug
-from veroscript_cmake_exports import normalize_curl_exports, verify_curl_exports
+from veroscript_cmake_exports import normalize_curl_exports, sdk_package_version, verify_curl_exports
+from veroscript_cpp_host import CPP_HOST_HEADER, CPP_HOST_OPTION, contains_cpp_host
 
 SLICES = {
 	'android': {'android-arm64-v8a': ('arm64-v8a', 'device'), 'android-x86_64': ('x86_64', 'device')},
@@ -68,9 +70,6 @@ def sdk_closure(business: str, settings: dict | None = None) -> tuple[str, ...]:
 		return {'CoreSDK': ('CoreSDK',), 'Cpp': ('CoreSDK', 'Vm', 'Cpp'),
 			'Interop': ('CoreSDK', 'Vm', 'Cpp', 'Interop'), 'Vm': ('Vm',)}[business]
 	settings = settings or {}
-	# D3D11 is a desktop capability. The shared dependency helper otherwise
-	# consults the packaging host's os.name for this one flag.
-	settings = {**settings, 'VEROSCRIPT_SDL3_D3D11': 'OFF'}
 	from veroscript_modules import dependency_names, backend_services
 	from veroscript_foundation import foundation_dependencies
 	seen = set()
@@ -190,9 +189,12 @@ include("${{_vero_mobile_root}}/slices/${{_vero_mobile_slice}}/lib/cmake/{packag
 '''
 
 
-def base_config(business: str, native_version: str, build_id: str) -> str:
+def base_config(business: str, native_version: str, build_id: str, *, native_contract: bool = False,
+		vm_version: str | None = None, guard_imported_version: bool = True) -> str:
 	"""Native runtime imports only; Core's desktop config also requires Tooling."""
 	package = BASE_PACKAGES[business]
+	vm_version = vm_version or native_version
+	package_version = vm_version if business == 'Vm' else native_version
 	text = '# Generated mobile runtime SDK.\nget_filename_component(_vero_native_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)\ninclude(CMakeFindDependencyMacro)\n'
 	if business == 'CoreSDK':
 		text += 'find_dependency(Threads)\n'
@@ -201,9 +203,9 @@ def base_config(business: str, native_version: str, build_id: str) -> str:
 	else:
 		text += f'find_dependency(VeroScript {native_version} EXACT CONFIG)\n'
 		if business == 'Cpp':
-			text += f'find_dependency(VeroScriptBytecodeVm {native_version} EXACT CONFIG)\n'
+			text += f'find_dependency(VeroScriptBytecodeVm {vm_version} EXACT CONFIG)\n'
 		if business == 'Interop':
-			text += f'find_dependency(VeroScriptCpp {native_version} EXACT CONFIG)\nfind_dependency(VeroScriptBytecodeVm {native_version} EXACT CONFIG)\n'
+			text += f'find_dependency(VeroScriptCpp {native_version} EXACT CONFIG)\nfind_dependency(VeroScriptBytecodeVm {vm_version} EXACT CONFIG)\n'
 	# find_dependency() is a macro and its configs may change the working prefix.
 	text += 'get_filename_component(_vero_native_prefix "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)\n'
 	library = {'CoreSDK': 'VeroScript', 'Cpp': 'VeroScriptCpp', 'Interop': 'VeroScriptInterop', 'Vm': 'VeroScriptBytecodeVm'}[business]
@@ -214,20 +216,58 @@ def base_config(business: str, native_version: str, build_id: str) -> str:
   if(NOT _vero_existing_contract STREQUAL "{build_id}")
     message(FATAL_ERROR "Conflicting desktop/mobile runtime SDKs or source ABIs in one application")
   endif()
-endif()
+'''
+	if guard_imported_version:
+		text += f'''  get_target_property(_vero_existing_version VeroScript::{library} VEROSCRIPT_MOBILE_TARGET_VERSION)
+  if(NOT _vero_existing_version STREQUAL "{package_version}")
+    set({package}_FOUND FALSE)
+    set({package}_NOT_FOUND_MESSAGE "A different {package} SDK version is already imported")
+    return()
+  endif()
+  unset(_vero_existing_version)
+else()
+'''
+	else:
+		text += f'''endif()
 if(NOT TARGET VeroScript::{library})
-	add_library(VeroScript::{library} STATIC IMPORTED)
+'''
+	text += f'''	add_library(VeroScript::{library} STATIC IMPORTED)
 	set_target_properties(VeroScript::{library} PROPERTIES
 		IMPORTED_LOCATION "${{_vero_native_prefix}}/lib/lib{library}.a"
 		INTERFACE_INCLUDE_DIRECTORIES "${{_vero_native_prefix}}/include/{BASE_INCLUDES[business]}"
 		INTERFACE_COMPILE_FEATURES cxx_std_17
-		INTERFACE_LINK_LIBRARIES "{links}")
+		INTERFACE_LINK_LIBRARIES "{links}"'''
+	if guard_imported_version:
+		text += f'''
+		VEROSCRIPT_MOBILE_SOURCE_ID "{build_id}"
+		VEROSCRIPT_MOBILE_TARGET_VERSION "{package_version}"'''
+	text += f''')
 endif()
-set({package}_VERSION "{native_version}")
+set({package}_VERSION "{package_version}")
 set({package}_FOUND TRUE)
 set({package}_BUILD_ID "{build_id}")
 '''
-	text += f'set_property(TARGET VeroScript::{library} PROPERTY VEROSCRIPT_MOBILE_SOURCE_ID "{build_id}")\n'
+	if not guard_imported_version:
+		text += f'set_property(TARGET VeroScript::{library} PROPERTY VEROSCRIPT_MOBILE_SOURCE_ID "{build_id}")\n'
+	if business == 'CoreSDK' and native_contract:
+		text += f'''set_property(TARGET VeroScript::VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_VERSION "{native_version}")
+set_property(TARGET VeroScript::VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_NATIVE_VERSION "{native_version}")
+set_property(TARGET VeroScript::VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_BUILD_ID "{build_id}")
+file(STRINGS "${{_vero_native_prefix}}/include/Script/VeroScriptJitBuild.h" _vero_native_contract
+	REGEX "^#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT \\\"[0-9a-f]+\\\"$")
+if(_vero_native_contract)
+	string(REGEX REPLACE "^#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT \\\"([0-9a-f]+)\\\"$" "\\\\1"
+		_vero_native_contract "${{_vero_native_contract}}")
+	set_property(TARGET VeroScript::VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_NATIVE_CONTRACT "${{_vero_native_contract}}")
+endif()
+unset(_vero_native_contract)
+file(STRINGS "${{_vero_native_prefix}}/include/Script/VeroScriptJitBuild.h" _vero_implementation
+	REGEX "^#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \\"[0-9a-f]+\\"$")
+string(REGEX REPLACE "^#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \\"([0-9a-f]+)\\"$" "\\\\1"
+	_vero_implementation "${{_vero_implementation}}")
+set_property(TARGET VeroScript::VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_IMPLEMENTATION "${{_vero_implementation}}")
+unset(_vero_implementation)
+'''
 	if business == 'Interop':
 		text += 'set_property(TARGET VeroScript::VeroScriptInterop APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS VS_INTEROP_STATIC=1)\n'
 	if business == 'Cpp':
@@ -245,17 +285,35 @@ endforeach()
 	return text
 
 
-def version_config(native_version: str) -> str:
-	return f'''set(PACKAGE_VERSION "{native_version}")
+def version_config(native_version: str, *, source_range: bool = False) -> str:
+	native_filter = ''
+	if source_range:
+		filter_template = Path(__file__).resolve().parents[1] / 'CMake/VeroScriptNativeVersionFilter.cmake.in'
+		native_filter = filter_template.read_text(encoding='utf-8').replace(
+			'@PACKAGE_NATIVE_VERSION@', native_version).replace('@PACKAGE_SEMANTIC_VERSION@', native_version) + '\n'
+	range_check = '''if(PACKAGE_FIND_VERSION_RANGE)
+	if(NOT PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION_MIN AND
+			(PACKAGE_VERSION VERSION_LESS PACKAGE_FIND_VERSION_MAX OR
+			 (PACKAGE_FIND_VERSION_RANGE_MAX STREQUAL "INCLUDE" AND PACKAGE_VERSION VERSION_EQUAL PACKAGE_FIND_VERSION_MAX)))
+		set(PACKAGE_VERSION_COMPATIBLE TRUE)
+	endif()
+	return()
+endif()
+''' if source_range else ''
+	return f'''{native_filter}set(PACKAGE_VERSION "{native_version}")
 set(PACKAGE_VERSION_COMPATIBLE FALSE)
 set(PACKAGE_VERSION_EXACT FALSE)
-if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
+{range_check}if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
 	set(PACKAGE_VERSION_COMPATIBLE TRUE)
 	set(PACKAGE_VERSION_EXACT TRUE)
 elseif(NOT PACKAGE_FIND_VERSION)
 	set(PACKAGE_VERSION_COMPATIBLE TRUE)
 endif()
 '''
+
+
+def has_native_contract(header: bytes) -> bool:
+	return re.search(rb'^#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT "[0-9a-f]{64}"\r?$', header, re.MULTILINE) is not None
 
 
 def parse_slice_paths(values, target: str) -> dict[str, Path]:
@@ -321,7 +379,7 @@ def check_build(repo: Path, build: Path, target: str, slice_name: str) -> dict:
 		raise ValueError('Expected a Release embedded build with lib install layout')
 	for key in ('VEROSCRIPT_BUILD_APPLICATION', 'VEROSCRIPT_BUILD_PACKAGE_MANAGER', 'VEROSCRIPT_BUILD_PACKAGE_RUNTIME',
 		'VEROSCRIPT_BUILD_BUILD_SYSTEM', 'VEROSCRIPT_BUILD_MOBILE_ADAPTERS', 'VS_BUILD_VEROSCRIPT_PYTHON_ONLY',
-		'VS_BUILD_VEROSCRIPT_WEBASSEMBLY_ONLY', 'VEROSCRIPT_BUILD_ASMJIT_BACKEND', 'VEROSCRIPT_ENABLE_ASMJIT',
+		'VS_BUILD_VEROSCRIPT_WEBASSEMBLY_ONLY', 'VEROSCRIPT_BUILD_ASMJIT_BACKEND', 'VEROSCRIPT_ENABLE_ASMJIT', CPP_HOST_OPTION,
 		'VEROSCRIPT_JSON_BUILD_BINDINGS', 'VEROSCRIPT_NETWORK_BUILD_BINDINGS', 'VEROSCRIPT_VISUAL_SCRIPT_BINDINGS',
 		'VEROSCRIPT_GUI_SCRIPTING', 'VEROSCRIPT_SDL3_NATIVE_EXTENSION', 'VS_ENABLE_IPO', 'CMAKE_INTERPROCEDURAL_OPTIMIZATION'):
 		if enabled(settings.get(key, 'OFF')):
@@ -355,25 +413,29 @@ def find_library(build: Path, name: str) -> Path:
 	return paths[0]
 
 
-def install_base(repo: Path, build: Path, prefix: Path, business: str, native_version: str) -> None:
+def install_base(repo: Path, build: Path, prefix: Path, business: str, native_version: str, *, vm_version: str) -> None:
 	from veroscript_mobile_release import load_tool
 	builder = load_tool('Resources/Tools/Packaging/package-veroscript-mobile.py', repo)
 	contract = builder.aot_source_contract(repo)
 	header = build / 'VeroScript/Generated/VeroScriptJitBuild.h'
 	if not builder.matching_aot_header(header, contract):
 		raise ValueError('Mobile C++ build has stale Core headers/implementation identity')
+	native_contract = has_native_contract(header.read_bytes())
 	for name in sdk_closure(business):
 		for library in BASE_LIBRARIES[name]:
 			destination = prefix / 'lib' / ('lib' + library + '.a')
 			destination.parent.mkdir(parents=True, exist_ok=True)
 			shutil.copy2(find_library(build, library), destination)
 		public = repo / BASE_SOURCES[name] / 'Public'
-		copy_public_headers(public, prefix / 'include' / BASE_INCLUDES[name])
+		exclude = (CPP_HOST_HEADER,) if name == 'Cpp' else ()
+		copy_public_headers(public, prefix / 'include' / BASE_INCLUDES[name], exclude=exclude)
 		package = BASE_PACKAGES[name]
 		config = prefix / 'lib/cmake' / package
 		config.mkdir(parents=True, exist_ok=True)
-		(config / (package + 'Config.cmake')).write_text(base_config(name, native_version, core_link_identity(contract)), encoding='utf-8')
-		(config / (package + 'ConfigVersion.cmake')).write_text(version_config(native_version), encoding='utf-8')
+		(config / (package + 'Config.cmake')).write_text(base_config(name, native_version, core_link_identity(contract),
+			native_contract=native_contract, vm_version=vm_version), encoding='utf-8')
+		(config / (package + 'ConfigVersion.cmake')).write_text(
+			version_config(vm_version if name == 'Vm' else native_version, source_range=native_contract and name == 'CoreSDK'), encoding='utf-8')
 	# The VM depends on the public execution contract but never on Core objects.
 	copy_public_headers(repo / 'VeroScript/Public', prefix / 'include/Script')
 	shutil.copy2(header, prefix / 'include/Script/VeroScriptJitBuild.h')
@@ -383,11 +445,11 @@ def install_base(repo: Path, build: Path, prefix: Path, business: str, native_ve
 	(config / 'VeroScriptExecutionContractConfigVersion.cmake').write_text(version_config(native_version), encoding='utf-8')
 
 
-def copy_public_headers(public: Path, destination: Path) -> None:
+def copy_public_headers(public: Path, destination: Path, *, exclude=()) -> None:
 	for path in public.rglob('*'):
 		if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
 			raise ValueError('Linked mobile SDK public-header source')
-		if path.is_file() and path.suffix == '.h':
+		if path.is_file() and path.suffix == '.h' and path.name not in exclude:
 			output = destination / path.relative_to(public)
 			output.parent.mkdir(parents=True, exist_ok=True)
 			shutil.copy2(path, output)
@@ -482,27 +544,37 @@ def sdk_capabilities(bundled, settings: dict) -> dict:
 
 
 def embedding_resources(repo: Path, business: str) -> dict[str, bytes]:
-	if business not in {'CoreSDK', 'Cpp', 'Interop'}:
+	catalog_owners = {'CoreSDK', 'Cpp', 'Interop'}
+	if business not in catalog_owners:
 		return {}
 	files = {'stdlib/' + path.relative_to(repo / 'VeroScript/Resources/Scripts/stdlib').as_posix(): path.read_bytes()
 		for path in (repo / 'VeroScript/Resources/Scripts/stdlib').rglob('*') if path.is_file()}
-	for component in sdk_closure(business):
-		for path in (repo / BASE_SOURCES[component] / 'Resources/Localization').rglob('*.json'):
-			name = 'localization/' + path.relative_to(repo / BASE_SOURCES[component] / 'Resources/Localization').as_posix()
-			if name in files:
-				raise ValueError('Duplicate mobile embedding localization file')
-			files[name] = path.read_bytes()
+	modules = [BASE_SOURCES[component] for component in sdk_closure(business) if component in catalog_owners]
+	files.update({'localization/' + name: data for name, data in official_catalog_files(repo, modules).items()})
 	return files
+
+
+def bundled_component_versions(prefix: Path, businesses) -> dict:
+	versions = {}
+	for business in businesses:
+		package = BASE_PACKAGES.get(business, 'VeroScript' + business)
+		export = prefix / 'lib/cmake' / package / (package + 'ConfigVersion.cmake')
+		if not export.is_file():
+			raise ValueError('Missing mobile SDK component version export: ' + package)
+		versions[business] = sdk_package_version(export.read_text(encoding='utf-8-sig'))
+	return versions
 
 
 def stage_native_sdk(repo: Path, output: Path, business: str, target: str, builds: dict, native_version: str) -> None:
 	from veroscript_mobile_release import payload_files
 	from veroscript_modules import build_cache, enabled
+	from veroscript_release import version
 	if business not in MOBILE_NATIVE_BUSINESSES or set(builds) != set(SLICES[target]):
 		raise ValueError('Mobile SDK requires a supported business and every platform slice')
 	if output.exists():
 		raise ValueError('Choose a new mobile native SDK directory')
 	closures, headers, records, packages, capabilities = None, {}, {}, None, None
+	component_versions = None
 	for name, build in builds.items():
 		settings = check_build(repo, build, target, name)
 		closure = sdk_closure(business, settings)
@@ -520,7 +592,8 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 		prefix = output / 'slices' / name
 		prefix.mkdir(parents=True)
 		if business in MOBILE_EMBEDDING_BUSINESSES:
-			install_base(repo, build, prefix, business, native_version)
+			vm_version = version(settings.get('VS_VEROSCRIPT_VM_VERSION', '')) if 'Vm' in closure else native_version
+			install_base(repo, build, prefix, business, native_version, vm_version=vm_version)
 		else:
 			for component in closure:
 				subprocess.run([settings.get('CMAKE_COMMAND', 'cmake'), '--install', str(build), '--config', 'Release',
@@ -553,6 +626,10 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 		if packages is not None and packages != found:
 			raise ValueError('Mobile slices expose different CMake packages')
 		packages = found
+		installed_versions = bundled_component_versions(prefix, closure)
+		if component_versions is not None and component_versions != installed_versions:
+			raise ValueError('Mobile SDK component versions differ across slices')
+		component_versions = installed_versions
 		for path in prefix.rglob('*.cmake'):
 			text = path.read_text(encoding='utf-8-sig').replace('\\', '/').casefold()
 			if any(directory.resolve().as_posix().casefold() + '/' in text for directory in (repo, build, prefix)):
@@ -571,7 +648,7 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 	metadata = {'schemaVersion': 1, 'product': 'VeroScript Mobile Native SDK', 'business': business,
 		'target': target, 'nativeVersion': native_version, 'profile': 'embedding-static-sdk' if business in MOBILE_EMBEDDING_BUSINESSES else 'native-data-sdk',
 		'bundledBusinesses': list(closures), 'packages': sorted(packages or ()), 'slices': records, 'sourceHeaders': headers,
-		'capabilities': capabilities, 'bundledNativeVersions': dict.fromkeys(closures, native_version),
+		'capabilities': capabilities, 'bundledNativeVersions': component_versions,
 		'externalDependencies': ['OpenSSL >= 3.0 target SDK/runtime'] if 'Curl' in closures or 'Boost' in closures and capabilities['VEROSCRIPT_NETWORK_TLS'] else [],
 		'minimumApi': 26 if target == 'android' else None, 'minimumOS': '15.0' if target == 'ios' else None,
 		'toolchain': 'android-ndk-28.2.13676358' if target == 'android' else 'xcode-ios',
@@ -588,6 +665,8 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 	if business not in MOBILE_NATIVE_BUSINESSES or target not in SLICES:
 		raise ValueError('Unsupported mobile native SDK business/target')
 	metadata = verify_inventory(root, 'mobile-native-sdk.json')
+	if contains_cpp_host(metadata['files']):
+		raise ValueError('Desktop C++ shared host payload in a mobile SDK')
 	allowed_roots = {'mobile-native-sdk.json', 'LICENSE', 'slices', 'lib'} | ({'assets'} if business in {'CoreSDK', 'Cpp', 'Interop'} else set())
 	if {path.name for path in root.iterdir()} != allowed_roots or not (root / 'LICENSE').read_bytes():
 		raise ValueError('Unexpected or incomplete mobile native SDK payload')
@@ -608,7 +687,8 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 			or any(name not in MOBILE_NATIVE_BUSINESSES for name in bundled)
 			or business in MOBILE_EMBEDDING_BUSINESSES and tuple(bundled) != sdk_closure(business)):
 		raise ValueError('Invalid mobile native SDK dependency closure')
-	if metadata.get('bundledNativeVersions') != dict.fromkeys(bundled, native_version):
+	component_versions = metadata.get('bundledNativeVersions')
+	if not isinstance(component_versions, dict) or set(component_versions) != set(bundled):
 		raise ValueError('Mobile SDK bundled native component versions disagree')
 	flags = metadata.get('capabilities')
 	if not isinstance(flags, dict) or set(flags) != set(CAPABILITY_OPTIONS) or any(type(value) is not bool for value in flags.values()):
@@ -668,6 +748,8 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		actual_packages = {path.parent.name for path in (prefix / 'lib/cmake').glob('*/*Config.cmake')}
 		if actual_packages != set(packages):
 			raise ValueError('Incomplete mobile CMake package slice')
+		if bundled_component_versions(prefix, bundled) != component_versions:
+			raise ValueError('Mobile SDK bundled native component versions disagree with CMake exports')
 		mapping = metadata['sourceHeaders'][name]
 		if not isinstance(mapping, dict) or not mapping:
 			raise ValueError('Missing current public-header inventory')
@@ -684,7 +766,12 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 			raise ValueError('Mobile native SDK public-header provenance mismatch')
 		if business in MOBILE_EMBEDDING_BUSINESSES:
 			header = (prefix / 'include/Script/VeroScriptJitBuild.h').read_bytes()
-			if (prefix / 'lib/cmake/VeroScriptExecutionContract/VeroScriptExecutionContractConfig.cmake').read_text(encoding='utf-8') != execution_contract_config(core_link_identity(contract)):
+			native_contract = has_native_contract(header)
+			execution_contract = prefix / 'lib/cmake/VeroScriptExecutionContract'
+			if ((execution_contract / 'VeroScriptExecutionContractConfig.cmake').read_text(encoding='utf-8')
+					!= execution_contract_config(core_link_identity(contract))
+					or (execution_contract / 'VeroScriptExecutionContractConfigVersion.cmake').read_text(encoding='utf-8')
+					!= version_config(native_version)):
 				raise ValueError('Missing or changed mobile VM execution-contract export')
 			for key, value in contract.items():
 				if re.findall(rb'^#define ' + key.encode() + rb' "([0-9a-f]{64})"\r?$', header, re.MULTILINE) != [value.encode()]:
@@ -692,13 +779,22 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 			for component in bundled:
 				package = BASE_PACKAGES[component]
 				path = prefix / 'lib/cmake' / package / (package + 'Config.cmake')
-				if path.read_text(encoding='utf-8') != base_config(component, native_version, core_link_identity(contract)):
-					raise ValueError('Mobile embedding CMake dependency/link contract mismatch')
-				if path.with_name(package + 'ConfigVersion.cmake').read_text(encoding='utf-8') != version_config(native_version):
+				actual_config = path.read_text(encoding='utf-8')
+				config_args = (component, native_version, core_link_identity(contract))
+				config_options = {'native_contract': native_contract, 'vm_version': component_versions.get('Vm')}
+				if actual_config != base_config(*config_args, **config_options):
+					# Published inventories may contain the previous exact export. Newly staged SDKs require the guard.
+					if repo is not None or actual_config != base_config(*config_args, **config_options, guard_imported_version=False):
+						raise ValueError('Mobile embedding CMake dependency/link contract mismatch')
+				if path.with_name(package + 'ConfigVersion.cmake').read_text(encoding='utf-8') != version_config(
+						component_versions['Vm'] if component == 'Vm' else native_version,
+						source_range=native_contract and component == 'CoreSDK'):
 					raise ValueError('Mobile embedding package/native version mismatch')
 				if repo:
 					public = module_root(repo) / BASE_SOURCES[component] / 'Public'
 					for source in public.rglob('*.h'):
+						if component == 'Cpp' and source.name == CPP_HOST_HEADER:
+							continue
 						installed = prefix / 'include' / BASE_INCLUDES[component] / source.relative_to(public)
 						if not installed.is_file() or installed.read_bytes() != source.read_bytes():
 							raise ValueError('Incomplete mobile embedding public-header tree')
@@ -764,6 +860,7 @@ def qualify_sdk(repo: Path, root: Path, business: str, target: str, builds: dict
 		'Interop': 'VeroScriptInterop', 'Vm': 'VeroScriptBytecodeVm'}.get(business, business))
 	header = PRIMARY_HEADERS.get(business, 'VeroScript' + business + '.h')
 	metadata = json.loads((root / 'mobile-native-sdk.json').read_text(encoding='utf-8'))
+	component_versions = metadata['bundledNativeVersions']
 	results = {}
 	for name in SLICES[target]:
 		settings = build_cache(builds[name])
@@ -773,9 +870,9 @@ def qualify_sdk(repo: Path, root: Path, business: str, target: str, builds: dict
 			'-G', 'Ninja' if target == 'android' else 'Xcode', '-DCMAKE_BUILD_TYPE=Release',
 			'-DCMAKE_PREFIX_PATH=' + ';'.join(prefix for prefix in prefixes if prefix),
 			'-DVERO_SDK_PACKAGE=' + package, '-DVERO_SDK_TARGET=' + target_name,
-			'-DVERO_SDK_HEADER=' + header, '-DVERO_SDK_VERSION=' + metadata['nativeVersion']]
+			'-DVERO_SDK_HEADER=' + header, '-DVERO_SDK_VERSION=' + component_versions[business]]
 		if business in {'Cpp', 'Interop'}:
-			arguments += ['-DVERO_SDK_VM=VeroScript::VeroScriptBytecodeVm']
+			arguments += ['-DVERO_SDK_VM=VeroScript::VeroScriptBytecodeVm', '-DVERO_SDK_VM_VERSION=' + component_versions['Vm']]
 		if metadata['externalDependencies']:
 			arguments += ['-DVERO_SDK_OPENSSL=ON']
 			# Reused native builds own these target dependencies. A desktop

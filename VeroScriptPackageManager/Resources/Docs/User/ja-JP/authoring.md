@@ -72,9 +72,16 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 [パッケージスキーマ](../../../Schemas/veroscript-package.schema.json) · [ローカライズスキーマ](../../../Schemas/veroscript-package-localization.schema.json) · [マニフェストの例](../../../Examples/Local/library/veroscript-package.json)
 
+<a id="native-package-targets"></a>
+
 ## ネイティブ項目と CLI パッケージ
 
-`entries.native` では `id`、`path`、`linkage`、`roles` が必須です。任意の `componentVersion` はネイティブ記述子のバージョンを検証します。bindings/compiler 項目の解析には `componentVersion` と `catalog` の両方が必要です。対応ロールは `bindings`、`compiler`、`provider`、`cli` で、集合が問い合わせたライブラリー記述子と一致する必要があります。ネイティブパッケージは OS、アーキテクチャー、環境、Core ビルド、`abis.native-extension` が一致した対象識別情報を必要とします。値は対応する `veroscript env --json` から取得し、パッケージバージョンから推測しないでください。
+`entries.native` では `id`、`path`、`linkage`、`roles` が必須です。`componentVersion` はネイティブ記述子のバージョンを検証します。bindings/compiler 項目の解析には `componentVersion` と `catalog` の両方が必要です。対応ロールは `bindings`、`compiler`、`provider`、`cli` で、集合が問い合わせたライブラリー記述子と一致する必要があります。
+
+`target.os`、`target.arch`、`target.environment` に OS、アーキテクチャー、環境を指定します。対象の Runtime の情報は `veroscript env --json` で確認できます。ネイティブ拡張用の ABI 項目を二つのうち一方から選びます。
+
+- ビルドを厳密に指定するパッケージでは、ホストに合わせて `target.abis["native-extension"]` と `target.coreBuild` を設定します。
+- 互換動的パッケージでは `target.abis["native-extension-compat"]` と、`requires.core` に具体的な Core バージョン条件を設定します。各ネイティブ項目には `linkage: "dynamic"`、`componentVersion`、`coreBuild` が必要です。項目の `coreBuild` はライブラリーの生成に使った Core ビルドを識別します。利用側ホストのビルドも固定する場合は `target.coreBuild` を設定します。
 
 `cli` 項目は CLI ホストサービスへコマンドとオプションを登録します。選択環境でインストールして有効化すると登録名で直接使え、ライブラリー選択は不要です。無効化したパッケージはコマンド探索に寄与しません。CLI 専用項目は解析とサービスを持たないホストでは省略します。bindings/compiler を兼ねる場合は通常どおり解析カタログとコンポーネントバージョンが必要です。インストールでは通常の不変成果物とローダーメタデータを検証します。
 
@@ -89,7 +96,7 @@ VeroScript の公式インストールパッケージ名は `vs-` 接頭辞を�
 JIT およびスクリプト対応の基盤モジュールの配布物には、製品ディレクトリを含むポータブル ZIP/tar に加えて、インストール可能な `.vspkg` があります。インストールできるのは、ルートに `veroscript-package.json` を持つアーカイブだけです。既定のインストール先は現在のプロジェクトです。`--path` は相対または絶対プロジェクトパス、`--root` は Runtime/SDK 環境を選択します。`vs-asmjit` の JIT バックエンド ID は `asmjit` です。
 
 ```text
-veroscript install ./vs-asmjit-0.1.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

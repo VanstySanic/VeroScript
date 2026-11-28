@@ -11,6 +11,8 @@
 #include "VeroScriptExternalSerialization.h"
 #include "VeroScriptJit.h"
 #include "VeroScriptJitDiagnostics.h"
+#include "VeroScriptReloadMigration.h"
+#include <unordered_set>
 #include "VeroScriptModuleMeta.h"
 #include "VeroScriptMutation.h"
 #include "VeroScriptNative.h"
@@ -22,6 +24,7 @@
 #include "VeroScriptVmBackend.h"
 
 #include <cstddef>
+#include <chrono>
 #include <initializer_list>
 #include <memory>
 #include <mutex>
@@ -45,6 +48,9 @@ namespace VeroScript
 	struct FExecutionCleanupState;
 	struct FSessionJitState;
 	struct FSessionExecutionScratch;
+	struct FSessionCoroutine;
+	struct FSessionCoroutineSet;
+	struct FCoroutineIdentity;
 	class VeroScriptVm;
 
 	struct FSessionJitCacheLimits
@@ -69,7 +75,8 @@ namespace VeroScript
 		RolledBack,
 		Applied,
 		AppliedWithErrors,
-		ResetRequired
+		ResetRequired,
+		Prepared
 	};
 
 	struct FReloadStatus
@@ -82,10 +89,76 @@ namespace VeroScript
 		EReloadState State = EReloadState::None;
 	};
 
+	class VeroScriptSession;
+
+	/** Borrowed view for a synchronous, owner-thread reload validator. Copy
+	 * plain data as needed. References and script-owned values expire with
+	 * the visitor and must not be mutated or retained by the host. */
+	class FPreparedReloadView final
+	{
+		friend class VeroScriptSession;
+
+	public:
+		using FValueVisitor = std::function<bool(const FValue&, std::string&)>;
+		using FObjectVisitor = std::function<bool(const FScriptObject&, std::string&)>;
+		FPreparedReloadView(const FPreparedReloadView&) = delete;
+		FPreparedReloadView& operator=(const FPreparedReloadView&) = delete;
+		const FBytecodeModule& GetModule() const noexcept;
+		std::uint64_t GetGeneration() const noexcept;
+		bool VisitGlobal(std::string_view Name, const FValueVisitor& Visit, std::string& Error) const;
+		/** Evaluate a temporary detached prototype in the candidate transaction.
+		 * A value visitor may read other globals. Evaluate another prototype
+		 * after the visitor returns, when candidate values are no longer borrowed. */
+		bool VisitClassDefaults(std::string_view Type, const FObjectVisitor& Visit, std::string& Error) const;
+
+	private:
+		explicit FPreparedReloadView(VeroScriptSession& InSession)
+		    : Session(InSession)
+		{
+		}
+
+		VeroScriptSession& Session;
+		mutable std::string InspectionFailure;
+		mutable bool bBorrowingValues = false;
+	};
+
+	struct FSessionNativeBindingCacheStats
+	{
+		std::size_t VersionedBuilds = 0;
+		std::size_t VersionedHits = 0;
+		std::size_t DispatchTableBytes = 0;
+		std::size_t LookupIndexBytes = 0;
+	};
+
+	enum class ECoroutineState : std::uint8_t
+	{
+		Invalid,
+		Running,
+		Yielded,
+		Waiting,
+		Completed,
+		Cancelled,
+		Failed
+	};
+
+	class FCoroutineHandle
+	{
+		friend class VeroScriptSession;
+		std::shared_ptr<FCoroutineIdentity> Identity;
+	};
+
+	struct FCoroutineResult
+	{
+		ECoroutineState State = ECoroutineState::Invalid;
+		FValueRoot Value;
+		FRunResult Execution;
+		std::uint64_t ExecutedInstructions = 0;
+	};
+
 	/**
 	 * Long-lived embed session: load / run / reload with isolation.
 	 * Host must outlive the session. Runs use fresh VM execution state; globals
-	 * persist only when the explicit hot-reload mode is enabled.
+	 * persist when hot reload or coroutine execution is explicitly enabled.
 	 * Failed Load/Reload keeps the previously loaded module.
 	 * RegisterNative bindings persist across Reload/Clear.
 	 *
@@ -102,6 +175,8 @@ namespace VeroScript
 	 */
 	class VeroScriptSession
 	{
+		friend class FPreparedReloadView;
+
 	public:
 		explicit VeroScriptSession(IEngineHost& Host);
 		~VeroScriptSession() noexcept;
@@ -160,6 +235,17 @@ namespace VeroScript
 		void SetInstanceCallInterceptor(FInstanceCallInterceptor Interceptor);
 		// Worker VMs receive a copy; the callback may execute concurrently.
 		void SetMutationCallback(FMutationCallback Callback);
+
+		// Observe the shared container stored in this field on the idle owner
+		// thread. Aliases report to the selected field while its owner is live.
+		// Fixed arrays keep their ordinary value semantics.
+		bool ObserveContainerField(const FObjectHandle& Object, std::string_view FieldName, std::string& Error);
+
+		// Replace a stored host key across the session's persistent containers.
+		// Use a separate, valid replacement handle and leave both key payloads
+		// unchanged during validation. Publication leaves ordinary value aliases intact.
+		bool RemapHostKeyIdentity(const FHostObjectHandle& Current, const FHostObjectHandle& Replacement,
+		    std::string& Error);
 		bool HasInstanceCallInterceptor() const
 		{
 			return static_cast<bool>(InstanceCallInterceptor);
@@ -436,6 +522,7 @@ namespace VeroScript
 		{
 			return EffectiveBindings();
 		}
+		FSessionNativeBindingCacheStats GetNativeBindingCacheStats() const noexcept;
 
 		// Mutable registry for advanced hosts that register in bulk while idle.
 		// Throws std::logic_error when an environment supplies the published catalog.
@@ -447,7 +534,7 @@ namespace VeroScript
 		// Retain the immutable snapshot when inspecting its catalog or memory sources.
 		std::shared_ptr<const FModuleEnvironment> GetModuleEnvironment() const
 		{
-			return ModuleEnvironment;
+			return HasPreparedReload() ? PreviousHotReloadEnvironment : ModuleEnvironment;
 		}
 
 		/**
@@ -458,6 +545,18 @@ namespace VeroScript
 
 		FRunResult LoadFile(std::string_view FilePath);
 		FRunResult LoadSource(std::string_view Source, std::string_view FileLabel);
+
+		// Enable coroutine bytecode and shared session globals before loading a program.
+		bool SetCoroutinesEnabled(bool Enabled);
+		// A start captures the current execution limits and control token. Its
+		// deadline continues to elapse while parked. Arguments must be values.
+		FCoroutineResult StartCoroutine(std::string_view FunctionName,
+		    const std::vector<FValue>& Arguments, FCoroutineHandle& Handle,
+		    std::chrono::steady_clock::time_point Deadline = std::chrono::steady_clock::time_point::max());
+		FCoroutineResult ResumeCoroutine(const FCoroutineHandle& Handle);
+		FCoroutineResult CancelCoroutine(const FCoroutineHandle& Handle);
+		bool CancelCoroutines();
+		ECoroutineState GetCoroutineState(const FCoroutineHandle& Handle) const noexcept;
 		/**
 		 * Load a package module as the current generation. This has Load semantics
 		 * (no state migration); Package.Module is consumed only on success.
@@ -468,8 +567,17 @@ namespace VeroScript
 		    std::string LogicalPath);
 		// Container/directory loading preserves the current module on preparation failure.
 		FRunResult LoadApplication(std::shared_ptr<const Application::FApplication>);
-		// Preserves script state transactionally. Changing native catalogs requires Load.
+		// Preserves script state and explicitly migratable roots transactionally.
+		// Changing native catalogs requires Load.
 		FRunResult ReloadApplication(std::shared_ptr<const Application::FApplication>);
+		// Initialize a candidate without running main. Until settlement, ordinary
+		// execution, retained-value reads and configuration changes are suspended.
+		FRunResult PrepareReloadApplication(std::shared_ptr<const Application::FApplication>);
+		FRunResult PrepareReloadApplication(std::shared_ptr<const Application::FApplication>, const FReloadMigration&);
+		/** Inspect the candidate without publishing it. A rejected validator rolls it back. */
+		FRunResult ValidatePreparedReload(const std::function<bool(const FPreparedReloadView&, std::string&)>& Validate);
+		FRunResult CommitReload();
+		FRunResult RollbackReload();
 		FRunResult LoadApplication(std::string_view AbsolutePath, const Application::FApplicationServices&);
 		/**
 		 * Compile a file without replacing the loaded module.
@@ -520,10 +628,13 @@ namespace VeroScript
 		FRunResult ReloadPackage(
 		    FPackageData& Package,
 		    std::string LogicalPath);
-		// Owner-thread snapshot. OperationId is independent of reusable program
-		// generation numbers. Pending is not an applied replacement; AppliedWithErrors
+		// Owner-thread snapshot. OperationId identifies the reload request.
+		// Pending is not an applied replacement; AppliedWithErrors
 		// means initialization committed before a later business/cleanup failure.
 		FReloadStatus GetReloadStatus() const noexcept;
+		// Validate both the identity and generation from a borrowed program view.
+		bool MatchesProgramGeneration(const std::weak_ptr<const void>& Owner,
+		    std::uint64_t Generation) const noexcept;
 		/** Run the loaded application. Inspect both bSuccess and ExitCode: a
 		 * successful int main or exit(n) may intentionally return a non-zero code. */
 		FRunResult Run(ERunMode RunMode = ERunMode::Script);
@@ -596,6 +707,13 @@ namespace VeroScript
 		    const std::vector<FValue>& Arguments,
 		    FObjectHandle& OutObject);
 
+		// Create initialized storage for a host, including abstract types.
+		// The enclosing script constructor and destructor are skipped.
+		FRunResult CreateObjectStorage(std::string_view TypeName, FObjectHandle& OutObject);
+		// Initialize detached field storage without calling the host subclass
+		// factory. Use it as a prototype in this session and program generation.
+		FRunResult CreateObjectPrototype(std::string_view TypeName, FObjectHandle& OutPrototype);
+
 		/**
 		 * Invoke a free function by bare or mangled name + argument count.
 		 * Does not run main. Same reentry / hot-reload / missing policy rules as CallMethod
@@ -639,6 +757,7 @@ namespace VeroScript
 		 * create/configure external subobjects before calling this entry point.
 		 */
 		FRunResult ApplyClassDefaults(const FObjectHandle& Object);
+		FRunResult ApplyOwnClassDefaults(const FObjectHandle& Object);
 
 		bool RegisterExternalSerializer(
 		    std::string TypeName,
@@ -712,7 +831,7 @@ namespace VeroScript
 		 */
 		const FBytecodeModule* GetLoadedModule() const
 		{
-			return Module.get();
+			return HasPreparedReload() ? PreviousHotReloadModule.get() : Module.get();
 		}
 
 		/**
@@ -880,8 +999,21 @@ namespace VeroScript
 		    const FRunResult& SuccessResult,
 		    bool bForceTransaction,
 		    std::optional<EPackageKind> NewPackageKind = std::nullopt,
-		    std::shared_ptr<const FModuleEnvironment> NewEnvironment = {});
-		FRunResult LoadApplicationInternal(std::shared_ptr<const Application::FApplication>, bool bReload);
+		    std::shared_ptr<const FModuleEnvironment> NewEnvironment = {},
+		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr);
+		FRunResult LoadApplicationInternal(std::shared_ptr<const Application::FApplication>, bool bReload,
+		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr);
+		bool HasPreparedReload() const noexcept
+		{
+			return ReloadStatus.State == EReloadState::Prepared;
+		}
+		bool VisitPreparedClassDefaults(std::string_view Type, const FPreparedReloadView::FObjectVisitor& Visit,
+		    std::string& Error);
+		FRunResult MakePreparedReloadResult() const;
+		FRunResult ConstructObjectInternal(std::string_view TypeName, const std::vector<FValue>& Arguments,
+		    FObjectHandle& OutObject, bool bHostStorage, bool bDetachedPrototype = false);
+		FRunResult ApplyClassDefaultsInternal(const FObjectHandle& Object, bool bIncludeBases,
+		    bool bPreparedInspection = false);
 
 		void ReportNativeError(
 		    std::string_view MessageId,
@@ -890,6 +1022,15 @@ namespace VeroScript
 		bool RejectIfRunning(std::string_view Action, FRunResult* OutResult = nullptr);
 
 		void DiscardHotReloadState();
+		bool ClearFailedHotReload(std::string& Error);
+		bool HasActiveCoroutines() const noexcept;
+		FCoroutineResult DriveCoroutine(FSessionCoroutine& Entry, const std::vector<FValue>* Arguments, bool bCancel);
+		FCoroutineResult DriveCoroutine(const FCoroutineHandle& Handle, bool bCancel);
+		void CollectCoroutineRoots(std::vector<FValue>& Keep) const;
+		FHotReloadState* PersistentExecutionState() const noexcept
+		{
+			return (bCoroutinesEnabled || bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr;
+		}
 		void DiscardUnsettledHotReloadState(std::vector<FValue>& Roots);
 
 		bool DiscardRetainedCallables(
@@ -951,17 +1092,23 @@ namespace VeroScript
 		std::vector<std::string> Defines;
 		std::vector<FPredefinedMacro> PredefinedMacros;
 		FInstanceCallInterceptor InstanceCallInterceptor;
-		FMutationCallback MutationCallback;
+		std::shared_ptr<const FMutationCallback> MutationCallback;
 		std::shared_ptr<ISessionDebugBridge> DebugBridge;
 		std::uint64_t ProgramGeneration = 1;
+		std::uint64_t LastProgramGeneration = 1;
 		std::shared_ptr<const void> ProgramOwner = std::make_shared<int>(0);
 		std::shared_ptr<FValueRootOwner> ValueRoots = std::make_shared<FValueRootOwner>();
 		bool CleanValueRoots(std::vector<FValue>& Values, const std::vector<FValue>& Keep,
 		    std::string* Error = nullptr, std::vector<FValue>* ActiveGlobals = nullptr, VeroScriptVm* ActiveVm = nullptr) const;
 		void AppendRollbackKeepValues(std::vector<FValue>& Keep) const;
 		bool RetainValueImpl(const FValue& Value, FValueRoot& Output, std::string& Error, bool Migratable);
-		bool PrepareValueRootReplacement(std::string& Error, bool AllowMigration = false);
-		bool SettleMigratableRoots(bool Applied, std::string& Error);
+		bool PrepareValueRootReplacement(std::string& Error, bool AllowMigration = false, bool bPreserveGeneration = false);
+		bool SettleMigratableRoots(bool Applied, std::string& Error, bool bDeferOldCleanup = false);
+		bool CollectPreparedReloadIdentities(std::unordered_set<const void*>& Keep,
+		    bool bAfterCandidateCleanup = false) const;
+		bool RemapHostKeyIdentities(const std::vector<FReloadHostKeyReplacement>& Replacements,
+		    std::string& Error);
+		bool RetirePreparedReloadGraph(std::unordered_set<const void*> Keep, FScriptError& OutError);
 		// Cleanup runs in a separate VM, but weak IDs still refer to the owning
 		// execution/session table. Borrow it without copying or leasing globals.
 		struct FWeakSlotScope
@@ -1083,6 +1230,8 @@ namespace VeroScript
 		std::string PreviousReloadSourcePath;
 		std::optional<EPackageKind> PreviousHotReloadPackageKind;
 		std::unique_ptr<FHotReloadState> HotReloadState;
+		std::unique_ptr<FSessionCoroutineSet> Coroutines;
+		bool bCoroutinesEnabled = false;
 		std::unique_ptr<FHotReloadRollback> PendingHotReloadRollback;
 		std::vector<FValueRoot> PendingMigratableRoots;
 		FReloadStatus ReloadStatus;

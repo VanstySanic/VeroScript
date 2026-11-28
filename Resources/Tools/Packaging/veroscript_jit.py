@@ -65,7 +65,7 @@ def stage_backend(repo: Path, build: Path, destination: Path, target: str, packa
 	hooks = settings.get("VEROSCRIPT_ENABLE_JIT_TEST_HOOKS", "OFF").upper()
 	if hooks not in {"", "OFF", "0", "FALSE", "NO", "N", "IGNORE", "NOTFOUND"} and not hooks.endswith("-NOTFOUND"):
 		raise ValueError("Production JIT packages require test hooks to be disabled")
-	if settings.get("VS_VEROSCRIPT_ASMJIT_VERSION", "0.1.1") != package_version:
+	if settings.get("VS_VEROSCRIPT_ASMJIT_VERSION") != package_version:
 		raise ValueError("JIT build/package versions differ; rebuild with the requested backend version")
 	headers = module_root(repo) / "VeroScript/Public"
 	core_version = _core_version_code(headers)

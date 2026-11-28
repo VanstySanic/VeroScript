@@ -23,6 +23,7 @@ namespace VS::Gui
 		EaseOut,
 		EaseInOut
 	};
+	// The duration overloads forward these defaults without copying a script struct.
 	export struct AnimationOptions
 	{
 		double Duration = 0.25;
@@ -490,14 +491,20 @@ namespace VS::Gui
 		void AnimateWidth(Length value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimateWidth(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimateWidth(Length value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimateWidth(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateWidth(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopWidthAnimation()
 		{
@@ -512,14 +519,20 @@ namespace VS::Gui
 		void AnimateHeight(Length value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimateHeight(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimateHeight(Length value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimateHeight(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateHeight(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopHeightAnimation()
 		{
@@ -534,14 +547,20 @@ namespace VS::Gui
 		void AnimatePadding(Insets value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimatePadding(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimatePadding(Insets value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimatePadding(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimatePadding(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopPaddingAnimation()
 		{
@@ -556,14 +575,20 @@ namespace VS::Gui
 		void AnimateGap(double value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimateGap(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimateGap(double value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimateGap(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateGap(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopGapAnimation()
 		{
@@ -578,14 +603,20 @@ namespace VS::Gui
 		void AnimateOpacity(double value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimateOpacity(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimateOpacity(double value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimateOpacity(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateOpacity(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopOpacityAnimation()
 		{
@@ -600,14 +631,20 @@ namespace VS::Gui
 		void AnimateBackground(Color value, AnimationOptions options)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
-			Initialize();
+			if (!initialized)
+			{
+				Initialize();
+			}
 			handle.AnimateBackground(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
 		}
 		void AnimateBackground(Color value, double duration)
 		{
-			auto options = VS::Gui::AnimationOptions();
-			options.Duration = duration;
-			AnimateBackground(value, options);
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateBackground(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
 		}
 		void StopBackgroundAnimation()
 		{
@@ -4190,11 +4227,16 @@ namespace VS::Gui
 
 		void SetChildren(array<Widget> values)
 		{
-			Widget content = contentHost.lock();
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			Widget content = VsguiCurrentContentHost();
 			if (content != nullptr)
 			{
 				content.SetChildren(values);
 				return;
+			}
+			if (len(VsguiInternalChildren) != 0)
+			{
+				VsguiPruneDetachedInternalChildren();
 			}
 			array<Widget> next = array<Widget>();
 			for (Widget child : VsguiInternalChildren)
@@ -4210,7 +4252,7 @@ namespace VS::Gui
 
 		void AddChild(Widget child)
 		{
-			Widget content = contentHost.lock();
+			Widget content = VsguiCurrentContentHost();
 			if (content != nullptr)
 			{
 				content.AddChild(child);
@@ -4218,6 +4260,10 @@ namespace VS::Gui
 			}
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
 			assert(child != nullptr, "GUI child must not be null");
+			if (len(VsguiInternalChildren) != 0)
+			{
+				VsguiPruneDetachedInternalChildren();
+			}
 			array<__NativeWidget> internal = array<__NativeWidget>();
 			for (Widget item : VsguiInternalChildren)
 			{
@@ -4252,7 +4298,7 @@ namespace VS::Gui
 
 		void RemoveChild(Widget child)
 		{
-			Widget content = contentHost.lock();
+			Widget content = VsguiCurrentContentHost();
 			if (content != nullptr)
 			{
 				content.RemoveChild(child);
@@ -4274,7 +4320,6 @@ namespace VS::Gui
 			}
 			assert(found, "Widget is not a child of this parent");
 			VsguiSetAllChildren(next);
-			VsguiInternalChildren.remove(child);
 		}
 
 		void VsguiSetAllChildren(array<Widget> values)
@@ -4314,6 +4359,10 @@ namespace VS::Gui
 			children = actual;
 			childViewsToken = token;
 			childViewsRevision++;
+			if (len(VsguiInternalChildren) != 0)
+			{
+				VsguiPruneDetachedInternalChildren();
+			}
 		}
 
 		array<Widget> GetChildren() const
@@ -4339,7 +4388,7 @@ namespace VS::Gui
 
 		array<Widget> GetContentChildren() const
 		{
-			Widget content = contentHost.lock();
+			Widget content = VsguiCurrentContentHost();
 			return content != nullptr ? content.GetChildren() : GetChildren();
 		}
 
@@ -4349,12 +4398,7 @@ namespace VS::Gui
 		void VsguiSetContentHost(Widget content)
 		{
 			assert(content != nullptr && content != this, "Invalid GUI content host");
-			Widget ancestor = content.GetParent();
-			while (ancestor != nullptr && ancestor != this)
-			{
-				ancestor = ancestor.GetParent();
-			}
-			assert(ancestor == this, "GUI content host must be an owned descendant");
+			assert(VsguiOwnsContentHost(content), "GUI content host must be an owned descendant");
 			contentHost = weak<Widget>(content);
 		}
 
@@ -4381,54 +4425,100 @@ namespace VS::Gui
 		}
 		void PrependInternalChild(Widget child)
 		{
-			array<Widget> internal = {child};
-			for (Widget existing : VsguiInternalChildren)
-			{
-				internal.push(existing);
-			}
-			array<Widget> next = array<Widget>();
-			for (Widget existing : internal)
-			{
-				next.push(existing);
-			}
-			for (Widget existing : children)
-			{
-				if (!VsguiIsInternal(existing))
-				{
-					next.push(existing);
-				}
-			}
-			VsguiSetAllChildren(next);
-			VsguiInternalChildren = internal;
+			array<Widget> values = {child};
+			VsguiInsertInternalChildren(values, true);
 		}
 
 		void AddInternalChildren(array<Widget> values)
 		{
+			VsguiInsertInternalChildren(values, false);
+		}
+
+	private:
+		Widget VsguiCurrentContentHost() const
+		{
+			Widget content = contentHost.lock();
+			if (!VsguiOwnsContentHost(content)) return nullptr;
+			return content;
+		}
+
+		bool VsguiOwnsContentHost(Widget content) const
+		{
+			if (content == nullptr || content.IsDisposed()) return false;
+			Widget ancestor = content.GetParent();
+			while (ancestor != nullptr && ancestor != this)
+			{
+				ancestor = ancestor.GetParent();
+			}
+			return ancestor == this;
+		}
+
+		void VsguiInsertInternalChildren(array<Widget> values, bool prepend)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (len(VsguiInternalChildren) != 0)
+			{
+				VsguiPruneDetachedInternalChildren();
+			}
+			array<Widget> previous = VsguiInternalChildren;
 			array<Widget> next = array<Widget>();
 			array<Widget> internal = array<Widget>();
-			for (Widget child : VsguiInternalChildren)
+			int64 newBegin = prepend ? 0i64 : len(previous);
+			int64 newEnd = newBegin + len(values);
+			for (int64 index = 0; index < len(previous) + len(values); index++)
 			{
+				bool adding = index >= newBegin && index < newEnd;
+				Widget child = adding ? values[index - newBegin] : previous[index < newBegin ? index : index - len(values)];
 				next.push(child);
-				internal.push(child);
+				// An already attached authored child must retain its role if the
+				// native validator rejects this duplicate. Keep the full candidate.
+				if (!adding || (child != nullptr && !child.IsDisposed() && child.GetParent() != this))
+				{
+					internal.push(child);
+				}
 			}
-			for (Widget child : values)
+			for (Widget child : GetChildren())
 			{
-				next.push(child);
-				internal.push(child);
-			}
-			for (int64 index = 0; index < GetChildCount(); index++)
-			{
-				Widget child = GetChild(index);
 				if (!VsguiIsInternal(child))
 				{
 					next.push(child);
 				}
 			}
-			VsguiSetAllChildren(next);
-			VsguiInternalChildren = internal;
+			try
+			{
+				// Callbacks observe the newly committed internal ownership.
+				VsguiInternalChildren = internal;
+				VsguiSetAllChildren(next);
+			}
+			finally
+			{
+				// Use current bookkeeping in case a callback changed the tree again.
+				if (len(VsguiInternalChildren) != 0)
+				{
+					VsguiPruneDetachedInternalChildren();
+				}
+			}
 		}
 
-	private:
+		// A native child edit can commit ownership before its callback reports failure.
+		// Reconcile against the actual parent before reusing the internal list.
+		void VsguiPruneDetachedInternalChildren()
+		{
+			array<Widget> previous = VsguiInternalChildren;
+			array<Widget> attached = array<Widget>();
+			for (Widget child : previous)
+			{
+				if (!child.IsDisposed() && child.GetParent() == this)
+				{
+					attached.push(child);
+				}
+			}
+			if (len(attached) != len(previous))
+			{
+				VsguiInternalChildren = attached;
+			}
+		}
+
 		bool VsguiIsInternal(Widget value)
 		{
 			for (Widget child : VsguiInternalChildren)
@@ -4900,6 +4990,11 @@ namespace VS::Gui
 				state.VsguiReleaseBindings();
 			}
 			VsguiBindingStates = array<BindingState>();
+			if (VsguiEventState != nullptr)
+			{
+				VsguiEventState.VsguiReleaseBindings();
+				VsguiEventState = nullptr;
+			}
 			for (Widget child : children)
 			{
 				child.VsguiReleaseTree();
@@ -5066,6 +5161,13 @@ namespace VS::Gui
 			assert(state != nullptr, "GUI binding state must not be null");
 			VsguiBindingStates.push(state);
 			handle.RequestSynchronization();
+		}
+		void VsguiRetainEventState(BindingState state)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0 && !IsDisposed(), "Invalid GUI binding state attachment");
+			assert(state != nullptr, "GUI binding state must not be null");
+			assert(VsguiEventState == nullptr, "A generated page already owns an event controller");
+			VsguiEventState = state;
 		}
 		void VsguiRemoveRetainedBindings(BindingState state)
 		{
@@ -5328,6 +5430,7 @@ namespace VS::Gui
 		bool templateInstalled;
 		array<Widget> VsguiInternalChildren;
 		array<BindingState> VsguiBindingStates;
+		BindingState VsguiEventState = nullptr;
 		map<string, __NativeWatch> notifiedBindings;
 		map < int64, fn(Widget, Event) -> void > eventHandlers;
 		string imageRequester;

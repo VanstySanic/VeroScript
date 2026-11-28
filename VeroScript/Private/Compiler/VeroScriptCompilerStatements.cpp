@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCoroutineSyntax.h"
 #include "ConstantEvaluation/VeroScriptConstantBranches.h"
 #include "VeroScriptConstantEvaluation.h"
 #include "VeroScriptEnumValueIdentity.h"
@@ -43,7 +44,25 @@ namespace VeroScript
 		{
 		case EStmtKind::Expr:
 			{
-				if (!CompileExpression(*static_cast<const FExprStmt&>(Statement).Expression))
+				const auto& Expression = *static_cast<const FExprStmt&>(Statement).Expression;
+				if (Expression.Kind == EExprKind::Call && static_cast<const FCallExpr&>(Expression).Callee == CoroutineSyntax::Yield)
+				{
+					return CompileSuspension(static_cast<const FCallExpr&>(Expression), Emitter, true);
+				}
+				if (bEmitCoroutineBytecode && Expression.Kind == EExprKind::Identifier &&
+				    static_cast<const FIdentifierExpr&>(Expression).Name == "yield" &&
+				    Expression.Location.Line == Statement.Location.Line &&
+				    Expression.Location.Column == Statement.Location.Column)
+				{
+					std::string Type;
+					if (!TryResolveExprTypeName(Expression, Type))
+					{
+						FCallExpr Yield(CoroutineSyntax::Yield, {});
+						Yield.Location = Expression.Location;
+						return CompileSuspension(Yield, Emitter, true);
+					}
+				}
+				if (!CompileExpression(Expression))
 				{
 					return false;
 				}
@@ -2812,6 +2831,11 @@ namespace VeroScript
 			CurrentModulePath = SourceBody.DefinitionModulePath;
 			CurrentNamespacePrefix = SourceBody.DefinitionNamespace;
 		}
+		if (bInspectDeclarations && !bConstexpr && !CurrentFunction->bDefaulted && !CaptureLocals)
+		{
+			RestoreOuterFunctionState();
+			return true;
+		}
 		std::unique_ptr<FBlockStmt> SpecializedBody;
 		if (!LowerConstantBranches(SourceBody, SpecializedBody))
 		{
@@ -2829,6 +2853,11 @@ namespace VeroScript
 			return false;
 		}
 		CurrentFunction->bConstexpr = bConstexpr;
+		if (bInspectDeclarations && bConstexpr)
+		{
+			RestoreOuterFunctionState();
+			return true;
+		}
 		if (CurrentFunction->bDefaulted)
 		{
 			const auto DiagnosticCount = Diagnostics.size();

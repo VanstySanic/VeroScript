@@ -6,10 +6,12 @@
 #include "VeroScriptBytecode.h"
 #include "ExecutionSupport/VeroScriptLocalStaticInternal.h"
 #include "VeroScriptHostBinding.h"
+#include "VeroScriptReloadMigration.h"
 #include "VeroScriptValue.h"
 
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace VeroScript
@@ -130,10 +132,82 @@ namespace VeroScript
 
 	struct FHotReloadObjectUndo
 	{
+		explicit FHotReloadObjectUndo(FScriptObject& InObject) noexcept
+			: Object(&InObject)
+			, Fields(std::move(InObject.Fields))
+			, MutationOrigin(InObject.MutationOrigin)
+			, MutationVersion(InObject.MutationVersion)
+			, Support(InObject.SupportData)
+			, TypeName(InObject.TypeNameIdentity)
+			, TypeModule(InObject.RuntimeTypeModule)
+			, TypeGeneration(InObject.RuntimeTypeGeneration)
+			, TypeIndex(InObject.RuntimeTypeIndex)
+			, bDestroying(InObject.bDestroying)
+			, bDestroyed(InObject.bDestroyed)
+			, bConstructionIncomplete(InObject.bConstructionIncomplete)
+			, bHostDefaultStorage(InObject.bHostDefaultStorage)
+			, bDetachedPrototype(InObject.bDetachedPrototype)
+			, bFilledFromPrototype(InObject.bFilledFromPrototype)
+		{
+		}
+
+		static void StampType(FScriptObject& Target, std::shared_ptr<const std::string> Name,
+		    const FBytecodeModule& Module, const std::uint16_t Index, const std::uint64_t Generation) noexcept
+		{
+			if (Name)
+			{
+				Target.TypeNameIdentity = std::move(Name);
+			}
+			Target.RuntimeTypeModule = &Module;
+			Target.RuntimeTypeIndex = Index;
+			Target.RuntimeTypeGeneration = Generation;
+		}
+
+		void Exchange() noexcept
+		{
+			using std::swap;
+			Object->Fields.swap(Fields);
+			swap(Object->MutationOrigin, MutationOrigin);
+			swap(Object->MutationVersion, MutationVersion);
+			if (const auto& Base = Object->GetHostBase(); Base && (!Support || Base != Support->HostBase))
+			{
+				if (Base->ScriptOwner.lock().get() == Object)
+				{
+					Base->ScriptOwner.reset();
+				}
+			}
+			Object->SupportData.swap(Support);
+			Object->TypeNameIdentity.swap(TypeName);
+			swap(Object->RuntimeTypeModule, TypeModule);
+			swap(Object->RuntimeTypeGeneration, TypeGeneration);
+			swap(Object->RuntimeTypeIndex, TypeIndex);
+			if (const auto& Base = Object->GetHostBase())
+			{
+				Base->ScriptOwner = Object->weak_from_this();
+			}
+			swap(Object->bDestroying, bDestroying);
+			swap(Object->bDestroyed, bDestroyed);
+			swap(Object->bConstructionIncomplete, bConstructionIncomplete);
+			swap(Object->bHostDefaultStorage, bHostDefaultStorage);
+			swap(Object->bDetachedPrototype, bDetachedPrototype);
+			swap(Object->bFilledFromPrototype, bFilledFromPrototype);
+		}
+
 		FScriptObject* Object = nullptr;
 		std::vector<FValue> Fields;
+		FContainerMutationOrigin MutationOrigin;
+		std::uint64_t MutationVersion = 0;
+		std::shared_ptr<FScriptObjectSupportData> Support;
+		std::shared_ptr<const std::string> TypeName;
+		const void* TypeModule = nullptr;
+		std::uint64_t TypeGeneration = 0;
+		std::uint16_t TypeIndex = 0xFFFF;
 		bool bDestroying = false;
 		bool bDestroyed = false;
+		bool bConstructionIncomplete = false;
+		bool bHostDefaultStorage = false;
+		bool bDetachedPrototype = false;
+		bool bFilledFromPrototype = false;
 	};
 
 	struct FHotReloadFunctionUndo
@@ -142,6 +216,9 @@ namespace VeroScript
 		std::uint16_t FunctionIndex = 0;
 		std::uint64_t ProgramGeneration = 1;
 		std::vector<FValue> Captures;
+		std::string Name;
+		std::string TypeName;
+		FObjectHandle CapturedThis;
 	};
 
 	template <typename TValue>
@@ -152,12 +229,15 @@ namespace VeroScript
 	};
 
 	/**
-	 * One-shot undo journal retained until the new module completes initialization.
+	 * Undo journal retained until initialization or explicit reload settlement.
 	 * It intentionally shares object handles with PreviousState; object/closure
 	 * mutations are restored in place so host-visible script identity is preserved.
 	 */
 	struct FHotReloadRollback
 	{
+		bool bDeferPublication = false;
+		bool bStateRestored = false;
+
 		bool Empty() const
 		{
 			return PreviousState.Empty() && Objects.empty() && Functions.empty()
@@ -178,7 +258,13 @@ namespace VeroScript
 			Stacks.clear();
 			OrderedMaps.clear();
 			Deques.clear();
+			RetainedValues.clear();
+			RetainedIdentities.clear();
 		}
+
+		// Replay the prepared journal without executing script or consuming its budget.
+		void RestorePreparedState(FHotReloadState& State) noexcept;
+		void ExchangePreparedGraph(const std::unordered_set<const void*>* Kept = nullptr) noexcept;
 
 		FHotReloadState PreviousState;
 		std::vector<FHotReloadObjectUndo> Objects;
@@ -190,7 +276,10 @@ namespace VeroScript
 		std::vector<THotReloadHandleUndo<FStack>> Stacks;
 		std::vector<THotReloadHandleUndo<FOrderedMap>> OrderedMaps;
 		std::vector<THotReloadHandleUndo<FDeque>> Deques;
-
+		// Pin the old graph through candidate destruction, including identities
+		// reachable only through a field or container entry the candidate replaces.
+		std::vector<FValue> RetainedValues;
+		std::unordered_set<const void*> RetainedIdentities;
 	};
 
 	/**
@@ -211,7 +300,9 @@ namespace VeroScript
 		std::string& OutError,
 		const IHostBindingCatalog* HostBindings = nullptr,
 		std::uint64_t NewProgramGeneration = 0,
-		std::shared_ptr<const void> ProgramOwner = {});
+	    std::shared_ptr<const void> ProgramOwner = {},
+	    const FReloadMigration* Migration = nullptr,
+	    const IHostBindingCatalog* PreviousBindings = nullptr);
 
 	// Build the replacement slots used while restored objects receive cleanup callbacks.
 	bool BuildHotReloadFieldSlots(

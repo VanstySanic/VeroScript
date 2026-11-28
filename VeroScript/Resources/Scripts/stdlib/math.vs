@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-// math.vs - VeroScript standard math helpers (v0.1.1)
+// math.vs - VeroScript standard math helpers
 // abs / min / max are global builtins (int or double, like C++ overload at runtime).
 
 export double __std_sqrt(double x)

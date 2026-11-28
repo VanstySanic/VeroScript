@@ -4,6 +4,8 @@
 
 ネイティブ API は `VeroScript::Gui`、スクリプト API は `VS::Gui` を使用します。ウィジェットツリー、宣言単位の id、ライフサイクル、型付きプロパティ、Attribute、イベント、Context/Application、テーマ、表示アニメーション、i18n スナップショットを提供します。基本コントロールを含みます。基本、コレクション、ナビゲーション、モーダルダイアログの各コントロールを提供します。任意のエディター連携は別ガイドで説明します。
 
+このリファレンスは現在の Gui ソースに対応しています。インストール済み SDK を使う場合は、その SDK の GUI 契約とビルドに合うプロバイダーを選んでください。
+
 ## コンパイルと構築
 
 ホストはカタログに `RegisterScriptBindings` を登録し、読み込み前に `ConfigureGuiScriptEngine` を呼びます。公開済み環境では、その正規カタログにも同じ GUI バインディングが必要です。構成変更時は環境をコピーし、公開済み環境を直接変更しません。
@@ -31,6 +33,8 @@ GUI 対応 CLI は、通常のコンパイルや `--check` で GUI が必要な�
 独自イベントは正確な引数型、戻り値、delegate/multicast_delegate の種別に従います。ネイティブ入力は捕捉・ターゲット・バブルのルーターを使用します。伝播停止、即時停止、既定処理の抑止は別の操作です。ML コールバックは弱参照であり、明示的な Core の強いバインディングは元の所有権を保持します。
 
 宣言ごとに非公開 id スコープがあります。使用側の子は内部テンプレートの要素にはなりません。`elements.Require("part")` は宣言スコープ内を検索します。リソースの相対パスは所有する ML/CSS/VS モジュールが基準で、現在ディレクトリではありません。 `elements.Find("part")` はウィジェットが見つからない場合に `nullptr` を返し、`elements.Require("part")` は検索の成功をアサートします。
+
+`AddInternalChildren(values)` はコンポーネントの非公開の子を入力順に一括追加します。内部ウィジェットを複数作る場合に使います。`AddInternalChild` は 1 個を末尾に、`PrependInternalChild` は他の内部の子より前に追加します。`SetChildren` で利用側のコンテンツを置き換えても内部の子は維持されます。構造の変更はプロパティゲッターの外で行います。
 
 VSWCSS は型/Mark、*、class/id、複合、子孫・子、状態、制約付き var を扱います。未対応構文は診断します。優先順位は型の既定、テーマ、ローカルシート、ローカル設定/バインディングです。Setter は Getter を置き換え、ClearX は古い Getter を復元しません。Style だけで独自オブジェクトがアニメーション可能になることはありません。
 
@@ -78,7 +82,7 @@ Image、BackgroundImage、MaskImage の getter は、直接値とバインド値
 
 OnPaint(PaintContext canvas) は背景の後、子の前に内容領域座標で実行します。VS は FillRect、DrawLine、DrawImage、PushClip/PopClip、GetWidth/GetHeight を提供し、ネイティブの `FPaintContext` ではメッシュと変換も利用できます。クリップ座標は固定、変換は後続の形状に適用されます。キャンバスはコールバック中のみ有効で、GUI の変更はできません。
 
-FGuiAssetOptions を BakeGuiApplication に渡すか、gui-compile の --asset を繰り返して画像とフォントを内蔵できます。指定は作業ディレクトリ基準、ソース中の参照はモジュール基準です。SDK は依存ライセンスを同梱します。GUI 契約は 0.1.1 です。
+FGuiAssetOptions を BakeGuiApplication に渡すか、gui-compile の --asset を繰り返して画像とフォントを内蔵できます。指定は作業ディレクトリ基準、ソース中の参照はモジュール基準です。SDK は依存ライセンスを同梱します。
 
 ```cpp
 @GuiWidget
@@ -112,7 +116,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage と VeroScriptFont は共通のリソースインターフェイスです。VeroScriptStb は `image/stb`、VeroScriptFontBackend は `font/font-backend` と独立した `text-layout/font-backend` サービスを提供します。ネイティブ GUI ホストは `FBackendOptions.Images` / `Fonts` / `TextLayouts` で画像・フォントサービスを渡します。選択する Font とテキストレイアウト契約に対応したホストと SDK を使用し、必要なサービス・バックエンドのパッケージとライセンスを導入してください。
 
-`ApplicationOptions.FontBackend` と `TextLayoutBackend` は独立したサービス選択です。空値はホスト／CLI の選択（`--font-backend`、`--text-layout-backend`）を継承し、`auto` は提供者の選択を委譲し、`none` は任意サービスを無効にします。そのサービスの既定選択がないネイティブホストは `font-backend` にフォールバックします。 ネイティブホストは `FApplicationFactories.Font`／`TextLayout` または `Fonts`／`TextLayouts` を渡します。GUI `0.1.1`、Font `0.1.2`、text-layout `0.1.0` に互換のプロバイダーを使ってください。コンテキストが存続する間はサービスを保持し、共有設定の交換前に全コンテキストを閉じます。`FTextLayout::Create` の最初の引数に選択したサービスを渡します。
+`ApplicationOptions.FontBackend` と `TextLayoutBackend` は独立したサービス選択です。空値はホスト／CLI の選択（`--font-backend`、`--text-layout-backend`）を継承し、`auto` は提供者の選択を委譲し、`none` は任意サービスを無効にします。そのサービスの既定選択がないネイティブホストは `font-backend` にフォールバックします。 ネイティブホストは `FApplicationFactories.Font`／`TextLayout` または `Fonts`／`TextLayouts` を渡します。インストール済み Gui ビルドに対応するプロバイダーを使ってください。このソースの Font と `text-layout` のサービス契約は、それぞれ `0.1.2` と `0.1.0` です。コンテキストが存続する間はサービスを保持し、共有設定の交換前に全コンテキストを閉じます。`FTextLayout::Create` の最初の引数に選択したサービスを渡します。
 
 ## 基本コントロール
 
@@ -124,7 +128,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged/Submitted は�
 
 マウス、タッチ、Space/Enter、Tab/Shift+Tab、矢印、Home/End、PageUp/PageDown に対応します。PreventDefault は既定動作を抑止し、:checked/:read-only を追加します。ScrollView はホイール/タッチ/キーボードに対応し、ScrollX/Y は要求、GetActualScrollX/Y と GetScrollWidth/Height は最後のレイアウト結果です。
 
-論理コードポイント選択、クリップボード、Undo/Redo、読み取り専用、プレースホルダー、IME を扱います。Select の終端は含まず、一つの論理選択が複数の視覚区間に対応できます。矢印、ポインター判定、IME キャレットは同じ表示行の配置を使い、Backspace/Delete は論理順で削除します。復元、フォーカス変更、再構築でも選択のアクティブ端点とキャレットの向き境界の位置を保ちます。UTF-8 文字列は1 MiB、各履歴は128件/8 MiBです。Application は平台サービスを接続し、組み込みホストは FTextInputServices を提供します。クリップボード失敗時は編集を戻します。実機 IME、アクセシビリティ、完全な書記素移動、他平台は別途検証または実装が必要です。GUI 契約 0.1.1 の利用側を一緒に再ビルドします。[ML](../../../../Examples/Controls/main.vs)、[ページ](../../../../Examples/Controls/page.vswml)、[スタイル](../../../../Examples/Controls/page.vswcss)、[コード](../../../../Examples/Controls/code.vs)。
+論理コードポイント選択、クリップボード、Undo/Redo、読み取り専用、プレースホルダー、IME を扱います。Select の終端は含まず、一つの論理選択が複数の視覚区間に対応できます。矢印、ポインター判定、IME キャレットは同じ表示行の配置を使い、Backspace/Delete は論理順で削除します。復元、フォーカス変更、再構築でも選択のアクティブ端点とキャレットの向き境界の位置を保ちます。UTF-8 文字列は1 MiB、各履歴は128件/8 MiBです。Application は平台サービスを接続し、組み込みホストは FTextInputServices を提供します。クリップボード失敗時は編集を戻します。実機 IME、アクセシビリティ、完全な書記素移動、他平台は別途検証または実装が必要です。[ML](../../../../Examples/Controls/main.vs)、[ページ](../../../../Examples/Controls/page.vswml)、[スタイル](../../../../Examples/Controls/page.vswcss)、[コード](../../../../Examples/Controls/code.vs)。
 
 Checked、Value、範囲/ステップ、ReadOnly、スクロール位置はコード/MLで設定し、スタイルは外観と方向に使用します。TextBoxは未バインドの単行値から改行/タブを除き、GetActualValueで実際の文字列を取得します。
 
@@ -144,7 +148,7 @@ NumberBox は double Value/Minimum/Maximum/Step（既定 0/0/100/1）と ReadOnl
 
 Popup は非モーダルで論理親をアンカーとし、通常の配置と祖先クリップから独立した文書レイヤーに表示されます。論理所有権とイベント経路は維持します。OffsetX/Y とビューポートで位置を調整し、必要なら上側に配置します。Open は既定 false。Escape または外側の押下（DismissOnOutside=true）は OpenChanged(Popup,bool) を通知し、その押下を消費します。束縛は維持し、フォーカスは明示設定、閉じると以前の有効なフォーカスを復元します。IME は先に Escape を処理します。ToolTip の子孫も非対話です。AutoOpen=true なら親のホバーと Delay（0.5 秒）で表示し、離脱やマウスリセットで隠します。false なら Open を使います。IsActuallyOpen は最近の状態を読みます。Modal=true ならフォーカスを制限し、Dialog はこの設定を既定にします。
 
-Columns、DividerSize、Vertical、OffsetX/Y、Delay は CSS 対応です。その他の値と束縛方針はコード／ML で指定します。既存のビルダーと型付きイベントを共用します。GUI 契約 **0.1.1** と bExtendedControls に合わせて提供側と利用側を再ビルドします。[入口](../../../../Examples/AdditionalControls/main.vs)、[ML](../../../../Examples/AdditionalControls/page.vswml)、[CSS](../../../../Examples/AdditionalControls/page.vswcss)。
+Columns、DividerSize、Vertical、OffsetX/Y、Delay は CSS 対応です。その他の値と束縛方針はコード／ML で指定します。既存のビルダーと型付きイベントを共用します。これらのコントロールを実装するバックエンドは `bExtendedControls=true` を宣言します。[入口](../../../../Examples/AdditionalControls/main.vs)、[ML](../../../../Examples/AdditionalControls/page.vswml)、[CSS](../../../../Examples/AdditionalControls/page.vswcss)。
 
 Image/Text の直接コンテンツも子ウィジェットより前の等幅セルになります。Splitter の既定の高さは 120 GUI 単位です。
 
@@ -172,7 +176,7 @@ Application は Platform の能力に応じて接続します。組込みホス�
 
 ドラッグ中はウィンドウ外でもカーソルとキャプチャを維持します。解放、取消、機器取り外し、フォーカス喪失、リセット、終了で状態を解放し、レイアウト変更でも静止マウスを更新します。MouseEntered/MouseLeft はウィンドウ通知で、GUI のルートイベントは mouse-entered/mouse-left です。退出はホバーと ToolTip を消し、ドラッグやキーボードフォーカスは取り消しません。外部ホストも通知を転送します。
 
-サービスの失敗や例外はエラーになります。キャプチャ取得失敗は論理状態を戻し、カーソルは Update で再試行できます。サービス交換と Close は未完の後処理を保持し、解除は表示状態の既定カーソルとキャプチャ解放へ戻します。GUI 契約 **0.1.1** に合わせて提供側と利用側を一緒に再ビルドしてください。
+サービスの失敗や例外はエラーになります。キャプチャ取得失敗は論理状態を戻し、カーソルは Update で再試行できます。サービス交換と Close は未完の後処理を保持し、解除は表示状態の既定カーソルとキャプチャ解放へ戻します。
 
 キャプチャの同期はカーソル評価より先に実行するため、カーソルのエラーがネイティブなマウスキャプチャの解除を妨げることはありません。SetMouseCapture のみを提供するホストでは、このサービスのために Cursor を評価しません。公開ポインター操作は、ホストが最後の参照を解放する場合も、コールバック終了までコンテキストを保持します。
 
@@ -186,7 +190,7 @@ Application.Run の WaitMilliseconds は待機時のフレーム間隔の上限�
 
 GUI はホストの実行設定を使用します。`gui-preview` の前に `--backend=vm` または `--jit-backend="/path/to/Jit" --backend=jit` を指定します。C++ ホストは FEngineConfig.ExecutionBackend と JitBackendFactory（LoadJitBackend の結果）を設定します。JIT ファクトリのない mixed、デバッグ、状態を保持する初期化、有界クリーンアップは VM を使用します。永続セッションの通常の関数は、選択された JIT バックエンドを使用できます。ソースを読み込む前に `VeroScriptSession::ApplyConfig` の戻り値を確認し、設定が拒否された理由を伝播させます。
 
-正式配布名は `vs-gui` と `vs-rmlui`です。Gui は Platform/Graphics/Image/Font、RmlUi は Gui に依存します。バックエンドは選択可能です。ネイティブでは `find_package(VeroScriptGui)`、スクリプトでは `COMPONENTS Bindings` と一致する Core/C++ Runtime SDK を指定します。`VeroScriptGuiFramework` の互換入口も維持します。
+配布パッケージは `vs-gui` と `vs-rmlui` です。各パッケージの配布マニフェストを確認し、対象環境に合う一式を選択してください。Gui は Platform/Graphics/Image/Font、RmlUi は Gui に依存します。バックエンドは選択可能です。ネイティブでは `find_package(VeroScriptGui)`、スクリプトでは `COMPONENTS Bindings` と一致する Core/C++ Runtime SDK を指定します。`VeroScriptGuiFramework` の互換入口も維持します。
 
 ## スクリプトとホストの契約
 
@@ -202,7 +206,7 @@ TextArea は CR、LF、CRLF、NEL（U+0085）、行区切り（U+2028）、段�
 
 ホストのテキスト入力サービスのコールバックは GUI 状態を参照できます。コンテキストやマウントされたウィジェットの変更、サービスの置換、Close はコールバックが戻るまで拒否します。
 
-コアの公開 ABI またはバイトコードの内部レイアウトが変わった場合、対応する Core と C++ Runtime SDK で GuiScript とネイティブプロバイダーを再構築してください。製品バージョン 0.1.1 だけではバイナリ互換性を保証できません。パッケージのバイトコードも対応するレイアウトで再生成してください。
+コアの公開 ABI またはバイトコードの内部レイアウトが変わった場合、対応する Core と C++ Runtime SDK で GuiScript とネイティブプロバイダーを再構築してください。バイナリ互換性は、使用する SDK とプロバイダーのビルドから確認してください。パッケージのバイトコードも対応するレイアウトで再生成してください。
 
 ## 変更通知バインディングと一括更新
 

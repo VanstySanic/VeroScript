@@ -162,7 +162,7 @@ namespace VeroScript::RmlUi
 			return static_cast<Rml::byte>(std::lround(std::clamp(Encoded, 0.0f, 1.0f) * 255));
 		}
 
-		class FBackend final : public Gui::IBackendContext
+		class FBackend final : public Gui::IBackendContext, public Gui::IFrameActivity
 		{
 		public:
 			//~ Begin Gui::IBackendContext Interface
@@ -789,6 +789,12 @@ namespace VeroScript::RmlUi
 				return true;
 			}
 
+			bool HasPendingFrameWork() const noexcept override
+			{
+				return !Context || !bReady || bPresentationPending ||
+				    Context->GetNextUpdateDelay() != std::numeric_limits<double>::infinity();
+			}
+
 			bool Render(bool &bPresented, std::string &Error) override
 			{
 				bPresented = false;
@@ -796,6 +802,7 @@ namespace VeroScript::RmlUi
 				{
 					return false;
 				}
+				bPresentationPending = bRequiresPresent;
 				if (!bReady)
 				{
 					Error = "rmlui.update_required";
@@ -817,7 +824,9 @@ namespace VeroScript::RmlUi
 				{
 					return false;
 				}
-				return Renderer.Submit(bPresented, Error);
+				const bool bSuccess = Renderer.Submit(bPresented, Error);
+				bPresentationPending = bRequiresPresent && (!bSuccess || !bPresented);
+				return bSuccess;
 			}
 
 			bool Close(std::string &Error) override
@@ -886,11 +895,17 @@ namespace VeroScript::RmlUi
 				{
 					FSystem &System;
 					const Gui::FTextInputServices *Previous;
+					double PreviousTime;
+					std::string PreviousClipboardError;
 					~FScope()
 					{
 						System.ClipboardServices = Previous;
+						System.Time = PreviousTime;
+						System.ClipboardError = std::move(PreviousClipboardError);
 					}
-				} Scope{System, System.ClipboardServices};
+				} Scope{System, System.ClipboardServices, System.Time, std::move(System.ClipboardError)};
+				// Without an event timestamp, RmlUi reads the last update time of this context.
+				System.Time = Time;
 				System.ClipboardServices = &TextServices;
 				System.ClipboardError.clear();
 				const bool bEdited = Controls.Edit(Id, Input, *Context, Viewport.DisplayScale, Result, System.ClipboardError, Error);
@@ -947,7 +962,8 @@ namespace VeroScript::RmlUi
 
 			explicit FBackend(const FOptions &Options)
 			    : Thread(std::this_thread::get_id()), Renderer(Options), ReadResource(Options.ReadResource),
-			      Fonts(Options.Fonts), TextLayouts(Options.TextLayouts)
+			      Fonts(Options.Fonts), TextLayouts(Options.TextLayouts),
+			      bRequiresPresent(!Options.Texture && Options.Surface)
 			{
 			}
 
@@ -1047,6 +1063,8 @@ namespace VeroScript::RmlUi
 			Gui::FViewport Viewport;
 			std::string Name;
 			double Time = 0;
+			const bool bRequiresPresent;
+			bool bPresentationPending = false;
 			bool bAcquired = false, bSynchronized = false, bReady = false, bRequiresGroupOpacity = false;
 		};
 
@@ -1092,11 +1110,15 @@ namespace VeroScript::RmlUi
 			return *Value;
 		}
 
-		class FOwnedBackend final : public Gui::IBackendContext
+		class FOwnedBackend final : public Gui::IBackendContext, public Gui::IFrameActivity
 		{
 		public:
 			//~ Begin Gui::IBackendContext Interface
 			~FOwnedBackend() override;
+			bool HasPendingFrameWork() const noexcept override
+			{
+				return Backend->HasPendingFrameWork();
+			}
 			Gui::FCapabilities GetCapabilities() const noexcept override
 			{
 				return Backend->GetCapabilities();

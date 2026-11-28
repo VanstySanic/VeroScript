@@ -1579,7 +1579,7 @@
 				OutArgs = ArgHeap.data();
 				return true;
 			};
-			bool bRuntimeArrayPlanDeclined = false;
+			std::size_t DeclinedRuntimeArrayHeader = CodeSize;
 			while (Ip < CodeSize)
 			{
 				if (Vm->WasExitRequested())
@@ -1596,10 +1596,20 @@
 					const auto PlanIndex = TypedLoopPlans->PlanAtOffset[Ip] - 1u;
 					const bool bRuntimeBoundArrayPush = PlanIndex < TypedLoopPlans->Plans.size() &&
 					    TypedLoopPlans->Plans[PlanIndex].bRuntimeBoundArrayPush;
-					if (!bRuntimeBoundArrayPush || !bRuntimeArrayPlanDeclined)
+					if (!bRuntimeBoundArrayPush || Ip != DeclinedRuntimeArrayHeader)
 					{
+						const bool bTrace = Vm->IsSiteTraceEnabled();
 						const FTypedLoopExecutionResult TypedResult =
 							ExecuteTypedLoopPlan(*Vm, *TypedLoopPlans, Ip);
+						if (bTrace)
+						{
+							const auto Outcome = TypedResult.Status == ETypedLoopExecution::Failed ? EJitSiteOutcome::Failed
+							    : TypedResult.Guard == EJitSiteGuard::ZeroIterations ? EJitSiteOutcome::Skipped
+							    : TypedResult.Status == ETypedLoopExecution::NotHandled ? EJitSiteOutcome::Declined
+							    : TypedResult.bNativeExecuted ? EJitSiteOutcome::Native
+							    : EJitSiteOutcome::Portable;
+							Vm->RecordSite(Ip, EJitSiteKind::TypedLoop, Outcome, TypedResult.Guard);
+						}
 						if (TypedResult.Status == ETypedLoopExecution::Failed)
 						{
 							return FailVmAt(TypedResult.ErrorBytecodeOffset);
@@ -1609,7 +1619,10 @@
 							Ip = TypedResult.NextBytecodeOffset;
 							continue;
 						}
-						bRuntimeArrayPlanDeclined |= bRuntimeBoundArrayPush;
+						if (bRuntimeBoundArrayPush)
+						{
+							DeclinedRuntimeArrayHeader = Ip;
+						}
 					}
 				}
 				const EOpcode Op = static_cast<EOpcode>(Code[Ip]);
@@ -5398,12 +5411,11 @@
 							}
 						}
 						FValue V;
-						if (!Vm->JitGetIndex(Container, Index, V))
-						{
-							(void)Vm->JitReleaseOwnedValue(Container);
-							return FailVm();
-						}
-						if (!Vm->JitReleaseOwnedValue(Container))
+						const bool bRead = Vm->JitGetIndex(Container, Index, V);
+						const bool bIndexReleased = !std::holds_alternative<FObjectHandle>(Index)
+							|| Vm->JitReleaseOwnedValue(Index);
+						const bool bContainerReleased = Vm->JitReleaseOwnedValue(Container);
+						if (!bRead || !bIndexReleased || !bContainerReleased)
 						{
 							(void)Vm->JitReleaseOwnedValue(V);
 							return FailVm();
@@ -5459,16 +5471,12 @@
 							break;
 						}
 						FValue Out;
-						if (!Vm->JitSetIndex(Container, Index, Value, Out) || Vm->HasError())
-						{
-							(void)Vm->JitReleaseOwnedValue(Container);
-							(void)Vm->JitReleaseOwnedValue(Value);
-							return FailVm();
-						}
+						const bool bWritten = Vm->JitSetIndex(Container, Index, Value, Out);
 						const bool bValueReleased = Vm->JitReleaseOwnedValue(Value);
-						const bool bContainerReleased =
-							Vm->JitReleaseOwnedValue(Container);
-						if (!bValueReleased || !bContainerReleased)
+						const bool bIndexReleased = !std::holds_alternative<FObjectHandle>(Index)
+							|| Vm->JitReleaseOwnedValue(Index);
+						const bool bContainerReleased = Vm->JitReleaseOwnedValue(Container);
+						if (!bWritten || !bValueReleased || !bIndexReleased || !bContainerReleased || Vm->HasError())
 						{
 							(void)Vm->JitReleaseOwnedValue(Out);
 							return FailVm();
@@ -5512,8 +5520,10 @@
 							Ip = AfterIp;
 							break;
 						}
-						if (!Vm->JitCallMethod(
-								Name, ThisObj, A, N, static_cast<std::uint32_t>(Ip)))
+						const bool bCalled = Vm->JitCallMethod(Name, ThisObj, A, N, static_cast<std::uint32_t>(Ip));
+						const bool bKeyReleased = N > 0 && std::holds_alternative<FObjectHandle>(A[0]) &&
+						    VmDetail::HasScriptKeyStorage(ThisObj) ? Vm->JitReleaseOwnedValue(A[0]) : true;
+						if (!bCalled || !bKeyReleased)
 						{
 							DropCollectedArgs(N);
 							(void)Vm->JitReleaseOwnedValue(ThisObj);

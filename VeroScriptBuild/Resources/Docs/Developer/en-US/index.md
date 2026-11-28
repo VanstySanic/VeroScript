@@ -6,6 +6,10 @@
 
 `FBuilder::Execute` rechecks frozen inputs; changed inputs require a new plan. Track additional provider inputs through `FStepContext::TrackInput` without replacing an existing digest. Artifact references are interpreted only in declared input fields; provider `options` remain opaque JSON. Cache identities include configuration, upstream content, provider identity and output hashes. Custom caching requires an explicit deterministic provider/toolchain identity; dynamic processors and crypto/trust-sensitive compilation execute conservatively.
 
+## Source scanning and inspection
+
+See [Embedding the build service](../../User/en-US/index.md#embedding-build-service) for the public interface. Verify declaration and standard-build routing separately. Cover protected or generated inputs, stale import resolutions, non-reusable input proofs and invalid package writer output.
+
 ## Publication and target policy
 
 Publish each target atomically on its volume with ownership receipts. Never overwrite foreign/modified output. A later target failure does not undo independent published targets. Keep artifact owners and deployment leases alive while consumers use content. `Deploy` and `LeaseDeployment` consume installed frozen environments without an install fallback.

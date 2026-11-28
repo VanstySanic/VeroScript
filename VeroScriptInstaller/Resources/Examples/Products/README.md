@@ -2,6 +2,8 @@
 
 [User and Developer documentation](../../Docs/README.md)
 
+<!-- locale-navigation -->
+
 > **Developer documentation:** [English](../../Docs/Developer/en-US/index.md) · [Français](../../Docs/Developer/fr-FR/index.md) · [日本語](../../Docs/Developer/ja-JP/index.md) · [한국어](../../Docs/Developer/ko-KR/index.md) · [简体中文](../../Docs/Developer/zh-CN/index.md) · [繁體中文](../../Docs/Developer/zh-TW/index.md)
 
 Product definitions describe identity, default installation location, components,

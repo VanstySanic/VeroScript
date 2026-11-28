@@ -151,6 +151,7 @@ namespace VeroScript::StandardLibrary
 			    A.EqualsUserData != B.EqualsUserData || A.HashUserData != B.HashUserData ||
 			    A.Members.size() != B.Members.size() || A.GenericTemplateId != B.GenericTemplateId ||
 			    A.GenericTypeArguments != B.GenericTypeArguments || A.bInheritable != B.bInheritable ||
+			    A.BaseTypeName != B.BaseTypeName ||
 			    A.bScopedEnum != B.bScopedEnum || A.EnumUnderlyingTypeName != B.EnumUnderlyingTypeName ||
 			    A.SubclassFactory != B.SubclassFactory ||
 			    A.SubclassFactoryUserData != B.SubclassFactoryUserData ||
@@ -208,7 +209,7 @@ namespace VeroScript::StandardLibrary
 	{
 		const auto& Core = GetBindingCatalog().GetNativeFunctions();
 		if (!Natives || Natives->empty()) return &Core;
-		if (Natives->size() > 65536)
+		if (Natives->size() > 0xFFFF)
 		{
 			throw std::invalid_argument("diag.stdlib_native_limit");
 		}
@@ -249,7 +250,7 @@ namespace VeroScript::StandardLibrary
 		}
 
 		if (Existing == Core.size()) return Natives;
-		if (Prefix > 65536 - Core.size())
+		if (Prefix > 0xFFFF - Core.size())
 		{
 			throw std::invalid_argument("diag.stdlib_native_limit");
 		}

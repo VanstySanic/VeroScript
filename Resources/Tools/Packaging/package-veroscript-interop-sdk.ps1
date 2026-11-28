@@ -134,13 +134,24 @@ try
 	}
 	@"
 get_filename_component(_VEROSCRIPT_INTEROP_PREFIX "`${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-if(NOT TARGET VeroScript::VeroScriptInterop)
+if(TARGET VeroScript::VeroScriptInterop)
+  get_target_property(_veroscript_interop_version VeroScript::VeroScriptInterop VEROSCRIPT_SDK_TARGET_VERSION)
+  if(NOT _veroscript_interop_version STREQUAL "$Version")
+    set(VeroScriptInterop_FOUND FALSE)
+    set(VeroScriptInterop_NOT_FOUND_MESSAGE "A different VeroScriptInterop SDK version is already imported")
+    return()
+  endif()
+  unset(_veroscript_interop_version)
+else()
   add_library(VeroScript::VeroScriptInterop SHARED IMPORTED)
   set_target_properties(VeroScript::VeroScriptInterop PROPERTIES
     IMPORTED_LOCATION "`${_VEROSCRIPT_INTEROP_PREFIX}/bin/VeroScriptInterop.dll"
     IMPORTED_IMPLIB "`${_VEROSCRIPT_INTEROP_PREFIX}/lib/VeroScriptInterop.lib"
-    INTERFACE_INCLUDE_DIRECTORIES "`${_VEROSCRIPT_INTEROP_PREFIX}/include/VeroScript")
+    INTERFACE_INCLUDE_DIRECTORIES "`${_VEROSCRIPT_INTEROP_PREFIX}/include/VeroScript"
+    VEROSCRIPT_SDK_TARGET_VERSION "$Version"
+    VEROSCRIPT_SDK_TARGET_PREFIX "`${_VEROSCRIPT_INTEROP_PREFIX}")
 endif()
+get_target_property(VeroScriptInterop_SDK_PREFIX VeroScript::VeroScriptInterop VEROSCRIPT_SDK_TARGET_PREFIX)
 set(VeroScriptInterop_VERSION "$Version")
 "@ | Set-Content -LiteralPath (Join-Path $Stage "lib\cmake\VeroScriptInterop\VeroScriptInteropConfig.cmake") -Encoding UTF8
 	$VersionFile = Join-Path $Stage "lib\cmake\VeroScriptInterop\VeroScriptInteropConfigVersion.cmake"
@@ -149,13 +160,18 @@ set(VeroScriptInterop_VERSION "$Version")
 		"-DPACKAGE_POINTER_SIZE:STRING=$PackagePointerSize" -P $VersionWriter
 	if ($LASTEXITCODE -ne 0) { throw "Interop SDK CMake version generation failed ($LASTEXITCODE)." }
 
+	$Generator = (Get-Content -LiteralPath $CMakeCachePath |
+		Where-Object { $_ -match '^CMAKE_GENERATOR:INTERNAL=' }) -replace '^CMAKE_GENERATOR:INTERNAL=', ''
+	if (-not $Generator) { throw 'Native CMake generator not found for Interop SDK verification.' }
+	$ConsumerGeneratorArguments = @('-G', $Generator)
+	if ($Generator -like 'Visual Studio *') { $ConsumerGeneratorArguments += @('-A', $CmakeArchitecture) }
 	& cmake -S (Join-Path $RepoRoot "$ModuleRelative/VeroScriptInterop/Resources/Examples/InteropMinimal") -B $ConsumerBuild `
 		"-DCMAKE_PREFIX_PATH=$Stage" "-DVEROSCRIPT_SDK_PACKAGE_VERSION:STRING=$Version" `
 		"-DVEROSCRIPT_NATIVE_VERSION:STRING=$($ReleaseConfiguration.nativeVersion)" `
 		"-DVEROSCRIPT_SDK_ABI_TEST_SOURCE:FILEPATH=$(Join-Path $RepoRoot 'VeroScriptInterop/Private/Tests/VeroScriptInteropCHeaderTest.c')" `
-		-A $CmakeArchitecture
+		@ConsumerGeneratorArguments
 	if ($LASTEXITCODE -ne 0) { throw "Interop SDK external-consumer configure failed ($LASTEXITCODE)." }
-	& cmake --build $ConsumerBuild --config $Config -- /m:2
+	& cmake --build $ConsumerBuild --config $Config --parallel 2
 	if ($LASTEXITCODE -ne 0) { throw "Interop SDK external-consumer build failed ($LASTEXITCODE)." }
 	& ctest --test-dir $ConsumerBuild -C $Config --output-on-failure --no-tests=error
 	if ($LASTEXITCODE -ne 0) { throw "Interop SDK external-consumer run failed ($LASTEXITCODE)." }

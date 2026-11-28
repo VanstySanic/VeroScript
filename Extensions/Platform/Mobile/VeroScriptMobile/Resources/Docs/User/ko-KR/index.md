@@ -15,9 +15,11 @@ auto result = runner.Execute("int main(){ print(42); return 0; }", "/app/scripts
 
 기본값은 VM, 1,000,000 명령, 100 ms, 호출 깊이 256입니다. 콘솔 출력만 허용하고 입력, 파일, 환경, 디렉터리 변경과 작업 생성은 막습니다. 출력/진단은 합계 1 MiB, 오류는 최대 64 KiB입니다. 리소스 소스와 각 진입은 16 MiB, 최대 4096 리소스와 4096바이트 경로입니다. VM 힙 할당량이나 완전한 샌드박스가 아닙니다. 호스트는 풀어 놓은 카탈로그를 `vs_interop_locale_load_catalog_directory`로 명시 로드하고 언어를 선택합니다. 환경, cwd, 실행 파일 주변 자동 검색은 없으며 미설정 시 영어입니다. iOS 기기/시뮬레이터는 동적 JIT와 네이티브 생성을 금지합니다.
 
+모바일 CMake SDK를 링크할 때는 플랫폼에 맞는 패키지를 선택하고 해당 슬라이스와 동봉된 구성 요소를 사용합니다. 각 버전은 `mobile-native-sdk.json`의 `bundledNativeVersions`에 기록됩니다. C++ 또는 Interop SDK의 Bytecode VM 요구 버전은 Core 버전과 다를 수 있습니다. 패키지에 기록된 VM 버전을 사용하세요.
+
 ## 모바일 언어 명시 설정
 
-SDK는 여섯 언어 catalog를 제공하지만 자동 로드하지 않습니다. 엔진 생성/실행 전에 전체 catalog를 앱 소유의 실제 디렉터리로 복사하고 로드합니다. APK asset/가상 경로는 사용할 수 없습니다. Android AAR은 `veroscript/localization`, iOS SDK는 `assets/localization`입니다. Android의 `VeroScriptEngine.loadCatalogDirectory(path)`와 `setLanguage(tag)`는 성공 여부를 반환합니다. iOS/C++는 `vs_interop_locale_load_catalog_directory`, `vs_interop_locale_set_language`를 사용하고 오류 버퍼는 `vs_interop_buffer_destroy`로 해제합니다. 반환값을 모두 확인합니다. 언어는 엔진별이 아닌 프로세스 전역이며 실패하면 이전 선택을 유지합니다. catalog가 없으면 알 수 없는 메시지는 영어입니다. 진단과 어댑터 검증은 같은 언어를 사용하고 스크립트 출력은 바뀌지 않습니다. 할당 실패 시 영어 fallback을 유지할 수 있습니다. 어댑터 문맥을 번역해도 OS 오류 세부 내용은 시스템 라이브러리 언어를 따를 수 있습니다.
+SDK는 등록된 언어 catalog를 제공하지만 자동 로드하지 않습니다. 엔진 생성/실행 전에 전체 catalog를 앱 소유의 실제 디렉터리로 복사하고 로드합니다. APK asset/가상 경로는 사용할 수 없습니다. Android AAR은 `veroscript/localization`, iOS SDK는 `assets/localization`입니다. Android의 `VeroScriptEngine.loadCatalogDirectory(path)`와 `setLanguage(tag)`는 성공 여부를 반환합니다. iOS/C++는 `vs_interop_locale_load_catalog_directory`, `vs_interop_locale_set_language`를 사용하고 오류 버퍼는 `vs_interop_buffer_destroy`로 해제합니다. 반환값을 모두 확인합니다. 언어는 엔진별이 아닌 프로세스 전역이며 실패하면 이전 선택을 유지합니다. catalog가 없으면 알 수 없는 메시지는 영어입니다. 진단과 어댑터 검증은 같은 언어를 사용하고 스크립트 출력은 바뀌지 않습니다. 할당 실패 시 영어 fallback을 유지할 수 있습니다. 어댑터 문맥을 번역해도 OS 오류 세부 내용은 시스템 라이브러리 언어를 따를 수 있습니다.
 
 ## 관리 바이트 저장소 한도
 

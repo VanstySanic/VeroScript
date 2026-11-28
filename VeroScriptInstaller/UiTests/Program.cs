@@ -136,9 +136,9 @@ internal static partial class Program
 	{
 		InstallerLocalizer.VerifyBuiltInCatalogs();
 		InstallerLocalizationVerification.Run(InstallerLocalizer.Instance);
-		Pass("six-locale-wizard-catalogs");
+		Pass("official-wizard-catalogs");
 		await using var fixture = await Fixture.Create();
-		foreach (var culture in new[] { "en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW" })
+		foreach (var culture in InstallerLocalizer.ReadOfficialCultures())
 		{
 			var window = await Open(fixture.Options(culture));
 			try
@@ -321,7 +321,7 @@ internal static partial class Program
 	private static async Task CheckLongText()
 	{
 		await using var fixture = await Fixture.Create(longText: true);
-		foreach (var culture in new[] { "en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW" })
+		foreach (var culture in InstallerLocalizer.ReadOfficialCultures())
 		{
 			var window = await Open(fixture.Options(culture));
 			try

@@ -69,6 +69,26 @@ int main()
 		bOk &= Expect(InvalidTimingJson.find("\"timings\":{\"compileMs\":1.25,\"executeMs\":null}") != std::string::npos,
 			"non-finite timings should be serialized as null");
 	}
+	{
+		constexpr std::string_view ValidUtf8 = "\xc3\xa9\xe9\x9b\xaa\xf0\x9f\x99\x82";
+		const std::pair<std::string_view, std::string_view> Cases[] = {
+			{ValidUtf8, ValidUtf8},
+			{"\xff", "\\ufffd"},
+			{"\xe2\x82", "\\ufffd"},
+			{"\xe2\x82\"\\\n", "\\ufffd\\\"\\\\\\n"},
+			{"\xc0\xaf", "\\ufffd\\ufffd"},
+			{"\xed\xa0\x80", "\\ufffd\\ufffd\\ufffd"},
+			{"\xf4\x90\x80\x80", "\\ufffd\\ufffd\\ufffd\\ufffd"},
+		};
+		for (const auto& [Output, Escaped] : Cases)
+		{
+			VeroScript::WebAssembly::FResult Text;
+			Text.Output = Output;
+			const std::string Json = VeroScript::WebAssembly::ResultToJson(Text, "run");
+			bOk &= Expect(Json.find("\"output\":\"" + std::string(Escaped) + '"') != std::string::npos,
+				"JSON should preserve valid UTF-8 and replace malformed sequences without losing control escapes");
+		}
+	}
 	VeroScript::WebAssembly::FRuntime Runtime;
 	const auto Variant = Runtime.RunSource(
 		"void main(){variant box=42;assert(variant_is<int>(box));print(cast<int>(box));}", "variant.vs");

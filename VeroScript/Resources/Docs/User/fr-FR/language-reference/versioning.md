@@ -11,7 +11,7 @@ veroscript --version
 
 ## Compatibilité des formats de fichiers
 
-Le produit, le bytecode, l'ABI Interop et l'ABI WebAssembly utilisent la version initiale `0.1.1`. Le chargement du bytecode exige une version de format et un identifiant magique exactement identiques. Reconstruisez depuis les sources les fichiers `.vsbc`, `.vsapp` et `.vslib` des anciennes versions de développement ; ces anciens binaires ne sont pas compatibles.
+Le format du bytecode Core suit la version native affichée par `veroscript --version`. Interop et WebAssembly ont chacun leur propre version ABI, actuellement `0.1.1` dans les deux cas. Le chargement du bytecode exige une version de format et un identifiant magique exactement identiques. Reconstruisez depuis les sources les fichiers `.vsbc`, `.vsapp` et `.vslib` des anciennes versions de développement ; ces anciens binaires ne sont pas compatibles.
 
 - `.vs` est source et doit normalement être revérifié par le compilateur correspondant ;
 - `.vsbc` est un cache de bytecode et ne doit pas être traité comme un format de distribution multi-versions ;
@@ -27,6 +27,8 @@ Les API actuelles de longueur et d’indice linéaire utilisent `int64`. Reconst
 L'implémentation actuelle ne fournit pas de sémantique de pointeur de script ni de syntaxe de concepts C++ autonomes ; `__VA_OPT__` pour les macros variadiques, les captures de références lambda, les retours de référence et la réflexion d'exécution sont des fonctionnalités publiques. Les interfaces utilisateur graphiques sont en dehors du runtime principal. Traitez la liste des fonctionnalités implémentées et les notes de version comme faisant autorité au lieu de supposer que la syntaxe C++ est automatiquement disponible.
 
 ## Compatibilité de liaison d'hôte
+
+Utilisez la version du paquet SDK installé dans `find_package(VeroScript ...)`. Des liaisons précompilées peuvent exiger exactement la version et le build du SDK de compilation. Pour les paquets natifs installables, `requires.core` vérifie la version native du Runtime. La réutilisation dépend aussi de l’ABI, de la cible et des dépendances enregistrées. [Exigences de cible des paquets natifs](../../../../../../VeroScriptPackageManager/Resources/Docs/User/fr-FR/authoring.md#native-package-targets)
 
 Les liaisons d'hôte dépendent non seulement des noms de fonctions, mais également des types de paramètres, des types de retour, des types d'éléments de conteneur, des types de clé/valeur et de la durée de vie de l'objet hôte. Lorsque ces limites changent, mettez à jour ensemble le catalogue de liaisons, le code hôte et les appelants de script, puis répétez la vérification et la validation d'exécution.
 

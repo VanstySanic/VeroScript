@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import tomllib
 
+from veroscript_locale_registry import LOCALIZATION_CMAKE, read_archived_locale_registry
 from veroscript_paths import module_root
 from veroscript_products import WINDOWS_WHEEL_TAGS
 
@@ -106,18 +107,25 @@ def macos_deployment_version(data: bytes) -> tuple[int, int, int]:
 def verify_source_distribution(path: Path) -> None:
 	"""Reject build caches and incomplete self-contained cross-build inputs."""
 	cache_directories = {'.cxx', '.gradle', '.externalnativebuild'}
-	names = set()
+	localization = '/' + LOCALIZATION_CMAKE
 	with tarfile.open(path) as archive:
+		names = set()
+		native_sources = []
 		for entry in archive:
-			names.add(entry.name)
 			if any(part.casefold() in cache_directories for part in PurePosixPath(entry.name).parts):
 				raise ValueError(f'Python source distribution contains build cache: {entry.name}')
-	for name in names:
-		marker = '/_native/Extensions/Language/Python/'
-		if name.endswith(marker + 'VeroScriptPython/Resources/Tools/CMake/VeroScriptPythonDesktopCross.cmake'):
-			prefix = name.split(marker, 1)[0] + marker + 'Resources/Tools/Desktop/'
-			if not {prefix + 'desktop_sdk.py', prefix + 'CMakeLists.txt'}.issubset(names):
-				raise ValueError('Python source distribution is missing desktop cross-build tools')
+			if entry.isfile():
+				names.add(entry.name)
+				if entry.name.endswith('/_native' + localization):
+					native_sources.append(entry.name.removesuffix(localization))
+		for source in native_sources:
+			read_archived_locale_registry(archive, source, names)
+		for name in names:
+			marker = '/_native/Extensions/Language/Python/'
+			if name.endswith(marker + 'VeroScriptPython/Resources/Tools/CMake/VeroScriptPythonDesktopCross.cmake'):
+				prefix = name.split(marker, 1)[0] + marker + 'Resources/Tools/Desktop/'
+				if not {prefix + 'desktop_sdk.py', prefix + 'CMakeLists.txt'}.issubset(names):
+					raise ValueError('Python source distribution is missing desktop cross-build tools')
 
 
 def verify_matrix(paths: list[Path], repo: Path | None, target: str, package_version: str,
@@ -160,10 +168,16 @@ def verify_matrix(paths: list[Path], repo: Path | None, target: str, package_ver
 			valid_abi = extension.startswith(f'_veroscript.cpython-{match[1][2:]}-')
 		if not valid_abi:
 			raise ValueError(f'Python wheel extension ABI mismatch: {path.name}')
-		interop = [data for name, (data, _) in entries.items() if Path(name).name.startswith(('libVeroScriptInterop.', 'VeroScriptInterop.'))]
-		for data in interop:
-			if native_identity(data[:4096]) != TARGETS[target]:
-				raise ValueError(f'Python wheel Interop architecture mismatch: {path.name}')
+		if target in WINDOWS_WHEEL_TAGS:
+			interop = [data for name, (data, _) in entries.items() if Path(name).name == 'VeroScriptInterop.dll']
+		else:
+			suffix = '.dylib' if target.startswith('macos-') else '.so'
+			interop = [data for name, (data, _) in entries.items()
+				if Path(name).name.startswith('libVeroScriptInterop') and name.endswith(suffix)]
+		if len(interop) != 1:
+			raise ValueError(f'Python wheel must contain exactly one Interop runtime: {path.name}')
+		if native_identity(interop[0][:4096]) != TARGETS[target]:
+			raise ValueError(f'Python wheel Interop architecture mismatch: {path.name}')
 		if target.startswith('macos-'):
 			platforms = [re.fullmatch(r'macosx_(\d+)_(\d+)_(?:x86_64|arm64)', value) for value in match[3].split('.')]
 			if not all(platforms):

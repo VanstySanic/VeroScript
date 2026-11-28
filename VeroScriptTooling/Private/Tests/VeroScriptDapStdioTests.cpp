@@ -6,13 +6,18 @@
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptEnvironment.h"
 #include "VeroScriptProtocolTestStreams.h"
+#if defined(VEROSCRIPT_TEST_SESSION_COROUTINES)
+#include "VeroScriptSession.h"
+#endif
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -39,6 +44,8 @@ namespace
 			Result.BindingRevision = "bindings-3";
 			Result.Sources.push_back({"live.vs", "v2"});
 			Result.bCanPause = true;
+			Result.bCanTerminate = bCanTerminate;
+			Result.ProgramId = ProgramId;
 			return Result;
 		}
 		bool Connect(FEventHandler Handler, std::string&) override
@@ -52,6 +59,7 @@ namespace
 		bool Activate(std::string&) override
 		{
 			++ActivateCount;
+			if (OnActivate) return OnActivate(Callback);
 			Stop();
 			return true;
 		}
@@ -169,7 +177,10 @@ namespace
 		bool bContextRunning = false;
 		bool bRejectResume = false;
 		bool bStopDuringBinding = false;
+		bool bCanTerminate = false;
+		std::string ProgramId;
 		FEventHandler Callback;
+		std::function<bool(const FEventHandler&)> OnActivate;
 	};
 
 	int Fail(const char* Message)
@@ -1195,6 +1206,212 @@ int main()
 			return EXIT_FAILURE;
 		}
 	}
+#if defined(VEROSCRIPT_TEST_SESSION_COROUTINES)
+	{
+		// Run real owner-thread Session coroutines behind a live DAP connection.
+		// The host sees each operation's result; a debugger stop is a separate event.
+		struct FHost final : VeroScript::IEngineHost
+		{
+			void OnPrintLine(std::string_view) override {}
+			void OnDiagnosticLine(std::string_view) override {}
+		} Host;
+		VeroScript::VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		if (!Expect(Session.SetCoroutinesEnabled(true), "enable Session coroutine compilation") ||
+		    !Expect(Session.LoadSource("int action() {\n    yield;\n    return 42;\n}\n", "live.vs").bSuccess,
+		        "load coroutine fixture"))
+		{
+			return EXIT_FAILURE;
+		}
+		FTestLiveDomain Domain;
+		Domain.OnActivate = [&](const auto& Callback)
+		{
+			using VeroScript::ECoroutineState;
+			using VeroScript::Tooling::EDapCoroutineState;
+			const auto EmitCoroutine = [&](std::string Id, EDapCoroutineState State, bool bAtYield = false)
+			{
+				FDapEvent Event;
+				Event.Kind = EDapEventKind::Coroutine;
+				Event.Coroutine = {std::move(Id), State, bAtYield ? "live.vs" : "",
+				    bAtYield ? 2u : 0u, bAtYield ? 5u : 0u};
+				Callback(Event);
+			};
+			VeroScript::FCoroutineHandle First;
+			VeroScript::FCoroutineHandle Second;
+			EmitCoroutine("first", EDapCoroutineState::Started);
+			if (Session.StartCoroutine("action", {}, First).State != ECoroutineState::Yielded) return false;
+			EmitCoroutine("first", EDapCoroutineState::Yielded, true);
+			EmitCoroutine("first", EDapCoroutineState::Resumed);
+			if (Session.ResumeCoroutine(First).State != ECoroutineState::Completed) return false;
+			EmitCoroutine("first", EDapCoroutineState::Completed);
+			EmitCoroutine("second", EDapCoroutineState::Started);
+			if (Session.StartCoroutine("action", {}, Second).State != ECoroutineState::Yielded) return false;
+			EmitCoroutine("second", EDapCoroutineState::Yielded, true);
+			if (Session.CancelCoroutine(Second).State != ECoroutineState::Cancelled) return false;
+			EmitCoroutine("second", EDapCoroutineState::Cancelled);
+			return true;
+		};
+		std::istringstream CoroutineInput(Request(1, "initialize", "{\"linesStartAt1\":false,\"columnsStartAt1\":false}") +
+		    Request(2, "attach", "{\"attachMode\":\"domain\"}") +
+		    Request(3, "initialize", "{\"linesStartAt1\":true,\"columnsStartAt1\":true}") +
+		    Request(4, "configurationDone") + Request(5, "disconnect"));
+		std::ostringstream CoroutineOutput;
+		const int Exit = VeroScript::Test::FDapStdio::Run(CoroutineInput, CoroutineOutput, {}, &Domain);
+		const std::string CoroutineWire = CoroutineOutput.str();
+		const std::vector<std::pair<std::string_view, std::string_view>> Expected{
+		    {"first", "started"}, {"first", "yielded"}, {"first", "resumed"}, {"first", "completed"},
+		    {"second", "started"}, {"second", "yielded"}, {"second", "cancelled"}};
+		std::size_t Seen = 0;
+		std::size_t InitializedEvents = 0;
+		bool bDuplicateInitializeRejected = false;
+		for (const auto& Body : ExtractBodies(CoroutineWire))
+		{
+			if (Contains(Body, "\"event\":\"initialized\""))
+			{
+				++InitializedEvents;
+			}
+			bDuplicateInitializeRejected |= Contains(Body, "\"command\":\"initialize\"") &&
+			    Contains(Body, "\"request_seq\":3,") && Contains(Body, "\"success\":false");
+			if (!Contains(Body, "\"event\":\"veroscriptCoroutine\""))
+			{
+				continue;
+			}
+			if (!Expect(Seen < Expected.size() && Contains(Body, "\"id\":" + JsonString(Expected[Seen].first)) &&
+			        Contains(Body, "\"state\":" + JsonString(Expected[Seen].second)) && Contains(Body, "\"threadId\":1"),
+			        "wire coroutine events preserve identity and order"))
+			{
+				return EXIT_FAILURE;
+			}
+			if (Expected[Seen].second == "yielded" && !Expect(Contains(Body, "\"line\":1") &&
+			        Contains(Body, "\"column\":4") && Contains(Body, "\"path\":\"live.vs\""),
+			        "coroutine source coordinates honor the client origin"))
+			{
+				return EXIT_FAILURE;
+			}
+			++Seen;
+		}
+		if (!Expect(bDuplicateInitializeRejected && InitializedEvents == 1,
+		        "a live connection initializes and negotiates coordinates only once") ||
+		    !Expect(Exit == 0 && Seen == Expected.size() && Domain.DisconnectCount == 1 && Domain.CancelCount == 0 &&
+		        !Contains(CoroutineWire, "\"event\":\"stopped\"") && !Contains(CoroutineWire, "\"event\":\"exited\"") &&
+		        !Contains(CoroutineWire, "\"event\":\"terminated\""), "coroutine states do not stop or end the live domain"))
+		{
+			std::cerr << CoroutineWire << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+#endif
+	{
+		FTestLiveDomain Domain;
+		FDapStdioRunOptions Options;
+		Options.Host = {EDapHostMode::LiveOnly, "test-host", {}};
+		Options.DefaultProgram = "must-not-load.vs";
+		const auto Input = Request(1, "initialize")
+			+ Request(2, "launch", R"({"program":"other.vs"})")
+			+ Request(3, "attach", R"({"attachMode":"program"})")
+			+ Request(4, "attach", R"({"attachMode":"domain","source":null})")
+			+ Request(5, "attach", R"({"attachMode":"domain","ownerId":"wrong"})")
+			+ Request(6, "attach", R"({"attachMode":"domain","domainId":"","ownerId":"test-host"})")
+			+ Request(7, "attach", R"({"attachMode":"domain","domainId":"test-domain","ownerId":"test-host","name":"live"})")
+			+ Request(8, "configurationDone")
+			+ Request(9, "threads")
+			+ Request(10, "disconnect");
+		std::istringstream In(Input);
+		std::ostringstream Out;
+		const int Exit = VeroScript::Test::FDapStdio::Run(In, Out, Options, &Domain);
+		const auto Bodies = ExtractBodies(Out.str());
+		for (int Seq = 2; Seq <= 10; ++Seq)
+		{
+			const std::string RequestSeq = "\"request_seq\":" + std::to_string(Seq) + ",";
+			if (!Expect(std::any_of(Bodies.begin(), Bodies.end(), [&](const std::string& Body)
+				    {
+					    return Contains(Body, RequestSeq) && Contains(Body, Seq < 7 ? "\"success\":false" : "\"success\":true");
+				    }), "live-only routes only authorized domain requests"))
+			{
+				std::cerr << Seq << '\n' << Out.str() << '\n';
+				return EXIT_FAILURE;
+			}
+		}
+		if (!Expect(Exit == VeroScript::Test::FDapStdio::ExitOk && !Bodies.empty()
+				&& Contains(Bodies.front(), "\"veroscriptHostMode\":\"liveOnly\"")
+				&& Contains(Bodies.front(), "\"veroscriptSupportsDomainAttach\":true")
+				&& !Contains(Out.str(), "must-not-load.vs")
+				&& Domain.ConnectCount == 1 && Domain.ActivateCount == 1 && Domain.DisconnectCount == 1
+				&& Domain.CancelCount == 0 && !Domain.bStopped,
+		        "live-only does not load client or default programs and detaches without cancelling"))
+		{
+			std::cerr << Out.str() << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+	for (const EDapHostMode Mode : {EDapHostMode::PreparedLaunch, EDapHostMode::PreparedProgramAttach})
+	{
+		const bool bLaunch = Mode == EDapHostMode::PreparedLaunch;
+		const char* Command = bLaunch ? "launch" : "attach";
+		const std::string ModeField = bLaunch ? "\"launchMode\":\"prepared\"" : "\"attachMode\":\"program\"";
+		const std::string Selection = "{" + ModeField + ",\"ownerId\":\"test-host\",\"programId\":\"authorized-program\"";
+		FDapStdioRunOptions Options;
+		Options.Host = {Mode, "test-host", "authorized-program"};
+		FTestLiveDomain Domain;
+		Domain.ProgramId = "authorized-program";
+		Domain.bCanTerminate = true;
+		std::ostringstream Input;
+		Input << Request(1, "initialize");
+		int Seq = 2;
+		Input << Request(Seq++, bLaunch ? "attach" : "launch", bLaunch
+		    ? R"({"attachMode":"program","ownerId":"test-host","programId":"authorized-program"})"
+		    : R"({"launchMode":"prepared","ownerId":"test-host","programId":"authorized-program"})");
+		Input << Request(Seq++, "attach", R"({"attachMode":"domain","domainId":"test-domain"})");
+		Input << Request(Seq++, Command, "{" + ModeField + ",\"ownerId\":\"other-host\",\"programId\":\"authorized-program\"}");
+		Input << Request(Seq++, Command, "{" + ModeField + ",\"ownerId\":\"test-host\",\"programId\":42}");
+		Input << Request(Seq++, Command, "{" + ModeField + ",\"ownerId\":\"test-host\",\"programId\":\"old-program\"}");
+		Input << Request(Seq++, Command, "{" + ModeField + ",\"ownerId\":null,\"programId\":\"authorized-program\"}");
+		for (const char* Override : {R"("source":"")", R"("program":"host.vs")", R"("cwd":null)",
+		         R"("args":[])", R"("importPaths":[])", R"("env":{})", R"("entry":"alternative")"})
+		{
+			Input << Request(Seq++, Command, Selection + "," + Override + "}");
+		}
+		Input << Request(Seq++, "configurationDone");
+		const int Accepted = Seq++;
+		Input << Request(Accepted, Command, Selection + ",\"noDebug\":false,\"name\":\"host-picked program\"}");
+		Input << Request(Seq++, "configurationDone");
+		Input << Request(Seq++, "threads");
+		Input << Request(Seq++, "stackTrace", R"({"threadId":1})");
+		Input << Request(Seq++, "disconnect");
+		std::istringstream In(Input.str());
+		std::ostringstream Out;
+		const int Exit = VeroScript::Test::FDapStdio::Run(In, Out, Options, &Domain);
+		const std::string Output = Out.str();
+		const auto Bodies = ExtractBodies(Output);
+		for (int Id = 2; Id < Seq; ++Id)
+		{
+			const auto Key = "\"request_seq\":" + std::to_string(Id) + ",";
+			if (!Expect(std::any_of(Bodies.begin(), Bodies.end(), [&](const std::string& Body)
+				    {
+					    return Contains(Body, Key) && Contains(Body, Id < Accepted ? "\"success\":false" : "\"success\":true");
+				    }), "prepared requests validate every operation and configuration field"))
+			{
+				std::cerr << Id << '\n' << Output << '\n';
+				return EXIT_FAILURE;
+			}
+		}
+		if (!Expect(Exit == VeroScript::Test::FDapStdio::ExitOk && !Bodies.empty()
+				&& Contains(Bodies.front(), "\"veroscriptSupportsDomainAttach\":false")
+				&& Contains(Bodies.front(), bLaunch ? "\"veroscriptSupportsPreparedLaunch\":true"
+					: "\"veroscriptSupportsPreparedProgramAttach\":true")
+				&& Contains(Bodies.front(), bLaunch ? "\"veroscriptSupportsPreparedProgramAttach\":false"
+					: "\"veroscriptSupportsPreparedLaunch\":false")
+				&& Contains(Output, "\"veroscriptProgramId\":\"authorized-program\"")
+				&& Contains(Output, "\"event\":\"stopped\"") && Contains(Output, "\"threadId\":1")
+				&& Contains(Output, "\"name\":\"host call\"") && !Contains(Output, "\"event\":\"exited\"")
+				&& Domain.ConnectCount == 1 && Domain.ActivateCount == 1 && Domain.DisconnectCount == 1
+				&& Domain.CancelCount == 0 && !Domain.bStopped && Domain.ProgramId == "authorized-program",
+		        "configured host launch or program attach uses host threads and preserves the host on disconnect"))
+		{
+			std::cerr << Output << '\n';
+			return EXIT_FAILURE;
+		}
+	}
 	{
 		FTestLiveDomain PausedDomain;
 		std::ostringstream PausedInput;
@@ -1536,6 +1753,25 @@ int main()
 		const auto Exit = VeroScript::Test::FDapStdio::Run(EofInput, EofOutput, {}, &EofDomain);
 		if (!Expect(Exit == VeroScript::Test::FDapStdio::ExitOk && EofDomain.ActivateCount == 1 && EofDomain.DisconnectCount == 1 && EofDomain.CancelCount == 0 && !EofDomain.bStopped && !EofDomain.bConnected,
 		        "EOF detaches and restores a paused host domain without cancelling its execution"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	{
+		FTestLiveDomain ThrowingDomain;
+		ThrowingDomain.OnActivate = [&](const auto&) -> bool
+		{
+			ThrowingDomain.Stop();
+			throw std::runtime_error("host debug activation failed");
+		};
+		std::istringstream Input(Request(1, "initialize") +
+		    Request(2, "attach", "{\"attachMode\":\"domain\"}") + Request(3, "configurationDone"));
+		std::ostringstream Output;
+		const int Exit = VeroScript::Test::FDapStdio::Run(Input, Output, {}, &ThrowingDomain);
+		if (!Expect(Exit == VeroScript::Test::FDapStdio::ExitError && ThrowingDomain.ActivateCount == 1 &&
+		        ThrowingDomain.DisconnectCount == 1 && ThrowingDomain.CancelCount == 0 &&
+		        !ThrowingDomain.bStopped && !ThrowingDomain.bConnected,
+		        "host exceptions end the protocol session and release the paused domain"))
 		{
 			return EXIT_FAILURE;
 		}

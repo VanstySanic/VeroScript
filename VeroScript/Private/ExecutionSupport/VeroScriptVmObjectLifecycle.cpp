@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <chrono>
@@ -283,6 +284,109 @@ namespace VeroScript
 		}
 	}
 
+	class VeroScriptVm::FConstructionReceiver final : public IScriptConstructionReceiver
+	{
+	public:
+		FConstructionReceiver(VeroScriptVm& InVm, FScriptObject& InObject, const FBytecodeTypeDesc& InType,
+		    const FSourceLocation& InLocation)
+		    : Vm(InVm), Object(InObject), Type(InType), Location(InLocation)
+		{
+		}
+
+		std::string_view GetTypeName() const noexcept override { return Type.Name; }
+
+		const FValue* ReadInitializedField(const std::string_view Name) const noexcept override
+		{
+			// Ordinary constructor slots initially contain allocation sentinels.
+			if (!Object.bFilledFromPrototype) return nullptr;
+			for (std::size_t Index = 0; Index < Object.Fields.size(); ++Index)
+			{
+				if (Type.Fields[Index].Name != Name)
+				{
+					continue;
+				}
+				const auto* Empty = std::get_if<std::int32_t>(&Object.Fields[Index]);
+				if (Empty && *Empty == 0 && HasUninitializedObjectField(Type.Fields[Index])) return nullptr;
+				return &Object.Fields[Index];
+			}
+			return nullptr;
+		}
+
+		bool FillFromPrototype(const FObjectHandle& Prototype, std::string& OutError) override
+		{
+			if (!Object.bHostDefaultStorage || Object.bFilledFromPrototype)
+			{
+				OutError = "construction receiver is not empty host storage";
+				return false;
+			}
+			const auto& Module = *Vm.ActiveModule;
+			if (!Prototype || !Prototype->bDetachedPrototype || Prototype->bDestroyed ||
+			    Prototype->bDestroying || Prototype->bConstructionIncomplete || Prototype->GetHostBase() ||
+			    Prototype->ProgramOwner != Vm.ProgramOwner ||
+			    Prototype->RuntimeTypeGeneration != Vm.ProgramGeneration ||
+			    Prototype->RuntimeTypeModule != &Module || Prototype->RuntimeTypeIndex >= Module.Types.size())
+			{
+				OutError = "a detached prototype from the current program is required";
+				return false;
+			}
+			const auto& Prefix = Module.Types[Prototype->RuntimeTypeIndex];
+			if (Prefix.Name != Prototype->GetTypeName() || Prefix.Kind != Type.Kind ||
+			    Prefix.Fields.size() != Prototype->Fields.size() || Prefix.Fields.size() > Type.Fields.size() ||
+			    !ModuleMeta::IsObjectTypeAssignableTo(Module, Type.Name, Prefix.Name))
+			{
+				OutError = "prototype type is not a base layout of the construction receiver";
+				return false;
+			}
+			// A host value clone can run a host callback. Retain the field values
+			// and defaults as one snapshot before invoking any of those callbacks.
+			const auto SourceFields = Prototype->Fields;
+			auto Support = Prototype->SupportData && !Prototype->SupportData->AppliedPrototypeDefaults.empty()
+			    ? std::make_shared<FScriptObjectSupportData>(*Prototype->SupportData)
+			    : nullptr;
+			for (std::size_t Index = 0; Index < Prefix.Fields.size(); ++Index)
+			{
+				const auto& Field = Prefix.Fields[Index];
+				if (Field.Name != Type.Fields[Index].Name || Field.TypeName != Type.Fields[Index].TypeName)
+				{
+					OutError = "prototype fields do not form a prefix of the construction receiver";
+					return false;
+				}
+				const auto& Value = SourceFields[Index];
+				const auto* Empty = std::get_if<std::int32_t>(&Value);
+				if (!(Empty && *Empty == 0 && HasUninitializedObjectField(Field)) &&
+				    !Vm.ValueMatchesElementType(Value, Field.TypeName, Location))
+				{
+					OutError = "invalid prototype field: " + Field.Name;
+					return false;
+				}
+			}
+			std::vector<FValue> Fields;
+			Fields.reserve(Prefix.Fields.size());
+			for (const auto& Value : SourceFields)
+			{
+				FValue Copy;
+				if (!Runtime::TryCloneValue(Value, Copy))
+				{
+					OutError = "cannot copy prototype field: " + Prefix.Fields[Fields.size()].Name;
+					(void)Vm.ReleaseValueList(Fields, Location);
+					return false;
+				}
+				Fields.push_back(std::move(Copy));
+			}
+			Object.Fields = std::move(Fields);
+			Object.SupportData = std::move(Support);
+			Object.bFilledFromPrototype = true;
+			OutError.clear();
+			return true;
+		}
+
+	private:
+		VeroScriptVm& Vm;
+		FScriptObject& Object;
+		const FBytecodeTypeDesc& Type;
+		const FSourceLocation& Location;
+	};
+
 	bool VeroScriptVm::InitializeObjectHostBase(const FObjectHandle& Object, const FSourceLocation& Location)
 	{
 		if (!Object || !ActiveModule) return false;
@@ -304,7 +408,16 @@ namespace VeroScript
 		const auto DepthBefore = Frames.size();
 		const auto StackBefore = OperandStack.size();
 		Push(TypeDesc.Name);
-		if (!CallNative(FactoryIndex, 1, Location))
+		FConstructionReceiver Receiver(*this, *Object, TypeDesc, Location);
+		const auto InvokeFactory = [&]()
+		{
+			if (!Object->bHostDefaultStorage) return CallNative(FactoryIndex, 1, Location, &Receiver);
+			// Keep the receiver's newly filled fields through native root cleanup.
+			FValue Root = Object;
+			FNativeValueScope ConstructionScope(*this, &Root, 1, Root);
+			return CallNative(FactoryIndex, 1, Location, &Receiver);
+		};
+		if (!InvokeFactory())
 		{
 			(void)DiscardExecutionAbove(DepthBefore, StackBefore, Location);
 			return false;
@@ -464,7 +577,7 @@ namespace VeroScript
 	}
 
 	FObjectHandle VeroScriptVm::CreateObject(const std::uint16_t TypeIndex, const FSourceLocation& Location,
-	    const bool bUninitialized)
+	    const bool bUninitialized, const bool bHostStorage, const bool bDetachedPrototype)
 	{
 		if (!ActiveModule || TypeIndex >= ActiveModule->Types.size())
 		{
@@ -480,13 +593,15 @@ namespace VeroScript
 			    Location);
 			return nullptr;
 		}
-		if (TypeDesc.bIsAbstract)
+		if (TypeDesc.bIsAbstract && !bHostStorage)
 		{
 			ReportError("cannot instantiate abstract type: " + TypeDesc.Name, Location);
 			return nullptr;
 		}
 		auto Object = std::make_shared<FScriptObject>();
 		Object->Kind = TypeDesc.Kind;
+		Object->bHostDefaultStorage = bHostStorage;
+		Object->bDetachedPrototype = bDetachedPrototype;
 		auto& Plan = GetObjectTypePlan(TypeIndex);
 		if (Plan.NameIdentity)
 		{
@@ -522,10 +637,14 @@ namespace VeroScript
 			(void)ReleaseValueList(Object->Fields, Location);
 			return nullptr;
 		};
-		if (!TypeDesc.HostBaseTypeName.empty() && !InitializeObjectHostBase(Object, Location)) return FailInitialization();
-		Object->Fields.reserve(TypeDesc.Fields.size());
-		for (const FBytecodeFieldDesc& Field : TypeDesc.Fields)
+		if (!bDetachedPrototype && !TypeDesc.HostBaseTypeName.empty() && !InitializeObjectHostBase(Object, Location))
 		{
+			return FailInitialization();
+		}
+		Object->Fields.reserve(TypeDesc.Fields.size());
+		for (std::size_t Index = Object->Fields.size(); Index < TypeDesc.Fields.size(); ++Index)
+		{
+			const FBytecodeFieldDesc& Field = TypeDesc.Fields[Index];
 			if (HasUninitializedObjectField(Field))
 			{
 				Object->Fields.push_back(std::int32_t{0});
@@ -603,7 +722,7 @@ namespace VeroScript
 		{
 			return true;
 		}
-		if (Object->bConstructionIncomplete)
+		if (Object->bConstructionIncomplete || Object->bHostDefaultStorage)
 		{
 			Object->bDestroying = true;
 			const bool bHadPendingError = bHasError;
@@ -874,6 +993,10 @@ namespace VeroScript
 			{
 				return true;
 			}
+			else if constexpr (std::is_same_v<T, FSetHandle>)
+			{
+				return VmDetail::SetOwnsScriptKeys(Handle) && Handle.use_count() == 1;
+			}
 			else if constexpr (std::is_same_v<T, FDynamicArrayHandle> || std::is_same_v<T, FMapHandle>
 			    || std::is_same_v<T, FOrderedMapHandle> || std::is_same_v<T, FQueueHandle>
 			    || std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle> || std::is_same_v<T, FFunctionHandle>)
@@ -998,6 +1121,11 @@ namespace VeroScript
 	    FMap& Map,
 	    const FSourceLocation& Location)
 	{
+		if (Map.ObjectEntries)
+		{
+			return VmDetail::DrainScriptKeyValues(*Map.ObjectEntries,
+			    [&](auto& Values) { return ReleaseValueList(Values, Location); });
+		}
 		const bool bHadPendingError = bHasError;
 		FScriptError PendingError = Error;
 		bHasError = false;
@@ -1034,6 +1162,11 @@ namespace VeroScript
 	    FOrderedMap& Map,
 	    const FSourceLocation& Location)
 	{
+		if (Map.ObjectEntries)
+		{
+			return VmDetail::DrainScriptKeyValues(*Map.ObjectEntries,
+			    [&](auto& Values) { return ReleaseValueList(Values, Location); }, &Map.ObjectKeyOrder);
+		}
 		// Clear the public order view before a value destructor can reenter the map.
 		// Entry storage is detached in batches below, so both views stay consistent.
 		Map.IntKeyOrder.clear();
@@ -1216,6 +1349,10 @@ namespace VeroScript
 				{
 					return static_cast<bool>(Storage);
 				}
+				else if constexpr (std::is_same_v<T, FSetHandle>)
+				{
+					return VmDetail::SetOwnsScriptKeys(Storage);
+				}
 				else
 				{
 					return false;
@@ -1223,13 +1360,22 @@ namespace VeroScript
 			}, Value);
 		};
 		std::vector<const FValue*> CollectPending;
-		std::unique_ptr<std::deque<FValue>> CapturedValues;
+		std::unique_ptr<std::deque<FValue>> CollectedHandles;
 		const auto EnqueueCollect = [&](const FValue& Value)
 		{
 			if (HasGraphValue(Value))
 			{
 				CollectPending.push_back(&Value);
 			}
+		};
+		const auto EnqueueObject = [&](const FObjectHandle& Object)
+		{
+			if (!CollectedHandles)
+			{
+				CollectedHandles = std::make_unique<std::deque<FValue>>();
+			}
+			CollectedHandles->emplace_back(Object);
+			EnqueueCollect(CollectedHandles->back());
 		};
 		const auto CollectObjects =
 		    [&](const FValue& Value) -> void
@@ -1313,6 +1459,14 @@ namespace VeroScript
 				{
 					EnqueueCollect(Entry.second);
 				}
+				if ((*MapHandle)->ObjectEntries)
+				{
+					for (const auto& [Key, Entry] : *(*MapHandle)->ObjectEntries)
+					{
+						EnqueueObject(Key);
+						EnqueueCollect(Entry);
+					}
+				}
 				return;
 			}
 			if (const auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Value))
@@ -1352,6 +1506,25 @@ namespace VeroScript
 				for (const auto& Entry : (*OrderedMap)->HostEntries)
 				{
 					EnqueueCollect(Entry.second);
+				}
+				if ((*OrderedMap)->ObjectEntries)
+				{
+					for (const auto& [Key, Entry] : *(*OrderedMap)->ObjectEntries)
+					{
+						EnqueueObject(Key);
+						EnqueueCollect(Entry);
+					}
+				}
+				return;
+			}
+			if (const auto* Set = std::get_if<FSetHandle>(&Value))
+			{
+				if (VmDetail::SetOwnsScriptKeys(*Set) && CollectVisited.insert(Set->get()).second)
+				{
+					for (const auto& Key : *(*Set)->ObjectElements)
+					{
+						EnqueueObject(Key);
+					}
 				}
 				return;
 			}
@@ -1403,12 +1576,7 @@ namespace VeroScript
 				}
 				if ((*FunctionHandle)->CapturedThis)
 				{
-					if (!CapturedValues)
-					{
-						CapturedValues = std::make_unique<std::deque<FValue>>();
-					}
-					CapturedValues->emplace_back((*FunctionHandle)->CapturedThis);
-					EnqueueCollect(CapturedValues->back());
+					EnqueueObject((*FunctionHandle)->CapturedThis);
 				}
 				return;
 			}
@@ -1426,8 +1594,8 @@ namespace VeroScript
 			CollectObjects(*Value);
 			std::reverse(CollectPending.begin() + static_cast<std::ptrdiff_t>(ChildrenBegin), CollectPending.end());
 		}
-		// The original temporary captured receivers were gone before destructors ran.
-		CapturedValues.reset();
+		// Drop traversal-only handles before invoking script destructors.
+		CollectedHandles.reset();
 
 		// Phase 2: run each exclusive destructor exactly once while the graph is
 		// still referenced by Reachable, so destructor bodies see valid peers.
@@ -1526,6 +1694,25 @@ namespace VeroScript
 				Temporaries->Values.emplace_back(std::move(Value));
 				return &Temporaries->Values.back();
 			};
+			const auto EnqueueScriptKeys = [&](auto& Entries)
+			{
+				// Detach the owning nodes before invoking cleanup, which can run script.
+				if (!Entries || Entries->empty()) return;
+				std::vector<FValue> Children;
+				VmDetail::DetachScriptKeyValues(*Entries, Children);
+				// ReleaseTemporary pops the back of the deque. Push the batch in
+				// reverse so the first child scheduled for traversal is on top.
+				for (auto Child = Children.rbegin(); Child != Children.rend(); ++Child)
+				{
+					StoreTemporary(std::move(*Child));
+				}
+				auto Stored = Temporaries->Values.rbegin();
+				for (std::size_t Index = 0; Index < Children.size(); ++Index, ++Stored)
+				{
+					EnqueueVisit(*Stored);
+					Pending.push_back({EDetachAction::ReleaseTemporary, &*Stored});
+				}
+			};
 			const auto EnqueueEntries = [&](auto& Map)
 			{
 				if (Map.IntEntries.empty() && Map.UIntEntries.empty() && Map.Int64Entries.empty() && Map.UInt64Entries.empty() && Map.StrEntries.empty() && Map.WStrEntries.empty() && Map.EnumEntries.empty() && Map.HostEntries.empty())
@@ -1622,6 +1809,7 @@ namespace VeroScript
 					return AssignValue(Value, std::int32_t{0}, {});
 				case EDetachAction::ReleaseTemporary:
 					{
+						assert(&Temporaries->Values.back() == &Value);
 						const bool Ok = ReleaseValue(Value, {});
 						Temporaries->Values.pop_back();
 						return Ok;
@@ -1737,6 +1925,7 @@ namespace VeroScript
 				if (auto* Map = std::get_if<FMapHandle>(&Value))
 				{
 					if (!*Map || !Visited.insert(Map->get()).second || IsKept(Map->get())) return true;
+					EnqueueScriptKeys((*Map)->ObjectEntries);
 					EnqueueEntries(**Map);
 					Pending.push_back({EDetachAction::ClearMap, &Value});
 					return true;
@@ -1744,8 +1933,18 @@ namespace VeroScript
 				if (auto* Map = std::get_if<FOrderedMapHandle>(&Value))
 				{
 					if (!*Map || !Visited.insert(Map->get()).second || IsKept(Map->get())) return true;
+					(*Map)->ObjectKeyOrder.clear();
+					EnqueueScriptKeys((*Map)->ObjectEntries);
 					EnqueueEntries(**Map);
 					Pending.push_back({EDetachAction::ClearOrderedMap, &Value});
+					return true;
+				}
+				if (auto* Set = std::get_if<FSetHandle>(&Value))
+				{
+					if (VmDetail::SetOwnsScriptKeys(*Set) && Visited.insert(Set->get()).second && !IsKept(Set->get()))
+					{
+						EnqueueScriptKeys((*Set)->ObjectElements);
+					}
 					return true;
 				}
 				if (auto* Queue = std::get_if<FQueueHandle>(&Value))

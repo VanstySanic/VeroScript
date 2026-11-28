@@ -1,13 +1,5 @@
 {
   "schemaVersion": 1,
-  "locales": [
-    "en-US",
-    "fr-FR",
-    "ja-JP",
-    "ko-KR",
-    "zh-CN",
-    "zh-TW"
-  ],
   "modules": [
     "$module/Resources/Docs/manifest.json",
     "$module/VeroScript/Resources/Docs/manifest.json",
@@ -278,6 +270,14 @@
   "repositoryRef": "main",
   "entrypoints": [
     "README.md",
+    "$module/README.md",
+    "$module/Resources/Docs/Repository/README.*.md",
+    "$module/Resources/Docs/Releases/*/*.md",
+    "$module/*/Resources/Docs/Releases/*/*.md",
+    "$module/Extensions/*/*/Resources/Docs/Releases/*/*.md",
+    "$module/Extensions/*/*/*/Resources/Docs/Releases/*/*.md",
+    "$module/Modules/*/*/Resources/Docs/Releases/*/*.md",
+    "$module/Modules/*/Backend/*/Resources/Docs/Releases/*/*.md",
     "Resources/Docs/source-layout.md",
     "$module/Resources/Docs/Overview/**/*.md",
     "$module/*/README.md",

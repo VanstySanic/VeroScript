@@ -94,7 +94,9 @@ namespace VeroScript::Packages::Detail
 	int CompareVersions(const std::string&, const std::string&);
 	void ValidateRequirements(const std::string&);
 	void ValidateDependency(const J&, const std::string&, bool Distribution);
+	const J* NativeDependencyDigests(const J& Manifest);
 	J Manifest(const J&);
+	J RegistryMetadataManifest(const J&);
 	bool NeedsInstallationProcessing(const J& Manifest);
 	J Project(const J&);
 	J Inventory(const fs::path&, const FWork&, bool Filter = false, const J& Spec = {}, bool RequirePackageManifest = true);
@@ -189,6 +191,7 @@ namespace VeroScript::Packages::Detail
 				 FWork&, bool InstalledOnly = false);
 	bool DependencyApplies(const J&, const J& Project, const std::string& Name, const FTargetContext&,
 						   bool Development);
+	void VerifyNativeDependencyDigests(const FGraph&, const FWork&);
 	void Activate(FGraph&, const J&, const FTargetContext&, bool Development);
 	J LockJson(const FGraph&, const J&, const FEnvironmentLayout&, const J& Registries, bool Development);
 	std::string RequirementsFingerprint(const J&, const FEnvironmentLayout&, const J&, bool,

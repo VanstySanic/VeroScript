@@ -9,6 +9,7 @@ import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
 import com.intellij.testFramework.LightProjectDescriptor
 import com.intellij.testFramework.TestApplicationManager
 import com.intellij.codeInsight.CodeInsightSettings
+import com.intellij.execution.filters.OpenFileHyperlinkInfo
 import com.intellij.ide.impl.OpenProjectTask
 import com.intellij.openapi.application.ApplicationManager
 import com.jetbrains.rd.ide.model.RdOpenSolution
@@ -22,6 +23,7 @@ import com.intellij.psi.impl.source.resolve.reference.impl.providers.FileReferen
 import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.vanstysanic.veroscript.gui.jetbrains.language.*
+import com.vanstysanic.veroscript.gui.jetbrains.run.GuiDiagnosticFilter
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -323,5 +325,39 @@ class GuiEditorTest : BasePlatformTestCase() {
 	fun testUnknownWidgetsHaveNoFabricatedParserErrors() {
 		myFixture.configureByText("custom.vswml", "<ApplicationControl bind:custom=\"ReadValue\" on:custom=\"Handle\"/>")
 		myFixture.checkHighlighting(true, false, false)
+	}
+
+	fun testDiagnosticLinksUseNativePathsAndLineOffsets() {
+		val content = "<Widget>\n<Text/>\n</Widget>"
+		val decoy = myFixture.addFileToProject("ui/draft/page.vswml", content)
+		val directory = decoy.virtualFile.parent.parent
+		fun checkLink(filter: GuiDiagnosticFilter, name: String, file: Path) {
+			val line = "$name:2:3: diagnostic\n"
+			val result = requireNotNull(filter.applyFilter(line, line.length))
+			val link = result.hyperlinkInfo as OpenFileHyperlinkInfo
+			assertEquals(name, line.substring(result.highlightStartOffset, result.highlightEndOffset))
+			assertTrue(Files.isSameFile(file, requireNotNull(link.virtualFile).toNioPath()))
+			assertEquals(content.indexOf('\n') + 1, link.descriptor?.offset)
+		}
+		checkLink(GuiDiagnosticFilter(project, Path.of(directory.path)), "draft/page.vswml", decoy.virtualFile.toNioPath())
+		if (java.io.File.separatorChar == '/') {
+			val root = Files.createTempDirectory("vero gui diagnostic")
+			val name = "draft\\page.vswml"
+			val original = root.resolve(name)
+			val other = root.resolve("draft/page.vswml")
+			try {
+				Files.createDirectory(other.parent)
+				Files.writeString(other, content)
+				Files.writeString(original, content)
+				checkLink(GuiDiagnosticFilter(project, root), name, original)
+			}
+			finally
+			{
+				Files.deleteIfExists(original)
+				Files.deleteIfExists(other)
+				Files.deleteIfExists(other.parent)
+				Files.deleteIfExists(root)
+			}
+		}
 	}
 }

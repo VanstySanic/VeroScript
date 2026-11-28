@@ -88,7 +88,9 @@ namespace VeroScript::Application
 		}
 		return Detail::J{{"core", FormatVersion(VEROSCRIPT_VERSION)}, {"coreBuild", VEROSCRIPT_CORE_IMPLEMENTATION_ID},
 		    {"os", P.OperatingSystem}, {"arch", P.Architecture}, {"environment", P.Environment},
-		    {"abis", {{"native-extension", BuildNativeExtensionAbi()}, {"jit", BuildJitModuleAbi()}, {"vm", BuildVmModuleAbi()}}},
+		    {"abis", {{"native-extension", BuildNativeExtensionAbi()},
+		        {NativeExtensionCompatibilityAbiKey, BuildNativeExtensionCompatibilityAbi()},
+		        {"jit", BuildJitModuleAbi()}, {"vm", BuildVmModuleAbi()}}},
 		    {"minimumVersions", Detail::J::object()}, {"capabilities", Capabilities}}
 		    .dump();
 	}

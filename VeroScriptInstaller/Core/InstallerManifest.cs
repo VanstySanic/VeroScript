@@ -17,7 +17,7 @@ public sealed class InstallerManifest
 	public string ProductName { get; set; } = "VeroScript";
 
 	[JsonPropertyName("productVersion")]
-	public string ProductVersion { get; set; } = "0.1.1";
+	public string ProductVersion { get; set; } = string.Empty;
 
 	[JsonPropertyName("profileId")]
 	public string ProfileId { get; set; } = InstallerProductCatalog.RuntimeProfileId;

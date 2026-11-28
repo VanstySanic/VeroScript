@@ -9,6 +9,8 @@
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptHostBindingCatalog.h"
+#include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptPath.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -65,16 +67,97 @@ export void register_extension(std::compiler::registration reg){
 		Options.ScriptCompileExtensions.TimeoutMilliseconds = 20000;
 		return Options;
 	}
+	std::string OverlayPath(const char* File)
+	{
+		// These overlays need an absolute platform path, but no physical directory.
+		static const auto Root = std::filesystem::temp_directory_path() / "VeroScriptTests";
+		return PathUtil::ToUtf8(Root / File);
+	}
 	FCompileResult CompileHandler(
 		std::string Extension, std::string Source = "int main(){return 0;}", FCompileOptions O = SemanticCompileOptions())
 	{
-		O.SourceOverlays.push_back({"E:/VeroScriptTests/handler.vs", std::move(Extension)});
-		O.ScriptCompileExtensions.Roots.push_back({"E:/VeroScriptTests/handler.vs", {}});
-		return VeroScriptCompile::CompileSource(Source, "E:/VeroScriptTests/main.vs", O);
+		static const auto MainPath = OverlayPath("main.vs");
+		O.SourceOverlays.push_back({OverlayPath("handler.vs"), std::move(Extension)});
+		O.ScriptCompileExtensions.Roots.push_back({OverlayPath("handler.vs"), {}});
+		return VeroScriptCompile::CompileSource(Source, MainPath, O);
 	}
 } // namespace
 int main()
 {
+	const auto MainPath = OverlayPath("main.vs");
+	const auto BuilderPath = OverlayPath("builder.vs");
+	const auto PackageMainPath = OverlayPath("package_main.vs");
+	const auto CacheMainPath = OverlayPath("cache_main.vs");
+	const auto ProducerPath = OverlayPath("producer.vs");
+	{
+		auto Options = SemanticCompileOptions();
+		FModuleEnvironmentDesc Description;
+		Description.ScriptCompileExtensions.TimeoutMilliseconds = Options.ScriptCompileExtensions.TimeoutMilliseconds;
+		Description.Scopes.push_back({"test.app", {}});
+		Description.EntryOwnerId = "test.app";
+		Description.bAllowAmbientSearch = true;
+		Description.bStrictSources = false;
+		Description.ImplicitImports.push_back(OverlayPath("implicit.vs"));
+		std::string Error;
+		Options.ModuleEnvironment = FModuleEnvironment::Create(std::move(Description), Error);
+		if (!Check(bool(Options.ModuleEnvironment), Error.c_str())) return 1;
+		Options.SourceOverlays = {
+		    {OverlayPath("implicit.vs"), "export int marker(){return 4;}"},
+		    {OverlayPath("helper.vs"), "export int marker(){return 7;}"},
+		    {OverlayPath("dep.vs"), "export int Imported(){return 1;}"},
+		};
+		auto Result = CompileHandler(Handler(
+		    "if(!ctx.has_top_level_function(\"::Lex::Make\")){return;}"
+		    "assert(marker()==7);assert(!ctx.has_top_level_function(\"Imported\"));"
+		    "assert(!ctx.has_top_level_function(\"Read\"));"
+		    "auto all=ctx.declarations();auto local=ctx.declarations(std::compiler::target::free_function,ctx.module_id(),\"\");"
+		    "assert(len(all)>len(local));assert(len(local)==2);"
+		    "assert(local[0].name()==\"Lex.Make\");assert(local[1].name()==\"main\");"
+		    "auto owners=ctx.declarations(std::compiler::target::struct_type,ctx.module_id(),\"\");"
+		    "assert(len(owners)==1);"
+		    "auto fields=ctx.declarations(std::compiler::target::field,ctx.module_id(),owners[0].id());"
+		    "assert(len(fields)==1);assert(fields[0].name()==\"Slot\");"
+		    "assert(len(ctx.declarations(std::compiler::target::field,\"absent\",owners[0].id()))==0);",
+		    "std::compiler::phase::members", "", "import \"helper.vs\";"),
+		    "import \"dep.vs\";"
+		    "namespace Lex{int Make(){return Imported();}}"
+		    "struct Owner{int Slot;int Read(){return Slot;}};"
+		    "void main(){print(marker());}",
+		    std::move(Options));
+		if (!Check(Result.bSuccess, Result.Error.Message.c_str())) return 1;
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		if (!Check(Vm.Execute(*Result.Module, ERunMode::Script) && Output.str() == "4\n",
+		        "application implicit imports are retained after an isolated extension bootstrap"))
+		{
+			return 1;
+		}
+	}
+	{
+		auto Options = SemanticCompileOptions();
+		const auto LowRoot = OverlayPath("low");
+		const auto HighRoot = OverlayPath("high");
+		Options.StdlibSearchPaths = {LowRoot, HighRoot};
+		Options.SourceOverlays = {
+		    {OverlayPath("low/priority-marker.vs"), "export int priority_marker(){return 3;}"},
+		    {OverlayPath("high/priority-marker.vs"), "export int priority_marker(){return 8;}"},
+		};
+		auto Result = CompileHandler(
+		    "import \"compiler.vs\";import \"priority-marker.vs\";"
+		    "export void register_extension(std::compiler::registration reg){assert(priority_marker()==8);}",
+		    "import \"priority-marker.vs\";void main(){print(priority_marker());}",
+		    std::move(Options));
+		if (!Check(Result.bSuccess, Result.Error.Message.c_str())) return 1;
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		if (!Check(Vm.Execute(*Result.Module, ERunMode::Script) && Output.str() == "8\n",
+		        "compiler extensions and applications share standard-library search priority"))
+		{
+			return 1;
+		}
+	}
 	{
 		auto Result = CompileHandler(Handler(
 			"out.add_declaration(ctx.top_scope(),\"template<typename T,int N=3> struct GeneratedBuffer{T data[N];template<typename U> U echo(U value){return value;}};\");",
@@ -148,11 +231,11 @@ int main()
 		}
 	}
 	auto O = SemanticCompileOptions();
-	O.SourceOverlays = {{"E:/VeroScriptTests/builder.vs", Builder}};
+	O.SourceOverlays = {{BuilderPath, Builder}};
 	auto C = VeroScriptCompile::CompileSource(
 		"import compiler \"builder.vs\";\n@Builder class Card {public:string text;}; int main(){Card "
 		"c=Card::Create().Text(\"Save\").Build();print(c.text);return 0;}",
-		"E:/VeroScriptTests/main.vs", O);
+		MainPath, O);
 	if (!C.bSuccess)
 	{
 		std::cerr << C.Error.Message << '\n';
@@ -182,13 +265,31 @@ int main()
 		return 1;
 	}
 
+	auto YieldOptions = SemanticCompileOptions();
+	YieldOptions.bEmitCoroutineBytecode = true;
+	const auto Yield = CompileHandler(Handler("", "std::compiler::phase::bodies", ""),
+	    "namespace Plain { struct yield{int x;}; int read(){yield value=yield();value.x=7;return value.x;} }"
+	    "int work(int value){yield value;return value;} void main(){print(Plain::read());}", YieldOptions);
+	if (!Check(Yield.bSuccess, Yield.Error.Message.c_str()))
+	{
+		return 1;
+	}
+	std::ostringstream YieldOutput;
+	VeroScriptVm YieldVm(YieldOutput);
+	VeroScript::Test::Configure(YieldVm);
+	if (!Check(YieldVm.Execute(*Yield.Module, ERunMode::Script) && YieldOutput.str() == "7\n",
+	        "a scoped type named yield remains a type without hiding coroutine syntax elsewhere"))
+	{
+		return 1;
+	}
+
 	const auto Catalog = GetScriptCompileServiceCatalog();
 	if (!Check(Catalog->FindType("std.compiler.context") != nullptr, "compiler analysis catalog"))
 	{
 		return 1;
 	}
 
-	auto Extension = CompileScriptCompileExtensionSource(Builder, "E:/VeroScriptTests/builder.vs", {});
+	auto Extension = CompileScriptCompileExtensionSource(Builder, BuilderPath, SemanticCompileOptions());
 	if (!Extension.bSuccess)
 	{
 		std::cerr << Extension.Error.Message << '\n';
@@ -269,7 +370,7 @@ int main()
 	auto FromPackage = VeroScriptCompile::CompileSource(
 		"@Builder class Card {public:string text;}; int main(){Card "
 		"c=Card::Create().Text(\"Package\").Build();print(c.text);return 0;}",
-		"E:/VeroScriptTests/package_main.vs", Packed);
+		PackageMainPath, Packed);
 	std::filesystem::remove(Path);
 	if (!FromPackage.bSuccess)
 	{
@@ -506,10 +607,10 @@ int main()
 
 	auto Late = SemanticCompileOptions();
 	Late.SourceOverlays = {
-		{"E:/VeroScriptTests/late.vs", "import compiler \"builder.vs\";export int value(){return 1;}"},
-		{"E:/VeroScriptTests/builder.vs", Builder}};
+		{OverlayPath("late.vs"), "import compiler \"builder.vs\";export int value(){return 1;}"},
+		{BuilderPath, Builder}};
 	auto LateImport = VeroScriptCompile::CompileSource(
-		"import \"late.vs\";int main(){return value();}", "E:/VeroScriptTests/main.vs", Late);
+		"import \"late.vs\";int main(){return value();}", MainPath, Late);
 	if (!Check(!LateImport.bSuccess, "late extension discovery rejected"))
 	{
 		return 1;
@@ -517,13 +618,13 @@ int main()
 
 	auto Cycle = SemanticCompileOptions();
 	Cycle.SourceOverlays = {
-		{"E:/VeroScriptTests/a.vs",
+		{OverlayPath("a.vs"),
 			"import compiler \"b.vs\";export void register_extension(std::compiler::registration r){}"},
-		{"E:/VeroScriptTests/b.vs",
+		{OverlayPath("b.vs"),
 			"import compiler \"a.vs\";export void register_extension(std::compiler::registration r){}"}};
-	Cycle.ScriptCompileExtensions.Roots = {{"E:/VeroScriptTests/a.vs", {}}};
+	Cycle.ScriptCompileExtensions.Roots = {{OverlayPath("a.vs"), {}}};
 	auto Cyclic =
-		VeroScriptCompile::CompileSource("int main(){return 0;}", "E:/VeroScriptTests/main.vs", Cycle);
+		VeroScriptCompile::CompileSource("int main(){return 0;}", MainPath, Cycle);
 	if (!Check(!Cyclic.bSuccess && Cyclic.Error.Message.find("cyclic") != std::string::npos,
 			"extension cycle rejected"))
 	{
@@ -532,7 +633,7 @@ int main()
 
 	O.ScriptCompileExtensions.bAllowSourceImports = false;
 	auto Disabled = VeroScriptCompile::CompileSource(
-		"import compiler \"builder.vs\"; int main(){return 0;}", "E:/VeroScriptTests/main.vs", O);
+		"import compiler \"builder.vs\"; int main(){return 0;}", MainPath, O);
 	if (!Check(!Disabled.bSuccess, "disabled source imports"))
 	{
 		return 1;
@@ -552,10 +653,10 @@ int main()
 
 	auto CachedOptions = SemanticCompileOptions();
 	CachedOptions.SourceOverlays = {
-		{"E:/VeroScriptTests/cached.vs", Handler("", "std::compiler::phase::bodies", "")}};
-	CachedOptions.ScriptCompileExtensions.Roots = {{"E:/VeroScriptTests/cached.vs", {}}};
+		{OverlayPath("cached.vs"), Handler("", "std::compiler::phase::bodies", "")}};
+	CachedOptions.ScriptCompileExtensions.Roots = {{OverlayPath("cached.vs"), {}}};
 	auto Cached = VeroScriptCompile::CompileSource(
-		"int main(){return 0;}", "E:/VeroScriptTests/cache_main.vs", CachedOptions);
+		"int main(){return 0;}", CacheMainPath, CachedOptions);
 	if (!Check(Cached.bSuccess, Cached.Error.Message.c_str()))
 	{
 		return 1;
@@ -563,7 +664,7 @@ int main()
 
 	std::vector<FScriptError> CachedDiagnostics;
 	auto Task = LoadScriptCompileExtensions(
-		"int main(){return 0;}", "E:/VeroScriptTests/cache_main.vs", CachedOptions, CachedDiagnostics);
+		"int main(){return 0;}", CacheMainPath, CachedOptions, CachedDiagnostics);
 	if (!Check(Task && Task->MatchesPreparedProgram(*Cached.PreparedProgram),
 			"prepared cache validates fresh registration, factories and dependencies"))
 	{
@@ -602,7 +703,7 @@ int main()
 	auto Namespace = VeroScriptCompile::CompileSource(
 		"import compiler \"builder.vs\";namespace Demo{@Builder class Card{public:string text;};}"
 		"int main(){Demo::Card c=Demo::Card::Create().Text(\"Scoped\").Build();print(c.text);return 0;}",
-		"E:/VeroScriptTests/main.vs", NamespaceOptions);
+		MainPath, NamespaceOptions);
 	if (!Check(Namespace.bSuccess, Namespace.Error.Message.c_str()))
 	{
 		return 1;
@@ -787,11 +888,11 @@ int main()
 	auto ManifestOptions = SemanticCompileOptions();
 	const std::string Registration =
 		"import \"compiler.vs\";export void register_extension(std::compiler::registration reg){}";
-	ManifestOptions.SourceOverlays = {{"E:/VeroScriptTests/dependency.vs", Registration}};
+	ManifestOptions.SourceOverlays = {{OverlayPath("dependency.vs"), Registration}};
 	ManifestOptions.ScriptCompileExtensions.Roots = {{"dependency.vs", {}}};
 	auto SharedDependency =
 		CompileScriptCompileExtensionSource("import compiler \"dependency.vs\";" + Registration,
-			"E:/VeroScriptTests/producer.vs", ManifestOptions);
+			ProducerPath, ManifestOptions);
 	if (!Check(SharedDependency.bSuccess && SharedDependency.CompileExtensionManifest &&
 				SharedDependency.CompileExtensionManifest->Dependencies.size() == 1,
 			"manifest deduplicates configured and source dependencies"))
@@ -808,7 +909,7 @@ int main()
 
 	ManifestOptions.ScriptCompileExtensions.Roots = {{"producer.vs", {}}};
 	auto SelfRoot =
-		CompileScriptCompileExtensionSource(Registration, "E:/VeroScriptTests/producer.vs", ManifestOptions);
+		CompileScriptCompileExtensionSource(Registration, ProducerPath, ManifestOptions);
 	if (!Check(SelfRoot.bSuccess && SelfRoot.CompileExtensionManifest &&
 				SelfRoot.CompileExtensionManifest->Dependencies.empty(),
 			"manifest excludes the configured producer root"))

@@ -176,6 +176,14 @@ Standalone AOT boundary: task<T>, task_group, when_all and mutex/semaphore/synch
 
 When an owning Core VM finishes, it interrupts Core channel waits in its owned workers before joining them. Existing direct-argument channel closure still applies; the shutdown notification does not close other channels. Explicit cancellation remains cooperative, detached workers remain independent, and blocking host callbacks require host cooperation.
 
+<a id="host-driven-coroutines"></a>
+
+## Suspending a host-driven coroutine
+
+In a coroutine-enabled C++ Session, `yield;` parks the invocation without a value and `yield expression;` parks it with the evaluated value. `await taskExpression` evaluates a `task<T>` from `concurrent.vs` once. If the task is still pending, control returns to the host. After resumption, `await` produces its result. Ordinary `task.await()` waits synchronously. Use a resumable host. Global, field and local static initializers, constructors, destructors, `finally` blocks and `constexpr` functions cannot suspend.
+
+[C++ Session setup](../../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/embedding.md#host-driven-coroutines)
+
 <!-- docs-navigation -->
 
 ---

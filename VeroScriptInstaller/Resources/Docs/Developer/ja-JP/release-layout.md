@@ -29,6 +29,18 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 `supportedTargets` は実ペイロードの対象、`consumerTargets` は参照可能な配布対象を示す。wasm32 SDK はネイティブホスト索引から参照できる。共有・原生の合成では実際のエコシステム版を一致させる。
 
+増分公開では、対象環境のインデックスや他製品の依存先として旧バージョンを保持できる。デスクトップ向け Json および Network 系 SDK のマニフェストでは、オプションの Bindings が要求する Core のバージョンを `bindingCoreVersion` に記録する。このフィールドがない旧マニフェストでは、検証器がインストール済みの CMake エクスポートから厳密な Core バージョンを読み取る。公開と整理の際にも同じ対象環境の必要な Core SDK を保持し、明示されたビルド ID があれば併せて検証する。
+
+<a id="sdk-module-versions"></a>
+
+## SDK モジュールの製品バージョン
+
+デスクトップの全体ソースビルドでは、構成された SDK モジュールのバージョンを CMake に渡す。モバイルのソースビルドでは、選択した SDK モジュールと同梱される依存モジュールのバージョンを渡す。
+
+`package-veroscript-modules.py --version` は、`--business` で指定した製品に適用する。`--business` を省略した場合は既定の選択が対象となる。自動追加された依存モジュールには、`ReleaseVersions.json` または `--versions-file` で指定した完全なバージョン一覧の各項目を使用する。
+
+`--skip-build` を使う場合やクロスビルド済みの SDK を取り込む場合は、選択したバージョンで作成したビルドを使う。別のモジュールバージョンを設定するには、登録された製品 ID を大文字にして `VS_VEROSCRIPT_RMLUI_VERSION` のように `VS_VEROSCRIPT_<MODULE>_VERSION` を指定する。[Gui のバージョン要件](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/Developer/ja-JP/index.md#gui-release-version)を参照。
+
 ## 計画と実装の入口
 
 リポジトリのルートから実行します。`configuration` は登録済みの版、パス、製品範囲と形式版を読み、計画は同じ経路関数を使って、ビルド、ステージ作成、公開を行わずに生成します。`--target` と `--business` は繰り返し指定できます。`indexSelections` はネイティブと共有の両マニフェストを参照でき、任意項目や Wheel タグの確定には実成果物が必要です。
@@ -39,6 +51,14 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 python Resources/Tools/Packaging/veroscript_business_release.py configuration
 python Resources/Tools/Packaging/veroscript_release_plan.py --target win-x64 --business Python --business Resources
 ```
+
+<a id="rebuild-local-resources"></a>
+
+## 未配布のローカル Resources を再構築する
+
+`veroscript_business_release.py publish` に `--business Resources --rebuild-local-resources` を指定します。`--candidate` で検証済みの完全な Resources 専用候補を指定します。置き換える版を参照するほかのデスクトップ用インデックスごとに `--shared-consumer` を指定します。主対象は候補が示します。
+
+トランザクションでローカルの配布物を置き換え、`any` と参照元のデスクトップ用インデックスに新しいマニフェストのハッシュを記録します。配布済みの内容を変更するときは、新しい Resources バージョンを使用してください。
 
 <a id="release-qualification"></a>
 

@@ -10,6 +10,7 @@
   "lsp.rename.missing_document_position": "textDocument/position est manquant",
   "lsp.rename.no_identifier_under_caret": "aucun identifiant renommable sous le curseur",
   "lsp.rename.symbol_cannot_be_renamed": "le symbole ne peut pas être renommé",
+  "lsp.rename.unsupported_line_endings": "Le renommage ne prend pas en charge les fins de ligne CR isolées. Convertissez les documents concernés en LF ou CRLF, puis réessayez.",
   "lsp.request_cancelled": "requête annulée",
   "lsp.request_timed_out": "délai de la requête dépassé",
   "lsp.semantic_queue_full": "La file d’analyse sémantique est pleine",

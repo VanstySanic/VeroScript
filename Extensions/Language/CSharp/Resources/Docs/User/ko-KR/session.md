@@ -139,6 +139,12 @@ var result = session.Run();
 
 `VeroScriptRuntime.Translate(englishMessage)`는 프로세스 전체의 현재 언어와 카탈로그로 진단 메시지를 번역합니다. 포함된 NUL 문자를 비롯한 알 수 없는 메시지는 그대로 반환하며, 빈 입력은 빈 문자열을 반환합니다. null 입력과 잘못된 UTF-16은 거부됩니다. 바인딩은 `vs_interop_locale_translate`가 반환한 모듈 소유 UTF-8 버퍼를 관리 문자열로 복사하고, 성공 또는 실패 시 `vs_interop_buffer_destroy`로 해제합니다.
 
+<a id="session-disposal"></a>
+
+## 세션 해제
+
+`VeroScriptSession.Dispose()`가 성공하면 관리 래퍼를 더 이상 사용할 수 없습니다. 이미 진행 중인 네이티브 호출이나 정리 작업은 반환될 때까지 콜백을 계속 호출할 수 있습니다. 그때까지 콜백에 필요한 애플리케이션 상태를 유지하세요. 생성 스레드와 빌린 값의 수명 규칙은 계속 적용됩니다.
+
 ## 유지된 callable 해제
 
 <a id="callable-disposal"></a>

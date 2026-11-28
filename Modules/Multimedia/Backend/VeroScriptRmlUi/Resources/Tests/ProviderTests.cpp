@@ -71,7 +71,8 @@ int main(int Count, char** Args)
 			Registry.reset();
 			Module.reset();
 			Require(!Loaded.expired(), "GUI backend did not retain provider code");
-			Require(Context->Update(1, Error), Error);
+			Require(Context->SetIdleFrameReuseEnabled(true, Error) && Context->Update(1, Error) &&
+			        !Context->NeedsFrame(), "registered layout-only provider did not report idle: " + Error);
 			bool InputEnabled = false;
 			Gui::FTextInputServices Services;
 			Services.SetInputArea = [&](bool Enabled, const auto&, auto, auto&)
@@ -79,7 +80,8 @@ int main(int Count, char** Args)
 				InputEnabled = Enabled;
 				return true;
 			};
-			Require(Context->SetTextInputServices(Services, Error) && Context->SetFocus(Text, Error) && InputEnabled,
+			Require(Context->SetTextInputServices(Services, Error) && Context->SetFocus(Text, Error) &&
+			        InputEnabled && Context->NeedsUpdate(),
 			    "registered backend did not forward text focus: " + Error);
 			Require(Text->SetTextSelection(1, 2, Error), Error);
 			Platform::FEvent Input;

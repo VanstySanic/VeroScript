@@ -4,6 +4,8 @@
 
 已接入原生和脚本控件树、声明作用域、Schema 与注解生成、ML/CSS 编译、类型化工厂、绑定和事件、Context/Application、主题、基础展示动画、每帧 i18n 快照以及离线应用烘焙。已提供基础、集合和导航控件，以及模态对话框。可选编辑器配套功能由独立指南说明。
 
+本参考以当前 Gui 源码为准。使用已安装的 SDK 时，请选择与该 SDK 的 GUI 服务契约和构建相匹配的提供者。
+
 ## 脚本编译与控件
 
 编译前注册 GUI 原生绑定并调用 ConfigureGuiScriptEngine；框架库由配置隐式导入。原生 API 使用 `VeroScript::Gui`，脚本使用 `VS::Gui`。
@@ -51,6 +53,8 @@ GUI 为注解名注册 ASCII 不区分大小写的规则，其编译处理器识
 Builder 保存独立配置并快照复制子数组；隐式转换时创建新控件、安装模板、应用调用者配置，再首次同步。无需最后调用 Build。构造函数可创建内部节点，自动 Getter 和变更钩子延后至配置完成。SetChildren 只替换外部内容。
 
 每个声明控件类型有独立内部名称作用域；elements.Find／Require 在该作用域查询，不穿透嵌套组件。普通页面拥有独立的内部脚本状态，返回标签实际指定的根类型。 `elements.Find("part")` 未找到控件时返回 `nullptr`；`elements.Require("part")` 则断言查询成功。
+
+`AddInternalChildren(values)` 按输入顺序批量追加组件的内部子控件，适合组件一次创建多个内部控件时使用。`AddInternalChild` 追加一个，`PrependInternalChild` 将一个控件放到其他内部子控件之前。`SetChildren` 替换外部内容时保留内部子控件。请在属性 getter 之外改变树结构。
 
 ## 编译式 ML 与 CSS
 
@@ -186,7 +190,7 @@ Image、BackgroundImage、MaskImage 的 Getter 对直接值和绑定值统一返
 
 覆写 `OnPaint(PaintContext canvas)`，在自身背景之后、子控件之前，以内容区局部坐标绘制。VS 提供 FillRect、DrawLine、DrawImage、PushClip/PopClip、GetWidth/GetHeight；原生 FPaintContext 还支持索引网格和变换。裁剪使用固定的内容区坐标，画布变换只影响后续几何。画布仅在回调内有效，不可留存，也不能在绘制中修改 GUI 属性或树；裁剪必须成对结束。绘制命令不变时复用 GPU 网格。
 
-便携资源可通过 FGuiAssetOptions 交给 BakeGuiApplication，或重复指定 `gui-compile main.vs --output app.vsapp --asset image.png --asset font.ttf`。清单路径相对命令工作目录解析，代码和 ML／CSS 内的引用仍相对所属模块；未列出的动态资源仍由宿主提供。SDK 安装包含 FreeType、HarfBuzz、SheenBidi／Unicode、stb 和 Lato 的声明。原生 GUI 后端契约为 0.1.1。
+便携资源可通过 FGuiAssetOptions 交给 BakeGuiApplication，或重复指定 `gui-compile main.vs --output app.vsapp --asset image.png --asset font.ttf`。清单路径相对命令工作目录解析，代码和 ML／CSS 内的引用仍相对所属模块；未列出的动态资源仍由宿主提供。SDK 安装包含 FreeType、HarfBuzz、SheenBidi／Unicode、stb 和 Lato 的声明。
 
 ```cpp
 @GuiWidget
@@ -220,7 +224,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage 与 VeroScriptFont 定义通用资源接口。VeroScriptStb 提供 `image/stb`；VeroScriptFontBackend 提供 `font/font-backend` 及独立的 `text-layout/font-backend` 服务。原生 GUI 宿主通过 `FBackendOptions.Images` / `Fonts` / `TextLayouts` 注入图片与字体。请选择支持所选 Font 和文本布局契约的宿主及配套 SDK，并安装所需服务、后端包和许可文件。
 
-`ApplicationOptions.FontBackend` 和 `TextLayoutBackend` 独立选择服务。空值继承宿主／CLI 的选择（`--font-backend`、`--text-layout-backend`）；`auto` 交由工厂选择提供者，`none` 禁用该可选服务。原生宿主未为该服务提供默认选择时，以 `font-backend` 作为常规回退。原生宿主提供 `FApplicationFactories.Font`／`TextLayout` 或 `Fonts`／`TextLayouts` 实例。使用与 GUI `0.1.1`、Font `0.1.2`、text-layout `0.1.0` 兼容的提供者；上下文存续期间保留字体／布局服务，更换共享配置前关闭全部上下文。`FTextLayout::Create` 的首参传入所选布局服务。
+`ApplicationOptions.FontBackend` 和 `TextLayoutBackend` 独立选择服务。空值继承宿主／CLI 的选择（`--font-backend`、`--text-layout-backend`）；`auto` 交由工厂选择提供者，`none` 禁用该可选服务。原生宿主未为该服务提供默认选择时，以 `font-backend` 作为常规回退。原生宿主提供 `FApplicationFactories.Font`／`TextLayout` 或 `Fonts`／`TextLayouts` 实例。请选择与已安装 Gui 构建匹配的提供者。本源码中的 Font 和 `text-layout` 服务契约分别为 `0.1.2` 和 `0.1.0`。上下文存续期间保留字体／布局服务，更换共享配置前关闭全部上下文。`FTextLayout::Create` 的首参传入所选布局服务。
 
 ## 基础控件
 
@@ -234,7 +238,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged／Submitted 只
 
 文本编辑支持码点选区、剪贴板、撤销／重做、只读、占位文字和 IME 预编辑／提交。Select 使用逻辑码点位置，结束位置不包含在选区内；一个逻辑选区可以对应多个视觉区段。箭头导航、指针命中和 IME 光标定位共用实际显示行的布局；Backspace／Delete 保持逻辑删除顺序。撤销、焦点切换和重建保留选区的活动端点及光标在双向边界的位置归属。TextChanged 只发送提交文字，TextBox 的 Enter 发送 Submitted。每份文字最多 1 MiB UTF-8；每个撤销／重做历史最多 128 份、8 MiB。Application 接入平台服务，嵌入宿主提供 FTextInputServices；剪贴板失败回滚编辑。真实输入法、可访问性、完整字素导航及其他平台仍需分别验证或实现。
 
-后端需声明并实现滚动／编辑能力。GUI 契约 0.1.1 须一起重建，产品仍为 0.1.1。示例：[ML](../../../../Examples/Controls/main.vs)、[页面](../../../../Examples/Controls/page.vswml)、[样式](../../../../Examples/Controls/page.vswcss)、[代码](../../../../Examples/Controls/code.vs)。
+后端需声明并实现滚动／编辑能力。示例：[ML](../../../../Examples/Controls/main.vs)、[页面](../../../../Examples/Controls/page.vswml)、[样式](../../../../Examples/Controls/page.vswcss)、[代码](../../../../Examples/Controls/code.vs)。
 
 Checked、Value、范围及步长、ReadOnly、滚动偏移属于数据或行为配置，通过代码或 ML 设置。样式配置外观及方向，状态选择器只读取状态。TextBox 会移除未绑定单行值的换行及制表符；GetActualValue 返回归一文字，保留已有绑定来源。
 
@@ -271,7 +275,7 @@ auto result = session.CallFunction("UpdateGui", {elapsedSeconds});
 
 `ToolTip` 复用定位机制，整体不可交互，在鼠标悬停逻辑父控件 Delay 秒后显示，默认 0.5 秒。AutoOpen 默认 true；改为 false 后可显式控制继承的 Open。移出父控件或重置鼠标状态后自动隐藏，其后代也不接收输入和焦点。IsActuallyOpen() 读取最近框架状态；可视性、命中规则和浮层开关共同生效。
 
-这些类型复用现有注解、链式构建和 ML／CSS 编译链路。Columns、DividerSize、Vertical、OffsetX／OffsetY、Delay 支持样式；数值、Key、Open 和绑定策略使用代码或 ML 配置。GUI 原生契约更新为 **0.1.1**，实现这些控件的后端声明 bExtendedControls=true，提供者与使用者须一起重建。
+这些类型复用现有注解、链式构建和 ML／CSS 编译链路。Columns、DividerSize、Vertical、OffsetX／OffsetY、Delay 支持样式；数值、Key、Open 和绑定策略使用代码或 ML 配置。实现这些控件的后端应声明 `bExtendedControls=true`。
 
 可运行示例：[入口](../../../../Examples/AdditionalControls/main.vs)、[ML](../../../../Examples/AdditionalControls/page.vswml)、[CSS](../../../../Examples/AdditionalControls/page.vswcss)。
 
@@ -301,7 +305,7 @@ Application 按 Platform 公布的能力接通系统光标和窗口鼠标捕获�
 
 鼠标拖动移出窗口后保持拖动光标和窗口捕获。释放、取消、设备移除、失焦／生命周期重置及关闭会清理相应状态；布局和样式变化也会刷新静止鼠标的光标。Platform 的 MouseEntered／MouseLeft 是窗口级通知，GUI 通过根事件 mouse-entered／mouse-left 暴露；移出窗口清理悬停与 ToolTip，不取消拖动或键盘焦点。外部宿主也应转发这些通知。
 
-服务错误和异常通过普通错误接口返回。申请捕获失败会回滚逻辑捕获；光标提交失败可由下一次 Update 重试。服务更换和 Close 保留尚未完成的清理以供重试。解绑恢复可见默认光标，并释放此上下文持有的捕获。GUI 契约为 **0.1.1**，提供者与消费者须一同重建；
+服务错误和异常通过普通错误接口返回。申请捕获失败会回滚逻辑捕获；光标提交失败可由下一次 Update 重试。服务更换和 Close 保留尚未完成的清理以供重试。解绑恢复可见默认光标，并释放此上下文持有的捕获。
 
 捕获同步先于光标求值执行，光标出错不会阻止释放系统鼠标捕获。宿主只提供 SetMouseCapture 时，该服务不会额外求值 Cursor。公开指针操作会保持上下文存活至宿主回调返回，包括宿主在回调中释放其最后一个引用的情况。
 
@@ -315,7 +319,7 @@ Application.Run 将 WaitMilliseconds 作为空闲帧的最长间隔（默认 16 
 
 GUI 继承宿主执行配置。选择执行后端时，将 `--backend=vm` 或 `--jit-backend="/path/to/Jit" --backend=jit` 放在 `gui-preview` 之前。C++ 宿主设置 FEngineConfig.ExecutionBackend 和 JitBackendFactory（LoadJitBackend 的结果）。没有 JIT 工厂的 mixed、调试、保留状态的初始化和有界清理使用 VM。持久会话的普通函数可按宿主配置使用 JIT。加载源码前应检查 `VeroScriptSession::ApplyConfig` 的返回值并传递拒绝原因。
 
-正式发行包为 `vs-gui`、`vs-rmlui`，产品版本均为 `0.1.1`。Gui 独立依赖 Platform／Graphics／Image／Font，RmlUi 独立依赖 Gui，后端仍按需选择。原生 SDK 使用 `find_package(VeroScriptGui)`；脚本 SDK 添加 `COMPONENTS Bindings`，并提供匹配的 Core／C++ Runtime SDK。`VeroScriptGuiFramework` 兼容入口保留。
+发行包为 `vs-gui` 和 `vs-rmlui`。请按目标平台的发行清单选择配套包。Gui 独立依赖 Platform／Graphics／Image／Font，RmlUi 独立依赖 Gui，后端仍按需选择。原生 SDK 使用 `find_package(VeroScriptGui)`；脚本 SDK 添加 `COMPONENTS Bindings`，并提供匹配的 Core／C++ Runtime SDK。`VeroScriptGuiFramework` 兼容入口保留。
 
 ## 脚本与宿主契约
 
@@ -331,7 +335,7 @@ TextArea 保留逻辑 CR、LF、CRLF、NEL（U+0085）、行分隔符（U+2028�
 
 宿主文本输入服务回调可以查询 GUI 状态；回调返回前，Context 和已挂载控件的修改、服务替换及 Close 会被拒绝。
 
-核心公共 ABI 或字节码内部布局变化后，应使用匹配的 Core／C++ Runtime SDK 重建 GuiScript 和原生提供者，并重新生成相应布局的字节码包。产品版本同为 0.1.1 不能单独说明二进制兼容。
+核心公共 ABI 或字节码内部布局变化后，应使用匹配的 Core／C++ Runtime SDK 重建 GuiScript 和原生提供者，并重新生成相应布局的字节码包。应按所用 SDK 与提供者的实际构建核对二进制兼容性。
 
 CLI 按需导入会先检查小型本地 `.vslib` 的宏接口。普通库声明及非 GUI 宏不需要额外导入框架；GUI 宏及无法检查的导入保留保守路径，避免重复引入库中已有的标准库声明。
 

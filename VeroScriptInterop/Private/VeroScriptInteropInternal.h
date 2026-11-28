@@ -307,6 +307,39 @@ struct vs_interop_value
 
 namespace VeroScript::Interop
 {
+	template <class F>
+	vs_interop_status InvokeIdleSessionOperation(
+	    ::vs_interop_session* Session, std::string_view Action, F&& Operation) noexcept
+	{
+		const auto State = Session ? Session->State : nullptr;
+		if (!State)
+		{
+			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+		}
+		if (const auto Status = RequireOwnerThread(*State); Status != VS_INTEROP_STATUS_OK)
+		{
+			return Status;
+		}
+		if (const auto Status = RequireIdleSession(*State, Action); Status != VS_INTEROP_STATUS_OK)
+		{
+			return Status == VS_INTEROP_STATUS_ENGINE_ERROR ? VS_INTEROP_STATUS_BUSY : Status;
+		}
+		try
+		{
+			const FScopedSessionActivity Activity(*State);
+			// Draining retired values can invoke a destructor that consumes the public handle.
+			if (State->ClosingWrapper)
+			{
+				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+			}
+			return Operation(*State);
+		}
+		catch (...)
+		{
+			return TranslateException(State.get());
+		}
+	}
+
 	inline FSessionState* ValueOwnerContext(const ::vs_interop_value& Value,
 	    const std::shared_ptr<FSessionState>& LockedOwner) noexcept
 	{

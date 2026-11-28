@@ -2115,7 +2115,7 @@ FLinearI32Kernel EmitLinearI32CfgKernel(
 				A.mov(x86::rcx, x86::r15);
 				A.mov(x86::edx, Idx);
 				A.lea(x86::r8, x86::dword_ptr(x86::r12, x86::r13, 2));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::dword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				if (Op == EOpcode::CallBoundMethod)
@@ -2433,7 +2433,7 @@ FLinearI32Kernel EmitLinearI32CfgKernel(
 					A.mov(x86::rcx, x86::r15);
 					A.mov(x86::edx, FnIdx);
 					A.lea(x86::r8, x86::dword_ptr(x86::r12, x86::r13, 2));
-					A.mov(x86::r9d, N);
+					A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 					A.lea(x86::rax, x86::dword_ptr(x86::rsp, 40));
 					A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 					CallHelperAndCheck(bUnsigned
@@ -2602,7 +2602,7 @@ FLinearI32Kernel EmitLinearI32CfgKernel(
 					A.mov(x86::rcx, x86::r15);
 					A.mov(x86::edx, FnIdx);
 					A.lea(x86::r8, x86::dword_ptr(x86::r12, x86::r13, 2));
-					A.mov(x86::r9d, N);
+					A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 					A.lea(x86::rax, x86::dword_ptr(x86::rsp, 40));
 					A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 					CallHelperAndCheck(bUnsigned
@@ -2623,7 +2623,7 @@ FLinearI32Kernel EmitLinearI32CfgKernel(
 				A.mov(x86::rcx, x86::r15);
 				A.mov(x86::edx, FnIdx);
 				A.lea(x86::r8, x86::dword_ptr(x86::r12, x86::r13, 2));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::dword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				CallHelperAndCheck(bUnsigned

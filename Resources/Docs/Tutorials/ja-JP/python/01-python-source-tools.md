@@ -65,15 +65,23 @@ bind_modules(session, (models, service), project_bindings)
 `enum.Enum` は拒否されます。enum のメンバー名と整数値は Catalog と完全一致し、
 instance method と `staticMethod` の descriptor 種別も一致しなければなりません。
 
-`Value(None)` は script の `null` を表し、`Value.priority_queue("int", [3, 1, 2])`
-は priority queue を作成します。nullable でない値への `None` の代入は
+スクリプトの `null` 値と整数の優先度付きキューを作成します。
+
+```python
+from veroscript import Value
+
+missing = Value(None)
+urgent = Value.priority_queue("int", [3, 1, 2])
+```
+
+nullable でない値への `None` の代入は
 `TypeError` です。Catalog と runtime module のずれを検出するため、これらを
 host test に追加してください。
 
 ## 練習
 
-1. 注釈付き enum を追加し、Catalog の値を確認します。
-2. 注釈のない local を追加し、診断を確認します。
+1. `host_api.py` に `IntEnum` を追加します。手順 2 を繰り返し、Catalog で列挙メンバーの名前と値を確認します。
+2. `app.py` の関数に `local_score = 1` のような新しいローカル変数への代入を追加します。手順 3 を繰り返し、Transpiler が型注釈の欠落を報告することを確認します。`local_score: int = 1` に直して同じコマンドを再実行します。
 3. 関連する二つの module を project mode で処理し、manifest を比較します。
 4. 生成した Catalog を Python host に読み込み、登録された実装が生成済み
    signature と一致することを確認します。

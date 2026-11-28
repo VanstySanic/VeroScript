@@ -1986,7 +1986,8 @@
 						{
 							const auto Flag = NativeParamFlagAt(*Native, ArgumentIndex);
 							if (!CompileOperatorArgument(Emitter, *Call.GetArguments()[ArgumentIndex],
-							        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Expression.Location))
+							        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName,
+							        Expression.Location, Native->ParamTypes[ArgumentIndex] == ENativeType::HostObject))
 							{
 								return false;
 							}

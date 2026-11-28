@@ -201,6 +201,12 @@ namespace VeroScript
 		// Compiler-only indexed assignment writeback; follows its local storage path.
 		// User references use GetIndexRef and bind the original element identity.
 		GetIndexPathRef,
+		// u8 has-value (0 or 1). A suspending driver consumes the optional
+		// expression value and resumes at the following instruction.
+		SuspendYield,
+		// u16 result type in StringPool. The task on the operand stack is
+		// evaluated once. Resume replaces it with its ready result.
+		SuspendAwait,
 	};
 
 	/**
@@ -1108,6 +1114,7 @@ namespace VeroScript
 			case EOpcode::MakeFieldRef:
 			case EOpcode::GetIndexRef:
 			case EOpcode::GetIndexPathRef:
+			case EOpcode::SuspendAwait:
 			case EOpcode::GetMapEntryRef:
 			case EOpcode::BindLocal:
 			case EOpcode::IncLocal:
@@ -1126,6 +1133,7 @@ namespace VeroScript
 			case EOpcode::JmpIfLocalGeImm:
 				return 10; // u16 + i32 + i32
 			case EOpcode::ConstBool:
+			case EOpcode::SuspendYield:
 				return 1;
 			case EOpcode::Jmp:
 			case EOpcode::JmpIfFalse:

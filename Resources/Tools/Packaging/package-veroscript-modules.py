@@ -16,7 +16,7 @@ from veroscript_paths import repository_root
 from veroscript_products import FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES, SDK_MODULE_BUSINESSES
 from veroscript_business_release import collection_root, load_versions, publish_businesses, verify_collection
 from veroscript_release import host_target, safe_output, scratch_directory, verify_release, write_manifest
-from veroscript_modules import assemble_modules, build_cache, enabled, module_selection
+from veroscript_modules import assemble_modules, build_cache, enabled, module_selection, module_version_options
 
 
 def main():
@@ -48,7 +48,8 @@ def main():
 		raise ValueError('Module publication requires its native host to run package consumers')
 	if args.jobs < 1:
 		raise ValueError('--jobs must be positive')
-	selected = module_selection(args.business or FEATURE_MODULE_BUSINESSES)
+	requested = args.business or list(FEATURE_MODULE_BUSINESSES)
+	selected = module_selection(requested)
 	builds = {}
 	for business in set(selected) | (set(FOUNDATION_BUSINESSES) if set(selected).intersection(FOUNDATION_BUSINESSES) else set()) | (set(("Network", "Http", "WebSocket")) if "Boost" in selected else set()):
 		build = (args.foundation_build_directory if business in FOUNDATION_BUSINESSES else
@@ -64,21 +65,29 @@ def main():
 	if foundation:
 		from veroscript_foundation import foundation_selection
 		selected = module_selection([*[name for name in selected if name not in FOUNDATION_BUSINESSES],
-			*foundation_selection(foundation, builds, not args.data_only)])
-	versions = load_versions(repo, args.versions_file, args.version, selected)
+			*foundation_selection(foundation, builds, not args.data_only, target)])
+	versions = load_versions(repo, args.versions_file, args.version, requested)
 	output = (safe_output(repo, repo / args.candidate_directory, component=True) if args.candidate_directory else
 			  collection_root(repo, (repo / args.out_root if args.out_root else repo / 'Release')))
 	if args.candidate_directory and output.exists():
 		raise ValueError('Candidate output must be a new directory')
 	builds = {name: builds[name] for name in selected}
+	default_versions = module_version_options(load_versions(repo)['businesses'])
 	for build in dict.fromkeys(builds.values()):
 		settings = build_cache(build)
 		cmake = settings.get('CMAKE_COMMAND', 'cmake')
 		if not args.skip_build:
+			owned = [business for business in selected if builds[business] == build]
+			dependencies = set(module_selection(owned, builds))
+			if foundation:
+				dependencies.update(foundation_selection([name for name in owned if name in FOUNDATION_BUSINESSES],
+					builds, not args.data_only, target))
+			build_versions = module_version_options(versions['businesses'], dependencies)
+			if any(settings.get(key, default_versions[key]) != value for key, value in build_versions.items()):
+				subprocess.run([cmake, '-S', settings['CMAKE_HOME_DIRECTORY'], '-B', str(build),
+					*[f'-D{key}:STRING={value}' for key, value in build_versions.items()]], check=True)
 			targets = []
-			for business in selected:
-				if builds[business] != build:
-					continue
+			for business in owned:
 				if business in FOUNDATION_BUSINESSES:
 					targets += ['VeroScript' + business]
 					if not args.data_only:

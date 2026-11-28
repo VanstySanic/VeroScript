@@ -6,7 +6,7 @@
 
 ## サポートポリシー
 
-標準パッケージは `en-US`、`fr-FR`、`ja-JP`、`ko-KR`、`zh-CN`、`zh-TW` を提供します。利用可能な言語は実際にロードされたカタログによって決まります。`GetAvailableLanguageTags` または対応する SDK API で確認してください。有効なカルチャディレクトリを追加すると別の言語を使えます。そのディレクトリをアプリケーションに同梱するか、カタログルートを明示的にロードしてください。
+標準パッケージには、プロジェクトが公開する診断カタログが含まれます。利用可能な言語は実際にロードされたカタログによって決まります。`GetAvailableLanguageTags` または対応する SDK API で確認してください。有効なカルチャディレクトリを追加すると別の言語を使えます。そのディレクトリをアプリケーションに同梱するか、カタログルートを明示的にロードしてください。
 
 アプリケーションでは、`en-US`、`zh-CN`、`zh-TW` などの正規の BCP 47 タグを使用する必要があります。ランタイムは、`ja_JP.UTF-8`、`@modifier` のタグ、`C`/`POSIX` などの一般的なオペレーティング システムの形式も正規化します。解決された形式では、ハイフン、小文字の言語、タイトル文字のスクリプト、および大文字のアルファベットの領域サブタグが使用されます。
 
@@ -135,7 +135,7 @@ CLI オプションと環境変数については [コマンドライン ツー�
 
 ## モバイル言語の明示設定
 
-ネイティブ Android AAR と iOS C ABI SDK は 6 言語のカタログを提供し、明示的な読み込みが必要です。スクリプト実行前にツリー全体をアプリ管理の実ディレクトリへコピーします。APK アセットパスはファイルシステムのディレクトリではありません。Android AAR のリソースは `veroscript/localization`、iOS SDK は `assets/localization` にあります。Android の `VeroScriptEngine.loadCatalogDirectory(path)` と `setLanguage(tag)` は成功を表す bool を返します。iOS C ABI は `vs_interop_locale_load_catalog_directory` と `vs_interop_locale_set_language` を提供します。エラーバッファーを `vs_interop_buffer_destroy` で解放し、すべての戻り値を確認してください。
+ネイティブ Android AAR と iOS C ABI SDK はローカライズ済みカタログを提供し、明示的な読み込みが必要です。スクリプト実行前にツリー全体をアプリ管理の実ディレクトリへコピーします。APK アセットパスはファイルシステムのディレクトリではありません。Android AAR のリソースは `veroscript/localization`、iOS SDK は `assets/localization` にあります。Android の `VeroScriptEngine.loadCatalogDirectory(path)` と `setLanguage(tag)` は成功を表す bool を返します。iOS C ABI は `vs_interop_locale_load_catalog_directory` と `vs_interop_locale_set_language` を提供します。エラーバッファーを `vs_interop_buffer_destroy` で解放し、すべての戻り値を確認してください。
 
 C# モバイルアプリは `VeroScriptMobileResources.InstallAsync` でリソースを配置し、`VeroScriptRuntime.LoadCatalogDirectory` を呼び出してから `VeroScriptRuntime.CurrentLanguage` を設定します。Python は `veroscript` のインポート時に隣接する `veroscript/localization` ツリーを読み込みます。配置したパッケージ内でツリーを保持し、その後に `veroscript.set_language` を呼び出します。[C# モバイル統合](../../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/mobile.md)と [Python モバイル統合](../../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/mobile.md)を参照してください。
 

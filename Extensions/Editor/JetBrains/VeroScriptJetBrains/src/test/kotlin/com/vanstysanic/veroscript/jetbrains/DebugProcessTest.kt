@@ -34,6 +34,7 @@ import org.junit.Assert.*
 import org.junit.BeforeClass
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import java.lang.reflect.Proxy
 import java.net.ServerSocket
 import java.net.Socket
@@ -48,6 +49,41 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Exercises the actual plugin controller and DAP transport without a fake Rider .NET solution. */
 class DebugProcessTest {
+	@Test fun posixDapSourceKeepsLiteralBackslashInsteadOfOpeningAnotherFile() {
+		assumeTrue(File.separatorChar == '/')
+		val directory = Files.createTempDirectory("vero physical source")
+		val sourcePath = directory.resolve("part\\source.vs")
+		val decoy = directory.resolve("part/source.vs")
+		try {
+			Files.createDirectory(decoy.parent)
+			Files.writeString(sourcePath, "int original = 1;")
+			Files.writeString(decoy, "int unrelated = 2;")
+			requireNotNull(com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByNioFile(decoy))
+			Fixture().use { fixture ->
+				fixture.server.frameSource = Source().apply {
+					path = sourcePath.toString()
+					sourceReference = 0
+				}
+				fixture.server.frameLine = 1
+				fixture.server.frameColumn = 1
+				fixture.start().get(10, TimeUnit.SECONDS)
+				fixture.server.client.stopped(StoppedEventArguments().apply { threadId = 1; reason = "breakpoint" })
+				await { fixture.positions.get() == 1 }
+				com.intellij.openapi.application.ReadAction.computeBlocking<Unit, RuntimeException> {
+					val file = requireNotNull(fixture.context!!.activeExecutionStack!!.topFrame!!.sourcePosition).file
+					assertTrue("Navigation must keep the native source path: ${file.path}", Files.isSameFile(sourcePath, file.toNioPath()))
+				}
+			}
+		}
+		finally
+		{
+			Files.deleteIfExists(sourcePath)
+			Files.deleteIfExists(decoy)
+			Files.deleteIfExists(decoy.parent)
+			Files.deleteIfExists(directory)
+		}
+	}
+
 	@Test fun dapUtf16ColumnsLocateUnopenedPhysicalUnicodeSources() {
 		val text = "void helper()\n{\n string text = \"中文😀\"; print(text);\n}\n"
 		val sourcePath = Files.createTempFile("vero imported source 空格 ", ".vs")

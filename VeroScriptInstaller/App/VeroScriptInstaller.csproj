@@ -9,9 +9,8 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>VeroScriptInstaller</RootNamespace>
 		<AssemblyName>VeroScriptInstaller</AssemblyName>
-		<Version>0.1.1</Version>
-		<AssemblyVersion>0.1.1.0</AssemblyVersion>
-		<FileVersion>0.1.1.0</FileVersion>
+		<Version>0.2.1</Version>
+		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<SelfContained>true</SelfContained>
 		<PublishSingleFile>true</PublishSingleFile>
 		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -34,6 +33,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\Core\VeroScriptInstaller.Core.csproj" />
 		<EmbeddedResource Include="Resources\Localization\**\*.json" />
+		<EmbeddedResource Include="..\..\Resources\locales.json" LogicalName="VeroScriptInstaller.OfficialLocales.json" />
 		<AvaloniaResource Include="..\..\Resources\Assets\icons\veroscript-icon-256.png" Link="Assets\VeroScriptIcon.png" />
 	</ItemGroup>
 	<PropertyGroup Condition="'$(InstallerBundleArchive)' != ''">

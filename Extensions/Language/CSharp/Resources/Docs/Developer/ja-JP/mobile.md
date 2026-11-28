@@ -25,7 +25,7 @@ Gradle の出力名が異なる場合は実際の AAR 名を指定します。An
 
 ## 統合契約
 
-準備処理は正本のヘッダー、標準ライブラリ、6 言語カタログ、再配布の通知、SHA-256 ファイル一覧を検証します。Android の ID/API と 16 KB ELF LOAD アラインメントを確認し、両 ABI の `libVeroScriptInterop.so` と対応する `libc++_shared.so` を保持します。iOS 静的アーカイブのオブジェクトについて実機/シミュレーターのアーキテクチャと最低 OS を検証します。iOS SDK には Foundation/libc++ が必要です。既存の出力ディレクトリは拒否します。
+準備処理は正本のヘッダー、標準ライブラリ、登録言語のカタログ、再配布の通知、SHA-256 ファイル一覧を検証します。Android の ID/API と 16 KB ELF LOAD アラインメントを確認し、両 ABI の `libVeroScriptInterop.so` と対応する `libc++_shared.so` を保持します。iOS 静的アーカイブのオブジェクトについて実機/シミュレーターのアーキテクチャと最低 OS を検証します。iOS SDK には Foundation/libc++ が必要です。既存の出力ディレクトリは拒否します。
 
 NuGet は `buildTransitive/VeroScript.CSharp.targets` を自動インポートします。ソースの `ProjectReference` ではこのファイルをインポートし、`VeroScriptMobileNativeRoot` を指定します。Android のライブラリ/アセットと、iOS の `__Internal`、`NativeReference`、`ForceLoad`、生成した `ReferenceNativeSymbol` の保持を維持します。参照解決後に間接参照も含め実際の iOS バインディングアセンブリを検証し、デスクトップ/Android 用は拒否します。標準ライブラリとカタログはアプリのリソースです。バイトコードキャッシュはアプリ管理の書き込み可能なディレクトリを使います。
 

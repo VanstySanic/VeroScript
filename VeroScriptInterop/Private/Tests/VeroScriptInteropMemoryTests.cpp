@@ -175,6 +175,73 @@ namespace
 		Ok &= Check(AcceptedReleases == 1, "external owner releases once on its final releasing thread");
 		return Ok;
 	}
+
+	struct FLimitRetirementProbe
+	{
+		FSessionOwner* Owner = nullptr;
+		int Retired = 0;
+		bool bClose = false;
+		vs_interop_status CloseStatus = VS_INTEROP_STATUS_INTERNAL_ERROR;
+	};
+
+	vs_interop_callback_result VS_INTEROP_CALL OnLimitRetirement(
+	    vs_interop_call_context*, vs_interop_value*, void* UserData)
+	{
+		auto& Probe = *static_cast<FLimitRetirementProbe*>(UserData);
+		++Probe.Retired;
+		if (Probe.bClose)
+		{
+			Probe.CloseStatus = vs_interop_session_destroy(Probe.Owner->Value);
+			if (Probe.CloseStatus != VS_INTEROP_STATUS_OK)
+			{
+				return VS_INTEROP_CALLBACK_ERROR;
+			}
+			Probe.Owner->Value = nullptr;
+		}
+		return VS_INTEROP_CALLBACK_OK;
+	}
+
+	bool TestLimitUpdateDuringRetirement(bool bNumeric, bool bClose)
+	{
+		FLimitRetirementProbe Probe;
+		FSessionOwner Session;
+		Probe.Owner = &Session;
+		FValueOwner Root;
+		vs_interop_native_type_desc Void{sizeof(Void)};
+		Void.type = VS_INTEROP_NATIVE_VOID;
+		vs_interop_run_result Result{sizeof(Result)};
+		const auto Source = Text("class Item{public:~Item(){on_limit_retirement();}}; Item make(){return Item();}");
+		if (!Check(Session.Value && Root.Value &&
+		            vs_interop_session_register_native(Session.Value, Text("on_limit_retirement"), &Void,
+		                nullptr, 0, OnLimitRetirement, &Probe) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_load_source(Session.Value, Source, Text("limit-retirement.vs"),
+		                &Result) == VS_INTEROP_STATUS_OK && Result.success &&
+		            vs_interop_session_call_function(Session.Value, Text("make"), nullptr, 0, Root.Value,
+		                &Result) == VS_INTEROP_STATUS_OK && Result.success,
+		        "prepare deferred limit retirement"))
+		{
+			return false;
+		}
+		std::thread Release([Value = Root.Value] { vs_interop_value_destroy(Value); });
+		Release.join();
+		Root.Value = nullptr;
+		if (!Check(Probe.Retired == 0, "foreign release defers script destruction"))
+		{
+			return false;
+		}
+		Probe.bClose = bClose;
+		const vs_interop_stdlib_limits StdLimits{sizeof(StdLimits), 0, 5, 4, 2};
+		vs_interop_numeric_limits NumericLimits{sizeof(NumericLimits)};
+		NumericLimits.max_value_bits = 8;
+		const auto Status = bNumeric ? vs_interop_session_set_numeric_limits(Session.Value, &NumericLimits)
+		                             : vs_interop_session_set_stdlib_limits(Session.Value, &StdLimits);
+		return Check(Status == (bClose ? VS_INTEROP_STATUS_INVALID_ARGUMENT : VS_INTEROP_STATUS_OK) &&
+		                 Probe.Retired == 1 &&
+		                 (bClose ? Probe.CloseStatus == VS_INTEROP_STATUS_OK && !Session.Value
+		                         : Session.Value != nullptr),
+		    bNumeric ? "numeric limits after deferred destruction" : "stdlib limits after deferred destruction");
+	}
+
 	bool TestMemoryContracts()
 	{
 		FSessionOwner Session, Other;
@@ -329,6 +396,11 @@ namespace
 int main()
 {
 	bool Ok = TestExternalOwnerPublication();
+	for (const bool bClose : {false, true})
+	{
+		Ok &= TestLimitUpdateDuringRetirement(false, bClose);
+		Ok &= TestLimitUpdateDuringRetirement(true, bClose);
+	}
 	Ok &= TestMemoryContracts();
 	vs_interop_session* S = nullptr;
 	vs_interop_session_options Options{};

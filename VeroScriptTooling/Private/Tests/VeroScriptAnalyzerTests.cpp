@@ -4,6 +4,7 @@
 #include "VeroScriptToolingTestVm.h"
 #include "VeroScriptTooling.h"
 #include "VeroScriptPath.h"
+#include "../Internal/VeroScriptToolingCompile.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -34,6 +35,56 @@ namespace
 int main()
 {
 	using namespace VeroScript::Tooling;
+	{
+		constexpr auto Source = "import \"concurrent.vs\";\n"
+		                       "int suspended(task<int> waiting){\n"
+		                       "  int before = 1;\n"
+		                       "  yield before;\n"
+		                       "  auto result = await waiting;\n"
+		                       "  return result + before;\n"
+		                       "}\nvoid main(){}\n";
+		const FAnalyzeResult Analysis = VeroScriptAnalyzer::AnalyzeSource(Source, "suspended.vs");
+		if (!Expect(Analysis.bSuccess, "compile-only analysis accepts valid coroutine syntax"))
+		{
+			return EXIT_FAILURE;
+		}
+		VeroScript::FCompileOptions Options;
+		Options.bEmitCoroutineBytecode = true;
+		const auto Compiled = Detail::CompileToolingSource(Source, "suspended.vs", Options);
+		if (!Expect(Compiled.bSuccess && Compiled.Module, "tooling compiles a resumable module on explicit opt-in"))
+		{
+			return EXIT_FAILURE;
+		}
+		bool bMapped = false;
+		for (const auto& Function : Compiled.Module->Functions)
+		{
+			bool bBefore = false, bYield = false, bAwait = false, bAfter = false;
+			for (std::size_t Ip = 0; Ip < Function.Code.size();)
+			{
+				const auto Op = static_cast<VeroScript::EOpcode>(Function.Code[Ip]);
+				if (Ip < Function.DebugLines.size())
+				{
+					const auto& Location = Function.DebugLines[Ip];
+					bBefore |= Location.Line == 3;
+					bYield |= Op == VeroScript::EOpcode::SuspendYield && Location.Line == 4 && Location.Column == 3;
+					bAwait |= Op == VeroScript::EOpcode::SuspendAwait && Location.Line == 5 && Location.Column == 17;
+					bAfter |= Location.Line == 6;
+				}
+				Ip += VeroScript::Bytecode::InstructionSize(Op);
+			}
+			bMapped |= bBefore && bYield && bAwait && bAfter;
+		}
+		if (!Expect(bMapped, "suspending opcodes retain keyword and surrounding source locations"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto Invalid = VeroScriptAnalyzer::AnalyzeSource("void main(){await 1;}", "invalid-await.vs");
+		if (!Expect(!Invalid.bSuccess && !Invalid.Diagnostics.empty() &&
+		        Invalid.Diagnostics.front().Code == "diag.coroutine_invalid_await", "analysis retains invalid-await diagnostics"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
 
 	{
 		const FAnalyzeResult Ok = VeroScriptAnalyzer::AnalyzeSource(

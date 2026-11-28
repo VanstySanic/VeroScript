@@ -108,7 +108,7 @@ callback. These rules apply equally to the C, C++, and managed adapters.
 
 ## Localization ABI
 
-`vs_interop_locale_translate` allocates a module-owned buffer using normal locale initialization and process language selection. Unknown bytes, including NUL, are preserved; invalid input clears output. Destroy the buffer on every path. Keep the C header and `.def` exports aligned and verify native validation and six-language substitution. Memory-allocation failure may retain an English error fallback.
+`vs_interop_locale_translate` allocates a module-owned buffer using normal locale initialization and process language selection. Unknown bytes, including NUL, are preserved; invalid input clears output. Destroy the buffer on every path. Keep the C header and `.def` exports aligned and verify native validation and localized substitution. Memory-allocation failure may retain an English error fallback.
 
 ## Publication checks
 

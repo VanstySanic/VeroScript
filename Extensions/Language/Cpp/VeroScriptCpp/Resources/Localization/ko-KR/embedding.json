@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "세션 호출이 진행되는 동안 {0}은 허용되지 않습니다.",
   "diag.hot_reload_state_migration_failed": "핫 리로드 상태 마이그레이션 실패: {0}",
   "diag.hot_reload_initialization_failed": "핫 리로드 초기화가 완료되지 않았습니다. 이전 모듈을 복원했습니다",
+  "diag.hot_reload_validation_requires_prepared": "핫 리로드를 검증하려면 준비된 후보와 검증 콜백을 사용하여 대기 중인 세션 소유 스레드에서 실행해야 합니다",
+  "diag.hot_reload_candidate_rejected": "핫 리로드 후보가 검증을 통과하지 못했습니다",
+  "diag.hot_reload_candidate_validation_failed": "핫 리로드 후보 검증 실패 ({0})",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "Run이 진행되는 동안 LoadFile은 허용되지 않습니다.",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "Run이 진행되는 동안 LoadSource는 허용되지 않습니다.",
   "diag.nothing_to_reload": "다시 로드할 항목이 없습니다.",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults에는 null이 아닌 객체가 필요합니다.",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults가 로드된 모듈에 없는 객체 유형을 수신했습니다: {0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults에서 {0} 유형에 대해 잘못된 상속 그래프가 발견되었습니다.",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults가 {0} 유형에 대해 컴파일된 기본 본문을 찾을 수 없습니다."
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults가 {0} 유형에 대해 컴파일된 기본 본문을 찾을 수 없습니다.",
+  "diag.session_coroutine_start_requires_loaded_program": "시작하려면 유휴 소유 스레드와 코루틴이 활성화된 로드된 프로그램이 필요합니다",
+  "diag.session_coroutine_entry_requires_free_function": "코루틴 진입점은 하나의 자유 함수로 해석되어야 합니다",
+  "diag.session_coroutine_borrowed_argument": "코루틴 인수는 실행 저장소를 빌릴 수 없습니다",
+  "diag.session_coroutine_invalid_or_busy": "코루틴 핸들이 잘못되었거나 실행 중입니다",
+  "diag.session_coroutine_ended": "코루틴이 이미 종료되었습니다",
+  "diag.session_coroutine_value_safe_point_failed": "코루틴 값의 안전 지점에 진입할 수 없습니다"
 }

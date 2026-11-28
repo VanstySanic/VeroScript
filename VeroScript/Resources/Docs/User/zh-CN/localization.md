@@ -6,7 +6,7 @@
 
 ## 支持策略
 
-标准包提供 `en-US`、`fr-FR`、`ja-JP`、`ko-KR`、`zh-CN` 和 `zh-TW`。应用可用的语言取决于实际加载的目录，可通过 `GetAvailableLanguageTags` 或对应 SDK API 查询。有效的新增文化目录可以提供其他语言；请将其随应用携带，或显式加载其本地化根目录。
+标准包包含项目当前发行的诊断目录。应用可用的语言取决于实际加载的目录，可通过 `GetAvailableLanguageTags` 或对应 SDK API 查询。有效的新增文化目录可以提供其他语言；请将其随应用携带，或显式加载其本地化根目录。
 
 语言选择 API 推荐使用规范的 BCP 47 标签，例如 `en-US`、`zh-CN` 或 `zh-TW`。运行时也会规范化操作系统常见写法，例如 `ja_JP.UTF-8`、带 `@modifier` 的标签以及 `C`/`POSIX`；规范化后的结果使用连字符、语言小写、脚本首字母大写和地区大写。
 
@@ -133,7 +133,7 @@ CLI 环境变量和命令行选项见[命令行工具](../../../../../VeroScript
 
 ## 移动本地化的显式配置
 
-原生 Android AAR 与 iOS C ABI SDK 携带六语言目录，需要显式加载。运行脚本前，将完整目录树复制到应用管理的真实目录；APK 资源路径不是文件系统目录。Android AAR 资源位于 `veroscript/localization`，iOS SDK 资源位于 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)` 和 `setLanguage(tag)`，均返回布尔成功值。iOS C ABI 提供 `vs_interop_locale_load_catalog_directory` 和 `vs_interop_locale_set_language`；用 `vs_interop_buffer_destroy` 释放错误缓冲区。检查每个返回值。
+原生 Android AAR 与 iOS C ABI SDK 携带本地化目录，需要显式加载。运行脚本前，将完整目录树复制到应用管理的真实目录；APK 资源路径不是文件系统目录。Android AAR 资源位于 `veroscript/localization`，iOS SDK 资源位于 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)` 和 `setLanguage(tag)`，均返回布尔成功值。iOS C ABI 提供 `vs_interop_locale_load_catalog_directory` 和 `vs_interop_locale_set_language`；用 `vs_interop_buffer_destroy` 释放错误缓冲区。检查每个返回值。
 
 C# 移动应用先用 `VeroScriptMobileResources.InstallAsync` 安装资源，再调用 `VeroScriptRuntime.LoadCatalogDirectory` 并设置 `VeroScriptRuntime.CurrentLanguage`。Python 在导入 `veroscript` 时加载相邻的 `veroscript/localization` 目录树；部署时保留完整目录，然后调用 `veroscript.set_language`。见 [C# 移动集成](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-CN/mobile.md)与 [Python 移动集成](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-CN/mobile.md)。
 

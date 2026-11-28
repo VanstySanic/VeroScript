@@ -1,6 +1,7 @@
 Private/**
 Resources/Tools/**
 Resources/Docs/**
+Resources/Localization/**
 CHANGELOG.md
 .vscode/**
 .vscode-test*
@@ -10,4 +11,5 @@ out/**
 tsconfig.json
 package-lock.json
 dist/*.map
+**/.l10n-*/**
 **/*.vsix

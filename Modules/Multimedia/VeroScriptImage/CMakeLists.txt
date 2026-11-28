@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.24)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(Image _vs_image_sdk_version)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptImage VERSION 0.1.1 LANGUAGES C CXX)
+	project(VeroScriptImage VERSION "${_vs_image_sdk_version}" LANGUAGES C CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -22,7 +26,8 @@ install(EXPORT VeroScriptImageTargets NAMESPACE VeroScript:: DESTINATION "${CMAK
 install(DIRECTORY Public/ DESTINATION include/VeroScriptVisual COMPONENT VeroScriptImage FILES_MATCHING PATTERN "*.h" PATTERN "VeroScriptImageBindings.h" EXCLUDE)
 include(Resources/Tools/CMake/Bindings.cmake)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptImageConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptImageConfig.cmake" INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptImage")
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptImageConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptImageConfigVersion.cmake"
+	VERSION "${_vs_image_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptImageConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptImageConfigVersion.cmake" DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptImage" COMPONENT VeroScriptImage)
 install(FILES "${VEROSCRIPT_MODULE_ROOT}/LICENSE" DESTINATION licenses/VeroScript COMPONENT VeroScriptImage)
 install(FILES README.md DESTINATION share/VeroScriptImage COMPONENT VeroScriptImage)

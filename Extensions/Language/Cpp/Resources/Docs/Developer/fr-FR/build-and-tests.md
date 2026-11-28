@@ -68,6 +68,24 @@ Le contrôle natif vérifie les alias locaux de champs conservés, la durée de 
 
 Le contrôle vérifie aussi les alias de champs directs et imbriqués, les références dans les initialisations for, les récepteurs de membres et capturés, les champs génériques et le stockage initial des champs de structure. Les tests de génération rejettent le stockage indexé persistant et les alias de récepteurs temporaires de type valeur. Les contrôles récursifs de nettoyage prennent un instantané des noms de types avant les recherches pouvant enregistrer des spécialisations génériques.
 
+## Construire, installer et tester la bibliothèque d’hôte C++ partagée
+
+<a id="shared-host-build"></a>
+
+La construction complète depuis les sources peut activer `VeroScriptCppHost` sous Windows, Linux ou macOS. L’option `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY` vaut `OFF` par défaut et exige la cible `VeroScriptBytecodeVm`. Lancez les commandes à la racine du dépôt avec un préfixe d’installation accessible en écriture.
+
+```sh
+cmake -S . -B build/cpp-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVEROSCRIPT_BUILD_VM_BACKEND=ON -DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON
+cmake --build build/cpp-host --config Release --target VeroScriptCppHost
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptExecutionContract
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptCppHost
+ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$' --output-on-failure
+```
+
+`VeroScriptCppHostConfig.cmake` exige la version exacte du SDK `VeroScriptExecutionContract`. La fabrique vérifie l’ABI des extensions natives et l’identifiant de disposition de l’hôte C++ avant d’accéder à l’hôte. Utilisez des composants de l’hôte, du fournisseur et de la bibliothèque issus de la même construction. Dans une construction native avec `BUILD_TESTING`, `VeroScriptCppHostInstalledTests` installe les deux composants dans son préfixe de test, puis construit un hôte séparé et un fournisseur qui utilise seulement les en-têtes. Le test vérifie le refus d’une ABI incompatible, l’enregistrement, l’exécution du script et la durée de vie du fournisseur après libération de la session.
+
+Le conditionnement de bureau place les exports de l’hôte partagé et le contrat d’exécution correspondant dans le composant C++ `Runtime` si l’option est activée. Le conditionnement natif vérifie un consommateur indépendant à partir de ce préfixe préparé. L’assemblage croisé vérifie le binaire cible et les imports CMake relogeables, avec une validation d’exécution consignée séparément. Les paquets C++ mobiles désactivent explicitement l’hôte partagé et omettent ses en-têtes et binaires.
+
 <!-- docs-navigation -->
 
 ---

@@ -68,6 +68,14 @@ qui réutilise ce jeton.
 
 `GetLastJitStats()` expose les entrées réellement exécutées : `NativeLeafExecutions`, `NativeCfgExecutions`, `BridgeExecutions`, `LinearExecutions`, `VmTrampolineExecutions`. Compilation et exécution sont distinctes. Appels directs/scalaires et boucles typées peuvent être imbriqués ; ne les additionnez pas aux entrées de fonction, ni les temps inclusifs entre fonctions.
 
+## Gestion des racines du rechargement préparé
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication` suspend les racines de la génération précédente pendant l’initialisation du candidat. `FPreparedReloadView` donne au validateur sur le thread propriétaire accès au module candidat et à ses variables globales. Les prototypes temporaires évaluent les valeurs héritées dans la transaction candidate, sans rappels de débogage ni conservation de racines natives. Libérez les valeurs temporaires en tenant compte des racines encore vivantes avant de terminer le rechargement. L’annulation rétablit l’accès aux racines précédentes encore détenues. La validation finale invalide les anciennes racines de génération et termine la migration des racines migrables. Conservez la protection contre la réentrance pendant la validation et ses rappels.
+
+`VeroScriptPreparedInspectionTests` dans Application vérifie la validation, les valeurs empruntées, les lectures imbriquées, l’annulation et la validation finale dans la VM. La variante `.Jit` couvre aussi Mixed et JIT lorsque la cible du backend AsmJit est disponible.
+
 <!-- docs-navigation -->
 
 ---

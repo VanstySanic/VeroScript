@@ -92,6 +92,19 @@ def run(executable, destination):
 				"textDocument": {"uri": auto_uri}, "position": position(auto_source, ".Build", 3)})["items"]
 			assert any(item["label"] == "Build" for item in items), items
 
+			for operand in ("false", "value"):
+				coroutine_source = (
+					'import "concurrent.vs";\n@Builder record Card {public:string text;};\n'
+					'int suspended(task<int> pending){auto value=await pending;'
+					f'yield {operand};auto builder=Card::Create();builder.Build();return value;}}\n'
+					'void main(){}\n')
+				coroutine_uri = open_doc("generated-member-after-yield-" + operand, coroutine_source)
+				items = ask("generated_member_after_yield_" + operand, "textDocument/completion", {
+					"textDocument": {"uri": coroutine_uri}, "position": position(coroutine_source, ".Build", 3)})["items"]
+				diagnostics = [entry["diagnostics"] for entry in client.diagnostics if entry["uri"] == coroutine_uri]
+				assert diagnostics and not diagnostics[-1], (operand, diagnostics)
+				assert any(item["label"] == "Build" for item in items), (operand, items)
+
 			shadow_source = 'class First{public:int first;};class Second{public:int second;};' \
 				'void main(){First source=First();auto copy=source;{Second source=Second();copy.fi;}}'
 			shadow_uri = open_doc("auto-shadow", shadow_source)

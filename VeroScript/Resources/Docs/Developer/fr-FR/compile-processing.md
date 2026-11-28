@@ -34,7 +34,7 @@ CommentRetention choisit Full, Documentation ou NoComments. NoComments conserve 
 
 PreparedProgram conserve déclarations, opérations, origines et empreintes. MatchesHost, MatchesProcessing et MatchesDependencies contrôlent la réutilisation ; la clé hôte inclut aussi sources, overlays, macros, imports et options. Un processeur non réutilisable interdit le cache entre tâches. Un AST seul ne reconstitue pas le traitement source ni l’état des processeurs.
 
-Les paquets génériques ouverts conservent modèles transformés, opérations et métadonnées du producteur. Le consommateur rejoue Types, Members et Bodies sans charger les processeurs du producteur. Le code fermé utilise le bytecode ; la substitution générique reste ordinaire. Régénérez les anciens artefacts de développement lorsque le contrat 0.1.1 change.
+Les paquets génériques ouverts conservent modèles transformés, opérations et métadonnées du producteur. Le consommateur rejoue Types, Members et Bodies sans charger les processeurs du producteur. Le code fermé utilise le bytecode ; la substitution générique reste ordinaire. Régénérez les anciens artefacts de développement lorsque le contrat du paquet change.
 
 L’annulation est coopérative : CheckCancelled pour les calculs longs, ReadDependency pour enregistrer ressources présentes et absentes. Les volumes sont limités ; les rappels natifs bloquants exigent une coopération hôte. Interop, outils et AOT consomment le même résultat préparé ; JIT exécute le code métier compilé.
 
@@ -59,7 +59,7 @@ Les vues de déclaration exposent `ScopeId`, `ParentScopeId`, `bLocal`, `bNested
 
 Les processeurs script utilisent `context.blocks()` et `context.block_scope(scope_id, before_id)`. Les blocs et ancres proposent des getters (`scope_id()`, `statements()`, `id()`, `range()`) ; les plages source restent des valeurs à champs. Ne fabriquez pas de scope ou de décalage pour contourner la validation du snapshot.
 
-L’ordre des opérations sur une même ancre est déterministe. La visibilité commence au point d’insertion. Remplacer un parent entre en conflit avec une opération sur ses anciennes ancres. Le remplacement d’un corps reconstruit ses déclarations locales. Les descendants générés sont vérifiés sans nouvelle passe de processeurs ; l’instanciation générique substitue le résultat préparé. VSBC et bibliothèques conservent identités, opérations, catalogues et appartenance. Reconstruisez les artefacts de développement après un changement de disposition 0.1.1.
+L’ordre des opérations sur une même ancre est déterministe. La visibilité commence au point d’insertion. Remplacer un parent entre en conflit avec une opération sur ses anciennes ancres. Le remplacement d’un corps reconstruit ses déclarations locales. Les descendants générés sont vérifiés sans nouvelle passe de processeurs ; l’instanciation générique substitue le résultat préparé. VSBC et bibliothèques conservent identités, opérations, catalogues et appartenance. Reconstruisez les artefacts de développement après un changement de disposition.
 
 ## Lots d’ajout de déclarations et références aux propriétaires
 
@@ -73,4 +73,4 @@ Dans `Private/Processing/VeroScriptDeclarationProcessing.cpp`, le chemin Members
 
 [Documentation développeur](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/fr-FR/index.md)
 
-Language: [en-US](../en-US/compile-processing.md) · [fr-FR](compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+Langue: [en-US](../en-US/compile-processing.md) · [fr-FR](compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

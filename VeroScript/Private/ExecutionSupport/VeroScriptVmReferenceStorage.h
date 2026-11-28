@@ -4,6 +4,7 @@
 #pragma once
 
 #include "VeroScriptValue.h"
+#include "VeroScriptVmInternal.h"
 
 namespace VeroScript::VmDetail
 {
@@ -36,43 +37,50 @@ namespace VeroScript::VmDetail
 		return std::visit([&](const auto& Value) -> FValue*
 		{
 			using TKey = std::decay_t<decltype(Value)>;
-			auto& Entries = [&]() -> auto&
+			if constexpr (std::is_same_v<TKey, FScriptObjectKeyRef>)
 			{
-				if constexpr (std::is_same_v<TKey, std::int32_t>)
+				return FindScriptMapValue(Map, Value.lock());
+			}
+			else
+			{
+				auto& Entries = [&]() -> auto&
 				{
-					return Map.IntEntries;
-				}
-				else if constexpr (std::is_same_v<TKey, std::uint32_t>)
-				{
-					return Map.UIntEntries;
-				}
-				else if constexpr (std::is_same_v<TKey, std::int64_t>)
-				{
-					return Map.Int64Entries;
-				}
-				else if constexpr (std::is_same_v<TKey, std::uint64_t>)
-				{
-					return Map.UInt64Entries;
-				}
-				else if constexpr (std::is_same_v<TKey, std::string>)
-				{
-					return Map.StrEntries;
-				}
-				else if constexpr (std::is_same_v<TKey, std::u16string>)
-				{
-					return Map.WStrEntries;
-				}
-				else if constexpr (std::is_same_v<TKey, FEnumValue>)
-				{
-					return Map.EnumEntries;
-				}
-				else
-				{
-					return Map.HostEntries;
-				}
-			}();
-			const auto Found = Entries.find(Value);
-			return Found == Entries.end() ? nullptr : &Found->second;
+					if constexpr (std::is_same_v<TKey, std::int32_t>)
+					{
+						return Map.IntEntries;
+					}
+					else if constexpr (std::is_same_v<TKey, std::uint32_t>)
+					{
+						return Map.UIntEntries;
+					}
+					else if constexpr (std::is_same_v<TKey, std::int64_t>)
+					{
+						return Map.Int64Entries;
+					}
+					else if constexpr (std::is_same_v<TKey, std::uint64_t>)
+					{
+						return Map.UInt64Entries;
+					}
+					else if constexpr (std::is_same_v<TKey, std::string>)
+					{
+						return Map.StrEntries;
+					}
+					else if constexpr (std::is_same_v<TKey, std::u16string>)
+					{
+						return Map.WStrEntries;
+					}
+					else if constexpr (std::is_same_v<TKey, FEnumValue>)
+					{
+						return Map.EnumEntries;
+					}
+					else
+					{
+						return Map.HostEntries;
+					}
+				}();
+				const auto Found = Entries.find(Value);
+				return Found == Entries.end() ? nullptr : &Found->second;
+			}
 		}, Key);
 	}
 

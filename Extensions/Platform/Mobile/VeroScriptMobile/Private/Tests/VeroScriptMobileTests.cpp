@@ -133,6 +133,8 @@ int main()
 
 		FCacheDirectory Cache;
 		auto CachedOptions = Options();
+		// Keep the instruction-limit assertion independent of device speed.
+		CachedOptions.MaxInstructions = 4096;
 		CachedOptions.CacheDirectory = Utf8Path(Cache.Path);
 		const std::string CachedSource = "import \"a.vs\"; void main(){print(value());}";
 		FRunner Cached(CachedOptions);

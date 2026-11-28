@@ -2,8 +2,13 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.24)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(FontBackend _vs_font_backend_sdk_version)
+vs_read_product_version(Font _vs_font_backend_font_version)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptFontBackend VERSION 0.1.1 LANGUAGES C CXX)
+	project(VeroScriptFontBackend VERSION "${_vs_font_backend_sdk_version}" LANGUAGES C CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -33,7 +38,8 @@ install(EXPORT VeroScriptFontBackendTargets NAMESPACE VeroScript:: DESTINATION "
 install(DIRECTORY Public/ DESTINATION include/VeroScriptVisual COMPONENT VeroScriptFontBackend FILES_MATCHING PATTERN "*.h")
 include(Resources/Tools/CMake/Provider.cmake)
 configure_package_config_file(Resources/Tools/CMake/VeroScriptFontBackendConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontBackendConfig.cmake" INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptFontBackend")
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontBackendConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontBackendConfigVersion.cmake"
+	VERSION "${_vs_font_backend_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontBackendConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontBackendConfigVersion.cmake" DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptFontBackend" COMPONENT VeroScriptFontBackend)
 install(FILES README.md DESTINATION share/VeroScriptFontBackend COMPONENT VeroScriptFontBackend)
 install(FILES ThirdParty/FreeType/docs/FTL.TXT ThirdParty/FreeType/LICENSE.TXT ThirdParty/FreeType.version.json DESTINATION licenses/FreeType COMPONENT VeroScriptFontBackend)

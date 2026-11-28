@@ -1,4 +1,11 @@
 {
+  "diag.coroutine_invalid_context": "初期化、クリーンアップ、定数評価の途中では中断できません",
+  "diag.coroutine_requires_driver": "コルーチンのバイトコードには再開可能な実行ドライバーが必要です",
+  "diag.coroutine_invalid_yield": "yield には値を指定するか、空の yield 文を使ってください",
+  "diag.coroutine_invalid_await": "await には concurrent.vs の task<T> が必要です",
+  "diag.hostbinding_invalid_base_class": "ホスト型の継承関係では、派生型と基底型の両方が同じプロバイダーのクラスでなければなりません",
+  "diag.hostbinding_base_class_cycle": "ホストクラスの継承関係に循環があります",
+  "diag.coroutine_restricted_call": "この呼び出しは初期化またはクリーンアップ中に中断する可能性があります",
   "diag.no_matching_native_overload": "一致するネイティブのオーバーロードがありません: {0}",
   "diag.ambiguous_call_to": "「{0}」へのあいまいな呼び出し",
   "diag.ambiguous_generic_function_call": "あいまいな汎用関数呼び出し '{0}';型引数を指定します (例: {0}<T...>(...))",

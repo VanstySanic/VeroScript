@@ -475,6 +475,76 @@
 			return Best;
 		}
 
+		enum class ECoroutineKeyword : std::uint8_t
+		{
+			None,
+			Await,
+			Yield,
+			BareYield,
+		};
+
+		bool IsCoroutineWord(const std::string_view Word)
+		{
+			return Word == "await" || Word == "yield";
+		}
+
+		std::uint64_t CoroutineKeywordLocation(const std::uint32_t Line, const std::uint32_t Column)
+		{
+			return (static_cast<std::uint64_t>(Line) << 32u) | Column;
+		}
+
+		using FCoroutineKeywordLocations = std::unordered_map<std::uint64_t, ECoroutineKeyword>;
+
+		FCoroutineKeywordLocations CollectCoroutineKeywordLocations(const FProgram& Program, const std::string_view FileLabel)
+		{
+			FCoroutineKeywordLocations Locations;
+			const auto FileKey = PathUtil::IdentityKey(std::string(FileLabel));
+			std::unordered_map<std::string_view, bool> MatchingFiles{{FileLabel, true}};
+			const auto Record = [&](const FSourceLocation& Location, const ECoroutineKeyword Kind)
+			{
+				if (Location.FileLabel.empty()) return;
+				// Each source spelling needs at most one physical identity lookup.
+				const auto [Match, bNewFile] = MatchingFiles.try_emplace(Location.FileLabel, false);
+				if (bNewFile)
+				{
+					Match->second = PathUtil::IdentityKey(std::string(Location.FileLabel)) == FileKey;
+				}
+				if (Match->second)
+				{
+					Locations.emplace(CoroutineKeywordLocation(Location.Line, Location.Column), Kind);
+				}
+			};
+			VisitProgramNodes(Program, [&](const FExpr& Expr)
+			{
+				CheckAnalysisCancellation();
+				if (Expr.Kind != EExprKind::Call) return;
+				const auto& Name = static_cast<const FCallExpr&>(Expr).Callee;
+				if (Name == CoroutineSyntax::Await)
+				{
+					Record(Expr.Location, ECoroutineKeyword::Await);
+				}
+				if (Name == CoroutineSyntax::Yield)
+				{
+					Record(Expr.Location, ECoroutineKeyword::Yield);
+				}
+			}, [&](const FStmt& Statement)
+			{
+				CheckAnalysisCancellation();
+				if (Statement.Kind != EStmtKind::Expr) return;
+				const auto& Expression = static_cast<const FExprStmt&>(Statement).Expression;
+				// Core keeps a lone yield as an identifier until value lookup.
+				if (!Expression || Expression->Kind != EExprKind::Identifier) return;
+				const auto& Identifier = static_cast<const FIdentifierExpr&>(*Expression);
+				if (Identifier.Name == "yield" && !Identifier.bExplicitTemplateArguments &&
+				    Expression->Location.Line == Statement.Location.Line &&
+				    Expression->Location.Column == Statement.Location.Column)
+				{
+					Record(Expression->Location, ECoroutineKeyword::BareYield);
+				}
+			});
+			return Locations;
+		}
+
 		class FCallableQueryScope;
 		thread_local FCallableQueryScope* ActiveCallableQueryScope = nullptr;
 
@@ -519,6 +589,18 @@
 				LiteralTypes.emplace(&Expr, Type);
 				return Type;
 			}
+			ECoroutineKeyword CoroutineKeywordAt(const std::string_view FileLabel, const FTextPosition Position)
+			{
+				std::string Label(FileLabel);
+				auto Found = CoroutineLocations.find(Label);
+				if (Found == CoroutineLocations.end())
+				{
+					auto Locations = CollectCoroutineKeywordLocations(*Program, FileLabel);
+					Found = CoroutineLocations.emplace(std::move(Label), std::move(Locations)).first;
+				}
+				const auto Location = Found->second.find(CoroutineKeywordLocation(Position.Line, Position.Column));
+				return Location == Found->second.end() ? ECoroutineKeyword::None : Location->second;
+			}
 			const std::vector<FCallableScope>& Get()
 			{
 				if (!bReady)
@@ -551,6 +633,7 @@
 			FCallableQueryScope* Previous;
 			std::unordered_map<const FExpr*, std::string> LiteralTypes;
 			std::unordered_map<std::string, std::string> CallableInitializerTypes;
+			std::unordered_map<std::string, FCoroutineKeywordLocations> CoroutineLocations;
 			std::vector<FCallableScope> Callables;
 			FSourceRangeIndex RangeIndex;
 			bool bReady = false;

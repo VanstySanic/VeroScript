@@ -9,7 +9,8 @@
 
 namespace VeroScript::Build::Detail
 {
-	void RunBuiltinStep(const std::string& Provider, const FStepContext& C, const FServices& Services)
+	void RunBuiltinStep(const std::string& Provider, const FStepContext& C, const FServices& Services,
+	    std::optional<FCompileInputSnapshot>& InputSnapshot)
 	{
 		const auto O = Parse(C.OptionsJson, C.Limits);
 		if (Provider == "process")
@@ -162,6 +163,7 @@ namespace VeroScript::Build::Detail
 		Add("message", ENativeType::Void, 1);
 		FCompileOptions Compile;
 		Compile.Natives = &Natives;
+	Compile.bTrackInputSnapshot = true;
 		Compile.CompileProcessing.CheckCancelled = C.CheckCancelled;
 		Compile.AnnotationProcessing.CheckCancelled = C.CheckCancelled;
 		const auto Entry = Absolute(O.at("entry"), PathUtil::FromUtf8(C.ProjectRoot));
@@ -202,13 +204,7 @@ namespace VeroScript::Build::Detail
 		{
 			Fail("script-compile", Compiled.Error.Message, Compiled.Error.Location.FileLabel);
 		}
-		for (const auto& P : Compiled.LoadedModulePaths)
-		{
-			if (PathUtil::FromUtf8(P).is_absolute() && fs::exists(PathUtil::FromUtf8(P)))
-			{
-				C.TrackInput(P);
-			}
-		}
+		InputSnapshot = std::move(Compiled.InputSnapshot);
 		std::ostringstream Output, Errors;
 		std::istringstream Input;
 		VeroScriptVm Vm(Output, Input, Errors);

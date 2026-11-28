@@ -2,14 +2,16 @@
 
 ## 使用服务
 
-`RmlUi::CreateBackend` 将 GUI 树接入 Graphics 渲染器。原生宿主需提供字体与文本布局服务，加载图片且没有自定义解码器时也需 Image。渲染借用设备及恰好一个 surface/texture 目标；显式 layout-only 模式无需渲染目标。成功同步及更新后才能渲染。GUI 服务为 `gui` / `veroscript.gui`，接口版本直接跟随 Gui 发行版本，当前为 `0.1.1`。
+`RmlUi::CreateBackend` 将 GUI 树接入 Graphics 渲染器。原生宿主需提供字体与文本布局服务，加载图片且没有自定义解码器时也需 Image。渲染借用设备及恰好一个 surface/texture 目标；显式 layout-only 模式无需渲染目标。成功同步及更新后才能渲染。GUI 服务 `gui` / `veroscript.gui` 使用所选 Gui 构建的接口版本。
 
 后端提供类型化布局、文本、基础控件、输入及其声明的 Graphics 合成能力。ML/CSS 属于 GUI 前端，不接受任意浏览器 CSS 或原生 RML。在所属线程关闭，并在关闭借用资源前回收延迟退役对象；清理失败保留资源以供重试。实际能力和限制取决于原生提供者，编辑器插件不会自动安装这些提供者。
 
 ## SDK 与集成
 
+桌面 CMake 项目可使用配套安装的 RmlUi 和 Gui SDK。从源码升级时，请用选定的 SDK 重建 RmlUi 及其依赖。
+
 ```cmake
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptRmlUi CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::RmlUi)
 ```
 

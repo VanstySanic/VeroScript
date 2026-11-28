@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -18,7 +19,8 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from veroscript_release import (PACKAGES, PRODUCTS, WEBASSEMBLY_FILES, archive_entries, archive_member_digest, archive_tree, host_target, native_identity,
 							   publish, safe_output, scratch_directory, verify_release, write_manifest)
-from installer_fixtures import installer_apphost
+from installer_fixtures import installer_apphost, installer_payload
+from veroscript_locale_registry import REGISTRY, load_locale_registry
 
 CORE_BUILD_ID = hashlib.sha256(b"ar").hexdigest()
 
@@ -27,6 +29,15 @@ def elf(arch="x64"):
 	data = bytearray(64)
 	data[:6] = b"\x7fELF\x02\x01"
 	struct.pack_into("<H", data, 18, 62 if arch == "x64" else 183)
+	return bytes(data)
+
+
+def pe(machine):
+	data = bytearray(128)
+	data[:2] = b"MZ"
+	struct.pack_into('<I', data, 60, 64)
+	data[64:68] = b"PE\0\0"
+	struct.pack_into('<H', data, 68, machine)
 	return bytes(data)
 
 
@@ -51,22 +62,23 @@ class ReleaseContractTests(unittest.TestCase):
 
 	def test_host_target_accepts_platform_architecture_names(self):
 		for system, machine, expected in (
-			('Windows', 'AMD64', 'win-x64'), ('Windows', 'ARM64', 'win-arm64'),
-			('Windows', 'x86', 'win-x86'), ('Linux', 'x86_64', 'linux-x64'),
+			('Linux', 'x86_64', 'linux-x64'),
 			('Linux', 'aarch64', 'linux-arm64'), ('Darwin', 'arm64', 'macos-arm64'),
 			('Darwin', 'x86_64', 'macos-x64')):
 			with self.subTest(system=system, machine=machine), patch('veroscript_release.platform.system', return_value=system), patch('veroscript_release.platform.machine', return_value=machine):
 				self.assertEqual(host_target(), expected)
 
+	def test_windows_host_target_uses_the_interpreter_architecture(self):
+		for os_arch, machine, expected in (('ARM64', 0xaa64, 'win-arm64'),
+				('ARM64', 0x8664, 'win-x64'), ('AMD64', 0x14c, 'win-x86')):
+			with (self.subTest(os_arch=os_arch, machine=machine),
+					patch('veroscript_release.platform.system', return_value='Windows'),
+					patch('veroscript_release.platform.machine', return_value=os_arch),
+					patch('veroscript_release.binary_prefix', return_value=pe(machine))):
+				self.assertEqual(host_target(), expected)
+
 	def test_windows_runtime_rejects_missing_and_wrong_architecture_dependencies(self):
 		from veroscript_release import verify_windows_runtime, WINDOWS_RUNTIME_DLLS
-		def pe(machine):
-			data = bytearray(128)
-			data[:2] = b'MZ'
-			struct.pack_into('<I', data, 60, 64)
-			data[64:68] = b'PE\0\0'
-			struct.pack_into('<H', data, 68, machine)
-			return bytes(data)
 		for arch, machine in (('x64', 0x8664), ('arm64', 0xAA64), ('x86', 0x14C)):
 			for binary in ('veroscript.exe', 'veroscript-runtime.exe', 'veroscript-launcher.exe',
 						   'VeroScriptBoostModule.dll', 'VeroScriptCurlModule.dll', 'VeroScriptBoostRuntime.dll',
@@ -157,7 +169,7 @@ class ReleaseContractTests(unittest.TestCase):
 		archive_tree(source, archive)
 		installer = root / 'installer/VeroScriptPythonInstaller-1.0.0-win-arm64.exe'
 		installer.parent.mkdir(parents=True)
-		installer.write_bytes(installer_apphost(pe(0xAA64)))
+		installer.write_bytes(installer_apphost(pe(0xAA64), installer_payload('Python', '1.0.0', 'win-arm64')))
 		write_manifest(root, '1.0.0', 'win-arm64', CORE_BUILD_ID)
 		verify_release(root, businesses={'Python'})
 
@@ -200,7 +212,7 @@ class ReleaseContractTests(unittest.TestCase):
 					self.assertNotEqual(result.returncode, 0)
 					self.assertIn(b'Windows SDK native architecture mismatch', result.stderr)
 
-	def make_release(self, root, arch="x64", *, csharp_version='1.0.0'):
+	def make_release(self, root, arch="x64", *, csharp_version='1.0.0', interop_version='1.0.0', installer_versions=None):
 		root.mkdir(parents=True)
 		target = "linux-" + arch
 		build_id = CORE_BUILD_ID
@@ -224,7 +236,8 @@ class ReleaseContractTests(unittest.TestCase):
 								  "lib/cmake/VeroScriptExecutionContract/VeroScriptExecutionContractConfig.cmake": b"config"})
 				if category == "interop":
 					files.update({"lib/libVeroScriptInterop.so": elf(arch), "include/VeroScript/VeroScriptInterop.h": b"header",
-								  "lib/cmake/VeroScriptInterop/VeroScriptInteropConfig.cmake": b"config"})
+								  "lib/cmake/VeroScriptInterop/VeroScriptInteropConfig.cmake": f'set(VeroScriptInterop_VERSION "{interop_version}")\n'.encode(),
+								  "lib/cmake/VeroScriptInterop/VeroScriptInteropConfigVersion.cmake": f'set(PACKAGE_VERSION "{interop_version}")\n'.encode()})
 				if category == "jit":
 					files.update({"libVeroScriptJitAsmJit.so": elf(arch), "licenses/asmjit/LICENSE.md": b"license",
 								  "licenses/asmjit/VERSION.txt": b"version"})
@@ -253,7 +266,7 @@ class ReleaseContractTests(unittest.TestCase):
 								  f'lib/lib{base}.a': b'ar', f'include/{base}/{base}.h': b'header',
 								  f'lib/cmake/{base}/{base}Config.cmake': b'config',
 								  f'lib/cmake/{base}/{base}ConfigVersion.cmake': b'version'})
-					for locale in ('en-US', 'fr-FR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW'):
+					for locale in load_locale_registry():
 						files[f'share/{base}/Resources/Localization/{locale}/{business.lower()}.json'] = b'{"fixture":"message"}'
 					if business == 'Boost':
 						files.update({'licenses/VeroScriptBoost/boost/LICENSE_1_0.txt': b'license',
@@ -308,9 +321,10 @@ class ReleaseContractTests(unittest.TestCase):
 		(web / 'LICENSE').write_bytes((Path(__file__).resolve().parents[4] / 'LICENSE').read_bytes())
 		archive_tree(web, root / "webassembly/VeroScriptWebAssemblySDK-1.0.0-wasm32.zip")
 		for product in PRODUCTS:
-			installer = root / "installer" / f"VeroScript{product}Installer-1.0.0-{target}"
+			installer_version = (installer_versions or {}).get(product, '1.0.0')
+			installer = root / "installer" / f"VeroScript{product}Installer-{installer_version}-{target}"
 			installer.parent.mkdir(exist_ok=True)
-			installer.write_bytes(installer_apphost(elf(arch)))
+			installer.write_bytes(installer_apphost(elf(arch), installer_payload(product, installer_version, target)))
 			installer.chmod(0o755)
 			fixture_archive(installer, installer.with_name(installer.name + ".tar.gz"))
 			installer.unlink()
@@ -550,6 +564,10 @@ class ReleaseContractTests(unittest.TestCase):
 		root = self.make_release(self.repo / '.tmp/candidate')
 		manifest = json.loads((root / 'release-manifest.json').read_text())
 		(self.repo / 'LICENSE').write_bytes((Path(__file__).resolve().parents[4] / 'LICENSE').read_bytes())
+		from veroscript_paths import module_root
+		registry = module_root(self.repo) / REGISTRY
+		registry.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copy2(Path(__file__).resolve().parents[4] / REGISTRY, registry)
 		for item in manifest['artifacts']:
 			if not item['path'].startswith(('runtime/', 'sdk/', 'interop/', 'languages/', 'symbols/', 'webassembly/')):
 				continue
@@ -560,6 +578,31 @@ class ReleaseContractTests(unittest.TestCase):
 		write_manifest(root, '1.0.0', 'linux-x64', CORE_BUILD_ID)
 		with self.assertRaisesRegex(ValueError, 'Stale project license'):
 			verify_release(root, self.repo)
+
+	def test_runtime_and_sdk_require_current_core_catalogs_after_rehash(self):
+		full = self.make_release(self.repo / '.tmp/full')
+		target = 'linux-x64'
+		marker = self.repo / 'Resources/Docs/documentation.json'
+		marker.parent.mkdir(parents=True)
+		marker.write_text('{}', encoding='utf-8')
+		catalog = self.repo / 'VeroScript/Resources/Localization/en-US/shared.json'
+		catalog.parent.mkdir(parents=True)
+		for business, category in (('Runtime', 'runtime'), ('CoreSDK', 'sdk')):
+			with self.subTest(business=business):
+				candidate = self.repo / '.tmp' / business
+				(candidate / category).mkdir(parents=True)
+				(candidate / 'installer').mkdir()
+				archive, = (full / category).glob('*.tar.gz')
+				shutil.copy2(archive, candidate / category / archive.name)
+				installer, = (full / 'installer').glob(f'VeroScript{business}Installer-*.tar.gz')
+				shutil.copy2(installer, candidate / 'installer' / installer.name)
+				if business == 'CoreSDK':
+					shutil.copytree(full / 'symbols', candidate / 'symbols')
+				write_manifest(candidate, '1.0.0', target, CORE_BUILD_ID)
+				catalog.write_bytes(b'{"message":"updated"}')
+				with self.assertRaisesRegex(ValueError, 'stale Core localization'):
+					verify_release(candidate, self.repo, businesses={business})
+				verify_release(candidate, businesses={business})
 
 	def test_tampering_and_unlisted_files_are_rejected(self):
 		root = self.make_release(self.repo / ".tmp/candidate")
@@ -618,6 +661,52 @@ class ReleaseContractTests(unittest.TestCase):
 		write_manifest(root, "1.0.0", "linux-x64", CORE_BUILD_ID)
 		with self.assertRaisesRegex(ValueError, "architecture mismatch|archive mismatch"):
 			verify_release(root)
+
+	def test_desktop_interop_validates_cmake_versions_after_rehash(self):
+		release_version, native_version = '2.3.4', '0.2.1'
+		for target, extension, library, data in (
+				('win-x86', '.zip', 'bin/VeroScriptInterop.dll', pe(0x14c)),
+				('linux-arm64', '.tar.gz', 'lib/libVeroScriptInterop.so', elf('arm64'))):
+			with self.subTest(target=target):
+				package = f'VeroScriptInteropSDK-{release_version}-{target}'
+				source = self.repo / package
+				cmake = source / 'lib/cmake/VeroScriptInterop'
+				cmake.mkdir(parents=True)
+				(source / library).parent.mkdir(exist_ok=True)
+				(source / library).write_bytes(data)
+				header = source / 'include/VeroScript/VeroScriptInterop.h'
+				header.parent.mkdir(parents=True)
+				header.write_bytes(b'header')
+				(source / 'LICENSE').write_bytes(b'license')
+				configs = {cmake / 'VeroScriptInteropConfig.cmake': 'VeroScriptInterop_VERSION',
+					cmake / 'VeroScriptInteropConfigVersion.cmake': 'PACKAGE_VERSION'}
+				for path, variable in configs.items():
+					path.write_text(f'set({variable} "{release_version}")\n', encoding='utf-8')
+				root = self.repo / target
+				archive = root / 'interop' / (package + extension)
+				archive.parent.mkdir(parents=True)
+
+				def audit():
+					fixture_archive(source, archive)
+					write_manifest(root, native_version, target, CORE_BUILD_ID,
+						business_versions={'Interop': release_version}, native_version=native_version)
+					verify_release(root, businesses={'Interop'}, partial_businesses={'Interop'})
+
+				audit()
+				for path, variable in configs.items():
+					with self.subTest(config=path.name):
+						path.write_text(f'set({variable} "{native_version}")\n', encoding='utf-8')
+						with self.assertRaisesRegex(ValueError, 'Interop SDK version mismatch: ' + path.name):
+							audit()
+						path.write_text(f'set({variable} "{release_version}")\n', encoding='utf-8')
+
+				fallback = cmake / 'VeroScriptInteropConfig.cmake'
+				fallback.write_text('set_target_properties(VeroScript::VeroScriptInterop PROPERTIES '
+					'VEROSCRIPT_SDK_TARGET_VERSION "${VeroScriptInterop_VERSION}")\n', encoding='utf-8')
+				with self.assertRaisesRegex(ValueError, 'Missing or ambiguous SDK package version: VeroScriptInterop_VERSION'):
+					audit()
+				fallback.write_text('include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptInteropTargets.cmake")\n', encoding='utf-8')
+				audit()
 
 	def test_tar_symlink_escape_is_rejected(self):
 		archive = self.repo / "link.tar.gz"
@@ -733,6 +822,32 @@ class ReleaseContractTests(unittest.TestCase):
 			output.writestr("../outside", b"bad")
 		with self.assertRaisesRegex(ValueError, "Unsafe"):
 			archive_entries(archive)
+
+	def test_archives_reject_nonportable_extraction_paths(self):
+		cases = (
+			(("root/SDK/header.h", "root/sdk/library.a"), "Colliding archive paths"),
+			(("root/tool", "root/tool/data"), "Colliding archive paths"),
+			(("root/tool/data", "root/tool"), "Colliding archive paths"),
+			(("root/CON.txt",), "Non-portable archive path"),
+			(("root/name.",), "Non-portable archive path"),
+			(("root/./header.h",), "Non-canonical archive path"),
+		)
+		for suffix in (".zip", ".tar.gz"):
+			archive = self.repo / ("paths" + suffix)
+			for names, error in cases:
+				with self.subTest(suffix=suffix, names=names):
+					if suffix == ".zip":
+						with zipfile.ZipFile(archive, "w") as output:
+							for name in names:
+								output.writestr(name, b"entry")
+					else:
+						with tarfile.open(archive, "w:gz") as output:
+							for name in names:
+								entry = tarfile.TarInfo(name)
+								entry.size = 5
+								output.addfile(entry, io.BytesIO(b"entry"))
+					with self.assertRaisesRegex(ValueError, error):
+						archive_entries(archive)
 
 	def test_output_cannot_replace_source_or_collection(self):
 		for name in ("Script/VeroScript", "Script/Release", "dist", "../outside"):

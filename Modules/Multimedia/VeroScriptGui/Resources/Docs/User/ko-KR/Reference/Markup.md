@@ -71,6 +71,14 @@ attribute.vs, std::attribute.get/set 및 Core 현지화/서식 지정은 일반 
 
 기본, 컬렉션, 탐색 컨트롤과 모달 대화 상자를 제공합니다. GUI가 활성화된 CLI는 `gui-check`, `gui-compile`, `gui-preview`를 제공합니다. 명령, 스키마와 형식화된 팩터리는 [프레임워크 가이드](Framework.md)를 참고하세요. [카운터](../../../../Examples/Markup/counter.vswml), [컴포넌트](../../../../Examples/Markup/card.vswml), [공유 스타일](../../../../Examples/Markup/layout.vswcss) 예제는 통합 Resources 문서에 포함됩니다. 기능 SDK 아카이브에 예제 디렉터리가 있다고 가정하지 마세요.
 
+## C++에서 후보를 검증하거나 스타일시트 교체
+
+<a id="native-gui-validation"></a>
+
+`VeroScriptGuiContext.h`에 `ValidateCandidate`와 `ReplaceStyleSheet`가 선언된 GUI SDK를 사용합니다. GUI 소유 스레드가 대기 중일 때 현재 `FContext`에 대해 `ValidateCandidate`를 호출합니다. 후보를 별도 컨텍스트에서 준비하고 그 컨텍스트의 `Update`를 호출해 레이아웃을 확인합니다. 콜백이 실행되는 동안 탑재된 트리와 구독은 읽기 전용입니다. 현재 트리의 속성은 상속된 속성을 포함해 확정된 값만 읽습니다. 확정된 값이 없으면 `gui.binding_uninitialized`가 반환됩니다. 거짓을 반환하면 후보가 거부됩니다. 검증이 끝나고 성공한 뒤 호스트가 새 컨텍스트로 전환합니다.
+
+스타일만 갱신하려면 원래 소스 식별자를 사용해 `FStyleSheet::Compile` 또는 `CompileTyped`로 교체할 시트를 컴파일합니다. 시트가 연결된 선언 범위를 `FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)`에 전달합니다. 마크업 범위는 루트에서 `GetDeclarationScope()`로 얻습니다. 범위와 식별자는 연결된 시트 하나를 가리켜야 합니다. 교체한 캐스케이드를 먼저 검증하므로 거부하면 기존 시트가 유지됩니다. 성공 후 렌더링 전에 `Update`를 호출합니다. 기존 위젯을 재사용하며 일반 레이아웃과 포커스 규칙이 적용됩니다.
+
 ## 텍스트, 글꼴, 이미지 및 그리기
 
 Text는 UTF-8 문자열이며 attribute 바인딩을 지원합니다. RML로 해석하지 않고 ML 본문이나 혼합 인라인 태그는 지원하지 않습니다. 글꼴·텍스트 스타일·방향·언어는 부모를 상속합니다. Direction은 문단 기본 방향 auto/ltr/rtl이며 auto는 첫 강한 방향 문자를 사용하고 없으면 LTR입니다. Language는 성형 언어만 정합니다. RmlUi는 혼합 방향을 배치하며 UTF-8 값과 선택 인덱스는 논리 순서를 유지합니다. ML의 `Direction="auto" Language="ar"`와 CSS의 `direction: auto; language: ar;`는 같은 속성이며 left/right는 물리 방향입니다.

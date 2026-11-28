@@ -8,6 +8,12 @@ ABI は fixed-width scalar、string、enum、host object、array、map、ordered
 
 map/set のキー型宣言は、空のコンテナや multimap/multiset でも検証されます。未対応の組み込み型（`bool`、`float`、`double`、8 ビット符号なし整数、16 ビット整数、コンテナ、関数、参照）は `INVALID_ARGUMENT` を返し、以前の値を置き換えません。プリミティブキーは `char`、`int`、`unsigned int`、`int64`、`uint64`、`string`、`wstring` とその別名です。名前付き enum/host 型（具体化した host 型を含む）は利用するセッションで解決されます。
 
+スクリプトクラスのキーはオブジェクトの同一性で比較します。キー型にはそのオブジェクトの
+スクリプト基底クラスも指定できます。インターフェース型のキーにオブジェクトを渡すと
+`TYPE_MISMATCH` を返し、代入先の値を保持します。C で作成した空のオブジェクトキー
+コンテナは、キー型をスクリプトクラスに解決できるセッションで初めて使うと、そのセッションに
+結び付きます。ワーカースレッドからこのコンテナを所有 C 値としてエクスポートすることはできません。
+
 channel capacity は first use 前に configure します。send、receive、try、timed、count、capacity、closed、close は別 status behavior です。closing は blocked operation を wake し、API が提供する場合 error text は owned UTF-8 buffer で返ります。
 
 ## コールバックコンテキスト

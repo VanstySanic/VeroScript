@@ -27,6 +27,9 @@ namespace VeroScript
 		CallFunction,
 		InvokeCallable,
 		ApplyClassDefaults,
+		CoroutineStart,
+		CoroutineResume,
+		CoroutineCancel,
 	};
 
 	/** Borrowed owner-thread view; copy needed source/binding data before returning. */

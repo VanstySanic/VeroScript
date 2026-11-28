@@ -56,10 +56,4 @@ if(DEFINED VEROSCRIPT_PYTHON_INSTALL_DIR)
 		DESTINATION "${_VeroScriptPythonFrontend_site_dir}/veroscript_python_frontend"
 		COMPONENT VeroScriptPython)
 endif()
-vs_localization_roots(_VeroScriptPythonTools_localization_roots "${CMAKE_SOURCE_DIR}" python-tools)
-foreach(_VeroScriptPythonTools_localization_root IN LISTS _VeroScriptPythonTools_localization_roots)
-	install(DIRECTORY "${_VeroScriptPythonTools_localization_root}/"
-		DESTINATION share/veroscript/python-tools/localization
-		COMPONENT VeroScriptPythonTools
-		FILES_MATCHING PATTERN "*.json")
-endforeach()
+vs_install_localization("${CMAKE_SOURCE_DIR}" python-tools share/veroscript/python-tools/localization VeroScriptPythonTools)

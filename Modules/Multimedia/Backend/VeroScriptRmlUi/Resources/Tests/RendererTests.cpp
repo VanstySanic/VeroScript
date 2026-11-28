@@ -4,7 +4,11 @@
 #include "VeroScriptGuiContext.h"
 #include "VeroScriptGuiTestResources.h"
 #include "VeroScriptRmlUiRenderer.h"
+#include <RmlUi/Core.h>
 #include <RmlUi/Core/Matrix4.h>
+#include <RmlUi/Core/EventListener.h>
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -175,7 +179,7 @@ namespace
 		{
 			if (bAllowSurface)
 			{
-				Presented = false;
+				Presented = bPresentSurface;
 				return true;
 			}
 			Error = "unexpected surface";
@@ -237,7 +241,7 @@ namespace
 		}
 		bool bSubmission = false, bFailBegin = false, bFailEnd = false, bFailRender = false, bThrowRender = false;
 		bool bThrowCancel = false, bThrowEnd = false;
-		bool bAllowSurface = false;
+		bool bAllowSurface = false, bPresentSurface = false;
 		int Begins = 0, Ends = 0, Cancels = 0;
 		std::vector<Graphics::FVertex2D> Vertices;
 		std::vector<Graphics::FDraw2D> Draws;
@@ -877,6 +881,280 @@ namespace
 		Require(Context->Close(Error), Error);
 	}
 
+	void CheckFrameReuseAndCaret()
+	{
+		std::string Error;
+		auto Device = std::make_shared<FDevice>();
+		RmlUi::FOptions Options;
+		Options.Device = Device;
+		Options.Texture = Device->CreateTexture({100, 100}, Error);
+		auto Context = Gui::FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(Options), Error),
+		    {100, 100, 1}, Error);
+		auto Root = Gui::FWidget::Create();
+		auto Editor = Gui::FWidget::Create();
+		Gui::FControlOptions Control;
+		Control.Kind = Gui::EControlKind::TextBox;
+		Require(Context && Editor->SetControlOptions(Control, Error) &&
+		        Editor->Set(Gui::EProperty::Focusable, true, Error) &&
+		        Editor->Set(Gui::EProperty::Height, Gui::FLength{Gui::ELengthUnit::Pixel, 30}, Error) &&
+		        Root->Set(Gui::EProperty::Width, Gui::FLength{Gui::ELengthUnit::Pixel, 100}, Error) &&
+		        Root->Set(Gui::EProperty::Height, Gui::FLength{Gui::ELengthUnit::Pixel, 100}, Error) &&
+		        Root->Set(Gui::EProperty::Background, Graphics::FColor{0.2f, 0.3f, 0.4f, 1}, Error) &&
+		        Root->AddChild(Editor, Error) && Context->SetRoot(Root, Error),
+		    Error);
+		bool Presented = false;
+		const auto Draw = [&](double Time)
+		{
+			Require(Context->Update(Time, Error) && Context->Render(Presented, Error), Error);
+			return Device->Recording->Draws.size();
+		};
+		const auto BaseDraws = Draw(0);
+		Require(Context->NeedsUpdate() && Context->NeedsFrame(), "idle reuse was enabled without the host");
+		Require(Context->SetIdleFrameReuseEnabled(true, Error) && Context->NeedsUpdate(), Error);
+		Require(Context->Update(1, Error) && Context->NeedsFrame(), "an unrendered update was marked reusable: " + Error);
+		Require(Context->Render(Presented, Error) && !Context->NeedsUpdate() && !Context->NeedsFrame(),
+		    "static textured frame could not be reused: " + Error);
+		const auto Submits = Device->Recording->Submits;
+		for (int Index = 0; Index < 20; ++Index)
+		{
+			if (Context->NeedsUpdate())
+			{
+				Require(Context->Update(1, Error), Error);
+			}
+			if (Context->NeedsFrame())
+			{
+				Require(Context->Render(Presented, Error), Error);
+			}
+		}
+		Require(Device->Recording->Submits == Submits, "idle host submitted another frame");
+
+		std::atomic<bool> bPosted{false};
+		bool bCompleted = false;
+		std::thread Producer([&]
+		{
+			std::string Failure;
+			bPosted = Context->Post([&](std::string& Error)
+			{
+				bCompleted = true;
+				return Root->Set(Gui::EProperty::Background, Graphics::FColor{0.3f, 0.3f, 0.4f, 1}, Error);
+			}, Failure);
+		});
+		Producer.join();
+		Require(bPosted && !bCompleted && Context->NeedsUpdate(), "worker completion did not wake the owner");
+		Draw(2);
+		Require(bCompleted && !Context->NeedsFrame(), "worker completion did not return to idle");
+
+		Require(Context->SetFocus(Editor, Error) && Context->NeedsUpdate(), "focus did not wake the host: " + Error);
+		const auto* RmlContext = Rml::GetContext(0);
+		constexpr double Period = 0.7f;
+		constexpr double FirstUpdate = 16;
+		const auto CursorDraws = Draw(FirstUpdate);
+		Require(RmlContext && CursorDraws > BaseDraws && Context->NeedsUpdate() &&
+		        std::abs(RmlContext->GetNextUpdateDelay() - Period) < 1e-6,
+		    "caret phase started before the first real update");
+		Require(Draw(FirstUpdate + Period) == BaseDraws && Draw(FirstUpdate + Period) == BaseDraws,
+		    "caret did not switch off at the first boundary or changed on a repeated update");
+		Require(Draw(FirstUpdate + 2 * Period) == CursorDraws, "caret did not switch on at the full cycle");
+		const double Far = FirstUpdate + std::ldexp(2 * Period, 28);
+		Require(Draw(Far + 1.5 * Period) == BaseDraws && Draw(Far + 2.5 * Period) == CursorDraws,
+		    "long time step lost caret phase");
+
+		Require(Editor->SetTextSelection(0, 0, Error), Error);
+		Require(Context->SetFocus(nullptr, Error) && Context->NeedsFrame(), Error);
+		Require(Draw(Far + 3) == BaseDraws && !Context->NeedsUpdate() && !Context->NeedsFrame(),
+		    "blur retained the caret or its timer");
+		Require(Context->SetFocus(Editor, Error) && Draw(Far + 12) == CursorDraws,
+		    "refocus inherited the previous first-cycle phase");
+		Require(Context->SetFocus(nullptr, Error), Error);
+		Draw(Far + 13);
+
+		Gui::FAnimationOptions Animation;
+		Animation.Delay = 1;
+		Animation.Duration = 0.25;
+		Animation.MaxStep = 2;
+		const std::pair<Gui::EProperty, Gui::FPropertyValue> Tracks[] = {
+		    {Gui::EProperty::Width, Gui::FLength{Gui::ELengthUnit::Pixel, 96}},
+		    {Gui::EProperty::Height, Gui::FLength{Gui::ELengthUnit::Pixel, 96}},
+		    {Gui::EProperty::Padding, Gui::FInsets{1, 2, 3, 4}},
+		    {Gui::EProperty::Gap, 1.0},
+		    {Gui::EProperty::Opacity, 1.0},
+		    {Gui::EProperty::Background, Graphics::FColor{0.4f, 0.3f, 0.2f, 1}},
+		};
+		double Time = Far + 14;
+		for (const auto& Track : Tracks)
+		{
+			for (const bool bHoldEnd : {false, true})
+			{
+				Animation.bHoldEnd = bHoldEnd;
+				Require(Root->Animate(Track.first, Track.second, Animation, Error) && Context->NeedsUpdate(), Error);
+				Draw(Time);
+				Require(Context->NeedsUpdate(), "delayed animation let the host sleep");
+				Draw(Time + 1.125);
+				Require(Context->NeedsUpdate(), "playing animation let the host sleep");
+				Draw(Time + 1.5);
+				Require(!Context->NeedsFrame(), "completed animation kept waking the host");
+				Time += 2;
+			}
+		}
+
+		int GetterCalls = 0;
+		Require(Root->Bind(Gui::EProperty::Gap, [&](auto &Value, auto &)
+		{
+			++GetterCalls;
+			Value = 1.0;
+			return true;
+		}, Error), Error);
+		Draw(Time++);
+		const int Before = GetterCalls;
+		Require(Context->NeedsUpdate() && GetterCalls == Before, "query evaluated an ordinary getter");
+		Draw(Time++);
+		Require(GetterCalls == Before + 1 && Context->NeedsUpdate(), "normal getter polling changed");
+		Require(Root->Clear(Gui::EProperty::Gap, Error), Error);
+		Draw(Time++);
+		Require(!Context->NeedsFrame(), "removed getter kept the host busy");
+
+		Platform::FEvent Input;
+		Input.Type = Platform::EEventType::Shown;
+		Input.WindowId = 1;
+		bool Handled = false;
+		Require(Context->ProcessEvent(Input, Handled, Error), Error);
+		Require(Context->NeedsUpdate(), "window exposure did not wake the GUI");
+		Draw(Time++);
+		int PaintCalls = 0;
+		Require(Root->SetPaintCallback([&](auto&, auto&) { ++PaintCalls; return true; }, Error), Error);
+		Draw(Time++);
+		Require(Context->NeedsUpdate() && PaintCalls == 1, "custom painting did not keep the frame active");
+		Draw(Time++);
+		Require(PaintCalls == 2 && Root->SetPaintCallback({}, Error), Error);
+		Draw(Time++);
+		Require(!Context->NeedsFrame(), "removing custom drawing did not return the frame to idle");
+
+		Device->Recording->bFailRender = true;
+		Require(!Context->Render(Presented, Error) && Context->NeedsFrame(), "failed render was marked reusable");
+		Device->Recording->bFailRender = false;
+		Require(Context->Render(Presented, Error) && !Context->NeedsFrame(), Error);
+		Require(!Context->Update(Far, Error) && Context->NeedsUpdate(), "failed update was marked reusable");
+		Draw(Time++);
+		Require(Context->SetResourceReader({}, Error) && Context->NeedsUpdate(), "resource replacement did not wake");
+		Draw(Time);
+		Context->RequestFrame();
+		Require(Context->NeedsUpdate() && Context->Close(Error) && !Context->NeedsFrame(), Error);
+	}
+
+	void CheckSurfaceIdleCompletion()
+	{
+		std::string Error;
+		auto Device = std::make_shared<FDevice>();
+		Device->Recording->bAllowSurface = true;
+		RmlUi::FOptions Options;
+		Options.Device = Device;
+		Options.Surface = std::make_shared<FSurface>();
+		auto Context = Gui::FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(Options), Error),
+		    {100, 100, 1}, Error);
+		Require(Context && Context->SetRoot(Gui::FWidget::Create(), Error) &&
+		        Context->SetIdleFrameReuseEnabled(true, Error) && Context->Update(0, Error), Error);
+		bool Presented = true;
+		Require(Context->Render(Presented, Error) && !Presented && Context->NeedsFrame(),
+		    "an unpresented surface was marked reusable: " + Error);
+		Device->Recording->bPresentSurface = true;
+		Require(Context->Update(1, Error) && Context->Render(Presented, Error) && Presented &&
+		        !Context->NeedsFrame() && Context->Close(Error), Error);
+	}
+
+	class FClickListener final : public Rml::EventListener
+	{
+	public:
+		void ProcessEvent(Rml::Event& Event) override
+		{
+			if (Event.GetId() == Rml::EventId::Click)
+			{
+				++Clicks;
+			}
+			if (Event.GetId() == Rml::EventId::Dblclick)
+			{
+				++DoubleClicks;
+			}
+		}
+		int Clicks = 0, DoubleClicks = 0;
+	};
+
+	void CheckTimestampedClicks()
+	{
+		std::string Error;
+		FClickListener Listener;
+		auto Backend = RmlUi::CreateBackend(GuiTestResourceOptions(), Error);
+		std::vector<Gui::FBackendNode> Nodes(3);
+		Nodes[0].Id = 1;
+		Nodes[0].Properties.Layout = Gui::ELayout::Vertical;
+		Nodes[0].Properties.Height = {Gui::ELengthUnit::Pixel, 100};
+		for (std::size_t I = 1; I < Nodes.size(); ++I)
+		{
+			Nodes[I].Id = I + 1;
+			Nodes[I].Parent = 1;
+			Nodes[I].Control.Kind = Gui::EControlKind::TextBox;
+			Nodes[I].Control.Text = "alpha beta";
+			Nodes[I].Properties.Height = {Gui::ELengthUnit::Pixel, 30};
+		}
+		std::vector<Gui::FLayoutBox> Layout;
+		Require(Backend && Backend->Synchronize({100, 100, 1}, Nodes, Error) && Backend->Update(0, Layout, Error) &&
+		        Backend->FocusTextControl(2, {}, Error), Error);
+		auto* Context = Rml::GetContext(0);
+		Require(Context && Context->GetFocusElement(), "missing RmlUi editor");
+		auto OtherBackend = RmlUi::CreateBackend(GuiTestResourceOptions(), Error);
+		Require(OtherBackend && OtherBackend->Synchronize({100, 100, 1}, {}, Error), Error);
+		std::vector<Gui::FLayoutBox> OtherLayout;
+		Context->GetRootElement()->AddEventListener(Rml::EventId::Click, &Listener, true);
+		Context->GetRootElement()->AddEventListener(Rml::EventId::Dblclick, &Listener, true);
+		const auto Click = [&](std::uint64_t Time, double Frame, int X, std::uint64_t Id, bool bDouble,
+		                       std::optional<double> OtherFrame = {})
+		{
+			Require(Backend->Update(Frame, Layout, Error) && Backend->FocusTextControl(Id, {}, Error), Error);
+			if (OtherFrame)
+			{
+				Require(OtherBackend->Update(*OtherFrame, OtherLayout, Error), Error);
+			}
+			const auto& Area = Layout.at(Id - 1).Border;
+			Platform::FEvent Input;
+			Input.Type = Platform::EEventType::PointerDown;
+			Input.WindowId = 1;
+			Input.Button = 1;
+			Input.X = Area.X + X;
+			Input.Y = Area.Y + 12;
+			Input.TimestampNanoseconds = Time;
+			Gui::FTextEditResult Result;
+			const auto Before = Listener.DoubleClicks;
+			const auto Clicks = Listener.Clicks;
+			Require(Backend->EditText(Id, Input, Result, Error), Error);
+			Input.Type = Platform::EEventType::PointerUp;
+			Require(Backend->EditText(Id, Input, Result, Error), Error);
+			Require(Listener.Clicks == Clicks + 1 && Listener.DoubleClicks == Before + int(bDouble),
+			    "bad click classification at " + std::to_string(Time) + "ns (" + std::to_string(Frame) + "s), click " +
+			        std::to_string(Listener.Clicks) + ", double " + std::to_string(Listener.DoubleClicks));
+		};
+		Click(1'000'000'000, 0.0, 12, 2, false);
+		Click(1'300'000'000, 2.0, 12, 2, true);  // event-close despite distant frames
+		Click(2'000'000'000, 2.0, 12, 2, false);
+		Click(2'500'000'000, 2.0, 12, 2, false); // exactly 500 ms apart
+		Click(2'400'000'000, 2.0, 12, 2, false); // backwards, still a click
+		Click(2'600'000'000, 2.0, 12, 2, false); // no pairing with the late event
+		Click(2'700'000'000, 2.0, 15, 2, false); // exactly three pixels
+		Click(2'800'000'000, 2.0, 17, 2, true);
+		Click(3'000'000'000, 2.0, 17, 2, false);
+		Click(3'100'000'000, 2.0, 17, 3, false); // another editor
+		Click(0, 2.0, 17, 3, false);             // new clock mode
+		Click(0, 2.25, 17, 3, true);             // legacy update clock
+		Click(0, 2.25, 17, 3, false);
+		Click(3'200'000'000, 2.25, 17, 3, false); // clock switch in the other direction
+		Click(3'300'000'000, 2.25, 17, 3, true);
+		Click(0, 3.00, 17, 3, false, 1000.0);
+		Click(0, 3.25, 17, 3, true, 1002.0);  // another backend's distant update must not suppress the pair
+		Click(0, 4.00, 17, 3, false, 1002.0);
+		Click(0, 4.75, 17, 3, false, 1002.0); // another backend's unchanged time must not make the pair
+		Context->GetRootElement()->RemoveEventListener(Rml::EventId::Dblclick, &Listener, true);
+		Context->GetRootElement()->RemoveEventListener(Rml::EventId::Click, &Listener, true);
+		Require(OtherBackend->Close(Error) && Backend->Close(Error), Error);
+	}
+
 	void CheckCancelledDraws()
 	{
 		for (bool bCancelFrame : {true, false})
@@ -1057,6 +1335,9 @@ int main()
 		CheckCancelledDraws();
 		CheckFailedTextureUpload();
 		CheckFrameFailures();
+		CheckFrameReuseAndCaret();
+		CheckSurfaceIdleCompletion();
+		CheckTimestampedClicks();
 		CheckEffectRebuildSnapshot();
 		CheckContainedPaintClip();
 		CheckPaintBatching();

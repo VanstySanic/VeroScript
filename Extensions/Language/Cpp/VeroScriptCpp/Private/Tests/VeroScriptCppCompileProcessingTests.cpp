@@ -10,6 +10,7 @@
 #include "VeroScriptPackage.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptSession.h"
+#include "VeroScriptCompile.h"
 
 #include <array>
 #include <algorithm>
@@ -228,6 +229,18 @@ namespace
 			return N.Name == "Generated" && N.Origin.ProcessorId == "cpp.general";
 		}),
 		    "Session CompileFile preserves generated source metadata");
+		auto InspectOptions = VeroScript::Test::MakeCompileOptions();
+		InspectOptions.CompileProcessing = Config.CompileProcessing;
+		InspectOptions.StdlibSearchPaths = Config.StdlibSearchPaths;
+		const auto Inspection = VeroScriptCompile::InspectSource(Source, Label, InspectOptions,
+		    EDeclarationInspectionMode::FullCompile);
+		Require(Inspection.bSuccess && Inspection.CompiledModule &&
+			std::any_of(Inspection.GetDeclarations().begin(), Inspection.GetDeclarations().end(),
+				[](const auto& Decl)
+				{
+					return Decl.Name == "Generated" && Decl.bGenerated;
+				}),
+			"inspection includes declarations produced by compile extensions: " + Inspection.Error.Message);
 		Session.SetHotReloadEnabled(true);
 		Require(Session.Run(ERunMode::Eval).bSuccess && Session.SetGlobal("kept", std::int32_t{10}).bSuccess, "initialize Session globals");
 		Dependency = 50;

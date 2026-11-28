@@ -10,6 +10,7 @@
   "lsp.rename.missing_document_position": "missing textDocument/position",
   "lsp.rename.no_identifier_under_caret": "no renameable identifier under caret",
   "lsp.rename.symbol_cannot_be_renamed": "symbol cannot be renamed",
+  "lsp.rename.unsupported_line_endings": "Renaming does not support standalone CR line endings. Convert the affected documents to LF or CRLF and try again.",
   "lsp.request_cancelled": "request cancelled",
   "lsp.request_timed_out": "request timed out",
   "lsp.semantic_queue_full": "Semantic analysis queue is full",

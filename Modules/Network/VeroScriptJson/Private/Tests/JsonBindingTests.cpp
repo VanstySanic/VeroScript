@@ -18,7 +18,6 @@
 #include <vector>
 
 using namespace VeroScript;
-static EExecutionBackend TestBackend = EExecutionBackend::Vm;
 static std::shared_ptr<const IJitBackendFactory> TestFactory;
 
 static bool Run(FNativeExtensionQuery Query, const std::string& Dynamic, std::string_view Source = {},
@@ -323,27 +322,35 @@ json::schema table_schema=json::compile_schema(json::converter<ImportedBase>::sc
 		std::cerr << "Expected compile rejection: " << ExpectedCompileError << '\n';
 		return false;
 	}
-	std::ostringstream Output;
-	VeroScriptVm Vm(Output);
-	VeroScript::Test::Configure(Vm);
-	Vm.SetExecutionBackend(TestBackend);
-	if ((TestFactory && !Vm.SetJitBackendFactory(TestFactory, Error)) || !Vm.SetModuleEnvironment(Environment, Error))
+	// The compiler and extension registration are independent of the execution backend.
+	// Run the same immutable module in a fresh VM for each requested mode.
+	for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
 	{
-		std::cerr << Error << '\n';
-		return false;
-	}
-	const bool Executed = Vm.Execute(*Code.Module, ERunMode::Script, {});
-	if (bExpectFailure)
-	{
-		return !Executed && !Vm.GetError().Message.empty() &&
-			   (ExpectedRuntimeId.empty() ||
-				   (Vm.GetError().MessageId == ExpectedRuntimeId && Vm.GetError().MessageArgs.size() == 2));
-	}
-	if (!Executed || Vm.GetProcessExitCode() != 0)
-	{
-		std::cerr << Vm.GetError().Location.Line << ':' << Vm.GetError().Location.Column << ' ' << Vm.GetError().Message
-				  << ' ' << Error << " exit=" << Vm.GetProcessExitCode() << '\n';
-		return false;
+		if (Backend != EExecutionBackend::Vm && !TestFactory)
+		{
+			break;
+		}
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		Vm.SetExecutionBackend(Backend);
+		if ((TestFactory && !Vm.SetJitBackendFactory(TestFactory, Error)) || !Vm.SetModuleEnvironment(Environment, Error))
+		{
+			std::cerr << Error << '\n';
+			return false;
+		}
+		const bool Executed = Vm.Execute(*Code.Module, ERunMode::Script, {});
+		const bool Passed = bExpectFailure
+			? !Executed && !Vm.GetError().Message.empty() &&
+			    (ExpectedRuntimeId.empty() ||
+			        (Vm.GetError().MessageId == ExpectedRuntimeId && Vm.GetError().MessageArgs.size() == 2))
+			: Executed && Vm.GetProcessExitCode() == 0;
+		if (!Passed)
+		{
+			std::cerr << Vm.GetError().Location.Line << ':' << Vm.GetError().Location.Column << ' ' << Vm.GetError().Message
+					  << ' ' << Error << " exit=" << Vm.GetProcessExitCode() << " backend=" << static_cast<int>(Backend) << '\n';
+			return false;
+		}
 	}
 	return true;
 }
@@ -649,15 +656,6 @@ static int RunTests(int Argc, char** Argv)
 			return 1;
 		}
 		Argc -= 2;
-		for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
-		{
-			TestBackend = Backend;
-			if (RunSuite(Argc, Argv))
-			{
-				return 1;
-			}
-		}
-		return 0;
 	}
 	return RunSuite(Argc, Argv);
 }

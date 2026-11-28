@@ -166,6 +166,9 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 
 	companion object {
 		val inputExtensions = setOf("vs", "vswml", "vsapp")
+		// Match the native application package name grammar and its 255-byte limit.
+		private val packageName = Regex("[A-Za-z][A-Za-z0-9._-]{0,254}")
+
 		fun persist(path: Path, root: Path): String {
 			val absolute = path.toAbsolutePath().normalize()
 			val base = root.toAbsolutePath().normalize()
@@ -187,9 +190,9 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 			}) { message("error.assets") }
 			val assets = assetsJson.asJsonArray.map { SemanticOptions.absolute(it.asString, cwd, root) }
 			val name = options.applicationName.orEmpty()
-			require('\u0000' !in name) { message("error.name") }
 			require(task == "compile" || output == null && name.isBlank() && assets.isEmpty()) { message("error.compileOptions") }
 			if (task == "compile") {
+				require(name.isBlank() || packageName.matches(name)) { message("error.name") }
 				require(output != null && output.fileName.toString().endsWith(".vsapp") && !Files.isDirectory(output)) { message("error.output") }
 				require(output != entry && (!Files.exists(output) || !Files.isSameFile(output, entry))) { message("error.overwrite") }
 				require(assets.all { Files.isRegularFile(it) }) { message("error.assetMissing") }

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-// io.vs - VeroScript 0.1.1 standard file I/O
+// io.vs - VeroScript standard file I/O
 
 /** Only normal EOF produces an empty optional; an empty line is a present value. */
 export optional<string> __std_try_read_line()

@@ -17,6 +17,9 @@ target_link_libraries(VeroScriptCppBindGenLib PUBLIC VeroScriptCppFrontend VeroS
 add_executable(VeroScriptCppBindGen
 	Private/VeroScriptCppBindGenMain.cpp)
 target_link_libraries(VeroScriptCppBindGen PRIVATE VeroScriptCppBindGenLib)
+if(MINGW)
+	target_link_options(VeroScriptCppBindGen PRIVATE -municode)
+endif()
 target_compile_features(VeroScriptCppBindGen PRIVATE cxx_std_17)
 vs_apply_cxx_defaults(VeroScriptCppBindGen)
 vs_set_solution_folder(VeroScriptCppBindGen "CLI/CppTools")
@@ -30,8 +33,9 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScriptCppBindGenTests "Tests/CppTools")
 	add_test(NAME VeroScriptCppBindGenTests COMMAND VeroScriptCppBindGenTests)
 	add_test(NAME VeroScriptCppBindGenCliVersion COMMAND VeroScriptCppBindGen --version)
+	string(REPLACE "." "[.]" _VeroScriptCppBindGen_version_regex "${PROJECT_VERSION}")
 	set_tests_properties(VeroScriptCppBindGenCliVersion PROPERTIES
-		PASS_REGULAR_EXPRESSION "VeroScriptCppBindGen 0\\.1\\.1")
+		PASS_REGULAR_EXPRESSION "^VeroScriptCppBindGen ${_VeroScriptCppBindGen_version_regex}[\r\n]*$")
 endif()
 
 install(TARGETS VeroScriptCppBindGenLib VeroScriptCppBindGen

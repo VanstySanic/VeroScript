@@ -574,8 +574,19 @@ namespace VeroScript
 				}
 				return CopyVisible(It->second);
 			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
+			{
+				const auto* Found = VmDetail::FindScriptMapValue(**MapHandle, *Key);
+				if (!Found)
+				{
+					ReportError("map key not found");
+					return false;
+				}
+				return CopyVisible(*Found);
+			}
 			if (const auto* Key = std::get_if<FHostObjectHandle>(&Index);
-			    Key && *Key && ValueMatchesElementType(Index, (*MapHandle)->KeyTypeName, {}))
+			    Key && HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 			{
 				const auto It = (*MapHandle)->HostEntries.find(*Key);
 				if (It == (*MapHandle)->HostEntries.end())
@@ -703,8 +714,19 @@ namespace VeroScript
 				}
 				return CopyVisible(It->second);
 			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
+			{
+				const auto* Found = VmDetail::FindScriptMapValue(**OrderedMapHandle, *Key);
+				if (!Found)
+				{
+					ReportError("ordered_map key not found");
+					return false;
+				}
+				return CopyVisible(*Found);
+			}
 			if (const auto* Key = std::get_if<FHostObjectHandle>(&Index);
-			    Key && *Key && ValueMatchesElementType(Index, (*OrderedMapHandle)->KeyTypeName, {}))
+			    Key && HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 			{
 				const auto It = (*OrderedMapHandle)->HostEntries.find(*Key);
 				if (It == (*OrderedMapHandle)->HostEntries.end())
@@ -1448,8 +1470,15 @@ namespace VeroScript
 				OutContainer = std::move(Container);
 				return true;
 			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && ScriptKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
+			{
+				if (!VmDetail::AssignMapEntry((*MapHandle)->ObjectEntries.emplace(), *Key, AssignEntryValue)) return false;
+				OutContainer = std::move(Container);
+				return true;
+			}
 			if (const auto* Key = std::get_if<FHostObjectHandle>(&Index);
-			    Key && *Key && ValueMatchesElementType(Index, (*MapHandle)->KeyTypeName, {}))
+			    Key && HostKeyMatchesType(*Key, (*MapHandle)->KeyTypeName))
 			{
 				StampHostValueCallbacks(*Key);
 				const auto Existing = (*MapHandle)->HostEntries.find(*Key);
@@ -1590,8 +1619,15 @@ namespace VeroScript
 				OutContainer = std::move(Container);
 				return true;
 			}
+			if (const auto* Key = std::get_if<FObjectHandle>(&Index);
+			    Key && ScriptKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
+			{
+				if (!VmDetail::AssignMapEntry((*OrderedMapHandle)->ObjectEntries.emplace(), *Key, AssignEntryValue, &(*OrderedMapHandle)->ObjectKeyOrder)) return false;
+				OutContainer = std::move(Container);
+				return true;
+			}
 			if (const auto* Key = std::get_if<FHostObjectHandle>(&Index);
-			    Key && *Key && ValueMatchesElementType(Index, (*OrderedMapHandle)->KeyTypeName, {}))
+			    Key && HostKeyMatchesType(*Key, (*OrderedMapHandle)->KeyTypeName))
 			{
 				StampHostValueCallbacks(*Key);
 				const auto Existing = (*OrderedMapHandle)->HostEntries.find(*Key);

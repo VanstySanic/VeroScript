@@ -1,5 +1,7 @@
 # VeroScript icon assets
 
+<!-- locale-navigation -->
+
 > **Documentation:** [English](../../Docs/User/en-US/index.md) · [Français](../../Docs/User/fr-FR/index.md) · [日本語](../../Docs/User/ja-JP/index.md) · [한국어](../../Docs/User/ko-KR/index.md) · [简体中文](../../Docs/User/zh-CN/index.md) · [繁體中文](../../Docs/User/zh-TW/index.md)
 
 The default VeroScript application icon uses one symmetric `V`

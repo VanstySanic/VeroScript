@@ -23,6 +23,8 @@ from veroscript_docs import (anchors, archive_docs, build_docs, catalog, check_l
 							 select_user_source, user_projection, sync_standards_reference, check_documentation_dates,
 							 documentation_entrypoints, check_localized_prose, validate_collection_metadata, module_entrypoints,
 							 load_settings)
+from veroscript_doc_navigation import sync_navigation
+from veroscript_locale_registry import REGISTRY, load_locale_registry
 from veroscript_paths import module_root, source_route
 from veroscript_release import copy_tree, portable_asset_bytes, sdk_asset_tree, release_asset_files
 from veroscript_paths import module_root as source_module_root
@@ -35,10 +37,13 @@ class DocumentationTests(unittest.TestCase):
 		self.repo = Path(self.temporary.name).resolve()
 		self.root = self.repo / 'Script/Core/Resources/Docs'
 		self.locales = ['en-US', 'zh-CN']
-		settings = {'schemaVersion': 1, 'locales': self.locales,
+		settings = {'schemaVersion': 1,
 					'modules': ['Script/Core/Resources/Docs/manifest.json'],
 					'resources': [{'source': 'Script/Resources/Assets', 'output': '_resources/assets'}]}
 		self.write('Script/Resources/Docs/documentation.json', json.dumps(settings))
+		registry = load_locale_registry()
+		self.write(f'Script/{REGISTRY}', json.dumps({'schemaVersion': 1,
+			'locales': [registry[tag] for tag in self.locales]}))
 		self.write('Script/Core/Resources/Docs/manifest.json', json.dumps(
 			{'schemaVersion': 1, 'module': 'Core', 'developer': True,
 			 'user': [{'source': 'User/{locale}', 'output': '{locale}'}]}))
@@ -179,6 +184,106 @@ class DocumentationTests(unittest.TestCase):
 			shutil.rmtree(destination)
 		return publish_docs(self.repo, destination)
 
+	def test_registered_locale_updates_source_navigation_and_offline_views(self):
+		checkout = self.repo / 'User/en-US/renamed checkout'
+		checkout.mkdir(parents=True)
+		(self.repo / 'Script').rename(checkout / 'Script')
+		self.repo = checkout
+		self.root = checkout / 'Script/Core/Resources/Docs'
+		registry = load_locale_registry()
+		added = {**registry['en-US'], 'tag': 'de-DE', 'name': 'Deutsch',
+				 'documentation': {**registry['en-US']['documentation'], 'language': 'Sprache',
+								   'userGuide': 'Benutzerhandbuch'}}
+		self.locales = [*registry, added['tag']]
+		self.write(f'Script/{REGISTRY}', json.dumps({'schemaVersion': 1,
+			'locales': [*registry.values(), added]}))
+		self.prepare_collection()
+
+		hub = self.root / 'README.md'
+		rows = ''.join(f'| {tag} | [User](User/{tag}/index.md) | [Developer](Developer/{tag}/index.md) |\n'
+					   for tag in registry)
+		table = '| Language | User | Developer |\n| --- | --- | --- |\n' + rows
+		table_example = '~~~md\n' + table + '~~~\n'
+		hub.write_bytes((table_example + '\n' + table).encode('utf-8'))
+		source_root = self.repo / 'Script'
+		readmes = {tag: ('README.md' if tag == 'en-US' else f'Resources/Docs/Repository/README.{tag}.md')
+				   for tag in self.locales}
+		for tag, name in readmes.items():
+			path = source_root / name
+			menu = ' · '.join(f"**{entry['name']}**" if other == tag else
+							  f"[{entry['name']}]({os.path.relpath(source_root / readmes[other], path.parent).replace(chr(92), '/')})"
+							  for other, entry in registry.items())
+			self.write('Script/' + name, '# VeroScript\n\n<!-- locale-navigation -->\n\n' + menu + '\n')
+		for locale in self.locales:
+			self.write(f'Script/Core/Resources/Docs/User/{locale}/index.md', '# Overview\n\n[page](page.md#api-value)\n')
+			menu = ' · '.join(f'[{tag}](../{tag}/page.md)' for tag in registry)
+			example = '~~~md\n<!-- locale-navigation -->\n' + menu + '\n~~~'
+			comparison = 'Compare both editions [English](../en-US/page.md) · [Français](../fr-FR/page.md)'
+			page = ('# API Value\n\n' + comparison + '\n\n' + example
+					+ '\n\n<!-- docs-navigation -->\n\nLanguage: ' + menu + '\n')
+			self.write(f'Script/Core/Resources/Docs/User/{locale}/page.md', page.replace('\n', '\r\n'))
+
+		readme = source_root / 'README.md'
+		original = readme.read_bytes()
+		incomplete = self.write('Script/Resources/Docs/Overview/en-US/only-english.md', '# Only English\n')
+		with self.assertRaisesRegex(ValueError, 'Overview locale page parity mismatch'):
+			sync_navigation(self.repo)
+		self.assertEqual(original, readme.read_bytes())
+		incomplete.unlink()
+
+		with self.assertRaisesRegex(ValueError, 'Outdated language navigation'):
+			publication_bundle(self.repo, 'All')
+		self.assertGreater(sync_navigation(self.repo), 0)
+		self.assertEqual(0, sync_navigation(self.repo))
+		self.assertIn('[Deutsch](Resources/Docs/Repository/README.de-DE.md)', (source_root / 'README.md').read_text(encoding='utf-8'))
+		self.assertIn('[Benutzerhandbuch](User/de-DE/index.md)', hub.read_text(encoding='utf-8'))
+		self.assertIn(table_example, hub.read_text(encoding='utf-8'))
+		self.assertIn(comparison, (self.root / 'User/de-DE/page.md').read_text(encoding='utf-8'))
+		self.assertIn(b'# API Value\r\n\r\n', (self.root / 'User/de-DE/page.md').read_bytes())
+		german = (self.root / 'User/de-DE/page.md').read_text(encoding='utf-8')
+		self.assertIn(example, german)
+		self.assertIn('Sprache: [en-US](../en-US/page.md)', german)
+		self.assertIn('[de-DE](page.md)', german)
+		for audience in ('All', 'User'):
+			destination = self.repo / '.tmp' / audience
+			publish_docs(self.repo, destination, audience)
+			self.assertIn('[de-DE](../de-DE/page.md)',
+				(destination / 'User/en-US/page.md').read_text(encoding='utf-8'))
+
+	def test_locale_registry_rejects_editor_specific_fields(self):
+		registry = load_locale_registry(self.repo)
+		registry['zh-CN']['vscodeSuffix'] = 'zh-cn'
+		self.write(f'Script/{REGISTRY}', json.dumps({'schemaVersion': 1, 'locales': list(registry.values())}))
+		with self.assertRaisesRegex(ValueError, 'Invalid locale registry entry'):
+			load_settings(self.repo)
+
+	def test_locale_registry_rejects_labels_that_break_language_selectors(self):
+		registry = load_locale_registry(self.repo)
+		for label in ('Name · Another', 'Name\\', 'Name*', 'Name\u2028Other'):
+			with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'Invalid documentation labels'):
+				registry['zh-CN']['name'] = label
+				self.write(f'Script/{REGISTRY}', json.dumps({'schemaVersion': 1, 'locales': list(registry.values())}))
+				load_settings(self.repo)
+
+	def test_release_notes_publish_with_local_guide_links_and_source_references(self):
+		complete = self.prepare_collection()
+		for locale in self.locales:
+			self.write(f'Script/Resources/Docs/Releases/{locale}/index.md',
+				f'# Release notes\n\n[Core](../../../../Core/Resources/Docs/Releases/{locale}/0.1.2.md)\n')
+			self.write(f'Script/Core/Resources/Docs/Releases/{locale}/0.1.2.md',
+				f'# Core 0.1.2\n\n[Guide](../../User/{locale}/page.md#api-value)\n'
+				f'[Developer](../../Developer/{locale}/index.md)\n')
+		self.publish_collection()
+		user = self.repo / '.tmp/user'
+		publish_docs(self.repo, user, 'User')
+		for root in (complete, user):
+			self.assertEqual(4, len(list((root / 'Releases').rglob('*.md'))))
+			self.assertIn('(Core/0.1.2.md)', (root / 'Releases/en-US/index.md').read_text())
+			page = (root / 'Releases/en-US/Core/0.1.2.md').read_text()
+			self.assertIn('https://example.test/repo/blob/main/Script/Core/Resources/Docs/Developer/en-US/index.md', page)
+		self.assertIn('../../../User/en-US/page.md#api-value', (user / 'Releases/en-US/Core/0.1.2.md').read_text())
+		self.assertFalse((user / 'Developer').exists())
+
 	def test_absent_optional_component_and_damaged_present_component(self):
 		path = self.repo / 'Script/Resources/Docs/documentation.json'
 		settings = json.loads(path.read_text())
@@ -282,7 +387,7 @@ class DocumentationTests(unittest.TestCase):
 	def test_portable_mapping_follows_manifest_changes_in_the_same_process(self):
 		self.prepare_collection()
 		source = self.write('Script/Resources/Assets/README.md', '[API](../../Core/Resources/Docs/User/en-US/page.md#api-value)\n')
-		self.assertEqual(b'[API](../Docs/en-US/page.md#api-value)\n', portable_bytes(self.repo, source))
+		self.assertEqual(b'[API](../Docs/User/en-US/page.md#api-value)\n', portable_bytes(self.repo, source))
 		manifest = self.root / 'manifest.json'
 		definition = json.loads(manifest.read_bytes())
 		definition['user'] = [
@@ -290,7 +395,7 @@ class DocumentationTests(unittest.TestCase):
 			{'source': 'User/{locale}/page.md', 'output': '{locale}/reference/page.md'},
 		]
 		manifest.write_text(json.dumps(definition), encoding='utf-8')
-		self.assertEqual(b'[API](../Docs/en-US/reference/page.md#api-value)\n', portable_bytes(self.repo, source))
+		self.assertEqual(b'[API](../Docs/User/en-US/reference/page.md#api-value)\n', portable_bytes(self.repo, source))
 
 	def test_flat_checkout_asset_links_resolve_from_its_own_root(self):
 		self.prepare_collection()
@@ -299,7 +404,7 @@ class DocumentationTests(unittest.TestCase):
 		flat = self.repo / '.tmp/flat checkout'
 		shutil.copytree(self.repo / 'Script', flat)
 		(flat / 'CMakeLists.txt').write_text('project(VeroScript)\n')
-		self.assertEqual(b'[API](../Docs/en-US/page.md#api-value)\n',
+		self.assertEqual(b'[API](../Docs/User/en-US/page.md#api-value)\n',
 						 portable_asset_bytes(flat / 'Resources/Assets/README.md'))
 		self.assertEqual(b'[code](https://example.test/repo/blob/main/Core/code.py)\n',
 						 portable_asset_bytes(flat / 'Bindings/README.md'))
@@ -456,10 +561,11 @@ class DocumentationTests(unittest.TestCase):
 		projected = user_projection({p.relative_to(output).as_posix(): p.read_bytes()
 									for p in output.rglob('*') if p.is_file()})
 		self.assertIn(repository_link, projected['README.md'])
-		self.assertIn(b'(en-US/index.md)', projected['README.md'])
-		for name, data in user_bundle(self.repo).items():
-			self.assertEqual(data, (output / 'User' / name).read_bytes())
-		verify_bundle(self.repo, output / 'User')
+		self.assertIn(b'(User/en-US/index.md)', projected['README.md'])
+		self.assertEqual(user_bundle(self.repo), projected)
+		self.assertIn('User/en-US/page.md', projected)
+		self.assertNotIn('en-US/page.md', projected)
+		self.assertNotIn('User/README.md', projected)
 		self.assertTrue((output / '_resources/assets/developer.svg').is_file())
 		self.assertFalse((output / 'User/_resources/assets/developer.svg').exists())
 		developer = (output / 'Developer/en-US/Core/index.md').read_text(encoding='utf-8')
@@ -593,7 +699,7 @@ class DocumentationTests(unittest.TestCase):
 		self.assertFalse(any(name.startswith('User/Tutorials/') for name in all_files))
 		self.assertEqual(user_bundle(self.repo), user)
 		self.assertIn(b'(../../User/en-US/page.md?x=1&y=2#api-value)', all_files['Tutorials/en-US/lesson.md'])
-		self.assertIn(b'(../../en-US/page.md?x=1&y=2#api-value)', user['Tutorials/en-US/lesson.md'])
+		self.assertIn(b'(../../User/en-US/page.md?x=1&y=2#api-value)', user['Tutorials/en-US/lesson.md'])
 		for audience in ('All', 'User'):
 			destination = self.repo / '.tmp' / audience
 			publish_docs(self.repo, destination, audience)
@@ -749,8 +855,8 @@ class DocumentationTests(unittest.TestCase):
 				self.assertEqual([], list((self.repo / '.tmp').glob('standards-reference-*')))
 
 	def test_user_projection_rejects_collisions_conflicts_and_encoded_root_links(self):
-		for bundle, error in (({'User/Tutorials/index.md': b'', 'Tutorials/index.md': b''}, 'Duplicate'),
-							  ({'User/Tutorials': b'', 'Tutorials/index.md': b''}, 'conflict'),
+		for bundle, error in (({'User/en-US/index.md': b'', 'User/EN-us/INDEX.md': b''}, 'Duplicate'),
+							  ({'User/Guide': b'', 'User/guide/index.md': b''}, 'conflict'),
 							  ({'User/index.md': b'[Root](&#47;outside.md)\n'}, 'Root-relative')):
 			with self.subTest(error=error):
 				with self.assertRaisesRegex(ValueError, error):
@@ -770,10 +876,21 @@ class DocumentationTests(unittest.TestCase):
 		self.assertEqual(publication_bundle(self.repo, 'User'),
 						 {p.relative_to(selected).as_posix(): p.read_bytes() for p in check_tree(selected)})
 
+	def test_user_selection_does_not_reuse_the_flat_layout_cache(self):
+		collection = self.prepare_collection()
+		self.publish_collection()
+		legacy_key = hashlib.sha256((collection / INTEGRATION_MARKER).read_bytes()).hexdigest()
+		legacy = self.write(f'.tmp/docs-user-view-{legacy_key}/en-US/index.md', '# Legacy cache')
+		selected = select_user_source(self.repo, collection)
+		self.assertTrue((selected / 'User/en-US/index.md').is_file())
+		self.assertFalse((selected / 'en-US').exists())
+		self.assertEqual('# Legacy cache', legacy.read_text(encoding='utf-8'))
+		self.assertEqual(selected, select_user_source(self.repo, collection))
+
 	def test_published_standards_keep_locale_structure_and_shared_code_examples(self):
 		repo = Path(__file__).resolve().parents[4]
 		root = source_module_root(repo) / 'Resources/Docs/Standards'
-		settings = json.loads((source_module_root(repo) / 'Resources/Docs/documentation.json').read_text())
+		settings = load_settings(repo)
 		source = root / 'zh-CN'
 		expected = {p.name for p in source.glob('*.md')}
 		code = re.findall(r'```[^\n]*\n.*?```', (source / 'CPP.md').read_text(encoding='utf-8'), re.S)
@@ -797,7 +914,7 @@ class DocumentationTests(unittest.TestCase):
 		self.assertIn('Overview/en-US/index.md', publication_bundle(self.repo))
 		source = self.root / 'User/en-US/page.md'
 		source.write_bytes(source.read_bytes() + b'\nSource changed\n')
-		self.assertIn(b'Source changed', publication_bundle(self.repo, 'User')['en-US/page.md'])
+		self.assertIn(b'Source changed', publication_bundle(self.repo, 'User')['User/en-US/page.md'])
 		with self.assertRaisesRegex(ValueError, 'stale'):
 			verify_publication(self.repo, self.repo / '.tmp/User', 'User')
 		self.assertFalse((self.repo / 'Script/Resources/Docs/_generated').exists())
@@ -1023,9 +1140,9 @@ class DocumentationTests(unittest.TestCase):
 		self.assertEqual(6, build_docs(self.repo, output))
 		self.assertEqual([], check_links(list(output.rglob('*.md'))))
 		verify_bundle(self.repo, output)
-		self.assertIn(b'../_resources/assets/a%20b.svg', (output / 'en-US/index.md').read_bytes())
+		self.assertIn(b'../_resources/assets/a%20b.svg', (output / 'User/en-US/index.md').read_bytes())
 		self.assertFalse(any('Developer' in str(p) for p in output.rglob('*')))
-		(output / 'en-US/page.md').write_text('# changed', encoding='utf-8')
+		(output / 'User/en-US/page.md').write_text('# changed', encoding='utf-8')
 		with self.assertRaisesRegex(ValueError, 'stale'):
 			verify_bundle(self.repo, output)
 
@@ -1077,7 +1194,7 @@ class DocumentationTests(unittest.TestCase):
 	def test_offline_linked_entry_is_rejected_even_with_matching_bytes(self):
 		output = self.repo / '.tmp/linked-output'
 		build_docs(self.repo, output)
-		page = output / 'en-US/page.md'
+		page = output / 'User/en-US/page.md'
 		external = self.write('same.md', page.read_text())
 		original = page.read_bytes()
 		page.unlink()
@@ -1154,7 +1271,7 @@ class DocumentationTests(unittest.TestCase):
 		output = self.repo / '.tmp/docs-with-images'
 		self.assertEqual(7, build_docs(self.repo, output))
 		verify_bundle(self.repo, output)
-		self.assertEqual(b'\x89PNG\r\n\x1a\n\xff', (output / 'en-US/diagram.png').read_bytes())
+		self.assertEqual(b'\x89PNG\r\n\x1a\n\xff', (output / 'User/en-US/diagram.png').read_bytes())
 
 	def test_missing_locale_and_duplicate_destination_are_rejected(self):
 		(self.root / 'User/zh-CN/page.md').unlink()
@@ -1193,7 +1310,7 @@ class DocumentationTests(unittest.TestCase):
 							'[guide](../../../../Core/Resources/Docs/User/en-US/page.md#api-value)\r\n')
 		page = self.root / 'User/en-US/index.md'
 		page.write_bytes(page.read_bytes() + b'[lesson](../../../../../Resources/Docs/Tutorials/en-US/lesson.md)\n')
-		expected = b'[guide](../../en-US/page.md#api-value)\r\n'
+		expected = b'[guide](../../User/en-US/page.md#api-value)\r\n'
 		self.assertEqual(expected, portable_bytes(self.repo, source))
 		self.write('Script/Resources/Docs/private.md', '# private')
 		asset = self.write('Script/Resources/Assets/icons/README.md',
@@ -1212,7 +1329,7 @@ class DocumentationTests(unittest.TestCase):
 		self.assertFalse((destination / 'Resources/Tutorials').exists())
 		self.assertFalse((destination / 'assets').exists())
 		self.assertTrue((assets_destination / 'icons/keep.svg').is_file())
-		self.assertEqual(b'[guide](../../Docs/en-US/page.md#api-value)\n',
+		self.assertEqual(b'[guide](../../Docs/User/en-US/page.md#api-value)\n',
 						 (assets_destination / 'icons/README.md').read_bytes())
 		self.assertIn(b'Core/Resources/Docs', asset.read_bytes())
 		self.assertEqual('existing', (destination / 'README.md').read_text())
@@ -1250,7 +1367,7 @@ class DocumentationTests(unittest.TestCase):
 		bundle = user_bundle(self.repo)
 		self.assertIn('Tutorials/en-US/lesson.md', bundle)
 		self.assertIn('Tutorials/en-US/next.md', bundle)
-		expected = (b'# Lesson\n[guide](../../en-US/page.md?mode=offline#api-value)\n'
+		expected = (b'# Lesson\n[guide](../../User/en-US/page.md?mode=offline#api-value)\n'
 					b'[next](next.md#next)\n')
 		self.assertEqual(expected, portable_bytes(self.repo, source))
 		destination = self.repo / '.tmp/portable/Resources'
@@ -1270,8 +1387,8 @@ class DocumentationTests(unittest.TestCase):
 							'[guide](../../../../../Core/Resources/Docs/User/en-US/page.md#api-value)\n')
 		page = self.root / 'User/en-US/index.md'
 		page.write_bytes(page.read_bytes() + b'[example](../../../../../VeroScript/Resources/Scripts/examples/package/README.md)\n')
-		self.assertEqual(b'[guide](../../../en-US/page.md#api-value)\n', user_bundle(self.repo)['_resources/examples/package/README.md'])
-		self.assertEqual(b'[guide](../../../Docs/en-US/page.md#api-value)\n', portable_bytes(self.repo, source))
+		self.assertEqual(b'[guide](../../../en-US/page.md#api-value)\n', user_bundle(self.repo)['User/_resources/examples/package/README.md'])
+		self.assertEqual(b'[guide](../../../Docs/User/en-US/page.md#api-value)\n', portable_bytes(self.repo, source))
 
 	def test_standalone_sdk_readme_keeps_local_links_and_uses_online_docs(self):
 		path = self.repo / 'Script/Resources/Docs/documentation.json'
@@ -1302,9 +1419,9 @@ class DocumentationTests(unittest.TestCase):
 		self.assertEqual([], check_links(list(user) + developer))
 		bundle = user_bundle(repo)
 		self.assertTrue(all('Developer/' not in name for name in bundle))
-		self.assertIn('en-US/cpp/index.md', bundle)
-		self.assertIn('zh-CN/toolchain/cli.md', bundle)
-		self.assertIn('zh-TW/installation-and-distribution.md', bundle)
+		self.assertIn('User/en-US/cpp/index.md', bundle)
+		self.assertIn('User/zh-CN/toolchain/cli.md', bundle)
+		self.assertIn('User/zh-TW/installation-and-distribution.md', bundle)
 		with tempfile.TemporaryDirectory() as temporary:
 			output = Path(temporary) / 'docs'
 			for name, data in bundle.items():

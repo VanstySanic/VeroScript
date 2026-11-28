@@ -22,6 +22,16 @@ Le dépôt autonome possède les utilitaires sous `Resources/Tools/CMake` ; util
 
 - [Ressources de localisation et déploiement](localization-and-resources.md)
 
+<a id="source-core-sdk-selection"></a>
+
+## Choix du SDK Core pour compiler les adaptateurs
+
+Json et la famille Network utilisent `vs_select_source_core` pour les liaisons de script. Cette fonction sert aussi aux intégrations Core d’Image, Font, Stb, FontBackend, Gui et RmlUi. En l’absence d’exigence explicite, elle utilise comme minimum la version native de `VeroScriptVersion.h`. Elle contrôle d’abord une cible Core existante. Si aucune cible Core n’existe, elle recherche un SDK installé d’après la version native enregistrée dans ce SDK.
+
+Pour Json, Network, Http, WebSocket, Boost et Curl, une valeur absente ou vide de `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` sélectionne `>=0.2.1`, sans borne supérieure. Écrivez le nom du module en majuscules, par exemple `VEROSCRIPT_JSON_CORE_REQUIREMENT`. Les formes admises sont une version exacte comme `0.2.1`, un minimum comme `>=0.2.1` ou un intervalle comme `>=0.2.1 <0.3.0`. La borne supérieure est exclue. Supprimez l’ancienne valeur mise en cache ou laissez-la vide pour rétablir le défaut. La cible Core choisie pour ces modules doit fournir les identifiants du contrat natif et de l’implémentation.
+
+Les exports Bindings installés fixent la version du produit SDK Core sélectionnée. Les exports de Json et de la famille Network vérifient aussi l’identité de l’implémentation Core. Les scripts GUI utilisent aussi le SDK C++ Runtime compilé avec ce Core et enregistrent la version propre à ce SDK. La réutilisation d’un paquet dynamique est vérifiée séparément à partir de son champ `requires.core`, de son ABI cible et de ses dépendances.
+
 <!-- docs-navigation -->
 
 ---

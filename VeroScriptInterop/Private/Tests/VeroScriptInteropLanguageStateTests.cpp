@@ -9,6 +9,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -50,6 +51,61 @@ namespace
 	{
 		++*static_cast<int*>(Data);
 		return VS_INTEROP_CALLBACK_OK;
+	}
+
+	vs_interop_callback_result VS_INTEROP_CALL DiscardCallable(
+	    vs_interop_call_context*, vs_interop_value*, void* Data)
+	{
+		static_cast<FCallable*>(Data)->reset();
+		return VS_INTEROP_CALLBACK_OK;
+	}
+
+	bool TestDiscardCallableDuringRetirement(const char* Vm)
+	{
+		FCallable Callable(nullptr, vs_interop_callable_destroy);
+		vs_interop_session* Raw = nullptr;
+		if (!Check(vs_interop_session_create(nullptr, &Raw) == VS_INTEROP_STATUS_OK, "create callable retirement session"))
+		{
+			return false;
+		}
+		FSession Session(Raw, vs_interop_session_destroy);
+		if (Vm && !Check(vs_interop_session_set_vm_backend(Raw, Text(Vm)) == VS_INTEROP_STATUS_OK, "select callable retirement VM"))
+		{
+			return false;
+		}
+		vs_interop_native_type_desc Void{sizeof(Void)};
+		Void.type = VS_INTEROP_NATIVE_VOID;
+		vs_interop_run_result Run{sizeof(Run)};
+		FValue Function, Pending, Return;
+		const auto Script = Text("class Item{public:~Item(){discard_callable();}}; Item make(){return Item();}"
+		                         "fn()->int operation(){return []()->int{return 42;};}");
+		if (!Check(Function.Handle && Pending.Handle && Return.Handle &&
+		            vs_interop_session_register_native(Raw, Text("discard_callable"), &Void, nullptr, 0,
+		                DiscardCallable, &Callable) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_load_source(Raw, Script, Text("callable-retirement.vs"),
+		                &Run) == VS_INTEROP_STATUS_OK && Run.success &&
+		            vs_interop_session_call_function(Raw, Text("operation"), nullptr, 0,
+		                Function.Handle, &Run) == VS_INTEROP_STATUS_OK && Run.success &&
+		            vs_interop_session_call_function(Raw, Text("make"), nullptr, 0, Pending.Handle,
+		                &Run) == VS_INTEROP_STATUS_OK && Run.success, "prepare deferred callable retirement"))
+		{
+			return false;
+		}
+		vs_interop_callable* Held = nullptr;
+		if (!Check(vs_interop_session_retain_callable(Raw, Function.Handle, 1, 0, &Held) == VS_INTEROP_STATUS_OK,
+		        "retain operation before retirement"))
+		{
+			return false;
+		}
+		Callable.reset(Held);
+		std::thread Release([Value = Pending.Handle] { vs_interop_value_destroy(Value); });
+		Release.join();
+		Pending.Handle = nullptr;
+		std::int32_t Number = 0;
+		return Check(Callable && vs_interop_callable_invoke(Callable.get(), nullptr, 0, Return.Handle,
+		                 &Run) == VS_INTEROP_STATUS_OK && Run.success && !Callable &&
+		                 vs_interop_value_get_int32(Return.Handle, &Number) == VS_INTEROP_STATUS_OK && Number == 42,
+		    "active invocation finishes when deferred cleanup discards the host callable");
 	}
 
 	constexpr char Source[] = R"vs(
@@ -195,7 +251,11 @@ int main(int Argc, char** Argv)
 {
 	const char* Vm = Argc > 1 ? Argv[1] : nullptr;
 	const char* Jit = std::getenv("VEROSCRIPT_TEST_JIT_BACKEND");
-	if (!TestState(Vm, nullptr) || (Jit && *Jit && !TestState(Vm, Jit))) return EXIT_FAILURE;
+	if (!TestDiscardCallableDuringRetirement(Vm) || !TestState(Vm, nullptr) ||
+	    (Jit && *Jit && !TestState(Vm, Jit)))
+	{
+		return EXIT_FAILURE;
+	}
 	std::cout << "VeroScriptInteropLanguageStateTests passed\n";
 	return EXIT_SUCCESS;
 }

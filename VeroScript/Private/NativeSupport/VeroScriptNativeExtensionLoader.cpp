@@ -79,12 +79,17 @@ namespace VeroScript
 				Error = "invalid native extension descriptor";
 				return false;
 			}
-			if (D.Abi != BuildNativeExtensionAbi() ||
-			    std::strcmp(D.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID) ||
+			const bool Compatible = std::string_view(D.Abi).find(NativeExtensionCompatibilityAbiPrefix) == 0;
+			const auto Abi = Compatible ? BuildNativeExtensionCompatibilityAbi() : BuildNativeExtensionAbi();
+			const std::string_view Build = Compatible && O.ArtifactContract ?
+			    std::string_view(O.ArtifactContract->CoreBuild) : VEROSCRIPT_CORE_IMPLEMENTATION_ID;
+			if (D.Abi != Abi || (O.ArtifactContract &&
+			    (O.ArtifactContract->Abi != Abi || O.ArtifactContract->CoreBuild != Build)) ||
+			    D.CoreBuild != Build ||
 			    std::strcmp(D.Platform, GetHostPlatformInfo().Platform))
 			{
 				Error = "native extension ABI/build/platform mismatch: expected " +
-				    BuildNativeExtensionAbi() + ", actual " + D.Abi;
+				    Abi + " (" + std::string(Build) + "), actual " + D.Abi + " (" + D.CoreBuild + ')';
 				return false;
 			}
 			if ((!O.ExpectedId.empty() && O.ExpectedId != D.Id) ||
@@ -132,6 +137,11 @@ namespace VeroScript
 	    std::shared_ptr<const void> Owner, std::string& Error, FNativeExtensionLoadOptions O)
 	try
 	{
+		if (O.ArtifactContract && O.ArtifactContract->Abi.find(NativeExtensionCompatibilityAbiPrefix) == 0)
+		{
+			Error = "native extension compatibility requires a verified dynamic package entry";
+			return {};
+		}
 		auto P = std::make_shared<FLoadedNativeExtension::FImpl>();
 		// Parameters outlive function-try handlers; retain their leases while
 		// reading and destroying an exception implemented by the extension.

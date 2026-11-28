@@ -25,7 +25,7 @@ Gradle 若输出其他文件名，请使用实际 AAR 名称。Android 需要已
 
 ## 集成约定
 
-准备阶段校验正本头文件、标准库、六语言目录、再分发声明与 SHA-256 文件清单。检查 Android 标识／API 和 16 KB ELF LOAD 对齐，保留两个 ABI 的 `libVeroScriptInterop.so` 与匹配的 `libc++_shared.so`；审核静态 iOS 归档对象的真机／模拟器架构和最低 OS。iOS SDK 需要 Foundation/libc++。拒绝已有输出目录。
+准备阶段校验正本头文件、标准库、本地化目录、再分发声明与 SHA-256 文件清单。检查 Android 标识／API 和 16 KB ELF LOAD 对齐，保留两个 ABI 的 `libVeroScriptInterop.so` 与匹配的 `libc++_shared.so`；审核静态 iOS 归档对象的真机／模拟器架构和最低 OS。iOS SDK 需要 Foundation/libc++。拒绝已有输出目录。
 
 NuGet 自动导入 `buildTransitive/VeroScript.CSharp.targets`。源码 `ProjectReference` 使用者必须导入该文件并提供 `VeroScriptMobileNativeRoot`。保留 Android 原生库／资产，以及 iOS 的 `__Internal`、`NativeReference`、`ForceLoad` 和生成的 `ReferenceNativeSymbol` 符号保留项。引用解析后检查实际 iOS 绑定程序集，包括传递引用；拒绝桌面／Android 绑定程序集。标准库与本地化目录属于应用资源；字节码缓存使用应用管理的可写目录。
 

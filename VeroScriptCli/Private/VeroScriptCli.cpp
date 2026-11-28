@@ -13,6 +13,7 @@
 #include "VeroScriptCliWatch.h"
 
 #include "VeroScriptCppAot.h"
+#include "VeroScriptCppToolOutput.h"
 #include "VeroScriptCSharpAot.h"
 #include "VeroScriptPythonAot.h"
 #include "VeroScript.h"
@@ -52,6 +53,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -257,8 +259,7 @@ namespace VeroScript::Cli
 
 		EPackageFileKind PackageFileKind(const std::string_view Path)
 		{
-			std::string Extension =
-			    PathUtil::FromUtf8(Path).extension().string();
+			std::string Extension = PathUtil::ToUtf8(PathUtil::FromUtf8(Path).extension());
 			for (char& Character : Extension)
 			{
 				if (Character >= 'A' && Character <= 'Z')
@@ -518,13 +519,9 @@ namespace VeroScript::Cli
 			{
 				Backend = std::make_unique<FCppCodegenBackend>();
 			}
-			else if (Target == "python")
-			{
-				Backend = std::make_unique<FPythonCodegenBackend>();
-			}
 			else
 			{
-				Backend = std::make_unique<FCSharpCodegenBackend>();
+				Backend = std::make_unique<FPythonCodegenBackend>();
 			}
 
 			FCodegenResult Result;
@@ -911,6 +908,21 @@ namespace VeroScript::Cli
 			}
 			#endif
 
+			std::optional<CppTools::FFilePathSet> CSharpInputs;
+			const auto AddCSharpInputs = [&](const std::vector<std::string>& Paths)
+			{
+				for (const auto& Path : Paths)
+				{
+					CSharpInputs->Insert(Path);
+				}
+			};
+			if (Target == "csharp")
+			{
+				CSharpInputs.emplace();
+				CSharpInputs->Insert(ScriptPath);
+				AddCSharpInputs(BindingCatalogPaths);
+				AddCSharpInputs(ImplicitImportPaths);
+			}
 			if (!OutputDirectory.empty())
 			{
 				std::string OwnedBundleName = BundleName.empty()
@@ -956,50 +968,45 @@ namespace VeroScript::Cli
 				}
 				FCSharpAotSourceBundle Bundle;
 				std::string Error;
+				std::vector<std::string> LoadedInputFiles;
 				if (!EmitCSharpSourceBundleFromFile(
-				        ScriptPath, OwnedBundleName, CSharpOptions, Bundle, Error))
+				        ScriptPath, OwnedBundleName, CSharpOptions, Bundle, Error, &LoadedInputFiles))
 				{
 					std::cerr << "VeroScript: " << Error << '\n';
 					return 1;
 				}
+				AddCSharpInputs(LoadedInputFiles);
 				const std::filesystem::path OutputRoot = PathUtil::FromUtf8(OutputDirectory);
-				std::vector<std::pair<std::string, std::string_view>> Outputs;
+				std::vector<CppTools::FOutputFile> Outputs;
 				Outputs.reserve(Bundle.Files.size() + 1);
-				for (const FCSharpAotSourceFile& File : Bundle.Files)
+				for (FCSharpAotSourceFile& File : Bundle.Files)
 				{
 					const std::string Path = PathUtil::ToUtf8(OutputRoot / PathUtil::FromUtf8(File.RelativePath));
-					if (PathUtil::Equal(Path, std::string(ScriptPath)))
+					if (CSharpInputs->Contains(Path))
 					{
-						std::cerr << "VeroScript: generated output must differ from the input script\n";
+						std::cerr << "VeroScript: generated output must differ from AOT inputs\n";
 						return 2;
 					}
-					Outputs.emplace_back(Path, File.Contents);
+					Outputs.push_back({Path, std::move(File.Contents)});
 				}
 				const std::string OwnedManifestPath = ManifestPath.empty()
 				    ? PathUtil::ToUtf8(OutputRoot / PathUtil::FromUtf8(OwnedBundleName + ".manifest.json"))
 				    : std::string(ManifestPath);
-				if (PathUtil::Equal(OwnedManifestPath, std::string(ScriptPath)))
+				if (CSharpInputs->Contains(OwnedManifestPath))
 				{
-					std::cerr << "VeroScript: manifest path must differ from the input script\n";
+					std::cerr << "VeroScript: manifest path must differ from AOT inputs\n";
 					return 2;
 				}
 				for (const auto& Output : Outputs)
 				{
-					if (PathUtil::Equal(Output.first, OwnedManifestPath))
+					if (PathUtil::Equal(Output.Path, OwnedManifestPath))
 					{
 						std::cerr << "VeroScript: manifest and generated source paths must be distinct\n";
 						return 2;
 					}
 				}
-				for (const auto& Output : Outputs)
-				{
-					if (!WriteTextFileAtomically(Output.first, Output.second, Error))
-					{
-						std::cerr << "VeroScript: " << Error << '\n';
-						return 1;
-					}
-				}
-				if (!WriteTextFileAtomically(OwnedManifestPath, Bundle.ManifestJson, Error))
+				Outputs.push_back({OwnedManifestPath, std::move(Bundle.ManifestJson)});
+				if (!CppTools::WriteOutputFilesAtomically(Outputs, Error))
 				{
 					std::cerr << "VeroScript: " << Error << '\n';
 					return 1;
@@ -1010,20 +1017,30 @@ namespace VeroScript::Cli
 
 			std::string Error;
 			bool bEmitted = false;
-			if (Target == "csharp" && Bindings)
+			if (CSharpInputs)
 			{
-				if (PathUtil::Equal(std::string(ScriptPath), std::string(OutputPath)))
+				if (CSharpInputs->Contains(OutputPath))
 				{
-					Error = "output path must differ from the input script: " + std::string(ScriptPath);
+					std::cerr << "VeroScript: generated output must differ from AOT inputs\n";
+					return 1;
+				}
+				FCSharpCodegenBackend Backend;
+				FCodegenResult Result;
+				std::vector<std::string> LoadedInputFiles;
+				if (!Backend.EmitFromFileWithInputs(ScriptPath, CSharpOptions, Result, &LoadedInputFiles))
+				{
+					Error = std::move(Result.Error);
 				}
 				else
 				{
-					FCSharpCodegenBackend Backend;
-					FCodegenResult Result;
-					bEmitted = Backend.EmitFromFile(ScriptPath, CSharpOptions, Result) && WriteTextFileAtomically(OutputPath, Result.Output, Error);
-					if (!Result.Error.empty())
+					AddCSharpInputs(LoadedInputFiles);
+					if (CSharpInputs->Contains(OutputPath))
 					{
-						Error = std::move(Result.Error);
+						Error = "generated output must differ from AOT inputs";
+					}
+					else
+					{
+						bEmitted = WriteTextFileAtomically(OutputPath, Result.Output, Error);
 					}
 				}
 			}

@@ -61,14 +61,22 @@ bind_modules(session, (models, service), project_bindings)
 列舉成員名稱與整數值必須和 Catalog 完全一致，Catalog 中的 instance method 和
 `staticMethod` 也必須分別對應實際的執行個體方法與 static/class method。
 
-`Value(None)` 表示腳本的 `null`，`Value.priority_queue("int", [3, 1, 2])` 建立
-優先佇列。將 `None` 指派給不可為 null 的值會擲出 `TypeError`。建議把這些檢查加入
+建立指令碼的 `null` 值和整數優先佇列。
+
+```python
+from veroscript import Value
+
+missing = Value(None)
+urgent = Value.priority_queue("int", [3, 1, 2])
+```
+
+將 `None` 指派給不可為 null 的值會擲出 `TypeError`。建議把這些檢查加入
 宿主測試，及時發現 Catalog 與執行階段模組不一致。
 
 ## 練習
 
-1. 新增帶註解的列舉，確認 Catalog 包含其值。
-2. 新增未註解的區域變數並閱讀診斷。
+1. 在 `host_api.py` 中新增 `IntEnum`。重複第 2 步，在 Catalog 中核對列舉成員的名稱和值。
+2. 在 `app.py` 的函式中加入 `local_score = 1` 這樣的新區域變數指派。重複第 3 步，確認 Transpiler 回報缺少型別註解。改成 `local_score: int = 1`，再執行同一個命令。
 3. 以專案模式處理兩個相關模組並比較 manifest。
 4. 將產生的 Catalog 載入 Python 宿主，確認註冊實作與產生的簽章一致。
 

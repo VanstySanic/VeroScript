@@ -29,6 +29,18 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 `supportedTargets`는 실제 페이로드 대상을, `consumerTargets`는 참조 가능한 배포 대상을 기록한다. wasm32 SDK는 네이티브 호스트 인덱스에서 참조할 수 있다. 공통·네이티브 조합은 실제 생태계 버전을 일치시킨다.
 
+증분 게시에서는 대상 인덱스에 이전 버전을 유지하거나 다른 제품의 종속성으로 남겨 둘 수 있다. 데스크톱 Json 및 Network 계열 SDK 매니페스트의 `bindingCoreVersion`은 선택적 Bindings가 요구하는 Core 버전을 기록한다. 이 필드가 없는 이전 매니페스트는 설치된 CMake 내보내기에서 정확한 Core 버전을 읽어 확인한다. 게시 및 정리 과정에서 동일 대상에 필요한 Core SDK를 보존하며, 빌드 식별자가 명시된 경우 해당 빌드도 검증한다.
+
+<a id="sdk-module-versions"></a>
+
+## SDK 모듈의 제품 버전
+
+데스크톱 전체 소스 빌드는 설정된 SDK 모듈 버전을 CMake에 전달한다. 모바일 소스 빌드는 선택한 SDK 모듈과 함께 제공되는 종속 모듈의 버전을 전달한다.
+
+`package-veroscript-modules.py --version`은 `--business`로 지정한 제품에 적용한다. `--business`를 생략하면 기본 선택에 적용한다. 자동으로 추가한 종속 모듈에는 `ReleaseVersions.json` 또는 `--versions-file`로 제공한 전체 등록 파일의 해당 버전을 사용한다.
+
+`--skip-build`를 사용하거나 크로스 빌드된 SDK를 패키징할 때는 선택한 버전으로 생성한 빌드를 사용한다. 다른 모듈 버전을 구성하려면 등록된 제품 ID를 대문자로 바꾸어 `VS_VEROSCRIPT_RMLUI_VERSION`과 같이 `VS_VEROSCRIPT_<MODULE>_VERSION`을 설정한다. [Gui 버전 요구 사항](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/Developer/ko-KR/index.md#gui-release-version)을 참고한다.
+
 ## 계획 및 구현 진입점
 
 저장소 루트에서 실행합니다. `configuration`은 등록된 버전, 경로, 제품 범위와 형식 버전을 읽습니다. 계획은 동일한 경로 함수를 사용하며 빌드, 준비 또는 게시를 하지 않습니다. `--target`과 `--business`를 반복해 범위를 좁힙니다. `indexSelections`는 네이티브와 공유 매니페스트를 함께 참조할 수 있으며 선택 항목과 Wheel 태그는 실제 생성 결과로 확정해야 합니다.
@@ -39,6 +51,14 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 python Resources/Tools/Packaging/veroscript_business_release.py configuration
 python Resources/Tools/Packaging/veroscript_release_plan.py --target win-x64 --business Python --business Resources
 ```
+
+<a id="rebuild-local-resources"></a>
+
+## 배포 전 로컬 Resources 다시 만들기
+
+`veroscript_business_release.py publish`에 `--business Resources --rebuild-local-resources`를 지정하세요. `--candidate`로 검증이 끝난 전체 Resources 전용 후보를 선택하세요. 교체하는 버전을 참조하는 다른 데스크톱 인덱스마다 `--shared-consumer`를 지정하세요. 기본 대상은 후보가 지정합니다.
+
+이 트랜잭션은 로컬 배포물을 교체하고 새 매니페스트 해시를 `any`와 해당 데스크톱 인덱스에 기록합니다. 배포가 끝난 콘텐츠를 변경하려면 새 Resources 버전을 사용하세요.
 
 <a id="release-qualification"></a>
 

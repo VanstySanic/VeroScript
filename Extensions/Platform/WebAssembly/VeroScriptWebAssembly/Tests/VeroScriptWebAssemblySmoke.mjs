@@ -98,11 +98,18 @@ async function withStringsAsync(values, callback) {
 	}
 }
 
+const resultDecoder = new TextDecoder("utf-8", { fatal: true });
+
 function parse(pointer) {
 	if (pointer === 0) {
 		throw new Error("Wasm returned a null result");
 	}
-	return JSON.parse(engine.UTF8ToString(pointer));
+	const heap = new Uint8Array(engine.HEAPU32.buffer);
+	const end = heap.indexOf(0, pointer);
+	if (end === -1) {
+		throw new Error("Wasm returned an unterminated result");
+	}
+	return JSON.parse(resultDecoder.decode(heap.subarray(pointer, end)));
 }
 
 function setLanguage(language) {
@@ -1137,6 +1144,11 @@ int main() { int value = 0; for (int i = 0; i < 1000; i++) value = hot(value); r
 	finally
 	{
 		engine._vero_web_destroy_program(handle, missingBackendProgram.programHandle);
+	}
+
+	const utf8Output = run('void main() { printf("%c", 255); printf("%.1s", "\u00e9"); print("\u96ea\u{1f642}"); }');
+	if (!utf8Output.success || utf8Output.output !== "\ufffd\n\ufffd\n\u96ea\u{1f642}\n") {
+		throw new Error("raw ABI did not preserve valid UTF-8 and replace malformed output: " + JSON.stringify(utf8Output));
 	}
 
 	runVmSemanticRegressions();

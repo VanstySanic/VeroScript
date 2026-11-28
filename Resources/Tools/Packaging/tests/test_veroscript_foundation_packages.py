@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from foundation_fixtures import foundation_files
 from test_veroscript_release import elf
 from veroscript_foundation_packages import create_installable_foundation, verify_installable_foundation, ENTRY_IDS, native_path
-from veroscript_module_packages import shared_files
+from veroscript_module_packages import NATIVE_DEPENDENCIES, shared_files
 from veroscript_products import FOUNDATION_BUSINESSES, FOUNDATION_PACKAGE_NAMES
-from veroscript_release import archive_entries, archive_tree
+from veroscript_release import archive_entries, archive_tree, digest
 
 
 class FoundationInstallableTests(unittest.TestCase):
@@ -64,7 +64,18 @@ class FoundationInstallableTests(unittest.TestCase):
 				self.assertIn('veroscript-package.json', entries)
 				self.assertFalse((sdk / 'veroscript-package.json').exists())
 				self.assertFalse(any(path.startswith('include/') for path in entries))
-				self.assertNotIn('CoreSDK', json.loads(entries['veroscript-package.json'][0])['dependencies'])
+				manifest = json.loads(entries['veroscript-package.json'][0])
+				self.assertNotIn('CoreSDK', manifest['dependencies'])
+				if business in ENTRY_IDS or manifest['entries']['libraries']:
+					self.assertEqual(manifest['target']['coreBuild'], context['coreBuild'])
+					self.assertEqual(manifest['requires']['core'], context['core'])
+				else:
+					self.assertNotIn('coreBuild', manifest['target'])
+					self.assertNotIn('requires', manifest)
+				pins = manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES, {})
+				self.assertEqual(pins, {
+					name: digest(repo / 'out/modules' / f'{name}-0.1.1-linux-x64.vspkg')
+					for name in manifest['dependencies']})
 				portable = repo / (sdk.name + '.tar.gz')
 				archive_tree(sdk, portable)
 				self.assertTrue(all(path.startswith(sdk.name + '/') for path in archive_entries(portable)))

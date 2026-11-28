@@ -96,7 +96,7 @@ double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
-// 基になるストレージが書き込み可能だと確認できる場合だけ、この const 解除を使用します。
+// Use this deliberate const escape only when the underlying storage is known writable.
 const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
 ```
 

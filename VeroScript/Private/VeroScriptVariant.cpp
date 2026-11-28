@@ -96,7 +96,7 @@ namespace VeroScript::Variant
 			return InspectType(Name.substr(Start, Name.size() - Start - 1), Visit, Depth + 1);
 		}
 	}
-	bool CopyRequiresVm(const FBytecodeModule& Module, const FValue& Value)
+	bool CopyRequiresVm(const FBytecodeModule& Module, const FValue& Value, const std::string_view PlannedType)
 	{
 		std::unordered_set<std::string> Visiting;
 		const auto TypeRequires = [&](auto&& Self, std::string Name, std::size_t Depth) -> bool
@@ -132,6 +132,7 @@ namespace VeroScript::Variant
 			Visiting.erase(Type.Name);
 			return false;
 		};
+		if (!PlannedType.empty()) return TypeRequires(TypeRequires, std::string(PlannedType), 0);
 		if (const auto* Object = std::get_if<FObjectHandle>(&Value); Object && *Object)
 		{
 			return TypeRequires(TypeRequires, (*Object)->GetTypeName(), 0);

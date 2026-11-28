@@ -66,6 +66,7 @@ namespace VeroScript::Gui
 		std::thread::id Thread;
 		Platform::EEventType Type = Platform::EEventType::None;
 		bool bCapture = false, bActive = true;
+		std::weak_ptr<FWidget> Widget;
 	};
 
 	/** Non-owning connection token; dropping a token does not disconnect the listener. */

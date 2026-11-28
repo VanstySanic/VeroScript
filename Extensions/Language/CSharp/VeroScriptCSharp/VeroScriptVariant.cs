@@ -9,7 +9,7 @@ public unsafe partial class VeroScriptValue
 	/// <summary>Replaces this value with an empty dynamic value box.</summary>
 	public void SetVariantEmpty()
 	{
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_variant_empty(Handle), "set empty variant");
 	}
 
@@ -45,7 +45,7 @@ public unsafe partial class VeroScriptValue
 
 	public VeroScriptValue GetVariantValue()
 	{
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		var output = new VeroScriptValue();
 		try
 		{
@@ -64,7 +64,7 @@ public sealed unsafe partial class VeroScriptSession
 {
 	internal void BoxVariant(VeroScriptValue target, string typeName, VeroScriptValue payload)
 	{
-		using var lifetime = new NativeLifetime(this, target, payload);
+		using var lifetime = new NativeLifetime(this, target, payload, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var type = new Utf8(typeName);
 		CheckStatus(NativeMethods.vs_interop_value_set_variant(Handle, target.Handle, type.View, payload.Handle), "box variant");

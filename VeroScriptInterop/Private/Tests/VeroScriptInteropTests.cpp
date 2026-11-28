@@ -237,6 +237,9 @@ namespace
 		std::atomic<vs_interop_status> VariantExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
 		std::atomic<vs_interop_status> HostExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
 		std::atomic<vs_interop_status> EnumExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
+		std::atomic<vs_interop_status> ObjectKeyMapExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
+		std::atomic<vs_interop_status> ObjectKeySetExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
+		std::atomic<bool> ObjectKeyLookupPassed{false};
 		std::atomic<bool> ExtractionPreserved{false};
 		std::atomic<int> MapCalls{0};
 		std::atomic<vs_interop_status> MapExtract{VS_INTEROP_STATUS_INVALID_ARGUMENT};
@@ -285,8 +288,9 @@ namespace
 	    vs_interop_call_context* Context, vs_interop_value*, void* UserData)
 	{
 		auto& Probe = *static_cast<FWorkerCallbackProbe*>(UserData);
-		std::atomic<vs_interop_status>* Statuses[] = {&Probe.VariantExtract, &Probe.HostExtract, &Probe.EnumExtract};
-		for (std::uint64_t Index = 0; Index != 3; ++Index)
+		std::atomic<vs_interop_status>* Statuses[] = {&Probe.VariantExtract, &Probe.HostExtract, &Probe.EnumExtract,
+		    &Probe.ObjectKeyMapExtract, &Probe.ObjectKeySetExtract};
+		for (std::uint64_t Index = 0; Index != 5; ++Index)
 		{
 			const vs_interop_value* Input = nullptr;
 			if (vs_interop_call_context_get_argument(Context, Index, &Input) != VS_INTEROP_STATUS_OK)
@@ -354,6 +358,35 @@ namespace
 		return vs_interop_value_set_variant_empty(OutReturn) == VS_INTEROP_STATUS_OK
 		    ? VS_INTEROP_CALLBACK_OK
 		    : VS_INTEROP_CALLBACK_ERROR;
+	}
+
+	vs_interop_callback_result VS_INTEROP_CALL HostWorkerCheckKeySet(
+	    vs_interop_call_context* Context, vs_interop_value*, void* UserData)
+	{
+		struct FLookup
+		{
+			const vs_interop_value* Set = nullptr;
+			unsigned Matches = 0;
+		} Lookup;
+		if (vs_interop_call_context_get_argument(Context, 0, &Lookup.Set) != VS_INTEROP_STATUS_OK)
+		{
+			return VS_INTEROP_CALLBACK_ERROR;
+		}
+		const auto Status = vs_interop_value_set_enumerate(Lookup.Set,
+		    [](const vs_interop_value* Key, void* Data) -> vs_interop_callback_result
+		    {
+			    auto& Test = *static_cast<FLookup*>(Data);
+			    std::uint8_t Found = 0;
+			    if (vs_interop_value_set_contains(Test.Set, Key, &Found) != VS_INTEROP_STATUS_OK || !Found)
+			    {
+				    return VS_INTEROP_CALLBACK_ERROR;
+			    }
+			    ++Test.Matches;
+			    return VS_INTEROP_CALLBACK_OK;
+		    }, &Lookup);
+		static_cast<FWorkerCallbackProbe*>(UserData)->ObjectKeyLookupPassed.store(
+		    Status == VS_INTEROP_STATUS_OK && Lookup.Matches == 1, std::memory_order_relaxed);
+		return VS_INTEROP_CALLBACK_OK;
 	}
 
 	vs_interop_callback_result VS_INTEROP_CALL HostWorkerDestroyed(
@@ -2225,7 +2258,7 @@ int main()
 		WorkerArrayParams[Index].type.type = VS_INTEROP_NATIVE_ARRAY;
 		WorkerArrayParams[Index].type.name = View(WorkerArrayNames[Index]);
 	}
-	vs_interop_native_param_desc WorkerBoxParams[3]{};
+	vs_interop_native_param_desc WorkerBoxParams[5]{};
 	for (auto& Parameter : WorkerBoxParams)
 	{
 		Parameter.struct_size = sizeof(Parameter);
@@ -2236,20 +2269,32 @@ int main()
 	                WorkerSession, View("host_worker_probe"), &IntType, &ValueInt, 1,
 	                &HostWorkerProbe, &WorkerProbe) == VS_INTEROP_STATUS_OK,
 	        "worker callback native registration") ||
-	    !Expect(vs_interop_value_create_array(WorkerExternal.Value, View("variant"), nullptr, 0) == VS_INTEROP_STATUS_OK, "unbound C variant storage creation") || !Expect(vs_interop_session_register_host_type(WorkerSession, &WorkerHost, &WorkerTypeId) == VS_INTEROP_STATUS_OK && vs_interop_session_register_host_type(WorkerSession, &WorkerEnum, &WorkerTypeId) == VS_INTEROP_STATUS_OK, "worker independent host and enum registrations") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture"), &VoidType, WorkerArrayParams, 3, &HostWorkerCapture, &WorkerProbe) == VS_INTEROP_STATUS_OK && vs_interop_session_register_native(WorkerSession, View("host_worker_empty"), &WorkerArrayParams[0].type, nullptr, 0, &HostWorkerEmpty, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker container native registrations") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture_box"), &VoidType, WorkerBoxParams, 3, &HostWorkerCaptureBox, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker boxed container native registration") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture_map"), &WorkerBoxParams[0].type, WorkerBoxParams, 3, &HostWorkerCaptureMap, &WorkerProbe) == VS_INTEROP_STATUS_OK && vs_interop_session_register_native(WorkerSession, View("host_worker_destroyed"), &VoidType, nullptr, 0, &HostWorkerDestroyed, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker map view and destructor native registrations"))
+	    !Expect(vs_interop_value_create_array(WorkerExternal.Value, View("variant"), nullptr, 0) == VS_INTEROP_STATUS_OK, "unbound C variant storage creation") || !Expect(vs_interop_session_register_host_type(WorkerSession, &WorkerHost, &WorkerTypeId) == VS_INTEROP_STATUS_OK && vs_interop_session_register_host_type(WorkerSession, &WorkerEnum, &WorkerTypeId) == VS_INTEROP_STATUS_OK, "worker independent host and enum registrations") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture"), &VoidType, WorkerArrayParams, 3, &HostWorkerCapture, &WorkerProbe) == VS_INTEROP_STATUS_OK && vs_interop_session_register_native(WorkerSession, View("host_worker_empty"), &WorkerArrayParams[0].type, nullptr, 0, &HostWorkerEmpty, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker container native registrations") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture_box"), &VoidType, WorkerBoxParams, 5, &HostWorkerCaptureBox, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker boxed container native registration") || !Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_capture_map"), &WorkerBoxParams[0].type, WorkerBoxParams, 3, &HostWorkerCaptureMap, &WorkerProbe) == VS_INTEROP_STATUS_OK && vs_interop_session_register_native(WorkerSession, View("host_worker_destroyed"), &VoidType, nullptr, 0, &HostWorkerDestroyed, &WorkerProbe) == VS_INTEROP_STATUS_OK, "worker map view and destructor native registrations"))
+	{
+		return EXIT_FAILURE;
+	}
+	vs_interop_native_param_desc WorkerKeySet{sizeof(WorkerKeySet)};
+	WorkerKeySet.type.struct_size = sizeof(WorkerKeySet.type);
+	WorkerKeySet.type.type = VS_INTEROP_NATIVE_SET;
+	WorkerKeySet.type.name = View("WorkerKey");
+	if (!Expect(vs_interop_session_register_native(WorkerSession, View("host_worker_check_key_set"),
+	                &VoidType, &WorkerKeySet, 1, &HostWorkerCheckKeySet, &WorkerProbe) == VS_INTEROP_STATUS_OK,
+	        "worker set key lookup registration"))
 	{
 		return EXIT_FAILURE;
 	}
 	const std::string WorkerSource =
 	    "import \"concurrent.vs\";\n"
 	    "class WorkerItem { public: int value = 7; ~WorkerItem() { host_worker_destroyed(); } };\n"
+	    "export class WorkerKey {}; class DerivedWorkerKey : public WorkerKey {};\n"
 	    "enum class WorkerScriptEnum { Ready };\n"
 	    "export void interop_worker(channel<int> output) {\n"
 	    "    array<variant> items = array<variant>();\n"
 	    "    host_worker_capture(items, array<WorkerHostValue>(), array<WorkerHostEnum>());\n"
 	    "    items.push(WorkerItem());\n"
 	    "    array<WorkerItem> boxed_items = array<WorkerItem>();\n"
-	    "    host_worker_capture_box(boxed_items, array<WorkerHostValue>(), array<WorkerScriptEnum>());\n"
+	    "    host_worker_capture_box(boxed_items, array<WorkerHostValue>(), array<WorkerScriptEnum>(), "
+	    "map<WorkerItem,int>(), set<WorkerItem>());\n"
 	    "    boxed_items.push(WorkerItem());\n"
 	    "    array<WorkerItem> mapped_items = array<WorkerItem>();\n"
 	    "    map<int,array<WorkerItem>> mapped = map<int,array<WorkerItem>>(); mapped[1] = mapped_items;\n"
@@ -2257,6 +2302,8 @@ int main()
 	    "    map<int,array<WorkerScriptEnum>> enums = map<int,array<WorkerScriptEnum>>(); enums[1] = array<WorkerScriptEnum>();\n"
 	    "    host_worker_capture_map(mapped, hosts, enums);\n"
 	    "    mapped_items.push(WorkerItem());\n"
+	    "    set<WorkerKey> keys = set<WorkerKey>(); keys.add(DerivedWorkerKey());\n"
+	    "    host_worker_check_key_set(keys);\n"
 	    "    array<variant> injected = host_worker_empty();\n"
 	    "    injected.push(WorkerItem());\n"
 	    "    output.send(host_worker_probe(41));\n"
@@ -2280,6 +2327,11 @@ int main()
 	        "worker rejects external module-capable aliases and preserves host/enum portability") ||
 	    !Expect(WorkerProbe.BoxCalls.load(std::memory_order_relaxed) == 1 && WorkerProbe.VariantExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_ENGINE_ERROR && WorkerProbe.HostExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_OK && WorkerProbe.EnumExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_OK && WorkerProbe.ExtractionPreserved.load(std::memory_order_relaxed),
 	        "worker extraction rejects empty script-class aliases and preserves independent boxed host/enum values") ||
+	    !Expect(WorkerProbe.ObjectKeyLookupPassed.load(std::memory_order_relaxed),
+	        "worker can look up a borrowed derived key using its base class set") ||
+	    !Expect(WorkerProbe.ObjectKeyMapExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_ENGINE_ERROR &&
+	                WorkerProbe.ObjectKeySetExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_ENGINE_ERROR,
+	        "worker cannot export empty containers with script object keys") ||
 	    !Expect(WorkerProbe.MapCalls.load(std::memory_order_relaxed) == 1 && WorkerProbe.MapExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_ENGINE_ERROR && WorkerProbe.HostMapExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_OK && WorkerProbe.EnumMapExtract.load(std::memory_order_relaxed) == VS_INTEROP_STATUS_OK && WorkerProbe.MapExtractionPreserved.load(std::memory_order_relaxed) && WorkerProbe.Destructors.load(std::memory_order_relaxed) == 4,
 	        "worker map views preserve module boundaries and exact script destruction") ||
 	    !Expect(vs_interop_session_destroy(WorkerSession) == VS_INTEROP_STATUS_OK,

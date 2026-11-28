@@ -125,7 +125,8 @@ public abstract class AbstractHost
 	const std::filesystem::path DotNet(VEROSCRIPT_CSHARP_AOT_DOTNET);
 	const std::filesystem::path BindGenProject(VEROSCRIPT_CSHARP_BINDGEN_CLI_PROJECT);
 	const std::string BindGenCommand = Quote(DotNet) + " run --project "
-		+ Quote(BindGenProject) + " --configuration Release --framework net9.0 -- "
+		+ Quote(BindGenProject) + " --configuration Release --framework net9.0"
+		+ " \"-p:Version=" VEROSCRIPT_CSHARP_AOT_TEST_VERSION "\" -- "
 		+ Quote(HostSource) + " --catalog " + Quote(Catalog)
 		+ " --aot-bridge " + Quote(Bridge);
 	if (!Run(BindGenCommand, "generate managed AOT bindings"))

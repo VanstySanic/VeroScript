@@ -173,7 +173,8 @@
 		std::string ResolveReceiverExpressionType(const FProgram& Program,
 		    const FDocumentSymbolResult& Symbols, const FTextPosition Position,
 		    const std::string_view Expression, const IHostBindingCatalog* Bindings,
-		    const std::string_view ActiveNamespace, const std::vector<FSymbolQueryHit>* PreLocals)
+		    const std::string_view ActiveNamespace, const std::vector<FSymbolQueryHit>* PreLocals,
+		    bool* OutAwait)
 		{
 			if (Expression.empty() || Expression.size() > 65536)
 			{
@@ -239,6 +240,11 @@
 			Parser.RestoreDeclarationContext(FragmentContext, false);
 			auto Fragment = Parser.ParseExpressionFragment(std::string(ActiveNamespace), {});
 			if (!Fragment || Parser.HasError()) return {};
+			if (OutAwait)
+			{
+				*OutAwait = Fragment->Kind == EExprKind::Call &&
+				    static_cast<const FCallExpr&>(*Fragment).Callee == CoroutineSyntax::Await;
+			}
 			FScopeStack Stack(1);
 			for (const auto& Local : Locals)
 			{
@@ -448,6 +454,22 @@
 				if (Expr.Kind == EExprKind::Call)
 				{
 					const auto& Call = static_cast<const FCallExpr&>(Expr);
+					if (Call.Callee == CoroutineSyntax::Await)
+					{
+						const auto Arguments = Call.GetArguments();
+						if (Arguments.size() != 1 || !Arguments.front()) return {};
+						const auto OperandType = Infer(*Arguments.front(), Depth + 1);
+						if (OperandType.empty()) return {};
+						// Carry the lexical operand type into Core's signature-only query.
+						// The synthetic cast supplies its result type without execution.
+						std::vector<std::unique_ptr<FExpr>> Value;
+						Value.push_back(std::make_unique<FNullptrLiteralExpr>());
+						std::vector<std::unique_ptr<FExpr>> TypedOperand;
+						TypedOperand.push_back(std::make_unique<FCallExpr>("cast", std::move(Value),
+						    std::vector<std::string>{OperandType}));
+						FCallExpr Await(CoroutineSyntax::Await, std::move(TypedOperand));
+						return GetTemplateQuery().ResolveExpressionType(Await);
+					}
 					if (Call.CalleeExpr) return CallableReturn(Infer(*Call.CalleeExpr, Depth + 1));
 					if (Call.Callee.empty()) return {};
 					if (const auto* Local = LookupLocal(Stack, Call.Callee);
@@ -791,7 +813,7 @@
 			return Infer(*Fragment, 0);
 		}
 
-		void RefineCallableLocalType(const FProgram& Program, const FDocumentSymbolResult& Symbols,
+		void RefineLocalInitializerType(const FProgram& Program, const FDocumentSymbolResult& Symbols,
 		    const IHostBindingCatalog* Bindings, FSymbolQueryHit& Hit)
 		{
 			if (Hit.InitializerRange.SourceId.empty() || TypeNameFromDetail(Hit.Detail) != "auto") return;
@@ -806,17 +828,17 @@
 				const auto Expression = std::string_view(Map->PreprocessedSource).substr(Range.Begin, Range.End - Range.Begin);
 				VeroScriptLexer Lexer(Expression);
 				const auto& Tokens = Lexer.Tokenize();
-				// Keep ordinary literal/constructor auto inference on its existing
-				// paths; this query enriches callable values only.
+				// Ordinary literal/constructor inference keeps its existing paths.
 				if (Lexer.HasError() || Tokens.empty() || (Tokens.front().Kind != ETokenKind::Identifier && Tokens.front().Lexeme != "::" && Tokens.front().Lexeme != "("))
 				{
 					return {};
 				}
 				const FTextPosition Position{Range.Position.Begin.Line, Range.Position.Begin.Column};
+				bool bAwait = false;
 				const auto Type = ResolveReceiverExpressionType(Program, Symbols, Position, Expression, Bindings,
 				    VeroScriptSymbolQuery::ResolveEnclosingNamespaceName(Program, Position,
-				        FindActiveNamespaceAt(Map->PreprocessedSource, Range.SourceId, Position)));
-				return Runtime::IsFunctionTypeName(Type) ? Type : std::string{};
+				        FindActiveNamespaceAt(Map->PreprocessedSource, Range.SourceId, Position)), nullptr, &bAwait);
+				return bAwait || Runtime::IsFunctionTypeName(Type) ? Type : std::string{};
 			};
 			const auto Type = ActiveCallableQueryScope && ActiveCallableQueryScope->Matches(Program)
 			    ? ActiveCallableQueryScope->CallableInitializerType(Range, Bindings, Infer)

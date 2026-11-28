@@ -17,7 +17,10 @@ add_executable(VeroScriptMobileSdkConsumer "${CMAKE_CURRENT_BINARY_DIR}/main.cpp
 target_compile_features(VeroScriptMobileSdkConsumer PRIVATE cxx_std_17)
 set_target_properties(VeroScriptMobileSdkConsumer PROPERTIES MACOSX_BUNDLE OFF)
 if(VERO_SDK_VM)
-	find_package(VeroScriptBytecodeVm ${VERO_SDK_VERSION} EXACT CONFIG REQUIRED)
+	if(NOT DEFINED VERO_SDK_VM_VERSION)
+		message(FATAL_ERROR "Missing mobile SDK consumer argument: VERO_SDK_VM_VERSION")
+	endif()
+	find_package(VeroScriptBytecodeVm ${VERO_SDK_VM_VERSION} EXACT CONFIG REQUIRED)
 endif()
 # Retain every object of the selected public library. An empty main linked
 # normally would allow a broken archive/dependency graph to pass unnoticed.

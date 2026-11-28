@@ -1,5 +1,9 @@
 # 指令碼編譯擴充
 
+## 宣告查詢
+
+`context.declarations(target, module, owner)` 依目標、模組 ID 和 owner ID 篩選宣告，保留原有順序。模組或 owner 為空時，對應條件不限。`context.has_top_level_function("::Example::run")` 查詢目前模組的頂層函式。替換型別後，同一階段可沿用原 owner ID 新增該階段允許的宣告。
+
 <a id="source-extension-activation"></a>
 
 使用宿主或應用提供的擴充，可在一般檢查前處理註記或產生宣告。在入口檔案開頭、選用註解及已有編譯器匯入之後，以 import compiler 啟用原始碼擴充；一般 import 不執行擴充註冊。

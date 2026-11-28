@@ -47,7 +47,12 @@
   "debug.attach.program": "要在宿主中新建工作階段載入的已儲存 .vs 入口檔案。兩側必須存在相同絕對路徑；相對路徑以所屬工作區或原始檔目錄為基準。",
   "command.attachToDomain": "附加至執行域",
   "debug.domain.label": "VeroScript: 附加至執行域",
-  "debug.attachMode": "program 在宿主中載入已儲存的指令碼（預設）。domain 連接宿主預備的持久執行域，不允許 program 或執行覆寫參數；宿主必須宣告支援執行域附加。",
+  "debug.attachMode": "program 可載入已儲存的指令碼。與 ownerId 和 programId 配合時選取宿主備妥的程式。domain 用於線上附加執行域。",
   "debug.domainId": "預期的宿主執行域 ID，僅用於 domain 模式。空白或省略時使用此端點提供的執行域。",
-  "setting.bracesOnNewLine": "在空宣告區塊或控制區塊中按 Enter 時，將左大括號移到獨立一行。沿用編輯器縮排，無需 Runtime。"
+  "setting.bracesOnNewLine": "在空宣告區塊或控制區塊中按 Enter 時，將左大括號移到獨立一行。沿用編輯器縮排，無需 Runtime。",
+  "debug.prepared.launch": "VeroScript: 啟動預備程式",
+  "debug.prepared.attach": "VeroScript: 附加至預備程式",
+  "debug.launchMode": "啟動 TCP DAP 宿主備妥的程式。",
+  "debug.prepared.ownerId": "預備 DAP 端點提供的宿主擁有者 ID，須完全相符。",
+  "debug.prepared.programId": "預備 DAP 端點提供的程式 ID，須完全相符。"
 }

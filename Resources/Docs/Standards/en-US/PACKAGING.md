@@ -76,7 +76,9 @@ Record native version, business version, public ABI, build identity and package-
 
 One ecosystem package identity must resolve to one payload. Do not place differing NuGets or sdists with the same ID/version in platform folders and rely on directory names to distinguish them. Express multi-target differences through ecosystem TFMs, RIDs, ABIs or platform tags; if merging is impossible, explicitly define distinct distribution identities without violating existing package ID/version contracts.
 
-Once a shared `any`/`wasm32` manifest is published into a managed collection, its business/scope/version identity is immutable, including optional symbols and declared support. Collect the complete shared inventory before sealing it; changes require a new business version. A clean rebuild may retain the configured version only after explicitly removing unpublished local outputs; deleting local files does not permit changing an identity already distributed to users.
+Complete the shared inventory before sealing an `any` or `wasm32` manifest. Changes to a managed business/scope/version's payload, optional symbols or declared support require a new business version.
+
+For unpublished local outputs, a clean rebuild can retain the registered version after the previous local outputs are explicitly removed. An unpublished local `Resources/any` entry can also be replaced in place with `--rebuild-local-resources`. Use a complete Resources-only candidate and update every referencing index in one transaction. Update the hashes and repeat the affected acceptance checks. A package already distributed to users keeps its original payload for that version.
 
 `any`/`wasm32` manifests do not record the publishing host native version. C# native-version context belongs to each consuming target index business entry; shared identity depends on the package content and contract.
 
@@ -150,7 +152,7 @@ Before removing old-format outputs, verify ownership, protected sources, process
 
 The new implementation must provide pure planning shared with producers, shared references/version selection, classification/ecosystem validation, cross-scope dependency/lock/rollback/reference-cleanup tests, rejection of contaminated sources and old formats, target capabilities/acceptance records, clean rebuilding and failure recovery. Until producers and verifiers satisfy these requirements, publish no new artifacts and do not certify the new layout with old planner output.
 
-A standards-only update starts no compilation, installer generation or release packaging. Synchronize six languages, navigation and existing-implementation guides; run these temporary documentation checks without publishing Release artifacts:
+A standards-only update starts no compilation, installer generation or release packaging. Synchronize all registered languages, navigation and existing-implementation guides; run these temporary documentation checks without publishing Release artifacts:
 
 ```text
 python Resources/Tools/Packaging/veroscript_docs.py check

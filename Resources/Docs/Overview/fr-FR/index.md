@@ -49,10 +49,12 @@ Les résultats antérieurs concernent uniquement les sources, artefacts et envir
 
 ## Documentation et publication
 
-Consultez l’[entrée utilisateur](../../User/fr-FR/index.md) pour la carte complète des modules. Les responsabilités documentaires, les six langues, les commandes de validation et les paquets All/User sont décrits dans le [guide de maintenance documentaire](../../Developer/fr-FR/index.md).
+Consultez l’[entrée utilisateur](../../User/fr-FR/index.md) pour la carte complète des modules. Les responsabilités documentaires, les langues enregistrées, les commandes de validation et les paquets All/User sont décrits dans le [guide de maintenance documentaire](../../Developer/fr-FR/index.md).
 
 Les liens et ancres des documents publiés fonctionnent hors ligne ; les références au code source et les sites externes nécessitent une connexion. User contient les usages et tutoriels ; All ajoute les guides de maintenance et les règles. Aucune de ces collections ne contient History.
 
 [Documentation utilisateur](../../User/fr-FR/index.md) · [Documentation développeur](../../Developer/fr-FR/index.md)
+
+<!-- locale-navigation -->
 
 Langue: [en-US](../en-US/index.md) · [fr-FR](index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

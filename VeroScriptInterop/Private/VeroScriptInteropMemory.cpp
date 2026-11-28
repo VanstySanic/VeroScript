@@ -11,8 +11,12 @@ using namespace VeroScript;
 using namespace VeroScript::Interop;
 namespace
 {
-	vs_interop_status Status(FMemoryResult R)
+	vs_interop_status Status(FMemoryResult R, FSessionState* State = nullptr)
 	{
+		if (State && !R && R.MessageId)
+		{
+			SetError(*State, Locale::FormatEnglish(R.MessageId));
+		}
 		switch (R.Status)
 		{
 		case EMemoryStatus::Ok:
@@ -54,14 +58,13 @@ namespace
 	vs_interop_status Invoke(
 	    vs_interop_session* Session, const vs_interop_call_context* Call, F&& Fn) noexcept
 	{
-		std::shared_ptr<FSessionState> Pin;
-		try
+		if ((Session != nullptr) == (Call != nullptr))
 		{
-			if ((Session != nullptr) == (Call != nullptr))
-			{
-				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
-			}
-			if (Call)
+			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+		}
+		if (Call)
+		{
+			try
 			{
 				const FScopedValueSession ValueSession(Call->Owner);
 				if (!Call->Native || !Call->Native->MemoryServices)
@@ -72,34 +75,17 @@ namespace
 				return Status(Fn(FCall{S.GetMemoryContext(), S.GetMemoryWork(), S.MemoryAddressesAllowed(),
 				    S.MemoryHostBindings()}));
 			}
-			Pin = Session->State;
-			if (!Pin)
+			catch (...)
 			{
-				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+				return TranslateException(nullptr);
 			}
-			if (auto R = RequireOwnerThread(*Pin); R != VS_INTEROP_STATUS_OK)
-			{
-				return R;
-			}
-			if (auto R = RequireIdleSession(*Pin, "memory operation"); R != VS_INTEROP_STATUS_OK)
-			{
-				// The shared guard uses ENGINE_ERROR for an active session. Preserve
-				// failures in the guard itself instead of reporting them as contention.
-				return R == VS_INTEROP_STATUS_ENGINE_ERROR ? VS_INTEROP_STATUS_BUSY : R;
-			}
-			FScopedSessionActivity Activity(*Pin);
-			const auto R = Fn(FCall{Pin->Session.GetMemoryContext(), {},
-			    Pin->Session.GetCapabilities().bAllowMemoryAddress, &Pin->Session.GetBindingCatalog()});
-			if (!R && R.MessageId)
-			{
-				SetError(*Pin, Locale::FormatEnglish(R.MessageId));
-			}
-			return Status(R);
 		}
-		catch (...)
+		return InvokeIdleSessionOperation(Session, "memory operation", [&](FSessionState& State)
 		{
-			return TranslateException(Pin.get());
-		}
+			auto& CoreSession = State.Session;
+			return Status(Fn(FCall{CoreSession.GetMemoryContext(), {},
+			    CoreSession.GetCapabilities().bAllowMemoryAddress, &CoreSession.GetBindingCatalog()}), &State);
+		});
 	}
 	FMemoryResult Invalid()
 	{
@@ -192,11 +178,14 @@ extern "C"
 	vs_interop_status VS_INTEROP_CALL vs_interop_session_set_stdlib_limits(
 	    vs_interop_session* S, const vs_interop_stdlib_limits* L)
 	{
-		if (!L || L->struct_size < sizeof(*L) || L->reserved) return VS_INTEROP_STATUS_INVALID_ARGUMENT;
-		const FStandardLibraryLimits Limits{L->max_text_bytes, L->max_read_bytes, L->max_split_parts};
-		return Invoke(S, nullptr, [&](FCall)
+		if (!L || L->struct_size < sizeof(*L) || L->reserved)
 		{
-			return S->State->Session.SetStandardLibraryLimits(Limits);
+			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+		}
+		const FStandardLibraryLimits Limits{L->max_text_bytes, L->max_read_bytes, L->max_split_parts};
+		return InvokeIdleSessionOperation(S, "memory operation", [&](FSessionState& State)
+		{
+			return Status(State.Session.SetStandardLibraryLimits(Limits), &State);
 		});
 	}
 

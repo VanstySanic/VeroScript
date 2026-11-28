@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "セッション呼び出しの進行中は、{0} は許可されません",
   "diag.hot_reload_state_migration_failed": "ホット リロード状態の移行に失敗しました: {0}",
   "diag.hot_reload_initialization_failed": "ホット リロードの初期化が完了しませんでした。以前のモジュールを復元しました",
+  "diag.hot_reload_validation_requires_prepared": "ホットリロードの検証には準備済みの候補と検証コールバックが必要です。セッションの所有スレッドが待機中に実行してください",
+  "diag.hot_reload_candidate_rejected": "ホットリロードの候補は検証を通過しませんでした",
+  "diag.hot_reload_candidate_validation_failed": "ホットリロードの候補の検証に失敗しました（{0}）",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "Run の進行中は LoadFile は許可されません",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "Run の進行中は LoadSource は許可されません",
   "diag.nothing_to_reload": "リロードするものは何もありません",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults には null 以外のオブジェクトが必要です",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults が、ロードされたモジュールに存在しないオブジェクト タイプを受け取りました: {0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults でタイプの無効な継承グラフが検出されました: {0}",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults はタイプ {0} のコンパイルされたデフォルト本文を見つけることができませんでした"
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults はタイプ {0} のコンパイルされたデフォルト本文を見つけることができませんでした",
+  "diag.session_coroutine_start_requires_loaded_program": "開始にはアイドル状態の所有スレッドと、コルーチンを有効にした読み込み済みプログラムが必要です",
+  "diag.session_coroutine_entry_requires_free_function": "コルーチンの入口は一意の自由関数に解決されなければなりません",
+  "diag.session_coroutine_borrowed_argument": "コルーチンの引数は実行中のストレージを借用できません",
+  "diag.session_coroutine_invalid_or_busy": "コルーチンハンドルが無効か、実行中です",
+  "diag.session_coroutine_ended": "コルーチンはすでに終了しています",
+  "diag.session_coroutine_value_safe_point_failed": "コルーチンの値のセーフポイントに入れません"
 }

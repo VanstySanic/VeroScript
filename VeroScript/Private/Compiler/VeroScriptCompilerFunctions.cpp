@@ -36,9 +36,11 @@ namespace VeroScript
 		int MatchCount = 0;
 		const std::vector<std::string> LookupNames =
 		    BuildFreeFunctionLookupNames(Name, ReferenceModulePath);
-		for (const FFunctionDecl& Function : ActiveProgram->Functions)
+		std::vector<std::size_t> MergedIndices;
+		for (const auto Index : FindDeclarationCandidates(SourceFunctionNames, LookupNames, MergedIndices))
 		{
-			if (std::find(LookupNames.begin(), LookupNames.end(), Function.Name) == LookupNames.end() || !CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
+			const auto& Function = ActiveProgram->Functions[Index];
+			if (!CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath))
 			{
 				continue;
 			}
@@ -62,19 +64,22 @@ namespace VeroScript
 		}
 		const auto HasAccessibleFunction = [&](const std::string& Candidate)
 		{
-			if (ActiveNatives && std::any_of(ActiveNatives->begin(), ActiveNatives->end(), [&](const auto& N)
+			if (ActiveNatives)
 			{
-				return N.Name == Candidate && CanAccessNativeBinding(N.Origin);
-			}))
-			{
-				return true;
+				for (const auto Index : FindDeclarationCandidates(NativeFunctionNames, Candidate))
+				{
+					const auto& Native = (*ActiveNatives)[Index];
+					if (Native.Name == Candidate && CanAccessNativeBinding(Native.Origin))
+					{
+						return true;
+					}
+				}
 			}
-			return std::any_of(
-			    ActiveProgram->Functions.begin(),
-			    ActiveProgram->Functions.end(),
-			    [&](const FFunctionDecl& Function)
+			const auto& Candidates = FindDeclarationCandidates(SourceFunctionNames, Candidate);
+			return std::any_of(Candidates.begin(), Candidates.end(), [&](const std::size_t Index)
 			{
-				return Function.Name == Candidate && CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath);
+				const auto& Function = ActiveProgram->Functions[Index];
+				return CanAccessSymbol(Function.ModulePath, Function.bExported, ReferenceModulePath);
 			});
 		};
 		for (const std::string& Candidate : BuildLexicalNamespaceLookupNames(Name))
@@ -1308,7 +1313,7 @@ namespace VeroScript
 		{
 			if (!EmitField(Field)) return FailConstructorCompilation();
 		}
-		if (!Constructor.Body || !CompileBlock(*Constructor.Body))
+		if (!bInspectDeclarations && !CompileBlock(*Constructor.Body))
 		{
 			return FailConstructorCompilation();
 		}

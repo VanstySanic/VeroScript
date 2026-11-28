@@ -866,6 +866,20 @@ namespace
 			Source = "/// Replacement docs\n@Fresh(mark=10) struct Replacement {int value=19;};";
 		}
 	};
+	struct FAppendToReplacement : FReplaceType
+	{
+		void Process(const FCompileProcessingContext& C, FCompileProcessingOutput& O) override
+		{
+			FReplaceType::Process(C, O);
+			for (const auto& D : C.Declarations)
+			{
+				if (D.Name == "Replacement" && D.Target == EAnnotationTarget::Struct)
+				{
+					O.AddDeclaration({D.ModulePath, {}, D.Id, C.Snapshot}, "public: struct Nested {int value=23;};");
+				}
+			}
+		}
+	};
 	struct FReplaceFullGenericType : ICompileProcessor
 	{
 		void Process(const FCompileProcessingContext& C, FCompileProcessingOutput& O) override
@@ -1642,6 +1656,8 @@ int main()
 	Run("struct Locked final{};class Lifetime{public:virtual ~Lifetime(){}};int Echo(const int& value){return value;}void main(){int n=4;print(Echo(&n));}", Options<FModifierProbe>(16, 0), "4\n", false);
 	Run("/// Clear me\nclass Commented{};void main(){type<Commented> t=type<Commented>();print(t.comment_count());}", Options<FClearComments>(16, 32), "0\n");
 	Run("struct Replacement{int value=1;};void main(){Replacement r=Replacement();print(r.value);}", Options<FReplaceType>(4, 4), "19\n");
+	Run("struct Replacement{int value=1;};void main(){Replacement r=Replacement();Replacement::Nested n=Replacement::Nested();print(r.value);print(n.value);}",
+	    Options<FAppendToReplacement>(4, 2 | 4), "19\n23\n");
 	Run("/// Original docs\n@Tag(mark=9) struct Replacement{int value=1;};"
 	    "void main(){type<Replacement> t=type<Replacement>();print(t.annotation_count());print(t.has_annotation(\"@Tag\"));print(t.metadata(\"mark\"));print(t.documentation());print(len(module_info().documentation()));}",
 	    Options<FReplaceType>(4, 4), "1\ntrue\n9\nOriginal docs\n0\n");

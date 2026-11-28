@@ -10,8 +10,6 @@ Utilisez un SDK mobile correspondant dans une application Android/iOS. L’appli
 
 3. Réessayez avec `void main() { int x = ; }` et une langue autre que l’anglais. Affichez les diagnostics et vérifiez la réactivité UI. Restaurez le script valide, imposez des limites d’exécution et validez l’application signée sur chaque cible prise en charge.
 
-[en-US](../../en-US/toolchain/19-mobile-embedding.md) · [fr-FR](19-mobile-embedding.md) · [ja-JP](../../ja-JP/toolchain/19-mobile-embedding.md) · [ko-KR](../../ko-KR/toolchain/19-mobile-embedding.md) · [zh-CN](../../zh-CN/toolchain/19-mobile-embedding.md) · [zh-TW](../../zh-TW/toolchain/19-mobile-embedding.md)
-
 <!-- docs-navigation -->
 
 ---

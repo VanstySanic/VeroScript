@@ -1,6 +1,6 @@
 # Diagnostics and localization
 
-Use FError::Code/Id() and script error.message_id() for program logic; raw message text is not a stable protocol. Six locales are supplied in Resources/Localization/<locale>/json.json. Categories/path presentation and binding errors are translated; backend and user-converter details stay in their original form.
+Use FError::Code/Id() and script error.message_id() for program logic; raw message text is not a stable protocol. Localized diagnostics are supplied in Resources/Localization/<locale>/json.json. Categories/path presentation and binding errors are translated; backend and user-converter details stay in their original form.
 
 FScriptError.MessageId/MessageArgs can be rendered by the host diagnostic service. Ordinary JSON errors take two arguments: raw detail and instance JSON Pointer (empty at root). json.mapping.declaration takes one detail argument. Missing catalogs/languages fall back to authoritative English without changing category/path. Failure to allocate display metadata preserves the original error.
 

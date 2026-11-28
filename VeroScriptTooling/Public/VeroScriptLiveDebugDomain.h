@@ -39,6 +39,9 @@ namespace VeroScript::Tooling
 		bool bCanUseConditionalBreakpoints = false;
 		bool bCanSetVariable = false;
 		bool bCanTerminate = false;
+		// Required on a prepared endpoint. Identifies the host-authorized program
+		// snapshot, entry and execution configuration, including its arguments.
+		std::string ProgramId;
 	};
 
 	/**
@@ -55,6 +58,13 @@ namespace VeroScript::Tooling
 	 * A host with concurrent script calls must serialize debugged calls within
 	 * this domain until the adapter gains thread-aware stack and frame requests.
 	 * Event callbacks must not block and must not be emitted from Connect().
+	 * A coroutine-aware host may publish EDapEventKind::Coroutine once active.
+	 * Use the same ID when the coroutine starts, resumes, parks or finishes.
+	 * The C++ Session bridge's BeginExecution distinguishes coroutine start,
+	 * resume and cancellation. The host observes the returned FCoroutineResult
+	 * to report Yielded, Waiting, Cancelled, Completed or Failed; EndExecution
+	 * alone only closes an execution slice. Yield and await do not establish a
+	 * DAP stop, and completion of one coroutine does not terminate the connection.
 	 * A failed Connect() leaves the domain disconnected and retains no callback.
 	 * Capability flags in Info() must match the operations the host accepts;
 	 * unsupported requests return bSuccess=false without changing VM state.
@@ -82,6 +92,12 @@ namespace VeroScript::Tooling
 		virtual ~IVeroScriptLiveDebugDomain() = default;
 		virtual FLiveDebugDomainInfo Info() const = 0;
 		virtual bool Connect(FEventHandler Handler, std::string& OutError) = 0;
+		// For PreparedLaunch the host schedules its pinned entry on the owner
+		// thread, returning before execution can wait for DAP. For
+		// PreparedProgramAttach this enables debugging of the pinned program.
+		// A prepared bridge must reject activation if its pinned authorization is
+		// no longer current, including a change between Info() and activation.
+		// It must not retarget an active connection to a replacement program.
 		virtual bool Activate(std::string& OutError) = 0;
 		virtual void Disconnect() noexcept = 0;
 		virtual FDapSetBreakpointsResult SetBreakpoints(

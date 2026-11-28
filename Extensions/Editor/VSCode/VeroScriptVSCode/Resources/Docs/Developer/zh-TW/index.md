@@ -1,10 +1,10 @@
 # 開發者文件 — VS Code
 
-編輯器與原生宿主的公共職責及六語言維護統一見 [公共編輯器整合](../../../../../../../../Resources/Docs/Developer/zh-TW/editors.md)。
+編輯器與原生宿主的公共職責及本地化維護統一見 [公共編輯器整合](../../../../../../../../Resources/Docs/Developer/zh-TW/editors.md)。
 
 Core、Tooling、VM、JIT 與 GUI 提供者應來自相符的原生原始碼／建置設定，包括 C++ 語言模式；僅產品版本相同無法證明 ABI 相容。SDK 整合案例透過補全與懸停涵蓋靜態泛型、handle 和巢狀型別接收者。選用的 `GetLastJitDiagnostics` 快照屬於 C++ 宿主 API，目前 LSP／DAP 線路協定不提供此介面。
 
-執行時 UI 訊息採用 `vscode.l10n.t` 與 `Resources/Localization/Bundles`。`Resources/Localization/<locale>/manifest.json` 生成 `package.nls`；保持參數編號與清單引用一致。
+執行時的介面訊息使用 `vscode.l10n.t`。譯文正本與產生的檔案請參閱[共用在地化指南](../../../../../../../../Resources/Docs/Developer/zh-TW/editors.md#vscode-localization)。保留訊息 ID、引數編號及資訊清單參照。
 
 使用 Node.js 22.18.0+ 與桌面 VS Code 1.106.0+，在模組目錄執行以下命令。單元測試涵蓋設定與介面資源；整合測試需要桌面 Electron/VS Code 和目前 Runtime。執行域協定 fixture 不執行 VM。檢查 package:contents 與 VSIX 授權；原生驗收、遠端宿主、真實應用執行域分別提供報告。
 

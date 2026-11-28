@@ -4,7 +4,9 @@
 #include "VeroScriptNumericBindings.h"
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCompilerStackGuard.h"
 #include "VeroScriptConstantEvaluation.h"
+#include "VeroScriptCoroutineSyntax.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptBuiltins.h"
@@ -158,7 +160,9 @@ namespace VeroScript
 	{
 		constexpr std::size_t MaxExpressionCompileStackCost = 640u * 1024u;
 		const std::size_t StackCost = ExpressionCompileStackCost(Expression.Kind);
-		if (StackCost > MaxExpressionCompileStackCost || ActiveExpressionCompileStackCost > MaxExpressionCompileStackCost - StackCost)
+		if (StackCost > MaxExpressionCompileStackCost ||
+		    ActiveExpressionCompileStackCost > MaxExpressionCompileStackCost - StackCost ||
+		    !HasCompilerStackHeadroom())
 		{
 			ReportError("expression nested too deeply", Expression.Location);
 			return false;
@@ -320,6 +324,11 @@ namespace VeroScript
 	bool VeroScriptCompiler::CompileCallExpression(const FExpr& Expression)
 	{
 		FEmitter Emitter = MakeEmitter();
+		const auto& Call = static_cast<const FCallExpr&>(Expression);
+		if (Call.Callee == CoroutineSyntax::Await)
+		{
+			return CompileSuspension(Call, Emitter, false);
+		}
 		switch (Expression.Kind)
 		{
 		#include "Expression/VeroScriptCompilerExpressionCall.inl"

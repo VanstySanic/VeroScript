@@ -140,6 +140,12 @@ var result = session.Run();
 
 `VeroScriptRuntime.Translate(englishMessage)` は、プロセス全体の現在の言語とカタログを使用して診断メッセージを翻訳します。埋め込み NUL を含む未知のメッセージは変更せずに返し、空の入力は空の文字列を返します。null 入力と不正な UTF-16 は拒否します。バインディングは `vs_interop_locale_translate` が返すモジュール所有の UTF-8 バッファをマネージド文字列にコピーし、成功時も失敗時も `vs_interop_buffer_destroy` で解放します。
 
+<a id="session-disposal"></a>
+
+## セッションの破棄
+
+`VeroScriptSession.Dispose()` が成功すると、以後マネージドラッパーは使用できません。すでに進行中のネイティブ呼び出しや破棄処理は、戻るまでコールバックを呼び出すことがあります。それまで、コールバックが使うアプリケーションの状態を維持してください。作成スレッドと借用値の規則は引き続き適用されます。
+
 ## 保持された callable の破棄
 
 <a id="callable-disposal"></a>

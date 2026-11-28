@@ -133,7 +133,7 @@ or inaccessible descriptors fail at runtime. Private or protected members,
 host members, static fields, constructors, destructors, and deleted methods
 remain queryable but cannot be executed through these APIs. C++, Python and C# AOT currently reject
 executable reflection at compile time. Bytecode packages from older development builds are not supported.
-Rebuild them from source with the current compiler; the initial-release version remains 0.1.1.
+Rebuild them from source with the current compiler.
 See the [complete executable example](../../../../Scripts/examples/reflection_executable.vs).
 
 `invoke` and `invoke_static` support reference parameters and reference returns. Pass reference arguments explicitly as `&value` or `ref value`; their types must match exactly, and writable references cannot bind read-only storage. Use `invoke<int&>(receiver, ...)` or `invoke<const int&>(receiver, ...)` for reference returns, and the same type arguments with `invoke_static`. Returned references preserve aliasing and constness; ordinary value reads dereference them. Storage uses the same managed reference cells as ordinary calls, without copying arguments to simulate writeback. All arguments are validated before entering the method. Changes made before a method throws follow ordinary call semantics.

@@ -13,6 +13,7 @@ namespace VeroScript::Runtime
 		INumericCallServices *Numeric = nullptr;
 		I18n::II18nCallServices *I18n = nullptr;
 		IScriptCallInvoker *Invoker = nullptr;
+		bool (*CanContinueClone)(IScriptCallInvoker *) = nullptr;
 	};
 
 	inline thread_local const FHostValueServices *ActiveHostValueServices = nullptr;
@@ -23,8 +24,9 @@ namespace VeroScript::Runtime
 	{
 	  public:
 		FHostValueServicesScope(IMemoryCallServices *Memory, INumericCallServices *Numeric,
-								I18n::II18nCallServices *I18n, IScriptCallInvoker *Invoker)
-			: Services{Memory, Numeric, I18n, Invoker}, Previous(ActiveHostValueServices)
+								I18n::II18nCallServices *I18n, IScriptCallInvoker *Invoker,
+								bool (*CanContinueClone)(IScriptCallInvoker *))
+			: Services{Memory, Numeric, I18n, Invoker, CanContinueClone}, Previous(ActiveHostValueServices)
 		{
 			ActiveHostValueServices = &Services;
 		}
@@ -41,6 +43,12 @@ namespace VeroScript::Runtime
 		FHostValueServices Services;
 		const FHostValueServices *Previous;
 	};
+
+	inline bool CanContinueHostValueClone()
+	{
+		const auto *Services = ActiveHostValueServices;
+		return !Services || !Services->CanContinueClone || Services->CanContinueClone(Services->Invoker);
+	}
 
 	inline void InheritHostValueServices(FNativeCallContext &Context)
 	{

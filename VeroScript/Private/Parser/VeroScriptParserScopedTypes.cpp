@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptParser.h"
+#include "Compiler/VeroScriptCompilerStackGuard.h"
 #include "VeroScriptParserLookup.h"
 
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
@@ -177,7 +178,7 @@ namespace VeroScript
 	bool VeroScriptParser::ParseScopedTypeDeclaration(const EMemberAccess Access, FDeclMeta &&Meta,
 	    const bool Local)
 	{
-		if (TypeFrames.size() >= 64)
+		if (TypeFrames.size() >= 64 || !HasCompilerStackHeadroom())
 		{
 			ReportErrorAt(Peek(), "type declaration nested too deeply");
 			return false;

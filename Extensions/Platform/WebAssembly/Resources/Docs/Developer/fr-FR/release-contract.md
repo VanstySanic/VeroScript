@@ -10,7 +10,7 @@ Utilisez le module et la cible CMake `VeroScriptWebAssembly`, l’espace de noms
 
 ## Artefacts et vérification de publication
 
-Publiez les huit fichiers : les paires `.mjs`/`.wasm` interactive et rapide, le wrapper `.ts`/`.d.ts` et les deux déclarations moteur `.d.mts`. La bibliothèque standard et les catalogues sont intégrés au système de fichiers virtuel. Vérifiez les types des bindings et déclarations, contrôlez l’inventaire complet et exercez le SDK généré dans Chromium sans interface, avec entrée interactive, Web Workers et arrêt des Workers. L’audit des artefacts applique en Release des budgets de 17 MiB pour le Wasm interactif et de 11 MiB pour le Wasm rapide. Ce sont des limites de publication, non d’ABI ; la vérification des sources seule ne prouve pas l’acceptation dans le navigateur.
+Publiez les huit fichiers : les paires `.mjs`/`.wasm` interactive et rapide, le wrapper `.ts`/`.d.ts` et les deux déclarations moteur `.d.mts`. La bibliothèque standard et les catalogues sont intégrés au système de fichiers virtuel. Vérifiez les types des bindings et déclarations, contrôlez l’inventaire complet et exercez le SDK généré dans Chromium sans interface, avec entrée interactive, Web Workers et arrêt des Workers. L’audit des artefacts applique en Release des budgets de 17 MiB pour le Wasm interactif et de 11 MiB + 64 KiB pour le Wasm rapide. Ce sont des limites de publication, non d’ABI ; la vérification des sources seule ne prouve pas l’acceptation dans le navigateur.
 
 La base actuelle comprend les nombres exacts et les portées des types imbriqués, locaux et génériques.
 

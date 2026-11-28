@@ -35,14 +35,13 @@ VeroScriptCppBindGen Include/Types.hpp Include/Api.hpp `
   --manifest build/bindings.manifest.json
 ```
 
-Open the catalog and one API reference. The catalog is consumed by checking and
-tooling; the API reference is for people. It does not register callbacks for
-you. Add the matching native registrations in the host, then validate the
-catalog and check a script that calls one registered function.
+Open the catalog and one API reference. Prepare `script.vs` to call a function
+declared in the catalog, then validate the catalog and check the script. The
+host must register the matching native callbacks before it runs the script.
 
 ```powershell
 veroscript bindings validate build/bindings.json
-veroscript --check script.vs --binding-catalog build/bindings.json
+veroscript --check --binding-catalog build/bindings.json script.vs
 ```
 
 If BindGen reports an unsupported declaration, keep the boundary explicit:
@@ -76,10 +75,10 @@ template, or storage semantics remain errors.
 
 ## Step 4: generate native source from VeroScript
 
-If the input is VeroScript and the deployment target is a native build, use AOT:
+Copy the self-contained [hello.vs](../../../../../VeroScript/Resources/Scripts/examples/hello.vs) to the working directory as `aot_input.vs` for this step.
 
 ```powershell
-veroscript aot script.vs -o build/generated.cpp
+veroscript aot aot_input.vs -o build/generated.cpp
 ```
 
 The result is C++17 source, not an executable. Compile it in the target host

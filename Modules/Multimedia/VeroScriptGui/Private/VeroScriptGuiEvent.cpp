@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiEvent.h"
+#include "VeroScriptGuiContext.h"
 
 namespace VeroScript::Gui
 {
@@ -83,6 +84,14 @@ namespace VeroScript::Gui
 		{
 			Error = "gui.wrong_thread: disconnect on the GUI owner thread";
 			return false;
+		}
+		if (const auto Widget = Value->Widget.lock())
+		{
+			if (const auto Context = Widget->Context.lock(); Context && Context->bValidatingCandidate)
+			{
+				Error = "gui.reentrant_operation: the mounted context is read-only during candidate validation";
+				return false;
+			}
 		}
 		Value->bActive = false;
 		Value->Callback = {};

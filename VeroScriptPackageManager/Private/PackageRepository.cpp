@@ -66,12 +66,6 @@ namespace VeroScript::Packages::Detail
 			return Found->second;
 		}
 		std::vector<FCandidate> Result;
-		if (Src["kind"] != "registry")
-		{
-			Result.push_back(Local(Name, Spec));
-			Cache[Key] = Result;
-			return Result;
-		}
 		const auto AddPrevious = [&]()
 		{
 			if (Previous.is_object() && Previous.value("name", "") == Name &&
@@ -101,6 +95,28 @@ namespace VeroScript::Packages::Detail
 				Result.push_back(std::move(C));
 			}
 		};
+		if (Src["kind"] != "registry")
+		{
+			if (Src["kind"] == "archive" && !Options.Upgrade &&
+			    !fs::exists(Absolute(Src.at("location"), Layout.Root)))
+			{
+				// Resolve against the previous immutable archive identity. The
+				// caller still needs verified installed content or the archive
+				// itself before this candidate can be committed.
+				AddPrevious();
+				if (!Result.empty() && Spec.contains("signatures") &&
+				    Spec.at("signatures") != Result.front().Artifact.value("signatures", J{}))
+				{
+					Result.clear();
+				}
+			}
+			if (Result.empty())
+			{
+				Result.push_back(Local(Name, Spec));
+			}
+			Cache[Key] = Result;
+			return Result;
+		}
 		AddPrevious();
 		if (Options.Locked)
 		{
@@ -242,7 +258,9 @@ namespace VeroScript::Packages::Detail
 			    {"conflicts", Meta.value("conflicts", J::object())},
 			    {"requires", C.Artifact.value("requires", J::object())},
 			    {"target", C.Artifact.value("target", J::object())}};
-			C.Manifest = Manifest(C.Manifest);
+			// Registry records carry target and shared dependencies. The verified
+			// archive supplies the native entries and target-specific digest pins.
+			C.Manifest = RegistryMetadataManifest(C.Manifest);
 			try
 			{
 				Compatible(C.Manifest, Layout, Options);

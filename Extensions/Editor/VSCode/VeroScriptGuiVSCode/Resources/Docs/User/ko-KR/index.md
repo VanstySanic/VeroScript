@@ -4,7 +4,7 @@
 
 위젯, 속성, `bind:`／`on:`, 열거형 값과 경로 완성, 호버, 개요, 접기, 대응 태그 강조, 6／8자리 16진수 색상 편집을 제공합니다. 원래 이름과 Mark 별칭은 대소문자를 구분하며 `bind:`／`on:`에는 `xmlns`가 필요 없습니다. VSWCSS는 네이티브 GUI의 지원 범위입니다. 구조 진단은 정보 수준이며 최종 판단은 네이티브 컴파일러가 합니다. 인라인 스크립트는 구문 색상만 제공하고 별도 GUI LSP나 식 의미 분석은 없습니다.
 
-내장 힌트는 ListView/ListItem, TreeView/TreeItem, TableView/TableColumn/TableRow, ComboBox, TabView/TabItem, Menu/MenuItem, Dialog 및 상속 속성과 이벤트를 지원합니다. SelectionColor / selection-color는 마크업 색상 편집을 지원하며 Popup Placement는 below, right, center를 제안합니다. 실행에는 같은 소스로 다시 빌드한 GUI 공급자와 스크립트 라이브러리가 필요합니다. 이전 0.1.1 바이너리를 변경된 네이티브 구조와 섞지 마세요. [GUI 프레임워크](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/ko-KR/Reference/Framework.md).
+내장 힌트는 ListView/ListItem, TreeView/TreeItem, TableView/TableColumn/TableRow, ComboBox, TabView/TabItem, Menu/MenuItem, Dialog 및 상속 속성과 이벤트를 지원합니다. SelectionColor / selection-color는 마크업 색상 편집을 지원하며 Popup Placement는 below, right, center를 제안합니다. 실행 시에는 서로 호환되는 빌드의 GUI 공급자, 스크립트 라이브러리 및 네이티브 구성 요소를 사용하세요. [GUI 프레임워크](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/ko-KR/Reference/Framework.md).
 
 **VeroScript GUI**의 검사, 컴파일, 미리 보기, 진입점 선택, 출력 표시 명령을 사용합니다. 미리 보기는 네이티브 앱을 실행합니다. `veroscript.runtimePath`에 GUI 및 GUI 스크립트를 지원하는 Runtime을 지정하고 필요한 네이티브 공급자를 준비하세요. 편집만으로는 네이티브 프로세스를 시작하지 않습니다.
 

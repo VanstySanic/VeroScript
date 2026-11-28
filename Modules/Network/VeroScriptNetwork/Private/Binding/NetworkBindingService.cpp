@@ -106,8 +106,12 @@ namespace VeroScript::NetworkBinding
 				{
 					const auto Self = Service.lock();
 					const auto OwnerContext = Context.lock();
-					const auto* Value = Root.Read();
-					if (!Self || !OwnerContext || !Value)
+					if (!Self || !OwnerContext)
+					{
+						return;
+					}
+					const auto* Value = Self->State.Host->ReadValueRoot(Root);
+					if (!Value)
 					{
 						return;
 					}
@@ -193,7 +197,7 @@ namespace VeroScript::NetworkBinding
 				Error = "Script completions require the context owner thread";
 				return false;
 			}
-			if (!ScopeRoot.IsValid() || Invoker.GetProgramOwner() != Program ||
+			if (!State.Host->ReadValueRoot(ScopeRoot) || Invoker.GetProgramOwner() != Program ||
 				Invoker.GetProgramGeneration() != Generation)
 			{
 				Error = "Network context belongs to a different or retired script program generation";

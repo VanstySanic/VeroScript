@@ -30,9 +30,13 @@ Core와 대상 AOT 구현 지문에는 `Shared/Private/VeroScriptFloatParsing.h`
 
 <a id="mobile-message-coverage"></a>
 
-Mobile 카탈로그는 C++ Session/runner, Android AOT/Java 검증, iOS 팩터리/백엔드 오류를 모두 다룹니다. C++와 Java는 기존 번역 진입점을 사용하고 JNI/NSError는 경계에서 예외를 번역합니다. std::system_error는 코드와 범주를 바꾸지 않고 프로젝트 문맥만 번역하며 OS 접미사는 시스템 라이브러리 언어를 따릅니다. 리소스 실패 시 기존 대체 동작을 유지하고 여섯 언어의 키와 자리표시자를 일치시키세요.
+Mobile 카탈로그는 C++ Session/runner, Android AOT/Java 검증, iOS 팩터리/백엔드 오류를 모두 다룹니다. C++와 Java는 기존 번역 진입점을 사용하고 JNI/NSError는 경계에서 예외를 번역합니다. std::system_error는 코드와 범주를 바꾸지 않고 프로젝트 문맥만 번역하며 OS 접미사는 시스템 라이브러리 언어를 따릅니다. 리소스 실패 시 기존 대체 동작을 유지하고 등록된 언어의 키와 자리표시자를 일치시키세요.
 
 Core/C++/C 전용 소스 호스트는 `VEROSCRIPT_BUILD_MOBILE_ADAPTERS=OFF`로 어댑터를 끌 수 있습니다. `VEROSCRIPT_INTEROP_STATIC=ON`은 소스/정적 모바일 빌드 옵션이며 데스크톱 공유 Interop 배포를 바꾸지 않습니다.
+
+공식 모바일 SDK는 설치된 CMake 내보내기에서 정확한 `bundledNativeVersions`를 읽어 기록합니다. 구성 요소 버전은 모든 슬라이스에서 일치해야 합니다. 개별 버전은 SDK 또는 Core 버전과 다를 수 있습니다.
+
+네이티브 확장 계약이 포함된 모바일 Core SDK 내보내기는 CMake 소스 빌드에서 타깃을 선택하는 데 필요한 네이티브 버전과 빌드 식별 정보를 제공합니다. C++과 Interop은 `VS_VEROSCRIPT_VM_VERSION`으로 선택된 정확한 VM 제품 버전의 `VeroScriptBytecodeVm`을 사용합니다. 가져온 모바일 타깃은 같은 CMake 구성에서 충돌하는 Core 소스 식별 정보나 구성 요소 버전을 거부합니다. [Core SDK 선택 안내](../../../../../../../../VeroScript/Resources/Docs/Developer/ko-KR/build-and-assets.md#source-core-sdk-selection)
 
 <!-- docs-navigation -->
 

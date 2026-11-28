@@ -398,6 +398,28 @@ namespace VeroScript
 				}
 				return false;
 			}
+			if (bIsolatedReload)
+			{
+				const bool bConsole = (Builtin >= EBuiltinId::ConsoleWrite && Builtin <= EBuiltinId::ConsoleIsInteractive) ||
+				    (Builtin >= EBuiltinId::ConsoleSupportsColor && Builtin <= EBuiltinId::ConsoleHeight);
+				const bool bChannelEffect = (Builtin >= EBuiltinId::MakeChannel && Builtin <= EBuiltinId::ChannelRecv) ||
+				    Builtin == EBuiltinId::ChannelClose ||
+				    (Builtin >= EBuiltinId::ChannelTrySend && Builtin <= EBuiltinId::ChannelRecvFor) ||
+				    Builtin == EBuiltinId::ChannelSetCapacity;
+				const bool bTaskEffect = Builtin == EBuiltinId::JoinTask || Builtin == EBuiltinId::JoinTaskFor ||
+				    Builtin == EBuiltinId::CancelTask ||
+				    (Builtin >= EBuiltinId::TypedTaskBind && Builtin <= EBuiltinId::TaskArrayCancelAll);
+				const bool bSynchronizationEffect = Builtin >= EBuiltinId::MakeMutex &&
+				    Builtin <= EBuiltinId::SynchronizedFetchAdd && Builtin != EBuiltinId::SynchronizedLoad;
+				if (bConsole || bChannelEffect || bTaskEffect || bSynchronizationEffect ||
+				    Builtin == EBuiltinId::MemoryCopy || Builtin == EBuiltinId::MemoryFill ||
+				    Builtin == EBuiltinId::MemoryWrite || Builtin == EBuiltinId::ArrayShuffle ||
+				    Builtin == EBuiltinId::RandomNextUInt || Builtin == EBuiltinId::RandomIndex)
+				{
+					ReportError("builtin '" + std::string(BuiltinDescriptor->Name) + "' is unavailable during reload preparation");
+					return false;
+				}
+			}
 			if (ActiveModule && (Builtin == EBuiltinId::Spawn || Builtin == EBuiltinId::SpawnResult || Builtin == EBuiltinId::SpawnCallable || Builtin == EBuiltinId::SpawnCallableResult))
 			{
 				for (const auto& Type : ActiveModule->GlobalTypeNames)
@@ -434,7 +456,8 @@ namespace VeroScript
 			        Builtin == EBuiltinId::MemoryObjectId || Builtin == EBuiltinId::Exit ||
 			        (Builtin >= EBuiltinId::ConsoleWrite && Builtin <= EBuiltinId::ConsoleHeight)))
 			{
-				ReportError("non-deterministic builtin is disabled during compilation");
+				ReportError(bIsolatedReload ? "non-deterministic builtin is disabled during reload preparation"
+				    : "non-deterministic builtin is disabled during compilation");
 				return false;
 			}
 			if (Builtin >= EBuiltinId::SourceMetadataString && Builtin <= EBuiltinId::SourceMetadataDefinition)
@@ -885,6 +908,8 @@ namespace VeroScript
 							    ? TotalOccurrences((*MapHandle)->EnumEntries)
 							    : VmDetail::IsSigned32KeyStorageType((*MapHandle)->KeyTypeName)
 							    ? TotalOccurrences((*MapHandle)->IntEntries)
+							    : (*MapHandle)->ObjectEntries
+							    ? TotalOccurrences(*(*MapHandle)->ObjectEntries)
 							    : TotalOccurrences((*MapHandle)->HostEntries);
 							return PushLength(Total);
 						}
@@ -915,7 +940,7 @@ namespace VeroScript
 						}
 						else if (!VmDetail::IsSigned32KeyStorageType((*MapHandle)->KeyTypeName))
 						{
-							Size = (*MapHandle)->HostEntries.size();
+							Size = (*MapHandle)->HostEntries.size() + (*MapHandle)->ObjectEntries.size();
 						}
 						else
 						{
@@ -963,7 +988,7 @@ namespace VeroScript
 						                                                      ? (*SetHandle)->UIntElements.size()
 						                                                      : (VmDetail::IsSigned32KeyStorageType((*SetHandle)->ElementTypeName)
 						                                                                ? (*SetHandle)->IntElements.size()
-						                                                                : (*SetHandle)->HostElements.size()))))));
+										                                                                : (*SetHandle)->HostElements.size() + (*SetHandle)->ObjectElements.size()))))));
 						return PushLength(Size);
 					}
 					if (const auto* QueueHandle = std::get_if<FQueueHandle>(&Arguments.front()))
@@ -1031,6 +1056,8 @@ namespace VeroScript
 							    ? TotalOccurrences((*OrderedMapHandle)->EnumEntries)
 							    : VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName)
 							    ? TotalOccurrences((*OrderedMapHandle)->IntEntries)
+							    : (*OrderedMapHandle)->ObjectEntries
+							    ? TotalOccurrences(*(*OrderedMapHandle)->ObjectEntries)
 							    : TotalOccurrences(
 							          (*OrderedMapHandle)->HostEntries);
 							return PushLength(Total);
@@ -1050,7 +1077,7 @@ namespace VeroScript
 						                                                      ? (*OrderedMapHandle)->UIntEntries.size()
 						                                                      : (VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName)
 						                                                                ? (*OrderedMapHandle)->IntEntries.size()
-						                                                                : (*OrderedMapHandle)->HostEntries.size()))))));
+										                                                                : (*OrderedMapHandle)->HostEntries.size() + (*OrderedMapHandle)->ObjectEntries.size()))))));
 						return PushLength(Size);
 					}
 					if (const auto* DequeHandle = std::get_if<FDequeHandle>(&Arguments.front()))
@@ -3109,7 +3136,7 @@ namespace VeroScript
 					// Owned workers are joined before the parent execution and its borrowed catalog end.
 					const auto* WorkerMemoryBindings = MemoryBindings;
 					const FInstanceCallInterceptor WorkerInterceptor = InstanceCallInterceptor;
-					const FMutationCallback WorkerMutationCallback = MutationCallback;
+					const FMutationCallback WorkerMutationCallback = GetMutationCallback();
 					const std::uint64_t WorkerProgramGeneration = ProgramGeneration;
 					auto TypedState = bWithResult ? std::make_shared<Concurrent::FTypedTaskState>() : nullptr;
 					if (TypedState)
@@ -3422,7 +3449,7 @@ namespace VeroScript
 						const bool WorkerUseEnvironmentBindings = bUseEnvironmentBindings;
 						const auto* WorkerMemoryBindings = MemoryBindings;
 						const FInstanceCallInterceptor WorkerInterceptor = InstanceCallInterceptor;
-						const FMutationCallback WorkerMutationCallback = MutationCallback;
+						const FMutationCallback WorkerMutationCallback = GetMutationCallback();
 						const std::uint64_t WorkerProgramGeneration = ProgramGeneration;
 						const std::int32_t TaskId = SpawnedTasks.Spawn(
 						    [SharedModule, SharedChannel, TargetIndex, SharedNatives, WorkerBackend,

@@ -142,6 +142,14 @@ int main()
 
 擁有該工作的 Core VM 結束時，會先中斷 owned worker 中的 Core 通道等待，再等待工作結束。既有直接引數通道的關閉行為保留，此退出通知本身不會關閉其他通道。明確取消仍為協作式，detached worker 保持獨立；阻塞的宿主回呼仍需宿主配合。
 
+<a id="host-driven-coroutines"></a>
+
+## 暫停由宿主驅動的協程
+
+在啟用協程的 C++ Session 中，`yield;` 暫停呼叫且不產生值，`yield expression;` 則帶著求值結果暫停。`await taskExpression` 只求值一次，運算元須為 `concurrent.vs` 的 `task<T>`。工作尚未完成時會將控制權交還宿主，恢復後取得結果。一般的 `task.await()` 會同步等待。 須由支援恢復執行的宿主驅動。全域變數、欄位和區域靜態變數的初始化式，建構函式、解構函式、`finally` 區塊及 `constexpr` 函式皆不可暫停。
+
+[C++ Session 設定](../../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/embedding.md#host-driven-coroutines)
+
 <!-- docs-navigation -->
 
 ---

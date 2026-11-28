@@ -9,7 +9,7 @@ Platform 提供視窗、邏輯／像素尺寸、鍵盤、滑鼠、觸控、UTF-8
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

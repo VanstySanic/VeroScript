@@ -18,6 +18,8 @@ Runtime은 SDK를 설치하지 않습니다. 설치 관리자는 패키지에 �
 
 `Release/<business-route>/<target>/<version>/`에서 데스크톱 설치 관리자는 `installers`, 포터블 Runtime 또는 모듈 아카이브는 `archives`, 개발 SDK는 `sdks`, 생태계 패키지와 편집기 확장은 `packages`, 디버그 심볼은 `symbols`에서 받습니다. 공통 배포는 `any`, 포터블 WebAssembly SDK는 `wasm32`를 사용합니다. 선택적 Modules는 별도로 받으며 독립 설치 관리자는 제공하지 않습니다.
 
+인덱스가 있는 릴리스 모음을 사용할 때는 `release-index.json`을 열고 대상 항목에서 `indexes/<target>.json`으로 이동하세요. 대상 인덱스에 사용 가능한 제품 버전과 매니페스트가 나열됩니다. 공통 Resources 배포판은 루트 인덱스에서 `any` 항목을, 포터블 WebAssembly SDK는 `wasm32` 항목을 확인하세요. 사용할 패키지에 지정된 종속성 버전과 빌드를 선택하세요.
+
 ## 설치, 업데이트, 이전
 
 Windows에서는 `.exe` 설치 관리자를 실행합니다. Linux에서는 `.tar.gz`를 풀고 안의 프로그램을 실행하며, macOS에서는 `.dmg`를 열고 안의 `.app`을 실행합니다. 마법사에서 기능 구성 요소 선택, 설치 위치 선택, 표시되는 경우 파일 연결 설정, 내용 확인 순으로 진행한 뒤 설치합니다. 다음과 이전 버튼으로 페이지를 이동하며, 구성 요소가 많으면 여러 페이지로 나누어 창 전체를 스크롤할 필요가 없습니다. 문서와 예제는 설치 옵션으로 제공하지 않습니다. 설치 관리자는 자체 포함형이므로 대상 PC에 별도 .NET Runtime이 필요하지 않습니다. Runtime PATH 통합은 기본적으로 꺼져 있으며, 켠 뒤에는 새 터미널을 여십시오.
@@ -41,16 +43,16 @@ Windows 패키지는 네이티브 프로그램과 라이브러리 옆에 일치�
 복구만 실행:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 제거만 실행:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -61,7 +63,7 @@ $record = 'D:\Apps\VeroScript\Runtime\0.1.1\.veroscript-install.json'
 압축을 푼 Core SDK 루트를 `CMAKE_PREFIX_PATH`에 추가합니다.
 
 ```cmake
-find_package(VeroScript 0.1.1 CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -70,11 +72,13 @@ Core SDK는 `VeroScript::VeroScript`와 `VeroScript::VeroScriptTooling`을 제�
 C++ SDK에는 일치하는 Core SDK와 `Runtime` 디렉터리가 필요합니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
 `VeroScriptCppConfig.cmake`는 C++ 패키지 빌드 시 기록된 Core SDK 버전을 정확히 요구하고 Core 라이브러리 SHA-256 빌드 식별자를 검증합니다. Core 버전과 C++ 제품 버전은 다를 수 있습니다. C++ 릴리스 매니페스트에 기록된 Core 의존성을 사용하세요. 버전 번호만 같다고 빌드가 호환되는 것은 아닙니다. 포터블 패키지는 `<cpp-package>/Runtime`, 기본 설치는 `<install-root>/SDK/Cpp/<version>/Runtime`을 추가합니다. 해당 구성 요소가 설치되어 있으면 `COMPONENTS Tools Aot`를 요청하세요.
+
+CMake 빌드 디렉터리마다 서로 맞는 Core 및 C++ SDK 한 세트를 사용하세요. 다른 SDK 빌드로 바꿀 때는 새 SDK 경로를 지정해 새 빌드 디렉터리를 구성하세요.
 
 Core SDK 도구는 `bin`을 기준으로 `assets/stdlib`과 `assets/localization`을 찾습니다. Windows Core SDK 루트에서 별도로 받은 Resources 배포본의 예제를 실행할 수 있습니다. 절대 경로를 실제 위치로 바꾸십시오.
 
@@ -82,16 +86,18 @@ Core SDK 도구는 `bin`을 기준으로 `assets/stdlib`과 `assets/localization
 .\bin\veroscript.exe --bc-cache=off 'D:\Packages\Resources\Scripts\examples\standard_library_algorithms.vs'
 ```
 
+데스크톱 C++ 패키지에 선택 사항인 공유 라이브러리가 있다면 C++ Runtime 디렉터리를 [공유 C++ 호스트](../../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/embedding.md#shared-cpp-host)의 설치 경로로도 사용합니다. 이 통합 방식을 선택하기 전에 패키지에 공유 호스트의 CMake 내보내기가 있는지 확인합니다.
+
 ## 오프라인 문서 및 예제
 
-일치하는 Resources 배포본을 별도로 받으십시오. `Resources/Docs/README.md`를 열고 언어를 선택한 뒤 상대 링크로 레퍼런스와 튜토리얼을 읽으십시오. 독립 문서 ZIP은 압축을 푼 패키지 안의 `docs/README.md`를 사용합니다. Resources는 `Resources/Scripts/examples`에 스크립트 예제도 제공합니다. 현재 SDK 압축 파일과 설치 프로그램에는 문서/예제 구성 요소가 포함되지 않습니다. 온라인 소스 참조에는 네트워크가 필요하며 예제에는 일치하는 SDK와 의존성이 필요할 수 있습니다.
+일치하는 Resources 배포본을 별도로 받으십시오. `Resources/Docs/README.md`를 열고 언어를 선택한 뒤 상대 링크로 레퍼런스, 튜토리얼, 릴리스 노트를 읽으십시오. 독립 문서 ZIP은 압축을 푼 패키지 안의 `docs/README.md`를 사용합니다. Resources는 `Resources/Scripts/examples`에 스크립트 예제도 제공합니다. 현재 SDK 압축 파일과 설치 프로그램에는 문서/예제 구성 요소가 포함되지 않습니다. 온라인 소스 참조에는 네트워크가 필요하며 예제에는 일치하는 SDK와 의존성이 필요할 수 있습니다.
 
 ## 설치 관리자 언어
 
 설치 관리자는 영어, 프랑스어, 일본어, 한국어, 중국어 간체·번체를 제공합니다. 창에서 언어를 선택하거나 시작할 때 `--language`를 지정하세요. 기본적으로 시스템 UI 언어를 따르며 일치하는 지원 언어가 없으면 영어를 사용합니다. 이 설정은 설치 관리자 UI에만 적용됩니다. 스크립트 진단에는 CLI `--lang` 또는 SDK 언어 API를 별도로 사용하세요. 아래 Windows 예제의 경로와 버전은 다운로드한 파일에 맞게 바꾸세요.
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe' --language ko-KR
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language ko-KR
 ```
 
 ## Linux/macOS 설치
@@ -103,8 +109,8 @@ Linux에서는 맞는 `linux-x64` 또는 `linux-arm64`의 `.tar.gz` 설치 관�
 복구만 실행:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.1.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.1.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -112,8 +118,8 @@ chmod +x "$installer"
 제거만 실행:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.1.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.1.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -125,7 +131,7 @@ chmod +x "$installer"
 이 예제는 Windows PowerShell 5.1에서 고지 문자가 올바르게 표시되도록 일시적으로 UTF-8을 사용한 뒤 터미널의 원래 인코딩을 복원합니다.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.1.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

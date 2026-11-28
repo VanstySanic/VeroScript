@@ -168,8 +168,13 @@ namespace VeroScript::Packages::Detail
 					}
 					More = true;
 					auto D = C->second.Manifest.value("dependencies", J::object());
+					const auto* Digests = NativeDependencyDigests(C->second.Manifest);
 					for (auto I = D.begin(); I != D.end(); ++I)
 					{
+						if (Digests && Digests->contains(I.key()))
+						{
+							I.value()["sha256"] = Digests->at(I.key());
+						}
 						Add(I.key(), I.value(), N);
 					}
 				}
@@ -280,12 +285,34 @@ namespace VeroScript::Packages::Detail
 				Last.Diagnostic.DependencyChain = Cycle;
 				return -1;
 			}
-			// Reject invalid metadata graphs before downloading and expanding their artifacts.
-			for (const auto& N : Needs)
+			// After checking the metadata graph, read native pins before downloading
+			// the possibly larger dependency archives they constrain.
+			for (auto& N : G.Nodes)
 			{
 				auto& C = Chosen.at(N.first);
-				Repository.PrepareCandidate(C);
-				G.Nodes.at(N.first) = C;
+				if (C.MetadataOnly && !G.Edges.at(N.first).empty())
+				{
+					Repository.PrepareCandidate(C);
+				}
+				N.second = C;
+			}
+			try
+			{
+				VerifyNativeDependencyDigests(G, Work);
+			}
+			catch (const FFailure& X)
+			{
+				Last = X;
+				return -1;
+			}
+			for (auto& N : G.Nodes)
+			{
+				if (N.second.MetadataOnly)
+				{
+					auto& C = Chosen.at(N.first);
+					Repository.PrepareCandidate(C);
+					N.second = C;
+				}
 			}
 			for (auto I = Roots.begin(); I != Roots.end(); ++I)
 			{

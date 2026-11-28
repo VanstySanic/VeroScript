@@ -40,7 +40,7 @@ Standards はソースリポジトリに保持し、完全版 `All` 文書に開
 
 規則変更は小さく明確にし、規則、範囲、必要な例、例外を記載します。過去の一つのファイルの偶然の書き方を全体の規則へ昇格させません。
 
-- 先に `zh-CN` 正本を変更し、同じ変更で他の五言語を同期します。規則の強さ、範囲、例外、暫定状態を一致させます。
+- 先に `zh-CN` 正本を変更し、同じ変更で他の登録済み言語の翻訳を同期します。規則の強さ、範囲、例外、暫定状態を一致させます。
 - 各言語の本文をここで保守します。規則変更時に例を確認し、既存コードから新規則を推測しません。
-- 規約は `Resources/Docs/Standards/<locale>` で管理します。`zh-CN` が規則を定義し、他の五言語は等価に保ちます。変更後に `python Resources/Tools/Packaging/veroscript_docs.py check` と `check-collection` を実行します。規約原本は開発者向け資料として `All` にのみ含め、`User` や機能配布物には含めません。
+- 規約は `Resources/Docs/Standards/<locale>` で管理します。`zh-CN` が規則を定義し、登録済み言語の翻訳は等価に保ちます。変更後に `python Resources/Tools/Packaging/veroscript_docs.py check` と `check-collection` を実行します。規約原本は開発者向け資料として `All` にのみ含め、`User` や機能配布物には含めません。
 - コード、API、プロトコルフィールド、コマンド、2 行の SPDX ヘッダーは翻訳しません。コード例のコメントも英語を維持します。

@@ -15,9 +15,11 @@ auto result = runner.Execute("int main(){ print(42); return 0; }", "/app/scripts
 
 預設：VM、1,000,000 條指令、100 ms、呼叫深度 256。只允許主控台輸出；輸入、檔案、環境、目錄變更和工作停用。輸出及診斷共享 1 MiB，錯誤副本最多 64 KiB。原始碼資源與單次入口各限制 16 MiB，最多 4096 資源，路徑最多 4096 位元組。這些限額不是 VM 堆配額或完整沙箱。宿主須透過 `vs_interop_locale_load_catalog_directory` 明確載入解包目錄並選擇語言；沒有環境、cwd 或可執行檔旁資源探索，未設定時診斷維持英文。iOS 真機與模擬器均禁止動態 JIT 程式庫和原生發碼。
 
+使用 CMake 連結行動 SDK 時，請選擇適用平台的套件與對應切片，並使用其隨附元件。`mobile-native-sdk.json` 的 `bundledNativeVersions` 記錄個別元件的版本。C++ 或 Interop SDK 所需的 Bytecode VM 版本可與 Core 版本不同，請使用套件記錄的 VM 版本。
+
 ## 行動本地化的明確設定
 
-行動 SDK 攜帶六語言目錄，但不隱含載入。建立引擎、執行腳本前，將完整目錄解包或複製至應用管理的真實目錄並明確載入；不能傳 APK 資源或虛擬原始路徑。Android AAR 位於 `veroscript/localization`，iOS SDK 位於 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)`、`setLanguage(tag)`，傳回布林成功值；iOS/C++ 使用 `vs_interop_locale_load_catalog_directory`、`vs_interop_locale_set_language`，錯誤緩衝區用 `vs_interop_buffer_destroy` 釋放。檢查每個傳回值。語言選擇為程序級而非各引擎獨立，失敗保留原選擇。未載入時未知訊息維持英文；編譯診斷與適配驗證錯誤使用同一選擇，腳本輸出不變。記憶體配置失敗可能保留英文備援。 即使適配器內容脈絡已翻譯，作業系統錯誤詳情仍可能使用系統函式庫語言。
+行動 SDK 攜帶本地化目錄，但不隱含載入。建立引擎、執行腳本前，將完整目錄解包或複製至應用管理的真實目錄並明確載入；不能傳 APK 資源或虛擬原始路徑。Android AAR 位於 `veroscript/localization`，iOS SDK 位於 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)`、`setLanguage(tag)`，傳回布林成功值；iOS/C++ 使用 `vs_interop_locale_load_catalog_directory`、`vs_interop_locale_set_language`，錯誤緩衝區用 `vs_interop_buffer_destroy` 釋放。檢查每個傳回值。語言選擇為程序級而非各引擎獨立，失敗保留原選擇。未載入時未知訊息維持英文；編譯診斷與適配驗證錯誤使用同一選擇，腳本輸出不變。記憶體配置失敗可能保留英文備援。 即使適配器內容脈絡已翻譯，作業系統錯誤詳情仍可能使用系統函式庫語言。
 
 ## 受管理位元組儲存限額
 

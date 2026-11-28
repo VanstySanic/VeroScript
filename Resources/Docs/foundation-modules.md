@@ -1,6 +1,6 @@
 # Multimedia modules and source ownership
 
-Source-tree maintainer index. The localized [shared maintenance guide](Developer/en-US/multimedia.md) owns cross-module provider boundaries and verification. Each module below owns its detailed User contracts and Developer implementation notes; its documentation entry offers all six languages.
+Source-tree maintainer index. The localized [shared maintenance guide](Developer/en-US/multimedia.md) owns cross-module provider boundaries and verification. Each module below owns its detailed User contracts and Developer implementation notes; its documentation entry offers all registered languages.
 
 | Module | Source owner | Responsibility |
 | --- | --- | --- |

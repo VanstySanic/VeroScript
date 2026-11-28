@@ -18,6 +18,9 @@ import tarfile
 import zipfile
 
 from veroscript_products import FOUNDATION_BUSINESSES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_MODULE_DIRECTORIES, clean_functional_payload, verify_module_payload
+from veroscript_cmake_exports import sdk_package_version
+from veroscript_cpp_host import CPP_HOST_HEADER
+from veroscript_native_symbols import strip_linux_debug, strip_linux_tree
 from veroscript_release import TARGETS, archive_tree, binary_prefix, core_public_abi, digest, native_identity, scratch_directory, verify_windows_runtime, version
 
 
@@ -47,7 +50,7 @@ def archive_digests(path):
 	return result
 
 
-def foundation_dependencies(business, settings, bindings):
+def foundation_dependencies(business, settings, bindings, *, windows=False):
 	if business in {'Gui', 'RmlUi', 'Stb', 'FontBackend'}:
 		return {'Gui': ['Platform', 'Graphics', 'Image', 'Font'], 'RmlUi': ['Gui'],
 				'Stb': ['Image'], 'FontBackend': ['Font']}[business]
@@ -56,7 +59,7 @@ def foundation_dependencies(business, settings, bindings):
 	if business == 'Sdl3':
 		from veroscript_modules import enabled
 		keys = ['VEROSCRIPT_SDL3_GPU', 'VEROSCRIPT_SDL3_OPENGL', 'VEROSCRIPT_SDL3_WEBGPU']
-		if os.name == 'nt':
+		if windows:
 			keys.append('VEROSCRIPT_SDL3_D3D11')
 		return ['Platform'] + (['Graphics'] if any(enabled(settings.get(key, 'OFF')) for key in keys) else []) + (
 				['Audio'] if enabled(settings.get('VEROSCRIPT_SDL3_AUDIO', 'OFF')) else [])
@@ -99,14 +102,14 @@ def native_extension_contract(library, target, public_abi, implementation, packa
 			_ctypes.dlclose(backend._handle)
 
 
-def foundation_selection(selected, builds, bindings):
+def foundation_selection(selected, builds, bindings, target):
 	from veroscript_modules import build_cache
 	selected = set(selected)
 	pending = list(selected)
 	while pending:
 		business = pending.pop()
 		settings = build_cache(builds[business])
-		dependencies = set(foundation_dependencies(business, settings, bindings)) - selected
+		dependencies = set(foundation_dependencies(business, settings, bindings, windows=target.startswith('win-'))) - selected
 		selected.update(dependencies)
 		pending.extend(dependencies)
 	return [name for name in FOUNDATION_BUSINESSES if name in selected]
@@ -131,11 +134,12 @@ def cpp_contract(repo, info, sdk, target, core, *, objcopy='objcopy'):
 	text = config.read_text(encoding='utf-8-sig')
 	if re.findall(r'set\(VeroScriptCpp_BUILD_ID "([0-9a-f]{64})"\)', text) != [core['buildId']]:
 		raise ValueError('C++ Runtime SDK requires another Core build')
-	if re.findall(r'set\(VeroScriptCpp_VERSION "([0-9.]+)"\)', text) != ['0.1.1']:
-		raise ValueError('Gui source requires C++ Runtime SDK 0.1.1')
+	package_version = sdk_package_version(text, 'VeroScriptCpp_VERSION')
 	for header in (repo / 'Extensions/Language/Cpp/VeroScriptCpp/Public').rglob('*'):
 		if header.is_file():
 			installed = sdk / 'include/Cpp' / header.relative_to(repo / 'Extensions/Language/Cpp/VeroScriptCpp/Public')
+			if header.name == CPP_HOST_HEADER and not installed.exists():
+				continue
 			if not installed.is_file() or installed.read_bytes() != header.read_bytes():
 				raise ValueError('C++ Runtime SDK has stale public headers: ' + str(installed))
 	built = Path(info['Cpp'])
@@ -150,10 +154,10 @@ def cpp_contract(repo, info, sdk, target, core, *, objcopy='objcopy'):
 				shutil.copy2(built, stripped)
 				strip_macos_debug(stripped)
 			else:
-				subprocess.run([objcopy, '--strip-debug', str(built), str(stripped)], check=True)
+				strip_linux_debug(built, stripped, objcopy=objcopy, archive=True)
 			if digest(stripped) != digest(library):
 				raise ValueError('C++ Runtime SDK library differs from the binding build')
-	return {'version': '0.1.1', 'buildId': core['buildId']}
+	return {'version': package_version, 'buildId': core['buildId']}
 
 
 def payload_id(metadata):
@@ -175,8 +179,7 @@ def core_contract(repo, info, sdk, target, *, objcopy='objcopy'):
 	text = core_config.read_text(encoding='utf-8-sig')
 	if re.findall(r'set\(VeroScript_BUILD_ID "([0-9a-f]{64})"\)', text) != [actual]:
 		raise ValueError('Core SDK build identity does not match its library')
-	if re.findall(r'set\(VeroScript_VERSION "([0-9.]+)"\)', text) != ['0.1.1']:
-		raise ValueError('Foundation source requires Core SDK 0.1.1')
+	package_version = sdk_package_version(text, 'VeroScript_VERSION')
 	if info.get('CoreBuildHeader'):
 		generated = sdk / 'include/Script/VeroScriptJitBuild.h'
 		if (not generated.is_file() or generated.read_bytes().replace(b'\r\n', b'\n') !=
@@ -199,10 +202,10 @@ def core_contract(repo, info, sdk, target, *, objcopy='objcopy'):
 				shutil.copy2(built, stripped)
 				strip_macos_debug(stripped)
 			else:
-				subprocess.run([objcopy, '--strip-debug', str(built), str(stripped)], check=True)
+				strip_linux_debug(built, stripped, objcopy=objcopy, archive=True)
 			if digest(stripped) != actual:
 				raise ValueError('Core SDK library differs from the binding build')
-	return {'version': '0.1.1', 'buildId': actual}
+	return {'version': package_version, 'buildId': actual}
 
 
 def release_config(business, metadata):
@@ -228,7 +231,7 @@ def release_config(business, metadata):
 def assemble_foundation(repo, builds, destination, versions, target, selected, *, bindings=True, core_sdk=None, cpp_sdk=None, package_tool=None):
 	from veroscript_modules import build_cache, enabled
 	identities, metadata, core_contracts = {}, {}, {}
-	selected = foundation_selection(selected, builds, bindings)
+	selected = foundation_selection(selected, builds, bindings, target)
 	with tempfile.TemporaryDirectory(prefix='veroscript-foundation-stage-', dir=scratch_directory(repo)) as temporary:
 		roots = {}
 		for business in selected:
@@ -241,8 +244,8 @@ def assemble_foundation(repo, builds, destination, versions, target, selected, *
 			if settings.get('CMAKE_INSTALL_LIBDIR', 'lib') != 'lib':
 				raise ValueError('Official foundation SDKs require CMAKE_INSTALL_LIBDIR=lib')
 			info = json.loads((build / 'veroscript-foundation-Release.json').read_text(encoding='utf-8'))
-			if versions[business] != info['version'] or business not in info:
-				raise ValueError('Missing foundation target or source/package version mismatch: ' + business)
+			if business not in info:
+				raise ValueError('Missing foundation target: ' + business)
 			if business == 'Sdl3' and not enabled(settings.get('SDL_SHARED', 'OFF')):
 				raise ValueError('Official desktop SDL3 packages require SDL_SHARED=ON for one shared runtime')
 			script = bindings and business != 'Sdl3'
@@ -264,16 +267,11 @@ def assemble_foundation(repo, builds, destination, versions, target, selected, *
 					raise ValueError('Foundation pkg-config export is not relocatable; rebuild with SDL_RELOCATABLE=ON')
 			# Strip only staging copies. Static linkage symbols remain available.
 			if target.startswith('linux-'):
-				for path in sorted(package.rglob('*')):
-					if path.is_file() and not path.is_symlink():
-						with path.open('rb') as stream:
-							magic = stream.read(8)
-						if magic == b'!<arch>\n' or magic.startswith(b'\x7fELF'):
-							subprocess.run([settings.get('CMAKE_OBJCOPY','objcopy'), '--strip-debug', str(path)], check=True)
+				strip_linux_tree(package, settings.get('CMAKE_OBJCOPY', 'objcopy'))
 			elif target.startswith('macos-'):
 				from veroscript_native_symbols import strip_macos_tree
 				strip_macos_tree(package, settings.get('CMAKE_STRIP','strip'))
-			dependencies = foundation_dependencies(business, settings, bindings)
+			dependencies = foundation_dependencies(business, settings, bindings, windows=target.startswith('win-'))
 			meta = {'schemaVersion': 1, 'business': business, 'name': FOUNDATION_PACKAGE_NAMES[business],
 					'version': versions[business], 'target': target,
 					'profile': 'native-script-sdk' if script else 'native-data-sdk',
@@ -474,6 +472,9 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 	for path in required:
 		if not entries.get(path, (b'', 0))[0]:
 			raise ValueError('Missing foundation module payload: ' + path)
+	version_export = entries[cmake + base + 'ConfigVersion.cmake'][0].decode('utf-8-sig')
+	if sdk_package_version(version_export, 'PACKAGE_VERSION') != package_version:
+		raise ValueError('Foundation SDK version does not match package version: ' + business)
 	if business == 'Gui':
 		public_version = re.findall(rb'\binline\s+constexpr\s+char\s+Version\[\]\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"',
 									entries['include/VeroScriptVisual/VeroScriptGuiVersion.h'][0])

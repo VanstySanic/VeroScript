@@ -2,9 +2,11 @@
 
 前提：匹配且包含 Build/Application 服务的 CLI、可写目录和分发的 hello 示例。本教程仅使用脚本内容，不需要原生提供者安装或网络服务。
 
-1. 将链接的整个 hello 目录复制到 /absolute/hello 等可写绝对路径，保留 src/package。先查看计划，再只构建 application 目标，库依赖自动构建；明确指定 release 配置。
+将 `/absolute/hello` 替换为实际系统的绝对路径；Windows 例如 `C:/work/hello`。
 
-   [hello](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
+1. 通过清单链接找到 `hello` 示例，将整个示例目录复制到选定的可写绝对路径，保留 `src` 和 `package`。先查看计划，再使用 `release` 配置构建 `application` 目标。所需的库会自动构建。
+
+   [veroscript-build.json](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
 
 ```sh
 veroscript build --path /absolute/hello --profile release --target application --plan --json
@@ -17,10 +19,6 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 3. 把库中的回答改为43，重新获取计划并构建，预期输出 result: 43。不要编辑生成容器，持续以源码和构建配置为输入。
 
 [Build](../../../../../VeroScriptBuild/Resources/Docs/User/zh-CN/index.md) · [Application](../../../../../VeroScriptApplication/Resources/Docs/User/zh-CN/index.md)
-
-[en-US](../../en-US/toolchain/23-application-build.md) · [fr-FR](../../fr-FR/toolchain/23-application-build.md) · [ja-JP](../../ja-JP/toolchain/23-application-build.md) · [ko-KR](../../ko-KR/toolchain/23-application-build.md) · [zh-CN](23-application-build.md) · [zh-TW](../../zh-TW/toolchain/23-application-build.md)
-
-将 /absolute/hello 替换为实际系统的绝对路径；Windows 例如 C:/work/hello。
 
 ## 源码输入
 

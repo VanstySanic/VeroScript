@@ -15,9 +15,11 @@ auto result = runner.Execute("int main(){ print(42); return 0; }", "/app/scripts
 
 默认：VM、1,000,000 条指令、100 ms、调用深度 256。只允许控制台输出；输入、文件、环境、目录变更和任务禁用。输出及诊断共享 1 MiB，错误副本最多 64 KiB。源码资源与单次入口各限制 16 MiB，最多 4096 资源，路径最多 4096 字节。这些限额不是 VM 堆配额或完整沙箱。宿主须通过 `vs_interop_locale_load_catalog_directory` 显式加载解包目录并选择语言；没有环境、cwd 或可执行文件旁资源发现，未配置时诊断保持英文。iOS 真机与模拟器均禁止动态 JIT 库和原生发码。
 
+用 CMake 链接移动 SDK 时，选择适合平台的包及其对应切片，使用包内配套组件。`mobile-native-sdk.json` 的 `bundledNativeVersions` 记录各组件版本。C++ 或 Interop SDK 所需的 Bytecode VM 版本可以与 Core 版本不同，请用包中记录的 VM 版本。
+
 ## 移动本地化的显式配置
 
-移动 SDK 携带六语言目录，但不隐式加载。创建引擎、运行脚本前，将完整目录解包或复制到应用管理的真实目录，再显式加载；不能传 APK 资源或虚拟源码路径。Android AAR 位于 `veroscript/localization`，iOS SDK 位于 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)`、`setLanguage(tag)`，返回布尔成功值；iOS/C++ 使用 `vs_interop_locale_load_catalog_directory`、`vs_interop_locale_set_language`，错误缓冲区用 `vs_interop_buffer_destroy` 释放。检查每个返回值。语言选择是进程级而非每引擎独立，失败保留原选择。未加载时未知消息保持英文；编译诊断及适配验证错误使用同一选择，脚本输出不变。内存分配失败可能保留英文回退。 即使适配器上下文已翻译，操作系统错误详情仍可能使用系统库语言。
+移动 SDK 携带本地化目录，但不隐式加载。创建引擎、运行脚本前，将完整目录解包或复制到应用管理的真实目录，再显式加载；不能传 APK 资源或虚拟源码路径。Android AAR 位于 `veroscript/localization`，iOS SDK 位于 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)`、`setLanguage(tag)`，返回布尔成功值；iOS/C++ 使用 `vs_interop_locale_load_catalog_directory`、`vs_interop_locale_set_language`，错误缓冲区用 `vs_interop_buffer_destroy` 释放。检查每个返回值。语言选择是进程级而非每引擎独立，失败保留原选择。未加载时未知消息保持英文；编译诊断及适配验证错误使用同一选择，脚本输出不变。内存分配失败可能保留英文回退。 即使适配器上下文已翻译，操作系统错误详情仍可能使用系统库语言。
 
 ## 受管理字节存储限额
 

@@ -23,7 +23,7 @@ public sealed unsafe partial class VeroScriptSession
 
 	public void SetMemoryLimits(VeroScriptMemoryLimits limits)
 	{
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		_ = Handle;
 		VeroScriptMemory.EnsureSupported();
@@ -55,7 +55,7 @@ public sealed unsafe class VeroScriptMemory
 		get
 		{
 			var (s, c) = Access;
-			using var lifetime = new NativeLifetime(_owner);
+			using var lifetime = new NativeLifetime(_owner, mayInvokeCallbacks: s != 0);
 			NativeMemoryStats stats = new() { StructSize = (uint)sizeof(NativeMemoryStats) };
 			VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_get_stats(s, c, &stats),
 										  "query memory statistics");
@@ -68,7 +68,7 @@ public sealed unsafe class VeroScriptMemory
 		get
 		{
 			var (s, c) = Access;
-			using var lifetime = new NativeLifetime(_owner);
+			using var lifetime = new NativeLifetime(_owner, mayInvokeCallbacks: s != 0);
 			byte available;
 			VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_native_addresses_available(s, c, &available),
 										  "query memory address capability");
@@ -126,7 +126,7 @@ public sealed unsafe class VeroScriptMemory
 		ArgumentNullException.ThrowIfNull(destination);
 		ArgumentNullException.ThrowIfNull(value);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, destination, value);
+		using var lifetime = new NativeLifetime(_owner, destination, value, mayInvokeCallbacks: s != 0);
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_write(s, c, destination.Handle, offset,
 																			(uint)type, (uint)order, value.Handle),
 									  "write memory");
@@ -136,7 +136,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(region);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, region);
+		using var lifetime = new NativeLifetime(_owner, region, mayInvokeCallbacks: s != 0);
 		long n;
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_size(s, c, region.Handle, &n),
 									  "query memory size");
@@ -147,7 +147,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(buffer);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, buffer);
+		using var lifetime = new NativeLifetime(_owner, buffer, mayInvokeCallbacks: s != 0);
 		long n;
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_capacity(s, c, buffer.Handle, &n),
 									  "query memory capacity");
@@ -158,7 +158,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(buffer);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, buffer);
+		using var lifetime = new NativeLifetime(_owner, buffer, mayInvokeCallbacks: s != 0);
 		VeroScriptValue.ThrowIfFailed(
 			NativeMethods.vs_interop_memory_resize(s, c, buffer.Handle, size, reserveOnly ? (byte)1 : (byte)0),
 			"resize memory");
@@ -170,7 +170,7 @@ public sealed unsafe class VeroScriptMemory
 		ArgumentNullException.ThrowIfNull(destination);
 		ArgumentNullException.ThrowIfNull(source);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, destination, source);
+		using var lifetime = new NativeLifetime(_owner, destination, source, mayInvokeCallbacks: s != 0);
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_copy(s, c, destination.Handle, destinationOffset,
 																		   source.Handle, sourceOffset, count),
 									  "copy memory");
@@ -180,7 +180,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(destination);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, destination);
+		using var lifetime = new NativeLifetime(_owner, destination, mayInvokeCallbacks: s != 0);
 		VeroScriptValue.ThrowIfFailed(
 			NativeMethods.vs_interop_memory_fill(s, c, destination.Handle, offset, count, value), "fill memory");
 	}
@@ -190,7 +190,7 @@ public sealed unsafe class VeroScriptMemory
 		ArgumentNullException.ThrowIfNull(left);
 		ArgumentNullException.ThrowIfNull(right);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, left, right);
+		using var lifetime = new NativeLifetime(_owner, left, right, mayInvokeCallbacks: s != 0);
 		byte equal;
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_equal(s, c, left.Handle, leftOffset, right.Handle,
 																			rightOffset, count, &equal),
@@ -211,7 +211,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(region);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, region);
+		using var lifetime = new NativeLifetime(_owner, region, mayInvokeCallbacks: s != 0);
 		VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_memory_invalidate_external(s, c, region.Handle),
 									  "invalidate external memory");
 	}
@@ -220,7 +220,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(region);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, region);
+		using var lifetime = new NativeLifetime(_owner, region, mayInvokeCallbacks: s != 0);
 		var result = new VeroScriptMemoryLease(write);
 		NativeMemoryLease lease = new() { StructSize = (uint)sizeof(NativeMemoryLease) };
 		VeroScriptValue.ThrowIfFailed(
@@ -292,7 +292,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		var (s, c) = Access;
 		var result = new VeroScriptValue();
-		using var lifetime = new NativeLifetime(_owner, result);
+		using var lifetime = new NativeLifetime(_owner, result, mayInvokeCallbacks: s != 0);
 		try
 		{
 			VeroScriptValue.ThrowIfFailed(action(s, c, result.Handle), "memory operation");
@@ -309,7 +309,7 @@ public sealed unsafe class VeroScriptMemory
 	{
 		ArgumentNullException.ThrowIfNull(value);
 		var (s, c) = Access;
-		using var lifetime = new NativeLifetime(_owner, value);
+		using var lifetime = new NativeLifetime(_owner, value, mayInvokeCallbacks: s != 0);
 		ulong n;
 		VeroScriptValue.ThrowIfFailed(query(s, c, value.Handle, &n), "query memory");
 		return n;

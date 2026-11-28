@@ -171,12 +171,15 @@
 					Push(ThisValue);
 					return true;
 				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && ScriptKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
+				{
+					(*SetHandle)->ObjectElements.emplace().insert(*Element);
+					Push(ThisValue);
+					return true;
+				}
 				if (const auto* Element = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Element && *Element
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*SetHandle)->ElementTypeName,
-						SourceLocation))
+					Element && HostKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
 				{
 					StampHostValueCallbacks(*Element);
 					if ((*SetHandle)->HostElements.find(*Element)
@@ -280,12 +283,14 @@
 						!= (*SetHandle)->EnumElements.end());
 					return true;
 				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && ScriptKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
+				{
+					Push((*SetHandle)->ObjectElements.emplace().count(*Element) != 0);
+					return true;
+				}
 				if (const auto* Element = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Element && *Element
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*SetHandle)->ElementTypeName,
-							SourceLocation))
+					Element && HostKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
 				{
 					Push(
 						(*SetHandle)->HostElements.find(*Element)
@@ -375,12 +380,14 @@
 					Push((*SetHandle)->EnumElements.erase(*Element) > 0);
 					return true;
 				}
+				if (const auto* Element = std::get_if<FObjectHandle>(&Arguments[0]);
+				    Element && ScriptKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
+				{
+					Push((*SetHandle)->ObjectElements.emplace().erase(*Element) != 0);
+					return true;
+				}
 				if (const auto* Element = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					Element && *Element
-						&& ValueMatchesElementType(
-							Arguments[0],
-							(*SetHandle)->ElementTypeName,
-							SourceLocation))
+					Element && HostKeyMatchesType(*Element, (*SetHandle)->ElementTypeName))
 				{
 					Push((*SetHandle)->HostElements.erase(*Element) > 0);
 					return true;
@@ -487,6 +494,14 @@
 						}
 					}
 				}
+				else if ((*SetHandle)->ObjectElements)
+				{
+					ReserveDynamicArrayStorage(*ValuesArray, (*SetHandle)->ObjectElements->size());
+					for (const auto& Element : *(*SetHandle)->ObjectElements)
+					{
+						if (!AppendDynamicArrayValue(*ValuesArray, FValue{Element}, SourceLocation)) return false;
+					}
+				}
 				else if (!VmDetail::IsSigned32KeyStorageType((*SetHandle)->ElementTypeName))
 				{
 					ReserveDynamicArrayStorage(*ValuesArray, (*SetHandle)->HostElements.size());
@@ -526,6 +541,12 @@
 				(*SetHandle)->WStrElements.clear();
 				(*SetHandle)->EnumElements.clear();
 				(*SetHandle)->HostElements.clear();
+				if ((*SetHandle)->ObjectElements &&
+				    !VmDetail::DrainScriptKeyValues(*(*SetHandle)->ObjectElements,
+				        [&](auto& Values) { return ReleaseValueList(Values, SourceLocation); }))
+				{
+					return false;
+				}
 				Push(ThisValue);
 				return true;
 			}

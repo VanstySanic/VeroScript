@@ -6,7 +6,7 @@ La sélection de langue s’applique aux diagnostics présents dans les catalogu
 
 ## Politique d'assistance
 
-Les paquets standard fournissent `en-US`, `fr-FR`, `ja-JP`, `ko-KR`, `zh-CN` et `zh-TW`. Les langues disponibles dépendent des catalogues réellement chargés ; consultez `GetAvailableLanguageTags` ou l’API correspondante du SDK. Un répertoire de culture valide peut ajouter une langue. Distribuez-le avec votre application ou chargez explicitement sa racine de catalogues.
+Les paquets standard contiennent les catalogues de diagnostics publiés par le projet. Les langues disponibles dépendent des catalogues réellement chargés ; consultez `GetAvailableLanguageTags` ou l’API correspondante du SDK. Un répertoire de culture valide peut ajouter une langue. Distribuez-le avec votre application ou chargez explicitement sa racine de catalogues.
 
 Les applications doivent utiliser des balises canoniques BCP 47 telles que `en-US`, `zh-CN` et `zh-TW`. Le runtime normalise également les formulaires courants du système d'exploitation tels que `ja_JP.UTF-8`, les balises avec `@modifier` et `C`/`POSIX` ; le formulaire résolu utilise des traits d'union, une langue minuscule, une écriture de casse de titre et des sous-balises de région alphabétique majuscule.
 
@@ -137,7 +137,7 @@ Les outils Python Frontend, BindGen, Transpiler et AOT sélectionnent les messag
 
 ## Localisation mobile explicite
 
-Le SDK natif Android AAR et le SDK iOS C ABI fournissent six langues et exigent un chargement explicite. Copiez l’arborescence complète dans un dossier réel géré par l’application avant d’exécuter les scripts ; les chemins d’assets APK ne sont pas des dossiers du système de fichiers. Les ressources sont dans `veroscript/localization` pour l’AAR Android et `assets/localization` pour le SDK iOS. Android expose `VeroScriptEngine.loadCatalogDirectory(path)` et `setLanguage(tag)`, qui renvoient un booléen. Le C ABI iOS expose `vs_interop_locale_load_catalog_directory` et `vs_interop_locale_set_language` ; libérez les buffers d’erreur avec `vs_interop_buffer_destroy`. Vérifiez chaque résultat.
+Le SDK natif Android AAR et le SDK iOS C ABI fournissent des catalogues localisés et exigent un chargement explicite. Copiez l’arborescence complète dans un dossier réel géré par l’application avant d’exécuter les scripts ; les chemins d’assets APK ne sont pas des dossiers du système de fichiers. Les ressources sont dans `veroscript/localization` pour l’AAR Android et `assets/localization` pour le SDK iOS. Android expose `VeroScriptEngine.loadCatalogDirectory(path)` et `setLanguage(tag)`, qui renvoient un booléen. Le C ABI iOS expose `vs_interop_locale_load_catalog_directory` et `vs_interop_locale_set_language` ; libérez les buffers d’erreur avec `vs_interop_buffer_destroy`. Vérifiez chaque résultat.
 
 En C# mobile, installez les ressources avec `VeroScriptMobileResources.InstallAsync`, appelez `VeroScriptRuntime.LoadCatalogDirectory`, puis affectez `VeroScriptRuntime.CurrentLanguage`. Python charge l’arborescence voisine `veroscript/localization` à l’import de `veroscript` ; conservez-la dans le paquet déployé, puis appelez `veroscript.set_language`. Voir [Intégration mobile C#](../../../../../Extensions/Language/CSharp/Resources/Docs/User/fr-FR/mobile.md) et [Intégration mobile Python](../../../../../Extensions/Language/Python/Resources/Docs/User/fr-FR/mobile.md).
 

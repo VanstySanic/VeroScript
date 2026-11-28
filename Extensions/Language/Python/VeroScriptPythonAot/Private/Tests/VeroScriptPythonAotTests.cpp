@@ -767,6 +767,53 @@ int main()
 		}
 	}
 
+	if (!EmitAndRunWithBundle(
+	        "class Key{public:int value=7;};class Derived:public Key{};"
+	        "void main(){Key first=Derived();Key second=Derived();Key alias=first;"
+	        "map<Key,int> m=map<Key,int>();m[first]=1;m[second]=2;m[alias]=3;"
+	        "ordered_map<Key,int> o=ordered_map<Key,int>();o[second]=4;o[first]=5;o[alias]=6;"
+	        "set<Key> s=set<Key>();s.add(first);s.add(alias);s.add(second);"
+	        "Key missing=nullptr;map<int,Key> nullable=map<int,Key>();nullable[1]=missing;"
+	        "print(len(m));print(m[alias]);print(o.keys()[0]==second);"
+	        "print(o[alias]);print(len(s));print(nullable[1]==nullptr);}",
+	        "2\n3\ntrue\n6\n2\ntrue\n", "object keys preserve identity and mapped values may be null"))
+	{
+		return EXIT_FAILURE;
+	}
+
+	for (const auto& [Body, VmDiagnostic, PythonError] : {
+	         std::tuple<const char*, const char*, const char*>{
+	             "map<Key,int> values=map<Key,int>();values[key]=3;",
+	             "invalid script object key", "invalid script object key"},
+	         {"map<Key,int> values=map<Key,int>();print(values[key]);",
+	             "invalid script object key", "invalid script object key"},
+	         {"map<Key,int> values=map<Key,int>();values.has(key);",
+	             "diag.invalid_map_key_type", "invalid map key type"},
+	         {"map<Key,int> values=map<Key,int>();values.remove(key);",
+	             "diag.invalid_map_key_type", "invalid map key type"},
+	         {"ordered_map<Key,int> values=ordered_map<Key,int>();values[key]=3;",
+	             "invalid script object key", "invalid script object key"},
+	         {"ordered_map<Key,int> values=ordered_map<Key,int>();print(values[key]);",
+	             "invalid script object key", "invalid script object key"},
+	         {"ordered_map<Key,int> values=ordered_map<Key,int>();values.has(key);",
+	             "diag.invalid_ordered_map_key_type", "invalid ordered_map key type"},
+	         {"ordered_map<Key,int> values=ordered_map<Key,int>();values.remove(key);",
+	             "diag.invalid_ordered_map_key_type", "invalid ordered_map key type"},
+	         {"set<Key> values=set<Key>();values.add(key);",
+	             "diag.invalid_set_element_type", "invalid set element type"},
+	         {"set<Key> values=set<Key>();values.has(key);",
+	             "diag.invalid_set_element_type", "invalid set element type"},
+	         {"set<Key> values=set<Key>();values.remove(key);",
+	             "diag.invalid_set_element_type", "invalid set element type"}})
+	{
+		const std::string Source = "class Key{};void main(){Key key=nullptr;" +
+		    std::string(Body) + "}";
+		if (!EmitAndRequireBothFailure(Source, VmDiagnostic, PythonError, "container operations reject null object keys"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
 	if (!EmitAndRequirePythonFailure(
 	        "import \"concurrent.vs\";long first=read();int64 second=7i64;long read(){return second;}"
 	        "void main(){channel<long> c=channel<long>();c.send(first);}",

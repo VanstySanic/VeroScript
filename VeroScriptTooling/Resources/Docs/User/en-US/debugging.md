@@ -39,7 +39,9 @@ The adapter currently reports these DAP capabilities:
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+For a restricted host, use the reported `supportsTerminateRequest`. It reflects whether the host permits termination of the debugged program.
 
 `jitCapability` identifies the core JIT service contract (currently
 `backend-services`), not an installed or selected native backend.
@@ -54,7 +56,7 @@ resumes paused execution according to host policy and leaves the host alive.
 This cannot take over a VM already executing JIT code. See the
 [domain contract](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/session-debugging.md).
 
-The program-loading flow below applies to `launch` and program-mode `attach`
+When the endpoint is in `clientProgram` mode, the flow below applies to `launch` and program-mode `attach`
 (`attachMode: "program"` or omitted). Both load a program through the same debug loader. `attach`
 is the request used when an IDE connects to an embed or TCP host that owns live
 bindings; it does not attach to a VM that is already executing. After setting
@@ -200,6 +202,14 @@ When a stack frame supplies a positive `sourceReference`, the client should requ
 ## Native debug-host lifecycle
 
 Serialize lifecycle operations on the owner thread. While Run is active, including its callbacks, LoadSource/LoadFile and a nested Run are rejected without replacing the active program; Clear does nothing. Call Clear after Run returns or unwinds. Run snapshots script arguments: changes in a callback apply to the next run. Replacing/clearing SetStopHandler or the DAP event handler affects later notifications; the active callable and its captures stay alive until it returns. This does not permit concurrent access.
+
+<a id="prepared-host-debugging"></a>
+
+## Prepared host debugging
+
+Use a host endpoint that has already selected the program. After `initialize`, require the matching capability to be exactly `true`. Send `launch` with `launchMode: "prepared"` if `veroscriptSupportsPreparedLaunch` is enabled. Send `attach` with `attachMode: "program"` if `veroscriptSupportsPreparedProgramAttach` is enabled. In either request, supply the exact `ownerId` and `programId` provided by the host. The host supplies the program, arguments and execution settings. Leave out client loading and execution options such as `program`, `source`, `cwd` and `args`.
+
+Set breakpoints and send `configurationDone` to activate debugging. If the capabilities or identities do not match, report the rejection and keep the host’s target selection. Send `disconnect` with `terminateDebuggee: false` to detach and leave the program under host control.
 
 <!-- docs-navigation -->
 

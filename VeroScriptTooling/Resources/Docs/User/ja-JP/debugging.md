@@ -39,7 +39,9 @@ adapter が現在報告する DAP capability は次のとおりです。
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+制限付きホストでは、通知された `supportsTerminateRequest` の値を参照します。これはデバッグ対象のプログラムの終了をホストが許可するかを示します。
 
 `jitCapability` はコアの JIT サービス契約（現在は `backend-services`）を示し、
 ネイティブ backend のインストールや選択状況を示すものではありません。
@@ -53,7 +55,7 @@ adapter が現在報告する DAP capability は次のとおりです。
 再開し、host を終了しません。実行中の JIT コードを途中から引き継ぐことはできません。
 詳しくは[ドメイン契約](../../../../../Extensions/Language/Cpp/Resources/Docs/User/ja-JP/session-debugging.md)を参照してください。
 
-以下の program 読み込みフローは `launch` と program モードの `attach`
+エンドポイントが `clientProgram` モードの場合、以下の読み込み手順は `launch` と program モードの `attach`
 （`attachMode: "program"` または省略）に適用されます。どちらも同じ debug loader で読み込みます。`attach` は
 IDE が live binding を持つ embed または TCP host に接続するときに使用する request です。
 すでに実行中の VM に attach するものではありません。breakpoint を設定した後、
@@ -188,6 +190,14 @@ DAP アダプターは、実行中の標準出力とエラー出力を別々の 
 ## ネイティブデバッグホストのライフサイクル
 
 所有スレッドでライフサイクル操作を直列化します。Run 実行中はコールバック内も含め LoadSource/LoadFile と入れ子の Run を拒否し、実行中のプログラムを維持します。Clear は何もしません。Run の復帰または例外処理後に Clear してください。引数は Run 開始時に固定され、コールバックからの変更は次回に適用されます。SetStopHandler や DAP イベントハンドラーの置換・解除は後続通知に適用され、現在の呼び出しとキャプチャーは復帰まで保持されます。並行アクセスは認められません。
+
+<a id="prepared-host-debugging"></a>
+
+## ホストが準備したプログラムのデバッグ
+
+ホストがプログラムを選択済みのエンドポイントを使います。`initialize` の後、対応する能力が厳密に `true` であることを確認します。`veroscriptSupportsPreparedLaunch` が有効なら `launchMode: "prepared"` を指定して `launch` を送ります。`veroscriptSupportsPreparedProgramAttach` が有効なら `attachMode: "program"` を指定して `attach` を送ります。どちらでも、ホストが提示した `ownerId` と `programId` をそのまま指定します。プログラム、引数、実行設定はホストが用意します。`program`、`source`、`cwd`、`args` などクライアント側の読み込み・実行設定は省略します。
+
+ブレークポイントを設定し、`configurationDone` を送ってデバッグを有効にします。能力や識別子が一致しない場合は拒否を報告し、ホストが選んだ対象を保持します。`terminateDebuggee: false` を付けた `disconnect` を送ると、デバッガーを切断し、プログラムをホストの管理下に残せます。
 
 <!-- docs-navigation -->
 

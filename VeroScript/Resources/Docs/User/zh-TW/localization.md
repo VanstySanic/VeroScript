@@ -6,7 +6,7 @@
 
 ## 支援策略
 
-標準套件提供 `en-US`、`fr-FR`、`ja-JP`、`ko-KR`、`zh-CN` 與 `zh-TW`。應用程式可用的語言取決於實際載入的目錄，可透過 `GetAvailableLanguageTags` 或對應 SDK API 查詢。有效的新增文化目錄可以提供其他語言；請將其隨應用程式攜帶，或明確載入其在地化根目錄。
+標準套件包含專案目前發行的診斷目錄。應用程式可用的語言取決於實際載入的目錄，可透過 `GetAvailableLanguageTags` 或對應 SDK API 查詢。有效的新增文化目錄可以提供其他語言；請將其隨應用程式攜帶，或明確載入其在地化根目錄。
 
 語言選擇 API 建議使用規範的 BCP 47 標籤，例如 `en-US`、`zh-CN` 或 `zh-TW`。執行階段也會規範化作業系統常見寫法，例如 `ja_JP.UTF-8`、帶有 `@modifier` 的標籤以及 `C`/`POSIX`；規範化後的結果使用連字符、語言小寫、腳本首字母大寫和地區大寫。
 
@@ -133,7 +133,7 @@ CLI 環境變數與命令列選項請參考[命令列工具](../../../../../Vero
 
 ## 行動本地化的明確設定
 
-原生 Android AAR 與 iOS C ABI SDK 攜帶六語言目錄，需要明確載入。執行腳本前，將完整目錄樹複製至應用管理的真實目錄；APK 資源路徑不是檔案系統目錄。Android AAR 資源位於 `veroscript/localization`，iOS SDK 資源位於 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)` 與 `setLanguage(tag)`，皆傳回布林成功值。iOS C ABI 提供 `vs_interop_locale_load_catalog_directory` 與 `vs_interop_locale_set_language`；用 `vs_interop_buffer_destroy` 釋放錯誤緩衝區。檢查每個傳回值。
+原生 Android AAR 與 iOS C ABI SDK 攜帶本地化目錄，需要明確載入。執行腳本前，將完整目錄樹複製至應用管理的真實目錄；APK 資源路徑不是檔案系統目錄。Android AAR 資源位於 `veroscript/localization`，iOS SDK 資源位於 `assets/localization`。Android 提供 `VeroScriptEngine.loadCatalogDirectory(path)` 與 `setLanguage(tag)`，皆傳回布林成功值。iOS C ABI 提供 `vs_interop_locale_load_catalog_directory` 與 `vs_interop_locale_set_language`；用 `vs_interop_buffer_destroy` 釋放錯誤緩衝區。檢查每個傳回值。
 
 C# 行動應用先用 `VeroScriptMobileResources.InstallAsync` 安裝資源，再呼叫 `VeroScriptRuntime.LoadCatalogDirectory` 並設定 `VeroScriptRuntime.CurrentLanguage`。Python 在匯入 `veroscript` 時載入相鄰的 `veroscript/localization` 目錄樹；部署時保留完整目錄，再呼叫 `veroscript.set_language`。見 [C# 行動整合](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/mobile.md)與 [Python 行動整合](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/mobile.md)。
 

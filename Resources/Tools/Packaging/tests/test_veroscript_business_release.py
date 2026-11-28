@@ -56,7 +56,8 @@ class BusinessReleaseTests(unittest.TestCase):
 
 	def candidate(self, name, arch='x64', versions=None):
 		versions = versions or self.versions
-		root = self.fixture.make_release(self.repo / '.tmp' / name, arch, csharp_version=versions['CSharp'])
+		root = self.fixture.make_release(self.repo / '.tmp' / name, arch,
+			csharp_version=versions['CSharp'], interop_version=versions['Interop'], installer_versions=versions)
 		for file in list(root.rglob('*')):
 			if not file.is_file() or file.name in {'release-manifest.json', 'checksums.txt'} or file.parts[-2] == 'Resources' or 'Assets' in file.parts:
 				continue
@@ -114,11 +115,11 @@ class BusinessReleaseTests(unittest.TestCase):
 		verify_release(root)
 		return root
 
-	def publish(self, candidate, businesses=None):
+	def publish(self, candidate, businesses=None, **options):
 		# The synthetic fixture has only a module marker, without the repository API/doc contract.
 		audit = verify_release
 		with patch('veroscript_release.verify_release', side_effect=lambda root, repo=None, **kw: audit(root, **kw)):
-			publish_businesses(self.repo, candidate, self.root, businesses)
+			publish_businesses(self.repo, candidate, self.root, businesses, **options)
 
 	def test_full_release_uses_independent_versions_and_owned_symbols(self):
 		self.publish(self.candidate('full'))
@@ -176,6 +177,27 @@ class BusinessReleaseTests(unittest.TestCase):
 		self.publish(self.candidate('changed-shared-version', versions=versions), ['Resources'])
 		self.assertNotIn('qualification', json.loads(file.read_text())['businesses']['Resources'])
 
+	def test_local_resources_rebuild_requires_all_consumers(self):
+		before = self.candidate('original-resources')
+		self.publish(before, ['Resources'], shared_consumers=('linux-arm64',))
+		candidate = self.candidate('replacement-resources')
+		(candidate / 'Resources/README.md').write_text('Revised offline resource\n', encoding='utf-8')
+		write_manifest(candidate, self.versions['CoreSDK'], 'linux-x64', CORE_BUILD_ID,
+			business_versions=self.versions, native_version='1.0.0')
+		index = self.root / 'release-index.json'
+		original = index.read_bytes()
+		with self.assertRaisesRegex(ValueError, 'Shared artifact identity differs'):
+			self.publish(candidate, ['Resources'], shared_consumers=('linux-arm64',))
+		with self.assertRaisesRegex(ValueError, 'must update all existing consumers: linux-arm64'):
+			self.publish(candidate, ['Resources'], rebuild_local_resources=True)
+		self.assertEqual(index.read_bytes(), original)
+		self.publish(candidate, ['Resources'], shared_consumers=('linux-arm64',), rebuild_local_resources=True)
+		root_entry = verify_collection(self.root, 'any')['businesses']['Resources']
+		for target in ('linux-x64', 'linux-arm64'):
+			entry = verify_collection(self.root, target)['businesses']['Resources']
+			self.assertEqual(entry['manifests'], root_entry['manifests'])
+		self.assertNotEqual(index.read_bytes(), original)
+
 	def test_native_no_op_preserves_qualification_and_explicit_checks_replace_it(self):
 		from veroscript_qualification import record_qualifications
 		candidate = self.candidate('native-qualified')
@@ -212,6 +234,62 @@ class BusinessReleaseTests(unittest.TestCase):
 		self.assertEqual(index['businesses']['Interop']['version'], '3.1.0')
 		self.assertFalse((self.root / 'Interop/linux-x64/3.0.0').exists())
 		self.assertEqual((self.root / 'Runtime/linux-x64/1.0.0/release-manifest.json').read_bytes(), original)
+
+	def test_feature_bindings_preserve_the_core_sdk_named_by_the_installed_config(self):
+		candidate = self.candidate('feature-bindings')
+		core_version = self.versions['CoreSDK']
+		module = next((candidate / 'modules').glob('vs-json-*.tar.gz'))
+		from veroscript_release import archive_entries
+		entries = archive_entries(module)
+		prefix = module.name.removesuffix('.tar.gz')
+		cmake = f'{prefix}/lib/cmake/VeroScriptJson/VeroScriptJson'
+		metadata_path = f'{prefix}/veroscript-module.json'
+		metadata = json.loads(entries[metadata_path][0])
+		metadata['profile'] = 'native-script-sdk'
+		entries.update({
+			metadata_path: (json.dumps(metadata).encode(), 0o644),
+			cmake + 'Config.cmake': (f'find_dependency(VeroScript {core_version} EXACT CONFIG)\n'.encode(), 0o644),
+			cmake + 'BindingsTargets.cmake': (b'# Exported script Bindings', 0o644),
+			f'{prefix}/include/VeroScriptJson/VeroScriptJsonModule.h': (b'// Native registration', 0o644),
+			f'{prefix}/lib/veroscript/modules/libVeroScriptJsonModule.so': (release_tests.elf('x64'), 0o755),
+		})
+		with tarfile.open(module, 'w:gz') as archive:
+			for name, (content, mode) in sorted(entries.items()):
+				entry = tarfile.TarInfo(name)
+				entry.size, entry.mode = len(content), mode
+				archive.addfile(entry, io.BytesIO(content))
+		write_manifest(candidate, core_version, 'linux-x64', CORE_BUILD_ID,
+					   business_versions=self.versions, native_version='1.0.0')
+		symbols_only = self.repo / '.tmp' / 'symbols-only-core'
+		symbols_only.mkdir()
+		shutil.copy2(next((candidate / 'symbols').glob('VeroScriptSymbols-*.tar.gz')), symbols_only)
+		audit = verify_release
+		with patch('veroscript_release.verify_release', side_effect=lambda root, repo=None, **kw: audit(root, **kw)):
+			publish_component(self.repo, symbols_only, self.root, 'CoreSDK', core_version, 'linux-x64')
+		index_file = self.root / 'release-index.json'
+		before = index_file.read_bytes()
+		with self.assertRaisesRegex(ValueError, 'CoreSDK dependency requires the published SDK archive'):
+			self.publish(candidate, ['Json'])
+		self.assertEqual(index_file.read_bytes(), before)
+		self.publish(candidate, ['CoreSDK', 'Json'])
+		leaf = self.root / 'Modules/Network/Json/linux-x64' / self.versions['Json']
+		path = leaf / 'release-manifest.json'
+		original = path.read_bytes()
+		manifest = json.loads(original)
+		self.assertEqual(manifest.pop('bindingCoreVersion'), core_version)
+		try:
+			path.write_text(json.dumps(manifest), encoding='utf-8')
+			self.assertEqual(read_business(leaf, 'linux-x64')['bindingCoreVersion'], core_version)
+			manifest['bindingCoreVersion'] = '99.0.0'
+			path.write_text(json.dumps(manifest), encoding='utf-8')
+			with self.assertRaisesRegex(ValueError, 'Feature SDK Core version differs'):
+				read_business(leaf, 'linux-x64')
+		finally:
+			path.write_bytes(original)
+		versions = {**self.versions, 'CoreSDK': '2.1.0'}
+		self.publish(self.candidate('new-core', versions=versions), ['CoreSDK'])
+		self.assertTrue((self.root / 'CoreSDK/linux-x64' / core_version).is_dir())
+		self.assertEqual(verify_collection(self.root, 'linux-x64')['businesses']['CoreSDK']['version'], '2.1.0')
 
 	def test_downgrade_keeps_indexed_version_and_other_platform(self):
 		self.publish(self.candidate('initial'))
@@ -289,6 +367,13 @@ class BusinessReleaseTests(unittest.TestCase):
 		self.assertTrue((self.root / 'Resources/any/8.1.0').is_dir())
 		verify_collection(self.root, 'linux-x64')
 		verify_collection(self.root, 'linux-arm64')
+		x64_before = json.loads((self.root / 'indexes/linux-x64.json').read_text())['businesses']
+		self.publish(arm, ['Resources'], shared_consumers=('linux-x64',))
+		x64_after = verify_collection(self.root, 'linux-x64')['businesses']
+		self.assertEqual(x64_after['Resources']['manifests'],
+			verify_collection(self.root, 'linux-arm64')['businesses']['Resources']['manifests'])
+		self.assertEqual(x64_after['Runtime'], x64_before['Runtime'])
+		self.assertFalse((self.root / 'Resources/any' / self.versions['Resources']).exists())
 
 
 
@@ -375,6 +460,52 @@ class BusinessReleaseTests(unittest.TestCase):
 		cpp = json.loads((self.root / 'Extensions/Language/Cpp/linux-x64/4.0.0/release-manifest.json').read_text())
 		self.assertEqual(cpp['dependencies']['CoreSDK']['version'], '2.0.0')
 
+	def test_core_upgrade_preserves_the_runtime_receipt_native_version(self):
+		target = 'linux-x64'
+		baseline = self.fixture.make_release(self.repo / '.tmp/payloads')
+		runtime_candidate = self.repo / '.tmp/runtime-only'
+		runtime_archive = runtime_candidate / 'runtime/VeroScriptRuntime-1.0.0-linux-x64.tar.gz'
+		runtime_archive.parent.mkdir(parents=True)
+		source = self.repo / '.tmp/VeroScriptRuntime-1.0.0-linux-x64'
+		files = []
+		executable = 'veroscript-runtime'
+		(source / executable).write_bytes(release_tests.elf())
+		for name in (executable, 'LICENSE', 'Vm/libVeroScriptVmBytecode.so',
+				'stdlib/core.vs', 'localization/en-US/shared.json'):
+			path = source / name
+			files.append({'path': name, 'bytes': str(path.stat().st_size), 'sha256': digest(path),
+				'mode': '0755'})
+		(source / 'veroscript-runtime.json').write_text(json.dumps({
+			'format': 'veroscript-runtime', 'formatVersion': '0.1.1', 'applicationProtocol': '0.1.1',
+			'target': {'os': 'linux', 'arch': 'x64', 'environment': 'gnu', 'core': '0.1.1',
+				'coreBuild': 'a' * 64, 'abis': {'vm': 'fixture'}, 'minimumVersions': {}, 'capabilities': []},
+			'executable': executable, 'stdlib': ['stdlib'], 'extensions': {}, 'files': files}), encoding='utf-8')
+		release_tests.fixture_archive(source, runtime_archive)
+		write_manifest(runtime_candidate, '1.0.0', target, CORE_BUILD_ID,
+			business_versions={'Runtime': '1.0.0'}, native_version='0.1.1')
+		manifest_path = runtime_candidate / 'release-manifest.json'
+		manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+		manifest.update(selectedBusinesses=['Runtime'], partialBusinesses=['Runtime'])
+		manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+		self.publish(runtime_candidate)
+
+		sdk_candidate = self.repo / '.tmp/core-only'
+		shutil.copytree(baseline / 'sdk', sdk_candidate / 'sdk')
+		write_manifest(sdk_candidate, '1.0.0', target, CORE_BUILD_ID,
+			business_versions={'CoreSDK': '1.0.0'}, native_version='0.1.2')
+		manifest_path = sdk_candidate / 'release-manifest.json'
+		manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+		manifest.update(selectedBusinesses=['CoreSDK'], partialBusinesses=['CoreSDK'])
+		manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+		self.publish(sdk_candidate)
+
+		index = verify_collection(self.root, target)
+		self.assertEqual(set(index['businesses']), {'CoreSDK', 'Runtime'})
+		materialized = self.materialize('mixed-native-audit')
+		manifest = json.loads((materialized / 'release-manifest.json').read_text(encoding='utf-8'))
+		self.assertEqual(manifest['businessNativeVersions'], {'CoreSDK': '0.1.2', 'Runtime': '0.1.1'})
+		verify_release(materialized, partial_businesses={'CoreSDK', 'Runtime'})
+
 	def test_standalone_cpp_update_preserves_historical_core_dependency(self):
 		import shutil
 		self.publish(self.candidate('initial'))
@@ -446,6 +577,15 @@ class BusinessReleaseTests(unittest.TestCase):
 
 	def test_unowned_files_and_paths_are_rejected(self):
 		self.publish(self.candidate('initial'))
+		backup = self.root / '.local-backups'
+		backup.mkdir()
+		saved = backup / 'owner-notes.txt'
+		saved.write_text('keep', encoding='utf-8')
+		with self.assertRaisesRegex(ValueError, r'unowned top-level entries: \.local-backups'):
+			collection_root(self.repo, self.root)
+		self.assertEqual(saved.read_text(encoding='utf-8'), 'keep')
+		saved.unlink()
+		backup.rmdir()
 		(self.root / 'Runtime/linux-x64/1.0.0/unknown.txt').write_text('unowned')
 		with self.assertRaisesRegex(ValueError, 'unowned'):
 			verify_collection(self.root, 'linux-x64')
@@ -502,6 +642,7 @@ class BusinessReleaseTests(unittest.TestCase):
 			archive.writestr('veroscript-6.0.0.dist-info/WHEEL', f'Tag: cp3{minor}-cp3{minor}-linux_x86_64\n')
 			archive.writestr('veroscript-6.0.0.dist-info/licenses/LICENSE', 'Fixture license\n')
 			archive.writestr(f'veroscript/_veroscript.cpython-3{minor}-x86_64-linux-gnu.so', release_tests.elf(arch))
+			archive.writestr('veroscript/libVeroScriptInterop.so', release_tests.elf('x64'))
 			archive.writestr('veroscript/build-marker.txt', marker)
 		return path
 

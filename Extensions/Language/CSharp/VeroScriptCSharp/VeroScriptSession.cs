@@ -34,7 +34,7 @@ public sealed class VeroScriptSessionOptions
 /// </summary>
 /// <remarks>
 /// Dispose the session on the managed thread that created it. Registered callbacks
-/// remain rooted until the session is disposed. Host protocol callbacks remain
+/// remain rooted through disposal and any active native call. Host protocol callbacks remain
 /// rooted until their last native stamped value is released. Script callbacks may run
 /// concurrently on VM worker threads; callback-owned state must be synchronized.
 /// </remarks>
@@ -184,6 +184,8 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	private GenericCallbackTransaction? _activeGenericCallbackTransaction;
 	private GCHandle _interceptorHandle;
 	private GCHandle _mutationHandle;
+	[ThreadStatic] private static VeroScriptSession? _deferredCallbackReleases;
+	private VeroScriptSession? _nextCallbackRelease;
 	internal static delegate* unmanaged[Cdecl]<nint, nint, nint, uint> NativeCallback => &OnNativeCall;
 
 	public VeroScriptSession(VeroScriptSessionOptions? options = null)
@@ -253,6 +255,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 		set
 		{
 			CheckOwner();
+			using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 			CheckStatus(NativeMethods.vs_interop_session_set_hot_reload_enabled(Handle, value ? (byte)1 : (byte)0), "set hot reload");
 		}
 	}
@@ -269,7 +272,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(configuration);
 		_ = Handle;
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		if (moduleEnvironment.HasValue && (VeroScriptRuntime.Capabilities & VeroScriptCapabilities.ModuleEnvironment) == 0)
 		{
 			throw new NotSupportedException("The loaded VeroScript runtime does not support module environments.");
@@ -305,6 +308,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// and VeroScriptCompileCapabilities.AnnotationProcessing. ApplyConfiguration preserves the service.</remarks>
 	public void SetAnnotationProcessingService(nint service)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		nint handle = Handle;
 		if ((VeroScriptRuntime.CompileCapabilities & VeroScriptCompileCapabilities.AnnotationProcessing) == 0)
@@ -324,7 +328,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	{
 		CheckOwner();
 		nint handle = Handle;
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		if ((VeroScriptRuntime.CompileCapabilities & VeroScriptCompileCapabilities.GeneralProcessing) == 0)
 		{
 			throw new NotSupportedException("The loaded VeroScript runtime does not support general compilation services.");
@@ -337,7 +341,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	public void SetScriptCompileExtensions(VeroScriptCompileExtensionsOptions? options)
 	{
 		CheckOwner();
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		if ((VeroScriptRuntime.CompileCapabilities & VeroScriptCompileCapabilities.ScriptExtensions) == 0)
 		{
 			throw new NotSupportedException("The loaded runtime does not support script compilation extensions.");
@@ -411,6 +415,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// <remarks>A failed load preserves the current backend. Successful replacement invalidates retained JIT code.</remarks>
 	public void SetJitBackend(string? path)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var nativePath = new Utf8(path ?? string.Empty);
 		CheckStatus(NativeMethods.vs_interop_session_set_jit_backend(Handle, nativePath.View), "set JIT backend");
@@ -422,6 +427,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// Requires <see cref = "VeroScriptCapabilities.VmBackendSelection"/>.</remarks>
 	public void SetVmBackend(string? path)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		_ = Handle;
 		EnsureVmBackendSupported();
@@ -476,6 +482,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// <summary>Sets adaptive JIT policy and discards any reusable session-code context.</summary>
 	public void SetJitPolicy(VeroScriptJitPolicy policy)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		var native = new NativeJitPolicy
 		{
@@ -498,6 +505,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// <exception cref = "NotSupportedException">The loaded native runtime lacks the session-cache capability.</exception>
 	public void SetJitCacheLimits(VeroScriptJitCacheLimits limits)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		EnsureJitCacheCapability();
 		var native = new NativeJitCacheLimits
@@ -619,6 +627,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult LoadSource(string source, string fileLabel = "<memory>")
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var sourceText = new Utf8(source);
 		using var labelText = new Utf8(fileLabel);
@@ -629,6 +638,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult LoadFile(string path)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var pathText = new Utf8(path);
 		NativeRunResult result = NewRunResult();
@@ -638,6 +648,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult Run(VeroScriptRunMode mode = VeroScriptRunMode.Script)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		_ = Handle;
 		if (mode == VeroScriptRunMode.EvalOnce && (VeroScriptRuntime.Capabilities & VeroScriptCapabilities.EvalOnce) == 0)
@@ -652,6 +663,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult Reload()
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		NativeRunResult result = NewRunResult();
 		CheckRunStatus(NativeMethods.vs_interop_session_reload(Handle, &result), result, "reload session");
@@ -680,6 +692,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	public VeroScriptRunResult ReloadPackage(VeroScriptPackage package, string logicalPath = "<package>") => LoadPackageCore(package, logicalPath, reload: true);
 	public (byte[] PackageBytes, VeroScriptRunResult Result) BuildPackageFile(string sourcePath, VeroScriptPackageBuildOptions options)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var nativePath = new Utf8(sourcePath);
 		using var lease = new NativePackageBuildLease(options);
@@ -699,12 +712,14 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void Clear()
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		CheckStatus(NativeMethods.vs_interop_session_clear(Handle), "clear session");
 	}
 
 	public void SetInput(string input)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var text = new Utf8(input);
 		CheckStatus(NativeMethods.vs_interop_session_set_input(Handle, text.View), "set input");
@@ -747,7 +762,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult CallFunction(string name, IReadOnlyList<VeroScriptValue> arguments, VeroScriptValue? returnValue)
 	{
-		using var nativeLifetime = new NativeLifetime(this, returnValue);
+		using var nativeLifetime = new NativeLifetime(this, returnValue, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(arguments);
 		using var functionName = new Utf8(name);
@@ -771,7 +786,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 		ArgumentNullException.ThrowIfNull(arguments);
 		using var nativeName = new Utf8(typeName);
 		Span<nint> handles = arguments.Length <= ValueHandleMarshaller.StackAllocationThreshold ? stackalloc nint[arguments.Length] : new nint[arguments.Length];
-		using var handlesLifetime = new NativeLifetime(ValueHandleMarshaller.Copy(arguments, handles, nameof(arguments), "Arguments cannot contain null."));
+		using var handlesLifetime = new NativeLifetime(ValueHandleMarshaller.Copy(arguments, handles, nameof(arguments), "Arguments cannot contain null."), mayInvokeCallbacks: true);
 		var instance = new VeroScriptValue();
 		NativeRunResult result = NewRunResult();
 		try
@@ -792,7 +807,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public (VeroScriptValue Value, VeroScriptRunResult Result) GetField(VeroScriptValue instance, string name)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		using var fieldName = new Utf8(name);
@@ -812,7 +827,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult SetField(VeroScriptValue instance, string name, VeroScriptValue value)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance, value);
+		using var nativeLifetime = new NativeLifetime(this, instance, value, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		ArgumentNullException.ThrowIfNull(value);
@@ -824,6 +839,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public (VeroScriptValue Value, VeroScriptRunResult Result) GetGlobal(string name)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var globalName = new Utf8(name);
 		var value = new VeroScriptValue();
@@ -842,7 +858,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult SetGlobal(string name, VeroScriptValue value)
 	{
-		using var nativeLifetime = new NativeLifetime(this, value);
+		using var nativeLifetime = new NativeLifetime(this, value, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(value);
 		using var globalName = new Utf8(name);
@@ -853,7 +869,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptRunResult ApplyClassDefaults(VeroScriptValue instance)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		NativeRunResult result = NewRunResult();
@@ -863,6 +879,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterFunction(string name, VeroScriptNativeType returnType, IReadOnlyList<VeroScriptNativeParameter> parameters, VeroScriptNativeFunction callback)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(parameters);
 		ArgumentNullException.ThrowIfNull(callback);
@@ -900,6 +917,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterHostFunction(VeroScriptHostFunctionDefinition definition)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(definition);
 		ArgumentNullException.ThrowIfNull(definition.Callback);
@@ -921,6 +939,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterAnnotation(VeroScriptAnnotationDefinition definition)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(definition);
 		using var lease = new NativeBindingLease();
@@ -930,6 +949,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public uint RegisterHostType(VeroScriptHostTypeDefinition definition)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(definition);
 		using var lease = new NativeBindingLease();
@@ -941,6 +961,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterHostMember(uint typeId, VeroScriptHostMemberDefinition definition)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(definition);
 		string operation = $"register host member '{definition.Name}'";
@@ -982,6 +1003,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 	/// A native retention failure after registration closes the session to protect callback data.</remarks>
 	public void RegisterHostProtocol(uint typeId, VeroScriptHostTypeProtocolDefinition definition)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(definition);
 		EnsureProtocolLifetimeSupported(definition);
@@ -1029,6 +1051,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterTypeAlias(string name, IReadOnlyList<string> typeParameters, string targetTypeName, string documentation = "")
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var lease = new NativeBindingLease();
 		NativeStringView nativeName = lease.MarshalString(name);
@@ -1040,6 +1063,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public uint RegisterGenericHostTypeTemplate(string name, uint arity, string documentation, VeroScriptGenericHostTypeFactory factory)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(factory);
 		using var lease = new NativeBindingLease();
@@ -1063,6 +1087,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public uint InstantiateGenericHostType(uint templateId, IReadOnlyList<string> typeArguments)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		using var callbackTransaction = new GenericCallbackTransaction(this);
 		using var lease = new NativeBindingLease();
@@ -1075,6 +1100,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void SetInstanceCallInterceptor(VeroScriptInstanceInterceptor? interceptor)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		GCHandle replacement = default;
 		nint userData = 0;
@@ -1110,6 +1136,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void SetMutationHandler(VeroScriptMutationHandler? handler)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		GCHandle replacement = default;
 		nint userData = 0;
@@ -1145,6 +1172,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void RegisterExternalSerializer(string typeName, uint version, VeroScriptExternalSerializeHandler serialize, VeroScriptExternalDeserializeHandler deserialize)
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(serialize);
 		ArgumentNullException.ThrowIfNull(deserialize);
@@ -1165,7 +1193,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public (byte[] Bytes, uint Version) SerializeObject(VeroScriptValue instance)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		nint buffer = 0;
@@ -1183,7 +1211,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void DeserializeObject(VeroScriptValue instance, ReadOnlySpan<byte> bytes, uint encodedVersion)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		fixed (byte* data = bytes)
@@ -1194,7 +1222,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public void EnumerateObjectReferences(VeroScriptValue instance, VeroScriptExternalReferenceVisitor visitor)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		ArgumentNullException.ThrowIfNull(visitor);
@@ -1214,7 +1242,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public VeroScriptCallable RetainCallable(VeroScriptValue functionValue, bool ownerThreadOnly = true, bool weakThis = false)
 	{
-		using var nativeLifetime = new NativeLifetime(this, functionValue);
+		using var nativeLifetime = new NativeLifetime(this, functionValue, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(functionValue);
 		nint callable = 0;
@@ -1328,6 +1356,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public string ExportBindingsJson()
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		nint buffer = 0;
 		try
@@ -1343,6 +1372,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	public string ExportReflectionJson()
 	{
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		nint buffer = 0;
 		try
@@ -1405,13 +1435,36 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 		CheckOwner();
 		nint handle = _handle;
-		VeroScriptStatus status = NativeMethods.vs_interop_session_destroy(handle);
-		if (status != VeroScriptStatus.Ok)
+		using (new NativeLifetime(this, mayInvokeCallbacks: true))
 		{
+			VeroScriptStatus status = NativeMethods.vs_interop_session_destroy(handle);
 			CheckStatus(status, "destroy session");
+			_handle = 0;
 		}
 
-		_handle = 0;
+		if (NativeLifetime.CanReleaseCallbacks)
+		{
+			ReleaseCallbackRoots();
+		}
+		else
+		{
+			_nextCallbackRelease = _deferredCallbackReleases;
+			_deferredCallbackReleases = this;
+		}
+	}
+
+	internal static void ReleaseDeferredCallbacks()
+	{
+		while (_deferredCallbackReleases is { } session)
+		{
+			_deferredCallbackReleases = session._nextCallbackRelease;
+			session._nextCallbackRelease = null;
+			session.ReleaseCallbackRoots();
+		}
+	}
+
+	private void ReleaseCallbackRoots()
+	{
 		foreach (ProtocolCallbackOwner protocol in _protocolCallbacks)
 		{
 			protocol.ReleaseManaged();
@@ -1634,7 +1687,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	private (VeroScriptValue ReturnValue, VeroScriptRunResult Result) CallMethodCore(VeroScriptValue instance, string name, VeroScriptValue[] arguments, bool bypassInterceptor)
 	{
-		using var nativeLifetime = new NativeLifetime(this, instance);
+		using var nativeLifetime = new NativeLifetime(this, instance, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(instance);
 		ArgumentNullException.ThrowIfNull(arguments);
@@ -1663,7 +1716,7 @@ public sealed unsafe partial class VeroScriptSession : IDisposable
 
 	private VeroScriptRunResult LoadPackageCore(VeroScriptPackage package, string logicalPath, bool reload)
 	{
-		using var nativeLifetime = new NativeLifetime(this, package);
+		using var nativeLifetime = new NativeLifetime(this, package, mayInvokeCallbacks: true);
 		CheckOwner();
 		ArgumentNullException.ThrowIfNull(package);
 		package.EnsureModuleAvailable();

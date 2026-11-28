@@ -228,7 +228,8 @@ class SdkContractTests(unittest.TestCase):
 		source = (ROOT / 'VeroScript/CMakeLists.txt').read_text(encoding='utf-8')
 		generator = source[source.index('file(GLOB_RECURSE _vs_jit_headers'):source.index('target_include_directories(VeroScript PUBLIC')]
 		script = self.headers.parent / 'CMakeLists.txt'
-		script.write_text('cmake_minimum_required(VERSION 3.25)\nproject(AbiContract NONE)\n' + generator,
+		script.write_text('cmake_minimum_required(VERSION 3.25)\nproject(AbiContract NONE)\n'
+						  'add_library(VeroScript INTERFACE)\n' + generator,
 						  encoding='utf-8')
 		build = self.repo / 'build'
 		subprocess.run(['cmake', '-S', str(self.headers.parent), '-B', str(build)], check=True, capture_output=True)

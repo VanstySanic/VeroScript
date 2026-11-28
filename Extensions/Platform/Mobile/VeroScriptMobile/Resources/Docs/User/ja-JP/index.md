@@ -15,6 +15,8 @@ auto result = runner.Execute("int main(){ print(42); return 0; }", "/app/scripts
 
 既定値は VM、1,000,000 命令、100 ms、呼び出し深度 256 です。コンソール出力のみ許可し、入力、ファイル、環境、ディレクトリ変更、タスクは無効です。出力と診断は合計 1 MiB、エラーは最大 64 KiB。資源ソースと各入口は 16 MiB、最大 4096 資源と 4096 バイトのパスです。これは VM ヒープ上限や完全なサンドボックスではありません。ホストは展開したカタログを `vs_interop_locale_load_catalog_directory` で明示ロードし言語を選びます。環境、cwd、実行ファイル隣接からの探索はなく、未設定なら英語です。iOS 実機とシミュレーターは動的 JIT とネイティブ生成を禁止します。
 
+モバイル CMake SDK をリンクする場合は、プラットフォームに対応するパッケージを選び、該当するスライスと同梱コンポーネントを使います。`mobile-native-sdk.json` の `bundledNativeVersions` に各バージョンが記録されています。C++ または Interop SDK の Bytecode VM バージョンは Core のバージョンと異なる場合があります。パッケージに記録された VM バージョンを使用します。
+
 ## モバイル言語の明示設定
 
 SDK は六言語 catalog を含みますが自動ロードしません。エンジン作成/実行前に全 catalog をアプリ管理の実ディレクトリへコピーしロードします。APK asset/仮想パスではありません。Android AAR は `veroscript/localization`、iOS SDK は `assets/localization` です。Android の `VeroScriptEngine.loadCatalogDirectory(path)` と `setLanguage(tag)` は成否を返します。iOS/C++ は `vs_interop_locale_load_catalog_directory` と `vs_interop_locale_set_language` を使い、エラーバッファーを `vs_interop_buffer_destroy` で解放します。全戻り値を確認します。言語はプロセス全体でエンジン別ではなく、失敗時は前の選択を保持します。catalog なしの不明メッセージは英語です。診断と適配検証は同じ言語で、スクリプト出力は変わりません。メモリ確保失敗時は英語 fallback を保持する場合があります。 アダプターの文脈を翻訳しても、OS エラーの詳細はシステムライブラリの言語に従う場合があります。

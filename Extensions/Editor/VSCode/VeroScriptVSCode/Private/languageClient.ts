@@ -61,24 +61,18 @@ class ScopedLanguageClient extends LanguageClient {
 		this.synchronizationUris = [];
 		this.synchronizationRegistration = undefined;
 		this.startupTimedOut = false;
-		this.initializingCustomServer = Boolean(this.customCommand);
+		this.initializing = true;
 		let timeoutError: Error | undefined;
-		const timeout = this.customCommand ? setTimeout(() => {
+		const timeout = setTimeout(() => {
 			this.startupTimedOut = true;
-			timeoutError = new Error(vscode.l10n.t('Timed out initializing the language server at {0}.', this.customCommand));
+			timeoutError = new Error(vscode.l10n.t('Timed out initializing the language server at {0}.', this.command));
 			this.abortStartup();
-		}, 10000) : undefined;
+		}, this.startupTimeoutMs);
 		try {
 			const starting = super.start();
-			if (this.initializingCustomServer) {
-				// Observe the SDK's shared start promise while initialization is pending.
-				// It can be cleared by the close handler before the first start() returns.
-				await Promise.all([starting, super.start()]);
-			}
-			else
-			{
-				await starting;
-			}
+			// The close handler can clear the SDK's shared start promise before
+			// the first start() call returns. Observe both promises on startup.
+			await Promise.all([starting, super.start()]);
 		}
 		catch (error)
 		{
@@ -87,7 +81,7 @@ class ScopedLanguageClient extends LanguageClient {
 		finally
 		{
 			clearTimeout(timeout);
-			this.initializingCustomServer = false;
+			this.initializing = false;
 		}
 		// A connection close can clear the SDK's start promise before start() returns.
 		if (timeoutError)
@@ -97,7 +91,7 @@ class ScopedLanguageClient extends LanguageClient {
 	}
 
 	override async stop(timeout?: number): Promise<void> {
-		if (this.state !== State.Running && (this.initializingCustomServer || this.startupTimedOut)) {
+		if (this.state !== State.Running && (this.initializing || this.startupTimedOut)) {
 			this.abortStartup();
 			return;
 		}
@@ -193,7 +187,7 @@ class ScopedLanguageClient extends LanguageClient {
 		}
 	}
 
-	constructor(id: string, context: AnalysisContext, command: string, options: () => Record<string, unknown>, middleware: Middleware, output: vscode.LogOutputChannel,
+	constructor(id: string, context: AnalysisContext, private readonly command: string, options: () => Record<string, unknown>, middleware: Middleware, output: vscode.LogOutputChannel,
 		uriConverters: ReturnType<ModuleSources['uriConverters']>) {
 		const exits: number[] = [];
 		super(id, 'VeroScript', {
@@ -225,7 +219,7 @@ class ScopedLanguageClient extends LanguageClient {
 				error: (_error, _message, count) => ({ action: count !== undefined && count > 3 ? ErrorAction.Shutdown : ErrorAction.Continue }),
 				closed: () => {
 					if (this.startupTimedOut || this.retiring) return { action: CloseAction.DoNotRestart, handled: true };
-					if (this.customCommand && this.state === State.Starting) return { action: CloseAction.DoNotRestart };
+					if (this.state === State.Starting) return { action: CloseAction.DoNotRestart };
 					const now = Date.now();
 					while (exits[0] !== undefined && now - exits[0] > 60000) {
 						exits.shift();
@@ -238,7 +232,7 @@ class ScopedLanguageClient extends LanguageClient {
 			}
 		});
 		this.standalone = context.folder === undefined;
-		this.customCommand = context.settings.executablePath;
+		this.startupTimeoutMs = context.settings.executablePath ? 10000 : 30000;
 	}
 
 	protected override getLocale(): string {
@@ -262,9 +256,9 @@ class ScopedLanguageClient extends LanguageClient {
 	}
 
 	private readonly standalone: boolean;
-	private readonly customCommand: string;
+	private readonly startupTimeoutMs: number;
 	private startupTimedOut = false;
-	private initializingCustomServer = false;
+	private initializing = false;
 	private readonly documentClosures = new Set<Promise<void>>();
 	private retiring = false;
 	private selectorSignature = '';

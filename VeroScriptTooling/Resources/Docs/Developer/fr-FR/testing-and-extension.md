@@ -1,55 +1,64 @@
-# Règles de test et extension Tooling
+# Tests et règles d’extension de Tooling
 
-Cette page consigne les compatibility rules pour étendre tooling layer.
+Cette page décrit les règles de compatibilité à respecter pour étendre la couche d’outillage.
 
-## Couverture feature et protocol
+## Couverture fonctionnelle et des protocoles
 
-Chaque public feature exige result-level test ; une frontière LSP/DAP exige aussi serialization/transport coverage. La surface LSP test couvre framing, JSON-RPC correlation, malformed input, initialization, lifecycle notification, incremental synchronization, document version, cancellation, diagnostic, configuration, completion, hover, navigation, symbol, semantic token, signature help, reference, highlight, rename, formatting, workspace symbol, shutdown, exit et unsupported-method error. La couverture completion inclut textual-match ranking, `sortText` et la règle `preselect` conservative ; les semantic tokens couvrent lexer fallback spans, incomplete-buffer recovery, les types primitifs comme `keyword` et les types conteneurs comme `type`. Les tests de types intégrés couvrent aussi le survol localisé, l'absence de définition source et le refus de renommage.
+Chaque fonctionnalité publique doit être testée au niveau des résultats qu’elle renvoie. Une fonctionnalité qui passe par LSP ou DAP exige aussi des tests de sérialisation et de transport. Les tests LSP couvrent le découpage des messages en trames, la corrélation JSON-RPC, les entrées mal formées, l’initialisation, les notifications de cycle de vie, la synchronisation incrémentale, les versions de document, l’annulation, les diagnostics et la configuration. Ils couvrent aussi la complétion, la génération de redéfinitions et d’implémentations de membres d’interface, le survol, la navigation, les symboles, les jetons sémantiques, l’aide à la signature, les références, la mise en évidence, le renommage, le formatage, les symboles de l’espace de travail, l’arrêt et la sortie, ainsi que les erreurs de méthode non prise en charge.
 
-La couverture des complétions qualifiées doit aussi prouver que `Label` et `InsertText` conservent le nom final comme contrat d'insertion, que `LabelDescription` se sérialise dans `labelDetails.description`, et que `$valencePresentation` facultatif porte des plages d'affichage UTF-16 exactes sans modifier filtrage ni tri.
+Les tests de complétion vérifient le classement selon la correspondance textuelle, `sortText`, la règle prudente de `preselect`, le regroupement des surcharges par nom visible et la génération de squelettes de méthode compilables. Les tests de jetons sémantiques vérifient les plages de repli de l’analyse lexicale, la récupération sur un document incomplet, l’emploi de `keyword` pour les types primitifs et celui de `type` pour les types conteneurs. Les tests de types intégrés vérifient aussi le survol localisé, l’absence de définition dans le code source et le refus du renommage.
 
-Les tests des segments namespace doivent aussi vérifier que la complétion d'un
-chemin d'expression/d'instruction n'ajoute `::` que si aucun séparateur ne suit
-la plage remplacée, et que `using namespace` n'insère que le nom final.
+Pour une complétion qualifiée, vérifiez que les champs `Label` et `InsertText` gardent le nom final utilisé pour l’insertion. `LabelDescription` doit être sérialisé dans `labelDetails.description`. Le champ facultatif `$valencePresentation` doit contenir des plages d’affichage UTF-16 exactes et préserver le filtrage et le tri.
 
-Workspace test couvre overlay, imported-file analysis, import path, define/predefined macro, circular import, project-wide access, ordered binding catalog, duplicate catalog definition, catalog reload et stale diagnostic clearing. Localization test vérifie catalog-key/placeholder parity, fallback, diagnostic identifier stable, built-in type display text localisé et preservation des protocol/language identifier non traduisibles. Les tests découvrent catalog directory au runtime sans supposer fixed locale count.
+Pour les segments d’espace de noms, vérifiez que la complétion d’une expression ou d’une instruction ajoute `::` uniquement si la plage remplacée n’est pas suivie d’un séparateur. Pour une cible de `using namespace`, la complétion insère seulement le nom final.
+
+Les tests d’espace de travail couvrent les versions de fichiers fournies en mémoire, l’analyse des fichiers importés, les chemins d’importation, les définitions et macros prédéfinies, les imports circulaires, l’accès à l’échelle du projet, l’ordre des catalogues de liaisons, les définitions en double, le rechargement des catalogues et la suppression des diagnostics obsolètes. Les tests de localisation vérifient la concordance des clés et des paramètres de substitution, la langue de repli, la stabilité des identifiants de diagnostic et le texte localisé des types intégrés. Ils vérifient aussi la préservation des identifiants du protocole et du langage ainsi que la localisation des descriptions de complétion générée et des titres `refactor.rewrite`, avec leurs paramètres de signature. Les tests découvrent les répertoires des catalogues à l’exécution. Ne supposez aucun nombre fixe de langues.
 
 ## Limite d’extension
 
-Ajoutez d’abord language semantics au core. Tooling consomme seulement public source, AST, diagnostic, module-metadata et debugger API ; une query tooling ne contourne pas cette limite vers private compiler/VM state.
+Ajoutez la sémantique du langage au cœur en premier. Tooling utilise les API publiques relatives au code source, à l’AST, aux diagnostics, aux métadonnées de module et au débogage. Toute requête d’outillage doit respecter cette limite et laisser privés les états internes du compilateur et de la VM.
 
-Pour une nouvelle feature, mettez à jour ensemble public result/option type (source/range/version/failure semantics), direct service/workspace behavior, protocol serialization/capability advertisement seulement si safe et complete, localization de vraie prose utilisateur, et focused feature/localization/transport test.
+Pour chaque nouvelle fonctionnalité, mettez à jour ces contrats ensemble.
 
-Les capacités LSP annoncées doivent correspondre aux gestionnaires sûrs réellement
-disponibles. Une méthode non prise en charge ne doit pas être annoncée, et un
-gestionnaire ne doit pas inventer d'édition ni d'emplacement. Le serveur annonce
-notamment la résolution des complétions, la définition de type, l'implémentation,
-les plages de sélection, les liens de document, les jetons sémantiques complets
-et incrémentaux, ainsi que le formatage du document, d'une plage et à la saisie.
-Les types d'action annoncés sont `source.formatDocument`,
-`source.organizeImports` et `refactor.rewrite` ; des actions rewrite sont
-proposées lorsque des méthodes héritées peuvent être générées. `source.organizeImports` n'est proposée que si des lignes
-d'import exactement dupliquées peuvent être identifiées et supprimées sans
-risque. Le formatage d'une plage l'étend aux lignes physiques complètes et
-renvoie la plage de remplacement effective.
+1. Types publics des résultats et options, y compris les règles liées à la source, aux plages, aux versions et aux échecs.
+2. Service direct et comportement dans l’espace de travail.
+3. Sérialisation du protocole et annonce des capacités lorsque le comportement est sûr et complet.
+4. Localisation des textes destinés à l’utilisateur.
+5. Tests ciblés de fonctionnalité, de localisation et de transport.
 
-## Échec et recovery
+Chaque capacité LSP annoncée doit correspondre à un gestionnaire opérationnel et sûr. Un gestionnaire doit uniquement renvoyer des modifications et des emplacements fondés sur le résultat réel. Le serveur annonce la résolution d’éléments de complétion, la définition de type, l’implémentation, les plages de sélection, les liens de document, les jetons sémantiques complets et différentiels et le formatage du document, d’une plage et à la saisie. Les types d’action annoncés sont `source.formatDocument`, `source.organizeImports` et `refactor.rewrite`. L’organisation des imports est proposée si des imports strictement identiques peuvent être supprimés en toute sécurité. La réécriture peut générer une méthode héritée ou une implémentation de méthode d’interface à l’emplacement vide du curseur dans le corps d’un type. Le formatage d’une plage étend la sélection aux lignes physiques complètes et renvoie la plage effectivement remplacée.
 
-Malformed document, incomplete input, invalid request, cancellation, duplicate catalog definition, unsupported locale et stale workspace state sont attendus. Recovery maintient host responsive sans fabriquer declaration/range/diagnostic/edit.
+## Échecs et récupération
 
-Empty feature result diffère protocol/transport failure ; language diagnostic diffère framing error/invalid JSON-RPC request. Direct service, adapter et host préservent ces différences. Version non plus récente est ignorée ; document clean publie diagnostic list vide ; fichier importé disparu clear ses diagnostics précédents.
+Les documents mal formés, entrées incomplètes, requêtes invalides, annulations, définitions de catalogue en double, langues non prises en charge et états d’espace de travail obsolètes sont des situations attendues. La récupération doit laisser l’hôte réactif et s’appuyer sur les déclarations, plages, diagnostics et modifications réellement disponibles.
+
+Un résultat vide, un échec de transport ou de protocole, un diagnostic du langage, une erreur de trame et une requête JSON-RPC invalide sont des résultats distincts. Le service direct, l’adaptateur et l’hôte doivent préserver cette distinction. Ignorez les changements dont la version est inférieure ou égale à celle suivie. Publiez une liste vide de diagnostics lorsqu’un document devient valide. Effacez les diagnostics précédents d’un fichier importé qui disparaît d’un nouveau résultat d’analyse.
 
 ## Points à vérifier
 
-Avant publish, confirmez headers/implementation, coordinate contract des ranges/edits, document identity/overlay/version, imported diagnostic/stale cleanup, handler/test de chaque advertised capability, localized message/placeholder, cohérence completion rank/`sortText` et `preselect` conservateur, clés de hover built-in type dans chaque locale avec identifier/absence de definition/refus de rename invariants, legend/lexer recovery des semantic tokens, token/identifier/path/source fragment exacts et document Tooling/LSP user-facing associé.
+Avant de publier une modification, vérifiez les points suivants.
 
-## Couverture Debug et DAP
+- Les en-têtes publics et l’implémentation s’accordent sur la forme des résultats et des options.
+- Les plages de code source et les modifications utilisent les mêmes conventions de coordonnées.
+- L’identité des documents, la durée de vie des versions en mémoire et les contrôles de version sont préservés.
+- Les diagnostics de fichiers importés et le nettoyage des résultats obsolètes sont testés.
+- Chaque capacité annoncée a un gestionnaire et un test.
+- Les messages localisés sont testés et préservent leurs paramètres de substitution.
+- Le classement des complétions correspond à `sortText`. Les correspondances faibles ou ex æquo ne sont jamais présélectionnées de force.
+- Les clés de survol des types intégrés sont présentes pour chaque langue. Leur identifiant, l’absence de définition dans le code source et le refus de renommage restent invariants.
+- Les légendes des jetons sémantiques et les plages de récupération lexicale sont documentées et testées.
+- Les jetons du protocole, identifiants, chemins et fragments de code restent exacts.
+- Les pages utilisateur correspondantes sur Tooling et LSP décrivent le contrat.
 
-Debug test couvre source/file loading, overlay, conditional breakpoint, entry/step stop reason, output/error output, succès indépendant script exit code, locals/children/evaluate/write, call-depth limit, JIT policy snapshot et debugger attachment qui sélectionne `Vm`. Les tests de breakpoint couvrent aussi les lignes de pause des déclarations/initialiseurs multilignes, les preprocessor line maps, les échecs inactive/hors limite, les imports qui partagent un basename, et l’absence de coût sur le budget d’instructions pour les pause markers du compilateur.
+## Couverture du débogage et de DAP
 
-DAP adapter test couvre lifecycle initialize, launch/attach, breakpoint, configuration-done, stopped, output, exited, terminated, disconnect. Les méthodes valides seulement depuis stopped callback sont testées dans callback ; disconnect durant active run reprend puis cleanup après `ConfigurationDone`. Live binding pointer et serialized catalog demandent in-process/out-of-process test séparés. Ils couvrent également les breakpoints pending avant lancement, les ID DAP stables, les lignes vérifiées déplacées, les messages non vérifiés localisés et les événements post-load `breakpoint` avec `reason: "changed"`.
+Les tests de débogage couvrent le chargement du code source et des fichiers, les versions en mémoire, les points d’arrêt conditionnels, les motifs d’arrêt à l’entrée et en mode pas à pas, la sortie standard et la sortie d’erreur, et l’indépendance du succès par rapport au code de sortie du script. Ils couvrent aussi les variables locales et leurs éléments enfants, l’évaluation d’expressions, l’écriture dans ces valeurs, la profondeur maximale d’appel, les instantanés de stratégie JIT et la sélection de `Vm` en présence d’un débogueur.
 
-New protocol adapter consomme `VeroScriptDebugSession` et `VeroScriptDapAdapter`, sans dupliquer compiler, VM inspection, breakpoint resolution ou value lifetime. Transport test sépare JSON/framing de in-process DAP contract. TCP couvre IPv4, `Port == 0`, `OnListening`, sequential `MaxSessions`, clean termination mapping et client disconnect ; DAP request couvre initialize metadata, locale, script argument, stdlib root, working directory, scoped environment, initial input et collection-limit validation.
+Pour les points d’arrêt, testez la ligne d’arrêt des déclarations et initialiseurs sur plusieurs lignes, la correspondance des lignes après prétraitement, les échecs hors plage ou sur ligne inactive, les imports dont le nom de fichier est identique et l’absence de coût d’instructions pour les marqueurs d’arrêt du compilateur.
+
+Les tests de l’adaptateur DAP vérifient tout le cycle, de l’initialisation au lancement ou à l’attachement, puis les points d’arrêt, la fin de configuration, les arrêts, les sorties, la fin du processus, la terminaison de session et la déconnexion. Testez dans le rappel d’arrêt les méthodes qui y sont réservées. Lors d’une exécution locale, une déconnexion reprend l’exécution si elle est suspendue. Une fois l’exécution terminée, `ConfigurationDone` nettoie la session avant de rendre la main. Les pointeurs de liaisons actives et le catalogue sérialisé exigent des tests séparés, dans le processus et hors processus. Vérifiez aussi les points d’arrêt en attente avant le lancement, les identifiants DAP stables, les lignes vérifiées après ajustement, les messages localisés des points d’arrêt non vérifiés et les événements `breakpoint` avec `reason: "changed"` après chargement.
+
+Les nouveaux adaptateurs de protocole utilisent `VeroScriptDebugSession` et `VeroScriptDapAdapter` pour la compilation, l’inspection de la VM, la résolution des points d’arrêt et la durée de vie des valeurs. Les tests du transport vérifient séparément le JSON et le découpage en trames tout en préservant le contrat DAP dans le processus. Les tests TCP couvrent l’écoute en IPv4, `Port == 0`, `OnListening`, les sessions successives de `MaxSessions`, le traitement d’une terminaison normale et la déconnexion du client. Les tests des requêtes DAP couvrent les métadonnées d’initialisation, la langue, les arguments du script, les racines de la bibliothèque standard, le répertoire de travail, l’environnement limité à la session, l’entrée initiale et la validation des limites des collections.
 
 <!-- docs-navigation -->
 

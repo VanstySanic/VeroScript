@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -77,7 +77,7 @@ finally
 
 組み込み・外部バンドルには同じマニフェスト、パス、ハッシュ、コンポーネント、プラットフォーム検証を適用します。アーカイブ配置、指紋、インストール記録スキーマを変える場合は、修復、移設、削除、配布のテストを一緒に更新してください。コンポーネントには現行 API とバイナリが必要です。Core ヘッダー、C++ セッションと CMake パッケージ、Python 拡張、型情報、対応する Interop DLL が対象です。最終検証はセッションキャッシュ API、C# の単独・NuGet アセンブリ、シンボルパッケージ、二種類の WebAssembly SDK と型宣言も確認します。
 
-処理は生成したインストーラーで `--verify-localization` と `--verify-embedded-bundle` を実行し、署名後も再検証します。終了コードを確認してください。GUI の受入試験の代わりにはなりません。言語検証は六カタログ、八プロファイル、コンポーネントキー、空でない値、書式引数、部分的な外部上書き、中国語の文字体系、言語切り替えを確認します。組み込み翻訳の欠落を英語フォールバックで隠してはいけません。
+処理は生成したインストーラーで `--verify-localization` と `--verify-embedded-bundle` を実行し、署名後も再検証します。終了コードを確認してください。GUI の受入試験の代わりにはなりません。言語検証では、登録済みの組み込みカタログすべて、各製品プロファイルとそのコンポーネントキー、空でない値、書式引数を確認します。部分的な外部上書きとメッセージの言語切り替えに加え、固定のカタログ構成で中国語の文字体系に応じたフォールバックを確認します。組み込み翻訳の欠落を英語フォールバックで隠してはいけません。
 
 ローカライズキーはマニフェスト指紋の一部です。バンドルとアプリを同時に再ビルドし、修復用に元のインストーラーを保存してください。同じバージョンでも指紋が異なる再ビルドは修復では拒否され、通常の更新でのみ使えます。
 

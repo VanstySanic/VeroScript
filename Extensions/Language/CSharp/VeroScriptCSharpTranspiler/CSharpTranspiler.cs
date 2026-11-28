@@ -95,7 +95,7 @@ public static partial class CSharpTranspiler
 		var files = new List<CSharpTranspiledFile>(project.Trees.Length);
 		foreach (SyntaxTree tree in project.Trees)
 		{
-			string[] imports = FindDependencies(project, tree).Select(dependency => outputNames[dependency].Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray();
+			string[] imports = FindDependencies(project, tree).Select(dependency => outputNames[dependency]).Order(StringComparer.Ordinal).ToArray();
 			EmittedSource emitted = EmitTree(project, tree, outputNames[tree], imports, true, diagnostics);
 			if (!HasErrors(diagnostics))
 			{
@@ -121,7 +121,7 @@ public static partial class CSharpTranspiler
 			version = 1,
 			kind = "veroscript.csharp-transpiled-project",
 			projectWideAccess = true,
-			files = files.Select(file => new { input = NormalizePath(Path.GetRelativePath(projectRoot, file.InputPath)), output = NormalizePath(file.OutputName), sourceMap = NormalizePath(file.OutputName + ".map.json") })
+			files = files.Select(file => new { input = NormalizePath(Path.GetRelativePath(projectRoot, file.InputPath)), output = file.OutputName, sourceMap = file.OutputName + ".map.json" })
 		};
 		return new(files, JsonSerializer.Serialize(manifest, JsonOptions) + Environment.NewLine, diagnostics);
 	}
@@ -257,7 +257,9 @@ public static partial class CSharpTranspiler
 		foreach (SyntaxTree tree in trees.OrderBy(item => item.FilePath, StringComparer.Ordinal))
 		{
 			string relative = NormalizePath(Path.GetRelativePath(projectRoot, tree.FilePath));
-			string candidate = Path.ChangeExtension(relative, ".vs").Replace('\\', '/');
+			// A Unix filename can contain a literal backslash. Generated paths are
+			// shared with the script loader, so encode it within the filename.
+			string candidate = Path.ChangeExtension(relative, ".vs").Replace("\\", "%5C", StringComparison.Ordinal);
 			if (!used.Add(candidate.Normalize(NormalizationForm.FormC)))
 			{
 				string stem = Path.ChangeExtension(candidate, null) ?? candidate;
@@ -505,7 +507,7 @@ public static partial class CSharpTranspiler
 	private static bool ValidTimeout(TimeSpan timeout) => timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan && double.IsFinite(timeout.TotalMilliseconds);
 	private static bool HasErrors(IEnumerable<CSharpDiagnostic> diagnostics) => diagnostics.Any(item => item.Severity == CSharpDiagnosticSeverity.Error);
 	private static CSharpDiagnostic Error(string code, string message, string file = "") => new(CSharpDiagnosticSeverity.Error, code, message, string.IsNullOrEmpty(file) ? CSharpSourceLocation.None : new(file, 1, 1, 0, 0));
-	private static string NormalizePath(string path) => path.Replace('\\', '/');
+	private static string NormalizePath(string path) => Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
 	private static bool HasUnpairedSurrogate(string value)
 	{
 		for (int index = 0; index < value.Length; ++index)

@@ -2,14 +2,16 @@
 
 ## 서비스 사용
 
-`RmlUi::CreateBackend`는 GUI 트리를 Graphics 렌더러에 연결합니다. 네이티브 호스트는 글꼴 및 텍스트 레이아웃 서비스를 제공하며 사용자 이미지 디코더가 없으면 Image도 제공합니다. 렌더링은 장치와 정확히 하나의 surface/texture 대상을 빌리며 명시적 layout-only 모드에는 렌더 대상이 필요 없습니다. 동기화와 업데이트 성공 후 렌더링합니다. GUI 서비스는 `gui` / `veroscript.gui`이며 인터페이스 버전은 Gui 릴리스 버전을 따르고 현재는 `0.1.1`입니다.
+`RmlUi::CreateBackend`는 GUI 트리를 Graphics 렌더러에 연결합니다. 네이티브 호스트는 글꼴 및 텍스트 레이아웃 서비스를 제공하며 사용자 이미지 디코더가 없으면 Image도 제공합니다. 렌더링은 장치와 정확히 하나의 surface/texture 대상을 빌리며 명시적 layout-only 모드에는 렌더 대상이 필요 없습니다. 동기화와 업데이트 성공 후 렌더링합니다. GUI 서비스 `gui` / `veroscript.gui`는 사용하는 Gui 빌드의 인터페이스 버전을 따릅니다.
 
 형식화된 레이아웃, 텍스트, 기본 컨트롤, 입력과 보고된 Graphics 합성을 지원합니다. ML/CSS는 GUI frontend 범위이며 임의 브라우저 CSS나 native RML이 아닙니다. 소유 스레드에서 닫고 빌린 리소스를 닫기 전에 지연 정리를 수거합니다. 정리 실패 시 재시도를 위해 리소스를 유지합니다. 기능과 제한은 네이티브 공급자에 달려 있으며 에디터 플러그인이 설치해 주지 않습니다.
 
 ## SDK 및 통합
 
+데스크톱 CMake 프로젝트에서는 서로 맞는 RmlUi와 Gui SDK를 설치하고 CMake에 해당 경로를 지정하세요. 소스에서 업그레이드할 때는 선택한 SDK로 RmlUi와 종속 모듈을 다시 빌드하세요.
+
 ```cmake
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptRmlUi CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::RmlUi)
 ```
 

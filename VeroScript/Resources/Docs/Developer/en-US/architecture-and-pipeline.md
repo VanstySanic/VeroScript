@@ -2,7 +2,7 @@
 
 [Replaceable VM backends](vm-backends.md)
 
-The fixed bytecode identifier is `VSBC`; its format version follows the product version, currently `0.1.1`. Rebuild artifacts from earlier development builds.
+The fixed bytecode identifier is `VSBC`; its format version follows the product version, currently `0.2.1`. Rebuild artifacts from earlier development builds.
 
 The core owns the language implementation and is the dependency root for the
 native adapters. Its public areas cover lexer, parser, AST, preprocessor,
@@ -20,6 +20,8 @@ through the VM or a selected JIT policy.
 
 Each stage returns structured diagnostics. A consumer must not infer success
 from a stream message or from a partially populated bytecode object.
+
+`VeroScriptCompile::InspectFile` and `InspectSource` use the same loader and preparation as compilation. The default `Declarations` mode stops after declaration binding, compile processors and required constant evaluation. `GetDeclarations()` exposes the prepared declarations. `FullCompile` continues into function-body validation and bytecode generation using the same prepared program. Both modes return diagnostics, loaded module paths and preprocessing line maps. `bTrackInputSnapshot` records the physical files read and import candidates. Compare the build plan and compile options before using `InputSnapshot->AreInputsCurrent()` to decide whether to reuse a result.
 
 ## Module graph and loader inputs
 
@@ -85,11 +87,11 @@ Core owns programs, values, logical frames, language operations, governance and 
 
 See [Preprocessor — Public macros](../../User/en-US/language-basics/preprocessor.md#exported-macro-contract).
 
-VSBC 0.1.1 also appends the validated public macro table. Source caches and `.vslib` libraries retain it; `.vsapp` writes an empty table. Rebuild older binary packages as well as bytecode caches. Module preprocessing pauses at emitted import paths and resumes after the target interface is ready; module preparation uses a bounded heap stack.
+VSBC 0.2.1 also appends the validated public macro table. Source caches and `.vslib` libraries retain it; `.vsapp` writes an empty table. Rebuild older binary packages as well as bytecode caches. Module preprocessing pauses at emitted import paths and resumes after the target interface is ready; module preparation uses a bounded heap stack.
 
 ## Compile-time annotation processing
 
-A frozen native processor registry is passed through `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling or `FCodegenOptions`. Bare `@Name` equals `@Name()`; ordered flags, named scalar arguments and nested groups are preserved. Unknown annotations remain metadata. One declaration stage binds source definitions before adding method bodies and auxiliary methods; ordinary checking, virtual dispatch and generic substitution then apply. Cross-file definitions require both the declaration and implementation modules to be loaded. Generated members and open templates survive package export without the producer processor. Tooling exposes read-only `GeneratedDocuments`; embedding tools must display these virtual documents. Native processors are registered by the host, not automatically loaded by standalone tools. C# and Python attach a native service handle through Interop. VSBC 0.1.1 includes structured annotations and generated operations; rebuild older caches and binary packages. The native integration example is in `VeroScript/Resources/Examples/AnnotationProcessing`.
+A frozen native processor registry is passed through `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling or `FCodegenOptions`. Bare `@Name` equals `@Name()`; ordered flags, named scalar arguments and nested groups are preserved. Unknown annotations remain metadata. One declaration stage binds source definitions before adding method bodies and auxiliary methods; ordinary checking, virtual dispatch and generic substitution then apply. Cross-file definitions require both the declaration and implementation modules to be loaded. Generated members and open templates survive package export without the producer processor. Tooling exposes read-only `GeneratedDocuments`; embedding tools must display these virtual documents. Native processors are registered by the host, not automatically loaded by standalone tools. C# and Python attach a native service handle through Interop. VSBC 0.2.1 includes structured annotations and generated operations; rebuild older caches and binary packages. The native integration example is in `VeroScript/Resources/Examples/AnnotationProcessing`.
 
 The CLI regression covers two libraries with compiled attribute specializations and stripped application output.
 

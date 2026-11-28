@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "VeroScriptDapTypes.h"
 #include "VeroScriptCompileProcessing.h"
 #include "VeroScriptScriptCompileExtensions.h"
 
@@ -34,6 +35,13 @@ namespace VeroScript::Tooling
 	 * can use LiveBindings on the embed/CLI DAP server. These paths load a new program.
 	 * Connecting an existing runtime instead requires the IVeroScriptLiveDebugDomain
 	 * Run overload and `attachMode: "domain"`; LiveBindings alone does not do this.
+	 * A live-only host sets Host.Mode=LiveOnly. Prepared hosts set Host.Mode to
+	 * PreparedLaunch or PreparedProgramAttach and pin OwnerId and ProgramId.
+	 * With the matching initialize capability, clients select `launchMode:
+	 * "prepared"` on launch or `attachMode: "program"` on attach, plus matching
+	 * `ownerId` and `programId` strings. These are identity checks, not credentials.
+	 * The borrowed bridge owns the program, entry, arguments and activation.
+	 * Protected requests do not supply any loading or execution configuration.
 	 */
 	struct FDapStdioRunOptions
 	{
@@ -68,6 +76,10 @@ namespace VeroScript::Tooling
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
 		std::shared_ptr<const VeroScript::IVmBackendFactory> VmBackendFactory;
 		std::string VmBackendPath;
+		// A restricted endpoint uses the borrowed host bridge exclusively.
+		// It accepts only the operation named by this policy, and disconnect
+		// never requests that the host server exit.
+		FDapHostOptions Host;
 	};
 
 	/**
@@ -79,6 +91,8 @@ namespace VeroScript::Tooling
 	 * FDapStdioRunOptions::LiveBindings; IDE tooling can use bindingCatalogPaths stubs.
 	 * For an existing persistent runtime, pass its IVeroScriptLiveDebugDomain to Run
 	 * and require veroscriptSupportsDomainAttach=true before sending domain attach.
+	 * Require veroscriptSupportsPreparedLaunch or veroscriptSupportsPreparedProgramAttach
+	 * before sending the corresponding prepared request to a remote adapter.
 	 *
 	 * Exit codes:
 	 * - 0 — clean session end (TCP may accept another client when MaxSessions allows)
@@ -93,7 +107,7 @@ namespace VeroScript::Tooling
 			std::istream& In,
 			std::ostream& Out,
 			const FDapStdioRunOptions& Options = {});
-		// Host-prepared domain is borrowed for Run(); existing Run options stay unchanged.
+		// Host-prepared domain is borrowed for Run().
 		static int Run(
 			std::istream& In,
 			std::ostream& Out,

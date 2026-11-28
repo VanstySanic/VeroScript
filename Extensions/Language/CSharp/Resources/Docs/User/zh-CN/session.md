@@ -146,6 +146,12 @@ var result = session.Run();
 
 `VeroScriptRuntime.Translate(englishMessage)` 使用进程级当前语言和目录翻译诊断消息。未知消息原样返回并保留嵌入 NUL，空输入返回空字符串；拒绝 null 输入和非法 UTF-16。绑定将 `vs_interop_locale_translate` 返回的模块自有 UTF-8 缓冲区复制为托管字符串，并在成功或失败时通过 `vs_interop_buffer_destroy` 释放缓冲区。
 
+<a id="session-disposal"></a>
+
+## 释放会话
+
+`VeroScriptSession.Dispose()` 成功后，托管包装对象会拒绝后续访问。已在进行的原生调用或销毁过程仍可能在返回前触发回调。请保留这些回调所用的应用状态，直到调用返回。会话创建线程和借用值的规则继续适用。
+
 ## 保留调用句柄的释放
 
 <a id="callable-disposal"></a>

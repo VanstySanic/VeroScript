@@ -1199,6 +1199,29 @@ namespace VeroScript::Gui
 		auto Next = Options;
 		auto Profile = std::make_shared<FGuiCompilationConfiguration>(Configuration);
 		std::string ConfigurationKey = "schema-3:" + std::string(GetGuiCompilationFingerprint());
+		switch (Profile->ImportPolicy)
+		{
+		case EGuiScriptImportPolicy::None:
+			{
+				ConfigurationKey += ":markup-imports=none";
+				break;
+			}
+		case EGuiScriptImportPolicy::Full:
+			{
+				ConfigurationKey += ":markup-imports=full";
+				break;
+			}
+		case EGuiScriptImportPolicy::BasicForSimplePages:
+			{
+				ConfigurationKey += ":markup-imports=basic";
+				break;
+			}
+		default:
+			{
+				Error = "gui.invalid_import_policy";
+				return false;
+			}
+		}
 		const auto Append = [&](const std::string& Value)
 		{
 			ConfigurationKey += ':' + std::to_string(Value.size()) + ':' + Value;

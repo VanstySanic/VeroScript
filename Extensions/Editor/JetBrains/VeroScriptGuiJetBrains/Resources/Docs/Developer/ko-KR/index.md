@@ -68,7 +68,7 @@ python -B Resources/Tools/check-static.py
 Windows에서는 `gradlew.bat`, POSIX에서는 필요시 `bash ./gradlew`를 사용합니다.
 `-PlocalIdePath=/absolute/path/to/Rider`로 설치된 SDK를 선택합니다. 명시적 루트 작업은
 모든 하위 프로젝트 테스트를 실수로 선택하는 일을 방지합니다. GUI 출력은 독립적인
-`VeroScriptGuiJetBrains-0.1.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
+`VeroScriptGuiJetBrains-0.2.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
 기본 플러그인도 빌드한 뒤 각 제품 버전에 맞춰 두 로컬 ZIP을 함께 검증합니다.
 독립 개발 빌드에는 위 명령을 계속 사용할 수 있습니다.
 
@@ -81,7 +81,7 @@ java -jar /absolute/path/to/verifier-cli.jar check-plugin @/absolute/path/to/plu
 ```
 
 테스트는 렉서 재시작/불완전 입력, 목록 상속과 스타일 제한, 경로 이동, 옵션 순서/인수 구분,
-진입 파일/프레임 제한, 리소스/덮어쓰기, 영속화, 등록과 여섯 언어 리소스를 다룹니다.
+진입 파일/프레임 제한, 리소스/덮어쓰기, 영속화, 등록과 등록된 언어 리소스를 다룹니다.
 GUI Runtime으로 ML/VS/결과물의 Check/Compile/Preview, 이동, 공급자, 공백/비 ASCII 경로,
 중지와 진단 링크를 각 OS에서 검증해야 합니다. Rider에서 인라인 강조, 첫 항목 선택, 따옴표/태그,
 `src` 탐색과 기본 `.vs` 동작도 확인하세요. SDK 테스트 픽스처는 실제 UI 검증을 대체하지 않습니다.
@@ -94,7 +94,7 @@ ReSharper는 테스트 JVM에서만 비활성화합니다. SDK 설정 손상 검
 Rider 대화형 UI, 실제 창에서의 Preview/Stop, 이동, 다른 운영체제 및 실제 호스트 통합은 별도 검증이 필요합니다.
 이번 결과는 검증한 환경에 적용됩니다.
 
-여섯 언어 UI, User, Developer를 함께 유지하세요. 모듈 매니페스트는 공용 문서 카탈로그에 등록되었습니다.
+등록된 언어 UI, User, Developer를 함께 유지하세요. 모듈 매니페스트는 공용 문서 카탈로그에 등록되었습니다.
 문서를 수정할 때 출판 검사를 실행하세요.
 
 [사용자 안내](../../User/ko-KR/index.md) · [규칙](../../../../../../../../Resources/Docs/Standards/ko-KR/GENERAL.md)

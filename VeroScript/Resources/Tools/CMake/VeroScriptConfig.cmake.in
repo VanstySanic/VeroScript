@@ -2,9 +2,60 @@
 # SPDX-License-Identifier: MIT
 
 # VeroScript @VERSION@ native SDK package.
+set(_veroscript_legacy_target "")
 get_filename_component(_VEROSCRIPT_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(_veroscript_native_contract "")
+set(_veroscript_implementation "")
+if(EXISTS "${_VEROSCRIPT_PREFIX}/include/Script/VeroScriptJitBuild.h")
+	file(STRINGS "${_VEROSCRIPT_PREFIX}/include/Script/VeroScriptJitBuild.h" _veroscript_native_contract
+		REGEX "^#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT \"[0-9a-f]+\"$")
+	string(REGEX REPLACE "^#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT \"([0-9a-f]+)\"$" "\\1"
+		_veroscript_native_contract "${_veroscript_native_contract}")
+	file(STRINGS "${_VEROSCRIPT_PREFIX}/include/Script/VeroScriptJitBuild.h" _veroscript_implementation
+		REGEX "^#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \"[0-9a-f]+\"$")
+	string(REGEX REPLACE "^#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \"([0-9a-f]+)\"$" "\\1"
+		_veroscript_implementation "${_veroscript_implementation}")
+endif()
+if(TARGET VeroScript::VeroScript)
+	get_target_property(_veroscript_existing_version VeroScript::VeroScript VEROSCRIPT_CORE_TARGET_VERSION)
+	get_target_property(_veroscript_existing_build VeroScript::VeroScript VEROSCRIPT_CORE_TARGET_BUILD_ID)
+	if(NOT _veroscript_existing_version OR NOT _veroscript_existing_build)
+		# An older config can relabel package variables without replacing its targets.
+		get_target_property(_veroscript_existing_library VeroScript::VeroScript IMPORTED_LOCATION)
+		if(EXISTS "${_veroscript_existing_library}" AND NOT IS_DIRECTORY "${_veroscript_existing_library}")
+			file(REAL_PATH "${_veroscript_existing_library}" _veroscript_existing_library)
+			file(REAL_PATH "${_VEROSCRIPT_PREFIX}/lib/@STATIC_PREFIX@VeroScript@STATIC_SUFFIX@" _veroscript_expected_library)
+			if(_veroscript_existing_library STREQUAL _veroscript_expected_library)
+				file(SHA256 "${_veroscript_existing_library}" _veroscript_existing_build)
+				set(_veroscript_existing_version "@VERSION@")
+				get_target_property(_veroscript_legacy_target VeroScript::VeroScript ALIASED_TARGET)
+				if(NOT _veroscript_legacy_target)
+					set(_veroscript_legacy_target VeroScript::VeroScript)
+				endif()
+			endif()
+			unset(_veroscript_expected_library)
+		endif()
+		unset(_veroscript_existing_library)
+	endif()
+	if(NOT _veroscript_existing_version STREQUAL "@VERSION@" OR NOT _veroscript_existing_build STREQUAL "@BUILD_ID@")
+		set(VeroScript_FOUND FALSE)
+		set(VeroScript_NOT_FOUND_MESSAGE "A different VeroScript Core SDK build is already imported")
+		return()
+	endif()
+	unset(_veroscript_existing_version)
+	unset(_veroscript_existing_build)
+endif()
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
+if(_veroscript_legacy_target)
+	set_target_properties(${_veroscript_legacy_target} PROPERTIES
+	  VEROSCRIPT_CORE_TARGET_VERSION "@VERSION@"
+	  VEROSCRIPT_CORE_TARGET_NATIVE_VERSION "@NATIVE_VERSION@"
+	  VEROSCRIPT_CORE_TARGET_BUILD_ID "@BUILD_ID@"
+	  VEROSCRIPT_CORE_TARGET_NATIVE_CONTRACT "${_veroscript_native_contract}"
+	  VEROSCRIPT_CORE_TARGET_IMPLEMENTATION "${_veroscript_implementation}")
+endif()
+unset(_veroscript_legacy_target)
 foreach(_target IN ITEMS VeroScript VeroScriptTooling)
 	if(NOT TARGET VeroScript::${_target})
 		add_library(VeroScript::${_target} STATIC IMPORTED)
@@ -12,12 +63,24 @@ foreach(_target IN ITEMS VeroScript VeroScriptTooling)
 		  IMPORTED_LOCATION "${_VEROSCRIPT_PREFIX}/lib/@STATIC_PREFIX@${_target}@STATIC_SUFFIX@"
 		  INTERFACE_INCLUDE_DIRECTORIES "${_VEROSCRIPT_PREFIX}/include/Script;${_VEROSCRIPT_PREFIX}/include/Tooling"
 		  INTERFACE_COMPILE_FEATURES cxx_std_17)
+		if(_target STREQUAL "VeroScript")
+			set_target_properties(VeroScript::VeroScript PROPERTIES
+			  INTERFACE_LINK_LIBRARIES "Threads::Threads;${CMAKE_DL_LIBS}"
+			  VEROSCRIPT_CORE_TARGET_VERSION "@VERSION@"
+			  VEROSCRIPT_CORE_TARGET_NATIVE_VERSION "@NATIVE_VERSION@"
+			  VEROSCRIPT_CORE_TARGET_BUILD_ID "@BUILD_ID@"
+			  VEROSCRIPT_CORE_TARGET_NATIVE_CONTRACT "${_veroscript_native_contract}"
+			  VEROSCRIPT_CORE_TARGET_IMPLEMENTATION "${_veroscript_implementation}")
+		else()
+			set_property(TARGET VeroScript::VeroScriptTooling PROPERTY INTERFACE_LINK_LIBRARIES VeroScript::VeroScript)
+			if(WIN32)
+				set_property(TARGET VeroScript::VeroScriptTooling APPEND PROPERTY INTERFACE_LINK_LIBRARIES ws2_32)
+			endif()
+		endif()
 	endif()
 endforeach()
-set_property(TARGET VeroScript::VeroScript APPEND PROPERTY INTERFACE_LINK_LIBRARIES "Threads::Threads;${CMAKE_DL_LIBS}")
-set_property(TARGET VeroScript::VeroScriptTooling APPEND PROPERTY INTERFACE_LINK_LIBRARIES VeroScript::VeroScript)
-if(WIN32)
-	set_property(TARGET VeroScript::VeroScriptTooling APPEND PROPERTY INTERFACE_LINK_LIBRARIES ws2_32)
-endif()
+unset(_veroscript_native_contract)
+unset(_veroscript_implementation)
 set(VeroScript_VERSION "@VERSION@")
+set(VeroScript_NATIVE_VERSION "@NATIVE_VERSION@")
 set(VeroScript_BUILD_ID "@BUILD_ID@")

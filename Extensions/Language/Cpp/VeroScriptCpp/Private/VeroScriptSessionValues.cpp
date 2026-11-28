@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptSession.h"
+#include "VeroScriptContainerOrigin.h"
+#include "VeroScriptValueGraphInternal.h"
 #include "VeroScriptVm.h"
 #include "VeroScriptVariant.h"
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptHost.h"
+#include "VeroScriptModuleMeta.h"
 #include "VeroScriptEngineInternal.h"
 #include "ExecutionSupport/VeroScriptExecutionCleanup.h"
 #include <algorithm>
@@ -14,6 +17,214 @@
 
 namespace VeroScript
 {
+	bool VeroScriptSession::ObserveContainerField(const FObjectHandle& Object, const std::string_view FieldName,
+	    std::string& Error)
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || bRunning || PendingHotReloadRollback || RequiresReset() ||
+		    !Module || !Object || Object->ProgramOwner != ProgramOwner || Object->bDestroyed ||
+		    Object->bDestroying || Object->bConstructionIncomplete)
+		{
+			Error = "observing a container requires a live object and an idle session owner";
+			return false;
+		}
+		std::uint16_t Type = 0;
+		if (ModuleMeta::FindTypeIndex(*Module, Object->GetTypeName(), Type) &&
+		    Module->Types[Type].Name == Object->GetTypeName() && Module->Types[Type].Fields.size() == Object->Fields.size())
+		{
+			const auto& Fields = Module->Types[Type].Fields;
+			for (std::size_t Index = 0; Index < Fields.size() && Index < Object->Fields.size(); ++Index)
+			{
+				if (Fields[Index].Name != FieldName)
+				{
+					continue;
+				}
+				const auto* Value = UnwrapClosureReferenceCell(&Object->Fields[Index]);
+				if (auto* Origin = Value ? SharedContainerOrigin(*Value) : nullptr)
+				{
+					if (const auto PreviousOwner = Origin->Object.lock(); Origin->bObservedIdentity && PreviousOwner &&
+					    (PreviousOwner != Object || Origin->FieldIndex != Index))
+					{
+						Error = "container already has an observed field owner";
+						return false;
+					}
+					*Origin = {Object, static_cast<std::uint16_t>(Index), false, true};
+					Error.clear();
+					return true;
+				}
+				break;
+			}
+		}
+		Error = "field does not contain an observable shared container";
+		return false;
+	}
+
+	bool VeroScriptSession::RemapHostKeyIdentity(const FHostObjectHandle& Current,
+	    const FHostObjectHandle& Replacement, std::string& Error)
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || bRunning || bCompiling || bCleaningUp ||
+		    PendingHotReloadRollback || HasActiveCoroutines() || RequiresReset() || !Module)
+		{
+			Error = "host key remapping requires an idle session owner";
+			return false;
+		}
+		return RemapHostKeyIdentities({{Current, Replacement}}, Error);
+	}
+
+	bool VeroScriptSession::RemapHostKeyIdentities(const std::vector<FReloadHostKeyReplacement>& Replacements,
+	    std::string& Error)
+	{
+		Error.clear();
+		struct FRemapScope
+		{
+			bool& Running;
+			explicit FRemapScope(bool& Flag) : Running(Flag) { Running = true; }
+			~FRemapScope() { Running = false; }
+		} Scope(bRunning);
+		std::unordered_map<FHostObjectHandle, FHostObjectHandle, FHostObjectKeyHash, FHostObjectKeyEqual> Keys;
+		for (const auto& [Current, Replacement] : Replacements)
+		{
+			const auto* Type = Current ? EffectiveBindings().FindType(Current->TypeName) : nullptr;
+			if (!Type || !Replacement || Current->TypeId != Type->Id.Value || Current->TypeId != Replacement->TypeId ||
+			    Current->TypeName != Replacement->TypeName ||
+			    Current->GenericTemplateId != Replacement->GenericTemplateId ||
+			    Current->GenericTypeArguments != Replacement->GenericTypeArguments ||
+			    Current->ProviderIdentity.owner_before(Replacement->ProviderIdentity) ||
+			    Replacement->ProviderIdentity.owner_before(Current->ProviderIdentity) ||
+			    Current->HashCallback != Replacement->HashCallback ||
+			    Current->HashUserData != Replacement->HashUserData ||
+			    Current->EqualsCallback != Replacement->EqualsCallback ||
+			    Current->EqualsUserData != Replacement->EqualsUserData ||
+			    !HostObjectMatchesType(Current, Type->Name) || !HostObjectMatchesType(Replacement, Type->Name))
+			{
+				Error = "host key replacement must use the same registered type and key protocol";
+				return false;
+			}
+			if (Current->ProviderIdentity &&
+			    (Current->ProviderIdentity.owner_before(Type->ProviderIdentity) ||
+			        Type->ProviderIdentity.owner_before(Current->ProviderIdentity)))
+			{
+				Error = "host key belongs to a different binding provider";
+				return false;
+			}
+			if (Current != Replacement && !Keys.emplace(Current, Replacement).second)
+			{
+				Error = "host key replacement contains duplicate source keys";
+				return false;
+			}
+		}
+		if (Keys.empty()) return true;
+		const auto RejectCollision = [&](const FHostObjectHandle& Current, const FHostObjectHandle& Replacement)
+		{
+			const FHostObjectKeyHash Hash;
+			Error = "host key remapping conflicts for " + (Current ? Current->TypeName : std::string("null")) +
+			    " (old hash " + std::to_string(Hash(Current)) +
+			    ", new hash " + std::to_string(Hash(Replacement)) + ")";
+			return false;
+		};
+		const auto Select = [&](const FHostObjectHandle& Key) -> const FHostObjectHandle&
+		{
+			const auto Found = Keys.find(Key);
+			return Found == Keys.end() ? Key : Found->second;
+		};
+		const auto Replaces = [&](const FHostObjectHandle& Key) { return Select(Key) != Key; };
+		std::vector<std::function<void()>> Publish;
+		const auto PrepareMap = [&](const auto& Map)
+		{
+			auto& Entries = Map->HostEntries;
+			if (std::none_of(Entries.begin(), Entries.end(), [&](const auto& Entry) { return Replaces(Entry.first); }))
+			{
+				return true;
+			}
+			std::decay_t<decltype(Entries)> Rebuilt;
+			Rebuilt.reserve(Entries.size());
+			for (const auto& Entry : Entries)
+			{
+				const auto& Key = Select(Entry.first);
+				if (!Rebuilt.emplace(Key, Entry.second).second) return RejectCollision(Entry.first, Key);
+			}
+			if constexpr (std::is_same_v<std::decay_t<decltype(Map)>, FOrderedMapHandle>)
+			{
+				auto Order = Map->HostKeyOrder;
+				for (auto& Key : Order)
+				{
+					Key = Select(Key);
+				}
+				Publish.emplace_back([Map, Rebuilt = std::move(Rebuilt), Order = std::move(Order)]() mutable
+				{
+					Map->HostEntries.swap(Rebuilt);
+					Map->HostKeyOrder.swap(Order);
+				});
+			}
+			else
+			{
+				Publish.emplace_back([Map, Rebuilt = std::move(Rebuilt)]() mutable
+				{
+					Map->HostEntries.swap(Rebuilt);
+				});
+			}
+			return true;
+		};
+		std::unordered_set<const void*> Indexed;
+		const auto Visit = [&](const FValue& Value, const void* Identity) -> bool
+		{
+			if (!Identity || (!std::holds_alternative<FMapHandle>(Value) &&
+			    !std::holds_alternative<FOrderedMapHandle>(Value) && !std::holds_alternative<FSetHandle>(Value)) ||
+			    !Indexed.insert(Identity).second)
+			{
+				return true;
+			}
+			if (const auto* Map = std::get_if<FMapHandle>(&Value)) return PrepareMap(*Map);
+			if (const auto* Map = std::get_if<FOrderedMapHandle>(&Value)) return PrepareMap(*Map);
+			const auto& Set = std::get<FSetHandle>(Value);
+			auto& Elements = Set->HostElements;
+			if (std::none_of(Elements.begin(), Elements.end(), Replaces)) return true;
+			std::decay_t<decltype(Elements)> Rebuilt;
+			Rebuilt.reserve(Elements.size());
+			for (const auto& Element : Elements)
+			{
+				const auto& Key = Select(Element);
+				if (!Rebuilt.insert(Key).second) return RejectCollision(Element, Key);
+			}
+			Publish.emplace_back([Set, Rebuilt = std::move(Rebuilt)]() mutable
+			{
+				Set->HostElements.swap(Rebuilt);
+			});
+			return true;
+		};
+		const bool bPreparing = PendingHotReloadRollback && PendingHotReloadRollback->bDeferPublication;
+		auto Roots = bPreparing ? HotReloadState->ExternalRoots : ValueRoots->SnapshotLiveValues();
+		if (HotReloadState)
+		{
+			Roots.insert(Roots.end(), HotReloadState->Globals.begin(), HotReloadState->Globals.end());
+		}
+		if (!bPreparing)
+		{
+			const std::lock_guard<std::mutex> Lock(RetainedCallableMutex);
+			for (const auto& Entry : RetainedCallables)
+			{
+				Roots.emplace_back(Entry.second.Callable);
+			}
+		}
+		std::unordered_set<const void*> Seen;
+		for (const auto& Root : Roots)
+		{
+			if (!ValueGraphInternal::Visit(Root, Visit, Seen))
+			{
+				if (Error.empty())
+				{
+					Error = "host key remapping value graph exceeds the traversal limit";
+				}
+				return false;
+			}
+		}
+		// No callbacks or fallible checks follow the first swap.
+		for (const auto& Apply : Publish)
+		{
+			Apply();
+		}
+		return true;
+	}
+
 	VeroScriptSession::FWeakSlotScope::FWeakSlotScope(
 	    VeroScriptVm& InVm, FHotReloadState* State, VeroScriptVm* InActiveVm)
 	    : Vm(InVm), ActiveVm(InActiveVm)
@@ -167,7 +378,7 @@ namespace VeroScript
 
 	bool VeroScriptSession::RetainValueImpl(const FValue& Value, FValueRoot& Output, std::string& Error, const bool Migratable)
 	{
-		if (PendingHotReloadRollback && ValueRequiresOwner(Value))
+		if (HasPreparedReload() || (PendingHotReloadRollback && ValueRequiresOwner(Value)))
 		{
 			Error = "cannot export module values before replacement initialization commits";
 			return false;
@@ -202,7 +413,7 @@ namespace VeroScript
 
 	bool VeroScriptSession::DrainValueRoots(std::string& Error)
 	{
-		if (bRunning) return true; // callback retirement is drained by the outer scope
+		if (bRunning || HasPreparedReload()) return true;
 		return ValueRoots->Drain([this, &Error](auto& Values, const auto& Keep)
 		{
 			return CleanValueRoots(Values, Keep, &Error);
@@ -211,6 +422,11 @@ namespace VeroScript
 
 	bool VeroScriptSession::MakeVariant(std::string_view TypeName, const FValue& Payload, FValue& Output, std::string& Error)
 	{
+		if (HasPreparedReload())
+		{
+			Error = MakePreparedReloadResult().Error.Message;
+			return false;
+		}
 		if (!ValueRoots->IsOpen() || !ValueRoots->IsOwnerThread())
 		{
 			Error = "variant session is closed or accessed from another thread";
@@ -283,6 +499,7 @@ namespace VeroScript
 		FRestore CleanupRestore{bCleaningUp, WasCleaning};
 		std::vector<FValue> Live = Keep;
 		AppendRollbackKeepValues(Live);
+		CollectCoroutineRoots(Live);
 		// An exported wrapper can retire inside a callback while the current
 		// call still uses its arguments/receiver or is returning the same graph.
 		// Keep those borrowed values until the caller can register its result.
@@ -425,6 +642,10 @@ namespace VeroScript
 		for (const auto& Undo : Rollback.Functions)
 		{
 			Append(Undo.Captures);
+			if (Undo.CapturedThis)
+			{
+				Keep.emplace_back(Undo.CapturedThis);
+			}
 		}
 		for (const auto& Undo : Rollback.DynamicArrays)
 		{
@@ -449,7 +670,7 @@ namespace VeroScript
 				Keep.push_back(Entry.second);
 			}
 		};
-		const auto AppendMap = [&AppendEntries](const auto& Map)
+		const auto AppendMap = [&AppendEntries, &Keep](const auto& Map)
 		{
 			AppendEntries(Map.IntEntries);
 			AppendEntries(Map.UIntEntries);
@@ -459,6 +680,14 @@ namespace VeroScript
 			AppendEntries(Map.WStrEntries);
 			AppendEntries(Map.EnumEntries);
 			AppendEntries(Map.HostEntries);
+			if (Map.ObjectEntries)
+			{
+				for (const auto& Entry : *Map.ObjectEntries)
+				{
+					Keep.emplace_back(Entry.first);
+				}
+				AppendEntries(*Map.ObjectEntries);
+			}
 		};
 		for (const auto& Undo : Rollback.Maps)
 		{
@@ -468,16 +697,68 @@ namespace VeroScript
 		{
 			AppendMap(Undo.Value);
 		}
-		// Sets and packed scalar storage cannot contain script graph handles.
+		for (const auto& Undo : Rollback.Sets)
+		{
+			if (Undo.Value.ObjectElements)
+			{
+				for (const auto& Key : *Undo.Value.ObjectElements)
+				{
+					Keep.emplace_back(Key);
+				}
+			}
+		}
 	}
 
-	bool VeroScriptSession::PrepareValueRootReplacement(std::string& Error, const bool AllowMigration)
+	bool VeroScriptSession::PrepareValueRootReplacement(std::string& Error, const bool AllowMigration,
+	    const bool bPreserveGeneration)
 	{
 		if (!DrainValueRoots(Error) || ValueRoots->HasExternalRoots(!AllowMigration)) return false;
-		return ValueRoots->InvalidateGeneration(Error) && DrainValueRoots(Error);
+		return bPreserveGeneration || (ValueRoots->InvalidateGeneration(Error) && DrainValueRoots(Error));
 	}
 
-	bool VeroScriptSession::SettleMigratableRoots(const bool Applied, std::string& Error)
+	bool VeroScriptSession::CollectPreparedReloadIdentities(std::unordered_set<const void*>& Keep,
+	    const bool bAfterCandidateCleanup) const
+	{
+		std::unordered_set<const void*> Seen;
+		const auto Record = [&](const FValue& Value, const void* Identity)
+		{
+			if (bAfterCandidateCleanup)
+			{
+				// Cleanup cannot leave a destroyed receiver in the published graph.
+				const auto* Object = std::get_if<FObjectHandle>(&Value);
+				if (Object && *Object && ((*Object)->bDestroyed || (*Object)->bDestroying)) return false;
+			}
+			if (Identity)
+			{
+				Keep.insert(Identity);
+			}
+			return true;
+		};
+		const auto Collect = [&](const auto& Values)
+		{
+			return std::all_of(Values.begin(), Values.end(), [&](const FValue& Value)
+			{
+				return ValueGraphInternal::Visit(Value, Record, Seen);
+			});
+		};
+		if (!HotReloadState || !Collect(HotReloadState->Globals) ||
+		    !(bAfterCandidateCleanup ? Collect(ValueRoots->SnapshotLiveValues()) : Collect(HotReloadState->ExternalRoots)))
+		{
+			return false;
+		}
+		const std::lock_guard<std::mutex> Lock(RetainedCallableMutex);
+		for (const auto& Entry : RetainedCallables)
+		{
+			if (Entry.second.Generation == ProgramGeneration &&
+			    !ValueGraphInternal::Visit(FValue{Entry.second.Callable}, Record, Seen))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool VeroScriptSession::SettleMigratableRoots(const bool Applied, std::string& Error, const bool bDeferOldCleanup)
 	{
 		auto* Values = Applied && HotReloadState ? &HotReloadState->ExternalRoots : nullptr;
 		if (!ValueRoots->CompleteMigration(PendingMigratableRoots, Values, Error))
@@ -488,7 +769,7 @@ namespace VeroScript
 		PendingMigratableRoots.clear();
 		if (HotReloadState)
 		{
-			if (Applied && !HotReloadState->ExternalRoots.empty())
+			if (Applied && !bDeferOldCleanup && !HotReloadState->ExternalRoots.empty())
 			{
 				const auto Live = ValueRoots->SnapshotLiveValues();
 				if (!CleanValueRoots(HotReloadState->ExternalRoots, Live, &Error))

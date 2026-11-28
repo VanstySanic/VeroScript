@@ -30,7 +30,15 @@ host が登録します。
 
 ```powershell
 veroscript bindings validate build/bindings.json
-veroscript --check script.vs --binding-catalog build/bindings.json
+veroscript --check --binding-catalog build/bindings.json script.vs
+```
+
+## 手順 3. C++ ソースを変換する
+
+```powershell
+VeroScriptCppTranspiler Source/Types.cpp `
+  -o build/Types.vs `
+  --source-map build/Types.vs.map.json
 ```
 
 複数の入力では project mode を使い、出力前に宣言をマージします。
@@ -39,19 +47,17 @@ veroscript --check script.vs --binding-catalog build/bindings.json
 VeroScriptCppTranspiler Source/Types.cpp Source/Game.cpp --output-dir build/generated --manifest build/generated/transpile.manifest.json
 ```
 
-## 手順 3: 変換と AOT
+マニフェストとソースマップは生成されたモジュールと一緒に保管します。組み込む `.vs` ファイルを `veroscript --check` で確認してください。
+
+## 手順 4. AOT で C++ ソースを生成する
+
+この手順では、単独で使える [hello.vs](../../../../../VeroScript/Resources/Scripts/examples/hello.vs) を作業ディレクトリに `aot_input.vs` としてコピーします。
 
 ```powershell
-VeroScriptCppTranspiler Source/Types.cpp `
-  -o build/Types.vs `
-  --source-map build/Types.vs.map.json
-
-veroscript aot script.vs -o build/generated.cpp
+veroscript aot aot_input.vs -o build/generated.cpp
 ```
 
-複数入力では project mode を使用し、manifest と source map を生成 source と一緒に
-保持します。AOT の結果は executable ではなく C++17 source です。runtime linkage、
-callback の寿命、host state の同期を対象 project で確認してください。
+AOT は C++17 のソースを生成します。対象プロジェクトでランタイムのリンク、コールバックの寿命、ホスト側の同期を確認してください。
 
 決定的な複数ファイルの C++ 出力には `FCppAotSourceBundle` API を使います。エントリーソース、生成フラグメント、マニフェストを一緒に保持してください。これらは対象 C++ プロジェクトへの入力であり、ビルド済み実行ファイルではありません。
 

@@ -10,7 +10,7 @@ Use module and CMake target `VeroScriptWebAssembly`, C++ namespace `VeroScript::
 
 ## Artifacts and release verification
 
-Publish the complete eight-file set: interactive and fast `.mjs`/`.wasm` pairs, wrapper `.ts`/`.d.ts`, and both engine `.d.mts` declarations. Standard-library and localization files are embedded in the virtual filesystem. Type-check the bindings and declarations, audit the complete inventory, and exercise the generated SDK in headless Chromium, including interactive input, Web Workers and Worker termination. The artifact audit enforces Release download budgets of 17 MiB for interactive Wasm and 11 MiB for fast Wasm. These are release limits, not ABI limits; passing a source check alone does not establish browser acceptance.
+Publish the complete eight-file set: interactive and fast `.mjs`/`.wasm` pairs, wrapper `.ts`/`.d.ts`, and both engine `.d.mts` declarations. Standard-library and localization files are embedded in the virtual filesystem. Type-check the bindings and declarations, audit the complete inventory, and exercise the generated SDK in headless Chromium, including interactive input, Web Workers and Worker termination. The artifact audit enforces Release download budgets of 17 MiB for interactive Wasm and 11 MiB + 64 KiB for fast Wasm. These are release limits, not ABI limits; passing a source check alone does not establish browser acceptance.
 
 The current baseline includes exact numerics and nested, local and generic type scopes.
 

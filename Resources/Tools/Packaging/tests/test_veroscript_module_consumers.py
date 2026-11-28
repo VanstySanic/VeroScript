@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+import json
 import tempfile
 from contextlib import chdir
 from pathlib import Path
@@ -22,6 +23,7 @@ class ModuleConsumerTests(unittest.TestCase):
 		(self.candidate / 'modules').mkdir(parents=True)
 		with zipfile.ZipFile(self.candidate / 'modules/vs-json-0.1.1-linux-x64.zip', 'w') as archive:
 			archive.writestr('vs-json-0.1.1-linux-x64/lib/fixture.a', b'fixture')
+			archive.writestr('vs-json-0.1.1-linux-x64/veroscript-module.json', json.dumps({'version': '0.1.1'}))
 		self.build = self.work / 'build'
 		self.build.mkdir()
 		self.sdk = self.work / 'Core SDK'
@@ -73,6 +75,7 @@ class ModuleConsumerTests(unittest.TestCase):
 	def test_only_selected_build_supplies_consumer_settings(self):
 		arguments = self.consume(bindings=False, builds={'Http': self.work / 'unrelated', 'Json': self.build})
 		self.assertIn('-DVEROSCRIPT_MODULES=Json', arguments)
+		self.assertIn('-DVEROSCRIPT_TEST_Json_VERSION=0.1.1', arguments)
 
 	def test_script_consumer_preserves_the_native_build_language_standard(self):
 		vm = self.work / 'custom VM.so'

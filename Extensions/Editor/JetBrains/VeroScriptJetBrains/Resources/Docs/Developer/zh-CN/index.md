@@ -1,6 +1,6 @@
 # 开发文档 — Rider
 
-编辑器与原生宿主的公共职责及六语言维护统一见 [公共编辑器集成](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md)。
+编辑器与原生宿主的公共职责及本地化维护统一见 [公共编辑器集成](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md)。
 
 采用 `VeroScriptBundle`／`DynamicBundle` 和本地化 `.properties` 资源。校验 `MessageFormat` 占位符及单引号转义，允许执行时再验证真实参数替换。
 
@@ -52,6 +52,12 @@ Check 始终传递 `--backend=vm`，不改变已保存的 Run 后端偏好。
 <a id="rider-platform-sdk"></a>
 
 未设置 `localIdePath` 时，两个 Rider 项目通过 `rider(platformVersion) { useInstaller = false }` 获取多 OS SDK 归档，不能把平台安装器作为开发 SDK。`-PlocalIdePath=<directory>` 可选择已有本地 IDE。仍须符合上文固定的 Rider／构建分支、插件依赖及 JDK 要求，并分别验收目标 OS。
+
+## 宿主预备目标协议
+
+新增配置模式 `preparedLaunch`、`preparedProgramAttach` 保留旧 `run`/`check`/`attach` 值和默认行为，两者均使用 TCP 宿主所有权。initialize 明确返回对应布尔能力后，仅发送 `launchMode: "prepared"` 或 `attachMode: "program"`，以及原样的 `ownerId`、`programId`。这些目标不继承项目语义、不解析本地工具，也不保存文档。能力缺失、为 false、不是布尔值或仅支持另一预备模式时，在目标请求前拒绝操作，禁止回退普通加载。
+
+两种目标响应都解析原生元数据。`veroscriptHostId` 必须匹配请求的 owner，`veroscriptProgramId` 必须匹配 program，运行域 ID 必须非空。修订值按不透明数据保留。能力控制的操作、提前到达的暂停、取消和销毁遵循运行域会话规则；默认断开为 `terminateDebuggee=false`。`veroscriptCoroutine` 只注册一次，接收活动通知时不改变暂停代次或所选栈帧。协议回归覆盖能力矩阵、身份错误、受限参数、取消和旧行为；协议夹具不执行 VM。分发插件及实际 Runtime 需要单独验收，仅在匹配的正式候选通过后更新已验证 Runtime 基线。
 
 <!-- docs-navigation -->
 

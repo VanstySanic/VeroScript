@@ -125,10 +125,19 @@ class PackageClientTests(unittest.TestCase):
 		(package / 'VeroScriptPackageManagerTargets.cmake').write_text(
 			'add_library(VeroScriptPackageManager::VeroScriptPackageManager INTERFACE IMPORTED)\n'
 			'set_target_properties(VeroScriptPackageManager::VeroScriptPackageManager PROPERTIES INTERFACE_LINK_LIBRARIES CURL::libcurl)\n')
+		vm = cmake / 'VeroScriptBytecodeVm'
+		vm.mkdir()
+		(vm / 'VeroScriptBytecodeVmConfig.cmake').write_text(
+			'add_library(VeroScript::VeroScriptBytecodeVm INTERFACE IMPORTED)\n')
+		(vm / 'VeroScriptBytecodeVmConfigVersion.cmake').write_text(
+			'set(PACKAGE_VERSION "2.3.4")\n'
+			'if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)\n'
+			'  set(PACKAGE_VERSION_EXACT TRUE)\nendif()\n')
 		repo = Path(__file__).resolve().parents[4]
 		template = repo / 'VeroScriptPackageManager/Resources/Tools/CMake/VeroScriptPackageManagerConfig.cmake.in'
 		prepare = self.root / 'prepare.cmake'
-		prepare.write_text('include(CMakePackageConfigHelpers)\nset(VEROSCRIPT_PACKAGE_MANAGER_HAS_VM OFF)\n'
+		prepare.write_text('include(CMakePackageConfigHelpers)\nset(VEROSCRIPT_PACKAGE_MANAGER_HAS_VM ON)\n'
+			'set(VS_VEROSCRIPT_NATIVE_VERSION 0.1.1)\nset(VS_VEROSCRIPT_VM_VERSION 2.3.4)\n'
 			f'configure_package_config_file("{template.as_posix()}" "{(package / "VeroScriptPackageManagerConfig.cmake").as_posix()}" INSTALL_DESTINATION lib/cmake/VeroScriptPackageManager)\n')
 		subprocess.run(['cmake', '-P', str(prepare)], check=True, capture_output=True, text=True)
 		curl = cmake / 'CURL'
@@ -157,6 +166,7 @@ class PackageClientTests(unittest.TestCase):
 		(modules / 'FindThreads.cmake').write_text('set(Threads_FOUND TRUE)\nadd_library(Threads::Threads INTERFACE IMPORTED)\n')
 		(consumer / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.24)\nproject(RelocatedPackageManager NONE)\n'
 			'list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")\nfind_package(VeroScriptPackageManager REQUIRED CONFIG)\n'
+			'if(NOT TARGET VeroScript::VeroScriptBytecodeVm)\n message(FATAL_ERROR "The independent VM SDK was not imported")\nendif()\n'
 			'if(NOT CURL_LIBRARIES_PRIVATE STREQUAL "OpenSSL::SSL;OpenSSL::Crypto;Threads::Threads")\n message(FATAL_ERROR "Private CURL dependency target graph was not preserved")\nendif()\n'
 			'if(EXISTS "${CMAKE_PREFIX_PATH}/bin/curl-config" OR EXISTS "${CMAKE_PREFIX_PATH}/lib/pkgconfig/libcurl.pc")\n message(FATAL_ERROR "Unexpected configure-prefix helper")\nendif()\n')
 		result = subprocess.run(['cmake', '-S', str(consumer), '-B', str(self.root / 'consumer build'),

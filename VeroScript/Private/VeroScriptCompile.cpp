@@ -3,6 +3,7 @@
 
 #include "VeroScriptCompile.h"
 #include "ConstantEvaluation/VeroScriptConstantRequest.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptCompiler.h"
@@ -13,8 +14,7 @@
 
 #include <unordered_set>
 #include <algorithm>
-#include <fstream>
-#include <sstream>
+#include <optional>
 
 namespace VeroScript
 {
@@ -132,7 +132,8 @@ namespace VeroScript
 		    std::unique_ptr<FProgram> Program,
 		    const FAnnotationProcessingOptions& Processing,
 		    const std::vector<FNativeFunction>* Natives,
-		    const IHostBindingCatalog* Bindings, const FConstantEvaluationLimits& Limits)
+		    const IHostBindingCatalog* Bindings, const FConstantEvaluationLimits& Limits,
+		    const bool bInspect, const bool bEmitCoroutineBytecode)
 		{
 			if (Natives)
 			{
@@ -163,8 +164,12 @@ namespace VeroScript
 			auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program), Processing, Natives, Bindings);
 			if (!Preparation.Succeeded()) return Fail(std::move(Preparation.Diagnostics));
 			VeroScriptCompiler Compiler;
-			std::unique_ptr<FBytecodeModule> Module = Compiler.CompilePrepared(*Preparation.Prepared, Natives, Bindings);
-			if (Compiler.HasError() || !Module)
+			Compiler.SetEmitCoroutineBytecode(bEmitCoroutineBytecode);
+			std::unique_ptr<FBytecodeModule> Module;
+			const bool Success = bInspect
+			    ? Compiler.InspectPrepared(*Preparation.Prepared, Natives, Bindings)
+			    : bool(Module = Compiler.CompilePrepared(*Preparation.Prepared, Natives, Bindings));
+			if (!Success || Compiler.HasError())
 			{
 				std::vector<FScriptError> Diagnostics = Compiler.GetDiagnostics();
 				if (Diagnostics.empty())
@@ -181,144 +186,166 @@ namespace VeroScript
 			Result.Diagnostics = std::move(Preparation.Diagnostics);
 			return Result;
 		}
+		FCompileResult CompileInput(const std::optional<std::string_view> Source,
+		    const std::string_view Path, const FCompileOptions& Options, const bool bInspect)
+		try
+		{
+			FConstantEvaluationRequestScope ConstantRequest(Options.ConstantEvaluationLimits);
+			if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
+			{
+				auto Effective = Options;
+				std::string Failure;
+				if (!Options.ModuleEnvironment->Apply(Effective, Failure))
+				{
+					FScriptError E;
+					E.Message = Failure;
+					return Fail(std::move(E));
+				}
+				return CompileInput(Source, Path, Effective, bInspect);
+			}
+			CompileInputs::FTrackingScope Tracking(Options.bTrackInputSnapshot);
+			auto* const Inputs = CompileInputs::FTrackingScope::Current();
+			if (Inputs)
+			{
+				if (Source)
+				{
+					Inputs->Supplied(Path, *Source);
+				}
+				if (Options.bTrackInputSnapshot && Options.CompileProcessing.PrepareSource)
+				{
+					Inputs->Incomplete("external source preparation callback");
+				}
+				if (Options.AnnotationProcessing.ReadDependency ||
+				    (Options.CompileProcessing.ReadDependency && !Options.ModuleEnvironment))
+				{
+					Inputs->Incomplete("external compile dependency reader");
+				}
+				if (!Options.CompileProcessing.InitialDependencies.empty())
+				{
+					Inputs->Incomplete("pre-supplied compile dependencies");
+				}
+			}
+			VeroScriptModuleLoader Loader(Source ? std::string_view{} : Path,
+			    Options.ModuleEnvironment, Options.bUseEnvironmentImplicitImports);
+			auto Processing = Options.CompileProcessing;
+			if (Options.Bindings)
+			{
+				for (auto Definition : GetAnnotationDefinitions(*Options.Bindings))
+				{
+					Processing.AnnotationDefinitions.push_back(std::move(Definition));
+				}
+			}
+
+			Loader.SetScriptCompileExtensions(Options.ScriptCompileExtensions);
+			Loader.SetCompileProcessing(std::move(Processing));
+			Loader.SetBuildPreprocessLineMaps(Options.bBuildPreprocessLineMaps);
+			for (const std::string_view StdlibPath : Options.StdlibSearchPaths)
+			{
+				Loader.AddStdlibSearchRoot(std::string(StdlibPath));
+			}
+			for (const std::string_view ImportPath : Options.ImportPaths)
+			{
+				Loader.AddImportPath(std::string(ImportPath));
+			}
+			for (const std::string_view ImplicitImportPath : Options.ImplicitImportPaths)
+			{
+				Loader.AddImplicitImportPath(std::string(ImplicitImportPath));
+			}
+			Loader.SetAllowCircularImports(Options.bAllowCircularImports);
+			Loader.SetAllowProjectWideAccess(Options.bAllowProjectWideAccess);
+			ApplyOverlays(Loader, Options);
+			ApplyDefines(Loader, Options);
+			ApplyHostTypeNames(Loader, Options.Bindings);
+			auto Program = Source ? Loader.LoadSourceModule(*Source, Path) : Loader.LoadMainModule();
+			if (Loader.HasError() || !Program)
+			{
+				auto Result = FailFromLoader(Loader, Source ? "diag.failed_to_load_source_module" : "diag.failed_to_load_module");
+				if (Inputs == &Tracking)
+				{
+					Result.InputSnapshot = Tracking.Finish(false, Loader.GetModuleResolutionFingerprint());
+				}
+				return Result;
+			}
+			auto Result = CompileProgram(std::move(Program), Options.AnnotationProcessing, ResolveNatives(Options),
+			    Options.Bindings, Options.ConstantEvaluationLimits, bInspect, Options.bEmitCoroutineBytecode);
+			Result.LoadedModulePaths.assign(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
+			std::sort(Result.LoadedModulePaths.begin(), Result.LoadedModulePaths.end());
+			if (Options.bBuildPreprocessLineMaps)
+			{
+				for (const auto& LoadedPath : Loader.GetLoadedModulePaths())
+				{
+					if (const auto Map = Loader.GetPreprocessLineMap(LoadedPath))
+					{
+						Result.PreprocessLineMaps.emplace(PathUtil::IdentityKey(LoadedPath), *Map);
+					}
+				}
+			}
+			if (Inputs == &Tracking)
+			{
+				Result.InputSnapshot = Tracking.Finish(Result.bSuccess, Loader.GetModuleResolutionFingerprint());
+			}
+			if (Result.InputSnapshot && Result.PreparedProgram && !Result.PreparedProgram->IsCacheable())
+			{
+				Result.InputSnapshot->bCacheable = false;
+				Result.InputSnapshot->ReuseFailures.push_back("declaration preparation opted out of reuse");
+			}
+			return Result;
+		}
+		catch (const CompileInputs::FInputChanged& Failure)
+		{
+			FScriptError Error;
+			Error.Location = FSourceLocation{Path, 1, 1};
+			Error.Message = Failure.what();
+			return Fail(std::move(Error));
+		}
 	}
 
 	FCompileResult VeroScriptCompile::CompileSource(
-	    const std::string_view Source,
-	    const std::string_view FileLabel,
-	    const FCompileOptions& Options)
+	    const std::string_view Source, const std::string_view FileLabel, const FCompileOptions& Options)
 	{
-		FConstantEvaluationRequestScope ConstantRequest(Options.ConstantEvaluationLimits);
-		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
-		{
-			auto Effective = Options;
-			std::string Failure;
-			if (!Options.ModuleEnvironment->Apply(Effective, Failure))
-			{
-				FScriptError E;
-				E.Message = Failure;
-				return Fail(std::move(E));
-			}
-			return CompileSource(Source, FileLabel, Effective);
-		}
-		VeroScriptModuleLoader Loader("", Options.ModuleEnvironment);
-		auto Processing = Options.CompileProcessing;
-		if (Options.Bindings)
-		{
-			for (auto Definition : GetAnnotationDefinitions(*Options.Bindings))
-			{
-				Processing.AnnotationDefinitions.push_back(std::move(Definition));
-			}
-		}
-
-		Loader.SetScriptCompileExtensions(Options.ScriptCompileExtensions);
-		Loader.SetCompileProcessing(std::move(Processing));
-		Loader.SetBuildPreprocessLineMaps(Options.bBuildPreprocessLineMaps);
-		for (const std::string_view StdlibPath : Options.StdlibSearchPaths)
-		{
-			Loader.AddStdlibSearchRoot(std::string(StdlibPath));
-		}
-		for (const std::string_view ImportPath : Options.ImportPaths)
-		{
-			Loader.AddImportPath(std::string(ImportPath));
-		}
-		for (const std::string_view ImplicitImportPath : Options.ImplicitImportPaths)
-		{
-			Loader.AddImplicitImportPath(std::string(ImplicitImportPath));
-		}
-		Loader.SetAllowCircularImports(Options.bAllowCircularImports);
-		Loader.SetAllowProjectWideAccess(Options.bAllowProjectWideAccess);
-		ApplyOverlays(Loader, Options);
-		ApplyDefines(Loader, Options);
-		ApplyHostTypeNames(Loader, Options.Bindings);
-		std::unique_ptr<FProgram> Program = Loader.LoadSourceModule(Source, FileLabel);
-		if (Loader.HasError() || !Program)
-		{
-			return FailFromLoader(Loader, "diag.failed_to_load_source_module");
-		}
-		auto Result = CompileProgram(std::move(Program), Options.AnnotationProcessing, ResolveNatives(Options), Options.Bindings, Options.ConstantEvaluationLimits);
-		Result.LoadedModulePaths.assign(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
-		std::sort(Result.LoadedModulePaths.begin(), Result.LoadedModulePaths.end());
-		if (Options.bBuildPreprocessLineMaps)
-		{
-			for (const auto& Path : Loader.GetLoadedModulePaths())
-			{
-				if (const auto Map = Loader.GetPreprocessLineMap(Path))
-				{
-					Result.PreprocessLineMaps.emplace(PathUtil::IdentityKey(Path), *Map);
-				}
-			}
-		}
-
-		return Result;
+		return CompileInput(Source, FileLabel, Options, false);
 	}
 
 	FCompileResult VeroScriptCompile::CompileFile(
-	    const std::string_view FilePath,
-	    const FCompileOptions& Options)
+	    const std::string_view FilePath, const FCompileOptions& Options)
 	{
-		FConstantEvaluationRequestScope ConstantRequest(Options.ConstantEvaluationLimits);
-		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
-		{
-			auto Effective = Options;
-			std::string Failure;
-			if (!Options.ModuleEnvironment->Apply(Effective, Failure))
-			{
-				FScriptError E;
-				E.Message = Failure;
-				return Fail(std::move(E));
-			}
-			return CompileFile(FilePath, Effective);
-		}
-		VeroScriptModuleLoader Loader(FilePath, Options.ModuleEnvironment);
-		auto Processing = Options.CompileProcessing;
-		if (Options.Bindings)
-		{
-			for (auto Definition : GetAnnotationDefinitions(*Options.Bindings))
-			{
-				Processing.AnnotationDefinitions.push_back(std::move(Definition));
-			}
-		}
+		return CompileInput(std::nullopt, FilePath, Options, false);
+	}
 
-		Loader.SetScriptCompileExtensions(Options.ScriptCompileExtensions);
-		Loader.SetCompileProcessing(std::move(Processing));
-		Loader.SetBuildPreprocessLineMaps(Options.bBuildPreprocessLineMaps);
-		for (const std::string_view StdlibPath : Options.StdlibSearchPaths)
+	namespace
+	{
+		FDeclarationInspectionResult MakeDeclarationInspection(FCompileResult Result)
 		{
-			Loader.AddStdlibSearchRoot(std::string(StdlibPath));
+			return {Result.bSuccess, std::move(Result.Error), std::move(Result.Diagnostics),
+			    std::move(Result.PreparedProgram), std::move(Result.LoadedModulePaths),
+			    std::move(Result.PreprocessLineMaps), std::move(Result.InputSnapshot), std::move(Result.Module)};
 		}
-		for (const std::string_view ImportPath : Options.ImportPaths)
-		{
-			Loader.AddImportPath(std::string(ImportPath));
-		}
-		for (const std::string_view ImplicitImportPath : Options.ImplicitImportPaths)
-		{
-			Loader.AddImplicitImportPath(std::string(ImplicitImportPath));
-		}
-		Loader.SetAllowCircularImports(Options.bAllowCircularImports);
-		Loader.SetAllowProjectWideAccess(Options.bAllowProjectWideAccess);
-		ApplyOverlays(Loader, Options);
-		ApplyDefines(Loader, Options);
-		ApplyHostTypeNames(Loader, Options.Bindings);
-		std::unique_ptr<FProgram> Program = Loader.LoadMainModule();
-		if (Loader.HasError() || !Program)
-		{
-			return FailFromLoader(Loader, "diag.failed_to_load_module");
-		}
-		auto Result = CompileProgram(std::move(Program), Options.AnnotationProcessing, ResolveNatives(Options), Options.Bindings, Options.ConstantEvaluationLimits);
-		Result.LoadedModulePaths.assign(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
-		std::sort(Result.LoadedModulePaths.begin(), Result.LoadedModulePaths.end());
-		if (Options.bBuildPreprocessLineMaps)
-		{
-			for (const auto& Path : Loader.GetLoadedModulePaths())
-			{
-				if (const auto Map = Loader.GetPreprocessLineMap(Path))
-				{
-					Result.PreprocessLineMaps.emplace(PathUtil::IdentityKey(Path), *Map);
-				}
-			}
-		}
+	}
 
-		return Result;
+	const std::vector<FAnnotationDeclarationView>& FDeclarationInspectionResult::GetDeclarations() const noexcept
+	{
+		static const std::vector<FAnnotationDeclarationView> Empty;
+		return PreparedProgram ? PreparedProgram->GetDeclarations() : Empty;
+	}
+
+	FDeclarationInspectionResult VeroScriptCompile::InspectFile(
+	    const std::string_view FilePath, const FCompileOptions& Options)
+	{
+		return InspectFile(FilePath, Options, EDeclarationInspectionMode::Declarations);
+	}
+
+	FDeclarationInspectionResult VeroScriptCompile::InspectFile(
+	    const std::string_view FilePath, const FCompileOptions& Options, const EDeclarationInspectionMode Mode)
+	{
+		return MakeDeclarationInspection(CompileInput(std::nullopt, FilePath, Options,
+		    Mode == EDeclarationInspectionMode::Declarations));
+	}
+
+	FDeclarationInspectionResult VeroScriptCompile::InspectSource(
+	    const std::string_view Source, const std::string_view FileLabel, const FCompileOptions& Options,
+	    const EDeclarationInspectionMode Mode)
+	{
+		return MakeDeclarationInspection(CompileInput(Source, FileLabel, Options,
+		    Mode == EDeclarationInspectionMode::Declarations));
 	}
 }

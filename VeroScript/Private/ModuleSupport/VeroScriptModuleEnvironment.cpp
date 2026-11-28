@@ -4,6 +4,7 @@
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptVmBackend.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptCompileInputTracking.h"
 #include "VeroScriptModuleSupport.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptHostBindingCatalog.h"
@@ -633,6 +634,17 @@ namespace VeroScript
 				return false;
 			}
 		}
+		if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+		{
+			if (Value.PhysicalPath.empty())
+			{
+				Inputs->Incomplete("resource provider did not identify a physical file");
+			}
+			else
+			{
+				Inputs->Read(Value.PhysicalPath, {reinterpret_cast<const char*>(Value.Bytes.data()), Value.Bytes.size()});
+			}
+		}
 		if (Value.bExists && Description.ArtifactDecoder)
 		{
 			FArtifactData Data;
@@ -803,6 +815,10 @@ namespace VeroScript
 				if (SourceKey(I->Path) == Key)
 				{
 					Content = I->Source;
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Supplied(Name, Content);
+					}
 					return true;
 				}
 			}
@@ -816,6 +832,10 @@ namespace VeroScript
 				bool Read = false;
 				if (M && M->Binary)
 				{
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Incomplete("embedded library input");
+					}
 					Data.Bytes = *M->Binary;
 					Read = DecodeArtifact(Request, ArtifactWork, Data, Error, E->Description.ArtifactDecoder.get());
 				}
@@ -830,13 +850,27 @@ namespace VeroScript
 				Content.assign(reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size());
 				return true;
 			}
-			if (Reader) return Reader(Path, Content);
+			if (Reader)
+			{
+				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+				{
+					Inputs->Incomplete("external compile dependency reader");
+				}
+				return Reader(Path, Content);
+			}
 			std::ifstream Input(PathUtil::FromUtf8(Name), std::ios::binary | std::ios::ate);
 			if (!Input)
 			{
 				Content.clear();
 				std::error_code Ec;
-				if (!std::filesystem::exists(PathUtil::FromUtf8(Name), Ec) && !Ec) return false;
+				if (!std::filesystem::exists(PathUtil::FromUtf8(Name), Ec) && !Ec)
+				{
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Resolve(Name, false);
+					}
+					return false;
+				}
 				throw std::runtime_error("cannot read module dependency");
 			}
 			const auto Size = Input.tellg();
@@ -850,6 +884,10 @@ namespace VeroScript
 			if (!Input.read(Content.data(), static_cast<std::streamsize>(Content.size())))
 			{
 				throw std::runtime_error("cannot read module dependency");
+			}
+			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Read(Name, Content);
 			}
 
 			if (Work.CheckCancelled)
@@ -869,9 +907,12 @@ namespace VeroScript
 			O.StdlibSearchPaths.push_back(P);
 		}
 
-		for (const auto& P : Description.ImplicitImports)
+		if (O.bUseEnvironmentImplicitImports)
 		{
-			O.ImplicitImportPaths.push_back(P);
+			for (const auto& P : Description.ImplicitImports)
+			{
+				O.ImplicitImportPaths.push_back(P);
+			}
 		}
 
 		const auto& Policy = Description.ScriptCompileExtensions;

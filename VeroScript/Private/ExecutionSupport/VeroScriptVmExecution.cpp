@@ -3,6 +3,8 @@
 
 #include "VeroScriptVm.h"
 #include "VeroScriptVmCleanup.h"
+#include "VeroScriptExecutionCleanup.h"
+#include "VeroScriptCoroutineInternal.h"
 #include "VeroScriptVariantInternal.h"
 #include "VeroScriptValueGraphInternal.h"
 #include "VeroScriptModuleEnvironment.h"
@@ -45,6 +47,79 @@ namespace VeroScript
 {
 	namespace
 	{
+		bool MatchesHostObjectLayout(const FScriptObject& Object, const FBytecodeModule& Module,
+		    const std::uint64_t Generation, const std::shared_ptr<const void>& Owner)
+		{
+			// A detached host-created value can be unstamped. Script-created
+			// values must be rebound by migration before their slots are reused.
+			if (!Object.RuntimeTypeModule ||
+			    (Object.RuntimeTypeModule == &Module && Object.RuntimeTypeGeneration == Generation))
+			{
+				return true;
+			}
+
+			// Source metadata results retain a snapshot with no generation-bound fields.
+			// Reflection handles that refer to live declarations still require migration.
+			const auto& Data = Object.GetDescriptorData();
+			if (!Owner || Object.ProgramOwner != Owner || Object.Kind != EScriptObjectKind::Struct ||
+			    Object.bDestroyed || !Object.Fields.empty() || Object.GetHostBase() ||
+			    !Data.SourceMetadataSnapshot || Data.SourceMetadataNodeId.empty() ||
+			    !Data.ReflectionOwnerType.empty() || !Data.ReflectionMemberName.empty())
+			{
+				return false;
+			}
+			std::uint16_t Index = 0xFFFF;
+			if (!ModuleMeta::FindTypeIndex(Module, Object.GetTypeName(), Index) || Index >= Module.Types.size())
+			{
+				return false;
+			}
+			const auto& Type = Module.Types[Index];
+			return Type.Name == Object.GetTypeName() && Type.Kind == EScriptObjectKind::Struct && Type.Fields.empty() &&
+			    Type.BaseTypeIndices.empty() && Type.HostBaseTypeName.empty() && Type.DestructorFunctionIndex == 0xFFFF &&
+			    (Type.CopyConstructorIndex == 0xFFFF ||
+			        (Type.CopyConstructorIndex < Module.Functions.size() && Module.Functions[Type.CopyConstructorIndex].bDefaulted));
+		}
+
+		std::string HostObjectLayoutError(const FScriptObject& Object)
+		{
+			if (!Object.GetDescriptorData().ReflectionMemberName.empty())
+			{
+				return "invalid or foreign reflection descriptor";
+			}
+			return "object layout does not match the loaded module: " + Object.GetTypeName();
+		}
+
+		std::optional<std::string> CheckHostValueLayout(const FValue& Value, const FBytecodeModule& Module,
+		    const std::uint64_t Generation, const std::shared_ptr<const void>& Owner,
+		    std::optional<std::unordered_set<const void*>>& Seen)
+		{
+			const bool bHasChildren = std::visit([](const auto& Item)
+			{
+				using T = std::decay_t<decltype(Item)>;
+				return std::is_same_v<T, FObjectHandle> || std::is_same_v<T, FFunctionHandle> ||
+				    std::is_same_v<T, FNativeArray> || std::is_same_v<T, FDynamicArrayHandle> ||
+				    std::is_same_v<T, FMapHandle> || std::is_same_v<T, FOrderedMapHandle> ||
+				    std::is_same_v<T, FSetHandle> || std::is_same_v<T, FQueueHandle> ||
+				    std::is_same_v<T, FStackHandle> || std::is_same_v<T, FDequeHandle> ||
+				    std::is_same_v<T, FScriptVariantHandle>;
+			}, Value);
+			if (!bHasChildren) return std::nullopt;
+
+			if (!Seen)
+			{
+				Seen.emplace();
+			}
+			std::optional<std::string> Failure;
+			(void)ValueGraphInternal::Visit(Value, [&](const FValue& Entry, const void*)
+			{
+				const auto* Object = std::get_if<FObjectHandle>(&Entry);
+				if (!Object || !*Object || MatchesHostObjectLayout(**Object, Module, Generation, Owner)) return true;
+				Failure = HostObjectLayoutError(**Object);
+				return false;
+			}, *Seen, /*bContinuePastDepthLimit=*/true);
+			return Failure;
+		}
+
 		template <class T>
 		class TWeakSlotLease final
 		{
@@ -94,7 +169,11 @@ namespace VeroScript
 			BoundNativeStorage.clear();
 			NativeBindingSourceSnapshot.clear();
 			BoundNativeReferenceSnapshot.clear();
+			BoundNativeSnapshot.reset();
+			BoundNativeProgram.reset();
 			NativeBindingCacheBytes = 0;
+			NativeBindingIndexBytes = 0;
+			NativeBindingIndices.reset();
 			ActiveNatives = nullptr;
 			ActiveNativeIndexSource = nullptr;
 			BackendCache.reset();
@@ -259,6 +338,107 @@ namespace VeroScript
 		return bCleanupOk;
 	}
 
+	bool VeroScriptVm::DiscardPreparedReloadValues(const FBytecodeModule& Module,
+	    FHotReloadState& State, const FHotReloadRollback& Rollback)
+	{
+		if (!State.bNeedsModuleInitialization)
+		{
+			Globals = std::move(State.Globals);
+		}
+		else
+		{
+			Globals.assign(Module.GlobalNames.size(), std::int32_t{0});
+			for (std::size_t Index = 0; Index < State.Globals.size(); ++Index)
+			{
+				const auto Target = Module.GlobalSlots.find(State.GlobalNames[Index]);
+				if (Target != Module.GlobalSlots.end())
+				{
+					Globals[Target->second] = std::move(State.Globals[Index]);
+				}
+			}
+		}
+		LocalStatics = std::move(State.LocalStatics);
+		if (LocalStatics)
+		{
+			LocalStatics->bDestroying = true;
+		}
+
+		// Destructors must run against candidate slots and layouts. Old identities
+		// stay pinned until all candidate writes have finished and the journal replays.
+		std::unordered_set<const void*> Disposed;
+		std::vector<FValue> DisposedOwners;
+		bool bReleasedAll = true;
+		FScriptError FirstReleaseError;
+		for (;;)
+		{
+			std::unordered_set<const void*> Seen;
+			std::vector<FValue> Discarded;
+			const auto Record = [&](const FValue& Value, const void* Identity)
+			{
+				if (Identity && Rollback.RetainedIdentities.count(Identity) == 0)
+				{
+					// The disposal pass walks this subtree iteratively. Retained
+					// nodes inside it are scanned separately from the pinned roots.
+					Seen.insert(Identity);
+					if (Disposed.insert(Identity).second)
+					{
+						Discarded.push_back(Value);
+					}
+				}
+				return true;
+			};
+			const auto Collect = [&](const FValue& Root)
+			{
+				if (!ValueGraphInternal::Visit(Root, Record, Seen) && bReleasedAll)
+				{
+					ReportError("prepared reload cleanup value graph exceeds the traversal limit");
+					VmDetail::RecordCleanupFailure(bReleasedAll, FirstReleaseError, bHasError, Error);
+				}
+			};
+			if (LocalStatics)
+			{
+				for (auto Static = LocalStatics->Completed.rbegin(); Static != LocalStatics->Completed.rend(); ++Static)
+				{
+					if (*Static < Globals.size())
+					{
+						Collect(Globals[*Static]);
+					}
+				}
+			}
+			for (auto Root = Globals.rbegin(); Root != Globals.rend(); ++Root)
+			{
+				Collect(*Root);
+			}
+			for (const auto& Root : State.ExternalRoots)
+			{
+				Collect(Root);
+			}
+			for (const auto& Root : Rollback.RetainedValues)
+			{
+				Collect(Root);
+			}
+			if (Discarded.empty())
+			{
+				break;
+			}
+
+			// Pin processed nodes until settlement so allocations from destructors
+			// cannot reuse an identity still present in Disposed.
+			DisposedOwners.insert(DisposedOwners.end(), Discarded.begin(), Discarded.end());
+			const bool bValuesReleased = DiscardValueRoots(Discarded, &Rollback.RetainedIdentities);
+			const bool bExceptionReleased = ReleasePendingScriptException();
+			if (!bValuesReleased || !bExceptionReleased)
+			{
+				VmDetail::RecordCleanupFailure(bReleasedAll, FirstReleaseError, bHasError, Error);
+			}
+		}
+		Globals.clear();
+		LocalStatics.reset();
+		return VmDetail::FinishCleanup(bReleasedAll, false, {}, std::move(FirstReleaseError),
+		           bExitRequested, bHasError, Error) &&
+		    !bHasError;
+	}
+
 	bool VeroScriptVm::RollbackHotReloadState(
 	    const FBytecodeModule& Module,
 	    FHotReloadState& State,
@@ -271,6 +451,17 @@ namespace VeroScript
 		}
 		TWeakSlotLease WeakSlotLease(WeakTargets, &State);
 		BeginExecutionGovernance();
+		if (Rollback.bDeferPublication && !ExecutionCleanup)
+		{
+			// Explicit settlement must finish even when normal execution has no
+			// deadline. Use the existing cleanup reserve and ignore a cancelled
+			// business token while restoring the undo journal.
+			auto Cleanup = std::make_shared<FExecutionCleanupState>();
+			Cleanup->Governance.Begin(
+			    {FExecutionCleanupState::MaxInstructions, FExecutionCleanupState::TimeoutMilliseconds},
+			    std::chrono::steady_clock::time_point::max());
+			ExecutionCleanup = std::move(Cleanup);
+		}
 		ActiveModule = &Module;
 		if (!SetActiveNatives(Natives))
 		{
@@ -292,9 +483,22 @@ namespace VeroScript
 			}
 		} FinishExecution{*this, State};
 
+		if (Rollback.bDeferPublication)
+		{
+			struct FRestoreJournal
+			{
+				FHotReloadState& State;
+				FHotReloadRollback& Rollback;
+				~FRestoreJournal()
+				{
+					Rollback.RestorePreparedState(State);
+				}
+			} RestoreJournal{State, Rollback};
+			return DiscardPreparedReloadValues(Module, State, Rollback);
+		}
+
 		std::vector<FValue> Discarded;
-		std::vector<std::weak_ptr<FScriptObject>> RestoredObjects;
-		RestoredObjects.reserve(Rollback.Objects.size());
+		const auto PreviousModule = Rollback.PreviousState.CapturedModule.lock();
 		struct FRestoreRollbackFunction
 		{
 			FFunctionValue* Function = nullptr;
@@ -323,6 +527,41 @@ namespace VeroScript
 		// Cleanup callbacks may publish more identities; stable storage keeps their
 		// restoration guards from running while this journal grows.
 		std::deque<FRestoreRollbackFunction> FunctionLayouts;
+		struct FRestoreRollbackObject
+		{
+			std::weak_ptr<FScriptObject> Object;
+			std::vector<FValue> PreviousFields;
+			std::vector<FValue> CleanupFields;
+			std::vector<std::size_t> PreviousSlots;
+			std::shared_ptr<const std::string> PreviousTypeName;
+			const void* PreviousTypeModule = nullptr;
+			std::uint64_t PreviousTypeGeneration = 0;
+			std::uint16_t PreviousTypeIndex = 0xFFFF;
+			bool bProjected = false;
+			~FRestoreRollbackObject()
+			{
+				if (const auto Live = Object.lock())
+				{
+					if (bProjected)
+					{
+						for (std::size_t Slot = 0; Slot < PreviousSlots.size() && Slot < Live->Fields.size(); ++Slot)
+						{
+							if (PreviousSlots[Slot] < PreviousFields.size())
+							{
+								PreviousFields[PreviousSlots[Slot]] = std::move(Live->Fields[Slot]);
+							}
+						}
+						Live->Fields = std::move(PreviousFields);
+					}
+					// Failed-generation destructors use candidate slots until cleanup ends.
+					Live->TypeNameIdentity = std::move(PreviousTypeName);
+					Live->RuntimeTypeModule = PreviousTypeModule;
+					Live->RuntimeTypeGeneration = PreviousTypeGeneration;
+					Live->RuntimeTypeIndex = PreviousTypeIndex;
+				}
+			}
+		};
+		std::deque<FRestoreRollbackObject> ObjectLayouts;
 
 		for (auto& Undo : Rollback.DynamicArrays)
 		{
@@ -347,6 +586,10 @@ namespace VeroScript
 		{
 			if (Undo.Target != nullptr)
 			{
+				if (Undo.Target->ObjectElements)
+				{
+					Discarded.emplace_back(std::make_shared<FSet>(std::move(*Undo.Target)));
+				}
 				*Undo.Target = std::move(Undo.Value);
 			}
 		}
@@ -403,7 +646,13 @@ namespace VeroScript
 				It->Object->Fields = std::move(It->Fields);
 				It->Object->bDestroying = It->bDestroying;
 				It->Object->bDestroyed = It->bDestroyed;
-				RestoredObjects.push_back(It->Object->weak_from_this());
+				ObjectLayouts.emplace_back();
+				auto& Layout = ObjectLayouts.back();
+				Layout.Object = It->Object->weak_from_this();
+				Layout.PreviousTypeName = std::move(It->TypeName);
+				Layout.PreviousTypeModule = It->TypeModule;
+				Layout.PreviousTypeGeneration = It->TypeGeneration;
+				Layout.PreviousTypeIndex = It->TypeIndex;
 			}
 		}
 		for (auto It = Rollback.Functions.rbegin();
@@ -414,7 +663,16 @@ namespace VeroScript
 			{
 				std::vector<std::size_t> PreviousSlots;
 				std::string Failure;
-				if (It->FunctionIndex >= Rollback.PreviousState.Functions.size() || It->Function->FunctionIndex >= Module.Functions.size() || !BuildHotReloadCaptureSlots(Rollback.PreviousState.Functions[It->FunctionIndex], Module.Functions[It->Function->FunctionIndex], PreviousSlots, It->Function->FunctionName, Failure))
+				if (It->FunctionIndex == 0xFFFF && It->Function->FunctionIndex == 0xFFFF)
+				{
+					// Invalidated callables still own their captured storage.
+					PreviousSlots.resize(It->Captures.size());
+					for (std::size_t Slot = 0; Slot < PreviousSlots.size(); ++Slot)
+					{
+						PreviousSlots[Slot] = Slot;
+					}
+				}
+				else if (It->FunctionIndex >= Rollback.PreviousState.Functions.size() || It->Function->FunctionIndex >= Module.Functions.size() || !BuildHotReloadCaptureSlots(Rollback.PreviousState.Functions[It->FunctionIndex], Module.Functions[It->Function->FunctionIndex], PreviousSlots, It->Function->FunctionName, Failure))
 				{
 					ReportError(Failure.empty() ? "hot reload cleanup callable schema is invalid" : Failure);
 					return false;
@@ -445,6 +703,7 @@ namespace VeroScript
 		// Only exclusive failed-init allocations (extracted above) are discarded.
 		State = std::move(Rollback.PreviousState);
 		Rollback.Clear();
+		Rollback.bStateRestored = true;
 
 		// Keep-set must be collected after layouts are restored. Walking the
 		// pre-restore live graph would mark failed-init allocations as retained.
@@ -541,6 +800,14 @@ namespace VeroScript
 				{
 					Self(Self, Entry.second);
 				}
+				if ((*MapHandle)->ObjectEntries)
+				{
+					for (const auto& [Key, Entry] : *(*MapHandle)->ObjectEntries)
+					{
+						Self(Self, FValue{Key});
+						Self(Self, Entry);
+					}
+				}
 				return;
 			}
 			if (const auto* OrderedMap = std::get_if<FOrderedMapHandle>(&Value))
@@ -580,6 +847,25 @@ namespace VeroScript
 				for (const auto& Entry : (*OrderedMap)->HostEntries)
 				{
 					Self(Self, Entry.second);
+				}
+				if ((*OrderedMap)->ObjectEntries)
+				{
+					for (const auto& [Key, Entry] : *(*OrderedMap)->ObjectEntries)
+					{
+						Self(Self, FValue{Key});
+						Self(Self, Entry);
+					}
+				}
+				return;
+			}
+			if (const auto* Set = std::get_if<FSetHandle>(&Value))
+			{
+				if (*Set && (*Set)->ObjectElements && KeepHandles.insert(Set->get()).second)
+				{
+					for (const auto& Key : *(*Set)->ObjectElements)
+					{
+						Self(Self, FValue{Key});
+					}
 				}
 				return;
 			}
@@ -651,41 +937,14 @@ namespace VeroScript
 		{
 			CollectKeep(CollectKeep, Root);
 		}
-		struct FRestoreRollbackObject
-		{
-			std::weak_ptr<FScriptObject> Object;
-			std::vector<FValue> PreviousFields;
-			std::vector<FValue> CleanupFields;
-			std::vector<std::size_t> PreviousSlots;
-			bool bProjected = false;
-			~FRestoreRollbackObject()
-			{
-				if (!bProjected) return;
-				if (const auto Live = Object.lock())
-				{
-					for (std::size_t Slot = 0; Slot < PreviousSlots.size() && Slot < Live->Fields.size(); ++Slot)
-					{
-						if (PreviousSlots[Slot] < PreviousFields.size())
-						{
-							PreviousFields[PreviousSlots[Slot]] = std::move(Live->Fields[Slot]);
-						}
-					}
-					Live->Fields = std::move(PreviousFields);
-				}
-			}
-		};
-		std::deque<FRestoreRollbackObject> ObjectLayouts;
 		std::size_t TemporaryFieldCount = 0;
-		for (const auto& Object : RestoredObjects)
+		for (auto& Layout : ObjectLayouts)
 		{
-			const auto Live = Object.lock();
+			const auto Live = Layout.Object.lock();
 			if (!Live)
 			{
 				continue;
 			}
-			ObjectLayouts.emplace_back();
-			auto& Layout = ObjectLayouts.back();
-			Layout.Object = Object;
 			std::string Failure;
 			if (!BuildHotReloadCleanupFields(State, Module, *Live, Layout.PreviousSlots,
 			        Layout.CleanupFields, Failure, MemoryBindings, ProgramOwner))
@@ -696,30 +955,25 @@ namespace VeroScript
 			TemporaryFieldCount += Layout.CleanupFields.size();
 		}
 
-		// Discarded values use replacement metadata, while restored storage still
-		// has its previous slots. Project it by name for destructor callbacks.
+		// Automatic rollback projects the old slots for cleanup callbacks.
 		const auto MissingSlot = std::numeric_limits<std::size_t>::max();
 		std::vector<std::size_t> RestoredSlots(Module.GlobalNames.size(), MissingSlot);
 		Globals.assign(Module.GlobalNames.size(), std::int32_t{0});
+		LocalStatics = std::make_shared<FLocalStaticState>();
+		LocalStatics->States.resize(Globals.size(), ELocalStaticInitialization::Uninitialized);
+		LocalStatics->Completed.reserve(Globals.size());
 		if (!State.LocalStatics)
 		{
 			State.LocalStatics = std::make_shared<FLocalStaticState>();
 		}
 		State.LocalStatics->States.resize(State.Globals.size(), ELocalStaticInitialization::Uninitialized);
 		State.LocalStatics->Completed.reserve(State.Globals.size());
-		LocalStatics = std::make_shared<FLocalStaticState>();
-		LocalStatics->States.resize(Globals.size(), ELocalStaticInitialization::Uninitialized);
-		LocalStatics->Completed.reserve(Globals.size());
 		for (std::size_t Index = 0; Index < State.Globals.size(); ++Index)
 		{
 			const auto Slot = Module.GlobalSlots.find(State.GlobalNames[Index]);
-			if (Slot == Module.GlobalSlots.end() || Slot->second >= Globals.size())
+			if (Slot != Module.GlobalSlots.end() && Slot->second < Globals.size())
 			{
-				continue;
-			}
-			RestoredSlots[Slot->second] = Index;
-			if (Index < State.LocalStatics->States.size())
-			{
+				RestoredSlots[Slot->second] = Index;
 				LocalStatics->States[Slot->second] = State.LocalStatics->States[Index];
 			}
 		}
@@ -869,10 +1123,19 @@ namespace VeroScript
 					}
 					ObjectLayouts.emplace_back();
 					auto& Layout = ObjectLayouts.back();
-					Layout.Object = *Object;
 					Layout.PreviousFields.assign(PreviousFieldCount, std::int32_t{0});
 					Layout.PreviousSlots = std::move(PreviousSlots);
+					Layout.PreviousTypeName = (*Object)->TypeNameIdentity;
+					std::uint16_t TypeIndex = 0xFFFF;
+					if (PreviousModule && PreviousModule.get() == State.CapturedModuleAddress &&
+					    ModuleMeta::FindTypeIndex(*PreviousModule, (*Object)->GetTypeName(), TypeIndex))
+					{
+						Layout.PreviousTypeModule = PreviousModule.get();
+						Layout.PreviousTypeGeneration = State.ProgramGeneration;
+						Layout.PreviousTypeIndex = TypeIndex;
+					}
 					Layout.bProjected = true;
+					Layout.Object = *Object;
 					Found = ObjectLayoutByIdentity.emplace(Object->get(), &Layout).first;
 				}
 				if (bDetachSurvivorTemporary)
@@ -1057,6 +1320,36 @@ namespace VeroScript
 			if (!ReleasePendingScriptException())
 			{
 				RecordReleaseFailure();
+			}
+		}
+		// Cleanup can attach a surviving struct to a different parent. Project its
+		// current origin back to the old layout when restoring the parent fields.
+		for (const auto& Layout : ObjectLayouts)
+		{
+			const auto Live = Layout.Object.lock();
+			if (!Live)
+			{
+				continue;
+			}
+			auto& Origin = Live->MutationOrigin;
+			const auto Parent = Origin.Object.lock();
+			if (!Parent)
+			{
+				continue;
+			}
+			const auto Found = ObjectLayoutByIdentity.find(Parent.get());
+			if (Found == ObjectLayoutByIdentity.end() || !Found->second->bProjected)
+			{
+				continue;
+			}
+			const auto& PreviousSlots = Found->second->PreviousSlots;
+			if (Origin.FieldIndex < PreviousSlots.size() && PreviousSlots[Origin.FieldIndex] != MissingSlot)
+			{
+				Origin.FieldIndex = static_cast<std::uint16_t>(PreviousSlots[Origin.FieldIndex]);
+			}
+			else
+			{
+				Origin = {};
 			}
 		}
 		return VmDetail::FinishCleanup(bReleasedAll, false, {}, std::move(FirstReleaseError),
@@ -1346,6 +1639,15 @@ namespace VeroScript
 	    const std::vector<FNativeFunction>* const Natives,
 	    FHotReloadRollback* const InitializationRollback)
 	{
+		return ConstructObjectInternal(Module, TypeName, Arguments, OutObject, PersistentState,
+		    Natives, InitializationRollback, false);
+	}
+
+	bool VeroScriptVm::ConstructObjectInternal(const FBytecodeModule& Module,
+	    const std::string_view TypeName, const std::vector<FValue>& Arguments, FObjectHandle& OutObject,
+	    FHotReloadState* const PersistentState, const std::vector<FNativeFunction>* const Natives,
+	    FHotReloadRollback* const InitializationRollback, const bool bHostStorage, const bool bDetachedPrototype)
+	{
 		if (PersistentState && PersistentState->bExecutionResetRequired)
 		{
 			MarkExecutionResetRequired();
@@ -1371,6 +1673,8 @@ namespace VeroScript
 		Call.Arguments = Arguments.empty() ? nullptr : Arguments.data();
 		Call.ArgumentCount = static_cast<std::uint8_t>(Arguments.size());
 		Call.OutConstructed = &Constructed;
+		Call.bConstructHostStorage = bHostStorage;
+		Call.bConstructDetachedPrototype = bDetachedPrototype;
 		const bool bOk = ExecuteInternal(
 		    Module,
 		    ERunMode::Eval,
@@ -1535,6 +1839,11 @@ namespace VeroScript
 			ReportError("object layout validation requires an object");
 			return false;
 		}
+		if (!MatchesHostObjectLayout(*Object, Module, ProgramGeneration, ProgramOwner))
+		{
+			ReportError("object layout does not match the loaded module: " + Object->GetTypeName());
+			return false;
+		}
 
 		ActiveModule = &Module;
 		if (!SetActiveNatives(Natives))
@@ -1569,7 +1878,8 @@ namespace VeroScript
 				return Finish(false);
 			}
 		}
-		else if (!Object->GetHostBase() || Object->GetHostBase()->TypeName != Type.HostBaseTypeName)
+		else if (!Object->bDetachedPrototype &&
+		    (!Object->GetHostBase() || Object->GetHostBase()->TypeName != Type.HostBaseTypeName))
 		{
 			ReportError("object host base does not match the loaded module");
 			return Finish(false);
@@ -1612,6 +1922,11 @@ namespace VeroScript
 			OutValue = {};
 			return false;
 		}
+		if (!MatchesHostObjectLayout(*Receiver, Module, ProgramGeneration, ProgramOwner))
+		{
+			ReportError("object layout does not match the loaded module: " + Receiver->GetTypeName());
+			return false;
+		}
 		std::uint16_t FieldIndex = static_cast<std::uint16_t>(-1);
 		if (!ModuleMeta::FindFieldIndex(Module, Receiver->GetTypeName(), FieldName, FieldIndex))
 		{
@@ -1649,6 +1964,17 @@ namespace VeroScript
 		if (!Object || FieldName.empty())
 		{
 			ReportError("WriteObjectField requires object and field name");
+			return false;
+		}
+		if (!MatchesHostObjectLayout(*Object, Module, ProgramGeneration, ProgramOwner))
+		{
+			ReportError("object layout does not match the loaded module: " + Object->GetTypeName());
+			return false;
+		}
+		std::optional<std::unordered_set<const void*>> Seen;
+		if (auto Failure = CheckHostValueLayout(Value, Module, ProgramGeneration, ProgramOwner, Seen))
+		{
+			ReportError(std::move(*Failure));
 			return false;
 		}
 		std::uint16_t FieldIndex = static_cast<std::uint16_t>(-1);
@@ -1717,6 +2043,20 @@ namespace VeroScript
 		{
 			ReportError("field write requires object");
 			return false;
+		}
+		if (!MatchesHostObjectLayout(*Object, Module, ProgramGeneration, ProgramOwner))
+		{
+			ReportError("object layout does not match the loaded module: " + Object->GetTypeName());
+			return false;
+		}
+		std::optional<std::unordered_set<const void*>> CheckedGraph;
+		for (const auto& Field : Fields)
+		{
+			if (auto Failure = CheckHostValueLayout(Field.second, Module, ProgramGeneration, ProgramOwner, CheckedGraph))
+			{
+				ReportError(std::move(*Failure));
+				return false;
+			}
 		}
 		ActiveModule = &Module;
 		if (!SetActiveNatives(Natives))
@@ -1859,6 +2199,12 @@ namespace VeroScript
 	    const std::vector<FNativeFunction>* const Natives)
 	{
 		if (!PrepareExecutionRequest()) return false;
+		std::optional<std::unordered_set<const void*>> Seen;
+		if (auto Failure = CheckHostValueLayout(Src, Module, ProgramGeneration, ProgramOwner, Seen))
+		{
+			ReportError(std::move(*Failure));
+			return false;
+		}
 		ActiveModule = &Module;
 		if (!SetActiveNatives(Natives))
 		{
@@ -2003,6 +2349,137 @@ namespace VeroScript
 		return bOk && !bHasError;
 	}
 
+	bool VeroScriptVm::FinishExecution(FHotReloadState* const PersistentState,
+	    const bool bPersistentStateInstalled, const bool bOk)
+	{
+		const auto& Module = *ActiveModule;
+		struct FRestoreRetention
+		{
+			bool& Flag;
+			bool Previous;
+			~FRestoreRetention()
+			{
+				Flag = Previous;
+			}
+		} RestoreRetention{bNativeRetentionAllowed, bNativeRetentionAllowed};
+		bNativeRetentionAllowed = false;
+		bHotReloadModuleInitializing = false;
+		bDemandGlobalInitializing = false;
+		if (Executor && (Executor.use_count() == 1 || !bOk || SpawnedTasks.HasActiveWorkers()))
+		{
+			Executor->AbandonMutexes();
+		}
+		HotReloadRetainedGlobalSlots.clear();
+		HotReloadSkipInitByte.clear();
+		// Unblock workers waiting on channel_recv before joining outstanding tasks.
+		for (auto& TaskChannel : SpawnTaskChannels)
+		{
+			FChannelHandle& Channel = TaskChannel.second;
+			if (Channel)
+			{
+				Channel->Close();
+			}
+		}
+		LiveChannels.clear();
+		SpawnTaskChannels.clear();
+		if (!PersistentState)
+		{
+			WeakTargets.clear();
+		}
+		SpawnedTasks.RequestShutdown();
+		SpawnedTasks.JoinAll();
+		(void)SpawnedTasks.ResetCompleted();
+		const bool bNativeRootsReleased =
+		    (PersistentState && bPersistentStateInstalled && !bExitRequested && NativeRootCleanup) || InvalidateNativeValueRoots();
+		// Release frames/operands while ActiveModule is still valid so failure
+		// paths run the same language destructors as ordinary frame returns.
+		const bool bFramesReleased = DiscardExecutionAbove(0, 0, {});
+		const bool bExceptionReleased = ReleasePendingScriptException();
+		if (PersistentState != nullptr && bPersistentStateInstalled)
+		{
+			PersistentState->LocalStatics = LocalStatics;
+			CaptureHotReloadState(*PersistentState, Module, Globals, ProgramGeneration, JitProgramOwner);
+		}
+		else if (PersistentState && LocalStatics == PersistentState->LocalStatics && LocalStatics)
+		{
+			LocalStatics = std::make_shared<FLocalStaticState>(*LocalStatics);
+		}
+		const bool bGlobalsReleased = ReleaseProgramGlobals({});
+		const bool bCleanupExceptionReleased = ReleasePendingScriptException();
+		if (PersistentState && bPersistentStateInstalled)
+		{
+			PersistentState->bExecutionResetRequired = RequiresReset();
+		}
+		if (Debugger)
+		{
+			Debugger->DetachVm();
+		}
+		FinishBackendExecution();
+		ActiveModule = nullptr;
+		ActiveNatives = nullptr;
+		bNativeRootExecutionActive = false;
+		// Global cleanup can request exit after an uncaught script exception.
+		// Report the final control state; a retained runtime fault still fails.
+		return (bOk || (bExitRequested && !bHasError)) && bFramesReleased && bExceptionReleased &&
+		    bGlobalsReleased && bCleanupExceptionReleased && bNativeRootsReleased && !HasError();
+	}
+
+	bool VeroScriptVm::ResumeCoroutineExecution(FHotReloadState& State, const bool bCancel, FValue& Return)
+	{
+		const auto& Module = *ActiveModule;
+		TWeakSlotLease WeakSlotLease(WeakTargets, &State);
+		Console::Detail::FScopedRestore ConsoleRestore(OutputStream);
+		FMemoryExecutionScope MemoryExecution(*this);
+		Globals.swap(State.Globals);
+		LocalStatics = State.LocalStatics;
+		bNativeRootExecutionActive = true;
+		bCoroutineSuspended = false;
+		Coroutine->bYieldHasValue = false;
+		if (Debugger)
+		{
+			Debugger->AttachVm(this);
+		}
+
+		// Keep the initial deadline and instruction count. Poll before consuming
+		// a ready result or entering the next instruction.
+		const bool bMayContinue = (bCancel ? ExecutionInterrupted(EExecutionInterruption::Cancelled)
+		    : CheckExecutionGovernance()) && PollCoroutineTask();
+		bool bOk = false;
+		if (bMayContinue && !bCoroutineSuspended)
+		{
+			Coroutine->bEnabled = true;
+			bOk = Run();
+			Coroutine->bEnabled = false;
+		}
+		else if (!bMayContinue)
+		{
+			Coroutine->ReleaseWait();
+			if (TryHandlePendingRuntimeFinally())
+			{
+				(void)Run();
+			}
+		}
+		else
+		{
+			bOk = true;
+		}
+		if (bOk && bCoroutineSuspended)
+		{
+			if (Coroutine->bYieldHasValue)
+			{
+				Return = std::move(Coroutine->Yielded);
+			}
+			ParkCoroutine(State);
+			return true;
+		}
+		Coroutine->ReleaseWait();
+		if (bOk && !bExitRequested)
+		{
+			bOk = ExportFunctionReturn(Module.Functions[Coroutine->Entry], Pop(), &Return);
+		}
+		return FinishExecution(&State, true, bOk);
+	}
+
 	bool VeroScriptVm::ExecuteInternal(
 	    const FBytecodeModule& Module,
 	    const ERunMode RunMode,
@@ -2013,6 +2490,28 @@ namespace VeroScript
 	    const FInstanceMethodCall* const InstanceCall)
 	{
 		if (!PrepareExecutionRequest(PersistentState)) return false;
+		if (InstanceCall)
+		{
+			if (InstanceCall->Object &&
+			    !MatchesHostObjectLayout(*InstanceCall->Object, Module, ProgramGeneration, ProgramOwner))
+			{
+				ReportError("object layout does not match the loaded module: " + InstanceCall->Object->GetTypeName());
+				return false;
+			}
+			if (InstanceCall->Arguments)
+			{
+				std::optional<std::unordered_set<const void*>> Seen;
+				for (std::uint8_t Index = 0; Index < InstanceCall->ArgumentCount; ++Index)
+				{
+					if (auto Failure = CheckHostValueLayout(InstanceCall->Arguments[Index], Module, ProgramGeneration,
+					        ProgramOwner, Seen))
+					{
+						ReportError(std::move(*Failure));
+						return false;
+					}
+				}
+			}
+		}
 		bPersistentExecution = PersistentState != nullptr;
 		TWeakSlotLease WeakSlotLease(WeakTargets, PersistentState);
 		std::string DependencyError;
@@ -2145,79 +2644,44 @@ namespace VeroScript
 			Debugger->AttachVm(this);
 		}
 		bool bPersistentStateInstalled = false;
-		const auto Finish =
-		    [this, &Module, PersistentState, &bPersistentStateInstalled](
-		        const bool bOk) -> bool
+		const auto Finish = [&](const bool bOk)
 		{
-			struct FRestoreRetention
+			if (bOk && bCoroutineSuspended && PersistentState && bPersistentStateInstalled)
 			{
-				bool& Flag;
-				bool Previous;
-				~FRestoreRetention()
+				if (Coroutine->bYieldHasValue && InstanceCall && InstanceCall->OutReturn)
 				{
-					Flag = Previous;
+					*InstanceCall->OutReturn = std::move(Coroutine->Yielded);
 				}
-			} RestoreRetention{bNativeRetentionAllowed, bNativeRetentionAllowed};
-			bNativeRetentionAllowed = false;
-			bHotReloadModuleInitializing = false;
-			bDemandGlobalInitializing = false;
-			if (Executor && (Executor.use_count() == 1 || !bOk || SpawnedTasks.HasActiveWorkers()))
-			{
-				Executor->AbandonMutexes();
+				ParkCoroutine(*PersistentState);
+				return true;
 			}
-			HotReloadRetainedGlobalSlots.clear();
-			HotReloadSkipInitByte.clear();
-			// Unblock workers waiting on channel_recv before joining outstanding tasks.
-			for (auto& TaskChannel : SpawnTaskChannels)
+			if (PersistentState && !bPersistentStateInstalled &&
+			    InitializationRollback && InitializationRollback->bDeferPublication)
 			{
-				FChannelHandle& Channel = TaskChannel.second;
-				if (Channel)
+				// Leave partially initialized candidate globals for bounded disposal
+				// with their defining module. Release temporary frames under the same
+				// reserve that rollback will use for the remaining value graph.
+				if (bHasError)
 				{
-					Channel->Close();
+					BeginExecutionCleanup();
 				}
+				if (!ExecutionCleanup && !RequiresReset())
+				{
+					auto Cleanup = std::make_shared<FExecutionCleanupState>();
+					Cleanup->Governance.Begin(
+					    {FExecutionCleanupState::MaxInstructions, FExecutionCleanupState::TimeoutMilliseconds},
+					    std::chrono::steady_clock::time_point::max());
+					ExecutionCleanup = std::move(Cleanup);
+					if (ExternalExecutionCleanup)
+					{
+						*ExternalExecutionCleanup = ExecutionCleanup;
+					}
+				}
+				const bool Finished = FinishExecution(PersistentState, true, bOk);
+				PersistentState->bNeedsModuleInitialization = true;
+				return Finished;
 			}
-			LiveChannels.clear();
-			SpawnTaskChannels.clear();
-			if (!PersistentState)
-			{
-				WeakTargets.clear();
-			}
-			SpawnedTasks.RequestShutdown();
-			SpawnedTasks.JoinAll();
-			(void)SpawnedTasks.ResetCompleted();
-			const bool bNativeRootsReleased =
-			    (PersistentState && bPersistentStateInstalled && !bExitRequested && NativeRootCleanup) || InvalidateNativeValueRoots();
-			// Release frames/operands while ActiveModule is still valid so failure
-			// paths run the same language destructors as ordinary frame returns.
-			const bool bFramesReleased = DiscardExecutionAbove(0, 0, {});
-			const bool bExceptionReleased = ReleasePendingScriptException();
-			if (PersistentState != nullptr && bPersistentStateInstalled)
-			{
-				PersistentState->LocalStatics = LocalStatics;
-				CaptureHotReloadState(*PersistentState, Module, Globals, ProgramGeneration, JitProgramOwner);
-			}
-			else if (PersistentState && LocalStatics == PersistentState->LocalStatics && LocalStatics)
-			{
-				LocalStatics = std::make_shared<FLocalStaticState>(*LocalStatics);
-			}
-			const bool bGlobalsReleased = ReleaseProgramGlobals({});
-			const bool bCleanupExceptionReleased = ReleasePendingScriptException();
-			if (PersistentState && bPersistentStateInstalled)
-			{
-				PersistentState->bExecutionResetRequired = RequiresReset();
-			}
-			if (Debugger)
-			{
-				Debugger->DetachVm();
-			}
-			FinishBackendExecution();
-			ActiveModule = nullptr;
-			ActiveNatives = nullptr;
-			bNativeRootExecutionActive = false;
-			// Global cleanup can request exit after an uncaught script exception.
-			// Report the final control state; a retained runtime fault still fails.
-			return (bOk || (bExitRequested && !bHasError)) && bFramesReleased && bExceptionReleased &&
-			    bGlobalsReleased && bCleanupExceptionReleased && bNativeRootsReleased && !HasError();
+			return FinishExecution(PersistentState, bPersistentStateInstalled, bOk);
 		};
 
 		if (bHasError) return Finish(false);
@@ -2259,8 +2723,8 @@ namespace VeroScript
 		const bool bRunModuleInitialization = PersistentState == nullptr || PersistentState->bNeedsModuleInitialization;
 		if (bRunModuleInitialization && !Module.InitCode.empty())
 		{
-			bHotReloadModuleInitializing =
-			    PersistentState != nullptr && !PersistentState->Empty();
+			bHotReloadModuleInitializing = PersistentState && (!PersistentState->Empty() ||
+			    (InitializationRollback && InitializationRollback->bDeferPublication));
 			if (bHotReloadModuleInitializing)
 			{
 				// Innermost-range-wins skip map. Init ranges are laminar (nested or
@@ -2384,7 +2848,7 @@ namespace VeroScript
 			{
 				PersistentState->Globals.clear();
 			}
-			if (InitializationRollback != nullptr)
+			if (InitializationRollback != nullptr && !InitializationRollback->bDeferPublication)
 			{
 				InitializationRollback->Clear();
 			}
@@ -2414,23 +2878,24 @@ namespace VeroScript
 				(void)Runtime::ParseFunctionType(Target.ClosureTypeName, ParameterTypes, ReturnType);
 				for (std::uint8_t Index = 0; Index < InstanceCall->ArgumentCount; ++Index)
 				{
+					const auto& Argument = InstanceCall->Arguments[Index];
 					const auto Flags = Index < Target.ParamFlags.size() ? Target.ParamFlags[Index] : 0;
 					const bool Reference = (Flags & BytecodeParamFlagRef) != 0;
 					if (Reference && (Flags & BytecodeParamFlagConstRef) != 0)
 					{
-						OutCloned[Index] = InstanceCall->Arguments[Index];
+						OutCloned[Index] = Argument;
 					}
 					else if (Reference)
 					{
 						// Host ref/out staging is a representation snapshot. It must not
 						// execute a language copy constructor merely to stage write-back.
-						if (!Runtime::TryCloneValue(InstanceCall->Arguments[Index], OutCloned[Index]))
+						if (!Runtime::TryCloneValue(Argument, OutCloned[Index]))
 						{
 							ReportError("failed to stage reference argument");
 							return false;
 						}
 					}
-					else if (!CopyLanguageValue(InstanceCall->Arguments[Index], OutCloned[Index], {}, false,
+					else if (!CopyLanguageValue(Argument, OutCloned[Index], {}, false,
 								 Index < ParameterTypes.size() ? ParameterTypes[Index] : std::string{}))
 					{
 						return false;
@@ -2650,7 +3115,22 @@ namespace VeroScript
 				          /*bAllowJit=*/!bWriteBackRefs);
 				ReleaseAliasArgOwners(bCallOk);
 				ReleaseEmbedCallArgs(ClonedArgs);
-				if (!bCallOk || !JitFinishNestedCall(DepthBefore, StackBefore))
+				bool bRan = false;
+				if (bCallOk)
+				{
+					if (Coroutine)
+					{
+						Coroutine->bEnabled = true;
+						bRan = Run();
+						Coroutine->bEnabled = false;
+						if (bRan && bCoroutineSuspended) return true;
+					}
+					else
+					{
+						bRan = JitFinishNestedCall(DepthBefore, StackBefore);
+					}
+				}
+				if (!bRan)
 				{
 					CleanupAnchor();
 					return false;
@@ -2737,7 +3217,7 @@ namespace VeroScript
 				}
 				const FBytecodeFunction& Target =
 				    Module.Functions[InstanceCall->Callable->FunctionIndex];
-				if (InstanceCall->OutArguments != nullptr)
+				if (!bExitRequested && InstanceCall->OutArguments != nullptr)
 				{
 					for (std::uint8_t Index = 0; Index < InstanceCall->ArgumentCount; ++Index)
 					{
@@ -2749,6 +3229,10 @@ namespace VeroScript
 							}
 							(void)ReleaseValue(ReturnValue, {});
 							return Finish(false);
+						}
+						if (bExitRequested)
+						{
+							break;
 						}
 					}
 				}
@@ -2846,6 +3330,13 @@ namespace VeroScript
 					        ? ("ambiguous type name: " + Wanted)
 					        : ("unknown type: " + Wanted));
 					return Finish(false);
+				}
+				if (InstanceCall->bConstructHostStorage)
+				{
+					auto Object = CreateObject(TypeIndex, {}, false, true, InstanceCall->bConstructDetachedPrototype);
+					if (!Object) return Finish(false);
+					*InstanceCall->OutConstructed = std::move(Object);
+					return Finish(true);
 				}
 				if (InstanceCall->ArgumentCount > 0 && InstanceCall->Arguments == nullptr)
 				{

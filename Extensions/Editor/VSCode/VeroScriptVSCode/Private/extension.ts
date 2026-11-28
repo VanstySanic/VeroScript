@@ -57,8 +57,10 @@ export function activate(context: vscode.ExtensionContext) {
 		const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: vscode.l10n.t('Select Runtime') });
 		if (!selected?.[0]) return;
 		const runtime = await services.resolver.resolve(selected[0].fsPath);
-		await vscode.workspace.getConfiguration('veroscript', folder?.uri ?? uri).update('runtimePath', runtime.root,
-			folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global);
+		const settings = vscode.workspace.getConfiguration('veroscript', folder?.uri ?? uri);
+		const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder
+			: settings.inspect('runtimePath')?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+		await settings.update('runtimePath', runtime.root, target);
 		await languages.restart();
 	});
 	command('restartLanguageServer', () => languages.restart());

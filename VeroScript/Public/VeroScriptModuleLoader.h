@@ -40,7 +40,8 @@ namespace VeroScript
 		};
 
 		explicit VeroScriptModuleLoader(std::string_view MainFilePath,
-			std::shared_ptr<const FModuleEnvironment> Environment = {});
+			std::shared_ptr<const FModuleEnvironment> Environment = {},
+			bool bUseEnvironmentImplicitImports = true);
 		~VeroScriptModuleLoader();
 
 		void AddImportPath(std::string Path);

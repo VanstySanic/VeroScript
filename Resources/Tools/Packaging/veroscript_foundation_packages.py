@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from veroscript_module_packages import shared_files
+from veroscript_module_packages import NATIVE_DEPENDENCIES, shared_files
 from veroscript_products import FOUNDATION_PACKAGE_NAMES, verify_module_payload
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime
 
@@ -37,7 +37,11 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 	context = json.loads(tool_output(tool,'target'))
 	if (context['os'], context['arch']) != TARGETS[target]:
 		raise ValueError('Foundation package tool target mismatch')
-	for business, sdk in roots.items():
+	archives = {}
+	for business in FOUNDATION_PACKAGE_NAMES:
+		if business not in roots:
+			continue
+		sdk = roots[business]
 		metadata = json.loads((sdk / 'veroscript-module.json').read_text(encoding='utf-8'))
 		with tempfile.TemporaryDirectory(prefix='veroscript-foundation-installable-', dir=scratch_directory(repo)) as temporary:
 			stage = Path(temporary)
@@ -75,6 +79,14 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 				native['libraries'] = [item['id'] for item in entries['libraries']]
 			dependencies = {FOUNDATION_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
 							for key, value in metadata['dependencies'].items() if key in FOUNDATION_PACKAGE_NAMES}
+			pins = {}
+			for key, selected_version in metadata['dependencies'].items():
+				if key not in FOUNDATION_PACKAGE_NAMES:
+					continue
+				selected = archives.get(key)
+				if selected is None or selected[:2] != (selected_version, metadata['dependencyBuildIds'][key]):
+					raise ValueError(f'Foundation runtime dependency build mismatch: {business}/{key}')
+				pins[FOUNDATION_PACKAGE_NAMES[key]] = selected[2]
 			resources = {}
 			resource_root = stage / 'share' / ('VeroScript' + business) / 'Resources'
 			if resource_root.is_dir():
@@ -84,15 +96,21 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 			manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1',
 						'name': FOUNDATION_PACKAGE_NAMES[business], 'version': versions[business],
 						'description': 'VeroScript ' + business + ' runtime resources and optional native providers.',
-						'licenseFile': 'LICENSE', 'requires': {'core': context['core']},
-						'target': {key: context[key] for key in ('os', 'arch', 'environment', 'coreBuild')},
+						'licenseFile': 'LICENSE',
+						'target': {key: context[key] for key in ('os', 'arch', 'environment')},
 						'entries': entries, 'resources': resources, 'dependencies': dependencies}
+			if native or entries['libraries']:
+				manifest['requires'] = {'core': context['core']}
+				manifest['target']['coreBuild'] = context['coreBuild']
 			if native:
 				manifest['target']['abis'] = {'native-extension': context['abis']['native-extension']}
+			if pins:
+				manifest['extensions'] = {NATIVE_DEPENDENCIES: pins}
 			(stage / 'veroscript-package.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 			verify_module_payload(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
 			archive = destination / 'modules' / f'{FOUNDATION_PACKAGE_NAMES[business]}-{versions[business]}-{target}.vspkg'
 			tool_run(tool,'command','pack',stage,'--output='+str(archive))
+			archives[business] = (versions[business], metadata['payloadId'], digest(archive))
 
 
 def verify_installable_foundation(entries, business, version, target):
@@ -105,7 +123,7 @@ def verify_installable_foundation(entries, business, version, target):
 		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
 				or manifest.get('name') != FOUNDATION_PACKAGE_NAMES[business] or manifest.get('version') != version
 				or (manifest['target'].get('os'), manifest['target'].get('arch')) != TARGETS[target]
-				or not manifest['target'].get('environment') or not manifest['target'].get('coreBuild')
+				or not manifest['target'].get('environment')
 				or metadata.get('business') != business or metadata.get('version') != version or metadata.get('target') != target
 				or metadata.get('name') != manifest['name'] or not re.fullmatch('[0-9a-f]{64}', metadata.get('payloadId', ''))
 				or manifest.get('licenseFile') != 'LICENSE' or not entries['LICENSE'][0]):
@@ -115,6 +133,13 @@ def verify_installable_foundation(entries, business, version, target):
 		if manifest.get('dependencies') != expected:
 			raise ValueError('Installable foundation dependencies mismatch')
 		libraries = manifest['entries']['libraries']
+		if (business in PROVIDERS or libraries) and (not re.fullmatch('[0-9a-f]{64}', manifest['target'].get('coreBuild', ''))
+				or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', manifest.get('requires', {}).get('core', ''))):
+			raise ValueError('Foundation native payload requires its exact Core version and build')
+		pins = manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES)
+		if pins is not None and (not isinstance(pins, dict) or not pins or pins.keys() != expected.keys()
+				or any(not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value) for value in pins.values())):
+			raise ValueError('Installable foundation dependency archive identities mismatch')
 		if (len({item['id'] for item in libraries}) != len(libraries)
 				or any(item.get('linkage') != 'dynamic' or not entries[item['path']][0] for item in libraries)):
 			raise ValueError('Invalid installable foundation runtime library')

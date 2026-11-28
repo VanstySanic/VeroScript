@@ -40,7 +40,7 @@ The standards are still being developed. Follow confirmed rules directly, but do
 
 Keep rule changes small and explicit: state the rule, scope, necessary examples, and exceptions. Do not promote an incidental style in one historical file into a global requirement.
 
-- Edit the `zh-CN` original first and update the other five languages in the same change. Requirement levels, scope, exceptions, and provisional status must remain equivalent.
+- Edit the `zh-CN` original first and update the translations for the other registered locales in the same change. Requirement levels, scope, exceptions, and provisional status must remain equivalent.
 - Maintain each language's text here. Review examples when rules change; do not infer new rules from existing code.
-- Maintain standards in `Resources/Docs/Standards/<locale>`: `zh-CN` defines the rules and the other five languages remain equivalent. After changing standards, run `python Resources/Tools/Packaging/veroscript_docs.py check` and `check-collection`. Canonical standards are included only in `All` as developer material, not in `User` or functional releases.
+- Maintain standards in `Resources/Docs/Standards/<locale>`: `zh-CN` defines the rules and the translations for the registered locales remain equivalent. After changing standards, run `python Resources/Tools/Packaging/veroscript_docs.py check` and `check-collection`. Canonical standards are included only in `All` as developer material, not in `User` or functional releases.
 - Do not translate code, APIs, protocol fields, commands, or the two-line SPDX header. Comments in code examples remain in English.

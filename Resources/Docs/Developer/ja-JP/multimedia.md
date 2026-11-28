@@ -8,6 +8,8 @@
 
 再配布するすべての依存ライブラリの原文ライセンスと固定ソースの記録を保持します。第三者の法的文章は原文のまま保存します。
 
+Core バインディングをソースからビルドする手順は、[Core SDK の選択](../../../../VeroScript/Resources/Docs/Developer/ja-JP/build-and-assets.md#source-core-sdk-selection)を参照してください。
+
 ## モジュールガイド
 
 | モジュール | 利用 | 保守 |

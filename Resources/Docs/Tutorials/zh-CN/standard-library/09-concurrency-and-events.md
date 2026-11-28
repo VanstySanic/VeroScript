@@ -35,6 +35,8 @@ int main()
 }
 ```
 
+第一个程序输出 `42`。
+
 任务通过 `channel<int>` 接收和发送值。`std::concurrent::spawn` 接受已解析的脚本函数、静态方法或函数值，并返回任务 ID；`join_task` 等待任务结束。`spawn_task<T>` 接受相同的可调用对象，并通过 `task<T>.await()` 返回带类型的结果。参数和 lambda 捕获必须是可传输值，例如标量、字符串或通道句柄；每个任务都在隔离的 VM 中运行。`send`、`recv`、`close` 是通过 VeroScript 统一扩展调用语法暴露的普通可见自由函数。脚本不能把普通局部变量直接当作跨任务共享内存；需要交换值时应使用通道。可调用任务受执行后端限制，详见并发参考。
 
 取消采用协作方式。程序其他部分调用 `std::concurrent::cancel_task(id)` 后，正在运行的任务可轮询 `std::concurrent::cancel_requested()`。此请求不会打断阻塞操作，也不会强制终止任务；`task<T>.cancel()` 还会关闭该任务的结果通道。
@@ -56,6 +58,8 @@ int main()
 }
 ```
 
+第二个程序依次输出 `log=21`、`double=42` 和 `listeners=2`，每项一行。
+
 多播委托保存多个 `void` 处理函数。`broadcast` 会按当前注册顺序调用它们，适合“一个结果、多个响应者”的场景。
 
 ## 第三步：决定什么时候使用哪种机制
@@ -74,6 +78,24 @@ int main()
 1. 把 `worker` 改成接收两个整数并返回它们的和。
 2. 为 `on_result` 增加一个只在结果大于 `40` 时输出的处理函数。
 3. 使用 `channel<string>` 传递一条状态消息，并在主函数中关闭通道。
+
+<a id="host-driven-coroutine-example"></a>
+
+### 可选练习：在 C++ 宿主中驱动协程
+
+准备一个使用支持协程的 VM 后端的新 C++ Session。按 [C++ Session 配置](../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-CN/embedding.md#host-driven-coroutines)完成配置，将以下源码保存为 `pause.vs`。
+
+```veroscript
+int two_steps()
+{
+	yield false;
+	return 42;
+}
+```
+
+1. 在 Session 所有者线程调用 `session.SetCoroutinesEnabled(true)`，确认返回 `true`。调用 `session.LoadFile("pause.vs")`，检查 `bSuccess`。此时已加载函数，尚未执行。
+2. 声明 `VeroScript::FCoroutineHandle handle`，调用 `session.StartCoroutine("two_steps", {}, handle)`。预期状态为 `Yielded`，结果的 `Value.Read()` 可读到布尔值 `false`。
+3. 在同一线程调用 `session.ResumeCoroutine(handle)`。预期状态为 `Completed`，结果为整数 `42`。替换程序或销毁 Session 前，重置或释放两次操作保留的结果。
 
 可运行示例：[`examples/concurrent_demo.vs`](../../../../../VeroScript/Resources/Scripts/examples/concurrent_demo.vs) 和 [`examples/delegates.vs`](../../../../../VeroScript/Resources/Scripts/examples/delegates.vs)。详细规则见[并发模块](../../../../../VeroScript/Resources/Docs/User/zh-CN/standard-library/concurrent.md)和[事件模块](../../../../../VeroScript/Resources/Docs/User/zh-CN/standard-library/events.md)。
 

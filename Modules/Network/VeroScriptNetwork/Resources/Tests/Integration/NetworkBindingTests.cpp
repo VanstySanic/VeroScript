@@ -329,8 +329,13 @@ int main()
         http::response_builder stream_response=http::create_response(200,"");
         stream_response.add_trailer("X-Result","complete");
         http::response_stream_operation responding=incoming.exchange().reply_stream(stream_response,response_pipe.reader(),-1,10000);
-        for(int attempt=0;attempt<1000 && !received_stream.head_ready() && !received_stream.operation().done();++attempt)std::this_thread::sleep(1);
-        if(!received_stream.head_ready() || responding.operation().done() || responding.state()!=1)return 76;
+        // The client's header read can complete before the server's write callback publishes HeadersSent.
+        for(int attempt=0;attempt<1000 && (!received_stream.head_ready() || responding.state()==0) &&
+            !received_stream.operation().done() && !responding.operation().done();++attempt)std::this_thread::sleep(1);
+        if(!received_stream.head_ready() || responding.operation().done() || responding.state()!=1){
+            print("stream head="+to_string(received_stream.head_ready()?1:0)+", reply state="+to_string(responding.state())+
+                ", reply error="+to_string(responding.operation().error_code()));return 76;
+        }
         Network::readable_stream response_body=received_stream.body();
         if(response_writer.write("live")!=4)return 77;
         for(int attempt=0;attempt<1000 && response_body.buffered()!=4;++attempt)std::this_thread::sleep(1);

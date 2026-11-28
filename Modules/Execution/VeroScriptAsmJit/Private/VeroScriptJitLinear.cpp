@@ -11,6 +11,7 @@
 #include "VeroScriptJitNative.h"
 #include "VeroScriptMethodKey.h"
 #include "VeroScriptRuntime.h"
+#include "VeroScriptVmInternal.h"
 #include "VeroScriptAsmJitExecutionContext.h"
 
 #include <algorithm>
@@ -63,6 +64,100 @@ namespace VeroScript::AsmJit::JitLinear
 		#include "Internal/VeroScriptJitTextEntryCost.inl"
 		#include "Internal/VeroScriptJitLinearExecution.inl"
 
+		bool TryCompileConstRefI32Loop(const FBytecodeModule& Module, const FBytecodeFunction& Function,
+		    JitNative::FArena& Arena, FJitFunctionEntry& Out)
+		{
+			constexpr auto ConstRef = BytecodeParamFlagRef | BytecodeParamFlagConstRef;
+			if (Function.ParamCount == 0 || Function.ParamCount > FJitFunctionEntry::MaxSnapshotParameters ||
+			    Function.ParamFlags.size() != Function.ParamCount || Function.bIsMethod ||
+			    Function.bReturnsVoid || Function.bReturnsRef || Function.bUsesLocalStaticStorage ||
+			    !Function.Captures.empty() || !Function.ExceptionRegions.empty() ||
+			    Function.Code.size() > 2048 ||
+			    std::none_of(Function.ParamFlags.begin(), Function.ParamFlags.end(), [](auto Flag) { return Flag == ConstRef; }) ||
+			    std::any_of(Function.ParamFlags.begin(), Function.ParamFlags.end(), [](auto Flag) { return Flag != 0 && Flag != ConstRef; }))
+			{
+				return false;
+			}
+			bool HasLoop = false;
+			const auto& Code = Function.Code;
+			for (std::size_t Offset = 0; Offset < Code.size();)
+			{
+				const auto Op = static_cast<EOpcode>(Code[Offset]);
+				const auto Size = Bytecode::InstructionSize(Op);
+				if (!Size || Size > Code.size() - Offset) return false;
+				switch (Op)
+				{
+				case EOpcode::StoreLocal:
+				case EOpcode::IncLocal:
+				case EOpcode::AddLocalImm:
+				case EOpcode::AddLocalLocal:
+					{
+						const auto Slot = Bytecode::ReadU16LE(Code.data() + Offset + 1);
+						if (Slot < Function.ParamCount && Function.ParamFlags[Slot] != 0) return false;
+						break;
+					}
+				case EOpcode::Jmp:
+					{
+						HasLoop |= Bytecode::ReadI32LE(Code.data() + Offset + 1) < 0;
+						break;
+					}
+				case EOpcode::JmpIfFalse:
+				case EOpcode::JmpIfLocalGeImm:
+				case EOpcode::ConstI32:
+				case EOpcode::ConstBool:
+				case EOpcode::LoadLocal:
+				case EOpcode::Add:
+				case EOpcode::Sub:
+				case EOpcode::Mul:
+				case EOpcode::Div:
+				case EOpcode::Mod:
+				case EOpcode::Eq:
+				case EOpcode::Ne:
+				case EOpcode::Lt:
+				case EOpcode::Le:
+				case EOpcode::Gt:
+				case EOpcode::Ge:
+				case EOpcode::Not:
+				case EOpcode::Neg:
+				case EOpcode::Dup:
+				case EOpcode::Pop:
+				case EOpcode::Return:
+					{
+						break;
+					}
+				default:
+					{
+						return false;
+					}
+				}
+				Offset += Size;
+			}
+			if (!HasLoop) return false;
+			auto Lowered = Function;
+			constexpr std::string_view Prefix = "const ref ";
+			for (auto Index = Lowered.ClosureTypeName.find(Prefix); Index != std::string::npos;
+			    Index = Lowered.ClosureTypeName.find(Prefix, Index))
+			{
+				Lowered.ClosureTypeName.erase(Index, Prefix.size());
+			}
+			Lowered.ParamFlags.clear();
+			JitIr::FSignature Signature;
+			if (!JitIr::ParseSignature(Lowered.ClosureTypeName, Signature) || !Signature.bValid ||
+			    Signature.ReturnType != JitIr::EValueType::I32 || Signature.Parameters.size() != Function.ParamCount ||
+			    std::any_of(Signature.Parameters.begin(), Signature.Parameters.end(),
+			        [](auto Type) { return Type != JitIr::EValueType::I32; }))
+			{
+				return false;
+			}
+			JitLowering::FPlan Plan;
+			if (!JitLowering::BuildScalarPlan(Module, Lowered, Plan) ||
+			    !JitNative::TryBindLinearI32Cfg(Arena, Module, Lowered, Out, &Plan))
+			{
+				return false;
+			}
+			Out.bSnapshotsConstRefI32 = true;
+			return true;
+		}
 	}
 
 	bool HasDirectI32FieldSummary(const FBytecodeModule& Module,
@@ -79,6 +174,10 @@ namespace VeroScript::AsmJit::JitLinear
 		JitNative::FArena& Arena,
 		FJitFunctionEntry& OutEntry)
 	{
+		if (BytecodeFunctionHasRefParams(Function) && TryCompileConstRefI32Loop(Module, Function, Arena, OutEntry))
+		{
+			return true;
+		}
 		bool bHasThrowOpcode = false;
 		bool bHasEndFinallyOpcode = false;
 		bool bHasExceptionRelevantCallOpcode = false;
@@ -206,12 +305,13 @@ namespace VeroScript::AsmJit::JitLinear
 		std::uint16_t LinearBoxedStackCapacityHint = 0;
 		std::vector<std::size_t> LinearTextAddOffsets;
 		std::vector<std::size_t> LinearUnsupportedTextFormatOffsets;
+		bool bOnlyScalarComparisons = false;
 		// Rewrites can erase operand reads (for example an identity Call becomes
 		// Nop). Verify the original caller before any rewrite can hide underflow.
 		const bool bSourceCfgValid = ValidateCfg(
 			Module, *OptimizationSource, Params, ReturnTag, bVoidReturn,
 			&LinearStackCapacityHint, &LinearBoxedStackCapacityHint, &LinearTextAddOffsets,
-			nullptr, &LinearUnsupportedTextFormatOffsets);
+			nullptr, &LinearUnsupportedTextFormatOffsets, &bOnlyScalarComparisons);
 		FBytecodeFunction ClosureInlinedFunction;
 		std::uint16_t ClosureInlineSites = 0;
 		std::vector<std::size_t> ClosureTextAddOffsets;
@@ -367,9 +467,9 @@ namespace VeroScript::AsmJit::JitLinear
 						Arena, Module, *NativeFunction, OutEntry, NativePlanPtr))
 				{
 					OutEntry.InlinedCallSites = InlineSites;
-					// Core can execute this bounded receiver expression transactionally
+					// Core can execute this bounded scalar method transactionally
 					// without installing a second frame or crossing the native bridge.
-					OutEntry.bPreferVmForNestedExecution = PreferBoundedReceiverExpression(Function, Params, ReturnTag);
+					OutEntry.bPreferVmForNestedExecution = PreferBoundedScalarMethod(Function, Params, ReturnTag);
 					if (NativeFunction != &Function)
 					{
 						OutEntry.RuntimeDebugLines = NativeFunction->DebugLines;
@@ -433,7 +533,7 @@ namespace VeroScript::AsmJit::JitLinear
 			OutEntry.bRequiresScalarNativeGuard = bScalarNativeLinearCandidate;
 			OutEntry.ScalarNativeCallGuards = std::move(ScalarNativeCallGuards);
 			const bool bNonEscapingScalarMap =
-				IsNonEscapingScalarMapCandidate(Module, Function);
+				IsNonEscapingScalarMapCandidate(Module, Function, bOnlyScalarComparisons);
 			const bool bNonEscapingScalarSet =
 				IsNonEscapingScalarSetCandidate(Module, Function);
 			const bool bNonEscapingScalarArray =
@@ -445,6 +545,7 @@ namespace VeroScript::AsmJit::JitLinear
 				bNonEscapingScalarArray,
 				bNonEscapingScalarMap,
 				bNonEscapingScalarSet,
+				!bPreferLinearU32AffineRecurrence,
 				&LinearTextAddOffsets,
 				&LinearUnsupportedTextFormatOffsets);
 			OutEntry.TypedLoopPlans = MutableTypedLoopPlans;
@@ -515,9 +616,8 @@ namespace VeroScript::AsmJit::JitLinear
 				&& (!OutEntry.TypedLoopPlans || !OutEntry.TypedLoopPlans->bHasProfitablePlan)
 				&& !bPreferLinearU32AffineRecurrence
 				&& !bScalarNativeLinearCandidate
-				&& (bSignatureHasBoxedValues
-					? LinearFunction->ExceptionRegions.empty() && Loops.bAllLoopsUseLocalScalarOpcodes
-					: !JitLowering::RequiresVmOwnership(*LinearFunction));
+				&& ((LinearFunction->ExceptionRegions.empty() && Loops.bAllLoopsUseLocalScalarOpcodes)
+					|| (!bSignatureHasBoxedValues && !JitLowering::RequiresVmOwnership(*LinearFunction)));
 			// Preserve direct container/descriptor kernels. Boxed wrapper methods
 			// without a loop retain independent callee dispatch through ordinary VM.
 			OutEntry.bPreferVmForExecution =

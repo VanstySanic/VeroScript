@@ -8,6 +8,8 @@ Use the module CMake entry and the tests registered by its CMakeLists.txt when e
 
 Preserve the original licenses and pinned-source inventories of every redistributed dependency. Third-party legal texts retain their original language.
 
+For source builds that enable Core bindings, follow [Core SDK selection](../../../../VeroScript/Resources/Docs/Developer/en-US/build-and-assets.md#source-core-sdk-selection).
+
 ## Module guides
 
 | Module | Usage | Maintenance |

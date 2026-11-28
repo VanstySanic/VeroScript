@@ -9,7 +9,7 @@
 
 ## 設定
 
-專案語意設定為經過驗證的 JSON 物件。支援 `importPaths`、`implicitImportPaths`、`stdlibPath` 或 `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes`。繫結目錄描述符號，實際回呼由宿主註冊。共享設定存於 `.idea/veroscript.xml`，Runtime 路徑為個人設定。工具語言為 BCP 47，留空跟隨 IDE；介面提供六語言。
+專案語意設定為經過驗證的 JSON 物件。支援 `importPaths`、`implicitImportPaths`、`stdlibPath` 或 `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes`。繫結目錄描述符號，實際回呼由宿主註冊。共享設定存於 `.idea/veroscript.xml`，Runtime 路徑為個人設定。工具語言為 BCP 47，留空跟隨 IDE；介面隨外掛提供本地化資源。
 
 ## 編輯
 
@@ -31,6 +31,8 @@ VeroScript 設定中的「在空程式碼區塊內按 Enter 時，將左大括�
 
 上下文操作僅接受已儲存的本機檔案，獨立選擇 Run/Check，並清除範本中的附加專用欄位。
 Check 同時清除繼承的腳本參數、輸入及 JIT 路徑，保留適用的工作目錄、環境和編譯設定。
+
+在 Linux 或 macOS 上停用父行程環境繼承時，如果 Runtime 需要套件快取目錄，請在設定的環境變數中指定絕對路徑 `XDG_CACHE_HOME` 或 `HOME`。
 
 ## 本機偵錯與 JIT
 
@@ -72,6 +74,12 @@ attach/domain 可填預期執行域 ID，不需本機 Runtime 或目前檔案。
 ## 編譯擴充與產生的原始碼
 
 目前工具支援公共巨集（`#define_export`、`export import`）及原始碼編譯擴充（`import compiler "extension.vs";`）。請使用配套的 CLI/LSP/DAP 工具並保持匯入路徑一致。產生的方法與虛擬模組提供 DAP `sourceReference` 時，會以唯讀偵錯快照開啟。快照不是專案原始碼，不能 Run、Check、設定中斷點或同步至 LSP。讀取原始碼失敗會顯示錯誤，但不會結束暫停的偵錯工作階段。原生宿主的處理器登錄表與模組環境仍由宿主設定，外掛不將其作為額外的語意 JSON 欄位公開。
+
+## 宿主預備目標偵錯
+
+選擇 `preparedLaunch` 或 `preparedProgramAttach`，使用 **Debug**。填寫宿主 DAP 位址、連接埠，以及宿主提供的準確 `ownerId`、`programId`。這些 ID 為不透明字串，包含首尾空格時也原樣保留。不需要本機 Runtime 或原始檔。附加模式保持 `program`，執行域 ID 留空，執行覆寫保持預設：程式、引數、工作目錄、輸入及 JIT 路徑留空；環境及語意為 `{}`；入口暫停 `inherit`、深度 0、後端 mixed，並啟用繼承父行程環境。原始碼、入口、匯入、環境及執行設定由宿主決定。
+
+端點必須明確傳回對應布林能力 `veroscriptSupportsPreparedLaunch: true` 或 `veroscriptSupportsPreparedProgramAttach: true`；其他能力不能代替。缺少支援或目標身分不符時明確失敗，不退回一般程式載入。取消及中斷連線保留宿主與預備程式（`terminateDebuggee=false`）；連線遺失結束 IDE 工作階段，不自動重連。偵錯操作能力及原始碼處理遵循執行域附加規則。協程活動通知不切換所選堆疊框架，也不取代標準 stopped/continued 事件。
 
 <!-- docs-navigation -->
 

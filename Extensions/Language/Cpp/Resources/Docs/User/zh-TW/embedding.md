@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -309,6 +309,16 @@ Engine 和 Session 傳遞 `FEngineConfig::CompileProcessing`；Session 另提供
 
 升級 Core/C++ SDK 時，使用新建置目錄或完整重新編譯所有原生目的檔。在 Windows 的本地化 MSVC 與 Ninja 環境中，先在開發人員命令提示字元執行 `chcp 65001`，再進行 CMake 設定和建置，確保偵測到的包含前綴與編譯器輸出編碼一致，否則 Ninja 可能漏掉標頭檔變化。
 
+### 檢查宣告
+
+<a id="declaration-inspection"></a>
+
+用 `VeroScriptCompile::InspectFile(path, options)` 取得宣告和診斷。記憶體中的原始碼使用 `InspectSource(source, fileLabel, options, mode)`，`InspectFile` 也提供接受模式參數的多載。傳入與宿主相同的編譯選項及模組環境。兩種模式都會處理匯入、前置處理及編譯擴充。
+
+預設模式是 `Declarations`。確認 `bSuccess` 後，以 `GetDeclarations()` 讀取宣告。若要檢查一般函式本體並從同一次準備取得 `CompiledModule`，請選擇 `EDeclarationInspectionMode::FullCompile`。
+
+要重用成功的檢查結果，可開啟 `FCompileOptions::bTrackInputSnapshot`，並保持編譯選項與適用的建置計畫一致。重用前確認選用的 `InputSnapshot` 存在，且 `InputSnapshot->AreInputsCurrent()` 傳回真值。
+
 ## 指令碼編譯擴充
 
 `FEngineConfig::ScriptCompileExtensions` 設定編譯指令碼；Session 提供 `SetScriptCompileExtensions`/`GetScriptCompileExtensions`。載入前設定 `Roots`、選用的 `RegistrationEntry`、`Configuration`、原始碼覆蓋及標準函式庫路徑。原始碼中的 `import compiler "builder.vs";` 預設可用；`bAllowSourceImports=false` 停用該入口。SDK 應部署相符的 `compiler.vs`。
@@ -332,6 +342,23 @@ Session 已載入程式時不能替換環境。結束執行，呼叫 `Clear`，�
 目前環境編譯路徑直接使用 Core 準備流程，不使用 Session／Engine 的持久位元組碼快取。純腳本 AOT 支援此快照；需要執行期原生套件契約的程式在提供目標執行期適配器前會被明確拒絕。
 
 `GetModuleEnvironment` 可保留目前快照；偵錯視圖借用的 `ModuleEnvironment` 提供映射的記憶體原始碼和提供者契約。明確的原始碼覆蓋優先。這些表示編譯輸入，不是已載入主原始碼的凍結副本；宿主仍應公開實際 `LoadSource` 修訂。
+
+## 使用共用 C++ 宿主程式庫
+
+<a id="shared-cpp-host"></a>
+
+Windows、Linux 和 macOS 建置可選用 `VeroScriptCppHost` 共用程式庫。啟用 `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON` 建置的桌面 C++ 發行套件，會將程式庫與相符的執行契約一併放在 `Runtime` 元件。若要確認手邊的套件是否提供共用宿主，請在該元件下查找 `lib/cmake/VeroScriptCppHost/VeroScriptCppHostConfig.cmake`。Android 和 iOS 的 C++ SDK 採用靜態配置。
+
+從原始碼建置時，請在包含位元組碼 VM 目標的組態啟用相同選項，接著將 `VeroScriptExecutionContract` 和 `VeroScriptCppHost` 安裝至同一前綴。宿主專案的 `CMAKE_PREFIX_PATH` 應指向解壓縮或安裝後的 `Runtime` 目錄，或原始碼建置的安裝前綴。以現有的目標名稱取代示例中的 `my_host`。在 Windows 上，讓宿主啟動時可以存取該前綴的 `bin` 目錄，以載入 DLL 與執行階段相依項目。
+
+```cmake
+find_package(VeroScriptCppHost CONFIG REQUIRED)
+target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCppHost)
+```
+
+包含 `VeroScriptCppHost.h` 並將 `IEngineHost` 傳給 `CreateCppHostSession(host)`。請檢查是否傳回空指標，例如 SDK ABI 識別碼不符時。在建立工作階段的執行緒上，先呼叫 `Configure`，再載入原始碼。將 VM 選擇留空時，程式庫會提供已連結的位元組碼 VM 作為備援。透過 `ICppHostSession` 呼叫 `LoadSource`、`Run` 和 `CallFunction`。
+
+獨立的原生擴充可連結僅提供標頭的 `VeroScript::VeroScriptExecutionContract` 目標。將擴充路徑和註冊選項填入 `FCppHostExtension` 後傳給 `CreateEnvironment`，並在宿主組態使用傳回的環境。宿主、程式庫與擴充必須使用相符的 SDK 建置、C++ 語言模式及執行階段。使用時保持 `IEngineHost` 與共用程式庫存活。在建立執行緒呼叫 `Release()`，並在卸載程式庫前釋放傳回的值、環境與服務。
 
 ## 精確數值 API
 
@@ -369,9 +396,45 @@ Session 的 SetNumericLimits/GetNumericLimits 設定 FNumericLimits。VeroScript
 
 `RetainMigratableValue(value, root, error)` 明確把宿主持有的值圖加入全域狀態使用的同一遷移圖，重用物件、容器、別名、循環和閉包的相容規則。替換初始化待結算時，`root.Read()` 傳回空；成功提交或完成回滾後恢復讀取。暫存期間不得存取複製出的原始控制代碼，它們不會自動重定位。一般根仍阻止替換，世代根仍按原規則失效；Load/Clear 仍要求釋放可遷移根。 原始碼重新載入需要先設定 `SetHotReloadEnabled(true)`；交易式套件／應用程式重新載入也使用此遷移服務。
 
-在擁有者執行緒讀取 `GetReloadStatus()`。`OperationId` 獨立於 `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration` 和 `CommittedGeneration`，因為回滾後可能再次使用同一候選世代。`Rejected` 表示目前程式未被替換；`Pending` 表示已暫存；`RolledBack` 表示已完成恢復；`Applied` 表示初始化已提交；`AppliedWithErrors` 表示隨後業務執行或退役值清理失敗。`ResetRequired` 與 `RequiresReset()` 一致，禁止繼續執行；回滾或清理無法完成時，應重新建立 Session。快照描述最近一次被接收的重載請求。腳本回滾不撤銷宿主原生副作用。
+需要由宿主明確結算應用程式重新載入時，在閒置的擁有者執行緒呼叫 `PrepareReloadApplication`。它跳過 `main` 並初始化候選程式，準備完成後狀態為 `Prepared`。呼叫 `CommitReload` 發布候選程式，或呼叫 `RollbackReload` 還原先前的程式。結算前暫停一般執行、讀取保留值和修改組態。
+
+接收 `FReloadMigration` 的多載可為型別、全域變數及函式提供從舊正規名稱到新名稱的一對一對應。有模組限定名稱或多載簽章時須一併提供。`HostKeys` 在同一交易中為保留的宿主鍵重建索引。使用註冊型別和鍵通訊協定相同的獨立控制代碼，並在驗證期間保持雜湊穩定。
+
+在擁有者執行緒讀取 `GetReloadStatus()`。`OperationId` 獨立於 `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration` 和 `CommittedGeneration`。回復會還原先前的作用中世代，後續候選會取得新的世代編號。`Rejected` 表示目前程式未被替換；`Pending` 表示已暫存；`RolledBack` 表示已完成恢復；`Applied` 表示初始化已提交；`AppliedWithErrors` 表示隨後業務執行或退役值清理失敗。`ResetRequired` 與 `RequiresReset()` 一致，禁止繼續執行；回滾或清理無法完成時，應重新建立 Session。快照描述最近一次被接收的重載請求。腳本回滾不撤銷宿主原生副作用。
 
 Core、C++ 嵌入層和 Application 原始碼透過 `PathUtil::FromUtf8` / `ToUtf8` 支援 C++17/C++20 的 UTF-8 路徑，不需要關閉 `char8_t`。即使產品版本號相同，原生後端和模組仍須針對相符的 Core 實作重新建置。
+
+### 驗證已準備的重載
+
+<a id="prepared-reload-validation"></a>
+
+這個流程需要 `VeroScriptSession.h` 宣告 `ValidatePreparedReload`。`PrepareReloadApplication` 成功後，可以在工作階段所屬執行緒閒置時，將驗證回呼傳給 `ValidatePreparedReload`。用 `FPreparedReloadView::GetModule()` 和 `GetGeneration()` 查看候選模組與世代。使用 `VisitGlobal` 讀取全域值，名稱有歧義時請提供限定名稱。`VisitClassDefaults` 會在暫時的分離原型中求值欄位初始設定式與預設值區塊，包括基底類別。求值遵循準備中重載的執行限制。
+
+檢視和模組參考僅在驗證回呼內有效。值與原型的參考僅在各自的存取回呼內有效。需要保留的簡單資料應在傳回前複製。借用的指令碼值僅供讀取，請留在工作階段內。存取一個值時可以讀取其他全域值。等目前的存取回呼傳回後，再呼叫 `VisitClassDefaults`。
+
+驗證成功後，候選維持在 `Prepared`。由宿主明確呼叫 `CommitReload` 或 `RollbackReload`。驗證回呼傳回假值、擲回例外或候選原型求值失敗，會拒絕並回復候選。請查看診斷及 `GetReloadStatus()`。回復會還原作用中世代，仍保有的舊世代值根可以再次讀取。提交會使舊世代值根失效，並完成可移轉值根的移轉。`RequiresReset()` 為真時，請重新建立工作階段。
+
+## 宿主驅動的協程
+
+<a id="host-driven-coroutines"></a>
+
+啟用協程前，選擇宣告 `VmCoroutineCapability` 的 VM 後端。 載入程式前，在 Session 擁有者執行緒呼叫 `SetCoroutinesEnabled(true)`。`StartCoroutine(name, arguments, handle)` 執行自由函式，引數須為不借用執行儲存空間的值。在同一執行緒使用 `ResumeCoroutine(handle)` 恢復、`GetCoroutineState(handle)` 查詢，並用 `CancelCoroutine(handle)` 或 `CancelCoroutines()` 取消。載入或重新載入程式前，先結束仍在作用中的協程。
+
+同時讀取 `FCoroutineResult.State` 和 `Execution`。`Yielded` 表示暫停在 `yield`。無值 `yield` 的 `Value.Read()` 傳回 null 指標，`yield false` 則傳回值指標。`Waiting` 表示 `await` 尚未結束，工作未完成時恢復仍傳回 `Waiting`。`Completed`、`Cancelled` 和 `Failed` 是終態。
+
+啟動時擷取執行限額和取消權杖。指令次數跨恢復累計，暫停時間計入期限。中斷後依[有界清理](#bounded-interruption-cleanup)契約處理。如果 `RequiresReset()` 為 true，依該節步驟重設後再使用 Session。
+
+## 宿主類別繼承與物件原型
+
+`FHostBindingRegistry::SetTypeBase(derived, base, errorId)` 設定同一提供者登錄的兩個宿主類別之間的繼承關係，並拒絕循環繼承。若要允許指令碼類別繼承宿主類別，須在該宿主型別單獨啟用 `SetTypeInheritable`。編譯使用這些型別的指令碼前，請完成登錄設定。
+
+`CreateObjectPrototype` 跳過宿主子類別工廠，初始化分離的欄位儲存空間。需要類別預設值區塊時，對原型呼叫 `ApplyClassDefaults`。執行 `CreateObjectStorage` 時，子類別工廠可透過回呼內容中的 `ConstructionReceiver->FillFromPrototype` 填入欄位。使用來自同一 Session 和程式世代、欄位版面配置前綴相容的原型。接收者檢視僅於回呼期間有效。
+
+## 觀察容器欄位與替換宿主鍵
+
+`ObserveContainerField(object, field, error)` 在欄位擁有者存活期間，將透過共用容器別名的修改報告為該欄位的修改。須在閒置 Session 的擁有者執行緒呼叫。同一個共用容器只能由一個欄位觀察。固定陣列維持值語意。
+
+`RemapHostKeyIdentity(current, replacement, error)` 為持久容器中已儲存的宿主鍵重建索引。Session 須已載入程式且處於閒置，沒有作用中的協程或待回復狀態。驗證期間維持兩個鍵的內容不變。指向舊物件的一般參照不受影響。 替換鍵須使用相同的註冊型別與鍵通訊協定。若發生鍵衝突，變更會在生效前遭拒絕。
 
 <!-- docs-navigation -->
 

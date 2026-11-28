@@ -24,7 +24,8 @@ sys.path.insert(0, str(TOOLS))
 
 from veroscript_mobile_native import (SLICES, BASE_LIBRARIES, BASE_INCLUDES, BASE_PACKAGES, BASE_SOURCES,
 	PRIMARY_HEADERS, ar_objects, verify_android_archive, selector, base_config, version_config, sdk_closure, parse_slice_paths,
-	verify_consumer_validation, find_library, core_link_identity, execution_contract_config, consumer_executable)
+	verify_consumer_validation, find_library, core_link_identity, execution_contract_config, consumer_executable,
+	embedding_resources)
 from veroscript_mobile_release import artifact_names, load_tool
 from veroscript_business_release import artifact_business, load_versions
 from veroscript_products import (ALL_BUSINESSES, MOBILE_NATIVE_BUSINESSES, MOBILE_EMBEDDING_BUSINESSES,
@@ -105,8 +106,8 @@ class MobileNativeStaticTests(unittest.TestCase):
 		for target in SLICES:
 			plan = release_plan(REPO, config, [target], list(target_businesses(target, optional=True)))
 			root = plan['directories']['Release']
-			self.assertIn(artifact_names('Cpp', target, '0.1.1')[0], root['Extensions']['Language']['Cpp'][target]['0.1.1']['sdks'])
-			self.assertIn(artifact_names('Json', target, '0.1.1')[0], root['Modules']['Network']['Json'][target]['0.1.1']['sdks'])
+			self.assertIn(artifact_names('Cpp', target, config['businesses']['Cpp'])[0], root['Extensions']['Language']['Cpp'][target][config['businesses']['Cpp']]['sdks'])
+			self.assertIn(artifact_names('Json', target, config['businesses']['Json'])[0], root['Modules']['Network']['Json'][target][config['businesses']['Json']]['sdks'])
 			self.assertNotIn('Installer', json.dumps(root))
 			self.assertEqual(set(plan['businessVersions']), set(target_businesses(target, optional=True)))
 
@@ -121,6 +122,21 @@ class MobileNativeStaticTests(unittest.TestCase):
 			self.assertTrue((source / PRIMARY_HEADERS.get(business, 'VeroScript' + business + '.h')).is_file(), business)
 		contract = {'VEROSCRIPT_JIT_PUBLIC_ABI': 'a' * 64, 'VEROSCRIPT_CORE_IMPLEMENTATION_ID': 'b' * 64}
 		self.assertNotEqual(core_link_identity(contract), core_link_identity({**contract, 'VEROSCRIPT_JIT_PUBLIC_ABI': 'c' * 64}))
+
+	def test_embedding_resources_include_catalogs_from_their_owners(self):
+		owners = {'CoreSDK': ('CoreSDK',), 'Cpp': ('CoreSDK', 'Cpp'), 'Interop': ('CoreSDK', 'Cpp', 'Interop')}
+		for business, components in owners.items():
+			with self.subTest(business=business):
+				actual = embedding_resources(REPO, business)
+				expected = {}
+				for component in components:
+					root = REPO / BASE_SOURCES[component] / 'Resources/Localization'
+					for path in root.rglob('*.json'):
+						expected['localization/' + path.relative_to(root).as_posix()] = path.read_bytes()
+				self.assertTrue(expected)
+				self.assertEqual(expected, {name: data for name, data in actual.items() if name.startswith('localization/')})
+				self.assertIn('stdlib/core.vs', actual)
+		self.assertEqual({}, embedding_resources(REPO, 'Vm'))
 
 	def test_module_closures_include_transitive_services(self):
 		self.assertEqual(set(sdk_closure('RmlUi')), {'Platform', 'Graphics', 'Image', 'Font', 'Gui', 'RmlUi'})
@@ -172,16 +188,22 @@ class MobileNativeStaticTests(unittest.TestCase):
 
 	def test_source_build_profile_disables_cached_desktop_and_script_options(self):
 		producer = load_tool('Resources/Tools/Packaging/package-veroscript-mobile-native.py', REPO)
+		versions = {**load_versions(REPO)['businesses'], 'Vm': '0.1.4', 'Image': '0.2.7', 'RmlUi': '0.2.8'}
 		for target in SLICES:
 			for name in SLICES[target]:
-				args = producer.build_arguments(REPO, Path('not-written'), target, name, ['Cpp', 'RmlUi'], ndk=Path('not-inspected'))
+				args = producer.build_arguments(REPO, Path('not-written'), target, name, ['Cpp', 'RmlUi'],
+					ndk=Path('not-inspected'), versions=versions)
 				for option in ('VEROSCRIPT_BUILD_APPLICATION', 'VEROSCRIPT_BUILD_PACKAGE_MANAGER', 'VEROSCRIPT_BUILD_ASMJIT_BACKEND',
-					'VEROSCRIPT_GUI_SCRIPTING', 'VEROSCRIPT_VISUAL_SCRIPT_BINDINGS', 'VEROSCRIPT_SDL3_NATIVE_EXTENSION'):
+					'VEROSCRIPT_BUILD_CPP_HOST_LIBRARY', 'VEROSCRIPT_GUI_SCRIPTING', 'VEROSCRIPT_VISUAL_SCRIPT_BINDINGS',
+					'VEROSCRIPT_SDL3_NATIVE_EXTENSION'):
 					self.assertIn('-D' + option + '=OFF', args)
 				self.assertIn('-DVEROSCRIPT_BUILD_GUI=ON', args)
 				self.assertIn('-DVEROSCRIPT_INTEROP_STATIC=ON', args)
 				self.assertIn('-DSDL_SHARED=OFF', args)
 				self.assertIn('-DVEROSCRIPT_NETWORK_TLS=OFF', args)
+				self.assertIn('-DVS_VEROSCRIPT_VM_VERSION=0.1.4', args)
+				self.assertIn('-DVS_VEROSCRIPT_IMAGE_VERSION=0.2.7', args)
+				self.assertIn('-DVS_VEROSCRIPT_RMLUI_VERSION=0.2.8', args)
 				if target == 'android':
 					self.assertIn('-DCMAKE_ANDROID_NDK=not-inspected', args)
 		args = producer.build_arguments(REPO, Path('not-written'), 'ios', 'ios-arm64', ['Boost'], network_tls=True)
@@ -199,10 +221,40 @@ class MobileNativeStaticTests(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			entry.validate_input_options(SimpleNamespace(**values), ['Cpp'])
 
+	@unittest.skipUnless(shutil.which('cmake'), 'CMake unavailable for native version selection')
+	def test_mobile_source_lookup_checks_the_native_version_range(self):
+		with tempfile.TemporaryDirectory(prefix='vero-mobile-source-version-') as temporary:
+			root = Path(temporary)
+			(root / 'VeroScriptConfigVersion.cmake').write_text(version_config('0.1.3', source_range=True), encoding='utf-8')
+			check = root / 'check.cmake'
+			check.write_text('''cmake_minimum_required(VERSION 3.25)
+set(PACKAGE_FIND_VERSION "0.1.2")
+set(VeroScript_SOURCE_NATIVE_MINIMUM "0.1.2")
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptConfigVersion.cmake")
+if(PACKAGE_VERSION_UNSUITABLE)
+	set(result unsuitable)
+elseif(PACKAGE_VERSION_COMPATIBLE)
+	set(result compatible)
+endif()
+if(NOT result STREQUAL EXPECTED)
+	message(FATAL_ERROR "Expected ${EXPECTED}, got ${result}")
+endif()
+''', encoding='utf-8')
+			for options, expected in (
+					([], 'compatible'),
+					(['-DVeroScript_SOURCE_NATIVE_MAXIMUM=0.2.0'], 'compatible'),
+					(['-DVeroScript_SOURCE_NATIVE_MAXIMUM=0.1.3'], 'unsuitable'),
+					(['-DVeroScript_SOURCE_NATIVE_EXACT=ON'], 'unsuitable')):
+				with self.subTest(options=options):
+					result = subprocess.run(['cmake', *options, '-DEXPECTED=' + expected, '-P', str(check)],
+						capture_output=True, text=True)
+					self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 	@unittest.skipUnless(shutil.which('cmake'), 'CMake unavailable for configuration-only import checks')
 	def test_actual_cmake_discovery_selects_mobile_abi_without_a_compiler(self):
 		with tempfile.TemporaryDirectory(prefix='vero-mobile-import-', dir=REPO / '.tmp') as temporary:
 			root = Path(temporary)
+			core_version, vm_version = '0.1.1', '0.1.4'
 			for target in SLICES:
 				sdk = root / target
 				for name in SLICES[target]:
@@ -212,17 +264,25 @@ class MobileNativeStaticTests(unittest.TestCase):
 						package = BASE_PACKAGES[component]
 						directory = prefix / 'lib/cmake' / package
 						directory.mkdir(parents=True)
-						(directory / (package + 'Config.cmake')).write_text(base_config(component, '0.1.1', 'a' * 64), encoding='utf-8')
-						(directory / (package + 'ConfigVersion.cmake')).write_text(version_config('0.1.1'), encoding='utf-8')
+						(directory / (package + 'Config.cmake')).write_text(base_config(component, core_version, 'a' * 64,
+							vm_version=vm_version), encoding='utf-8')
+						(directory / (package + 'ConfigVersion.cmake')).write_text(version_config(
+							vm_version if component == 'Vm' else core_version), encoding='utf-8')
 					contract = prefix / 'lib/cmake/VeroScriptExecutionContract'
 					contract.mkdir()
 					(contract / 'VeroScriptExecutionContractConfig.cmake').write_text(execution_contract_config('a' * 64), encoding='utf-8')
 					(contract / 'VeroScriptExecutionContractConfigVersion.cmake').write_text(version_config('0.1.1'), encoding='utf-8')
+					other = prefix / 'lib/cmake/conflicting-vm'
+					other.mkdir()
+					(other / 'VeroScriptBytecodeVmConfig.cmake').write_text(base_config('Vm', core_version, 'a' * 64,
+						vm_version='0.1.5'), encoding='utf-8')
+					(other / 'VeroScriptBytecodeVmConfigVersion.cmake').write_text(version_config('0.1.5'), encoding='utf-8')
 				for package in (*BASE_PACKAGES.values(), 'VeroScriptExecutionContract'):
 					directory = sdk / 'lib/cmake' / package
 					directory.mkdir(parents=True)
 					(directory / (package + 'Config.cmake')).write_text(selector(package, target), encoding='utf-8')
-					(directory / (package + 'ConfigVersion.cmake')).write_text(version_config('0.1.1'), encoding='utf-8')
+					(directory / (package + 'ConfigVersion.cmake')).write_text(version_config(
+						vm_version if package == BASE_PACKAGES['Vm'] else core_version), encoding='utf-8')
 				for name, (arch, variant) in SLICES[target].items():
 					project = root / ('consumer-' + name)
 					project.mkdir()
@@ -256,8 +316,18 @@ find_package(VeroScriptCpp 0.1.1 EXACT REQUIRED COMPONENTS ${VERO_TEST_COMPONENT
 find_package(VeroScriptInterop 0.1.1 EXACT REQUIRED)
 get_target_property(location VeroScript::VeroScriptCpp IMPORTED_LOCATION)
 get_target_property(definitions VeroScript::VeroScriptInterop INTERFACE_COMPILE_DEFINITIONS)
-if(NOT definitions MATCHES "VS_INTEROP_STATIC=1" OR TARGET VeroScript::VeroScriptTooling)
+if(NOT definitions MATCHES "VS_INTEROP_STATIC=1" OR TARGET VeroScript::VeroScriptTooling OR
+   NOT VeroScriptBytecodeVm_VERSION VERSION_EQUAL 0.1.4)
   message(FATAL_ERROR "Wrong mobile import contract")
+endif()
+get_target_property(_vm_location VeroScript::VeroScriptBytecodeVm IMPORTED_LOCATION)
+get_filename_component(_vm_library_dir "${_vm_location}" DIRECTORY)
+set(VeroScriptBytecodeVm_DIR "${_vm_library_dir}/cmake/conflicting-vm")
+find_package(VeroScriptBytecodeVm 0.1.5 EXACT CONFIG QUIET)
+get_target_property(_vm_version VeroScript::VeroScriptBytecodeVm VEROSCRIPT_MOBILE_TARGET_VERSION)
+if(VeroScriptBytecodeVm_FOUND OR NOT VeroScriptBytecodeVm_NOT_FOUND_MESSAGE MATCHES "SDK version is already imported" OR
+   NOT _vm_version STREQUAL "0.1.4")
+  message(FATAL_ERROR "Found a conflicting mobile VM SDK")
 endif()
 file(WRITE "${CMAKE_BINARY_DIR}/selected.txt" "${location}")
 ''', encoding='utf-8')

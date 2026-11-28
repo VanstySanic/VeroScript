@@ -8,6 +8,8 @@ ABI 公開 fixed-width scalar、string、enum、host object、array、map、orde
 
 map/set 的鍵型別宣告在容器為空時也會驗證，包括 multimap/multiset。不支援的內建型別（`bool`、`float`、`double`、8 位元無符號和 16 位元整數、容器、函式及參考）傳回 `INVALID_ARGUMENT`，不取代原值。基礎鍵型別為 `char`、`int`、`unsigned int`、`int64`、`uint64`、`string`、`wstring` 及其拼寫別名。命名 enum/host 型別（包括具現化的 host 型別）由使用該值的工作階段解析。
 
+腳本類別鍵按物件身分比較，鍵型別可宣告為該物件的腳本基底類別。為介面鍵提供物件時傳回 `TYPE_MISMATCH` 並保留目標值。C 建立的空物件鍵容器首次用於能將鍵型別解析為腳本類別的工作階段時，會繫結到該工作階段。工作執行緒不能將這類容器匯出為 C 擁有值。
+
 channel capacity 在 first use 前 configure。send、receive、try、timed、count、capacity、closed、close 有獨立 status behavior。closing 會 wake blocked operation；API 有提供時 error text 以 owned UTF-8 buffer 回傳。
 
 ## 回呼內容

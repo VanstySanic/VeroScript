@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.21)
 project(ScriptCompileExtensions LANGUAGES CXX)
-find_package(VeroScript 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 CONFIG REQUIRED)
 find_package(VeroScriptBytecodeVm CONFIG REQUIRED)
 
 add_executable(ScriptCompileExtensions main.cpp)
@@ -16,6 +16,9 @@ get_filename_component(_sdk_root "${VeroScript_DIR}/../../.." ABSOLUTE)
 set(VEROSCRIPT_EXAMPLE_STDLIB_PATH "${_sdk_root}/assets/stdlib" CACHE PATH "Installed standard-library directory")
 include(CTest)
 if(BUILD_TESTING)
+	if(CMAKE_CROSSCOMPILING AND CMAKE_CROSSCOMPILING_EMULATOR)
+		target_compile_definitions(ScriptCompileExtensions PRIVATE VEROSCRIPT_EXAMPLE_COMPILE_TIMEOUT_MS=20000)
+	endif()
 	add_test(NAME script-compile-extension-example COMMAND ScriptCompileExtensions "${CMAKE_CURRENT_SOURCE_DIR}/main.vs" "${VEROSCRIPT_EXAMPLE_STDLIB_PATH}")
 	set_tests_properties(script-compile-extension-example PROPERTIES PASS_REGULAR_EXPRESSION "Save" TIMEOUT 30)
 	if(WIN32)

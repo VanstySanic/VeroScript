@@ -45,7 +45,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print` reçoit les lignes de sortie du script et `VeroScriptSessionOptions.Diagnostic` les lignes de diagnostic. Ces callbacks sont facultatifs et restent référencés jusqu’à la libération de la session.
+`VeroScriptSessionOptions.Print` reçoit les lignes de sortie du script et `VeroScriptSessionOptions.Diagnostic` les lignes de diagnostic. Les deux callbacks sont facultatifs. Voir [leur durée de vie à la fermeture](session.md#session-disposal).
 
 Voir [Sessions et runtime](session.md), [Valeurs et propriété](values.md), [Liaisons hôte](host-bindings.md) et [Paquets, réflexion et localisation](packages.md). Cette section décrit la frontière C# ; la référence du langage décrit la syntaxe VeroScript.
 

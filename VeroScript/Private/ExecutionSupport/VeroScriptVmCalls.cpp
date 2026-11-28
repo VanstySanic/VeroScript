@@ -3,6 +3,7 @@
 
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptVm.h"
+#include "VeroScriptContainerOrigin.h"
 
 #include "VeroScriptBuiltins.h"
 #include "VeroScriptConcurrent.h"
@@ -12,11 +13,13 @@
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptJit.h"
 #include "VeroScriptMethodKey.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleMeta.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptVmInternal.h"
 #include "VeroScriptVmArguments.h"
 #include "VeroScriptVmNativeLeaves.h"
+#include "VeroScriptVmValueRelease.h"
 
 #include <algorithm>
 #include <array>
@@ -42,6 +45,16 @@ namespace VeroScript
 {
 	namespace
 	{
+		bool MatchesNativeCallable(const FValue& Value, const std::string_view ExpectedType,
+		    const std::shared_ptr<const void>& ProgramOwner, const std::uint64_t ProgramGeneration)
+		{
+			const auto* const Function = std::get_if<FFunctionHandle>(&Value);
+			return Function && *Function &&
+			    (*Function)->ProgramOwner == ProgramOwner &&
+			    (*Function)->ProgramGeneration == ProgramGeneration &&
+			    VmDetail::RuntimeTypeNamesEqual((*Function)->TypeName, ExpectedType);
+		}
+
 		bool IsUnsignedIntTypeName(const std::string_view TypeName)
 		{
 			return TypeName == "unsigned int" || TypeName == "uint" || TypeName == "unsigned" || TypeName == "uint32";
@@ -53,6 +66,11 @@ namespace VeroScript
 		    const bool bScopedEnumKey)
 		{
 			Map.ReservedCapacityHint = Count;
+			if (Map.ObjectEntries)
+			{
+				Map.ObjectEntries->reserve(Count);
+				return;
+			}
 			if (Map.ScalarEntries.index() != 0)
 			{
 				std::visit(
@@ -106,6 +124,12 @@ namespace VeroScript
 		    const std::size_t Count,
 		    const bool bScopedEnumKey)
 		{
+			if (Map.ObjectEntries)
+			{
+				Map.ObjectEntries->reserve(Count);
+				Map.ObjectKeyOrder.reserve(Count);
+				return;
+			}
 			if (VmDetail::IsSigned32KeyStorageType(Map.KeyTypeName))
 			{
 				Map.IntKeyOrder.reserve(Count);
@@ -154,6 +178,11 @@ namespace VeroScript
 		    const bool bScopedEnumElement)
 		{
 			Set.ReservedCapacityHint = Count;
+			if (Set.ObjectElements)
+			{
+				Set.ObjectElements->reserve(Count);
+				return;
+			}
 			if (Set.ScalarElements.index() != 0)
 			{
 				std::visit(
@@ -219,7 +248,8 @@ namespace VeroScript
 	bool VeroScriptVm::CallNative(
 	    const std::uint16_t NativeIndex,
 	    const std::uint8_t ArgumentCount,
-	    const FSourceLocation& Location)
+	    const FSourceLocation& Location,
+	    IScriptConstructionReceiver* const ConstructionReceiver)
 	{
 		FMemoryPollScope MemoryPollScope(*this);
 		VmDetail::FArgumentBuffer StackArgs(ArgumentCount <= 8u ? ArgumentCount : 0u);
@@ -256,6 +286,12 @@ namespace VeroScript
 			}
 
 			const FNativeFunction& Native = (*ActiveNatives)[NativeIndex];
+			const auto AllowsNull = [&](std::size_t Index, const std::string& Expected)
+			{
+				const auto* Bindings = bUseEnvironmentBindings && ModuleEnvironment && ModuleEnvironment->GetDescription().Bindings
+				    ? ModuleEnvironment->GetDescription().Bindings.get() : MemoryBindings;
+				return NativeHostParameterAllowsNull(Bindings, Native, Index, Expected);
+			};
 			if (!Native.Callback)
 			{
 				ReportError("null native callback: " + Native.Name, Location);
@@ -264,7 +300,14 @@ namespace VeroScript
 			// Core-owned value leaves cannot call script or mutate registrations. Their
 			// exact input representations were checked by the owning implementation;
 			// retain the ordinary memory/work scopes, root cleanup and error protocol.
-			if (Memory::IsValueLeaf(Native, Arguments, ArgumentCount) || Numerics::IsValueLeaf(Native, Arguments, ArgumentCount))
+			const bool bValueLeaf = Memory::IsValueLeaf(Native, Arguments, ArgumentCount) ||
+			    Numerics::IsValueLeaf(Native, Arguments, ArgumentCount);
+			if (bIsolatedReload && !bValueLeaf)
+			{
+				ReportError("native callback is unavailable during reload preparation: " + Native.Name, Location);
+				return false;
+			}
+			if (bValueLeaf)
 			{
 				// Private payload identity does not replace a host registration stamp.
 				for (std::size_t Index = 0; Index < ArgumentCount; ++Index)
@@ -408,6 +451,14 @@ namespace VeroScript
 			std::vector<bool> MutableRefArguments;
 			std::vector<bool> MutableRefHasAddressableTarget;
 			std::vector<FValue*> MutableCallbackArgs;
+			struct FProjectedReference
+			{
+				std::size_t Argument;
+				std::size_t SourceRoot;
+				FHostObjectHandle OriginalBase;
+				FHostObjectHandle NewBase;
+			};
+			std::vector<FProjectedReference> ProjectedReferences;
 			std::vector<FValue> OriginalReferences;
 			for (std::size_t I = 0; I < VisibleArgumentCount; ++I)
 			{
@@ -457,6 +508,16 @@ namespace VeroScript
 					ReportError("invalid ref argument for native: " + Native.Name, Location);
 					return false;
 				}
+				if (bMutableRef && MutableRefHasAddressableTarget[ArgumentIndex] &&
+				    Native.ParamTypes[ArgumentIndex] == ENativeType::HostObject)
+				{
+					const auto* Object = std::get_if<FObjectHandle>(&Arguments[ArgumentIndex]);
+					if (Object && *Object && (*Object)->Kind == EScriptObjectKind::Struct && (*Object)->GetHostBase())
+					{
+						ProjectedReferences.push_back({ArgumentIndex, OldArguments.size(), (*Object)->GetHostBase(), {}});
+						OldArguments.push_back(Arguments[ArgumentIndex]);
+					}
+				}
 
 				const bool bDeepCopyContainers = !NativeParamFlagIsMutableRef(ParamFlag);
 				if (!bDeepCopyContainers)
@@ -502,7 +563,10 @@ namespace VeroScript
 				{
 					const auto* Host = std::get_if<FHostObjectHandle>(&Arguments[ArgumentIndex]);
 					const auto Expected = ResolveNativeParamTypeName(Native, ArgumentIndex);
-					if (!Host || (*Host && !HostObjectMatchesType(*Host, Expected)))
+					if (!Host || (*Host
+					        ? !HostObjectMatchesType(*Host, Expected)
+					        : !AllowsNull(ArgumentIndex, Expected) ||
+					            (bMutableRef && !MutableRefHasAddressableTarget[ArgumentIndex])))
 					{
 						ReportError("host object type mismatch or native registration mismatch: " + Native.Name,
 						    Location);
@@ -527,12 +591,11 @@ namespace VeroScript
 				{
 					const std::string ExpectedFunctionType =
 					    ResolveNativeParamTypeName(Native, ArgumentIndex);
-					const auto* const Function =
-					    std::get_if<FFunctionHandle>(&Arguments[ArgumentIndex]);
-					if (!Function || !*Function || (*Function)->ProgramGeneration != ProgramGeneration || !VmDetail::RuntimeTypeNamesEqual((*Function)->TypeName, ExpectedFunctionType))
+					if (!MatchesNativeCallable(Arguments[ArgumentIndex], ExpectedFunctionType,
+					        ProgramOwner, ProgramGeneration))
 					{
 						ReportError(
-						    "native function signature mismatch: " + Native.Name,
+						    "native function signature or program identity mismatch: " + Native.Name,
 						    Location);
 						return false;
 					}
@@ -619,28 +682,10 @@ namespace VeroScript
 			Context.NumericServices = this;
 			Context.DiagnosticOutput = &NativeDiagnostic;
 			Context.DeferredValues = &DeferredValues;
-			if (!Native.HostTypeName.empty() && VisibleArgumentCount > 0 && !Native.ParamTypes.empty() && Native.ParamTypes[0] == ENativeType::HostObject)
+			Context.ConstructionReceiver = ConstructionReceiver;
+			if (NativeHasImplicitHostReceiver(Native))
 			{
-				if (!Native.bHostStaticMethod)
-				{
-					Context.HostThis = HostObjectPayload(Arguments[0]);
-				}
-				const std::string ExpectedThisType = ResolveNativeParamTypeName(Native, 0);
-				if (!ExpectedThisType.empty() && ExpectedThisType != "object")
-				{
-					const auto* const Handle = std::get_if<FHostObjectHandle>(&Arguments[0]);
-					if (!Handle
-					    // A real instance receiver cannot be null, while a static host method
-					    // may intentionally take a nullable HostObject as its first explicit
-					    // parameter.
-					    || (!*Handle && !Native.bHostStaticMethod) || (*Handle && !HostObjectMatchesType(*Handle, ExpectedThisType)))
-					{
-						ReportError(
-						    "host object type mismatch for native: " + NativeName,
-						    Location);
-						return false;
-					}
-				}
+				Context.HostThis = HostObjectPayload(Arguments[0]);
 			}
 
 			FNativeReferenceScope ReferenceScope(*this,
@@ -680,6 +725,12 @@ namespace VeroScript
 			// Nested invocation may still borrow native-owned temporary storage. The
 			// outer callback's return is the first safe point after those copies die.
 			const bool RootsCleaned = ValueScope.Previous || DrainNativeValueRoots(RootFailure);
+			// A reentrant script call can end execution even when the native
+			// callback reports success. Do not commit its staged outputs.
+			if (bHasError || bHasPendingScriptException || bExitRequested)
+			{
+				return false;
+			}
 			if (!bCallbackOk)
 			{
 				return NativeFailure(std::move(NativeDiagnostic), std::move(OutError), NativeName, Location);
@@ -757,12 +808,11 @@ namespace VeroScript
 				}
 				else if (NativeParamTypes[ArgumentIndex] == ENativeType::Function)
 				{
-					const auto* const Function =
-					    std::get_if<FFunctionHandle>(&Arguments[ArgumentIndex]);
-					if (!Function || !*Function || (*Function)->ProgramGeneration != ProgramGeneration || !VmDetail::RuntimeTypeNamesEqual((*Function)->TypeName, ExpectedType))
+					if (!MatchesNativeCallable(Arguments[ArgumentIndex], ExpectedType,
+					        ProgramOwner, ProgramGeneration))
 					{
 						ReportError(
-						    "native function mutable-ref signature mismatch: " + NativeName,
+						    "native function mutable-ref signature or program identity mismatch: " + NativeName,
 						    Location);
 						return false;
 					}
@@ -771,7 +821,8 @@ namespace VeroScript
 				{
 					const auto* const Host =
 					    std::get_if<FHostObjectHandle>(&Arguments[ArgumentIndex]);
-					if (!Host || (*Host && !HostObjectMatchesType(*Host, ExpectedType)))
+					if (!Host || (*Host ? !HostObjectMatchesType(*Host, ExpectedType)
+					                    : !AllowsNull(ArgumentIndex, ExpectedType)))
 					{
 						ReportError(
 						    "native host object mutable-ref type mismatch: " + NativeName,
@@ -780,6 +831,31 @@ namespace VeroScript
 					}
 				}
 			}
+			for (auto& View : ProjectedReferences)
+			{
+				const auto* Value = std::get_if<FHostObjectHandle>(&Arguments[View.Argument]);
+				if (!Value || !*Value || (*Value)->TypeName != View.OriginalBase->TypeName ||
+				    (*Value)->TypeId != View.OriginalBase->TypeId ||
+				    !HostObjectMatchesType(*Value, View.OriginalBase->TypeName))
+				{
+					ReportError("native mutable base view changed the base type: " + NativeName, Location);
+					return false;
+				}
+				const auto& Base = *Value;
+				if (Base == View.OriginalBase)
+				{
+					continue;
+				}
+				StampHostValueCallbacks(Base);
+				FValue Cloned;
+				if (!Base->CloneCallback || !Runtime::TryCloneValue(FValue{Base}, Cloned))
+				{
+					ReportError("cannot copy native base replacement: " + NativeName, Location);
+					return false;
+				}
+				View.NewBase = std::get<FHostObjectHandle>(std::move(Cloned));
+			}
+			std::size_t ProjectionIndex = 0;
 			for (std::size_t ArgumentIndex = 0;
 			    ArgumentIndex < VisibleArgumentCount;
 			    ++ArgumentIndex)
@@ -797,13 +873,52 @@ namespace VeroScript
 					    Location);
 					return false;
 				}
-				if (!AssignValue(
-				        *Target, Arguments[ArgumentIndex], Location))
+				const auto* Origin = SharedContainerOrigin(Arguments[ArgumentIndex]);
+				const bool bObservedInPlace = Origin && Origin->bObservedIdentity &&
+				    Origin == SharedContainerOrigin(*Target);
+				if (ProjectionIndex < ProjectedReferences.size() &&
+				    ProjectedReferences[ProjectionIndex].Argument == ArgumentIndex)
+				{
+					auto& View = ProjectedReferences[ProjectionIndex++];
+					const auto& Source = std::get<FObjectHandle>(OldArguments[View.SourceRoot]);
+					const auto* TargetObject = std::get_if<FObjectHandle>(Target);
+					if (!TargetObject || *TargetObject != Source || Source->GetHostBase() != View.OriginalBase ||
+					    Source->bDestroyed || Source->bDestroying)
+					{
+						ReportError("native mutable base view target changed during callback: " + NativeName, Location);
+						return false;
+					}
+					if (View.NewBase)
+					{
+						Source->SetHostBase(std::move(View.NewBase));
+						Source->GetHostBase()->ScriptOwner = Source;
+						if (View.OriginalBase->ScriptOwner.lock() == Source)
+						{
+							View.OriginalBase->ScriptOwner.reset();
+						}
+						for (std::size_t Next = ProjectionIndex; Next < ProjectedReferences.size(); ++Next)
+						{
+							auto& Alias = ProjectedReferences[Next];
+							if (std::get<FObjectHandle>(OldArguments[Alias.SourceRoot]) == Source)
+							{
+								Alias.OriginalBase = Source->GetHostBase();
+							}
+						}
+					}
+				}
+				else if (!AssignValue(*Target, Arguments[ArgumentIndex], Location))
 				{
 					return false;
 				}
 				FValue& Binding = MutableRefBindings[ArgumentIndex];
-				NotifyReferenceMutation(Binding);
+				if (bObservedInPlace)
+				{
+					NotifyContainerMutation(Arguments[ArgumentIndex], EMutationKind::ContainerSet);
+				}
+				else
+				{
+					NotifyReferenceMutation(Binding);
+				}
 				if (bHasError)
 				{
 					return false;
@@ -886,11 +1001,10 @@ namespace VeroScript
 			}
 			if (NativeReturnType == ENativeType::Function)
 			{
-				const auto* const Function = std::get_if<FFunctionHandle>(&OutReturn);
-				if (!Function || !*Function || (*Function)->ProgramGeneration != ProgramGeneration || !VmDetail::RuntimeTypeNamesEqual((*Function)->TypeName, ExpectedReturnHost))
+				if (!MatchesNativeCallable(OutReturn, ExpectedReturnHost, ProgramOwner, ProgramGeneration))
 				{
 					ReportError(
-					    "native returned function of wrong signature: " + NativeName,
+					    "native returned function with mismatched signature or program identity: " + NativeName,
 					    Location);
 					return false;
 				}
@@ -1384,6 +1498,11 @@ namespace VeroScript
 		if (!DeclaringTypeLeaf.empty() && MethodName == DeclaringTypeLeaf)
 		{
 			return InvokeBody();
+		}
+		if (bIsolatedReload)
+		{
+			ReportError("instance interceptor is unavailable during reload preparation", SourceLocation);
+			return false;
 		}
 		const auto CallInstructionStart = ActiveInstructionStart;
 		const auto CallSiteLocation = RefineErrorLocation(SourceLocation);

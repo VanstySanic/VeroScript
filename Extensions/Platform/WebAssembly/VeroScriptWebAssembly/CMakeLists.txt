@@ -25,6 +25,19 @@ if(EMSCRIPTEN)
 			PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 	endforeach()
 
+	# Limit code growth in the script compiler. Use size optimization for
+	# declaration and compile-extension processing, and leave VM code generation
+	# and the final Wasm link on their existing optimization settings.
+	get_target_property(_vs_webassembly_frontend_sources VeroScript SOURCES)
+	set(_vs_webassembly_processing_sources "${_vs_webassembly_frontend_sources}")
+	list(FILTER _vs_webassembly_frontend_sources INCLUDE REGEX
+		"/Private/((Compiler|Parser)/.*|VeroScript(Codegen|Compile|Compiler|Lexer|Parser|Preprocessor))\\.cpp$")
+	list(FILTER _vs_webassembly_processing_sources INCLUDE REGEX "/Private/Processing/.*\\.cpp$")
+	set_property(SOURCE ${_vs_webassembly_frontend_sources} TARGET_DIRECTORY VeroScript
+		APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-O2>")
+	set_property(SOURCE ${_vs_webassembly_processing_sources} TARGET_DIRECTORY VeroScript
+		APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-Os>")
+
 	set(_vs_webassembly_stdlib_root "${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib")
 	set(_vs_webassembly_localization_root "${CMAKE_CURRENT_BINARY_DIR}/Resources/Localization")
 	vs_localization_roots(_vs_webassembly_localization_sources "${CMAKE_SOURCE_DIR}" cpp)
@@ -55,6 +68,7 @@ if(EMSCRIPTEN)
 		CONTENT "${_vs_webassembly_embedded_assets}\n")
 	list(APPEND _vs_webassembly_embedded_assets
 		"${_vs_webassembly_embedded_manifest}"
+		"${VEROSCRIPT_MODULE_ROOT}/Resources/locales.json"
 		"${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptLocalization.cmake")
 	function(_vs_add_webassembly_module target output_name interactive)
 		add_executable(${target} Private/VeroScriptWebAssemblyModule.cpp)

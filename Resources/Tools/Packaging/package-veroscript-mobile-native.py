@@ -18,9 +18,10 @@ from veroscript_business_release import load_versions
 from veroscript_release import safe_output, scratch_directory
 from veroscript_mobile_release import source_native_version
 from veroscript_mobile_native import SLICES, sdk_closure, parse_slice_paths, check_build, stage_native_sdk, qualify_sdk, verify_native_cmake_sdk, guard_build_input, validate_ndk
+from veroscript_modules import module_version_options
 
 
-def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, dependency_prefix=None, network_tls=False):
+def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, dependency_prefix=None, network_tls=False, versions=None):
 	"""Pin every cache-sensitive profile option; never inherit desktop defaults."""
 	needed = set().union(*(sdk_closure(business) for business in selected))
 	settings = {
@@ -32,6 +33,7 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 		'VEROSCRIPT_BUILD_PACKAGE_MANAGER': 'OFF', 'VEROSCRIPT_BUILD_PACKAGE_RUNTIME': 'OFF',
 		'VEROSCRIPT_BUILD_BUILD_SYSTEM': 'OFF', 'VEROSCRIPT_ENABLE_ASMJIT': 'OFF',
 		'VEROSCRIPT_BUILD_ASMJIT_BACKEND': 'OFF', 'VEROSCRIPT_BUILD_VM_BACKEND': 'ON',
+		'VEROSCRIPT_BUILD_CPP_HOST_LIBRARY': 'OFF',
 		'VEROSCRIPT_INTEROP_STATIC': 'ON', 'VEROSCRIPT_INTEROP_DEFAULT_VM': 'ON',
 		'VEROSCRIPT_JSON_BUILD_BINDINGS': 'OFF', 'VEROSCRIPT_NETWORK_BUILD_BINDINGS': 'OFF',
 		'VEROSCRIPT_VISUAL_SCRIPT_BINDINGS': 'OFF', 'VEROSCRIPT_GUI_SCRIPTING': 'OFF',
@@ -50,6 +52,9 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 		option = {'FontBackend': 'FONT_BACKEND', 'RmlUi': None}.get(business, business.upper())
 		if option:
 			settings['VEROSCRIPT_BUILD_' + option] = 'ON' if business in needed else 'OFF'
+	if versions is not None:
+		settings.update(module_version_options(versions, needed))
+		settings['VS_VEROSCRIPT_VM_VERSION'] = versions['Vm']
 	arch, variant = SLICES[target][slice_name]
 	if target == 'android':
 		if ndk is None:
@@ -134,7 +139,8 @@ def main():
 			builds = {name: work / name for name in SLICES[args.platform]}
 			for name, build in builds.items():
 				subprocess.run([args.cmake, *build_arguments(repo, build, args.platform, name, selected,
-					ndk=args.ndk.resolve() if args.ndk else None, dependency_prefix=prefixes.get(name), network_tls=args.network_tls)], check=True)
+					ndk=args.ndk.resolve() if args.ndk else None, dependency_prefix=prefixes.get(name),
+					network_tls=args.network_tls, versions=config['businesses'])], check=True)
 				# Build the selected public targets; their CMake dependency graph owns
 				# bundled providers. No tests, CLI tools or mobile adapters are built.
 				targets = set().union(*(sdk_closure(business) for business in selected))

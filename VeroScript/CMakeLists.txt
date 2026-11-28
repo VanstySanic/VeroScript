@@ -1,7 +1,14 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(CoreSDK _vs_core_sdk_version "${VS_VEROSCRIPT_NATIVE_VERSION}")
+
 vs_add_module_library(VeroScript)
+set_target_properties(VeroScript PROPERTIES
+	VEROSCRIPT_CORE_TARGET_VERSION "${_vs_core_sdk_version}"
+	VEROSCRIPT_CORE_TARGET_NATIVE_VERSION "${VS_VEROSCRIPT_NATIVE_VERSION}")
 vs_use_shared_private_headers(VeroScript)
 vs_set_solution_folder(VeroScript "Libraries")
 
@@ -17,6 +24,39 @@ foreach(_header IN LISTS _vs_jit_headers)
 	string(APPEND _vs_jit_header_hashes "${_hash}")
 endforeach()
 string(SHA256 _vs_jit_public_abi "${_vs_jit_header_hashes}")
+# Hash the native interface and its public type dependencies. The execution
+# backends and the generated build identity have their own contracts.
+set(_vs_native_pending VeroScriptNativeExtension.h VeroScriptAst.h VeroScriptMemory.h VeroScriptValueRoot.h)
+set(_vs_native_headers)
+while(_vs_native_pending)
+	list(POP_FRONT _vs_native_pending _header)
+	set(_path "${CMAKE_CURRENT_SOURCE_DIR}/Public/${_header}")
+	if(_header IN_LIST _vs_native_headers OR _header MATCHES "^VeroScript(Jit|Vm)Module[.]h$" OR NOT EXISTS "${_path}")
+		continue()
+	endif()
+	list(APPEND _vs_native_headers "${_header}")
+	file(STRINGS "${_path}" _includes REGEX "^[ \t]*#[ \t]*include[ \t]+\"[^\"]+\"")
+	foreach(_include IN LISTS _includes)
+		string(REGEX REPLACE "^[^\"]*\"([^\"]+)\".*$" "\\1" _included "${_include}")
+		list(APPEND _vs_native_pending "${_included}")
+	endforeach()
+endwhile()
+list(SORT _vs_native_headers)
+set(_vs_native_inputs)
+foreach(_header IN LISTS _vs_native_headers)
+	set(_path "${CMAKE_CURRENT_SOURCE_DIR}/Public/${_header}")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_path}")
+	file(READ "${_path}" _text)
+	string(REPLACE "\r\n" "\n" _text "${_text}")
+	if(_header STREQUAL "VeroScriptVersion.h")
+		string(REGEX REPLACE "VEROSCRIPT_VERSION[ \t\r\n]*=[ \t\r\n]*\\{[ \t\r\n0-9,]+\\}"
+			"VEROSCRIPT_VERSION = {0, 0, 0}" _text "${_text}")
+	endif()
+	string(SHA256 _hash "${_text}")
+	string(APPEND _vs_native_inputs "${_header}:${_hash}\n")
+endforeach()
+string(SHA256 _vs_native_extension_contract "${_vs_native_inputs}")
+set_property(TARGET VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_NATIVE_CONTRACT "${_vs_native_extension_contract}")
 file(GLOB_RECURSE _vs_core_implementation CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Private/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Private/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/Private/*.inl")
 foreach(_vs_shared_header IN ITEMS VeroScriptFloatParsing.h VeroScriptFloatFormatting.h VeroScriptJsonString.h)
 	get_filename_component(_vs_shared_header_path
@@ -34,9 +74,10 @@ foreach(_source IN LISTS _vs_core_implementation)
 	string(APPEND _vs_core_hashes "${_hash}")
 endforeach()
 string(SHA256 _vs_core_implementation_id "${_vs_core_hashes}")
+set_property(TARGET VeroScript PROPERTY VEROSCRIPT_CORE_TARGET_IMPLEMENTATION "${_vs_core_implementation_id}")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Generated")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Generated/VeroScriptJitBuild.h"
-	CONTENT "// SPDX-FileCopyrightText: VanstySanic\n// SPDX-License-Identifier: MIT\n\n#pragma once\n\n#define VEROSCRIPT_JIT_PUBLIC_ABI \"@_vs_jit_public_abi@\"\n#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \"@_vs_core_implementation_id@\"\n" @ONLY)
+	CONTENT "// SPDX-FileCopyrightText: VanstySanic\n// SPDX-License-Identifier: MIT\n\n#pragma once\n\n#define VEROSCRIPT_JIT_PUBLIC_ABI \"@_vs_jit_public_abi@\"\n#define VEROSCRIPT_CORE_IMPLEMENTATION_ID \"@_vs_core_implementation_id@\"\n#define VEROSCRIPT_NATIVE_EXTENSION_CONTRACT \"@_vs_native_extension_contract@\"\n" @ONLY)
 target_include_directories(VeroScript PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/Generated")
 
 # The interpreter consumes headers and immutable Core callbacks, never Core objects.
@@ -47,11 +88,12 @@ target_include_directories(VeroScriptExecutionContract INTERFACE
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/Generated>"
 	"$<INSTALL_INTERFACE:include/Script>")
 include(CMakePackageConfigHelpers)
+vs_prepare_sdk_version_check(VeroScriptExecutionContract "${VS_VEROSCRIPT_NATIVE_VERSION}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptExecutionContractConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptExecutionContractConfig.cmake"
 	INSTALL_DESTINATION lib/cmake/VeroScriptExecutionContract)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptExecutionContractConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION ${VS_VEROSCRIPT_NATIVE_VERSION} COMPATIBILITY ExactVersion)
 install(TARGETS VeroScriptExecutionContract EXPORT VeroScriptExecutionContractTargets
 	COMPONENT VeroScriptExecutionContract)
 install(EXPORT VeroScriptExecutionContractTargets NAMESPACE VeroScript::
@@ -146,13 +188,15 @@ if(BUILD_TESTING)
 	target_link_libraries(VeroScriptPerformanceRegressionTests PRIVATE VeroScript)
 	vs_apply_cxx_defaults(VeroScriptPerformanceRegressionTests)
 	add_test(NAME VeroScriptPerformanceRegressionTests COMMAND VeroScriptPerformanceRegressionTests)
-	set_tests_properties(VeroScriptPerformanceRegressionTests PROPERTIES LABELS "Core;Performance" TIMEOUT 60)
+	set_tests_properties(VeroScriptPerformanceRegressionTests PROPERTIES LABELS "Core;Performance"
+		TIMEOUT "$<IF:$<CONFIG:Debug>,600,60>")
 	add_executable(VeroScriptExecutionGovernanceTests Private/Tests/VeroScriptExecutionGovernanceTests.cpp)
 	target_link_libraries(VeroScriptExecutionGovernanceTests PRIVATE VeroScript)
 	target_include_directories(VeroScriptExecutionGovernanceTests PRIVATE Private)
 	vs_apply_cxx_defaults(VeroScriptExecutionGovernanceTests)
 	add_test(NAME VeroScriptExecutionGovernanceTests COMMAND VeroScriptExecutionGovernanceTests)
-	set_tests_properties(VeroScriptExecutionGovernanceTests PROPERTIES LABELS "Core;Mobile" TIMEOUT 30)
+	set_tests_properties(VeroScriptExecutionGovernanceTests PROPERTIES LABELS "Core;Mobile"
+		TIMEOUT "$<IF:$<CONFIG:Debug>,120,30>")
 	add_executable(VeroScriptNumericsTests Private/Tests/VeroScriptNumericsTests.cpp)
 	target_link_libraries(VeroScriptNumericsTests PRIVATE VeroScript)
 	vs_apply_cxx_defaults(VeroScriptNumericsTests)
@@ -250,7 +294,7 @@ if(BUILD_TESTING)
 	target_link_libraries(VeroScriptScriptCompileExtensionsTests PRIVATE VeroScript)
 	vs_apply_cxx_defaults(VeroScriptScriptCompileExtensionsTests)
 	add_test(NAME VeroScriptScriptCompileExtensionsTests COMMAND VeroScriptScriptCompileExtensionsTests)
-	set_tests_properties(VeroScriptScriptCompileExtensionsTests PROPERTIES TIMEOUT 30)
+	set_tests_properties(VeroScriptScriptCompileExtensionsTests PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,300,30>")
 	add_executable(VeroScriptCompileProcessingTests Private/Tests/VeroScriptCompileProcessingTests.cpp)
 	target_link_libraries(VeroScriptCompileProcessingTests PRIVATE VeroScript)
 	vs_apply_cxx_defaults(VeroScriptCompileProcessingTests)
@@ -374,7 +418,14 @@ if(BUILD_TESTING)
 	vs_apply_cxx_defaults(VeroScriptAnalysisBoundaryTests)
 	vs_set_solution_folder(VeroScriptAnalysisBoundaryTests "Tests")
 	add_test(NAME VeroScriptAnalysisBoundaryTests COMMAND VeroScriptAnalysisBoundaryTests)
-	set_property(TEST VeroScriptAnalysisBoundaryTests PROPERTY TIMEOUT 30)
+	set_property(TEST VeroScriptAnalysisBoundaryTests PROPERTY TIMEOUT
+		"$<IF:$<CONFIG:Debug>,120,30>")
+	if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin|iOS|Android)$")
+		add_test(NAME VeroScriptAnalysisSmallStackTests
+			COMMAND VeroScriptAnalysisBoundaryTests small-stack)
+		set_tests_properties(VeroScriptAnalysisSmallStackTests PROPERTIES
+			LABELS "Core;VeroScript;Stack" TIMEOUT 30)
+	endif()
 
 	add_executable(VeroScriptM1Tests Private/Tests/VeroScriptM1Tests.cpp)
 	target_link_libraries(VeroScriptM1Tests PRIVATE VeroScript)
@@ -544,7 +595,8 @@ if(BUILD_TESTING)
 	vs_enable_large_test_stack(VeroScriptTemplateTests)
 	vs_set_solution_folder(VeroScriptTemplateTests "Tests")
 	add_test(NAME VeroScriptTemplateTests COMMAND VeroScriptTemplateTests)
-	set_tests_properties(VeroScriptTemplateTests PROPERTIES TIMEOUT 60 LABELS "Core;VeroScript;Templates")
+	set_tests_properties(VeroScriptTemplateTests PROPERTIES LABELS "Core;VeroScript;Templates"
+		TIMEOUT "$<IF:$<CONFIG:Debug>,600,60>")
 
 	add_executable(VeroScriptMultiInheritanceTests Private/Tests/VeroScriptMultiInheritanceTests.cpp)
 	target_link_libraries(VeroScriptMultiInheritanceTests PRIVATE VeroScript)
@@ -601,6 +653,7 @@ if(BUILD_TESTING)
 	vs_apply_cxx_defaults(VeroScriptAliasNamespaceTests)
 	vs_set_solution_folder(VeroScriptAliasNamespaceTests "Tests")
 	add_test(NAME VeroScriptAliasNamespaceTests COMMAND VeroScriptAliasNamespaceTests)
+	set_property(TEST VeroScriptAliasNamespaceTests APPEND PROPERTY ENVIRONMENT "VERO_LANG=en-US")
 
 	add_executable(VeroScriptStaticMemberTests Private/Tests/VeroScriptStaticMemberTests.cpp)
 	target_link_libraries(VeroScriptStaticMemberTests PRIVATE VeroScript)

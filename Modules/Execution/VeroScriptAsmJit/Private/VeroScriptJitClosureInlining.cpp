@@ -29,6 +29,8 @@ namespace VeroScript::AsmJit::JitLinear
 			case EOpcode::BitNot:
 			case EOpcode::Shl:
 			case EOpcode::Shr:
+			case EOpcode::Dup:
+			case EOpcode::Pop:
 			case EOpcode::Return:
 				{
 					return true;
@@ -52,9 +54,8 @@ namespace VeroScript::AsmJit::JitLinear
 	    const FBytecodeFunction& Function, FBytecodeFunction& Out, std::uint16_t& OutSites)
 	{
 		OutSites = 0;
-		// A single non-escaping value capture needs no closure object. Its existing
-		// local becomes the capture snapshot or mutable state, and a scalar argument
-		// can be read directly because the callee can only write its own capture.
+		// Omit the closure object only when every use is a known scalar call.
+		// A reference capture must borrow a local whose address cannot escape.
 		if (Function.bIsMethod || !Function.Captures.empty() || !Function.ExceptionRegions.empty() || BytecodeFunctionHasRefParams(Function) || Function.Code.size() > 4096u)
 		{
 			return false;
@@ -62,6 +63,7 @@ namespace VeroScript::AsmJit::JitLinear
 		const auto& Code = Function.Code;
 		std::vector<std::size_t> Offsets;
 		std::size_t Creation = Code.size();
+		std::size_t Address = Code.size();
 		bool SeenBranch = false;
 		for (std::size_t Pc = 0; Pc < Code.size();)
 		{
@@ -78,6 +80,11 @@ namespace VeroScript::AsmJit::JitLinear
 			{
 				SeenBranch = true;
 			}
+			else if (Op == EOpcode::MakeLocalRef)
+			{
+				if (Address != Code.size()) return false;
+				Address = Pc;
+			}
 			else if (!IsExpressionOpcode(Op) && Op != EOpcode::StoreLocal && Op != EOpcode::CallIndirect && Op != EOpcode::Lt && Op != EOpcode::Le && Op != EOpcode::Gt && Op != EOpcode::Ge && Op != EOpcode::Eq && Op != EOpcode::Ne && Op != EOpcode::ConstBool && Op != EOpcode::IncLocal && Op != EOpcode::AddLocalImm && Op != EOpcode::AddLocalLocal)
 			{
 				return false;
@@ -91,25 +98,49 @@ namespace VeroScript::AsmJit::JitLinear
 		const auto Index = Bytecode::ReadU16LE(Code.data() + Creation + 1u);
 		if (Slot >= Function.LocalCount || Index >= Module.Functions.size()) return false;
 		const auto& Callee = Module.Functions[Index];
-		if (Callee.ClosureTypeName != "fn(int)->int" || Callee.LocalCount != 2u || Callee.ParamCount != 1u || Callee.Captures.size() != 1u || !Callee.ExceptionRegions.empty() || Callee.bReturnsRef || Callee.bReturnsVoid || Callee.bIsMethod || Callee.bIsAbstract || Callee.bDeleted || !Callee.UnavailableReason.empty() || BytecodeFunctionHasRefParams(Callee) || Callee.Code.empty() || Callee.Code.size() > 192u)
+		const auto ParamCount = Callee.ParamCount;
+		if (ParamCount > 1u || Callee.ClosureTypeName != (ParamCount == 0 ? "fn()->int" : "fn(int)->int") ||
+		    Callee.LocalCount <= ParamCount || Callee.Captures.size() != 1u ||
+		    !Callee.ExceptionRegions.empty() || Callee.bUsesLocalStaticStorage || Callee.bReturnsRef ||
+		    Callee.bReturnsVoid || Callee.bIsMethod || Callee.bIsAbstract || Callee.bDeleted ||
+		    !Callee.UnavailableReason.empty() || BytecodeFunctionHasRefParams(Callee) ||
+		    Callee.Code.empty() || Callee.Code.size() > 192u)
 		{
 			return false;
 		}
 		const auto& Capture = Callee.Captures[0];
-		const bool bCanWriteCapture = Capture.Mode == EClosureCaptureMode::MutableValue && Capture.bWritable;
-		if (Capture.TypeName != "int" || Capture.bStableStorage || (Capture.Mode != EClosureCaptureMode::Value && !bCanWriteCapture)) return false;
+		const bool bByReference = Capture.Mode == EClosureCaptureMode::Reference;
+		const bool bCanWriteCapture = Capture.bWritable &&
+		    (Capture.Mode == EClosureCaptureMode::MutableValue || bByReference);
+		if (Capture.TypeName != "int" || Capture.bStableStorage ||
+		    (!bByReference && Capture.Mode != EClosureCaptureMode::Value && !bCanWriteCapture))
+		{
+			return false;
+		}
+		std::uint16_t CaptureSlot = Slot;
+		if (bByReference)
+		{
+			if (Address == Code.size() || Address + Bytecode::InstructionSize(EOpcode::MakeLocalRef) != Creation) return false;
+			CaptureSlot = Bytecode::ReadU16LE(Code.data() + Address + 1u);
+			if (CaptureSlot >= Function.LocalCount || CaptureSlot == Slot) return false;
+		}
+		else if (Address != Code.size())
+		{
+			return false;
+		}
 		bool Returned = false;
 		for (std::size_t Pc = 0; Pc < Callee.Code.size();)
 		{
 			const auto Op = static_cast<EOpcode>(Callee.Code[Pc]);
 			const auto Size = Bytecode::InstructionSize(Op);
-			if (Size == 0 || Size > Callee.Code.size() - Pc || (!IsExpressionOpcode(Op) && Op != EOpcode::StoreLocal) || (Op == EOpcode::Return && Pc + Size != Callee.Code.size()))
+			const bool bWritesLocal = Op == EOpcode::StoreLocal || Op == EOpcode::IncLocal || Op == EOpcode::AddLocalImm;
+			if (Size == 0 || Size > Callee.Code.size() - Pc || (!IsExpressionOpcode(Op) && !bWritesLocal) || (Op == EOpcode::Return && Pc + Size != Callee.Code.size()))
 			{
 				return false;
 			}
 			Returned = Returned || Op == EOpcode::Return;
-			if (Op == EOpcode::LoadLocal && Bytecode::ReadU16LE(Callee.Code.data() + Pc + 1u) >= 2u) return false;
-			if (Op == EOpcode::StoreLocal && (!bCanWriteCapture || Bytecode::ReadU16LE(Callee.Code.data() + Pc + 1u) != 1u)) return false;
+			if (Op == EOpcode::LoadLocal && Bytecode::ReadU16LE(Callee.Code.data() + Pc + 1u) > ParamCount) return false;
+			if (bWritesLocal && (!bCanWriteCapture || Bytecode::ReadU16LE(Callee.Code.data() + Pc + 1u) != ParamCount)) return false;
 			if (Op == EOpcode::ConstI32)
 			{
 				const auto Constant = Bytecode::ReadU16LE(Callee.Code.data() + Pc + 1u);
@@ -120,6 +151,10 @@ namespace VeroScript::AsmJit::JitLinear
 		if (!Returned) return false;
 		std::vector<std::uint16_t> Arguments(Code.size(), 0xFFFFu);
 		std::vector<bool> Elided(Code.size(), false);
+		if (bByReference)
+		{
+			Elided[Address] = Elided[Definition] = true;
+		}
 		std::size_t Sites = 0;
 		for (std::size_t At = 0; At < Offsets.size(); ++At)
 		{
@@ -134,17 +169,24 @@ namespace VeroScript::AsmJit::JitLinear
 			}
 			if (Op == EOpcode::CallIndirect)
 			{
-				if (At < 2u || Code[Pc + 1u] != 1u || Pc < Definition) return false;
+				if (At <= ParamCount || Code[Pc + 1u] != ParamCount || Pc < Definition || ++Sites > 8u) return false;
 				const auto Receiver = Offsets[At - 1u];
-				const auto Argument = Offsets[At - 2u];
-				if (static_cast<EOpcode>(Code[Receiver]) != EOpcode::LoadLocal || Bytecode::ReadU16LE(Code.data() + Receiver + 1u) != Slot || static_cast<EOpcode>(Code[Argument]) != EOpcode::LoadLocal)
+				if (static_cast<EOpcode>(Code[Receiver]) != EOpcode::LoadLocal || Bytecode::ReadU16LE(Code.data() + Receiver + 1u) != Slot)
 				{
 					return false;
 				}
-				const auto ArgSlot = Bytecode::ReadU16LE(Code.data() + Argument + 1u);
-				if (ArgSlot == Slot || ArgSlot >= Function.LocalCount || ++Sites > 8u) return false;
-				Arguments[Pc] = ArgSlot;
-				Elided[Argument] = Elided[Receiver] = true;
+				Elided[Receiver] = true;
+				if (ParamCount != 0)
+				{
+					const auto Argument = Offsets[At - 2u];
+					if (static_cast<EOpcode>(Code[Argument]) != EOpcode::LoadLocal) return false;
+					const auto ArgSlot = Bytecode::ReadU16LE(Code.data() + Argument + 1u);
+					// An argument passed by value must not start reading the
+					// capture's updated storage partway through the call.
+					if (ArgSlot == Slot || ArgSlot == CaptureSlot || ArgSlot >= Function.LocalCount) return false;
+					Arguments[Pc] = ArgSlot;
+					Elided[Argument] = true;
+				}
 			}
 			if (Op == EOpcode::LoadLocal && Bytecode::ReadU16LE(Code.data() + Pc + 1u) == Slot)
 			{
@@ -167,7 +209,7 @@ namespace VeroScript::AsmJit::JitLinear
 				continue;
 			}
 			const auto Target = static_cast<std::size_t>(static_cast<std::int64_t>(Pc + Bytecode::InstructionSize(Op)) + Bytecode::ReadI32LE(Code.data() + Pc + Relative));
-			if (Target < Code.size() && (Elided[Target] || Arguments[Target] != 0xFFFFu)) return false;
+			if (Target < Code.size() && (Elided[Target] || static_cast<EOpcode>(Code[Target]) == EOpcode::CallIndirect)) return false;
 		}
 		Out = Function;
 		Out.Code.clear();
@@ -178,7 +220,7 @@ namespace VeroScript::AsmJit::JitLinear
 			Remap[Pc] = Out.Code.size();
 			const auto Op = static_cast<EOpcode>(Code[Pc]);
 			const auto Size = Bytecode::InstructionSize(Op);
-			if (Arguments[Pc] != 0xFFFFu)
+			if (Op == EOpcode::CallIndirect)
 			{
 				FDebugLine Line = Pc < Function.DebugLines.size() ? Function.DebugLines[Pc] : FDebugLine{};
 				for (std::size_t Inner = 0; Inner + 1u < Callee.Code.size();)
@@ -187,9 +229,11 @@ namespace VeroScript::AsmJit::JitLinear
 					const auto InnerSize = Bytecode::InstructionSize(InnerOp);
 					const auto Begin = Out.Code.size();
 					Out.Code.insert(Out.Code.end(), Callee.Code.begin() + Inner, Callee.Code.begin() + Inner + InnerSize);
-					if (InnerOp == EOpcode::LoadLocal || InnerOp == EOpcode::StoreLocal)
+					if (InnerOp == EOpcode::LoadLocal || InnerOp == EOpcode::StoreLocal ||
+					    InnerOp == EOpcode::IncLocal || InnerOp == EOpcode::AddLocalImm)
 					{
-						const auto Mapped = Bytecode::ReadU16LE(Callee.Code.data() + Inner + 1u) == 0u ? Arguments[Pc] : Slot;
+						const auto Mapped = Bytecode::ReadU16LE(Callee.Code.data() + Inner + 1u) == ParamCount
+						    ? CaptureSlot : Arguments[Pc];
 						Out.Code[Begin + 1u] = static_cast<std::uint8_t>(Mapped);
 						Out.Code[Begin + 2u] = static_cast<std::uint8_t>(Mapped >> 8u);
 					}

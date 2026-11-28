@@ -56,6 +56,8 @@ Voir [Sessions C# et runtime — Sélection JIT explicite](../../User/fr-FR/sess
 
 Voir [Sessions C# et runtime — Libération des callables conservés](../../User/fr-FR/session.md#callable-disposal).
 
+Marquez les appels natifs susceptibles d’invoquer du code managé avec `NativeLifetime(..., mayInvokeCallbacks: true)`, y compris la libération de valeurs qui déclenche le nettoyage du script. Après une fermeture réussie, différez la libération des racines jusqu’au retour de l’appel de ce type le plus externe sur ce thread. Voir [Libération de la session](../../User/fr-FR/session.md#session-disposal).
+
 Les appels natifs conservent les propriétaires managés des valeurs et paquets jusqu’à la fin de l’exécution et de la copie des vues natives. Les opérations bloquantes des canaux et les visiteurs de maps/sets conservent leur récepteur ; les listes d’arguments ou d’éléments conservent chaque valeur produite par leur indexeur jusqu’à la fin de son utilisation native. Cela empêche une finalisation GC prématurée ; les règles de libération explicite et de portée des callbacks restent applicables. Les tests forcent le GC pendant la réception native, les visiteurs et le transfert de listes à la demande, avec .NET 8/9 optimisé et les consommateurs NativeAOT du paquet.
 
 <a id="managed-marshalling-maintenance"></a>

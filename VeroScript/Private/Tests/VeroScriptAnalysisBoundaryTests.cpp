@@ -17,6 +17,10 @@
 #include <string>
 #include <string_view>
 
+#if defined(__linux__) || defined(__APPLE__)
+#include <pthread.h>
+#endif
+
 namespace
 {
 	using namespace VeroScript;
@@ -321,8 +325,12 @@ namespace
 		VeroScriptLexer Lexer(Source, "mixed-nesting.vs");
 		VeroScriptParser Parser(Lexer.Tokenize(), "mixed-nesting.vs");
 		const auto Program = Parser.ParseProgram();
-		if (!Expect(static_cast<bool>(Program) && !Parser.HasError(),
-			"combined nesting within individual limits remains stack safe"))
+		// A host with a small native stack may reach its resource guard before
+		// any individual syntax-depth limit. It must return a diagnostic safely.
+		if (!Expect((Program && !Parser.HasError()) ||
+			(!Program && Parser.HasError() &&
+				Parser.GetError().Message.find("nested too deeply") != std::string::npos),
+			"combined nesting parses or reports exhausted native stack headroom"))
 		{
 			return false;
 		}
@@ -334,9 +342,37 @@ namespace
 				Index == 126 ? Source : "import \"" + std::to_string(Index + 1) + ".vs\";");
 		}
 		const auto Imported = Loader.LoadSourceModule("import \"0.vs\";", "mixed/main.vs");
-		return Expect(Imported && !Loader.HasError(),
-			"deep imports and deep syntax share a safe native stack budget");
+		return Expect((Imported && !Loader.HasError()) ||
+			(!Imported && Loader.HasError() &&
+				Loader.GetError().Message.find("nested too deeply") != std::string::npos),
+			"deep imports and deep syntax respect the native stack resource guard");
 	}
+
+#if defined(__linux__) || defined(__APPLE__)
+	bool TestSmallStack()
+	{
+		pthread_attr_t Attributes;
+		if (!Expect(pthread_attr_init(&Attributes) == 0, "initialize bounded thread stack"))
+		{
+			return false;
+		}
+		if (!Expect(pthread_attr_setstacksize(&Attributes, 512u * 1024u) == 0, "configure bounded thread stack"))
+		{
+			pthread_attr_destroy(&Attributes);
+			return false;
+		}
+		bool Passed = false;
+		pthread_t Thread;
+		const int Created = pthread_create(&Thread, &Attributes, [](void* Context) -> void*
+		{
+			*static_cast<bool*>(Context) = TestMixedNesting();
+			return nullptr;
+		}, &Passed);
+		pthread_attr_destroy(&Attributes);
+		return Expect(Created == 0, "start bounded thread stack") &&
+			Expect(pthread_join(Thread, nullptr) == 0, "join bounded thread stack") && Passed;
+	}
+#endif
 
 	bool TestTraversalRetry()
 	{
@@ -596,6 +632,12 @@ namespace
 int main(const int Argc, const char* const* Argv)
 {
 	const std::string_view Selection = Argc > 1 ? Argv[1] : "all";
+#if defined(__linux__) || defined(__APPLE__)
+	if (Selection == "small-stack")
+	{
+		return TestSmallStack() ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
+#endif
 	if (Selection == "--benchmark-preflight" && Argc == 3)
 	{
 		return BenchmarkPreflight(std::atoi(Argv[2]));

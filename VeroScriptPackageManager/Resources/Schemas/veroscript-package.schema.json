@@ -147,6 +147,13 @@
         },
         "abis": {
           "type": "object",
+          "properties": {
+            "native-extension-compat": {
+              "type": "string",
+              "pattern": "^native-extension:compat:[0-9a-f]{64}:.+$",
+              "maxLength": 767
+            }
+          },
           "additionalProperties": {
             "type": "string"
           }
@@ -322,6 +329,11 @@
               "componentVersion": {
                 "type": "string",
                 "description": "SemVer major.minor.patch, optional prerelease, no build metadata."
+              },
+              "coreBuild": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "Build provenance of this dynamic entry when target.abis selects native-extension-compat."
               },
               "libraries": {
                 "type": "array",
@@ -653,6 +665,17 @@
     },
     "extensions": {
       "type": "object",
+      "properties": {
+        "veroscript.native-dependencies": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "description": "Target-specific archive SHA-256 by declared direct dependency name."
+        }
+      },
       "additionalProperties": {
         "type": "object"
       }
@@ -665,6 +688,73 @@
     "version"
   ],
   "additionalProperties": false,
+  "if": {
+    "required": ["target"],
+    "properties": {
+      "target": {
+        "required": ["abis"],
+        "properties": {
+          "abis": { "required": ["native-extension-compat"] }
+        }
+      }
+    }
+  },
+  "then": {
+    "required": ["requires", "entries"],
+    "properties": {
+      "requires": {
+        "required": ["core"],
+        "properties": {
+          "core": { "not": { "const": "*" } }
+        }
+      },
+      "target": {
+        "required": ["os", "arch", "environment"],
+        "properties": {
+          "abis": { "not": { "required": ["native-extension"] } }
+        }
+      },
+      "entries": {
+        "required": ["native"],
+        "properties": {
+          "native": {
+            "minItems": 1,
+            "items": {
+              "required": ["componentVersion", "coreBuild"],
+              "properties": {
+                "linkage": { "const": "dynamic" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "entries": {
+        "properties": {
+          "native": { "items": { "not": { "required": ["coreBuild"] } } }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": ["extensions"],
+        "properties": {
+          "extensions": { "required": ["veroscript.native-dependencies"] }
+        }
+      },
+      "then": {
+        "required": ["dependencies", "target"],
+        "properties": {
+          "target": { "required": ["os", "arch", "environment"] }
+        }
+      }
+    }
+  ],
   "$defs": {
     "dependency": {
       "type": "object",

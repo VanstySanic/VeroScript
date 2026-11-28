@@ -1,7 +1,8 @@
 {
   "schemaVersion": 1,
-  "productVersion": "0.1.1",
+  "productVersion": "0.2.1",
   "generatedFrom": [
+    "Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h",
     "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp",
     "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiEvent.cpp",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Widget.vs",

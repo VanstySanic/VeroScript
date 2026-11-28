@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "PackageInternal.h"
+#include "VeroScriptNativeExtension.h"
 #include "VeroScriptVersion.h"
 #include "sha256/picosha2.h"
 #include <algorithm>
@@ -586,7 +587,16 @@ namespace VeroScript::Packages::Detail
 		}
 		return false;
 	}
-	J Manifest(const J& M)
+	const J* NativeDependencyDigests(const J& M)
+	{
+		if (const auto Extensions = M.find("extensions"); Extensions != M.end())
+		{
+			const auto Digests = Extensions->find("veroscript.native-dependencies");
+			if (Digests != Extensions->end()) return &*Digests;
+		}
+		return nullptr;
+	}
+	static J ValidateManifest(const J& M, bool RegistryMetadata)
 	{
 		Keys(M, {"format",	  "formatVersion", "name",		 "version",		 "displayName", "description",
 				 "authors",	  "homepage",	   "repository", "license",		 "licenseFile", "readme",
@@ -675,6 +685,27 @@ namespace VeroScript::Packages::Detail
 		{
 			ValidateTarget(M["target"], "target");
 		}
+		const auto Abis = M.value("target", J::object()).value("abis", J::object());
+		const auto CompatibleAbi = Abis.find(NativeExtensionCompatibilityAbiKey);
+		const bool CompatibleNative = CompatibleAbi != Abis.end();
+		if (CompatibleNative)
+		{
+			std::string_view Abi = CompatibleAbi->get_ref<const std::string&>();
+			const std::string_view Prefix = NativeExtensionCompatibilityAbiPrefix;
+			const auto Requires = M.find("requires");
+			if (Abi.size() >= sizeof(FNativeExtensionDescriptor::Abi) || Abi.size() <= Prefix.size() + 65 ||
+			    Abi.substr(0, Prefix.size()) != Prefix || !Digest(Abi.substr(Prefix.size(), 64)) ||
+			    Abi[Prefix.size() + 64] != ':' || Abis.contains("native-extension") ||
+			    Requires == M.end() || !Requires->contains("core") || Requires->at("core") == "*")
+			{
+				Fail("native-abi", "compatible native packages require a compatibility ABI and an explicit Core requirement");
+			}
+			const auto& Target = M.at("target");
+			if (!Target.contains("os") || !Target.contains("arch") || !Target.contains("environment"))
+			{
+				Fail("native-target", "native packages require explicit OS, architecture and environment");
+			}
+		}
 		for (const auto* K : {"dependencies", "conflicts"})
 		{
 			if (M.contains(K))
@@ -739,6 +770,30 @@ namespace VeroScript::Packages::Detail
 					Fail("extension-namespace", "extension data requires a namespace and object", I.key());
 				}
 			}
+			if (const auto* Digests = NativeDependencyDigests(M))
+			{
+				const auto Dependencies = M.value("dependencies", J::object());
+				const auto Target = M.find("target");
+				if (Digests->empty() || Target == M.end() || !Target->contains("os") ||
+				    !Target->contains("arch") || !Target->contains("environment"))
+				{
+					Fail("native-dependency", "target dependency digests require explicit OS, architecture and environment");
+				}
+				for (auto I = Digests->begin(); I != Digests->end(); ++I)
+				{
+					const auto D = Dependencies.find(I.key());
+					if (D == Dependencies.end() || !I->is_string() || !Digest(I->get_ref<const std::string&>()) ||
+					    (D->contains("sha256") && D->at("sha256") != *I))
+					{
+						Fail("native-dependency", "invalid target digest for a declared direct dependency", I.key());
+					}
+				}
+			}
+		}
+		if (CompatibleNative && !RegistryMetadata &&
+		    (!M.contains("entries") || !M.at("entries").contains("native") || M.at("entries").at("native").empty()))
+		{
+			Fail("native-abi", "compatible native packages require a dynamic native entry");
 		}
 		if (M.contains("entries"))
 		{
@@ -787,7 +842,7 @@ namespace VeroScript::Packages::Detail
 							{
 								Keys(X,
 									 {"id", "path", "linkage", "roles", "catalog", "componentVersion",
-									  "libraries"},
+									  "libraries", "coreBuild"},
 									 K);
 							}
 							else
@@ -806,6 +861,19 @@ namespace VeroScript::Packages::Detail
 							}
 							if (Kind == "native")
 							{
+								if (CompatibleNative)
+								{
+									const auto Build = X.find("coreBuild");
+									if (X.at("linkage") != "dynamic" || Build == X.end() || !Build->is_string() ||
+									    !Digest(Build->get_ref<const std::string&>()) || !X.contains("componentVersion"))
+									{
+										Fail("native-abi", "compatible native entries require dynamic linkage, component version and Core build provenance");
+									}
+								}
+								else if (X.contains("coreBuild"))
+								{
+									Fail("native-abi", "entry Core build provenance requires a compatibility ABI");
+								}
 								Strings(X.at("roles"), "entry.roles");
 								if (X["roles"].empty())
 								{
@@ -907,7 +975,7 @@ namespace VeroScript::Packages::Detail
 					Fail("native-target",
 						 "native packages require explicit OS, architecture and environment");
 				}
-				if (!E.value("native", J::array()).empty() &&
+				if (!CompatibleNative && !E.value("native", J::array()).empty() &&
 					(!M["target"].contains("coreBuild") ||
 					 !M["target"].value("abis", J::object()).contains("native-extension")))
 				{
@@ -1052,6 +1120,14 @@ namespace VeroScript::Packages::Detail
 			}
 		}
 		return M;
+	}
+	J Manifest(const J& M)
+	{
+		return ValidateManifest(M, false);
+	}
+	J RegistryMetadataManifest(const J& M)
+	{
+		return ValidateManifest(M, true);
 	}
 	J Project(const J& P)
 	{

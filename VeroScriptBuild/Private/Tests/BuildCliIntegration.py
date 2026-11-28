@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -41,7 +42,14 @@ def configuration_names(args, root):
 	output = artifacts(run(args.cli, "build", "--path", project, "--build-file", external.relative_to(root), "--json", cwd=root))
 	application = output["application"]["main"]
 	with zipfile.ZipFile(application) as archive:
-		assert json.loads(archive.read("veroscript-app.json"))["version"] == "0.1.1"
+		manifest = json.loads(archive.read("veroscript-app.json"))
+		assert manifest["version"] == "0.1.1"
+	schema = json.loads((args.repo / "VeroScriptApplication/Resources/Schemas/veroscript-app.schema.json").read_text(encoding="utf-8"))
+	properties = schema["properties"]
+	assert manifest["formatVersion"] == properties["formatVersion"]["const"]
+	core_version = manifest["requirements"]["coreVersion"]
+	assert core_version == run(args.cli, "--version", cwd=root).split()[1]
+	assert re.fullmatch(properties["requirements"]["properties"]["coreVersion"]["pattern"], core_version)
 	run(args.cli, application, cwd=root, expected=17)
 	local = project / "自定义 build.json"
 	local.write_text(json.dumps(config), encoding="utf-8")
@@ -136,6 +144,7 @@ export int answer() {
 	(native / "main.vs").write_text('int main() { print("native application"); return 23; }', encoding="utf-8")
 	reference = {"target": "application", "output": "main"}
 	suffix = ".exe" if sys.platform == "win32" else ""
+	single_file_supported = sys.platform != "darwin"
 	config = {"format": "veroscript-build", "formatVersion": "0.1.1", "defaultTargets": ["directory", "single", "zip"],
 			  "targets": {
 				  "application": {"kind": "application", "entry": "main.vs", "packageName": "native.integration",
@@ -147,6 +156,9 @@ export int answer() {
 				  "zip": {"kind": "bundle", "application": reference, "layout": "zip", "output": "App.zip",
 						  "runtime": {"mode": "bundled", "component": str(component)},
 						  "launcher": {"mode": "generated", "output": "app" + suffix}}}}
+	if not single_file_supported:
+		# The current envelope provider accepts PE/ELF, not Mach-O bootstraps.
+		config["defaultTargets"] = ["directory", "zip"]
 	(native / "veroscript-build.json").write_text(json.dumps(config), encoding="utf-8")
 	built = artifacts(run(args.cli, "build", "--path", native, "--json", cwd=root))
 	if sys.platform == "win32":
@@ -160,8 +172,13 @@ export int answer() {
 			verify_windows_runtime({name: (archive.read(name), 0) for name in archive.namelist()},
 								   ('windows', descriptor['target']['arch']))
 	assert "native application" in run(built["directory"]["main"] / ("app" + suffix), "--application-cache", root / "native-cache", cwd=root, expected=23)
-	assert "native application" in run(built["single"]["main"], "--application-cache", root / "native-cache", cwd=root, expected=23)
-	assert "native application" not in run(built["single"]["main"], "--check", "--application-cache", root / "native-cache", cwd=root)
+	if single_file_supported:
+		assert "native application" in run(built["single"]["main"], "--application-cache", root / "native-cache", cwd=root, expected=23)
+		assert "native application" not in run(built["single"]["main"], "--check", "--application-cache", root / "native-cache", cwd=root)
+	else:
+		rejected = subprocess.run([str(args.cli), "build", "--path", str(native), "--target", "single"],
+			cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=120)
+		assert rejected.returncode == 2 and "executable-platform" in rejected.stderr, rejected.stderr
 	if sys.platform == "win32":
 		previous = (directory / 'msvcp140.dll').read_bytes()
 		conflicting = native / 'conflicting.dll'
@@ -271,7 +288,10 @@ export int answer() {
 	if owned.parent != args.work or not owned.name.startswith("应用 build-"):
 		raise AssertionError("test cleanup escaped its exclusively created directory")
 	shutil.rmtree(owned)
-	print("Portable, source, generated, deployed, runtime bootstrap, single-file and optional protection integration passed.")
+	if single_file_supported:
+		print("Portable, source, generated, deployed, runtime bootstrap, single-file and optional protection integration passed.")
+	else:
+		print("Portable, source, generated, deployed, directory/ZIP runtime and Mach-O single-file rejection integration passed.")
 
 
 if __name__ == "__main__":

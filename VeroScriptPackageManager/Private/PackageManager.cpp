@@ -858,7 +858,17 @@ namespace VeroScript::Packages
 			if (HadInstalledProfile && Profile.contains("target") &&
 			    Profile.at("target") != TargetJson(L.Target))
 			{
-				Fail("lockfile-target", "select a separate lockfile for another target");
+				const auto Prior = ReadTarget(Profile.at("target"));
+				if (Q.Operation != EOperation::Install || Prior.Os != L.Target.Os ||
+				    Prior.Architecture != L.Target.Architecture || Prior.Environment != L.Target.Environment ||
+				    (Prior.Core == L.Target.Core && Prior.CoreBuild == L.Target.CoreBuild))
+				{
+					Fail("lockfile-target", "select a separate lockfile for another target");
+				}
+				if (O.Locked)
+				{
+					Fail("locked-change", "the Core build changed; install must revalidate and update the lockfile");
+				}
 			}
 			if (HadInstalledProfile &&
 			    (!Previous.contains("format") || Profile.at("lockSha256") != Id(Previous) ||
@@ -1157,6 +1167,7 @@ namespace VeroScript::Packages
 				P["dependencies"][N]["version"] = Graph.Nodes.at(N).Manifest["version"];
 			}
 			Activate(Graph, P, L.Target, O.Development);
+			VerifyNativeDependencyDigests(Graph, W);
 			ValidateLibraries(Graph);
 			auto Lock = LockJson(Graph, P, L, Sources, O.Development);
 			if (O.Locked && (!Previous.contains("format") || Lock != Previous))

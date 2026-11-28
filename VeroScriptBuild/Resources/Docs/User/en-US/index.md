@@ -38,6 +38,16 @@ Windows Runtime inventories retain staged MSVC redistributables and their notice
 
 Embedded hosts executing `script` steps must explicitly supply a VM through `FServices::Compile.ScriptCompileExtensions.VmBackendFactory` or `VmBackendPath`; these options are exclusive. Missing configuration reports `script-vm`. The desktop build command uses its product VM while retaining the existing permission, instruction, deadline, cancellation and memory controls. VM path/content changes invalidate generator receipts; custom factories need a stable `FServices::Identity` to reuse script-step caches.
 
+<a id="embedding-build-service"></a>
+
+## Embedding the build service
+
+Use `FBuildRequest::SourceScanExcludedDirectories` to skip directory leaf names in recursive scanning. `AdditionalSourceExtensions` adds single extensions with an optional leading dot. Matching follows the host filesystem’s path identity rules. Explicit entries and their actual dependencies still undergo build validation.
+
+Call `FBuilder::InspectApplication` on a plan for a single compiled application with a direct source entry and no signing or encryption policy on the target or its files. On success, check `Route`. `Declarations` returns declaration information without validating ordinary function bodies or publishing build artifacts. `StandardBuild` runs the normal build and can publish its outputs. For `Declarations`, keep `PlanIdentity` and `Declarations.InputSnapshot`, when available. `CanReuseApplicationInspection` checks the matching plan and current input and import resolutions. Source overlays and dynamic providers that cannot prove stable inputs can be inspected but prevent reuse.
+
+To provide a package writer, set `FServices::WriteModulePackage`. Write a standard Core library or application image only to the supplied staging `OutputPath`. Use the supplied `Options` and call `TrackInput` with an absolute path before reading another input. Keep callback state in `Owners`. Build verifies the image and prepares staged applications through the supplied Application services before publication. To allow receipt reuse for a deterministic writer, enable `bModulePackageWriterDeterministic` and give `Identity` a stable value covering the writer and provider configuration.
+
 <!-- docs-navigation -->
 
 ---

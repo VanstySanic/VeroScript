@@ -2,14 +2,16 @@
 
 ## Utiliser le service
 
-`RmlUi::CreateBackend` adapte les arbres GUI au moteur Graphics. Fournissez les services de polices et de disposition du texte et, pour les images sans décodeur personnalisé, Image. Le rendu emprunte un périphérique et exactement une surface/texture ; le mode explicite de mise en page seule n’a pas besoin de cible de rendu. Synchronisez puis mettez à jour avec succès avant de rendre. Service GUI : `gui` / `veroscript.gui` ; sa version suit la version de diffusion Gui, actuellement `0.1.1`.
+`RmlUi::CreateBackend` adapte les arbres GUI au moteur Graphics. Fournissez les services de polices et de disposition du texte et, pour les images sans décodeur personnalisé, Image. Le rendu emprunte un périphérique et exactement une surface/texture ; le mode explicite de mise en page seule n’a pas besoin de cible de rendu. Synchronisez puis mettez à jour avec succès avant de rendre. Le service GUI `gui` / `veroscript.gui` utilise la version d’interface de la version compilée de Gui.
 
 Le moteur expose mise en page typée, texte, contrôles, entrée et composition Graphics annoncée. ML/CSS suivent le frontend GUI, pas CSS navigateur arbitraire ni RML natif. Fermez sur le thread propriétaire et récupérez les retraits différés avant les ressources empruntées. Un nettoyage échoué garde ses ressources pour réessai. Capacités et limites dépendent des fournisseurs natifs ; un plug-in d’éditeur ne les installe pas.
 
 ## SDK et intégration
 
+Pour un projet CMake de bureau, indiquez les SDK RmlUi et Gui compatibles que vous avez installés. Pour une mise à niveau à partir des sources, recompilez RmlUi et ses dépendances avec le SDK choisi.
+
 ```cmake
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptRmlUi CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::RmlUi)
 ```
 

@@ -35,7 +35,7 @@ class NativeSymbolsTests(unittest.TestCase):
 		obj = self.root / 'answer.o'
 		self.command('cc', '-g', '-O2', '-c', self.source, '-o', obj)
 		original = self.root / 'libanswer.a'
-		self.command('ar', 'rcs', original, obj)
+		self.command('ar', 'rcsU', original, obj)
 		original_digest = digest(original)
 		production = self.root / 'Runtime'
 		production.mkdir()
@@ -44,6 +44,8 @@ class NativeSymbolsTests(unittest.TestCase):
 		self.split.prepare_tree(production, self.symbols)
 		self.assertEqual(digest(original), original_digest)
 		self.assertEqual(digest(self.symbols / original.name), original_digest)
+		# The archive header includes a 12-byte timestamp after the member name.
+		self.assertEqual(int(library.read_bytes()[24:36]), 0)
 		self.assertNotIn('.debug_info', self.command('objdump', '-h', library))
 		self.assertIn('.debug_info', self.command('objdump', '-h', self.symbols / original.name))
 		self.assertEqual(self.command('nm', '-g', '--defined-only', original),

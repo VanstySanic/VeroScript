@@ -1,4 +1,11 @@
 {
+  "diag.coroutine_invalid_context": "suspension is unavailable during initialization, cleanup, or constant evaluation",
+  "diag.coroutine_requires_driver": "coroutine bytecode requires a resumable execution driver",
+  "diag.coroutine_invalid_yield": "yield requires a value or an empty statement",
+  "diag.coroutine_invalid_await": "await requires the task<T> type from concurrent.vs",
+  "diag.hostbinding_invalid_base_class": "Both types in a host inheritance declaration must be classes from the same provider",
+  "diag.hostbinding_base_class_cycle": "host class inheritance cycle",
+  "diag.coroutine_restricted_call": "call can suspend during initialization or cleanup",
   "diag.no_matching_native_overload": "no matching native overload for '{0}'",
   "diag.ambiguous_call_to": "ambiguous call to '{0}'",
   "diag.ambiguous_generic_function_call": "ambiguous generic function call '{0}'; specify type arguments (e.g. {0}<T...>(...))",

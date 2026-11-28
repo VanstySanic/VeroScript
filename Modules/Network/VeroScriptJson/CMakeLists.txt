@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(Json VeroScriptJson_VERSION)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptJson VERSION 0.1.1 LANGUAGES CXX)
+	project(VeroScriptJson VERSION "${VeroScriptJson_VERSION}" LANGUAGES CXX)
 	include(CTest)
 endif()
 
@@ -14,9 +18,12 @@ if(TARGET VeroScript)
 	set(_vs_json_default_bindings ON)
 endif()
 option(VEROSCRIPT_JSON_BUILD_BINDINGS "Build script bindings using Core or an installed matching Core SDK" ${_vs_json_default_bindings})
-if(VEROSCRIPT_JSON_BUILD_BINDINGS AND NOT TARGET VeroScript)
-	find_package(VeroScript 0.1.1 EXACT CONFIG REQUIRED)
-	add_library(VeroScript ALIAS VeroScript::VeroScript)
+if(VEROSCRIPT_JSON_BUILD_BINDINGS)
+	vs_feature_core_requirement(Json _vs_json_requirement)
+	vs_select_source_core(VS_VEROSCRIPT_NATIVE_VERSION _vs_json_core "" "${_vs_json_requirement}" VS_VEROSCRIPT_CORE_IMPLEMENTATION)
+	if(NOT TARGET VeroScript)
+		add_library(VeroScript ALIAS ${_vs_json_core})
+	endif()
 endif()
 
 if(CMAKE_CXX_FLAGS MATCHES "-fno-exceptions|/EH[^ ]*-")
@@ -81,10 +88,11 @@ if(EMSCRIPTEN)
 endif()
 
 include(CMakePackageConfigHelpers)
+vs_prepare_sdk_version_check(VeroScriptJson "${VeroScriptJson_VERSION}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptJsonConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptJsonConfig.cmake" INSTALL_DESTINATION lib/cmake/VeroScriptJson)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptJsonConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION "${VeroScriptJson_VERSION}" COMPATIBILITY ExactVersion)
 install(TARGETS VeroScriptJson EXPORT VeroScriptJsonTargets ARCHIVE DESTINATION lib COMPONENT VeroScriptJson)
 install(EXPORT VeroScriptJsonTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptJson COMPONENT VeroScriptJson)
 install(FILES Public/VeroScriptJson.h Public/VeroScriptJsonSchema.h Public/VeroScriptJsonMapping.h

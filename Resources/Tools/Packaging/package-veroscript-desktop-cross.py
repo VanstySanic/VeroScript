@@ -14,7 +14,7 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
@@ -23,6 +23,8 @@ import zipfile
 
 from veroscript_applications import stage_application_runtime
 from veroscript_business_release import load_versions
+from veroscript_cmake_exports import set_interop_sdk_version
+from veroscript_cpp_host import contains_cpp_host, stage_cpp_runtime
 from veroscript_cross_context import CrossPackagingContext
 from veroscript_csharp_packages import stage_csharp_packages
 from veroscript_icons import stage_runtime_icons,verify_runtime_bundle
@@ -61,6 +63,16 @@ class DesktopCrossRelease:
 		version_config=load_versions(self.repo,None,None,None)
 		self.versions=version_config['businesses']
 		self.native_version=version_config['nativeVersion']
+		if self.settings.get('VS_VEROSCRIPT_CSHARP_VERSION')!=self.versions['CSharp']:
+			raise ValueError('C# build/package version mismatch; reconfigure and rebuild the target C# SDK with VS_VEROSCRIPT_CSHARP_VERSION')
+		if cmake_enabled(self.settings,'VEROSCRIPT_INTEROP_STATIC'):
+			raise ValueError('Desktop cross releases require VEROSCRIPT_INTEROP_STATIC=OFF')
+		if not cmake_enabled(self.settings,'VEROSCRIPT_INTEROP_DEFAULT_VM'):
+			raise ValueError('Desktop cross Python wheels require VEROSCRIPT_INTEROP_DEFAULT_VM=ON')
+		for key, directory in (('CMAKE_INSTALL_BINDIR', 'bin'), ('CMAKE_INSTALL_LIBDIR', 'lib'),
+							 ('CMAKE_INSTALL_INCLUDEDIR', 'include')):
+			if PurePosixPath(self.settings.get(key, directory)) != PurePosixPath(directory):
+				raise ValueError(f'Desktop cross releases require {key}={directory}')
 		self.root=safe_output(self.repo,args.output,component=True)
 		self.work=safe_output(self.repo,args.work_directory,component=True)
 		if self.root==self.work or self.root.is_relative_to(self.work) or self.work.is_relative_to(self.root):
@@ -88,7 +100,11 @@ class DesktopCrossRelease:
 			prepared=self.native_symbols.prepare(self.lib/self.static('VeroScript'))
 			if prepared:
 				self.build_id=digest(prepared[0])
-		self.context=CrossPackagingContext(self.repo,args.target_contract,args.catalogs,args.host_cli,self.work/'pack-client',native_jit=cmake_enabled(self.settings,'VEROSCRIPT_ASMJIT_NATIVE_ENABLED'),target_tool=getattr(args,'target_tool',None))
+		backend_versions = {business: self.settings[key] for business, key in
+			(('Jit', 'VS_VEROSCRIPT_ASMJIT_VERSION'), ('Vm', 'VS_VEROSCRIPT_VM_VERSION')) if key in self.settings}
+		self.context=CrossPackagingContext(self.repo,args.target_contract,args.catalogs,args.host_cli,self.work/'pack-client',
+			native_jit=cmake_enabled(self.settings,'VEROSCRIPT_ASMJIT_NATIVE_ENABLED'),
+			backend_versions=backend_versions, target_tool=getattr(args,'target_tool',None))
 		if self.context.target!=self.target:
 			raise ValueError('Compiled metadata and requested target differ')
 		self.jit={'backend':'none','target':'none','nativeCode':False}
@@ -177,6 +193,7 @@ class DesktopCrossRelease:
 		business='Cpp' if cpp else 'CoreSDK'
 		owner='Extensions/Language/Cpp/VeroScriptCpp' if cpp else 'VeroScript'
 		values={'VERSION':self.versions[business],'CORE_VERSION':self.versions['CoreSDK'],'BUILD_ID':self.build_id,
+			'NATIVE_VERSION':self.native_version,
 			'STATIC_PREFIX':'' if self.windows else 'lib','STATIC_SUFFIX':'.lib' if self.windows else '.a',
 			'EXE_SUFFIX':'.exe' if self.windows else '','HAS_ASMJIT':str(int(self.context.native_jit)),
 			'JIT_TEST_HOOKS':'0','APPLICATION_ENABLED':'1','ASMJIT_X64':str(int(self.context.native_jit and self.arch=='x64')),
@@ -191,6 +208,7 @@ class DesktopCrossRelease:
 		(directory/(product+'Config.cmake')).write_text(text,encoding='utf-8')
 		run(self.cmake,'-DOUTPUT_FILE:FILEPATH='+str(directory/(product+'ConfigVersion.cmake')),
 			'-DPACKAGE_SEMANTIC_VERSION:STRING='+self.versions[business],'-DPACKAGE_POINTER_SIZE:STRING='+str(self.pointer),
+			*(['-DPACKAGE_NATIVE_VERSION='+self.native_version] if not cpp else []),
 			'-P',self.repo/'Resources/Tools/CMake/write-cmake-package-version.cmake')
 
 	def installer(self,business,profile,components):
@@ -220,7 +238,7 @@ class DesktopCrossRelease:
 		if self.windows:
 			download=output/installer_filename(business,self.versions[business],self.target)
 			self.copy(program,download)
-			verify_apphost(download,self.target,expected_payload)
+			verify_apphost(download,self.target,expected_payload,product=(business,self.versions[business]),scratch=self.work)
 		else:
 			package_unix_installer(self.repo,program,output,business,self.versions[business],self.target,expected_payload)
 		shutil.rmtree(publish)
@@ -235,7 +253,7 @@ class DesktopCrossRelease:
 			path.mkdir(parents=True,exist_ok=True)
 			self.copy(self.repo/'LICENSE',path/'LICENSE')
 		if language=='cpp':
-			self.tree('Extensions/Language/Cpp/VeroScriptCpp/Public',parts['Runtime']/'include/Cpp')
+			stage_cpp_runtime(self.repo, self.build, parts['Runtime'], parts['Symbols'], self.target)
 			self.copy(self.lib/self.static('VeroScriptCpp'),parts['Runtime']/'lib'/self.static('VeroScriptCpp'))
 			self.config('cpp',parts['Runtime'])
 			stage_localization(self.repo,parts['Runtime']/'localization','cpp')
@@ -256,7 +274,9 @@ class DesktopCrossRelease:
 					if destination.exists():
 						shutil.rmtree(destination)
 					rid=('osx' if self.platform=='macos' else 'win' if self.windows else 'linux')+'-'+self.arch
-					run('dotnet','publish',self.repo/'Extensions/Language/CSharp'/project/'Cli'/(project+'.Cli.csproj'),'-c','Release','-f','net9.0','-r',rid,'--self-contained','false','-o',destination)
+					run('dotnet','publish',self.repo/'Extensions/Language/CSharp'/project/'Cli'/(project+'.Cli.csproj'),
+						'-c','Release','-f','net9.0','-r',rid,'--self-contained','false',
+						'-p:Version='+self.versions['CSharp'],'-o',destination)
 					self.copy(self.interop,destination/self.shared)
 			else:
 				self.tree('Extensions/Language/Python/VeroScriptPythonAot/Public',parts['Aot']/'include/PythonAot')
@@ -269,6 +289,8 @@ class DesktopCrossRelease:
 		self.symbols(parts['Symbols'],sources)
 		if self.windows:
 			for path in (self.build/'Extensions/Language'/prefix).rglob('*.pdb'):
+				if language=='cpp' and contains_cpp_host((path.relative_to(self.build).as_posix(),)):
+					continue
 				self.copy(path,parts['Symbols']/'native'/path.relative_to(self.build/'Extensions/Language'/prefix))
 			if language=='csharp':
 				for path in (self.repo/'Extensions/Language/CSharp').rglob('*.pdb'):
@@ -333,6 +355,7 @@ class DesktopCrossRelease:
 		self.crt(interop)
 		self.prepare(interop,self.work/'interop-symbols')
 		run(self.cmake,'-DOUTPUT_FILE:FILEPATH='+str(interop/'lib/cmake/VeroScriptInterop/VeroScriptInteropConfigVersion.cmake'),'-DPACKAGE_SEMANTIC_VERSION:STRING='+self.versions['Interop'],'-DPACKAGE_POINTER_SIZE:STRING='+str(self.pointer),'-P',self.repo/'Resources/Tools/CMake/write-cmake-package-version.cmake')
+		set_interop_sdk_version(interop, self.versions['Interop'])
 		self.archive('interop','VeroScriptInteropSDK',interop)
 		shared=self.args.shared_directory.resolve()
 		for path in shared.rglob('*'):
@@ -392,7 +415,9 @@ class DesktopCrossRelease:
 
 	def wheels(self,interop,reference):
 		from veroscript_desktop_cross_wheels import build_matrix
-		build_matrix(self.repo,self.build,interop,self.args.python_sdk,reference,self.root/'distributions/python',self.work/'python-wheels',self.target,self.versions['Python'],self.args.windows_crt)
+		build_matrix(self.repo,self.build,interop,self.args.python_sdk,reference,self.root/'distributions/python',
+			self.work/'python-wheels',self.target,self.versions['Python'],self.args.windows_crt,
+			interop_version=self.versions['Interop'])
 
 
 def main():

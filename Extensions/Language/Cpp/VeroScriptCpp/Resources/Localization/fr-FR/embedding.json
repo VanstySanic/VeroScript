@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "{0} n'est pas autorisé lorsqu'un appel de session est en cours",
   "diag.hot_reload_state_migration_failed": "Échec de la migration de l'état de rechargement à chaud : {0}",
   "diag.hot_reload_initialization_failed": "l'initialisation du rechargement à chaud n'a pas été terminée ; restauré le module précédent",
+  "diag.hot_reload_validation_requires_prepared": "la validation du rechargement à chaud exige un candidat préparé, un rappel de validation et le thread propriétaire de la session au repos",
+  "diag.hot_reload_candidate_rejected": "le candidat du rechargement à chaud a été refusé",
+  "diag.hot_reload_candidate_validation_failed": "la validation du candidat du rechargement à chaud a échoué ({0})",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "LoadFile n'est pas autorisé lorsque l'exécution est en cours",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "LoadSource n'est pas autorisé lorsque l'exécution est en cours",
   "diag.nothing_to_reload": "rien à recharger",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults nécessite un objet non nul",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults a reçu un type d'objet qui n'est pas présent dans le module chargé : {0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults a rencontré un graphique d'héritage non valide pour le type : {0}",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults n'a pas pu trouver le corps des valeurs par défaut compilé pour le type : {0}"
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults n'a pas pu trouver le corps des valeurs par défaut compilé pour le type : {0}",
+  "diag.session_coroutine_start_requires_loaded_program": "le démarrage exige le thread propriétaire au repos et un programme chargé avec les coroutines activées",
+  "diag.session_coroutine_entry_requires_free_function": "le point d’entrée de la coroutine doit désigner une seule fonction libre",
+  "diag.session_coroutine_borrowed_argument": "les arguments de la coroutine ne peuvent pas emprunter le stockage d’exécution",
+  "diag.session_coroutine_invalid_or_busy": "handle de coroutine non valide ou exécution occupée",
+  "diag.session_coroutine_ended": "la coroutine est déjà terminée",
+  "diag.session_coroutine_value_safe_point_failed": "impossible d’atteindre le point sûr des valeurs de la coroutine"
 }

@@ -4,6 +4,8 @@
 
 原生 API 使用 VeroScript::Gui，指令碼使用 VS::Gui。框架提供元件樹、宣告私有 id 範圍、生命週期、型別化屬性、Attribute、事件、Context/Application、主題、展示動畫與 i18n 畫面更新快照。已提供基礎、集合和導覽控制項，以及模態對話框。選用編輯器配套由獨立指南說明。
 
+本參考依目前的 Gui 原始碼編寫。使用已安裝的 SDK 時，請選擇符合該 SDK 的 GUI 服務契約與建置身分的提供者。
+
 ## 編譯與建構
 
 宿主先在目錄登記 RegisterScriptBindings，再於載入前呼叫 ConfigureGuiScriptEngine。已發布模組環境的權威目錄亦須包含相同 GUI 繫結。變更設定時複製環境，不原地修改已發布內容。
@@ -31,6 +33,8 @@ Type::Create().Property(value)[{ children }] 建立的 Builder 可直接隱含�
 自訂事件依精確參數、傳回型別與 delegate/multicast_delegate 種類處理。原生輸入使用擷取、目標、冒泡路由。停止傳播、立即停止與取消預設動作是三種不同操作。ML 回呼預設使用弱參照，明確使用 Core 強繫結時保留原有所有權。
 
 每項宣告有私有 id 範圍，使用處加入的子元素不會變成模板私有部件。elements.Require("part") 在宣告範圍查詢。相對資源依所屬 ML/CSS/VS 模組解析，不依行程目前目錄。 `elements.Find("part")` 找不到元件時回傳 `nullptr`；`elements.Require("part")` 則斷言查詢成功。
+
+`AddInternalChildren(values)` 依輸入順序批次追加元件的內部子元件，適合一次建立多個內部元件時使用。`AddInternalChild` 追加一個，`PrependInternalChild` 將一個元件放到其他內部子元件之前。`SetChildren` 替換外部內容時保留內部子元件。請在屬性 getter 之外變更樹狀結構。
 
 VSWCSS 支援型別/Mark、*、class/id、複合、後代/子代、狀態與受限制的 var。未支援語法會產生診斷。優先順序為型別預設、主題、本地樣式、本地設定/繫結。Setter 替換 Getter，ClearX 不會恢復以前的 Getter。Style 不自動賦予自訂型別動畫映射。
 
@@ -78,7 +82,7 @@ Image、BackgroundImage、MaskImage 的 Getter 對直接值及綁定值統一回
 
 OnPaint(PaintContext canvas) 在背景之後、子控件之前，以內容區座標繪製。VS 提供 FillRect、DrawLine、DrawImage、PushClip/PopClip、GetWidth/GetHeight；原生 `FPaintContext` 另有網格與變換。裁剪座標固定，變換影響後續幾何。畫布限回調內有效，繪製時不可修改 GUI，裁剪須配對。
 
-BakeGuiApplication 可使用 FGuiAssetOptions；gui-compile 的 --asset 可重複指定圖片／字型。清單以工作目錄解析，內部引用仍相對模組。SDK 包含第三方字型與解碼授權聲明。GUI 契約 0.1.1，產品版本 0.1.1。
+BakeGuiApplication 可使用 FGuiAssetOptions；gui-compile 的 --asset 可重複指定圖片／字型。清單以工作目錄解析，內部引用仍相對模組。SDK 包含第三方字型與解碼授權聲明。
 
 ```cpp
 @GuiWidget
@@ -112,7 +116,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage 與 VeroScriptFont 定義通用資源介面。VeroScriptStb 提供 `image/stb`；VeroScriptFontBackend 提供 `font/font-backend` 及獨立的 `text-layout/font-backend` 服務。原生 GUI 主程式透過 `FBackendOptions.Images` / `Fonts` / `TextLayouts` 注入圖片與字型。請選用支援所選 Font 與文字版面契約的主程式和配套 SDK，並安裝所需服務、後端套件及授權文件。
 
-`ApplicationOptions.FontBackend` 與 `TextLayoutBackend` 分別選擇服務。空值繼承宿主／CLI 的選擇（`--font-backend`、`--text-layout-backend`）；`auto` 由工廠選擇提供者，`none` 停用該選用服務。原生宿主未為該服務提供預設選擇時，以 `font-backend` 作為一般回退。 原生主機提供 `FApplicationFactories.Font`／`TextLayout` 或 `Fonts`／`TextLayouts` 實體。使用與 GUI `0.1.1`、Font `0.1.2`、text-layout `0.1.0` 相容的提供者；上下文存續期間保留字型／版面服務，替換共用設定前關閉所有上下文。`FTextLayout::Create` 的首參傳入所選版面服務。
+`ApplicationOptions.FontBackend` 與 `TextLayoutBackend` 分別選擇服務。空值繼承宿主／CLI 的選擇（`--font-backend`、`--text-layout-backend`）；`auto` 由工廠選擇提供者，`none` 停用該選用服務。原生宿主未為該服務提供預設選擇時，以 `font-backend` 作為一般回退。 原生主機提供 `FApplicationFactories.Font`／`TextLayout` 或 `Fonts`／`TextLayouts` 實體。請選擇與已安裝 Gui 建置相符的提供者。本原始碼中的 Font 和 `text-layout` 服務契約分別為 `0.1.2` 和 `0.1.0`。上下文存續期間保留字型／版面服務，替換共用設定前關閉所有上下文。`FTextLayout::Create` 的首參傳入所選版面服務。
 
 ## 基礎控制項
 
@@ -124,7 +128,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged／Submitted 回
 
 支援滑鼠、觸控、Space／Enter、Tab／Shift+Tab、方向鍵、Home／End、PageUp／PageDown；PreventDefault 阻止預設行為。樣式增加 :checked／:read-only。ScrollView 支援滾輪、觸控及鍵盤；ScrollX/Y 為請求偏移，GetActualScrollX/Y、GetScrollWidth/Height 為最近布局結果。
 
-編輯支援邏輯碼點選區、剪貼簿、撤銷／重做、唯讀、預留文字與 IME。Select 終點不含在選區；邏輯選區可對應多個視覺區段。箭頭、指標命中與 IME 光標共用顯示行布局，Backspace/Delete 保留邏輯刪除順序；復原、焦點切換及重建保留活動端點與雙向邊界光標歸屬。文字上限 1 MiB UTF-8，每個歷史最多 128 份／8 MiB。Application 接入平台，嵌入宿主提供 FTextInputServices；剪貼簿錯誤回復編輯。實體 IME、可存取性、完整字素導覽及其他平台仍須驗證或實作。GUI 契約 0.1.1 須一起重建，產品 0.1.1。範例：[ML](../../../../Examples/Controls/main.vs)、[頁面](../../../../Examples/Controls/page.vswml)、[樣式](../../../../Examples/Controls/page.vswcss)、[程式碼](../../../../Examples/Controls/code.vs)。
+編輯支援邏輯碼點選區、剪貼簿、撤銷／重做、唯讀、預留文字與 IME。Select 終點不含在選區；邏輯選區可對應多個視覺區段。箭頭、指標命中與 IME 光標共用顯示行布局，Backspace/Delete 保留邏輯刪除順序；復原、焦點切換及重建保留活動端點與雙向邊界光標歸屬。文字上限 1 MiB UTF-8，每個歷史最多 128 份／8 MiB。Application 接入平台，嵌入宿主提供 FTextInputServices；剪貼簿錯誤回復編輯。實體 IME、可存取性、完整字素導覽及其他平台仍須驗證或實作。範例：[ML](../../../../Examples/Controls/main.vs)、[頁面](../../../../Examples/Controls/page.vswml)、[樣式](../../../../Examples/Controls/page.vswcss)、[程式碼](../../../../Examples/Controls/code.vs)。
 
 Checked、Value、範圍／步長、ReadOnly 及捲動偏移由程式碼或 ML 設定，樣式僅設定外觀與方向。TextBox 移除未繫結單行文字的換行／定位字元，GetActualValue 讀取實際文字。
 
@@ -144,7 +148,7 @@ NumberBox 使用 double Value/Minimum/Maximum/Step（預設 0/0/100/1），提�
 
 Popup 為非模態浮層，錨定邏輯父項，脫離一般佈局與祖先裁剪並顯示於其上，保留邏輯事件路由。OffsetX/Y 調整，視口限制位置，必要時翻到上方；尺寸與外觀沿用樣式。Open 預設 false；Escape 或外部按下（DismissOnOutside=true）發出 OpenChanged(Popup,bool)，外部按下被消耗。綁定 Open 保留來源，焦點顯式設定；關閉可恢復先前可用焦點。IME 優先處理 Escape。ToolTip 整棵子樹不可互動；AutoOpen=true 時依父項懸停與 Delay（0.5 秒）開關，離開或重設滑鼠即隱藏；false 時使用 Open。IsActuallyOpen 讀最近狀態，Modal=true 啟用模態焦點限制，Dialog 預設使用此設定。
 
-Columns、DividerSize、Vertical、OffsetX/Y、Delay 可寫入 CSS，其餘資料及綁定政策由程式／ML 設定。所有類型共用既有建構器、屬性與事件鏈路。GUI 契約 **0.1.1** 需一起重建，後端宣告 bExtendedControls；產品仍 0.1.1。[入口](../../../../Examples/AdditionalControls/main.vs)、[ML](../../../../Examples/AdditionalControls/page.vswml)、[CSS](../../../../Examples/AdditionalControls/page.vswcss)。
+Columns、DividerSize、Vertical、OffsetX/Y、Delay 可寫入 CSS，其餘資料及綁定政策由程式／ML 設定。所有類型共用既有建構器、屬性與事件鏈路。實作這些控制項的後端應宣告 `bExtendedControls=true`。[入口](../../../../Examples/AdditionalControls/main.vs)、[ML](../../../../Examples/AdditionalControls/page.vswml)、[CSS](../../../../Examples/AdditionalControls/page.vswcss)。
 
 Image／Text 自帶內容也依等寬格子排在子控件前。Splitter 預設高度為 120 個介面單位。
 
@@ -172,7 +176,7 @@ Application 依 Platform 能力連接系統游標與視窗滑鼠擷取。嵌入�
 
 拖曳離開視窗仍維持游標與擷取；放開、取消、裝置移除、失焦、重設或關閉會清理狀態。排版與樣式變動會刷新靜止游標。MouseEntered／MouseLeft 是視窗通知，GUI 根事件為 mouse-entered／mouse-left；離開清除懸停與 ToolTip，不取消拖曳或鍵盤焦點，外部宿主也須轉送。
 
-服務錯誤與例外轉成錯誤結果。取得擷取失敗會回復邏輯狀態；游標失敗可由 Update 重試，更換服務與 Close 保留未完成的清理。解除服務恢復可見預設游標並釋放所持擷取。GUI 契約 **0.1.1**，產品仍為 **0.1.1**；提供者與使用者一起重建。
+服務錯誤與例外轉成錯誤結果。取得擷取失敗會回復邏輯狀態；游標失敗可由 Update 重試，更換服務與 Close 保留未完成的清理。解除服務恢復可見預設游標並釋放所持擷取。
 
 擷取同步先於游標求值執行，游標出錯不會阻止釋放系統滑鼠擷取。宿主只提供 SetMouseCapture 時，該服務不會額外求值 Cursor。公開指標操作會保持內容存活至宿主回呼返回，包括宿主在回呼中釋放其最後一個參考的情況。
 
@@ -186,7 +190,7 @@ Application.Run 將 WaitMilliseconds 作為閒置影格的最長間隔（預設 
 
 GUI 繼承宿主執行設定。選擇執行後端時，將 `--backend=vm` 或 `--jit-backend="/path/to/Jit" --backend=jit` 放在 `gui-preview` 之前。C++ 宿主設定 FEngineConfig.ExecutionBackend 和 JitBackendFactory（LoadJitBackend 的結果）。沒有 JIT 工廠的 mixed、偵錯、保留狀態的初始化與有界清理使用 VM。持久工作階段的一般函式可依宿主設定使用 JIT。載入原始碼前應檢查 `VeroScriptSession::ApplyConfig` 的回傳值並傳遞拒絕原因。
 
-正式發行套件為 `vs-gui`、`vs-rmlui`，產品版本均為 `0.1.1`。Gui 依賴 Platform／Graphics／Image／Font，RmlUi 依賴 Gui；後端按需選擇。原生 SDK 使用 `find_package(VeroScriptGui)`；腳本 SDK 加上 `COMPONENTS Bindings`，並提供匹配的 Core／C++ Runtime SDK。保留 `VeroScriptGuiFramework` 相容入口。
+發行套件為 `vs-gui` 和 `vs-rmlui`。請依目標平台的發行資訊清單選擇配套套件。Gui 依賴 Platform／Graphics／Image／Font，RmlUi 依賴 Gui；後端按需選擇。原生 SDK 使用 `find_package(VeroScriptGui)`；腳本 SDK 加上 `COMPONENTS Bindings`，並提供匹配的 Core／C++ Runtime SDK。保留 `VeroScriptGuiFramework` 相容入口。
 
 ## 指令碼與主程式契約
 
@@ -202,7 +206,7 @@ TextArea 保留邏輯 CR、LF、CRLF、NEL（U+0085）、行分隔符（U+2028�
 
 宿主文字輸入服務回呼可以查詢 GUI 狀態；回呼返回前，Context 和已掛載控制項的修改、服務替換及 Close 會被拒絕。
 
-核心公開 ABI 或位元組碼內部配置變更後，應使用相符的 Core／C++ Runtime SDK 重新建構 GuiScript 與原生提供者，並重新產生對應配置的位元組碼套件。產品版本同為 0.1.1 不能單獨說明二進位相容性。
+核心公開 ABI 或位元組碼內部配置變更後，應使用相符的 Core／C++ Runtime SDK 重新建構 GuiScript 與原生提供者，並重新產生對應配置的位元組碼套件。請依所用 SDK 與提供者的實際建置核對二進位相容性。
 
 ## 通知式繫結與批次更新
 

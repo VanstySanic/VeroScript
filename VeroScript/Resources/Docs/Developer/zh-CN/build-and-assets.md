@@ -22,6 +22,16 @@
 
 - [本地化资源与部署](localization-and-resources.md)
 
+<a id="source-core-sdk-selection"></a>
+
+## 从源码构建适配器时选择 Core SDK
+
+Json 和 Network 系列的脚本绑定使用 `vs_select_source_core`。Image、Font、Stb、FontBackend、Gui 和 RmlUi 接入 Core 时也使用此辅助函数。没有显式要求时，它以 `VeroScriptVersion.h` 声明的原生版本为下限。它先检查已经导入或定义的 Core 目标。没有 Core 目标时，按 SDK 记录的原生版本查找已安装 SDK。
+
+对于 Json、Network、Http、WebSocket、Boost 和 Curl，`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` 未设置或为空时采用 `>=0.2.1`，不设上限。模块名用大写，例如 `VEROSCRIPT_JSON_CORE_REQUIREMENT`。支持精确版本 `0.2.1`、最低版本 `>=0.2.1` 及范围 `>=0.2.1 <0.3.0`，范围的上限不包含在内。要恢复默认值，可清除旧缓存值或将变量设为空字符串。这些模块所选的 Core 目标必须提供原生契约和实现身份。
+
+安装后的 Bindings 导出固定所选 Core SDK 的产品版本。Json 和 Network 系列的导出还会校验 Core 实现身份。GUI 脚本功能还使用基于该 Core 构建的 C++ Runtime SDK，并记录该 SDK 自己的产品版本。兼容动态包在运行时能否复用，则按其 `requires.core`、目标 ABI 和依赖另行验证。
+
 <!-- docs-navigation -->
 
 ---

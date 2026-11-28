@@ -2614,7 +2614,23 @@ namespace VeroScript
 				EntryKey = *EnumKey;
 				return true;
 			}
+			if (const auto* HostKey = std::get_if<FHostObjectHandle>(&Key);
+			    HostKey && HostKeyMatchesType(*HostKey, KeyTypeName))
+			{
+				EntryKey = *HostKey;
+				return true;
+			}
+			if (const auto* Object = std::get_if<FObjectHandle>(&Key);
+			    Object && ScriptKeyMatchesType(*Object, KeyTypeName))
+			{
+				EntryKey = FScriptObjectKeyRef{*Object};
+				return true;
+			}
 			ReportError("invalid map key type");
+			if (std::holds_alternative<FObjectHandle>(Key))
+			{
+				(void)ReleaseValue(Key, {});
+			}
 			return false;
 		};
 		if (auto* MapHandle = std::get_if<FMapHandle>(MapStorage))
@@ -2641,7 +2657,8 @@ namespace VeroScript
 		Ref.MapSlot = MapLocalSlot;
 		Ref.SetKey(std::move(EntryKey));
 		OutRef = std::move(Ref);
-		return BindElementReference(OutRef);
+		const bool bBound = BindElementReference(OutRef);
+		return (!std::holds_alternative<FObjectHandle>(Key) || ReleaseValue(Key, {})) && bBound;
 	}
 
 	bool VeroScriptVm::JitTryCallNativeScalar(

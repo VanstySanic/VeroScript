@@ -46,6 +46,10 @@ veroscript uninstall example-math --path ./app
 
 `uninstall` 接受已宣告的根相依，移除對應相依宣告，並裁剪其他根不再需要的間接相依；仍被其他根使用的共用相依會保留。不能按名稱直接解除安裝僅作為間接相依存在的套件，應移除或調整依賴它的根。無參照的舊安裝世代可在活動租約釋放後另以 `clean` 回收。
 
+<a id="retarget-upgraded-core"></a>
+
+在相同作業系統、架構和環境中更換 Core 版本或建置後，使用新版 Runtime 執行 `veroscript install --path ./app`。安裝成功後會針對該 Core 重新驗證相依性並更新鎖定檔。相容封存檔可保留原雜湊並繼續使用。這項操作省略 `--locked`，因為該選項要求鎖定檔中的原目標。切換至其他目標時請使用個別的鎖定檔。
+
 ## 執行與部署
 
 執行、檢查、eval、REPL、watch、位元組碼封裝及受支援原始碼 AOT 使用選定環境。未明確選擇時，指令碼從入口尋找專案，eval/REPL 從啟動位置尋找，再回退到目前元件。LSP/DAP/Interop 接入由各介面卡負責，不自動共用 CLI 選擇器；DAP 拒絕未支援的明確選擇。AOT 仍需目標對應的原生橋接。

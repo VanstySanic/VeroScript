@@ -6,7 +6,17 @@
 
 데스크톱은 VEROSCRIPT_BUILD_PACKAGE_MANAGER=ON, embedded/mobile/Wasm/Python-only는 기본 OFF입니다. 고정된 정적 curl, miniz, nlohmann/json, PicoSHA2와 라이선스는 모듈에 둡니다. VEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL 또는 기존 CURL 대상은 CURL 7.85+와 일치하는 실행 의존성이 필요합니다. 내장 curl 소스는 SHA-256으로 고정합니다.
 
-VeroScriptPackageManager 설치 구성 요소는 헤더, 라이브러리, 스키마, 의존성 식별 정보와 법적 고지를 내보냅니다. 예제와 README는 설치하지 않으며 6개 언어 문서는 Resources로 게시합니다. 내장 curl의 빌드 구성 요소도 설치하며 Core SDK 패키징은 두 단계를 모두 실행합니다. 이후 게시할 Core SDK 버전과 실제 준비된 Core 라이브러리의 SHA-256으로 의존성을 확정합니다. 심볼 제거 이후에도 적용하며 네이티브 제품 버전이나 이전 빌드 해시만으로는 충분하지 않습니다. 외부 Core SDK 소비자 검사는 HTTP 전송도 생성하여 ZIP/HTTP 링크 의존성을 검증합니다. 소스 API의 영어 진단 및 구조화된 code는 패키지 표시 문구와 분리해 유지합니다.
+VeroScriptPackageManager 설치 구성 요소는 헤더, 라이브러리, 스키마, 의존성 식별 정보와 법적 고지를 내보냅니다. 예제와 README는 설치하지 않으며 등록된 언어 문서는 Resources로 게시합니다. 내장 curl의 빌드 구성 요소도 설치하며 Core SDK 패키징은 두 단계를 모두 실행합니다. 이후 게시할 Core SDK 버전과 실제 준비된 Core 라이브러리의 SHA-256으로 의존성을 확정합니다. 심볼 제거 이후에도 적용하며 네이티브 제품 버전이나 이전 빌드 해시만으로는 충분하지 않습니다. 외부 Core SDK 소비자 검사는 HTTP 전송도 생성하여 ZIP/HTTP 링크 의존성을 검증합니다. 소스 API의 영어 진단 및 구조화된 code는 패키지 표시 문구와 분리해 유지합니다.
+
+<a id="native-module-compatibility"></a>
+
+## 네이티브 모듈 호환성
+
+동적 네이티브 패키지는 `target.abis["native-extension-compat"]`과 `requires.core`를 선언할 수 있습니다. 항목의 `coreBuild`는 바이너리를 생성할 때 사용한 Core 빌드를 식별합니다. 로더는 호스트의 실제 ABI와 검증된 패키지 항목을 확인합니다. `target.coreBuild`를 선언하면 호스트 빌드도 고정됩니다. 라이브러리 직접 로드와 정적 등록에는 일치하는 Core 빌드가 필요합니다.
+
+각 의존성의 지원 버전을 `dependencies.<name>.version`에 선언합니다. 대상이 특정 네이티브 의존성을 요구하면 직접 의존 아카이브의 SHA-256을 `extensions["veroscript.native-dependencies"]`에 기록합니다. 설치, 환경 구성, 배포 과정에서 선택한 아카이브의 식별 정보를 검증합니다.
+
+같은 플랫폼에서 Core를 업그레이드한 뒤 `install`은 의존성 그래프를 다시 검증하고 새 잠금 파일을 커밋합니다. 호환 아카이브는 버전과 해시를 유지합니다. `--locked`는 원래 잠금 파일의 대상을 요구합니다.
 
 ## 트랜잭션과 수명
 

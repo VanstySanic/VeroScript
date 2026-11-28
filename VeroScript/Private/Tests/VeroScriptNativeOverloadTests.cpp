@@ -110,6 +110,235 @@ namespace
 		}
 		return true;
 	}
+	bool CheckComputedPropertiesAndNullableParameters(const std::string& Backend)
+	{
+		struct FBox
+		{
+			FHostTypeId Id;
+			FHostTypeId GroupId;
+			int Evaluations = 0;
+			int Reads = 0;
+			int Writes = 0;
+			int GroupReads = 0;
+			int GroupWrites = 0;
+			std::int32_t Value = 10;
+		} Box;
+		struct FGroup
+		{
+			FBox* Box;
+			std::int32_t Value;
+
+			static FHostObjectHandle Make(const FGroup& Value)
+			{
+				return MakeHostObject(Value.Box->GroupId.Value, "NumberGroup", new FGroup(Value), [](void* Payload)
+				{
+					delete static_cast<FGroup*>(Payload);
+				});
+			}
+		};
+		FHostBindingRegistry Registry;
+		std::string Error;
+		if (!Registry.RegisterType("NumbersBox", EHostTypeKind::Class, Box.Id, Error) ||
+		    !Registry.RegisterType("NumberGroup", EHostTypeKind::Struct, Box.GroupId, Error))
+		{
+			return false;
+		}
+		const auto Make = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			auto& State = *static_cast<FBox*>(C.UserData);
+			++State.Evaluations;
+			Out = MakeHostObject(State.Id.Value, "NumbersBox", &State);
+			return true;
+		};
+		FHostMemberDesc Constructor;
+		Constructor.Kind = EHostMemberKind::Constructor;
+		Constructor.ParamTypes = {ENativeType::HostObject};
+		Constructor.ParamHostTypeNames = {"NumbersBox"};
+		Constructor.ReturnType = ENativeType::HostObject;
+		Constructor.UserData = &Box;
+		Constructor.Callback = [](const FNativeCallContext& C, FValue& Out, std::string& Err)
+		{
+			const auto* Other = std::get_if<FHostObjectHandle>(&C.Args[0]);
+			if (C.HostThis || !Other || *Other)
+			{
+				Err = "constructor requires an ordinary empty class argument";
+				return false;
+			}
+			auto& State = *static_cast<FBox*>(C.UserData);
+			State.Evaluations = State.Reads = State.Writes = 0;
+			State.Value = 10;
+			Out = MakeHostObject(State.Id.Value, "NumbersBox", &State);
+			return true;
+		};
+		FHostMemberDesc Getter;
+		Getter.Kind = EHostMemberKind::PropertyGetter;
+		Getter.Name = "rows";
+		Getter.ReturnType = ENativeType::Array;
+		Getter.ReturnElementTypeName = "array<int>";
+		Getter.Callback = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			auto& State = *static_cast<FBox*>(C.HostThis);
+			++State.Reads;
+			auto Row = std::make_shared<FDynamicArray>();
+			Row->ElementTypeName = "int";
+			Row->TypeName = "array<int>";
+			Row->Elements.push_back(State.Value);
+			auto Rows = std::make_shared<FDynamicArray>();
+			Rows->ElementTypeName = "array<int>";
+			Rows->TypeName = "array<array<int>>";
+			Rows->Elements.push_back(std::move(Row));
+			Out = std::move(Rows);
+			return true;
+		};
+		FHostMemberDesc Setter;
+		Setter.Kind = EHostMemberKind::PropertySetter;
+		Setter.Name = "rows";
+		Setter.ParamTypes = {ENativeType::Array};
+		Setter.ParamElementTypeNames = {"array<int>"};
+		Setter.Callback = [](const FNativeCallContext& C, FValue&, std::string&)
+		{
+			auto& State = *static_cast<FBox*>(C.HostThis);
+			++State.Writes;
+			const auto& Rows = *std::get<FDynamicArrayHandle>(C.Args[1]);
+			const auto& Row = *std::get<FDynamicArrayHandle>(Rows.Elements.at(0));
+			State.Value = std::get<std::int32_t>(Row.Elements.back());
+			return true;
+		};
+		FHostMemberDesc GroupGetter;
+		GroupGetter.Kind = EHostMemberKind::PropertyGetter;
+		GroupGetter.Name = "group";
+		GroupGetter.ReturnType = ENativeType::HostObject;
+		GroupGetter.ReturnHostTypeName = "NumberGroup";
+		GroupGetter.Callback = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			auto& State = *static_cast<FBox*>(C.HostThis);
+			++State.Reads;
+			Out = FGroup::Make({&State, State.Value});
+			return true;
+		};
+		FHostMemberDesc GroupSetter;
+		GroupSetter.Kind = EHostMemberKind::PropertySetter;
+		GroupSetter.Name = "group";
+		GroupSetter.ParamTypes = {ENativeType::HostObject};
+		GroupSetter.ParamHostTypeNames = {"NumberGroup"};
+		GroupSetter.Callback = [](const FNativeCallContext& C, FValue&, std::string&)
+		{
+			auto& State = *static_cast<FBox*>(C.HostThis);
+			++State.Writes;
+			State.Value = static_cast<const FGroup*>(std::get<FHostObjectHandle>(C.Args[1])->Payload)->Value;
+			return true;
+		};
+		FHostMemberDesc ValuesGetter;
+		ValuesGetter.Kind = EHostMemberKind::PropertyGetter;
+		ValuesGetter.Name = "values";
+		ValuesGetter.ReturnType = ENativeType::Array;
+		ValuesGetter.ReturnElementTypeName = "int";
+		ValuesGetter.Callback = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			const auto& Group = *static_cast<FGroup*>(C.HostThis);
+			++Group.Box->GroupReads;
+			auto Values = std::make_shared<FDynamicArray>();
+			Values->TypeName = "array<int>";
+			Values->ElementTypeName = "int";
+			Values->Elements.push_back(Group.Value);
+			Out = std::move(Values);
+			return true;
+		};
+		FHostMemberDesc ValuesSetter;
+		ValuesSetter.Kind = EHostMemberKind::PropertySetter;
+		ValuesSetter.Name = "values";
+		ValuesSetter.ParamTypes = {ENativeType::Array};
+		ValuesSetter.ParamElementTypeNames = {"int"};
+		ValuesSetter.Callback = [](const FNativeCallContext& C, FValue&, std::string&)
+		{
+			const auto& Group = *static_cast<FGroup*>(C.HostThis);
+			++Group.Box->GroupWrites;
+			const auto& Values = *std::get<FDynamicArrayHandle>(C.Args[1]);
+			*C.MutableArgs[0] = FGroup::Make({Group.Box, std::get<std::int32_t>(Values.Elements.back())});
+			return true;
+		};
+		const auto CloneGroup = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			Out = FGroup::Make(*static_cast<const FGroup*>(C.HostThis));
+			return true;
+		};
+		const auto Stats = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			const auto& State = *static_cast<FBox*>(C.UserData);
+			Out = static_cast<std::int32_t>(State.Evaluations * 1000 + State.Reads * 100 + State.Writes * 10 + State.Value);
+			return true;
+		};
+		if (!Registry.RegisterMember(Box.Id, Constructor, Error) || !Registry.RegisterMember(Box.Id, Getter, Error) ||
+		    !Registry.RegisterMember(Box.Id, Setter, Error) ||
+		    !Registry.SetTypeInheritable(Box.Id, true, Error) ||
+		    !Registry.RegisterTypeSubclassFactory(Box.Id, Make, &Box, Error) ||
+		    !Registry.RegisterMember(Box.Id, GroupGetter, Error) || !Registry.RegisterMember(Box.Id, GroupSetter, Error) ||
+		    !Registry.RegisterMember(Box.GroupId, ValuesGetter, Error) || !Registry.RegisterMember(Box.GroupId, ValuesSetter, Error) ||
+		    !Registry.RegisterTypeClone(Box.GroupId, CloneGroup, nullptr, Error) ||
+		    !Registry.RegisterNative("numbers_box", FNativeTypeDesc::Host("NumbersBox"), {}, Make, &Box, Error) ||
+		    !Registry.RegisterNative("stats", ENativeType::Int, {}, Stats, &Box, Error))
+		{
+			std::cerr << Error << '\n';
+			return false;
+		}
+		if (!Run(Registry,
+		    "class DerivedBox:NumbersBox{public:static array<array<int>> rows={array<int>{3}};};"
+		    "void main(){NumbersBox empty=NumbersBox(nullptr);"
+		    "numbers_box().rows[0][0]+=5;assert(stats()==1125);"
+		    "numbers_box().rows[0].push(7);assert(stats()==2227);"
+		    "NumbersBox reset=NumbersBox(nullptr);"
+		    "numbers_box().group.values.push(8);assert(stats()==1118);"
+		    "numbers_box().group.values=array<int>{9};assert(stats()==2229);"
+		    "DerivedBox child=DerivedBox();int before=stats();"
+		    "child.rows[0][0]+=1;child.rows[0].push(7);"
+		    "assert(DerivedBox::rows[0][0]==4);assert(len(DerivedBox::rows[0])==2);assert(stats()==before);}", Backend))
+		{
+			return false;
+		}
+		const int Modes = Backend.empty() ? 2 : 3;
+		return Box.GroupReads == Modes && Box.GroupWrites == Modes * 2;
+	}
+
+	bool CheckRegisteredHostBase(const std::string& Backend)
+	{
+		FHostBindingRegistry Registry;
+		std::string Error;
+		FHostTypeId Base, Derived, Leaf;
+		if (!Registry.RegisterType("NativeBase", EHostTypeKind::Class, Base, Error) ||
+		    !Registry.RegisterType("NativeDerived", EHostTypeKind::Class, Derived, Error) ||
+		    !Registry.RegisterType("NativeLeaf", EHostTypeKind::Class, Leaf, Error) ||
+		    !Registry.SetTypeBase(Leaf, Derived, Error) || !Registry.SetTypeBase(Derived, Base, Error) ||
+		    Registry.SetTypeBase(Base, Leaf, Error))
+		{
+			return false;
+		}
+		const auto Create = [](const FNativeCallContext& C, FValue& Out, std::string&)
+		{
+			Out = MakeHostObject(static_cast<const FHostTypeId*>(C.UserData)->Value,
+			    "NativeLeaf", C.UserData, nullptr,
+			    [](void*, void*, std::string_view Expected)
+			{
+				return Expected == "NativeBase" || Expected == "NativeDerived";
+			});
+			return true;
+		};
+		if (!Registry.RegisterNative("new_leaf", FNativeTypeDesc::Host("NativeLeaf"), {}, Create, &Leaf, Error) ||
+		    !Registry.RegisterNative("accept_base", FNativeTypeDesc::Scalar(ENativeType::Int),
+		        {{FNativeTypeDesc::Host("NativeBase"), 0}}, Tag, reinterpret_cast<void*>(std::intptr_t{42}), Error))
+		{
+			return false;
+		}
+		std::string Catalog;
+		FHostBindingRegistry Imported;
+		if (!ExportBindingCatalogJson(Registry, Catalog) ||
+		    !ImportBindingCatalogJson(Catalog, Imported, Error) ||
+		    !Imported.FindType("NativeLeaf") || Imported.FindType("NativeLeaf")->BaseTypeName != "NativeDerived")
+		{
+			return false;
+		}
+		return Run(Registry, "void main(){assert(accept_base(new_leaf())==42);}", Backend);
+	}
+
 	bool CheckBindingCache(const std::string& Backend)
 	{
 		FHostBindingRegistry Registry;
@@ -259,6 +488,10 @@ namespace
 int RunTests(int Argc, char** Argv)
 {
 	const std::string Backend = Argc > 1 ? Argv[1] : "";
+	Stage = "computed property writeback and ordinary nullable class arguments";
+	if (!CheckComputedPropertiesAndNullableParameters(Backend)) return 1;
+	Stage = "registered host class hierarchy";
+	if (!CheckRegisteredHostBase(Backend)) return 1;
 	Stage = "native binding cache refresh";
 	if (!CheckBindingCache(Backend))
 	{
@@ -597,6 +830,7 @@ auto callback=std::bind_method<fn(int)->string>(child,"native_read");assert(call
 		const std::string Root = (std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Resources/Scripts/stdlib").generic_string();
 		FCompileOptions ExtensionOptions = VeroScript::Test::MakeCompileOptions();
 		ExtensionOptions.StdlibSearchPaths = {Root};
+		ExtensionOptions.ScriptCompileExtensions.TimeoutMilliseconds = 20000;
 		ExtensionOptions.ScriptCompileExtensions.Bindings = &R;
 		ExtensionOptions.ScriptCompileExtensions.bBindingsDeterministic = true;
 		ExtensionOptions.ScriptCompileExtensions.BindingConfiguration = "native-overloads-0.1.1";

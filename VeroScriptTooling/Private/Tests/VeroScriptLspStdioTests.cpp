@@ -1161,7 +1161,31 @@ int main()
 		}
 	}
 
-	#if !defined(_WIN32)
+	#if defined(_WIN32)
+	{
+		constexpr const char* LocalUri = "file:///C:/veroscript-tests/local%20authority.vs";
+		std::ostringstream LocalInput;
+		LocalInput << Request(1, "initialize") << Notification("initialized");
+		LocalInput << Notification("textDocument/didOpen",
+		    "{\"textDocument\":{\"uri\":\"file://LoCaLhOsT/C%3A/veroscript-tests/local%20authority.vs\","
+		    "\"languageId\":\"veroscript\",\"version\":1,\"text\":\"int answer(){return 42;}\\nint main(){return answer();}\\n\"}}");
+		LocalInput << Request(2, "textDocument/definition",
+		    std::string("{\"textDocument\":{\"uri\":") + JsonQuote(LocalUri) +
+		        "},\"position\":{\"line\":1,\"character\":20}}");
+		LocalInput << Request(3, "shutdown") << Notification("exit");
+		std::istringstream LocalIn(LocalInput.str());
+		std::ostringstream LocalOut;
+		const int LocalExit = RunTranscript(LocalIn, LocalOut);
+		const std::string LocalOutput = LocalOut.str();
+		if (!Expect(LocalExit == 0 && !LastDiagnosticsForUri(LocalOutput, LocalUri).empty() &&
+		        Contains(ResponseForId(LocalOutput, 2), "\"uri\":" + JsonQuote(LocalUri)),
+		        "Windows localhost file URI and drive file URI share the same local overlay"))
+		{
+			std::cerr << LocalOutput << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+	#else
 	{
 		std::ostringstream LocalInput;
 		LocalInput << Request(1, "initialize") << Notification("initialized");

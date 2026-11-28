@@ -12,5 +12,5 @@ namespace VeroScript::Gui
 	std::string_view GetGuiCompilationFingerprint();
 	const std::string& GetGuiScriptLibraryPath();
 	bool IsGuiScriptLibraryPath(const std::string& Path);
-	bool ConfigureGuiLibrarySources(FEngineConfig& Config, std::string& Error);
+	bool ConfigureGuiLibrarySources(FEngineConfig& Config, bool bImplicitFramework, std::string& Error);
 } // namespace VeroScript::Gui

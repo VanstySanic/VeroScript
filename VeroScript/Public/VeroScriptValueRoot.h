@@ -83,6 +83,8 @@ namespace VeroScript
 
 	private:
 		friend class FValueRoot;
+		friend class VeroScriptSession;
+		void SuspendGeneration(bool bSuspend) noexcept;
 		bool DrainImpl(const FCleanup& Cleanup, std::string& Error, bool GenerationOnly);
 		std::shared_ptr<FValueRootState> State;
 	};

@@ -13,6 +13,10 @@ internal static class NativeLifetimeTests
 	{
 		CheckPartiallyConstructedCallable();
 		CheckCallbackRootOwnership();
+		CheckSessionDisposalDuringCallback(retained: false);
+		CheckSessionDisposalDuringCallback(retained: true);
+		CheckSessionDisposalDuringValueCleanup(reset: false);
+		CheckSessionDisposalDuringValueCleanup(reset: true);
 		CheckRegistrationDisposal();
 		CheckSharedModuleContainers();
 		CheckModuleContainerBoundaries();
@@ -26,6 +30,86 @@ internal static class NativeLifetimeTests
 		CheckDisposedElements();
 		CheckContainerCounts();
 		CheckMapVisitor();
+	}
+
+	private static void CheckSessionDisposalDuringCallback(bool retained)
+	{
+		VeroScriptSession? session = null;
+		var output = new List<string>();
+		bool closedInCallback = false;
+		int subsequentCalls = 0;
+		using (session = new VeroScriptSession(new()
+		{
+			Print = line =>
+			{
+				output.Add(line);
+				if (output.Count == 1)
+				{
+					session!.Dispose();
+					try
+					{
+						_ = session.IsLoaded;
+					}
+					catch (ObjectDisposedException)
+					{
+						closedInCallback = true;
+					}
+				}
+			}
+		}))
+		{
+			session.RegisterFunction("observe_after_close", VeroScriptNativeType.Void, [], (_, _) => ++subsequentCalls);
+			Require(session.LoadSource("""
+				int close_probe() { print(1); observe_after_close(); print(2); return 42; }
+				fn()->int make_close_probe() { return close_probe; }
+				void main() { close_probe(); }
+				""").Success, "load session disposal callback fixture: " + session.GetLastError());
+
+			if (retained)
+			{
+				var (function, obtained) = session.CallFunction("make_close_probe");
+				using var functionValue = function;
+				Require(obtained.Success, "obtain retained session disposal fixture");
+				using var callable = session.RetainCallable(functionValue);
+				var (value, invoked) = callable.Invoke();
+				using var result = value;
+				Require(invoked.Success && result.GetInt32() == 42, "retained invocation completes after session disposal");
+			}
+			else
+			{
+				Require(session.Run().Success, "session execution completes after disposal from a callback");
+			}
+
+			Require(closedInCallback && output.SequenceEqual(["1", "2"]) && subsequentCalls == 1,
+				"closed wrapper rejects access while the active native call retains its output and host callbacks");
+		}
+	}
+
+	private static void CheckSessionDisposalDuringValueCleanup(bool reset)
+	{
+		using var session = new VeroScriptSession();
+		int subsequentCalls = 0;
+		session.RegisterFunction("close_in_cleanup", VeroScriptNativeType.Void, [], (_, _) => session.Dispose());
+		session.RegisterFunction("observe_cleanup", VeroScriptNativeType.Void, [], (_, _) => ++subsequentCalls);
+		Require(session.LoadSource("""
+			export class Item { public: ~Item() { close_in_cleanup(); observe_cleanup(); } };
+			Item make_item() { return Item(); }
+			""").Success, "load value cleanup fixture: " + session.GetLastError());
+		var (item, created) = session.CallFunction("make_item");
+		using (item)
+		{
+			Require(created.Success, "create value cleanup fixture");
+			if (reset)
+			{
+				item.Reset();
+			}
+			else
+			{
+				item.Dispose();
+			}
+
+			Require(subsequentCalls == 1, "value cleanup keeps subsequent destructor callbacks rooted");
+		}
 	}
 
 	private static void CheckPartiallyConstructedCallable()

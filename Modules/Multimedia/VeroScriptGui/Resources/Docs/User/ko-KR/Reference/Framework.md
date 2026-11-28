@@ -4,6 +4,8 @@
 
 네이티브 API는 `VeroScript::Gui`, 스크립트 API는 `VS::Gui`를 사용합니다. 위젯 트리, 선언별 id 범위, 수명 주기, 형식화된 속성, Attribute, 이벤트, Context/Application, 테마, 표시 애니메이션, i18n 스냅샷을 제공합니다. 기본, 컬렉션, 탐색 컨트롤과 모달 대화 상자를 제공합니다. 에디터 연동은 별도 가이드에서 설명합니다.
 
+이 레퍼런스는 현재 Gui 소스를 기준으로 합니다. 설치된 SDK를 사용하는 경우 해당 SDK의 GUI 계약과 빌드에 맞는 공급자를 선택하세요.
+
 ## 컴파일과 구성
 
 호스트는 카탈로그에 RegisterScriptBindings를 등록하고 소스 로드 전에 ConfigureGuiScriptEngine을 호출합니다. 게시된 환경에서는 권한 있는 카탈로그에도 동일한 GUI 바인딩이 필요합니다. 구성 변경 시 환경을 복사하며 게시된 환경을 직접 수정하지 않습니다.
@@ -31,6 +33,8 @@ Type::Create().Property(value)[{ children }]의 Builder는 마지막 Build 없�
 사용자 이벤트는 정확한 매개 변수, 반환 형식과 delegate/multicast_delegate 종류를 따릅니다. 네이티브 입력은 캡처/대상/버블 라우터를 사용합니다. 전파 중지, 즉시 중지, 기본 동작 취소는 별개입니다. ML 콜백은 약한 참조를 사용하며 명시적인 Core 강한 바인딩은 원래 소유권을 유지합니다.
 
 각 선언에는 비공개 id 범위가 있습니다. 사용 위치의 자식은 내부 템플릿의 비공개 요소가 되지 않습니다. elements.Require("part")는 선언 범위를 조회합니다. 리소스 상대 경로는 소유 ML/CSS/VS 모듈을 기준으로 하며 현재 작업 디렉터리를 사용하지 않습니다. `elements.Find("part")`는 위젯을 찾지 못하면 `nullptr`를 반환하며 `elements.Require("part")`는 조회 성공을 단언합니다.
+
+`AddInternalChildren(values)`는 컴포넌트의 비공개 자식을 입력 순서대로 한 번에 추가합니다. 내부 위젯이 여러 개일 때 사용합니다. `AddInternalChild`는 하나를 끝에 추가하고 `PrependInternalChild`는 다른 내부 자식 앞에 배치합니다. `SetChildren`으로 작성한 콘텐츠를 교체해도 내부 자식은 유지됩니다. 구조 변경은 속성 getter 밖에서 수행합니다.
 
 VSWCSS는 형식/Mark, *, class/id, 복합 선택자, 후손/자식, 상태와 제한된 var를 지원합니다. 지원하지 않는 구문은 진단합니다. 우선순위는 형식 기본값, 테마, 로컬 시트, 로컬 구성/바인딩입니다. Setter는 Getter를 교체하며 ClearX는 이전 Getter를 복원하지 않습니다. Style만으로 사용자 형식에 애니메이션 매핑을 부여하지 않습니다.
 
@@ -78,7 +82,7 @@ Image, BackgroundImage, MaskImage getter는 직접 값과 바인딩 값 모두 �
 
 OnPaint(PaintContext canvas)는 배경 뒤, 자식 앞에서 콘텐츠 로컬 좌표로 실행됩니다. VS는 FillRect, DrawLine, DrawImage, PushClip/PopClip, GetWidth/GetHeight를 제공하며 네이티브 `FPaintContext`는 메시와 변환도 지원합니다. 클립 좌표는 고정이고 변환은 이후 형상에 적용됩니다. 캔버스는 콜백 동안만 유효하며 GUI 변경과 보관은 불가능합니다.
 
-BakeGuiApplication의 FGuiAssetOptions 또는 gui-compile의 반복 --asset 옵션으로 이미지와 글꼴을 포함합니다. 목록은 작업 디렉터리, 내부 참조는 소유 모듈 기준입니다. SDK는 의존성 라이선스를 포함합니다. GUI 계약은 0.1.1입니다.
+BakeGuiApplication의 FGuiAssetOptions 또는 gui-compile의 반복 --asset 옵션으로 이미지와 글꼴을 포함합니다. 목록은 작업 디렉터리, 내부 참조는 소유 모듈 기준입니다. SDK는 의존성 라이선스를 포함합니다.
 
 ```cpp
 @GuiWidget
@@ -112,7 +116,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage와 VeroScriptFont는 공통 리소스 인터페이스입니다. VeroScriptStb는 `image/stb`를, VeroScriptFontBackend는 `font/font-backend`와 별도의 `text-layout/font-backend` 서비스를 제공합니다. 네이티브 GUI 호스트는 `FBackendOptions.Images` / `Fonts` / `TextLayouts`로 이미지와 글꼴 서비스를 주입합니다. 선택한 Font 및 텍스트 레이아웃 계약을 지원하는 호스트와 SDK를 사용하고 필요한 서비스·백엔드 패키지와 라이선스를 함께 설치하세요.
 
-`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 서비스를 독립적으로 선택합니다. 빈 값은 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하며, `auto`는 공급자 선택을 위임하고 `none`은 해당 선택적 서비스를 비활성화합니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 `font-backend`를 대체값으로 사용합니다. 네이티브 호스트는 `FApplicationFactories.Font`/`TextLayout` 또는 `Fonts`/`TextLayouts`를 제공합니다. GUI `0.1.1`, Font `0.1.2`, text-layout `0.1.0`과 호환되는 공급자를 사용하세요. 컨텍스트가 있는 동안 서비스를 유지하고 공유 설정 교체 전에 모든 컨텍스트를 닫으세요. 선택한 서비스를 `FTextLayout::Create`의 첫 인수로 전달합니다.
+`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 서비스를 독립적으로 선택합니다. 빈 값은 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하며, `auto`는 공급자 선택을 위임하고 `none`은 해당 선택적 서비스를 비활성화합니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 `font-backend`를 대체값으로 사용합니다. 네이티브 호스트는 `FApplicationFactories.Font`/`TextLayout` 또는 `Fonts`/`TextLayouts`를 제공합니다. 설치된 Gui 빌드에 맞는 공급자를 사용하세요. 이 소스의 Font 및 `text-layout` 서비스 계약은 각각 `0.1.2`와 `0.1.0`입니다. 컨텍스트가 있는 동안 서비스를 유지하고 공유 설정 교체 전에 모든 컨텍스트를 닫으세요. 선택한 서비스를 `FTextLayout::Create`의 첫 인수로 전달합니다.
 
 ## 기본 컨트롤
 
@@ -124,7 +128,7 @@ Clicked, CheckedChanged, ValueChanged, Scrolled, TextChanged/Submitted는 사용
 
 마우스, 터치, Space/Enter, Tab/Shift+Tab, 방향키, Home/End, PageUp/PageDown을 지원합니다. PreventDefault는 기본 동작을 막으며 :checked/:read-only 스타일을 추가합니다. ScrollView는 휠/터치/키보드를 지원합니다. ScrollX/Y는 요청 값, GetActualScrollX/Y와 GetScrollWidth/Height는 마지막 레이아웃 결과입니다.
 
-논리 코드 포인트 선택, 클립보드, 실행 취소/다시 실행, 읽기 전용, 자리 표시자와 IME를 지원합니다. Select 끝 위치는 제외하며 논리 선택은 여러 시각 구간에 대응할 수 있습니다. 화살표·포인터 판정·IME 커서는 같은 표시 줄 배치를 사용하고 Backspace/Delete는 논리 순서로 삭제합니다. 복원·포커스 변경·트리 재구성에서도 선택의 활성 끝과 방향 경계 커서 위치를 보존합니다. UTF-8 텍스트는1 MiB, 각 기록은128개/8 MiB입니다. Application은 플랫폼을 연결하고 내장 호스트는 FTextInputServices를 제공합니다. 클립보드 오류는 편집을 복원합니다. 실제 IME, 접근성, 완전한 문자소 탐색과 추가 플랫폼은 별도 검증 또는 구현이 필요합니다. GUI 계약0.1.1의 제공자와 사용자를 함께 재빌드합니다. [ML](../../../../Examples/Controls/main.vs), [페이지](../../../../Examples/Controls/page.vswml), [스타일](../../../../Examples/Controls/page.vswcss), [코드](../../../../Examples/Controls/code.vs).
+논리 코드 포인트 선택, 클립보드, 실행 취소/다시 실행, 읽기 전용, 자리 표시자와 IME를 지원합니다. Select 끝 위치는 제외하며 논리 선택은 여러 시각 구간에 대응할 수 있습니다. 화살표·포인터 판정·IME 커서는 같은 표시 줄 배치를 사용하고 Backspace/Delete는 논리 순서로 삭제합니다. 복원·포커스 변경·트리 재구성에서도 선택의 활성 끝과 방향 경계 커서 위치를 보존합니다. UTF-8 텍스트는1 MiB, 각 기록은128개/8 MiB입니다. Application은 플랫폼을 연결하고 내장 호스트는 FTextInputServices를 제공합니다. 클립보드 오류는 편집을 복원합니다. 실제 IME, 접근성, 완전한 문자소 탐색과 추가 플랫폼은 별도 검증 또는 구현이 필요합니다. [ML](../../../../Examples/Controls/main.vs), [페이지](../../../../Examples/Controls/page.vswml), [스타일](../../../../Examples/Controls/page.vswcss), [코드](../../../../Examples/Controls/code.vs).
 
 Checked, Value, 범위/단계, ReadOnly와 스크롤 위치는 코드/ML로 설정하고 스타일은 외관과 방향에 사용합니다. TextBox는 바인딩하지 않은 단일 행의 줄바꿈/탭을 제거하며 GetActualValue가 실제 텍스트를 반환합니다.
 
@@ -144,7 +148,7 @@ NumberBox의 double Value/Minimum/Maximum/Step 기본값은 0/0/100/1입니다. 
 
 Popup은 논리 부모에 고정된 비모달 요소로 일반 배치와 조상 클리핑을 벗어나 문서 레이어 위에 표시됩니다. 소유권과 이벤트 경로는 유지합니다. OffsetX/Y와 뷰포트로 위치를 제한하고 필요하면 위로 옮깁니다. Open 기본 false이며 Escape나 외부 누름(DismissOnOutside=true)은 OpenChanged(Popup,bool)를 보내고 그 누름을 소비합니다. 바인딩은 유지되고 포커스는 명시적으로 정하며 닫을 때 이전의 유효한 포커스를 복원합니다. IME가 Escape를 먼저 처리합니다. ToolTip과 자식은 비대화형입니다. AutoOpen=true이면 부모 호버와 Delay(0.5초)에 따라 표시하고 떠나거나 마우스가 초기화되면 숨깁니다. false면 Open을 사용합니다. IsActuallyOpen은 최근 상태를 읽습니다. Modal=true는 초점을 제한하며 Dialog의 기본값입니다.
 
-Columns, DividerSize, Vertical, OffsetX/Y, Delay는 CSS 속성입니다. 다른 값과 바인딩 정책은 코드/ML로 지정합니다. 기존 빌더와 이벤트 경로를 재사용합니다. GUI 계약 **0.1.1** 및 bExtendedControls에 맞춰 제공자와 소비자를 함께 재빌드합니다. [진입점](../../../../Examples/AdditionalControls/main.vs), [ML](../../../../Examples/AdditionalControls/page.vswml), [CSS](../../../../Examples/AdditionalControls/page.vswcss).
+Columns, DividerSize, Vertical, OffsetX/Y, Delay는 CSS 속성입니다. 다른 값과 바인딩 정책은 코드/ML로 지정합니다. 기존 빌더와 이벤트 경로를 재사용합니다. 이 컨트롤을 구현하는 백엔드는 `bExtendedControls=true`를 선언합니다. [진입점](../../../../Examples/AdditionalControls/main.vs), [ML](../../../../Examples/AdditionalControls/page.vswml), [CSS](../../../../Examples/AdditionalControls/page.vswcss).
 
 자체 Image/Text 콘텐츠도 자식 위젯 앞의 같은 너비 셀로 배치됩니다. Splitter의 기본 높이는 GUI 단위로 120입니다.
 
@@ -172,7 +176,7 @@ Application은 Platform 능력에 따라 연결합니다. 내장 호스트는 �
 
 드래그는 창 밖에서도 커서와 캡처를 유지합니다. 놓기, 취소, 장치 제거, 포커스 상실, 초기화와 종료 시 상태를 해제하고 레이아웃 변화도 정지한 커서를 갱신합니다. MouseEntered/MouseLeft는 창 알림이며 GUI 루트 이벤트는 mouse-entered/mouse-left입니다. 창을 나가면 hover와 ToolTip을 지우지만 드래그와 키보드 포커스를 취소하지 않습니다. 외부 호스트도 알림을 전달해야 합니다.
 
-서비스 실패와 예외는 오류로 반환합니다. 캡처 획득 실패는 논리 캡처를 되돌리고 커서 실패는 Update로 재시도합니다. 서비스 교체와 Close는 미완료 정리를 보존하며 분리 시 보이는 기본 커서와 캡처 해제를 복원합니다. GUI 계약 **0.1.1**에 맞춰 공급자와 소비자를 함께 다시 빌드합니다.
+서비스 실패와 예외는 오류로 반환합니다. 캡처 획득 실패는 논리 캡처를 되돌리고 커서 실패는 Update로 재시도합니다. 서비스 교체와 Close는 미완료 정리를 보존하며 분리 시 보이는 기본 커서와 캡처 해제를 복원합니다.
 
 캡처 동기화는 커서 평가보다 먼저 실행되므로 커서 오류가 네이티브 마우스 캡처 해제를 막지 않습니다. SetMouseCapture만 제공하는 호스트에서는 해당 서비스를 위해 Cursor를 평가하지 않습니다. 공개 포인터 작업은 호스트가 마지막 참조를 해제하더라도 콜백이 끝날 때까지 컨텍스트를 유지합니다.
 
@@ -186,7 +190,7 @@ Application.Run의 WaitMilliseconds는 유휴 프레임 간격의 상한(기본 
 
 GUI는 호스트 실행 설정을 사용합니다. `gui-preview` 앞에 `--backend=vm` 또는 `--jit-backend="/path/to/Jit" --backend=jit`를 지정합니다. C++ 호스트는 FEngineConfig.ExecutionBackend와 JitBackendFactory(LoadJitBackend 결과)를 설정합니다. JIT 팩토리가 없는 mixed, 디버깅, 상태를 유지하는 초기화와 제한된 정리 작업은 VM을 사용합니다. 영구 세션의 일반 함수는 선택한 JIT 백엔드를 사용할 수 있습니다. 소스를 로드하기 전에 `VeroScriptSession::ApplyConfig`의 반환값을 확인하고 설정 거부 사유를 전달합니다.
 
-공식 배포 이름은 `vs-gui`, `vs-rmlui`입니다. Gui는 Platform/Graphics/Image/Font에, RmlUi는 Gui에 의존합니다. 백엔드는 선택할 수 있습니다. 네이티브는 `find_package(VeroScriptGui)`, 스크립트는 `COMPONENTS Bindings`와 일치하는 Core/C++ Runtime SDK를 사용합니다. `VeroScriptGuiFramework` 호환 진입점도 유지합니다.
+배포 패키지는 `vs-gui`와 `vs-rmlui`입니다. 각 패키지의 배포 매니페스트를 확인하여 대상 환경에 맞는 패키지 조합을 선택하세요. Gui는 Platform/Graphics/Image/Font에, RmlUi는 Gui에 의존합니다. 백엔드는 선택할 수 있습니다. 네이티브는 `find_package(VeroScriptGui)`, 스크립트는 `COMPONENTS Bindings`와 일치하는 Core/C++ Runtime SDK를 사용합니다. `VeroScriptGuiFramework` 호환 진입점도 유지합니다.
 
 ## 스크립트와 호스트 계약
 
@@ -202,7 +206,7 @@ TextArea는 논리 값의 CR, LF, CRLF, NEL(U+0085), 줄 구분자(U+2028), 문�
 
 호스트 텍스트 입력 서비스 콜백에서는 GUI 상태를 조회할 수 있습니다. 컨텍스트와 마운트된 위젯 변경, 서비스 교체 및 Close는 콜백이 반환할 때까지 거부합니다.
 
-코어 공개 ABI 또는 바이트코드 내부 레이아웃이 변경되면 일치하는 Core 및 C++ Runtime SDK로 GuiScript와 네이티브 제공자를 다시 빌드해야 합니다. 제품 버전 0.1.1만으로는 바이너리 호환성이 보장되지 않습니다. 패키지 바이트코드도 해당 레이아웃으로 다시 생성해야 합니다.
+코어 공개 ABI 또는 바이트코드 내부 레이아웃이 변경되면 일치하는 Core 및 C++ Runtime SDK로 GuiScript와 네이티브 제공자를 다시 빌드해야 합니다. 바이너리 호환성은 사용하려는 SDK와 공급자의 빌드에서 확인하세요. 패키지 바이트코드도 해당 레이아웃으로 다시 생성해야 합니다.
 
 ## 변경 알림 바인딩과 일괄 업데이트
 

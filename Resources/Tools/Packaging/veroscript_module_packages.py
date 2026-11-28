@@ -9,9 +9,12 @@ import shutil
 import subprocess
 import tempfile
 
-from veroscript_products import MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, verify_module_payload
-from veroscript_modules import dependency_names, verify_backend_identity, required_notices
+from veroscript_products import FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, verify_module_payload
+from veroscript_modules import binding_core_native_version, dependency_names, feature_requirements, matches_feature_version, verify_backend_identity, required_notices
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime
+
+COMPAT_ABI = 'native-extension-compat'
+NATIVE_DEPENDENCIES = 'veroscript.native-dependencies'
 
 
 def package_tool(builds, supplied=None):
@@ -38,9 +41,12 @@ def native_library(root, business, target):
 	return root / 'lib/veroscript/modules' / filename
 
 
+def is_shared_library(path):
+	return path.suffix.lower() in ('.dll', '.dylib') or re.search(r'\.so(?:\.[0-9]+)*$', path.name) is not None
+
+
 def shared_files(root, *, aliases=False):
-	result = sorted(p for p in root.rglob('*') if p.is_file()
-					and (p.suffix.lower() in ('.dll', '.dylib') or re.search(r'\.so(?:\.[0-9]+)*$', p.name)))
+	result = sorted(p for p in root.rglob('*') if p.is_file() and is_shared_library(p))
 	# Materialize internal SONAME aliases as ordinary files in the archive.
 	# Omitting libSDL3.so.0 while copying its versioned target breaks dlopen.
 	if any(not p.resolve().is_relative_to(root.resolve()) for p in result):
@@ -50,8 +56,15 @@ def shared_files(root, *, aliases=False):
 
 def create_installable_modules(repo, roots, destination, versions, target, tool):
 	"""SDK stages are retained together so protocol descriptors can load their Network dependency."""
-	for business, sdk in roots.items():
+	archive_digests, built_metadata = {}, {}
+	for business in FEATURE_MODULE_BUSINESSES:
+		if business not in roots:
+			continue
+		sdk = roots[business]
 		name = MODULE_PACKAGE_NAMES[business]
+		metadata = json.loads((sdk / 'veroscript-module.json').read_text(encoding='utf-8'))
+		requirements = feature_requirements(metadata)
+		abi_key = COMPAT_ABI if requirements is not None else 'native-extension'
 		with tempfile.TemporaryDirectory(prefix='veroscript-installable-module-', dir=scratch_directory(repo)) as temporary:
 			stage = Path(temporary)
 			library = native_library(sdk, business, target)
@@ -75,9 +88,12 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 			if ((context['os'], context['arch']) != TARGETS[target]
 					or descriptor['id'] != MODULE_ENTRY_IDS[business]
 					or descriptor['componentVersion'] != versions[business]
-					or descriptor['abi'] != context['abis']['native-extension']
+					or descriptor['abi'] != context['abis'].get(abi_key)
 					or descriptor['coreBuild'] != context['coreBuild']):
 				raise ValueError('Module descriptor and package tool do not match: ' + business)
+			if requirements is not None and (binding_core_native_version(metadata) != context['core']
+					or metadata['bindingCoreBuild'] != descriptor['coreBuild']):
+				raise ValueError('Module descriptor differs from the Core used to build its SDK: ' + business)
 			owned = []
 			for index, original in enumerate(shared_files(sdk)):
 				path = stage / original.relative_to(sdk)
@@ -96,10 +112,23 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 						'entries': {'native': [native], 'libraries': owned},
 						'resources': ({'localization': f'share/VeroScript{business}/Resources/Localization'}
 									  if business not in {'Boost', 'Curl'} else {})}
-			manifest['target']['abis'] = {'native-extension': context['abis']['native-extension']}
-			metadata = json.loads((sdk / 'veroscript-module.json').read_text(encoding='utf-8'))
+			manifest['target']['abis'] = {abi_key: descriptor['abi']}
+			dependency_versions = metadata['dependencies']
+			if requirements is not None:
+				manifest['requires']['core'] = requirements['core']
+				manifest['target'].pop('coreBuild')
+				native['coreBuild'] = descriptor['coreBuild']
+				dependency_versions = requirements['dependencies']
+				pins = {}
+				for key, actual in metadata['dependencies'].items():
+					if (key not in built_metadata or built_metadata[key]['version'] != actual
+							or metadata.get('networkImplementationId') != built_metadata[key].get('networkImplementationId')):
+						raise ValueError(f'Actual native dependency is missing or mismatched: {business}/{key}')
+					pins[MODULE_PACKAGE_NAMES[key]] = archive_digests[key]
+				if pins:
+					manifest['extensions'] = {NATIVE_DEPENDENCIES: pins}
 			manifest['dependencies'] = {MODULE_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
-										for key, value in metadata['dependencies'].items()}
+										for key, value in dependency_versions.items()}
 			if business in {'Boost', 'Curl'}:
 				backends = descriptor.get('backends', [])
 				if {item['service'] for item in backends} != set(metadata.get('backendServices', [])):
@@ -109,6 +138,8 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 			verify_module_payload(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
 			archive = destination / 'modules' / f'{name}-{versions[business]}-{target}.vspkg'
 			tool_run(tool,'command','pack',stage,'--output='+str(archive))
+			archive_digests[business] = digest(archive)
+			built_metadata[business] = metadata
 
 
 def verify_installable_entries(entries, business, package_version, target):
@@ -126,8 +157,7 @@ def verify_installable_entries(entries, business, package_version, target):
 	if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
 			or manifest.get('name') != MODULE_PACKAGE_NAMES[business] or manifest.get('version') != package_version
 			or (manifest['target'].get('os'), manifest['target'].get('arch')) != TARGETS[target]
-			or not manifest['target'].get('coreBuild') or not manifest['target'].get('environment')
-			or not manifest['target'].get('abis', {}).get('native-extension')
+			or not manifest['target'].get('environment')
 			or native.get('id') != MODULE_ENTRY_IDS[business] or native.get('componentVersion') != package_version
 			or native.get('linkage') != 'dynamic' or not native.get('roles')
 			or len(manifest['entries']['native']) != 1 or catalog.get('version') != 1
@@ -140,10 +170,27 @@ def verify_installable_entries(entries, business, package_version, target):
 			or not native['path'] in entries or manifest.get('licenseFile') != 'LICENSE' or 'LICENSE' not in entries):
 		raise ValueError('Installable module entry/role/license mismatch')
 	verify_backend_identity(metadata, business)
+	requirements = feature_requirements(metadata)
+	abis = manifest['target'].get('abis', {})
+	pins = manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES, {})
+	if requirements is None:
+		if (not abis.get('native-extension') or COMPAT_ABI in abis or not manifest['target'].get('coreBuild')
+				or 'coreBuild' in native or pins):
+			raise ValueError('Installable module exact ABI/build mismatch')
+	else:
+		if (not re.fullmatch(r'native-extension:compat:[a-f0-9]{64}:[^\x00]+', abis.get(COMPAT_ABI, ''))
+				or 'native-extension' in abis or len(abis[COMPAT_ABI]) >= 768
+				or native.get('coreBuild') != metadata['bindingCoreBuild']
+				or manifest.get('requires', {}).get('core') != requirements['core']
+				or 'coreBuild' in manifest['target'] and not re.fullmatch('[0-9a-f]{64}', manifest['target']['coreBuild'])
+				or set(pins) != {MODULE_PACKAGE_NAMES[key] for key in metadata['dependencies']}
+				or any(not re.fullmatch('[0-9a-f]{64}', value) for value in pins.values())):
+			raise ValueError('Installable module compatibility ABI or native dependency identity mismatch')
 	if any(path not in entries or not entries[path][0] for path in required_notices(business, metadata)):
 		raise ValueError('Missing installable module third-party notices')
 	dependencies = manifest.get('dependencies', {})
-	expected = {MODULE_PACKAGE_NAMES[name]: value for name, value in metadata.get('dependencies', {}).items()}
+	declared = requirements['dependencies'] if requirements is not None else metadata['dependencies']
+	expected = {MODULE_PACKAGE_NAMES[name]: value for name, value in declared.items()}
 	if set(metadata.get('dependencies', {})) != dependency_names(business, metadata.get('backendServices', [])):
 		raise ValueError('Installable module dependency contract mismatch')
 	if set(dependencies) != set(expected):
@@ -152,6 +199,8 @@ def verify_installable_entries(entries, business, package_version, target):
 		if (dependencies[name].get('version') != release_version or
 				set(dependencies[name].get('usage', [])) != {'runtime', 'compile'}):
 			raise ValueError('Module dependency version/usage mismatch')
+		if name in pins and dependencies[name].get('sha256', pins[name]) != pins[name]:
+			raise ValueError('Module dependency archive digest conflicts with its target pin')
 	if business in {'Boost', 'Curl'}:
 		backends = manifest['entries'].get('backends', [])
 		if ({item.get('service') for item in backends} != set(metadata.get('backendServices', [])) or
@@ -184,7 +233,51 @@ def verify_installable_entries(entries, business, package_version, target):
 	return metadata
 
 
-def verify_installable_consumers(repo, candidate, builds, selected, target, supplied_tool=None):
+def verify_installable_dependencies(manifest, modules, *, complete=False):
+	pins = manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES, {})
+	for dependency, spec in manifest.get('dependencies', {}).items():
+		selected = modules.get(dependency)
+		expected = pins.get(dependency, spec.get('sha256'))
+		if not complete and (not expected or selected is None):
+			continue
+		if (not selected or not matches_feature_version(selected[0]['version'], spec['version'])
+				or (expected is not None and selected[1] != expected)):
+			raise ValueError(f'Published module native dependency mismatch: {manifest["name"]}/{dependency}')
+
+
+def verify_installable_runtime(modules, context, *, check_all=False, resolved_dependencies=None):
+	"""Validate published archives against the consuming Runtime's actual target."""
+	from veroscript_release import version
+	def numeric(value):
+		return tuple(map(int, version(value).split('.')))
+	pending = [manifest for manifest, _ in modules.values()
+		if check_all or COMPAT_ABI in manifest['target'].get('abis', {})]
+	verified = set()
+	while pending:
+		manifest = pending.pop()
+		name = manifest['name']
+		key = (name, manifest['version'])
+		if key in verified:
+			continue
+		target = manifest['target']
+		abis = target.get('abis', {})
+		core = manifest.get('requires', {}).get('core')
+		if (not context
+				or any(context.get(field) != target[field] for field in ('os', 'arch', 'environment', 'coreBuild') if field in target)
+				or any(context.get('abis', {}).get(key) != value for key, value in abis.items())
+				or not set(target.get('capabilities', ())).issubset(context.get('capabilities', ()))
+				or any(key not in context.get('minimumVersions', {})
+					or numeric(context['minimumVersions'][key]) < numeric(minimum)
+					for key, minimum in target.get('minimumVersions', {}).items())
+				or (core is not None and not matches_feature_version(context['core'], core))):
+			raise ValueError('Published module is incompatible with the selected Runtime: ' + name)
+		dependencies = modules if resolved_dependencies is None else resolved_dependencies[key]
+		verify_installable_dependencies(manifest, dependencies, complete=True)
+		verified.add(key)
+		pending.extend(dependencies[dependency][0] for dependency in manifest.get('dependencies', {}))
+
+
+def verify_installable_consumers(repo, candidate, builds, selected, target, supplied_tool=None, *, reuse_tool=None):
 	from veroscript_products import FOUNDATION_BUSINESSES
 	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
 	if foundation:
@@ -286,4 +379,119 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 			if result.returncode == 0:
 				raise ValueError('Missing offline Network source must prevent installation')
 		command('verify')
-		print('Official module packages: installation, locked offline reuse, execution and analysis passed')
+		if reuse_tool:
+			verify_cross_core_consumers(tool, Path(reuse_tool).resolve(), work, requirements, archives.values())
+		else:
+			for business in reversed(FEATURE_MODULE_BUSINESSES):
+				if business in archives:
+					command('uninstall', MODULE_PACKAGE_NAMES[business], '--offline')
+			command('verify')
+		print('Official module packages: installation, locked offline reuse, execution, analysis and removal passed')
+
+
+def verify_cross_core_consumers(original_tool, new_tool, work, requirements, archives):
+	"""Exercise actual independent Cores while retaining the original package bytes."""
+	import zipfile
+	def run(tool, *arguments, error=None):
+		result = subprocess.run([str(tool), *map(str, arguments)], cwd=work, capture_output=True,
+			text=True, encoding='utf-8', timeout=120)
+		if error is not None:
+			if not result.returncode or error not in result.stderr:
+				raise ValueError(f'Expected {error} for {arguments}: {result.stdout}{result.stderr}')
+		elif result.returncode:
+			raise ValueError(f'{tool.name} {arguments}: {result.stdout}{result.stderr}')
+		return result.stdout
+	before = json.loads(run(original_tool, 'target'))
+	after = json.loads(run(new_tool, 'target'))
+	if (before['core'] == after['core'] or before['coreBuild'] == after['coreBuild']
+			or before['abis'][COMPAT_ABI] != after['abis'][COMPAT_ABI]):
+		raise ValueError('Cross-Core acceptance requires distinct compatible native Core builds')
+	modules = {}
+	for path in archives:
+		with zipfile.ZipFile(path) as reader:
+			manifest = json.loads(reader.read('veroscript-package.json'))
+		modules[manifest['name']] = (manifest, digest(path))
+		if manifest['entries']['native'][0]['coreBuild'] != before['coreBuild']:
+			raise ValueError(f'Unexpected original Core provenance: {path}')
+	verify_installable_runtime(modules, before)
+	verify_installable_runtime(modules, after)
+	lock = work / 'veroscript.lock'
+	state = work / '.veroscript/state.json'
+	old_lock = lock.read_bytes()
+	old_state = state.read_bytes()
+	original_deployment = work / 'original-deployment'
+	run(original_tool, 'command', 'deploy', '--path=' + str(work), '--output=' + str(original_deployment))
+	run(new_tool, 'run', original_deployment, work / 'run.vs', error='deployment-target')
+	install = ('command', 'install', '--offline', '--path=' + str(work), '--cache-dir=' + str(work / '.test-cache'))
+	run(new_tool, *install, '--locked', error='locked-change')
+	if lock.read_bytes() != old_lock or state.read_bytes() != old_state:
+		raise ValueError('Failed lock upgrade modified the original environment')
+	# An installed snapshot with verified receipts can outlive its download.
+	local_sources = [(path, path.with_suffix('.saved')) for path in archives]
+	try:
+		for path, saved in local_sources:
+			path.rename(saved)
+		run(new_tool, *install)
+	finally:
+		for path, saved in local_sources:
+			if saved.is_file():
+				saved.rename(path)
+	old, new = json.loads(old_lock), json.loads(lock.read_bytes())
+	if old['packages'] != new['packages'] or new['target']['coreBuild'] != after['coreBuild']:
+		raise ValueError('Core upgrade changed the resolved archive identities or retained the old target')
+	run(new_tool, 'command', 'verify', '--path=' + str(work))
+	run(new_tool, 'run', work, work / 'run.vs')
+	run(new_tool, 'run', work, work / 'analysis.vs', '--analysis')
+	deployment = work / 'reused-deployment'
+	run(new_tool, 'command', 'deploy', '--path=' + str(work), '--output=' + str(deployment))
+	shutil.copy2(work / 'run.vs', deployment / 'run.vs')
+	run(new_tool, 'run', deployment, deployment / 'run.vs')
+	fresh = work / 'fresh-new-core'
+	fresh.mkdir()
+	project = {**requirements, 'dependencies': {name: {**spec, 'archive': '../' + spec['archive']}
+		for name, spec in requirements['dependencies'].items()}}
+	(fresh / 'veroscript-project.json').write_text(json.dumps(project), encoding='utf-8')
+	run(new_tool, 'command', 'install', '--offline', '--path=' + str(fresh), '--cache-dir=' + str(work / '.test-cache'))
+	shutil.copy2(work / 'run.vs', fresh / 'run.vs')
+	run(new_tool, 'run', fresh, fresh / 'run.vs')
+	for business in reversed(FEATURE_MODULE_BUSINESSES):
+		name = MODULE_PACKAGE_NAMES[business]
+		if name in modules:
+			run(new_tool, 'command', 'uninstall', name, '--offline', '--path=' + str(fresh))
+	run(new_tool, 'command', 'verify', '--path=' + str(fresh))
+	for path in archives:
+		with zipfile.ZipFile(path) as reader:
+			manifest = json.loads(reader.read('veroscript-package.json'))
+			entry = manifest['entries']['native'][0]
+			raw = work / 'raw' / manifest['name']
+			raw.mkdir(parents=True)
+			# Keep SONAME aliases and relative library lookup paths from the package.
+			for member in reader.namelist():
+				if is_shared_library(Path(member)):
+					output = raw / member
+					output.parent.mkdir(parents=True, exist_ok=True)
+					output.write_bytes(reader.read(member))
+			library = raw / entry['path']
+			run(new_tool, 'describe', library, manifest['name'], digest(library), raw / 'catalog.json',
+				error='ABI/build/platform mismatch')
+		if digest(path) != modules[manifest['name']][1]:
+			raise ValueError(f'Cross-Core test changed an archive: {path}')
+	if any('vs-network' in manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES, {}) for manifest, _ in modules.values()):
+		network = work / 'wrong-native-dependency.vspkg'
+		shutil.copy2(work / requirements['dependencies']['vs-network']['archive'], network)
+		with zipfile.ZipFile(network, 'a') as archive:
+			archive.comment = b'Same module version, different archive identity'
+		wrong_project = {**requirements, 'dependencies': {**requirements['dependencies'], 'vs-network': {
+			**requirements['dependencies']['vs-network'], 'archive': network.name, 'sha256': digest(network)}}}
+		project_file = work / 'veroscript-project.json'
+		original_project = project_file.read_bytes()
+		updated_lock, updated_state = lock.read_bytes(), state.read_bytes()
+		try:
+			project_file.write_text(json.dumps(wrong_project), encoding='utf-8')
+			run(new_tool, *install, error='dependency-conflict')
+			if lock.read_bytes() != updated_lock or state.read_bytes() != updated_state:
+				raise ValueError('Rejected dependency archive modified the installed environment')
+		finally:
+			project_file.write_bytes(original_project)
+		run(new_tool, 'command', 'verify', '--path=' + str(work))
+	print(f'Original module archives accepted by Core {before["core"]} and Core {after["core"]} ({len(modules)} archives)')

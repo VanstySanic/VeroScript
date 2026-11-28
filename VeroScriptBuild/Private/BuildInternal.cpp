@@ -210,19 +210,21 @@ namespace VeroScript::Build::Detail
 		}
 		return Application::ContentSha256(Files.dump());
 	}
-	void Snapshot(const fs::path& P, std::map<std::string, std::string>& Inputs, const FLimits& L)
+	void RecordInput(const fs::path& P, const std::string& Hash, std::map<std::string, std::string>& Inputs, const FLimits& L)
 	{
-		const auto Hash = Fingerprint(P, L);
-		const auto Existing = Inputs.find(NativePathText(P));
-		if (Existing != Inputs.end() && Existing->second != Hash)
+		const auto Existing = Inputs.emplace(NativePathText(P), Hash);
+		if (Existing.first->second != Hash)
 		{
 			Fail("plan-stale", "build input changed after it was frozen", NativePathText(P));
 		}
-		Inputs.emplace(NativePathText(P), Hash);
 		if (Inputs.size() > L.Content.MaxFiles)
 		{
 			Fail("input-budget", "too many build inputs");
 		}
+	}
+	void Snapshot(const fs::path& P, std::map<std::string, std::string>& Inputs, const FLimits& L)
+	{
+		RecordInput(P, Fingerprint(P, L), Inputs, L);
 	}
 	void Copy(const fs::path& Source, const fs::path& Destination, const FLimits& L)
 	{

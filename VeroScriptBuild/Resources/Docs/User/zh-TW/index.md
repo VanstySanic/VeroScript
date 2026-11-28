@@ -41,6 +41,16 @@ Runtime、依賴環境與啟動器各自可選；原始碼應保留 runtime＋co
 
 Windows Runtime 清單會保留已暫存的 MSVC 執行階段程式庫及授權說明；攜帶 Runtime 的目錄／ZIP 應用也會將這些程式庫放在啟動器旁。單一檔案啟動器仍須滿足原生載入器的前置條件：動態 CRT 建置要求目標系統具有相符的 VC++ Redistributable；需要免安裝此程式庫時，應從原始碼對相關原生元件採用一致的靜態 CRT 建置。
 
+<a id="embedding-build-service"></a>
+
+## 嵌入建置服務
+
+使用 `FBuildRequest::SourceScanExcludedDirectories` 在遞迴掃描時略過指定的目錄末層名稱。`AdditionalSourceExtensions` 加入單段副檔名，開頭的點可省略。比對遵循宿主檔案系統的路徑識別規則。明確入口及實際相依項仍參與建置驗證。
+
+計畫只包含一個編譯型應用程式、直接指定原始碼入口，且目標與檔案沒有簽章或加密設定時，可以呼叫 `FBuilder::InspectApplication` 檢查宣告。呼叫成功後查看 `Route`。`Declarations` 傳回宣告資訊，略過一般函式本體的驗證，也不發行建置產物。`StandardBuild` 執行一般建置，可能發行輸出。對於 `Declarations` 路徑，保留 `PlanIdentity` 及存在時的 `Declarations.InputSnapshot`。`CanReuseApplicationInspection` 檢查計畫是否相符，以及輸入和匯入解析是否仍然有效。存在原始碼覆寫或無法證明輸入穩定的動態提供者時，可以執行檢查，但無法重用結果。
+
+透過 `FServices::WriteModulePackage` 提供套件寫入器。只向指定的暫存 `OutputPath` 寫入標準 Core 程式庫或應用程式映像。使用傳入的 `Options`，在讀取其他輸入前將絕對路徑傳給 `TrackInput`。在 `Owners` 中保留回呼狀態。Build 驗證映像，並在發行前透過傳入的 Application 服務準備暫存應用程式。若要重用確定性寫入器的建置收據，啟用 `bModulePackageWriterDeterministic`，並設定涵蓋寫入器和提供者組態的穩定 `Identity`。
+
 <!-- docs-navigation -->
 
 ---

@@ -13,7 +13,7 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<RootNamespace>VeroScript</RootNamespace>
 		<AssemblyName>VeroScriptCSharp</AssemblyName>
-		<VersionPrefix>0.1.1</VersionPrefix>
+		<VersionPrefix>0.2.1</VersionPrefix>
 		<Title>VeroScript C# Bindings</Title>
 		<Description>NativeAOT-friendly .NET bindings for the VeroScript process ABI.</Description>
 		<PackageId>VeroScript.CSharp</PackageId>

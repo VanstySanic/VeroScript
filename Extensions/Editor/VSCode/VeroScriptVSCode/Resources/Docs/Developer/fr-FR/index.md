@@ -1,10 +1,10 @@
 # Documentation développeur — VS Code
 
-Les responsabilités communes éditeur/natif et la maintenance des six langues sont décrites dans [Intégration commune des éditeurs](../../../../../../../../Resources/Docs/Developer/fr-FR/editors.md).
+Les responsabilités communes éditeur/natif et la maintenance des langues enregistrées sont décrites dans [Intégration commune des éditeurs](../../../../../../../../Resources/Docs/Developer/fr-FR/editors.md).
 
 Utilisez Core, Tooling, VM, JIT et les fournisseurs GUI issus d’une configuration native cohérente, y compris le mode C++ ; une version produit identique ne prouve pas la compatibilité ABI. Les tests SDK vérifient la complétion et le survol des récepteurs génériques statiques, handle et de types imbriqués. Les instantanés facultatifs `GetLastJitDiagnostics` appartiennent à l’API hôte C++ et ne sont pas exposés par le protocole LSP/DAP actuel.
 
-Utilisez `vscode.l10n.t` avec `Resources/Localization/Bundles` pour les messages UI. Les sources `Resources/Localization/<locale>/manifest.json` génèrent les fichiers `package.nls`. Préservez les indices des arguments et les références du manifeste.
+Utilisez `vscode.l10n.t` pour les messages affichés à l’exécution. Le [guide commun de localisation](../../../../../../../../Resources/Docs/Developer/fr-FR/editors.md#vscode-localization) décrit les sources et les fichiers générés. Conservez les identifiants de messages, les indices des arguments et les références du manifeste.
 
 Utilisez Node.js 22.18.0+ et VS Code bureau 1.106.0+. Exécutez ces commandes dans le module. Tests unitaires : configuration et UI ; intégration : Electron/VS Code bureau et Runtime actuel. Les fixtures domaine n’exécutent pas la VM. Vérifiez package:contents et licences VSIX ; validation native, hôtes distants et domaines réels nécessitent leurs rapports.
 

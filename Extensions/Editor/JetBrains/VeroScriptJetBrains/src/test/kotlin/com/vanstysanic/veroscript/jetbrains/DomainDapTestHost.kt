@@ -5,6 +5,9 @@ package com.vanstysanic.veroscript.jetbrains
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonElement
+import java.nio.file.Files
+import java.nio.file.Path
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CompletableFuture
@@ -20,6 +23,17 @@ internal class DomainDapTestHost(
 	private val listener = ServerSocket(0)
 	val port = listener.localPort
 	val requests = CopyOnWriteArrayList<JsonObject>()
+	private val incomingFrames = CopyOnWriteArrayList<ByteArray>()
+	private val outgoingFrames = CopyOnWriteArrayList<ByteArray>()
+	@Volatile var preparedLaunchCapability: JsonElement? = null
+	@Volatile var preparedAttachCapability: JsonElement? = null
+	@Volatile var returnedHostId = "host"
+	@Volatile var returnedProgramId: String? = null
+	@Volatile var expectedOwnerId: String? = null
+	@Volatile var expectedProgramId: String? = null
+	@Volatile var holdTarget = false
+	@Volatile private var heldTarget: JsonObject? = null
+	val isTargetHeld: Boolean get() = heldTarget != null
 	@Volatile var rejectNextBreakpointUpdate = false
 	@Volatile var fragmentResponses = false
 	@Volatile var stopDuringAttach = false
@@ -50,7 +64,9 @@ internal class DomainDapTestHost(
 					header.append(byte.toChar())
 				}
 				val length = Regex("Content-Length: (\\d+)").find(header)!!.groupValues[1].toInt()
-				val request = JsonParser.parseString(String(input.readNBytes(length), Charsets.UTF_8)).asJsonObject
+				val payload = input.readNBytes(length)
+				incomingFrames.add(header.toString().toByteArray(Charsets.US_ASCII) + payload)
+				val request = JsonParser.parseString(String(payload, Charsets.UTF_8)).asJsonObject
 				requests.add(request)
 				reply(request)
 			}
@@ -61,6 +77,12 @@ internal class DomainDapTestHost(
 	} }
 	private fun reply(request: JsonObject) {
 		val command = request["command"].asString
+		val target = command == "launch" || command == "attach"
+		if (target && holdTarget) {
+			holdTarget = false
+			heldTarget = request
+			return
+		}
 		if (command == "setBreakpoints" && holdNextBreakpointUpdate) {
 			holdNextBreakpointUpdate = false
 			heldBreakpointUpdate = request
@@ -81,15 +103,25 @@ internal class DomainDapTestHost(
 			heldControl = request
 			return
 		}
-		val reject = command == "setBreakpoints" && rejectNextBreakpointUpdate
-		if (reject) rejectNextBreakpointUpdate = false
-		if (command == "attach" && stopDuringAttach) {
+		val rejectBreakpoint = command == "setBreakpoints" && rejectNextBreakpointUpdate
+		val args = request.getAsJsonObject("arguments")
+		val reject = rejectBreakpoint || target &&
+			(expectedOwnerId?.let { args?.get("ownerId")?.asString != it } == true ||
+				expectedProgramId?.let { args?.get("programId")?.asString != it } == true)
+		if (rejectBreakpoint) rejectNextBreakpointUpdate = false
+		if (target && stopDuringAttach) {
 			stopDuringAttach = false
 			event("stopped", """{"reason":"breakpoint","threadId":1}""")
 		}
 		val body = when (command) {
-			"initialize" -> """{"supportsConfigurationDoneRequest":true,"supportsSetVariable":true${advertise?.let { ",\"veroscriptSupportsDomainAttach\":$it" }.orEmpty()}}"""
-			"attach" -> """{"veroscriptHostId":"host","veroscriptDomainId":"$domainId","veroscriptTargetName":"游戏","veroscriptSourceRevision":"source-7","veroscriptBindingRevision":"bindings-3","veroscriptSources":[{"path":"/host/main.vs","version":"opaque-source"}],"veroscriptCanPause":$enableOperations,"veroscriptCanStep":$enableOperations,"veroscriptCanEvaluate":$enableOperations,"veroscriptCanSetVariable":$enableOperations,"veroscriptCanUseConditionalBreakpoints":$enableOperations}"""
+			"initialize" -> JsonParser.parseString("""{"supportsConfigurationDoneRequest":true,"supportsSetVariable":true${advertise?.let { ",\"veroscriptSupportsDomainAttach\":$it" }.orEmpty()}}""").asJsonObject.apply {
+				preparedLaunchCapability?.let { add("veroscriptSupportsPreparedLaunch", it) }
+				preparedAttachCapability?.let { add("veroscriptSupportsPreparedProgramAttach", it) }
+			}.toString()
+			"attach", "launch" -> JsonParser.parseString("""{"veroscriptDomainId":"$domainId","veroscriptTargetName":"游戏","veroscriptSourceRevision":"source-7","veroscriptBindingRevision":"bindings-3","veroscriptSources":[{"path":"/host/main.vs","version":"opaque-source"}],"veroscriptCanPause":$enableOperations,"veroscriptCanStep":$enableOperations,"veroscriptCanEvaluate":$enableOperations,"veroscriptCanSetVariable":$enableOperations,"veroscriptCanUseConditionalBreakpoints":$enableOperations}""").asJsonObject.apply {
+				addProperty("veroscriptHostId", returnedHostId)
+				returnedProgramId?.let { addProperty("veroscriptProgramId", it) }
+			}.toString()
 			"setBreakpoints" -> {
 				val points = request["arguments"].asJsonObject["breakpoints"].asJsonArray
 				"{\"breakpoints\":[" + points.mapIndexed { index, point -> """{"id":${index + 1},"verified":true,"line":${point.asJsonObject["line"]}}""" }.joinToString(",") + "]}"
@@ -101,7 +133,7 @@ internal class DomainDapTestHost(
 		send(JsonObject().apply {
 			addProperty("type", "response"); addProperty("request_seq", request["seq"].asInt)
 			addProperty("command", command); addProperty("success", !reject); add("body", JsonParser.parseString(body))
-			if (reject) addProperty("message", "Host rejected breakpoint update")
+			if (reject) addProperty("message", if (target) "Host rejected prepared target identity" else "Host rejected breakpoint update")
 		})
 		if (command == "initialize") event("initialized", "{}")
 		if (command == "continue") event("continued", """{"threadId":1,"allThreadsContinued":true}""")
@@ -110,6 +142,12 @@ internal class DomainDapTestHost(
 		addProperty("type", "event"); addProperty("event", name); add("body", JsonParser.parseString(body))
 	})
 	fun dropConnection() { accepted.get(10, TimeUnit.SECONDS).close() }
+	fun writeWire(directory: Path) {
+		Files.createDirectories(directory)
+		for ((name, frames) in listOf("client-to-host.dap" to incomingFrames, "host-to-client.dap" to outgoingFrames)) {
+			Files.newOutputStream(directory.resolve(name)).use { output -> frames.forEach { output.write(it) } }
+		}
+	}
 	fun releaseBreakpointUpdate() {
 		val request = requireNotNull(heldBreakpointUpdate)
 		heldBreakpointUpdate = null
@@ -147,6 +185,7 @@ internal class DomainDapTestHost(
 		val body = message.toString().toByteArray(Charsets.UTF_8)
 		accepted.get(10, TimeUnit.SECONDS).getOutputStream().apply {
 			val header = "Content-Length: ${body.size}\r\n\r\n".toByteArray(Charsets.US_ASCII)
+			outgoingFrames.add(header + body)
 			if (fragmentResponses) {
 				for (byte in header + body) { write(byte.toInt()); flush() }
 			}

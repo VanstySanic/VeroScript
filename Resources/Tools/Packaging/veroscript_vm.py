@@ -86,9 +86,14 @@ def stage_sdk(build: Path, destination: Path, config: str = 'Release') -> None:
 
 def stage_backend(build: Path, destination: Path, package_tool: Path, config: str = 'Release', *, package_version: str | None = None) -> None:
 	from veroscript_release import version
-	expected_version = version(package_version or build_cache(build).get('VS_VEROSCRIPT_VM_VERSION', '0.1.1'))
-	install(build, destination, 'VeroScriptBytecodeVmBackend', config)
 	settings = build_cache(build)
+	configured_version = settings.get('VS_VEROSCRIPT_VM_VERSION')
+	if not isinstance(configured_version, str) or not configured_version:
+		raise ValueError('VM build has no configured product version; configure and rebuild')
+	expected_version = version(package_version or configured_version)
+	if configured_version != expected_version:
+		raise ValueError('VM build/package versions differ; rebuild with the requested backend version')
+	install(build, destination, 'VeroScriptBytecodeVmBackend', config)
 	if any(destination.glob('*.dylib')):
 		from veroscript_native_symbols import strip_macos_tree
 		strip_macos_tree(destination, settings.get('CMAKE_STRIP', 'strip'))

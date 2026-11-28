@@ -14,8 +14,73 @@ target_include_directories(VeroScriptCpp PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/Private")
 
 get_target_property(_VeroScriptCpp_sources VeroScriptCpp SOURCES)
-list(FILTER _VeroScriptCpp_sources EXCLUDE REGEX "/Tests/")
+list(FILTER _VeroScriptCpp_sources EXCLUDE REGEX "/(Tests|Shared)/")
 set_target_properties(VeroScriptCpp PROPERTIES SOURCES "${_VeroScriptCpp_sources}")
+
+option(VEROSCRIPT_BUILD_CPP_HOST_LIBRARY "Build the C++ shared embedding library" OFF)
+if(VEROSCRIPT_BUILD_CPP_HOST_LIBRARY)
+	if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Windows|Linux|Darwin)$" OR NOT TARGET VeroScriptBytecodeVm)
+		message(FATAL_ERROR "The C++ shared embedding library requires a desktop target and VeroScriptBytecodeVm")
+	endif()
+	set_target_properties(VeroScriptCpp VeroScript PROPERTIES POSITION_INDEPENDENT_CODE ON)
+	add_library(VeroScriptCppHost SHARED Private/Shared/VeroScriptCppHost.cpp)
+	set(_cpp_host_layout "")
+	foreach(_cpp_host_header IN ITEMS VeroScriptCppHost.h VeroScriptHost.h)
+		set(_cpp_host_path "${CMAKE_CURRENT_SOURCE_DIR}/Public/${_cpp_host_header}")
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_cpp_host_path}")
+		file(READ "${_cpp_host_path}" _cpp_host_text)
+		string(REPLACE "\r\n" "\n" _cpp_host_text "${_cpp_host_text}")
+		string(SHA256 _cpp_host_hash "${_cpp_host_text}")
+		string(APPEND _cpp_host_layout "${_cpp_host_hash}")
+	endforeach()
+	string(SHA256 _cpp_host_layout "${_cpp_host_layout}")
+	target_compile_definitions(VeroScriptCppHost PRIVATE VEROSCRIPT_CPP_HOST_EXPORTS
+		PUBLIC VEROSCRIPT_CPP_HOST_LAYOUT_ID="${_cpp_host_layout}")
+	target_include_directories(VeroScriptCppHost PUBLIC
+		"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>" "$<INSTALL_INTERFACE:include/Cpp>")
+	target_link_libraries(VeroScriptCppHost
+		PRIVATE VeroScriptCpp VeroScriptBytecodeVm
+		PUBLIC VeroScriptExecutionContract)
+	target_compile_features(VeroScriptCppHost INTERFACE "cxx_std_${CMAKE_CXX_STANDARD}")
+	set_target_properties(VeroScriptCppHost PROPERTIES
+		CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+	if(APPLE)
+		target_link_options(VeroScriptCppHost PRIVATE "LINKER:-exported_symbol,_veroscript_cpp_host_create_session")
+	elseif(UNIX)
+		target_link_options(VeroScriptCppHost PRIVATE "LINKER:--exclude-libs,ALL")
+	endif()
+	vs_apply_cxx_defaults(VeroScriptCppHost)
+	vs_set_solution_folder(VeroScriptCppHost "Libraries")
+	include(CMakePackageConfigHelpers)
+	vs_read_native_version(_cpp_host_version)
+	vs_prepare_sdk_version_check(VeroScriptCppHost "${_cpp_host_version}")
+	configure_package_config_file(Resources/Tools/CMake/VeroScriptCppHostConfig.cmake.in
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCppHostConfig.cmake"
+		INSTALL_DESTINATION lib/cmake/VeroScriptCppHost)
+	write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCppHostConfigVersion.cmake"
+		VERSION ${_cpp_host_version} COMPATIBILITY ExactVersion)
+	install(TARGETS VeroScriptCppHost EXPORT VeroScriptCppHostTargets
+		RUNTIME DESTINATION bin COMPONENT VeroScriptCppHost
+		ARCHIVE DESTINATION lib COMPONENT VeroScriptCppHost
+		LIBRARY DESTINATION lib COMPONENT VeroScriptCppHost)
+	install(EXPORT VeroScriptCppHostTargets NAMESPACE VeroScript::
+		DESTINATION lib/cmake/VeroScriptCppHost COMPONENT VeroScriptCppHost)
+	install(DIRECTORY Public/ DESTINATION include/Cpp COMPONENT VeroScriptCppHost FILES_MATCHING PATTERN "*.h")
+	install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCppHostConfig.cmake"
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptCppHostConfigVersion.cmake"
+		DESTINATION lib/cmake/VeroScriptCppHost COMPONENT VeroScriptCppHost)
+	vs_install_windows_runtime("bin" VeroScriptCppHost)
+	if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+		add_test(NAME VeroScriptCppHostInstalledTests COMMAND "${CMAKE_COMMAND}"
+			"-Dproduct_build=${CMAKE_BINARY_DIR}" "-Dconsumer_source=${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tests/SharedHost"
+			"-Dwork=${CMAKE_CURRENT_BINARY_DIR}/SharedHostTest/$<CONFIG>" "-Dconfig=$<CONFIG>"
+			"-Dgenerator=${CMAKE_GENERATOR}" "-Dplatform=${CMAKE_GENERATOR_PLATFORM}" "-Dtoolset=${CMAKE_GENERATOR_TOOLSET}"
+			"-Dcxx=${CMAKE_CXX_COMPILER}" "-Dctest=${CMAKE_CTEST_COMMAND}"
+			"-Dcxx_standard=${CMAKE_CXX_STANDARD}" "-Dmake_program=${CMAKE_MAKE_PROGRAM}"
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tests/SharedHost/RunInstalled.cmake")
+		set_tests_properties(VeroScriptCppHostInstalledTests PROPERTIES TIMEOUT 300 LABELS "Cpp;SDK")
+	endif()
+endif()
 
 # Engine/session tests exercise the public C++ embedding layer after the core target exists.
 if(BUILD_TESTING)
@@ -30,7 +95,29 @@ if(BUILD_TESTING)
 	else()
 		add_test(NAME VeroScriptBoundedCleanupTests COMMAND VeroScriptBoundedCleanupTests)
 	endif()
-	set_tests_properties(VeroScriptBoundedCleanupTests PROPERTIES TIMEOUT 30 LABELS "Core;Governance")
+	# The unoptimized compiler builds every fixture for all three modes.
+	set_tests_properties(VeroScriptBoundedCleanupTests PROPERTIES
+		TIMEOUT "$<IF:$<CONFIG:Debug>,120,30>"
+		LABELS "Core;Governance")
+	add_executable(VeroScriptCoroutineTests Private/Tests/VeroScriptCoroutineTests.cpp)
+	target_link_libraries(VeroScriptCoroutineTests PRIVATE VeroScriptCpp)
+	target_compile_definitions(VeroScriptCoroutineTests PRIVATE
+		VEROSCRIPT_CPP_STDLIB_DIR="${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib")
+	vs_apply_cxx_defaults(VeroScriptCoroutineTests)
+	vs_set_solution_folder(VeroScriptCoroutineTests "Tests/Core")
+	set(_coroutine_backend_args)
+	if(TARGET VeroScriptAsmJitBackend)
+		add_dependencies(VeroScriptCoroutineTests VeroScriptAsmJitBackend)
+		list(APPEND _coroutine_backend_args --jit "$<TARGET_FILE:VeroScriptAsmJitBackend>")
+	endif()
+	add_test(NAME VeroScriptCoroutineTests COMMAND VeroScriptCoroutineTests ${_coroutine_backend_args})
+	set_tests_properties(VeroScriptCoroutineTests PROPERTIES TIMEOUT 90 LABELS "Core;Governance")
+	if(TARGET VeroScriptBytecodeVmBackend)
+		add_dependencies(VeroScriptCoroutineTests VeroScriptBytecodeVmBackend)
+		add_test(NAME VeroScriptCoroutineDynamicTests COMMAND VeroScriptCoroutineTests
+			${_coroutine_backend_args} --vm "$<TARGET_FILE:VeroScriptBytecodeVmBackend>")
+		set_tests_properties(VeroScriptCoroutineDynamicTests PROPERTIES TIMEOUT 90 LABELS "Core;Governance")
+	endif()
 	add_executable(VeroScriptCppNumericsTests Private/Tests/VeroScriptCppNumericsTests.cpp)
 	target_link_libraries(VeroScriptCppNumericsTests PRIVATE VeroScriptCpp)
 	vs_apply_cxx_defaults(VeroScriptCppNumericsTests)
@@ -123,14 +210,14 @@ if(BUILD_TESTING)
 	else()
 		add_test(NAME VeroScriptCppEngineIntegrationTests COMMAND VeroScriptCppEngineIntegrationTests)
 	endif()
-	set_tests_properties(VeroScriptCppEngineIntegrationTests PROPERTIES TIMEOUT 30)
+	set_tests_properties(VeroScriptCppEngineIntegrationTests PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,120,30>")
 	add_executable(VeroScriptCppSessionLifetimeTests
 		Private/Tests/VeroScriptCppSessionLifetimeTests.cpp)
 	target_link_libraries(VeroScriptCppSessionLifetimeTests PRIVATE VeroScriptCpp)
 	vs_apply_cxx_defaults(VeroScriptCppSessionLifetimeTests)
 	vs_set_solution_folder(VeroScriptCppSessionLifetimeTests "Tests/Cpp")
 	add_test(NAME VeroScriptCppSessionLifetimeTests COMMAND VeroScriptCppSessionLifetimeTests)
-	set_tests_properties(VeroScriptCppSessionLifetimeTests PROPERTIES TIMEOUT 30)
+	set_tests_properties(VeroScriptCppSessionLifetimeTests PROPERTIES TIMEOUT "$<IF:$<CONFIG:Debug>,120,30>")
 	if(CMAKE_CROSSCOMPILING AND CMAKE_CROSSCOMPILING_EMULATOR)
 		set_tests_properties(VeroScriptCppEngineIntegrationTests VeroScriptCppSessionLifetimeTests VeroScriptCppScriptCompileExtensionsTests
 			PROPERTIES TIMEOUT 120)

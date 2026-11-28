@@ -35,6 +35,7 @@ namespace VeroScript
 		std::atomic<std::size_t> Reservations{0};
 		std::atomic<std::uint64_t> RetirementEpoch{0};
 		std::atomic<std::uint64_t> GenerationRetirementEpoch{0};
+		std::atomic_bool GenerationSuspended{false};
 		std::uint64_t DrainedEpoch = 0;
 		std::uint64_t GenerationDrainedEpoch = 0;
 		std::vector<std::shared_ptr<FRootNode>> Nodes;
@@ -66,7 +67,11 @@ namespace VeroScript
 	};
 	const FValue* FValueRoot::Read() const noexcept
 	{
-		return Lease && Lease->State->Phase.load(std::memory_order_acquire) == 0 && !Lease->Node->Invalidated.load(std::memory_order_acquire) && !Lease->Node->MigrationPending.load(std::memory_order_acquire) && Lease->State->Thread == std::this_thread::get_id()
+		return Lease && Lease->State->Thread == std::this_thread::get_id() &&
+		    Lease->State->Phase.load(std::memory_order_acquire) == 0 &&
+		    !Lease->Node->Invalidated.load(std::memory_order_acquire) &&
+		    !Lease->Node->MigrationPending.load(std::memory_order_acquire) &&
+		    (!Lease->Node->GenerationScoped || !Lease->State->GenerationSuspended.load(std::memory_order_acquire))
 		    ? &Lease->Node->Value
 		    : nullptr;
 	}
@@ -103,6 +108,11 @@ namespace VeroScript
 			Error = "value retention requires the owner thread";
 			return false;
 		}
+		if (State->GenerationSuspended.load(std::memory_order_acquire))
+		{
+			Error = "generation roots are suspended while a reload is prepared";
+			return false;
+		}
 		FValueRoot Prepared;
 		if (!Reserve(Prepared, Error)) return false;
 		Prepared.Lease->Node->GenerationScoped = true;
@@ -126,6 +136,16 @@ namespace VeroScript
 		return true;
 	}
 
+	void FValueRootOwner::SuspendGeneration(const bool bSuspend) noexcept
+	{
+		if (State->GenerationSuspended.exchange(bSuspend, std::memory_order_acq_rel) && !bSuspend)
+		{
+			// A host may have released a lease while the old graph was suspended.
+			State->RetirementEpoch.fetch_add(1, std::memory_order_release);
+			State->GenerationRetirementEpoch.fetch_add(1, std::memory_order_release);
+		}
+	}
+
 	bool FValueRootOwner::InvalidateGeneration(std::string& Error)
 	{
 		if (!IsOwnerThread())
@@ -145,6 +165,7 @@ namespace VeroScript
 				}
 			}
 		}
+		SuspendGeneration(false);
 		if (Changed)
 		{
 			State->RetirementEpoch.fetch_add(1, std::memory_order_release);
@@ -160,7 +181,17 @@ namespace VeroScript
 		if (State->Reservations.load(std::memory_order_acquire)) return true;
 		for (const auto& Node : State->Nodes)
 		{
-			if (!Node->GenerationScoped && (IncludeMigratable || !Node->Migratable) && !Node->Retired.load(std::memory_order_acquire)) return true;
+			if (Node->GenerationScoped || (!IncludeMigratable && Node->Migratable) ||
+			    Node->Retired.load(std::memory_order_acquire))
+			{
+				continue;
+			}
+			// The transaction itself holds one lease for each migrating root.
+			if (Node->MigrationPending.load(std::memory_order_acquire) && Node->Lease.use_count() == 1)
+			{
+				continue;
+			}
+			return true;
 		}
 		return false;
 	}
@@ -325,7 +356,8 @@ namespace VeroScript
 			Values.reserve(State->Nodes.size());
 			for (const auto& Node : State->Nodes)
 			{
-				if (!Node->Retired.load(std::memory_order_acquire))
+				if (!Node->Retired.load(std::memory_order_acquire) ||
+				    (Node->GenerationScoped && State->GenerationSuspended.load(std::memory_order_acquire)))
 				{
 					Values.push_back(Node->Value);
 				}
@@ -371,6 +403,7 @@ namespace VeroScript
 		if (State->Phase.load(std::memory_order_acquire) == 3) return true;
 		BeginClose();
 		State->Phase.store(2, std::memory_order_release);
+		SuspendGeneration(false);
 		{
 			const std::lock_guard<std::mutex> Lock(State->Mutex);
 			for (const auto& N : State->Nodes)
@@ -404,9 +437,11 @@ namespace VeroScript
 			Keep.reserve(State->Nodes.size());
 			Selected.reserve(State->Nodes.size());
 			// Reserve before moving anything. A failure leaves every root registered.
+			const bool bGenerationSuspended = State->GenerationSuspended.load(std::memory_order_acquire);
 			for (const auto& N : State->Nodes)
 			{
-				if (N->Retired.load(std::memory_order_acquire) && (!GenerationOnly || N->GenerationScoped))
+				if (N->Retired.load(std::memory_order_acquire) && (!GenerationOnly || N->GenerationScoped) &&
+				    !(bGenerationSuspended && N->GenerationScoped))
 				{
 					Selected.push_back(N);
 				}
@@ -481,11 +516,28 @@ namespace VeroScript
 		return ValueGraphInternal::Visit(Root, Visitor, Seen);
 	}
 	bool ValueGraphInternal::Visit(const FValue& Root,
-	    const std::function<bool(const FValue&, const void*)>& Visitor, std::unordered_set<const void*>& Seen)
+	    const std::function<bool(const FValue&, const void*)>& Visitor, std::unordered_set<const void*>& Seen,
+	    const bool bContinuePastDepthLimit)
 	{
+		std::vector<std::variant<FValue, const FValue*>> Pending;
 		const auto Visit = [&](auto& Self, const FValue& V, std::size_t Depth) -> bool
 		{
-			if (Depth > 256) return false;
+			if (Depth > 256)
+			{
+				if (!bContinuePastDepthLimit) return false;
+				// Resume deep branches after unwinding the native stack.
+				// Fixed arrays arrive from stable slots. Borrow them instead of
+				// recursively copying their inline value storage.
+				if (std::holds_alternative<FNativeArray>(V))
+				{
+					Pending.emplace_back(&V);
+				}
+				else
+				{
+					Pending.emplace_back(V);
+				}
+				return true;
+			}
 			const auto Sequence = [&](const auto& H, const auto& Values) -> bool
 			{
 				if (!Visitor(V, H.get())) return false;
@@ -515,6 +567,13 @@ namespace VeroScript
 				for (const auto& E : H->HostEntries)
 				{
 					if (!Self(Self, FValue(E.first), Depth + 1)) return false;
+				}
+				if (H->ObjectEntries)
+				{
+					for (const auto& [Key, Entry] : *H->ObjectEntries)
+					{
+						if (!Self(Self, FValue{Key}, Depth + 1) || !Self(Self, Entry, Depth + 1)) return false;
+					}
 				}
 				return true;
 			};
@@ -574,9 +633,29 @@ namespace VeroScript
 			}
 			if (const auto* H = std::get_if<FMapHandle>(&V)) return Map(*H);
 			if (const auto* H = std::get_if<FOrderedMapHandle>(&V)) return Map(*H);
+			if (const auto* H = std::get_if<FSetHandle>(&V))
+			{
+				if (!Visitor(V, H->get())) return false;
+				if (*H && (*H)->ObjectElements && Seen.insert(H->get()).second)
+				{
+					for (const auto& Key : *(*H)->ObjectElements)
+					{
+						if (!Self(Self, FValue{Key}, Depth + 1)) return false;
+					}
+				}
+				return true;
+			}
 			return Visitor(V, nullptr);
 		};
-		return Visit(Visit, Root, 0);
+		if (!Visit(Visit, Root, 0)) return false;
+		while (!Pending.empty())
+		{
+			auto Next = std::move(Pending.back());
+			Pending.pop_back();
+			const auto* Borrowed = std::get_if<const FValue*>(&Next);
+			if (!Visit(Visit, Borrowed ? **Borrowed : std::get<FValue>(Next), 0)) return false;
+		}
+		return true;
 	}
 	bool ValueRequiresOwner(const FValue& Value)
 	{

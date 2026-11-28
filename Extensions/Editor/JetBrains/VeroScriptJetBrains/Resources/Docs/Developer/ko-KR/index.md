@@ -1,6 +1,6 @@
 # 개발자 문서 — Rider
 
-에디터/네이티브 공통 책임과 여섯 언어 유지보수는 [공통 에디터 통합](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md)에서 관리합니다.
+에디터/네이티브 공통 책임과 등록된 언어 유지보수는 [공통 에디터 통합](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md)에서 관리합니다.
 
 `VeroScriptBundle` / `DynamicBundle`과 현지화된 `.properties` 리소스를 사용합니다. `MessageFormat` 자리표시자와 이스케이프한 아포스트로피를 확인하고 실행이 허용될 때 실제 인수 치환도 검증합니다.
 
@@ -53,6 +53,12 @@ Check는 항상 `--backend=vm`을 전달하며 저장된 Run 백엔드 설정은
 <a id="rider-platform-sdk"></a>
 
 `localIdePath`가 없으면 두 Rider 프로젝트는 `rider(platformVersion) { useInstaller = false }`로 다중 OS SDK 아카이브를 해석합니다. 플랫폼 설치 프로그램은 개발 SDK가 아닙니다. `-PlocalIdePath=<directory>`는 기존 로컬 IDE를 선택합니다. 위의 고정 Rider/빌드 분기, 플러그인 의존성과 JDK 요구 사항을 유지하고 OS마다 별도로 검증하세요.
+
+## 준비된 호스트 프로토콜
+
+추가 모드 `preparedLaunch`, `preparedProgramAttach`는 기존 `run`/`check`/`attach` 값과 기본 동작을 유지하며 TCP 호스트 소유권을 사용합니다. initialize가 해당 불리언 기능을 명시한 뒤 `launchMode: "prepared"` 또는 `attachMode: "program"`과 정확한 `ownerId`, `programId`만 보냅니다. 프로젝트 의미 설정 상속, 로컬 도구 확인 및 문서 저장은 수행하지 않습니다. 기능 누락, false, 불리언이 아닌 값 또는 다른 준비 모드만 지원하는 경우 대상 요청 전에 거부하며 일반 로딩으로 돌아가지 않습니다.
+
+두 응답의 네이티브 메타데이터를 파싱합니다. `veroscriptHostId`는 요청 owner, `veroscriptProgramId`는 program과 일치해야 하며 도메인 ID는 비어 있으면 안 됩니다. 리비전은 불투명 값입니다. 작업 기능, 먼저 도착한 중단, 취소 및 정리는 도메인 세션을 따르고 기본 연결 해제는 `terminateDebuggee=false`입니다. `veroscriptCoroutine`은 한 번만 등록하고 활동 알림이 중단 세대나 선택 프레임을 바꾸지 않게 합니다. 프로토콜 테스트는 기능 조합, 식별자 오류, 제한 인수, 취소 및 기존 동작을 다루지만 VM은 실행하지 않습니다. 배포 플러그인과 실제 Runtime은 별도 검증하며 일치하는 공식 후보가 통과한 뒤에만 검증된 Runtime 기준을 갱신합니다.
 
 <!-- docs-navigation -->
 

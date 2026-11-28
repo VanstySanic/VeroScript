@@ -34,7 +34,7 @@ CommentRetention은 Full, Documentation, NoComments를 선택합니다. NoCommen
 
 PreparedProgram은 선언, 작업, 출처와 의존성 지문을 보존합니다. MatchesHost, MatchesProcessing, MatchesDependencies로 재검증하고 소스, 오버레이, 매크로, import와 일반 옵션도 호스트 캐시 키에 포함합니다. 캐시 불가 처리기의 결과는 작업 간 재사용하지 않습니다. AST만으로 이전 소스 변환이나 처리기 상태를 재구성할 수 없습니다.
 
-열린 제네릭 패키지는 변환 템플릿, 작업과 생산자 메타데이터를 보존합니다. 소비자는 생산자 처리기 없이 Types, Members, Bodies를 재생합니다. 닫힌 코드는 바이트코드를, 타입 치환은 일반 언어 규칙을 사용합니다. 0.1.1 계약 변경 시 이전 개발 산출물을 재생성합니다.
+열린 제네릭 패키지는 변환 템플릿, 작업과 생산자 메타데이터를 보존합니다. 소비자는 생산자 처리기 없이 Types, Members, Bodies를 재생합니다. 닫힌 코드는 바이트코드를, 타입 치환은 일반 언어 규칙을 사용합니다. 패키지 계약이 바뀌면 이전 개발 산출물을 재생성합니다.
 
 취소는 협력 방식입니다. 긴 계산에는 CheckCancelled, 의존성 읽기에는 ReadDependency를 사용하여 없는 리소스도 기록합니다. 이벤트와 생성량에는 제한이 있습니다. 차단된 네이티브 콜백은 호스트의 협력이 필요합니다. Interop, 도구와 AOT는 같은 준비 결과를 사용하고 JIT는 생성된 업무 코드를 실행합니다.
 
@@ -59,7 +59,7 @@ PreparedProgram은 선언, 작업, 출처와 의존성 지문을 보존합니다
 
 스크립트 처리기는 `context.blocks()`, `context.block_scope(scope_id, before_id)`를 사용합니다. 블록과 앵커는 `scope_id()`, `statements()`, `id()`, `range()` 등의 getter 메서드를 제공하며 소스 범위는 일반 값 필드를 유지합니다. scope나 임의 오프셋을 만들어 스냅샷 검사를 우회할 수 없습니다.
 
-같은 앵커의 작업 순서는 결정적이며 선언은 삽입 위치부터 보입니다. 부모 교체와 이전 자식 앵커 조작은 충돌합니다. 본문 완성/교체 시 지역 선언 목록을 다시 만듭니다. 생성된 자식은 일반 검사만 수행하고 처리기를 다시 실행하지 않습니다. 제네릭 구체화도 준비된 선언을 대입합니다. VSBC와 라이브러리는 식별자, 생성 기록, 자식 목록, 소속을 유지합니다. 0.1.1 레이아웃 변경 후 개발 산출물을 다시 생성해야 합니다.
+같은 앵커의 작업 순서는 결정적이며 선언은 삽입 위치부터 보입니다. 부모 교체와 이전 자식 앵커 조작은 충돌합니다. 본문 완성/교체 시 지역 선언 목록을 다시 만듭니다. 생성된 자식은 일반 검사만 수행하고 처리기를 다시 실행하지 않습니다. 제네릭 구체화도 준비된 선언을 대입합니다. VSBC와 라이브러리는 식별자, 생성 기록, 자식 목록, 소속을 유지합니다. 레이아웃 변경 후 개발 산출물을 다시 생성해야 합니다.
 
 ## 선언 추가 배치와 소유자 참조
 
@@ -73,4 +73,4 @@ PreparedProgram은 선언, 작업, 출처와 의존성 지문을 보존합니다
 
 [개발자 문서](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ko-KR/index.md)
 
-Language: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+언어: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

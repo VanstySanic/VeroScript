@@ -95,7 +95,7 @@ double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
-// 只有確定底層儲存可寫時，才使用這個有意的 const 解除。
+// Use this deliberate const escape only when the underlying storage is known writable.
 const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
 ```
 

@@ -29,6 +29,7 @@ def _packaging_tools() -> Path:
 
 
 sys.path.insert(0, str(_packaging_tools()))
+from veroscript_locale_registry import LOCALIZATION_CMAKE, load_locale_registry, read_archived_locale_registry
 from veroscript_products import auxiliary_content
 
 
@@ -100,7 +101,9 @@ CATALOG_SOURCES = {
 	"python-aot.json": "Script/Extensions/Language/Python/VeroScriptPythonAot",
 }
 REQUIRED_CATALOGS = set(CATALOG_SOURCES)
-REQUIRED_LANGUAGES = {"en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"}
+REQUIRED_LANGUAGES = set(load_locale_registry())
+# Source archives built before locales.json carried this fixed inventory.
+LEGACY_SOURCE_LANGUAGES = ("en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW")
 REQUIRED_STDLIB = {
 	"algorithm.vs",
 	"bigint.vs",
@@ -742,20 +745,28 @@ def validate_sdist(path: Path) -> str:
 				f"{source}/VeroScript/Resources/Scripts/stdlib/{name}"
 				for name in REQUIRED_STDLIB
 			),
-			*(
-				f"{source}/{CATALOG_SOURCES[catalog].removeprefix('Script/')}/Resources/Localization/{language}/{catalog}"
-				for language in REQUIRED_LANGUAGES
-				for catalog in REQUIRED_CATALOGS
-			),
 			*(f"{root}/{name}" for name in metadata_licenses(metadata)),
 			f"{source}/Resources/Tools/Packaging/ReleaseVersions.json",
 			f"{root}/Resources/Tools/Packaging/veroscript_python_metadata.py",
 			f"{source}/Resources/Tools/CMake/VeroScriptHelpers.cmake",
 			f"{source}/Resources/Tools/CMake/VeroScriptBuild.cmake",
 			f"{source}/Resources/Tools/CMake/VeroScriptPaths.cmake",
-			f"{source}/Resources/Tools/CMake/VeroScriptLocalization.cmake",
+			f"{source}/{LOCALIZATION_CMAKE}",
 		}
 		missing = sorted(required - names)
+		if missing:
+			fail(f"{path.name} is missing source files: {', '.join(missing)}")
+		try:
+			locales = read_archived_locale_registry(archive, source, names)
+		except ValueError as error:
+			fail(f"{path.name}: {error}")
+		languages = locales if locales is not None else LEGACY_SOURCE_LANGUAGES
+		catalogs = {
+			f"{source}/{owner.removeprefix('Script/')}/Resources/Localization/{language}/{catalog}"
+			for language in languages
+			for catalog, owner in CATALOG_SOURCES.items()
+		}
+		missing = sorted(catalogs - names)
 		if missing:
 			fail(f"{path.name} is missing source files: {', '.join(missing)}")
 		bundled_cpython = sorted(name for name in names if is_bundled_cpython(name))

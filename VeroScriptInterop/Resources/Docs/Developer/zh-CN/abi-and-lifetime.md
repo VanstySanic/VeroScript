@@ -43,7 +43,7 @@ callable handle 提供 explicit retain、validity、invoke、destroy operation�
 
 ## 本地化 ABI
 
-`vs_interop_locale_translate` 遵循正常初始化与进程语言选择，分配模块所有的缓冲区。未知字节（包括 NUL）保留，无效输入清空输出；每条路径都须释放缓冲区。同步 C 头与 `.def` 导出，验证原生校验和六语言替换。内存分配失败可能保留英文回退。
+`vs_interop_locale_translate` 遵循正常初始化与进程语言选择，分配模块所有的缓冲区。未知字节（包括 NUL）保留，无效输入清空输出；每条路径都须释放缓冲区。同步 C 头与 `.def` 导出，验证原生校验和各语言的参数替换。内存分配失败可能保留英文回退。
 
 ## 出版验证
 

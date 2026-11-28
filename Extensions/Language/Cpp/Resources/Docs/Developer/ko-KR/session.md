@@ -68,6 +68,14 @@ public call surface에는 `HasFreeFunction`, `HasInstanceMethod`, `CallFunction`
 
 `GetLastJitStats()`의 실제 진입 수는 `NativeLeafExecutions`, `NativeCfgExecutions`, `BridgeExecutions`, `LinearExecutions`, `VmTrampolineExecutions`입니다. 컴파일 수와 구별하고 중첩 scalar/direct-call/typed-loop 수를 함수 진입 수에 더하지 않습니다. inclusive 시간도 함수 간 합산하지 않습니다.
 
+## 준비된 리로드의 값 소유권
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication`은 후보를 초기화하는 동안 이전 세대의 값 루트를 일시 중지합니다. `FPreparedReloadView`는 소유 스레드의 검증 콜백에 후보 모듈과 전역값을 제공합니다. 임시 프로토타입은 후보 트랜잭션 내에서 상속된 기본값을 평가합니다. 이때 디버거 콜백과 네이티브 루트 보존은 비활성화됩니다. 리로드를 확정하기 전에 아직 유효한 루트를 고려하여 임시 값을 정리합니다. 롤백은 이전 세대에서 계속 보유 중인 루트를 복원합니다. 커밋은 이전 세대의 루트를 무효화하고 마이그레이션 가능한 루트의 이전을 확정합니다. 검증 콜백과 방문 콜백이 실행되는 동안 재진입 방지를 유지합니다.
+
+Application의 `VeroScriptPreparedInspectionTests`는 VM에서 검증, 빌린 값, 중첩 읽기, 롤백과 커밋을 테스트합니다. AsmJit 백엔드 타깃이 있는 경우 `.Jit` 테스트는 Mixed와 JIT도 다룹니다.
+
 <!-- docs-navigation -->
 
 ---

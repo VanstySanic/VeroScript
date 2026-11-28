@@ -1,3 +1,4 @@
 /package.nls*.json
+/.l10n-*/
 /THIRD-PARTY-NOTICES.txt
 *.vsix

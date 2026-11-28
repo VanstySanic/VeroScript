@@ -4,9 +4,15 @@
 #pragma once
 
 #include "VeroScriptNativeExtension.h"
+#include <optional>
 
 namespace VeroScript
 {
+	struct FNativeExtensionArtifactContract
+	{
+		std::string Abi;
+		std::string CoreBuild;
+	};
 	struct FNativeExtensionLoadOptions
 	{
 		std::shared_ptr<const void> FileLease;
@@ -16,6 +22,8 @@ namespace VeroScript
 		std::string ContentIdentity;
 		std::function<void()> CheckCancelled;
 		std::uint32_t ExpectedRoles = 0;
+		// Set by the package runtime after verifying the selected immutable artifact.
+		std::optional<FNativeExtensionArtifactContract> ArtifactContract;
 	};
 	class FLoadedNativeExtension final
 	{

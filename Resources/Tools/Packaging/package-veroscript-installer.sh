@@ -17,7 +17,7 @@ while [[ $# -gt 0 ]]; do
 		--runtime-package-dir) RUNTIME_PACKAGE_DIR="$2"; shift 2 ;;
 		--out-root) OUT_ROOT="$2"; shift 2 ;;
 		-h|--help)
-			echo "Usage: $0 [--runtime linux-x64|linux-arm64|osx-x64|osx-arm64] [--version 0.1.1]"
+			echo "Usage: $0 [--runtime linux-x64|linux-arm64|osx-x64|osx-arm64] [--version MAJOR.MINOR.PATCH]"
 			exit 0 ;;
 		*) echo "Unknown option: $1" >&2; exit 2 ;;
 	esac

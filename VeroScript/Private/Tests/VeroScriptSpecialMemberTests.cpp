@@ -12,6 +12,7 @@
 #include "VeroScriptParser.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptVariant.h"
+#include "VeroScriptHostBinding.h"
 #include "../VeroScriptHotReloadInternal.h"
 #include <iostream>
 #include <sstream>
@@ -366,17 +367,19 @@ void main(){R a=R();R b=a;}
 	bool InterruptedCopyHookPlanning()
 	{
 		using namespace VeroScript;
-		std::string Source = "int copies=0;int finished=-1;";
-		for (int Index = 0; Index < 96; ++Index)
+		std::string Source =
+		    "int copies=0;int finished=-1;"
+		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
+		    "struct Aggregate{";
+		for (int Index = 0; Index < 32; ++Index)
 		{
-			Source += "struct Dummy" + std::to_string(Index) + "{int value;};";
+			Source += "int field" + std::to_string(Index) + ";";
 		}
 		Source +=
-		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
-		    "Item original=Item();map<int,Item> values=map<int,Item>();"
+		    "Item child;};Aggregate original=Aggregate();map<int,Aggregate> values=map<int,Aggregate>();"
 		    "void exercise(){try{values[1]=original;}finally{values[2]=original;finished=copies;}}"
 		    "int read_finished(){return finished;}"
-		    "int copy_again(){map<int,Item> fresh=map<int,Item>();fresh[3]=original;return copies;}"
+		    "int copy_again(){map<int,Aggregate> fresh=map<int,Aggregate>();fresh[3]=original;return copies;}"
 		    "void main(){}";
 		auto Compilation = VeroScriptCompile::CompileSource(Source, "interrupted-copy-hook-plan.vs");
 		if (!Compilation.bSuccess)
@@ -393,7 +396,7 @@ void main(){R a=R();R b=a;}
 			bool SawInterruptedCopy = false;
 			// Sweep the declaration-plan work rather than depend on one bytecode
 			// offset. Interruptions inside an already-running finally require reset.
-			for (std::uint64_t Quota = 1; Quota <= Compilation.Module->Types.size() + 24; ++Quota)
+			for (std::uint64_t Quota = 1; Quota <= 80; ++Quota)
 			{
 				std::ostringstream Output;
 				VeroScriptVm Vm(Output);
@@ -449,14 +452,16 @@ void main(){R a=R();R b=a;}
 	bool ReentrantCopyHookPlanning()
 	{
 		using namespace VeroScript;
-		std::string Source = "int copies=0;int finished=-1;";
+		std::string Source =
+		    "int copies=0;int finished=-1;"
+		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
+		    "struct Aggregate{";
 		for (int Index = 0; Index < 32; ++Index)
 		{
-			Source += "struct Dummy" + std::to_string(Index) + "{int value;};";
+			Source += "int field" + std::to_string(Index) + ";";
 		}
 		Source +=
-		    "struct Item{int value=7;Item()=default;Item(const ref Item other){copies+=1;value=other.value;}};"
-		    "struct Aggregate{Item child;};Aggregate original=Aggregate();map<int,Aggregate> values=map<int,Aggregate>();"
+		    "Item child;};Aggregate original=Aggregate();map<int,Aggregate> values=map<int,Aggregate>();"
 		    "void exercise(){try{values[1]=original;}finally{values[2]=original;finished=copies;}}"
 		    "int nested_copy(){map<int,Aggregate> fresh=map<int,Aggregate>();fresh[3]=original;return copies;}"
 		    "int read_finished(){return finished;}void main(){}";
@@ -473,7 +478,7 @@ void main(){R a=R();R b=a;}
 				continue;
 			}
 			bool SawInterruptedCopy = false;
-			for (std::size_t CancelAt = Compilation.Module->Types.size(); CancelAt < Compilation.Module->Types.size() + 25; ++CancelAt)
+			for (std::size_t CancelAt = 9; CancelAt < 56; ++CancelAt)
 			{
 				std::ostringstream Output;
 				VeroScriptVm Vm(Output);
@@ -547,6 +552,341 @@ void main(){R a=R();R b=a;}
 				std::cerr << "reentrant copy plan never reached recoverable cancellation after nested copy, backend=" << static_cast<int>(Backend) << '\n';
 				return false;
 			}
+		}
+		return true;
+	}
+	bool HostCallbacksStopAfterNestedInterruption()
+	{
+		using namespace VeroScript;
+		struct FHostCopyFixture
+		{
+			FHostTypeId Type;
+			int CloneCalls = 0;
+			bool bExhaustInClone = false;
+			bool bExhaustInNative = false;
+			bool bNestedInvocationFailed = false;
+			FExecutionControl* CancelInClone = nullptr;
+		} Fixture;
+		FHostBindingRegistry Bindings;
+		std::string Error;
+		FHostMemberDesc Constructor;
+		Constructor.Kind = EHostMemberKind::Constructor;
+		Constructor.Name = "Packet";
+		Constructor.UserData = &Fixture;
+		Constructor.Callback = [](const FNativeCallContext& Context, FValue& Out, std::string&)
+		{
+			const auto& Data = *static_cast<FHostCopyFixture*>(Context.UserData);
+			Out = MakeHostObject(Data.Type.Value, "Packet", new int(7), [](void* Value)
+			{
+				delete static_cast<int*>(Value);
+			});
+			return true;
+		};
+		const auto Clone = [](const FNativeCallContext& Context, FValue& Out, std::string&)
+		{
+			auto& Data = *static_cast<FHostCopyFixture*>(Context.UserData);
+			++Data.CloneCalls;
+			if (Data.bExhaustInClone)
+			{
+				Data.bExhaustInClone = false;
+				std::vector<FValue> Arguments;
+				FValue Returned;
+				std::string NestedError;
+				Data.bNestedInvocationFailed = Context.ScriptInvoker &&
+				    !Context.ScriptInvoker->InvokeFunction("exhaust", Arguments, Returned, NestedError);
+			}
+			if (Data.CancelInClone)
+			{
+				Data.CancelInClone->RequestCancel();
+				Data.CancelInClone = nullptr;
+			}
+			Out = MakeHostObject(Data.Type.Value, "Packet", new int(*static_cast<int*>(Context.HostThis)), [](void* Value)
+			{
+				delete static_cast<int*>(Value);
+			});
+			return true;
+		};
+		const auto WriteReference = [](const FNativeCallContext& Context, FValue&, std::string&)
+		{
+			auto& Data = *static_cast<FHostCopyFixture*>(Context.UserData);
+			FValue* const Target = Context.MutableArg(0);
+			if (!Target || !Context.ScriptInvoker) return false;
+			if (Data.bExhaustInNative)
+			{
+				std::vector<FValue> Arguments;
+				FValue Returned;
+				std::string NestedError;
+				Data.bNestedInvocationFailed = !Context.ScriptInvoker->InvokeFunction("exhaust", Arguments, Returned, NestedError);
+			}
+			*Target = std::int32_t{57};
+			return true;
+		};
+		if (!Bindings.RegisterType("Packet", EHostTypeKind::Struct, Fixture.Type, Error) ||
+		    !Bindings.RegisterMember(Fixture.Type, Constructor, Error) ||
+		    !Bindings.RegisterTypeClone(Fixture.Type, Clone, &Fixture, Error) ||
+		    !Bindings.RegisterNative("write_ref", FNativeTypeDesc::Scalar(ENativeType::Void),
+		        {{FNativeTypeDesc::Scalar(ENativeType::Int), NativeParamFlagRef}}, WriteReference, &Fixture, Error))
+		{
+			std::cerr << "warm copy bindings: " << Error << '\n';
+			return false;
+		}
+		auto Options = Test::MakeCompileOptions();
+		Options.Bindings = &Bindings;
+		auto Compilation = VeroScriptCompile::CompileSource(
+		    "struct Box{Packet first=Packet();Packet second=Packet();int value=42;};"
+		    "int consume(Box box){return box.value;}void exhaust(){while(true){}}"
+		    "Box cleanupBox=Box();int cleaned=0;int written=0;"
+		    "void write_value(){write_ref(ref written);}int read_written(){return written;}"
+		    "void clean_after_limit(){try{exhaust();}finally{cleaned=consume(cleanupBox);write_value();}}"
+		    "int read_cleaned(){return cleaned;}",
+		    "warm-copy-interruption.vs", Options);
+		if (!Compilation.bSuccess)
+		{
+			std::cerr << "warm copy compile: " << Compilation.Error.Message << '\n';
+			return false;
+		}
+		const std::shared_ptr<const FBytecodeModule> Module(std::move(Compilation.Module));
+		const auto* Natives = &Bindings.GetNativeFunctions();
+		for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
+		{
+			if (BackendPath.empty() && Backend != EExecutionBackend::Vm)
+			{
+				continue;
+			}
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			Test::Configure(Vm);
+			Vm.SetExecutionBackend(Backend);
+			Vm.SetMemoryHostBindings(&Bindings);
+			FHotReloadState State;
+			FObjectHandle Source;
+			FValue Result;
+			const int BeforeWarmup = Fixture.CloneCalls;
+			if ((!BackendPath.empty() && !Vm.SetJitBackendPath(BackendPath, Error)) ||
+			    !Vm.SetJitProgramOwner(Module, Error) ||
+			    !Vm.ExecutePersistent(*Module, ERunMode::EvalOnce, State, nullptr, {}, Natives) ||
+			    !Vm.ConstructObject(*Module, "Box", {}, Source, &State, Natives) ||
+			    !Vm.ExecuteFreeFunction(*Module, "consume", {Source}, &State, Natives, &Result) ||
+			    Fixture.CloneCalls <= BeforeWarmup || std::get<std::int32_t>(Result) != 42)
+			{
+				std::cerr << "warm copy setup: " << Error << ' ' << Vm.GetError().Message << '\n';
+				return false;
+			}
+			for (const bool bContinue : {true, false})
+			{
+				const int BeforeCall = Fixture.CloneCalls;
+				bool bReentered = false, bNestedSucceeded = false;
+				Vm.SetExecutionLimits({128, 0});
+				Vm.SetExecutionCheck([&]
+				{
+					if (bReentered || Vm.DebugGetCallDepth() != 0) return true;
+					bReentered = true;
+					std::vector<FValue> Arguments;
+					FValue Returned;
+					std::string NestedError;
+					bNestedSucceeded = Vm.InvokeFunction("exhaust", Arguments, Returned, NestedError);
+					return bContinue;
+				});
+				const bool bSucceeded = Vm.ExecuteFreeFunction(*Module, "consume", {Source}, &State, Natives, &Result);
+				const auto Failure = Vm.GetError();
+				Vm.SetExecutionCheck({});
+				Vm.SetExecutionLimits({});
+				if (!bReentered || bNestedSucceeded || bSucceeded ||
+				    Failure.MessageId != "diag.runtime_execution_instruction_limit_exceeded" ||
+				    Fixture.CloneCalls != BeforeCall || Vm.RequiresReset() || !Vm.GetCleanupDiagnostics().empty() ||
+				    !Vm.ExecuteFreeFunction(*Module, "consume", {Source}, &State, Natives, &Result) ||
+				    std::get<std::int32_t>(Result) != 42)
+				{
+					std::cerr << "warm copy continued or lost the nested interruption, backend="
+					          << static_cast<int>(Backend) << " check=" << bContinue << " error=" << Failure.Message << '\n';
+					return false;
+				}
+			}
+			for (const bool bCancelFromClone : {false, true})
+			{
+				const int BeforeCall = Fixture.CloneCalls;
+				if (bCancelFromClone)
+				{
+					auto Control = std::make_shared<FExecutionControl>();
+					Fixture.CancelInClone = Control.get();
+					Vm.SetExecutionControl(std::move(Control));
+				}
+				else
+				{
+					Fixture.bExhaustInClone = true;
+					Vm.SetExecutionLimits({128, 0});
+				}
+				const bool bSucceeded = Vm.ExecuteFreeFunction(*Module, "consume", {Source}, &State, Natives, &Result);
+				const auto Failure = Vm.GetError();
+				const std::string_view Expected = bCancelFromClone ? "diag.execution_cancelled_by_host"
+				                                                 : "diag.runtime_execution_instruction_limit_exceeded";
+				const bool bInterruptedFromClone = bCancelFromClone ? Fixture.CancelInClone == nullptr
+				                                                   : Fixture.bNestedInvocationFailed;
+				Fixture.CancelInClone = nullptr;
+				Vm.SetExecutionControl({});
+				Vm.SetExecutionLimits({});
+				if (!bInterruptedFromClone || bSucceeded || Failure.MessageId != Expected ||
+				    Fixture.CloneCalls != BeforeCall + 1 || Vm.RequiresReset() || !Vm.GetCleanupDiagnostics().empty() ||
+				    !Vm.ExecuteFreeFunction(*Module, "consume", {Source}, &State, Natives, &Result) ||
+				    std::get<std::int32_t>(Result) != 42)
+				{
+					std::cerr << "host clone continued after interruption, backend=" << static_cast<int>(Backend)
+					          << " token=" << bCancelFromClone << " error=" << Failure.Message << '\n';
+					return false;
+				}
+			}
+			Fixture.bExhaustInNative = true;
+			Fixture.bNestedInvocationFailed = false;
+			Vm.SetExecutionLimits({128, 0});
+			const bool bWriteSucceeded = Vm.ExecuteFreeFunction(*Module, "write_value", {}, &State, Natives);
+			const auto WriteFailure = Vm.GetError();
+			Vm.SetExecutionLimits({});
+			Fixture.bExhaustInNative = false;
+			if (!Fixture.bNestedInvocationFailed || bWriteSucceeded ||
+			    WriteFailure.MessageId != "diag.runtime_execution_instruction_limit_exceeded" ||
+			    Vm.RequiresReset() || !Vm.GetCleanupDiagnostics().empty() ||
+			    !Vm.ExecuteFreeFunction(*Module, "read_written", {}, &State, Natives, &Result) ||
+			    std::get<std::int32_t>(Result) != 0)
+			{
+				std::cerr << "native ref write-back committed after interruption, backend=" << static_cast<int>(Backend)
+				          << " error=" << WriteFailure.Message << '\n';
+				return false;
+			}
+			const int BeforeCleanup = Fixture.CloneCalls;
+			Vm.SetExecutionLimits({128, 0});
+			const bool bCleanedNormally = Vm.ExecuteFreeFunction(*Module, "clean_after_limit", {}, &State, Natives);
+			const auto Failure = Vm.GetError();
+			Vm.SetExecutionLimits({});
+			if (bCleanedNormally || Failure.MessageId != "diag.runtime_execution_instruction_limit_exceeded" ||
+			    Fixture.CloneCalls != BeforeCleanup + 2 || Vm.RequiresReset() || !Vm.GetCleanupDiagnostics().empty() ||
+			    !Vm.ExecuteFreeFunction(*Module, "read_cleaned", {}, &State, Natives, &Result) ||
+			    std::get<std::int32_t>(Result) != 42 ||
+			    !Vm.ExecuteFreeFunction(*Module, "read_written", {}, &State, Natives, &Result) ||
+			    std::get<std::int32_t>(Result) != 57)
+			{
+				std::cerr << "host operations did not finish during bounded cleanup, backend=" << static_cast<int>(Backend)
+				          << " error=" << Failure.Message << '\n';
+				return false;
+			}
+			if (!Vm.DiscardPersistentState(*Module, State, Natives)) return false;
+		}
+		return true;
+	}
+	bool CopyHookPlanLifetime()
+	{
+		using namespace VeroScript;
+		std::string Unrelated;
+		for (int Index = 0; Index < 192; ++Index)
+		{
+			Unrelated += "struct Unrelated" + std::to_string(Index) + "{int value;};";
+		}
+		const std::string Copy =
+		    "struct Options{Item child;};"
+		    "int consume(Options options){int result=options.child.value;options.child.value=1;return result;}"
+		    "int exercise(){Options source=Options();return consume(source)+source.child.value;}";
+		auto Plain = VeroScriptCompile::CompileSource(
+		    Unrelated + "struct Item{int value=7;};" + Copy, "copy-plan.vs");
+		auto Hooked = VeroScriptCompile::CompileSource(
+		    Unrelated + "struct Item{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}};" + Copy,
+		    "copy-plan.vs");
+		if (!Plain.bSuccess || !Hooked.bSuccess)
+		{
+			std::cerr << "copy plan compile: " << Plain.Error.Message << ' ' << Hooked.Error.Message << '\n';
+			return false;
+		}
+		const std::shared_ptr<const FBytecodeModule> PlainModule(std::move(Plain.Module));
+		const std::shared_ptr<const FBytecodeModule> HookedModule(std::move(Hooked.Module));
+		const auto Domain = std::make_shared<FVmExecutionDomain>();
+		const auto Run = [&](const FBytecodeModule& Module, const std::shared_ptr<const FBytecodeModule>& Owner,
+		                     const std::uint64_t Generation, const std::int32_t Expected, std::size_t& Polls)
+		{
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			std::string Error;
+			if (!Vm.SetVmExecutionDomain(Domain, Error) || !Vm.SetJitProgramOwner(Owner, Error))
+			{
+				std::cerr << "copy plan setup: " << Error << '\n';
+				return false;
+			}
+			Test::Configure(Vm);
+			Vm.SetProgramGeneration(Generation);
+			Vm.SetExecutionLimits({150, 0});
+			Vm.SetExecutionCheck([&]
+			{
+				++Polls;
+				return true;
+			});
+			FValue Result;
+			if (!Vm.ExecuteFreeFunction(Module, "exercise", {}, nullptr, nullptr, &Result) ||
+			    !std::holds_alternative<std::int32_t>(Result) || std::get<std::int32_t>(Result) != Expected)
+			{
+				std::cerr << "copy plan call: " << Vm.GetError().Message << " expected " << Expected << '\n';
+				return false;
+			}
+			return true;
+		};
+		std::size_t Cold = 0, Warm = 0, ChangedGeneration = 0, ChangedModule = 0;
+		if (!Run(*PlainModule, PlainModule, 1, 14, Cold) || !Run(*PlainModule, PlainModule, 1, 14, Warm) ||
+		    !Run(*PlainModule, PlainModule, 2, 14, ChangedGeneration) ||
+		    !Run(*HookedModule, HookedModule, 2, 114, ChangedModule))
+		{
+			return false;
+		}
+		if (Warm >= Cold || Warm >= ChangedGeneration)
+		{
+			std::cerr << "copy plan did not retain or invalidate its completed traversal as expected\n";
+			return false;
+		}
+		std::ostringstream Output;
+		VeroScriptVm Vm(Output);
+		Test::Configure(Vm);
+		std::string Error;
+		FHotReloadState State;
+		FObjectHandle Source;
+		if (!Vm.SetJitProgramOwner(PlainModule, Error) ||
+		    !Vm.ExecutePersistent(*PlainModule, ERunMode::EvalOnce, State) ||
+		    !Vm.ConstructObject(*PlainModule, "Options", {}, Source, &State))
+		{
+			std::cerr << "warm copy cancellation setup: " << Error << ' ' << Vm.GetError().Message << '\n';
+			return false;
+		}
+		FValue Returned;
+		if (!Vm.ExecuteFreeFunction(*PlainModule, "consume", {Source}, &State, nullptr, &Returned))
+		{
+			std::cerr << "warm host copy setup: " << Vm.GetError().Message << '\n';
+			return false;
+		}
+		// Only reject the pre-entry phase. A check in the callee would be too
+		// late for a copy that can call into the host while preparing arguments.
+		Vm.SetExecutionCheck([&] { return Vm.DebugGetCallDepth() != 0; });
+		const bool Executed = Vm.ExecuteFreeFunction(*PlainModule, "consume", {Source}, &State);
+		const auto Failure = Vm.GetError();
+		Vm.SetExecutionCheck({});
+		if (Executed || Failure.MessageId != "diag.execution_cancelled_by_host" || Vm.RequiresReset())
+		{
+			std::cerr << "warm copy did not stop at the pre-entry cancellation boundary\n";
+			return false;
+		}
+		if (!(Vm.ExecuteFreeFunction(*PlainModule, "consume", {Source}, &State, nullptr, &Returned) &&
+		    std::holds_alternative<std::int32_t>(Returned) && std::get<std::int32_t>(Returned) == 7 &&
+		    Vm.DiscardPersistentState(*PlainModule, State) && Vm.SetJitProgramOwner({}, Error)))
+		{
+			std::cerr << "copy after cancellation: " << Error << ' ' << Vm.GetError().Message << '\n';
+			return false;
+		}
+		auto Borrowed = *PlainModule;
+		if (!Vm.ExecuteFreeFunction(Borrowed, "exercise", {}, nullptr, nullptr, &Returned) ||
+		    !std::holds_alternative<std::int32_t>(Returned) || std::get<std::int32_t>(Returned) != 14)
+		{
+			std::cerr << "plain borrowed copy: " << Vm.GetError().Message << '\n';
+			return false;
+		}
+		Borrowed = *HookedModule;
+		if (!Vm.ExecuteFreeFunction(Borrowed, "exercise", {}, nullptr, nullptr, &Returned) ||
+		    !std::holds_alternative<std::int32_t>(Returned) || std::get<std::int32_t>(Returned) != 114)
+		{
+			std::cerr << "replaced borrowed copy: " << Vm.GetError().Message << '\n';
+			return false;
 		}
 		return true;
 	}
@@ -717,6 +1057,8 @@ int main(int Argc, char** Argv)
 	Ok &= MultipleInheritanceConstruction();
 	Ok &= InterruptedCopyHookPlanning();
 	Ok &= ReentrantCopyHookPlanning();
+	Ok &= HostCallbacksStopAfterNestedInterruption();
+	Ok &= CopyHookPlanLifetime();
 	const char* ScalarDefaultConstruction = R"(
 class Parent{public:int count=31;bool enabled=true;};
 class Child:public Parent{public:double rate=1.5;};
@@ -743,6 +1085,23 @@ bool stop=false;struct S{S()=default;S(const S& source){if(stop){print("copy");e
 void main(){optional<S> original=optional<S>(S());stop=true;optional<S> copy=original;print("after");}
 )",
 	    "copy\n", 7);
+	Ok &= Run("copy plan follows inherited multidimensional array fields", R"(
+struct Item{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}};
+using Items=Item[2][2];
+struct Base{Items items;};struct Derived:Base{};
+int consume(Derived value){int saved=value.items[1][1].value;value.items[1][1].value=0;return saved;}
+void main(){Derived source=Derived();print("{} {}",consume(source),source.items[1][1].value);}
+)",
+	    "107 7\n", 0, true);
+	Ok &= Run("copy plan respects interface field payloads", R"(
+interface IValue{virtual int get()=0;};
+struct Item:IValue{int value=7;Item()=default;Item(const ref Item other){value=other.value+100;}int get(){return value;}};
+struct Options{IValue item;};
+int consume(Options value){return value.item.get();}
+void main(){Options source=Options();source.item=Item();int before=source.item.get();
+print("{} {}",consume(source)-before,source.item.get()-before);}
+)",
+	    "100 0\n", 0, true);
 	Ok &= ControlledCopy();
 	Ok &= CrossPackage();
 	Ok &= StandaloneSourceExport();

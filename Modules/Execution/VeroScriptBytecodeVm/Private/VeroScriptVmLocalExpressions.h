@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "VeroScriptExecutionGovernance.h"
 #include "VeroScriptVmScalarArithmetic.h"
 
 namespace VeroScript::VmLocalExpressions
@@ -14,7 +15,7 @@ namespace VeroScript::VmLocalExpressions
 	public:
 		bool TryExecute(std::int32_t First, const FBytecodeModule& Module,
 		    const FBytecodeFunction& Function, std::size_t& Next, std::vector<FValue>& Locals,
-		    std::size_t StackRoom)
+		    std::size_t StackRoom, FExecutionGovernanceState* Budget = nullptr, std::uint64_t Limit = 0)
 		{
 			const FEntry& Entry = GetEntry(Module, Function, Next);
 			if (Entry.bWide || Entry.PeakDepth == 0 || StackRoom < Entry.PeakDepth || Locals.size() < Function.LocalCount)
@@ -24,70 +25,82 @@ namespace VeroScript::VmLocalExpressions
 			auto* const Target = std::get_if<std::int32_t>(&Locals[Entry.Target]);
 			if (!Target) return false;
 
-			std::array<std::int32_t, MaxDepth> Values;
-			Values[0] = First;
-			std::size_t Count = 1;
-			for (std::size_t Index = 0; Index < Entry.Count; ++Index)
+			if (Entry.bNestedImmediate)
 			{
-				const EOpcode Opcode = Entry.Opcodes[Index];
-				const std::int32_t Argument = Entry.Arguments[Index];
-				if (Opcode == EOpcode::LoadLocal)
+				// The decoded shape is left op (local op constant). The
+				// local's runtime type and both operations still need checks.
+				const auto* Value = std::get_if<std::int32_t>(&Locals[static_cast<std::size_t>(Entry.Arguments[0])]);
+				if (!Value) return false;
+				auto Right = *Value;
+				if (!ApplyInt32(Entry.Opcodes[2], Right, Entry.Arguments[1]) ||
+				    !ApplyInt32(Entry.Opcodes[3], First, Right))
 				{
-					const auto* const Value = std::get_if<std::int32_t>(&Locals[static_cast<std::size_t>(Argument)]);
-					if (!Value) return false;
-					Values[Count++] = *Value;
-				}
-				else if (Opcode == EOpcode::ConstI32)
-				{
-					Values[Count++] = Argument;
-				}
-				else
-				{
-					const std::int32_t Right = Values[--Count];
-					std::int32_t& Left = Values[Count - 1];
-					switch (Opcode)
-					{
-					case EOpcode::BitAnd:
-						{
-							Left &= Right;
-							break;
-						}
-					case EOpcode::BitOr:
-						{
-							Left |= Right;
-							break;
-						}
-					case EOpcode::BitXor:
-						{
-							Left ^= Right;
-							break;
-						}
-					default:
-						{
-							if (!VmDetail::TryEvalInt32Arithmetic(Opcode, Left, Right, Left) && !TryShiftInt32(Opcode, Left, Right))
-							{
-								return false;
-							}
-							break;
-						}
-					}
+					return false;
 				}
 			}
-			// Type or arithmetic failures leave the original locals and cursor
-			// untouched so the canonical dispatch reports the precise opcode.
-			*Target = Values[0];
+			else
+			{
+				std::array<std::int32_t, MaxDepth> Values;
+				Values[0] = First;
+				std::size_t Count = 1;
+				for (std::size_t Index = 0; Index < Entry.Count; ++Index)
+				{
+					const EOpcode Opcode = Entry.Opcodes[Index];
+					const std::int32_t Argument = Entry.Arguments[Index];
+					if (Opcode == EOpcode::LoadLocal)
+					{
+						const auto* Value = std::get_if<std::int32_t>(&Locals[static_cast<std::size_t>(Argument)]);
+						if (!Value) return false;
+						Values[Count++] = *Value;
+					}
+					else if (Opcode == EOpcode::ConstI32)
+					{
+						Values[Count++] = Argument;
+					}
+					else
+					{
+						const auto Right = Values[--Count];
+						if (!ApplyInt32(Opcode, Values[Count - 1], Right)) return false;
+					}
+				}
+				First = Values[0];
+			}
+			// The probe is side effect free. Charge the decoded tail, including
+			// StoreLocal, immediately before publishing its value and cursor.
+			if (Budget && !Budget->Charge(Entry.Count + 1u, Limit)) return false;
+			*Target = First;
 			Next = Entry.End;
 			return true;
 		}
 
-		std::uint64_t GetInt32TailSteps(const FBytecodeModule& Module,
-		    const FBytecodeFunction& Function, std::size_t Next)
+	private:
+		static bool ApplyInt32(const EOpcode Opcode, std::int32_t& Left, const std::int32_t Right) noexcept
 		{
-			const FEntry& Entry = GetEntry(Module, Function, Next);
-			return Entry.PeakDepth != 0 && !Entry.bWide ? Entry.Count + 1u : 0;
+			switch (Opcode)
+			{
+			case EOpcode::BitAnd:
+				{
+					Left &= Right;
+					return true;
+				}
+			case EOpcode::BitOr:
+				{
+					Left |= Right;
+					return true;
+				}
+			case EOpcode::BitXor:
+				{
+					Left ^= Right;
+					return true;
+				}
+			default:
+				{
+					return VmDetail::TryEvalInt32Arithmetic(Opcode, Left, Right, Left) ||
+					    TryShiftInt32(Opcode, Left, Right);
+				}
+			}
 		}
 
-	private:
 		// Extra opcode handling is reached only after ordinary arithmetic declines.
 		static bool TryShiftInt32(EOpcode Opcode, std::int32_t& Left, std::int32_t Right) noexcept
 		{
@@ -297,6 +310,7 @@ namespace VeroScript::VmLocalExpressions
 			std::uint8_t Count;
 			std::uint8_t PeakDepth;
 			bool bWide;
+			bool bNestedImmediate;
 			std::uint32_t WideIntegerConstants;
 		};
 
@@ -338,6 +352,8 @@ namespace VeroScript::VmLocalExpressions
 					Entry.Count = static_cast<std::uint8_t>(Index);
 					Entry.End = Cursor + Size;
 					Entry.PeakDepth = static_cast<std::uint8_t>(PeakDepth);
+					Entry.bNestedImmediate = !Entry.bWide && Index == 4u &&
+					    Entry.Opcodes[0] == EOpcode::LoadLocal && Entry.Opcodes[1] == EOpcode::ConstI32;
 					return;
 				}
 

@@ -8,6 +8,8 @@ ABI 暴露 fixed-width scalar、string、enum、host object、array、map、orde
 
 map/set 的键类型声明在容器为空时也会验证，包括 multimap/multiset。不支持的内建类型（`bool`、`float`、`double`、8 位无符号和 16 位整数、容器、函数及引用）返回 `INVALID_ARGUMENT`，不替换原值。基础键类型为 `char`、`int`、`unsigned int`、`int64`、`uint64`、`string`、`wstring` 及其拼写别名。命名 enum/host 类型（包括实例化的 host 类型）由使用该值的会话解析。
 
+脚本类键按对象身份比较，键类型可声明为该对象的脚本基类。给接口键提供对象时返回 `TYPE_MISMATCH` 并保留目标值。C 创建的空对象键容器首次用于能将键类型解析为脚本类的会话时，会绑定到该会话。工作线程不能将这类容器导出为 C 所有值。
+
 channel capacity 在 first use 前配置。send、receive、try、timed、count、capacity、closed、close 有各自 status behavior。closing 会 wake blocked operation；API 提供时，error text 在 owned UTF-8 buffer 中返回。
 
 ## 回调上下文

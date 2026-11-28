@@ -115,10 +115,14 @@ Preview is explicit; there is no editor-embedded designer or automatic reload.
   and an asset JSON array such as `["assets/logo.png"]`. The output may not
   overwrite the entry or a listed asset. The default configuration output is
   under `.tmp/gui/`; change it for a persistent artifact.
+  An explicit package name starts with an ASCII letter and has at most 255 characters using
+  `A–Z`, `a–z`, `0–9`, `.`, `_` or `-`.
 - Environment is a JSON object of string values. Parent environment inheritance
   is configurable. Native source errors provide line links when the file exists
   locally. Unsupported Runtime commands and provider failures stay visible in
   the console.
+
+With parent environment inheritance disabled on Linux or macOS, set an absolute `XDG_CACHE_HOME` or `HOME` in the configuration’s environment if the Runtime requires a package cache directory.
 
 <!-- docs-navigation -->
 

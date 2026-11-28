@@ -46,7 +46,7 @@ Standards 保留在原始碼儲存庫，並作為開發者資料隨 `All` 完整
 規範變更應是小而明確的文件變更：寫明規則、適用範圍、必要的例子和例外。不要把單一
 歷史檔案的偶然寫法自動升級為全域性規範。
 
-- 先修改 `zh-CN` 正本，在同一變更中同步其他五種語言；規則等級、適用範圍、例外和“暫定”狀態必須保持一致。
+- 先修改 `zh-CN` 正本，在同一變更中同步其他登記語言的譯本。規則等級、適用範圍、例外和“暫定”狀態必須保持一致。
 - 在本目錄相應語言中維護正文；規範變更時審查示例，不從既有程式碼反推新規則。
-- 規範維護在 `Resources/Docs/Standards/<locale>`：`zh-CN` 定義規則，其他五語言保持等價。修改後執行 `python Resources/Tools/Packaging/veroscript_docs.py check` 和 `check-collection`。規範正本僅作為開發者資料進入 `All`，不進入 `User` 或功能發行包。
+- 規範維護在 `Resources/Docs/Standards/<locale>`：`zh-CN` 定義規則，各登記語言的譯本保持等價。修改後執行 `python Resources/Tools/Packaging/veroscript_docs.py check` 和 `check-collection`。規範正本僅作為開發者資料進入 `All`，不進入 `User` 或功能發行包。
 - 程式碼、API、協議欄位、命令和兩行 SPDX 宣告不翻譯；程式碼示例中的註解仍使用英語。

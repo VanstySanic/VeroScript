@@ -133,6 +133,12 @@ var result = session.Run();
 
 `VeroScriptRuntime.Translate(englishMessage)` 使用行程級目前語言和目錄翻譯診斷訊息。未知訊息原樣傳回並保留內嵌 NUL，空輸入傳回空字串；拒絕 null 輸入和無效 UTF-16。繫結將 `vs_interop_locale_translate` 傳回的模組自有 UTF-8 緩衝區複製為受控字串，並在成功或失敗時透過 `vs_interop_buffer_destroy` 釋放緩衝區。
 
+<a id="session-disposal"></a>
+
+## 釋放工作階段
+
+`VeroScriptSession.Dispose()` 成功後，受控包裝物件會拒絕後續存取。已在進行的原生呼叫或銷毀過程仍可能在傳回前觸發回呼。請保留這些回呼使用的應用程式狀態，直到呼叫傳回。工作階段建立執行緒和借用值的規則仍適用。
+
 ## 保留呼叫控制代碼的釋放
 
 <a id="callable-disposal"></a>

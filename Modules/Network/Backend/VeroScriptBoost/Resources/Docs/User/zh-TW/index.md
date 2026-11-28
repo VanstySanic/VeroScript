@@ -18,7 +18,7 @@ VeroScript::Network::FContext context(VeroScript::Boost::CreateNetworkService())
 ```
 
 ```cmake
-find_package(VeroScriptBoost 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBoost 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Boost)
 ```
 

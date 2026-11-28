@@ -51,6 +51,8 @@ veroscript package inspect DemoApp.vsapp
 veroscript DemoApp.vsapp
 ```
 
+最后一条命令输出 `42`。切换 Runtime 版本后，请用所选 Runtime 重新构建 `DemoLibrary.vslib` 和 `DemoApp.vsapp`，再运行应用。
+
 生成的应用包包含入口及其依赖，运行时不必把源库包放在旁边。`package_app.vs` 默认从同目录源文件导入库；使用 `-D VERO_USE_BINARY_PACKAGE` 后才会切换为导入已生成的 `DemoLibrary.vslib`，因此库包必须在编译应用时可见。
 
 ## 第三步：检查公开边界

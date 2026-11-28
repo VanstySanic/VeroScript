@@ -62,7 +62,9 @@ node Resources/Tools/test.mjs --packaged --skip-build
 
 ## 發行
 
-功能套件僅含 bundle、資訊清單、在地化、語法、Schema、圖示與 MIT 授權，不含原生二進位、工具、測試或開發文件。目前沒有 GUI 執行期第三方 JavaScript 相依，新增時須更新聲明。LICENSE 與倉庫一致，六種語系同步。本模組保留獨立 VSIX 打包；整合 IDE 打包已獨立登記 GuiVSCode，會建置基礎擴充套件，並用兩個本機 VSIX 聯合驗收。
+依[共用在地化指南](../../../../../../../../Resources/Docs/Developer/zh-TW/editors.md#vscode-localization)維護 GUI 擴充功能的訊息與資訊清單譯文，保留現有訊息 ID 和格式引數。
+
+功能套件僅含 bundle、資訊清單、在地化、語法、Schema、圖示與 MIT 授權，不含原生二進位、工具、測試或開發文件。目前沒有 GUI 執行期第三方 JavaScript 相依，新增時須更新聲明。LICENSE 與倉庫一致，介面與文件依登記語言同步。本模組保留獨立 VSIX 打包；整合 IDE 打包已獨立登記 GuiVSCode，會建置基礎擴充套件，並用兩個本機 VSIX 聯合驗收。
 
 本輪靜態回歸審查涵蓋 EOF／標籤邊界、數值範圍、帶空白賦值、關閉引號後重複屬性、內嵌 XML 註解及空大綱項。CSS URL 在快取的樣式解析中僅讀一次，支援原生大小寫與跳脫；連結要求共用範圍，不再重複遍歷不透明區間。準備設定工作可能查詢 CLI 版本；編輯及自動工作探索不啟動 GUI 命令。原生驗收以 VS Code 註冊提供者取得設定工作，使套件測試使用已安裝擴充套件。需要套件環境時，可將 `VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH` 設為已準備環境的絕對路徑。回歸案例亦涵蓋與 JavaScript 原型成員同名之自訂標籤的屬性補全。隔離測試設定停用單字建議以免干擾擴充套件結果，並使用受支援的編輯器關閉命令。原生驗收須有相符 Runtime，且成功完成檢查、編譯及預覽。
 

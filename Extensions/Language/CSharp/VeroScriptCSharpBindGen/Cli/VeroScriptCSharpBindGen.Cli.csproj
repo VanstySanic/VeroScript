@@ -16,7 +16,7 @@
 		<PackAsTool>true</PackAsTool>
 		<ToolCommandName>veroscript-csharp-bindgen</ToolCommandName>
 		<PackageId>VeroScript.CSharpBindGen.Tool</PackageId>
-		<VersionPrefix>0.1.1</VersionPrefix>
+		<VersionPrefix>0.2.1</VersionPrefix>
 		<Title>VeroScript C# Binding Generator Tool</Title>
 		<Description>Command-line Binding Catalog, registration, and C# AOT bridge generator.</Description>
 		<Authors>VanstySanic</Authors>

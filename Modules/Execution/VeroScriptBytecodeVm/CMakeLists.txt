@@ -2,13 +2,15 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-set(VS_VEROSCRIPT_VM_VERSION "0.1.1" CACHE STRING "Official bytecode VM product version")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+set(VS_VEROSCRIPT_VM_VERSION "${VS_VEROSCRIPT_NATIVE_VERSION}" CACHE STRING "Official bytecode VM product version")
 if(NOT VS_VEROSCRIPT_VM_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
 	message(FATAL_ERROR "VS_VEROSCRIPT_VM_VERSION must be a numeric major.minor.patch version")
 endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(VeroScriptBytecodeVm VERSION ${VS_VEROSCRIPT_VM_VERSION} LANGUAGES CXX)
-	find_package(VeroScriptExecutionContract 0.1.1 EXACT CONFIG REQUIRED)
+	find_package(VeroScriptExecutionContract ${VS_VEROSCRIPT_NATIVE_VERSION} EXACT CONFIG REQUIRED)
 	add_library(VeroScriptExecutionContract ALIAS VeroScript::VeroScriptExecutionContract)
 	include("${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources/Tools/CMake/VeroScriptHelpers.cmake")
 endif()
@@ -93,6 +95,7 @@ if(NOT EMSCRIPTEN AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
 endif()
 
 include(CMakePackageConfigHelpers)
+vs_prepare_sdk_version_check(VeroScriptBytecodeVm "${VS_VEROSCRIPT_VM_VERSION}")
 configure_package_config_file(Resources/VeroScriptBytecodeVmConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBytecodeVmConfig.cmake"
 	INSTALL_DESTINATION lib/cmake/VeroScriptBytecodeVm)

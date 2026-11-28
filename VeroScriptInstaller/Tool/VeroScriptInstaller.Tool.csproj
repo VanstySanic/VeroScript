@@ -9,7 +9,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>VeroScriptInstaller.Tool</RootNamespace>
 		<AssemblyName>veroscript-installer-tool</AssemblyName>
-		<Version>0.1.1</Version>
+		<Version>0.2.1</Version>
 	</PropertyGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Core\VeroScriptInstaller.Core.csproj" />

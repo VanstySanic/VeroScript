@@ -113,7 +113,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void Reset()
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_reset(Handle), "reset value");
 	}
 
@@ -155,77 +155,77 @@ public unsafe partial class VeroScriptValue : IDisposable
 	/// </remarks>
 	public void Set(VeroScriptValue source)
 	{
-		using var nativeLifetime = new NativeLifetime(this, source);
+		using var nativeLifetime = new NativeLifetime(this, source, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(source);
 		ThrowIfFailed(NativeMethods.vs_interop_value_assign(Handle, source.Handle), "assign value");
 	}
 
 	public void Set(sbyte value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_int8(Handle, value), "set int8");
 	}
 	public void Set(byte value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_uint8(Handle, value), "set uint8");
 	}
 	public void Set(short value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_int16(Handle, value), "set int16");
 	}
 	public void Set(ushort value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_uint16(Handle, value), "set uint16");
 	}
 	public void Set(int value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_int32(Handle, value), "set int32");
 	}
 	public void Set(uint value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_uint32(Handle, value), "set uint32");
 	}
 	public void Set(long value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_int64(Handle, value), "set int64");
 	}
 	public void Set(ulong value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_uint64(Handle, value), "set uint64");
 	}
 	public void Set(float value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_float(Handle, value), "set float");
 	}
 	public void Set(double value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_double(Handle, value), "set double");
 	}
 	public void Set(bool value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_bool(Handle, value ? (byte)1 : (byte)0), "set bool");
 	}
 
 	public void SetString(string value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		using var utf8 = new Utf8(value, allowEmbeddedNul: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_string(Handle, utf8.View), "set string");
 	}
 
 	public void SetWideString(string value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		Utf16.Validate(value, nameof(value));
 		fixed (char* data = value)
 		{
@@ -235,7 +235,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void SetEnum(string typeName, long value)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		using var name = new Utf8(typeName);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_enum(Handle, name.View, value), "set enum");
 	}
@@ -355,7 +355,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	public void SetHostObject(uint typeId, string typeName, object value,
 		Func<string, bool>? isType)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(value);
 		using var nativeTypeName = new Utf8(typeName);
 		GCHandle payload = GCHandle.Alloc(value);
@@ -424,7 +424,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void SetArray(string elementType, IReadOnlyList<VeroScriptValue> elements)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(elements);
 		using var type = new Utf8(elementType);
 		int elementCount = elements.Count;
@@ -443,7 +443,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	/// <summary>Replaces this value with the script <c>nullptr</c> value.</summary>
 	public void SetNull()
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_null(Handle), "set null");
 	}
 
@@ -461,7 +461,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void SetSequence(VeroScriptValueKind kind, string elementType, IReadOnlyList<VeroScriptValue> elements)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(elements);
 		using var type = new Utf8(elementType);
 		int elementCount = elements.Count;
@@ -508,7 +508,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 		IReadOnlyList<VeroScriptValue> keys, IReadOnlyList<VeroScriptValue> values,
 		bool ordered = false)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(keys);
 		ArgumentNullException.ThrowIfNull(values);
 		int keyCount = keys.Count;
@@ -547,7 +547,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	public void SetMap(VeroScriptValueKind kind, string keyType, string valueType,
 		IReadOnlyList<VeroScriptValue> keys, IReadOnlyList<VeroScriptValue> values)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		if (kind is not (VeroScriptValueKind.Map or VeroScriptValueKind.OrderedMap
 			or VeroScriptValueKind.MultiMap or VeroScriptValueKind.OrderedMultiMap))
 		{
@@ -597,7 +597,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public bool TryGetMapValue(VeroScriptValue key, VeroScriptValue destination)
 	{
-		using var nativeLifetime = new NativeLifetime(this, key, destination);
+		using var nativeLifetime = new NativeLifetime(this, key, destination, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(key);
 		ArgumentNullException.ThrowIfNull(destination);
 		byte found;
@@ -611,7 +611,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	public void EnumerateMap(
 		Action<VeroScriptBorrowedValue, VeroScriptBorrowedValue> visitor)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(visitor);
 		if ((VeroScriptRuntime.Capabilities
 				& VeroScriptCapabilities.ContainerEnumeration) == 0)
@@ -637,7 +637,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void SetSet(string elementType, IReadOnlyList<VeroScriptValue> elements)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(elements);
 		using var nativeType = new Utf8(elementType);
 		int elementCount = elements.Count;
@@ -657,7 +657,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	public void SetSet(VeroScriptValueKind kind, string elementType,
 		IReadOnlyList<VeroScriptValue> elements)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		if (kind is not (VeroScriptValueKind.Set or VeroScriptValueKind.MultiSet
 			or VeroScriptValueKind.OrderedMultiSet))
 		{
@@ -691,7 +691,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public bool SetContains(VeroScriptValue element)
 	{
-		using var nativeLifetime = new NativeLifetime(this, element);
+		using var nativeLifetime = new NativeLifetime(this, element, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(element);
 		byte contains;
 		ThrowIfFailed(NativeMethods.vs_interop_value_set_contains(Handle, element.Handle, &contains), "query set");
@@ -702,7 +702,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	/// <remarks>Element views expire when each visitor invocation returns.</remarks>
 	public void EnumerateSet(Action<VeroScriptBorrowedValue> visitor)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(visitor);
 		if ((VeroScriptRuntime.Capabilities
 				& VeroScriptCapabilities.ContainerEnumeration) == 0)
@@ -728,7 +728,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void SetChannel(string elementType)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		using var nativeType = new Utf8(elementType);
 		ThrowIfFailed(NativeMethods.vs_interop_value_create_channel(Handle, nativeType.View), "create channel");
 	}
@@ -736,7 +736,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 	/// <summary>Creates a typed channel. Capacity zero denotes an unbounded channel.</summary>
 	public void SetChannel(string elementType, ulong capacity)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		using var nativeType = new Utf8(elementType);
 		ThrowIfFailed(NativeMethods.vs_interop_value_create_bounded_channel(
 			Handle, nativeType.View, capacity), "create bounded channel");
@@ -778,7 +778,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void ChannelSend(VeroScriptValue value)
 	{
-		using var nativeLifetime = new NativeLifetime(this, value);
+		using var nativeLifetime = new NativeLifetime(this, value, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(value);
 		nint error = 0;
 		VeroScriptStatus status = NativeMethods.vs_interop_value_channel_send(Handle, value.Handle, &error);
@@ -787,7 +787,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public bool ChannelTrySend(VeroScriptValue value)
 	{
-		using var nativeLifetime = new NativeLifetime(this, value);
+		using var nativeLifetime = new NativeLifetime(this, value, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(value);
 		byte sent;
 		ThrowIfFailed(NativeMethods.vs_interop_value_channel_try_send(
@@ -797,7 +797,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public bool ChannelSendFor(VeroScriptValue value, ulong timeoutMilliseconds)
 	{
-		using var nativeLifetime = new NativeLifetime(this, value);
+		using var nativeLifetime = new NativeLifetime(this, value, mayInvokeCallbacks: true);
 		ArgumentNullException.ThrowIfNull(value);
 		byte sent;
 		ThrowIfFailed(NativeMethods.vs_interop_value_channel_send_for(
@@ -807,7 +807,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public VeroScriptValue ChannelReceive()
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		var value = new VeroScriptValue();
 		nint error = 0;
 		try
@@ -831,7 +831,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	private VeroScriptValue? ChannelReceiveForCore(ulong timeoutMilliseconds, bool timed)
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		var value = new VeroScriptValue();
 		byte received;
 		try
@@ -855,7 +855,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 
 	public void ChannelClose()
 	{
-		using var nativeLifetime = new NativeLifetime(this);
+		using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		ThrowIfFailed(NativeMethods.vs_interop_value_channel_close(Handle), "close channel");
 	}
 
@@ -872,6 +872,7 @@ public unsafe partial class VeroScriptValue : IDisposable
 		nint handle = Interlocked.Exchange(ref _handle, 0);
 		if (handle != 0 && _ownsHandle)
 		{
+			using var nativeLifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 			NativeMethods.vs_interop_value_destroy(handle);
 		}
 	}

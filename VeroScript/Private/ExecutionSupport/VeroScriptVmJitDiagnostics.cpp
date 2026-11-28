@@ -4,6 +4,7 @@
 #include "VeroScriptVmJitDiagnostics.h"
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <unordered_map>
 namespace VeroScript
 {
@@ -17,8 +18,19 @@ namespace VeroScript
 	{
 		static constexpr const char *Names[]{"none", "unsupported-opcode", "unsupported-type", "unsupported-call", "ownership", "reference-parameter",
 			"closure", "exception-handling", "cost-model", "execution-governance", "observation", "debugger", "hotness", "compile-budget",
-			"cache-capacity", "resource-budget", "invocation-depth", "entry-unavailable", "runtime-guard"};
+			"cache-capacity", "resource-budget", "invocation-depth", "entry-unavailable", "runtime-guard",
+			"coroutine-suspension"};
+		static_assert(std::size(Names) == static_cast<std::size_t>(EJitFallbackReason::Count));
 		const auto Index = static_cast<std::size_t>(Reason);
+		return Index < std::size(Names) ? Names[Index] : "unknown";
+	}
+	const char* JitSiteGuardName(const EJitSiteGuard Guard) noexcept
+	{
+		static constexpr const char* Names[]{"none", "no-plan", "zero-iterations", "observation",
+		    "receiver", "type-or-layout", "array-push-binding", "scratch-in-use", "range", "no-native-code",
+		    "invocation-depth"};
+		static_assert(std::size(Names) == static_cast<std::size_t>(EJitSiteGuard::Count));
+		const auto Index = static_cast<std::size_t>(Guard);
 		return Index < std::size(Names) ? Names[Index] : "unknown";
 	}
 	struct FJitDiagnosticState
@@ -138,7 +150,7 @@ namespace VeroScript
 		{
 			try
 			{
-				const auto Reason = BackendCache->GetFunctionReason(Item.FunctionIndex).substr(0, 4096);
+				const auto Reason = BackendCache->GetFunctionPlanReason(Item.FunctionIndex).substr(0, 4096);
 				if (std::string_view(Item.PlanReason) != Reason)
 				{
 					Item.PlanReason = Reason;
@@ -196,6 +208,51 @@ namespace VeroScript
 		++Item.Fallbacks[static_cast<std::size_t>(Reason)];
 		EndFunctionDiagnostic(Token, false);
 	}
+	void VeroScriptVm::RecordJitSite(const std::uint16_t Function, const std::size_t Offset,
+	    const EJitSiteKind Kind, const EJitSiteOutcome Outcome, const EJitSiteGuard Guard) noexcept
+	{
+		if (!JitDiagnostics || !JitPolicy.Diagnostics.MaxSites || !ActiveModule ||
+		    JitDiagnostics->Module != ActiveModule || JitDiagnostics->Snapshot.ProgramGeneration != ProgramGeneration ||
+		    Function >= ActiveModule->Functions.size())
+		{
+			return;
+		}
+		const auto OutcomeIndex = static_cast<std::size_t>(Outcome);
+		const auto GuardIndex = static_cast<std::size_t>(Guard);
+		if (OutcomeIndex >= static_cast<std::size_t>(EJitSiteOutcome::Count) ||
+		    GuardIndex >= static_cast<std::size_t>(EJitSiteGuard::Count))
+		{
+			return;
+		}
+		auto& Snapshot = JitDiagnostics->Snapshot;
+		try
+		{
+			auto Site = std::find_if(Snapshot.Sites.begin(), Snapshot.Sites.end(), [&](const auto& Item)
+			{
+				return Item.FunctionIndex == Function && Item.BytecodeOffset == Offset && Item.Kind == Kind;
+			});
+			if (Site == Snapshot.Sites.end())
+			{
+				if (Snapshot.Sites.size() >= std::min<std::size_t>(JitPolicy.Diagnostics.MaxSites, 4096))
+				{
+					++Snapshot.DroppedRecords;
+					return;
+				}
+				Snapshot.Sites.push_back({Function, Offset, Kind});
+				Site = std::prev(Snapshot.Sites.end());
+			}
+			++Site->Outcomes[OutcomeIndex];
+			if (Guard != EJitSiteGuard::None)
+			{
+				++Site->Guards[GuardIndex];
+				Site->LastGuard = Guard;
+			}
+		}
+		catch (...)
+		{
+			++Snapshot.DroppedRecords;
+		}
+	}
 	FJitDiagnostics VeroScriptVm::GetJitDiagnostics() const
 	{
 		auto Snapshot = JitDiagnostics ? JitDiagnostics->Snapshot : FJitDiagnostics{};
@@ -206,7 +263,7 @@ namespace VeroScript
 		{
 			for (auto &Item : Snapshot.Functions)
 			{
-				Item.PlanReason = BackendCache->GetFunctionReason(Item.FunctionIndex).substr(0, 4096);
+				Item.PlanReason = BackendCache->GetFunctionPlanReason(Item.FunctionIndex).substr(0, 4096);
 				if (const auto *Entry = BackendCache->FindBorrowed(Item.FunctionIndex))
 				{
 					Item.PlannedKind = Entry->ExecutionKind;

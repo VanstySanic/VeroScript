@@ -1,7 +1,7 @@
 # JSON 诊断与本地化
 
 错误码及 FError::Id()/error.message_id() 用于程序判断，message 是原始详细信息，不作为稳定协议。
-本模块拥有 Resources/Localization/<locale>/json.json，支持 en-US、fr-FR、ja-JP、ko-KR、zh-CN、zh-TW。
+本模块通过 `Resources/Localization/<locale>/json.json` 提供本地化诊断。
 类别、路径说明和绑定诊断有翻译；底层或用户转换器提供的详细信息保留原文。
 
 宿主收到脚本异常时，FScriptError.MessageId 和 MessageArgs 可交给现有诊断本地化服务。

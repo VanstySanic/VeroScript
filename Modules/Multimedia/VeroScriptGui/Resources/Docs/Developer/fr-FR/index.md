@@ -12,7 +12,7 @@ Les régressions de script sont enregistrées par scénario indépendant. `ctest
 
 Le cœur peut garder les accesseurs dans la VM pour le coût, les références ou finally. JitSynchronization distingue NativeLeafExecutions / NativeCfgExecutions, dispatch, entrées Linear/Bridge/VM trampoline et replis, puis vérifie une entrée native prise en charge et les compteurs par invocation lors de la réutilisation de Session. ScalarNativeFastPathCalls compte les appels scalaires de l’hôte, pas toute exécution native du script ; les compteurs imbriqués ne sont pas des appels indépendants à additionner. Les diagnostics détaillés restent désactivés par défaut : activez FJitPolicy.Diagnostics et lisez GetLastJitDiagnostics() dans une exécution séparée, jamais pour mesurer le débit.
 
-`ApplicationOptions.FontBackend` et `TextLayoutBackend` sélectionnent deux services indépendants. Les champs vides héritent de `FApplicationFactories.DefaultBackend` ou des choix hôte/CLI (`--font-backend`, `--text-layout-backend`) ; `auto` choisit un candidat et `none` désactive le service optionnel. `FApplication::Create` utilise le repli conventionnel `font-backend` seulement si l’hôte natif ne fournit aucun choix pour ce service. Fournissez `FApplicationFactories.Font` / `TextLayout` ou les instances natives `Fonts` / `TextLayouts`. Les contextes RmlUi actifs partagent les instances immuables ; les fabriques enregistrées utilisent des caches faibles. Fermez les contextes avant toute reconfiguration. `FTextLayout::Create` reçoit d’abord le service choisi, dont l’identité participe au cache de paragraphes. Reconstruisez fournisseurs et consommateurs compatibles avec GUI `0.1.1`, Font `0.1.2` et text-layout `0.1.0` ; `ContractVersion` référence la `Version` de Gui. La revue statique ne certifie pas l’exécution.
+`ApplicationOptions.FontBackend` et `TextLayoutBackend` sélectionnent deux services indépendants. Les champs vides héritent de `FApplicationFactories.DefaultBackend` ou des choix hôte/CLI (`--font-backend`, `--text-layout-backend`) ; `auto` choisit un candidat et `none` désactive le service optionnel. `FApplication::Create` utilise le repli conventionnel `font-backend` seulement si l’hôte natif ne fournit aucun choix pour ce service. Fournissez `FApplicationFactories.Font` / `TextLayout` ou les instances natives `Fonts` / `TextLayouts`. Les contextes RmlUi actifs partagent les instances immuables ; les fabriques enregistrées utilisent des caches faibles. Fermez les contextes avant toute reconfiguration. `FTextLayout::Create` reçoit d’abord le service choisi, dont l’identité participe au cache de paragraphes. Compilez les fournisseurs et les consommateurs avec la même implémentation de Gui. Le `ContractVersion` de GUI reprend la `Version` de Gui de la compilation choisie. Les contrats Font `0.1.2` et `text-layout` `0.1.0` sont définis séparément. La revue statique ne certifie pas l’exécution.
 
 ## Régressions et détails du cycle de vie
 
@@ -111,6 +111,20 @@ GUI `CompilerOptions` transmet la VM choisie aux extensions de compilation ; `Fa
 ## Invariants des consommateurs de mise en page
 
 L’identité du cache de paragraphe inclut l’instance de service et sa configuration immuable, le texte logique et la direction ; un identifiant de backend seul ne suffit pas. Gardez le paragraphe logique complet entre plages de style, choisissez le retour à la ligne avant l’ordre bidi de la ligne et conservez les leases par les services résolus. Appliquez l’espacement après le dernier glyphe de chaque cluster visible, sans modifier avances ni décalages d’origine, pour aligner dessin, largeur et carets. Préservez les espacements négatifs finis et le bornage de la largeur finale à une valeur non négative. Le presse-papiers et les offsets restent logiques. Les limites publiques de façonnage, de clusters et de capacités relèvent du [contrat Font](../../../../../VeroScriptFont/Resources/Docs/User/fr-FR/index.md).
+
+## Validation des candidats et pages à événements seuls
+
+Le code généré conserve le contrôleur d’une page à événements seuls via `VsguiRetainEventState`. Gardez-le en vie pendant la distribution des événements et libérez ses liaisons avec l’arbre. Conservez `VsguiRetainBindings` pour les pages dont les liaisons exigent une synchronisation. Pour le balisage à l’exécution, un `IMarkupScriptContext` peut désactiver la synchronisation par image en renvoyant faux depuis `RequiresFrameSynchronization()`. Par défaut, la méthode renvoie vrai. Les scripts intégrés, les composants et les expressions de propriétés de l’adaptateur intégré demandent toujours une synchronisation. Les rappels d’événement vérifient la session et la génération à l’appel. `NeedsFrame()` doit rester utilisable entre deux entrées dans la session de script.
+
+La validation protège le contexte monté contre les modifications des widgets, la déconnexion des abonnements et l’évaluation de nouveaux accesseurs. Le remplacement d’une feuille prévisualise la cascade dans une passe distincte et conserve le rattachement d’origine si la validation échoue. Testez le balisage à l’exécution et les feuilles rattachées par le compilateur lors d’une modification. Le [guide des hôtes natifs](../../User/fr-FR/Reference/Markup.md#native-gui-validation) explique la procédure d’appel.
+
+L’intégration GUI à la racine ajoute `/LARGEADDRESSAWARE` aux cibles CLI et Runtime MSVC 32 bits liées à GuiScript.
+
+<a id="gui-release-version"></a>
+
+## Version de Gui
+
+Le SDK installé et le descripteur du processeur de balisage utilisent la version de `Public/VeroScriptGuiVersion.h`. CMake vérifie que la version configurée correspond à cet en-tête. Il utilise `VS_VEROSCRIPT_GUI_VERSION` lorsqu’elle est renseignée, et l’entrée Gui de `ReleaseVersions.json` par défaut. Pour préparer une nouvelle version de Gui, mettez à jour l’en-tête public et le registre ensemble.
 
 <!-- docs-navigation -->
 

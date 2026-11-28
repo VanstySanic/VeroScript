@@ -2,7 +2,7 @@
 
 [可替换 VM 后端](vm-backends.md)
 
-字节码采用固定标识 `VSBC`，格式版本跟随产品版本，当前均为 `0.1.1`。旧开发构建的产物须重新生成。
+字节码采用固定标识 `VSBC`，格式版本跟随产品版本，当前均为 `0.2.1`。旧开发构建的产物须重新生成。
 
 核心拥有语言实现，是原生适配器的依赖根。其公共范围包括 lexer、parser、AST、preprocessor、compiler、bytecode、VM、代码生成、JIT、模块加载、包、调试、宿主绑定、反射、序列化、并发、变更机制与区域设置选择。
 
@@ -11,6 +11,8 @@
 实现会解析源文件、覆盖层、导入和包输入；在保留源位置的同时进行 token 化与预处理；解析公共 AST；完成语义分析和类型/泛型/可见性检查；发射字节码和调试元数据；链接模块/包信息；最后经由 VM 或选定的 JIT 策略执行。
 
 每个阶段都会返回结构化诊断。消费者不得从流消息或部分填充的字节码对象推断操作成功。
+
+`VeroScriptCompile::InspectFile` 和 `InspectSource` 共用正式编译的加载与准备流程。默认的 `Declarations` 模式完成声明绑定、编译处理器及必要的常量求值后停止。`GetDeclarations()` 提供准备好的声明。`FullCompile` 从同一份准备结果继续检查函数体并生成字节码。两种模式都返回诊断、已加载模块路径和预处理行映射。`bTrackInputSnapshot` 记录实际读取的物理文件和导入候选。复用结果前先核对构建计划与编译选项，再调用 `InputSnapshot->AreInputsCurrent()` 检查输入。
 
 ## 模块图与加载器输入
 
@@ -50,11 +52,11 @@ Core 提供程序、值、逻辑帧、语言操作、执行控制和调度；完
 
 参阅[预处理器 — 公开宏](../../User/zh-CN/language-basics/preprocessor.md#exported-macro-contract)。
 
-VSBC 0.1.1 还在尾部保存经过校验的公开宏表；源码缓存和 `.vslib` 库保留该表，`.vsapp` 写入空表。旧二进制包和字节码缓存都需重新生成。模块预处理在最终输出的导入路径处暂停，目标接口准备完成后恢复；模块准备使用有界的堆上栈。
+VSBC 0.2.1 还在尾部保存经过校验的公开宏表；源码缓存和 `.vslib` 库保留该表，`.vsapp` 写入空表。旧二进制包和字节码缓存都需重新生成。模块预处理在最终输出的导入路径处暂停，目标接口准备完成后恢复；模块准备使用有界的堆上栈。
 
 ## 编译期注解处理
 
-冻结后的原生处理器注册表通过 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等价于 `@Name()`，保留有序标记、命名标量参数及嵌套分组；未知注解仍为元数据。单一声明阶段先绑定用户补定义，再生成方法正文及辅助方法，随后复用普通检查、虚方法分派及泛型代入。跨文件定义需要加载声明和实现模块。包保留生成成员及开放模板，消费时无需生产者处理器。Tooling 公开只读 `GeneratedDocuments`，嵌入工具负责显示虚拟文档；独立工具不会自动加载原生处理器，由宿主注册。C# / Python 通过 Interop 接入原生服务句柄。VSBC 0.1.1 保存结构化注解及生成操作，旧缓存和二进制包须重新生成。原生样例位于 `VeroScript/Resources/Examples/AnnotationProcessing`。
+冻结后的原生处理器注册表通过 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等价于 `@Name()`，保留有序标记、命名标量参数及嵌套分组；未知注解仍为元数据。单一声明阶段先绑定用户补定义，再生成方法正文及辅助方法，随后复用普通检查、虚方法分派及泛型代入。跨文件定义需要加载声明和实现模块。包保留生成成员及开放模板，消费时无需生产者处理器。Tooling 公开只读 `GeneratedDocuments`，嵌入工具负责显示虚拟文档；独立工具不会自动加载原生处理器，由宿主注册。C# / Python 通过 Interop 接入原生服务句柄。VSBC 0.2.1 保存结构化注解及生成操作，旧缓存和二进制包须重新生成。原生样例位于 `VeroScript/Resources/Examples/AnnotationProcessing`。
 
 CLI 回归已覆盖两个库各自编译属性实例化，以及裁剪调试信息后的应用包执行。
 
@@ -68,7 +70,7 @@ CLI 回归已覆盖两个库各自编译属性实例化，以及裁剪调试信�
 
 `ModuleMeta::EnumerateTemplateDeclarations` 返回拥有自身数据的开放声明快照，不执行正文。函数和类型快照中的 `TemplateInstance` 区分自有与外层实参。类型使用规范类型名；值使用精确的 `@value:` 编码，移除该前缀后由 `DecodeTemplateArgument` 解码，不经过 double。快照字符串及参数表与返回对象同寿命；处理器回调视图仅在回调期间有效。
 
-原生处理视图的 `TemplateParameters` 与脚本 `declaration_info.template_parameters` 提供一致的有序种类、默认项和外层标识。编译库即使导出普通类型，也保留其开放方法、必要私有依赖和重放记录；加载闭合应用不运行处理器。内部布局／构建身份随契约更新，产品与 VSBC 版本保持 0.1.1；源码／AST 消费模块需与核心头及库统一重建。独立源码导出器在输出前诊断不支持的方法／值模板与引用；Core AOT 使用已选定的具体实例。
+原生处理视图的 `TemplateParameters` 与脚本 `declaration_info.template_parameters` 提供一致的有序种类、默认项和外层标识。编译库即使导出普通类型，也保留其开放方法、必要私有依赖和重放记录；加载闭合应用不运行处理器。内部布局和构建标识随契约更新。使用源码或 AST 接口的模块须采用同一 Core 构建的头文件和库重新构建。独立源码导出器在输出前诊断不支持的方法／值模板与引用；Core AOT 使用已选定的具体实例。
 
 `VeroScriptTemplateQuery.h` 的 `FTemplateCallTypeQuery` 为已准备的只读程序提供签名查询，复用核心推导、默认项及重载选择；不编译正文，不运行处理器或宿主调用。调用者负责查询结果的可见性与访问过滤。返回字符串采用查询用类型拼写，不能当作展示文本或序列化身份；程序与绑定目录须长于查询实例，每个查询实例仅由一个分析线程使用，取消按现有契约传播。
 

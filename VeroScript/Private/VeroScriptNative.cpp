@@ -3,6 +3,7 @@
 
 #include "VeroScriptNative.h"
 #include "VeroScriptBytecode.h"
+#include "VeroScriptContainerOrigin.h"
 
 #include "VeroScriptRuntime.h"
 
@@ -19,6 +20,13 @@ namespace VeroScript
 		Append(Native.bHostStaticMethod ? "static" : "ordinary");
 		Append(Native.bGenericHostObjectCast ? "generic-cast" : "function");
 		Append(Native.ScriptReturnTypeName);
+		for (std::size_t Index = 0; Index < Native.ParamTypes.size(); ++Index)
+		{
+			if ((NativeParamFlagAt(Native, Index) & NativeParamFlagNullable) != 0)
+			{
+				Append("nullable:" + std::to_string(Index));
+			}
+		}
 		for (const auto& Parameter : Native.TypeParams)
 		{
 			Append(Parameter);
@@ -55,6 +63,7 @@ namespace VeroScript
 					Pair.second->WStrEntries.clear();
 					Pair.second->EnumEntries.clear();
 					Pair.second->HostEntries.clear();
+					Pair.second->ObjectEntries.clear();
 				}
 				for (auto& Pair : Sets)
 				{
@@ -66,6 +75,7 @@ namespace VeroScript
 					Pair.second->WStrElements.clear();
 					Pair.second->EnumElements.clear();
 					Pair.second->HostElements.clear();
+					Pair.second->ObjectElements.clear();
 				}
 				for (auto& Pair : Queues)
 				{
@@ -85,6 +95,8 @@ namespace VeroScript
 					Pair.second->WStrEntries.clear();
 					Pair.second->EnumEntries.clear();
 					Pair.second->HostEntries.clear();
+					Pair.second->ObjectEntries.clear();
+					Pair.second->ObjectKeyOrder.clear();
 				}
 				for (auto& Pair : Deques)
 				{
@@ -233,7 +245,8 @@ namespace VeroScript
 				&& (!Map.IntEntries.empty() || !Map.UIntEntries.empty()
 					|| !Map.Int64Entries.empty() || !Map.UInt64Entries.empty()
 					|| !Map.StrEntries.empty() || !Map.WStrEntries.empty()
-					|| !Map.EnumEntries.empty() || !Map.HostEntries.empty());
+					|| !Map.EnumEntries.empty() || !Map.HostEntries.empty()
+					|| !Map.ObjectEntries.empty());
 		}
 
 		bool HasConflictingScalarStorage(const FSet& Set)
@@ -242,7 +255,8 @@ namespace VeroScript
 				&& (!Set.IntElements.empty() || !Set.UIntElements.empty()
 					|| !Set.Int64Elements.empty() || !Set.UInt64Elements.empty()
 					|| !Set.StrElements.empty() || !Set.WStrElements.empty()
-					|| !Set.EnumElements.empty() || !Set.HostElements.empty());
+					|| !Set.EnumElements.empty() || !Set.HostElements.empty()
+					|| !Set.ObjectElements.empty());
 		}
 
 		bool ValidateNativeBoundaryStorageRepresentations(
@@ -341,6 +355,10 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->ObjectEntries)
+					{
+						QueueMapValues(*(*Map)->ObjectEntries);
+					}
 					continue;
 				}
 				if (const auto* const Set = std::get_if<FSetHandle>(Current); Set && *Set)
@@ -371,6 +389,10 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->ObjectEntries)
+					{
+						QueueMapValues(*(*Map)->ObjectEntries);
+					}
 					continue;
 				}
 				const auto QueueSequence = [&Visited, &QueueValues](const auto* const Handle)
@@ -471,6 +493,10 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->ObjectEntries)
+					{
+						QueueMapValues(*(*Map)->ObjectEntries);
+					}
 					continue;
 				}
 				if (auto* const Set = std::get_if<FSetHandle>(Current); Set && *Set)
@@ -497,6 +523,10 @@ namespace VeroScript
 					QueueMapValues((*Map)->WStrEntries);
 					QueueMapValues((*Map)->EnumEntries);
 					QueueMapValues((*Map)->HostEntries);
+					if ((*Map)->ObjectEntries)
+					{
+						QueueMapValues(*(*Map)->ObjectEntries);
+					}
 					continue;
 				}
 				const auto QueueSequence = [&Visited, &QueueValues](auto* const Handle)
@@ -660,6 +690,7 @@ namespace VeroScript
 			Copy->DescriptorData = Source.DescriptorData;
 			Copy->RuntimeTypeModule = Source.RuntimeTypeModule;
 			Copy->RuntimeTypeIndex = Source.RuntimeTypeIndex;
+			Copy->bHostDefaultStorage = Source.bHostDefaultStorage;
 			const std::vector<FValue> SourceFields = Source.Fields;
 			const FHostObjectHandle SourceHostBase = Source.GetHostBase();
 			Copy->Fields.reserve(SourceFields.size());
@@ -726,6 +757,18 @@ namespace VeroScript
 			return true;
 		}
 
+		template <typename TMap>
+		bool CloneScriptKeyEntries(
+			const TMap& Source,
+			TMap& Copy,
+			std::string& OutError,
+			FNativeBoundaryCloneContext& Context)
+		{
+			// The container and its mapped values are copied. Class keys retain identity.
+			return !Source.ObjectEntries || CloneMapEntries(
+				*Source.ObjectEntries, Copy.ObjectEntries.emplace(), OutError, Context);
+		}
+
 		bool CloneHostMapEntries(
 			const decltype(FMap::HostEntries)& SourceEntries,
 			decltype(FMap::HostEntries)& DestEntries,
@@ -750,13 +793,17 @@ namespace VeroScript
 					return false;
 				}
 				const auto* KeyCopy = std::get_if<FHostObjectHandle>(&KeyCopyValue);
-				if (!KeyCopy || !*KeyCopy)
+				if (!KeyCopy)
 				{
 					OutError = "failed to copy host map key";
 					return false;
 				}
 				MaybeUnwrapHostObjectElement(ValueCopy);
-				DestEntries.emplace(*KeyCopy, std::move(ValueCopy));
+				if (!DestEntries.emplace(*KeyCopy, std::move(ValueCopy)).second)
+				{
+					OutError = "host map keys collide after copying";
+					return false;
+				}
 			}
 			return true;
 		}
@@ -805,6 +852,7 @@ namespace VeroScript
 				|| !CloneMapEntries(Source.StrEntries, Copy->StrEntries, OutError, Context)
 				|| !CloneMapEntries(Source.WStrEntries, Copy->WStrEntries, OutError, Context)
 				|| !CloneMapEntries(Source.EnumEntries, Copy->EnumEntries, OutError, Context)
+				|| !CloneScriptKeyEntries(Source, *Copy, OutError, Context)
 				|| !CloneHostMapEntries(
 					Source.HostEntries, Copy->HostEntries, OutError, Context))
 			{
@@ -850,6 +898,7 @@ namespace VeroScript
 			Copy->StrElements = Source.StrElements;
 			Copy->WStrElements = Source.WStrElements;
 			Copy->EnumElements = Source.EnumElements;
+			Copy->ObjectElements = Source.ObjectElements;
 			Copy->ScalarElements = Source.ScalarElements;
 			MaterializeScalarSetElements(*Copy);
 			const std::vector<FHostObjectHandle> StableHostElements(
@@ -864,12 +913,11 @@ namespace VeroScript
 				}
 				const auto* ElementCopy =
 					std::get_if<FHostObjectHandle>(&ElementCopyValue);
-				if (!ElementCopy || !*ElementCopy)
+				if (!ElementCopy || !Copy->HostElements.insert(*ElementCopy).second)
 				{
 					OutError = "failed to copy host set element";
 					return false;
 				}
-				Copy->HostElements.insert(*ElementCopy);
 			}
 			Out = std::move(Copy);
 			return true;
@@ -949,6 +997,7 @@ namespace VeroScript
 			Copy->StrKeyOrder = Source.StrKeyOrder;
 			Copy->WStrKeyOrder = Source.WStrKeyOrder;
 			Copy->EnumKeyOrder = Source.EnumKeyOrder;
+			Copy->ObjectKeyOrder = Source.ObjectKeyOrder;
 			const std::vector<FHostObjectHandle> StableHostKeyOrder =
 				Source.HostKeyOrder;
 			if (!CloneMapEntries(Source.IntEntries, Copy->IntEntries, OutError, Context)
@@ -958,6 +1007,7 @@ namespace VeroScript
 				|| !CloneMapEntries(Source.StrEntries, Copy->StrEntries, OutError, Context)
 				|| !CloneMapEntries(Source.WStrEntries, Copy->WStrEntries, OutError, Context)
 				|| !CloneMapEntries(Source.EnumEntries, Copy->EnumEntries, OutError, Context)
+				|| !CloneScriptKeyEntries(Source, *Copy, OutError, Context)
 				|| !CloneHostMapEntries(
 					Source.HostEntries, Copy->HostEntries, OutError, Context))
 			{
@@ -978,11 +1028,18 @@ namespace VeroScript
 		}
 
 		bool DeepCloneNativeBoundaryValue(
-			const FValue& Value,
+			const FValue& Source,
 			FValue& Out,
 			std::string& OutError,
 			FNativeBoundaryCloneContext& Context)
 		{
+			const FValue* const Visible = UnwrapClosureReferenceCell(&Source);
+			if (!Visible)
+			{
+				OutError = "invalid native container element reference";
+				return false;
+			}
+			const FValue& Value = *Visible;
 			if (Context.ActiveDepth >= FNativeBoundaryCloneContext::MaxDepth)
 			{
 				OutError = "native container graph nested too deeply";
@@ -1000,6 +1057,13 @@ namespace VeroScript
 				}
 				std::size_t& Depth;
 			} DepthGuard(Context.ActiveDepth);
+			if (const auto* Origin = SharedContainerOrigin(Value); Origin && Origin->bObservedIdentity)
+			{
+				FValue Shared = Value;
+				if (!PrepareMutableNativeBoundaryContainers(Shared, OutError)) return false;
+				Out = std::move(Shared);
+				return true;
+			}
 			if (std::holds_alternative<FDynamicArrayHandle>(Value))
 			{
 				return CloneDynamicArrayForNativeBoundary(Value, Out, OutError, Context);
@@ -1299,6 +1363,9 @@ namespace VeroScript
 			return Runtime::CoerceValueToPrimitiveTypeName(
 				PrimitiveTypeName, Value, OutError);
 		}
+		const auto* Origin = bDeepCopyContainers && NativeTypeIsContainer(Type)
+		    ? SharedContainerOrigin(Value) : nullptr;
+		const bool bCopyContainers = bDeepCopyContainers && (!Origin || !Origin->bObservedIdentity);
 		switch (Type)
 		{
 		case ENativeType::Void:
@@ -1344,7 +1411,7 @@ namespace VeroScript
 			}
 		case ENativeType::Array:
 			{
-				if (!bDeepCopyContainers)
+				if (!bCopyContainers)
 				{
 					if (!NativeTypeMatchesValue(Type, Value))
 					{
@@ -1377,7 +1444,7 @@ namespace VeroScript
 		case ENativeType::MultiMap:
 		case ENativeType::MultiSet:
 			{
-				if (!bDeepCopyContainers)
+				if (!bCopyContainers)
 				{
 					if (!NativeTypeMatchesValue(Type, Value))
 					{
@@ -1403,7 +1470,7 @@ namespace VeroScript
 			}
 		case ENativeType::Set:
 			{
-				if (!bDeepCopyContainers)
+				if (!bCopyContainers)
 				{
 					if (!NativeTypeMatchesValue(Type, Value))
 					{
@@ -1435,7 +1502,7 @@ namespace VeroScript
 		case ENativeType::OrderedMultiSet:
 		case ENativeType::Deque:
 			{
-				if (!bDeepCopyContainers)
+				if (!bCopyContainers)
 				{
 					if (!NativeTypeMatchesValue(Type, Value))
 					{

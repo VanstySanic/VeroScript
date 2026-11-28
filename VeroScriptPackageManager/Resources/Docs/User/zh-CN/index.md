@@ -46,6 +46,10 @@ veroscript uninstall example-math --path ./app
 
 `uninstall` 接受已声明的根依赖，移除对应依赖声明，并裁剪其他根不再需要的间接依赖；仍被其他根使用的共享依赖会保留。不能按名称直接卸载仅作为间接依赖存在的包，应移除或调整依赖它的根。无引用的旧安装代次可在活动租约释放后另行通过 `clean` 回收。
 
+<a id="retarget-upgraded-core"></a>
+
+在同一操作系统、架构和环境中更换 Core 版本或构建后，使用新版 Runtime 执行 `veroscript install --path ./app`。安装成功后会为该 Core 重新验证依赖并更新锁文件。兼容归档可保留原摘要并继续使用。此操作省略 `--locked`，因为该选项要求锁中记录的原目标。换用其他目标时使用单独的锁文件。
+
 ## 运行与部署
 
 运行、检查、eval、REPL、watch、字节码打包和受支持源码 AOT 消费选定环境。未显式选择时，脚本从入口发现项目，eval/REPL 从启动目录发现，随后回退到当前组件。LSP/DAP/Interop 接入取决于各适配器，不自动共享 CLI 包选择器；DAP 拒绝未支持的显式选择。AOT 仍需目标对应的原生桥。

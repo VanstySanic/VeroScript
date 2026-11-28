@@ -1,0 +1,14 @@
+# Release notes
+
+Find cross-product changes, compatibility guidance and links to the notes for individual products.
+
+- [VeroScript 0.2.1](0.2.1.md)
+- [Core 0.2.1 release guide](core-0.2.1.md)
+
+---
+
+[User guide](../../User/en-US/index.md)
+
+<!-- locale-navigation -->
+
+**English** · [Français](../fr-FR/index.md) · [日本語](../ja-JP/index.md) · [한국어](../ko-KR/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md)

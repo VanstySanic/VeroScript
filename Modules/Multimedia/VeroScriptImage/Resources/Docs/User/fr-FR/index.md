@@ -9,7 +9,7 @@ Un fournisseur tel que `stb` réalise le décodage. Avec les liaisons Image enre
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptImage 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 

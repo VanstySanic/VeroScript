@@ -4,6 +4,7 @@
 """Audit actual backend archives and consume installed optional extensions."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,19 +17,23 @@ def main():
 	for name in ('repo', 'build', 'tool', 'cli', 'work'):
 		parser.add_argument('--' + name, type=Path, required=True)
 	parser.add_argument('--config', default='Release')
-	parser.add_argument('--kind', choices=('jit', 'foundation'), required=True)
+	parser.add_argument('--kind', choices=('jit', 'foundation', 'feature'), required=True)
+	parser.add_argument('--reuse-tool', type=Path)
 	args = parser.parse_args()
 	repo, build, tool, cli = (getattr(args, name).resolve() for name in ('repo', 'build', 'tool', 'cli'))
 	args.work.mkdir(parents=True, exist_ok=True)
 	work = Path(tempfile.mkdtemp(prefix=args.kind + '-', dir=args.work))
 	sys.path.insert(0, str(repo / 'Resources/Tools/Packaging'))
-	from veroscript_release import host_target, archive_tree, archive_entries, digest, write_manifest, verify_release
+	from veroscript_release import host_target, archive_tree, archive_entries, digest, write_manifest, verify_release, source_native_version
 	from veroscript_jit import build_cache
 	from veroscript_business_release import load_versions
 	target = host_target()
 	settings = build_cache(build)
 	cmake = settings.get('CMAKE_COMMAND', 'cmake')
+	if Path(cmake).is_file():
+		os.environ['PATH'] = str(Path(cmake).parent) + os.pathsep + os.environ.get('PATH', '')
 	versions = load_versions(repo)['businesses']
+	native_version = source_native_version(repo)
 
 	def run(*values, cwd=work, expected=0):
 		result = subprocess.run([str(value) for value in values], cwd=cwd, capture_output=True,
@@ -40,14 +45,15 @@ def main():
 
 	if args.kind == 'jit':
 		from veroscript_jit import stage_backend, pack_backend, verify_installable_backend
-		source = work / ('vs-asmjit-0.1.1-' + target)
-		stage_backend(repo, build, source, target, '0.1.1', args.config)
+		jit_version = versions['Jit']
+		source = work / ('vs-asmjit-' + jit_version + '-' + target)
+		stage_backend(repo, build, source, target, jit_version, args.config)
 		portable = work / (source.name + ('.zip' if target.startswith('win-') else '.tar.gz'))
 		archive_tree(source, portable)
 		assert all(name.startswith(source.name + '/') for name in archive_entries(portable))
 		archive = work / (source.name + '.vspkg')
-		pack_backend(repo, source, archive, tool, target, '0.1.1')
-		verify_installable_backend(archive_entries(archive), '0.1.1', target)
+		pack_backend(repo, source, archive, tool, target, jit_version)
+		verify_installable_backend(archive_entries(archive), jit_version, target)
 		assert not (source / 'veroscript-package.json').exists()
 		invalid = work / 'invalid-project'
 		invalid.mkdir()
@@ -104,6 +110,26 @@ def main():
 				'root': '.', 'target': target_context}), encoding='utf-8')
 			run(cli, 'install', archive, '--root', '--path=' + str(component), '--offline', '--cache-dir=' + str(cache))
 			run(cli, '--root', '--path=' + str(component), '--jit-backend=asmjit', '--backend=jit', source_file)
+	elif args.kind == 'feature':
+		from veroscript_module_packages import verify_installable_consumers
+		from veroscript_modules import assemble_modules
+		from veroscript_products import FEATURE_MODULE_BUSINESSES
+		suffix = '.dll' if target.startswith('win-') else '.dylib' if target.startswith('macos-') else '.so'
+		selected = [name for name in FEATURE_MODULE_BUSINESSES if any(
+			(build / directory / (('' if target.startswith('win-') else 'lib') + 'VeroScript' + name + 'Module' + suffix)).is_file()
+			for directory in ('bin/Release', 'bin', 'lib/Release', 'lib'))]
+		if not selected:
+			raise ValueError('Feature package test requires at least one built native module')
+		candidate = work / 'candidate'
+		builds = dict.fromkeys(selected, build)
+		identities = assemble_modules(repo, builds, candidate, versions, target, selected, package_tool=tool)
+		write_manifest(candidate, native_version, target, '0' * 64, business_versions=versions, native_version=native_version)
+		path = candidate / 'release-manifest.json'
+		manifest = json.loads(path.read_text(encoding='utf-8'))
+		manifest.update(selectedBusinesses=selected, businessBuildIds=identities, installableModuleBusinesses=selected)
+		path.write_text(json.dumps(manifest), encoding='utf-8')
+		verify_release(candidate, repo, businesses=set(selected))
+		verify_installable_consumers(repo, candidate, builds, selected, target, tool, reuse_tool=args.reuse_tool)
 	else:
 		from veroscript_products import FOUNDATION_BUSINESSES
 		from veroscript_foundation import assemble_foundation
@@ -123,7 +149,8 @@ def main():
 		core_id = digest(Path(info['Core']))
 		for product, owner in (('VeroScript', 'VeroScript'), ('VeroScriptCpp', 'Extensions/Language/Cpp/VeroScriptCpp')):
 			text = (repo / owner / 'Resources/Tools/CMake' / (product + 'Config.cmake.in')).read_text(encoding='utf-8')
-			for key, value in {'VERSION': '0.1.1', 'CORE_VERSION': '0.1.1', 'BUILD_ID': core_id,
+			for key, value in {'VERSION': versions['CoreSDK' if product == 'VeroScript' else 'Cpp'], 'CORE_VERSION': versions['CoreSDK'],
+								  'NATIVE_VERSION': native_version, 'BUILD_ID': core_id,
 							   'STATIC_PREFIX': '' if target.startswith('win-') else 'lib',
 							   'STATIC_SUFFIX': '.lib' if target.startswith('win-') else '.a',
 							   'APPLICATION_ENABLED': '1', 'EXE_SUFFIX': '.exe' if target.startswith('win-') else ''}.items():
@@ -134,7 +161,7 @@ def main():
 		candidate = work / 'candidate'
 		identities = assemble_foundation(repo, dict.fromkeys(selected, build), candidate, versions,
 										 target, selected, core_sdk=sdk, cpp_sdk=sdk, package_tool=tool)
-		write_manifest(candidate, '0.1.1', target, core_id, business_versions=versions, native_version='0.1.1')
+		write_manifest(candidate, native_version, target, core_id, business_versions=versions, native_version=native_version)
 		path = candidate / 'release-manifest.json'
 		manifest = json.loads(path.read_text(encoding='utf-8'))
 		manifest.update(selectedBusinesses=selected, businessBuildIds=identities,

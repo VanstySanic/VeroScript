@@ -2,9 +2,11 @@
 
 Prérequis : CLI compatible avec services Build/Application, stockage accessible en écriture et exemple hello distribué. Contenu de script seulement, sans fournisseur natif ni service réseau.
 
-1. Copiez tout le dossier hello lié vers un chemin absolu accessible comme /absolute/hello, en gardant src/package. Inspectez le plan puis construisez la cible application seule ; sa bibliothèque se construit automatiquement. Spécifiez le profil release.
+Remplacez `/absolute/hello` par un chemin absolu de votre système, par exemple `C:/work/hello` sous Windows.
 
-   [hello](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
+1. Repérez l’exemple `hello` à partir du lien vers le manifeste. Copiez le dossier entier vers le chemin absolu accessible en écriture que vous avez choisi. Conservez `src` et `package`. Consultez le plan, puis construisez la cible `application` avec le profil `release`. La bibliothèque requise est construite automatiquement.
+
+   [veroscript-build.json](../../../../../VeroScriptBuild/Resources/Examples/hello/veroscript-build.json)
 
 ```sh
 veroscript build --path /absolute/hello --profile release --target application --plan --json
@@ -17,10 +19,6 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 3. Remplacez la réponse de bibliothèque par 43, recréez le plan et reconstruisez : result: 43 attendu. Ne modifiez pas le conteneur généré, gardez sources/configuration comme entrées.
 
 [Build](../../../../../VeroScriptBuild/Resources/Docs/User/fr-FR/index.md) · [Application](../../../../../VeroScriptApplication/Resources/Docs/User/fr-FR/index.md)
-
-[en-US](../../en-US/toolchain/23-application-build.md) · [fr-FR](23-application-build.md) · [ja-JP](../../ja-JP/toolchain/23-application-build.md) · [ko-KR](../../ko-KR/toolchain/23-application-build.md) · [zh-CN](../../zh-CN/toolchain/23-application-build.md) · [zh-TW](../../zh-TW/toolchain/23-application-build.md)
-
-Remplacez /absolute/hello par un chemin absolu de votre système, par exemple C:/work/hello sous Windows.
 
 ## Entrées sources
 

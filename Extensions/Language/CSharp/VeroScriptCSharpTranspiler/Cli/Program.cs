@@ -11,7 +11,7 @@ string productVersion = typeof(CSharpTranspiler).Assembly
 	.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
 	.Split('+', 2)[0]
 	?? typeof(CSharpTranspiler).Assembly.GetName().Version?.ToString(3)
-	?? "0.1.1";
+	?? "0.2.1";
 if (args is ["--help"] or ["-h"])
 {
 	PrintUsage(productVersion);
@@ -148,7 +148,7 @@ try
 		}
 
 		sourceMapPath = sourceMapPath.Length == 0 ? outputPath + ".map.json" : sourceMapPath;
-		ValidatePaths(inputs, [outputPath, sourceMapPath]);
+		ValidatePaths(inputs.Concat(references), [outputPath, sourceMapPath]);
 		CSharpTranspileResult result = CSharpTranspiler.TranspileFile(inputs[0], new()
 		{
 			ValidateGeneratedSource = validate,
@@ -188,7 +188,7 @@ try
 		outputs.Add((path + ".map.json", file.SourceMapJson));
 	}
 	outputs.Add((manifestPath, project.ManifestJson));
-	ValidatePaths(inputs, outputs.Select(item => item.Path));
+	ValidatePaths(inputs.Concat(references), outputs.Select(item => item.Path));
 	WriteAllAtomically(outputs);
 	return 0;
 }

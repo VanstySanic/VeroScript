@@ -2,14 +2,16 @@
 
 ## サービスの利用
 
-`RmlUi::CreateBackend` は GUI ツリーを Graphics に接続します。ネイティブホストはフォントとテキストレイアウトのサービスを渡し、独自画像デコーダーがない場合は Image も渡します。描画は device と一つの surface／texture を借用し、明示的な layout-only モードには描画先が不要です。成功した同期と更新の後に描画します。GUI サービスは `gui` / `veroscript.gui` で、インターフェイス版は Gui のリリース版に従い、現在は `0.1.1` です。
+`RmlUi::CreateBackend` は GUI ツリーを Graphics に接続します。ネイティブホストはフォントとテキストレイアウトのサービスを渡し、独自画像デコーダーがない場合は Image も渡します。描画は device と一つの surface／texture を借用し、明示的な layout-only モードには描画先が不要です。成功した同期と更新の後に描画します。GUI サービス `gui` / `veroscript.gui` は、使用する Gui ビルドのインターフェイスバージョンを使います。
 
 型付きレイアウト、テキスト、基本 control、入力、宣言された Graphics 合成機能を使えます。ML／CSS は GUI frontend の範囲で、任意のブラウザー CSS や native RML ではありません。所有スレッドで閉じ、借用リソースを閉じる前に退役待ちを回収します。清掃失敗時は再試行用にリソースを保持します。機能と制限はネイティブプロバイダーに依存し、エディタープラグインだけでは導入されません。
 
 ## SDK と統合
 
+デスクトップの CMake プロジェクトでは、対応する RmlUi と Gui の SDK をインストールし、CMake にその場所を指定してください。ソースから更新する場合は、選択した SDK に対して RmlUi とその依存先を再ビルドしてください。
+
 ```cmake
-find_package(VeroScriptRmlUi 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptRmlUi CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::RmlUi)
 ```
 

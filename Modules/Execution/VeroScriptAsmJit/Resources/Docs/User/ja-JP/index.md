@@ -26,13 +26,19 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ は `SetJitBackendPath`、C は `vs_interop_session_set_jit_backend` と `vs_interop_session_get_jit_backend_info`、C# は `SetJitBackend` と `GetJitBackendInfo`、Python は `set_jit_backend` と `get_jit_backend_info` を使用します。実行ポリシーは別途指定します。ファクトリー、インスタンス、ワーカー、保持実行コードが必要とする間、モジュールはロードされたままです。
 
-公式パッケージ名と配布アーカイブの接頭辞は `vs-asmjit` です（例：`vs-asmjit-0.1.1-win-x64.zip`）。名前による選択で使うサービスのバックエンド ID は引き続き `asmjit` です。
+公式パッケージ名と配布アーカイブの接頭辞は `vs-asmjit` です（例：`vs-asmjit-0.2.1-win-x64.zip`）。名前による選択で使うサービスのバックエンド ID は引き続き `asmjit` です。
+
+<a id="jit-execution-diagnostics"></a>
+
+## JIT 実行の確認
+
+C++ ホストでは、実行前に `Diagnostics.MaxFunctions` を正数に設定し、`SetJitPolicy` で適用します。型付きループと直接呼び出しの結果も上限付きで収集するには、`MaxSites` も設定します。実行後は `VeroScriptSession::GetLastJitDiagnostics()` で診断を取得します。VM を直接管理している場合は `VeroScriptVm::GetJitDiagnostics()` を使います。`MaxFunctions` の既定値は 0 です。`DroppedRecords` が 0 以外なら、診断は一部だけを含みます。
 
 ## 実行制御付きネイティブ実行と静的 AOT
 
 <a id="controlled-native-execution"></a>
 
-制限、キャンセル、権限、フレーム、値は Core が管理します。未対応関数は入口前に VM へ移り、エラー後に関数を再実行しません。実行制御付き Mixed JIT は `FJitPolicy::bEnableControlledMixed` で明示有効化します（C ABI `enable_controlled_mixed`、C# `EnableControlledMixed`、Python `enable_controlled_mixed`）。初版は VM より遅い場合があります。明示 Jit は独立です。`ControlledNativeExecutions`／`AotExecutions` は実際のネイティブ入口数です。Android／iOS SDK と実機検証は未完了で、デスクトップ試験では代替できません。
+制限、キャンセル、権限、フレーム、値は Core が管理します。未対応関数は入口前に VM へ移り、エラー後に関数を再実行しません。実行制御付き Mixed JIT は `FJitPolicy::bEnableControlledMixed` で明示有効化します（C ABI `enable_controlled_mixed`、C# `EnableControlledMixed`、Python `enable_controlled_mixed`）。初版は VM より遅い場合があります。明示 Jit は独立です。`ControlledNativeExecutions`／`AotExecutions` は実際のネイティブ入口数です。
 
 [実験的なモバイル埋め込み — 実行制御付きネイティブ実行と静的 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ja-JP/index.md#mobile-jit-selection) を参照してください。
 

@@ -506,6 +506,16 @@ namespace VeroScript
 			{
 				continue;
 			}
+			if (const auto* Host = ActiveBindings ? ActiveBindings->FindType(Current) : nullptr;
+			    Host && Host->Kind == EHostTypeKind::Class && !Host->BaseTypeName.empty())
+			{
+				const auto* Base = ActiveBindings->FindType(Host->BaseTypeName);
+				if (Base && Base->Kind == EHostTypeKind::Class && SameHostTypeProvider(*Host, *Base) &&
+				    CanAccessNativeBinding(Base->Origin, Base->Name))
+				{
+					Queue.push_back(Base->Name);
+				}
+			}
 			const std::vector<std::string> Bases = GetAstBaseTypeNames(Current);
 			Queue.insert(Queue.end(), Bases.begin(), Bases.end());
 		}
@@ -2431,7 +2441,7 @@ namespace VeroScript
 	{
 		// Every layout builder registers its owner before resolving bases and
 		// fields. Distinct types can exhaust the native stack without a cycle.
-		if (TypesInProgress.size() > 64 || !HasCompilerTypeStackHeadroom())
+		if (TypesInProgress.size() > 64 || !HasCompilerStackHeadroom())
 		{
 			ReportError("type resolution nesting limit exceeded", Location);
 			return false;

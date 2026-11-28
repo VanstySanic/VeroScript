@@ -822,6 +822,9 @@ extern "C"
 			VeroScript::Interop::InitializeFailedRunResult(out_result);
 			return VS_INTEROP_STATUS_ENGINE_ERROR;
 		}
+		// A destructor callback may discard the wrapper while the active call keeps
+		// release of its Core callable deferred.
+		const auto Handle = callable->Handle;
 		try
 		{
 			std::vector<VeroScript::FValue> Values;
@@ -834,7 +837,7 @@ extern "C"
 			VeroScript::FValue Return = std::int32_t{0};
 			const VeroScript::Interop::FScopedSessionActivity Activity(State, out_result);
 			const VeroScript::Interop::FStagedValueResults Staging(State, Return, &Values);
-			const auto Result = State.Session.InvokeCallable(callable->Handle, Values,
+			const auto Result = State.Session.InvokeCallable(Handle, Values,
 			    out_return ? &Return : nullptr);
 			return VeroScript::Interop::FinishCall(State, Result, arguments,
 			    argument_count, Values, Return, out_return, out_result);

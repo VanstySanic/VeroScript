@@ -1,6 +1,6 @@
 # 通用編譯處理與原始碼中繼資料
 
-核心 0.1.1 透過 VeroScriptCompileProcessing.h 提供原生編譯處理器。可轉換原始碼、生成型別與成員、替換宣告或正文，並附加註解和註釋。生成結果經過一般可見性、型別和泛型檢查；業務規則由擴充定義。
+Core 透過 `VeroScriptCompileProcessing.h` 提供原生編譯處理器。可轉換原始碼、生成型別與成員、替換宣告或正文，並附加註解和註釋。生成結果經過一般可見性、型別和泛型檢查；業務規則由擴充定義。
 
 ## 註冊與生命週期
 
@@ -34,7 +34,7 @@ CommentRetention 選擇 Full、Documentation 或 NoComments；NoComments 仍保�
 
 PreparedProgram 保存宣告、操作、來源及依賴指紋。以 MatchesHost、MatchesProcessing、MatchesDependencies 複核，宿主快取鍵還須包含原始碼、覆寫層、巨集、匯入和一般編譯選項。不可快取的處理器結果不跨任務重用。單獨 AST 無法還原原始碼轉換或複製處理器狀態。
 
-開放泛型套件保存已轉換模板、操作及生產者中繼資料。消費者重放 Types、Members、Bodies，不載入生產者處理器。封閉程式使用套件位元碼；泛型仍依一般規則代入。0.1.1 契約變動時重新生成舊開發產物。
+開放泛型套件保存已轉換模板、操作及生產者中繼資料。消費者重放 Types、Members、Bodies，不載入生產者處理器。封閉程式使用套件位元碼；泛型仍依一般規則代入。套件契約變動時重新生成舊開發產物。
 
 取消是協作式。長運算使用 CheckCancelled，ReadDependency 記錄存在與缺少的資源。事件和生成量均有上限；阻塞原生回呼需要宿主配合。Interop、工具與 AOT 使用相同準備結果，JIT 執行生成後的業務程式。
 
@@ -59,7 +59,7 @@ PreparedProgram 保存宣告、操作、來源及依賴指紋。以 MatchesHost�
 
 腳本處理器使用 `context.blocks()`、`context.block_scope(scope_id, before_id)`。區塊及錨點以 getter 方法查詢，例如 `scope_id()`、`statements()`、`id()`、`range()`；來源範圍維持一般值欄位。不得自行建構 scope 或任意偏移以繞過快照驗證。
 
-同錨點操作採確定順序，宣告從插入位置可見。替換父主體／宣告與操作舊錨點構成衝突；補全或替換主體會重建區域目錄。生成後代接受一般檢查，不再次執行處理器；泛型具現化只代入準備結果。作用域識別、生成記錄、子宣告目錄及所屬資訊隨 VSBC／編譯程式庫儲存。0.1.1 版面識別改變後須重建開發產物。
+同錨點操作採確定順序，宣告從插入位置可見。替換父主體／宣告與操作舊錨點構成衝突；補全或替換主體會重建區域目錄。生成後代接受一般檢查，不再次執行處理器；泛型具現化只代入準備結果。作用域識別、生成記錄、子宣告目錄及所屬資訊隨 VSBC／編譯程式庫儲存。版面識別改變後須重建開發產物。
 
 ## 宣告附加批次與所屬型別參照
 
@@ -73,4 +73,4 @@ PreparedProgram 保存宣告、操作、來源及依賴指紋。以 MatchesHost�
 
 [開發者文件](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/zh-TW/index.md)
 
-Language: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](compile-processing.md)
+語言: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](../ja-JP/compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](compile-processing.md)

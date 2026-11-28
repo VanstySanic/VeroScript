@@ -35,6 +35,8 @@ int main()
 }
 ```
 
+The first program prints `42`.
+
 The task receives and sends values through `channel<int>`. `std::concurrent::spawn` accepts a resolved script function, static method, or function value and returns a task ID; `join_task` waits for completion. `spawn_task<T>` accepts the same callable forms and returns a typed result through `task<T>.await()`. Callable arguments and lambda captures must be transferable values such as scalars, strings, or channel handles; each worker runs in an isolated VM. `send`, `recv`, and `close` are ordinary visible free functions exposed through VeroScript's uniform extension-call syntax. Ordinary local variables are not a substitute for a task communication channel. Callable task support depends on the execution backend; see the concurrency reference for its limits.
 
 Cancellation is cooperative. A running worker can poll `std::concurrent::cancel_requested()` after another part of the program calls `std::concurrent::cancel_task(id)`. The request does not interrupt a blocked operation or force the worker to stop; `task<T>.cancel()` also closes that task's result channel.
@@ -56,6 +58,8 @@ int main()
 }
 ```
 
+The second program prints `log=21`, `double=42` and `listeners=2` on separate lines.
+
 A multicast delegate stores several `void` handlers. `broadcast` calls them in their current registration order, which is useful when one result should trigger multiple independent responses.
 
 ## Choosing a mechanism
@@ -72,8 +76,26 @@ Pay attention to waiting order. A sender waiting for a receiver while the receiv
 ## Exercises
 
 1. Change `worker` to receive two integers and return their sum.
-2. add a handler that prints only when the result is greater than `40`.
+2. Add a handler that prints only when the result is greater than `40`.
 3. Send a status string through `channel<string>` and close the channel in the main function.
+
+<a id="host-driven-coroutine-example"></a>
+
+### Optional exercise: drive a coroutine from C++
+
+Prepare a fresh C++ Session with a VM backend that supports coroutines. Follow the [C++ Session setup](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/embedding.md#host-driven-coroutines) and save this source to `pause.vs`.
+
+```veroscript
+int two_steps()
+{
+	yield false;
+	return 42;
+}
+```
+
+1. On the Session owner thread, call `session.SetCoroutinesEnabled(true)` and check that it returns `true`. Call `session.LoadFile("pause.vs")` and check `bSuccess`. This loads the function without calling it.
+2. Declare `VeroScript::FCoroutineHandle handle` and call `session.StartCoroutine("two_steps", {}, handle)`. Expect `Yielded` and a Boolean `false` from the result's `Value.Read()`.
+3. Call `session.ResumeCoroutine(handle)` on the same thread. Expect `Completed` and the integer `42`. Reset or release both retained results before replacing the program or destroying the Session.
 
 Runnable examples: [`examples/concurrent_demo.vs`](../../../../../VeroScript/Resources/Scripts/examples/concurrent_demo.vs) and [`examples/delegates.vs`](../../../../../VeroScript/Resources/Scripts/examples/delegates.vs). See [Concurrency](../../../../../VeroScript/Resources/Docs/User/en-US/standard-library/concurrent.md) and [Events](../../../../../VeroScript/Resources/Docs/User/en-US/standard-library/events.md) for the full rules.
 

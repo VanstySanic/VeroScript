@@ -5,6 +5,7 @@
 
 #include "VeroScriptJitAbi.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace VeroScript::AsmJit::JitNative::LinearHelpers
@@ -29,20 +30,29 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		U16 = 12,
 	};
 
+	// Use the otherwise unused high bits of the bytecode argument count
+	// operand so each helper call can identify its site without an ABI change.
+	inline constexpr std::size_t MaxEncodedCallOffset = (1u << 24u) - 2u;
+	inline constexpr std::uint32_t PackCallSite(
+	    const std::size_t BytecodeOffset, const std::uint8_t ArgumentCount) noexcept
+	{
+		return (static_cast<std::uint32_t>(BytecodeOffset + 1u) << 8u) | ArgumentCount;
+	}
+
 	// Values returned by these kernels use EJitRuntimeStatus's stable raw-kernel encoding. Generic
 	// failures mean the VM/helper has already produced the rich diagnostic.
 	std::int32_t VEROSCRIPT_JIT_CALL InvokeCall(
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::int32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::int32_t* OutResult);
 
 	std::int32_t VEROSCRIPT_JIT_CALL InvokeCallU32(
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::uint32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint32_t* OutResult);
 
 	std::int32_t VEROSCRIPT_JIT_CALL EnterDirectScalarRecursion(
@@ -53,7 +63,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		double* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		double* OutResult);
 
 	/**
@@ -64,7 +74,7 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::uint64_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint64_t* OutResult);
 
 	// Fused `LoadThis; CallBoundMethod` — uses GetJitThisObject(), no object on native stack.
@@ -72,25 +82,25 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::int32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::int32_t* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL InvokeBoundMethodFromThisU32(
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::uint32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint32_t* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL InvokeBoundMethodFromThisF64(
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		double* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		double* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL InvokeBoundMethodFromThisMixed(
 		void* VmContext,
 		std::uint16_t FunctionIndex,
 		std::uint64_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint64_t* OutResult);
 
 	// Fused `LoadThis; CallMethod` — dynamic dispatch on GetJitThisObject().
@@ -98,25 +108,25 @@ namespace VeroScript::AsmJit::JitNative::LinearHelpers
 		void* VmContext,
 		std::uint16_t NameIndex,
 		std::int32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::int32_t* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL CallMethodFromThisU32(
 		void* VmContext,
 		std::uint16_t NameIndex,
 		std::uint32_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint32_t* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL CallMethodFromThisF64(
 		void* VmContext,
 		std::uint16_t NameIndex,
 		double* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		double* OutResult);
 	std::int32_t VEROSCRIPT_JIT_CALL CallMethodFromThisMixed(
 		void* VmContext,
 		std::uint16_t NameIndex,
 		std::uint64_t* Args,
-		std::uint32_t ArgCount,
+		std::uint32_t PackedCallSite,
 		std::uint64_t* OutResult);
 
 	std::int32_t VEROSCRIPT_JIT_CALL LoadGlobalI32(void* VmContext, std::uint16_t Slot, std::int32_t* OutResult);

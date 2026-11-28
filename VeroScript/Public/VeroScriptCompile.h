@@ -4,6 +4,7 @@
 #pragma once
 
 #include "VeroScriptProgramPreparation.h"
+#include "VeroScriptCompileInputs.h"
 #include "VeroScriptCompileProcessing.h"
 #include "VeroScriptScriptCompileExtensions.h"
 
@@ -14,6 +15,7 @@
 #include "VeroScriptPreprocessor.h"
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
@@ -63,6 +65,12 @@ namespace VeroScript
 		FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const FModuleEnvironment> ModuleEnvironment;
 		FConstantEvaluationLimits ConstantEvaluationLimits;
+		// Bootstrapping a compiler extension keeps its environment's explicit
+		// dependencies but does not inherit application implicit imports.
+		bool bUseEnvironmentImplicitImports = true;
+		bool bTrackInputSnapshot = false;
+		// A host emitting suspending code must supply a resumable execution driver.
+		bool bEmitCoroutineBytecode = false;
 	};
 
 	struct FCompileResult
@@ -78,6 +86,29 @@ namespace VeroScript
 		// Producer dependencies for a compilation-extension package manifest.
 		std::vector<FScriptCompileExtensionRoot> CompileExtensionDependencies;
 		std::shared_ptr<const FCompileExtensionManifest> CompileExtensionManifest;
+		std::optional<FCompileInputSnapshot> InputSnapshot;
+	};
+
+	enum class EDeclarationInspectionMode : std::uint8_t
+	{
+		Declarations,
+		FullCompile
+	};
+
+	// The normal declaration pipeline, including imports and generation.
+	struct FDeclarationInspectionResult
+	{
+		bool bSuccess = false;
+		FScriptError Error;
+		std::vector<FScriptError> Diagnostics;
+		std::shared_ptr<const FPreparedProgram> PreparedProgram;
+		std::vector<std::string> LoadedModulePaths;
+		std::unordered_map<std::string, FPreprocessLineMap> PreprocessLineMaps;
+		std::optional<FCompileInputSnapshot> InputSnapshot;
+		// Present only in FullCompile mode, using the same prepared declarations.
+		std::shared_ptr<const FBytecodeModule> CompiledModule;
+
+		const std::vector<FAnnotationDeclarationView>& GetDeclarations() const noexcept;
 	};
 
 	/**
@@ -95,5 +126,18 @@ namespace VeroScript
 		static FCompileResult CompileFile(
 			std::string_view FilePath,
 			const FCompileOptions& Options = {});
+
+		static FDeclarationInspectionResult InspectFile(
+			std::string_view FilePath,
+			const FCompileOptions& Options = {});
+		static FDeclarationInspectionResult InspectFile(
+			std::string_view FilePath,
+			const FCompileOptions& Options,
+			EDeclarationInspectionMode Mode);
+		static FDeclarationInspectionResult InspectSource(
+			std::string_view Source,
+			std::string_view FileLabel = "<source>",
+			const FCompileOptions& Options = {},
+			EDeclarationInspectionMode Mode = EDeclarationInspectionMode::Declarations);
 	};
 }

@@ -6,6 +6,7 @@
 #include "VeroScriptBytecode.h"
 #include "VeroScriptValue.h"
 #include "VeroScriptExecutionGovernance.h"
+#include "VeroScriptJit.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@ namespace VeroScript
 		const bool* ExitRequested = nullptr;
 		const bool* InstanceInterceptor = nullptr;
 		const bool* MutationObserver = nullptr;
+		bool bTraceSites = false;
 	};
 
 	class IJitFrameServices;
@@ -44,6 +46,11 @@ namespace VeroScript
 		virtual FJitExecutionStatusView BorrowExecutionStatus() const noexcept
 		{
 			return {};
+		}
+
+		virtual void RecordSite(std::uint16_t, std::size_t, EJitSiteKind,
+		    EJitSiteOutcome, EJitSiteGuard) noexcept
+		{
 		}
 
 		virtual bool HasError() const noexcept = 0;
@@ -129,5 +136,9 @@ namespace VeroScript
 		virtual bool CopyValue(const FValue& Value, FValue& OutCopy) noexcept = 0;
 
 		virtual bool ReleaseValue(FValue& Value) noexcept = 0;
+
+		// A guard for kernels proven to read const references without calls,
+		// callbacks, or writes to the borrowed storage. A miss is side-effect free.
+		virtual bool TryReadConstRefI32(const FValue&, std::int32_t&) noexcept { return false; }
 	};
 }

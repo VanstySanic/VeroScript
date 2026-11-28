@@ -109,8 +109,9 @@ def package(sdks: list[dict], output: Path, host_python: str, cmake: str, ndk: P
 			# Validate the selected HOST interpreter, never invoke target Python.
 			subprocess.run([host_python, str(Path(__file__).with_name("mobile_sdk.py")),
 							"--sdk", sdk["descriptor"], "--check-host"], check=True, stdout=subprocess.DEVNULL)
+			build = work / ("build-" + sdk["target"])
 			stage = result / "slices" / sdk["target"]
-			for command in build_commands(sdk, work / ("build-" + sdk["target"]), stage, host_python, cmake, ndk):
+			for command in build_commands(sdk, build, stage, host_python, cmake, ndk):
 				subprocess.run(command, check=True)
 			if target_platform == "android":
 				if ndk is None:
@@ -129,6 +130,8 @@ def package(sdks: list[dict], output: Path, host_python: str, cmake: str, ndk: P
 											   "pythonVersion", "productVersion", "extensionSuffix", "buildId", "sdkFingerprint")}
 			audit_slice(stage, record)
 			records.append(record)
+			# Only the verified installed slices are needed for the final SDK.
+			shutil.rmtree(build)
 		if target_platform == "ios":
 			command = ["xcodebuild", "-create-xcframework"]
 			simulator = work / "simulator/veroscript._veroscript.framework"

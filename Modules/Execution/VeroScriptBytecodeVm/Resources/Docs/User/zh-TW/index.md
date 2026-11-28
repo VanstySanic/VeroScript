@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 在既有 CMake 主機目標 `app` 查找兩個相符 SDK 套件並連結兩個目標，執行前明確設定每個原始 VM；僅連結不會選取。C++ Session／Engine 主機可設定 `FEngineConfig` 或使用對應明確選擇 API。
 
 ```cmake
-find_package(VeroScript 0.1.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
@@ -34,7 +34,7 @@ VeroScript::BytecodeVm::Configure(vm);
 
 ## 選擇與相容性
 
-提交執行時直譯器選擇凍結，Session 的 `Clear()` 與重新載入保留該選擇；設定失敗保留舊選擇，凍結後更換直譯器需建立新 Session。執行編譯指令碼也需要明確 VM，不執行處理器的一般剖析／編譯不需 VM。SDK 標頭、Core、編譯器／執行階段、架構及後端身分須相符，僅版本均為 `0.1.1` 不代表二進位相容。行動／Web 靜態產品明確組裝自己的 VM，不載入桌面動態程式庫。
+提交執行時直譯器選擇凍結，Session 的 `Clear()` 與重新載入保留該選擇；設定失敗保留舊選擇，凍結後更換直譯器需建立新 Session。執行編譯指令碼也需要明確 VM，不執行處理器的一般剖析／編譯不需 VM。請核對 SDK 標頭、Core、編譯器／執行階段、架構及後端身分，以確認二進位相容性。行動／Web 靜態產品明確組裝自己的 VM，不載入桌面動態程式庫。
 
 [C++](../../../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/embedding.md) · [CLI](../../../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/index.md)
 

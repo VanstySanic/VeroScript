@@ -13,6 +13,7 @@ import tarfile
 import zipfile
 from veroscript_vm import stage_runtime_from_binaries
 from veroscript_jit import build_cache, cmake_enabled
+from veroscript_release import source_native_version
 
 
 def stage_application_sdk(build: Path, stage: Path, config: str = "Release") -> None:
@@ -87,7 +88,8 @@ def stage_application_runtime(repo: Path, binaries: Path, root: Path,
 			(target_context.get('os'),target_context.get('arch'))!=native_identity(binary_prefix(executable))):
 			raise ValueError('Explicit application target differs from its compiled executable')
 		target = target_context
-	if target.get("core") != "0.1.1" or not target.get("coreBuild") or not target.get("abis"):
+	if (not isinstance(target, dict) or target.get("core") != source_native_version(repo)
+			or not target.get("coreBuild") or not target.get("abis")):
 		raise ValueError("Runtime does not expose a complete application target identity")
 	vendor = repo / "VeroScriptApplication/ThirdParty"
 	for source, folder in (("miniz/LICENSE", "miniz"), ("json/LICENSE.MIT", "json"), ("sha256/LICENSE", "sha256")):

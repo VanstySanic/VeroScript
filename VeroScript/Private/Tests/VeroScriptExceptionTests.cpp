@@ -1089,7 +1089,7 @@ void main(){
 		VeroScript::FHotReloadState State;
 		VeroScript::FHotReloadRollback Rollback;
 		std::string Error;
-		if (!Expect(Original && Replacement && Vm.ExecutePersistent(*Original, VeroScript::ERunMode::Script, State) && VeroScript::MigrateHotReloadState(State, *Replacement, &Rollback, Error, nullptr, 23),
+		if (!Expect(Original && Replacement && Vm.ExecutePersistent(*Original, VeroScript::ERunMode::Script, State) && VeroScript::MigrateHotReloadState(State, *Replacement, &Rollback, Error, nullptr, 23, Vm.GetProgramOwner()),
 		        "rollback survivor tests migrate old roots with object and callable aliases"))
 		{
 			std::cerr << CompileError << '\n'
@@ -1140,6 +1140,65 @@ void main(){
 			          << Output.str();
 			return EXIT_FAILURE;
 		}
+	}
+	{
+		const std::string ChildType = "struct Child{int value;};";
+		const std::string Tail = "Holder root=Holder();void main(){}";
+		std::string CompileError;
+		auto Original = CompileSource(ChildType + "class Holder{public:Child child;int marker;};" + Tail, CompileError);
+		auto Replacement = CompileSource(ChildType + "class Holder{public:int marker;Child child;};" + Tail +
+		        "int fail(){throw 7;}int broken=fail();", CompileError);
+		std::ostringstream Output;
+		VeroScript::VeroScriptVm Vm(Output);
+		VeroScript::Test::Configure(Vm);
+		VEROSCRIPT_EXCEPTION_BACKEND_SETUP(Vm);
+		VeroScript::FHotReloadState State;
+		VeroScript::FHotReloadRollback Rollback;
+		std::string Error;
+		if (!Expect(Original && Replacement && Vm.ExecutePersistent(*Original, VeroScript::ERunMode::Script, State),
+		        "prepare a retained struct field for automatic rollback"))
+		{
+			std::cerr << CompileError << '\n' << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+		auto Parent = std::get<VeroScript::FObjectHandle>(State.Globals[0]);
+		VeroScript::FValue ChildValue;
+		if (!Expect(Vm.ReadObjectField(*Original, Parent, "child", ChildValue) &&
+		            VeroScript::MigrateHotReloadState(State, *Replacement, &Rollback, Error, nullptr, 2),
+		        "migrate the struct field to the candidate slot"))
+		{
+			std::cerr << Error << '\n' << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+		const auto& Child = std::get<VeroScript::FObjectHandle>(ChildValue);
+		Vm.SetProgramGeneration(2);
+		if (!Expect(Child->MutationOrigin.FieldIndex == 1 &&
+		            !Vm.ExecutePersistent(*Replacement, VeroScript::ERunMode::Script, State, &Rollback) &&
+		            Vm.RollbackHotReloadState(*Replacement, State, Rollback),
+		        "roll back the failed replacement after it projected the struct origin"))
+		{
+			std::cerr << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+		std::string ChangedParentField;
+		Vm.SetProgramGeneration(State.ProgramGeneration);
+		Vm.SetMutationCallback([&](const VeroScript::FMutationEvent& Event)
+		{
+			if (Event.Object == Parent.get())
+			{
+				ChangedParentField.assign(Event.FieldName);
+			}
+		});
+		if (!Expect(Vm.WriteObjectField(*Original, Child, "value", std::int32_t{9}) && ChangedParentField == "child",
+		        "a retained struct handle notifies the restored parent field after rollback"))
+		{
+			std::cerr << ChangedParentField << '\n' << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+		Vm.SetMutationCallback({});
+		Parent.reset();
+		ChildValue = std::int32_t{0};
+		if (!Expect(Vm.DiscardPersistentState(*Original, State), "discard the restored struct owner")) return EXIT_FAILURE;
 	}
 	{
 		const std::string Definitions =
@@ -1336,7 +1395,8 @@ void main(){
 
 		VeroScript::FHotReloadRollback Rollback;
 		Rollback.PreviousState = State;
-		Rollback.Objects.push_back({Owner->get(), (*Owner)->Fields, false, false});
+		Rollback.Objects.emplace_back(**Owner);
+		(*Owner)->Fields = Rollback.Objects.back().Fields;
 		if (!Expect(InitializationVm.ExecuteFreeFunction(*RollbackModule, "setup", {}, &State),
 		        "rollback cleanup deadline test creates a replacement field"))
 		{

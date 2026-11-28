@@ -48,11 +48,6 @@ namespace VeroScript::VmIndexedExpressions
 		{
 			return Scalar.TryExecuteWide(First, Module, Function, Next, Locals, StackRoom);
 		}
-		std::uint64_t GetInt32TailSteps(const FBytecodeModule& Module,
-		    const FBytecodeFunction& Function, std::size_t Next)
-		{
-			return Scalar.GetInt32TailSteps(Module, Function, Next);
-		}
 
 		static bool CanFuseInFunction(const FBytecodeModule& Module, const FBytecodeFunction& Function,
 		    const std::uint8_t* LocalKinds, std::size_t LocalCount);

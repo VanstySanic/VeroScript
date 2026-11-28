@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptVm.h"
+#include "ExecutionSupport/VeroScriptCoroutineInternal.h"
 #include "VeroScriptPlatform.h"
 
 #include "VeroScriptVmJitBridgeInternal.h"
@@ -97,6 +98,11 @@ namespace VeroScript
 	}
 
 	void VeroScriptVm::SetMutationCallback(FMutationCallback Callback)
+	{
+		SetMutationCallbackOwner(Callback ? std::make_shared<const FMutationCallback>(std::move(Callback)) : nullptr);
+	}
+
+	void VeroScriptVm::SetMutationCallbackOwner(std::shared_ptr<const FMutationCallback> Callback) noexcept
 	{
 		MutationCallback = std::move(Callback);
 		bMutationObserverPresent = static_cast<bool>(MutationCallback);
@@ -1225,11 +1231,10 @@ namespace VeroScript
 		// Their address and the host-selected generation alone do not prove that
 		// cached field/method slots still describe the same declaration. An owned,
 		// immutable module keeps its identity alive and can retain these lookups.
-		if (!JitProgramOwner || JitProgramOwner.get() != ActiveModule)
+		if (!ActiveModule || JitProgramOwner.get() != ActiveModule || JitProgramOwner.use_count() == 0)
 		{
 			ResetModuleLookupCaches();
 		}
-		LanguageCopyPlanModule = nullptr;
 		// Error-location pinning is scoped to one top-level execution.  A VM can be
 		// reused through Execute/ExecuteFunction; retaining a pin from the previous
 		// failure would prevent a later native JIT failure from selecting its own
@@ -1246,9 +1251,13 @@ namespace VeroScript
 			(void)RejectExecutionReuse();
 			return false;
 		}
-		if (ExternalExecutionCheck && !ExternalExecutionCheck())
+		if (ExternalExecutionCheck)
 		{
-			return ExecutionInterrupted(EExecutionInterruption::Cancelled);
+			const bool bContinue = ExternalExecutionCheck();
+			// A synchronous check can reenter the VM and start a control
+			// transfer. Stop this operation before it can run another callback.
+			if (ExecutionCleanup || bHasError || bHasPendingScriptException || bExitRequested) return false;
+			if (!bContinue) return ExecutionInterrupted(EExecutionInterruption::Cancelled);
 		}
 		return ExecutionDetail::PollCancellationAndDeadline(ExecutionGovernance, ExecutionControl,
 		    ExternalExecutionDeadline, [&](EExecutionInterruption Reason)
@@ -1311,7 +1320,7 @@ namespace VeroScript
 		MethodDispatchTypeIc.clear();
 		MethodDispatchTypeIcModule = nullptr;
 		MethodDispatchTypeIcGeneration = 0;
-		LanguageCopyPlanModule = nullptr;
+		LanguageCopyPlan.reset();
 	}
 
 }

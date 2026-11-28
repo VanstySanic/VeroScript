@@ -2,10 +2,30 @@
 # SPDX-License-Identifier: MIT
 
 import hashlib
+import io
+import json
 import struct
+import zipfile
 import zlib
 
 from veroscript_installer import BUNDLE_SIGNATURE, PART_PREFIX
+from veroscript_products import NATIVE_TARGETS
+
+
+def installer_payload(business, version, target, data=b'fixture installer data'):
+	platform, architecture = NATIVE_TARGETS[target]
+	profile = {'CoreSDK': 'core-sdk', 'WebAssembly': 'web'}.get(business, business.lower())
+	product = 'sdk' if business == 'CoreSDK' else profile
+	stream = io.BytesIO()
+	with zipfile.ZipFile(stream, 'w') as archive:
+		archive.writestr(zipfile.ZipInfo('manifest.json'), json.dumps({
+			'schemaVersion': 1, 'profileId': profile, 'productId': 'dev.veroscript.' + product,
+			'productVersion': version, 'platform': platform, 'architecture': architecture,
+			'components': [{'payloadDirectory': 'payload', 'files': [
+				{'path': 'fixture.txt', 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()},
+			]}]}))
+		archive.writestr(zipfile.ZipInfo('payload/fixture.txt'), data)
+	return stream.getvalue()
 
 
 def installer_apphost(native, payload=b'fixture installer payload', *, parts=1, compress=False, checksum=None):

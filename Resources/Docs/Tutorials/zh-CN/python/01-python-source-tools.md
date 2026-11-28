@@ -60,14 +60,22 @@ bind_modules(session, (models, service), project_bindings)
 成员名称与整数值必须与 Catalog 完全一致，Catalog 中的 instance method 和
 `staticMethod` 也必须分别对应实际的实例方法与 static/class method。
 
-`Value(None)` 表示脚本的 `null`，`Value.priority_queue("int", [3, 1, 2])` 创建
-优先队列。向非可空值赋予 `None` 会抛出 `TypeError`。建议把这些检查加入宿主测试，
+创建脚本的 `null` 值和整数优先队列。
+
+```python
+from veroscript import Value
+
+missing = Value(None)
+urgent = Value.priority_queue("int", [3, 1, 2])
+```
+
+向非可空值赋予 `None` 会抛出 `TypeError`。建议把这些检查加入宿主测试，
 及时发现 Catalog 与运行时模块不一致。
 
 ## 练习
 
-1. 添加带注解的枚举，并确认目录包含其值。
-2. 添加未注解的局部变量，阅读前端诊断。
+1. 在 `host_api.py` 中添加 `IntEnum`。重复第 2 步，在 Catalog 中核对枚举成员的名称和值。
+2. 在 `app.py` 的函数中加入 `local_score = 1` 这样的新局部变量赋值。重复第 3 步，确认 Transpiler 报告缺少类型注解。改为 `local_score: int = 1`，再运行同一条命令。
 3. 以项目模式处理两个相关模块并比较 manifest。
 4. 将生成的 Catalog 加载到 Python 宿主中，确认注册实现与生成的签名一致。
 

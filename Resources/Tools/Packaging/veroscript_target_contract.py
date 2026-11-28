@@ -9,7 +9,8 @@ from pathlib import Path
 import re
 import struct
 
-MAGIC = b'VeroScript.PackContract.v1:'
+LEGACY_MAGIC = b'VeroScript.PackContract.v1:'
+MAGIC = b'VeroScript.PackContract.v2:'
 BUFFER = 2048
 
 
@@ -28,8 +29,9 @@ def function_body(header, name):
 
 def generate(repo, output):
 	public = Path(repo) / 'VeroScript/Public'
-	names = [('VeroScriptJitModule.h', 'BuildJitModuleAbi'),
-		('VeroScriptVmModule.h', 'BuildVmModuleAbi'), ('VeroScriptNativeExtension.h', 'BuildNativeExtensionAbi')]
+	names = [('VeroScriptCompilerAbi.h', 'BuildCompilerAbi'), ('VeroScriptJitModule.h', 'BuildJitModuleAbi'),
+		('VeroScriptVmModule.h', 'BuildVmModuleAbi'), ('VeroScriptNativeExtension.h', 'BuildNativeExtensionAbi'),
+		('VeroScriptNativeExtension.h', 'BuildNativeExtensionCompatibilityAbi')]
 	bodies = [(name, function_body((public / header).read_text(encoding='utf-8-sig'), name)) for header, name in names]
 	contract = hashlib.sha256(json.dumps(bodies, separators=(',', ':')).encode()).hexdigest()
 	definitions = []
@@ -82,9 +84,9 @@ constexpr Buffer Number(std::uint64_t Value) {
 constexpr const char* TargetPlatform = VS_PACKAGE_OS "-" VS_PACKAGE_ARCH;
 '''
 	source += '\n'.join(definitions)
-	source += '\nstruct Record { char Magic[32]; Buffer Jit, Vm, Native; char Core[65], Public[65], Platform[64], Source[65]; };\n'
+	source += '\nstruct Record { char Magic[32]; Buffer Jit, Vm, Native, Compatible; char Core[65], Public[65], Platform[64], Source[65]; };\n'
 	source += 'extern "C" {\n#if defined(__GNUC__)\n__attribute__((used,visibility("default")))\n#endif\n'
-	source += 'extern const Record VeroScriptPackagingContract = { "' + MAGIC.decode() + '", BuildJitModuleAbiConstant(), BuildVmModuleAbiConstant(), BuildNativeExtensionAbiConstant(), VEROSCRIPT_CORE_IMPLEMENTATION_ID, VEROSCRIPT_JIT_PUBLIC_ABI, VS_PACKAGE_OS "-" VS_PACKAGE_ARCH, "' + contract + '" };\n}\n}\n'
+	source += 'extern const Record VeroScriptPackagingContract = { "' + MAGIC.decode() + '", BuildJitModuleAbiConstant(), BuildVmModuleAbiConstant(), BuildNativeExtensionAbiConstant(), BuildNativeExtensionCompatibilityAbiConstant(), VEROSCRIPT_CORE_IMPLEMENTATION_ID, VEROSCRIPT_JIT_PUBLIC_ABI, VS_PACKAGE_OS "-" VS_PACKAGE_ARCH, "' + contract + '" };\n}\n}\n'
 	Path(output).write_text(source, encoding='utf-8')
 	return contract
 
@@ -171,7 +173,7 @@ def read_contract(path, expected_target=None):
 				raise ValueError('Truncated ABI static archive member')
 			if header[:16].startswith(b'#1/'):
 				member=member[int(header[:16].decode().strip()[3:]):]
-			if MAGIC+b'\0' in member:
+			if any(marker + b'\0' in member for marker in (LEGACY_MAGIC, MAGIC)):
 				owners.append(member)
 			offset+=60+length+(length%2)
 		if len(owners)!=1:
@@ -200,12 +202,16 @@ def read_contract(path, expected_target=None):
 
 def _section_records(data):
 	records = []
-	for match in re.finditer(re.escape(MAGIC + b'\0'), data):
+	markers = re.compile(b'|'.join(re.escape(marker + b'\0') for marker in (LEGACY_MAGIC, MAGIC)))
+	for match in markers.finditer(data):
 		position = match.start() + 32
 		abis = {}
 		values = {}
 		try:
-			for name in ('jit', 'vm', 'native-extension'):
+			keys = ('jit', 'vm', 'native-extension')
+			if match.group() == MAGIC + b'\0':
+				keys += ('native-extension-compat',)
+			for name in keys:
 				text = data[position:position+BUFFER]
 				size = struct.unpack_from('<I', data, position+BUFFER)[0]
 				if not 0 < size < BUFFER or text[size] != 0:

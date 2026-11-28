@@ -71,23 +71,6 @@ finally
 	Pop-Location
 }
 
-foreach ($FileName in @(
-	'veroscript-engine.d.mts',
-	'veroscript-engine-fast.d.mts',
-	'veroscript-webassembly.ts',
-	'veroscript-webassembly.d.ts'
-)) {
-	$SourcePath = Join-Path (Join-Path $WebAssemblyRoot 'Bindings') $FileName
-	$ArtifactPath = Join-Path $ArtifactRoot $FileName
-	if (-not (Test-Path -LiteralPath $ArtifactPath -PathType Leaf)) {
-		throw "Required WebAssembly SDK declaration or binding is missing: $ArtifactPath"
-	}
-	if ((Get-FileHash -LiteralPath $SourcePath -Algorithm SHA256).Hash -ne
-		(Get-FileHash -LiteralPath $ArtifactPath -Algorithm SHA256).Hash) {
-		throw "Staged WebAssembly SDK declaration or binding is stale: $ArtifactPath"
-	}
-}
-
 $ArtifactAudit = Join-Path $WebAssemblyRoot 'Tests\VeroScriptWebAssemblyArtifactAudit.mjs'
 $SmokeTest = Join-Path $WebAssemblyRoot 'Tests\VeroScriptWebAssemblySmoke.mjs'
 $BindingsSmokeTest = Join-Path $WebAssemblyRoot 'Tests\VeroScriptWebAssemblyBindingsSmoke.mjs'

@@ -141,6 +141,16 @@ class ClassifiedLayoutTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'consuming native-version context'):
 			release.verify_collection(self.root, 'linux-x64')
 
+	def test_stable_lock_contention_reports_the_publication_owner(self):
+		self.publish()
+		lock = release.acquire_collection_lock(self.repo, self.root)
+		try:
+			with self.assertRaisesRegex(FileExistsError, 'Another publication owns the collection lock'):
+				release.acquire_collection_lock(self.repo, self.root)
+			self.assertTrue(all(path.is_file() for path in lock))
+		finally:
+			release.release_collection_lock(lock)
+
 	def test_reader_in_another_thread_cannot_read_during_publication(self):
 		self.publish()
 		lock = release.acquire_collection_lock(self.repo, self.root)

@@ -734,7 +734,7 @@ FLinearF64Kernel EmitLinearF64CfgKernel(
 				A.mov(x86::rax, x86::r13);
 				A.shl(x86::rax, 3);
 				A.lea(x86::r8, x86::qword_ptr(x86::r12, x86::rax));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				if (Op == EOpcode::CallBoundMethod)
@@ -1016,7 +1016,7 @@ FLinearF64Kernel EmitLinearF64CfgKernel(
 					A.mov(x86::rax, x86::r13);
 					A.shl(x86::rax, 3);
 					A.lea(x86::r8, x86::qword_ptr(x86::r12, x86::rax));
-					A.mov(x86::r9d, N);
+					A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 					A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 					A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 					CallHelperAndCheck(reinterpret_cast<std::uint64_t>(
@@ -1039,7 +1039,7 @@ FLinearF64Kernel EmitLinearF64CfgKernel(
 				A.mov(x86::rax, x86::r13);
 				A.shl(x86::rax, 3);
 				A.lea(x86::r8, x86::qword_ptr(x86::r12, x86::rax));
-				A.mov(x86::r9d, N);
+				A.mov(x86::r9d, LinearHelpers::PackCallSite(Ip, N));
 				A.lea(x86::rax, x86::qword_ptr(x86::rsp, 40));
 				A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
 				CallHelperAndCheck(reinterpret_cast<std::uint64_t>(

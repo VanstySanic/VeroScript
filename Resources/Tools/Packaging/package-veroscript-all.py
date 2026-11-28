@@ -28,11 +28,13 @@ from veroscript_docs import publish_docs, check_collection
 from veroscript_business_release import BUSINESSES, ALL_BUSINESSES, IDE_BUSINESSES, PREFIXES, load_versions, collection_root, publish_businesses, verify_collection
 from veroscript_ide import check_ide_sources, check_ide_prerequisites, stage_ide
 from veroscript_native_symbols import LinuxNativeSymbols, MacNativeSymbols
-from veroscript_jit import stage_backend, pack_backend as pack_jit_backend
+from veroscript_jit import stage_backend, pack_backend as pack_jit_backend, cmake_enabled
+from veroscript_cpp_host import CPP_HOST_OPTION, stage_cpp_runtime, verify_cpp_host_consumer
 from veroscript_vm import stage_runtime as stage_vm_runtime, stage_sdk as stage_vm_sdk, stage_backend as stage_vm_backend, pack_backend as pack_vm_backend
 from veroscript_products import ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, clean_functional_payload, FEATURE_MODULE_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES
 from veroscript_installer import package_unix_installer
-from veroscript_modules import assemble_modules
+from veroscript_modules import assemble_modules, module_version_options
+from veroscript_cmake_exports import set_interop_sdk_version
 from veroscript_module_consumers import verify_consumers
 from veroscript_icons import stage_runtime_icons, verify_runtime_bundle
 from veroscript_csharp_packages import stage_csharp_packages
@@ -64,6 +66,15 @@ def cache(path: Path) -> dict[str, str]:
 		if "=" in line and ":" in line and not line.startswith(("#", "//")):
 			key, value = line.split("=", 1)
 			result[key.split(":", 1)[0]] = value
+	# A toolchain may set the compiler as a normal CMake variable.
+	if not result.get("CMAKE_CXX_COMPILER"):
+		version = '.'.join(result.get(f'CMAKE_CACHE_{part}_VERSION', '') for part in ('MAJOR', 'MINOR', 'PATCH'))
+		compiler_file = path / 'CMakeFiles' / version / 'CMakeCXXCompiler.cmake'
+		if compiler_file.is_file():
+			match = re.search(r'^set\(CMAKE_CXX_COMPILER "([^"\r\n]+)"\)$',
+				compiler_file.read_text(encoding='utf-8'), re.MULTILINE)
+			if match:
+				result["CMAKE_CXX_COMPILER"] = match.group(1)
 	return result
 
 
@@ -138,6 +149,7 @@ class Release:
 		has_asmjit = int(self.build_environment["asmjit"] in {"ON", "1", "TRUE"})
 		package_version = self.versions['Cpp' if name == 'cpp' else 'CoreSDK']
 		values = {"VERSION": package_version, "CORE_VERSION": self.v, "BUILD_ID": self.build_id, "STATIC_PREFIX": "lib", "STATIC_SUFFIX": ".a",
+				  "NATIVE_VERSION": self.args.release_versions['nativeVersion'],
 				  "EXE_SUFFIX": "", "HAS_ASMJIT": str(has_asmjit), "JIT_TEST_HOOKS": "0",
 				  "APPLICATION_ENABLED": str(int(self.settings.get("VEROSCRIPT_BUILD_APPLICATION", "OFF") == "ON")),
 				  "ASMJIT_X64": str(int(has_asmjit and self.arch == "x64")),
@@ -152,8 +164,10 @@ class Release:
 		directory = destination / "lib/cmake" / product
 		directory.mkdir(parents=True, exist_ok=True)
 		(directory / f"{product}Config.cmake").write_text(text, encoding='utf-8')
+		native_option = [f'-DPACKAGE_NATIVE_VERSION={values["NATIVE_VERSION"]}'] if name == 'core' else []
 		run("cmake", f"-DOUTPUT_FILE:FILEPATH={directory / (product + 'ConfigVersion.cmake')}",
 			f"-DPACKAGE_SEMANTIC_VERSION:STRING={package_version}", "-DPACKAGE_POINTER_SIZE:STRING=8",
+			*native_option,
 			"-P", module_root(self.repo) / "Resources/Tools/CMake/write-cmake-package-version.cmake")
 
 	def consumer(self, sdk, sample, name, prefixes=None):
@@ -231,6 +245,7 @@ class Release:
 		package_version = self.versions[name]
 		tool = module_root(self.repo) / "VeroScriptInstaller/Tool/VeroScriptInstaller.Tool.csproj"
 		installer_project_root = tool.parents[1]
+		build_env = os.environ | {"UseArtifactsOutput": "true", "ArtifactsPath": str(self.work / "dotnet")}
 		bundle = self.work / (profile + "-bundle")
 		command = ["dotnet", "run", "--project", tool, "-c", "Release", "--", "build-bundle",
 				   "--output", bundle, "--version", package_version, "--profile", profile,
@@ -239,12 +254,14 @@ class Release:
 			if component in ('docs', 'examples'):
 				continue
 			command += ["--source-" + component, source]
-		run(*command, cwd=installer_project_root)
+		run(*command, cwd=installer_project_root, env=build_env)
 		if profile == 'runtime':
 			verify_runtime_bundle(self.repo, bundle, self.target)
-		run("dotnet", "run", "--project", tool, "-c", "Release", "--", "verify", "--bundle", bundle, cwd=installer_project_root)
+		run("dotnet", "run", "--project", tool, "-c", "Release", "--", "verify", "--bundle", bundle,
+			cwd=installer_project_root, env=build_env)
 		embedded = self.work / (profile + "-bundle.zip")
-		run("dotnet", "run", "--project", tool, "-c", "Release", "--", "pack-bundle", "--bundle", bundle, "--output", embedded, cwd=installer_project_root)
+		run("dotnet", "run", "--project", tool, "-c", "Release", "--", "pack-bundle", "--bundle", bundle, "--output", embedded,
+			cwd=installer_project_root, env=build_env)
 		expected_payload = digest(embedded)
 		# The verified ZIP is now the sole publish input. Release its expanded
 		# copy before self-contained validation expands the same payload again.
@@ -255,7 +272,8 @@ class Release:
 			"-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=true",
 			"-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
 			"-p:PublishTrimmed=false", "-p:DebugType=None", "-p:DebugSymbols=false",
-			f"-p:Version={package_version}", f"-p:InstallerBundleArchive={embedded}", "-o", published, cwd=installer_project_root)
+			f"-p:Version={package_version}", f"-p:InstallerBundleArchive={embedded}", "-o", published,
+			cwd=installer_project_root, env=build_env)
 		installer = published / "VeroScriptInstaller"
 		installer.chmod(installer.stat().st_mode | 0o111)
 		extracted = self.work / (profile + "-single-file-cache")
@@ -277,8 +295,7 @@ class Release:
 		package_unix_installer(self.repo, installer, self.root / 'installer', name, package_version, self.target, expected_payload)
 		shutil.rmtree(published)
 
-	def assemble(self):
-		check_collection(self.repo)
+	def stage_core(self):
 		for tool in TOOLS:
 			if native_identity(binary_prefix(self.bin / tool)) != (self.platform, self.arch):
 				raise ValueError(f"Native architecture mismatch: {tool}")
@@ -349,12 +366,16 @@ class Release:
 		run('cmake', f'-DOUTPUT_FILE:FILEPATH={interop / "lib/cmake/VeroScriptInterop/VeroScriptInteropConfigVersion.cmake"}',
 			f'-DPACKAGE_SEMANTIC_VERSION:STRING={self.versions["Interop"]}', '-DPACKAGE_POINTER_SIZE:STRING=8',
 			'-P', module_root(self.repo) / 'Resources/Tools/CMake/write-cmake-package-version.cmake')
-		interop_config = interop / 'lib/cmake/VeroScriptInterop/VeroScriptInteropConfig.cmake'
-		interop_config.write_text(re.sub(r'set\(VeroScriptInterop_VERSION "[^"]+"\)',
-										f'set(VeroScriptInterop_VERSION "{self.versions["Interop"]}")', interop_config.read_text(encoding='utf-8')), encoding='utf-8')
+		set_interop_sdk_version(interop, self.versions['Interop'])
 		self.prepare_native_tree(interop, self.work / 'interop-symbols')
 		self.consumer(interop, "examples/interop-minimal", "interop")
 		self.archive("interop", "VeroScriptInteropSDK", interop)
+		return runtime, sdk, interop
+
+	def assemble(self):
+		check_collection(self.repo)
+		runtime, sdk, interop = self.stage_core()
+		scripts = module_root(self.repo) / "VeroScript/Resources/Scripts"
 		web = self.work / f"VeroScriptWebAssemblySDK-{self.versions['WebAssembly']}-wasm32"
 		for file in WEBASSEMBLY_FILES:
 			copy_file(self.args.webassembly_build_directory / "bin" / file, web / file)
@@ -390,6 +411,8 @@ class Release:
 			self.archive("languages", "VeroScript" + display, portable)
 			if language == "cpp":
 				self.consumer(portable, "Examples/session-cache-minimal", "cpp", [sdk, portable / "Runtime"])
+				verify_cpp_host_consumer(self.repo, self.build, portable / 'Runtime',
+										 self.work / 'cpp-shared-host-consumer', self.target, self.args.jobs)
 				# The installer preserves its established AOT directory spelling.
 				# Exercise that layout on case-sensitive filesystems as well.
 				(portable / "Aot").rename(portable / "AOT")
@@ -473,7 +496,7 @@ class Release:
 		prefix = {"cpp": "Cpp", "csharp": "CSharp", "python": "Python"}[language]
 		native = []
 		if language == "cpp":
-			self.tree("Extensions/Language/Cpp/VeroScriptCpp/Public", modules["Runtime"] / "include/Cpp")
+			stage_cpp_runtime(self.repo, self.build, modules['Runtime'], modules['Symbols'], self.target)
 			copy_file(self.lib / "libVeroScriptCpp.a", modules["Runtime"] / "lib/libVeroScriptCpp.a")
 			native.append(self.lib / "libVeroScriptCpp.a")
 			self.install("VeroScriptCppTools", modules["Tools"])
@@ -611,13 +634,18 @@ def main():
 			'-DVEROSCRIPT_BUILD_STB=ON', '-DVEROSCRIPT_BUILD_FONT_BACKEND=ON', '-DVEROSCRIPT_RMLUI_NATIVE_EXTENSION=ON',
 			'-DVEROSCRIPT_STB_NATIVE_EXTENSION=ON', '-DVEROSCRIPT_FONT_BACKEND_NATIVE_EXTENSION=ON',
 			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON',
+			f'-DVS_VEROSCRIPT_CORESDK_VERSION={args.release_versions["businesses"]["CoreSDK"]}',
+			f'-DVS_VEROSCRIPT_CPP_VERSION={args.release_versions["businesses"]["Cpp"]}',
 			f'-DVS_VEROSCRIPT_CSHARP_VERSION={args.release_versions["businesses"]["CSharp"]}',
 			f'-DVS_VEROSCRIPT_ASMJIT_VERSION={args.release_versions["businesses"]["Jit"]}',
 			f'-DVS_VEROSCRIPT_VM_VERSION={args.release_versions["businesses"]["Vm"]}',
+			*[f'-D{key}:STRING={value}' for key, value in module_version_options(args.release_versions['businesses']).items()],
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON',
 			'-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON', '-DVEROSCRIPT_BUILD_PACKAGE_MANAGER=ON',
 			'-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON')
-		targets = BUILD_TARGETS
+		targets = list(BUILD_TARGETS)
+		if cmake_enabled(cache(build), CPP_HOST_OPTION):
+			targets.append('VeroScriptCppHost')
 		run("cmake", "--build", build, "--config", "Release", "--parallel", args.jobs, "--target", *targets)
 		run("emcmake", "cmake", "-S", repo, "-B", args.webassembly_build_directory, "-G", "Ninja",
 			"-DCMAKE_BUILD_TYPE=Release", "-DBUILD_TESTING=OFF", "-DVS_ENABLE_IPO=ON",

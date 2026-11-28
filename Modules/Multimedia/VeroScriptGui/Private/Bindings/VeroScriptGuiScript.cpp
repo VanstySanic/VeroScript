@@ -1202,6 +1202,10 @@ namespace VeroScript::Gui
 				};
 				return true;
 			}
+			bool RequiresFrameSynchronization() const noexcept override
+			{
+				return bRequiresFrameSynchronization;
+			}
 			//~ End IMarkupScriptContext Interface
 
 			static std::string Key(const FMarkupExpression &Expression)
@@ -1212,6 +1216,7 @@ namespace VeroScript::Gui
 
 			std::shared_ptr<FState> State;
 			std::map<std::string, std::string> Methods;
+			bool bRequiresFrameSynchronization = true;
 		};
 
 		std::string Quote(const std::string &Value)
@@ -1311,7 +1316,10 @@ namespace VeroScript::Gui
 		    const std::vector<std::pair<std::string, FMarkupLocation>> &Methods)
 		{
 			FGenerated Result;
-			Result.Append("import " + Quote(FrameworkPath) + ";\n", Script.Location);
+			if (!FrameworkPath.empty())
+			{
+				Result.Append("import " + Quote(FrameworkPath) + ";\n", Script.Location);
+			}
 			for (const auto &Import : Script.Imports)
 			{
 				Result.Append("import " + Quote(Import.Identity) + ";\n", Script.Location);
@@ -1505,7 +1513,7 @@ namespace VeroScript::Gui
 		{
 			return false;
 		}
-		if (!ConfigureGuiLibrarySources(Next, Error))
+		if (!ConfigureGuiLibrarySources(Next, Configuration.ImportPolicy == EGuiScriptImportPolicy::Full, Error))
 		{
 			return false;
 		}
@@ -1594,7 +1602,7 @@ namespace VeroScript::Gui
 			}
 			auto Processing = LocalOptions.Engine.CompileProcessing;
 			Processing.AnnotationDefinitions = Definitions;
-			if (!ConfigureGuiCompilation(Processing, Error))
+			if (!ConfigureGuiCompilation(Processing, LocalOptions.Compilation, Error))
 			{
 				return {};
 			}
@@ -1648,7 +1656,10 @@ namespace VeroScript::Gui
 				return {};
 			}
 			auto Config = LocalOptions.Engine;
-			const auto FrameworkPath = GetGuiScriptLibraryPath();
+			// The native markup builder enters the script factory only for a
+			// component or page that needs script work.
+			const auto FrameworkPath = LocalOptions.Compilation.ImportPolicy == EGuiScriptImportPolicy::None
+			    ? std::string{} : GetGuiScriptLibraryPath();
 			for (const auto &Import : Script.Imports)
 			{
 				Config.SourceOverlays.push_back({Import.Identity, Import.Text});
@@ -1683,7 +1694,7 @@ namespace VeroScript::Gui
 					return {};
 				}
 			}
-			if (!ConfigureGuiScriptEngine(Config, Error))
+			if (!ConfigureGuiScriptEngine(Config, LocalOptions.Compilation, Error))
 			{
 				return {};
 			}
@@ -1726,6 +1737,11 @@ namespace VeroScript::Gui
 			}
 			auto Result = std::make_shared<FScriptContext>();
 			Result->State = State;
+			Result->bRequiresFrameSynchronization = Script.bComponent || Script.bInline ||
+			    std::any_of(Expressions.begin(), Expressions.end(), [](const auto& Expression)
+			{
+				return Expression.Event == Platform::EEventType::None;
+			});
 			std::vector<std::pair<std::string, FMarkupLocation>> Methods;
 			std::vector<std::pair<std::string, FMarkupLocation>> Entries;
 			for (std::size_t Index = 0; Index < Expressions.size(); ++Index)

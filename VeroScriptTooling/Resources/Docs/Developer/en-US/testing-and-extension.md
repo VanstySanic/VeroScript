@@ -118,8 +118,9 @@ a basename, and no instruction-budget cost for compiler pause markers.
 DAP adapter tests must assert the initialize, launch/attach, breakpoint,
 configuration-done, stopped, output, exited, terminated, and disconnect
 lifecycle. Request methods that are only legal from a stopped callback must be
-tested from that callback, while a disconnect during an active run must resume
-and clean up after `ConfigurationDone` returns. Live binding pointers and
+tested from that callback. During a local run, a disconnect resumes execution
+if stopped. When the run completes, `ConfigurationDone` clears the session
+before returning. Live binding pointers and
 serialized catalog data require separate in-process and out-of-process tests.
 They must also cover pending pre-launch breakpoints, stable DAP IDs, relocated
 verified lines, localized unverified messages, and post-load `breakpoint`

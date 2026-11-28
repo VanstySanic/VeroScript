@@ -68,7 +68,6 @@ namespace VeroScript
 			return true;
 		}
 
-		template <bool bAllowInsert = true>
 		bool TryWritePlainIntIndex(FValue& Container, const FValue& Key, std::int32_t Value)
 		{
 			constexpr std::uint16_t NoField = static_cast<std::uint16_t>(-1);
@@ -92,16 +91,7 @@ namespace VeroScript
 			{
 				// The canonical path can invoke a destructor when replacing an
 				// existing owning value. Only publish direct integer stores here.
-				auto Entry = Entries.end();
-				if constexpr (bAllowInsert)
-				{
-					Entry = Entries.try_emplace(TypedKey, Value).first;
-				}
-				else
-				{
-					Entry = Entries.find(TypedKey);
-					if (Entry == Entries.end()) return false;
-				}
+				const auto Entry = Entries.try_emplace(TypedKey, Value).first;
 				auto* Destination = std::get_if<std::int32_t>(&Entry->second);
 				if (!Destination) return false;
 				*Destination = Value;
@@ -153,15 +143,48 @@ namespace VeroScript
 			const auto* Value = std::get_if<std::int32_t>(&Locals[ValueSlot]);
 			auto* Temp = std::get_if<std::int32_t>(&Locals[TempSlot]);
 			const auto* Array = std::get_if<FDynamicArrayHandle>(&Locals[ContainerSlot]);
-			// An insertion can allocate. Keep its original temporary and store
-			// ordering on the canonical path.
-			if (!Value || !Temp || (Array && (!*Array || !(*Array)->Elements.empty())) ||
-				!TryWritePlainIntIndex<false>(Locals[ContainerSlot], Locals[KeySlot], *Value))
+			if (!Value || !Temp || (Array && (!*Array || !(*Array)->Elements.empty())))
 			{
 				return false;
 			}
-			*Temp = *Value;
+			// The bytecode writes the temporary before SetIndex, including when
+			// inserting a new entry allocates. Restore it if the fast store declines.
+			const std::int32_t Assigned = *Value;
+			const std::int32_t Previous = *Temp;
+			*Temp = Assigned;
+			if (!TryWritePlainIntIndex(Locals[ContainerSlot], Locals[KeySlot], Assigned))
+			{
+				*Temp = Previous;
+				return false;
+			}
 			Next += TailSize;
+			return true;
+		}
+
+		FValue* FindLocalReferenceTarget(const FVmExecutionView& State, const FLocalRef& Reference) noexcept
+		{
+			auto& Frames = State.GetFrames();
+			if (Reference.FrameIndex >= Frames.size()) return nullptr;
+			auto& Locals = Frames[Reference.FrameIndex].Locals;
+			return Reference.Slot < Locals.size() ? &Locals[Reference.Slot] : nullptr;
+		}
+
+		// Direct scalar locals have no field/container mutation origin.
+#if defined(_MSC_VER)
+		__declspec(noinline)
+#elif defined(__GNUC__)
+		__attribute__((noinline))
+#endif
+		bool TryStoreScalarLocalReference(const FVmExecutionView& State, const FLocalRef& Reference,
+		    FValue& Incoming)
+		{
+			auto* Target = FindLocalReferenceTarget(State, Reference);
+			if (!Target || Target->index() != Incoming.index() ||
+			    (!Runtime::IsNumericValue(*Target) && !std::holds_alternative<bool>(*Target)))
+			{
+				return false;
+			}
+			*Target = std::move(Incoming);
 			return true;
 		}
 
@@ -176,23 +199,11 @@ namespace VeroScript
 		    std::size_t MaxStackDepth)
 		{
 			const auto& Function = *Frame.Function;
-			const auto Next = Frame.InstructionPointer;
 			const auto StackSize = Frame.StackBase;
 			if (State.GetExecutionCleanup() || StackSize > MaxStackDepth) return false;
-			const auto& Module = *State.GetActiveModule();
-			const auto Steps = Expressions.GetInt32TailSteps(Module, Function, Next);
-			auto& Governance = State.GetExecutionGovernance();
-			auto Budget = Governance;
-			// Charge only after the side-effect-free probe succeeds. On a quota
-			// boundary or failed probe the ordinary VM visits each remaining step.
-			if (!Steps || !Budget.Charge(Steps, State.GetExecutionLimits().MaxInstructions) ||
-				!Expressions.TryExecute(First, Module, Function, Frame.InstructionPointer,
-					Frame.Locals, MaxStackDepth - StackSize))
-			{
-				return false;
-			}
-			Governance.ExecutedInstructions = Budget.ExecutedInstructions;
-			return true;
+			return Expressions.TryExecute(First, *State.GetActiveModule(), Function, Frame.InstructionPointer,
+			    Frame.Locals, MaxStackDepth - StackSize, &State.GetExecutionGovernance(),
+			    State.GetExecutionLimits().MaxInstructions);
 		}
 	}
 

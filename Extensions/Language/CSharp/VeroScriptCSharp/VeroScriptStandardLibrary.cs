@@ -12,7 +12,7 @@ public sealed unsafe partial class VeroScriptSession
 {
 	public void SetStandardLibraryLimits(VeroScriptStandardLibraryLimits limits)
 	{
-		using var lifetime = new NativeLifetime(this);
+		using var lifetime = new NativeLifetime(this, mayInvokeCallbacks: true);
 		CheckOwner();
 		NativeStandardLibraryLimits native = new()
 		{

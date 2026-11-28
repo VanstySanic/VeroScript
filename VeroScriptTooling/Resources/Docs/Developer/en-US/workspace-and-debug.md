@@ -357,6 +357,33 @@ All bridge callbacks and stopped-VM inspection, evaluation, mutation and resume 
 
 See [Debugging an existing Session](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/session-debugging.md#debug-disconnect-lifetime).
 
+An endpoint can opt in to a restricted `FDapStdioRunOptions::Host.Mode`.
+`LiveOnly` permits explicit `attachMode: "domain"`. `PreparedLaunch` accepts
+`launchMode: "prepared"`, and `PreparedProgramAttach` accepts `attachMode: "program"`.
+For either prepared request, the client checks the corresponding initialize
+capability (`veroscriptSupportsPreparedLaunch` or
+`veroscriptSupportsPreparedProgramAttach`) and supplies the host's `ownerId`
+and `programId`. The host pins the IDs in its options and in the domain's
+`Info()` snapshot. They identify the selected program within the authorized
+endpoint. Prepared launch activates the host's prepared entry. Program attach
+enables debugging on the already selected program.
+
+The bridge owns the program, entry and arguments. The restricted endpoint
+rejects client source, paths and execution configuration. Disconnect defaults
+to releasing the debugger and keeps the host endpoint and program alive.
+
+Hosts that drive Session coroutines can send `EDapEventKind::Coroutine` through the
+live-domain event handler. Keep the opaque string `id` stable for each coroutine.
+The stdio and TCP adapters forward it as `veroscriptCoroutine` with `threadId` and
+`state` (`started`, `resumed`, `yielded`, `waiting`, `cancelled`, `completed`, or
+`failed`). If the host supplies a source path and coordinates, the adapter applies
+the client's line and column origin to the one-based UTF-16 coordinates.
+
+Use the Session's execution hook to observe activation and resume, and use the
+result of the host's coroutine operation to determine whether it parked or ended.
+`EndExecution()` closes a single execution slice. A parked coroutine has no DAP
+stopped frames, and a terminal coroutine event leaves the live domain attached.
+
 ## Implementation ownership
 
 See [C++ embedding and session — Implementation ownership](../../../../../Extensions/Language/Cpp/Resources/Docs/Developer/en-US/session.md#session-debug-implementation).

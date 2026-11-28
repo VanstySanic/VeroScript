@@ -2,13 +2,15 @@
 
 [Backends VM remplaçables](vm-backends.md)
 
-L’identifiant du bytecode est fixe : `VSBC`. La version du format suit celle du produit, actuellement `0.1.1`. Régénérez les artefacts des anciennes versions de développement.
+L’identifiant du bytecode est fixe : `VSBC`. La version du format suit celle du produit, actuellement `0.2.1`. Régénérez les artefacts des anciennes versions de développement.
 
 Le cœur possède l’implémentation du langage : lexer, parser, AST, préprocesseur, compilateur, bytecode, VM, génération de code, JIT, modules, paquets, débogage, liaisons hôte, réflexion, sérialisation, concurrence, mutation et localisation.
 
 ## Pipeline
 
 La compilation commence par la résolution des sources, overlays, imports et paquets. L’analyse lexicale et le prétraitement conservent les positions source ; viennent ensuite l’AST public, les vérifications sémantiques/de type/de génériques/de visibilité, le bytecode avec informations de débogage, puis le module ou paquet exécuté par la VM ou le JIT. Chaque étape produit des diagnostics structurés avec code, message, position et token/déclaration associés. Une ligne d’erreur écrite dans un flux ne remplace pas l’objet résultat.
+
+`VeroScriptCompile::InspectFile` et `InspectSource` partagent le chargement et la préparation de la compilation. Le mode par défaut `Declarations` s’arrête après la liaison des déclarations, les processeurs de compilation et l’évaluation nécessaire des constantes. `GetDeclarations()` donne accès aux déclarations préparées. `FullCompile` poursuit la vérification des corps de fonction et la génération du bytecode à partir de la même préparation. Les deux modes renvoient les diagnostics, les chemins de modules chargés et les correspondances de lignes après prétraitement. `bTrackInputSnapshot` enregistre les fichiers physiques lus et les candidats aux imports. Avant de réutiliser un résultat, comparez le plan de construction et les options de compilation, puis vérifiez `InputSnapshot->AreInputsCurrent()`.
 
 ## Modules, imports et macros
 
@@ -50,11 +52,11 @@ Core possède les programmes, valeurs, cadres logiques, opérations du langage, 
 
 Voir [Préprocesseur — Macros publiques](../../User/fr-FR/language-basics/preprocessor.md#exported-macro-contract).
 
-VSBC 0.1.1 ajoute aussi une table validée de macros publiques. Les caches et bibliothèques `.vslib` la conservent ; `.vsapp` écrit une table vide. Régénérez également les anciens paquets binaires. Le prétraitement suspend chaque import émis jusqu’à disponibilité de l’interface ; la préparation utilise une pile bornée sur le tas.
+VSBC 0.2.1 ajoute aussi une table validée de macros publiques. Les caches et bibliothèques `.vslib` la conservent ; `.vsapp` écrit une table vide. Régénérez également les anciens paquets binaires. Le prétraitement suspend chaque import émis jusqu’à disponibilité de l’interface ; la préparation utilise une pile bornée sur le tas.
 
 ## Traitement des annotations à la compilation
 
-Le registre natif figé est transmis par `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling ou `FCodegenOptions`. `@Name` équivaut à `@Name()` ; les drapeaux ordonnés, les arguments scalaires nommés et les groupes imbriqués sont conservés. Les annotations inconnues restent des métadonnées. Une seule étape lie les définitions utilisateur avant de produire les corps et méthodes auxiliaires ; les vérifications ordinaires, la répartition virtuelle et la substitution générique suivent. Les définitions dans un autre fichier exigent le chargement des modules de déclaration et d’implémentation. Les paquets conservent les membres générés et les modèles ouverts sans nécessiter le processeur producteur. Tooling expose des `GeneratedDocuments` en lecture seule ; les outils intégrés affichent ces documents virtuels. Les outils autonomes ne chargent pas automatiquement les processeurs natifs, enregistrés par l’hôte. C# et Python attachent un handle de service natif via Interop. VSBC 0.1.1 conserve les annotations structurées et les opérations de génération ; régénérez les anciens caches et paquets binaires. L’exemple natif se trouve dans `VeroScript/Resources/Examples/AnnotationProcessing`.
+Le registre natif figé est transmis par `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling ou `FCodegenOptions`. `@Name` équivaut à `@Name()` ; les drapeaux ordonnés, les arguments scalaires nommés et les groupes imbriqués sont conservés. Les annotations inconnues restent des métadonnées. Une seule étape lie les définitions utilisateur avant de produire les corps et méthodes auxiliaires ; les vérifications ordinaires, la répartition virtuelle et la substitution générique suivent. Les définitions dans un autre fichier exigent le chargement des modules de déclaration et d’implémentation. Les paquets conservent les membres générés et les modèles ouverts sans nécessiter le processeur producteur. Tooling expose des `GeneratedDocuments` en lecture seule ; les outils intégrés affichent ces documents virtuels. Les outils autonomes ne chargent pas automatiquement les processeurs natifs, enregistrés par l’hôte. C# et Python attachent un handle de service natif via Interop. VSBC 0.2.1 conserve les annotations structurées et les opérations de génération ; régénérez les anciens caches et paquets binaires. L’exemple natif se trouve dans `VeroScript/Resources/Examples/AnnotationProcessing`.
 
 Le test CLI couvre deux bibliothèques, leurs spécialisations et une application sans informations de débogage.
 
@@ -68,7 +70,7 @@ Voir [Liaisons hôtes et catalogues de liaisons — Surcharges hôte](../../../.
 
 `ModuleMeta::EnumerateTemplateDeclarations` renvoie des instantanés autonomes sans exécuter les corps. `TemplateInstance` sur les fonctions et types distingue les arguments propres et englobants. Les types utilisent leur nom canonique ; les valeurs utilisent un codage exact `@value:` à décoder avec `DecodeTemplateArgument` après retrait du préfixe, sans passage par double. L’instantané vit avec son propriétaire ; les vues de traitement ne sont valides que pendant le rappel.
 
-`TemplateParameters` natif et `declaration_info.template_parameters` du script partagent les catégories, défauts et indicateurs englobants. Les bibliothèques conservent les méthodes ouvertes des types exportés ordinaires et leurs dépendances privées. Charger une application fermée ne lance pas de processeur. Les identités internes de disposition/construction changent, mais le produit et VSBC restent en 0.1.1. Recompilez les consommateurs d’AST avec le même Core. Les exporteurs source indépendants diagnostiquent les modèles non pris en charge avant la sortie.
+`TemplateParameters` natif et `declaration_info.template_parameters` du script partagent les catégories, défauts et indicateurs englobants. Les bibliothèques conservent les méthodes ouvertes des types exportés ordinaires et leurs dépendances privées. Charger une application fermée ne lance pas de processeur. Les changements de contrat modifient les identités internes de disposition et de build. Recompilez les consommateurs d’AST avec les en-têtes et les bibliothèques du même build de Core. Les exporteurs source indépendants diagnostiquent les modèles non pris en charge avant la sortie.
 
 `FTemplateCallTypeQuery` dans `VeroScriptTemplateQuery.h` interroge les signatures du programme préparé immuable avec la déduction, les défauts et la sélection des surcharges du Core. Aucun corps, processeur ou appel natif ne s’exécute. L’appelant filtre visibilité et accès. Le nom retourné sert à la recherche, pas à l’affichage ni à une identité sérialisée. Programme et liaisons doivent survivre à la requête ; chaque instance appartient à un seul thread d’analyse et propage l’annulation.
 

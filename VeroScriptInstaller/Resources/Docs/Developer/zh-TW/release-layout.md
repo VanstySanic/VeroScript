@@ -29,6 +29,18 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 分別記錄 `supportedTargets` 的實際負載目標與 `consumerTargets` 的可引用發行目標；例如 wasm32 SDK 可供原生宿主索引引用。組合原生與公共分發時維持真實且匹配的生態版本。
 
+增量發行可以在目標索引中保留較早版本，也可以將它保留為其他產品的相依項目。桌面 Json 和 Network 系列 SDK 的發行資訊清單以 `bindingCoreVersion` 記錄選用 Bindings 所需的 Core 版本。舊清單若沒有此欄位，驗證器會從已安裝的 CMake 匯出讀取精確的 Core 版本需求。發布和清理時保留同一目標所需的 CoreSDK。若相依項目也宣告建置身分，會一併驗證。
+
+<a id="sdk-module-versions"></a>
+
+## SDK 模組的產品版本
+
+完整的桌面原始碼建置會將 SDK 模組的設定版本傳給 CMake。行動平台的原始碼建置會傳入所選 SDK 模組及其隨附相依模組的版本。
+
+`package-veroscript-modules.py --version` 適用於透過 `--business` 選取的業務。省略 `--business` 時，該參數適用於指令碼預設選取的業務。自動加入的相依模組使用 `ReleaseVersions.json` 或 `--versions-file` 所提供的完整登記表中的各自版本。
+
+使用 `--skip-build` 或封裝已交叉建置的 SDK 時，請重用按照所選版本建置的產物。若要設定不同的模組版本，使用 `VS_VEROSCRIPT_<MODULE>_VERSION`，其中模組名稱為大寫的登記業務 ID，例如 `VS_VEROSCRIPT_RMLUI_VERSION`。請參閱 [Gui 版本要求](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/Developer/zh-TW/index.md#gui-release-version)。
+
 ## 規劃與實作入口
 
 從儲存庫根目錄執行。`configuration` 讀取登錄版本、路由、產品覆蓋及格式版本；規劃與產生器共用路由函式，不建置、暫存或發佈產物。重複 `--target` 與 `--business` 可縮小範圍。`indexSelections` 可同時參照原生與共用清單；選用項目和 wheel 標籤仍須由真實產生器輸出確認。
@@ -39,6 +51,14 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 python Resources/Tools/Packaging/veroscript_business_release.py configuration
 python Resources/Tools/Packaging/veroscript_release_plan.py --target win-x64 --business Python --business Resources
 ```
+
+<a id="rebuild-local-resources"></a>
+
+## 重建尚未散發的本機 Resources
+
+執行 `veroscript_business_release.py publish` 並指定 `--business Resources --rebuild-local-resources`。以 `--candidate` 選擇完整且已驗證的 Resources 專用候選目錄。候選套件宣告主要目標。其他參照待取代版本的桌面索引，各以 `--shared-consumer` 指定。
+
+發行交易會取代本機成品，並將新資訊清單的雜湊寫入 `any` 和對應的桌面索引。已散發內容有變更時，請使用新的 Resources 版本。
 
 <a id="release-qualification"></a>
 

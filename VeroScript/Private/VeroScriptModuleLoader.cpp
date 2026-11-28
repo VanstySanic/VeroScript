@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptModuleLoader.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 #include "VeroScriptAnalysisControl.h"
 #include "Processing/VeroScriptProcessingSession.h"
 #include "Processing/VeroScriptScriptExtensionsInternal.h"
@@ -99,9 +100,13 @@ namespace VeroScript
 		{
 			const auto NativePath = PathUtil::FromUtf8(Candidate);
 			std::error_code Error;
-			if (!std::filesystem::is_regular_file(NativePath, Error)) return false;
-			std::ifstream TestStream(NativePath, std::ios::binary);
-			if (!TestStream)
+			const bool Found = std::filesystem::is_regular_file(NativePath, Error) &&
+			    bool(std::ifstream(NativePath, std::ios::binary));
+			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Resolve(Candidate, Found);
+			}
+			if (!Found)
 			{
 				return false;
 			}
@@ -223,7 +228,7 @@ namespace VeroScript
 	};
 
 	VeroScriptModuleLoader::VeroScriptModuleLoader(const std::string_view InMainFilePath,
-	    std::shared_ptr<const FModuleEnvironment> Environment)
+	    std::shared_ptr<const FModuleEnvironment> Environment, const bool bUseEnvironmentImplicitImports)
 	    : MainFilePath(Detail::NormalizePath(std::string(InMainFilePath))), ModuleEnvironment(std::move(Environment)), MainDirectory(GetDirectory(MainFilePath))
 	{
 		ResetLoadState();
@@ -231,6 +236,7 @@ namespace VeroScript
 		if (ModuleEnvironment)
 		{
 			FCompileOptions O;
+			O.bUseEnvironmentImplicitImports = bUseEnvironmentImplicitImports;
 			std::string Message;
 			if (!ModuleEnvironment->Apply(O, Message))
 			{
@@ -376,7 +382,14 @@ namespace VeroScript
 		{
 			const std::string NormalizedCandidate = Detail::NormalizePath(Candidate);
 			std::string Denial;
-			if (ModuleEnvironment && !ModuleEnvironment->AuthorizeSource(NormalizedCandidate, FromOrigin, Denial, FromIsDirectory)) return false;
+			if (ModuleEnvironment && !ModuleEnvironment->AuthorizeSource(NormalizedCandidate, FromOrigin, Denial, FromIsDirectory))
+			{
+				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+				{
+					Inputs->Incomplete("module search includes an authorization-dependent candidate");
+				}
+				return false;
+			}
 			if (ModuleEnvironment)
 			{
 				if (const auto* M = ModuleEnvironment->FindSource(NormalizedCandidate);
@@ -444,6 +457,10 @@ namespace VeroScript
 					{
 						throw FEnvironmentLoadError("ambiguous mapped/local import: " + ImportPath +
 						    "; use an explicit relative import");
+					}
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Resolve(Local, false);
 					}
 				}
 				if (TryCandidate(M->Path)) return true;
@@ -553,6 +570,10 @@ namespace VeroScript
 				std::ostringstream Buffer;
 				Buffer << Input.rdbuf();
 				EntrySource = Buffer.str();
+				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+				{
+					Inputs->Read(StableMainPath, EntrySource);
+				}
 			}
 		}
 		if (!PrepareScriptExtensions(EntrySource, StableMainPath) || (!MainIsPackage && PrepareModuleSource(StableMainPath, EntrySource) == nullptr)) return nullptr;
@@ -728,15 +749,22 @@ namespace VeroScript
 	std::uint64_t VeroScriptModuleLoader::GetModuleResolutionFingerprint() const
 	{
 		std::uint64_t Fingerprint = 14695981039346656037ull;
-		auto HashPathList = [&Fingerprint](const std::vector<std::string>& Paths)
+		const auto HashField = [&Fingerprint](const std::string_view Value)
 		{
-			std::vector<std::string> SortedPaths = Paths;
-			std::sort(SortedPaths.begin(), SortedPaths.end());
-			for (const std::string& Path : SortedPaths)
+			Fingerprint = Runtime::Fnv1a64(Fingerprint, Value);
+			Fingerprint = Runtime::Fnv1a64(Fingerprint, "\0", 1);
+		};
+		const auto HashPathList = [&HashField](const std::vector<std::string>& Paths)
+		{
+			// Resolution tests paths in list order. Include the count to keep the
+			// independently prioritized lists distinct.
+			HashField(std::to_string(Paths.size()));
+			for (const std::string& Path : Paths)
 			{
-				Fingerprint = Runtime::Fnv1a64(Fingerprint, Path);
+				HashField(Path);
 			}
 		};
+		HashField("module-resolution:ordered-v1");
 		HashPathList(CliImportPaths);
 		HashPathList(ImplicitImportPaths);
 		HashPathList(EnvImportPaths);
@@ -841,10 +869,9 @@ namespace VeroScript
 			Options.ImportPaths.push_back(P);
 		}
 
-		for (const auto& P : StdlibSearchRoots)
-		{
-			Options.StdlibSearchPaths.push_back(P);
-		}
+		// The loader prepends each configured root. Pass them from lowest to
+		// highest priority so the extension keeps the application's order.
+		Options.StdlibSearchPaths.assign(StdlibSearchRoots.rbegin(), StdlibSearchRoots.rend());
 
 		for (const auto& D : PreprocessorDefines)
 		{
@@ -1070,6 +1097,10 @@ namespace VeroScript
 		auto Module = std::make_shared<FPreparedModule>();
 		Module->ResolvedPath = StableResolvedPath;
 		Module->Source = std::move(Source);
+		if (auto* Inputs = CompileInputs::FTrackingScope::Current(); Inputs && FindOverlaySource(StableResolvedPath))
+		{
+			Inputs->Supplied(StableResolvedPath, Module->Source);
+		}
 		if (IsStdlibModulePath(StableResolvedPath))
 		{
 			ProcessingSession->ReadOnlyModules.insert(StableResolvedPath);
@@ -1288,6 +1319,10 @@ namespace VeroScript
 		bool Read = false;
 		if (Resolved && Resolved->Binary)
 		{
+			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+			{
+				Inputs->Incomplete("embedded library input");
+			}
 			Artifact.Bytes = *Resolved->Binary;
 			Artifact.ContentIdentity = Resolved->ContentIdentity;
 			Read = DecodeArtifact(Request, Work, Artifact, ArtifactError, Decoder);
@@ -1428,6 +1463,10 @@ namespace VeroScript
 					std::ostringstream B;
 					B << In.rdbuf();
 					Source = B.str();
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Read(Item.first, Source);
+					}
 				}
 				Module = PrepareModuleSource(Item.first, std::move(Source));
 				if (!Module)
@@ -1616,6 +1655,10 @@ namespace VeroScript
 				std::ostringstream Buffer;
 				Buffer << InputStream.rdbuf();
 				Source = Buffer.str();
+				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+				{
+					Inputs->Read(ResolvedPath, Source);
+				}
 			}
 
 			FPreparedModule* Module = PrepareModuleSource(ResolvedPath, std::move(Source));
@@ -1715,6 +1758,10 @@ namespace VeroScript
 					std::ostringstream Buffer;
 					Buffer << Input.rdbuf();
 					Source = Buffer.str();
+					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
+					{
+						Inputs->Read(Stable, Source);
+					}
 				}
 				Module = PrepareModuleSource(Stable, std::move(Source));
 				if (!Module)

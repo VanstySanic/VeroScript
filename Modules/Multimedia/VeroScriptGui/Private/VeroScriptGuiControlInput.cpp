@@ -150,13 +150,12 @@ namespace VeroScript::Gui
 			bHandled = true;
 			return SetFocus(Candidates[static_cast<std::size_t>(Index)], Error);
 		}
-		if (I.Type == EEventType::PointerUp || I.Type == EEventType::PointerMove ||
-		    I.Type == EEventType::PointerCancelled)
+		const bool bContinuesPointerPress = I.Type == EEventType::PointerUp ||
+		    I.Type == EEventType::PointerMove || I.Type == EEventType::PointerCancelled;
+		const auto ControlPress = bContinuesPointerPress ? ControlPresses.find(Pointer) : ControlPresses.end();
+		if (ControlPress != ControlPresses.end())
 		{
-			if (auto At = ControlPresses.find(Pointer); At != ControlPresses.end())
-			{
-				W = At->second.Widget.lock();
-			}
+			W = ControlPress->second.Widget.lock();
 		}
 		if (I.Type == EEventType::KeyUp && ControlKey == I.Key && ControlKeyboardDevice == I.DeviceId)
 		{
@@ -167,6 +166,19 @@ namespace VeroScript::Gui
 			return RefreshTextFocus(Error);
 		}
 		const auto O = W->Control;
+		const auto HasPressOnWidget = [&]
+		{
+			return std::any_of(ControlPresses.begin(), ControlPresses.end(), [&](const auto &P)
+			{
+				return P.second.Widget.lock() == W;
+			});
+		};
+		// Keep an active text selection drag with the pointer that started it.
+		if (bContinuesPointerPress && IsTextControl(O.Kind) && ControlPress == ControlPresses.end() &&
+		    HasPressOnWidget())
+		{
+			return true;
+		}
 		const bool bActivate = O.Kind == EControlKind::Button || O.Kind == EControlKind::CheckBox ||
 		    O.Kind == EControlKind::ToggleSwitch || O.Kind == EControlKind::RadioButton;
 		const bool bRange =
@@ -191,11 +203,7 @@ namespace VeroScript::Gui
 			}
 			if (bActivate || bRange || IsTextControl(O.Kind))
 			{
-				if (std::any_of(ControlPresses.begin(), ControlPresses.end(),
-				        [&](const auto &P)
-				{
-					return P.second.Widget.lock() == W;
-				}))
+				if (HasPressOnWidget())
 				{
 					return true;
 				}

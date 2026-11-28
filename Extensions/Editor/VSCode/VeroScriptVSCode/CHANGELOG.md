@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Align the extension release with VeroScript Runtime 0.2.1.
+- Build manifest translations and runtime messages from the official locale registry.
+- Support prepared launch, program attachment and coroutine activity in the native domain debugger.
+- Resolve tasks with an absolute program path when no editor or workspace folder is active.
+
 ## 0.1.1
 
 - Ship a self-contained README in the VS Code Details view and use the publisher declared by the extension manifest.

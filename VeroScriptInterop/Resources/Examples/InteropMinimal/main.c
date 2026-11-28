@@ -9,7 +9,7 @@
 #include <string.h>
 
 #ifndef VEROSCRIPT_EXPECTED_RUNTIME_SEMVER
-#define VEROSCRIPT_EXPECTED_RUNTIME_SEMVER "0.1.1"
+#define VEROSCRIPT_EXPECTED_RUNTIME_SEMVER "0.2.1"
 #endif
 
 static vs_interop_string_view view_of(const char* text)

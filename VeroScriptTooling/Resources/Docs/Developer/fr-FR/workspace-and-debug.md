@@ -169,6 +169,12 @@ Les complétions de méthodes générées exposent `FCompletionItem::bOverrideMe
 
 Conservez la propagation de `FDebugLoadOptions::VmBackendFactory` / `VmBackendPath` vers le chargement. `FDapLaunchArgs` et les options stdio/TCP portent les choix fournis par l’hôte ; la requête DAP ne peut pas transporter une fabrique native. Fabrique et chemin sont exclusifs. Le débogage s’exécute dans la VM et le champ `backend` n’en charge aucune. La sélection devient immuable à l’engagement de l’exécution et doit rester compatible avec le domaine conservé. Les extensions de compilation peuvent avoir une sélection explicite distincte dans `ScriptCompileExtensions` ; à défaut, le chargement de débogage transmet la sienne.
 
+<a id="prepared-host-protocol"></a>
+
+## Débogage d’un programme préparé par l’hôte
+
+Pour un point d’accès restreint, configurez `FDapStdioRunOptions::Host.Mode` sur `PreparedLaunch` ou `PreparedProgramAttach`. Fixez `ownerId` et `programId` dans les options et dans `Info()` du domaine. Rejetez les sources, chemins et paramètres d’exécution fournis par le client. Transmettez `EDapEventKind::Coroutine` fourni par l’hôte comme `veroscriptCoroutine`. Conservez son ID et distinguez les tranches d’exécution. Une coroutine suspendue n’a pas de cadre d’arrêt DAP. Un événement terminal ne détache pas le domaine.
+
 <!-- docs-navigation -->
 
 ---

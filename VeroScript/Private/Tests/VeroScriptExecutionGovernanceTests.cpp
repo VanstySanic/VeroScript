@@ -204,6 +204,10 @@ namespace
 		    "struct Guard{Guard(){}~Guard(){print(77);}};void work(int y){Guard g=Guard();int x=7;try{x=(x<<y)^(x>>y);}finally{print(x);}}work(3);",
 		    "void work(int y){int x=7;try{x=(x<<y)^3;}finally{print(x);}}work(32);",
 		    "void work(int y){int x=7;try{x=(x>>y)^3;}finally{print(x);}}work(-1);",
+		    "void work(int y){int x=7;try{x=x+(y%3);x=x-(y<<2);}finally{print(x);}}work(4);",
+		    "void work(int y){int x=7;try{x=x+(y+1);}finally{print(x);}}work(2147483647);",
+		    "void work(int end){int x=0;try{for(int i=0;i<4;i++)x+=i;for(int j=0;j<end;j++)x+=j;}finally{print(x);}}work(3);",
+		    "void change(ref int x){x=3;}void work(){int x=0;try{change(ref x);}finally{print(x);}}work();",
 		    "void work(){int x=7;int y=2;try{for(;;){}}finally{x=(x+y)*(x-1)%11;print(x);}}work();"})
 		{
 			auto Compilation = VeroScriptCompile::CompileSource(Source, "governed-arithmetic-prefix.vs");

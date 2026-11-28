@@ -60,6 +60,8 @@
 
 請參閱[C# 工作階段與執行時期 — 保留呼叫控制代碼的釋放](../../User/zh-TW/session.md#callable-disposal)。
 
+可能執行受控回呼的原生呼叫使用 `NativeLifetime(..., mayInvokeCallbacks: true)`，包括會觸發指令碼清理的值釋放作業。成功關閉工作階段後，將回呼根保留至同一執行緒最外層的這類呼叫傳回。請參閱[釋放工作階段](../../User/zh-TW/session.md#session-disposal)。
+
 <a id="managed-marshalling-maintenance"></a>
 
 原生呼叫保持值與套件的託管所有者存活，直到執行及原生檢視複製完成。阻塞通道操作與 map/set 訪問器保持接收物件存活；參數或元素串列保持索引器回傳的每個值包裝器存活，直到原生使用結束，包含按需產生的值。這可防止 GC 提前終結物件，明確釋放與回呼有效範圍的規則仍然適用。回歸檢查在原生接收、訪問器及按需串列編組期間強制 GC，並涵蓋最佳化後的 .NET 8/9 執行與 NativeAOT 套件使用端。

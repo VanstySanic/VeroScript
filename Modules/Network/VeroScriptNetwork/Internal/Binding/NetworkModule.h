@@ -29,7 +29,7 @@ namespace VeroScript::NetworkBinding
 			std::memcpy(D.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 			std::memcpy(D.Platform, GetHostPlatformInfo().Platform, std::strlen(GetHostPlatformInfo().Platform) + 1);
 			std::memcpy(D.Id, T::Id, std::strlen(T::Id) + 1);
-			std::memcpy(D.Version, "0.1.1", 6);
+			std::memcpy(D.Version, VEROSCRIPT_FEATURE_MODULE_VERSION, sizeof(VEROSCRIPT_FEATURE_MODULE_VERSION));
 			D.Roles = NativeExtensionRole(ENativeExtensionRole::Bindings);
 			D.Flags = NativeExtensionParallelRegistrations;
 			D.Create = Create;

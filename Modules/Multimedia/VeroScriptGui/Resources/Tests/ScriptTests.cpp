@@ -7,6 +7,7 @@
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptHostBinding.h"
+#include "VeroScriptHost.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptVariant.h"
@@ -289,6 +290,224 @@ void main()
 		std::string Error;
 		Require(Widget && Widget->Get(EProperty::Gap, Value, Error), Error);
 		return std::get<double>(Value);
+	}
+
+	void CheckInternalChildOwnership()
+	{
+		FStreamEngineHost Host(std::cout, std::cerr);
+		VeroScriptSession Session(Host);
+		Session.SetHotReloadEnabled(true);
+		auto Config = VeroScript::Test::MakeEngineConfig();
+		Config.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+		std::string Error;
+		Require(RegisterScriptBindings(Session.GetBindingRegistry(), Error) &&
+		        ConfigureGuiScriptEngine(Config, Error) && Session.ApplyConfig(Config, &Error), Error);
+		const auto Loaded = Session.LoadSource(R"vs(
+using namespace VS::Gui;
+
+class InternalChildProbe : public Widget
+{
+public:
+    void Prepare(bool observe)
+    {
+        internal = Widget();
+        AddInternalChild(internal);
+        if (observe)
+        {
+            VsguiObserveChildChanges();
+        }
+    }
+
+    Widget GetInternal() const { return internal; }
+    void InsertInternal(Widget child, bool prepend)
+    {
+        if (prepend) PrependInternalChild(child);
+        else AddInternalChild(child);
+    }
+
+    bool ThrowOnChange = false;
+    Widget RemoveOnChange = nullptr;
+protected:
+    void OnChildrenChanged() override
+    {
+        if (RemoveOnChange != nullptr)
+        {
+            Widget child = RemoveOnChange;
+            RemoveOnChange = nullptr;
+            RemoveChild(child);
+        }
+        if (ThrowOnChange)
+        {
+            throw "expected child change cancellation after native commit";
+        }
+    }
+private:
+    Widget internal;
+};
+
+void RemoveAfterCallbackFailure()
+{
+    InternalChildProbe probe = InternalChildProbe();
+    probe.Prepare(true);
+    Widget internal = probe.GetInternal();
+    probe.ThrowOnChange = true;
+    bool observedFailure = false;
+    try
+    {
+        probe.RemoveChild(internal);
+    }
+    catch (...)
+    {
+        observedFailure = true;
+    }
+    assert(observedFailure, "child change exception did not propagate");
+    assert(probe.GetChildCount() == 0 && internal.GetParent() == nullptr, "native removal did not commit");
+    probe.ThrowOnChange = false;
+    probe.SetChildren(array<Widget>());
+    assert(probe.GetChildCount() == 0 && internal.GetParent() == nullptr, "removed internal child was restored");
+}
+
+void DisposeInternalThenReplaceAuthored()
+{
+    InternalChildProbe probe = InternalChildProbe();
+    probe.Prepare(false);
+    probe.GetChild(0).Dispose();
+    assert(probe.GetChildCount() == 0, "native disposal did not remove the internal child");
+    Widget authored = Widget();
+    array<Widget> authoredChildren = {authored};
+    probe.SetChildren(authoredChildren);
+    assert(probe.GetChildCount() == 1 && probe.GetChild(0) == authored, "authored replacement after internal disposal failed");
+}
+
+void SuccessfulInternalRemoval()
+{
+    InternalChildProbe probe = InternalChildProbe();
+    probe.Prepare(false);
+    Widget internal = probe.GetInternal();
+    probe.RemoveChild(internal);
+    assert(probe.GetChildCount() == 0 && internal.GetParent() == nullptr, "initial remove failed");
+    probe.SetChildren(array<Widget>());
+    assert(probe.GetChildCount() == 0, "successful removal left a stale internal child");
+}
+
+void CheckCommittedInternalAddition(bool prepend)
+{
+    InternalChildProbe probe = InternalChildProbe();
+    probe.Prepare(true);
+    Widget added = Widget();
+    probe.ThrowOnChange = true;
+    bool observedFailure = false;
+    try
+    {
+        probe.InsertInternal(added, prepend);
+    }
+    catch (...)
+    {
+        observedFailure = true;
+    }
+    assert(observedFailure && added.GetParent() == probe, "native internal addition did not commit before callback failure");
+    probe.ThrowOnChange = false;
+    probe.SetChildren(array<Widget>());
+    assert(probe.GetChildCount() == 2 && probe.GetChild(prepend ? 0i64 : 1i64) == added,
+        "committed internal insertion lost its membership or order");
+}
+
+void InternalAddAfterCallbackFailure() { CheckCommittedInternalAddition(false); }
+void InternalPrependAfterCallbackFailure() { CheckCommittedInternalAddition(true); }
+
+void InternalAdditionRemovedInCallback()
+{
+    InternalChildProbe probe = InternalChildProbe();
+    probe.Prepare(true);
+    Widget added = Widget();
+    probe.RemoveOnChange = added;
+    probe.InsertInternal(added, false);
+    assert(added.GetParent() == nullptr, "callback removal did not commit");
+    probe.SetChildren(array<Widget>());
+    assert(probe.GetChildCount() == 1 && probe.GetChild(0) == probe.GetInternal() && added.GetParent() == nullptr,
+        "outer insertion restored the child detached by the callback");
+}
+
+void DetachedContentHostDoesNotReceiveAuthoredEdits()
+{
+    ComboBox combo = ComboBox::Create();
+    Widget popup = combo.GetChild(0);
+    Widget host = popup.GetChild(0);
+    Widget itemHost = host.GetChild(0);
+    Widget retained = ListItem::Create();
+    combo.AddChild(retained);
+    assert(retained.GetParent() == itemHost, "the attached ComboBox host did not receive authored content");
+
+    popup.RemoveChild(host);
+    Widget separate = Widget::Create();
+    separate.AddChild(host);
+    Widget replacement = ListItem::Create();
+    array<Widget> replacements = {replacement};
+    combo.SetChildren(replacements);
+    assert(retained.GetParent() == itemHost && replacement.GetParent() == combo,
+        "authored replacement reached a host owned by another tree");
+    array<Widget> content = combo.GetContentChildren();
+    assert(len(content) == 2 && content[0] == popup && content[1] == replacement,
+        "content lookup reached a host owned by another tree");
+
+    Widget appended = ListItem::Create();
+    combo.AddChild(appended);
+    combo.RemoveChild(replacement);
+    assert(replacement.GetParent() == nullptr && appended.GetParent() == combo &&
+        host.GetParent() == separate && itemHost.GetChildCount() == 1 && itemHost.GetChild(0) == retained,
+        "authored addition or removal changed the separate tree");
+}
+
+InternalChildProbe rollbackProbe = nullptr;
+Widget rollbackInternal = nullptr;
+Widget rollbackAuthored = nullptr;
+
+void PrepareRejectedChildReplacement()
+{
+    rollbackProbe = InternalChildProbe();
+    rollbackProbe.Prepare(false);
+    rollbackInternal = rollbackProbe.GetInternal();
+    rollbackAuthored = Widget();
+    rollbackProbe.AddChild(rollbackAuthored);
+}
+
+void RejectDuplicateChild()
+{
+    // The existing internal child is already included by SetChildren.
+    array<Widget> duplicate = {rollbackInternal};
+    rollbackProbe.SetChildren(duplicate);
+}
+
+void RejectAttachedAuthoredChild() { rollbackProbe.InsertInternal(rollbackAuthored, true); }
+
+void CheckRejectedChildReplacement()
+{
+    rollbackProbe.SetChildren(array<Widget>());
+    assert(rollbackProbe.GetChildCount() == 1 && rollbackProbe.GetChild(0) == rollbackInternal &&
+        rollbackAuthored.GetParent() == nullptr, "a rejected candidate changed internal ownership");
+}
+)vs",
+		    "internal-child-ownership.vs");
+		Require(Loaded.bSuccess, Loaded.Error.Message);
+		const auto Started = Session.Run(ERunMode::EvalOnce);
+		Require(Started.bSuccess, Started.Error.Message);
+		for (const char* Check : {"RemoveAfterCallbackFailure", "DisposeInternalThenReplaceAuthored",
+		         "SuccessfulInternalRemoval", "InternalAddAfterCallbackFailure", "InternalPrependAfterCallbackFailure",
+		         "InternalAdditionRemovedInCallback", "DetachedContentHostDoesNotReceiveAuthoredEdits",
+		         "PrepareRejectedChildReplacement"})
+		{
+			const auto Result = Session.CallFunction(Check, {});
+			Require(Result.bSuccess && !Result.bExitRequested, Result.Error.Message);
+		}
+		for (const char* Invalid : {"RejectDuplicateChild", "RejectAttachedAuthoredChild"})
+		{
+			const auto Rejected = Session.CallFunction(Invalid, {});
+			Require(!Rejected.bSuccess && !Session.RequiresReset() &&
+			        Rejected.Error.Message.find("gui.invalid_tree") != std::string::npos,
+			    "duplicate native candidate did not reject cleanly: " + Rejected.Error.Message);
+		}
+		const auto Retained = Session.CallFunction("CheckRejectedChildReplacement", {});
+		Require(Retained.bSuccess && !Retained.bExitRequested && !Session.RequiresReset(), Retained.Error.Message);
 	}
 
 	void CheckPublicRuntime()
@@ -653,6 +872,29 @@ void RewrapTransient(VS::Gui::__NativeWidget value)
     assert(replacementView.GetGap()==27,"replacement script view did not resume dynamic synchronization");
 }
 
+VS::Gui::Widget animationGetterTarget = nullptr;
+void CheckAnimationDurationEntry()
+{
+    auto target = VS::Gui::Widget();
+    target.SetOpacity(0.75);
+    assert(!target.IsInitialized(), "animation fixture already initialized");
+    target.AnimateOpacity(0.5, 0.25);
+    assert(target.IsInitialized() && target.GetPresentedOpacity() == 0.75, "duration overload must initialize before installing the track");
+    target.StopOpacityAnimation();
+
+    animationGetterTarget = VS::Gui::Widget();
+    auto source = VS::Gui::Widget();
+    auto attribute = std::attribute<double>();
+    attribute.bind([]()->double
+    {
+        animationGetterTarget.AnimateOpacity(0.5, 0.25);
+        return 0.75;
+    });
+    source.SetOpacity(attribute);
+    source.Initialize();
+}
+bool AnimationGetterTargetInitialized() { return animationGetterTarget.IsInitialized(); }
+
 void InvalidEventControl() { saved.PreventDefault(); }
 void InvalidPaintCanvas() { root.SavedCanvas.get().FillRect(0,0,1,1,VS::Gui::Color(1,1,1,1)); }
 )vs",
@@ -661,6 +903,17 @@ void InvalidPaintCanvas() { root.SavedCanvas.get().FillRect(0,0,1,1,VS::Gui::Col
 		Require(Session.Run(ERunMode::EvalOnce).bSuccess, "runtime initialization");
 		auto Result = Session.CallFunction("Setup", {});
 		Require(Result.bSuccess, Result.Error.Message);
+		Result = Session.CallFunction("CheckAnimationDurationEntry", {});
+		const auto& Failure = Result.Error;
+		Require(!Result.bSuccess && Failure.MessageId == "diag.assertion_failed_with_message" &&
+		        std::any_of(Failure.MessageArgs.begin(), Failure.MessageArgs.end(), [](const std::string& Argument)
+		{
+			return Argument.find("GUI animation is not allowed in a getter") != std::string::npos;
+		}),
+		    "duration overload did not reject an animation from a property getter: " + Result.Error.Message);
+		FValue GetterTargetInitialized;
+		Require(Session.CallFunction("AnimationGetterTargetInitialized", {}, &GetterTargetInitialized).bSuccess &&
+		        !std::get<bool>(GetterTargetInitialized), "rejected animation initialized the target");
 		Result = Session.CallFunction("QueueOwnedPost", {});
 		Require(Result.bSuccess, Result.Error.Message);
 		Result = Session.CallFunction("QueueCapturedPosts", {});
@@ -2821,6 +3074,7 @@ int main(int Argc, char** Argv)
 		{
 			CheckContextBackendSelection();
 		});
+		Run("InternalChildOwnership", CheckInternalChildOwnership);
 		Run("PublicRuntime", []
 		{
 			CheckPublicRuntime();

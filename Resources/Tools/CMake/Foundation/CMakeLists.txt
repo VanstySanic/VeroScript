@@ -5,6 +5,8 @@
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(_vs_visual_version)
 
 option(VEROSCRIPT_SDL3_AUDIO "Enable SDL audio playback and recording" ${VEROSCRIPT_BUILD_AUDIO})
 
@@ -72,6 +74,7 @@ endforeach()
 foreach(_vs_resource Image Font Stb FontBackend)
 	if(TARGET VeroScript${_vs_resource})
 		list(APPEND VEROSCRIPT_VISUAL_COMPONENTS ${_vs_resource})
+		vs_read_product_version("${_vs_resource}" _vs_visual_version_${_vs_resource})
 	endif()
 endforeach()
 
@@ -80,7 +83,7 @@ configure_package_config_file(
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptVisualConfig.cmake"
 	INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptVisual")
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptVisualConfigVersion.cmake"
-	VERSION 0.1.1 COMPATIBILITY ExactVersion)
+	VERSION "${_vs_visual_version}" COMPATIBILITY ExactVersion)
 
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptVisualConfig.cmake"
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptVisualConfigVersion.cmake"
@@ -256,6 +259,7 @@ if(BUILD_TESTING)
 			   NOT (MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL"))
 				add_executable(VeroScriptSdl3ProviderTests "${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/Backend/VeroScriptSdl3/Resources/Tests/ProviderTests.cpp")
 				target_link_libraries(VeroScriptSdl3ProviderTests PRIVATE VeroScript VeroScriptPlatform VeroScriptGraphics)
+				target_include_directories(VeroScriptSdl3ProviderTests PRIVATE $<TARGET_PROPERTY:VeroScriptSdl3,INTERFACE_INCLUDE_DIRECTORIES>)
 				target_compile_definitions(VeroScriptSdl3ProviderTests PRIVATE VS_TEST_AUDIO=$<BOOL:${VEROSCRIPT_SDL3_AUDIO}>)
 				if(VEROSCRIPT_SDL3_AUDIO)
 					target_link_libraries(VeroScriptSdl3ProviderTests PRIVATE VeroScriptAudio)

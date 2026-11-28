@@ -57,6 +57,8 @@ namespace VeroScript::Concurrent
 			}
 			bool Join(std::string& Error, bool& TimedOut, std::int64_t Timeout) const;
 			bool Finished() const;
+			// Observe the worker's published result without joining its thread.
+			bool TryGetResult(bool& OutSuccess, std::string& OutError) const;
 			void Cancel() const noexcept;
 
 		private:

@@ -1,0 +1,14 @@
+# 發行說明
+
+在這裡查閱跨產品變更、相容性與升級事項，以及各產品的發行說明。
+
+- [VeroScript 0.2.1](0.2.1.md)
+- [Core 0.2.1 發行導覽](core-0.2.1.md)
+
+---
+
+[使用者文件](../../User/zh-TW/index.md)
+
+<!-- locale-navigation -->
+
+[English](../en-US/index.md) · [Français](../fr-FR/index.md) · [日本語](../ja-JP/index.md) · [한국어](../ko-KR/index.md) · [简体中文](../zh-CN/index.md) · **繁體中文**

@@ -504,6 +504,20 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 					session.set_annotation_processing_service(None)
 					self.assertFalse(session.load_source(source, "cleared-service.vs").success)
 
+	def test_custom_mapping_items_and_value_reuse(self) -> None:
+		class Mapping:
+			def items(self):
+				return items
+
+		key = veroscript.Value(3)
+		items = [(key, 11), (5, 23)]
+		mapping = veroscript.Value.map("int", "int", Mapping())
+		self.assertEqual(mapping[key], 11)
+		self.assertIn(key, mapping)
+		key.value = 5
+		self.assertEqual(mapping[key], 23)
+		self.assertEqual(mapping[3], 11)
+
 	def test_malformed_mapping_items_raise_python_errors(self) -> None:
 		for item in (1, ("key",), ("key", 1, 2)):
 			with self.subTest(item=item):
@@ -3356,6 +3370,8 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		self.assertFalse(channel.try_send(1))
 		with self.assertRaises(veroscript.Error):
 			channel.receive()
+		channel.__init__(43)
+		self.assertEqual(channel.value, 43)
 
 	def test_reflection_bindings_jit_and_languages(self) -> None:
 		self.assertIn("en-US", veroscript.available_languages())

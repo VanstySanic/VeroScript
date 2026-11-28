@@ -34,7 +34,7 @@ CommentRetention は Full、Documentation、NoComments を選択します。NoCo
 
 PreparedProgram は宣言、操作、由来、依存指紋を保持します。MatchesHost、MatchesProcessing、MatchesDependencies で再検査し、ソース、オーバーレイ、マクロ、import、通常のオプションもホストのキーへ含めます。キャッシュ不可の処理器はタスク間で再利用しません。AST だけからソース変換や処理器状態を再現することはできません。
 
-開放ジェネリックのパッケージは変換済みテンプレート、操作、生成元メタデータを保存します。消費側は生成元処理器をロードせず Types、Members、Bodies を再生します。閉じたコードはバイトコード、型代入は通常の規則を使います。0.1.1 の契約変更時には古い開発成果物を再生成します。
+開放ジェネリックのパッケージは変換済みテンプレート、操作、生成元メタデータを保存します。消費側は生成元処理器をロードせず Types、Members、Bodies を再生します。閉じたコードはバイトコード、型代入は通常の規則を使います。パッケージの契約が変わったときは古い開発成果物を再生成します。
 
 キャンセルは協調式です。長い処理は CheckCancelled、依存読込は ReadDependency を使い、不在も記録します。イベントや生成量には上限があります。ブロックするネイティブ呼出しはホストの協力が必要です。Interop、ツール、AOT は同じ準備結果を使い、JIT は生成済み業務コードを実行します。
 
@@ -59,7 +59,7 @@ PreparedProgram は宣言、操作、由来、依存指紋を保持します。M
 
 スクリプト側は `context.blocks()`、`context.block_scope(scope_id, before_id)` を使用します。ブロックとアンカーは `scope_id()`、`statements()`、`id()`、`range()` などの getter メソッドを提供し、ソース範囲は通常の値フィールドを保持します。scope や任意のオフセットを自作してスナップショット検査を回避できません。
 
-同じアンカーへの操作順序は決定的で、宣言は挿入位置から可視になります。親の置換と古い子アンカーの操作は競合します。本体の補完・置換ではローカル宣言を再構築します。生成された子宣言は通常検査のみを受け、プロセッサーを再実行しません。型の具体化も準備済み結果を代入します。識別、生成記録、子宣言一覧、所属は VSBC とライブラリーで保持されます。0.1.1 のレイアウト変更時は開発成果物を再生成してください。
+同じアンカーへの操作順序は決定的で、宣言は挿入位置から可視になります。親の置換と古い子アンカーの操作は競合します。本体の補完・置換ではローカル宣言を再構築します。生成された子宣言は通常検査のみを受け、プロセッサーを再実行しません。型の具体化も準備済み結果を代入します。識別、生成記録、子宣言一覧、所属は VSBC とライブラリーで保持されます。レイアウト変更時は開発成果物を再生成してください。
 
 ## 宣言追加バッチと所有者の参照
 
@@ -73,4 +73,4 @@ PreparedProgram は宣言、操作、由来、依存指紋を保持します。M
 
 [開発者ドキュメント](index.md) · [VeroScript](../../../../../Resources/Docs/Developer/ja-JP/index.md)
 
-Language: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)
+言語: [en-US](../en-US/compile-processing.md) · [fr-FR](../fr-FR/compile-processing.md) · [ja-JP](compile-processing.md) · [ko-KR](../ko-KR/compile-processing.md) · [zh-CN](../zh-CN/compile-processing.md) · [zh-TW](../zh-TW/compile-processing.md)

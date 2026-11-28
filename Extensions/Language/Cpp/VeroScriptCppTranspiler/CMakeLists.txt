@@ -19,6 +19,9 @@ target_link_libraries(VeroScriptCppTranspilerLib PUBLIC VeroScriptCppFrontend Ve
 add_executable(VeroScriptCppTranspiler
 	Private/VeroScriptCppTranspilerMain.cpp)
 target_link_libraries(VeroScriptCppTranspiler PRIVATE VeroScriptCppTranspilerLib)
+if(MINGW)
+	target_link_options(VeroScriptCppTranspiler PRIVATE -municode)
+endif()
 target_compile_features(VeroScriptCppTranspiler PRIVATE cxx_std_17)
 vs_apply_cxx_defaults(VeroScriptCppTranspiler)
 vs_set_solution_folder(VeroScriptCppTranspiler "CLI/CppTools")
@@ -32,8 +35,9 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScriptCppTranspilerTests "Tests/CppTools")
 	add_test(NAME VeroScriptCppTranspilerTests COMMAND VeroScriptCppTranspilerTests)
 	add_test(NAME VeroScriptCppTranspilerCliVersion COMMAND VeroScriptCppTranspiler --version)
+	string(REPLACE "." "[.]" _VeroScriptCppTranspiler_version_regex "${PROJECT_VERSION}")
 	set_tests_properties(VeroScriptCppTranspilerCliVersion PROPERTIES
-		PASS_REGULAR_EXPRESSION "VeroScriptCppTranspiler 0\\.1\\.1")
+		PASS_REGULAR_EXPRESSION "^VeroScriptCppTranspiler ${_VeroScriptCppTranspiler_version_regex}[\r\n]*$")
 endif()
 
 install(TARGETS VeroScriptCppTranspilerLib VeroScriptCppTranspiler

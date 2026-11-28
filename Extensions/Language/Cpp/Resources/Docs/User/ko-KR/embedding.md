@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -366,6 +366,16 @@ Engine과 Session은 `FEngineConfig::CompileProcessing`을 전달하며, Session
 
 Core/C++ SDK를 업데이트할 때는 새 빌드 디렉터리를 사용하거나 모든 네이티브 개체 파일을 다시 빌드하세요. Windows에서 현지화된 MSVC와 Ninja를 사용하는 경우 CMake 구성과 빌드 전에 개발자 명령 프롬프트에서 `chcp 65001`을 실행하여 검색된 포함 접두사와 컴파일러 출력의 인코딩을 일치시키세요. 그렇지 않으면 Ninja가 헤더 변경을 추적하지 못할 수 있습니다.
 
+### 선언 검사
+
+<a id="declaration-inspection"></a>
+
+`VeroScriptCompile::InspectFile(path, options)`로 선언과 진단을 얻습니다. 메모리 소스에는 `InspectSource(source, fileLabel, options, mode)`를 사용합니다. `InspectFile`에도 모드를 받는 오버로드가 있습니다. 호스트와 같은 컴파일 옵션 및 모듈 환경을 전달합니다. 두 모드 모두 가져오기, 전처리, 컴파일 확장을 처리합니다.
+
+기본 모드는 `Declarations`입니다. `bSuccess`를 확인한 뒤 `GetDeclarations()`로 선언을 읽습니다. 일반 함수 본문까지 검사하고 같은 준비 과정에서 `CompiledModule`을 얻으려면 `EDeclarationInspectionMode::FullCompile`을 선택합니다.
+
+성공한 검사 결과를 재사용하려면 `FCompileOptions::bTrackInputSnapshot`을 켭니다. 컴파일 옵션과 해당 빌드 계획을 동일하게 유지합니다. 재사용 전에 선택적 `InputSnapshot`이 있고 `InputSnapshot->AreInputsCurrent()`가 참인지 확인합니다.
+
 ## 스크립트 컴파일 확장
 
 `FEngineConfig::ScriptCompileExtensions`로 컴파일 스크립트를 설정합니다. Session은 `SetScriptCompileExtensions`/`GetScriptCompileExtensions`를 제공합니다. 로드 전에 `Roots`, 선택적 `RegistrationEntry`, `Configuration`, 소스 오버레이와 표준 라이브러리 경로를 설정하세요. `import compiler "builder.vs";`는 기본적으로 허용되며 `bAllowSourceImports=false`로 이 진입 경로를 비활성화합니다. SDK와 일치하는 `compiler.vs`를 배포하세요.
@@ -389,6 +399,23 @@ Core/C++ SDK를 업데이트할 때는 새 빌드 디렉터리를 사용하거�
 환경 컴파일 경로는 Core 준비 절차를 직접 사용하며 Session/Engine의 영구 바이트코드 캐시를 사용하지 않습니다. 순수 스크립트 AOT는 지원하지만 런타임 네이티브 패키지 계약이 필요한 프로그램은 대상 런타임 어댑터가 제공될 때까지 거부합니다.
 
 `GetModuleEnvironment`로 현재 스냅샷을 유지할 수 있습니다. 디버그 뷰의 빌린 `ModuleEnvironment`는 메모리 소스와 제공자 계약을 제공하며 명시적 overlay가 우선합니다. 이는 컴파일 입력이며 로드된 메인 소스의 고정 사본이 아닙니다. 호스트는 실제 `LoadSource` 리비전을 공개해야 합니다.
+
+## 공유 C++ 호스트 라이브러리 사용
+
+<a id="shared-cpp-host"></a>
+
+Windows, Linux, macOS 빌드에서는 선택 사항인 `VeroScriptCppHost` 라이브러리를 사용할 수 있습니다. `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON`으로 빌드한 데스크톱 C++ 배포판에는 `Runtime` 구성 요소에 이 라이브러리와 일치하는 실행 계약이 포함됩니다. 사용 중인 패키지에서는 해당 구성 요소에 `lib/cmake/VeroScriptCppHost/VeroScriptCppHostConfig.cmake`가 있는지 확인합니다. Android와 iOS의 C++ SDK는 정적 구성을 사용합니다.
+
+소스로 빌드할 경우 바이트코드 VM 타깃을 사용할 수 있는 구성에서 같은 옵션을 켭니다. `VeroScriptExecutionContract`와 `VeroScriptCppHost` 구성 요소를 같은 경로에 설치합니다. 호스트 프로젝트의 `CMAKE_PREFIX_PATH`에 압축을 풀거나 설치한 `Runtime` 디렉터리 또는 소스 빌드의 설치 경로를 지정합니다. 예제의 `my_host`를 기존 타깃 이름으로 바꿉니다. Windows에서는 호스트 시작 시 DLL과 런타임 종속성을 읽을 수 있도록 선택한 경로의 `bin` 디렉터리에 접근할 수 있게 합니다.
+
+```cmake
+find_package(VeroScriptCppHost CONFIG REQUIRED)
+target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCppHost)
+```
+
+`VeroScriptCppHost.h`를 포함하고 `IEngineHost`를 넘겨 `CreateCppHostSession(host)`를 호출합니다. SDK ABI 식별자가 다를 때처럼 반환값이 null인 경우를 처리합니다. 생성한 스레드에서 소스를 읽기 전에 `Configure`를 호출합니다. VM을 따로 선택하지 않으면 라이브러리에 링크된 바이트코드 VM이 대체 선택지로 제공됩니다. `ICppHostSession`에서 `LoadSource`, `Run`, `CallFunction`을 사용합니다.
+
+독립 네이티브 확장은 헤더 전용 `VeroScript::VeroScriptExecutionContract` 타깃을 사용할 수 있습니다. 확장 경로와 등록 옵션을 `FCppHostExtension`에 담아 `CreateEnvironment`에 전달하고, 반환된 환경을 구성에 사용합니다. 호스트, 공유 라이브러리 및 확장의 SDK 빌드, C++ 언어 모드와 런타임을 일치시킵니다. 사용 중에는 `IEngineHost`와 라이브러리를 유지합니다. 생성한 스레드에서 `Release()`를 호출하고 반환된 값, 환경과 서비스를 모두 해제한 뒤 라이브러리를 내립니다.
 
 ## 정확한 수치 API
 
@@ -422,9 +449,45 @@ Session의 SetNumericLimits/GetNumericLimits는 FNumericLimits를 설정합니�
 
 `RetainMigratableValue(value, root, error)`은 호스트 값 그래프를 전역 상태와 같은 마이그레이션 그래프에 명시적으로 등록합니다. 객체, 컨테이너, 별칭, 순환, 클로저의 호환 규칙을 공유합니다. 교체 초기화가 확정되기 전에는 `root.Read()`가 null이며 커밋이나 완료된 롤백 후 읽을 수 있습니다. 대기 중에는 복사한 원시 핸들을 사용하지 마세요. 원시 핸들은 자동 재배치되지 않습니다. 일반 루트는 교체를 막고 세대 루트는 기존 규칙대로 만료됩니다. Load/Clear 전에 마이그레이션 루트를 해제합니다. 소스 재로드에는 `SetHotReloadEnabled(true)`가 필요하며 트랜잭션 패키지/앱 재로드도 이 마이그레이션 서비스를 사용합니다.
 
-소유 스레드에서 `GetReloadStatus()`를 읽습니다. `OperationId`는 `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration`, `CommittedGeneration`과 독립적이며 롤백 후 후보 세대 번호는 재사용될 수 있습니다. `Rejected`는 미적용, `Pending`은 스테이징, `RolledBack`은 복원 완료, `Applied`는 초기화 커밋, `AppliedWithErrors`는 이후 업무 실행 또는 퇴역 값 정리 실패를 뜻합니다. `ResetRequired`는 `RequiresReset()`과 일치하며 추가 실행을 금지합니다. 롤백이나 정리를 끝낼 수 없으면 Session을 새로 만듭니다. 최근 수락된 리로드 요청을 나타내며 네이티브 호스트 부수 효과는 롤백하지 않습니다.
+애플리케이션 재로드를 직접 확정하려면 대기 중인 소유 스레드에서 `PrepareReloadApplication`을 호출합니다. 이 메서드는 `main`을 실행하지 않고 후보를 초기화하며 준비가 끝나면 `Prepared` 상태가 됩니다. `CommitReload`로 후보를 공개하거나 `RollbackReload`로 이전 프로그램을 복원합니다. 재로드가 확정될 때까지 일반 실행, 보존 값 읽기, 구성 변경이 중지됩니다.
+
+`FReloadMigration`을 받는 오버로드는 타입, 전역 변수 및 함수의 이전 정규 이름을 새 이름에 일대일로 매핑합니다. 모듈 한정명과 오버로드 시그니처가 있으면 포함합니다. `HostKeys`는 같은 트랜잭션에서 유지된 호스트 키를 다시 인덱싱합니다. 등록 타입과 키 프로토콜이 같은 별도 핸들을 사용하고 검증 중 해시를 유지합니다.
+
+소유 스레드에서 `GetReloadStatus()`를 읽습니다. `OperationId`는 `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration`, `CommittedGeneration`과 독립적입니다. 롤백하면 활성 세대가 복원되며 이후 후보에는 새 세대 번호가 할당됩니다. `Rejected`는 미적용, `Pending`은 스테이징, `RolledBack`은 복원 완료, `Applied`는 초기화 커밋, `AppliedWithErrors`는 이후 업무 실행 또는 퇴역 값 정리 실패를 뜻합니다. `ResetRequired`는 `RequiresReset()`과 일치하며 추가 실행을 금지합니다. 롤백이나 정리를 끝낼 수 없으면 Session을 새로 만듭니다. 최근 수락된 리로드 요청을 나타내며 네이티브 호스트 부수 효과는 롤백하지 않습니다.
 
 Core, C++ 임베딩, Application 소스는 `PathUtil::FromUtf8` / `ToUtf8`로 C++17/C++20 UTF-8 경로를 처리합니다. `char8_t`를 끌 필요가 없습니다. 제품 버전이 같아도 네이티브 백엔드와 모듈은 같은 Core 구현으로 다시 빌드합니다.
+
+### 준비된 리로드 검증
+
+<a id="prepared-reload-validation"></a>
+
+`VeroScriptSession.h`에 `ValidatePreparedReload`가 선언된 SDK에서 이 절차를 사용합니다. `PrepareReloadApplication`이 성공하면 대기 중인 소유 스레드에서 `ValidatePreparedReload`에 검증 콜백을 넘길 수 있습니다. `FPreparedReloadView::GetModule()`과 `GetGeneration()`으로 후보의 메타데이터와 세대를 확인합니다. 전역값은 `VisitGlobal`로 읽으며 이름이 모호하면 한정 이름을 사용합니다. `VisitClassDefaults`는 준비 중인 리로드의 실행 제한을 적용하여 분리된 임시 프로토타입에서 기반 클래스까지 포함한 필드 초기화 식과 기본값 블록을 평가합니다.
+
+뷰와 모듈 참조는 검증 콜백 안에서만 유효합니다. 값과 프로토타입의 참조는 각각의 방문 콜백 안에서만 유효합니다. 필요한 단순 데이터는 반환 전에 복사합니다. 빌린 스크립트 값은 읽기 전용이며 세션 외부에 보관할 수 없습니다. 값 방문 중 다른 전역값을 읽을 수 있습니다. `VisitClassDefaults`는 실행 중인 방문 콜백이 반환된 뒤 호출합니다.
+
+검증에 성공한 후보는 `Prepared` 상태에 머뭅니다. `CommitReload` 또는 `RollbackReload`를 명시적으로 호출해 마무리합니다. 거짓 반환, 예외 또는 프로토타입 평가 실패는 후보를 거부하고 롤백합니다. 진단과 `GetReloadStatus()`를 확인하세요. 롤백하면 활성 세대가 복원되어 아직 보유 중인 세대 루트를 다시 읽을 수 있습니다. 커밋하면 이전 세대 루트를 무효화하고 마이그레이션 가능한 루트의 이전을 확정합니다. `RequiresReset()`이 참이면 세션을 다시 만듭니다.
+
+## 호스트가 구동하는 코루틴
+
+<a id="host-driven-coroutines"></a>
+
+코루틴을 활성화하기 전에 `VmCoroutineCapability`를 제공하는 VM 백엔드를 선택합니다. 프로그램을 로드하기 전에 Session 소유 스레드에서 `SetCoroutinesEnabled(true)`를 호출합니다. `StartCoroutine(name, arguments, handle)`은 자유 함수를 실행하며 실행 저장소를 빌리지 않는 값 인수를 받습니다. 같은 스레드에서 `ResumeCoroutine(handle)`로 재개하고 `GetCoroutineState(handle)`로 상태를 확인합니다. 취소에는 `CancelCoroutine(handle)` 또는 `CancelCoroutines()`를 사용합니다. 프로그램을 로드하거나 재로드하기 전에 활성 코루틴을 종료합니다.
+
+`FCoroutineResult.State`와 `Execution`을 확인합니다. `Yielded`는 `yield`에서 중단된 상태입니다. 값 없는 `yield`의 `Value.Read()`는 null을 반환하며 `yield false`에서는 값 포인터를 반환합니다. `Waiting`은 `await`가 완료되기를 기다리는 상태입니다. 작업이 아직 끝나지 않았다면 재개해도 `Waiting`을 반환합니다. `Completed`, `Cancelled`, `Failed`는 종료 상태입니다.
+
+시작할 때 실행 한도와 취소 토큰을 캡처합니다. 명령 수는 재개에 걸쳐 누적되며 중단된 시간도 기한에 포함됩니다. 실행이 중단되면 [제한된 정리](#bounded-interruption-cleanup)가 적용됩니다. `RequiresReset()`이 true이면 안내에 따라 재설정한 뒤 Session을 다시 사용합니다.
+
+## 호스트 클래스 상속과 객체 프로토타입
+
+`FHostBindingRegistry::SetTypeBase(derived, base, errorId)`는 동일한 공급자가 등록한 두 호스트 클래스의 상속을 설정합니다. 순환 상속은 거부합니다. 스크립트 클래스가 호스트 클래스를 상속하게 하려면 해당 타입에서 `SetTypeInheritable`을 별도로 활성화합니다. 이 타입을 사용하는 스크립트를 컴파일하기 전에 레지스트리를 구성하세요.
+
+`CreateObjectPrototype`은 호스트 하위 클래스 팩터리를 호출하지 않고 분리된 필드 저장소를 초기화합니다. 클래스 기본값 블록이 필요하면 프로토타입에 `ApplyClassDefaults`를 호출합니다. `CreateObjectStorage` 중 하위 클래스 팩터리는 콜백 컨텍스트의 `ConstructionReceiver->FillFromPrototype`을 호출할 수 있습니다. 같은 Session과 프로그램 세대에서 필드 배치의 앞부분이 호환되는 프로토타입을 사용합니다. 수신자 뷰는 콜백 동안만 유효합니다.
+
+## 컨테이너 필드 관찰과 호스트 키 교체
+
+`ObserveContainerField(object, field, error)`는 소유자가 살아 있는 동안 공유 컨테이너의 별칭을 통한 변경을 해당 필드의 변경으로 보고합니다. 유휴 Session의 소유 스레드에서 호출합니다. 공유 컨테이너를 관찰하는 필드는 한 번에 하나입니다. 고정 배열의 값 의미론은 유지됩니다.
+
+`RemapHostKeyIdentity(current, replacement, error)`는 영속 컨테이너에 저장된 호스트 키를 다시 인덱싱합니다. 프로그램이 로드되었고 활성 코루틴이나 보류된 롤백이 없는 유휴 Session이 필요합니다. 검증 중 두 키의 내용을 유지합니다. 이전 객체에 대한 일반 참조에는 영향을 주지 않습니다. 같은 등록 타입과 키 프로토콜의 대체 키를 사용합니다. 키 충돌이 있으면 변경을 반영하기 전에 거부됩니다.
 
 <!-- docs-navigation -->
 

@@ -1,5 +1,9 @@
 # Extensions de compilation en script
 
+## Recherche de déclarations
+
+`context.declarations(target, module, owner)` filtre les déclarations par cible et par identifiant de module et de propriétaire, dans leur ordre initial. Une chaîne vide laisse le filtre correspondant libre. `context.has_top_level_function("::Example::run")` recherche une fonction de premier niveau dans le module actuel. Après le remplacement d’un type, le processeur peut réutiliser son identifiant de propriétaire pour ajouter les déclarations autorisées pendant la même phase.
+
 <a id="source-extension-activation"></a>
 
 Une extension fournie par l’hôte ou l’application peut traiter les annotations et générer des déclarations avant les vérifications ordinaires. Activez les sources avec import compiler au début du fichier d’entrée, après les commentaires éventuels et les autres imports de compilation. Un import ordinaire n’exécute pas l’enregistrement.

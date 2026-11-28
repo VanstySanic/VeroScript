@@ -3,6 +3,7 @@
 
 #include "VeroScriptGuiMarkup.h"
 #include "VeroScriptGuiContext.h"
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 
@@ -47,11 +48,16 @@ namespace
 		}
 		bool Close(std::string&) override
 		{
+			if (OnClose)
+			{
+				OnClose();
+			}
 			return true;
 		}
 		//~ End IBackendContext Interface
 
 		std::vector<FBackendNode> Nodes;
+		std::function<void()> OnClose;
 	};
 
 	std::shared_ptr<FWidget> Compile(const std::string& Text, FMarkupCompileOptions Options = {})
@@ -413,6 +419,132 @@ namespace
 		    "moving a root to another context retained an obsolete scene");
 	}
 
+	void CheckHostCandidateAndStyles()
+	{
+		std::string Error;
+		FMarkupDiagnostic Diagnostic;
+		auto Live = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Error);
+		auto Root = Compile("<Widget id='root'><style>#edited { gap: 3px; }</style>"
+		    "<Widget id='edited' Focusable='true'/></Widget>");
+		auto Edited = FMarkupProgram::Find(Root, "edited");
+		Require(Edited && Live->SetRoot(Root, Error) && Live->Update(0, Error) &&
+		        Live->SetFocus(Edited, Error) && Number(Edited) == 3, Error);
+		int Events = 0;
+		auto Subscription = Edited->Subscribe(Platform::EEventType::KeyDown, false,
+		    [&](FEvent&) { ++Events; }, Error);
+		Require(Subscription.IsConnected(), Error);
+		FPropertyValue CommittedColor;
+		Require(Edited->Get(EProperty::TextColor, CommittedColor, Error), Error);
+		auto PendingChild = FWidget::Create();
+		int GetterCalls = 0;
+		const FPropertyValue PendingColor = Graphics::FColor{1, 0, 0, 1};
+		Require(Root->AddChild(PendingChild, Error) && Root->Bind(EProperty::TextColor, [&](auto& Value, auto&)
+		{
+			++GetterCalls;
+			Value = PendingColor;
+			return true;
+		}, Error), Error);
+
+		const auto Accepted = Live->ValidateCandidate([&](std::string& Failure)
+		{
+			Require(!Live->SetRoot({}, Failure) && !Live->SetViewport({200, 100, 1}, Failure) &&
+			        !Root->SetId("changed", Failure) && !Subscription.Disconnect(Failure),
+			    "candidate validation allowed mutation of the mounted tree or its event subscription");
+			FPropertyValue Color;
+			Require(Edited->Get(EProperty::TextColor, Color, Failure) && PropertyValuesEqual(Color, CommittedColor) &&
+			        !PendingChild->Get(EProperty::TextColor, Color, Failure) && Failure == "gui.binding_uninitialized" &&
+			        GetterCalls == 0, "candidate read evaluated a pending property in the mounted tree");
+			auto Candidate = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Failure);
+			Require(Candidate && Candidate->SetRoot(Compile("<Widget id='candidate' />"), Failure) &&
+			        Candidate->Update(0, Failure) && Candidate->Close(Failure), Failure);
+			Failure = "host rejected laid-out candidate";
+			return false;
+		}, Error);
+		Require(!Accepted && Error == "host rejected laid-out candidate" &&
+		        Live->GetRoot() == Root && Live->GetFocus() == Edited && Root->GetId() == "root" &&
+		        Subscription.IsConnected(), "candidate rejection changed the mounted page: " + Error);
+		FPropertyValue UpdatedColor;
+		Require(Live->Update(0, Error) && GetterCalls > 0 &&
+		        PendingChild->Get(EProperty::TextColor, UpdatedColor, Error) && PropertyValuesEqual(UpdatedColor, PendingColor),
+		    "normal updates must resume mounted property evaluation after validation: " + Error);
+		Platform::FEvent Key;
+		Key.Type = Platform::EEventType::KeyDown;
+		Key.WindowId = 1;
+		Key.Key = Platform::EKey::Enter;
+		bool Handled = false;
+		const bool bDispatched = Live->ProcessEvent(Key, Handled, Error);
+		Require(bDispatched && Events == 1, "mounted control lost its event: " + Error);
+
+		const auto Bad = FStyleSheet::Compile({"page.vswml",
+		    "#edited { --a: var(--b); --b: var(--a); gap: var(--a); }"}, Diagnostic);
+		const auto Replacement = FStyleSheet::Compile({"page.vswml", "#edited:focus { gap: 9px; }"}, Diagnostic);
+		const auto Scope = Root->GetDeclarationScope();
+		Require(Bad && Replacement && Scope != 0, Diagnostic.Format());
+		Require(!Live->ReplaceStyleSheet(Scope, "page.vswml", Bad, Error) &&
+		        Error.find("style_variable_cycle") != std::string::npos && Live->Update(1, Error) &&
+		        Number(Edited) == 3 && Live->GetFocus() == Edited, "rejected stylesheet changed the live page: " + Error);
+		Require(!Live->ReplaceStyleSheet(Scope + 1, "page.vswml", Replacement, Error) &&
+		        Live->ReplaceStyleSheet(Scope, "page.vswml", Replacement, Error) && Live->Update(2, Error) &&
+		        Number(Edited) == 9 && FMarkupProgram::Find(Root, "edited") == Edited &&
+		        Live->GetFocus() == Edited && Subscription.IsConnected(), "replacing styles rebuilt controls or lost focus: " + Error);
+		Require(Live->Close(Error), Error);
+
+		auto CompiledRoot = FWidget::Create();
+		const auto CompiledScope = FWidget::AllocateNameScope();
+		const auto Before = FStyleSheet::Compile({"compiled.vswcss", "Widget { gap: 2px; }"}, Diagnostic);
+		const auto After = FStyleSheet::Compile({"compiled.vswcss", "Widget { gap: 8px; }"}, Diagnostic);
+		auto Compiled = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Error);
+		Require(Before && After && Compiled && CompiledRoot->AdoptDeclarationScope(CompiledScope, Error) &&
+		        CompiledRoot->SetStyleType(CompiledScope, "Widget", {}, Error) &&
+		        CompiledRoot->AttachStyleSheet(CompiledScope, Before, Error) &&
+		        Compiled->SetRoot(CompiledRoot, Error) && Compiled->Update(0, Error) && Number(CompiledRoot) == 2 &&
+		        Compiled->ReplaceStyleSheet(CompiledScope, "compiled.vswcss", After, Error) &&
+		        Compiled->Update(1, Error) && Number(CompiledRoot) == 8 && Compiled->Close(Error),
+		    "compiler-attached styles retain the widget when replaced: " + Error);
+	}
+
+	void CheckStyleReplacementRetainsContext()
+	{
+		std::string Error;
+		FMarkupDiagnostic Diagnostic;
+		auto Root = FWidget::Create();
+		const auto Scope = FWidget::AllocateNameScope();
+		auto Before = FStyleSheet::CompileTyped({"owned.vswcss", "Widget { gap: 2px; accent: 2; }"}, Diagnostic);
+		const auto After = FStyleSheet::CompileTyped({"owned.vswcss", "Widget { gap: 8px; accent: 8; }"}, Diagnostic);
+		const std::weak_ptr<const FStyleSheet> OriginalSheet = Before;
+		bool bClosedAfterReplacement = false;
+		bool bReleasedOwner = false;
+		auto Backend = std::make_unique<FBackend>();
+		Backend->OnClose = [&]
+		{
+			bClosedAfterReplacement = OriginalSheet.expired();
+		};
+		auto Context = FContext::Create(std::move(Backend), {100, 100, 1}, Error);
+		const std::weak_ptr<FContext> OriginalContext = Context;
+		FStyleProperty Accent;
+		Accent.Name = "accent";
+		Accent.Decode = [&](std::string_view Text, FStyleValue& Value, std::string&)
+		{
+			if (Text == "8" && Context)
+			{
+				Context.reset();
+				bReleasedOwner = true;
+			}
+			Value = FPropertyValue(Text == "8" ? 8.0 : 2.0);
+			return true;
+		};
+		Require(Context && Before && After && Root->SetStyleType(Scope, "Widget", {}, Error) &&
+		        Root->RegisterStyleProperty(std::move(Accent), Error) && Root->AttachStyleSheet(Scope, Before, Error) &&
+		        Context->SetRoot(Root, Error) && Context->Update(0, Error) && Number(Root) == 2, Diagnostic.Format() + Error);
+		Before.reset();
+		const bool bReplaced = Context->ReplaceStyleSheet(Scope, "owned.vswcss", After, Error);
+		Require(bReplaced && bReleasedOwner && bClosedAfterReplacement && OriginalContext.expired(),
+		    "stylesheet replacement must finish before releasing its context: " + Error);
+		auto Remounted = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Error);
+		Require(Remounted && Remounted->SetRoot(Root, Error) && Remounted->Update(0, Error) &&
+		        Number(Root) == 8 && Remounted->Close(Error), "the remounted widget lost its committed stylesheet: " + Error);
+	}
+
 	void CheckDiagnostics()
 	{
 		FMarkupDiagnostic Diagnostic;
@@ -615,6 +747,8 @@ int main()
 		CheckScopes();
 		CheckVariablesAndTheme();
 		CheckCompiledStyleReuse();
+		CheckHostCandidateAndStyles();
+		CheckStyleReplacementRetainsContext();
 		CheckDiagnostics();
 		CheckFiles();
 		CheckImageReferences();

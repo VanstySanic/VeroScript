@@ -21,7 +21,9 @@
 #include "VeroScriptPath.h"
 #include "VeroScriptVm.h"
 #include "VeroScriptVariantInternal.h"
+#include "VeroScriptValueGraphInternal.h"
 #include "ExecutionSupport/VeroScriptExecutionCleanup.h"
+#include "ExecutionSupport/VeroScriptCoroutineInternal.h"
 #include "ExecutionSupport/VeroScriptNativeBindingCache.h"
 #if defined(VEROSCRIPT_WITH_APPLICATION)
 #include "VeroScriptApplication.h"
@@ -32,6 +34,7 @@
 #include <atomic>
 #include <cctype>
 #include <deque>
+#include <exception>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -41,6 +44,33 @@
 
 namespace VeroScript
 {
+	struct FCoroutineIdentity
+	{
+		std::weak_ptr<const void> Owner;
+		std::uint64_t Generation = 0;
+		ECoroutineState State = ECoroutineState::Running;
+		std::uint64_t ExecutedInstructions = 0;
+	};
+
+	struct FSessionCoroutine
+	{
+		explicit FSessionCoroutine(IEngineHost& Host) : Streams(Host)
+		{
+		}
+
+		FHostStreamBridge Streams;
+		std::unique_ptr<VeroScriptVm> Vm;
+		std::shared_ptr<FCoroutineIdentity> Identity;
+		std::uint16_t Entry = 0;
+	};
+
+	struct FSessionCoroutineSet
+	{
+		std::unordered_map<const FCoroutineIdentity*, std::unique_ptr<FSessionCoroutine>> Active;
+		std::shared_ptr<const std::vector<std::uint8_t>> SuspensionIndex;
+		std::uint64_t SuspensionGeneration = 0;
+	};
+
 	struct FSessionJitState
 	{
 		const FBytecodeModule* Module = nullptr;
@@ -97,8 +127,18 @@ namespace VeroScript
 			OperandStack.swap(Vm.OperandStack);
 			Frames.swap(Vm.Frames);
 			FreeFrames.swap(Vm.FreeFrames);
-			if (Vm.NativeBindingCacheBytes != 0 && Vm.NativeBindingCacheBytes <= NativeBindingCache::MaxRetainedBytes)
+			VersionedBuilds += Vm.bVersionedNativeBindingValidated;
+			VersionedHits += Vm.bVersionedNativeBindingHit;
+			const auto Limit = Vm.BoundNativeSnapshot ? NativeBindingCache::MaxVersionedRetainedBytes
+			    : NativeBindingCache::MaxRetainedBytes;
+			if (Vm.NativeBindingCacheBytes != 0 && Vm.NativeBindingCacheBytes <= Limit &&
+			    Vm.NativeBindingIndexBytes <= Limit - Vm.NativeBindingCacheBytes)
 			{
+				if (!Vm.BoundNativeSnapshot)
+				{
+					Vm.NativeBindingIndices.reset();
+					Vm.ActiveNativeIndexSource = nullptr;
+				}
 				SwapNativeBindings(Vm);
 			}
 		}
@@ -106,6 +146,22 @@ namespace VeroScript
 		{
 			// Configure the idle VM's environment before leasing these snapshots:
 			// changing environments must retire the VM's previous binding leases.
+			const auto RebaseSource = [](const auto* Source, const auto& Standard, const auto& Bound,
+			                              const auto& NextStandard, const auto& NextBound)
+			{
+				if (Source == &Standard) return &NextStandard;
+				if (Source == &Bound) return &NextBound;
+				return Source;
+			};
+			const auto* VmIndexSource = RebaseSource(Vm.ActiveNativeIndexSource,
+			    Vm.StandardNativeStorage, Vm.BoundNativeStorage, StandardNativeStorage, BoundNativeStorage);
+			Vm.ActiveNativeIndexSource = RebaseSource(ActiveNativeIndexSource,
+			    StandardNativeStorage, BoundNativeStorage, Vm.StandardNativeStorage, Vm.BoundNativeStorage);
+			ActiveNativeIndexSource = VmIndexSource;
+			NativeBindingIndices.swap(Vm.NativeBindingIndices);
+			BoundNativeSnapshot.swap(Vm.BoundNativeSnapshot);
+			BoundNativeProgram.swap(Vm.BoundNativeProgram);
+			std::swap(NativeBindingIndexBytes, Vm.NativeBindingIndexBytes);
 			StandardNativeStorage.swap(Vm.StandardNativeStorage);
 			BoundNativeStorage.swap(Vm.BoundNativeStorage);
 			NativeBindingSourceSnapshot.swap(Vm.NativeBindingSourceSnapshot);
@@ -126,6 +182,11 @@ namespace VeroScript
 			BoundNativeSource = nullptr;
 			BoundNativeRevision = 0;
 			BoundNativeOwner.reset();
+			BoundNativeSnapshot.reset();
+			BoundNativeProgram.reset();
+			NativeBindingIndices.reset();
+			ActiveNativeIndexSource = nullptr;
+			NativeBindingIndexBytes = 0;
 			NativeBindingCacheBytes = 0;
 		}
 
@@ -147,7 +208,14 @@ namespace VeroScript
 		const std::vector<FNativeFunction>* BoundNativeSource = nullptr;
 		std::uint64_t BoundNativeRevision = 0;
 		std::shared_ptr<const void> BoundNativeOwner;
+		std::shared_ptr<const IHostBindingCatalog> BoundNativeSnapshot;
+		std::weak_ptr<const FBytecodeModule> BoundNativeProgram;
+		const std::vector<FNativeFunction>* ActiveNativeIndexSource = nullptr;
+		std::unique_ptr<VeroScriptVm::FNativeBindingIndices> NativeBindingIndices;
+		std::size_t NativeBindingIndexBytes = 0;
 		std::size_t NativeBindingCacheBytes = 0;
+		std::size_t VersionedBuilds = 0;
+		std::size_t VersionedHits = 0;
 		std::unique_ptr<FHostStreamBridge> CallBridge;
 		ModuleMeta::FFreeFunctionLookupCache FreeFunctionLookup;
 	};
@@ -166,6 +234,31 @@ namespace VeroScript
 			}
 			while (!NextId.compare_exchange_weak(Id, Id + 1, std::memory_order_relaxed));
 			return Id;
+		}
+
+		std::uint16_t FindGlobalSlot(const FBytecodeModule& Module, const std::string_view Name, bool& bAmbiguous)
+		{
+			bAmbiguous = false;
+			if (const auto Found = Module.GlobalSlots.find(std::string(Name)); Found != Module.GlobalSlots.end())
+			{
+				return Found->second;
+			}
+			constexpr auto Invalid = static_cast<std::uint16_t>(-1);
+			std::uint16_t Slot = Invalid;
+			for (const auto& Entry : Module.GlobalSlots)
+			{
+				if (!ModuleMeta::TypeNameMatches(Entry.first, Name))
+				{
+					continue;
+				}
+				if (Slot != Invalid)
+				{
+					bAmbiguous = true;
+					return Invalid;
+				}
+				Slot = Entry.second;
+			}
+			return Slot;
 		}
 
 		struct FSessionCallbackGuard
@@ -360,6 +453,20 @@ namespace VeroScript
 
 	VeroScriptSession::~VeroScriptSession() noexcept
 	{
+		if (DebugBridge)
+		{
+			const FSessionCallbackGuard CallbackGuard(bRunning);
+			const FSessionCallbackGuard CleanupGuard(bCleaningUp);
+			auto Bridge = std::move(DebugBridge);
+			Bridge->Detached();
+		}
+		try
+		{
+			(void)CancelCoroutines();
+		}
+		catch (...)
+		{
+		}
 		// A staged replacement has not committed its initialization. Restore its
 		// defining metadata before releasing callables from the previous program.
 		try
@@ -396,10 +503,6 @@ namespace VeroScript
 		}
 		const FSessionCallbackGuard CallbackGuard(bRunning);
 		const FSessionCallbackGuard CleanupGuard(bCleaningUp);
-		if (auto Bridge = std::move(DebugBridge))
-		{
-			Bridge->Detached();
-		}
 		// Destruction must not terminate the host if cleanup encounters resource
 		// exhaustion or an exceptional host callback. Keep the phases isolated so
 		// one failure cannot prevent the remaining owned state from being released.
@@ -713,7 +816,7 @@ namespace VeroScript
 		{
 			return;
 		}
-		MutationCallback = std::move(Callback);
+		MutationCallback = Callback ? std::make_shared<const FMutationCallback>(std::move(Callback)) : nullptr;
 		ReusableJit.reset();
 	}
 
@@ -760,14 +863,14 @@ namespace VeroScript
 
 	void VeroScriptSession::SetHotReloadEnabled(const bool bEnable)
 	{
-		if (bHotReloadEnabled == bEnable || RejectIfRunning("SetHotReloadEnabled"))
+		if (bHotReloadEnabled == bEnable || RejectIfRunning("SetHotReloadEnabled") || RequiresReset())
 		{
 			return;
 		}
-		if (!bEnable)
+		if (!bEnable && !bCoroutinesEnabled)
 		{
 			RestorePendingHotReload();
-			if (PendingHotReloadRollback) return;
+			if (PendingHotReloadRollback || RequiresReset()) return;
 			DiscardHotReloadState();
 		}
 		bHotReloadEnabled = bEnable;
@@ -1020,8 +1123,24 @@ namespace VeroScript
 
 	FSessionDebugProgramView VeroScriptSession::GetDebugProgram() const noexcept
 	{
+		if (PendingHotReloadRollback && PendingHotReloadRollback->bDeferPublication)
+		{
+			const auto* Catalog = PreviousHotReloadEnvironment
+			    ? PreviousHotReloadEnvironment->GetDescription().Bindings.get() : nullptr;
+			return {PreviousHotReloadModule.get(), Catalog ? Catalog : &Bindings, &SourceOverlays,
+			    PreviousHotReloadFilePath, PreviousHotReloadProgramGeneration, ProgramOwner, PreviousHotReloadEnvironment.get()};
+		}
 		return {Module.get(), &EffectiveBindings(), &SourceOverlays,
 		    FilePath, ProgramGeneration, ProgramOwner, ModuleEnvironment.get()};
+	}
+
+	bool VeroScriptSession::MatchesProgramGeneration(
+	    const std::weak_ptr<const void>& Owner,
+	    const std::uint64_t Generation) const noexcept
+	{
+		const auto Program = GetDebugProgram();
+		return Program.Module && Generation == Program.Generation &&
+		    !Owner.owner_before(ProgramOwner) && !ProgramOwner.owner_before(Owner);
 	}
 
 	void VeroScriptSession::SetCapabilities(const FScriptCapabilities InCapabilities)
@@ -1475,7 +1594,7 @@ namespace VeroScript
 			    &EffectiveBindings().GetNativeFunctions(), &SourceOverlays, &DefineViews, &PredefinedMacros,
 			    &StdlibViews, &EffectiveBindings(), &ImplicitImportViews, bAllowCircularImports,
 			    bAllowProjectWideAccess, bUseBytecodeCache && !bHotReloadEnabled, BytecodeCacheDirectory,
-			    &AnnotationProcessing, &CompileProcessing, &ScriptOptions, ModuleEnvironment);
+			    &AnnotationProcessing, &CompileProcessing, &ScriptOptions, ModuleEnvironment, bCoroutinesEnabled);
 		}
 		return CommitModule(NewModule, std::string{}, CompileResult);
 	}
@@ -1556,6 +1675,281 @@ namespace VeroScript
 		return LoadApplicationInternal(std::move(App), true);
 	}
 
+	FRunResult VeroScriptSession::PrepareReloadApplication(std::shared_ptr<const Application::FApplication> App)
+	{
+		return PrepareReloadApplication(std::move(App), FReloadMigration{});
+	}
+
+	FRunResult VeroScriptSession::PrepareReloadApplication(std::shared_ptr<const Application::FApplication> App,
+	    const FReloadMigration& Migration)
+	{
+		auto Result = LoadApplicationInternal(std::move(App), true, true, &Migration);
+		if (!Result.bSuccess) return Result;
+		try
+		{
+			std::string Failure;
+			if (!Migration.HostKeys.empty() && !RemapHostKeyIdentities(Migration.HostKeys, Failure))
+			{
+				Result = {};
+				Result.ExitCode = 3;
+				Result.Error = MakeDiagnostic("diag.hot_reload_state_migration_failed",
+				    FSourceLocation{"<session>", 1, 1}, {Failure});
+				Result.Diagnostics = {Result.Error};
+				RestorePendingHotReload();
+				return RequiresReset() ? MakeResetRequiredResult() : Result;
+			}
+			Result = Run(ERunMode::Eval);
+		}
+		catch (...)
+		{
+			RestorePendingHotReload();
+			throw;
+		}
+		if (!Result.bSuccess)
+		{
+			RestorePendingHotReload();
+		}
+		return Result;
+	}
+
+	const FBytecodeModule& FPreparedReloadView::GetModule() const noexcept
+	{
+		return *Session.Module;
+	}
+
+	std::uint64_t FPreparedReloadView::GetGeneration() const noexcept
+	{
+		return Session.ProgramGeneration;
+	}
+
+	bool FPreparedReloadView::VisitGlobal(const std::string_view Name, const FValueVisitor& Visit,
+	    std::string& Error) const
+	{
+		Error.clear();
+		const auto& Module = GetModule();
+		bool bAmbiguous = false;
+		const auto Slot = FindGlobalSlot(Module, Name, bAmbiguous);
+		const auto& Globals = Session.HotReloadState->Globals;
+		if (!Visit || Slot >= Globals.size() ||
+		    (Slot < Module.GlobalMetadata.size() && Module.GlobalMetadata[Slot].bLocalStatic))
+		{
+			Error = (bAmbiguous ? "ambiguous candidate global: " : "candidate global is unavailable: ") + std::string(Name);
+			return false;
+		}
+		const auto* Value = UnwrapClosureReferenceCell(&Globals[Slot]);
+		if (!Value)
+		{
+			Error = "candidate global has an invalid reference binding";
+			return false;
+		}
+		const FSessionCallbackGuard Guard(bBorrowingValues);
+		return Visit(*Value, Error);
+	}
+
+	bool FPreparedReloadView::VisitClassDefaults(const std::string_view Type, const FObjectVisitor& Visit,
+	    std::string& Error) const
+	{
+		Error.clear();
+		if (!InspectionFailure.empty())
+		{
+			Error = InspectionFailure;
+			return false;
+		}
+		if (bBorrowingValues)
+		{
+			Error = "candidate class defaults cannot be evaluated during a value visit";
+			return false;
+		}
+		const FSessionCallbackGuard Guard(bBorrowingValues);
+		if (Session.VisitPreparedClassDefaults(Type, Visit, Error)) return true;
+		InspectionFailure = Error.empty() ? "candidate class defaults were rejected" : Error;
+		Error = InspectionFailure;
+		return false;
+	}
+
+	FRunResult VeroScriptSession::ValidatePreparedReload(
+	    const std::function<bool(const FPreparedReloadView&, std::string&)>& Validate)
+	{
+		FRunResult Result;
+		const FSourceLocation Location{"<session>", 1, 1};
+		const bool bOwnerThread = std::this_thread::get_id() == OwnerThreadId;
+		if (bOwnerThread && RequiresReset()) return MakeResetRequiredResult();
+		if (!bOwnerThread || !Validate || bRunning || !HasPreparedReload())
+		{
+			Result.ExitCode = 2;
+			Result.Error = MakeDiagnostic("diag.hot_reload_validation_requires_prepared", Location);
+			Result.Diagnostics = {Result.Error};
+			return Result;
+		}
+		std::string Failure;
+		{
+			const FSessionCallbackGuard Guard(bRunning);
+			const FPreparedReloadView View(*this);
+			try
+			{
+				Result.bSuccess = Validate(View, Failure) && View.InspectionFailure.empty() && !RequiresReset();
+				if (!View.InspectionFailure.empty())
+				{
+					Failure = View.InspectionFailure;
+				}
+			}
+			catch (const std::exception& Exception)
+			{
+				Failure = Exception.what();
+			}
+			catch (...)
+			{
+			}
+		}
+		if (Result.bSuccess)
+		{
+			Result.ExitCode = 0;
+			return Result;
+		}
+		Result.ExitCode = 2;
+		Result.Error = Failure.empty()
+		    ? MakeDiagnostic("diag.hot_reload_candidate_rejected", Location)
+		    : MakeDiagnostic("diag.hot_reload_candidate_validation_failed", Location, {Failure});
+		Result.Diagnostics = {Result.Error};
+		RestorePendingHotReload();
+		if (RequiresReset())
+		{
+			const auto Reset = MakeResetRequiredResult();
+			Result.ExitCode = Reset.ExitCode;
+			Result.Diagnostics.insert(Result.Diagnostics.end(), Reset.Diagnostics.begin(), Reset.Diagnostics.end());
+		}
+		return Result;
+	}
+
+	bool VeroScriptSession::VisitPreparedClassDefaults(const std::string_view Type,
+	    const FPreparedReloadView::FObjectVisitor& Visit, std::string& Error)
+	{
+		if (!Visit || Type.empty())
+		{
+			Error = "candidate class defaults require a type and a visitor";
+			return false;
+		}
+		FHostStreamBridge Bridge(Host);
+		VeroScriptVm Vm(Bridge.OutputStream(), InputStreamOrCin(), Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
+		if (!ConfigureExecutionVm(Vm))
+		{
+			Error = Vm.GetError().Message;
+			return false;
+		}
+		std::vector<FValue> Owned;
+		Owned.reserve(1);
+		FObjectHandle Prototype;
+		const bool bConstructed = Vm.ConstructObjectInternal(*Module, Type, {}, Prototype, HotReloadState.get(),
+		    &EffectiveBindings().GetNativeFunctions(), PendingHotReloadRollback.get(), true, true);
+		const bool bComplete = bConstructed && !Vm.WasExitRequested() && Prototype;
+		if (!bComplete)
+		{
+			Error = Vm.WasExitRequested() ? "candidate field initialization requested script exit" : Vm.GetError().Message;
+		}
+		if (!Prototype) return false;
+		Owned.emplace_back(Prototype);
+		bool bAccepted = false;
+		std::exception_ptr CallbackError;
+		try
+		{
+			if (bComplete)
+			{
+				const auto Defaults = ApplyClassDefaultsInternal(Prototype, true, true);
+				if (Defaults.bSuccess)
+				{
+					bAccepted = Visit(*Prototype, Error);
+				}
+				else
+				{
+					Error = Defaults.Error.Message;
+				}
+			}
+		}
+		catch (...)
+		{
+			CallbackError = std::current_exception();
+		}
+		Prototype.reset();
+		std::string CleanupError;
+		const bool bCleaned = CleanValueRoots(Owned, ValueRoots->SnapshotLiveValues(), &CleanupError);
+		if (!bCleaned && Error.empty())
+		{
+			Error = std::move(CleanupError);
+		}
+		if (CallbackError)
+		{
+			std::rethrow_exception(CallbackError);
+		}
+		return bAccepted && bCleaned;
+	}
+
+	FRunResult VeroScriptSession::MakePreparedReloadResult() const
+	{
+		FRunResult Result;
+		Result.ExitCode = 2;
+		Result.Error.Message = "settle the prepared application reload before using the session";
+		Result.Error.Location.FileLabel = "<session>";
+		Result.Diagnostics = {Result.Error};
+		return Result;
+	}
+
+	FRunResult VeroScriptSession::CommitReload()
+	{
+		if (RequiresReset()) return MakeResetRequiredResult();
+		FRunResult Result;
+		if (bRunning || !HasPreparedReload() || std::this_thread::get_id() != OwnerThreadId)
+		{
+			Result.ExitCode = 2;
+			Result.Error.Message = "commit requires a prepared reload on the idle session owner thread";
+			Result.Diagnostics = {Result.Error};
+			return Result;
+		}
+		FValueSafePoint ValueSafePoint(*this);
+		{
+			const FSessionCallbackGuard Guard(bRunning);
+			FHostStreamBridge Bridge(Host);
+			PendingHotReloadRollback->bDeferPublication = false;
+			Result.bSuccess = true;
+			Result.ExitCode = 0;
+			try
+			{
+				SettlePendingHotReload(Result, Bridge.ErrorStream());
+			}
+			catch (...)
+			{
+				// A failure before publication must leave rollback available.
+				if (PendingHotReloadRollback && HasPreparedReload())
+				{
+					PendingHotReloadRollback->bDeferPublication = true;
+				}
+				throw;
+			}
+			if (CommittedProgramGeneration == ProgramGeneration)
+			{
+				NotifyDebugProgramChanged();
+			}
+		}
+		return ValueSafePoint.Finish(std::move(Result));
+	}
+
+	FRunResult VeroScriptSession::RollbackReload()
+	{
+		if (RequiresReset()) return MakeResetRequiredResult();
+		FRunResult Result;
+		if (bRunning || !HasPreparedReload() || std::this_thread::get_id() != OwnerThreadId)
+		{
+			Result.ExitCode = 2;
+			Result.Error.Message = "rollback requires a prepared reload on the idle session owner thread";
+			Result.Diagnostics = {Result.Error};
+			return Result;
+		}
+		RestorePendingHotReload();
+		if (RequiresReset()) return MakeResetRequiredResult();
+		Result.bSuccess = !PendingHotReloadRollback;
+		Result.ExitCode = Result.bSuccess ? 0 : 2;
+		return Result;
+	}
+
 	FRunResult VeroScriptSession::LoadApplication(const std::string_view Path,
 	    const Application::FApplicationServices& Services)
 	{
@@ -1624,7 +2018,7 @@ namespace VeroScript
 		    Bridge.ErrorStream(), OutModule, &EffectiveBindings().GetNativeFunctions(), &SourceOverlays,
 		    &DefineViews, &PredefinedMacros, BytecodeCacheDirectory, &StdlibViews, &EffectiveBindings(),
 		    &ImplicitImportViews, bAllowCircularImports, bAllowProjectWideAccess, &AnnotationProcessing,
-		    &CompileProcessing, &ScriptOptions, ModuleEnvironment);
+		    &CompileProcessing, &ScriptOptions, ModuleEnvironment, bCoroutinesEnabled);
 	}
 
 	FRunResult VeroScriptSession::CommitCompiledFile(
@@ -1697,7 +2091,7 @@ namespace VeroScript
 			    Bridge.ErrorStream(), NewModule, &EffectiveBindings().GetNativeFunctions(), &SourceOverlays,
 			    &DefineViews, &PredefinedMacros, BytecodeCacheDirectory, &StdlibViews, &EffectiveBindings(),
 			    &ImplicitImportViews, bAllowCircularImports, bAllowProjectWideAccess, &AnnotationProcessing,
-			    &CompileProcessing, &ScriptOptions, ModuleEnvironment);
+			    &CompileProcessing, &ScriptOptions, ModuleEnvironment, bCoroutinesEnabled);
 		}
 		if (!CompileResult.bSuccess || !NewModule)
 		{
@@ -1875,7 +2269,7 @@ namespace VeroScript
 	FReloadStatus VeroScriptSession::GetReloadStatus() const noexcept
 	{
 		auto Status = ReloadStatus;
-		Status.CurrentGeneration = Module ? ProgramGeneration : 0;
+		Status.CurrentGeneration = Module ? GetDebugProgram().Generation : 0;
 		Status.CommittedGeneration = Module ? CommittedProgramGeneration : 0;
 		if (RequiresReset())
 		{
@@ -1973,9 +2367,297 @@ namespace VeroScript
 		}
 	}
 
+	namespace
+	{
+		FCoroutineResult RejectCoroutine(std::string Message)
+		{
+			FCoroutineResult Result;
+			Result.Execution.ExitCode = 2;
+			Result.Execution.Error.Message = Locale::Translate(Message);
+			Result.Execution.Error.Location.FileLabel = "<session>";
+			Result.Execution.Diagnostics = {Result.Execution.Error};
+			return Result;
+		}
+	}
+
+	bool VeroScriptSession::SetCoroutinesEnabled(const bool Enabled)
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || Module || RejectIfRunning("SetCoroutinesEnabled")) return false;
+		bCoroutinesEnabled = Enabled;
+		return true;
+	}
+
+	bool VeroScriptSession::HasActiveCoroutines() const noexcept
+	{
+		return Coroutines && !Coroutines->Active.empty();
+	}
+
+	ECoroutineState VeroScriptSession::GetCoroutineState(const FCoroutineHandle& Handle) const noexcept
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || !Handle.Identity || !Module ||
+		    Handle.Identity->Owner.owner_before(ProgramOwner) || ProgramOwner.owner_before(Handle.Identity->Owner) ||
+		    Handle.Identity->Generation != ProgramGeneration)
+		{
+			return ECoroutineState::Invalid;
+		}
+		return Handle.Identity->State;
+	}
+
+	FCoroutineResult VeroScriptSession::StartCoroutine(const std::string_view Name,
+	    const std::vector<FValue>& Arguments, FCoroutineHandle& Handle,
+	    const std::chrono::steady_clock::time_point Deadline)
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || bRunning || RequiresReset() ||
+		    PendingHotReloadRollback || !bCoroutinesEnabled || !Module || !HotReloadState)
+		{
+			return RejectCoroutine("start requires an idle owner thread and a loaded coroutine-enabled program");
+		}
+		FExecutionGovernanceState Timing;
+		Timing.Begin(ExecutionLimits, Deadline);
+		std::uint16_t Function = 0;
+		if (Arguments.size() > 255 || ModuleMeta::TryResolveFreeFunction(*Module, Name,
+		        static_cast<std::uint8_t>(Arguments.size()), Function, Arguments.data()) != EMethodResolveStatus::Found)
+		{
+			return RejectCoroutine("coroutine entry must resolve to one free function");
+		}
+		for (const auto& Argument : Arguments)
+		{
+			if (!VisitValueGraph(Argument, [](const FValue& Value, const void*)
+			    {
+				    return !std::holds_alternative<FLocalRef>(Value) &&
+				        !std::holds_alternative<FGlobalRef>(Value) &&
+				        !std::holds_alternative<FThisFieldRef>(Value) &&
+				        !std::holds_alternative<FIndexRef>(Value) &&
+				        !std::holds_alternative<FMapEntryRef>(Value);
+			    }))
+			{
+				return RejectCoroutine("coroutine arguments cannot borrow execution storage");
+			}
+		}
+		if (!Coroutines)
+		{
+			Coroutines = std::make_unique<FSessionCoroutineSet>();
+		}
+		auto Entry = std::make_unique<FSessionCoroutine>(Host);
+		Entry->Identity = std::make_shared<FCoroutineIdentity>();
+		Entry->Identity->Owner = ProgramOwner;
+		Entry->Identity->Generation = ProgramGeneration;
+		Entry->Entry = Function;
+		Entry->Vm.reset(new VeroScriptVm(Entry->Streams.OutputStream(), InputStreamOrCin(),
+		    Entry->Streams.ErrorStream(), VmExecutionDomain, ProgramOwner));
+		// Keep the deadline established at admission even if a debug hook or
+		// preparation delays the VM's own execution initialization.
+		Entry->Vm->SetExecutionDeadline(Timing.Deadline);
+		const auto Id = Entry->Identity;
+		Coroutines->Active.emplace(Id.get(), std::move(Entry));
+		Handle.Identity = Id;
+		return DriveCoroutine(*Coroutines->Active.at(Id.get()), &Arguments, false);
+	}
+
+	FCoroutineResult VeroScriptSession::ResumeCoroutine(const FCoroutineHandle& Handle)
+	{
+		return DriveCoroutine(Handle, false);
+	}
+
+	FCoroutineResult VeroScriptSession::CancelCoroutine(const FCoroutineHandle& Handle)
+	{
+		return DriveCoroutine(Handle, true);
+	}
+
+	FCoroutineResult VeroScriptSession::DriveCoroutine(const FCoroutineHandle& Handle, const bool bCancel)
+	{
+		const auto State = GetCoroutineState(Handle);
+		if (State == ECoroutineState::Invalid || bRunning || PendingHotReloadRollback || (RequiresReset() && !bCancel))
+		{
+			return RejectCoroutine("invalid coroutine handle or execution is busy");
+		}
+		const auto Found = Coroutines->Active.find(Handle.Identity.get());
+		if (Found == Coroutines->Active.end())
+		{
+			auto Result = RejectCoroutine("coroutine has already ended");
+			Result.State = State;
+			Result.ExecutedInstructions = Handle.Identity->ExecutedInstructions;
+			return Result;
+		}
+		return DriveCoroutine(*Found->second, nullptr, bCancel);
+	}
+
+	bool VeroScriptSession::CancelCoroutines()
+	{
+		if (std::this_thread::get_id() != OwnerThreadId || bRunning) return false;
+		if (!HasActiveCoroutines()) return true;
+		std::vector<FCoroutineHandle> Handles;
+		Handles.reserve(Coroutines->Active.size());
+		for (const auto& Entry : Coroutines->Active)
+		{
+			FCoroutineHandle Handle;
+			Handle.Identity = Entry.second->Identity;
+			Handles.push_back(std::move(Handle));
+		}
+		bool bOk = true;
+		for (const auto& Handle : Handles)
+		{
+			const auto Result = CancelCoroutine(Handle);
+			bOk &= Result.State == ECoroutineState::Cancelled && !RequiresReset();
+		}
+		return bOk;
+	}
+
+	FCoroutineResult VeroScriptSession::DriveCoroutine(FSessionCoroutine& Entry,
+	    const std::vector<FValue>* const Arguments, const bool bCancel)
+	{
+		const auto Identity = Entry.Identity;
+		auto& Vm = *Entry.Vm;
+		FValue Value = std::int32_t{0};
+		FValueSafePoint SafePoint(*this, Arguments, &Value);
+		FCoroutineResult Result;
+		std::string RootError;
+		if (!bCancel && (!SafePoint.Ready() || !ValueRoots->Reserve(Result.Value, RootError)))
+		{
+			if (Arguments)
+			{
+				Identity->State = ECoroutineState::Failed;
+				Coroutines->Active.erase(Identity.get());
+			}
+			Result = RejectCoroutine(RootError.empty() ? "cannot enter coroutine value safe point" : std::move(RootError));
+			Result.State = Identity->State;
+			return Result;
+		}
+		{
+			const FSessionRunningGuard Running(bRunning);
+			const FReusableHostBridgeScope Streams(Entry.Streams);
+			const auto& Function = Module->Functions[Entry.Entry];
+			const auto Kind = Arguments ? ESessionDebugExecutionKind::CoroutineStart :
+			    (bCancel ? ESessionDebugExecutionKind::CoroutineCancel : ESessionDebugExecutionKind::CoroutineResume);
+			const auto& Control = Arguments ? ExecutionControl : Vm.GetExecutionControl();
+			FSessionDebugExecutionScope Debug(DebugBridge, GetDebugProgram(), Kind, Function.Name, {}, Control);
+			Identity->State = ECoroutineState::Running;
+			bool bOk = false;
+			try
+			{
+				if (Arguments)
+				{
+					if (ConfigureExecutionVm(Vm))
+					{
+						if (Coroutines->SuspensionGeneration != ProgramGeneration)
+						{
+							Coroutines->SuspensionIndex = FCoroutineExecution::BuildSuspensionIndex(*Module);
+							Coroutines->SuspensionGeneration = ProgramGeneration;
+						}
+						// Suspended calls may interleave on the same owner thread.
+						// Give each logical execution its own mutex ownership.
+						Vm.Executor = std::make_shared<Concurrent::FExecutorState>();
+						Vm.SetDebugger(Debug.GetDebugger());
+						bOk = Vm.StartCoroutineExecution(*Module, Entry.Entry, *Arguments, *HotReloadState,
+						    EffectiveBindings().GetNativeFunctions(), Value, Coroutines->SuspensionIndex);
+					}
+				}
+				else
+				{
+					Vm.SetDebugger(Debug.GetDebugger());
+					bOk = Vm.ResumeCoroutineExecution(*HotReloadState, bCancel, Value);
+				}
+			}
+			catch (const std::exception& Exception)
+			{
+				Vm.JitReportRuntimeError(Exception.what());
+				Vm.MarkExecutionResetRequired();
+			}
+			catch (...)
+			{
+				Vm.JitReportRuntimeError("coroutine execution failed");
+				Vm.MarkExecutionResetRequired();
+			}
+			Debug.Finish();
+			Vm.SetDebugger(nullptr);
+			Result.Execution = FinishVmCall(Vm, Entry.Streams.ErrorStream(), &LastJitStats, &LastJitDiagnostics);
+			Result.Execution.bSuccess &= bOk;
+			Result.ExecutedInstructions = Vm.GetExecutedInstructionCount();
+			Identity->ExecutedInstructions = Result.ExecutedInstructions;
+			bool bParked = bOk && Vm.bCoroutineSuspended;
+			const bool bHasValue = bParked ? Vm.Coroutine->bYieldHasValue :
+			    bOk && !Vm.WasExitRequested() && !Function.bReturnsVoid;
+			if (bHasValue && !ValueRoots->CommitReserved(Result.Value, Value, RootError))
+			{
+				Result.Execution = RejectCoroutine(std::move(RootError)).Execution;
+				Vm.MarkExecutionResetRequired();
+				if (bParked)
+				{
+					FValue Discard;
+					(void)Vm.ResumeCoroutineExecution(*HotReloadState, true, Discard);
+					bParked = false;
+				}
+				bOk = false;
+				Result.Value.Reset();
+			}
+			else if (!bHasValue)
+			{
+				Result.Value.Reset();
+			}
+			const bool bCancelled = Result.Execution.Error.MessageId == "diag.execution_cancelled_by_host";
+			Result.State = bParked ? (Vm.Coroutine->Task ? ECoroutineState::Waiting : ECoroutineState::Yielded) :
+			    (bCancelled ? ECoroutineState::Cancelled : (bOk ? ECoroutineState::Completed : ECoroutineState::Failed));
+			Identity->State = Result.State;
+		}
+		if (Result.State != ECoroutineState::Yielded && Result.State != ECoroutineState::Waiting)
+		{
+			const FSessionCallbackGuard CleanupGuard(bRunning);
+			Coroutines->Active.erase(Identity.get());
+		}
+		Result.Execution = SafePoint.Finish(std::move(Result.Execution));
+		return Result;
+	}
+
+	void VeroScriptSession::CollectCoroutineRoots(std::vector<FValue>& Keep) const
+	{
+		if (!Coroutines) return;
+		const auto KeepValue = [&Keep](const FValue& Value)
+		{
+			// A field reference owns its receiver. Graph cleanup must keep the
+			// receiver even if no ordinary value slot still points to it.
+			if (const auto* Reference = std::get_if<FThisFieldRef>(&Value))
+			{
+				if (Reference->Object)
+				{
+					Keep.emplace_back(Reference->Object);
+				}
+				return;
+			}
+			Keep.push_back(Value);
+		};
+		for (const auto& Entry : Coroutines->Active)
+		{
+			const auto& Vm = *Entry.second->Vm;
+			for (const auto& Value : Vm.OperandStack)
+			{
+				KeepValue(Value);
+			}
+			for (const auto& Frame : Vm.Frames)
+			{
+				for (const auto& Value : Frame.Locals)
+				{
+					KeepValue(Value);
+				}
+				if (Frame.ThisObject)
+				{
+					Keep.emplace_back(Frame.ThisObject);
+				}
+				if (Frame.bHasReturn)
+				{
+					KeepValue(Frame.ReturnValue);
+				}
+				for (const auto& Continuation : Frame.FinallyContinuations)
+				{
+					KeepValue(Continuation.Value);
+				}
+			}
+		}
+	}
+
 	FRunResult VeroScriptSession::Run(const ERunMode RunMode)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FValueSafePoint ValueSafePoint(*this);
 		const auto Dispatch = [&]() -> FRunResult
 		{
@@ -2033,7 +2715,8 @@ namespace VeroScript
 			const FRunningGuard RunningGuard(bRunning);
 			FHostStreamBridge Bridge(Host);
 			const std::vector<std::string_view> ArgViews = MakeScriptArgViews();
-			FSessionDebugExecutionScope DebugScope(DebugBridge, GetDebugProgram(),
+			const bool bPreparing = PendingHotReloadRollback && PendingHotReloadRollback->bDeferPublication;
+			FSessionDebugExecutionScope DebugScope(bPreparing ? nullptr : DebugBridge, GetDebugProgram(),
 			    ESessionDebugExecutionKind::Run,
 			    RunMode == ERunMode::Script ? "main" : "<init>", {}, ExecutionControl, RunMode);
 			VeroScriptVm Vm(Bridge.OutputStream(), InputStreamOrCin(), Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
@@ -2051,9 +2734,7 @@ namespace VeroScript
 			const bool bCanRetainCode = bConfigured && LeaseReusableJit(Vm);
 			FSessionJitExceptionGuard ExceptionGuard{
 			    bCanRetainCode ? ReusableJit.get() : nullptr, Vm, LastJitStats, JitCacheLimits};
-			FHotReloadState* const ExecutionState = bHotReloadEnabled || PendingHotReloadRollback
-			    ? HotReloadState.get()
-			    : nullptr;
+			FHotReloadState* const ExecutionState = PersistentExecutionState();
 			const bool bExecuted = bConfigured && (
 			    ExecutionState
 			    ? Vm.ExecutePersistent(*Module, RunMode, *ExecutionState, PendingHotReloadRollback.get(),
@@ -2167,7 +2848,25 @@ namespace VeroScript
 	    const std::vector<FValue>& Arguments,
 	    FObjectHandle& OutObject)
 	{
+		return ConstructObjectInternal(TypeName, Arguments, OutObject, false);
+	}
+
+	FRunResult VeroScriptSession::CreateObjectStorage(const std::string_view TypeName, FObjectHandle& OutObject)
+	{
+		return ConstructObjectInternal(TypeName, {}, OutObject, true);
+	}
+
+	FRunResult VeroScriptSession::CreateObjectPrototype(const std::string_view TypeName, FObjectHandle& OutPrototype)
+	{
+		return ConstructObjectInternal(TypeName, {}, OutPrototype, true, true);
+	}
+
+	FRunResult VeroScriptSession::ConstructObjectInternal(const std::string_view TypeName,
+	    const std::vector<FValue>& Arguments, FObjectHandle& OutObject, const bool bHostStorage,
+	    const bool bDetachedPrototype)
+	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FValueSafePoint ValueSafePoint(*this, &Arguments, nullptr, &OutObject);
 		const auto Dispatch = [&]() -> FRunResult
 		{
@@ -2259,10 +2958,11 @@ namespace VeroScript
 			    Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
 			const bool bConfigured = ConfigureExecutionVm(Vm);
 			Vm.SetDebugger(DebugScope.GetDebugger());
-			const bool bExecuted = bConfigured && Vm.ConstructObject(
+			const bool bExecuted = bConfigured && Vm.ConstructObjectInternal(
 			    *Module, TypeName, Arguments, Output.Value,
-			    (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
-			    &EffectiveBindings().GetNativeFunctions(), PendingHotReloadRollback.get());
+			    PersistentExecutionState(),
+			    &EffectiveBindings().GetNativeFunctions(), PendingHotReloadRollback.get(), bHostStorage,
+			    bDetachedPrototype);
 			DebugScope.Finish();
 			FRunResult Result = FinishVmCall(Vm, Bridge.ErrorStream(), &LastJitStats, &LastJitDiagnostics);
 			if (!bExecuted && Result.bSuccess)
@@ -2304,7 +3004,7 @@ namespace VeroScript
 	    const bool bOwnerThreadOnly,
 	    const ERetainedThisCapture ThisCapture)
 	{
-		if (bCleaningUp || bCompiling || !Callable || !Module || Callable->ProgramGeneration != ProgramGeneration || Callable->ProgramOwner != ProgramOwner || Callable->FunctionIndex >= Module->Functions.size())
+		if (bCleaningUp || bCompiling || HasPreparedReload() || !Callable || !Module || Callable->ProgramGeneration != ProgramGeneration || Callable->ProgramOwner != ProgramOwner || Callable->FunctionIndex >= Module->Functions.size())
 		{
 			return {};
 		}
@@ -2408,7 +3108,19 @@ namespace VeroScript
 
 	FRunResult VeroScriptSession::ApplyClassDefaults(const FObjectHandle& Object)
 	{
+		return ApplyClassDefaultsInternal(Object, true);
+	}
+
+	FRunResult VeroScriptSession::ApplyOwnClassDefaults(const FObjectHandle& Object)
+	{
+		return ApplyClassDefaultsInternal(Object, false);
+	}
+
+	FRunResult VeroScriptSession::ApplyClassDefaultsInternal(const FObjectHandle& Object, const bool bIncludeBases,
+	    const bool bPreparedInspection)
+	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload() && !bPreparedInspection) return MakePreparedReloadResult();
 		FValueSafePoint ValueSafePoint(*this, nullptr, nullptr, &Object);
 		const auto Dispatch = [&]() -> FRunResult
 		{
@@ -2416,7 +3128,7 @@ namespace VeroScript
 			{
 				return MakeSessionNoModuleResult(Host);
 			}
-			if (bRunning)
+			if (bRunning && !bPreparedInspection)
 			{
 				return MakeSessionReentryResult(Host, "ApplyClassDefaults");
 			}
@@ -2484,7 +3196,11 @@ namespace VeroScript
 				OrderedTypes.push_back(TypeIndex);
 				return true;
 			};
-			if (!Visit(Visit, ObjectTypeIndex))
+			if (!bIncludeBases)
+			{
+				OrderedTypes.push_back(ObjectTypeIndex);
+			}
+			else if (!Visit(Visit, ObjectTypeIndex))
 			{
 				FRunResult Result;
 				Result.ExitCode = 1;
@@ -2496,7 +3212,7 @@ namespace VeroScript
 				return Result;
 			}
 
-			const FSessionRunningGuard RunningGuard(bRunning);
+			const FSessionCallbackGuard RunningGuard(bRunning);
 			FRunResult Result;
 			Result.bSuccess = true;
 			for (const std::uint16_t TypeIndex : OrderedTypes)
@@ -2514,6 +3230,15 @@ namespace VeroScript
 				{
 					continue;
 				}
+				const bool bTrackDefaults = Object->bDetachedPrototype || Object->bFilledFromPrototype;
+				if (bTrackDefaults && Object->SupportData)
+				{
+					const auto& Applied = Object->SupportData->AppliedPrototypeDefaults;
+					if (std::find(Applied.begin(), Applied.end(), DefaultsLinkage) != Applied.end())
+					{
+						continue;
+					}
+				}
 				const auto FunctionIt = Module->FunctionIndices.find(DefaultsLinkage);
 				if (FunctionIt == Module->FunctionIndices.end() || FunctionIt->second >= Module->Functions.size())
 				{
@@ -2525,21 +3250,32 @@ namespace VeroScript
 					Result.Error.Location.FileLabel = "<session>";
 					Result.Diagnostics = {Result.Error};
 					EngineInternal::WriteError(Bridge.ErrorStream(), Result.Error);
-					SettlePendingHotReload(Result, Bridge.ErrorStream());
+					if (!bPreparedInspection)
+					{
+						SettlePendingHotReload(Result, Bridge.ErrorStream());
+					}
 					return Result;
 				}
 
-				FSessionDebugExecutionScope DebugScope(DebugBridge, GetDebugProgram(),
+				FSessionDebugExecutionScope DebugScope(bPreparedInspection ? nullptr : DebugBridge, GetDebugProgram(),
 				    ESessionDebugExecutionKind::ApplyClassDefaults, DefaultsLinkage, Object, ExecutionControl);
 				VeroScriptVm Vm(Bridge.OutputStream(), InputStreamOrCin(), Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
 				const bool bConfigured = ConfigureExecutionVm(Vm);
 				Vm.SetDebugger(DebugScope.GetDebugger());
 				const bool bExecuted = bConfigured && Vm.ExecuteBoundInstanceFunction(
 				    *Module, Object, FunctionIt->second,
-				    (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
+				    PersistentExecutionState(),
 				    &EffectiveBindings().GetNativeFunctions(), PendingHotReloadRollback.get());
 				DebugScope.Finish();
 				Result = FinishVmCall(Vm, Bridge.ErrorStream(), &LastJitStats, &LastJitDiagnostics);
+				if (bPreparedInspection && Result.bExitRequested)
+				{
+					Result = {};
+					Result.ExitCode = 3;
+					Result.Error.Message = "a candidate default block requested script exit";
+					Result.Diagnostics = {Result.Error};
+					return Result;
+				}
 				if (!bExecuted && Result.bSuccess)
 				{
 					Result.bSuccess = false;
@@ -2549,13 +3285,23 @@ namespace VeroScript
 				}
 				if (!Result.bSuccess)
 				{
-					SettlePendingHotReload(Result, Bridge.ErrorStream());
+					if (!bPreparedInspection)
+					{
+						SettlePendingHotReload(Result, Bridge.ErrorStream());
+					}
 					return Result;
+				}
+				if (bTrackDefaults)
+				{
+					Object->EditSupportData().AppliedPrototypeDefaults.push_back(std::move(DefaultsLinkage));
 				}
 			}
 
 			Result.ExitCode = 0;
-			SettlePendingHotReload(Result, Bridge.ErrorStream());
+			if (!bPreparedInspection)
+			{
+				SettlePendingHotReload(Result, Bridge.ErrorStream());
+			}
 			return Result;
 		};
 		FRunResult Completed = ValueSafePoint.Ready() ? Dispatch() : FRunResult{};
@@ -2612,7 +3358,7 @@ namespace VeroScript
 		OutBytes.clear();
 		OutVersion = 0;
 		OutError.clear();
-		if (bRunning || !Module || !Object)
+		if (bRunning || HasPreparedReload() || !Module || !Object)
 		{
 			OutError = bRunning
 			    ? "cannot serialize an object while the session is running"
@@ -2701,7 +3447,7 @@ namespace VeroScript
 			return false;
 		}
 		OutError.clear();
-		if (bRunning || !Module || !Object || (ByteCount != 0 && Bytes == nullptr))
+		if (bRunning || HasPreparedReload() || !Module || !Object || (ByteCount != 0 && Bytes == nullptr))
 		{
 			OutError = bRunning
 			    ? "cannot deserialize an object while the session is running"
@@ -2777,7 +3523,7 @@ namespace VeroScript
 			return false;
 		}
 		OutError.clear();
-		if (bRunning || !Object || !Visitor)
+		if (bRunning || HasPreparedReload() || !Object || !Visitor)
 		{
 			OutError = bRunning
 			    ? "cannot enumerate references while the session is running"
@@ -2917,6 +3663,14 @@ namespace VeroScript
 					VisitEntries(Handle->WStrEntries);
 					VisitEntries(Handle->EnumEntries);
 					VisitEntries(Handle->HostEntries);
+					if (Handle->ObjectEntries)
+					{
+						for (const auto& [Key, Entry] : *Handle->ObjectEntries)
+						{
+							EnqueueHandle(Key);
+							EnqueueValue(Entry);
+						}
+					}
 					for (const FHostObjectHandle& Key : Handle->HostKeyOrder)
 					{
 						EnqueueHandle(Key);
@@ -2943,6 +3697,14 @@ namespace VeroScript
 					VisitEntries((*Handle)->WStrEntries);
 					VisitEntries((*Handle)->EnumEntries);
 					VisitEntries((*Handle)->HostEntries);
+					if ((*Handle)->ObjectEntries)
+					{
+						for (const auto& [Key, Entry] : *(*Handle)->ObjectEntries)
+						{
+							EnqueueHandle(Key);
+							EnqueueValue(Entry);
+						}
+					}
 					for (const auto& Entry : (*Handle)->HostEntries)
 					{
 						EnqueueHandle(Entry.first);
@@ -2963,6 +3725,13 @@ namespace VeroScript
 					for (const FHostObjectHandle& Element : (*Handle)->HostElements)
 					{
 						EnqueueHandle(Element);
+					}
+					if ((*Handle)->ObjectElements)
+					{
+						for (const auto& Key : *(*Handle)->ObjectElements)
+						{
+							EnqueueHandle(Key);
+						}
 					}
 					return;
 				}
@@ -3046,6 +3815,7 @@ namespace VeroScript
 	    FValue& OutValue)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FSessionOutputScope<FValue> Output(&OutValue, bRunning);
 		if (!Module)
 		{
@@ -3110,6 +3880,7 @@ namespace VeroScript
 	    const FValue& Value)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		if (!Module)
 		{
 			return MakeSessionNoModuleResult(Host);
@@ -3172,6 +3943,7 @@ namespace VeroScript
 	    FValue& OutValue)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FSessionOutputScope<FValue> Output(&OutValue, bRunning);
 		if (!Module)
 		{
@@ -3211,32 +3983,8 @@ namespace VeroScript
 			EngineInternal::WriteError(Bridge.ErrorStream(), Result.Error);
 			return Result;
 		}
-		const auto SlotIt = Module->GlobalSlots.find(std::string(GlobalName));
-		std::uint16_t Slot = static_cast<std::uint16_t>(-1);
 		bool bAmbiguousGlobal = false;
-		if (SlotIt != Module->GlobalSlots.end())
-		{
-			Slot = SlotIt->second;
-		}
-		else
-		{
-			std::vector<std::uint16_t> LeafHits;
-			for (const auto& Entry : Module->GlobalSlots)
-			{
-				if (ModuleMeta::TypeNameMatches(Entry.first, GlobalName))
-				{
-					LeafHits.push_back(Entry.second);
-				}
-			}
-			if (LeafHits.size() == 1)
-			{
-				Slot = LeafHits[0];
-			}
-			else if (LeafHits.size() > 1)
-			{
-				bAmbiguousGlobal = true;
-			}
-		}
+		const auto Slot = FindGlobalSlot(*Module, GlobalName, bAmbiguousGlobal);
 		if (bAmbiguousGlobal)
 		{
 			FRunResult Result;
@@ -3289,6 +4037,7 @@ namespace VeroScript
 	    const FValue& Value)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		if (!Module)
 		{
 			return MakeSessionNoModuleResult(Host);
@@ -3327,32 +4076,8 @@ namespace VeroScript
 			EngineInternal::WriteError(Bridge.ErrorStream(), Result.Error);
 			return Result;
 		}
-		const auto SlotIt = Module->GlobalSlots.find(std::string(GlobalName));
-		std::uint16_t Slot = static_cast<std::uint16_t>(-1);
 		bool bAmbiguousGlobal = false;
-		if (SlotIt != Module->GlobalSlots.end())
-		{
-			Slot = SlotIt->second;
-		}
-		else
-		{
-			std::vector<std::uint16_t> LeafHits;
-			for (const auto& Entry : Module->GlobalSlots)
-			{
-				if (ModuleMeta::TypeNameMatches(Entry.first, GlobalName))
-				{
-					LeafHits.push_back(Entry.second);
-				}
-			}
-			if (LeafHits.size() == 1)
-			{
-				Slot = LeafHits[0];
-			}
-			else if (LeafHits.size() > 1)
-			{
-				bAmbiguousGlobal = true;
-			}
-		}
+		const auto Slot = FindGlobalSlot(*Module, GlobalName, bAmbiguousGlobal);
 		if (bAmbiguousGlobal)
 		{
 			FRunResult Result;
@@ -3405,11 +4130,12 @@ namespace VeroScript
 	    const bool bHostSubclassesOnly) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
-		ModuleMeta::EnumerateTypes(*Module, Out, bHostSubclassesOnly);
+		ModuleMeta::EnumerateTypes(*Loaded, Out, bHostSubclassesOnly);
 		return true;
 	}
 
@@ -3419,11 +4145,12 @@ namespace VeroScript
 	    const bool bDeclaredOnly) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
-		return ModuleMeta::EnumerateFields(*Module, TypeName, Out, bDeclaredOnly);
+		return ModuleMeta::EnumerateFields(*Loaded, TypeName, Out, bDeclaredOnly);
 	}
 
 	bool VeroScriptSession::HasInstanceMethodOnType(
@@ -3431,12 +4158,13 @@ namespace VeroScript
 	    const std::string_view MethodName,
 	    const std::uint8_t ArgumentCount) const
 	{
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
 		return ModuleMeta::HasInstanceMethodOnType(
-		    *Module,
+		    *Loaded,
 		    TypeName,
 		    MethodName,
 		    ArgumentCount);
@@ -3450,12 +4178,13 @@ namespace VeroScript
 	    const bool bIncludeDestructors) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
 		return ModuleMeta::EnumerateInstanceMethods(
-		    *Module,
+		    *Loaded,
 		    TypeName,
 		    Out,
 		    bIncludeInherited,
@@ -3466,22 +4195,24 @@ namespace VeroScript
 	bool VeroScriptSession::EnumerateFreeFunctions(std::vector<FFreeFunctionInfo>& Out) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
-		ModuleMeta::EnumerateFreeFunctions(*Module, Out);
+		ModuleMeta::EnumerateFreeFunctions(*Loaded, Out);
 		return true;
 	}
 
 	bool VeroScriptSession::EnumerateGlobals(std::vector<FLoadedGlobalInfo>& Out) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
-		ModuleMeta::EnumerateGlobals(*Module, Out);
+		ModuleMeta::EnumerateGlobals(*Loaded, Out);
 		return true;
 	}
 
@@ -3490,11 +4221,12 @@ namespace VeroScript
 	    std::vector<FStaticMethodInfo>& Out) const
 	{
 		Out.clear();
-		if (!Module)
+		const auto* Loaded = GetLoadedModule();
+		if (!Loaded)
 		{
 			return false;
 		}
-		return ModuleMeta::EnumerateStaticMethods(*Module, TypeName, Out);
+		return ModuleMeta::EnumerateStaticMethods(*Loaded, TypeName, Out);
 	}
 
 	bool VeroScriptSession::EnumerateInterfaces(std::vector<FLoadedInterfaceInfo>& Out) const
@@ -3521,15 +4253,28 @@ namespace VeroScript
 
 	void VeroScriptSession::Clear()
 	{
-		if (RejectIfRunning("Clear"))
+		const bool bFailedReload = !bRunning && std::this_thread::get_id() == OwnerThreadId &&
+		    PendingHotReloadRollback && ReloadStatus.State == EReloadState::ResetRequired;
+		if (!bFailedReload && RejectIfRunning("Clear"))
 		{
 			return;
 		}
-		ActiveExecutionCleanup.reset();
-		RestorePendingHotReload();
-		if (PendingHotReloadRollback) return;
+		if (HasActiveCoroutines())
+		{
+			// Root checks above can reject Clear without changing parked frames.
+			(void)CancelCoroutines();
+			if (HasActiveCoroutines()) return;
+		}
+		if (!bFailedReload)
+		{
+			ActiveExecutionCleanup.reset();
+			RestorePendingHotReload();
+			if (PendingHotReloadRollback) return;
+		}
 		std::string RootError;
-		if (!PrepareValueRootReplacement(RootError))
+		const bool bRootsCleared = bFailedReload ? ClearFailedHotReload(RootError) :
+		    PrepareValueRootReplacement(RootError);
+		if (!bRootsCleared)
 		{
 			if (!RootError.empty())
 			{
@@ -3540,6 +4285,10 @@ namespace VeroScript
 				EngineInternal::WriteError(Bridge.ErrorStream(), Failure);
 			}
 			return;
+		}
+		if (bFailedReload)
+		{
+			ActiveExecutionCleanup.reset();
 		}
 		DiscardRetainedCallables(Module.get(), ProgramGeneration);
 		Executor->AbandonMutexes();
@@ -3686,7 +4435,7 @@ namespace VeroScript
 			Failed.Diagnostics = {Failed.Error};
 			return Failed;
 		}
-		if (bHotReloadEnabled && !HotReloadState)
+		if ((bHotReloadEnabled || bCoroutinesEnabled) && !HotReloadState)
 		{
 			HotReloadState = std::make_unique<FHotReloadState>();
 		}
@@ -3709,7 +4458,8 @@ namespace VeroScript
 	    const FRunResult& SuccessResult,
 	    const bool bForceTransaction,
 	    const std::optional<EPackageKind> NewPackageKind,
-	    std::shared_ptr<const FModuleEnvironment> NewEnvironment)
+	    std::shared_ptr<const FModuleEnvironment> NewEnvironment,
+	    const bool bDeferPublication, const FReloadMigration* const Migration)
 	{
 		if (!NewModule)
 		{
@@ -3720,9 +4470,9 @@ namespace VeroScript
 			return Result;
 		}
 
-		const bool bUseTransaction = bHotReloadEnabled || bForceTransaction;
+		const bool bUseTransaction = bHotReloadEnabled || bCoroutinesEnabled || bForceTransaction;
 		std::string RootError;
-		if (!PrepareValueRootReplacement(RootError, bUseTransaction))
+		if (!PrepareValueRootReplacement(RootError, bUseTransaction, bDeferPublication))
 		{
 			FRunResult Failed;
 			Failed.ExitCode = 2;
@@ -3739,7 +4489,7 @@ namespace VeroScript
 		if (bUseTransaction && !HotReloadState)
 		{
 			HotReloadState = std::make_unique<FHotReloadState>();
-			bCreatedTemporaryState = bForceTransaction && !bHotReloadEnabled;
+			bCreatedTemporaryState = bForceTransaction && !bHotReloadEnabled && !bCoroutinesEnabled;
 		}
 		if (bUseTransaction && Module && HotReloadState->Types.empty() && HotReloadState->Functions.empty())
 		{
@@ -3786,17 +4536,31 @@ namespace VeroScript
 				return Failed;
 			}
 			Rollback = std::make_unique<FHotReloadRollback>();
+			Rollback->bDeferPublication = bDeferPublication;
+			std::shared_ptr<void> CandidateWeakReferences;
+			if (bDeferPublication && HotReloadState->WeakReferences)
+			{
+				CandidateWeakReferences = std::make_shared<std::vector<VeroScriptVm::FWeakTarget>>(
+				    *std::static_pointer_cast<std::vector<VeroScriptVm::FWeakTarget>>(HotReloadState->WeakReferences));
+			}
 			const bool bPreviouslyEmpty = HotReloadState->Empty();
-			if (!bPreviouslyEmpty)
+			if (!bPreviouslyEmpty || (Migration &&
+			    (!Migration->Types.empty() || !Migration->Globals.empty() || !Migration->Functions.empty())))
 			{
 				std::string MigrationError;
-				std::uint64_t NextProgramGeneration = ProgramGeneration + 1;
+				const auto NextProgramGeneration = LastProgramGeneration + 1;
 				if (NextProgramGeneration == 0)
 				{
-					NextProgramGeneration = 1;
+					std::terminate();
+				}
+				const auto& PreviousBindings = EffectiveBindings();
+				const auto* CandidateBindings = NewEnvironment ? NewEnvironment->GetDescription().Bindings.get() : &PreviousBindings;
+				if (!CandidateBindings)
+				{
+					CandidateBindings = &Bindings;
 				}
 				if (!MigrateHotReloadState(*HotReloadState, *NewModule, Rollback.get(), MigrationError,
-				        &EffectiveBindings(), NextProgramGeneration, ProgramOwner))
+				        CandidateBindings, NextProgramGeneration, ProgramOwner, Migration, &PreviousBindings))
 				{
 					if (bCreatedTemporaryState)
 					{
@@ -3819,12 +4583,16 @@ namespace VeroScript
 				}
 				bMigratedSchema = true;
 			}
-			if (bPreviouslyEmpty)
+			if (bPreviouslyEmpty && !bMigratedSchema)
 			{
 				// An initialized module can have no globals. Its replacement still
 				// needs an initialization transaction, including failure rollback.
 				Rollback->PreviousState = *HotReloadState;
 				HotReloadState->bNeedsModuleInitialization = true;
+			}
+			if (bDeferPublication)
+			{
+				HotReloadState->WeakReferences = std::move(CandidateWeakReferences);
 			}
 			PreviousHotReloadFilePath = FilePath;
 			PreviousReloadSourcePath = ReloadSourcePath;
@@ -3833,7 +4601,7 @@ namespace VeroScript
 			PreviousHotReloadModule = std::move(Module);
 			PreviousHotReloadEnvironment = ModuleEnvironment;
 			PendingHotReloadRollback = std::move(Rollback);
-			if (bForceTransaction && !bHotReloadEnabled)
+			if (bForceTransaction && !bHotReloadEnabled && !bCoroutinesEnabled)
 			{
 				bTemporaryHotReloadState = true;
 			}
@@ -3856,17 +4624,25 @@ namespace VeroScript
 		RootMigration.Staged = true;
 		ReloadStatus.CandidateGeneration = ProgramGeneration;
 		ReloadStatus.State = PendingHotReloadRollback ? EReloadState::Pending : EReloadState::Applied;
-		NotifyDebugProgramChanged();
+		if (bDeferPublication && PreviousHotReloadModule)
+		{
+			ValueRoots->SuspendGeneration(true);
+		}
+		if (!bDeferPublication)
+		{
+			NotifyDebugProgramChanged();
+		}
 		return SuccessResult;
 	}
 
-	FRunResult VeroScriptSession::LoadApplicationInternal(std::shared_ptr<const Application::FApplication> App, bool bReload)
+	FRunResult VeroScriptSession::LoadApplicationInternal(std::shared_ptr<const Application::FApplication> App,
+	    const bool bReload, const bool bDeferPublication, const FReloadMigration* const Migration)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
 		FRunResult R;
 		R.ExitCode = 2;
 		#if defined(VEROSCRIPT_WITH_APPLICATION)
-		if (RejectIfRunning("LoadApplication", &R)) return R;
+		if (RejectIfRunning(bReload ? "ReloadApplication" : "LoadApplication", &R)) return R;
 		if (!App)
 		{
 			R.Error.Message = "application is absent";
@@ -3901,6 +4677,7 @@ namespace VeroScript
 			{
 				FCompileOptions Options;
 				Options.ModuleEnvironment = Prepared.Environment;
+				Options.bEmitCoroutineBytecode = bCoroutinesEnabled;
 				Options.ImportPaths = MakeImportPathViews();
 				Options.Defines = MakeDefineViews();
 				Options.StdlibSearchPaths = MakeStdlibSearchPathViews();
@@ -3933,14 +4710,15 @@ namespace VeroScript
 		if (bReload)
 		{
 			const auto OldCatalog = ModuleEnvironment ? ModuleEnvironment->GetDescription().Bindings : nullptr;
-			if (OldCatalog != Prepared.Environment->GetDescription().Bindings)
+			if (!bDeferPublication && OldCatalog != Prepared.Environment->GetDescription().Bindings)
 			{
 				R.Error.Message = "application reload cannot replace the native binding catalog; use LoadApplication";
 				return R;
 			}
 			R.bSuccess = true;
 			R.ExitCode = 0;
-			R = StageReloadedModule(NewModule, Prepared.LogicalPath, R, true, EPackageKind::Application, Prepared.Environment);
+			R = StageReloadedModule(NewModule, Prepared.LogicalPath, R, true, EPackageKind::Application,
+			    Prepared.Environment, bDeferPublication, Migration);
 			if (R.bSuccess)
 			{
 				ReloadSourcePath.clear();
@@ -3957,6 +4735,8 @@ namespace VeroScript
 		#else
 		(void)App;
 		(void)bReload;
+		(void)bDeferPublication;
+		(void)Migration;
 		R.Error.Message = "application container support was not built";
 		#endif
 		return R;
@@ -3988,11 +4768,23 @@ namespace VeroScript
 			}
 			return true;
 		};
+		if (HasPreparedReload())
+		{
+			return Reject(MakePreparedReloadResult().Error);
+		}
 		if (bRunning)
 		{
 			return Reject(Action == "Reload"
 			    ? MakeDiagnostic("diag.reload_is_not_allowed_while_run_is_in_progress")
 			    : MakeDiagnostic("diag.action_not_allowed_while_run_in_progress", {}, {Action}));
+		}
+
+		if (HasActiveCoroutines() && Action != "Clear" && Action != "SetExecutionLimits" &&
+		    Action != "SetExecutionControl")
+		{
+			FScriptError Error;
+			Error.Message = "settle active coroutines before replacing the program or its configuration";
+			return Reject(std::move(Error));
 		}
 
 		const bool IsReload = Action.rfind("Reload", 0) == 0;
@@ -4060,6 +4852,35 @@ namespace VeroScript
 			}
 		}
 		HotReloadState.reset();
+	}
+
+	bool VeroScriptSession::ClearFailedHotReload(std::string& Error)
+	{
+		if (ValueRoots->HasExternalRoots())
+		{
+			Error = "release external value roots before clearing the failed reload";
+			return false;
+		}
+		const FSessionCallbackGuard CallbackGuard(bRunning);
+		const FSessionCallbackGuard CleanupGuard(bCleaningUp);
+		PendingMigratableRoots.clear();
+		std::vector<FValue> Retired;
+		if (!ValueRoots->InvalidateGeneration(Error) ||
+		    !ValueRoots->Drain([&Retired](auto& Values, const auto&)
+			{
+				Retired = std::move(Values);
+				return true;
+			}, Error))
+		{
+			return false;
+		}
+		DiscardUnsettledHotReloadState(Retired);
+		PendingHotReloadRollback.reset();
+		if (HotReloadState)
+		{
+			HotReloadState->Clear();
+		}
+		return true;
 	}
 
 	void VeroScriptSession::DiscardUnsettledHotReloadState(std::vector<FValue>& Roots)
@@ -4219,28 +5040,26 @@ namespace VeroScript
 			return;
 		}
 		std::string RootError;
-		if (!ValueRoots->InvalidateGeneration(RootError) ||
-		    !ValueRoots->Drain([this, &RootError](auto& Values, const auto& Keep)
+		bool bCleanupFailed = false;
+		if (!PendingHotReloadRollback->bDeferPublication &&
+		    (!ValueRoots->InvalidateGeneration(RootError) ||
+		        !ValueRoots->Drain([this, &RootError](auto& Values, const auto& Keep)
 		{
 			return CleanValueRoots(Values, Keep, &RootError);
-		}, RootError))
+		}, RootError)))
 		{
 			FHostStreamBridge Bridge(Host);
 			FScriptError Failure;
 			Failure.Message = std::move(RootError);
 			EngineInternal::WriteError(Bridge.ErrorStream(), Failure);
-			bExecutionResetRequired = true;
-			ReloadStatus.State = EReloadState::ResetRequired;
-			return;
+			bCleanupFailed = true;
 		}
 		// Replacement callbacks can have retained new-generation closures before
 		// initialization failed. Retire them with replacement metadata, preserving
 		// the live graph that the rollback journal is about to restore.
 		if (!DiscardRetainedCallables(Module.get(), ProgramGeneration, true))
 		{
-			bExecutionResetRequired = true;
-			ReloadStatus.State = EReloadState::ResetRequired;
-			return;
+			bCleanupFailed = true;
 		}
 		if (HotReloadState && Module)
 		{
@@ -4251,13 +5070,37 @@ namespace VeroScript
 			    Bridge.OutputStream(),
 			    InputStreamOrCin(),
 			    Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
-			if (!ConfigureExecutionVm(Vm) || !Vm.RollbackHotReloadState(*Module, *HotReloadState, *PendingHotReloadRollback,
-			        &EffectiveBindings().GetNativeFunctions()))
+			bool bCleaned = false;
+			try
+			{
+				bCleaned = ConfigureExecutionVm(Vm) &&
+				    Vm.RollbackHotReloadState(*Module, *HotReloadState, *PendingHotReloadRollback,
+				        &EffectiveBindings().GetNativeFunctions());
+			}
+			catch (...)
+			{
+				if (!PendingHotReloadRollback->bDeferPublication)
+				{
+					throw;
+				}
+				Vm.JitReportRuntimeError("prepared reload cleanup failed");
+			}
+			if (!bCleaned)
 			{
 				EngineInternal::WriteError(Bridge.ErrorStream(), Vm.GetError());
-				bExecutionResetRequired = true;
-				ReloadStatus.State = EReloadState::ResetRequired;
-				return;
+				if (PendingHotReloadRollback->bDeferPublication)
+				{
+					PendingHotReloadRollback->RestorePreparedState(*HotReloadState);
+				}
+				if (!PendingHotReloadRollback->bStateRestored)
+				{
+					bExecutionResetRequired = true;
+					ReloadStatus.State = EReloadState::ResetRequired;
+					return;
+				}
+				// The journal is consumed. Install its defining module even if
+				// disposing candidate values failed, so reset uses the old layout.
+				bCleanupFailed = true;
 			}
 		}
 		else if (HotReloadState)
@@ -4265,7 +5108,7 @@ namespace VeroScript
 			PendingHotReloadRollback->Clear();
 			HotReloadState->Clear();
 		}
-		if (!SettleMigratableRoots(false, RootError)) return;
+		bCleanupFailed |= !SettleMigratableRoots(false, RootError);
 		ReusableJit.reset();
 		Module = std::move(PreviousHotReloadModule);
 		ModuleEnvironment = std::move(PreviousHotReloadEnvironment);
@@ -4274,13 +5117,15 @@ namespace VeroScript
 		ReloadSourcePath = std::move(PreviousReloadSourcePath);
 		LoadedPackageKind = PreviousHotReloadPackageKind;
 		PreviousHotReloadPackageKind.reset();
+		ValueRoots->SuspendGeneration(false);
 		PendingHotReloadRollback.reset();
 		if (bTemporaryHotReloadState)
 		{
 			HotReloadState.reset();
 			bTemporaryHotReloadState = false;
 		}
-		ReloadStatus.State = EReloadState::RolledBack;
+		bExecutionResetRequired |= bCleanupFailed;
+		ReloadStatus.State = RequiresReset() ? EReloadState::ResetRequired : EReloadState::RolledBack;
 		NotifyDebugProgramChanged();
 	}
 
@@ -4306,11 +5151,13 @@ namespace VeroScript
 		{
 			ReusableExecution->ClearNativeBindings();
 		}
-		++ProgramGeneration;
-		if (ProgramGeneration == 0)
+		// Rolling back restores the previous active generation, but a later
+		// candidate must not reissue an identity observed during the failed reload.
+		if (++LastProgramGeneration == 0)
 		{
-			ProgramGeneration = 1;
+			std::terminate();
 		}
+		ProgramGeneration = LastProgramGeneration;
 		if (!PendingHotReloadRollback)
 		{
 			CommittedProgramGeneration = ProgramGeneration;
@@ -4389,7 +5236,22 @@ namespace VeroScript
 		Vm.SetMaxCallDepth(MaxCallDepth);
 		Vm.SetExecutionLimits(ExecutionLimits);
 		Vm.SetExecutionControl(ExecutionControl);
-		Vm.SetCapabilities(Capabilities);
+		Vm.bIsolatedReload = PendingHotReloadRollback && PendingHotReloadRollback->bDeferPublication;
+		auto ExecutionCapabilities = Capabilities;
+		if (Vm.bIsolatedReload)
+		{
+			Vm.SetExecutionBackend(EExecutionBackend::Vm);
+			ExecutionCapabilities.bAllowFileWrite = false;
+			ExecutionCapabilities.bAllowFileDelete = false;
+			ExecutionCapabilities.bAllowEnvironmentWrite = false;
+			ExecutionCapabilities.bAllowConsoleInput = false;
+			ExecutionCapabilities.bAllowConsoleOutput = false;
+			ExecutionCapabilities.bAllowTaskSpawn = false;
+			ExecutionCapabilities.bAllowProcessDirectoryChange = false;
+			ExecutionCapabilities.bAllowMemoryAddress = false;
+			ExecutionCapabilities.bAllowNondeterminism = false;
+		}
+		Vm.SetCapabilities(ExecutionCapabilities);
 		Vm.SetMemoryContext(MemoryContext);
 		Vm.SetStandardLibraryLimits(StandardLibraryLimits);
 		Vm.SetNumericLimits(NumericLimits);
@@ -4402,6 +5264,7 @@ namespace VeroScript
 		}
 		Vm.SetMemoryHostBindings(&EffectiveBindings());
 		Vm.JitNativeBindingsRevision = EffectiveBindings().GetRevision();
+		Vm.bAllowVersionedNativeBindingCache = true;
 		if (I18nServices || !ModuleEnvironment || I18nLimits.MaxOutputBytes)
 		{
 			Vm.SetI18nServices(I18nServices ? I18nServices
@@ -4410,11 +5273,12 @@ namespace VeroScript
 			    I18nLimits);
 		}
 		Vm.SetInstanceCallInterceptor(InstanceCallInterceptor);
-		Vm.SetMutationCallback(MutationCallback);
+		Vm.SetMutationCallbackOwner(MutationCallback);
 		Vm.SetProgramGeneration(ProgramGeneration);
 		Vm.SetProgramOwner(ProgramOwner);
-		Vm.NativeValueRoots = ValueRoots;
-		Vm.bNativeRetentionAllowed = !bCleaningUp;
+		// Candidate teardown must never invalidate roots retained by the mounted generation.
+		Vm.NativeValueRoots = Vm.bIsolatedReload ? nullptr : ValueRoots;
+		Vm.bNativeRetentionAllowed = !bCleaningUp && !Vm.bIsolatedReload;
 		Vm.NativeRootCleanup = [this, &Vm](auto& Values, const auto& Keep, auto& Globals, auto& Error)
 		{
 			return CleanValueRoots(Values, Keep, &Error, &Globals, &Vm);
@@ -4535,6 +5399,160 @@ namespace VeroScript
 		}
 	}
 
+	bool VeroScriptSession::RetirePreparedReloadGraph(std::unordered_set<const void*> Keep, FScriptError& OutError)
+	{
+		if (!PreviousHotReloadModule) return true;
+		auto& Journal = *PendingHotReloadRollback;
+		auto& OldState = Journal.PreviousState;
+		std::vector<FValue> Retired;
+		if (OldState.LocalStatics)
+		{
+			for (auto Slot = OldState.LocalStatics->Completed.rbegin(); Slot != OldState.LocalStatics->Completed.rend(); ++Slot)
+			{
+				if (*Slot < OldState.Globals.size())
+				{
+					Retired.push_back(OldState.Globals[*Slot]);
+				}
+			}
+		}
+		Retired.insert(Retired.end(), OldState.Globals.rbegin(), OldState.Globals.rend());
+		Retired.insert(Retired.end(), Journal.RetainedValues.begin(), Journal.RetainedValues.end());
+		std::string RootError;
+		if (!ValueRoots->InvalidateGeneration(RootError) ||
+		    !ValueRoots->DrainGeneration([&Retired](auto& Values, const auto&)
+		{
+			Retired.insert(Retired.end(), std::make_move_iterator(Values.begin()), std::make_move_iterator(Values.end()));
+			return true;
+		}, RootError))
+		{
+			OutError.Message = std::move(RootError);
+			bExecutionResetRequired = true;
+			return false;
+		}
+		{
+			const std::lock_guard<std::mutex> Lock(RetainedCallableMutex);
+			for (auto It = RetainedCallables.begin(); It != RetainedCallables.end();)
+			{
+				if (It->second.Generation == PreviousHotReloadProgramGeneration)
+				{
+					Retired.emplace_back(std::move(It->second.Callable));
+					It = RetainedCallables.erase(It);
+				}
+				else
+				{
+					++It;
+				}
+			}
+		}
+		if (Retired.empty()) return true;
+		const FSessionCallbackGuard Cleaning(bCleaningUp);
+		FHostStreamBridge Bridge(Host);
+		auto Cleanup = std::make_shared<FExecutionCleanupState>();
+		Cleanup->Governance.Begin(
+		    {FExecutionCleanupState::MaxInstructions, FExecutionCleanupState::TimeoutMilliseconds},
+		    std::chrono::steady_clock::time_point::max());
+		const auto Dispose = [&](const std::shared_ptr<const FBytecodeModule>& DefiningModule,
+		    const std::shared_ptr<const FModuleEnvironment>& DefiningEnvironment, const std::uint64_t Generation,
+		    FHotReloadState& State, std::vector<FValue>& Values, const std::unordered_set<const void*>& Preserved)
+		{
+			VeroScriptVm Vm(Bridge.OutputStream(), InputStreamOrCin(), Bridge.ErrorStream(), VmExecutionDomain, ProgramOwner);
+			std::string Failure;
+			if (!ConfigureExecutionVm(Vm) || !Vm.SetModuleEnvironment(DefiningEnvironment, Failure) ||
+			    !Vm.SetJitProgramOwner(DefiningModule, Failure))
+			{
+				if (OutError.Message.empty())
+				{
+					OutError = Vm.GetError();
+					if (OutError.Message.empty())
+					{
+						OutError.Message = std::move(Failure);
+					}
+				}
+				bExecutionResetRequired = true;
+				return false;
+			}
+			const auto* BindingsForCleanup = DefiningEnvironment ? DefiningEnvironment->GetDescription().Bindings.get() : nullptr;
+			if (!BindingsForCleanup)
+			{
+				BindingsForCleanup = &Bindings;
+			}
+			Vm.SetMemoryHostBindings(BindingsForCleanup);
+			Vm.SetExecutionBackend(EExecutionBackend::Vm);
+			Vm.SetProgramGeneration(Generation);
+			Vm.NativeValueRoots.reset();
+			Vm.NativeRootCleanup = {};
+			Vm.ExecutionCleanup = Cleanup;
+			Vm.bBorrowedExecutionCleanup = true;
+			const FWeakSlotScope WeakSlots(Vm, &State);
+			const bool Ok = Vm.DiscardExternalValuesInternal(*DefiningModule, Values, {},
+			    &BindingsForCleanup->GetNativeFunctions(), &State, &Preserved);
+			if (!Ok && OutError.Message.empty())
+			{
+				OutError = Vm.GetError();
+			}
+			return Ok;
+		};
+		bool bCandidateCleanupOk = true;
+		if (std::any_of(Journal.RetainedIdentities.begin(), Journal.RetainedIdentities.end(), [&](const auto Id)
+		{
+			return Keep.count(Id) == 0;
+		}))
+		{
+			// Candidate-created children may be reachable only from a migrated
+			// root that initialization subsequently replaced. Retire them using
+			// candidate metadata, keeping original identities for the old pass.
+			auto Preserved = Keep;
+			Preserved.insert(Journal.RetainedIdentities.begin(), Journal.RetainedIdentities.end());
+			std::vector<FValue> CandidateRoots;
+			std::unordered_set<const void*> Seen, Selected;
+			for (const auto& Root : Journal.RetainedValues)
+			{
+				if (!ValueGraphInternal::Visit(Root, [&](const FValue& Value, const void* Id)
+				{
+					if (Id && Preserved.count(Id) == 0 && Selected.insert(Id).second)
+					{
+						CandidateRoots.push_back(Value);
+					}
+					return true;
+				}, Seen))
+				{
+					OutError.Message = "retired candidate value graph exceeds the traversal limit";
+					bExecutionResetRequired = true;
+					return false;
+				}
+			}
+			if (!CandidateRoots.empty())
+			{
+				bCandidateCleanupOk = Dispose(Module, ModuleEnvironment, ProgramGeneration, *HotReloadState,
+				    CandidateRoots, Preserved);
+				// A candidate destructor can keep an old instance reachable through
+				// a global, external container or callable that has already published.
+				Keep.clear();
+				if (!CollectPreparedReloadIdentities(Keep, true))
+				{
+					if (OutError.Message.empty())
+					{
+						OutError.Message = "candidate cleanup left an invalid or too deeply nested retained value graph";
+					}
+					bExecutionResetRequired = true;
+					return false;
+				}
+			}
+		}
+		// Old destructors must see old object, capture and container layouts even
+		// when they refer to a retained object through an old global slot.
+		Journal.ExchangePreparedGraph();
+		struct FRestoreGraph
+		{
+			FHotReloadRollback& Journal;
+			const std::unordered_set<const void*>& Keep;
+			~FRestoreGraph() { Journal.ExchangePreparedGraph(&Keep); }
+		} Restore{Journal, Keep};
+		const bool bOldCleanupOk = Dispose(PreviousHotReloadModule, PreviousHotReloadEnvironment,
+		    PreviousHotReloadProgramGeneration, OldState, Retired, Keep);
+		return bCandidateCleanupOk && bOldCleanupOk;
+	}
+
 	void VeroScriptSession::SettlePendingHotReload(
 	    FRunResult& Result,
 	    std::ostream& ErrorStream)
@@ -4545,7 +5563,13 @@ namespace VeroScript
 		}
 		const bool bInitializationCompleted =
 		    HotReloadState != nullptr && !HotReloadState->bNeedsModuleInitialization;
-		if (!bInitializationCompleted)
+		if (bInitializationCompleted && PendingHotReloadRollback->bDeferPublication &&
+		    Result.bSuccess && !Result.bExitRequested)
+		{
+			ReloadStatus.State = EReloadState::Prepared;
+			return;
+		}
+		if (!bInitializationCompleted || PendingHotReloadRollback->bDeferPublication)
 		{
 			const std::string FailedLogicalPath = FilePath;
 			RestorePendingHotReload();
@@ -4577,8 +5601,12 @@ namespace VeroScript
 		else
 		{
 			std::string RootError;
-			if (!SettleMigratableRoots(true, RootError))
+			const bool bWasPrepared = ReloadStatus.State == EReloadState::Prepared;
+			std::unordered_set<const void*> Keep;
+			if ((bWasPrepared && !CollectPreparedReloadIdentities(Keep)) ||
+			    !SettleMigratableRoots(true, RootError, bWasPrepared))
 			{
+				bExecutionResetRequired = true;
 				Result.bSuccess = false;
 				Result.ExitCode = 1;
 				const auto Failure = MakeDiagnostic("diag.execution_state_reset_required");
@@ -4592,8 +5620,23 @@ namespace VeroScript
 			}
 			CommittedProgramGeneration = ProgramGeneration;
 			ReloadStatus.State = Result.bSuccess ? EReloadState::Applied : EReloadState::AppliedWithErrors;
-			PendingHotReloadRollback.reset();
+			FScriptError CleanupError;
+			bool bCleaned = false;
+			if (bWasPrepared)
 			{
+				try
+				{
+					bCleaned = RetirePreparedReloadGraph(std::move(Keep), CleanupError);
+				}
+				catch (...)
+				{
+					bExecutionResetRequired = true;
+					CleanupError.Message = "old-generation reload cleanup failed";
+				}
+			}
+			else
+			{
+				PendingHotReloadRollback.reset();
 				struct FRestoreEnvironment
 				{
 					std::shared_ptr<const FModuleEnvironment>& Slot;
@@ -4604,23 +5647,29 @@ namespace VeroScript
 					}
 				} Restore{ModuleEnvironment, ModuleEnvironment};
 				ModuleEnvironment = PreviousHotReloadEnvironment;
-				FScriptError CleanupError;
-				if (!DiscardRetainedCallables(PreviousHotReloadModule.get(), PreviousHotReloadProgramGeneration, false, &CleanupError))
+				bCleaned = DiscardRetainedCallables(PreviousHotReloadModule.get(), PreviousHotReloadProgramGeneration, false, &CleanupError);
+			}
+			if (!bCleaned)
+			{
+				Result.bSuccess = false;
+				Result.bExitRequested = false;
+				if (Result.ExitCode == 0)
 				{
-					Result.bSuccess = false;
-					Result.bExitRequested = false;
-					if (Result.ExitCode == 0)
-					{
-						Result.ExitCode = 1;
-					}
-					if (Result.Error.Message.empty())
-					{
-						Result.Error = CleanupError;
-					}
-					Result.Diagnostics.push_back(std::move(CleanupError));
-					ReloadStatus.State = RequiresReset() ? EReloadState::ResetRequired : EReloadState::AppliedWithErrors;
+					Result.ExitCode = 1;
+				}
+				if (Result.Error.Message.empty())
+				{
+					Result.Error = CleanupError;
+				}
+				Result.Diagnostics.push_back(std::move(CleanupError));
+				ReloadStatus.State = RequiresReset() ? EReloadState::ResetRequired : EReloadState::AppliedWithErrors;
+				if (bWasPrepared)
+				{
+					EngineInternal::WriteError(ErrorStream, Result.Diagnostics.back());
+					if (RequiresReset()) return;
 				}
 			}
+			PendingHotReloadRollback.reset();
 			PreviousHotReloadModule.reset();
 			PreviousHotReloadEnvironment.reset();
 			PreviousHotReloadProgramGeneration = ProgramGeneration;
@@ -4646,6 +5695,7 @@ namespace VeroScript
 	    const bool bBypassEntryInterceptor)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FValueSafePoint ValueSafePoint(*this, &Arguments, OutReturn, &Object);
 		const auto Dispatch = [&]() -> FRunResult
 		{
@@ -4748,7 +5798,7 @@ namespace VeroScript
 			    bCanRetainCode ? ReusableJit.get() : nullptr, Vm, LastJitStats, JitCacheLimits};
 			const bool bExecuted = bConfigured && Vm.ExecuteInstanceMethod(
 			    *Module, Object, MethodName, Arguments,
-			    (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
+			    PersistentExecutionState(),
 			    &EffectiveBindings().GetNativeFunctions(), Output.Get(), PendingHotReloadRollback.get(),
 			    OutArguments, bBypassEntryInterceptor);
 			DebugScope.Finish();
@@ -4785,6 +5835,7 @@ namespace VeroScript
 	    const EMissingMethodPolicy MissingPolicy)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		FValueSafePoint ValueSafePoint(*this, &Arguments, OutReturn);
 		const auto Dispatch = [&]() -> FRunResult
 		{
@@ -4883,12 +5934,12 @@ namespace VeroScript
 			    bCanUseResolvedEntry
 			    ? Vm.ExecuteResolvedFreeFunction(
 			          *Module, FunctionIndex, Arguments,
-			          (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
+			          PersistentExecutionState(),
 			          &EffectiveBindings().GetNativeFunctions(), Output.Get(), PendingHotReloadRollback.get(),
 			          OutArguments)
 			    : Vm.ExecuteNamedFreeFunction(
 			          *Module, FunctionName, Arguments,
-			          (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
+			          PersistentExecutionState(),
 			          &EffectiveBindings().GetNativeFunctions(), Output.Get(), PendingHotReloadRollback.get(),
 			          OutArguments, &ReusableExecution->FreeFunctionLookup));
 			DebugScope.Finish();
@@ -4919,6 +5970,7 @@ namespace VeroScript
 	    FValue* const OutReturn)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
+		if (HasPreparedReload()) return MakePreparedReloadResult();
 		// Serialized foreign-thread invocations cannot drain the owner registry.
 		// Owner calls still retire released values before and after execution.
 		std::optional<FValueSafePoint> OwnerSafePoint;
@@ -5016,7 +6068,7 @@ namespace VeroScript
 			    bCanRetainCode ? ReusableJit.get() : nullptr, Vm, LastJitStats, JitCacheLimits};
 			const bool bExecuted = bConfigured && Vm.ExecuteCallable(
 			    *Module, Function, Arguments,
-			    (bHotReloadEnabled || PendingHotReloadRollback) ? HotReloadState.get() : nullptr,
+			    PersistentExecutionState(),
 			    &EffectiveBindings().GetNativeFunctions(), Output.Get(), PendingHotReloadRollback.get(),
 			    OutArguments);
 			DebugScope.Finish();
@@ -5047,6 +6099,14 @@ namespace VeroScript
 			return *ModuleEnvironment->GetDescription().Bindings;
 		}
 		return Bindings;
+	}
+
+	FSessionNativeBindingCacheStats VeroScriptSession::GetNativeBindingCacheStats() const noexcept
+	{
+		if (!ReusableExecution) return {};
+		const auto& Scratch = *ReusableExecution;
+		return {Scratch.VersionedBuilds, Scratch.VersionedHits,
+		    Scratch.NativeBindingCacheBytes, Scratch.NativeBindingIndexBytes};
 	}
 
 	bool VeroScriptSession::RejectBindingMutation(const std::string_view Action)

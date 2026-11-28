@@ -64,6 +64,24 @@ C++ 包记录同一发布构建中 Core 库的 SHA-256 身份。若混用来自�
 
 门禁还验证直接及嵌套字段别名、for 初始化中的引用、成员及捕获的接收者、泛型字段和结构体字段默认存储。生成测试明确拒绝长期索引存储和临时值接收者别名。递归清理检查在可能注册泛型特化的查询之前保存类型名快照。
 
+## 构建、安装并测试共享 C++ 宿主库
+
+<a id="shared-host-build"></a>
+
+Windows、Linux 和 macOS 的完整桌面源码构建可启用 `VeroScriptCppHost`。`VEROSCRIPT_BUILD_CPP_HOST_LIBRARY` 默认为 `OFF`，启用时需要 `VeroScriptBytecodeVm` 目标。请在仓库根目录运行，并选用可写的安装前缀。
+
+```sh
+cmake -S . -B build/cpp-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVEROSCRIPT_BUILD_VM_BACKEND=ON -DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON
+cmake --build build/cpp-host --config Release --target VeroScriptCppHost
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptExecutionContract
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptCppHost
+ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$' --output-on-failure
+```
+
+`VeroScriptCppHostConfig.cmake` 要求同一 SDK 版本的 `VeroScriptExecutionContract`。工厂会先检查原生扩展 ABI 和 C++ 宿主布局 ID，再访问宿主。宿主、提供者和库的组件应来自同一构建。在启用 `BUILD_TESTING` 的原生构建中，`VeroScriptCppHostInstalledTests` 会把两个组件安装到测试专用前缀，然后构建独立宿主和只使用头文件的提供者，验证 ABI 不匹配时的拒绝、注册、脚本执行以及会话释放后的提供者生命周期。
+
+桌面打包器会在构建启用该选项时，将共享宿主的导出和匹配的执行契约暂存到 C++ `Runtime` 组件。原生打包会用该暂存前缀验证独立消费者。交叉打包检查目标二进制和可重定位的 CMake 导入，并单独记录目标运行验证。移动端 C++ 包明确关闭共享宿主，并排除相应的头文件与二进制。
+
 <!-- docs-navigation -->
 
 ---

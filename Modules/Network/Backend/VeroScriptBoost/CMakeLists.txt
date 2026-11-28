@@ -2,8 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+foreach(_component IN ITEMS Boost Network Http WebSocket)
+	vs_read_product_version("${_component}" VeroScript${_component}_VERSION)
+endforeach()
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-	project(VeroScriptBoost VERSION 0.1.1 LANGUAGES C CXX)
+	project(VeroScriptBoost VERSION "${VeroScriptBoost_VERSION}" LANGUAGES C CXX)
 	get_filename_component(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
 	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptHelpers.cmake")
 	include(CTest)
@@ -67,7 +73,7 @@ if(WIN32)
 endif()
 veroscript_network_asio(VeroScriptBoostRuntime)
 set_target_properties(VeroScriptBoostRuntime PROPERTIES EXPORT_NAME BoostRuntime POSITION_INDEPENDENT_CODE ON
-	VERSION 0.1.1 SOVERSION 0.1.1 CXX_VISIBILITY_PRESET default)
+	VERSION "${VeroScriptBoost_VERSION}" SOVERSION 0.1.1 CXX_VISIBILITY_PRESET default)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/veroscript-boost-runtime-$<CONFIG>.txt" CONTENT "$<TARGET_FILE:VeroScriptBoostRuntime>\n")
 add_library(VeroScriptBoost STATIC Private/VeroScriptBoost.cpp Private/NetworkTcp.cpp Private/NetworkUdp.cpp Private/BoostUpgrade.cpp)
 add_library(VeroScript::Boost ALIAS VeroScriptBoost)
@@ -108,9 +114,11 @@ if(VEROSCRIPT_NETWORK_TLS)
 	install(FILES Resources/Licenses/OpenSSL-LICENSE.txt ThirdParty/openssl-source.json
 		DESTINATION licenses/VeroScriptBoost/openssl COMPONENT VeroScriptBoost)
 endif()
+vs_prepare_sdk_version_check(VeroScriptBoost "${VeroScriptBoost_VERSION}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptBoostConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBoostConfig.cmake" INSTALL_DESTINATION lib/cmake/VeroScriptBoost)
-write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBoostConfigVersion.cmake" VERSION 0.1.1 COMPATIBILITY ExactVersion)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBoostConfigVersion.cmake"
+	VERSION "${VeroScriptBoost_VERSION}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBoostConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptBoostConfigVersion.cmake"
 	DESTINATION lib/cmake/VeroScriptBoost COMPONENT VeroScriptBoost)
 install(FILES "${VEROSCRIPT_MODULE_ROOT}/LICENSE" DESTINATION licenses/VeroScriptBoost COMPONENT VeroScriptBoost)

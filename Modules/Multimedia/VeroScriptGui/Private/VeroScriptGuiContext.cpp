@@ -159,6 +159,39 @@ namespace VeroScript::Gui
 		return Error.empty();
 	}
 
+	bool FContext::ValidateCandidate(const std::function<bool(std::string&)>& Validate, std::string& Error)
+	{
+		const auto KeepAlive = weak_from_this().lock();
+		if (!Check(Error)) return false;
+		if (bUpdating || bDispatching || bDraining || FWidget::IsInLifecycle() || !Validate)
+		{
+			Error = "gui.reentrant_operation: candidate validation requires an idle context and a validator";
+			return false;
+		}
+		FFlagGuard Guard(bValidatingCandidate);
+		try
+		{
+			if (Validate(Error))
+			{
+				Error.clear();
+				return true;
+			}
+			if (Error.empty())
+			{
+				Error = "gui.callback_exception: candidate validation failed";
+			}
+		}
+		catch (const std::exception& Exception)
+		{
+			Error = std::string("gui.callback_exception: ") + Exception.what();
+		}
+		catch (...)
+		{
+			Error = "gui.callback_exception";
+		}
+		return false;
+	}
+
 	bool FContext::SetRoot(std::shared_ptr<FWidget> Value, std::string& Error)
 	{
 		const auto KeepAlive = weak_from_this().lock();
@@ -232,9 +265,13 @@ namespace VeroScript::Gui
 			Error = "gui.reentrant_operation";
 			return false;
 		}
-		Viewport = Value;
-		bDirty = true;
-		bReady = false;
+		if (!bIdleFrameReuseEnabled || Viewport.PixelWidth != Value.PixelWidth ||
+		    Viewport.PixelHeight != Value.PixelHeight || Viewport.DisplayScale != Value.DisplayScale)
+		{
+			Viewport = Value;
+			bDirty = true;
+			bReady = false;
+		}
 		return true;
 	}
 
@@ -273,6 +310,7 @@ namespace VeroScript::Gui
 			return false;
 		}
 		FFlagGuard Guard(bUpdating);
+		RequestFrame();
 		return Backend->SetResourceReader(std::move(Reader), Error);
 	}
 
@@ -289,6 +327,7 @@ namespace VeroScript::Gui
 			return false;
 		}
 		FFlagGuard Guard(bUpdating);
+		RequestFrame();
 		if (!Backend->LoadFont(Font, Error))
 		{
 			return false;
@@ -349,10 +388,110 @@ namespace VeroScript::Gui
 		{
 			return false;
 		}
+		if (WindowId != InWindowId || WindowScaleX != Metrics.ScaleX || WindowScaleY != Metrics.ScaleY)
+		{
+			RequestFrame();
+		}
 		WindowId = InWindowId;
 		WindowScaleX = Metrics.ScaleX;
 		WindowScaleY = Metrics.ScaleY;
 		return true;
+	}
+
+	bool FContext::SetIdleFrameReuseEnabled(bool bEnabled, std::string& Error)
+	{
+		if (!Check(Error)) return false;
+		if (bUpdating || bDraining || bDispatching || FWidget::IsInLifecycle())
+		{
+			Error = "gui.reentrant_operation";
+			return false;
+		}
+		if (bIdleFrameReuseEnabled != bEnabled)
+		{
+			bIdleFrameReuseEnabled = bEnabled;
+			bUpdateComplete = bFrameRendered = false;
+			IdleLifecycleNodes.clear();
+		}
+		return true;
+	}
+
+	void FContext::RequestFrame() noexcept
+	{
+		if (Thread == std::this_thread::get_id() && bValidatingCandidate) return;
+		bFrameRequested.store(true, std::memory_order_release);
+	}
+
+	bool FContext::NeedsUpdate() const noexcept
+	{
+		if (Thread != std::this_thread::get_id()) return true;
+		if (!IsOpen()) return false;
+		if (!bIdleFrameReuseEnabled || !bUpdateComplete || !bReady || bDirty || bNextFrameDirty ||
+		    bUpdating || bDraining || bDispatching || bRendering || bHasPollingWidgets ||
+		    bFrameRequested.load(std::memory_order_acquire))
+		{
+			return true;
+		}
+		const auto* Activity = dynamic_cast<const IFrameActivity*>(Backend.get());
+		if (!Activity || Activity->HasPendingFrameWork()) return true;
+		for (const auto& Service : FrameServices)
+		{
+			const auto* State = dynamic_cast<const IFrameActivity*>(Service.second.get());
+			if (!State || State->HasPendingFrameWork()) return true;
+		}
+		try
+		{
+			for (const auto& Weak : IdleLifecycleNodes)
+			{
+				const auto Node = Weak.lock();
+				if (!Node || !Node->LifecycleActivity || Node->LifecycleActivity(*Node)) return true;
+			}
+		}
+		catch (...)
+		{
+			return true;
+		}
+		return false;
+	}
+
+	bool FContext::NeedsFrame() const noexcept
+	{
+		if (Thread != std::this_thread::get_id()) return true;
+		return IsOpen() && ((!bFrameRendered && GetCapabilities().bRendering) || NeedsUpdate());
+	}
+
+	void FContext::CaptureFrameActivity(const std::vector<std::shared_ptr<FWidget>>& Nodes)
+	{
+		IdleLifecycleNodes.clear();
+		bHasPollingWidgets = true;
+		for (const auto& Node : Nodes)
+		{
+			if (Node->PaintCallback || typeid(*Node) != typeid(FWidget) ||
+			    (Node->LifecycleObserver && !Node->LifecycleActivity) ||
+			    std::any_of(Node->Properties.begin(), Node->Properties.end(), [](const auto& Cell)
+			    {
+				    return Cell.Getter || Cell.Animation;
+			    }) ||
+			    (Node->Markup && std::any_of(Node->Markup->Scopes.begin(), Node->Markup->Scopes.end(),
+				    [](const auto& Scope)
+				    {
+					    return Scope->Script && Scope->Script->RequiresFrameSynchronization();
+				    })))
+			{
+				IdleLifecycleNodes.clear();
+				return;
+			}
+			if (Node->LifecycleObserver)
+			{
+				IdleLifecycleNodes.emplace_back(Node);
+			}
+		}
+		bHasPollingWidgets = std::any_of(FloatingStates.begin(), FloatingStates.end(), [](const auto& Entry)
+		{
+			const auto& State = Entry.second;
+			if (!State.bHovered || State.bOpen) return false;
+			const auto Widget = State.Widget.lock();
+			return Widget && Widget->Control.Kind == EControlKind::ToolTip && Widget->Control.bAutoOpen;
+		});
 	}
 
 	bool FContext::Update(double ElapsedSeconds, std::string& Error)
@@ -368,6 +507,7 @@ namespace VeroScript::Gui
 			return false;
 		}
 		bReady = false;
+		bUpdateComplete = bFrameRendered = false;
 		if (!std::isfinite(ElapsedSeconds) || ElapsedSeconds < LastTime)
 		{
 			Error = "gui.invalid_time";
@@ -377,6 +517,10 @@ namespace VeroScript::Gui
 		std::vector<std::function<bool(std::string&)>> Work;
 		{
 			std::lock_guard<std::mutex> Lock(PendingMutex);
+			if (bIdleFrameReuseEnabled)
+			{
+				bFrameRequested.exchange(false, std::memory_order_acquire);
+			}
 			Work = std::move(Pending);
 			Pending.clear();
 		}
@@ -827,11 +971,16 @@ namespace VeroScript::Gui
 				}
 			}
 			LastTime = ElapsedSeconds;
-			bReady = true;
 			CleanInputState();
 			if (!RefreshModalFocus(Error)) return false;
 			RefreshHover();
-			return RefreshInputServices(Error);
+			if (!RefreshInputServices(Error)) return false;
+			if (bIdleFrameReuseEnabled)
+			{
+				CaptureFrameActivity(Nodes);
+			}
+			bReady = bUpdateComplete = true;
+			return true;
 		}
 		catch (const std::exception& Exception)
 		{
@@ -858,6 +1007,7 @@ namespace VeroScript::Gui
 		{
 			return false;
 		}
+		bFrameRendered = false;
 		if (bUpdating || bDraining || bDispatching || FWidget::IsInLifecycle() || !bReady || bDirty)
 		{
 			Error = "gui.update_required";
@@ -866,7 +1016,8 @@ namespace VeroScript::Gui
 		FFlagGuard Guard(bRendering);
 		try
 		{
-			return Backend->Render(bPresented, Error);
+			bFrameRendered = Backend->Render(bPresented, Error);
+			return bFrameRendered;
 		}
 		catch (const std::exception& Exception)
 		{
@@ -905,8 +1056,29 @@ namespace VeroScript::Gui
 		{
 			return true;
 		}
+		if (bIdleFrameReuseEnabled)
+		{
+			RequestFrame();
+		}
 		FFlagGuard Guard(bDispatching);
 		using Platform::EEventType;
+		const auto CancelTextPress = [&](std::uint64_t Identity, const Platform::FEvent& Cancel, std::string& Failure)
+		{
+			FTextEditResult Ignored;
+			try
+			{
+				return Backend->EditText(Identity, Cancel, Ignored, Failure);
+			}
+			catch (const std::exception& Exception)
+			{
+				Failure = std::string("gui.callback_exception: ") + Exception.what();
+			}
+			catch (...)
+			{
+				Failure = "gui.callback_exception";
+			}
+			return false;
+		};
 		if (Input.Type == EEventType::InputDeviceRemoved)
 		{
 			const auto Kind = Platform::GetInputDeviceKind(Input);
@@ -923,21 +1095,7 @@ namespace VeroScript::Gui
 						Cancel.PointerKind = Kind == Platform::EInputDeviceKind::Touch ? Platform::EPointerKind::Touch
 						                                                               : Platform::EPointerKind::Mouse;
 						Cancel.PointerId = Press.first.PointerId;
-						FTextEditResult Ignored;
-						try
-						{
-							bCancellationSucceeded = Backend->EditText(Widget->Identity, Cancel, Ignored, Error);
-						}
-						catch (const std::exception& Exception)
-						{
-							Error = std::string("gui.callback_exception: ") + Exception.what();
-							bCancellationSucceeded = false;
-						}
-						catch (...)
-						{
-							Error = "gui.callback_exception";
-							bCancellationSucceeded = false;
-						}
+						bCancellationSucceeded = CancelTextPress(Widget->Identity, Cancel, Error);
 						break;
 					}
 				}
@@ -1168,6 +1326,7 @@ namespace VeroScript::Gui
 		}
 		bool bResult = !Event.Target || Dispatch(Event, Error);
 		bool bControlHandled = false;
+		bool bAttemptedControlAction = false;
 		if (bResult && Event.bDefaultPrevented && Event.Target && IsTextControl(Event.Target->Control.Kind) &&
 		    (Input.Type == EEventType::TextInput || Input.Type == EEventType::TextEditing) &&
 		    Backend->IsTextComposing(Event.Target->Identity))
@@ -1186,6 +1345,7 @@ namespace VeroScript::Gui
 				bResult = CommitNumber(LostFocus, false, Error);
 				if (bResult && !Event.bDefaultPrevented)
 				{
+					bAttemptedControlAction = true;
 					bResult = PerformControlAction(Event, bControlHandled, Error);
 				}
 			}
@@ -1204,9 +1364,23 @@ namespace VeroScript::Gui
 		    (Input.Type == EEventType::PointerUp &&
 		        (Input.Button == 1 || Input.PointerKind == Platform::EPointerKind::Touch)))
 		{
-			if (ControlPresses.erase(Pointer))
+			if (const auto Press = ControlPresses.find(Pointer); Press != ControlPresses.end())
 			{
+				const auto Widget = bAttemptedControlAction ? nullptr : Press->second.Widget.lock();
+				ControlPresses.erase(Press);
 				Captures.erase(Pointer);
+				if (Widget && Widget->Identity == TextFocus)
+				{
+					// A skipped default action still has to end the native selection drag.
+					auto Cancel = Event.Input;
+					Cancel.Type = EEventType::PointerCancelled;
+					std::string Failure;
+					if (!CancelTextPress(Widget->Identity, Cancel, Failure) && bResult)
+					{
+						Error = std::move(Failure);
+						bResult = false;
+					}
+				}
 			}
 			if (ScrollGestures.erase(Pointer))
 			{
@@ -1250,6 +1424,11 @@ namespace VeroScript::Gui
 	bool FContext::Post(std::function<bool(std::string&)> Work, std::string& Error)
 	{
 		Error.clear();
+		if (Thread == std::this_thread::get_id() && bValidatingCandidate)
+		{
+			Error = "gui.reentrant_operation: the mounted context is read-only during candidate validation";
+			return false;
+		}
 		if (!Work)
 		{
 			Error = "gui.empty_work";
@@ -1262,6 +1441,7 @@ namespace VeroScript::Gui
 			return false;
 		}
 		Pending.push_back(std::move(Work));
+		RequestFrame();
 		return true;
 	}
 
@@ -1364,7 +1544,7 @@ namespace VeroScript::Gui
 			return true;
 		}
 		if (bUpdating || bDispatching || bRendering || bRefreshingPointerServices || bRefreshingTextServices ||
-		    FWidget::IsEvaluating() || FWidget::IsInLifecycle())
+		    bValidatingCandidate || FWidget::IsEvaluating() || FWidget::IsInLifecycle())
 		{
 			Error = "gui.reentrant_operation";
 			return false;
@@ -1395,6 +1575,7 @@ namespace VeroScript::Gui
 		}
 		Discarded.clear();
 		LayoutNodes.clear();
+		IdleLifecycleNodes.clear();
 		FloatingStates.clear();
 		bHasModalControls = false;
 		bReady = false;
@@ -1457,6 +1638,10 @@ namespace VeroScript::Gui
 		else if (!Backend || !bAcceptingWork.load(std::memory_order_acquire))
 		{
 			Error = "gui.context_closed";
+		}
+		else if (bValidatingCandidate)
+		{
+			Error = "gui.reentrant_operation: the mounted context is read-only during candidate validation";
 		}
 		else if (bRendering)
 		{
@@ -1873,6 +2058,10 @@ namespace VeroScript::Gui
 		{
 			Error = "gui.invalid_focus_target";
 			return false;
+		}
+		if (Previous != Value)
+		{
+			RequestFrame();
 		}
 		Focus = Value;
 		ActiveControl.reset();

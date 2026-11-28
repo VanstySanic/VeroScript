@@ -2,49 +2,26 @@
 # SPDX-License-Identifier: MIT
 
 # VeroScript C++ @VERSION@ SDK package. Requires the Core SDK from the same build.
-include(CMakeFindDependencyMacro)
-find_dependency(VeroScript @CORE_VERSION@ EXACT CONFIG)
-if(@APPLICATION_ENABLED@)
-	find_dependency(VeroScriptApplication @CORE_VERSION@ EXACT CONFIG)
-endif()
-if(NOT DEFINED VeroScript_BUILD_ID OR NOT VeroScript_BUILD_ID STREQUAL "@BUILD_ID@")
-	set(VeroScriptCpp_FOUND FALSE)
-	set(VeroScriptCpp_NOT_FOUND_MESSAGE
-	  "VeroScript C++ @VERSION@ requires the matching Core SDK build @BUILD_ID@")
-	return()
-endif()
-
 get_filename_component(_VEROSCRIPT_CPP_RUNTIME_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+set(_veroscript_cpp_runtime_library "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCpp@STATIC_SUFFIX@")
 get_filename_component(_VEROSCRIPT_CPP_PRODUCT_ROOT "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/.." ABSOLUTE)
 set(_VEROSCRIPT_CPP_TOOLS_PREFIX "${_VEROSCRIPT_CPP_PRODUCT_ROOT}/Tools")
 set(_VEROSCRIPT_CPP_AOT_PREFIX "${_VEROSCRIPT_CPP_PRODUCT_ROOT}/Aot")
-# Portable archives use Aot; existing installer records use AOT. These are
-# distinct directories on Unix, so support both layouts without moving installs.
+# Portable archives use Aot; existing installer records use AOT.
 if(NOT IS_DIRECTORY "${_VEROSCRIPT_CPP_AOT_PREFIX}" AND IS_DIRECTORY "${_VEROSCRIPT_CPP_PRODUCT_ROOT}/AOT")
 	set(_VEROSCRIPT_CPP_AOT_PREFIX "${_VEROSCRIPT_CPP_PRODUCT_ROOT}/AOT")
 endif()
 
 set(VeroScriptCpp_Runtime_FOUND FALSE)
-if(EXISTS "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/include/Cpp/VeroScriptCpp.h"
-	AND EXISTS "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCpp@STATIC_SUFFIX@")
-	if(NOT TARGET VeroScript::VeroScriptCpp)
-		add_library(VeroScript::VeroScriptCpp STATIC IMPORTED)
-		set_target_properties(VeroScript::VeroScriptCpp PROPERTIES
-		  IMPORTED_LOCATION "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCpp@STATIC_SUFFIX@"
-		  INTERFACE_INCLUDE_DIRECTORIES "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/include/Cpp"
-		  INTERFACE_COMPILE_FEATURES cxx_std_17
-		  INTERFACE_LINK_LIBRARIES VeroScript::VeroScript)
-		if(@APPLICATION_ENABLED@)
-			set_property(TARGET VeroScript::VeroScriptCpp APPEND PROPERTY
-			  INTERFACE_LINK_LIBRARIES VeroScript::VeroScriptApplication)
-			set_property(TARGET VeroScript::VeroScriptCpp APPEND PROPERTY
-			  INTERFACE_COMPILE_DEFINITIONS VEROSCRIPT_WITH_APPLICATION=1)
-		endif()
-	endif()
-	set(VeroScriptCpp_Runtime_FOUND TRUE)
-endif()
-
 set(VeroScriptCpp_Tools_FOUND FALSE)
+set(VeroScriptCpp_Aot_FOUND FALSE)
+if(NOT EXISTS "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/include/Cpp/VeroScriptCpp.h"
+	OR NOT EXISTS "${_veroscript_cpp_runtime_library}")
+	set(VeroScriptCpp_FOUND FALSE)
+	set(VeroScriptCpp_NOT_FOUND_MESSAGE "The required VeroScript C++ Runtime module is incomplete")
+	return()
+endif()
+set(VeroScriptCpp_Runtime_FOUND TRUE)
 if(EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/include/CppFrontend/VeroScriptCppFrontend.h"
 	AND EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/include/CppBindGen/VeroScriptCppBindGen.h"
 	AND EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/include/CppTranspiler/VeroScriptCppTranspiler.h"
@@ -53,6 +30,112 @@ if(EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/include/CppFrontend/VeroScriptCppFron
 	AND EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCppTranspilerLib@STATIC_SUFFIX@"
 	AND EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppBindGen@EXE_SUFFIX@"
 	AND EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppTranspiler@EXE_SUFFIX@")
+	set(VeroScriptCpp_Tools_FOUND TRUE)
+endif()
+if(EXISTS "${_VEROSCRIPT_CPP_AOT_PREFIX}/include/CppAot/VeroScriptCppAot.h"
+	AND EXISTS "${_VEROSCRIPT_CPP_AOT_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCppAot@STATIC_SUFFIX@")
+	set(VeroScriptCpp_Aot_FOUND TRUE)
+endif()
+foreach(_component IN LISTS VeroScriptCpp_FIND_COMPONENTS)
+	if(NOT DEFINED VeroScriptCpp_${_component}_FOUND)
+		set(VeroScriptCpp_${_component}_FOUND FALSE)
+	endif()
+	if(VeroScriptCpp_FIND_REQUIRED_${_component} AND NOT VeroScriptCpp_${_component}_FOUND)
+		set(VeroScriptCpp_FOUND FALSE)
+		set(VeroScriptCpp_NOT_FOUND_MESSAGE "Required VeroScript C++ component '${_component}' is not installed")
+		return()
+	endif()
+endforeach()
+unset(_component)
+
+if(TARGET VeroScript::VeroScriptCpp)
+	get_target_property(_veroscript_cpp_existing_library VeroScript::VeroScriptCpp IMPORTED_LOCATION)
+	if(_veroscript_cpp_existing_library)
+		get_filename_component(_veroscript_cpp_existing_root "${_veroscript_cpp_existing_library}/../../.." ABSOLUTE)
+		file(REAL_PATH "${_veroscript_cpp_existing_root}" _veroscript_cpp_existing_root)
+		file(REAL_PATH "${_veroscript_cpp_existing_library}" _veroscript_cpp_existing_library)
+	endif()
+	file(REAL_PATH "${_VEROSCRIPT_CPP_PRODUCT_ROOT}" _veroscript_cpp_expected_root)
+	file(REAL_PATH "${_veroscript_cpp_runtime_library}" _veroscript_cpp_expected_library)
+	get_target_property(_veroscript_cpp_existing_version VeroScript::VeroScriptCpp VEROSCRIPT_CPP_TARGET_VERSION)
+	get_target_property(_veroscript_cpp_existing_build VeroScript::VeroScriptCpp VEROSCRIPT_CORE_TARGET_BUILD_ID)
+	if(NOT _veroscript_cpp_existing_version)
+		# A legacy target can be rediscovered from the same installed config.
+		set(_veroscript_cpp_existing_version "@VERSION@")
+		set(_veroscript_cpp_existing_build "${VeroScriptCpp_BUILD_ID}")
+	endif()
+	if(NOT _veroscript_cpp_existing_library STREQUAL _veroscript_cpp_expected_library
+		OR NOT _veroscript_cpp_existing_root STREQUAL _veroscript_cpp_expected_root
+		OR NOT _veroscript_cpp_existing_version STREQUAL "@VERSION@"
+		OR NOT _veroscript_cpp_existing_build STREQUAL "@BUILD_ID@")
+		set(VeroScriptCpp_FOUND FALSE)
+		set(VeroScriptCpp_NOT_FOUND_MESSAGE "A different VeroScript C++ Runtime SDK is already imported")
+		return()
+	endif()
+	unset(_veroscript_cpp_existing_library)
+	unset(_veroscript_cpp_existing_root)
+	unset(_veroscript_cpp_expected_root)
+	unset(_veroscript_cpp_expected_library)
+	unset(_veroscript_cpp_existing_version)
+	unset(_veroscript_cpp_existing_build)
+endif()
+include(CMakeFindDependencyMacro)
+set(_veroscript_cpp_linked_core "@BUILD_ID@")
+set(_veroscript_cpp_legacy_core "")
+if(TARGET VeroScript::VeroScript)
+	get_target_property(_veroscript_cpp_linked_core VeroScript::VeroScript VEROSCRIPT_CORE_TARGET_BUILD_ID)
+	if(NOT _veroscript_cpp_linked_core)
+		# Validate the actual artifact from an SDK without target identity properties.
+		get_target_property(_veroscript_cpp_legacy_library VeroScript::VeroScript IMPORTED_LOCATION)
+		if(EXISTS "${_veroscript_cpp_legacy_library}" AND NOT IS_DIRECTORY "${_veroscript_cpp_legacy_library}")
+			file(SHA256 "${_veroscript_cpp_legacy_library}" _veroscript_cpp_linked_core)
+			get_target_property(_veroscript_cpp_legacy_core VeroScript::VeroScript ALIASED_TARGET)
+			if(NOT _veroscript_cpp_legacy_core)
+				set(_veroscript_cpp_legacy_core VeroScript::VeroScript)
+			endif()
+		endif()
+		unset(_veroscript_cpp_legacy_library)
+	endif()
+endif()
+if(_veroscript_cpp_linked_core STREQUAL "@BUILD_ID@")
+	find_dependency(VeroScript @CORE_VERSION@ EXACT CONFIG)
+endif()
+if(NOT _veroscript_cpp_linked_core STREQUAL "@BUILD_ID@" OR NOT VeroScript_BUILD_ID STREQUAL "@BUILD_ID@")
+	set(VeroScriptCpp_FOUND FALSE)
+	set(VeroScriptCpp_NOT_FOUND_MESSAGE
+	  "VeroScript C++ @VERSION@ requires the matching Core SDK build @BUILD_ID@")
+	return()
+endif()
+unset(_veroscript_cpp_linked_core)
+if(@APPLICATION_ENABLED@)
+	# Application is versioned independently and requires the exact Core SDK build.
+	find_dependency(VeroScriptApplication CONFIG)
+endif()
+if(_veroscript_cpp_legacy_core)
+	set_target_properties(${_veroscript_cpp_legacy_core} PROPERTIES
+	  VEROSCRIPT_CORE_TARGET_VERSION "@CORE_VERSION@"
+	  VEROSCRIPT_CORE_TARGET_BUILD_ID "@BUILD_ID@")
+endif()
+unset(_veroscript_cpp_legacy_core)
+
+if(NOT TARGET VeroScript::VeroScriptCpp)
+	add_library(VeroScript::VeroScriptCpp STATIC IMPORTED)
+	set_target_properties(VeroScript::VeroScriptCpp PROPERTIES
+	  IMPORTED_LOCATION "${_veroscript_cpp_runtime_library}"
+	  INTERFACE_INCLUDE_DIRECTORIES "${_VEROSCRIPT_CPP_RUNTIME_PREFIX}/include/Cpp"
+	  INTERFACE_COMPILE_FEATURES cxx_std_17
+	  INTERFACE_LINK_LIBRARIES VeroScript::VeroScript
+	  VEROSCRIPT_CPP_TARGET_VERSION "@VERSION@"
+	  VEROSCRIPT_CORE_TARGET_BUILD_ID "@BUILD_ID@")
+	if(@APPLICATION_ENABLED@)
+		set_property(TARGET VeroScript::VeroScriptCpp APPEND PROPERTY
+		  INTERFACE_LINK_LIBRARIES VeroScript::VeroScriptApplication)
+		set_property(TARGET VeroScript::VeroScriptCpp APPEND PROPERTY
+		  INTERFACE_COMPILE_DEFINITIONS VEROSCRIPT_WITH_APPLICATION=1)
+	endif()
+endif()
+
+if(VeroScriptCpp_Tools_FOUND)
 	if(NOT TARGET VeroScript::VeroScriptCppFrontend)
 		add_library(VeroScript::VeroScriptCppFrontend STATIC IMPORTED)
 		set_target_properties(VeroScript::VeroScriptCppFrontend PROPERTIES
@@ -76,24 +159,19 @@ if(EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/include/CppFrontend/VeroScriptCppFron
 		  INTERFACE_COMPILE_FEATURES cxx_std_17
 		  INTERFACE_LINK_LIBRARIES "VeroScript::VeroScriptCppFrontend;VeroScript::VeroScript")
 	endif()
-	if(EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppBindGen@EXE_SUFFIX@"
-		AND NOT TARGET VeroScript::VeroScriptCppBindGenCli)
+	if(NOT TARGET VeroScript::VeroScriptCppBindGenCli)
 		add_executable(VeroScript::VeroScriptCppBindGenCli IMPORTED)
 		set_target_properties(VeroScript::VeroScriptCppBindGenCli PROPERTIES
 		  IMPORTED_LOCATION "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppBindGen@EXE_SUFFIX@")
 	endif()
-	if(EXISTS "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppTranspiler@EXE_SUFFIX@"
-		AND NOT TARGET VeroScript::VeroScriptCppTranspilerCli)
+	if(NOT TARGET VeroScript::VeroScriptCppTranspilerCli)
 		add_executable(VeroScript::VeroScriptCppTranspilerCli IMPORTED)
 		set_target_properties(VeroScript::VeroScriptCppTranspilerCli PROPERTIES
 		  IMPORTED_LOCATION "${_VEROSCRIPT_CPP_TOOLS_PREFIX}/bin/VeroScriptCppTranspiler@EXE_SUFFIX@")
 	endif()
-	set(VeroScriptCpp_Tools_FOUND TRUE)
 endif()
 
-set(VeroScriptCpp_Aot_FOUND FALSE)
-if(EXISTS "${_VEROSCRIPT_CPP_AOT_PREFIX}/include/CppAot/VeroScriptCppAot.h"
-	AND EXISTS "${_VEROSCRIPT_CPP_AOT_PREFIX}/lib/@STATIC_PREFIX@VeroScriptCppAot@STATIC_SUFFIX@")
+if(VeroScriptCpp_Aot_FOUND)
 	if(NOT TARGET VeroScript::VeroScriptCppAot)
 		add_library(VeroScript::VeroScriptCppAot STATIC IMPORTED)
 		set_target_properties(VeroScript::VeroScriptCppAot PROPERTIES
@@ -102,29 +180,12 @@ if(EXISTS "${_VEROSCRIPT_CPP_AOT_PREFIX}/include/CppAot/VeroScriptCppAot.h"
 		  INTERFACE_COMPILE_FEATURES cxx_std_17
 		  INTERFACE_LINK_LIBRARIES VeroScript::VeroScript)
 	endif()
-	set(VeroScriptCpp_Aot_FOUND TRUE)
 endif()
-
-if(NOT VeroScriptCpp_Runtime_FOUND)
-	set(VeroScriptCpp_FOUND FALSE)
-	set(VeroScriptCpp_NOT_FOUND_MESSAGE "The required VeroScript C++ Runtime module is incomplete")
-	return()
-endif()
-foreach(_component IN LISTS VeroScriptCpp_FIND_COMPONENTS)
-	if(NOT DEFINED VeroScriptCpp_${_component}_FOUND)
-		set(VeroScriptCpp_${_component}_FOUND FALSE)
-	endif()
-	if(VeroScriptCpp_FIND_REQUIRED_${_component} AND NOT VeroScriptCpp_${_component}_FOUND)
-		set(VeroScriptCpp_FOUND FALSE)
-		set(VeroScriptCpp_NOT_FOUND_MESSAGE "Required VeroScript C++ component '${_component}' is not installed")
-		return()
-	endif()
-endforeach()
 
 set(VeroScriptCpp_VERSION "@VERSION@")
 set(VeroScriptCpp_BUILD_ID "@BUILD_ID@")
+unset(_veroscript_cpp_runtime_library)
 unset(_VEROSCRIPT_CPP_RUNTIME_PREFIX)
 unset(_VEROSCRIPT_CPP_PRODUCT_ROOT)
 unset(_VEROSCRIPT_CPP_TOOLS_PREFIX)
 unset(_VEROSCRIPT_CPP_AOT_PREFIX)
-unset(_component)

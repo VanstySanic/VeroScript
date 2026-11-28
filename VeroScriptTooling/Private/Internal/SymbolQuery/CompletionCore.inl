@@ -2441,6 +2441,32 @@
 			}
 		}
 
+		void AppendCoroutineKeywordCompletions(const std::string_view Prefix,
+		    std::unordered_map<std::string, FCompletionItem>& Items, const EKeywordCompletionMode Mode)
+		{
+			if (Mode != EKeywordCompletionMode::Expression && Mode != EKeywordCompletionMode::Statement)
+			{
+				return;
+			}
+			// Append after overloads are merged under their label, so a normal
+			// function, value or macro keeps a same-named contextual spelling.
+			const auto Append = [&](const std::string Label, const char* Detail)
+			{
+				if (!PrefixMatches(Label, Prefix) || Items.find(Label) != Items.end()) return;
+				FCompletionItem Item;
+				Item.Kind = EDocumentSymbolKind::Keyword;
+				Item.Label = Label;
+				Item.Detail = Detail;
+				Item.InsertText = Label;
+				Items.emplace(Label, std::move(Item));
+			};
+			Append("await", "await task result");
+			if (Mode == EKeywordCompletionMode::Statement)
+			{
+				Append("yield", "suspend coroutine");
+			}
+		}
+
 		std::string FormatMacroCompletionDetail(const VeroScript::FPreprocessMacroDef& Macro)
 		{
 			// Imported definitions originated from #define_export even when the

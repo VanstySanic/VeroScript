@@ -5,6 +5,7 @@
 #include "../../../Include/RmlUi/Core/TextShapingContext.h"
 #include "../../../Include/RmlUi/Core/Vertex.h"
 #include <float.h>
+#include <optional>
 
 namespace Rml {
 
@@ -290,7 +291,7 @@ private:
 	UniquePtr<WidgetTextInputContext> text_input_context;
 
 	// Cursor visibility and timings.
-	float cursor_timer;
+	double cursor_timer;
 	bool cursor_visible;
 	bool keyboard_showed;
 	/// Activate or deactivate keyboard (for touchscreen devices)
@@ -299,7 +300,7 @@ private:
 
 	bool ink_overflow;
 
-	double last_update_time;
+	std::optional<double> cursor_blink_start_time;
 
 	// The cursor geometry.
 	float ideal_cursor_position;

@@ -8,8 +8,12 @@ using namespace VeroScript;
 using namespace VeroScript::Interop;
 namespace
 {
-	vs_interop_status Status(const FNumericError& E)
+	vs_interop_status Status(const FNumericError& E, FSessionState* State = nullptr)
 	{
+		if (State && E.Status != ENumericStatus::Ok)
+		{
+			SetError(*State, E.MessageId ? E.MessageId : "numeric operation failed");
+		}
 		switch (E.Status)
 		{
 		case ENumericStatus::Ok:
@@ -45,51 +49,36 @@ namespace
 	template <class F>
 	vs_interop_status Invoke(vs_interop_session* S, const vs_interop_call_context* C, F&& Function) noexcept
 	{
-		std::shared_ptr<FSessionState> Pin;
-		try
+		if ((S != nullptr) == (C != nullptr))
 		{
-			if ((S != nullptr) == (C != nullptr))
-			{
-				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
-			}
-			FNumericError Error;
-			if (C)
+			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+		}
+		if (C)
+		{
+			try
 			{
 				const FScopedValueSession ValueSession(C->Owner);
 				if (!C->Native || !C->Native->NumericServices)
 				{
 					return VS_INTEROP_STATUS_UNSUPPORTED;
 				}
+				FNumericError Error;
 				auto Context = C->Native->NumericServices->GetNumericOperationContext();
 				Function(Context, Error);
 				return Status(Error);
 			}
-			Pin = S->State;
-			if (!Pin)
+			catch (...)
 			{
-				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+				return TranslateException(nullptr);
 			}
-			if (auto R = RequireOwnerThread(*Pin); R != VS_INTEROP_STATUS_OK)
-			{
-				return R;
-			}
-			if (auto R = RequireIdleSession(*Pin, "numeric operation"); R != VS_INTEROP_STATUS_OK)
-			{
-				return R == VS_INTEROP_STATUS_ENGINE_ERROR ? VS_INTEROP_STATUS_BUSY : R;
-			}
-			FScopedSessionActivity Activity(*Pin);
-			FNumericOperationContext Context{Pin->Session.GetNumericLimits(), {}};
-			Function(Context, Error);
-			if (Error.Status != ENumericStatus::Ok)
-			{
-				SetError(*Pin, Error.MessageId ? Error.MessageId : "numeric operation failed");
-			}
-			return Status(Error);
 		}
-		catch (...)
+		return InvokeIdleSessionOperation(S, "numeric operation", [&](FSessionState& State)
 		{
-			return TranslateException(Pin.get());
-		}
+			FNumericOperationContext Context{State.Session.GetNumericLimits(), {}};
+			FNumericError Error;
+			Function(Context, Error);
+			return Status(Error, &State);
+		});
 	}
 	bool Output(vs_interop_value* V)
 	{
@@ -157,9 +146,11 @@ extern "C"
 		}
 		const FNumericLimits Limits{L->max_value_bits, L->max_input_bytes, L->max_output_bytes,
 									L->max_scratch_bytes, L->max_work_units};
-		return Invoke(S, nullptr, [&](FNumericOperationContext&, FNumericError& E)
+		return InvokeIdleSessionOperation(S, "numeric operation", [&](FSessionState& State)
 		{
-			S->State->Session.SetNumericLimits(Limits, E);
+			FNumericError Error;
+			State.Session.SetNumericLimits(Limits, Error);
+			return Status(Error, &State);
 		});
 	}
 	uint32_t VS_INTEROP_CALL vs_interop_value_numeric_kind(const vs_interop_value* V)

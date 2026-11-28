@@ -497,45 +497,51 @@ namespace VeroScript
 		{
 			OutDebugLines->clear();
 		}
-		// Keep CurrentFunction so brace-element temps update LocalCount; field-default
-		// compilation already clears CurrentFunction in CompileFieldDefault.
-		const std::string PreviousExpectedType = ExpressionExpectedType;
+		// Preserve the receiver, locals and callable identity while redirecting
+		// emission. The caller relocates the fragment's debug offsets on insertion.
+		auto& Code = CurrentFunction ? CurrentFunction->Code : Module->InitCode;
+		auto& Lines = CurrentFunction ? CurrentFunction->DebugLines : Module->InitDebugLines;
+		struct FTemporaryOutput
+		{
+			std::vector<std::uint8_t>& Code;
+			std::vector<FDebugLine>& Lines;
+			std::string& Expected;
+			FSourceLocation& EmitLocation;
+			std::vector<std::uint8_t> SavedCode;
+			std::vector<FDebugLine> SavedLines;
+			std::string PreviousExpected;
+			FSourceLocation PreviousLocation;
+			~FTemporaryOutput()
+			{
+				Code = std::move(SavedCode);
+				Lines = std::move(SavedLines);
+				Expected = std::move(PreviousExpected);
+				EmitLocation = PreviousLocation;
+			}
+		} Output{Code, Lines, ExpressionExpectedType, CurrentEmitLocation,
+		    std::move(Code), std::move(Lines), std::move(ExpressionExpectedType), CurrentEmitLocation};
+		Code.clear();
+		Lines.clear();
 		ExpressionExpectedType = TargetTypeName;
-		std::vector<std::uint8_t> SavedInitCode = std::move(Module->InitCode);
-		std::vector<FDebugLine> SavedInitDebugLines = std::move(Module->InitDebugLines);
-		Module->InitCode.clear();
-		Module->InitDebugLines.clear();
-		FBytecodeFunction* const ScratchFunction = CurrentFunction;
-		// Emit into a scratch buffer (InitCode), not the live function stream.
-		CurrentFunction = nullptr;
 		if (OutDebugLines && Expression.Location.Line != 0 && ExpressionCrossesSourceLine(Expression, Expression.Location))
 		{
 			CurrentEmitLocation = Expression.Location;
-			FEmitter AnchorEmitter = MakeEmitter(Module->InitCode, &Module->InitDebugLines);
+			FEmitter AnchorEmitter = MakeEmitter();
 			AnchorEmitter.Emit(EOpcode::Nop);
 		}
 		bool bCompiled = CompileExpression(Expression);
 		if (bCompiled && !bHasError)
 		{
-			FEmitter Emitter = MakeEmitter(Module->InitCode, &Module->InitDebugLines);
+			FEmitter Emitter = MakeEmitter();
 			bCompiled = EmitValueCoercionForTarget(Emitter, TargetTypeName, Expression, Expression.Location);
 		}
 		if (bCompiled && !bHasError)
 		{
-			OutCode = std::move(Module->InitCode);
+			OutCode = std::move(Code);
 			if (OutDebugLines)
 			{
-				*OutDebugLines = std::move(Module->InitDebugLines);
+				*OutDebugLines = std::move(Lines);
 			}
-		}
-		Module->InitCode = std::move(SavedInitCode);
-		Module->InitDebugLines = std::move(SavedInitDebugLines);
-		CurrentFunction = ScratchFunction;
-		ExpressionExpectedType = PreviousExpectedType;
-		// Temps allocated while CurrentFunction was null did not bump LocalCount; sync now.
-		if (CurrentFunction && NextLocalSlot > CurrentFunction->LocalCount)
-		{
-			CurrentFunction->LocalCount = NextLocalSlot;
 		}
 		return bCompiled && !bHasError;
 	}

@@ -48,7 +48,7 @@ if (!run.Success)
 }
 ```
 
-`VeroScriptSessionOptions.Print` 接收脚本输出行，`VeroScriptSessionOptions.Diagnostic` 接收诊断行。两个回调均可省略，其托管引用会保留至会话释放。
+`VeroScriptSessionOptions.Print` 接收脚本输出行，`VeroScriptSessionOptions.Diagnostic` 接收诊断行。两个回调均可省略。参阅[释放会话时的回调生命周期](session.md#session-disposal)。
 
 ## 页面索引
 

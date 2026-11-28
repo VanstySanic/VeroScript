@@ -16,7 +16,21 @@ namespace VeroScript
 	{
 		None, UnsupportedOpcode, UnsupportedType, UnsupportedCall, Ownership, ReferenceParameter,
 		Closure, ExceptionHandling, CostModel, Governance, Observation, Debugger, Hotness,
-		CompileBudget, CacheCapacity, ResourceBudget, InvocationDepth, EntryUnavailable, RuntimeGuard, Count
+		CompileBudget, CacheCapacity, ResourceBudget, InvocationDepth, EntryUnavailable, RuntimeGuard,
+		CoroutineSuspension, Count
+	};
+	enum class EJitSiteKind : std::uint8_t
+	{
+		TypedLoop, DirectCall
+	};
+	enum class EJitSiteOutcome : std::uint8_t
+	{
+		Declined, Skipped, Portable, Native, Failed, Count
+	};
+	enum class EJitSiteGuard : std::uint8_t
+	{
+		None, NoPlan, ZeroIterations, Observation, Receiver, TypeOrLayout,
+		ArrayPushBinding, ScratchInUse, Range, NoNativeCode, InvocationDepth, Count
 	};
 	struct FJitDiagnosticOptions
 	{
@@ -24,6 +38,8 @@ namespace VeroScript
 		std::size_t MaxFunctions = 0;
 		std::size_t MaxDepth = 256;
 		bool bMeasureTime = false;
+		// Zero collects only function summaries. This cap applies to the entire snapshot.
+		std::uint32_t MaxSites = 0;
 	};
 	struct FJitPolicy
 	{

@@ -30,9 +30,12 @@ const executable = process.env.VEROSCRIPT_TEST_VSCODE_EXECUTABLE || await downlo
 });
 const directory = path.join(testDirectory, randomUUID());
 const workspace = path.join(directory, 'workspace 中文');
+const otherWorkspace = path.join(directory, 'other');
+const workspaceFile = path.join(directory, 'test.code-workspace');
 const user = path.join(directory, 'user');
 const extensions = path.join(directory, 'extensions');
-await Promise.all([workspace, path.join(user, 'User'), extensions].map(file => fs.mkdir(file, { recursive: true })));
+await Promise.all([workspace, otherWorkspace, path.join(user, 'User'), extensions].map(file => fs.mkdir(file, { recursive: true })));
+await fs.writeFile(workspaceFile, JSON.stringify({ folders: [{ path: workspace }, { path: otherWorkspace }] }));
 await fs.mkdir(path.join(workspace, '.vscode'));
 await fs.writeFile(path.join(workspace, '.vscode/settings.json'), JSON.stringify({ 'veroscript.run.backend': 'vm',
 	...(process.env.VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH ? { 'veroscriptGui.environmentPath': process.env.VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH } : {}) }));
@@ -59,6 +62,7 @@ const cli = JSON.parse(await fs.readFile(path.join(moduleRoot, 'node_modules/@vs
 console.log(`GUI test workspace: ${workspace}\nVS Code: ${executable}\nPackaged: ${packaged}`);
 await runNode(path.join(moduleRoot, 'node_modules/@vscode/test-cli', typeof cli.bin === 'string' ? cli.bin : Object.values(cli.bin)[0]), [], {
 	env: { ...process.env, VEROSCRIPT_TEST_VSCODE_EXECUTABLE: executable,
-		VEROSCRIPT_GUI_TEST_WORKSPACE: workspace, VEROSCRIPT_GUI_TEST_USER: user, VEROSCRIPT_GUI_TEST_EXTENSIONS: extensions,
+		VEROSCRIPT_GUI_TEST_WORKSPACE: workspace, VEROSCRIPT_GUI_TEST_WORKSPACE_FILE: workspaceFile,
+		VEROSCRIPT_GUI_TEST_USER: user, VEROSCRIPT_GUI_TEST_EXTENSIONS: extensions,
 		VEROSCRIPT_GUI_TEST_HARNESS: harness, VEROSCRIPT_GUI_TEST_BASE_VSIX: baseVsix, VEROSCRIPT_GUI_TEST_VSIX: guiVsix }
 });

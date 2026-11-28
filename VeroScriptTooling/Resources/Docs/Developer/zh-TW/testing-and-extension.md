@@ -1,43 +1,64 @@
-# Tooling 測試與擴充套件規則
+# Tooling 的測試與擴充規則
 
-本文記錄擴充套件 tooling layer 的 compatibility rule。
+擴充 Tooling 時須遵守以下相容性規則。
 
-## feature 與 protocol coverage
+## 功能與通訊協定的測試範圍
 
-每個 public feature 都需要 result-level test；跨越 LSP/DAP boundary 的 feature 還需要 serialization/transport coverage。LSP test 覆蓋 framing、JSON-RPC correlation、malformed input、initialization、lifecycle notification、incremental synchronization、document version、cancellation、diagnostic、configuration、completion、hover、navigation、symbol、semantic token、signature help、reference、highlight、rename、formatting、workspace symbol、shutdown、exit、unsupported-method error。completion coverage 還要驗證 textual-match ranking、`sortText` 與 conservative `preselect` rule；semantic token coverage 要驗證 lexer fallback span、incomplete-buffer recovery、primitive type word 的 `keyword` 與 container type word 的 `type`。built-in type test 還要覆蓋 localized hover、沒有 source definition 和 rename refusal。
+每項公開功能都須測試其回傳結果。經由 LSP 或 DAP 提供的功能還須測試序列化及傳輸。LSP 測試涵蓋訊息分幀、JSON-RPC 請求與回應的對應關係、格式錯誤的輸入、初始化、生命週期通知、增量同步、文件版本、取消、診斷與組態。測試也涵蓋自動完成、覆寫及介面成員的實作產生、滑鼠停留提示、導覽、符號、語意權杖、簽章輔助、參考、醒目提示、重新命名、格式化、工作區符號、關閉與結束，以及不支援方法的錯誤。
 
-qualified completion coverage 還必須證明：葉節名稱 `Label` 與 `InsertText` 仍是插入 contract、`LabelDescription` 會 serialize 為 `labelDetails.description`，選用的 `$valencePresentation` 具有正確 UTF-16 display span 且不改變 filtering 或 sorting。
+自動完成測試驗證文字比對排名、`sortText`、審慎的 `preselect` 規則、依顯示名稱彙整多載，以及產生可編譯的方法骨架。語意權杖測試驗證詞彙分析備援範圍、從未完成的輸入恢復的方式、基本型別的 `keyword` 分類和容器型別的 `type` 分類。內建型別測試還要驗證提示的在地化、沒有原始碼定義的位置，以及拒絕重新命名的行為。
 
-namespace segment 測試也要分別驗證：expression/statement 補全只在 replace range 後面沒有 separator 時追加 `::`；補全
-`using namespace` 目標時只插入葉節名稱。
+對於限定名稱的自動完成，請驗證 `Label` 和 `InsertText` 仍以末端名稱作為插入依據。`LabelDescription` 應序列化為 `labelDetails.description`。選用的 `$valencePresentation` 應包含正確的 UTF-16 顯示範圍，並保留原有的篩選和排序行為。
 
-workspace test 覆蓋 overlay、imported-file analysis、import path、define/predefined macro、circular import、project-wide access、ordered binding catalog、duplicate definition、catalog reload、stale diagnostic clear。localization test 驗證 catalog-key/placeholder parity、fallback、stable diagnostic identifier、localized built-in type display text 與 non-translatable protocol/language identifier。test 必須在 runtime discover catalog directory，不得假設 fixed locale count。
+對於命名空間的各個區段，請驗證運算式或陳述式中只有在取代範圍後面沒有分隔符號時才加入 `::`。完成 `using namespace` 的目標時只插入末端名稱。
+
+工作區測試涵蓋記憶體覆寫、匯入檔分析、匯入路徑、巨集定義及預先定義的巨集、循環匯入、整個專案的存取、繫結目錄順序、重複定義、重新載入目錄及清除過期的診斷。在地化測試驗證目錄索引鍵與預留位置相符、語言備援、診斷 ID 穩定、內建型別顯示文字的在地化，以及維持無須翻譯的通訊協定和語言識別碼。也要驗證自動產生程式碼的完成項目描述和 `refactor.rewrite` 標題，包括簽章的預留位置。測試應在執行階段尋找目錄，且不假定有固定的語言數量。
 
 ## 擴充邊界
 
-先將 language semantics 加入 core。Tooling 只 consume public source、AST、diagnostic、module-metadata、debugger API；tooling query 不得繞過 boundary inspect private compiler/VM state。
+語言語意應先在核心實作。Tooling 使用程式碼、AST、診斷、模組中繼資料和偵錯工具的公開 API。工具查詢須遵守這項邊界，維持編譯器與 VM 內部狀態的私有性。
 
-new feature 需同步更新 public result/option type（source/range/version/failure semantics）、direct service/workspace behavior、僅在 safe/complete 時的 protocol serialization/capability advertisement、僅真正 user-facing prose 的 localization，以及 focused feature/localization/transport test。
+新增功能時，同時更新下列契約。
 
-LSP capability 必須與 real safe handler 一致。unsupported operation 不得 advertize 為 available，handler 不得 fabricate edit/location。server advertize completion resolve、type definition、implementation、selection range、document link、full/delta semantic token，以及 document、range、on-type formatting。advertise 的 code action kind 有 `source.formatDocument`、`source.organizeImports`、`refactor.rewrite`；只有能安全移除完全重複的 import 時才返回整理 action，type body 空游標位置有可生成 method 時才返回 rewrite action。range formatting 將 selection expand 到 complete physical line，並返回 actual replacement range。
+1. 公開的結果及選項型別，包括程式碼、範圍、版本及失敗時的行為。
+2. 直接呼叫的服務及其工作區行為。
+3. 功能安全且完整時的通訊協定序列化與能力公告。
+4. 使用者介面文案的在地化。
+5. 各項功能、在地化及傳輸的測試。
 
-## failure 與 recovery
+公告的每項 LSP 能力必須有實際且安全的處理常式。處理常式須以實際分析結果回傳編輯和位置。伺服器公告自動完成項目解析、型別定義、實作、選取範圍、文件連結、完整與增量語意權杖，以及文件、範圍和輸入時格式化。公告的程式碼動作類型為 `source.formatDocument`、`source.organizeImports` 和 `refactor.rewrite`。能安全移除完全相同的匯入時，才提供整理匯入的動作。重寫動作可在型別主體內的空白游標位置產生符合條件的繼承方法或介面方法實作。範圍格式化會將選取範圍擴展到完整的實體行，並回傳實際取代的範圍。
 
-malformed document、incomplete input、invalid request、cancellation、duplicate catalog definition、unsupported locale、stale workspace state 都是 expected state。recovery 必須保持 host responsive，不能 fabricate declaration/range/diagnostic/edit。
+## 失敗與復原
 
-empty feature result 不同於 protocol/transport failure；language diagnostic 不同於 framing error/invalid JSON-RPC request。direct service、adapter、host 必須保持這些區分。document version 不比 tracked version 新時 ignore change；document clean 時 publish empty diagnostic list；new analysis 中消失的 imported file 應 clear previous diagnostic。
+格式錯誤的文件、不完整的輸入、無效的請求、取消、重複的目錄定義、不支援的語言和過期的工作區狀態都在預期之內。復原期間仍須讓主程式能回應，並且只使用實際取得的宣告、範圍、診斷與編輯。
+
+空的功能結果、通訊協定或傳輸失敗、語言診斷、分幀錯誤與無效的 JSON-RPC 請求各有不同含義。直接呼叫的服務、配接器與主程式都必須保留這些差異。文件版本沒有更新時，忽略該次變更。診斷問題已解決時，傳送空的診斷清單。新分析找不到原先匯入的檔案時，清除該檔案的舊診斷。
 
 ## 審查清單
 
-publish 前確認 header/implementation、range/edit coordinate、document identity/overlay/version、imported diagnostic/stale cleanup、每項 advertised capability 的 handler/test、localized message/placeholder、completion rank/`sortText` 與 conservative `preselect`、每個 locale 的 built-in type hover key 及不變的 identifier/no definition/rename refusal、semantic token legend/lexer recovery、exact protocol token/identifier/path/source fragment，以及對應 Tooling/LSP user page。
+發布 Tooling 變更前，請確認下列事項。
 
-## Debug 與 DAP coverage
+- 公開標頭和實作的結果與選項型別一致。
+- 程式碼範圍及編輯使用共用座標規則。
+- 文件識別、記憶體覆寫的有效期間和版本檢查維持一致。
+- 已測試匯入檔診斷及過期結果的清除。
+- 每項公告的能力都有處理常式和測試。
+- 在地化訊息有測試覆蓋，並保留預留位置。
+- 自動完成排名與 `sortText` 一致。分數相同或符合度較低的項目不會被強制預選。
+- 每種語言都有內建型別提示的索引鍵，並維持型別識別碼、無原始碼定義位置及拒絕重新命名的行為。
+- 語意權杖的圖例和詞彙分析復原範圍都有文件和測試。
+- 通訊協定權杖、識別碼、路徑和程式碼片段維持正確。
+- Tooling 與 LSP 的對應使用者文件已說明契約。
 
-debug test 覆蓋 source/file loading、overlay、conditional breakpoint、entry/step stop reason、output/error output、獨立於 script exit code 的 success、local/child/evaluate/write、call-depth limit、JIT policy snapshot，以及 debugger attachment 選擇 `Vm`。breakpoint test 也要覆蓋 multiline declaration/initializer 的 pause location、preprocessor line map、inactive/out-of-range failure、共用 basename 的 import，以及 compiler pause marker 不消耗 instruction budget。
+## 偵錯與 DAP 的測試範圍
 
-DAP adapter test 覆蓋 initialize、launch/attach、breakpoint、configuration-done、stopped、output、exited、terminated、disconnect lifecycle。僅 stopped callback 合法的 method 必須在 callback 中 test；active run 中 disconnect 應在 `ConfigurationDone` 返回後 resume/cleanup。live binding pointer/serialized catalog 需要分別做 in/out-process test。也要覆蓋 pre-launch pending breakpoint、stable DAP ID、relocated verified line、localized unverified message，以及 post-load `breakpoint` event 的 `reason: "changed"`。
+偵錯測試涵蓋程式碼與檔案載入、記憶體覆寫、條件中斷點、進入或逐步執行時的暫停原因、一般輸出與錯誤輸出，以及執行成功與指令碼結束代碼互相獨立。也須測試區域變數與子值、運算式求值、寫入區域變數或子值、呼叫深度上限、JIT 原則快照，以及連接偵錯工具時選用 `Vm` 的規則。
 
-new protocol adapter 應 consume `VeroScriptDebugSession` 與 `VeroScriptDapAdapter`，不得 duplicate compiler、VM inspection、breakpoint resolution、value lifetime。transport test 單獨 verify JSON/framing，不能改變 in-process DAP contract。TCP 還覆蓋 IPv4、`Port == 0`、`OnListening`、sequential `MaxSessions`、clean termination、client disconnect，以及 DAP request metadata/locale/script argument/stdlib root/working directory/scoped environment/initial input/collection limit。
+中斷點測試涵蓋跨行宣告和初始設定式的暫停位置、前置處理行號對應、不作用或超出範圍的失敗、檔名相同的匯入來源，以及編譯器暫停標記無須耗用指令預算。
+
+DAP 配接器測試須驗證初始化、啟動或連接、設定中斷點、組態完成、暫停、輸出、處理程序結束、工作階段終止及中斷連線。只能在暫停回呼中使用的方法須在該回呼中測試。在本機執行期間中斷連線時，暫停中的工作會繼續執行。執行結束後，`ConfigurationDone` 會先清理工作階段再傳回。有效的繫結指標和序列化目錄須分別在處理程序內及處理程序外測試。也須涵蓋啟動前尚未繫結的中斷點、穩定的 DAP ID、調整後已驗證的行、未驗證中斷點的在地化訊息，以及載入後具有 `reason: "changed"` 的 `breakpoint` 事件。
+
+新的通訊協定配接器使用 `VeroScriptDebugSession` 和 `VeroScriptDapAdapter` 所提供的編譯、VM 檢查、中斷點解析和值的有效期間管理。傳輸測試分開驗證 JSON 及分幀，並維持處理程序內的 DAP 契約。TCP 測試涵蓋 IPv4 繫結、`Port == 0`、`OnListening`、`MaxSessions` 的循序工作階段、正常終止的對應及用戶端中斷連線。DAP 請求測試涵蓋初始化中繼資料、語言選擇、指令碼引數、標準函式庫根目錄、工作目錄、工作階段適用的環境、初始輸入及集合上限驗證。
 
 <!-- docs-navigation -->
 

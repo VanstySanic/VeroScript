@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-// path.vs - path string helpers (v0.1.1)
+// path.vs - path string helpers
 
 // Pure lexical queries. Explicit styles behave identically on every host.
 export bool __std_path_is_absolute(string path)

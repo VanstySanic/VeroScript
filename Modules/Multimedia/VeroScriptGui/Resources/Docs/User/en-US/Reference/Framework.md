@@ -4,6 +4,8 @@
 
 The framework includes native and script widget trees, declaration scopes, Schema generation, ML/CSS compilation, typed factories, bindings/events, Context/Application, themes, basic presentation animation, i18n frame snapshots and offline application baking. Basic, collection and navigation controls are supplied, including modal dialogs. Optional editor companions are documented separately.
 
+This reference follows the current Gui source. When using an installed SDK, choose providers that match that SDK's GUI contract and build.
+
 ## Script compilation
 
 Register native GUI bindings and configure the engine before compilation. The framework is implicitly imported. Native `VeroScript::Gui` and script `VS::Gui` are separate APIs.
@@ -51,6 +53,8 @@ GUI registers annotation names for ASCII case-insensitive matching; its compile 
 Builders hold independent configurations and snapshot child arrays. Conversion creates a fresh widget, applies its template, then caller configuration, then initial synchronization. Constructors may create internal children. Getter evaluation and change hooks are deferred until the configuration is complete. External content replaces external children only.
 
 Each declaring widget type has its own internal name scope. `elements.Find`/ `Require` resolve within that scope. Existing nested component scopes remain private. Ordinary pages own a separate internal script state and return the tag's actual root type. `elements.Find("part")` returns `nullptr` when no widget is found; `elements.Require("part")` asserts that the lookup succeeds.
+
+`AddInternalChildren(values)` adds private component children as one batch, in input order. Use it when a component creates several internal widgets. `AddInternalChild` appends one child and `PrependInternalChild` puts one before the other internal children. Replacing authored content with `SetChildren` preserves the internal children. Make structural changes outside property getters.
 
 ## Compiled ML and CSS
 
@@ -186,7 +190,7 @@ Image, BackgroundImage and MaskImage getters return resolved identities/URLs for
 
 Override `OnPaint(PaintContext canvas)` for content-local drawing after the element background and before its children. FillRect, DrawLine, DrawImage, PushClip/PopClip and GetWidth/GetHeight are available in VS; native FPaintContext additionally accepts indexed meshes and transforms. Clips use fixed content coordinates; canvas transforms affect subsequent geometry. The canvas expires at callback return and cannot be retained or used to mutate GUI properties/tree. Balanced clips are required. Recorded GPU meshes are reused when commands stay unchanged.
 
-For portable assets, use FGuiAssetOptions with BakeGuiApplication, or repeat `gui-compile main.vs --output app.vsapp --asset image.png --asset font.ttf`. Listed paths are resolved from the command working directory; references inside VS/ML/CSS remain module-relative. Unlisted dynamic assets still need their host provider. SDK installation includes FreeType, HarfBuzz, SheenBidi/Unicode, stb and Lato notices. Native GUI provider contract is 0.1.1.
+For portable assets, use FGuiAssetOptions with BakeGuiApplication, or repeat `gui-compile main.vs --output app.vsapp --asset image.png --asset font.ttf`. Listed paths are resolved from the command working directory; references inside VS/ML/CSS remain module-relative. Unlisted dynamic assets still need their host provider. SDK installation includes FreeType, HarfBuzz, SheenBidi/Unicode, stb and Lato notices.
 
 ```cpp
 @GuiWidget
@@ -220,7 +224,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage and VeroScriptFont define common resource interfaces. VeroScriptStb supplies `image/stb`; VeroScriptFontBackend supplies `font/font-backend` and the separate `text-layout/font-backend` service. Native GUI hosts inject images and fonts through `FBackendOptions.Images` / `Fonts` / `TextLayouts`. Use a host and SDK set that support the selected Font and text-layout contracts; install the required service/backend packages with their notices.
 
-`ApplicationOptions.FontBackend` and `TextLayoutBackend` select the services independently. Empty values inherit host/CLI choices (`--font-backend`, `--text-layout-backend`); `auto` delegates provider selection, and `none` disables that optional service. Native hosts without a default selection for a service use `font-backend` as the conventional fallback. Native hosts provide `FApplicationFactories.Font`/`TextLayout` or `Fonts`/`TextLayouts` instances. Use compatible providers for GUI `0.1.1`, Font `0.1.2` and text-layout `0.1.0`. Keep the font/layout services alive while their contexts exist and close all contexts before replacing the shared configuration. Pass the selected layout service as the first argument to `FTextLayout::Create`.
+`ApplicationOptions.FontBackend` and `TextLayoutBackend` select the services independently. Empty values inherit host/CLI choices (`--font-backend`, `--text-layout-backend`); `auto` delegates provider selection, and `none` disables that optional service. Native hosts without a default selection for a service use `font-backend` as the conventional fallback. Native hosts provide `FApplicationFactories.Font`/`TextLayout` or `Fonts`/`TextLayouts` instances. Select providers compatible with the installed Gui build. The Font and `text-layout` service contracts in this source are `0.1.2` and `0.1.0`, respectively. Keep the font/layout services alive while their contexts exist and close all contexts before replacing the shared configuration. Pass the selected layout service as the first argument to `FTextLayout::Create`.
 
 ## Basic controls
 
@@ -238,7 +242,7 @@ ScrollView supports wheel, touch panning and keyboard scrolling. ScrollX/ScrollY
 
 Text editing uses the backend's real text editor, with selection, UTF-8 code-point offsets, clipboard, bounded undo/redo (128 snapshots, 8 MiB per history), single/multiline editing, read-only mode, placeholder and IME preedit/commit. TextChanged reports committed text; Submitted is sent for Enter in TextBox. Select(start,end) uses an exclusive end and logical code-point offsets, even when a selection covers several visual intervals. Arrow navigation, pointer hit-testing and IME caret placement use the same laid-out visual lines; Backspace/Delete retain logical deletion order. Undo, focus changes and rebuilding preserve the active selection endpoint and visual caret affinity. Each text value is limited to 1 MiB UTF-8. Application supplies its window/clipboard services; embedded Context hosts install FTextInputServices. Clipboard failures are reported and the edit is rolled back. Physical IME, accessibility, full grapheme navigation and additional target platforms require separate validation or implementation.
 
-Other backends must declare scrolling/text-editing capabilities and implement the corresponding contracts before accepting those controls. Rebuild all providers/consumers for GUI contract 0.1.1.
+Other backends must declare scrolling/text-editing capabilities and implement the corresponding contracts before accepting those controls.
 
 Runnable examples: [ML/CSS](../../../../Examples/Controls/main.vs), [page](../../../../Examples/Controls/page.vswml), [styles](../../../../Examples/Controls/page.vswcss), [code construction](../../../../Examples/Controls/code.vs).
 
@@ -279,7 +283,7 @@ When a requested scroll offset exceeds the current content range, wheel, keyboar
 
 `ToolTip` reuses Popup positioning, remains noninteractive and follows hover over its parent after Delay (default 0.5 seconds). AutoOpen defaults true; set it false to control inherited Open explicitly. Leaving the parent or resetting mouse state hides an automatic hint. Tooltip descendants are also excluded from input/focus. IsActuallyOpen() reads the most recent framework state. Visibility, hit testing and floating state are combined consistently.
 
-The same @GuiWidget/@GuiProperty/@GuiEvent schemas generate builders and ML/CSS support. Columns, DividerSize, Vertical, OffsetX/OffsetY and Delay are style properties; values, keys, Open and binding policy are configured in code/ML. Rebuild native providers and consumers for GUI contract **0.1.1**, with bExtendedControls=true for backends implementing these controls.
+The same @GuiWidget/@GuiProperty/@GuiEvent schemas generate builders and ML/CSS support. Columns, DividerSize, Vertical, OffsetX/OffsetY and Delay are style properties; values, keys, Open and binding policy are configured in code/ML. Backends implementing these controls declare `bExtendedControls=true`.
 
 Examples: [entry](../../../../Examples/AdditionalControls/main.vs), [ML](../../../../Examples/AdditionalControls/page.vswml), [CSS](../../../../Examples/AdditionalControls/page.vswcss).
 
@@ -309,7 +313,7 @@ Application connects cursor and mouse capture through advertised Platform capabi
 
 Mouse dragging retains its cursor and window capture outside the client area. Release, cancellation, device removal, focus/lifecycle reset and close release the appropriate state. Layout/style updates also refresh a stationary cursor. Platform `MouseEntered`/`MouseLeft` are window-wide notifications, exposed as root events `mouse-entered`/`mouse-left`; leaving clears hover and ToolTip state without cancelling a drag or keyboard focus. External hosts forward these notifications as well as ordinary pointer events.
 
-Service errors and exceptions are returned through the normal error API. Failed capture acquisition rolls back logical capture. Failed cursor updates are retried by Update; service replacement and Close preserve unfinished cleanup for retry. Detaching restores a visible default cursor and releases capture owned by this context. Native providers and consumers must be rebuilt together for GUI contract **0.1.1**.
+Service errors and exceptions are returned through the normal error API. Failed capture acquisition rolls back logical capture. Failed cursor updates are retried by Update; service replacement and Close preserve unfinished cleanup for retry. Detaching restores a visible default cursor and releases capture owned by this context.
 
 Capture synchronization runs before cursor evaluation, so a cursor error cannot prevent release of native mouse capture. A host supplying only SetMouseCapture does not evaluate Cursor for that service. Public pointer operations keep the context alive through host callbacks, including when the host drops its last reference.
 
@@ -323,7 +327,7 @@ Bound getters, including optional readers returning no value, are evaluated in e
 
 GUI inherits the host execution configuration. Use `--backend=vm` or `--jit-backend="/path/to/Jit" --backend=jit`, placing these options before `gui-preview`. C++ hosts set FEngineConfig.ExecutionBackend and JitBackendFactory (from LoadJitBackend). Mixed execution without a JIT factory, debugging, retained initialization and bounded cleanup use the VM. Ordinary functions in a persistent session may use the selected JIT backend. Check the return value of `VeroScriptSession::ApplyConfig` and propagate its rejection reason before loading sources.
 
-Formal archives are `vs-gui` and `vs-rmlui`, with versions defined by release metadata. Gui pins Platform/Graphics/Image/Font; RmlUi pins Gui. Backends remain selectable. Native consumers use `find_package(VeroScriptGui)`; script consumers add `COMPONENTS Bindings` and the matching Core/C++ Runtime prefixes. The `VeroScriptGuiFramework` compatibility entry remains available.
+The release packages are `vs-gui` and `vs-rmlui`. Select one matching set of packages for your target using their release manifests. Gui pins Platform/Graphics/Image/Font; RmlUi pins Gui. Backends remain selectable. Native consumers use `find_package(VeroScriptGui)`; script consumers add `COMPONENTS Bindings` and the matching Core/C++ Runtime prefixes. The `VeroScriptGuiFramework` compatibility entry remains available.
 
 ## Script and host contracts
 

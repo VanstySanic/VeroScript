@@ -81,7 +81,7 @@ if (@($Businesses | Select-Object -Unique).Count -ne $Businesses.Count) {
 	throw 'Duplicate release businesses.'
 }
 $NativeVersion = $ReleaseConfiguration.nativeVersion
-if (@($Businesses | Where-Object { $_ -notin @('Json', 'Network', 'Http', 'WebSocket', 'Boost', 'Curl', 'Platform', 'Graphics', 'Audio', 'Sdl3', 'Image', 'Font', 'Stb', 'FontBackend', 'Gui', 'RmlUi') }).Count -eq 0) {
+if (@($Businesses | Where-Object { $_ -notin $ReleaseConfiguration.sdkModuleBusinesses }).Count -eq 0) {
 	$ModuleArguments = @((Join-Path $PSScriptRoot 'package-veroscript-modules.py'), '--repo-root', $RepoRoot, '--target', $Runtime)
 	foreach ($Business in $Businesses) { $ModuleArguments += @('--business', $Business) }
 	if ($BuildDirectory) { $ModuleArguments += @('--build-directory', $BuildDirectory) }
@@ -536,7 +536,7 @@ function Write-CoreSdkCMakePackage([string]$SdkRoot)
 	New-Item -ItemType Directory -Path $CMakeRoot -Force | Out-Null
 	$ConfigText = Get-Content -LiteralPath (Join-Path $ModuleRoot 'VeroScript/Resources/Tools/CMake/VeroScriptConfig.cmake.in') -Raw
 	$Values = @{
-		VERSION = $Versions.CoreSDK; BUILD_ID = $CoreBuildId; STATIC_PREFIX = ''; STATIC_SUFFIX = '.lib'; EXE_SUFFIX = '.exe'
+		VERSION = $Versions.CoreSDK; NATIVE_VERSION = $NativeVersion; BUILD_ID = $CoreBuildId; STATIC_PREFIX = ''; STATIC_SUFFIX = '.lib'; EXE_SUFFIX = '.exe'
 		HAS_ASMJIT = $CoreHasAsmJit; JIT_TEST_HOOKS = $CoreJitTestHooks; ASMJIT_X64 = [int]($Architecture -eq 'x64'); ASMJIT_A64 = [int]($Architecture -eq 'arm64')
 		APPLICATION_ENABLED = Get-RequiredCMakeBool 'VEROSCRIPT_BUILD_APPLICATION'
 	}
@@ -550,6 +550,7 @@ function Write-CoreSdkCMakePackage([string]$SdkRoot)
 	Invoke-Checked 'cmake' @(
 		"-DOUTPUT_FILE:FILEPATH=$((Join-Path $CMakeRoot 'VeroScriptConfigVersion.cmake').Replace('\', '/'))",
 		"-DPACKAGE_SEMANTIC_VERSION:STRING=$Version",
+		"-DPACKAGE_NATIVE_VERSION:STRING=$NativeVersion",
 		'-DPACKAGE_POINTER_SIZE:STRING=8',
 		'-P', $CMakeVersionWriter)
 }
@@ -638,6 +639,8 @@ function Test-SdkConsumer([string]$SdkRoot, [string]$Example, [string]$Name)
 	$Cache = Get-Content -LiteralPath (Join-Path $BuildRoot 'CMakeCache.txt')
 	$Generator = ($Cache | Where-Object { $_ -match '^CMAKE_GENERATOR:INTERNAL=' }) -replace '^CMAKE_GENERATOR:INTERNAL=', ''
 	if (-not $Generator) { throw 'Native CMake generator not found for SDK verification.' }
+	$GeneratorArguments = @('-G', $Generator)
+	if ($Generator -like 'Visual Studio *') { $GeneratorArguments += @('-A', $CMakeArchitecture) }
 	$ConsumerRoot = Join-Path $WorkRoot ($Name + '-consumer')
 	$ConsumerSource = switch ($Name) {
 		'core-sdk' { Join-Path $RepoRoot "$ModuleRelative/VeroScript/Resources/Examples/EmbedMinimal" }
@@ -646,9 +649,8 @@ function Test-SdkConsumer([string]$SdkRoot, [string]$Example, [string]$Name)
 		'interop-sdk' { Join-Path $RepoRoot "$ModuleRelative/VeroScriptInterop/Resources/Examples/InteropMinimal" }
 		default { throw "Unknown SDK consumer: $Name" }
 	}
-	$ConsumerArguments = @('-S', $ConsumerSource, '-B', $ConsumerRoot,
-		'-G', $Generator, '-A', $CMakeArchitecture, "-DCMAKE_PREFIX_PATH=$SdkRoot",
-		"-DVEROSCRIPT_SDK_PACKAGE_VERSION:STRING=$PackageVersion", "-DVEROSCRIPT_NATIVE_VERSION:STRING=$NativeVersion")
+	$ConsumerArguments = (@('-S', $ConsumerSource, '-B', $ConsumerRoot) + $GeneratorArguments + @("-DCMAKE_PREFIX_PATH=$SdkRoot",
+		"-DVEROSCRIPT_SDK_PACKAGE_VERSION:STRING=$PackageVersion", "-DVEROSCRIPT_NATIVE_VERSION:STRING=$NativeVersion"))
 	if ($Name -eq 'interop-sdk') {
 		$ConsumerArguments += "-DVEROSCRIPT_SDK_ABI_TEST_SOURCE:FILEPATH=$(Join-Path $RepoRoot "$ModuleRelative/VeroScriptInterop/Private/Tests/VeroScriptInteropCHeaderTest.c")"
 	}
@@ -664,14 +666,15 @@ function Test-CppSdkConsumer([string]$CoreSdkRoot, [string]$CppPackageRoot)
 	$Cache = Get-Content -LiteralPath (Join-Path $BuildRoot 'CMakeCache.txt')
 	$Generator = ($Cache | Where-Object { $_ -match '^CMAKE_GENERATOR:INTERNAL=' }) -replace '^CMAKE_GENERATOR:INTERNAL=', ''
 	if (-not $Generator) { throw 'Native CMake generator not found for C++ SDK verification.' }
+	$GeneratorArguments = @('-G', $Generator)
+	if ($Generator -like 'Visual Studio *') { $GeneratorArguments += @('-A', $CMakeArchitecture) }
 	$ConsumerRoot = Join-Path $WorkRoot 'cpp-sdk-consumer'
 	$CppRuntimeRoot = Join-Path $CppPackageRoot 'Runtime'
 	$ConsumerSource = Join-Path $RepoRoot "$ModuleRelative/Extensions/Language/Cpp/VeroScriptCpp/Resources/Examples/CppMinimal"
 	$PrefixPath = $CoreSdkRoot + ';' + $CppRuntimeRoot
-	Invoke-Checked 'cmake' @('-S', $ConsumerSource, '-B', $ConsumerRoot,
-		'-G', $Generator, '-A', $CMakeArchitecture, "-DCMAKE_PREFIX_PATH=$PrefixPath",
+	Invoke-Checked 'cmake' (@('-S', $ConsumerSource, '-B', $ConsumerRoot) + $GeneratorArguments + @("-DCMAKE_PREFIX_PATH=$PrefixPath",
 		"-DVEROSCRIPT_SDK_PACKAGE_VERSION:STRING=$($Versions.Cpp)",
-		"-DVEROSCRIPT_NATIVE_VERSION:STRING=$NativeVersion")
+		"-DVEROSCRIPT_NATIVE_VERSION:STRING=$NativeVersion"))
 	Invoke-Checked 'cmake' @('--build', $ConsumerRoot, '--config', $Config, '--parallel', '2')
 	Invoke-Checked 'ctest' @('--test-dir', $ConsumerRoot, '-C', $Config, '--output-on-failure', '--no-tests=error')
 }
@@ -732,7 +735,11 @@ try {
 			Write-Host "Configuring native release build: $ConfigurePreset" -ForegroundColor Cyan
 			Invoke-Checked 'cmake' @('--preset', $ConfigurePreset, '-S', $RepoRoot, '-B', $BuildRoot)
 		}
-		Invoke-Checked 'cmake' @('-S', $RepoRoot, '-B', $BuildRoot, "-DVS_VEROSCRIPT_CSHARP_VERSION=$($Versions.CSharp)", "-DVS_VEROSCRIPT_ASMJIT_VERSION=$($Versions.Jit)", "-DVS_VEROSCRIPT_VM_VERSION=$($Versions.Vm)",
+		$ModuleVersionArguments = foreach ($Business in $ReleaseConfiguration.sdkModuleBusinesses) {
+			"-DVS_VEROSCRIPT_$($Business.ToUpperInvariant())_VERSION:STRING=$($Versions.$Business)"
+		}
+		Invoke-Checked 'cmake' (@('-S', $RepoRoot, '-B', $BuildRoot, "-DVS_VEROSCRIPT_CSHARP_VERSION=$($Versions.CSharp)", "-DVS_VEROSCRIPT_ASMJIT_VERSION=$($Versions.Jit)", "-DVS_VEROSCRIPT_VM_VERSION=$($Versions.Vm)",
+			"-DVS_VEROSCRIPT_CORESDK_VERSION=$($Versions.CoreSDK)", "-DVS_VEROSCRIPT_CPP_VERSION=$($Versions.Cpp)",
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON', '-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON',
 			'-DVEROSCRIPT_BUILD_PACKAGE_MANAGER=ON', '-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON',
 			'-DVEROSCRIPT_BUILD_JSON=ON', '-DVEROSCRIPT_BUILD_NETWORK=ON', '-DVEROSCRIPT_BUILD_HTTP=ON', '-DVEROSCRIPT_BUILD_WEBSOCKET=ON', '-DVEROSCRIPT_BUILD_BOOST=ON', '-DVEROSCRIPT_BUILD_CURL=ON',
@@ -742,7 +749,7 @@ try {
 			'-DVEROSCRIPT_BUILD_GUI=ON', '-DVEROSCRIPT_GUI_SCRIPTING=ON', '-DVEROSCRIPT_GUI_BUILD_RMLUI=ON',
 			'-DVEROSCRIPT_BUILD_STB=ON', '-DVEROSCRIPT_BUILD_FONT_BACKEND=ON', '-DVEROSCRIPT_RMLUI_NATIVE_EXTENSION=ON',
 			'-DVEROSCRIPT_STB_NATIVE_EXTENSION=ON', '-DVEROSCRIPT_FONT_BACKEND_NATIVE_EXTENSION=ON',
-			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON')
+			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON') + $ModuleVersionArguments)
 		$NativeBuildArguments = @('--build', $BuildRoot, '--config', $Config, '--target',
 			'VeroScriptCli', 'VeroScriptDap', 'VeroScriptLsp', 'VeroScriptCpp', 'VeroScriptRuntime', 'VeroScriptLauncher',
 			'VeroScriptCppFrontend', 'VeroScriptCppBindGen', 'VeroScriptCppTranspiler',
@@ -757,6 +764,9 @@ try {
 			'VeroScriptImageBindings', 'VeroScriptFontBindings', 'VeroScriptStbModule', 'VeroScriptFontBackendModule',
 			'VeroScriptGuiScript', 'VeroScriptGuiToolsModule', 'VeroScriptRmlUiModule',
 			'VeroScriptPythonTranspiler', 'VeroScriptTooling', 'VeroScriptInterop', 'VeroScriptWebAssembly')
+		if ((Get-RequiredCMakeBool 'VEROSCRIPT_BUILD_CPP_HOST_LIBRARY') -eq 1) {
+			$NativeBuildArguments += 'VeroScriptCppHost'
+		}
 		Invoke-Checked 'cmake' ($NativeBuildArguments + @('--', '/m'))
 		& $WebAssemblyBuildScript -Configuration $Config -BuildDirectory $WebAssemblyBuildRoot
 		if ($LASTEXITCODE -ne 0) {
@@ -902,7 +912,9 @@ try {
 	$CppRuntime = Join-Path $WorkRoot 'cpp-runtime'
 	$CppTools = Join-Path $WorkRoot 'cpp-tools'
 	$CppAot = Join-Path $WorkRoot 'cpp-aot'
-	Copy-Directory (Join-Path $RepoRoot "$ModuleRelative\Extensions\Language\Cpp\VeroScriptCpp\Public") (Join-Path $CppRuntime 'include\Cpp')
+	$CppSymbols = Join-Path $WorkRoot 'cpp-symbols'
+	Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'veroscript_cpp_host.py'), '--repo-root', $RepoRoot,
+		'--build', $BuildRoot, '--runtime', $CppRuntime, '--symbols', $CppSymbols, '--target', $Runtime)
 	New-Item -ItemType Directory -Path (Join-Path $CppRuntime 'lib') -Force | Out-Null
 	Copy-Item -LiteralPath (Join-Path $LibRoot 'VeroScriptCpp.lib') -Destination (Join-Path $CppRuntime 'lib') -Force
 	Copy-Item -LiteralPath (Join-Path $RepoRoot 'LICENSE') -Destination (Join-Path $CppRuntime 'LICENSE') -Force
@@ -921,7 +933,6 @@ try {
 	Copy-Directory (Join-Path $RepoRoot "$ModuleRelative\Extensions\Language\Cpp\VeroScriptCppAot\Public") (Join-Path $CppAot 'include\CppAot')
 	New-Item -ItemType Directory -Path (Join-Path $CppAot 'lib') -Force | Out-Null
 	Copy-Item -LiteralPath (Join-Path $LibRoot 'VeroScriptCppAot.lib') -Destination (Join-Path $CppAot 'lib') -Force
-	$CppSymbols = Join-Path $WorkRoot 'cpp-symbols'
 	New-Item -ItemType Directory -Path $CppSymbols -Force | Out-Null
 	foreach ($File in @('VeroScriptCpp.pdb', 'VeroScriptCppFrontend.pdb', 'VeroScriptCppBindGenLib.pdb', 'VeroScriptCppTranspilerLib.pdb', 'VeroScriptCppAot.pdb')) { Copy-Item -LiteralPath (Join-Path $LibRoot $File) -Destination $CppSymbols -Force }
 	foreach ($File in @('VeroScriptCppBindGen.pdb', 'VeroScriptCppTranspiler.pdb')) { Copy-Item -LiteralPath (Join-Path $BinRoot $File) -Destination $CppSymbols -Force }
@@ -1017,8 +1028,12 @@ try {
 		if ($Language -eq 'cpp') {
 			Require-File (Join-Path $LanguagePortable 'Runtime\lib\cmake\VeroScriptCpp\VeroScriptCppConfig.cmake')
 			Test-CppSdkConsumer $SdkDirectory $LanguagePortable
+			Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'veroscript_cpp_host.py'), '--repo-root', $RepoRoot,
+				'--build', $BuildRoot, '--runtime', (Join-Path $LanguagePortable 'Runtime'), '--target', $Runtime,
+				'--consumer-work', (Join-Path $WorkRoot 'cpp-shared-host-consumer'))
 		}
-		elseif ($Language -eq 'csharp') {
+		elseif ($Language -eq 'csharp')
+		{
 			Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'veroscript_csharp_consumer.py'),
 				'--runtime', (Join-Path $LanguagePortable 'Runtime'), '--architecture', $Architecture,
 				'--work', (Join-Path $WorkRoot 'csharp-sdk-consumer'))

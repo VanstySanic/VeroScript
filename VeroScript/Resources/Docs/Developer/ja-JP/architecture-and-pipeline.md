@@ -2,13 +2,15 @@
 
 [交換可能な VM バックエンド](vm-backends.md)
 
-バイトコード識別子は固定の `VSBC` です。形式バージョンは製品バージョンに従い、現在は `0.1.1` です。以前の開発ビルドの成果物は再生成してください。
+バイトコード識別子は固定の `VSBC` です。形式バージョンは製品バージョンに従い、現在は `0.2.1` です。以前の開発ビルドの成果物は再生成してください。
 
 コアは言語実装を所有します。これには lexer、parser、AST、preprocessor、compiler、bytecode、VM、code generation、JIT、module、package、debugger、host binding、reflection、serialization、concurrency、mutation、localization が含まれます。
 
 ## パイプライン
 
 コンパイルは source、overlay、import、package の解決から始まります。字句解析と前処理は source location を保持し、public AST、semantic/type/generic/visibility 検査、debug 情報付き bytecode、module または package、VM/JIT 実行へ進みます。各段階は code、message、source location、関連 token/declaration を持つ構造化 diagnostic を返します。表示されたエラー行は result object の代替ではありません。
+
+`VeroScriptCompile::InspectFile` と `InspectSource` は、コンパイルと同じ読み込みと準備処理を使います。既定の `Declarations` モードは宣言の束縛、コンパイルプロセッサー、必要な定数評価の後で止まります。`GetDeclarations()` は準備済みの宣言を返します。`FullCompile` は同じ準備結果を使用して、関数本体の検査とバイトコード生成まで行います。どちらも診断、読み込んだモジュールのパス、前処理の行マップを返します。`bTrackInputSnapshot` は読み込んだ実ファイルとインポート候補を記録します。結果の再利用前にビルド計画とコンパイルオプションを照合し、`InputSnapshot->AreInputsCurrent()` で入力が有効か確認します。
 
 ## module、import、macro
 
@@ -48,11 +50,11 @@ compiler は lambda capture と generic bound を AST に記録し、source loca
 
 [プリプロセッサ — 公開マクロ](../../User/ja-JP/language-basics/preprocessor.md#exported-macro-contract) を参照してください。
 
-VSBC 0.1.1 は検証済み公開マクロ表も末尾に保存します。キャッシュと `.vslib` は表を保持し、`.vsapp` は空の表を保存します。古いバイナリパッケージも再生成してください。最終出力のインポート位置で前処理を一時停止し、対象インターフェイスの準備後に再開します。モジュール準備には上限のあるヒープ上のスタックを使います。
+VSBC 0.2.1 は検証済み公開マクロ表も末尾に保存します。キャッシュと `.vslib` は表を保持し、`.vsapp` は空の表を保存します。古いバイナリパッケージも再生成してください。最終出力のインポート位置で前処理を一時停止し、対象インターフェイスの準備後に再開します。モジュール準備には上限のあるヒープ上のスタックを使います。
 
 ## コンパイル時のアノテーション処理
 
-凍結済みのネイティブ処理器レジストリは `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling または `FCodegenOptions` から渡します。`@Name` は `@Name()` と同じで、順序付きフラグ、名前付きスカラー引数、入れ子のグループを保持します。未登録の注釈はメタデータとして残ります。単一の宣言段階でユーザー定義を結合した後、メソッド本体と補助メソッドを生成し、通常の検査、仮想ディスパッチ、ジェネリック置換を行います。別ファイルの定義には宣言と実装の両モジュールの読み込みが必要です。パッケージは生成メンバーとオープンテンプレートを保持し、利用時に生成元の処理器は不要です。Tooling は読み取り専用の `GeneratedDocuments` を公開し、組み込みツールが仮想文書を表示します。独立ツールはネイティブ処理器を自動ロードせず、ホストが登録します。C# / Python は Interop 経由でネイティブサービスハンドルを接続します。VSBC 0.1.1 は構造化注釈と生成操作を保存するため、旧キャッシュとバイナリパッケージを再生成してください。ネイティブ例は `VeroScript/Resources/Examples/AnnotationProcessing` にあります。
+凍結済みのネイティブ処理器レジストリは `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling または `FCodegenOptions` から渡します。`@Name` は `@Name()` と同じで、順序付きフラグ、名前付きスカラー引数、入れ子のグループを保持します。未登録の注釈はメタデータとして残ります。単一の宣言段階でユーザー定義を結合した後、メソッド本体と補助メソッドを生成し、通常の検査、仮想ディスパッチ、ジェネリック置換を行います。別ファイルの定義には宣言と実装の両モジュールの読み込みが必要です。パッケージは生成メンバーとオープンテンプレートを保持し、利用時に生成元の処理器は不要です。Tooling は読み取り専用の `GeneratedDocuments` を公開し、組み込みツールが仮想文書を表示します。独立ツールはネイティブ処理器を自動ロードせず、ホストが登録します。C# / Python は Interop 経由でネイティブサービスハンドルを接続します。VSBC 0.2.1 は構造化注釈と生成操作を保存するため、旧キャッシュとバイナリパッケージを再生成してください。ネイティブ例は `VeroScript/Resources/Examples/AnnotationProcessing` にあります。
 
 CLI 回帰テストは二つのライブラリの特殊化とデバッグ情報を除いたアプリケーションを検証します。
 
@@ -66,7 +68,7 @@ CLI 回帰テストは二つのライブラリの特殊化とデバッグ情報�
 
 `ModuleMeta::EnumerateTemplateDeclarations` は本体を実行せず、データを所有する開いた宣言を返します。関数と型の `TemplateInstance` は独自／外側の引数を分離します。型は正規名、値は正確な `@value:` 表現を使います。接頭辞を除去して `DecodeTemplateArgument` で復号し、double を経由しません。スナップショットは返却オブジェクトと同じ寿命、処理器ビューはコールバック中のみ有効です。
 
-ネイティブ `TemplateParameters` とスクリプト `declaration_info.template_parameters` は種類、既定値、外側フラグを共有します。ライブラリは通常の公開型の開いたメソッドと必要な非公開依存を保持します。閉じたアプリのロードでは処理器を実行しません。内部レイアウト／ビルド識別子は更新し、製品と VSBC は 0.1.1 のままです。AST 消費モジュールは同じ Core で再ビルドしてください。独立ソース出力は未対応構造を出力前に診断します。
+ネイティブ `TemplateParameters` とスクリプト `declaration_info.template_parameters` は種類、既定値、外側フラグを共有します。ライブラリは通常の公開型の開いたメソッドと必要な非公開依存を保持します。閉じたアプリのロードでは処理器を実行しません。契約を変更すると内部レイアウトとビルドの識別子も変わります。AST を使うモジュールは、同じ Core ビルドのヘッダーとライブラリを使って再ビルドしてください。独立ソース出力は未対応構造を出力前に診断します。
 
 `VeroScriptTemplateQuery.h` の `FTemplateCallTypeQuery` は、準備済みの不変プログラムについて、Core の推論・既定値・オーバーロード選択を用いてシグネチャを照会します。本体のコンパイル、プロセッサやネイティブ呼び出しの実行は行いません。可視性とアクセスの絞り込みは呼び出し側の責任です。返す型表記は検索用で、表示やシリアライズ識別には使えません。プログラムとバインディングは照会より長く保持し、各インスタンスは単一の解析スレッドで使用します。キャンセルは既存の契約に従って伝播します。
 

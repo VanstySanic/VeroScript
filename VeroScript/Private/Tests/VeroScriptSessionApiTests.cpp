@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptTestVm.h"
+#include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptHost.h"
 #include "VeroScriptNative.h"
 #include "VeroScriptLocale.h"
@@ -244,8 +245,15 @@ namespace
 	}
 }
 
-int main()
+int main(const int Argc, char** Argv)
 {
+	std::shared_ptr<const VeroScript::IJitBackendFactory> JitFactory;
+	if (Argc > 1)
+	{
+		std::string Failure;
+		JitFactory = VeroScript::LoadJitBackend(Argv[1], Failure);
+		if (!JitFactory) return Fail(Failure.c_str());
+	}
 	{
 		VeroScript::Tests::FScopedTemporaryDirectory Directory("VeroScript-constexpr-reload-");
 		if (!Directory) return Fail("constexpr hot reload fixture directory");
@@ -872,6 +880,104 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 
 	{
 		FCaptureHost Host;
+		FValue NativeValue;
+		VeroScriptSession Origin(Host);
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Origin);
+		VeroScript::Test::Configure(Session);
+		Session.SetHotReloadEnabled(true);
+		Session.SetJitBackendFactory(JitFactory);
+		Session.SetExecutionBackend(JitFactory ? EExecutionBackend::Jit : EExecutionBackend::Vm);
+		const auto FunctionType = FNativeTypeDesc::Function("fn()->int");
+		const auto Void = FNativeTypeDesc::Scalar(ENativeType::Void);
+		if (!Session.RegisterNative("native_get", FunctionType, {},
+		        [](const FNativeCallContext& Context, FValue& Result, std::string&)
+		{
+			Result = *static_cast<const FValue*>(Context.UserData);
+			return true;
+		}, &NativeValue) || !Session.RegisterNative("native_set", Void,
+		        {{FunctionType, NativeParamFlagRef}},
+		        [](const FNativeCallContext& Context, FValue&, std::string&)
+		{
+			auto* const Slot = Context.MutableArg(0);
+			if (!Slot) return false;
+			*Slot = *static_cast<const FValue*>(Context.UserData);
+			return true;
+		}, &NativeValue) || !Session.RegisterNative("native_accept", Void,
+		        {{FunctionType, 0}},
+		        [](const FNativeCallContext&, FValue&, std::string&)
+		{
+			return true;
+		}))
+		{
+			return Fail("register callable ownership fixtures");
+		}
+		constexpr auto Make = "fn()->int make() { return fn()->int => 7; }\n";
+		if (!Origin.LoadSource(Make, "<callable-origin>").bSuccess ||
+		    !Session.LoadSource(std::string(Make) +
+		        "fn()->int saved = fn()->int => 17;\n"
+		        "void from_return() { saved = native_get(); }\n"
+		        "void from_ref() { native_set(ref saved); }\n"
+		        "void from_arg(fn()->int value) { native_accept(value); }\n"
+		        "int read_ref() { fn()->int local = fn()->int => 2; native_set(ref local); return local(); }\n"
+		        "int read() { return saved(); }\n", "<callable-destination>").bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("load callable ownership fixtures");
+		}
+		FValue Owned;
+		if (!Origin.CallFunction("make", {}, &NativeValue).bSuccess ||
+		    !Session.CallFunction("make", {}, &Owned).bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("produce origin and destination callables");
+		}
+		const auto& ForeignFunction = std::get<FFunctionHandle>(NativeValue);
+		const auto& OwnedFunction = std::get<FFunctionHandle>(Owned);
+		if (!ForeignFunction || !OwnedFunction ||
+		    ForeignFunction->ProgramGeneration != OwnedFunction->ProgramGeneration ||
+		    ForeignFunction->ProgramOwner == OwnedFunction->ProgramOwner)
+		{
+			return Fail("require callables with matching generations and different owners");
+		}
+		FValue Result;
+		if (Session.CallFunction("from_return", {}).bSuccess)
+		{
+			return Fail("native return accepted a foreign callable");
+		}
+		if (Session.CallFunction("from_ref", {}).bSuccess)
+		{
+			return Fail("native ref write-back accepted a foreign callable");
+		}
+		if (Session.CallFunction("from_arg", {NativeValue}).bSuccess ||
+		    !Session.CallFunction("read", {}, &Result).bSuccess ||
+		    std::get<std::int32_t>(Result) != 17)
+		{
+			return Fail("foreign callable rejection must preserve the stored callable");
+		}
+		NativeValue = Owned;
+		if (!Session.CallFunction("from_return", {}).bSuccess ||
+		    !Session.CallFunction("read", {}, &Result).bSuccess ||
+		    std::get<std::int32_t>(Result) != 7)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("native return must preserve the same-program callable");
+		}
+		if (!Session.CallFunction("from_arg", {NativeValue}).bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("native argument must accept a same-program callable");
+		}
+		if (!Session.CallFunction("read_ref", {}, &Result).bSuccess ||
+		    std::get<std::int32_t>(Result) != 7)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("native ref must write back a same-program callable");
+		}
+	}
+
+	{
+		FCaptureHost Host;
 		VeroScriptSession Session(Host);
 		VeroScript::Test::Configure(Session);
 		if (!Session.LoadSource(
@@ -961,6 +1067,70 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		{
 			return Fail("class defaults should apply base-to-derived");
 		}
+		if (!Session.ApplyOwnClassDefaults(Object).bSuccess ||
+		    !Session.GetField(Object, "Value", After).bSuccess ||
+		    !std::holds_alternative<std::int32_t>(After) || std::get<std::int32_t>(After) != 11)
+		{
+			return Fail("own class defaults should not repeat the initialized base block");
+		}
+	}
+
+	{
+		FCaptureHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetHotReloadEnabled(true);
+		const auto Loaded = Session.LoadSource(R"VS(
+int outer = 0;
+int released = 0;
+class Child
+{
+public:
+	~Child() { released++; }
+}
+class Abstract
+{
+public:
+	int value = 7;
+	Child child = Child();
+	Abstract() { outer++; }
+	virtual ~Abstract() = 0;
+	virtual int read() = 0;
+}
+Abstract::~Abstract() { outer += 10; }
+)VS", "<host-storage>");
+		FObjectHandle Object;
+		FValue Value;
+		FValueRoot Root;
+		std::string Error;
+		if (!Loaded.bSuccess)
+		{
+			std::cerr << Loaded.Error.Message << '\n';
+			return Fail("host storage fixture should compile");
+		}
+		if (Session.ConstructObject("Abstract", {}, Object).bSuccess)
+		{
+			return Fail("normal construction must reject abstract types");
+		}
+		const auto Created = Session.CreateObjectStorage("Abstract", Object);
+		const auto Read = Session.GetField(Object, "value", Value);
+		if (!Created.bSuccess || !Object || !Read.bSuccess ||
+		    !std::holds_alternative<std::int32_t>(Value) || std::get<std::int32_t>(Value) != 7 ||
+		    !Session.RetainValue(FValue{Object}, Root, Error))
+		{
+			std::cerr << Created.Error.Message << '\n' << Read.Error.Message << '\n' << Error << '\n' << Host.DiagnosticText;
+			return Fail("explicit host storage should initialize fields of an abstract type");
+		}
+		Object.reset();
+		Root.Reset();
+		if (!Session.Run(ERunMode::Eval).bSuccess || !Session.GetGlobal("outer", Value).bSuccess ||
+		    !std::holds_alternative<std::int32_t>(Value) || std::get<std::int32_t>(Value) != 0 ||
+		    !Session.GetGlobal("released", Value).bSuccess ||
+		    !std::holds_alternative<std::int32_t>(Value) || std::get<std::int32_t>(Value) != 1)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("explicit host storage skips the outer lifetime and releases constructed fields");
+		}
 	}
 
 	for (const EExecutionBackend Backend :
@@ -978,6 +1148,24 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		std::uint32_t ItemsFieldWrites = 0;
 		std::uint32_t OtherFieldWrites = 0;
 		std::string LastField;
+		const auto ArrayType = FNativeTypeDesc::ArrayOf(FNativeTypeDesc::Scalar(ENativeType::Int));
+		if (!Session.RegisterNative("observed_echo", ArrayType, {{ArrayType, 0}},
+		        [](const FNativeCallContext& Context, FValue& Result, std::string&)
+		{
+			Result = Context.Args[0];
+			return true;
+		}) || !Session.RegisterNative("observed_write", FNativeTypeDesc::Scalar(ENativeType::Void),
+		        {{ArrayType, NativeParamFlagRef}}, [](const FNativeCallContext& Context, FValue&, std::string&)
+		{
+			auto* Target = Context.MutableArg(0);
+			auto* Array = Target ? std::get_if<FDynamicArrayHandle>(Target) : nullptr;
+			if (!Array || !*Array || (*Array)->Elements.empty()) return false;
+			Context.AssignValue((*Array)->Elements.at(0), std::int32_t{15});
+			return true;
+		}))
+		{
+			return Fail("register observed-container native fixtures");
+		}
 		Session.SetMutationCallback(
 		    [&](const FMutationEvent& Event)
 		{
@@ -1023,12 +1211,18 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		                "void replace_items_by_ref() { array<int> replacement = {9}; "
 		                "array<int>& items_ref = Items; items_ref = replacement; "
 		                "items_ref.push(10); }\n"
+		                "void change_observed_alias(MutationBox other) { other.Items = observed_echo(Items); "
+		                "array<int> replacement = {90}; Items = replacement; "
+		                "int& entry = other.Items[0]; entry = 13; "
+		                "observed_write(ref other.Items); other.Items.push(14); }\n"
 		                "void mutate_channel() { "
 		                "Messages.send(7); int received = Messages.recv(); "
 		                "Messages.close(); }\n"
 		                "}\n"
 		                "void bump_external(MutationBox box) { box.Value = box.Value + 2; }\n"
-		                "void main() { MutationBox box(); box.mutate_channel(); }\n",
+		                "void main() { MutationBox box(); box.mutate_channel(); "
+		                "array<int> original = {1}; array<int> copied = observed_echo(original); "
+		                "copied[0] = 2; assert(original[0] == 1); }\n",
 		                "<mutation_barrier>")
 		        .bSuccess)
 		{
@@ -1118,6 +1312,42 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 			    "container assignment through a field reference must restamp its mutation origin");
 		}
 
+		std::string ObservationError;
+		FValue PriorItems;
+		if (!Session.GetField(Object, "Items", PriorItems).bSuccess ||
+		    !Session.ObserveContainerField(Object, "Items", ObservationError))
+		{
+			std::cerr << ObservationError << '\n';
+			return Fail("observe the original container");
+		}
+		FObjectHandle AliasOwner;
+		if (!Session.ConstructObject("MutationBox", {}, AliasOwner).bSuccess)
+		{
+			return Fail("construct a second field owner");
+		}
+		std::vector<EMutationKind> ObservedWrites;
+		Session.SetMutationCallback([&](const FMutationEvent& Event)
+		{
+			if (Event.FieldName == "Items" &&
+			    (Event.Kind == EMutationKind::ContainerSet || Event.Kind == EMutationKind::ContainerAdd))
+			{
+				if (Event.Object != Object.get() || !Event.Value ||
+				    !std::holds_alternative<FDynamicArrayHandle>(*Event.Value) ||
+				    std::get<FDynamicArrayHandle>(*Event.Value) != std::get<FDynamicArrayHandle>(PriorItems))
+				{
+					throw std::runtime_error("observed alias reported the wrong identity");
+				}
+				ObservedWrites.push_back(Event.Kind);
+			}
+		});
+		if (!Session.CallMethod(Object, "change_observed_alias", {AliasOwner}).bSuccess ||
+		    ObservedWrites != std::vector<EMutationKind>{
+		        EMutationKind::ContainerSet, EMutationKind::ContainerSet, EMutationKind::ContainerAdd})
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("observed container keeps its identity through aliases and ref writes");
+		}
+
 		// Mutation callbacks are part of the write operation. A callback failure must
 		// fail the call on every backend, including the scalar array JIT fast path.
 		Session.SetMutationCallback([](const FMutationEvent&)
@@ -1129,6 +1359,258 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		if (MutationFailure.bSuccess || MutationFailure.Error.Message.find("mutation callback failed") == std::string::npos)
 		{
 			return Fail("VM/JIT mutation callback failures must propagate");
+		}
+	}
+
+	for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
+	{
+		if (Backend == EExecutionBackend::Jit && !JitFactory)
+		{
+			continue;
+		}
+		FCaptureHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetJitBackendFactory(JitFactory);
+		Session.SetHotReloadEnabled(true);
+		Session.SetExecutionBackend(Backend);
+		FHostTypeId Id;
+		if (!Session.RegisterHostType("NativeKey", EHostTypeKind::Class, &Id) ||
+		    !Session.LoadSource(
+		        "map<NativeKey,int> first = map<NativeKey,int>(); "
+		        "ordered_map<NativeKey,int> second = ordered_map<NativeKey,int>(); "
+		        "set<NativeKey> members = set<NativeKey>(); "
+		        "void store(NativeKey old, NativeKey existing) { "
+		        "first[old] = 11; second[old] = 12; second[existing] = 13; members.add(old); } "
+		        "int read(NativeKey key) { if (!first.has(key) || !members.has(key)) return -1; "
+		        "int& slot = first[key]; return slot + second[key]; } "
+		        "int read_null() { NativeKey key = nullptr; first[key] = 44; second[key] = 7; "
+		        "members.add(key); return read(key); }",
+		        "<persistent_host_keys>").bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("compile persistent typed host keys");
+		}
+		const auto Original = MakeHostObject(Id.Value, "NativeKey", nullptr, nullptr);
+		const auto Existing = MakeHostObject(Id.Value, "NativeKey", nullptr, nullptr);
+		const auto Replacement = MakeHostObject(Id.Value, "NativeKey", nullptr, nullptr);
+		if (!Session.CallFunction("store", {Original, Existing}).bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("populate persistent host keys");
+		}
+		std::string Error;
+		FValue Value;
+		if (Session.RemapHostKeyIdentity(Original, Existing, Error) ||
+		    Error.find("old hash") == std::string::npos ||
+		    !Session.CallFunction("read", {Original}, &Value).bSuccess || std::get<std::int32_t>(Value) != 23)
+		{
+			return Fail("a collision in a later container leaves all original indexes intact");
+		}
+		if (!Session.RemapHostKeyIdentity(Original, Replacement, Error) ||
+		    !Session.CallFunction("read", {Replacement}, &Value).bSuccess || std::get<std::int32_t>(Value) != 23 ||
+		    !Session.CallFunction("read", {Original}, &Value).bSuccess || std::get<std::int32_t>(Value) != -1 ||
+		    !Session.CallFunction("read_null", {}, &Value).bSuccess ||
+		    std::get<std::int32_t>(Value) != 51)
+		{
+			std::cerr << Error << '\n' << Host.DiagnosticText;
+			return Fail("remapped keys and typed null work through normal indexing and refs");
+		}
+	}
+
+	for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
+	{
+		if (Backend == EExecutionBackend::Jit && !JitFactory)
+		{
+			continue;
+		}
+		FCaptureHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetJitBackendFactory(JitFactory);
+		Session.SetHotReloadEnabled(true);
+		Session.SetExecutionBackend(Backend);
+
+		const auto MapType = FNativeTypeDesc::MapOf("Key", "int");
+		const auto SetType = FNativeTypeDesc::SetOf("Key");
+		if (!Session.RegisterNative("native_keys", FNativeTypeDesc::Scalar(ENativeType::Void),
+			{{MapType, NativeParamFlagRef}, {SetType, 0}},
+			[](const FNativeCallContext& Context, FValue&, std::string&) -> bool
+			{
+				auto& Map = *std::get<FMapHandle>(Context.Args[0]);
+				const auto& Set = *std::get<FSetHandle>(Context.Args[1]);
+				if (!Map.ObjectEntries || Map.ObjectEntries.size() != 2 || !Set.ObjectElements ||
+					Set.ObjectElements.size() != 1)
+				{
+					return false;
+				}
+				const auto& Key = *Set.ObjectElements->begin();
+				const auto Found = Map.ObjectEntries->find(Key);
+				if (Found == Map.ObjectEntries->end()) return false;
+				Found->second = std::int32_t{25};
+				return true;
+			}))
+		{
+			return Fail("register native containers with source class keys");
+		}
+
+		const std::string Source = R"VS(
+int destroyed = 0;
+export class Key
+{
+public:
+	int value = 7;
+	~Key() { destroyed++; }
+}
+class Derived : public Key {}
+map<Key,int> dictionary = map<Key,int>();
+ordered_map<Key,int> ordered = ordered_map<Key,int>();
+set<Key> members = set<Key>();
+multimap<Key,int> repeated = multimap<Key,int>();
+ordered_multiset<Key> orderedMembers = ordered_multiset<Key>();
+void change(ref int slot) { slot = 21; }
+int store()
+{
+	Key first = Key();
+	Key second = Derived();
+	Key alias = first;
+	dictionary[first] = 3;
+	dictionary[second] = 5;
+	int& slot = dictionary[alias];
+	dictionary.reserve(128);
+	change(ref slot);
+	ordered[second] = 15;
+	ordered[first] = 13;
+	ordered[alias] = 17;
+	members.add(first);
+	members.add(alias);
+	repeated.add(first, 9);
+	repeated.add(alias, 11);
+	orderedMembers.add(second);
+	orderedMembers.add(second);
+	assert(len(dictionary) == 2 && len(ordered) == 2 && len(members) == 1);
+	assert(dictionary.has(alias) && dictionary[first] == 21);
+	assert(len(dictionary.entries()) == 2 && len(dictionary.values()) == 2);
+	assert(ordered.keys()[0] == second && ordered.entries()[1].first == first);
+	assert(members.has(alias) && !members.has(second));
+	assert(len(repeated[alias]) == 2 && len(orderedMembers) == 2);
+	assert(orderedMembers.values()[0] == second);
+	native_keys(ref dictionary, members);
+	return dictionary[first] + ordered[alias];
+}
+int read()
+{
+	Key first = members.values()[0];
+	assert(ordered.keys()[1] == first);
+	return dictionary[first] + len(dictionary) + first.value;
+}
+int cleanup()
+{
+	int previous = destroyed;
+	Key first = members.values()[0];
+	assert(dictionary.remove(first));
+	assert(!dictionary.remove(first));
+	assert(ordered.remove(first));
+	assert(members.remove(first));
+	repeated.clear();
+	orderedMembers.clear();
+	dictionary.clear();
+	ordered.clear();
+	assert(destroyed == previous + 1);
+	return len(ordered) + len(dictionary) + len(members);
+}
+int released() { return destroyed; }
+void missing() { Key key = nullptr; dictionary[key] = 1; }
+int temporary_key()
+{
+	int previous = destroyed;
+	assert(!members.has(Key()));
+	return destroyed - previous;
+}
+void removed_reference()
+{
+	Key key = Key();
+	map<Key,int> local = map<Key,int>();
+	local[key] = 7;
+	int& slot = local[key];
+	local.remove(key);
+	assert(slot == 7);
+}
+void main() {}
+)VS";
+		const auto CheckResult = [&](const char* Entry, const std::int32_t Expected)
+		{
+			FValue Value;
+			const auto Result = Session.CallFunction(Entry, {}, &Value);
+			if (!Result.bSuccess)
+			{
+				std::cerr << Entry << ": " << Result.Error.Message << '\n';
+				return false;
+			}
+			const auto* Actual = std::get_if<std::int32_t>(&Value);
+			if (Actual && *Actual == Expected) return true;
+			std::cerr << Entry << " expected " << Expected << ", got " <<
+			    (Actual ? std::to_string(*Actual) : "a non-integer value") << '\n';
+			return false;
+		};
+		if (!Session.LoadSource(Source, "<script_identity_keys>").bSuccess ||
+		    !CheckResult("store", 42) || !CheckResult("released", 0) || !CheckResult("read", 34))
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("source class keys retain identity and survive native mutable writeback");
+		}
+		std::string Updated = Source;
+		const auto Field = Updated.find("int value = 7;");
+		Updated.replace(Field, std::string_view("int value = 7;").size(), "int extra = 8; int value = 7;");
+		const auto Read = Updated.find("+ first.value;");
+		Updated.replace(Read, std::string_view("+ first.value;").size(), "+ first.value + first.extra;");
+		auto Options = VeroScript::Test::MakeCompileOptions();
+		Options.Bindings = &Session.GetBindingCatalog();
+		const auto Prepare = [&](const std::string& Text)
+		{
+			auto Candidate = VeroScriptCompile::CompileSource(Text, "<script_identity_keys>", Options);
+			if (!Candidate.Module)
+			{
+				std::cerr << Candidate.Error.Message << '\n';
+				return false;
+			}
+			return Session.ReloadCompiledModule(Candidate.Module, "<script_identity_keys>").bSuccess;
+		};
+		if (!Prepare(Updated) || !Session.Run().bSuccess || !CheckResult("read", 42))
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("hot reload migrates objects owned only by container keys");
+		}
+		const std::string BadCandidate = Updated + R"VS(
+int bad_initialization()
+{
+	Key first = members.values()[0];
+	first.value = 50;
+	dictionary[first] = 70;
+	ordered.clear();
+	members.clear();
+	members.add(Key());
+	int zero = 0;
+	return 1 / zero;
+}
+int failure = bad_initialization();
+)VS";
+		if (!Prepare(BadCandidate) || Session.Run().bSuccess || Session.GetReloadStatus().State != EReloadState::RolledBack ||
+		    !CheckResult("read", 42) || !CheckResult("released", 1))
+		{
+			std::cerr << Host.DiagnosticText;
+			std::cerr << "reload state " << static_cast<int>(Session.GetReloadStatus().State) << '\n';
+			return Fail("rollback restores object keys, their fields, mapped values, and order");
+		}
+		if (Session.CallFunction("missing", {}).bSuccess || !CheckResult("cleanup", 0) || !CheckResult("released", 3))
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("source class keys reject null and are released exactly once");
+		}
+		if (!CheckResult("temporary_key", 1) || Session.CallFunction("removed_reference", {}).bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("temporary object keys release normally and erased map references are rejected");
 		}
 	}
 
@@ -2069,6 +2551,125 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		FCaptureHost Host;
 		VeroScriptSession Session(Host);
 		VeroScript::Test::Configure(Session);
+		struct FPrototypeState
+		{
+			FObjectHandle Value;
+			bool bAbort = false;
+		} Prototype;
+		FHostTypeId ActorId;
+		Session.SetHotReloadEnabled(true);
+		const FNativeCallback Factory = [](const FNativeCallContext& Context, FValue& Return, std::string& Error)
+		{
+			auto& State = *static_cast<FPrototypeState*>(Context.UserData);
+			auto* Receiver = Context.ConstructionReceiver;
+			if (!Receiver || Receiver->GetTypeName() != std::get<std::string>(Context.Args[0]) ||
+			    Receiver->ReadInitializedField("Value"))
+			{
+				Error = "invalid construction receiver view";
+				return false;
+			}
+			if (State.Value)
+			{
+				if (!Receiver->FillFromPrototype(State.Value, Error)) return false;
+				std::string Duplicate;
+				if (!Receiver->ReadInitializedField("Value") || Receiver->FillFromPrototype(State.Value, Duplicate) ||
+				    Duplicate.empty() || State.bAbort)
+				{
+					Error = "subclass factory aborted after fill";
+					return false;
+				}
+			}
+			return ActorSubclassFactory(Context, Return, Error);
+		};
+		if (!Session.RegisterHostType("AActor", EHostTypeKind::Class, &ActorId) ||
+		    !Session.SetHostTypeInheritable(ActorId, true) ||
+		    !Session.RegisterHostTypeSubclassFactory(ActorId, Factory, &Prototype))
+		{
+			return Fail("register prototype subclass factory");
+		}
+		const auto Loaded = Session.LoadSource(R"VS(
+int base_runs = 0;
+int child_runs = 0;
+int start_base() { base_runs++; return 3; }
+int start_child() { child_runs++; return 4; }
+int init_runs() { return base_runs * 100 + child_runs; }
+class Base : AActor {
+public:
+	int Value = start_base();
+	default { Value += 10; }
+}
+class Child : Base {
+public:
+	int Extra = start_child();
+	default { Extra += 20; }
+}
+class Other { public: int Value = 9; }
+)VS", "<host_construction_prototype>");
+		if (!Loaded.bSuccess)
+		{
+			std::cerr << Loaded.Error.Message << '\n';
+			return Fail("compile prototype fixture");
+		}
+		ActorSubclassCalls = 0;
+		FObjectHandle Base, Child, Full, Other, Output;
+		FValue Count;
+		const auto Read = [&](const FObjectHandle& Object, const std::string_view Name, const std::int32_t Wanted)
+		{
+			FValue Value;
+			return Session.GetField(Object, Name, Value).bSuccess && std::get_if<std::int32_t>(&Value) &&
+			    std::get<std::int32_t>(Value) == Wanted;
+		};
+		if (!Session.CreateObjectPrototype("Base", Base).bSuccess || Base->GetHostBase() ||
+		    !Session.ApplyClassDefaults(Base).bSuccess || ActorSubclassCalls != 0)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("build detached base prototype");
+		}
+		Prototype.Value = Base;
+		if (!Session.CreateObjectStorage("Child", Child).bSuccess || GetScriptOwner(Child->GetHostBase()) != Child ||
+		    !Read(Child, "Value", 13) || !Read(Child, "Extra", 4) ||
+		    !Session.ApplyClassDefaults(Child).bSuccess || !Session.ApplyClassDefaults(Child).bSuccess ||
+		    !Read(Child, "Value", 13) || !Read(Child, "Extra", 24) ||
+		    !Session.CallFunction("init_runs", {}, &Count).bSuccess || std::get<std::int32_t>(Count) != 101)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("prefill a base prefix and initialize only the remaining fields");
+		}
+		if (!Session.CreateObjectPrototype("Child", Full).bSuccess || !Session.ApplyClassDefaults(Full).bSuccess)
+		{
+			return Fail("build detached complete prototype");
+		}
+		Prototype.Value = Full;
+		if (!Session.CreateObjectStorage("Child", Output).bSuccess || !Session.ApplyClassDefaults(Output).bSuccess ||
+		    !Read(Output, "Value", 13) || !Read(Output, "Extra", 24) ||
+		    !Session.CallFunction("init_runs", {}, &Count).bSuccess || std::get<std::int32_t>(Count) != 202)
+		{
+			return Fail("prefill a complete object without repeating initialization");
+		}
+		Prototype.bAbort = true;
+		if (Session.CreateObjectStorage("Child", Output).bSuccess || Output || !Read(Full, "Value", 13))
+		{
+			return Fail("a failed factory does not publish a partial receiver");
+		}
+		Prototype.bAbort = false;
+		if (!Session.CreateObjectPrototype("Other", Other).bSuccess) return Fail("build incompatible prototype");
+		Prototype.Value = Other;
+		if (Session.CreateObjectStorage("Child", Output).bSuccess || Output)
+		{
+			return Fail("reject unrelated prototypes");
+		}
+		Prototype.Value.reset();
+		if (!Session.ConstructObject("Child", {}, Output).bSuccess || !Read(Output, "Value", 3) ||
+		    !Read(Output, "Extra", 4))
+		{
+			return Fail("legacy construction through the receiver-aware factory remains available");
+		}
+	}
+
+	{
+		FCaptureHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
 		FHostTypeId ActorId;
 		if (!Session.RegisterHostType("AActor", EHostTypeKind::Class, &ActorId) || !Session.SetHostTypeInheritable(ActorId, true) || !Session.RegisterHostTypeSubclassFactory(ActorId, ActorSubclassFactory))
 		{
@@ -2241,6 +2842,20 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		{
 			return Fail("Vec2 HostBase registry should succeed");
 		}
+		const auto BaseType = FNativeTypeDesc::Host("Vec2");
+		if (!Session.RegisterNative("replace_base", FNativeTypeDesc::Scalar(ENativeType::Void),
+		        {{BaseType, NativeParamFlagRef}}, [](const FNativeCallContext& Context, FValue&, std::string&)
+		{
+			auto* Slot = Context.MutableArg(0);
+			const auto* Original = Slot ? std::get_if<FHostObjectHandle>(Slot) : nullptr;
+			if (!Original || !*Original || !(*Original)->Payload) return false;
+			Context.AssignValue(*Slot, MakeHostObject((*Original)->TypeId, "Vec2",
+			    new FVec2{24, 9}, [](void* Payload) { delete static_cast<FVec2*>(Payload); }));
+			return true;
+		}))
+		{
+			return Fail("register Vec2 base-view replacement");
+		}
 		Vec2SubclassCalls = 0;
 		const FRunResult Load = Session.LoadSource(
 		    "struct MyVec : Vec2 {\n"
@@ -2249,7 +2864,8 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		    "\t\tMyVec Copy = this;\n"
 		    "\t\treturn Copy;\n"
 		    "\t}\n"
-		    "}\n",
+		    "}\n"
+		    "class Holder { public: MyVec Value; void Replace() { replace_base(ref Value); } }\n",
 		    "<session_struct_clone_owner>");
 		if (!Load.bSuccess)
 		{
@@ -2294,6 +2910,32 @@ class H{public:S value=S();};S saved=S();H holder=H();void main(){}
 		if (GetScriptOwner(Copy->GetHostBase()).get() == Original.get())
 		{
 			return Fail("cloned HostBase must not retain original ScriptOwner");
+		}
+		FObjectHandle Holder;
+		if (!Session.ConstructObject("Holder", {}, Holder).bSuccess)
+		{
+			return Fail("construct owner of a projected base reference");
+		}
+		const auto Value = std::get<FObjectHandle>(Holder->Fields[0]);
+		const auto PreviousBase = Value->GetHostBase();
+		std::size_t Writes = 0;
+		Session.SetMutationCallback([&](const FMutationEvent& Event)
+		{
+			if (Event.Object == Holder.get() && Event.FieldName == "Value")
+			{
+				++Writes;
+			}
+		});
+		if (!Session.CallMethod(Holder, "Replace").bSuccess ||
+		    std::get<FObjectHandle>(Holder->Fields[0]) != Value ||
+		    Value->GetHostBase() == PreviousBase || !Value->GetHostBase() ||
+		    static_cast<FVec2*>(Value->GetHostBase()->Payload)->X != 24 ||
+		    static_cast<FVec2*>(PreviousBase->Payload)->X != 5 ||
+		    GetScriptOwner(Value->GetHostBase()) != Value || GetScriptOwner(PreviousBase) ||
+		    std::get<std::int32_t>(Value->Fields.at(0)) != 1 || Writes != 1)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("native base replacement writes back without replacing the source struct");
 		}
 	}
 

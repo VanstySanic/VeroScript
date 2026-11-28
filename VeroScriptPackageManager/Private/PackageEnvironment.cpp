@@ -650,6 +650,12 @@ namespace VeroScript::Packages
 					};
 					auto Provider = ProviderIds.at(P.Name).at(N.at("id").get<std::string>());
 					auto Key = "native:" + N.at("id").get<std::string>();
+					const auto& Target = M.at("target");
+					const auto& Abis = Target.at("abis");
+					const auto Compatibility = Abis.find(NativeExtensionCompatibilityAbiKey);
+					FNativeExtensionArtifactContract Contract;
+					Contract.Abi = Compatibility == Abis.end() ? Abis.at("native-extension") : *Compatibility;
+					Contract.CoreBuild = Compatibility == Abis.end() ? Target.at("coreBuild") : N.at("coreBuild");
 					if (O.AnalysisOnly)
 					{
 						if (!N.contains("catalog") || !N.contains("componentVersion"))
@@ -685,8 +691,7 @@ namespace VeroScript::Packages
 						    ? Static->second.ContentIdentity
 						    : NativeIdentity(Source, W);
 						D.AvailableDependencies.push_back({Provider, N["componentVersion"],
-						    M.at("target").at("abis").at("native-extension"),
-						    M.at("target").at("coreBuild"),
+						    std::move(Contract.Abi), std::move(Contract.CoreBuild),
 						    std::move(ContentIdentity)});
 						continue;
 					}
@@ -705,6 +710,7 @@ namespace VeroScript::Packages
 						Options.ExpectedId = N["id"];
 						Options.ExpectedVersion = N.value("componentVersion", "");
 						Options.ExpectedRoles = Roles;
+						Options.ArtifactContract = std::move(Contract);
 						Options.CheckCancelled = O.CheckCancelled;
 						if (N.at("linkage") == "static")
 						{

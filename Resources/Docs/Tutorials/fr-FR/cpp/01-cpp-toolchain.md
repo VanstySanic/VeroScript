@@ -34,7 +34,18 @@ l’hôte.
 
 ```powershell
 veroscript bindings validate build/bindings.json
-veroscript --check script.vs --binding-catalog build/bindings.json
+veroscript --check --binding-catalog build/bindings.json script.vs
+```
+
+Une déclaration refusée doit être adaptée par un wrapper hôte explicite, pas
+masquée dans le catalogue.
+
+## Étape 3. Convertir le code C++
+
+```powershell
+VeroScriptCppTranspiler Source/Types.cpp `
+  -o build/Types.vs `
+  --source-map build/Types.vs.map.json
 ```
 
 Pour plusieurs fichiers, utilisez le mode projet afin de fusionner les
@@ -44,23 +55,17 @@ déclarations avant l'émission :
 VeroScriptCppTranspiler Source/Types.cpp Source/Game.cpp --output-dir build/generated --manifest build/generated/transpile.manifest.json
 ```
 
-Une déclaration refusée doit être adaptée par un wrapper hôte explicite, pas
-masquée dans le catalogue.
+Conservez le manifeste et les cartes avec les modules générés. Vérifiez le fichier `.vs` à intégrer avec `veroscript --check`.
 
-## Étape 3 : convertir une source C++ puis générer de l’AOT
+## Étape 4. Générer la source C++ avec AOT
+
+Pour cette étape, copiez le fichier autonome [hello.vs](../../../../../VeroScript/Resources/Scripts/examples/hello.vs) dans le répertoire de travail sous le nom `aot_input.vs`.
 
 ```powershell
-VeroScriptCppTranspiler Source/Types.cpp `
-  -o build/Types.vs `
-  --source-map build/Types.vs.map.json
-
-veroscript aot script.vs -o build/generated.cpp
+veroscript aot aot_input.vs -o build/generated.cpp
 ```
 
-En mode projet, toutes les entrées sont fusionnées avant émission et le
-manifeste doit être conservé avec les sources et cartes générées. La sortie AOT
-est du C++17, pas un exécutable ; vérifiez le runtime, les callbacks et la
-synchronisation dans le projet cible.
+La sortie AOT est une source C++17. Vérifiez la liaison avec le runtime, la durée de vie des rappels et la synchronisation dans le projet cible.
 
 Pour produire un ensemble C++ déterministe en plusieurs fichiers, utilisez l’API `FCppAotSourceBundle`. Conservez ensemble sa source d’entrée, ses fragments générés et son manifeste ; ce sont les entrées du projet C++ cible, pas un exécutable déjà construit.
 

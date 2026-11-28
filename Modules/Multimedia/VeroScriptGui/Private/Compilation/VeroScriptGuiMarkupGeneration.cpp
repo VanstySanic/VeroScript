@@ -6,6 +6,7 @@
 #include "VeroScriptGuiSchema.h"
 #include "VeroScriptGuiSource.h"
 #include "VeroScriptGuiScriptExpression.h"
+#include "VeroScriptGuiVersion.h"
 #include "Bindings/VeroScriptGuiScriptLibrary.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptResources.h"
@@ -17,6 +18,7 @@
 #include <sstream>
 #include <algorithm>
 #include <limits>
+#include <iterator>
 
 namespace VeroScript::Gui
 {
@@ -363,6 +365,80 @@ namespace VeroScript::Gui
 			return CopiedMappings(Input, Output, Part, Chunk.size(), Input.Unit.Script.TextSpans);
 		}
 
+		bool IsMarkupExpression(std::string_view Value)
+		{
+			return Value.size() >= 2 && Value.front() == '{' && Value.back() == '}';
+		}
+
+		bool IsBasicTree(const FMarkupElement& Node, bool bRoot)
+		{
+			// Classes exported by the basic Widget/Controls libraries. Unknown
+			// widgets always use the full graph, including future controls.
+			static constexpr std::pair<std::string_view, std::string_view> Tags[] = {
+			    {"widget", "Widget"}, {"text", "Text"}, {"image", "Image"},
+			    {"border", "Border"}, {"stack", "Stack"}, {"overlay", "Overlay"},
+			    {"spacer", "Spacer"}, {"separator", "Separator"}, {"button", "Button"},
+			    {"check-box", "CheckBox"}, {"toggle-switch", "ToggleSwitch"}, {"progress-bar", "ProgressBar"},
+			    {"slider", "Slider"}, {"scroll-bar", "ScrollBar"}, {"scroll-view", "ScrollView"},
+			    {"text-box", "TextBox"}, {"text-area", "TextArea"}, {"grid", "Grid"},
+			    {"wrap", "Wrap"}, {"splitter", "Splitter"}, {"radio-group", "RadioGroup"},
+			    {"radio-button", "RadioButton"}, {"number-box", "NumberBox"}, {"password-box", "PasswordBox"},
+			    {"popup", "Popup"}, {"tool-tip", "ToolTip"},
+			};
+			const std::string_view Name = Node.Name;
+			constexpr std::string_view GuiNamespace = "VS::Gui::";
+			const bool bQualified = Name.substr(0, GuiNamespace.size()) == GuiNamespace;
+			const auto Class = bQualified ? Name.substr(GuiNamespace.size()) : Name;
+			if (std::none_of(std::begin(Tags), std::end(Tags), [&](const auto& Tag)
+			{
+				return Class == Tag.second || (!bQualified && Name == Tag.first);
+			}))
+			{
+				return false;
+			}
+			for (const auto& Attribute : Node.Attributes)
+			{
+				if (Attribute.Name != "id" && Attribute.Name != "class" &&
+				    (Attribute.Name.find(':') != std::string::npos || IsMarkupExpression(TrimMarkup(Attribute.Value))))
+				{
+					return false;
+				}
+			}
+			return std::all_of(Node.Children.begin(), Node.Children.end(), [&](const auto& Child)
+			{
+				return (bRoot && Child.Name == "style") || IsBasicTree(Child, false);
+			});
+		}
+
+		void AddMarkupImports(std::string& Source, const FMarkupUnit& Unit, bool bInjectedContext,
+		    EGuiScriptImportPolicy Policy, bool bImportFramework)
+		{
+			if (Policy == EGuiScriptImportPolicy::None) return;
+			const auto Append = [&](const std::string& Path)
+			{
+				Source += "\nexport import " + GuiQuote(Path) + ";\n";
+			};
+			const auto& Framework = GetGuiScriptLibraryPath();
+			if (Policy == EGuiScriptImportPolicy::BasicForSimplePages)
+			{
+				if (!Unit.bComponent && !Unit.bHasScript && !bInjectedContext && Unit.Imports.empty() &&
+				    IsBasicTree(Unit.Root, true))
+				{
+					const auto Root = PathUtil::FromUtf8(Framework).parent_path();
+					Append(PathUtil::ToUtf8(Root / "Gui/Runtime.vs"));
+					Append(PathUtil::ToUtf8(Root / "Gui/Controls.vs"));
+				}
+				else
+				{
+					Append(Framework);
+				}
+			}
+			else if (bImportFramework)
+			{
+				Append(Framework);
+			}
+		}
+
 		class FMarkupProcessor final : public ICompileProcessor
 		{
 		public:
@@ -466,10 +542,7 @@ namespace VeroScript::Gui
 					Range.SourceId = Context.Source->Id;
 					Range.End = Context.Source->Text.size();
 					auto Source = Shell(Input.Unit, Input.Name, Input.Base);
-					if (bImportFramework)
-					{
-						Source += "\nexport import " + GuiQuote(GetGuiScriptLibraryPath()) + ";\n";
-					}
+					AddMarkupImports(Source, Input.Unit, Injected, Configuration->ImportPolicy, bImportFramework);
 					Output.EditSource(Range, Source, {}, InlineMappings(Input, Source, Input.Unit.Script.Source.Text));
 					Input.RawSourceId = Context.ModuleId + ":raw";
 					Inputs.emplace(Context.ModuleId, std::move(Input));
@@ -687,10 +760,12 @@ namespace VeroScript::Gui
 			{
 				Code += "elements=" + Elements + ';';
 			}
-			else
+			bool bRetainPageState = Input.Unit.bHasScript || !Input.Unit.Script.Source.Text.empty();
+			bool bSynchronizePageState = std::any_of(Context.Declarations.begin(), Context.Declarations.end(),
+			    [&](const auto& Declaration)
 			{
-				Code += "root.VsguiRetainBindings(this);";
-			}
+				return Declaration.OwnerId == Owner->DeclarationId && Declaration.Name == "VsguiSynchronizeBindings";
+			});
 			std::size_t Next = 0;
 			bool Failed = false;
 			std::set<std::string> Ids;
@@ -805,8 +880,10 @@ namespace VeroScript::Gui
 					const auto Colon = Attribute.Name.find(':');
 					const auto Prefix = Colon == std::string::npos ? std::string{} : Attribute.Name.substr(0, Colon);
 					const auto Name = Colon == std::string::npos ? Attribute.Name : Attribute.Name.substr(Colon + 1);
+					bRetainPageState = bRetainPageState || Prefix == "on" || Prefix == "bind";
+					bSynchronizePageState = bSynchronizePageState || Prefix == "bind";
 					auto Text = TrimMarkup(Attribute.Value);
-					const bool bExpression = Text.size() >= 2 && Text.front() == '{' && Text.back() == '}';
+					const bool bExpression = IsMarkupExpression(Text);
 					if (bExpression)
 					{
 						Text = TrimMarkup(std::string_view(Text).substr(1, Text.size() - 2));
@@ -1180,6 +1257,10 @@ namespace VeroScript::Gui
 			}
 			if (!Input.Unit.bComponent)
 			{
+				if (bRetainPageState)
+				{
+					Code += bSynchronizePageState ? "root.VsguiRetainBindings(this);" : "root.VsguiRetainEventState(this);";
+				}
 				Code += "return root;";
 			}
 			Code += '}';
@@ -1243,7 +1324,7 @@ namespace VeroScript::Gui
 	{
 		FCompileProcessorDesc Result;
 		Result.ProcessorId = "veroscript.gui.markup";
-		Result.Version = "0.1.1";
+		Result.Version = Version;
 		Result.ConfigurationKey = std::move(ConfigurationKey) + (bImportFramework ? ":source-imports" : "");
 		Result.Phases =
 		    CompilePhaseMask(ECompileProcessingPhase::RawSource) | CompilePhaseMask(ECompileProcessingPhase::Types) |

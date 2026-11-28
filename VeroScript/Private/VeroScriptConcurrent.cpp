@@ -783,6 +783,16 @@ namespace VeroScript
 			std::lock_guard<std::mutex> Lock(State->Mu);
 			return State->bFinished;
 		}
+
+		bool FTaskGroup::FTicket::TryGetResult(bool& OutSuccess, std::string& OutError) const
+		{
+			if (!State) return false;
+			std::lock_guard<std::mutex> Lock(State->Mu);
+			if (!State->bFinished) return false;
+			OutSuccess = State->bOk;
+			OutError = State->Error;
+			return true;
+		}
 		void FTaskGroup::FTicket::Cancel() const noexcept
 		{
 			if (State)

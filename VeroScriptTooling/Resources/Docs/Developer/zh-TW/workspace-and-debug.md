@@ -150,6 +150,12 @@ LSP 宣告 `capabilities.experimental.veroscriptModuleEnvironment`，帶編譯/�
 
 須將 `FDebugLoadOptions::VmBackendFactory`／`VmBackendPath` 傳遞至載入流程。`FDapLaunchArgs` 與 stdio／TCP 選項承接宿主提供的選擇；DAP 要求本身不能傳遞原生工廠。工廠與路徑互斥。偵錯透過 VM 執行，`backend` 欄位不會載入 VM。提交執行後選擇凍結，並須與保留的網域相容。編譯擴充可在 `ScriptCompileExtensions` 明確指定另一組選擇，否則繼承偵錯載入的 VM 選擇。
 
+<a id="prepared-host-protocol"></a>
+
+## 偵錯宿主預備的程式
+
+將受限端點的 `FDapStdioRunOptions::Host.Mode` 設為 `PreparedLaunch` 或 `PreparedProgramAttach`。在選項及執行域 `Info()` 內固定 `ownerId` 與 `programId`，拒絕用戶端覆寫原始碼、路徑或執行設定。將宿主提供的 `EDapEventKind::Coroutine` 轉送成 `veroscriptCoroutine`，維持 ID 穩定並分別處理每段執行。暫停的協程沒有 DAP 停止框架，終止事件不會解除執行域連線。
+
 <!-- docs-navigation -->
 
 ---

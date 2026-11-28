@@ -176,6 +176,30 @@ namespace
 		M = Manifest("test-package");
 		M["extensions"] = {{"com.example.test", {{"future", true}}}};
 		Expect(ValidateDistribution(M.dump(), Out, E), "optional namespaced extension data retained");
+		auto Compatible = Manifest("compatible-module");
+		const auto Target = HostTargetContext();
+		Compatible["requires"]["core"] = Target.Core;
+		Compatible["target"] = {{"os", Target.Os}, {"arch", Target.Architecture},
+		    {"environment", Target.Environment}, {"abis", {{NativeExtensionCompatibilityAbiKey,
+		        Target.Abis.at(NativeExtensionCompatibilityAbiKey)}}}};
+		Compatible["entries"]["native"] = J::array({{{"id", "compatible-module"},
+		    {"path", "native/module.bin"}, {"linkage", "dynamic"}, {"roles", J::array({"bindings"})},
+		    {"componentVersion", "0.1.1"}, {"coreBuild", std::string(64, 'a')}}});
+		Compatible["dependencies"]["native-dependency"] = {{"version", "0.1.2"}};
+		Compatible["extensions"]["veroscript.native-dependencies"]["native-dependency"] = std::string(64, 'b');
+		Expect(ValidateDistribution(Compatible.dump(), Out, E), "compatible dynamic entry has independent Core provenance");
+		auto Broken = Compatible;
+		Broken["entries"]["native"][0].erase("coreBuild");
+		Expect(!ValidateDistribution(Broken.dump(), Out, E) && E.Code == "native-abi", "compatible entry requires build provenance");
+		Broken = Compatible;
+		Broken["entries"]["native"][0]["linkage"] = "static";
+		Expect(!ValidateDistribution(Broken.dump(), Out, E) && E.Code == "native-abi", "compatible entries are dynamic only");
+		Broken = Compatible;
+		Broken["target"]["abis"]["native-extension"] = BuildNativeExtensionAbi();
+		Expect(!ValidateDistribution(Broken.dump(), Out, E) && E.Code == "native-abi", "the two native ABI modes are exclusive");
+		Broken = Compatible;
+		Broken["dependencies"].erase("native-dependency");
+		Expect(!ValidateDistribution(Broken.dump(), Out, E) && E.Code == "native-dependency", "target SHA only names direct dependencies");
 		FLimits Limits;
 		Limits.MaxJsonDepth = 2;
 		M["extensions"]["com.example.test"]["future"] = {{"nested", J::object()}};
@@ -919,6 +943,69 @@ namespace
 			return N.Name == "common-lib" && N.Version == "1.0.0";
 		}),
 		    "wildcard and transitive version interval intersect correctly: " + E.Code + " " + E.Message);
+	}
+	void RegistryDependencyDigestTests(const fs::path& Root, bool CompatibleNative)
+	{
+		const auto Area = Root / (CompatibleNative ? "native-registry" : "target-assets-registry");
+		const auto Project = Area / "project";
+		auto Transport = std::make_shared<FRegistry>();
+		auto Dependency = Manifest("native-contract");
+		Dependency["version"] = "1.0.0";
+		Transport->Add(Area / "artifacts", Dependency);
+		const auto Digest =
+		    Detail::Hash(Transport->Data.at("https://fixture.invalid/api/artifacts/native-contract-1.0.0/download"));
+		Dependency["version"] = "1.1.0";
+		Transport->Add(Area / "artifacts", Dependency);
+
+		const char* ConsumerName = CompatibleNative ? "compatible-registry-module" : "target-assets";
+		auto Consumer = Manifest(ConsumerName);
+		const auto Target = HostTargetContext();
+		Consumer["target"] = {{"os", Target.Os}, {"arch", Target.Architecture}, {"environment", Target.Environment}};
+		if (CompatibleNative)
+		{
+			Consumer["requires"]["core"] = Target.Core;
+			Consumer["target"]["abis"][NativeExtensionCompatibilityAbiKey] = Target.Abis.at(NativeExtensionCompatibilityAbiKey);
+			// This test uses the descriptor shape to exercise the resolver.
+			Consumer["entries"]["native"] = J::array({{{"id", ConsumerName},
+			    {"path", "main.vs"}, {"linkage", "dynamic"}, {"roles", J::array({"bindings"})},
+			    {"componentVersion", "0.1.1"}, {"coreBuild", Target.CoreBuild}}});
+		}
+		Consumer["dependencies"]["native-contract"] = {{"version", ">=1.0.0 <2.0.0"}};
+		Consumer["extensions"]["veroscript.native-dependencies"]["native-contract"] = Digest;
+		Transport->Add(Area / "artifacts", Consumer);
+		auto Requirements = Detail::NewProject("native-registry");
+		Requirements["packageManager"]["registries"]["official"] = {{"id", "test.source"},
+		    {"api", "https://fixture.invalid/api"}};
+		Write(Project / "veroscript-project.json", Requirements.dump());
+		FRequest Request;
+		Request.Environment.Root = NativePathText(Project);
+		Request.Environment.CacheDirectory = NativePathText(Area / "cache");
+		Request.Options.Transport = Transport;
+		Request.Arguments = {ConsumerName};
+		FPackageManager Manager;
+		FResult Result;
+		FDiagnostic Error;
+		const bool Installed = Manager.Execute(Request, Result, Error);
+		Expect(Installed && Result.Environment,
+		    "install package with target archive pin from registry: " + Error.Code + " " + Error.Message);
+		if (!Installed || !Result.Environment) return;
+		const auto& Packages = Result.Environment->GetPackages();
+		const auto Selected = std::find_if(Packages.begin(), Packages.end(), [](const auto& P)
+		{
+			return P.Name == "native-contract";
+		});
+		Expect(Selected != Packages.end() && Selected->Version == "1.0.0" && Selected->Sha256 == Digest,
+		    "archive-specific digest constrains the registry version selected within its range");
+		Expect(std::none_of(Transport->Calls.begin(), Transport->Calls.end(), [](const auto& Call)
+		{
+			return Call.find("/artifacts/native-contract-1.1.0/download") != std::string::npos;
+		}), "read the parent archive pin before downloading an incompatible dependency candidate");
+		Request.Arguments.clear();
+		Request.Options.Locked = true;
+		Request.Options.Offline = true;
+		const auto Calls = Transport->Calls.size();
+		const bool Reused = Manager.Execute(Request, Result, Error);
+		Expect(Reused && Transport->Calls.size() == Calls, "registry package with target pins reuses its exact offline lock");
 	}
 	void MirrorTrustTests(const fs::path& Root)
 	{
@@ -5177,6 +5264,8 @@ int main(int Argc, char** Argv)
 		ExplicitRootSourceTests(Root);
 		std::cerr << "SUITE: RemoteTests\n";
 		RemoteTests(Root);
+		RegistryDependencyDigestTests(Root, true);
+		RegistryDependencyDigestTests(Root, false);
 		RequirementsTests(Root);
 		RequirementsUrlTests(Root);
 		MirrorTrustTests(Root);

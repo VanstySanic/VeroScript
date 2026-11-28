@@ -298,6 +298,21 @@ namespace VeroScript::AsmJit
 
 		void RecordJitNativeTypedLoopExecution();
 
+		bool IsSiteTraceEnabled() const noexcept { return ExecutionStatus.bTraceSites; }
+
+		std::uint32_t ExchangeNativeCallSite(const std::uint32_t Site) noexcept
+		{
+			const auto Previous = NativeCallSite;
+			NativeCallSite = Site;
+			return Previous;
+		}
+
+		void RecordSite(const std::size_t Offset, const EJitSiteKind Kind,
+		    const EJitSiteOutcome Outcome, const EJitSiteGuard Guard) noexcept
+		{
+			Services.RecordSite(PendingJitFunctionIndex, Offset, Kind, Outcome, Guard);
+		}
+
 		void RecordJitArrayFastPathSet(const std::size_t Count = 1);
 
 		void RecordJitArrayFastPathPush(const std::size_t Count = 1);
@@ -814,7 +829,8 @@ namespace VeroScript::AsmJit
 		FJitLocalStorageView DirectLocals;
 		FValue CallResult = std::int32_t{0};
 		bool bHasCallResult = false;
-		std::size_t ActiveInstructionOffset = 0;
+		// Zero means no helper call site. Otherwise this is the bytecode offset plus one.
+		std::uint32_t NativeCallSite = 0;
 		const FValue* PendingJitArguments = nullptr;
 		std::uint8_t PendingJitArgumentCount = 0;
 		FObjectHandle PendingJitThis;
@@ -852,6 +868,31 @@ namespace VeroScript::AsmJit
 		std::size_t PendingJitScalarNativeGuardCount = 0;
 		EJitScalarAbi PendingJitScalarAbi = EJitScalarAbi::None;
 		EJitScalarValueKind PendingJitScalarReturnKind = EJitScalarValueKind::None;
+	};
+
+	class FNativeCallSiteScope
+	{
+	public:
+		FNativeCallSiteScope(FExecutionContext& InVm, const std::uint32_t EncodedSite) noexcept
+		{
+			if (EncodedSite != 0 && InVm.IsSiteTraceEnabled())
+			{
+				Vm = &InVm;
+				PreviousSite = Vm->ExchangeNativeCallSite(EncodedSite);
+			}
+		}
+
+		~FNativeCallSiteScope()
+		{
+			if (Vm)
+			{
+				Vm->ExchangeNativeCallSite(PreviousSite);
+			}
+		}
+
+	private:
+		FExecutionContext* Vm = nullptr;
+		std::uint32_t PreviousSite = 0;
 	};
 }
 

@@ -46,6 +46,8 @@ After replacing Runtime binaries, run **VeroScript: Restart Language Server**. *
 
 **Debug File** launches the native VM debugger. **Attach to Host** connects to a compatible TCP DAP host and loads a new script session. **Attach to Domain** connects to a host-prepared live domain that explicitly advertises this capability. The host owns its VM, execution and cancellation; domain attachment does not take over an arbitrary process or running JIT VM.
 
+Use the **Launch Prepared Program** or **Attach to Prepared Program** template in `launch.json` for a compatible host that has already prepared a program. Fill in the endpoint's `host` and `port` and copy its `ownerId` and `programId` exactly. Launch starts the prepared entry. Attach connects the debugger to the selected program. The host supplies the entry, arguments and execution settings. These configurations work without a local Runtime or entry file, and disconnect leaves the program under host control.
+
 Host APIs need a compatible host and matching binding catalogs. Metadata enables editing hints; it does not register executable host callbacks in the local Runtime.
 
 ## GUI companion

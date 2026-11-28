@@ -159,6 +159,12 @@ DAP 提供线程 1，其他线程的请求会失败。`stackTrace` 遵守 `start
 
 生成方法补全提供 `FCompletionItem::bOverrideMember`、`bImplementsInterfaceMember`、`Documentation`、`InsertText`、`bInsertTextSnippet`。纯接口实现与继承 override 分开分类，包括带默认体的虚方法；说明使用当前区域，同名重载分组。LSP 使用显式文本编辑，不支持 snippet 的客户端收到普通方法文本。
 
+<a id="prepared-host-protocol"></a>
+
+## 调试宿主预备的程序
+
+将受限端点的 `FDapStdioRunOptions::Host.Mode` 设为 `PreparedLaunch` 或 `PreparedProgramAttach`。在选项和运行域 `Info()` 中固定 `ownerId`、`programId`，拒绝客户端覆盖源码、路径或执行配置。宿主提供的 `EDapEventKind::Coroutine` 转发为 `veroscriptCoroutine`，保持 ID 稳定并分别处理每段执行。挂起的协程没有 DAP 停止帧，终止事件不会解除运行域连接。
+
 <!-- docs-navigation -->
 
 ---

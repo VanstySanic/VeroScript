@@ -9,6 +9,8 @@
 #include "VeroScriptGuiContext.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptProgramPreparation.h"
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -36,11 +38,14 @@ namespace
 			std::cerr << Text << '\n';
 		}
 	};
-	struct FBackend final : IBackendContext
+	struct FBackend final : IBackendContext, IFrameActivity
 	{
 		FCapabilities GetCapabilities() const noexcept override
 		{
-			return {true};
+			FCapabilities Capabilities;
+			Capabilities.bLayout = true;
+			Capabilities.bTextEditing = true;
+			return Capabilities;
 		}
 		bool Synchronize(const FViewport&, const std::vector<FBackendNode>& Value, std::string&) override
 		{
@@ -64,8 +69,291 @@ namespace
 		{
 			return true;
 		}
+		bool FocusTextControl(std::uint64_t Id, const FTextInputServices&, std::string&) override
+		{
+			FocusedEditor = Id;
+			return true;
+		}
+		bool EditText(std::uint64_t, const Platform::FEvent&, FTextEditResult& Result, std::string&) override
+		{
+			Result = {};
+			return true;
+		}
+		bool HasPendingFrameWork() const noexcept override
+		{
+			return FocusedEditor != 0;
+		}
 		std::vector<FBackendNode> Nodes;
+		std::uint64_t FocusedEditor = 0;
 	};
+
+	void CheckImportPolicy()
+	{
+		const auto Directory = std::filesystem::absolute("__gui_import_policy__");
+		const auto Label = PathUtil::ToUtf8(Directory / "main.vs");
+		FEngineConfig Framework;
+		std::string Error;
+		Require(ConfigureGuiScriptEngine(Framework, Error) && !Framework.ImplicitImportPaths.empty(), Error);
+		const auto Library = Framework.ImplicitImportPaths.back();
+		std::string FrameworkImport(Library);
+		std::replace(FrameworkImport.begin(), FrameworkImport.end(), '\\', '/');
+		const std::string SimpleContents = "<Stack><Text id=\"message\" text=\"Literal\"/></Stack>";
+		FCompileOptions Options;
+		VeroScript::Test::Configure(Options);
+		Options.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+		Options.SourceOverlays = {
+		    {PathUtil::ToUtf8(Directory / "simple.vswml"), SimpleContents},
+		    {PathUtil::ToUtf8(Directory / "advanced.vswml"), "<Stack><ComboBox /></Stack>"},
+		    {PathUtil::ToUtf8(Directory / "expression.vswml"), "<Stack bind:gap=\"{2.0}\"/>"},
+		    {PathUtil::ToUtf8(Directory / "explicit.vswml"), "<Stack><import src=\"" + FrameworkImport + "\"/></Stack>"}};
+		const auto Compile = [&](const char* Name, const char* Source, EGuiScriptImportPolicy Policy)
+		{
+			FGuiCompilationConfiguration Profile;
+			Profile.ImportPolicy = Policy;
+			const auto Begin = std::chrono::steady_clock::now();
+			auto Compiled = CompileGuiSource(Source, Label, Options, Profile);
+			const auto Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Begin).count();
+			std::cout << Name << ',' << Compiled.bSuccess << ',' << Compiled.LoadedModulePaths.size() << ',' << Ms << '\n';
+			return Compiled;
+		};
+		const auto Includes = [](const FCompileResult& Compiled, std::string_view Name)
+		{
+			return std::any_of(Compiled.LoadedModulePaths.begin(), Compiled.LoadedModulePaths.end(),
+			    [Name](const auto& Path)
+			{
+				return PathUtil::ToUtf8(PathUtil::FromUtf8(Path).filename()) == Name;
+			});
+		};
+		const auto Full = Compile("simple-full", "import \"simple.vswml\";void main(){}", EGuiScriptImportPolicy::Full);
+		const auto Basic = Compile("simple-basic", "import \"simple.vswml\";void main(){}", EGuiScriptImportPolicy::BasicForSimplePages);
+		Require(Full.bSuccess && Includes(Full, "framework.vs") && Includes(Full, "Collections.vs"),
+		    "default GUI framework changed: " + Full.Error.Message);
+		Require(Basic.bSuccess && Includes(Basic, "Runtime.vs") && Includes(Basic, "Controls.vs") &&
+		        !Includes(Basic, "Collections.vs") && !Includes(Basic, "framework.vs") &&
+		        Basic.LoadedModulePaths.size() < Full.LoadedModulePaths.size(),
+		    "simple page failed to select the reduced dependency graph: " + Basic.Error.Message);
+		const auto None = Compile("simple-none", "import \"simple.vswml\";void main(){}", EGuiScriptImportPolicy::None);
+		Require(!None.bSuccess && !None.Error.Message.empty() && !Includes(None, "framework.vs"),
+		    "None supplied undeclared GUI types or omitted the normal diagnostic");
+		for (const auto* Page : {"advanced", "expression"})
+		{
+			const auto Source = std::string("import \"") + Page + ".vswml\";void main(){}";
+			const auto Fallback = Compile(Page, Source.c_str(), EGuiScriptImportPolicy::BasicForSimplePages);
+			Require(Fallback.bSuccess && Includes(Fallback, "framework.vs") && Includes(Fallback, "Collections.vs"),
+			    "complex page failed to select the full framework: " + Fallback.Error.Message);
+		}
+		const auto Explicit = Compile("explicit-none", "import \"explicit.vswml\";void main(){}", EGuiScriptImportPolicy::None);
+		Require(Explicit.bSuccess && Includes(Explicit, "framework.vs"),
+		    "None removed the explicit markup import: " + Explicit.Error.Message);
+		const auto PlainNone = Compile("plain-none", "void main(){}", EGuiScriptImportPolicy::None);
+		const auto PlainBasic = Compile("plain-basic", "void main(){}", EGuiScriptImportPolicy::BasicForSimplePages);
+		Require(PlainNone.bSuccess && PlainBasic.bSuccess && PlainNone.LoadedModulePaths == PlainBasic.LoadedModulePaths &&
+		        PlainNone.PreparedProgram && PlainBasic.PreparedProgram &&
+		        PlainNone.PreparedProgram->GetFingerprint() != PlainBasic.PreparedProgram->GetFingerprint(),
+		    "identical dependency graphs shared cache identity across policies");
+	}
+
+	void CheckImportPolicyRuntime()
+	{
+		const auto Directory = std::filesystem::absolute("__gui_import_policy__");
+		const auto Label = PathUtil::ToUtf8(Directory / "main.vs");
+		std::string Error;
+		FHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetHotReloadEnabled(true);
+		FEngineConfig Config;
+		VeroScript::Test::Configure(Config);
+		Config.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+		Config.SourceOverlays.push_back({PathUtil::ToUtf8(Directory / "simple.vswml"),
+		    "<Stack><Text id=\"message\" text=\"Literal\"/></Stack>"});
+		FGuiCompilationConfiguration Profile;
+		Profile.ImportPolicy = EGuiScriptImportPolicy::BasicForSimplePages;
+		std::shared_ptr<FContext> Context;
+		FScriptServices Services;
+		Services.CreateContext = [&](const auto&, const auto& Viewport, auto& Failure)
+		{
+			Context = FContext::Create(std::make_unique<FBackend>(), Viewport, Failure);
+			return Context && Context->SetIdleFrameReuseEnabled(true, Failure) ? Context : nullptr;
+		};
+		Services.IsCurrentProgram = [&](const auto& Owner, std::uint64_t Generation)
+		{
+			const auto Current = Session.GetDebugProgram();
+			return Current.Generation == Generation && Current.Owner.lock() == Owner.lock();
+		};
+		Require(RegisterScriptBindings(Session.GetBindingRegistry(), std::move(Services), Error) &&
+		        ConfigureGuiScriptEngine(Config, Profile, Error), Error);
+		Session.ApplyConfig(Config);
+		const auto Loaded = Session.LoadSource(R"vs(
+import "simple.vswml";
+VS::Gui::Context gui = nullptr;
+void main()
+{
+    gui = VS::Gui::Context("test", 100, 100);
+    gui.SetRoot(gui.LoadWidget("simple.vswml"));
+    gui.Update(0);
+    assert(gui.GetRoot().GetChild(0).GetText() == "Literal", "generated page lost its literal");
+}
+void step(double time) { gui.Update(time); }
+void clear() { gui.SetRoot(nullptr); }
+)vs", Label);
+		Require(Loaded.bSuccess, Loaded.Error.Message);
+		const auto Ran = Session.CallFunction("main", {});
+		Require(Ran.bSuccess && Context && Context->GetRoot(), Ran.Error.Message);
+		const auto Stepped = Session.CallFunction("step", {1.0});
+		Require(Stepped.bSuccess && !Context->NeedsFrame(), "scriptless page did not settle: " + Stepped.Error.Message);
+		const auto Page = std::weak_ptr<FWidget>(Context->GetRoot());
+		const auto Cleared = Session.CallFunction("clear", {});
+		Require(Cleared.bSuccess && Page.expired() && Context->NeedsUpdate() && Context->Close(Error),
+		    "page removal retained its mounted root or failed to wake: " + Cleared.Error.Message + Error);
+	}
+	void CheckIdleController()
+	{
+		const auto Directory = std::filesystem::absolute("__gui_idle_controller__");
+		const auto Label = PathUtil::ToUtf8(Directory / "main.vs");
+		std::string Error;
+		FHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetHotReloadEnabled(true);
+		FEngineConfig Config;
+		VeroScript::Test::Configure(Config);
+		Config.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+		Config.SourceOverlays = {
+		    {PathUtil::ToUtf8(Directory / "page.vswml"),
+		        "<Stack><script src='logic.vs' type='Logic'/>"
+		        "<Button id='button' on:clicked='{ context.Press(); }'/><TextBox id='editor'/></Stack>"},
+		    {PathUtil::ToUtf8(Directory / "logic.vs"), R"vs(
+export int Presses = 0;
+export class Logic {
+public:
+	@GuiMethod void Press() { Presses++; }
+};
+)vs"}};
+		std::shared_ptr<FContext> Context;
+		bool bCurrentProgramAvailable = true;
+		FScriptServices Services;
+		Services.CreateContext = [&](const auto&, const auto& Viewport, auto& Failure)
+		{
+			Context = FContext::Create(std::make_unique<FBackend>(), Viewport, Failure);
+			return Context && Context->SetIdleFrameReuseEnabled(true, Failure) ? Context : nullptr;
+		};
+		Services.IsCurrentProgram = [&](const auto& Owner, const auto Generation)
+		{
+			const auto Current = Session.GetDebugProgram();
+			return bCurrentProgramAvailable && Current.Generation == Generation && Current.Owner.lock() == Owner.lock();
+		};
+		Services.Invoke = [&](std::string_view Name, const auto& Arguments, auto& Value, auto& Failure)
+		{
+			const auto Called = Session.CallFunction(Name, Arguments, &Value);
+			Failure = Called.Error.Message;
+			return Called.bSuccess;
+		};
+		FGuiCompilationConfiguration Profile;
+		Profile.ImportPolicy = EGuiScriptImportPolicy::BasicForSimplePages;
+		Require(RegisterScriptBindings(Session.GetBindingRegistry(), std::move(Services), Error) &&
+		        ConfigureGuiScriptEngine(Config, Profile, Error), Error);
+		Session.ApplyConfig(Config);
+		const auto Loaded = Session.LoadSource(R"vs(
+import "page.vswml";
+import "logic.vs";
+VS::Gui::Context gui = nullptr;
+void main() {
+	gui = VS::Gui::Context("idle", 100, 100);
+	gui.SetRoot(gui.LoadWidget("page.vswml"));
+	gui.Update(0);
+}
+void step(double time) { gui.Update(time); }
+int count() { return Presses; }
+)vs", Label);
+		Require(Loaded.bSuccess, Loaded.Error.Message);
+		const auto Ran = Session.CallFunction("main");
+		Require(Ran.bSuccess && Context && Context->GetRoot(), Ran.Error.Message);
+		const auto Root = Context->GetRoot();
+		const auto Button = Root->GetChild(0, Error);
+		const auto Editor = Root->GetChild(1, Error);
+		const auto Update = [&](double Time)
+		{
+			const auto Stepped = Session.CallFunction("step", {Time});
+			Require(Stepped.bSuccess, Stepped.Error.Message);
+		};
+		const auto Count = [&]()
+		{
+			FValue Value;
+			Require(Session.CallFunction("count", {}, &Value).bSuccess, "event controller count unavailable");
+			return std::get<std::int32_t>(Value);
+		};
+		Require(Button && Editor, Error);
+		Update(1);
+		bCurrentProgramAvailable = false;
+		Require(!Context->NeedsFrame(), "event-only page polls outside the script program");
+		bCurrentProgramAvailable = true;
+		const bool bActivated = Button->Activate(Error);
+		Require(bActivated && Count() == 1, "retained controller did not receive the event: " + Error);
+		Platform::FEvent Pointer;
+		Pointer.Type = Platform::EEventType::PointerMove;
+		Pointer.WindowId = 1;
+		Pointer.X = Pointer.Y = 20.0;
+		bool Handled = false;
+		const bool bMoved = Context->ProcessEvent(Pointer, Handled, Error);
+		Require(bMoved, "pointer input failed: " + Error);
+		Require(Context->NeedsUpdate(), "input did not wake the event-only page");
+		Update(2);
+		Require(Context->SetFocus(Editor, Error) && Context->NeedsUpdate(), "input focus did not wake the page: " + Error);
+		Update(3);
+		Require(Context->NeedsFrame(), "caret activity did not keep the focused editor awake");
+		Require(Context->SetFocus({}, Error) && Context->NeedsUpdate(), "clearing focus did not wake the page: " + Error);
+		Update(4);
+		Require(!Context->NeedsFrame(), "event-only page did not settle after losing focus");
+		Require(Context->SetViewport({160, 100, 1}, Error) && Context->NeedsUpdate(), "viewport did not wake the page: " + Error);
+		Update(5);
+		FAnimationOptions Animation;
+		Animation.Duration = 0.2;
+		Require(Button->Animate(EProperty::Opacity, 0.5, Animation, Error) && Context->NeedsFrame(),
+		    "animation did not wake the event-only page: " + Error);
+		Update(5.25);
+		bCurrentProgramAvailable = false;
+		Require(!Button->Activate(Error), "actual event execution accepted an unavailable program generation");
+		bCurrentProgramAvailable = true;
+		Require(Count() == 1 && Context->Close(Error), Error);
+	}
+
+	void CheckNativeMarkupImportPolicy()
+	{
+		FMarkupDiagnostic Diagnostic;
+		const auto Program = FMarkupProgram::Compile(
+		    {"native-import-policy.vswml",
+		        "<Widget><script>public: double GapValue = 7.0;</script>"
+		        "<Widget id='bound' bind:gap='{ GapValue }'/></Widget>"},
+		    {}, Diagnostic);
+		Require(Program != nullptr, Diagnostic.Format());
+
+		std::string Error;
+		FEngineConfig Framework;
+		Require(ConfigureGuiScriptEngine(Framework, Error) && !Framework.ImplicitImportPaths.empty(), Error);
+		for (const auto Policy : {EGuiScriptImportPolicy::BasicForSimplePages, EGuiScriptImportPolicy::None})
+		{
+			FMarkupScriptOptions Options;
+			VeroScript::Test::Configure(Options.Engine);
+			Options.Engine.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+			Options.Compilation.ImportPolicy = Policy;
+			if (Policy == EGuiScriptImportPolicy::None)
+			{
+				// Caller-provided imports remain enabled with None.
+				Options.Engine.ImplicitImportPaths = Framework.ImplicitImportPaths;
+				Require(ConfigureGuiScriptEngine(Options.Engine, Options.Compilation, Error), Error);
+			}
+			auto Root = Program->Create(MakeMarkupScriptFactory(std::move(Options)), Diagnostic);
+			Require(Root != nullptr, Diagnostic.Format());
+			const auto Bound = FMarkupProgram::Find(Root, "bound");
+			auto Context = FContext::Create(std::make_unique<FBackend>(), {100, 100, 1}, Error);
+			FPropertyValue Value;
+			Require(Bound && Context && Context->SetRoot(Root, Error) && Context->Update(0, Error) &&
+			        Bound->Get(EProperty::Gap, Value, Error) && std::get_if<double>(&Value) &&
+			        std::get<double>(Value) == 7.0 && Context->Close(Error),
+			    "native markup did not evaluate the binding with the selected import policy: " + Error);
+		}
+	}
 } // namespace
 
 int main(int Argc, char** Argv)
@@ -73,13 +361,34 @@ int main(int Argc, char** Argv)
 	try
 	{
 		const std::string Scenario = Argc > 1 ? Argv[1] : "All";
-		Require(Argc <= 2 && (Scenario == "All" || Scenario == "Runtime" || Scenario == "ScriptDiagnostics" || Scenario == "ExpressionDiagnostics" || Scenario == "Artifact"),
+		Require(Argc <= 2 && (Scenario == "All" || Scenario == "Runtime" || Scenario == "ScriptDiagnostics" || Scenario == "ExpressionDiagnostics" || Scenario == "Artifact" || Scenario == "ImportPolicy" ||
+		    Scenario == "ImportPolicyRuntime" || Scenario == "IdleController" || Scenario == "NativeImportPolicy"),
 		    "unknown GUI generation scenario: " + Scenario);
 		const auto Selected = [&](const char* Name)
 		{
 			return Scenario == "All" || Scenario == Name;
 		};
 		std::cout << "GUI generation scenario: " << Scenario << std::endl;
+		if (Selected("ImportPolicy"))
+		{
+			CheckImportPolicy();
+			if (Scenario == "ImportPolicy") return 0;
+		}
+		if (Selected("ImportPolicyRuntime"))
+		{
+			CheckImportPolicyRuntime();
+			if (Scenario == "ImportPolicyRuntime") return 0;
+		}
+		if (Selected("IdleController"))
+		{
+			CheckIdleController();
+			if (Scenario == "IdleController") return 0;
+		}
+		if (Selected("NativeImportPolicy"))
+		{
+			CheckNativeMarkupImportPolicy();
+			if (Scenario == "NativeImportPolicy") return 0;
+		}
 		FHost Host;
 		VeroScriptSession Session(Host);
 		VeroScript::Test::Configure(Session);

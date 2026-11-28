@@ -120,9 +120,13 @@ prévisualisation est explicite, sans concepteur intégré ni rechargement autom
   Nom et tableau de ressources, par exemple `["assets/logo.png"]`, sont
   facultatifs. La sortie ne peut écraser l’entrée ni une ressource déclarée.
   La destination initiale est `.tmp/gui/` ; changez-la pour conserver l’artefact.
+  Le nom de paquet, s’il est renseigné, commence par une lettre ASCII et comporte au plus
+  255 caractères parmi les lettres et chiffres ASCII, `.`, `_` et `-`.
 - L’environnement est un objet JSON à valeurs textuelles, avec héritage parent
   configurable. Les diagnostics locaux proposent des liens de ligne. Les
   commandes absentes du Runtime et les erreurs de fournisseur restent visibles.
+
+Sur Linux ou macOS, si l’héritage de l’environnement parent est désactivé et que le Runtime exige un cache de paquets, définissez un chemin absolu dans `XDG_CACHE_HOME` ou `HOME` dans la configuration.
 
 <!-- docs-navigation -->
 

@@ -195,13 +195,14 @@ try
 	$SdkManifest = [ordered]@{ schemaVersion = 1; product = 'VeroScript Core SDK'; version = $Version; buildId = $CoreBuildId; platform = 'windows'; architecture = $Architecture; jit = $JitIdentity }
 	$SdkManifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Stage 'sdk-manifest.json') -Encoding UTF8
 	$ConfigText = Get-Content -LiteralPath (Join-Path $ModuleRoot 'VeroScript/Resources/Tools/CMake/VeroScriptConfig.cmake.in') -Raw
-	$Values = @{ VERSION = $Version; BUILD_ID = $CoreBuildId; STATIC_PREFIX = ''; STATIC_SUFFIX = '.lib' }
+	$Values = @{ VERSION = $Version; NATIVE_VERSION = $ReleaseConfiguration.nativeVersion; BUILD_ID = $CoreBuildId; STATIC_PREFIX = ''; STATIC_SUFFIX = '.lib' }
 	foreach ($Key in $Values.Keys) { $ConfigText = $ConfigText.Replace(('@' + $Key + '@'), [string]$Values[$Key]) }
 	if ($ConfigText -match '@[A-Z_]+@') { throw 'Unexpanded SDK configuration token' }
 	$ConfigText | Set-Content -LiteralPath (Join-Path $Stage "lib\cmake\VeroScript\VeroScriptConfig.cmake") -Encoding UTF8
 	$VersionFile = Join-Path $Stage "lib\cmake\VeroScript\VeroScriptConfigVersion.cmake"
 	& cmake "-DOUTPUT_FILE:FILEPATH=$($VersionFile.Replace('\', '/'))" `
 		"-DPACKAGE_SEMANTIC_VERSION:STRING=$Version" `
+		"-DPACKAGE_NATIVE_VERSION:STRING=$($ReleaseConfiguration.nativeVersion)" `
 		"-DPACKAGE_POINTER_SIZE:STRING=$PackagePointerSize" -P $VersionWriter
 	if ($LASTEXITCODE -ne 0) { throw "Core SDK CMake version generation failed ($LASTEXITCODE)." }
 	Get-ChildItem -LiteralPath $Stage -Directory -Recurse -Force -ErrorAction SilentlyContinue |
@@ -210,11 +211,13 @@ try
 	$Generator = (Get-Content -LiteralPath (Join-Path $BuildRoot 'CMakeCache.txt') |
 		Where-Object { $_ -match '^CMAKE_GENERATOR:INTERNAL=' }) -replace '^CMAKE_GENERATOR:INTERNAL=', ''
 	if (-not $Generator) { throw 'Native CMake generator not found for SDK verification.' }
+	$ConsumerGeneratorArguments = @('-G', $Generator)
+	if ($Generator -like 'Visual Studio *') { $ConsumerGeneratorArguments += @('-A', $CmakeArchitecture) }
 	& cmake -S (Join-Path $RepoRoot "$ModuleRelative/VeroScript/Resources/Examples/EmbedMinimal") -B $ConsumerBuild `
 		"-DCMAKE_PREFIX_PATH=$Stage" "-DVEROSCRIPT_SDK_PACKAGE_VERSION:STRING=$Version" `
-		-G $Generator -A $CmakeArchitecture
+		@ConsumerGeneratorArguments
 	if ($LASTEXITCODE -ne 0) { throw "Core SDK external-consumer configure failed ($LASTEXITCODE)." }
-	& cmake --build $ConsumerBuild --config $Config -- /m:2
+	& cmake --build $ConsumerBuild --config $Config --parallel 2
 	if ($LASTEXITCODE -ne 0) { throw "Core SDK external-consumer build failed ($LASTEXITCODE)." }
 	& ctest --test-dir $ConsumerBuild -C $Config --output-on-failure --no-tests=error
 	if ($LASTEXITCODE -ne 0) { throw "Core SDK external-consumer test failed ($LASTEXITCODE)." }

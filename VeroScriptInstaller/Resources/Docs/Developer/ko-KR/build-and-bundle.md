@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.1.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -77,7 +77,7 @@ finally
 
 내장·외부 번들에 동일한 매니페스트, 경로, 해시, 구성 요소 및 플랫폼 검증을 적용합니다. 아카이브 구조, 지문 또는 설치 레코드 스키마를 바꾸면 복구, 이전, 제거 및 패키지 테스트를 함께 갱신하세요. 구성 요소에는 현재 API와 바이너리가 있어야 합니다. Core 헤더, C++ 세션과 CMake 패키지, Python 확장, 타입 정보 및 일치하는 Interop DLL이 대상입니다. 최종 검증은 세션 캐시 API, 개별·NuGet C# 어셈블리, 심볼 패키지, 두 WebAssembly SDK 및 선언도 확인합니다.
 
-파이프라인은 생성된 설치 관리자에서 `--verify-localization`과 `--verify-embedded-bundle`을 실행하며 서명 후에도 확인합니다. 종료 코드를 확인하세요. GUI 수용 테스트를 대신하지 않습니다. 언어 검증은 여섯 카탈로그, 여덟 프로필, 구성 요소 키, 비어 있지 않은 값, 형식 인수, 부분 외부 오버레이, 중국어 문자 체계 및 언어 전환을 확인합니다. 내장 번역 누락을 영어 대체로 숨기면 안 됩니다.
+파이프라인은 생성된 설치 관리자에서 `--verify-localization`과 `--verify-embedded-bundle`을 실행하며 서명 후에도 확인합니다. 종료 코드를 확인하세요. GUI 수용 테스트를 대신하지 않습니다. 언어 검증은 등록된 모든 내장 카탈로그, 각 제품 프로필과 해당 구성 요소 키, 비어 있지 않은 값, 형식 인수를 확인합니다. 외부 언어 팩의 부분 덮어쓰기와 메시지 언어 전환을 확인하고, 고정된 카탈로그 목록으로 중국어 문자 체계에 따른 대체 동작을 검증합니다. 내장 번역 누락을 영어 대체로 숨기면 안 됩니다.
 
 지역화 키는 매니페스트 지문의 일부입니다. 번들과 앱을 함께 재빌드하고 복구용 원래 설치 관리자를 보관하세요. 버전이 같아도 지문이 다른 재빌드는 복구에서 거부되고 일반 업데이트에서만 사용할 수 있습니다.
 

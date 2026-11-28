@@ -10,5 +10,5 @@ namespace VeroScript::ValueGraphInternal
 {
 	// Share traversal state only across roots of the same immutable cleanup snapshot.
 	bool Visit(const FValue& Root, const std::function<bool(const FValue&, const void*)>& Visitor,
-			   std::unordered_set<const void*>& Seen);
+			   std::unordered_set<const void*>& Seen, bool bContinuePastDepthLimit = false);
 }

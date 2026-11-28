@@ -696,6 +696,7 @@ namespace VeroScript::AsmJit::JitLinear
 		bool bMutatesDirectScalarFields = false;
 		bool bOwnsStringTemporaries = false;
 		bool bUsesTextOperations = false;
+		bool bLocalScalarRegion = false;
 		std::uint16_t TextTemporaryCount = 0;
 		std::vector<FTypedLoopNativeStringView> TextConstants;
 		std::shared_ptr<FTypedLoopTextBufferPool> TextBuffers;
@@ -815,6 +816,8 @@ namespace VeroScript::AsmJit::JitLinear
 		ETypedLoopExecution Status = ETypedLoopExecution::NotHandled;
 		std::size_t NextBytecodeOffset = 0;
 		std::size_t ErrorBytecodeOffset = 0;
+		EJitSiteGuard Guard = EJitSiteGuard::None;
+		bool bNativeExecuted = false;
 	};
 
 	struct FAffineSetResult
@@ -857,6 +860,7 @@ namespace VeroScript::AsmJit::JitLinear
 		bool bAllowScalarArrayStorage,
 		bool bAllowScalarMapStorage,
 		bool bAllowScalarSetStorage,
+		bool bAllowLocalScalarRegion,
 		const std::vector<std::size_t>* TextAddOffsets = nullptr,
 		const std::vector<std::size_t>* UnsupportedTextFormatOffsets = nullptr);
 	bool HasDirectI32FieldSummary(const FBytecodeModule& Module,

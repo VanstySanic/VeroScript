@@ -25,7 +25,7 @@ Use the actual AAR output name if Gradle chooses a different filename. Android r
 
 ## Integration contracts
 
-Preparation verifies the original headers, standard library, six-language catalogs, redistribution notices and SHA-256 inventory. It checks Android identity/API and 16 KB ELF LOAD alignment, retaining `libVeroScriptInterop.so` and matching `libc++_shared.so` for both ABIs. It audits static iOS archive objects for device/simulator architecture and minimum OS. The iOS SDK requires Foundation/libc++. Existing output directories are rejected.
+Preparation verifies the original headers, standard library, localized catalogs, redistribution notices and SHA-256 inventory. It checks Android identity/API and 16 KB ELF LOAD alignment, retaining `libVeroScriptInterop.so` and matching `libc++_shared.so` for both ABIs. It audits static iOS archive objects for device/simulator architecture and minimum OS. The iOS SDK requires Foundation/libc++. Existing output directories are rejected.
 
 NuGet imports `buildTransitive/VeroScript.CSharp.targets` automatically. Source `ProjectReference` consumers must import that targets file and provide `VeroScriptMobileNativeRoot`. Preserve Android native libraries/assets and iOS `__Internal`, `NativeReference`, `ForceLoad` and generated `ReferenceNativeSymbol` retention. After reference resolution, verify the actual iOS binding assembly, including transitive references; reject desktop/Android binding assemblies. The standard library and catalogs are app resources; the bytecode cache uses a writable app-owned directory.
 

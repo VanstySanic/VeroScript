@@ -105,7 +105,7 @@ def stage_extension(source, destination, settings, target, scratch):
 	return destination
 
 
-def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,windows_crt=None):
+def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,windows_crt=None,*,interop_version):
 	settings=build_cache(build)
 	cmake=settings.get('CMAKE_COMMAND','cmake')
 	versions=supported_versions(repo)
@@ -125,7 +125,8 @@ def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,wi
 		directory=work/('cp'+minor.replace('.',''))
 		verify_target_python_abi(settings,value,directory,target)
 		command=[cmake,'-S',str(repo/'Extensions/Language/Python/Resources/Tools/Desktop'),'-B',str(directory),*compiler_arguments(settings,target),
-			'-DVEROSCRIPT_MODULE_ROOT='+str(repo),'-DVEROSCRIPT_INTEROP_PREFIX='+str(interop),'-DVEROSCRIPT_PYTHON_DESKTOP_SDK='+str(sdk)]
+			'-DVEROSCRIPT_MODULE_ROOT='+str(repo),'-DVEROSCRIPT_INTEROP_PREFIX='+str(interop),
+			'-DVEROSCRIPT_INTEROP_PACKAGE_VERSION:STRING='+interop_version,'-DVEROSCRIPT_PYTHON_DESKTOP_SDK='+str(sdk)]
 		subprocess.run(command,check=True)
 		subprocess.run([cmake,'--build',str(directory),'--config','Release','--parallel','2'],check=True)
 		extensions=list((directory/'extension').rglob('_veroscript'+value['extensionSuffix']))

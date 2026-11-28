@@ -22,6 +22,8 @@ Session code-reuse eligibility, governed execution, retention limits and account
 
 The `veroscript_jit_query` POD handshake verifies API, public-header fingerprint, compiler/STL, C++ mode, runtime and platform before creating a C++ factory. Preserve library lifetime through factories, workers and executable artifacts. Test Core without a backend, injected custom contracts, incompatible libraries, explicit file/directory selection, fallback without replay, resource reclamation and Session cache invalidation. Package using `package-veroscript-jit.py`; independent backend versions do not relax ABI matching. iOS device and simulator prohibit dynamic loading/native emission; statically injected portable backends require their own validation.
 
+The Android AAR's Gradle build reads `businesses.Jit` from [ReleaseVersions.json](../../../../../../../Resources/Tools/Packaging/ReleaseVersions.json). `-PveroscriptAsmJitVersion=<version>` selects an explicit AsmJit product version.
+
 [Core](../../../../../../../VeroScript/Resources/Docs/Developer/en-US/jit-and-concurrency.md)
 
 ## Retained byte quotas

@@ -29,6 +29,7 @@ namespace VeroScript::Gui
 	class FWidget : public std::enable_shared_from_this<FWidget>
 	{
 		friend class FContext;
+		friend class FSubscription;
 		friend class FMarkupProgram;
 		friend struct FMarkupRuntime;
 
@@ -111,6 +112,10 @@ namespace VeroScript::Gui
 		bool GetLayout(FLayoutBox& Value, std::string& Error) const;
 		using FLifecycleObserver = std::function<bool(EWidgetLifecycle, std::string&)>;
 		bool SetLifecycleObserver(FLifecycleObserver Observer, std::string& Error);
+		/** A supplied query must detect synchronization work without running the
+		 * observer or changing GUI state. An observer without a query always polls. */
+		using FLifecycleActivity = std::function<bool(const FWidget&)>;
+		bool SetLifecycleObserverWithActivity(FLifecycleObserver Observer, FLifecycleActivity Activity, std::string& Error);
 		bool SetPaintCallback(FPaintCallback Callback, std::string& Error);
 		bool SetControlOptions(FControlOptions Value, std::string& Error);
 		bool SetFloatingOpen(bool bOpen, std::string& Error);
@@ -189,6 +194,7 @@ namespace VeroScript::Gui
 		std::uint64_t NameScope = 0;
 		FLayoutBox Layout;
 		FLifecycleObserver LifecycleObserver;
+		FLifecycleActivity LifecycleActivity;
 		FPaintCallback PaintCallback;
 		FControlOptions Control;
 		FControlCallback ControlCallback;

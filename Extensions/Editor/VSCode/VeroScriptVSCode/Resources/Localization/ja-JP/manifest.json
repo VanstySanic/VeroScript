@@ -47,7 +47,12 @@
   "debug.attach.program": "ホスト内の新しいセッションに読み込む、保存済み .vs エントリーファイル。両側に同じ絶対パスが必要です。相対パスは所属ワークスペースまたはソースディレクトリが基準です。",
   "command.attachToDomain": "実行ドメインに接続",
   "debug.domain.label": "VeroScript: 実行ドメインに接続",
-  "debug.attachMode": "program は保存済みスクリプトをホストに読み込みます（既定）。domain はホストが準備した永続ドメインに接続します。program や実行設定の上書きは使えず、ホスト側の対応宣言が必要です。",
+  "debug.attachMode": "保存済みスクリプトには program を使用します。ownerId と programId を併用すると準備済みプログラムを選択します。実行ドメインには domain を使用します。",
   "debug.domainId": "期待するホストドメイン ID。domain モード専用。空または省略時は接続先が提供するドメインを使用します。",
-  "setting.bracesOnNewLine": "空の宣言ブロックまたは制御ブロック内で Enter を押すと、開き波括弧を独立した行に移します。エディターのインデントに従い、Runtime は不要です。"
+  "setting.bracesOnNewLine": "空の宣言ブロックまたは制御ブロック内で Enter を押すと、開き波括弧を独立した行に移します。エディターのインデントに従い、Runtime は不要です。",
+  "debug.prepared.launch": "VeroScript: 準備済みプログラムを起動",
+  "debug.prepared.attach": "VeroScript: 準備済みプログラムに接続",
+  "debug.launchMode": "TCP DAP ホストが準備したプログラムを起動します。",
+  "debug.prepared.ownerId": "準備済み DAP 接続先が指定する所有者 ID を正確に入力します。",
+  "debug.prepared.programId": "準備済み DAP 接続先が指定するプログラム ID を正確に入力します。"
 }

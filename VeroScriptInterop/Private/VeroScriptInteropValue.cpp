@@ -4,6 +4,7 @@
 #include "VeroScriptInteropInternal.h"
 #include "VeroScriptModuleMeta.h"
 #include "VeroScriptRuntime.h"
+#include "VeroScriptVmInternal.h"
 
 #include <cstring>
 #include <limits>
@@ -34,7 +35,7 @@ namespace VeroScript::Interop
 			for (auto& Value : *Arguments)
 			{
 				// A primitive ref/out parameter cannot acquire an object or container.
-				if (std::holds_alternative<FObjectHandle>(Value) || std::holds_alternative<FFunctionHandle>(Value) || std::holds_alternative<FScriptVariantHandle>(Value) || std::holds_alternative<FNativeArray>(Value) || std::holds_alternative<FDynamicArrayHandle>(Value) || std::holds_alternative<FMapHandle>(Value) || std::holds_alternative<FOrderedMapHandle>(Value) || std::holds_alternative<FQueueHandle>(Value) || std::holds_alternative<FStackHandle>(Value) || std::holds_alternative<FDequeHandle>(Value))
+				if (std::holds_alternative<FObjectHandle>(Value) || std::holds_alternative<FFunctionHandle>(Value) || std::holds_alternative<FScriptVariantHandle>(Value) || std::holds_alternative<FNativeArray>(Value) || std::holds_alternative<FDynamicArrayHandle>(Value) || std::holds_alternative<FMapHandle>(Value) || std::holds_alternative<FOrderedMapHandle>(Value) || std::holds_alternative<FSetHandle>(Value) || std::holds_alternative<FQueueHandle>(Value) || std::holds_alternative<FStackHandle>(Value) || std::holds_alternative<FDequeHandle>(Value))
 				{
 					Reserve(Value);
 				}
@@ -269,7 +270,7 @@ namespace VeroScript::Interop
 			{
 				return Runtime::IsAllowedMapOrSetKeyType(CanonicalTypeName);
 			}
-			// No session catalog is available here. Retain named enum/host types
+			// No session catalog is available here. Retain named enum and object types
 			// for semantic validation by the consuming session, but never create
 			// a builtin container/callable/reference key, including an empty one.
 			return !Runtime::IsNativeArrayTypeName(CanonicalTypeName) && !Runtime::IsDynamicArrayTypeName(CanonicalTypeName) && !Runtime::IsCommonContainerTypeName(CanonicalTypeName) && !Runtime::IsPriorityQueueTypeName(CanonicalTypeName) && !Runtime::IsChannelTypeName(CanonicalTypeName) && !Runtime::IsFunctionTypeName(CanonicalTypeName) && !Runtime::IsReferenceTypeName(CanonicalTypeName);
@@ -285,6 +286,18 @@ namespace VeroScript::Interop
 			// `nullptr` is a reference value, never a substitute for scalar or
 			// container values. Host/user object names deliberately fall through.
 			return TypeName != "variant" && TypeName != "bool" && TypeName != "char" && TypeName != "short" && TypeName != "unsigned char" && TypeName != "unsigned short" && TypeName != "int" && TypeName != "unsigned int" && TypeName != "long" && TypeName != "unsigned long" && TypeName != "int64" && TypeName != "uint64" && TypeName != "float" && TypeName != "double" && TypeName != "string" && TypeName != "wstring" && !HasGenericPrefix(TypeName, "array<") && !HasGenericPrefix(TypeName, "map<") && !HasGenericPrefix(TypeName, "multimap<") && !HasGenericPrefix(TypeName, "ordered_map<") && !HasGenericPrefix(TypeName, "ordered_multimap<") && !HasGenericPrefix(TypeName, "set<") && !HasGenericPrefix(TypeName, "multiset<") && !HasGenericPrefix(TypeName, "ordered_multiset<") && !HasGenericPrefix(TypeName, "queue<") && !HasGenericPrefix(TypeName, "priority_queue<") && !HasGenericPrefix(TypeName, "stack<") && !HasGenericPrefix(TypeName, "deque<") && !HasGenericPrefix(TypeName, "channel<");
+		}
+
+		const FBytecodeModule* ValueTypeModule(const ::vs_interop_value& Source,
+		    const std::shared_ptr<FSessionState>& Owner)
+		{
+			// A worker or an older callback generation must use its own metadata.
+			if (const auto* Invoker = Source.NativeContext ? Source.NativeContext->ScriptInvoker : nullptr)
+			{
+				return Invoker->GetActiveModule();
+			}
+			const auto* State = ValueOwnerContext(Source, Owner);
+			return State ? State->Session.GetLoadedModule() : nullptr;
 		}
 
 		bool ValueMatchesDeclaredType(
@@ -307,16 +320,8 @@ namespace VeroScript::Interop
 				}
 				if (Source)
 				{
-					// A callback may execute an older generation, or on a worker with
-					// no Session. Its invoker owns the authoritative subtype metadata.
-					const auto* Invoker = Source->NativeContext ? Source->NativeContext->ScriptInvoker : nullptr;
-					const auto* Module = Invoker ? Invoker->GetActiveModule() : nullptr;
 					const auto Owner = Source->Owner.lock();
-					const auto* State = ValueOwnerContext(*Source, Owner);
-					if (!Invoker && State)
-					{
-						Module = State->Session.GetLoadedModule();
-					}
+					const auto* Module = ValueTypeModule(*Source, Owner);
 					// RuntimeTypeModule is only an immutable cache hint; migrated
 					// objects can legitimately retain an earlier module's hint.
 					if (Module && ModuleMeta::IsObjectTypeAssignableTo(*Module, (*Object)->GetTypeName(), Expected))
@@ -436,6 +441,37 @@ namespace VeroScript::Interop
 				Actual = (*Function)->TypeName;
 			}
 			return !Actual.empty() && NativeElementTypeNamesEqual(Actual, Expected);
+		}
+
+		bool ValueMatchesDeclaredKeyType(const FValue& Value, const std::string_view ExpectedTypeName,
+		    const ::vs_interop_value* Source)
+		{
+			const auto* Object = std::get_if<FObjectHandle>(&Value);
+			if (!Object)
+			{
+				return ValueMatchesDeclaredType(Value, ExpectedTypeName, Source);
+			}
+			if (!*Object || (*Object)->Kind != EScriptObjectKind::Class || (*Object)->bDestroyed)
+			{
+				return false;
+			}
+			const auto& Actual = (*Object)->GetTypeName();
+			if (Actual == ExpectedTypeName)
+			{
+				return true;
+			}
+			if (!Source)
+			{
+				return false;
+			}
+			// Identity keys target script classes even when ordinary value slots
+			// accept an implemented interface or a native base.
+			const auto Owner = Source->Owner.lock();
+			const auto* Module = ValueTypeModule(*Source, Owner);
+			std::uint16_t Index = 0;
+			return Module && ModuleMeta::FindTypeIndex(*Module, ExpectedTypeName, Index) &&
+			    Module->Types[Index].Kind == EScriptObjectKind::Class &&
+			    ModuleMeta::IsObjectTypeAssignableTo(*Module, Actual, ExpectedTypeName);
 		}
 
 		bool ValuesEquivalentForWriteBack(
@@ -589,6 +625,13 @@ namespace VeroScript::Interop
 			}
 		}
 
+		const ::vs_interop_value* FindMapValueOwner(const ::vs_interop_value* const* Keys,
+		    const ::vs_interop_value* const* Values, const std::uint64_t Count)
+		{
+			const ::vs_interop_value* Sources[] = {FindValueOwner(Keys, Count), FindValueOwner(Values, Count)};
+			return FindValueOwner(Sources, 2);
+		}
+
 		bool InsertMapEntry(FMap& Map, const FValue& Key, const FValue& Value)
 		{
 			if (Map.KeyTypeName == "char")
@@ -631,6 +674,10 @@ namespace VeroScript::Interop
 			else if (const auto* KeyHost = std::get_if<FHostObjectHandle>(&Key); KeyHost && *KeyHost)
 			{
 				Map.HostEntries[*KeyHost] = Value;
+			}
+			else if (const auto* Object = std::get_if<FObjectHandle>(&Key))
+			{
+				Map.ObjectEntries.emplace().insert_or_assign(*Object, Value);
 			}
 			else
 			{
@@ -686,6 +733,10 @@ namespace VeroScript::Interop
 			{
 				InsertOrderedEntry(Map.HostEntries, Map.HostKeyOrder, *KeyHost, Value);
 			}
+			else if (const auto* Object = std::get_if<FObjectHandle>(&Key))
+			{
+				InsertOrderedEntry(Map.ObjectEntries.emplace(), Map.ObjectKeyOrder, *Object, Value);
+			}
 			else
 			{
 				return false;
@@ -737,6 +788,10 @@ namespace VeroScript::Interop
 			{
 				Set.HostElements.insert(*ElementHost);
 			}
+			else if (const auto* Object = std::get_if<FObjectHandle>(&Element))
+			{
+				Set.ObjectElements.emplace().insert(*Object);
+			}
 			else
 			{
 				return false;
@@ -772,6 +827,10 @@ namespace VeroScript::Interop
 			VS_FIND_MAP_VALUE(FEnumValue, EnumEntries)
 			VS_FIND_MAP_VALUE(FHostObjectHandle, HostEntries)
 			#undef VS_FIND_MAP_VALUE
+			if (const auto* Typed = std::get_if<FObjectHandle>(&Key))
+			{
+				return VmDetail::FindScriptMapValue(Map, *Typed);
+			}
 			return nullptr;
 		}
 
@@ -803,6 +862,10 @@ namespace VeroScript::Interop
 			VS_FIND_MUTABLE_MAP_VALUE(FEnumValue, EnumEntries)
 			VS_FIND_MUTABLE_MAP_VALUE(FHostObjectHandle, HostEntries)
 			#undef VS_FIND_MUTABLE_MAP_VALUE
+			if (const auto* Typed = std::get_if<FObjectHandle>(&Key))
+			{
+				return VmDetail::FindScriptMapValue(Map, *Typed);
+			}
 			return nullptr;
 		}
 
@@ -834,17 +897,17 @@ namespace VeroScript::Interop
 
 		std::size_t BoxedMapCount(const FMap& Map)
 		{
-			return Map.IntEntries.size() + Map.UIntEntries.size() + Map.Int64Entries.size() + Map.UInt64Entries.size() + Map.StrEntries.size() + Map.WStrEntries.size() + Map.EnumEntries.size() + Map.HostEntries.size();
+			return Map.IntEntries.size() + Map.UIntEntries.size() + Map.Int64Entries.size() + Map.UInt64Entries.size() + Map.StrEntries.size() + Map.WStrEntries.size() + Map.EnumEntries.size() + Map.HostEntries.size() + Map.ObjectEntries.size();
 		}
 
 		std::size_t BoxedMapCount(const FOrderedMap& Map)
 		{
-			return Map.IntEntries.size() + Map.UIntEntries.size() + Map.Int64Entries.size() + Map.UInt64Entries.size() + Map.StrEntries.size() + Map.WStrEntries.size() + Map.EnumEntries.size() + Map.HostEntries.size();
+			return Map.IntEntries.size() + Map.UIntEntries.size() + Map.Int64Entries.size() + Map.UInt64Entries.size() + Map.StrEntries.size() + Map.WStrEntries.size() + Map.EnumEntries.size() + Map.HostEntries.size() + Map.ObjectEntries.size();
 		}
 
 		std::size_t SetCount(const FSet& Set)
 		{
-			return Set.IntElements.size() + Set.UIntElements.size() + Set.Int64Elements.size() + Set.UInt64Elements.size() + Set.StrElements.size() + Set.WStrElements.size() + Set.EnumElements.size() + Set.HostElements.size();
+			return Set.IntElements.size() + Set.UIntElements.size() + Set.Int64Elements.size() + Set.UInt64Elements.size() + Set.StrElements.size() + Set.WStrElements.size() + Set.EnumElements.size() + Set.HostElements.size() + Set.ObjectElements.size();
 		}
 
 		bool SetContains(const FSet& Set, const FValue& Element, bool& bSupported)
@@ -874,6 +937,10 @@ namespace VeroScript::Interop
 			VS_SET_CONTAINS(FEnumValue, EnumElements)
 			VS_SET_CONTAINS(FHostObjectHandle, HostElements)
 			#undef VS_SET_CONTAINS
+			if (const auto* Object = std::get_if<FObjectHandle>(&Element); Object && *Object)
+			{
+				return Set.ObjectElements && Set.ObjectElements->count(*Object) != 0;
+			}
 			bSupported = false;
 			return false;
 		}
@@ -905,6 +972,10 @@ namespace VeroScript::Interop
 		template <typename TMap>
 		std::size_t MultiSetMapOccurrenceCount(const TMap& Map, bool& bValid)
 		{
+			if (Map.ObjectEntries)
+			{
+				return MultiSetEntryOccurrenceCount(*Map.ObjectEntries, bValid);
+			}
 			return MultiSetEntryOccurrenceCount(Map.IntEntries, bValid) + MultiSetEntryOccurrenceCount(Map.UIntEntries, bValid) + MultiSetEntryOccurrenceCount(Map.Int64Entries, bValid) + MultiSetEntryOccurrenceCount(Map.UInt64Entries, bValid) + MultiSetEntryOccurrenceCount(Map.StrEntries, bValid) + MultiSetEntryOccurrenceCount(Map.WStrEntries, bValid) + MultiSetEntryOccurrenceCount(Map.EnumEntries, bValid) + MultiSetEntryOccurrenceCount(Map.HostEntries, bValid);
 		}
 
@@ -1105,6 +1176,10 @@ namespace VeroScript::Interop
 			AppendMultiSetEntries(Set.WStrEntries, Out, bValid);
 			AppendMultiSetEntries(Set.EnumEntries, Out, bValid);
 			AppendMultiSetEntries(Set.HostEntries, Out, bValid);
+			if (Set.ObjectEntries)
+			{
+				AppendMultiSetEntries(*Set.ObjectEntries, Out, bValid);
+			}
 			return bValid;
 		}
 
@@ -1140,6 +1215,10 @@ namespace VeroScript::Interop
 			AppendOrderedMultiSetEntries(Set.WStrEntries, Set.WStrKeyOrder, Out, bValid);
 			AppendOrderedMultiSetEntries(Set.EnumEntries, Set.EnumKeyOrder, Out, bValid);
 			AppendOrderedMultiSetEntries(Set.HostEntries, Set.HostKeyOrder, Out, bValid);
+			if (Set.ObjectEntries)
+			{
+				AppendOrderedMultiSetEntries(*Set.ObjectEntries, Set.ObjectKeyOrder, Out, bValid);
+			}
 			return bValid;
 		}
 	}
@@ -2597,7 +2676,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]))
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]))
 					{
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
@@ -2606,7 +2685,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindValueOwner(values, entry_count));
+				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindMapValueOwner(keys, values, entry_count));
 			}
 			else
 			{
@@ -2622,7 +2701,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]))
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]))
 					{
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
@@ -2631,7 +2710,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindValueOwner(values, entry_count));
+				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindMapValueOwner(keys, values, entry_count));
 			}
 			return VS_INTEROP_STATUS_OK;
 		}
@@ -2690,7 +2769,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]) || !VeroScript::Interop::AppendMultiValue(*Map, *Key, *Mapped, ValueType, [](VeroScript::FMap& Target, const VeroScript::FValue& InKey, const VeroScript::FValue& InValue)
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]) || !VeroScript::Interop::AppendMultiValue(*Map, *Key, *Mapped, ValueType, [](VeroScript::FMap& Target, const VeroScript::FValue& InKey, const VeroScript::FValue& InValue)
 					{
 						return VeroScript::Interop::InsertMapEntry(Target, InKey, InValue);
 					}))
@@ -2698,7 +2777,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindValueOwner(values, entry_count));
+				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindMapValueOwner(keys, values, entry_count));
 			}
 			else
 			{
@@ -2714,7 +2793,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]) || !VeroScript::Interop::AppendMultiValue(*Map, *Key, *Mapped, ValueType, [](VeroScript::FOrderedMap& Target, const VeroScript::FValue& InKey, const VeroScript::FValue& InValue)
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Key, KeyType, keys[Index]) || !VeroScript::Interop::ValueMatchesDeclaredType(*Mapped, ValueType, values[Index]) || !VeroScript::Interop::AppendMultiValue(*Map, *Key, *Mapped, ValueType, [](VeroScript::FOrderedMap& Target, const VeroScript::FValue& InKey, const VeroScript::FValue& InValue)
 					{
 						return VeroScript::Interop::InsertOrderedMapEntry(Target, InKey, InValue);
 					}))
@@ -2722,7 +2801,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindValueOwner(values, entry_count));
+				VeroScript::Interop::AssignValue(*value, std::move(Map), VeroScript::Interop::FindMapValueOwner(keys, values, entry_count));
 			}
 			return VS_INTEROP_STATUS_OK;
 		}
@@ -2804,7 +2883,7 @@ extern "C"
 			if (const auto* Map = Data ? std::get_if<VeroScript::FMapHandle>(Data) : nullptr;
 			    Map && *Map)
 			{
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(*Key, (*Map)->KeyTypeName, key))
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Key, (*Map)->KeyTypeName, key))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
 				}
@@ -2850,7 +2929,7 @@ extern "C"
 			        : nullptr;
 			    OrderedMap && *OrderedMap)
 			{
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(
 				        *Key, (*OrderedMap)->KeyTypeName, key))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
@@ -2964,6 +3043,10 @@ extern "C"
 				VeroScript::Interop::AppendMapEntries((*UnorderedMap)->WStrEntries, Snapshot);
 				VeroScript::Interop::AppendMapEntries((*UnorderedMap)->EnumEntries, Snapshot);
 				VeroScript::Interop::AppendMapEntries((*UnorderedMap)->HostEntries, Snapshot);
+				if ((*UnorderedMap)->ObjectEntries)
+				{
+					VeroScript::Interop::AppendMapEntries(*(*UnorderedMap)->ObjectEntries, Snapshot);
+				}
 			}
 			else if (const auto* OrderedMap = Data
 			        ? std::get_if<VeroScript::FOrderedMapHandle>(Data)
@@ -2990,6 +3073,10 @@ extern "C"
 				    (*OrderedMap)->EnumEntries, (*OrderedMap)->EnumKeyOrder, Snapshot);
 				VeroScript::Interop::AppendOrderedMapEntries(
 				    (*OrderedMap)->HostEntries, (*OrderedMap)->HostKeyOrder, Snapshot);
+				if ((*OrderedMap)->ObjectEntries)
+				{
+					VeroScript::Interop::AppendOrderedMapEntries(*(*OrderedMap)->ObjectEntries, (*OrderedMap)->ObjectKeyOrder, Snapshot);
+				}
 			}
 			else
 			{
@@ -3062,7 +3149,7 @@ extern "C"
 				{
 					return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 				}
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(
 				        *Element, Set->ElementTypeName, elements[Index]))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
@@ -3072,7 +3159,7 @@ extern "C"
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
 				}
 			}
-			VeroScript::Interop::AssignValue(*value, std::move(Set));
+			VeroScript::Interop::AssignValue(*value, std::move(Set), VeroScript::Interop::FindValueOwner(elements, element_count));
 			return VS_INTEROP_STATUS_OK;
 		}
 		catch (const std::bad_alloc&)
@@ -3123,7 +3210,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Element, ElementType, elements[Index]) || !VeroScript::Interop::AppendMultiValue(*Set, *Element, Multiplicity, "bool", [](VeroScript::FMap& Target, const VeroScript::FValue& Key, const VeroScript::FValue& Value)
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Element, ElementType, elements[Index]) || !VeroScript::Interop::AppendMultiValue(*Set, *Element, Multiplicity, "bool", [](VeroScript::FMap& Target, const VeroScript::FValue& Key, const VeroScript::FValue& Value)
 					{
 						return VeroScript::Interop::InsertMapEntry(Target, Key, Value);
 					}))
@@ -3131,7 +3218,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Set));
+				VeroScript::Interop::AssignValue(*value, std::move(Set), VeroScript::Interop::FindValueOwner(elements, element_count));
 			}
 			else
 			{
@@ -3146,7 +3233,7 @@ extern "C"
 					{
 						return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 					}
-					if (!VeroScript::Interop::ValueMatchesDeclaredType(*Element, ElementType, elements[Index]) || !VeroScript::Interop::AppendMultiValue(*Set, *Element, Multiplicity, "bool", [](VeroScript::FOrderedMap& Target, const VeroScript::FValue& Key, const VeroScript::FValue& Value)
+					if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(*Element, ElementType, elements[Index]) || !VeroScript::Interop::AppendMultiValue(*Set, *Element, Multiplicity, "bool", [](VeroScript::FOrderedMap& Target, const VeroScript::FValue& Key, const VeroScript::FValue& Value)
 					{
 						return VeroScript::Interop::InsertOrderedMapEntry(Target, Key, Value);
 					}))
@@ -3154,7 +3241,7 @@ extern "C"
 						return VS_INTEROP_STATUS_TYPE_MISMATCH;
 					}
 				}
-				VeroScript::Interop::AssignValue(*value, std::move(Set));
+				VeroScript::Interop::AssignValue(*value, std::move(Set), VeroScript::Interop::FindValueOwner(elements, element_count));
 			}
 			return VS_INTEROP_STATUS_OK;
 		}
@@ -3233,7 +3320,7 @@ extern "C"
 			if (const auto* Set = Data ? std::get_if<VeroScript::FSetHandle>(Data) : nullptr;
 			    Set && *Set)
 			{
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(
 				        *Element, (*Set)->ElementTypeName, element))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
@@ -3250,7 +3337,7 @@ extern "C"
 			if (const auto* MultiSet = Data ? std::get_if<VeroScript::FMapHandle>(Data) : nullptr;
 			    MultiSet && *MultiSet && VeroScript::Interop::HasGenericPrefix((*MultiSet)->TypeName, "multiset<"))
 			{
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(
 				        *Element, (*MultiSet)->KeyTypeName, element))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
@@ -3268,7 +3355,7 @@ extern "C"
 			        : nullptr;
 			    OrderedMultiSet && *OrderedMultiSet && VeroScript::Interop::HasGenericPrefix((*OrderedMultiSet)->TypeName, "ordered_multiset<"))
 			{
-				if (!VeroScript::Interop::ValueMatchesDeclaredType(
+				if (!VeroScript::Interop::ValueMatchesDeclaredKeyType(
 				        *Element, (*OrderedMultiSet)->KeyTypeName, element))
 				{
 					return VS_INTEROP_STATUS_TYPE_MISMATCH;
@@ -3304,6 +3391,7 @@ extern "C"
 			const auto SourceOwner = value ? value->Owner : std::weak_ptr<VeroScript::Interop::FSessionState>{};
 			const auto Owner = SourceOwner.lock();
 			const auto BorrowedOwner = value ? VeroScript::Interop::ValueOwnerContext(*value, Owner) : nullptr;
+			const auto NativeContext = value ? value->NativeContext : nullptr;
 			std::optional<VeroScript::Interop::FScopedSessionActivity> Activity;
 			const auto SourceRoot = value ? value->Root : VeroScript::FValueRoot{};
 			const auto SourceOwnership = value ? value->SharedOwnership : nullptr;
@@ -3327,6 +3415,10 @@ extern "C"
 				VeroScript::Interop::AppendSetElements((*Set)->WStrElements, Snapshot);
 				VeroScript::Interop::AppendSetElements((*Set)->EnumElements, Snapshot);
 				VeroScript::Interop::AppendSetElements((*Set)->HostElements, Snapshot);
+				if ((*Set)->ObjectElements)
+				{
+					VeroScript::Interop::AppendSetElements(*(*Set)->ObjectElements, Snapshot);
+				}
 			}
 			else if (const auto* MultiSet = Data ? std::get_if<VeroScript::FMapHandle>(Data) : nullptr;
 			    MultiSet && *MultiSet && VeroScript::Interop::HasGenericPrefix((*MultiSet)->TypeName, "multiset<"))
@@ -3357,6 +3449,7 @@ extern "C"
 				ElementView.BorrowedRead = &Element;
 				ElementView.Owner = SourceOwner;
 				ElementView.BorrowedOwner = BorrowedOwner;
+				ElementView.NativeContext = NativeContext;
 				try
 				{
 					if (visitor(&ElementView, user_data) != VS_INTEROP_CALLBACK_OK)

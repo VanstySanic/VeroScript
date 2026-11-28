@@ -199,7 +199,10 @@ class CliRuntimeTest {
 		Files.writeString(program, "int main(string[] args) { print(F()); print(\"[PARENT:\" + std::environment::getenv(\"VEROSCRIPT_TEST_RUNTIME\") + \"]\"); print(\"[EXPLICIT:\" + std::environment::getenv(\"VERO_TEST_EXPLICIT\") + \"]\"); print(len(args)); for (int i = 0; i < len(args); i = i + 1) { print(\"[\" + args[i] + \"]\"); } return 0; }")
 		val args = ParametersListUtil.parse("\"\" \"two words\" 中文 --check")
 		assertEquals(listOf("", "two words", "中文", "--check"), args)
-		val run = ResolvedRun(RuntimeLayout(Path.of(home)), program, directory, args, mapOf("VERO_TEST_EXPLICIT" to "two words中文"),
+		val environment = mutableMapOf("VERO_TEST_EXPLICIT" to "two words中文")
+		// Released POSIX Runtime packages can require a cache root even for a standalone script.
+		if (java.io.File.separatorChar == '/') environment["XDG_CACHE_HOME"] = directory.toString()
+		val run = ResolvedRun(RuntimeLayout(Path.of(home)), program, directory, args, environment,
 			SemanticOptions.parse("""{"predefinedMacros":[{"name":"F","body":"7"}]}"""), "run", "vm", null,
 			null, "localhost", 4711, 0, "en-US", inheritParentEnvironment = false)
 		assertEquals(com.intellij.execution.configurations.GeneralCommandLine.ParentEnvironmentType.NONE, run.commandLine().parentEnvironmentType)
@@ -212,6 +215,7 @@ class CliRuntimeTest {
 			assertEquals(error, 0, process.exitValue())
 			assertTrue(output, output.contains("[two words]"))
 			assertTrue(output, output.contains("[]"))
+			assertTrue(output, output.contains("[中文]"))
 			assertTrue(output, output.contains("[--check]"))
 			assertTrue(output, output.contains("[PARENT:]"))
 			assertTrue(output, output.contains("[EXPLICIT:two words中文]"))

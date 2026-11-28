@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.1.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.1.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -435,6 +435,16 @@ Annotation names are case-sensitive by default. To accept ASCII case variants, p
 
 When upgrading Core/C++ SDKs, use a fresh build directory or rebuild all native objects. With localized MSVC and Ninja on Windows, run `chcp 65001` in the Developer Command Prompt before both CMake configuration and builds, so the detected include prefix and compiler output use the same encoding. Otherwise header changes can go untracked by Ninja.
 
+### Inspect declarations
+
+<a id="declaration-inspection"></a>
+
+Use `VeroScriptCompile::InspectFile(path, options)` for declarations and diagnostics. Use `InspectSource(source, fileLabel, options, mode)` for in-memory source, or the `InspectFile` overload that takes a mode. Pass the same compile options and module environment as the host. Imports, preprocessing and compile extensions participate in both modes.
+
+`Declarations` is the default. After checking `bSuccess`, read the declarations with `GetDeclarations()`. Select `EDeclarationInspectionMode::FullCompile` to check ordinary function bodies and get `CompiledModule` from the same preparation.
+
+To reuse successful inspection results, set `FCompileOptions::bTrackInputSnapshot`. Keep the compile options and any applicable build plan matched. Check that the optional `InputSnapshot` is present and that `InputSnapshot->AreInputsCurrent()` returns true before reuse.
+
 ## Script compile extensions
 
 `FEngineConfig::ScriptCompileExtensions` configures compiler scripts; Session exposes `SetScriptCompileExtensions`/`GetScriptCompileExtensions`. Configure `Roots`, optional `RegistrationEntry`, `Configuration`, source overlays and standard-library paths before loading. Source `import compiler "builder.vs";` is enabled by default; `bAllowSourceImports=false` disables that entry path. Deploy the matching `compiler.vs` with the SDK.
@@ -458,6 +468,23 @@ An environment cannot be replaced while a Session has a loaded program. Finish e
 The current environment compilation path uses Core preparation directly and does not use Session/Engine's persistent bytecode cache. Pure script AOT supports the snapshot; programs requiring runtime native package contracts are rejected until a target runtime adapter is provided.
 
 `GetModuleEnvironment` retains the current snapshot; the debug view's borrowed `ModuleEnvironment` exposes mapped memory sources and provider contracts. Explicit source overlays take precedence. These describe compilation inputs, not a frozen copy of the loaded main source; the host still publishes actual `LoadSource` revisions.
+
+## Use the shared C++ host library
+
+<a id="shared-cpp-host"></a>
+
+The optional `VeroScriptCppHost` library is available for Windows, Linux and macOS builds. A desktop C++ distribution built with `VEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON` includes the library and the matching execution contract in its `Runtime` component. To check your package, look for `lib/cmake/VeroScriptCppHost/VeroScriptCppHostConfig.cmake` inside that component. Android and iOS C++ SDKs use the static layout.
+
+When building from source, enable the same option with the bytecode VM target available, then install the `VeroScriptExecutionContract` and `VeroScriptCppHost` components into the same prefix. Set your host project's `CMAKE_PREFIX_PATH` to the extracted or installed `Runtime` directory, or to your source-build install prefix. Replace `my_host` with your existing target. On Windows, make the chosen prefix's `bin` directory available to the host at startup so it can load the DLL and its runtime dependencies.
+
+```cmake
+find_package(VeroScriptCppHost CONFIG REQUIRED)
+target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCppHost)
+```
+
+Include `VeroScriptCppHost.h` and call `CreateCppHostSession(host)` with your `IEngineHost`. Check for a null result, including when the SDK ABI identity differs. On the creation thread, call `Configure` before loading source. The library supplies its linked bytecode VM as a fallback when you leave VM selection open. Use `LoadSource`, `Run` and `CallFunction` through `ICppHostSession`.
+
+An independent native extension can link the header-only `VeroScript::VeroScriptExecutionContract` target. Pass its path and registration options as an `FCppHostExtension` to `CreateEnvironment` and use the resulting environment in your configuration. Use the same SDK build, C++ language mode and runtime across the host, library and extensions. Keep the `IEngineHost` and library alive during use. Call `Release()` on the creation thread and release all returned values, environments and services before unloading the library.
 
 ## Exact numeric APIs
 
@@ -495,9 +522,45 @@ Stable native bindings and callbacks can reuse generation code. `IHostBindingCat
 
 `RetainMigratableValue(value, root, error)` explicitly joins a host-held graph to the ordinary global migration graph. Compatible object, container, alias, cycle and closure rules are shared. `root.Read()` returns null while replacement initialization is pending and resumes after a successful commit or completed rollback. Copied raw handles must not be accessed during staging and are not automatically relocated. Ordinary roots still block replacement, generation roots still expire, and Load/Clear require migratable roots to be released. Source reload requires `SetHotReloadEnabled(true)`; transactional package/application reloads also use this migration service.
 
-Read `GetReloadStatus()` on the owner thread. `OperationId` is independent of `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` and `CommittedGeneration`: rollback can reuse a candidate generation number. `Rejected` leaves the current program untouched; `Pending` means staged; `RolledBack` means restoration completed; `Applied` means initialization committed; `AppliedWithErrors` means later business execution or retiring-value cleanup failed. `ResetRequired` agrees with `RequiresReset()` and forbids further execution; recreate the Session if rollback or cleanup cannot complete. The snapshot describes the most recent accepted reload request. Script rollback does not undo native host side effects.
+For explicit application reload, call `PrepareReloadApplication` on the idle owner thread. It initializes the candidate without running `main` and reports `Prepared` when ready. Call `CommitReload` to publish it or `RollbackReload` to restore the previous program. Ordinary execution, retained-value reads and configuration changes are suspended until settlement.
+
+The overload taking `FReloadMigration` maps canonical old names to new ones for types, globals and functions. Each mapping is one-to-one. Include module qualification and overload signatures when present. `HostKeys` reindexes retained host keys in the same transaction. Use separate handles of the same registered type and key protocol, and keep their hashes stable through validation.
+
+Read `GetReloadStatus()` on the owner thread. `OperationId` is independent of `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` and `CommittedGeneration`. Rollback restores the active generation. Later candidates receive fresh generation numbers. `Rejected` leaves the current program untouched; `Pending` means staged; `RolledBack` means restoration completed; `Applied` means initialization committed; `AppliedWithErrors` means later business execution or retiring-value cleanup failed. `ResetRequired` agrees with `RequiresReset()` and forbids further execution; recreate the Session if rollback or cleanup cannot complete. The snapshot describes the most recent accepted reload request. Script rollback does not undo native host side effects.
 
 Core, C++ embedding and Application source support C++17 and C++20 UTF-8 paths through `PathUtil::FromUtf8` / `ToUtf8`. Keep normal `char8_t` support enabled. Rebuild native backends and modules against the matching Core implementation even when product version strings match.
+
+### Validate a prepared reload
+
+<a id="prepared-reload-validation"></a>
+
+Use this workflow with a Session SDK whose `VeroScriptSession.h` declares `ValidatePreparedReload`. After `PrepareReloadApplication` succeeds, you can pass a validator to `ValidatePreparedReload` on the idle owner thread. Read candidate metadata and its generation with `FPreparedReloadView::GetModule()` and `GetGeneration()`. Use `VisitGlobal` for a global value. Use a qualified name if an unqualified name is ambiguous. `VisitClassDefaults` evaluates the field initializers and default blocks, including those of base classes, on a temporary detached prototype under the prepared reload’s execution restrictions.
+
+The view and module reference are valid during the validator. Values and prototype references are valid during their visitors. Copy any plain data you need before returning. Keep borrowed script values read-only and leave them with the Session. A value visitor can read other globals. Call `VisitClassDefaults` after any active visitor returns.
+
+A successful validator leaves the candidate in `Prepared` for explicit `CommitReload` or `RollbackReload`. A false return, exception or failed prototype evaluation rejects and rolls back the candidate. Inspect the diagnostics and `GetReloadStatus()`. Rollback restores the active generation and re-enables reads for its surviving generation roots. Commit retires old generation roots and settles migratable roots. Recreate the Session if `RequiresReset()` is true.
+
+## Host-driven coroutines
+
+<a id="host-driven-coroutines"></a>
+
+Select a VM backend that advertises `VmCoroutineCapability` before enabling coroutines. On the Session owner thread, call `SetCoroutinesEnabled(true)` before loading the program. `StartCoroutine(name, arguments, handle)` runs a free function and accepts argument values without borrowed execution storage. Use `ResumeCoroutine(handle)` and `GetCoroutineState(handle)` on the same thread. Use `CancelCoroutine(handle)` or `CancelCoroutines()` to cancel. Settle active coroutines before loading or reloading another program.
+
+Read `FCoroutineResult.State` and `Execution`. `Yielded` pauses at `yield`. `Value.Read()` returns null for an empty yield and a value pointer for `yield false`. `Waiting` indicates an unfinished `await`. Resuming while the task is still pending returns `Waiting`. `Completed`, `Cancelled` and `Failed` end the invocation.
+
+The start captures the execution limits and cancellation token. Instructions accumulate across resumptions, and the deadline continues to elapse while suspended. Interruption uses [bounded cleanup](#bounded-interruption-cleanup). If `RequiresReset()` returns true, follow the reset procedure before reusing the Session.
+
+## Host class inheritance and object prototypes
+
+`FHostBindingRegistry::SetTypeBase(derived, base, errorId)` records inheritance between two registered host classes from the same provider. It rejects cycles. To allow a script class to derive from a host class, separately enable `SetTypeInheritable` on that host type. Set up the registry before compiling scripts that use those types.
+
+`CreateObjectPrototype` initializes detached field storage and skips the host subclass factory. Use `ApplyClassDefaults` on the prototype when class-default blocks are needed. During `CreateObjectStorage`, the subclass factory can call `ConstructionReceiver->FillFromPrototype` through its callback context. Use a compatible field-layout prefix from the same Session and program generation. The receiver view is valid for the callback only.
+
+## Observing container fields and replacing host keys
+
+`ObserveContainerField(object, field, error)` reports mutations made through aliases of the shared container as mutations of that field while its owner is live. Call it on the idle Session owner thread. A shared container can have one observed field owner at a time. Fixed arrays retain value semantics.
+
+`RemapHostKeyIdentity(current, replacement, error)` reindexes a stored host key in persistent containers. It requires an idle loaded Session without active coroutines or pending rollback. Preserve both key payloads during validation. Ordinary references to the old object are unaffected. Use a replacement with the same registered type and key protocol. A key collision rejects the change before publication.
 
 <!-- docs-navigation -->
 

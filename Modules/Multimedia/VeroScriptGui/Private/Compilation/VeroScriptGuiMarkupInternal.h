@@ -131,7 +131,7 @@ namespace VeroScript::Gui
 			bool bPage = false;
 		};
 
-		bool Apply(FContext& Context, std::uint64_t Round, std::string& Error);
+		bool Apply(FContext& Context, std::uint64_t Round, std::string& Error, bool bValidateOnly = false);
 		static std::shared_ptr<FMarkupRuntime> BuildScene(const std::vector<std::shared_ptr<FWidget>>& Widgets,
 														  std::shared_ptr<const FStyleSheet> Theme = {},
 														  std::shared_ptr<FMarkupRuntime> Previous = {});

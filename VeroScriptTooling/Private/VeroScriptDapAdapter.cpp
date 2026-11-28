@@ -125,6 +125,7 @@ namespace VeroScript::Tooling
 		}
 
 		VeroScriptDebugSession Session;
+		FDapHostOptions Host;
 		std::atomic<IVeroScriptLiveDebugDomain*> LiveDomain{nullptr};
 		std::mutex DomainControlMutex;
 		std::condition_variable DomainControlsIdle;
@@ -157,6 +158,21 @@ namespace VeroScript::Tooling
 
 	namespace
 	{
+		FDapLaunchResult RejectTarget(std::string Message)
+		{
+			FDapLaunchResult Result;
+			FDiagnostic Diagnostic;
+			Diagnostic.Message = std::move(Message);
+			Result.Diagnostics.push_back(std::move(Diagnostic));
+			return Result;
+		}
+
+		bool MatchesPreparedProgram(const FLiveDebugDomainInfo& Info, const FDapHostOptions& Options)
+		{
+			return !Options.OwnerId.empty() && !Options.ProgramId.empty()
+				&& Info.HostId == Options.OwnerId && Info.ProgramId == Options.ProgramId;
+		}
+
 		const void* ContainerIdentity(const FValue& Value)
 		{
 			if (const auto* Box = std::get_if<FScriptVariantHandle>(&Value)) return Box->get();
@@ -239,8 +255,14 @@ namespace VeroScript::Tooling
 	}
 
 	VeroScriptDapAdapter::VeroScriptDapAdapter()
+		: VeroScriptDapAdapter(FDapHostOptions{})
+	{
+	}
+
+	VeroScriptDapAdapter::VeroScriptDapAdapter(FDapHostOptions Options)
 		: State(std::make_unique<FState>())
 	{
+		State->Host = std::move(Options);
 	}
 
 	VeroScriptDapAdapter::~VeroScriptDapAdapter()
@@ -268,6 +290,10 @@ namespace VeroScript::Tooling
 
 	FDapLaunchResult VeroScriptDapAdapter::Launch(const FDapLaunchArgs& Args)
 	{
+		if (State->Host.Mode != EDapHostMode::ClientProgram)
+		{
+			return RejectTarget(Locale::Translate("this host endpoint does not allow client-configured programs"));
+		}
 		FDapLaunchResult Result;
 		if (State->bRunning.load())
 		{
@@ -279,7 +305,7 @@ namespace VeroScript::Tooling
 		if (State->LiveDomain)
 		{
 			FDiagnostic Diagnostic;
-			Diagnostic.Message = "disconnect the live domain before loading a program";
+			Diagnostic.Message = Locale::Translate("disconnect the live domain before loading a program");
 			Result.Diagnostics.push_back(std::move(Diagnostic));
 			return Result;
 		}
@@ -389,23 +415,74 @@ namespace VeroScript::Tooling
 		IVeroScriptLiveDebugDomain& Domain,
 		const std::string_view ExpectedDomainId)
 	{
+		return AttachDomain(Domain, ExpectedDomainId, {});
+	}
+
+	FDapLaunchResult VeroScriptDapAdapter::AttachDomain(IVeroScriptLiveDebugDomain& Domain,
+		const std::string_view ExpectedDomainId, const std::string_view ExpectedOwnerId)
+	{
+		if (State->Host.Mode != EDapHostMode::ClientProgram && State->Host.Mode != EDapHostMode::LiveOnly)
+		{
+			return RejectTarget(Locale::Translate("this host endpoint does not allow live domain attach"));
+		}
+		return ConnectHostDomain(Domain, ExpectedDomainId, ExpectedOwnerId);
+	}
+
+	FDapLaunchResult VeroScriptDapAdapter::LaunchPrepared(IVeroScriptLiveDebugDomain& Domain,
+		const std::string_view OwnerId, const std::string_view ProgramId)
+	{
+		return ConnectPreparedProgram(Domain, EDapHostMode::PreparedLaunch, OwnerId, ProgramId);
+	}
+
+	FDapLaunchResult VeroScriptDapAdapter::AttachPreparedProgram(IVeroScriptLiveDebugDomain& Domain,
+		const std::string_view OwnerId, const std::string_view ProgramId)
+	{
+		return ConnectPreparedProgram(Domain, EDapHostMode::PreparedProgramAttach, OwnerId, ProgramId);
+	}
+
+	FDapLaunchResult VeroScriptDapAdapter::ConnectPreparedProgram(IVeroScriptLiveDebugDomain& Domain,
+		const EDapHostMode RequestedMode, const std::string_view OwnerId, const std::string_view ProgramId)
+	{
+		if (State->Host.Mode != RequestedMode)
+		{
+			return RejectTarget(Locale::Translate("this host endpoint does not authorize the requested prepared operation"));
+		}
+		if (OwnerId.empty() || ProgramId.empty()
+			|| OwnerId != State->Host.OwnerId || ProgramId != State->Host.ProgramId)
+		{
+			return RejectTarget(Locale::Translate("prepared target owner or program identity is missing or does not match"));
+		}
+		return ConnectHostDomain(Domain, {}, OwnerId);
+	}
+
+	FDapLaunchResult VeroScriptDapAdapter::ConnectHostDomain(IVeroScriptLiveDebugDomain& Domain,
+		const std::string_view ExpectedDomainId, const std::string_view ExpectedOwnerId)
+	{
 		FDapLaunchResult Result;
 		if (!State->bInitialized || State->LiveDomain || State->bLaunched
 			|| State->bRunning.load())
 		{
 			FDiagnostic Diagnostic;
-			Diagnostic.Message = "live domain attach requires an initialized, idle adapter";
+			Diagnostic.Message = Locale::Translate("live domain attach requires an initialized, idle adapter");
 			Result.Diagnostics.push_back(std::move(Diagnostic));
 			return Result;
 		}
 		const FLiveDebugDomainInfo Info = Domain.Info();
 		if (Info.HostId.empty() || Info.DomainId.empty()
-			|| (!ExpectedDomainId.empty() && Info.DomainId != ExpectedDomainId))
+			|| (!ExpectedDomainId.empty() && Info.DomainId != ExpectedDomainId)
+			|| (!ExpectedOwnerId.empty() && Info.HostId != ExpectedOwnerId)
+			|| (!State->Host.OwnerId.empty() && State->Host.OwnerId != Info.HostId))
 		{
 			FDiagnostic Diagnostic;
-			Diagnostic.Message = "host debug domain identity is missing or does not match";
+			Diagnostic.Message = Locale::Translate("host debug domain identity is missing or does not match");
 			Result.Diagnostics.push_back(std::move(Diagnostic));
 			return Result;
+		}
+		if ((State->Host.Mode == EDapHostMode::PreparedLaunch
+			|| State->Host.Mode == EDapHostMode::PreparedProgramAttach)
+			&& !MatchesPreparedProgram(Info, State->Host))
+		{
+			return RejectTarget(Locale::Translate("prepared host program identity is missing or no longer matches"));
 		}
 		std::string Error;
 		if (!Domain.Connect([this](const FDapEvent &Event)
@@ -415,7 +492,7 @@ namespace VeroScript::Tooling
 							Error))
 		{
 			FDiagnostic Diagnostic;
-			Diagnostic.Message = Error.empty() ? "host debug domain refused attach" : Error;
+			Diagnostic.Message = Error.empty() ? Locale::Translate("host debug domain refused attach") : Error;
 			Result.Diagnostics.push_back(std::move(Diagnostic));
 			return Result;
 		}
@@ -465,7 +542,7 @@ namespace VeroScript::Tooling
 																   }))
 			{
 				FDiagnostic Diagnostic;
-				Diagnostic.Message = "host debug domain does not support conditional breakpoints";
+				Diagnostic.Message = Locale::Translate("host debug domain does not support conditional breakpoints");
 				Result.Diagnostics.push_back(std::move(Diagnostic));
 				return Result;
 			}
@@ -473,7 +550,7 @@ namespace VeroScript::Tooling
 			if (!Bound.bSuccess || Bound.Breakpoints.size() != Pending.size())
 			{
 				FDiagnostic Diagnostic;
-				Diagnostic.Message = "host debug domain could not bind pending breakpoints";
+				Diagnostic.Message = Locale::Translate("host debug domain could not bind pending breakpoints");
 				Result.Diagnostics.push_back(std::move(Diagnostic));
 				return Result;
 			}
@@ -651,20 +728,30 @@ namespace VeroScript::Tooling
 			Result.Diagnostics.push_back(ToToolingDiagnostic(Error, "<dap>"));
 			return Result;
 		}
-		if (State->LiveDomain)
+		if (IVeroScriptLiveDebugDomain* const Domain = State->LiveDomain.load())
 		{
+			if ((State->Host.Mode == EDapHostMode::PreparedLaunch
+				|| State->Host.Mode == EDapHostMode::PreparedProgramAttach)
+				&& !MatchesPreparedProgram(Domain->Info(), State->Host))
+			{
+				Disconnect();
+				FDiagnostic Diagnostic;
+				Diagnostic.Message = Locale::Translate("prepared host program identity no longer matches before activation");
+				Result.Diagnostics.push_back(std::move(Diagnostic));
+				return Result;
+			}
 			if (State->bDomainActivated)
 			{
 				Result.bSuccess = true;
 				return Result;
 			}
 			std::string Error;
-			Result.bSuccess = State->LiveDomain.load()->Activate(Error);
+			Result.bSuccess = Domain->Activate(Error);
 			State->bDomainActivated = Result.bSuccess;
 			if (!Result.bSuccess)
 			{
 				FDiagnostic Diagnostic;
-				Diagnostic.Message = Error.empty() ? "host debug domain activation failed" : Error;
+				Diagnostic.Message = Error.empty() ? Locale::Translate("host debug domain activation failed") : Error;
 				Result.Diagnostics.push_back(std::move(Diagnostic));
 			}
 			return Result;

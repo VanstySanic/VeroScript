@@ -58,6 +58,7 @@ namespace VeroScript::AsmJit::JitNative
 		constexpr std::size_t kMaxNativeCfgLocals =
 			std::numeric_limits<std::uint16_t>::max();
 		constexpr std::size_t kMaxNativeCfgBytecodeBytes = 64u * 1024u;
+		static_assert(kMaxNativeCfgBytecodeBytes <= LinearHelpers::MaxEncodedCallOffset);
 		constexpr std::size_t kMaxNativeCfgStackSlots =
 			std::numeric_limits<std::uint16_t>::max();
 

@@ -24,7 +24,7 @@ VM과 Mixed를 지원합니다. AsmJit는 주소 민감 및 코어 메모리 멤
 
 일시 정지 디버깅은 코어 정보를 표시합니다. DAP variablesReference는 프로토콜 ID이며 임의 readMemory/writeMemory는 활성화하지 않습니다. Android JNI와 iOS Runner는 코어를 공유하며 기본 주소 권한을 끕니다. C#/Python Session을 직접 사용하는 호스트는 예산과 권한을 명시적으로 설정해야 합니다. Wasm은 bigint ID/길이/제한과 인스턴스 소속을 유지하고 힙 증가 후 뷰를 다시 만듭니다. 호스트 영역 예산과 스크립트 Session 예산은 별개이며 기본 단일 영역 16 MiB, 유지 합계 32 MiB입니다.
 
-Core 여섯 언어의 `memory.json`에 동일한 키와 안정 ID를 유지합니다. 소유/외부 저장소, ID, 만료, 한도, Busy, callback 소유권, 스레드 간 해제, Session 종료, reload, snapshot, worker 제한 및 AOT 거부를 검사합니다. Core/Cpp/Interop 메모리 테스트, binding 계약, 로케일 배포 및 문서 검증을 실행합니다. Web은 heap 확장과 대화형 입력 중 배제를 검사하고 모바일 실기기 검증은 별도로 수행합니다.
+Core 등록된 언어의 `memory.json`에 동일한 키와 안정 ID를 유지합니다. 소유/외부 저장소, ID, 만료, 한도, Busy, callback 소유권, 스레드 간 해제, Session 종료, reload, snapshot, worker 제한 및 AOT 거부를 검사합니다. Core/Cpp/Interop 메모리 테스트, binding 계약, 로케일 배포 및 문서 검증을 실행합니다. Web은 heap 확장과 대화형 입력 중 배제를 검사하고 모바일 실기기 검증은 별도로 수행합니다.
 
 
 <!-- docs-navigation -->

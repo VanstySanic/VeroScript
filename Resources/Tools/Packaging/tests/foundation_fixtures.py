@@ -15,7 +15,7 @@ def foundation_files(business, versions, target, native, license_text):
 			  else f'lib/cmake/{base}/{base}')
 	files = {'LICENSE': license_text,
 			 f'lib/cmake/{base}/{base}Config.cmake': b'config',
-			 f'lib/cmake/{base}/{base}ConfigVersion.cmake': b'version',
+			 f'lib/cmake/{base}/{base}ConfigVersion.cmake': f'set(PACKAGE_VERSION "{versions[business]}")\n'.encode(),
 			 export + 'Targets.cmake': b'targets'}
 	headers = {'Platform': ['VeroScriptPlatformApi.h'], 'Graphics': ['VeroScriptGraphics.h', 'VeroScriptGraphics2D.h'],
 			   'Audio': ['VeroScriptAudio.h'], 'Sdl3': ['VeroScriptSdl3.h', 'VeroScriptSdl3Module.h'],

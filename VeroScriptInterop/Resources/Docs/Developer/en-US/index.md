@@ -49,6 +49,12 @@ an ABI number as the product version. Additive fields and functions require a
 compatibility decision; layout or enum changes require an ABI review and
 consumer updates.
 
+For a desktop Interop SDK built from the current source, the release audit
+checks both CMake version exports under `lib/cmake/VeroScriptInterop/`.
+`VeroScriptInterop_VERSION` in `VeroScriptInteropConfig.cmake` and
+`PACKAGE_VERSION` in `VeroScriptInteropConfigVersion.cmake` must match the
+Interop product version selected for the release.
+
 ## Localization
 
 Locale functions select and enumerate canonical BCP 47 catalog directories.

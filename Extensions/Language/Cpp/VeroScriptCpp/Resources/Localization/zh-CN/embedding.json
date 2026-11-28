@@ -2,6 +2,9 @@
   "diag.action_not_allowed_while_run_in_progress": "不允许在会话调用进行中执行 {0}",
   "diag.hot_reload_state_migration_failed": "热重载状态迁移失败：{0}",
   "diag.hot_reload_initialization_failed": "热重载初始化未完成，已恢复上一版模块",
+  "diag.hot_reload_validation_requires_prepared": "请在会话所属线程空闲时，使用已准备的候选程序和验证回调执行热重载验证",
+  "diag.hot_reload_candidate_rejected": "热重载候选程序未通过验证",
+  "diag.hot_reload_candidate_validation_failed": "热重载候选程序验证失败（{0}）",
   "diag.loadfile_is_not_allowed_while_run_is_in_progress": "不允许在 Run 进行中调用 LoadFile",
   "diag.loadsource_is_not_allowed_while_run_is_in_progress": "不允许在 Run 进行中调用 LoadSource",
   "diag.nothing_to_reload": "没有可重载的模块",
@@ -46,5 +49,11 @@
   "diag.applyclassdefaults_requires_object": "ApplyClassDefaults 需要非空对象",
   "diag.applyclassdefaults_unknown_object_type": "ApplyClassDefaults 收到的对象类型不在已加载模块中：{0}",
   "diag.applyclassdefaults_invalid_inheritance_graph": "ApplyClassDefaults 遇到无效的类型继承图：{0}",
-  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults 找不到类型的已编译默认初始化函数体：{0}"
+  "diag.applyclassdefaults_missing_compiled_body": "ApplyClassDefaults 找不到类型的已编译默认初始化函数体：{0}",
+  "diag.session_coroutine_start_requires_loaded_program": "启动协程需要空闲的所有者线程及已加载且启用协程的程序",
+  "diag.session_coroutine_entry_requires_free_function": "协程入口必须唯一解析到一个自由函数",
+  "diag.session_coroutine_borrowed_argument": "协程参数不能借用执行存储",
+  "diag.session_coroutine_invalid_or_busy": "协程句柄无效或会话正在执行",
+  "diag.session_coroutine_ended": "协程已经结束",
+  "diag.session_coroutine_value_safe_point_failed": "无法进入协程的值安全点"
 }

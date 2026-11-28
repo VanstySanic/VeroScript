@@ -8,7 +8,7 @@
 
 允許執行時，分別驗證原生資料、靜態/動態登記、原始碼模組與二進位庫使用。VEROSCRIPT_JSON_SCHEMA_CORPUS 選鎖定 Schema suite/格式語料，未知 format 在註解模式執行；VEROSCRIPT_JSON_NORMALIZATION_CORPUS 選 Unicode 17 NormalizationTest.txt，VEROSCRIPT_JSON_CORPUS 選 JSONTestSuite。資料只透過 Resources/Tools/Tests 明確工具取得，正常建置不下載。記錄實際語料/原始碼/工具鏈身分與結果，不以舊數量認證現行程式、其他宿主、JIT/AOT、行動或瀏覽器。
 
-維護六語言 json.json、穩定 ID/參數及 share/VeroScriptJson/Resources/Localization 部署。json profile 取代目標舊項，不可連續疊加。Unicode 表由 Resources/Tools/Unicode/generate_schema_unicode.py 從固定輸入產生，不把 Python 帶入產品執行期。保留原始聲明與來源清單。
+維護各登記語言的 json.json、穩定 ID/參數及 share/VeroScriptJson/Resources/Localization 部署。json profile 取代目標舊項，不可連續疊加。Unicode 表由 Resources/Tools/Unicode/generate_schema_unicode.py 從固定輸入產生，不把 Python 帶入產品執行期。保留原始聲明與來源清單。
 
 ```sh
 cmake -S Modules/Network/VeroScriptJson -B build/json -DCMAKE_BUILD_TYPE=Release

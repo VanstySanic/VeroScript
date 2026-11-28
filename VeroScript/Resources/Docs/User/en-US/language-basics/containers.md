@@ -46,6 +46,8 @@ Common operations include:
 
 `map` is unordered; the order returned by `keys()` is unspecified. `ordered_map` preserves the first-insertion order of distinct keys. Updating an existing key does not move it.
 
+A script class can be used as a key in a map or as a member of a set, including ordered and multi variants. Containers hold these objects strongly and compare their identity. Two distinct instances remain separate even when their fields match. A null script reference has no key identity.
+
 ## `multimap` and `ordered_multimap`
 
 `multimap<K, V>` allows one key to have multiple values. Use `add` to append a value; indexing returns the `array<V>` associated with the key:

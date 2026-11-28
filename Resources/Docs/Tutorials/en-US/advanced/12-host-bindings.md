@@ -88,6 +88,10 @@ Before execution, select a compatible VM through `FEngineConfig::VmBackendFactor
 
 Editors, games, and host tools with a long script lifetime normally use `VeroScriptSession` for modules, bindings, execution state, and hot reload. One-shot execution can use the source and file entry points on `VeroScriptEngine`.
 
+### Optional exercise for a host that reloads applications
+
+Start with a loaded application and a Session SDK that provides `ValidatePreparedReload`. On the idle owner thread, prepare a replacement with `PrepareReloadApplication`. In the validation callback, use `VisitGlobal` to check a known value and return false once to test rejection. Expect the previous application to remain active and `GetReloadStatus()` to report `RolledBack` if restoration succeeds. Next, prepare a valid replacement and accept it. Expect state `Prepared` until you call `CommitReload`. See [prepared reload validation](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/embedding.md#prepared-reload-validation) for visitor lifetimes and error handling.
+
 ## Step 4: keep the interface stable
 
 Treat bindings as a versioned API. Adding a function is normally a compatible extension; removing members, changing parameter types, changing enum values, or changing ownership semantics can break scripts. Before shipping a host version, check:

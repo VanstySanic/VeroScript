@@ -9,7 +9,7 @@
 
 ## 设置
 
-项目语义设置使用经过验证的 JSON 对象。支持 `importPaths`、`implicitImportPaths`、`stdlibPath` 或 `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes`。绑定目录描述符号，实际回调由宿主注册。共享设置保存在 `.idea/veroscript.xml`，Runtime 路径为个人设置。工具语言为 BCP 47，留空跟随 IDE；界面提供六语言。
+项目语义设置使用经过验证的 JSON 对象。支持 `importPaths`、`implicitImportPaths`、`stdlibPath` 或 `stdlibSearchPaths`、`bindingCatalogPaths`、`defines`、`predefinedMacros`、`allowCircularImports`、`allowProjectWideAccess`、`lspTraceAnalysis`、`lspRequestTimeoutMs`、`lspAnalysisTimeoutMs`、`maxCompletionItems`、`maxWorkspaceSymbolResults`、`maxReferenceResults`、`maxWorkspaceFiles`、`maxWorkspaceFileBytes`。绑定目录描述符号，实际回调由宿主注册。共享设置保存在 `.idea/veroscript.xml`，Runtime 路径为个人设置。工具语言为 BCP 47，留空跟随 IDE；界面随插件提供本地化资源。
 
 ## 编辑
 
@@ -31,6 +31,8 @@ VeroScript 设置中的“在空代码块内按 Enter 时，将左大括号移�
 
 上下文操作仅接受已保存的本地文件，独立选择 Run/Check，并清除模板中的附加专用字段。
 Check 同时清除继承的脚本参数、输入及 JIT 路径，保留适用的工作目录、环境和编译设置。
+
+在 Linux 或 macOS 上禁用父进程环境继承时，如果 Runtime 需要软件包缓存目录，请在配置的环境变量中设置绝对路径 `XDG_CACHE_HOME` 或 `HOME`。
 
 ## 本地调试与 JIT
 
@@ -72,6 +74,12 @@ attach/domain 可填写预期运行域 ID，无需本地 Runtime 或当前文件
 ## 编译扩展与生成源码
 
 当前工具支持公共宏（`#define_export`、`export import`）及源码编译扩展（`import compiler "extension.vs";`）。请使用配套的 CLI/LSP/DAP 工具并保持导入路径一致。生成方法与虚拟模块提供 DAP `sourceReference` 时，会以只读调试快照打开。快照不是项目源码，不能 Run、Check、设置断点或同步到 LSP。读取源码失败会显示错误，但不会结束暂停的调试会话。原生宿主的处理器注册表与模块环境仍由宿主配置，插件不将其作为额外的语义 JSON 字段暴露。
+
+## 宿主预备目标调试
+
+选择 `preparedLaunch` 或 `preparedProgramAttach`，使用 **Debug**。填写宿主 DAP 地址、端口，以及宿主提供的准确 `ownerId`、`programId`。这些 ID 为不透明字符串，包含首尾空格时也原样保留。不需要本地 Runtime 或源文件。附加模式保持 `program`，运行域 ID 留空，执行覆盖保持默认：程序、参数、工作目录、输入和 JIT 路径留空；环境和语义为 `{}`；入口暂停 `inherit`、深度 0、后端 mixed，并启用继承父进程环境。源码、入口、导入、环境和执行设置由宿主决定。
+
+端点必须明确返回对应布尔能力 `veroscriptSupportsPreparedLaunch: true` 或 `veroscriptSupportsPreparedProgramAttach: true`；其他能力不能代替。缺少支持或目标身份不匹配时明确失败，不回退到普通程序加载。取消和断开保留宿主及预备程序（`terminateDebuggee=false`）；连接丢失结束 IDE 会话，不自动重连。调试操作能力和源码处理遵循运行域附加规则。协程活动通知不切换所选栈帧，也不替代标准 stopped/continued 事件。
 
 <!-- docs-navigation -->
 

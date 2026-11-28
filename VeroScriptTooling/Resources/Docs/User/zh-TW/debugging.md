@@ -38,7 +38,9 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 | `supportsConditionalBreakpoints` | `true` |
 | `supportsEvaluateRequest` | `true` |
 | `supportsSetVariable` | `true` |
-| `supportsTerminateRequest` | `true` |
+| `supportsTerminateRequest` | `true` (`clientProgram`) |
+
+連線至受限宿主時，以回應中的 `supportsTerminateRequest` 為準。此值表示宿主是否允許終止偵錯目標。
 
 `jitCapability` 表示核心 JIT 服務契約（目前為 `backend-services`），不表示已安裝或選用原生後端。
 
@@ -48,7 +50,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 附加回應為準。預設中斷按宿主約定恢復暫停執行並保留宿主。此模式不能接管已進入 JIT 執行的 VM。
 詳見[執行域契約](../../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/session-debugging.md)。
 
-下文的程式載入流程適用於 `launch` 和程式模式的 `attach`（`attachMode: "program"` 或省略）。
+端點處於 `clientProgram` 模式時，下文的程式載入流程適用於 `launch` 和程式模式的 `attach`（`attachMode: "program"` 或省略）。
 兩者都透過相同的偵錯載入器載入程式。`attach` 用於 IDE 連線到由嵌入式
 宿主或 TCP 宿主持有真實繫結的工作階段；它不是附加到已經執行中的 VM。設定斷點後傳送
 `configurationDone`，程式才會開始執行。
@@ -167,6 +169,14 @@ CLI TCP 宿主預設服務一個用戶端工作階段。SDK 宿主可以使用 `
 ## 原生偵錯主程式生命週期
 
 在所屬執行緒循序處理生命週期操作。Run 執行期間（含回呼）會拒絕 LoadSource/LoadFile 和巢狀 Run，保留目前程式；Clear 不執行操作，應在 Run 返回或因例外結束後呼叫。Run 開始時建立指令碼引數快照，回呼內修改僅影響下次執行。替換／清空 SetStopHandler 或 DAP 事件處理器僅影響後續通知；目前回呼及擷取值保留至返回。這不允許並行存取。
+
+<a id="prepared-host-debugging"></a>
+
+## 偵錯宿主預備的程式
+
+連線至宿主已選定程式的端點。完成 `initialize` 後，確認對應能力明確為 `true`。`veroscriptSupportsPreparedLaunch` 啟用時，傳送帶有 `launchMode: "prepared"` 的 `launch`。`veroscriptSupportsPreparedProgramAttach` 啟用時，傳送帶有 `attachMode: "program"` 的 `attach`。兩種要求皆須原樣傳入宿主給出的 `ownerId` 與 `programId`。程式、引數與執行設定由宿主提供。省略 `program`、`source`、`cwd` 與 `args` 等用戶端載入與執行選項。
+
+設定中斷點後傳送 `configurationDone`，啟用偵錯。能力或識別碼不符時，回報要求遭拒，保留宿主選定的目標。用帶有 `terminateDebuggee: false` 的 `disconnect` 中斷偵錯工具連線，程式繼續由宿主管理。
 
 <!-- docs-navigation -->
 

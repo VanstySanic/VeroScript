@@ -32,6 +32,8 @@ class VeroScriptRunOptions : RunConfigurationOptions() {
 	var mode by string("run")
 	var attachMode by string("program")
 	var domainId by string("")
+	var ownerId by string("")
+	var programId by string("")
 	var backend by string("mixed")
 	var jitBackendPath by string("")
 	var inputFile by string("")
@@ -47,12 +49,18 @@ class VeroScriptRunOptions : RunConfigurationOptions() {
 		mode = value
 		attachMode = "program"
 		domainId = ""
+		ownerId = ""
+		programId = ""
 		overrideArguments = false
 		if (value == "check") {
 			arguments = ""
 			inputFile = ""
 			jitBackendPath = ""
 		}
+	}
+
+	companion object {
+		val preparedModes = setOf("preparedLaunch", "preparedProgramAttach")
 	}
 }
 
@@ -92,29 +100,37 @@ class VeroScriptRunConfiguration(project: Project, factory: ConfigurationFactory
 	fun resolve(includeJitBackend: Boolean = true): ResolvedRun {
 		val values = options
 		val root = Path.of(requireNotNull(project.basePath) { message("runtime.projectDirectory") })
+		val prepared = values.mode in VeroScriptRunOptions.preparedModes
+		require(prepared || values.ownerId.isNullOrBlank() && values.programId.isNullOrBlank()) { message("run.preparedIdentityMode") }
 		require(values.attachMode in setOf("program", "domain")) { message("run.invalidAttachMode") }
 		require(values.mode == "attach" || (values.attachMode == "program" && values.domainId.isNullOrBlank())) {
-			message("run.domainRequiresAttach")
+			message(if (prepared) "run.preparedOverrides" else "run.domainRequiresAttach")
 		}
 		require(values.mode != "attach" || values.jitBackendPath.isNullOrBlank()) { message("run.jitAttach") }
-		if (values.mode == "attach" && values.attachMode == "domain") {
+		if (prepared || values.mode == "attach" && values.attachMode == "domain") {
 			require(values.port in 1..65535) { message("run.invalidPort") }
 			val host = values.host.orEmpty().trim()
 			require(host.isNotEmpty() && host.none { it.isWhitespace() || it.isISOControl() }) { message("run.invalidHost") }
 			val domainId = values.domainId.orEmpty().trim()
 			require(domainId.none { it.isISOControl() }) { message("run.invalidDomainId") }
+			val ownerId = values.ownerId.orEmpty()
+			val programId = values.programId.orEmpty()
+			if (prepared) require(ownerId.isNotBlank() && programId.isNotBlank() &&
+				ownerId.none { it.isISOControl() } && programId.none { it.isISOControl() }) { message("run.preparedIdentity") }
 			require(values.launchTimeoutSeconds in 1..3600) { message("run.startupBudget") }
 			val semanticOptions = SemanticOptions.parse(values.semantics.orEmpty())
 			val environment = JsonParser.parseString(values.environment.orEmpty().ifBlank { "{}" })
 			require(values.program.isNullOrBlank() && values.arguments.isNullOrBlank() && !values.overrideArguments &&
 				values.workingDirectory.isNullOrBlank() && values.inputFile.isNullOrBlank() &&
 				values.inheritParentEnvironment && values.stopOnEntry == "inherit" && values.maxCallDepth == 0 &&
-				values.backend == "mixed" && semanticOptions.size() == 0 && environment.isJsonObject && environment.asJsonObject.size() == 0) {
-				message("run.domainOverrides")
+				values.backend == "mixed" && values.jitBackendPath.isNullOrBlank() && semanticOptions.size() == 0 &&
+				environment.isJsonObject && environment.asJsonObject.size() == 0) {
+				message(if (prepared) "run.preparedOverrides" else "run.domainOverrides")
 			}
-			return ResolvedRun(null, null, root, emptyList(), emptyMap(), semanticOptions, "attach", "mixed",
+			return ResolvedRun(null, null, root, emptyList(), emptyMap(), semanticOptions, values.mode.orEmpty(), "mixed",
 				null, null, host, values.port, 0, VeroScriptProjectSettings.get(project).locale(),
-				launchTimeoutSeconds = values.launchTimeoutSeconds, attachMode = "domain", domainId = domainId)
+				launchTimeoutSeconds = values.launchTimeoutSeconds, attachMode = values.attachMode.orEmpty(), domainId = domainId,
+				ownerId = ownerId, programId = programId)
 		}
 		require(values.domainId.isNullOrBlank()) { message("run.domainRequiresAttach") }
 		val cwd = SemanticOptions.absolute(values.workingDirectory.orEmpty().ifBlank { "." }, root)
@@ -177,7 +193,7 @@ class VeroScriptRunConfiguration(project: Project, factory: ConfigurationFactory
 	override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState = object : CommandLineState(environment) {
 		override fun startProcess(): ProcessHandler {
 			val run = resolve()
-			require(run.mode != "attach") { message("run.attachUseDebug") }
+			require(!run.usesTcp) { message(if (run.isPreparedTarget) "run.preparedUseDebug" else "run.attachUseDebug") }
 			val command = run.commandLine()
 			return KillableColoredProcessHandler(command).apply {
 				if (run.mode == "run" && run.input != null) {
@@ -206,10 +222,16 @@ data class ResolvedRun(
 	val backend: String, val input: Path?, val stopOnEntry: Boolean?, val host: String, val port: Int,
 	val maxCallDepth: Int, val locale: String, val overrideArguments: Boolean = false,
 	val inheritParentEnvironment: Boolean = true, val launchTimeoutSeconds: Int = 30,
-	val attachMode: String = "program", val domainId: String = "", val jitBackendPath: Path? = null
+	val attachMode: String = "program", val domainId: String = "", val jitBackendPath: Path? = null,
+	val ownerId: String = "", val programId: String = ""
 ) {
 	val isDomainAttach: Boolean get() = mode == "attach" && attachMode == "domain"
+	val isPreparedTarget: Boolean get() = mode in VeroScriptRunOptions.preparedModes
+	val isPreparedLaunch: Boolean get() = mode == "preparedLaunch"
+	val isHostTarget: Boolean get() = isDomainAttach || isPreparedTarget
+	val usesTcp: Boolean get() = mode == "attach" || isPreparedTarget
 	fun commandLine(): GeneralCommandLine {
+		require(!usesTcp) { message(if (isPreparedTarget) "run.preparedUseDebug" else "run.attachUseDebug") }
 		val args = mutableListOf<String>()
 		if (mode == "check") args += "--check"
 		// Package environments select/load a JIT provider before checking the source.
@@ -244,6 +266,9 @@ data class ResolvedRun(
 	}
 
 	fun debugArguments(): Map<String, Any> {
+		if (isPreparedTarget) return linkedMapOf(
+			(if (isPreparedLaunch) "launchMode" else "attachMode") to (if (isPreparedLaunch) "prepared" else "program"),
+			"ownerId" to ownerId, "programId" to programId)
 		if (isDomainAttach) return linkedMapOf<String, Any>("attachMode" to "domain").apply {
 			if (domainId.isNotBlank()) put("domainId", domainId)
 		}

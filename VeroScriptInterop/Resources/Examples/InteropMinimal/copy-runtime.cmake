@@ -3,7 +3,7 @@
 
 # Deploy the SDK's app-local dependencies alongside the consumer, including
 # resources and redistribution notices that cannot be inferred from PE imports.
-foreach(_directory IN ITEMS VEROSCRIPT_SDK_RUNTIME_DIR VEROSCRIPT_CONSUMER_DIR)
+foreach(_directory IN ITEMS VEROSCRIPT_SDK_DIR VEROSCRIPT_SDK_RUNTIME_DIR VEROSCRIPT_CONSUMER_DIR)
 	if(NOT DEFINED ${_directory} OR NOT IS_DIRECTORY "${${_directory}}")
 		message(FATAL_ERROR "Missing runtime deployment directory: ${_directory}")
 	endif()
@@ -28,8 +28,8 @@ foreach(_resource IN ITEMS localization licenses)
 endforeach()
 
 # Project and Application vendor notices are installed at the SDK root. Include
-# them when deploying the DLLs from bin into an independent consumer directory.
-get_filename_component(_sdk_dir "${_runtime_dir}" DIRECTORY)
+# them when deploying the DLLs into an independent consumer directory.
+set(_sdk_dir "${VEROSCRIPT_SDK_DIR}")
 if(EXISTS "${_sdk_dir}/LICENSE")
 	# Keep VeroScript's notice separate from the consuming application's license.
 	file(MAKE_DIRECTORY "${_consumer_dir}/licenses/VeroScript")

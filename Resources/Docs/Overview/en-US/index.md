@@ -49,10 +49,12 @@ Previous validation results apply only to their recorded sources, artifacts and 
 
 ## Documentation and publication
 
-Use the [User entry](../../User/en-US/index.md) for the complete module map. Documentation ownership, six-language maintenance, validation commands and All/User packaging are maintained in the [documentation maintenance guide](../../Developer/en-US/index.md).
+Use the [User entry](../../User/en-US/index.md) for the complete module map. Documentation ownership, localized maintenance, validation commands and All/User packaging are maintained in the [documentation maintenance guide](../../Developer/en-US/index.md).
 
 Published document links and anchors work offline; source-code references and external sites require a network connection. Use the User collection for usage and tutorials, and All for maintenance guides and standards. Neither collection includes History.
 
 [User documentation](../../User/en-US/index.md) · [Developer documentation](../../Developer/en-US/index.md)
+
+<!-- locale-navigation -->
 
 Language: [en-US](index.md) · [fr-FR](../fr-FR/index.md) · [ja-JP](../ja-JP/index.md) · [ko-KR](../ko-KR/index.md) · [zh-CN](../zh-CN/index.md) · [zh-TW](../zh-TW/index.md)

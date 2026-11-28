@@ -38,7 +38,7 @@ Les modules natifs du SDK et de l’installateur conservent l’ABI CPython uniq
 
 Chaque outil Python possède ses catalogues `Resources/Localization/<culture>/` ; seuls les messages partagés appartiennent à la zone Python. Le déploiement les réunit sans dupliquer les identifiants `python_tools.*`. Les fichiers doivent être des objets JSON UTF-8 contenant des identifiants uniques et des chaînes non vides. Une culture corrompue est ignorée et la culture correspondante suivante est essayée.
 
-Les catalogues anglais définissent les identifiants acceptés et le contrat des arguments positionnels. Les traductions peuvent réordonner `{0}`, `{1}` et les autres arguments numérotés, mais doivent conserver l’ensemble de leurs indices ; les champs nommés et les accès aux attributs ou par indice ne sont pas pris en charge. Échappez les accolades littérales avec `{{` et `}}`. Les modèles absents ou invalides utilisent le catalogue anglais effectif, puis l’anglais intégré si le formatage échoue. Avant publication, vérifiez les tests de régression de localisation du Frontend et les contrôles de déploiement des six langues.
+Les catalogues anglais définissent les identifiants acceptés et le contrat des arguments positionnels. Les traductions peuvent réordonner `{0}`, `{1}` et les autres arguments numérotés, mais doivent conserver l’ensemble de leurs indices ; les champs nommés et les accès aux attributs ou par indice ne sont pas pris en charge. Échappez les accolades littérales avec `{{` et `}}`. Les modèles absents ou invalides utilisent le catalogue anglais effectif, puis l’anglais intégré si le formatage échoue. Avant publication, vérifiez les tests de régression de localisation du Frontend et les contrôles de déploiement des langues enregistrées.
 
 Un JSON mal formé, des ID dupliqués, des valeurs non textuelles ou vides et un UTF-8 invalide font rejeter la culture concernée. Les ID présents uniquement dans une traduction sont ignorés.
 
@@ -49,7 +49,7 @@ Le groupe Python possède le projet PEP 517 dans `Extensions/Language/Python/pyp
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.1.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
 ```
 
 ## Contrôle des métadonnées de distribution

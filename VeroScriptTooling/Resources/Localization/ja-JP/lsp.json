@@ -10,6 +10,7 @@
   "lsp.rename.missing_document_position": "textDocument/position がありません",
   "lsp.rename.no_identifier_under_caret": "カーソル位置に名前変更可能な識別子がありません",
   "lsp.rename.symbol_cannot_be_renamed": "このシンボルは名前変更できません",
+  "lsp.rename.unsupported_line_endings": "名前変更では単独の CR を改行として使えません。対象の文書を LF または CRLF に変換して、再試行してください。",
   "lsp.request_cancelled": "要求はキャンセルされました",
   "lsp.request_timed_out": "要求はタイムアウトしました",
   "lsp.semantic_queue_full": "セマンティック解析キューが満杯です",

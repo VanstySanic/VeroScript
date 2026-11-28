@@ -1,10 +1,10 @@
 # Developer documentation — VS Code
 
-Shared editor/native responsibilities and six-language maintenance are maintained in [Common editor integration](../../../../../../../../Resources/Docs/Developer/en-US/editors.md).
+Shared editor/native responsibilities and localized maintenance are maintained in [Common editor integration](../../../../../../../../Resources/Docs/Developer/en-US/editors.md).
 
 Keep Core, Tooling, VM, JIT and GUI providers from a matching native source/build configuration, including the C++ language mode; the same product version alone does not prove ABI compatibility. SDK integration cases cover static generic, handle and nested-type receivers through completion and hover. Optional `GetLastJitDiagnostics` snapshots belong to the C++ host API and are not exposed by the current LSP/DAP wire protocol.
 
-Use `vscode.l10n.t` with `Resources/Localization/Bundles` for runtime UI messages. Localized manifest sources under `Resources/Localization/<locale>/manifest.json` generate `package.nls` files. Preserve localization argument indexes and manifest references.
+Use `vscode.l10n.t` for runtime UI messages. The [shared localization guide](../../../../../../../../Resources/Docs/Developer/en-US/editors.md#vscode-localization) describes the translation sources and generated files. Preserve message IDs, argument indexes and manifest references.
 
 Use Node.js 22.18.0+ and desktop VS Code 1.106.0+. Run the commands below from this module directory. Unit tests verify configuration and UI resources; integration tests need desktop Electron/VS Code and current Runtime. Domain protocol fixtures do not run VM code. Review package:contents and the VSIX licenses; native acceptance, remote hosts and real application domains require their own reports.
 

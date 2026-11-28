@@ -26,10 +26,10 @@ if __name__ == '__main__':
 
 from veroscript_release import TARGETS, RELEASE_TARGETS, MOBILE_TARGETS, digest, host_target, linked_path, safe_member, safe_output, scratch_directory, version
 
-from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES, MODULE_BUSINESSES,
+from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES, MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES,
 								 INSTALLER_BUSINESSES, IDE_PRODUCTS, check_product_inventory, business_route, installer_filename, target_businesses,
 								 DISTRIBUTION_SCOPES, NATIVE_TARGETS, ARTIFACT_CATEGORIES, BUSINESS_ROUTES,
-								 MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES, WINDOWS_WHEEL_TAGS)
+								 MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES, SDK_MODULE_BUSINESSES, WINDOWS_WHEEL_TAGS)
 PREFIXES = {'VeroScriptRuntime': 'Runtime', 'VeroScriptSDK': 'CoreSDK', 'VeroScriptSymbols': 'CoreSDK',
 			'VeroScriptInteropSDK': 'Interop', 'VeroScriptCpp': 'Cpp', 'VeroScriptCSharp': 'CSharp',
 			'VeroScriptPython': 'Python', 'VeroScriptWebAssemblySDK': 'WebAssembly', ASMJIT_PACKAGE_NAME: 'Jit', BYTECODE_VM_PACKAGE_NAME: 'Vm',
@@ -45,6 +45,7 @@ BUSINESS_SCHEMA = 3
 COLLECTION_PRODUCT = 'VeroScript Release Set'
 INDEX_PRODUCT = 'VeroScript Release Collection'
 MANIFEST_PRODUCT = 'VeroScript Business Release'
+PORTABLE_BUSINESSES = frozenset({'Resources', *IDE_BUSINESSES})
 _publication_owners = threading.local()
 _verification_cache = threading.local()
 
@@ -280,7 +281,10 @@ def collection_index(root: Path, target: str) -> Path:
 def acquire_collection_lock(repo: Path, root: Path, *, create_root: bool = False) -> tuple[Path, Path]:
 	key = hashlib.sha256(os.fsencode(os.path.normcase(str(root)))).hexdigest()
 	stable = scratch_directory(repo) / f'veroscript-collection-lock-{key}'
-	descriptor = os.open(stable, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+	try:
+		descriptor = os.open(stable, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+	except FileExistsError as error:
+		raise FileExistsError('Another publication owns the collection lock') from error
 	os.close(descriptor)
 	marker = root / '.publication-lock'
 	try:
@@ -403,6 +407,12 @@ def require_business_layout(root: Path) -> None:
 	metadata = json.loads(entry.read_text(encoding='utf-8'))
 	if type(metadata.get('schemaVersion')) is not int or metadata['schemaVersion'] != COLLECTION_SCHEMA or metadata.get('product') != COLLECTION_PRODUCT:
 		raise ValueError('Unsupported collection format; rebuild from source')
+	owned_roots = {route.split('/', 1)[0] for route in BUSINESS_ROUTES.values()}
+	allowed = owned_roots | {'release-index.json', 'indexes', '.publication-lock'}
+	unowned = sorted(path.name for path in root.iterdir() if path.name not in allowed)
+	if unowned:
+		raise ValueError('Collection contains unowned top-level entries: ' + ', '.join(unowned)
+			+ '. Use a dedicated collection directory or preserve these entries outside Release.')
 
 
 @cache_business_verification
@@ -452,6 +462,8 @@ def read_business(root: Path, target: str) -> dict:
 		from veroscript_ide import verify_ide_dependencies
 		verify_ide_dependencies({business: manifest.get('dependencies')}, {business}, {}, {})
 	expected, sources, aliases, checksums = set(), set(), set(), []
+	binding_contracts = set()
+	binding_native_versions = set()
 	if not manifest.get('artifacts'):
 		raise ValueError('Business release cannot have an empty artifact inventory')
 	for item in manifest['artifacts']:
@@ -477,14 +489,35 @@ def read_business(root: Path, target: str) -> dict:
 		if category != 'symbols' and business in (*FEATURE_MODULE_BUSINESSES, *FOUNDATION_BUSINESSES) and target not in MOBILE_TARGETS:
 			from veroscript_modules import read_module_metadata
 			metadata = read_module_metadata(path)
-			pins = {key: pin['version'] for key, pin in manifest.get('dependencies', {}).items()}
+			pins = {key: pin['version'] for key, pin in manifest.get('dependencies', {}).items()
+				if business in FOUNDATION_BUSINESSES or key != 'CoreSDK'}
 			if metadata['dependencies'] != pins or manifest.get('modulePackagePolicyVersion') == 1 and metadata['payloadId'] != manifest['buildId']:
 				raise ValueError('Module package/business dependency identity mismatch')
 			if business in FOUNDATION_BUSINESSES and (metadata['payloadId'] != manifest['buildId'] or metadata['dependencyBuildIds'] != {key: pin['buildId'] for key, pin in manifest.get('dependencies', {}).items()}):
 				raise ValueError('Foundation package/business build mismatch')
 			if business in FEATURE_MODULE_BUSINESSES and business != 'Json' and metadata.get('networkImplementationId') != manifest.get('networkImplementationId'):
 				raise ValueError('Module Network foundation identity mismatch')
+			if business in FEATURE_MODULE_BUSINESSES and 'bindingCoreNativeVersion' in metadata:
+				binding_native_versions.add(version(metadata['bindingCoreNativeVersion']))
+			if business in FEATURE_MODULE_BUSINESSES and category == 'sdks':
+				contract = _feature_sdk_core_contract(path, business, item)
+				if contract is not None:
+					binding_contracts.add(contract)
 		checksums.append(f"{item['sha256']}  {name}")
+	if len(binding_contracts) > 1:
+		raise ValueError('Feature SDK archives require different Core builds')
+	if len(binding_native_versions) > 1:
+		raise ValueError('Feature archives record different native Core versions')
+	binding_version, binding_build = next(iter(binding_contracts), (None, None))
+	binding_native = next(iter(binding_native_versions), None)
+	for key, value, field in (('bindingCoreVersion', binding_version, 'version'), ('bindingCoreBuild', binding_build, 'build'),
+			('bindingCoreNativeVersion', binding_native, 'native version')):
+		if key in manifest and manifest[key] != value:
+			raise ValueError(f'Feature SDK Core {field} differs from its business manifest')
+		if value is not None:
+			manifest[key] = value
+	if binding_build is not None and manifest.get('dependencies', {}).get('CoreSDK', {}).get('version') != binding_version:
+		raise ValueError('Feature SDK lacks its exact CoreSDK dependency')
 	actual_support, actual_consumers = set(), set()
 	for item in manifest['artifacts']:
 		supported, consumers = artifact_support(root / item['path'], item['sourcePath'], business, target)
@@ -502,7 +535,7 @@ def read_business(root: Path, target: str) -> dict:
 	return manifest
 
 
-def verify_business_inventory(root: Path) -> None:
+def verify_business_inventory(root: Path) -> dict:
 	manifest = read_business(root, root.parent.name)
 	owned = {item['path'] for item in manifest['artifacts']} | {'release-manifest.json', 'checksums.txt'}
 	actual = {file.relative_to(root).as_posix() for file in root.rglob('*') if file.is_file()}
@@ -510,22 +543,48 @@ def verify_business_inventory(root: Path) -> None:
 	actual_dirs = {file.relative_to(root).as_posix() for file in root.rglob('*') if file.is_dir()}
 	if actual != owned or not actual_dirs.issubset(allowed_dirs):
 		raise ValueError('Business directory contains unowned files or directories: ' + str(root))
+	return manifest
 
 
-def verify_core_dependency(root: Path, target: str, expected: dict) -> dict:
-	from veroscript_release import archive_member_digest
-	core = read_business(root, target)
-	verify_business_inventory(root)
-	if expected != {'version': core['version'], 'buildId': core['buildId']}:
-		raise ValueError('C++/CoreSDK version or build mismatch')
+def verify_core_dependency(root: Path, target: str, expected: dict, *, implementation: str | None = None) -> dict:
+	from veroscript_release import archive_member_digest, open_archive_member
+	core = verify_business_inventory(root)
+	if core['target'] != target or expected != {'version': core['version'], 'buildId': core['buildId']}:
+		raise ValueError('CoreSDK dependency version or build mismatch')
 	archives = [item for item in core['artifacts'] if item['sourcePath'].startswith('sdk/')]
 	if len(archives) != 1:
-		raise ValueError('C++ dependency requires the published CoreSDK archive')
+		raise ValueError('CoreSDK dependency requires the published SDK archive')
 	archive = root / archives[0]['path']
 	prefix = archive.name.removesuffix('.tar.gz').removesuffix('.zip')
 	library = 'lib/VeroScript.lib' if target.startswith('win-') else 'lib/libVeroScript.a'
-	if archive_member_digest(archive, prefix + '/' + library) != expected['buildId']:
-		raise ValueError('C++ dependency Core library build identity mismatch')
+	member = prefix + '/' + library
+	# read_business has verified the full archive digest. Repeated pins to
+	# the same bytes in this operation need only unpack the library once.
+	cache = getattr(_verification_cache, 'records', None)
+	key = ('core-library', archives[0]['sha256'], member)
+	if cache is not None and key in cache:
+		member_digest = cache[key]
+	else:
+		member_digest = archive_member_digest(archive, member)
+		if cache is not None:
+			cache[key] = member_digest
+	if member_digest != expected['buildId']:
+		raise ValueError('CoreSDK dependency Core library build identity mismatch')
+	if implementation is not None:
+		key = ('core-implementation', archives[0]['sha256'])
+		if cache is None or key not in cache:
+			with open_archive_member(archive, prefix + '/include/Script/VeroScriptJitBuild.h') as stream:
+				header = stream.read(4097)
+			builds = re.findall(rb'(?m)^#define VEROSCRIPT_CORE_IMPLEMENTATION_ID "([0-9a-f]{64})"\r?$', header)
+			if len(header) > 4096 or len(builds) != 1:
+				raise ValueError('Invalid CoreSDK dependency implementation identity')
+			actual = builds[0].decode('ascii')
+			if cache is not None:
+				cache[key] = actual
+		else:
+			actual = cache[key]
+		if actual != implementation:
+			raise ValueError('Feature SDK requires a different CoreSDK implementation build')
 	return core
 
 
@@ -618,7 +677,16 @@ def _dependency_closure(root: Path, records: dict, overlay: dict | None = None) 
 		if key in retained:
 			return
 		visiting.add(key)
-		for business, pin in manifest.get('dependencies', {}).items():
+		dependencies = manifest.get('dependencies', {})
+		binding_version = manifest.get('bindingCoreVersion')
+		if binding_version is not None:
+			core_pin = dependencies.get('CoreSDK')
+			if core_pin is not None and core_pin['version'] != binding_version:
+				raise ValueError('Feature SDK Core version conflicts with its declared dependency')
+			if core_pin is None:
+				# A CMake version requirement by itself does not identify a particular build.
+				dependencies = {**dependencies, 'CoreSDK': {'version': binding_version}}
+		for business, pin in dependencies.items():
 			scope = 'any' if business in IDE_PRODUCTS else manifest['target']
 			dependency = business_root(root, business, scope) / pin['version']
 			dependency = (overlay or {}).get(dependency, dependency)
@@ -627,18 +695,64 @@ def _dependency_closure(root: Path, records: dict, overlay: dict | None = None) 
 				raise ValueError(label + ' dependency version/build is missing')
 			actual = read_business(dependency, scope)
 			verify_business_inventory(dependency)
-			if actual['buildId'] != pin['buildId']:
+			if 'buildId' in pin and actual['buildId'] != pin['buildId']:
 				raise ValueError('Business dependency version/build mismatch: ' + business)
 			if business == 'Network' and manifest.get('networkImplementationId') != actual.get('networkImplementationId'):
 				raise ValueError('Module Network foundation implementation mismatch')
-			if manifest['business'] == 'Cpp' and business == 'CoreSDK' and scope not in MOBILE_TARGETS:
-				verify_core_dependency(dependency, scope, pin)
+			if (business == 'CoreSDK' and scope not in MOBILE_TARGETS
+					and (manifest['business'] == 'Cpp' or binding_version is not None)):
+				# A partial release containing only symbols cannot supply the native SDK.
+				expected = pin if 'buildId' in pin else {**pin, 'buildId': actual['buildId']}
+				verify_core_dependency(dependency, scope, expected,
+					implementation=manifest.get('bindingCoreBuild'))
+				native = manifest.get('bindingCoreNativeVersion')
+				if native is not None and native != actual['nativeVersion']:
+					raise ValueError('Feature SDK requires a different native Core version')
 			visit(dependency, actual)
 		visiting.remove(key)
 		retained[key] = (leaf, manifest)
 	for leaf, manifest in records.values():
 		visit(leaf, manifest)
 	return retained
+
+
+def _installable_dependency_records(retained, target):
+	from veroscript_module_packages import NATIVE_DEPENDENCIES, verify_installable_dependencies
+	from veroscript_release import open_archive_member
+	packages = {}
+	cache = getattr(_verification_cache, 'records', None)
+	for (business, scope, release_version), (leaf, record) in retained.items():
+		if scope != target or business not in INSTALLABLE_PACKAGE_NAMES:
+			continue
+		artifact = next((item for item in record['artifacts'] if item['path'].endswith('.vspkg')), None)
+		if artifact is None:
+			continue
+		key = ('installable-module-manifest', artifact['sha256'])
+		if cache is None or key not in cache:
+			with open_archive_member(leaf / artifact['path'], 'veroscript-package.json') as stream:
+				data = stream.read(1024 * 1024 + 1)
+			if len(data) > 1024 * 1024:
+				raise ValueError('Module package manifest exceeds its size limit')
+			package = json.loads(data)
+			if cache is not None:
+				cache[key] = package
+		else:
+			package = cache[key]
+		if package.get('name') != INSTALLABLE_PACKAGE_NAMES[business] or package.get('version') != release_version:
+			raise ValueError('Module package identity differs from its published version')
+		packages[(business, scope, release_version)] = (package, artifact['sha256'])
+	resolved = {}
+	for key, (package, _) in packages.items():
+		dependencies = {}
+		for business, pin in retained[key][1].get('dependencies', {}).items():
+			selected = packages.get((business, target, pin['version']))
+			if selected is not None:
+				dependencies[INSTALLABLE_PACKAGE_NAMES[business]] = selected
+		pins = package.get('extensions', {}).get(NATIVE_DEPENDENCIES, {})
+		if pins or any('sha256' in spec for spec in package.get('dependencies', {}).values()):
+			verify_installable_dependencies(package, dependencies, complete=True)
+		resolved[(package['name'], package['version'])] = dependencies
+	return resolved
 
 
 def _collection_inventory(root: Path) -> dict:
@@ -685,32 +799,47 @@ def _collection_inventory(root: Path) -> dict:
 	return leaves
 
 
-def materialize_businesses(root: Path, index: dict, stage: Path) -> dict:
-	from veroscript_release import write_manifest
+def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=None, runtime_only=False) -> dict:
+	from veroscript_release import verify_release, write_manifest
 	manifests = composed_businesses(root, index)
+	if runtime_only:
+		modules = set(businesses or ()) - {'Runtime'}
+		businesses = {'Runtime', *modules}
+		if (index['target'] not in NATIVE_TARGETS or not modules
+				or not modules.issubset(INSTALLABLE_PACKAGE_NAMES) or not businesses.issubset(manifests)
+				or any(manifests[b].get('partial') for b in modules)
+				or any(manifests[b].get('modulePackagePolicyVersion') != 1 for b in modules)):
+			raise ValueError('Runtime-only materialization requires a published Runtime and selected installable module packages')
+	if businesses is not None:
+		manifests = {business: manifest for business, manifest in manifests.items() if business in businesses}
 	for business, manifest in manifests.items():
 		for item in manifest['artifacts']:
-			output = stage / portable_path(audit_source(item, business, index['target']))
+			source = audit_source(item, business, index['target'])
+			if runtime_only and not (source.startswith('runtime/') if business == 'Runtime' else source.endswith('.vspkg')):
+				continue
+			output = stage / portable_path(source)
 			if output.exists():
 				raise ValueError('Duplicate composed candidate path')
 			output.parent.mkdir(parents=True, exist_ok=True)
 			shutil.copy2(Path(item['_leaf']) / item['path'], output)
-	identity = manifests.get('CoreSDK') or next(iter(manifests.values()))
+	identity = manifests.get('CoreSDK') or manifests.get('Runtime') or next(iter(manifests.values()))
 	native_version = identity.get('nativeVersion', identity['version'])
 	write_manifest(stage, identity['version'], index['target'], identity['buildId'],
 		business_versions={business: manifest['version'] for business, manifest in manifests.items()}, native_version=native_version)
 	file = stage / 'release-manifest.json'
 	audit = json.loads(file.read_text(encoding='utf-8'))
-	audit.update(selectedBusinesses=list(manifests), partialBusinesses=[b for b, m in manifests.items() if m.get('partial')],
+	audit.update(selectedBusinesses=list(manifests),
+		partialBusinesses=[b for b, m in manifests.items() if m.get('partial') and not runtime_only],
 		businessBuildIds={b: m['buildId'] for b, m in manifests.items()},
+		businessNativeVersions={b: m.get('nativeVersion', native_version) for b, m in manifests.items()},
 		functionalPayloadBusinesses=list(manifests),
 		installableModuleBusinesses=[b for b, m in manifests.items() if m.get('modulePackagePolicyVersion') == 1],
 		ideDependencies={b: m['dependencies'] for b, m in manifests.items() if IDE_PRODUCTS.get(b, {}).get('base')})
-	if index['target'] in MOBILE_TARGETS:
-		audit['businessNativeVersions'] = {b: m.get('nativeVersion', native_version) for b, m in manifests.items()}
 	if manifests.get('Python', {}).get('pythonWheelVersions'):
 		audit['pythonWheelVersions'] = manifests['Python']['pythonWheelVersions']
 	file.write_text(json.dumps(audit, indent=2) + '\n', encoding='utf-8')
+	if runtime_only:
+		verify_release(stage, businesses=set(manifests), runtime_only=True)
 	return audit
 
 
@@ -728,7 +857,7 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 		for field in ('requiredBusinesses', 'missingBusinesses', 'partialBusinesses', 'complete'):
 			if value.get(field) != expected_state[field] or type(value.get(field)) is not type(expected_state[field]):
 				raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
-	_dependency_closure(root, records)
+	retained = _dependency_closure(root, records)
 	manifests = composed_businesses(root, index)
 	if require_complete:
 		if target not in RELEASE_TARGETS or not set(target_businesses(target)).issubset(manifests):
@@ -737,11 +866,33 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 			raise ValueError('Incomplete publication: partial businesses')
 	if target in RELEASE_TARGETS and manifests:
 		from veroscript_release import verify_release
-		with tempfile.TemporaryDirectory(prefix='veroscript-business-audit-', dir=scratch_directory(repo) if repo else None) as temporary:
-			stage = Path(temporary)
-			materialize_businesses(root, index, stage)
-			verify_release(stage, repo, businesses=set(manifests), partial_businesses={b for b, m in manifests.items() if m.get('partial')},
-				allow_historical_module_dependencies=True, allow_historical_ide_dependencies=True)
+		# The lock protects artifact references throughout a multi-target publication.
+		# Inventory and dependency checks above still apply to each generation.
+		cache = _verification_cache.records
+		locked = str(root) in getattr(_publication_owners, 'paths', set())
+		proof = ('composition', str(root), target, metadata['indexes'][target]['sha256']) if locked and repo is None else None
+		if proof is None or proof not in cache:
+			businesses = set(manifests)
+			# Resources and IDE payloads are independent of the native composition.
+			# Recheck them when their references change, while retaining a proof
+			# of the unchanged native packages under the same publication lock.
+			native_references = {business: index['businesses'][business]
+				for business in businesses - PORTABLE_BUSINESSES}
+			native_proof = ('native-composition', str(root), target,
+				json.dumps(native_references, sort_keys=True)) if proof is not None else None
+			if native_proof is not None and native_proof in cache:
+				businesses &= PORTABLE_BUSINESSES
+			if businesses:
+				with tempfile.TemporaryDirectory(prefix='veroscript-business-audit-', dir=scratch_directory(repo) if repo else None) as temporary:
+					stage = Path(temporary)
+					materialize_businesses(root, index, stage, businesses=businesses)
+					module_dependencies = _installable_dependency_records(retained, target) if target in NATIVE_TARGETS else None
+					verify_release(stage, repo, businesses=businesses, partial_businesses={b for b in businesses if manifests[b].get('partial')},
+						allow_historical_module_dependencies=True, allow_historical_ide_dependencies=True,
+						resolved_module_dependencies=module_dependencies)
+			if proof is not None:
+				cache[proof] = True
+				cache[native_proof] = True
 	if json.loads((root / 'release-index.json').read_text(encoding='utf-8')) != metadata:
 		raise ValueError('Publication generation changed; retry verification')
 	return index
@@ -776,21 +927,36 @@ def prune_versions(repo: Path, root: Path, target: str, *, dry_run: bool = False
 		release_collection_lock(lock)
 
 
-def publish_businesses(repo: Path, candidate: Path, root: Path, selected: list[str] | None = None) -> None:
+def publish_businesses(repo: Path, candidate: Path, root: Path, selected: list[str] | None = None,
+					   *, shared_consumers=(), rebuild_local_resources=False) -> None:
 	root = collection_root(repo, root)
 	lock = acquire_collection_lock(repo, root, create_root=True)
 	try:
-		_publish_locked(repo, candidate, root, selected)
+		_publish_locked(repo, candidate, root, selected, shared_consumers=shared_consumers,
+			rebuild_local_resources=rebuild_local_resources)
 	finally:
 		release_collection_lock(lock)
 
 
-def _business_metadata(identity: dict, business: str, scope: str, artifacts: list, repo: Path, root: Path, collection: Path) -> dict:
+def _feature_sdk_core_contract(path: Path, business: str, item: dict) -> tuple[str, str | None] | None:
+	from veroscript_modules import feature_sdk_core_contract
+	cache = getattr(_verification_cache, 'records', None)
+	key = ('feature-sdk-core-contract', business, item['sha256'])
+	if cache is None:
+		return feature_sdk_core_contract(path, business)
+	if key not in cache:
+		cache[key] = feature_sdk_core_contract(path, business)
+	return cache[key]
+
+
+def _business_metadata(identity: dict, business: str, scope: str, artifacts: list, repo: Path, root: Path,
+					   collection: Path, *, publishing: set[str]) -> dict:
 	target = identity['target']
 	versions = identity['businessVersions']
+	build_ids = identity.get('businessBuildIds', {})
 	manifest = {'schemaVersion': BUSINESS_SCHEMA, 'product': MANIFEST_PRODUCT, 'business': business,
 		'version': versions[business], 'target': scope, 'payloadPolicyVersion': 1,
-		'buildId': identity.get('businessBuildIds', {}).get(business, identity['buildId']),
+		'buildId': build_ids.get(business, identity['buildId']),
 		'nativeVersion': identity.get('businessNativeVersions', {}).get(business, identity.get('nativeVersion', identity['version'])),
 		'artifacts': artifacts}
 	if scope in ('any', 'wasm32'):
@@ -827,12 +993,33 @@ def _business_metadata(identity: dict, business: str, scope: str, artifacts: lis
 				manifest['networkImplementationId'] = metadata['networkImplementationId']
 			pins = {}
 			for name, v in metadata.get('dependencies', {}).items():
-				if v != versions.get(name):
-					dependency_id = read_business(business_root(collection, name, scope) / v, scope)['buildId']
+				if v == versions.get(name) and (name in publishing or name in build_ids):
+					dependency_id = build_ids.get(name, identity['buildId'])
 				else:
-					dependency_id = identity.get('businessBuildIds', {}).get(name, identity['buildId'])
+					dependency = business_root(collection, name, scope) / v
+					if not (dependency / manifest_name(scope)).is_file():
+						raise ValueError('Business ' + name + ' dependency version/build is missing')
+					dependency_id = read_business(dependency, scope)['buildId']
 				pins[name] = {'version': v, 'buildId': dependency_id}
 			manifest['dependencies'] = pins
+			for artifact in artifacts:
+				if artifact['role'] == 'sdks':
+					contract = _feature_sdk_core_contract(root / artifact['path'], business, artifact)
+					if contract is not None:
+						binding_version, binding_build = contract
+						manifest['bindingCoreVersion'] = binding_version
+						if 'bindingCoreNativeVersion' in metadata:
+							manifest['bindingCoreNativeVersion'] = metadata['bindingCoreNativeVersion']
+						if binding_build is not None:
+							manifest['bindingCoreBuild'] = binding_build
+							if 'CoreSDK' in publishing and versions['CoreSDK'] == binding_version:
+								core_id = build_ids.get('CoreSDK', identity['buildId'])
+							else:
+								core = business_root(collection, 'CoreSDK', scope) / binding_version / manifest_name(scope)
+								if not core.is_file():
+									raise ValueError('Business CoreSDK dependency version/build is missing')
+								core_id = json.loads(core.read_text(encoding='utf-8'))['buildId']
+							pins['CoreSDK'] = {'version': binding_version, 'buildId': core_id}
 	return manifest
 
 
@@ -851,15 +1038,25 @@ def _index_state(root: Path, target: str, businesses: dict) -> dict:
 
 
 @verification_operation
-def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str] | None) -> None:
+def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str] | None, *,
+					shared_consumers=(), rebuild_local_resources=False) -> None:
 	from veroscript_release import verify_release
 	identity = json.loads((candidate / 'release-manifest.json').read_text(encoding='utf-8'))
 	selection = identity.get('selectedBusinesses')
 	identity = verify_release(candidate, repo, businesses=set(selection) if selection else None, partial_businesses=set(identity.get('partialBusinesses', [])))
 	selected = selected or selection or list(BUSINESSES)
+	publishing = set(selected)
 	target = identity['target']
-	if not selected or len(selected) != len(set(selected)) or not set(selected).issubset(target_businesses(target, optional=True)) or selection is not None and not set(selected).issubset(selection):
+	if not selected or len(selected) != len(publishing) or not publishing.issubset(target_businesses(target, optional=True)) or selection is not None and not publishing.issubset(selection):
 		raise ValueError('Unknown/duplicate businesses or selection outside the candidate target')
+	publication_targets = (target, *shared_consumers)
+	if len(publication_targets) != len(set(publication_targets)) or any(scope not in RELEASE_TARGETS for scope in publication_targets):
+		raise ValueError('Invalid or duplicate shared publication consumers')
+	if shared_consumers and (set(selected) - PORTABLE_BUSINESSES
+			or any(not set(selected).issubset(target_businesses(scope)) for scope in shared_consumers)):
+		raise ValueError('Only portable Resources and editor businesses can update multiple consumer indexes together')
+	if rebuild_local_resources and (selected != ['Resources'] or 'Resources' in identity.get('partialBusinesses', [])):
+		raise ValueError('Local same-version rebuild requires a complete Resources-only candidate')
 	identity = {**identity, 'businessVersions': identity.get('businessVersions') or {b: identity['version'] for b in ALL_BUSINESSES}}
 	require_business_layout(root)
 	if (root / 'release-index.json').exists():
@@ -884,7 +1081,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 			v = version(identity['businessVersions'][business])
 			prepared = business_root(stage, business, scope) / v
 			prepared.mkdir(parents=True)
-			artifacts, support, consumers = [], set(), set()
+			artifacts, support, consumer_targets = [], set(), set()
 			for item in sorted(items, key=lambda value: value['path']):
 				source = canonical_source(item['path'], business)
 				name = destination_name(source, business)
@@ -895,7 +1092,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				shutil.copy2(candidate / item['path'], output)
 				actual, hosts = artifact_support(output, source, business, scope)
 				support.update(actual)
-				consumers.update(hosts)
+				consumer_targets.update(hosts)
 				mode = 0o755 if source.startswith('Resources/') and output.suffix == '.sh' else 0o644
 				if os.name != 'nt':
 					output.chmod(mode)
@@ -904,22 +1101,42 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				# retaining the already verified expected digest for the copy audit.
 				artifacts.append({**item, 'sha256': item['sha256'].lower(), 'path': name,
 					'sourcePath': source, 'role': artifact_category(source, business), 'mode': mode})
-			manifest = _business_metadata(identity, business, scope, artifacts, repo, prepared, root)
-			manifest.update(supportedTargets=sorted(support), consumerTargets=sorted(consumers))
+			manifest = _business_metadata(identity, business, scope, artifacts, repo, prepared, root,
+				publishing=publishing)
+			manifest.update(supportedTargets=sorted(support), consumerTargets=sorted(consumer_targets))
 			file = prepared / manifest_name(scope)
 			file.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 			(prepared / 'checksums.txt').write_text(''.join(f"{item['sha256']}  {item['path']}\n" for item in artifacts), encoding='utf-8')
 			read_business(prepared, scope)
 			destination = business_root(root, business, scope) / v
+			manifest_path = (destination / manifest_name(scope)).relative_to(root).as_posix()
 			if destination.exists():
-				verify_business_inventory(destination)
+				previous = verify_business_inventory(destination)
+				if business in INSTALLABLE_PACKAGE_NAMES:
+					incoming = {item['sourcePath']: item['sha256'] for item in artifacts}
+					if any(item['sha256'] != incoming.get(item['sourcePath'])
+							for item in previous['artifacts'] if item['sourcePath'].endswith('.vspkg')):
+						raise ValueError(f'Published module archive differs; use a new {business} version')
+				if business in FEATURE_MODULE_BUSINESSES:
+					previous_core = previous.get('dependencies', {}).get('CoreSDK')
+					if previous_core is not None and previous_core != manifest.get('dependencies', {}).get('CoreSDK'):
+						raise ValueError(f'Published Bindings require their original CoreSDK build: {business}')
 				if scope in ('any', 'wasm32') and (destination / manifest_name(scope)).read_bytes() != file.read_bytes():
-					raise ValueError('Shared artifact identity differs; use a new business version')
-			ref = {'target': scope, 'version': v, 'manifest': (destination / manifest_name(scope)).relative_to(root).as_posix(), 'sha256': digest(file)}
+					if not rebuild_local_resources or business != 'Resources' or scope != 'any':
+						raise ValueError('Shared artifact identity differs; use a new business version')
+					retaining = [consumer for consumer, index in indexes.items()
+						if consumer not in (*publication_targets, 'any') and any(
+							ref['manifest'] == manifest_path
+							for ref in index['businesses'].get('Resources', {}).get('manifests', []))]
+					if retaining:
+						raise ValueError('Local Resources rebuild must update all existing consumers: ' + ', '.join(retaining))
+			ref = {'target': scope, 'version': v, 'manifest': manifest_path, 'sha256': digest(file)}
 			refs_by_business.setdefault(business, []).append(ref)
 			replacements.append((prepared, destination))
 		updated = json.loads(json.dumps(indexes))
-		updated.setdefault(target, {'businesses': {}})
+		changed_scopes = set(publication_targets)
+		for scope in publication_targets:
+			updated.setdefault(scope, {'businesses': {}})
 		for business, refs in refs_by_business.items():
 			previous_entry = updated[target]['businesses'].get(business, {})
 			updated[target]['businesses'][business] = {'version': identity['businessVersions'][business], 'manifests': refs,
@@ -936,8 +1153,16 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				previous_entry.get(field, False if field == 'partial' else None) == entry.get(field, False if field == 'partial' else None)
 				for field in ('version', 'manifests', 'partial', 'nativeVersion')):
 				entry['qualification'] = previous_entry['qualification']
+			for scope in shared_consumers:
+				other = updated[scope]['businesses'].get(business, {})
+				shared_reference = {'version': entry['version'], 'manifests': refs, 'partial': entry['partial']}
+				if other.get('qualification') is not None and all(other.get(key, False if key == 'partial' else None) == value
+						for key, value in shared_reference.items()):
+					shared_reference['qualification'] = other['qualification']
+				updated[scope]['businesses'][business] = shared_reference
 			for ref in refs:
 				if ref['target'] in ('any', 'wasm32'):
+					changed_scopes.add(ref['target'])
 					shared = updated.setdefault(ref['target'], {'businesses': {}})
 					previous_shared = shared['businesses'].get(business, {})
 					shared_entry = {'version': ref['version'], 'manifests': [ref]}
@@ -950,7 +1175,9 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 		for scope, index in updated.items():
 			index['target'] = scope
 			prospective.update(manifest_references(root, index, overlay))
-		_dependency_closure(root, prospective, overlay)
+		retained = _dependency_closure(root, prospective, overlay)
+		if target in NATIVE_TARGETS:
+			_installable_dependency_records(retained, target)
 		backup = scratch_directory(repo) / ('veroscript-business-backup-' + uuid.uuid4().hex)
 		backup.mkdir()
 		moved, files_before = [], {}
@@ -964,7 +1191,8 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 					move_directory(destination, saved)
 				moved.append((destination, saved))
 				move_directory(prepared, destination)
-			for scope, index in updated.items():
+			for scope in sorted(changed_scopes):
+				index = updated[scope]
 				file = collection_index(root, scope)
 				files_before[file] = file.read_bytes() if file.exists() else None
 				file.parent.mkdir(parents=True, exist_ok=True)
@@ -979,7 +1207,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 			prepared_file = stage / 'root-index.json'
 			prepared_file.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
 			os.replace(prepared_file, file)
-			for scope in updated:
+			for scope in sorted(changed_scopes):
 				verify_collection(root, scope)
 		except BaseException:
 			for destination, saved in reversed(moved):
@@ -1132,12 +1360,24 @@ def main():
 	parser.add_argument('--candidate', type=Path)
 	parser.add_argument('--release-directory', type=Path)
 	parser.add_argument('--target', choices=DISTRIBUTION_SCOPES, default=host_target())
+	parser.add_argument('--shared-consumer', choices=tuple(NATIVE_TARGETS), action='append', default=[],
+		help='Update another desktop index from the same portable Resources/editor candidate; repeat as needed')
+	parser.add_argument('--rebuild-local-resources', action='store_true',
+		help='Replace an unpublished local Resources version and update all its consumer indexes in one transaction')
 	parser.add_argument('--dry-run', action='store_true')
+	parser.add_argument('--runtime-only', action='store_true',
+		help='Materialize the portable Runtime and the requested .vspkg archives without their SDKs')
 	parser.add_argument('--require-complete', action='store_true')
 	parser.add_argument('--check-source', action='store_true')
 	args = parser.parse_args()
+	if args.shared_consumer and args.command != 'publish':
+		parser.error('--shared-consumer is only supported by publish')
+	if args.rebuild_local_resources and args.command != 'publish':
+		parser.error('--rebuild-local-resources is only supported by publish')
 	if args.dry_run and args.command != 'prune':
 		parser.error('--dry-run requires prune')
+	if args.runtime_only and (args.command != 'materialize' or not args.business):
+		parser.error('--runtime-only requires materialize and at least one module --business')
 	if (args.require_complete or args.check_source) and args.command != 'verify':
 		parser.error('--require-complete/--check-source require verify')
 	repo = args.repo_root.resolve()
@@ -1148,6 +1388,7 @@ def main():
 			config.update(sourceInventory=check_product_inventory(repo),
 				businessPaths={name: business_route(name) for name in ALL_BUSINESSES},
 				installerBusinesses=list(INSTALLER_BUSINESSES), ideBusinesses=list(IDE_BUSINESSES), nativeBusinesses=list(BUSINESSES),
+				sdkModuleBusinesses=list(SDK_MODULE_BUSINESSES),
 				targetBusinesses={target: list(target_businesses(target, optional=True)) for target in RELEASE_TARGETS},
 				distributionScopes=list(DISTRIBUTION_SCOPES), artifactCategories=list(ARTIFACT_CATEGORIES),
 				collectionSchemaVersion=COLLECTION_SCHEMA, targetIndexSchemaVersion=INDEX_SCHEMA, businessManifestSchemaVersion=BUSINESS_SCHEMA)
@@ -1160,7 +1401,8 @@ def main():
 	elif args.command == 'publish':
 		if not args.candidate:
 			parser.error('--candidate is required')
-		publish_businesses(repo, args.candidate, root, args.business)
+		publish_businesses(repo, args.candidate, root, args.business, shared_consumers=args.shared_consumer,
+			rebuild_local_resources=args.rebuild_local_resources)
 	elif args.command == 'publish-component':
 		if not args.candidate or not args.business or len(args.business) != 1 or not args.version or args.target not in RELEASE_TARGETS:
 			parser.error('publish-component requires --candidate, one --business, --version and a native/mobile consumer --target')
@@ -1196,7 +1438,8 @@ def main():
 			if stage.exists() and any(stage.iterdir()):
 				raise ValueError('Audit staging directory must be empty')
 			stage.mkdir(parents=True, exist_ok=True)
-			materialize_businesses(root, index, stage)
+			materialize_businesses(root, index, stage,
+				businesses=args.business if args.runtime_only else None, runtime_only=args.runtime_only)
 		print(f"Business releases verified: {len(index['businesses'])} businesses, {args.target}")
 
 

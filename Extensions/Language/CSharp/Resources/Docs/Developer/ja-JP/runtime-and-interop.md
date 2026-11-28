@@ -52,6 +52,8 @@ session は `LoadSource`、`LoadFile`、`LoadPackage`、`Reload`、`ReloadPackag
 
 [C# セッションとランタイム — 保持された callable の破棄](../../User/ja-JP/session.md#callable-disposal) を参照してください。
 
+マネージドコールバックを呼び出す可能性があるネイティブ処理には `NativeLifetime(..., mayInvokeCallbacks: true)` を使います。スクリプトのクリーンアップを伴う値の解放も対象です。破棄が成功してから、同じスレッドでそのような呼び出しの最外層が戻るまでコールバックルートの解放を遅延させます。[セッションの破棄](../../User/ja-JP/session.md#session-disposal)を参照してください。
+
 ネイティブ呼び出しは実行とネイティブビューのコピーが終了するまで値とパッケージのマネージド所有者を保持します。ブロックするチャネル操作と map/set のビジターは受信側を保持し、引数や要素のリストはインデクサーが生成した各値のラッパーをネイティブ側での使用終了まで保持します。GC による早期ファイナライズを防ぎますが、明示的な破棄とコールバックの有効範囲の規則は引き続き適用されます。回帰検証ではネイティブ受信、ビジター、オンデマンドのリストマーシャリング中に GC を強制し、最適化された .NET 8/9 実行と NativeAOT のパッケージ利用側で確認します。
 
 <a id="managed-marshalling-maintenance"></a>

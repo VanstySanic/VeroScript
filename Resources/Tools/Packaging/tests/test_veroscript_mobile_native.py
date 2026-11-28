@@ -30,6 +30,7 @@ from veroscript_mobile_release import stage_mobile_candidate
 from veroscript_business_release import load_versions, publish_businesses, verify_collection, business_root, read_business
 from test_veroscript_mobile import ar, macho, elf
 from test_veroscript_mobile_native_static import relocatable
+from mobile_release_fixtures import BUSINESS_VERSIONS, NATIVE_VERSION, next_patch
 
 
 class NativeMobileStageTests(unittest.TestCase):
@@ -81,13 +82,16 @@ class NativeMobileStageTests(unittest.TestCase):
 			arch, variant = SLICES[target][name]
 			binary = ar(relocatable(183 if arch == 'arm64-v8a' else 62)) if target == 'android' else ar(macho(
 				cpu=0x1000007 if arch == 'x64' else 0x100000C, platform=7 if variant == 'simulator' else 2))
+
 			def write(route, data):
 				path = prefix / route
 				path.parent.mkdir(parents=True, exist_ok=True)
 				path.write_bytes(data)
-			def config(package, version='0.1.1'):
+
+			def config(package, version):
 				write(f'lib/cmake/{package}/{package}Config.cmake', b'# Synthetic installed package\n')
 				write(f'lib/cmake/{package}/{package}ConfigVersion.cmake', version_config(version).encode())
+
 			if '--component' not in arguments:
 				write('lib/libcurl.a', binary)
 				config('CURL', '8.13.0')
@@ -113,7 +117,7 @@ class NativeMobileStageTests(unittest.TestCase):
 				write('include/' + component + '/' + path.name, path.read_bytes())
 			for notice in MODULE_NOTICES.get(component, ()):
 				write(notice, b'Synthetic redistribution notice\n')
-			config('VeroScript' + component)
+			config('VeroScript' + component, BUSINESS_VERSIONS[component])
 		return run
 
 	def seal_qualification(self, sdk, target):
@@ -131,30 +135,51 @@ class NativeMobileStageTests(unittest.TestCase):
 				with self.subTest(target=target, business=business):
 					sdk = self.root / (target + '-' + business)
 					with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer(target)):
-						stage_native_sdk(REPO, sdk, business, target, builds, '0.1.1')
+						stage_native_sdk(REPO, sdk, business, target, builds, NATIVE_VERSION)
+					metadata = json.loads((sdk / 'mobile-native-sdk.json').read_text(encoding='utf-8'))
+					self.assertEqual(metadata['bundledNativeVersions'], {
+						name: BUSINESS_VERSIONS[name] for name in metadata['bundledBusinesses']})
 					self.seal_qualification(sdk, target)
-					verify_native_cmake_sdk(sdk, business, target, '0.1.1', REPO)
+					verify_native_cmake_sdk(sdk, business, target, NATIVE_VERSION, REPO)
+
+	def test_mobile_component_version_receipt_must_match_every_slice(self):
+		target = 'android'
+		business = 'Gui'
+		sdk = self.root / 'mixed-module-versions'
+		with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer(target)):
+			stage_native_sdk(REPO, sdk, business, target, self.builds(target), NATIVE_VERSION)
+		path = sdk / 'mobile-native-sdk.json'
+		metadata = json.loads(path.read_text(encoding='utf-8'))
+		self.assertEqual(metadata['bundledNativeVersions']['Gui'], BUSINESS_VERSIONS['Gui'])
+		self.assertEqual(metadata['bundledNativeVersions']['Font'], BUSINESS_VERSIONS['Font'])
+		metadata['bundledNativeVersions']['Font'] = next_patch(BUSINESS_VERSIONS['Font'])
+		path.write_text(json.dumps(metadata), encoding='utf-8')
+		with self.assertRaisesRegex(ValueError, 'component versions disagree with CMake exports'):
+			verify_native_cmake_sdk(sdk, business, target, NATIVE_VERSION, REPO, require_consumer=False)
 
 	def test_android_sdl_bridge_is_shared_and_wrong_static_kind_is_rejected(self):
 		self.assertEqual(required_service_libraries('Sdl3', 'android'), {'lib/libVeroScriptSdl3.so'})
 		self.assertEqual(required_service_libraries('Sdl3', 'ios'), {'lib/libVeroScriptSdl3.a'})
 		with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer('android', wrong_sdl_kind=True)):
 			with self.assertRaisesRegex(ValueError, 'service library: Sdl3'):
-				stage_native_sdk(REPO, self.root / 'bad-sdl', 'Sdl3', 'android', self.builds('android'), '0.1.1')
+				stage_native_sdk(REPO, self.root / 'bad-sdl', 'Sdl3', 'android', self.builds('android'), NATIVE_VERSION)
+
 	def test_curl_private_dependencies_normalize_before_inventory_and_reject_resealed_paths(self):
 		for target in SLICES:
 			with self.subTest(target=target):
 				install = self.installer(target)
+
 				def legacy_install(arguments, **kwargs):
 					install(arguments, **kwargs)
 					if '--component' not in arguments:
 						prefix = Path(arguments[arguments.index('--prefix') + 1])
 						(prefix / 'lib/cmake/CURL/CURLConfig.cmake').write_text('set(CURL_LIBRARIES CURL::libcurl)\nset(CURL_LIBRARIES_PRIVATE "/former-publisher/libssl.a")\n')
+
 				sdk = self.root / ('relocatable-curl-' + target)
 				with patch('veroscript_mobile_native.subprocess.run', side_effect=legacy_install):
-					stage_native_sdk(REPO, sdk, 'Curl', target, self.builds(target), '0.1.1')
+					stage_native_sdk(REPO, sdk, 'Curl', target, self.builds(target), NATIVE_VERSION)
 				self.seal_qualification(sdk, target)
-				verify_native_cmake_sdk(sdk, 'Curl', target, '0.1.1', REPO)
+				verify_native_cmake_sdk(sdk, 'Curl', target, NATIVE_VERSION, REPO)
 				metadata_path = sdk / 'mobile-native-sdk.json'
 				metadata = json.loads(metadata_path.read_text())
 				relative = 'slices/' + next(iter(SLICES[target])) + '/lib/cmake/CURL/CURLConfig.cmake'
@@ -164,13 +189,13 @@ class NativeMobileStageTests(unittest.TestCase):
 				metadata['files'][relative] = hashlib.sha256(config.read_bytes()).hexdigest()
 				metadata_path.write_text(json.dumps(metadata))
 				with self.assertRaisesRegex(ValueError, 'Non-relocatable'):
-					verify_native_cmake_sdk(sdk, 'Curl', target, '0.1.1', REPO)
+					verify_native_cmake_sdk(sdk, 'Curl', target, NATIVE_VERSION, REPO)
 
 	def test_android_nested_runtime_plugins_are_stripped_before_inventory(self):
 		from veroscript_mobile import strip_mobile_debug
 		with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer('android')), \
 				patch('veroscript_mobile_native.strip_mobile_debug', wraps=strip_mobile_debug) as strip:
-			stage_native_sdk(REPO, self.root / 'nested-boost', 'Boost', 'android', self.builds('android'), '0.1.1')
+			stage_native_sdk(REPO, self.root / 'nested-boost', 'Boost', 'android', self.builds('android'), NATIVE_VERSION)
 		plugins = [call.args[0] for call in strip.call_args_list if call.args[0].name == 'libVeroScriptBoostRuntime.so']
 		self.assertEqual(len(plugins), len(SLICES['android']))
 		self.assertTrue(all(path.parent.as_posix().endswith('/lib/veroscript/modules') for path in plugins))
@@ -235,7 +260,7 @@ class NativeMobileStageTests(unittest.TestCase):
 			for business in ('Json', 'RmlUi', 'Sdl3'):
 				sdk = self.root / ('publish-' + target + '-' + business)
 				with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer(target)):
-					stage_native_sdk(REPO, sdk, business, target, builds, '0.1.1')
+					stage_native_sdk(REPO, sdk, business, target, builds, NATIVE_VERSION)
 				self.seal_qualification(sdk, target)
 				inputs[business] = [sdk]
 			candidate = self.root / ('candidate-' + target)
@@ -244,19 +269,19 @@ class NativeMobileStageTests(unittest.TestCase):
 			index = verify_collection(collection, target, REPO)
 			self.assertEqual(set(index['businesses']), set(inputs))
 			for business in inputs:
-				manifest = read_business(business_root(collection, business, target) / '0.1.1', target)
+				manifest = read_business(business_root(collection, business, target) / config['businesses'][business], target)
 				self.assertEqual(manifest['mobileNativeSdkPolicyVersion'], 1)
 				self.assertEqual(manifest['dependencies'], {})
 				self.assertNotIn('modulePackagePolicyVersion', manifest)
 			changed = copy.deepcopy(config)
-			changed['businesses']['RmlUi'] = '0.1.2'
+			changed['businesses']['RmlUi'] = next_patch(config['businesses']['RmlUi'])
 			candidate = self.root / ('update-' + target)
 			stage_mobile_candidate(REPO, candidate, changed, target, {'RmlUi': inputs['RmlUi']})
 			publish_businesses(REPO, candidate, collection)
 			index = verify_collection(collection, target, REPO)
-			self.assertEqual(index['businesses']['RmlUi']['version'], '0.1.2')
-			self.assertEqual(index['businesses']['Json']['version'], '0.1.1')
-			self.assertFalse((business_root(collection, 'RmlUi', target) / '0.1.1').exists())
+			self.assertEqual(index['businesses']['RmlUi']['version'], changed['businesses']['RmlUi'])
+			self.assertEqual(index['businesses']['Json']['version'], config['businesses']['Json'])
+			self.assertFalse((business_root(collection, 'RmlUi', target) / config['businesses']['RmlUi']).exists())
 
 	def test_ios_build_reuse_still_needs_xcode_before_inspecting_inputs(self):
 		for entry_name, arguments in (

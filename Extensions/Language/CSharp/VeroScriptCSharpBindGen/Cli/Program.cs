@@ -9,7 +9,7 @@ string productVersion = typeof(CSharpBindGen).Assembly
 	.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
 	.Split('+', 2)[0]
 	?? typeof(CSharpBindGen).Assembly.GetName().Version?.ToString(3)
-	?? "0.1.1";
+	?? "0.2.1";
 if (args is ["--help"] or ["-h"])
 {
 	PrintUsage(productVersion);
@@ -173,12 +173,12 @@ try
 			projectOutputs.Add((manifestPath, project.ManifestJson));
 		}
 
-		ValidateOutputPaths(inputs, projectOutputs.Select(output => output.Path));
+		ValidateOutputPaths(inputs.Concat(references), projectOutputs.Select(output => output.Path));
 		WriteAllAtomically(projectOutputs);
 		return 0;
 	}
 
-	ValidateOutputPaths(inputs, [catalogPath, apiPath, registrationPath, aotBridgePath]);
+	ValidateOutputPaths(inputs.Concat(references), [catalogPath, apiPath, registrationPath, aotBridgePath]);
 
 	CSharpBindGenResult result = CSharpBindGen.GenerateBindingsFromFiles(inputs,
 		parseOptions, bindOptions);

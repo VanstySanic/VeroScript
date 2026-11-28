@@ -10,6 +10,7 @@
   "lsp.rename.missing_document_position": "缺少 textDocument/position",
   "lsp.rename.no_identifier_under_caret": "游標處沒有可重新命名的識別字",
   "lsp.rename.symbol_cannot_be_renamed": "此符號不能重新命名",
+  "lsp.rename.unsupported_line_endings": "重新命名不支援單獨的 CR 換行符號。請將受影響的文件轉為 LF 或 CRLF 後再試一次。",
   "lsp.request_cancelled": "請求已取消",
   "lsp.request_timed_out": "請求已逾時",
   "lsp.semantic_queue_full": "語義分析佇列已滿",

@@ -68,6 +68,14 @@
 
 `GetLastJitStats()` 的 `NativeLeafExecutions`、`NativeCfgExecutions`、`BridgeExecutions`、`LinearExecutions`、`VmTrampolineExecutions` 是實際入口，與編譯數分開。scalar／直接呼叫／型別化迴圈可為巢狀事件，不可加到函式入口次數；inclusive 時間也不可跨函式相加。
 
+## 已準備重載的值所有權
+
+<a id="prepared-reload-ownership"></a>
+
+`PrepareReloadApplication` 會在初始化候選時暫停上一世代的值根。`FPreparedReloadView` 將候選模組和全域值提供給所屬執行緒的驗證回呼。暫時原型在候選交易內求值繼承的預設值，並停用偵錯回呼及原生值根的保留。重載結算前清除暫時值時，應保護仍有效的值根。回復會還原上一世代仍保有的值根。提交會讓上一世代的值根失效，並完成可移轉值根的移轉。驗證與存取回呼期間須維持防止重入的保護。
+
+Application 的 `VeroScriptPreparedInspectionTests` 涵蓋 VM 中的驗證、借用值、巢狀讀取、回復與提交。有 AsmJit 後端目標時，`.Jit` 測試也會涵蓋 Mixed 與 JIT。
+
 <!-- docs-navigation -->
 
 ---

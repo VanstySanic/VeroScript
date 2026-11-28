@@ -258,6 +258,12 @@ Query `session.GetJitBackendInfo().CapabilityFlags` with `VeroScriptJitBackendCa
 
 `VeroScriptRuntime.Translate(englishMessage)` translates a diagnostic using the current process-wide language and catalogs. Unknown messages, including embedded NUL characters, are returned unchanged; empty input returns an empty string. Null input and invalid UTF-16 are rejected. The binding copies the module-owned UTF-8 buffer from `vs_interop_locale_translate` into a managed string and releases it with `vs_interop_buffer_destroy` on success or failure.
 
+<a id="session-disposal"></a>
+
+## Session disposal
+
+After `VeroScriptSession.Dispose()` succeeds, the managed wrapper rejects further use. A native call or teardown already in progress may continue delivering callbacks until it returns. Keep the application state used by those callbacks available until then. The creator-thread and borrowed-value rules still apply.
+
 ## Retained callable disposal
 
 <a id="callable-disposal"></a>

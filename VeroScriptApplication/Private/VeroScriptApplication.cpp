@@ -144,9 +144,14 @@ namespace VeroScript::Application
 					Fail("component-path", "external components cannot contain a build-machine path", Field);
 				}
 			}
-			Keys(D.at("requirements"), {"coreVersion", "coreBuild", "capabilities"}, "requirements");
-			if (D.at("requirements").value("coreVersion", "") != "0.1.1" ||
-			    !D.at("requirements").at("capabilities").is_array() || !D.at("resources").is_array() ||
+			const auto& Requirements = D.at("requirements");
+			Keys(Requirements, {"coreVersion", "coreBuild", "capabilities"}, "requirements");
+			const auto CoreVersion = FormatVersion(VEROSCRIPT_VERSION);
+			if (Requirements.value("coreVersion", "") != CoreVersion)
+			{
+				Fail("application-requirements", "application Core version mismatch (expected " + CoreVersion + ")");
+			}
+			if (!Requirements.at("capabilities").is_array() || !D.at("resources").is_array() ||
 			    !D.at("services").is_object() || !D.at("extensions").is_object())
 			{
 				Fail("application-requirements", "invalid application requirements or extension metadata");
@@ -1683,7 +1688,7 @@ namespace VeroScript::Application
 			const J D{{"format", "veroscript-application"}, {"formatVersion", "0.1.1"},
 			    {"id", Name}, {"version", Version},
 			    {"entry", {{"kind", "compiled-image"}, {"path", "program/entry.bin"}, {"packageName", Name}, {"packageVersion", std::to_string(PackageVersion)}}},
-			    {"platform", "portable"}, {"requirements", {{"coreVersion", "0.1.1"}, {"capabilities", J::array()}}},
+			    {"platform", "portable"}, {"requirements", {{"coreVersion", FormatVersion(VEROSCRIPT_VERSION)}, {"capabilities", J::array()}}},
 			    {"runtime", {{"mode", "external"}}}, {"environment", {{"mode", "external"}, {"requirements", J::array()}}},
 			    {"services", J::object()}, {"resources", J::array()}, {"files", InventoryPath}, {"extensions", J::object()}};
 			auto Files = Resources;

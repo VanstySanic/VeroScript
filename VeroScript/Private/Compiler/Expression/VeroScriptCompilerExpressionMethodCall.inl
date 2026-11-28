@@ -68,6 +68,13 @@
 					    Expression.Location);
 					return false;
 				}
+				if (bBuiltinContainerOwner && IsKnownContainerMutator(MethodCall.Method))
+				{
+					if (const auto Writeback = CompileComputedPropertyMutation(Emitter, Expression, true))
+					{
+						return *Writeback;
+					}
+				}
 				const bool bReceiverIsConst = IsConstAssignTarget(*MethodCall.Object);
 				if (bOwnerTypeKnown && !bStaticTypeReceiver)
 				{
@@ -303,7 +310,7 @@
 							return false;
 						}
 						const bool bHostStatic =
-						    HostNative->bHostStaticMethod || HostNative->ParamTypes.empty() || HostNative->ParamTypes[0] != ENativeType::HostObject;
+						    !NativeHasImplicitHostReceiver(*HostNative);
 						if (bStaticTypeReceiver && !bHostStatic)
 						{
 							ReportError(
@@ -326,6 +333,21 @@
 							    "wrong argument count for method: " + MethodCall.Method,
 							    Expression.Location);
 							return false;
+						}
+						if (!bHostStatic && IsStructType(OwnerTypeName))
+						{
+							const auto* Host = ActiveBindings ? ActiveBindings->FindType(HostNative->HostTypeName) : nullptr;
+							const bool Mutable = Host && std::any_of(Host->Members.begin(), Host->Members.end(), [&](const auto& M)
+							{
+								return M.NativeName == HostNative->Name && !M.bConstMethod;
+							});
+							if (Mutable)
+							{
+								if (const auto Writeback = CompileComputedPropertyMutation(Emitter, Expression, true))
+								{
+									return *Writeback;
+								}
+							}
 						}
 						if (bStaticTypeReceiver)
 						{
@@ -364,7 +386,8 @@
 							{
 								const auto Flag = NativeParamFlagAt(*HostNative, ParamIndex);
 								if (!CompileOperatorArgument(Emitter, *MethodArguments[ArgumentIndex],
-								        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName, Expression.Location))
+								        ((Flag & NativeParamFlagConstRef) ? "const ref " : "ref ") + ParamTypeName,
+								        Expression.Location, HostNative->ParamTypes[ParamIndex] == ENativeType::HostObject))
 								{
 									return false;
 								}
@@ -447,6 +470,13 @@
 					    Expression.Location,
 					    {MethodCall.Method});
 					return false;
+				}
+				if (!bStaticTypeReceiver && MethodDecl && !MethodDecl->bIsConst && !MethodDecl->bIsStatic && IsStructType(OwnerTypeName))
+				{
+					if (const auto Writeback = CompileComputedPropertyMutation(Emitter, Expression, true))
+					{
+						return *Writeback;
+					}
 				}
 				std::string DynamicArrayElementType;
 				const bool bDynamicArrayPush = bOwnerTypeKnown && MethodCall.Method == "push" && Runtime::ParseDynamicArrayElementType(OwnerTypeName, DynamicArrayElementType);

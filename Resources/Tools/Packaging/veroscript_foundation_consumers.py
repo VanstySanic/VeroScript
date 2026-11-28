@@ -20,7 +20,7 @@ from veroscript_foundation import foundation_dependencies
 def verify_foundation_consumers(repo, candidate, builds, selected, target, core_sdk=None, *, bindings=True, jobs=2, cpp_sdk=None):
 	with tempfile.TemporaryDirectory(prefix='veroscript-foundation-独立 SDK-', dir=scratch_directory(repo)) as temporary:
 		work = Path(temporary)
-		prefixes, package_prefixes = [], {}
+		prefixes, package_prefixes, package_versions = [], {}, {}
 		for archive in sorted((candidate / 'modules').iterdir()):
 			if archive.suffix == '.vspkg':
 				continue
@@ -35,6 +35,8 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 			prefix = work / archive.name.removesuffix('.tar.gz').removesuffix('.zip')
 			prefixes.append(prefix)
 			package_prefixes[artifact_business(archive.name)] = prefix
+			metadata = json.loads((prefix / 'veroscript-module.json').read_text(encoding='utf-8'))
+			package_versions[metadata['business']] = metadata['version']
 		if bindings and any(name != 'Sdl3' for name in selected):
 			if core_sdk is None:
 				raise ValueError('Foundation script SDK consumption requires --core-sdk')
@@ -54,6 +56,8 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 					   '-DVEROSCRIPT_FOUNDATION_MODULES=' + ';'.join(modules),
 					   '-DVEROSCRIPT_TEST_BINDINGS=' + ('ON' if script else 'OFF'),
 					   '-DVEROSCRIPT_PACKAGING_PYTHON=' + sys.executable]
+			command += ['-DVEROSCRIPT_REQUIRED_' + business + '_VERSION=' + value
+				for business, value in package_versions.items()]
 			if framework_only:
 				command += ['-DVEROSCRIPT_TEST_GUI_FRAMEWORK_ONLY=ON']
 			if core_sdk is not None:
@@ -83,7 +87,8 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 					needed, pending = {business}, [business]
 					while pending:
 						item = pending.pop()
-						dependencies = set(foundation_dependencies(item, build_cache(builds[item]), False)) - needed
+						dependencies = set(foundation_dependencies(item, build_cache(builds[item]), False,
+							windows=target.startswith('win-'))) - needed
 						needed.update(dependencies)
 						pending.extend(dependencies)
 					consume('isolated ' + business, [business], [package_prefixes[name] for name in sorted(needed)], False)

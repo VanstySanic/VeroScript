@@ -269,6 +269,9 @@ namespace VeroScript
 		std::string EnumUnderlyingTypeName = "int";
 		// Generic prototypes retain the owners of their generated native bridges.
 		std::vector<std::pair<void*, std::shared_ptr<void>>> CallbackLifetimes;
+		// Optional nominal parent for class assignability. Runtime handles still
+		// verify that the actual object supports the requested host view.
+		std::string BaseTypeName;
 	};
 
 	/**
@@ -360,6 +363,12 @@ namespace VeroScript
 		virtual std::uint64_t GetRevision() const noexcept
 		{
 			return 0;
+		}
+		// An owning snapshot keeps its runtime table and callback owners unchanged
+		// for its entire lifetime. A mutable versioned catalog must return false.
+		virtual bool IsRuntimeSnapshot() const noexcept
+		{
+			return false;
 		}
 
 		// Metadata mirror of free functions (no callbacks).
@@ -461,6 +470,35 @@ namespace VeroScript
 		return Native == Lookup || (Lookup.substr(0, 6) == std::string_view("\x1f" "host.", 6)
 			&& Native.size() > Lookup.size() && Native.substr(0, Lookup.size()) == Lookup
 			&& Native[Lookup.size()] == '#');
+	}
+
+	inline bool NativeHasImplicitHostReceiver(const FNativeFunction& Native)
+	{
+		const std::string_view Name = Native.Name;
+		return !Native.bHostStaticMethod && !Native.ParamTypes.empty() &&
+		    Native.ParamTypes.front() == ENativeType::HostObject &&
+		    (Name.rfind("\x1f" "host.", 0) == 0 || Name.rfind("\x1f" "hostop.", 0) == 0);
+	}
+
+	inline bool SameHostTypeProvider(const FHostTypeDesc& Left, const FHostTypeDesc& Right) noexcept
+	{
+		return Left.Origin.ProviderId == Right.Origin.ProviderId &&
+		    !Left.ProviderIdentity.owner_before(Right.ProviderIdentity) &&
+		    !Right.ProviderIdentity.owner_before(Left.ProviderIdentity);
+	}
+
+	inline bool NativeHostParameterAllowsNull(const IHostBindingCatalog* Catalog,
+	    const FNativeFunction& Native, std::size_t Index, std::string_view TypeName)
+	{
+		if (Index >= Native.ParamTypes.size() || Native.ParamTypes[Index] != ENativeType::HostObject ||
+		    (Index == 0 && NativeHasImplicitHostReceiver(Native)))
+		{
+			return false;
+		}
+		if (TypeName == "object") return true;
+		const auto* Type = Catalog ? Catalog->FindType(TypeName) : nullptr;
+		return Type ? Type->Kind == EHostTypeKind::Class :
+		              (NativeParamFlagAt(Native, Index) & NativeParamFlagNullable) != 0;
 	}
 
 	inline std::string MakeHostOperatorNativeName(
@@ -594,6 +632,12 @@ namespace VeroScript
 		{
 			return Revision;
 		}
+		bool IsRuntimeSnapshot() const noexcept override
+		{
+			return bRuntimeSnapshot;
+		}
+
+		std::shared_ptr<const IHostBindingCatalog> CreateRuntimeSnapshot() const;
 
 
 		const std::vector<FHostFunctionDesc>& GetFunctions() const override
@@ -854,6 +898,8 @@ namespace VeroScript
 			bool bInheritable,
 			std::string& OutErrorMessageId);
 
+		bool SetTypeBase(FHostTypeId TypeId, FHostTypeId BaseId, std::string& OutErrorMessageId);
+
 		/**
 		 * Select strong/scoped semantics for a host enum. Enabling this stamps all
 		 * enum members with the registered canonical type name. Disabling is rejected
@@ -938,6 +984,7 @@ namespace VeroScript
 		std::uint32_t NextTypeId = 1;
 		std::uint32_t NextGenericTemplateId = 1;
 		std::uint64_t Revision = 0;
+		bool bRuntimeSnapshot = false;
 	};
 
 	// Human-readable signature, e.g. `int (int, string)` or `Actor (Widget)`.

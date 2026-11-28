@@ -500,6 +500,7 @@ namespace VeroScript::Gui
 		}
 		Listeners.clear();
 		LifecycleObserver = {};
+		LifecycleActivity = {};
 		PaintCallback = {};
 		ControlCallback = {};
 		ChildrenChangedCallback = {};
@@ -751,7 +752,8 @@ namespace VeroScript::Gui
 		}
 		const auto Owner = Context.lock();
 		auto& Cell = Properties[static_cast<std::size_t>(Property)];
-		if (Cell.Getter && (!Owner || !Owner->bUpdating))
+		// An inherited read can evaluate a getter higher in the mounted tree.
+		if ((Owner && Owner->bValidatingCandidate) || (Cell.Getter && (!Owner || !Owner->bUpdating)))
 		{
 			if (!Cell.bCommitted)
 			{
@@ -818,6 +820,7 @@ namespace VeroScript::Gui
 		    Listeners.end());
 		auto Connection = std::make_shared<FEventConnection>();
 		Connection->Thread = Thread;
+		Connection->Widget = weak_from_this();
 		Connection->Type = Type;
 		Connection->bCapture = bCapture;
 		Connection->Callback = std::move(Callback);
@@ -842,11 +845,21 @@ namespace VeroScript::Gui
 
 	bool FWidget::SetLifecycleObserver(FLifecycleObserver Observer, std::string& Error)
 	{
+		return SetLifecycleObserverWithActivity(std::move(Observer), {}, Error);
+	}
+
+	bool FWidget::SetLifecycleObserverWithActivity(FLifecycleObserver Observer, FLifecycleActivity Activity, std::string& Error)
+	{
 		if (!Check(Error, true))
 		{
 			return false;
 		}
 		LifecycleObserver = std::move(Observer);
+		LifecycleActivity = LifecycleObserver ? std::move(Activity) : FLifecycleActivity{};
+		if (const auto Owner = Context.lock())
+		{
+			Owner->RequestFrame();
+		}
 		return true;
 	}
 
@@ -904,7 +917,11 @@ namespace VeroScript::Gui
 		{
 			Error = "gui.getter_mutation: property getters must be read-only";
 		}
-		else if (const auto Owner = Context.lock(); bMutation && Owner && Owner->bRendering)
+		else if (const auto Owner = Context.lock(); bMutation && Owner && Owner->bValidatingCandidate)
+		{
+			Error = "gui.reentrant_operation: the mounted context is read-only during candidate validation";
+		}
+		else if (bMutation && Owner && Owner->bRendering)
 		{
 			Error = "gui.mutation_during_render";
 		}

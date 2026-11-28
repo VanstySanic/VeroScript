@@ -557,7 +557,7 @@ namespace VeroScript::Gui
 		};
 	} // namespace
 
-	bool FMarkupRuntime::Apply(FContext& Context, std::uint64_t Round, std::string& Error)
+	bool FMarkupRuntime::Apply(FContext& Context, std::uint64_t Round, std::string& Error, const bool bValidateOnly)
 	{
 		if (LastContext.lock().get() == &Context && LastRound == Round)
 		{
@@ -916,6 +916,7 @@ namespace VeroScript::Gui
 				}
 			}
 		}
+		if (bValidateOnly) return true;
 		// Resolve and validate every candidate before changing any live style slot.
 		for (std::size_t Index = 0; Index < Nodes.size(); ++Index)
 		{
@@ -1091,7 +1092,7 @@ namespace VeroScript::Gui
 			{
 				const auto Root = Scope->Root.lock();
 				if (Root && Root->Context.lock().get() == &Context && Scope->Script &&
-				    !Scope->Script->Synchronize(Error))
+				    Scope->Script->RequiresFrameSynchronization() && !Scope->Script->Synchronize(Error))
 				{
 					return false;
 				}

@@ -12,6 +12,13 @@
 		case EExprKind::Assign:
 			{
 				const FAssignExpr& Assign = static_cast<const FAssignExpr&>(Expression);
+				if (Assign.Target->Kind == EExprKind::IndexAccess || Assign.Target->Kind == EExprKind::MemberAccess)
+				{
+					if (const auto Writeback = CompileComputedPropertyMutation(Emitter, Expression, false))
+					{
+						return *Writeback;
+					}
+				}
 				if (!Assign.bIsCompound && CurrentFunction && CurrentFunction->bIsMethod && !CurrentFunction->bIsConstMethod && CurrentFunction->OwnerTypeIndex < Module->Types.size() && Assign.Target->Kind == EExprKind::Identifier && Assign.Value->Kind == EExprKind::Identifier)
 				{
 					const auto& TargetName = static_cast<const FIdentifierExpr&>(*Assign.Target).Name;
@@ -1203,15 +1210,19 @@
 						    : ResolveHostDispatchTypeName(FieldOwnerType);
 						const std::string HostPropType =
 						    HostPropOwner.empty() ? FieldOwnerType : HostPropOwner;
-						const bool bHostProperty = !HostPropType.empty() && FindNative(MakeHostPropertyGetterNativeName(HostPropType, MemberAccess.Member), HostGetterIndex) && FindNative(MakeHostPropertySetterNativeName(HostPropType, MemberAccess.Member), HostSetterIndex);
-						if (bHostProperty)
+						const auto* HostSetter = !HostPropType.empty() &&
+						        FindNative(MakeHostPropertyGetterNativeName(HostPropType, MemberAccess.Member), HostGetterIndex)
+						    ? FindNative(MakeHostPropertySetterNativeName(HostPropType, MemberAccess.Member), HostSetterIndex)
+						    : nullptr;
+						if (HostSetter)
 						{
-							if (!CompileBorrowedReceiver(Emitter, *MemberAccess.Object))
+							const bool bMutableReceiver = NativeParamFlagIsMutableRef(NativeParamFlagAt(*HostSetter, 0));
+							if (!CompilePropertyReceiver(Emitter, *MemberAccess.Object, HostSetter))
 							{
 								return false;
 							}
 							const std::uint16_t ObjTemp = AllocateAssignTemp();
-							Emitter.EmitU16Operand(EOpcode::StoreLocal, ObjTemp);
+							Emitter.EmitU16Operand(EOpcode::BindLocal, ObjTemp);
 							Emitter.EmitU16Operand(EOpcode::LoadLocal, ObjTemp);
 							Emitter.EmitCallNative(HostGetterIndex, 1);
 							std::uint16_t OldTemp = 0;
@@ -1269,7 +1280,7 @@
 							}
 							const std::uint16_t ValueTemp = AllocateAssignTemp();
 							Emitter.EmitU16Operand(EOpcode::StoreLocal, ValueTemp);
-							Emitter.EmitU16Operand(EOpcode::LoadLocal, ObjTemp);
+							Emitter.EmitU16Operand(bMutableReceiver ? EOpcode::MakeLocalRef : EOpcode::LoadLocal, ObjTemp);
 							Emitter.EmitU16Operand(EOpcode::LoadLocal, ValueTemp);
 							Emitter.EmitCallNative(HostSetterIndex, 2);
 							if (Assign.bFromPostfixIncDec)
@@ -2062,7 +2073,12 @@
 					{
 						return false;
 					}
-					if (!CompileBorrowedReceiver(Emitter, *MemberAccess.Object))
+					const auto HostPropOwner = ResolveHostDispatchTypeName(OwnerTypeName);
+					const auto& HostPropType = HostPropOwner.empty() ? OwnerTypeName : HostPropOwner;
+					std::uint16_t SetterIndex = 0;
+					const auto* HostSetter = HostPropType.empty() ? nullptr
+					    : FindNative(MakeHostPropertySetterNativeName(HostPropType, MemberAccess.Member), SetterIndex);
+					if (!CompilePropertyReceiver(Emitter, *MemberAccess.Object, HostSetter))
 					{
 						return false;
 					}
@@ -2084,24 +2100,17 @@
 					{
 						EmitValueCopy(Emitter, FieldTypeName);
 					}
-					if (!OwnerTypeName.empty())
+					if (HostSetter)
 					{
-						const std::string HostPropOwner =
-						    ResolveHostDispatchTypeName(OwnerTypeName);
-						const std::string HostPropType =
-						    HostPropOwner.empty() ? OwnerTypeName : HostPropOwner;
-						const std::string SetterName =
-						    MakeHostPropertySetterNativeName(HostPropType, MemberAccess.Member);
-						std::uint16_t SetterIndex = static_cast<std::uint16_t>(-1);
-						if (FindNative(SetterName, SetterIndex))
-						{
-							const std::uint16_t ValueTemp = AllocateAssignTemp();
-							Emitter.EmitU16Operand(EOpcode::StoreLocal, ValueTemp);
-							Emitter.EmitU16Operand(EOpcode::LoadLocal, ValueTemp);
-							Emitter.EmitCallNative(SetterIndex, 2);
-							Emitter.EmitU16Operand(EOpcode::LoadLocal, ValueTemp);
-							return true;
-						}
+						const std::uint16_t ValueTemp = AllocateAssignTemp();
+						Emitter.EmitU16Operand(EOpcode::StoreLocal, ValueTemp);
+						Emitter.EmitU16Operand(EOpcode::LoadLocal, ValueTemp);
+						Emitter.EmitCallNative(SetterIndex, 2);
+						Emitter.EmitU16Operand(EOpcode::LoadLocal, ValueTemp);
+						return true;
+					}
+					if (!HostPropType.empty())
+					{
 						std::uint16_t GetterIndex = static_cast<std::uint16_t>(-1);
 						if (FindNative(
 						        MakeHostPropertyGetterNativeName(
@@ -2180,6 +2189,14 @@
 						Emitter.EmitU16Operand(EOpcode::LoadThisField, AddString(Name));
 						return true;
 					}
+					std::uint16_t GlobalSlot = 0;
+					const std::string GlobalLinkage = ResolveGlobalLinkageName(Name, CurrentModulePath);
+					if (!GlobalLinkage.empty() && ResolveGlobal(GlobalLinkage, GlobalSlot))
+					{
+						Emitter.EmitU16Operand(EOpcode::StoreGlobal, GlobalSlot);
+						Emitter.EmitU16Operand(EOpcode::LoadGlobal, GlobalSlot);
+						return true;
+					}
 					// Host-subclass instance method: bare name may be a host-base property.
 					if (const std::string HostBase = CurrentMethodHostBaseTypeName();
 					    !HostBase.empty())
@@ -2209,22 +2226,8 @@
 							return false;
 						}
 					}
-					std::uint16_t GlobalSlot = 0;
-					const std::string GlobalLinkageName =
-					    ResolveGlobalLinkageName(Name, CurrentModulePath);
-					if (GlobalLinkageName.empty())
-					{
-						ReportError("undeclared identifier: " + Name, Expression.Location);
-						return false;
-					}
-					if (!ResolveGlobal(GlobalLinkageName, GlobalSlot))
-					{
-						ReportError("undeclared identifier: " + Name, Expression.Location);
-						return false;
-					}
-					Emitter.EmitU16Operand(EOpcode::StoreGlobal, GlobalSlot);
-					Emitter.EmitU16Operand(EOpcode::LoadGlobal, GlobalSlot);
-					return true;
+					ReportError("undeclared identifier: " + Name, Expression.Location);
+					return false;
 				}
 				ReportError("invalid assignment target", Expression.Location);
 				return false;

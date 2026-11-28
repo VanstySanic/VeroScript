@@ -9,6 +9,7 @@ if(TARGET VeroScriptGuiScript)
 	install(EXPORT VeroScriptGuiBindingsTargets NAMESPACE VeroScript::
 		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptGui" COMPONENT VeroScriptGuiBindings)
 endif()
+vs_prepare_sdk_version_check(VeroScriptGui "${VEROSCRIPT_GUI_VERSION}")
 foreach(_vs_package VeroScriptGui VeroScriptGuiFramework)
 	configure_package_config_file("${CMAKE_CURRENT_LIST_DIR}/${_vs_package}Config.cmake.in"
 		"${CMAKE_CURRENT_BINARY_DIR}/${_vs_package}Config.cmake"

@@ -29,6 +29,18 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 Distinguer les cibles réelles dans `supportedTargets` des cibles consommatrices autorisées dans `consumerTargets`. Un SDK wasm32 peut être référencé par les index natifs. La composition conserve des versions réelles compatibles et correspondantes des paquets.
 
+Une publication incrémentale peut conserver des versions antérieures dans l’index d’une cible ou comme dépendances d’un autre produit. Les manifestes des SDK de bureau Json et de la famille Network enregistrent dans `bindingCoreVersion` la version de Core requise par le composant optionnel Bindings. Pour un manifeste plus ancien dépourvu de ce champ, le vérificateur lit l’exigence exacte dans l’export CMake installé. La publication et le nettoyage conservent le SDK Core requis pour la même cible. Lorsqu’un identifiant de compilation est déclaré, le vérificateur le contrôle également.
+
+<a id="sdk-module-versions"></a>
+
+## Versions des modules SDK
+
+Les builds de bureau complets transmettent à CMake les versions configurées des modules SDK. Les builds mobiles à partir des sources transmettent les versions des modules SDK sélectionnés et de leurs dépendances de module incluses.
+
+`package-veroscript-modules.py --version` s’applique aux produits indiqués par `--business`, ou à la sélection par défaut en l’absence de `--business`. Les dépendances ajoutées automatiquement utilisent leur propre entrée dans `ReleaseVersions.json` ou dans le registre complet fourni via `--versions-file`.
+
+Avec `--skip-build` ou lors de la préparation d’un SDK déjà compilé pour une autre cible, réutilisez des builds produits avec les versions sélectionnées. Pour configurer une version de module différente, utilisez `VS_VEROSCRIPT_<MODULE>_VERSION` avec l’identifiant du produit en majuscules, par exemple `VS_VEROSCRIPT_RMLUI_VERSION`. Consultez [l’exigence de version de Gui](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/Developer/fr-FR/index.md#gui-release-version).
+
 ## Planification et points d’entrée de l’implémentation
 
 Exécutez depuis la racine du dépôt. `configuration` lit versions, chemins, couverture et versions de format du registre ; le plan utilise les mêmes fonctions de routage sans compiler, préparer ni publier d’artefacts. Répétez `--target` et `--business` pour limiter le plan. `indexSelections` peut référencer des manifestes natifs et partagés ; les entrées facultatives et tags de wheels exigent encore les sorties réelles des producteurs.
@@ -39,6 +51,14 @@ Les entrées source et commandes de compilation figurent dans [compilation et bu
 python Resources/Tools/Packaging/veroscript_business_release.py configuration
 python Resources/Tools/Packaging/veroscript_release_plan.py --target win-x64 --business Python --business Resources
 ```
+
+<a id="rebuild-local-resources"></a>
+
+## Reconstruire une distribution Resources locale non publiée
+
+Exécutez `veroscript_business_release.py publish` avec `--business Resources --rebuild-local-resources`. Utilisez `--candidate` pour choisir un candidat complet et vérifié qui contient uniquement Resources. Indiquez `--shared-consumer` pour chaque autre index de bureau qui référence la version remplacée. Le candidat indique la cible principale.
+
+La transaction remplace le contenu local et met à jour l’index `any` ainsi que les index de bureau concernés avec la nouvelle empreinte du manifeste. Après diffusion, attribuez une nouvelle version de Resources à tout contenu modifié.
 
 <a id="release-qualification"></a>
 

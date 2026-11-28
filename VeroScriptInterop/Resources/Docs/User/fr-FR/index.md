@@ -316,13 +316,15 @@ copie automatiquement en profondeur la charge utile d'un conteneur ou d'un objet
 dans une destination modifiable en conservant l'identité des conteneurs et des
 objets. Une destination empruntée en lecture seule est refusée.
 
-Les tableaux, les files d'attente, les piles, les deques, les cartes, les ensembles et les canaux ont des créations dédiées,
-compter, lire, contenir, envoyer, recevoir et fermer les opérations. Cartographier et définir les clés
-doivent être des types exacts pris en charge par le langage : entiers signés/non signés, UTF-8/UTF-16
-chaînes, énumérations de portée ou valeurs d'hôte. Les valeurs d'hôte utilisent l'identité par défaut, ou
-un protocole d'égalité/timbre de hachage enregistré. Une clé de carte manquante renvoie le succès
-avec `out_found == 0` et n'écrase pas la valeur de sortie. Recevoir de
-un canal ouvert peut bloquer ; la fermeture d'une chaîne réveille les serveurs.
+Les tableaux, files, piles, deques, maps, ensembles et canaux disposent
+d'opérations dédiées. Les clés de map et de set acceptent les types pris en charge
+par le langage, dont certains entiers et les chaînes, les énumérations à portée,
+les valeurs d'hôte et les objets de classes de script. Les objets de script sont
+comparés par identité. Un objet dérivé peut servir de clé déclarée avec sa
+classe de base de script. Les valeurs d'hôte utilisent l'identité par défaut ou
+un protocole d’égalité et de hachage enregistré. Une clé absente renvoie un succès
+avec `out_found == 0` et laisse la sortie intacte. La réception sur un canal
+ouvert peut bloquer. La fermeture du canal réveille les opérations en attente.
 
 ## Liaisons et appels natifs
 
@@ -568,7 +570,9 @@ Les valeurs restent HOST_OBJECT ; numeric_kind vérifie 0 autre/indisponible, 1 
 
 <a id="value-domain-confinement"></a>
 
-Posséder un handle ne détache pas sa valeur de la session. Les objets/fonctions de script et conteneurs mutables dont les cases acceptent des valeurs de module restent sur le thread créateur et deviennent indisponibles à la fermeture, même vides. Le stockage créé par l’hôte se lie lors de sa première utilisation par une session ; alias partagés et clones conservent cette propriété. Les rappels des workers VM exportent seulement des valeurs possédées indépendantes ; un conteneur vide avec cases variant/fonction ne l’est pas. Libérez les handles après usage, même après fermeture.
+Posséder un handle de valeur ne détache pas son contenu de la session. Les objets et fonctions du script ainsi que les conteneurs avec des emplacements de valeurs du module sont limités au thread créateur et deviennent indisponibles à la fermeture de la session, même si le conteneur est vide. La règle s’applique aussi aux dictionnaires dont les clés sont des classes de script et aux ensembles dont les éléments sont de telles classes. Un conteneur créé en C est associé à la session lors de sa première utilisation. Les alias et les clones conservent cette association. Les callbacks des workers VM ne peuvent exporter que des valeurs possédées et indépendantes. Cela exclut les conteneurs de clés d’objets du script ou à emplacements variant ou fonction, même vides. Libérez vos handles après usage, y compris après la fermeture de la session.
+
+Dans les dictionnaires et ensembles, y compris leurs variantes ordonnées et multiples, les objets du script encore vivants sont comparés par identité. Le type déclaré de la clé ou de l’élément doit être la classe de l’objet ou l’une de ses classes de base dans le script. Deux instances de la même classe dont les champs ont des valeurs identiques sont ainsi des clés distinctes.
 
 ## Arguments de sélection des backends de Session
 
@@ -577,6 +581,8 @@ Posséder un handle ne détache pas sa valeur de la session. Les objets/fonction
 Ces setters Session acceptent un fichier/dossier compatible ou un ID installé si l’environnement fourni contient son résolveur. `auto` demande les candidats de l’environnement et peut utiliser le repli produit conservé pour la VM. `none` ou une chaîne native vide désactive la sélection ; `{NULL, 0}` donnent cette requête vide. Sur une nouvelle session, omettre un choix de backend permet la sélection par l’environnement ; cela diffère d’un effacement explicite. Lors de la reconfiguration d’une session existante, omettre le choix VM conserve son domaine d’exécution. Un échec explicite conserve le backend précédent. Utilisez le thread créateur au repos ; modifiez la VM avant exécution, car Clear/reload ne libère pas son domaine. Le choix JIT reste indépendant de la politique VM/Mixed/JIT.
 
 Les règles communes de sélection automatique, explicite et désactivée sont décrites dans [Sélection des backends de service](../../../../../VeroScript/Resources/Docs/User/fr-FR/introduction.md#backend-selection).
+
+`VS_INTEROP_VM_CAP_COROUTINE` dans `vs_interop_session_get_vm_backend_info` décrit le moteur VM sélectionné. Les appels de session en C restent synchrones. Pour piloter une coroutine qui peut être reprise, utilisez [l’API de session C++](../../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/embedding.md#host-driven-coroutines).
 
 <a id="host-memory-ownership"></a>
 

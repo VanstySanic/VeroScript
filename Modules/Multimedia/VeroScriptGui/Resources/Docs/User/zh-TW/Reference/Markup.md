@@ -73,6 +73,14 @@ UTF-8、單根、區分大小寫的 XML 風格語法，支援引號屬性、註�
 
 已提供基本、集合、導覽控制項及模態對話框。啟用 GUI 的 CLI 提供 `gui-check`、`gui-compile` 與 `gui-preview`；完整命令、結構描述及型別化工廠見[框架指南](Framework.md)。[計數器標記](../../../../Examples/Markup/counter.vswml)、[元件標記](../../../../Examples/Markup/card.vswml)和[共用樣式](../../../../Examples/Markup/layout.vswcss)隨 Resources 整合文件分發，不應假定功能 SDK 歸檔內含有範例目錄。
 
+## 在 C++ 中驗證候選頁面或替換樣式表
+
+<a id="native-gui-validation"></a>
+
+請使用在 `VeroScriptGuiContext.h` 中宣告了 `ValidateCandidate` 與 `ReplaceStyleSheet` 的 GUI SDK。在 GUI 所屬執行緒閒置時，對目前的 `FContext` 呼叫 `ValidateCandidate`。在獨立內容中準備候選頁面，並呼叫該內容的 `Update` 檢查配置。回呼期間，目前掛載的樹及其訂閱維持唯讀。讀取掛載樹的屬性時，包括繼承屬性，會取得已提交的值。屬性沒有已提交的值時會傳回 `gui.binding_uninitialized`。回呼傳回假值即拒絕候選。驗證成功後，由宿主切換至候選內容。
+
+若只要更新樣式，請沿用原本的來源識別碼，以 `FStyleSheet::Compile` 或 `CompileTyped` 編譯替換的樣式表。呼叫 `FContext::ReplaceStyleSheet(scope, sourceIdentity, replacement, error)` 時傳入樣式表所掛載的宣告範圍。對於標記範圍，可在其根控制項呼叫 `GetDeclarationScope()`。範圍與來源識別碼須唯一對應一份已掛載的樣式表。方法先檢查替換後的串接樣式，若驗證失敗則保留原表。成功後，在繪製前呼叫 `Update`。更新會沿用既有控制項，並按一般規則處理配置與焦點。
+
 ## 文字、字型、圖片與繪製
 
 Text 是 UTF-8 字面文字，可使用字串 attribute 綁定；不解析為 RML，不支援 ML 正文或混合行內標記。字型、文字樣式、方向和語言預設繼承父級。Direction 指定段落基礎方向 auto/ltr/rtl；auto 使用首個強方向字元，沒有時使用 LTR。Language 只影響塑形。RmlUi 支援混合方向段落，仍保存邏輯 UTF-8 文字與碼點選區。ML 的 `Direction="auto" Language="ar"` 與 CSS 的 `direction: auto; language: ar;` 使用相同屬性；left/right 對齊仍表示實體方向。

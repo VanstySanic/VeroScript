@@ -16,10 +16,19 @@ interface DapMessage extends vscode.DebugProtocolMessage {
 	body?: Record<string, unknown>;
 }
 
-/** Bridges domain DAP with a capability check before any attach reaches the host. */
+export interface PreparedDebugTarget {
+	readonly request: 'launch' | 'attach';
+	readonly ownerId: string;
+	readonly programId: string;
+}
+
+/** Bridges host-owned domains, including prepared programs, after capability negotiation. */
 export class DomainDebugAdapter implements vscode.DebugAdapter {
-	constructor(host: string, port: number, private readonly output: vscode.LogOutputChannel) {
+	constructor(host: string, port: number, private readonly output: vscode.LogOutputChannel,
+		private readonly prepared?: PreparedDebugTarget) {
 		this.address = `${host.includes(':') ? `[${host}]` : host}:${port}`;
+		this.requiredCapability = prepared?.request === 'launch' ? 'veroscriptSupportsPreparedLaunch'
+			: prepared ? 'veroscriptSupportsPreparedProgramAttach' : 'veroscriptSupportsDomainAttach';
 		this.socket.on('data', data => this.read(data));
 		this.socket.on('error', error => this.fail(error.message));
 		this.socket.on('close', () => this.terminate());
@@ -49,7 +58,7 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 			}
 			return;
 		}
-		if (this.hostTerminated && message.type !== 'request') return;
+		if ((this.hostTerminated || this.disconnecting) && message.type !== 'request') return;
 		if (message.type === 'response' && message.request_seq !== undefined) {
 			const hostSequence = this.reverseRequests.get(message.request_seq);
 			if (hostSequence !== undefined) {
@@ -59,12 +68,26 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 		}
 		if (message.type === 'request') {
 			this.pending.set(message.seq, message);
-			if (this.hostTerminated && message.command !== 'disconnect') {
+			if ((this.hostTerminated || this.disconnecting) && message.command !== 'disconnect') {
 				this.reject(message, vscode.l10n.t('The host debug connection closed.'));
 				return;
 			}
-			if (message.command === 'attach' && !this.supportsDomain) {
-				this.reject(message, vscode.l10n.t('This host does not advertise VeroScript domain attachment support.'));
+			if (message.command === 'launch' || message.command === 'attach') {
+				if (!this.supportsTarget) {
+					this.reject(message, this.unsupportedTarget());
+					return;
+				}
+				if (message.command !== (this.prepared?.request ?? 'attach') || this.preparedState !== undefined) {
+					this.reject(message, vscode.l10n.t('This request does not match the selected VeroScript host debug target.'));
+					return;
+				}
+				if (this.prepared) {
+					this.preparedState = 'pending';
+				}
+				message = { ...message, arguments: this.targetArguments(message.arguments) };
+			}
+			if (message.command === 'configurationDone' && this.prepared && this.preparedState !== 'accepted') {
+				this.reject(message, vscode.l10n.t('The host has not accepted the prepared program.'));
 				return;
 			}
 			if (message.command === 'pause' && this.canPause === false) {
@@ -94,6 +117,7 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 				return;
 			}
 			if (message.command === 'disconnect') {
+				this.disconnecting = true;
 				message = { ...message, arguments: { ...message.arguments, terminateDebuggee: false } };
 			}
 		}
@@ -107,6 +131,7 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 		this.socket.destroy();
 		this.pending.clear();
 		this.reverseRequests.clear();
+		this.initializedEvent = undefined;
 		this.buffer = Buffer.alloc(0);
 		this.messages.dispose();
 	}
@@ -150,22 +175,36 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 
 	private receive(message: DapMessage): void {
 		if (message.type === 'response') {
-			// Requests rejected at termination may still have a late host response.
-			if (this.hostTerminated && !this.pending.has(message.request_seq!)) return;
+			// Only a response to our outstanding initialize can authorize a target.
+			const request = this.pending.get(message.request_seq!);
+			if (!request || request.command !== message.command) return;
+			if ((this.hostTerminated || this.disconnecting) && message.command !== 'disconnect') {
+				this.reject(request, vscode.l10n.t('The host debug connection closed.'));
+				return;
+			}
 			this.pending.delete(message.request_seq!);
-			if (message.command === 'initialize' && message.success) {
+			if (message.command === 'initialize') {
 				clearTimeout(this.timer);
-				this.supportsDomain = message.body?.veroscriptSupportsDomainAttach === true;
-				if (!this.supportsDomain) {
-					message = { ...message, success: false, message: vscode.l10n.t('This host does not advertise VeroScript domain attachment support.'), body: undefined };
-					this.send(message);
-					this.terminate();
-					this.socket.destroy();
+				if (message.success !== true) {
+					this.closeAfterFailure(message);
 					return;
 				}
+				if (message.body?.[this.requiredCapability] !== true) {
+					this.closeAfterFailure({ ...message, success: false, message: this.unsupportedTarget(), body: undefined });
+					return;
+				}
+				this.supportsTarget = true;
 				message = { ...message, body: { ...message.body, supportsTerminateRequest: false, supportTerminateDebuggee: false } };
 			}
-			if (message.command === 'attach' && message.success) {
+			const targetResponse = message.command === 'attach' || message.command === 'launch';
+			if (this.prepared && (targetResponse || message.command === 'configurationDone') && message.success !== true) {
+				this.closeAfterFailure(message);
+				return;
+			}
+			if (targetResponse && message.success === true) {
+				if (this.prepared) {
+					this.preparedState = 'accepted';
+				}
 				this.canPause = message.body?.veroscriptCanPause === true;
 				this.canSetVariable = message.body?.veroscriptCanSetVariable === true;
 				this.canStep = message.body?.veroscriptCanStep === true;
@@ -181,8 +220,18 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 				} } });
 				this.send({ seq: 0, type: 'event', event: 'output', body: { category: 'console', output: vscode.l10n.t('Connected to host {0}, domain {1} ({2}).',
 					String(info.veroscriptHostId ?? ''), String(info.veroscriptDomainId ?? ''), String(info.veroscriptTargetName ?? '')) + '\n' } });
+				if (this.initializedEvent) {
+					this.send(this.initializedEvent);
+					this.initializedEvent = undefined;
+				}
 				return;
 			}
+		}
+		if (this.prepared && message.type === 'event' && message.event === 'initialized' && this.preparedState !== 'accepted') {
+			// Native hosts emit this after initialize. Start breakpoint configuration
+			// only after the prepared selection has succeeded.
+			this.initializedEvent = message;
+			return;
 		}
 		if (message.type === 'event' && message.event === 'terminated') {
 			if (this.hostTerminated) return;
@@ -198,6 +247,27 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 			this.reverseRequests.clear();
 		}
 		this.send(message);
+	}
+
+	private targetArguments(clientArguments: DapMessage['arguments']): Record<string, unknown> {
+		if (this.prepared) {
+			const { request, ownerId, programId } = this.prepared;
+			return request === 'launch' ? { launchMode: 'prepared', ownerId, programId } : { attachMode: 'program', ownerId, programId };
+		}
+		const domainId = clientArguments?.domainId;
+		return domainId === undefined || domainId === '' ? { attachMode: 'domain' } : { attachMode: 'domain', domainId };
+	}
+
+	private unsupportedTarget(): string {
+		return this.prepared
+			? vscode.l10n.t('This host does not advertise the required VeroScript capability: {0}.', this.requiredCapability)
+			: vscode.l10n.t('This host does not advertise VeroScript domain attachment support.');
+	}
+
+	private closeAfterFailure(message: DapMessage): void {
+		this.send(message);
+		this.terminate();
+		this.socket.destroy();
 	}
 
 	private reject(request: DapMessage, reason: string): void {
@@ -222,6 +292,7 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 		clearTimeout(this.timer);
 		this.buffer = Buffer.alloc(0);
 		this.reverseRequests.clear();
+		this.initializedEvent = undefined;
 		for (const request of [...this.pending.values()]) {
 			this.reject(request, vscode.l10n.t('The host debug connection closed.'));
 		}
@@ -248,9 +319,12 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 	private readonly pending = new Map<number, DapMessage>();
 	private readonly reverseRequests = new Map<number, number>();
 	private readonly address: string;
+	private readonly requiredCapability: string;
 	private readonly timer: ReturnType<typeof setTimeout>;
 	private buffer: Buffer = Buffer.alloc(0);
-	private supportsDomain = false;
+	private supportsTarget = false;
+	private preparedState: 'pending' | 'accepted' | undefined;
+	private initializedEvent: DapMessage | undefined;
 	private canPause: boolean | undefined;
 	private canSetVariable: boolean | undefined;
 	private canStep: boolean | undefined;
@@ -258,6 +332,7 @@ export class DomainDebugAdapter implements vscode.DebugAdapter {
 	private canUseConditionalBreakpoints: boolean | undefined;
 	private nextSequence = 1;
 	private hostTerminated = false;
+	private disconnecting = false;
 	private ended = false;
 	private disposed = false;
 }

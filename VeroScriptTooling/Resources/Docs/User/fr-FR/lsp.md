@@ -339,6 +339,12 @@ Un hôte peut fournir un environnement de modules résolu et des processeurs de 
 
 Lorsque `capabilities.experimental.veroscriptModuleEnvironment` annonce `moduleSourceMethod`, un client compatible peut utiliser cette méthode (`veroscript/moduleSource`) pour ouvrir les emplacements `veroscript-module:` en lecture seule. Ce sont des instantanés, pas des fichiers de travail modifiables. Naviguez à nouveau après un redémarrage du serveur ou une modification de son empreinte de compilation. Un module absent ou inaccessible renvoie `null`. Les sources sur disque conservent des URI de fichier.
 
+<a id="rename-line-endings"></a>
+
+## Fins de ligne pour le renommage
+
+`textDocument/prepareRename` et `textDocument/rename` refusent tous deux les CR isolés. Si un document concerné contient un tel caractère, le serveur ne renvoie aucune modification. Convertissez les documents concernés en LF ou CRLF, puis réessayez.
+
 <!-- docs-navigation -->
 
 ---

@@ -6,7 +6,7 @@
 
 参阅[可替换 VM 后端](vm-backends.md#vm-provider-assembly)。
 
-反射及源码描述对象通过 `FScriptObject::DescriptorData` 持有不可变的 `FScriptObjectDescriptorData`；普通对象不分配描述块。原生消费方通过 `GetDescriptorData()` 读取描述身份，空描述返回共享只读默认值。克隆共享不可变描述，普通字段与生命周期状态仍按原规则复制；更新描述须完整构建新块后替换，不能修改已发布的共享块。此调整改变了 C++ 对象布局，Core、后端和使用公共值头的消费方必须同源重建，不能只凭 0.1.1 版本字符串混用产物。
+反射及源码描述对象通过 `FScriptObject::DescriptorData` 持有不可变的 `FScriptObjectDescriptorData`；普通对象不分配描述块。原生消费方通过 `GetDescriptorData()` 读取描述身份，空描述返回共享只读默认值。克隆共享不可变描述，普通字段与生命周期状态仍按原规则复制；更新描述须完整构建新块后替换，不能修改已发布的共享块。C++ 对象布局是二进制兼容性的一部分。Core、后端和使用公开值类型头文件的程序必须使用同一套源代码和构建配置重建。
 
 ## 字节码元数据与控制流
 

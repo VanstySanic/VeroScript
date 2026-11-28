@@ -3,6 +3,24 @@
 
 @PACKAGE_INIT@
 
-include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptInteropTargets.cmake")
+if(NOT DEFINED VeroScriptInterop_VERSION)
+	set(VeroScriptInterop_VERSION "@_VeroScriptInterop_sdk_version@")
+endif()
+if(TARGET VeroScript::VeroScriptInterop)
+	get_target_property(_veroscript_interop_version VeroScript::VeroScriptInterop VEROSCRIPT_SDK_TARGET_VERSION)
+	if(NOT _veroscript_interop_version STREQUAL VeroScriptInterop_VERSION)
+		set(VeroScriptInterop_FOUND FALSE)
+		set(VeroScriptInterop_NOT_FOUND_MESSAGE "A different VeroScriptInterop SDK version is already imported")
+		return()
+	endif()
+	unset(_veroscript_interop_version)
+else()
+	include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptInteropTargets.cmake")
+	set_target_properties(VeroScript::VeroScriptInterop PROPERTIES
+		VEROSCRIPT_SDK_TARGET_VERSION "${VeroScriptInterop_VERSION}"
+		VEROSCRIPT_SDK_TARGET_PREFIX "${PACKAGE_PREFIX_DIR}")
+endif()
+
+get_target_property(VeroScriptInterop_SDK_PREFIX VeroScript::VeroScriptInterop VEROSCRIPT_SDK_TARGET_PREFIX)
 
 check_required_components(VeroScriptInterop)

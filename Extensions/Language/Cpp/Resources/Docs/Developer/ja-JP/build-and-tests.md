@@ -64,6 +64,24 @@ package は同じ release build の Core library SHA-256 identity を記録し�
 
 検証には直接および入れ子のフィールド別名、for 初期化内の参照、メンバーおよびキャプチャされたレシーバー、ジェネリックのフィールド、構造体フィールドの初期格納領域も含みます。生成テストは長期の添字付き格納領域と一時的な値型レシーバーの別名を拒否します。再帰的なクリーンアップ検査は、ジェネリック特殊化を登録し得る検索の前に型名のスナップショットを取得します。
 
+## 共有 C++ ホストライブラリーのビルド、インストール、テスト
+
+<a id="shared-host-build"></a>
+
+Windows、Linux、macOS のフルソースビルドでは `VeroScriptCppHost` を有効にできます。`VEROSCRIPT_BUILD_CPP_HOST_LIBRARY` の既定値は `OFF` で、`VeroScriptBytecodeVm` ターゲットが必要です。リポジトリのルートで実行し、書き込み可能なインストール先を指定します。
+
+```sh
+cmake -S . -B build/cpp-host -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVEROSCRIPT_BUILD_VM_BACKEND=ON -DVEROSCRIPT_BUILD_CPP_HOST_LIBRARY=ON
+cmake --build build/cpp-host --config Release --target VeroScriptCppHost
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptExecutionContract
+cmake --install build/cpp-host --config Release --prefix sdk/cpp-host --component VeroScriptCppHost
+ctest --test-dir build/cpp-host -C Release -R '^VeroScriptCppHostInstalledTests$' --output-on-failure
+```
+
+`VeroScriptCppHostConfig.cmake` は同じバージョンの `VeroScriptExecutionContract` SDK を要求します。ファクトリーはホストへアクセスする前に、ネイティブ拡張 ABI と C++ ホストのレイアウト ID を照合します。ホスト、プロバイダー、ライブラリーの構成要素は同じビルドからそろえます。クロスコンパイル以外の `BUILD_TESTING` が有効なビルドでは、`VeroScriptCppHostInstalledTests` が二つのコンポーネントをテスト用のプレフィックスにインストールし、独立したホストとヘッダー専用のプロバイダーをビルドします。ABI 不一致の拒否、登録、スクリプト実行、セッション解放後のプロバイダーの寿命を確認します。
+
+デスクトップパッケージングは、このオプションが有効なビルドで共有ホストのエクスポートと対応する実行コントラクトを C++ の `Runtime` コンポーネントに配置します。対象環境でのパッケージングでは、このプレフィックスを使う独立した利用側プロジェクトを検証します。クロスパッケージングでは対象バイナリーと再配置可能な CMake インポートを検証し、対象環境での実行検証は別に記録します。モバイル C++ パッケージは共有ホストを明示的に無効にし、ヘッダーとバイナリーを含めません。
+
 <!-- docs-navigation -->
 
 ---

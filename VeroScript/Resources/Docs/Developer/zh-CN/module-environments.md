@@ -32,7 +32,9 @@ Core 接收已经解析、筛选启用状态的不可变快照，并提供共享
 
 `VeroScriptNativeExtensionLoader.h` 提供 `LoadNativeExtension`，只接受显式绝对库文件，不搜索包名、PATH、安装目录或工作目录。静态模块使用 `QueryNativeExtension`。C 形式查询入口为 `veroscript_extension_query`，协议版本为 **0.1.1**；登记前校验期望 ID、版本、角色。
 
-固定布局描述符校验公开 SDK ABI、核心构建、编译器／STL／运行库、平台架构、RTTI 与异常模式。C 查询不代表后续 C++ 对象具有稳定 C ABI。MSVC 动态扩展要求共享 CRT；iOS／WebAssembly 使用静态登记。二进制哈希仅作缓存身份，不承担真实性验证；客户端负责校验分发产物并持有不可变文件租约。
+直接加载原生库或静态登记时，固定布局描述符须匹配公开 SDK ABI、Core 实现身份、编译器、STL、运行库、架构、平台、RTTI 和异常模式。C 查询不代表后续 C++ 对象具有稳定 C ABI。MSVC 动态扩展要求共享 CRT；iOS／WebAssembly 使用静态登记。二进制哈希仅作缓存身份，不承担真实性验证；客户端负责校验分发产物并持有不可变文件租约。
+
+支持兼容 ABI 的动态模块通过 `QueryCompatibleNativeExtension` 公开该 ABI。对已验证的包条目，包管理器提供 `FNativeExtensionArtifactContract`，供加载器核对宿主兼容 ABI 和该条目的生成构建。详见[原生模块兼容性](../../../../../VeroScriptPackageManager/Resources/Docs/Developer/zh-CN/index.md#native-module-compatibility)。
 
 `FNativeExtensionRegistry::Add` 事务化登记模块。模块 `Create` 接收 `INativeExtensionHost`，登记函数、类型／成员、泛型、别名、注解词汇、编译处理器或服务提供者。模块使用宿主虚表，不另行链接静态核心。失败不发布半成品。通过 `GetBindings`、`GetProcessors`、`GetProviders`、`GetOwners`、`GetDependencies`、`GetFingerprint` 组装模块环境；请以 `GetDependencies` 的实际已加载契约填入可用依赖，不要仅以包版本推测；其中版本是原生组件版本，不是自动替换成分发包版本。原生绑定提供者必须具有精确可用执行契约。
 
@@ -46,7 +48,7 @@ Core 接收已经解析、筛选启用状态的不可变快照，并提供共享
 
 编译身份包含图、源码身份、绑定、处理器及配置、注解定义与编译策略；资源按实际读取加入依赖。执行身份另存运行配置。原生登记的配置键值自动进入处理器身份，即使宿主未另外填写配置指纹，修改配置也会使旧准备结果失效。缺乏确定性身份的宿主服务会禁用原生处理器缓存；其他影响生成结果的透明度不足的回调也应由宿主提供身份或禁用缓存。
 
-`FExternalDependency` 保存精确 ID／版本／ABI／构建／内容身份，核心只校验、合并与序列化，不求解版本。字节码、`.vslib`／`.vsapp`、链接保留要求；执行在初始化与 JIT 之前拒绝缺失或不匹配契约。开放泛型保存生产者范围，导入方提供兼容绑定及映射要求；被打包的辅助模块所保留的其他所有者 ID，也须在有效环境中声明其范围与直接依赖。源码可已内嵌于库，但执行契约和作用域仍不可遗漏。产品与字节码版本仍为 **0.1.1**，不兼容旧的未发行字节码。
+`FExternalDependency` 保存精确 ID／版本／ABI／构建／内容身份，核心只校验、合并与序列化，不求解版本。字节码、`.vslib`／`.vsapp`、链接保留要求；执行在初始化与 JIT 之前拒绝缺失或不匹配契约。开放泛型保存生产者范围，导入方提供兼容绑定及映射要求；被打包的辅助模块所保留的其他所有者 ID，也须在有效环境中声明其范围与直接依赖。源码可已内嵌于库，但执行契约和作用域仍不可遗漏。产品与字节码版本仍为 **0.2.1**，不兼容旧的未发行字节码。
 
 独立 AOT 可复用环境导出纯脚本及生成声明；具有运行时原生包契约的程序会明确拒绝导出，后续需要目标运行时适配后才能支持，不能静默换成普通外部符号。
 

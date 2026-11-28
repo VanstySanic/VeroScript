@@ -10,12 +10,14 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
 REPO = Path(__file__).resolve().parents[4]
 MODULE = TOOLS.parents[2]
 sys.path.insert(0, str(TOOLS))
+from veroscript_locale_registry import REGISTRY, load_locale_registry
 
 
 class ToolLocationTests(unittest.TestCase):
@@ -28,6 +30,7 @@ class ToolLocationTests(unittest.TestCase):
 		release.repo = REPO
 		release.v = '0.1.1'
 		release.versions = {'CoreSDK': release.v, 'Cpp': release.v}
+		release.args = SimpleNamespace(release_versions={'nativeVersion': '0.1.2'})
 		release.build_id = 'matching-build'
 		release.build_environment = {'asmjit': 'OFF'}
 		release.settings = {'VEROSCRIPT_BUILD_APPLICATION': 'OFF'}
@@ -50,7 +53,10 @@ class ToolLocationTests(unittest.TestCase):
 				'if(NOT TARGET VeroScript::VeroScript OR NOT TARGET VeroScript::VeroScriptCpp)\n'
 				'  message(FATAL_ERROR "Missing imported SDK targets")\nendif()\n'
 				'if(NOT VeroScriptCpp_BUILD_ID STREQUAL "matching-build")\n'
-				'  message(FATAL_ERROR "SDK build identity was lost")\nendif()\n')
+				'  message(FATAL_ERROR "SDK build identity was lost")\nendif()\n'
+				'get_target_property(native VeroScript::VeroScript VEROSCRIPT_CORE_TARGET_NATIVE_VERSION)\n'
+				'if(NOT native VERSION_EQUAL 0.1.2 OR NOT VeroScript_VERSION VERSION_EQUAL 0.1.1)\n'
+				'  message(FATAL_ERROR "SDK product and native versions were mixed up")\nendif()\n')
 			result = subprocess.run(['cmake', '-S', str(source), '-B', str(root / 'build'),
 									 '-DCMAKE_PREFIX_PATH=' + core.as_posix() + ';' + cpp.as_posix()],
 									text=True, capture_output=True, timeout=180)
@@ -61,7 +67,9 @@ class ToolLocationTests(unittest.TestCase):
 			root = Path(temporary).resolve()
 			tools = root / 'Renamed Checkout/Resources/Tools/Packaging'
 			tools.mkdir(parents=True)
-			shutil.copy2(TOOLS / 'veroscript_products.py', tools)
+			for name in ('veroscript_products.py', 'veroscript_paths.py', 'veroscript_locale_registry.py'):
+				shutil.copy2(TOOLS / name, tools)
+			shutil.copy2(MODULE / REGISTRY, tools.parents[1])
 			owner = root / 'Renamed Checkout/Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging'
 			owner.mkdir(parents=True)
 			validator = MODULE / 'Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py'
@@ -303,15 +311,26 @@ foreach ($Name in @('package-veroscript-all.ps1', 'verify-veroscript-webassembly
 			header.parent.mkdir(parents=True)
 			shutil.copy2(MODULE / 'VeroScript/Public/VeroScriptVersion.h', header)
 			names = ('VeroScriptPythonFrontend', 'VeroScriptPythonBindGen', 'VeroScriptPythonTranspiler')
+			source = MODULE / 'Extensions/Language/Python'
+			staged = root / 'Extensions/Language/Python'
 			for name in names:
-				shutil.copytree(MODULE / 'Extensions/Language/Python' / name, root / name,
-								ignore=shutil.ignore_patterns('README*', 'Examples', 'tests', '__pycache__', '.veroscript'))
+				shutil.copytree(source / name, staged / name,
+								ignore=shutil.ignore_patterns('README*', 'Docs', 'Examples', 'tests', '__pycache__', '.veroscript'))
+			for owner in ('', 'VeroScriptPythonAot'):
+				shutil.copytree(source / owner / 'Resources/Localization', staged / owner / 'Resources/Localization')
+			registry = root / REGISTRY
+			registry.parent.mkdir(parents=True)
+			shutil.copy2(MODULE / REGISTRY, registry)
+			scripts = root / 'Resources/Tools/CMake'
+			scripts.mkdir(parents=True)
+			for name in ('VeroScriptLocalization.cmake', 'VeroScriptPaths.cmake'):
+				shutil.copy2(MODULE / 'Resources/Tools/CMake' / name, scripts / name)
 			(root / 'CMakeLists.txt').write_text(
 				'cmake_minimum_required(VERSION 3.25)\nproject(PythonSourcePackage NONE)\n'
 				'set(VEROSCRIPT_MODULE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")\n'
 				'function(vs_set_solution_folder)\nendfunction()\n'
-				'function(vs_localization_roots output)\nset(${output} "" PARENT_SCOPE)\nendfunction()\n'
-				+ ''.join(f'add_subdirectory({name})\n' for name in names))
+				'include(Resources/Tools/CMake/VeroScriptLocalization.cmake)\n'
+				+ ''.join(f'add_subdirectory(Extensions/Language/Python/{name})\n' for name in names))
 			build = root / 'build'
 			install = root / 'install'
 			for command in (['cmake', '-S', str(root), '-B', str(build)],
@@ -323,6 +342,8 @@ foreach ($Name in @('package-veroscript-all.ps1', 'verify-veroscript-webassembly
 			verify_functional_payload(files)
 			for name in ('frontend', 'bindgen', 'transpiler'):
 				self.assertIn(f'share/veroscript/python-tools/veroscript_python_{name}/__main__.py', files)
+			for tag in load_locale_registry(REPO):
+				self.assertIn(f'share/veroscript/python-tools/localization/{tag}/python-frontend.json', files)
 
 	@unittest.skipUnless(shutil.which('cmake'), 'CMake is required for build entry tests')
 	def test_module_owned_cmake_entry_supports_renaming_and_build_modes(self):
@@ -497,11 +518,12 @@ foreach ($Name in @('package-veroscript-all.ps1', 'verify-veroscript-webassembly
 		with tempfile.TemporaryDirectory() as temporary:
 			repo = Path(temporary).resolve()
 			module, tools = self.renamed_tools(repo)
-			settings = {'schemaVersion': 1, 'locales': ['en-US'], 'resources': [],
+			settings = {'schemaVersion': 1, 'resources': [],
 						'modules': ['$module/Core/Resources/Docs/manifest.json'],
 						'repositoryBaseUrl': 'https://example.test/repo', 'repositoryRef': 'main'}
 			documents = {
 				'Resources/Docs/documentation.json': json.dumps(settings),
+				REGISTRY: json.dumps({'schemaVersion': 1, 'locales': [load_locale_registry()['en-US']]}),
 				'Resources/Docs/README.md': '# Source documentation\n',
 				'Resources/Docs/Overview/en-US/index.md': '# Overview\n',
 				'Core/Resources/Docs/manifest.json': json.dumps({'schemaVersion': 1, 'module': 'Core',

@@ -150,8 +150,11 @@ def run(lsp, dap, destination):
 				"catalog": catalog.read_text(encoding="utf-8") if catalog.exists() else None,
 				"catalogFiles": {str(p): p.read_text(encoding="utf-8") for p in root.glob("*.json")}})
 			save()
-			assert (response.get("success") == success if server.dap else "error" not in response), (name, response)
-			return response.get("body", {}) if server.dap else response["result"]
+			if server.dap:
+				assert response.get("success") == success, (name, response)
+				return response.get("body", {})
+			assert ("error" not in response) == success, (name, response)
+			return response["result"] if success else response["error"]
 
 		def open_doc(name, source):
 			uri = (root / (name + ".vs")).as_uri()
@@ -185,6 +188,7 @@ def run(lsp, dap, destination):
 			organize_cases = [
 				("simple", imp + "\n" + imp + "\nvoid main(){}\n", imp + "\nvoid main(){}\n"),
 				("crlf-tabs", imp + "\r\n\t" + imp + "\r\n", imp + "\r\n"),
+				("mixed-line-endings", "// first\r// second\n" + imp + '\nimport "a😀.vs";\n' + imp + "\n", None),
 				("eof", imp + "\n" + imp, imp + "\n"),
 				("optional-semicolon", 'import "shared.vs"\nimport "shared.vs"\n', 'import "shared.vs"\n'),
 				("bom-unicode", '\ufeffimport "a😀.vs";\nimport "a😀.vs";\n', '\ufeffimport "a😀.vs";\n'),
@@ -227,6 +231,38 @@ def run(lsp, dap, destination):
 				assert applied == expected, (tag, applied, expected)
 				change_doc(uri, applied, 2)
 				assert ask("organize-idempotent-" + tag, "textDocument/codeAction", params) == [], tag
+			# Core uses LF-based token coordinates. No partial edit may use those
+			# coordinates directly when the physical buffer contains a standalone CR.
+			provider = "export int counter(){return 3;}\r\n"
+			provider_uri = open_doc("rename-cr-provider", provider)
+			caller = 'import "rename-cr-provider.vs";\rvoid main(){print(counter());}\r'
+			caller_uri = open_doc("rename-cr-caller", caller)
+			selection = {"textDocument": {"uri": provider_uri}, "position": point(provider, provider.index("counter"))}
+			request = {**selection, "newName": "renamedCounter"}
+			error = ask("rename-cross-file-bare-cr", "textDocument/rename", request, success=False)
+			assert error["code"] == -32602 and "LF or CRLF" in error["message"], error
+			caller = caller.replace("\r", "\r\n")
+			change_doc(caller_uri, caller, 2)
+			changes = ask("rename-cross-file-crlf", "textDocument/rename", request)["changes"]
+			assert set(changes) == {provider_uri, caller_uri}, changes
+			assert apply_edits(provider, changes[provider_uri]) == provider.replace("counter", "renamedCounter"), changes
+			assert apply_edits(caller, changes[caller_uri]) == caller.replace("counter", "renamedCounter"), changes
+
+			original = "int getter(){return 1;}\rint main(){return getter();}\r"
+			uri = open_doc("rename-bare-cr", original)
+			selection = {"textDocument": {"uri": uri}, "position": point(original, original.index("getter"))}
+			error = ask("prepare-rename-bare-cr", "textDocument/prepareRename", selection, success=False)
+			assert error["code"] == -32602 and "LF or CRLF" in error["message"], error
+			error = ask("rename-bare-cr", "textDocument/rename", {**selection, "newName": "read"}, success=False)
+			assert error["code"] == -32602 and "LF or CRLF" in error["message"], error
+
+			uri = open_doc("completion-mixed-line-endings", "// first\r// second comment\nvoid main(){ pr; }\n")
+			completion = ask("completion-mixed-line-endings", "textDocument/completion",
+				{"textDocument": {"uri": uri}, "position": {"line": 1, "character": 15}})
+			assert completion == {"isIncomplete": False, "items": []}, completion
+			for closed_uri in (provider_uri, caller_uri, selection["textDocument"]["uri"], uri):
+				client.send("textDocument/didClose", {"textDocument": {"uri": closed_uri}})
+				del documents[closed_uri]
 			for name, settings, changed in (
 					("host-keyword", {"defines": ["import=print(1);"]}, False),
 					("host-function-keyword", {"defines": [], "predefinedMacros": [

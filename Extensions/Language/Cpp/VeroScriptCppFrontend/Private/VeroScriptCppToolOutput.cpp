@@ -55,7 +55,7 @@ namespace VeroScript::CppTools
 			std::error_code Error;
 			if (!bReplace && std::filesystem::exists(Target, Error))
 			{
-				OutError = "generated-file backup path already exists";
+				OutError = "generated file destination already exists";
 				return false;
 			}
 			std::filesystem::rename(Source, Target, Error);
@@ -385,7 +385,8 @@ namespace VeroScript::CppTools
 		for (std::size_t Index = 0; Index < Staged.size(); ++Index)
 		{
 			std::string MoveError;
-			if (MovePath(Staged[Index].Temporary, Staged[Index].Target, true, MoveError))
+			// An earlier publication may have created an alias of this target.
+			if (MovePath(Staged[Index].Temporary, Staged[Index].Target, false, MoveError))
 			{
 				Staged[Index].bCommitted = true;
 				continue;

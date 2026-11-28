@@ -1,6 +1,6 @@
 # Diagnostics and localization
 
-Network, Http and WebSocket own network.json/http.json/websocket.json in Resources/Localization/<locale>, with six locales. FError::Id() is stable/allocation-free, empty on success and network.unknown for an unknown enum. Protocol transports share this error domain. operation.message_id/error_code/error expose ID/code/raw detail; pending work can also have an empty ID, so still check state/success. Stream, SSE, multipart, attempt/history and reconnect diagnostics follow the same rule.
+Network, Http and WebSocket own network.json/http.json/websocket.json in Resources/Localization/<locale>. FError::Id() is stable/allocation-free, empty on success and network.unknown for an unknown enum. Protocol transports share this error domain. operation.message_id/error_code/error expose ID/code/raw detail; pending work can also have an empty ID, so still check state/success. Stream, SSE, multipart, attempt/history and reconnect diagnostics follow the same rule.
 
 Argument 0 is raw detail. Categories are translated, backend details remain original; never branch on translated/OS messages. Synchronous binding failures use network.binding/http.binding/websocket.binding via FScriptError.MessageId/MessageArgs. Existing errors and the first failure survive display-metadata allocation failure. Independent native SDKs have no Core/global language dependency.
 

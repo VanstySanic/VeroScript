@@ -10,7 +10,9 @@
 #include "VeroScriptAsmJitControlled.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace VeroScript::AsmJit
@@ -223,6 +225,38 @@ namespace VeroScript::AsmJit
 				{
 					Context.FallbackReason = EJitFallbackReason::Observation;
 					return EJitInvocationResult::NotEntered;
+				}
+				std::optional<std::array<FValue, FJitFunctionEntry::MaxSnapshotParameters>> ScalarArguments;
+				struct FRestoreArguments
+				{
+					FJitCallContext& Context;
+					const FValue* Original;
+					~FRestoreArguments() { Context.Arguments = Original; }
+				} RestoreArguments{Context, Context.Arguments};
+				if (Entry->bSnapshotsConstRefI32)
+				{
+					const auto& Function = Context.Program->Module->Functions[FunctionIndex];
+					if (!Context.Arguments || Context.ArgumentCount != Function.ParamCount ||
+					    Context.ArgumentCount > FJitFunctionEntry::MaxSnapshotParameters)
+					{
+						Context.FallbackReason = EJitFallbackReason::ReferenceParameter;
+						return EJitInvocationResult::NotEntered;
+					}
+					auto& Snapshot = ScalarArguments.emplace();
+					for (std::size_t Index = 0; Index < Context.ArgumentCount; ++Index)
+					{
+						std::int32_t Value = 0;
+						const auto& Argument = Context.Arguments[Index];
+						const auto* Plain = std::get_if<std::int32_t>(&Argument);
+						if (Function.ParamFlags[Index] == 0 ? !Plain :
+						    !Context.Services->TryReadConstRefI32(Argument, Value))
+						{
+							Context.FallbackReason = EJitFallbackReason::ReferenceParameter;
+							return EJitInvocationResult::NotEntered;
+						}
+						Snapshot[Index] = Plain ? *Plain : Value;
+					}
+					Context.Arguments = Snapshot.data();
 				}
 				Context.MarkEntered();
 				bool Ok = false;

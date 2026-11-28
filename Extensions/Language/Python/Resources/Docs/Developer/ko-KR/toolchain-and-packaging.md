@@ -38,7 +38,7 @@ SDK와 설치 관리자의 네이티브 모듈은 주 빌드의 단일 CPython A
 
 각 Python 도구는 자체 `Resources/Localization/<culture>/` 카탈로그를 관리하며, 여러 도구에서 사용하는 메시지만 Python 영역에서 공유합니다. 배포 시 `python_tools.*` ID가 중복되지 않도록 통합합니다. 파일은 고유 ID와 공백뿐이지 않은 문자열 값을 갖는 UTF-8 JSON 객체여야 합니다. 손상된 문화권은 제외하고 다음 일치 후보를 시도합니다.
 
-영어 카탈로그가 허용된 메시지 ID와 위치 인수 계약을 정의합니다. 번역은 `{0}`, `{1}` 등의 번호 인수를 재배열할 수 있지만 인덱스 집합을 유지해야 합니다. 이름이 있는 필드, 속성 접근, 인덱스 접근은 지원하지 않습니다. 리터럴 중괄호는 `{{`와 `}}`로 이스케이프합니다. 템플릿이 없거나 잘못되면 실제 영어 카탈로그를 사용하고, 서식 지정이 실패하면 내장 영어로 폴백합니다. 출판 전에 Frontend 현지화 회귀 테스트와 여섯 언어 배포 검증을 통과시켜야 합니다.
+영어 카탈로그가 허용된 메시지 ID와 위치 인수 계약을 정의합니다. 번역은 `{0}`, `{1}` 등의 번호 인수를 재배열할 수 있지만 인덱스 집합을 유지해야 합니다. 이름이 있는 필드, 속성 접근, 인덱스 접근은 지원하지 않습니다. 리터럴 중괄호는 `{{`와 `}}`로 이스케이프합니다. 템플릿이 없거나 잘못되면 실제 영어 카탈로그를 사용하고, 서식 지정이 실패하면 내장 영어로 폴백합니다. 출판 전에 Frontend 현지화 회귀 테스트와 등록된 언어 배포 검증을 통과시켜야 합니다.
 
 잘못된 JSON, 중복 메시지 ID, 문자열이 아니거나 공백뿐인 값, 잘못된 UTF-8은 해당 문화권을 거부하게 합니다. 번역에만 있는 ID는 무시합니다.
 
@@ -49,7 +49,7 @@ Python 그룹은 `Extensions/Language/Python/pyproject.toml`의 PEP 517 프로�
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.1.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
 ```
 
 ## 배포 메타데이터 검증

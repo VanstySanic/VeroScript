@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompiler.h"
+#include "VeroScriptCoroutineSyntax.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptBuiltins.h"
@@ -418,29 +419,15 @@ namespace VeroScript
 				std::int64_t EnumValue = 0;
 				std::string DisplayName;
 				std::string ScopedEnumType;
+				std::string UnderlyingType;
 				if (TryResolveEnumQualifiedConstant(
 				        *MemberAccess.Object,
 				        MemberAccess.Member,
 				        EnumValue,
 				        DisplayName,
-				        &ScopedEnumType))
+				        &ScopedEnumType, &UnderlyingType))
 				{
-					OutTypeName = ScopedEnumType.empty() ? "int" : ScopedEnumType;
-					if (ScopedEnumType.empty() && MemberAccess.Object->Kind == EExprKind::Identifier && ActiveProgram)
-					{
-						const std::string& EnumName =
-						    static_cast<const FIdentifierExpr&>(
-						        *MemberAccess.Object)
-						        .Name;
-						for (const FEnumDecl& EnumDecl : ActiveProgram->Enums)
-						{
-							if (EnumDecl.Name == EnumName)
-							{
-								OutTypeName = EnumDecl.UnderlyingTypeName;
-								break;
-							}
-						}
-					}
+					OutTypeName = ScopedEnumType.empty() ? std::move(UnderlyingType) : std::move(ScopedEnumType);
 					return true;
 				}
 				{
@@ -560,6 +547,15 @@ namespace VeroScript
 		case EExprKind::Call:
 			{
 				const FCallExpr& Call = static_cast<const FCallExpr&>(Expression);
+				if (Call.Callee == CoroutineSyntax::Await)
+				{
+					return ResolveAwaitType(Call, OutTypeName);
+				}
+				if (Call.Callee == CoroutineSyntax::Yield)
+				{
+					OutTypeName = "void";
+					return true;
+				}
 				const bool bIntrinsicCast = !Call.TypeArgs.empty() &&
 				    (Call.Callee == "cast" || Call.Callee == "try_cast" || Call.Callee == "const_cast");
 				if (!Call.CalleeExpr && !Call.bStandardLibraryQualified && !Call.bImplementationBuiltinAccess && !bIntrinsicCast &&

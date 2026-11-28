@@ -11,7 +11,7 @@ veroscript --version
 
 ## File-format compatibility
 
-Product, bytecode, Interop ABI, and WebAssembly ABI use the initial `0.1.1` baseline. Bytecode loaders require an exact format version and magic match. Rebuild `.vsbc`, `.vsapp`, and `.vslib` files made with older development builds from source; compatibility with those binaries is not provided.
+The Core bytecode format follows the native version reported by `veroscript --version`. Interop and WebAssembly each have their own ABI version. Both use `0.1.1` for the current ABI. Bytecode loaders require an exact format version and magic match. Rebuild `.vsbc`, `.vsapp`, and `.vslib` files made with older development builds from source; compatibility with those binaries is not provided.
 
 - `.vs` is source and should normally be rechecked by the matching compiler;
 - `.vsbc` is a bytecode cache and should not be treated as a cross-version distribution format;
@@ -27,6 +27,8 @@ The current length and linear-index APIs use `int64`. Rebuild binary packages an
 The current implementation does not provide script-pointer semantics or standalone C++ concepts syntax; `__VA_OPT__` for variadic macros, lambda reference captures, reference returns, and runtime reflection are public capabilities. Graphical user interfaces are outside the core runtime. Treat the implemented capability list and version notes as authoritative instead of assuming that C++ syntax is automatically available.
 
 ## Host-binding compatibility
+
+Use the installed SDK package version in `find_package(VeroScript ...)`. Precompiled bindings can require the exact SDK version and build they were built with. For installable native packages, `requires.core` checks the native Runtime version. Reuse also depends on the recorded ABI, target and dependencies. [Native package target requirements](../../../../../../VeroScriptPackageManager/Resources/Docs/User/en-US/authoring.md#native-package-targets)
 
 Host bindings depend not only on function names but also on parameter types, return types, container-element types, key/value types, and host-object lifetime. When these boundaries change, update the binding catalog, host code, and script callers together, then repeat checking and runtime validation.
 

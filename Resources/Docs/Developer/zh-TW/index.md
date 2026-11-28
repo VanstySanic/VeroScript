@@ -8,19 +8,28 @@
 
 | 內容 | 維護正本 |
 | --- | --- |
+| 儲存庫介紹與快速入門 | [英文儲存庫 README](../../../../README.md) 及 `Resources/Docs/Repository/` 下的譯文 |
 | 公共編輯器整合 | [編輯器整合維護](editors.md) |
 | 公共閱讀路線、跨模組關係、教學和本專案開發與貢獻規範 | 根目錄 `Resources/Docs` |
 | 模組行為、公開 API、預設值和限制，以及模組架構、建置與維護 | 所屬模組的 `Resources/Docs/User/<locale>` 和 `Developer/<locale>` |
 | 多媒體模組共用的提供者維護說明 | [多媒體維護](multimedia.md) |
 | 匯出的 All/User 目錄與 ZIP | 生成產物；修改連結指向的正本後重新出版 |
 
-每個主題、每種語言只維護一份正本。入口頁可摘要並連結，完整契約、操作流程和會變動的預設值由所屬位置維護。六語言並行正本同步更新；跨模組共用流程歸此處，協定和 SDK 細節歸所屬模組。文件舊版本由版本控制保留。
+每個主題、每種語言只維護一份正本。入口頁可摘要並連結，完整契約、操作流程和會變動的預設值由所屬位置維護。所有已登記語言的正本同步更新；跨模組共用流程歸此處，協定和 SDK 細節歸所屬模組。文件舊版本由版本控制保留。
 
-`documentation.json` 登記集合的語言、模組清單和配套資源；各模組的 `manifest.json` 將本模組 User 正本對應至穩定出版路徑，Developer 頁面仍按所屬模組歸集。同一來源檔案在 All 集合中只出版一次；User 套件從中投影相同的 User/Tutorials 內容。出版副本不是另一份維護正本。
+`documentation.json` 登記模組清單和配套資源；各模組的 `manifest.json` 將本模組 User 正本對應至穩定出版路徑，Developer 頁面仍按所屬模組歸集。同一來源檔案在 All 集合中只出版一次；User 套件從中投影相同的 User/Tutorials 內容。出版副本不是另一份維護正本。
 
 ## 本地化與路徑
 
-包括 Overview 在內，六語言保持相同頁面檔名和語義；API 名稱、診斷 ID、JSON 鍵、命令和可執行程式碼保持原樣。既有驗收結果只適用於記錄的原始碼、產物及環境。
+<a id="official-locale-registry"></a>
+
+在 [Resources/locales.json](../../../locales.json) 一次登記每種官方語言的正規標籤、該語言的顯示名稱及文件導覽譯文。在各自所屬目錄補齊文件與訊息資源，保持檔名、訊息 ID 及格式引數一致。專案規範以簡體中文正本為準，診斷訊息契約以 `en-US` 為準。
+
+在儲存庫根目錄執行 `python Resources/Tools/Packaging/veroscript_docs.py sync-navigation`，更新原始碼中的語言切換入口。出版前驗證文件集合及本地化資源清單。 同步工具更新 `<!-- docs-navigation -->` 頁尾末端的語言切換列。如果切換列位於其他位置，在它前一列放置 `<!-- locale-navigation -->`。
+
+各語言儲存庫 README 的語言切換和快速入門步驟須保持一致。`documentation.json` 將這些頁面登錄為原始碼入口，用於連結驗證。這些頁面隨儲存庫維護，位於 All 和 User 文件包的範圍之外。
+
+包括 Overview 在內，所有已登記語言使用相同頁面檔名和語義；API 名稱、診斷 ID、JSON 鍵、命令和可執行程式碼保持原樣。既有驗收結果只適用於記錄的原始碼、產物及環境。
 
 模組清單將 User 正本對應到穩定出版路徑。所包含頁面和資源間改寫為相對連結，保留語言、錨點、編碼路徑、查詢參數、圖片和參照式連結，程式碼及 HTML 註解保持原樣。僅屬於原始碼的引用跳轉線上儲存庫。舊文件透過版本控制查看，不複製到出版包。
 
@@ -28,7 +37,7 @@
 
 ## 驗證與出版
 
-從儲存庫根目錄執行下列命令。每次出版都從目前正本重新集成，修改來源頁面後無須同步產生副本；僅提交維護的正本。集成期間若正本變更則拒絕出版，無論成功或失敗都會清理暫存目錄。CI 驗證語言對齊、檔案集合、出版位元組和連結。Markdown/JSON 出版文字使用 LF；原始授權聲明、二進位資源和正本保持原始位元組。
+從儲存庫根目錄執行下列命令。每次出版都從目前正本重新集成，正文修改會在下次出版時合入。提交正本及同步後的原始碼導覽。集成期間若正本變更則拒絕出版，無論成功或失敗都會清理暫存目錄。CI 驗證語言對齊、檔案集合、出版位元組和連結。Markdown/JSON 出版文字使用 LF；原始授權聲明、二進位資源和正本保持原始位元組。
 
 ```powershell
 python Resources/Tools/Packaging/veroscript_docs.py check
@@ -43,7 +52,7 @@ python Resources/Tools/Packaging/veroscript_docs.py verify-publication --audienc
 
 <a id="integrated-publication-views"></a>
 
-`package-veroscript-docs.ps1` 預設匯出 All：現行 Overview、User、Developer、Standards、完整 Tutorials 與連結資源。`-Audience User` 將參考發布至 `docs/<locale>/...`，完整教學發布至 `docs/Tutorials/<locale>/...`，並包含其相依資源。兩種讀者均不包含 History。
+`package-veroscript-docs.ps1` 預設匯出 All，包含總覽、使用者文件、開發文件、規範、完整教學、發行說明及連結資源。`-Audience User` 將使用者參考發布至 `docs/User/<locale>/...`，完整教學發布至 `docs/Tutorials/<locale>/...`，發行說明發布至 `docs/Releases/<locale>/...`，並一併匯出所需資源。兩種檢視中的發行說明連結，只要指向套件內的使用者文件、教學或其他發行說明，即可離線使用。開發文件和只在原始碼中提供的參考連結會開啟線上儲存庫。兩種檢視均不包含 History。
 
 此腳本匯出獨立文件，不發佈至受管理產品集合。預設輸出為 `dist/docs/<Audience>/<version>/`，指定 `-SourceRoot` 時為 `dist/docs/Custom/<version>/`；可用 `-OutRoot` 指定其他專用輸出目錄。完整 Resources 發行仍透過產品發佈器整合 User 視圖。
 
@@ -108,7 +117,7 @@ All 和 User 均只出版現行文件。History 目錄、舊計畫和驗收快�
 
 <a id="module-entrypoints"></a>
 
-模組根 README 介紹用途、關聯模組、文件和授權入口；Resources/Docs/README 負責六語言及讀者導覽，也是整合出版使用的入口。完整使用說明歸 User，架構、建置和驗證歸 Developer，分步驟教學歸 Tutorials。語言工具子模組連結到所屬工具組的文件正本。入口保持簡短，檔案移動時同步相對連結，不在 README 維護另一份完整手冊或驗收記錄。
+模組根 README 介紹用途、關聯模組、文件和授權入口；Resources/Docs/README 負責語言切換及讀者導覽，也是整合出版使用的入口。完整使用說明歸 User，架構、建置和驗證歸 Developer，分步驟教學歸 Tutorials。語言工具子模組連結到所屬工具組的文件正本。入口保持簡短，檔案移動時同步相對連結，不在 README 維護另一份完整手冊或驗收記錄。
 
 <!-- docs-navigation -->
 
