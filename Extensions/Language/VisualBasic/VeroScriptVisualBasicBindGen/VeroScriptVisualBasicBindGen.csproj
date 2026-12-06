@@ -1,0 +1,18 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageId>VeroScript.VisualBasicBindGen</PackageId>
+		<Description>Generates VeroScript host catalogs and .NET binding glue from Visual Basic declarations.</Description>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' == ''">
+		<PackageReference Include="VeroScript.CSharpBindGen" Version="[$(VeroScriptSdkVersion)]" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' != ''">
+		<ProjectReference Include="$(VeroScriptSourceRoot)/Extensions/Language/CSharp/VeroScriptCSharpBindGen/VeroScriptCSharpBindGen.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="../VeroScriptVisualBasicFrontend/VeroScriptVisualBasicFrontend.csproj" />
+	</ItemGroup>
+</Project>

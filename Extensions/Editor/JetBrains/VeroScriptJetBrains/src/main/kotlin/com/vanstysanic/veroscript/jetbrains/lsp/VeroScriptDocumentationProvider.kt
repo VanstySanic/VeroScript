@@ -14,8 +14,8 @@ import com.intellij.platform.backend.documentation.DocumentationResult
 import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.platform.backend.documentation.DocumentationTargetProvider
 import com.intellij.platform.backend.presentation.TargetPresentation
-import com.intellij.platform.lsp.api.LspClient
-import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.psi.PsiFile
 import com.vanstysanic.veroscript.jetbrains.VeroScriptIcons
@@ -27,15 +27,15 @@ import org.eclipse.lsp4j.HoverParams
 import org.eclipse.lsp4j.Position
 import java.util.concurrent.CancellationException
 
-/** Uses the public LSP transport and documentation API to customize Rider presentation. */
+/** Uses the public LSP transport and documentation API to render VeroScript hover. */
 class VeroScriptDocumentationProvider : DocumentationTargetProvider {
 	override fun documentationTargets(file: PsiFile, offset: Int): List<DocumentationTarget> {
 		if (file.fileType != VeroScriptFileType || file.project.isDisposed) return emptyList()
 		val virtualFile = file.virtualFile ?: return emptyList()
-		if (virtualFile is VeroScriptDebugSourceFile) return emptyList()
+		if (virtualFile is VeroScriptDebugSourceFile || virtualFile is VeroScriptModuleSourceFile) return emptyList()
 		val document = file.viewProvider.document ?: return emptyList()
 		if (offset !in 0 until document.textLength) return emptyList()
-		val client = LspClientManager.getInstance(file.project).getClients(VeroScriptLspProvider::class.java)
+		val client = LspServerManager.getInstance(file.project).getServersForProvider(VeroScriptLspProvider::class.java)
 			.firstOrNull { it.state == LspServerState.Running && it.descriptor.isSupportedFile(virtualFile) }
 			?: return emptyList()
 		val line = document.getLineNumber(offset)
@@ -46,7 +46,7 @@ class VeroScriptDocumentationProvider : DocumentationTargetProvider {
 }
 
 internal class VeroScriptDocumentationTarget(
-	private val client: LspClient, private val file: VirtualFile, private val document: Document,
+	private val client: LspServer, private val file: VirtualFile, private val document: Document,
 	private val stamp: Long, private val position: Position, private val name: String
 ) : DocumentationTarget {
 	override fun createPointer(): Pointer<VeroScriptDocumentationTarget> = Pointer { if (isCurrent()) this
@@ -59,7 +59,7 @@ internal class VeroScriptDocumentationTarget(
 		if (!isCurrent()) return@asyncDocumentation null
 		try {
 			// Documentation computation is asynchronous; never wait for a server on the UI thread.
-			val hover = client.sendRequestSync(LspClient.DEFAULT_REQUEST_TIMEOUT_MS) {
+			val hover = client.sendRequestSync(LspServer.DEFAULT_REQUEST_TIMEOUT_MS) {
 				it.textDocumentService.hover(HoverParams(client.getDocumentIdentifier(file), position))
 			} ?: return@asyncDocumentation null
 			if (!isCurrent()) return@asyncDocumentation null

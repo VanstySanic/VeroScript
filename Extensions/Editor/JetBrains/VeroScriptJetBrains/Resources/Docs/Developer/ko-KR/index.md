@@ -1,10 +1,10 @@
-# 개발자 문서 — Rider
+# 개발자 문서 — JetBrains
 
 에디터/네이티브 공통 책임과 등록된 언어 유지보수는 [공통 에디터 통합](../../../../../../../../Resources/Docs/Developer/ko-KR/editors.md)에서 관리합니다.
 
 `VeroScriptBundle` / `DynamicBundle`과 현지화된 `.properties` 리소스를 사용합니다. `MessageFormat` 자리표시자와 이스케이프한 아포스트로피를 확인하고 실행이 허용될 때 실제 인수 치환도 검증합니다.
 
-JDK/JVM 25, Gradle 9.5.0, Kotlin 2.4.0, IntelliJ Platform plugin 2.19.0을 사용합니다. SDK는 Rider 2026.2.2로 고정됩니다. `sinceBuild=262.10315.191`, `strict-until-build=262.*`로 설치 대상을 262 브랜치로 제한합니다. 다른 브랜치는 별도 검증이 필요합니다. `VEROSCRIPT_TEST_RUNTIME`으로 현재 네이티브 테스트를 활성화하며 미설정 시 명시적으로 건너뜁니다. 선택적 `VEROSCRIPT_TEST_JIT_BACKEND`는 실제 모듈 테스트를 활성화합니다. SDK 구조 검사/ZIP은 Rider UI 검증을 대체하지 않습니다.
+JDK/JVM 21, Gradle 9.5.0, Kotlin 2.4.0, IntelliJ Platform plugin 2.19.0을 사용합니다. Rider 2026.1.2 SDK로 Rider 전용 자동 완성 기능을 컴파일합니다. IntelliJ IDEA와 Rider는 동일한 설치 파일을 사용하며 최소 빌드는 `261.24374.151`, 상한 계열은 `262.*`입니다. `VEROSCRIPT_TEST_RUNTIME`으로 현재 네이티브 테스트를 활성화하며 미설정 시 명시적으로 건너뜁니다. 선택적 `VEROSCRIPT_TEST_JIT_BACKEND`는 실제 모듈 테스트를 활성화합니다. SDK 구조 검사/ZIP은 Rider UI 검증을 대체하지 않습니다.
 
 ```sh
 ./gradlew test verifyPluginProjectConfiguration verifyPluginStructure buildPlugin
@@ -30,7 +30,9 @@ JDK/JVM 25, Gradle 9.5.0, Kotlin 2.4.0, IntelliJ Platform plugin 2.19.0을 사�
 
 DAP `stackTrace` 프레임의 `column`은 이미 1부터 시작하는 UTF-16 열이며 로컬 파일, 양수 `sourceReference`의 읽기 전용 스냅샷 및 live domain에 동일하게 적용됩니다. 편집기 줄 텍스트를 사용할 수 있으면 클라이언트는 시작 기준을 0으로 바꾸고 해당 줄 범위로 제한하며 서로게이트 쌍을 나누지 않습니다. UTF-8 바이트에서 다시 변환하면 안 됩니다. 좌표 및 컨트롤러 회귀 사례는 CJK, 보충 문자와 CRLF를 포함합니다.
 
-초기 및 다음 페이지의 스택 프레임을 표시하기 전에 소스 참조를 비동기로 해석합니다. 로컬 경로가 함께 제공되어도 양수 참조별로 연결 내에서 변경할 수 없는 읽기 전용 파일을 캐시합니다. 스냅샷은 프로젝트 작업과 LSP에서 제외합니다. 읽기 실패 시 중지 상태를 유지하고, 세대 검사로 늦게 도착한 중지 결과를 무시하며, 해제 시 캐시를 비웁니다. 네이티브 회귀는 컴파일 확장 가져오기, 생성된 완성/호버/탐색, 생성 본문으로 단계 진입 및 공개 매크로 가져오기를 검증합니다. 네이티브 레지스트리와 `ModuleEnvironment`는 호스트 API 옵션이며 LSP JSON 설정이 아닙니다. `veroscript/moduleSource`는 호스트 모듈을 제공합니다. 플러그인은 독립 LSP를 시작하며 호스트 LSP에 연결하지 않습니다. 실패한 소스 요청은 캐시에서 제거하여 이후 스택을 불러올 때 다시 시도할 수 있습니다. 같은 스택 페이지의 중복 참조는 한 번만 요청합니다.
+초기 및 다음 페이지의 스택 프레임을 표시하기 전에 소스 참조를 비동기로 해석합니다. 로컬 경로가 함께 제공되어도 양수 참조별로 연결 내에서 변경할 수 없는 읽기 전용 파일을 캐시합니다. 스냅샷은 프로젝트 작업과 LSP에서 제외합니다. 읽기 실패 시 중지 상태를 유지하고, 세대 검사로 늦게 도착한 중지 결과를 무시하며, 해제 시 캐시를 비웁니다. 네이티브 회귀는 컴파일 확장 가져오기, 생성된 완성/호버/탐색, 생성 본문으로 단계 진입 및 공개 매크로 가져오기를 검증합니다. 네이티브 레지스트리와 `ModuleEnvironment`는 호스트 API 옵션이며 LSP JSON 설정이 아닙니다. 실패한 소스 요청은 캐시에서 제거하여 이후 스택을 불러올 때 다시 시도할 수 있습니다. 같은 스택 페이지의 중복 참조는 한 번만 요청합니다.
+
+플러그인은 Rider의 프로젝트 루트를 사용해 독립 LSP를 시작합니다. 지원이 확인된 `veroscript-module:` 탐색 대상은 원래 URI를 사용해 해당 연결의 `veroscript/moduleSource`로 요청합니다. 스냅샷을 검증한 뒤 읽기 전용 파일을 표시하며 문서 동기화에서는 제외합니다. 대상이 만료되면 프로젝트 소스에서 다시 이동해야 합니다.
 
 주석 이름 일치는 Tooling/Core에서 처리하며 클라이언트는 소스 표기와 서버 레이블을 유지합니다. 네이티브 회귀 테스트는 재시작 없이 카탈로그 정의의 `caseSensitive` 정책 변경, LSP/DAP에서 대소문자를 혼합한 컴파일 주석, `matches_name`/`case_sensitive` 완성 및 호출 가능 타입 매개변수 레이블을 검증합니다. 도메인 프로토콜 픽스처는 attach 응답 전에 도착한 중단 이벤트, 기능 정보의 가용성 및 이후 실행 재개도 검증합니다.
 

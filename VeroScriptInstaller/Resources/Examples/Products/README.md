@@ -17,7 +17,7 @@ Use `custom-product.example.json` as the starting point for an externally define
 product. Component payload sources are supplied with `--source-<component-id>`.
 
 For a custom product, build and verify an expanded installer bundle with the
-Tool. The example below runs from the repository root with the .NET 9 SDK and
+Tool. The example below runs from the repository root with the .NET 10 SDK and
 runtime. It supplies the required `core` payload; its definition requires
 `product.dat`. The Tool omits the optional examples component and filters auxiliary documentation content.
 

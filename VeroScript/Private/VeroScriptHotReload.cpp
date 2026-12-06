@@ -1904,10 +1904,11 @@ namespace VeroScript
 	    const std::uint64_t NewProgramGeneration,
 	    std::shared_ptr<const void> ProgramOwner,
 	    const FReloadMigration* const Migration,
-	    const IHostBindingCatalog* const PreviousBindings)
+	    const IHostBindingCatalog* const PreviousBindings,
+	    const std::vector<FValue>& RetiringRoots)
 	{
 		OutError.clear();
-		if (State.Empty() && (!Migration ||
+		if (State.Empty() && RetiringRoots.empty() && (!Migration ||
 		    (Migration->Types.empty() && Migration->Globals.empty() && Migration->Functions.empty())))
 		{
 			if (OutRollback != nullptr)
@@ -1938,7 +1939,9 @@ namespace VeroScript
 						return ValueGraphInternal::Visit(Value, Record, Seen);
 					});
 				};
-				if (!Capture(State.Globals) || !Capture(State.ExternalRoots))
+				// Retiring roots protect the old graph through rollback but are
+				// excluded from the candidate state built by the migrator.
+				if (!Capture(State.Globals) || !Capture(State.ExternalRoots) || !Capture(RetiringRoots))
 				{
 					OutError = "hot reload value graph exceeds the traversal limit";
 					return false;

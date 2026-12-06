@@ -9,6 +9,10 @@
     {
       "source": "User/{locale}/toolchain/index.md",
       "output": "{locale}/toolchain/index.md"
+    },
+    {
+      "source": "User/{locale}/toolchain/source-adapters.md",
+      "output": "{locale}/toolchain/source-adapters.md"
     }
   ],
   "developer": true

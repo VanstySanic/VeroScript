@@ -18,6 +18,8 @@
     "$module/Modules/Network/VeroScriptWebSocket/Resources/Docs/manifest.json",
     "$module/Modules/Network/Backend/VeroScriptBoost/Resources/Docs/manifest.json",
     "$module/Modules/Network/Backend/VeroScriptCurl/Resources/Docs/manifest.json",
+    "$module/Modules/Network/VeroScriptP2P/Resources/Docs/manifest.json",
+    "$module/Modules/Network/Backend/VeroScriptDataChannel/Resources/Docs/manifest.json",
     "$module/Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/manifest.json",
     "$module/Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/manifest.json",
     "$module/Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/manifest.json",
@@ -148,6 +150,34 @@
     {
       "source": "$module/Modules/Network/Backend/VeroScriptBoost/Resources/Licenses/OpenSSL-LICENSE.txt",
       "output": "_resources/licenses/network/openssl-LICENSE.txt"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/ThirdParty/sources.json",
+      "output": "_resources/licenses/datachannel/sources.json"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/ThirdParty/libdatachannel/LICENSE",
+      "output": "_resources/licenses/datachannel/libdatachannel/LICENSE"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/ThirdParty/libdatachannel/deps/libjuice/LICENSE",
+      "output": "_resources/licenses/datachannel/libjuice/LICENSE"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/ThirdParty/libdatachannel/deps/usrsctp/LICENSE.md",
+      "output": "_resources/licenses/datachannel/usrsctp/LICENSE.md"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/Resources/Licenses/usrsctp-NOTICES.txt",
+      "output": "_resources/licenses/datachannel/usrsctp/NOTICE.txt"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/ThirdParty/libdatachannel/deps/plog/LICENSE",
+      "output": "_resources/licenses/datachannel/plog/LICENSE"
+    },
+    {
+      "source": "$module/Modules/Network/Backend/VeroScriptDataChannel/Resources/Licenses/OpenSSL-LICENSE.txt",
+      "output": "_resources/licenses/datachannel/openssl/OpenSSL-LICENSE.txt"
     },
     {
       "source": "$module/VeroScriptApplication/Resources/Schemas",
@@ -312,6 +342,8 @@
     "$module/Modules/Network/VeroScriptWebSocket/Resources/Docs/manifest.json",
     "$module/Modules/Network/Backend/VeroScriptBoost/Resources/Docs/manifest.json",
     "$module/Modules/Network/Backend/VeroScriptCurl/Resources/Docs/manifest.json",
+    "$module/Modules/Network/VeroScriptP2P/Resources/Docs/manifest.json",
+    "$module/Modules/Network/Backend/VeroScriptDataChannel/Resources/Docs/manifest.json",
     "$module/Modules/Execution/VeroScriptAsmJit/Resources/Docs/manifest.json",
     "$module/Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/manifest.json",
     "$module/Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/manifest.json",

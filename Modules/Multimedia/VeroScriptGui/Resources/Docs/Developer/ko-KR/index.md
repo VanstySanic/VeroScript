@@ -32,6 +32,8 @@ Context.Post는 코어의 프로그램 세대별 값 루트로 콜백을 유지�
 
 `BakeGuiApplication`은 임베딩용 내부 Core 이미지 API로 유지됩니다. CLI는 바이트를 `.vsapp`로 직접 쓰지 않고 `Application::BuildApplication`과 `WriteArchive`로 감쌉니다. 응용 프로그램 준비 훅은 패키지 제공자를 사용할 수 있게 된 뒤 GUI 리소스 서비스를 복원합니다. 일반 CLI와 GUI 지원 Runtime은 이 경로를 공유합니다. ZIP 구조, inspect, 검사 및 소스 삭제 후 이동 실행을 함께 검증하십시오. Application이 없어도 GUI 소스 검사/미리 보기는 가능하지만 컨테이너 컴파일/로드는 누락된 기능을 보고합니다.
 
+독립 실행형 Runtime용으로 빌드하려면 `FPackageManager::Load`로 대상 프로젝트를 로드합니다. `FCoreEnvironmentOptions::EntryRoot`를 프로젝트 루트로 설정하고 `FInstalledEnvironment::BuildCoreEnvironment`를 호출합니다. 생성된 환경을 `FCompileOptions::ModuleEnvironment`에 지정하고 `VeroScriptCompile::CompileFile`로 컴파일한 뒤 결과를 `BakeGuiApplication`에 전달합니다. `Application::BuildApplication`과 `Application::WriteArchive`를 사용해 Core 이미지를 `.vsapp`에 담습니다. 이미지에는 네이티브 제공자와 의존성이 기록됩니다. 동일한 제공자 패키지 빌드와 함께 배포합니다. 정적 바인딩으로 임베딩할 때는 `CompileGuiFile`로 컴파일하고 `RegisterGuiArtifactBindings`로 호스트에 일치하는 바인딩을 등록합니다. 호스트 로컬 바인딩으로 만든 이미지에서 독립 실행형 Runtime이 `missing or incompatible native function binding`을 보고하면 대상 프로젝트의 패키지 환경으로 다시 빌드합니다.
+
 소스의 `import compiler` 생성기를 사용할 때 Core 확장 기한에는 GUI 소스 그래프 준비 시간도 포함됩니다. 큰 그래프에는 CLI의 `--compiler-timeout 20000` 또는 네이티브 호스트의 `FCompileOptions::ScriptCompileExtensions.TimeoutMilliseconds`로 적절한 예산을 설정하세요.
 
 입력의 식별자와 리비전이 그대로임을 확인했다면 필드를 다시 순회하지 않고 콜백 전 스냅샷을 재사용합니다. 구성이 같을 때 소스 분류는 재사용할 수 있지만 getter 결과는 동기화 라운드 사이에 재사용하지 않습니다. 정확한 프레임워크 숫자 컨트롤은 자체 네이티브 콜백에서 getter 실행 중이 아닐 때 방금 동기화된 속성으로 네이티브 상태를 설정할 수 있습니다. 수동 동기화, 파생 컨트롤, 재귀 쿼리는 일반 getter 경로를 유지합니다. 상속 속성의 부모 getter는 매 라운드 평가하고, 변하지 않은 검증된 값의 복사와 반복 검증만 생략합니다. 네이티브 속성 디스패치는 활성 마스크 그룹을 검사하면서 getter 순서와 활성 바인딩 전체를 유지합니다.

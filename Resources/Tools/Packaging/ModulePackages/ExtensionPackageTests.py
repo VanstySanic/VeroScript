@@ -19,15 +19,18 @@ def main():
 	parser.add_argument('--config', default='Release')
 	parser.add_argument('--kind', choices=('jit', 'foundation', 'feature'), required=True)
 	parser.add_argument('--reuse-tool', type=Path)
+	parser.add_argument('--gui-fixture', type=Path)
 	args = parser.parse_args()
 	repo, build, tool, cli = (getattr(args, name).resolve() for name in ('repo', 'build', 'tool', 'cli'))
 	args.work.mkdir(parents=True, exist_ok=True)
 	work = Path(tempfile.mkdtemp(prefix=args.kind + '-', dir=args.work))
 	sys.path.insert(0, str(repo / 'Resources/Tools/Packaging'))
-	from veroscript_release import host_target, archive_tree, archive_entries, digest, write_manifest, verify_release, source_native_version
+	from veroscript_release import (TARGETS, archive_entries, archive_tree, binary_prefix, digest, native_identity,
+									   source_native_version, verify_release, write_manifest)
 	from veroscript_jit import build_cache
 	from veroscript_business_release import load_versions
-	target = host_target()
+	cli_identity = native_identity(binary_prefix(cli))
+	target = next(name for name, identity in TARGETS.items() if identity == cli_identity)
 	settings = build_cache(build)
 	cmake = settings.get('CMAKE_COMMAND', 'cmake')
 	if Path(cmake).is_file():
@@ -168,8 +171,11 @@ def main():
 						installableModuleBusinesses=selected)
 		path.write_text(json.dumps(manifest), encoding='utf-8')
 		verify_release(candidate, repo, businesses=set(selected))
-		verify_installable_foundation_consumers(repo, candidate, dict.fromkeys(selected, build),
-												selected, target, tool)
+		project = verify_installable_foundation_consumers(repo, candidate, dict.fromkeys(selected, build),
+			selected, target, tool, fixture_root=work / 'gui-consumer' if args.gui_fixture else None)
+		if args.gui_fixture:
+			args.gui_fixture.parent.mkdir(parents=True, exist_ok=True)
+			args.gui_fixture.write_text(str(project.resolve()), encoding='utf-8')
 	print('Extension package integration passed; artifacts: ' + str(work))
 
 

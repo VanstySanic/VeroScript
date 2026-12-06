@@ -9,7 +9,7 @@ Use the native factories, or the registered Font script API with backend `font-b
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptFontBackend 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFontBackend 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::FontBackend)
 ```
 

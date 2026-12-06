@@ -80,6 +80,11 @@ internal sealed class InstallerLocalizer
 
 	internal string GetCultureDisplayName(string culture)
 	{
+		if (string.Equals(culture, FallbackCulture, StringComparison.OrdinalIgnoreCase))
+		{
+			return "English";
+		}
+
 		try
 		{
 			return CultureInfo.GetCultureInfo(culture).NativeName;

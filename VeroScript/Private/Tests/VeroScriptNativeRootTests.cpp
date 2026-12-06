@@ -73,6 +73,76 @@ int main()
 				return true;
 			}, Error) && RetiredCount == 1);
 		}
+		{
+			auto Owner = std::make_shared<FValueRootOwner>();
+			auto ForeignOwner = std::make_shared<FValueRootOwner>();
+			std::string Error;
+			auto Array = std::make_shared<FDynamicArray>();
+			FValueRoot Removed, Keep, Foreign, Ordinary, Expired, Reserved;
+			CHECK(Owner->RetainForMigration(Array, Removed, Error));
+			CHECK(Owner->RetainForMigration(Array, Keep, Error));
+			CHECK(ForeignOwner->RetainForMigration(Array, Foreign, Error));
+			CHECK(Owner->Retain(std::int32_t{1}, Ordinary, Error));
+			CHECK(Owner->RetainForGeneration(std::int32_t{2}, Expired, Error));
+			CHECK(Owner->InvalidateGeneration(Error) && !Expired.Read());
+			std::vector<FValueRoot> Roots;
+			std::vector<FValue> Values, Retiring, Retired;
+			for (const auto& Invalid : {FValueRoot{}, Foreign, Ordinary, Expired})
+			{
+				CHECK(!Owner->ValidateMigrationRetirements({Removed, Invalid}, Error));
+				CHECK(Error.find("root[1]") != std::string::npos);
+				CHECK(!Owner->PrepareMigration(Roots, Values, {Removed, Invalid}, Retiring, Error));
+				CHECK(Roots.empty() && Values.empty() && Retiring.empty() && Removed.IsValid() && Keep.IsValid());
+			}
+			Ordinary.Reset();
+			CHECK(Owner->Drain([](auto&, const auto&) { return true; }, Error));
+			CHECK(Owner->Reserve(Reserved, Error));
+			CHECK(!Owner->PrepareMigration(Roots, Values, {Removed}, Retiring, Error) && Removed.IsValid());
+			Reserved.Reset();
+			auto Copy = Removed;
+			const auto Prepare = [&]
+			{
+				CHECK(Owner->PrepareMigration(Roots, Values, {Removed, Copy}, Retiring, Error));
+				CHECK(Roots.size() == 2 && Values.size() == 1 && Retiring.size() == 1);
+				CHECK(!Removed.Read() && !Copy.Read() && !Keep.Read());
+				CHECK(!Owner->ValidateMigrationRetirements({Removed}, Error));
+			};
+			Prepare();
+			CHECK(!Owner->CompleteMigration(Roots, &Values, Error));
+			std::swap(Roots.front(), Roots.back());
+			CHECK(!Owner->CompleteMigration(Roots, &Values, &Retired, Error) && Retired.empty());
+			CHECK(!Removed.Read() && !Keep.Read());
+			std::swap(Roots.front(), Roots.back());
+			CHECK(Owner->CompleteMigration(Roots, nullptr, Error));
+			CHECK(Removed.Read() && Keep.Read() && std::get<FDynamicArrayHandle>(*Removed.Read()) == Array &&
+			    std::get<FDynamicArrayHandle>(*Keep.Read()) == Array && Copy.IsValid());
+			Roots.clear();
+			Values.clear();
+			Retiring.clear();
+			Prepare();
+			CHECK(Owner->CompleteMigration(Roots, &Values, &Retired, Error));
+			CHECK(!Removed.Read() && !Copy.Read() && Retired.size() == 1 &&
+			    std::get<FDynamicArrayHandle>(Retired.front()) == Array &&
+			    Keep.Read() && std::get<FDynamicArrayHandle>(*Keep.Read()) == Array);
+			CHECK(!Owner->ValidateMigrationRetirements({Removed}, Error));
+			CHECK(Error.find("root[0]") != std::string::npos);
+			CHECK(Owner->Drain([](auto&, const auto&) { return false; }, Error));
+			Roots.clear();
+			Keep.Reset();
+			CHECK(!Owner->HasExternalRoots());
+			CHECK(Owner->Drain([](auto&, const auto&) { return true; }, Error));
+			CHECK(Owner->RetainForMigration(Array, Keep, Error));
+			Values.clear();
+			Retiring.clear();
+			CHECK(Owner->PrepareMigration(Roots, Values, {Keep}, Retiring, Error) && !Keep.Read());
+			bool bClosedRoot = false;
+			CHECK(Owner->Close([&](auto& Closing, const auto& Live)
+			{
+				bClosedRoot = Closing.size() == 1 && Live.empty() &&
+				    std::get<FDynamicArrayHandle>(Closing.front()) == Array;
+				return true;
+			}, Error) && bClosedRoot && !Keep.Read());
+		}
 		// A cleanup snapshot may protect the same graph through many callbacks.
 		// Shared traversal state must visit its descendants once across all roots.
 		auto Shared = std::make_shared<FDynamicArray>();

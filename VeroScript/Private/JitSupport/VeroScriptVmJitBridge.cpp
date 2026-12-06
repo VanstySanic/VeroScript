@@ -464,28 +464,35 @@ namespace VeroScript
 		return Frames.empty() ? Empty : Frames.back().ThisObject;
 	}
 
-	bool VeroScriptVm::JitLoadGlobal(const std::uint16_t Slot, FValue& OutValue)
+	FValue* VeroScriptVm::ResolveGlobalLoad(const std::uint16_t Slot)
 	{
 		if (bDemandGlobalInitializing && !EnsureGlobalInitialized(Slot))
 		{
-			return false;
+			return nullptr;
 		}
-		if (ActiveModule && Slot < ActiveModule->GlobalMetadata.size() && ActiveModule->GlobalMetadata[Slot].bLocalStatic && !CheckLocalStaticAccess(Slot))
+		if (ActiveModule && Slot < ActiveModule->GlobalMetadata.size() &&
+		    ActiveModule->GlobalMetadata[Slot].bLocalStatic && !CheckLocalStaticAccess(Slot))
 		{
-			return false;
+			return nullptr;
 		}
 		if (Slot >= Globals.size())
 		{
 			ReportErrorId("diag.invalid_global_slot");
-			return false;
+			return nullptr;
 		}
 		FValue* const Resolved = ResolveRefStorage(Globals[Slot]);
 		if (!Resolved)
 		{
 			ReportError("invalid ref binding");
-			return false;
 		}
-		OutValue = *Resolved;
+		return Resolved;
+	}
+
+	bool VeroScriptVm::JitLoadGlobal(const std::uint16_t Slot, FValue& OutValue)
+	{
+		const auto* Storage = ResolveGlobalLoad(Slot);
+		if (!Storage) return false;
+		OutValue = *Storage;
 		return true;
 	}
 

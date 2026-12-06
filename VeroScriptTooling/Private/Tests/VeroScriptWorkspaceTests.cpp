@@ -2,25 +2,32 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptToolingTestVm.h"
+#include "VeroScriptAst.h"
 #include "VeroScriptLocale.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptModuleLoader.h"
 #include "VeroScriptPackage.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptTooling.h"
 #include "VeroScriptWorkspace.h"
 #include "../Internal/VeroScriptSymbolQuery.h"
+#include "../Internal/VeroScriptPreparedQuerySession.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <memory>
 
@@ -63,10 +70,439 @@ namespace
 		}
 		return true;
 	}
+
+	bool TestPreparedQuerySharing()
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling::Detail;
+		const auto Load = []()
+		{
+			VeroScriptModuleLoader Loader("");
+			Loader.SetBuildPreprocessLineMaps(true);
+			return Loader.LoadSourceModule(
+			    "class Box{public:int read();};int Box::read(){return 7;}", "prepare-share.vs");
+		};
+		auto First = Load(), Second = Load(), Third = Load(), Obsolete = Load();
+		if (!Expect(First && Second && Third && Obsolete, "load exact preparation sharing fixture"))
+		{
+			return false;
+		}
+
+		const auto Session = std::make_shared<FPreparedQuerySession>();
+		std::atomic<std::size_t> Starts{0}, Joins{0}, Runs{0};
+		std::atomic<bool> CancelFirst{false};
+		std::promise<void> Registered, Resume;
+		const auto Ready = Registered.get_future();
+		const auto MayContinue = Resume.get_future();
+		const auto Prepare = [](auto& Program)
+		{
+			return FPreparedQueryScope::TryPrepare(Program, {}, {}, {}, {}, nullptr);
+		};
+		auto FirstCancelled = std::async(std::launch::async, [&]()
+		{
+			const FPreparedQueryScope Scope(Session);
+			const FAnalysisControlScope Control([&]() { return CancelFirst.load(); },
+			    [&](std::string_view Stage, double)
+			    {
+				    if (Stage == "prepare.query.started")
+				    {
+					    ++Starts;
+					    Registered.set_value();
+					    (void)MayContinue.wait_for(std::chrono::seconds(5));
+				    }
+			    });
+			try
+			{
+				(void)Prepare(First);
+				return false;
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				return true;
+			}
+		});
+		if (Ready.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+		{
+			Resume.set_value();
+			(void)FirstCancelled.get();
+			return Expect(false, "first exact request registers with the preparation session");
+		}
+
+		const FPreparedQueryScope Scope(Session);
+		const FAnalysisControlScope Observer({}, [&](std::string_view Stage, double)
+		{
+			if (Stage == "prepare.query.joined")
+			{
+				++Joins;
+			}
+			else if (Stage == "prepare.query.started")
+			{
+				++Starts;
+			}
+			else if (Stage == "prepare.query")
+			{
+				++Runs;
+			}
+		});
+		CancelFirst.store(true);
+		const auto Continued = Prepare(Second);
+		Resume.set_value();
+		const bool Cancelled = FirstCancelled.get();
+		const auto Reused = Prepare(Third);
+		if (!Expect(Cancelled && Continued && Continued->Succeeded() && Reused && Reused->Succeeded() &&
+		        Continued->Prepared == Reused->Prepared && Starts == 1 && Joins == 2 && Runs == 1,
+		        "one preparation serves the live waiter and same-version retry when its peer cancels"))
+		{
+			return false;
+		}
+
+		const auto Retiring = std::make_shared<FPreparedQuerySession>();
+		const FPreparedQueryScope RetiredScope(Retiring);
+		const FAnalysisControlScope Edit({}, [&](std::string_view Stage, double)
+		{
+			if (Stage == "prepare.query.started")
+			{
+				Retiring->Retire();
+			}
+		});
+		try
+		{
+			(void)Prepare(Obsolete);
+			return Expect(false, "retiring a workspace version discards its pending preparation");
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			return true;
+		}
+	}
+
+	bool TestPreparedWorkspaceVersions()
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+		constexpr std::string_view Path = "prepare-versions/main.vs";
+		VeroScriptWorkspace Workspace;
+		Workspace.OpenDocument("prepare-versions/box.vs",
+		    "export class Box{public:int read();};int Box::read(){return 7;}");
+		std::size_t Starts = 0, Joins = 0, ReusedModules = 0;
+		const FAnalysisControlScope Trace({}, [&](std::string_view Stage, double)
+		{
+			if (Stage == "prepare.query.started")
+			{
+				++Starts;
+			}
+			else if (Stage == "prepare.query.joined")
+			{
+				++Joins;
+			}
+			else if (Stage == "module.parse.reused")
+			{
+				++ReusedModules;
+			}
+		});
+		constexpr std::size_t Versions = 20;
+		for (std::size_t Version = 0; Version < Versions; ++Version)
+		{
+			Workspace.UpdateDocument(Path, std::string(Version, '\n') +
+			    "import \"box.vs\";void main(){Box value=Box();print(value.read());}");
+			const auto First = Workspace.OutlineDocument(Path);
+			const auto Second = Workspace.OutlineDocument(Path);
+			const auto CurrentLine = [Version](const FOutlineSymbol& Symbol)
+			{
+				return Symbol.Name == "main" && Symbol.Range.StartLine == Version + 1;
+			};
+			if (!Expect(First.bSuccess && Second.bSuccess &&
+			        std::any_of(First.Symbols.begin(), First.Symbols.end(), CurrentLine) &&
+			        std::any_of(Second.Symbols.begin(), Second.Symbols.end(), CurrentLine),
+			        "queries return exact outline ranges for each edited version"))
+			{
+				return false;
+			}
+		}
+		return Expect(Starts == Versions && Joins == Versions && ReusedModules == Versions * 3 - 1,
+		    "each edited version prepares once and continues to reuse the stable imported module");
+	}
+
+	bool TestInstalledEnvironmentPreparationSharing()
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-prepared-installed-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		const std::string Path = PathUtil::ToUtf8(Root / "main.vs");
+		const std::string Source =
+		    "import \"installed/box.vs\";void main(){Box box=Box();print(box.read());}";
+		const auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		Registry->Freeze();
+		FModuleEnvironmentDesc Description;
+		Description.EntryOwnerId = "project";
+		Description.Scopes = {{"project", {"installed"}, false}, {"installed", {}, false}};
+		Description.SourceRoots = {{PathUtil::ToUtf8(Root), "project"}};
+		Description.CompileProcessing.Registry = Registry;
+		Description.Modules.push_back({"installed/box.vs", "installed.box",
+		    "veroscript-module:/installed/box.vs", "installed", "installed.box:1",
+		    "export class Box{public:int read();};int Box::read(){return 7;}", {}, {}});
+		std::string Error;
+		const auto Environment = FModuleEnvironment::Create(std::move(Description), Error);
+		if (!Expect(Environment != nullptr, "create the installed dependency environment"))
+		{
+			return false;
+		}
+
+		VeroScriptWorkspace Workspace;
+		FWorkspaceOptions Options;
+		Options.ModuleEnvironment = Environment;
+		Workspace.SetOptions(Options);
+		Workspace.OpenDocument(Path, Source);
+		std::size_t Starts = 0, Joins = 0, ReusedModules = 0;
+		const FAnalysisControlScope Trace({}, [&](std::string_view Stage, double)
+		{
+			Starts += Stage == "prepare.query.started";
+			Joins += Stage == "prepare.query.joined";
+			ReusedModules += Stage == "module.parse.reused";
+		});
+		const auto First = Workspace.OutlineDocument(Path);
+		const auto SameVersion = Workspace.OutlineDocument(Path);
+		if (!Expect(First.bSuccess && SameVersion.bSuccess && Starts == 1 && Joins == 1 &&
+		                ReusedModules == 2,
+		        "ordinary installed modules share one preparation after exact input validation"))
+		{
+			return false;
+		}
+		Options.CompileProcessing.ReadDependency = [](std::string_view, std::string&)
+		{
+			return false;
+		};
+		Workspace.SetOptions(Options);
+		const auto CustomReader = Workspace.OutlineDocument(Path);
+		const auto CustomReaderAgain = Workspace.OutlineDocument(Path);
+		return Expect(CustomReader.bSuccess && CustomReaderAgain.bSuccess && Starts == 1 && Joins == 1,
+		    "an installed environment with a custom dependency reader keeps its ordinary preparation path");
+	}
+
+	bool TestOwnedHostBindingsAcrossQueries()
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+		using namespace VeroScript::Tooling::Detail;
+		const auto MakeEnvironment = [](std::shared_ptr<const IHostBindingCatalog> Bindings)
+		{
+			FModuleEnvironmentDesc Description;
+			Description.EntryOwnerId = "project";
+			Description.Scopes = {{"project", {}, false}};
+			Description.bStrictSources = false;
+			Description.Bindings = std::move(Bindings);
+			std::string Error;
+			return FModuleEnvironment::Create(std::move(Description), Error);
+		};
+		auto Registry = std::make_shared<FHostBindingRegistry>();
+		std::string Error;
+		if (!Expect(Registry->RegisterTypeAlias("InitialCount", {}, "int", Error),
+		        "register a host alias for the owning binding merge"))
+		{
+			return false;
+		}
+
+		auto Original = MakeEnvironment(Registry->CreateRuntimeSnapshot());
+		auto Mutable = MakeEnvironment(Registry);
+		const auto Unversioned = MakeEnvironment(FHostBindingRegistry{}.CreateRuntimeSnapshot());
+		auto Standard = Original ? Original->GetOwnedStandardBindings(Original->GetDescription().Bindings.get()) : nullptr;
+		if (!Expect(Standard && Standard->IsRuntimeSnapshot() && Standard->GetRevision() &&
+		        Original->GetOwnedStandardBindings(Standard.get()) == Standard && Mutable &&
+		        !Mutable->GetOwnedStandardBindings(Registry.get()) && Unversioned &&
+		        !Unversioned->GetOwnedStandardBindings(Unversioned->GetDescription().Bindings.get()),
+		        "an environment publishes one merge only from an immutable, versioned snapshot"))
+		{
+			return false;
+		}
+		constexpr std::string_view Path = "owning-host-analysis.vs";
+		const std::string Source =
+		    "class Box{public:int read(int count);};int Box::read(int count){return count;}\n"
+		    "void main(){Box box=Box();print(box.read(7));}";
+		VeroScript::Tooling::FTextPosition Position;
+		if (!FindPosition(Source, "read(7)", Position))
+		{
+			return false;
+		}
+		const auto ProbeWorkspace = [&](const std::shared_ptr<const FModuleEnvironment>& Environment,
+		                                std::size_t ExpectedHits)
+		{
+			FWorkspaceOptions Options;
+			Options.ModuleEnvironment = Environment;
+			VeroScriptWorkspace Workspace;
+			Workspace.SetOptions(Options);
+			Workspace.OpenDocument(Path, Source);
+			std::size_t Hits = 0;
+			const auto Record = [&](std::string_view Stage, double)
+			{
+				Hits += Stage == "prepare.query.reused-validated";
+			};
+			const auto Semantic = Workspace.SemanticTokensDocument(Path, {{}, Record});
+			const FAnalysisControlScope Control({}, Record);
+			const auto Hover = Workspace.HoverDocument(Path, Position);
+			if (!Expect(Semantic.bSuccess && Hover.bSuccess && Hits == ExpectedHits,
+			        "exact coloring and hover use the same validated host identity"))
+			{
+				return false;
+			}
+
+			VeroScript::Tooling::FTextPosition Argument;
+			if (!FindPosition(Source, "7)", Argument))
+			{
+				return false;
+			}
+			Hits = 0;
+			const auto Signature = Workspace.SignatureHelpDocument(Path, Argument);
+			if (!Expect(Signature.bSuccess && Signature.bActive && Hits == ExpectedHits,
+			        "exact signature uses the validated host identity"))
+			{
+				return false;
+			}
+			Hits = 0;
+			const auto Completion = Workspace.CompleteAtDocument(Path, Position);
+			return Expect(Completion.bSuccess && Hits == ExpectedHits &&
+			        std::any_of(Completion.Items.begin(), Completion.Items.end(),
+			            [](const auto& Item) { return Item.Label == "read"; }),
+			    "exact member completion uses the validated host identity");
+		};
+		auto FirstWorkspace = std::async(std::launch::async, [&]() { return ProbeWorkspace(Original, 1); });
+		auto SecondWorkspace = std::async(std::launch::async, [&]() { return ProbeWorkspace(Original, 1); });
+		const bool bFirst = FirstWorkspace.get();
+		const bool bSecond = SecondWorkspace.get();
+		if (!bFirst || !bSecond || !ProbeWorkspace(Mutable, 0))
+		{
+			return false;
+		}
+
+		const auto Shared = std::make_shared<FPreparedQuerySession>();
+		const auto PrepareFromNewLoader = [&](const std::shared_ptr<const FModuleEnvironment>& Environment)
+		{
+			VeroScriptModuleLoader Loader("", Environment);
+			Loader.SetBuildPreprocessLineMaps(true);
+			auto Program = Loader.LoadSourceModule(Source, Path);
+			if (!Program)
+			{
+				return std::shared_ptr<const FPreparedProgram>{};
+			}
+			const auto Bindings = Environment->GetOwnedStandardBindings(Environment->GetDescription().Bindings.get());
+			const FPreparedQueryScope Scope(Shared);
+			const auto Prepared = FPreparedQueryScope::TryPrepare(Program, {}, {}, {}, {}, Bindings.get());
+			return Prepared ? Prepared->Prepared : nullptr;
+		};
+		auto First = PrepareFromNewLoader(Original);
+		auto Reused = PrepareFromNewLoader(Original);
+		if (!Expect(First && First == Reused, "fresh loaders with the same owning catalog can share the prepared object") ||
+		    !Expect(Registry->RegisterTypeAlias("UpdatedCount", {}, "int", Error), "update the original host registry"))
+		{
+			return false;
+		}
+		auto Changed = MakeEnvironment(Registry->CreateRuntimeSnapshot());
+		auto ChangedStandard = Changed ? Changed->GetOwnedStandardBindings(Changed->GetDescription().Bindings.get()) : nullptr;
+		const auto ChangedPreparation = Changed ? PrepareFromNewLoader(Changed) : nullptr;
+		const bool bIndependentPreparation = ChangedPreparation && ChangedPreparation != First &&
+		    First->MatchesHost(nullptr, Standard.get());
+		const std::weak_ptr<const FModuleEnvironment> Retired = Original;
+		Original.reset();
+		First.reset();
+		Reused.reset();
+		return Expect(ChangedStandard && ChangedStandard != Standard &&
+		        ChangedStandard->GetRevision() != Standard->GetRevision() &&
+		        bIndependentPreparation && Retired.expired() &&
+		        ChangedStandard->FindTypeAlias("UpdatedCount") && !Standard->FindTypeAlias("UpdatedCount") &&
+		        Standard->FindTypeAlias("InitialCount"),
+		    "a new host revision prepares independently and prior owning catalog still resolves its aliases");
+	}
+	bool TestReadyOutlineWorkspace()
+	{
+		using namespace VeroScript;
+		using namespace VeroScript::Tooling;
+		constexpr auto Path = "ready-outline.vs";
+		constexpr auto Source =
+		    "#ifdef OUTLINE_PRIMARY\n"
+		    "struct Primary { int member; };\n"
+		    "#else\n"
+		    "struct Secondary { int member; };\n"
+		    "#endif\n";
+		VeroScriptWorkspace Workspace, Other;
+		FWorkspaceOptions Options;
+		Options.Defines = {"OUTLINE_PRIMARY"};
+		Workspace.SetOptions(Options);
+		Workspace.OpenDocument(Path, Source);
+		Other.OpenDocument(Path, Source);
+		const auto Tokens = Workspace.SemanticTokensDocument(Path);
+		if (!Expect(Tokens.bSuccess && Detail::IsSemanticQuerySnapshotCacheable(Tokens.Snapshot) &&
+		                    Detail::IsSemanticQuerySnapshotCurrent(Tokens.Snapshot),
+		        "outline fixture supplies a current semantic snapshot"))
+		{
+			return false;
+		}
+
+		std::size_t Loads = 0;
+		const FAnalysisControlScope Observe({}, [&](const std::string_view Stage, double)
+		{
+			if (Stage == "load") ++Loads;
+		});
+		const auto Cold = Workspace.OutlineDocument(Path);
+		if (!Expect(Loads > 0 && Cold.bSuccess && Cold.Symbols.size() == 1 &&
+		                    Cold.Symbols.front().Name == "Primary" &&
+		                    Cold.Symbols.front().Range.StartLine == 2,
+		        "cold outline loads the enabled branch and produces its physical line"))
+		{
+			return false;
+		}
+
+		const auto SameRange = [](const FTextRange& A, const FTextRange& B)
+		{
+			return std::tie(A.StartLine, A.StartColumn, A.EndLine, A.EndColumn) ==
+			    std::tie(B.StartLine, B.StartColumn, B.EndLine, B.EndColumn);
+		};
+		const auto SameSymbols = [&](auto&& Self, const auto& A, const auto& B) -> bool
+		{
+			return A.size() == B.size() && std::equal(A.begin(), A.end(), B.begin(),
+			    [&](const FOutlineSymbol& Left, const FOutlineSymbol& Right)
+			{
+				return std::tie(Left.Kind, Left.Name, Left.Detail, Left.FileLabel, Left.bExported) ==
+				        std::tie(Right.Kind, Right.Name, Right.Detail, Right.FileLabel, Right.bExported) &&
+				    SameRange(Left.Range, Right.Range) &&
+				    SameRange(Left.DeclarationRange, Right.DeclarationRange) &&
+				    Self(Self, Left.Children, Right.Children);
+			});
+		};
+
+		Loads = 0;
+		{
+			const Detail::FSemanticQueryScope Scope(Tokens.Snapshot);
+			if (!Expect(Workspace.OutlineDocument(Path).bSuccess && Loads > 0,
+			        "a regular semantic scope does not opt in to outline reuse"))
+			{
+				return false;
+			}
+		}
+
+		Loads = 0;
+		const Detail::FSemanticQueryScope Scope(Tokens.Snapshot, &Workspace);
+		const auto Warm = Workspace.OutlineDocument(Path);
+		if (!Expect(Warm.bSuccess && Loads == 0 && SameSymbols(SameSymbols, Cold.Symbols, Warm.Symbols),
+		        "ready outline preserves symbols and physical ranges without a loader"))
+		{
+			return false;
+		}
+
+		const auto Changed = Other.OutlineDocument(Path);
+		return Expect(Loads > 0 && Changed.bSuccess && Changed.Symbols.size() == 1 &&
+		            Changed.Symbols.front().Name == "Secondary" &&
+		            Changed.Symbols.front().Range.StartLine == 4,
+		    "a different workspace with identical path, source and environment has its own defines");
+	}
 }
 
 int main()
 {
+	if (!TestPreparedQuerySharing() || !TestPreparedWorkspaceVersions() || !TestReadyOutlineWorkspace() ||
+	    !TestInstalledEnvironmentPreparationSharing() || !TestOwnedHostBindingsAcrossQueries())
+	{
+		return EXIT_FAILURE;
+	}
 	{
 		using namespace VeroScript;
 		using namespace VeroScript::Tooling;
@@ -98,6 +534,7 @@ int main()
 		Registry->Freeze();
 		std::string Metadata = "Read";
 		bool Exists = true, Throw = false, Cancel = false;
+		bool CancelledInQuery = false;
 		FWorkspaceOptions Options;
 		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
 		Options.AnnotationProcessing.Registry = Registry;
@@ -110,6 +547,7 @@ int main()
 
 			if (Cancel)
 			{
+				CancelledInQuery = ActiveAnalysisControl != nullptr;
 				throw FAnalysisCancelled();
 			}
 
@@ -145,6 +583,13 @@ int main()
 		Cancel = true;
 		if (!Expect(!Detail::IsSemanticQuerySnapshotCurrent(Changed.Snapshot),
 		        "cancelled dependency validation outside a request invalidates safely"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		const auto Cancelled = Workspace.SemanticTokensDocument("annotation-cache.vs");
+		if (!Expect(Cancelled.bCancelled && Cancelled.Tokens.empty() && CancelledInQuery,
+		        "a workspace query preserves its scope for cancelled host dependency reads"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -1977,7 +2422,24 @@ public:
 		}
 		const FHoverResult Hover =
 		    Workspace.HoverDocument(MainPath, TypePosition);
+		const bool bSnapshotCurrent = Detail::IsSemanticQuerySnapshotCurrent(Semantic.Snapshot);
+		const auto Modified = std::filesystem::last_write_time(PackagePath);
+		bool bPackageModified = false;
+		{
+			std::ofstream Output(PackagePath, std::ios::binary | std::ios::app);
+			Output.put('\0');
+			Output.close();
+			bPackageModified = bool(Output);
+		}
+		const bool bChangeInvalidates = !Detail::IsSemanticQuerySnapshotCurrent(Semantic.Snapshot);
+		std::filesystem::resize_file(PackagePath, PackageBytes.size());
+		std::filesystem::last_write_time(PackagePath, Modified);
+		const bool bRestoredSnapshotCurrent = Detail::IsSemanticQuerySnapshotCurrent(Semantic.Snapshot);
+		const bool bMissingInvalidates = std::filesystem::remove(PackagePath) &&
+		    !Detail::IsSemanticQuerySnapshotCurrent(Semantic.Snapshot);
 		std::filesystem::remove_all(TempRoot, RemoveError);
+		if (!Expect(bSnapshotCurrent && bPackageModified && bChangeInvalidates && bRestoredSnapshotCurrent && bMissingInvalidates,
+		        "physical library changes and removal invalidate the semantic snapshot")) return EXIT_FAILURE;
 		if (!Expect(
 		        Analysis.bSuccess && Semantic.bSuccess && bFoundType && bTypeToken && Hover.Contents.find("struct package.api.Value") != std::string::npos,
 		        "workspace should analyze and classify implicit binary-library types"))
@@ -2202,6 +2664,31 @@ public:
 			return true;
 		};
 		const auto Cancelled = Workspace.SemanticTokensDocument("cancel-analysis.vs", Control);
+		{
+			int OuterChecks = 0;
+			int OuterStages = 0;
+			const VeroScript::FAnalysisControlScope Outer([&OuterChecks]()
+			{
+				++OuterChecks;
+				return true;
+			}, [&OuterStages](std::string_view, double) { ++OuterStages; });
+			const auto Inherited = Workspace.SemanticTokensDocument("cancel-analysis.vs");
+			FSemanticTokensOptions ObserverOnly;
+			ObserverOnly.RecordStage = [](std::string_view, double) {};
+			const auto InheritedWithObserver =
+			    Workspace.SemanticTokensDocument("cancel-analysis.vs", ObserverOnly);
+			FSemanticTokensOptions Override;
+			Override.ShouldCancel = []() { return false; };
+			const auto WithOverride = Workspace.SemanticTokensDocument("cancel-analysis.vs", Override);
+			if (!Expect(Inherited.bCancelled && Inherited.Tokens.empty()
+			        && InheritedWithObserver.bCancelled && InheritedWithObserver.Tokens.empty()
+			        && WithOverride.bSuccess && !WithOverride.bCancelled && !WithOverride.Tokens.empty()
+			        && OuterChecks == 2 && OuterStages > 0 && VeroScript::ActiveAnalysisControl == &Outer,
+			        "semantic token callbacks inherit from the active scope unless overridden"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
 		int Checks = 0;
 		Control.ShouldCancel = [&Checks]()
 		{
@@ -2300,6 +2787,102 @@ public:
 		});
 		if (!Expect(!Invalid.bSuccess && !Invalid.Diagnostics.empty() && Restored.bSuccess && Restored.Diagnostics.empty() && RestoredTokens.bSuccess && bSameTokens && RestoredNavigation.bSuccess && !RestoredNavigation.Definitions.empty() && RestoredNavigation.Definitions.front().FileLabel == "cycle/helper.vs" && RestoredNavigation.Definitions.front().Name == "answer",
 		        "repairing a cyclic import clears stale parse errors and semantic state"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+	{
+		constexpr std::string_view Path = "module-analysis/main.vs";
+		const std::string Initial =
+		    "import \"library.vs\";\nvoid main(){int result=next(1, OFFSET); print(result);}\n";
+		const std::string Edited =
+		    "import \"library.vs\";\nvoid main(){int result=next(20, OFFSET); print(result);}\n";
+		VeroScriptWorkspace Workspace;
+		Workspace.OpenDocument(Path, Initial);
+		Workspace.OpenDocument("module-analysis/library.vs", "export import \"numbers.vs\";");
+		Workspace.OpenDocument("module-analysis/numbers.vs",
+		    "#define_export OFFSET 3\nexport int next(int count,int step){return count+step;}");
+		if (!Expect(Workspace.SemanticTokensDocument(Path).bSuccess, "prime module analysis session"))
+		{
+			return EXIT_FAILURE;
+		}
+		auto NextRevision = Workspace;
+		NextRevision.UpdateDocument(Path, Edited);
+		auto FullLoad = NextRevision;
+		FullLoad.SetModuleAnalysisSession(nullptr);
+		std::size_t ReusedModules = 0;
+		FSemanticTokensOptions Trace;
+		Trace.RecordStage = [&](std::string_view Stage, double)
+		{
+			if (Stage == "module.parse.reused")
+			{
+				++ReusedModules;
+			}
+		};
+		const auto Warm = NextRevision.SemanticTokensDocument(Path, Trace);
+		const auto Cold = FullLoad.SemanticTokensDocument(Path);
+		const auto Range = [](const FTextRange& R)
+		{
+			return std::tie(R.StartLine, R.StartColumn, R.EndLine, R.EndColumn);
+		};
+		if (!Expect(Warm.bSuccess && Cold.bSuccess && !Warm.Tokens.empty() && ReusedModules == 2 &&
+		        std::equal(Warm.Tokens.begin(), Warm.Tokens.end(), Cold.Tokens.begin(), Cold.Tokens.end(),
+		            [&](const auto& A, const auto& B)
+		            {
+			            return A.Kind == B.Kind && A.Modifiers == B.Modifiers && Range(A.Range) == Range(B.Range);
+		            }),
+		        "incremental semantic tokens preserve full-load classification and macro ranges"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		FTextPosition Call, Argument;
+		if (!FindPosition(Edited, "next(", Call) || !FindPosition(Edited, "OFFSET", Argument))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto Goto = NextRevision.NavigateDocument(Path, Call);
+		const auto GotoFresh = FullLoad.NavigateDocument(Path, Call);
+		const auto Outline = NextRevision.OutlineDocument(Path);
+		const auto OutlineFresh = FullLoad.OutlineDocument(Path);
+		const auto Signature = NextRevision.SignatureHelpDocument(Path, Argument);
+		const auto SignatureFresh = FullLoad.SignatureHelpDocument(Path, Argument);
+		const auto Diagnostics = NextRevision.AnalyzeDocument(Path);
+		const auto DiagnosticsFresh = FullLoad.AnalyzeDocument(Path);
+		Call.Column += 3;
+		const auto Completion = NextRevision.CompleteAtDocument(Path, Call);
+		const auto CompletionFresh = FullLoad.CompleteAtDocument(Path, Call);
+		if (!Expect(Goto.bSuccess && GotoFresh.bSuccess && !Goto.Definitions.empty() &&
+		        std::equal(Goto.Definitions.begin(), Goto.Definitions.end(), GotoFresh.Definitions.begin(),
+		            GotoFresh.Definitions.end(), [&](const auto& A, const auto& B)
+		            {
+			            return A.FileLabel == B.FileLabel && A.Name == B.Name &&
+			                Range(A.DefinitionRange) == Range(B.DefinitionRange);
+		            }) &&
+		        Outline.bSuccess && OutlineFresh.bSuccess && !Outline.Symbols.empty() &&
+		        std::equal(Outline.Symbols.begin(), Outline.Symbols.end(), OutlineFresh.Symbols.begin(),
+		            OutlineFresh.Symbols.end(), [&](const auto& A, const auto& B)
+		            {
+			            return A.Kind == B.Kind && A.Name == B.Name && A.FileLabel == B.FileLabel &&
+			                Range(A.DeclarationRange) == Range(B.DeclarationRange);
+		            }) &&
+		        Signature.bActive && SignatureFresh.bActive && Signature.ActiveParameter == 1 &&
+		        Signature.ActiveParameter == SignatureFresh.ActiveParameter &&
+		        Signature.ActiveSignature == SignatureFresh.ActiveSignature &&
+		        std::equal(Signature.Signatures.begin(), Signature.Signatures.end(), SignatureFresh.Signatures.begin(),
+		            SignatureFresh.Signatures.end(), [](const auto& A, const auto& B) { return A.Label == B.Label; }) &&
+		        Diagnostics.bSuccess && DiagnosticsFresh.bSuccess &&
+		        Diagnostics.Diagnostics.empty() && DiagnosticsFresh.Diagnostics.empty() &&
+		        Completion.bSuccess && CompletionFresh.bSuccess && !Completion.Items.empty() &&
+		        Completion.bHasReplaceRange && CompletionFresh.bHasReplaceRange &&
+		        Range(Completion.ReplaceRange) == Range(CompletionFresh.ReplaceRange) &&
+		        std::equal(Completion.Items.begin(), Completion.Items.end(), CompletionFresh.Items.begin(),
+		            CompletionFresh.Items.end(), [](const auto& A, const auto& B)
+		            {
+			            return A.Label == B.Label && A.InsertText == B.InsertText &&
+			                A.MatchQuality == B.MatchQuality && A.SortPriority == B.SortPriority;
+		            }),
+		        "incremental queries preserve full-load navigation, outline, signature, diagnostics, and completion"))
 		{
 			return EXIT_FAILURE;
 		}

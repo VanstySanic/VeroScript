@@ -215,6 +215,25 @@ namespace
 					{
 						return EJitInvocationResult::Failed;
 					}
+					FValue Global;
+					for (auto TextValue : {FValue{std::string(65536, 'x')}, FValue{std::u16string(65536, u'x')}})
+					{
+						Global = std::int32_t{23};
+						if (!Frames->StoreGlobal(0, std::move(TextValue)) ||
+						    !Scalar->TryLoadScalarGlobal(0, Global, bHandled) || bHandled ||
+						    !std::holds_alternative<std::int32_t>(Global) || std::get<std::int32_t>(Global) != 23)
+						{
+							Context.Services->ReportError("a declined scalar probe must not materialize global text");
+							return EJitInvocationResult::Failed;
+						}
+					}
+					if (!Frames->StoreGlobal(0, std::int32_t{67}) ||
+					    !Scalar->TryLoadScalarGlobal(0, Global, bHandled) || !bHandled ||
+					    !std::holds_alternative<std::int32_t>(Global) || std::get<std::int32_t>(Global) != 67)
+					{
+						Context.Services->ReportError("a scalar global probe must load a numeric value");
+						return EJitInvocationResult::Failed;
+					}
 					const FValue Text = std::string("a\0b", 3);
 					FValue Snapshot;
 					if (!Frames->StoreLocal(Token, 0, Text) || !Frames->LoadLocal(Token, 0, Snapshot) || !Scalar->AddLocalLocal(0, 0) || !Scalar->AddValueToLocal(0, FValue{std::string("!")}) || !Frames->LoadLocal(Token, 0, Value) || std::get<std::string>(Value) != std::string("a\0ba\0b!", 7) || std::get<std::string>(Snapshot) != std::string("a\0b", 3) || !Frames->StoreLocal(Token, 0, FValue{std::u16string{u'x', 0, 0xD83D, 0xDE42}}) || !Scalar->AddLocalLocal(0, 0) || !Scalar->AddValueToLocal(0, FValue{std::u16string{u'!'}}) || !Frames->LoadLocal(Token, 0, Value) || std::get<std::u16string>(Value) != std::u16string{u'x', 0, 0xD83D, 0xDE42, u'x', 0, 0xD83D, 0xDE42, u'!'} || !Frames->StoreLocal(Token, 0, FValue{std::int32_t{42}}))
@@ -1067,6 +1086,11 @@ int main()
 			Function.Code.push_back(static_cast<std::uint8_t>(EOpcode::ConstI32));
 			Bytecode::WriteU16LE(Function.Code, 0);
 			Function.Code.push_back(static_cast<std::uint8_t>(EOpcode::Return));
+		}
+		if (Behavior == EBehavior::Frame)
+		{
+			Module->GlobalNames = {"probe_global"};
+			Module->GlobalSlots.emplace("probe_global", 0);
 		}
 		if (Behavior == EBehavior::Interpret)
 		{

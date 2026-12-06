@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -525,6 +525,10 @@ Stable native bindings and callbacks can reuse generation code. `IHostBindingCat
 For explicit application reload, call `PrepareReloadApplication` on the idle owner thread. It initializes the candidate without running `main` and reports `Prepared` when ready. Call `CommitReload` to publish it or `RollbackReload` to restore the previous program. Ordinary execution, retained-value reads and configuration changes are suspended until settlement.
 
 The overload taking `FReloadMigration` maps canonical old names to new ones for types, globals and functions. Each mapping is one-to-one. Include module qualification and overload signatures when present. `HostKeys` reindexes retained host keys in the same transaction. Use separate handles of the same registered type and key protocol, and keep their hashes stable through validation.
+
+<a id="selective-root-retirement"></a>
+
+To retire specific roots when publishing a replacement, call `PrepareReloadApplication(app, migration, retire)` with a `std::vector<FValueRoot>` of live roots retained by `RetainMigratableValue` on that Session. Until settlement, reads are suspended. `CommitReload` invalidates the selected roots, including copies of the same handle. After a successful `RollbackReload`, the roots can be read again with their previous values. The one- and two-argument overloads migrate all eligible roots without selecting any for retirement. If a separate root retains the same value, that root still follows the ordinary migration rules.
 
 Read `GetReloadStatus()` on the owner thread. `OperationId` is independent of `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` and `CommittedGeneration`. Rollback restores the active generation. Later candidates receive fresh generation numbers. `Rejected` leaves the current program untouched; `Pending` means staged; `RolledBack` means restoration completed; `Applied` means initialization committed; `AppliedWithErrors` means later business execution or retiring-value cleanup failed. `ResetRequired` agrees with `RequiresReset()` and forbids further execution; recreate the Session if rollback or cleanup cannot complete. The snapshot describes the most recent accepted reload request. Script rollback does not undo native host side effects.
 

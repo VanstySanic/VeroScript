@@ -10,6 +10,8 @@ param(
 	[string]$Target = 'win-x64',
 	[string]$PythonExecutable = '',
 	[switch]$RequireSignedInstallers,
+	[string]$SigningCertificateThumbprint = $env:VEROSCRIPT_SIGNING_CERTIFICATE_THUMBPRINT,
+	[hashtable]$SignedBusinessVersions = @{},
 	[switch]$RequireComplete,
 	[switch]$CheckSource
 )
@@ -71,7 +73,6 @@ if ($LASTEXITCODE -ne 0)
 {
 	throw 'Release verification failed.'
 }
-$InstallerPaths = @()
 if ($Collection)
 {
 	$Index = Get-Content -LiteralPath (Join-Path $Root "indexes/$Target.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -83,9 +84,6 @@ if ($Collection)
 			{
 				throw 'Requested version does not match an indexed business version.'
 			}
-			$Leaf = Split-Path -Parent (Join-Path $Root $Reference.manifest)
-			$Manifest = Get-Content -LiteralPath (Join-Path $Leaf 'release-manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-			$InstallerPaths += @($Manifest.artifacts | Where-Object { $_.role -eq 'installers' -and $_.path -match '\.exe$' } | ForEach-Object { Join-Path $Leaf $_.path })
 		}
 	}
 }
@@ -107,20 +105,33 @@ else
 	{
 		throw 'Requested version does not match the candidate version.'
 	}
-	$InstallerPaths = @($Manifest.artifacts | Where-Object { $_.path -match '^installer/[^/]+\.exe$' } | ForEach-Object { Join-Path $Root $_.path })
 }
 if ($RequireSignedInstallers)
 {
-	if ($Target -notlike 'win-*')
+	$Verifier = Join-Path $PSScriptRoot 'veroscript_installer.py'
+	$ScopeJson = $SignedBusinessVersions | ConvertTo-Json -Compress
+	$ScopeArgument = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($ScopeJson))
+	$PathsJson = & $PythonExecutable -B $Verifier signed-inventory $Root $Target $ScopeArgument
+	if ($LASTEXITCODE -ne 0) { throw 'Windows installer signing inventory failed.' }
+	$InstallerPaths = @($PathsJson | ConvertFrom-Json)
+	if ($InstallerPaths.Count -eq 0) { throw 'Windows installer signing inventory is empty.' }
+	. (Join-Path $PSScriptRoot 'veroscript-authenticode.ps1')
+	$ExpectedInstallerVersion = $null
+	if ($SignedBusinessVersions.Count -gt 0)
 	{
-		throw 'Authenticode verification requires a Windows target.'
+		$ProjectPath = Join-Path (Get-VeroScriptModuleRoot $RepoRoot) 'VeroScriptInstaller/App/VeroScriptInstaller.csproj'
+		$ExpectedInstallerVersion = [version](([xml](Get-Content -LiteralPath $ProjectPath -Raw)).Project.PropertyGroup.Version | Select-Object -First 1)
 	}
 	foreach ($Installer in $InstallerPaths)
 	{
-		$Signature = Get-AuthenticodeSignature -LiteralPath $Installer
-		if ($Signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid)
+		$FileVersion = (Get-Item -LiteralPath $Installer).VersionInfo
+		$EmbeddedVersion = [version]::new($FileVersion.FileMajorPart, $FileVersion.FileMinorPart, $FileVersion.FileBuildPart)
+		if ($ExpectedInstallerVersion -and $EmbeddedVersion -ne $ExpectedInstallerVersion)
 		{
-			throw "Invalid installer Authenticode signature: $Installer"
+			throw "Installer assembly version differs from the signed release scope: $Installer"
 		}
+		$RequireMaintenance = $null -ne $ExpectedInstallerVersion -or $EmbeddedVersion -ge [version]'0.3.1'
+		Assert-VeroScriptSignedInstaller -Path $Installer -Target $Target -CertificateThumbprint $SigningCertificateThumbprint `
+			-PythonExecutable $PythonExecutable -RequireMaintenance:$RequireMaintenance
 	}
 }

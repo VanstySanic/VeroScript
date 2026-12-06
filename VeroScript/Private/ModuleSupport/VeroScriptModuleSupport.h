@@ -4,7 +4,17 @@
 #pragma once
 
 #include "VeroScriptPath.h"
+#include <stdexcept>
 #include <string>
+
+namespace VeroScript
+{
+	class FEnvironmentLoadError final : public std::runtime_error
+	{
+	public:
+		using std::runtime_error::runtime_error;
+	};
+}
 
 namespace VeroScript::ModuleSupport
 {

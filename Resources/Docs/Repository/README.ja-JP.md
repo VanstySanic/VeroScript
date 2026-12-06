@@ -22,7 +22,8 @@ VeroScript は、アプリケーションに組み込めるクロスプラット
 | --- | --- |
 | デスクトップ向け Runtime と SDK | Windows（x86、x64、ARM64）、Linux（x64、ARM64）、macOS（x64、ARM64） |
 | モバイル組み込み | Android と iOS の実験的なアダプター |
-| ブラウザーと JavaScript ホスト | WebAssembly SDK |
+| ブラウザーと WebAssembly ホスト | WebAssembly SDK |
+| デスクトップの言語連携 | [JavaScript、TypeScript、Lua、Rust、Visual Basic のダウンロード](../User/ja-JP/toolchain/source-adapters.md) |
 
 利用できるパッケージと検証状況は製品やバージョンによって異なります。各環境のガイド、依存関係、バックエンドの機能は、[クロスプラットフォーム展開の概要](../Overview/ja-JP/index.md#クロスプラットフォーム展開)を参照してください。
 

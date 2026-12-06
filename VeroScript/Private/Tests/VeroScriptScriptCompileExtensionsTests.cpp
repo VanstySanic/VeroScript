@@ -2,20 +2,32 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptTestVm.h"
+#include "VeroScriptTestTemporaryDirectory.h"
+#include "../ConstantEvaluation/VeroScriptConstantRequest.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptPackage.h"
 #include "VeroScriptVm.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptArtifact.h"
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptModuleLoader.h"
 #include "VeroScriptPath.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winioctl.h>
+#endif
 
 using namespace VeroScript;
 namespace
@@ -73,6 +85,43 @@ export void register_extension(std::compiler::registration reg){
 		static const auto Root = std::filesystem::temp_directory_path() / "VeroScriptTests";
 		return PathUtil::ToUtf8(Root / File);
 	}
+	bool CreateDirectoryAlias(const std::filesystem::path& Alias, const std::filesystem::path& Target)
+	{
+		std::error_code Error;
+		#if defined(_WIN32)
+		// A junction works on Windows without the symbolic-link privilege.
+		const auto NativeTarget = Target.wstring();
+		const auto Substitute = L"\\??\\" + (NativeTarget.rfind(L"\\\\?\\", 0) == 0 ?
+		    NativeTarget.substr(4) : NativeTarget);
+		struct FMountPoint
+		{
+			DWORD Tag = IO_REPARSE_TAG_MOUNT_POINT;
+			WORD Length = 0, Reserved = 0;
+			WORD TargetOffset = 0, TargetLength = 0, PrintOffset = 0, PrintLength = 0;
+			wchar_t Names[1024]{};
+		} Data;
+		if (Substitute.size() + 2 > sizeof(Data.Names) / sizeof(wchar_t) ||
+		    !std::filesystem::create_directory(Alias, Error))
+		{
+			return false;
+		}
+		std::copy(Substitute.begin(), Substitute.end(), Data.Names);
+		Data.TargetLength = static_cast<WORD>(Substitute.size() * sizeof(wchar_t));
+		Data.PrintOffset = static_cast<WORD>(Data.TargetLength + sizeof(wchar_t));
+		Data.Length = static_cast<WORD>(4 * sizeof(WORD) + Data.PrintOffset + sizeof(wchar_t));
+		const auto Directory = CreateFileW(Alias.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+		    FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+		if (Directory == INVALID_HANDLE_VALUE) return false;
+		DWORD Written = 0;
+		const auto Created = DeviceIoControl(Directory, FSCTL_SET_REPARSE_POINT, &Data,
+		    static_cast<DWORD>(sizeof(DWORD) + 2 * sizeof(WORD) + Data.Length), nullptr, 0, &Written, nullptr);
+		CloseHandle(Directory);
+		return Created != FALSE;
+		#else
+		std::filesystem::create_directory_symlink(Target, Alias, Error);
+		return !Error;
+		#endif
+	}
 	FCompileResult CompileHandler(
 		std::string Extension, std::string Source = "int main(){return 0;}", FCompileOptions O = SemanticCompileOptions())
 	{
@@ -81,9 +130,645 @@ export void register_extension(std::compiler::registration reg){
 		O.ScriptCompileExtensions.Roots.push_back({OverlayPath("handler.vs"), {}});
 		return VeroScriptCompile::CompileSource(Source, MainPath, O);
 	}
+
+	bool BootstrapBudgetAndDependencies()
+	{
+		const Tests::FScopedTemporaryDirectory Directory("compiler-bootstrap-");
+		if (!Check(bool(Directory), "create bootstrap dependency fixture")) return false;
+		const auto Root = Directory.Get();
+		const auto Fallback = Root / "fallback";
+		std::filesystem::create_directory(Fallback);
+		const auto WriteHelper = [](const std::filesystem::path& Path, const int Value)
+		{
+			std::ofstream File(Path, std::ios::binary);
+			File << "export string compilerInput(){return \"" << Value << "\";}";
+			return bool(File);
+		};
+		if (!Check(WriteHelper(Fallback / "input.vs", 40), "write fallback compiler input")) return false;
+
+		const auto HandlerPath = PathUtil::ToUtf8(Root / "handler.vs");
+		const auto MainPath = PathUtil::ToUtf8(Root / "main.vs");
+		const auto SearchPath = PathUtil::ToUtf8(Fallback);
+		auto Extension = Handler(
+			"if(std::strings::ends_with(ctx.module_id(),\"/business.vs\"))return;"
+			"assert(++calls==1);"
+			"out.add_declaration(ctx.top_scope(),\"int generated(){return \" + compilerInput() + "
+			"\" + \" + ctx.configuration(\"shift\").value() + \";}\");",
+			"std::compiler::phase::members", "std::compiler::operation::add_declaration",
+			"import \"input.vs\";int calls=0;constexpr int compilerBias(int n){return n+2;}"
+			"struct CompilerConstants{static constexpr int bias=compilerBias(-2);};");
+		const auto RegisterBody = Extension.find("{std::compiler::subscription");
+		if (!Check(RegisterBody != std::string::npos, "locate registration body")) return false;
+		Extension.insert(RegisterBody + 1, "assert(CompilerConstants::bias==0);");
+		auto Options = SemanticCompileOptions();
+		Options.ImportPaths.push_back(SearchPath);
+		Options.SourceOverlays = {{HandlerPath, std::move(Extension)}};
+		Options.ScriptCompileExtensions.Roots = {{HandlerPath, {}}};
+		Options.ScriptCompileExtensions.Configuration["shift"] = "1";
+
+		struct FProbe
+		{
+			FCompileResult Result;
+			std::uint64_t Work = 0;
+			std::size_t ReusedModules = 0;
+			bool bCompiled = false;
+		};
+		const auto Compile = [&](const FConstantEvaluationLimits& Limits, const std::uint64_t InitialWork = 0,
+			const std::string_view Source = "int main(){return generated();}")
+		{
+			FProbe Probe;
+			const FConstantEvaluationRequestScope Budget(Limits);
+			const auto Request = CurrentConstantEvaluationRequest();
+			Request->Work = InitialWork;
+			const FAnalysisControlScope Stages({}, [&](const std::string_view Stage, double)
+			{
+				Probe.bCompiled |= Stage == "extension.compile";
+				Probe.ReusedModules += Stage == "module.parse.reused";
+			});
+			Probe.Result = VeroScriptCompile::CompileSource(Source, MainPath, Options);
+			Probe.Work = Request->Work;
+			return Probe;
+		};
+		const auto Execute = [&](const FProbe& Probe, const int Expected)
+		{
+			if (!Check(Probe.Result.bSuccess, Probe.Result.Error.Message.c_str())) return false;
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			VeroScript::Test::Configure(Vm);
+			return Check(Vm.Execute(*Probe.Result.Module, ERunMode::Script) && Vm.GetProcessExitCode() == Expected,
+				"bootstrapped processor emitted the expected result");
+		};
+
+		const FConstantEvaluationLimits Limits;
+		const auto Cold = Compile(Limits);
+		const auto Warm = Compile(Limits);
+		if (!Execute(Cold, 41) || !Execute(Warm, 41) ||
+			!Check(Cold.bCompiled && !Warm.bCompiled && Cold.Work > 1 && Cold.Work == Warm.Work,
+				"verified bootstrap reuse charges the same work as a cold compile"))
+		{
+			return false;
+		}
+
+		auto Tight = Limits;
+		Tight.MaxWork = Cold.Work - 1;
+		const auto Limited = Compile(Tight);
+		const auto PartlySpent = Compile(Limits, Limits.MaxWork - Cold.Work + 1);
+		if (!Check(!Limited.Result.bSuccess && !PartlySpent.Result.bSuccess,
+				"prewarmed bootstrap cannot evade a tighter or partly spent constant budget"))
+		{
+			return false;
+		}
+		Tight.MaxWork = Cold.Work;
+		const auto Exact = Compile(Tight);
+		const auto ExactWarm = Compile(Tight);
+		const auto Exhausted = Compile(Tight, 0,
+			"constexpr int extra(int n){return n+1;}constexpr int value=extra(3);"
+			"int main(){return generated()+value;}");
+		if (!Execute(Exact, 41) || !Execute(ExactWarm, 41) ||
+			!Check(!ExactWarm.bCompiled && ExactWarm.Work == Tight.MaxWork && !Exhausted.Result.bSuccess,
+				"the cached bootstrap spends the remaining work before later constant evaluation"))
+		{
+			return false;
+		}
+
+		Options.ScriptCompileExtensions.Configuration["shift"] = "2";
+		if (!Execute(Compile(Limits), 42)) return false;
+		if (!Check(WriteHelper(Fallback / "input.vs", 50), "change the compiler input")) return false;
+		const auto Changed = Compile(Limits);
+		if (!Execute(Changed, 52) || !Check(Changed.bCompiled, "changed input invalidates cached bootstrap"))
+		{
+			return false;
+		}
+		if (!Check(WriteHelper(Root / "input.vs", 60), "create a nearer compiler input")) return false;
+		std::filesystem::resize_file(Fallback / "input.vs", Options.CompileProcessing.MaxInputBytes + 1);
+		const auto Shadowed = Compile(Limits);
+		const auto ShadowedWarm = Compile(Limits);
+		if (!Execute(Shadowed, 62) || !Execute(ShadowedWarm, 62) ||
+			!Check(Shadowed.bCompiled && !ShadowedWarm.bCompiled, "nearer import displaces an oversized cached fallback"))
+		{
+			return false;
+		}
+
+		{
+			const std::string First = "import \"business.vs\"; int main(){return generated()+business();}";
+			const std::string Edited = "import \"business.vs\"; int main(){return generated()+business()+1;}";
+			Options.SourceOverlays.push_back({PathUtil::ToUtf8(Root / "business.vs"),
+			    "export int business(){return 100;}"});
+			Options.SourceOverlays.push_back({MainPath, First});
+			{
+				const FModuleAnalysisScope Analysis(std::make_shared<FModuleAnalysisSession>());
+				const auto FirstDraft = Compile(Limits, 0, First);
+				Options.SourceOverlays.back().Source = Edited;
+				const auto SecondDraft = Compile(Limits, 0, Edited);
+				if (!Execute(FirstDraft, 162) || !Execute(SecondDraft, 163) ||
+				    !Check(FirstDraft.bCompiled && !SecondDraft.bCompiled && SecondDraft.ReusedModules > 0 &&
+				            FirstDraft.Work == SecondDraft.Work,
+				        "editing an independent entry preserves bootstrap and business parser reuse"))
+				{
+					return false;
+				}
+			}
+
+			Options.SourceOverlays.push_back({PathUtil::ToUtf8(Root / "input.vs"),
+			    "export string compilerInput(){return \"70\";}"});
+			const auto ReadOverlay = Compile(Limits, 0, Edited);
+			Options.SourceOverlays.back().Source = "export string compilerInput(){return \"80\";}";
+			const auto ChangedOverlay = Compile(Limits, 0, Edited);
+			if (!Execute(ReadOverlay, 173) || !Execute(ChangedOverlay, 183) ||
+			    !Check(ReadOverlay.bCompiled && ChangedOverlay.bCompiled,
+			        "editing a source overlay read during bootstrap invalidates it"))
+			{
+				return false;
+			}
+			Options.SourceOverlays.resize(1);
+		}
+
+		{
+			const auto Dependency = Root / "a-dependency.vs";
+			const auto Importer = Root / "z-importer.vs";
+			{
+				std::ofstream Leaf(Dependency, std::ios::binary);
+				std::ofstream Parent(Importer, std::ios::binary);
+				Leaf << "export string helperValue(){return \"60\";}";
+				Parent << "import \"a-dependency.vs\";export string compilerInput(){return helperValue();}";
+				if (!Check(Leaf && Parent, "write transitive bootstrap dependency fixture")) return false;
+			}
+			auto& ExtensionSource = Options.SourceOverlays.front().Source;
+			const auto PreviousSource = ExtensionSource;
+			const std::string Import = "import \"input.vs\";";
+			ExtensionSource.replace(ExtensionSource.find(Import), Import.size(), "import \"z-importer.vs\";");
+			const auto TransitiveCold = Compile(Limits);
+			const auto TransitiveWarm = Compile(Limits);
+			if (!Execute(TransitiveCold, 62) || !Execute(TransitiveWarm, 62) ||
+			    !Check(TransitiveCold.bCompiled && !TransitiveWarm.bCompiled, "warm the transitive bootstrap graph"))
+			{
+				return false;
+			}
+
+			std::filesystem::resize_file(Dependency, Options.CompileProcessing.MaxInputBytes + 1);
+			const auto StillRequired = Compile(Limits);
+			Options.Defines.push_back("BOOTSTRAP_TRANSITIVE_COLD=1");
+			const auto StillRequiredCold = Compile(Limits);
+			Options.Defines.pop_back();
+			if (!Check(StillRequired.bCompiled && !StillRequired.Result.bSuccess &&
+			            !StillRequiredCold.Result.bSuccess &&
+			            StillRequired.Result.Error.Message == StillRequiredCold.Result.Error.Message,
+			        "a required oversized dependency reports the normal preparation diagnostic"))
+			{
+				return false;
+			}
+
+			if (!Check(WriteHelper(Importer, 80), "remove the import from the current source")) return false;
+			const auto Removed = Compile(Limits);
+			const auto RemovedWarm = Compile(Limits);
+			if (!Execute(Removed, 82) || !Execute(RemovedWarm, 82) ||
+			    !Check(Removed.bCompiled && !RemovedWarm.bCompiled && Removed.Work == RemovedWarm.Work,
+			        "obsolete oversized dependency does not block preparation"))
+			{
+				return false;
+			}
+			ExtensionSource = PreviousSource;
+		}
+
+		{
+			const auto Original = Root / "original";
+			const auto Alternate = Root / "alternate";
+			const auto Alias = Root / "alias";
+			std::filesystem::create_directory(Original);
+			std::filesystem::create_directory(Alternate);
+			const auto WriteLeaf = [](const std::filesystem::path& Path)
+			{
+				std::ofstream File(Path, std::ios::binary);
+				File << "// identical compiler helper\n";
+				return bool(File);
+			};
+			if (!Check(WriteLeaf(Original / "leaf.vs") && WriteLeaf(Alternate / "leaf.vs") &&
+			        CreateDirectoryAlias(Alias, Alternate), "create compiler import directory alias"))
+			{
+				return false;
+			}
+			auto& ExtensionSource = Options.SourceOverlays.front().Source;
+			const auto PreviousSource = ExtensionSource;
+			ExtensionSource.insert(0, "import \"original/leaf.vs\";import \"alias/leaf.vs\";");
+			const auto AliasCold = Compile(Limits);
+			const auto AliasWarm = Compile(Limits);
+			if (!Execute(AliasCold, 62) || !Execute(AliasWarm, 62) ||
+			    !Check(AliasCold.bCompiled && !AliasWarm.bCompiled, "unchanged physical import alias is reused"))
+			{
+				return false;
+			}
+			std::error_code RemoveError;
+			if (!Check(std::filesystem::remove(Alias, RemoveError) && CreateDirectoryAlias(Alias, Original),
+			        "retarget compiler import directory alias"))
+			{
+				return false;
+			}
+			const auto Redirected = Compile(Limits);
+			Options.Defines.push_back("BOOTSTRAP_ALIAS_COLD=1");
+			const auto ColdRedirected = Compile(Limits);
+			Options.Defines.pop_back();
+			if (!Execute(Redirected, 62) || !Execute(ColdRedirected, 62) ||
+			    !Check(Redirected.bCompiled && ColdRedirected.bCompiled && Redirected.Work == ColdRedirected.Work,
+			        "retargeted alias with identical bytes uses the current physical module graph"))
+			{
+				return false;
+			}
+			ExtensionSource = PreviousSource;
+		}
+
+		Options.ScriptCompileExtensions.ExecutionControl = std::make_shared<FExecutionControl>();
+		Options.ScriptCompileExtensions.ExecutionControl->RequestCancel();
+		if (!Check(!Compile(Limits).Result.bSuccess, "cancellation prevents reuse of a warmed extension"))
+		{
+			return false;
+		}
+		Options.ScriptCompileExtensions.ExecutionControl.reset();
+
+		const auto First = PathUtil::ToUtf8(Root / "first.vs");
+		const auto Second = PathUtil::ToUtf8(Root / "second.vs");
+		const std::string Shared =
+			"import \"compiler.vs\";import \"input.vs\";"
+			"export void register_extension(std::compiler::registration reg){assert(len(compilerInput())>0);}";
+		Options.SourceOverlays = {{First, Shared}, {Second, Shared}};
+		Options.ScriptCompileExtensions.Roots = {{First, {}}, {Second, {}}};
+		const auto Stable = VeroScriptCompile::CompileSource("int main(){return 0;}", MainPath, Options);
+		if (!Check(Stable.bSuccess, Stable.Error.Message.c_str())) return false;
+
+		// Change the execution profile's input to require cold bootstraps without
+		// changing either of the selected helper paths.
+		Options.Defines.push_back("BOOTSTRAP_TEST_CHANGED=1");
+		bool bChanged = false;
+		const FAnalysisControlScope Stages({}, [&](const std::string_view Stage, double)
+		{
+			if (Stage == "extension.compile" && !bChanged)
+			{
+				bChanged = WriteHelper(Root / "input.vs", 70);
+			}
+		});
+		const auto Conflict = VeroScriptCompile::CompileSource("int main(){return 0;}", MainPath, Options);
+		return Check(bChanged && !Conflict.bSuccess &&
+				Conflict.Error.Message.find("compilation source changed during preparation") != std::string::npos,
+			"shared helper cannot change between bootstraps in one request");
+	}
+
+	bool BinaryBootstrapDependencies()
+	{
+		const Tests::FScopedTemporaryDirectory Directory("compiler-library-");
+		if (!Check(bool(Directory), "create binary dependency fixture")) return false;
+		const auto Root = Directory.Get();
+		const auto Fallback = Root / "fallback";
+		std::filesystem::create_directory(Fallback);
+		const auto Library = Fallback / "helper.VsLiB";
+		const auto Nearer = Root / "helper.VsLiB";
+		auto Sidecar = Library;
+		Sidecar += ".sig.json";
+		const auto Write = [](const std::filesystem::path& Path, const std::string_view Bytes)
+		{
+			std::ofstream File(Path, std::ios::binary);
+			File.write(Bytes.data(), static_cast<std::streamsize>(Bytes.size()));
+			File.close();
+			return bool(File);
+		};
+		const auto BytesOf = [](const std::vector<std::uint8_t>& Data)
+		{
+			return std::string_view(reinterpret_cast<const char*>(Data.data()), Data.size());
+		};
+		const auto BuildHelper = [](const int Value, std::vector<std::uint8_t>& Bytes)
+		{
+			auto Helper = VeroScriptCompile::CompileSource(
+				"#define_export BOOTSTRAP_ENABLED " + std::string(Value == 7 ? "1\n" : "0\n") +
+				    "#define_export GENERATED_METHOD \"int generated(){return " + std::to_string(Value) + ";}\"\n",
+				"cached-helper.vs");
+			FPackageBuildOptions Package;
+			Package.Kind = EPackageKind::Library;
+			Package.PackageName = "CachedHelper";
+			Package.bStripDebugInfo = true;
+			std::string Error;
+			return Helper.bSuccess && BuildPackage(*Helper.Module, Package, Bytes, Error);
+		};
+		std::vector<std::uint8_t> Before, After;
+		if (!Check(BuildHelper(7, Before) && BuildHelper(9, After) && Write(Library, BytesOf(Before)),
+				"create binary helpers"))
+		{
+			return false;
+		}
+
+		const std::string LibraryImport = "import \"helper.VsLiB\";\n";
+		auto Extension = LibraryImport +
+			Handler("out.add_declaration(ctx.top_scope(), GENERATED_METHOD);",
+				"std::compiler::phase::members", "std::compiler::operation::add_declaration",
+				"constexpr int bump(int n){return n+1;}struct Config{static constexpr int value=bump(1);};");
+		const auto RegisterBody = Extension.find("{std::compiler::subscription");
+		if (!Check(RegisterBody != std::string::npos, "locate binary fixture registration body")) return false;
+		Extension.insert(RegisterBody + 1, "assert(Config::value==2);");
+		const auto Handler = Root / "handler.vs";
+		const auto Main = Root / "main.vs";
+		if (!Check(Write(Main, "int main(){return generated();}") && Write(Handler, Extension),
+				"write binary fixture sources"))
+		{
+			return false;
+		}
+
+		auto Options = SemanticCompileOptions();
+		const auto SearchPath = PathUtil::ToUtf8(Fallback);
+		const auto MainPath = PathUtil::ToUtf8(Main);
+		const auto SidecarPath = PathUtil::ToUtf8(Sidecar);
+		const auto SidecarIdentity = PathUtil::IdentityKey(SidecarPath);
+		Options.ImportPaths.push_back(SearchPath);
+		Options.ScriptCompileExtensions.Roots = {{PathUtil::ToUtf8(Handler), {}}};
+		Options.bTrackInputSnapshot = true;
+		struct FProbe
+		{
+			FCompileResult Result;
+			std::uint64_t Work = 0;
+			bool bCompiled = false;
+		};
+		const auto Compile = [&](const std::function<void()>& AfterBootstrap = {})
+		{
+			FProbe Probe;
+			const FConstantEvaluationRequestScope Budget(FConstantEvaluationLimits{});
+			const FAnalysisControlScope Stages({}, [&](const std::string_view Stage, double)
+			{
+				if (Stage == "extension.compile")
+				{
+					Probe.bCompiled = true;
+					if (AfterBootstrap) AfterBootstrap();
+				}
+			});
+			Probe.Result = VeroScriptCompile::CompileFile(MainPath, Options);
+			Probe.Work = CurrentConstantEvaluationRequest()->Work;
+			return Probe;
+		};
+		const auto CheckResult = [&](const FProbe& Probe, const std::filesystem::path& Selected,
+			const int Expected)
+		{
+			const auto& Result = Probe.Result;
+			if (!Check(Result.bSuccess, Result.Error.Message.c_str())) return false;
+			const auto Identity = PathUtil::IdentityKey(PathUtil::ToUtf8(Selected));
+			bool bObservedBytes = false, bObservedAbsentSidecar = false;
+			const auto Signature = PathUtil::IdentityKey(PathUtil::ToUtf8(Selected) + ".sig.json");
+			for (const auto& Dependency : Result.PreparedProgram->GetDependencies())
+			{
+				const auto Path = PathUtil::IdentityKey(Dependency.Path);
+				bObservedBytes |= Path == Identity && Dependency.bExists &&
+				    Dependency.Content == BytesOf(Expected == 7 ? Before : After);
+				bObservedAbsentSidecar |= Path == Signature && !Dependency.bExists && Dependency.Content.empty();
+			}
+			bool bHasEntryDocument = false;
+			if (Result.Module->SourceMetadata)
+			{
+				for (const auto& Document : Result.Module->SourceMetadata->Documents)
+				{
+					bHasEntryDocument |= Document.ModuleId == Result.Module->EntryModulePath;
+				}
+			}
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			VeroScript::Test::Configure(Vm);
+			return Check(bObservedBytes && bObservedAbsentSidecar && Result.PreparedProgram->IsCacheable(),
+					"plain library records its actual bytes and absent sidecar") &&
+				Check(Result.InputSnapshot && Result.InputSnapshot->bCacheable,
+					"plain library preserves the physical input receipt") &&
+				Check(Result.Module->EntryModulePath == Result.PreparedProgram->GetProgram().EntryModulePath &&
+					bHasEntryDocument, "package-seeded compilation preserves the source entry and metadata") &&
+				Check(Vm.Execute(*Result.Module, ERunMode::Script) && Vm.GetProcessExitCode() == Expected,
+					"binary helper uses the selected package bytes");
+		};
+
+		const auto Cold = Compile();
+		const auto Warm = Compile();
+		if (!CheckResult(Cold, Library, 7) || !CheckResult(Warm, Library, 7) ||
+		    !Check(Cold.bCompiled && !Warm.bCompiled && Cold.Work > 0 && Cold.Work == Warm.Work &&
+		            Warm.Result.InputSnapshot->AreInputsCurrent(),
+		        "plain library is actually reused and charges the same constant work"))
+		{
+			return false;
+		}
+
+		// A default reader rejects a present, unverified sidecar even when
+		// the library bytes and size still match an existing cache entry.
+		if (!Check(Write(Sidecar, ""), "add empty signature sidecar")) return false;
+		const auto Signed = Compile();
+		if (!Check(!Warm.Result.InputSnapshot->AreInputsCurrent() && Signed.bCompiled &&
+		            !Signed.Result.bSuccess && Signed.Result.Error.Message.find("signed artifact") != std::string::npos,
+		        "new sidecar invalidates both bootstrap code and its receipt"))
+		{
+			return false;
+		}
+		std::filesystem::remove(Sidecar);
+		std::filesystem::create_directory(Sidecar);
+		if (!Check(!Warm.Result.InputSnapshot->AreInputsCurrent() && !Compile().Result.bSuccess,
+				"a non-file signature path is a change as well"))
+		{
+			return false;
+		}
+		std::filesystem::remove(Sidecar);
+		const auto Restored = Compile();
+		if (!CheckResult(Restored, Library, 7) ||
+		    !Check(!Restored.bCompiled && Restored.Work == Cold.Work, "removing the sidecar restores the verified entry"))
+		{
+			return false;
+		}
+
+		// Force a new cold request and replace the file only after its bytes
+		// have been used, before the extension publishes its dependency proof.
+		Options.Defines.push_back("BINARY_BOOTSTRAP_RELOAD=1");
+		bool bReplaced = false;
+		const auto ReplacedDuringCompile = Compile([&] { bReplaced = Write(Library, BytesOf(After)); });
+		if (!CheckResult(ReplacedDuringCompile, Library, 7) ||
+		    !Check(bReplaced && ReplacedDuringCompile.bCompiled &&
+		            !ReplacedDuringCompile.Result.InputSnapshot->AreInputsCurrent(),
+		        "the observed input remains A when replacement B appears before publication"))
+		{
+			return false;
+		}
+		const auto Recompiled = Compile();
+		const auto Reused = Compile();
+		if (!CheckResult(Recompiled, Library, 9) || !CheckResult(Reused, Library, 9) ||
+		    !Check(Recompiled.bCompiled && !Reused.bCompiled && Recompiled.Work == Reused.Work &&
+		            Reused.Result.InputSnapshot->AreInputsCurrent(), "changed library recompiles, then reuses B"))
+		{
+			return false;
+		}
+		if (!Check(Write(Nearer, BytesOf(Before)) && !Reused.Result.InputSnapshot->AreInputsCurrent(),
+				"nearer library changes the recorded import selection"))
+		{
+			return false;
+		}
+		const auto Shadowed = Compile();
+		const auto ShadowedWarm = Compile();
+		if (!CheckResult(Shadowed, Nearer, 7) || !CheckResult(ShadowedWarm, Nearer, 7) ||
+		    !Check(Shadowed.bCompiled && !ShadowedWarm.bCompiled, "warm library validation follows import shadowing"))
+		{
+			return false;
+		}
+
+		std::filesystem::remove(Nearer);
+		{
+			const auto Mapped = Fallback / "mapped.vs";
+			auto MappedExtension = Extension;
+			MappedExtension.insert(LibraryImport.size(), "#if BOOTSTRAP_ENABLED\nimport \"mapped.vs\";\n#endif\n");
+			if (!Check(Write(Handler, MappedExtension) && Write(Library, BytesOf(Before)) &&
+			           Write(Mapped, "export int mapped_value(){return 1;}"),
+			        "create an import controlled by an exported library macro"))
+			{
+				return false;
+			}
+
+			VeroScriptModuleLoader Resolver(MainPath);
+			std::string CompilerModule;
+			if (!Check(Resolver.ResolveImportPath("compiler.vs", PathUtil::ToUtf8(Root), CompilerModule,
+			               PathUtil::ToUtf8(Handler)),
+			        "resolve the standard compiler services for the scoped fixture"))
+			{
+				return false;
+			}
+			const auto Stdlib = PathUtil::ToUtf8(PathUtil::FromUtf8(CompilerModule).parent_path());
+			FModuleEnvironmentDesc Environment;
+			Environment.Scopes = {{"test.app", {"test.helper"}}, {"test.helper", {}}, {"test.stdlib", {}, true}};
+			Environment.EntryOwnerId = "test.app";
+			Environment.SourceRoots = {{PathUtil::ToUtf8(Root), "test.app"},
+			    {PathUtil::ToUtf8(Fallback), "test.helper"}, {Stdlib, "test.stdlib"}};
+			Environment.StdlibSearchPaths = {Stdlib};
+			FResolvedModule Module;
+			Module.Name = "mapped.vs";
+			Module.Id = "test.mapped";
+			Module.Path = PathUtil::ToUtf8(Mapped);
+			Module.OwnerId = "test.helper";
+			Module.ContentIdentity = "mapped-v1";
+			Environment.Modules.push_back(std::move(Module));
+			std::string Error;
+			Options.ModuleEnvironment = FModuleEnvironment::Create(std::move(Environment), Error);
+			if (!Check(bool(Options.ModuleEnvironment), Error.c_str())) return false;
+
+			const auto Enabled = Compile();
+			const auto WarmEnabled = Compile();
+			if (!CheckResult(Enabled, Library, 7) || !CheckResult(WarmEnabled, Library, 7) ||
+			    !Check(Enabled.bCompiled && !WarmEnabled.bCompiled, "mapped bootstrap import has a warm entry"))
+			{
+				return false;
+			}
+
+			if (!Check(Write(Root / "mapped.vs", "export int mapped_value(){return 2;}"),
+			        "create a local collision for the old mapped import"))
+			{
+				return false;
+			}
+			const auto Ambiguous = Compile();
+			if (!Check(Ambiguous.bCompiled && !Ambiguous.Result.bSuccess &&
+			            Ambiguous.Result.Error.Message.find("ambiguous mapped/local import") != std::string::npos,
+			        "an active ambiguous import gets its diagnostic from cold compilation"))
+			{
+				return false;
+			}
+
+			if (!Check(Write(Library, BytesOf(After)), "disable the mapped import through the library macro"))
+			{
+				return false;
+			}
+			const auto Disabled = Compile();
+			const auto WarmDisabled = Compile();
+			if (!CheckResult(Disabled, Library, 9) || !CheckResult(WarmDisabled, Library, 9) ||
+			    !Check(Disabled.bCompiled && !WarmDisabled.bCompiled,
+			        "changed library macros discard stale import edges before replay"))
+			{
+				return false;
+			}
+		}
+
+		// With a decoder, the original bytes alone cannot establish that
+		// two extensions in the same compilation prepared the same library.
+		enum class EDecodeChange { Stable, Payload, Signature, Trust };
+		class FTestDecoder final : public IArtifactDecoder
+		{
+		public:
+			FTestDecoder(EDecodeChange InChange, const std::vector<std::uint8_t>& InReplacement)
+			    : Change(InChange), Replacement(InReplacement)
+			{
+			}
+			std::string GetIdentity() const override { return "compiler-fixture-decoder"; }
+			bool Decode(const FArtifactRequest& Request, const FArtifactWork&, FArtifactData& Data,
+				std::string&) const override
+			{
+				if (Request.Kind == "library")
+				{
+					++Reads;
+					if (Change == EDecodeChange::Payload && Reads > 1) Data.Bytes = Replacement;
+					Data.TrustIdentity = Change == EDecodeChange::Trust && Reads > 1 ? "second" : "first";
+					Data.SignatureRecords.reset();
+				}
+				return true;
+			}
+			mutable unsigned Reads = 0;
+		private:
+			EDecodeChange Change;
+			const std::vector<std::uint8_t>& Replacement;
+		};
+
+		const auto First = Root / "first.vs";
+		const auto Second = Root / "second.vs";
+		const std::string Shared =
+			"import \"compiler.vs\";import \"helper.VsLiB\";"
+			"export void register_extension(std::compiler::registration reg){assert(len(GENERATED_METHOD)>0);}";
+		if (!Check(Write(Main, "int main(){return 0;}") && Write(First, Shared) && Write(Second, Shared),
+				"write two independent extensions using one library"))
+		{
+			return false;
+		}
+		Options.ScriptCompileExtensions.Roots = {{PathUtil::ToUtf8(First), {}}, {PathUtil::ToUtf8(Second), {}}};
+		Options.bTrackInputSnapshot = false;
+		for (const auto Change : {EDecodeChange::Stable, EDecodeChange::Payload,
+		        EDecodeChange::Signature, EDecodeChange::Trust})
+		{
+			const auto Decoder = std::make_shared<FTestDecoder>(Change, Before);
+			FModuleEnvironmentDesc Environment;
+			Environment.Scopes.push_back({"test.app", {}});
+			Environment.EntryOwnerId = "test.app";
+			Environment.bAllowAmbientSearch = true;
+			Environment.bStrictSources = false;
+			Environment.ArtifactDecoder = Decoder;
+			std::string Error;
+			Options.ModuleEnvironment = FModuleEnvironment::Create(std::move(Environment), Error);
+			if (!Check(bool(Options.ModuleEnvironment), Error.c_str())) return false;
+			bool bReplacedSignature = false;
+			if (Change == EDecodeChange::Signature && !Check(Write(Sidecar, "first-record"), "write sidecar"))
+			{
+				return false;
+			}
+			const auto Probe = Compile([&]
+			{
+				if (Change == EDecodeChange::Signature && !bReplacedSignature)
+				{
+					bReplacedSignature = Write(Sidecar, "second-record");
+				}
+			});
+			if (Change == EDecodeChange::Signature) std::filesystem::remove(Sidecar);
+			if (!Check(Decoder->Reads == 2, "both bootstraps observe the opaque decoder"))
+			{
+				return false;
+			}
+			if (Change == EDecodeChange::Stable)
+			{
+				if (!Check(Probe.Result.bSuccess, Probe.Result.Error.Message.c_str()) ||
+				    !Check(!Probe.Result.PreparedProgram->IsCacheable(), "opaque decoding disables cross-request reuse"))
+				{
+					return false;
+				}
+			}
+			else if (!Check((Change != EDecodeChange::Signature || bReplacedSignature) &&
+			        !Probe.Result.bSuccess &&
+			        Probe.Result.Error.Message.find("compiler library decode changed") != std::string::npos,
+			    "a shared opaque library must keep the same payload and decode identity throughout the task"))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 } // namespace
 int main()
 {
+	if (!BootstrapBudgetAndDependencies()) return EXIT_FAILURE;
 	const auto MainPath = OverlayPath("main.vs");
 	const auto BuilderPath = OverlayPath("builder.vs");
 	const auto PackageMainPath = OverlayPath("package_main.vs");
@@ -386,68 +1071,7 @@ int main()
 		return 1;
 	}
 
-	// Binary helper changes must invalidate the bootstrap cache regardless of suffix case.
-	const auto HelperPath = std::filesystem::temp_directory_path() /
-		("veroscript_cached_helper_" +
-			std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".VsLiB");
-	const auto HandlerPath = HelperPath.parent_path() / (HelperPath.stem().generic_string() + ".vs");
-	auto HelperOptions = SemanticCompileOptions();
-	HelperOptions.SourceOverlays = {{HandlerPath.generic_string(),
-		"import \"" + HelperPath.generic_string() + "\";" +
-			Handler("out.add_declaration(ctx.top_scope(), GENERATED_METHOD);",
-				"std::compiler::phase::members", "std::compiler::operation::add_declaration")}};
-	HelperOptions.ScriptCompileExtensions.Roots = {{HandlerPath.generic_string(), {}}};
-	for (const int Expected : {7, 7, 9})
-	{
-		auto Helper = VeroScriptCompile::CompileSource(
-			"#define_export GENERATED_METHOD \"int generated(){return " + std::to_string(Expected) + ";}\"\n",
-			"cached-helper.vs");
-		FPackageBuildOptions HelperPackage;
-		HelperPackage.Kind = EPackageKind::Library;
-		HelperPackage.PackageName = "CachedHelper";
-		HelperPackage.bStripDebugInfo = true;
-		std::vector<std::uint8_t> HelperBytes;
-		if (!Check(Helper.bSuccess && BuildPackage(*Helper.Module, HelperPackage, HelperBytes, Error),
-				"build binary compiler helper"))
-		{
-			return 1;
-		}
-
-		{
-			std::ofstream File(HelperPath, std::ios::binary);
-			File.write(reinterpret_cast<const char*>(HelperBytes.data()), HelperBytes.size());
-			if (!Check(File.good(), "write binary compiler helper"))
-			{
-				return 1;
-			}
-		}
-		auto Generated = VeroScriptCompile::CompileSource(
-			"int main(){return generated();}", "cached-helper-main.vs", HelperOptions);
-		bool HasEntryDocument = false;
-		if (Generated.Module && Generated.Module->SourceMetadata)
-		{
-			for (const auto& Document : Generated.Module->SourceMetadata->Documents)
-			{
-				HasEntryDocument |= Document.ModuleId == Generated.Module->EntryModulePath;
-			}
-		}
-
-		VeroScriptVm HelperVm(Output);
-		VeroScript::Test::Configure(HelperVm);
-		if (!Check(Generated.bSuccess, Generated.Error.Message.c_str()) ||
-			!Check(Generated.Module->EntryModulePath ==
-						Generated.PreparedProgram->GetProgram().EntryModulePath &&
-					HasEntryDocument,
-				"package-seeded compilation preserves the source entry and metadata") ||
-			!Check(HelperVm.Execute(*Generated.Module, ERunMode::Script) &&
-					HelperVm.GetProcessExitCode() == Expected,
-				"binary helper cache tracks mixed-case library updates"))
-		{
-			std::filesystem::remove(HelperPath);
-			return 1;
-		}
-	}
-	std::filesystem::remove(HelperPath);
+	if (!BinaryBootstrapDependencies()) return 1;
 	auto State = CompileHandler(Handler("calls+=1;if(ctx.phase()==std::compiler::phase::bodies && "
 										"calls!=5)out.report_diagnostic(\"lost extension state\",0);",
 		"std::compiler::phase::raw_source,std::compiler::phase::active_source,std::compiler::"

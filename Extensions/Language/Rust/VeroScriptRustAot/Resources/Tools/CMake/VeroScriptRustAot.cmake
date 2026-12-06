@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+include_guard(GLOBAL)
+
+function(veroscript_add_rust_aot_archive target generated_source)
+	if(TARGET VeroScriptExecutionContract)
+		set(contract VeroScriptExecutionContract)
+	elseif(TARGET VeroScript)
+		set(contract VeroScript)
+	else()
+		find_package(VeroScriptExecutionContract 0.3.1 CONFIG REQUIRED)
+		set(contract VeroScript::VeroScriptExecutionContract)
+	endif()
+	if(TARGET VeroScriptInterop)
+		set(interop VeroScriptInterop)
+	else()
+		find_package(VeroScriptInterop 0.3.1 CONFIG REQUIRED)
+		set(interop VeroScript::VeroScriptInterop)
+	endif()
+	add_library("${target}" STATIC "${generated_source}")
+	set_property(TARGET "${target}" PROPERTY POSITION_INDEPENDENT_CODE ON)
+	target_compile_features("${target}" PRIVATE cxx_std_17)
+	target_compile_definitions("${target}" PRIVATE VEROSCRIPT_AOT_WITH_INTEROP=1)
+	target_link_libraries("${target}" PRIVATE "${contract}" "${interop}")
+endfunction()

@@ -4,12 +4,14 @@ Link the matching SDK and use absolute roots. `Load` returns an immutable instal
 
 Save the following files as CMakeLists.txt and main.cpp in the same directory. Set CMAKE_PREFIX_PATH to the matching installed Core SDK when configuring, then build the package-manager-embed target.
 
+Before configuring on Linux, check the [PackageManager prerequisites](../../../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md#linux-package-manager-prerequisites).
+
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -111,7 +113,7 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 This example explicitly links and selects the static `VeroScriptBytecodeVm` SDK. To use an installed interpreter instead, call `FInstalledEnvironment::LoadVmBackend(id, factory, error)` and, after success, pass that factory to the execution host. Installing a backend does not select it for a raw Core VM. Keep the factory and environment owners alive during execution.
 
-`FCoreEnvironmentOptions.ScriptCompileExtensions` supplies the trusted policy for installed compile extensions. Their roots come from `entries.compiler`; caller-provided roots do not replace those entries. Core combines this policy with each compile request, preserving the stricter finite budgets and intersecting allowed source roots. Supply a VM factory or path for compile scripts, and never both. Install hooks have a separate governed domain configured with `FClientOptions.VmBackendFactory`/`VmBackendPath`; omission uses the package-manager product's static VM only when that component was built.
+`FCoreEnvironmentOptions.ScriptCompileExtensions` supplies the trusted policy for installed compile extensions. Their roots come from `entries.compiler`; caller-provided roots do not replace those entries. Core combines this policy with each compile request, preserving the stricter finite budgets and intersecting allowed source roots. Supply a VM factory or path for compile scripts, and never both. Install hooks use a separate governed domain. Desktop SDK hosts select a backend with `FClientOptions.VmBackendFactory` or `VmBackendPath`. Desktop package commands default to the backend in `Vm/` alongside the executable. Override it with `--vm-backend=<file-or-directory>`. Relative paths start at the launch directory. Mobile and Web hosts built with a static VM may continue to use that default. Use `auto` or `vs-bytecode` for the supplied backend. Use `none` to disable the hook VM. If the transaction requires a hook, select an available backend and retry. Use `./none` for a path with that name.
 
 Unified automatic, explicit and disabled selection rules are documented in [Service backend selection](../../../../../VeroScript/Resources/Docs/User/en-US/introduction.md#backend-selection).
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Use the Runtime language server to resolve installed modules within each project.
+- Keep the Runtime language server's timeout defaults for settings without an override.
+- Synchronize unsaved GUI markup through the GUI companion for analysis of importing scripts.
+
 ## 0.2.1
 
 - Align the extension release with VeroScript Runtime 0.2.1.

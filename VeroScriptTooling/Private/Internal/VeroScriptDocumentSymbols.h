@@ -28,6 +28,8 @@ namespace VeroScript::Tooling::Detail
 	// Host enum members have their declaring enum type and an integer value,
 	// rather than the unused native return type in the binding descriptor.
 	std::string FormatHostMemberDetail(const FHostMemberDesc& Member, std::string_view OwnerType);
+	FOutlineResult CollectOutlineFromSource(std::string_view Source, std::string_view FileLabel,
+	    const FOutlineOptions& Options, const FProgram* Prepared);
 
 	/**
 	 * Document outline / symbol tree kinds for tooling consumers.
@@ -170,7 +172,8 @@ namespace VeroScript::Tooling::Detail
 		static FDocumentSymbolResult CollectFromSource(
 			std::string_view Source,
 			std::string_view FileLabel = "<source>",
-			const FDocumentSymbolOptions& Options = {});
+			const FDocumentSymbolOptions& Options = {},
+			const FProgram* Prepared = nullptr);
 
 		static FDocumentSymbolResult CollectFromFile(
 			std::string_view FilePath,

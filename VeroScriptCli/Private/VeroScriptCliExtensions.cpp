@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCliExtensions.h"
+#include "VeroScriptCommandLineProgram.h"
 #include "VeroScriptPath.h"
 #include <algorithm>
 #include <filesystem>
@@ -15,9 +16,10 @@ namespace VeroScript::Cli
 	{
 		std::mutex Mutex;
 		FCommandLineExtensions* Target = nullptr;
+		std::weak_ptr<const ICommandLineProgramService> Programs;
 	};
 
-	class FCommandLineExtensions::FService final : public ICommandLineExtensionService
+	class FCommandLineExtensions::FService final : public ICommandLineExtensionService, public ICommandLineProgramHost
 	{
 	public:
 		bool Register(FCommandLineModule D, std::string& Error) const override
@@ -39,6 +41,12 @@ namespace VeroScript::Cli
 
 		explicit FService(const std::shared_ptr<FServiceState>& S) : State(S)
 		{
+		}
+
+		std::shared_ptr<const ICommandLineProgramService> GetProgramService() const override
+		{
+			const auto S = State.lock();
+			return S ? S->Programs.lock() : nullptr;
 		}
 
 	private:
@@ -144,9 +152,11 @@ namespace VeroScript::Cli
 		return true;
 	}
 
-	FCommandLineExtensions::FCommandLineExtensions() : ServiceState(std::make_shared<FServiceState>())
+	FCommandLineExtensions::FCommandLineExtensions(std::shared_ptr<const ICommandLineProgramService> Programs)
+	    : ServiceState(std::make_shared<FServiceState>())
 	{
 		ServiceState->Target = this;
+		ServiceState->Programs = std::move(Programs);
 	}
 
 	FCommandLineExtensions::~FCommandLineExtensions()
@@ -238,8 +248,7 @@ namespace VeroScript::Cli
 					Error = "CLI flag does not accept a value: --" + Key;
 					return -1;
 				}
-				const bool NextIsOption = Next.rfind("--", 0) == 0 || Next == "-h" || Next == "-?" ||
-				    Next == "-e" || Next == "-i" || Next == "-I" || Next.rfind("-D", 0) == 0;
+				const bool NextIsOption = IsCommandLineOptionToken(Next);
 				if (O.RequiresValue && Equal == Arg.npos && (!HasNext || NextIsOption))
 				{
 					Error = "missing value for --" + Key + "; use --" + Key + "=<value> for an option-like value";

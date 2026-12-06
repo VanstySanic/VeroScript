@@ -50,7 +50,7 @@ namespace VeroScript::Gui
 			return Result;
 		}
 
-		void Report(FCompileProcessingOutput& Output, const FMarkupLocation& Location, const std::string& Message)
+		void Report(FGuiCompilerOutput& Output, const FMarkupLocation& Location, const std::string& Message)
 		{
 			FScriptError Error;
 			Error.MessageId = "gui.markup.compilation";
@@ -58,11 +58,20 @@ namespace VeroScript::Gui
 			Error.Location.FileLabel = Location.Source;
 			Error.Location.Line = static_cast<std::uint32_t>(std::min<std::size_t>(Location.Line, UINT32_MAX));
 			Error.Location.Column = static_cast<std::uint32_t>(std::min<std::size_t>(Location.Column, UINT32_MAX));
+			Error.bPhysicalLocation = true;
 			Output.ReportDiagnostic(std::move(Error));
 		}
 
+		constexpr std::string_view ComponentClassPrefix = "class ";
+
+		struct FShellOffsets
+		{
+			std::size_t ComponentClass = std::string::npos;
+			std::size_t InlineScript = std::string::npos;
+		};
+
 		std::string Shell(const FMarkupUnit& Unit, const std::string& Name, const std::string& Base,
-		    bool bWrapNamespace = true)
+		    FShellOffsets& Offsets, bool bWrapNamespace = true)
 		{
 			std::string Result;
 			for (const auto& Import : Unit.Imports)
@@ -85,6 +94,7 @@ namespace VeroScript::Gui
 				Result += "class " + Short + " : public VS::Gui::BindingState {public: " + Short + "(){}\n";
 				if (Unit.Script.bInline)
 				{
+					Offsets.InlineScript = Result.size();
 					Result += Unit.Script.Source.Text + '\n';
 				}
 				else if (!Unit.Script.Source.Text.empty())
@@ -124,13 +134,17 @@ namespace VeroScript::Gui
 			{
 				Result += (Unit.Mark.empty() ? "" : ",") + std::string("Id=") + GuiQuote(Unit.DefaultId);
 			}
-			Result += ") export class " + Short + " : public " + Base + " {\n";
+			Result += ") export ";
+			Offsets.ComponentClass = Result.size();
+			Result += ComponentClassPrefix;
+			Result += Short + " : public " + Base + " {\n";
 			if (!Unit.bComponent)
 			{
 				Result += "public: " + Short + "(){}\n";
 			}
 			if (Unit.Script.bInline)
 			{
+				Offsets.InlineScript = Result.size();
 				Result += Unit.Script.Source.Text + '\n';
 			}
 			else if (!Unit.Script.Source.Text.empty())
@@ -349,6 +363,38 @@ namespace VeroScript::Gui
 			return Result;
 		}
 
+		std::vector<FSourceDocument::FMapping> ShellMappings(const FInput& Input, const FShellOffsets& Offsets)
+		{
+			std::vector<FSourceDocument::FMapping> Result;
+			if (Offsets.ComponentClass != std::string::npos)
+			{
+				const auto& Attributes = Input.Unit.Root.Attributes;
+				const auto Type = std::find_if(Attributes.begin(), Attributes.end(),
+				    [](const auto& Attribute) { return Attribute.Name == "type"; });
+				if (Type != Attributes.end())
+				{
+					const auto Separator = Type->Value.rfind("::");
+					const auto Leaf = Separator == std::string::npos ? 0 : Separator + 2;
+					const auto Name = Offsets.ComponentClass + ComponentClassPrefix.size();
+					Result = CopiedMappings(Input, Name, Leaf, Type->Value.size() - Leaf, Type->ValueSpans);
+					if (!Result.empty())
+					{
+						// Core takes the class declaration location from the keyword.
+						auto Origin = Result.front().Origin;
+						Origin.GenerationId = Input.RawSourceId + ":component-class";
+						Result.insert(Result.begin(), {Offsets.ComponentClass, Name, std::move(Origin)});
+					}
+				}
+			}
+			if (Offsets.InlineScript != std::string::npos)
+			{
+				const auto& Script = Input.Unit.Script;
+				auto Inline = CopiedMappings(Input, Offsets.InlineScript, 0, Script.Source.Text.size(), Script.TextSpans);
+				Result.insert(Result.end(), std::make_move_iterator(Inline.begin()), std::make_move_iterator(Inline.end()));
+			}
+			return Result;
+		}
+
 		std::vector<FSourceDocument::FMapping> InlineMappings(const FInput& Input, const std::string& Generated,
 		    const std::string& Chunk)
 		{
@@ -411,14 +457,14 @@ namespace VeroScript::Gui
 		}
 
 		void AddMarkupImports(std::string& Source, const FMarkupUnit& Unit, bool bInjectedContext,
-		    EGuiScriptImportPolicy Policy, bool bImportFramework)
+		    EGuiScriptImportPolicy Policy, bool bImportFramework, const std::string& FrameworkPath)
 		{
 			if (Policy == EGuiScriptImportPolicy::None) return;
 			const auto Append = [&](const std::string& Path)
 			{
 				Source += "\nexport import " + GuiQuote(Path) + ";\n";
 			};
-			const auto& Framework = GetGuiScriptLibraryPath();
+			const auto& Framework = FrameworkPath.empty() ? GetGuiScriptLibraryPath() : FrameworkPath;
 			if (Policy == EGuiScriptImportPolicy::BasicForSimplePages)
 			{
 				if (!Unit.bComponent && !Unit.bHasScript && !bInjectedContext && Unit.Imports.empty() &&
@@ -442,12 +488,15 @@ namespace VeroScript::Gui
 		class FMarkupProcessor final : public ICompileProcessor
 		{
 		public:
-			FMarkupProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration, bool bImportFramework)
-			    : Configuration(std::move(Configuration)), bImportFramework(bImportFramework)
+			FMarkupProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration,
+			    FGuiCompilerOutputOperations OutputOperations, bool bImportFramework, std::string FrameworkPath)
+			    : Configuration(std::move(Configuration)), OutputOperations(std::move(OutputOperations)),
+			      bImportFramework(bImportFramework), FrameworkPath(std::move(FrameworkPath))
 			{
 			}
-			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& ProcessingOutput) override
 			{
+				FGuiCompilerOutput Output(ProcessingOutput, OutputOperations);
 				if (Context.CheckCancelled)
 				{
 					Context.CheckCancelled();
@@ -541,9 +590,10 @@ namespace VeroScript::Gui
 					FSourceRange Range;
 					Range.SourceId = Context.Source->Id;
 					Range.End = Context.Source->Text.size();
-					auto Source = Shell(Input.Unit, Input.Name, Input.Base);
-					AddMarkupImports(Source, Input.Unit, Injected, Configuration->ImportPolicy, bImportFramework);
-					Output.EditSource(Range, Source, {}, InlineMappings(Input, Source, Input.Unit.Script.Source.Text));
+					FShellOffsets Offsets;
+					auto Source = Shell(Input.Unit, Input.Name, Input.Base, Offsets);
+					AddMarkupImports(Source, Input.Unit, Injected, Configuration->ImportPolicy, bImportFramework, FrameworkPath);
+					Output.EditSource(Range, std::move(Source), ShellMappings(Input, Offsets));
 					Input.RawSourceId = Context.ModuleId + ":raw";
 					Inputs.emplace(Context.ModuleId, std::move(Input));
 					return;
@@ -614,7 +664,7 @@ namespace VeroScript::Gui
 			}
 
 		private:
-			void ResolveBase(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output, FInput& Input)
+			void ResolveBase(const FCompileProcessingContext& Context, FGuiCompilerOutput& Output, FInput& Input)
 			{
 				const auto Requested = Input.Unit.bComponent ? Input.Unit.Base : Input.Unit.Root.Name;
 				std::vector<const FAnnotationDeclarationView*> Matches;
@@ -685,20 +735,23 @@ namespace VeroScript::Gui
 				Operation.TargetId = Owner->Id;
 				Operation.Snapshot = Context.Snapshot;
 				Operation.Scope.ModuleId = Context.ModuleId;
-				Operation.Source = Shell(Unit, Input.Name, Input.Base, false);
-				Operation.SourceMappings = InlineMappings(Input, Operation.Source, Unit.Script.Source.Text);
+				FShellOffsets Offsets;
+				Operation.Source = Shell(Unit, Input.Name, Input.Base, Offsets, false);
+				Operation.SourceMappings = ShellMappings(Input, Offsets);
 				Output.SubmitOperation(std::move(Operation));
 			}
 
-			void EmitTemplate(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output,
+			void EmitTemplate(const FCompileProcessingContext& Context, FGuiCompilerOutput& Output,
 			    const FInput& Input);
 			std::map<std::string, FInput> Inputs;
 			std::map<std::string, std::pair<std::string, std::string>> Bodies;
 			std::shared_ptr<const FGuiCompilationConfiguration> Configuration;
+			FGuiCompilerOutputOperations OutputOperations;
 			bool bImportFramework;
+			std::string FrameworkPath;
 		};
 
-		void FMarkupProcessor::EmitTemplate(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output,
+		void FMarkupProcessor::EmitTemplate(const FCompileProcessingContext& Context, FGuiCompilerOutput& Output,
 		    const FInput& Input)
 		{
 			std::vector<FScriptError> Errors;
@@ -1320,12 +1373,15 @@ namespace VeroScript::Gui
 	} // namespace
 
 	FCompileProcessorDesc MakeGuiMarkupProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration,
-	    std::string ConfigurationKey, bool bImportFramework)
+	    std::string ConfigurationKey, FGuiCompilerOutputOperations OutputOperations, bool bImportFramework, std::string FrameworkPath)
 	{
 		FCompileProcessorDesc Result;
 		Result.ProcessorId = "veroscript.gui.markup";
+		Result.ReadDependenciesAsSource = true;
 		Result.Version = Version;
 		Result.ConfigurationKey = std::move(ConfigurationKey) + (bImportFramework ? ":source-imports" : "");
+		if (!FrameworkPath.empty())
+			Result.ConfigurationKey += ':' + std::to_string(FrameworkPath.size()) + ':' + FrameworkPath;
 		Result.Phases =
 		    CompilePhaseMask(ECompileProcessingPhase::RawSource) | CompilePhaseMask(ECompileProcessingPhase::Types) |
 		    CompilePhaseMask(ECompileProcessingPhase::Members) | CompilePhaseMask(ECompileProcessingPhase::Bodies);
@@ -1337,9 +1393,10 @@ namespace VeroScript::Gui
 		Subscription.Event = ECompileProcessingEvent::Module;
 		Result.Subscriptions.push_back(Subscription);
 		Result.Order = -100;
-		Result.Factory = [Configuration = std::move(Configuration), bImportFramework]
+		Result.Factory = [Configuration = std::move(Configuration), OutputOperations = std::move(OutputOperations),
+		    bImportFramework, FrameworkPath = std::move(FrameworkPath)]
 		{
-			return std::make_unique<FMarkupProcessor>(Configuration, bImportFramework);
+			return std::make_unique<FMarkupProcessor>(Configuration, OutputOperations, bImportFramework, FrameworkPath);
 		};
 		return Result;
 	}

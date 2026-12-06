@@ -2,6 +2,8 @@
 
 운영 체제와 아키텍처에 맞는 패키지를 선택하세요. Runtime은 스크립트를 실행하며 CLI, LSP, DAP를 포함합니다. SDK는 호스트 애플리케이션에 VeroScript를 임베딩할 때 사용합니다. 설치 관리자는 선택한 구성 요소를 설치하고, 포터블 아카이브는 원하는 디렉터리에 압축 해제할 수 있습니다.
 
+0.3.1 Windows 설치 프로그램과 그 안에 포함된 유지 관리 프로그램은 코드 서명 없이 제공됩니다.
+
 ## 제품 선택
 
 | 제품 | 용도 |
@@ -24,11 +26,11 @@ Runtime은 SDK를 설치하지 않습니다. 설치 관리자는 패키지에 �
 
 Windows에서는 `.exe` 설치 관리자를 실행합니다. Linux에서는 `.tar.gz`를 풀고 안의 프로그램을 실행하며, macOS에서는 `.dmg`를 열고 안의 `.app`을 실행합니다. 마법사에서 기능 구성 요소 선택, 설치 위치 선택, 표시되는 경우 파일 연결 설정, 내용 확인 순으로 진행한 뒤 설치합니다. 다음과 이전 버튼으로 페이지를 이동하며, 구성 요소가 많으면 여러 페이지로 나누어 창 전체를 스크롤할 필요가 없습니다. 문서와 예제는 설치 옵션으로 제공하지 않습니다. 설치 관리자는 자체 포함형이므로 대상 PC에 별도 .NET Runtime이 필요하지 않습니다. Runtime PATH 통합은 기본적으로 꺼져 있으며, 켠 뒤에는 새 터미널을 여십시오.
 
-설치 관리자는 현재 구성 요소 대상 디렉터리에서만 같은 제품의 유효한 기록을 찾습니다. 일치하는 설치를 찾으면 업데이트 모드로 들어가며, 같은 제품 버전을 다시 패키징한 경우에도 적용됩니다. 업데이트는 사용자가 만든 파일을 보존합니다. 새 패키지 파일이 사용자 파일과 충돌하면 실패하므로 충돌 파일을 옮긴 뒤 다시 시도하십시오. 설치된 선택적 구성 요소를 선택 해제하면 관리 파일만 제거하고 사용자 파일은 보존합니다. PATH 옵션을 끄면 해당 설치 기록이 소유한 항목만 제거합니다.
+설치 관리자는 선택한 루트와 기본 루트에서 같은 제품의 유효한 기록을 찾습니다. Windows에서는 현재 사용자의 VeroScript 등록과 로컬 Runtime 경로도 확인합니다. `.veroscript-install.json` 기록을 직접 선택할 수도 있습니다. 선택한 대상에서 일치하는 설치를 찾으면 같은 제품 버전을 다시 패키징한 경우에도 업데이트할 수 있습니다. 업데이트는 사용자가 만든 파일을 보존합니다. 새 패키지 파일이 사용자 파일과 충돌하면 실패하므로 충돌 파일을 옮긴 뒤 다시 시도하십시오. 설치된 선택적 구성 요소를 선택 해제하면 관리 파일만 제거하고 사용자 파일은 보존합니다. PATH 옵션을 끄면 해당 설치 기록이 소유한 항목만 제거합니다.
 
 기존 설치를 감지하면 아직 직접 변경하지 않은 구성 요소, PATH 및 지원되는 파일 연결 선택에만 레코드의 기본값을 적용합니다. 업데이트와 제거 확인 화면에는 설치가 소유한 PATH 항목을 제거하는 경우 그 작업을 명시합니다.
 
-설치 루트는 마법사에서 선택한 상위 디렉터리이며 `SDK/Core/<version>` 같은 구성 요소 디렉터리가 아닙니다. 기본 제품의 구성 요소 디렉터리에는 버전이 포함되므로 같은 루트에서도 다른 제품 버전을 함께 설치할 수 있습니다. 설치 관리자는 다른 버전을 자동 검색하거나 이전하거나 제거하지 않습니다. 이전 버전을 교체하려면 새 버전을 설치하고 확인한 뒤 이전 버전의 원래 설치 관리자와 기록으로 이전 버전을 제거하십시오. 설치 루트를 바꾸려면 새 루트에 설치하고 자신의 파일을 복사한 뒤 원래 기록으로 이전 설치를 제거하십시오. 관리되는 구성 요소 디렉터리를 직접 옮기지 마십시오.
+설치 루트는 마법사에서 선택한 상위 디렉터리이며 `SDK/Core/<version>` 같은 구성 요소 디렉터리가 아닙니다. 기본 제품의 구성 요소 디렉터리에는 버전이 포함되므로 같은 루트에서도 다른 제품 버전을 함께 설치할 수 있습니다. 설치 위치 페이지에서 기존 설치를 선택하면 교체를 확인하거나 제거 또는 중단된 작업의 복구를 시작할 수 있습니다. 다른 버전을 함께 유지하려면 기존 설치를 선택하지 마십시오. 설치 루트를 변경하기 전에 사용자 파일을 백업하십시오.
 
 ## Windows 네이티브 런타임 파일
 
@@ -43,36 +45,46 @@ Windows 패키지는 네이티브 프로그램과 라이브러리 옆에 일치�
 복구만 실행:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 제거만 실행:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
-제거는 관리 파일과 이 설치가 여전히 소유한 PATH 항목, 연결 및 아이콘 등록 값만 제거하고 사용자 파일이 있는 디렉터리는 남깁니다. 중단된 작업 뒤에는 레코드를 읽거나 복구/제거할 때 먼저 트랜잭션을 복구합니다. 복구를 우회하려고 `.veroscript-transaction-*.json`, staging 또는 backup 디렉터리를 수동 삭제하지 마십시오.
+Windows에서 새 설치는 현재 사용자의 설정 → 앱 → 설치된 앱에 표시됩니다. 오프라인에서도 제거할 수 있습니다. 항목이 없는 이전 설치는 마법사 또는 위의 기록 명령을 사용하십시오.
+
+제거는 관리 파일과 이 설치가 여전히 소유한 PATH 항목, 연결 및 아이콘 등록 값만 제거하고 사용자 파일이 있는 디렉터리는 남깁니다. 작업이 중단되면 위치 페이지에서 해당 설치를 선택하고 설치 복구를 실행한 뒤 다시 시도하십시오. 복구를 우회하려고 `.veroscript-transaction-*.json`, staging 또는 backup 디렉터리를 수동 삭제하지 마십시오.
+
+<a id="retained-original-files"></a>
+
+작업 완료나 복구 후 관리 대상이 아닌 원본 파일을 보존한 경우, 설치 마법사가 백업 디렉터리의 절대 경로를 표시합니다. 해당 경로에서 원본 파일을 확인할 수 있습니다.
 
 ## CMake에서 SDK 사용
 
 압축을 푼 Core SDK 루트를 `CMAKE_PREFIX_PATH`에 추가합니다.
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
 Core SDK는 `VeroScript::VeroScript`와 `VeroScript::VeroScriptTooling`을 제공합니다. 가져온 대상은 공개 헤더의 컴파일 요구 사항을 전파합니다. JIT 백엔드는 별도 모듈이며 Core는 `VeroScript::asmjit`를 내보내지 않습니다. C++/AOT 라이브러리는 별도 C++ 제품입니다. 설치 관리자 배포에서는 `<install-root>/SDK/Core/<version>`을 `CMAKE_PREFIX_PATH`에 추가합니다. `<install-root>`는 마법사에서 선택한 설치 루트입니다. 예제는 별도로 받으십시오. 현재 포터블 SDK나 설치 프로그램에 포함되지 않습니다.
 
+<a id="linux-package-manager-prerequisites"></a>
+
+Linux용 Core SDK 배포판에 포함된 `VeroScriptPackageManager` CMake 패키지를 사용하려면 대상 아키텍처에 맞는 OpenSSL 3 개발 헤더와 링크용 라이브러리가 필요합니다. 공식 예제 `EmbedMinimal`에서 PackageManager 대상을 활성화할 때도 이 파일이 필요합니다. AlmaLinux 또는 RHEL에서는 `openssl-devel`을 설치하세요. OpenSSL을 기본 위치가 아닌 곳에 설치했다면 `OPENSSL_ROOT_DIR`에 해당 설치 경로를 지정하세요.
+
 C++ SDK에는 일치하는 Core SDK와 `Runtime` 디렉터리가 필요합니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -97,20 +109,20 @@ Core SDK 도구는 `bin`을 기준으로 `assets/stdlib`과 `assets/localization
 설치 관리자는 영어, 프랑스어, 일본어, 한국어, 중국어 간체·번체를 제공합니다. 창에서 언어를 선택하거나 시작할 때 `--language`를 지정하세요. 기본적으로 시스템 UI 언어를 따르며 일치하는 지원 언어가 없으면 영어를 사용합니다. 이 설정은 설치 관리자 UI에만 적용됩니다. 스크립트 진단에는 CLI `--lang` 또는 SDK 언어 API를 별도로 사용하세요. 아래 Windows 예제의 경로와 버전은 다운로드한 파일에 맞게 바꾸세요.
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language ko-KR
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language ko-KR
 ```
 
 ## Linux/macOS 설치
 
-Linux에서는 맞는 `linux-x64` 또는 `linux-arm64`의 `.tar.gz` 설치 관리자를 풀고 안의 프로그램을 실행합니다. macOS에서는 맞는 `macos-x64` 또는 `macos-arm64`의 `.dmg`를 열고 안의 설치 관리자 `.app`을 실행합니다. 그래픽 데스크톱이 필요합니다. 복구와 제거는 Windows와 같은 기록 옵션을 받습니다. 아래 예제는 Linux용입니다. macOS에서는 `installer`를 원래 설치 관리자의 `<installer>.app/Contents/MacOS/VeroScriptInstaller`로 지정하고 읽기 전용 이미지의 앱에서는 `chmod`를 생략합니다. 예제 경로는 실제 경로로 바꾸십시오. 포터블 Runtime/SDK 아카이브를 풀 때도 실행 권한을 보존하십시오.
+Linux에서는 맞는 `linux-x64` 또는 `linux-arm64`의 `.tar.gz` 설치 관리자를 풀고 안의 프로그램을 실행합니다. macOS에서는 맞는 `macos-x64` 또는 `macos-arm64`의 `.dmg`를 열고 안의 설치 관리자 `.app`을 실행합니다. 그래픽 데스크톱이 필요합니다. 복구와 제거는 Windows와 같은 기록 옵션을 받습니다. 아래 예제는 Linux용입니다. macOS에서는 `installer`를 원래 설치 관리자의 `<installer>.app/Contents/MacOS/VeroScriptInstaller`로 지정하고 읽기 전용 이미지의 앱에서는 `chmod`를 생략합니다. 예제 경로는 실제 경로로 바꾸십시오. 포터블 Runtime/SDK 아카이브를 풀 때도 실행 권한을 보존하십시오. 아카이브에 `VeroScriptInstaller.Payload.zip`이 있으면 두 파일을 같은 디렉터리에 푸십시오.
 
 아래 작업 중 하나를 선택하세요. 설치 관리자와 레코드 경로를 실제 경로로 바꾸세요. 각 명령은 해당 창을 열고 확인 후 실행됩니다.
 
 복구만 실행:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -118,8 +130,8 @@ chmod +x "$installer"
 제거만 실행:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -131,7 +143,7 @@ chmod +x "$installer"
 이 예제는 Windows PowerShell 5.1에서 고지 문자가 올바르게 표시되도록 일시적으로 UTF-8을 사용한 뒤 터미널의 원래 인코딩을 복원합니다.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

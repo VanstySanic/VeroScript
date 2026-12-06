@@ -20,6 +20,7 @@
 #include "VeroScriptRename.h"
 #include "VeroScriptSymbolKindMap.h"
 #include "VeroScriptWorkspaceSymbols.h"
+#include "Internal/VeroScriptPreparedQuerySession.h"
 #include "Internal/VeroScriptSymbolQuery.h"
 #include "Internal/VeroScriptTypeDetail.h"
 
@@ -39,34 +40,12 @@ namespace VeroScript::Tooling
 			return VeroScript::PathUtil::Normalize(std::move(Path));
 		}
 
-		bool SameDocumentPath(const std::string& Left, const std::string& Right)
+		template <typename TDocuments>
+		auto FindDocument(TDocuments& Documents, const std::string& Path, bool bDistinguishAliases)
 		{
-			return VeroScript::PathUtil::Equal(Left, Right);
-		}
-
-		std::vector<FDocumentOverlay>::iterator FindDocument(
-		    std::vector<FDocumentOverlay>& Documents,
-		    const std::string& Path)
-		{
-			return std::find_if(
-			    Documents.begin(),
-			    Documents.end(),
-			    [&Path](const FDocumentOverlay& Document)
+			return std::find_if(Documents.begin(), Documents.end(), [&](const FDocumentOverlay& Document)
 			{
-				return SameDocumentPath(Document.Path, Path);
-			});
-		}
-
-		std::vector<FDocumentOverlay>::const_iterator FindDocument(
-		    const std::vector<FDocumentOverlay>& Documents,
-		    const std::string& Path)
-		{
-			return std::find_if(
-			    Documents.begin(),
-			    Documents.end(),
-			    [&Path](const FDocumentOverlay& Document)
-			{
-				return SameDocumentPath(Document.Path, Path);
+				return bDistinguishAliases ? Document.Path == Path : PathUtil::Equal(Document.Path, Path);
 			});
 		}
 
@@ -319,8 +298,61 @@ namespace VeroScript::Tooling
 		}
 	}
 
+	VeroScriptWorkspace::VeroScriptWorkspace()
+	    : PreparedAnalysis(std::make_shared<Detail::FPreparedQuerySession>())
+	{
+	}
+
+	VeroScriptWorkspace::VeroScriptWorkspace(const VeroScriptWorkspace& Other)
+	    : Options(Other.Options), Documents(Other.Documents), ModuleAnalysis(Other.ModuleAnalysis),
+	      PreparedAnalysis(std::make_shared<Detail::FPreparedQuerySession>()),
+	      bDefaultWorkspaceSymbolIndexDirty(Other.bDefaultWorkspaceSymbolIndexDirty),
+	      DefaultWorkspaceSymbolIndex(Other.DefaultWorkspaceSymbolIndex)
+	{
+		// A workspace copy can diverge independently. Share verified module
+		// artifacts, while each snapshot owns its preparation lifetime.
+	}
+
+	VeroScriptWorkspace& VeroScriptWorkspace::operator=(const VeroScriptWorkspace& Other)
+	{
+		if (this != &Other)
+		{
+			*this = VeroScriptWorkspace(Other);
+		}
+		return *this;
+	}
+
+	VeroScriptWorkspace& VeroScriptWorkspace::operator=(VeroScriptWorkspace&& Other) noexcept
+	{
+		if (this != &Other)
+		{
+			if (PreparedAnalysis)
+			{
+				PreparedAnalysis->Retire();
+			}
+			Options = std::move(Other.Options);
+			Documents = std::move(Other.Documents);
+			ModuleAnalysis = std::move(Other.ModuleAnalysis);
+			PreparedAnalysis = std::move(Other.PreparedAnalysis);
+			bDefaultWorkspaceSymbolIndexDirty = Other.bDefaultWorkspaceSymbolIndexDirty;
+			DefaultWorkspaceSymbolIndex = std::move(Other.DefaultWorkspaceSymbolIndex);
+		}
+		return *this;
+	}
+
+	void VeroScriptWorkspace::InvalidatePreparedAnalysis()
+	{
+		auto Next = std::make_shared<Detail::FPreparedQuerySession>();
+		if (PreparedAnalysis)
+		{
+			PreparedAnalysis->Retire();
+		}
+		PreparedAnalysis = std::move(Next);
+	}
+
 	void VeroScriptWorkspace::SetOptions(const FWorkspaceOptions& InOptions)
 	{
+		InvalidatePreparedAnalysis();
 		Options = InOptions;
 		bDefaultWorkspaceSymbolIndexDirty = true;
 	}
@@ -328,7 +360,8 @@ namespace VeroScript::Tooling
 	void VeroScriptWorkspace::OpenDocument(const std::string_view Path, const std::string_view Source)
 	{
 		const std::string Key = NormalizePathKey(std::string(Path));
-		const auto Existing = FindDocument(Documents, Key);
+		const auto Existing = FindDocument(Documents, Key, Options.bDistinguishDocumentAliases);
+		InvalidatePreparedAnalysis();
 		if (Existing != Documents.end())
 		{
 			Existing->Source.assign(Source);
@@ -350,9 +383,10 @@ namespace VeroScript::Tooling
 	void VeroScriptWorkspace::CloseDocument(const std::string_view Path)
 	{
 		const std::string Key = NormalizePathKey(std::string(Path));
-		const auto Existing = FindDocument(Documents, Key);
+		const auto Existing = FindDocument(Documents, Key, Options.bDistinguishDocumentAliases);
 		if (Existing != Documents.end())
 		{
+			InvalidatePreparedAnalysis();
 			Documents.erase(Existing);
 			bDefaultWorkspaceSymbolIndexDirty = true;
 		}
@@ -361,7 +395,7 @@ namespace VeroScript::Tooling
 	bool VeroScriptWorkspace::HasDocument(const std::string_view Path) const
 	{
 		const std::string Key = NormalizePathKey(std::string(Path));
-		return FindDocument(Documents, Key) != Documents.end();
+		return FindDocument(Documents, Key, Options.bDistinguishDocumentAliases) != Documents.end();
 	}
 
 	bool VeroScriptWorkspace::TryGetDocument(
@@ -369,7 +403,7 @@ namespace VeroScript::Tooling
 	    FDocumentOverlay& OutDocument) const
 	{
 		const std::string Key = NormalizePathKey(std::string(Path));
-		const auto Existing = FindDocument(Documents, Key);
+		const auto Existing = FindDocument(Documents, Key, Options.bDistinguishDocumentAliases);
 		if (Existing == Documents.end())
 		{
 			return false;
@@ -396,6 +430,8 @@ namespace VeroScript::Tooling
 
 	FAnalyzeResult VeroScriptWorkspace::AnalyzeDocument(const std::string_view Path) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -416,6 +452,8 @@ namespace VeroScript::Tooling
 	FAnalyzeResult VeroScriptWorkspace::AnalyzeAll(
 	    const std::function<void(std::string_view, const FAnalyzeResult&)>& OnDocument) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FAnalyzeResult Aggregated;
 		Aggregated.bSuccess = true;
 		const FAnalyzeOptions AnalyzeOptions = MakeAnalyzeOptions();
@@ -465,6 +503,8 @@ namespace VeroScript::Tooling
 
 	FOutlineResult VeroScriptWorkspace::OutlineDocument(const std::string_view Path) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -472,10 +512,9 @@ namespace VeroScript::Tooling
 			Result.Diagnostics = MissingDocumentResult(NormalizePathKey(std::string(Path))).Diagnostics;
 			return Result;
 		}
-		return VeroScriptOutline::CollectFromSource(
-		    Document.Source,
-		    Document.Path,
-		    MakeOutlineOptions());
+		return Detail::CollectOutlineFromSource(
+		    Document.Source, Document.Path, MakeOutlineOptions(),
+		    Detail::FindDocumentOutlineProgram(*this, Document.Source, Document.Path));
 	}
 
 	FSemanticTokensResult VeroScriptWorkspace::SemanticTokensDocument(
@@ -489,7 +528,25 @@ namespace VeroScript::Tooling
 	{
 		try
 		{
-			FAnalysisControlScope Control(ControlOptions.ShouldCancel, ControlOptions.RecordStage);
+			FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+			Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
+			auto ShouldCancel = ControlOptions.ShouldCancel;
+			auto RecordStage = ControlOptions.RecordStage;
+			if (const auto* Previous = ActiveAnalysisControl)
+			{
+				if (!ShouldCancel && Previous->ShouldCancel)
+				{
+					ShouldCancel = [Previous]() { return Previous->ShouldCancel(); };
+				}
+				if (!RecordStage && Previous->RecordStage)
+				{
+					RecordStage = [Previous](std::string_view Stage, double Milliseconds)
+					{
+						Previous->RecordStage(Stage, Milliseconds);
+					};
+				}
+			}
+			const FAnalysisControlScope Control(std::move(ShouldCancel), std::move(RecordStage));
 			CheckAnalysisCancellation();
 			FDocumentOverlay Document;
 			if (!TryGetDocument(Path, Document))
@@ -545,6 +602,7 @@ namespace VeroScript::Tooling
 			{
 				Result.Diagnostics.push_back(ToToolingDiagnostic(Diagnostic, Document.Path));
 			}
+			Detail::FPreparedQueryScope::CheckCurrent();
 			return Result;
 		}
 		catch (const FAnalysisCancelled&)
@@ -559,6 +617,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -823,6 +883,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -841,6 +903,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -859,6 +923,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -877,6 +943,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -895,6 +963,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -913,6 +983,8 @@ namespace VeroScript::Tooling
 	    const std::string_view Path,
 	    const FTextPosition Position) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -932,6 +1004,8 @@ namespace VeroScript::Tooling
 	    const FTextPosition Position,
 	    const std::string_view NewName) const
 	{
+		FModuleAnalysisScope AnalysisScope(ModuleAnalysis);
+		Detail::FPreparedQueryScope PreparationScope(ModuleAnalysis ? PreparedAnalysis : nullptr);
 		FDocumentOverlay Document;
 		if (!TryGetDocument(Path, Document))
 		{
@@ -1034,7 +1108,7 @@ namespace VeroScript::Tooling
 		}
 		const FWorkspaceSymbolsOptions DefaultSymbolOptions;
 		const bool bDefaultRequest = InOptions.ImportPaths.empty() && InOptions.StdlibSearchPaths.empty() &&
-		    InOptions.WorkspaceRoots.empty() && InOptions.Defines.empty() &&
+		    InOptions.WorkspaceRoots.empty() && InOptions.ExcludedWorkspaceRoots.empty() && InOptions.Defines.empty() &&
 		    InOptions.PredefinedMacros.empty() && InOptions.SourceOverlays.empty() &&
 		    InOptions.ImplicitImportPaths.empty() && !InOptions.Bindings && !InOptions.ModuleEnvironment &&
 		    !Options.ModuleEnvironment
@@ -1075,6 +1149,11 @@ namespace VeroScript::Tooling
 		{
 			FillImportPaths(Merged.ImportPaths);
 		}
+		if (Merged.ExcludedWorkspaceRoots.empty())
+		{
+			Merged.ExcludedWorkspaceRoots = Options.ExcludedWorkspaceRoots;
+		}
+
 		if (Merged.StdlibSearchPaths.empty())
 		{
 			FillStdlibSearchPaths(Merged.StdlibSearchPaths);
@@ -1346,6 +1425,7 @@ namespace VeroScript::Tooling
 			SymbolsOptions.WorkspaceRoots.push_back(Root);
 		}
 		FillImportPaths(SymbolsOptions.ImportPaths);
+		SymbolsOptions.ExcludedWorkspaceRoots = Options.ExcludedWorkspaceRoots;
 		FillStdlibSearchPaths(SymbolsOptions.StdlibSearchPaths);
 		FillImplicitImportPaths(SymbolsOptions.ImplicitImportPaths);
 		SymbolsOptions.bAllowCircularImports = Options.bAllowCircularImports;

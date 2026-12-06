@@ -8,7 +8,7 @@
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterRuntimeBindings(FHostBindingRegistry &Registry, const std::shared_ptr<FBridge> &Bridge,
+	bool RegisterRuntimeBindings(IBindingTarget &Registry, const std::shared_ptr<FBridge> &Bridge,
 	    std::string &Error)
 	{
 		const auto Void = FNativeTypeDesc::Scalar(ENativeType::Void);
@@ -151,10 +151,11 @@ namespace VeroScript::Gui::ScriptBindings
 		        Registry, Bridge->Types[6], "SetTheme", EHostMemberKind::Method, Void, {String, String},
 		        [Bridge](const auto &Call, auto &, auto &Error)
 		{
+			const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker);
 			FMarkupDiagnostic Diagnostic;
 			auto Sheet = FStyleSheet::CompileTyped(
 			    {std::get<std::string>(Call.Args[1]), std::get<std::string>(Call.Args[2])}, Diagnostic,
-			    Bridge->Services.ResolveResourceReference);
+			    Services.ResolveResourceReference);
 			if (!Sheet)
 			{
 				Error = Diagnostic.Format();
@@ -178,10 +179,11 @@ namespace VeroScript::Gui::ScriptBindings
 		        [Bridge](const auto &Call, auto &Out, auto &Error)
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker, true);
 			auto BackendName = std::get<std::string>(Call.Args[0]);
 			if (BackendName.empty())
 			{
-				BackendName = Bridge->Services.DefaultBackend ? Bridge->Services.DefaultBackend("gui") : "rmlui";
+				BackendName = Services.DefaultBackend ? Services.DefaultBackend("gui") : "rmlui";
 			}
 			FViewport Viewport{std::get<std::int64_t>(Call.Args[1]), std::get<std::int64_t>(Call.Args[2]),
 			    std::get<double>(Call.Args[3])};
@@ -190,15 +192,15 @@ namespace VeroScript::Gui::ScriptBindings
 				return false;
 			}
 			std::shared_ptr<FContext> Context;
-			if (Bridge->Services.CreateContext)
+			if (Services.CreateContext)
 			{
-				Context = Bridge->Services.CreateContext(BackendName, Viewport, Error);
+				Context = Services.CreateContext(BackendName, Viewport, Error);
 			}
 			else
 			{
-				auto Factories = Bridge->Services.Application;
-				if (Bridge->Services.ResolveApplicationFactories &&
-				    !Bridge->Services.ResolveApplicationFactories(Factories, Error))
+				auto Factories = Services.Application;
+				if (Services.ResolveApplicationFactories &&
+				    !Services.ResolveApplicationFactories(Factories, Error))
 				{
 					return false;
 				}
@@ -208,7 +210,7 @@ namespace VeroScript::Gui::ScriptBindings
 					return false;
 				}
 				if (std::get<std::string>(Call.Args[0]).empty() &&
-				    (!Bridge->Services.DefaultBackend || BackendName.empty()) && Factories.DefaultBackend)
+				    (!Services.DefaultBackend || BackendName.empty()) && Factories.DefaultBackend)
 				{
 					BackendName = Factories.DefaultBackend("gui");
 				}
@@ -219,7 +221,7 @@ namespace VeroScript::Gui::ScriptBindings
 				FBackendOptions Options;
 				const auto Resolve = [&](std::string_view Role, const char *Default, const auto &Factory, auto &Service)
 				{
-					auto Explicit = Bridge->Services.DefaultBackend ? Bridge->Services.DefaultBackend(Role) : std::string{};
+					auto Explicit = Services.DefaultBackend ? Services.DefaultBackend(Role) : std::string{};
 					if (Explicit.empty() && Factories.DefaultBackend)
 					{
 						Explicit = Factories.DefaultBackend(Role);
@@ -264,8 +266,8 @@ namespace VeroScript::Gui::ScriptBindings
 				}
 				return false;
 			}
-			if (Bridge->Services.ReadResource &&
-			    !Context->SetResourceReader(Bridge->Services.ReadResource, Error))
+			if (Services.ReadResource &&
+			    !Context->SetResourceReader(Services.ReadResource, Error))
 			{
 				return false;
 			}
@@ -453,17 +455,17 @@ namespace VeroScript::Gui::ScriptBindings
 				{
 					return false;
 				}
-				const auto *Value = Callback.Read();
+				const auto *Value = Bridge->ReadRoot(Callback);
 				if (!Value)
 				{
 					Failure = "gui.stale_script_callback";
 					return false;
 				}
 				FValue Ignored;
-				if (Bridge->Invoker)
+				if (Bridge->Runtime().Invoker)
 				{
 					std::vector<FValue> Args;
-					return Bridge->Invoker->InvokeCallable(std::get<FFunctionHandle>(*Value), Args,
+					return Bridge->Runtime().Invoker->InvokeCallable(std::get<FFunctionHandle>(*Value), Args,
 					    Ignored, Failure);
 				}
 				if (Bridge->Services.Invoke)
@@ -486,6 +488,7 @@ namespace VeroScript::Gui::ScriptBindings
 		        [Bridge](const auto &Call, auto &Out, auto &Error)
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker, true);
 			FApplicationOptions Options;
 			Options.Window.Title = std::get<std::string>(Call.Args[0]);
 			Options.Window.Width = std::get<std::int64_t>(Call.Args[1]);
@@ -502,7 +505,7 @@ namespace VeroScript::Gui::ScriptBindings
 					return Explicit;
 				}
 				const auto Default =
-				    Bridge->Services.DefaultBackend ? Bridge->Services.DefaultBackend(Role) : std::string{};
+				    Services.DefaultBackend ? Services.DefaultBackend(Role) : std::string{};
 				if (Configured)
 				{
 					*Configured = !Default.empty() && Default != AutomaticBackend && Default != DisabledBackend;
@@ -516,9 +519,9 @@ namespace VeroScript::Gui::ScriptBindings
 			bool FontConfigured = false, LayoutConfigured = false;
 			Options.FontBackend = Select(9, "font", Options.FontBackend, &FontConfigured);
 			Options.TextLayoutBackend = Select(10, "text-layout", Options.TextLayoutBackend, &LayoutConfigured);
-			auto Factories = Bridge->Services.Application;
-			if (Bridge->Services.ResolveApplicationFactories &&
-			    !Bridge->Services.ResolveApplicationFactories(Factories, Error))
+			auto Factories = Services.Application;
+			if (Services.ResolveApplicationFactories &&
+			    !Services.ResolveApplicationFactories(Factories, Error))
 			{
 				return false;
 			}
@@ -536,8 +539,8 @@ namespace VeroScript::Gui::ScriptBindings
 			{
 				return false;
 			}
-			if (Bridge->Services.ReadResource &&
-			    !Application->GetContext()->SetResourceReader(Bridge->Services.ReadResource, Error))
+			if (Services.ReadResource &&
+			    !Application->GetContext()->SetResourceReader(Services.ReadResource, Error))
 			{
 				return false;
 			}
@@ -622,6 +625,7 @@ namespace VeroScript::Gui::ScriptBindings
 
 namespace VeroScript::Gui
 {
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
 	std::shared_ptr<FContext> GetScriptContext(const FValue &Handle, std::string &Error)
 	{
 		Error.clear();
@@ -665,4 +669,5 @@ namespace VeroScript::Gui
 		Event->Input = Input;
 		return ScriptBindings::Make(Bridge, 5, std::move(Event));
 	}
+#endif
 } // namespace VeroScript::Gui

@@ -5,11 +5,17 @@
 #include "Internal/VeroScriptToolingJson.h"
 #include "Internal/VeroScriptLspThread.h"
 #include "Internal/VeroScriptTypeDetail.h"
+#include "ExecutionSupport/VeroScriptSha256.h"
+#include "ModuleSupport/VeroScriptPhysicalImportOverlay.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptAst.h"
+#include "Internal/VeroScriptPreprocessorQuery.h"
 
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptHover.h"
 #include "Internal/VeroScriptMessageFraming.h"
+#include "Internal/VeroScriptSourceFormats.h"
+#include "Internal/VeroScriptToolingCompile.h"
 #include "Internal/VeroScriptSymbolQuery.h"
 #include "VeroScriptLexer.h"
 #include "Internal/VeroScriptImportPath.h"
@@ -38,6 +44,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -48,6 +55,18 @@
 #include <utility>
 #include <variant>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
+#include <sys/stat.h>
+#endif
 
 namespace VeroScript::Tooling
 {
@@ -197,6 +216,7 @@ namespace VeroScript::Tooling
 
 		std::string PathToUri(const std::string& Path)
 		{
+			if (Path.rfind("<vslib:", 0) == 0) return {};
 			if (Path.rfind("veroscript-generated:", 0) == 0) return Path;
 			if (Path.rfind("veroscript-module:/", 0) == 0)
 			{
@@ -2200,6 +2220,7 @@ namespace VeroScript::Tooling
 			    : In(In), Out(Out), RunOptions(std::move(Options))
 			{
 				FWorkspaceOptions WorkspaceOptions;
+				WorkspaceOptions.bDistinguishDocumentAliases = true;
 				WorkspaceOptions.WorkspaceRoots = RunOptions.DefaultWorkspaceRoots;
 				WorkspaceOptions.ImportPaths = RunOptions.DefaultImportPaths;
 				WorkspaceOptions.ImplicitImportPaths =
@@ -2217,7 +2238,7 @@ namespace VeroScript::Tooling
 				WorkspaceOptions.ModuleEnvironment = RunOptions.ModuleEnvironment;
 				ReloadBindingCatalogs(RunOptions.DefaultBindingCatalogPaths);
 				ApplyBindingsToOptions(WorkspaceOptions);
-				Workspace.SetOptions(WorkspaceOptions);
+				CurrentWorkspace().SetOptions(WorkspaceOptions);
 			}
 
 			int Run()
@@ -2228,6 +2249,11 @@ namespace VeroScript::Tooling
 				{
 					RunSemanticWorker();
 				});
+				std::optional<Detail::FLspThread> ProjectWorker;
+				if (UsesProjectEnvironments())
+				{
+					ProjectWorker.emplace([this]() { RunProjectWorker(); });
+				}
 				Detail::FLspThread Worker([this]()
 				{
 					RunWorker();
@@ -2261,15 +2287,20 @@ namespace VeroScript::Tooling
 				{
 					std::lock_guard<std::mutex> Lock(IncomingMutex);
 					bInputClosed = true;
+					bYieldDependentDiagnostics.store(true, std::memory_order_relaxed);
+					bStopBackgroundDiagnostics.store(true, std::memory_order_relaxed);
 				}
 				IncomingCondition.notify_all();
 				Worker.join();
 				{
 					std::lock_guard<std::mutex> Lock(IncomingMutex);
 					bStopSemanticWorker = true;
+					bStopProjectWorker = true;
 				}
 				IncomingCondition.notify_all();
 				AnalysisWorker.join();
+				if (ProjectWorker) ProjectWorker->join();
+				if (BackgroundDiagnosticWorker) BackgroundDiagnosticWorker->join();
 				// LSP requires a non-zero process exit when the client sends `exit`
 				// without first completing the `shutdown` request.
 				return bFramingError ? 1 : (bExit && !bShutdownReceived ? 1 : 0);
@@ -2283,19 +2314,25 @@ namespace VeroScript::Tooling
 				TimedOut,
 			};
 
+			#include "Internal/VeroScriptLspPhysicalDrafts.inl"
 			#include "Internal/VeroScriptLspSemanticAnalysis.inl"
 
 			struct FBindingCatalogStamp
 			{
 				bool operator!=(const FBindingCatalogStamp& Other) const
 				{
-					return WriteTime != Other.WriteTime || Size != Other.Size;
+					return WriteTime != Other.WriteTime || Size != Other.Size ||
+					    ChangeIdentity != Other.ChangeIdentity;
 				}
 
 				std::optional<std::filesystem::file_time_type> WriteTime;
 
 				std::optional<std::uintmax_t> Size;
+				std::array<std::uint64_t, 4> ChangeIdentity{};
 			};
+
+			#include "Internal/VeroScriptLspProjectEnvironments.inl"
+			#include "Internal/VeroScriptLspBackgroundDiagnostics.inl"
 
 			static FBindingCatalogStamp BindingCatalogStamp(const std::string& Path)
 			{
@@ -2314,6 +2351,37 @@ namespace VeroScript::Tooling
 					Stamp.Size = Size;
 				}
 
+				// Detect writes that preserve mtime and same-sized atomic replacements.
+				#if defined(_WIN32)
+				const auto File = CreateFileW(NativePath.c_str(), FILE_READ_ATTRIBUTES,
+				    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+				    FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+				if (File != INVALID_HANDLE_VALUE)
+				{
+					BY_HANDLE_FILE_INFORMATION Identity{};
+					FILE_BASIC_INFO State{};
+					if (GetFileInformationByHandle(File, &Identity) &&
+					    GetFileInformationByHandleEx(File, FileBasicInfo, &State, sizeof(State)))
+					{
+						Stamp.ChangeIdentity = {Identity.dwVolumeSerialNumber, Identity.nFileIndexHigh,
+						    Identity.nFileIndexLow, static_cast<std::uint64_t>(State.ChangeTime.QuadPart)};
+					}
+					CloseHandle(File);
+				}
+				#elif defined(__unix__) || defined(__APPLE__)
+				struct stat State{};
+				if (stat(NativePath.c_str(), &State) == 0)
+				{
+					#if defined(__APPLE__)
+					const auto& Change = State.st_ctimespec;
+					#else
+					const auto& Change = State.st_ctim;
+					#endif
+					Stamp.ChangeIdentity = {static_cast<std::uint64_t>(State.st_dev),
+					    static_cast<std::uint64_t>(State.st_ino), static_cast<std::uint64_t>(Change.tv_sec),
+					    static_cast<std::uint64_t>(Change.tv_nsec)};
+				}
+				#endif
 				return Stamp;
 			}
 
@@ -2332,9 +2400,9 @@ namespace VeroScript::Tooling
 				return false;
 			}
 
-			void ReloadBindingCatalogs(const std::vector<std::string>& CatalogPaths)
+			static std::vector<std::string> NormalizeBindingCatalogPaths(const std::vector<std::string>& CatalogPaths)
 			{
-				ActiveBindingCatalogPaths.clear();
+				std::vector<std::string> NormalizedPaths;
 				std::unordered_set<std::string> Identities;
 				for (const std::string& Path : CatalogPaths)
 				{
@@ -2348,9 +2416,15 @@ namespace VeroScript::Tooling
 					const std::string Normalized = Ec ? PathUtil::Normalize(Path) : PathUtil::ToUtf8(Absolute.lexically_normal());
 					if (Identities.insert(PathUtil::IdentityKey(Normalized)).second)
 					{
-						ActiveBindingCatalogPaths.push_back(Normalized);
+						NormalizedPaths.push_back(Normalized);
 					}
 				}
+				return NormalizedPaths;
+			}
+
+			void ReloadBindingCatalogs(const std::vector<std::string>& CatalogPaths)
+			{
+				ActiveBindingCatalogPaths = NormalizeBindingCatalogPaths(CatalogPaths);
 				BindingCatalogStamps.clear();
 				if (ActiveBindingCatalogPaths.empty())
 				{
@@ -2432,9 +2506,10 @@ namespace VeroScript::Tooling
 				const std::vector<std::string> Paths = ActiveBindingCatalogPaths;
 				ReloadBindingCatalogs(Paths);
 				PublishBindingCatalogStatus();
-				FWorkspaceOptions Options = Workspace.GetOptions();
+				FWorkspaceOptions Options = CurrentWorkspace().GetOptions();
 				ApplyBindingsToOptions(Options);
-				Workspace.SetOptions(Options);
+				CurrentWorkspace().SetOptions(Options);
+				ReloadProjectOptions(true);
 				InvalidateSemanticAnalysis();
 				ReanalyzeAllOpenDocuments();
 				return true;
@@ -2453,11 +2528,16 @@ namespace VeroScript::Tooling
 			std::string SourceForPath(const std::string_view Path) const
 			{
 				FDocumentOverlay Document;
-				if (Workspace.TryGetDocument(Path, Document))
+				if (CurrentWorkspace().TryGetDocument(Path, Document))
 				{
 					return std::move(Document.Source);
 				}
-				if (const auto& Environment = Workspace.GetOptions().ModuleEnvironment)
+				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
+				if (const auto* Draft = FPhysicalImportOverlayScope::Find(std::string(Path), Environment.get()))
+				{
+					return Draft->Source;
+				}
+				if (Environment)
 				{
 					if (const auto* Module = Environment->FindSource(std::string(Path));
 					    Module && Module->Source)
@@ -2557,6 +2637,11 @@ namespace VeroScript::Tooling
 					    RequestStopMessage(Reason));
 					return;
 				}
+				if (!ProjectCurrent(ActiveProject))
+				{
+					WriteResponseErrorRaw(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+					return;
+				}
 				WriteResponseResultRaw(Id, std::move(Result));
 			}
 
@@ -2593,6 +2678,13 @@ namespace VeroScript::Tooling
 				PackageWatcher["globPattern"] = FJson::String("**/*.[vV][sS][lL][iI][bB]");
 				FJson::FArray Watchers{FJson::Object(std::move(SourceWatcher)),
 				    FJson::Object(std::move(PackageWatcher))};
+				if (UsesProjectEnvironments())
+				{
+					for (const auto& Pattern : RunOptions.ProjectWatcherPatterns)
+					{
+						Watchers.push_back(FJson::Object({{"globPattern", FJson::String(Pattern)}}));
+					}
+				}
 				for (const std::string& Path : ActiveBindingCatalogPaths)
 				{
 					const auto NativePath = PathUtil::FromUtf8(Path);
@@ -2697,6 +2789,7 @@ namespace VeroScript::Tooling
 						PendingRequestIds.insert(ToJsonString(*Id));
 					}
 					IncomingMessages.emplace_back(std::move(Root), bParseError);
+					bYieldDependentDiagnostics.store(true, std::memory_order_relaxed);
 				}
 				IncomingCondition.notify_all();
 				// `exit` is ordered after the earlier queued messages.  Stop accepting
@@ -2707,21 +2800,65 @@ namespace VeroScript::Tooling
 			void RunWorker()
 			{
 				std::size_t IncomingBurst = 0;
+				auto NextProjectPoll = std::chrono::steady_clock::now();
 				for (;;)
 				{
 					FJson Root;
 					bool bParseError = false;
 					std::shared_ptr<FSemanticAnalysisJob> Completed;
+					std::shared_ptr<FProjectLoad> PreparedProject;
+					std::shared_ptr<FBackgroundDiagnosticJob> FinishedDiagnostics;
+					std::string RefreshDiagnosticsUri;
+					bool bPollProjects = false;
+					bool bStartBackgroundDiagnostic = false;
 					{
 						std::unique_lock<std::mutex> Lock(IncomingMutex);
 						for (;;)
 						{
 							ExpireQueuedSemanticJobs();
-							if (!IncomingMessages.empty() || !CompletedSemanticJobs.empty() || (bInputClosed && PendingSemanticJobs == 0))
+							const auto Now = std::chrono::steady_clock::now();
+							const bool bMayPollProjects = !bInputClosed && !bShutdownReceived && UsesProjectEnvironments();
+							if (bMayPollProjects && Now >= NextProjectPoll)
+							{
+								bPollProjects = true;
+								break;
+							}
+							if (!IncomingMessages.empty() || !CompletedSemanticJobs.empty() || !CompletedProjectLoads.empty() ||
+							    (bInputClosed && PendingSemanticJobs == 0))
 							{
 								break;
 							}
-							auto Wake = std::chrono::steady_clock::time_point::max();
+							if (!bInputClosed && !bShutdownReceived && CompletedBackgroundDiagnostic)
+							{
+								FinishedDiagnostics = std::move(CompletedBackgroundDiagnostic);
+								break;
+							}
+							auto Wake = bMayPollProjects
+							    ? NextProjectPoll : std::chrono::steady_clock::time_point::max();
+							if (!bInputClosed && !bShutdownReceived && PendingSemanticJobs == 0 &&
+							    !PendingDependentDiagnostics.empty())
+							{
+								const auto Next = std::min_element(PendingDependentDiagnostics.begin(),
+								    PendingDependentDiagnostics.end(), [](const auto& Left, const auto& Right)
+								    {
+									    return Left.second < Right.second;
+								    });
+								if (Next->second <= Now)
+								{
+									RefreshDiagnosticsUri = Next->first;
+									PendingDependentDiagnostics.erase(Next);
+									bYieldDependentDiagnostics.store(false, std::memory_order_relaxed);
+									IncomingBurst = 0;
+									break;
+								}
+								Wake = (std::min)(Wake, Next->second);
+							}
+							if (!bInputClosed && !bShutdownReceived && !ActiveBackgroundDiagnostic &&
+							    !PendingBackgroundDiagnostics.empty())
+							{
+								bStartBackgroundDiagnostic = true;
+								break;
+							}
 							for (const auto& Job : SemanticJobs)
 							{
 								const auto Deadline = ActiveRequestDeadlines.find(ToJsonString(Job->Id));
@@ -2739,29 +2876,59 @@ namespace VeroScript::Tooling
 								IncomingCondition.wait_until(Lock, Wake);
 							}
 						}
-						if (!IncomingMessages.empty() && (CompletedSemanticJobs.empty() || IncomingBurst < 8))
+						const bool bDeferredWork = bPollProjects || !RefreshDiagnosticsUri.empty() ||
+						    FinishedDiagnostics || bStartBackgroundDiagnostic;
+						if (!bDeferredWork && !IncomingMessages.empty() &&
+						    ((CompletedSemanticJobs.empty() && CompletedProjectLoads.empty()) || IncomingBurst < 8))
 						{
 							++IncomingBurst;
 							Root = std::move(IncomingMessages.front().first);
 							bParseError = IncomingMessages.front().second;
 							IncomingMessages.pop_front();
 						}
-						else if (!CompletedSemanticJobs.empty())
+						else if (!bDeferredWork && !CompletedProjectLoads.empty())
+						{
+							IncomingBurst = 0;
+							PreparedProject = std::move(CompletedProjectLoads.front());
+							CompletedProjectLoads.pop_front();
+						}
+						else if (!bDeferredWork && !CompletedSemanticJobs.empty())
 						{
 							IncomingBurst = 0;
 							Completed = std::move(CompletedSemanticJobs.front());
 							CompletedSemanticJobs.pop_front();
 							--PendingSemanticJobs;
 						}
-						else
+						else if (!bDeferredWork)
 						{
 							return;
 						}
 					}
 					IncomingCondition.notify_all();
-					if (Completed)
+					if (bPollProjects)
+					{
+						TryPollProjects();
+						NextProjectPoll = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+					}
+					else if (PreparedProject)
+					{
+						CompleteProjectLoad(*PreparedProject);
+					}
+					else if (Completed)
 					{
 						CompleteSemanticJob(*Completed);
+					}
+					else if (!RefreshDiagnosticsUri.empty())
+					{
+						RefreshDependentDiagnostics(RefreshDiagnosticsUri);
+					}
+					else if (FinishedDiagnostics)
+					{
+						CompleteBackgroundDiagnostic(*FinishedDiagnostics);
+					}
+					else if (bStartBackgroundDiagnostic)
+					{
+						StartBackgroundDiagnostic();
 					}
 					else if (bParseError)
 					{
@@ -2792,6 +2959,33 @@ namespace VeroScript::Tooling
 			}
 
 			// ---- Dispatch
+
+			bool IsGuiMarkupDocument(const std::string& Path) const
+			{
+				return Detail::IsGuiMarkupSourcePath(Path) ||
+				    (!GuiMarkupDocuments.empty() && GuiMarkupDocuments.count(DocumentKey(Path)) != 0);
+			}
+
+			bool DispatchGuiMarkupEdit(const FJson& Id, std::string_view Method, const std::string& Uri)
+			{
+				const bool bList = Method == "textDocument/formatting" || Method == "textDocument/rangeFormatting" ||
+				    Method == "textDocument/onTypeFormatting" || Method == "textDocument/codeAction";
+				if (!bList && Method != "textDocument/completion" &&
+				    Method != "textDocument/prepareRename" && Method != "textDocument/rename")
+				{
+					return false;
+				}
+				if (!IsGuiMarkupDocument(DocumentPath(Uri))) return false;
+
+				if (bList) WriteResponseResult(Id, FJson::Array());
+				else if (Method == "textDocument/completion")
+					WriteResponseResult(Id, FJson::Object({{"isIncomplete", FJson::Bool(false)}, {"items", FJson::Array()}}));
+				else if (Method == "textDocument/prepareRename")
+					WriteResponseResult(Id, FJson::Null());
+				else
+					WriteResponseError(Id, -32602, "Script rename cannot modify GUI markup.");
+				return true;
+			}
 
 			void ProcessMessage(const FJson& Root)
 			try
@@ -2840,23 +3034,92 @@ namespace VeroScript::Tooling
 					});
 					CheckAnalysisCancellation();
 				}
+				const auto* RoutedDocument = Method.rfind("textDocument/", 0) == 0 ? Params.Find("textDocument") : nullptr;
+				const auto* HierarchyItem = Method.rfind("typeHierarchy/", 0) == 0 ? Params.Find("item") : nullptr;
+				const auto Uri = RoutedDocument ? RoutedDocument->GetString("uri") :
+				    HierarchyItem ? HierarchyItem->GetString("uri") : std::string{};
+				const bool bClosingDocument = Method == "textDocument/didClose";
+				const bool bDocumentSync = !bIsRequest && (Method == "textDocument/didOpen" ||
+				    Method == "textDocument/didChange" || Method == "textDocument/didSave");
+				if (bDocumentSync) PinOpenDocument(Uri);
+				if (bIsRequest && !IsOpenDocumentTargetCurrent(Uri))
+				{
+					WriteResponseError(RequestId, -32801, "The open document now points to a different file. Reopen it.");
+					return;
+				}
+
+				auto* Project = ProjectForUri(Uri, false);
+				const bool bUnroutedOpenDocument = !Project && bProjectRoutingPending &&
+				    OpenDocumentPhysicalPaths.count(Uri) && BaseWorkspace.HasDocument(DocumentPath(Uri));
+				if (!bClosingDocument && ((Project && !ProjectCurrent(Project)) || bUnroutedOpenDocument))
+				{
+					if (bIsRequest) PollProjects();
+					else TryPollProjects();
+					Project = ProjectForUri(Uri, false);
+				}
+				if (!bClosingDocument && !Project)
+				{
+					if (bDocumentSync)
+					{
+						try
+						{
+							Project = ProjectForUri(Uri);
+						}
+						catch (const std::exception&)
+						{
+							// Retain the notification's buffer in the base workspace
+							// until a later routing attempt can migrate its overlay.
+							bProjectRoutingPending = true;
+						}
+					}
+					else Project = ProjectForUri(Uri);
+				}
+				FProjectScope ProjectScope(*this, Project);
+				if (UsesProjectEnvironments() && Uri.rfind("veroscript-module:", 0) == 0)
+				{
+					const auto Module = ProjectSources.find(Uri);
+					if (Module == ProjectSources.end() || !Project || Module->second.Revision != Project->Revision)
+					{
+						if (bIsRequest) WriteResponseError(RequestId, -32801, "Module source changed. Navigate to it again.");
+						return;
+					}
+					if (Method == "textDocument/didChange" || Method == "textDocument/didSave") return;
+					if (Method == "textDocument/rename" || Method == "textDocument/prepareRename" ||
+					    Method == "textDocument/formatting" || Method == "textDocument/rangeFormatting" ||
+					    Method == "textDocument/onTypeFormatting" || Method == "textDocument/codeAction")
+					{
+						if (bIsRequest) WriteResponseError(RequestId, -32602, "Module source is read-only.");
+						return;
+					}
+				}
+				// GUI markup overlays still participate in document sync and analysis.
+				// Only the script editor's edit-producing requests are declined.
+				if (bIsRequest && RoutedDocument && DispatchGuiMarkupEdit(RequestId, Method, Uri)) return;
 				std::shared_ptr<const Detail::FSemanticQuerySnapshot> QuerySnapshot;
 				if (bIsRequest)
 				{
 					if (const FJson* Document = Params.Find("textDocument"))
 					{
-						const auto Ready = ReadySemanticTokens.find(PathUtil::IdentityKey(
-						    UriToPath(Document->GetString("uri"))));
-						if (Ready != ReadySemanticTokens.end() &&
-						    Ready->second.Revision == SemanticRevision.load() &&
-						    Detail::IsSemanticQuerySnapshotCacheable(Ready->second.Snapshot) &&
-						    Detail::IsSemanticQuerySnapshotCurrent(Ready->second.Snapshot))
+						const auto Ready = ReadySemanticTokens.find(DocumentKey(DocumentPath(Document->GetString("uri"))));
+						if (Ready != ReadySemanticTokens.end() && ReadySemanticTokensCurrent(Ready->second))
 						{
 							QuerySnapshot = Ready->second.Snapshot;
+							if (Ready->second.BackgroundUse) Ready->second.BackgroundUse = ++NextBackgroundSemanticUse;
 						}
 					}
 				}
-				Detail::FSemanticQueryScope QueryScope(std::move(QuerySnapshot));
+				// The ready result was admitted for this ordered request's workspace.
+				Detail::FSemanticQueryScope QueryScope(std::move(QuerySnapshot),
+				    Method == "textDocument/documentSymbol" ? &CurrentWorkspace() : nullptr);
+				std::optional<Detail::FQueryLibrarySourceScope> LibrarySources;
+				if (bIsRequest && (Method == "textDocument/definition" || Method == "textDocument/declaration" ||
+				    Method == "textDocument/typeDefinition"))
+				{
+					LibrarySources.emplace([this](const FProgram& Program, const Detail::FSymbolQueryHit& Hit)
+					{
+						return CaptureLibrarySource(Program, Hit);
+					}, ModuleSourceFrameBudget);
+				}
 
 				if (Method == "initialize")
 				{
@@ -2866,11 +3129,13 @@ namespace VeroScript::Tooling
 				if (Method == "initialized")
 				{
 					RegisterWorkspaceWatcherIfSupported();
+					SeedWorkspaceProjects();
 					return;
 				}
 				if (Method == "shutdown")
 				{
 					bShutdownReceived = true;
+					StopBackgroundDiagnostics();
 					WriteResponseResult(RequestId, FJson::Null());
 					return;
 				}
@@ -3066,10 +3331,12 @@ namespace VeroScript::Tooling
 				{
 					// An explicit event is authoritative even when timestamps and size
 					// were preserved by the writer. Reload once, then invalidate queries.
-					if (EnsureBindingCatalogFresh(HasBindingCatalogChange(Params))) return;
+					const bool bBindingsChanged = EnsureBindingCatalogFresh(HasBindingCatalogChange(Params));
+					const bool bOnlyProjectInputs = HandleProjectInputsChanged(Params);
+					if (bOnlyProjectInputs || (bBindingsChanged && !UsesProjectEnvironments())) return;
 					// Workspace symbols include closed files on disk. A file watcher event
 					// must invalidate the incremental index even when no open overlay changed.
-					Workspace.SetOptions(Workspace.GetOptions());
+					CurrentWorkspace().SetOptions(CurrentWorkspace().GetOptions());
 					ReanalyzeAllOpenDocuments();
 					return;
 				}
@@ -3151,11 +3418,21 @@ namespace VeroScript::Tooling
 				return UniqueRoots;
 			}
 
+			std::vector<std::string> NormalizeWorkspaceRoots(std::vector<std::string> Roots) const
+			{
+				if (UsesProjectEnvironments())
+				{
+					for (auto& Root : Roots) Root = PhysicalPath(Root);
+					Roots.erase(std::remove(Roots.begin(), Roots.end(), ""), Roots.end());
+				}
+				return Roots;
+			}
+
 			void SetWorkspaceRoots(std::vector<std::string> Roots)
 			{
-				FWorkspaceOptions NewOptions = Workspace.GetOptions();
-				NewOptions.WorkspaceRoots = std::move(Roots);
-				Workspace.SetOptions(NewOptions);
+				FWorkspaceOptions NewOptions = BaseWorkspace.GetOptions();
+				NewOptions.WorkspaceRoots = NormalizeWorkspaceRoots(std::move(Roots));
+				BaseWorkspace.SetOptions(NewOptions);
 			}
 
 			void HandleDidChangeWorkspaceFolders(const FJson& Params)
@@ -3165,7 +3442,7 @@ namespace VeroScript::Tooling
 				{
 					return;
 				}
-				FWorkspaceOptions NewOptions = Workspace.GetOptions();
+				auto Roots = PendingWorkspaceRoots.value_or(BaseWorkspace.GetOptions().WorkspaceRoots);
 				if (const FJson* const Removed = Event->Find("removed"))
 				{
 					if (const FJson::FArray* const Array = Removed->ArrayPtr())
@@ -3173,14 +3450,14 @@ namespace VeroScript::Tooling
 						for (const FJson& Folder : *Array)
 						{
 							const std::string RemovedPath = UriToPath(Folder.GetString("uri"));
-							NewOptions.WorkspaceRoots.erase(
+							Roots.erase(
 							    std::remove_if(
-							        NewOptions.WorkspaceRoots.begin(), NewOptions.WorkspaceRoots.end(),
+							        Roots.begin(), Roots.end(),
 							        [&RemovedPath](const std::string& Root)
 							{
 								return PathUtil::Equal(Root, RemovedPath);
 							}),
-							    NewOptions.WorkspaceRoots.end());
+							    Roots.end());
 						}
 					}
 				}
@@ -3191,26 +3468,47 @@ namespace VeroScript::Tooling
 						for (const FJson& Folder : *Array)
 						{
 							const std::string AddedPath = UriToPath(Folder.GetString("uri"));
-							if (!AddedPath.empty() && std::none_of(NewOptions.WorkspaceRoots.begin(), NewOptions.WorkspaceRoots.end(), [&AddedPath](const std::string& Root)
+							if (!AddedPath.empty() && std::none_of(Roots.begin(), Roots.end(), [&AddedPath](const std::string& Root)
 							{
 								return PathUtil::Equal(Root, AddedPath);
 							}))
 							{
-								NewOptions.WorkspaceRoots.push_back(AddedPath);
+								Roots.push_back(AddedPath);
 							}
 						}
 					}
 				}
-				Workspace.SetOptions(NewOptions);
-				ReanalyzeAllOpenDocuments();
+				if (UsesProjectEnvironments())
+				{
+					PendingWorkspaceRoots = NormalizeWorkspaceRoots(std::move(Roots));
+					bProjectRoutingPending = true;
+					TryPollProjects();
+				}
+				else
+				{
+					SetWorkspaceRoots(std::move(Roots));
+					ReanalyzeAllOpenDocuments();
+				}
 			}
 
 			void HandleInitialize(const FJson& Id, const FJson& Params)
 			{
+				if (const auto* Initialization = Params.Find("initializationOptions"))
+				{
+					if (const auto* Settings = Initialization->Find("veroscript"))
+					{
+						ExplicitProjectPath = Settings->GetString("packageEnvironmentPath");
+						bSelectProjectComponent = Settings->GetBool("packageComponentRoot", false);
+					}
+				}
 				if (const FJson* const ClientCapabilities = Params.Find("capabilities"))
 				{
 					if (const FJson* const TextDocument = ClientCapabilities->Find("textDocument"))
 					{
+						if (const auto* Diagnostics = TextDocument->Find("publishDiagnostics"))
+						{
+							bClientSupportsDiagnosticRelatedInformation = Diagnostics->GetBool("relatedInformation", false);
+						}
 						if (const FJson* const Completion = TextDocument->Find("completion"))
 						{
 							if (const FJson* const CompletionItem = Completion->Find("completionItem"))
@@ -3218,6 +3516,13 @@ namespace VeroScript::Tooling
 								bClientSupportsCompletionSnippets =
 								    CompletionItem->GetBool("snippetSupport", false);
 							}
+						}
+					}
+					if (const auto* Experimental = ClientCapabilities->Find("experimental"))
+					{
+						if (const auto* Modules = Experimental->Find("veroscriptModuleEnvironment"))
+						{
+							bClientSupportsDynamicModuleSources = Modules->GetBool("dynamicModuleSources", false);
 						}
 					}
 					if (const FJson* const WorkspaceCapabilities =
@@ -3316,6 +3621,16 @@ namespace VeroScript::Tooling
 				    {{"codeActionKinds", FJson::Array({FJson::String("source.formatDocument"), FJson::String("source.organizeImports"), FJson::String("refactor.rewrite")})},
 				        {"resolveProvider", FJson::Bool(true)}});
 
+				if (UsesProjectEnvironments() && bClientSupportsDynamicModuleSources)
+				{
+					std::random_device Random;
+					ProjectSourceSession = std::to_string(Random()) + "-" + std::to_string(Random());
+					Capabilities["experimental"] = FJson::Object({
+					    {"veroscriptModuleEnvironment", FJson::Object({
+					        {"dynamicModuleSources", FJson::Bool(true)},
+					        {"moduleSourceMethod", FJson::String("veroscript/moduleSource")}})}});
+				}
+
 				FJson::FObject ServerInfo;
 				if (RunOptions.ModuleEnvironment)
 				{
@@ -3339,6 +3654,8 @@ namespace VeroScript::Tooling
 
 			// ---- Document sync
 
+			std::unordered_set<std::string> GuiMarkupDocuments;
+
 			void HandleDidOpen(const FJson& Params)
 			{
 				const FJson* TextDocument = Params.Find("textDocument");
@@ -3346,16 +3663,33 @@ namespace VeroScript::Tooling
 				{
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
-				const std::string Text = TextDocument->GetString("text");
+				const std::string Uri = TextDocument->GetString("uri");
+				const std::string Path = DocumentPath(Uri);
+				std::string Text = TextDocument->GetString("text");
+				if (ActiveProject && Uri.rfind("veroscript-module:", 0) == 0)
+				{
+					const auto& Environment = ActiveProject->Snapshot.ModuleEnvironment;
+					const auto* Module = Environment ? Environment->FindSource(Path) : nullptr;
+					if (!Module || !Module->Source) return;
+					Text = *Module->Source;
+				}
 				InvalidateSemanticAnalysis(Path);
-				InvalidateDiagnosticTarget(Path);
-				Workspace.OpenDocument(Path, Text);
+				if (!ActiveProject || Uri.rfind("veroscript-module:", 0) != 0) InvalidateDiagnosticTarget(Uri);
+				CurrentWorkspace().OpenDocument(Path, Text);
+				SetPhysicalDraft(Uri, &Text);
+				const auto Key = DocumentKey(Path);
+				OpenDocumentUris[Key] = Uri;
+				if (!Detail::IsGuiMarkupSourcePath(Path) &&
+				    TextDocument->GetString("languageId") == "veroscript-gui-markup")
+					GuiMarkupDocuments.insert(Key);
+				else
+					GuiMarkupDocuments.erase(Key);
 				// A repeated didOpen starts a new document lifetime; do not carry a
 				// stable snapshot from a previous lifetime of the same URI.
-				SemanticTokenSnapshots.erase(PathUtil::IdentityKey(Path));
-				DocumentVersions[PathUtil::IdentityKey(Path)] =
+				SemanticTokenSnapshots.erase(Key);
+				DocumentVersions[Uri] =
 				    TextDocument->GetInt("version", 0);
+				QueueDependentDiagnostics(Uri, Path);
 				PublishDiagnosticsForDocument(Path);
 			}
 
@@ -3366,10 +3700,10 @@ namespace VeroScript::Tooling
 				{
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Uri = TextDocument->GetString("uri");
+				const std::string Path = DocumentPath(Uri);
 				const std::int64_t Version = TextDocument->GetInt("version", -1);
-				const std::string VersionKey = PathUtil::IdentityKey(Path);
-				if (const auto Found = DocumentVersions.find(VersionKey);
+				if (const auto Found = DocumentVersions.find(Uri);
 				    Version >= 0 && Found != DocumentVersions.end() && Version <= Found->second)
 				{
 					return;
@@ -3417,12 +3751,15 @@ namespace VeroScript::Tooling
 					return;
 				}
 				InvalidateSemanticAnalysis(Path);
-				InvalidateDiagnosticTarget(Path);
-				Workspace.UpdateDocument(Path, LatestText);
+				InvalidateDiagnosticTarget(Uri);
+				CurrentWorkspace().UpdateDocument(Path, LatestText);
+				SetPhysicalDraft(Uri, &LatestText);
+				OpenDocumentUris[DocumentKey(Path)] = Uri;
 				if (Version >= 0)
 				{
-					DocumentVersions[VersionKey] = Version;
+					DocumentVersions[Uri] = Version;
 				}
+				QueueDependentDiagnostics(Uri, Path);
 				PublishDiagnosticsForDocument(Path);
 			}
 
@@ -3433,16 +3770,20 @@ namespace VeroScript::Tooling
 				{
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Uri = TextDocument->GetString("uri");
+				const std::string Path = DocumentPath(Uri);
 				InvalidateSemanticAnalysis(Path);
-				InvalidateDiagnosticTarget(Path);
+				InvalidateDiagnosticTarget(Uri);
 				if (const FJson* TextField = Params.Find("text"))
 				{
 					if (const std::string* Text = std::get_if<std::string>(&TextField->Value))
 					{
-						Workspace.UpdateDocument(Path, *Text);
+						CurrentWorkspace().UpdateDocument(Path, *Text);
+						SetPhysicalDraft(Uri, Text);
+						OpenDocumentUris[DocumentKey(Path)] = Uri;
 					}
 				}
+				QueueDependentDiagnostics(Uri, Path);
 				PublishDiagnosticsForDocument(Path);
 			}
 
@@ -3453,14 +3794,26 @@ namespace VeroScript::Tooling
 				{
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Uri = TextDocument->GetString("uri");
+				const std::string Path = DocumentPath(Uri);
 				InvalidateSemanticAnalysis(Path);
-				InvalidateDiagnosticTarget(Path);
-				SemanticDocumentRevisions.erase(PathUtil::IdentityKey(Path));
-				Workspace.CloseDocument(Path);
-				DocumentVersions.erase(PathUtil::IdentityKey(Path));
-				SemanticTokenSnapshots.erase(PathUtil::IdentityKey(Path));
-				ReplaceDiagnosticContributions(Path, nullptr);
+				if (!ActiveProject || Uri.rfind("veroscript-module:", 0) != 0) InvalidateDiagnosticTarget(Uri);
+				SemanticDocumentRevisions.erase(DocumentKey(Path));
+				CurrentWorkspace().CloseDocument(Path);
+				SetPhysicalDraft(Uri, nullptr);
+				DocumentVersions.erase(Uri);
+				SemanticTokenSnapshots.erase(DocumentKey(Path));
+				if (!ActiveProject || Uri.rfind("veroscript-module:", 0) != 0)
+				{
+					ReplaceDiagnosticContributions(Path, nullptr);
+				}
+				const auto Key = DocumentKey(Path);
+				OpenDocumentUris.erase(Key);
+				GuiMarkupDocuments.erase(Key);
+				PendingDependentDiagnostics.erase(Uri);
+				PendingBackgroundDiagnostics.erase(Uri);
+				QueueDependentDiagnostics(Uri, Path);
+				OpenDocumentPhysicalPaths.erase(Uri);
 			}
 
 			// ---- Language queries
@@ -3476,7 +3829,7 @@ namespace VeroScript::Tooling
 				{
 					return false;
 				}
-				OutPath = UriToPath(TextDocument->GetString("uri"));
+				OutPath = DocumentPath(TextDocument->GetString("uri"));
 				OutPosition = PositionFromJson(*PositionField, SourceForPath(OutPath));
 				return true;
 			}
@@ -3516,7 +3869,7 @@ namespace VeroScript::Tooling
 					}
 				}
 
-				const FCompletionResult Result = Workspace.CompleteAtDocument(Path, Position);
+				const FCompletionResult Result = CurrentWorkspace().CompleteAtDocument(Path, Position);
 				FJson::FArray Items;
 				Items.reserve(std::min(Result.Items.size(), MaxCompletionItems));
 				const bool bPreselectFirst = !Result.Prefix.empty() && !Result.Items.empty() && Result.Items.front().MatchQuality <= 2u && (Result.Items.size() == 1u || Result.Items[1].MatchQuality > Result.Items.front().MatchQuality);
@@ -3672,7 +4025,7 @@ namespace VeroScript::Tooling
 
 				// Recovery belongs to the live query. Matching token text alone cannot
 				// validate an older receiver, declaration, import or binding catalog.
-				const FHoverResult Result = Workspace.HoverDocument(Path, Position);
+				const FHoverResult Result = CurrentWorkspace().HoverDocument(Path, Position);
 				if (!Result.bHasToken || Result.Contents.empty())
 				{
 					WriteResponseResult(Id, FJson::Null());
@@ -3689,23 +4042,126 @@ namespace VeroScript::Tooling
 				WriteResponseResult(Id, FJson::Object(std::move(HoverObject)));
 			}
 
-			std::string NavigationUri(const std::string& Path)
+			static constexpr std::size_t ModuleSourceFrameBudget = 64u * 1024u * 1024u;
+
+			Detail::FQueryLibrarySourceScope::FSource CaptureLibrarySource(const FProgram& Program, const Detail::FSymbolQueryHit& Hit)
 			{
-				// A re-export can legally target a transitive dependency. Retain only
-				// targets actually returned by semantic navigation, rather than exposing
-				// every module of every transitive provider to moduleSource callers.
-				if (const auto& Environment = Workspace.GetOptions().ModuleEnvironment;
-				    Environment && Path.rfind("veroscript-module:/", 0) == 0 && Environment->FindSource(Path))
+				const auto& Label = Hit.FileLabel;
+				// A package template is lexed and parsed directly from its retained text.
+				// Without a module line map these ordinary AST coordinates remain in that
+				// preprocessed document. Physical macros and generated origins do not.
+				if (!ActiveProject || !bClientSupportsDynamicModuleSources || Hit.bPhysicalLocation || Hit.bSoftBuiltin ||
+				    Hit.Kind == Detail::EDocumentSymbolKind::Macro || Hit.Detail.rfind("#define", 0) == 0 ||
+				    !Hit.DefLine || !Hit.DefColumn || Detail::ProgramPreprocessorLineMap(Program, Label)) return {};
+				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
+				if (!Environment || Program.ModuleEnvironment != Environment || !ProjectCurrent(ActiveProject)) return {};
+				const auto HasLocation = [&](const auto& Declarations)
+				{
+					return std::any_of(Declarations.begin(), Declarations.end(), [&](const auto& Declaration)
+					{
+						return Declaration.ModulePath == Label && Declaration.Location.FileLabel == Label &&
+						    Declaration.Location.Line == Hit.DefLine && Declaration.Location.Column == Hit.DefColumn;
+					});
+				};
+				const bool DirectType = Hit.Kind == Detail::EDocumentSymbolKind::Class ? HasLocation(Program.Classes) :
+				    Hit.Kind == Detail::EDocumentSymbolKind::Struct ? HasLocation(Program.Structs) :
+				    Hit.Kind == Detail::EDocumentSymbolKind::Interface ? HasLocation(Program.Interfaces) :
+				    Hit.Kind == Detail::EDocumentSymbolKind::Enum ? HasLocation(Program.Enums) :
+				    Hit.Kind == Detail::EDocumentSymbolKind::TypeAlias && HasLocation(Program.TypeAliases);
+				if (!DirectType) return {};
+				const auto Module = std::find_if(Program.PackageSourceModules.begin(), Program.PackageSourceModules.end(),
+				    [&](const auto& Source) { return Source.bFromPackage && Source.ModulePath == Label; });
+				if (Module == Program.PackageSourceModules.end() || Module->Source.empty() ||
+				    Module->Source.size() > (ModuleSourceFrameBudget - 4096u) / 6u) return {};
+				Detail::FQueryLibrarySourceScope::FSource Result;
+				Result.Environment = Environment;
+				Result.OwnerId = Module->SourceOwnerId;
+				CheckAnalysisCancellation();
+				if (!ExecutionSupport::Sha256(reinterpret_cast<const std::uint8_t*>(Module->Source.data()),
+				        Module->Source.size(), Result.ContentIdentity)) return {};
+				CheckAnalysisCancellation();
+				for (const auto& Entry : ProjectSources)
+				{
+					const auto& Source = Entry.second;
+					if (Source.Key == ProjectKey(ActiveProject->Selection) && Source.Revision == ActiveProject->Revision &&
+					    Source.LibraryOwnerId == Result.OwnerId && Source.ContentIdentity == Result.ContentIdentity)
+					{ Result.Text = Source.LibrarySource; break; }
+				}
+				// This request owns accepted bytes before a cold query releases its loader.
+				// Only an emitted location is later retained in the project URI registry.
+				if (!Result.Text) Result.Text = std::make_shared<const std::string>(Module->Source);
+				return Result;
+			}
+
+			std::string PublishLibrarySource(const std::string& Label, const FTextRange& Range)
+			{
+				const auto* Source = Detail::FQueryLibrarySourceScope::Find(Label, Range.StartLine, Range.StartColumn);
+				if (!ActiveProject || !Source || !Source->Text || !bClientSupportsDynamicModuleSources ||
+				    Source->Environment != CurrentWorkspace().GetOptions().ModuleEnvironment || !ProjectCurrent(ActiveProject)) return {};
+				const auto& Project = *ActiveProject;
+				std::string LabelIdentity;
+				if (!ExecutionSupport::Sha256(reinterpret_cast<const std::uint8_t*>(Label.data()), Label.size(), LabelIdentity)) return {};
+				const auto Path = "veroscript-module:/vslib/" + LabelIdentity + '/' + Source->ContentIdentity + ".vs";
+				const auto Uri = PathToUri(Path) + "?project=" + PercentEncodePath(Project.Selection.Root)
+				    + "&generation=" + PercentEncodePath(Project.Snapshot.Generation)
+				    + "&compileFingerprint=" + Project.CompileFingerprint
+				    + "&snapshot=" + std::to_string(Project.Revision) + "&session=" + ProjectSourceSession;
+				if (const auto Existing = ProjectSources.find(Uri); Existing != ProjectSources.end())
+				{
+					return Existing->second.ContentIdentity == Source->ContentIdentity && Existing->second.LibraryLabel == Label &&
+					    Existing->second.LibraryOwnerId == Source->OwnerId ? Uri : std::string{};
+				}
+				if (ProjectSources.size() >= 4096) return {};
+				std::size_t RetainedBytes = 0;
+				bool AlreadyRetained = false;
+				for (const auto& Entry : ProjectSources)
+				{
+					if (Entry.second.LibrarySource) RetainedBytes += Entry.second.LibrarySource->size();
+					AlreadyRetained |= Entry.second.LibrarySource == Source->Text;
+				}
+				if (!AlreadyRetained && Source->Text->size() > ModuleSourceFrameBudget - std::min(RetainedBytes, ModuleSourceFrameBudget)) return {};
+				ProjectSources.try_emplace(Uri, FProjectSource{ProjectKey(Project.Selection), Path, Project.Revision,
+				    Source->Text, Label, Source->OwnerId, Source->ContentIdentity});
+				return Uri;
+			}
+
+			std::string NavigationUri(const std::string& Path, const FTextRange* LibraryDefinition = nullptr)
+			{
+				if (Path.rfind("<vslib:", 0) == 0) return LibraryDefinition ? PublishLibrarySource(Path, *LibraryDefinition) : std::string{};
+				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
+				if (Path.rfind("veroscript-module:/", 0) != 0 || !Environment || !Environment->FindSource(Path))
+				{
+					return ImportSourceUri(Path);
+				}
+				if (!ActiveProject)
 				{
 					PublishedModuleSources.insert(PathUtil::IdentityKey(Path));
+					return PathToUri(Path);
 				}
-
-				return PathToUri(Path);
+				if (!bClientSupportsDynamicModuleSources) return {};
+				const auto& Project = *ActiveProject;
+				std::string Uri = PathToUri(Path) + "?project=" + PercentEncodePath(Project.Selection.Root)
+				    + "&generation=" + PercentEncodePath(Project.Snapshot.Generation)
+				    + "&compileFingerprint=" + Project.CompileFingerprint
+				    + "&snapshot=" + std::to_string(Project.Revision) + "&session=" + ProjectSourceSession;
+				if (ProjectSources.size() >= 4096 && !ProjectSources.count(Uri)) return {};
+				ProjectSources.try_emplace(Uri, FProjectSource{ProjectKey(Project.Selection), Path, Project.Revision});
+				return Uri;
 			}
-			FJson NavigationLocations(const std::vector<FNavigationHit>& Hits)
+
+			std::string NavigationSource(const std::string& Uri, const std::string& Label) const
+			{
+				const auto Source = ProjectSources.find(Uri);
+				if (Source != ProjectSources.end() && ActiveProject && Source->second.Revision == ActiveProject->Revision &&
+				    Source->second.Key == ProjectKey(ActiveProject->Selection) && Source->second.LibrarySource) return *Source->second.LibrarySource;
+				return SourceForPath(Label);
+			}
+
+			FJson NavigationLocations(const std::vector<FNavigationHit>& Hits, const bool bAllowLibraryDefinition = true)
 			{
 				FJson::FArray Locations;
 				Locations.reserve(Hits.size());
+				std::set<std::string> Seen;
 				for (const FNavigationHit& Hit : Hits)
 				{
 					FJson::FObject Location;
@@ -3717,9 +4173,16 @@ namespace VeroScript::Tooling
 					const bool bGenerated = Hit.FileLabel.rfind("veroscript-generated:", 0) == 0 && !Hit.GeneratedOrigin.FileLabel.empty();
 					const auto& Label = bGenerated ? Hit.GeneratedOrigin.FileLabel : Hit.FileLabel;
 					const auto Range = !bGenerated ? Hit.DefinitionRange : FTextRange{Hit.GeneratedOrigin.Line, Hit.GeneratedOrigin.Column, Hit.GeneratedOrigin.Line, Hit.GeneratedOrigin.Column + 1};
-					Location["uri"] = FJson::String(NavigationUri(Label));
-					Location["range"] = RangeToJson(Range, SourceForPath(Label));
-					Locations.push_back(FJson::Object(std::move(Location)));
+					const auto Uri = NavigationUri(Label, bAllowLibraryDefinition && !bGenerated ? &Range : nullptr);
+					if (Uri.empty()) continue;
+					Location["uri"] = FJson::String(Uri);
+					Location["range"] = RangeToJson(Range, NavigationSource(Uri, Label));
+					auto Mapped = FJson::Object(std::move(Location));
+					// Distinct generated overloads can project to the same physical location.
+					if (Hits.size() == 1 || Seen.insert(ToJsonString(Mapped)).second)
+					{
+						Locations.push_back(std::move(Mapped));
+					}
 				}
 				return FJson::Array(std::move(Locations));
 			}
@@ -3734,7 +4197,7 @@ namespace VeroScript::Tooling
 					return;
 				}
 
-				const FNavigationResult Result = Workspace.NavigateDocument(Path, Position);
+				const FNavigationResult Result = CurrentWorkspace().NavigateDocument(Path, Position);
 				WriteResponseResult(Id, NavigationLocations(Result.Definitions));
 			}
 
@@ -3753,19 +4216,21 @@ namespace VeroScript::Tooling
 					return IsRequestCancellationRequested(Id);
 				};
 				const FNavigationResult Result =
-				    Workspace.ImplementationDocument(Path, Position, SymbolOptions);
+				    CurrentWorkspace().ImplementationDocument(Path, Position, SymbolOptions);
 				if (Result.bCancelled || IsRequestCancellationRequested(Id))
 				{
 					WriteResponseError(Id, -32800,
 					    RequestStopMessage(ERequestStopReason::Cancelled));
 					return;
 				}
-				WriteResponseResult(Id, NavigationLocations(Result.Definitions));
+				WriteResponseResult(Id, NavigationLocations(Result.Definitions, false));
 			}
 
-			FJson MakeTypeHierarchyItem(const FWorkspaceSymbol& Symbol)
+			std::optional<FJson> MakeTypeHierarchyItem(const FWorkspaceSymbol& Symbol)
 			{
-				const std::string Source = SourceForPath(Symbol.FileLabel);
+				const auto Uri = NavigationUri(Symbol.FileLabel);
+				if (Uri.empty()) return {};
+				const std::string Source = NavigationSource(Uri, Symbol.FileLabel);
 				const FTextRange SelectionRange = SelectionRangeForOutlineSymbol(
 				    Symbol.Range, Symbol.Name, Symbol.Kind, Source);
 				const FJson Range = RangeToJson(SelectionRange, Source);
@@ -3774,7 +4239,7 @@ namespace VeroScript::Tooling
 				Item["kind"] = FJson::Number(
 				    static_cast<double>(OutlineKindToSymbolKind(Symbol.Kind)));
 				Item["detail"] = FJson::String(Symbol.Detail);
-				Item["uri"] = FJson::String(NavigationUri(Symbol.FileLabel));
+				Item["uri"] = FJson::String(Uri);
 				Item["range"] = Range;
 				Item["selectionRange"] = Range;
 				Item["data"] = FJson::Object(
@@ -3828,7 +4293,7 @@ namespace VeroScript::Tooling
 				{
 					return IsRequestCancellationRequested(Id);
 				};
-				return Workspace.WorkspaceSymbols(Options);
+				return CurrentWorkspace().WorkspaceSymbols(Options);
 			}
 
 			void HandlePrepareTypeHierarchy(const FJson& Id, const FJson& Params)
@@ -3840,7 +4305,7 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const FNavigationResult Navigation = Workspace.NavigateDocument(Path, Position);
+				const FNavigationResult Navigation = CurrentWorkspace().NavigateDocument(Path, Position);
 				const FWorkspaceSymbolsResult Symbols = GetHierarchySymbols(Id);
 				if (Symbols.bCancelled)
 				{
@@ -3853,8 +4318,11 @@ namespace VeroScript::Tooling
 					if (const std::optional<FWorkspaceSymbol> Symbol =
 					        FindWorkspaceTypeForNavigation(Hit, Symbols))
 					{
-						WriteResponseResult(Id, FJson::Array({MakeTypeHierarchyItem(*Symbol)}));
-						return;
+						if (auto Item = MakeTypeHierarchyItem(*Symbol))
+						{
+							WriteResponseResult(Id, FJson::Array({std::move(*Item)}));
+							return;
+						}
 					}
 				}
 				WriteResponseResult(Id, FJson::Array());
@@ -3891,7 +4359,7 @@ namespace VeroScript::Tooling
 					// for every declaration. Never choose an arbitrary same-named base.
 					if (Candidates.size() == 1u)
 					{
-						Parents.push_back(MakeTypeHierarchyItem(*Candidates.front()));
+						if (auto Item = MakeTypeHierarchyItem(*Candidates.front())) Parents.push_back(std::move(*Item));
 					}
 				}
 				WriteResponseResult(Id, FJson::Array(std::move(Parents)));
@@ -3938,7 +4406,7 @@ namespace VeroScript::Tooling
 						return SameTypeStem(Base, Current->Name);
 					}))
 					{
-						Children.push_back(MakeTypeHierarchyItem(Candidate));
+						if (auto Item = MakeTypeHierarchyItem(Candidate)) Children.push_back(std::move(*Item));
 					}
 				}
 				WriteResponseResult(Id, FJson::Array(std::move(Children)));
@@ -3968,16 +4436,18 @@ namespace VeroScript::Tooling
 				// Prefer semantic navigation: it preserves qualified names, imports and
 				// same-name types in different namespaces. The local-outline recovery
 				// below is only for temporarily broken/incomplete buffers.
-				const FNavigationResult Navigation = Workspace.NavigateDocument(Path, Position);
+				const FNavigationResult Navigation = CurrentWorkspace().NavigateDocument(Path, Position);
 				for (const FNavigationHit& Hit : Navigation.Definitions)
 				{
 					if (!IsTypeKind(Hit.Kind))
 					{
 						continue;
 					}
+					const auto Uri = NavigationUri(Hit.FileLabel, &Hit.DefinitionRange);
+					if (Uri.empty()) continue;
 					FJson::FObject Location;
-					Location["uri"] = FJson::String(NavigationUri(Hit.FileLabel));
-					Location["range"] = RangeToJson(Hit.DefinitionRange, SourceForPath(Hit.FileLabel));
+					Location["uri"] = FJson::String(Uri);
+					Location["range"] = RangeToJson(Hit.DefinitionRange, NavigationSource(Uri, Hit.FileLabel));
 					Locations.push_back(FJson::Object(std::move(Location)));
 				}
 				const auto AppendMatchingTypes = [&](const auto& Self, const std::vector<FOutlineSymbol>& Symbols) -> void
@@ -3986,18 +4456,22 @@ namespace VeroScript::Tooling
 					{
 						if (IsTypeKind(Symbol.Kind) && Symbol.Name == Token)
 						{
-							FJson::FObject Location;
-							Location["uri"] = FJson::String(NavigationUri(Symbol.FileLabel.empty() ? Path : Symbol.FileLabel));
-							Location["range"] = RangeToJson(
-							    Symbol.Range, SourceForPath(Symbol.FileLabel.empty() ? Path : Symbol.FileLabel));
-							Locations.push_back(FJson::Object(std::move(Location)));
+							const auto& Label = Symbol.FileLabel.empty() ? Path : Symbol.FileLabel;
+							const auto Uri = NavigationUri(Label);
+							if (!Uri.empty())
+							{
+								FJson::FObject Location;
+								Location["uri"] = FJson::String(Uri);
+								Location["range"] = RangeToJson(Symbol.Range, NavigationSource(Uri, Label));
+								Locations.push_back(FJson::Object(std::move(Location)));
+							}
 						}
 						Self(Self, Symbol.Children);
 					}
 				};
 				if (Locations.empty())
 				{
-					AppendMatchingTypes(AppendMatchingTypes, Workspace.OutlineDocument(Path).Symbols);
+					AppendMatchingTypes(AppendMatchingTypes, CurrentWorkspace().OutlineDocument(Path).Symbols);
 				}
 				if (Locations.empty())
 				{
@@ -4028,8 +4502,10 @@ namespace VeroScript::Tooling
 						Range.StartLine = Range.EndLine = NameToken.Location.Line;
 						Range.StartColumn = NameToken.Location.Column;
 						Range.EndColumn = NameToken.Location.Column + static_cast<std::uint32_t>(NameToken.Lexeme.size());
+						const auto Uri = NavigationUri(Path);
+						if (Uri.empty()) break;
 						FJson::FObject Location;
-						Location["uri"] = FJson::String(PathToUri(Path));
+						Location["uri"] = FJson::String(Uri);
 						Location["range"] = RangeToJson(Range, Source);
 						Locations.push_back(FJson::Object(std::move(Location)));
 						break;
@@ -4116,8 +4592,8 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
-				const FOutlineResult Result = Workspace.OutlineDocument(Path);
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
+				const FOutlineResult Result = CurrentWorkspace().OutlineDocument(Path);
 				if (!Result.bSuccess)
 				{
 					// A null result distinguishes a transient parse failure from a
@@ -4152,7 +4628,7 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
 				const FJson DocumentRange = FullDocumentRangeToJson(Source);
 				FJson::FArray Results;
@@ -4189,21 +4665,52 @@ namespace VeroScript::Tooling
 
 			void HandleModuleSource(const FJson& Id, const FJson& Params)
 			{
-				const auto& Environment = Workspace.GetOptions().ModuleEnvironment;
-				const auto* Module = Environment ? Environment->FindSource(UriToPath(Params.GetString("uri"))) : nullptr;
-				if (!Module || !Module->Source || (!Environment->CanAccessOwner(Environment->GetDescription().EntryOwnerId, Module->OwnerId) && !PublishedModuleSources.count(PathUtil::IdentityKey(Module->Path))))
+				const std::string Uri = Params.GetString("uri");
+				const auto Published = ProjectSources.find(Uri);
+				auto* Project = Published == ProjectSources.end() ? nullptr : FindProject(Published->second.Key);
+				FProjectScope Scope(*this, Project);
+				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
+				if (UsesProjectEnvironments() && (!Project || !Environment ||
+				    Published->second.Revision != Project->Revision || !ProjectCurrent(Project)))
+				{
+					WriteResponseError(Id, -32801, "Module source changed. Navigate to it again.");
+					return;
+				}
+				const auto* Module = Environment ? Environment->FindSource(DocumentPath(Uri)) : nullptr;
+				const auto LibrarySource = Published == ProjectSources.end() ? nullptr : Published->second.LibrarySource;
+				const std::string* Source = LibrarySource ? LibrarySource.get() : Module && Module->Source ? &*Module->Source : nullptr;
+				if (!Source || (!Project &&
+				    !Environment->CanAccessOwner(Environment->GetDescription().EntryOwnerId, Module->OwnerId) &&
+				    !PublishedModuleSources.count(PathUtil::IdentityKey(Module->Path))))
 				{
 					WriteResponseResult(Id, FJson::Null());
 					return;
 				}
-				// A JSON string can expand each byte to six bytes. Keep even the
-				// worst escaped response within the existing 64 MiB frame budget.
-				if (Module->Source->size() > (64u * 1024u * 1024u - 4096u) / 6u)
+				// A JSON string can expand each byte to six bytes.
+				const auto& Fingerprint = Project ? Project->CompileFingerprint : Environment->GetCompileFingerprint();
+				const std::size_t Budget = (ModuleSourceFrameBudget - 4096u) / 6u;
+				const auto MetadataBytes = Uri.size() + Fingerprint.size() +
+				    (Project ? Project->Selection.Root.size() + Project->Snapshot.Generation.size() : 0u);
+				if (MetadataBytes > Budget || Source->size() > Budget - MetadataBytes)
 				{
 					WriteResponseError(Id, -32602, "module source exceeds protocol response budget");
 					return;
 				}
-				WriteResponseResult(Id, FJson::Object({{"uri", FJson::String(PathToUri(Module->Path))}, {"languageId", FJson::String("veroscript")}, {"text", FJson::String(*Module->Source)}, {"readOnly", FJson::Bool(true)}, {"compileFingerprint", FJson::String(Environment->GetCompileFingerprint())}}));
+				FJson::FObject Result{{"uri", FJson::String(Project ? Uri : PathToUri(Module->Path))},
+				    {"languageId", FJson::String("veroscript")}, {"text", FJson::String(*Source)},
+				    {"readOnly", FJson::Bool(true)},
+				    {"compileFingerprint", FJson::String(Fingerprint)}};
+				if (Project)
+				{
+					Result["project"] = FJson::String(Project->Selection.Root);
+					Result["generation"] = FJson::String(Project->Snapshot.Generation);
+					if (LibrarySource)
+					{
+						Result["contentIdentity"] = FJson::String(Published->second.ContentIdentity);
+						Result["sourceView"] = FJson::String("preprocessed");
+					}
+				}
+				WriteResponseResult(Id, FJson::Object(std::move(Result)));
 			}
 
 			void HandleDocumentLink(const FJson& Id, const FJson& Params)
@@ -4214,11 +4721,11 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
-				VeroScriptModuleLoader Loader(Path, Workspace.GetOptions().ModuleEnvironment);
-				ApplyModuleLoadingOptions(Loader, Workspace.GetOptions());
-				for (std::string DocumentPath : Workspace.ListDocuments())
+				VeroScriptModuleLoader Loader(Path, CurrentWorkspace().GetOptions().ModuleEnvironment);
+				ApplyModuleLoadingOptions(Loader, CurrentWorkspace().GetOptions());
+				for (std::string DocumentPath : CurrentWorkspace().ListDocuments())
 				{
 					// Path resolution only needs overlay keys, not copies of every buffer.
 					Loader.SetSourceOverlay(std::move(DocumentPath), {});
@@ -4307,7 +4814,9 @@ namespace VeroScript::Tooling
 					}
 					FJson::FObject Link;
 					Link["range"] = RangeToJson(Range, Source);
-					Link["target"] = FJson::String(NavigationUri(ResolvedPath));
+					const auto Uri = NavigationUri(ResolvedPath);
+					if (Uri.empty()) continue;
+					Link["target"] = FJson::String(Uri);
 					Link["tooltip"] = FJson::String(Locale::TranslateId("lsp.document_link.open_import"));
 					Links.push_back(FJson::Object(std::move(Link)));
 					I = Target;
@@ -4323,7 +4832,7 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
 				FJson::FArray Ranges;
 				const auto AddRange = [&Ranges](
@@ -4455,9 +4964,9 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Null());
 					return;
 				}
-				const std::string Path = UriToPath(Params.Find("textDocument")->GetString("uri"));
+				const std::string Path = DocumentPath(Params.Find("textDocument")->GetString("uri"));
 				const std::string PreviousResultId = Params.GetString("previousResultId");
-				const std::string SnapshotKey = PathUtil::IdentityKey(Path);
+				const std::string SnapshotKey = DocumentKey(Path);
 				const auto Previous = SemanticTokenSnapshots.find(SnapshotKey);
 				const std::string ResultId = std::to_string(NextSemanticTokenResultId++);
 				FJson::FObject Response;
@@ -4537,6 +5046,11 @@ namespace VeroScript::Tooling
 					    RequestStopMessage(Reason));
 					return;
 				}
+				if (!ProjectCurrent(ActiveProject) || !IsOpenDocumentTargetCurrent(Params.Find("textDocument")->GetString("uri")))
+				{
+					WriteResponseErrorRaw(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+					return;
+				}
 				SemanticTokenSnapshots[SnapshotKey] = std::make_pair(ResultId, Data);
 				WriteResponseResultRaw(Id, FJson::Object(std::move(Response)));
 			}
@@ -4551,7 +5065,7 @@ namespace VeroScript::Tooling
 					return;
 				}
 
-				const FSignatureHelpResult Result = Workspace.SignatureHelpDocument(Path, Position);
+				const FSignatureHelpResult Result = CurrentWorkspace().SignatureHelpDocument(Path, Position);
 				if (!Result.bActive || Result.Signatures.empty())
 				{
 					WriteResponseResult(Id, FJson::Null());
@@ -4604,7 +5118,7 @@ namespace VeroScript::Tooling
 					bIncludeDeclaration = Context->GetBool("includeDeclaration", true);
 				}
 
-				const FReferencesResult Result = Workspace.FindReferencesDocument(Path, Position);
+				const FReferencesResult Result = CurrentWorkspace().FindReferencesDocument(Path, Position);
 				// One request owns one source snapshot per file. Re-reading/copying a
 				// complete file for each reference is costly and can mix disk revisions.
 				std::unordered_map<std::string, std::string> Sources;
@@ -4620,9 +5134,13 @@ namespace VeroScript::Tooling
 					{
 						continue;
 					}
+					const auto Uri = NavigationUri(Hit.FileLabel);
+					if (Uri.empty()) continue;
+					const auto [Source, Inserted] = Sources.try_emplace(Uri);
+					if (Inserted) Source->second = NavigationSource(Uri, Hit.FileLabel);
 					FJson::FObject Location;
-					Location["uri"] = FJson::String(NavigationUri(Hit.FileLabel));
-					Location["range"] = RangeToJson(Hit.Range, SourceForPath(Hit.FileLabel, Sources));
+					Location["uri"] = FJson::String(Uri);
+					Location["range"] = RangeToJson(Hit.Range, Source->second);
 					Locations.push_back(FJson::Object(std::move(Location)));
 				}
 				WriteResponseResult(Id, FJson::Array(std::move(Locations)));
@@ -4638,7 +5156,7 @@ namespace VeroScript::Tooling
 					return;
 				}
 
-				const FDocumentHighlightResult Result = Workspace.HighlightDocument(Path, Position);
+				const FDocumentHighlightResult Result = CurrentWorkspace().HighlightDocument(Path, Position);
 				const std::string Source = SourceForPath(Path);
 				FJson::FArray Highlights;
 				Highlights.reserve(Result.Highlights.size());
@@ -4664,14 +5182,14 @@ namespace VeroScript::Tooling
 					return;
 				}
 
-				std::unordered_map<std::string, std::string> Sources;
-				if (HasBareCarriageReturn(SourceForPath(Path, Sources)))
+				std::string EntrySource = SourceForPath(Path);
+				if (HasBareCarriageReturn(EntrySource))
 				{
 					WriteResponseError(Id, -32602, Locale::TranslateId("lsp.rename.unsupported_line_endings"));
 					return;
 				}
 				const std::string NewName = Params.GetString("newName");
-				const FRenameResult Result = Workspace.RenameDocument(Path, Position, NewName);
+				const FRenameResult Result = CurrentWorkspace().RenameDocument(Path, Position, NewName);
 				if (!Result.bCanRename)
 				{
 					WriteResponseError(
@@ -4683,24 +5201,43 @@ namespace VeroScript::Tooling
 					return;
 				}
 
+				struct FRenameDocument
+				{
+					std::string Uri;
+					std::string Source;
+				};
+				std::unordered_map<std::string, FRenameDocument> Documents;
 				std::map<std::string, FJson::FArray> EditsByUri;
 				for (const FTextEdit& Edit : Result.Edits)
 				{
-					const auto [Source, bInserted] = Sources.try_emplace(Edit.FileLabel);
+					CheckAnalysisCancellation();
+					const auto [Target, bInserted] = Documents.try_emplace(Edit.FileLabel);
+					auto& Document = Target->second;
 					if (bInserted)
 					{
-						Source->second = SourceForPath(Edit.FileLabel);
+						Document.Uri = RenameEditUri(Edit.FileLabel);
+						if (Document.Uri.empty())
+						{
+							WriteResponseError(Id, -32602, "Rename target has no unambiguous current document URI.");
+							return;
+						}
+						if (IsGuiMarkupDocument(Edit.FileLabel) || IsGuiMarkupDocument(DocumentPath(Document.Uri)))
+						{
+							WriteResponseError(Id, -32602, "Script rename cannot modify GUI markup.");
+							return;
+						}
+						Document.Source = Edit.FileLabel == Path ? std::move(EntrySource) : SourceForPath(Edit.FileLabel);
 						// Decline the entire rename if any target uses a newline that shifts AST positions.
-						if (HasBareCarriageReturn(Source->second))
+						if (HasBareCarriageReturn(Document.Source))
 						{
 							WriteResponseError(Id, -32602, Locale::TranslateId("lsp.rename.unsupported_line_endings"));
 							return;
 						}
 					}
 					FJson::FObject TextEdit;
-					TextEdit["range"] = RangeToJson(Edit.Range, Source->second);
+					TextEdit["range"] = RangeToJson(Edit.Range, Document.Source);
 					TextEdit["newText"] = FJson::String(Edit.NewText);
-					EditsByUri[PathToUri(Edit.FileLabel)].push_back(FJson::Object(std::move(TextEdit)));
+					EditsByUri[Document.Uri].push_back(FJson::Object(std::move(TextEdit)));
 				}
 
 				FJson::FObject Changes;
@@ -4742,7 +5279,7 @@ namespace VeroScript::Tooling
 				// prepareRename is a target query, not a trial transformation.  In
 				// particular, a synthetic replacement name could conflict in scope and
 				// incorrectly reject an otherwise renameable symbol.
-				const FRenameResult Validation = Workspace.CanRenameDocument(Path, Position);
+				const FRenameResult Validation = CurrentWorkspace().CanRenameDocument(Path, Position);
 				if (!Validation.bCanRename)
 				{
 					WriteResponseError(
@@ -4752,6 +5289,19 @@ namespace VeroScript::Tooling
 					        ? Locale::TranslateId("lsp.rename.symbol_cannot_be_renamed")
 					        : Validation.Reason);
 					return;
+				}
+				if (std::any_of(PhysicalDrafts.begin(), PhysicalDrafts.end(),
+				        [](const auto& Drafts) { return Drafts.second.size() > 1; }))
+				{
+					const auto Targets = CurrentWorkspace().NavigateDocument(Path, Position);
+					for (const auto& Target : Targets.Definitions)
+					{
+						if (RenameEditUri(Target.FileLabel).empty())
+						{
+							WriteResponseError(Id, -32602, "Rename target has no unambiguous current document URI.");
+							return;
+						}
+					}
 				}
 
 				FJson::FObject Result;
@@ -4793,8 +5343,8 @@ namespace VeroScript::Tooling
 					return;
 				}
 
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
-				const FFormatResult Result = Workspace.FormatDocument(
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
+				const FFormatResult Result = CurrentWorkspace().FormatDocument(
 				    Path, FormattingIndentWidth(Params), FormattingInsertSpaces(Params));
 				if (!Result.bSuccess)
 				{
@@ -4821,7 +5371,7 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
 				const FJson* const Start = RequestedRange->Find("start");
 				const FJson* const End = RequestedRange->Find("end");
@@ -4839,7 +5389,7 @@ namespace VeroScript::Tooling
 				Range.StartColumn = StartPosition.Column;
 				Range.EndLine = EndPosition.Line;
 				Range.EndColumn = EndPosition.Column;
-				const FRangeFormatResult Result = Workspace.FormatRangeDocument(
+				const FRangeFormatResult Result = CurrentWorkspace().FormatRangeDocument(
 				    Path, Range, FormattingIndentWidth(Params), FormattingInsertSpaces(Params));
 				if (!Result.bSuccess || !Result.bHasFormattedRange)
 				{
@@ -4862,7 +5412,7 @@ namespace VeroScript::Tooling
 					WriteResponseResult(Id, FJson::Array());
 					return;
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
 				if (HasBareCarriageReturn(Source))
 				{
@@ -4886,7 +5436,7 @@ namespace VeroScript::Tooling
 				LineRange.StartColumn = 1;
 				LineRange.EndLine = TargetLine;
 				LineRange.EndColumn = static_cast<std::uint32_t>(OriginalLine.size() + 1u);
-				const FRangeFormatResult Result = Workspace.FormatRangeDocument(
+				const FRangeFormatResult Result = CurrentWorkspace().FormatRangeDocument(
 				    Path, LineRange, FormattingIndentWidth(Params), FormattingInsertSpaces(Params));
 				if (!Result.bSuccess || !Result.bHasFormattedRange)
 				{
@@ -4964,7 +5514,7 @@ namespace VeroScript::Tooling
 						}
 					}
 				}
-				const std::string Path = UriToPath(TextDocument->GetString("uri"));
+				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
 				const std::string Source = SourceForPath(Path);
 				// Structural actions use Core coordinates, which count lines by LF.
 				if ((bOverrideRequested || bOrganizeImportsRequested) && HasBareCarriageReturn(Source))
@@ -4994,7 +5544,7 @@ namespace VeroScript::Tooling
 						if (Position.Line == EndPosition.Line && Position.Column == EndPosition.Column)
 						{
 							const FCompletionResult Completion =
-							    Workspace.CompleteAtDocument(Path, Position);
+							    CurrentWorkspace().CompleteAtDocument(Path, Position);
 							if (Completion.Prefix.empty())
 							{
 								FTextRange InsertRange;
@@ -5035,7 +5585,7 @@ namespace VeroScript::Tooling
 				}
 				if (bFormatRequested)
 				{
-					const FFormatResult Format = Workspace.FormatDocument(Path);
+					const FFormatResult Format = CurrentWorkspace().FormatDocument(Path);
 					if (Format.bSuccess)
 					{
 						FJson::FObject Action;
@@ -5052,7 +5602,7 @@ namespace VeroScript::Tooling
 				if (bOrganizeImportsRequested)
 				{
 					FJson::FArray Edits;
-					for (const auto& Range : Detail::FindDuplicateImportLines(Source, Path, Workspace))
+					for (const auto& Range : Detail::FindDuplicateImportLines(Source, Path, CurrentWorkspace()))
 					{
 						Edits.push_back(FJson::Object({{"range", RangeToJson(Range, Source)}, {"newText", FJson::String("")}}));
 					}
@@ -5075,9 +5625,40 @@ namespace VeroScript::Tooling
 
 			void HandleCodeActionResolve(const FJson& Id, const FJson& Params)
 			{
-				// All currently advertised actions are safe, eagerly materialised edits.
-				// Resolve remains implemented for clients that uniformly resolve their
-				// action list before presenting it; it preserves the exact action payload.
+				// We return edits eagerly. Reject an action sent back with a GUI
+				// edit target, for example after its document language changed.
+				if (const auto* Edit = Params.Find("edit"))
+				{
+					const auto IsMarkupUri = [&](const std::string& Uri)
+					{
+						return !Uri.empty() && IsGuiMarkupDocument(DocumentPath(Uri));
+					};
+					if (const auto* Changes = Edit->Find("changes"); Changes && Changes->ObjectPtr())
+					{
+						for (const auto& Change : *Changes->ObjectPtr())
+						{
+							if (IsMarkupUri(Change.first))
+							{
+								WriteResponseError(Id, -32602, "Script code actions cannot modify GUI markup.");
+								return;
+							}
+						}
+					}
+					if (const auto* Changes = Edit->Find("documentChanges"); Changes && Changes->ArrayPtr())
+					{
+						for (const auto& Change : *Changes->ArrayPtr())
+						{
+							const auto* Document = Change.Find("textDocument");
+							if ((Document && IsMarkupUri(Document->GetString("uri"))) ||
+							    IsMarkupUri(Change.GetString("uri")) || IsMarkupUri(Change.GetString("oldUri")) ||
+							    IsMarkupUri(Change.GetString("newUri")))
+							{
+								WriteResponseError(Id, -32602, "Script code actions cannot modify GUI markup.");
+								return;
+							}
+						}
+					}
+				}
 				const FJson::FObject Action = Params.ObjectPtr()
 				    ? *Params.ObjectPtr()
 				    : FJson::FObject{};
@@ -5092,8 +5673,31 @@ namespace VeroScript::Tooling
 				{
 					return IsRequestCancellationRequested(Id);
 				};
-				const FWorkspaceSymbolsResult Result = Workspace.WorkspaceSymbols(QueryOptions);
-				if (Result.bCancelled)
+				ScanNestedProjectRoots();
+
+				std::vector<std::pair<FProjectState*, FWorkspaceSymbolsResult>> ProjectSymbols;
+				ProjectSymbols.emplace_back(nullptr, FWorkspaceSymbolsResult{});
+				if (UsesProjectEnvironments())
+				{
+					// Base carries the folder configuration. Its scan would analyze those
+					// folders a second time without the selected package environment.
+					auto BaseOptions = BaseWorkspace.GetOptions();
+					BaseOptions.WorkspaceRoots.clear();
+					QueryOptions.WorkspaceRoots.clear();
+					VeroScriptWorkspace ScopedBase = BaseWorkspace;
+					ScopedBase.SetOptions(BaseOptions);
+					ProjectSymbols.front().second = ScopedBase.WorkspaceSymbols(QueryOptions);
+					for (auto& [Key, Project] : Projects)
+					{
+						if (!Project.IndexRoots.empty() || !Project.Workspace.ListDocuments().empty())
+						{
+							ProjectSymbols.emplace_back(&Project, Project.Workspace.WorkspaceSymbols(QueryOptions));
+						}
+					}
+				}
+				else ProjectSymbols.front().second = BaseWorkspace.WorkspaceSymbols(QueryOptions);
+				if (std::any_of(ProjectSymbols.begin(), ProjectSymbols.end(),
+				    [](const auto& Entry) { return Entry.second.bCancelled; }))
 				{
 					WriteResponseError(Id, -32800,
 					    RequestStopMessage(ERequestStopReason::Cancelled));
@@ -5103,27 +5707,31 @@ namespace VeroScript::Tooling
 				struct FMatch
 				{
 					const FWorkspaceSymbol* Symbol;
+					FProjectState* Project;
 					int Score;
 					std::size_t Order;
 				};
 				std::vector<FMatch> MatchingSymbols;
-				MatchingSymbols.reserve(Result.Symbols.size());
 				std::size_t ScanIndex = 0;
-				for (const FWorkspaceSymbol& Symbol : Result.Symbols)
+				for (const auto& [Project, ProjectResult] : ProjectSymbols)
 				{
-					// Matching a large in-memory index can itself dominate a symbol
-					// request after filesystem scanning has finished. Poll at a bounded
-					// cadence so explicit cancellation and configured deadlines do not
-					// wait for the whole candidate set to be filtered.
-					if ((++ScanIndex & 0x7fu) == 0u && IsRequestCancellationRequested(Id))
+					if (!ProjectCurrent(Project)) continue;
+					for (const FWorkspaceSymbol& Symbol : ProjectResult.Symbols)
 					{
-						WriteResponseError(Id, -32800,
-						    RequestStopMessage(ERequestStopReason::Cancelled));
-						return;
-					}
-					if (WorkspaceSymbolMatches(Symbol, Query))
-					{
-						MatchingSymbols.push_back({&Symbol, WorkspaceSymbolMatchScore(Symbol, Query), ScanIndex});
+						// Matching a large in-memory index can itself dominate a symbol
+						// request after filesystem scanning has finished. Poll at a bounded
+						// cadence so explicit cancellation and configured deadlines do not
+						// wait for the whole candidate set to be filtered.
+						if ((++ScanIndex & 0x7fu) == 0u && IsRequestCancellationRequested(Id))
+						{
+							WriteResponseError(Id, -32800,
+							    RequestStopMessage(ERequestStopReason::Cancelled));
+							return;
+						}
+						if (WorkspaceSymbolMatches(Symbol, Query))
+						{
+							MatchingSymbols.push_back({&Symbol, Project, WorkspaceSymbolMatchScore(Symbol, Query), ScanIndex});
+						}
 					}
 				}
 				std::size_t SortWork = 0;
@@ -5167,6 +5775,7 @@ namespace VeroScript::Tooling
 						break;
 					}
 					const FWorkspaceSymbol& Symbol = *Match.Symbol;
+					FProjectScope Scope(*this, Match.Project);
 
 					FJson::FObject Location;
 					if (Symbol.FileLabel.empty())
@@ -5183,23 +5792,27 @@ namespace VeroScript::Tooling
 					}
 					else
 					{
-						Location["uri"] = FJson::String(NavigationUri(Symbol.FileLabel));
+						const auto Uri = NavigationUri(Symbol.FileLabel);
+						if (Uri.empty() && (Symbol.FileLabel.rfind("veroscript-generated:", 0) != 0 || Symbol.GeneratedOrigin.FileLabel.empty())) continue;
+						Location["uri"] = FJson::String(Uri);
 						// One source snapshot per response: repeated symbols from a
 						// closed file must not repeatedly read/copy its entire contents.
-						const auto [Source, bInserted] = SourceSnapshots.try_emplace(Symbol.FileLabel);
+						const auto [Source, bInserted] = SourceSnapshots.try_emplace(Uri);
 						if (bInserted)
 						{
-							Source->second = SourceForPath(Symbol.FileLabel);
+							Source->second = NavigationSource(Uri, Symbol.FileLabel);
 						}
 						const std::string& SymbolSource = Source->second;
 						if (Symbol.FileLabel.rfind("veroscript-generated:", 0) == 0 &&
 						    !Symbol.GeneratedOrigin.FileLabel.empty())
 						{
-							const auto& Origin = Symbol.GeneratedOrigin;
-							Location["uri"] = FJson::String(NavigationUri(Origin.FileLabel));
+								const auto& Origin = Symbol.GeneratedOrigin;
+							const auto OriginUri = NavigationUri(Origin.FileLabel);
+							if (OriginUri.empty()) continue;
+							Location["uri"] = FJson::String(OriginUri);
 							Location["range"] = RangeToJson({Origin.Line, Origin.Column,
 							                                    Origin.Line, Origin.Column + 1},
-							    SourceForPath(Origin.FileLabel));
+							    NavigationSource(OriginUri, Origin.FileLabel));
 						}
 						else
 						{
@@ -5216,9 +5829,20 @@ namespace VeroScript::Tooling
 					    static_cast<double>(OutlineKindToSymbolKind(Symbol.Kind)));
 					Item["containerName"] = FJson::String(Symbol.ContainerName);
 					Item["location"] = FJson::Object(std::move(Location));
-					Item["data"] = FJson::Object(
-					    {{"veroscriptSymbolId", FJson::String(WorkspaceSymbolId(Symbol))}});
+					FJson::FObject Data{{"veroscriptSymbolId", FJson::String(WorkspaceSymbolId(Symbol))}};
+					if (ActiveProject)
+					{
+						Data["veroscriptProject"] = FJson::String(ProjectKey(ActiveProject->Selection));
+						Data["veroscriptSnapshot"] = FJson::String(std::to_string(ActiveProject->Revision));
+					}
+					Item["data"] = FJson::Object(std::move(Data));
 					Symbols.push_back(FJson::Object(std::move(Item)));
+				}
+				if (std::any_of(ProjectSymbols.begin(), ProjectSymbols.end(),
+				    [&](const auto& Entry) { return !ProjectCurrent(Entry.first); }))
+				{
+					WriteResponseError(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+					return;
 				}
 				WriteResponseResult(Id, FJson::Array(std::move(Symbols)));
 			}
@@ -5238,7 +5862,15 @@ namespace VeroScript::Tooling
 				{
 					return IsRequestCancellationRequested(Id);
 				};
-				const FWorkspaceSymbolsResult Symbols = Workspace.WorkspaceSymbols(QueryOptions);
+				const std::string SelectedProject = Data ? Data->GetString("veroscriptProject") : std::string{};
+				auto* Project = FindProject(SelectedProject);
+				if (!SelectedProject.empty() && (!Project || Data->GetString("veroscriptSnapshot") != std::to_string(Project->Revision)))
+				{
+					WriteResponseError(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+					return;
+				}
+				FProjectScope ProjectScope(*this, Project);
+				const FWorkspaceSymbolsResult Symbols = CurrentWorkspace().WorkspaceSymbols(QueryOptions);
 				if (Symbols.bCancelled)
 				{
 					WriteResponseError(Id, -32800,
@@ -5267,12 +5899,9 @@ namespace VeroScript::Tooling
 				{
 					return false;
 				}
-				// Request budgets, tracing and result limits do not change diagnostics.
-				// Recompiling every open buffer for those settings blocks the protocol
-				// worker before it can even start the next request's deadline.
-				const bool bNeedsAnalysis = VeroScriptSettings->Find("importPaths") || VeroScriptSettings->Find("implicitImportPaths") || VeroScriptSettings->Find("allowCircularImports") || VeroScriptSettings->Find("allowProjectWideAccess") || VeroScriptSettings->Find("defines") || VeroScriptSettings->Find("predefinedMacros") || VeroScriptSettings->Find("stdlibSearchPaths") || VeroScriptSettings->Find("stdlibPath") || VeroScriptSettings->Find("bindingCatalogPaths");
-
-				FWorkspaceOptions NewOptions = Workspace.GetOptions();
+				const auto& PreviousOptions = BaseWorkspace.GetOptions();
+				FWorkspaceOptions NewOptions = PreviousOptions;
+				bool bBindingsChanged = false;
 				// Keep request and indexing limits configurable per client while clamping
 				// them to values that cannot accidentally disable server safeguards.
 				const auto ReadLimit = [VeroScriptSettings](
@@ -5292,6 +5921,10 @@ namespace VeroScript::Tooling
 				        ? static_cast<int>(RequestTimeout.count())
 				        : static_cast<int>(AnalysisTimeout.count()),
 				    50, 30000));
+				if (VeroScriptSettings->Find("lspAnalysisTimeoutMs") || VeroScriptSettings->Find("lspRequestTimeoutMs"))
+				{
+					BackgroundDiagnosticTimeout = AnalysisTimeout;
+				}
 				bTraceAnalysis = VeroScriptSettings->GetBool("lspTraceAnalysis", bTraceAnalysis);
 				MaxCompletionItems = static_cast<std::size_t>(ReadLimit(
 				    "maxCompletionItems", static_cast<int>(MaxCompletionItems), 32, 5000));
@@ -5432,24 +6065,38 @@ namespace VeroScript::Tooling
 							}
 						}
 					}
-					ReloadBindingCatalogs(Paths);
-					PublishBindingCatalogStatus();
-					if (bWorkspaceWatcherRegistered)
+					bBindingsChanged = NormalizeBindingCatalogPaths(Paths) != ActiveBindingCatalogPaths;
+					if (bBindingsChanged)
 					{
-						RegisterWorkspaceWatcherIfSupported();
+						ReloadBindingCatalogs(Paths);
+						PublishBindingCatalogStatus();
+						if (bWorkspaceWatcherRegistered) RegisterWorkspaceWatcherIfSupported();
 					}
 				}
-				// Protocol-only settings retain both the semantic snapshots and the
-				// workspace symbol index. Index limits affect discovery, not parsing.
-				if (bNeedsAnalysis || NewOptions.MaxWorkspaceFiles != Workspace.GetOptions().MaxWorkspaceFiles || NewOptions.MaxWorkspaceFileBytes != Workspace.GetOptions().MaxWorkspaceFileBytes)
+				// Repeated effective settings and request-budget edits retain the
+				// current project projection and semantic snapshots.
+				const bool bNeedsAnalysis = bBindingsChanged ||
+				    NewOptions.ImportPaths != PreviousOptions.ImportPaths ||
+				    NewOptions.ImplicitImportPaths != PreviousOptions.ImplicitImportPaths ||
+				    NewOptions.StdlibSearchPaths != PreviousOptions.StdlibSearchPaths ||
+				    NewOptions.bAllowCircularImports != PreviousOptions.bAllowCircularImports ||
+				    NewOptions.bAllowProjectWideAccess != PreviousOptions.bAllowProjectWideAccess ||
+				    NewOptions.Defines != PreviousOptions.Defines ||
+				    !std::equal(NewOptions.PredefinedMacros.begin(), NewOptions.PredefinedMacros.end(),
+				        PreviousOptions.PredefinedMacros.begin(), PreviousOptions.PredefinedMacros.end(),
+				        [](const FPredefinedMacro& Left, const FPredefinedMacro& Right)
+				        {
+					        return Left.Name == Right.Name && Left.Parameters == Right.Parameters &&
+					            Left.bVariadic == Right.bVariadic && Left.Body == Right.Body && Left.SourceName == Right.SourceName;
+				        });
+				if (bNeedsAnalysis || NewOptions.MaxWorkspaceFiles != PreviousOptions.MaxWorkspaceFiles ||
+				    NewOptions.MaxWorkspaceFileBytes != PreviousOptions.MaxWorkspaceFileBytes)
 				{
 					ApplyBindingsToOptions(NewOptions);
-					Workspace.SetOptions(NewOptions);
+					BaseWorkspace.SetOptions(NewOptions);
+					ReloadProjectOptions(bNeedsAnalysis);
 				}
-				if (bNeedsAnalysis)
-				{
-					InvalidateSemanticAnalysis();
-				}
+				if (bNeedsAnalysis) InvalidateSemanticAnalysis();
 				return bNeedsAnalysis;
 			}
 
@@ -5466,39 +6113,97 @@ namespace VeroScript::Tooling
 
 			// ---- Diagnostics
 
-			struct FDiagnosticFileContribution
-			{
-				std::string Path;
-				// Encode against the analysis input once. Another entry can retain this
-				// contribution after an overlay closes; its UTF-16 ranges must not be
-				// recomputed using unrelated or missing disk contents.
-				FJson::FArray Items;
-			};
-			using FDiagnosticContributions = std::map<std::string, FDiagnosticFileContribution>;
+			using FDiagnosticContributions = std::map<std::string, FJson::FArray>;
 
-			void InvalidateDiagnosticTarget(const std::string& Path)
+			struct FRootDiagnostics
 			{
-				// An importer's old locations cannot be republished with a changed
-				// overlay's current version, or after that overlay returns to disk.
-				const auto Key = PathUtil::IdentityKey(Path);
-				for (auto& [Root, Contributions] : DiagnosticContributionsByRoot)
+				std::string Project;
+				// Ranges use the version of each source that produced the diagnostic.
+				FDiagnosticContributions Targets;
+				std::unordered_set<std::string> Dependencies;
+			};
+
+			static std::string DiagnosticDependencyKey(const std::string& Path)
+			{
+				// Match pinned document identities even when the leaf exists only
+				// as an editor buffer beneath a symlink or directory junction.
+				const auto Key = PhysicalDraftKey(Path);
+				return Key.empty() ? PathUtil::LexicalIdentityKey(Path) : Key;
+			}
+
+			void QueueDependentDiagnostics(const std::string& Uri, const std::string& Path)
+			{
+				if (Path.empty() || DiagnosticContributionsByRoot.empty()) return;
+				const auto Pinned = OpenDocumentPhysicalPaths.find(Uri);
+				const auto Dependency = Pinned == OpenDocumentPhysicalPaths.end() ? DiagnosticDependencyKey(Path)
+				    : PathUtil::LexicalIdentityKey(Pinned->second);
+				const auto Project = ActiveProject ? ProjectKey(ActiveProject->Selection) : std::string{};
+				const auto ReadyAt = std::chrono::steady_clock::now() + DependentDiagnosticDelay;
+				for (const auto& [Root, Contributions] : DiagnosticContributionsByRoot)
 				{
-					Contributions.erase(Key);
+					if (Root != Uri && (Pinned != OpenDocumentPhysicalPaths.end() || Contributions.Project == Project) &&
+					    Contributions.Dependencies.count(Dependency))
+					{
+						PendingDependentDiagnostics.insert_or_assign(Root, ReadyAt);
+					}
 				}
 			}
 
-			void WritePublishDiagnostics(
-			    const std::string& Uri,
-			    FJson::FArray Items)
+			void RefreshDependentDiagnostics(const std::string& Uri)
+			{
+				bool bYielded = false;
+				try
+				{
+					FAnalysisControlScope Control([&]()
+					{
+						bYielded = bYieldDependentDiagnostics.load(std::memory_order_relaxed);
+						return bYielded;
+					});
+					CheckAnalysisCancellation();
+					const auto Existing = DiagnosticContributionsByRoot.find(Uri);
+					if (Existing == DiagnosticContributionsByRoot.end()) return;
+
+					auto* Project = ProjectForUri(Uri, false);
+					if (Existing->second.Project != (Project ? ProjectKey(Project->Selection) : std::string{})) return;
+					FProjectScope Scope(*this, Project);
+					const auto Path = DocumentPath(Uri);
+					if (DocumentUri(Path) == Uri && CurrentWorkspace().HasDocument(Path))
+					{
+						CheckAnalysisCancellation();
+						PublishDiagnosticsForDocument(Path);
+					}
+				}
+				catch (const FAnalysisCancelled&)
+				{
+					// Only preemption retries. Defer it behind already-ready roots;
+					// a deadline expiry alone needs a fresh edit to retry.
+					if (bYielded)
+					{
+						PendingDependentDiagnostics.emplace(Uri,
+						    std::chrono::steady_clock::now() + DependentDiagnosticDelay);
+					}
+				}
+				catch (const std::exception& Error)
+				{
+					std::cerr << "veroscript-lsp: dependent diagnostics failed: " << Error.what() << '\n';
+				}
+			}
+
+			void InvalidateDiagnosticTarget(const std::string& Uri)
+			{
+				// Analyzer locations from an earlier overlay must not accompany the
+				// new version of that buffer or an alias of the same physical file.
+				for (auto& [Root, Contributions] : DiagnosticContributionsByRoot)
+				{
+					Contributions.Targets.erase(Uri);
+				}
+			}
+
+			void WritePublishDiagnostics(const std::string& Uri, FJson::FArray Items)
 			{
 				FJson::FObject Params;
 				Params["uri"] = FJson::String(Uri);
-				// Attach the open-buffer version whenever one is available. Clients can
-				// then discard diagnostics produced for a superseded overlay rather than
-				// briefly painting an old analysis result over new source.
-				if (const auto Version = DocumentVersions.find(
-				        PathUtil::IdentityKey(UriToPath(Uri)));
-				    Version != DocumentVersions.end())
+				if (const auto Version = DocumentVersions.find(Uri); Version != DocumentVersions.end())
 				{
 					Params["version"] = FJson::Number(static_cast<double>(Version->second));
 				}
@@ -5506,93 +6211,209 @@ namespace VeroScript::Tooling
 				WriteNotification("textDocument/publishDiagnostics", FJson::Object(std::move(Params)));
 			}
 
+			static FTextRange ImportedDiagnosticAnchor(const std::string& EntryPath, std::string_view Source,
+			    const FResolvedModule* Module)
+			{
+				if (Module)
+				{
+					VeroScriptLexer Lexer(Source, EntryPath);
+					const auto& Tokens = Lexer.Tokenize();
+					for (std::size_t I = 0; I + 1 < Tokens.size(); ++I)
+					{
+						CheckAnalysisCancellation();
+						if (Tokens[I].Kind != ETokenKind::Keyword || Tokens[I].Lexeme != "import") continue;
+						const auto& Target = Tokens[I + 1];
+						std::string ImportPath;
+						if (Target.Kind == ETokenKind::StringLiteral &&
+						    Detail::DecodeImportPathLiteral(Target.Lexeme, false, ImportPath) && ImportPath == Module->Name)
+						{
+							const auto Line = Target.Location.Line;
+							const auto BomBytes = Line == 1 && Source.substr(0, 3) == "\xef\xbb\xbf" ? 3u : 0u;
+							const auto Column = Target.Location.Column + BomBytes;
+							return {Line, Column, Line, Column + static_cast<std::uint32_t>(Target.Lexeme.size())};
+						}
+					}
+				}
+				return {1, 1, 1, 1};
+			}
+
 			FDiagnosticContributions CollectDiagnosticContributions(
-			    const FAnalyzeResult& Result, const std::string_view EntryPath)
+			    const FAnalyzeResult& Result, const std::string& EntryPath)
 			{
 				FDiagnosticContributions Contributions;
 				std::unordered_map<std::string, std::string> Sources;
+				std::map<std::string, FJson> ImportAnchors;
+				const std::string EntryUri = DocumentUri(EntryPath);
+				const auto& Environment = CurrentWorkspace().GetOptions().ModuleEnvironment;
 				for (const FDiagnostic& Diagnostic : Result.Diagnostics)
 				{
-					const std::string Path = Diagnostic.FileLabel.empty() ? std::string(EntryPath) : Diagnostic.FileLabel;
-					auto& File = Contributions[PathUtil::IdentityKey(Path)];
-					File.Path = Path;
-					FJson::FObject Item;
-					Item["range"] = RangeToJson(Diagnostic.Range, SourceForPath(Path, Sources));
-					Item["severity"] = FJson::Number(DiagnosticSeverityToLsp(Diagnostic.Severity));
-					Item["message"] = FJson::String(Diagnostic.Message);
-					if (!Diagnostic.Code.empty())
+					const bool bEntry = Diagnostic.FileLabel.empty() || Diagnostic.FileLabel.front() == '<' ||
+					    PathUtil::Normalize(Diagnostic.FileLabel) == PathUtil::Normalize(EntryPath);
+					const std::string& Path = bEntry ? EntryPath : Diagnostic.FileLabel;
+					const auto* Module = Environment && !bEntry ? Environment->FindSource(Path) : nullptr;
+					const bool bVirtualPackage = !bEntry && Path.rfind("veroscript-module:/", 0) == 0;
+					bool bPhysicalPackage = false;
+					if (ActiveProject && Environment && !bEntry && !bVirtualPackage)
 					{
-						Item["code"] = FJson::String(Diagnostic.Code);
+						const auto& Description = Environment->GetDescription();
+						const auto Owner = Environment->GetSourceOwner(Path);
+						bPhysicalPackage = !Owner.empty() && Owner != Description.EntryOwnerId &&
+						    std::none_of(Description.Scopes.begin(), Description.Scopes.end(), [&](const FModuleScope& Scope)
+						    {
+							    return Scope.Id == Owner && Scope.bHostProvided;
+						    });
 					}
+
+					std::string Uri = bEntry ? EntryUri : ImportSourceUri(Path);
+					if (bVirtualPackage) Uri = Module && Module->Source ? NavigationUri(Path) : std::string{};
+					const FJson Range = RangeToJson(Diagnostic.Range, SourceForPath(Path, Sources));
+					FJson::FObject Item;
+					if (Uri.empty() || bPhysicalPackage)
+					{
+						// Only the importer has a suitable URI when an installed file
+						// is shared by several projects or the client lacks virtual sources.
+						const std::string& Name = Module ? Module->Name : Path;
+						Item["message"] = FJson::String("Imported module " + Name + " (" +
+						    std::to_string(Diagnostic.Range.StartLine) + ":" +
+						    std::to_string(Diagnostic.Range.StartColumn) + "): " + Diagnostic.Message);
+						const auto [Anchor, Inserted] = ImportAnchors.try_emplace(Path);
+						if (Inserted)
+						{
+							const auto Source = SourceForPath(EntryPath, Sources);
+							Anchor->second = RangeToJson(ImportedDiagnosticAnchor(EntryPath, Source, Module), Source);
+						}
+						Item["range"] = Anchor->second;
+						if (bPhysicalPackage && bClientSupportsDiagnosticRelatedInformation)
+						{
+							Item["relatedInformation"] = FJson::Array({FJson::Object({
+							    {"location", FJson::Object({{"uri", FJson::String(Uri)}, {"range", Range}})},
+							    {"message", FJson::String(Diagnostic.Message)}})});
+						}
+						Uri = EntryUri;
+					}
+					else
+					{
+						Item["range"] = Range;
+						Item["message"] = FJson::String(Diagnostic.Message);
+					}
+					Item["severity"] = FJson::Number(DiagnosticSeverityToLsp(Diagnostic.Severity));
+					if (!Diagnostic.Code.empty()) Item["code"] = FJson::String(Diagnostic.Code);
 					Item["source"] = FJson::String("veroscript");
-					File.Items.push_back(FJson::Object(std::move(Item)));
+					Contributions[Uri].push_back(FJson::Object(std::move(Item)));
 				}
 				return Contributions;
 			}
 
-			static void AddDiagnosticPaths(const FDiagnosticContributions& Contributions,
-			    std::map<std::string, std::string>& Paths)
+			static void AddDiagnosticUris(const FDiagnosticContributions& Contributions, std::set<std::string>& Uris)
 			{
-				for (const auto& [Key, File] : Contributions)
-				{
-					Paths.try_emplace(Key, File.Path);
-				}
+				for (const auto& [Uri, Items] : Contributions) Uris.insert(Uri);
 			}
 
-			void PublishDiagnosticPaths(const std::map<std::string, std::string>& Paths)
+			FRootDiagnostics MakeRootDiagnostics(const FAnalyzeResult& Result, const std::string& Path)
 			{
-				std::map<std::string, FJson::FArray> ItemsByPath;
-				std::map<std::string, std::set<std::string>> SeenByPath;
-				// Visit contributions once, rather than scanning every root for each
-				// open path during a workspace refresh (quadratic even for clean files).
+				const auto Project = ActiveProject ? ProjectKey(ActiveProject->Selection) : std::string{};
+				FRootDiagnostics Root{Project, CollectDiagnosticContributions(Result, Path), {}};
+				const auto Entry = DiagnosticDependencyKey(Path);
+				const auto AddDependency = [&](const std::string& SourcePath)
+				{
+					if (SourcePath.empty() || SourcePath.front() == '<') return;
+					CheckAnalysisCancellation();
+					auto Key = DiagnosticDependencyKey(SourcePath);
+					if (Key != Entry) Root.Dependencies.insert(std::move(Key));
+				};
+				for (const auto& Loaded : Result.LoadedModulePaths) AddDependency(Loaded);
+				if (!Result.bSuccess)
+				{
+					// A broken overlay can fail before the loader records it as loaded.
+					// Remember its source location and the last known imports so a fix
+					// or reopening a temporarily missing buffer can still refresh us.
+					for (const auto& Diagnostic : Result.Diagnostics) AddDependency(Diagnostic.FileLabel);
+					const auto Previous = DiagnosticContributionsByRoot.find(DocumentUri(Path));
+					if (Previous != DiagnosticContributionsByRoot.end() && Previous->second.Project == Project)
+					{
+						Root.Dependencies.insert(Previous->second.Dependencies.begin(), Previous->second.Dependencies.end());
+					}
+				}
+				return Root;
+			}
+
+			bool ProjectReadyForDiagnostics(const FProjectState* Project) const
+			{
+				// The project status reports preparation timeouts. Until recovery,
+				// document analysis could mistake unavailable packages for missing imports.
+				return !Project || (!Project->bInitializing && Project->Snapshot.ErrorCode != "environment-timeout" &&
+				    ProjectCurrent(Project));
+			}
+
+			bool ProjectDiagnosticsCurrent(const std::string& Key, std::map<std::string, bool>& Cache)
+			{
+				if (Key.empty()) return true;
+				auto [Current, Inserted] = Cache.try_emplace(Key, false);
+				if (Inserted)
+				{
+					const auto* Project = FindProject(Key);
+					Current->second = Project && ProjectReadyForDiagnostics(Project);
+				}
+				return Current->second;
+			}
+
+			void PublishDiagnosticUris(const std::set<std::string>& Uris)
+			{
+				if (Uris.empty()) return;
+				std::map<std::string, FJson::FArray> ItemsByUri;
+				std::map<std::string, std::set<std::string>> SeenByUri;
+				std::map<std::string, bool> CurrentProjects;
 				for (const auto& [Root, Contributions] : DiagnosticContributionsByRoot)
 				{
-					for (const auto& [Key, File] : Contributions)
+					for (const auto& [Uri, FileItems] : Contributions.Targets)
 					{
-						if (!Paths.count(Key))
+						if (!Uris.count(Uri)) continue;
+						if (!ProjectDiagnosticsCurrent(Contributions.Project, CurrentProjects)) continue;
+						auto& Items = ItemsByUri[Uri];
+						auto& Seen = SeenByUri[Uri];
+						for (const FJson& Item : FileItems)
 						{
-							continue;
-						}
-						auto& Items = ItemsByPath[Key];
-						auto& Seen = SeenByPath[Key];
-						for (const FJson& Item : File.Items)
-						{
-							if (Seen.insert(ToJsonString(Item)).second)
-							{
-								Items.push_back(Item);
-							}
+							if (Seen.insert(ToJsonString(Item)).second) Items.push_back(Item);
 						}
 					}
 				}
-				for (const auto& [Key, Path] : Paths)
+				for (const auto& Uri : Uris) WritePublishDiagnostics(Uri, std::move(ItemsByUri[Uri]));
+			}
+
+			void RemoveProjectDiagnosticContributions(const std::string& Project, std::set<std::string>& Affected)
+			{
+				for (auto It = DiagnosticContributionsByRoot.begin(); It != DiagnosticContributionsByRoot.end();)
 				{
-					const auto Items = ItemsByPath.find(Key);
-					WritePublishDiagnostics(PathToUri(Path),
-					    Items == ItemsByPath.end() ? FJson::FArray{} : std::move(Items->second));
+					if (It->second.Project == Project)
+					{
+						AddDiagnosticUris(It->second.Targets, Affected);
+						PendingDependentDiagnostics.erase(It->first);
+						It = DiagnosticContributionsByRoot.erase(It);
+					}
+					else ++It;
 				}
 			}
 
 			void ReplaceDiagnosticContributions(const std::string& Path, const FAnalyzeResult* Result)
 			{
-				const auto Root = PathUtil::IdentityKey(Path);
-				std::map<std::string, std::string> Affected{{Root, Path}};
-				auto Contributions = Result ? CollectDiagnosticContributions(*Result, Path) : FDiagnosticContributions{};
+				const auto Root = DocumentUri(Path);
+				std::set<std::string> Affected{Root};
+				auto Contributions = Result ? MakeRootDiagnostics(*Result, Path) : FRootDiagnostics{};
+				if (Result && (!ProjectReadyForDiagnostics(ActiveProject) || !CanPublishDocumentDiagnostics(Path))) return;
 				CheckAnalysisCancellation();
+				PendingDependentDiagnostics.erase(Root);
 				if (const auto Previous = DiagnosticContributionsByRoot.find(Root);
 				    Previous != DiagnosticContributionsByRoot.end())
 				{
-					AddDiagnosticPaths(Previous->second, Affected);
+					AddDiagnosticUris(Previous->second.Targets, Affected);
+					DiagnosticContributionsByRoot.erase(Previous);
 				}
-				AddDiagnosticPaths(Contributions, Affected);
 				if (Result)
 				{
-					DiagnosticContributionsByRoot[Root] = std::move(Contributions);
+					AddDiagnosticUris(Contributions.Targets, Affected);
+					DiagnosticContributionsByRoot.emplace(Root, std::move(Contributions));
 				}
-				else
-				{
-					DiagnosticContributionsByRoot.erase(Root);
-				}
-				PublishDiagnosticPaths(Affected);
+				PublishDiagnosticUris(Affected);
 			}
 
 			FAnalysisControlScope MakeDiagnosticAnalysisControl() const
@@ -5605,40 +6426,96 @@ namespace VeroScript::Tooling
 				});
 			}
 
+			bool CanPublishDocumentDiagnostics(const std::string& Path) const
+			{
+				const auto Uri = DocumentUri(Path);
+				if (!ActiveProject && OpenDocumentPhysicalPaths.count(Uri)) return false;
+				return IsOpenDocumentTargetCurrent(Uri) &&
+				    (!ActiveProject || Path.rfind("veroscript-module:", 0) != 0);
+			}
+
 			void PublishDiagnosticsForDocument(const std::string& Path)
 			{
+				if (!CanPublishDocumentDiagnostics(Path) || !ProjectReadyForDiagnostics(ActiveProject)) return;
+				if (UsesBackgroundDiagnostics(ActiveProject))
+				{
+					QueueBackgroundDiagnostics(Path);
+					return;
+				}
 				auto Control = MakeDiagnosticAnalysisControl();
-				const FAnalyzeResult Result = Workspace.AnalyzeDocument(Path);
+				const FAnalyzeResult Result = CurrentWorkspace().AnalyzeDocument(Path);
 				ReplaceDiagnosticContributions(Path, &Result);
 			}
 
-			void ReanalyzeAllOpenDocuments()
+			void ReanalyzeAllOpenDocuments(FProjectState* OnlyProject = nullptr)
 			try
 			{
-				auto Control = MakeDiagnosticAnalysisControl();
-				std::map<std::string, FDiagnosticContributions> Updated;
-				std::map<std::string, std::string> Affected;
-				for (const auto& [Root, Contributions] : DiagnosticContributionsByRoot)
+				const auto QueueProject = [&](FProjectState* Project)
 				{
-					AddDiagnosticPaths(Contributions, Affected);
+					if (!UsesBackgroundDiagnostics(Project)) return false;
+					if (ProjectReadyForDiagnostics(Project))
+					{
+						FProjectScope Scope(*this, Project);
+						for (const auto& Path : CurrentWorkspace().ListDocuments()) QueueBackgroundDiagnostics(Path);
+					}
+					return true;
+				};
+				if (OnlyProject && QueueProject(OnlyProject)) return;
+				if (!OnlyProject)
+				{
+					for (auto& [Key, Project] : Projects) QueueProject(&Project);
 				}
-				(void)Workspace.AnalyzeAll([&](const std::string_view Path, const FAnalyzeResult& Result)
+				auto Control = MakeDiagnosticAnalysisControl();
+				std::map<std::string, FRootDiagnostics> Updated;
+				const auto Analyze = [&](FProjectState* Project)
 				{
-					const auto Key = PathUtil::IdentityKey(std::string(Path));
-					Affected.try_emplace(Key, Path);
-					auto Contributions = CollectDiagnosticContributions(Result, Path);
-					AddDiagnosticPaths(Contributions, Affected);
-					Updated.emplace(Key, std::move(Contributions));
-				});
+					FProjectScope Scope(*this, Project);
+					if (UsesBackgroundDiagnostics(Project) || !ProjectReadyForDiagnostics(Project)) return;
+					(void)CurrentWorkspace().AnalyzeAll([&](const std::string_view Path, const FAnalyzeResult& Result)
+					{
+						const std::string EntryPath(Path);
+						if (!CanPublishDocumentDiagnostics(EntryPath)) return;
+						Updated.emplace(DocumentUri(EntryPath), MakeRootDiagnostics(Result, EntryPath));
+					});
+				};
+				if (OnlyProject) Analyze(OnlyProject);
+				else
+				{
+					Analyze(nullptr);
+					for (auto& [Key, Project] : Projects) Analyze(&Project);
+				}
 				CheckAnalysisCancellation();
-				DiagnosticContributionsByRoot = std::move(Updated);
-				PublishDiagnosticPaths(Affected);
+
+				std::set<std::string> Affected;
+				if (OnlyProject) RemoveProjectDiagnosticContributions(ProjectKey(OnlyProject->Selection), Affected);
+				else
+				{
+					for (auto It = DiagnosticContributionsByRoot.begin(); It != DiagnosticContributionsByRoot.end();)
+					{
+						if (UsesBackgroundDiagnostics(FindProject(It->second.Project)))
+						{
+							++It;
+							continue;
+						}
+						AddDiagnosticUris(It->second.Targets, Affected);
+						PendingDependentDiagnostics.erase(It->first);
+						It = DiagnosticContributionsByRoot.erase(It);
+					}
+				}
+				std::map<std::string, bool> CurrentProjects;
+				for (auto& [Uri, Contributions] : Updated)
+				{
+					if (!ProjectDiagnosticsCurrent(Contributions.Project, CurrentProjects)) continue;
+					Affected.insert(Uri);
+					AddDiagnosticUris(Contributions.Targets, Affected);
+					DiagnosticContributionsByRoot.insert_or_assign(Uri, std::move(Contributions));
+				}
+				PublishDiagnosticUris(Affected);
 			}
 			catch (const FAnalysisCancelled&)
 			{
-				// Catalog refresh runs before dispatch: a diagnostic deadline must
-				// not discard the document change or request that triggered it.
-				// The diagnostic scope has unwound; preserve outer cancellation.
+				// Preserve an outer request's cancellation after the diagnostic
+				// budget scope has unwound.
 				CheckAnalysisCancellation();
 			}
 
@@ -5653,11 +6530,12 @@ namespace VeroScript::Tooling
 			bool bInitializeResponseSent = false;
 			std::vector<std::string> ActiveBindingCatalogPaths;
 			std::map<std::string, FBindingCatalogStamp> BindingCatalogStamps;
-			VeroScriptWorkspace Workspace;
+			VeroScriptWorkspace BaseWorkspace;
 			bool bExit = false;
 			bool bFramingError = false;
 			bool bShutdownReceived = false;
 			bool bClientSupportsCompletionSnippets = false;
+			bool bClientSupportsDiagnosticRelatedInformation = false;
 			bool bClientSupportsWatchedFilesDynamicRegistration = false;
 			bool bClientSupportsRelativeWatchPatterns = false;
 			bool bWorkspaceWatcherRegistered = false;
@@ -5670,6 +6548,9 @@ namespace VeroScript::Tooling
 			std::deque<std::pair<FJson, bool>> IncomingMessages;
 			static constexpr std::size_t MaxQueuedMessages = 256;
 			bool bInputClosed = false;
+			// Set when protocol work becomes ready. The worker resets it under
+			// IncomingMutex before starting an idle diagnostics refresh.
+			std::atomic<bool> bYieldDependentDiagnostics{false};
 			// Last accepted LSP version per open document. Stale/out-of-order changes
 			// are ignored so delayed IDE work cannot roll an overlay backwards.
 			std::map<std::string, std::int64_t> DocumentVersions;
@@ -5686,6 +6567,7 @@ namespace VeroScript::Tooling
 			// Weak ownership releases large buffers when queued work finishes.
 			std::weak_ptr<const FSemanticWorkspaceSnapshot> QueuedSnapshot;
 			std::uint64_t QueuedSnapshotRevision = 0;
+			std::string QueuedSnapshotProject;
 			// semanticTokens/full/delta is lossless: on a cache hit we replace the
 			// prior integer stream atomically rather than attempting fragile token
 			// coordinate diffs while a buffer is incomplete.
@@ -5708,7 +6590,9 @@ namespace VeroScript::Tooling
 
 			// Each open analysis entry owns its contribution to itself and its imports.
 			// Updating one entry cannot erase another entry's independent diagnostics.
-			std::map<std::string, FDiagnosticContributions> DiagnosticContributionsByRoot;
+			std::map<std::string, FRootDiagnostics> DiagnosticContributionsByRoot;
+			static constexpr auto DependentDiagnosticDelay = std::chrono::milliseconds(150);
+			std::map<std::string, std::chrono::steady_clock::time_point> PendingDependentDiagnostics;
 			std::set<std::string> PublishedModuleSources;
 		};
 	}

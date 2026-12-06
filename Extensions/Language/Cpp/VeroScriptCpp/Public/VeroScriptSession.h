@@ -574,6 +574,10 @@ namespace VeroScript
 		// execution, retained-value reads and configuration changes are suspended.
 		FRunResult PrepareReloadApplication(std::shared_ptr<const Application::FApplication>);
 		FRunResult PrepareReloadApplication(std::shared_ptr<const Application::FApplication>, const FReloadMigration&);
+		// Suspend selected migratable roots with the candidate. Their handles
+		// are invalidated on commit and resume unchanged on rollback.
+		FRunResult PrepareReloadApplication(std::shared_ptr<const Application::FApplication>,
+		    const FReloadMigration&, const std::vector<FValueRoot>& Retire);
 		/** Inspect the candidate without publishing it. A rejected validator rolls it back. */
 		FRunResult ValidatePreparedReload(const std::function<bool(const FPreparedReloadView&, std::string&)>& Validate);
 		FRunResult CommitReload();
@@ -1000,9 +1004,11 @@ namespace VeroScript
 		    bool bForceTransaction,
 		    std::optional<EPackageKind> NewPackageKind = std::nullopt,
 		    std::shared_ptr<const FModuleEnvironment> NewEnvironment = {},
-		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr);
+		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr,
+		    const std::vector<FValueRoot>& Retire = {});
 		FRunResult LoadApplicationInternal(std::shared_ptr<const Application::FApplication>, bool bReload,
-		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr);
+		    bool bDeferPublication = false, const FReloadMigration* Migration = nullptr,
+		    const std::vector<FValueRoot>& Retire = {});
 		bool HasPreparedReload() const noexcept
 		{
 			return ReloadStatus.State == EReloadState::Prepared;
@@ -1019,7 +1025,8 @@ namespace VeroScript
 		    std::string_view MessageId,
 		    std::initializer_list<FDiagnosticArg> Args = {});
 
-		bool RejectIfRunning(std::string_view Action, FRunResult* OutResult = nullptr);
+		bool RejectIfRunning(std::string_view Action, FRunResult* OutResult = nullptr,
+		    const std::vector<FValueRoot>* Retire = nullptr);
 
 		void DiscardHotReloadState();
 		bool ClearFailedHotReload(std::string& Error);

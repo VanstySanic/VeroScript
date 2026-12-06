@@ -13,7 +13,7 @@
   "Wizard.SelectedComponents": "選択したコンポーネント",
   "Wizard.PathEnabled": "このインストールをユーザー PATH に追加します。",
   "Wizard.PathDisabled": "このインストールを PATH に追加しません。",
-  "Wizard.PathRemove": "このインストールが所有するユーザー PATH の項目だけを削除します。",
+  "Wizard.PathRemove": "このインストールが所有する PATH の項目を削除します。変更されている項目や所有元が不明な項目は保持します。",
   "Wizard.StepFormat": "ステップ {0}/{1}",
   "Wizard.InstallingTitle": "インストール中",
   "Wizard.UpdatingTitle": "更新中",
@@ -24,5 +24,9 @@
   "Wizard.InvalidLocation": "有効な絶対パスを入力してください。",
   "Wizard.UnsupportedComponents": "選択した構成には、利用できないかサポートされていないコンポーネントが必要です。新しいパッケージを使用してください。",
   "Wizard.CheckingLocation": "インストール先を確認しています…",
-  "Wizard.Cancelling": "安全にキャンセルしています…"
+  "Wizard.Cancelling": "安全にキャンセルしています…",
+  "Wizard.ParallelInstallation": "別にインストール／既存のインストールを選択",
+  "Wizard.FindRecord": "記録を探す…",
+  "Wizard.RecoverInstall": "インストールを復元",
+  "Wizard.InstallationUnavailable": "インストールを利用できません"
 }

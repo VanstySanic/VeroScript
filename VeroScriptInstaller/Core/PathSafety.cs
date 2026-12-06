@@ -70,6 +70,30 @@ public static class PathSafety
 			&& !Path.IsPathRooted(relative);
 	}
 
+	internal static void EnsureUnlinkedAncestors(string path)
+	{
+		FileSystemInfo? item = new FileInfo(Path.GetFullPath(path));
+		while (item is not null)
+		{
+			try
+			{
+				if (((File.GetAttributes(item.FullName) & FileAttributes.ReparsePoint) != 0 || item.LinkTarget is not null)
+					&& !(OperatingSystem.IsMacOS() && (item.FullName is "/tmp" or "/var")
+						&& item.ResolveLinkTarget(true)?.FullName == "/private" + item.FullName))
+				{
+					throw new InvalidDataException($"An installer path uses a symbolic link or reparse point: {item.FullName}");
+				}
+			}
+			catch (FileNotFoundException)
+			{
+			}
+			catch (DirectoryNotFoundException)
+			{
+			}
+			item = item is DirectoryInfo directory ? directory.Parent : ((FileInfo)item).Directory;
+		}
+	}
+
 	internal static void EnsureDirectoryIsNotLink(string path)
 	{
 		var info = new DirectoryInfo(path);

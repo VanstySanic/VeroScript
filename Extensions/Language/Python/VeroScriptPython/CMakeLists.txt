@@ -30,15 +30,26 @@ else()
 # The selected interpreter supplies the build-time headers, import library and
 # ABI suffix; neither the interpreter nor its SDK is copied into the package.
 	execute_process(
-		COMMAND "${Python3_EXECUTABLE}" -c
-			"import sys; print(sys.implementation.name, end='')"
-		RESULT_VARIABLE _VeroScriptPython_implementation_status
-		OUTPUT_VARIABLE _VeroScriptPython_implementation
+		COMMAND "${Python3_EXECUTABLE}" -I -S -c [=[
+import sys
+import sysconfig
+
+if sys.implementation.name != "cpython":
+    print("a CPython interpreter is required")
+elif hasattr(sys, "gettotalrefcount") or any(
+    sysconfig.get_config_var(name) for name in ("Py_DEBUG", "Py_GIL_DISABLED", "Py_TRACE_REFS")
+):
+    print("standard CPython with the GIL enabled is required (debug, free-threaded, and trace-refs builds are unsupported)")
+]=]
+		RESULT_VARIABLE _VeroScriptPython_abi_status
+		OUTPUT_VARIABLE _VeroScriptPython_abi_error
+		OUTPUT_STRIP_TRAILING_WHITESPACE
 		ERROR_QUIET)
-	if(NOT _VeroScriptPython_implementation_status EQUAL 0
-		OR NOT _VeroScriptPython_implementation STREQUAL "cpython")
+	if(NOT _VeroScriptPython_abi_status EQUAL 0)
 		message(FATAL_ERROR
-			"VeroScriptPython requires CPython; selected interpreter: ${Python3_EXECUTABLE}")
+			"VeroScriptPython could not inspect the CPython interpreter: ${Python3_EXECUTABLE}")
+	elseif(NOT _VeroScriptPython_abi_error STREQUAL "")
+		message(FATAL_ERROR "VeroScriptPython: ${_VeroScriptPython_abi_error}. Selected interpreter: ${Python3_EXECUTABLE}")
 	endif()
 	message(STATUS
 		"VeroScriptPython: CPython ${Python3_VERSION} (${Python3_EXECUTABLE})")

@@ -94,6 +94,15 @@ namespace VeroScript::Tooling
 		const std::string_view FileLabel,
 		const FOutlineOptions& Options)
 	{
+		return Detail::CollectOutlineFromSource(Source, FileLabel, Options, nullptr);
+	}
+
+	FOutlineResult Detail::CollectOutlineFromSource(
+		const std::string_view Source,
+		const std::string_view FileLabel,
+		const FOutlineOptions& Options,
+		const FProgram* Prepared)
+	{
 		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 		{
 			auto Effective = Options;
@@ -103,14 +112,14 @@ namespace VeroScript::Tooling
 				return ToolingModuleEnvironmentFailure<FOutlineResult>(Failure);
 			}
 
-			return CollectFromSource(Source, FileLabel, Effective);
+			return CollectOutlineFromSource(Source, FileLabel, Effective, Prepared);
 		}
 
 		Detail::FDocumentSymbolResult DocumentResult =
 			Detail::VeroScriptDocumentSymbols::CollectFromSource(
 				Source,
 				FileLabel,
-				ToDocumentOptions(Options));
+				ToDocumentOptions(Options), Prepared);
 		if (DocumentResult.bSuccess)
 		{
 			Detail::RemapDocumentSymbolsToPhysical(

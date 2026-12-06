@@ -7,9 +7,9 @@ Gui owns widget trees, builders, attributes, events and ML/CSS. RmlUi is a separ
 
 `vs-gui` / `vs-rmlui`. CMake: `VeroScriptGui` / `VeroScriptRmlUi`; VS: `VS::Gui`.
 
-[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/en-US/index.md) · [Rider](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/en-US/index.md)
+[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/en-US/index.md) · [JetBrains GUI](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/en-US/index.md)
 
-`gui-compile` requires Application support and produces the standard ZIP `.vsapp` application container. It contains the startup descriptor and the baked GUI image, including its resource metadata and explicitly embedded assets. GUI check/preview and ordinary CLI check/run/inspect read the same container. A Runtime built with GUI scripting can also run it. Recompile earlier raw GUI `.vsapp` files. Backends follow the installed environment’s service-selection policy; host, project and command options can override it. Editors do not hardcode RmlUi.
+`gui-compile` requires Application support and produces the standard ZIP `.vsapp` application container. It contains the startup descriptor and the baked GUI image, including its resource metadata and explicitly embedded assets. GUI check/preview and ordinary CLI check/run/inspect read the same container. To run a GUI `.vsapp` in the standalone Runtime, install and enable `vs-gui` and the required compatible backend packages in the project environment. Recompile earlier raw GUI `.vsapp` files. Backends follow the installed environment’s service-selection policy; host, project and command options can override it. Editors do not hardcode RmlUi. [Package manager](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/en-US/index.md)
 
 [Tutorials: Collections, navigation and dialogs](../../../../../../../Resources/Docs/Tutorials/en-US/toolchain/24-gui-collections.md)
 

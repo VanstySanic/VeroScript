@@ -2,7 +2,7 @@
 
 [Backends VM remplaçables](vm-backends.md)
 
-L’identifiant du bytecode est fixe : `VSBC`. La version du format suit celle du produit, actuellement `0.2.1`. Régénérez les artefacts des anciennes versions de développement.
+L’identifiant du bytecode est fixe : `VSBC`. La version du format suit celle du produit, actuellement `0.3.1`. Régénérez les artefacts des anciennes versions de développement.
 
 Le cœur possède l’implémentation du langage : lexer, parser, AST, préprocesseur, compilateur, bytecode, VM, génération de code, JIT, modules, paquets, débogage, liaisons hôte, réflexion, sérialisation, concurrence, mutation et localisation.
 
@@ -52,11 +52,11 @@ Core possède les programmes, valeurs, cadres logiques, opérations du langage, 
 
 Voir [Préprocesseur — Macros publiques](../../User/fr-FR/language-basics/preprocessor.md#exported-macro-contract).
 
-VSBC 0.2.1 ajoute aussi une table validée de macros publiques. Les caches et bibliothèques `.vslib` la conservent ; `.vsapp` écrit une table vide. Régénérez également les anciens paquets binaires. Le prétraitement suspend chaque import émis jusqu’à disponibilité de l’interface ; la préparation utilise une pile bornée sur le tas.
+`VSBC` ajoute aussi une table validée de macros publiques. Les caches et bibliothèques `.vslib` la conservent ; `.vsapp` écrit une table vide. Régénérez également les anciens paquets binaires. Le prétraitement suspend chaque import émis jusqu’à disponibilité de l’interface ; la préparation utilise une pile bornée sur le tas.
 
 ## Traitement des annotations à la compilation
 
-Le registre natif figé est transmis par `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling ou `FCodegenOptions`. `@Name` équivaut à `@Name()` ; les drapeaux ordonnés, les arguments scalaires nommés et les groupes imbriqués sont conservés. Les annotations inconnues restent des métadonnées. Une seule étape lie les définitions utilisateur avant de produire les corps et méthodes auxiliaires ; les vérifications ordinaires, la répartition virtuelle et la substitution générique suivent. Les définitions dans un autre fichier exigent le chargement des modules de déclaration et d’implémentation. Les paquets conservent les membres générés et les modèles ouverts sans nécessiter le processeur producteur. Tooling expose des `GeneratedDocuments` en lecture seule ; les outils intégrés affichent ces documents virtuels. Les outils autonomes ne chargent pas automatiquement les processeurs natifs, enregistrés par l’hôte. C# et Python attachent un handle de service natif via Interop. VSBC 0.2.1 conserve les annotations structurées et les opérations de génération ; régénérez les anciens caches et paquets binaires. L’exemple natif se trouve dans `VeroScript/Resources/Examples/AnnotationProcessing`.
+Le registre natif figé est transmis par `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling ou `FCodegenOptions`. `@Name` équivaut à `@Name()` ; les drapeaux ordonnés, les arguments scalaires nommés et les groupes imbriqués sont conservés. Les annotations inconnues restent des métadonnées. Une seule étape lie les définitions utilisateur avant de produire les corps et méthodes auxiliaires ; les vérifications ordinaires, la répartition virtuelle et la substitution générique suivent. Les définitions dans un autre fichier exigent le chargement des modules de déclaration et d’implémentation. Les paquets conservent les membres générés et les modèles ouverts sans nécessiter le processeur producteur. Tooling expose des `GeneratedDocuments` en lecture seule ; les outils intégrés affichent ces documents virtuels. Les outils autonomes ne chargent pas automatiquement les processeurs natifs, enregistrés par l’hôte. C# et Python attachent un handle de service natif via Interop. `VSBC` conserve les annotations structurées et les opérations de génération ; régénérez les anciens caches et paquets binaires. L’exemple natif se trouve dans `VeroScript/Resources/Examples/AnnotationProcessing`.
 
 Le test CLI couvre deux bibliothèques, leurs spécialisations et une application sans informations de débogage.
 

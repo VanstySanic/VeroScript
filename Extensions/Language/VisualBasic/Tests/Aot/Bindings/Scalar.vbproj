@@ -1,0 +1,11 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<RootNamespace></RootNamespace>
+		<OptionStrict>On</OptionStrict>
+		<IsPackable>false</IsPackable>
+		<IsAotCompatible>true</IsAotCompatible>
+	</PropertyGroup>
+</Project>

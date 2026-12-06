@@ -3,12 +3,17 @@
 
 #include "VeroScriptGuiStyleBindings.h"
 #include "VeroScriptGuiMarkup.h"
+#include "VeroScriptGuiResources.h"
 #include "Tools/VeroScriptGuiArtifact.h"
+#include "VeroScriptBackendSelection.h"
+#include "VeroScriptPath.h"
+#include <exception>
+#include <mutex>
 #include <sstream>
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterStyleBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterStyleBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 	    std::string& Error)
 	{
 		const auto Void = FNativeTypeDesc::Scalar(ENativeType::Void);
@@ -133,8 +138,15 @@ namespace VeroScript::Gui::ScriptBindings
 		{
 			return false;
 		}
-		auto Sheets =
-		    std::make_shared<std::map<std::pair<std::string, std::string>, std::weak_ptr<const FStyleSheet>>>();
+		using FSheetCache = std::map<std::pair<std::string, std::string>, std::weak_ptr<const FStyleSheet>>;
+		using FEnvironmentOwner = std::weak_ptr<const FModuleEnvironment>;
+		struct FSheetCaches
+		{
+			std::mutex Mutex;
+			FSheetCache Static;
+			std::map<FEnvironmentOwner, FSheetCache, std::owner_less<FEnvironmentOwner>> Environments;
+		};
+		auto Sheets = std::make_shared<FSheetCaches>();
 		if (!Member(
 		        Registry, Bridge->Types[0], "AttachStyleSheet", EHostMemberKind::Method, Void, {Int64, String, String},
 		        [Sheets, Bridge](const auto& Call, auto&, auto& Error)
@@ -146,9 +158,27 @@ namespace VeroScript::Gui::ScriptBindings
 				Error = "gui.invalid_style_scope";
 				return false;
 			}
-			const auto Key =
-			    std::make_pair(std::get<std::string>(Call.Args[2]), std::get<std::string>(Call.Args[3]));
-			auto Sheet = (*Sheets)[Key].lock();
+			// The active environment owns any app-specific resource preparation.
+			const auto* Active = Bridge->NativeHost && Call.ScriptInvoker
+			    ? Call.ScriptInvoker->GetNativeServiceEnvironment() : nullptr;
+			const auto Environment = Active ? Active->AcquireModuleEnvironment() : nullptr;
+			const FEnvironmentOwner Owner = Environment;
+			auto Key = std::make_pair(std::get<std::string>(Call.Args[2]), std::get<std::string>(Call.Args[3]));
+			std::shared_ptr<const FStyleSheet> Sheet;
+			{
+				std::lock_guard<std::mutex> Lock(Sheets->Mutex);
+				const FSheetCache* Cache = &Sheets->Static;
+				if (Environment)
+				{
+					const auto Found = Sheets->Environments.find(Owner);
+					Cache = Found != Sheets->Environments.end() ? &Found->second : nullptr;
+				}
+				if (Cache)
+				{
+					const auto Entry = Cache->find(Key);
+					if (Entry != Cache->end()) Sheet = Entry->second.lock();
+				}
+			}
 			if (!Sheet)
 			{
 				FMarkupDiagnostic Diagnostic;
@@ -157,25 +187,64 @@ namespace VeroScript::Gui::ScriptBindings
 				{
 					Label.erase(0, std::char_traits<char>::length(GuiSourceMarker));
 				}
-				Sheet = FStyleSheet::CompileTyped({Label, Key.second}, Diagnostic,
-				    Bridge->Services.ResolveResourceReference);
+				auto Resolve = Environment
+				    ? ActiveScriptServices(*Bridge, Call.ScriptInvoker).ResolveResourceReference
+				    : Bridge->Services.ResolveResourceReference;
+				if (Environment && Resolve)
+				{
+					Resolve = [ActiveResolve = std::move(Resolve),
+					    BridgeResolve = Bridge->Services.ResolveResourceReference](
+					    const auto& Requester, const auto& Reference, auto& Identity, auto& Failure)
+					{
+						if (Reference.empty() || Reference.find('\0') != std::string::npos)
+						{
+							Failure = "gui.invalid_resource_reference";
+							return false;
+						}
+						// Explicit external file identities keep the original stylesheet resolver.
+						bool bAbsoluteFile = false;
+						const auto Colon = Reference.find(':');
+						if (Colon == std::string::npos || Colon == 1)
+						{
+							try
+							{
+								bAbsoluteFile = PathUtil::FromUtf8(Reference).is_absolute();
+							}
+							catch (const std::exception& Exception)
+							{
+								Failure = Exception.what();
+								return false;
+							}
+						}
+						if (bAbsoluteFile)
+						{
+							return BridgeResolve ? BridgeResolve(Requester, Reference, Identity, Failure) :
+							    ResolveGuiFileReference(Requester, Reference, Identity, Failure);
+						}
+						return ActiveResolve(Requester, Reference, Identity, Failure);
+					};
+				}
+				Sheet = FStyleSheet::CompileTyped({Label, Key.second}, Diagnostic, Resolve);
 				if (!Sheet)
 				{
 					Error = Diagnostic.Format();
 					return false;
 				}
-				for (auto It = Sheets->begin(); It != Sheets->end();)
+				std::lock_guard<std::mutex> Lock(Sheets->Mutex);
+				for (auto It = Sheets->Environments.begin(); It != Sheets->Environments.end();)
 				{
-					if (It->second.expired())
-					{
-						It = Sheets->erase(It);
-					}
-					else
-					{
-						++It;
-					}
+					if (It->first.expired()) It = Sheets->Environments.erase(It);
+					else ++It;
 				}
-				(*Sheets)[Key] = Sheet;
+				auto& Cache = Environment ? Sheets->Environments[Owner] : Sheets->Static;
+				for (auto It = Cache.begin(); It != Cache.end();)
+				{
+					if (It->second.expired()) It = Cache.erase(It);
+					else ++It;
+				}
+				auto& Entry = Cache[std::move(Key)];
+				if (auto Existing = Entry.lock()) Sheet = std::move(Existing);
+				else Entry = Sheet;
 			}
 			return Widget->AttachStyleSheet(static_cast<std::uint64_t>(Scope), std::move(Sheet), Error);
 		},

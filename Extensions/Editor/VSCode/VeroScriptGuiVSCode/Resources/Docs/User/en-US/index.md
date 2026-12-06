@@ -2,6 +2,10 @@
 
 Install both **VeroScript** and **VeroScript GUI**, base first. Matching local builds must expose base tools API 1. This companion owns `.vswml` and `.vswcss`; `.vs`, LSP, DAP, Runtime selection and compiler settings remain with VeroScript. It follows the VS Code theme.
 
+For `.vs` files using GUI APIs, install and enable a matching `vs-gui` package in the project. The base extension’s Runtime language server discovers it from the workspace. For a separately selected language-analysis environment, use `veroscript.lsp.environmentPath` in the base extension.
+
+With a compatible project-aware Runtime language server already in use, open `.vswml` buffers are shared for analysis of importing `.vs` files. VeroScript GUI continues to provide markup editing and structural hints. Native GUI errors appear at their markup locations. Matching local structural hints are omitted while the native diagnostic is present.
+
 Editing provides widget, property, `bind:` and `on:` hints, enum values, resource paths, hover, outline, folding, tag highlights and six/eight-digit color editing. Original names and Mark aliases are case-sensitive. `bind:`/`on:` do not require `xmlns`. VSWCSS is the native subset, not general browser CSS. Structural messages are informational; the native compiler decides correctness. Inline script is colored, without a separate GUI LSP or semantic analysis of embedded expressions.
 
 Built-in hints include ListView/ListItem, TreeView/TreeItem, TableView/TableColumn/TableRow, ComboBox, TabView/TabItem, Menu/MenuItem and Dialog, including inherited properties and events. SelectionColor / selection-color supports markup color editing; Popup Placement offers below, right and center. Execution requires matching rebuilt GUI providers and script libraries; keep native providers and consumers from matching builds. [GUI framework](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/en-US/Reference/Framework.md).
@@ -50,7 +54,7 @@ GUI compilation requires native Application support and produces the standard `.
 
 Ordinary CLI `--check` can validate the generated `.vsapp` as a standalone container or use `--path` to select a matching package environment. GUI check uses `environmentPath` to select that environment. Use the repaired Runtime and a matching installed environment; after a Core/ABI update, regenerate environments targeting an earlier build.
 
-Use a complete matching GUI-enabled Runtime, including its shipped `Vm/` module. GUI checking and compilation can execute script-based compile processors and need the Runtime VM as well as the selected GUI providers. Provider selection remains explicit; the editor metadata snapshot describes editable declarations rather than runtime notification implementations.
+Use a complete matching Runtime with its shipped `Vm/` module and enable `vs-gui` and any required compatible backend packages in the project. GUI checking and compilation can execute script-based compile processors and need the Runtime VM as well as the selected GUI providers. Provider selection remains explicit; the editor metadata snapshot describes editable declarations rather than runtime notification implementations.
 
 <!-- docs-navigation -->
 

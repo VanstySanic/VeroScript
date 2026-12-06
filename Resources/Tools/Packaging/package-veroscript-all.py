@@ -32,7 +32,9 @@ from veroscript_jit import stage_backend, pack_backend as pack_jit_backend, cmak
 from veroscript_cpp_host import CPP_HOST_OPTION, stage_cpp_runtime, verify_cpp_host_consumer
 from veroscript_vm import stage_runtime as stage_vm_runtime, stage_sdk as stage_vm_sdk, stage_backend as stage_vm_backend, pack_backend as pack_vm_backend
 from veroscript_products import ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, clean_functional_payload, FEATURE_MODULE_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES
-from veroscript_installer import package_unix_installer
+from veroscript_installer import (EXTERNAL_PAYLOAD_NAME, installer_bundle_property,
+								 linux_installer_publish_can_retry, linux_uses_external_installer_payload,
+								 package_unix_installer)
 from veroscript_modules import assemble_modules, module_version_options
 from veroscript_cmake_exports import set_interop_sdk_version
 from veroscript_module_consumers import verify_consumers
@@ -45,16 +47,27 @@ BUILD_TARGETS = ("VeroScriptCli", "VeroScriptLsp", "VeroScriptDap", "VeroScriptI
 				 "VeroScriptCSharpAot", "VeroScriptPythonAot", "VeroScriptCSharpPackage",
 				 "VeroScriptCSharpToolsPackage", "VeroScriptCSharpTranspilerPackage", "VeroScriptPython",
 				 "VeroScriptPythonFrontend", "VeroScriptPythonBindGen", "VeroScriptPythonTranspiler", "VeroScriptAsmJitBackend",
-				 "VeroScriptJsonModule", "VeroScriptNetworkModule", "VeroScriptHttpModule", "VeroScriptWebSocketModule", "VeroScriptBoostModule", "VeroScriptCurlModule", "VeroScriptModulePackageTool",
+				 "VeroScriptJsonModule", "VeroScriptNetworkModule", "VeroScriptHttpModule", "VeroScriptWebSocketModule", "VeroScriptBoostModule", "VeroScriptCurlModule", "VeroScriptP2PModule", "VeroScriptDataChannelModule", "VeroScriptModulePackageTool",
 				 "VeroScriptPlatformBindings", "VeroScriptGraphicsBindings", "VeroScriptAudioBindings", "VeroScriptSdl3",
 				 "VeroScriptImageBindings", "VeroScriptFontBindings", "VeroScriptStbModule", "VeroScriptFontBackendModule",
 				 "VeroScriptGuiScript", "VeroScriptGuiToolsModule", "VeroScriptRmlUiModule",
 				 "VeroScriptBytecodeVm", "VeroScriptBytecodeVmBackend")
 
 
-def run(*arguments, cwd=None, env=None, capture=False):
+def run(*arguments, cwd=None, env=None, capture=False, log=None):
 	command = [str(arg) for arg in arguments]
 	print("+ " + " ".join(command), flush=True)
+	if log is not None:
+		with log.open("x", encoding="utf-8", buffering=1) as output, subprocess.Popen(
+				command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+				text=True, encoding="utf-8", errors="replace") as process:
+			for line in process.stdout:
+				output.write(line)
+				print(line, end="", flush=True)
+			code = process.wait()
+		if code:
+			raise subprocess.CalledProcessError(code, command)
+		return None
 	result = subprocess.run(command, cwd=cwd, env=env, check=True,
 							text=True, stdout=subprocess.PIPE if capture else None)
 	return result.stdout if capture else None
@@ -113,7 +126,7 @@ class Release:
 			raise ValueError("Missing native Interop runtime")
 		self.settings = cache(build)
 		self.package_client = self.settings.get('VEROSCRIPT_BUILD_PACKAGE_MANAGER', 'OFF').upper() in {'ON', '1', 'TRUE', 'YES'}
-		self.application = self.settings.get('VEROSCRIPT_BUILD_APPLICATION', 'OFF').upper() in {'ON', '1', 'TRUE', 'YES'}
+		self.application = cmake_enabled(self.settings, 'VEROSCRIPT_BUILD_APPLICATION')
 		self.package_runtime = self.package_client or self.settings.get('VEROSCRIPT_BUILD_PACKAGE_RUNTIME', 'OFF').upper() in {'ON', '1', 'TRUE', 'YES'}
 		self.build_system = self.settings.get('VEROSCRIPT_BUILD_BUILD_SYSTEM', 'OFF').upper() in {'ON', '1', 'TRUE', 'YES'}
 		self.native_symbols = (LinuxNativeSymbols(self.work / 'native-release',
@@ -151,7 +164,7 @@ class Release:
 		values = {"VERSION": package_version, "CORE_VERSION": self.v, "BUILD_ID": self.build_id, "STATIC_PREFIX": "lib", "STATIC_SUFFIX": ".a",
 				  "NATIVE_VERSION": self.args.release_versions['nativeVersion'],
 				  "EXE_SUFFIX": "", "HAS_ASMJIT": str(has_asmjit), "JIT_TEST_HOOKS": "0",
-				  "APPLICATION_ENABLED": str(int(self.settings.get("VEROSCRIPT_BUILD_APPLICATION", "OFF") == "ON")),
+				  "APPLICATION_ENABLED": str(int(self.application)),
 				  "ASMJIT_X64": str(int(has_asmjit and self.arch == "x64")),
 				  "ASMJIT_A64": str(int(has_asmjit and self.arch == "arm64"))}
 		product = "VeroScriptCpp" if name == "cpp" else "VeroScript"
@@ -268,13 +281,40 @@ class Release:
 		shutil.rmtree(bundle)
 		rid = self.target.replace("macos-", "osx-")
 		published = self.work / (profile + "-publish")
-		run("dotnet", "publish", module_root(self.repo) / "VeroScriptInstaller/App/VeroScriptInstaller.csproj",
-			"-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=true",
-			"-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
-			"-p:PublishTrimmed=false", "-p:DebugType=None", "-p:DebugSymbols=false",
-			f"-p:Version={package_version}", f"-p:InstallerBundleArchive={embedded}", "-o", published,
-			cwd=installer_project_root, env=build_env)
 		installer = published / "VeroScriptInstaller"
+		project = installer_project_root / "App/VeroScriptInstaller.csproj"
+		external = linux_uses_external_installer_payload(embedded, self.target)
+
+		def publish_installer(log=None, *, force_external=False):
+			property_arg = installer_bundle_property(embedded, self.target, force_external=force_external)
+			run("dotnet", "publish", project,
+				"-c", "Release", "-r", rid, "--self-contained", "true", "-p:PublishSingleFile=true",
+				"-p:IncludeNativeLibrariesForSelfExtract=true", "-p:EnableCompressionInSingleFile=true",
+				"-p:PublishTrimmed=false", "-p:DebugType=None", "-p:DebugSymbols=false",
+				property_arg, "-o", published, cwd=installer_project_root, env=build_env, log=log)
+
+		publish_log = published.with_suffix(".log") if self.target.startswith("linux-") and not external else None
+		try:
+			publish_installer(publish_log)
+		except subprocess.CalledProcessError:
+			if publish_log is None or not linux_installer_publish_can_retry(
+					self.target, installer, publish_log.read_text(encoding="utf-8"), project=project):
+				raise
+			evidence = Path(tempfile.mkdtemp(prefix="veroscript-installer-publish-", dir=self.work.parent))
+			published.rename(evidence / "embedded-publish")
+			publish_log.rename(evidence / "embedded-publish.log")
+			print(f"Retrying the empty Linux installer with an external bundle; publish evidence: {evidence}", flush=True)
+			try:
+				publish_installer(evidence / "external-publish.log", force_external=True)
+			except subprocess.CalledProcessError:
+				if published.is_dir():
+					published.rename(evidence / "external-publish")
+				raise
+			external = True
+		external_payload = None
+		if external:
+			external_payload = published / EXTERNAL_PAYLOAD_NAME
+			embedded.rename(external_payload)
 		installer.chmod(installer.stat().st_mode | 0o111)
 		extracted = self.work / (profile + "-single-file-cache")
 		installer_env = os.environ | {'DOTNET_BUNDLE_EXTRACT_BASE_DIR': str(extracted)}
@@ -291,8 +331,11 @@ class Release:
 		# Release the expanded bundle/cache before creating the final download.
 		for directory in (extracted,):
 			shutil.rmtree(directory)
-		embedded.unlink()
-		package_unix_installer(self.repo, installer, self.root / 'installer', name, package_version, self.target, expected_payload)
+		if external_payload is None:
+			embedded.unlink()
+		payload_options = {"external_payload": external_payload} if external_payload is not None else {}
+		package_unix_installer(self.repo, installer, self.root / 'installer', name, package_version,
+			self.target, expected_payload, **payload_options)
 		shutil.rmtree(published)
 
 	def stage_core(self):
@@ -440,8 +483,11 @@ class Release:
 			self.root, self.versions, self.target, ['Jit', 'Vm']))
 		self.module_build_ids = assemble_modules(self.repo, builds, self.root, self.versions, self.target, SDK_MODULE_BUSINESSES, core_sdk=sdk, cpp_sdk=self.work / "cpp-runtime", symbol_status=self.module_symbol_status)
 		verify_consumers(self.repo, self.root, builds, list(SDK_MODULE_BUSINESSES), self.target, sdk, jobs=self.args.jobs, cpp_sdk=self.work / "cpp-runtime")
+		from veroscript_products import DESKTOP_BUSINESSES
+		selected = self.args.business or DESKTOP_BUSINESSES
 		from veroscript_module_packages import verify_installable_consumers
-		verify_installable_consumers(self.repo, self.root, builds, list(SDK_MODULE_BUSINESSES), self.target)
+		gui_project = verify_installable_consumers(self.repo, self.root, builds, list(SDK_MODULE_BUSINESSES), self.target,
+			gui_fixture_root=self.work / 'ide-gui-fixture' if 'GuiVSCode' in selected else None)
 		copy_tree(module_root(self.repo) / "Resources/Assets", self.root / "Resources/Assets")
 		copy_tree(docs, self.root / "Resources/Docs")
 		for tree in ("stdlib", "examples"):
@@ -451,11 +497,9 @@ class Release:
 		python_selected = not self.args.business or 'Python' in self.args.business
 		if python_selected:
 			self.python_wheels()
-		from veroscript_products import DESKTOP_BUSINESSES
-		selected = self.args.business or DESKTOP_BUSINESSES
 		self.ide_build_ids = stage_ide(self.repo, self.root, self.versions, selected, runtime,
 									  backend / ('libVeroScriptJitAsmJit.' + ('so' if self.platform == 'linux' else 'dylib')),
-									  dependency_pins=self.ide_dependencies)
+									  dependency_pins=self.ide_dependencies, gui_test_project=gui_project)
 		manifest = self.write_release_manifest(python_selected)
 		verify_release(self.root, self.repo, businesses=set(manifest['selectedBusinesses']),
 					   partial_businesses={'Python'} if not python_selected else None)
@@ -542,7 +586,7 @@ class Release:
 			env = os.environ.copy()
 			env['PYTHONPATH'] = str(packages[0])
 			interpreter = self.settings.get('Python3_EXECUTABLE', self.settings.get('_Python3_EXECUTABLE', 'python3'))
-			run(interpreter, '-c', 'import veroscript\nwith veroscript.Session() as s:\n    assert s.load_source("int answer(){return 42;}").success\n    assert s.call("answer") == 42\nprint(veroscript.__file__)', cwd=self.work, env=env)
+			run(interpreter, '-B', '-c', 'import veroscript\nwith veroscript.Session() as s:\n    assert s.load_source("int answer(){return 42;}").success\n    assert s.call("answer") == 42\nprint(veroscript.__file__)', cwd=self.work, env=env)
 		return modules
 
 
@@ -606,6 +650,11 @@ def main():
 			if Path(previous["CMAKE_HOME_DIRECTORY"]).resolve() != repo:
 				raise ValueError(f"Build cache belongs to a different source: {directory}")
 	check_collection(repo)
+	node_version = run('node', '-p', 'process.versions.node', capture=True).strip()
+	if int(node_version.split('.', 1)[0]) < 20:
+		raise ValueError(f'Node.js 20 or newer is required to verify the WebAssembly SDK. Found {node_version}.')
+	if not shutil.which('npm'):
+		raise ValueError('npm is required to type-check and browser-test the WebAssembly SDK.')
 	# Select the installer's supported SDK before any long native build/checks.
 	run('dotnet', '--version', cwd=module_root(repo) / 'VeroScriptInstaller')
 	check_ide_sources(repo, args.release_versions['businesses'],
@@ -627,6 +676,7 @@ def main():
 			flags += " -g"
 		run("cmake", "-S", repo, "-B", build, f"-DCMAKE_CXX_FLAGS_RELEASE={flags}", "-DCMAKE_INSTALL_LIBDIR=lib",
 			'-DVEROSCRIPT_BUILD_JSON=ON', '-DVEROSCRIPT_BUILD_NETWORK=ON', '-DVEROSCRIPT_BUILD_HTTP=ON', '-DVEROSCRIPT_BUILD_WEBSOCKET=ON', '-DVEROSCRIPT_BUILD_BOOST=ON', '-DVEROSCRIPT_BUILD_CURL=ON',
+			'-DVEROSCRIPT_BUILD_P2P=ON', '-DVEROSCRIPT_BUILD_DATACHANNEL=ON',
 			'-DVEROSCRIPT_JSON_BUILD_BINDINGS=ON', '-DVEROSCRIPT_NETWORK_BUILD_BINDINGS=ON',
 			'-DVEROSCRIPT_BUILD_PLATFORM=ON', '-DVEROSCRIPT_BUILD_GRAPHICS=ON', '-DVEROSCRIPT_BUILD_AUDIO=ON',
 			'-DVEROSCRIPT_BUILD_SDL3=ON', '-DVEROSCRIPT_VISUAL_SCRIPT_BINDINGS=ON',

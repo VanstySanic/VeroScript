@@ -88,5 +88,13 @@ namespace VeroScript
 
 		virtual bool Compare(EOpcode Operation, const FValue& Left,
 			const FValue& Right, bool& OutValue) noexcept = 0;
+
+		// Same initialization and reference checks as LoadGlobal. A string
+		// may be returned as an int64 length with bIsLength set to true.
+		virtual bool LoadGlobalForLength(std::uint16_t Slot, FValue& OutValue, bool& bIsLength) noexcept
+		{
+			bIsLength = false;
+			return LoadGlobal(Slot, OutValue);
+		}
 	};
 }

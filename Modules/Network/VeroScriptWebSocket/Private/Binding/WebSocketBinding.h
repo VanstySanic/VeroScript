@@ -8,9 +8,9 @@
 
 namespace VeroScript::NetworkBinding
 {
-	inline WebSocket::FOptions WebSocketBackend(FState& S, WebSocket::FOptions Options, bool Server, std::string& Error)
+	inline WebSocket::FOptions WebSocketBackend(FState& S, const FNativeCallContext& C, WebSocket::FOptions Options, bool Server, std::string& Error)
 	{
-		Options.Service = BackendService<WebSocket::Backend::IService>(S,
+		Options.Service = BackendService<WebSocket::Backend::IService>(S, C,
 		    Server ? WebSocket::Backend::ServerServiceId : WebSocket::Backend::ClientServiceId,
 		    Options.BackendId, WebSocket::Backend::ContractId, Error);
 		if (!Options.Service)

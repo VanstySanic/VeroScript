@@ -4,7 +4,7 @@ Ouvrez l’exemple GUI fourni, sélectionnez des éléments, triez une table vir
 
 ## 1. Préparer
 
-Utilisez un Runtime GUI compatible avec son répertoire `Vm/` et les fournisseurs configurés : plateforme/graphismes `sdl3`, GUI `rmlui`, images `stb`, police/mise en page `font-backend`. Travaillez dans un projet GUI existant dont l’environnement installé fournit ces services ; copier les sources n’installe aucun fournisseur. Conservez Runtime complet et ressources des fournisseurs.
+Utilisez un Runtime de bureau compatible et conservez son répertoire `Vm/`. Installez et activez `vs-gui` et les paquets des fournisseurs sélectionnés dans le projet. Cette leçon utilise `sdl3` pour la plateforme et le graphisme, `rmlui` pour le GUI, `stb` pour les images et `font-backend` pour les polices et la mise en page. Conservez leurs ressources avec le projet.
 
 Copiez ces trois fichiers dans le même répertoire de projet inscriptible : [main.vs](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/main.vs), [page.vswml](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswml) et [page.vswcss](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswcss). Conservez leurs noms et positions relatives, puis ouvrez un terminal dans ce répertoire.
 

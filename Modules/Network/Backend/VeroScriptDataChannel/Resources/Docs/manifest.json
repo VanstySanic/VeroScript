@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "module": "Modules/Network/Backend/VeroScriptDataChannel",
+  "user": [
+    {
+      "source": "User/{locale}/index.md",
+      "output": "{locale}/backends/datachannel.md"
+    }
+  ],
+  "developer": true
+}

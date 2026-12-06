@@ -2,6 +2,10 @@
 
 Installez **VeroScript**, puis **VeroScript GUI**. Les versions locales doivent fournir l’API outils 1. Le compagnon gère `.vswml` et `.vswcss` ; l’extension principale gère `.vs`, LSP, DAP, Runtime et les options de compilation. Les couleurs suivent le thème de VS Code.
 
+Pour les fichiers `.vs` qui utilisent les API GUI, installez et activez le paquet compatible `vs-gui` dans le projet. Le serveur de langage du Runtime de l’extension de base le détecte. Pour choisir un environnement d’analyse séparé, utilisez `veroscript.lsp.environmentPath`.
+
+Lorsque le serveur de langage du Runtime compatible analyse le projet, il reçoit les tampons `.vswml` ouverts pour analyser les fichiers `.vs` qui les importent. VeroScript GUI continue de fournir l’édition et les indications de structure du balisage. Les erreurs GUI natives s’affichent à leur emplacement dans le balisage. Une indication locale de structure est masquée tant que le diagnostic natif correspondant est présent.
+
 L’éditeur propose widgets, propriétés, `bind:`, `on:`, valeurs énumérées, chemins, survol, plan, pliage, paires de balises et couleurs hexadécimales à six/huit chiffres. Noms et alias Mark respectent la casse ; `bind:`/`on:` ne nécessitent pas `xmlns`. VSWCSS suit le sous-ensemble natif. Les messages structurels sont informatifs : le compilateur natif reste la référence. Le script intégré est coloré, sans LSP GUI ni analyse sémantique des expressions.
 
 Les indications intégrées couvrent ListView/ListItem, TreeView/TreeItem, TableView/TableColumn/TableRow, ComboBox, TabView/TabItem, Menu/MenuItem et Dialog, avec propriétés et événements hérités. SelectionColor / selection-color permet de modifier les couleurs dans le balisage ; Popup Placement propose below, right et center. Pour l’exécution, utilisez les fournisseurs GUI, les bibliothèques de scripts et les composants natifs issus de builds compatibles. Consultez le [framework GUI](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/fr-FR/Reference/Framework.md).
@@ -48,7 +52,7 @@ La complétion conserve les en-têtes et déclarations CSS inachevés en fin de 
 
 La compilation GUI exige la prise en charge native Application et produit le conteneur `.vsapp` standard. Le même fichier convient aux tâches GUI et aux commandes CLI générales inspect, de vérification et d’exécution, avec un hôte GUI et les fournisseurs requis. Recompilez les anciens artefacts GUI `.vsapp` bruts. Les backends restent explicitement choisis ; l’extension ne sélectionne pas automatiquement RmlUi.
 
-Utilisez un Runtime GUI complet et compatible, avec son module `Vm/`. La vérification et la compilation GUI peuvent exécuter des processeurs de compilation écrits en script : elles nécessitent la VM du Runtime et les fournisseurs GUI sélectionnés. Les fournisseurs restent sélectionnés explicitement ; les métadonnées de l’éditeur décrivent les déclarations éditables, pas l’implémentation des notifications.
+Utilisez un Runtime complet et compatible avec son module `Vm/`, et activez `vs-gui` et les fournisseurs compatibles requis dans le projet. La vérification et la compilation GUI peuvent exécuter des processeurs de compilation écrits en script : elles nécessitent la VM du Runtime et les fournisseurs GUI sélectionnés. Les fournisseurs restent sélectionnés explicitement ; les métadonnées de l’éditeur décrivent les déclarations éditables, pas l’implémentation des notifications.
 
 La CLI ordinaire peut vérifier le `.vsapp` généré comme conteneur autonome avec `--check`, ou sélectionner un environnement de paquets compatible avec `--path`. La vérification GUI sélectionne cet environnement avec `environmentPath`. Utilisez le Runtime corrigé et un environnement installé compatible ; après une mise à jour de Core ou de l’ABI, régénérez les environnements ciblant une compilation antérieure.
 

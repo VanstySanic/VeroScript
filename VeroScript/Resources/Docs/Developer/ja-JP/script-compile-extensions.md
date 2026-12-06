@@ -41,6 +41,8 @@ C++ は ScriptCompileExtensions、C は vs_interop_session_set_script_compile_op
 
 ツールとソース AOT は同じ準備プログラムを使い、独立出力は処理器 VM を保持しません。JIT は業務コード、コンパイル拡張は常に VM で実行します。キャッシュはホストのソース/import キーに加え構成と全依存を再検査します。
 
+ソースのみを使うブートストラップで、読み取ったソースと解決済みインポートの記録が完全な場合、キャッシュ再利用時に未読オーバーレイの内容を照合する必要がありません。実際に読み取ったソースの内容を確認し、記録したインポートを解決し直します。記録が不完全な場合やバイナリ依存関係がある場合は、全オーバーレイの内容を照合します。キャッシュがヒットした場合も、ブートストラップの処理量は現在の定数評価予算に計上されます。
+
 例：[builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs)、[main.vs](../../../Examples/ScriptCompileExtensions/main.vs)。
 
 <!-- docs-navigation -->

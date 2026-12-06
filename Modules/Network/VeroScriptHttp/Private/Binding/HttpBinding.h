@@ -14,14 +14,14 @@ namespace VeroScript::Http
 
 namespace VeroScript::NetworkBinding
 {
-	inline std::shared_ptr<Http::Backend::IClientService> HttpClientBackend(FState& S, std::string_view Backend, std::string& Error)
+	inline std::shared_ptr<Http::Backend::IClientService> HttpClientBackend(FState& S, const FNativeCallContext& C, std::string_view Backend, std::string& Error)
 	{
-		return BackendService<Http::Backend::IClientService>(S, Http::Backend::ClientServiceId, Backend,
+		return BackendService<Http::Backend::IClientService>(S, C, Http::Backend::ClientServiceId, Backend,
 		    Http::Backend::ClientContractId, Error);
 	}
-	inline Http::FServerOptions HttpServerBackend(FState& S, Http::FServerOptions Options, std::string& Error)
+	inline Http::FServerOptions HttpServerBackend(FState& S, const FNativeCallContext& C, Http::FServerOptions Options, std::string& Error)
 	{
-		Options.Service = BackendService<Http::Backend::IServerService>(S, Http::Backend::ServerServiceId,
+		Options.Service = BackendService<Http::Backend::IServerService>(S, C, Http::Backend::ServerServiceId,
 		    Options.BackendId, Http::Backend::ServerContractId, Error);
 		if (!Options.Service)
 		{

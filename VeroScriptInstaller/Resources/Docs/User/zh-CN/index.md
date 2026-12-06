@@ -2,6 +2,8 @@
 
 选择与你的操作系统和架构匹配的包。Runtime 用于运行脚本，包含 CLI、LSP 与 DAP；SDK 产品用于将 VeroScript 接入宿主应用。安装器部署所选组件；便携包可解压到自行选择的目录。
 
+0.3.1 的 Windows 安装器及其内嵌维护程序未进行代码签名。
+
 ## 选择产品
 
 | 产品 | 用途 |
@@ -24,11 +26,11 @@ Runtime 不会安装 SDK。安装器提供其包内实际包含的工具、AOT �
 
 Windows 启动 `.exe` 安装器；Linux 解压 `.tar.gz` 后运行其中的程序；macOS 打开 `.dmg` 后启动其中的 `.app`。按向导依次选择功能组件、安装位置，按需设置出现的文件关联选项，核对信息后执行安装。通过“下一步”和“上一步”切换页面；组件较多时分多页展示，窗口无需滚动。安装器不提供文档和示例的安装选项。安装器为 self-contained，目标机无需另外安装 .NET Runtime。Runtime 的 PATH 默认关闭；启用后请在新开的终端使用。
 
-安装器只在当前组件目标目录中查找属于本产品的有效记录；找到匹配安装后才进入更新模式，同版本重新打包也适用。更新保留用户自行创建的文件；若新包文件与用户文件冲突，会提示失败，需先移走冲突文件再重试。取消选择已安装的可选组件，会移除其受管理文件并保留用户文件。清除 PATH 选项只会移除该安装记录声明拥有的条目。
+安装器在所选根目录和默认根目录中查找本产品的有效记录。Windows 还会检查当前用户的 VeroScript 登记和本地 Runtime 路径。也可手动选择 `.veroscript-install.json`。所选目标中有匹配安装时可直接更新，同版本重新打包也适用。更新保留用户自行创建的文件；若新包文件与用户文件冲突，会提示失败，需先移走冲突文件再重试。取消选择已安装的可选组件，会移除其受管理文件并保留用户文件。清除 PATH 选项只会移除该安装记录声明拥有的条目。
 
 识别已有安装时，仅为尚未手动修改的组件、PATH 和受支持的文件关联选项回填安装记录中的默认值。更新和卸载确认页会明确说明是否移除此安装拥有的 PATH 条目。
 
-安装根目录是向导中选择的父目录，不是 `SDK/Core/<version>` 这样的组件目录。内置产品的组件目录带版本；产品版本不同时，即使使用相同根目录，也可以与旧版并行安装。安装器不会自动扫描、迁移或卸载其他版本。需要替换旧版时，先安装并确认新版可用，再使用旧版原安装器及安装记录卸载旧版。若要更换安装根目录，在新根目录安装、复制自己的文件，然后按原记录卸载旧安装；不要直接拖动受管理组件目录来迁移安装。
+安装根目录是向导中选择的父目录，不是 `SDK/Core/<version>` 这样的组件目录。内置产品的组件目录带版本；产品版本不同时，即使使用相同根目录，也可以与旧版并行安装。在安装位置页选择已有安装，即可确认替换、打开卸载入口或恢复中断的操作。若要保留不同版本并行使用，保持该选项为空。更换安装根目录前请备份自己的文件。
 
 ## Windows 原生运行库文件
 
@@ -45,33 +47,38 @@ Windows 包在原生程序及库旁附带匹配的 Visual C++ 运行库 DLL。�
 仅修复:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 仅卸载:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
 修复必须使用原先安装的同一份产品包（版本、平台、架构和 manifest 指纹一致），
 因此应保留原安装器。卸载不需要重新读取嵌入 payload。修复和卸载模式不能同时指定。
-当前未提供 Windows“已安装的应用”注册或开始菜单卸载入口，请使用以上命令入口。
+
+Windows 新安装会出现在当前用户的“设置 → 应用 → 已安装的应用”，可在离线时卸载。旧安装若没有登记，请使用向导或以上记录命令。
 
 卸载只移除受管理文件、安装器拥有的 PATH 条目，以及仍归属本安装的关联和图标注册值；有用户文件的目录会保留。
-若上次安装/卸载异常中断，再次读取安装记录、修复或卸载时会先恢复事务，再进入操作；
+如果安装或卸载中断，请在安装位置页选中受影响的条目，点击“恢复安装”后再重试。
 不要手动删除 `.veroscript-transaction-*.json`、stage 或 backup 目录来绕过恢复。
+
+<a id="retained-original-files"></a>
+
+操作完成或恢复后，若安装器保留了非托管的原始文件，向导会显示备份目录的绝对路径。可以按显示的路径找到原文件。
 
 ## Core SDK 的 CMake 使用方式
 
 将解压后的 SDK 根目录加入 `CMAKE_PREFIX_PATH`：
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -79,13 +86,17 @@ Core SDK 导入目标提供头文件目录、C++17 要求及系统链接依赖�
 
 Core SDK 提供 `VeroScript::VeroScript` 和 `VeroScript::VeroScriptTooling`，导入目标会传递公开头文件的编译要求。JIT 后端是独立模块，Core 不导出 `VeroScript::asmjit`。C++/AOT 库属于独立 C++ 产品。使用安装器部署的 Core SDK 时，把 `<install-root>/SDK/Core/<version>` 加入 `CMAKE_PREFIX_PATH`；`<install-root>` 是向导中选择的安装根目录。示例需另行获取，不包含在当前便携 SDK 或安装器内。
 
+<a id="linux-package-manager-prerequisites"></a>
+
+在 Linux 上使用已安装 Core SDK 发行版中的 `VeroScriptPackageManager` CMake 包时，需要为目标架构安装 OpenSSL 3 的开发头文件和链接库。官方 `EmbedMinimal` 示例启用 PackageManager 目标时也需要这些文件。AlmaLinux 或 RHEL 用户可安装 `openssl-devel`。如果 OpenSSL 安装在非默认位置，请通过 `OPENSSL_ROOT_DIR` 指定其安装前缀。
+
 ## C++ SDK 的 CMake 使用方式
 
 C++ SDK 是独立产品，但其静态库与 Core SDK 使用同一套公开 C++ ABI。将匹配的
 Core SDK 根目录和 C++ 产品的 `Runtime` 目录同时加入 `CMAKE_PREFIX_PATH`：
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -110,20 +121,20 @@ Core SDK 工具相对于 `bin` 自动发现包内的 `assets/stdlib` 和 `assets
 安装器提供英语、法语、日语、韩语、简体中文和繁体中文。可在窗口中选择语言，也可启动时传入 `--language`。初始语言跟随系统界面语言，无可匹配语言时使用英文。此设置只控制安装界面；脚本诊断请另用 CLI 的 `--lang` 或 SDK 语言 API。以下 Windows 示例的路径和版本请替换为实际下载文件：
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language zh-CN
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language zh-CN
 ```
 
 ## Linux/macOS 安装
 
-Linux 解压匹配的 `linux-x64` 或 `linux-arm64` `.tar.gz` 安装器后运行其中的程序；macOS 打开匹配的 `macos-x64` 或 `macos-arm64` `.dmg`，启动其中的安装器 `.app`。安装窗口需要图形桌面。修复和卸载使用与 Windows 相同的记录参数。下例使用 Linux；macOS 将 `installer` 设为原安装器的 `<installer>.app/Contents/MacOS/VeroScriptInstaller`，在只读映像中的应用上省略 `chmod`。所有示例路径均需替换为实际路径。解压便携 Runtime/SDK 归档时也应保留执行权限。
+Linux 解压匹配的 `linux-x64` 或 `linux-arm64` `.tar.gz` 安装器后运行其中的程序；macOS 打开匹配的 `macos-x64` 或 `macos-arm64` `.dmg`，启动其中的安装器 `.app`。安装窗口需要图形桌面。修复和卸载使用与 Windows 相同的记录参数。下例使用 Linux；macOS 将 `installer` 设为原安装器的 `<installer>.app/Contents/MacOS/VeroScriptInstaller`，在只读映像中的应用上省略 `chmod`。所有示例路径均需替换为实际路径。解压便携 Runtime/SDK 归档时也应保留执行权限。 若归档包含 `VeroScriptInstaller.Payload.zip`，请将两个文件解压到同一目录。
 
 请选择下面的一种操作，并将安装器和记录路径替换成实际路径。每条命令打开对应窗口，确认后才执行。
 
 仅修复:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -131,8 +142,8 @@ chmod +x "$installer"
 仅卸载:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -144,7 +155,7 @@ chmod +x "$installer"
 示例临时使用 UTF-8，确保 Windows PowerShell 5.1 正确显示声明中的字符，并在结束后恢复终端原来的编码。
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

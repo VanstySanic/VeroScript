@@ -79,17 +79,32 @@ namespace VeroScript::NetworkBinding
 	};
 
 	template <class T>
-	std::shared_ptr<T> BackendService(FState& State, std::string_view Service, std::string_view Backend,
-		std::string_view Contract, std::string& Error)
+	std::shared_ptr<T> BackendService(FState& State, const FNativeCallContext& Call,
+		std::string_view Service, std::string_view Backend,
+		std::string_view Contract, std::string& Error, std::string_view ContractVersion = "0.1.1")
 	{
-		if (!State.Backends)
+		if (State.Backends)
+		{
+			auto Value = State.Backends->Resolve(Service, Backend, Contract, ContractVersion, Error);
+			if (!Value) return {};
+			auto* Pointer = static_cast<T*>(Value.get());
+			return std::shared_ptr<T>(std::move(Value), Pointer);
+		}
+		const auto* Environment = Call.ScriptInvoker ? Call.ScriptInvoker->GetNativeServiceEnvironment() : nullptr;
+		if (!Environment)
 		{
 			Error = "network.backend_catalog_unavailable: the embedding host must provide its registered backend catalog";
 			return {};
 		}
-		auto Value = State.Backends->Resolve(Service, Backend, Contract, "0.1.1", Error);
-		if (!Value) return {};
-		auto* Pointer = static_cast<T*>(Value.get());
+		std::string Choice;
+		FBackendSelectionResult Selection;
+		auto Value = Environment->ResolveSharedNativeService(Service, Backend, Contract, ContractVersion, Choice, Selection, Error);
+		if (!Value)
+		{
+			Error = Network::BackendResolutionError(Service, Choice, Selection);
+			return {};
+		}
+		auto* Pointer = static_cast<T*>(Value->Get());
 		return std::shared_ptr<T>(std::move(Value), Pointer);
 	}
 

@@ -227,9 +227,10 @@ class DebugProcessTest {
 				})
 			assertFalse(com.vanstysanic.veroscript.jetbrains.debug.VeroScriptLineBreakpointType()
 				.canPutAt(position.file, 1, fixture.project))
-			val descriptor = com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspDescriptor(
-				com.intellij.openapi.project.ProjectManager.getInstance().defaultProject, RuntimeLayout(Path.of(".")))
-			assertFalse(descriptor.isSupportedFile(position.file))
+			withRiderFolderProject("vero debug source ") { project, _ ->
+				val descriptor = com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspDescriptor(project, RuntimeLayout(Path.of(".")))
+				assertFalse(descriptor.isSupportedFile(position.file))
+			}
 			fixture.server.client.continued(ContinuedEventArguments().apply { threadId = 1 })
 			fixture.server.client.stopped(StoppedEventArguments().apply { threadId = 1; reason = "step" })
 			await { fixture.positions.get() == 2 }

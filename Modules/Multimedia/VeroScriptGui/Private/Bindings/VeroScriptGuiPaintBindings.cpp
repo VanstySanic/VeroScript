@@ -5,7 +5,7 @@
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterPaintBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterPaintBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 	    std::string& Error)
 	{
 		const auto Double = FNativeTypeDesc::Scalar(ENativeType::Double);

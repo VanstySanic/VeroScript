@@ -75,8 +75,8 @@ def validate_install_root(repo: Path, source: Path, root: Path, home: Path, runt
 	return root
 
 
-def run(*arguments, env=None, capture=False):
-	result = subprocess.run([str(arg) for arg in arguments], check=True, env=env,
+def run(*arguments, capture=False, cwd=None):
+	result = subprocess.run([str(arg) for arg in arguments], check=True, cwd=cwd,
 							text=True, stdout=subprocess.PIPE if capture else None)
 	return result.stdout if capture else None
 
@@ -113,12 +113,11 @@ def main():
 		raise ValueError("Runtime stdlib or localization is missing")
 	project = module_root(repo) / "VeroScriptInstaller/Tool/VeroScriptInstaller.Tool.csproj"
 	if not project.is_file() or shutil.which("dotnet") is None:
-		raise ValueError("Local installation requires the installer Tool source and .NET 9 SDK (or a compatible newer SDK)")
+		raise ValueError("Local installation requires the installer Tool source and .NET 10 SDK")
 	scratch = repo / ".tmp"
 	require_unlinked_path(scratch)
 	scratch.mkdir(exist_ok=True)
-	env = os.environ.copy()
-	env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+	installer_directory = project.parent.parent
 	with tempfile.TemporaryDirectory(prefix="veroscript-runtime-install-", dir=scratch) as temporary:
 		stage = Path(temporary)
 		if stage.resolve().parent != scratch.resolve():
@@ -139,12 +138,12 @@ def main():
 		command = ("dotnet", "run", "--project", project, "-c", "Release", "--")
 		run(*command, "build-bundle", "--output", bundle, "--version", match[1],
 			"--profile", "runtime", "--platform", system, "--architecture", architecture,
-			"--source-runtime", runtime, env=env)
+			"--source-runtime", runtime, cwd=installer_directory)
 		install = [*command, "install", "--bundle", bundle, "--root", root, "--components", "runtime"]
 		if args.add_to_path:
 			install.append("--add-to-path")
 		validate_install_root(repo, source, root, home, match[1])
-		run(*install, env=env)
+		run(*install, cwd=installer_directory)
 	print(f"Installed Runtime: {root / 'Runtime' / match[1]}")
 	print(f"Installation record: {root / 'Runtime' / match[1] / '.veroscript-install.json'}")
 

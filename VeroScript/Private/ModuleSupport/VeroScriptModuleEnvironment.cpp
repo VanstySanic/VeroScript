@@ -9,6 +9,7 @@
 #include "VeroScriptRuntime.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptSourceMetadata.h"
+#include "VeroScriptStandardLibrary.h"
 #include "VeroScriptRun.h"
 #include "VeroScriptPackage.h"
 #include "VeroScriptPackagePath.h"
@@ -21,6 +22,18 @@ namespace VeroScript
 {
 	namespace
 	{
+		struct FEnvironmentDependencyReader
+		{
+			const FModuleEnvironment* Environment;
+			bool bHasFallback;
+			std::function<bool(std::string_view, std::string&)> Read;
+
+			bool operator()(std::string_view Path, std::string& Content) const
+			{
+				return Read(Path, Content);
+			}
+		};
+
 		bool MemoryPath(const std::string& S)
 		{
 			return S.rfind("veroscript-module:/", 0) == 0;
@@ -339,6 +352,15 @@ namespace VeroScript
 		}
 		const auto& SC = C.ScriptCompileExtensions;
 		Add("script-extensions");
+		if (SC.bDisableVmBackend)
+		{
+			if (SC.VmBackendFactory || !SC.VmBackendPath.empty())
+			{
+				Error = "disabled compiler VM cannot specify a factory or path";
+				return {};
+			}
+			Add("vm-disabled");
+		}
 		if (SC.VmBackendFactory && !SC.VmBackendPath.empty())
 		{
 			Error = "compiler VM factory and path are exclusive";
@@ -460,6 +482,21 @@ namespace VeroScript
 		{
 			ModuleSupport::Append(E->ExecutionFingerprint, Choice.first);
 			ModuleSupport::Append(E->ExecutionFingerprint, Choice.second);
+		}
+		if (!C.ServiceConfiguration.empty())
+		{
+			ModuleSupport::Append(E->ExecutionFingerprint, "service-configuration");
+			ModuleSupport::Append(E->ExecutionFingerprint, std::to_string(C.ServiceConfiguration.size()));
+			for (const auto& Service : C.ServiceConfiguration)
+			{
+				ModuleSupport::Append(E->ExecutionFingerprint, Service.first);
+				ModuleSupport::Append(E->ExecutionFingerprint, std::to_string(Service.second.size()));
+				for (const auto& Setting : Service.second)
+				{
+					ModuleSupport::Append(E->ExecutionFingerprint, Setting.first);
+					ModuleSupport::Append(E->ExecutionFingerprint, Setting.second);
+				}
+			}
 		}
 		for (const auto& Provider : C.ServiceProviders)
 		{
@@ -700,6 +737,31 @@ namespace VeroScript
 		Content = ResourceDependencyContent(Data);
 		return Data.bExists;
 	}
+	bool FModuleEnvironment::ProvidesDependencyReader(const FCompileProcessingOptions& Processing) const noexcept
+	{
+		const auto* Reader = Processing.ReadDependency.target<FEnvironmentDependencyReader>();
+		return Reader && Reader->Environment == this && !Reader->bHasFallback;
+	}
+	std::shared_ptr<const IHostBindingCatalog> FModuleEnvironment::GetOwnedStandardBindings(
+	    const IHostBindingCatalog* Requested) const
+	{
+		const auto& Snapshot = Description.Bindings;
+		if (!Requested || !Snapshot || !Snapshot->IsRuntimeSnapshot() || !Snapshot->GetRevision())
+		{
+			return {};
+		}
+		const std::lock_guard Lock(StandardBindingsMutex);
+		if (!StandardBindings && Requested == Snapshot.get())
+		{
+			StandardBindings = StandardLibrary::MergeBindingSnapshot(Snapshot);
+		}
+		if (StandardBindings && StandardBindings->GetRevision() == Snapshot->GetRevision() &&
+		    (Requested == Snapshot.get() || Requested == StandardBindings.get()))
+		{
+			return StandardBindings;
+		}
+		return {};
+	}
 	bool FModuleEnvironment::Apply(FCompileOptions& Options, std::string& Error) const
 	{
 		Error.clear();
@@ -741,23 +803,26 @@ namespace VeroScript
 		const auto EnvironmentCheck = Processing.CheckCancelled, CallerCheck = O.CompileProcessing.CheckCancelled;
 		const auto EnvironmentControl = Description.ScriptCompileExtensions.ExecutionControl,
 		           CallerControl = O.ScriptCompileExtensions.ExecutionControl;
-		Processing.CheckCancelled = [EnvironmentCheck, CallerCheck, EnvironmentControl, CallerControl]
+		if (EnvironmentCheck || CallerCheck || EnvironmentControl || CallerControl)
 		{
-			if (EnvironmentCheck)
+			Processing.CheckCancelled = [EnvironmentCheck, CallerCheck, EnvironmentControl, CallerControl]
 			{
-				EnvironmentCheck();
-			}
-			if (CallerCheck)
-			{
-				CallerCheck();
-			}
+				if (EnvironmentCheck)
+				{
+					EnvironmentCheck();
+				}
+				if (CallerCheck)
+				{
+					CallerCheck();
+				}
 
-			if ((EnvironmentControl && EnvironmentControl->IsCancellationRequested()) ||
-			    (CallerControl && CallerControl->IsCancellationRequested()))
-			{
-				throw std::runtime_error("compilation extension cancelled");
-			}
-		};
+				if ((EnvironmentControl && EnvironmentControl->IsCancellationRequested()) ||
+				    (CallerControl && CallerControl->IsCancellationRequested()))
+				{
+					throw std::runtime_error("compilation extension cancelled");
+				}
+			};
+		}
 		if (O.CompileProcessing.ReadDependency)
 		{
 			Processing.ReadDependency = O.CompileProcessing.ReadDependency;
@@ -798,7 +863,7 @@ namespace VeroScript
 		O.SourceOverlays.insert(O.SourceOverlays.end(), Overlays.begin(), Overlays.end());
 		auto Reader = Processing.ReadDependency;
 		const FResourceWork Work{Processing.CheckCancelled, Processing.MaxInputBytes};
-		Processing.ReadDependency = [E = shared_from_this(), Reader, Overlays = O.SourceOverlays, Work](
+		auto ReadEnvironmentDependency = [E = shared_from_this(), Reader, Overlays = O.SourceOverlays, Work](
 		                                std::string_view Path, std::string& Content)
 		{
 			const std::string Name(Path);
@@ -896,6 +961,8 @@ namespace VeroScript
 			}
 			return true;
 		};
+		Processing.ReadDependency = FEnvironmentDependencyReader{
+		    this, static_cast<bool>(Reader), std::move(ReadEnvironmentDependency)};
 		O.CompileProcessing = std::move(Processing);
 		for (const auto& P : Description.ImportPaths)
 		{
@@ -917,14 +984,11 @@ namespace VeroScript
 
 		const auto& Policy = Description.ScriptCompileExtensions;
 		auto& Extensions = O.ScriptCompileExtensions;
-		if (!Extensions.VmBackendFactory && Extensions.VmBackendPath.empty())
+		if (!Extensions.bDisableVmBackend && !Extensions.VmBackendFactory && Extensions.VmBackendPath.empty())
 		{
+			Extensions.bDisableVmBackend = Policy.bDisableVmBackend;
 			Extensions.VmBackendFactory = Policy.VmBackendFactory;
 			Extensions.VmBackendPath = Policy.VmBackendPath;
-		}
-		if (!Extensions.VmBackendFactory && Extensions.VmBackendPath.empty() && Description.ExecutionBackends.Vm && ResolveBackendSelection("vm", {}, Description.SelectedBackends) != DisabledBackend && !Description.ExecutionBackends.Vm({}, Extensions.VmBackendFactory, Error))
-		{
-			return false;
 		}
 		if (Extensions.VmBackendFactory && !Extensions.VmBackendPath.empty())
 		{

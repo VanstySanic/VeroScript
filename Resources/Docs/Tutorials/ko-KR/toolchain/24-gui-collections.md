@@ -4,7 +4,7 @@
 
 ## 1. 준비
 
-`Vm/` 디렉터리를 유지한 호환 GUI Runtime과 설정된 플랫폼/그래픽 `sdl3`, GUI `rmlui`, 이미지 `stb`, 글꼴/텍스트 레이아웃 `font-backend` 공급자를 사용하세요. 이 서비스를 제공하는 설치 환경이 있는 기존 GUI 프로젝트에서 작업합니다. 소스 복사만으로 공급자가 설치되지는 않습니다. 전체 Runtime 및 공급자 리소스를 유지하세요.
+일치하는 데스크톱 Runtime을 사용하고 배포본의 `Vm/` 디렉터리를 유지합니다. 예제 프로젝트에서 `vs-gui`와 선택한 공급자 패키지를 설치하고 활성화하세요. 이 튜토리얼은 플랫폼과 그래픽에 `sdl3`, GUI에 `rmlui`, 이미지에 `stb`, 글꼴 및 텍스트 레이아웃에 `font-backend`를 사용합니다. 공급자 리소스도 프로젝트와 함께 유지하세요.
 
 [main.vs](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/main.vs), [page.vswml](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswml), [page.vswcss](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswcss) 세 파일을 쓰기 가능한 같은 프로젝트 디렉터리에 복사하고 이름과 상대 위치를 유지하세요. 해당 디렉터리에서 터미널을 엽니다.
 

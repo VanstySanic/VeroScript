@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <utility>
 
 namespace VeroScript
 {
@@ -66,8 +67,26 @@ namespace VeroScript
 		return true;
 	}
 
-	bool DecodeArtifact(const FArtifactRequest& Request, const FArtifactWork& Work,
-		FArtifactData& Data, std::string& Error, const IArtifactDecoder* Decoder)
+	static std::string ArtifactMetadataIdentity(const FArtifactData& Data)
+	{
+		std::string Identity;
+		const auto Append = [&](const std::string_view Value)
+		{
+			Identity += std::to_string(Value.size()) + ":";
+			Identity.append(Value);
+		};
+		Append(Data.ContentIdentity);
+		Append(Data.TrustIdentity);
+		if (Data.SignatureRecords)
+		{
+			Append(CompileInputs::InputDigest(*Data.SignatureRecords));
+		}
+		return Identity;
+	}
+
+	static bool DecodeArtifactImpl(const FArtifactRequest& Request, const FArtifactWork& Work,
+		FArtifactData& Data, std::string& Error, const IArtifactDecoder* Decoder,
+		CompileInputs::FLibraryDecodeProof* Proof)
 	{
 		Error.clear();
 		if (Request.Path.find('\0') != std::string::npos)
@@ -88,7 +107,7 @@ namespace VeroScript
 		}
 		if (!Data.SignatureRecords && Data.TrustIdentity.empty() && PathUtil::FromUtf8(Request.Path).is_absolute())
 		{
-			const auto Sidecar = PathUtil::FromUtf8(Request.Path + ".sig.json");
+			const auto Sidecar = PathUtil::FromUtf8(CompileInputs::ArtifactSignaturePath(Request.Path));
 			std::error_code Ec;
 			const auto Status = std::filesystem::symlink_status(Sidecar, Ec);
 			if (Ec && Ec != std::errc::no_such_file_or_directory)
@@ -111,6 +130,10 @@ namespace VeroScript
 			{
 				Inputs->Resolve(PathUtil::ToUtf8(Sidecar), false);
 			}
+		}
+		if (Proof && !Proof->bPlainFile)
+		{
+			Proof->DecodeInputIdentity = ArtifactMetadataIdentity(Data);
 		}
 		if (Decoder)
 		{
@@ -149,9 +172,50 @@ namespace VeroScript
 		return true;
 	}
 
-	bool ReadArtifact(const FArtifactRequest& Request, const FArtifactWork& Work,
+	bool DecodeArtifact(const FArtifactRequest& Request, const FArtifactWork& Work,
+		FArtifactData& Data, std::string& Error, const IArtifactDecoder* Decoder)
+	{
+		return DecodeArtifactImpl(Request, Work, Data, Error, Decoder, nullptr);
+	}
+
+	static bool DecodeObservedLibrary(const VeroScriptModuleLoader& Loader,
+		const FArtifactRequest& Request, const FArtifactWork& Work, FArtifactData& Data,
+		std::string& Error, const IArtifactDecoder* Decoder, const bool bDefaultReader)
+	{
+		const auto* Observer = CompileInputs::FLibraryReadScope::ForLoader(Loader);
+		if (!Observer)
+		{
+			return DecodeArtifact(Request, Work, Data, Error, Decoder);
+		}
+		Observer->Read(Request.Path, {reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()});
+		CompileInputs::FLibraryDecodeProof Proof;
+		Proof.bPlainFile = bDefaultReader && !Decoder;
+		// The default decoder consults signature sidecars for absolute paths.
+		Proof.bObservedMissingSidecar = Proof.bPlainFile && PathUtil::FromUtf8(Request.Path).is_absolute();
+		if (!DecodeArtifactImpl(Request, Work, Data, Error, Decoder, &Proof))
+		{
+			return false;
+		}
+		Proof.Size = Data.Bytes.size();
+		Proof.Sha256 = CompileInputs::InputDigest({reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()});
+		if (!Proof.bPlainFile)
+		{
+			Proof.OutputIdentity = ArtifactMetadataIdentity(Data);
+		}
+		Observer->Decoded(Request.Path, std::move(Proof));
+		return true;
+	}
+
+	bool CompileInputs::DecodeLibraryArtifact(const VeroScriptModuleLoader& Loader,
+		const FArtifactRequest& Request, const FArtifactWork& Work, FArtifactData& Data,
+		std::string& Error, const IArtifactDecoder* Decoder)
+	{
+		return DecodeObservedLibrary(Loader, Request, Work, Data, Error, Decoder, false);
+	}
+
+	static bool ReadArtifactImpl(const FArtifactRequest& Request, const FArtifactWork& Work,
 		FArtifactData& Data, std::string& Error, const IArtifactReader* Reader,
-		const IArtifactDecoder* Decoder)
+		const IArtifactDecoder* Decoder, const VeroScriptModuleLoader* Loader)
 	{
 		Data = {};
 		Error.clear();
@@ -168,6 +232,21 @@ namespace VeroScript
 			Data = {};
 			return false;
 		}
-		return DecodeArtifact(Request, Work, Data, Error, Decoder);
+		return Loader ? DecodeObservedLibrary(*Loader, Request, Work, Data, Error, Decoder, !Reader)
+		              : DecodeArtifact(Request, Work, Data, Error, Decoder);
+	}
+
+	bool ReadArtifact(const FArtifactRequest& Request, const FArtifactWork& Work,
+		FArtifactData& Data, std::string& Error, const IArtifactReader* Reader,
+		const IArtifactDecoder* Decoder)
+	{
+		return ReadArtifactImpl(Request, Work, Data, Error, Reader, Decoder, nullptr);
+	}
+
+	bool CompileInputs::ReadLibraryArtifact(const VeroScriptModuleLoader& Loader,
+		const FArtifactRequest& Request, const FArtifactWork& Work, FArtifactData& Data,
+		std::string& Error, const IArtifactReader* Reader, const IArtifactDecoder* Decoder)
+	{
+		return ReadArtifactImpl(Request, Work, Data, Error, Reader, Decoder, &Loader);
 	}
 }

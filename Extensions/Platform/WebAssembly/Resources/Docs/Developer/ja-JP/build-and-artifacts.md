@@ -1,5 +1,10 @@
 # WebAssembly build と artifact 契約
 
+## ビルドと検証ツール
+
+エンジンのビルドには Emscripten と CMake を使用します。検証済みの Emscripten SDK は `4.0.23` です。
+検証には Node.js 20 以降、npm、Chromium ブラウザーが必要です。検証済みの Node.js は `24.19.0` です。
+
 ## Emscripten モジュール
 
 WebAssembly CMake target は `VeroScriptWebAssembly` を core に link し、shared module entry point から interactive input 対応 `veroscript-engine` と非対応 `veroscript-engine-fast` の二 executable を作成します。両方が `stdlib/` と `localization/` を virtual filesystem に embed します。

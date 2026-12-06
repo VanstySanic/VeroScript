@@ -22,7 +22,7 @@ import com.intellij.testFramework.TestApplicationManager
 import com.jetbrains.rider.completion.RiderFrontendLanguagesPreselectionStrategy
 import com.jetbrains.rider.completion.RiderTypingSessionPreselectionStrategy
 import com.vanstysanic.veroscript.jetbrains.language.VeroScriptFileType
-import com.vanstysanic.veroscript.jetbrains.language.VeroScriptCompletionPreselection
+import com.vanstysanic.veroscript.jetbrains.rider.VeroScriptCompletionPreselection
 import com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptCompletionSupport
 import org.eclipse.lsp4j.*
 import org.eclipse.lsp4j.jsonrpc.messages.Either

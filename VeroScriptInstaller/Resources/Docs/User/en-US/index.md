@@ -2,6 +2,8 @@
 
 Choose the package for your operating system and architecture. The Runtime runs scripts and includes CLI, LSP and DAP; SDK products let you embed VeroScript in a host application. Installers install selected components. Portable archives can be extracted to a directory of your choice.
 
+The Windows installers for 0.3.1 and their bundled maintenance executables are unsigned.
+
 ## Choose a product
 
 | Product | Use |
@@ -24,11 +26,11 @@ For an indexed release collection, open `release-index.json` and follow the entr
 
 On Windows, launch the `.exe` installer. On Linux, extract the `.tar.gz` and run its program; on macOS, open the `.dmg` and launch its `.app`. Follow the wizard: choose functional components, choose the destination, configure file associations when offered, review your choices, then install. Use Next and Back to move between pages; larger component lists use additional pages without scrolling the window. Documentation and examples are not installation options. The installer is self-contained: the target machine does not need a separately installed .NET Runtime. Runtime PATH integration is off by default; open a new terminal after enabling it.
 
-The installer checks its current component destination directories for valid records belonging to the same product. It enters update mode only when it finds a matching installation there, including a rebuilt package with the same product version. Updates preserve files created by users. A conflict between a new package file and a user file fails; move the conflicting file before retrying. Deselecting an installed optional component removes its managed files but preserves user files. Clearing the PATH option removes only entries the installation record owns.
+The installer checks the selected and default roots for valid records belonging to the same product. Windows also checks this user’s VeroScript registrations and local Runtime paths. You can browse for a `.veroscript-install.json` record. It updates a matching installation at the selected destination, including a rebuilt package of the same version. Updates preserve files created by users. A conflict between a new package file and a user file fails; move the conflicting file before retrying. Deselecting an installed optional component removes its managed files but preserves user files. Clearing the PATH option removes only entries the installation record owns.
 
 When an existing installation is detected, its record supplies defaults only for component, PATH and supported file-association choices you have not edited. Update and uninstall confirmation pages explicitly identify removal of an owned PATH entry.
 
-The installation root is the parent directory selected in the wizard, not a component directory such as `SDK/Core/<version>`. Built-in products use versioned component directories: a different product version can be installed alongside an older one even under the same root. The installer does not automatically scan, migrate or uninstall other versions. To replace an older version, install and verify the new one, then uninstall the old one using its original installer and record. To change the installation root, install at the new root, copy your own files, and uninstall the old installation from its record; do not drag managed component directories to relocate them.
+The installation root is the parent directory selected in the wizard, not a component directory such as `SDK/Core/<version>`. Built-in products use versioned component directories: a different product version can be installed alongside an older one even under the same root. Choose an existing installation on the location page to review replacing it or to open its uninstall or recovery action. Leave that choice clear to keep a different version alongside the new one. Keep a backup of your files before changing the installation root.
 
 ## Windows native runtime files
 
@@ -43,29 +45,35 @@ Choose one operation below. Replace the sample installer and record paths with y
 Repair only:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Uninstall only:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
-Repair must use the original product package: version, platform, architecture, and manifest fingerprint must match the installed record. Retain the original installer. Uninstall does not reread the embedded payload. Repair and uninstall modes cannot be specified together. Windows "Installed apps" registration and a Start-menu uninstall entry are not currently provided; use the commands above.
+Repair must use the original product package: version, platform, architecture, and manifest fingerprint must match the installed record. Retain the original installer. Uninstall does not reread the embedded payload. Repair and uninstall modes cannot be specified together.
 
-Uninstall removes only managed files, installer-owned PATH entries and association/icon values still owned by this installation; directories containing user files are retained. If a previous install or uninstall was interrupted, reading the record, repairing, or uninstalling first recovers the transaction. Do not delete `.veroscript-transaction-*.json`, staging directories, or backup directories by hand to bypass recovery.
+New Windows installations appear for the current user under Settings → Apps → Installed apps. This uninstall entry works offline. For an older installation without an entry, use the wizard or the record command above.
+
+Uninstall removes only managed files, installer-owned PATH entries and association/icon values still owned by this installation; directories containing user files are retained. If an operation was interrupted, open the installer’s location page, select the affected installation and choose Recover installation before retrying. Do not delete `.veroscript-transaction-*.json`, staging directories, or backup directories by hand to bypass recovery.
+
+<a id="retained-original-files"></a>
+
+If the installer keeps unmanaged original files after completing or recovering an operation, the wizard displays the absolute path of the backup directory. Use that path to find the original files.
 
 ## Use the Core SDK from CMake
 
 Add the extracted SDK root to `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -73,12 +81,16 @@ The Core SDK imported target supplies include directories, the C++17 requirement
 
 The Core SDK provides `VeroScript::VeroScript` and `VeroScript::VeroScriptTooling`. Its imported targets propagate the public-header compile requirements. The JIT backend is a separate module; Core does not export `VeroScript::asmjit`. C++/AOT libraries belong to the separate C++ product. For an installer-deployed Core SDK, add `<install-root>/SDK/Core/<version>` to `CMAKE_PREFIX_PATH`; `<install-root>` is the destination selected in the wizard. Obtain examples separately; they are not included in the portable SDK or current installer.
 
+<a id="linux-package-manager-prerequisites"></a>
+
+When using the installed `VeroScriptPackageManager` CMake package from the Linux Core SDK distribution, provide the OpenSSL 3 development headers and link libraries for your target architecture. This includes the official `EmbedMinimal` example when it enables the PackageManager target. On AlmaLinux or RHEL, install `openssl-devel`. For an OpenSSL installation in a nonstandard location, set `OPENSSL_ROOT_DIR` to its installation prefix.
+
 ## Use the C++ SDK from CMake
 
 The C++ SDK is a separate product, but its static library and the Core SDK share one public C++ ABI. Add both the matching Core SDK root and the C++ product's `Runtime` directory to `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -103,20 +115,20 @@ Obtain the matching Resources distribution separately. Open `Resources/Docs/READ
 The installer provides English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese. Choose a language in the window, or pass `--language` at startup. It initially follows the system UI language and uses English when no supported language matches. This controls the installer UI; use CLI `--lang` or SDK language APIs separately for script diagnostics. In this Windows example, replace the installer path and version with your downloaded file:
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language en-US
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language en-US
 ```
 
 ## Linux/macOS installation
 
-On Linux, extract the matching `linux-x64` or `linux-arm64` `.tar.gz` installer and run its program. On macOS, open the matching `macos-x64` or `macos-arm64` `.dmg` and launch the installer `.app` inside it. A graphical desktop is required. Repair and uninstall accept the same record switches as on Windows. The examples below use Linux; on macOS, set `installer` to the original `<installer>.app/Contents/MacOS/VeroScriptInstaller` and omit `chmod` for an app on a read-only disk image. Replace all sample paths with your own. Preserve executable permissions when extracting portable Runtime/SDK archives.
+On Linux, extract the matching `linux-x64` or `linux-arm64` `.tar.gz` installer and run its program. On macOS, open the matching `macos-x64` or `macos-arm64` `.dmg` and launch the installer `.app` inside it. A graphical desktop is required. Repair and uninstall accept the same record switches as on Windows. The examples below use Linux; on macOS, set `installer` to the original `<installer>.app/Contents/MacOS/VeroScriptInstaller` and omit `chmod` for an app on a read-only disk image. Replace all sample paths with your own. Preserve executable permissions when extracting portable Runtime/SDK archives. Extract both files together if the archive includes `VeroScriptInstaller.Payload.zip`.
 
 Choose one operation below. Replace the sample installer and record paths with your own. Each command opens its respective window and runs only after confirmation.
 
 Repair only:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -124,8 +136,8 @@ chmod +x "$installer"
 Uninstall only:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -137,7 +149,7 @@ The project’s full [MIT license](../../../../../LICENSE) is included in this d
 The example temporarily uses UTF-8 so notice characters display correctly in Windows PowerShell 5.1, then restores the terminal’s original encoding.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

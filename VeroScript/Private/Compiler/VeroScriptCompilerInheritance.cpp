@@ -1712,9 +1712,21 @@ namespace VeroScript
 					{
 						continue;
 					}
+					const bool bIntroducesSlot = Method.bVirtual || Method.bOverride;
+					const bool bConversion = Method.Name.rfind("operator conv ", 0) == 0;
+					// A normal method can only affect an existing slot with the same
+					// name. Conversions may match after canonicalizing their type.
+					if (!bIntroducesSlot && std::none_of(OutSlots.begin(), OutSlots.end(),
+					        [&](const FVirtualSlot& Slot)
+					{
+						return bConversion || Slot.MethodName == Method.Name;
+					}))
+					{
+						continue;
+					}
 					const std::vector<std::string> Params =
 					    CanonicalMethodParamTypeNames(Method, ModulePath, Subst);
-					std::string Signature = Method.Name.rfind("operator conv ", 0) == 0
+					std::string Signature = bConversion
 					    ? ConversionOperatorMethodName(CanonicalTypeNameForCoercion(QualifyTypeName(
 					          NormalizeTypeAlias(SubstituteTypeNameWith(Method.ReturnType, Subst), ModulePath),
 					          ModulePath)))
@@ -1731,7 +1743,7 @@ namespace VeroScript
 					        SubstituteTypeNameWith(Method.ReturnType, Subst),
 					        ModulePath),
 					    ModulePath);
-					if (Method.Name.rfind("operator conv ", 0) == 0)
+					if (bConversion)
 					{
 						ReturnType = CanonicalTypeNameForCoercion(ReturnType);
 					}
@@ -1751,7 +1763,7 @@ namespace VeroScript
 							bOverrode = true;
 						}
 					}
-					if (!bOverrode && (Method.bVirtual || Method.bOverride))
+					if (!bOverrode && bIntroducesSlot)
 					{
 						OutSlots.push_back(FVirtualSlot{
 						    Linkage + "::" + Signature,

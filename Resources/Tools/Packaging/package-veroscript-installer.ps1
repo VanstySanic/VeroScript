@@ -133,10 +133,12 @@ try
 		'--bundle', $BundleDirectory, '--output', $EmbeddedArchive)
 
 	Write-Host "Publishing localized single-file installer ($Runtime)..." -ForegroundColor Cyan
+	$MaintenanceRoot = Join-Path $BundleDirectory 'maintenance-publish'
+	$Maintenance = Publish-VeroScriptMaintenanceExecutable $RepoRoot $InstallerProject $Runtime $MaintenanceRoot $SigningCertificateThumbprint $TimestampServer -RequireSignature:$RequireSignature
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('publish', $InstallerProject, '-c', 'Release', '-r', $Runtime, '--self-contained', 'true',
 		'-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true',
-		'-p:PublishTrimmed=false', '-p:DebugType=None', '-p:DebugSymbols=false', "-p:Version=$Version",
-		"-p:InstallerBundleArchive=$EmbeddedArchive", '-o', $PublishDirectory)
+		'-p:PublishTrimmed=false', '-p:DebugType=None', '-p:DebugSymbols=false',
+		"-p:InstallerBundleArchive=$EmbeddedArchive", "-p:InstallerMaintenanceExecutable=$Maintenance", '-o', $PublishDirectory)
 
 	$PublishedInstaller = Join-Path $PublishDirectory 'VeroScriptInstaller.exe'
 	if (-not (Test-Path -LiteralPath $PublishedInstaller -PathType Leaf))
@@ -164,6 +166,8 @@ try
 		-CertificateThumbprint $SigningCertificateThumbprint `
 		-TimestampServer $TimestampServer `
 		-RequireSignature:$RequireSignature
+	Assert-VeroScriptPublishedInstallerSignatures -Path $InstallerStage -Target $Runtime `
+		-SigningCertificateThumbprint $SigningCertificateThumbprint -RequireSignature:$RequireSignature
 	foreach ($VerificationArgument in @('--verify-localization', '--verify-embedded-bundle')) {
 		$SignedVerification = Start-Process -FilePath $InstallerStage `
 			-ArgumentList $VerificationArgument -WindowStyle Hidden -Wait -PassThru

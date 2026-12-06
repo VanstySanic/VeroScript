@@ -49,7 +49,7 @@ Le groupe Python possède le projet PEP 517 dans `Extensions/Language/Python/pyp
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.3.1
 ```
 
 ## Contrôle des métadonnées de distribution

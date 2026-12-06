@@ -3,7 +3,7 @@
 
 #include "VeroScriptGuiSource.h"
 #include "VeroScriptMethodKey.h"
-#include "VeroScriptLexer.h"
+#include "VeroScriptScriptFragment.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptTemplate.h"
 #include "VeroScriptTypeScope.h"
@@ -125,11 +125,11 @@ namespace VeroScript::Gui
 
 	std::string GuiScopedBody(const std::string& Source, const std::string& TypeName, bool bAllowInternalChildren)
 	{
-		VeroScriptLexer Lexer(Source);
-		const auto& Tokens = Lexer.Tokenize();
-		if (Lexer.HasError())
+		const auto Tokenized = TokenizeScript(Source);
+		const auto& Tokens = Tokenized.Tokens;
+		if (!Tokenized.Error.empty())
 		{
-			throw std::runtime_error(Lexer.GetErrorMessage());
+			throw std::runtime_error(Tokenized.Error);
 		}
 		const auto Suffix = GuiScopeSuffix(TypeName);
 		std::string Result;
@@ -336,15 +336,45 @@ namespace VeroScript::Gui
 		return Result + '"';
 	}
 
-	void GuiSubmitMembers(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output,
+	void FGuiCompilerOutput::AddDeclaration(FCompileScope Scope, std::string Source)
+	{
+		FCompileGenerationOperation Operation;
+		Operation.Kind = ECompileOperation::AddDeclaration;
+		Operation.Scope = std::move(Scope);
+		Operation.Source = std::move(Source);
+		SubmitOperation(std::move(Operation));
+	}
+
+	void FGuiCompilerOutput::ReplaceBody(std::string Id, std::uint64_t Snapshot, std::string Source)
+	{
+		FCompileGenerationOperation Operation;
+		Operation.Kind = ECompileOperation::ReplaceBody;
+		Operation.TargetId = std::move(Id);
+		Operation.Snapshot = Snapshot;
+		Operation.Source = std::move(Source);
+		SubmitOperation(std::move(Operation));
+	}
+
+	void FGuiCompilerOutput::EditSource(FSourceRange Range, std::string Source,
+	    std::vector<FSourceDocument::FMapping> Mappings)
+	{
+		FCompileGenerationOperation Operation;
+		Operation.Kind = ECompileOperation::EditSource;
+		Operation.EditRange = std::move(Range);
+		Operation.Source = std::move(Source);
+		Operation.SourceMappings = std::move(Mappings);
+		SubmitOperation(std::move(Operation));
+	}
+
+	void GuiSubmitMembers(const FCompileProcessingContext& Context, FGuiCompilerOutput& Output,
 						  const std::string& Owner, const std::string& Source, FAnnotationSourcePosition Location,
 						  const std::vector<FSourceDocument::FMapping>& Mappings)
 	{
-		VeroScriptLexer Lexer(Source);
-		const auto& Tokens = Lexer.Tokenize();
-		if (Lexer.HasError())
+		const auto Tokenized = TokenizeScript(Source);
+		const auto& Tokens = Tokenized.Tokens;
+		if (!Tokenized.Error.empty())
 		{
-			throw std::runtime_error(Lexer.GetErrorMessage());
+			throw std::runtime_error(Tokenized.Error);
 		}
 		std::string Access = "private:";
 		std::size_t Begin = 0;

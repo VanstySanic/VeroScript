@@ -2,7 +2,7 @@
 
 [교체 가능한 VM 백엔드](vm-backends.md)
 
-바이트코드 식별자는 고정된 `VSBC`입니다. 형식 버전은 제품 버전을 따르며 현재 `0.2.1`입니다. 이전 개발 빌드의 산출물은 다시 생성해야 합니다.
+바이트코드 식별자는 고정된 `VSBC`입니다. 형식 버전은 제품 버전을 따르며 현재 `0.3.1`입니다. 이전 개발 빌드의 산출물은 다시 생성해야 합니다.
 
 코어는 lexer, parser, AST, preprocessor, compiler, bytecode, VM, code generation, JIT, module, package, debugger, host binding, reflection, serialization, concurrency, mutation, localization을 소유합니다.
 
@@ -50,11 +50,11 @@ compiler는 lambda capture와 generic bound를 AST에 기록하고 source locati
 
 [전처리기 — 공개 매크로](../../User/ko-KR/language-basics/preprocessor.md#exported-macro-contract)을 참조하세요.
 
-VSBC 0.2.1은 검증된 공개 매크로 표를 끝에 저장합니다. 캐시와 `.vslib`는 표를 보존하며 `.vsapp`는 빈 표를 기록합니다. 이전 바이너리 패키지도 다시 생성해야 합니다. 전처리는 최종 출력의 가져오기 지점에서 멈추고 대상 인터페이스 준비 후 계속됩니다. 모듈 준비에는 제한된 힙 스택을 사용합니다.
+`VSBC`는 검증된 공개 매크로 표를 끝에 저장합니다. 캐시와 `.vslib`는 표를 보존하며 `.vsapp`는 빈 표를 기록합니다. 이전 바이너리 패키지도 다시 생성해야 합니다. 전처리는 최종 출력의 가져오기 지점에서 멈추고 대상 인터페이스 준비 후 계속됩니다. 모듈 준비에는 제한된 힙 스택을 사용합니다.
 
 ## 컴파일 시점 주석 처리
 
-동결된 네이티브 처리기 레지스트리는 `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling 또는 `FCodegenOptions`로 전달합니다. `@Name`은 `@Name()`과 같으며 순서가 있는 플래그, 이름 있는 스칼라 인수와 중첩 그룹을 보존합니다. 미등록 주석은 메타데이터로 남습니다. 단일 선언 단계에서 사용자 정의를 연결한 뒤 메서드 본문과 보조 메서드를 생성하고, 일반 검사, 가상 디스패치와 제네릭 치환을 적용합니다. 다른 파일의 정의는 선언과 구현 모듈을 모두 로드해야 합니다. 패키지는 생성 멤버와 열린 템플릿을 보존하므로 소비 시 생산자 처리기가 필요하지 않습니다. Tooling은 읽기 전용 `GeneratedDocuments`를 공개하며 내장 도구가 가상 문서를 표시합니다. 독립 도구는 네이티브 처리기를 자동 로드하지 않고 호스트가 등록합니다. C# / Python은 Interop을 통해 네이티브 서비스 핸들을 연결합니다. VSBC 0.2.1은 구조화된 주석과 생성 작업을 저장하므로 이전 캐시와 바이너리 패키지를 다시 생성해야 합니다. 네이티브 예제는 `VeroScript/Resources/Examples/AnnotationProcessing`에 있습니다.
+동결된 네이티브 처리기 레지스트리는 `FCompileOptions.AnnotationProcessing`, C++ Engine/Session, Tooling 또는 `FCodegenOptions`로 전달합니다. `@Name`은 `@Name()`과 같으며 순서가 있는 플래그, 이름 있는 스칼라 인수와 중첩 그룹을 보존합니다. 미등록 주석은 메타데이터로 남습니다. 단일 선언 단계에서 사용자 정의를 연결한 뒤 메서드 본문과 보조 메서드를 생성하고, 일반 검사, 가상 디스패치와 제네릭 치환을 적용합니다. 다른 파일의 정의는 선언과 구현 모듈을 모두 로드해야 합니다. 패키지는 생성 멤버와 열린 템플릿을 보존하므로 소비 시 생산자 처리기가 필요하지 않습니다. Tooling은 읽기 전용 `GeneratedDocuments`를 공개하며 내장 도구가 가상 문서를 표시합니다. 독립 도구는 네이티브 처리기를 자동 로드하지 않고 호스트가 등록합니다. C# / Python은 Interop을 통해 네이티브 서비스 핸들을 연결합니다. `VSBC`는 구조화된 주석과 생성 작업을 저장하므로 이전 캐시와 바이너리 패키지를 다시 생성해야 합니다. 네이티브 예제는 `VeroScript/Resources/Examples/AnnotationProcessing`에 있습니다.
 
 CLI 회귀는 두 라이브러리의 구체화와 디버그 정보를 제거한 애플리케이션을 검증합니다.
 

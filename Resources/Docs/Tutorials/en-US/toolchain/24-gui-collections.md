@@ -4,7 +4,7 @@ Open the supplied GUI example, select items, sort a virtual table and return a m
 
 ## 1. Prepare
 
-Use a matching GUI-enabled Runtime with its shipped `Vm/` directory and configured `sdl3` platform/graphics, `rmlui` GUI, `stb` image, and `font-backend` font/text-layout providers. Work inside an existing GUI project whose installed environment supplies these services; copying source files does not install providers. Keep the complete Runtime and provider resources available.
+Use a matching desktop Runtime and keep its shipped `Vm/` directory. In the lesson project, install and enable `vs-gui` and the packages supplying the selected providers. This lesson uses `sdl3` for platform and graphics, `rmlui` for GUI, `stb` for images and `font-backend` for fonts and text layout. Keep the provider resources with the project.
 
 Copy all three linked files into the same writable project directory: [main.vs](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/main.vs), [page.vswml](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswml) and [page.vswcss](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswcss). Keep their names and relative layout. Open a terminal in that directory.
 

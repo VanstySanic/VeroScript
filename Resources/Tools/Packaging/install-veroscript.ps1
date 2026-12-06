@@ -56,7 +56,7 @@ if (-not $Python) {
 		if ($Command) { $Python = $Command.Source; break }
 	}
 }
-if (-not $Python) { throw 'Local installation requires Python 3.11+ and .NET 9 SDK (or a compatible newer SDK).' }
+if (-not $Python) { throw 'Local installation requires Python 3.11+ and .NET 10 SDK.' }
 $Arguments = @((Join-Path $PSScriptRoot 'install-veroscript-runtime.py'), '--repo-root', $RepoRoot, '--source-dir', $SourceDir, '--config', $Config)
 if ($InstallDir) { $Arguments += @('--install-dir', [IO.Path]::GetFullPath($InstallDir)) }
 if ($AddToPath) { $Arguments += '--add-to-path' }

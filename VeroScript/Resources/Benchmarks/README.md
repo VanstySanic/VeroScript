@@ -13,7 +13,8 @@ documentation must not depend on them. `ReviewBaseline/*/REPORT.md` is also igno
 ## Warm calls and the performance corrections
 
 `VeroScriptInvocationBenchmarks` links only Core and loads an explicitly supplied
-backend for Mixed/JIT. It keeps the compiled program and VM alive, reports source
+VM backend for every execution mode and a JIT backend for Mixed/JIT. It keeps
+the compiled program and VM alive, reports source
 compilation, backend setup and the first invocation separately, then warms for at
 least 200 ms and three calls. It calibrates batches toward 30 ms (at most 2,048
 calls) and emits every sample plus actual JIT/control counters as JSON. It does
@@ -21,12 +22,13 @@ not replace the end-to-end runtime workbench below.
 
 ```powershell
 cmake --build build/windows-msvc-vs2026 --config Release --target VeroScriptInvocationBenchmarks
-build/windows-msvc-vs2026/bin/Release/VeroScriptInvocationBenchmarks.exe VeroScript/Resources/Benchmarks/Inputs/performance-int64-recurrence.vs path/to/VeroScriptJitAsmJit.dll jit plain 200000 17 7 101486 VeroScript/Resources/Scripts/stdlib run
+build/windows-msvc-vs2026/bin/Release/VeroScriptInvocationBenchmarks.exe VeroScript/Resources/Benchmarks/Inputs/performance-int64-recurrence.vs path/to/VeroScriptJitAsmJit.dll jit plain 200000 17 7 101486 VeroScript/Resources/Scripts/stdlib run path/to/VeroScriptVmBytecode.dll
 ```
 
-Arguments are `source backend mode profile n seed samples expected stdlib action`.
+Arguments are `source jit_backend mode profile n seed samples expected stdlib action [vm_backend]`.
 The source supplies one `work(int n)` or `work(int n, int seed)` returning a
-numeric checksum. Modes are `vm`, `mixed`, `jit`; VM ignores the backend path.
+numeric checksum. Modes are `vm`, `mixed` and `jit`. VM mode ignores `jit_backend`.
+Pass a matching `vm_backend` for `run` and `once`.
 Profiles are `plain`, `quota` (one billion instructions), and `combined` (the same
 quota, a 30-second deadline, a live uncancelled control token and restricted
 standard-library capabilities). `once` reports the first call without warm

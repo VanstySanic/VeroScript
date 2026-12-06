@@ -339,15 +339,29 @@ if(BUILD_TESTING AND TARGET VeroScriptTooling AND TARGET VeroScriptCppAot
 			"VEROSCRIPT_TEST_JIT_BACKEND=$<TARGET_FILE:VeroScriptAsmJitBackend>")
 	endif()
 	find_package(Python3 QUIET COMPONENTS Interpreter)
-	find_program(_annotation_dotnet dotnet)
+	if(VS_VEROSCRIPT_CSHARP_DOTNET)
+		set(_annotation_dotnet "${VS_VEROSCRIPT_CSHARP_DOTNET}")
+	else()
+		find_program(_annotation_dotnet dotnet)
+	endif()
 	set(_annotation_kinds cpp)
 	if(Python3_Interpreter_FOUND)
 		list(APPEND _annotation_kinds python)
 	endif()
 	if(_annotation_dotnet)
-		execute_process(COMMAND "${_annotation_dotnet}" --list-sdks OUTPUT_VARIABLE _annotation_sdks)
-		if(_annotation_sdks MATCHES "10[.]")
-			list(APPEND _annotation_kinds csharp)
+		execute_process(COMMAND "${_annotation_dotnet}" --version
+			WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+			OUTPUT_VARIABLE _annotation_sdk
+			OUTPUT_STRIP_TRAILING_WHITESPACE
+			RESULT_VARIABLE _annotation_sdk_result ERROR_QUIET)
+		if(_annotation_sdk_result STREQUAL "0" AND _annotation_sdk VERSION_GREATER_EQUAL 10.0)
+			execute_process(COMMAND "${_annotation_dotnet}" --list-runtimes
+				OUTPUT_VARIABLE _annotation_runtimes
+				RESULT_VARIABLE _annotation_runtimes_result ERROR_QUIET)
+			if(_annotation_runtimes_result STREQUAL "0"
+				AND _annotation_runtimes MATCHES "(^|[\r\n])Microsoft[.]NETCore[.]App 10[.]0[.][0-9]+ ")
+				list(APPEND _annotation_kinds csharp)
+			endif()
 		endif()
 	endif()
 	foreach(_kind IN LISTS _annotation_kinds)

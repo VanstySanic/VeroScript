@@ -9,7 +9,7 @@
 ## SDK 與整合
 
 ```cmake
-find_package(VeroScriptImage 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 

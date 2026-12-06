@@ -3,6 +3,7 @@
 
 #include "VeroScriptApplication.h"
 #include "ApplicationInternal.h"
+#include "VeroScriptNativeExtension.h"
 #include "VeroScriptPlatform.h"
 #include "VeroScriptVersion.h"
 #include "VeroScriptJitBuild.h"
@@ -1197,6 +1198,73 @@ namespace VeroScript::Application
 			}
 			Out.Owner = shared_from_this();
 			Out.LogicalPath = Prefix + EntryPath;
+			if (Out.Package && !Services.AnalysisOnly)
+			{
+				std::vector<std::pair<std::string, std::shared_ptr<FNativeServiceInstance>>> Preparations;
+				for (const auto& [Key, Value] : Out.Package->HostMetadata)
+				{
+					if (Key.compare(0, ApplicationPreparationMetadataPrefix.size(),
+					        ApplicationPreparationMetadataPrefix) != 0)
+					{
+						continue;
+					}
+					Check(Impl->Limits);
+					const auto Id = std::string_view(Key).substr(ApplicationPreparationMetadataPrefix.size());
+					if (Id.empty() || Id == AutomaticBackend || Id == DisabledBackend ||
+					    std::string(Value.begin(), Value.end()) != ApplicationPreparationContractVersion)
+					{
+						Fail("application-preparation", "invalid preparation requirement: " + Key);
+					}
+					const auto& Description = Out.Environment->GetDescription();
+					const auto Selection = ResolveBackendSelection(ApplicationPreparationServiceId, {}, Description.SelectedBackends);
+					if (Selection != AutomaticBackend && Selection != Id)
+					{
+						Fail("application-preparation", "required provider " + std::string(Id) +
+						    " conflicts with selected backend " + Selection);
+					}
+					std::string Failure;
+					FNativeServiceCreateContext Context;
+					Context.Environment = Out.Environment;
+					Context.CheckCancelled = Impl->Limits.CheckCancelled;
+					auto Instance = CreateNativeService(Description.ServiceProviders,
+					    ApplicationPreparationServiceId, Id, ApplicationPreparationContractId,
+					    ApplicationPreparationContractVersion, Context, Failure);
+					if (!Instance || !static_cast<IApplicationPackagePreparation*>(Instance->Get())->Prepare(*Out.Package, Failure))
+					{
+						Fail("application-preparation", std::string(Id) + ": " +
+						    (Failure.empty() ? "required preparation failed" : Failure));
+					}
+					Check(Impl->Limits);
+					Preparations.emplace_back(Id, std::move(Instance));
+				}
+				if (!Preparations.empty())
+				{
+					auto Description = Out.Environment->GetDescription();
+					// Runtime observers resolve the prepared instance from this
+					// application's environment. Its owner releases the original
+					// factory's handle exactly once, after all observers finish.
+					for (auto& Preparation : Preparations)
+					{
+						const auto& Id = Preparation.first;
+						auto& Instance = Preparation.second;
+						auto Provider = std::find_if(Description.ServiceProviders.begin(),
+						    Description.ServiceProviders.end(), [&Id](const auto& Candidate)
+						{
+							return Candidate.ServiceId == ApplicationPreparationServiceId && Candidate.BackendId == Id;
+						});
+						if (Provider == Description.ServiceProviders.end())
+							Fail("application-preparation", "prepared provider is missing: " + Id);
+						Provider->UserData = Instance->Get();
+						Provider->Owner = std::move(Instance);
+						Provider->Create = [](const auto&, void* State, std::string&) { return State; };
+						Provider->Destroy = [](void*, void*) {};
+					}
+					if (auto Prepared = FModuleEnvironment::Create(std::move(Description), Error.Message))
+						Out.Environment = std::move(Prepared);
+					else
+						Fail("application-environment", Error.Message);
+				}
+			}
 			if (Out.Package && Services.PreparePackage)
 			{
 				std::string Failure;
@@ -1275,14 +1343,16 @@ namespace VeroScript::Application
 				}
 				if (!Materialize(R.at("path").get<std::string>(), Root, Lease, Error)) return false;
 			}
-			Physical(PathUtil::FromUtf8(Root));
-			if (!fs::is_directory(PathUtil::FromUtf8(Root)))
+			// Inventory paths can cross MAX_PATH even when the Runtime root is short.
+			const auto RuntimeRoot = TreePath(PathUtil::FromUtf8(Root));
+			Physical(RuntimeRoot);
+			if (!fs::is_directory(RuntimeRoot))
 			{
 				Fail("runtime-component", "Runtime selection must name a component directory");
 			}
 			auto MetadataLimits = Impl->Limits;
 			MetadataLimits.MaxFileBytes = MetadataLimits.MaxMetadataBytes;
-			const auto M = Parse(Text(ReadFile(PathUtil::FromUtf8(Root) / "veroscript-runtime.json", MetadataLimits)), Impl->Limits);
+			const auto M = Parse(Text(ReadFile(RuntimeRoot / "veroscript-runtime.json", MetadataLimits)), Impl->Limits);
 			Keys(M, {"format", "formatVersion", "applicationProtocol", "target", "executable", "stdlib", "files", "extensions"}, "runtime");
 			if (M.at("format") != "veroscript-runtime" || M.at("formatVersion") != "0.1.1" || M.at("applicationProtocol") != "0.1.1")
 			{
@@ -1295,7 +1365,7 @@ namespace VeroScript::Application
 			}
 			const auto Rel = M.at("executable").get<std::string>();
 			Detail::Path(Rel);
-			const auto File = PathUtil::FromUtf8(Root) / PathUtil::FromUtf8(Rel);
+			const auto File = RuntimeRoot / PathUtil::FromUtf8(Rel);
 			Physical(File);
 			if (!fs::is_regular_file(File))
 			{
@@ -1316,7 +1386,7 @@ namespace VeroScript::Application
 				{
 					Fail("runtime-inventory", "duplicate Runtime content");
 				}
-				const auto P = PathUtil::FromUtf8(Root) / PathUtil::FromUtf8(Name);
+				const auto P = RuntimeRoot / PathUtil::FromUtf8(Name);
 				std::string Digest;
 				if (Count(Record.at("bytes"), "runtime.file.bytes") != fs::file_size(P) ||
 				    !FileSha256(PathUtil::ToUtf8(P), Digest, Error, Impl->Limits) || Digest != Record.at("sha256").get_ref<const std::string&>() ||
@@ -1334,7 +1404,7 @@ namespace VeroScript::Application
 			{
 				const auto Name = S.get<std::string>();
 				Detail::Path(Name);
-				const auto P = PathUtil::FromUtf8(Root) / PathUtil::FromUtf8(Name);
+				const auto P = RuntimeRoot / PathUtil::FromUtf8(Name);
 				Physical(P);
 				if (!fs::is_directory(P))
 				{

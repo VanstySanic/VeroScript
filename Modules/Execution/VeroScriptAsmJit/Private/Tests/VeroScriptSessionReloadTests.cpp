@@ -8,6 +8,13 @@
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptSession.h"
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+#include "VeroScriptApplication.h"
+#include "VeroScriptModuleMeta.h"
+#include "VeroScriptVersion.h"
+#include <sstream>
+#include <thread>
+#endif
 #include "../../../../../VeroScript/Private/Tests/VeroScriptTestJitCapabilities.h"
 #include <iostream>
 #include <stdexcept>
@@ -459,6 +466,162 @@ namespace
 		Session.SetExecutionLimits({});
 		Require(Call(Session, "read") == 1, "finally executes after a controlled intercepted method is interrupted");
 	}
+	#if defined(VEROSCRIPT_WITH_APPLICATION)
+	void RetireMigratableRoots(const EExecutionBackend Backend)
+	{
+		const char* PreviousSource =
+		    "class Removed { public: int value = 31; ~Removed() { print(value); } }"
+		    "class LegacyKeep { public: int value = 7; }"
+		    "array<Removed> make_removed() { array<Removed> values = {Removed()}; return values; }"
+		    "int main() { return 0; }";
+		const char* CandidateSource = "class Kept { public: int extra = 9; int value = 0; }"
+		    "int main() { return 0; }";
+		const auto Make = [](const std::string_view Source, std::string* KeptName = nullptr)
+		{
+			auto Compiled = VeroScriptCompile::CompileSource(Source, "retire-host-root.vs", Test::MakeCompileOptions());
+			Require(Compiled.bSuccess, "compile retirement application: " + Compiled.Error.Message);
+			if (KeptName)
+			{
+				std::uint16_t Index = 0;
+				Require(ModuleMeta::FindTypeIndex(*Compiled.Module, "Kept", Index), "resolve candidate type");
+				*KeptName = Compiled.Module->Types[Index].Name;
+			}
+			FPackageBuildOptions Options;
+			Options.PackageName = "test.root-retirement";
+			Application::FDiagnostic Error;
+			std::vector<Application::FContentFile> Files;
+			std::vector<std::uint8_t> Bytes;
+			Require(Application::BuildApplication(*Compiled.Module, Options, FormatVersion(VEROSCRIPT_VERSION), {}, Files, Error)
+			    && Application::WriteArchive(Files, Bytes, Error), "package retirement application: " + Error.Message);
+			auto App = Application::FApplication::Open(std::move(Bytes), Application::CreateApplicationServices(), Error);
+			Require(bool(App), "open retirement application: " + Error.Message);
+			return App;
+		};
+		const auto RetainRemoved = [](VeroScriptSession& Session, FValueRoot& Root)
+		{
+			FValue Value;
+			Check(Session.CallFunction("make_removed", {}, &Value), "create owned array");
+			std::string Error;
+			Require(Session.RetainMigratableValue(Value, Root, Error), "retain the removed array: " + Error);
+		};
+		const auto CheckRemoved = [](VeroScriptSession& Session, const FValueRoot& Root)
+		{
+			Require(Root.Read() != nullptr, "the removed array is readable");
+			const auto& Array = std::get<FDynamicArrayHandle>(*Root.Read());
+			Require(Array && Array->Elements.size() == 1, "one preserved array element");
+			FValue Field;
+			Check(Session.GetField(std::get<FObjectHandle>(Array->Elements.front()), "value", Field), "read the old layout");
+			Require(std::get<std::int32_t>(Field) == 31, "rollback preserves the removed element value");
+		};
+
+		std::string KeptName;
+		const auto Initial = Make(PreviousSource);
+		const auto Candidate = Make(CandidateSource, &KeptName);
+		const auto Failed = Make(std::string(CandidateSource) + "int zero() { return 0; } int failed = 10 / zero();");
+		std::ostringstream Output, Errors;
+		FStreamEngineHost Host(Output, Errors);
+		VeroScriptSession Session(Host), Other(Host);
+		Configure(Session, Backend);
+		Check(Session.LoadApplication(Initial), "load the original application");
+		Check(Session.Run(), "start persistent execution");
+		FValueRoot Removed, Keep, KeepRetire, PendingCleanup, Foreign, Ordinary;
+		RetainRemoved(Session, Removed);
+		FObjectHandle Kept;
+		Check(Session.ConstructObject("LegacyKeep", {}, Kept), "create compatible host object");
+		FReloadMigration Migration;
+		Migration.Types.emplace(Kept->GetTypeName(), KeptName);
+		std::string Error;
+		Require(Session.RetainMigratableValue(Kept, Keep, Error) &&
+		    Session.RetainMigratableValue(Kept, KeepRetire, Error), "retain independent aliases");
+		Require(Other.RetainMigratableValue(std::int32_t{1}, Foreign, Error) &&
+		    Session.RetainValue(std::int32_t{2}, Ordinary, Error), "prepare invalid retirement handles");
+		RetainRemoved(Session, PendingCleanup);
+		PendingCleanup.Reset();
+		const auto Status = Session.GetReloadStatus();
+		FRunResult WrongThread;
+		std::thread Worker([&] { WrongThread = Session.PrepareReloadApplication(Candidate, Migration, {Removed}); });
+		Worker.join();
+		Require(!WrongThread.bSuccess && WrongThread.Error.Message.find("owner thread") != std::string::npos &&
+		    Session.GetReloadStatus().OperationId == Status.OperationId && Output.str().empty(),
+		    "a retirement request from a worker thread cannot reach old-root cleanup");
+		for (const auto& Invalid : {FValueRoot{}, Foreign, Ordinary})
+		{
+			const auto Result = Session.PrepareReloadApplication(Candidate, Migration, {Removed, Invalid});
+			Require(!Result.bSuccess && Result.Error.Message.find("root[1]") != std::string::npos &&
+			    Session.GetReloadStatus().OperationId == Status.OperationId && Removed.Read() && Keep.Read() &&
+			    Output.str().empty(), "invalid retirement must precede old-root cleanup");
+		}
+		const auto Blocked = Session.PrepareReloadApplication(Candidate, Migration, {Removed});
+		Require(!Blocked.bSuccess && Blocked.Error.Message.find("release external value roots") != std::string::npos &&
+		    Session.GetReloadStatus().OperationId == Status.OperationId && Output.str() == "31\n",
+		    "a valid selection reaches the normal safe point and an ordinary root still blocks reload");
+		Ordinary.Reset();
+		auto RemovalCopy = Removed;
+		Require(!Session.PrepareReloadApplication(Candidate, Migration).bSuccess &&
+		    Output.str() == "31\n", "the empty list still rejects migration of the removed type");
+		FValueRoot Unselected;
+		Require(Session.RetainMigratableValue(*Removed.Read(), Unselected, Error), "retain the removed graph independently");
+		Require(!Session.PrepareReloadApplication(Candidate, Migration, {Removed, RemovalCopy}).bSuccess &&
+		    Unselected.Read(), "an independent unselected root still needs a valid candidate type");
+		Unselected.Reset();
+		const std::vector<FValueRoot> Retire{Removed, RemovalCopy, KeepRetire};
+
+		Check(Session.PrepareReloadApplication(Candidate, Migration, Retire), "prepare root retirement");
+		Require(!Removed.Read() && !RemovalCopy.Read() && !Keep.Read() && !KeepRetire.Read(),
+		    "all transaction roots suspend during preparation");
+		Check(Session.RollbackReload(), "roll back pending retirement");
+		CheckRemoved(Session, Removed);
+		Require(RemovalCopy.Read() == Removed.Read() && Keep.Read() && KeepRetire.Read() &&
+		    Output.str() == "31\n", "rollback restores leases without cleaning the old live value");
+
+		Require(!Session.PrepareReloadApplication(Failed, Migration, Retire).bSuccess &&
+		    Session.GetReloadStatus().State == EReloadState::RolledBack && !Session.RequiresReset(),
+		    "initialization failure restores the retirement transaction");
+		CheckRemoved(Session, Removed);
+		Require(Output.str() == "31\n", "failed preparation keeps the retired graph intact");
+
+		Check(Session.PrepareReloadApplication(Candidate, Migration, Retire), "retry retirement");
+		Check(Session.CommitReload(), "publish retirement");
+		Require(!Removed.Read() && !RemovalCopy.Read() && !KeepRetire.Read() && Keep.Read() &&
+		    std::get<FObjectHandle>(*Keep.Read()) == Kept && Output.str() == "31\n31\n",
+		    "commit cleans the removed array once and preserves the shared migrated instance");
+		FValue Field;
+		Check(Session.GetField(Kept, "value", Field), "read the renamed retained instance");
+		Require(std::get<std::int32_t>(Field) == 7, "compatible alias retains its old field");
+		const auto Expired = Session.PrepareReloadApplication(Candidate, {}, {Removed});
+		Require(!Expired.bSuccess && Expired.Error.Message.find("root[0]") != std::string::npos,
+		    "a committed retirement cannot be selected again");
+		Check(Session.PrepareReloadApplication(Candidate), "prepare after prior retirement");
+		Check(Session.CommitReload(), "commit after prior retirement");
+		Require(Keep.Read() && Output.str() == "31\n31\n", "a later reload preserves the surviving lease");
+
+		for (const bool bCommit : {true, false})
+		{
+			std::ostringstream ColdOutput, ColdErrors;
+			FStreamEngineHost ColdHost(ColdOutput, ColdErrors);
+			FValueRoot ColdRoot;
+			{
+				VeroScriptSession Cold(ColdHost);
+				Configure(Cold, Backend);
+				Cold.SetHotReloadEnabled(false);
+				Check(Cold.LoadApplication(Initial), "load without persistent state");
+				RetainRemoved(Cold, ColdRoot);
+				Check(Cold.PrepareReloadApplication(Candidate, {}, {ColdRoot}), "prepare a retirement-only transaction");
+				Check(Cold.RollbackReload(), "roll back without persistent state");
+				CheckRemoved(Cold, ColdRoot);
+				Check(Cold.PrepareReloadApplication(Candidate, {}, {ColdRoot}), "retry without persistent state");
+				if (bCommit)
+				{
+					Check(Cold.CommitReload(), "commit without persistent state");
+				}
+				Require(!ColdRoot.Read(), "the cold root is suspended or invalidated");
+			}
+			Require(!ColdRoot.Read() && ColdOutput.str() == "31\n",
+			    "close settles a pending retirement and cleans the array once");
+		}
+	}
+	#endif
+
 	void MigratableRoots(const EExecutionBackend Backend)
 	{
 		FHost Host;
@@ -749,6 +912,9 @@ int main(int Argc, char** Argv)
 			InterceptedReturnCleanup(Backend);
 			ControlledInterception(Backend);
 			MigratableRoots(Backend);
+			#if defined(VEROSCRIPT_WITH_APPLICATION)
+			RetireMigratableRoots(Backend);
+			#endif
 			MigratableGraphs(Backend);
 			ReloadCleanupFailures(Backend);
 			ReloadReset(Backend);

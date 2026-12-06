@@ -195,8 +195,11 @@ function Get-VeroScriptReleaseConfiguration([string]$RepoRoot, [string]$Versions
 
 function Remove-VeroScriptAuxiliaryContent([string]$Directory)
 {
+	if (-not [IO.Path]::IsPathRooted($Directory)) {
+		$Directory = Join-Path $RepoRoot $Directory
+	}
 	Assert-VeroScriptComponentOutputPath $Directory $RepoRoot
-	& python (Join-Path $PSScriptRoot 'veroscript_products.py') clean --directory $Directory
+	& python -c 'import sys; sys.path.insert(0, sys.argv[1]); from veroscript_products import clean_functional_payload; clean_functional_payload(sys.argv[2])' $PSScriptRoot $Directory
 	if ($LASTEXITCODE -ne 0) { throw "Functional package cleanup failed ($LASTEXITCODE)." }
 }
 
@@ -318,4 +321,34 @@ function Invoke-VeroScriptDefaultBusinessPackage([string]$ScriptPath, [System.Co
 		}
 	}
 	return $true
+}
+
+function Publish-VeroScriptMaintenanceExecutable(
+	[string]$RepoRoot, [string]$Project, [string]$Runtime, [string]$OutputDirectory,
+	[string]$SigningCertificateThumbprint, [string]$TimestampServer, [switch]$RequireSignature)
+{
+	Invoke-VeroScriptInstallerDotNet $RepoRoot @('publish', $Project, '-c', 'Release', '-r', $Runtime,
+		'--self-contained', 'true', '-p:PublishSingleFile=true', '-p:InstallerBundleArchive=',
+		'-p:InstallerMaintenanceExecutable=', '-o', $OutputDirectory) | Out-Host
+	$Executable = Join-Path $OutputDirectory 'VeroScriptInstaller.exe'
+	if (-not (Test-Path -LiteralPath $Executable -PathType Leaf) -or (Get-Item -LiteralPath $Executable).Length -eq 0)
+	{
+		throw 'Maintenance publish did not produce an executable.'
+	}
+	$SigningArguments = @{
+		Path = $Executable
+		CertificateThumbprint = $SigningCertificateThumbprint
+		TimestampServer = $TimestampServer
+		RequireSignature = $RequireSignature
+	}
+	& (Join-Path $PSScriptRoot 'sign-veroscript-installer.ps1') @SigningArguments
+	return $Executable
+}
+
+function Assert-VeroScriptPublishedInstallerSignatures(
+	[string]$Path, [string]$Target, [string]$SigningCertificateThumbprint, [switch]$RequireSignature)
+{
+	if (-not $RequireSignature -and [string]::IsNullOrWhiteSpace($SigningCertificateThumbprint)) { return }
+	. (Join-Path $PSScriptRoot 'veroscript-authenticode.ps1')
+	Assert-VeroScriptSignedInstaller -Path $Path -Target $Target -CertificateThumbprint $SigningCertificateThumbprint -RequireMaintenance
 }

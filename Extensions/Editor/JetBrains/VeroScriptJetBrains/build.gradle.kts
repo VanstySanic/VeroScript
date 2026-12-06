@@ -3,6 +3,7 @@
 
 import org.gradle.jvm.tasks.Jar
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
 	kotlin("jvm") version "2.4.0"
@@ -21,16 +22,20 @@ dependencies {
 	intellijPlatform {
 		val localIde = providers.gradleProperty("localIdePath").orNull
 		if (localIde != null) local(localIde)
-		// Rider plugin development requires the multi-OS SDK archive.
+		// Compile the optional Rider integration against the bundled Rider APIs.
 		else rider(providers.gradleProperty("platformVersion").get()) { useInstaller = false }
-		bundledModule("com.intellij.modules.lsp")
-		bundledModule("com.intellij.modules.xdebugger")
+		bundledModule("intellij.platform.lsp")
+		bundledModule("intellij.platform.debugger")
 		testFramework(TestFrameworkType.Platform)
+		testBundledModule("intellij.rider.rdclient.dotnet")
 	}
 	testImplementation("junit:junit:4.13.2")
 }
 
-kotlin { jvmToolchain(25) }
+kotlin {
+	jvmToolchain(21)
+	compilerOptions.apiVersion.set(KotlinVersion.KOTLIN_2_3)
+}
 sourceSets {
 	main {
 		resources.setSrcDirs(listOf("Resources", "Resources/Assets"))
@@ -54,8 +59,8 @@ intellijPlatform {
 		name = "VeroScript"
 		version = project.version.toString()
 		ideaVersion {
-			sinceBuild = "262.10315.191"
-			untilBuild = provider { null }
+			sinceBuild = "261.24374.151"
+			untilBuild = "262.*"
 		}
 	}
 	pluginVerification { ides { current() } }
@@ -66,6 +71,7 @@ tasks.named<Jar>("composedJar") { archiveBaseName.set(distributionName) }
 tasks.named<Jar>("jarSearchableOptions") { archiveBaseName.set(distributionName) }
 tasks.buildPlugin { archiveBaseName.set(distributionName) }
 tasks.test {
+	systemProperty("rider.disable.resharper.backend", "true")
 	inputs.property("veroScriptTestEvidenceDirectory", providers.environmentVariable("VEROSCRIPT_TEST_EVIDENCE_DIR").orElse(""))
 	inputs.property("veroScriptTestRuntime", providers.environmentVariable("VEROSCRIPT_TEST_RUNTIME").orElse(""))
 	inputs.property("veroScriptTestJitBackend", providers.environmentVariable("VEROSCRIPT_TEST_JIT_BACKEND").orElse(""))

@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace VeroScript::StandardLibrary
 {
@@ -577,22 +578,6 @@ namespace VeroScript::StandardLibrary
 			}
 			return Normalized;
 		}
-
-		bool NamespacePrefixMatches(
-			const std::string_view NormalizedName,
-			const std::string_view QualifiedSymbol)
-		{
-			if (NormalizedName.empty()
-				|| NormalizedName.size() >= QualifiedSymbol.size())
-			{
-				return false;
-			}
-			if (QualifiedSymbol.compare(0, NormalizedName.size(), NormalizedName) != 0)
-			{
-				return false;
-			}
-			return QualifiedSymbol[NormalizedName.size()] == '.';
-		}
 	}
 
 	std::string_view ResolveTypeName(const std::string_view QualifiedName)
@@ -620,26 +605,35 @@ namespace VeroScript::StandardLibrary
 
 	bool IsNamespace(const std::string_view Name)
 	{
-		const std::string Normalized = NormalizeNamespaceSpelling(Name);
-		if (Normalized == "std")
+		// Alias names have static storage. Index their proper prefixes once
+		// for the parser and compiler's repeated lexical namespace queries.
+		static const auto Namespaces = []
 		{
-			return true;
-		}
-		for (const FNameAlias& Alias : TypeAliases)
-		{
-			if (NamespacePrefixMatches(Normalized, Alias.QualifiedName))
+			std::vector<std::string_view> Names{"std"};
+			const auto AddPrefixes = [&](const auto& Aliases)
 			{
-				return true;
-			}
-		}
-		for (const FNameAlias& Alias : FunctionAliases)
+				for (const auto& Alias : Aliases)
+				{
+					const auto QualifiedName = Alias.QualifiedName;
+					for (auto Dot = QualifiedName.find('.'); Dot != std::string_view::npos;
+					     Dot = QualifiedName.find('.', Dot + 1))
+					{
+						if (Dot != 0) Names.push_back(QualifiedName.substr(0, Dot));
+					}
+				}
+			};
+			AddPrefixes(TypeAliases);
+			AddPrefixes(FunctionAliases);
+			std::sort(Names.begin(), Names.end());
+			Names.erase(std::unique(Names.begin(), Names.end()), Names.end());
+			return Names;
+		}();
+		const auto Contains = [](std::string_view Normalized)
 		{
-			if (NamespacePrefixMatches(Normalized, Alias.QualifiedName))
-			{
-				return true;
-			}
-		}
-		return false;
+			return std::binary_search(Namespaces.begin(), Namespaces.end(), Normalized);
+		};
+		return Name.find("::") == std::string_view::npos ? Contains(Name)
+		                                              : Contains(NormalizeNamespaceSpelling(Name));
 	}
 
 	bool IsReservedDeclarationNamespace(const std::string_view QualifiedName)

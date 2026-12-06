@@ -3,6 +3,7 @@
 
 #include "VeroScriptSourceMetadata.h"
 #include "VeroScriptSourceMetadataIO.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include <algorithm>
 #include <charconv>
@@ -170,11 +171,32 @@ namespace VeroScript
 		}
 		return AnnotationNamesEqual(Written, Name, !D || D->CaseSensitive);
 	}
-	bool TryResolveFirstSourceOrigin(const FSourceMetadataSnapshot& Snapshot,
+	FSourceDocumentIndex::FSourceDocumentIndex(const FSourceMetadataSnapshot& Snapshot)
+	{
+		Documents.reserve(Snapshot.Documents.size());
+		for (std::size_t I = 0; I < Snapshot.Documents.size(); ++I)
+		{
+			if ((I & 255u) == 0u)
+			{
+				CheckAnalysisCancellation();
+			}
+			const auto& Doc = Snapshot.Documents[I];
+			Documents.emplace(Doc.Id, &Doc);
+		}
+	}
+
+	const FSourceDocument* FSourceDocumentIndex::FindDocument(std::string_view Id) const
+	{
+		const auto I = Documents.find(Id);
+		return I != Documents.end() ? I->second : nullptr;
+	}
+
+	template <typename TDocuments>
+	static bool ResolveFirstSourceOrigin(const TDocuments& Documents,
 	    const FSourceRange& Range, FSourceOrigin& OutOrigin)
 	{
 		if (Range.Begin > Range.End) return false;
-		const auto* Document = Snapshot.FindDocument(Range.SourceId);
+		const auto* Document = Documents.FindDocument(Range.SourceId);
 		if (!Document) return false;
 		const auto Position = std::upper_bound(Document->Mappings.begin(), Document->Mappings.end(), Range.Begin,
 		    [](const auto Offset, const auto& Mapping)
@@ -190,7 +212,7 @@ namespace VeroScript
 			Origin.Range.Begin += Range.Begin - Mapping.Begin;
 			Origin.Range.End = Origin.Range.Begin + std::min(Range.End - Range.Begin, Mapping.End - Range.Begin);
 		}
-		if (const auto* Input = Snapshot.FindDocument(Origin.Range.SourceId); Input && !Input->LineOffsets.empty())
+		if (const auto* Input = Documents.FindDocument(Origin.Range.SourceId); Input && !Input->LineOffsets.empty())
 		{
 			// Host-created snapshots also use this query without a serialization
 			// validation pass. A missing zero origin would underflow the line index.
@@ -210,6 +232,18 @@ namespace VeroScript
 		}
 		OutOrigin = std::move(Origin);
 		return true;
+	}
+
+	bool TryResolveFirstSourceOrigin(const FSourceMetadataSnapshot& Snapshot,
+	    const FSourceRange& Range, FSourceOrigin& OutOrigin)
+	{
+		return ResolveFirstSourceOrigin(Snapshot, Range, OutOrigin);
+	}
+
+	bool TryResolveFirstSourceOrigin(const FSourceDocumentIndex& Documents,
+	    const FSourceRange& Range, FSourceOrigin& OutOrigin)
+	{
+		return ResolveFirstSourceOrigin(Documents, Range, OutOrigin);
 	}
 
 	std::vector<FSourceOrigin> ResolveSourceOrigins(const FSourceMetadataSnapshot& S, FSourceRange Range)

@@ -15,7 +15,7 @@ In scripts, `Network::create_context_with_backend("boost", false)` selects the e
 - [Bounded byte streams](Reference/streaming.md)
 - [TLS configuration](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/en-US/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/en-US/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/en-US/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/en-US/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/en-US/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/en-US/index.md)
 
 <!-- docs-navigation -->
 

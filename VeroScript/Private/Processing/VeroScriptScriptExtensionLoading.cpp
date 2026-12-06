@@ -3,6 +3,7 @@
 
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptAst.h"
+#include "VeroScriptBackendSelection.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptJitBuild.h"
 #include "VeroScriptMethodKey.h"
@@ -174,11 +175,22 @@ namespace VeroScript::ScriptExtensions
 		auto Validation = Processing;
 		Validation.ReadDependency = [this](std::string_view Path, std::string& Content)
 		{
-			auto Code = Contents.find(PathUtil::IdentityKey(std::string(Path)));
+			const auto Identity = PathUtil::IdentityKey(std::string(Path));
+			auto Code = Contents.find(Identity);
 			if (Code != Contents.end())
 			{
 				Content = Code->second;
 				return true;
+			}
+			if (CompileInputs::IsArtifactSignaturePath(Identity))
+			{
+				const auto Library = LibraryDecodes.find(
+				    Identity.substr(0, Identity.size() - CompileInputs::ArtifactSignatureSuffix.size()));
+				if (Library != LibraryDecodes.end() && Library->second.bObservedMissingSidecar)
+				{
+					Content.clear();
+					return false;
+				}
 			}
 			return ReadDependency(Path, Content);
 		};
@@ -657,7 +669,7 @@ namespace VeroScript::ScriptExtensions
 										  }),
 				Boot.SourceOverlays.end());
 			Boot.SourceOverlays.push_back({Path, Source});
-			Boot.CompileProcessing.PrepareSource = [W = weak_from_this()](std::string_view P, std::string& S)
+			Boot.CompileProcessing.PrepareSource = [W = weak_from_this(), Identity](std::string_view P, std::string& S)
 			{
 				auto T = W.lock();
 				if (!T)
@@ -665,9 +677,11 @@ namespace VeroScript::ScriptExtensions
 					throw std::runtime_error("expired bootstrap");
 				}
 
-				if (!T->Contents.count(PathUtil::IdentityKey(std::string(P))))
+				// The root overlay was already recorded before masking its compiler imports.
+				const std::string InputPath(P);
+				if (PathUtil::IdentityKey(InputPath) != Identity)
 				{
-					T->RecordContent(std::string(P), S);
+					T->RecordContent(InputPath, S);
 				}
 
 				return T->Mask(P, S);
@@ -699,19 +713,6 @@ namespace VeroScript::ScriptExtensions
 				},
 				ParentControl ? ParentControl->RecordStage : std::function<void(std::string_view, double)>{});
 			auto C = CompileBootstrap(*this, Path, Source, Boot);
-			for (const auto& Import : C.Prepared->GetProgram().Imports)
-			{
-				if (Detail::IsLibraryPackagePath(Import.ResolvedPath))
-				{
-					std::string Bytes;
-					if (!ReadSource(Import.ResolvedPath, Bytes))
-					{
-						throw std::runtime_error("compiler helper package disappeared");
-					}
-
-					RecordContent(Import.ResolvedPath, Bytes);
-				}
-			}
 
 			M->Code = std::move(C.Code);
 			std::size_t Matches = 0;
@@ -955,7 +956,7 @@ namespace VeroScript::ScriptExtensions
 		}
 		return false;
 	}
-	std::string FTask::Resolve(std::string_view Path, std::string_view Importer, bool EnforceAllowedRoots) const
+	std::string FTask::FindImportTarget(std::string_view Path, std::string_view Importer) const
 	{
 		VeroScriptModuleLoader Resolver(Importer, Inputs.ModuleEnvironment);
 		for (const auto& P : Inputs.ImportPaths)
@@ -983,10 +984,19 @@ namespace VeroScript::ScriptExtensions
 
 		if (!Resolver.ResolveImportPath(std::string(Path), Dir, Result, Importer))
 		{
+			return {};
+		}
+		return Result;
+	}
+
+	std::string FTask::Resolve(std::string_view Path, std::string_view Importer) const
+	{
+		auto Result = FindImportTarget(Path, Importer);
+		if (Result.empty())
+		{
 			throw std::runtime_error("compilation extension not found: " + std::string(Path));
 		}
-
-		if (EnforceAllowedRoots && !IsPathAllowed(Result))
+		if (!IsPathAllowed(Result))
 		{
 			throw std::runtime_error("compilation extension path is outside allowed roots");
 		}
@@ -1008,7 +1018,7 @@ namespace VeroScript::ScriptExtensions
 			{
 				if (I->Source.size() > Inputs.CompileProcessing.MaxInputBytes)
 				{
-					throw std::runtime_error("compilation extension source budget exceeded");
+					throw FSourceReadError("compilation extension source budget exceeded");
 				}
 
 				Source = I->Source;
@@ -1033,13 +1043,13 @@ namespace VeroScript::ScriptExtensions
 				return false;
 			}
 
-			throw std::runtime_error("cannot read compilation dependency: " + std::string(Path));
+			throw FSourceReadError("cannot read compilation dependency: " + std::string(Path));
 		}
 		In.seekg(0, std::ios::end);
 		auto Size = In.tellg();
 		if (Size < 0 || static_cast<std::uint64_t>(Size) > Inputs.CompileProcessing.MaxInputBytes)
 		{
-			throw std::runtime_error("compilation extension source budget exceeded");
+			throw FSourceReadError("compilation extension source budget exceeded");
 		}
 
 		In.seekg(0);
@@ -1047,7 +1057,7 @@ namespace VeroScript::ScriptExtensions
 		In.read(Source.data(), Size);
 		if (!In && Size)
 		{
-			throw std::runtime_error("failed to read compilation extension source");
+			throw FSourceReadError("failed to read compilation extension source");
 		}
 		if (auto* Tracked = CompileInputs::FTrackingScope::Current())
 		{
@@ -1056,7 +1066,7 @@ namespace VeroScript::ScriptExtensions
 
 		return true;
 	}
-	void FTask::RecordContent(const std::string& Path, const std::string& Source)
+	void FTask::RecordContent(const std::string& Path, const std::string_view Source)
 	{
 		const auto Identity = PathUtil::IdentityKey(Path);
 		const auto Previous = Contents.find(Identity);
@@ -1078,6 +1088,45 @@ namespace VeroScript::ScriptExtensions
 
 		ContentBytes += Source.size();
 		Contents.emplace(Identity, Source);
+	}
+
+	void FTask::RecordLibraryDecode(const std::string& Path, CompileInputs::FLibraryDecodeProof Proof)
+	{
+		const auto Identity = PathUtil::IdentityKey(Path);
+		const bool bPlainFile = Proof.bPlainFile;
+		const bool bObservedMissingSidecar = Proof.bObservedMissingSidecar;
+		const auto [Entry, bInserted] = LibraryDecodes.try_emplace(Identity, std::move(Proof));
+		if (!bInserted)
+		{
+			if (!Entry->second.MatchesDecode(Proof))
+			{
+				throw CompileInputs::FInputChanged("compiler library decode changed during preparation: " + Path);
+			}
+			Entry->second.bObservedMissingSidecar |= bObservedMissingSidecar;
+		}
+		Cacheable = Cacheable && bPlainFile;
+		if (!bObservedMissingSidecar)
+		{
+			return;
+		}
+
+		const auto Sidecar = CompileInputs::ArtifactSignaturePath(Path);
+		const auto Key = PathUtil::IdentityKey(Sidecar);
+		if (const auto Existing = Dependencies.find(Key); Existing != Dependencies.end())
+		{
+			if (Existing->second.bExists || !Existing->second.Content.empty())
+			{
+				throw CompileInputs::FInputChanged("compiler library sidecar changed during preparation: " + Sidecar);
+			}
+		}
+		else if (Dependencies.size() < Inputs.CompileProcessing.MaxDependencies)
+		{
+			Dependencies.emplace(Key, FAnnotationDependency{Sidecar, {}, false});
+		}
+		else
+		{
+			Cacheable = false;
+		}
 	}
 } // namespace VeroScript::ScriptExtensions
 
@@ -1242,6 +1291,10 @@ namespace VeroScript
 		{
 			return {};
 		}
+		if (O.ScriptCompileExtensions.bDisableVmBackend)
+		{
+			throw std::runtime_error("VM backend is disabled for script compile extensions");
+		}
 
 		if (O.CompileProcessing.Registry && !O.CompileProcessing.Registry->IsFrozen())
 		{
@@ -1251,6 +1304,18 @@ namespace VeroScript
 		auto T = std::make_shared<ScriptExtensions::FTask>();
 		T->Inputs = O;
 		T->Processing = O.CompileProcessing;
+		auto& VmOptions = T->Inputs.ScriptCompileExtensions;
+		if (O.ModuleEnvironment && !VmOptions.VmBackendFactory && VmOptions.VmBackendPath.empty())
+		{
+			const auto& Environment = O.ModuleEnvironment->GetDescription();
+			std::string Error;
+			if (Environment.ExecutionBackends.Vm &&
+			    ResolveBackendSelection("vm", {}, Environment.SelectedBackends) != DisabledBackend &&
+			    !Environment.ExecutionBackends.Vm({}, VmOptions.VmBackendFactory, Error))
+			{
+				throw std::runtime_error(Error.empty() ? "could not select a VM for script compile extensions" : Error);
+			}
+		}
 		auto CopyViews = [&](const auto& Original, auto& Dest)
 		{
 			Dest.clear();
@@ -1324,18 +1389,23 @@ namespace VeroScript
 
 		for (const auto& C : T->Contents)
 		{
-			if (!T->Dependencies.count(C.first))
+			if (const auto Existing = T->Dependencies.find(C.first); Existing != T->Dependencies.end())
 			{
-				if (T->Dependencies.size() >= O.CompileProcessing.MaxDependencies ||
-					C.second.size() > O.CompileProcessing.MaxInputBytes -
-							std::min(T->DependencyBytes, O.CompileProcessing.MaxInputBytes))
+				if (!Existing->second.bExists || Existing->second.Content != C.second)
 				{
-					throw std::runtime_error("compilation code dependency budget exceeded");
+					throw std::runtime_error("compilation source changed during preparation: " + C.first);
 				}
-
-				T->DependencyBytes += C.second.size();
-				T->Dependencies.emplace(C.first, FAnnotationDependency{C.first, C.second, true});
+				continue;
 			}
+			if (T->Dependencies.size() >= O.CompileProcessing.MaxDependencies ||
+				C.second.size() > O.CompileProcessing.MaxInputBytes -
+						std::min(T->DependencyBytes, O.CompileProcessing.MaxInputBytes))
+			{
+				throw std::runtime_error("compilation code dependency budget exceeded");
+			}
+
+			T->DependencyBytes += C.second.size();
+			T->Dependencies.emplace(C.first, FAnnotationDependency{C.first, C.second, true});
 		}
 
 		for (const auto& M : T->Modules)

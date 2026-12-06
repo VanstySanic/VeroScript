@@ -17,13 +17,14 @@ namespace VeroScript::Tooling
 	namespace
 	{
 		FAnalyzeResult FromCompileResult(
-			const VeroScript::FCompileResult& CompileResult,
+			VeroScript::FCompileResult CompileResult,
 			const std::string_view Source,
 			const std::string_view FallbackFileLabel,
 			const FAnalyzeOptions& Options)
 		{
 			FAnalyzeResult Result;
 			Result.bSuccess = CompileResult.bSuccess;
+			Result.LoadedModulePaths = std::move(CompileResult.LoadedModulePaths);
 			if (CompileResult.PreparedProgram)
 			{
 				Result.GeneratedDocuments = CompileResult.PreparedProgram->GetGeneratedDocuments();

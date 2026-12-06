@@ -80,6 +80,8 @@ namespace VeroScript::Tooling
 		// It accepts only the operation named by this policy, and disconnect
 		// never requests that the host server exit.
 		FDapHostOptions Host;
+		// Applies to locally launched programs. Live domains retain their own VM.
+		bool bDisableVmBackend = false;
 	};
 
 	/**

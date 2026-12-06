@@ -154,7 +154,7 @@ Windows／Linux 验证不等于 macOS、Android、iOS 或浏览器认证；这�
 
 ## 命令与宿主接入
 
-匹配且启用 GUI 的 Runtime 提供 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。检查与编译使用完整编译链但不执行初始化器、不创建窗口／GPU；预览才创建服务。`--frames` 仅用于 ML 自动生成的循环；普通 VS 入口由自身控制退出。
+在已启用 `vs-gui` 的项目中使用配套 Runtime。可用的 GUI 命令为 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。检查与编译使用完整编译链但不执行初始化器、不创建窗口／GPU；预览才创建服务。`--frames` 仅用于 ML 自动生成的循环；普通 VS 入口由自身控制退出。
 
 模块参数 `--platform-backend`、`--graphics-backend`、`--gui-backend` 位于命令或脚本名前，对普通 VS 应用同样生效。脚本选项显式设置优先于本次调用／环境配置；空值表示继承，`auto` 交由工厂选择可用提供者，`none` 禁用服务。禁用窗口、GUI 或启用绘制时所需的图形服务会报错。原生宿主未为该服务提供默认选择时，仍以 sdl3／sdl3／rmlui 作为常规回退。执行后端 `--backend` 继续用于 VM／JIT。
 

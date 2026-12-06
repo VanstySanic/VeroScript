@@ -154,6 +154,7 @@ internal static class Program
 		if (args.SequenceEqual(["--verify-embedded-bundle"], StringComparer.Ordinal))
 		{
 			using var verifiedBundle = EmbeddedInstallerBundle.Open();
+			EmbeddedInstallerBundle.VerifyMaintenanceSource();
 			return;
 		}
 

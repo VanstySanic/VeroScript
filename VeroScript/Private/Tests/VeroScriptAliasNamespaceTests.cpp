@@ -166,7 +166,12 @@ int main()
 	}
 	const std::filesystem::path& TemporaryRoot = TemporaryDirectory.Get();
 	if (!Expect(
-			VeroScript::StandardLibrary::IsNamespace("std::chrono")
+			VeroScript::StandardLibrary::IsNamespace("std")
+				&& VeroScript::StandardLibrary::IsNamespace("std.chrono")
+				&& !VeroScript::StandardLibrary::IsNamespace("std::chrono::")
+				&& !VeroScript::StandardLibrary::IsNamespace("std::chrono::duration")
+				&& !VeroScript::StandardLibrary::IsNamespace("VS.Gui")
+				&& VeroScript::StandardLibrary::IsNamespace("std::chrono")
 				&& VeroScript::StandardLibrary::IsNamespace("std::io")
 				&& VeroScript::StandardLibrary::IsNamespace("std::filesystem")
 				&& VeroScript::StandardLibrary::IsNamespace("std::strings")

@@ -346,7 +346,7 @@ class VeroScriptWheelTests(unittest.TestCase):
 			self.assertTrue(license_path.read_text(encoding="utf-8").strip(), license_file)
 		if os.name == "nt":
 			libraries = ["msvcp140.dll", "vcruntime140.dll"]
-			if sys.maxsize > 2 ** 32:
+			if sysconfig.get_platform() == "win-amd64":
 				libraries.append("vcruntime140_1.dll")
 			for library in libraries:
 				self.assertTrue((package / library).is_file(), library)

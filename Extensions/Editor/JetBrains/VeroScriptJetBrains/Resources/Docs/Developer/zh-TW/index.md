@@ -1,10 +1,10 @@
-# 開發者文件 — Rider
+# 開發者文件 — JetBrains
 
 編輯器與原生宿主的公共職責及本地化維護統一見 [公共編輯器整合](../../../../../../../../Resources/Docs/Developer/zh-TW/editors.md)。
 
 採用 `VeroScriptBundle`／`DynamicBundle` 和本地化 `.properties` 資源。驗證 `MessageFormat` 預留位置及單引號跳脫，允許執行時再驗證真實參數替換。
 
-使用 JDK/JVM 25、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform 外掛 2.19.0。SDK 固定 Rider 2026.2.2；`sinceBuild=262.10315.191`、`strict-until-build=262.*` 將安裝限制於 262 分支，其他分支須另行驗證。`VEROSCRIPT_TEST_RUNTIME` 指向目前 Runtime 後執行原生測試，否則明確略過；可選 `VEROSCRIPT_TEST_JIT_BACKEND` 啟用真實模組測試。SDK 結構檢查和 ZIP 建置不能取代 Rider 介面驗收。
+使用 JDK/JVM 21、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform 外掛 2.19.0。使用 Rider 2026.1.2 SDK 編譯選用的 Rider 補全集成。IntelliJ IDEA 與 Rider 共用安裝套件，最低組建為 `261.24374.151`，上限為 `262.*`。`VEROSCRIPT_TEST_RUNTIME` 指向目前 Runtime 後執行原生測試，否則明確略過；可選 `VEROSCRIPT_TEST_JIT_BACKEND` 啟用真實模組測試。SDK 結構檢查和 ZIP 建置不能取代 Rider 介面驗收。
 
 ```sh
 ./gradlew test verifyPluginProjectConfiguration verifyPluginStructure buildPlugin
@@ -30,7 +30,9 @@
 
 DAP `stackTrace` 堆疊框架的 `column` 已使用從 1 開始的 UTF-16 欄號，適用於本機檔案、正 `sourceReference` 唯讀快照及即時偵錯域。編輯器行文字可用時，用戶端只將計數起點改為 0，在該行範圍內限界並避免拆開代理對；不得再次按 UTF-8 位元組轉換。座標及控制器回歸用例涵蓋中文、補充字元和 CRLF。
 
-偵錯原始碼引用在顯示首批或分頁堆疊框架之前非同步解析。正引用編號在單一連線內快取為不可變唯讀檔案；即使同時提供本機路徑，也優先使用引用。快照不參與專案操作或 LSP。原始碼讀取失敗保留目前暫停；版本檢查拒絕延遲的暫停結果，銷毀時釋放快取。原生回歸涵蓋原始碼編譯擴充匯入、產生成員的補全/懸停/導覽及進入產生方法的逐步偵錯，並涵蓋匯入公共巨集。獨立工具探索原始碼編譯擴充匯入；原生處理器登錄表與 `ModuleEnvironment` 屬於宿主 API 選項，不屬於 LSP 初始化 JSON 設定。`veroscript/moduleSource` 提供宿主環境模組；目前外掛啟動獨立 LSP，不連線至宿主 LSP 端點。 失敗的原始碼請求會移出快取，後續載入堆疊框架時可重試；同一堆疊頁內的重複引用只讀取一次。
+偵錯原始碼引用在顯示首批或分頁堆疊框架之前非同步解析。正引用編號在單一連線內快取為不可變唯讀檔案；即使同時提供本機路徑，也優先使用引用。快照不參與專案操作或 LSP。原始碼讀取失敗保留目前暫停；版本檢查拒絕延遲的暫停結果，銷毀時釋放快取。原生回歸涵蓋原始碼編譯擴充匯入、產生成員的補全/懸停/導覽及進入產生方法的逐步偵錯，並涵蓋匯入公共巨集。獨立工具探索原始碼編譯擴充匯入；原生處理器登錄表與 `ModuleEnvironment` 屬於宿主 API 選項，不屬於 LSP 初始化 JSON 設定。失敗的原始碼請求會移出快取，後續載入堆疊框架時可重試；同一堆疊頁內的重複引用只讀取一次。
+
+外掛使用 Rider 的專案根目錄啟動獨立 LSP。對協商支援的 `veroscript-module:` 導覽目標，外掛透過所屬連線，以原始 URI 請求 `veroscript/moduleSource`。用戶端驗證快照後顯示唯讀檔案，檔案不參與文件同步。目標過期時需再次導覽。
 
 註記名稱比對由 Tooling/Core 處理；用戶端保留原始碼拼寫與伺服器標籤。原生回歸涵蓋不重新啟動時切換目錄定義的 `caseSensitive` 策略、LSP/DAP 中混合大小寫的編譯註解、`matches_name`/`case_sensitive` 補全及可呼叫型別參數標籤。執行域協定測試替身也涵蓋 attach 回應之前到達的暫停事件，並驗證能力資訊可用及隨後恢復執行。
 

@@ -2,9 +2,9 @@
 
 ## 建置產物
 
-App 與 Tool 以 .NET 9 為目標，共同使用 `VeroScriptInstaller.Core`。App 將語言目錄內嵌為資源，將 bundle 作為自解壓縮內容封裝進單一執行檔；Tool 可在沒有圖形介面的情況下建立與檢查 bundle 歸檔。
+App 與 Tool 以 .NET 10 為目標，共同使用 `VeroScriptInstaller.Core`。App 將語言目錄內嵌為資源，通常將 bundle 作為自解壓縮內容封裝進執行檔；Tool 可在沒有圖形介面的情況下建立與檢查 bundle 歸檔。
 
-`VeroScriptInstaller/global.json` 以 `latestFeature` 前滾策略選取 .NET SDK `9.0.100`。從儲存庫根目錄開始執行範例，其中的 `Push-Location` 使 SDK 解析以 Installer 目錄為起點。即使已安裝 .NET 10 行動工作負載，仍須保留 .NET 9 SDK；C# 行動工具鏈與此分開。
+`VeroScriptInstaller/global.json` 以 `latestFeature` 前滾策略選取 .NET SDK `10.0.100`。從儲存庫根目錄開始執行範例，其中的 `Push-Location` 使 SDK 解析以 Installer 目錄為起點。
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -122,7 +122,7 @@ Windows Python 負載契約要求套件進入點、型別存根、`py.typed` 標
 
 ## 獨立安裝程式下載檔案
 
-Windows Runtime 安裝程式使用 `package-veroscript-installer.ps1`，相符的 Linux/macOS 宿主使用 `package-veroscript-installer.sh`。預設受管輸出從 `Release/Runtime/<target>/<version>/archives/` 讀取 Runtime 封存，亦可透過 `-RuntimePackageDir` 或 `--runtime-package-dir` 提供已展開的負載。下載檔名採 `VeroScript<business>Installer-<version>-<target>`，Windows 副檔名為 `.exe`、Linux 為 `.tar.gz`、macOS 為 `.dmg`。Linux 發佈一份含可執行程式的封存，macOS 發佈一份含應用程式的磁碟映像。內嵌負載驗證見[安裝程式下載驗證](release-validation.md#installer-download-validation)。
+Windows Runtime 安裝程式使用 `package-veroscript-installer.ps1`，相符的 Linux/macOS 宿主使用 `package-veroscript-installer.sh`。預設受管輸出從 `Release/Runtime/<target>/<version>/archives/` 讀取 Runtime 封存，亦可透過 `-RuntimePackageDir` 或 `--runtime-package-dir` 提供已展開的負載。下載檔名採 `VeroScript<business>Installer-<version>-<target>`，Windows 副檔名為 `.exe`、Linux 為 `.tar.gz`、macOS 為 `.dmg`。Linux 發佈一份含可執行程式的封存，macOS 發佈一份含應用程式的磁碟映像。內嵌負載驗證見[安裝程式下載驗證](release-validation.md#installer-download-validation)。 Linux 大容量下載可在可執行程式旁附帶固定名稱的 ZIP，由安裝程式組件內的 SHA-256 驗證。
 
 ## Windows 可執行檔的圖示輸入
 

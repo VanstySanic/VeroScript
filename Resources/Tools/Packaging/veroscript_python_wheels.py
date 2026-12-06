@@ -212,7 +212,15 @@ def interpreter_identity(executable: str) -> dict:
 			"'system':platform.system(),'machine':platform.machine().lower(),'bits':struct.calcsize('P')*8,"
 			"'debug':bool(sysconfig.get_config_var('Py_DEBUG')),'freeThreaded':bool(sysconfig.get_config_var('Py_GIL_DISABLED'))}))")
 	result = subprocess.run([executable, '-I', '-c', code], check=True, capture_output=True, text=True, timeout=30)
-	return json.loads(result.stdout)
+	identity = json.loads(result.stdout)
+	if identity['system'] == 'Windows':
+		from veroscript_release import binary_prefix, native_identity
+		# WOW64 and emulation can report the OS architecture through platform.machine().
+		image_system, architecture = native_identity(binary_prefix(Path(identity['executable'])))
+		if image_system != 'windows':
+			raise ValueError('The CPython interpreter is not a Windows executable')
+		identity['machine'] = architecture
+	return identity
 
 
 def discover_interpreters(repo: Path, target: str, explicit: list[str]) -> dict[str, dict]:
@@ -236,7 +244,7 @@ def discover_interpreters(repo: Path, target: str, explicit: list[str]) -> dict[
 			candidates.append(executable)
 	found = {}
 	system, architecture = TARGETS[target]
-	machine_names = {'x64': ('x86_64', 'amd64'), 'arm64': ('aarch64', 'arm64'), 'x86': ('x86', 'i386', 'i686')}
+	machine_names = {'x64': ('x64', 'x86_64', 'amd64'), 'arm64': ('aarch64', 'arm64'), 'x86': ('x86', 'i386', 'i686')}
 	for executable in dict.fromkeys(candidates):
 		try:
 			identity = interpreter_identity(executable)

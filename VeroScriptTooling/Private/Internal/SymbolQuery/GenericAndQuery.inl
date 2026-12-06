@@ -1594,6 +1594,7 @@
 				}
 				if (!DeclarationHits.empty())
 				{
+					Result.bAtCallableDeclaration = true;
 					// The exact declaration chooses its owner, not a single overload.
 					// Keep the owner's whole name group so references remain complete
 					// and rename cannot silently change only one overload declaration.

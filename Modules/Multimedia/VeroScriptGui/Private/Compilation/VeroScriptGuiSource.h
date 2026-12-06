@@ -5,7 +5,7 @@
 
 #include <string>
 #include <string_view>
-#include "VeroScriptCompileProcessing.h"
+#include "VeroScriptGuiCompilerRegistration.h"
 
 namespace VeroScript::Gui
 {
@@ -16,7 +16,7 @@ namespace VeroScript::Gui
 	std::string GuiScopedBody(const std::string& Source, const std::string& TypeName, bool bAllowInternalChildren);
 	FCompileGenerationOperation GuiBodyOperation(const FCompileProcessingContext& Context,
 												 const FAnnotationDeclarationView& Declaration, std::string Body);
-	void GuiSubmitMembers(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output,
+	void GuiSubmitMembers(const FCompileProcessingContext& Context, FGuiCompilerOutput& Output,
 						  const std::string& Owner, const std::string& Source, FAnnotationSourcePosition Location,
 						  const std::vector<FSourceDocument::FMapping>& Mappings = {});
 } // namespace VeroScript::Gui

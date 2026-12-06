@@ -126,7 +126,7 @@ veroscript_rmlui_query(std::uint32_t Version, std::uint32_t Size, void* Output)
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-rmlui", sizeof("veroscript-rmlui"));
-		std::memcpy(Descriptor.Version, "0.2.1", sizeof("0.2.1"));
+		std::memcpy(Descriptor.Version, "0.3.1", sizeof("0.3.1"));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::Provider);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = RmlUi::Register;

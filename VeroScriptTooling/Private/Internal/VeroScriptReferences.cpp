@@ -19,6 +19,7 @@
 #include "VeroScriptSoftBuiltins.h"
 #include "VeroScriptTypeHierarchy.h"
 #include "VeroScriptSourceQuerySession.h"
+#include "ModuleSupport/VeroScriptPhysicalImportOverlay.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -580,6 +581,11 @@ namespace VeroScript::Tooling::Detail
 					OutSource = Overlay.Source;
 					return true;
 				}
+			}
+			if (const auto* Draft = FPhysicalImportOverlayScope::Find(Path, Options.ModuleEnvironment.get()))
+			{
+				OutSource = Draft->Source;
+				return true;
 			}
 			std::ifstream Input(PathUtil::FromUtf8(Key), std::ios::binary);
 			if (!Input)

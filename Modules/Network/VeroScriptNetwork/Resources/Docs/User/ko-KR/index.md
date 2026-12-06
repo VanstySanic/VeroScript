@@ -15,7 +15,7 @@
 - [유한 바이트 스트림](Reference/streaming.md)
 - [TLS 구성](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ko-KR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ko-KR/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ko-KR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ko-KR/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/ko-KR/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ko-KR/index.md)
 
 <!-- docs-navigation -->
 

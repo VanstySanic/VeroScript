@@ -12,7 +12,7 @@ namespace VeroScript::Audio
 {
 	inline constexpr const char* ServiceId = "audio";
 	inline constexpr const char* ContractId = "veroscript.audio";
-	inline constexpr char ModuleVersion[] = "0.2.1";
+	inline constexpr char ModuleVersion[] = "0.3.1";
 	inline constexpr const char* ContractVersion = ModuleVersion;
 	inline constexpr std::uint64_t MaxBufferBytes = 64 * 1024 * 1024;
 

@@ -12,16 +12,30 @@
 #include "VeroScriptPreprocessor.h"
 
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <utility>
+#include <tuple>
+
+namespace VeroScript::Tooling
+{
+	class VeroScriptWorkspace;
+}
 
 namespace VeroScript::Tooling::Detail
 {
 	struct FSemanticQuerySnapshot;
 	bool IsSemanticQuerySnapshotCurrent(const std::shared_ptr<const FSemanticQuerySnapshot>& Snapshot);
 	bool IsSemanticQuerySnapshotCacheable(const std::shared_ptr<const FSemanticQuerySnapshot>& Snapshot);
+	const FProgram* FindSemanticQueryProgram(std::string_view Source, std::string_view FileLabel,
+	    const std::shared_ptr<const FModuleEnvironment>& Environment);
+	const FProgram* FindDocumentOutlineProgram(const VeroScriptWorkspace& Workspace,
+	    std::string_view Source, std::string_view FileLabel);
 	/**
 	 * 1-based caret position (matches FSourceLocation).
 	 */
@@ -66,6 +80,34 @@ namespace VeroScript::Tooling::Detail
 		FSourceRange DeclarationRange;
 	};
 
+	// One protocol request observes only the accepted program used for its hits.
+	// The callback must copy any source it retains before the loader is released.
+	class FQueryLibrarySourceScope
+	{
+	public:
+		struct FSource
+		{
+			std::shared_ptr<const std::string> Text;
+			std::shared_ptr<const FModuleEnvironment> Environment;
+			std::string OwnerId, ContentIdentity;
+		};
+		using FCapture = std::function<FSource(const FProgram&, const FSymbolQueryHit&)>;
+		explicit FQueryLibrarySourceScope(FCapture InCapture, std::size_t SourceBudget);
+		~FQueryLibrarySourceScope();
+		FQueryLibrarySourceScope(const FQueryLibrarySourceScope&) = delete;
+		FQueryLibrarySourceScope& operator=(const FQueryLibrarySourceScope&) = delete;
+		static void Observe(const FProgram& Program, const std::vector<FSymbolQueryHit>& Hits);
+		static const FSource* Find(const std::string& Label, std::uint32_t Line, std::uint32_t Column);
+	private:
+		FCapture Capture;
+		std::size_t Budget, RetainedBytes = 0;
+		std::map<std::string, FSource> Sources;
+		std::set<std::string> Ambiguous;
+		std::set<std::tuple<std::string, std::uint32_t, std::uint32_t>> Points;
+		static thread_local FQueryLibrarySourceScope* Current;
+		FQueryLibrarySourceScope* Previous;
+	};
+
 	struct FSymbolQueryOptions
 	{
 		std::vector<std::string_view> ImportPaths;
@@ -94,6 +136,7 @@ namespace VeroScript::Tooling::Detail
 		bool bContextualKeyword = false;
 		// Resolved from a callable/block scope, rather than a module or type.
 		bool bLocalSymbol = false;
+		bool bAtCallableDeclaration = false;
 		std::string TokenText;
 		std::uint32_t TokenLine = 1;
 		std::uint32_t TokenColumn = 1;
@@ -143,7 +186,8 @@ namespace VeroScript::Tooling::Detail
 	class FSemanticQueryScope
 	{
 	public:
-		explicit FSemanticQueryScope(std::shared_ptr<const FSemanticQuerySnapshot> Snapshot);
+		explicit FSemanticQueryScope(std::shared_ptr<const FSemanticQuerySnapshot> Snapshot,
+		    const VeroScriptWorkspace* OutlineWorkspace = nullptr);
 		~FSemanticQueryScope();
 		FSemanticQueryScope(const FSemanticQueryScope&) = delete;
 		FSemanticQueryScope& operator=(const FSemanticQueryScope&) = delete;
@@ -151,6 +195,7 @@ namespace VeroScript::Tooling::Detail
 	private:
 		std::shared_ptr<const FSemanticQuerySnapshot> Snapshot;
 		const FSemanticQuerySnapshot* Previous;
+		const VeroScriptWorkspace* PreviousOutlineWorkspace;
 	};
 
 	/**

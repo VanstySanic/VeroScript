@@ -635,6 +635,7 @@ namespace VeroScript
 		};
 		Append(Rollback.PreviousState.Globals);
 		Append(Rollback.PreviousState.ExternalRoots);
+		Append(Rollback.RetiredRoots);
 		for (const auto& Undo : Rollback.Objects)
 		{
 			Append(Undo.Fields);
@@ -761,7 +762,8 @@ namespace VeroScript
 	bool VeroScriptSession::SettleMigratableRoots(const bool Applied, std::string& Error, const bool bDeferOldCleanup)
 	{
 		auto* Values = Applied && HotReloadState ? &HotReloadState->ExternalRoots : nullptr;
-		if (!ValueRoots->CompleteMigration(PendingMigratableRoots, Values, Error))
+		auto* Retired = Applied && bDeferOldCleanup ? &PendingHotReloadRollback->RetiredRoots : nullptr;
+		if (!ValueRoots->CompleteMigration(PendingMigratableRoots, Values, Retired, Error))
 		{
 			bExecutionResetRequired = true;
 			return false;

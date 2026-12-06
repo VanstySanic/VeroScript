@@ -10,6 +10,7 @@ vs_add_cli_executable(VeroScriptCli
 	SOURCES
 		Private/VeroScriptCli.cpp
 		Private/VeroScriptCliExtensions.cpp
+		Private/VeroScriptCliProgramService.cpp
 		Private/VeroScriptCliProject.cpp
 		Private/VeroScriptCliRepl.cpp
 		Private/VeroScriptCliWatch.cpp
@@ -33,6 +34,10 @@ if(TARGET VeroScriptApplicationPackages)
 endif()
 if(MINGW)
 	target_link_options(VeroScriptCli PRIVATE -municode)
+endif()
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+	# A project can compile GUI sources using an installed package.
+	target_link_options(VeroScriptCli PRIVATE /LARGEADDRESSAWARE)
 endif()
 
 set_target_properties(VeroScriptCli PROPERTIES OUTPUT_NAME veroscript)
@@ -88,7 +93,7 @@ if(BUILD_TESTING)
 	if(NOT CMAKE_SYSTEM_NAME MATCHES "^(iOS|Emscripten)$" AND
 	   NOT (MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL"))
 		foreach(_cli_fixture IN ITEMS VeroScriptCliModuleFixture VeroScriptCliModuleConflict
-				VeroScriptCliModuleThrowQuery VeroScriptCliModuleThrowCreate)
+				VeroScriptCliModuleThrowQuery VeroScriptCliModuleThrowCreate VeroScriptCliModuleDeferred)
 			add_library(${_cli_fixture} SHARED Private/Tests/Modules/NativeCliModule.cpp)
 			target_include_directories(${_cli_fixture} PRIVATE
 				"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public"
@@ -98,6 +103,9 @@ if(BUILD_TESTING)
 		target_compile_definitions(VeroScriptCliModuleConflict PRIVATE VEROSCRIPT_CLI_CONFLICT=1)
 		target_compile_definitions(VeroScriptCliModuleThrowQuery PRIVATE VEROSCRIPT_CLI_THROW_QUERY=1)
 		target_compile_definitions(VeroScriptCliModuleThrowCreate PRIVATE VEROSCRIPT_CLI_THROW_CREATE=1)
+		target_include_directories(VeroScriptCliModuleDeferred PRIVATE
+			"${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Public")
+		target_compile_definitions(VeroScriptCliModuleDeferred PRIVATE VEROSCRIPT_CLI_DEFERRED=1)
 		add_library(VeroScriptCliExampleModule SHARED Resources/Examples/NativeModule/NativeModule.cpp)
 		target_include_directories(VeroScriptCliExampleModule PRIVATE
 			"${VEROSCRIPT_MODULE_ROOT}/VeroScript/Public" "$<TARGET_PROPERTY:VeroScript,BINARY_DIR>/Generated")
@@ -111,6 +119,7 @@ if(BUILD_TESTING)
 				--conflict "$<TARGET_FILE:VeroScriptCliModuleConflict>"
 				--throw-query "$<TARGET_FILE:VeroScriptCliModuleThrowQuery>"
 				--throw-create "$<TARGET_FILE:VeroScriptCliModuleThrowCreate>"
+				--deferred "$<TARGET_FILE:VeroScriptCliModuleDeferred>"
 				--example "$<TARGET_FILE:VeroScriptCliExampleModule>"
 				--packages "$<BOOL:${VEROSCRIPT_BUILD_PACKAGE_MANAGER}>")
 			set_tests_properties(VeroScriptCliModulesTests PROPERTIES LABELS "VeroScript;CLI;Modules" TIMEOUT 180)
@@ -261,6 +270,7 @@ vs_add_cli_executable(VeroScriptDap
 	PRODUCT_ICON
 	SOURCES
 		Private/VeroScriptDapMain.cpp
+		Private/VeroScriptMain.cpp
 	LINK_LIBRARIES VeroScriptTooling)
 set_target_properties(VeroScriptDap PROPERTIES OUTPUT_NAME veroscript-dap)
 
@@ -268,15 +278,37 @@ vs_add_cli_executable(VeroScriptLsp
 	PRODUCT_ICON
 	SOURCES
 		Private/VeroScriptLspMain.cpp
+		Private/VeroScriptMain.cpp
 	LINK_LIBRARIES VeroScriptTooling)
 set_target_properties(VeroScriptLsp PROPERTIES OUTPUT_NAME veroscript-lsp)
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+	# Installed GUI projects can retain more than one prepared syntax tree.
+	target_link_options(VeroScriptLsp PRIVATE /LARGEADDRESSAWARE)
+endif()
 
 foreach(_vm_host IN ITEMS VeroScriptDap VeroScriptLsp)
-	if(TARGET VeroScriptBytecodeVm)
+	target_include_directories(${_vm_host} PRIVATE
+		"${VEROSCRIPT_MODULE_ROOT}/Modules/Execution/VeroScriptBytecodeVm/Public")
+	if(VEROSCRIPT_MOBILE_TARGET AND TARGET VeroScriptBytecodeVm)
 		target_link_libraries(${_vm_host} PRIVATE VeroScriptBytecodeVm)
-		target_compile_definitions(${_vm_host} PRIVATE VEROSCRIPT_RUNTIME_HAS_VM=1)
+		target_compile_definitions(${_vm_host} PRIVATE VEROSCRIPT_STDIO_STATIC_VM=1)
+	else()
+		add_dependencies(${_vm_host} VeroScriptRuntimeVmAssets)
+	endif()
+	if(MINGW)
+		target_link_options(${_vm_host} PRIVATE -municode)
 	endif()
 endforeach()
+
+if(TARGET VeroScriptPackageRuntime)
+	target_sources(VeroScriptLsp PRIVATE Private/VeroScriptLspPackages.cpp)
+	target_link_libraries(VeroScriptLsp PRIVATE VeroScriptPackageRuntime)
+	target_compile_definitions(VeroScriptLsp PRIVATE VEROSCRIPT_LSP_HAS_PACKAGE_RUNTIME=1)
+	if(NOT VEROSCRIPT_MOBILE_TARGET AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Linux|Darwin)$")
+		include("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptGui/Resources/Tools/CMake/VeroScriptGuiCompiler.cmake")
+		vs_add_gui_project_analysis(VeroScriptLsp VEROSCRIPT_LSP_HAS_GUI_COMPILER)
+	endif()
+endif()
 
 if(TARGET VeroScriptPackageManager)
 	target_link_libraries(VeroScriptCli PRIVATE VeroScriptPackageManager)
@@ -291,6 +323,20 @@ if(BUILD_TESTING AND TARGET VeroScriptPackageManager)
 			--cli "$<TARGET_FILE:VeroScriptTestCli>"
 			--examples "${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Resources/Examples")
 		set_tests_properties(VeroScriptPackageManagerCliTests PROPERTIES LABELS "VeroScript;PackageManager;Cli" TIMEOUT 1200)
+		if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME MATCHES "^(Windows|Linux|Darwin)$")
+			add_library(VeroScriptIncompatibleVm MODULE Private/Tests/VeroScriptIncompatibleVm.cpp)
+			target_link_libraries(VeroScriptIncompatibleVm PRIVATE VeroScriptExecutionContract)
+			vs_apply_cxx_defaults(VeroScriptIncompatibleVm)
+			vs_set_solution_folder(VeroScriptIncompatibleVm "Tests/CLI")
+			add_test(NAME VeroScriptDesktopVmTests COMMAND "${Python3_EXECUTABLE}" -B
+				"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptDesktopVmTests.py"
+				--cli "$<TARGET_FILE:VeroScriptTestCli>" --dap "$<TARGET_FILE:VeroScriptDap>"
+				--lsp "$<TARGET_FILE:VeroScriptLsp>" --vm "$<TARGET_FILE:VeroScriptBytecodeVmBackend>"
+				--incompatible "$<TARGET_FILE:VeroScriptIncompatibleVm>"
+				--hooks "${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Resources/Examples/Hooks"
+				--stdlib "${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib")
+			set_tests_properties(VeroScriptDesktopVmTests PROPERTIES LABELS "VeroScript;Vm;PackageManager;Tooling" TIMEOUT 180)
+		endif()
 		add_test(NAME VeroScriptPackageManagerSdkTests COMMAND "${Python3_EXECUTABLE}" -B
 			"${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Private/Tests/PackageManagerSdkTests.py"
 			--source "${VEROSCRIPT_MODULE_ROOT}" --build "${CMAKE_BINARY_DIR}"

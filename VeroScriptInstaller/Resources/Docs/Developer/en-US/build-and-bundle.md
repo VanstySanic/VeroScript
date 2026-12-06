@@ -2,12 +2,12 @@
 
 ## Build products
 
-The Installer app and tool target .NET 9 and consume `VeroScriptInstaller.Core`. The graphical app embeds its localization catalogs as resources and carries the bundle as self-extracting content in the single executable. The tool builds or inspects the bundle archive without the graphical host.
+The Installer app and tool target .NET 10 and consume `VeroScriptInstaller.Core`. The graphical app embeds its localization catalogs as resources and normally carries the bundle as self-extracting content in the executable. The tool builds or inspects the bundle archive without the graphical host.
 
 All commands below run from the repository root. Build and run the installer
 regression executable with:
 
-`VeroScriptInstaller/global.json` selects .NET SDK `9.0.100` with `latestFeature` roll-forward. Start the snippets from the repository root; their `Push-Location` makes SDK resolution use the Installer directory. Keep an installed .NET 9 SDK even when .NET 10 mobile workloads are also present; the C# mobile toolchain is separate.
+`VeroScriptInstaller/global.json` selects .NET SDK `10.0.100` with `latestFeature` roll-forward. Start the snippets from the repository root; their `Push-Location` makes SDK resolution use the Installer directory.
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -81,7 +81,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -194,7 +194,7 @@ Custom product authoring uses the Tool with --definition; the business PowerShel
 
 ## Standalone installer downloads
 
-Use `package-veroscript-installer.ps1` for a Windows Runtime installer and `package-veroscript-installer.sh` on a matching Linux or macOS host. With the default managed output, the source Runtime archive is read from `Release/Runtime/<target>/<version>/archives/`. A prepared expanded payload can be supplied through `-RuntimePackageDir` or `--runtime-package-dir`. Download names follow `VeroScript<business>Installer-<version>-<target>` with `.exe` on Windows, `.tar.gz` on Linux and `.dmg` on macOS. Linux publishes one archive containing the executable and macOS publishes one disk image containing the app. Follow [installer download validation](release-validation.md#installer-download-validation) for the embedded payload audit.
+Use `package-veroscript-installer.ps1` for a Windows Runtime installer and `package-veroscript-installer.sh` on a matching Linux or macOS host. With the default managed output, the source Runtime archive is read from `Release/Runtime/<target>/<version>/archives/`. A prepared expanded payload can be supplied through `-RuntimePackageDir` or `--runtime-package-dir`. Download names follow `VeroScript<business>Installer-<version>-<target>` with `.exe` on Windows, `.tar.gz` on Linux and `.dmg` on macOS. Linux publishes one archive containing the executable and macOS publishes one disk image containing the app. Follow [installer download validation](release-validation.md#installer-download-validation) for the embedded payload audit. Linux large downloads can add the fixed adjacent ZIP, verified against the SHA-256 in the installer assembly.
 
 ## Windows executable icon inputs
 

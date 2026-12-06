@@ -15,7 +15,7 @@
 - [有界字节流](Reference/streaming.md)
 - [TLS 配置](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-CN/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-CN/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-CN/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-CN/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/zh-CN/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/zh-CN/index.md)
 
 <!-- docs-navigation -->
 

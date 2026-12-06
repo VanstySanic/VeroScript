@@ -33,7 +33,7 @@ class DesktopCrossStagingTests(unittest.TestCase):
 			marker.write_bytes(b'preserve the previous input')
 			args=SimpleNamespace(repo_root=repo,build_directory=repo/'build',target='win-arm64',output=output,work_directory=work)
 			settings={'CMAKE_HOME_DIRECTORY':str(repo),'VS_VEROSCRIPT_CSHARP_VERSION':'0.1.1',
-				'VEROSCRIPT_INTEROP_DEFAULT_VM':'ON'}
+				'VEROSCRIPT_INTEROP_DEFAULT_VM':'ON','VEROSCRIPT_BUILD_APPLICATION':'ON'}
 			versions={'businesses':{'CSharp':'0.1.1'},'nativeVersion':'0.1.1'}
 			with patch.object(entry,'build_cache',return_value=settings), patch.object(entry,'load_versions',return_value=versions), \
 					patch.object(entry,'safe_output',side_effect=lambda repo,path,**kw:path):
@@ -58,23 +58,28 @@ class DesktopCrossStagingTests(unittest.TestCase):
 			self.assertFalse(output.exists())
 			self.assertFalse(work.exists())
 
-	def test_incompatible_interop_build_is_rejected_before_staging(self):
+	def test_incompatible_desktop_build_is_rejected_before_staging(self):
 		entry=load_tool('Resources/Tools/Packaging/package-veroscript-desktop-cross.py',TOOLS.parents[2])
 		with tempfile.TemporaryDirectory() as temporary:
 			repo=Path(temporary)
 			args=SimpleNamespace(repo_root=repo,build_directory=repo/'build',target='linux-x64',
 				output=repo/'.tmp/candidate',work_directory=repo/'.tmp/work')
 			base={'CMAKE_HOME_DIRECTORY':str(repo),'VS_VEROSCRIPT_CSHARP_VERSION':'0.1.1',
-				'VEROSCRIPT_INTEROP_DEFAULT_VM':'ON'}
+				'VEROSCRIPT_INTEROP_DEFAULT_VM':'ON','VEROSCRIPT_BUILD_APPLICATION':'ON'}
 			versions={'businesses':{'CSharp':'0.1.1'},'nativeVersion':'0.1.1'}
 			for key, value, required in (
 				('VEROSCRIPT_INTEROP_STATIC','ON','OFF'),
 				('VEROSCRIPT_INTEROP_DEFAULT_VM','OFF','ON'),
+				('VEROSCRIPT_BUILD_APPLICATION','OFF','ON'),
+				('VEROSCRIPT_BUILD_APPLICATION',None,'ON'),
 				('CMAKE_INSTALL_BINDIR','exec','bin'),
 				('CMAKE_INSTALL_LIBDIR','lib64','lib'),
 				('CMAKE_INSTALL_INCLUDEDIR','headers','include'),
 			):
-				with self.subTest(setting=key), patch.object(entry,'build_cache',return_value={**base,key:value}), \
+				settings={**base,key:value}
+				if value is None:
+					del settings[key]
+				with self.subTest(setting=key, value=value), patch.object(entry,'build_cache',return_value=settings), \
 						patch.object(entry,'load_versions',return_value=versions), patch.object(entry,'safe_output') as stage:
 					with self.assertRaisesRegex(ValueError,f'{key}={required}'):
 						entry.DesktopCrossRelease(args)
@@ -183,6 +188,33 @@ class CrossWheelSymbolTests(unittest.TestCase):
 			self.assertEqual(len(debug),1)
 			self.assertIn('.debug_info',subprocess.check_output(['objdump','-h',debug[0]],text=True))
 			self.assertLess(staged.stat().st_size,built.stat().st_size)
+
+
+class TargetPythonImportLibraryTests(unittest.TestCase):
+	def test_windows_import_library_matches_target_minor_and_architecture(self):
+		tool = load_tool('Extensions/Language/Python/Resources/Tools/Desktop/desktop_sdk.py', TOOLS.parents[2])
+		with tempfile.TemporaryDirectory() as temporary:
+			library = Path(temporary) / 'renamed-python.lib'
+			cases = (
+				('x86', 0x014C, b'python314.dll', True),
+				('x64', 0x8664, b'PYTHON314.DLL', True),
+				('arm64', 0xAA64, b'python314.dll', True),
+				('x64', 0x8664, b'python313.dll', False),
+				('x64', 0x8664, b'python314_d.dll', False),
+				('arm64', 0x8664, b'python314.dll', False),
+			)
+			for architecture, machine, dll, valid in cases:
+				with self.subTest(architecture=architecture, machine=machine, dll=dll):
+					names = b'Py_Initialize\0' + dll + b'\0'
+					member = struct.pack('<HHHHIIHH', 0, 0xFFFF, 0, machine, 0, len(names), 0, 0) + names
+					header = b'import.obj/     0           0     0     0       ' + f'{len(member):<10}'.encode() + b'`\n'
+					assert len(header) == 60
+					library.write_bytes(b'!<arch>\n' + header + member + (b'\n' if len(member) % 2 else b''))
+					if valid:
+						tool.verify_windows_import_library(library, '14', architecture)
+					else:
+						with self.assertRaisesRegex(ValueError, 'must import python314.dll'):
+							tool.verify_windows_import_library(library, '14', architecture)
 
 
 @unittest.skipUnless(shutil.which('cmake') and shutil.which('c++'),'A native C++ compiler and CMake are required for header ABI compilation')

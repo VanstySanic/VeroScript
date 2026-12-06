@@ -55,7 +55,9 @@ DAP 的 `memoryReference` 和 `veroMemory` 字段应作为不透明的十进制�
 
 `ModuleSources` 在语言客户端边界转换 URI，并调用服务器公布的 `moduleSourceMethod`。编辑器 URI 保留原始协议 URI、服务器生命周期和编译指纹；发回服务器时仅使用原始 URI。只读视图不进入源码覆盖层，也不成为可写编辑目标。缺失、已退役、已取消或已变化的快照均被拒绝，包括等待响应期间发生的变化。模块符号和诊断保持所属客户端归属。 自动重启时，即使客户端对象和编译指纹未变，也必须建立新的源码生命周期。
 
-设置 `VEROSCRIPT_TEST_MODULE_LSP` 为 `VeroScriptModuleEnvironmentToolingTests` 可执行文件的绝对路径，可在 Extension Host 测试中运行原生 `--lsp` 夹具；未提供时会跳过，不能据此宣称完成原生模块环境验收。默认 Runtime 服务使用原生启动选项：插件不增加原生处理器的 JSON 配置，也不自动注入 CLI 包环境。DAP 的 `sourceReference` 和冻结源码响应继续由 VS Code 标准链路处理。
+客户端只传自身所属的工作区目录，工作区外文件传空列表。客户端声明 `experimental.veroscriptModuleEnvironment.dynamicModuleSources`，向接受该能力的服务端转发包输入文件的变化。动态源码响应按 URI、项目、代际和编译指纹校验。变更 `veroscript.lsp.environmentPath` 时重新初始化受影响的客户端。DAP 的 `sourceReference` 继续通过 VS Code 标准流程处理。
+
+使用 `VEROSCRIPT_TEST_MODULE_LSP` 指定 `VeroScriptModuleEnvironmentToolingTests` 的绝对路径，检查原生固定环境。使用 `VEROSCRIPT_TEST_READER_PROJECT` 指定已准备好的 Reader 项目目录绝对路径，使用候选 Runtime 与已安装的包检查 GUI 诊断和定义跳转。未指定夹具的用例会跳过。
 
 注解名称匹配、规范拼写和签名参数解析归原生工具处理，包括多行标签、嵌套泛型和含逗号的字面量。客户端通过 SDK 转发结果。集成测试在不替换客户端的情况下修改同一绑定目录的 `caseSensitive` 策略，并通过 VS Code 应用 `source.organizeImports` 编辑，核对精确范围、CRLF 保留和幂等性。
 

@@ -43,22 +43,22 @@ Each module keeps its vendored dependencies and original license files under
 its own `ThirdParty/`. Application and Build use their own JSON copies; their
 builds and release packaging do not borrow another module's third-party paths.
 
-`Modules/Network` groups the independent Json, Network, Http and WebSocket modules.
+`Modules/Network` groups the independent Json, Network, Http, WebSocket and P2P modules.
 Each concrete module owns its documentation, examples, localization and tests
 under its own `Resources/`. Build helpers belong to the concrete owner's
 `Resources/Tools/CMake/`. Json remains independently buildable and does not acquire
 a networking dependency from this classification. `Modules/Network/Backend/`
-contains the concrete Boost and Curl providers. The Boost backend owns its shared runtime, Boost and TLS
-configuration; the Curl backend owns curl. Protocol implementations use the
-foundation's explicit provider contract. The Network group and Boost backend
+contains the concrete Boost, Curl and DataChannel providers. Boost owns its
+shared runtime, Boost and TLS configuration. Curl owns curl. DataChannel owns the
+WebRTC transport and its registration for the P2P service. Protocol
+implementations use the foundation's explicit provider contract. The Network group and Boost backend
 keep these cross-module headers in `Internal/`, exposed through explicit CMake
 targets; selected provider headers install under the SDK's `Backend/` include
 directory. This boundary is separate from the ordinary consumer API and private
 implementation. Installed public SDK headers expose no Boost, curl or OpenSSL types.
 
-`Extensions/Language/` groups Cpp, CSharp and Python integrations;
-`Extensions/Platform/` groups Mobile and WebAssembly integrations; and
-`Extensions/Editor/` groups VSCode and JetBrains integrations. `Modules/` groups
+`Extensions/Language/` groups C++, C# and Python integrations and the JavaScript, TypeScript, Lua, Rust and Visual Basic source adapters. See [adapter build entry points](Developer/en-US/source-adapters.md).
+`Extensions/Platform/` groups Mobile and WebAssembly integrations. `Extensions/Editor/` groups VS Code and JetBrains integrations. `Modules/` groups
 optional feature modules and independent execution engines. BytecodeVm and AsmJit
 live under `Modules/Execution/`; each owns its third-party dependencies, if any.
 The [foundation modules](foundation-modules.md) provide independent

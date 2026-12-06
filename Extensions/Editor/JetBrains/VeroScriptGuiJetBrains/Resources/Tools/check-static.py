@@ -68,7 +68,9 @@ def check(plugin):
 	route = "$module/" + module_manifest["module"] + "/Resources/Docs/manifest.json"
 	documentation = json.loads((repo / "Resources/Docs/documentation.json").read_text(encoding="utf-8"))
 	assert documentation["modules"].count(route) == 1
-	for locale in documentation["locales"]:
+	locale_registry = json.loads((repo / "Resources/locales.json").read_text(encoding="utf-8"))
+	for entry in locale_registry["locales"]:
+		locale = entry["tag"]
 		root_guide = repo / "Resources/Docs/User" / locale / "index.md"
 		assert "VeroScriptGuiJetBrains/Resources/Docs/User/" + locale + "/index.md" in root_guide.read_text(encoding="utf-8"), root_guide
 	generator = runpy.run_path(str(plugin / "Resources/Tools/update-catalog.py"))

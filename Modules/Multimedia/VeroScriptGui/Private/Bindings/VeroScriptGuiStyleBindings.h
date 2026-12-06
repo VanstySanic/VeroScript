@@ -7,6 +7,6 @@
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterStyleBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterStyleBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 							   std::string& Error);
 }

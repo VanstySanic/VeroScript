@@ -20,14 +20,21 @@ from veroscript_release import archive_entries, archive_tree, digest
 
 class FoundationInstallableTests(unittest.TestCase):
 	def test_sdk_and_installable_products_have_separate_layouts_and_keep_runtime_contracts(self):
+		self.check_installable_contract('0.2.1', gui_adapter=False)
+
+	def test_gui_adapter_publishes_and_requires_its_complete_installed_contract(self):
+		self.check_installable_contract('0.3.1', gui_adapter=True)
+
+	def check_installable_contract(self, product_version, *, gui_adapter):
 		with tempfile.TemporaryDirectory(prefix='vero foundation 包 ') as temporary:
 			repo = Path(temporary)
-			versions = dict.fromkeys(FOUNDATION_BUSINESSES, '0.1.1')
+			versions = dict.fromkeys(FOUNDATION_BUSINESSES, product_version)
 			roots = {}
-			context = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop', 'core': '0.1.1',
+			context = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop', 'core': product_version,
 					   'coreBuild': 'b' * 64, 'abis': {'native-extension': 'matched-extension'}}
+			gui_script = 'share/VeroScriptGui/Resources/Scripts/VeroScriptGui.vs'
 			for business in FOUNDATION_BUSINESSES:
-				sdk = repo / 'sdk' / (FOUNDATION_PACKAGE_NAMES[business] + '-0.1.1-linux-x64')
+				sdk = repo / 'sdk' / (FOUNDATION_PACKAGE_NAMES[business] + f'-{product_version}-linux-x64')
 				for name, data in foundation_files(business, versions, 'linux-x64', elf(), b'license').items():
 					path = sdk / name
 					path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,16 +43,29 @@ class FoundationInstallableTests(unittest.TestCase):
 					path = sdk / native_path(business, 'linux-x64')
 					path.parent.mkdir(parents=True, exist_ok=True)
 					path.write_bytes(elf())
+				if business == 'Gui' and gui_adapter:
+					path = sdk / gui_script
+					path.parent.mkdir(parents=True, exist_ok=True)
+					path.write_text('namespace VS::Gui {}\n', encoding='utf-8')
 				roots[business] = sdk
 			def describe(command, **kwargs):
 				if command[1] == 'target':
 					return json.dumps(context)
 				business = next(key for key, value in roots.items() if Path(command[2]).is_relative_to(value))
-				roles = ['cli'] if business == 'Gui' else ['bindings', 'provider'] if business in {'Sdl3', 'FontBackend'} else ['provider']
-				Path(command[5]).write_text('{"version":1}', encoding='utf-8')
-				return json.dumps({'id': ENTRY_IDS[business], 'componentVersion': '0.1.1', 'target': context,
+				catalog = {'version': 1}
+				if business == 'Gui' and gui_adapter:
+					roles = ['bindings', 'compiler', 'provider', 'cli']
+					backends = [{'service': 'application-prepare', 'id': 'gui', 'module': 'veroscript-gui-tools'}]
+					catalog['types'] = [{'name': 'VS.Gui.__NativeWidget', 'members': [{'name': 'Create'}]}]
+				elif business == 'Gui':
+					roles, backends = ['cli'], []
+				else:
+					roles = ['bindings', 'provider'] if business in {'Sdl3', 'FontBackend'} else ['provider']
+					backends = [{'service': business.lower(), 'id': business.lower(), 'module': ENTRY_IDS[business]}]
+				Path(command[5]).write_text(json.dumps(catalog), encoding='utf-8')
+				return json.dumps({'id': ENTRY_IDS[business], 'componentVersion': product_version, 'target': context,
 					'coreBuild': context['coreBuild'], 'abi': context['abis']['native-extension'], 'roles': roles,
-					'backends': [] if business == 'Gui' else [{'service': business.lower(), 'id': business.lower(), 'module': ENTRY_IDS[business]}]})
+					'backends': backends})
 			def pack(command, *, check):
 				stage = Path(command[3])
 				output = Path(command[4].removeprefix('--output='))
@@ -60,7 +80,7 @@ class FoundationInstallableTests(unittest.TestCase):
 			for business, sdk in roots.items():
 				output = repo / 'out/modules' / (sdk.name + '.vspkg')
 				entries = archive_entries(output)
-				verify_installable_foundation(entries, business, '0.1.1', 'linux-x64')
+				verify_installable_foundation(entries, business, product_version, 'linux-x64')
 				self.assertIn('veroscript-package.json', entries)
 				self.assertFalse((sdk / 'veroscript-package.json').exists())
 				self.assertFalse(any(path.startswith('include/') for path in entries))
@@ -74,7 +94,7 @@ class FoundationInstallableTests(unittest.TestCase):
 					self.assertNotIn('requires', manifest)
 				pins = manifest.get('extensions', {}).get(NATIVE_DEPENDENCIES, {})
 				self.assertEqual(pins, {
-					name: digest(repo / 'out/modules' / f'{name}-0.1.1-linux-x64.vspkg')
+					name: digest(repo / 'out/modules' / f'{name}-{product_version}-linux-x64.vspkg')
 					for name in manifest['dependencies']})
 				portable = repo / (sdk.name + '.tar.gz')
 				archive_tree(sdk, portable)
@@ -82,7 +102,37 @@ class FoundationInstallableTests(unittest.TestCase):
 				modified = dict(entries)
 				modified['include/development.h'] = (b'header', 0)
 				with self.assertRaisesRegex(ValueError, 'SDK-only'):
-					verify_installable_foundation(modified, business, '0.1.1', 'linux-x64')
+					verify_installable_foundation(modified, business, product_version, 'linux-x64')
+				if business == 'Gui' and gui_adapter:
+					self.assertEqual(manifest['entries']['modules'], {'VeroScriptGui.vs': gui_script})
+					self.assertEqual(manifest['entries']['native'][0]['commandLine']['commands'],
+									 ['gui-check', 'gui-compile', 'gui-preview'])
+					self.assertEqual(manifest['entries']['backendOptions']['gui-backend'], 'gui')
+					self.assertIs(manifest['entries']['native'][0]['analysisSafe'], True)
+					metadata_only = json.loads(entries['veroscript-package.json'][0])
+					metadata_only['entries']['native'][0].pop('analysisSafe')
+					modified = dict(entries, **{
+						'veroscript-package.json': (json.dumps(metadata_only).encode(), 0)})
+					with self.assertRaisesRegex(ValueError, 'adapter declarations mismatch'):
+						verify_installable_foundation(modified, business, product_version, 'linux-x64')
+					for field in ('modules', 'backendOptions', 'backends'):
+						with self.subTest(missing=field):
+							bad = json.loads(entries['veroscript-package.json'][0])
+							bad['entries'][field] = {}
+							modified = dict(entries, **{'veroscript-package.json': (json.dumps(bad).encode(), 0)})
+							with self.assertRaises(ValueError):
+								verify_installable_foundation(modified, business, product_version, 'linux-x64')
+					catalog = manifest['entries']['native'][0]['catalog']
+					modified = dict(entries, **{catalog: (b'{"version":1}', 0)})
+					with self.assertRaisesRegex(ValueError, 'nonempty GUI binding catalog'):
+						verify_installable_foundation(modified, business, product_version, 'linux-x64')
+					modified = dict(entries, **{gui_script: (b'', 0)})
+					with self.assertRaisesRegex(ValueError, 'requires a public script module'):
+						verify_installable_foundation(modified, business, product_version, 'linux-x64')
+					manifest['entries']['native'][0]['roles'] = ['cli']
+					modified = dict(entries, **{'veroscript-package.json': (json.dumps(manifest).encode(), 0)})
+					with self.assertRaisesRegex(ValueError, 'native entry mismatch'):
+						verify_installable_foundation(modified, business, product_version, 'linux-x64')
 
 	def test_internal_soname_aliases_are_selected_and_external_library_links_are_rejected(self):
 		with tempfile.TemporaryDirectory() as temporary:

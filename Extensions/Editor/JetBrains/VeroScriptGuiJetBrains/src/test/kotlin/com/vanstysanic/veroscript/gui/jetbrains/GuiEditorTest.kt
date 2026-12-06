@@ -3,10 +3,12 @@
 
 package com.vanstysanic.veroscript.gui.jetbrains
 
+import com.google.gson.JsonObject
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.TempDirTestFixture
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
 import com.intellij.testFramework.LightProjectDescriptor
+import com.intellij.testFramework.LightVirtualFile
 import com.intellij.testFramework.TestApplicationManager
 import com.intellij.codeInsight.CodeInsightSettings
 import com.intellij.execution.filters.OpenFileHyperlinkInfo
@@ -16,6 +18,8 @@ import com.jetbrains.rd.ide.model.RdOpenSolution
 import com.jetbrains.rider.projectView.SolutionDescriptionFactory
 import com.jetbrains.rider.projectView.SolutionInitializerService
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileTypes.FileType
+import com.intellij.openapi.fileTypes.PlainTextFileType
 import com.intellij.psi.ElementManipulators
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiManager
@@ -24,6 +28,11 @@ import com.intellij.psi.util.PsiTreeUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.vanstysanic.veroscript.gui.jetbrains.language.*
 import com.vanstysanic.veroscript.gui.jetbrains.run.GuiDiagnosticFilter
+import com.vanstysanic.veroscript.jetbrains.language.VeroScriptFileType
+import com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspDescriptor
+import com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout
+import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.ServerCapabilities
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -53,6 +62,38 @@ class GuiEditorTest : BasePlatformTestCase() {
 			ApplicationManager.getApplication().getService(SolutionInitializerService::class.java)
 				.initSolution(project, RdOpenSolution(description, false))
 		})
+	}
+
+	fun testMarkupSharesTheScriptClientOnlyAfterPackageSourceNegotiation() {
+		val descriptor = VeroScriptLspDescriptor(project, RuntimeLayout(Path.of(".")))
+		val script = localFile("main.vs", VeroScriptFileType)
+		val markup = localFile("view.VSWML", GuiMarkupFileType)
+		val style = localFile("view.vswcss", GuiStyleFileType)
+		val markupWithoutAddon = localFile("view.vswml", PlainTextFileType.INSTANCE)
+		descriptor.lspServerListener.serverInitialized(InitializeResult(ServerCapabilities()))
+		assertTrue(descriptor.isSupportedFile(script))
+		assertFalse(descriptor.isSupportedFile(markup))
+		val capabilities = ServerCapabilities().apply {
+			experimental = JsonObject().apply {
+				add("veroscriptModuleEnvironment", JsonObject().apply {
+					addProperty("moduleSourceMethod", "veroscript/moduleSource")
+					addProperty("dynamicModuleSources", true)
+				})
+			}
+		}
+		descriptor.lspServerListener.serverInitialized(InitializeResult(capabilities))
+		assertTrue(descriptor.isSupportedFile(script))
+		assertTrue(descriptor.isSupportedFile(markup))
+		assertFalse(descriptor.isSupportedFile(style))
+		assertFalse(descriptor.isSupportedFile(markupWithoutAddon))
+		assertEquals("veroscript-gui-markup", descriptor.getLanguageId(markup))
+		descriptor.lspServerListener.serverStopped(true)
+		assertFalse(descriptor.isSupportedFile(markup))
+	}
+
+	private fun localFile(name: String, type: FileType) = object : LightVirtualFile(name, type, "") {
+		override fun isInLocalFileSystem() = true
+		override fun getFileType() = type
 	}
 
 	private fun accept(name: String, character: Char) {

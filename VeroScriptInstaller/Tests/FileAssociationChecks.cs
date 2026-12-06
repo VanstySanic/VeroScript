@@ -269,12 +269,13 @@ internal static partial class Program
 			var id = Guid.NewGuid().ToString("N");
 			var stage = Path.Combine(context.Root, $".{Path.GetFileName(destination)}.veroscript-stage-{id}");
 			var backup = Path.Combine(context.Root, $".{Path.GetFileName(destination)}.veroscript-backup-{id}");
-			Directory.CreateDirectory(stage);
-			await WriteAsync(Path.Combine(stage, "generation.txt"), "new");
 			var plan = FileAssociationRegistration.Prepare(registry, AllAssociations, destination, null);
 			var transaction = await InstallerTransaction.BeginAsync(id, "install", [new(destination, destination, stage, backup, false)], CancellationToken.None);
+			transaction.CreateStage(stage, CancellationToken.None);
+			await WriteAsync(Path.Combine(stage, "generation.txt"), "new");
 			await transaction.RecordFileAssociationsIntentAsync(plan.Change!, CancellationToken.None);
 			FileAssociationRegistration.Apply(registry, plan.Change!, CancellationToken.None);
+			await transaction.SealStageAsync(stage, CancellationToken.None);
 			Directory.Move(stage, destination);
 			if (commit)
 			{
@@ -377,6 +378,7 @@ internal static partial class Program
 		internal int FailAfter { get; set; } = -1;
 		internal bool FailAfterWrite { get; set; }
 		internal Action? OnNotify { get; set; }
+		internal Action<string, string>? OnDelete { get; set; }
 		public bool IsSupported => true;
 		public bool KeyExists(string key) => Keys.Contains(key);
 		public AssociationRegistryValue? Read(string key, string name) => Values.GetValueOrDefault(ValueId(key, name));
@@ -410,6 +412,7 @@ internal static partial class Program
 				MayFail();
 			}
 			Values.Remove(ValueId(key, name));
+			OnDelete?.Invoke(key, name);
 			if (FailAfterWrite)
 			{
 				MayFail();

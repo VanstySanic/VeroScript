@@ -1,0 +1,20 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFrameworks></TargetFrameworks>
+		<TargetFramework>net8.0</TargetFramework>
+		<RollForward>Major</RollForward>
+		<PackAsTool>true</PackAsTool>
+		<ToolCommandName>vs-vb</ToolCommandName>
+		<PackageId>VeroScript.VisualBasicTools</PackageId>
+		<Description>Visual Basic analysis, binding, transpilation, and AOT tooling for VeroScript.</Description>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="../VeroScriptVisualBasicBindGen/VeroScriptVisualBasicBindGen.csproj" />
+		<ProjectReference Include="../VeroScriptVisualBasicTranspiler/VeroScriptVisualBasicTranspiler.csproj" />
+		<ProjectReference Include="../VeroScriptVisualBasicAot/VeroScriptVisualBasicAot.csproj" />
+	</ItemGroup>
+</Project>

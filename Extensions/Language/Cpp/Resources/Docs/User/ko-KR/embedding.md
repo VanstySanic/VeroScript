@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -452,6 +452,10 @@ Session의 SetNumericLimits/GetNumericLimits는 FNumericLimits를 설정합니�
 애플리케이션 재로드를 직접 확정하려면 대기 중인 소유 스레드에서 `PrepareReloadApplication`을 호출합니다. 이 메서드는 `main`을 실행하지 않고 후보를 초기화하며 준비가 끝나면 `Prepared` 상태가 됩니다. `CommitReload`로 후보를 공개하거나 `RollbackReload`로 이전 프로그램을 복원합니다. 재로드가 확정될 때까지 일반 실행, 보존 값 읽기, 구성 변경이 중지됩니다.
 
 `FReloadMigration`을 받는 오버로드는 타입, 전역 변수 및 함수의 이전 정규 이름을 새 이름에 일대일로 매핑합니다. 모듈 한정명과 오버로드 시그니처가 있으면 포함합니다. `HostKeys`는 같은 트랜잭션에서 유지된 호스트 키를 다시 인덱싱합니다. 등록 타입과 키 프로토콜이 같은 별도 핸들을 사용하고 검증 중 해시를 유지합니다.
+
+<a id="selective-root-retirement"></a>
+
+교체 프로그램을 적용할 때 특정 값 루트를 폐기하려면 해당 Session에서 `RetainMigratableValue`로 유지한 유효한 루트를 `std::vector<FValueRoot>`에 담아 `PrepareReloadApplication(app, migration, retire)`에 전달합니다. 트랜잭션이 끝날 때까지 읽기가 일시 중지됩니다. `CommitReload`는 같은 핸들의 복사본을 포함해 선택한 루트를 무효화합니다. `RollbackReload`가 성공하면 해당 루트의 이전 값을 다시 읽을 수 있습니다. 인수가 하나 또는 두 개인 오버로드는 폐기할 루트를 선택하지 않고 조건을 충족하는 루트를 모두 마이그레이션합니다. 같은 값을 유지하는 별개의 루트에는 일반 마이그레이션 규칙이 적용됩니다.
 
 소유 스레드에서 `GetReloadStatus()`를 읽습니다. `OperationId`는 `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration`, `CommittedGeneration`과 독립적입니다. 롤백하면 활성 세대가 복원되며 이후 후보에는 새 세대 번호가 할당됩니다. `Rejected`는 미적용, `Pending`은 스테이징, `RolledBack`은 복원 완료, `Applied`는 초기화 커밋, `AppliedWithErrors`는 이후 업무 실행 또는 퇴역 값 정리 실패를 뜻합니다. `ResetRequired`는 `RequiresReset()`과 일치하며 추가 실행을 금지합니다. 롤백이나 정리를 끝낼 수 없으면 Session을 새로 만듭니다. 최근 수락된 리로드 요청을 나타내며 네이티브 호스트 부수 효과는 롤백하지 않습니다.
 

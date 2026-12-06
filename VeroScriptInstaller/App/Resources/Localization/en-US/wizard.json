@@ -13,7 +13,7 @@
   "Wizard.SelectedComponents": "Selected components",
   "Wizard.PathEnabled": "Add this installation to the user PATH.",
   "Wizard.PathDisabled": "Do not add this installation to PATH.",
-  "Wizard.PathRemove": "Remove only the user PATH entry owned by this installation.",
+  "Wizard.PathRemove": "Remove the owned user PATH entry. Edited or ambiguous entries are kept.",
   "Wizard.StepFormat": "Step {0} of {1}",
   "Wizard.InstallingTitle": "Installing",
   "Wizard.UpdatingTitle": "Updating",
@@ -24,5 +24,9 @@
   "Wizard.InvalidLocation": "Enter a valid absolute installation path.",
   "Wizard.UnsupportedComponents": "This selection requires an unavailable or unsupported component. Use an updated package.",
   "Wizard.CheckingLocation": "Checking the selected installation location…",
-  "Wizard.Cancelling": "Cancelling safely…"
+  "Wizard.Cancelling": "Cancelling safely…",
+  "Wizard.ParallelInstallation": "Install separately / locate existing installation",
+  "Wizard.FindRecord": "Find record…",
+  "Wizard.RecoverInstall": "Recover installation",
+  "Wizard.InstallationUnavailable": "Installation unavailable"
 }

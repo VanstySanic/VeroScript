@@ -5,7 +5,9 @@
 #include "VeroScriptBindingVisibility.h"
 
 #include "VeroScriptSymbolQuery.h"
+#include "VeroScriptToolingCompile.h"
 #include "VeroScriptToolingTypes.h"
+#include "VeroScriptWorkspace.h"
 #include "VeroScriptQueryLexicalSnapshot.h"
 #include "VeroScriptSymbolLookupIndex.h"
 #include "VeroScriptSourceRangeIndex.h"
@@ -25,6 +27,7 @@
 #include "VeroScriptLexer.h"
 #include "VeroScriptImportPath.h"
 #include "VeroScriptLocale.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptNative.h"
 #include "VeroScriptOperatorLex.h"
@@ -69,6 +72,7 @@ namespace VeroScript::Tooling::Detail
 		std::string FileLabel;
 		// Program locations/string views refer to storage owned by the loader.
 		std::unique_ptr<VeroScriptModuleLoader> Loader;
+		std::shared_ptr<const void> AnalysisOwner;
 		std::unique_ptr<FProgram> Program;
 		FDocumentSymbolResult Symbols;
 		FPreprocessLineMap LineMap;
@@ -117,6 +121,28 @@ namespace VeroScript::Tooling::Detail
 						Snapshot->AnnotationProcessing.CheckCancelled();
 					}
 
+					const auto Identity = PathUtil::IdentityKey(Dependency.Path);
+					const bool bBootstrap = Snapshot->bHasScriptExtensions &&
+					    Snapshot->ScriptBootstrapDependencies.count(Identity) != 0;
+					constexpr std::string_view SignatureSuffix = ".sig.json";
+					if (bBootstrap && !Dependency.bExists && Identity.size() >= SignatureSuffix.size() &&
+					    std::string_view(Identity).substr(Identity.size() - SignatureSuffix.size()) == SignatureSuffix)
+					{
+						const auto Path = PathUtil::FromUtf8(Dependency.Path);
+						if (Path.is_absolute())
+						{
+							// An absent sidecar has no disk stamp. Inspect it even
+							// when the environment supplies its own resource reader.
+							std::error_code Error;
+							if (std::filesystem::exists(std::filesystem::symlink_status(Path, Error)) ||
+							    (Error && Error != std::errc::no_such_file_or_directory))
+							{
+								return false;
+							}
+							continue;
+						}
+					}
+
 					// The core uses the general reader when both registries are present.
 					const auto& Reader = Snapshot->CompileProcessing.ReadDependency
 					    ? Snapshot->CompileProcessing.ReadDependency
@@ -124,20 +150,16 @@ namespace VeroScript::Tooling::Detail
 					bool Exists = false;
 					if (Reader)
 					{
-						// Bootstrap code uses the loader/overlays, not the caller's
-						// resource reader. Its disk inputs are checked below. Custom
-						// reader script results are never reused as cached snapshots.
-						if (Snapshot->bHasScriptExtensions &&
-						    Snapshot->ScriptBootstrapDependencies.count(
-						        PathUtil::IdentityKey(Dependency.Path)))
+						// Bootstrap code uses the loader/overlays. Its disk inputs
+						// are checked below using the stamps from module loading.
+						if (bBootstrap)
 						{
 							continue;
 						}
 
 						Exists = Reader(Dependency.Path, Content);
 					}
-					else if (const auto Overlay =
-					             Snapshot->DependencyOverlays.find(PathUtil::IdentityKey(Dependency.Path));
+					else if (const auto Overlay = Snapshot->DependencyOverlays.find(Identity);
 					    Overlay != Snapshot->DependencyOverlays.end())
 					{
 						Content = Overlay->second;
@@ -194,8 +216,17 @@ namespace VeroScript::Tooling::Detail
 				return false;
 			}
 		}
+		const auto* Environment = Snapshot->Program ? Snapshot->Program->ModuleEnvironment.get() : nullptr;
 		for (const auto& Stamp : Snapshot->DiskStamps)
 		{
+			if (Environment && Stamp.Path.rfind("veroscript-module:/", 0) == 0 &&
+			    !Environment->GetDescription().ArtifactDecoder)
+			{
+				// The program owns the environment that supplied and froze these bytes.
+				// In this branch the loader never consults an artifact reader or disk.
+				const auto* Module = Environment->FindSource(Stamp.Path);
+				if (Module && Module->Path == Stamp.Path && Module->Binary) continue;
+			}
 			if (!Stamp.bValid)
 			{
 				return false;
@@ -215,21 +246,79 @@ namespace VeroScript::Tooling::Detail
 		}
 		return true;
 	}
+	thread_local FQueryLibrarySourceScope* FQueryLibrarySourceScope::Current = nullptr;
+	FQueryLibrarySourceScope::FQueryLibrarySourceScope(FCapture InCapture, const std::size_t SourceBudget)
+	    : Capture(std::move(InCapture)), Budget(SourceBudget), Previous(std::exchange(Current, this)) {}
+	FQueryLibrarySourceScope::~FQueryLibrarySourceScope() { Current = Previous; }
+	void FQueryLibrarySourceScope::Observe(const FProgram& Program, const std::vector<FSymbolQueryHit>& Hits)
+	{
+		if (!Current) return;
+		for (const auto& Hit : Hits)
+		{
+			const auto& Label = Hit.FileLabel;
+			if (Label.rfind("<vslib:", 0) != 0 || Current->Ambiguous.count(Label)) continue;
+			auto Source = Current->Capture(Program, Hit);
+			if (!Source.Text) continue;
+			const auto Existing = Current->Sources.find(Label);
+			if (Existing != Current->Sources.end() &&
+			    (Existing->second.Environment != Source.Environment || Existing->second.OwnerId != Source.OwnerId ||
+			        Existing->second.ContentIdentity != Source.ContentIdentity))
+			{
+				Current->Ambiguous.insert(Label);
+				Current->Sources.erase(Label);
+				continue;
+			}
+			if (Existing == Current->Sources.end())
+			{
+				if (Source.Text->size() > Current->Budget - std::min(Current->Budget, Current->RetainedBytes)) continue;
+				Current->RetainedBytes += Source.Text->size();
+				Current->Sources.emplace(Label, std::move(Source));
+			}
+			Current->Points.emplace(Label, Hit.DefLine, Hit.DefColumn);
+		}
+	}
+	const FQueryLibrarySourceScope::FSource* FQueryLibrarySourceScope::Find(
+	    const std::string& Label, const std::uint32_t Line, const std::uint32_t Column)
+	{
+		if (!Current || Current->Ambiguous.count(Label) || !Current->Points.count({Label, Line, Column})) return nullptr;
+		const auto Found = Current->Sources.find(Label);
+		return Found == Current->Sources.end() ? nullptr : &Found->second;
+	}
+
 	thread_local const FSemanticQuerySnapshot* ActiveSemanticSnapshot = nullptr;
-	FSemanticQueryScope::FSemanticQueryScope(std::shared_ptr<const FSemanticQuerySnapshot> InSnapshot)
-	    : Snapshot(std::move(InSnapshot)), Previous(ActiveSemanticSnapshot)
+	static thread_local const VeroScriptWorkspace* ActiveOutlineWorkspace = nullptr;
+	FSemanticQueryScope::FSemanticQueryScope(std::shared_ptr<const FSemanticQuerySnapshot> InSnapshot,
+	    const VeroScriptWorkspace* OutlineWorkspace)
+	    : Snapshot(std::move(InSnapshot)), Previous(ActiveSemanticSnapshot),
+	      PreviousOutlineWorkspace(ActiveOutlineWorkspace)
 	{
 		ActiveSemanticSnapshot = Snapshot.get();
+		ActiveOutlineWorkspace = OutlineWorkspace;
 	}
 	FSemanticQueryScope::~FSemanticQueryScope()
 	{
 		ActiveSemanticSnapshot = Previous;
+		ActiveOutlineWorkspace = PreviousOutlineWorkspace;
 	}
 
 	static bool HasMatchingSemanticSnapshot(std::string_view Source, std::string_view FileLabel,
 	    const std::shared_ptr<const FModuleEnvironment>& Environment)
 	{
 		return ActiveSemanticSnapshot && ActiveSemanticSnapshot->bAllowInteractiveReuse && ActiveSemanticSnapshot->Program && ActiveSemanticSnapshot->Program->ModuleEnvironment == Environment && ActiveSemanticSnapshot->Source == Source && PathUtil::Equal(ActiveSemanticSnapshot->FileLabel, std::string(FileLabel));
+	}
+
+	const FProgram* FindSemanticQueryProgram(std::string_view Source, std::string_view FileLabel,
+	    const std::shared_ptr<const FModuleEnvironment>& Environment)
+	{
+		return HasMatchingSemanticSnapshot(Source, FileLabel, Environment) ? ActiveSemanticSnapshot->Program.get() : nullptr;
+	}
+
+	const FProgram* FindDocumentOutlineProgram(const VeroScriptWorkspace& Workspace,
+	    const std::string_view Source, const std::string_view FileLabel)
+	{
+		if (&Workspace != ActiveOutlineWorkspace) return nullptr;
+		CheckAnalysisCancellation();
+		return FindSemanticQueryProgram(Source, FileLabel, Workspace.GetOptions().ModuleEnvironment);
 	}
 
 	namespace
@@ -540,13 +629,16 @@ namespace VeroScript::Tooling::Detail
 		    const FTextPosition Position,
 		    const std::string_view FileLabel,
 		    const FSymbolQueryOptions& Options,
+		    const IHostBindingCatalog* DisplayBindings,
 		    std::shared_ptr<const FSemanticQuerySnapshot>* const OutSnapshot = nullptr)
 		{
 			if (LoadSource == OriginalSource && HasMatchingSemanticSnapshot(OriginalSource, FileLabel, Options.ModuleEnvironment))
 			{
-				return QueryLoaded(*ActiveSemanticSnapshot->Program, ActiveSemanticSnapshot->Symbols,
+				auto Result = QueryLoaded(*ActiveSemanticSnapshot->Program, ActiveSemanticSnapshot->Symbols,
 				    OriginalSource, FileLabel, Position, Options.ImportPaths, Options.Defines,
-				    Options.PredefinedMacros, Options.Bindings, &ActiveSemanticSnapshot->LineMap);
+				    Options.PredefinedMacros, DisplayBindings, &ActiveSemanticSnapshot->LineMap);
+				FQueryLibrarySourceScope::Observe(*ActiveSemanticSnapshot->Program, Result.Definitions);
+				return Result;
 			}
 			FDocumentSymbolOptions SymbolOptions;
 			SymbolOptions.ImportPaths = Options.ImportPaths;
@@ -560,12 +652,12 @@ namespace VeroScript::Tooling::Detail
 			SymbolOptions.bIncludeImports = true;
 			SymbolOptions.bIncludeImportedExports = true;
 			SymbolOptions.bIncludeSoftBuiltins = true;
-			SymbolOptions.Bindings = Options.Bindings;
+			SymbolOptions.Bindings = DisplayBindings;
 			SymbolOptions.AnnotationProcessing = Options.AnnotationProcessing;
 			SymbolOptions.CompileProcessing = Options.CompileProcessing;
 			SymbolOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 			SymbolOptions.ModuleEnvironment = Options.ModuleEnvironment;
-			SymbolOptions.bIncludeHostBindings = Options.Bindings != nullptr;
+			SymbolOptions.bIncludeHostBindings = DisplayBindings != nullptr;
 
 			auto Loader = std::make_unique<VeroScriptModuleLoader>("", Options.ModuleEnvironment);
 			ApplyModuleLoadingOptions(*Loader, Options);
@@ -581,7 +673,8 @@ namespace VeroScript::Tooling::Detail
 			if (Program)
 			{
 				FScriptError Error;
-				if (!Detail::PrepareQueryProgram(Program, Options, &Error)) return Fail(std::move(Error));
+				if (!Detail::PrepareQueryProgram(Program, Options, &Error, nullptr, nullptr, nullptr,
+				        LoadSource == OriginalSource)) return Fail(std::move(Error));
 			}
 			if (Loader->HasError() || !Program)
 			{
@@ -601,7 +694,8 @@ namespace VeroScript::Tooling::Detail
 			    VeroScriptDocumentSymbols::CollectFromProgram(*Program, SymbolOptions);
 			auto Result = QueryLoaded(*Program, SymbolsResult, OriginalSource, FileLabel, Position,
 			    Options.ImportPaths, Options.Defines, Options.PredefinedMacros,
-			    Options.Bindings, ProgramPreprocessorLineMap(*Program, FileLabel));
+			    DisplayBindings, ProgramPreprocessorLineMap(*Program, FileLabel));
+			FQueryLibrarySourceScope::Observe(*Program, Result.Definitions);
 			if (OutSnapshot && SymbolsResult.bSuccess && Program->bDeclarationPreparationCacheable && LoadSource == OriginalSource && !Program->ScriptCompileExtensionTask && Program->AnnotationDependencies.empty() && !Options.AnnotationProcessing.Registry && !Options.CompileProcessing.Registry && IsDefaultScriptCompileExtensionProcessing(Options.ScriptCompileExtensions) && !HasScriptCompileExtensionImport(OriginalSource))
 			{
 				auto Snapshot = std::make_shared<FSemanticQuerySnapshot>();
@@ -732,8 +826,7 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FSymbolQueryResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
-		Options.Bindings = StandardBindings.get();
+		const auto StandardBindings = MergeToolingBindings(Options.Bindings, Options.ModuleEnvironment);
 		FQueryLexicalSnapshot LexicalSnapshot(Source, FileLabel);
 		std::size_t Caret = 0;
 		FImportPathCompletionContext ImportContext;
@@ -758,6 +851,7 @@ namespace VeroScript::Tooling::Detail
 			}
 
 			VeroScriptModuleLoader Resolver("", Options.ModuleEnvironment);
+			Options.Bindings = StandardBindings.get();
 			ApplyModuleLoadingOptions(Resolver, Options);
 			for (const auto& Overlay : Options.SourceOverlays)
 			{
@@ -798,19 +892,21 @@ namespace VeroScript::Tooling::Detail
 			}
 			return Result;
 		}
-		FSymbolQueryResult Result =
-		    QueryWithLoadSource(Source, Source, Position, FileLabel, Options, OutSnapshot);
+		// Use the original binding catalog for exact preparation, as coloring and diagnostics do.
+		FSymbolQueryResult Result = QueryWithLoadSource(
+		    Source, Source, Position, FileLabel, Options, StandardBindings.get(), OutSnapshot);
 		if (Result.bSuccess)
 		{
 			return Result;
 		}
 		const FSymbolQueryResult PrimaryFailure = Result;
+		Options.Bindings = StandardBindings.get();
 
 		// Mirror completion soft-recovery so mid-edit / broken buffers still hover.
 		std::string Recovered;
 		auto TryQueryRecovered = [&](const std::string& Candidate) -> bool
 		{
-			Result = QueryWithLoadSource(Candidate, Source, Position, FileLabel, Options);
+			Result = QueryWithLoadSource(Candidate, Source, Position, FileLabel, Options, StandardBindings.get());
 			return Result.bSuccess;
 		};
 
@@ -919,7 +1015,9 @@ namespace VeroScript::Tooling::Detail
 	    const std::string_view Source, const std::string_view FileLabel, const FTextPosition Position,
 	    const IHostBindingCatalog* Bindings, const FPreprocessLineMap& LineMap)
 	{
-		return QueryLoaded(Program, Symbols, Source, FileLabel, Position, {}, {}, {}, Bindings, &LineMap);
+		auto Result = QueryLoaded(Program, Symbols, Source, FileLabel, Position, {}, {}, {}, Bindings, &LineMap);
+		FQueryLibrarySourceScope::Observe(Program, Result.Definitions);
+		return Result;
 	}
 
 	std::string VeroScriptSymbolQuery::ResolveMemberReceiverTypeInProgram(
@@ -945,8 +1043,9 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FSemanticSymbolResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
-		Options.Bindings = StandardBindings.get();
+		// Exact preparation uses the same host input as diagnostics. Keep standard
+		// bindings available for symbol queries and recovery of incomplete edits.
+		const auto StandardBindings = MergeToolingBindings(Options.Bindings, Options.ModuleEnvironment);
 		FQueryLexicalSnapshot LexicalSnapshot(Source, FileLabel);
 		FDocumentSymbolOptions SymbolOptions;
 		SymbolOptions.ImportPaths = Options.ImportPaths;
@@ -960,12 +1059,12 @@ namespace VeroScript::Tooling::Detail
 		SymbolOptions.bIncludeImports = true;
 		SymbolOptions.bIncludeImportedExports = true;
 		SymbolOptions.bIncludeSoftBuiltins = true;
-		SymbolOptions.Bindings = Options.Bindings;
+		SymbolOptions.Bindings = StandardBindings.get();
 		SymbolOptions.AnnotationProcessing = Options.AnnotationProcessing;
 		SymbolOptions.CompileProcessing = Options.CompileProcessing;
 		SymbolOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 		SymbolOptions.ModuleEnvironment = Options.ModuleEnvironment;
-		SymbolOptions.bIncludeHostBindings = Options.Bindings != nullptr;
+		SymbolOptions.bIncludeHostBindings = SymbolOptions.Bindings != nullptr;
 
 		const auto MakeLoader = [&Options]()
 		{
@@ -981,65 +1080,65 @@ namespace VeroScript::Tooling::Detail
 			return Loader;
 		};
 
-		auto Loader = MakeLoader();
+		const auto* Observed = FToolingCompileFileObservation::PreparedQueryInput();
+		std::unique_ptr<FProgram> Program;
+		if (Observed)
+		{
+			const auto& Prepared = Observed->PreparedProgram()->GetProgram();
+			if (Observed->Source() == Source && PathUtil::Equal(Prepared.EntryModulePath, std::string(FileLabel)) &&
+			    Prepared.ModuleEnvironment == Options.ModuleEnvironment)
+			{
+				Program = CloneProgram(Prepared);
+				ApplyProcessingSourceMaps(Program->SourceMetadata.get(), Program->PreprocessLineMaps);
+			}
+			else return {};
+		}
+		std::unique_ptr<VeroScriptModuleLoader> Loader;
 		std::vector<std::string> ScriptBootstrapDependencies;
 		bool bRecoveredProgram = false;
-		std::unique_ptr<FProgram> Program = Loader->LoadSourceModule(Source, FileLabel);
-		if (Program)
+		if (!Program)
 		{
-			FScriptError Error;
-			FSemanticSymbolResult PreparationFailed;
-			if (!Detail::PrepareQueryProgram(Program, Options, &Error,
-			        &PreparationFailed.Diagnostics, &PreparationFailed.Dependencies, &ScriptBootstrapDependencies))
+			Loader = MakeLoader();
+			auto Loaded = Loader->LoadSourceModule(Source, FileLabel);
+			const auto Prepare = [&](bool bExactSource) -> std::optional<FSemanticSymbolResult>
 			{
-				PreparationFailed.Error = Error;
-				return PreparationFailed;
-			}
-		}
-		if (Loader->HasError() || !Program)
-		{
-			FSemanticSymbolResult Failed;
-			if (Loader->HasError())
-			{
-				Failed.Error = Loader->GetError();
-				Failed.Diagnostics = Loader->GetDiagnostics();
-			}
-
-			// Semantic tokens are a full-document response. Recover narrowly scoped
-			// mid-edit states (a missing terminator or a trailing `::`) so confirmed
-			// namespace segments remain colored without publishing a guessed leaf.
-			// Other parse failures still return null and let the IDE keep its last
-			// coherent semantic snapshot.
-			std::string Recovered;
-			const bool bRecoveredTrailingScope =
-			    TryRecoverSourceAfterTrailingQualifiedScope(Source, FileLabel, Recovered);
-			if (!bRecoveredTrailingScope && !TryRecoverSourceAtExpectedSemicolon(Source, FileLabel, Failed.Diagnostics, Recovered))
-			{
-				return Failed;
-			}
-			auto RecoveredLoader = MakeLoader();
-			Program = RecoveredLoader->LoadSourceModule(Recovered, FileLabel);
-			if (Program)
-			{
+				if (!Loaded) return std::nullopt;
 				FScriptError Error;
 				FSemanticSymbolResult PreparationFailed;
-				if (!Detail::PrepareQueryProgram(Program, Options, &Error,
-				        &PreparationFailed.Diagnostics, &PreparationFailed.Dependencies, &ScriptBootstrapDependencies))
-				{
-					PreparationFailed.Error = Error;
-					return PreparationFailed;
-				}
-			}
-			if (RecoveredLoader->HasError() || !Program)
+				if (Detail::PrepareQueryProgram(Loaded, Options, &Error, &PreparationFailed.Diagnostics,
+				        &PreparationFailed.Dependencies, &ScriptBootstrapDependencies, bExactSource)) return std::nullopt;
+				PreparationFailed.Error = std::move(Error);
+				return PreparationFailed;
+			};
+			if (auto Failed = Prepare(true)) return std::move(*Failed);
+			if (Loader->HasError() || !Loaded)
 			{
-				return Failed;
+				FSemanticSymbolResult Failed;
+				if (Loader->HasError())
+				{
+					Failed.Error = Loader->GetError();
+					Failed.Diagnostics = Loader->GetDiagnostics();
+				}
+				// Preserve narrow recovery for mid-edit semantic requests.
+				std::string Recovered;
+				if (!TryRecoverSourceAfterTrailingQualifiedScope(Source, FileLabel, Recovered) &&
+				    !TryRecoverSourceAtExpectedSemicolon(Source, FileLabel, Failed.Diagnostics, Recovered)) return Failed;
+				Options.Bindings = StandardBindings.get();
+				auto RecoveredLoader = MakeLoader();
+				Loaded = RecoveredLoader->LoadSourceModule(Recovered, FileLabel);
+				if (auto Error = Prepare(false)) return std::move(*Error);
+				if (RecoveredLoader->HasError() || !Loaded) return Failed;
+				Loader = std::move(RecoveredLoader);
+				bRecoveredProgram = true;
 			}
-			Loader = std::move(RecoveredLoader);
-			bRecoveredProgram = true;
+			Program = std::move(Loaded);
 		}
 
+		Options.Bindings = StandardBindings.get();
+
 		auto Snapshot = std::make_shared<FSemanticQuerySnapshot>();
-		Snapshot->DiskStamps = Loader->GetLoadedFileStamps();
+		Snapshot->DiskStamps = Observed ? Observed->FileStamps() : Loader->GetLoadedFileStamps();
+		if (Observed) Snapshot->AnalysisOwner = Observed->Owner();
 		FDocumentSymbolResult SymbolsResult;
 		{
 			FAnalysisStage Stage("symbols");
@@ -1100,8 +1199,8 @@ namespace VeroScript::Tooling::Detail
 
 		FSemanticSymbolResult Result;
 		Result.bSuccess = true;
-		Result.Dependencies.assign(
-		    Loader->GetLoadedModulePaths().begin(), Loader->GetLoadedModulePaths().end());
+		if (Observed) Result.Dependencies = Observed->ModulePaths();
+		else Result.Dependencies.assign(Loader->GetLoadedModulePaths().begin(), Loader->GetLoadedModulePaths().end());
 		for (const auto& D : Program->AnnotationDependencies)
 		{
 			Result.Dependencies.push_back(D.Path);
@@ -1265,7 +1364,9 @@ namespace VeroScript::Tooling::Detail
 		Snapshot->LineMap = std::move(LineMap);
 		// Recovered coloring can be cached, but point queries must keep their own
 		// caret-specific recovery rather than treating the patched AST as original.
-		Snapshot->bAllowInteractiveReuse = !bRecoveredProgram && !Options.AnnotationProcessing.Registry && !Options.CompileProcessing.Registry && IsDefaultScriptCompileExtensionProcessing(Options.ScriptCompileExtensions) && !HasScriptCompileExtensionImport(Source);
+		Snapshot->bAllowInteractiveReuse = Observed || (!bRecoveredProgram && !Options.AnnotationProcessing.Registry &&
+		    !Options.CompileProcessing.Registry && IsDefaultScriptCompileExtensionProcessing(Options.ScriptCompileExtensions) &&
+		    !HasScriptCompileExtensionImport(Source));
 		Result.Snapshot = std::move(Snapshot);
 		return Result;
 	}
@@ -1462,11 +1563,12 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FCompletionResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
+		const auto* OriginalBindings = Options.Bindings;
+		const auto StandardBindings = MergeToolingBindings(OriginalBindings, Options.ModuleEnvironment);
 		Options.Bindings = StandardBindings.get();
 		Locale::InitializeModuleFromEnvironment("VeroScriptTooling");
 		FQueryLexicalSnapshot LexicalSnapshot(Source, FileLabel);
-		return FCompletionAccess::CompleteAtSource(Source, Position, FileLabel, Options);
+		return FCompletionAccess::CompleteAtSource(Source, Position, FileLabel, Options, OriginalBindings);
 	}
 
 	FCompletionResult VeroScriptCompletion::CompleteAtFile(const std::string_view FilePath,
@@ -1479,9 +1581,10 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FCompletionResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
+		const auto* OriginalBindings = Options.Bindings;
+		const auto StandardBindings = MergeToolingBindings(OriginalBindings, Options.ModuleEnvironment);
 		Options.Bindings = StandardBindings.get();
 		Locale::InitializeModuleFromEnvironment("VeroScriptTooling");
-		return FCompletionAccess::CompleteAtFile(FilePath, Position, Options);
+		return FCompletionAccess::CompleteAtFile(FilePath, Position, Options, OriginalBindings);
 	}
 }

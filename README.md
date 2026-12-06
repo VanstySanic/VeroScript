@@ -22,7 +22,8 @@ VeroScript is a cross-platform, embeddable scripting language with a compiler, s
 | --- | --- |
 | Desktop Runtime and SDKs | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) |
 | Mobile embedding | Android and iOS adapters (experimental) |
-| Browser and JavaScript hosts | WebAssembly SDK |
+| Browsers and WebAssembly hosts | WebAssembly SDK |
+| Desktop language integrations | [JavaScript, TypeScript, Lua, Rust, and Visual Basic downloads](Resources/Docs/User/en-US/toolchain/source-adapters.md) |
 
 Package availability and validation status vary by product and release. See the [platform overview](Resources/Docs/Overview/en-US/index.md#cross-platform-deployment) for the corresponding guides, dependencies and backend capabilities.
 

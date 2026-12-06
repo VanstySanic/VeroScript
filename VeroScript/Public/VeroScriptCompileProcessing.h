@@ -134,6 +134,9 @@ namespace VeroScript
 		std::int32_t Order = 0;
 		std::function<std::unique_ptr<ICompileProcessor>()> Factory;
 		bool Cacheable = true;
+		// Native processors interpreting authored references may read with the
+		// source module's authority. The same dependency ledger and limits apply.
+		bool ReadDependenciesAsSource = false;
 	};
 
 	struct FCompileProcessingOptions

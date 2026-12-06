@@ -7,14 +7,22 @@
 #include "VeroScriptNativeExtensionLoader.h"
 #include <set>
 
+namespace VeroScript { class ICommandLineProgramService; }
+
 namespace VeroScript::Cli
 {
+	inline bool IsCommandLineOptionToken(std::string_view Arg)
+	{
+		return Arg.rfind("--", 0) == 0 || Arg == "-h" || Arg == "-?" || Arg == "-e" ||
+		    Arg == "-i" || Arg == "-I" || Arg.rfind("-D", 0) == 0;
+	}
+
 	class FCommandLineExtensions final : public ICommandLineExtensionService
 	{
 	public:
 		bool Register(FCommandLineModule, std::string&) const override;
 
-		FCommandLineExtensions();
+		explicit FCommandLineExtensions(std::shared_ptr<const ICommandLineProgramService> = {});
 		~FCommandLineExtensions();
 		bool Load(const std::string& Path, const std::string& WorkingDirectory, std::string&);
 		FNativeExtensionServiceBinding Binding() const;

@@ -45,7 +45,7 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 ## 安裝程式下載檔案的靜態驗證
 
-`veroscript_installer.py` 核對下載檔名及目標架構，讀取 .NET 單一檔案 bundle，將內嵌內容分片與組件記錄的完整 bundle SHA-256 及分片數比較。跨目標組包亦與暫存階段驗證的 ZIP 摘要比較。Linux 驗證 `.tar.gz` 內唯一可執行程式及其權限，macOS 驗證 `.dmg` 內的應用程式與內嵌負載。其他作業系統上檢查 DMG 需要透過 `VEROSCRIPT_7ZIP` 或 PATH 提供 7-Zip。目標執行及安裝生命週期檢查分別記錄。
+`veroscript_installer.py` 核對下載檔名及目標架構，讀取 .NET 單一檔案 bundle，將內嵌內容分片與組件記錄的完整 bundle SHA-256 及分片數比較。跨目標組包亦與暫存階段驗證的 ZIP 摘要比較。Linux 驗證 `.tar.gz` 內可執行程式及其權限，macOS 驗證 `.dmg` 內的應用程式與內嵌負載。其他作業系統上檢查 DMG 需要透過 `VEROSCRIPT_7ZIP` 或 PATH 提供 7-Zip。目標執行及安裝生命週期檢查分別記錄。 Linux 外置 ZIP 版型另須有模式為 `0644` 的一般檔案 `VeroScriptInstaller.Payload.zip`，按組件記錄驗證其 SHA-256，並核對其資訊清單及檔案清冊。
 
 靜態驗證也會檢查內嵌 `manifest.json` 的 Schema，並逐項比對其設定檔、產品 ID、產品版本、平台與架構是否符合所選下載。
 

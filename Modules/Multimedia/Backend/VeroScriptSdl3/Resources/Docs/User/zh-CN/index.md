@@ -9,7 +9,7 @@ SDL3 后端使用 SDL 3.4.18，提供者 ID 为 `sdl3`。它提供 `platform/sdl
 ## 使用已安装的原生 SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice 与 CreateDeviceAsync 共用默认 API 选择；原生构建仅启�
 
 ## 音频
 
-包含音频能力时，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.2.1）。`CreateAudio` 只初始化音频并共享现有 SDL 运行时。`VS::Audio` 提供播放／录音流、设备快照与可合并的拓扑变化、有界 PCM 队列、音量和暂停控制。原生流负责采样率／声道转换，公共 Audio 模块可无设备解码未压缩 PCM／浮点 RIFF/WAVE。
+包含音频能力时，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.3.1）。`CreateAudio` 只初始化音频并共享现有 SDL 运行时。`VS::Audio` 提供播放／录音流、设备快照与可合并的拓扑变化、有界 PCM 队列、音量和暂停控制。原生流负责采样率／声道转换，公共 Audio 模块可无设备解码未压缩 PCM／浮点 RIFF/WAVE。
 
 流初始暂停并彼此独立。录音溢出会清空未读数据并保留标志，音频线程不执行脚本回调。关闭流后在所有者线程完成回收。部署的 Linux SDK 须包含 ALSA／PulseAudio 等真实驱动；麦克风权限和浏览器用户手势由宿主处理，设备能力须在实际目标确认。
 

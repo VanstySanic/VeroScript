@@ -49,7 +49,7 @@ Python 그룹은 `Extensions/Language/Python/pyproject.toml`의 PEP 517 프로�
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.2.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.3.1
 ```
 
 ## 배포 메타데이터 검증

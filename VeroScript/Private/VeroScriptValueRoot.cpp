@@ -39,7 +39,27 @@ namespace VeroScript
 		std::uint64_t DrainedEpoch = 0;
 		std::uint64_t GenerationDrainedEpoch = 0;
 		std::vector<std::shared_ptr<FRootNode>> Nodes;
+		bool MigrationPrepared = false;
+		std::size_t MigratingRootCount = 0;
+		std::vector<FValue> RetirementSlots;
 		std::mutex Mutex;
+
+		void ClearMigration() noexcept
+		{
+			RetirementSlots.clear();
+			MigratingRootCount = 0;
+			MigrationPrepared = false;
+		}
+
+		void AbandonMigration() noexcept
+		{
+			if (!MigrationPrepared) return;
+			for (const auto& Node : Nodes)
+			{
+				Node->MigrationPending.store(false, std::memory_order_release);
+			}
+			ClearMigration();
+		}
 	};
 	struct FValueRootLease
 	{
@@ -196,24 +216,89 @@ namespace VeroScript
 		return false;
 	}
 
-	bool FValueRootOwner::PrepareMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>& Values, std::string& Error)
+	bool FValueRootOwner::ValidateMigrationRetirementsLocked(
+	    const std::vector<FValueRoot>& Retire, std::string& Error) const
 	{
-		if (!IsOwnerThread() || !IsOpen() || !Roots.empty() || !Values.empty())
+		if (!IsOwnerThread() || !IsOpen() || State->MigrationPrepared)
 		{
-			Error = "value migration requires an idle owner and empty staging storage";
+			Error = "value migration requires an idle owner on its owner thread";
 			return false;
 		}
-		std::vector<FValueRoot> PreparedRoots;
-		std::vector<FValue> PreparedValues;
-		const std::lock_guard<std::mutex> Lock(State->Mutex);
 		if (State->Reservations.load(std::memory_order_acquire))
 		{
 			Error = "value migration cannot overlap an exported result reservation";
 			return false;
 		}
+		for (std::size_t Index = 0; Index < Retire.size(); ++Index)
+		{
+			const auto& Lease = Retire[Index].Lease;
+			const char* Reason = nullptr;
+			if (!Lease)
+			{
+				Reason = "handle is empty";
+			}
+			else if (Lease->State != State)
+			{
+				Reason = "handle belongs to another value owner";
+			}
+			else if (Lease->Node->Reserved || Lease->Node->Invalidated.load(std::memory_order_acquire) ||
+			    Lease->Node->Retired.load(std::memory_order_acquire))
+			{
+				Reason = "handle is not a live retained value";
+			}
+			else if (!Lease->Node->Migratable)
+			{
+				Reason = "handle is not a migratable root";
+			}
+			if (Reason)
+			{
+				Error = "retiring root[" + std::to_string(Index) + "]: " + Reason;
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool FValueRootOwner::ValidateMigrationRetirements(
+	    const std::vector<FValueRoot>& Retire, std::string& Error) const
+	{
+		const std::lock_guard<std::mutex> Lock(State->Mutex);
+		return ValidateMigrationRetirementsLocked(Retire, Error);
+	}
+
+	bool FValueRootOwner::PrepareMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>& Values, std::string& Error)
+	{
+		std::vector<FValue> RetiringValues;
+		return PrepareMigration(Roots, Values, {}, RetiringValues, Error);
+	}
+
+	bool FValueRootOwner::PrepareMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>& Values,
+	    const std::vector<FValueRoot>& Retire, std::vector<FValue>& RetiringValues, std::string& Error)
+	{
+		if (!Roots.empty() || !Values.empty() || !RetiringValues.empty() || &Values == &RetiringValues)
+		{
+			Error = "value migration requires distinct, empty staging storage";
+			return false;
+		}
+		std::vector<FValueRoot> PreparedRoots;
+		std::vector<FValue> PreparedValues;
+		std::vector<FValue> PreparedRetirements;
+		std::vector<FValue> RetirementSlots;
+		const std::lock_guard<std::mutex> Lock(State->Mutex);
+		if (!ValidateMigrationRetirementsLocked(Retire, Error)) return false;
+
+		std::unordered_set<const FRootNode*> Retiring;
+		for (const auto& Root : Retire)
+		{
+			Retiring.insert(Root.Lease->Node.get());
+		}
 		for (const auto& Node : State->Nodes)
 		{
 			if (Node->GenerationScoped || Node->Retired.load(std::memory_order_acquire))
+			{
+				continue;
+			}
+			if (Retiring.count(Node.get()) != 0)
 			{
 				continue;
 			}
@@ -230,6 +315,20 @@ namespace VeroScript
 				PreparedValues.push_back(Node->Value);
 			}
 		}
+		const auto MigratingRootCount = PreparedRoots.size();
+		RetirementSlots.resize(Retiring.size());
+		for (const auto& Root : Retire)
+		{
+			if (Retiring.erase(Root.Lease->Node.get()) != 0)
+			{
+				PreparedRoots.push_back(Root);
+				PreparedRetirements.push_back(Root.Lease->Node->Value);
+			}
+		}
+		// All allocations and value copies have finished before suspending any root.
+		State->MigrationPrepared = true;
+		State->MigratingRootCount = MigratingRootCount;
+		State->RetirementSlots = std::move(RetirementSlots);
 		for (std::size_t Index = 0; Index < PreparedRoots.size(); ++Index)
 		{
 			auto& Node = *PreparedRoots[Index].Lease->Node;
@@ -238,18 +337,28 @@ namespace VeroScript
 		}
 		Roots = std::move(PreparedRoots);
 		Values = std::move(PreparedValues);
+		RetiringValues = std::move(PreparedRetirements);
 		return true;
 	}
 
 	bool FValueRootOwner::CompleteMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>* Values, std::string& Error)
 	{
+		return CompleteMigration(Roots, Values, nullptr, Error);
+	}
+
+	bool FValueRootOwner::CompleteMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>* Values,
+	    std::vector<FValue>* RetiredValues, std::string& Error)
+	{
 		static_assert(std::is_nothrow_swappable_v<FValue>, "root settlement must not partially commit");
-		if (!IsOwnerThread() || !IsOpen() || (Values && Values->size() != Roots.size()))
+		const std::lock_guard<std::mutex> Lock(State->Mutex);
+		if (!IsOwnerThread() || !IsOpen() || !State->MigrationPrepared ||
+		    (Values && Values->size() != State->MigratingRootCount) ||
+		    (Values && !State->RetirementSlots.empty() && !RetiredValues) ||
+		    (RetiredValues && (!Values || !RetiredValues->empty() || RetiredValues == Values)))
 		{
 			Error = "invalid value migration settlement";
 			return false;
 		}
-		const std::lock_guard<std::mutex> Lock(State->Mutex);
 		const auto PendingCount = static_cast<std::size_t>(std::count_if(State->Nodes.begin(), State->Nodes.end(), [](const auto& Node)
 		{
 			return Node->MigrationPending.load(std::memory_order_acquire);
@@ -274,11 +383,37 @@ namespace VeroScript
 			auto& Node = *Roots[Index].Lease->Node;
 			if (Values)
 			{
-				Node.Value.swap((*Values)[Index]);
+				if (Index < State->MigratingRootCount)
+				{
+					Node.Value.swap((*Values)[Index]);
+				}
+				else
+				{
+					Node.Value.swap(State->RetirementSlots[Index - State->MigratingRootCount]);
+					Node.Invalidated.store(true, std::memory_order_release);
+					Node.Retired.store(true, std::memory_order_release);
+				}
 			}
 			Node.MigrationPending.store(false, std::memory_order_release);
 		}
+		if (RetiredValues && !State->RetirementSlots.empty())
+		{
+			*RetiredValues = std::move(State->RetirementSlots);
+			// The caller now owns these values for old-generation cleanup.
+			// Do not schedule their empty slots for another cleanup pass.
+			State->Nodes.erase(std::remove_if(State->Nodes.begin(), State->Nodes.end(), [](const auto& Node)
+			{
+				return Node->Migratable && Node->Invalidated.load(std::memory_order_acquire);
+			}), State->Nodes.end());
+		}
+		State->ClearMigration();
 		return true;
+	}
+
+	void FValueRootOwner::AbandonMigration()
+	{
+		const std::lock_guard<std::mutex> Lock(State->Mutex);
+		State->AbandonMigration();
 	}
 
 	bool FValueRootOwner::Reserve(FValueRoot& Output, std::string& Error)
@@ -406,6 +541,7 @@ namespace VeroScript
 		SuspendGeneration(false);
 		{
 			const std::lock_guard<std::mutex> Lock(State->Mutex);
+			State->AbandonMigration();
 			for (const auto& N : State->Nodes)
 			{
 				N->Retired.store(true, std::memory_order_release);

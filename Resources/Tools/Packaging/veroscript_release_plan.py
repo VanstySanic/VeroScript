@@ -8,7 +8,8 @@ import json
 from pathlib import Path
 
 from veroscript_paths import repository_root
-from veroscript_products import (ALL_BUSINESSES, IDE_PRODUCTS, INSTALLABLE_PACKAGE_NAMES,
+from veroscript_language_distributions import host_artifacts, language_source, portable_artifacts
+from veroscript_products import (ALL_BUSINESSES, IDE_PRODUCTS, INSTALLABLE_PACKAGE_NAMES, LANGUAGE_DISTRIBUTIONS,
 	INSTALLER_BUSINESSES, business_route, check_product_inventory, installer_filename, target_businesses, mobile_coverage)
 from veroscript_business_release import load_versions, PREFIXES
 from veroscript_release import PACKAGES, RELEASE_TARGETS, MOBILE_TARGETS, version
@@ -51,9 +52,16 @@ def release_plan(repo, config, targets, businesses=None):
 		planned.add(business)
 	for target in targets:
 		for business in selected:
-			if business not in target_businesses(target, optional=businesses is not None):
+			if business not in target_businesses(target, optional=businesses is not None or business in LANGUAGE_DISTRIBUTIONS):
 				continue
 			v = version(config['businesses'][business])
+			if business in LANGUAGE_DISTRIBUTIONS:
+				for filename in portable_artifacts(business, v):
+					add(business, target, language_source(business, filename))
+				for filename in host_artifacts(business, v, target):
+					add(business, target, language_source(business, filename), True)
+				planned.add(business)
+				continue
 			if target in MOBILE_TARGETS:
 				from veroscript_mobile_release import artifact_names, optional_artifact_names
 				for filename in artifact_names(business, target, v):
@@ -96,6 +104,7 @@ def release_plan(repo, config, targets, businesses=None):
 		'notes': ['null denotes a file; ** denotes a resource tree.',
 			'Business classification follows the registered source categories; artifact categories are inside each version.',
 			'Public any/wasm32 payloads are stored once and referenced by consuming target indexes.',
+			'Collect the platform-specific language downloads confirmed by installation tests before publishing the shared language inventories.',
 			'Optional NuGet/symbol distributions must be collected before their shared manifest is sealed.',
 			'Wheel tags, target acceptance and final hashes require real artifacts; this preview does not build or certify a release.'],
 		'directories': {'Release': root}}

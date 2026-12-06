@@ -2,6 +2,10 @@
 
 先安装 **VeroScript**，再安装 **VeroScript GUI**。本地主插件需要支持工具 API 1，应配套更新。GUI 插件负责 `.vswml`、`.vswcss`；`.vs`、LSP、DAP、Runtime 选择和编译设置由主插件负责。颜色跟随 VS Code 主题。
 
+对使用 GUI API 的 `.vs` 文件，请在项目中安装并启用配套的 `vs-gui` 包。主插件的 Runtime 语言服务器会发现该包。需要为语言分析另行选择环境时，使用主插件的 `veroscript.lsp.environmentPath`。
+
+配套 Runtime 的语言服务器已在分析项目时，打开的 `.vswml` 缓冲区会用于分析导入它的 `.vs` 文件。标记编辑和结构提示仍由 VeroScript GUI 提供。原生 GUI 错误显示在标记文件的对应位置。原生结构诊断存在时，省略与其匹配的本地结构提示。
+
 编辑支持控件、属性、`bind:`／`on:`、枚举值和资源路径提示，悬停、大纲、折叠、匹配标签高亮和六／八位十六进制颜色编辑。原名及 Mark 别名区分大小写，`bind:`／`on:` 不需要声明 `xmlns`。VSWCSS 使用原生 GUI 支持的子集。结构提示为信息级别，最终正确性由原生编译器判定。内嵌脚本提供语法着色，不提供独立 GUI LSP 或表达式语义分析。
 
 内建提示已覆盖 ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem 和 Dialog，包括继承的属性与事件。SelectionColor / selection-color 支持标记颜色编辑，Popup Placement 提供 below、right、center 候选。运行时请使用来自兼容构建的 GUI 提供者、脚本库和原生组件。参见[GUI 框架](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/zh-CN/Reference/Framework.md)。
@@ -50,7 +54,7 @@ GUI 编译需要原生 Application 支持，产出标准 `.vsapp` 应用容器�
 
 通用 CLI 的 `--check` 可独立检查生成的 `.vsapp`，也可通过 `--path` 选择匹配的包环境。GUI 检查通过 `environmentPath` 选择该环境。请使用修复后的 Runtime 及匹配的已安装环境；Core／ABI 更新后，应重新生成面向旧构建的环境。
 
-请使用完整且匹配的 GUI Runtime，包括随包提供的 `Vm/` 模块。GUI 检查和编译可能执行脚本编写的编译处理器，因此同时需要 Runtime VM 和所选 GUI 提供者。提供者保持手动选择；编辑器元数据描述可编辑的声明，运行时通知实现的变化不直接增加标记属性。
+使用完整且匹配的 Runtime 并保留随附的 `Vm/` 模块，同时在项目中启用 `vs-gui` 和所需的兼容后端包。GUI 检查和编译可能执行脚本编写的编译处理器，因此同时需要 Runtime VM 和所选 GUI 提供者。提供者保持手动选择；编辑器元数据描述可编辑的声明，运行时通知实现的变化不直接增加标记属性。
 
 <!-- docs-navigation -->
 

@@ -2,6 +2,8 @@
 
 OS とアーキテクチャに合うパッケージを選択してください。Runtime はスクリプト実行用で、CLI、LSP、DAP を含みます。SDK はホストアプリケーションへの組み込み用です。インストーラーは選択したコンポーネントを配置します。ポータブルアーカイブは任意のディレクトリへ展開できます。
 
+0.3.1 の Windows インストーラーと、同梱のメンテナンスプログラムは未署名です。
+
 ## 製品を選ぶ
 
 | 製品 | 用途 |
@@ -24,11 +26,11 @@ Runtime は SDK をインストールしません。インストーラーでは�
 
 Windows では `.exe` インストーラーを起動します。Linux では `.tar.gz` を展開して内部のプログラムを実行し、macOS では `.dmg` を開いて内部の `.app` を起動します。ウィザードで機能コンポーネント、インストール先、表示された場合はファイル関連付け、内容の確認の順に進んでインストールします。「次へ」と「戻る」でページを移動できます。コンポーネントが多い場合はページを分け、ウィンドウ全体のスクロールは不要です。文書とサンプルのインストール項目はありません。インストーラーは自己完結しており、対象マシンに別の .NET Runtime は不要です。Runtime の `PATH` 追加は既定で無効です。有効化後は新しい端末を開いてください。
 
-インストーラーは現在のコンポーネント配置先ディレクトリだけで、同じ製品の有効な記録を探します。一致するインストールが見つかった場合に更新モードへ入り、同じ製品バージョンの再パッケージにも対応します。更新はユーザーが作成したファイルを保持します。新しいパッケージのファイルとユーザーファイルが競合する場合は失敗するため、競合ファイルを移動してから再試行してください。インストール済みの任意コンポーネントを選択解除すると管理対象ファイルだけを削除し、ユーザーファイルは保持します。PATH の選択解除では、その記録が所有する項目だけを削除します。
+インストーラーは選択したルートと既定のルートで、同じ製品の有効な記録を探します。Windows では現在のユーザーの VeroScript 登録とローカル Runtime のパスも確認します。`.veroscript-install.json` を指定することもできます。選択した配置先に一致するインストールがある場合は、同じ製品バージョンの再パッケージも含めて更新できます。更新はユーザーが作成したファイルを保持します。新しいパッケージのファイルとユーザーファイルが競合する場合は失敗するため、競合ファイルを移動してから再試行してください。インストール済みの任意コンポーネントを選択解除すると管理対象ファイルだけを削除し、ユーザーファイルは保持します。PATH の選択解除では、その記録が所有する項目だけを削除します。
 
 既存のインストールを検出した場合、記録から初期値を設定するのは、まだ手動で変更していないコンポーネント、PATH、対応するファイル関連付けの項目だけです。更新とアンインストールの確認画面では、所有する PATH 項目を削除する場合にその旨を表示します。
 
-インストール先ルートはウィザードで選択した親ディレクトリであり、`SDK/Core/<version>` のようなコンポーネントディレクトリではありません。組み込み製品のコンポーネント配置先にはバージョンが含まれるため、同じルートでも異なる製品バージョンを並行してインストールできます。他のバージョンの自動検索、移行、アンインストールは行いません。旧版を置き換えるには、新版をインストールして動作を確認し、旧版の元のインストーラーと記録で旧版をアンインストールします。ルートを変更する場合は、新しいルートにインストールして自分のファイルをコピーし、元の記録で旧インストールを削除してください。管理対象のコンポーネントディレクトリを直接移動しないでください。
+インストール先ルートはウィザードで選択した親ディレクトリであり、`SDK/Core/<version>` のようなコンポーネントディレクトリではありません。組み込み製品のコンポーネント配置先にはバージョンが含まれるため、同じルートでも異なる製品バージョンを並行してインストールできます。配置先のページで既存のインストールを選択すると、置き換えを確認したり、アンインストールや中断した操作の回復を実行したりできます。別のバージョンを残す場合は、既存のインストールを選択しないでください。インストール先ルートを変更する前に、自分のファイルをバックアップしてください。
 
 ## Windows のネイティブランタイムファイル
 
@@ -43,36 +45,46 @@ Windows パッケージでは、対応する Visual C++ ランタイム DLL を�
 修復のみ:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 アンインストールのみ:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
-アンインストールは管理対象ファイルと、このインストールが現在も所有する PATH・関連付け・アイコンの値だけを削除し、ユーザーファイルのあるディレクトリを残します。中断後は記録の読込、修復、アンインストールが最初にトランザクションを回復します。`.veroscript-transaction-*.json`、staging、backup ディレクトリを手動削除して回復を回避しないでください。
+Windows では、新しいインストールが現在のユーザーの「設定 → アプリ → インストールされているアプリ」に表示されます。そこからオフラインでアンインストールできます。表示されない旧版には、ウィザードまたは上記の記録を指定するコマンドを使用してください。
+
+アンインストールは管理対象ファイルと、このインストールが現在も所有する PATH・関連付け・アイコンの値だけを削除し、ユーザーファイルのあるディレクトリを残します。操作が中断した場合は、配置先のページで対象を選び、「インストールを復元」を実行してからやり直してください。`.veroscript-transaction-*.json`、staging、backup ディレクトリを手動削除して回復を回避しないでください。
+
+<a id="retained-original-files"></a>
+
+処理の完了後または復旧後に管理対象外の元ファイルを保管した場合、ウィザードにバックアップディレクトリの絶対パスが表示されます。そのパスで元ファイルを確認してください。
 
 ## CMake から SDK を使う
 
 展開した Core SDK ルートを `CMAKE_PREFIX_PATH` に追加します。
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
 Core SDK は `VeroScript::VeroScript` と `VeroScript::VeroScriptTooling` を提供し、インポートターゲットが公開ヘッダーのコンパイル要件を伝播します。JIT バックエンドは別モジュールであり、Core は `VeroScript::asmjit` をエクスポートしません。C++/AOT ライブラリは別の C++ 製品です。インストーラー版では `<install-root>/SDK/Core/<version>` を `CMAKE_PREFIX_PATH` に追加します。`<install-root>` はウィザードで選択したインストール先ルートです。サンプルは別途取得してください。現在のポータブル SDK とインストーラーには含まれません。
 
+<a id="linux-package-manager-prerequisites"></a>
+
+Linux 向け Core SDK に含まれるインストール済みの CMake パッケージ `VeroScriptPackageManager` を使用するには、対象アーキテクチャ用の OpenSSL 3 の開発ヘッダーとリンク用ライブラリが必要です。公式サンプル `EmbedMinimal` で PackageManager ターゲットを有効にする場合も同様です。AlmaLinux または RHEL では `openssl-devel` をインストールしてください。OpenSSL を標準以外の場所にインストールした場合は、`OPENSSL_ROOT_DIR` にそのインストールプレフィックスを指定してください。
+
  C++ SDK は一致する Core SDK と `Runtime` ディレクトリを必要とします。
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -97,20 +109,20 @@ Core SDK のツールは `bin` を基準に `assets/stdlib` と `assets/localiza
 インストーラーは英語、フランス語、日本語、韓国語、簡体字中国語、繁体字中国語を提供します。ウィンドウで選択するか、起動時に `--language` を指定してください。初期値はシステムの UI 言語に従い、一致する言語がない場合は英語になります。この設定はインストーラーの表示用です。スクリプト診断には CLI の `--lang` または SDK の言語 API を別途使います。次の Windows 例では保存先とバージョンをダウンロードしたファイルに合わせてください。
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language ja-JP
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language ja-JP
 ```
 
 ## Linux/macOS でのインストール
 
-Linux では対応する `linux-x64` または `linux-arm64` の `.tar.gz` インストーラーを展開し、内部のプログラムを実行します。macOS では対応する `macos-x64` または `macos-arm64` の `.dmg` を開き、内部のインストーラー `.app` を起動します。グラフィカルデスクトップが必要です。修復とアンインストールは Windows と同じ記録オプションを受け取ります。以下は Linux の例です。macOS では `installer` を元のインストーラーの `<installer>.app/Contents/MacOS/VeroScriptInstaller` に設定し、読み取り専用イメージ上のアプリには `chmod` を実行しません。例のパスは実際のものに置き換えてください。ポータブル Runtime/SDK アーカイブの展開時も実行権限を保持してください。
+Linux では対応する `linux-x64` または `linux-arm64` の `.tar.gz` インストーラーを展開し、内部のプログラムを実行します。macOS では対応する `macos-x64` または `macos-arm64` の `.dmg` を開き、内部のインストーラー `.app` を起動します。グラフィカルデスクトップが必要です。修復とアンインストールは Windows と同じ記録オプションを受け取ります。以下は Linux の例です。macOS では `installer` を元のインストーラーの `<installer>.app/Contents/MacOS/VeroScriptInstaller` に設定し、読み取り専用イメージ上のアプリには `chmod` を実行しません。例のパスは実際のものに置き換えてください。ポータブル Runtime/SDK アーカイブの展開時も実行権限を保持してください。 アーカイブに `VeroScriptInstaller.Payload.zip` が含まれる場合は、両方のファイルを同じディレクトリに展開してください。
 
 以下の操作を一つ選択してください。インストーラーと記録のパスは実際のものに置き換えます。各コマンドは対応するウィンドウを開き、確認後に実行します。
 
 修復のみ:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -118,8 +130,8 @@ chmod +x "$installer"
 アンインストールのみ:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -131,7 +143,7 @@ chmod +x "$installer"
 この例は Windows PowerShell 5.1 で通知の文字を正しく表示するため、一時的に UTF-8 を使用し、終了後に元の端末エンコードを復元します。
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

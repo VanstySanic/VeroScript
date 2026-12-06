@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiScriptExpression.h"
-#include "VeroScriptAst.h"
-#include "VeroScriptLexer.h"
-#include "VeroScriptParser.h"
+#include "VeroScriptScriptFragment.h"
 #include <algorithm>
 #include <map>
 
@@ -385,34 +383,21 @@ namespace VeroScript::Gui
 	{
 		const bool bEvent = Input.Event != Platform::EEventType::None;
 		const std::string Source = bEvent ? "{" + Input.Text + "}" : Input.Text;
-		VeroScriptLexer Lexer(Source, Input.Location.Source);
-		const auto& Tokens = Lexer.Tokenize();
-		VeroScriptParser Parser(Tokens, Input.Location.Source);
-		Parser.SetSourceText(Source);
-		FQualifier Qualifier(Source, Tokens, Members, bExternal);
-		std::unordered_set<std::string> Locals{"self", "sender", "event",	 "arg0",
-											   "arg1", "arg2",	 "elements", "context"};
-		if (bEvent)
+		const auto Fragment = ParseScriptFragment(Source, Input.Location.Source, bEvent);
+		FQualifier Qualifier(Source, Fragment.Tokens, Members, bExternal);
+		std::unordered_set<std::string> Locals{"self", "sender", "event", "arg0", "arg1", "arg2",
+		    "elements", "context"};
+		if (Fragment.Body)
 		{
-			auto Body = Parser.ParseBodyFragment({}, {});
-			if (Body)
-			{
-				Qualifier.Statement(Body.get(), Locals);
-			}
+			Qualifier.Statement(Fragment.Body.get(), Locals);
 		}
-		else
+		else if (Fragment.Expression)
 		{
-			auto Expression = Parser.ParseExpressionFragment({}, {});
-			if (Expression)
-			{
-				Qualifier.Expression(Expression.get(), Locals);
-			}
+			Qualifier.Expression(Fragment.Expression.get(), Locals);
 		}
-		if (Lexer.HasError() || Parser.HasError() || !Qualifier.Error.empty())
+		if (!Fragment.Error.empty() || !Qualifier.Error.empty())
 		{
-			Error = !Qualifier.Error.empty() ? Qualifier.Error
-					: Lexer.HasError()		 ? Lexer.GetErrorMessage()
-											 : Parser.GetError().Message;
+			Error = Qualifier.Error.empty() ? Fragment.Error : Qualifier.Error;
 			return false;
 		}
 		Code = Qualifier.Finish();

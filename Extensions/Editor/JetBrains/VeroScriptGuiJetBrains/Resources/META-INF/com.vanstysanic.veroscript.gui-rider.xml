@@ -1,0 +1,8 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<idea-plugin>
+	<extensions defaultExtensionNs="com.intellij">
+		<rider.completion.preselectionStrategy implementation="com.vanstysanic.veroscript.gui.jetbrains.rider.GuiCompletionPreselection"/>
+	</extensions>
+</idea-plugin>

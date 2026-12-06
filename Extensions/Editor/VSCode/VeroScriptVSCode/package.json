@@ -2,7 +2,7 @@
   "name": "veroscript",
   "displayName": "VeroScript",
   "description": "%extension.description%",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "publisher": "VanstySanic",
   "license": "MIT",
   "icon": "./Resources/Assets/Icons/product.png",
@@ -277,6 +277,12 @@
           "default": true,
           "scope": "resource",
           "description": "%setting.lsp.enabled%"
+        },
+        "veroscript.lsp.environmentPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%setting.lsp.environmentPath%"
         },
         "veroscript.lsp.executablePath": {
           "type": "string",

@@ -39,6 +39,7 @@ internal static class Program
 				"verify" => await VerifyAsync(options),
 				"install" => await InstallAsync(options),
 				"repair" => await RepairAsync(options),
+				"recover" => await RecoverAsync(options),
 				"uninstall" => await UninstallAsync(options),
 				_ => throw new ArgumentException($"Unknown command '{args[0]}'."),
 			};
@@ -189,6 +190,7 @@ internal static class Program
 				PackageIcon = options.ContainsKey("package-icon") },
 		});
 		Console.WriteLine($"Installed {manifest.ProductName} {result.ProductVersion} ({result.InstallationId}).");
+		PrintPreservedBackups(result.PreservedBackupPaths);
 		if (result.AssociationSettingsPreserved)
 		{
 			Console.WriteLine("Changed or unowned association settings were preserved.");
@@ -202,14 +204,26 @@ internal static class Program
 		return 0;
 	}
 
+	private static async Task<int> RecoverAsync(IReadOnlyDictionary<string, string?> options)
+	{
+		EnsureAllowed(options, "record");
+		var engine = new InstallerEngine();
+		var probe = await engine.ProbeInstallationAsync(Require(options, "record"));
+		var preservedBackups = await engine.RecoverInstallationAsync(probe);
+		Console.WriteLine("Recovered the selected installation transaction.");
+		PrintPreservedBackups(preservedBackups);
+		return 0;
+	}
+
 	private static async Task<int> UninstallAsync(IReadOnlyDictionary<string, string?> options)
 	{
 		EnsureAllowed(options, "record");
 		var recordPath = Require(options, "record");
 		var engine = new InstallerEngine();
 		var record = await engine.LoadRecordAsync(recordPath);
-		await engine.UninstallAsync(recordPath);
+		var result = await engine.UninstallAsync(recordPath, expectedInstallationId: record.InstallationId);
 		Console.WriteLine($"{record.ProductName} was uninstalled.");
+		PrintPreservedBackups(result.PreservedBackupPaths);
 		return 0;
 	}
 
@@ -222,7 +236,13 @@ internal static class Program
 			Path.Combine(bundle, InstallerConstants.ManifestFileName),
 			bundle);
 		Console.WriteLine($"Repaired product {result.ProductVersion} ({result.InstallationId}).");
+		PrintPreservedBackups(result.PreservedBackupPaths);
 		return 0;
+	}
+
+	private static void PrintPreservedBackups(IEnumerable<string> paths)
+	{
+		foreach (var path in paths) Console.WriteLine($"Original files retained at {path}");
 	}
 
 	private static Dictionary<string, string?> Parse(string[] args)
@@ -314,6 +334,7 @@ internal static class Program
 			               [--allow-downgrade]
 			  repair       --bundle <dir> --record <path-to-.veroscript-install.json>
 			  uninstall    --record <path-to-.veroscript-install.json>
+			  recover      --record <path-to-.veroscript-install.json>
 			""");
 	}
 }

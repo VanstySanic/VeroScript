@@ -1,11 +1,11 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## インストール
 
-設定 → Plugins → ディスクからインストールで ZIP を選択します。Rider 2026.2.2（262.10315.191）は検証用 SDK と宣言された最小ビルドです。後続版は互換性確認が必要です。編集、Run、Check、ローカルデバッグには 対応する Runtime を展開し、Languages & Frameworks → VeroScript でルートを指定します。直下に `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/`、`localization/` が必要です。プロジェクト個人設定が全体既定値に優先し、両方空なら `PATH` を検索します。基本着色は Runtime 不要です。バイナリ交換後は言語サーバーを再起動します。
+設定 → Plugins → ディスクからインストールで ZIP を選択します。2026.1.2 から 2026.2 系列までの IntelliJ IDEA と Rider で同じ ZIP を使用します。IDE は IntelliJ Platform の LSP に対応している必要があります。編集、Run、Check、ローカルデバッグには 対応する Runtime を展開し、Languages & Frameworks → VeroScript でルートを指定します。直下に `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/`、`localization/` が必要です。プロジェクト個人設定が全体既定値に優先し、両方空なら `PATH` を検索します。基本着色は Runtime 不要です。バイナリ交換後は言語サーバーを再起動します。
 
 Runtime を更新・移動するときは、`Vm/` と対応するネイティブライブラリを含む展開先全体を保持します。
-既定の VM はツール側が提供するため、Rider に追加の設定は不要です。
+既定の VM はツール側が提供するため、IDE に追加の設定は不要です。
 
 ## 設定
 
@@ -20,6 +20,8 @@ Runtime を更新・移動するときは、`Vm/` と対応するネイティブ
 VeroScript 設定の「空のブロック内で Enter を押すと開始波括弧を改行する」は既定で有効です。同じ行の空の宣言ブロックまたは制御ブロック内で Enter を押すと、開き波括弧を独立した行へ移し、内部のインデント位置にカーソルを置きます。コメント、文字列、選択範囲、複数カーソル、曖昧なヘッダーや複数行のヘッダーでは通常の Enter 動作を使います。この設定だけの変更では LSP を再起動しません。文書全体や範囲の整形は引き続きサーバーのスタイルに従います。
 
 診断は Runtime の結果を保持します。`void t(){}` は有効な完全な関数ですが、`void t` は未完成で `()` が必要です。入力中の診断は、完成したコードをサーバーが受理すると消えます。
+
+IDE でプロジェクトを開き、対応する Runtime を選択します。言語サーバーは GUI 依存関係を含め、インストール済みのプロジェクトパッケージを検出します。パッケージの仮想ソースへの移動では読み取り専用のスナップショットが開きます。パッケージが変更された場合や言語サーバーを再起動した場合は、プロジェクトのソースから再度移動してください。
 
 ## パス
 
@@ -55,7 +57,7 @@ attach/domain は任意の期待 ID を指定でき、ローカル Runtime/フ�
 
 ## 問題の調査
 
-言語サービス状態、デバッグコンソール、IDE ログを確認し、同じ Runtime のツールを揃えます。対象はローカル Rider と Windows/Linux x64 Runtime です。他 IDE、Remote Development、Windows から WSL 起動、macOS/ARM64、実際のアプリ/UE domain 統合は別途検証が必要です。
+言語サービス状態、デバッグコンソール、IDE ログを確認し、同じ Runtime のツールを揃えます。IntelliJ IDEA または Rider のローカルプロジェクトで、対応する Runtime ツールを使います。プラグインの互換性、ネイティブ Runtime の通信、アプリケーションホストでのデバッグは別々に検証します。Remote Development と Windows からの WSL 起動は別途検証が必要です。
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

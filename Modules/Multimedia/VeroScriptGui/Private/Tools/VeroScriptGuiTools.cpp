@@ -4,9 +4,12 @@
 #include "VeroScriptGuiTools.h"
 #include "VeroScriptGuiScript.h"
 #include "Compilation/VeroScriptGuiSource.h"
+#include "VeroScriptAst.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptProgramPreparation.h"
 #include "VeroScriptGuiArtifact.h"
+#include <algorithm>
 #include <filesystem>
 
 namespace VeroScript::Gui
@@ -124,13 +127,7 @@ namespace VeroScript::Gui
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
 							std::vector<std::uint8_t>& Bytes, std::string& Error)
 	{
-		Error.clear();
-		if (!Compilation.bSuccess || !Compilation.Module || Options.Kind != EPackageKind::Application)
-		{
-			Error = "gui.tool.invalid_application_compilation";
-			return false;
-		}
-		return BuildGuiArtifact(Compilation, std::move(Options), Bytes, Error);
+		return BakeGuiApplication(Compilation, std::move(Options), {}, Bytes, Error);
 	}
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
 							const FGuiAssetOptions& Assets, std::vector<std::uint8_t>& Bytes, std::string& Error)
@@ -141,6 +138,17 @@ namespace VeroScript::Gui
 			Error = "gui.tool.invalid_application_compilation";
 			return false;
 		}
-		return BuildGuiArtifact(Compilation, std::move(Options), Bytes, Error, Assets);
+		std::string Framework;
+		if (Compilation.PreparedProgram)
+		{
+			const auto& Environment = Compilation.PreparedProgram->GetProgram().ModuleEnvironment;
+			const auto* Resolved = Environment ? Environment->FindModule("VeroScriptGui.vs") : nullptr;
+			if (Resolved && std::any_of(Compilation.LoadedModulePaths.begin(), Compilation.LoadedModulePaths.end(),
+			    [&](const auto& Path) { return PathUtil::Equal(Path, Resolved->Path); }))
+			{
+				Framework = Resolved->Path;
+			}
+		}
+		return BuildGuiArtifact(Compilation, std::move(Options), Bytes, Error, Assets, Framework);
 	}
 } // namespace VeroScript::Gui

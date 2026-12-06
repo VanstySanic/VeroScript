@@ -1,0 +1,84 @@
+--- a/src/impl/init.cpp
++++ b/src/impl/init.cpp
+@@ -41,7 +41,9 @@
+ 	}
+ 
+ 	~TokenPayload() {
+-		std::thread t(
++		auto &init = Init::Instance();
++		std::lock_guard lock(init.mCleanupThreadMutex);
++		init.mCleanupThread = std::thread(
+ 		    [](std::promise<void> promise) {
+ 			    utils::this_thread::set_name("RTC cleanup");
+ 			    try {
+@@ -53,7 +55,6 @@
+ 			    }
+ 		    },
+ 		    std::move(cleanupPromise));
+-		t.detach();
+ 	}
+ 
+ 	std::promise<void> cleanupPromise;
+@@ -91,9 +92,22 @@
+ }
+ 
+ std::shared_future<void> Init::cleanup() {
+-	std::lock_guard lock(mMutex);
+-	mGlobal.reset();
+-	return mCleanupFuture;
++	std::shared_future<void> future;
++	{
++		std::lock_guard lock(mMutex);
++		mGlobal.reset();
++		future = mCleanupFuture;
++	}
++	future.wait();
++
++	std::thread thread;
++	{
++		std::lock_guard lock(mCleanupThreadMutex);
++		thread.swap(mCleanupThread);
++	}
++	if (thread.joinable())
++		thread.join();
++	return future;
+ }
+ 
+ void Init::setThreadPoolSize(unsigned int count) {
+--- a/src/impl/init.hpp
++++ b/src/impl/init.hpp
+@@ -15,6 +15,7 @@
+ #include <chrono>
+ #include <future>
+ #include <mutex>
++#include <thread>
+ 
+ namespace rtc::impl {
+ 
+@@ -50,6 +51,9 @@
+ 	unsigned int mThreadPoolSize = 0;
+ 	std::mutex mMutex;
+ 	std::shared_future<void> mCleanupFuture;
++	// The consumer joins the cleanup worker before unloading the library.
++	std::mutex mCleanupThreadMutex;
++	std::thread mCleanupThread;
+ 
+ 	struct TokenPayload;
+ };
+--- a/src/impl/utils.hpp
++++ b/src/impl/utils.hpp
+@@ -47,8 +47,12 @@
+ // Return a wrapped thread-local seeded random number generator
+ template <typename Generator = std::mt19937, typename Result = typename Generator::result_type>
+ auto random_engine() {
+-	static thread_local std::seed_seq seed = random_seed();
+-	static thread_local Generator engine{seed};
++	// The seed is needed only during construction. A thread-local seed destructor
++	// would keep the library loaded until the calling thread exits.
++	static thread_local Generator engine = [] {
++		auto seed = random_seed();
++		return Generator{seed};
++	}();
+ 	return random_engine_wrapper<Generator, Result>{engine};
+ }
+ 

@@ -971,7 +971,8 @@ namespace VeroScript
 						throw std::runtime_error("compile processor factory returned null");
 					}
 
-					const auto ResourceFrom = D.Origin.ProviderId.empty() ? E.Module : D.Origin.ProviderId;
+					const bool SourceAuthority = D.Origin.ProviderId.empty() || D.ReadDependenciesAsSource;
+					const auto& ResourceFrom = SourceAuthority ? E.Module : D.Origin.ProviderId;
 					auto Read = [&](std::string_view Path, std::string& Content)
 					{
 						Check();
@@ -993,7 +994,7 @@ namespace VeroScript
 						if (Options.ModuleEnvironment && !Resource)
 						{
 							std::string Error;
-							if (!D.Origin.ProviderId.empty())
+							if (!SourceAuthority)
 							{
 								if (!Options.ModuleEnvironment->CanAccessOwner(D.Origin.ProviderId,
 										Options.ModuleEnvironment->GetSourceOwner(Resolved)))

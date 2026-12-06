@@ -3,6 +3,7 @@
 
 #include "VeroScriptCli.h"
 #include "VeroScriptCliExtensions.h"
+#include "VeroScriptCliProgramService.h"
 #include "VeroScriptCliProject.h"
 #include "VeroScriptJitBackend.h"
 #include "VeroScriptJitBackendLoader.h"
@@ -40,10 +41,6 @@
 #include "VeroScriptPackageManager.h"
 #endif
 
-#if defined(VEROSCRIPT_WITH_GUI)
-#include "VeroScriptGuiTools.h"
-#include "VeroScriptGuiServices.h"
-#endif
 
 #include <charconv>
 #include <stdexcept>
@@ -1246,11 +1243,8 @@ namespace VeroScript::Cli
 		}
 	}
 
-	static int RunWithModules(const int argc, char** argv, FCommandLineExtensions& Extensions
-	#if defined(VEROSCRIPT_WITH_GUI)
-	    ,
-	    Gui::FCommandLineRegistration& GuiTools
-	#endif
+	static int RunWithModules(const int argc, char** argv, FCommandLineExtensions& Extensions,
+	    FCommandLineProgramService& Programs
 	)
 	{
 		if (argc <= 1)
@@ -1352,6 +1346,7 @@ namespace VeroScript::Cli
 		std::vector<std::string_view> Defines;
 		std::vector<FPredefinedMacro> PredefinedMacros;
 		bool bCheckOnly = false;
+		bool bCompileOnlyCommand = false;
 		std::string ApplicationOptionsFile;
 		bool bRepl = false;
 		bool bWatch = false;
@@ -1387,6 +1382,83 @@ namespace VeroScript::Cli
 		FHostBindingRegistry BindingRegistry;
 		const IHostBindingCatalog* Bindings = nullptr;
 		bool EnvironmentPrepared = false, EnvironmentHasEntry = false;
+		bool ExplicitScriptBoundary = false;
+	#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+		std::shared_ptr<const Packages::FInstalledEnvironment> CliMetadataEnvironment;
+		std::vector<Packages::FPackageCommandLineEntry> CliMetadata;
+		std::map<std::string, std::string> ModuleBackends;
+		std::optional<std::map<std::string, std::string>> CliBackendOptions;
+		bool CliMetadataInspected = false;
+		bool DiscoverLegacyCli = false;
+		Packages::FPackageCommandLineSelection RequestedCliEntries;
+		std::vector<std::pair<int, int>> DeferredCliOptions;
+		const Packages::FActivatePackageCommandLine* ActivateCli = nullptr;
+		std::function<bool(const Packages::FActivatePackageCommandLine&)> ContinuePackageOptions;
+		std::optional<int> DiscoveryExitCode;
+		const auto ApplyDeferredCliOptions = [&]()
+		{
+			for (const auto& [Index, Expected] : DeferredCliOptions)
+			{
+				std::string Error;
+				const int Parsed = Extensions.ParseOption(argv[Index],
+				    Index + 1 < argc ? std::string_view(argv[Index + 1]) : std::string_view{},
+				    Index + 1 < argc, Error);
+				if (Parsed != Expected)
+				{
+					std::cerr << "VeroScript: " << (Error.empty()
+					    ? std::string("module option registration does not match manifest: ") + argv[Index] : Error) << '\n';
+					return false;
+				}
+			}
+			DeferredCliOptions.clear();
+			return true;
+		};
+		const auto SelectDeclaredCommand = [&](std::string_view Name)
+		{
+			Packages::FPackageCommandLineSelection Claimed;
+			for (const auto& Entry : CliMetadata)
+			{
+				if (std::find(Entry.Commands.begin(), Entry.Commands.end(), Name) != Entry.Commands.end())
+					Claimed.emplace(Entry.Package, Entry.Entry);
+			}
+			return Claimed;
+		};
+		const auto DeclaresCompileOnly = [&](std::string_view Name, const auto& Claimed)
+		{
+			return Claimed.size() == 1 && std::any_of(CliMetadata.begin(), CliMetadata.end(), [&](const auto& Entry)
+			{
+				return Claimed.count({Entry.Package, Entry.Entry}) &&
+				    std::find(Entry.CompileOnlyCommands.begin(), Entry.CompileOnlyCommands.end(), Name) !=
+				        Entry.CompileOnlyCommands.end();
+			});
+		};
+		const auto MatchesCliEnvironment = [&](const auto& Installed)
+		{
+			return !CliMetadataEnvironment || (Installed &&
+			    Installed->GetLayout().Root == CliMetadataEnvironment->GetLayout().Root &&
+			    Installed->GetLayout().Scope == CliMetadataEnvironment->GetLayout().Scope &&
+			    Installed->GetFingerprint() == CliMetadataEnvironment->GetFingerprint());
+		};
+		const auto InspectCliMetadata = [&](bool AllowUninstalled)
+		{
+			if (CliMetadataInspected) return true;
+			Packages::FRunEnvironmentRequest Request;
+			Request.StartupDirectory = StartupDirectory;
+			Request.Executable = Executable;
+			Request.Selection = PackageSelection;
+			Packages::FDiagnostic Error;
+			if (!Packages::ResolveRunEnvironment(Request, CliMetadataEnvironment, Error) &&
+			    !(AllowUninstalled && Error.Code == "environment-uninstalled"))
+			{
+				std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
+				return false;
+			}
+			if (CliMetadataEnvironment)
+				CliMetadata = CliMetadataEnvironment->GetCommandLineEntries();
+			CliMetadataInspected = true;
+			return true;
+		};
+	#endif
 		bool BindingCatalogsPrepared = false;
 		const auto PrepareBindings = [&]() -> bool
 		{
@@ -1410,15 +1482,6 @@ namespace VeroScript::Cli
 				Bindings = &BindingRegistry;
 			}
 
-			#if defined(VEROSCRIPT_WITH_GUI)
-			std::string GuiError;
-			if (!GuiTools.RegisterBindings(BindingRegistry, GuiError))
-			{
-				std::cerr << "VeroScript: " << GuiError << '\n';
-				return false;
-			}
-			Bindings = &BindingRegistry;
-			#endif
 			BindingCatalogsPrepared = true;
 			return true;
 		};
@@ -1495,6 +1558,12 @@ namespace VeroScript::Cli
 					std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
 					return false;
 				}
+				if ((DiscoverLegacyCli || !RequestedCliEntries.empty() || !ModuleBackends.empty()) &&
+				    !MatchesCliEnvironment(InstalledPackages))
+				{
+					std::cerr << "VeroScript: module options and script select different package environments; specify --path before module options\n";
+					return false;
+			}
 				if (OnlyCli && (!InstalledPackages || !InstalledPackages->HasCommandLineModules()))
 				{
 					Extensions.Close();
@@ -1518,24 +1587,23 @@ namespace VeroScript::Cli
 						    PathUtil::FromUtf8(Request.EntryFile))
 						        .parent_path());
 					}
-					if (InstalledPackages->HasCommandLineModules())
+					Options.CommandLineEntries = RequestedCliEntries;
+					Options.ContinueCommandLine = ContinuePackageOptions;
+					if (DiscoverLegacyCli)
 					{
-						Options.Services.push_back(Extensions.Binding());
-						Options.Services.insert(Options.Services.end(), Extensions.Services.begin(), Extensions.Services.end());
-					}
-
-					Options.BaseBindings = Bindings ? &BindingRegistry : nullptr;
-					#if defined(VEROSCRIPT_WITH_GUI)
-					for (const auto& Choice : Extensions.GetValues("veroscript-gui-tools"))
-					{
-						if (Choice.second.size() == 1)
+						for (const auto& Entry : CliMetadata)
 						{
-							const auto Role =
-							    Choice.first.substr(0, Choice.first.size() - std::string("-backend").size());
-							Options.SelectedBackends[Role] = Choice.second.front();
+							if (!Entry.Declared) Options.CommandLineEntries->emplace(Entry.Package, Entry.Entry);
 						}
 					}
-					#endif
+					if (!Options.CommandLineEntries->empty())
+					{
+						Options.Services.push_back(Extensions.Binding());
+					}
+					Options.Services.insert(Options.Services.end(), Extensions.Services.begin(), Extensions.Services.end());
+
+					Options.BaseBindings = Bindings ? &BindingRegistry : nullptr;
+					Options.SelectedBackends = ModuleBackends;
 					if (bDisableVmBackend || (bVmBackendSpecified && VmBackendFactory))
 					{
 						Options.SelectedBackends["vm"] = "";
@@ -1557,38 +1625,29 @@ namespace VeroScript::Cli
 						Options.StdlibSearchPaths.emplace_back(P);
 					}
 					AddDefaultPackageStdlibPaths(Options.StdlibSearchPaths);
-					#if defined(VEROSCRIPT_WITH_GUI)
-					std::vector<FNativeServiceProviderDesc> GuiProviders;
-					const bool BuiltEnvironment = InstalledPackages->BuildCoreEnvironment(
-					    Options, PackageModuleEnvironment, Error, &GuiProviders);
-					#else
 					const bool BuiltEnvironment =
 					    InstalledPackages->BuildCoreEnvironment(Options, PackageModuleEnvironment, Error);
-					#endif
 					if (!BuiltEnvironment)
 					{
+						if (DiscoveryExitCode) return false;
 						std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
 						return false;
 					}
-					#if defined(VEROSCRIPT_WITH_GUI)
-					Gui::FScriptServices GuiServices;
-					GuiServices.Application =
-					    Gui::MakeRegisteredServiceFactories(std::move(GuiProviders), PackageModuleEnvironment);
-					GuiServices.DefaultBackend = [Environment = PackageModuleEnvironment](std::string_view Role)
-					{
-						return ResolveBackendSelection(Role, {}, Environment->GetDescription().SelectedBackends);
-					};
-					GuiTools.SetRuntimeServices(std::move(GuiServices));
-					#endif
 					if (!OnlyCli && !bVmBackendSpecified && !VmBackendFactory)
 					{
 						const auto Choice = PackageVmId.empty() ? InstalledPackages->GetSelectedBackend("vm") : PackageVmId;
-						if (!InstalledPackages->LoadVmBackend(Choice, VmBackendFactory, Error))
+						// Leave a project-selected VM to the compiler extension loader in compile-only modes.
+						if ((bCheckOnly || bCompileOnlyCommand || !PackageOutputPath.empty()) && PackageVmId.empty() &&
+						    !Options.SelectedBackends.count("vm") && Choice != AutomaticBackend && Choice != DisabledBackend)
+						{
+							VmBackendPath.clear();
+						}
+						else if (!InstalledPackages->LoadVmBackend(Choice, VmBackendFactory, Error))
 						{
 							std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
 							return false;
 						}
-						if (Choice == DisabledBackend)
+						else if (Choice == DisabledBackend)
 						{
 							bDisableVmBackend = true;
 							VmBackendPath.clear();
@@ -1599,7 +1658,8 @@ namespace VeroScript::Cli
 						}
 					}
 					const bool bExplicitJitId = !PackageJitId.empty() && PackageJitId != AutomaticBackend && PackageJitId != DisabledBackend;
-					if (!OnlyCli && !bDisableJitBackend && !JitBackendFactory && (bExplicitJitId || (!bCheckOnly && ExecutionBackend != EExecutionBackend::Vm)))
+					if (!OnlyCli && !bDisableJitBackend && !JitBackendFactory &&
+					    (bExplicitJitId || (!bCheckOnly && !bCompileOnlyCommand && ExecutionBackend != EExecutionBackend::Vm)))
 					{
 						const auto Choice = PackageJitId.empty() ? InstalledPackages->GetSelectedBackend("jit") : PackageJitId;
 						if (!InstalledPackages->LoadJitBackend(Choice, JitBackendFactory, Error))
@@ -1619,6 +1679,9 @@ namespace VeroScript::Cli
 			}
 			#endif
 			std::string ExtensionError;
+		#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+			if (!ApplyDeferredCliOptions()) return false;
+		#endif
 			Extensions.Close();
 			if (!Extensions.Validate(ExtensionError))
 			{
@@ -1635,22 +1698,33 @@ namespace VeroScript::Cli
 			return true;
 		};
 
+		const auto ParseOptions = [&]() -> std::optional<int>
+		{
 		while (ScriptArgIndex < argc && IsOption(argv[ScriptArgIndex]))
 		{
 			const std::string_view Arg = argv[ScriptArgIndex];
 			if (Arg == "--")
 			{
+				ExplicitScriptBoundary = true;
 				++ScriptArgIndex;
 				break;
 			}
-			if (EnvironmentPrepared && (Arg == "--path" || Arg.rfind("--path=", 0) == 0 || Arg == "--root" || Arg.rfind("--root=", 0) == 0 || Arg == "--stdlib-path" || Arg == "--binding-catalog" || Arg.rfind("--binding-catalog=", 0) == 0 || Arg == "--backend" || Arg.rfind("--backend=", 0) == 0 || Arg == "--jit-backend" || Arg.rfind("--jit-backend=", 0) == 0 || Arg == "--vm-backend" || Arg.rfind("--vm-backend=", 0) == 0))
+			if ((EnvironmentPrepared
+			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+			    || DiscoverLegacyCli || !DeferredCliOptions.empty() || !ModuleBackends.empty()
+			#endif
+			    ) && (Arg == "--path" || Arg.rfind("--path=", 0) == 0 || Arg == "--root" || Arg.rfind("--root=", 0) == 0 || Arg == "--stdlib-path" || Arg == "--binding-catalog" || Arg.rfind("--binding-catalog=", 0) == 0 || Arg == "--backend" || Arg.rfind("--backend=", 0) == 0 || Arg == "--jit-backend" || Arg.rfind("--jit-backend=", 0) == 0 || Arg == "--vm-backend" || Arg.rfind("--vm-backend=", 0) == 0))
 			{
 				std::cerr << "VeroScript: environment/backend options must precede module options: " << Arg << '\n';
 				return 2;
 			}
 			if (Arg == "--cli-module" || Arg.rfind("--cli-module=", 0) == 0)
 			{
-				if (EnvironmentPrepared)
+				if (EnvironmentPrepared
+				#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+				    || DiscoverLegacyCli || !DeferredCliOptions.empty()
+				#endif
+				    )
 				{
 					std::cerr << "VeroScript: --cli-module must precede module options\n";
 					return 2;
@@ -1702,7 +1776,18 @@ namespace VeroScript::Cli
 			if (Arg == "--help" || Arg == "-h" || Arg == "-?")
 			{
 				PrintUsage();
-				if (!PrepareEnvironment(false, true)) return 2;
+			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+				if (!InspectCliMetadata(true)) return 2;
+				if (!ActivateCli && !DeferredCliOptions.empty() && !PrepareEnvironment(false, true)) return 2;
+				for (const auto& Entry : CliMetadata)
+				{
+					for (const auto& Command : Entry.Commands)
+						if (!Extensions.HasCommand(Command)) std::cout << "  " << Command << " (" << Entry.Package << ")\n";
+					if (!RequestedCliEntries.count({Entry.Package, Entry.Entry}))
+						for (const auto& Option : Entry.Options)
+							std::cout << "  --" << Option.first << (Option.second ? " <value>" : "") << " (" << Entry.Package << ")\n";
+				}
+			#endif
 				Extensions.PrintHelp(std::cout);
 				return 0;
 			}
@@ -2256,10 +2341,104 @@ namespace VeroScript::Cli
 			    ScriptArgIndex + 1 < argc, ExtensionError);
 			if (Consumed == 0)
 			{
-				if (!PrepareEnvironment(false, false)) return 2;
-				Consumed = Extensions.ParseOption(Arg,
-				    ScriptArgIndex + 1 < argc ? std::string_view(argv[ScriptArgIndex + 1]) : std::string_view{},
-				    ScriptArgIndex + 1 < argc, ExtensionError);
+			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+				if (!EnvironmentPrepared && Arg.rfind("--", 0) == 0)
+				{
+					if (!InspectCliMetadata(false)) return 2;
+					const auto Equal = Arg.find('=');
+					const std::string Name(Arg.substr(2, Equal == Arg.npos ? Arg.size() - 2 : Equal - 2));
+					if (CliMetadataEnvironment)
+					{
+						if (!CliBackendOptions)
+						{
+							Packages::FDiagnostic Error;
+							if (!CliMetadataEnvironment->GetBackendOptions(CliBackendOptions.emplace(), Error))
+							{
+								std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
+								return 2;
+							}
+						}
+						if (const auto Option = CliBackendOptions->find(Name); Option != CliBackendOptions->end())
+						{
+							if (ActivateCli)
+							{
+								std::cerr << "VeroScript: backend options must precede legacy module options: " << Arg << '\n';
+								return 2;
+							}
+							if (Option->second == "vm" || Option->second == "jit")
+							{
+								std::cerr << "VeroScript: use --" << Option->second << "-backend for execution backends\n";
+								return 2;
+							}
+							const bool Separate = Equal == Arg.npos;
+							const auto Choice = Separate && ScriptArgIndex + 1 < argc
+							    ? std::string_view(argv[ScriptArgIndex + 1])
+							    : Separate ? std::string_view{} : Arg.substr(Equal + 1);
+							if (Choice.empty() || (Separate && Cli::IsCommandLineOptionToken(Choice)))
+							{
+								std::cerr << "VeroScript: missing value for --" << Name << '\n';
+								return 2;
+							}
+							ModuleBackends[Option->second] = std::string(Choice);
+							ScriptArgIndex += Separate ? 2 : 1;
+							continue;
+						}
+					}
+					std::optional<bool> NeedsValue;
+					Packages::FPackageCommandLineSelection Claimed;
+					for (const auto& Entry : CliMetadata)
+					{
+						if (const auto Found = Entry.Options.find(Name); Found != Entry.Options.end())
+						{
+							if (NeedsValue)
+							{
+								std::cerr << "VeroScript: duplicate module option declaration: --" << Name << '\n';
+								return 2;
+							}
+							NeedsValue = Found->second;
+							Claimed.emplace(Entry.Package, Entry.Entry);
+						}
+					}
+					RequestedCliEntries.insert(Claimed.begin(), Claimed.end());
+					if (NeedsValue)
+					{
+						const bool Separate = *NeedsValue && Equal == Arg.npos;
+						if (Separate && (ScriptArgIndex + 1 >= argc || Cli::IsCommandLineOptionToken(argv[ScriptArgIndex + 1])))
+						{
+							std::cerr << "VeroScript: missing value for --" << Name << '\n';
+							return 2;
+						}
+					}
+					if (NeedsValue && ActivateCli)
+					{
+						(*ActivateCli)(Claimed);
+						Consumed = Extensions.ParseOption(Arg,
+						    ScriptArgIndex + 1 < argc ? std::string_view(argv[ScriptArgIndex + 1]) : std::string_view{},
+						    ScriptArgIndex + 1 < argc, ExtensionError);
+						const int Expected = *NeedsValue && Equal == Arg.npos ? 2 : 1;
+						if (Consumed >= 0 && Consumed != Expected)
+						{
+							std::cerr << "VeroScript: module option registration does not match manifest: " << Arg << '\n';
+							return 2;
+						}
+					}
+					else if (NeedsValue)
+					{
+						const int Count = *NeedsValue && Equal == Arg.npos ? 2 : 1;
+						DeferredCliOptions.emplace_back(ScriptArgIndex, Count);
+						ScriptArgIndex += Count;
+						continue;
+					}
+					else if (!ActivateCli && std::any_of(CliMetadata.begin(), CliMetadata.end(),
+					             [](const auto& Entry) { return !Entry.Declared; }))
+					{
+						// The legacy descriptors decide the width of this exact option.
+						// Resume at this token once they have registered.
+						DiscoverLegacyCli = true;
+						return {};
+					}
+				}
+			#endif
 			}
 			if (Consumed < 0)
 			{
@@ -2268,22 +2447,61 @@ namespace VeroScript::Cli
 			}
 			if (Consumed > 0)
 			{
-				#if defined(VEROSCRIPT_WITH_GUI)
-				const auto Name = Arg.substr(0, Arg.find('='));
-				if (EnvironmentPrepared &&
-				    (Name == "--platform-backend" || Name == "--graphics-backend" || Name == "--gui-backend"))
-				{
-					std::cerr
-					    << "VeroScript: GUI backend options must precede options that load the package environment\n";
-					return 2;
-				}
-				#endif
 				ScriptArgIndex += Consumed;
 				continue;
 			}
 			std::cerr << "VeroScript: unknown option: " << Arg << '\n';
 			return 2;
 		}
+
+		return {};
+		};
+
+		const auto HasScriptExecutionMode = [&]()
+		{
+			return bEval || bRepl || bReplStrict || bWatch || bWatchOnce || bDebug || bCheckOnly ||
+			    DapPort != 0 || bDapBindSet || !PackageOutputPath.empty() || bPackageVersionSet || bPackageFileSet || bStripPackageDebug;
+		};
+		const auto LooksLikeModuleCommand = [&]()
+		{
+			if (ScriptArgIndex >= argc || ExplicitScriptBoundary || HasScriptExecutionMode()) return false;
+			const auto Candidate = PathUtil::FromUtf8(argv[ScriptArgIndex]);
+			std::error_code Error;
+			return Candidate.extension().empty() && Candidate == Candidate.filename() &&
+			    !std::filesystem::is_regular_file(Candidate / "veroscript-app.json", Error);
+		};
+		if (const auto Exit = ParseOptions()) return *Exit;
+	#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+		if (DiscoverLegacyCli)
+		{
+			ContinuePackageOptions = [&](const auto& Activate)
+			{
+				ActivateCli = &Activate;
+				DiscoveryExitCode = ApplyDeferredCliOptions() ? ParseOptions() : std::optional<int>{2};
+				if (!DiscoveryExitCode && LooksLikeModuleCommand() && !Extensions.HasCommand(argv[ScriptArgIndex]))
+				{
+					const auto Claimed = SelectDeclaredCommand(argv[ScriptArgIndex]);
+					if (!Claimed.empty())
+					{
+						bCompileOnlyCommand = DeclaresCompileOnly(argv[ScriptArgIndex], Claimed);
+						Activate(Claimed);
+						if (!Extensions.HasCommand(argv[ScriptArgIndex]))
+						{
+							std::cerr << "VeroScript: module command registration does not match manifest: " << argv[ScriptArgIndex] << '\n';
+							DiscoveryExitCode = 2;
+						}
+					}
+				}
+				ActivateCli = nullptr;
+				return !DiscoveryExitCode.has_value();
+			};
+			const bool Prepared = PrepareEnvironment(false, false);
+			ActivateCli = nullptr;
+			ContinuePackageOptions = {};
+			if (DiscoveryExitCode) return *DiscoveryExitCode;
+			if (!Prepared) return 2;
+		}
+	#endif
 
 		const auto MakeExecutionConfig = [&]()
 		{
@@ -2307,9 +2525,11 @@ namespace VeroScript::Cli
 			Config.ExecutionBackend = ExecutionBackend;
 			Config.JitBackendFactory = JitBackendFactory;
 			Config.bDisableJitBackend = bDisableJitBackend;
-			Config.VmBackendFactory = VmBackendFactory;
-			Config.bClearVmBackend = bDisableVmBackend;
-			if (!VmBackendFactory && !bDisableVmBackend)
+			// Compilation can request its own VM through ScriptCompileExtensions.
+			// Leave the entry program's execution domain empty in compile-only modes.
+			Config.bClearVmBackend = bDisableVmBackend || bCheckOnly || bCompileOnlyCommand || !PackageOutputPath.empty();
+			Config.VmBackendFactory = Config.bClearVmBackend ? nullptr : VmBackendFactory;
+			if (!Config.VmBackendFactory && !Config.bClearVmBackend)
 			{
 				if (bVmBackendSpecified)
 				{
@@ -2323,28 +2543,69 @@ namespace VeroScript::Cli
 			Config.bUseBytecodeCache = bUseBytecodeCache;
 			Config.BytecodeCacheDirectory = BytecodeCacheDirectory;
 			Config.InputStream = &std::cin;
-			#if defined(VEROSCRIPT_WITH_GUI)
-			std::string GuiError;
-			if (!GuiTools.ConfigureEngine(Config, Bindings ? &BindingRegistry : nullptr, GuiError))
-			{
-				throw std::runtime_error(GuiError);
-			}
-			#endif
 			return Config;
 		};
 
+		FCommandLineProgramService::FConfigureApplication ConfigureApplication;
+		#if defined(VEROSCRIPT_WITH_APPLICATION)
+		ConfigureApplication = [&](Application::FApplicationServices& Services, bool AnalysisOnly, std::string& Error)
+		{
+			if (!ApplicationOptionsFile.empty())
+			{
+				FArtifactData Options;
+				Application::FDiagnostic Diagnostic;
+				if (!ReadArtifactFile({ApplicationOptionsFile, "configuration", {}}, {4ull << 20, {}}, Options, Error) ||
+				    !Application::ConfigureApplicationServices(std::string_view(reinterpret_cast<const char*>(Options.Bytes.data()), Options.Bytes.size()), Services, Diagnostic))
+				{
+					if (Error.empty()) Error = Diagnostic.Code + ": " + Diagnostic.Message;
+					return false;
+				}
+			}
+			for (const auto& Path : StdlibSearchPaths)
+			{
+				Services.StandardLibraryPaths.emplace_back(ResolveCliFilePath(Path, StartupDirectory));
+			}
+			Services.AnalysisOnly = AnalysisOnly;
+			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+			Packages::FCoreEnvironmentOptions Options;
+			Options.BaseBindings = Bindings ? &BindingRegistry : nullptr;
+			Options.SelectedBackends = ModuleBackends;
+			Options.ScriptCompileExtensions = ScriptExtensions;
+			Options.StdlibSearchPaths = Services.StandardLibraryPaths;
+			if (!PackageVmId.empty()) Options.SelectedBackends["vm"] = PackageVmId;
+			if (!PackageJitId.empty()) Options.SelectedBackends["jit"] = PackageJitId;
+			if (bDisableVmBackend) Options.SelectedBackends["vm"] = "";
+			if (bDisableJitBackend) Options.SelectedBackends["jit"] = "";
+			Application::ConfigurePackageApplicationServices(Services, InstalledPackages, std::move(Options));
+			#endif
+			return true;
+		};
+		#endif
+
 		if (ScriptArgIndex < argc)
 		{
-			const auto Candidate = PathUtil::FromUtf8(argv[ScriptArgIndex]);
-			const bool LooksLikeCommand = Candidate.extension().empty() &&
-			    Candidate == Candidate.filename();
-			if (Extensions.HasCommand(argv[ScriptArgIndex]) || LooksLikeCommand)
+			if (!ExplicitScriptBoundary && (Extensions.HasCommand(argv[ScriptArgIndex]) || LooksLikeModuleCommand()))
 			{
+				bool Declared = false;
+			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+				if (!EnvironmentPrepared && !Extensions.HasCommand(argv[ScriptArgIndex]))
+				{
+					if (!InspectCliMetadata(false)) return 2;
+					const auto Claimed = SelectDeclaredCommand(argv[ScriptArgIndex]);
+					Declared = !Claimed.empty();
+					bCompileOnlyCommand = DeclaresCompileOnly(argv[ScriptArgIndex], Claimed);
+					RequestedCliEntries.insert(Claimed.begin(), Claimed.end());
+					DiscoverLegacyCli = !Declared && std::any_of(CliMetadata.begin(), CliMetadata.end(),
+					    [](const auto& Entry) { return !Entry.Declared; });
+				}
+			#endif
 				if (!PrepareEnvironment(false, false, Extensions.HasCommand(argv[ScriptArgIndex]))) return 2;
-				if (Extensions.HasCommand(argv[ScriptArgIndex]) &&
-				    (bEval || bRepl || bReplStrict || bWatch || bWatchOnce || bDebug || bCheckOnly ||
-				        DapPort != 0 || bDapBindSet ||
-				        !PackageOutputPath.empty() || bPackageVersionSet || bPackageFileSet || bStripPackageDebug))
+				if (Declared && !Extensions.HasCommand(argv[ScriptArgIndex]))
+				{
+					std::cerr << "VeroScript: module command registration does not match manifest: " << argv[ScriptArgIndex] << '\n';
+					return 2;
+				}
+				if (Extensions.HasCommand(argv[ScriptArgIndex]) && HasScriptExecutionMode())
 				{
 					std::cerr << "VeroScript: module commands cannot be combined with script execution modes\n";
 					return 2;
@@ -2356,9 +2617,8 @@ namespace VeroScript::Cli
 				#endif
 				int ExitCode = 0;
 				std::string Error;
-				#if defined(VEROSCRIPT_WITH_GUI)
-				GuiTools.SetEngineOptions(MakeExecutionConfig());
-				#endif
+				const auto InvocationConfig = MakeExecutionConfig();
+				const FCommandLineProgramService::FInvocation Invocation(Programs, InvocationConfig, ConfigureApplication);
 				if (Extensions.RunCommand(argv[ScriptArgIndex],
 				        std::vector<std::string>(argv + ScriptArgIndex + 1, argv + argc), Context,
 				        ExitCode, Error))
@@ -2599,7 +2859,8 @@ namespace VeroScript::Cli
 		{
 			if (!PrepareBindings()) return 2;
 			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
-			if (!PackageSelection.Path.empty() || PackageSelection.ComponentRoot)
+			if ((EnvironmentPrepared || !DeferredCliOptions.empty()) && !PrepareEnvironment(true, false)) return 2;
+			if (!PackageSelection.Path.empty() || PackageSelection.ComponentRoot || !ModuleBackends.empty())
 			{
 				Packages::FRunEnvironmentRequest R;
 				R.StartupDirectory = StartupDirectory;
@@ -2612,11 +2873,16 @@ namespace VeroScript::Cli
 					std::cerr << E.Code << ": " << E.Message << '\n';
 					return 2;
 				}
+				if (!ModuleBackends.empty() && !MatchesCliEnvironment(InstalledPackages))
+				{
+					std::cerr << "VeroScript: backend options and application select different package environments; specify --path before backend options\n";
+					return 2;
+				}
 			}
 			else
 			{
 				InstalledPackages.reset();
-				PackageModuleEnvironment.reset();
+				// CLI callbacks borrow their package registration until invocation ends.
 			}
 			#endif
 		}
@@ -2777,71 +3043,12 @@ namespace VeroScript::Cli
 				return 2;
 			}
 			auto Services = Application::CreateApplicationServices();
-			if (!ApplicationOptionsFile.empty())
+			std::string Failure;
+			if (!ConfigureApplication(Services, bCheckOnly, Failure))
 			{
-				FArtifactData Options;
-				std::string Failure;
-				Application::FDiagnostic E;
-				if (!ReadArtifactFile({ApplicationOptionsFile, "configuration", {}}, {4ull << 20, {}}, Options, Failure) ||
-				    !Application::ConfigureApplicationServices(std::string_view(reinterpret_cast<const char*>(Options.Bytes.data()), Options.Bytes.size()), Services, E))
-				{
-					std::cerr << "VeroScript: " << (Failure.empty() ? E.Code + ": " + E.Message : Failure) << '\n';
-					return 2;
-				}
+				std::cerr << "VeroScript: " << Failure << '\n';
+				return 2;
 			}
-			for (const auto& P : StdlibSearchPaths)
-			{
-				Services.StandardLibraryPaths.emplace_back(ResolveCliFilePath(P, StartupDirectory));
-			}
-			Services.AnalysisOnly = bCheckOnly;
-			#if defined(VEROSCRIPT_WITH_GUI)
-			Services.PreparePackage = [&GuiTools](const auto& Package, auto& Error)
-			{
-				return !Package.HostMetadata.count("veroscript.gui.contract") || GuiTools.UseArtifact(Package, Error);
-			};
-			#endif
-			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
-			Packages::FCoreEnvironmentOptions Options;
-			Options.BaseBindings = Bindings ? &BindingRegistry : nullptr;
-			Options.ScriptCompileExtensions = ScriptExtensions;
-			Options.StdlibSearchPaths = Services.StandardLibraryPaths;
-			if (!PackageVmId.empty())
-			{
-				Options.SelectedBackends["vm"] = PackageVmId;
-			}
-			if (!PackageJitId.empty())
-			{
-				Options.SelectedBackends["jit"] = PackageJitId;
-			}
-			if (bDisableVmBackend)
-			{
-				Options.SelectedBackends["vm"] = "";
-			}
-			if (bDisableJitBackend)
-			{
-				Options.SelectedBackends["jit"] = "";
-			}
-			#if defined(VEROSCRIPT_WITH_GUI)
-			for (const auto& Choice : Extensions.GetValues("veroscript-gui-tools"))
-			{
-				if (Choice.second.size() == 1)
-				{
-					Options.SelectedBackends[Choice.first.substr(0, Choice.first.size() - std::string("-backend").size())] = Choice.second.front();
-				}
-			}
-			Application::ConfigurePackageApplicationServices(Services, InstalledPackages, Options,
-			    [&GuiTools](auto Providers, auto Environment, auto SelectBackend)
-			{
-				Gui::FScriptServices Runtime;
-				Runtime.ReadResource = Gui::MakeGuiResourceReader(Environment);
-				Runtime.Application = Gui::MakeRegisteredServiceFactories(std::move(Providers), std::move(Environment));
-				Runtime.DefaultBackend = std::move(SelectBackend);
-				GuiTools.SetRuntimeServices(std::move(Runtime));
-			});
-			#else
-			Application::ConfigurePackageApplicationServices(Services, InstalledPackages, Options);
-			#endif
-			#endif
 			auto Path = std::filesystem::absolute(PathUtil::FromUtf8(ScriptPath)).lexically_normal();
 			if (Path.filename() == "veroscript-app.json")
 			{
@@ -2947,17 +3154,6 @@ namespace VeroScript::Cli
 
 			FStreamEngineHost Host(std::cout, std::cerr);
 			VeroScriptSession Session(Host);
-			#if defined(VEROSCRIPT_WITH_GUI)
-			if (Package.HostMetadata.count("veroscript.gui.contract"))
-			{
-				std::string GuiError;
-				if (!GuiTools.UseArtifact(Package, GuiError))
-				{
-					std::cerr << GuiError << '\n';
-					return 1;
-				}
-			}
-			#endif
 			FEngineConfig Config = MakeExecutionConfig();
 			Config.ScriptArgs = ScriptArgs;
 			if (!Session.ApplyConfig(Config))
@@ -3031,34 +3227,12 @@ namespace VeroScript::Cli
 			return 2;
 		}
 		Locale::InitializeFromEnvironment();
-		#if defined(VEROSCRIPT_WITH_GUI)
-		Gui::FToolOptions GuiToolOptions;
-		GuiToolOptions.bHostOwnsCommandRegistration = true;
-		auto GuiService = Gui::CreateCommandLineService(std::move(GuiToolOptions));
-		auto GuiTools = GuiService->CreateRegistration();
-		#endif
-		FCommandLineExtensions Extensions;
-		#if defined(VEROSCRIPT_WITH_GUI)
-		std::string GuiError;
-		if (!Extensions.Register(GuiTools.Module, GuiError))
-		{
-			std::cerr << GuiError << '\n';
-			return 2;
-		}
-		FNativeExtensionServiceBinding GuiServiceBinding;
-		GuiServiceBinding.Id = Gui::ToolServiceId;
-		GuiServiceBinding.Version = Gui::ToolServiceVersion;
-		GuiServiceBinding.Service = GuiService;
-		Extensions.Services.push_back(std::move(GuiServiceBinding));
-		#endif
+		auto Programs = std::make_shared<FCommandLineProgramService>();
+		FCommandLineExtensions Extensions(Programs);
 		if (argc <= 1 ||
 		    (std::string_view(argv[1]) != "--cli-module" && std::string_view(argv[1]).rfind("--cli-module=", 0) != 0))
 		{
-			return RunWithModules(argc, argv, Extensions
-			#if defined(VEROSCRIPT_WITH_GUI)
-			    ,
-			    GuiTools
-			#endif
+			return RunWithModules(argc, argv, Extensions, *Programs
 			);
 		}
 
@@ -3098,11 +3272,7 @@ namespace VeroScript::Cli
 			++Index;
 		}
 		Forwarded.insert(Forwarded.end(), argv + Index, argv + argc);
-		return RunWithModules(static_cast<int>(Forwarded.size()), Forwarded.data(), Extensions
-		#if defined(VEROSCRIPT_WITH_GUI)
-		    ,
-		    GuiTools
-		#endif
+		return RunWithModules(static_cast<int>(Forwarded.size()), Forwarded.data(), Extensions, *Programs
 		);
 	}
 

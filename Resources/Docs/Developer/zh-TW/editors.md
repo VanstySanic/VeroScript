@@ -9,9 +9,9 @@ UI 與文件的各登記語言同步維護，保留命令選項、訊息 ID 與�
 ## 用戶端專屬實作
 
 - [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/zh-TW/index.md)
-- [Rider](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/zh-TW/index.md)
+- [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/zh-TW/index.md)
 - [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/zh-TW/index.md)
-- [Rider GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/zh-TW/index.md)
+- [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/zh-TW/index.md)
 
 <a id="vscode-localization"></a>
 

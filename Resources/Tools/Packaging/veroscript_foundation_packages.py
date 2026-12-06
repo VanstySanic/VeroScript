@@ -8,6 +8,7 @@ runtime data and optional providers; they never embed a private Core or replace
 the GUI adapter explicitly selected by the embedding host.
 """
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import re
 import shutil
@@ -17,13 +18,46 @@ import zipfile
 
 from veroscript_module_packages import NATIVE_DEPENDENCIES, shared_files
 from veroscript_products import FOUNDATION_PACKAGE_NAMES, verify_module_payload
-from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime
+from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime, version as release_version
 
 PROVIDERS = {'Gui': 'VeroScriptGuiToolsModule', 'Sdl3': 'VeroScriptSdl3',
 			 'Stb': 'VeroScriptStbModule', 'FontBackend': 'VeroScriptFontBackendModule',
 			 'RmlUi': 'VeroScriptRmlUiModule'}
 ENTRY_IDS = {'Gui': 'veroscript-gui-tools', 'FontBackend': 'veroscript-font-backend',
 			 **{key: 'veroscript-' + key.lower() for key in ('Sdl3', 'Stb', 'RmlUi')}}
+GUI_PUBLIC_MODULES = {'VeroScriptGui.vs': 'share/VeroScriptGui/Resources/Scripts/VeroScriptGui.vs'}
+GUI_COMMAND_LINE = {'commands': ['gui-check', 'gui-compile', 'gui-preview'],
+					'compileOnly': ['gui-check', 'gui-compile']}
+GUI_SOURCE_EXTENSIONS = {'.vswml': ['VeroScriptGui.vs']}
+GUI_ANALYSIS_IMPORTS = {'Gui': ['VeroScriptGui.vs']}
+GUI_BACKEND_OPTIONS = {f'{service}-backend': service for service in
+					   ('platform', 'graphics', 'gui', 'image', 'font', 'text-layout')}
+GUI_PREPARATION = {'service': 'application-prepare', 'id': 'gui', 'module': ENTRY_IDS['Gui']}
+
+
+def gui_has_package_adapter(package_version):
+	return tuple(map(int, release_version(package_version).split('.'))) >= (0, 3, 1)
+
+
+def native_roles(business, package_version):
+	if business == 'Gui':
+		return ['bindings', 'compiler', 'provider', 'cli'] if gui_has_package_adapter(package_version) else ['cli']
+	return ['bindings', 'provider'] if business in {'Sdl3', 'FontBackend'} else ['provider']
+
+
+def verify_gui_package_adapter(entries, native, read):
+	if (entries.get('modules') != GUI_PUBLIC_MODULES or entries.get('backendOptions') != GUI_BACKEND_OPTIONS
+			or native.get('commandLine') != GUI_COMMAND_LINE
+			or native.get('sourceExtensions') != GUI_SOURCE_EXTENSIONS
+			or native.get('analysisImports') != GUI_ANALYSIS_IMPORTS or native.get('analysisSafe') is not True
+			or entries.get('backends') != [GUI_PREPARATION]):
+		raise ValueError('Installable GUI adapter declarations mismatch')
+	if not all(read(path).strip() for path in GUI_PUBLIC_MODULES.values()):
+		raise ValueError('Installable GUI package requires a public script module')
+	catalog = json.loads(read(native['catalog']))
+	if (catalog.get('version') != 1 or not any(entry.get('name') == 'VS.Gui.__NativeWidget' and entry.get('members')
+			for entry in catalog.get('types', []))):
+		raise ValueError('Installable GUI package requires a nonempty GUI binding catalog')
 
 
 def native_path(business, target):
@@ -63,13 +97,22 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 				descriptor = json.loads(tool_output(tool,'describe',sdk/library,FOUNDATION_PACKAGE_NAMES[business],digest(sdk/library),catalog))
 				if (descriptor['id'] != ENTRY_IDS[business] or descriptor['componentVersion'] != versions[business]
 						or descriptor['target'] != context or descriptor['coreBuild'] != context['coreBuild']
-						or descriptor['abi'] != context['abis']['native-extension']):
+						or descriptor['abi'] != context['abis']['native-extension']
+						or descriptor['roles'] != native_roles(business, versions[business])):
 					raise ValueError('Foundation module descriptor mismatch: ' + business)
 				native = {'id': descriptor['id'], 'path': library, 'linkage': 'dynamic',
 						  'componentVersion': descriptor['componentVersion'], 'roles': descriptor['roles'],
 						  'catalog': 'catalog/bindings.json', 'libraries': []}
 				entries['native'] = [native]
 				entries['backends'] = descriptor['backends']
+				if business == 'Gui' and gui_has_package_adapter(versions[business]):
+					entries['modules'] = GUI_PUBLIC_MODULES
+					entries['backendOptions'] = GUI_BACKEND_OPTIONS
+					native['commandLine'] = GUI_COMMAND_LINE
+					native['sourceExtensions'] = GUI_SOURCE_EXTENSIONS
+					native['analysisImports'] = GUI_ANALYSIS_IMPORTS
+					native['analysisSafe'] = True
+					verify_gui_package_adapter(entries, native, lambda path: (stage / path).read_bytes())
 			for index, path in enumerate(shared_files(sdk)):
 				relative = path.relative_to(sdk).as_posix()
 				if native and path.resolve() == (sdk / native['path']).resolve():
@@ -148,16 +191,20 @@ def verify_installable_foundation(entries, business, version, target):
 			if (len(native) != 1 or native[0].get('id') != ENTRY_IDS[business]
 					or native[0].get('path') != native_path(business, target)
 					or native[0].get('componentVersion') != version or native[0].get('linkage') != 'dynamic'
-					or native[0].get('roles') != (['cli'] if business == 'Gui' else ['bindings', 'provider']
-						if business in {'Sdl3', 'FontBackend'} else ['provider'])
+						or native[0].get('roles') != native_roles(business, version)
 					or native[0].get('libraries') != [item['id'] for item in libraries]
 					or not entries[native[0]['path']][0] or not manifest['target'].get('abis', {}).get('native-extension')
 					or json.loads(entries[native[0]['catalog']][0]).get('version') != 1):
 				raise ValueError('Installable foundation native entry mismatch')
 			backends = manifest['entries']['backends']
-			if any(item.get('module') != native[0]['id'] for item in backends) or (business == 'Gui' and backends):
+			if any(item.get('module') != native[0]['id'] for item in backends):
 				raise ValueError('Invalid installable foundation provider reference')
-			if business != 'Gui' and not backends:
+			if business == 'Gui':
+				if gui_has_package_adapter(version):
+					verify_gui_package_adapter(manifest['entries'], native[0], lambda path: entries[path][0])
+				elif backends:
+					raise ValueError('Invalid legacy installable GUI provider reference')
+			elif not backends:
 				raise ValueError('Missing installable foundation providers')
 		for path, (data, _) in entries.items():
 			if data.startswith((b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf')):
@@ -173,12 +220,16 @@ def verify_installable_foundation(entries, business, version, target):
 		raise ValueError('Missing/invalid installable foundation metadata') from error
 
 
-def verify_installable_foundation_consumers(repo, candidate, builds, selected, target, supplied_tool=None):
+def verify_installable_foundation_consumers(repo, candidate, builds, selected, target, supplied_tool=None,
+											fixture_root=None):
 	from veroscript_module_packages import package_tool
 	from veroscript_business_release import artifact_business
 	tool = package_tool(builds, supplied_tool)
-	with tempfile.TemporaryDirectory(prefix='veroscript-gui-installed-空间 ', dir=scratch_directory(repo)) as temporary:
+	scope = (nullcontext(fixture_root) if fixture_root else
+			 tempfile.TemporaryDirectory(prefix='veroscript-gui-installed-空间 ', dir=scratch_directory(repo)))
+	with scope as temporary:
 		work = Path(temporary)
+		work.mkdir(parents=True, exist_ok=True)
 		project = work / 'project'
 		project.mkdir()
 		requirements = {'format': 'veroscript-project', 'formatVersion': '0.1.1', 'name': 'foundation-consumer',
@@ -220,7 +271,14 @@ def verify_installable_foundation_consumers(repo, candidate, builds, selected, t
 			cli = next((build / directory / cli_name for build in dict.fromkeys(builds.values())
 						for directory in ('bin/Release', 'bin') if (build / directory / cli_name).is_file()), None)
 			if not cli:
-				raise ValueError('Installable GUI verification needs a matching GUI-enabled CLI')
+				raise ValueError('Installable GUI verification needs a matching desktop CLI')
+			analysis_source = project / 'gui-analysis.vs'
+			analysis_source.write_text('import "VeroScriptGui.vs";\n'
+				'void Subscribe(VS::Gui::Button button){'
+				'button.AddClicked([](VS::Gui::Button sender)->void{});}\n'
+				'void main(){VS::Gui::Widget widget=VS::Gui::Widget::Create();}', encoding='utf-8')
+			subprocess.run([str(tool), 'run', str(project), str(analysis_source), '--analysis'],
+						   check=True, timeout=600)
 			source.write_text('void main(){VS::Gui::Widget w=VS::Gui::Widget::Create().Gap(6);'
 							  'auto read_gap=[w]()->double{return w.GetGap();};'
 							  'assert(w.GetGap()==6&&read_gap()==6);'
@@ -254,5 +312,11 @@ def verify_installable_foundation_consumers(repo, candidate, builds, selected, t
 				failed = subprocess.run([*common, '--gui-backend=rmlui', str(source)], capture_output=True, timeout=120)
 				if failed.returncode == 0:
 					raise ValueError('Uninstalled GUI provider remains selectable')
+				if fixture_root:
+					# Restore the original source declarations and providers for IDE tests.
+					configuration.write_text(json.dumps(requirements), encoding='utf-8')
+					command('install', '--offline')
 		command('verify')
 		print('Foundation .vspkg install, offline lock restore, provider creation, GUI use and analysis passed')
+		if fixture_root:
+			return project

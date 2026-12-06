@@ -1,8 +1,9 @@
 {
   "name": "veroscript-webassembly-build-tests",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
+  "engines": { "node": ">=20" },
   "scripts": {
     "generate:declarations": "node Tests/VeroScriptWebAssemblyDeclarationParity.mjs --write",
     "typecheck": "npm run typecheck:bindings && npm run typecheck:declarations && npm run typecheck:parity",

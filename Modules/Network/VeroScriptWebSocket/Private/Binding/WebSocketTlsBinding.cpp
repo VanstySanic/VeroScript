@@ -30,7 +30,7 @@ namespace VeroScript::NetworkBinding
 					Options.Tls.bEnabled = true;
 					Network::FError Failure;
 					auto Server =
-						FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, std::move(Options), true, E));
+						FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, C, std::move(Options), true, E));
 					if (!Server)
 					{
 						E = Failure.Message;
@@ -63,7 +63,7 @@ namespace VeroScript::NetworkBinding
 					ContextArg(C),
 					[&](auto& Context)
 					{
-						return WebSocket::FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, std::move(Value), false, E));
+						return WebSocket::FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, C, std::move(Value), false, E));
 					},
 					O,
 					E);

@@ -1,0 +1,14 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Solution>
+	<Project Path="VeroScriptVisualBasic/VeroScriptVisualBasic.csproj" />
+	<Project Path="VeroScriptVisualBasicFrontend/VeroScriptVisualBasicFrontend.csproj" />
+	<Project Path="VeroScriptVisualBasicBindGen/VeroScriptVisualBasicBindGen.csproj" />
+	<Project Path="VeroScriptVisualBasicTranspiler/VeroScriptVisualBasicTranspiler.csproj" />
+	<Project Path="VeroScriptVisualBasicAot/VeroScriptVisualBasicAot.csproj" />
+	<Project Path="VeroScriptVisualBasicTools/VeroScriptVisualBasicTools.csproj" />
+	<Project Path="Tests/Tooling/Tooling.Tests.csproj" />
+	<Project Path="Tests/Host/Host.Tests.vbproj" />
+	<Project Path="Resources/Examples/Embedding/Embedding.vbproj" />
+</Solution>

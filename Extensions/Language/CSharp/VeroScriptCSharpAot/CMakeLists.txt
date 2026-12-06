@@ -57,6 +57,7 @@ if(BUILD_TESTING)
 	if(_VeroScriptCSharpAot_dotnet)
 		execute_process(
 			COMMAND "${_VeroScriptCSharpAot_dotnet}" --version
+			WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 			OUTPUT_VARIABLE _VeroScriptCSharpAot_sdk_version
 			OUTPUT_STRIP_TRAILING_WHITESPACE
 			RESULT_VARIABLE _VeroScriptCSharpAot_sdk_result)
@@ -68,22 +69,6 @@ if(BUILD_TESTING)
 		endif()
 	endif()
 	if(_VeroScriptCSharpAot_dotnet)
-		add_executable(VeroScriptCSharpAotBindingTests
-			Private/Tests/VeroScriptCSharpAotBindingTests.cpp)
-		target_link_libraries(VeroScriptCSharpAotBindingTests PRIVATE VeroScriptCSharpAot)
-		target_compile_definitions(VeroScriptCSharpAotBindingTests PRIVATE
-			VEROSCRIPT_CSHARP_AOT_DOTNET="${_VeroScriptCSharpAot_dotnet}"
-			VEROSCRIPT_CSHARP_AOT_BINDING_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}/GeneratedBindingTest"
-			VEROSCRIPT_CSHARP_AOT_TEST_VERSION="${_VeroScriptCSharpAot_version}"
-			VEROSCRIPT_CSHARP_BINDGEN_CLI_PROJECT="${VEROSCRIPT_MODULE_ROOT}/Extensions/Language/CSharp/VeroScriptCSharpBindGen/Cli/VeroScriptCSharpBindGen.Cli.csproj")
-		vs_apply_cxx_defaults(VeroScriptCSharpAotBindingTests)
-		vs_set_solution_folder(VeroScriptCSharpAotBindingTests "Tests")
-		add_test(NAME VeroScriptCSharpAotBindingTests COMMAND VeroScriptCSharpAotBindingTests)
-		set_tests_properties(VeroScriptCSharpAotBindingTests PROPERTIES
-			LABELS "VeroScript;CSharp;Aot;Binding;BindGen"
-			RESOURCE_LOCK VeroScriptCSharpDotNet
-			TIMEOUT 180)
-
 		set(_VeroScriptCSharpAot_test_native 0)
 		set(_VeroScriptCSharpAot_rid "")
 		if(NOT CMAKE_CROSSCOMPILING AND CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -106,9 +91,28 @@ if(BUILD_TESTING)
 				set(_VeroScriptCSharpAot_test_native 1)
 			endif()
 		endif()
-		target_compile_definitions(VeroScriptCSharpAotBindingTests PRIVATE
-			VEROSCRIPT_CSHARP_AOT_RID="${_VeroScriptCSharpAot_rid}"
-			VEROSCRIPT_CSHARP_AOT_TEST_NATIVE=${_VeroScriptCSharpAot_test_native})
+		if(_VeroScriptCSharpAot_sdk_version VERSION_GREATER_EQUAL 9.0)
+			add_executable(VeroScriptCSharpAotBindingTests
+				Private/Tests/VeroScriptCSharpAotBindingTests.cpp)
+			target_link_libraries(VeroScriptCSharpAotBindingTests PRIVATE VeroScriptCSharpAot)
+			target_compile_definitions(VeroScriptCSharpAotBindingTests PRIVATE
+				VEROSCRIPT_CSHARP_AOT_DOTNET="${_VeroScriptCSharpAot_dotnet}"
+				VEROSCRIPT_CSHARP_AOT_BINDING_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}/GeneratedBindingTest"
+				VEROSCRIPT_CSHARP_AOT_TEST_VERSION="${_VeroScriptCSharpAot_version}"
+				VEROSCRIPT_CSHARP_BINDGEN_CLI_PROJECT="${VEROSCRIPT_MODULE_ROOT}/Extensions/Language/CSharp/VeroScriptCSharpBindGen/Cli/VeroScriptCSharpBindGen.Cli.csproj"
+				VEROSCRIPT_CSHARP_AOT_RID="${_VeroScriptCSharpAot_rid}"
+				VEROSCRIPT_CSHARP_AOT_TEST_NATIVE=${_VeroScriptCSharpAot_test_native})
+			vs_apply_cxx_defaults(VeroScriptCSharpAotBindingTests)
+			vs_set_solution_folder(VeroScriptCSharpAotBindingTests "Tests")
+			add_test(NAME VeroScriptCSharpAotBindingTests COMMAND VeroScriptCSharpAotBindingTests)
+			set_tests_properties(VeroScriptCSharpAotBindingTests PROPERTIES
+				LABELS "VeroScript;CSharp;Aot;Binding;BindGen"
+				ENVIRONMENT "DOTNET_ROLL_FORWARD=Major"
+				RESOURCE_LOCK VeroScriptCSharpDotNet
+				TIMEOUT 180)
+		else()
+			message(STATUS "VeroScriptCSharpAot: binding test skipped (BindGen requires .NET SDK 9.0 or newer)")
+		endif()
 		add_executable(VeroScriptCSharpAotHelloTests
 			Private/Tests/VeroScriptCSharpAotHelloTests.cpp)
 		target_link_libraries(VeroScriptCSharpAotHelloTests PRIVATE VeroScriptCSharpAot)
@@ -122,6 +126,7 @@ if(BUILD_TESTING)
 		add_test(NAME VeroScriptCSharpAotHelloTests COMMAND VeroScriptCSharpAotHelloTests)
 		set_tests_properties(VeroScriptCSharpAotHelloTests PROPERTIES
 			LABELS "VeroScript;CSharp;Aot"
+			ENVIRONMENT "DOTNET_ROLL_FORWARD=Major"
 			RESOURCE_LOCK VeroScriptCSharpDotNet
 			TIMEOUT 300)
 	else()

@@ -1,12 +1,11 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## Installation
 
-Install the plugin ZIP through Settings → Plugins → Install Plugin from Disk. Rider 2026.2.2 (262.10315.191) is the tested SDK baseline and minimum declared build; later builds need compatibility verification. For editing, Run, Check and local debugging, extract a matching Runtime and select its root in Settings → Languages & Frameworks → VeroScript. The root contains `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/` and `localization/`. Project personal Runtime overrides the application default; when both are empty, discovery uses `PATH`. Basic coloring works without Runtime. Restart the language server after replacing its binaries.
+Install the plugin ZIP through Settings → Plugins → Install Plugin from Disk. Use the same ZIP for IntelliJ IDEA or Rider from 2026.1.2 through the 2026.2 branch. The IDE must provide IntelliJ Platform LSP support. For editing, Run, Check and local debugging, extract a matching Runtime and select its root in Settings → Languages & Frameworks → VeroScript. The root contains `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/` and `localization/`. Project personal Runtime overrides the application default; when both are empty, discovery uses `PATH`. Basic coloring works without Runtime. Restart the language server after replacing its binaries.
 
 Preserve the complete extracted Runtime, including `Vm/` and its native libraries,
-when updating or moving it. The tools supply the default VM; no additional Rider
-setting is required.
+when updating or moving it. The tools supply the default VM without additional IDE settings.
 
 ## Settings
 
@@ -21,6 +20,8 @@ Hover separates the symbol category from its name; primitive and container built
 **Move opening braces of empty blocks to a new line on Enter** is enabled by default in VeroScript settings. With the caret inside a same-line empty declaration or control block, Enter moves the opening brace to its own line and places the caret on an indented line inside. Comments, strings, selections, multiple carets and ambiguous or continued headers use ordinary Enter. This setting does not restart LSP; full/range formatting still uses the server's style.
 
 Diagnostics remain Runtime results. `void t(){}` is a valid complete function; `void t` is incomplete and requires `()`. Editing diagnostics are retained and clear when the server accepts the completed source.
+
+Open the project in your IDE and select the matching Runtime. Its language server discovers installed project packages, including GUI dependencies. Navigation to a virtual package source opens a read-only snapshot. If the package changes or the language server restarts, navigate again from the project source.
 
 ## Paths
 
@@ -56,7 +57,7 @@ Domain attach selects attach/domain and optional expected domain ID. No local Ru
 
 ## Troubleshooting
 
-Use language-service status, the debug console and IDE logs to diagnose failures. Install matching Runtime tools together. Supported integration targets are local Rider projects with Windows/Linux x64 Runtime transports. Other IDEs, Remote Development, Windows-to-WSL launch, macOS/ARM64 and actual application/UE domain integration need separate acceptance.
+Use language-service status, the debug console and IDE logs to diagnose failures. Install matching Runtime tools together. Use a local project in IntelliJ IDEA or Rider with matching Runtime tools. Plugin compatibility checks, native Runtime transport tests and application-host debugging are separate checks. Remote Development and launching WSL from Windows require separate validation.
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

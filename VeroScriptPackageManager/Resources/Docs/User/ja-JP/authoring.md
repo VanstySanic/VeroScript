@@ -96,7 +96,7 @@ VeroScript の公式インストールパッケージ名は `vs-` 接頭辞を�
 JIT およびスクリプト対応の基盤モジュールの配布物には、製品ディレクトリを含むポータブル ZIP/tar に加えて、インストール可能な `.vspkg` があります。インストールできるのは、ルートに `veroscript-package.json` を持つアーカイブだけです。既定のインストール先は現在のプロジェクトです。`--path` は相対または絶対プロジェクトパス、`--root` は Runtime/SDK 環境を選択します。`vs-asmjit` の JIT バックエンド ID は `asmjit` です。
 
 ```text
-veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

@@ -23,6 +23,7 @@ namespace VeroScript::Packages::Detail
 	fs::path ManagementRoot(const FEnvironmentLayout&);
 	std::string ProfileKey(const FEnvironmentLayout&);
 	J ReadRecord(const fs::path&, const FWork&);
+	void AddBackendOptions(const J& Manifest, std::map<std::string, std::string>&);
 	J NewProject(const std::string&);
 	J LoadRequirements(const FEnvironmentLayout&, const FWork&, bool AllowMissing);
 	J LoadState(const FEnvironmentLayout&, const FWork&);

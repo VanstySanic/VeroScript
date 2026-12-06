@@ -2,6 +2,10 @@
 
 **VeroScript** 다음에 **VeroScript GUI**를 설치합니다. 로컬 버전은 도구 API 1을 제공하는 기본 확장과 함께 갱신해야 합니다. GUI 확장은 `.vswml`, `.vswcss`를 담당하며 `.vs`, LSP, DAP, Runtime 선택과 컴파일 설정은 기본 확장이 담당합니다. 색상은 VS Code 테마를 따릅니다.
 
+GUI API를 사용하는 `.vs` 파일은 프로젝트에 호환되는 `vs-gui` 패키지를 설치하고 활성화하세요. 기본 확장의 Runtime 언어 서버가 패키지를 찾습니다. 별도의 분석 환경은 `veroscript.lsp.environmentPath`로 지정합니다.
+
+호환 Runtime 언어 서버가 프로젝트를 분석 중이면 열린 `.vswml` 버퍼가 이를 가져오는 `.vs` 파일의 분석에 사용됩니다. 마크업 편집과 구조 힌트는 VeroScript GUI가 제공합니다. 네이티브 GUI 오류는 마크업의 해당 위치에 표시됩니다. 같은 구조에 대한 네이티브 진단이 표시되는 동안 일치하는 로컬 힌트는 생략됩니다.
+
 위젯, 속성, `bind:`／`on:`, 열거형 값과 경로 완성, 호버, 개요, 접기, 대응 태그 강조, 6／8자리 16진수 색상 편집을 제공합니다. 원래 이름과 Mark 별칭은 대소문자를 구분하며 `bind:`／`on:`에는 `xmlns`가 필요 없습니다. VSWCSS는 네이티브 GUI의 지원 범위입니다. 구조 진단은 정보 수준이며 최종 판단은 네이티브 컴파일러가 합니다. 인라인 스크립트는 구문 색상만 제공하고 별도 GUI LSP나 식 의미 분석은 없습니다.
 
 내장 힌트는 ListView/ListItem, TreeView/TreeItem, TableView/TableColumn/TableRow, ComboBox, TabView/TabItem, Menu/MenuItem, Dialog 및 상속 속성과 이벤트를 지원합니다. SelectionColor / selection-color는 마크업 색상 편집을 지원하며 Popup Placement는 below, right, center를 제안합니다. 실행 시에는 서로 호환되는 빌드의 GUI 공급자, 스크립트 라이브러리 및 네이티브 구성 요소를 사용하세요. [GUI 프레임워크](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/ko-KR/Reference/Framework.md).
@@ -48,7 +52,7 @@ GUI `.vs` 의미 분석／디버깅에는 기본 확장에서 호환 호스트�
 
 GUI 컴파일에는 네이티브 Application 지원이 필요하며 표준 `.vsapp` 컨테이너를 생성합니다. GUI 지원 호스트와 필요한 제공자가 있으면 같은 결과물을 GUI 검사/미리 보기와 일반 CLI inspect/검사/실행에 사용할 수 있습니다. 이전 원시 GUI `.vsapp` 결과물은 다시 컴파일하십시오. 백엔드는 직접 선택하며 확장은 RmlUi를 자동 선택하지 않습니다.
 
-배포된 `Vm/` 모듈을 포함한 호환 GUI Runtime 전체를 사용하세요. GUI 검사와 컴파일은 스크립트로 작성된 컴파일 프로세서를 실행할 수 있으므로 선택한 GUI 제공자와 Runtime VM이 모두 필요합니다. 제공자는 명시적으로 선택하며 편집기 메타데이터는 편집 가능한 선언을 설명하고 런타임 알림 구현을 반영하지 않습니다.
+배포된 `Vm/` 모듈을 포함한 일치하는 Runtime 전체를 사용하고 프로젝트에서 `vs-gui`와 필요한 호환 백엔드 패키지를 활성화합니다. GUI 검사와 컴파일은 스크립트로 작성된 컴파일 프로세서를 실행할 수 있으므로 선택한 GUI 제공자와 Runtime VM이 모두 필요합니다. 제공자는 명시적으로 선택하며 편집기 메타데이터는 편집 가능한 선언을 설명하고 런타임 알림 구현을 반영하지 않습니다.
 
 일반 CLI의 `--check`는 생성된 `.vsapp`을 독립 컨테이너로 검사하거나 `--path`로 호환 패키지 환경을 선택할 수 있습니다. GUI 검사는 `environmentPath`로 해당 환경을 선택합니다. 수정된 Runtime과 호환되는 설치 환경을 사용하고, Core／ABI 업데이트 후에는 이전 빌드를 대상으로 하는 환경을 다시 생성하십시오.
 

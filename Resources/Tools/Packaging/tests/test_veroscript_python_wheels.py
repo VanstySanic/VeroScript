@@ -221,6 +221,29 @@ class PythonWheelMatrixTests(unittest.TestCase):
 				with self.assertRaisesRegex(ValueError, 'does not match'):
 					discover_interpreters(self.repo, 'win-x64', ['python311'])
 
+	def test_windows_interpreters_use_their_pe_architecture_instead_of_os_architecture(self):
+		for target, machine, reported_machine, bits in (('win-x86', 0x014c, 'amd64', 32),
+				('win-x64', 0x8664, 'arm64', 64), ('win-arm64', 0xaa64, 'arm64', 64)):
+			identities = {}
+			for minor in range(11, 16):
+				path = self.repo / f'{target}-python3.{minor}.exe'
+				path.write_bytes(pe(machine))
+				identities[str(path)] = {'executable': str(path), 'version': f'3.{minor}',
+					'implementation': 'cpython', 'system': 'Windows', 'machine': reported_machine,
+					'bits': bits, 'debug': False, 'freeThreaded': False}
+
+			def probe(args, **_kwargs):
+				if args[0] not in identities:
+					raise OSError('Skip automatic interpreter discovery')
+				return SimpleNamespace(stdout=json.dumps(identities[args[0]]))
+
+			with (self.subTest(target=target), patch('os.environ', {}),
+					patch('veroscript_python_wheels.shutil.which', return_value=None),
+					patch('veroscript_python_wheels.subprocess.run', side_effect=probe)):
+				result = discover_interpreters(self.repo, target, list(identities))
+				self.assertEqual(set(result), {f'3.{minor}' for minor in range(11, 16)})
+				self.assertEqual({entry['machine'] for entry in result.values()}, {target.removeprefix('win-')})
+
 	def test_broken_automatic_candidate_does_not_block_complete_requested_matrix(self):
 		requested = [f'requested-python3.{minor}' for minor in range(11, 16)]
 		def identity(executable):

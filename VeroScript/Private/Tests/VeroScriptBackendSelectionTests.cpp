@@ -128,6 +128,51 @@ namespace
 		}
 	}
 
+	bool CheckEnvironmentServices()
+	{
+		auto Calls = std::make_shared<std::vector<std::string>>();
+		FModuleEnvironmentDesc Desc;
+		Desc.EntryOwnerId = "entry";
+		Desc.Scopes.push_back({"entry", {}, false});
+		auto ProviderDesc = Provider("ready", Calls);
+		ProviderDesc.Create = [](const FNativeServiceCreateContext& Context, void*, std::string& Error) -> void*
+		{
+			const auto Value = Context.Configuration.find("value");
+			if (!Context.Environment || Value == Context.Configuration.end())
+			{
+				Error = "Missing service configuration or environment";
+				return nullptr;
+			}
+			return new int(std::stoi(Value->second));
+		};
+		Desc.ServiceProviders.push_back(std::move(ProviderDesc));
+		Desc.ServiceConfiguration["paint"]["value"] = "1";
+		std::string Error, Choice;
+		FBackendSelectionResult Selection;
+		auto First = FModuleEnvironment::Create(Desc, Error);
+		Desc.ServiceConfiguration["paint"]["value"] = "2";
+		auto Second = FModuleEnvironment::Create(Desc, Error);
+		if (!First || !Second || First->GetExecutionFingerprint() == Second->GetExecutionFingerprint()) return false;
+		const auto Resolve = [&](const FModuleEnvironment& Environment, std::string_view Request)
+		{
+			return Environment.ResolveSharedNativeService("paint", Request, "paint.contract", "0.1.1", Choice, Selection, Error);
+		};
+		auto Old = Resolve(*First, {});
+		if (!Old || Choice != AutomaticBackend || Selection.BackendId != "ready" || Resolve(*First, "ready") != Old) return false;
+		auto Current = Resolve(*Second, "ready");
+		if (!Current || *static_cast<int*>(Old->Get()) != 1 || *static_cast<int*>(Current->Get()) != 2) return false;
+		if (Resolve(*Second, "missing") || Error.find("unavailable") == std::string::npos) return false;
+		Desc.SelectedBackends["paint"] = "";
+		auto Disabled = FModuleEnvironment::Create(std::move(Desc), Error);
+		if (!Disabled || Resolve(*Disabled, {}) || Selection.State != EBackendSelectionState::Disabled || !Resolve(*Disabled, "auto")) return false;
+
+		std::weak_ptr<const FModuleEnvironment> Retired = First;
+		First.reset();
+		if (Retired.expired() || *static_cast<int*>(Old->Get()) != 1) return false;
+		Old.reset();
+		return Retired.expired() && *static_cast<int*>(Current->Get()) == 2;
+	}
+
 	bool CheckExecutionDefaults()
 	{
 		int JitQueries = 0, VmQueries = 0;
@@ -175,7 +220,7 @@ namespace
 
 int main()
 {
-	if (!CheckPolicy() || !CheckFactories() || !CheckExecutionDefaults())
+	if (!CheckPolicy() || !CheckFactories() || !CheckEnvironmentServices() || !CheckExecutionDefaults())
 	{
 		std::cerr << "service backend selection failed\n";
 		return 1;

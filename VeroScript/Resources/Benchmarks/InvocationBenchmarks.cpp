@@ -44,9 +44,9 @@ int main(int Argc, char** Argv)
 {
 	try
 	{
-		if (Argc != 11)
+		if (Argc != 11 && Argc != 12)
 		{
-			throw std::runtime_error("expected source backend mode profile n seed samples expected stdlib action");
+			throw std::runtime_error("expected source jit_backend mode profile n seed samples expected stdlib action [vm_backend]");
 		}
 		std::ifstream Input(std::filesystem::u8path(Argv[1]), std::ios::binary);
 		const std::string Source{std::istreambuf_iterator<char>(Input), std::istreambuf_iterator<char>()};
@@ -58,6 +58,10 @@ int main(int Argc, char** Argv)
 		if (Action != "run" && Action != "once" && Action != "compile")
 		{
 			throw std::runtime_error("invalid action");
+		}
+		if (Action != "compile" && Argc != 12)
+		{
+			throw std::runtime_error("execution requires the matching VM backend path");
 		}
 		const int N = std::stoi(Argv[5]);
 		const int Seed = std::stoi(Argv[6]);
@@ -103,6 +107,10 @@ int main(int Argc, char** Argv)
 		Vm.SetExecutionBackend(Backend);
 		std::string Error;
 		const auto SetupBegin = Clock::now();
+		if (!Vm.SetVmBackendPath(Argv[11], Error))
+		{
+			throw std::runtime_error(Error);
+		}
 		if (Backend != EExecutionBackend::Vm)
 		{
 			if (!Vm.SetJitBackendPath(Argv[2], Error) || !Vm.SetJitProgramOwner(Owner, Error))

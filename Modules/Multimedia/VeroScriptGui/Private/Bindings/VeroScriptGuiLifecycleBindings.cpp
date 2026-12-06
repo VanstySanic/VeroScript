@@ -56,7 +56,7 @@ namespace VeroScript::Gui::ScriptBindings
 			{
 				for (const auto& Owner : Owners)
 				{
-					if (const auto Bridge = Owner.lock(); Bridge && (Bridge->BindingBatchDepth || !Bridge->BindingSources.empty()))
+					if (const auto Bridge = Owner.lock(); Bridge && (Bridge->Runtime().BindingBatchDepth || !Bridge->Runtime().BindingSources.empty()))
 					{
 						return true;
 					}
@@ -168,13 +168,13 @@ namespace VeroScript::Gui::ScriptBindings
 	bool ObserveScriptWidget(const std::shared_ptr<FBridge>& Bridge, const std::shared_ptr<FWidget>& Widget,
 	    std::string& Error)
 	{
-		if (!Bridge->Invoker)
+		if (!Bridge->Runtime().Invoker)
 		{
 			Error = "gui.script_invoker_missing";
 			return false;
 		}
-		const std::weak_ptr<const void> Program = Bridge->Invoker->GetProgramOwner();
-		const auto Generation = Bridge->Invoker->GetProgramGeneration();
+		const std::weak_ptr<const void> Program = Bridge->Runtime().Invoker->GetProgramOwner();
+		const auto Generation = Bridge->Runtime().Invoker->GetProgramGeneration();
 		if (!Widget->SetPaintCallback(
 		        [Owner = std::weak_ptr<FBridge>(Bridge), Target = std::weak_ptr<FWidget>(Widget), Program,
 		            Generation](FPaintContext& Canvas, std::string& Failure)
@@ -200,9 +200,9 @@ namespace VeroScript::Gui::ScriptBindings
 			} Reset{*Paint};
 			std::vector<FValue> Arguments{Make(State, 0, Target), Make(State, 9, Paint)};
 			FValue Ignored;
-			if (State->Invoker)
+			if (State->Runtime().Invoker)
 			{
-				return State->Invoker->InvokeFunction("VS.Gui.Internal.DispatchPaint", Arguments, Ignored, Failure);
+				return State->Runtime().Invoker->InvokeFunction("VS.Gui.Internal.DispatchPaint", Arguments, Ignored, Failure);
 			}
 			if (State->Services.Invoke)
 			{
@@ -230,11 +230,11 @@ namespace VeroScript::Gui::ScriptBindings
 			}
 			if (const auto Widget = Target.lock(); Widget && !Widget->IsDisposed())
 			{
-				const auto Found = State->Lifecycles.find(Widget->GetIdentity());
-				const auto Lifecycle = Found == State->Lifecycles.end() ? nullptr : Found->second.lock();
+				const auto Found = State->Runtime().Lifecycles.find(Widget->GetIdentity());
+				const auto Lifecycle = Found == State->Runtime().Lifecycles.end() ? nullptr : Found->second.lock();
 				if (Lifecycle && !Lifecycle->ScriptOwner.expired() && Lifecycle->ControlAction.IsRegistered())
 				{
-					const auto* Stored = Lifecycle->ControlAction.Read();
+					const auto* Stored = State->ReadRoot(Lifecycle->ControlAction);
 					const auto* Function = Stored ? std::get_if<FFunctionHandle>(Stored) : nullptr;
 					if (!Function || !*Function)
 					{
@@ -246,9 +246,9 @@ namespace VeroScript::Gui::ScriptBindings
 					    Change.Value, Change.Text, Change.X, Change.Y};
 					FValue Handled;
 					bool Success;
-					if (State->Invoker)
+					if (State->Runtime().Invoker)
 					{
-						Success = State->Invoker->InvokeCallable(Callback, Values, Handled, Failure);
+						Success = State->Runtime().Invoker->InvokeCallable(Callback, Values, Handled, Failure);
 					}
 					else if (State->Services.Invoke)
 					{
@@ -279,9 +279,9 @@ namespace VeroScript::Gui::ScriptBindings
 			    Change.X,
 			    Change.Y};
 			FValue Ignored;
-			if (State->Invoker)
+			if (State->Runtime().Invoker)
 			{
-				return State->Invoker->InvokeFunction("VS.Gui.Internal.DispatchControl", Arguments, Ignored,
+				return State->Runtime().Invoker->InvokeFunction("VS.Gui.Internal.DispatchControl", Arguments, Ignored,
 				    Failure);
 			}
 			if (State->Services.Invoke)
@@ -315,9 +315,9 @@ namespace VeroScript::Gui::ScriptBindings
 			}
 			std::vector<FValue> Arguments{Make(Bridge, 0, Target), static_cast<std::int32_t>(Stage)};
 			FValue Ignored;
-			if (Bridge->Invoker)
+			if (Bridge->Runtime().Invoker)
 			{
-				return Bridge->Invoker->InvokeFunction("VS.Gui.Internal.DispatchLifecycle", Arguments, Ignored,
+				return Bridge->Runtime().Invoker->InvokeFunction("VS.Gui.Internal.DispatchLifecycle", Arguments, Ignored,
 				    Failure);
 			}
 			if (Bridge->Services.Invoke)
@@ -330,7 +330,7 @@ namespace VeroScript::Gui::ScriptBindings
 		    Error);
 	}
 
-	bool RegisterWidgetGeometry(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterWidgetGeometry(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 	    std::string& Error)
 	{
 		const auto Int64 = FNativeTypeDesc::Scalar(ENativeType::Int64);
@@ -385,8 +385,8 @@ namespace VeroScript::Gui::ScriptBindings
 			auto Lifecycle = View.Lifecycle;
 			if (!Lifecycle)
 			{
-				const auto Found = Bridge->Lifecycles.find(Widget->GetIdentity());
-				if (Found != Bridge->Lifecycles.end())
+				const auto Found = Bridge->Runtime().Lifecycles.find(Widget->GetIdentity());
+				if (Found != Bridge->Runtime().Lifecycles.end())
 				{
 					Lifecycle = Found->second.lock();
 				}
@@ -415,8 +415,8 @@ namespace VeroScript::Gui::ScriptBindings
 			auto State = View.Lifecycle;
 			if (!State && Widget)
 			{
-				const auto Found = Bridge->Lifecycles.find(Widget->GetIdentity());
-				if (Found != Bridge->Lifecycles.end())
+				const auto Found = Bridge->Runtime().Lifecycles.find(Widget->GetIdentity());
+				if (Found != Bridge->Runtime().Lifecycles.end())
 				{
 					State = Found->second.lock();
 				}
@@ -433,7 +433,7 @@ namespace VeroScript::Gui::ScriptBindings
 			{
 				const auto Bridge = State->Owner.lock();
 				if (!Bridge || !CheckScriptProgram(*Bridge, State->Program, State->Generation, Error)) return false;
-				const auto* Value = State->ChildrenChanged.Read();
+				const auto* Value = Bridge->ReadRoot(State->ChildrenChanged);
 				if (!Value)
 				{
 					Error = "gui.stale_script_callback";
@@ -442,7 +442,7 @@ namespace VeroScript::Gui::ScriptBindings
 				const auto Callback = std::get<FFunctionHandle>(*Value);
 				FValue Result;
 				std::vector<FValue> Arguments{bRetry};
-				if (Bridge->Invoker) return Bridge->Invoker->InvokeCallable(Callback, Arguments, Result, Error);
+				if (Bridge->Runtime().Invoker) return Bridge->Runtime().Invoker->InvokeCallable(Callback, Arguments, Result, Error);
 				if (Bridge->Services.Invoke)
 				{
 					Arguments.insert(Arguments.begin(), Callback);
@@ -497,8 +497,8 @@ namespace VeroScript::Gui::ScriptBindings
 				auto State = bInstall ? std::make_shared<FScriptLifecycle>() : View.Lifecycle;
 				if (!State)
 				{
-					const auto Found = Bridge->Lifecycles.find(Widget->GetIdentity());
-					if (Found != Bridge->Lifecycles.end())
+					const auto Found = Bridge->Runtime().Lifecycles.find(Widget->GetIdentity());
+					if (Found != Bridge->Runtime().Lifecycles.end())
 					{
 						State = Found->second.lock();
 					}
@@ -549,7 +549,7 @@ namespace VeroScript::Gui::ScriptBindings
 					{
 						return true;
 					}
-					const auto* Value = State->Callback.Read();
+					const auto* Value = Bridge->ReadRoot(State->Callback);
 					if (!Value)
 					{
 						Error = "gui.stale_script_callback";
@@ -588,9 +588,9 @@ namespace VeroScript::Gui::ScriptBindings
 					}
 					FValue Result;
 					bool Success;
-					if (Bridge->Invoker)
+					if (Bridge->Runtime().Invoker)
 					{
-						Success = Bridge->Invoker->InvokeCallable(Callback, Arguments, Result, Error);
+						Success = Bridge->Runtime().Invoker->InvokeCallable(Callback, Arguments, Result, Error);
 					}
 					else if (Bridge->Services.Invoke)
 					{
@@ -606,7 +606,7 @@ namespace VeroScript::Gui::ScriptBindings
 					if (Success && Stage == EWidgetLifecycle::Synchronize &&
 					    State->CallbackRevision == CallbackRevision)
 					{
-						const auto* Current = State->Callback.Read();
+						const auto* Current = Bridge->ReadRoot(State->Callback);
 						const auto* CurrentCallback = Current ? std::get_if<FFunctionHandle>(Current) : nullptr;
 						if (CurrentCallback && *CurrentCallback == Callback)
 						{
@@ -623,21 +623,22 @@ namespace VeroScript::Gui::ScriptBindings
 				{
 					// Host frame queries can occur between script entries.
 					bool bScriptChanged = false;
-					return !State->Owner.expired() && State->Callback.IsValid() &&
+					const auto Bridge = State->Owner.lock();
+					return Bridge && Bridge->ReadRoot(State->Callback) &&
 					    (State->bPolling || State->SourcesChanged(Widget, bScriptChanged));
 				}, Failure))
 				{
 					return false;
 				}
 				View.Lifecycle = State;
-				Bridge->Lifecycles[Widget->GetIdentity()] = State;
-				if ((++Bridge->LifecycleSweep & 63u) == 0)
+				Bridge->Runtime().Lifecycles[Widget->GetIdentity()] = State;
+				if ((++Bridge->Runtime().LifecycleSweep & 63u) == 0)
 				{
-					for (auto It = Bridge->Lifecycles.begin(); It != Bridge->Lifecycles.end();)
+					for (auto It = Bridge->Runtime().Lifecycles.begin(); It != Bridge->Runtime().Lifecycles.end();)
 					{
 						if (It->second.expired())
 						{
-							It = Bridge->Lifecycles.erase(It);
+							It = Bridge->Runtime().Lifecycles.erase(It);
 						}
 						else
 						{

@@ -1,11 +1,11 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## 安装
 
-通过“设置 → 插件 → 从磁盘安装插件”安装 ZIP。Rider 2026.2.2（262.10315.191）是 SDK 验证基线及声明的最低构建；更高版本仍需兼容性验证。编辑、运行、检查及本地调试需要解压 配套 Runtime，在“语言和框架 → VeroScript”选择其根目录，直下包含 `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/` 和 `localization/`。项目个人 Runtime 优先于应用默认值；两项都为空时通过 `PATH` 查找。基础着色无需 Runtime。替换工具后重启语言服务。
+通过“设置 → 插件 → 从磁盘安装插件”安装 ZIP。IntelliJ IDEA 和 Rider 从 2026.1.2 到 2026.2 系列使用同一份 ZIP。IDE 需要提供 IntelliJ Platform LSP 支持。编辑、运行、检查及本地调试需要解压配套 Runtime，在“语言和框架 → VeroScript”选择其根目录，该目录直接包含 `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/` 和 `localization/`。项目个人 Runtime 优先于应用默认值；两项都为空时通过 `PATH` 查找。基础着色无需 Runtime。替换工具后重启语言服务。
 
 更新或移动 Runtime 时，保留完整的解压目录，包括 `Vm/` 及配套原生库。
-工具负责提供默认 VM，无需新增 Rider 设置。
+工具提供默认 VM，无需额外配置 IDE。
 
 ## 设置
 
@@ -20,6 +20,8 @@
 VeroScript 设置中的“在空代码块内按 Enter 时，将左大括号移到新行”默认启用。在同一行的空声明块或控制块内回车，会将左大括号移到独立行，并将光标放在内部缩进行。注释、字符串、选区、多光标及不明确或跨行的头部使用普通回车。仅修改此设置不会重启 LSP；全文及范围格式化仍采用服务端样式。
 
 诊断保留 Runtime 的结果。`void t(){}` 是合法的完整函数；`void t` 尚未完成，需要 `()`。编辑期间的诊断会保留，在服务端接受补全后的代码时清除。
+
+在 IDE 中打开项目并选择配套 Runtime。语言服务会发现工程已安装的软件包，包括 GUI 依赖。跳转到软件包的虚拟源码时会打开只读快照。软件包变更或语言服务重启后，请从工程源码重新跳转。
 
 ## 路径
 
@@ -54,7 +56,7 @@ attach/domain 可填写预期运行域 ID，无需本地 Runtime 或当前文件
 
 ## 排查
 
-通过语言服务状态、调试控制台和 IDE 日志排查，使用同一 Runtime 的完整工具。接入目标为本地 Rider 项目及 Windows/Linux x64 Runtime；其他 IDE、Remote Development、Windows 直接启动 WSL、macOS/ARM64、真实应用或 UE 运行域集成需另行验收。
+通过语言服务状态、调试控制台和 IDE 日志排查，使用同一 Runtime 的完整工具。在 IntelliJ IDEA 或 Rider 的本地项目中使用配套 Runtime 工具。插件兼容性、原生 Runtime 通信和应用宿主调试需要分别验证。远程开发及从 Windows 启动 WSL 需另行验证。
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

@@ -24,6 +24,16 @@ namespace VeroScript::StandardLibrary
 				return Natives;
 			}
 
+			std::uint64_t GetRevision() const noexcept override
+			{
+				return SnapshotRevision;
+			}
+
+			bool IsRuntimeSnapshot() const noexcept override
+			{
+				return static_cast<bool>(SourceSnapshot);
+			}
+
 			const std::vector<FHostTypeDesc>& GetTypes() const override
 			{
 				return Types;
@@ -84,6 +94,8 @@ namespace VeroScript::StandardLibrary
 			//~ End IHostBindingCatalog Interface
 
 			const IHostBindingCatalog* Source = nullptr;
+			std::shared_ptr<const IHostBindingCatalog> SourceSnapshot;
+			std::uint64_t SnapshotRevision = 0;
 
 			std::vector<FNativeFunction> Natives;
 
@@ -259,7 +271,8 @@ namespace VeroScript::StandardLibrary
 		Storage.insert(Storage.end(), Core.begin(), Core.end());
 		return &Storage;
 	}
-	std::shared_ptr<const IHostBindingCatalog> MergeBindingCatalog(const IHostBindingCatalog* Source, const std::vector<FNativeFunction>* Natives)
+	static std::shared_ptr<const IHostBindingCatalog> MergeBindings(const IHostBindingCatalog* Source,
+	    const std::vector<FNativeFunction>* Natives, std::shared_ptr<const IHostBindingCatalog> Snapshot)
 	{
 		if (!Source && (!Natives || Natives->empty()))
 		{
@@ -271,6 +284,11 @@ namespace VeroScript::StandardLibrary
 		}
 		auto C = std::make_shared<FCatalog>();
 		C->Source = Source;
+		if (Snapshot)
+		{
+			C->SnapshotRevision = Snapshot->GetRevision();
+			C->SourceSnapshot = std::move(Snapshot);
+		}
 		if (Source)
 		{
 			C->Types = Source->GetTypes();
@@ -325,5 +343,22 @@ namespace VeroScript::StandardLibrary
 		    Work);
 		C->Natives = All == &Work ? std::move(Work) : *All;
 		return C;
+	}
+
+	std::shared_ptr<const IHostBindingCatalog> MergeBindingCatalog(const IHostBindingCatalog* Source,
+	    const std::vector<FNativeFunction>* Natives)
+	{
+		return MergeBindings(Source, Natives, {});
+	}
+
+	std::shared_ptr<const IHostBindingCatalog> MergeBindingSnapshot(
+	    std::shared_ptr<const IHostBindingCatalog> Source)
+	{
+		if (!Source || !Source->IsRuntimeSnapshot() || !Source->GetRevision())
+		{
+			return {};
+		}
+		const auto* Bindings = Source.get();
+		return MergeBindings(Bindings, nullptr, std::move(Source));
 	}
 }

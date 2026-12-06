@@ -1216,6 +1216,7 @@ namespace
 		Expect(!Manager.Execute(Q, R, E) && E.Code == "hooks-disabled", "hooks require explicit consent");
 		Expect(!fs::exists(Project / "veroscript-project.json"), "denied hook creates no requirements");
 		Q.Options.AllowHooks = true;
+		Q.Options.VmBackendFactory = VeroScript::Test::VmFactory();
 		bool Ok = Manager.Execute(Q, R, E);
 		Expect(Ok, "bounded typed installation hook: " + E.Code + " " + E.Message);
 		if (!Ok || !R.Environment)
@@ -1282,6 +1283,7 @@ namespace
 		Q.Arguments = {NativePathText(Vendor)};
 		Q.Options.AllowHooks = true;
 		Q.Options.Limits.HookNumericLimits.MaxValueBits = 8;
+		Q.Options.VmBackendFactory = VeroScript::Test::VmFactory();
 		FPackageManager Manager;
 		FResult R;
 		FDiagnostic E;
@@ -1375,6 +1377,7 @@ namespace
 		Q.Environment.CacheDirectory = NativePathText(Root / "constant-hook-cache");
 		Q.Arguments = {NativePathText(Vendor)};
 		Q.Options.AllowHooks = true;
+		Q.Options.VmBackendFactory = VeroScript::Test::VmFactory();
 		FPackageManager Manager;
 		FResult R;
 		FDiagnostic E;
@@ -1867,16 +1870,23 @@ export void register_extension(std::compiler::registration reg){
 			Provider.BackendId = "z-ready";
 			Provider.ContractId = "test.service";
 			Provider.ContractVersion = "0.1.1";
-			Provider.Create = [](const auto&, void*, std::string&) -> void*
+			Provider.Create = [](const FNativeServiceCreateContext& Context, void*, std::string&) -> void*
 			{
-				return new int(42);
+				const auto Value = Context.Configuration.find("answer");
+				return new int(Value == Context.Configuration.end() ? 42 : std::stoi(Value->second));
 			};
 			Provider.Destroy = [](void* Value, void*)
 			{
 				delete static_cast<int*>(Value);
 			};
 			std::string Failure;
-			if (!const_cast<INativeExtensionHost*>(static_cast<const INativeExtensionHost*>(Host))->RegisterProvider(Provider, Failure))
+			auto& ExtensionHost = *const_cast<INativeExtensionHost*>(static_cast<const INativeExtensionHost*>(Host));
+			if (ExtensionHost.GetService("test.consumer-catalog", "1", Failure))
+			{
+				return nullptr;
+			}
+			Failure.clear();
+			if (!ExtensionHost.RegisterProvider(Provider, Failure))
 			{
 				if (Capacity)
 				{
@@ -1900,6 +1910,9 @@ export void register_extension(std::compiler::registration reg){
 	{
 		const auto Project = Root / "service-selection-project", Vendor = Root / "service-selection-source";
 		fs::create_directories(Project);
+		auto ProjectConfiguration = Detail::NewProject("service-selection-project");
+		ProjectConfiguration["services"]["test"]["configuration"]["answer"] = 73;
+		Write(Project / "veroscript-project.json", ProjectConfiguration.dump());
 		auto M = Manifest("service-selection");
 		const auto Target = HostTargetContext();
 		M["target"] = {{"os", Target.Os}, {"arch", Target.Architecture}, {"environment", Target.Environment},
@@ -1935,6 +1948,12 @@ export void register_extension(std::compiler::registration reg){
 		    "omitted service selection exposes deterministic enabled candidates");
 		FCoreEnvironmentOptions Options;
 		Options.EntryRoot = NativePathText(Project);
+		FNativeExtensionServiceBinding ConsumerCatalog;
+		ConsumerCatalog.Id = "test.consumer-catalog";
+		ConsumerCatalog.Version = "1";
+		ConsumerCatalog.Service = std::make_shared<INativeExtensionService>();
+		ConsumerCatalog.bExposeToProviderModules = false;
+		Options.Services.push_back(std::move(ConsumerCatalog));
 		auto& Static = Options.StaticExtensions["service-selection:z-ready"];
 		Static.Query = ServiceSelectionQuery;
 		Static.Owner = std::make_shared<int>(0);
@@ -1953,6 +1972,11 @@ export void register_extension(std::compiler::registration reg){
 			FBackendSelectionResult Selected;
 			auto Service = CreateNativeService(Providers, "test", {}, "test.service", "0.1.1", Context, Error, &Selected);
 			Expect(Service && Selected.BackendId == "z-ready" && Selected.Rejected.size() == 1 && *static_cast<int*>(Service->Get()) == 42, "registered automatic service and skipped diagnostics reach consumer");
+			std::string Choice;
+			auto Configured = Environment->ResolveSharedNativeService("test", {}, "test.service", "0.1.1", Choice, Selected, Error);
+			Expect(Configured && Choice == AutomaticBackend && Selected.BackendId == "z-ready" && Selected.Rejected.size() == 1 &&
+			        *static_cast<int*>(Configured->Get()) == 73,
+			    "published provider sees project service configuration and skipped-provider diagnostics");
 		}
 		Options.SelectedBackends["test"] = "a-absent";
 		Expect(!Result.Environment->BuildCoreEnvironment(Options, Environment, Diagnostic),
@@ -2044,6 +2068,82 @@ export void register_extension(std::compiler::registration reg){
 				    "installed catalog annotations retain their reflection policies: " + BindingError +
 				        Vm.GetError().Message);
 			}
+		}
+	}
+
+	void AnalysisCompilerRootTests(const fs::path& Root, const std::string& Fixture)
+	{
+		const auto RegistryRoot = Root / "analysis-compiler-registry";
+		const auto NativeDirectory = RegistryRoot / "analysis-compiler-0.1.1" / "native";
+		const auto Binary = U8Path(Fixture).filename();
+		fs::create_directories(NativeDirectory);
+		fs::copy_file(U8Path(Fixture), NativeDirectory / Binary);
+		std::string Catalog;
+		Expect(ExportBindingCatalogJson(FHostBindingRegistry{}, Catalog), "export empty compiler fixture catalog");
+		Write(NativeDirectory / "catalog.json", Catalog);
+
+		const auto Target = HostTargetContext();
+		const std::string Framework = "export int analysis_framework(){return 42;}";
+		auto Compiler = Manifest("analysis-compiler");
+		Compiler["target"] = {{"os", Target.Os}, {"arch", Target.Architecture},
+		    {"environment", Target.Environment}, {"coreBuild", Target.CoreBuild},
+		    {"abis", {{"native-extension", Target.Abis.at("native-extension")}}}};
+		Compiler["entries"]["modules"]["analysis/framework.vs"] = "main.vs";
+		Compiler["entries"]["native"] = J::array({J{{"id", "analysis-fixture"},
+		    {"componentVersion", "0.1.1"}, {"path", "native/" + PathUtil::ToUtf8(Binary)},
+		    {"catalog", "native/catalog.json"}, {"linkage", "dynamic"}, {"roles", J::array({"compiler"})},
+		    {"analysisSafe", true}, {"sourceExtensions", {{".fixture", J::array({"analysis/framework.vs"})}}}}});
+		auto Consumer = Manifest("analysis-consumer");
+		Consumer["dependencies"]["analysis-compiler"] = {{"version", "0.1.1"}};
+		auto Registry = std::make_shared<FRegistry>();
+		Registry->Add(RegistryRoot, Compiler, Framework);
+		Registry->Add(RegistryRoot, Consumer);
+
+		for (const bool Matches : {false, true})
+		{
+			const auto Project = Root / (Matches ? "analysis-effective-root" : "analysis-transitive-root");
+			auto Manifest = Detail::NewProject("analysis-project");
+			Manifest["packageManager"]["registries"]["official"] = {{"id", "test.source"},
+			    {"api", "https://fixture.invalid/api"}};
+			Manifest["dependencies"]["analysis-consumer"] = {{"version", "0.1.1"}};
+			Manifest["dependencies"]["analysis-compiler"] = {{"version", "0.1.1"},
+			    {"when", {{"os", Matches ? Target.Os : "not-this-platform"}}}};
+			Write(Project / "veroscript-project.json", Manifest.dump());
+
+			FRequest Request;
+			Request.Environment.Root = NativePathText(Project);
+			Request.Environment.CacheDirectory = NativePathText(Root / "analysis-compiler-cache");
+			Request.Options.Transport = Registry;
+			FPackageManager Manager;
+			FResult Result;
+			FDiagnostic Error;
+			const bool Installed = Manager.Execute(Request, Result, Error) && Result.Environment;
+			Expect(Installed, "install analysis compiler root fixture: " + Error.Message);
+			if (!Installed) continue;
+
+			unsigned Calls = 0;
+			FCoreEnvironmentOptions Options;
+			Options.AnalysisOnly = true;
+			Options.EntryRoot = NativePathText(Project);
+			Options.AnalysisCompilers[{"analysis-compiler", "analysis-fixture"}] = {"0.1.1", "analysis/framework.vs",
+			    Detail::Hash(Framework), ".fixture",
+			    [&](const FResolvedModule&, std::vector<FCompileProcessorDesc>&, std::string&)
+			    {
+				    ++Calls;
+				    return true;
+			    }};
+			std::shared_ptr<const FModuleEnvironment> Environment;
+			const bool Built = Result.Environment->BuildCoreEnvironment(Options, Environment, Error) && Environment;
+			Expect(Built, "build conditional compiler analysis environment: " + Error.Message);
+			if (!Built) continue;
+			const auto* Module = Environment->FindModule("analysis/framework.vs");
+			Expect(Module && Environment->CanAccessOwner(Options.EntryOwnerId, Module->OwnerId) == Matches,
+			    "analysis framework stays installed transitively and direct visibility follows the target");
+			Expect(Calls == (Matches ? 1u : 0u), "host compiler requires a direct root effective for the target");
+			const auto& Processors = Environment->GetDescription().CompileProcessing.Registry->GetProcessors();
+			Expect(std::any_of(Processors.begin(), Processors.end(), [](const auto& Processor)
+			    { return Processor.ProcessorId.rfind("package-analysis:", 0) == 0; }) == !Matches,
+			    "transitive analysis compiler keeps the package declaration fallback");
 		}
 	}
 
@@ -2536,6 +2636,7 @@ export void register_extension(std::compiler::registration reg){
 			Q.Environment.CacheDirectory = NativePathText(Area / "cache");
 			Q.Options.Transport = Registry;
 			Q.Options.AllowHooks = true;
+			Q.Options.VmBackendFactory = VeroScript::Test::VmFactory();
 			FResult R;
 			const auto Ok = Manager.Execute(Q, R, E);
 			Expect(Ok && R.Environment,
@@ -5307,6 +5408,7 @@ int main(int Argc, char** Argv)
 		PublicationAppendTests(Root);
 		if (Argc > 1)
 		{
+			AnalysisCompilerRootTests(Root, Argv[1]);
 			NativeTests(Root, Argv[1]);
 		}
 		if (Argc > 2)

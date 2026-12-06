@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptTestVm.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptModuleLoader.h"
 #include "VeroScriptParser.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptVm.h"
@@ -504,6 +506,20 @@ namespace
 		        First.Range.Position.End.Line == 2 && First.Range.Position.End.Column == 4 &&
 		        Full.back().Range.SourceId == "raw" && Full.back().Range.Begin == 2,
 		    "immediate source origin retains affine offsets and positions");
+		{
+			FSourceDocument Duplicate;
+			Duplicate.Id = "input";
+			Duplicate.LineOffsets = {1};
+			Snapshot.Documents.push_back(std::move(Duplicate));
+			const FSourceDocumentIndex Documents(Snapshot);
+			FSourceOrigin Indexed;
+			Expect(TryResolveFirstSourceOrigin(Documents, Query, Indexed) &&
+			        Indexed.Range.SourceId == First.Range.SourceId && Indexed.Range.Begin == First.Range.Begin &&
+			        Indexed.Range.End == First.Range.End && Indexed.Range.Position.Begin.Line == 2 &&
+			        Indexed.Range.Position.Begin.Column == 1 && Indexed.Range.Position.End.Column == 4,
+			    "indexed source origins preserve the first document and its physical range");
+		}
+		Snapshot.Documents.pop_back();
 		Snapshot.Documents[0].Mappings[0].Origin.GenerationId = "processor-generation";
 		Expect(TryResolveFirstSourceOrigin(Snapshot, Query, First) && First.Range.Begin == 0 &&
 		        First.Range.End == 10 && First.GenerationId == "processor-generation",
@@ -1180,6 +1196,108 @@ namespace
 		R.Registry = Registry;
 		return R;
 	}
+
+	void TestGeneratedParseCancellation()
+	{
+		struct FGenerator : ICompileProcessor
+		{
+			explicit FGenerator(bool& InGenerated) : Generated(InGenerated)
+			{
+			}
+
+			void Process(const FCompileProcessingContext& C, FCompileProcessingOutput& O) override
+			{
+				std::string Declaration =
+				    "struct Generated{int Read(fn()->int callback=[]()->int{"
+				    "Palette::Shade shade=Palette::Shade();";
+				for (std::size_t I = 0; I < 32; ++I)
+				{
+					Declaration += "shade.value=19;";
+				}
+				Declaration += "return shade.value;}){return callback();}};";
+				O.AddDeclaration({C.ModuleId, "", "", C.Snapshot}, std::move(Declaration));
+				Generated = true;
+			}
+
+			bool& Generated;
+		};
+
+		bool Generated = false;
+		auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "test.cancel-generated-parse";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = [&Generated]() { return std::make_unique<FGenerator>(Generated); };
+		std::string Error;
+		if (!Registry->Register(std::move(Desc), Error))
+		{
+			Expect(false, Error);
+			return;
+		}
+		Registry->Freeze();
+		FCompileProcessingOptions Processing;
+		Processing.Registry = Registry;
+		const FModuleAnalysisScope Analysis(std::make_shared<FModuleAnalysisSession>());
+		std::size_t ReusedModules = 0;
+		const auto Load = [&]()
+		{
+			VeroScriptModuleLoader Loader("generated-cancellation.vs");
+			Loader.SetCompileProcessing(Processing);
+			auto Program = Loader.LoadSourceModule(
+			    "struct Palette{struct Shade{int value;};};", "generated-cancellation.vs");
+			ReusedModules += Loader.GetAnalysisStatistics().ReusedParsedModules;
+			Expect(Loader.GetAnalysisStatistics().ReusedPreprocessedModules == 0,
+			    "processor-backed modules still execute source processing and preprocessing");
+			return Program;
+		};
+
+		bool CancelledInParser = false;
+		for (const std::size_t Checkpoint : {1, 2, 4, 8, 16, 32, 64, 128, 256})
+		{
+			auto Program = Load();
+			if (!Program)
+			{
+				Expect(false, "load generated cancellation fixture");
+				return;
+			}
+			Generated = false;
+			std::size_t Checks = 0;
+			bool Requested = false, ExitedParser = false;
+			try
+			{
+				const FAnalysisControlScope Control(
+				    [&]()
+				    {
+					    Requested = Requested || (Generated && ++Checks == Checkpoint);
+					    return Requested;
+				    },
+				    [&](std::string_view Stage, double)
+				    {
+					    ExitedParser |= Requested && Stage == "parse";
+				    });
+				(void)VeroScriptProgramPreparation::PrepareWithProcessing(std::move(Program), Processing);
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				if (ExitedParser)
+				{
+					CancelledInParser = true;
+					break;
+				}
+			}
+		}
+		Expect(CancelledInParser, "cancellation unwinds the generated declaration parser");
+		const auto Retried = VeroScriptProgramPreparation::PrepareWithProcessing(Load(), Processing);
+		Expect(ReusedModules > 0, "processor-backed preparation reuses the unchanged declaration outline parser input");
+		Expect(Retried.Succeeded() && Retried.Prepared->GetGeneratedDocuments().size() == 1 &&
+		           Retried.Prepared->GetGeneratedDocuments().front().Source.find("Palette::Shade") != std::string::npos,
+		    "retry regenerates the complete declaration and its source document" +
+		        (Retried.Diagnostics.empty() ? std::string{} : ": " + Retried.Diagnostics.front().Message));
+	}
+
 	void Run(const std::string& Source, FCompileProcessingOptions P, const std::string& Expected, bool Ledger = true)
 	{
 		FCompileOptions O = VeroScript::Test::MakeCompileOptions();
@@ -1530,6 +1648,7 @@ int main()
 	TestDeclarationRangeIndex();
 	TestDocumentlessMetadataOwners();
 	TestImmediateSourceOrigins();
+	TestGeneratedParseCancellation();
 	Run("class Counter<T>{public:T value;T& write(){return value;}const T& read()const{return value;}};"
 	    "int total=4;int& current(){return total;}void main(){Counter<int> c=Counter<int>();"
 	    "c.write()=8;current()+=1;print(c.read());print(total);}",

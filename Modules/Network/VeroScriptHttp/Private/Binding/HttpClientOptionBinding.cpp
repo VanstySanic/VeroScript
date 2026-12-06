@@ -203,7 +203,7 @@ namespace VeroScript::NetworkBinding
 			{
 				return false;
 			}
-			auto Backend = HttpClientBackend(S, Object<O>(C, 1).BackendId, E);
+			auto Backend = HttpClientBackend(S, C, Object<O>(C, 1).BackendId, E);
 			if (!Backend) return false;
 			return Make(S,
 			    "http::client",

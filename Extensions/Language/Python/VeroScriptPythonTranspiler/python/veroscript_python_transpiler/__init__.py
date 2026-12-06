@@ -17,6 +17,7 @@ from veroscript_python_frontend import (
 	__version__ as __version__,
 	ClassDecl,
 	Diagnostic,
+	FieldDecl,
 	FunctionDecl,
 	Localizer,
 	ModuleDecl,
@@ -39,6 +40,14 @@ _MAX_VEROSCRIPT_STATEMENT_NESTING = 32
 _VEROSCRIPT_INT_MIN = -(2**31)
 _VEROSCRIPT_INT_MAX = 2**31 - 1
 _BUILTIN_CALLS = {"print", "len", "abs", "min", "max"}
+_SCALAR_CASTS = {"int": "int", "float": "double", "bool": "bool"}
+_WIDE_INTEGER_TYPES = {"int64", "uint64"}
+_SIGNED_INTEGER_TYPES = {"int8", "int16", "int", "int64"}
+_UNSIGNED_INTEGER_TYPES = {"uint8", "uint16", "unsigned int", "uint64"}
+_INTEGER_TYPES = _SIGNED_INTEGER_TYPES | _UNSIGNED_INTEGER_TYPES
+_FLOAT_TYPES = {"float", "double"}
+_NUMERIC_TYPES = _INTEGER_TYPES | _FLOAT_TYPES
+_DICT_VIEW_TYPE = "dict view"
 
 
 def _statements_guarantee_return(statements: list[ast.stmt]) -> bool:
@@ -128,6 +137,7 @@ class _Emitter:
 		known_function_names: set[str] | None = None,
 		known_class_declarations: dict[str, ClassDecl] | None = None,
 		known_function_declarations: dict[str, FunctionDecl] | None = None,
+		known_variable_declarations: dict[str, FieldDecl] | None = None,
 		project_imports: dict[str, tuple[str, ...]] | None = None,
 		export_declarations: bool = False,
 	) -> None:
@@ -169,6 +179,8 @@ class _Emitter:
 		self.class_declarations.update({entry.name: entry for entry in module.classes})
 		self.function_declarations = dict(known_function_declarations or {})
 		self.function_declarations.update({entry.name: entry for entry in module.functions})
+		self.variable_declarations = dict(known_variable_declarations or {})
+		self.variable_declarations.update({entry.name: entry for entry in module.variables})
 		self.local_types: dict[str, str] = {}
 		self.current_class_name: str | None = None
 		self.module_class_names = {entry.name for entry in module.classes}
@@ -264,7 +276,7 @@ class _Emitter:
 		self.line("}")
 
 	def expression_type(self, node: ast.expr) -> str | None:
-		# Only classify declarations needed to distinguish Python string lengths.
+		# Classify expressions using the types known to the emitter.
 		if isinstance(node, ast.Constant):
 			return {str: "string", int: "int", float: "double", bool: "bool"}.get(type(node.value))
 		if isinstance(node, ast.Name):
@@ -272,14 +284,16 @@ class _Emitter:
 				return self.current_class_name
 			if node.id in self.local_types:
 				return self.local_types[node.id]
-			for variable in self.module.variables:
-				if variable.name == node.id:
-					return self.type_name(variable.type, node, variable.name)
+			variable = self.variable_declarations.get(node.id)
+			if variable is not None:
+				return self.type_name(variable.type, node, variable.name)
 			if node.id in self.class_names:
 				return node.id
 		if isinstance(node, ast.Attribute):
 			owner = self.class_declarations.get(self.expression_type(node.value) or "")
 			if owner is not None:
+				if owner.is_enum and any(name == node.attr for name, _, _ in owner.enum_values):
+					return owner.name
 				for field in owner.fields:
 					if field.name == node.attr:
 						return self.type_name(field.type, node, field.name)
@@ -290,8 +304,27 @@ class _Emitter:
 				function = self.function_declarations.get(node.func.id)
 				if function is not None:
 					return self.type_name(function.return_type, node, function.name, allow_void=True)
+				name = node.func.id
+				if name in _SCALAR_CASTS and len(node.args) == 1:
+					return _SCALAR_CASTS[name]
+				if name not in self.local_bindings and name not in self.module_bindings:
+					if name == "abs" and len(node.args) == 1:
+						argument = self.expression_type(node.args[0])
+						return argument if argument in _NUMERIC_TYPES else None
+					if name in {"min", "max"} and len(node.args) == 2:
+						argument = self.expression_type(node.args[0])
+						other = self.expression_type(node.args[1])
+						if argument == other and argument in _NUMERIC_TYPES:
+							return argument
+						if argument in _SIGNED_INTEGER_TYPES and other in _SIGNED_INTEGER_TYPES:
+							return "int64" if "int64" in (argument, other) else "int"
+						if argument in _UNSIGNED_INTEGER_TYPES and other in _UNSIGNED_INTEGER_TYPES:
+							return "uint64" if "uint64" in (argument, other) else "unsigned int"
 			elif isinstance(node.func, ast.Attribute):
-				owner = self.class_declarations.get(self.expression_type(node.func.value) or "")
+				receiver_type = self.expression_type(node.func.value) or ""
+				if receiver_type.startswith("map<") and node.func.attr in {"keys", "items", "values"}:
+					return _DICT_VIEW_TYPE
+				owner = self.class_declarations.get(receiver_type)
 				if owner is not None:
 					for method in owner.methods:
 						if method.name == node.func.attr:
@@ -313,9 +346,21 @@ class _Emitter:
 			body_type = self.expression_type(node.body)
 			if body_type == self.expression_type(node.orelse):
 				return body_type
-		if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-			if self.expression_type(node.left) == self.expression_type(node.right) == "string":
+		if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub, ast.Invert)):
+			operand = self.expression_type(node.operand)
+			return operand if operand in _NUMERIC_TYPES else None
+		if isinstance(node, ast.BinOp):
+			left = self.expression_type(node.left)
+			right = self.expression_type(node.right)
+			if isinstance(node.op, ast.Add) and left == right == "string":
 				return "string"
+			if left in _INTEGER_TYPES and right in _INTEGER_TYPES:
+				if isinstance(node.op, (ast.LShift, ast.RShift)):
+					return left
+				if isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.BitAnd, ast.BitOr, ast.BitXor)):
+					return next((kind for kind in ("uint64", "int64") if kind in (left, right)), "int")
+			if left in _NUMERIC_TYPES and right in _NUMERIC_TYPES and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult)):
+				return "double" if "double" in (left, right) else "float"
 		return None
 
 	def emit_string_length(self, node: ast.AST) -> None:
@@ -529,23 +574,42 @@ class _Emitter:
 		if isinstance(node, ast.Compare):
 			if len(node.ops) != 1 or len(node.comparators) != 1:
 				raise _Unsupported(node, "chained comparison")
-			comparison_operators: dict[type[ast.cmpop], str] = {
-				ast.Eq: "==",
-				ast.NotEq: "!=",
-				ast.Lt: "<",
-				ast.LtE: "<=",
-				ast.Gt: ">",
-				ast.GtE: ">=",
+			comparison_operators: dict[type[ast.cmpop], tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+				ast.Eq: ("==", ("__eq__",), ("__eq__",)),
+				ast.NotEq: ("!=", ("__ne__", "__eq__"), ("__ne__", "__eq__")),
+				ast.Lt: ("<", ("__lt__",), ("__gt__",)),
+				ast.LtE: ("<=", ("__le__",), ("__ge__",)),
+				ast.Gt: (">", ("__gt__",), ("__lt__",)),
+				ast.GtE: (">=", ("__ge__",), ("__le__",)),
 			}
 			if isinstance(node.ops[0], (ast.Is, ast.IsNot)):
 				raise _Unsupported(
 					node,
 					"identity comparison without a supported optional type",
 				)
-			operator = comparison_operators.get(type(node.ops[0]))
-			if operator is None:
+			comparison = comparison_operators.get(type(node.ops[0]))
+			if comparison is None:
 				raise _Unsupported(node, f"comparison {type(node.ops[0]).__name__}")
-			return f"({self.expression(node.left)} {operator} {self.expression(node.comparators[0])})"
+			operator, left_methods, right_methods = comparison
+			right = node.comparators[0]
+			left_type = self.expression_type(node.left) or ""
+			right_type = self.expression_type(right) or ""
+			for operand_type, methods in ((left_type, left_methods), (right_type, right_methods)):
+				if operand_type == _DICT_VIEW_TYPE:
+					raise _Unsupported(node, "Python dictionary view comparisons require view semantics")
+				if operand_type.startswith(("array<", "map<", "set<", "deque<")):
+					raise _Unsupported(node, "Python container comparisons require structural semantics")
+				declaration = self.class_declarations.get(operand_type)
+				if declaration is not None:
+					for name in methods:
+						if any(method.name == name for method in declaration.methods):
+							raise _Unsupported(node, f"comparison {operator} can invoke Python rich comparison method {operand_type}.{name}")
+			if (
+				left_type in _WIDE_INTEGER_TYPES and right_type in _FLOAT_TYPES
+				or right_type in _WIDE_INTEGER_TYPES and left_type in _FLOAT_TYPES
+			):
+				raise _Unsupported(node, "comparing a 64-bit integer with a float can lose integer precision")
+			return f"({self.expression(node.left)} {operator} {self.expression(right)})"
 		if isinstance(node, ast.IfExp):
 			return (
 				f"({self.expression(node.test)} ? {self.expression(node.body)} : "
@@ -592,13 +656,12 @@ class _Emitter:
 				if not argument_type or not argument_type.startswith(("array<", "map<", "set<", "deque<")):
 					raise _Unsupported(node, "len() requires a known string or container type; store the value in an annotated local first")
 			if (
-				name in {"int", "float", "bool"}
+				name in _SCALAR_CASTS
 				and name not in self.class_names
 				and name not in self.function_names
 				and len(node.args) == 1
 			):
-				casts = {"int": "int", "float": "double", "bool": "bool"}
-				return f"cast<{casts[name]}>({self.expression(node.args[0])})"
+				return f"cast<{_SCALAR_CASTS[name]}>({self.expression(node.args[0])})"
 			if isinstance(node.func, ast.Name):
 				allowed = self.function_names | self.class_names | _BUILTIN_CALLS
 				if node.func.id not in allowed:
@@ -1318,6 +1381,9 @@ def transpile_files(
 		entry.name: entry for module in project.modules for entry in module.module.functions
 		if not entry.name.startswith("_")
 	}
+	known_variable_declarations = {
+		entry.name: entry for module in project.modules for entry in module.module.variables
+	}
 	generated_files: list[TranspiledFile] = []
 	for project_module in project.modules:
 		output_name = module_outputs[project_module.module.name]
@@ -1339,6 +1405,7 @@ def transpile_files(
 			known_function_names=known_functions,
 			known_class_declarations=known_class_declarations,
 			known_function_declarations=known_function_declarations,
+			known_variable_declarations=known_variable_declarations,
 			project_imports=project_imports,
 			export_declarations=True,
 		).emit()

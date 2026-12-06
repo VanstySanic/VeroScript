@@ -32,6 +32,8 @@ Context.Post 透過核心的程式代次根值保留腳本回呼；執行或捨�
 
 `BakeGuiApplication` 保持為供嵌入使用的內部 Core 映像介面。CLI 使用 `Application::BuildApplication` 和 `WriteArchive` 封裝這些位元組，不再直接將映像寫為 `.vsapp`。應用程式準備掛鉤在套件提供者可用後還原 GUI 資源服務，通用 CLI 與啟用 GUI 的 Runtime 共用此流程。驗收同時涵蓋 ZIP 結構、inspect／檢查與移除原始碼後的搬移執行。未啟用 Application 時仍可檢查／預覽 GUI 原始碼，編譯或載入應用程式容器會明確回報缺少能力。
 
+針對獨立 Runtime 烘焙時，先使用 `FPackageManager::Load` 載入目標專案。將 `FCoreEnvironmentOptions::EntryRoot` 設為專案根目錄，再呼叫 `FInstalledEnvironment::BuildCoreEnvironment`。將產生的環境指派給 `FCompileOptions::ModuleEnvironment`，透過 `VeroScriptCompile::CompileFile` 編譯，再將結果傳給 `BakeGuiApplication`。使用 `Application::BuildApplication` 和 `Application::WriteArchive` 將 Core 映像封裝成 `.vsapp`。映像會記錄原生提供者與相依項目，部署時應使用相同的提供者套件建置。採用靜態繫結進行嵌入時，使用 `CompileGuiFile` 編譯，再透過 `RegisterGuiArtifactBindings` 在宿主中註冊相符的繫結。如果獨立 Runtime 對使用宿主本機繫結烘焙的映像回報 `missing or incompatible native function binding`，請依目標專案的套件環境重新烘焙。
+
 原始碼使用 `import compiler` 產生器時，Core 的編譯擴充期限也涵蓋所在 GUI 原始碼圖的準備過程。較大的原始碼圖應由宿主設定適當預算，例如 CLI 的 `--compiler-timeout 20000`，或原生宿主的 `FCompileOptions::ScriptCompileExtensions.TimeoutMilliseconds`。
 
 輸入身分和版本已驗證未變時，重用回呼前的欄位快照，避免再次掃描。設定未變時可重用繫結來源分類，不能跨同步輪次重用 getter 結果。原生回呼中的確切數值框架控制項可在 getter 之外，使用剛完成同步的屬性設定原生狀態；手動同步、衍生控制項和遞迴查詢繼續走一般 getter 路徑。繼承屬性仍逐輪求值父層 getter，未變且已驗證的值省去複製和重複驗證。 原生屬性派發依活動遮罩分組檢查，維持 getter 順序並涵蓋全部已啟用的繫結。

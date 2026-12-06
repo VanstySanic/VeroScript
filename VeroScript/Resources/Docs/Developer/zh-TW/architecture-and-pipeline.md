@@ -2,7 +2,7 @@
 
 [可替換 VM 後端](vm-backends.md)
 
-位元組碼採用固定標識 `VSBC`，格式版本跟隨產品版本，目前均為 `0.2.1`。舊開發建置的產物須重新產生。
+位元組碼採用固定標識 `VSBC`，格式版本跟隨產品版本，目前均為 `0.3.1`。舊開發建置的產物須重新產生。
 
 核心擁有語言實現，是原生介面卡的依賴根。其公共範圍包括 lexer、parser、AST、preprocessor、compiler、bytecode、VM、程式碼生成、JIT、模組載入、包、除錯、宿主繫結、反射、序列化、併發、變更機制與區域設定選擇。
 
@@ -52,11 +52,11 @@ Core 負責程式、值、邏輯框架、語言操作、執行控制與排程；
 
 請參閱[預處理器 — 公開巨集](../../User/zh-TW/language-basics/preprocessor.md#exported-macro-contract)。
 
-VSBC 0.2.1 也在尾部保存經過驗證的公開巨集表；原始碼快取與 `.vslib` 保留此表，`.vsapp` 寫入空表。舊二進位套件與位元組碼快取都需重新產生。模組預處理於最終輸出的匯入路徑暫停，待目標介面準備完成後繼續；模組準備使用有界的堆積栈。
+`VSBC` 也在尾部保存經過驗證的公開巨集表；原始碼快取與 `.vslib` 保留此表，`.vsapp` 寫入空表。舊二進位套件與位元組碼快取都需重新產生。模組預處理於最終輸出的匯入路徑暫停，待目標介面準備完成後繼續；模組準備使用有界的堆積栈。
 
 ## 編譯期註記處理
 
-凍結後的原生處理器登錄表透過 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等同於 `@Name()`，保留有序標記、具名純量參數及巢狀群組；未知註記仍為中繼資料。單一宣告階段先繫結使用者補定義，再產生方法本文及輔助方法，之後沿用一般檢查、虛擬方法派送及泛型代入。跨檔案定義須載入宣告與實作模組。套件保留產生成員及開放範本，取用時不需要生產者處理器。Tooling 公開唯讀 `GeneratedDocuments`，嵌入工具負責顯示虛擬文件；獨立工具不會自動載入原生處理器，由宿主登錄。C# / Python 透過 Interop 接入原生服務控制代碼。VSBC 0.2.1 儲存結構化註記及產生操作，舊快取及二進位套件須重新產生。原生範例位於 `VeroScript/Resources/Examples/AnnotationProcessing`。
+凍結後的原生處理器登錄表透過 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等同於 `@Name()`，保留有序標記、具名純量參數及巢狀群組；未知註記仍為中繼資料。單一宣告階段先繫結使用者補定義，再產生方法本文及輔助方法，之後沿用一般檢查、虛擬方法派送及泛型代入。跨檔案定義須載入宣告與實作模組。套件保留產生成員及開放範本，取用時不需要生產者處理器。Tooling 公開唯讀 `GeneratedDocuments`，嵌入工具負責顯示虛擬文件；獨立工具不會自動載入原生處理器，由宿主登錄。C# / Python 透過 Interop 接入原生服務控制代碼。`VSBC` 儲存結構化註記及產生操作，舊快取及二進位套件須重新產生。原生範例位於 `VeroScript/Resources/Examples/AnnotationProcessing`。
 
 CLI 回歸涵蓋兩個庫各自編譯屬性實例化，以及移除偵錯資訊後的應用套件執行。
 

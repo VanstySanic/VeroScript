@@ -1,6 +1,6 @@
 # VeroScriptJetBrains
 
-VeroScript editing, language-service, run and debugging integration for JetBrains Rider. The plugin uses the VeroScript language server and debug adapter.
+VeroScript editing, language-service, run and debugging integration for IntelliJ IDEA and JetBrains Rider. The plugin uses the VeroScript language server and debug adapter.
 
 ## Documentation
 

@@ -154,7 +154,7 @@ Windows/Linux validation does not certify macOS, Android, iOS or browser executi
 
 ## CLI and host tasks
 
-The matching GUI-enabled Runtime provides `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, and `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`. Check/compile do not run initializers or create UI services. A frame bound is available only for the generated ML preview loop; VS entries control their own lifetime.
+Use the matching Runtime in a project with `vs-gui` enabled. The available GUI commands are `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, and `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`. Check/compile do not run initializers or create UI services. A frame bound is available only for the generated ML preview loop; VS entries control their own lifetime.
 
 `--platform-backend`, `--graphics-backend`, and `--gui-backend` precede the command/script and also apply to ordinary script applications. Explicit script options override invocation/environment choices. An empty option inherits; `auto` asks the factory to select an available provider; `none` disables a service. Disabling the platform, GUI, or graphics while rendering is enabled is an error. Native hosts without a default selection for a service retain sdl3/sdl3/rmlui as conventional fallbacks. `--backend` retains its VM/JIT meaning.
 

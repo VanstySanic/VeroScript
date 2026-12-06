@@ -8,6 +8,9 @@
 #include "VeroScriptVm.h"
 #include "VeroScriptVmBackendLoader.h"
 #include "VeroScriptJitBackendLoader.h"
+#if defined(VEROSCRIPT_PACKAGE_TOOL_GUI_ANALYSIS)
+#include "VeroScriptGuiProjectAnalysis.h"
+#endif
 #if VEROSCRIPT_PACKAGE_TOOL_VM
 #include "VeroScriptBytecodeVm.h"
 #endif
@@ -150,6 +153,9 @@ namespace
 		P::FCoreEnvironmentOptions Options;
 		Options.EntryRoot = Input.Root;
 		Options.AnalysisOnly = Analysis;
+		#if defined(VEROSCRIPT_PACKAGE_TOOL_GUI_ANALYSIS)
+		if (Analysis) VeroScript::Gui::ConfigureGuiProjectAnalysis(Options);
+		#endif
 		Options.StdlibSearchPaths = {VEROSCRIPT_PACKAGE_TOOL_STDLIB};
 		std::shared_ptr<const VeroScript::FModuleEnvironment> Environment;
 		std::vector<VeroScript::FNativeServiceProviderDesc> Providers;

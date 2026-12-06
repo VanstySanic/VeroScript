@@ -2,104 +2,145 @@
 // SPDX-License-Identifier: MIT
 
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Win32;
 
 namespace VeroScriptInstaller.Core.Platform;
 
+internal enum WindowsPathValueKind
+{
+	String,
+	ExpandString,
+}
+
+internal sealed record WindowsPathValue(string Text, WindowsPathValueKind Kind);
+internal sealed record WindowsPathChange(WindowsPathValue? Before, WindowsPathValue After)
+{
+	internal void Validate()
+	{
+		if (After is null || !Valid(After) || Before is not null && (!Valid(Before) || Before.Kind != After.Kind)
+			|| Before == After)
+			throw new InvalidDataException("Invalid user PATH transaction.");
+	}
+
+	private static bool Valid(WindowsPathValue value) =>
+		value.Text is not null && value.Text.Length <= 32_767 && !value.Text.Contains('\0')
+		&& value.Kind is WindowsPathValueKind.String or WindowsPathValueKind.ExpandString;
+}
+
+[SupportedOSPlatform("windows")]
 internal sealed partial class WindowsPathIntegration : IPathIntegration
 {
+	private readonly Func<bool, RegistryKey?> _openEnvironment;
+	private readonly bool _notify;
+	internal string LockPath { get; }
+
+	internal WindowsPathIntegration() : this(
+		writable => writable ? Registry.CurrentUser.CreateSubKey("Environment") : Registry.CurrentUser.OpenSubKey("Environment"),
+		Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+			"VeroScript", "Installer", "Locks", "user-path.lock"), notify: true)
+	{
+	}
+
+	internal WindowsPathIntegration(Func<bool, RegistryKey?> openEnvironment, string lockPath, bool notify = false)
+	{
+		_openEnvironment = openEnvironment;
+		LockPath = lockPath;
+		_notify = notify;
+	}
+
 	public Task<bool> ContainsUserPathAsync(string directory, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		var fullPath = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-		return Task.FromResult(PathList.Contains(
-			Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User), fullPath));
+		return Task.FromResult(Contains(Read(), AbsoluteEntry(directory)));
 	}
 
 	public Task<PathMutation> AddToUserPathAsync(string directory, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		var fullPath = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-		var previous = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
-		if (PathList.Contains(previous, fullPath))
-		{
-			return Task.FromResult(new PathMutation { Entry = fullPath, Changed = false });
-		}
-		var updated = PathList.Append(previous, fullPath);
-		if (updated.Length > 32_767)
-		{
-			throw new InvalidOperationException("The user PATH would exceed the Windows environment-variable limit.");
-		}
-		var previousProcess = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process);
-		var updatedProcess = PathList.Append(previousProcess, fullPath);
-		if (updatedProcess.Length > 32_767)
-		{
-			throw new InvalidOperationException("The process PATH would exceed the Windows environment-variable limit.");
-		}
-		try
-		{
-			Environment.SetEnvironmentVariable("Path", updated, EnvironmentVariableTarget.User);
-			Environment.SetEnvironmentVariable("Path", updatedProcess, EnvironmentVariableTarget.Process);
-			BroadcastEnvironmentChange();
-		}
-		catch
-		{
-			// AddToUserPathAsync must either return a mutation that the caller can
-			// undo, or leave both environment scopes unchanged.
-			Environment.SetEnvironmentVariable("Path", previous, EnvironmentVariableTarget.User);
-			Environment.SetEnvironmentVariable("Path", previousProcess, EnvironmentVariableTarget.Process);
-			BroadcastEnvironmentChange();
-			throw;
-		}
-		return Task.FromResult(new PathMutation
-		{
-			Entry = fullPath,
-			Changed = true,
-		});
+		var change = Prepare(directory, null, out _);
+		if (change is not null) Apply(change);
+		return Task.FromResult(new PathMutation { Entry = AbsoluteEntry(directory), Changed = change is not null });
 	}
 
-	public Task UndoAsync(PathMutation mutation, CancellationToken cancellationToken = default)
-	{
-		cancellationToken.ThrowIfCancellationRequested();
-		if (!mutation.Changed)
-		{
-			return Task.CompletedTask;
-		}
-		return RemoveFromUserPathAsync(mutation.Entry, cancellationToken);
-	}
+	public Task UndoAsync(PathMutation mutation, CancellationToken cancellationToken = default) =>
+		mutation.Changed ? RemoveFromUserPathAsync(mutation.Entry, cancellationToken) : Task.CompletedTask;
 
 	public Task RemoveFromUserPathAsync(string directory, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		var fullPath = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
-		var previous = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User);
-		if (PathList.Contains(previous, fullPath))
-		{
-			var previousProcess = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process);
-			try
-			{
-				Environment.SetEnvironmentVariable(
-					"Path", PathList.Remove(previous, fullPath), EnvironmentVariableTarget.User);
-				UpdateProcessPath(fullPath, add: false);
-				BroadcastEnvironmentChange();
-			}
-			catch
-			{
-				Environment.SetEnvironmentVariable("Path", previous, EnvironmentVariableTarget.User);
-				Environment.SetEnvironmentVariable("Path", previousProcess, EnvironmentVariableTarget.Process);
-				BroadcastEnvironmentChange();
-				throw;
-			}
-		}
+		var change = Prepare(null, directory, out _);
+		if (change is not null) Apply(change);
 		return Task.CompletedTask;
 	}
 
-	private static void UpdateProcessPath(string directory, bool add)
+	internal WindowsPathChange? Prepare(string? newEntry, string? previousOwnedEntry, out string? ownedNewEntry)
 	{
-		var processPath = Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.Process);
-		Environment.SetEnvironmentVariable("Path",
-			add ? PathList.Append(processPath, directory) : PathList.Remove(processPath, directory),
-			EnvironmentVariableTarget.Process);
+		var before = Read();
+		var current = before?.Text;
+		newEntry = newEntry is null ? null : AbsoluteEntry(newEntry);
+		previousOwnedEntry = previousOwnedEntry is null ? null : AbsoluteEntry(previousOwnedEntry);
+		var keep = newEntry is not null && previousOwnedEntry is not null
+			&& newEntry.Equals(previousOwnedEntry, StringComparison.OrdinalIgnoreCase);
+		var add = newEntry is not null && !Contains(before, newEntry);
+		ownedNewEntry = add ? newEntry
+			: keep && PathList.RemoveOwnedWindowsEntry(current, previousOwnedEntry!) != current ? previousOwnedEntry : null;
+		var updated = previousOwnedEntry is not null && !keep
+			? PathList.RemoveOwnedWindowsEntry(current, previousOwnedEntry) : current;
+		if (add)
+			updated = PathList.Append(updated, newEntry!, expandVariables: before?.Kind == WindowsPathValueKind.ExpandString);
+		if (updated == current) return null;
+		if (updated!.Length > 32_767)
+			throw new InvalidOperationException("The user PATH would exceed the Windows environment-variable limit.");
+		return new(before, new(updated, before?.Kind ?? WindowsPathValueKind.String));
 	}
+
+	internal void Apply(WindowsPathChange change)
+	{
+		change.Validate();
+		if (Read() != change.Before)
+			throw new IOException("The user PATH changed before the installer could update it.")
+				.WithInstallerError(InstallerError.DestinationConflict);
+		Write(change.After);
+	}
+
+	internal void Undo(WindowsPathChange change)
+	{
+		change.Validate();
+		// Only restore the exact value and type this transaction wrote.
+		if (MatchesWrittenValue(change)) Write(change.Before);
+	}
+
+	internal bool MatchesWrittenValue(WindowsPathChange change) => Read() == change.After;
+
+	private WindowsPathValue? Read()
+	{
+		using var key = _openEnvironment(false);
+		var raw = key?.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+		if (raw is null) return null;
+		var kind = key!.GetValueKind("Path");
+		if (raw is not string text || kind is not (RegistryValueKind.String or RegistryValueKind.ExpandString))
+			throw new InvalidDataException("The user PATH registry value is not a string.");
+		return new(text, kind == RegistryValueKind.ExpandString ? WindowsPathValueKind.ExpandString : WindowsPathValueKind.String);
+	}
+
+	private void Write(WindowsPathValue? value)
+	{
+		using var key = _openEnvironment(true) ?? throw new IOException("The user environment key is unavailable.");
+		if (value is null)
+			key.DeleteValue("Path", throwOnMissingValue: false);
+		else
+			key.SetValue("Path", value.Text,
+				value.Kind == WindowsPathValueKind.ExpandString ? RegistryValueKind.ExpandString : RegistryValueKind.String);
+		key.Flush();
+		if (_notify) BroadcastEnvironmentChange();
+	}
+
+	private static bool Contains(WindowsPathValue? value, string directory) =>
+		PathList.Contains(value?.Text, directory, expandVariables: value?.Kind == WindowsPathValueKind.ExpandString);
+
+	private static string AbsoluteEntry(string directory) =>
+		Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
 	private static void BroadcastEnvironmentChange()
 	{

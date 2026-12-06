@@ -4,12 +4,14 @@
 
 아래 파일을 같은 디렉터리에 CMakeLists.txt와 main.cpp로 저장하세요. 구성할 때 CMAKE_PREFIX_PATH에 일치하는 설치된 Core SDK를 지정한 뒤 package-manager-embed 대상을 빌드하세요.
 
+Linux에서 구성하기 전에 [PackageManager의 사전 요구 사항](../../../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md#linux-package-manager-prerequisites)을 확인하세요.
+
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -111,7 +113,7 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 이 예제는 정적 `VeroScriptBytecodeVm` SDK를 명시적으로 링크하고 선택합니다. 설치된 인터프리터는 `FInstalledEnvironment::LoadVmBackend(id, factory, error)`로 읽고 성공 후 팩터리를 실행 호스트에 전달하세요. 설치만으로 원시 Core VM에서 선택되지는 않습니다. 실행 중 팩터리와 환경 소유자를 유지하세요.
 
-`FCoreEnvironmentOptions.ScriptCompileExtensions`는 설치 확장에 대한 신뢰하는 호스트 정책입니다. 루트는 `entries.compiler`에서 오며 호출자 루트가 이를 대체하지 않습니다. Core는 각 컴파일 요청과 결합하여 더 엄격한 유한 예산 및 허용 루트의 교집합을 사용합니다. 컴파일 스크립트용 VM 팩터리나 경로 중 하나만 지정하세요. 설치 훅은 별도의 관리 도메인이며 `FClientOptions.VmBackendFactory`/`VmBackendPath`로 설정합니다. 생략 시 해당 구성 요소를 빌드한 경우에만 package-manager 제품의 정적 VM을 사용합니다.
+`FCoreEnvironmentOptions.ScriptCompileExtensions`는 설치 확장에 대한 신뢰하는 호스트 정책입니다. 루트는 `entries.compiler`에서 오며 호출자 루트가 이를 대체하지 않습니다. Core는 각 컴파일 요청과 결합하여 더 엄격한 유한 예산 및 허용 루트의 교집합을 사용합니다. 컴파일 스크립트용 VM 팩터리나 경로 중 하나만 지정하세요. 설치 훅은 별도의 제어된 실행 도메인을 사용합니다. 데스크톱 SDK 호스트는 `FClientOptions.VmBackendFactory` 또는 `VmBackendPath`로 백엔드를 선택합니다. 데스크톱 패키지 명령은 기본적으로 실행 파일 옆 `Vm/`의 백엔드를 사용하며 `--vm-backend=<파일-또는-디렉터리>`로 재정의할 수 있습니다. 상대 경로는 실행을 시작한 디렉터리를 기준으로 합니다. 정적 VM을 포함해 빌드한 모바일과 Web 호스트는 기존 기본 구성을 이어서 사용할 수 있습니다. `auto` 또는 `vs-bytecode`는 함께 제공된 백엔드를 선택합니다. `none`은 훅 VM을 비활성화합니다. 트랜잭션에 훅 실행이 필요하면 사용 가능한 백엔드를 선택한 후 다시 시도합니다. 실제 경로 이름이 `none`이면 `./none`을 사용합니다.
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
 

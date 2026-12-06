@@ -48,7 +48,9 @@ DAP の `memoryReference` と `veroMemory` は、JavaScript の安全な整数�
 
 `ModuleSources` は言語クライアントの境界で URI を変換し、公開された `moduleSourceMethod` を呼び出します。エディターの URI は元のプロトコル URI、サーバーの寿命、コンパイル指紋を保持し、サーバーには元の URI のみを送ります。読み取り専用ビューはソースのオーバーレイや編集対象になりません。欠落、破棄、キャンセル、変更されたスナップショットを拒否し、応答待ちの間の変更も確認します。モジュールのシンボルと診断は元のクライアントに属します。 自動再起動では、クライアントとコンパイル指紋が同じでも、新しいソースの寿命を開始します。
 
-`VEROSCRIPT_TEST_MODULE_LSP` に `VeroScriptModuleEnvironmentToolingTests` 実行ファイルの絶対パスを設定すると、Extension Host でネイティブの `--lsp` テスト代替を実行します。未指定時はスキップされ、ネイティブ環境の検証にはなりません。既定の Runtime サーバーはネイティブ起動オプションを使用し、処理器の JSON 設定や CLI パッケージ環境の自動注入は追加しません。DAP の `sourceReference` と固定ソース応答は VS Code の標準処理を利用します。
+クライアントは自身のワークスペースフォルダーを渡し、その外部のファイルには空のリストを渡します。`experimental.veroscriptModuleEnvironment.dynamicModuleSources` に対応するサーバーへパッケージ入力の変更を通知します。動的ソースは URI、プロジェクト、世代、コンパイルのフィンガープリントで照合します。`veroscript.lsp.environmentPath` の変更は該当クライアントを再初期化します。DAP の `sourceReference` は VS Code の標準処理を利用します。
+
+`VEROSCRIPT_TEST_MODULE_LSP` に `VeroScriptModuleEnvironmentToolingTests` の絶対パスを指定すると固定環境をテストできます。`VEROSCRIPT_TEST_READER_PROJECT` には候補 Runtime とパッケージを用意した Reader プロジェクトを絶対パスで指定し、GUI の診断と定義への移動を確認します。未設定のテストはスキップします。
 
 アノテーション名の比較、正規表記、シグネチャの引数解析はネイティブ側で行い、複数行ラベル、入れ子のジェネリック、カンマを含むリテラルも扱います。結果は SDK を通して転送します。統合テストではクライアントを置き換えずに同じカタログの `caseSensitive` を変更し、VS Code から `source.organizeImports` を適用して正確な範囲、CRLF、冪等性を確認します。
 

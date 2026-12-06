@@ -5,9 +5,9 @@ cmake_minimum_required(VERSION 3.25)
 # External Interop SDK consumer used by package smoke tests.
 project(VeroScriptInteropMinimal LANGUAGES C)
 
-set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.2.1" CACHE STRING
+set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.3.1" CACHE STRING
 	"Version of the SDK package under test")
-set(VEROSCRIPT_NATIVE_VERSION "0.2.1" CACHE STRING "Version reported by the native runtime")
+set(VEROSCRIPT_NATIVE_VERSION "0.3.1" CACHE STRING "Version reported by the native runtime")
 if(NOT VEROSCRIPT_SDK_PACKAGE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
 	message(FATAL_ERROR "VEROSCRIPT_SDK_PACKAGE_VERSION must be major.minor.patch")
 endif()

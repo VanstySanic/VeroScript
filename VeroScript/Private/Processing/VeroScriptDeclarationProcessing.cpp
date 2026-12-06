@@ -19,6 +19,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <unordered_set>
 #include <unordered_map>
@@ -1397,7 +1398,7 @@ namespace VeroScript
 		std::unique_ptr<FProgram> ParseDeclaration(FProgram& P, const FCompileGenerationOperation& O,
 		    const FAnnotationDeclarationView* Owner, const IHostBindingCatalog* B,
 		    std::vector<FScriptError>& Diagnostics, const FDeferredSyntax* BlockContext = nullptr,
-		    std::unique_ptr<FStmt>* LocalStatement = nullptr)
+		    std::unique_ptr<FStmt>* LocalStatement = nullptr, FParserLookupContext* Lookups = nullptr)
 		{
 			const FTypeDeclarationScope* OwnerScope = nullptr;
 			std::shared_ptr<const FDeferredSyntax> OwnerContext;
@@ -1520,6 +1521,10 @@ namespace VeroScript
 			}
 
 			VeroScriptParser Parser(Tokens, O.Scope.ModuleId, &P);
+			if (Lookups && OwnerContext)
+			{
+				Lookups->Attach(Parser);
+			}
 			Configure(Parser, B, P);
 			Parser.SetDeclarationOutline(true, *Text);
 			auto Part = BlockContext ? Parser.ParseLocalTypeFragment(*BlockContext, *LocalStatement)
@@ -1909,6 +1914,7 @@ namespace VeroScript
 	bool ProcessCompileDeclarations(FProgram& P, ECompileProcessingPhase Phase,
 	    const IHostBindingCatalog* Bindings, std::vector<FScriptError>& Diagnostics)
 	{
+		FAnalysisStage Stage("prepare.declaration-processing");
 		auto Session = P.CompileProcessingSession;
 		if (!Session) return true;
 		FScriptError Failure;
@@ -1937,6 +1943,10 @@ namespace VeroScript
 				{
 					Diagnostics.insert(Diagnostics.end(), Session->Diagnostics.begin(), Session->Diagnostics.end());
 					return false;
+				}
+				if (Phase == ECompileProcessingPhase::Bodies)
+				{
+					CollectProgramSourceMetadata(P);
 				}
 				return true;
 			}
@@ -2279,6 +2289,11 @@ namespace VeroScript
 					return D.View.Id == O.Scope.OwnerId && (D.View.Target == EAnnotationTarget::Class || D.View.Target == EAnnotationTarget::Struct || D.View.Target == EAnnotationTarget::Interface);
 				}));
 			});
+			std::optional<FParserLookupContext> ParserLookups;
+			if (DeclarationAppendsOnly && !Ops.empty())
+			{
+				ParserLookups.emplace(P, Bindings);
+			}
 			const auto* ClassStorage = P.Classes.data();
 			const auto* StructStorage = P.Structs.data();
 			const auto* InterfaceStorage = P.Interfaces.data();
@@ -2300,7 +2315,12 @@ namespace VeroScript
 
 				const bool ReuseOwners = DeclarationAppendsOnly && P.Classes.data() == ClassStorage &&
 				    P.Structs.data() == StructStorage && P.Interfaces.data() == InterfaceStorage;
-				auto Current = ReuseOwners ? std::vector<FDecl>{} : Collect(P);
+				// A top-level append has no owner or replacement target to look up.
+				// The final metadata collection still assigns IDs to the new declarations.
+				const bool NeedsCurrent = !ReuseOwners &&
+				    (O.Kind != ECompileOperation::AddDeclaration || !O.TargetId.empty() ||
+				        !O.Scope.OwnerId.empty() || !O.Scope.ScopeId.empty());
+				auto Current = NeedsCurrent ? Collect(P) : std::vector<FDecl>{};
 				auto& CurrentDeclarations = ReuseOwners ? Refs : Current;
 				const auto Find = [&](const std::string& Id, bool Required = true) -> FDecl*
 				{
@@ -2546,7 +2566,8 @@ namespace VeroScript
 						O.Scope.NamespacePath = Namespace(Target->View.Name);
 					}
 
-					auto Part = ParseDeclaration(P, O, Owner ? &Owner->View : nullptr, Bindings, Diagnostics);
+					auto Part = ParseDeclaration(P, O, Owner ? &Owner->View : nullptr, Bindings,
+					    Diagnostics, nullptr, nullptr, ParserLookups ? &*ParserLookups : nullptr);
 					if (!Part) return false;
 					const auto ReplacedRange = Target ? Target->Meta->SourceRange : FSourceRange{};
 					if (Target)
@@ -2790,13 +2811,13 @@ namespace VeroScript
 
 				Session->Operations.push_back(std::move(O));
 			}
-			CollectProgramSourceMetadata(P);
-			if (Phase == ECompileProcessingPhase::Bodies)
+			if (!Ops.empty())
 			{
-				if (ApplyFragmentMetadata(P))
-				{
-					CollectProgramSourceMetadata(P);
-				}
+				CollectProgramSourceMetadata(P);
+			}
+			if (Phase == ECompileProcessingPhase::Bodies && ApplyFragmentMetadata(P))
+			{
+				CollectProgramSourceMetadata(P);
 			}
 			return true;
 		}
@@ -2960,6 +2981,7 @@ namespace VeroScript
 	bool ResolveDeferredProgram(
 	    FProgram& P, const IHostBindingCatalog* B, std::vector<FScriptError>& Diagnostics, const bool OutlineOnly)
 	{
+		FAnalysisStage Stage("prepare.deferred");
 		bool OK = true;
 		std::vector<std::unique_ptr<FProgram>> Fragments;
 		FParserLookupContext ParserLookups(P, B);
@@ -3247,6 +3269,7 @@ namespace VeroScript
 	}
 	void CollectProgramSourceMetadata(FProgram& P)
 	{
+		FAnalysisStage Stage("prepare.source-metadata");
 		FSourceOffsetIndex Offsets;
 		if (!P.CompileProcessingSession) return;
 		auto& Meta = *P.CompileProcessingSession->Metadata;
@@ -3472,15 +3495,9 @@ namespace VeroScript
 		DeclarationRanges.Build();
 		// Package nodes retain producer descriptions and body metadata. Live nodes
 		// are rebuilt from the current owned AST, never from a stale analysis view.
-		auto PreviousNodes = std::move(Meta.Nodes);
-		Meta.Nodes.clear();
-		for (const auto& N : PreviousNodes)
-		{
-			if (PackageModules.count(N.ModuleId))
-			{
-				Meta.Nodes.push_back(N);
-			}
-		}
+		Meta.Nodes.erase(std::remove_if(Meta.Nodes.begin(), Meta.Nodes.end(),
+		    [&](const FSourceNodeMetadata& Node) { return !PackageModules.count(Node.ModuleId); }),
+		    Meta.Nodes.end());
 
 		std::unordered_map<std::string, std::size_t> NodeIndices;
 		for (std::size_t I = 0; I < Meta.Nodes.size(); ++I)
@@ -3490,10 +3507,9 @@ namespace VeroScript
 
 		auto InsertNode = [&](FSourceNodeMetadata N)
 		{
-			const auto I = NodeIndices.find(N.Id);
-			if (I == NodeIndices.end())
+			const auto [I, Inserted] = NodeIndices.try_emplace(N.Id, Meta.Nodes.size());
+			if (Inserted)
 			{
-				NodeIndices.emplace(N.Id, Meta.Nodes.size());
 				Meta.Nodes.push_back(std::move(N));
 			}
 			else
@@ -3521,7 +3537,8 @@ namespace VeroScript
 		}
 		std::map<std::string, std::size_t> Ordinals;
 		std::unordered_map<const void*, const void*> Parents;
-		std::unordered_map<const void*, std::string> NodeIds;
+		// Declaration views and assigned AST IDs remain unchanged during the walk.
+		std::unordered_map<const void*, std::string_view> NodeIds;
 		std::unordered_map<const void*, const FDecl*> Declarations;
 		std::unordered_map<const void*, const FDecl*> RootOwners;
 		std::unordered_map<const void*, const FDecl*> StructuralOwners;
@@ -3585,6 +3602,7 @@ namespace VeroScript
 			return Owner;
 		};
 
+		const FSourceDocumentIndex Documents(Meta);
 		std::size_t VisitedNodes = 0;
 		auto Node = [&](auto& N, std::string Kind)
 		{
@@ -3646,7 +3664,7 @@ namespace VeroScript
 
 			if (Module.empty())
 			{
-				if (const auto* Doc = Meta.FindDocument(N.SourceRange.SourceId))
+				if (const auto* Doc = Documents.FindDocument(N.SourceRange.SourceId))
 				{
 					Module = Doc->ModuleId;
 				}
@@ -3657,7 +3675,7 @@ namespace VeroScript
 				Owner = "module:" + Module;
 			}
 
-			std::string Parent = Owner;
+			std::string_view Parent = Owner;
 			if (const auto I = Parents.find(&N); I != Parents.end())
 			{
 				if (const auto ID = NodeIds.find(I->second); ID != NodeIds.end())
@@ -3669,11 +3687,11 @@ namespace VeroScript
 			if (N.DeclMeta.StableId.empty())
 			{
 				const auto Prefix = "syntax:" + Owner + ":";
-				const auto ParentPath = Parent == Owner ? std::string("root")
-				    : Parent.rfind(Prefix, 0) == 0      ? Parent.substr(Prefix.size())
-				                                        : Parent;
-				const auto Path =
-				    ParentPath + ":" + Kind + ":" + std::to_string(Ordinals[Parent + ":" + Kind]++);
+				const std::string_view ParentPath = Parent == Owner ? "root"
+				    : Parent.rfind(Prefix, 0) == 0                    ? Parent.substr(Prefix.size())
+				                                                      : Parent;
+				const auto Path = std::string(ParentPath) + ":" + Kind + ":" +
+				    std::to_string(Ordinals[std::string(Parent) + ":" + Kind]++);
 				std::uint64_t Hash = 14695981039346656037ull;
 				for (unsigned char C : Path)
 				{
@@ -3718,12 +3736,39 @@ namespace VeroScript
 				RootOwners.emplace(Root, D->second);
 			}
 		});
+		struct FCommentCandidates
+		{
+			std::vector<FDecl*> Declarations;
+			std::vector<FDecl*> Bodies;
+		};
+		// Document IDs and declaration order are stable throughout this pass.
+		std::unordered_map<std::string_view, FCommentCandidates> CandidatesByDocument;
+		for (const auto& Doc : Meta.Documents)
+		{
+			if (!Doc.Comments.empty()) CandidatesByDocument.try_emplace(Doc.Id);
+		}
 		std::unordered_map<std::string, FDecl*> DeclarationOwners;
 		for (auto& D : Decls)
 		{
 			DeclarationOwners.emplace(D.View.Id, &D);
+			if (CandidatesByDocument.empty()) continue;
+			if (const auto Candidates = CandidatesByDocument.find(D.Meta->SourceRange.SourceId);
+			    Candidates != CandidatesByDocument.end())
+			{
+				Candidates->second.Declarations.push_back(&D);
+			}
+			if (D.Body && *D.Body)
+			{
+				// A generated or out-of-line body can be defined in another document.
+				if (const auto Candidates = CandidatesByDocument.find((*D.Body)->SourceRange.SourceId);
+				    Candidates != CandidatesByDocument.end())
+				{
+					Candidates->second.Bodies.push_back(&D);
+				}
+			}
 		}
 
+		const FCommentCandidates NoCandidates;
 		for (auto& Doc : Meta.Documents)
 		{
 			const bool Generated = Doc.Id.rfind("veroscript-generated:", 0) == 0;
@@ -3748,14 +3793,12 @@ namespace VeroScript
 			Root.Target = static_cast<std::uint32_t>(EAnnotationTarget::Module);
 			Root.Range.SourceId = Doc.Id;
 			Root.Range.End = Doc.Text.size();
+			const auto FoundCandidates = CandidatesByDocument.find(Doc.Id);
+			const auto& Candidates = FoundCandidates != CandidatesByDocument.end() ? FoundCandidates->second : NoCandidates;
 			for (auto& C : Doc.Comments)
 			{
 				C.ModuleId = Doc.ModuleId;
-				auto Origins = ResolveSourceOrigins(Meta, C.Range);
-				if (!Origins.empty())
-				{
-					C.Origin = Origins.front();
-				}
+				(void)TryResolveFirstSourceOrigin(Documents, C.Range, C.Origin);
 
 				if (C.Activity != ESourceActivity::Active)
 				{
@@ -3807,236 +3850,230 @@ namespace VeroScript
 						Width = 0;
 					}
 				}
-				for (auto& D : Decls)
+				for (auto* D : Candidates.Bodies)
 				{
-					if (D.Body && *D.Body)
+					const auto& R = (*D->Body)->SourceRange;
+					if (R.Begin <= C.Range.Begin && R.End >= C.Range.End && R.End - R.Begin < Width)
 					{
-						const auto& R = (*D.Body)->SourceRange;
-						if (R.SourceId == Doc.Id && R.Begin <= C.Range.Begin && R.End >= C.Range.End &&
-						    R.End - R.Begin < Width)
-						{
-							Owner = &D;
-							Association = ECommentAssociation::Body;
-							Width = R.End - R.Begin;
-						}
+						Owner = D;
+						Association = ECommentAssociation::Body;
+						Width = R.End - R.Begin;
 					}
 				}
 
 				if (!Owner)
 				{
-					for (auto& D : Decls)
+					for (auto* Declaration : Candidates.Declarations)
 					{
-						if (D.Meta->SourceRange.SourceId == Doc.Id)
+						auto& D = *Declaration;
+						auto Start = D.Meta->SourceRange.Begin;
+						for (const auto& A : D.Meta->Annotations)
 						{
-							auto Start = D.Meta->SourceRange.Begin;
-							for (const auto& A : D.Meta->Annotations)
+							if (A.Range.Begin.FileLabel == Doc.Id)
 							{
-								if (A.Range.Begin.FileLabel == Doc.Id)
-								{
-									Start = std::min(Start,
-									    Offsets.GetOffset(Doc,
-									        {A.Range.Begin.FileLabel, A.Range.Begin.Line,
-									            A.Range.Begin.Column}));
-								}
+								Start = std::min(Start,
+								    Offsets.GetOffset(Doc,
+								        {A.Range.Begin.FileLabel, A.Range.Begin.Line,
+								            A.Range.Begin.Column}));
 							}
+						}
 
-							if (C.Range.End <= Start)
+						if (C.Range.End <= Start && Start - C.Range.End < Width)
+						{
+							auto Gap =
+							    std::string_view(Doc.Text).substr(C.Range.End, Start - C.Range.End);
+							bool Clear = Gap.find_first_not_of(" \t\r\n") == std::string_view::npos;
+							// Consecutive preceding comments belong to the same nearest declaration.
+							if (!Clear)
 							{
-								auto Gap =
-								    std::string_view(Doc.Text).substr(C.Range.End, Start - C.Range.End);
-								bool Clear = Gap.find_first_not_of(" \t\r\n") == std::string_view::npos;
-								// Consecutive preceding comments belong to the same nearest declaration.
-								if (!Clear)
+								Clear = true;
+								for (std::size_t I = C.Range.End; I < Start; ++I)
 								{
-									Clear = true;
-									for (std::size_t I = C.Range.End; I < Start; ++I)
+									if (Doc.Text[I] == ' ' || Doc.Text[I] == '\t' ||
+									    Doc.Text[I] == '\r' || Doc.Text[I] == '\n')
 									{
-										if (Doc.Text[I] == ' ' || Doc.Text[I] == '\t' ||
-										    Doc.Text[I] == '\r' || Doc.Text[I] == '\n')
-										{
-											continue;
-										}
+										continue;
+									}
 
-										// Declaration locations follow export/template/access prefixes.
-										// These validated prefixes do not separate leading comments.
-										const auto Word = [&](std::string_view W)
-										{
-											return I + W.size() <= Start &&
-											    std::string_view(Doc.Text).substr(I, W.size()) == W &&
-											    (I + W.size() == Start || Doc.Text[I + W.size()] == ' ' ||
-											        Doc.Text[I + W.size()] == '\t' ||
-											        Doc.Text[I + W.size()] == '\r' ||
-											        Doc.Text[I + W.size()] == '\n' ||
-											        Doc.Text[I + W.size()] == ':' ||
-											        Doc.Text[I + W.size()] == '<' ||
-											        Doc.Text[I + W.size()] == '/');
-										};
-										std::size_t Prefix = 0;
-										const auto SkipComment = [&](std::size_t& E)
-										{
-											for (const auto& Q : Doc.Comments)
-											{
-												if (Q.Range.Begin <= E && Q.Range.End > E)
-												{
-													E = Q.Range.End;
-													return true;
-												}
-											}
-											return false;
-										};
-										const auto SkipTrivia = [&](std::size_t& E)
-										{
-											while (E < Start)
-											{
-												if (Doc.Text[E] == ' ' || Doc.Text[E] == '\t' ||
-												    Doc.Text[E] == '\r' || Doc.Text[E] == '\n')
-												{
-													++E;
-												}
-												else if (!SkipComment(E))
-												{
-													break;
-												}
-											}
-										};
-										const bool TypeHeader = D.View.Target == EAnnotationTarget::Class ||
-										    D.View.Target == EAnnotationTarget::Struct ||
-										    D.View.Target == EAnnotationTarget::Interface;
-										for (const auto& W : {"public", "protected", "private"})
-										{
-											if ((TypeHeader || !D.View.OwnerId.empty()) && Word(W))
-											{
-												auto E = I + std::char_traits<char>::length(W);
-												SkipTrivia(E);
-												if (TypeHeader)
-												{
-													Prefix = std::char_traits<char>::length(W);
-												}
-
-												else if (E < Start && Doc.Text[E] == ':')
-												{
-													Prefix = E + 1 - I;
-												}
-											}
-										}
-
-										if (!Prefix)
-										{
-											for (const auto& W :
-											    {std::pair<const char*, bool>{"export", D.View.bExported},
-											        {"static", D.View.bIsStatic},
-											        {"virtual", D.View.bVirtual},
-											        {"explicit", D.View.bExplicit},
-											        {"const", D.View.bIsConst},
-											        {"mutable", D.View.bIsMutable}})
-											{
-												if (W.second && Word(W.first))
-												{
-													Prefix = std::char_traits<char>::length(W.first);
-													break;
-												}
-											}
-										}
-
-										if (!Prefix && !D.View.TypeParameters.empty() && Word("template"))
-										{
-											auto E = I + 8;
-											SkipTrivia(E);
-											if (E < Start && Doc.Text[E] == '<')
-											{
-												int Depth = 0;
-												for (; E < Start; ++E)
-												{
-													if (SkipComment(E))
-													{
-														--E;
-														continue;
-													}
-													if (Doc.Text[E] == '<')
-													{
-														++Depth;
-													}
-													else if (Doc.Text[E] == '>' && !--Depth)
-													{
-														Prefix = E + 1 - I;
-														break;
-													}
-												}
-											}
-										}
-										if (Prefix)
-										{
-											I += Prefix - 1;
-											continue;
-										}
-										bool InComment = false;
+									// Declaration locations follow export/template/access prefixes.
+									// These validated prefixes do not separate leading comments.
+									const auto Word = [&](std::string_view W)
+									{
+										return I + W.size() <= Start &&
+										    std::string_view(Doc.Text).substr(I, W.size()) == W &&
+										    (I + W.size() == Start || Doc.Text[I + W.size()] == ' ' ||
+										        Doc.Text[I + W.size()] == '\t' ||
+										        Doc.Text[I + W.size()] == '\r' ||
+										        Doc.Text[I + W.size()] == '\n' ||
+										        Doc.Text[I + W.size()] == ':' ||
+										        Doc.Text[I + W.size()] == '<' ||
+										        Doc.Text[I + W.size()] == '/');
+									};
+									std::size_t Prefix = 0;
+									const auto SkipComment = [&](std::size_t& E)
+									{
 										for (const auto& Q : Doc.Comments)
 										{
-											if (Q.Range.Begin <= I && Q.Range.End > I)
+											if (Q.Range.Begin <= E && Q.Range.End > E)
 											{
-												I = Q.Range.End - 1;
-												InComment = true;
+												E = Q.Range.End;
+												return true;
+											}
+										}
+										return false;
+									};
+									const auto SkipTrivia = [&](std::size_t& E)
+									{
+										while (E < Start)
+										{
+											if (Doc.Text[E] == ' ' || Doc.Text[E] == '\t' ||
+											    Doc.Text[E] == '\r' || Doc.Text[E] == '\n')
+											{
+												++E;
+											}
+											else if (!SkipComment(E))
+											{
 												break;
 											}
 										}
-
-										if (!InComment)
+									};
+									const bool TypeHeader = D.View.Target == EAnnotationTarget::Class ||
+									    D.View.Target == EAnnotationTarget::Struct ||
+									    D.View.Target == EAnnotationTarget::Interface;
+									for (const auto& W : {"public", "protected", "private"})
+									{
+										if ((TypeHeader || !D.View.OwnerId.empty()) && Word(W))
 										{
-											Clear = false;
-											break;
+											auto E = I + std::char_traits<char>::length(W);
+											SkipTrivia(E);
+											if (TypeHeader)
+											{
+												Prefix = std::char_traits<char>::length(W);
+											}
+
+											else if (E < Start && Doc.Text[E] == ':')
+											{
+												Prefix = E + 1 - I;
+											}
 										}
 									}
-								}
-								bool Blank = false, LineHasContent = true;
-								// A gap containing code cannot associate this comment with the
-								// declaration. Avoid scanning its entire suffix for blank lines.
-								if (Clear)
-								{
-									for (std::size_t I = C.Range.End; I < Start; ++I)
+
+									if (!Prefix)
 									{
-										if (Doc.Text[I] == '\n')
+										for (const auto& W :
+										    {std::pair<const char*, bool>{"export", D.View.bExported},
+										        {"static", D.View.bIsStatic},
+										        {"virtual", D.View.bVirtual},
+										        {"explicit", D.View.bExplicit},
+										        {"const", D.View.bIsConst},
+										        {"mutable", D.View.bIsMutable}})
 										{
-											if (!LineHasContent)
+											if (W.second && Word(W.first))
 											{
-												Blank = true;
+												Prefix = std::char_traits<char>::length(W.first);
+												break;
 											}
-											LineHasContent = false;
 										}
-										else if (Doc.Text[I] != ' ' && Doc.Text[I] != '\t' &&
-										    Doc.Text[I] != '\r')
+									}
+
+									if (!Prefix && !D.View.TypeParameters.empty() && Word("template"))
+									{
+										auto E = I + 8;
+										SkipTrivia(E);
+										if (E < Start && Doc.Text[E] == '<')
 										{
-											LineHasContent = true;
-											for (const auto& Q : Doc.Comments)
+											int Depth = 0;
+											for (; E < Start; ++E)
 											{
-												if (Q.Range.Begin == I)
+												if (SkipComment(E))
 												{
-													I = Q.Range.End - 1;
+													--E;
+													continue;
+												}
+												if (Doc.Text[E] == '<')
+												{
+													++Depth;
+												}
+												else if (Doc.Text[E] == '>' && !--Depth)
+												{
+													Prefix = E + 1 - I;
 													break;
 												}
 											}
 										}
 									}
-								}
+									if (Prefix)
+									{
+										I += Prefix - 1;
+										continue;
+									}
+									bool InComment = false;
+									for (const auto& Q : Doc.Comments)
+									{
+										if (Q.Range.Begin <= I && Q.Range.End > I)
+										{
+											I = Q.Range.End - 1;
+											InComment = true;
+											break;
+										}
+									}
 
-								if (Clear && !Blank && Start - C.Range.End < Width)
-								{
-									Owner = &D;
-									Association = ECommentAssociation::Leading;
-									Width = Start - C.Range.End;
+									if (!InComment)
+									{
+										Clear = false;
+										break;
+									}
 								}
 							}
-							if (C.Range.Begin >= D.Meta->SourceRange.End &&
-							    C.Range.Position.Begin.Line == D.Meta->SourceRange.Position.End.Line)
+							bool Blank = false, LineHasContent = true;
+							// A gap containing code cannot associate this comment with the
+							// declaration. Avoid scanning its entire suffix for blank lines.
+							if (Clear)
 							{
-								auto Gap = std::string_view(Doc.Text).substr(
-								    D.Meta->SourceRange.End, C.Range.Begin - D.Meta->SourceRange.End);
-								if (Gap.find_first_not_of(" \t\r") == std::string_view::npos &&
-								    C.Range.Begin - D.Meta->SourceRange.End < Width)
+								for (std::size_t I = C.Range.End; I < Start; ++I)
 								{
-									Owner = &D;
-									Association = ECommentAssociation::Trailing;
-									Width = C.Range.Begin - D.Meta->SourceRange.End;
+									if (Doc.Text[I] == '\n')
+									{
+										if (!LineHasContent)
+										{
+											Blank = true;
+										}
+										LineHasContent = false;
+									}
+									else if (Doc.Text[I] != ' ' && Doc.Text[I] != '\t' &&
+									    Doc.Text[I] != '\r')
+									{
+										LineHasContent = true;
+										for (const auto& Q : Doc.Comments)
+										{
+											if (Q.Range.Begin == I)
+											{
+												I = Q.Range.End - 1;
+												break;
+											}
+										}
+									}
 								}
+							}
+
+							if (Clear && !Blank)
+							{
+								Owner = &D;
+								Association = ECommentAssociation::Leading;
+								Width = Start - C.Range.End;
+							}
+						}
+						if (C.Range.Begin >= D.Meta->SourceRange.End &&
+						    C.Range.Position.Begin.Line == D.Meta->SourceRange.Position.End.Line)
+						{
+							auto Gap = std::string_view(Doc.Text).substr(
+							    D.Meta->SourceRange.End, C.Range.Begin - D.Meta->SourceRange.End);
+							if (Gap.find_first_not_of(" \t\r") == std::string_view::npos &&
+							    C.Range.Begin - D.Meta->SourceRange.End < Width)
+							{
+								Owner = &D;
+								Association = ECommentAssociation::Trailing;
+								Width = C.Range.Begin - D.Meta->SourceRange.End;
 							}
 						}
 					}
@@ -4044,15 +4081,16 @@ namespace VeroScript
 
 				if (!Owner)
 				{
-					for (auto& D : Decls)
+					for (auto* Declaration : Candidates.Declarations)
 					{
+						auto& D = *Declaration;
 						if (D.View.Target == EAnnotationTarget::Class ||
 						    D.View.Target == EAnnotationTarget::Struct ||
 						    D.View.Target == EAnnotationTarget::Interface ||
 						    D.View.Target == EAnnotationTarget::Namespace)
 						{
 							const auto& R = D.Meta->SourceRange;
-							if (R.SourceId == Doc.Id && R.Begin <= C.Range.Begin && R.End >= C.Range.End &&
+							if (R.Begin <= C.Range.Begin && R.End >= C.Range.End &&
 							    R.End - R.Begin < Width)
 							{
 								Owner = &D;
@@ -4139,9 +4177,14 @@ namespace VeroScript
 			}
 		}
 
+		std::size_t ResolvedNodes = 0;
 		for (auto& N : Meta.Nodes)
 		{
-			(void)TryResolveFirstSourceOrigin(Meta, N.Range, N.Origin);
+			if ((ResolvedNodes++ & 255u) == 0u)
+			{
+				CheckAnalysisCancellation();
+			}
+			(void)TryResolveFirstSourceOrigin(Documents, N.Range, N.Origin);
 		}
 		P.SourceMetadata = P.CompileProcessingSession->Metadata;
 	}
@@ -4435,10 +4478,11 @@ namespace VeroScript
 			TrimComments(D.Comments, PolicyFor(D.ModuleId));
 		}
 
+		const FSourceDocumentIndex Documents(*S->Metadata);
 		auto Declarations = Collect(P);
 		for (auto& D : Declarations)
 		{
-			const auto Policy = S->Metadata->FindDocument(D.Meta->SourceRange.SourceId)
+			const auto Policy = Documents.FindDocument(D.Meta->SourceRange.SourceId)
 			    ? PolicyFor(D.View.ModulePath)
 			    : ECommentRetention::Unavailable;
 			D.Meta->CommentRetention = Policy;
@@ -4481,8 +4525,8 @@ namespace VeroScript
 
 		for (auto& N : S->Metadata->Nodes)
 		{
-			const auto Policy = S->Metadata->FindDocument(N.Range.SourceId) ? PolicyFor(N.ModuleId)
-			                                                                : ECommentRetention::Unavailable;
+			const auto Policy = Documents.FindDocument(N.Range.SourceId) ? PolicyFor(N.ModuleId)
+			                                                            : ECommentRetention::Unavailable;
 			N.CommentRetention = Policy;
 			TrimComments(N.Comments, Policy);
 			if (Policy == ECommentRetention::NoComments || Policy == ECommentRetention::Unavailable)

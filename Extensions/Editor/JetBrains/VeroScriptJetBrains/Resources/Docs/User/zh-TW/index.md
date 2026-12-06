@@ -1,11 +1,11 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## 安裝
 
-透過「設定 → 外掛 → 從磁碟安裝」安裝 ZIP。Rider 2026.2.2（262.10315.191）是 SDK 驗證基準與宣告的最低組建；更高版本仍需相容性驗證。編輯、執行、檢查與本機偵錯需要解壓 相容的 Runtime，在「語言和框架 → VeroScript」選擇根目錄，直下包含 `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/`、`localization/`。專案個人 Runtime 優先於應用預設值；兩項皆空則透過 `PATH` 尋找。基礎著色不需 Runtime。替換工具後重新啟動語言服務。
+透過「設定 → 外掛 → 從磁碟安裝」安裝 ZIP。IntelliJ IDEA 與 Rider 自 2026.1.2 至 2026.2 系列使用同一份 ZIP。IDE 必須提供 IntelliJ Platform LSP 支援。編輯、執行、檢查與本機偵錯需要解壓 相容的 Runtime，在「語言和框架 → VeroScript」選擇根目錄，直下包含 `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/`、`localization/`。專案個人 Runtime 優先於應用預設值；兩項皆空則透過 `PATH` 尋找。基礎著色不需 Runtime。替換工具後重新啟動語言服務。
 
 更新或移動 Runtime 時，保留完整的解壓目錄，包括 `Vm/` 及配套原生程式庫。
-工具負責提供預設 VM，不需新增 Rider 設定。
+工具提供預設 VM，無須額外設定 IDE。
 
 ## 設定
 
@@ -20,6 +20,8 @@
 VeroScript 設定中的「在空程式碼區塊內按 Enter 時，將左大括號移到新行」預設啟用。在同一行的空宣告區塊或控制區塊內按 Enter，會將左大括號移至獨立行，並將游標放在內部縮排處。註解、字串、選取範圍、多游標及不明確或跨行的標頭使用一般 Enter。只修改此設定不會重新啟動 LSP；全文及範圍格式化仍採用伺服器樣式。
 
 診斷保留 Runtime 的結果。`void t(){}` 是合法的完整函式；`void t` 尚未完成，需要 `()`。編輯期間的診斷會保留，並在伺服器接受補全後的程式碼時清除。
+
+在 IDE 中開啟專案並選擇相符的 Runtime。語言伺服器會探索專案已安裝的套件，包括 GUI 相依性。導覽至套件的虛擬原始碼會開啟唯讀快照。套件變更或語言伺服器重新啟動後，請從專案原始碼再次導覽。
 
 ## 路徑
 
@@ -54,7 +56,7 @@ attach/domain 可填預期執行域 ID，不需本機 Runtime 或目前檔案。
 
 ## 排查
 
-透過語言服務狀態、偵錯主控台與 IDE 記錄排查，使用同一 Runtime 的完整工具。接入目標為本機 Rider 專案與 Windows/Linux x64 Runtime；其他 IDE、Remote Development、Windows 直接啟動 WSL、macOS/ARM64、真實應用或 UE 執行域整合須另行驗收。
+透過語言服務狀態、偵錯主控台與 IDE 記錄排查，使用同一 Runtime 的完整工具。在 IntelliJ IDEA 或 Rider 的本機專案中使用相符的 Runtime 工具。外掛相容性、原生 Runtime 通訊和應用程式宿主偵錯需分開驗證。遠端開發或從 Windows 啟動 WSL 需另行驗證。
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptApplication.h"
+#include "VeroScriptApplicationOptions.h"
 #include "VeroScriptExecutable.h"
 #include "VeroScriptProcess.h"
 #include "VeroScriptHost.h"
@@ -11,10 +12,6 @@
 #include "VeroScriptBytecodeVmAssembly.h"
 #if defined(VEROSCRIPT_APPLICATION_PACKAGES)
 #include "VeroScriptApplicationPackages.h"
-#endif
-#if defined(VEROSCRIPT_WITH_GUI)
-#include "VeroScriptGuiTools.h"
-#include "VeroScriptGuiServices.h"
 #endif
 #include <filesystem>
 #include <iostream>
@@ -26,6 +23,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
+#include <cstdio>
+#include <fcntl.h>
+#include <io.h>
+#endif
 #elif defined(__linux__)
 #include <unistd.h>
 #elif defined(__APPLE__)
@@ -62,6 +64,139 @@ namespace
 		return {};
 		#endif
 	}
+	std::string AbsolutePath(std::string_view Path)
+	{
+		return Path.empty() ? std::string{} : PathUtil::ToUtf8(fs::absolute(PathUtil::FromUtf8(Path)).lexically_normal());
+	}
+
+	std::shared_ptr<const FProtection> ApplicationProtection(std::string_view Crypto, std::string_view Keyring,
+	    bool RequireSignature)
+	{
+		if (Crypto.empty() && Keyring.empty() && !RequireSignature) return {};
+		if (Crypto.empty() || Keyring.empty())
+			throw std::runtime_error("protection requires an explicit crypto library and trusted keyring");
+		FDiagnostic Error;
+		auto Provider = LoadSodiumCrypto(AbsolutePath(Crypto), Error);
+		if (!Provider) throw std::runtime_error(Error.Message);
+		auto Keys = LoadProtectionKeys(AbsolutePath(Keyring), Error);
+		if (!Keys) throw std::runtime_error(Error.Message);
+		FTrustPolicy Policy;
+		Policy.RequireSignature = RequireSignature;
+		return std::make_shared<FProtection>(std::move(Provider), std::move(Keys), std::move(Policy));
+	}
+
+	std::shared_ptr<const FApplication> OpenApplication(std::string& File, const FApplicationServices& Services,
+	    FDiagnostic& Error)
+	{
+		const auto P = PathUtil::FromUtf8(File);
+		auto Extension = PathUtil::ToUtf8(P.extension());
+		std::transform(Extension.begin(), Extension.end(), Extension.begin(), [](unsigned char C)
+		{
+			return static_cast<char>(std::tolower(C));
+		});
+		if (Extension == ".vsapp" || Extension == ".zip" || fs::is_directory(P) || P.filename() == "veroscript-app.json")
+		{
+			return FApplication::Open(P.filename() == "veroscript-app.json" ? PathUtil::ToUtf8(P.parent_path()) : File,
+			    Services, Error);
+		}
+		std::vector<std::uint8_t> Bytes;
+		if (ReadExecutableApplication(File, Bytes, Error))
+			return FApplication::Open(std::move(Bytes), Services, Error);
+		#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
+		if (fs::exists(P.parent_path() / "veroscript-app.json"))
+		{
+			File = PathUtil::ToUtf8(P.parent_path());
+			return FApplication::Open(File, Services, Error);
+		}
+		#endif
+		return {};
+	}
+
+	#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+	using Application::Detail::FApplicationArguments;
+	std::string EffectiveApplicationFile(const FApplicationArguments& Arguments, const std::string& DefaultFile)
+	{
+		return Arguments.File.empty() ? DefaultFile : AbsolutePath(Arguments.File);
+	}
+
+	bool SameApplicationTrust(const FApplicationArguments& A, const FApplicationArguments& B)
+	{
+		return A.Get("--crypto-library") == B.Get("--crypto-library") && A.Get("--keyring") == B.Get("--keyring") &&
+		    A.Get("--require-signature") == B.Get("--require-signature");
+	}
+
+	bool SameApplicationMetadataSources(const FApplicationArguments& A, const FApplicationArguments& B)
+	{
+		return A.File == B.File && A.Get("--path") == B.Get("--path") && SameApplicationTrust(A, B);
+	}
+
+	void ValidateApplicationAliases(const std::map<std::string, std::string>& Aliases)
+	{
+		for (const auto& [Name, Role] : Aliases)
+		{
+			const auto Option = "--" + Name;
+			const auto Canonical = Application::Detail::BackendOptionService(Option, {});
+			if (Application::Detail::ApplicationValueOption(Option) || Application::Detail::ApplicationFlagOption(Option) ||
+			    Option == "--component-info" || ((Canonical == "vm" || Canonical == "jit") && Canonical != Role))
+			{
+				throw std::runtime_error("module backend option conflicts with " + Option);
+			}
+		}
+	}
+
+	struct FApplicationAliasMetadata
+	{
+		std::map<std::string, std::string> Options;
+		std::shared_ptr<const Packages::FInstalledEnvironment> Installed;
+		std::string Identity;
+	};
+
+	FApplicationAliasMetadata ReadApplicationAliasMetadata(const FApplicationArguments& Arguments,
+	    const std::string& DefaultFile, const std::string& Executable,
+	    const std::shared_ptr<const FProtection>& Protection)
+	{
+		FApplicationAliasMetadata Metadata;
+		auto File = EffectiveApplicationFile(Arguments, DefaultFile);
+		if (File.empty()) return Metadata;
+		auto Services = CreateApplicationServices();
+		Services.Protection = Protection;
+		FDiagnostic Error;
+		const auto App = OpenApplication(File, Services, Error);
+		if (!App) throw std::runtime_error(Error.Code + ": " + Error.Message);
+		Metadata.Identity = App->GetIdentity();
+		bool Bundled = false;
+		std::string Failure;
+		if (!InspectBundledApplicationBackendOptions(*App, Bundled, Metadata.Options, Failure))
+			throw std::runtime_error(Failure);
+		if (!Bundled)
+		{
+			Packages::FRunEnvironmentRequest Request;
+			Request.Executable = Executable;
+			Request.StartupDirectory = PathUtil::ToUtf8(fs::current_path());
+			Request.Selection.Path = AbsolutePath(Arguments.Get("--path"));
+			const auto Path = PathUtil::FromUtf8(File);
+			Request.EntryFile = fs::is_directory(Path) ? PathUtil::ToUtf8(Path / "veroscript-app.json") : File;
+			Packages::FDiagnostic PackageError;
+			// Explicit selection follows the same strict path as normal application execution.
+			if (!Request.Selection.Path.empty())
+			{
+				Packages::FEnvironmentInput Input;
+				Input.Root = Request.Selection.Path;
+				if (!Packages::FPackageManager().Load(Input, Metadata.Installed, PackageError))
+					throw std::runtime_error(PackageError.Code + ": " + PackageError.Message);
+			}
+			else if (!Packages::ResolveRunEnvironment(Request, Metadata.Installed, PackageError))
+				throw std::runtime_error(PackageError.Code + ": " + PackageError.Message);
+			if (Metadata.Installed &&
+			    !Metadata.Installed->GetBackendOptions(Metadata.Options, PackageError, !App->IsSourceEntry()))
+			{
+				throw std::runtime_error(PackageError.Code + ": " + PackageError.Message);
+			}
+		}
+		return Metadata;
+	}
+	#endif
+
 	int Main(const std::vector<std::string>& Args)
 	{
 		try
@@ -71,262 +206,144 @@ namespace
 				std::cout << HostApplicationTargetJson() << '\n';
 				return 0;
 			}
+			const auto Executable = SelfPath();
+			#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
+			constexpr bool Bootstrap = true;
+			const auto& DefaultFile = Executable;
+			#else
+			constexpr bool Bootstrap = false;
+			const std::string DefaultFile;
+			#endif
 			auto Services = CreateApplicationServices();
-			std::map<std::string, std::string> Backends;
-			std::string File, Crypto, Keyring, Runtime, Environment, JitPath, VmPath;
-			#if VEROSCRIPT_RUNTIME_HAS_VM && !defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
-			VmPath = BytecodeVm::RuntimeLibraryPath(SelfPath());
-			#endif
-			const auto ProductVmPath = VmPath;
-			bool Check = false, Delegated = false, RequireSignature = false, VmExplicit = false;
-			std::vector<std::string> ScriptArgs;
-			std::shared_ptr<const IJitBackendFactory> Jit;
-			for (std::size_t I = 1; I < Args.size(); ++I)
-			{
-				const auto& A = Args[I];
-				if (A == "--application-delegated")
-				{
-					if (Delegated)
-					{
-						throw std::runtime_error("duplicate delegation marker");
-					}
-					Delegated = true;
-					continue;
-				}
-				if (A == "--check")
-				{
-					Check = true;
-					continue;
-				}
-				if (A == "--require-signature")
-				{
-					RequireSignature = true;
-					continue;
-				}
-				if (A == "--")
-				{
-					ScriptArgs.insert(ScriptArgs.end(), Args.begin() + I + 1, Args.end());
-					break;
-				}
-				#if defined(VEROSCRIPT_WITH_GUI) || defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
-				if (A == "--platform-backend" || A == "--graphics-backend" || A == "--gui-backend" ||
-				    A == "--image-backend" || A == "--font-backend" || A == "--text-layout-backend")
-				{
-					if (++I == Args.size() || Args[I].empty())
-					{
-						throw std::runtime_error("missing GUI backend option value");
-					}
-					Backends[A.substr(2, A.size() - 2 - std::string("-backend").size())] = Args[I];
-					continue;
-				}
-				#endif
-				if (A == "--application-file" || A == "--crypto-library" || A == "--keyring" || A == "--runtime" || A == "--path" || A == "--application-cache" || A == "--stdlib-path" || A == "--jit-backend" || A == "--vm-backend")
-				{
-					if (++I == Args.size() || Args[I].empty())
-					{
-						throw std::runtime_error("missing application option value");
-					}
-					if (A == "--jit-backend" || A == "--vm-backend")
-					{
-						const auto& Choice = Args[I];
-						if (Choice.find_first_of("/\\.") == std::string::npos && !(A == "--vm-backend" && Choice == "vs-bytecode"))
-						{
-							Backends[A == "--vm-backend" ? "vm" : "jit"] = Choice;
-							if (A == "--jit-backend")
-							{
-								JitPath.clear();
-							}
-							else
-							{
-								VmExplicit = false;
-								VmPath = ProductVmPath;
-							}
-							continue;
-						}
-						if (A == "--vm-backend" && Choice == "vs-bytecode")
-						{
-							VmExplicit = !ProductVmPath.empty();
-							VmPath = ProductVmPath;
-							Backends["vm"] = VmExplicit ? "" : Choice;
-							continue;
-						}
-						Backends[A == "--vm-backend" ? "vm" : "jit"] = "";
-						if (A == "--vm-backend")
-						{
-							VmExplicit = true;
-						}
-					}
-					const auto P = PathUtil::ToUtf8(fs::absolute(PathUtil::FromUtf8(Args[I])).lexically_normal());
-					if (A == "--application-file")
-					{
-						File = P;
-					}
-					else if (A == "--crypto-library")
-					{
-						Crypto = P;
-					}
-					else if (A == "--keyring")
-					{
-						Keyring = P;
-					}
-					else if (A == "--runtime")
-					{
-						Runtime = P;
-					}
-					else if (A == "--path")
-					{
-						Environment = P;
-					}
-					else if (A == "--stdlib-path")
-					{
-						Services.StandardLibraryPaths.push_back(P);
-					}
-					else if (A == "--jit-backend")
-					{
-						JitPath = P;
-					}
-					else if (A == "--vm-backend")
-					{
-						VmPath = P;
-					}
-					else
-					{
-						Services.CacheRoot = P;
-					}
-					continue;
-				}
-				#if !defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
-				if (File.empty())
-				{
-					File = PathUtil::ToUtf8(fs::absolute(PathUtil::FromUtf8(A)).lexically_normal());
-					continue;
-				}
-				#endif
-				ScriptArgs.insert(ScriptArgs.end(), Args.begin() + I, Args.end());
-				break;
-			}
-			if (!Crypto.empty() || !Keyring.empty() || RequireSignature)
-			{
-				if (Crypto.empty() || Keyring.empty())
-				{
-					throw std::runtime_error("protection requires an explicit crypto library and trusted keyring");
-				}
-				FDiagnostic E;
-				auto Provider = LoadSodiumCrypto(Crypto, E);
-				if (!Provider)
-				{
-					throw std::runtime_error(E.Message);
-				}
-				auto Keys = LoadProtectionKeys(Keyring, E);
-				if (!Keys)
-				{
-					throw std::runtime_error(E.Message);
-				}
-				FTrustPolicy Policy;
-				Policy.RequireSignature = RequireSignature;
-				Services.Protection = std::make_shared<FProtection>(std::move(Provider), std::move(Keys), std::move(Policy));
-			}
-			Services.AnalysisOnly = Check;
-			#if defined(VEROSCRIPT_WITH_GUI)
-			auto GuiService = Gui::CreateCommandLineService();
-			auto GuiTools = GuiService->CreateRegistration();
-			FCommandLineValues GuiValues;
-			for (const auto& Backend : Backends)
-			{
-				// Execution backend choices are handled by the runtime, not the GUI adapter.
-				if (Backend.first == "vm" || Backend.first == "jit")
-				{
-					continue;
-				}
-				GuiValues.emplace(Backend.first + "-backend", std::vector<std::string>{Backend.second});
-			}
-			std::string GuiError;
-			FHostBindingRegistry GuiBindings;
-			if (!GuiTools.Module.Configure({}, GuiValues, GuiTools.Module.UserData, GuiError) ||
-			    !GuiTools.RegisterBindings(GuiBindings, GuiError))
-			{
-				throw std::runtime_error(GuiError);
-			}
-			Services.PreparePackage = [&GuiTools](const auto& Package, auto& Error)
-			{
-				return !Package.HostMetadata.count("veroscript.gui.contract") || GuiTools.UseArtifact(Package, Error);
-			};
-			#endif
+			using Application::Detail::ScanApplicationArguments;
+			auto Arguments = ScanApplicationArguments(Args, Bootstrap);
 			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
 			std::shared_ptr<const Packages::FInstalledEnvironment> Installed;
-			if (!Environment.empty())
+			std::string ProbedApplicationIdentity;
+			if (Arguments.UnresolvedAlias)
+			{
+				const auto Trial = ScanApplicationArguments(Args, Bootstrap, {}, true);
+				const auto Crypto = Arguments.Get("--crypto-library");
+				const auto Keyring = Arguments.Get("--keyring");
+				const bool RequireSignature = !Arguments.Get("--require-signature").empty();
+				// Only the confirmed prefix may select a native protection library.
+				if (Crypto.empty() == Keyring.empty())
+				{
+					Services.Protection = ApplicationProtection(Crypto, Keyring, RequireSignature);
+					const auto Try = [&](const FApplicationArguments& Candidate)
+					{
+						if (!SameApplicationTrust(Candidate, Arguments)) return false;
+						FApplicationAliasMetadata Metadata;
+						try
+						{
+							Metadata = ReadApplicationAliasMetadata(Candidate, DefaultFile, Executable, Services.Protection);
+						}
+						catch (const std::exception&)
+						{
+							// A trial can include host-shaped tokens that belong to the script.
+							return false;
+						}
+						if (Metadata.Options.empty()) return false;
+						auto Resolved = ScanApplicationArguments(Args, Bootstrap, Metadata.Options);
+						if (!Resolved.UsedAlias || !SameApplicationMetadataSources(Candidate, Resolved)) return false;
+						ValidateApplicationAliases(Metadata.Options);
+						Installed = std::move(Metadata.Installed);
+						ProbedApplicationIdentity = std::move(Metadata.Identity);
+						Arguments = std::move(Resolved);
+						return true;
+					};
+					if (!Try(Trial) && !SameApplicationMetadataSources(Trial, Arguments)) Try(Arguments);
+				}
+			}
+			#endif
+			if (!Arguments.Error.empty()) throw std::runtime_error(Arguments.Error);
+			std::string File = Arguments.File.empty() ? DefaultFile : AbsolutePath(Arguments.File);
+			if (File.empty())
+				throw std::runtime_error("usage: veroscript-runtime [options] application.vsapp [-- args...]");
+			const auto Environment = AbsolutePath(Arguments.Get("--path"));
+			const auto Runtime = AbsolutePath(Arguments.Get("--runtime"));
+			const auto Crypto = AbsolutePath(Arguments.Get("--crypto-library"));
+			const auto Keyring = AbsolutePath(Arguments.Get("--keyring"));
+			const bool RequireSignature = !Arguments.Get("--require-signature").empty();
+			if (!Services.Protection) Services.Protection = ApplicationProtection(Crypto, Keyring, RequireSignature);
+			if (const auto Cache = Arguments.Get("--application-cache"); !Cache.empty())
+				Services.CacheRoot = AbsolutePath(Cache);
+			const bool Check = !Arguments.Get("--check").empty();
+			bool Delegated = false, VmExplicit = false;
+			std::map<std::string, std::string> Backends;
+			std::string JitPath, VmPath;
+			#if VEROSCRIPT_RUNTIME_HAS_VM && !defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
+			VmPath = BytecodeVm::RuntimeLibraryPath(Executable);
+			#endif
+			const auto ProductVmPath = VmPath;
+			for (const auto& Option : Arguments.Host)
+			{
+				if (Option.Name == "--application-delegated")
+				{
+					if (Delegated) throw std::runtime_error("duplicate delegation marker");
+					Delegated = true;
+				}
+				else if (Option.Name == "--stdlib-path")
+					Services.StandardLibraryPaths.push_back(AbsolutePath(Option.Value));
+				const auto& Service = Option.Service;
+				const auto Choice = Option.Value;
+				if (Service.empty()) continue;
+				if (Service != "vm" && Service != "jit")
+				{
+					Backends[Service] = Choice;
+					continue;
+				}
+				if (Service == "vm" && Choice == "vs-bytecode")
+				{
+					VmExplicit = !ProductVmPath.empty();
+					VmPath = ProductVmPath;
+					Backends["vm"] = VmExplicit ? "" : std::string(Choice);
+					continue;
+				}
+				const bool IsPath = Choice.find_first_of("/\\.") != std::string_view::npos;
+				Backends[Service] = IsPath ? std::string{} : std::string(Choice);
+				const auto Path = IsPath ? AbsolutePath(Choice) : std::string{};
+				if (Service == "vm")
+				{
+					VmExplicit = IsPath;
+					VmPath = IsPath ? Path : ProductVmPath;
+				}
+				else JitPath = Path;
+			}
+			const std::vector<std::string> ScriptArgs(Args.begin() + Arguments.ScriptStart, Args.end());
+			std::shared_ptr<const IJitBackendFactory> Jit;
+			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+			if (!Environment.empty() && !Installed)
 			{
 				Packages::FEnvironmentInput Input;
 				Input.Root = Environment;
-				Packages::FDiagnostic E;
-				if (!Packages::FPackageManager().Load(Input, Installed, E))
-				{
-					throw std::runtime_error(E.Code + ": " + E.Message);
-				}
+				Packages::FDiagnostic Error;
+				if (!Packages::FPackageManager().Load(Input, Installed, Error))
+					throw std::runtime_error(Error.Code + ": " + Error.Message);
+				std::map<std::string, std::string> Options;
+				if (!Installed->GetBackendOptions(Options, Error))
+					throw std::runtime_error(Error.Code + ": " + Error.Message);
+				ValidateApplicationAliases(Options);
 			}
+			#endif
+			Services.AnalysisOnly = Check;
+			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
 			Packages::FCoreEnvironmentOptions Options;
 			Options.SelectedBackends = Backends;
-			#if defined(VEROSCRIPT_WITH_GUI)
-			Options.BaseBindings = &GuiBindings;
-			ConfigurePackageApplicationServices(Services, Installed, Options,
-			    [&GuiTools](auto Providers, auto Environment, auto SelectBackend)
-			{
-				Gui::FScriptServices Runtime;
-				Runtime.ReadResource = Gui::MakeGuiResourceReader(Environment);
-				Runtime.Application = Gui::MakeRegisteredServiceFactories(std::move(Providers), std::move(Environment));
-				Runtime.DefaultBackend = std::move(SelectBackend);
-				GuiTools.SetRuntimeServices(std::move(Runtime));
-			});
-			#else
 			ConfigurePackageApplicationServices(Services, Installed, Options);
-			#endif
-			#else
+			#elif !defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
 			if (!Environment.empty())
 			{
 				throw std::runtime_error("this host has no package runtime adapter");
 			}
 			#endif
-			#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
-			if (File.empty())
-			{
-				File = SelfPath();
-			}
-			#endif
-			if (File.empty())
-			{
-				throw std::runtime_error("usage: veroscript-runtime [options] application.vsapp [-- args...]");
-			}
-			std::shared_ptr<const FApplication> App;
 			FDiagnostic E;
-			const auto P = PathUtil::FromUtf8(File);
-			auto Extension = PathUtil::ToUtf8(P.extension());
-			std::transform(Extension.begin(), Extension.end(), Extension.begin(), [](unsigned char C)
-			{
-				return static_cast<char>(std::tolower(C));
-			});
-			if (Extension == ".vsapp" || Extension == ".zip" || fs::is_directory(P) || P.filename() == "veroscript-app.json")
-			{
-				App = FApplication::Open(P.filename() == "veroscript-app.json" ? PathUtil::ToUtf8(P.parent_path()) : File, Services, E);
-			}
-			else
-			{
-				std::vector<std::uint8_t> Bytes;
-				if (ReadExecutableApplication(File, Bytes, E))
-				{
-					App = FApplication::Open(std::move(Bytes), Services, E);
-				}
-				#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
-				else if (fs::exists(P.parent_path() / "veroscript-app.json"))
-				{
-					File = PathUtil::ToUtf8(P.parent_path());
-					App = FApplication::Open(File, Services, E);
-				}
-				#endif
-			}
-			if (!App)
-			{
-				throw std::runtime_error(E.Code + ": " + E.Message);
-			}
+			const auto App = OpenApplication(File, Services, E);
+			if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+			if (!ProbedApplicationIdentity.empty() && ProbedApplicationIdentity != App->GetIdentity())
+				throw std::runtime_error("application changed while resolving backend options");
+			#endif
 			std::string RuntimeExe;
 			std::shared_ptr<const void> RuntimeLease;
 			#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
@@ -360,9 +377,11 @@ namespace
 				Process.Arguments.push_back("--require-signature");
 			}
 			if (!Environment.empty())
-			{
 				Process.Arguments.insert(Process.Arguments.end(), {"--path", Environment});
-			}
+			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+			else if (Installed)
+				Process.Arguments.insert(Process.Arguments.end(), {"--path", Installed->GetLayout().Root});
+			#endif
 			for (const auto& Backend : Backends)
 			{
 				if (Backend.second.empty())
@@ -371,6 +390,8 @@ namespace
 				}
 				Process.Arguments.insert(Process.Arguments.end(), {"--" + Backend.first + "-backend", Backend.second});
 			}
+			for (const auto& Root : Services.StandardLibraryPaths)
+				Process.Arguments.insert(Process.Arguments.end(), {"--stdlib-path", Root});
 			for (const auto& Root : RuntimeStdlib)
 			{
 				Process.Arguments.insert(Process.Arguments.end(), {"--stdlib-path", Root});
@@ -388,6 +409,15 @@ namespace
 			Process.InheritEnvironment = true;
 			Process.TimeoutMilliseconds = 0;
 			Process.MaxOutputBytes = 0;
+			#if defined(_WIN32)
+			// The child pipes already contain the Runtime's output bytes.
+			for (auto* Stream : {stdout, stderr})
+			{
+				const int Descriptor = _fileno(Stream);
+				if (Descriptor >= 0 && _setmode(Descriptor, _O_BINARY) == -1)
+					throw std::runtime_error("cannot set binary mode for Runtime output forwarding");
+			}
+			#endif
 			Process.Output = [](std::string_view Text, bool Error)
 			{
 				auto& Stream = Error ? std::cerr : std::cout;
@@ -434,10 +464,6 @@ namespace
 			Config.ScriptArgs = Views;
 			Config.ModuleEnvironment = Services.Environment;
 			Session.ApplyConfig(Config);
-			#if defined(VEROSCRIPT_WITH_GUI)
-			// The environment adapter borrows GuiBindings until application preparation completes.
-			Session.GetBindingRegistry() = GuiBindings;
-			#endif
 			const auto Loaded = Session.LoadApplication(App);
 			if (!Loaded.bSuccess)
 			{
@@ -460,6 +486,24 @@ namespace
 				                                     : Session.SetJitBackendPath(Found->second, Error)))
 				{
 					throw std::runtime_error(Error);
+				}
+			}
+			for (const auto& [Role, Choice] : Backends)
+			{
+				if (Role == "vm" || Role == "jit" || Choice == DisabledBackend || Choice.empty()) continue;
+				const auto Environment = Session.GetModuleEnvironment();
+				if (Check && Environment && Environment->GetDescription().SelectedBackends.count(Role))
+				{
+					// Package assembly already checked explicit IDs. Analysis does not register providers.
+					continue;
+				}
+				if (!Environment || std::none_of(Environment->GetDescription().ServiceProviders.begin(),
+				        Environment->GetDescription().ServiceProviders.end(), [&](const auto& Provider)
+				{
+					return Provider.ServiceId == Role && (Choice == AutomaticBackend || Provider.BackendId == Choice);
+				}))
+				{
+					throw std::runtime_error("application backend is unavailable: " + Role + "=" + Choice);
 				}
 			}
 			return Check ? 0 : Session.Run().ExitCode;

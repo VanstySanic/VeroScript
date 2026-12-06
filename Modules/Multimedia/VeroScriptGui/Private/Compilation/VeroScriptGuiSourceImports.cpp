@@ -6,7 +6,7 @@
 #include "VeroScriptGuiMarkupGeneration.h"
 #include "Bindings/VeroScriptGuiScriptLibrary.h"
 #include "VeroScriptGuiVersion.h"
-#include "VeroScriptLexer.h"
+#include "VeroScriptScriptFragment.h"
 #include "VeroScriptPackage.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptPath.h"
@@ -18,9 +18,9 @@ namespace VeroScript::Gui
 	namespace
 	{
 		constexpr const char* ProcessorId = "veroscript.gui.source-imports";
-		std::string ConfigurationKey()
+		std::string ConfigurationKey(const std::string& FrameworkPath)
 		{
-			return "source-imports-7:" + GetGuiScriptLibraryPath() + ':' + std::string(GetGuiCompilationFingerprint());
+			return "source-imports-7:" + FrameworkPath + ':' + std::string(GetGuiCompilationFingerprint());
 		}
 		bool DirectiveToken(const std::vector<FToken>& Tokens, std::size_t Index)
 		{
@@ -87,9 +87,9 @@ namespace VeroScript::Gui
 		bool MacroNeedsGui(std::string_view Body, bool ConservativeNames = false)
 		{
 			if (HasScriptCompileExtensionImport(Body)) return true;
-			VeroScriptLexer Lexer(Body);
-			const auto& Tokens = Lexer.Tokenize();
-			if (Lexer.HasError()) return true;
+			const auto Tokenized = TokenizeScript(Body);
+			const auto& Tokens = Tokenized.Tokens;
+			if (!Tokenized.Error.empty()) return true;
 			for (std::size_t Index = 0; Index < Tokens.size(); ++Index)
 			{
 				const auto Text = Tokens[Index].Lexeme;
@@ -134,10 +134,17 @@ namespace VeroScript::Gui
 		class FSourceImports final : public ICompileProcessor
 		{
 		public:
-			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			FSourceImports(std::string FrameworkPath, FGuiCompilerOutputOperations OutputOperations)
+			    : FrameworkPath(std::move(FrameworkPath)), OutputOperations(std::move(OutputOperations))
 			{
+			}
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& ProcessingOutput) override
+			{
+				const auto Module = PathUtil::FromUtf8(Context.ModuleId);
+				const auto Framework = PathUtil::FromUtf8(FrameworkPath);
 				if (!Context.Source || IsGuiScriptLibraryPath(Context.ModuleId) ||
-				    PathUtil::FromUtf8(Context.ModuleId).extension() == ".vswml")
+				    PathUtil::Equal(Context.ModuleId, FrameworkPath) ||
+				    Module.parent_path() == Framework.parent_path() / "Gui" || Module.extension() == ".vswml")
 				{
 					return; // ML's generated source imports its framework itself.
 				}
@@ -145,13 +152,13 @@ namespace VeroScript::Gui
 				{
 					Context.CheckCancelled();
 				}
-				VeroScriptLexer Lexer(Context.Source->Text, Context.ModuleId);
-				const auto& Tokens = Lexer.Tokenize();
+				const auto Tokenized = TokenizeScript(Context.Source->Text, Context.ModuleId);
+				const auto& Tokens = Tokenized.Tokens;
 				// Inspect macro bodies as well as ordinary syntax. Identifier pasting,
 				// stringification and unknown directives keep the conservative fallback.
 				// Compiler imports have already been masked by the source bootstrap.
 				// Inspect its retained input so source-enabled generators keep the same fallback.
-				bool Needed = Lexer.HasError() || std::any_of(Context.SourceMetadata.Documents.begin(), Context.SourceMetadata.Documents.end(), [&](const auto& Document)
+				bool Needed = !Tokenized.Error.empty() || std::any_of(Context.SourceMetadata.Documents.begin(), Context.SourceMetadata.Documents.end(), [&](const auto& Document)
 				{
 					return Document.ModuleId == Context.ModuleId && HasScriptCompileExtensionImport(Document.Text);
 				});
@@ -185,12 +192,34 @@ namespace VeroScript::Gui
 					Range.Begin = Range.End = Context.Source->Text.size();
 					// Re-export also covers consumers of a provider's GUI-valued public macros.
 					// Append before preprocessing, preserving the original bytes and diagnostic positions.
-					Output.EditSource(Range, "\n\nexport import " + GuiQuote(GetGuiScriptLibraryPath()) + ";\n");
+					FGuiCompilerOutput Output(ProcessingOutput, OutputOperations);
+					Output.EditSource(Range, "\n\nexport import " + GuiQuote(FrameworkPath) + ";\n", {});
 				}
 			}
+		private:
+			std::string FrameworkPath;
+			FGuiCompilerOutputOperations OutputOperations;
 		};
 	} // namespace
 
+	FCompileProcessorDesc MakeGuiSourceImportProcessor(std::string FrameworkPath, FGuiCompilerOutputOperations OutputOperations)
+	{
+		FCompileProcessorDesc Processor;
+		Processor.ProcessorId = ProcessorId;
+		Processor.ReadDependenciesAsSource = true;
+		Processor.Version = Version;
+		Processor.ConfigurationKey = ConfigurationKey(FrameworkPath);
+		Processor.Phases = CompilePhaseMask(ECompileProcessingPhase::RawSource);
+		Processor.Operations = CompileOperationMask(ECompileOperation::EditSource);
+		Processor.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Processor.Factory = [FrameworkPath = std::move(FrameworkPath), OutputOperations = std::move(OutputOperations)]
+		{
+			return std::make_unique<FSourceImports>(FrameworkPath, OutputOperations);
+		};
+		return Processor;
+	}
+
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER) && !defined(VEROSCRIPT_GUI_ANALYSIS_COMPILER)
 	bool RemoveGuiSourceImports(FCompileProcessingOptions& Options, std::string& Error)
 	{
 		if (!Options.Registry) return true;
@@ -201,7 +230,7 @@ namespace VeroScript::Gui
 			return Processor.ProcessorId == ProcessorId;
 		});
 		if (Found == Processors.end()) return true;
-		if (!Options.Registry->IsFrozen() || Found->Version != Version || Found->ConfigurationKey != ConfigurationKey())
+		if (!Options.Registry->IsFrozen() || Found->Version != Version || Found->ConfigurationKey != ConfigurationKey(GetGuiScriptLibraryPath()))
 		{
 			Error = "gui.source_import_configuration_conflict";
 			return false;
@@ -290,22 +319,12 @@ namespace VeroScript::Gui
 				if (Processor.ProcessorId == "veroscript.gui.markup")
 				{
 					Processor = MakeGuiMarkupProcessor(std::make_shared<FGuiCompilationConfiguration>(Compilation),
-					    Processor.ConfigurationKey, true);
+					    Processor.ConfigurationKey, StaticGuiCompilerOutputOperations(), true);
 				}
 				if (!Registry->Register(Processor, Error)) return false;
 			}
 		}
-		FCompileProcessorDesc Processor;
-		Processor.ProcessorId = ProcessorId;
-		Processor.Version = Version;
-		Processor.ConfigurationKey = ConfigurationKey();
-		Processor.Phases = CompilePhaseMask(ECompileProcessingPhase::RawSource);
-		Processor.Operations = CompileOperationMask(ECompileOperation::EditSource);
-		Processor.Subscriptions.push_back({ECompileProcessingEvent::Module});
-		Processor.Factory = []
-		{
-			return std::make_unique<FSourceImports>();
-		};
+		auto Processor = MakeGuiSourceImportProcessor(GetGuiScriptLibraryPath(), StaticGuiCompilerOutputOperations());
 		if (!Registry->Register(std::move(Processor), Error)) return false;
 		Registry->Freeze();
 		Processing.Registry = std::move(Registry);
@@ -325,4 +344,5 @@ namespace VeroScript::Gui
 		Error.clear();
 		return true;
 	}
+#endif
 } // namespace VeroScript::Gui

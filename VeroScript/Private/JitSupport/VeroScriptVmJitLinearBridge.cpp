@@ -1428,11 +1428,17 @@ namespace VeroScript
 			// operand; decline without changing observable VM error state.
 			return true;
 		}
-		if (!JitLoadGlobal(Slot, OutValue))
+		const auto* Storage = ResolveGlobalLoad(Slot);
+		if (!Storage)
 		{
 			return false;
 		}
-		OutHandled = std::holds_alternative<bool>(OutValue) || std::holds_alternative<std::int8_t>(OutValue) || std::holds_alternative<std::uint8_t>(OutValue) || std::holds_alternative<std::int16_t>(OutValue) || std::holds_alternative<std::uint16_t>(OutValue) || std::holds_alternative<std::int32_t>(OutValue) || std::holds_alternative<std::uint32_t>(OutValue) || std::holds_alternative<std::int64_t>(OutValue) || std::holds_alternative<std::uint64_t>(OutValue) || std::holds_alternative<float>(OutValue) || std::holds_alternative<double>(OutValue);
+		// Check the stored tag before copying a speculative operand.
+		OutHandled = Runtime::IsNumericValue(*Storage) || std::holds_alternative<bool>(*Storage);
+		if (OutHandled)
+		{
+			OutValue = *Storage;
+		}
 		return true;
 	}
 

@@ -41,6 +41,8 @@ C++는 ScriptCompileExtensions, C는 vs_interop_session_set_script_compile_optio
 
 도구와 소스 AOT는 같은 준비 프로그램을 사용합니다. 독립 산출물은 처리기 VM을 보존하지 않습니다. JIT는 업무 코드, 컴파일 확장은 항상 VM에서 실행합니다. 캐시는 호스트의 소스/import 키와 함께 설정 및 모든 의존성을 재검증합니다.
 
+소스만 사용하는 부트스트랩에서 실제 읽은 소스와 가져오기 해석 기록이 완전하면, 캐시를 재사용할 때 읽지 않은 오버레이의 내용은 비교 대상에서 제외할 수 있습니다. 재사용 전에 실제 읽은 소스를 확인하고 기록된 가져오기를 다시 해석합니다. 기록이 불완전하거나 바이너리 의존성이 있으면 전체 오버레이 내용이 일치해야 합니다. 캐시를 재사용할 때도 부트스트랩 작업량은 현재 상수 평가 예산에 반영됩니다.
+
 예제: [builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs), [main.vs](../../../Examples/ScriptCompileExtensions/main.vs).
 
 <!-- docs-navigation -->

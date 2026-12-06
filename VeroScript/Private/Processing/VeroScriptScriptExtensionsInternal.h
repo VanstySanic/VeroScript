@@ -3,18 +3,24 @@
 
 #pragma once
 
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptScriptCompileExtensions.h"
 #include "VeroScriptVm.h"
 #include <chrono>
 #include <set>
+#include <stdexcept>
 #include <thread>
 
 namespace VeroScript::ScriptExtensions
 {
 	struct FTask;
 	struct FModule;
+	struct FSourceReadError final : std::runtime_error
+	{
+		using std::runtime_error::runtime_error;
+	};
 	struct FBridgeValue
 	{
 		std::string Type;
@@ -72,9 +78,11 @@ namespace VeroScript::ScriptExtensions
 		void Load(const std::string& Path, const std::string& Entry, std::size_t Depth);
 		std::vector<FSourceRange> Mask(std::string_view Module, std::string& Source, bool Discover = false);
 		bool IsPathAllowed(std::string_view Path) const;
-		std::string Resolve(std::string_view Path, std::string_view Importer, bool EnforceAllowedRoots = true) const;
+		std::string FindImportTarget(std::string_view Path, std::string_view Importer) const;
+		std::string Resolve(std::string_view Path, std::string_view Importer) const;
 		bool ReadSource(std::string_view Path, std::string& Source) const;
-		void RecordContent(const std::string& Path, const std::string& Source);
+		void RecordContent(const std::string& Path, std::string_view Source);
+		void RecordLibraryDecode(const std::string& Path, CompileInputs::FLibraryDecodeProof Proof);
 		FHostObjectHandle CloneValue(const FBridgeValue&);
 
 		FCompileOptions Inputs;
@@ -85,6 +93,7 @@ namespace VeroScript::ScriptExtensions
 		std::vector<FProcessor> Processors;
 		std::map<std::string, FAnnotationDependency> Dependencies;
 		std::map<std::string, std::string> Contents;
+		std::map<std::string, CompileInputs::FLibraryDecodeProof> LibraryDecodes;
 		std::map<std::string, std::vector<FScriptCompileExtensionRoot>> ExtensionDependencies;
 		std::set<std::string> Loaded, Visiting;
 		std::shared_ptr<FModule> Executing;

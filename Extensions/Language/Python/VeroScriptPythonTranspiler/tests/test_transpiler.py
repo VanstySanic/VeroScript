@@ -53,6 +53,209 @@ def finished() -> None:
 
 
 class PythonTranspilerTests(unittest.TestCase):
+	def test_container_comparisons_report_source_locations(self) -> None:
+		cases = (
+			("a: list[int] = [1, 2]", "b: list[int] = [1, 2]", "a == b"),
+			("a: dict[int, int] = {1: 2}", "b: dict[int, int] = {1: 2}", "a != b"),
+			("a: list[list[int]] = [[1, 2]]", "b: list[int] = [1, 2]", "a[0] == b"),
+			("a: set[int] = {1, 2}", "b: set[int] = {1, 2}", "a <= b"),
+		)
+		for left, right, comparison in cases:
+			with self.subTest(comparison=comparison):
+				source = f"def compare() -> bool:\n    {left}\n    {right}\n    return {comparison}\n"
+				result = transpile_source(source, "container-comparison.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				self.assertEqual(result.source, "")
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn("container comparisons require structural semantics", diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("container-comparison.py", 4, 12))
+
+	def test_container_comparison_cli_reports_error_without_output(self) -> None:
+		source = (
+			"def main() -> int:\n"
+			"    a: dict[int, int] = {1: 2}\n"
+			"    b: dict[int, int] = {1: 2}\n"
+			"    return 0 if a == b else 1\n"
+		)
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			input_path = root / "comparison.py"
+			output_path = root / "comparison.vs"
+			input_path.write_text(source, encoding="utf-8")
+			environment = os.environ.copy()
+			environment["PYTHONPATH"] = os.pathsep.join(sys.path)
+			completed = subprocess.run(
+				[sys.executable, "-B", "-m", "veroscript_python_transpiler",
+				 str(input_path), "-o", str(output_path), "--no-validate", "--lang", "en-US"],
+				capture_output=True, text=True, timeout=30, env=environment,
+			)
+			self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+			self.assertIn("container comparisons require structural semantics", completed.stderr)
+			self.assertFalse(output_path.exists())
+
+	def test_project_rejects_comparison_of_imported_containers(self) -> None:
+		with tempfile.TemporaryDirectory() as directory:
+			root = Path(directory)
+			values = root / "values.py"
+			values.write_text("left: list[int] = [1, 2]\nright: list[int] = [1, 2]\n", encoding="utf-8")
+			main = root / "main.py"
+			main.write_text(
+				"from values import left, right\n"
+				"def compare() -> bool:\n"
+				"    return left == right\n",
+				encoding="utf-8",
+			)
+			result = transpile_files((values, main),
+				TranspileProjectOptions(validate_generated_sources=False), project_root=root)
+			self.assertFalse(result.succeeded)
+			self.assertEqual(result.files, ())
+			diagnostic, = result.diagnostics
+			self.assertEqual(diagnostic.code, "PYT2001")
+			self.assertIn("container comparisons require structural semantics", diagnostic.message)
+			self.assertEqual((Path(diagnostic.location.path), diagnostic.location.line), (main.resolve(), 3))
+
+	def test_rich_comparison_methods_report_source_locations(self) -> None:
+		cases = (
+			("a == b", "__eq__", False),
+			("a == b", "__eq__", True),
+			("a != b", "__ne__", True),
+			("a != b", "__eq__", True),
+			("a < b", "__lt__", False),
+			("a < b", "__gt__", True),
+			("a <= b", "__ge__", True),
+			("a > b", "__lt__", True),
+			("a >= b", "__le__", True),
+		)
+		for comparison, method, on_right in cases:
+			with self.subTest(comparison=comparison, method=method, on_right=on_right):
+				left, right = ("Plain", "Rich") if on_right else ("Rich", "Plain")
+				source = (
+					"from __future__ import annotations\n"
+					"class Plain:\n    pass\n"
+					f"class Rich:\n    def {method}(self, other: Plain) -> bool:\n        return True\n"
+					f"def compare(a: {left}, b: {right}) -> bool:\n    return {comparison}\n"
+				)
+				result = transpile_source(source, "rich-comparison.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				self.assertEqual(result.source, "")
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn(f"rich comparison method Rich.{method}", diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("rich-comparison.py", 8, 12))
+
+	def test_rich_comparison_detects_enum_members_and_indexed_instances(self) -> None:
+		sources = (
+			(
+				"from __future__ import annotations\nfrom enum import IntEnum\n"
+				"class Code(IntEnum):\n    A = 1\n    B = 2\n"
+				"    def __eq__(self, other: Code) -> bool:\n        return True\n"
+				"def compare() -> bool:\n    return Code.A == Code.B\n",
+				"Code.__eq__",
+			),
+			(
+				"from __future__ import annotations\nclass Code:\n"
+				"    def __eq__(self, other: Code) -> bool:\n        return True\n"
+				"def compare(values: list[Code]) -> bool:\n    return values[0] == values[1]\n",
+				"Code.__eq__",
+			),
+		)
+		for source, method in sources:
+			with self.subTest(source=source):
+				result = transpile_source(source, "rich-inferred.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				self.assertEqual(result.source, "")
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn(f"rich comparison method {method}", diagnostic.message)
+
+	def test_dictionary_view_comparisons_report_source_locations(self) -> None:
+		for comparison in (
+			"a.keys() == b.keys()",
+			"a.items() != b.items()",
+			"a.values() == b.values()",
+			"(a.keys() if True else b.keys()) == b.keys()",
+		):
+			with self.subTest(comparison=comparison):
+				source = (
+					"def compare() -> bool:\n"
+					"    a: dict[int, int] = {1: 2}\n    b: dict[int, int] = {1: 3}\n"
+					f"    return {comparison}\n"
+				)
+				result = transpile_source(source, "view-comparison.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				self.assertEqual(result.source, "")
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn("dictionary view comparisons", diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("view-comparison.py", 4, 12))
+
+	def test_mixed_wide_integer_and_float_comparisons_report_source_locations(self) -> None:
+		cases = (
+			("Int64", "float", "wide == rounded"),
+			("UInt64", "Float32", "rounded < wide"),
+			("Int64", "float", "(wide + 0) == rounded"),
+			("Int64", "float", "wide == float(wide)"),
+			("Int64", "float", "abs(wide) == abs(rounded)"),
+			("Int64", "float", "min(wide, wide) == rounded"),
+			("Int64", "float", "max(wide, 0) == rounded"),
+			("Int64", "float", "((wide >> 1) << 1) + 1 == rounded"),
+		)
+		for integer_type, float_type, comparison in cases:
+			with self.subTest(comparison=comparison):
+				source = (
+					"from __future__ import annotations\n"
+					"def compare() -> bool:\n"
+					f"    wide: {integer_type} = 1\n"
+					"    wide = (wide << 53) + 1\n"
+					f"    rounded: {float_type} = 9007199254740992.0\n"
+					f"    return {comparison}\n"
+				)
+				result = transpile_source(source, "wide-comparison.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				self.assertEqual(result.source, "")
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn("64-bit integer with a float", diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("wide-comparison.py", 6, 12))
+
+	def test_scalar_and_identity_comparisons_match_python_end_to_end(self) -> None:
+		executable = os.environ.get("VEROSCRIPT_EXECUTABLE")
+		if not executable or not Path(executable).is_file():
+			self.skipTest("VEROSCRIPT_EXECUTABLE is not available")
+		source = (
+			"from __future__ import annotations\n"
+			"class Plain:\n    pass\n"
+			"class OrderingOnly:\n    def __lt__(self, other: OrderingOnly) -> bool:\n        return True\n"
+			"def main() -> None:\n"
+			"    values: list[int] = [1, 2]\n"
+			"    first: Plain = Plain()\n    alias: Plain = first\n    distinct: Plain = Plain()\n"
+			"    ordering_only: OrderingOnly = OrderingOnly()\n"
+			"    word: int = 16777217\n    rounded: float = 16777216.0\n"
+			"    print(10 if values[0] == 1 else 20)\n"
+			"    print(30 if 3 != 4 else 40)\n"
+			"    print(50 if 3 < 4 else 60)\n"
+			'    print(70 if "ab" == "ab" else 80)\n'
+			"    print(90 if first == alias else 100)\n"
+			"    print(110 if first != distinct else 120)\n"
+			"    print(130 if ordering_only == ordering_only else 140)\n"
+			"    print(150 if word == rounded else 160)\n"
+			"    print(170 if rounded < word else 180)\n"		)
+		with tempfile.TemporaryDirectory() as directory:
+			python = subprocess.run([sys.executable, "-c", source + "\nmain()\n"], capture_output=True, text=True, timeout=30)
+			self.assertEqual(python.returncode, 0, python.stderr)
+			result = transpile_source(source, "scalar-comparison.py", TranspileOptions(veroscript_executable=executable))
+			self.assertTrue(result.succeeded, [item.format() for item in result.diagnostics])
+			path = Path(directory) / "generated.vs"
+			path.write_text(result.source, encoding="utf-8", newline="\n")
+			vm = subprocess.run([executable, "--backend=vm", str(path)], capture_output=True, text=True, timeout=30)
+			self.assertEqual(vm.returncode, 0, vm.stderr)
+			self.assertEqual(vm.stdout, python.stdout)
+
 	def test_string_lengths_preserve_unicode_code_points_and_single_evaluation(self) -> None:
 		executable = os.environ.get("VEROSCRIPT_EXECUTABLE")
 		if not executable or not Path(executable).is_file():

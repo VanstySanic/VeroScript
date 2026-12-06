@@ -2,32 +2,24 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiArtifact.h"
+#include "VeroScriptGuiArtifactManifest.h"
 #include "Bindings/VeroScriptGuiScriptLibrary.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptResources.h"
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+#include "VeroScriptApplication.h"
+#endif
 #include <filesystem>
-#include <map>
-#include <set>
 #include <stdexcept>
 
 namespace VeroScript::Gui
 {
+	using Artifact::FManifest;
+	using Artifact::FModuleBase;
+	using Artifact::ManifestKey;
+
 	namespace
 	{
-		constexpr const char* ManifestKey = "veroscript.gui.resources";
-		struct FModuleBase
-		{
-			std::string Path;
-			bool bFramework = false;
-		};
-		struct FManifest
-		{
-			std::string Scope;
-			std::map<std::string, FModuleBase> Modules;
-			std::set<std::string> Resources;
-			std::map<std::string, std::string> Assets;
-		};
-
 		void Write(std::vector<std::uint8_t>& Bytes, const std::string& Text)
 		{
 			if (Text.size() > UINT32_MAX)
@@ -42,75 +34,11 @@ namespace VeroScript::Gui
 			Bytes.insert(Bytes.end(), Text.begin(), Text.end());
 		}
 
-		bool Decode(const std::vector<std::uint8_t>& Bytes, FManifest& Manifest)
-		{
-			if (Bytes.size() > 16 * 1024 * 1024)
-			{
-				return false;
-			}
-			std::size_t Offset = 0;
-			const auto Read = [&](std::string& Text)
-			{
-				if (Bytes.size() - Offset < 4)
-				{
-					return false;
-				}
-				std::uint32_t Length = 0;
-				for (unsigned I = 0; I < 4; ++I)
-				{
-					Length |= std::uint32_t(Bytes[Offset++]) << (I * 8);
-				}
-				if (Length > Bytes.size() - Offset)
-				{
-					return false;
-				}
-				Text.assign(reinterpret_cast<const char*>(Bytes.data() + Offset), Length);
-				Offset += Length;
-				return true;
-			};
-			std::string Kind, Key, Value;
-			if (!Read(Kind) || Kind != "veroscript.gui.resources:2" || !Read(Manifest.Scope) || Manifest.Scope.empty())
-			{
-				return false;
-			}
-			while (Offset < Bytes.size())
-			{
-				if (!Read(Kind) || !Read(Key) || Key.empty())
-				{
-					return false;
-				}
-				if (Kind == "resource")
-				{
-					if (!Manifest.Resources.insert(Key).second)
-					{
-						return false;
-					}
-				}
-				else if (Kind == "asset")
-				{
-					if (!Read(Value) || Value.empty() || !Manifest.Assets.emplace(Key, Value).second)
-					{
-						return false;
-					}
-				}
-				else if (Kind == "module" || Kind == "framework")
-				{
-					if (!Read(Value) || !Manifest.Modules.emplace(Key, FModuleBase{Value, Kind == "framework"}).second)
-					{
-						return false;
-					}
-				}
-				else
-				{
-					return false;
-				}
-			}
-			return true;
-		}
 	} // namespace
 
 	bool BuildGuiArtifact(const FCompileResult& Compilation, FPackageBuildOptions Options,
-						  std::vector<std::uint8_t>& Bytes, std::string& Error, const FGuiAssetOptions& Assets)
+						  std::vector<std::uint8_t>& Bytes, std::string& Error, const FGuiAssetOptions& Assets,
+						  const std::string& InstalledFramework)
 	try
 	{
 		auto Module = *Compilation.Module;
@@ -200,7 +128,8 @@ namespace VeroScript::Gui
 			Error = "gui.artifact.module_mapping_mismatch";
 			return false;
 		}
-		const auto FrameworkRoot = PathUtil::FromUtf8(GetGuiScriptLibraryPath()).parent_path();
+		const auto FrameworkRoot = PathUtil::FromUtf8(
+		    InstalledFramework.empty() ? GetGuiScriptLibraryPath() : InstalledFramework).parent_path();
 		const auto AddModule = [&](const std::string& Original, const std::string& Packaged)
 		{
 			if (Original.empty() || Packaged.empty() || Manifest.Modules.count(Packaged))
@@ -237,7 +166,7 @@ namespace VeroScript::Gui
 			AddModule(Module.GlobalMetadata[I].ModulePath, Portable.Module->GlobalMetadata[I].ModulePath);
 		}
 		std::vector<std::uint8_t> Encoded;
-		Write(Encoded, "veroscript.gui.resources:2");
+		Write(Encoded, Artifact::ManifestFormat);
 		Write(Encoded, Manifest.Scope);
 		for (const auto& Entry : Manifest.Modules)
 		{
@@ -258,7 +187,12 @@ namespace VeroScript::Gui
 		}
 		Options.HostMetadata[ManifestKey] = std::move(Encoded);
 		const std::string Identity = std::string(ContractId) + ":" + ContractVersion;
-		Options.HostMetadata["veroscript.gui.contract"] = {Identity.begin(), Identity.end()};
+		Options.HostMetadata[GuiArtifactContractKey] = {Identity.begin(), Identity.end()};
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+		Options.HostMetadata[std::string(Application::ApplicationPreparationMetadataPrefix) + "gui"] = {
+		    Application::ApplicationPreparationContractVersion.begin(),
+		    Application::ApplicationPreparationContractVersion.end()};
+#endif
 		return BuildPackage(Module, Options, Bytes, Error);
 	}
 	catch (const std::exception& Exception)
@@ -267,108 +201,4 @@ namespace VeroScript::Gui
 		return false;
 	}
 
-	bool ConfigureGuiArtifactServices(const FPackageData& Package, FScriptServices& Services, std::string& Error)
-	{
-		Error.clear();
-		const auto Contract = Package.HostMetadata.find("veroscript.gui.contract");
-		const std::string Expected = std::string(ContractId) + ":" + ContractVersion;
-		if (Contract == Package.HostMetadata.end() ||
-			std::string(Contract->second.begin(), Contract->second.end()) != Expected)
-		{
-			Error = "gui.artifact.incompatible_contract";
-			return false;
-		}
-		const auto Found = Package.HostMetadata.find(ManifestKey);
-		auto Manifest = std::make_shared<FManifest>();
-		if (Found == Package.HostMetadata.end() || !Decode(Found->second, *Manifest))
-		{
-			Error = "gui.artifact.invalid_resource_manifest";
-			return false;
-		}
-		auto Assets = std::make_shared<std::map<std::string, std::vector<std::uint8_t>>>();
-		for (const auto& Asset : Manifest->Assets)
-		{
-			const auto Entry = Package.HostMetadata.find(std::string("veroscript.gui.asset.") + Asset.second);
-			if (!Manifest->Resources.count(Asset.first) || Entry == Package.HostMetadata.end() ||
-				Entry->second.empty() || Entry->second.size() > 64 * 1024 * 1024)
-			{
-				Error = "gui.artifact.invalid_asset";
-				return false;
-			}
-			Assets->emplace(std::string(GuiBakedMarker) + Manifest->Scope + '/' + Asset.first, Entry->second);
-		}
-		auto PreviousReader = std::move(Services.ReadResource);
-		Services.ReadResource = [Assets, PreviousReader](const auto& Identity, auto& Bytes, auto& Failure)
-		{
-			const auto Found = Assets->find(Identity);
-			if (Found != Assets->end())
-			{
-				Bytes = Found->second;
-				Failure.clear();
-				return true;
-			}
-			if (PreviousReader)
-			{
-				return PreviousReader(Identity, Bytes, Failure);
-			}
-			Failure = "gui.artifact.asset_not_baked: " + Identity;
-			return false;
-		};
-		auto PreviousFramework = std::move(Services.IsFrameworkModule);
-		Services.IsFrameworkModule = [Manifest, PreviousFramework](const auto& Module)
-		{
-			const auto Found = Manifest->Modules.find(Module);
-			return (Found != Manifest->Modules.end() && Found->second.bFramework) ||
-				   (PreviousFramework && PreviousFramework(Module));
-		};
-		auto PreviousResolver = std::move(Services.ResolveResourceReference);
-		Services.ResolveResourceReference =
-			[Manifest, PreviousResolver](const auto& Requester, const auto& Reference, auto& Identity, auto& Failure)
-		{
-			Failure.clear();
-			Identity.clear();
-			if (IsResourceDependencyId(Reference) || Reference.rfind(GuiBakedMarker, 0) == 0 ||
-				(Reference.find(':') != std::string::npos && Reference.find(':') != 1))
-			{
-				Identity = Reference;
-				return true;
-			}
-			std::string Base;
-			const auto Prefix = Manifest->Scope + '/';
-			if (Requester.rfind(Prefix, 0) == 0)
-			{
-				Base = Requester.substr(Prefix.size());
-			}
-			const auto Found = Manifest->Modules.find(Requester);
-			if (Found != Manifest->Modules.end() && !Found->second.bFramework)
-			{
-				Base = Found->second.Path;
-			}
-			if (!Base.empty())
-			{
-				const auto Path = PathUtil::FromUtf8(Reference);
-				const auto Relative =
-					PathUtil::ToUtf8((PathUtil::FromUtf8(Base).parent_path() / Path).lexically_normal());
-				if (!Path.is_absolute() && Manifest->Resources.count(Relative))
-				{
-					Identity = std::string(GuiBakedMarker) + Manifest->Scope + '/' + Relative;
-					return true;
-				}
-			}
-			if (PreviousResolver)
-			{
-				return PreviousResolver(Requester, Reference, Identity, Failure);
-			}
-			Failure = "gui.artifact.resource_not_baked: " + Reference;
-			return false;
-		};
-		return true;
-	}
-
-	bool RegisterGuiArtifactBindings(FHostBindingRegistry& Registry, const FPackageData& Package,
-									 FScriptServices Services, std::string& Error)
-	{
-		return ConfigureGuiArtifactServices(Package, Services, Error) &&
-			   RegisterScriptBindings(Registry, std::move(Services), Error);
-	}
 } // namespace VeroScript::Gui

@@ -7,9 +7,9 @@ Gui fournit les arbres de widgets, les constructeurs, les attributs, les événe
 
 `vs-gui` / `vs-rmlui`. CMake: `VeroScriptGui` / `VeroScriptRmlUi`; VS: `VS::Gui`.
 
-[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/fr-FR/index.md) · [Rider](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/fr-FR/index.md)
+[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/fr-FR/index.md) · [JetBrains GUI](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/fr-FR/index.md)
 
-`gui-compile` exige la prise en charge Application et produit le conteneur ZIP `.vsapp` standard. Celui-ci conserve le descripteur de démarrage, l’image GUI compilée, ses métadonnées de ressources et les fichiers explicitement intégrés. Les commandes GUI et les commandes CLI générales de vérification, d’exécution et inspect lisent le même conteneur. Un Runtime avec scripts GUI peut aussi l’exécuter. Recompilez les anciens fichiers GUI `.vsapp` bruts. Les backends suivent la politique de sélection de l’environnement installé ; l’hôte, le projet et les options peuvent la remplacer. Les éditeurs ne fixent pas RmlUi.
+`gui-compile` exige la prise en charge Application et produit le conteneur ZIP `.vsapp` standard. Celui-ci conserve le descripteur de démarrage, l’image GUI compilée, ses métadonnées de ressources et les fichiers explicitement intégrés. Les commandes GUI et les commandes CLI générales de vérification, d’exécution et inspect lisent le même conteneur. Pour exécuter un `.vsapp` GUI avec le Runtime autonome, installez et activez `vs-gui` et les paquets de backends compatibles requis dans l’environnement du projet. Recompilez les anciens fichiers GUI `.vsapp` bruts. Les backends suivent la politique de sélection de l’environnement installé ; l’hôte, le projet et les options peuvent la remplacer. Les éditeurs ne fixent pas RmlUi. [Gestionnaire de paquets](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/fr-FR/index.md)
 
 [Tutoriels: Collections, navigation et dialogues](../../../../../../../Resources/Docs/Tutorials/fr-FR/toolchain/24-gui-collections.md)
 

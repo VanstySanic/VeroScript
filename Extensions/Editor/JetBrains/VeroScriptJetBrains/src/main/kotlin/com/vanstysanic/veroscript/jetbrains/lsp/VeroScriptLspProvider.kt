@@ -9,18 +9,22 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.fileTypes.LanguageFileType
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspClient
-import com.intellij.platform.lsp.api.LspClientManager
-import com.intellij.platform.lsp.api.LspIntegrationProvider
-import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
+import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspServerListener
+import com.intellij.platform.lsp.api.LspServerManager
+import com.intellij.platform.lsp.api.LspServerState
+import com.intellij.platform.lsp.api.LspServerSupportProvider
+import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspOnTypeFormattingSupport
 import com.intellij.platform.lsp.api.customization.LspSemanticTokensSupport
-import com.intellij.platform.lsp.api.lsWidget.LspClientWidgetItem
+import com.intellij.platform.lsp.api.lsWidget.LspServerWidgetItem
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors as Colors
 import com.vanstysanic.veroscript.jetbrains.VeroScriptBundle.message
 import com.vanstysanic.veroscript.jetbrains.VeroScriptIcons
@@ -31,23 +35,66 @@ import com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout
 import com.vanstysanic.veroscript.jetbrains.settings.SemanticOptions
 import com.vanstysanic.veroscript.jetbrains.settings.VeroScriptConfigurable
 import com.vanstysanic.veroscript.jetbrains.settings.VeroScriptProjectSettings
+import org.eclipse.lsp4j.ClientCapabilities
 import org.eclipse.lsp4j.ConfigurationItem
+import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.services.LanguageServer
 import java.nio.file.Path
 
-class VeroScriptLspProvider : LspIntegrationProvider {
-	override fun fileOpened(project: Project, file: VirtualFile, clientStarter: LspIntegrationProvider.LspClientStarter) {
-		if (file.fileType != VeroScriptFileType || file is VeroScriptDebugSourceFile || !VeroScriptProjectSettings.get(project).state.enabled) return
-		project.getService(VeroScriptLspStartup::class.java).request(clientStarter)
+private fun isLspDocument(file: VirtualFile) =
+	file.fileType == VeroScriptFileType && file !is VeroScriptDebugSourceFile && file !is VeroScriptModuleSourceFile
+
+private const val GUI_MARKUP_LANGUAGE_ID = "veroscript-gui-markup"
+
+private fun isGuiMarkupDocument(file: VirtualFile) = file.isInLocalFileSystem &&
+	file.extension.equals("vswml", ignoreCase = true) &&
+	(file.fileType as? LanguageFileType)?.language?.id == "VeroScriptGuiMarkup"
+
+class VeroScriptLspProvider : LspServerSupportProvider {
+	override fun fileOpened(project: Project, file: VirtualFile, serverStarter: LspServerSupportProvider.LspServerStarter) {
+		if ((!isLspDocument(file) && !isGuiMarkupDocument(file)) || !VeroScriptProjectSettings.get(project).state.enabled) return
+		project.getService(VeroScriptLspStartup::class.java).request(serverStarter)
 	}
 
-	override fun createWidgetItem(lspClient: LspClient, currentFile: VirtualFile?) =
-		LspClientWidgetItem(lspClient, currentFile, VeroScriptIcons.file, VeroScriptConfigurable::class.java)
+	override fun createLspServerWidgetItem(lspServer: LspServer, currentFile: VirtualFile?) =
+		LspServerWidgetItem(lspServer, currentFile, VeroScriptIcons.file, VeroScriptConfigurable::class.java)
 }
 
 class VeroScriptLspDescriptor(project: Project, private val runtime: RuntimeLayout) :
-	ProjectWideLspClientDescriptor(project, "VeroScript") {
-	override fun isSupportedFile(file: VirtualFile) = file.fileType == VeroScriptFileType && file !is VeroScriptDebugSourceFile
-	override fun getLanguageId(file: VirtualFile) = "veroscript"
+	ProjectWideLspServerDescriptor(project, "VeroScript") {
+	private val moduleSources = VeroScriptModuleSources()
+
+	override fun isSupportedFile(file: VirtualFile) =
+		isLspDocument(file) || (isGuiMarkupDocument(file) && supportsGuiMarkupSync())
+
+	private fun supportsGuiMarkupSync(): Boolean {
+		if (moduleSources.supportsDynamicModuleSources) return true
+		// The platform marks a client running before its listener is called and caches unsupported files.
+		return LspServerManager.getInstance(project).getServersForProvider(VeroScriptLspProvider::class.java)
+			.any { it.descriptor === this && it.state == LspServerState.Running && it.initializeResult?.supportsDynamicModuleSources() == true }
+	}
+
+	override val lsp4jServerClass: Class<out LanguageServer> = VeroScriptModuleSourceServer::class.java
+	override val lspServerListener = object : LspServerListener {
+		override fun serverInitialized(params: InitializeResult) = moduleSources.initialized(params)
+		override fun serverStopped(shutdownNormally: Boolean) = moduleSources.stopped()
+	}
+	override val clientCapabilities: ClientCapabilities
+		get() = super.clientCapabilities.apply { experimental = moduleSources.clientCapabilities() }
+	override fun findFileByUri(fileUri: String): VirtualFile? {
+		if (!fileUri.startsWith(MODULE_SOURCE_SCHEME)) return super.findFileByUri(fileUri)
+		// Platform navigation resolves the URI synchronously. Never wait on the UI thread.
+		if (ApplicationManager.getApplication().isDispatchThread || project.isDisposed) return null
+		val client = LspServerManager.getInstance(project).getServersForProvider(VeroScriptLspProvider::class.java)
+			.firstOrNull { it.descriptor === this && it.state == LspServerState.Running } ?: return null
+		val initialization = client.initializeResult ?: return null
+		return moduleSources.resolve(fileUri, initialization) { params ->
+			client.sendRequestSync(1000) { (it as VeroScriptModuleSourceServer).moduleSource(params) }
+				?.takeIf { client.state == LspServerState.Running && client.initializeResult === initialization }
+		}
+	}
+
+	override fun getLanguageId(file: VirtualFile) = if (isGuiMarkupDocument(file)) GUI_MARKUP_LANGUAGE_ID else "veroscript"
 	override fun createCommandLine() = GeneralCommandLine(runtime.tool("-lsp").toString())
 		.withWorkDirectory(requireNotNull(project.basePath))
 		.withCharset(Charsets.UTF_8)
@@ -63,7 +110,7 @@ class VeroScriptLspDescriptor(project: Project, private val runtime: RuntimeLayo
 		if (item.section == "veroscript") options()
 		else mapOf("veroscript" to options())
 	override val lspCustomization = object : LspCustomization() {
-		// The provider keeps native hover semantics and adapts only Rider's Markdown presentation.
+		// The documentation provider formats the native language server's hover response.
 		override val hoverCustomizer = com.intellij.platform.lsp.api.customization.LspHoverDisabled
 		override val completionCustomizer = VeroScriptCompletionSupport()
 		override val onTypeFormattingCustomizer = LspOnTypeFormattingSupport()
@@ -111,7 +158,7 @@ class RestartVeroScriptLspAction : AnAction(), DumbAware {
 		val project = event.project ?: return
 		project.getService(VeroScriptLspStatus::class.java).reset()
 		project.getService(VeroScriptLspStartup::class.java).invalidate()
-		LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(VeroScriptLspProvider::class.java)
+		LspServerManager.getInstance(project).stopAndRestartIfNeeded(VeroScriptLspProvider::class.java)
 	}
 	override fun update(event: AnActionEvent) { event.presentation.isEnabled = event.project != null }
 }

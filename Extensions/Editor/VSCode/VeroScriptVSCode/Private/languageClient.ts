@@ -5,11 +5,11 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { CloseAction, ErrorAction, InitializeParams, LanguageClient, Middleware, State } from 'vscode-languageclient/node';
-import { containsPath, globLiteral, mergedCompileOptions, processEnvironment, watchDirectories } from './configuration';
+import { containsPath, globLiteral, mergedCompileOptions, processEnvironment, timeoutFields, watchDirectories } from './configuration';
 import { AnalysisContext, locale, Services } from './context';
 import { requireFile, Runtime } from './runtime';
 import { continueNamespaceCompletion, presentCompletion, presentHover } from './presentation';
-import { ModuleSources } from './moduleSources';
+import { ModuleSources, supportsDynamicModuleSources } from './moduleSources';
 
 export interface ClientStatus {
 	readonly key: string;
@@ -29,12 +29,25 @@ interface ClientEntry {
 	watchers: vscode.Disposable[];
 }
 
+interface DocumentIdentity {
+	readonly uri: vscode.Uri;
+	readonly languageId: string;
+}
+
 function configuredPaths(options: Record<string, unknown>, key: string): readonly string[] {
 	return (options[key] as readonly string[] | undefined) ?? [];
 }
 
-function documentSelector(uris: readonly vscode.Uri[]) {
-	return uris.map(uri => ({ scheme: 'file', language: 'veroscript', pattern: {
+function isGuiMarkup(uri: vscode.Uri): boolean {
+	return uri.scheme === 'file' && path.extname(uri.fsPath).toLowerCase() === '.vswml';
+}
+
+function documentIdentity({ uri, languageId }: DocumentIdentity): string {
+	return `${languageId}\0${uri.toString()}`;
+}
+
+function documentSelector(documents: readonly DocumentIdentity[]) {
+	return documents.map(({ uri, languageId }) => ({ scheme: 'file', language: languageId, pattern: {
 		baseUri: vscode.Uri.file(path.dirname(uri.fsPath)).toString(),
 		pattern: globLiteral(path.basename(uri.fsPath))
 	} }));
@@ -58,7 +71,7 @@ class ScopedLanguageClient extends LanguageClient {
 		}
 		this.selectorSignature = '';
 		this.synchronizationSignature = '';
-		this.synchronizationUris = [];
+		this.synchronizationDocuments = [];
 		this.synchronizationRegistration = undefined;
 		this.startupTimedOut = false;
 		this.initializing = true;
@@ -105,16 +118,17 @@ class ScopedLanguageClient extends LanguageClient {
 		child?.stdin?.destroy();
 	}
 
-	selectSynchronizedDocuments(uris: readonly vscode.Uri[]): void {
-		const signature = uris.map(uri => uri.toString()).sort().join('\n');
+	selectSynchronizedDocuments(documents: readonly vscode.TextDocument[]): void {
+		const identities = documents.map(({ uri, languageId }) => ({ uri, languageId }));
+		const signature = identities.map(documentIdentity).sort().join('\n');
 		if (signature === this.synchronizationSignature || this.state !== State.Running || !this.initializeResult) return;
 		this.synchronizationSignature = signature;
 		const previous = this.synchronizationRegistration;
-		const previousUris = this.synchronizationUris;
-		this.synchronizationUris = [...uris];
+		const previousDocuments = this.synchronizationDocuments;
+		this.synchronizationDocuments = identities;
 		const id = `veroscript-sync:${++this.synchronizationSequence}`;
 		this.synchronizationRegistration = id;
-		const selector = documentSelector(uris);
+		const selector = documentSelector(identities);
 		const raw = this.initializeResult.capabilities.textDocumentSync;
 		const sync = typeof raw === 'number' ? { openClose: raw !== 0, change: raw, save: false } : raw;
 		const open = this.getFeature('textDocument/didOpen');
@@ -139,9 +153,9 @@ class ScopedLanguageClient extends LanguageClient {
 				// The SDK reuses a consumed selector iterator while unregistering
 				// didClose. Restrict the retired registration to departing documents
 				// so retained buffers cannot receive an erroneous close notification.
-				const retained = new Set(uris.map(uri => uri.toString()));
+				const retained = new Set(identities.map(documentIdentity));
 				close.register({ id: previous, registerOptions: {
-					documentSelector: documentSelector(previousUris.filter(uri => !retained.has(uri.toString())))
+					documentSelector: documentSelector(previousDocuments.filter(document => !retained.has(documentIdentity(document))))
 				} });
 			}
 			close.unregister(previous);
@@ -151,11 +165,11 @@ class ScopedLanguageClient extends LanguageClient {
 		}
 	}
 
-	selectDocuments(uris: readonly vscode.Uri[]): void {
-		const signature = uris.map(uri => uri.toString()).sort().join('\n');
+	selectDocuments(documents: readonly vscode.TextDocument[]): void {
+		const signature = documents.map(documentIdentity).sort().join('\n');
 		if (signature === this.selectorSignature || this.state !== State.Running || !this.initializeResult) return;
 		this.selectorSignature = signature;
-		const selector = documentSelector(uris);
+		const selector = documentSelector(documents);
 		// VS Code selects a single formatter/semantic provider. Register only owned
 		// open files, so nested roots cannot mask each other's providers. Rebinding
 		// providers keeps the native process, semantic snapshots and index alive.
@@ -241,6 +255,10 @@ class ScopedLanguageClient extends LanguageClient {
 
 	protected override fillInitializeParams(params: InitializeParams): void {
 		super.fillInitializeParams(params);
+		params.capabilities.experimental = {
+			...params.capabilities.experimental,
+			veroscriptModuleEnvironment: { dynamicModuleSources: true }
+		};
 		// Own bounded watchers cover roots and configured imports, including external directories.
 		if (params.capabilities.workspace?.didChangeWatchedFiles) {
 			params.capabilities.workspace.didChangeWatchedFiles.dynamicRegistration = false;
@@ -263,7 +281,7 @@ class ScopedLanguageClient extends LanguageClient {
 	private retiring = false;
 	private selectorSignature = '';
 	private synchronizationSignature = '';
-	private synchronizationUris: readonly vscode.Uri[] = [];
+	private synchronizationDocuments: readonly DocumentIdentity[] = [];
 	private synchronizationSequence = 0;
 	private synchronizationRegistration: string | undefined;
 }
@@ -355,9 +373,14 @@ export class LanguageServers {
 		return uri.scheme === 'file' && this.key(uri) === key;
 	}
 
-	private synchronizes(key: string, document: vscode.TextDocument, options: Record<string, unknown>): boolean {
-		if (!this.entries.has(key) || document.uri.scheme !== 'file' || document.languageId !== 'veroscript' || document.isClosed) return false;
+	private synchronizes(key: string, entry: ClientEntry, document: vscode.TextDocument, options: Record<string, unknown>): boolean {
+		if (document.uri.scheme !== 'file' || document.isClosed) return false;
+		const markup = document.languageId === 'veroscript-gui-markup' && isGuiMarkup(document.uri);
+		if (document.languageId !== 'veroscript' && !(markup && supportsDynamicModuleSources(entry.client))) return false;
 		if (this.owns(key, document.uri)) return true;
+		// A standalone .vs client still needs overlays for markup relative to its source directory.
+		if (markup && !entry.context.folder && !vscode.workspace.getWorkspaceFolder(document.uri)
+			&& containsPath(entry.context.base, document.uri.fsPath)) return true;
 		const directories = [...configuredPaths(options, 'importPaths'), ...configuredPaths(options, 'stdlibSearchPaths')];
 		return directories.some(directory => containsPath(directory, document.uri.fsPath))
 			|| configuredPaths(options, 'implicitImportPaths').some(file => path.relative(file, document.uri.fsPath) === '');
@@ -366,7 +389,7 @@ export class LanguageServers {
 	private synchronizeDocuments(key: string, entry: ClientEntry): void {
 		const options = this.currentOptions(key);
 		entry.client.selectSynchronizedDocuments(vscode.workspace.textDocuments
-			.filter(document => this.synchronizes(key, document, options)).map(document => document.uri));
+			.filter(document => this.synchronizes(key, entry, document, options)));
 	}
 
 	private middleware(key: string): Middleware {
@@ -471,11 +494,13 @@ export class LanguageServers {
 				const command = runtime?.lsp ?? settings.executablePath;
 				const compile = runtime ? mergedCompileOptions(settings, {}, context.base, runtime.stdlib)
 					: Object.fromEntries(compileOverrides.map(key => [key, settings[key]]));
-				const options = { ...compile, ...settings.limits };
+				const timeoutOverrides = timeoutFields.filter(key => settings.limits[key] !== undefined);
+				const options = { ...compile, ...settings.limits,
+					...(settings.environmentPath ? { packageEnvironmentPath: settings.environmentPath } : {}) };
 				const encoded = JSON.stringify(options);
 				// Start a new connection when an explicit override is removed so the
 				// host's original value is restored.
-				const signature = JSON.stringify([command, settings.arguments, compileOverrides]);
+				const signature = JSON.stringify([command, settings.arguments, compileOverrides, settings.environmentPath, timeoutOverrides]);
 				let entry = this.entries.get(key);
 				if (entry && (entry.signature !== signature || entry.runtime !== runtime)) {
 					await this.stop(key, entry);
@@ -530,8 +555,7 @@ export class LanguageServers {
 					this.synchronizeDocuments(key, current);
 				}
 				this.entries.get(key)?.client.selectDocuments(vscode.workspace.textDocuments
-					.filter(document => document.languageId === 'veroscript' && this.owns(key, document.uri) && !document.isClosed)
-					.map(document => document.uri));
+					.filter(document => document.languageId === 'veroscript' && this.owns(key, document.uri) && !document.isClosed));
 			}
 			catch (error)
 			{
@@ -576,6 +600,10 @@ export class LanguageServers {
 		};
 		for (const directory of directories) {
 			add(directory, '**/*.{vs,[vV][sS][lL][iI][bB]}');
+		}
+		if (supportsDynamicModuleSources(entry.client)) {
+			add(entry.context.base, '**/{veroscript-project.json,veroscript.lock,veroscript-component.json}');
+			add(entry.context.base, '**/.veroscript/{state.json,transaction.json,environment.json,environment.lock}');
 		}
 		for (const file of files) {
 			const catalog = catalogs.includes(file);

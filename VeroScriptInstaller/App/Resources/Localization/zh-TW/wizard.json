@@ -13,7 +13,7 @@
   "Wizard.SelectedComponents": "所選元件",
   "Wizard.PathEnabled": "將此安裝加入目前使用者 PATH。",
   "Wizard.PathDisabled": "不將此安裝加入 PATH。",
-  "Wizard.PathRemove": "僅移除此安裝所擁有的使用者 PATH 項目。",
+  "Wizard.PathRemove": "移除此安裝擁有的 PATH 項目。已修改或歸屬不明的項目會保留。",
   "Wizard.StepFormat": "第 {0} 步，共 {1} 步",
   "Wizard.InstallingTitle": "正在安裝",
   "Wizard.UpdatingTitle": "正在更新",
@@ -24,5 +24,9 @@
   "Wizard.InvalidLocation": "請輸入有效的絕對安裝路徑。",
   "Wizard.UnsupportedComponents": "所選元件需要無法使用或不受支援的相依項目，請使用新版安裝套件。",
   "Wizard.CheckingLocation": "正在檢查所選安裝位置…",
-  "Wizard.Cancelling": "正在安全取消…"
+  "Wizard.Cancelling": "正在安全取消…",
+  "Wizard.ParallelInstallation": "並行安裝／選擇既有安裝",
+  "Wizard.FindRecord": "尋找紀錄…",
+  "Wizard.RecoverInstall": "復原安裝",
+  "Wizard.InstallationUnavailable": "安裝無法使用"
 }

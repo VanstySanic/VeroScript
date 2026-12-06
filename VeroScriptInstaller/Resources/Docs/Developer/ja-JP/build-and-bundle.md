@@ -2,9 +2,9 @@
 
 ## ビルド対象
 
-App と Tool は .NET 9 を対象とし、`VeroScriptInstaller.Core` を使用します。App は言語カタログをリソースとして埋め込み、バンドルは単一実行ファイル内の自己展開コンテンツとして保持します。Tool は GUI なしでバンドルアーカイブを作成・検証します。
+App と Tool は .NET 10 を対象とし、`VeroScriptInstaller.Core` を使用します。App は言語カタログをリソースとして埋め込み、バンドルは通常、実行ファイル内の自己展開コンテンツとして保持します。Tool は GUI なしでバンドルアーカイブを作成・検証します。
 
-`VeroScriptInstaller/global.json` は .NET SDK `9.0.100` と `latestFeature` ロールフォワードを選択します。例はリポジトリのルートから開始し、`Push-Location` により Installer ディレクトリで SDK を解決します。.NET 10 モバイルワークロードがあっても .NET 9 SDK を保持してください。C# モバイルのツールチェーンは別です。
+`VeroScriptInstaller/global.json` は .NET SDK `10.0.100` と `latestFeature` ロールフォワードを選択します。例はリポジトリのルートから開始し、`Push-Location` により Installer ディレクトリで SDK を解決します。.NET 10 モバイルワークロードがあっても .NET 10 SDK を保持してください。C# モバイルのツールチェーンは別です。
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -122,7 +122,7 @@ Windows の Python ペイロード契約には、パッケージのエントリ�
 
 ## 単独インストーラーのダウンロード形式
 
-Windows の Runtime インストーラーには `package-veroscript-installer.ps1`、対応する Linux/macOS ホストでは `package-veroscript-installer.sh` を使います。既定の管理対象出力では `Release/Runtime/<target>/<version>/archives/` の Runtime アーカイブを読みます。展開済みの入力は `-RuntimePackageDir` または `--runtime-package-dir` で指定できます。ダウンロード名は `VeroScript<business>Installer-<version>-<target>` に Windows の `.exe`、Linux の `.tar.gz`、macOS の `.dmg` を付けたものです。Linux は実行ファイルを含むアーカイブを 1 つ、macOS はアプリを含むディスクイメージを 1 つ公開します。内蔵ペイロードの確認は[ダウンロード検証](release-validation.md#installer-download-validation)を参照してください。
+Windows の Runtime インストーラーには `package-veroscript-installer.ps1`、対応する Linux/macOS ホストでは `package-veroscript-installer.sh` を使います。既定の管理対象出力では `Release/Runtime/<target>/<version>/archives/` の Runtime アーカイブを読みます。展開済みの入力は `-RuntimePackageDir` または `--runtime-package-dir` で指定できます。ダウンロード名は `VeroScript<business>Installer-<version>-<target>` に Windows の `.exe`、Linux の `.tar.gz`、macOS の `.dmg` を付けたものです。Linux は実行ファイルを含むアーカイブを 1 つ、macOS はアプリを含むディスクイメージを 1 つ公開します。内蔵ペイロードの確認は[ダウンロード検証](release-validation.md#installer-download-validation)を参照してください。 大容量の Linux ダウンロードでは、アセンブリ内の SHA-256 で検証する固定名の ZIP が実行ファイルに隣接することがあります。
 
 ## Windows 実行ファイルのアイコン入力
 

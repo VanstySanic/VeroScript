@@ -48,7 +48,9 @@ DAP 的 `memoryReference` 和 `veroMemory` 欄位應作為不透明的十進位�
 
 `ModuleSources` 在語言用戶端邊界轉換 URI，並呼叫伺服器公布的 `moduleSourceMethod`。編輯器 URI 保留原始協定 URI、伺服器生命週期及編譯指紋；送回伺服器時僅使用原始 URI。唯讀檢視不進入原始碼覆蓋層，也不成為可寫入的編輯目標。缺失、已退役、已取消或已變更的快照均被拒絕，包括等待回應期間發生的變更。模組符號和診斷保留所屬用戶端歸屬。 自動重新啟動時，即使用戶端物件和編譯指紋未變，也必須建立新的原始碼生命週期。
 
-將 `VEROSCRIPT_TEST_MODULE_LSP` 設為 `VeroScriptModuleEnvironmentToolingTests` 執行檔的絕對路徑，可在 Extension Host 測試中執行原生 `--lsp` 測試替身；未提供時會跳過，不能據此宣稱完成原生模組環境驗收。預設 Runtime 服務使用原生啟動選項：外掛不增加原生處理器的 JSON 設定，也不自動注入 CLI 套件環境。DAP 的 `sourceReference` 及凍結原始碼回應繼續由 VS Code 標準流程處理。
+用戶端只傳自身所屬的工作區目錄，工作區外檔案傳空清單。用戶端宣告 `experimental.veroscriptModuleEnvironment.dynamicModuleSources`，向接受該能力的伺服器轉送套件輸入檔案的變更。動態原始碼回應按 URI、專案、世代與編譯指紋驗證。變更 `veroscript.lsp.environmentPath` 時重新初始化受影響的用戶端。DAP 的 `sourceReference` 繼續透過 VS Code 標準流程處理。
+
+使用 `VEROSCRIPT_TEST_MODULE_LSP` 指定 `VeroScriptModuleEnvironmentToolingTests` 的絕對路徑，檢查原生固定環境。使用 `VEROSCRIPT_TEST_READER_PROJECT` 指定已準備好的 Reader 專案目錄絕對路徑，以候選 Runtime 與已安裝的套件檢查 GUI 診斷及定義跳轉。未指定測試資料的案例會略過。
 
 註記名稱比對、標準拼寫及簽章參數解析由原生工具處理，包括多行標籤、巢狀泛型及含逗號的字面值。用戶端透過 SDK 轉送結果。整合測試在不替換用戶端的情況下修改同一繫結目錄的 `caseSensitive` 策略，並透過 VS Code 套用 `source.organizeImports` 編輯，核對精確範圍、CRLF 保留及冪等性。
 

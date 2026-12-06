@@ -7,8 +7,8 @@ Core はプログラム、値、論理フレーム、言語操作、実行制御
 ## 静的構成
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -56,14 +56,14 @@ cmake -S Modules/Execution/VeroScriptBytecodeVm -B <vm-build> -DCMAKE_PREFIX_PAT
 
 ## 実行と配布の制約
 
-EExecutionBackend::Vm/Mixed/Jit は別の実行方針です。既定 JIT はありません。VM の欠如や能力不足はエラーとなり、引数準備の繰返しや隠れたフォールバックは行いません。制限、取消し、権限、有界クリーンアップは Core の意味を保持します。不完全な清理や無効なバックエンド状態は Session のリセットを要求します。バージョンは 0.2.1 ですが、公開ヘッダー指紋、コンパイラ、STL、CRT、プラットフォームとレイアウトも一致する必要があります。Windows は一致した /MD、iOS/Web は静的構成を使用します。デスクトップ試験はモバイル実機検証の代替にはなりません。
+EExecutionBackend::Vm/Mixed/Jit は別の実行方針です。既定 JIT はありません。VM の欠如や能力不足はエラーとなり、引数準備の繰返しや隠れたフォールバックは行いません。制限、取消し、権限、有界クリーンアップは Core の意味を保持します。不完全な清理や無効なバックエンド状態は Session のリセットを要求します。バージョンは 0.3.1 ですが、公開ヘッダー指紋、コンパイラ、STL、CRT、プラットフォームとレイアウトも一致する必要があります。Windows は一致した /MD、iOS/Web は静的構成を使用します。デスクトップ試験はモバイル実機検証の代替にはなりません。
 
-独立配布には展開用の ZIP/tar と、ルートにマニフェストを持つインストール用 `.vspkg` を含みます。`veroscript install ./vs-bytecode-vm-0.2.1-<target>.vspkg --path=<project>` でインストールします。`vm` サービスと `vs-bytecode` ID を記録しますが、既存の実行ドメインの選択は変更しません。展開したライブラリはファイルまたはディレクトリで直接指定できます。
+独立配布には展開用の ZIP/tar と、ルートにマニフェストを持つインストール用 `.vspkg` を含みます。`veroscript install ./vs-bytecode-vm-0.3.1-<target>.vspkg --path=<project>` でインストールします。`vm` サービスと `vs-bytecode` ID を記録しますが、既存の実行ドメインの選択は変更しません。展開したライブラリはファイルまたはディレクトリで直接指定できます。
 
 ## VM を装配しないコンパイル
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript)
 ```
 

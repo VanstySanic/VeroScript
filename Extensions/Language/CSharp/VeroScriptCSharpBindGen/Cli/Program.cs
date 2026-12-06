@@ -9,7 +9,7 @@ string productVersion = typeof(CSharpBindGen).Assembly
 	.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
 	.Split('+', 2)[0]
 	?? typeof(CSharpBindGen).Assembly.GetName().Version?.ToString(3)
-	?? "0.2.1";
+	?? "0.3.1";
 if (args is ["--help"] or ["-h"])
 {
 	PrintUsage(productVersion);

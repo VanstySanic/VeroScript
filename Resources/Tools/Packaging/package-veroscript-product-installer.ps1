@@ -128,10 +128,12 @@ try
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('run', '--project', $ToolProject, '-c', 'Release', '--', 'pack-bundle',
 		'--bundle', $BundleDirectory, '--output', $EmbeddedArchive)
 
+	$MaintenanceRoot = Join-Path $BundleDirectory 'maintenance-publish'
+	$Maintenance = Publish-VeroScriptMaintenanceExecutable $RepoRoot $AppProject $DotnetRuntime $MaintenanceRoot $SigningCertificateThumbprint $TimestampServer -RequireSignature:$RequireSignature
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('publish', $AppProject, '-c', 'Release', '-r', $DotnetRuntime, '--self-contained', 'true',
 		'-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true',
 		'-p:PublishTrimmed=false', '-p:PublishReadyToRun=false', '-p:DebugType=None', '-p:DebugSymbols=false',
-		"-p:Version=$Version", "-p:InstallerBundleArchive=$EmbeddedArchive", '-o', $PublishDirectory)
+		"-p:InstallerBundleArchive=$EmbeddedArchive", "-p:InstallerMaintenanceExecutable=$Maintenance", '-o', $PublishDirectory)
 
 	$PublishedInstaller = Join-Path $PublishDirectory "VeroScriptInstaller.exe"
 	$CanRunInstaller = $Architecture -ne 'arm64' -or
@@ -154,6 +156,8 @@ try
 		-CertificateThumbprint $SigningCertificateThumbprint `
 		-TimestampServer $TimestampServer `
 		-RequireSignature:$RequireSignature
+	Assert-VeroScriptPublishedInstallerSignatures -Path $Stage -Target $DotnetRuntime `
+		-SigningCertificateThumbprint $SigningCertificateThumbprint -RequireSignature:$RequireSignature
 	if ($CanRunInstaller)
 	{
 		foreach ($VerificationArgument in @('--verify-localization', '--verify-embedded-bundle'))

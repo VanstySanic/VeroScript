@@ -6543,15 +6543,37 @@
 							std::size_t IgnoredEnd = AfterIp;
 							return TryReadScalarAt(AfterIp, OutValue, bOutAvailable, IgnoredEnd);
 						};
-						if (NextOp == EOpcode::LoadField && AfterIp + Bytecode::InstructionSize(NextOp) <= CodeSize)
+						if (NextOp == EOpcode::LoadField && Bytecode::InstructionSize(NextOp) <= CodeSize - AfterIp)
 						{
+							const auto Name = Bytecode::ReadU16LE(Code.data() + AfterIp + 1);
+							const auto CallIp = AfterIp + Bytecode::InstructionSize(NextOp);
+							if (CanFuseStringLength(CallIp))
+							{
+								const auto* Local = BorrowLocal(Slot);
+								const auto* Receiver = Local ? std::get_if<FObjectHandle>(Local) : nullptr;
+								std::int64_t Length = 0;
+								bool Handled = false;
+								if (!Vm->JitTryLoadStringFieldLength(Receiver, Name, Length, Handled))
+								{
+									return FailVm();
+								}
+								if (Handled)
+								{
+									if (Vm->HasError() || Vm->HasPendingControlTransfer())
+									{
+										return FailVmAt(CallIp);
+									}
+									PushStringLength(AfterIp, CallIp, Length);
+									break;
+								}
+							}
 							FValue FieldValue;
-							if (!Vm->JitLoadLocalField(Slot, Bytecode::ReadU16LE(Code.data() + AfterIp + 1), FieldValue))
+							if (!Vm->JitLoadLocalField(Slot, Name, FieldValue))
 							{
 								return FailVm();
 							}
 							Stack.push_back(std::move(FieldValue));
-							Ip = AfterIp + Bytecode::InstructionSize(NextOp);
+							Ip = CallIp;
 							break;
 						}
 						// A local scalar container and its index expression are already

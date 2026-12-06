@@ -4,6 +4,11 @@
 #include "VeroScriptGuiServices.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptResources.h"
+#include "VeroScriptGuiScriptInternal.h"
+#include "Tools/VeroScriptGuiArtifact.h"
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+#include "VeroScriptApplication.h"
+#endif
 #include <algorithm>
 #include <exception>
 #include <map>
@@ -371,6 +376,61 @@ namespace VeroScript::Gui
 			                                                            : "gui.provider_unavailable: " + Selection.Error;
 			return Created;
 		};
+		return Result;
+	}
+
+	FScriptServices ScriptBindings::ActiveScriptServices(const FBridge& Bridge, const IScriptCallInvoker* Invoker,
+	    bool bFactories)
+	{
+		auto Result = Bridge.Services;
+		if (!Bridge.NativeHost || !Invoker) return Result;
+		const auto* Active = Invoker->GetNativeServiceEnvironment();
+		auto Environment = Active ? Active->AcquireModuleEnvironment() : nullptr;
+		if (!Environment) return Result;
+		if (bFactories)
+		{
+			Result.Application = MakeRegisteredServiceFactories(Environment->GetDescription().ServiceProviders, Environment);
+			Result.DefaultBackend = Result.Application.DefaultBackend;
+		}
+		Result.ReadResource = MakeGuiResourceReader(Environment);
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+		// A prepared provider belongs to this execution environment. Its reader
+		// is consulted only for baked identities, preserving current app resources.
+		std::string Choice, Failure;
+		FBackendSelectionResult Selection;
+		auto Prepared = Active->ResolveSharedNativeService(Application::ApplicationPreparationServiceId, "gui",
+		    Application::ApplicationPreparationContractId, Application::ApplicationPreparationContractVersion,
+		    Choice, Selection, Failure);
+		if (Prepared)
+		{
+			const auto* Artifact = GetPreparedGuiArtifactServices(
+			    *static_cast<const Application::IApplicationPackagePreparation*>(Prepared->Get()));
+			if (Artifact)
+			{
+				const auto Reader = std::move(Result.ReadResource);
+				const auto Assets = Artifact->ReadResource;
+				Result.ReadResource = [Reader, Assets](const auto& Identity, auto& Bytes, auto& Error)
+				{
+					return Identity.rfind(GuiBakedMarker, 0) == 0 ? Assets(Identity, Bytes, Error) :
+					    Reader(Identity, Bytes, Error);
+				};
+				const auto Resolve = Artifact->ResolveResourceReference;
+				Result.ResolveResourceReference = [Resolve](const auto& Requester, const auto& Ref, auto& Identity, auto& Error)
+				{
+					if (Resolve(Requester, Ref, Identity, Error)) return true;
+					// An opaque compiled module lacks a source filesystem base.
+					if (Error.rfind("gui.artifact.resource_not_baked:", 0) == 0) return false;
+					return ResolveGuiResourceReference(Requester, Ref, Identity, Error);
+				};
+				const auto Framework = std::move(Result.IsFrameworkModule);
+				const auto BakedFramework = Artifact->IsFrameworkModule;
+				Result.IsFrameworkModule = [Framework, BakedFramework](const auto& Module)
+				{
+					return BakedFramework(Module) || (Framework && Framework(Module));
+				};
+			}
+		}
+#endif
 		return Result;
 	}
 } // namespace VeroScript::Gui

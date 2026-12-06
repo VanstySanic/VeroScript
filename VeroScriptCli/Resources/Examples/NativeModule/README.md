@@ -29,7 +29,7 @@ compiler and runtime configuration as the executable. It consumes SDK headers
 and the host vtable; do not link another static Core into the shared library.
 
 ```powershell
-cmake -S VeroScriptCli/Resources/Examples/NativeModule -B .tmp/cli-example -DCMAKE_PREFIX_PATH=D:/VeroScript/SDK/Core/0.2.1
+cmake -S VeroScriptCli/Resources/Examples/NativeModule -B .tmp/cli-example -DCMAKE_PREFIX_PATH=D:/VeroScript/SDK/Core/0.3.1
 cmake --build .tmp/cli-example --config Release
 veroscript --cli-module .tmp/cli-example/Release/VeroScriptCliExample.dll --greeting "你好" greet "Vero"
 veroscript --cli-module .tmp/cli-example/Release/VeroScriptCliExample.dll greet --help

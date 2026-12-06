@@ -12,7 +12,11 @@
 
 结果包含 `success`、`exit_requested`、`exit_code` 和 `diagnostics`。非零退出码
 仍可能表示执行成功。返回值调用失败时会抛出 `VeroScriptError`；应查看结构化的
-`VeroScriptError.result`。传输、类型、线程和回调错误使用模块对应的专用异常。
+`VeroScriptError.result`。`Session.call`、`construct`、`call_method`、
+`call_method_bypassing_interceptor` 和直接调用 `RetainedCallable` 时，脚本显式
+执行 `exit(n)` 也会抛出该异常，包括 `exit(0)`。可以从 `error.result.exit_code`
+读取退出码，或使用 `RetainedCallable.invoke` 获取完整执行结果。
+传输、类型、线程和回调错误使用模块对应的专用异常。
 
 ## 重要公开名称
 

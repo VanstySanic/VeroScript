@@ -3,6 +3,9 @@
 
 // Intentionally consumes only public SDK headers and the host service vtable.
 #include "VeroScriptCommandLine.h"
+#if defined(VEROSCRIPT_CLI_DEFERRED)
+#include "VeroScriptPackageCommandLine.h"
+#endif
 #include <cstring>
 #include <algorithm>
 #include <ostream>
@@ -25,19 +28,31 @@ namespace
 		throw FModuleError{};
 	}
 	#endif
+	#if defined(VEROSCRIPT_CLI_DEFERRED)
+	constexpr char FixtureId[] = "cli-mixed";
+	constexpr char MessageOption[] = "mixed-message";
+	constexpr char CommandName[] = "mixed-echo";
+	constexpr char BindingName[] = "native_mixed_value";
+	#else
+	constexpr char FixtureId[] = "cli-fixture";
+	constexpr char MessageOption[] = "module-message";
+	constexpr char CommandName[] = "cli-echo";
+	constexpr char BindingName[] = "native_cli_value";
+	#endif
+
 	struct FState
 	{
 		std::string Message = "default";
-		bool Flag = false;
+		bool Flag = false, CliActive = false;
 		std::vector<std::string> Items;
 	};
 
 	bool Configure(const FCommandLineContext&, const FCommandLineValues& V, void* P, std::string& E)
 	{
 		auto& S = *static_cast<FState*>(P);
-		if (V.count("module-message"))
+		if (V.count(MessageOption))
 		{
-			S.Message = V.at("module-message").front();
+			S.Message = V.at(MessageOption).front();
 		}
 
 		S.Flag = V.count("module-flag") != 0;
@@ -84,7 +99,39 @@ namespace
 
 	bool Value(const FNativeCallContext& C, FValue& R, std::string&)
 	{
-		R = static_cast<FState*>(C.UserData)->Message;
+		const auto& State = *static_cast<FState*>(C.UserData);
+		#if defined(VEROSCRIPT_CLI_DEFERRED)
+		R = State.Message + (State.CliActive ? ":active" : ":dormant");
+		#else
+		R = State.Message;
+		#endif
+		return true;
+	}
+
+	bool RegisterCli(const ICommandLineExtensionService& Cli, void* UserData, std::string& Error)
+	{
+		auto* State = static_cast<FState*>(UserData);
+		if (State->CliActive)
+		{
+			Error = "fixture command line activated twice";
+			return false;
+		}
+		FCommandLineModule M;
+		M.Id = FixtureId;
+		M.Description = "Example CLI module";
+		M.Options = {{MessageOption, "Set fixture message", "text"}};
+		#if !defined(VEROSCRIPT_CLI_DEFERRED)
+		M.Options.push_back({"module-flag", "Set fixture flag", "", false});
+		M.Options.push_back({"module-item", "Append item", "text", true, true});
+		#endif
+		M.Commands = {{CommandName, "Echo arguments without shell parsing", "[args...]", Run, State}};
+		M.Configure = Configure;
+		M.UserData = State;
+		#if defined(VEROSCRIPT_CLI_CONFLICT)
+		M.Commands.front().Name = "install";
+		#endif
+		if (!Cli.Register(std::move(M), Error)) return false;
+		State->CliActive = true;
 		return true;
 	}
 
@@ -97,35 +144,33 @@ namespace
 		auto State = std::make_unique<FState>();
 		std::string Error;
 		FHostFunctionDesc F;
-		F.Name = "native_cli_value";
+		F.Name = BindingName;
 		F.ReturnType = ENativeType::String;
 		if (!Host.RegisterFunction(F, Value, State.get(), Error)) return nullptr;
-		auto Base = Host.GetService(CommandLineServiceId, CommandLineServiceVersion, Error);
-		if (Base)
+		bool Registered = true;
+		#if defined(VEROSCRIPT_CLI_DEFERRED)
+		const auto Deferred = Host.GetService(Packages::DeferredCommandLineServiceId,
+		    Packages::DeferredCommandLineServiceVersion, Error);
+		if (Deferred)
 		{
-			const auto* Cli = static_cast<const ICommandLineExtensionService*>(Base.get());
-			FCommandLineModule M;
-			M.Id = "cli-fixture";
-			M.Description = "Example CLI module";
-			M.Options = {{"module-message", "Set fixture message", "text"},
-				{"module-flag", "Set fixture flag", "", false},
-				{"module-item", "Append item", "text", true, true}};
-			M.Commands = {{"cli-echo", "Echo arguments without shell parsing", "[args...]", Run, State.get()}};
-			M.Configure = Configure;
-			M.UserData = State.get();
-			#if defined(VEROSCRIPT_CLI_CONFLICT)
-			M.Commands.front().Name = "install";
-			#endif
-			if (!Cli->Register(std::move(M), Error))
+			Registered = static_cast<const Packages::IDeferredCommandLineExtensionService*>(Deferred.get())
+			                 ->Register(RegisterCli, State.get(), Error);
+		}
+		else
+		#endif
+		{
+			if (const auto Cli = Host.GetService(CommandLineServiceId, CommandLineServiceVersion, Error))
+				Registered = RegisterCli(*static_cast<const ICommandLineExtensionService*>(Cli.get()), State.get(), Error);
+		}
+		if (!Registered)
+		{
+			if (Capacity)
 			{
-				if (Capacity)
-				{
-					const auto Count = std::min<std::size_t>(Error.size(), Capacity - 1);
-					std::memcpy(Buffer, Error.data(), Count);
-					Buffer[Count] = 0;
-				}
-				return nullptr;
+				const auto Count = std::min<std::size_t>(Error.size(), Capacity - 1);
+				std::memcpy(Buffer, Error.data(), Count);
+				Buffer[Count] = 0;
 			}
+			return nullptr;
 		}
 		return State.release();
 	}
@@ -147,10 +192,19 @@ extern "C" VEROSCRIPT_EXTENSION_EXPORT std::uint32_t VEROSCRIPT_EXTENSION_CALL v
 	std::memcpy(D.Abi, Abi.c_str(), Abi.size() + 1);
 	std::memcpy(D.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 	std::memcpy(D.Platform, GetHostPlatformInfo().Platform, std::strlen(GetHostPlatformInfo().Platform) + 1);
-	std::memcpy(D.Id, "cli-fixture", 12);
+	#if defined(VEROSCRIPT_CLI_THROW_CREATE)
+	std::memcpy(D.Id, "cli-broken", sizeof("cli-broken"));
+	#else
+	std::memcpy(D.Id, FixtureId, sizeof(FixtureId));
+	#endif
 	std::memcpy(D.Version, "0.1.1", 6);
-	D.Roles = NativeExtensionRole(ENativeExtensionRole::CommandLine) | NativeExtensionRole(ENativeExtensionRole::Bindings);
+	D.Roles = NativeExtensionRole(ENativeExtensionRole::CommandLine);
+	#if !defined(VEROSCRIPT_CLI_THROW_CREATE)
+	D.Roles |= NativeExtensionRole(ENativeExtensionRole::Bindings);
+	#endif
+	#if !defined(VEROSCRIPT_CLI_DEFERRED)
 	D.Flags = NativeExtensionParallelRegistrations;
+	#endif
 	D.Create = Create;
 	D.Destroy = Destroy;
 	std::memcpy(Out, &D, sizeof(D));

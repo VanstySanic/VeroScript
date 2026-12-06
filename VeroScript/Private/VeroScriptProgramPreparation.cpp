@@ -2005,7 +2005,7 @@ namespace VeroScript
 				P->CompileProcessingFingerprint = Session->Fingerprint();
 				Prepared->bCacheable = Prepared->bCacheable && Session->Cacheable;
 				R.Dependencies.insert(R.Dependencies.end(), Session->Dependencies.begin(), Session->Dependencies.end());
-				CollectProgramSourceMetadata(*P);
+				// The Bodies phase has already collected the final source metadata.
 				for (const auto& D : Session->Metadata->Documents)
 				{
 					Append(Prepared->Fingerprint, D.Id);

@@ -41,6 +41,8 @@ C++ utilise ScriptCompileExtensions ; C utilise vs_interop_session_set_script_co
 
 Outils et AOT source utilisent le même programme préparé. Les exports autonomes ne conservent pas la VM de traitement. JIT exécute le programme métier ; les extensions utilisent toujours VM. Le cache revalide configuration et dépendances avec la clé sources/imports de l’hôte.
 
+Lorsque l’amorçage ne traite que des sources et dispose d’un relevé complet des lectures et des imports résolus, la réutilisation du cache peut ignorer le contenu des surcouches que l’amorçage n’a pas lues. Avant de réutiliser le résultat, le compilateur vérifie les sources réellement lues et résout à nouveau les imports enregistrés. Un relevé incomplet ou des dépendances binaires exigent une correspondance intégrale du contenu des surcouches. Un résultat réutilisé impute toujours le travail d’amorçage au budget courant d’évaluation des constantes.
+
 Exemples : [builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs), [main.vs](../../../Examples/ScriptCompileExtensions/main.vs).
 
 <!-- docs-navigation -->

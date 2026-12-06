@@ -5,7 +5,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { LanguageClient, State, StateChangeEvent } from 'vscode-languageclient/node';
+import { LanguageClient, LSPErrorCodes, ResponseError, State, StateChangeEvent } from 'vscode-languageclient/node';
 import { suite, test } from 'mocha';
 import { ModuleSources, ModuleSourceClient } from '../../moduleSources';
 
@@ -140,6 +140,73 @@ suite('VeroScript immutable module sources', () => {
 				sources.dispose();
 				states.dispose();
 			}
+		}
+	});
+
+	test('reads package snapshots on one connection and rejects changed generations and mismatched responses', async () => {
+		const sources = new ModuleSources();
+		const cancellation = new vscode.CancellationTokenSource();
+		const states = new vscode.EventEmitter<StateChangeEvent>();
+		const projectA = path.join(process.env.VEROSCRIPT_TEST_SESSION!, '包 + & % A');
+		const projectB = path.join(process.env.VEROSCRIPT_TEST_SESSION!, 'workspace B');
+		const projectSource = (project: string, generation: string, revision: string) =>
+			`veroscript-module:/dep/same.vs?project=${encodeURIComponent(project)}&generation=${encodeURIComponent(generation)}&compileFingerprint=same-fingerprint&snapshot=${revision}&session=42-17`;
+		const first = projectSource(projectA, '1:a', '7');
+		const second = projectSource(projectB, '1:a', '8');
+		const updated = projectSource(projectA, '2:b', '11');
+		let available = new Set([first, second]);
+		let requests = 0;
+		let read = { uri: first, project: projectA, generation: '1:a' };
+		const client: ModuleSourceClient = {
+			state: State.Running,
+			onDidChangeState: states.event,
+			initializeResult: { capabilities: { experimental: { veroscriptModuleEnvironment: {
+				dynamicModuleSources: true, moduleSourceMethod: 'veroscript/moduleSource'
+			} } } },
+			async sendRequest<T>(method: string, params: unknown): Promise<T> {
+				++requests;
+				assert.equal(method, 'veroscript/moduleSource');
+				const uri = (params as { uri: string }).uri;
+				if (!available.has(uri)) {
+					throw new ResponseError(LSPErrorCodes.ContentModified, 'stale');
+				}
+				return { ...read, text: read.project, readOnly: true, languageId: 'veroscript', compileFingerprint: 'same-fingerprint' } as T;
+			}
+		};
+		const registration = sources.register('dynamic', client);
+		try {
+			const converter = sources.uriConverters('dynamic');
+			const uriA = vscode.Uri.parse(converter.protocol2Code(first).toString());
+			const uriB = converter.protocol2Code(second);
+			assert.notEqual(uriA.toString(), uriB.toString());
+			assert.equal(converter.code2Protocol(uriA), first);
+			assert.equal(sources.owner(uriA), client);
+			assert.equal(await sources.provideTextDocumentContent(uriA, cancellation.token), projectA);
+			read = { uri: second, project: projectB, generation: '1:a' };
+			assert.equal(await sources.provideTextDocumentContent(uriB, cancellation.token), projectB);
+
+			const metadataMissing = converter.protocol2Code('veroscript-module:/dep/same.vs');
+			const before = requests;
+			await assert.rejects(sources.provideTextDocumentContent(metadataMissing, cancellation.token), /snapshot has changed/);
+			assert.equal(requests, before);
+
+			available = new Set([second, updated]);
+			await assert.rejects(sources.provideTextDocumentContent(uriA, cancellation.token), /Navigate to it again/);
+			const current = converter.protocol2Code(updated);
+			assert.notEqual(current.toString(), uriA.toString());
+			read = { uri: updated, project: projectB, generation: '2:b' };
+			await assert.rejects(sources.provideTextDocumentContent(current, cancellation.token), /snapshot has changed/);
+			read = { uri: updated, project: projectA, generation: '1:a' };
+			await assert.rejects(sources.provideTextDocumentContent(current, cancellation.token), /snapshot has changed/);
+			read = { uri: updated, project: projectA, generation: '2:b' };
+			assert.equal(await sources.provideTextDocumentContent(current, cancellation.token), projectA);
+		}
+		finally
+		{
+			registration.dispose();
+			cancellation.dispose();
+			sources.dispose();
+			states.dispose();
 		}
 	});
 

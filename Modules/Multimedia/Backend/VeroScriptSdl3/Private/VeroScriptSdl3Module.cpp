@@ -631,6 +631,9 @@ extern "C" VEROSCRIPT_SDL3_API std::uint32_t VEROSCRIPT_SDL3_CALL veroscript_sdl
 		std::memcpy(Descriptor.Version, Sdl3::ModuleVersion, sizeof(Sdl3::ModuleVersion));
 		Descriptor.Roles =
 			NativeExtensionRole(ENativeExtensionRole::Provider) | NativeExtensionRole(ENativeExtensionRole::Bindings);
+		// Registrations own only binding IDs and factories. SDL starts on demand
+		// in the selected provider and retains its runtime thread restrictions.
+		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = Sdl3::Register;
 		Descriptor.Destroy = Sdl3::Destroy;
 		std::memcpy(Output, &Descriptor, sizeof(Descriptor));

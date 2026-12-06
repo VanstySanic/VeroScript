@@ -1,5 +1,10 @@
 # Contrat de build et des artefacts Web
 
+## Outils de compilation et de vérification
+
+Compilez le moteur avec Emscripten et CMake. La version validée du SDK Emscripten est `4.0.23`.
+La vérification exige Node.js 20 ou une version ultérieure, npm et un navigateur Chromium. La version de Node.js validée est `24.19.0`.
+
 ## Modules Emscripten
 
 La cible CMake Web lie `VeroScriptWebAssembly` au core et crée deux executables depuis le module entry point partagé : `veroscript-engine` avec support interactive input et `veroscript-engine-fast` sans celui-ci. Les deux embarquent `stdlib/` et `localization/` dans le virtual filesystem.

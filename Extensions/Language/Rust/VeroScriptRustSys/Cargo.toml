@@ -1,0 +1,9 @@
+[package]
+name = "veroscript-sys"
+description = "C ABI bindings for the VeroScript Interop runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+links = "VeroScriptInterop"

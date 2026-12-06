@@ -4,12 +4,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
-		<TargetFramework>net9.0</TargetFramework>
+		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>VeroScriptInstaller</RootNamespace>
 		<AssemblyName>VeroScriptInstaller</AssemblyName>
-		<Version>0.2.1</Version>
+		<Version>0.3.1</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<SelfContained>true</SelfContained>
 		<PublishSingleFile>true</PublishSingleFile>
@@ -36,7 +36,7 @@
 		<EmbeddedResource Include="..\..\Resources\locales.json" LogicalName="VeroScriptInstaller.OfficialLocales.json" />
 		<AvaloniaResource Include="..\..\Resources\Assets\icons\veroscript-icon-256.png" Link="Assets\VeroScriptIcon.png" />
 	</ItemGroup>
-	<PropertyGroup Condition="'$(InstallerBundleArchive)' != ''">
+	<PropertyGroup Condition="'$(InstallerBundleArchive)' != '' Or '$(InstallerExternalBundleArchive)' != ''">
 		<IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
 	</PropertyGroup>
 	<Import Project="InstallerBundleContent.targets" />

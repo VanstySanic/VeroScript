@@ -14,6 +14,11 @@
 仍可能表示執行成功。回傳值呼叫失敗時會擲出 `VeroScriptError`；請檢查結構化的
 `VeroScriptError.result`。傳輸、型別、執行緒和回呼錯誤使用模組對應的專用例外。
 
+使用 `Session.call`、`construct`、`call_method`、`call_method_bypassing_interceptor`
+或直接呼叫 `RetainedCallable` 時，指令碼明確執行 `exit(n)` 也會擲出 `VeroScriptError`，
+包括 `exit(0)`。退出碼可從 `error.result.exit_code` 讀取。`RetainedCallable.invoke`
+會回傳完整的執行結果。
+
 ## 重要公開名稱
 
 狀態存取的精確名稱是 `is_loaded`、`get_global(name)` 與 `set_global(name, value)`。

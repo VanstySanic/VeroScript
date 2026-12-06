@@ -123,7 +123,7 @@ def catalog(plugin):
 	gui = repo / "Modules/Multimedia/VeroScriptGui"
 	sources = {
 		"properties": gui / "Private/VeroScriptGuiTypes.cpp",
-		"events": gui / "Private/VeroScriptGuiEvent.cpp",
+		"events": gui / "Private/Compilation/VeroScriptGuiEventDefinitions.cpp",
 		"widget": gui / "Resources/Scripts/Gui/Widget.vs",
 	}
 	inputs = framework_sources(gui / "Resources/Scripts")

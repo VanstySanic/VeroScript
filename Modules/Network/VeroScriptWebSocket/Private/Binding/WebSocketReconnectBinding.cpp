@@ -161,7 +161,7 @@ namespace VeroScript::NetworkBinding
 						[&]
 						{
 							return WebSocket::ConnectWithRetry(
-								Context(Owner), String(C, 1), Object<P>(C, 3), WebSocketBackend(S, Object<WebSocket::FOptions>(C, 2), false, E));
+								Context(Owner), String(C, 1), Object<P>(C, 3), WebSocketBackend(S, C, Object<WebSocket::FOptions>(C, 2), false, E));
 						},
 						Out,
 						E);

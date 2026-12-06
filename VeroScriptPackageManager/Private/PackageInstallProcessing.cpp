@@ -876,6 +876,10 @@ namespace VeroScript::Packages::Detail
 			{
 				continue;
 			}
+			if (W.Options.bDisableVmBackend)
+			{
+				Fail("hook-vm", "VM backend is disabled for package hooks");
+			}
 			FClientOptions HookPolicy = W.Options;
 			HookPolicy.CheckCancelled = [&]()
 			{

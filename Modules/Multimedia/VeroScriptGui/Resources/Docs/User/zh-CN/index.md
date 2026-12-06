@@ -7,9 +7,9 @@ Gui 负责控件树、构建器、属性、事件和 ML/CSS；RmlUi 是单独选
 
 `vs-gui` / `vs-rmlui`. CMake: `VeroScriptGui` / `VeroScriptRmlUi`; VS: `VS::Gui`.
 
-[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/zh-CN/index.md) · [Rider](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/zh-CN/index.md)
+[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/zh-CN/index.md) · [JetBrains GUI](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/zh-CN/index.md)
 
-`gui-compile` 需要 Application 支持，生成标准 ZIP `.vsapp` 应用容器，包含启动描述、GUI 编译映像、资源元数据及显式嵌入的资源。GUI 检查／预览和通用 CLI 检查／运行／inspect 读取同一容器；启用 GUI 脚本支持的 Runtime 也可以运行。此前的原始 GUI `.vsapp` 文件需要重新编译。后端遵循已安装环境的服务选择规则，宿主、项目配置和命令选项可以覆盖默认值；编辑器不会写死 RmlUi。
+`gui-compile` 需要 Application 支持，生成标准 ZIP `.vsapp` 应用容器，包含启动描述、GUI 编译映像、资源元数据及显式嵌入的资源。GUI 检查／预览和通用 CLI 检查／运行／inspect 读取同一容器。要用独立 Runtime 运行 GUI `.vsapp`，请在项目环境中安装并启用 `vs-gui` 和所需的兼容后端包。此前的原始 GUI `.vsapp` 文件需要重新编译。后端遵循已安装环境的服务选择规则，宿主、项目配置和命令选项可以覆盖默认值；编辑器不会写死 RmlUi。 [包管理器](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/zh-CN/index.md)
 
 脚本适配发行同时提供带顶层目录的 SDK ZIP／tar.gz 与根目录含 `veroscript-package.json` 的 `.vspkg`。后者保留运行资源、动态模块、分析目录和许可证，不包含开发头文件、CMake 导出或静态库。离线安装时需显式提供依赖归档，或在项目依赖中声明其本地路径。
 

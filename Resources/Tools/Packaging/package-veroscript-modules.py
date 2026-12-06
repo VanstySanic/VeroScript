@@ -40,6 +40,8 @@ def main():
 	parser.add_argument('--core-sdk', type=Path, help='Matching installed Core SDK for registration consumers')
 	parser.add_argument('--cpp-sdk', type=Path, help='Matching C++ Runtime SDK prefix for Gui script consumers')
 	parser.add_argument('--package-tool', type=Path, help='VeroScriptModulePackageTool from a matching Core build')
+	parser.add_argument('--gui-acceptance-fixture', type=Path,
+						help='New staging directory for an installed project made from this candidate for GuiVSCode tests')
 	parser.add_argument('--jobs', type=int, default=min(os.cpu_count() or 2, 8))
 	args = parser.parse_args()
 	repo = args.repo_root.resolve()
@@ -71,6 +73,14 @@ def main():
 			  collection_root(repo, (repo / args.out_root if args.out_root else repo / 'Release')))
 	if args.candidate_directory and output.exists():
 		raise ValueError('Candidate output must be a new directory')
+	gui_fixture_root = None
+	if args.gui_acceptance_fixture:
+		if args.data_only or not args.candidate_directory or not {'Gui', 'RmlUi'}.issubset(selected):
+			parser.error('--gui-acceptance-fixture requires a Gui and RmlUi installable module candidate')
+		gui_fixture_root = safe_output(repo, repo / args.gui_acceptance_fixture, component=True)
+		if (gui_fixture_root.exists() or gui_fixture_root == output or gui_fixture_root.is_relative_to(output)
+				or output.is_relative_to(gui_fixture_root)):
+			parser.error('--gui-acceptance-fixture requires a new directory separate from the candidate')
 	builds = {name: builds[name] for name in selected}
 	default_versions = module_version_options(load_versions(repo)['businesses'])
 	for build in dict.fromkeys(builds.values()):
@@ -138,7 +148,8 @@ def main():
 		verify_consumers(repo, candidate, builds, selected, target, args.core_sdk, bindings=not args.data_only, jobs=args.jobs, cpp_sdk=args.cpp_sdk)
 		if manifest['installableModuleBusinesses']:
 			from veroscript_module_packages import verify_installable_consumers
-			verify_installable_consumers(repo, candidate, builds, manifest['installableModuleBusinesses'], target, args.package_tool)
+			verify_installable_consumers(repo, candidate, builds, manifest['installableModuleBusinesses'], target,
+										 args.package_tool, gui_fixture_root=gui_fixture_root)
 		if args.candidate_directory:
 			output.parent.mkdir(parents=True, exist_ok=True)
 			candidate.rename(output)

@@ -17,6 +17,12 @@ renvoient une valeur lèvent `VeroScriptError` pour un résultat en échec ;
 consultez `VeroScriptError.result`. Les erreurs de transport, de type, de thread
 et de callback utilisent respectivement les exceptions spécialisées du module.
 
+Si le script appelle explicitement `exit(n)`, y compris `exit(0)`,
+`Session.call`, `construct`, `call_method`, `call_method_bypassing_interceptor`
+et l’appel direct d’un `RetainedCallable` lèvent `VeroScriptError`. Le code de
+sortie est accessible dans `error.result.exit_code`. `RetainedCallable.invoke`
+renvoie le résultat d’exécution complet.
+
 ## Noms publics importants
 
 Les accès d'état exacts sont `is_loaded`, `get_global(name)` et

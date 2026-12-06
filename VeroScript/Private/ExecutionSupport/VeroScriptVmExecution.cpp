@@ -152,6 +152,11 @@ namespace VeroScript
 		};
 	}
 
+	const INativeServiceEnvironment* VeroScriptVm::GetNativeServiceEnvironment() const noexcept
+	{
+		return ModuleEnvironment.get();
+	}
+
 	bool VeroScriptVm::SetModuleEnvironment(std::shared_ptr<const FModuleEnvironment> Environment, std::string& Failure, bool bUseBindings)
 	{
 		if (ActiveModule || ActiveJitCallDepth != 0 || !Frames.empty())

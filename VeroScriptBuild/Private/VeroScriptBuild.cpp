@@ -640,6 +640,10 @@ namespace VeroScript::Build
 			HostCompile["scriptExtensions"] = Services.Compile.ScriptCompileExtensions.Configuration;
 			HostCompile["scriptBindings"] = Services.Compile.ScriptCompileExtensions.BindingConfiguration;
 			HostCompile["vmBackendPath"] = Services.Compile.ScriptCompileExtensions.VmBackendPath;
+			if (Services.Compile.ScriptCompileExtensions.bDisableVmBackend)
+			{
+				HostCompile["vmBackendDisabled"] = true;
+			}
 			HostCompile["scriptRoots"] = J::array();
 			for (const auto& R : Services.Compile.ScriptCompileExtensions.Roots)
 			{

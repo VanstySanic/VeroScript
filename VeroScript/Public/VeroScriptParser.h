@@ -441,7 +441,10 @@ namespace VeroScript
 		std::unique_ptr<FExpr> ParseTypedBraceInitializer(
 			const std::string& TypeName,
 			bool bExplicitTypeSyntax = false);
-		std::unique_ptr<FExpr> ParseTypedVarInitializer(const std::string& TypeName, bool bAllowOmitEquals);
+		enum class EVariableInitializerContext { Other, LocalValue, LocalReference };
+		std::unique_ptr<FExpr> ParseTypedVarInitializer(
+		    const std::string& TypeName, bool bAllowOmitEquals,
+		    EVariableInitializerContext Context = EVariableInitializerContext::Other);
 		std::string ResolveBraceInitializerTypeName(std::string TypeName) const;
 		bool TypeSupportsBraceInitializer(const std::string& TypeName) const;
 		bool TryGetBraceElementType(const std::string& TypeName, std::string& OutElementType) const;

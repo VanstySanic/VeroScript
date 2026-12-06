@@ -1219,6 +1219,7 @@
 			    const FTextPosition Position,
 			    const std::string_view FileLabel,
 			    const FCompletionOptions& Options,
+			    const IHostBindingCatalog* DisplayBindings,
 			    FScriptError* OutLoadError,
 			    FCompletionPreprocessorContext* OutPreprocessorContext = nullptr)
 			{
@@ -1230,13 +1231,13 @@
 					CachedOptions.bIncludeImports = false;
 					CachedOptions.bIncludeImportedExports = true;
 					CachedOptions.bIncludeSoftBuiltins = true;
-					CachedOptions.Bindings = Options.Bindings;
-					CachedOptions.bIncludeHostBindings = Options.Bindings != nullptr;
+					CachedOptions.Bindings = DisplayBindings;
+					CachedOptions.bIncludeHostBindings = DisplayBindings != nullptr;
 					const auto Symbols = VeroScriptDocumentSymbols::CollectFromProgram(
 					    *ActiveSemanticSnapshot->Program, CachedOptions);
 					FCompletionResult Result = CompleteLoaded(*ActiveSemanticSnapshot->Program, Symbols,
 					    OriginalSource, FileLabel, Position, Options.Defines,
-					    Options.PredefinedMacros, Options.Bindings);
+					    Options.PredefinedMacros, DisplayBindings);
 					if (OutPreprocessorContext)
 					{
 						OutPreprocessorContext->Capture(ProgramPreprocessorLineMap(
@@ -1257,12 +1258,12 @@
 				SymbolOptions.bIncludeImports = false;
 				SymbolOptions.bIncludeImportedExports = true;
 				SymbolOptions.bIncludeSoftBuiltins = true;
-				SymbolOptions.Bindings = Options.Bindings;
+				SymbolOptions.Bindings = DisplayBindings;
 				SymbolOptions.AnnotationProcessing = Options.AnnotationProcessing;
 				SymbolOptions.CompileProcessing = Options.CompileProcessing;
 				SymbolOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 				SymbolOptions.ModuleEnvironment = Options.ModuleEnvironment;
-				SymbolOptions.bIncludeHostBindings = Options.Bindings != nullptr;
+				SymbolOptions.bIncludeHostBindings = DisplayBindings != nullptr;
 
 				VeroScriptModuleLoader Loader("", Options.ModuleEnvironment);
 				ApplyModuleLoadingOptions(Loader, Options);
@@ -1285,7 +1286,8 @@
 				if (Program)
 				{
 					FScriptError Error;
-					if (!Detail::PrepareQueryProgram(Program, Options, &Error))
+					if (!Detail::PrepareQueryProgram(Program, Options, &Error, nullptr, nullptr, nullptr,
+					        LoadSource == OriginalSource))
 					{
 						CapturePreprocessorContext(true);
 						if (OutLoadError)
@@ -1328,7 +1330,7 @@
 				    Position,
 				    Options.Defines,
 				    Options.PredefinedMacros,
-				    Options.Bindings);
+				    DisplayBindings);
 				CapturePreprocessorContext(!Result.bSuccess || Result.Items.empty());
 				return Result;
 			}
@@ -1337,7 +1339,8 @@
 			    const std::string_view Source,
 			    const FTextPosition Position,
 			    const std::string_view FileLabel,
-			    const FCompletionOptions& Options)
+			    FCompletionOptions& Options,
+			    const IHostBindingCatalog* OriginalBindings)
 			{
 				std::size_t Caret = 0;
 				if (!FindSourceOffset(Source, Position.Line, Position.Column, Caret))
@@ -1435,8 +1438,11 @@
 				};
 
 				FScriptError LoadError;
-				FCompletionResult Result =
-				    CompleteWithSource(Source, Source, Position, FileLabel, Options, &LoadError, &PreprocessorContext);
+				const auto* DisplayBindings = Options.Bindings;
+				Options.Bindings = OriginalBindings;
+				FCompletionResult Result = CompleteWithSource(Source, Source, Position, FileLabel,
+				    Options, DisplayBindings, &LoadError, &PreprocessorContext);
+				Options.Bindings = DisplayBindings;
 				if (!PreprocessorContext.bActiveCode)
 				{
 					return EmptyCompletionAtCaret(Source, Position, Caret);
@@ -1491,6 +1497,7 @@
 					    Position,
 					    FileLabel,
 					    Options,
+					    DisplayBindings,
 					    &RecoverError);
 					RestoreSoftNamespaceIfEmpty(Result);
 					return Result.bSuccess;
@@ -1727,7 +1734,8 @@
 			static FCompletionResult CompleteAtFile(
 			    const std::string_view FilePath,
 			    const FTextPosition Position,
-			    const FCompletionOptions& Options)
+			    FCompletionOptions& Options,
+			    const IHostBindingCatalog* OriginalBindings)
 			{
 				std::ifstream Input(PathUtil::FromUtf8(FilePath), std::ios::binary);
 				if (!Input)
@@ -1742,7 +1750,7 @@
 				}
 				std::ostringstream Buffer;
 				Buffer << Input.rdbuf();
-				return CompleteAtSource(Buffer.str(), Position, FilePath, Options);
+				return CompleteAtSource(Buffer.str(), Position, FilePath, Options, OriginalBindings);
 			}
 		};
 

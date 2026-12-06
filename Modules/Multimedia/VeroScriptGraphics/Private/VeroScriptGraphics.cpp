@@ -180,20 +180,6 @@ namespace VeroScript::Graphics
 			std::vector<std::uint8_t> Pixels;
 		};
 	}
-	bool ValidateColor(const FColor& Color, std::string& Error)
-	{
-		for (const float Component : {Color.R, Color.G, Color.B, Color.A})
-		{
-			if (!std::isfinite(Component) || Component < 0 || Component > 1)
-			{
-				Error = "graphics.invalid_color: RGBA components must be finite and in 0..1";
-				return false;
-			}
-		}
-		Error.clear();
-		return true;
-	}
-
 	bool ValidateTextureOptions(const FTextureOptions& Options, std::uint64_t ByteLimit, std::uint64_t& Bytes,
 	    std::string& Error)
 	{

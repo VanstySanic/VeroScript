@@ -321,6 +321,29 @@
                 },
                 "uniqueItems": true
               },
+              "commandLine": {
+                "type": "object",
+                "description": "Commands and long option names advertised without loading the CLI extension.",
+                "properties": {
+                  "commands": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "uniqueItems": true,
+                    "items": { "type": "string", "pattern": "^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9_])?$" }
+                  },
+                  "options": {
+                    "type": "object",
+                    "maxProperties": 256,
+                    "propertyNames": { "pattern": "^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9_])?$" },
+                    "additionalProperties": { "type": "boolean", "description": "True when the option requires one value." }
+                  }
+                },
+                "anyOf": [
+                  { "required": ["commands"], "properties": { "commands": { "minItems": 1 } } },
+                  { "required": ["options"], "properties": { "options": { "minProperties": 1 } } }
+                ],
+                "additionalProperties": false
+              },
               "catalog": {
                 "type": "string",
                 "minLength": 1,
@@ -343,6 +366,8 @@
                 "uniqueItems": true
               }
             },
+            "if": { "required": ["commandLine"] },
+            "then": { "properties": { "roles": { "contains": { "const": "cli" } } } },
             "required": [
               "id",
               "path",
@@ -402,6 +427,22 @@
             "additionalProperties": false
           },
           "uniqueItems": true
+        },
+        "backendOptions": {
+          "type": "object",
+          "description": "Optional long-name aliases without their -- prefix, mapped to service IDs.",
+          "maxProperties": 256,
+          "propertyNames": {
+            "minLength": 2,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
         },
         "backends": {
           "type": "array",

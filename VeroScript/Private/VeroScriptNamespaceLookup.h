@@ -64,13 +64,15 @@ namespace VeroScript
 			}
 			while (!Name.empty())
 			{
-				auto& Sources = Origins[Name];
+				auto& Entry = Origins[Name];
+				auto& Sources = Entry.Sources;
 				if (std::none_of(Sources.begin(), Sources.end(), [&](const FOrigin& Origin)
 				{
 					return Origin.Module == Module && Origin.bExported == bExported && Origin.bExplicit == bNamespace;
 				}))
 				{
 					Sources.push_back({Module, bExported, bNamespace});
+					Entry.LastVisibility.reset();
 				}
 				const auto Dot = Name.rfind('.');
 				if (Dot == std::string::npos)
@@ -86,19 +88,29 @@ namespace VeroScript
 		    const std::unordered_set<std::string>* VisibleModules = nullptr) const
 		{
 			const auto Found = Origins.find(Name);
+			return Found != Origins.end() &&
+			    IsVisible(Found->second.Sources, Program, Module, Imports, VisibleModules);
+		}
+
+		// The compiler owns this lookup for one prepared program and its fixed
+		// import graph. Keep one answer per known namespace to bound memory.
+		bool ContainsInPreparedProgram(const FProgram& Program, const std::string& Name,
+		    const std::string& Module, const ModuleVisibility::FImportIndex* Imports) const
+		{
+			const auto Found = Origins.find(Name);
 			if (Found == Origins.end())
 			{
 				return false;
 			}
-			return std::any_of(Found->second.begin(), Found->second.end(), [&](const FOrigin& Origin)
+			const auto& Entry = Found->second;
+			if (Entry.LastVisibility && Entry.LastReferenceModule == Module)
 			{
-				if (VisibleModules && !Origin.bExplicit && Origin.bExported && VisibleModules->count(Origin.Module))
-				{
-					return true;
-				}
-				return ModuleVisibility::CanAccessSymbol(Program, Origin.Module,
-				    !Origin.bExplicit && Origin.bExported, Module, Imports);
-			});
+				return *Entry.LastVisibility;
+			}
+			const bool bVisible = IsVisible(Entry.Sources, Program, Module, Imports, nullptr);
+			Entry.LastReferenceModule = Module;
+			Entry.LastVisibility = bVisible;
+			return bVisible;
 		}
 
 	private:
@@ -109,7 +121,29 @@ namespace VeroScript
 			bool bExplicit;
 		};
 
-		std::unordered_map<std::string, std::vector<FOrigin>> Origins;
+		struct FNamespaceOrigins
+		{
+			std::vector<FOrigin> Sources;
+			mutable std::string LastReferenceModule;
+			mutable std::optional<bool> LastVisibility;
+		};
+
+		static bool IsVisible(const std::vector<FOrigin>& Sources, const FProgram& Program,
+		    const std::string& Module, const ModuleVisibility::FImportIndex* Imports,
+		    const std::unordered_set<std::string>* VisibleModules)
+		{
+			return std::any_of(Sources.begin(), Sources.end(), [&](const FOrigin& Origin)
+			{
+				if (VisibleModules && !Origin.bExplicit && Origin.bExported && VisibleModules->count(Origin.Module))
+				{
+					return true;
+				}
+				return ModuleVisibility::CanAccessSymbol(Program, Origin.Module,
+				    !Origin.bExplicit && Origin.bExported, Module, Imports);
+			});
+		}
+
+		std::unordered_map<std::string, FNamespaceOrigins> Origins;
 	};
 
 	template <typename TExists>

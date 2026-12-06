@@ -8,7 +8,7 @@ Core는 언어 연산, 값, 논리 프레임, 실행 관리, 정리 및 디스�
 
 동적 진입점은 `veroscript_vm_query`입니다. 사용 전에 `CoreVersion`, 설명자 크기, `BuildVmModuleAbi()`, ID/버전, 기능을 검증합니다. 제품 버전은 major:8/minor:8/patch:16이며 C ABI 인코딩과 다릅니다. 생성된 구현 식별자는 소스를 추적합니다. 제품 버전 문자열이 같아도 헤더, 컴파일러/STL/CRT, 플랫폼 및 레이아웃이 일치해야 합니다.
 
-`VS_VEROSCRIPT_VM_VERSION`은 독립 VM 제품의 숫자 `major.minor.patch` 형식 CMake 캐시 설정이며 기본값은 `0.2.1`입니다. 생성된 `VEROSCRIPT_VM_VERSION`, 팩터리·모듈 버전 설명자 및 설치된 CMake 패키지 버전에 반영됩니다. 전체 패키징은 등록된 `Vm` 제품 버전을 전달하고 오래된 캐시나 불일치 아티팩트를 거부합니다. 이 제품 버전은 `CoreVersion`, 서비스 ABI 및 구현·공개 헤더 지문과 구분합니다. 번호를 바꿔도 호환되지 않는 바이너리를 사용할 수는 없습니다.
+`VS_VEROSCRIPT_VM_VERSION`은 독립 VM 제품의 숫자 `major.minor.patch` 형식 CMake 캐시 설정이며 기본값은 `0.3.1`입니다. 생성된 `VEROSCRIPT_VM_VERSION`, 팩터리·모듈 버전 설명자 및 설치된 CMake 패키지 버전에 반영됩니다. 전체 패키징은 등록된 `Vm` 제품 버전을 전달하고 오래된 캐시나 불일치 아티팩트를 거부합니다. 이 제품 버전은 `CoreVersion`, 서비스 ABI 및 구현·공개 헤더 지문과 구분합니다. 번호를 바꿔도 호환되지 않는 바이너리를 사용할 수는 없습니다.
 
 독립 CMake는 설치된 `VeroScriptExecutionContract`를 사용하고 루트 통합은 테스트에 실제 Core도 제공합니다. `VeroScriptVmBackendStaticTests`, 선택적 `VeroScriptVmBackendDynamicTests`, `Resources/Tests/Contract.cpp`/`Package.py`를 관련 검증 지점으로 유지하세요. 기능, 진입 전 대체, 재진입, 제한, 정리/reset, 소유 수명, 설치 소비자를 확인합니다. iOS/Web은 정적 통합이며 데스크톱 결과는 기기/다른 플랫폼 검증을 입증하지 않습니다.
 

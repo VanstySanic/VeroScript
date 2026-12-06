@@ -1,11 +1,11 @@
-# Rider GUI 추가 기능 개발
+# JetBrains GUI 추가 기능 개발
 
 ## 소유 범위와 의존성
 
 [플러그인 설명자](../../../META-INF/plugin.xml)가 식별자와 기본 플러그인에 대한 필수 종속성을 정의합니다. 기본 VeroScript 프로젝트에서 Runtime 탐색, 컴파일러 설정 및 VS 어휘 강조를 가져오며 해당 클래스를 다시 패키징하지 않습니다. [Gradle localPlugin 프로젝트 종속성](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html#local-plugin)은 개발, 테스트 및 IDE 샌드박스에 사용합니다. 설치 ZIP 두 개는 별도로 유지합니다.
 
-JDK/JVM 25, Gradle 9.5.0, Kotlin 2.4.0, IntelliJ Platform Gradle 플러그인 2.19.0을 사용합니다.
-Rider SDK는 2026.2.2, 최소 빌드는 `262.10315.191`, 엄격한 상한 계열은 `262.*`입니다.
+JDK/JVM 21, Gradle 9.5.0, Kotlin 2.4.0, IntelliJ Platform Gradle 플러그인 2.19.0을 사용합니다.
+Rider SDK는 2026.1.2, 최소 빌드는 `261.24374.151`, 상한 계열은 `262.*`입니다.
 다른 계열은 별도 검증이 필요합니다. 네이티브 도구나 공급자를 묶지 않습니다.
 MIT 라이선스는 `META-INF/LICENSE`, Wrapper 원문 고지는 `Resources/Licenses`에 있습니다.
 
@@ -68,7 +68,7 @@ python -B Resources/Tools/check-static.py
 Windows에서는 `gradlew.bat`, POSIX에서는 필요시 `bash ./gradlew`를 사용합니다.
 `-PlocalIdePath=/absolute/path/to/Rider`로 설치된 SDK를 선택합니다. 명시적 루트 작업은
 모든 하위 프로젝트 테스트를 실수로 선택하는 일을 방지합니다. GUI 출력은 독립적인
-`VeroScriptGuiJetBrains-0.2.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
+`VeroScriptGuiJetBrains-0.3.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
 기본 플러그인도 빌드한 뒤 각 제품 버전에 맞춰 두 로컬 ZIP을 함께 검증합니다.
 독립 개발 빌드에는 위 명령을 계속 사용할 수 있습니다.
 

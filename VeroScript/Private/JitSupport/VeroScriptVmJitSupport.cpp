@@ -546,6 +546,27 @@ namespace VeroScript
 			});
 		}
 
+		bool LoadGlobalForLength(const std::uint16_t Slot, FValue& OutValue, bool& bIsLength) noexcept override
+		{
+			bIsLength = false;
+			return Guard([&]()
+			{
+				const auto* Storage = Vm.ResolveGlobalLoad(Slot);
+				if (!Storage) return false;
+				std::int64_t Length = 0;
+				bIsLength = Runtime::TryGetStringLength(*Storage, Length);
+				if (bIsLength)
+				{
+					OutValue = Length;
+				}
+				else
+				{
+					OutValue = *Storage;
+				}
+				return true;
+			});
+		}
+
 		bool StoreGlobal(const std::uint16_t Slot, FValue Value) noexcept override
 		{
 			return Guard([&]()

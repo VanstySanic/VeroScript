@@ -8,7 +8,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { suite, test, suiteSetup, suiteTeardown } from 'mocha';
-import type { InitializeResult } from 'vscode-languageclient/node';
+import type { InitializeResult, LanguageClientOptions } from 'vscode-languageclient/node';
 import { processEnvironment } from '../../configuration';
 import { participating, Services, sourceContext } from '../../context';
 import { VeroDebugger } from '../../debugger';
@@ -20,6 +20,7 @@ import type { VeroScriptToolsApi } from '../../../Public/api';
 
 interface Client {
 	readonly initializeResult: InitializeResult | undefined;
+	readonly clientOptions: Pick<LanguageClientOptions, 'initializationOptions'>;
 	dispose(): Promise<void>;
 	sendRequest<T>(method: string, params: unknown): Promise<T>;
 	sendNotification(method: string, params?: unknown): Promise<void>;
@@ -164,6 +165,43 @@ suite('VeroScript real Extension Host', () => {
 		}
 	});
 
+	test('reinitializes the Runtime client when individual timeout overrides change', async function () {
+		this.timeout(90000);
+		const configuration = vscode.workspace.getConfiguration('veroscript', program);
+		const target = vscode.ConfigurationTarget.WorkspaceFolder;
+		const requestKey = 'lspRequestTimeoutMs';
+		const analysisKey = 'lspAnalysisTimeoutMs';
+		const previous = [requestKey, analysisKey].map(key => configuration.inspect<number>(key)?.workspaceFolderValue);
+		const timeoutOptions = (client: Client) => {
+			const { veroscript } = client.clientOptions.initializationOptions() as { veroscript: Record<string, number> };
+			return Object.fromEntries([requestKey, analysisKey].filter(key => key in veroscript).map(key => [key, veroscript[key]]));
+		};
+		let client = await api.ready(program);
+		assert.ok(client?.initializeResult);
+		assert.deepEqual(timeoutOptions(client), {});
+		try {
+			const changes = [
+				{ key: requestKey, value: 2400, expected: { lspRequestTimeoutMs: 2400 } },
+				{ key: analysisKey, value: 7400, expected: { lspRequestTimeoutMs: 2400, lspAnalysisTimeoutMs: 7400 } },
+				{ key: requestKey, value: undefined, expected: { lspAnalysisTimeoutMs: 7400 } },
+				{ key: analysisKey, value: undefined, expected: {} }
+			];
+			for (const { key, value, expected } of changes) {
+				await configuration.update(key, value, target);
+				const updated = await eventually(() => api.ready(program), value => !!value?.initializeResult && value !== client,
+					`new Runtime client after updating ${key}`);
+				assert.ok(updated);
+				assert.deepEqual(timeoutOptions(updated), expected);
+				client = updated;
+			}
+		}
+		finally
+		{
+			await configuration.update(requestKey, previous[0], target);
+			await configuration.update(analysisKey, previous[1], target);
+		}
+	});
+
 	test('launches and reconfigures an explicit stdio server without a Runtime', async () => {
 		const before = await api.ready(program);
 		assert.ok(before);
@@ -181,6 +219,8 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const [server, record, ...args] = process.argv.slice(2);
 fs.writeFileSync(record + '.argv.json', JSON.stringify(args));
+fs.writeFileSync(record + '.requests', '');
+fs.rmSync(record + '.exit', { force: true });
 const child = spawn(server, [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 process.stdin.on('data', bytes => fs.appendFileSync(record + '.requests', bytes));
 child.stdout.on('data', bytes => fs.appendFileSync(record + '.responses', bytes));
@@ -194,11 +234,22 @@ child.on('exit', code => {
 `);
 		const configuration = vscode.workspace.getConfiguration('veroscript', program);
 		const target = vscode.ConfigurationTarget.WorkspaceFolder;
-		const keys = ['runtimePath', 'lsp.executablePath', 'lsp.arguments'] as const;
+		const keys = ['runtimePath', 'lsp.executablePath', 'lsp.arguments', 'lsp.environmentPath'] as const;
 		const previous = keys.map(key => configuration.inspect(key)?.workspaceFolderValue);
 		const first = path.join(sessionRoot, 'first server');
 		const second = path.join(sessionRoot, 'second server');
 		const argv = ['--project', 'Game Project.uproject', '', '${literal}'];
+		const readInitialize = async (record: string) => {
+			const bytes = await fs.readFile(record + '.requests');
+			const endOfHeader = bytes.indexOf('\r\n\r\n');
+			assert.ok(endOfHeader >= 0);
+			const length = Number(/^Content-Length: (\d+)/i.exec(bytes.subarray(0, endOfHeader).toString())?.[1]);
+			assert.ok(length > 0);
+			const begin = endOfHeader + 4;
+			const message = JSON.parse(bytes.subarray(begin, begin + length).toString('utf8'));
+			assert.equal(message.method, 'initialize');
+			return message.params;
+		};
 		try {
 			await configuration.update('lsp.arguments', [launcher, server, first, ...argv], target);
 			await configuration.update('lsp.executablePath', host, target);
@@ -208,16 +259,29 @@ child.on('exit', code => {
 			assert.ok(client?.initializeResult && client !== before);
 			assert.equal(api.snapshot()[0]?.runtime, host);
 			assert.deepEqual(JSON.parse(await fs.readFile(first + '.argv.json', 'utf8')), argv);
+			const initialize = await readInitialize(first);
+			assert.deepEqual(initialize.workspaceFolders.map((folder: { uri: string }) => folder.uri), [vscode.Uri.file(rootA).toString()]);
+			assert.equal(initialize.capabilities.experimental.veroscriptModuleEnvironment.dynamicModuleSources, true);
+			assert.equal(initialize.initializationOptions.veroscript.packageEnvironmentPath, undefined);
+			assert.equal(initialize.initializationOptions.veroscript.lspRequestTimeoutMs, 2000);
+			assert.equal(initialize.initializationOptions.veroscript.lspAnalysisTimeoutMs, 5000);
 			const result = await client.sendRequest<unknown>('textDocument/hover', {
 				textDocument: { uri: program.toString() }, position: { line: 7, character: 19 }
 			});
 			assert.match(JSON.stringify(result), /add/);
 
 			await configuration.update('lsp.arguments', [launcher, server, second, ...argv, 'new argument'], target);
-			await eventually(() => api.ready(program), value => Boolean(value?.initializeResult && value !== client),
+			const reconfigured = await eventually(() => api.ready(program), value => Boolean(value?.initializeResult && value !== client),
 				'arguments change restarts the explicit server');
 			assert.deepEqual(JSON.parse(await fs.readFile(second + '.argv.json', 'utf8')), [...argv, 'new argument']);
 			assert.equal(await fs.readFile(first + '.exit', 'utf8'), '0');
+
+			await configuration.update('lsp.environmentPath', '../包 & tools', target);
+			await eventually(() => api.ready(program), value => Boolean(value?.initializeResult && value !== reconfigured),
+				'package environment change reinitializes the affected client');
+			const environmentPath = (await readInitialize(second)).initializationOptions.veroscript.packageEnvironmentPath;
+			assert.ok(path.isAbsolute(environmentPath));
+			assert.equal(path.relative(path.resolve(rootA, '../包 & tools'), environmentPath), '');
 
 			const silent = path.join(sessionRoot, 'silent host.cjs');
 			const attempted = path.join(sessionRoot, 'silent host started');
@@ -1372,6 +1436,39 @@ child.on('exit', code => {
 		}
 	});
 
+	test('forwards package state creation, changes and deletion for a project-aware server', async function () {
+		const client = await api.ready(program);
+		assert.ok(client);
+		if (client.initializeResult?.capabilities.experimental?.veroscriptModuleEnvironment?.dynamicModuleSources !== true) return this.skip();
+		const directory = path.join(rootA, 'package watcher 中文', '.veroscript');
+		const uri = vscode.Uri.file(path.join(directory, 'state.json'));
+		const seen: number[] = [];
+		const original = client.sendNotification;
+		client.sendNotification = async (method, params) => {
+			if (method === 'workspace/didChangeWatchedFiles') {
+				for (const change of (params as { changes: { uri: string; type: number }[] }).changes) {
+					if (change.uri === uri.toString()) {
+						seen.push(change.type);
+					}
+				}
+			}
+			await original.call(client, method, params);
+		};
+		try {
+			await fs.writeFile(uri.fsPath, '{}');
+			await eventually(() => seen, values => values.includes(1), 'package state created');
+			await fs.writeFile(uri.fsPath, '{"generation":2}');
+			await eventually(() => seen, values => values.includes(2), 'package state changed');
+			await fs.unlink(uri.fsPath);
+			await eventually(() => seen, values => values.includes(3), 'package state deleted');
+		}
+		finally
+		{
+			client.sendNotification = original;
+			await fs.rm(uri.fsPath, { force: true });
+		}
+	});
+
 	test('refreshes an unsaved dependency owned by another workspace root', async () => {
 		const document = documents[0]!;
 		const directory = rootB;
@@ -1970,5 +2067,38 @@ child.on('exit', code => {
 		{
 			subscription.dispose();
 		}
+	});
+
+	test('resolves Reader GUI types with the installed project environment', async function () {
+		const reader = process.env.VEROSCRIPT_TEST_READER_PROJECT;
+		if (!reader) return this.skip();
+		this.timeout(90000);
+		const uri = vscode.Uri.file(path.join(reader, 'Reader', 'UI', 'Theme.vs'));
+		assert.equal(path.relative(reader, vscode.workspace.getWorkspaceFolder(uri)!.uri.fsPath), '');
+		const settings = vscode.workspace.getConfiguration('veroscript', uri);
+		for (const key of ['importPaths', 'implicitImportPaths', 'bindingCatalogPaths']) {
+			assert.deepEqual(settings.get(key), []);
+		}
+		assert.equal(settings.get('lsp.environmentPath'), '');
+		const document = await vscode.workspace.openTextDocument(uri);
+		await vscode.window.showTextDocument(document);
+		const client = await api.ready(uri);
+		assert.ok(client?.initializeResult?.capabilities.experimental?.veroscriptModuleEnvironment?.dynamicModuleSources);
+		for (const symbol of ['Widget', 'Text']) {
+			const type = `VS::Gui::${symbol}`;
+			const offset = document.getText().indexOf(type);
+			assert.ok(offset >= 0, type);
+			const position = document.positionAt(offset + type.lastIndexOf(symbol));
+			const definitions = await eventually(() => vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+				'vscode.executeDefinitionProvider', uri, position), locations => !!locations?.length, `Reader definition for ${type}`, 30000);
+			assert.ok(definitions?.length);
+			const location = definitions[0]!;
+			const target = 'targetUri' in location ? location.targetUri : location.uri;
+			assert.notEqual(target.toString(), uri.toString());
+			const source = await vscode.workspace.openTextDocument(target);
+			assert.ok(source.getText().includes(symbol), `Reader source for ${type}`);
+		}
+		await eventually(() => vscode.languages.getDiagnostics(uri), diagnostics =>
+			diagnostics.every(item => item.severity !== vscode.DiagnosticSeverity.Error), 'Reader GUI diagnostics cleared');
 	});
 });

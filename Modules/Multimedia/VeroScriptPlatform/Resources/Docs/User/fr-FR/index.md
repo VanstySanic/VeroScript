@@ -9,7 +9,7 @@ Créez les services sur le thread principal. Traitez la file native partagée un
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptPlatform 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

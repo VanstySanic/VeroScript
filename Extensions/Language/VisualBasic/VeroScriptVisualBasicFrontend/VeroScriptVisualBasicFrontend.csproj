@@ -1,0 +1,21 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageId>VeroScript.VisualBasicFrontend</PackageId>
+		<Description>Semantic Visual Basic declaration analysis for VeroScript tools.</Description>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' == ''">
+		<PackageReference Include="VeroScript.CSharpFrontend" Version="[$(VeroScriptSdkVersion)]" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' != ''">
+		<ProjectReference Include="$(VeroScriptSourceRoot)/Extensions/Language/CSharp/VeroScriptCSharpFrontend/VeroScriptCSharpFrontend.csproj" />
+	</ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="Microsoft.CodeAnalysis.VisualBasic" Version="4.13.0" />
+		<None Include="../../CSharp/Resources/Licenses/Roslyn-*" Link="licenses/%(Filename)%(Extension)"
+			CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+			Pack="true" PackagePath="licenses/%(Filename)%(Extension)" />
+	</ItemGroup>
+</Project>

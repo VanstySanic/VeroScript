@@ -1,18 +1,19 @@
-# 在 Rider 中使用 VeroScript GUI
+# 在 JetBrains IDE 中使用 VeroScript GUI
 
 ## 安装与配置
 
-先安装 **VeroScript**，再通过 **Settings → Plugins → Install Plugin from Disk** 安装兼容的 **VeroScript GUI**，并按提示重启。Rider 要求和 Runtime 选择以以下基础插件指南为准。
+先安装 **VeroScript**，再通过 **Settings → Plugins → Install Plugin from Disk** 安装兼容的 **VeroScript GUI**，并按提示重启。支持的 IDE 构建和 Runtime 配置见以下基础插件指南。
 
 按[基础插件指南](../../../../../VeroScriptJetBrains/Resources/Docs/User/zh-CN/index.md)
-在“语言与框架 → VeroScript”配置 Runtime。GUI 任务需要匹配的 GUI 版 CLI、GUI 脚本库及
-原生提供者，插件不会安装这些组件。没有 Runtime 时，仍可使用本地标记/样式着色和内置补全。
+在“语言与框架 → VeroScript”选择匹配的 VeroScript Runtime。在项目中安装并启用 `vs-gui`。
+运行或预览应用时，还需安装并启用应用所需的兼容后端包。这些包需在项目中单独安装。
+没有 Runtime 时，仍可使用本地标记和样式着色及内置补全。
 
 ## 编辑标记和样式
 
 内置补全包括 `ListView`、`TreeView`、`TableView`、`ComboBox`、`TabView`、`Menu` 和 `Dialog`，
 以及继承的选择/弹出属性、自定义事件和样式属性。数据项和虚拟化通过 GUI 脚本 API 配置。
-使用包含这些控件的配套 GUI Runtime。
+请使用提供这些控件的兼容版本 `vs-gui`。
 
 `.vswml` 使用原生 GUI 标记语法，`.vswcss` 使用 GUI 样式语言，不等同于 HTML 或完整 CSS。
 `bind:`、`on:` 不需要声明 `xmlns`。补全包括内置控件、继承属性、取值绑定、事件、样式属性
@@ -30,6 +31,10 @@ Tab 替换完整名称，包括连字符名称及 `bind:`/`on:` 前缀。
 基础插件的 LSP。本插件没有实现内联脚本/绑定的语义补全、自定义控件 Schema 分析、格式化
 或自动编译诊断。请通过“检查 GUI”调用原生工具校验。
 GUI API 的语义解析和调试仍以所配置的原生 LSP/DAP 与宿主支持为准；本插件不会为它们生成可执行绑定。
+
+使用支持工程软件包的配套 Runtime，并在项目中安装和启用 `vs-gui` 后，Rider 会把未保存的
+`.vswml` 变更交给同一个语言服务，用于分析导入这些标记的 `.vs` 文件。脚本分析会在保存前更新。
+使用旧版 Runtime 时，仍可使用插件的本地标记编辑功能。
 
 `page.vswml` 示例：
 
@@ -67,7 +72,8 @@ GUI API 的语义解析和调试仍以所配置的原生 LSP/DAP 与宿主支持
 | 预览 GUI | 调用 `gui-preview`，执行入口并打开独立原生窗口；可通过 Rider 停止或关闭窗口。 |
 | 配置 GUI 应用烘焙 | 打开编译配置，核对 `.vsapp` 输出和资源，再点“运行”执行 `gui-compile`。 |
 
-检查或烘焙源码时仍可能执行脚本编译处理器。请使用包含 VM 和 GUI 脚本库的完整匹配 Runtime；这些任务不需要执行用的 JIT 提供者。
+检查或烘焙源码时可能执行脚本编译处理器。请使用包含 VM 的完整配套 Runtime，并启用项目中
+已安装的 `vs-gui`。这些任务不需要执行用的 JIT 提供者。
 
 可在运行配置中新增 **VeroScript GUI**。`.vswml` 支持从上下文创建预览配置；普通 `.vs` 的
 运行和调试继续由基础插件提供。GUI 任务当前仅支持“运行”，没有 GUI 专用 DAP 启动适配。
@@ -82,7 +88,8 @@ GUI API 的语义解析和调试仍以所配置的原生 LSP/DAP 与宿主支持
   始终以所属源文件为基准。
 - “包环境”对应 `--path`。后端字段留空时不传覆盖项，继承 Runtime/包环境默认值。
   `auto` 交由原生端选择可用提供者，`none` 禁用该服务；禁用预览必需服务时会报错。
-  原生环境中显式存储的空后端值按 `none` 处理，与此处留空不同。相应提供者仍需安装或由 GUI Runtime 提供。
+  原生环境中显式存储的空后端值按 `none` 处理，与此处留空不同。请在所选的项目环境中
+  安装并启用所需的兼容后端包。
 - 标准 `Context` 工厂仅在构造参数、调用选择及工厂默认值都未指定 GUI 后端时回退 `rmlui`，
   不会替换显式的 `auto`/`none`。六个后端字段只管理 GUI 服务；VM/JIT 执行选项不属于这些字段。
 - 检查和烘焙使用 VM；预览保留原生执行默认值。

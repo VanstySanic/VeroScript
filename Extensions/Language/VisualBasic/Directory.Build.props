@@ -1,0 +1,27 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project>
+	<PropertyGroup>
+		<VersionPrefix>0.3.1</VersionPrefix>
+		<VeroScriptSdkVersion Condition="'$(VeroScriptSdkVersion)' == ''">0.3.1</VeroScriptSdkVersion>
+		<TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<LangVersion Condition="'$(MSBuildProjectExtension)' == '.csproj'">12.0</LangVersion>
+		<Authors>VanstySanic</Authors>
+		<PackageLicenseExpression>MIT</PackageLicenseExpression>
+		<PackageProjectUrl>https://github.com/VanstySanic/VeroScript/tree/main/Extensions/Language/VisualBasic</PackageProjectUrl>
+		<RepositoryUrl>https://github.com/VanstySanic/VeroScript</RepositoryUrl>
+		<RepositoryType>git</RepositoryType>
+		<PublishRepositoryUrl>true</PublishRepositoryUrl>
+		<IncludeSymbols>true</IncludeSymbols>
+		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
+		<Deterministic>true</Deterministic>
+		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+		<ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
+	</PropertyGroup>
+	<ItemGroup>
+		<None Include="$(MSBuildThisFileDirectory)../../../LICENSE" Link="LICENSE" Pack="true" PackagePath="/" />
+	</ItemGroup>
+</Project>

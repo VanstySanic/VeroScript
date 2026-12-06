@@ -145,7 +145,9 @@ def run_exit(executable: str):
 
 def run(executable: str):
 	with tempfile.TemporaryDirectory(prefix="vero lsp response ") as directory:
-		root = Path(directory)
+		# Closed-file symbols use physical paths. Windows TEMP may use an 8.3
+		# spelling for the user directory even when the workspace uses its long name.
+		root = Path(directory).resolve()
 		# The unoptimized Debug analyzer takes substantially longer on this
 		# fixture; keep the release responsiveness budget unchanged.
 		is_debug = Path(executable).parent.name.lower() == "debug"

@@ -8,6 +8,8 @@ option(VEROSCRIPT_BUILD_JSON "Build the optional JSON module" OFF)
 option(VEROSCRIPT_BUILD_NETWORK "Build the optional native network foundation" OFF)
 option(VEROSCRIPT_BUILD_HTTP "Build the optional HTTP module" OFF)
 option(VEROSCRIPT_BUILD_WEBSOCKET "Build the optional WebSocket module" OFF)
+option(VEROSCRIPT_BUILD_P2P "Build the optional peer-to-peer frontend" OFF)
+option(VEROSCRIPT_BUILD_DATACHANNEL "Build the optional WebRTC DataChannel provider" OFF)
 
 set(_vs_default_boost OFF)
 if(VEROSCRIPT_BUILD_NETWORK OR VEROSCRIPT_BUILD_HTTP OR VEROSCRIPT_BUILD_WEBSOCKET OR VEROSCRIPT_BUILD_BOOST OR VEROSCRIPT_BUILD_CURL)
@@ -124,7 +126,8 @@ function(vs_get_veroscript_subdirectories result examples_result module_root)
 	if(VEROSCRIPT_BUILD_JSON)
 		list(APPEND subdirs "${module_root}/Modules/Network/VeroScriptJson")
 	endif()
-	if(VEROSCRIPT_BUILD_NETWORK OR VEROSCRIPT_BUILD_HTTP OR VEROSCRIPT_BUILD_WEBSOCKET OR VEROSCRIPT_BUILD_BOOST OR VEROSCRIPT_BUILD_CURL)
+	if(VEROSCRIPT_BUILD_NETWORK OR VEROSCRIPT_BUILD_HTTP OR VEROSCRIPT_BUILD_WEBSOCKET OR VEROSCRIPT_BUILD_BOOST OR VEROSCRIPT_BUILD_CURL OR
+			VEROSCRIPT_BUILD_P2P OR VEROSCRIPT_BUILD_DATACHANNEL)
 		list(APPEND subdirs "${module_root}/Modules/Network")
 	endif()
 	if(VEROSCRIPT_BUILD_PACKAGE_MANAGER)
@@ -206,6 +209,12 @@ function(vs_get_veroscript_native_targets result)
 		VeroScriptCurl
 		VeroScriptCurlBindings
 		VeroScriptCurlModule
+		VeroScriptP2P
+		VeroScriptP2PBindings
+		VeroScriptP2PModule
+		VeroScriptDataChannel
+		VeroScriptDataChannelBindings
+		VeroScriptDataChannelModule
 	)
 	if(VEROSCRIPT_BUILD_ASMJIT_BACKEND)
 		list(APPEND targets VeroScriptAsmJit VeroScriptAsmJitBackend)

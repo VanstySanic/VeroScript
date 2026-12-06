@@ -1,11 +1,11 @@
-# Developing the Rider GUI add-on
+# Developing the JetBrains GUI add-on
 
 ## Ownership and dependency
 
 The [plugin descriptor](../../../META-INF/plugin.xml) owns the plugin identity and required base-plugin dependency. The base VeroScript project supplies Runtime resolution, compiler settings and VS lexical highlighting; its classes are not repackaged. The [Gradle localPlugin project dependency](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html#local-plugin) supplies development, test and IDE sandbox integration. The two installation ZIPs remain separate.
 
-Use JDK/JVM 25, Gradle 9.5.0, Kotlin 2.4.0 and IntelliJ Platform Gradle plugin
-2.19.0. SDK: Rider 2026.2.2, minimum build `262.10315.191`, strict upper branch
+Use JDK/JVM 21, Gradle 9.5.0, Kotlin 2.4.0 and IntelliJ Platform Gradle plugin
+2.19.0. SDK: Rider 2026.1.2, minimum build `261.24374.151`, upper branch
 `262.*`. Other branches require their own verification. No native executable or
 provider is bundled. The root MIT license is included as `META-INF/LICENSE`;
 Gradle wrapper notices are in `Resources/Licenses`.
@@ -83,7 +83,7 @@ python -B Resources/Tools/check-static.py
 Windows: `gradlew.bat`; POSIX: `bash ./gradlew` if needed. An installed SDK can
 be selected with `-PlocalIdePath=/absolute/path/to/Rider`. Root task paths prevent
 unintentional selection of all sibling test tasks. Outputs are separate
-`VeroScriptGuiJetBrains-0.2.1.zip` and base-plugin ZIPs. The aggregate IDE packager
+`VeroScriptGuiJetBrains-0.3.1.zip` and base-plugin ZIPs. The aggregate IDE packager
 registers GuiJetBrains independently, builds its base plugin, and verifies both
 local ZIPs together against their own versions. The commands above remain
 available for standalone development builds.

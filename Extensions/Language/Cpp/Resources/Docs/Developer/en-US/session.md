@@ -117,6 +117,8 @@ old request cannot cancel the next execution that reuses the token.
 
 `PrepareReloadApplication` keeps the previous generation roots suspended while it initializes the candidate. `FPreparedReloadView` gives the owner-thread validator access to the candidate module and globals. Temporary prototypes evaluate inherited defaults through the candidate transaction, with debugger callbacks suppressed and native root retention disabled. Release the temporary values against the live roots before settling the reload. Rollback resumes the surviving old roots. Commit invalidates the old generation roots and settles the migratable roots. Keep the reentry guard active throughout the validator and its visitors.
 
+Validate the retirement selection before draining old roots at the replacement safe point. Keep the selected handles pinned until settlement and exclude them as migration roots while preserving values reachable through surviving owners. At commit, the retired values enter the old-generation cleanup journal. The `RetireMigratableRoots` test covers early rejection, restoration after failed initialization, committed invalidation and an independently retained alias.
+
 `VeroScriptPreparedInspectionTests` in the Application suite exercises validation, borrowed values, nested reads, rollback and commit in the VM. The `.Jit` variant also covers Mixed and JIT when the AsmJit backend target is present.
 
 <!-- docs-navigation -->

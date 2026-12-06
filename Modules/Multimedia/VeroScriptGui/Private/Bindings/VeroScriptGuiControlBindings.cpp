@@ -7,7 +7,7 @@
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterControlBindings(FHostBindingRegistry &Registry, const std::shared_ptr<FBridge> &Bridge,
+	bool RegisterControlBindings(IBindingTarget &Registry, const std::shared_ptr<FBridge> &Bridge,
 	    std::string &Error)
 	{
 		const auto Void = FNativeTypeDesc::Scalar(ENativeType::Void);

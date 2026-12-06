@@ -4145,10 +4145,17 @@ namespace VeroScript
 				}
 				PushAliasScope();
 				PushRuntimeScope();
+				struct FCatchScope
+				{
+					VeroScriptParser& Parser;
+					~FCatchScope() noexcept
+					{
+						Parser.PopRuntimeScope();
+						Parser.PopAliasScope();
+						}
+				} Scope{*this};
 				AddRuntimeBinding(Clause.Name);
 				Clause.Body = ParseBlock();
-				PopRuntimeScope();
-				PopAliasScope();
 				if (!Clause.Body)
 				{
 					return nullptr;
@@ -4637,7 +4644,8 @@ namespace VeroScript
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName)));
+						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 						AddRuntimeBinding(Name);
 						if (bHasError)
 						{
@@ -4698,7 +4706,8 @@ namespace VeroScript
 								std::unique_ptr<FExpr> NextInitializer =
 								    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 								            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-								            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName)));
+								            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+								                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 								AddRuntimeBinding(DeclarationName);
 								if (bHasError)
 								{
@@ -5024,7 +5033,8 @@ namespace VeroScript
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName)));
+						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 						AddRuntimeBinding(Name);
 						if (bHasError)
 						{
@@ -5084,7 +5094,8 @@ namespace VeroScript
 							std::unique_ptr<FExpr> NextInitializer =
 							    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 							            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-							            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName)));
+							            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+							                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 							AddRuntimeBinding(DeclarationName);
 							if (bHasError)
 							{
@@ -5195,18 +5206,20 @@ namespace VeroScript
 		PushRuntimeScope();
 		struct FBlockScopeGuard
 		{
-			std::vector<std::string>& Scopes;
 			VeroScriptParser& Parser;
-			~FBlockScopeGuard()
+			bool bHasAliasScope = false;
+			~FBlockScopeGuard() noexcept
 			{
-				Scopes.pop_back();
+				if (bHasAliasScope) Parser.PopAliasScope();
+				Parser.BlockScopes.pop_back();
 				Parser.PopRuntimeScope();
 			}
-		} ScopeGuard{BlockScopes, *this};
+		} ScopeGuard{*this};
 		const auto BodyContext = CaptureDeclarationContext();
 		Block->DeclarationContext = BodyContext;
 		Block->BodyContext = BodyContext;
 		PushAliasScope();
+		ScopeGuard.bHasAliasScope = true;
 		const auto& GeneratedBindings = GetGeneratedBlockBindings(Scope);
 		std::unordered_map<std::size_t, std::vector<const FGeneratedBlockTypeBinding*>> BindingsAt;
 		for (const auto* Binding : GeneratedBindings)
@@ -5253,13 +5266,11 @@ namespace VeroScript
 		{
 			if (!Inject(false))
 			{
-				PopAliasScope();
 				return nullptr;
 			}
 			std::unique_ptr<FStmt> Statement = ParseStatement();
 			if (!Statement)
 			{
-				PopAliasScope();
 				return nullptr;
 			}
 			Block->Statements.push_back(std::move(Statement));
@@ -5267,7 +5278,6 @@ namespace VeroScript
 
 		if (!IsAtEnd() && !Inject(true))
 		{
-			PopAliasScope();
 			return nullptr;
 		}
 		if (bDeclarationOutline)
@@ -5277,11 +5287,9 @@ namespace VeroScript
 		if (!MatchSymbol("}"))
 		{
 			ReportErrorAt(Peek(), "expected '}'");
-			PopAliasScope();
 			return nullptr;
 		}
 
-		PopAliasScope();
 		if (!SourceText.empty())
 		{
 			Block->SourceRange = CaptureSourceRange(BlockBegin, Current);
@@ -5319,10 +5327,17 @@ namespace VeroScript
 		const std::string ParentScope = BlockScopes.empty() ? (FragmentScopeId.empty() ? std::string(FileLabel) : FragmentScopeId) : BlockScopes.back();
 		const auto Scope = TypeScopeIdentity(ParentScope, "statement", std::to_string(Location.Line) + ":" + std::to_string(Location.Column));
 		BlockScopes.push_back(Scope);
+		struct FStatementScopeGuard
+		{
+			VeroScriptParser& Parser;
+			~FStatementScopeGuard() noexcept
+			{
+				Parser.BlockScopes.pop_back();
+				Parser.PopAliasScope();
+				Parser.PopRuntimeScope();
+			}
+		} ScopeGuard{*this};
 		std::unique_ptr<FStmt> Statement = ParseStatement();
-		BlockScopes.pop_back();
-		PopAliasScope();
-		PopRuntimeScope();
 		if (!Statement)
 		{
 			return nullptr;

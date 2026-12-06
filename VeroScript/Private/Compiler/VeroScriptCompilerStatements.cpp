@@ -317,7 +317,7 @@ namespace VeroScript
 					}
 					if (!VarDecl.Initializer)
 					{
-						ReportError("reference variable requires an initializer", Statement.Location);
+						ReportErrorId("diag.compiler_reference_variable_requires_an_initializer", Statement.Location);
 						return false;
 					}
 					std::string StoredTypeName = QualifiedTypeName;

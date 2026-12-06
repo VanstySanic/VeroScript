@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+#include "VeroScriptRuntime.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -543,6 +545,11 @@ namespace VeroScript::AsmJit
 		return Frames->LoadGlobal(Slot, OutValue);
 	}
 
+	inline bool FExecutionContext::JitLoadGlobalForLength(std::uint16_t Slot, FValue& OutValue, bool& bIsLength)
+	{
+		return Frames->LoadGlobalForLength(Slot, OutValue, bIsLength);
+	}
+
 	inline bool FExecutionContext::JitStoreGlobal(std::uint16_t Slot, FValue Value)
 	{
 		return Frames->StoreGlobal(Slot, Value);
@@ -625,6 +632,24 @@ namespace VeroScript::AsmJit
 	inline bool FExecutionContext::JitLoadThisField(std::uint16_t NameIndex, FValue& OutValue)
 	{
 		return Values->LoadField(FValue{PendingJitThis}, NameIndex, OutValue);
+	}
+
+	inline bool FExecutionContext::JitTryLoadStringFieldLength(const FObjectHandle* const Receiver,
+		const std::uint16_t NameIndex, std::int64_t& OutLength, bool& bOutHandled)
+	{
+		bOutHandled = false;
+		if (!Receiver || !*Receiver || (*Receiver)->bDestroyed)
+		{
+			return true;
+		}
+		std::uint16_t FieldIndex = 0xFFFF;
+		FValue* Storage = nullptr;
+		if (!Values->BorrowObjectField(**Receiver, NameIndex, FieldIndex, Storage))
+		{
+			return false;
+		}
+		bOutHandled = Storage && Runtime::TryGetStringLength(*Storage, OutLength);
+		return true;
 	}
 
 	inline bool FExecutionContext::JitStoreThisField(std::uint16_t NameIndex, FValue Value)

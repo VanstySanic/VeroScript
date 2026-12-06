@@ -77,6 +77,7 @@ namespace VeroScript
 			return VmBackendStats;
 		}
 		//~ Begin IScriptCallInvoker Interface
+		const INativeServiceEnvironment* GetNativeServiceEnvironment() const noexcept override;
 		void NotifyExecutionCommitted() noexcept override
 		{
 			VmExecutionDomain->bFrozen = true;
@@ -1608,6 +1609,7 @@ namespace VeroScript
 		    const FSourceLocation& Location = {});
 		bool CreateClosure(std::uint16_t FunctionIndex, std::vector<FValue> Captures,
 		    const FObjectHandle& Receiver, FFunctionHandle& Out, const FSourceLocation& Location = {});
+		FValue* ResolveGlobalLoad(std::uint16_t Slot);
 		bool CheckLocalStaticAccess(std::uint16_t Slot, const FSourceLocation& Location = {});
 		bool PrepareGlobalInitialization();
 		bool EnsureGlobalInitialized(std::uint16_t Slot);

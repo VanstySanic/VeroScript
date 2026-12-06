@@ -9,7 +9,7 @@ Platform은 창, 논리／픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptPlatform 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

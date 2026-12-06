@@ -50,7 +50,7 @@ SetLocalization은 Core i18n context를 연결합니다. GetLocalizationSnapshot
 
 `CompileGuiSource`/`CompileGuiFile`은 초기화자를 실행하거나 창/장치를 만들지 않고 전체 컴파일을 수행합니다. 네이티브에서 이미지를 직접 로드할 때는 Session `LoadPackage` 전에 `RegisterGuiArtifactBindings`를 호출하세요. 리소스 목록은 소스/디버그 정보 제거 후에도 호출자 기준 상대 검색을 유지합니다. 구운 스크립트와 스타일은 소스가 필요 없지만 외부 자산에는 공급자가 필요합니다.
 
-호환되는 GUI 지원 Runtime은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`를 제공합니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한합니다. VS 진입점은 자체 실행 수명을 관리하며 이 옵션을 거부합니다.
+`vs-gui`가 활성화된 프로젝트에서 일치하는 Runtime을 사용합니다. 사용할 수 있는 GUI 명령은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`입니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한합니다. VS 진입점은 자체 실행 수명을 관리하며 이 옵션을 거부합니다.
 
 `--platform-backend`, `--graphics-backend`, `--gui-backend`는 명령이나 스크립트 앞에 지정하며 일반 VS 애플리케이션에도 적용됩니다. 스크립트의 명시적 설정이 호출／환경 설정보다 우선합니다. 빈 값은 상속, `auto`는 사용 가능한 공급자 선택, `none`은 서비스 비활성화를 뜻합니다. 창, GUI 또는 렌더링에 필요한 Graphics를 비활성화하면 오류입니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 sdl3／sdl3／rmlui를 기존 대체값으로 사용합니다. `--backend`는 계속 VM／JIT 용도입니다.
 

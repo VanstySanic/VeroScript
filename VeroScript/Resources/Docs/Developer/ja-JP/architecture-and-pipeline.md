@@ -2,7 +2,7 @@
 
 [交換可能な VM バックエンド](vm-backends.md)
 
-バイトコード識別子は固定の `VSBC` です。形式バージョンは製品バージョンに従い、現在は `0.2.1` です。以前の開発ビルドの成果物は再生成してください。
+バイトコード識別子は固定の `VSBC` です。形式バージョンは製品バージョンに従い、現在は `0.3.1` です。以前の開発ビルドの成果物は再生成してください。
 
 コアは言語実装を所有します。これには lexer、parser、AST、preprocessor、compiler、bytecode、VM、code generation、JIT、module、package、debugger、host binding、reflection、serialization、concurrency、mutation、localization が含まれます。
 
@@ -50,11 +50,11 @@ compiler は lambda capture と generic bound を AST に記録し、source loca
 
 [プリプロセッサ — 公開マクロ](../../User/ja-JP/language-basics/preprocessor.md#exported-macro-contract) を参照してください。
 
-VSBC 0.2.1 は検証済み公開マクロ表も末尾に保存します。キャッシュと `.vslib` は表を保持し、`.vsapp` は空の表を保存します。古いバイナリパッケージも再生成してください。最終出力のインポート位置で前処理を一時停止し、対象インターフェイスの準備後に再開します。モジュール準備には上限のあるヒープ上のスタックを使います。
+`VSBC` は検証済み公開マクロ表も末尾に保存します。キャッシュと `.vslib` は表を保持し、`.vsapp` は空の表を保存します。古いバイナリパッケージも再生成してください。最終出力のインポート位置で前処理を一時停止し、対象インターフェイスの準備後に再開します。モジュール準備には上限のあるヒープ上のスタックを使います。
 
 ## コンパイル時のアノテーション処理
 
-凍結済みのネイティブ処理器レジストリは `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling または `FCodegenOptions` から渡します。`@Name` は `@Name()` と同じで、順序付きフラグ、名前付きスカラー引数、入れ子のグループを保持します。未登録の注釈はメタデータとして残ります。単一の宣言段階でユーザー定義を結合した後、メソッド本体と補助メソッドを生成し、通常の検査、仮想ディスパッチ、ジェネリック置換を行います。別ファイルの定義には宣言と実装の両モジュールの読み込みが必要です。パッケージは生成メンバーとオープンテンプレートを保持し、利用時に生成元の処理器は不要です。Tooling は読み取り専用の `GeneratedDocuments` を公開し、組み込みツールが仮想文書を表示します。独立ツールはネイティブ処理器を自動ロードせず、ホストが登録します。C# / Python は Interop 経由でネイティブサービスハンドルを接続します。VSBC 0.2.1 は構造化注釈と生成操作を保存するため、旧キャッシュとバイナリパッケージを再生成してください。ネイティブ例は `VeroScript/Resources/Examples/AnnotationProcessing` にあります。
+凍結済みのネイティブ処理器レジストリは `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling または `FCodegenOptions` から渡します。`@Name` は `@Name()` と同じで、順序付きフラグ、名前付きスカラー引数、入れ子のグループを保持します。未登録の注釈はメタデータとして残ります。単一の宣言段階でユーザー定義を結合した後、メソッド本体と補助メソッドを生成し、通常の検査、仮想ディスパッチ、ジェネリック置換を行います。別ファイルの定義には宣言と実装の両モジュールの読み込みが必要です。パッケージは生成メンバーとオープンテンプレートを保持し、利用時に生成元の処理器は不要です。Tooling は読み取り専用の `GeneratedDocuments` を公開し、組み込みツールが仮想文書を表示します。独立ツールはネイティブ処理器を自動ロードせず、ホストが登録します。C# / Python は Interop 経由でネイティブサービスハンドルを接続します。`VSBC` は構造化注釈と生成操作を保存するため、旧キャッシュとバイナリパッケージを再生成してください。ネイティブ例は `VeroScript/Resources/Examples/AnnotationProcessing` にあります。
 
 CLI 回帰テストは二つのライブラリの特殊化とデバッグ情報を除いたアプリケーションを検証します。
 

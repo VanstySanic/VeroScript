@@ -24,7 +24,7 @@ C ABI 提供 `vs_interop_application_services_create/destroy`、`vs_interop_sess
 
 启动器至多委托一次，转发参数、输出和退出码；`--check` 不执行入口。单文件内容需在 Authenticode 签名前加入；其他平台封装由提供者负责。`VeroScriptSession::ReloadApplication` 同步暂存代码和内容环境，失败一起回滚；原生绑定目录改变时使用新的应用生命周期。取消不能强行中断阻塞的宿主回调。
 
-SDK 使用 `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
+SDK 使用 `find_package(VeroScriptApplication 0.3.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
 
 重新组装已签名应用时，必须显式指定新产物的签名策略。
 

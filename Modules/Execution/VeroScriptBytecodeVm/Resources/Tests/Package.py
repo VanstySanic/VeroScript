@@ -16,7 +16,7 @@ parser.add_argument('--config', default='Release')
 args = parser.parse_args()
 sys.path.insert(0, str(args.repo / 'Resources/Tools/Packaging'))
 from veroscript_vm import stage_backend, pack_backend, verify_installable_backend
-from veroscript_release import archive_entries, host_target
+from veroscript_release import TARGETS, archive_entries, binary_prefix, native_identity
 
 def run(*values):
 	return subprocess.check_output([str(value) for value in values], text=True, encoding='utf-8', timeout=60)
@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix='vero-vm-package-') as temporary:
 	archive = root / 'vs-bytecode-vm.vspkg'
 	pack_backend(package, archive, args.tool)
 	package_version = json.loads((package / 'veroscript-package.json').read_text(encoding='utf-8'))['version']
-	verify_installable_backend(archive_entries(archive), package_version, host_target())
+	cli_identity = native_identity(binary_prefix(args.cli))
+	target = next(name for name, identity in TARGETS.items() if identity == cli_identity)
+	verify_installable_backend(archive_entries(archive), package_version, target)
 	run(args.cli, 'install', archive, '--path=' + str(project), '--offline', '--cache-dir=' + str(root / 'cache'))
 	state = json.loads((project / '.veroscript/state.json').read_text(encoding='utf-8'))
 	installed = next(iter(state['profiles'].values()))['packages']['vs-bytecode-vm']

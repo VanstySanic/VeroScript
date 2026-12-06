@@ -4,12 +4,14 @@ Liez le SDK compatible et utilisez des racines absolues. `Load` renvoie un insta
 
 Enregistrez les fichiers suivants sous CMakeLists.txt et main.cpp dans le même répertoire. À la configuration, définissez CMAKE_PREFIX_PATH sur le Core SDK installé correspondant, puis compilez la cible package-manager-embed.
 
+Sous Linux, consultez les [prérequis de PackageManager](../../../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md#linux-package-manager-prerequisites) avant la configuration.
+
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -111,7 +113,7 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 L’exemple lie et sélectionne explicitement le SDK statique `VeroScriptBytecodeVm`. Pour un interpréteur installé, appelez `FInstalledEnvironment::LoadVmBackend(id, factory, error)` puis, après succès, transmettez la fabrique à l’hôte d’exécution. Installer un backend ne le sélectionne pas pour une VM Core brute. Conservez fabrique et propriétaires d’environnement pendant l’exécution.
 
-`FCoreEnvironmentOptions.ScriptCompileExtensions` définit la politique de confiance des extensions installées. Les racines viennent de `entries.compiler` ; les racines fournies par l’appelant ne remplacent pas ces entrées. Core combine cette politique avec chaque compilation, conserve les budgets finis les plus stricts et intersecte les racines autorisées. Fournissez une fabrique VM ou un chemin, jamais les deux. Les hooks d’installation ont un domaine gouverné distinct, configuré par `FClientOptions.VmBackendFactory`/`VmBackendPath` ; sans choix, ils utilisent la VM statique du produit package-manager uniquement si ce composant a été construit.
+`FCoreEnvironmentOptions.ScriptCompileExtensions` définit la politique de confiance des extensions installées. Les racines viennent de `entries.compiler` ; les racines fournies par l’appelant ne remplacent pas ces entrées. Core combine cette politique avec chaque compilation, conserve les budgets finis les plus stricts et intersecte les racines autorisées. Fournissez une fabrique VM ou un chemin, jamais les deux. Les hooks d’installation utilisent un domaine gouverné distinct. Les hôtes SDK de bureau choisissent un moteur avec `FClientOptions.VmBackendFactory` ou `VmBackendPath`. Les commandes de paquets utilisent par défaut le moteur situé dans `Vm/` à côté de l’exécutable. L’option `--vm-backend=<fichier-ou-répertoire>` le remplace. Les chemins relatifs partent du répertoire de lancement. Les hôtes mobiles et Web compilés avec une VM statique peuvent conserver cette configuration par défaut. Utilisez `auto` ou `vs-bytecode` pour sélectionner le moteur fourni. L’option `none` désactive la VM des hooks. Si la transaction exige un hook, sélectionnez un moteur disponible et réessayez. Utilisez `./none` pour un chemin de ce nom.
 
 Les règles communes de sélection automatique, explicite et désactivée sont décrites dans [Sélection des backends de service](../../../../../VeroScript/Resources/Docs/User/fr-FR/introduction.md#backend-selection).
 

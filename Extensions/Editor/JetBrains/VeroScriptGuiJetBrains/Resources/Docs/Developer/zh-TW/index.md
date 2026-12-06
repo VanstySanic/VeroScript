@@ -1,11 +1,11 @@
-# Rider GUI 插件開發
+# JetBrains GUI 外掛開發
 
 ## 歸屬與依賴
 
 [外掛描述檔](../../../META-INF/plugin.xml) 是外掛識別碼及基礎外掛相依性的正本。基礎 VeroScript 專案提供 Runtime 路徑、編譯設定及 VS 詞法著色，不重複打包其類別。[Gradle 的 localPlugin 專案相依性](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html#local-plugin) 用於開發、測試及 IDE 沙箱；兩個安裝 ZIP 仍然獨立。
 
-使用 JDK/JVM 25、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle 插件 2.19.0。
-SDK 固定為 Rider 2026.2.2，最低構建 `262.10315.191`，嚴格上界為 `262.*`；其他分支需
+使用 JDK/JVM 21、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle 插件 2.19.0。
+SDK 固定為 Rider 2026.1.2，最低構建 `261.24374.151`，上限為 `262.*`；其他分支需
 另行驗證。不內建原生工具或提供者。根 MIT 許可打入 `META-INF/LICENSE`，Gradle Wrapper
 原始聲明保存在 `Resources/Licenses`。
 
@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。透過
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安裝 SDK。明確的根任務路徑避免誤選所有子專案
-測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.2.1.zip`。倉庫綜合 IDE 打包已登記
+測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.3.1.zip`。倉庫綜合 IDE 打包已登記
 GuiJetBrains；正式流程會建置基礎插件，並按各自版本聯合校驗兩個本機 ZIP。
 獨立開發建置仍可使用上述命令。
 

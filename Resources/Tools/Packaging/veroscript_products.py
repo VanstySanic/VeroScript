@@ -14,8 +14,9 @@ WINDOWS_WHEEL_TAGS = {'win-x64': 'win_amd64', 'win-x86': 'win32', 'win-arm64': '
 ASMJIT_PACKAGE_NAME = 'vs-asmjit'
 BYTECODE_VM_PACKAGE_NAME = 'vs-bytecode-vm'
 
-FEATURE_MODULE_BUSINESSES = ('Json', 'Network', 'Http', 'WebSocket', 'Boost', 'Curl')
-MODULE_PACKAGE_NAMES = {'Json': 'vs-json', 'Network': 'vs-network', 'Http': 'vs-http', 'WebSocket': 'vs-websocket', 'Boost': 'vs-boost', 'Curl': 'vs-curl'}
+FEATURE_BACKEND_BUSINESSES = ('Boost', 'Curl', 'DataChannel')
+FEATURE_MODULE_BUSINESSES = ('Json', 'Network', 'Http', 'WebSocket', 'P2P', *FEATURE_BACKEND_BUSINESSES)
+MODULE_PACKAGE_NAMES = {'Json': 'vs-json', 'Network': 'vs-network', 'Http': 'vs-http', 'WebSocket': 'vs-websocket', 'Boost': 'vs-boost', 'Curl': 'vs-curl', 'P2P': 'vs-p2p', 'DataChannel': 'vs-datachannel'}
 MODULE_ENTRY_IDS = {business: business.lower() for business in FEATURE_MODULE_BUSINESSES}
 FOUNDATION_PACKAGE_NAMES = {'Platform': 'vs-platform', 'Graphics': 'vs-graphics',
 							'Audio': 'vs-audio', 'Sdl3': 'vs-sdl3',
@@ -43,8 +44,8 @@ FOUNDATION_MODULE_DIRECTORIES = {'Platform': 'Modules/Multimedia/VeroScriptPlatf
 								 'RmlUi': 'Modules/Multimedia/Backend/VeroScriptRmlUi'}
 MODULE_SOURCE_DIRECTORIES = {
 	'Jit': 'Modules/Execution/VeroScriptAsmJit', 'Vm': 'Modules/Execution/VeroScriptBytecodeVm',
-	**{name: 'Modules/Network/VeroScript' + name for name in ('Json', 'Network', 'Http', 'WebSocket')},
-	**{name: 'Modules/Network/Backend/VeroScript' + name for name in ('Boost', 'Curl')},
+	**{name: 'Modules/Network/VeroScript' + name for name in ('Json', 'Network', 'Http', 'WebSocket', 'P2P')},
+	**{name: 'Modules/Network/Backend/VeroScript' + name for name in FEATURE_BACKEND_BUSINESSES},
 	**FOUNDATION_MODULE_DIRECTORIES,
 }
 SDK_MODULE_BUSINESSES = (*FEATURE_MODULE_BUSINESSES, *FOUNDATION_BUSINESSES)
@@ -65,24 +66,30 @@ IDE_PRODUCTS = {
 }
 IDE_BUSINESSES = tuple(IDE_PRODUCTS)
 DESKTOP_BUSINESSES = (*BUSINESSES, *IDE_BUSINESSES)
+# Ecosystem packages are collected separately from the desktop CMake installer set.
+LANGUAGE_DISTRIBUTIONS = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'VisualBasic')
 MOBILE_PRODUCTS = {'android': 'Android', 'ios': 'iOS'}
 MOBILE_SOURCE_DIRECTORIES = {'Android': 'Extensions/Platform/Mobile/VeroScriptAndroid',
 	'iOS': 'Extensions/Platform/Mobile/VeroScriptIOS'}
 MOBILE_BUSINESSES = tuple(MOBILE_PRODUCTS.values())
-ALL_BUSINESSES = (*DESKTOP_BUSINESSES, *MOBILE_BUSINESSES)
+ALL_BUSINESSES = (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS, *MOBILE_BUSINESSES)
 MOBILE_EMBEDDING_BUSINESSES = ('CoreSDK', 'Cpp', 'Interop', 'Vm')
 # Mobile modules expose their native CMake SDKs. Desktop dynamic script/package
 # formats are not valid substitutes for iOS static registration or Android ABIs.
-MOBILE_NATIVE_BUSINESSES = (*MOBILE_EMBEDDING_BUSINESSES, *SDK_MODULE_BUSINESSES)
+MOBILE_SDK_MODULE_BUSINESSES = tuple(name for name in SDK_MODULE_BUSINESSES if name not in ('P2P', 'DataChannel'))
+MOBILE_NATIVE_BUSINESSES = (*MOBILE_EMBEDDING_BUSINESSES, *MOBILE_SDK_MODULE_BUSINESSES)
 MOBILE_NATIVE_PREFIXES = {name: 'VeroScript' + name + 'MobileSDK' for name in MOBILE_NATIVE_BUSINESSES}
 MOBILE_NATIVE_PREFIXES['CoreSDK'] = 'VeroScriptCoreMobileSDK'
 MOBILE_EXCLUSIONS = {
 	'Runtime': 'The desktop CLI/launcher is replaced by an application embedding the native platform SDK.',
 	'Resources': 'Authored documentation/assets have no mobile executable ABI; use the Resources distribution.',
+	'P2P': 'The P2P SDK is currently distributed for desktop targets.',
+	'DataChannel': 'The bundled DataChannel provider is currently distributed for desktop targets.',
 	'WebAssembly': 'The WebAssembly SDK targets a WebAssembly host, not the Android/iOS native ABI.',
 	**{name: 'Editor plugins run in desktop VS Code/JetBrains hosts.' for name in IDE_BUSINESSES},
+	**{name: 'This language distribution targets desktop hosts.' for name in LANGUAGE_DISTRIBUTIONS},
 }
-EXTENSION_BUSINESSES = ('Cpp', 'CSharp', 'Python', 'WebAssembly', *IDE_BUSINESSES, *MOBILE_BUSINESSES)
+EXTENSION_BUSINESSES = ('Cpp', 'CSharp', 'Python', 'WebAssembly', *LANGUAGE_DISTRIBUTIONS, *IDE_BUSINESSES, *MOBILE_BUSINESSES)
 # Product packages carry functionality and legal notices; authored guides and
 # examples are published separately through Resources.
 BUSINESS_GROUPS = {name: ('Extensions' if name in EXTENSION_BUSINESSES else
@@ -90,11 +97,11 @@ BUSINESS_GROUPS = {name: ('Extensions' if name in EXTENSION_BUSINESSES else
 BUSINESS_ROUTES = {
 	**{name: name for name in ('Runtime', 'CoreSDK', 'Interop', 'Resources')},
 	**{name: 'Modules/Execution/' + name for name in ('Jit', 'Vm')},
-	**{name: 'Modules/Network/' + name for name in ('Json', 'Network', 'Http', 'WebSocket')},
-	**{name: 'Modules/Network/Backend/' + name for name in ('Boost', 'Curl')},
+	**{name: 'Modules/Network/' + name for name in ('Json', 'Network', 'Http', 'WebSocket', 'P2P')},
+	**{name: 'Modules/Network/Backend/' + name for name in FEATURE_BACKEND_BUSINESSES},
 	**{name: 'Modules/Multimedia/' + name for name in ('Platform', 'Graphics', 'Audio', 'Image', 'Font', 'Gui')},
 	**{name: 'Modules/Multimedia/Backend/' + name for name in ('Sdl3', 'Stb', 'FontBackend', 'RmlUi')},
-	**{name: 'Extensions/Language/' + name for name in ('Cpp', 'CSharp', 'Python')},
+	**{name: 'Extensions/Language/' + name for name in ('Cpp', 'CSharp', 'Python', *LANGUAGE_DISTRIBUTIONS)},
 	**{name: 'Extensions/Editor/VSCode/' + name for name in ('VSCode', 'GuiVSCode')},
 	**{name: 'Extensions/Editor/JetBrains/' + name for name in ('JetBrains', 'GuiJetBrains')},
 	**{name: 'Extensions/Platform/Mobile/' + name for name in ('Android', 'iOS')},
@@ -102,6 +109,8 @@ BUSINESS_ROUTES = {
 }
 if set(BUSINESS_ROUTES) != set(ALL_BUSINESSES) or len(set(BUSINESS_ROUTES.values())) != len(ALL_BUSINESSES):
 	raise ValueError('Each registered business requires one unique classified release route')
+# These language sources may be present in a development checkout before release registration.
+STAGED_LANGUAGE_SOURCE_DIRECTORIES = frozenset()
 DISTRIBUTION_SCOPES = (*RELEASE_TARGETS, 'any', 'wasm32')
 ARTIFACT_CATEGORIES = ('archives', 'sdks', 'packages', 'installers', 'symbols')
 
@@ -121,9 +130,9 @@ def target_businesses(target: str, *, optional: bool = False) -> tuple[str, ...]
 	"""Universal mobile SDKs have a different completeness contract to desktop."""
 	if target in MOBILE_PRODUCTS:
 		return (MOBILE_PRODUCTS[target], *MOBILE_EMBEDDING_BUSINESSES, 'CSharp', 'Python',
-			*(SDK_MODULE_BUSINESSES if optional else ()), *(('Jit',) if optional and target == 'android' else ()))
+			*(MOBILE_SDK_MODULE_BUSINESSES if optional else ()), *(('Jit',) if optional and target == 'android' else ()))
 	if target in NATIVE_TARGETS:
-		return DESKTOP_BUSINESSES
+		return (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS) if optional else DESKTOP_BUSINESSES
 	raise ValueError(f'Unknown release target: {target}')
 
 
@@ -176,9 +185,13 @@ def check_product_inventory(repo):
 	# runtime participates in an embedded build (the original Cpp coverage gap).
 	languages = root / 'Extensions/Language'
 	found.update(path.relative_to(root).as_posix() for path in (languages.iterdir() if languages.is_dir() else ()) if path.is_dir())
-	registered.update('Extensions/Language/' + name for name in ('Cpp', 'CSharp', 'Python'))
-	if found - registered:
-		raise ValueError('Unregistered release product sources: ' + ', '.join(sorted(found - registered)))
+	released_languages = {route for route in BUSINESS_ROUTES.values() if route.startswith('Extensions/Language/')}
+	if released_languages & STAGED_LANGUAGE_SOURCE_DIRECTORIES:
+		raise ValueError('Released language sources must be removed from the staging inventory')
+	registered.update(released_languages)
+	unregistered = found - registered - STAGED_LANGUAGE_SOURCE_DIRECTORIES
+	if unregistered:
+		raise ValueError('Unregistered release product sources: ' + ', '.join(sorted(unregistered)))
 	classified_sources = {**MODULE_SOURCE_DIRECTORIES, **MOBILE_SOURCE_DIRECTORIES,
 		**{name: product['source'] for name, product in IDE_PRODUCTS.items()}}
 	for business, source in classified_sources.items():

@@ -37,6 +37,8 @@ namespace VeroScript
 		std::size_t MaxBridgeBytes = 16 * 1024 * 1024, MaxBridgeValues = 262144;
 		std::shared_ptr<const IVmBackendFactory> VmBackendFactory;
 		std::string VmBackendPath;
+		// Suppress inherited selection. Ordinary compilation can still proceed.
+		bool bDisableVmBackend = false;
 	};
 	// A single preparation owns this service. Its generated profile and dependencies
 	// are plain values; prepared programs never retain the execution service.

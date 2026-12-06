@@ -9,9 +9,9 @@ UI와 문서의 등록된 언어를 함께 관리하고 명령 옵션, 메시지
 ## 클라이언트별 구현
 
 - [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/ko-KR/index.md)
-- [Rider](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ko-KR/index.md)
+- [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ko-KR/index.md)
 - [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/ko-KR/index.md)
-- [Rider GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ko-KR/index.md)
+- [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ko-KR/index.md)
 
 <a id="vscode-localization"></a>
 

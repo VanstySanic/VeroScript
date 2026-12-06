@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.25)
 project(VeroScriptAnnotationExample LANGUAGES CXX)
-set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.2.1" CACHE STRING "Installed Core SDK version")
+set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.3.1" CACHE STRING "Installed Core SDK version")
 find_package(VeroScript ${VEROSCRIPT_SDK_PACKAGE_VERSION} EXACT REQUIRED CONFIG)
 find_package(VeroScriptBytecodeVm CONFIG REQUIRED)
 

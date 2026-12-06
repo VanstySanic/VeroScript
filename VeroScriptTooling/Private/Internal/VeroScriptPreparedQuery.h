@@ -4,6 +4,7 @@
 #pragma once
 
 #include "VeroScriptAstClone.h"
+#include "VeroScriptPreparedQuerySession.h"
 #include "VeroScriptProgramPreparation.h"
 #include "VeroScriptPreprocessorQuery.h"
 #include "VeroScriptProcessingSourceMap.h"
@@ -75,7 +76,8 @@ namespace VeroScript::Tooling::Detail
 	bool PrepareQueryProgram(std::unique_ptr<FProgram> &Program, const TOptions &Options,
 							 FScriptError *Error = nullptr, std::vector<FScriptError> *Diagnostics = nullptr,
 							 std::vector<std::string> *Dependencies = nullptr,
-							 std::vector<std::string> *ScriptBootstrapDependencies = nullptr)
+							 std::vector<std::string> *ScriptBootstrapDependencies = nullptr,
+							 bool bExactSource = true)
 	{
 		if (!Program)
 		{
@@ -115,8 +117,12 @@ namespace VeroScript::Tooling::Detail
 			return true;
 		}
 
-		auto Result = VeroScriptProgramPreparation::Prepare(
+		auto Shared = bExactSource ? FPreparedQueryScope::TryPrepare(
+			Program, Options.AnnotationProcessing, Options.CompileProcessing,
+			Options.Defines, Options.PredefinedMacros, Options.Bindings) : std::nullopt;
+		auto Result = Shared ? std::move(*Shared) : VeroScriptProgramPreparation::Prepare(
 			std::move(Program), Options.AnnotationProcessing, nullptr, Options.Bindings);
+		Program.reset();
 		if (Dependencies)
 		{
 			for (const auto& D : Result.Dependencies)
@@ -147,6 +153,10 @@ namespace VeroScript::Tooling::Detail
 		// carries preparation state and all generated source lifetime anchors.
 		Program = CloneProgram(Result.Prepared->GetProgram());
 		ApplyProcessingSourceMaps(Program->SourceMetadata.get(), Program->PreprocessLineMaps);
+		if (Shared)
+		{
+			FPreparedQueryScope::CheckCurrent();
+		}
 		return true;
 	}
 } // namespace VeroScript::Tooling::Detail

@@ -69,6 +69,8 @@ C++ 会话默认将执行取消控制器用于编译扩展；通过 `SetExecutio
 
 业务包只需要生成后的业务代码及泛型记录。工具分析业务源码使用同一核心准备阶段；分析扩展源码可以使用 `GetScriptCompileServiceCatalog()`，它提供类型和签名及不可执行的占位回调。
 
+仅使用源码的引导若有完整的源码读取和导入解析记录，匹配缓存时可忽略引导未读取的覆盖内容。复用前仍会核对实际读取的源码，并重新解析记录中的导入。读取证明不完整或含二进制依赖时，需匹配全部源码覆盖内容。命中缓存仍会将引导工作量计入本次常量求值预算。
+
 完整源码示例：[builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs)、[main.vs](../../../Examples/ScriptCompileExtensions/main.vs)。
 
 ## 宿主、命令行和缓存

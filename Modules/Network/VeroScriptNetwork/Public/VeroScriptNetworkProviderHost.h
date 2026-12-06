@@ -115,12 +115,7 @@ namespace VeroScript::Network
 			});
 			if (!Result)
 			{
-				const bool ContractMismatch = Choice != AutomaticBackend &&
-				    std::any_of(Selection.Rejected.begin(), Selection.Rejected.end(), [](const auto& Rejected)
-				{
-					return Rejected.Error.find("contract mismatch") != std::string::npos;
-				});
-				Error = std::string(ContractMismatch ? "network.backend_contract_mismatch: " : "network.backend_unavailable: ") + std::string(Service) + '/' + Choice + ": " + (Selection.State == EBackendSelectionState::Disabled ? "service is disabled" : Selection.Error);
+				Error = BackendResolutionError(Service, Choice, Selection);
 				return {};
 			}
 			{

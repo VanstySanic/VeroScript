@@ -131,7 +131,7 @@ namespace VeroScript::NetworkBinding
 			    Source.Context,
 			    [&](auto& Context)
 			{
-				return WebSocket::FConnection::AcceptUpgrade(Context, Source.Value, WebSocketBackend(S, Object<O>(C, 1), true, E));
+				return WebSocket::FConnection::AcceptUpgrade(Context, Source.Value, WebSocketBackend(S, C, Object<O>(C, 1), true, E));
 			},
 			    Out,
 			    E);
@@ -342,7 +342,7 @@ namespace VeroScript::NetworkBinding
 			    ContextArg(C),
 			    [&](auto& Context)
 			{
-				return WebSocket::FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, Object<O>(C, 2), false, E));
+				return WebSocket::FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, C, Object<O>(C, 2), false, E));
 			},
 			    Out,
 			    E);
@@ -366,7 +366,7 @@ namespace VeroScript::NetworkBinding
 			}
 			Network::FError Failure;
 			auto Value = WebSocket::FServer::Listen(
-			    Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, Object<O>(C, 3), true, E));
+			    Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, C, Object<O>(C, 3), true, E));
 			if (!Value)
 			{
 				E = Failure.Message.empty() ? "Cannot create WebSocket server" : Failure.Message;

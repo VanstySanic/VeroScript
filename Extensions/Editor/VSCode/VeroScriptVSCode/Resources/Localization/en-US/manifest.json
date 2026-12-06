@@ -20,6 +20,7 @@
   "setting.allowProjectWideAccess": "Allow project-wide symbol visibility.",
   "setting.runtimePath": "Runtime root containing veroscript, veroscript-lsp, veroscript-dap, stdlib and localization. Empty searches PATH.",
   "setting.lsp.enabled": "Enable language intelligence for this resource.",
+  "setting.lsp.environmentPath": "Optional package environment for language analysis. Leave empty to discover the installed project environment. Relative paths use the owning workspace or source directory.",
   "setting.lsp.executablePath": "Path to a custom stdio language server. Leave empty to use the Runtime server.",
   "setting.lsp.arguments": "Arguments for the configured language server. Each array item is passed literally as one argument.",
   "setting.lspRequestTimeoutMs": "Interactive request budget in milliseconds.",

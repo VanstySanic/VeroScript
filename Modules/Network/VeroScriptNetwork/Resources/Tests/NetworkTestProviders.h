@@ -7,13 +7,15 @@
 #include "VeroScriptNativeExtensionLoader.h"
 #include "NetworkTestPaths.h"
 #include "VeroScriptBoostModule.h"
+#include <vector>
 #if defined(VEROSCRIPT_NETWORK_TEST_CURL_PROVIDER)
 #include "VeroScriptCurlModule.h"
 #endif
 
 namespace VeroScript::Network::Test
 {
-	inline std::shared_ptr<FBackendCatalog> AddProviders(FNativeExtensionRegistry& Registry, std::string& Error, bool Dynamic = false)
+	inline std::shared_ptr<FBackendCatalog> AddProviders(FNativeExtensionRegistry& Registry, std::string& Error,
+	    bool Dynamic = false, const std::vector<FNativeExtensionServiceBinding>& Services = {})
 	{
 		auto Catalog = std::make_shared<FBackendCatalog>();
 		FNativeExtensionLoadOptions Options;
@@ -35,6 +37,7 @@ namespace VeroScript::Network::Test
 			BoostModule = QueryNativeExtension(Boost::QueryModule, std::make_shared<int>(0), Error, Options);
 		FNativeExtensionRegistrationOptions Registration;
 		Registration.Origin.ProviderId = "boost";
+		Registration.Services = Services;
 		if (!BoostModule || !Registry.Add(BoostModule, Registration, Error)) return {};
 		#if defined(VEROSCRIPT_NETWORK_TEST_CURL_PROVIDER)
 		Options.ContentIdentity = Curl::GetImplementationIdentity();

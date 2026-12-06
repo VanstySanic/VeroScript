@@ -249,7 +249,7 @@ namespace VeroScript
 				Add(ActiveBindings->GetGenericTypeTemplates());
 			}
 		}
-		return NamespaceLookup->Contains(*ActiveProgram, Name,
+		return NamespaceLookup->ContainsInPreparedProgram(*ActiveProgram, Name,
 		    ReferenceModulePath.empty() ? CurrentModulePath : ReferenceModulePath, ActiveImportIndex);
 	}
 

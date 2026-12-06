@@ -32,6 +32,8 @@ Context.Post はコアの世代に対応する値ルートでコールバック�
 
 `BakeGuiApplication` は組み込み用の内部 Core イメージ API として維持します。CLI はそのバイト列を直接 `.vsapp` にせず、`Application::BuildApplication` と `WriteArchive` で封入します。アプリケーションの準備フックはパッケージのプロバイダーが利用可能になった後に GUI リソースサービスを復元します。通常の CLI と GUI 対応 Runtime は同じ経路を使います。ZIP 構造、inspect、検査、ソース削除後の移動実行を併せて検証します。Application 非対応でも GUI ソースの検査／プレビューは使えますが、コンテナーの生成／読み込みは不足する機能を報告します。
 
+スタンドアロン Runtime 向けに生成するには、`FPackageManager::Load` で対象プロジェクトを読み込みます。`FCoreEnvironmentOptions::EntryRoot` にプロジェクトのルートを設定し、`FInstalledEnvironment::BuildCoreEnvironment` を呼び出します。得られた環境を `FCompileOptions::ModuleEnvironment` に設定して `VeroScriptCompile::CompileFile` でコンパイルし、その結果を `BakeGuiApplication` に渡します。Core イメージは `Application::BuildApplication` と `Application::WriteArchive` で `.vsapp` に格納します。イメージにはネイティブプロバイダーと依存関係が記録されます。同じビルドのプロバイダーパッケージとともに配備してください。静的バインディングを使う組み込みの場合は、`CompileGuiFile` でコンパイルし、ホストで `RegisterGuiArtifactBindings` を使って対応するバインディングを登録します。ホスト固有のバインディングで生成したイメージに対し、スタンドアロン Runtime が `missing or incompatible native function binding` を報告する場合は、対象プロジェクトのパッケージ環境で生成し直してください。
+
 ソースの `import compiler` ジェネレーターでは、Core の拡張期限に GUI ソースグラフ全体の準備時間も含まれます。大きなグラフには、CLI の `--compiler-timeout 20000` またはネイティブホストの `FCompileOptions::ScriptCompileExtensions.TimeoutMilliseconds` で適切な予算を設定してください。
 
 入力の同一性とリビジョンが不変と確認できた場合、フィールドを再走査せず、コールバック前のスナップショットを再利用します。設定が不変なら参照元の分類は再利用できますが、getter の結果は同期ラウンドを越えて再利用しません。フレームワークの数値コントロール本体は、自身のネイティブコールバック内で getter 実行中以外に限り、同期済みプロパティからネイティブ状態を設定できます。手動同期、派生型、再帰的な問い合わせは通常の getter 経路を使います。継承プロパティの親 getter は各ラウンドで評価し、不変の検証済み値のコピーと再検証を省きます。 ネイティブ属性のディスパッチは有効なマスクのグループを確認し、getter の順序とすべての有効なバインディングを維持します。

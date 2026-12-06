@@ -68,7 +68,7 @@ namespace VeroScript::Network
 		HostDriven
 	};
 
-	inline constexpr const char* Version = "0.2.1";
+	inline constexpr const char* Version = "0.3.1";
 	using FBytes = std::vector<std::uint8_t>;
 
 	struct FError

@@ -2,6 +2,11 @@
 
 `VeroScriptWebAssembly` est un SDK WebAssembly sans interface graphique pour les navigateurs et les autres hôtes JavaScript. Il vérifie et exécute du code en mémoire ; l'affichage, l'éditeur et l'intégration au framework sont du ressort de l'hôte.
 
+Le navigateur doit prendre en charge WebAssembly, les modules ECMAScript et
+`bigint` pour les entiers Wasm sur 64 bits. Compilez la couche TypeScript en
+module ECMAScript dans le build de l'application hôte. Pour exécuter le SDK
+dans un worker, utilisez les Web Workers du navigateur.
+
 <a id="runtime-factory-configuration"></a>
 
 Les factories TypeScript copient la configuration de l’appelant avant de créer une instance Emscripten. Un même objet d’options, même gelé, peut servir à créer des runtimes indépendants sans partager leurs exports, leur mémoire ou la propriété des ressources. Les options déclarées `locateFile` et `wasmBinary` sont aussi conservées lorsqu’elles sont héritées.
@@ -164,7 +169,7 @@ Régions hôtes et sessions de script ont des quotas séparés : initialement 16
 
 <a id="compiler-diagnostics"></a>
 
-Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version produit `0.2.1` ; reconstruisez les paquets et caches issus d’anciens builds de développement.
+Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version produit `0.3.1` ; reconstruisez les paquets et caches issus d’anciens builds de développement.
 
 ## Propriété de l’entrée interactive
 

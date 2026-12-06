@@ -22,6 +22,8 @@ VeroScript 도구 체인은 검사와 실행, 패키지, 디버깅, AOT, 호스�
 [바이트코드 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ko-KR/index.md)
 
 
+[언어 어댑터](source-adapters.md)
+
 <!-- docs-navigation -->
 
 ---

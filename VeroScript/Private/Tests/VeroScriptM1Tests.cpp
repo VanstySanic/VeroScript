@@ -95,7 +95,8 @@ namespace
 		const std::string_view Source,
 		const std::string_view ExpectedError,
 		const std::uint32_t ExpectedColumn,
-		const char* Message)
+		const char* Message,
+		const std::string_view ExpectedId = {})
 	{
 		std::ostringstream Output;
 		std::ostringstream Errors;
@@ -107,7 +108,8 @@ namespace
 		const bool bMatches = !Result.bSuccess
 			&& Result.Error.Message.find(ExpectedError) != std::string::npos
 			&& Result.Error.Location.Line == 1
-			&& Result.Error.Location.Column == ExpectedColumn;
+			&& Result.Error.Location.Column == ExpectedColumn
+			&& (ExpectedId.empty() || Result.Error.MessageId == ExpectedId);
 		if (!bMatches)
 		{
 			std::cerr << Errors.str()
@@ -318,10 +320,6 @@ int main()
 			"auto declarations cannot declare multiple variables",
 			"auto declaration groups are intentionally unsupported")
 		|| !ExpectCompileFailureContaining(
-			"void main() { int first = 1, second; }",
-			"expected '=' in variable declaration",
-			"each declaration in a group requires its own initializer")
-		|| !ExpectCompileFailureContaining(
 			"void main() { int first = 1, first = 2; }",
 			"duplicate local: first",
 			"duplicate declaration in a group must fail")
@@ -373,6 +371,39 @@ int main()
 			"void main() { wstring value = L\"\\x1\"; }",
 			"invalid wide string hexadecimal escape",
 			"short wide hexadecimal escape diagnostic"))
+	{
+		return EXIT_FAILURE;
+	}
+	if (!ExpectCompileFailureAt(
+			"void main() { int a; a = 3; }", "local variable requires an initializer at its declaration", 20,
+			"assignment does not replace a declaration initializer", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void fill(int& p) { p = 1; } void main() { int a; fill(&a); }", "local variable requires an initializer at its declaration", 49,
+			"passing a variable by reference still requires initialization", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { int& a; }", "reference variable requires an initializer that binds it to a target", 21,
+			"local reference requires a binding", "diag.compiler_reference_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { for (int a; false;) {} }", "local variable requires an initializer at its declaration", 25,
+			"for-init variable requires an initializer", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { for (ref int a; false;) {} }", "reference variable requires an initializer that binds it to a target", 29,
+			"for-init reference requires a binding", "diag.compiler_reference_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { int first = 1, second; }", "local variable requires an initializer at its declaration", 36,
+			"each declaration in a group requires its own initializer", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { int value = 1; int& first = value, second; }", "reference variable requires an initializer that binds it to a target", 56,
+			"each reference in a group requires its own binding", "diag.compiler_reference_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { auto a; }", "'auto' variable requires an initializer", 21,
+			"missing auto initializer uses its existing diagnostic", "diag.auto_variable_requires_an_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { constexpr int a; }", "constexpr variable requires an initializer", 30,
+			"missing constexpr initializer uses its existing diagnostic", "diag.constexpr.variable_initializer")
+		|| !ExpectCompileFailureAt(
+			"void main() { int a = ; }", "expected expression", 23,
+			"present equals with missing expression follows expression diagnostics"))
 	{
 		return EXIT_FAILURE;
 	}

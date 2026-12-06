@@ -15,7 +15,7 @@
 - [有界バイトストリーム](Reference/streaming.md)
 - [TLS 設定](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ja-JP/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ja-JP/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ja-JP/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ja-JP/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/ja-JP/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ja-JP/index.md)
 
 <!-- docs-navigation -->
 

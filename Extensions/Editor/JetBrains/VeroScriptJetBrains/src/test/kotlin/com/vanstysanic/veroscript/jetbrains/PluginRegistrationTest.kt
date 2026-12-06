@@ -118,8 +118,7 @@ class PluginRegistrationTest {
 		}
 	}
 
-	@Test fun semanticHighlightingUsesServerReadonlyModifierForFields() {
-		val project = com.intellij.openapi.project.ProjectManager.getInstance().defaultProject
+	@Test fun semanticHighlightingUsesServerReadonlyModifierForFields() = withRiderFolderProject("vero semantic tokens ") { project, _ ->
 		val descriptor = com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspDescriptor(project,
 			com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout(java.nio.file.Path.of(".")))
 		val support = descriptor.lspCustomization.semanticTokensCustomizer as
@@ -203,8 +202,8 @@ class PluginRegistrationTest {
 		assertSame(VeroScriptFileType, FileTypeManager.getInstance().getFileTypeByFileName("hello.vs"))
 		assertNotSame(VeroScriptFileType, FileTypeManager.getInstance().getFileTypeByFileName("library.vslib"))
 		assertNotNull(LanguageParserDefinitions.INSTANCE.forLanguage(VeroScriptLanguage))
-		val providers = com.intellij.openapi.extensions.ExtensionPointName.create<com.intellij.platform.lsp.api.LspIntegrationProvider>(
-			"com.intellij.platform.lsp.integrationProvider").extensionList
+		val providers = com.intellij.openapi.extensions.ExtensionPointName.create<com.intellij.platform.lsp.api.LspServerSupportProvider>(
+			"com.intellij.platform.lsp.serverSupportProvider").extensionList
 		assertTrue(providers.any { it is com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspProvider })
 		val descriptors = com.vanstysanic.veroscript.jetbrains.language.VeroScriptColorSettingsPage().attributeDescriptors
 		assertTrue(descriptors.all { it.key.externalName.startsWith("VEROSCRIPT_") })

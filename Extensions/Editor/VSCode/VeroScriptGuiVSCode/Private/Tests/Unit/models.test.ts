@@ -5,6 +5,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { test } from 'node:test';
 import { decodeAttribute, editorSourceLimit, parseMarkup, tagAt } from '../../markup';
+import { distinctMarkupIssues } from '../../markupDiagnostics';
 import { readSchema, SchemaIndex } from '../../schema';
 import { parseStyle, styleContext } from '../../style';
 
@@ -31,6 +32,37 @@ test('recovers unfinished headers, reports structural mismatches and bounds over
 	const oversized = parseMarkup(' '.repeat(editorSourceLimit + 1));
 	assert.equal(oversized.elements.length, 0);
 	assert.equal(oversized.issues[0]?.message, 'Document exceeds the editor analysis limit.');
+});
+
+test('suppresses a local markup hint only for its matching native parser reason and position', () => {
+	const mismatch = '<Stack Text="😀">\r\n</Wrong >';
+	const duplicate = '<Widget Text="😀" Width="1" Width="2"/>';
+	const unquoted = '<Widget Width= 2 />';
+	const roots = '<Widget/><Widget/>';
+	const cdata = '<Widget><![CDATA[body';
+	const comment = '<!-- not closed';
+	const xml = '<?xml version="1.0"';
+	const cases = [
+		{ source: mismatch, reason: 'gui.mismatched_close_tag: Stack', offset: mismatch.lastIndexOf('>'), hint: 'Closing tag' },
+		{ source: duplicate, reason: 'gui.duplicate_attribute: Width', offset: duplicate.lastIndexOf('Width') + 'Width'.length, hint: 'Duplicate attribute' },
+		{ source: unquoted, reason: 'gui.quoted_attribute_required', offset: unquoted.indexOf('2'), hint: 'Expected a quoted value' },
+		{ source: roots, reason: 'gui.single_root_required', offset: roots.lastIndexOf('<'), hint: 'Only one root' },
+		{ source: cdata, reason: 'gui.unclosed_cdata', offset: cdata.indexOf('<![CDATA['), hint: 'Unterminated CDATA' },
+		{ source: comment, reason: 'gui.invalid_comment', offset: 0, hint: 'Unterminated comment' },
+		{ source: xml, reason: 'gui.unclosed_xml_declaration', offset: 0, hint: 'Unterminated processing instruction' }
+	];
+	for (const { source, reason, offset, hint } of cases) {
+		const { issues } = parseMarkup(source);
+		const match = issues.find(issue => issue.message.startsWith(hint));
+		assert.ok(match, hint);
+		assert.deepEqual(distinctMarkupIssues(issues, source, []), issues);
+		assert.deepEqual(distinctMarkupIssues(issues, source, [{ message: reason, offset: offset + 1 },
+			{ message: 'gui.unknown_property: NoSuchProperty', offset }]), issues);
+		assert.deepEqual(distinctMarkupIssues(issues, source, [{ message: reason, offset }]), issues.filter(issue => issue !== match));
+	}
+	const otherInstruction = '<?other value';
+	const { issues } = parseMarkup(otherInstruction);
+	assert.deepEqual(distinctMarkupIssues(issues, otherInstruction, [{ message: 'gui.unclosed_xml_declaration', offset: 0 }]), issues);
 });
 
 test('distinguishes a header being edited from the position after its closing delimiter', () => {

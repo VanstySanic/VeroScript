@@ -15,7 +15,7 @@ import sys
 import tempfile
 
 from veroscript_paths import module_root, repository_root
-from veroscript_products import MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_BUSINESSES, target_businesses, mobile_coverage
+from veroscript_products import MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBILE_SDK_MODULE_BUSINESSES, MODULE_BUSINESSES, target_businesses, mobile_coverage
 from veroscript_business_release import collection_root, load_versions, publish_businesses
 from veroscript_release import safe_output, scratch_directory
 from veroscript_mobile_release import load_tool, stage_mobile_candidate, guard_input, host_interpreters, MOBILE_PYTHON_VERSIONS, source_native_version
@@ -97,7 +97,7 @@ def main() -> None:
 	args = parser.parse_args()
 	selected = args.business or list(target_businesses(args.platform))
 	if args.with_native_modules:
-		selected = [*selected, *[business for business in SDK_MODULE_BUSINESSES if business not in selected]]
+		selected = [*selected, *[business for business in MOBILE_SDK_MODULE_BUSINESSES if business not in selected]]
 	if args.with_asmjit or args.jit_aar:
 		selected = [*selected, *([] if 'Jit' in selected else ['Jit'])]
 	if not selected or len(selected) != len(set(selected)) or not set(selected).issubset(target_businesses(args.platform, optional=True)):

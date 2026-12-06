@@ -64,6 +64,9 @@ namespace VeroScript::StandardLibrary
 	bool NativeFunctionsEquivalent(const FNativeFunction&, const FNativeFunction&);
 	std::shared_ptr<const IHostBindingCatalog> MergeBindingCatalog(
 		const IHostBindingCatalog* Source, const std::vector<FNativeFunction>* Natives);
+	// Requires an owning, immutable catalog with a nonzero revision.
+	std::shared_ptr<const IHostBindingCatalog> MergeBindingSnapshot(
+		std::shared_ptr<const IHostBindingCatalog> Source);
 	const std::vector<FNativeFunction>* MergeNativeFunctions(
 		const std::vector<FNativeFunction>* Natives, std::vector<FNativeFunction>& Storage);
 }

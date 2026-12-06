@@ -22,7 +22,8 @@ VeroScript 是一门跨平台、可嵌入的脚本语言，提供编译器、标
 | --- | --- |
 | 桌面 Runtime 与 SDK | Windows（x86、x64、ARM64）、Linux（x64、ARM64）、macOS（x64、ARM64） |
 | 移动端嵌入 | Android 与 iOS 实验性适配器 |
-| 浏览器和 JavaScript 宿主 | WebAssembly SDK |
+| 浏览器和 WebAssembly 宿主 | WebAssembly SDK |
+| 桌面语言集成 | [JavaScript、TypeScript、Lua、Rust 和 Visual Basic 下载](../User/zh-CN/toolchain/source-adapters.md) |
 
 包的提供范围与验收状态随产品和版本而异。对应指南、依赖和后端能力见[跨平台部署](../Overview/zh-CN/index.md#跨平台部署)。
 

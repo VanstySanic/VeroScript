@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
 plugins {
 	kotlin("jvm") version "2.4.0"
@@ -20,16 +21,20 @@ dependencies {
 	intellijPlatform {
 		val localIde = providers.gradleProperty("localIdePath").orNull
 		if (localIde != null) local(localIde)
-		// Rider plugin development requires the multi-OS SDK archive.
+		// Compile the optional Rider integration against the bundled Rider APIs.
 		else rider(providers.gradleProperty("platformVersion").get()) { useInstaller = false }
 		localPlugin(project(":veroscript"))
 		testFramework(TestFrameworkType.Platform)
+		testBundledModule("intellij.platform.lsp")
 		testBundledModule("intellij.rider.rdclient.dotnet")
 	}
 	testImplementation("junit:junit:4.13.2")
 }
 
-kotlin { jvmToolchain(25) }
+kotlin {
+	jvmToolchain(21)
+	compilerOptions.apiVersion.set(KotlinVersion.KOTLIN_2_3)
+}
 sourceSets {
 	main {
 		resources.setSrcDirs(listOf("Resources", "Resources/Assets"))
@@ -50,8 +55,8 @@ intellijPlatform {
 		name = "VeroScript GUI"
 		version = project.version.toString()
 		ideaVersion {
-			sinceBuild = "262.10315.191"
-			untilBuild = provider { null }
+			sinceBuild = "261.24374.151"
+			untilBuild = "262.*"
 		}
 	}
 	pluginVerification { ides { current() } }

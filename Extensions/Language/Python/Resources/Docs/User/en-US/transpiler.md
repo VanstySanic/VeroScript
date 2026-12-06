@@ -26,7 +26,10 @@ Numeric annotations select VeroScript fixed-width types; Python's
 arbitrary-precision integers and floor-division semantics are not silently
 emulated. Dynamic imports, async code, comprehensions, generators, descriptors,
 properties, multiple inheritance, reflection, and unannotated local
-declarations are rejected with diagnostics.
+declarations are rejected with diagnostics. Comparisons involving statically
+known containers and dictionary views report a source diagnostic. This also
+applies to comparisons that can dispatch to a Python rich comparison method
+or that mix a 64-bit integer with a floating-point value.
 
 ## Single-file command
 

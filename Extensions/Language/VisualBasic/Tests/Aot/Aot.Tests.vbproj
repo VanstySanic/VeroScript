@@ -1,0 +1,20 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
+		<OptionStrict>On</OptionStrict>
+		<RollForward>Major</RollForward>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Remove="Bindings/**/*.vb" />
+		<ProjectReference Include="$(VeroScriptAotProject)" />
+		<ProjectReference Include="$(VeroScriptBoundAotProject)" />
+		<ProjectReference Include="$(VeroScriptClassAotProject)" />
+	</ItemGroup>
+	<Target Name="RequireVeroScriptAotProject" BeforeTargets="PrepareForBuild">
+		<Error Condition="'$(VeroScriptAotProject)' == '' or '$(VeroScriptBoundAotProject)' == '' or '$(VeroScriptClassAotProject)' == ''" Text="Set the standalone, host-bound, and translated-class AOT project properties." />
+	</Target>
+</Project>

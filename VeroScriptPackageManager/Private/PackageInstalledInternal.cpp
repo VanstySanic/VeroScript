@@ -335,7 +335,7 @@ namespace VeroScript::Packages::Detail
 				Fail("state-path", "receipt path escapes package root");
 			}
 			NoLinks(Root);
-			auto Lease = std::make_shared<FFileLock>(Root / ".vero-lease", false, false, true, &W);
+			auto Lease = std::make_shared<FFileLock>(Root / ".vero-lease", false, false, W.Options.WaitForReadOnlyLock, &W);
 			auto Receipt = ReadRecord(Root / ".vero-receipt.json", W);
 			if (Receipt.at("environmentId") != Owner || Receipt.at("artifact") != C->second.Artifact ||
 			    Receipt.at("manifestSha256") != C->second.Artifact.at("manifestSha256") ||
@@ -357,7 +357,7 @@ namespace VeroScript::Packages::Detail
 			{
 				Fail("state-path", "generated directory escapes management root");
 			}
-			auto GeneratedLease = std::make_shared<FFileLock>(Gen / ".vero-lease", false, false, true, &W);
+			auto GeneratedLease = std::make_shared<FFileLock>(Gen / ".vero-lease", false, false, W.Options.WaitForReadOnlyLock, &W);
 			auto GenReceipt = ReadRecord(Gen / ".vero-receipt.json", W);
 			if (GenReceipt.at("environmentId") != Owner ||
 			    GenReceipt.at("inventory") != Record.at("generatedInventory"))

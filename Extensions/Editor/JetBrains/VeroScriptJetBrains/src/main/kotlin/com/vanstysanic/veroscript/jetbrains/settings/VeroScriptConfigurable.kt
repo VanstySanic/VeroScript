@@ -10,7 +10,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.Project
-import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
@@ -109,9 +109,9 @@ class VeroScriptConfigurable(private val project: Project) : SearchableConfigura
 			target.getService(com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspStatus::class.java).reset()
 			target.getService(com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspStartup::class.java).invalidate()
 			if (VeroScriptProjectSettings.get(target).state.enabled) {
-				LspClientManager.getInstance(target).stopAndRestartClientsIfNeeded(VeroScriptLspProvider::class.java)
+				LspServerManager.getInstance(target).stopAndRestartIfNeeded(VeroScriptLspProvider::class.java)
 			}
-			else LspClientManager.getInstance(target).stopClients(VeroScriptLspProvider::class.java)
+			else LspServerManager.getInstance(target).stopServers(VeroScriptLspProvider::class.java)
 		}
 	}
 

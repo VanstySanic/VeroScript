@@ -2357,9 +2357,10 @@ namespace VeroScript::Tooling::Detail
 		    const std::string_view OriginalSource,
 		    const std::string_view FileLabel,
 		    const FTextPosition Position,
-		    const FSignatureHelpOptions& Options)
+		    const FSignatureHelpOptions& Options,
+		    const IHostBindingCatalog* DisplayBindings)
 		{
-			const auto QueryBindings = SourceMetadataQueryBindings(Options.Bindings, Program.SourceMetadata.get());
+			const auto QueryBindings = SourceMetadataQueryBindings(DisplayBindings, Program.SourceMetadata.get());
 			const auto ScopedBindings = ScopedQueryBindings(Program, QueryBindings.get(), FileLabel);
 			const auto* Bindings = ScopedBindings.get();
 			if (!SymbolsResult.bSuccess)
@@ -2829,7 +2830,9 @@ namespace VeroScript::Tooling::Detail
 		    const FTextPosition Position,
 		    const std::string_view FileLabel,
 		    const FSignatureHelpOptions& Options,
-		    FScriptError* OutLoadError)
+		    const IHostBindingCatalog* DisplayBindings,
+		    FScriptError* OutLoadError,
+		    const FProgram* Prepared = nullptr)
 		{
 			FDocumentSymbolOptions SymbolOptions;
 			SymbolOptions.ImportPaths = Options.ImportPaths;
@@ -2843,12 +2846,18 @@ namespace VeroScript::Tooling::Detail
 			SymbolOptions.bIncludeImports = false;
 			SymbolOptions.bIncludeImportedExports = true;
 			SymbolOptions.bIncludeSoftBuiltins = true;
-			SymbolOptions.Bindings = Options.Bindings;
+			SymbolOptions.Bindings = DisplayBindings;
 			SymbolOptions.AnnotationProcessing = Options.AnnotationProcessing;
 			SymbolOptions.CompileProcessing = Options.CompileProcessing;
 			SymbolOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 			SymbolOptions.ModuleEnvironment = Options.ModuleEnvironment;
-			SymbolOptions.bIncludeHostBindings = Options.Bindings != nullptr;
+			SymbolOptions.bIncludeHostBindings = DisplayBindings != nullptr;
+
+			if (Prepared)
+			{
+				const auto Symbols = VeroScriptDocumentSymbols::CollectFromProgram(*Prepared, SymbolOptions);
+				return HelpLoaded(*Prepared, Symbols, OriginalSource, FileLabel, Position, Options, DisplayBindings);
+			}
 
 			VeroScriptModuleLoader Loader("", Options.ModuleEnvironment);
 			ApplyModuleLoadingOptions(Loader, Options);
@@ -2864,7 +2873,8 @@ namespace VeroScript::Tooling::Detail
 			if (Program)
 			{
 				FScriptError Error;
-				if (!Detail::PrepareQueryProgram(Program, Options, &Error))
+				if (!Detail::PrepareQueryProgram(Program, Options, &Error, nullptr, nullptr, nullptr,
+				        LoadSource == OriginalSource))
 				{
 					if (OutLoadError)
 					{
@@ -2897,7 +2907,7 @@ namespace VeroScript::Tooling::Detail
 
 			FDocumentSymbolResult SymbolsResult =
 			    VeroScriptDocumentSymbols::CollectFromProgram(*Program, SymbolOptions);
-			return HelpLoaded(*Program, SymbolsResult, OriginalSource, FileLabel, Position, Options);
+			return HelpLoaded(*Program, SymbolsResult, OriginalSource, FileLabel, Position, Options, DisplayBindings);
 		}
 	}
 
@@ -2952,8 +2962,17 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FSignatureHelpResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
-		Options.Bindings = StandardBindings.get();
+		const auto* OriginalBindings = Options.Bindings;
+		const auto StandardBindings = MergeToolingBindings(OriginalBindings, Options.ModuleEnvironment);
+		const auto Load = [&](const std::string_view Input, FScriptError* Error, const FProgram* Prepared = nullptr)
+		{
+			Options.Bindings = Input == Source ? OriginalBindings : StandardBindings.get();
+			return HelpWithSource(Input, Source, Position, FileLabel, Options, StandardBindings.get(), Error, Prepared);
+		};
+		if (const auto* Prepared = FindSemanticQueryProgram(Source, FileLabel, Options.ModuleEnvironment))
+		{
+			return Load(Source, nullptr, Prepared);
+		}
 		// Prefer recovering incomplete call sites before a full module load so broken
 		// buffers like `Add(1,\n}` never enter multi-error parser recovery first.
 		std::string LoadSource(Source);
@@ -2968,7 +2987,7 @@ namespace VeroScript::Tooling::Detail
 
 		FScriptError LoadError;
 		FSignatureHelpResult Result =
-		    HelpWithSource(LoadSource, Source, Position, FileLabel, Options, &LoadError);
+		    Load(LoadSource, &LoadError);
 		if (Result.bSuccess && Result.bActive)
 		{
 			return Result;
@@ -2979,13 +2998,7 @@ namespace VeroScript::Tooling::Detail
 		if (LoadSource != Source)
 		{
 			FScriptError OriginalError;
-			Result = HelpWithSource(
-			    Source,
-			    Source,
-			    Position,
-			    FileLabel,
-			    Options,
-			    &OriginalError);
+			Result = Load(Source, &OriginalError);
 			if (Result.bSuccess && Result.bActive)
 			{
 				return Result;
@@ -2998,13 +3011,7 @@ namespace VeroScript::Tooling::Detail
 			if ((FindCallSite(Source, FileLabel, Position, Probe) || FindIndexSite(Source, FileLabel, Position, Probe)) && TryRecoverInsertCloseCall(Source, Position, Probe.CloseDelimiter, Recovered))
 			{
 				FScriptError RecoverError;
-				Result = HelpWithSource(
-				    Recovered,
-				    Source,
-				    Position,
-				    FileLabel,
-				    Options,
-				    &RecoverError);
+				Result = Load(Recovered, &RecoverError);
 				if (Result.bSuccess && Result.bActive)
 				{
 					return Result;
@@ -3027,7 +3034,7 @@ namespace VeroScript::Tooling::Detail
 			QueryOptions.Defines = Options.Defines;
 			QueryOptions.PredefinedMacros = Options.PredefinedMacros;
 			QueryOptions.SourceOverlays = Options.SourceOverlays;
-			QueryOptions.Bindings = Options.Bindings;
+			QueryOptions.Bindings = OriginalBindings;
 			QueryOptions.AnnotationProcessing = Options.AnnotationProcessing;
 			QueryOptions.CompileProcessing = Options.CompileProcessing;
 			QueryOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;

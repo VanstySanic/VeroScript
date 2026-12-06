@@ -7,8 +7,8 @@ VeroScript peut être intégré dans un hôte C++. Les hôtes utilisent généra
 Core ne fournit pas d’interpréteur implicite. Les exemples ci-dessous utilisent la VM de bytecode statique distribuée séparément : recherchez les deux SDK, liez les deux cibles et configurez explicitement chaque configuration moteur ou Session. L’édition de liens seule ne sélectionne aucun backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -477,6 +477,10 @@ Des liaisons natives et rappels stables peuvent réutiliser le code d’une gén
 Pour un rechargement applicatif explicite, appelez `PrepareReloadApplication` sur le thread propriétaire au repos. La méthode initialise le candidat sans exécuter `main` et signale l’état `Prepared` quand il est prêt. Appelez `CommitReload` pour le publier ou `RollbackReload` pour restaurer le programme précédent. L’exécution ordinaire, la lecture des valeurs conservées et la reconfiguration sont suspendues jusqu’au règlement.
 
 La surcharge avec `FReloadMigration` associe les anciens noms canoniques aux nouveaux pour les types, variables globales et fonctions. Chaque correspondance est bijective sur les entrées fournies. Incluez la qualification du module et la signature de surcharge si présentes. `HostKeys` réindexe les clés hôtes conservées dans la même transaction. Utilisez des handles distincts du même type enregistré et du même protocole de clé, avec des hachages stables pendant la validation.
+
+<a id="selective-root-retirement"></a>
+
+Pour retirer certaines racines à l’activation de l’application de remplacement, appelez `PrepareReloadApplication(app, migration, retire)` avec un `std::vector<FValueRoot>` de racines encore valides, conservées par `RetainMigratableValue` dans cette Session. Leur lecture est suspendue jusqu’à la fin de la transaction. `CommitReload` invalide les racines sélectionnées, y compris les copies d’un même handle. Après un `RollbackReload` réussi, ces racines donnent de nouveau accès à leurs valeurs précédentes. Les surcharges à un ou deux arguments migrent toutes les racines admissibles sans en sélectionner pour retrait. Une racine distincte qui conserve la même valeur suit les règles habituelles de migration.
 
 Lisez `GetReloadStatus()` sur le thread propriétaire. `OperationId` est indépendant de `PreviousGeneration`, `CandidateGeneration`, `CurrentGeneration` et `CommittedGeneration`. L’annulation rétablit la génération active. Les candidats suivants reçoivent de nouveaux numéros de génération. `Rejected` signifie non appliqué ; `Pending`, préparé ; `RolledBack`, restauration terminée ; `Applied`, initialisation validée ; `AppliedWithErrors`, échec ultérieur du traitement métier ou du nettoyage des valeurs retirées. `ResetRequired` concorde avec `RequiresReset()` et interdit de poursuivre ; recréez la Session si la restauration ou le nettoyage ne peuvent aboutir. Le résultat décrit la dernière demande de rechargement acceptée. Les effets natifs de l’hôte ne sont pas annulés.
 

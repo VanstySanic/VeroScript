@@ -20,6 +20,7 @@
   "setting.allowProjectWideAccess": "Autoriser la visibilité des symboles dans tout le projet.",
   "setting.runtimePath": "Racine du Runtime : veroscript, veroscript-lsp, veroscript-dap, stdlib et localization. Vide : recherche dans PATH.",
   "setting.lsp.enabled": "Activer les services de langage pour cette ressource.",
+  "setting.lsp.environmentPath": "Environnement de paquets facultatif pour l’analyse. Laisser vide pour détecter l’environnement installé du projet. Les chemins relatifs partent du dossier de travail ou du dossier source.",
   "setting.lsp.executablePath": "Chemin du serveur de langage stdio personnalisé. Laisser vide pour utiliser le serveur du Runtime.",
   "setting.lsp.arguments": "Arguments du serveur de langage personnalisé. Chaque élément est transmis tel quel comme un seul argument.",
   "setting.lspRequestTimeoutMs": "Budget des requêtes interactives en millisecondes.",

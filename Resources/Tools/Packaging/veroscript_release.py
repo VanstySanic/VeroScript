@@ -198,7 +198,7 @@ def safe_output(repo: Path, path: Path, *, component: bool = False) -> Path:
 	return path
 
 
-def portable_asset_bytes(path: Path) -> bytes:
+def portable_asset_bytes(path: Path, *, document_mappings=None) -> bytes:
 	"""Rebase source asset links to the adjacent directories in a release."""
 	data = path.read_bytes()
 	if path.suffix.lower() != ".md":
@@ -212,7 +212,7 @@ def portable_asset_bytes(path: Path) -> bytes:
 				break
 			from veroscript_docs import portable_bytes
 			repo = ancestor if (ancestor / "CMakeLists.txt").is_file() else ancestor.parent
-			return portable_bytes(repo, path)
+			return portable_bytes(repo, path, document_mappings=document_mappings)
 	from veroscript_docs import rewrite_links
 	pattern = re.compile(r'^((?:\.\./)+)VeroScript/Resources/Scripts/((?:stdlib|examples)(?=[/#]|$))')
 	def rebase(url):
@@ -290,9 +290,14 @@ def archive_tree(source: Path, output: Path) -> None:
 				if path.is_file():
 					entry = zipfile.ZipInfo(path.relative_to(source.parent).as_posix(), (1980, 1, 1, 0, 0, 0))
 					entry.create_system = 3
-					entry.external_attr = (stat.S_IFREG | (0o755 if path.stat().st_mode & 0o111 else 0o644)) << 16
 					entry.compress_type = zipfile.ZIP_DEFLATED
-					archive.writestr(entry, path.read_bytes(), compresslevel=6)
+					entry._compresslevel = 6
+					with path.open("rb") as contents:
+						info = os.fstat(contents.fileno())
+						entry.external_attr = (stat.S_IFREG | (0o755 if info.st_mode & 0o111 else 0o644)) << 16
+						entry.file_size = info.st_size
+						with archive.open(entry, "w") as member:
+							shutil.copyfileobj(contents, member, length=1024 * 1024)
 
 
 def native_identity(data: bytes) -> tuple[str, str]:
@@ -359,7 +364,7 @@ def archive_entries(path: Path, *, max_entry_bytes: int | None = None) -> dict[s
 	links = {}
 	seen = set()
 	paths = {}
-	if path.name.endswith(".tar.gz"):
+	if path.name.endswith((".tar.gz", ".tgz", ".crate")):
 		with tarfile.open(path, "r:gz") as archive:
 			for item in archive:
 				name = _register_archive_path(item.name, item.isdir(), seen, paths)
@@ -415,7 +420,7 @@ def archive_entries(path: Path, *, max_entry_bytes: int | None = None) -> dict[s
 @contextmanager
 def open_archive_member(path: Path, member: str):
 	"""Read a regular archive member without loading the other payloads."""
-	if path.name.endswith(".tar.gz"):
+	if path.name.endswith((".tar.gz", ".tgz", ".crate")):
 		with tarfile.open(path, "r|gz") as archive:
 			for item in archive:
 				if safe_member(item.name) == member:
@@ -558,7 +563,18 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	expected_files.update(installers)
 	actual_products = set(name for name in listed if not name.startswith("Resources/"))
 	from veroscript_business_release import artifact_business, distribution_identity
-	distributions = {name for name in actual_products if Path(name).name.startswith(('veroscript-', 'VeroScript.CSharp'))}
+	from veroscript_products import LANGUAGE_DISTRIBUTIONS
+	from veroscript_language_distributions import language_artifact, language_source, verify_language_artifact, verify_language_inventory
+	language_downloads = {name: language_artifact(Path(name).name) for name in actual_products
+		if language_artifact(Path(name).name)}
+	for name, business in language_downloads.items():
+		if business not in selected or name != language_source(business, Path(name).name):
+			raise ValueError('Unexpected language download in release candidate: ' + name)
+	for business in selected.intersection(LANGUAGE_DISTRIBUTIONS):
+		verify_language_inventory(business, versions[business],
+			(Path(name).name for name, owner in language_downloads.items() if owner == business))
+	expected_files.update(language_downloads)
+	distributions = {name for name in actual_products if name not in language_downloads and Path(name).name.startswith(('veroscript-', 'VeroScript.CSharp'))}
 	csharp_package_hashes = {Path(name).name: listed[name]['sha256'].lower() for name in distributions
 		if name.endswith(('.nupkg', '.snupkg'))}
 	optional = {name for name in expected_files if artifact_business(name) in (partial_businesses or set())}
@@ -584,6 +600,10 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	entry_limit = 1024 * 1024
 	for name in actual_products:
 		path = root / name
+		if name in language_downloads:
+			business = language_downloads[name]
+			verify_language_artifact(path, business, versions[business], repo=repo)
+			continue
 		if name in module_symbols:
 			business = module_symbols[name]
 			verify_module_symbols(path, business, versions[business], target, peer_directory=root)
@@ -922,8 +942,11 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			verify_matrix([root / name for name in distributions], repo, target, versions['Python'], tuple(wheel_versions),
 				require_complete='Python' not in (partial_businesses or set()))
 	if repo and 'Resources' in selected and 'Resources' not in (partial_businesses or set()):
-		expected_resources = {relative: hashlib.sha256(portable_asset_bytes(file)).hexdigest()
-							  for relative, file in release_asset_files(repo)}
+		document_mappings = {}
+		expected_resources = {}
+		for relative, file in release_asset_files(repo):
+			data = portable_asset_bytes(file, document_mappings=document_mappings)
+			expected_resources[relative] = hashlib.sha256(data).hexdigest()
 		from veroscript_docs import check_links, verify_publication
 		docs = verify_publication(repo, root / 'Resources/Docs', 'User')
 		expected_resources.update({'Resources/Docs/' + relative: hashlib.sha256(data).hexdigest() for relative, data in docs.items()})

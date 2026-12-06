@@ -108,10 +108,28 @@ suite('VeroScript GUI editor and dependency', () => {
 		const uri = vscode.Uri.file(path.join(root, 'structure.vswml'));
 		const text = '<Stack Text="😀"></Wrong>';
 		await vscode.workspace.fs.writeFile(uri, encode(text));
-		await vscode.workspace.openTextDocument(uri);
-		const diagnostics = await eventually(() => vscode.languages.getDiagnostics(uri), values => values.some(value => value.code === 'gui.editor.structure'), 'structural diagnostics');
-		assert.ok(diagnostics.some(diagnostic => diagnostic.range.start.character === text.indexOf('</Wrong>')));
-		await vscode.workspace.fs.delete(uri);
+		const document = await vscode.workspace.openTextDocument(uri);
+		const diagnostics = () => vscode.languages.getDiagnostics(uri);
+		const closeTag = document.positionAt(text.indexOf('</Wrong>'));
+		const closingHint = (item: vscode.Diagnostic) => item.code === 'gui.editor.structure' && item.range.start.isEqual(closeTag);
+		await eventually(diagnostics, items => items.some(closingHint), 'local structural fallback at the UTF-16 closing tag');
+		const nativeCollection = vscode.languages.createDiagnosticCollection('gui-test-native-structure');
+		try {
+			const position = document.positionAt(text.lastIndexOf('>'));
+			const native = new vscode.Diagnostic(new vscode.Range(position, position), 'gui.mismatched_close_tag: Stack', vscode.DiagnosticSeverity.Error);
+			native.code = 'gui.markup.compilation';
+			native.source = 'veroscript';
+			nativeCollection.set(uri, [native]);
+			await eventually(diagnostics, items => items.some(item => item.message === native.message && item.source === native.source)
+				&& !items.some(closingHint), 'native duplicate replaces the local closing-tag hint');
+			nativeCollection.delete(uri);
+			await eventually(diagnostics, items => items.some(closingHint), 'local structural hint returns after native diagnostics clear');
+		}
+		finally
+		{
+			nativeCollection.dispose();
+			await vscode.workspace.fs.delete(uri);
+		}
 	});
 
 	test('offers composite controls with inherited properties, events and native CSS hints', async () => {
@@ -299,6 +317,150 @@ suite('VeroScript GUI editor and dependency', () => {
 		{
 			await vscode.workspace.fs.writeFile(workspaceFile, initial);
 			await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+		}
+	});
+
+	test('synchronizes edited markup to the existing script LSP and keeps markup diagnostics in the GUI extension', async function () {
+		if (process.env.VEROSCRIPT_GUI_TEST_LSP !== '1') return this.skip();
+		// The native budget is 60 seconds per diagnostic job. Markup and its importer can queue serially.
+		const pairedDiagnosticWait = 130000;
+		const closeDiagnosticWait = 75000;
+		this.timeout(5 * pairedDiagnosticWait + closeDiagnosticWait + 30000);
+		const environment = process.env.VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH;
+		assert.ok(environment, 'provide the prepared candidate GUI package environment');
+		const markup = vscode.Uri.file(path.join(root, 'analysis live 中文.vswml'));
+		const script = vscode.Uri.file(path.join(root, 'analysis-import.vs'));
+		const initial = '<component type="AnalysisProbe::Panel" base="Widget">\n'
+			+ '  <script>public: int Initial(){return 6;}</script>\n'
+			+ '  <template><Text Text="live" /></template>\n</component>';
+		const current = '\n\n' + initial.replace('Initial', 'Current').replace('AnalysisProbe::', 'AnalysisProbe&#58;:');
+		const importer = 'import "analysis live 中文.vswml";\n'
+			+ 'int Read(AnalysisProbe::Panel panel){return panel.Current();}\n'
+			+ 'int Later(AnalysisProbe::Panel panel){return panel.Latest();}';
+		const settings = vscode.workspace.getConfiguration('veroscript', script);
+		const target = vscode.ConfigurationTarget.WorkspaceFolder;
+		const keys = ['lsp.enabled', 'lsp.environmentPath'] as const;
+		const previous = keys.map(key => settings.inspect(key)?.workspaceFolderValue);
+		await vscode.workspace.fs.writeFile(markup, encode(initial));
+		await vscode.workspace.fs.writeFile(script, encode(importer));
+		let document = await vscode.workspace.openTextDocument(markup);
+		await vscode.window.showTextDocument(document);
+		assert.equal(document.languageId, 'veroscript-gui-markup');
+		const replace = async (text: string) => {
+			const edit = new vscode.WorkspaceEdit();
+			edit.replace(markup, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
+			assert.ok(await vscode.workspace.applyEdit(edit));
+		};
+		try {
+			// The companion can already have an unsaved document before native analysis starts.
+			await replace(current);
+			await settings.update('lsp.environmentPath', environment, target);
+			await settings.update('lsp.enabled', true, target);
+			const entry = await vscode.workspace.openTextDocument(script);
+			// Keep the importer referenced across the background analysis stages.
+			await vscode.window.showTextDocument(entry, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true, preview: false });
+			const assertImporterOpen = () => assert.ok(!entry.isClosed, 'the importer remains open while waiting for native diagnostics');
+			const definitions = (name: string) => vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+				'vscode.executeDefinitionProvider', script, entry.positionAt(importer.indexOf(name) + 1));
+			const importerErrors = () => {
+				assertImporterOpen();
+				return vscode.languages.getDiagnostics(script)
+					.filter(item => item.source === 'veroscript' && item.severity === vscode.DiagnosticSeverity.Error);
+			};
+			const mentions = (items: readonly vscode.Diagnostic[], name: string) => items.some(item => item.message.includes(name));
+			// Let the first background diagnostics use the dirty buffer before requesting navigation.
+			// The test deadline also allows the client to start and attach to the package environment.
+			await eventually(importerErrors, errors => mentions(errors, 'Latest') && !mentions(errors, 'Current'),
+				'only the markup method still missing from the buffer reports a method error', pairedDiagnosticWait);
+			const type = await definitions('Panel');
+			const expectedType = document.positionAt(current.indexOf('Panel'));
+			assert.ok(type?.some(location => {
+				const uri = 'targetUri' in location ? location.targetUri : location.uri;
+				const range = 'targetUri' in location ? location.targetSelectionRange ?? location.targetRange : location.range;
+				return uri.toString() === markup.toString() && range.start.isEqual(expectedType);
+			}), 'definition starts at the component type name in the dirty physical markup file');
+			assert.ok((await definitions('Current'))?.length, 'initial dirty markup reached native analysis');
+			assert.ok(document.isDirty);
+			assert.equal(Buffer.from(await vscode.workspace.fs.readFile(markup)).toString('utf8'), initial);
+
+			const latest = current.replace('</script>', ' int Latest(){return 7;}</script>');
+			await replace(latest);
+			await eventually(importerErrors, errors => errors.length === 0,
+				'the markup edit clears old importer diagnostics without editing or querying the importer', pairedDiagnosticWait);
+			assert.ok((await definitions('Latest'))?.length, 'the importer sees the later unsaved markup edit');
+			assert.deepEqual(importerErrors(), []);
+			assert.equal(Buffer.from(await vscode.workspace.fs.readFile(markup)).toString('utf8'), initial);
+
+			const unknownProperty = latest.replace('Text="live"', 'NoSuchProperty="live"');
+			await replace(unknownProperty);
+			const markupDiagnostics = () => {
+				assertImporterOpen();
+				return vscode.languages.getDiagnostics(markup);
+			};
+			const nativeMarkupError = (item: vscode.Diagnostic, message: string, position: vscode.Position) => item.source === 'veroscript'
+				&& item.code === 'gui.markup.compilation' && item.severity === vscode.DiagnosticSeverity.Error
+				&& item.message === message && item.range.start.isEqual(position);
+			await eventually(markupDiagnostics, items => items.some(item => nativeMarkupError(item,
+				'gui.unknown_property: NoSuchProperty', document.positionAt(unknownProperty.indexOf('NoSuchProperty')))),
+			'native semantic error reaches its physical markup attribute', pairedDiagnosticWait);
+
+			const malformed = latest.replace('</component>', '</wrong>');
+			await replace(malformed);
+			const closingTag = document.positionAt(malformed.indexOf('</wrong>'));
+			const component = document.positionAt(malformed.indexOf('<component'));
+			await eventually(markupDiagnostics, items =>
+				items.some(item => nativeMarkupError(item, 'gui.mismatched_close_tag: component', document.positionAt(malformed.lastIndexOf('>'))))
+				&& items.some(item => item.code === 'gui.editor.structure' && item.range.start.isEqual(component))
+				&& !items.some(item => item.code === 'gui.editor.structure' && item.range.start.isEqual(closingTag)),
+			'only the identical local closing-tag diagnostic is hidden', pairedDiagnosticWait);
+
+			// An empty collection from the previous edit is not evidence that restoration was analyzed.
+			let importerUpdated = false;
+			const diagnostics = vscode.languages.onDidChangeDiagnostics(({ uris }) => {
+				importerUpdated ||= uris.some(uri => uri.toString() === script.toString());
+			});
+			try {
+				await replace(latest);
+				await eventually(importerErrors, errors => importerUpdated && errors.length === 0,
+					'the restored markup clears importer diagnostics', pairedDiagnosticWait);
+			}
+			finally
+			{
+				diagnostics.dispose();
+			}
+			assert.ok((await definitions('Current'))?.length, 'valid markup is restored before closing its overlay');
+			// Changing language closes the synchronized document and keeps the dirty
+			// text open as plaintext. Reverting before closing would also fix the
+			// buffer, and could make an ignored didClose pass this regression.
+			document = await vscode.languages.setTextDocumentLanguage(document, 'plaintext');
+			assert.ok(document.isDirty);
+			assert.equal(document.getText(), latest);
+			await eventually(importerErrors, errors => mentions(errors, 'Current'),
+				'closing markup synchronization restores the on-disk importer error', closeDiagnosticWait);
+			assert.equal((await definitions('Current'))?.length ?? 0, 0, 'the removed overlay method has no definition');
+			assert.equal(Buffer.from(await vscode.workspace.fs.readFile(markup)).toString('utf8'), initial);
+		}
+		finally
+		{
+			try {
+				for (const [index, key] of keys.entries()) {
+					await settings.update(key, previous[index], target);
+				}
+				if (document.languageId !== 'veroscript-gui-markup') {
+					document = await vscode.languages.setTextDocumentLanguage(document, 'veroscript-gui-markup');
+				}
+				await vscode.window.showTextDocument(document);
+				assert.strictEqual(vscode.window.activeTextEditor?.document, document);
+				await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+			}
+			finally
+			{
+				const importerTabs = vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab =>
+					tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === script.toString());
+				if (importerTabs.length) {
+					await vscode.window.tabGroups.close(importerTabs, true);
+				}
+			}
 		}
 	});
 

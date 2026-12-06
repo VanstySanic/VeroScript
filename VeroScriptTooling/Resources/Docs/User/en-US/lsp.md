@@ -54,6 +54,12 @@ losing its host or share components.
 
 Document updates are applied in reception order. Semantic-token analysis runs on a separate worker with owned document and binding snapshots, allowing hover and completion to respond while coloring is running. Valid parsed snapshots and full token streams are reused for unchanged documents. Document/dependency changes invalidate affected results; analysis-setting, watched-file and binding changes trigger reanalysis. Changing only request budgets, tracing or result limits retains existing semantic snapshots; workspace discovery limits refresh symbol search without clearing parsed programs. Disk dependency timestamps and sizes are checked before reuse. Superseded analysis returns `-32801` and cannot publish stale tokens.
 
+<a id="installed-gui-diagnostics"></a>
+
+For projects with installed GUI analysis enabled, document diagnostics run in the background. Once a preparation has been validated, the server can reuse it when you switch between recently used documents to answer semantic tokens, go to definition, hover, completion and signature help. Changes to the document, its inputs or the package environment can invalidate the preparation and trigger a fresh analysis.
+
+After edits in large GUI projects, semantic highlighting requests may time out. You can retry once background analysis completes for the current document version. Work to meet the 5-second target is deferred beyond 0.3.1.
+
 Closing and reopening the same URI starts a new document lifecycle: old semantic token result IDs are discarded even if the version number restarts. A delta request with an old ID receives full token data; use the newly returned `resultId` for subsequent requests.
 
 Budgets start when the protocol worker dispatches a request. Semantic analysis queue time counts toward its budget; time spent in the input queue does not. Cancelled work returns `-32800`, expired work returns `-32001`. Queued expired requests are released without waiting for an active analysis. For compatibility, setting only `lspRequestTimeoutMs` also sets the analysis budget; set `lspAnalysisTimeoutMs` explicitly to separate them. Tracing reports `lex`, `preprocess`, `parse`, import resolution (`imports`), symbols, queries, encoding and analysis queue times. `load` includes its nested parsing/preprocessing/import stages; timings must not be added as exclusive costs.
@@ -78,8 +84,6 @@ the same object in `workspace/didChangeConfiguration.settings`:
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -110,7 +114,7 @@ the same object in `workspace/didChangeConfiguration.settings`:
 | `allowCircularImports` | boolean | Whether cyclic module dependencies are accepted. |
 | `allowProjectWideAccess` | boolean | Whether non-exported declarations can be shared project-wide. |
 | `lspRequestTimeoutMs` | integer | Interactive request deadline in milliseconds (50–30000), default 2000. |
-| `lspAnalysisTimeoutMs` | integer | Semantic full/delta budget in milliseconds (50–30000), default 5000. |
+| `lspAnalysisTimeoutMs` | integer | Semantic full/delta budget in milliseconds (50–30000), default 5000. If either timeout is set explicitly, background diagnostics for projects using installed packages also use the effective analysis budget. Without either override, a new server uses a separate 60000 ms diagnostic budget. |
 | `lspTraceAnalysis` | boolean | Emit analysis timings through `window/logMessage`, default false. |
 | `maxCompletionItems` | integer | Maximum completion entries returned in one list (32–5000); a truncated list is marked incomplete. |
 | `maxWorkspaceSymbolResults` | integer | Maximum symbols returned by one `workspace/symbol` request (64–20000). |
@@ -359,9 +363,15 @@ Missing translated files or keys fall back to the `en-US` catalog.
 
 ## Host-provided module sources
 
-A host can provide a resolved module environment and compilation processors. The standard Runtime server does not automatically adopt the CLI package selection or an application’s native callbacks. Match imports, binding catalogs and host services to the program you are editing; a catalog supplies descriptions, not executable processors.
+The standalone Runtime language server uses the installed packages for each open file. It looks for the nearest project within the containing workspace folder. If the file belongs to several folders, it uses the most specific folder. Files outside the workspace, including files opened with an empty workspace folder list, start discovery from their own directory. When no project is selected, the server can use the current Runtime or SDK component environment.
 
-When `capabilities.experimental.veroscriptModuleEnvironment` advertises `moduleSourceMethod`, a supporting client can use that method (`veroscript/moduleSource`) to open returned `veroscript-module:` locations as read-only source. These are snapshots, not editable workspace files. Navigate again after the server restarts or its compile fingerprint changes. A missing or inaccessible module returns `null`. Ordinary disk sources continue to use file URIs.
+For a project above the workspace boundary, set `initializationOptions.veroscript.packageEnvironmentPath` to its directory. Relative paths start at the server’s launch directory. Set `packageComponentRoot` to `true` to select a verified Runtime or SDK component instead. A host that supplies a resolved module environment through the Tooling API retains that environment for its connection.
+
+Package analysis uses installed public modules and binding catalogs and rereads the environment after package state changes. Run the package manager explicitly to install dependencies or recover a pending transaction. The server logs the affected project and the package manager’s diagnostic code when its environment cannot be used.
+
+Disk sources use file URIs. Clients that support dynamic module sources set `capabilities.experimental.veroscriptModuleEnvironment.dynamicModuleSources` to `true` at initialization. If the server advertises the same capability, pass the entire returned `veroscript-module:` URI in the `uri` field of a `veroscript/moduleSource` request. The URI identifies the project, installed generation and compile snapshot. The response supplies read-only text and echoes the corresponding identity. If the snapshot has expired, the server returns `-32801` so the client can prompt the user to navigate again. Fixed host-provided environments continue to advertise their initialization fingerprint and return `null` for unavailable sources.
+
+For an ordinary type declaration in a compiled library, the server can open the retained preprocessed text in a read-only view. The `veroscript/moduleSource` response for this view includes `sourceView: "preprocessed"`. The server omits locations when it cannot verify the source text or the corresponding coordinates.
 
 <a id="rename-line-endings"></a>
 

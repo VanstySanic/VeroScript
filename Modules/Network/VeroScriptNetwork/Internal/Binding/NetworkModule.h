@@ -50,11 +50,18 @@ namespace VeroScript::NetworkBinding
 				S->Host->GetService(Network::BackendCatalogId, Network::BackendCatalogVersion, OptionalError));
 			if (T::RegisterTypes(*S, Error))
 			{
-				FValue Lease;
-				if (Make(*S, T::OperationType, FOperationValue{}, Lease, Error))
+				if constexpr (!T::OperationType)
 				{
-					S->CodeOwner = std::get<FHostObjectHandle>(Lease)->ModuleOwner;
 					return S.release();
+				}
+				else
+				{
+					FValue Lease;
+					if (Make(*S, T::OperationType, FOperationValue{}, Lease, Error))
+					{
+						S->CodeOwner = std::get<FHostObjectHandle>(Lease)->ModuleOwner;
+						return S.release();
+					}
 				}
 			}
 			if (Capacity)

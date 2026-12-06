@@ -249,7 +249,7 @@ class ReleaseContractTests(unittest.TestCase):
 										  "contract": "vm", "path": "libVeroScriptVmBytecode.so"}]}}).encode()})
 				if category == 'modules':
 					from veroscript_products import FOUNDATION_PACKAGE_NAMES, MODULE_PACKAGE_NAMES
-					from veroscript_modules import backend_services, module_dependencies
+					from veroscript_modules import backend_services, datachannel_runtime_path, module_dependencies, required_notices
 					business = {name: key for key, name in {**MODULE_PACKAGE_NAMES, **FOUNDATION_PACKAGE_NAMES}.items()}[product]
 					base = 'VeroScript' + business
 					meta = {'schemaVersion': 1, 'business': business, 'version': '1.0.0', 'target': target,
@@ -257,7 +257,7 @@ class ReleaseContractTests(unittest.TestCase):
 							'dependencies': module_dependencies(business, {name: '1.0.0' for name in MODULE_PACKAGE_NAMES})}
 					if business != 'Json':
 						meta['networkImplementationId'] = 'e' * 64
-					if business in {'Boost', 'Curl'}:
+					if business in {'Boost', 'Curl', 'DataChannel'}:
 						meta['backendServices'] = backend_services(business)
 					if business == 'Boost':
 						meta['boostRuntimeId'] = '0' * 64
@@ -276,6 +276,10 @@ class ReleaseContractTests(unittest.TestCase):
 									  'licenses/VeroScriptJson/quickjs-regexp/LICENSE': b'license'})
 					if business == 'Curl':
 						files['licenses/VeroScriptCurl/curl/COPYING'] = b'license'
+					if business == 'DataChannel':
+						files.pop(f'lib/lib{base}.a')
+						files[datachannel_runtime_path(target)] = elf(arch)
+						files.update({path: b'license' for path in required_notices(business, meta)})
 					from veroscript_modules import MODULE_SOURCES
 					hooks = {'Network': ('NetworkProvider.h', 'NetworkStream.h', 'NetworkDiagnostics.h', 'NetworkUpgrade.h'),
 							 'Http': ('HttpClientHistory.h',), 'WebSocket': ('WebSocketProtocols.h',)}
@@ -767,6 +771,29 @@ class ReleaseContractTests(unittest.TestCase):
 				archive = self.repo / ("core" + suffix)
 				archive_tree(source, archive)
 				self.assertEqual(archive_member_digest(archive, "core/static.a"), hashlib.sha256(data).hexdigest())
+
+	def test_portable_zip_streams_canonical_members_with_zip64(self):
+		source = self.repo / ".tmp/sdk"
+		source.mkdir()
+		library = source / "VeroScript.lib"
+		data = b"core" * 1024 + b"tail"
+		library.write_bytes(data)
+		library.chmod(0o755)
+		output = self.repo / "sdk.zip"
+		for limit in (zipfile.ZIP64_LIMIT, 1024):
+			with self.subTest(zip64=limit == 1024):
+				with patch.object(zipfile, "ZIP64_LIMIT", limit), patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file ZIP read")):
+					archive_tree(source, output)
+				with zipfile.ZipFile(output) as archive:
+					self.assertEqual(archive.namelist(), ["sdk/VeroScript.lib"])
+					member = archive.infolist()[0]
+					self.assertEqual(member.date_time, (1980, 1, 1, 0, 0, 0))
+					self.assertEqual(member.create_system, 3)
+					self.assertEqual(member.external_attr >> 16, 0o100755 if library.stat().st_mode & 0o111 else 0o100644)
+					self.assertEqual(member.compress_type, zipfile.ZIP_DEFLATED)
+					self.assertEqual(member.file_size, len(data))
+					self.assertEqual(member.extract_version, 45 if limit == 1024 else 20)
+					self.assertEqual(archive.read(member), data)
 
 	def test_sdk_does_not_require_packaged_examples(self):
 		root = self.make_release(self.repo / "dist/release")

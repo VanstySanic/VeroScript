@@ -824,7 +824,8 @@ namespace VeroScript
 
 	std::unique_ptr<FExpr> VeroScriptParser::ParseTypedVarInitializer(
 	    const std::string& TypeName,
-	    const bool bAllowOmitEquals)
+	    const bool bAllowOmitEquals,
+	    const EVariableInitializerContext Context)
 	{
 		if (bDeclarationOutline && (CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{")))
 		{
@@ -914,8 +915,20 @@ namespace VeroScript
 
 		if (!MatchSymbol("="))
 		{
+			const bool bAtDeclaratorEnd = CheckSymbol(";") || CheckSymbol(",");
+			if (bAtDeclaratorEnd && Context == EVariableInitializerContext::LocalReference)
+			{
+				ReportErrorId(Peek(), "diag.compiler_reference_variable_requires_an_initializer");
+				return nullptr;
+			}
 			if (bAllowOmitEquals || ResolveBraceInitializerTypeName(TypeName) == "variant" || StandardLibrary::ResolveTypeName(ResolveBraceInitializerTypeName(TypeName)) == "variant")
 			{
+				return nullptr;
+			}
+			if (bAtDeclaratorEnd && Context == EVariableInitializerContext::LocalValue)
+			{
+				ReportErrorId(Peek(), TypeName == "auto" ? "diag.auto_variable_requires_an_initializer"
+				                                       : "diag.local_variable_requires_an_initializer");
 				return nullptr;
 			}
 			ReportErrorAt(Peek(), "expected '=' in variable declaration");

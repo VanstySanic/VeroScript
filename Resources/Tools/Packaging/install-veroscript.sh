@@ -25,7 +25,7 @@ while [[ $# -gt 0 ]]; do
 		--no-path) NO_PATH=1; shift ;;
 		-h|--help)
 			echo "Usage: $0 [--configure-preset preset] [--config Release|Debug] [--source-dir dir] [--install-dir product-root] [--add-to-path|--no-path]"
-			echo "Requires Python 3.11+ and .NET 9 SDK (or a compatible newer SDK). Executables are installed in Runtime/."
+			echo "Requires Python 3.11+ and .NET 10 SDK. Executables are installed in Runtime/."
 			exit 0 ;;
 		*) echo "Unknown option: $1" >&2; exit 2 ;;
 	esac

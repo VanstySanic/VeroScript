@@ -76,6 +76,31 @@ PartCount = parts.Count.ToString(System.Globalization.CultureInfo.InvariantCultu
 			<AssemblyMetadata Include="VeroScriptInstaller.BundlePartCount" Value="$(_VeroScriptInstallerBundlePartCount)" />
 		</ItemGroup>
 	</Target>
+	<Target Name="BindInstallerExternalBundle" BeforeTargets="AssignTargetPaths;GetAssemblyAttributes"
+		Condition="'$(InstallerExternalBundleArchive)' != ''">
+		<Error Condition="'$(InstallerBundleArchive)' != '' Or !$(RuntimeIdentifier.StartsWith('linux-'))
+			Or '$(SelfContained)' != 'true' Or '$(PublishSingleFile)' != 'true'"
+			Text="An external installer bundle requires a Linux self-contained single-file host and no embedded payload." />
+		<GetFileHash Files="$(InstallerExternalBundleArchive)" Algorithm="SHA256">
+			<Output TaskParameter="Hash" PropertyName="_VeroScriptInstallerExternalBundleHash" />
+		</GetFileHash>
+		<ItemGroup>
+			<AssemblyMetadata Include="VeroScriptInstaller.ExternalBundleSha256" Value="$(_VeroScriptInstallerExternalBundleHash)" />
+		</ItemGroup>
+	</Target>
+	<Target Name="BindInstallerMaintenanceContent" BeforeTargets="AssignTargetPaths;GetAssemblyAttributes"
+		Condition="'$(InstallerMaintenanceExecutable)' != ''">
+		<Error Condition="'$(InstallerBundleArchive)' == '' Or !$(RuntimeIdentifier.StartsWith('win-'))"
+			Text="A maintenance executable requires a Windows installer payload." />
+		<GetFileHash Files="$(InstallerMaintenanceExecutable)" Algorithm="SHA256">
+			<Output TaskParameter="Hash" PropertyName="_VeroScriptInstallerMaintenanceHash" />
+		</GetFileHash>
+		<ItemGroup>
+			<Content Include="$(InstallerMaintenanceExecutable)" Link="VeroScriptInstaller.Maintenance.exe"
+				TargetPath="VeroScriptInstaller.Maintenance.exe" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+			<AssemblyMetadata Include="VeroScriptInstaller.MaintenanceSha256" Value="$(_VeroScriptInstallerMaintenanceHash)" />
+		</ItemGroup>
+	</Target>
 	<UsingTask TaskName="ValidateVeroScriptInstallerExecutable" TaskFactory="RoslynCodeTaskFactory"
 		AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
 		<ParameterGroup>
@@ -86,14 +111,14 @@ PartCount = parts.Count.ToString(System.Globalization.CultureInfo.InvariantCultu
 var file = new System.IO.FileInfo(Executable);
 if (!file.Exists || file.Length == 0)
 {
-	Log.LogError("The single-file installer is missing or empty. Build from VeroScriptInstaller with its pinned .NET 9 SDK; affected .NET 10 bundlers silently produce empty files above 2 GiB.");
+	Log.LogError("The single-file installer is missing or empty. Check the selected .NET 10 SDK and single-file bundler, especially for outputs near or above 2 GiB.");
 	return false;
 }
 			]]></Code>
 		</Task>
 	</UsingTask>
 	<Target Name="ValidateInstallerBundleExecutable" AfterTargets="Publish"
-		Condition="'$(InstallerBundleArchive)' != '' and '$(PublishSingleFile)' == 'true'">
+		Condition="'$(PublishSingleFile)' == 'true'">
 		<ValidateVeroScriptInstallerExecutable Executable="$(PublishedSingleFilePath)" />
 	</Target>
 </Project>

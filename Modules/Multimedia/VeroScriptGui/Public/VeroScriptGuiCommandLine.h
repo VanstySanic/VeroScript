@@ -28,6 +28,7 @@ namespace VeroScript::Gui
 		std::function<void(FScriptServices)> SetRuntimeServices;
 		std::function<bool(FHostBindingRegistry&, std::string&)> RegisterBindings;
 		std::function<bool(FEngineConfig&, const FHostBindingRegistry*, std::string&)> ConfigureEngine;
+		// Host preparation hook. Packages without GUI metadata pass through.
 		std::function<bool(const FPackageData&, std::string&)> UseArtifact;
 	};
 	class ICommandLineService : public INativeExtensionService

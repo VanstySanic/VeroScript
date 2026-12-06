@@ -606,7 +606,8 @@ namespace VeroScript::Packages::Detail
 		close(static_cast<int>(Handle));
 		#endif
 	}
-	std::string FindProjectRoot(const fs::path& StartDirectory, const std::string& Boundary)
+	std::string FindProjectRoot(const fs::path& StartDirectory, const std::string& Boundary,
+		const FWork* Work, const std::function<void(const std::string&)>& Observe, std::string* CandidateRoot)
 	{
 		auto P = StartDirectory;
 		auto Limit = Boundary.empty() ? P.root_path() : Absolute(Boundary, {});
@@ -616,23 +617,34 @@ namespace VeroScript::Packages::Detail
 		}
 		for (;;)
 		{
-			auto File = P / "veroscript-project.json";
+			if (Work) Work->Check();
+			const auto File = P / "veroscript-project.json";
+			const auto State = P / ".veroscript" / "state.json";
+			const auto Journal = P / ".veroscript" / "transaction.json";
+			if (Observe) Observe(NativePathText(File));
+			if (CandidateRoot) *CandidateRoot = NativePathText(P);
 			if (fs::exists(File))
 			{
-				auto V = Parse(Read(File, 4 << 20), {});
+				auto V = Parse(Read(File, Work ? Work->Options.Limits.MaxManifestBytes : (4 << 20), Work),
+				    Work ? Work->Options.Limits : FLimits{});
 				if (V.value("format", "") == "veroscript-project")
 				{
 					Project(V);
 					return NativePathText(P);
 				}
 			}
-			if (!fs::exists(P / ".veroscript" / "state.json") &&
-				fs::exists(P / ".veroscript" / "transaction.json"))
+			if (Observe) Observe(NativePathText(Journal));
+			if (fs::exists(Journal))
 			{
-				Fail("recovery-required", "installation transaction needs writer recovery");
+				if (Observe) Observe(NativePathText(State));
+				if (!fs::exists(State))
+				{
+					Fail("recovery-required", "installation transaction needs writer recovery");
+				}
 			}
-			if (P == Limit || P == P.parent_path())
+			if (PathUtil::Equal(NativePathText(P), NativePathText(Limit)) || P == P.parent_path())
 			{
+				if (CandidateRoot) CandidateRoot->clear();
 				return {};
 			}
 			P = P.parent_path();

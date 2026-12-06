@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+cmake_minimum_required(VERSION 3.25)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	project(VeroScriptJavaScriptAot VERSION 0.3.1 LANGUAGES CXX)
+endif()
+
+if(TARGET VeroScript)
+	set(_core VeroScript)
+else()
+	find_package(VeroScript CONFIG REQUIRED)
+	set(_core VeroScript::VeroScript)
+	get_target_property(_version ${_core} VEROSCRIPT_CORE_TARGET_VERSION)
+	if(NOT _version OR _version VERSION_LESS 0.3.1)
+		message(FATAL_ERROR "VeroScriptJavaScriptAot requires Core SDK 0.3.1 or later")
+	endif()
+endif()
+
+add_executable(VeroScriptJavaScriptAot Private/Emit.cpp)
+target_compile_features(VeroScriptJavaScriptAot PRIVATE cxx_std_17)
+target_link_libraries(VeroScriptJavaScriptAot PRIVATE ${_core})
+set_target_properties(VeroScriptJavaScriptAot PROPERTIES OUTPUT_NAME veroscript-js-aot CXX_EXTENSIONS OFF)
+if(MSVC)
+	target_compile_options(VeroScriptJavaScriptAot PRIVATE /W4 /permissive- /utf-8)
+else()
+	target_compile_options(VeroScriptJavaScriptAot PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	target_link_options(VeroScriptJavaScriptAot PRIVATE "$<$<CONFIG:Release>:LINKER:--strip-debug>")
+endif()
+include(GNUInstallDirs)
+install(TARGETS VeroScriptJavaScriptAot RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT VeroScriptJavaScriptAot)

@@ -417,6 +417,26 @@
 			// This ceiling must remain representable on 32-bit hosts as well.
 			constexpr std::uint64_t kLinearRuntimeStepLimit = std::uint64_t{1} << 40;
 			std::uint64_t Budget = kLinearRuntimeStepLimit;
+			constexpr auto BuiltinSize = Bytecode::InstructionSize(EOpcode::CallBuiltin);
+			const auto CanFuseStringLength = [&](const std::size_t CallIp)
+			{
+				return Runtime::IsUnaryLenCall(Code, CallIp) && Budget != 0
+					&& (!TypedLoopPlans || CallIp >= TypedLoopPlans->PlanAtOffset.size()
+						|| TypedLoopPlans->PlanAtOffset[CallIp] == 0);
+			};
+			const auto PushStringLength = [&]([[maybe_unused]] const std::size_t LoadIp,
+				const std::size_t CallIp, const std::int64_t Length)
+			{
+				--Budget;
+				Stack.emplace_back(Length);
+				#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+				if (StringLengthObserver)
+				{
+					StringLengthObserver(Function, LoadIp);
+				}
+				#endif
+				Ip = CallIp + BuiltinSize;
+			};
 			// Lazily memoized compile-invariant escape proofs for per-iteration
 			// object scalar replacement. -1 unknown, 0 escapes, 1 non-escaping.
 			std::vector<std::int8_t> AssignedObjectEscapeProof;
@@ -4948,8 +4968,26 @@
 					}
 				case EOpcode::LoadGlobal:
 					{
+						const auto Slot = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						FValue V;
-						if (!Vm->JitLoadGlobal(Bytecode::ReadU16LE(Code.data() + Ip + 1), V))
+						if (CanFuseStringLength(AfterIp))
+						{
+							bool bIsLength = false;
+							if (!Vm->JitLoadGlobalForLength(Slot, V, bIsLength))
+							{
+								return FailVm();
+							}
+							if (bIsLength)
+							{
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return Vm->WasExitRequested() ? LeaveFrame() && !Vm->HasError() : FailVmAt(AfterIp);
+								}
+								PushStringLength(Ip, AfterIp, std::get<std::int64_t>(V));
+								break;
+							}
+						}
+						else if (!Vm->JitLoadGlobal(Slot, V))
 						{
 							return FailVm();
 						}
@@ -5228,8 +5266,27 @@
 					}
 				case EOpcode::LoadThisField:
 					{
+						const auto Name = Bytecode::ReadU16LE(Code.data() + Ip + 1);
+						if (CanFuseStringLength(AfterIp))
+						{
+							std::int64_t Length = 0;
+							bool bHandled = false;
+							if (!Vm->JitTryLoadStringFieldLength(&Vm->GetPendingJitThis(), Name, Length, bHandled))
+							{
+								return FailVm();
+							}
+							if (bHandled)
+							{
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return FailVmAt(AfterIp);
+								}
+								PushStringLength(Ip, AfterIp, Length);
+								break;
+							}
+						}
 						FValue V;
-						if (!Vm->JitLoadThisField(Bytecode::ReadU16LE(Code.data() + Ip + 1), V))
+						if (!Vm->JitLoadThisField(Name, V))
 						{
 							return FailVm();
 						}
@@ -5257,6 +5314,33 @@
 						const auto Name = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						FValue Obj = std::move(Stack.back());
 						Stack.pop_back();
+						// Leave the builtin at its original bytecode offset. Jumps
+						// directly to it still use the canonical dispatch.
+						if (CanFuseStringLength(AfterIp))
+						{
+							std::int64_t Length = 0;
+							bool bHandled = false;
+							if (!Vm->JitTryLoadStringFieldLength(std::get_if<FObjectHandle>(&Obj), Name, Length, bHandled))
+							{
+								(void)Vm->JitReleaseOwnedValue(Obj);
+								return FailVm();
+							}
+							if (bHandled)
+							{
+								// The length was read while the receiver was rooted.
+								// Release before producing the result, as the unfused load does.
+								if (!Vm->JitReleaseOwnedValue(Obj))
+								{
+									return FailVm();
+								}
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return Vm->WasExitRequested() ? LeaveFrame() && !Vm->HasError() : FailVmAt(AfterIp);
+								}
+								PushStringLength(Ip, AfterIp, Length);
+								break;
+							}
+						}
 						FValue V;
 						if (!Vm->JitLoadField(Obj, Name, V))
 						{

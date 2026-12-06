@@ -21,9 +21,9 @@ namespace VeroScript::NetworkBinding
 				"compression_supported",
 				T::Bool,
 				{},
-				[&S](const auto&, auto& Out, auto& E)
+				[&S](const auto& C, auto& Out, auto& E)
 				{
-					auto Backend = BackendService<WebSocket::Backend::IService>(S, WebSocket::Backend::ClientServiceId, "", WebSocket::Backend::ContractId, E);
+					auto Backend = BackendService<WebSocket::Backend::IService>(S, C, WebSocket::Backend::ClientServiceId, "", WebSocket::Backend::ContractId, E);
 					if (!Backend) return false;
 					Out = Backend->CompressionSupported();
 					return true;

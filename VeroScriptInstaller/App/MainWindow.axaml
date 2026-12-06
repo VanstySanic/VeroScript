@@ -35,17 +35,25 @@
                            Foreground="#D14343" TextWrapping="Wrap" MaxLines="2" IsVisible="False" />
 			</Grid>
 
-			<StackPanel x:Name="LocationPage" IsVisible="False" Spacing="16">
+			<StackPanel x:Name="LocationPage" IsVisible="False" Spacing="7">
 				<Border Classes="card">
-					<StackPanel Spacing="8">
+					<StackPanel Spacing="4">
 						<TextBlock x:Name="InstallLocationLabel" FontWeight="SemiBold" />
 						<Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
 							<TextBox x:Name="InstallRootBox" Classes="path" TextChanged="OnInstallPathChanged" />
 							<Button x:Name="BrowseButton" Grid.Column="1" Classes="browse" Click="OnBrowse" />
 						</Grid>
+						<Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+							<ComboBox x:Name="ExistingInstallationBox" HorizontalAlignment="Stretch" MaxDropDownHeight="176"
+									  SelectionChanged="OnExistingInstallationChanged" />
+							<Button x:Name="BrowseRecordButton" Grid.Column="1" Click="OnBrowseRecord" />
+							<Button x:Name="MaintainExistingButton" Grid.Column="2" IsVisible="False" Click="OnMaintainExisting" />
+						</Grid>
 						<TextBlock x:Name="InstallLocationDescriptionText" Opacity="0.62"
-                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 						<TextBlock x:Name="LocationValidationText" Foreground="#D14343" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="False" />
+						<SelectableTextBlock x:Name="RecoveryBackupNoticeText" IsVisible="False" TextWrapping="Wrap"
+						                     MaxLines="2" TextTrimming="CharacterEllipsis" />
 					</StackPanel>
 				</Border>
 				<Border x:Name="PathPanel" Classes="card" IsVisible="False">
@@ -55,7 +63,7 @@
 							<TextBlock x:Name="AddToPathText" TextWrapping="Wrap" MaxLines="2" />
 						</CheckBox>
 						<TextBlock x:Name="AddToPathDescriptionText" Margin="25,0,0,0" Opacity="0.72"
-                                   TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" />
+                                   TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
 					</StackPanel>
 				</Border>
 			</StackPanel>

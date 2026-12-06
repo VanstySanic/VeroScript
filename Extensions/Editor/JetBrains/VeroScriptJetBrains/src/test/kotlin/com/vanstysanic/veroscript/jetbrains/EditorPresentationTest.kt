@@ -136,7 +136,7 @@ class EditorPresentationTest {
 			if (method == "getTextDocumentService") service
 			else null
 		}
-		val client = proxy<com.intellij.platform.lsp.api.LspClient> { method, arguments -> when (method) {
+		val client = proxy<com.intellij.platform.lsp.api.LspServer> { method, arguments -> when (method) {
 			"getProject" -> project
 			"getState" -> com.intellij.platform.lsp.api.LspServerState.Running
 			"getDocumentIdentifier" -> org.eclipse.lsp4j.TextDocumentIdentifier(file.url)

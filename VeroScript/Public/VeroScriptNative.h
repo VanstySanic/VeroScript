@@ -22,6 +22,7 @@ namespace VeroScript
 	class FValueRoot;
 	class IMemoryCallServices;
 	class INumericCallServices;
+	class INativeServiceEnvironment;
 	struct FBytecodeModule;
 	struct FBytecodeNativeReference;
 
@@ -1627,6 +1628,11 @@ namespace VeroScript
 		{
 			(void)Depth;
 			return {};
+		}
+		// Borrowed for the native callback. Registration runs before this environment is available.
+		virtual const INativeServiceEnvironment* GetNativeServiceEnvironment() const noexcept
+		{
+			return nullptr;
 		}
 	};
 }

@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptToolingCompile.h"
+#include "ModuleSupport/VeroScriptCompileInputTracking.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptCompiler.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptOverlayUtil.h"
+#include "VeroScriptPackagePath.h"
 #include "VeroScriptProcessingSourceMap.h"
 #include <algorithm>
 #include <unordered_set>
@@ -13,6 +17,50 @@ namespace VeroScript::Tooling::Detail
 {
 	namespace
 	{
+		class FObservedCompileProcessor final : public ICompileProcessor
+		{
+		public:
+			explicit FObservedCompileProcessor(std::unique_ptr<ICompileProcessor> InProcessor)
+			    : Processor(std::move(InProcessor)) {}
+
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			{
+				auto Observed = Context;
+				if (Context.ReadDependency)
+				{
+					Observed.ReadDependency = [&](std::string_view Path, std::string& Content)
+					{
+						const bool bExists = Context.ReadDependency(Path, Content);
+						std::string Resolved(Path);
+						if (!IsResourceDependencyId(Resolved))
+						{
+							const auto Local = PathUtil::FromUtf8(Resolved);
+							if (!Local.is_absolute() && !Context.ModuleId.empty() && Context.ModuleId.front() != '<')
+							{
+								Resolved = PathUtil::ToUtf8(PathUtil::FromUtf8(Context.ModuleId).parent_path() / Local);
+							}
+							Resolved = PathUtil::Normalize(std::move(Resolved));
+						}
+						FToolingCompileFileObservation::RecordRead(std::move(Resolved), bExists, Content);
+						return bExists;
+					};
+				}
+				if (Context.ReadResource)
+				{
+					Observed.ReadResource = [&](const FResourceRequest& Request, FResourceData& Data)
+					{
+						const bool bExists = Context.ReadResource(Request, Data);
+						FToolingCompileFileObservation::RecordResource(Request, Context.ResourceRequester, Data);
+						return bExists;
+					};
+				}
+				Processor->Process(Observed, Output);
+			}
+
+		private:
+			std::unique_ptr<ICompileProcessor> Processor;
+		};
+
 		void SetFailure(FCompileResult& Result, std::vector<FScriptError> Diagnostics)
 		{
 			if (Diagnostics.empty())
@@ -29,23 +77,34 @@ namespace VeroScript::Tooling::Detail
 			Result.Diagnostics = std::move(Diagnostics);
 		}
 
-		FCompileResult Compile(std::string_view Source, std::string_view Path,
+		void RecordUnresolvedLocalImports(FCompileResult& Result, const VeroScriptModuleLoader& Loader,
+			std::string_view Entry, const FCompileOptions& Options)
+		{
+			for (const auto& Diagnostic : Result.Diagnostics)
+			{
+				if (Diagnostic.MessageId != "diag.cannot_resolve_import" || Diagnostic.MessageArgs.empty()) continue;
+				const auto& Import = Diagnostic.MessageArgs.front();
+				if (Import.empty() || Import.find('\0') != std::string::npos) continue;
+				const std::string Importer = Diagnostic.Location.FileLabel.empty()
+				    ? std::string(Entry) : Diagnostic.Location.FileLabel;
+				if (Importer.empty() || Importer.find('\0') != std::string::npos) continue;
+				const auto Origin = PathUtil::FromUtf8(Importer);
+				if (!Origin.is_absolute()) continue;
+				const auto Requested = PathUtil::FromUtf8(Import);
+				if (Requested.has_root_path() && !Requested.is_absolute()) continue;
+			const auto Local = Requested.is_absolute() ? Requested : Origin.parent_path() / Requested;
+			auto Candidate = PathUtil::Normalize(PathUtil::ToUtf8(Local));
+				if (Loader.GetLoadedModulePaths().count(Candidate)) continue;
+				std::string Denial;
+				if (Options.ModuleEnvironment &&
+				    !Options.ModuleEnvironment->AuthorizeSource(Candidate, Importer, Denial)) continue;
+				Result.LoadedModulePaths.push_back(std::move(Candidate));
+			}
+		}
+
+		FCompileResult CompileEffective(std::string_view Source, std::string_view Path,
 			const FCompileOptions& Options, bool FromFile, FSourceColumnMaps* SourceColumns, FVirtualSourceMap* VirtualSources)
 		{
-			if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
-			{
-				auto Effective = Options;
-				std::string Failure;
-				if (!Options.ModuleEnvironment->Apply(Effective, Failure))
-				{
-					FCompileResult Result;
-					FScriptError Error;
-					Error.Message = Failure;
-					SetFailure(Result, {std::move(Error)});
-					return Result;
-				}
-				return Compile(Source, Path, Effective, FromFile, SourceColumns, VirtualSources);
-			}
 			if (SourceColumns)
 			{
 				SourceColumns->clear();
@@ -57,13 +116,17 @@ namespace VeroScript::Tooling::Detail
 			}
 
 			VeroScriptModuleLoader Loader(FromFile ? Path : std::string_view{}, Options.ModuleEnvironment);
-			ApplyModuleLoadingOptions(Loader, Options);
+			ApplyModuleLoadingOptions(Loader, Options,
+				FToolingCompileFileObservation::ObserveProcessorReads(Options.CompileProcessing));
 			ApplyEngineOverlays(Loader, Options.SourceOverlays);
 			ApplyDefines(Loader, Options.Defines);
 			ApplyPredefinedMacros(Loader, Options.PredefinedMacros);
 			ApplyHostTypeNames(Loader, Options.Bindings);
 			auto Program = FromFile ? Loader.LoadMainModule() : Loader.LoadSourceModule(Source, Path);
+			FToolingCompileFileObservation::Capture(Loader);
 			FCompileResult Result;
+			const auto& LoadedPaths = Loader.GetLoadedModulePaths();
+			Result.LoadedModulePaths.assign(LoadedPaths.begin(), LoadedPaths.end());
 			if (Program)
 			{
 				const auto InlineEntry = FromFile ? std::string{} : PathUtil::IdentityKey(std::string(Path));
@@ -121,7 +184,7 @@ namespace VeroScript::Tooling::Detail
 			}
 			else
 			{
-				for (const auto& LoadedPath : Loader.GetLoadedModulePaths())
+				for (const auto& LoadedPath : LoadedPaths)
 				{
 					if (const auto Map = Loader.GetPreprocessLineMap(LoadedPath))
 					{
@@ -146,6 +209,9 @@ namespace VeroScript::Tooling::Detail
 				}
 
 				SetFailure(Result, std::move(Diagnostics));
+				// Some failure paths stop before the loader records the local
+				// candidate. Keep the exact path from its structured import error.
+				RecordUnresolvedLocalImports(Result, Loader, Path, Options);
 				return Result;
 			}
 			const auto Natives = Options.Bindings ? &Options.Bindings->GetNativeFunctions() : Options.Natives;
@@ -165,6 +231,7 @@ namespace VeroScript::Tooling::Detail
 
 			// Use the same preparation entry point as VeroScriptCompile, including its
 			// legacy annotation adapter and the loader's general processing session.
+			const bool bHasLiveCompileTask = !!Program->ScriptCompileExtensionTask;
 			auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program),
 				Options.AnnotationProcessing, Natives, Options.Bindings);
 			if (!Preparation.Succeeded())
@@ -173,6 +240,7 @@ namespace VeroScript::Tooling::Detail
 				return Result;
 			}
 			Result.PreparedProgram = std::move(Preparation.Prepared);
+			if (!FromFile && !bHasLiveCompileTask) FToolingCompileFileObservation::CapturePrepared(Result, Source, Options);
 			VeroScriptCompiler Compiler;
 			Compiler.SetEmitCoroutineBytecode(Options.bEmitCoroutineBytecode);
 			Result.Module = Compiler.CompilePrepared(*Result.PreparedProgram, Natives, Options.Bindings);
@@ -193,6 +261,164 @@ namespace VeroScript::Tooling::Detail
 			Result.bSuccess = true;
 			Result.Diagnostics = std::move(Preparation.Diagnostics);
 			return Result;
+		}
+
+		FCompileResult Compile(std::string_view Source, std::string_view Path,
+			const FCompileOptions& Options, bool FromFile, FSourceColumnMaps* SourceColumns, FVirtualSourceMap* VirtualSources)
+		{
+			if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
+			{
+				auto Effective = Options;
+				std::string Failure;
+				if (!Options.ModuleEnvironment->Apply(Effective, Failure))
+				{
+					FCompileResult Result;
+					FScriptError Error;
+					Error.Message = Failure;
+					SetFailure(Result, {std::move(Error)});
+					return Result;
+				}
+				return Compile(Source, Path, Effective, FromFile, SourceColumns, VirtualSources);
+			}
+			auto Result = CompileEffective(Source, Path, Options, FromFile, SourceColumns, VirtualSources);
+			FToolingCompileFileObservation::VerifyProcessorReads(Options.CompileProcessing);
+			return Result;
+		}
+	}
+
+	std::shared_ptr<const FCompileProcessorRegistry> FToolingCompileFileObservation::ObserveProcessorReads(
+		const FCompileProcessingOptions& Options)
+	{
+		if (!Current || !Options.ReadDependency || !Options.Registry || !Options.Registry->IsFrozen()) return {};
+		auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		const auto& Processors = Options.Registry->GetProcessors();
+		for (std::size_t Index = 0; Index < Processors.size(); ++Index)
+		{
+			auto Desc = Processors[Index];
+			Desc.Factory = [Original = Options.Registry, Index]() -> std::unique_ptr<ICompileProcessor>
+			{
+				auto Processor = Original->GetProcessors()[Index].Factory();
+				if (!Processor) return {};
+				return std::make_unique<FObservedCompileProcessor>(std::move(Processor));
+			};
+			std::string Error;
+			if (!Registry->Register(std::move(Desc), Error)) throw std::runtime_error(Error);
+		}
+		Registry->Freeze();
+		return Registry;
+	}
+
+	void FToolingCompileFileObservation::RecordRead(std::string Path, bool bExists, std::string_view Content,
+		std::string_view PhysicalPath)
+	{
+		if (!Current) return;
+		const auto Existing = Current->ProcessorReads.find(Path);
+		if (Existing == Current->ProcessorReads.end())
+		{
+			Current->ProcessorReads.emplace(std::move(Path),
+				FReadProof{bExists, CompileInputs::InputDigest(Content), std::string(PhysicalPath)});
+		}
+		else if (Existing->second.bConsistent && (Existing->second.bExists != bExists ||
+		    Existing->second.Digest != CompileInputs::InputDigest(Content)))
+		{
+			Existing->second.bConsistent = false;
+		}
+	}
+
+	void FToolingCompileFileObservation::RecordResource(const FResourceRequest& Request,
+		const std::string& From, const FResourceData& Data)
+	{
+		if (!Current) return;
+		auto Id = MakeResourceDependencyId(Request, From);
+		if (!Current->ProcessorReads.count(Id))
+		{
+			RecordRead(std::move(Id), Data.bExists, ResourceDependencyContent(Data), Data.PhysicalPath);
+		}
+	}
+
+	void FToolingCompileFileObservation::CapturePrepared(const FCompileResult& Result, std::string_view Source,
+		const FCompileOptions& Options)
+	{
+		if (!Current || !Result.PreparedProgram->IsCacheable() ||
+		    Result.PreparedProgram->GetGeneratedOperations().empty()) return;
+		const auto& Dependencies = Result.PreparedProgram->GetDependencies();
+		const auto& Environment = Options.ModuleEnvironment;
+		if (!Dependencies.empty() && (Options.AnnotationProcessing.ReadDependency || !Environment ||
+		    !Environment->ProvidesDependencyReader(Options.CompileProcessing))) return;
+		for (const auto& Dependency : Dependencies)
+		{
+			// Foreground validation may reread normal files and overlays. Resource
+			// and artifact providers can do arbitrary work and stay off this path.
+			if (IsResourceDependencyId(Dependency.Path) || !PathUtil::FromUtf8(Dependency.Path).is_absolute() ||
+			    VeroScript::Detail::IsLibraryPackagePath(Dependency.Path)) return;
+			if (const auto* Module = Environment->FindSource(Dependency.Path); Module && Module->Binary) return;
+			const auto Proof = Current->ProcessorReads.find(Dependency.Path);
+			if (Proof == Current->ProcessorReads.end() || !Proof->second.bConsistent ||
+			    Proof->second.bExists != Dependency.bExists ||
+			    Proof->second.Digest != CompileInputs::InputDigest(Dependency.Content)) return;
+		}
+		// The worker revalidates these observations before exposing the prepared tree.
+		Current->Prepared = Result.PreparedProgram;
+		Current->PreparedSource.assign(Source);
+		Current->LoadedModulePaths = Result.LoadedModulePaths;
+	}
+
+	void FToolingCompileFileObservation::VerifyProcessorReads(const FCompileProcessingOptions& Options)
+	{
+		if (!Current || Current->ProcessorReads.empty()) return;
+		const FResourceWork Work{[&Options]()
+		{
+			CheckAnalysisCancellation();
+			if (Options.CheckCancelled) Options.CheckCancelled();
+		}, Options.MaxInputBytes};
+		for (const auto& [Path, Proof] : Current->ProcessorReads)
+		{
+			CheckAnalysisCancellation();
+			try
+			{
+				// Sample a provider-confirmed file before rereading it. The ordered
+				// worker can check this stamp again without reading or hashing bytes.
+				VeroScriptModuleLoader::FLoadedFileStamp Stamp;
+				if (!Proof.PhysicalPath.empty())
+				{
+					const auto File = PathUtil::FromUtf8(Proof.PhysicalPath);
+					std::error_code Error;
+					Stamp.Modified = std::filesystem::last_write_time(File, Error);
+					if (!Error)
+					{
+						Stamp.Size = std::filesystem::file_size(File, Error);
+						Stamp.bValid = !Error;
+					}
+				}
+				std::string Content;
+				// Reuse the environment's resource reader with the active job's
+				// cancellation scope. Ordinary paths retain the effective reader.
+				const bool bExists = Options.ModuleEnvironment && IsResourceDependencyId(Path)
+				    ? Options.ModuleEnvironment->ReadResourceDependency(Path, Work, Content)
+				    : Options.ReadDependency(Path, Content);
+				CheckAnalysisCancellation();
+				if (bExists == Proof.bExists && CompileInputs::InputDigest(Content) == Proof.Digest)
+				{
+					if (Stamp.bValid)
+					{
+						Stamp.Path = Proof.PhysicalPath;
+						Current->Stamps.push_back(std::move(Stamp));
+					}
+					continue;
+				}
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				throw;
+			}
+			catch (const std::exception&)
+			{
+				// A previously readable or missing dependency is no longer verifiable.
+			}
+			// Providers can convert cancellation into a failed read.
+			CheckAnalysisCancellation();
+			Current->bInputsChanged = true;
+			return;
 		}
 	}
 	FCompileResult CompileToolingSource(std::string_view Source, std::string_view FileLabel,

@@ -9,9 +9,9 @@ Maintain all registered UI/documentation cultures together; preserve command opt
 ## Client-specific implementation
 
 - [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/en-US/index.md)
-- [Rider](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/en-US/index.md)
+- [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/en-US/index.md)
 - [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/en-US/index.md)
-- [Rider GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/en-US/index.md)
+- [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/en-US/index.md)
 
 <a id="vscode-localization"></a>
 

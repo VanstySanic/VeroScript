@@ -8,7 +8,7 @@ import struct
 import zipfile
 import zlib
 
-from veroscript_installer import BUNDLE_SIGNATURE, PART_PREFIX
+from veroscript_installer import BUNDLE_SIGNATURE, EXTERNAL_PAYLOAD_HASH_KEY, PART_PREFIX
 from veroscript_products import NATIVE_TARGETS
 
 
@@ -28,16 +28,23 @@ def installer_payload(business, version, target, data=b'fixture installer data')
 	return stream.getvalue()
 
 
-def installer_apphost(native, payload=b'fixture installer payload', *, parts=1, compress=False, checksum=None):
+def installer_apphost(native, payload=b'fixture installer payload', *, parts=1, compress=False, checksum=None, maintenance=None, maintenance_checksum=None,
+					  external=False):
 	def string(value):
 		data = value.encode('ascii')
 		return bytes([len(data)]) + data
 
 	checksum = checksum or hashlib.sha256(payload).hexdigest()
-	assembly = b''.join(b'\x01\x00' + string(key) + string(value) + b'\x00\x00' for key, value in (
-		('VeroScriptInstaller.BundlePartCount', str(parts)), ('VeroScriptInstaller.BundleSha256', checksum)))
+	metadata = ((EXTERNAL_PAYLOAD_HASH_KEY, checksum),) if external else (
+		('VeroScriptInstaller.BundlePartCount', str(parts)), ('VeroScriptInstaller.BundleSha256', checksum))
+	assembly = b''.join(b'\x01\x00' + string(key) + string(value) + b'\x00\x00' for key, value in metadata)
+	if maintenance is not None:
+		declared = maintenance_checksum or hashlib.sha256(maintenance).hexdigest()
+		assembly += b'\x01\x00' + string('VeroScriptInstaller.MaintenanceSha256') + string(declared) + b'\x00\x00'
 	files = [('VeroScriptInstaller.dll', assembly, 1)]
-	for index in range(parts):
+	if maintenance is not None:
+		files.append(('VeroScriptInstaller.Maintenance.exe', maintenance, 0))
+	for index in range(0 if external else parts):
 		files.append((f'{PART_PREFIX}{index:04d}', payload[len(payload) * index // parts:len(payload) * (index + 1) // parts], 0))
 	offset = len(native) + 8 + len(BUNDLE_SIGNATURE)
 	body, entries = [], []

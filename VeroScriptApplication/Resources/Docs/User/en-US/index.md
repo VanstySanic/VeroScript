@@ -28,7 +28,7 @@ Platform code signing remains a platform build step. Append single-file content 
 
 `VeroScriptSession::ReloadApplication` stages script state and the content environment together and rolls both back if initialization fails. A changed native binding catalog requires `LoadApplication` and a fresh application lifetime. Release external script value roots before replacing code. Use the existing owning-thread Session contract; cancellation cannot interrupt an arbitrary blocking host callback.
 
-Install SDK targets with `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
+Install SDK targets with `find_package(VeroScriptApplication 0.3.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
 
 Source entries retain owned `compile` defaults (defines, function macros, safe implicit import paths and visibility flags). Use `FPreparedApplication::CompileSource` for the common compilation entry; `VeroScriptSession::LoadApplication` calls it automatically. Directory and single-file application signatures use content scope; native platform signing remains separate.
 

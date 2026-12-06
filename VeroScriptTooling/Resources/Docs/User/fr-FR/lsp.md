@@ -47,6 +47,12 @@ perdre son hôte ni son partage.
 
 Les mises à jour de documents sont appliquées dans l’ordre reçu. Les tokens sémantiques sont analysés sur un worker distinct avec ses propres instantanés de documents et bindings, permettant au survol et à la complétion de répondre pendant la coloration. Les instantanés analysés valides et les flux complets sont réutilisés si le document est inchangé. Les modifications du document ou des dépendances invalident les résultats concernés ; les réglages d’analyse, fichiers surveillés et bindings déclenchent une nouvelle analyse. Les seuls changements de budgets, traces ou limites de résultats conservent les instantanés sémantiques ; les limites de découverte du workspace actualisent la recherche de symboles sans effacer les programmes analysés. Dates de modification et tailles disque sont vérifiées avant réutilisation. Une analyse remplacée renvoie `-32801` et ne publie aucun token périmé.
 
+<a id="installed-gui-diagnostics"></a>
+
+Pour les projets dont l’analyse du GUI installé est activée, les diagnostics des documents s’exécutent en arrière-plan. Une fois la préparation validée, le serveur peut la réutiliser lors du passage entre des documents récents pour répondre aux requêtes de tokens sémantiques, de définition, de survol, de complétion et d’aide sur les signatures. Une modification du document, de ses entrées ou de l’environnement de paquets peut invalider cette préparation et déclencher une nouvelle analyse.
+
+Dans les grands projets GUI, une demande de coloration sémantique peut expirer après une modification. Vous pouvez réessayer une fois l’analyse en arrière-plan de la version courante du document terminée. L’optimisation visant le délai cible de 5 secondes est reportée après la version 0.3.1.
+
 Fermer puis rouvrir la même URI commence un nouveau cycle de vie du document : les anciens ID de résultat des tokens sémantiques sont supprimés, même si la version redémarre. Une requête delta avec un ancien ID reçoit les données complètes ; utiliser le nouveau `resultId` pour les requêtes suivantes.
 
 Les budgets commencent à la prise en charge par le worker protocole. L’attente dans la file d’analyse compte, celle dans la file d’entrée ne compte pas. Une annulation renvoie `-32800`, un dépassement `-32001`. Les requêtes expirées en attente sont libérées sans attendre l’analyse active. Par compatibilité, `lspRequestTimeoutMs` seul règle aussi le budget d’analyse ; renseignez `lspAnalysisTimeoutMs` pour les séparer. La trace détaille `lex`, `preprocess`, `parse`, la résolution des imports (`imports`), les symboles, les requêtes, l’encodage et la file. `load` inclut ses étapes imbriquées ; leurs durées ne doivent pas être additionnées.
@@ -71,8 +77,6 @@ peuvent être mis à jour sous le même objet dans
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -103,7 +107,7 @@ peuvent être mis à jour sous le même objet dans
 | `allowCircularImports` | booléen | Autorise les dépendances de modules cycliques. |
 | `allowProjectWideAccess` | booléen | Autorise le partage dans le projet des déclarations non exportées. |
 | `lspRequestTimeoutMs` | entier | Échéance interactive en millisecondes (50–30000), défaut 2000. |
-| `lspAnalysisTimeoutMs` | entier | Budget full/delta en millisecondes (50–30000), défaut 5000. |
+| `lspAnalysisTimeoutMs` | entier | Budget full/delta en millisecondes (50–30000), défaut 5000. Si l’un des deux délais est défini explicitement, les diagnostics en arrière-plan des projets qui utilisent des paquets installés utilisent aussi le budget d’analyse effectif. Sans configuration explicite, un nouveau serveur utilise un budget de diagnostic distinct de 60000 ms. |
 | `lspTraceAnalysis` | boolean | Émettre les durées via `window/logMessage`, défaut false. |
 | `maxCompletionItems` | entier | Nombre maximal d'éléments de complétion par liste (32–5000) ; une liste tronquée est marquée incomplète. |
 | `maxWorkspaceSymbolResults` | entier | Nombre maximal de symboles renvoyés par `workspace/symbol` (64–20000). |
@@ -335,9 +339,11 @@ Voir aussi [Module Tooling](index.md), [Référence CLI](../../../../../VeroScri
 
 ## Sources de modules fournies par l’hôte
 
-Un hôte peut fournir un environnement de modules résolu et des processeurs de compilation. Le serveur Runtime standard ne reprend pas automatiquement la sélection de paquets de la CLI ni les rappels natifs d’une application. Faites correspondre les imports, les catalogues et les services hôtes au programme édité ; un catalogue fournit des descriptions, pas des processeurs exécutables.
+Le serveur de langage autonome utilise les paquets installés du projet le plus proche dans le dossier de travail qui contient le fichier ouvert. Pour les fichiers hors de ces dossiers, la recherche part du répertoire du fichier. Le paramètre `initializationOptions.veroscript.packageEnvironmentPath` sélectionne explicitement un projet. Le serveur recharge les modules publics et les catalogues lorsque l’état de l’installation change. Un hôte peut fournir un environnement fixe via l’API Tooling.
 
-Lorsque `capabilities.experimental.veroscriptModuleEnvironment` annonce `moduleSourceMethod`, un client compatible peut utiliser cette méthode (`veroscript/moduleSource`) pour ouvrir les emplacements `veroscript-module:` en lecture seule. Ce sont des instantanés, pas des fichiers de travail modifiables. Naviguez à nouveau après un redémarrage du serveur ou une modification de son empreinte de compilation. Un module absent ou inaccessible renvoie `null`. Les sources sur disque conservent des URI de fichier.
+Les sources sur disque utilisent des URI de fichier. Quand le serveur annonce `moduleSourceMethod`, le client peut ouvrir les URI `veroscript-module:` en lecture seule avec `veroscript/moduleSource`. Pour les sources dynamiques, le client et le serveur négocient `dynamicModuleSources` à l’initialisation, puis le client transmet l’URI complète. Une réponse `-32801` indique qu’il faut relancer la navigation. Les environnements fixes gardent leur empreinte d’initialisation et renvoient `null` si la source est indisponible.
+
+Pour une déclaration de type ordinaire dans une bibliothèque compilée, le serveur peut ouvrir en lecture seule le texte prétraité conservé. La réponse de `veroscript/moduleSource` inclut alors `sourceView: "preprocessed"`. Le serveur omet les emplacements dont il ne peut pas vérifier le texte source ou les coordonnées.
 
 <a id="rename-line-endings"></a>
 

@@ -5,6 +5,10 @@ hosts. It provides in-memory source checking and execution. It does not
 include HTML, CSS, an editor, or a UI framework; the host is responsible for
 rendering output and diagnostics.
 
+A browser host needs WebAssembly, ECMAScript modules, and `bigint` support for
+Wasm 64-bit integers. Compile the TypeScript wrapper to an ECMAScript module as
+part of the host application's build. Worker deployments also use Web Workers.
+
 <a id="runtime-factory-configuration"></a>
 
 The TypeScript factories copy the caller’s configuration before creating an Emscripten instance. The same options object, including a frozen object, can be reused for independent runtimes without their exports, heaps or ownership being shared. Declared `locateFile` and `wasmBinary` options are preserved even when inherited.
@@ -314,7 +318,7 @@ Host regions and script sessions have separate quotas, initially 16 MiB per buff
 
 <a id="compiler-diagnostics"></a>
 
-The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and product version `0.2.1`; rebuild packages and caches from older development builds.
+The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and product version `0.3.1`; rebuild packages and caches from older development builds.
 
 ## Interactive ownership
 

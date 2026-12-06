@@ -9,12 +9,53 @@
 #include "VeroScriptPreprocessor.h"
 #include "VeroScriptAnnotationProcessing.h"
 
+#include <functional>
 #include <iosfwd>
+#include <memory>
 #include <string>
 #include <vector>
 
+namespace VeroScript
+{
+	class FHostBindingRegistry;
+}
+
 namespace VeroScript::Tooling
 {
+	struct FWorkspaceOptions;
+
+	struct FLspProjectEnvironmentSnapshot
+	{
+		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		std::string Generation;
+		std::string ErrorCode, ErrorMessage, ErrorPath;
+		// For an installed environment with expensive, thread-safe source processors.
+		bool bBackgroundDiagnostics = false;
+	};
+
+	struct FLspProjectEnvironmentRequest
+	{
+		std::string DocumentPath, WorkspaceBoundary;
+		// Relative paths use the host's original startup directory.
+		std::string ExplicitPath;
+		bool bSelectComponent = false;
+		std::function<void()> CheckCancelled;
+		// Snapshot the candidate before reading it, including absent manifests.
+		std::function<void(const std::string&)> ObserveDiscoveryInput;
+	};
+
+	struct FLspProjectEnvironmentSelection
+	{
+		// Canonical source root and host-specific target/environment identity.
+		std::string Root, Identity;
+		// Include absent paths so an install or recovery can create them later.
+		std::vector<std::string> DiscoveryInputs, EnvironmentInputs;
+		// Runs on a preparation worker. The result must not retain CheckCancelled.
+		std::function<FLspProjectEnvironmentSnapshot(const FWorkspaceOptions&,
+			const VeroScript::FHostBindingRegistry*, const std::vector<std::string>& BindingCatalogPaths,
+			const std::function<void()>& CheckCancelled)> Load;
+	};
+
 	/**
 	 * Optional CLI/host defaults applied before the client sends workspace/didChangeConfiguration.
 	 */
@@ -41,6 +82,12 @@ namespace VeroScript::Tooling
 		VeroScript::FCompileProcessingOptions CompileProcessing;
 		VeroScript::FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		// Optional metadata-only selector for an absolute document and its nearest
+		// workspace boundary (empty outside folders). A fixed environment wins.
+		std::function<FLspProjectEnvironmentSelection(const FLspProjectEnvironmentRequest&)>
+		    SelectProjectEnvironment;
+		std::string ProjectManifestName;
+		std::vector<std::string> ProjectWatcherPatterns;
 	};
 
 	/**

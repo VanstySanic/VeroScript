@@ -2,7 +2,7 @@
 
 Network는 불투명 컨텍스트, 작업, 할당량과 공통 스트림/파일 계약을, Http/WebSocket은 프로토콜 인터페이스와 바인딩을 소유합니다. Boost는 Asio/Beast, OpenSSL 통합과 BoostRuntime을, Curl은 HTTP 클라이언트와 curl 소스를 소유합니다. 서비스·기반 식별자, 생성 이미지의 수명과 반환 객체의 제어 블록을 모듈 해제 시에도 보존해야 합니다.
 
-수동 레지스트리 호스트는 프런트엔드 등록에만 FBackendCatalog::Binding()을 전달하고 모든 공급자를 등록한 뒤 Update를 호출합니다. 공급자 등록은 이 카탈로그를 보관하면 안 됩니다. 패키지 관리자는 카탈로그 구성과 프로젝트 서비스 선택을 수행합니다. 계약, 기반 또는 일치하는 Core 식별자가 바뀌면 참여 이미지를 다시 빌드합니다.
+패키지 관리자는 등록된 공급자와 프로젝트 서비스 설정을 모듈 환경에 게시합니다. Network, HTTP, WebSocket 및 P2P는 실행 중인 환경에서 백엔드를 찾습니다. 수동으로 등록하는 호스트도 같은 방식으로 공급자를 게시하거나 `FBackendCatalog::Binding()`으로 우선 적용할 카탈로그를 제공할 수 있습니다. 카탈로그를 직접 제공할 때는 모든 공급자를 등록한 뒤 `Update`를 호출합니다. 이 바인딩은 소비자만 사용할 수 있습니다. 계약, 기반 구현 또는 일치하는 Core 식별자가 바뀌면 관련 바이너리를 다시 빌드합니다.
 
 `Public` · `Internal` （버전이 명시된 공급자 확장 계약） · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
@@ -36,7 +36,9 @@ POSIX 비덮어쓰기 원자 출력은 가능하면 `renameat2(RENAME_NOREPLACE)
 
 ## 현지화 리소스 스테이징
 
-소스 도우미 `Resources/Tools/CMake/VeroScriptLocalization.cmake`는 `network`, `http`, `websocket`, `network-all` 및 독립적인 `json` 프로필을 선택합니다. HTTP/WebSocket 프로필은 Network를 포함하고 `network-all`은 네트워크 세 모듈을 합칩니다. 이는 빌드/배포 입력이며 런타임 SDK API가 아닙니다. 스테이징은 대상 프로필을 교체하고 이전의 불필요한 항목을 삭제합니다. 프로필을 순차 중첩하지 말고 필요한 전체 리소스 루트를 먼저 선택하세요. 사용자의 리소스 등록 방법은 User 진단 참조에서 설명합니다.
+소스 도우미 `Resources/Tools/CMake/VeroScriptLocalization.cmake`는 `network`, `http`, `websocket`, `network-all` 및 독립적인 `json` 프로필을 선택합니다. HTTP/WebSocket 프로필은 Network를 포함하고 `network-all`은 Network, HTTP 및 WebSocket을 합칩니다. P2P SDK와 패키지는 자체 현지화 리소스를 포함합니다. 이는 빌드/배포 입력이며 런타임 SDK API가 아닙니다. 스테이징은 대상 프로필을 교체하고 이전의 불필요한 항목을 삭제합니다. 프로필을 순차 중첩하지 말고 필요한 전체 리소스 루트를 먼저 선택하세요. 사용자의 리소스 등록 방법은 User 진단 참조에서 설명합니다.
+
+[P2P](../../../../../VeroScriptP2P/Resources/Docs/Developer/ko-KR/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/Developer/ko-KR/index.md)
 
 <!-- docs-navigation -->
 

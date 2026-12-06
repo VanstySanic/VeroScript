@@ -9,9 +9,9 @@ UI と文書の登録言語を一緒に保守し、コマンド設定、メッ�
 ## クライアント固有の実装
 
 - [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/ja-JP/index.md)
-- [Rider](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ja-JP/index.md)
+- [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ja-JP/index.md)
 - [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/ja-JP/index.md)
-- [Rider GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ja-JP/index.md)
+- [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ja-JP/index.md)
 
 <a id="vscode-localization"></a>
 

@@ -187,7 +187,8 @@ namespace VeroScript
 			return Result;
 		}
 		FCompileResult CompileInput(const std::optional<std::string_view> Source,
-		    const std::string_view Path, const FCompileOptions& Options, const bool bInspect)
+		    const std::string_view Path, const FCompileOptions& Options, const bool bInspect,
+		    const CompileInputs::FLibraryReadScope::FObserver* RecordLibrary = nullptr)
 		try
 		{
 			FConstantEvaluationRequestScope ConstantRequest(Options.ConstantEvaluationLimits);
@@ -201,7 +202,7 @@ namespace VeroScript
 					E.Message = Failure;
 					return Fail(std::move(E));
 				}
-				return CompileInput(Source, Path, Effective, bInspect);
+				return CompileInput(Source, Path, Effective, bInspect, RecordLibrary);
 			}
 			CompileInputs::FTrackingScope Tracking(Options.bTrackInputSnapshot);
 			auto* const Inputs = CompileInputs::FTrackingScope::Current();
@@ -256,7 +257,15 @@ namespace VeroScript
 			ApplyOverlays(Loader, Options);
 			ApplyDefines(Loader, Options);
 			ApplyHostTypeNames(Loader, Options.Bindings);
-			auto Program = Source ? Loader.LoadSourceModule(*Source, Path) : Loader.LoadMainModule();
+			auto Program = [&]
+			{
+				if (RecordLibrary)
+				{
+					CompileInputs::FLibraryReadScope Reads(Loader, *RecordLibrary);
+					return Loader.LoadSourceModule(*Source, Path);
+				}
+				return Source ? Loader.LoadSourceModule(*Source, Path) : Loader.LoadMainModule();
+			}();
 			if (Loader.HasError() || !Program)
 			{
 				auto Result = FailFromLoader(Loader, Source ? "diag.failed_to_load_source_module" : "diag.failed_to_load_module");
@@ -298,6 +307,12 @@ namespace VeroScript
 			Error.Message = Failure.what();
 			return Fail(std::move(Error));
 		}
+	}
+
+	FCompileResult CompileInputs::CompileSourceWithLibraryReads(const std::string_view Source,
+	    const std::string_view Path, const FCompileOptions& Options, const FLibraryReadScope::FObserver& RecordLibrary)
+	{
+		return CompileInput(Source, Path, Options, false, &RecordLibrary);
 	}
 
 	FCompileResult VeroScriptCompile::CompileSource(

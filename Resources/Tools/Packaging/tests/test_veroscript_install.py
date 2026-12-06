@@ -72,9 +72,10 @@ class LocalInstallTests(unittest.TestCase):
 		(self.repo / 'VeroScript/Public/VeroScriptVersion.h').write_text('// module marker')
 		staged = []
 
-		def run(*arguments, env=None, capture=False):
+		def run(*arguments, capture=False, cwd=None):
 			if capture:
 				return 'VeroScript 0.1.1 [linux-x64; fixture]'
+			self.assertEqual(cwd, project.parent.parent)
 			if 'build-bundle' in arguments:
 				source = Path(arguments[arguments.index('--source-runtime') + 1])
 				staged.append((source / 'Vm/libVeroScriptVmBytecode.so').read_bytes())
@@ -212,6 +213,8 @@ class LocalInstallTests(unittest.TestCase):
 					 'veroscript_business_release.py', 'veroscript_paths.py', 'veroscript_products.py'):
 			shutil.copy2(SCRIPTS / name, scripts / name)
 		(scripts / 'veroscript_installer.py').write_text('''from veroscript_products import installer_filename
+def installer_bundle_property(archive, target):
+    return f'-p:InstallerBundleArchive={archive}'
 def package_unix_installer(repo, program, output, business, version, target, expected_payload):
     assert program.is_file() and len(expected_payload) == 64
     output.mkdir(parents=True)

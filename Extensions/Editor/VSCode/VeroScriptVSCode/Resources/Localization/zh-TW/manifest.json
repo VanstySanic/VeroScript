@@ -20,6 +20,7 @@
   "setting.allowProjectWideAccess": "允許專案範圍的符號可見性。",
   "setting.runtimePath": "包含 veroscript、veroscript-lsp、veroscript-dap、stdlib、localization 的 Runtime 根目錄。留空搜尋 PATH。",
   "setting.lsp.enabled": "為此資源啟用語言服務。",
+  "setting.lsp.environmentPath": "語言分析使用的選用套件環境。留空時探索專案已安裝的環境。相對路徑以所屬工作區或原始碼目錄為基準。",
   "setting.lsp.executablePath": "自訂 stdio 語言伺服器的路徑。留空時使用 Runtime 內附的語言伺服器。",
   "setting.lsp.arguments": "傳給自訂語言伺服器的參數。陣列的每個項目均原樣作為一個參數傳遞。",
   "setting.lspRequestTimeoutMs": "互動請求預算，單位為毫秒。",

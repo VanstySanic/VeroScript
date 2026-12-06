@@ -50,7 +50,7 @@ SetLocalization は Core の i18n context を接続します。GetLocalizationSn
 
 `CompileGuiSource`/`CompileGuiFile` は初期化子を実行せず、ウィンドウやデバイスを作らずに完全なコンパイルを行います。ネイティブでイメージを直接読み込む場合は、Session の `LoadPackage` より先に `RegisterGuiArtifactBindings` を呼びます。リソース一覧はソース／デバッグ情報の削除後も呼び出し元に相対的な検索を保持します。焼き込み済みのスクリプトとスタイルにソースは不要ですが、外部アセットにはプロバイダーが必要です。
 
-対応する GUI 有効の Runtime は `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]` を提供します。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限します。VS エントリーは自身で実行期間を管理し、このオプションを拒否します。
+対応する Runtime を使い、プロジェクトで `vs-gui` を有効にします。利用できる GUI コマンドは `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`です。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限します。VS エントリーは自身で実行期間を管理し、このオプションを拒否します。
 
 `--platform-backend`、`--graphics-backend`、`--gui-backend` はコマンド／スクリプトより前に指定し、通常の VS アプリにも適用されます。スクリプトの明示指定は呼び出し／環境の設定より優先されます。空値は継承、`auto` は利用可能な提供者の自動選択、`none` はサービスの無効化です。ウィンドウ、GUI、または描画時に必要な Graphics の無効化はエラーになります。そのサービスの既定選択がないネイティブホストでは sdl3／sdl3／rmlui を従来のフォールバックとして使用します。`--backend` は引き続き VM／JIT 用です。
 

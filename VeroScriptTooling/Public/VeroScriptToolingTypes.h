@@ -180,6 +180,8 @@ namespace VeroScript::Tooling
 		std::vector<FDiagnostic> Diagnostics;
 		// Read-only virtual documents used by generated-member navigation.
 		std::vector<VeroScript::FGeneratedDeclarationDocument> GeneratedDocuments;
+		// Module paths observed by the loader for this analysis, including transitive imports.
+		std::vector<std::string> LoadedModulePaths;
 	};
 
 	struct FWorkspaceOptions
@@ -207,6 +209,11 @@ namespace VeroScript::Tooling
 		VeroScript::FCompileProcessingOptions CompileProcessing;
 		VeroScript::FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		// Closed-file index exclusions shared by a workspace's symbol queries.
+		std::vector<std::string> ExcludedWorkspaceRoots;
+		// LSP can open independent buffers through two paths to one physical file.
+		// Import resolution continues to use the Core's physical identity.
+		bool bDistinguishDocumentAliases = false;
 	};
 
 	struct FOutlineSymbol
@@ -297,7 +304,8 @@ namespace VeroScript::Tooling
 	/**
 	 * Callbacks are borrowed for one synchronous invocation and run on its analysis
 	 * thread. Captures must remain valid until it returns. The workspace retains
-	 * neither callback. Cancellation returns no tokens; observer exceptions are ignored.
+	 * neither callback. When omitted, a callback is inherited from the active
+	 * analysis scope. Cancellation returns no tokens. Observer exceptions are ignored.
 	 */
 	struct FSemanticTokensOptions
 	{
@@ -679,6 +687,8 @@ namespace VeroScript::Tooling
 		VeroScript::FCompileProcessingOptions CompileProcessing;
 		VeroScript::FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		// Closed-file index exclusions shared by a workspace's symbol queries.
+		std::vector<std::string> ExcludedWorkspaceRoots;
 	};
 
 	struct FWorkspaceSymbolsResult

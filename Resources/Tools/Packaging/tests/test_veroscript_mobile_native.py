@@ -25,9 +25,10 @@ from veroscript_mobile_native import (SLICES, CAPABILITY_OPTIONS, MODULE_NOTICES
 	stage_native_sdk, verify_native_cmake_sdk, version_config, required_service_libraries, check_build, android_build_settings,
 	guard_build_input, validate_ndk)
 from veroscript_mobile_release import load_tool
-from veroscript_products import SDK_MODULE_BUSINESSES, MODULE_SOURCE_DIRECTORIES
+from veroscript_products import MOBILE_SDK_MODULE_BUSINESSES, MODULE_SOURCE_DIRECTORIES
 from veroscript_mobile_release import stage_mobile_candidate
 from veroscript_business_release import load_versions, publish_businesses, verify_collection, business_root, read_business
+from veroscript_release import scratch_directory
 from test_veroscript_mobile import ar, macho, elf
 from test_veroscript_mobile_native_static import relocatable
 from mobile_release_fixtures import BUSINESS_VERSIONS, NATIVE_VERSION, next_patch
@@ -35,7 +36,7 @@ from mobile_release_fixtures import BUSINESS_VERSIONS, NATIVE_VERSION, next_patc
 
 class NativeMobileStageTests(unittest.TestCase):
 	def setUp(self):
-		self.temporary = tempfile.TemporaryDirectory(prefix='vero-native-stage-', dir=REPO / '.tmp')
+		self.temporary = tempfile.TemporaryDirectory(prefix='vero-native-stage-', dir=scratch_directory(REPO))
 		self.addCleanup(self.temporary.cleanup)
 		self.root = Path(self.temporary.name)
 		self.ndk = self.root / 'fake-ndk'
@@ -131,7 +132,7 @@ class NativeMobileStageTests(unittest.TestCase):
 	def test_every_optional_sdk_stages_all_platform_slices_and_rechecks(self):
 		for target in SLICES:
 			builds = self.builds(target)
-			for business in SDK_MODULE_BUSINESSES:
+			for business in MOBILE_SDK_MODULE_BUSINESSES:
 				with self.subTest(target=target, business=business):
 					sdk = self.root / (target + '-' + business)
 					with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer(target)):

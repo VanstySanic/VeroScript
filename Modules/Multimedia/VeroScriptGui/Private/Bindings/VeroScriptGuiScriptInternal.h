@@ -4,9 +4,11 @@
 #pragma once
 
 #include "VeroScriptGuiScript.h"
+#include "VeroScriptNativeExtension.h"
 #include "VeroScriptValueRoot.h"
 #include <array>
 #include <map>
+#include <mutex>
 #include <stdexcept>
 
 namespace VeroScript::Gui::ScriptBindings
@@ -26,14 +28,21 @@ namespace VeroScript::Gui::ScriptBindings
 	};
 	struct FScriptLifecycle;
 	struct FBindingSignal;
-	struct FBridge
+	struct FContextView;
+	class IBindingTarget
 	{
-		std::array<FHostTypeId, std::size(TypeNames)> Types{};
-		std::array<FHostTypeId, 4> Enums{};
+	public:
+		virtual ~IBindingTarget() = default;
+		virtual bool UsesProgramThread() const noexcept { return false; }
+		virtual bool RegisterType(FHostTypeDesc, FHostTypeId&, std::string&) = 0;
+		virtual bool RegisterTypeProtocol(FHostTypeId, const FHostTypeDesc&, std::string&) = 0;
+		virtual bool RegisterMember(FHostTypeId, FHostMemberDesc, std::string&) = 0;
+	};
+	struct FBridgeRuntime
+	{
 		std::weak_ptr<FWidget> Root;
 		bool bRootPending = false;
 		std::function<std::shared_ptr<FWidget>(const std::string&)> Find;
-		FScriptServices Services;
 		std::thread::id Thread = std::this_thread::get_id();
 		std::map<std::int64_t, FSubscription> Subscriptions;
 		std::int64_t NextSubscription = 1;
@@ -47,6 +56,34 @@ namespace VeroScript::Gui::ScriptBindings
 		std::int64_t BindingRevision = 1;
 		std::int64_t NextBindingWatch = 1;
 		unsigned BindingBatchDepth = 0;
+	};
+
+	struct FBridge
+	{
+		std::array<FHostTypeId, std::size(TypeNames)> Types{};
+		std::array<FHostTypeId, 4> Enums{};
+		FScriptServices Services;
+		// Borrowed from the registration kept alive by its callbacks and host objects.
+		INativeExtensionHost* NativeHost = nullptr;
+		const FValue* (*ReadStaticRoot)(const FValueRoot&) noexcept = nullptr;
+		const FValue* ReadRoot(const FValueRoot& Value) const noexcept
+		{
+			return NativeHost ? NativeHost->ReadValueRoot(Value) : ReadStaticRoot ? ReadStaticRoot(Value) : nullptr;
+		}
+		FBridgeRuntime& Runtime() noexcept;
+		const FBridgeRuntime& Runtime() const noexcept;
+
+	private:
+		friend class FNativeBindingScope;
+		struct FProgramRuntime
+		{
+			std::uint64_t Generation = 0;
+			std::shared_ptr<FBridgeRuntime> State;
+		};
+		std::shared_ptr<FBridgeRuntime> AcquireRuntime(const IScriptCallInvoker&);
+		FBridgeRuntime StaticRuntime;
+		std::mutex ProgramsMutex;
+		std::map<std::weak_ptr<const void>, FProgramRuntime, std::owner_less<std::weak_ptr<const void>>> Programs;
 	};
 	struct FScriptLifecycle
 	{
@@ -97,9 +134,43 @@ namespace VeroScript::Gui::ScriptBindings
 		}
 	};
 
+	template <class T> inline constexpr const char* PayloadTypeName = nullptr;
+	template <> inline constexpr const char* PayloadTypeName<FWidgetView> = TypeNames[0];
+	template <> inline constexpr const char* PayloadTypeName<FLength> = TypeNames[1];
+	template <> inline constexpr const char* PayloadTypeName<FInsets> = TypeNames[2];
+	template <> inline constexpr const char* PayloadTypeName<Graphics::FColor> = TypeNames[3];
+	template <> inline constexpr const char* PayloadTypeName<std::shared_ptr<FScriptEvent>> = TypeNames[5];
+	template <> inline constexpr const char* PayloadTypeName<FContextView> = TypeNames[6];
+	template <> inline constexpr const char* PayloadTypeName<std::shared_ptr<FBindingSignal>> = TypeNames[10];
+
+	template <class T> bool IsGuiPayloadType(void*, void*, std::string_view Expected)
+	{
+		if constexpr (PayloadTypeName<T> != nullptr)
+		{
+			return Expected == PayloadTypeName<T>;
+		}
+		return false;
+	}
+
 	template <class T> FValue Make(const std::shared_ptr<FBridge>& Bridge, std::size_t Type, T Value)
 	{
 		auto Payload = std::make_unique<T>(std::move(Value));
+		if (Bridge->NativeHost)
+		{
+			std::string Error;
+			auto Object = Bridge->NativeHost->MakeHostObject(Bridge->Types[Type], Payload.get(),
+				[](void* Data) { delete static_cast<T*>(Data); }, Error);
+			if (!Object)
+			{
+				throw std::runtime_error(Error.empty() ? "gui.host_object_unavailable" : Error);
+			}
+			Payload.release();
+			if constexpr (PayloadTypeName<T> != nullptr)
+			{
+				Object->IsTypeCallback = IsGuiPayloadType<T>;
+			}
+			return Object;
+		}
 		auto Object = std::make_unique<FHostObject>();
 		Object->TypeId = Bridge->Types[Type].Value;
 		Object->TypeName = TypeNames[Type];
@@ -116,7 +187,10 @@ namespace VeroScript::Gui::ScriptBindings
 	template <class T> const T& Payload(const FValue& Value)
 	{
 		const auto* Handle = std::get_if<FHostObjectHandle>(&Value);
-		if (!Handle || !*Handle || !std::get_deleter<FDelete<T>>(*Handle))
+		if (!Handle || !*Handle || !(*Handle)->Payload ||
+			(!std::get_deleter<FDelete<T>>(*Handle) &&
+			 !(PayloadTypeName<T> && (*Handle)->PayloadOwner && (*Handle)->IsTypeCallback == IsGuiPayloadType<T> &&
+			   (*Handle)->TypeName == PayloadTypeName<T>)))
 		{
 			throw std::invalid_argument("gui.invalid_script_value");
 		}
@@ -124,45 +198,76 @@ namespace VeroScript::Gui::ScriptBindings
 	}
 
 	bool Invoke(const FNativeCallContext& Context, FValue& Result, std::string& Error);
-	bool Member(FHostBindingRegistry& Registry, FHostTypeId Type, const std::string& Name, EHostMemberKind Kind,
+	bool RegisterBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge, std::string& Error);
+	bool RegisterBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge, std::string& Error);
+	bool RegisterBindings(INativeExtensionHost& Host, const std::shared_ptr<FBridge>& Bridge, std::string& Error);
+	FScriptServices ActiveScriptServices(const FBridge&, const IScriptCallInvoker*, bool bFactories = false);
+	std::string ScriptType(EProperty Property);
+	FPropertyValue FromScript(EProperty Property, const FValue& Value);
+	bool Member(IBindingTarget& Registry, FHostTypeId Type, const std::string& Name, EHostMemberKind Kind,
 				FNativeTypeDesc Return, std::vector<FNativeTypeDesc> Parameters, FCall Call, std::string& Error,
 				bool bReadOnly = false);
-	bool RegisterRuntimeBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterRuntimeBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 								 std::string& Error);
-	bool RegisterControlBindings(FHostBindingRegistry &Registry, const std::shared_ptr<FBridge> &Bridge,
+	bool RegisterControlBindings(IBindingTarget &Registry, const std::shared_ptr<FBridge> &Bridge,
 								 std::string &Error);
-	bool RegisterWidgetEvents(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterWidgetEvents(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 							  std::string& Error);
 	bool ObserveScriptWidget(const std::shared_ptr<FBridge>& Bridge, const std::shared_ptr<FWidget>& Widget,
 							 std::string& Error);
 	bool AttachBindingUpdates(const std::shared_ptr<FBridge>& Bridge, const std::shared_ptr<FContext>& Context,
 							  std::string& Error);
-	bool RegisterNotificationBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterNotificationBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 									  std::string& Error);
 	bool PublishBindingChanges(FBridge& Bridge, std::string& Error);
 	bool CheckScriptProgram(const FBridge& Bridge, const std::weak_ptr<const void>& Owner, std::uint64_t Generation,
 							std::string& Error);
 
+	// A GUI binding catalog may be reused by several executions. A native
+	// callback selects its execution's state before using the shared descriptors.
+	class FNativeBindingScope final
+	{
+	public:
+		FNativeBindingScope(FBridge& Bridge, const IScriptCallInvoker* Invoker)
+		    : Bridge(Bridge), Invoker(Invoker), Previous(Current)
+		{
+			if (Previous && &Previous->Bridge == &Bridge && Previous->Invoker == Invoker)
+				State = Previous->State;
+			else if (Invoker)
+				State = Bridge.AcquireRuntime(*Invoker);
+			if ((State ? State->Thread : Bridge.StaticRuntime.Thread) != std::this_thread::get_id())
+				throw std::runtime_error("gui.wrong_thread");
+			Current = this;
+		}
+		~FNativeBindingScope() { Current = Previous; }
+		FNativeBindingScope(const FNativeBindingScope&) = delete;
+		FNativeBindingScope& operator=(const FNativeBindingScope&) = delete;
+
+	private:
+		friend struct FBridge;
+		static inline thread_local FNativeBindingScope* Current = nullptr;
+		FBridge& Bridge;
+		const IScriptCallInvoker* Invoker;
+		FNativeBindingScope* Previous;
+		std::shared_ptr<FBridgeRuntime> State;
+	};
+
 	class FInvokerScope final
 	{
 	public:
-		FInvokerScope(FBridge& InBridge, IScriptCallInvoker* Invoker) : Bridge(InBridge), Previous(InBridge.Invoker)
+		FInvokerScope(FBridge& Bridge, IScriptCallInvoker* Invoker)
+		    : Runtime(Bridge.Runtime()), Previous(Runtime.Invoker)
 		{
-			if (Bridge.Thread != std::this_thread::get_id())
-			{
+			if (Runtime.Thread != std::this_thread::get_id())
 				throw std::runtime_error("gui.wrong_thread");
-			}
-			Bridge.Invoker = Invoker;
+			Runtime.Invoker = Invoker;
 		}
-		~FInvokerScope()
-		{
-			Bridge.Invoker = Previous;
-		}
+		~FInvokerScope() { Runtime.Invoker = Previous; }
 		FInvokerScope(const FInvokerScope&) = delete;
 		FInvokerScope& operator=(const FInvokerScope&) = delete;
 
 	private:
-		FBridge& Bridge;
+		FBridgeRuntime& Runtime;
 		IScriptCallInvoker* Previous;
 	};
 } // namespace VeroScript::Gui::ScriptBindings

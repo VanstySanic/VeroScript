@@ -10,6 +10,42 @@ import re
 import struct
 
 
+def verify_windows_import_library(library, minor, architecture):
+	data = library.read_bytes()
+	if not data.startswith(b'!<arch>\n'):
+		raise ValueError('Invalid target CPython import library archive')
+
+	machine = {'x86': 0x014C, 'x64': 0x8664, 'arm64': 0xAA64}[architecture]
+	dll_name = f'python3{minor}.dll'.encode('ascii')
+	imports = set()
+	offset = 8
+	while offset < len(data):
+		header = data[offset:offset + 60]
+		size_field = header[48:58].strip()
+		if header[58:60] != b'`\n' or not size_field.isdigit():
+			raise ValueError('Invalid member in target CPython import library')
+		size = int(size_field)
+		start = offset + 60
+		end = start + size
+		if end > len(data):
+			raise ValueError('Truncated member in target CPython import library')
+		member = data[start:end]
+		# CPython's Windows SDK uses COFF short import objects. The DLL
+		# name follows the symbol name in each object's string data.
+		if member.startswith(b'\0\0\xff\xff\0\0'):
+			if len(member) < 20:
+				raise ValueError('Truncated COFF import object in target CPython SDK')
+			_, _, _, import_machine, _, string_size, _, _ = struct.unpack_from('<HHHHIIHH', member)
+			strings = member[20:20 + string_size].split(b'\0', 2)
+			if string_size > len(member) - 20 or len(strings) != 3 or not strings[0] or not strings[1]:
+				raise ValueError('Invalid name in target CPython import library')
+			imports.add((import_machine, strings[1].lower()))
+		offset = end + (size & 1)
+
+	if imports != {(machine, dll_name)}:
+		raise ValueError(f'Target CPython import library must import {dll_name.decode()} for {architecture}')
+
+
 def validate_sdk(path, system, architecture, pointer_size):
 	data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
 	systems = {'Windows': 'windows', 'Linux': 'linux', 'Darwin': 'macos'}
@@ -39,8 +75,9 @@ def validate_sdk(path, system, architecture, pointer_size):
 		raise ValueError('Extension suffix does not identify the target CPython ABI')
 	if system == 'Windows':
 		library = Path(data.get('importLibrary', '')).resolve()
-		if not library.is_file() or library.read_bytes()[:8] != b'!<arch>\n':
+		if not library.is_file():
 			raise ValueError('Missing target CPython import library')
+		verify_windows_import_library(library, minor, data['architecture'])
 		data['importLibrary'] = str(library)
 	data['includeDirectory'] = str(include)
 	return data

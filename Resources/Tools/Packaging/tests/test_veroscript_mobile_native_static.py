@@ -29,8 +29,9 @@ from veroscript_mobile_native import (SLICES, BASE_LIBRARIES, BASE_INCLUDES, BAS
 from veroscript_mobile_release import artifact_names, load_tool
 from veroscript_business_release import artifact_business, load_versions
 from veroscript_products import (ALL_BUSINESSES, MOBILE_NATIVE_BUSINESSES, MOBILE_EMBEDDING_BUSINESSES,
-	SDK_MODULE_BUSINESSES, MODULE_SOURCE_DIRECTORIES, mobile_coverage, target_businesses)
+	MOBILE_SDK_MODULE_BUSINESSES, MODULE_SOURCE_DIRECTORIES, mobile_coverage, target_businesses)
 from veroscript_release_plan import release_plan
+from veroscript_release import scratch_directory
 
 
 def relocatable(machine=183, kind=1):
@@ -88,8 +89,11 @@ class MobileNativeStaticTests(unittest.TestCase):
 			self.assertEqual(set(coverage), set(ALL_BUSINESSES))
 			self.assertTrue(set(MOBILE_NATIVE_BUSINESSES).issubset(target_businesses(target, optional=True)))
 			self.assertTrue(set(MOBILE_EMBEDDING_BUSINESSES).issubset(target_businesses(target)))
-			for business in SDK_MODULE_BUSINESSES:
+			for business in MOBILE_SDK_MODULE_BUSINESSES:
 				self.assertEqual(coverage[business]['status'], 'optional-native-sdk')
+			for business in ('P2P', 'DataChannel'):
+				self.assertEqual(coverage[business]['status'], 'excluded')
+				self.assertNotIn(business, target_businesses(target, optional=True))
 			self.assertEqual(coverage['Runtime']['status'], 'excluded')
 		self.assertEqual(mobile_coverage('ios')['Jit']['status'], 'excluded')
 
@@ -252,7 +256,7 @@ endif()
 
 	@unittest.skipUnless(shutil.which('cmake'), 'CMake unavailable for configuration-only import checks')
 	def test_actual_cmake_discovery_selects_mobile_abi_without_a_compiler(self):
-		with tempfile.TemporaryDirectory(prefix='vero-mobile-import-', dir=REPO / '.tmp') as temporary:
+		with tempfile.TemporaryDirectory(prefix='vero-mobile-import-', dir=scratch_directory(REPO)) as temporary:
 			root = Path(temporary)
 			core_version, vm_version = '0.1.1', '0.1.4'
 			for target in SLICES:

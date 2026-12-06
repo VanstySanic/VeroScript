@@ -1559,13 +1559,25 @@ namespace VeroScript
 	    const std::unordered_map<std::string, std::string>& Subst) const
 	{
 		const FMethodDecl* Declaration = &Method;
-		CompilerDetail::FTemplateBindingScope Bindings(
-		    const_cast<VeroScriptCompiler*>(this)->ActiveTypeSubst, Subst);
+		auto& Compiler = const_cast<VeroScriptCompiler&>(*this);
+		std::optional<FNativeTypeArgumentScope> NativeArguments;
+		if (!Subst.empty() && DeclModulePath != CurrentModulePath && ActiveProgram && ActiveProgram->ModuleEnvironment)
+		{
+			// Closing an owner's method signature can re-resolve the already bound type arguments.
+			std::vector<std::string> Arguments;
+			Arguments.reserve(Subst.size());
+			for (const auto& Binding : Subst)
+			{
+				Arguments.push_back(Binding.second);
+			}
+			NativeArguments.emplace(Compiler, Arguments, DeclModulePath);
+		}
+		CompilerDetail::FTemplateBindingScope Bindings(Compiler.ActiveTypeSubst, Subst);
 		if (const auto Key = MethodSpecializationKeys.find(Declaration); Key != MethodSpecializationKeys.end())
 		{
 			Declaration = MethodSpecializations.at(Key->second).Declaration;
 		}
-		auto& Namespace = const_cast<VeroScriptCompiler*>(this)->CurrentNamespacePrefix;
+		auto& Namespace = Compiler.CurrentNamespacePrefix;
 		struct FNamespaceRestore
 		{
 			std::string& Target;

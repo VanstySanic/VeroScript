@@ -4,12 +4,14 @@
 
 以下を同じディレクトリの CMakeLists.txt と main.cpp に保存します。構成時に CMAKE_PREFIX_PATH へ対応するインストール済み Core SDK を指定し、package-manager-embed ターゲットをビルドします。
 
+Linux で構成する前に、[PackageManager の前提条件](../../../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md#linux-package-manager-prerequisites)を確認してください。
+
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -111,7 +113,7 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 この例は静的 `VeroScriptBytecodeVm` SDK を明示的にリンクして選択します。インストール済み VM には `FInstalledEnvironment::LoadVmBackend(id, factory, error)` を使い、成功後に実行ホストへファクトリーを渡します。インストールだけでは生の Core VM に選択されません。実行中はファクトリーと環境所有者を保持してください。
 
-`FCoreEnvironmentOptions.ScriptCompileExtensions` はインストール済み拡張の信頼するホスト方針です。ルートは `entries.compiler` から取得し、呼び出し側ルートで置換しません。Core は各コンパイル要求と組み合わせ、より厳しい有限予算と許可ルートの共通範囲を使います。コンパイルスクリプト用 VM はファクトリーかパスの片方だけを指定します。インストールフックは別の管理ドメインで、`FClientOptions.VmBackendFactory`／`VmBackendPath` を使用します。未指定時に製品の静的 VM を使用するのは、そのコンポーネントをビルドした場合だけです。
+`FCoreEnvironmentOptions.ScriptCompileExtensions` はインストール済み拡張の信頼するホスト方針です。ルートは `entries.compiler` から取得し、呼び出し側ルートで置換しません。Core は各コンパイル要求と組み合わせ、より厳しい有限予算と許可ルートの共通範囲を使います。コンパイルスクリプト用 VM はファクトリーかパスの片方だけを指定します。インストールフックは別の管理ドメインを使います。デスクトップ SDK ホストでは `FClientOptions.VmBackendFactory` または `VmBackendPath` でバックエンドを選びます。デスクトップのパッケージコマンドは既定で実行ファイルと同階層の `Vm/` にあるバックエンドを使用します。`--vm-backend=<ファイルまたはディレクトリー>` で上書きでき、相対パスは起動ディレクトリーを基準とします。静的 VM を組み込んだモバイルまたは Web ホストでは、その既定の構成を引き続き使用できます。 `auto` または `vs-bytecode` は同梱のバックエンドを選択します。`none` はフック用 VM を無効にします。フックが必要な処理は、有効なバックエンドを指定して再試行できます。実際のパス名が `none` の場合は `./none` と指定してください。
 
 自動選択・明示選択・無効化の共通規則は次を参照してください： [サービスのバックエンド選択](../../../../../VeroScript/Resources/Docs/User/ja-JP/introduction.md#backend-selection).
 

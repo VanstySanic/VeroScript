@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -399,6 +399,10 @@ Session 的 SetNumericLimits/GetNumericLimits 設定 FNumericLimits。VeroScript
 需要由宿主明確結算應用程式重新載入時，在閒置的擁有者執行緒呼叫 `PrepareReloadApplication`。它跳過 `main` 並初始化候選程式，準備完成後狀態為 `Prepared`。呼叫 `CommitReload` 發布候選程式，或呼叫 `RollbackReload` 還原先前的程式。結算前暫停一般執行、讀取保留值和修改組態。
 
 接收 `FReloadMigration` 的多載可為型別、全域變數及函式提供從舊正規名稱到新名稱的一對一對應。有模組限定名稱或多載簽章時須一併提供。`HostKeys` 在同一交易中為保留的宿主鍵重建索引。使用註冊型別和鍵通訊協定相同的獨立控制代碼，並在驗證期間保持雜湊穩定。
+
+<a id="selective-root-retirement"></a>
+
+若要在套用替換程式時淘汰指定值根，請將目前 Session 透過 `RetainMigratableValue` 保留且仍有效的值根放入 `std::vector<FValueRoot>`，傳給 `PrepareReloadApplication(app, migration, retire)`。結算前暫停讀取。`CommitReload` 會使選定的值根失效，包括同一控制代碼的複本。`RollbackReload` 成功後可再次讀取這些值根的原值。單一或兩個引數的多載會移轉所有符合條件的值根，無須選擇淘汰項目。獨立保留同一值的其他值根仍依一般規則移轉。
 
 在擁有者執行緒讀取 `GetReloadStatus()`。`OperationId` 獨立於 `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration` 和 `CommittedGeneration`。回復會還原先前的作用中世代，後續候選會取得新的世代編號。`Rejected` 表示目前程式未被替換；`Pending` 表示已暫存；`RolledBack` 表示已完成恢復；`Applied` 表示初始化已提交；`AppliedWithErrors` 表示隨後業務執行或退役值清理失敗。`ResetRequired` 與 `RequiresReset()` 一致，禁止繼續執行；回滾或清理無法完成時，應重新建立 Session。快照描述最近一次被接收的重載請求。腳本回滾不撤銷宿主原生副作用。
 

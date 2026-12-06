@@ -4,7 +4,7 @@
 
 ## 1. 準備
 
-`Vm/` を保持する対応 GUI Runtime と、設定済みのプラットフォーム／描画 `sdl3`、GUI `rmlui`、画像 `stb`、フォント／文字配置 `font-backend` を使用します。これらを提供するインストール済み環境を持つ既存 GUI プロジェクトで作業してください。ソースのコピーだけではプロバイダーはインストールされません。完全な Runtime とプロバイダー資源を保持します。
+対応するデスクトップ Runtime を使い、付属の `Vm/` を保持します。チュートリアルのプロジェクトで `vs-gui` と選択したプロバイダーのパッケージをインストールして有効にします。この例では、プラットフォームと描画に `sdl3`、GUI に `rmlui`、画像に `stb`、フォントと文字配置に `font-backend` を使います。プロバイダーのリソースも保持してください。
 
 [main.vs](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/main.vs)、[page.vswml](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswml)、[page.vswcss](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswcss) の 3 ファイルを同じ書き込み可能なプロジェクトディレクトリーへコピーし、名前と相対位置を維持します。その場所でターミナルを開きます。
 

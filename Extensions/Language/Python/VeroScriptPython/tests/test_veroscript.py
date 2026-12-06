@@ -1070,6 +1070,7 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 	@unittest.skipUnless(TEST_JIT_INFO.native_code, "native backend required")
 	def test_controlled_mixed_policy(self) -> None:
 		self.assertFalse(veroscript.JitPolicy().enable_controlled_mixed)
+		controlled_native = bool(TEST_JIT_INFO.capabilities & veroscript.JitBackendCapabilities.CONTROLLED_EXECUTION)
 		for enabled in (False, True):
 			with make_session(backend=veroscript.Backend.MIXED, max_instructions=10000) as session:
 				session.set_jit_policy(veroscript.JitPolicy(enable_controlled_mixed=enabled))
@@ -1078,7 +1079,7 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 				result = session.run()
 				self.assertTrue(result.success, result.diagnostics)
 				self.assertEqual(result.exit_code, 7)
-				self.assertEqual(session.jit_stats["controlled_native_executions"] != 0, enabled)
+				self.assertEqual(session.jit_stats["controlled_native_executions"] != 0, enabled and controlled_native)
 				self.assertEqual(session.jit_stats["aot_executions"], 0)
 
 	def test_jit_backend_info_accepts_integer_masks(self) -> None:
@@ -1744,6 +1745,45 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 				self.assertGreaterEqual(
 					session.jit_stats["native_typed_loop_executions"], 2
 				)
+
+	def test_value_only_calls_report_explicit_script_exit(self) -> None:
+		source = """
+        int Stop(int code) { exit(code); return 99; }
+        function(int)->int GetStop() { return Stop; }
+        class Counter {
+        public:
+            Counter(int code, bool stop) { if (stop) { exit(code); } }
+            int StopMethod(int code) { exit(code); return 98; }
+        };
+        void main() {}
+        """
+		for backend in TEST_BACKENDS:
+			with self.subTest(backend=backend), make_session(backend=backend) as session:
+				loaded = session.load_source(source, "python-call-exit.vs")
+				self.assertTrue(loaded.success, loaded.diagnostics)
+				instance = session.construct("Counter", 0, False)
+				with session.retain_callable(session.call("GetStop")) as retained:
+					for code in (0, 13):
+						operations = (
+							("call Stop", lambda: session.call("Stop", code)),
+							("construct Counter", lambda: session.construct("Counter", code, True)),
+							("call StopMethod", lambda: session.call_method(instance, "StopMethod", code)),
+							("bypass interceptor", lambda: session.call_method_bypassing_interceptor(instance, "StopMethod", code)),
+							("invoke retained callable", lambda: retained(code)),
+						)
+						for operation, invoke in operations:
+							with self.subTest(code=code, operation=operation):
+								with self.assertRaises(veroscript.VeroScriptError) as raised:
+									invoke()
+								result = raised.exception.result
+								self.assertTrue(result.success)
+								self.assertTrue(result.exit_requested)
+								self.assertEqual(result.exit_code, code)
+								self.assertIn(f"script exit with code {code}", str(raised.exception))
+						_, result = retained.invoke(code)
+						self.assertTrue(result.success)
+						self.assertTrue(result.exit_requested)
+						self.assertEqual(result.exit_code, code)
 
 	def test_nested_exit_propagates_across_backends(self) -> None:
 		source = """

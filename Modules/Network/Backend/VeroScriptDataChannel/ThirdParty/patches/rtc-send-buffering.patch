@@ -1,0 +1,70 @@
+--- a/src/impl/sctptransport.cpp
++++ b/src/impl/sctptransport.cpp
+@@ -55,6 +55,13 @@
+ 
+ using utils::to_uint16;
+ using utils::to_uint32;
++
++static size_t buffered_message_size(const message_ptr &message) {
++	// SCTP sends an octet for empty user messages. Account for it while queued.
++	if (message->empty() && (message->type == Message::Binary || message->type == Message::String))
++		return 1;
++	return message_size_func(message);
++}
+ 
+ static LogCounter COUNTER_UNKNOWN_PPID(plog::warning,
+                                        "Number of SCTP packets received with an unknown PPID");
+@@ -373,23 +380,28 @@
+ 
+ bool SctpTransport::send(message_ptr message) {
+ 	std::lock_guard lock(mSendMutex);
+-	if (state() != State::Connected)
+-		return false;
+-
+ 	if (!message)
+-		return trySendQueue();
+-
+-	PLOG_VERBOSE << "Send size=" << message->size();
+-
+-	if (message->size() > mMaxMessageSize)
+-		throw std::invalid_argument("Message is too large");
+-
+-	// Flush the queue, and if nothing is pending, try to send directly
+-	if (trySendQueue() && trySendMessage(message))
+-		return true;
+-
+-	mSendQueue.push(message);
+-	updateBufferedAmount(to_uint16(message->stream), ptrdiff_t(message_size_func(message)));
++		return state() == State::Connected && trySendQueue();
++
++	if (state() == State::Connected) {
++		PLOG_VERBOSE << "Send size=" << message->size();
++
++		if (message->size() > mMaxMessageSize)
++			throw std::invalid_argument("Message is too large");
++
++		// Flush the queue, and if nothing is pending, try to send directly.
++		if (trySendQueue() && !mSendShutdown && trySendMessage(message))
++			return true;
++
++		if (state() == State::Connected && mSendQueue.tryPush(message)) {
++			updateBufferedAmount(to_uint16(message->stream), ptrdiff_t(buffered_message_size(message)));
++			return false;
++		}
++	}
++
++	// A false result for user data means the message was buffered.
++	if (message->type == Message::Binary || message->type == Message::String)
++		throw std::runtime_error("SCTP transport is not accepting data");
+ 	return false;
+ }
+ 
+@@ -577,7 +589,7 @@
+ 			return false;
+ 
+ 		mSendQueue.pop();
+-		updateBufferedAmount(to_uint16(message->stream), -ptrdiff_t(message_size_func(message)));
++		updateBufferedAmount(to_uint16(message->stream), -ptrdiff_t(buffered_message_size(message)));
+ 	}
+ 
+ 	if (!mSendQueue.running() && !std::exchange(mSendShutdown, true)) {

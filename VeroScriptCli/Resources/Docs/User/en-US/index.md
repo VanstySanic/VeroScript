@@ -105,6 +105,8 @@ The CLI process exit code is the script's final result: the `int main` value is 
 
 A complete Runtime supplies its matching interpreter in `Vm/`; keep that directory when deploying the CLI. `--vm-backend=vs-bytecode` selects that shipped backend. Other bare IDs are resolved only in the explicitly selected installed environment when package support is enabled; installation alone does not select them. File/directory paths are resolved from the startup directory and must match the Runtime. `--vm-backend` selects the interpreter, while `--backend=vm|mixed|jit` selects execution policy and `--jit-backend` selects a JIT implementation. Compilation that executes script processors also needs the selected interpreter; ordinary checking without such processors does not execute the entry script.
 
+The standalone `veroscript-dap` and `veroscript-lsp` tools use the matching backend in `Vm/` alongside their executable. Use `--vm-backend=<file-or-directory>` for a compatible backend elsewhere, or `auto` or `vs-bytecode` for the supplied backend. Relative paths start at the tool's launch directory. DAP loads it when launching a debug target. LSP loads it when executing a script compile extension. Use `--vm-backend=none` to disable the backend. Ordinary LSP analysis remains available. Use `./none` for a file or directory with that name.
+
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
 veroscript --vm-backend=./custom-vm script.vs

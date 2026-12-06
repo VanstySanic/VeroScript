@@ -4,7 +4,7 @@
 
 ## 1. 准备
 
-使用匹配且启用 GUI 的完整 Runtime，保留其 `Vm/`，并配置平台／图形 `sdl3`、GUI `rmlui`、图像 `stb`、字体／文本布局 `font-backend` 提供者。在已安装环境包含这些服务的现有 GUI 项目中操作；复制源文件不会安装提供者。运行时须保留完整 Runtime 与提供者资源。
+使用配套的桌面 Runtime，并保留随附的 `Vm/`。在教程项目中安装并启用 `vs-gui` 及所选提供者的包。本教程对平台和图形使用 `sdl3`，GUI 使用 `rmlui`，图像使用 `stb`，字体和文本布局使用 `font-backend`。保留这些提供者的项目资源。
 
 将 [main.vs](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/main.vs)、[page.vswml](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswml)、[page.vswcss](../../../../../Modules/Multimedia/VeroScriptGui/Resources/Examples/CompositeControls/page.vswcss) 三个文件复制到同一可写项目目录，保持文件名及相对位置，并在此目录打开终端。
 

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 
@@ -127,7 +128,7 @@ int main(int Count, char** Args)
 		const auto Binary = fs::absolute(PathUtil::FromUtf8(Args[1]));
 		fs::copy_file(Binary, Vendor / "native" / Binary.filename());
 		const auto Target = Packages::HostTargetContext();
-		Write(Vendor / "veroscript-package.json", J{{"format", "veroscript-package"}, {"formatVersion", "0.1.1"}, {"name", "application-provider-fixture"}, {"version", "0.1.1"}, {"target", {{"os", Target.Os}, {"arch", Target.Architecture}, {"environment", Target.Environment}, {"coreBuild", Target.CoreBuild}, {"abis", {{"native-extension", Target.Abis.at("native-extension")}}}}}, {"entries", {{"native", J::array({J{{"id", "native-fixture"}, {"componentVersion", "0.1.1"}, {"path", PathUtil::ToUtf8(fs::path("native") / Binary.filename())}, {"linkage", "dynamic"}, {"roles", J::array({"bindings", "compiler", "provider"})}}})}, {"backends", J::array({J{{"service", "test"}, {"id", "fixture"}, {"module", "native-fixture"}}})}}}});
+		Write(Vendor / "veroscript-package.json", J{{"format", "veroscript-package"}, {"formatVersion", "0.1.1"}, {"name", "application-provider-fixture"}, {"version", "0.1.1"}, {"target", {{"os", Target.Os}, {"arch", Target.Architecture}, {"environment", Target.Environment}, {"coreBuild", Target.CoreBuild}, {"abis", {{"native-extension", Target.Abis.at("native-extension")}}}}}, {"entries", {{"backendOptions", {{"select-fixture", "test"}}}, {"native", J::array({J{{"id", "native-fixture"}, {"componentVersion", "0.1.1"}, {"path", PathUtil::ToUtf8(fs::path("native") / Binary.filename())}, {"linkage", "dynamic"}, {"roles", J::array({"bindings", "compiler", "provider"})}}})}, {"backends", J::array({J{{"service", "test"}, {"id", "fixture"}, {"module", "native-fixture"}}})}}}});
 		Write(Project / "veroscript-project.json", J{{"format", "veroscript-project"}, {"formatVersion", "0.1.1"}, {"name", "application-provider-test"}, {"version", "0.1.1"}, {"services", {{"test", {{"backend", "fixture"}}}}}});
 		Packages::FRequest Request;
 		Request.Environment.Root = PathUtil::ToUtf8(Project);
@@ -148,6 +149,10 @@ int main(int Count, char** Args)
 		const auto Executed = Manager.Execute(Request, Installed, Diagnostic);
 		Require(Executed && Installed.Environment,
 		    "install native provider fixture: " + Diagnostic.Message);
+		std::map<std::string, std::string> BackendOptions;
+		Require(Installed.Environment->GetBackendOptions(BackendOptions, Diagnostic) &&
+		        BackendOptions == std::map<std::string, std::string>{{"select-fixture", "test"}, {"test-backend", "test"}},
+		    "the installed environment must expose native service options before provider registration");
 		#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
 		BuildProviderApplication(Project, Installed.Environment);
 		#endif
@@ -187,6 +192,37 @@ int main(int Count, char** Args)
 		std::string Deployment;
 		const auto Deployed = Installed.Environment->Deploy(PathUtil::ToUtf8(Work / "deployed"), {"runtime", "compile"}, {}, Deployment, Diagnostic);
 		Require(Deployed, "deploy provider environment: " + Diagnostic.Code + ": " + Diagnostic.Message);
+		const auto ReadManifest = [&](const std::string& Relative, std::string& Text, std::string& Error)
+		{
+			auto File = std::ifstream(Work / "deployed" / PathUtil::FromUtf8(Relative), std::ios::binary);
+			if (!File)
+			{
+				Error = "cannot read deployed manifest";
+				return false;
+			}
+			Text.assign(std::istreambuf_iterator<char>(File), std::istreambuf_iterator<char>());
+			return true;
+		};
+		std::map<std::string, std::string> DeployedOptions;
+		Require(Manager.ReadDeploymentBackendOptions(Deployment, ReadManifest, true, DeployedOptions, Diagnostic) &&
+		        DeployedOptions == BackendOptions, "deployment alias inspection must match installed metadata");
+		auto CompileOnly = J::parse(Deployment);
+		CompileOnly.at("packages").front()["usage"] = J::array({"compile"});
+		const auto NoRead = [](const std::string&, std::string&, std::string&) -> bool
+		{
+			throw std::runtime_error("runtime alias inspection read a compile-only manifest");
+		};
+		Require(Manager.ReadDeploymentBackendOptions(CompileOnly.dump(), NoRead, true, DeployedOptions, Diagnostic) &&
+		        DeployedOptions.empty(), "compile-only packages do not declare runtime options");
+		const auto ChangedManifest = [&](const std::string& Relative, std::string& Text, std::string& Error)
+		{
+			if (!ReadManifest(Relative, Text, Error)) return false;
+			Text.push_back(' ');
+			return true;
+		};
+		Require(!Manager.ReadDeploymentBackendOptions(Deployment, ChangedManifest, true, DeployedOptions, Diagnostic) &&
+		        DeployedOptions.empty() && Diagnostic.Code == "deployment-identity",
+		    "deployment alias inspection must verify the manifest digest");
 		Check(true, {}, "{}", "fixture");
 		Check(true, {}, "{\"test\":\"\"}", "none");
 		const auto Stdlib = Work / "stdlib", ExtraStdlib = Work / "extra-stdlib";

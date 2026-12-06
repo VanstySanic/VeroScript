@@ -11,6 +11,24 @@
 
 namespace VeroScript::Application
 {
+	// Register a provider using this service and contract. Compiled packages
+	// request its backend ID via HostMetadata[ApplicationPreparationMetadataPrefix + ID].
+	// The bytes are the exact UTF-8 contract version. Create returns this interface
+	// as its handle and Destroy releases it. Preparation may configure callbacks
+	// and resources, but must not execute the entry program. A prepared execution
+	// environment resolves this service to the prepared instance for that application.
+	inline constexpr std::string_view ApplicationPreparationServiceId = "application-prepare";
+	inline constexpr std::string_view ApplicationPreparationContractId = "veroscript.application.prepare";
+	inline constexpr std::string_view ApplicationPreparationContractVersion = "0.3.1";
+	inline constexpr std::string_view ApplicationPreparationMetadataPrefix = "veroscript.application.prepare.";
+
+	class IApplicationPackagePreparation
+	{
+	public:
+		virtual ~IApplicationPackagePreparation() = default;
+		virtual bool Prepare(const FPackageData&, std::string& Error) = 0;
+	};
+
 	struct FApplicationServices
 	{
 		std::shared_ptr<const FProtection> Protection;

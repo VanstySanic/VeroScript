@@ -258,11 +258,54 @@ namespace
 			Expect(NativeCalls[Foreign] == (Related ? 1 : 0), "packaged producer owners override captured consumer ownership");
 		}
 	}
+	void TestNativeTypeArgumentScope()
+	{
+		const std::string Main = "veroscript-module:/project/native-type-argument.vs";
+		const std::string Template = "veroscript-module:/foreign/template.vs";
+		const auto Stdlib = PathUtil::ToUtf8(std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Resources/Scripts/stdlib");
+		std::string Error;
+		auto Bindings = std::make_shared<FHostBindingRegistry>();
+		Bindings->SetRegistrationOwner({}, {"provider", "", true});
+		for (const auto* Name : {"NativeScope.Argument", "NativeScope.Other"})
+		{
+			FHostTypeId Id;
+			Expect(Bindings->RegisterType(Name, EHostTypeKind::Class, Id, Error), Error);
+		}
+		Bindings->SetRegistrationOwner({});
+		FModuleEnvironmentDesc Description;
+		Description.EntryOwnerId = "project";
+		Description.Scopes = {{"project", {"provider", "foreign"}}, {"provider", {}}, {"foreign", {}}, {"stdlib", {}, true}};
+		Description.Modules = {{"main.vs", "main", Main, "project", "entry", ""},
+		    {"foreign-template.vs", "foreign-template", Template, "foreign", "template",
+		        "export struct Foreign<T> { public: NativeScope::Other unrelated; T argument; };"}};
+		Description.SourceRoots = {{Stdlib, "stdlib"}};
+		Description.StdlibSearchPaths = {Stdlib};
+		Description.AvailableDependencies = {{"provider", "0.1.1", "test-abi", "test-build", "test-content"}};
+		Description.Bindings = Bindings;
+		auto Options = VeroScript::Test::MakeCompileOptions();
+		Options.ModuleEnvironment = Make(Description);
+		const std::string Allowed = "import \"attribute.vs\"; int main(){"
+		    "std::attribute<NativeScope::Argument> value=std::attribute<NativeScope::Argument>();"
+		    "if(value.has_same_configuration(ref value)){return 0;} return 1;}";
+		const auto Compiled = VeroScriptCompile::CompileSource(Allowed, Main, Options);
+		Expect(Compiled.bSuccess && Compiled.Module &&
+		        Compiled.Module->RequiredExternalDependencies == Description.AvailableDependencies,
+		    "stdlib generic conversion has its argument's native access and keeps its dependency: " + Compiled.Error.Message);
+		const auto Unrelated = VeroScriptCompile::CompileSource(
+		    "import \"foreign-template.vs\"; int main(){"
+		    "Foreign<NativeScope::Argument> value=Foreign<NativeScope::Argument>(); return 0;}", Main, Options);
+		Expect(!Unrelated.bSuccess, "a typed native argument does not make another type from its provider visible");
+		Description.Scopes.front().DirectDependencies = {"foreign"};
+		Options.ModuleEnvironment = Make(Description);
+		const auto Invisible = VeroScriptCompile::CompileSource(Allowed, Main, Options);
+		Expect(!Invisible.bSuccess, "the requesting source must itself have access to the native type argument");
+	}
 }
 int main()
 {
 	TestNativeSnapshotRetirement();
 	TestProcessorScopes();
+	TestNativeTypeArgumentScope();
 	{
 		FAnnotationDefinition Definition;
 		Definition.Id="environment.name-policy";
@@ -588,6 +631,44 @@ export void register_extension(std::compiler::registration reg){
 	auto ScriptGenerated = VeroScriptCompile::CompileSource("import compiler \"compiler/processor.vs\"; int main(){return generated_script();}", Main, ScriptOptions);
 	Run(ScriptGenerated, ScriptEnvironment, 62);
 	Expect(!ScriptEnvironment->ReadResource(Request, Main, {}, Data, Error), "business scope cannot directly read a compiler-only resource");
+	{
+		int ResolverCalls = 0;
+		bool RejectVm = false;
+		auto BackendDescription = ScriptDescription;
+		BackendDescription.ExecutionBackends.Identity = "test-compiler-vm";
+		BackendDescription.ExecutionBackends.Vm = [&](std::string_view, auto& Factory, std::string& Error)
+		{
+			++ResolverCalls;
+			if (RejectVm)
+			{
+				Error = "selected compiler VM is unavailable";
+				return false;
+			}
+			Factory = VeroScript::Test::VmFactory();
+			return true;
+		};
+		auto WithEnvironmentVm = ScriptOptions;
+		WithEnvironmentVm.ModuleEnvironment = Make(std::move(BackendDescription));
+		WithEnvironmentVm.ScriptCompileExtensions.VmBackendFactory.reset();
+		const auto ProcessorSource = "import compiler \"compiler/processor.vs\"; int main(){return generated_script();}";
+		RejectVm = true;
+		Expect(VeroScriptCompile::CompileSource("int main(){return 1;}", Main, WithEnvironmentVm).bSuccess && ResolverCalls == 0,
+			"ordinary compilation does not select the environment VM");
+		const auto Rejected = VeroScriptCompile::CompileSource(ProcessorSource, Main, WithEnvironmentVm);
+		Expect(!Rejected.bSuccess && Rejected.Error.Message == "selected compiler VM is unavailable" && ResolverCalls == 1,
+			"compiler extension reports the selected VM failure");
+		RejectVm = false;
+		Expect(VeroScriptCompile::CompileSource(ProcessorSource, Main, WithEnvironmentVm).bSuccess && ResolverCalls == 2,
+			"compiler extension resolves and uses an available environment VM");
+
+		WithEnvironmentVm.ScriptCompileExtensions.bDisableVmBackend = true;
+		Expect(VeroScriptCompile::CompileSource("int main(){return 1;}", Main, WithEnvironmentVm).bSuccess,
+			"explicit VM disable allows ordinary compilation in a VM-enabled environment");
+		const auto Result = VeroScriptCompile::CompileSource(ProcessorSource, Main, WithEnvironmentVm);
+		Expect(!Result.bSuccess && Result.Error.Message == "VM backend is disabled for script compile extensions",
+			"explicit VM disable diagnoses a requested compiler extension");
+		Expect(ResolverCalls == 2, "explicit VM disable bypasses the inherited resolver");
+	}
 	{
 		// Logical resource paths retain case even on a case-insensitive filesystem.
 		FResourceData Seed;

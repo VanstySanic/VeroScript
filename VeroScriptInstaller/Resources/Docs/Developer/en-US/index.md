@@ -53,8 +53,7 @@ another, and managed destinations and their ancestors are checked for links.
 Relocation validates the existing record, sibling records, destination safety,
 and ownership before staging the move. Pre-commit failures trigger rollback;
 post-commit cleanup failures retain journals for a later cleanup attempt without
-reporting the completed install as failed. `LoadRecordAsync` performs transaction
-recovery before reading the record, including GUI repair/uninstall startup.
+reporting the completed install as failed. `LoadRecordAsync` reads the installation record and transaction state without changing them. Select Recover installation in the wizard or run the installer Tool command `recover --record <path>` to explicitly recover a pending transaction.
 
 Current formal installers contain functional components; documentation and examples are distributed through Resources. Legacy manifests and records may still contain auxiliary components for repair/uninstall, but the graphical wizard excludes them from new selections and rejects selections that depend on unavailable components. Record the components actually installed instead of inferring them from the current source tree.
 

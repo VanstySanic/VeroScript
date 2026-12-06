@@ -37,19 +37,48 @@ static bool ConfigureVm(VeroScriptVm& Vm)
 }
 
 static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = true,
-    std::vector<std::weak_ptr<int>>* OwnerProbes = nullptr)
+    std::vector<std::weak_ptr<const void>>* OwnerProbes = nullptr, bool bExplicitCatalog = false)
 {
+	struct FManualCatalog final : Network::IBackendCatalog
+	{
+		std::shared_ptr<void> Resolve(std::string_view Service, std::string_view Backend,
+		    std::string_view Contract, std::string_view Version, std::string& Error) const override
+		{
+			return Catalog->Resolve(Service, Backend, Contract, Version, Error);
+		}
+		std::shared_ptr<Network::FBackendCatalog> Catalog;
+	};
+	std::shared_ptr<FManualCatalog> ManualCatalog;
+	std::vector<FNativeExtensionServiceBinding> Services;
+	if (bExplicitCatalog)
+	{
+		// A host constructs this binding directly and forwards it to all registrations.
+		ManualCatalog = std::make_shared<FManualCatalog>();
+		FNativeExtensionServiceBinding Binding;
+		Binding.Id = Network::BackendCatalogId;
+		Binding.Version = Network::BackendCatalogVersion;
+		Binding.Service = ManualCatalog;
+		Services.push_back(std::move(Binding));
+		if (OwnerProbes)
+		{
+			OwnerProbes->push_back(ManualCatalog);
+		}
+	}
 	const FNativeExtensionQuery Queries[] = {Network::QueryModule, Http::QueryModule, WebSocket::QueryModule};
 	const char* Identities[] = {
 	    Network::GetImplementationIdentity(), Http::GetImplementationIdentity(), WebSocket::GetImplementationIdentity()};
 	const char* Providers[] = {"network", "http", "websocket"};
 	auto Registry = std::make_unique<FNativeExtensionRegistry>();
 	std::string Error;
-	auto BackendCatalog = Network::Test::AddProviders(*Registry, Error, !Paths.empty());
+	auto BackendCatalog = Network::Test::AddProviders(*Registry, Error, !Paths.empty(), Services);
 	if (!BackendCatalog)
 	{
 		std::cerr << Error << "\n";
 		return false;
+	}
+	if (ManualCatalog)
+	{
+		ManualCatalog->Catalog = std::move(BackendCatalog);
 	}
 	for (unsigned I = 0; I < 3; ++I)
 	{
@@ -63,7 +92,7 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 		auto Module = Paths.empty() ? QueryNativeExtension(Queries[I], Owner, Error, Options)
 		                            : LoadNativeExtension(Paths[I], Error);
 		FNativeExtensionRegistrationOptions Registration;
-		Registration.Services = {BackendCatalog->Binding()};
+		Registration.Services = Services;
 		Registration.Origin.ProviderId = Providers[I];
 		if (!Module || !Registry->Add(Module, Registration, Error))
 		{
@@ -84,6 +113,19 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 	Desc.Bindings = Registry->GetBindings();
 	Desc.Owners = Registry->GetOwners();
 	Desc.AvailableDependencies = Registry->GetDependencies();
+	Desc.ServiceProviders = Registry->GetProviders();
+	if (OwnerProbes)
+	{
+		for (const auto& Provider : Desc.ServiceProviders)
+		{
+			OwnerProbes->push_back(Provider.Owner);
+		}
+	}
+	if (bExplicitCatalog)
+	{
+		// The host override must still win over the published environment's default.
+		Desc.SelectedBackends["network"] = "none";
+	}
 	auto Environment = FModuleEnvironment::Create(std::move(Desc), Error);
 	if (!Environment)
 	{
@@ -91,9 +133,51 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 		return false;
 	}
 	Registry.reset();
+	BackendCatalog.reset();
+	Services.clear();
+	ManualCatalog.reset();
+	if (OwnerProbes)
+	{
+		OwnerProbes->push_back(Environment);
+	}
 	FCompileOptions Options;
 	VeroScript::Test::Configure(Options);
 	Options.ModuleEnvironment = Environment;
+	if (!bExplicitCatalog)
+	{
+		const auto Rejects = [&](const std::shared_ptr<const FModuleEnvironment>& Selected,
+		    const char* Script, std::string_view Reason)
+		{
+			auto Input = Options;
+			Input.ModuleEnvironment = Selected;
+			auto Code = VeroScriptCompile::CompileSource(Script, Root + "/network-selection.vs", Input);
+			if (!Code.bSuccess)
+			{
+				std::cerr << Code.Error.Message << '\n';
+				return false;
+			}
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			VeroScript::Test::Configure(Vm);
+			if (ConfigureVm(Vm) && Vm.SetModuleEnvironment(Selected, Error) &&
+			    !Vm.Execute(*Code.Module, ERunMode::Script, {}) && Vm.GetError().Message.find(Reason) != std::string::npos)
+			{
+				return true;
+			}
+			std::cerr << "Expected backend selection failure: " << Reason << ": " << Vm.GetError().Message << '\n';
+			return false;
+		};
+		auto DisabledDesc = Environment->GetDescription();
+		DisabledDesc.SelectedBackends["network"] = "none";
+		auto Disabled = FModuleEnvironment::Create(std::move(DisabledDesc), Error);
+		if (!Disabled || !Rejects(Disabled,
+		        "int main(){Network::create_context(true);return 0;}", "network/none: service is disabled") ||
+		    !Rejects(Environment,
+		        "int main(){Network::create_context_with_backend(\"missing\",true);return 0;}", "network/missing"))
+		{
+			return false;
+		}
+	}
 	const auto Source = R"(
 int main()
 {
@@ -106,6 +190,8 @@ int main()
 	if (address.to_string() != "https://a/d?" || !address.has_query() || address.query() != "" || address.has_fragment()) return 29;
 	if (address_copy.to_string() != "https://[::1]:8443/a?x#f") return 30;
 	if (Network::percent_decode("a+b%00", true) != "a b\0" || Network::percent_encode("a +", true) != "a+%2B") return 31;
+	Network::context named_context = Network::create_context_with_backend("boost", true);
+	named_context.shutdown();
 	Network::context context = Network::create_context(false);
 	Network::file_executor files = Network::create_file_executor(context);
 	string file_data = "file\0payload";
@@ -649,7 +735,7 @@ int main()
 	if (!bExplicitClose)
 	{
 		EffectiveSource = std::regex_replace(EffectiveSource,
-		    std::regex(R"(\w+\.close\(\);|context\.shutdown\(\);|if \(!context.closed\(\)\) return 12;)"),
+		    std::regex(R"(\w+\.(?:close|shutdown)\(\);|if \(!context.closed\(\)\) return 12;)"),
 		    "");
 	}
 	auto Code = VeroScriptCompile::CompileSource(EffectiveSource, Root + "/network-bindings.vs", Options);
@@ -769,14 +855,17 @@ static int RunTests(int Argc, char** Argv)
 			continue;
 		}
 		TestBackend = Backend;
-		std::vector<std::weak_ptr<int>> OwnerProbes;
-		if (!Run({}, true, &OwnerProbes) || !Run({}, false, &OwnerProbes)) return 1;
-		for (const auto& Owner : OwnerProbes)
+		for (const bool bManualCatalog : {true, false})
 		{
-			if (!Owner.expired())
+			std::vector<std::weak_ptr<const void>> OwnerProbes;
+			if (!Run({}, bManualCatalog, &OwnerProbes, bManualCatalog)) return 1;
+			for (const auto& Owner : OwnerProbes)
 			{
-				std::cerr << "Native registration or context code owner leaked\n";
-				return 1;
+				if (!Owner.expired())
+				{
+					std::cerr << "Native catalog, environment or registration owner leaked\n";
+					return 1;
+				}
 			}
 		}
 		if (Argc == 4 || Argc == 5)

@@ -2,7 +2,7 @@
 
 Network owns opaque contexts, operations, quotas and shared stream/file contracts; Http/WebSocket own protocol facades and bindings. Boost owns Asio/Beast, OpenSSL integration and BoostRuntime; Curl owns the HTTP client and curl sources. Preserve service/foundation identity, the creating image’s lifetime anchors and returned facade control blocks across module unload.
 
-For a manual registry host, pass FBackendCatalog::Binding() to frontend registration only, register the complete provider set, then call Update. Provider registrations must not retain that catalog. The package manager performs catalog composition and project service selection. Rebuild all participating images after contract/foundation or matched Core identity changes.
+The package manager publishes registered providers and project service settings in the module environment. Network, HTTP, WebSocket and P2P resolve backends from the active environment at runtime. Manual hosts can publish their providers the same way or supply an override with `FBackendCatalog::Binding()`. For an override, register all providers and then call `Update`. The binding is available to consumers only. Rebuild the participating images after contract, foundation or matched Core identity changes.
 
 `Public` · `Internal` (versioned provider hooks) · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
@@ -36,7 +36,9 @@ Provider facade wrapping receives the owning opaque context and preserves its cr
 
 ## Localization staging
 
-The source helper `Resources/Tools/CMake/VeroScriptLocalization.cmake` selects `network`, `http`, `websocket`, `network-all` and the independent `json` profile. The HTTP/WebSocket profiles include Network; `network-all` combines all three network modules. These are build/deployment inputs, not runtime SDK API. Staging replaces the destination profile and removes obsolete entries; select the complete resource-root set before staging instead of overlaying profiles successively. Consumer resource mounting is documented in the User diagnostic reference.
+The source helper `Resources/Tools/CMake/VeroScriptLocalization.cmake` selects `network`, `http`, `websocket`, `network-all` and the independent `json` profile. The HTTP/WebSocket profiles include Network; `network-all` combines Network, HTTP and WebSocket. The P2P SDK and package ship their own localization resources. These are build/deployment inputs, not runtime SDK API. Staging replaces the destination profile and removes obsolete entries; select the complete resource-root set before staging instead of overlaying profiles successively. Consumer resource mounting is documented in the User diagnostic reference.
+
+[P2P](../../../../../VeroScriptP2P/Resources/Docs/Developer/en-US/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/Developer/en-US/index.md)
 
 <!-- docs-navigation -->
 

@@ -19,11 +19,14 @@ public partial class MainWindow : Window
 	private readonly InstallerWizardState _wizard = new();
 	private readonly InstallerLaunchOptions _options;
 	private readonly InstallerEngine _engine;
+	private readonly string? _expectedInstallationId;
 	private readonly Func<string, bool> _openDefaultApps;
 	private readonly HashSet<string> _editedAssociations = new(StringComparer.Ordinal);
 	private FileAssociationOptions _associationSupport = new();
 	private string? _defaultApplicationName;
 	private string? _defaultSettingsNotice;
+	private IReadOnlyList<string> _preservedBackupPaths = [];
+	private IReadOnlyList<string> _recoveredBackupPaths = [];
 	private bool _associationSettingsPreserved;
 	private readonly CancellationTokenSource _loadCancellation = new();
 	private readonly Dictionary<string, CheckBox> _componentChecks = new(StringComparer.Ordinal);
@@ -34,6 +37,11 @@ public partial class MainWindow : Window
 	private InstallerManifest? _manifest;
 	private InstallationRecord? _existingInstallation;
 	private string? _existingInstallRecordPath;
+	private string? _selectedRecordPath;
+	private UninstallResult? _uninstallResult;
+	private string? _pickedRecordPath;
+	private bool _refreshingInstallations;
+	private bool _locationRecordBlocked;
 	private CancellationTokenSource? _operationCancellation;
 	private bool _updateDetected;
 	private bool _synchronizing;
@@ -52,9 +60,11 @@ public partial class MainWindow : Window
 	{
 	}
 
-	internal MainWindow(InstallerLaunchOptions options, InstallerEngine? engine = null, Func<string, bool>? openDefaultApps = null)
+	internal MainWindow(InstallerLaunchOptions options, InstallerEngine? engine = null, Func<string, bool>? openDefaultApps = null,
+		string? expectedInstallationId = null)
 	{
 		_options = options;
+		_expectedInstallationId = expectedInstallationId;
 		_engine = engine ?? new InstallerEngine();
 		_openDefaultApps = openDefaultApps ?? DefaultAppsSettings.TryOpen;
 		InitializeComponent();
@@ -65,6 +75,10 @@ public partial class MainWindow : Window
 			_updateProbeVersion++;
 			_localizer.Changed -= ApplyLocalization;
 			_loadCancellation.Cancel();
+			if (ReferenceEquals(_options, Program.LaunchOptions) && _options.UninstallRecordPath is not null)
+				Environment.ExitCode = _wizard.IsCompleted ? 0 : _operationFailed || _wizard.HasLoadError ? 1 : 2;
+			if (_wizard.IsCompleted && _options.UninstallRecordPath is not null && _existingInstallation is { } removed)
+				MaintenanceCleanup.StartAfterExit(removed, _uninstallResult?.DeferredJournals);
 		};
 		_localizer.Changed += ApplyLocalization;
 		PopulateLanguages();
@@ -85,6 +99,13 @@ public partial class MainWindow : Window
 			{
 				_existingInstallation = await _engine.LoadRecordAsync(uninstallRecord, _loadCancellation.Token);
 				if (_closed) return;
+				MaintenanceCleanup.ValidateRecord(_existingInstallation);
+				if (_existingInstallation.Platform != PlatformInfo.CurrentPlatform)
+					throw new InvalidOperationException("This installation belongs to another platform.")
+						.WithInstallerError(InstallerError.WrongPlatform);
+				if (_expectedInstallationId is not null && _existingInstallation.InstallationId != _expectedInstallationId)
+					throw new IOException("The selected installation changed. Select it again.")
+						.WithInstallerError(InstallerError.DestinationConflict);
 				_existingInstallRecordPath = uninstallRecord;
 				_wizard.Initialize(0, maintenance: true);
 			}
@@ -99,6 +120,7 @@ public partial class MainWindow : Window
 				{
 					_existingInstallation = await _engine.LoadRecordAsync(repairRecord, _loadCancellation.Token);
 					if (_closed) return;
+					MaintenanceCleanup.ValidateRecord(_existingInstallation);
 					_existingInstallRecordPath = repairRecord;
 					ApplyExistingInstallation(_existingInstallation);
 				}
@@ -242,6 +264,7 @@ public partial class MainWindow : Window
 		SetText(InstallLocationDescriptionText, _manifest?.InstallRoot.IncludeVersion == true
 			? $"{_manifest.InstallRoot.DirectoryName} / {_manifest.ProductVersion}" : _manifest?.InstallRoot.DirectoryName ?? string.Empty);
 		BrowseButton.Content = _localizer["Browse"];
+		BrowseRecordButton.Content = _localizer["Wizard.FindRecord"];
 		SetText(AddToPathText, _localizer["AddToPath"]);
 		SetText(AddToPathDescriptionText, _localizer["AddToPathDescription"]);
 		SetText(AssociateSourceText, _localizer["Associations.Source"]);
@@ -366,10 +389,18 @@ public partial class MainWindow : Window
 		{
 			notices.Add(_localizer[_defaultSettingsNotice]);
 		}
+		foreach (var backup in _preservedBackupPaths)
+			notices.Add(Format("OriginalFilesRetained", backup));
 		SetText(AssociationNoticeText, string.Join(Environment.NewLine, notices));
+		ToolTip.SetTip(AssociationNoticeText,
+			_preservedBackupPaths.Count == 0 ? null : string.Join(Environment.NewLine, _preservedBackupPaths));
 		AssociationNoticeText.IsVisible = _wizard.IsCompleted && notices.Count > 0;
 		StatusText.MaxLines = AssociationNoticeText.IsVisible ? 5 : 9;
 		OpenDefaultsButton.IsVisible = _wizard.IsCompleted && _defaultApplicationName is not null && ChooseDefaultsCheckBox.IsChecked == true;
+		SetText(RecoveryBackupNoticeText, string.Join(Environment.NewLine,
+			_recoveredBackupPaths.Select(path => Format("OriginalFilesRetained", path))));
+		ToolTip.SetTip(RecoveryBackupNoticeText,
+			_recoveredBackupPaths.Count == 0 ? null : string.Join(Environment.NewLine, _recoveredBackupPaths));
 	}
 
 	private void SetStatus(string key, params object[] arguments)
@@ -408,7 +439,7 @@ public partial class MainWindow : Window
 		if (!Path.IsPathFullyQualified(InstallRootBox.Text?.Trim() ?? string.Empty)) return false;
 		try
 		{
-			return TryResolveSelection(out var selected) && GetDestinations(selected).Count == selected.Count;
+			return !_locationRecordBlocked && TryResolveSelection(out var selected) && GetDestinations(selected).Count == selected.Count;
 		}
 		catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
 		{
@@ -433,6 +464,12 @@ public partial class MainWindow : Window
 		}
 		InstallRootBox.IsEnabled = editable;
 		BrowseButton.IsEnabled = editable;
+		BrowseRecordButton.IsEnabled = editable && !_checkingInstallation;
+		ExistingInstallationBox.IsEnabled = editable && !_checkingInstallation;
+		var maintenance = (ExistingInstallationBox.SelectedItem as InstallationChoice)?.Probe;
+		MaintainExistingButton.IsVisible = maintenance is { State: InstallationProbeState.Installed or InstallationProbeState.RecoveryRequired };
+		MaintainExistingButton.IsEnabled = editable && !_checkingInstallation;
+		MaintainExistingButton.Content = _localizer[maintenance?.State == InstallationProbeState.RecoveryRequired ? "Wizard.RecoverInstall" : "Uninstall"];
 		AddToPathCheckBox.IsEnabled = editable && _manifest?.PathIntegration is { } path && SelectedComponentIds().Contains(path.ComponentId);
 		var runtimeSelected = SelectedComponentIds().Contains(InstallerConstants.RuntimeComponentId);
 		AssociateSourceCheckBox.IsEnabled = editable && runtimeSelected && _associationSupport.Source;
@@ -455,8 +492,10 @@ public partial class MainWindow : Window
 			&& (_wizard.IsLastComponentPage || SelectedComponentIds().Count > 0);
 		ComponentValidationText.Text = _localizer[SelectedComponentIds().Count == 0 ? "SelectComponent" : "Wizard.UnsupportedComponents"];
 		LocationValidationText.IsVisible = _wizard.Page == InstallerWizardPage.Location && (_operationFailed || _checkingInstallation || !IsLocationValid());
+		RecoveryBackupNoticeText.IsVisible = _wizard.Page == InstallerWizardPage.Location
+			&& !LocationValidationText.IsVisible && _recoveredBackupPaths.Count > 0;
 		SetText(LocationValidationText, _operationFailed ? _status?.Render(_localizer) ?? string.Empty
-			: _localizer[_checkingInstallation ? "Wizard.CheckingLocation" : "Wizard.InvalidLocation"]);
+			: _localizer[_checkingInstallation ? "Wizard.CheckingLocation" : _locationRecordBlocked ? "Wizard.InstallationUnavailable" : "Wizard.InvalidLocation"]);
 	}
 
 	private void OnComponentChanged(object? sender, RoutedEventArgs eventArgs)
@@ -474,7 +513,6 @@ public partial class MainWindow : Window
 		_operationFailed = false;
 		_status = null;
 		UpdateComponentState();
-		_ = RefreshUpdateModeAsync();
 	}
 
 	private void SynchronizeComponentSelection()
@@ -532,30 +570,27 @@ public partial class MainWindow : Window
 			// A deselected optional component may hold the only existing record.
 			// Probe every functional location so removing it remains an update.
 			var destinations = GetDestinations(_visibleComponents.Select(component => component.Id).ToHashSet(StringComparer.Ordinal));
-			InstallationRecord? found = null;
-			string? foundPath = null;
-			foreach (var destination in destinations.Values.Distinct(PathSafety.RelativePathComparer))
-			{
-				var marker = Path.Combine(destination, InstallerConstants.InstallRecordFileName);
-				if (!File.Exists(marker))
-				{
-					continue;
-				}
-				var record = await _engine.LoadRecordAsync(marker, _loadCancellation.Token);
-				if (record.ProductId != _manifest.ProductId)
-				{
-					continue;
-				}
-				if (found is not null && found.InstallationId != record.InstallationId)
-				{
-					found = null;
-					foundPath = null;
-					break;
-				}
-				found = record;
-				foundPath = marker;
-			}
+			var paths = destinations.Values.Select(destination => Path.Combine(destination, InstallerConstants.InstallRecordFileName)).ToArray();
+			var roots = new[] { Path.GetFullPath(InstallRootBox.Text!.Trim()),
+				PlatformInfo.GetDefaultInstallDirectory(_manifest.InstallRoot, _manifest.ProductVersion) };
+			var exactRecords = _pickedRecordPath is { } picked ? paths.Append(picked) : paths;
+			var results = await Task.Run(() => InstallationDiscovery.FindAsync(_engine, _manifest, roots.Distinct(PathSafety.RelativePathComparer),
+				exactRecords, OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("Path", EnvironmentVariableTarget.User) : null,
+				_loadCancellation.Token), _loadCancellation.Token);
 			if (_closed || probe != _updateProbeVersion || _wizard.IsBusy || _wizard.IsCompleted) return;
+			var matchingDestination = results.Where(candidate => paths.Contains(candidate.RecordPath, PathSafety.RelativePathComparer)).ToArray();
+			_locationRecordBlocked = matchingDestination.Any(candidate => candidate.State != InstallationProbeState.Installed
+				|| candidate.Record?.Architecture != _manifest.Architecture)
+				|| matchingDestination.Select(candidate => candidate.Record?.InstallationId).Distinct().Count() > 1;
+			var explicitlySelected = results.FirstOrDefault(candidate =>
+				PathSafety.RelativePathComparer.Equals(candidate.RecordPath, _selectedRecordPath));
+			var selected = _selectedRecordPath is null ? matchingDestination.FirstOrDefault() : explicitlySelected;
+			var found = selected?.Record is { } owned && owned.Architecture == _manifest.Architecture
+				&& Version.Parse(owned.ProductVersion) <= Version.Parse(_manifest.ProductVersion) ? owned : null;
+			if (found is null && (_selectedRecordPath is not null || selected?.Record is not null)) _locationRecordBlocked = true;
+			var foundPath = found is not null ? selected?.RecordPath : null;
+			PopulateExistingInstallations(results);
+
 			var changed = found?.InstallationId != _existingInstallation?.InstallationId;
 			_existingInstallation = found;
 			_existingInstallRecordPath = foundPath;
@@ -563,7 +598,7 @@ public partial class MainWindow : Window
 			// Repeated probes must not restore options the user just deselected.
 			if (found is not null && changed)
 			{
-				ApplyExistingInstallation(found);
+				ApplyExistingInstallation(found, useRecordRoot: false);
 			}
 			else if (found is null && changed)
 			{
@@ -598,6 +633,7 @@ public partial class MainWindow : Window
 				_existingInstallation = null;
 				_existingInstallRecordPath = null;
 				_updateDetected = false;
+				_locationRecordBlocked = _selectedRecordPath is not null;
 				ApplyLocalization();
 			}
 		}
@@ -614,7 +650,97 @@ public partial class MainWindow : Window
 		}
 	}
 
-	private void ApplyExistingInstallation(InstallationRecord record)
+	private void PopulateExistingInstallations(IReadOnlyList<InstallationProbe> results)
+	{
+		_refreshingInstallations = true;
+		try
+		{
+			var choices = results.OrderByDescending(candidate =>
+				PathSafety.RelativePathComparer.Equals(candidate.RecordPath, _selectedRecordPath))
+				.DistinctBy(candidate => candidate.Record is { } record
+				? record.InstallationId + "|" + string.Join("|", record.Components.Select(component => component.RootPath))
+				: candidate.RecordPath).Select(probe => new InstallationChoice(probe,
+					probe.Record is { } record ? $"{record.ProductVersion} ({record.Architecture}) — {Path.GetDirectoryName(probe.RecordPath)}"
+						: $"{_localizer[probe.State == InstallationProbeState.RecoveryRequired ? "Wizard.RecoverInstall" : "Wizard.InstallationUnavailable"]} — {Path.GetDirectoryName(probe.RecordPath)}")).ToList();
+			choices.Insert(0, new(null, _localizer["Wizard.ParallelInstallation"]));
+			ExistingInstallationBox.ItemsSource = choices;
+			ExistingInstallationBox.SelectedItem = choices.FirstOrDefault(choice =>
+				PathSafety.RelativePathComparer.Equals(choice.Probe?.RecordPath, _selectedRecordPath));
+		}
+		finally
+		{
+			_refreshingInstallations = false;
+		}
+	}
+
+	private async void OnExistingInstallationChanged(object? sender, SelectionChangedEventArgs args)
+	{
+		if (_refreshingInstallations || _manifest is null || _closed) return;
+		_selectedRecordPath = (ExistingInstallationBox.SelectedItem as InstallationChoice)?.Probe?.RecordPath;
+		await RefreshUpdateModeAsync();
+	}
+
+	private async void OnBrowseRecord(object? sender, RoutedEventArgs args)
+	{
+		try
+		{
+			var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+			{
+				Title = _localizer["Wizard.FindRecord"],
+				AllowMultiple = false,
+				FileTypeFilter = [new FilePickerFileType("JSON") { Patterns = ["*.json"] }],
+			});
+			if (_closed || files.Count != 1 || !files[0].Path.IsFile) return;
+			var path = files[0].Path.LocalPath;
+			if (!Path.GetFileName(path).Equals(InstallerConstants.InstallRecordFileName, StringComparison.OrdinalIgnoreCase))
+				throw new InvalidDataException("Select a VeroScript installation record.");
+			_pickedRecordPath = _selectedRecordPath = path;
+			await RefreshUpdateModeAsync();
+		}
+		catch (Exception exception) when (!_closed)
+		{
+			ShowFailure(exception);
+		}
+	}
+
+	private async void OnMaintainExisting(object? sender, RoutedEventArgs args)
+	{
+		if ((ExistingInstallationBox.SelectedItem as InstallationChoice)?.Probe is not { } candidate) return;
+		try
+		{
+			if (candidate.State == InstallationProbeState.RecoveryRequired)
+			{
+				var preserved = await _engine.RecoverInstallationAsync(candidate, _loadCancellation.Token);
+				_recoveredBackupPaths = _recoveredBackupPaths.Concat(preserved).Distinct(PathSafety.RelativePathComparer).ToArray();
+				RefreshStatus();
+				_selectedRecordPath = null;
+			}
+			else if (candidate.Record is not null)
+			{
+				var current = await _engine.ProbeInstallationAsync(candidate.RecordPath, _loadCancellation.Token);
+				if (current.Record?.InstallationId != candidate.Record.InstallationId)
+				{
+					await RefreshUpdateModeAsync();
+					return;
+				}
+				var options = InstallerLaunchOptions.Parse(["--uninstall-record", candidate.RecordPath]);
+				await new MainWindow(options, _engine, _openDefaultApps, candidate.Record.InstallationId).ShowDialog(this);
+			}
+			await RefreshUpdateModeAsync();
+		}
+		catch (Exception exception) when (!_closed)
+		{
+			await RefreshUpdateModeAsync();
+			if (!_closed) ShowFailure(exception);
+		}
+	}
+
+	private sealed record InstallationChoice(InstallationProbe? Probe, string Label)
+	{
+		public override string ToString() => Label;
+	}
+
+	private void ApplyExistingInstallation(InstallationRecord record, bool useRecordRoot = true)
 	{
 		if (_manifest is null) return;
 		_synchronizing = true;
@@ -646,7 +772,7 @@ public partial class MainWindow : Window
 				PackageIconCheckBox.IsChecked = associations.PackageIcon && _associationSupport.PackageIcon;
 			}
 			var first = record.Components.FirstOrDefault(component => _componentChecks.ContainsKey(component.Id));
-			if (first is not null)
+			if (useRecordRoot && first is not null)
 			{
 				var definition = _manifest.Components.Single(component => component.Id == first.Id);
 				var discoveredRoot = definition.InstallDirectory == "." ? first.RootPath : AscendPath(first.RootPath, definition.InstallDirectory);
@@ -728,19 +854,23 @@ public partial class MainWindow : Window
 		_defaultApplicationName = null;
 		_defaultSettingsNotice = null;
 		_associationSettingsPreserved = false;
+		_preservedBackupPaths = [];
 		SetStatus("Loading");
 		RenderPage();
 		try
 		{
 			if (_options.UninstallRecordPath is { } uninstall)
 			{
-				await _engine.UninstallAsync(uninstall, _operationCancellation.Token);
-				Complete("UninstallSuccess");
+				_uninstallResult = await _engine.UninstallAsync(uninstall, _operationCancellation.Token, _existingInstallation?.InstallationId);
+				_preservedBackupPaths = _uninstallResult.PreservedBackupPaths;
+				Complete(_uninstallResult.CleanupPending ? "UninstallCleanupPending" : "UninstallSuccess");
 			}
 			else if (_options.RepairRecordPath is { } repair)
 			{
-				var result = await _engine.RepairAsync(repair, _options.ManifestPath, _options.PayloadRoot, CreateProgress(), _operationCancellation.Token);
+				var result = await _engine.RepairAsync(repair, _options.ManifestPath, _options.PayloadRoot, CreateProgress(),
+					_operationCancellation.Token, EmbeddedInstallerBundle.MaintenanceSource(), _existingInstallation?.InstallationId);
 				_associationSettingsPreserved = result.AssociationSettingsPreserved;
+				_preservedBackupPaths = result.PreservedBackupPaths;
 				Complete("RepairSuccess", result.ProductVersion);
 			}
 			else
@@ -755,10 +885,13 @@ public partial class MainWindow : Window
 					ManifestPath = _options.ManifestPath, PayloadRoot = _options.PayloadRoot, SelectedComponents = selected,
 					ComponentDestinations = GetDestinations(selected), AddToUserPath = AddToPathCheckBox.IsChecked == true,
 					ExistingInstallRecordPath = _existingInstallRecordPath,
+					ExpectedExistingInstallationId = _existingInstallation?.InstallationId,
+					MaintenanceSource = EmbeddedInstallerBundle.MaintenanceSource(),
 					FileAssociations = SelectedAssociations(),
 				}, CreateProgress(), _operationCancellation.Token);
 				_defaultApplicationName = result.DefaultApplicationName;
 				_associationSettingsPreserved = result.AssociationSettingsPreserved;
+				_preservedBackupPaths = result.PreservedBackupPaths;
 				Complete(wasUpdate ? "UpdateSuccess" : "Success", result.ProductVersion);
 				if (ChooseDefaultsCheckBox.IsChecked == true && !_operationCancellation.IsCancellationRequested)
 				{

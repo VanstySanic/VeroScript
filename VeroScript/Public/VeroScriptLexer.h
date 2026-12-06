@@ -39,6 +39,11 @@ namespace VeroScript
 		explicit VeroScriptLexer(std::string_view Source, std::string_view FileLabel = "<source>");
 
 		const std::vector<FToken>& Tokenize();
+		std::vector<FToken> TakeTokens() &&
+		{
+			Tokenize();
+			return std::move(Tokens);
+		}
 		void SetInitialPosition(std::uint32_t InLine, std::uint32_t InColumn)
 		{
 			InitialLine = InLine;

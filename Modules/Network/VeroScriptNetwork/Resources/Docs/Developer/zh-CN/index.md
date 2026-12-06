@@ -2,7 +2,7 @@
 
 Network 拥有不透明上下文、操作、配额及通用流／文件契约；Http/WebSocket 拥有协议门面和绑定。Boost 拥有 Asio/Beast、OpenSSL 集成和 BoostRuntime；Curl 拥有 HTTP 客户端及 curl 源码。模块卸载期间仍须保留服务／基础实现身份、创建镜像的寿命锚点和返回对象的控制块。
 
-手工注册宿主仅给前端注册传入 FBackendCatalog::Binding()，注册全部提供者后调用 Update。提供者注册不得保留该目录；包管理器负责目录组合和项目服务选择。契约、基础实现或匹配 Core 身份变化后须重新构建所有参与镜像。
+包管理器将已注册的提供者和项目服务设置发布到模块环境。Network、HTTP、WebSocket 和 P2P 在运行时从当前环境解析后端。手工注册的宿主也可按此方式发布提供者，或通过 `FBackendCatalog::Binding()` 提供优先使用的目录。使用显式目录时，先注册全部提供者再调用 `Update`，该绑定仅供消费者使用。契约、基础实现或匹配的 Core 身份变化后须重建相关二进制。
 
 `Public` · `Internal` （明确版本化的提供者扩展契约） · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
@@ -36,7 +36,9 @@ POSIX 原子不覆盖输出优先使用可用的 `renameat2(RENAME_NOREPLACE)`�
 
 ## 本地化资源暂存
 
-源码辅助文件 `Resources/Tools/CMake/VeroScriptLocalization.cmake` 选择 `network`、`http`、`websocket`、`network-all` 和独立的 `json` profile。HTTP/WebSocket profile 包含 Network；`network-all` 合并三个网络模块。这些属于构建与部署输入，并非运行时 SDK API。暂存会替换目标 profile 并删除多余项，因此应先选择完整的资源根集合，不能依次叠加 profile。使用者的资源挂载方法由 User 诊断参考维护。
+源码辅助文件 `Resources/Tools/CMake/VeroScriptLocalization.cmake` 选择 `network`、`http`、`websocket`、`network-all` 和独立的 `json` profile。HTTP/WebSocket profile 包含 Network；`network-all` 合并 Network、HTTP 和 WebSocket。P2P SDK 和模块包自带本地化资源。这些属于构建与部署输入，并非运行时 SDK API。暂存会替换目标 profile 并删除多余项，因此应先选择完整的资源根集合，不能依次叠加 profile。使用者的资源挂载方法由 User 诊断参考维护。
+
+[P2P](../../../../../VeroScriptP2P/Resources/Docs/Developer/zh-CN/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/Developer/zh-CN/index.md)
 
 <!-- docs-navigation -->
 

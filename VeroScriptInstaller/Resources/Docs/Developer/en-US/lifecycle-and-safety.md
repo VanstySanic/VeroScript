@@ -14,25 +14,9 @@ mutation.
 
 Before PATH or live component directories are changed, the engine writes an
 atomic transaction journal beside every affected component root and holds an
-exclusive per-parent-directory transaction lock. A later install, repair,
-uninstall, or `LoadRecordAsync` call automatically recovers an interrupted
-prepared transaction or finishes cleanup for a durable
-committed transaction. Journal copies are reconciled conservatively so a crash
-while persisting the final commit marker cannot roll back a completed commit.
-One deterministically selected journal copy is the durable commit authority and
-is deleted last; failures during post-commit backup cleanup are retried by a
-later operation and never turn a completed installation into a reported rollback.
-Successful rollback is likewise recorded as a terminal state before journals are
-removed, so a partially deleted journal set cannot replay PATH changes after a
-new installation has started.
+exclusive per-parent-directory transaction lock.
 
-`LoadRecordAsync` is therefore not a read-only inspection API: it recovers
-transactions discovered beside the requested component root before opening
-`.veroscript-install.json`. The GUI repair/uninstall startup and Tool record
-loading use this same path, so a record temporarily moved into a backup during
-an interrupted operation can be restored before the UI tries to display it.
-An active competing installer can cause record loading to fail with a lock
-error; recovery does not bypass that lock.
+`LoadRecordAsync` reads the installation record and transaction state without changing them. Select Recover installation in the wizard or run the installer Tool command `recover --record <path>` to explicitly recover a pending transaction. An exclusive lock protects every affected component parent. Windows PATH changes also share a per-user lock. Recovery rechecks the selected journal under the locks. Rollback removes a live destination only when its marker belongs to that transaction. Windows PATH rollback compares the raw text and registry type and requires a recorded write. Recovery preserves later edits and values whose write cannot be confirmed. The durable commit marker governs cleanup and is removed last.
 
 Installation checks both the selected destination roots and, when supplied,
 the root containing `ExistingInstallRecordPath` before loading the old record.
@@ -49,6 +33,8 @@ ambiguous ownership fail closed. Retried filesystem operations must not turn a
 partial operation into success.
 
 ## Repair, relocation, and uninstall
+
+The installer compares copied user files with the originals after moving the old tree and again before durable commit. A difference aborts the operation and recovery keeps the latest originals. Committed cleanup removes only files covered by the old install record. It keeps unmanaged originals in the sibling backup and reports its path, since an external program can still write through an open handle. The previous Installed Apps registration keeps its ownership marker until commit so rollback can restore its managed fields.
 
 Repair requires the same product version, platform, architecture, and manifest
 fingerprint recorded by the installation. Relocation validates existing and

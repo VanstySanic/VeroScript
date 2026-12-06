@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptToolingTestVm.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptProcessingToolingFixture.h"
 #include "VeroScriptTooling.h"
 #include "VeroScriptLspStdio.h"
@@ -15,9 +16,12 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
+#include <set>
 #include <stdexcept>
+#include <thread>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -29,6 +33,187 @@ namespace
 {
 	constexpr const char* LibraryPath = "veroscript-module:/dep/api.vs";
 	constexpr const char* LibrarySource = "/* 中文😀 */ export int dep_value(){return 7;}\n";
+	class FDiagnosticStyleResource final : public IResourceProvider
+	{
+	public:
+		explicit FDiagnosticStyleResource(std::filesystem::path InDirectory) : Directory(std::move(InDirectory)) {}
+
+		bool Read(const FResourceRequest& Request, const FResourceWork& Work, FResourceData& Data,
+		    std::string& Error) const override
+		{
+			if (Work.CheckCancelled) Work.CheckCancelled();
+			const auto Path = Directory / (Request.Path == "zesty.vswcss" ? "zesty.vswcss" : "style.vswcss");
+			auto RecheckGate = Path;
+			RecheckGate += ".recheck-gate";
+			if (std::filesystem::exists(RecheckGate) && std::filesystem::exists(Directory / "resource-entered"))
+			{
+				{ std::ofstream Entered(Directory / "resource-recheck-entered"); }
+				while (std::filesystem::exists(RecheckGate))
+				{
+					try
+					{
+						if (Work.CheckCancelled) Work.CheckCancelled();
+					}
+					catch (const FAnalysisCancelled&)
+					{
+						Error = "resource verification cancelled";
+						return false;
+					}
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				}
+			}
+			std::error_code Ec;
+			if (!std::filesystem::exists(Path, Ec) && !Ec) return true;
+			const auto Size = std::filesystem::file_size(Path, Ec);
+			if (!Ec && Size <= 32 && Size <= Work.MaxBytes)
+			{
+				std::ifstream Input(Path, std::ios::binary);
+				Data.Bytes.resize(static_cast<std::size_t>(Size));
+				if (Input.read(reinterpret_cast<char*>(Data.Bytes.data()), static_cast<std::streamsize>(Size)))
+				{
+					Data.bExists = true;
+					Data.PhysicalPath = PathUtil::ToUtf8(Path);
+					Data.ContentIdentity = "fixture-style";
+					return true;
+				}
+			}
+			Error = "cannot read the fixture style resource";
+			return false;
+		}
+
+	private:
+		std::filesystem::path Directory;
+	};
+	class FDiagnosticStyleProcessor final : public ICompileProcessor
+	{
+	public:
+		FDiagnosticStyleProcessor(std::filesystem::path InDirectory, bool bNewGeneration)
+		    : Directory(std::move(InDirectory)), NewGeneration(bNewGeneration) {}
+
+		void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+		{
+			if (!Context.Source) return;
+			const auto& Text = Context.Source->Text;
+			if (Context.Phase == ECompileProcessingPhase::Members)
+			{
+				if (Text.find("generated_cache_probe") != std::string::npos)
+				{
+					const std::string Type = Text.find("(false)") == std::string::npos ? "int" : "bool";
+					std::string Style;
+					const bool bAlternateStyle = Text.find("style_for_generated_query") != std::string::npos &&
+					    Context.ReadDependency("query.vswcss", Style) && Style == "2";
+					const bool bAlternateReturn = bAlternateStyle ||
+					    (NewGeneration && Text.find("check_generation") != std::string::npos);
+					const auto Declaration = bAlternateReturn
+					    ? "bool generated_cache_probe(int value){return value != 0;}"
+					    : Type + " generated_cache_probe(" + Type + " value){return value;}";
+					Output.AddDeclaration({Context.ModuleId, "", "", Context.Snapshot}, Declaration);
+				}
+				return;
+			}
+			std::string Style;
+			bool bExists;
+			if (Text.find("style_from_path") != std::string::npos)
+			{
+				bExists = Context.ReadDependency("style.vswcss", Style);
+			}
+			else if (Text.find("style_from_resource") != std::string::npos)
+			{
+				FResourceData Data;
+				bExists = Context.ReadResource({"styles", "theme", "style", "style.vswcss"}, Data);
+				Style.assign(Data.Bytes.begin(), Data.Bytes.end());
+				if (Text.find("style_from_resource_pair") != std::string::npos)
+				{
+					FResourceData Second;
+					Context.ReadResource({"styles", "theme", "style", "zesty.vswcss"}, Second);
+				}
+			}
+			else return;
+
+			{ std::ofstream Entered(Directory / "resource-entered"); }
+			while (std::filesystem::exists(Directory / "resource-gate"))
+			{
+				Context.CheckCancelled();
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			if (!bExists || Style != "correct")
+			{
+				FScriptError Error;
+				Error.Message = bExists ? "obsolete style resource" : "missing style resource";
+				Output.ReportDiagnostic(std::move(Error));
+			}
+		}
+
+	private:
+		std::filesystem::path Directory;
+		bool NewGeneration;
+	};
+	std::shared_ptr<const FModuleEnvironment> ProjectSourceEnvironment(const std::string& Root,
+	    const std::string& Generation, bool bBackgroundDiagnostics)
+	{
+		FModuleEnvironmentDesc Desc;
+		Desc.EntryOwnerId = "project";
+		Desc.Scopes = {{"project", {"dep"}}, {"dep", {}}};
+		Desc.SourceRoots = {{Root, "project"}};
+		Desc.Modules = {{"dep", "example.dep", LibraryPath, "dep", Generation,
+		    "/* 中文 */ export int dep_value(){return " + Generation + ";}\n", {}},
+		    {"broken", "example.broken", "veroscript-module:/dep/broken.vs", "dep", Generation,
+		        "/* 中文 */ export int broken_value(){return missing_" + Generation + "();}\n", {}}};
+		std::string Error;
+		if (bBackgroundDiagnostics)
+		{
+			const auto Directory = PathUtil::FromUtf8(Root);
+			Desc.Resources.push_back({{}, std::make_shared<FDiagnosticStyleResource>(Directory),
+			    "styles", "project", "fixture-style-v1", {"theme"}});
+			FCompileProcessorDesc Processor;
+			Processor.ProcessorId = "tooling.diagnostic.style";
+			Processor.Version = "1";
+			Processor.Phases = CompilePhaseMask(ECompileProcessingPhase::RawSource) | CompilePhaseMask(ECompileProcessingPhase::Members);
+			Processor.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+			FCompileSubscription Subscription;
+			Subscription.Event = ECompileProcessingEvent::Module;
+			Processor.Subscriptions.push_back(std::move(Subscription));
+			Processor.Factory = [Directory, bNewGeneration = Generation == "38"]()
+			{
+				return std::make_unique<FDiagnosticStyleProcessor>(Directory, bNewGeneration);
+			};
+			auto Registry = std::make_shared<FCompileProcessorRegistry>();
+			if (!Registry->Register(std::move(Processor), Error)) throw std::runtime_error(Error);
+			Registry->Freeze();
+			Desc.CompileProcessing.Registry = std::move(Registry);
+			Desc.CompileProcessing.PrepareSource = [Directory = PathUtil::FromUtf8(Root)](std::string_view, std::string& Text)
+			{
+				if (Text.find("generated_cache_probe") != std::string::npos)
+				{
+					const bool bSemanticWorker = ActiveAnalysisControl && ActiveAnalysisControl->RecordStage;
+					const auto PrepareGate = Directory / (bSemanticWorker ? "semantic-prepare-gate" : "diagnostic-prepare-gate");
+					if (bSemanticWorker && std::filesystem::exists(PrepareGate))
+					{
+						std::ofstream Entered(Directory / "semantic-prepare-entered");
+					}
+					while (std::filesystem::exists(PrepareGate) || std::filesystem::exists(Directory / "semantic-reload-gate"))
+					{
+						CheckAnalysisCancellation();
+						std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					}
+				}
+				if (Text.find("block_background") != std::string::npos)
+				{
+					{ std::ofstream Entered(Directory / "diagnostic-entered"); }
+					while (std::filesystem::exists(Directory / "diagnostic-gate"))
+					{
+						CheckAnalysisCancellation();
+						std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					}
+				}
+				return std::vector<FSourceRange>{};
+			};
+		}
+		auto Result = FModuleEnvironment::Create(std::move(Desc), Error);
+		if (!Result) throw std::runtime_error(Error);
+		return Result;
+	}
+
 	bool Native(const FNativeCallContext&, FValue& Result, std::string&)
 	{
 		Result = std::int32_t{42};
@@ -515,6 +700,81 @@ try
 		_setmode(_fileno(stdin), _O_BINARY);
 		_setmode(_fileno(stdout), _O_BINARY);
 		#endif
+		if (std::string_view(argv[1]) == "--project-lsp")
+		{
+			FLspStdioRunOptions Options;
+			Options.SelectProjectEnvironment = [Suppressed = std::set<std::string>{}](const FLspProjectEnvironmentRequest& Request) mutable
+			{
+				FLspProjectEnvironmentSelection Selection;
+				Selection.Root = Request.WorkspaceBoundary;
+				const auto Directory = PathUtil::FromUtf8(Request.DocumentPath).parent_path();
+				const auto Control = Directory / "selector-control.txt";
+				std::string Mode;
+				{
+					std::ifstream Input(Control);
+					Input >> Mode;
+				}
+				if (Mode == "timeout" ||
+				    (Mode == "swallow-once" && Suppressed.insert(PathUtil::ToUtf8(Directory)).second))
+				{
+					{ std::ofstream Entered(Directory / "selector-entered.txt"); }
+					try
+					{
+						while (std::filesystem::exists(Control))
+						{
+							Request.CheckCancelled();
+							std::this_thread::sleep_for(std::chrono::milliseconds(5));
+						}
+					}
+					catch (const FAnalysisCancelled&)
+					{
+						if (Mode != "swallow-once") throw;
+						Selection.Identity = "failed-selector";
+						Selection.Load = [](const auto&, const auto*, const auto&, const auto&)
+						{
+							FLspProjectEnvironmentSnapshot Failed;
+							Failed.ErrorCode = "swallowed-cancellation";
+							return Failed;
+						};
+						return Selection;
+					}
+				}
+				const auto Marker = Directory / "nested-project.marker";
+				const auto MarkerPath = PathUtil::ToUtf8(Marker);
+				Selection.DiscoveryInputs = {MarkerPath};
+				if (Request.ObserveDiscoveryInput) Request.ObserveDiscoveryInput(MarkerPath);
+				if (std::filesystem::exists(Marker)) Selection.Root = PathUtil::ToUtf8(Directory);
+				const auto Input = PathUtil::FromUtf8(Selection.Root) / "generation.txt";
+				Selection.EnvironmentInputs = {PathUtil::ToUtf8(Input)};
+				Selection.Load = [Root = Selection.Root, Input](const auto&, const auto*, const auto&, const auto& Check)
+				{
+					Check();
+					std::ifstream Stream(Input);
+					FLspProjectEnvironmentSnapshot Result;
+					Stream >> Result.Generation;
+					const auto Directory = PathUtil::FromUtf8(Root);
+					Result.bBackgroundDiagnostics = std::filesystem::exists(Directory / "background-diagnostics");
+					const auto Gate = Directory / "environment-gate";
+					if (std::filesystem::exists(Gate))
+					{
+						const auto Started = std::chrono::steady_clock::now().time_since_epoch();
+						{
+							std::ofstream Attempts(Directory / "environment-attempts.txt", std::ios::app);
+							Attempts << std::chrono::duration_cast<std::chrono::milliseconds>(Started).count() << '\n';
+						}
+						while (std::filesystem::exists(Gate))
+						{
+							Check();
+							std::this_thread::sleep_for(std::chrono::milliseconds(5));
+						}
+					}
+					Result.ModuleEnvironment = ProjectSourceEnvironment(Root, Result.Generation, Result.bBackgroundDiagnostics);
+					return Result;
+				};
+				return Selection;
+			};
+			return VeroScript::Test::FLspStdio::Run(std::cin, std::cout, Options);
+		}
 		auto Env = Environment(std::filesystem::current_path());
 		if (std::string(argv[1]) == "--lsp")
 		{

@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { backend, cliArguments, compileArguments, compileOptions, containsPath, environment, expand, macros, mergedCompileOptions, processEnvironment, readAnalysisSettings, readRuntimeSettings, readSettings, resolvePath, watchDirectories } from '../../configuration';
+import { backend, cliArguments, compileArguments, compileOptions, containsPath, environment, expand, macros, mergedCompileOptions, processEnvironment, readAnalysisSettings, readRuntimeSettings, readSettings, resolvePath, timeoutFields, watchDirectories } from '../../configuration';
 import { RuntimeResolver } from '../../runtime';
 
 const base = path.resolve('fixture workspace');
@@ -30,10 +30,33 @@ test('normalizes paths and replaces arrays consistently across process interface
 	assert.deepEqual(options.defines, ['NEW=2']);
 	assert.deepEqual(options.implicitImportPaths, [path.join(base, 'common.vs')]);
 	assert.deepEqual(options.stdlibSearchPaths, [path.join(base, 'runtime/stdlib')]);
-	assert.equal(readAnalysisSettings({ get: <T>(_key: string, fallback: T) => fallback }, base).limits.lspAnalysisTimeoutMs, 5000);
 	assert.throws(() => readAnalysisSettings({ get: <T>(key: string, fallback: T) => (key === 'lspRequestTimeoutMs' ? 49 : fallback) as T }, base));
 	assert.throws(() => backend('auto'));
 	assert.throws(() => compileOptions({ allowCircularImports: 'yes' }, base));
+});
+
+test('sends only explicit Runtime timeout keys and retains both defaults for custom servers', () => {
+	const settings: Record<string, unknown> = {};
+	const reader = { get: <T>(key: string, fallback: T) => (settings[key] ?? fallback) as T };
+	const limits = () => readAnalysisSettings(reader, base, true, key => Object.hasOwn(settings, key)).limits;
+	const timeouts = () => {
+		const values = limits();
+		return Object.fromEntries(timeoutFields.filter(key => key in values).map(key => [key, values[key]]));
+	};
+	assert.deepEqual(timeouts(), {});
+	settings.lspRequestTimeoutMs = 2000;
+	assert.deepEqual(timeouts(), { lspRequestTimeoutMs: 2000 });
+	settings.lspAnalysisTimeoutMs = 8700;
+	assert.deepEqual(timeouts(), { lspRequestTimeoutMs: 2000, lspAnalysisTimeoutMs: 8700 });
+	delete settings.lspRequestTimeoutMs;
+	assert.deepEqual(timeouts(), { lspAnalysisTimeoutMs: 8700 });
+	assert.equal(limits().maxCompletionItems, 512);
+	delete settings.lspAnalysisTimeoutMs;
+	assert.deepEqual(timeouts(), {});
+	settings['lsp.executablePath'] = 'custom-stdio';
+	assert.deepEqual(timeouts(), { lspRequestTimeoutMs: 2000, lspAnalysisTimeoutMs: 5000 });
+	settings.lspAnalysisTimeoutMs = 6000;
+	assert.deepEqual(timeouts(), { lspRequestTimeoutMs: 2000, lspAnalysisTimeoutMs: 6000 });
 });
 
 test('run-only errors do not disable analysis or debugging', () => {
@@ -62,6 +85,17 @@ test('a custom stdio server keeps argv boundaries and resolves independently of 
 	delete options['lsp.executablePath'];
 	delete options.runtimePath;
 	assert.deepEqual(readAnalysisSettings(reader, base).arguments, []);
+});
+
+test('resolves the analysis environment relative to its scope', () => {
+	const read = (value: unknown, hasWorkspace = true) => readAnalysisSettings({
+		get: <T>(key: string, fallback: T) => (key === 'lsp.environmentPath' ? value : fallback) as T
+	}, base, hasWorkspace);
+	assert.equal(read('').environmentPath, '');
+	assert.equal(read('../包 & tools', false).environmentPath, path.resolve(base, '../包 & tools'));
+	assert.equal(read('${workspaceFolder}/Packages').environmentPath, path.join(base, 'Packages'));
+	assert.throws(() => read('${workspaceFolder}/Packages', false), /owning workspace folder/);
+	assert.throws(() => read('bad\0path'), /without NUL/);
 });
 
 test('resolves explicit JIT module paths and keeps them out of compile-only arguments', () => {

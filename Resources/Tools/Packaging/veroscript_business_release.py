@@ -30,6 +30,10 @@ from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME,
 								 INSTALLER_BUSINESSES, IDE_PRODUCTS, check_product_inventory, business_route, installer_filename, target_businesses,
 								 DISTRIBUTION_SCOPES, NATIVE_TARGETS, ARTIFACT_CATEGORIES, BUSINESS_ROUTES,
 								 MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES, SDK_MODULE_BUSINESSES, WINDOWS_WHEEL_TAGS)
+from veroscript_products import LANGUAGE_DISTRIBUTIONS
+from veroscript_language_distributions import (language_artifact, language_source, language_support,
+	verify_bound_interop, verify_language_artifact, verify_language_inventory)
+
 PREFIXES = {'VeroScriptRuntime': 'Runtime', 'VeroScriptSDK': 'CoreSDK', 'VeroScriptSymbols': 'CoreSDK',
 			'VeroScriptInteropSDK': 'Interop', 'VeroScriptCpp': 'Cpp', 'VeroScriptCSharp': 'CSharp',
 			'VeroScriptPython': 'Python', 'VeroScriptWebAssemblySDK': 'WebAssembly', ASMJIT_PACKAGE_NAME: 'Jit', BYTECODE_VM_PACKAGE_NAME: 'Vm',
@@ -45,7 +49,8 @@ BUSINESS_SCHEMA = 3
 COLLECTION_PRODUCT = 'VeroScript Release Set'
 INDEX_PRODUCT = 'VeroScript Release Collection'
 MANIFEST_PRODUCT = 'VeroScript Business Release'
-PORTABLE_BUSINESSES = frozenset({'Resources', *IDE_BUSINESSES})
+
+PORTABLE_BUSINESSES = frozenset({'Resources', *IDE_BUSINESSES, *LANGUAGE_DISTRIBUTIONS})
 _publication_owners = threading.local()
 _verification_cache = threading.local()
 
@@ -72,6 +77,8 @@ def artifact_business(path: str) -> str:
 	if path.startswith('Resources/'):
 		return 'Resources'
 	filename = Path(path).name
+	if language := language_artifact(filename):
+		return language
 	if filename.startswith('veroscript-') and filename.endswith(('.whl', '.tar.gz')):
 		return 'Python'
 	if filename.startswith('VeroScript.CSharp') and filename.endswith(('.nupkg', '.snupkg')):
@@ -326,6 +333,8 @@ def artifact_category(source: str, business: str) -> str:
 		return 'installers'
 	if source.startswith('symbols/') or name.endswith('.snupkg'):
 		return 'symbols'
+	if business in LANGUAGE_DISTRIBUTIONS and name.endswith(('.tgz', '.crate', '.nupkg')):
+		return 'packages'
 	if name.endswith(('.vspkg', '.vsix', '.whl', '.nupkg', '.aar')) or business == 'Python' and name.startswith('veroscript-') or business in IDE_PRODUCTS:
 		return 'packages'
 	if any(name.startswith(prefix + '-') for prefix in MOBILE_NATIVE_PREFIXES.values()):
@@ -335,6 +344,8 @@ def artifact_category(source: str, business: str) -> str:
 
 def canonical_source(source: str, business: str) -> str:
 	name = Path(source).name
+	if business in LANGUAGE_DISTRIBUTIONS:
+		return language_source(business, name)
 	if business == 'CSharp' and name.endswith(('.nupkg', '.snupkg')):
 		return 'distributions/csharp/' + name
 	if business == 'Python' and name.startswith('veroscript-'):
@@ -350,6 +361,8 @@ def audit_source(item: dict, business: str, target: str) -> str:
 
 def artifact_scope(source: str, business: str, target: str) -> str:
 	name = Path(source).name
+	if business in LANGUAGE_DISTRIBUTIONS:
+		return 'any'
 	if business == 'Resources' or business in IDE_PRODUCTS or business == 'CSharp' and name.endswith(('.nupkg', '.snupkg')):
 		return 'any'
 	if business == 'Python' and name.startswith('veroscript-'):
@@ -360,7 +373,10 @@ def artifact_scope(source: str, business: str, target: str) -> str:
 	return target
 
 
-def artifact_support(path: Path, source: str, business: str, scope: str) -> tuple[list[str], list[str]]:
+def artifact_support(path: Path, source: str, business: str, scope: str, *, product_version=None) -> tuple[list[str], list[str]]:
+	if business in LANGUAGE_DISTRIBUTIONS:
+		targets = list(language_support(path.name, business, product_version))
+		return targets, targets
 	if scope not in ('any', 'wasm32'):
 		return [scope], [scope]
 	if scope == 'wasm32':
@@ -483,6 +499,8 @@ def read_business(root: Path, target: str) -> dict:
 			raise ValueError('Missing/stale business artifact: ' + str(path))
 		if item.get('mode') not in (0o644, 0o755) or (os.name != 'nt' and item['mode'] != (path.stat().st_mode & 0o777)):
 			raise ValueError('Business artifact permissions mismatch: ' + name)
+		if business in LANGUAGE_DISTRIBUTIONS:
+			verify_language_artifact(path, business, manifest['version'])
 		if business in ('CSharp', 'Python') and (name.endswith(('.whl', '.nupkg', '.snupkg')) or Path(name).name.startswith('veroscript-')):
 			if distribution_identity(path) != (business, manifest['version']):
 				raise ValueError('Ecosystem metadata/business version mismatch')
@@ -518,9 +536,12 @@ def read_business(root: Path, target: str) -> dict:
 			manifest[key] = value
 	if binding_build is not None and manifest.get('dependencies', {}).get('CoreSDK', {}).get('version') != binding_version:
 		raise ValueError('Feature SDK lacks its exact CoreSDK dependency')
+	if business in LANGUAGE_DISTRIBUTIONS:
+		verify_language_inventory(business, manifest['version'], (Path(source).name for source in sources))
 	actual_support, actual_consumers = set(), set()
 	for item in manifest['artifacts']:
-		supported, consumers = artifact_support(root / item['path'], item['sourcePath'], business, target)
+		supported, consumers = artifact_support(root / item['path'], item['sourcePath'], business, target,
+			product_version=manifest['version'])
 		actual_support.update(supported)
 		actual_consumers.update(consumers)
 	if manifest['supportedTargets'] != sorted(actual_support) or manifest['consumerTargets'] != sorted(actual_consumers):
@@ -790,7 +811,7 @@ def _collection_inventory(root: Path) -> dict:
 	identities = {}
 	for leaf, manifest in leaves.values():
 		for item in manifest['artifacts']:
-			if item['path'].endswith(('.nupkg', '.snupkg', '.whl')) or (manifest['business'] == 'Python'
+			if item['path'].endswith(('.nupkg', '.snupkg', '.whl', '.tgz', '.crate')) or (manifest['business'] == 'Python'
 					and Path(item['path']).name.startswith('veroscript-') and item['path'].endswith('.tar.gz')):
 				name = Path(item['path']).name
 				if name in identities and identities[name] != item['sha256']:
@@ -859,6 +880,13 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 				raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
 	retained = _dependency_closure(root, records)
 	manifests = composed_businesses(root, index)
+	if target == 'any':
+		for business in ('JavaScript', 'Lua'):
+			if business not in manifests:
+				continue
+			manifest = manifests[business]
+			for item in manifest['artifacts']:
+				verify_bound_interop(Path(item['_leaf']) / item['path'], business, manifest['version'], root)
 	if require_complete:
 		if target not in RELEASE_TARGETS or not set(target_businesses(target)).issubset(manifests):
 			raise ValueError('Incomplete publication: missing businesses for the selected target')
@@ -1053,10 +1081,11 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 	if len(publication_targets) != len(set(publication_targets)) or any(scope not in RELEASE_TARGETS for scope in publication_targets):
 		raise ValueError('Invalid or duplicate shared publication consumers')
 	if shared_consumers and (set(selected) - PORTABLE_BUSINESSES
-			or any(not set(selected).issubset(target_businesses(scope)) for scope in shared_consumers)):
-		raise ValueError('Only portable Resources and editor businesses can update multiple consumer indexes together')
-	if rebuild_local_resources and (selected != ['Resources'] or 'Resources' in identity.get('partialBusinesses', [])):
-		raise ValueError('Local same-version rebuild requires a complete Resources-only candidate')
+			or any(not set(selected).issubset(target_businesses(scope, optional=True)) for scope in shared_consumers)):
+		raise ValueError('Only shared distributions can update multiple consumer indexes together')
+	if rebuild_local_resources and ('Resources' not in publishing
+			or publishing - {'Resources', *LANGUAGE_DISTRIBUTIONS} or 'Resources' in identity.get('partialBusinesses', [])):
+		raise ValueError('Local same-version rebuild requires complete Resources and may include language downloads')
 	identity = {**identity, 'businessVersions': identity.get('businessVersions') or {b: identity['version'] for b in ALL_BUSINESSES}}
 	require_business_layout(root)
 	if (root / 'release-index.json').exists():
@@ -1076,7 +1105,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				groups.setdefault((business, scope), []).append(item)
 		if set(selected) != {business for business, scope in groups}:
 			raise ValueError('No candidate artifacts for selected business')
-		refs_by_business = {}
+		refs_by_business, hosts_by_business = {}, {}
 		for (business, scope), items in sorted(groups.items()):
 			v = version(identity['businessVersions'][business])
 			prepared = business_root(stage, business, scope) / v
@@ -1090,7 +1119,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 					raise ValueError('Duplicate classified business artifact')
 				output.parent.mkdir(parents=True, exist_ok=True)
 				shutil.copy2(candidate / item['path'], output)
-				actual, hosts = artifact_support(output, source, business, scope)
+				actual, hosts = artifact_support(output, source, business, scope, product_version=v)
 				support.update(actual)
 				consumer_targets.update(hosts)
 				mode = 0o755 if source.startswith('Resources/') and output.suffix == '.sh' else 0o644
@@ -1132,6 +1161,7 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 						raise ValueError('Local Resources rebuild must update all existing consumers: ' + ', '.join(retaining))
 			ref = {'target': scope, 'version': v, 'manifest': manifest_path, 'sha256': digest(file)}
 			refs_by_business.setdefault(business, []).append(ref)
+			hosts_by_business.setdefault(business, set()).update(consumer_targets)
 			replacements.append((prepared, destination))
 		updated = json.loads(json.dumps(indexes))
 		changed_scopes = set(publication_targets)
@@ -1154,10 +1184,14 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				for field in ('version', 'manifests', 'partial', 'nativeVersion')):
 				entry['qualification'] = previous_entry['qualification']
 			for scope in shared_consumers:
+				if business in LANGUAGE_DISTRIBUTIONS and scope not in hosts_by_business[business]:
+					continue
 				other = updated[scope]['businesses'].get(business, {})
 				shared_reference = {'version': entry['version'], 'manifests': refs, 'partial': entry['partial']}
-				if other.get('qualification') is not None and all(other.get(key, False if key == 'partial' else None) == value
-						for key, value in shared_reference.items()):
+				if (business in LANGUAGE_DISTRIBUTIONS or (business == 'Resources' and rebuild_local_resources)) and qualification is not None:
+					shared_reference['qualification'] = qualification
+				if other.get('qualification') is not None and 'qualification' not in shared_reference and all(
+						other.get(key, False if key == 'partial' else None) == value for key, value in shared_reference.items()):
 					shared_reference['qualification'] = other['qualification']
 				updated[scope]['businesses'][business] = shared_reference
 			for ref in refs:
@@ -1166,7 +1200,9 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 					shared = updated.setdefault(ref['target'], {'businesses': {}})
 					previous_shared = shared['businesses'].get(business, {})
 					shared_entry = {'version': ref['version'], 'manifests': [ref]}
-					if previous_shared.get('version') == ref['version'] and previous_shared.get('manifests') == [ref] and previous_shared.get('qualification') is not None:
+					if (business in LANGUAGE_DISTRIBUTIONS or (business == 'Resources' and rebuild_local_resources)) and qualification is not None:
+						shared_entry['qualification'] = qualification
+					if 'qualification' not in shared_entry and previous_shared.get('version') == ref['version'] and previous_shared.get('manifests') == [ref] and previous_shared.get('qualification') is not None:
 						shared_entry['qualification'] = previous_shared['qualification']
 					shared['businesses'][business] = shared_entry
 		# Resolve every prospective reference and dependency before replacing files.
@@ -1272,6 +1308,7 @@ def publish_component(repo: Path, source: Path, root: Path, business: str, relea
 						  'CSharp': 'languages', 'Python': 'languages', 'Jit': 'jit', 'Vm': 'vm', 'WebAssembly': 'webassembly',
 						  'Resources': 'Resources', **dict.fromkeys(IDE_BUSINESSES, 'ide'),
 						  'Json': 'modules', 'Network': 'modules', 'Http': 'modules', 'WebSocket': 'modules', 'Boost': 'modules', 'Curl': 'modules',
+						  'P2P': 'modules', 'DataChannel': 'modules',
 						  **{business: 'modules' for business in FOUNDATION_BUSINESSES}}
 			retained_sources = {item['path']: item['sourcePath'] for item in old['artifacts']} if old else {}
 			found = 0

@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+#include "VeroScriptCli.h"
+#include "VeroScriptStdioVm.h"
 #include "VeroScriptTooling.h"
-#if VEROSCRIPT_RUNTIME_HAS_VM
-#include "VeroScriptBytecodeVm.h"
-#endif
 
 #include <iostream>
+#include <utility>
 
 #if defined(_WIN32)
 #include <fcntl.h>
 #include <io.h>
 #endif
 
-int main()
+int VeroScript::Cli::Run(int Argc, char** Argv)
 {
 	// Thin alias of `veroscript --debug` (same DAP stdio host).
 	#if defined(_WIN32)
@@ -25,9 +25,9 @@ int main()
 	}
 	#endif
 	VeroScript::Tooling::FDapStdioRunOptions Options;
-	#if VEROSCRIPT_RUNTIME_HAS_VM
-	Options.VmBackendFactory = VeroScript::BytecodeVm::CreateFactory(VeroScript::GetVmHostServices());
-	Options.ScriptCompileExtensions.VmBackendFactory = Options.VmBackendFactory;
-	#endif
+	auto Vm = StdioVmOptions(Argc, Argv);
+	Options.bDisableVmBackend = Vm.bDisableVmBackend;
+	Options.VmBackendFactory = std::move(Vm.VmBackendFactory);
+	Options.VmBackendPath = std::move(Vm.VmBackendPath);
 	return VeroScript::Tooling::VeroScriptDapStdio::Run(std::cin, std::cout, Options);
 }

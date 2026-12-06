@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
@@ -394,7 +394,7 @@ function Copy-VerifiedReleaseWhenMoveIsLocked([string]$Source, [string]$Destinat
 		}
 		& (Join-Path $PSScriptRoot 'verify-veroscript-release.ps1') `
 			-ReleaseDirectory $CopyRoot -Target $Runtime `
-			-RequireSignedInstallers:$RequireSignedInstallers
+			-RequireSignedInstallers:$RequireSignedInstallers -SigningCertificateThumbprint $SigningCertificateThumbprint
 		try {
 			Move-DirectoryWithRetry $CopyRoot $Destination "Publishing the verified release copy"
 		}
@@ -412,7 +412,7 @@ function Copy-VerifiedReleaseWhenMoveIsLocked([string]$Source, [string]$Destinat
 				}
 				& (Join-Path $PSScriptRoot 'verify-veroscript-release.ps1') `
 					-ReleaseDirectory $Destination -Target $Runtime `
-					-RequireSignedInstallers:$RequireSignedInstallers
+					-RequireSignedInstallers:$RequireSignedInstallers -SigningCertificateThumbprint $SigningCertificateThumbprint
 			}
 			catch
 			{
@@ -586,12 +586,16 @@ function Publish-EmbeddedInstaller(
 	if ($InstallerName -notmatch '-(\d+\.\d+\.\d+)-win-(?:x64|arm64)$') {
 		throw 'Invalid installer version.'
 	}
-	$PackageVersion = $Matches[1]
 	$ToolProject = Join-Path $RepoRoot "$ModuleRelative\VeroScriptInstaller\Tool\VeroScriptInstaller.Tool.csproj"
 	$AppProject = Join-Path $RepoRoot "$ModuleRelative\VeroScriptInstaller\App\VeroScriptInstaller.csproj"
 	$Archive = Join-Path $WorkRoot ($InstallerName + '-bundle.zip')
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('run', '--project', $ToolProject, '-c', 'Release', '--', 'verify', '--bundle', $BundleRoot)
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('run', '--project', $ToolProject, '-c', 'Release', '--', 'pack-bundle', '--bundle', $BundleRoot, '--output', $Archive)
+	$MaintenanceRoot = Join-Path $WorkRoot 'windows-maintenance-publish'
+	$Maintenance = Join-Path $MaintenanceRoot 'VeroScriptInstaller.exe'
+	if (-not (Test-Path -LiteralPath $Maintenance -PathType Leaf)) {
+		$Maintenance = Publish-VeroScriptMaintenanceExecutable $RepoRoot $AppProject $Runtime $MaintenanceRoot $SigningCertificateThumbprint $TimestampServer -RequireSignature:$RequireSignedInstallers
+	}
 	$PublishRoot = $null
 	for ($Attempt = 1; $Attempt -le 5; ++$Attempt) {
 		# Antivirus/indexing can briefly retain the newly bundled executable.
@@ -602,7 +606,7 @@ function Publish-EmbeddedInstaller(
 			'-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
 			'-p:EnableCompressionInSingleFile=true', '-p:PublishTrimmed=false',
 			'-p:PublishReadyToRun=false', '-p:DebugType=None', '-p:DebugSymbols=false',
-			"-p:Version=$PackageVersion", "-p:InstallerBundleArchive=$Archive", '-o', $CandidatePublishRoot) -AllowFailure
+			"-p:InstallerBundleArchive=$Archive", "-p:InstallerMaintenanceExecutable=$Maintenance", '-o', $CandidatePublishRoot) -AllowFailure
 		if ($LASTEXITCODE -eq 0) {
 			$PublishRoot = $CandidatePublishRoot
 			break
@@ -724,6 +728,8 @@ try {
 	Require-StandardLibrary (Join-Path $ScriptsRoot 'stdlib')
 	Require-File $WebAssemblyBuildScript
 	Require-File $WebAssemblyVerifyScript
+	if (-not $SkipBuild) { & $WebAssemblyBuildScript -InitializeEnvironmentOnly }
+	& $WebAssemblyVerifyScript -PrerequisitesOnly
 	Require-File $ExamplesValidationScript
 	Require-File $InstallerSigningScript
 	Require-File $CMakeVersionWriter
@@ -743,6 +749,7 @@ try {
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON', '-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON',
 			'-DVEROSCRIPT_BUILD_PACKAGE_MANAGER=ON', '-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON',
 			'-DVEROSCRIPT_BUILD_JSON=ON', '-DVEROSCRIPT_BUILD_NETWORK=ON', '-DVEROSCRIPT_BUILD_HTTP=ON', '-DVEROSCRIPT_BUILD_WEBSOCKET=ON', '-DVEROSCRIPT_BUILD_BOOST=ON', '-DVEROSCRIPT_BUILD_CURL=ON',
+			'-DVEROSCRIPT_BUILD_P2P=ON', '-DVEROSCRIPT_BUILD_DATACHANNEL=ON',
 			'-DVEROSCRIPT_JSON_BUILD_BINDINGS=ON', '-DVEROSCRIPT_NETWORK_BUILD_BINDINGS=ON',
 			'-DVEROSCRIPT_BUILD_PLATFORM=ON', '-DVEROSCRIPT_BUILD_GRAPHICS=ON', '-DVEROSCRIPT_BUILD_AUDIO=ON',
 			'-DVEROSCRIPT_BUILD_SDL3=ON', '-DVEROSCRIPT_VISUAL_SCRIPT_BINDINGS=ON',
@@ -752,6 +759,7 @@ try {
 			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON') + $ModuleVersionArguments)
 		$NativeBuildArguments = @('--build', $BuildRoot, '--config', $Config, '--target',
 			'VeroScriptCli', 'VeroScriptDap', 'VeroScriptLsp', 'VeroScriptCpp', 'VeroScriptRuntime', 'VeroScriptLauncher',
+			'VeroScriptBytecodeVm',
 			'VeroScriptCppFrontend', 'VeroScriptCppBindGen', 'VeroScriptCppTranspiler',
 			'VeroScriptCppAot', 'VeroScriptCSharpAot', 'VeroScriptPythonAot',
 			'VeroScriptCSharp', 'VeroScriptCSharpPackage',
@@ -759,7 +767,7 @@ try {
 			'VeroScriptCSharpTranspiler', 'VeroScriptCSharpTranspilerCli',
 			'VeroScriptCSharpBindGenCli', 'VeroScriptCSharpToolsPackage',
 			'VeroScriptPython', 'VeroScriptPythonFrontend', 'VeroScriptPythonBindGen',
-			'VeroScriptJsonModule', 'VeroScriptNetworkModule', 'VeroScriptHttpModule', 'VeroScriptWebSocketModule', 'VeroScriptBoostModule', 'VeroScriptCurlModule', 'VeroScriptModulePackageTool',
+			'VeroScriptJsonModule', 'VeroScriptNetworkModule', 'VeroScriptHttpModule', 'VeroScriptWebSocketModule', 'VeroScriptBoostModule', 'VeroScriptCurlModule', 'VeroScriptP2PModule', 'VeroScriptDataChannelModule', 'VeroScriptModulePackageTool',
 			'VeroScriptPlatformBindings', 'VeroScriptGraphicsBindings', 'VeroScriptAudioBindings', 'VeroScriptSdl3',
 			'VeroScriptImageBindings', 'VeroScriptFontBindings', 'VeroScriptStbModule', 'VeroScriptFontBackendModule',
 			'VeroScriptGuiScript', 'VeroScriptGuiToolsModule', 'VeroScriptRmlUiModule',
@@ -1106,12 +1114,18 @@ try {
 	$FeatureVersionsFile = Join-Path $WorkRoot 'feature-versions.json'
 	[IO.File]::WriteAllText($FeatureVersionsFile, ($ReleaseConfiguration | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 	$FeatureRelease = Join-Path $WorkRoot 'feature-release'
-	Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'package-veroscript-modules.py'), '--repo-root', $RepoRoot,
+	$FeatureArguments = @((Join-Path $PSScriptRoot 'package-veroscript-modules.py'), '--repo-root', $RepoRoot,
 		'--build-directory', $BuildRoot, '--versions-file', $FeatureVersionsFile, '--candidate-directory', $FeatureRelease,
-		'--business', 'Json', '--business', 'Network', '--business', 'Http', '--business', 'WebSocket', '--business', 'Boost', '--business', 'Curl',
-		'--business', 'Platform', '--business', 'Graphics', '--business', 'Audio', '--business', 'Sdl3',
-		'--business', 'Image', '--business', 'Font', '--business', 'Stb', '--business', 'FontBackend', '--business', 'Gui', '--business', 'RmlUi',
 		'--core-sdk', $SdkDirectory, '--cpp-sdk', $CppRuntime, '--target', $Runtime, '--skip-build')
+	foreach ($Business in $ReleaseConfiguration.sdkModuleBusinesses) {
+		$FeatureArguments += @('--business', $Business)
+	}
+	$GuiIdeFixtureRoot = $null
+	if ('GuiVSCode' -in $IdeBusinesses) {
+		$GuiIdeFixtureRoot = Join-Path $WorkRoot 'ide-gui-fixture'
+		$FeatureArguments += @('--gui-acceptance-fixture', $GuiIdeFixtureRoot)
+	}
+	Invoke-Checked 'python' $FeatureArguments
 	$FeatureBuildIds = @{}
 	$FeatureManifest = Get-Content -LiteralPath (Join-Path $FeatureRelease 'release-manifest.json') -Raw | ConvertFrom-Json
 	foreach ($Business in $FeatureManifest.businessBuildIds.PSObject.Properties) {
@@ -1148,6 +1162,7 @@ try {
 			'--versions-file', $IdeVersionsFile, '--out-root', $IdeOutput, '--runtime-directory', $RuntimeDirectory,
 			'--jit-backend', (Join-Path $JitPackageDirectory 'VeroScriptJitAsmJit.dll'), '--target', $Runtime)
 		foreach ($Business in $IdeBusinesses) { $IdeArguments += @('--business', $Business) }
+		if ($GuiIdeFixtureRoot) { $IdeArguments += @('--gui-test-project', (Join-Path $GuiIdeFixtureRoot 'project')) }
 		Invoke-Checked 'python' $IdeArguments
 		Copy-Directory (Join-Path $IdeOutput 'ide') (Join-Path $ReleaseRoot 'ide')
 		$IdeManifest = Get-Content -LiteralPath (Join-Path $IdeOutput 'release-manifest.json') -Raw | ConvertFrom-Json
@@ -1222,7 +1237,7 @@ try {
 
 	& (Join-Path $PSScriptRoot 'verify-veroscript-release.ps1') `
 		-ReleaseDirectory $ReleaseRoot -Target $Runtime `
-		-RequireSignedInstallers:$RequireSignedInstallers
+		-RequireSignedInstallers:$RequireSignedInstallers -SigningCertificateThumbprint $SigningCertificateThumbprint
 
 	$PublicationArguments = @('publish', '--repo-root', $RepoRoot, '--candidate', $ReleaseRoot, '--release-directory', $OutputRoot)
 	foreach ($Business in $Businesses) {

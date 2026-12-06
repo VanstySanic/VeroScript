@@ -1,6 +1,6 @@
 # VeroScriptGuiJetBrains
 
-Optional GUI companion for the VeroScript Rider plugin, covering markup/styles and GUI check, bake and preview tasks.
+Optional GUI companion for the VeroScript plugin on IntelliJ IDEA and JetBrains Rider. It covers markup and style editing, checking, baking and preview.
 
 ## Documentation
 

@@ -105,6 +105,8 @@ Le code de sortie du processus CLI est le résultat final du script : la valeur 
 
 Un Runtime complet fournit son interpréteur compatible dans `Vm/` ; conservez ce répertoire au déploiement. `--vm-backend=vs-bytecode` sélectionne celui livré. Les autres ID simples se résolvent uniquement dans l’environnement installé explicitement sélectionné avec support des paquets ; l’installation seule ne les sélectionne pas. Les chemins de fichier/répertoire partent du répertoire de lancement et doivent correspondre au Runtime. `--vm-backend` choisit l’interpréteur, `--backend=vm|mixed|jit` la politique et `--jit-backend` l’implémentation JIT. Les processeurs de compilation en script exigent aussi cet interpréteur ; une vérification ordinaire n’exécute pas le programme d’entrée.
 
+Les outils autonomes `veroscript-dap` et `veroscript-lsp` utilisent le moteur correspondant dans `Vm/` à côté de leur exécutable. Indiquez `--vm-backend=<fichier-ou-répertoire>` pour choisir un moteur compatible ou `auto` ou `vs-bytecode` pour le moteur fourni. Les chemins relatifs partent du répertoire de lancement de l’outil. DAP le charge au lancement de la cible de débogage. LSP le charge lors de l’exécution d’une extension de compilation scriptée. L’option `--vm-backend=none` désactive le moteur. L’analyse LSP ordinaire reste disponible. Utilisez `./none` pour un fichier ou un répertoire de ce nom.
+
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
 veroscript --vm-backend=./custom-vm script.vs

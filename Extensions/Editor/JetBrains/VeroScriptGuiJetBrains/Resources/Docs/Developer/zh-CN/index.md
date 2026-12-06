@@ -1,11 +1,11 @@
-# Rider GUI 插件开发
+# JetBrains GUI 插件开发
 
 ## 归属与依赖
 
 [插件描述文件](../../../META-INF/plugin.xml) 是插件标识及基础插件依赖的正本。基础 VeroScript 项目提供 Runtime 路径、编译设置和 VS 词法着色，不重复打包其类。[Gradle 的 localPlugin 项目依赖](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html#local-plugin) 用于开发、测试和 IDE 沙箱；两个安装 ZIP 仍然独立。
 
-使用 JDK/JVM 25、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle 插件 2.19.0。
-SDK 固定为 Rider 2026.2.2，最低构建 `262.10315.191`，严格上界为 `262.*`；其他分支需要
+使用 JDK/JVM 21、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle 插件 2.19.0。
+SDK 固定为 Rider 2026.1.2，最低构建 `261.24374.151`，上界为 `262.*`；其他分支需要
 另行验证。不内置原生工具或提供者。根 MIT 许可打入 `META-INF/LICENSE`，Gradle Wrapper
 原始声明保存在 `Resources/Licenses`。
 
@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。通过
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安装 SDK。显式根任务路径避免误选所有子项目
-测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.2.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
+测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.3.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
 
 基础插件尚未发布时，单独执行 `:verifyPlugin` 无法从 Marketplace 解析这项依赖。
 应使用官方 Plugin Verifier CLI 同时校验两个 ZIP：在 `plugins.txt` 中逐行写入两者的绝对路径，

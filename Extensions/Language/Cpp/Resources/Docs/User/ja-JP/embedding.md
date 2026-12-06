@@ -7,8 +7,8 @@ VeroScript は C++ ホストに埋め込むことができます。ホストは�
 Core は暗黙のインタープリタを提供しません。以下の例では別途配布される静的バイトコード VM を使用します。両方の SDK パッケージを検索して両方のターゲットにリンクし、エンジン設定または Session ごとに明示的に設定してください。リンクだけではバックエンドは選択されません。
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -454,6 +454,10 @@ SessionのSetNumericLimits/GetNumericLimitsはFNumericLimitsを設定します�
 アプリケーションを明示的に再読み込みするには、待機中の所有スレッドで `PrepareReloadApplication` を呼び出します。`main` を実行せずに候補を初期化し、準備が整うと `Prepared` になります。`CommitReload` で候補を公開するか、`RollbackReload` で元のプログラムを復元します。確定までは通常の実行、保持値の読み取り、設定変更が停止されます。
 
 `FReloadMigration` を取るオーバーロードでは、型、グローバル、関数の正規名を旧名から新名へ一対一で対応付けます。モジュール修飾やオーバーロードシグネチャがある場合は含めます。`HostKeys` は同じトランザクションで保持済みホストキーを再索引します。同じ登録型とキープロトコルの別々のハンドルを使い、検証中のハッシュを維持します。
+
+<a id="selective-root-retirement"></a>
+
+アプリケーションの置き換え時に特定の値ルートを破棄するには、同じ Session の `RetainMigratableValue` で保持した有効なルートを `std::vector<FValueRoot>` にまとめ、`PrepareReloadApplication(app, migration, retire)` に渡します。確定までは読み取りが一時停止されます。`CommitReload` は、同じハンドルのコピーを含め、選択したルートを無効にします。`RollbackReload` が成功すると、元の値を再び読み取れます。引数が 1 個または 2 個のオーバーロードでは、破棄対象を選択せず、条件を満たすすべてのルートを移行します。同じ値を保持する別のルートには、通常の移行規則が適用されます。
 
 所有スレッドで `GetReloadStatus()` を読みます。`OperationId` は `PreviousGeneration`、`CandidateGeneration`、`CurrentGeneration`、`CommittedGeneration` と独立しています。ロールバックで有効な世代が復元され、後続の候補には新しい世代番号が割り当てられます。`Rejected` は未適用、`Pending` はステージ済み、`RolledBack` は復元完了、`Applied` は初期化コミット済み、`AppliedWithErrors` はその後の業務実行または退役値のクリーンアップ失敗です。`ResetRequired` は `RequiresReset()` と一致し、以降の実行を禁止します。復元や清掃を完了できない場合は Session を作り直します。直近の受理済みリロード要求の状態を返し、ネイティブホストの副作用はロールバックしません。
 

@@ -2,6 +2,8 @@
 
 Choisissez le paquet correspondant à votre système et à votre architecture. Runtime exécute les scripts et fournit CLI, LSP et DAP ; les SDK permettent d’intégrer VeroScript dans une application hôte. Les installateurs déploient les composants sélectionnés. Les archives portables peuvent être extraites dans le répertoire de votre choix.
 
+Les installateurs Windows de la version 0.3.1 et les programmes de maintenance qu’ils contiennent sont distribués sans signature de code.
+
 ## Choisir un produit
 
 | Produit | Usage |
@@ -24,11 +26,11 @@ Pour une collection indexée, ouvrez `release-index.json` et suivez l’entrée 
 
 Sous Windows, lancez l’installateur `.exe`. Sous Linux, extrayez le `.tar.gz` puis lancez son programme ; sous macOS, ouvrez le `.dmg` puis lancez son `.app`. Suivez l’assistant : composants fonctionnels, dossier de destination, associations de fichiers si proposées, vérification des choix, puis installation. Les boutons Suivant et Précédent permettent de changer de page ; les longues listes de composants sont réparties sur plusieurs pages sans faire défiler la fenêtre. La documentation et les exemples ne sont pas proposés comme options d’installation. L’installateur est autonome et ne requiert pas de .NET Runtime séparé sur la machine cible. L’ajout de Runtime au `PATH` est désactivé par défaut ; ouvrez un nouveau terminal après l’avoir activé.
 
-L’installateur recherche les enregistrements valides du même produit uniquement dans ses dossiers de destination de composants actuels. Il entre en mode mise à jour lorsqu’il y trouve une installation correspondante, y compris pour un paquet reconstruit de même version. Les mises à jour préservent les fichiers créés par l’utilisateur. Un conflit entre un fichier du nouveau paquet et un fichier utilisateur fait échouer l’opération ; déplacez le fichier en conflit avant de réessayer. Désélectionner un composant facultatif installé supprime ses fichiers gérés, mais conserve les fichiers utilisateur. Désactiver l’option PATH ne retire que les entrées appartenant à cet enregistrement.
+L’installateur recherche les enregistrements valides du même produit dans les racines choisie et par défaut. Sous Windows, il vérifie aussi les inscriptions VeroScript et les chemins Runtime locaux de l’utilisateur. Vous pouvez sélectionner un enregistrement `.veroscript-install.json`. Une installation correspondante dans le dossier choisi peut être mise à jour, y compris avec un paquet reconstruit de même version. Les mises à jour préservent les fichiers créés par l’utilisateur. Un conflit entre un fichier du nouveau paquet et un fichier utilisateur fait échouer l’opération ; déplacez le fichier en conflit avant de réessayer. Désélectionner un composant facultatif installé supprime ses fichiers gérés, mais conserve les fichiers utilisateur. Désactiver l’option PATH ne retire que les entrées appartenant à cet enregistrement.
 
 Lorsqu’une installation existante est détectée, son enregistrement fournit les valeurs par défaut uniquement pour les choix de composants, de PATH et d’associations prises en charge que vous n’avez pas modifiés. Les confirmations de mise à jour et de désinstallation indiquent explicitement la suppression d’une entrée PATH appartenant à l’installation.
 
-La racine d’installation est le dossier parent choisi dans l’assistant, pas un dossier de composant tel que `SDK/Core/<version>`. Les composants des produits intégrés utilisent des dossiers versionnés : une autre version du produit peut coexister avec l’ancienne sous la même racine. L’installateur ne recherche, ne migre et ne désinstalle pas automatiquement les autres versions. Pour remplacer une ancienne version, installez et vérifiez la nouvelle, puis désinstallez l’ancienne avec son installateur original et son enregistrement. Pour changer de racine, installez dans la nouvelle, copiez vos fichiers personnels et désinstallez l’ancienne installation à partir de son enregistrement ; ne déplacez pas directement les dossiers de composants gérés.
+La racine d’installation est le dossier parent choisi dans l’assistant, pas un dossier de composant tel que `SDK/Core/<version>`. Les composants des produits intégrés utilisent des dossiers versionnés : une autre version du produit peut coexister avec l’ancienne sous la même racine. Sur la page de destination, sélectionnez une installation existante pour vérifier son remplacement, la désinstaller ou reprendre une opération interrompue. Laissez ce choix vide pour conserver une autre version en parallèle. Sauvegardez vos fichiers avant de changer la racine d’installation.
 
 ## Fichiers runtime natifs Windows
 
@@ -43,36 +45,46 @@ Choisissez une seule opération ci-dessous. Remplacez les chemins de l’install
 Réparation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Désinstallation uniquement:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
-La désinstallation ne retire que les fichiers gérés, les entrées PATH et les valeurs d’association et d’icône appartenant encore à cette installation ; les répertoires contenant des fichiers utilisateur demeurent. Après une interruption, la lecture de l'enregistrement, la réparation ou la désinstallation commence par récupérer la transaction. Ne supprimez pas manuellement `.veroscript-transaction-*.json`, les répertoires de staging ou de sauvegarde.
+Sous Windows, les nouvelles installations apparaissent dans Paramètres → Applications → Applications installées pour l’utilisateur actuel. La désinstallation fonctionne hors ligne. Pour une installation ancienne sans inscription, utilisez l’assistant ou la commande avec l’enregistrement ci-dessus.
+
+La désinstallation ne retire que les fichiers gérés, les entrées PATH et les valeurs d’association et d’icône appartenant encore à cette installation ; les répertoires contenant des fichiers utilisateur demeurent. Après une interruption, sélectionnez l’installation concernée sur la page de destination et choisissez Récupérer l’installation avant de réessayer. Ne supprimez pas manuellement `.veroscript-transaction-*.json`, les répertoires de staging ou de sauvegarde.
+
+<a id="retained-original-files"></a>
+
+Si l’installateur conserve des fichiers d’origine non gérés à l’issue d’une opération ou après sa récupération, l’assistant affiche le chemin absolu du répertoire de sauvegarde. Ouvrez ce chemin pour retrouver les fichiers d’origine.
 
 ## Consommer les SDK CMake
 
 Ajoutez la racine SDK extraite à `CMAKE_PREFIX_PATH` :
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
 Le Core SDK fournit `VeroScript::VeroScript` et `VeroScript::VeroScriptTooling`. Ses cibles importées transmettent les exigences de compilation des en-têtes publics. Le backend JIT est un module distinct ; Core n’exporte pas `VeroScript::asmjit`. Les bibliothèques C++/AOT appartiennent au produit C++ distinct. Pour une installation par installateur, ajoutez `<install-root>/SDK/Core/<version>` à `CMAKE_PREFIX_PATH` ; `<install-root>` est la destination choisie dans l’assistant. Obtenez les exemples séparément ; ils ne sont inclus ni dans le SDK portable ni dans l’installateur actuel.
 
+<a id="linux-package-manager-prerequisites"></a>
+
+Lorsque vous utilisez le paquet CMake installé `VeroScriptPackageManager` de la distribution Linux du Core SDK, installez les en-têtes de développement et les bibliothèques de liaison d’OpenSSL 3 pour l’architecture cible. Cela vaut aussi pour l’exemple officiel `EmbedMinimal` lorsqu’il active la cible PackageManager. Sur AlmaLinux ou RHEL, installez le paquet `openssl-devel`. Si OpenSSL est installé dans un emplacement non standard, indiquez son préfixe d’installation dans `OPENSSL_ROOT_DIR`.
+
 Le SDK C++ exige le Core SDK correspondant et son répertoire `Runtime` :
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -97,20 +109,20 @@ Obtenez séparément la distribution Resources correspondante. Ouvrez `Resources
 L’installateur fournit l’anglais, le français, le japonais, le coréen et les chinois simplifié et traditionnel. Choisissez la langue dans la fenêtre ou passez `--language` au lancement. Par défaut il suit la langue d’interface du système, avec repli en anglais si aucune langue ne correspond. Ce choix concerne l’installateur ; utilisez CLI `--lang` ou les API des SDK pour les diagnostics. Dans cet exemple Windows, remplacez le chemin et la version par votre fichier téléchargé :
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language fr-FR
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language fr-FR
 ```
 
 ## Installation Linux/macOS
 
-Sous Linux, extrayez l’installateur `.tar.gz` adapté à `linux-x64` ou `linux-arm64`, puis lancez son programme. Sous macOS, ouvrez le `.dmg` adapté à `macos-x64` ou `macos-arm64` et lancez son installateur `.app`. Un bureau graphique est nécessaire. Réparation et désinstallation acceptent les mêmes options d’enregistrement que sous Windows. Les exemples ci-dessous utilisent Linux ; sous macOS, définissez `installer` sur le chemin de l’installateur original `<installer>.app/Contents/MacOS/VeroScriptInstaller` et omettez `chmod` pour une application sur une image en lecture seule. Remplacez les chemins par les vôtres. Préservez les permissions exécutables à l’extraction des archives portables Runtime/SDK.
+Sous Linux, extrayez l’installateur `.tar.gz` adapté à `linux-x64` ou `linux-arm64`, puis lancez son programme. Sous macOS, ouvrez le `.dmg` adapté à `macos-x64` ou `macos-arm64` et lancez son installateur `.app`. Un bureau graphique est nécessaire. Réparation et désinstallation acceptent les mêmes options d’enregistrement que sous Windows. Les exemples ci-dessous utilisent Linux ; sous macOS, définissez `installer` sur le chemin de l’installateur original `<installer>.app/Contents/MacOS/VeroScriptInstaller` et omettez `chmod` pour une application sur une image en lecture seule. Remplacez les chemins par les vôtres. Préservez les permissions exécutables à l’extraction des archives portables Runtime/SDK. Si l’archive contient `VeroScriptInstaller.Payload.zip`, extrayez les deux fichiers ensemble.
 
 Choisissez une seule opération ci-dessous. Remplacez les chemins de l’installateur et de l’enregistrement par les vôtres. Chaque commande ouvre sa fenêtre et attend votre confirmation.
 
 Réparation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -118,8 +130,8 @@ chmod +x "$installer"
 Désinstallation uniquement:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -131,7 +143,7 @@ Le texte complet de la [licence MIT](../../../../../LICENSE) du projet est inclu
 L’exemple utilise temporairement UTF-8 pour afficher correctement les caractères des avis dans Windows PowerShell 5.1, puis rétablit l’encodage initial du terminal.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

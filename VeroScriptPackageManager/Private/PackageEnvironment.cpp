@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 #include "PackageInstalledInternal.h"
-#include "VeroScriptCommandLine.h"
+#include "VeroScriptAst.h"
+#include "VeroScriptPackageCommandLine.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptVmBackendLoader.h"
 #include "VeroScriptNativeExtensionLoader.h"
 #include "VeroScriptRuntime.h"
-#include "VeroScriptNetworkProviderHost.h"
+#include "VeroScriptScriptFragment.h"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -33,6 +34,270 @@ namespace VeroScript::Packages
 
 	namespace
 	{
+		using FAnalysisImports = std::map<std::string, std::string, std::less<>>;
+
+		using FAnalysisFormatClaims = std::map<std::string, std::vector<std::pair<std::string, std::string>>>;
+
+		void ClaimAnalysisFormats(FAnalysisFormatClaims& Claims, const FInstalledPackage& Package,
+		    const J& Formats, const FModuleEnvironment& Environment)
+		{
+			for (auto Format = Formats.begin(); Format != Formats.end(); ++Format)
+			{
+				auto& Owners = Claims[Format.key()];
+				for (const auto& Claim : Owners)
+				{
+					const auto& Owner = Claim.first;
+					const auto& Name = Claim.second;
+					const auto& Scopes = Environment.GetDescription().Scopes;
+					const bool Overlap = std::any_of(Scopes.begin(), Scopes.end(), [&](const auto& Scope)
+					{
+						return Environment.CanAccessOwner(Scope.Id, Owner) &&
+						    Environment.CanAccessOwner(Scope.Id, Package.TextDomain);
+					});
+					if (Overlap)
+						Fail("analysis-source-extension-conflict",
+						    Format.key() + " is claimed by analysis compilers in " + Name + " and " + Package.Name,
+						    Package.Name);
+				}
+				Owners.emplace_back(Package.TextDomain, Package.Name);
+			}
+		}
+
+		class FFrameworkAnalysisProcessor final : public ICompileProcessor
+		{
+		public:
+			FFrameworkAnalysisProcessor(std::unique_ptr<ICompileProcessor> Processor,
+			    std::shared_ptr<const FModuleEnvironment> Environment, std::string Owner)
+			    : Processor(std::move(Processor)), Environment(std::move(Environment)), Owner(std::move(Owner)) {}
+
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			{
+				if (Snapshot != Context.Snapshot)
+				{
+					Declarations.clear();
+					std::map<std::string_view, bool> Modules;
+					if (const auto* Program = Context.Program)
+					{
+						for (const auto& Module : Program->PackageSourceModules)
+						{
+							if (Module.bFromPackage && !Module.SourceOwnerId.empty())
+								Modules.try_emplace(Module.ModulePath, Module.SourceOwnerId == Owner);
+						}
+						for (const auto& [Module, SourceOwner] : Program->ModuleSourceOwners)
+							Modules.try_emplace(Module, SourceOwner == Owner);
+					}
+					for (const auto& Declaration : Context.Declarations)
+					{
+						if (Context.CheckCancelled) Context.CheckCancelled();
+						const auto [Module, Inserted] = Modules.try_emplace(Declaration.ModulePath, false);
+						if (Inserted) Module->second = Environment->GetSourceOwner(Declaration.ModulePath) == Owner;
+						if (Module->second) Declarations.push_back(Declaration);
+					}
+					Snapshot = Context.Snapshot;
+				}
+				// The framework needs its complete schema, but other modules must not contribute annotations.
+				const FCompileProcessingContext Framework{Context.Phase, Context.Event, Context.Snapshot,
+				    Context.ModuleId, Context.EventId, Context.Declaration, Context.Annotation, Context.Comment,
+				    Context.Syntax, Context.Source, Declarations, Context.SourceMetadata, Context.CheckCancelled,
+				    Context.ReadDependency, Context.Program, Context.ReadResource, Context.ResourceRequester, Context.Blocks};
+				Processor->Process(Framework, Output);
+			}
+
+		private:
+			std::unique_ptr<ICompileProcessor> Processor;
+			std::shared_ptr<const FModuleEnvironment> Environment;
+			std::string Owner;
+			std::optional<std::uint64_t> Snapshot;
+			std::vector<FAnnotationDeclarationView> Declarations;
+		};
+
+		bool DescribeAnalysisCompiler(const FCoreEnvironmentOptions::FAnalysisCompiler& Compiler,
+		    const FInstalledPackage& Package, const J& Entry, const std::string& Provider,
+		    const std::shared_ptr<const FModuleEnvironment>& Environment, std::vector<FCompileProcessorDesc>& Processors,
+		    std::string& Error, const FWork& Work, bool bFrameworkOnly = false)
+		{
+			const auto& Formats = Entry.at("sourceExtensions");
+			const auto* Framework = Environment->FindModule(Compiler.FrameworkModule);
+			if (Package.Version != Compiler.Version || Entry.at("componentVersion") != Compiler.Version ||
+			    Formats.size() != 1 || !Formats.contains(Compiler.SourceExtension) ||
+			    !Framework || Framework->OwnerId != Package.TextDomain ||
+			    Framework->ContentIdentity != Compiler.FrameworkContentIdentity)
+			{
+				Error = "The installed package does not match the host compiler's framework identity.";
+				return false;
+			}
+			Work.Check();
+			std::vector<FCompileProcessorDesc> Descriptions;
+			const auto& Describe = bFrameworkOnly ? Compiler.DescribeFramework : Compiler.Describe;
+			if (!Describe(*Framework, Descriptions, Error)) return false;
+			Work.Check();
+			for (auto& Description : Descriptions)
+			{
+				Description.Origin.ProviderId = bFrameworkOnly ? Package.TextDomain : Provider;
+				Description.ConfigurationKey += ':' + Framework->ContentIdentity;
+				if (bFrameworkOnly)
+				{
+					Description.Origin.bExported = false;
+					Description.ConfigurationKey += ":framework";
+					if (Description.Factory)
+					{
+						Description.Factory = [Factory = std::move(Description.Factory), Environment,
+						    Owner = Package.TextDomain]() -> std::unique_ptr<ICompileProcessor>
+						{
+							auto Processor = Factory();
+							if (!Processor) return {};
+							return std::make_unique<FFrameworkAnalysisProcessor>(std::move(Processor), Environment, Owner);
+						};
+					}
+				}
+				Processors.push_back(std::move(Description));
+			}
+			return true;
+		}
+
+		FAnalysisImports BuildAnalysisImports(const J& Declarations)
+		{
+			FAnalysisImports Result;
+			for (auto Item = Declarations.begin(); Item != Declarations.end(); ++Item)
+			{
+				auto& Source = Result[Item.key()];
+				for (const auto& Module : *Item)
+					Source += "export import " + Module.dump() + ";\n";
+			}
+			return Result;
+		}
+
+		class FAnalysisSourceProcessor final : public ICompileProcessor
+		{
+		public:
+			FAnalysisSourceProcessor(std::string Package, std::string Owner, std::string Failure, FAnalysisImports Formats,
+			    FAnalysisImports SourceImports, std::shared_ptr<const FModuleEnvironment> Environment)
+			    : Package(std::move(Package)), Owner(std::move(Owner)), Failure(std::move(Failure)), Formats(std::move(Formats)),
+			      SourceImports(std::move(SourceImports)), Environment(std::move(Environment)) {}
+
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			{
+				if (!Context.Source) return;
+				const auto& File = Context.ModuleId;
+				const auto SourceOwner = Environment->GetSourceOwner(File);
+				if (!Environment->CanAccessOwner(SourceOwner, Owner)) return;
+				FSourceRange Range;
+				Range.SourceId = Context.Source->Id;
+				Range.End = Context.Source->Text.size();
+				const auto Extension = PathUtil::ToUtf8(PathUtil::FromUtf8(File).extension());
+				if (const auto Format = Formats.find(Extension); Format != Formats.end())
+				{
+					FScriptError Error;
+					Error.MessageId = "package.analysis.source_processor_unavailable";
+					Error.Message = "Package " + Package + " processes " + Extension +
+					    " in the CLI build. Native compiler processors are unavailable in package analysis.";
+					if (!Failure.empty()) Error.Message += " " + Failure;
+					if (!Format->second.empty())
+					{
+						Output.EditSource(std::move(Range), Format->second);
+						Error.Severity = ECompileDiagnosticSeverity::Warning;
+						Error.Message += " Public declarations are available.";
+					}
+					Error.Location = FSourceLocation{File, 1, 1};
+					Error.bPhysicalLocation = true;
+					Output.ReportDiagnostic(std::move(Error));
+					return;
+				}
+				if (SourceOwner == Owner || Extension != ".vs" || SourceImports.empty() ||
+				    std::none_of(SourceImports.begin(), SourceImports.end(), [&](const auto& Import)
+				    {
+					    return Context.Source->Text.find(Import.first) != std::string::npos;
+				    })) return;
+				if (Context.CheckCancelled) Context.CheckCancelled();
+				const auto Tokens = TokenizeScript(Context.Source->Text, File);
+				std::set<std::string_view> Imports;
+				for (const auto& Token : Tokens.Tokens)
+				{
+					if (Token.Kind != ETokenKind::Identifier) continue;
+					const auto Import = SourceImports.find(Token.Lexeme);
+					if (Import != SourceImports.end()) Imports.insert(Import->second);
+				}
+				if (Imports.empty()) return;
+				std::string Projection = "\n\n";
+				for (const auto Source : Imports) Projection += Source;
+				Range.Begin = Range.End;
+				Output.EditSource(std::move(Range), std::move(Projection));
+			}
+
+		private:
+			std::string Package;
+			std::string Owner, Failure;
+			FAnalysisImports Formats, SourceImports;
+			std::shared_ptr<const FModuleEnvironment> Environment;
+		};
+
+		FCompileProcessorDesc MakeAnalysisSourceProcessor(const std::string& Provider,
+		    const FInstalledPackage& Package, const J& Entry,
+		    const std::shared_ptr<const FModuleEnvironment>& Environment, std::string Failure)
+		{
+			const auto Extensions = Entry.value("sourceExtensions", J::object());
+			const auto SourceImports = Entry.value("analysisImports", J::object());
+			FCompileProcessorDesc Processor;
+			Processor.Origin.ProviderId = Provider;
+			Processor.ProcessorId = "package-analysis:" + Provider;
+			Processor.Version = "1";
+			Processor.ConfigurationKey = J{Extensions, SourceImports, Failure}.dump();
+			Processor.Phases = CompilePhaseMask(ECompileProcessingPhase::RawSource);
+			Processor.Operations = CompileOperationMask(ECompileOperation::EditSource);
+			Processor.Subscriptions.push_back({ECompileProcessingEvent::Module});
+			Processor.Factory = [Name = Package.Name, Owner = Package.TextDomain, Environment,
+			    Failure = std::move(Failure), Formats = BuildAnalysisImports(Extensions),
+			    Imports = BuildAnalysisImports(SourceImports)]()
+			{
+				return std::make_unique<FAnalysisSourceProcessor>(Name, Owner, Failure, Formats, Imports, Environment);
+			};
+			return Processor;
+		}
+
+		class FDeferredCommandLineRegistration final : public IDeferredCommandLineExtensionService
+		{
+		public:
+			bool Register(FDeferredCommandLineRegister Register, void* Data, std::string& Error) const override
+			{
+				if (!Open || !Register || Callback)
+				{
+					Error = "invalid or duplicate deferred command-line registrar";
+					return false;
+				}
+				Callback = Register;
+				UserData = Data;
+				Error.clear();
+				return true;
+			}
+
+			void Close() { Open = false; }
+			bool HasRegistrar() const { return Callback != nullptr; }
+
+			bool Activate(const ICommandLineExtensionService& Cli, std::string& Error)
+			{
+				const auto Register = std::exchange(Callback, nullptr);
+				const auto Data = std::exchange(UserData, nullptr);
+				try
+				{
+					return Register && Register(Cli, Data, Error);
+				}
+				catch (const std::exception& Failure)
+				{
+					Error = Failure.what();
+				}
+				catch (...)
+				{
+					Error = "deferred command-line registrar threw an exception";
+				}
+				return false;
+			}
+
+		private:
+			bool Open = true;
+			mutable FDeferredCommandLineRegister Callback = nullptr;
+			mutable void* UserData = nullptr;
+		};
+
 		std::string NativeIdentity(const fs::path& P, const FWork& W)
 		{
 			NoLinks(P);
@@ -327,6 +592,82 @@ namespace VeroScript::Packages
 		}
 		return false;
 	}
+	std::vector<FPackageCommandLineEntry> FInstalledEnvironment::GetCommandLineEntries() const
+	{
+		std::vector<FPackageCommandLineEntry> Result;
+		for (const auto& Package : Impl->Packages)
+		{
+			if (!Package.Enabled) continue;
+			const auto Entries = Parse(Package.ManifestJson, {}).value("entries", J::object());
+			for (const auto& Native : Entries.value("native", J::array()))
+			{
+				const auto& Roles = Native.at("roles");
+				if (std::find(Roles.begin(), Roles.end(), "cli") == Roles.end()) continue;
+				auto& Entry = Result.emplace_back();
+				Entry.Package = Package.Name;
+				Entry.Entry = Native.at("id");
+				if (const auto Cli = Native.find("commandLine"); Cli != Native.end())
+				{
+					Entry.Commands = Cli->value("commands", std::vector<std::string>{});
+					Entry.Options = Cli->value("options", std::map<std::string, bool>{});
+					Entry.Declared = true;
+				Entry.CompileOnlyCommands = Cli->value("compileOnly", std::vector<std::string>{});
+				}
+			}
+		}
+		return Result;
+	}
+
+	void Detail::AddBackendOptions(const J& Manifest, std::map<std::string, std::string>& Options)
+	{
+		const auto Add = [&](const std::string& Name, const std::string& Service)
+		{
+			const auto Found = Options.emplace(Name, Service);
+			if (!Found.second && Found.first->second != Service)
+			{
+				Fail("backend-option", "conflicting service declarations for --" + Name);
+			}
+		};
+		const auto Entries = Manifest.value("entries", J::object());
+		for (const auto& Backend : Entries.value("backends", J::array()))
+		{
+			const auto& Service = Backend.at("service").get_ref<const std::string&>();
+			Add(Service + "-backend", Service);
+		}
+		const auto Aliases = Entries.value("backendOptions", J::object());
+		for (auto I = Aliases.begin(); I != Aliases.end(); ++I)
+		{
+			Add(I.key(), I->get_ref<const std::string&>());
+		}
+	}
+
+	bool FInstalledEnvironment::GetBackendOptions(std::map<std::string, std::string>& Out, FDiagnostic& E,
+	    bool RuntimeOnly) const
+	{
+		Out.clear();
+		try
+		{
+			std::map<std::string, std::string> Options;
+			for (const auto& Package : Impl->Packages)
+			{
+				if (!Package.Enabled || (RuntimeOnly &&
+				        std::find(Package.Usage.begin(), Package.Usage.end(), "runtime") == Package.Usage.end()))
+				{
+					continue;
+				}
+				AddBackendOptions(Parse(Package.ManifestJson, {}), Options);
+			}
+			Out = std::move(Options);
+			E = {};
+			return true;
+		}
+		catch (const FFailure& Failure)
+		{
+			E = Failure.Diagnostic;
+			return false;
+		}
+	}
+
 	bool FInstalledEnvironment::BuildCoreEnvironment(const FCoreEnvironmentOptions& O,
 	    std::shared_ptr<const FModuleEnvironment>& Out,
 	    FDiagnostic& E,
@@ -341,13 +682,16 @@ namespace VeroScript::Packages
 				Providers->clear();
 			}
 			FClientOptions Policy;
-			Policy.CheckCancelled = O.CheckCancelled;
+			Policy.CheckCancelled = [&O]()
+			{
+				if (O.CheckBuildCancelled) O.CheckBuildCancelled();
+				if (O.CheckCancelled) O.CheckCancelled();
+			};
 			FWork W{Policy};
 			W.Check();
 			FModuleEnvironmentDesc D;
 			D.ScriptCompileExtensions = O.ScriptCompileExtensions;
 			D.ScriptCompileExtensions.Roots.clear(); // Installed entries define the package roots.
-			std::shared_ptr<Network::FBackendCatalog> NetworkBackends;
 			D.Owners.push_back(Impl);
 			D.EntryOwnerId = O.EntryOwnerId;
 			D.bStrictSources = true;
@@ -396,7 +740,8 @@ namespace VeroScript::Packages
 				}
 			}
 			std::vector<std::string> RootDependencies;
-			auto Roots = Impl->Project.value("dependencies", J::object());
+			std::set<std::string> EffectiveRoots;
+			const auto Roots = Impl->Project.value("dependencies", J::object());
 			for (auto I = Roots.begin(); I != Roots.end(); ++I)
 			{
 				auto Usage = I.value().value("usage", std::vector<std::string>{"runtime"});
@@ -405,6 +750,7 @@ namespace VeroScript::Packages
 				        Impl->Lock.value("development", false)) &&
 				    (!O.RuntimeOnly || std::find(Usage.begin(), Usage.end(), "runtime") != Usage.end()))
 				{
+					EffectiveRoots.insert(I.key());
 					RootDependencies.push_back(Active.at(I.key())->TextDomain);
 					auto Ns = ScopeIds.at(I.key());
 					RootDependencies.insert(RootDependencies.end(), Ns.begin(), Ns.end());
@@ -432,6 +778,7 @@ namespace VeroScript::Packages
 					D.StdlibSearchPaths.push_back(Path);
 				}
 			}
+			std::set<std::string> PackageCatalogPaths;
 			J CompileIdentity = J::array();
 			std::vector<FInstalledPackage> DisplayPackages;
 			for (const auto& Pair : Active)
@@ -442,6 +789,22 @@ namespace VeroScript::Packages
 				VerifyInventory(U8Path(P.Path), Receipt.at("inventory"), W);
 				VerifyInventory(U8Path(P.GeneratedPath), Receipt.at("generatedInventory"), W);
 				auto M = Manifest(Parse(P.ManifestJson, {}));
+				if (O.AnalysisOnly && !O.BaseBindingCatalogPaths.empty())
+				{
+					for (const auto& Native : M.value("entries", J::object()).value("native", J::array()))
+					{
+						if (Native.contains("catalog"))
+						{
+							const auto Roles = Native.at("roles").get<std::vector<std::string>>();
+							if (std::find(Roles.begin(), Roles.end(), "bindings") != Roles.end() ||
+							    std::find(Roles.begin(), Roles.end(), "compiler") != Roles.end())
+							{
+								PackageCatalogPaths.insert(PathUtil::IdentityKey(NativePathText(
+								    U8Path(P.Path) / U8Path(Native.at("catalog").get<std::string>()))));
+							}
+						}
+					}
+				}
 				auto Natives = ScopeIds[P.Name];
 				std::vector<std::string> Dependencies = Natives;
 				for (const auto& N : O.RuntimeOnly ? P.RuntimeDependencies : P.Dependencies)
@@ -547,6 +910,19 @@ namespace VeroScript::Packages
 			auto Registry = std::make_shared<FNativeExtensionRegistry>(O.BaseBindings, O.BaseProcessors);
 			auto AnalysisBindings = std::make_shared<FHostBindingRegistry>(
 			    O.BaseBindings ? *O.BaseBindings : FHostBindingRegistry{});
+			std::vector<FCompileProcessorDesc> AnalysisProcessors;
+			if (O.AnalysisOnly)
+			{
+				for (const auto& Path : O.BaseBindingCatalogPaths)
+				{
+					W.Check();
+					if (!PackageCatalogPaths.insert(PathUtil::IdentityKey(Path)).second) continue;
+					if (!LoadBindingCatalogFile(Path, *AnalysisBindings, Error, false))
+					{
+						Fail("binding-catalog", Error, Path);
+					}
+				}
+			}
 			// Binding signatures may refer to host types supplied by dependencies.
 			// Register both native modules and analysis catalogs in graph order.
 			std::vector<const FInstalledPackage*> RegistrationOrder;
@@ -579,17 +955,69 @@ namespace VeroScript::Packages
 			{
 				Visit(Pair.first);
 			}
-			for (const auto* Package : RegistrationOrder)
+			if (O.AnalysisOnly)
 			{
-				const auto& P = *Package;
+				FAnalysisFormatClaims Claims;
+				for (const auto* Package : RegistrationOrder)
+				{
+					W.Check();
+					const auto Entries = Parse(Package->ManifestJson, {}).value("entries", J::object());
+					for (const auto& Entry : Entries.value("native", J::array()))
+						if (const auto Formats = Entry.find("sourceExtensions"); Formats != Entry.end())
+							ClaimAnalysisFormats(Claims, *Package, *Formats, *ResourceEnvironment);
+				}
+			}
+			auto SelectedCli = O.CommandLineEntries;
+			const auto HostCli = std::find_if(O.Services.begin(), O.Services.end(), [](const auto& Service)
+			{
+				return Service.Id == CommandLineServiceId && Service.Version == CommandLineServiceVersion;
+			});
+			const auto Cli = HostCli == O.Services.end() ? nullptr :
+			    std::dynamic_pointer_cast<const ICommandLineExtensionService>(HostCli->Service);
+			struct FRegisteredEntry
+			{
+				bool CliActive;
+				std::shared_ptr<FDeferredCommandLineRegistration> Deferred;
+			};
+			std::map<FPackageCommandLineSelection::value_type, FRegisteredEntry> RegisteredEntries;
+			const auto ActivateCli = [&](const FInstalledPackage& Package,
+			    const std::shared_ptr<FDeferredCommandLineRegistration>& Deferred)
+			{
+				std::string Failure;
+				if (!Deferred || !Deferred->HasRegistrar() || !Cli)
+				{
+					Fail("command-line-role", "mixed-role extension must publish a deferred CLI registrar", Package.Name);
+				}
+				if (!Deferred->Activate(*Cli, Failure))
+				{
+					Fail("native-registration", Failure.empty() ? "deferred CLI registration failed" : Failure, Package.Name);
+				}
+			};
+			std::set<std::string> InstalledLoadersChecked;
+			const auto RegisterPackage = [&](const FInstalledPackage& P)
+			{
 				auto M = Parse(P.ManifestJson, {});
 				auto Entries = M.value("entries", J::object());
 				auto Loaders = Parse(P.LoadersJson, {});
-				VerifyLoaders(U8Path(P.GeneratedPath), Loaders, W);
+				if (!O.ContinueCommandLine || InstalledLoadersChecked.insert(P.Name).second)
+					VerifyLoaders(U8Path(P.GeneratedPath), Loaders, W);
 				for (const auto& N : Entries.value("native", J::array()))
 				{
 					W.Check();
 					bool Load = false;
+					const auto Entry = std::make_pair(P.Name, N.at("id").get<std::string>());
+					const bool SelectCli = !SelectedCli || SelectedCli->count(Entry) != 0;
+					const auto Existing = RegisteredEntries.find(Entry);
+					if (Existing != RegisteredEntries.end())
+					{
+						if (SelectCli && !Existing->second.CliActive &&
+						    std::find(N.at("roles").begin(), N.at("roles").end(), "cli") != N.at("roles").end())
+						{
+							ActivateCli(P, Existing->second.Deferred);
+							Existing->second.CliActive = true;
+						}
+						continue;
+					}
 					std::uint32_t Roles = 0;
 					for (const auto& R : N.at("roles"))
 					{
@@ -610,7 +1038,7 @@ namespace VeroScript::Packages
 						if (R == "cli")
 						{
 							Roles |= 8;
-							Load = Load || (!O.AnalysisOnly && std::any_of(O.Services.begin(), O.Services.end(), [](const auto& S)
+							Load = Load || (SelectCli && !O.AnalysisOnly && !O.RuntimeOnly && std::any_of(O.Services.begin(), O.Services.end(), [](const auto& S)
 							{
 								return S.Id == CommandLineServiceId;
 							}));
@@ -681,7 +1109,7 @@ namespace VeroScript::Packages
 						}
 						if (!ImportBindingCatalogJson(Catalog.dump(), *AnalysisBindings, Error, false))
 						{
-							Fail("native-catalog", Error);
+							Fail("native-catalog", Error, NativePathText(U8Path(P.Path) / U8Path(N["catalog"].get<std::string>())));
 						}
 						auto Source = U8Path(P.Path) / U8Path(N["path"].get<std::string>());
 						auto Static = O.StaticExtensions.find(P.Name + ":" + N.at("id").get<std::string>());
@@ -691,8 +1119,31 @@ namespace VeroScript::Packages
 						    ? Static->second.ContentIdentity
 						    : NativeIdentity(Source, W);
 						D.AvailableDependencies.push_back({Provider, N["componentVersion"],
-						    std::move(Contract.Abi), std::move(Contract.CoreBuild),
+						    Contract.Abi, Contract.CoreBuild,
 						    std::move(ContentIdentity)});
+						std::string Failure;
+						const auto HostCompiler = O.AnalysisCompilers.find(Entry);
+						if (N.value("analysisSafe", false))
+						{
+							if (!EffectiveRoots.count(P.Name))
+								Failure = "Enable this package directly in the project to use its host compiler.";
+							else if (HostCompiler == O.AnalysisCompilers.end() || !HostCompiler->second.Describe)
+								Failure = "This host has no approved compiler for that package entry.";
+							else if (DescribeAnalysisCompiler(HostCompiler->second, P, N, Provider,
+							             ResourceEnvironment, AnalysisProcessors, Failure, W))
+								continue;
+						}
+						if (N.contains("sourceExtensions") && HostCompiler != O.AnalysisCompilers.end() &&
+						    HostCompiler->second.DescribeFramework)
+						{
+							std::string FrameworkFailure;
+							if (!DescribeAnalysisCompiler(HostCompiler->second, P, N, Provider,
+							        ResourceEnvironment, AnalysisProcessors, FrameworkFailure, W, true) && Failure.empty())
+								Failure = std::move(FrameworkFailure);
+						}
+						if (N.contains("sourceExtensions") || N.contains("analysisImports"))
+							AnalysisProcessors.push_back(MakeAnalysisSourceProcessor(
+							    Provider, P, N, ResourceEnvironment, std::move(Failure)));
 						continue;
 					}
 					std::shared_ptr<const FLoadedNativeExtension> Module;
@@ -711,7 +1162,7 @@ namespace VeroScript::Packages
 						Options.ExpectedVersion = N.value("componentVersion", "");
 						Options.ExpectedRoles = Roles;
 						Options.ArtifactContract = std::move(Contract);
-						Options.CheckCancelled = O.CheckCancelled;
+						Options.CheckCancelled = [&W] { W.Check(); };
 						if (N.at("linkage") == "static")
 						{
 							auto I = O.StaticExtensions.find(P.Name + ":" + N.at("id").get<std::string>());
@@ -733,6 +1184,7 @@ namespace VeroScript::Packages
 							}
 							for (const auto& L : Loaders[Key].at("libraries"))
 							{
+								W.Check();
 								Files->Libraries.push_back(
 								    LoadAuxiliary(LoaderPath(P.GeneratedPath, L.get<std::string>()), Impl));
 							}
@@ -760,27 +1212,7 @@ namespace VeroScript::Packages
 					Registration.Origin.ProviderId = Provider;
 					Registration.ResourceEnvironment = ResourceEnvironment;
 					Registration.Services = O.Services;
-					const auto NetworkCatalog = std::find_if(Registration.Services.begin(), Registration.Services.end(),
-					    [](const auto& Service)
-					{
-						return Service.Id == Network::BackendCatalogId;
-					});
-					if (Roles & NativeExtensionRole(ENativeExtensionRole::Provider))
-					{
-						Network::FBackendCatalog::RemoveFromProviderRegistration(Registration);
-					}
-					else if (NetworkCatalog == Registration.Services.end() &&
-					    (std::string_view(Module->GetDescriptor().Id) == "network" ||
-					        std::string_view(Module->GetDescriptor().Id) == "http" ||
-					        std::string_view(Module->GetDescriptor().Id) == "websocket"))
-					{
-						if (!NetworkBackends)
-						{
-							NetworkBackends = std::make_shared<Network::FBackendCatalog>();
-						}
-						Registration.Services.push_back(NetworkBackends->Binding());
-					}
-					if (!(Roles & NativeExtensionRole(ENativeExtensionRole::CommandLine)))
+					if (!SelectCli || O.RuntimeOnly || !(Roles & NativeExtensionRole(ENativeExtensionRole::CommandLine)))
 					{
 						Registration.Services.erase(std::remove_if(Registration.Services.begin(), Registration.Services.end(),
 						                                [](const auto& Service)
@@ -788,6 +1220,13 @@ namespace VeroScript::Packages
 							return Service.Id == CommandLineServiceId;
 						}),
 						    Registration.Services.end());
+					}
+					std::shared_ptr<FDeferredCommandLineRegistration> Deferred;
+					const auto CliRole = NativeExtensionRole(ENativeExtensionRole::CommandLine);
+					if (Cli && !O.AnalysisOnly && !O.RuntimeOnly && N.contains("commandLine") && (Roles & CliRole) && Roles != CliRole)
+					{
+						Deferred = std::make_shared<FDeferredCommandLineRegistration>();
+						Registration.Services.push_back({{}, Deferred, DeferredCommandLineServiceId, DeferredCommandLineServiceVersion, {}, false});
 					}
 					Registration.ConfigurationKey = Hash(P.ConfigurationJson);
 					auto Before = Registry->GetProviders().size();
@@ -820,7 +1259,9 @@ namespace VeroScript::Packages
 						    "veroscript.package is installer-owned native context");
 					}
 					Registration.Configuration["veroscript.package"] = PackageContext.dump();
-					if (!Registry->Add(std::move(Module), std::move(Registration), Error))
+					const bool Added = Registry->Add(std::move(Module), std::move(Registration), Error);
+					if (Deferred) Deferred->Close();
+					if (!Added)
 					{
 						W.Check();
 						if (bOptionalProvider)
@@ -852,28 +1293,85 @@ namespace VeroScript::Packages
 						    "native provider IDs do not match the declaring module's backend entries",
 						    P.Name);
 					}
+					if (SelectCli && Deferred && Deferred->HasRegistrar()) ActivateCli(P, Deferred);
+					if (O.ContinueCommandLine)
+						RegisteredEntries.emplace(Entry, FRegisteredEntry{SelectCli, std::move(Deferred)});
 				}
+			};
+			if (O.ContinueCommandLine && SelectedCli && !O.AnalysisOnly && !O.RuntimeOnly)
+			{
+				const FActivatePackageCommandLine Activate = [&](const FPackageCommandLineSelection& Requested)
+				{
+					SelectedCli->insert(Requested.begin(), Requested.end());
+					std::set<std::string> RequiredPackages;
+					const auto Include = [&](const std::string& Name, const auto& VisitDependency) -> void
+					{
+						if (!RequiredPackages.insert(Name).second) return;
+						for (const auto& Dependency : Active.at(Name)->Dependencies)
+							VisitDependency(Dependency, VisitDependency);
+					};
+					for (const auto& Entry : Requested) Include(Entry.first, Include);
+					for (const auto* Package : RegistrationOrder)
+					{
+						if (RequiredPackages.count(Package->Name)) RegisterPackage(*Package);
+					}
+				};
+				const auto Initial = *SelectedCli;
+				Activate(Initial);
+				if (!O.ContinueCommandLine(Activate))
+					Fail("command-line-cancelled", "command-line parsing ended before publishing an environment");
+			}
+			for (const auto* Package : RegistrationOrder)
+			{
+				RegisterPackage(*Package);
 			}
 			D.CompileProcessing.Registry = Registry->GetProcessors();
 			D.ServiceProviders = Registry->GetProviders();
-			if (NetworkBackends)
+			if (!D.ServiceProviders.empty())
 			{
-				std::map<std::string, std::map<std::string, std::string>> NetworkConfiguration;
-				for (auto Service = Configured.begin(); Service != Configured.end(); ++Service)
+				D.ServiceResources = ResourceEnvironment;
+				for (const auto& Provider : D.ServiceProviders)
 				{
-					const auto Configuration = Service.value().value("configuration", J::object());
-					for (auto Item = Configuration.begin(); Item != Configuration.end(); ++Item)
+					const auto Service = Configured.find(Provider.ServiceId);
+					if (Service == Configured.end() || D.ServiceConfiguration.count(Provider.ServiceId))
 					{
-						NetworkConfiguration[Service.key()][Item.key()] = Item.value().is_string()
+						continue;
+					}
+					const auto Configuration = Service->find("configuration");
+					if (Configuration == Service->end())
+					{
+						continue;
+					}
+					if (!Configuration->is_object())
+					{
+						Fail("manifest-type", "services." + Provider.ServiceId + ".configuration must be an object");
+					}
+					auto& Settings = D.ServiceConfiguration[Provider.ServiceId];
+					for (auto Item = Configuration->begin(); Item != Configuration->end(); ++Item)
+					{
+						Settings[Item.key()] = Item.value().is_string()
 						    ? Item.value().get<std::string>()
 						    : Item.value().dump();
 					}
 				}
-				NetworkBackends->Update(Registry->GetProviders(), ResourceEnvironment, Choices, std::move(NetworkConfiguration));
 			}
 			if (O.AnalysisOnly)
 			{
 				D.Bindings = AnalysisBindings;
+				if (!AnalysisProcessors.empty())
+				{
+					auto Processors = std::make_shared<FCompileProcessorRegistry>();
+					for (const auto& Processor : D.CompileProcessing.Registry->GetProcessors())
+					{
+						if (!Processors->Register(Processor, Error)) Fail("native-catalog", Error);
+					}
+					for (auto& Processor : AnalysisProcessors)
+					{
+						if (!Processors->Register(std::move(Processor), Error)) Fail("native-catalog", Error);
+					}
+					Processors->Freeze();
+					D.CompileProcessing.Registry = std::move(Processors);
+				}
 			}
 			else
 			{
@@ -898,7 +1396,7 @@ namespace VeroScript::Packages
 			// Script/resource-only environments have no host catalog. Keeping an
 			// artificial empty catalog changes prepared-program host identity and
 			// prevents standalone exporters from reusing ordinary script programs.
-			if (!O.BaseBindings && !O.PrepareBindings && D.AvailableDependencies.empty() &&
+			if (!O.BaseBindings && O.BaseBindingCatalogPaths.empty() && !O.PrepareBindings && D.AvailableDependencies.empty() &&
 			    Registry->GetDependencies().empty())
 			{
 				D.Bindings.reset();

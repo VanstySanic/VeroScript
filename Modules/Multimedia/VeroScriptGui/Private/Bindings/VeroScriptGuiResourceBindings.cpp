@@ -12,7 +12,7 @@ namespace VeroScript::Gui::ScriptBindings
 {
 	namespace
 	{
-		std::string CaptureRequester(const std::shared_ptr<FBridge>& Bridge, IScriptCallInvoker* Invoker)
+		std::string CaptureRequester(const FScriptServices& Services, IScriptCallInvoker* Invoker)
 		{
 			std::string Requester;
 			if (!Invoker)
@@ -28,7 +28,7 @@ namespace VeroScript::Gui::ScriptBindings
 					break;
 				}
 				if (IsGuiScriptLibraryPath(Module) ||
-					(Bridge->Services.IsFrameworkModule && Bridge->Services.IsFrameworkModule(Module)))
+					(Services.IsFrameworkModule && Services.IsFrameworkModule(Module)))
 				{
 					continue;
 				}
@@ -45,7 +45,7 @@ namespace VeroScript::Gui::ScriptBindings
 		}
 	} // namespace
 
-	bool RegisterResourceBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterResourceBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 								  std::string& Error)
 	{
 		const auto String = FNativeTypeDesc::Scalar(ENativeType::String);
@@ -57,7 +57,8 @@ namespace VeroScript::Gui::ScriptBindings
 					std::string Result;
 					const auto& Requester = std::get<std::string>(Call.Args[0]);
 					const auto& Value = std::get<std::string>(Call.Args[1]);
-					auto Resolve = Bridge->Services.ResolveResourceReference;
+					const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker);
+					auto Resolve = Services.ResolveResourceReference;
 					if (!Resolve)
 					{
 						Resolve = ResolveGuiResourceReference;
@@ -77,7 +78,8 @@ namespace VeroScript::Gui::ScriptBindings
 				Registry, Bridge->Types[8], "CaptureRequester", EHostMemberKind::StaticMethod, String, {},
 				[Bridge](const auto& Call, auto& Out, auto&)
 				{
-					Out = CaptureRequester(Bridge, Call.ScriptInvoker);
+					const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker);
+					Out = CaptureRequester(Services, Call.ScriptInvoker);
 					return true;
 				},
 				Error) ||
@@ -97,7 +99,8 @@ namespace VeroScript::Gui::ScriptBindings
 						return true;
 					}
 					std::string Identity;
-					const auto& Resolve = Bridge->Services.ResolveResourceReference;
+					const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker);
+					const auto& Resolve = Services.ResolveResourceReference;
 					if (!(Resolve ? Resolve(Requester, Reference, Identity, Failure)
 								  : ResolveGuiResourceReference(Requester, Reference, Identity, Failure)))
 					{
@@ -139,11 +142,12 @@ namespace VeroScript::Gui::ScriptBindings
 					Error = "gui.invalid_resource_reference";
 					return false;
 				}
-				const auto Requester = CaptureRequester(Bridge, Call.ScriptInvoker);
+				const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker);
+				const auto Requester = CaptureRequester(Services, Call.ScriptInvoker);
 				std::string Identity;
-				if (Bridge->Services.ResolveResourceReference)
+				if (Services.ResolveResourceReference)
 				{
-					if (!Bridge->Services.ResolveResourceReference(Requester, Reference, Identity, Error))
+					if (!Services.ResolveResourceReference(Requester, Reference, Identity, Error))
 					{
 						return false;
 					}

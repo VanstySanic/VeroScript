@@ -55,6 +55,13 @@ namespace VeroScript
 		{
 			return std::holds_alternative<std::u16string>(Value);
 		}
+		inline bool IsUnaryLenCall(const std::vector<std::uint8_t>& Code, const std::size_t Offset) noexcept
+		{
+			return Offset < Code.size() && static_cast<EOpcode>(Code[Offset]) == EOpcode::CallBuiltin &&
+			    Bytecode::InstructionSize(EOpcode::CallBuiltin) <= Code.size() - Offset &&
+			    static_cast<EBuiltinId>(Code[Offset + 1u]) == EBuiltinId::Len && Code[Offset + 2u] == 1u;
+		}
+
 		// Pure string queries and direct owned-string updates shared by execution paths.
 		inline bool TryGetStringLength(const FValue& Value, std::int64_t& OutLength) noexcept
 		{

@@ -1068,7 +1068,8 @@ namespace VeroScript::Locale
 
 		std::string FormatResolvedDiagnostic(
 			const std::string_view MessageId,
-			const std::vector<std::string>& MessageArgs)
+			const std::vector<std::string>& MessageArgs,
+			const std::string_view EnglishFallback = {})
 		{
 			const auto& Catalog = ActiveCatalog();
 			const auto IdIt = Catalog.find(std::string(MessageId));
@@ -1087,7 +1088,9 @@ namespace VeroScript::Locale
 			}
 			if (Template == nullptr)
 			{
-				return ApplyArgs(MessageId, ToArgViews(MessageArgs));
+				return EnglishFallback.empty()
+					? ApplyArgs(MessageId, ToArgViews(MessageArgs))
+					: Translate(EnglishFallback);
 			}
 			std::string Result = ApplyArgs(*Template, ToArgViews(MessageArgs));
 			// Legacy catalog entries with no `{n}` at all: append captured suffix.
@@ -1697,7 +1700,7 @@ namespace VeroScript::Locale
 		}
 		if (!MessageId.empty())
 		{
-			return FormatResolvedDiagnostic(MessageId, MessageArgs);
+			return FormatResolvedDiagnostic(MessageId, MessageArgs, EnglishFallback);
 		}
 		return Translate(EnglishFallback);
 	}

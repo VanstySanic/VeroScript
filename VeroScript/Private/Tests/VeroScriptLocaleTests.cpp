@@ -431,7 +431,8 @@ int main(int argc, char** argv)
 			En << "{\n"
 			      "  \"diag.noise\": \")\",\n"
 			      "  \"diag.short\": \": \",\n"
-			      "  \"diag.good\": \"cannot open script: {0}\"\n"
+			      "  \"diag.good\": \"cannot open script: {0}\",\n"
+			      "  \"diag.english_only\": \"script format unavailable: {0}\"\n"
 			      "}\n";
 		}
 		{
@@ -461,8 +462,20 @@ int main(int argc, char** argv)
 		            ResolvedId == "diag.good" && ResolvedArgs.size() == 1 && ResolvedArgs[0] == "a.vs",
 		        "prefer real template over noise") ||
 		    !Expect(
-		        FormatDiagnosticMessage("diag.good", {"a.vs"}, "") == "无法打开脚本：a.vs",
-		        "noise catalog format"))
+		        FormatDiagnosticMessage("diag.good", {"a.vs"}, "different detail") == "无法打开脚本：a.vs",
+		        "prefer active locale template over fallback") ||
+		    !Expect(
+		        FormatDiagnosticMessage("diag.english_only", {"a.vs"}, "different detail") ==
+		            "script format unavailable: a.vs",
+		        "prefer English template over fallback") ||
+		    !Expect(
+		        FormatDiagnosticMessage("test.extension.invalid_property", {"different"}, "unknown property: {0}") ==
+		            "unknown property: {0}",
+		        "preserve the formatted detail for an unregistered diagnostic ID") ||
+		    !Expect(
+		        FormatDiagnosticMessage("test.extension.missing {0}", {"width"}, "") ==
+		            "test.extension.missing width",
+		        "use the formatted ID when the fallback is empty"))
 		{
 			return EXIT_FAILURE;
 		}

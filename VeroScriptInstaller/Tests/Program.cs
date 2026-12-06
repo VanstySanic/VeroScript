@@ -5,6 +5,7 @@ using VeroScriptInstaller.Core;
 using VeroScriptInstaller.Core.Platform;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using Microsoft.Win32;
 using System.Text.Json.Nodes;
 
 namespace VeroScriptInstaller.Tests;
@@ -41,8 +42,20 @@ internal static partial class Program
 			("runtime-relocation-moves-owned-path", RuntimeRelocationMovesOwnedPathAsync),
 			("runtime-relocation-rolls-back-path-on-failure", RuntimeRelocationRollsBackPathAsync),
 			("failed-uninstall-restores-files-and-path", FailedUninstallRestoresFilesAndPathAsync),
+			("maintenance-refuses-late-user-file-changes", MaintenanceRejectsLateUserFilesAsync),
+			("committed-cleanup-retains-unmanaged-originals", CleanupRetainsUnmanagedOriginalsAsync),
+			("committed-recovery-reports-unmanaged-originals", RecoverReportsUnmanagedOriginalsAsync),
 			("interrupted-transactions-recover-or-finalize", InterruptedTransactionsRecoverOrFinalizeAsync),
-			("record-load-recovers-interrupted-transaction", RecordLoadRecoversInterruptedTransactionAsync),
+			("registered-uninstall-is-owned-and-reversible", InstalledApplicationsTransactionAsync),
+			("interrupted-uninstall-restores-installed-apps-entry", InstalledApplicationRemovalRollsBackAsync),
+			("installation-discovery-is-read-only", InstallationProbeIsReadOnlyAsync),
+			("maintenance-requires-explicit-recovery-and-current-identity", MaintenanceRequiresExplicitRecoveryAsync),
+			("transaction-rejects-unowned-stage-before-copy-or-recovery", TransactionRejectsUnownedStageAsync),
+			("cancelled-install-cleans-owned-unsealed-stage", CancelledInstallCleansOwnedStageAsync),
+			("transaction-rollback-preserves-unowned-destinations", TransactionRollbackPreservesUnownedDestinationsAsync),
+			("transaction-rollback-preserves-edits-to-published-stage", RollbackPreservesPublishedEditsAsync),
+			("legacy-recovery-retains-all-stages-when-one-component-is-ambiguous", LegacyRecoveryRetainsAllStagesAsync),
+			("windows-path-transaction-preserves-raw-value-and-kind", WindowsPathTransactionPreservesRawValueAsync),
 			("relocation-recovers-from-old-record-root", RelocationRecoversFromOldRecordRootAsync),
 			("relocation-rejects-another-components-directory", RelocationRejectsAnotherComponentsDirectoryAsync),
 			("repair-restores-files-and-path-ownership", RepairRestoresFilesAndPathOwnershipAsync),
@@ -71,6 +84,7 @@ internal static partial class Program
 			("windows-path-edit-preserves-existing-text", WindowsPathEditPreservesExistingTextAsync),
 			("embedded-bundle-round-trips-and-verifies", EmbeddedBundleRoundTripsAsync),
 			("single-file-content-is-bound-to-installer", SingleFileContentIsBoundAsync),
+			("external-content-is-bound-to-installer", ExternalContentIsBoundAsync),
 			("single-file-content-seeks-across-parts", SingleFileContentSeeksAcrossPartsAsync),
 			("single-file-content-rejects-links", SingleFileContentRejectsLinksAsync),
 			("embedded-bundle-rejects-path-traversal", EmbeddedBundleRejectsPathTraversalAsync),
@@ -97,6 +111,157 @@ internal static partial class Program
 		{
 			Console.Error.WriteLine(exception);
 			return 1;
+		}
+	}
+
+	private static Task InstalledApplicationsTransactionAsync()
+	{
+		var registry = new MemoryAssociationRegistry();
+		var root = Path.Combine(Path.GetTempPath(), "VeroScript 中文 App Test");
+		var old = new InstalledApplicationEntry(Guid.NewGuid().ToString(), "VeroScript Runtime", "0.2.1",
+			Path.Combine(root, "old", InstallerConstants.InstallRecordFileName), new string('a', 64));
+		var next = new InstalledApplicationEntry(Guid.NewGuid().ToString(), "VeroScript Runtime", "0.3.1",
+			Path.Combine(root, "new", InstallerConstants.InstallRecordFileName), new string('b', 64));
+		const string prefix = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VeroScript-";
+		var oldKey = prefix + Guid.Parse(old.InstallationId).ToString("N");
+		var newKey = prefix + Guid.Parse(next.InstallationId).ToString("N");
+		InstalledApplications.Apply(registry, InstalledApplications.Prepare(registry, null, old)!);
+		var command = registry.Read(oldKey, "UninstallString")!.Data;
+		Expect(command.StartsWith('"') && command.EndsWith($"\"{old.RecordPath}\"", StringComparison.Ordinal),
+			"The registered maintenance path and record were not safely quoted.");
+		var change = InstalledApplications.Prepare(registry, old, next)!;
+		InstalledApplications.Apply(registry, change);
+		Expect(registry.Read(oldKey, "DisplayVersion") is null && registry.Read(newKey, "DisplayVersion")?.Data == "0.3.1",
+			"Update left a duplicate Installed Apps entry.");
+		InstalledApplications.Undo(registry, change);
+		Expect(!registry.KeyExists(newKey) && registry.Read(oldKey, "DisplayVersion")?.Data == "0.2.1",
+			"Rollback did not restore exactly the old Installed Apps entry.");
+		registry.WriteString(oldKey, "DisplayName", "Manually edited");
+		var remove = InstalledApplications.Prepare(registry, old, null)!;
+		InstalledApplications.Apply(registry, remove);
+		InstalledApplications.FinishRemoval(registry, remove);
+		Expect(registry.Read(oldKey, "DisplayName")?.Data == "Manually edited"
+			&& registry.Read(oldKey, "UninstallString") is null, "Uninstall removed an external edit or left its owned command.");
+		return Task.CompletedTask;
+	}
+
+	private static async Task InstalledApplicationRemovalRollsBackAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var destination = Path.Combine(context.Root, "installed-apps-rollback", "runtime");
+			var record = Path.Combine(destination, InstallerConstants.InstallRecordFileName);
+			var entry = new InstalledApplicationEntry(Guid.NewGuid().ToString(), "VeroScript Runtime", "0.3.1",
+				record, new string('a', 64));
+			var key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VeroScript-" + Guid.Parse(entry.InstallationId).ToString("N");
+			const string owner = "VeroScriptInstallationId";
+			var registry = new MemoryAssociationRegistry();
+			InstalledApplications.Apply(registry, InstalledApplications.Prepare(registry, null, entry)!);
+			registry.WriteString(key, "DisplayName", "User-edited name");
+			registry.WriteString(key, "UserField", "User note");
+			var command = registry.Read(key, "UninstallString");
+			var change = InstalledApplications.Prepare(registry, entry, null)!;
+			var pending = TransactionFixture(destination, originalExisted: true);
+			var journal = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
+			await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "uninstall", [pending.Component], CancellationToken.None))
+			{
+				await transaction.RecordInstalledApplicationIntentAsync(change, CancellationToken.None);
+				using var cancelled = new CancellationTokenSource();
+				registry.OnDelete = (_, name) => { if (name == "UninstallString") cancelled.Cancel(); };
+				InstalledApplications.Apply(registry, change);
+				Expect(registry.Read(key, owner)?.Data == entry.InstallationId && registry.Read(key, "UninstallString") is null,
+					"Uninstall retired its ownership proof before durable commit.");
+				await ExpectThrowsAsync<OperationCanceledException>(() => transaction.MarkCommittedAsync(cancelled.Token));
+				registry.OnDelete = null;
+				await transaction.TryRollbackAsync(new FakePathIntegration(), registry);
+			}
+			Expect(registry.Read(key, "UninstallString") == command
+				&& registry.Read(key, "DisplayName")?.Data == "User-edited name"
+				&& registry.Read(key, "UserField")?.Data == "User note" && !File.Exists(journal),
+				"Rollback lost the Installed Apps entry or overwrote user fields.");
+
+			await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "uninstall", [pending.Component], CancellationToken.None))
+			{
+				await transaction.RecordInstalledApplicationIntentAsync(change, CancellationToken.None);
+				InstalledApplications.Apply(registry, change);
+			}
+			registry.WriteString(key, owner, "another owner");
+			await ExpectThrowsAsync<IOException>(() => InstallerTransaction.RecoverForRootsAsync([destination],
+				new FakePathIntegration(), CancellationToken.None, registry), InstallerError.InstalledApplicationRecoveryUncertain);
+			Expect(File.Exists(journal) && registry.Read(key, owner)?.Data == "another owner"
+				&& registry.Read(key, "UserField")?.Data == "User note" && registry.Read(key, "UninstallString") is null,
+				"Recovery discarded its journal or rewrote a competing owner.");
+		});
+	}
+
+	private static async Task InstallationProbeIsReadOnlyAsync()
+	{
+		var root = Path.Combine(Path.GetTempPath(), $"veroscript-probe-{Guid.NewGuid():N}");
+		var destination = Path.Combine(root, "Runtime", "0.1.1");
+		var marker = Path.Combine(destination, InstallerConstants.InstallRecordFileName);
+		var engine = new InstallerEngine(new FakePathIntegration());
+		Directory.CreateDirectory(destination);
+		try
+		{
+			await File.WriteAllTextAsync(Path.Combine(destination, "veroscript.exe"), "portable fixture");
+			Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.Missing,
+				"A portable runtime must not be adopted from files or PATH.");
+			var record = new InstallationRecord
+			{
+				InstallationId = Guid.NewGuid().ToString(),
+				ProductName = "VeroScript Runtime",
+				ProductVersion = "0.1.1",
+				Platform = PlatformInfo.CurrentPlatform,
+				Architecture = PlatformInfo.CurrentArchitecture,
+				ManifestFingerprint = new string('a', 64),
+				Components = [new() { Id = InstallerConstants.RuntimeComponentId, RootPath = destination, Files = ["veroscript.exe"] }],
+			};
+			await InstallerJson.WriteAsync(marker, record, CancellationToken.None);
+			var manifest = new InstallerManifest
+			{
+				ProductVersion = "0.3.1",
+				Platform = record.Platform,
+				Architecture = record.Architecture,
+				Components = [new() { Id = InstallerConstants.RuntimeComponentId, InstallDirectory = "Runtime/0.3.1" }],
+			};
+			var results = await InstallationDiscovery.FindAsync(engine, manifest, [root], []);
+			Expect(results.Count == 1 && results[0].Record?.InstallationId == record.InstallationId,
+				"The versioned historical record was not found.");
+			var id = Guid.NewGuid().ToString("N");
+			var stage = Path.Combine(root, "Runtime", $".0.1.1.veroscript-stage-{id}");
+			var backup = Path.Combine(root, "Runtime", $".0.1.1.veroscript-backup-{id}");
+			await using (await InstallerTransaction.BeginAsync(id, "install",
+				[new(destination, destination, stage, backup, true)], CancellationToken.None))
+			{
+				Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.Busy,
+					"An active installation lock was not visible.");
+			}
+			Directory.Move(destination, backup);
+			var journal = Path.Combine(root, "Runtime", $".veroscript-transaction-{id}.json");
+			Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.RecoveryRequired
+				&& !File.Exists(marker) && Directory.Exists(backup) && File.Exists(journal),
+				"Probing an interrupted old installation must not recover it.");
+			await ExpectThrowsAsync<IOException>(() => engine.LoadRecordAsync(marker), InstallerError.RecoveryRequired);
+			Expect(!File.Exists(marker) && Directory.Exists(backup) && File.Exists(journal), "Reading recovered a transaction.");
+			var recovery = await engine.ProbeInstallationAsync(marker);
+			var pending = await File.ReadAllTextAsync(journal);
+			await File.WriteAllTextAsync(journal, pending.Replace("\"State\": \"prepared\"", "\"State\": \"committed\"", StringComparison.Ordinal));
+			await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(recovery), InstallerError.RecoveryRequired);
+			Expect(!File.Exists(marker) && Directory.Exists(backup) && File.Exists(journal), "A stale recovery selection mutated the installation.");
+			await File.WriteAllTextAsync(journal, pending);
+			await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(marker));
+			Expect((await engine.LoadRecordAsync(marker)).InstallationId == record.InstallationId
+				&& File.Exists(marker) && !Directory.Exists(backup) && !File.Exists(journal),
+				"Explicit recovery did not restore the old record.");
+			const string brokenJournal = """{"entries":null}""";
+			await File.WriteAllTextAsync(journal, brokenJournal);
+			Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.Invalid
+				&& await File.ReadAllTextAsync(journal) == brokenJournal && File.Exists(marker),
+				"Corrupt transaction metadata was not classified and preserved.");
+		}
+		finally
+		{
+			Directory.Delete(root, recursive: true);
 		}
 	}
 
@@ -485,6 +650,33 @@ internal static partial class Program
 		});
 	}
 
+	private static async Task ExternalContentIsBoundAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var path = Path.Combine(context.Root, EmbeddedInstallerBundle.ExternalBundleName);
+			ZipFile.CreateFromDirectory(context.Bundle, path, CompressionLevel.Optimal, includeBaseDirectory: false);
+			string hash;
+			using (var input = File.OpenRead(path))
+			{
+				hash = Convert.ToHexString(SHA256.HashData(input));
+			}
+			using (var stream = EmbeddedInstallerBundle.OpenExternalFile(context.Root, hash))
+			{
+				Expect(stream.Position == 0 && stream.CanSeek, "Verified external content did not rewind.");
+				var manifest = await InstallerBundleArchive.ExtractAndVerifyAsync(stream, Path.Combine(context.Root, "external-extracted"));
+				Expect(File.Exists(manifest), "External content did not use the regular installer bundle reader.");
+			}
+			ExpectThrows<InvalidDataException>(() => EmbeddedInstallerBundle.OpenExternalFile(context.Root, "invalid").Dispose());
+			await File.AppendAllTextAsync(path, "modified after publication");
+			ExpectThrows<InvalidDataException>(() => EmbeddedInstallerBundle.OpenExternalFile(context.Root, hash).Dispose());
+			File.Delete(path);
+			ExpectThrows<FileNotFoundException>(() => EmbeddedInstallerBundle.OpenExternalFile(context.Root, hash).Dispose());
+			await File.WriteAllBytesAsync(path, []);
+			ExpectThrows<InvalidDataException>(() => EmbeddedInstallerBundle.OpenExternalFile(context.Root, hash).Dispose());
+		});
+	}
+
 	private static async Task SingleFileContentRejectsLinksAsync()
 	{
 		await WithBundleAsync(async context =>
@@ -797,7 +989,9 @@ internal static partial class Program
 			Expect(pathIntegration.Contains(original) && !pathIntegration.Contains(destination), "A failed PATH migration did not restore the original PATH state.");
 			Expect(pathIntegration.UndoCalls == 1, "A failed PATH migration did not undo the newly added entry.");
 			pathIntegration.ThrowOnRemove = false;
-			await engine.UninstallAsync(installed.InstallRecordPaths.Single());
+			var marker = installed.InstallRecordPaths.Single();
+			await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(marker));
+			await engine.UninstallAsync(marker);
 		});
 	}
 
@@ -836,12 +1030,13 @@ internal static partial class Program
 			var rollbackId = Guid.NewGuid().ToString("N");
 			var rollbackStage = Path.Combine(root, $".rollback.veroscript-stage-{rollbackId}");
 			var rollbackBackup = Path.Combine(root, $".rollback.veroscript-backup-{rollbackId}");
-			Directory.CreateDirectory(rollbackStage);
-			await WriteAsync(Path.Combine(rollbackStage, "generation.txt"), "new");
 			var interrupted = await InstallerTransaction.BeginAsync(rollbackId, "install", [new InstallerTransactionComponent(rollbackDestination, rollbackDestination, rollbackStage, rollbackBackup, OriginalExisted: true)], CancellationToken.None);
+			interrupted.CreateStage(rollbackStage, CancellationToken.None);
+			await WriteAsync(Path.Combine(rollbackStage, "generation.txt"), "new");
 			var competingId = Guid.NewGuid().ToString("N");
 			await ExpectThrowsAsync<InvalidOperationException>(() => InstallerTransaction.BeginAsync(competingId, "install", [new InstallerTransactionComponent(rollbackDestination, rollbackDestination, Path.Combine(root, $".rollback.veroscript-stage-{competingId}"), Path.Combine(root, $".rollback.veroscript-backup-{competingId}"), OriginalExisted: true)], CancellationToken.None));
 			Directory.Move(rollbackDestination, rollbackBackup);
+			await interrupted.SealStageAsync(rollbackStage, CancellationToken.None);
 			Directory.Move(rollbackStage, rollbackDestination);
 			await interrupted.DisposeAsync();
 			await InstallerTransaction.RecoverForRootsAsync([rollbackDestination], pathIntegration, CancellationToken.None);
@@ -851,8 +1046,8 @@ internal static partial class Program
 			var pathId = Guid.NewGuid().ToString("N");
 			var pathStage = Path.Combine(root, $".path-intent.veroscript-stage-{pathId}");
 			var pathBackup = Path.Combine(root, $".path-intent.veroscript-backup-{pathId}");
-			Directory.CreateDirectory(pathStage);
 			var interruptedPathChange = await InstallerTransaction.BeginAsync(pathId, "install", [new InstallerTransactionComponent(pathDestination, pathDestination, pathStage, pathBackup, OriginalExisted: false)], CancellationToken.None);
+			interruptedPathChange.CreateStage(pathStage, CancellationToken.None);
 			await interruptedPathChange.RecordAddedPathIntentAsync(pathDestination, CancellationToken.None);
 			await pathIntegration.AddToUserPathAsync(pathDestination, CancellationToken.None);
 			await interruptedPathChange.DisposeAsync();
@@ -863,8 +1058,8 @@ internal static partial class Program
 			var rolledBackId = Guid.NewGuid().ToString("N");
 			var rolledBackStage = Path.Combine(root, $".rolled-back-path.veroscript-stage-{rolledBackId}");
 			var rolledBackBackup = Path.Combine(root, $".rolled-back-path.veroscript-backup-{rolledBackId}");
-			Directory.CreateDirectory(rolledBackStage);
 			var rolledBackTransaction = await InstallerTransaction.BeginAsync(rolledBackId, "install", [new InstallerTransactionComponent(rolledBackDestination, rolledBackDestination, rolledBackStage, rolledBackBackup, OriginalExisted: false)], CancellationToken.None);
+			rolledBackTransaction.CreateStage(rolledBackStage, CancellationToken.None);
 			await rolledBackTransaction.RecordAddedPathIntentAsync(rolledBackDestination, CancellationToken.None);
 			await pathIntegration.AddToUserPathAsync(rolledBackDestination, CancellationToken.None);
 			await pathIntegration.RemoveFromUserPathAsync(rolledBackDestination, CancellationToken.None);
@@ -888,12 +1083,13 @@ internal static partial class Program
 			var firstBackup = Path.Combine(Path.GetDirectoryName(firstDestination)!, $".runtime.veroscript-backup-{multiId}");
 			var secondStage = Path.Combine(Path.GetDirectoryName(secondDestination)!, $".docs.veroscript-stage-{multiId}");
 			var secondBackup = Path.Combine(Path.GetDirectoryName(secondDestination)!, $".docs.veroscript-backup-{multiId}");
-			Directory.CreateDirectory(firstStage);
-			Directory.CreateDirectory(secondStage);
+			var multiComponent = await InstallerTransaction.BeginAsync(multiId, "install", [new InstallerTransactionComponent(firstDestination, firstDestination, firstStage, firstBackup, OriginalExisted: true), new InstallerTransactionComponent(secondDestination, secondDestination, secondStage, secondBackup, OriginalExisted: true), ], CancellationToken.None);
+			multiComponent.CreateStage(firstStage, CancellationToken.None);
+			multiComponent.CreateStage(secondStage, CancellationToken.None);
 			await WriteAsync(Path.Combine(firstStage, "generation.txt"), "first-new");
 			await WriteAsync(Path.Combine(secondStage, "generation.txt"), "second-new");
-			var multiComponent = await InstallerTransaction.BeginAsync(multiId, "install", [new InstallerTransactionComponent(firstDestination, firstDestination, firstStage, firstBackup, OriginalExisted: true), new InstallerTransactionComponent(secondDestination, secondDestination, secondStage, secondBackup, OriginalExisted: true), ], CancellationToken.None);
 			Directory.Move(firstDestination, firstBackup);
+			await multiComponent.SealStageAsync(firstStage, CancellationToken.None);
 			Directory.Move(firstStage, firstDestination);
 			await multiComponent.DisposeAsync();
 			await InstallerTransaction.RecoverForRootsAsync([secondDestination], pathIntegration, CancellationToken.None);
@@ -904,14 +1100,21 @@ internal static partial class Program
 			var splitFirstBackup = Path.Combine(Path.GetDirectoryName(firstDestination)!, $".runtime.veroscript-backup-{splitCommitId}");
 			var splitSecondStage = Path.Combine(Path.GetDirectoryName(secondDestination)!, $".docs.veroscript-stage-{splitCommitId}");
 			var splitSecondBackup = Path.Combine(Path.GetDirectoryName(secondDestination)!, $".docs.veroscript-backup-{splitCommitId}");
-			Directory.CreateDirectory(splitFirstStage);
-			Directory.CreateDirectory(splitSecondStage);
+			var splitCommit = await InstallerTransaction.BeginAsync(splitCommitId, "install", [new InstallerTransactionComponent(firstDestination, firstDestination, splitFirstStage, splitFirstBackup, OriginalExisted: true), new InstallerTransactionComponent(secondDestination, secondDestination, splitSecondStage, splitSecondBackup, OriginalExisted: true), ], CancellationToken.None);
+			splitCommit.CreateStage(splitFirstStage, CancellationToken.None);
+			splitCommit.CreateStage(splitSecondStage, CancellationToken.None);
 			await WriteAsync(Path.Combine(splitFirstStage, "generation.txt"), "first-committed");
 			await WriteAsync(Path.Combine(splitSecondStage, "generation.txt"), "second-committed");
-			var splitCommit = await InstallerTransaction.BeginAsync(splitCommitId, "install", [new InstallerTransactionComponent(firstDestination, firstDestination, splitFirstStage, splitFirstBackup, OriginalExisted: true), new InstallerTransactionComponent(secondDestination, secondDestination, splitSecondStage, splitSecondBackup, OriginalExisted: true), ], CancellationToken.None);
+			var managed = new[] { "generation.txt", InstallerConstants.InstallRecordFileName };
+			await WriteAsync(Path.Combine(firstDestination, InstallerConstants.InstallRecordFileName), "first record");
+			await WriteAsync(Path.Combine(secondDestination, InstallerConstants.InstallRecordFileName), "second record");
+			await splitCommit.RecordBackupOwnershipAsync(splitFirstStage, managed, CancellationToken.None);
+			await splitCommit.RecordBackupOwnershipAsync(splitSecondStage, managed, CancellationToken.None);
 			Directory.Move(firstDestination, splitFirstBackup);
+			await splitCommit.SealStageAsync(splitFirstStage, CancellationToken.None);
 			Directory.Move(splitFirstStage, firstDestination);
 			Directory.Move(secondDestination, splitSecondBackup);
+			await splitCommit.SealStageAsync(splitSecondStage, CancellationToken.None);
 			Directory.Move(splitSecondStage, secondDestination);
 			await splitCommit.MarkCommittedAsync(CancellationToken.None);
 			await splitCommit.DisposeAsync();
@@ -928,14 +1131,25 @@ internal static partial class Program
 			var commitId = Guid.NewGuid().ToString("N");
 			var commitStage = Path.Combine(root, $".commit.veroscript-stage-{commitId}");
 			var commitBackup = Path.Combine(root, $".commit.veroscript-backup-{commitId}");
-			Directory.CreateDirectory(commitStage);
-			await WriteAsync(Path.Combine(commitStage, "generation.txt"), "new");
 			var committed = await InstallerTransaction.BeginAsync(commitId, "install", [new InstallerTransactionComponent(commitDestination, commitDestination, commitStage, commitBackup, OriginalExisted: true)], CancellationToken.None);
+			committed.CreateStage(commitStage, CancellationToken.None);
+			await WriteAsync(Path.Combine(commitStage, "generation.txt"), "new");
+			await WriteAsync(Path.Combine(commitDestination, InstallerConstants.InstallRecordFileName), "original record");
+			await committed.RecordBackupOwnershipAsync(commitStage, managed, CancellationToken.None);
 			Directory.Move(commitDestination, commitBackup);
+			await committed.SealStageAsync(commitStage, CancellationToken.None);
 			Directory.Move(commitStage, commitDestination);
 			await committed.MarkCommittedAsync(CancellationToken.None);
 			await committed.DisposeAsync();
+			await WriteAsync(Path.Combine(commitStage, "keep.txt"), "occupied after commit");
+			await ExpectThrowsAsync<IOException>(
+				() => InstallerTransaction.RecoverForRootsAsync([commitDestination], pathIntegration, CancellationToken.None),
+				InstallerError.RollbackStageOwnershipUncertain);
+			var retainedCommitStage = Path.Combine(root, "retained-commit-stage");
+			Directory.Move(commitStage, retainedCommitStage);
 			await InstallerTransaction.RecoverForRootsAsync([commitDestination], pathIntegration, CancellationToken.None);
+			Expect(await File.ReadAllTextAsync(Path.Combine(retainedCommitStage, "keep.txt")) == "occupied after commit",
+				"Commit finalization removed an independently recreated stage.");
 			Expect(await File.ReadAllTextAsync(Path.Combine(commitDestination, "generation.txt")) == "new", "Recovery rolled back a transaction whose commit marker was durable.");
 			Expect(!Directory.Exists(commitBackup) && !Directory.Exists(commitStage), "Recovery retained committed transaction artifacts.");
 		}
@@ -961,12 +1175,14 @@ internal static partial class Program
 			var transactionId = Guid.NewGuid().ToString("N");
 			var stagePath = Path.Combine(Path.GetDirectoryName(interruptedDestination)!, $".runtime.veroscript-stage-{transactionId}");
 			var backupPath = Path.Combine(Path.GetDirectoryName(originalDestination)!, $".runtime.veroscript-backup-{transactionId}");
-			Directory.CreateDirectory(stagePath);
-			await WriteAsync(Path.Combine(stagePath, "interrupted.txt"), "new");
 			var interrupted = await InstallerTransaction.BeginAsync(transactionId, "install", [new InstallerTransactionComponent(interruptedDestination, originalDestination, stagePath, backupPath, OriginalExisted: true)], CancellationToken.None);
+			interrupted.CreateStage(stagePath, CancellationToken.None);
+			await WriteAsync(Path.Combine(stagePath, "interrupted.txt"), "new");
 			Directory.Move(originalDestination, backupPath);
+			await interrupted.SealStageAsync(stagePath, CancellationToken.None);
 			Directory.Move(stagePath, interruptedDestination);
 			await interrupted.DisposeAsync();
+			await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(recordPath));
 			var finalDestination = Path.Combine(context.Root, "final-parent", "runtime");
 			var relocated = await engine.InstallAsync(new InstallOptions { ManifestPath = context.ManifestPath, PayloadRoot = context.Bundle, SelectedComponents = new HashSet<string> { InstallerConstants.RuntimeComponentId }, ComponentDestinations = new Dictionary<string, string> { [InstallerConstants.RuntimeComponentId] = finalDestination, }, ExistingInstallRecordPath = recordPath, });
 			Expect(relocated.InstallRecordPaths.Single() == Path.Combine(finalDestination, InstallerConstants.InstallRecordFileName), "Relocation did not complete after recovering from the old record root.");
@@ -976,30 +1192,668 @@ internal static partial class Program
 		});
 	}
 
-	private static async Task RecordLoadRecoversInterruptedTransactionAsync()
+	private static async Task MaintenanceRequiresExplicitRecoveryAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var paths = new FakePathIntegration();
+			var engine = new InstallerEngine(paths);
+			var destination = Path.Combine(context.Root, "record-recovery", "runtime");
+			var old = await engine.InstallAsync(CreateRuntimeOptions(context, destination));
+			var installed = await engine.InstallAsync(CreateRuntimeOptions(context, destination));
+			var recordPath = installed.InstallRecordPaths.Single();
+			Expect(old.InstallationId != installed.InstallationId && old.InstallRecordPaths.Single() == recordPath,
+				"The fixture must replace an installation at the same marker path.");
+			var pending = TransactionFixture(destination, originalExisted: true);
+			await using (var interrupted = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+			{
+				interrupted.CreateStage(pending.Component.StagePath, CancellationToken.None);
+				await WriteAsync(Path.Combine(pending.Component.StagePath, "interrupted.txt"), "new");
+				await interrupted.SealStageAsync(pending.Component.StagePath, CancellationToken.None);
+				await interrupted.RecordRemovedPathIntentAsync(destination, CancellationToken.None);
+				Directory.Move(destination, pending.Component.BackupPath);
+				Directory.Move(pending.Component.StagePath, destination);
+			}
+			await ExpectThrowsAsync<IOException>(() => engine.LoadRecordAsync(recordPath), InstallerError.RecoveryRequired);
+			await ExpectThrowsAsync<IOException>(() => engine.UninstallAsync(recordPath, expectedInstallationId: old.InstallationId),
+				InstallerError.RecoveryRequired);
+			await ExpectThrowsAsync<IOException>(() => engine.RepairAsync(recordPath, context.ManifestPath, context.Bundle,
+				expectedInstallationId: old.InstallationId), InstallerError.RecoveryRequired);
+			Expect(!File.Exists(recordPath) && Directory.Exists(pending.Component.BackupPath)
+				&& File.Exists(Path.Combine(destination, "interrupted.txt")) && !paths.Contains(destination),
+				"Opening or attempting maintenance recovered another installation.");
+			await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(recordPath));
+			var restored = await engine.LoadRecordAsync(recordPath);
+			Expect(restored.InstallationId == installed.InstallationId && paths.Contains(destination),
+				"Explicit recovery did not restore the selected transaction.");
+			await ExpectThrowsAsync<IOException>(() => engine.RepairAsync(recordPath, context.ManifestPath, context.Bundle,
+				expectedInstallationId: old.InstallationId), InstallerError.DestinationConflict);
+			Expect((await engine.LoadRecordAsync(recordPath)).InstallationId == installed.InstallationId,
+				"Stale repair confirmation modified the replacement installation.");
+			var repaired = await engine.RepairAsync(recordPath, context.ManifestPath, context.Bundle,
+				expectedInstallationId: installed.InstallationId);
+			Expect(repaired.InstallationId != installed.InstallationId && File.Exists(Path.Combine(destination, ToolName("veroscript"))),
+				"Repair with a fresh confirmation did not complete.");
+		});
+	}
+
+	private static (string Id, InstallerTransactionComponent Component) TransactionFixture(string destination, bool originalExisted, string? transactionId = null)
+	{
+		var id = transactionId ?? Guid.NewGuid().ToString("N");
+		var parent = Path.GetDirectoryName(destination)!;
+		var leaf = Path.GetFileName(destination);
+		return (id, new(destination, destination, Path.Combine(parent, $".{leaf}.veroscript-stage-{id}"),
+			Path.Combine(parent, $".{leaf}.veroscript-backup-{id}"), originalExisted));
+	}
+
+	private static async Task MaintenanceRejectsLateUserFilesAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			foreach (var operation in new[] { "update", "repair", "uninstall" })
+			{
+				var destination = Path.Combine(context.Root, "late-" + operation, "runtime");
+				var paths = new FakePathIntegration();
+				var engine = new InstallerEngine(paths, new MemoryAssociationRegistry());
+				var installed = await engine.InstallAsync(CreateRuntimeOptions(context, destination, addToPath: true));
+				var record = installed.InstallRecordPaths.Single();
+				var original = await File.ReadAllTextAsync(record);
+				var file = Path.Combine(destination, "keep.txt");
+				var added = Path.Combine(destination, "added.txt");
+				await WriteAsync(file, "before");
+				void LateChange()
+				{
+					var stamp = File.GetLastWriteTimeUtc(file);
+					File.WriteAllText(file, "edited");
+					File.SetLastWriteTimeUtc(file, stamp);
+					if (operation == "update") File.WriteAllText(added, "late addition");
+				}
+				var progress = new ImmediateProgress(value => { if (value.Stage == "commit") LateChange(); });
+				switch (operation)
+				{
+					case "update":
+						{
+							var nextBundle = Path.Combine(context.Root, "late-update-v2");
+							var nextManifest = await InstallerBundleBuilder.BuildAsync(nextBundle, "2.0.0",
+								new Dictionary<string, string> { [InstallerConstants.RuntimeComponentId] = context.RuntimeSource });
+							var upgraded = context with { ManifestPath = nextManifest, Bundle = nextBundle };
+							await ExpectThrowsAsync<IOException>(() => engine.InstallAsync(
+								CreateRuntimeOptions(upgraded, destination), progress), InstallerError.UserFilesChanged);
+							break;
+						}
+					case "repair":
+						{
+							await ExpectThrowsAsync<IOException>(() => engine.RepairAsync(record, context.ManifestPath,
+								context.Bundle, progress), InstallerError.UserFilesChanged);
+							break;
+						}
+					default:
+						{
+							paths.OnRemove = LateChange;
+							await ExpectThrowsAsync<IOException>(() => engine.UninstallAsync(record), InstallerError.UserFilesChanged);
+							break;
+						}
+				}
+				Expect(await File.ReadAllTextAsync(record) == original && await File.ReadAllTextAsync(file) == "edited"
+					&& paths.Contains(destination) && (operation != "update" || await File.ReadAllTextAsync(added) == "late addition"),
+					$"{operation} did not restore the installed generation and its latest user files.");
+				Expect((await engine.ProbeInstallationAsync(record)).State == InstallationProbeState.Installed,
+					$"{operation} did not settle its rollback.");
+			}
+		});
+	}
+
+	private static Task CleanupRetainsUnmanagedOriginalsAsync() => CheckCommittedBackupAsync(restart: false);
+
+	private static Task RecoverReportsUnmanagedOriginalsAsync() => CheckCommittedBackupAsync(restart: true);
+
+	private static async Task CheckCommittedBackupAsync(bool restart)
+	{
+		await WithBundleAsync(async context =>
+		{
+			var destination = Path.Combine(context.Root, "committed-user-files", "runtime");
+			var pending = TransactionFixture(destination, originalExisted: true);
+			var (stage, backup) = (pending.Component.StagePath, pending.Component.BackupPath);
+			var unknown = Path.Combine(backup, "keep.txt");
+			await WriteAsync(Path.Combine(destination, InstallerConstants.InstallRecordFileName), "old record");
+			await WriteAsync(Path.Combine(destination, "managed.txt"), "old managed payload");
+			await WriteAsync(Path.Combine(destination, "keep.txt"), "initial");
+			var registry = new MemoryAssociationRegistry();
+			await using var transaction = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None);
+			transaction.CreateStage(stage, CancellationToken.None);
+			await WriteAsync(Path.Combine(stage, "keep.txt"), "initial");
+			await transaction.SealStageAsync(stage, CancellationToken.None);
+			await transaction.RecordBackupOwnershipAsync(stage, ["managed.txt", InstallerConstants.InstallRecordFileName], CancellationToken.None);
+			Directory.Move(destination, backup);
+			Directory.Move(stage, destination);
+			await transaction.MarkCommittedAsync(CancellationToken.None);
+			using (var held = new FileStream(unknown, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+			{
+				if (restart)
+				{
+					// Leave the committed log on disk and release the installer locks,
+					// while another process's old handle can still write the original.
+					await transaction.DisposeAsync();
+					held.Write("changed through old handle"u8);
+					held.Flush();
+					var engine = new InstallerEngine(new FakePathIntegration(), registry);
+					var selection = await engine.ProbeInstallationAsync(Path.Combine(destination, InstallerConstants.InstallRecordFileName));
+					Expect(selection.State == InstallationProbeState.RecoveryRequired, "A committed journal was not discoverable after restart.");
+					var paths = await engine.RecoverInstallationAsync(selection);
+					Expect(paths.SequenceEqual([backup]), "Recovery did not return the path of the unmanaged original.");
+					var retry = await InstallerTransaction.RecoverForRootsAsync([destination],
+						new FakePathIntegration(), CancellationToken.None, registry);
+					Expect(retry.Count == 0, "Recovery left a committed journal after cleanup.");
+				}
+				else
+				{
+					var result = await transaction.FinishCommittedAsync(registry);
+					Expect(!result.CleanupPending && result.PreservedBackupPaths.SequenceEqual([backup]),
+						"Committed cleanup did not report its retained backup.");
+					held.Write("changed through old handle"u8);
+				}
+			}
+			Expect(!File.Exists(Path.Combine(backup, "managed.txt")) && await File.ReadAllTextAsync(unknown) == "changed through old handle"
+				&& await File.ReadAllTextAsync(Path.Combine(destination, "keep.txt")) == "initial",
+				"Cleanup discarded an unmanaged original still open for writing.");
+		});
+	}
+
+	private static async Task TransactionRejectsUnownedStageAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			foreach (var isDirectory in new[] { true, false })
+			{
+				var paths = new FakePathIntegration();
+				var destination = Path.Combine(context.Root, isDirectory ? "unowned-stage-dir" : "unowned-stage-file", "runtime");
+				var pending = TransactionFixture(destination, originalExisted: false);
+				var stage = pending.Component.StagePath;
+				var occupiedFile = isDirectory ? Path.Combine(stage, "keep.txt") : stage;
+				var journal = Path.Combine(Path.GetDirectoryName(stage)!, $".veroscript-transaction-{pending.Id}.json");
+				string journalText;
+				await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+				{
+					await transaction.RecordAddedPathIntentAsync(destination, CancellationToken.None);
+					await paths.AddToUserPathAsync(destination, CancellationToken.None);
+					journalText = await File.ReadAllTextAsync(journal);
+					await WriteAsync(occupiedFile, "independent user file");
+					ExpectThrows<IOException>(() => transaction.CreateStage(stage, CancellationToken.None));
+					await ExpectThrowsAsync<IOException>(() => transaction.SealStageAsync(stage, CancellationToken.None),
+						InstallerError.RollbackStageOwnershipUncertain);
+				}
+				await ExpectThrowsAsync<IOException>(
+					() => InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None),
+					InstallerError.RollbackStageOwnershipUncertain);
+				Expect(await File.ReadAllTextAsync(occupiedFile) == "independent user file" && paths.Contains(destination)
+					&& await File.ReadAllTextAsync(journal) == journalText
+					&& (!isDirectory || Directory.GetFileSystemEntries(stage).Length == 1),
+					"Allocation or rollback adopted an unowned stage or changed the prepared transaction.");
+			}
+		});
+	}
+
+	private static async Task CancelledInstallCleansOwnedStageAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var destination = Path.Combine(context.Root, "cancel-partial-copy", "runtime");
+			var parent = Path.GetDirectoryName(destination)!;
+			var paths = new FakePathIntegration();
+			var engine = new InstallerEngine(paths, new MemoryAssociationRegistry());
+			using var cancelled = new CancellationTokenSource();
+			string? stage = null;
+			await ExpectThrowsAsync<OperationCanceledException>(() => engine.InstallAsync(
+				CreateRuntimeOptions(context, destination), new ImmediateProgress(value =>
+				{
+					if (value.Stage != "copy") return;
+					stage = Directory.GetDirectories(parent, ".runtime.veroscript-stage-*").Single();
+					Expect(Directory.GetFiles(stage, ".veroscript-stage-owner-*").Length == 1,
+						"The copy step started without stage ownership.");
+					cancelled.Cancel();
+				}), cancelled.Token));
+			Expect(stage is not null && !Directory.Exists(stage) && !Directory.Exists(destination)
+				&& !Directory.EnumerateFiles(parent, ".veroscript-transaction-*.json").Any(),
+				"Cancellation left a partially copied stage or a recovery journal.");
+		});
+	}
+
+	private static async Task TransactionRollbackPreservesUnownedDestinationsAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var paths = new FakePathIntegration();
+			foreach (var state in new[] { "before-stage", "before-move", "moved", "legacy-moved" })
+			{
+				var destination = Path.Combine(context.Root, state, "runtime");
+				var pending = TransactionFixture(destination, originalExisted: false);
+				await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+				{
+					if (state != "before-stage")
+					{
+						if (state == "legacy-moved")
+							Directory.CreateDirectory(pending.Component.StagePath);
+						else
+							transaction.CreateStage(pending.Component.StagePath, CancellationToken.None);
+						if (state == "moved")
+							await WriteAsync(Path.Combine(pending.Component.StagePath, "keep.txt"), "fixture content");
+						if (state != "legacy-moved")
+							await transaction.SealStageAsync(pending.Component.StagePath, CancellationToken.None);
+						if (state is "moved" or "legacy-moved")
+							Directory.Move(pending.Component.StagePath, destination);
+					}
+					Directory.CreateDirectory(destination);
+					if (state != "moved")
+						await WriteAsync(Path.Combine(destination, "keep.txt"), "fixture content");
+				}
+				if (state == "legacy-moved")
+				{
+					var journalPath = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
+					var legacy = await RewriteAsLegacyJournalAsync(journalPath);
+					await ExpectThrowsAsync<IOException>(() => InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None),
+						InstallerError.LegacyRecoveryUncertain);
+					Expect(File.Exists(Path.Combine(destination, "keep.txt")) && await File.ReadAllTextAsync(journalPath) == legacy,
+						"Recovery destroyed an ambiguous legacy destination or its journal.");
+					continue;
+				}
+				await InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None);
+				Expect(!Directory.Exists(pending.Component.StagePath), "Recovery left staged transaction files.");
+				Expect(File.Exists(Path.Combine(destination, "keep.txt")) == (state != "moved"),
+					$"Recovery did not respect destination ownership in {state}.");
+				if (state == "moved") await WriteAsync(Path.Combine(destination, "keep.txt"), "later owner");
+				await InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None);
+				Expect(File.Exists(Path.Combine(destination, "keep.txt")), "Repeated recovery removed a later user's files.");
+			}
+		});
+	}
+
+	private static async Task RollbackPreservesPublishedEditsAsync()
 	{
 		await WithBundleAsync(async context =>
 		{
 			var engine = new InstallerEngine(new FakePathIntegration());
-			var destination = Path.Combine(context.Root, "record-recovery", "runtime");
-			var installed = await engine.InstallAsync(CreateRuntimeOptions(context, destination));
-			var recordPath = installed.InstallRecordPaths.Single();
-			var transactionId = Guid.NewGuid().ToString("N");
-			var parent = Path.GetDirectoryName(destination)!;
-			var stagePath = Path.Combine(parent, $".runtime.veroscript-stage-{transactionId}");
-			var backupPath = Path.Combine(parent, $".runtime.veroscript-backup-{transactionId}");
-			Directory.CreateDirectory(stagePath);
-			await WriteAsync(Path.Combine(stagePath, "interrupted.txt"), "new");
-			var interrupted = await InstallerTransaction.BeginAsync(transactionId, "install", [new InstallerTransactionComponent(destination, destination, stagePath, backupPath, OriginalExisted: true)], CancellationToken.None);
-			Directory.Move(destination, backupPath);
-			Directory.Move(stagePath, destination);
-			await interrupted.DisposeAsync();
-			var recovered = await engine.LoadRecordAsync(recordPath);
-			Expect(recovered.InstallationId == installed.InstallationId, "Record loading did not recover the previous installation generation.");
-			Expect(File.Exists(Path.Combine(destination, ToolName("veroscript"))), "Record loading did not restore the installed runtime.");
-			Expect(!Directory.Exists(stagePath) && !Directory.Exists(backupPath), "Record loading retained interrupted transaction artifacts.");
+			foreach (var scenario in new[] { "new-install-added-file", "backup-added-file", "backup-rewritten-file" })
+			{
+				var originalExisted = scenario != "new-install-added-file";
+				var destination = Path.Combine(context.Root, scenario, "runtime");
+				var pending = TransactionFixture(destination, originalExisted);
+				var generation = Path.Combine(destination, "generation.txt");
+				var marker = Path.Combine(destination, InstallerConstants.InstallRecordFileName);
+				const string stagedRecord = "installer-created metadata";
+				if (originalExisted) await WriteAsync(generation, "previous generation");
+				var sharesNameWithBackup = scenario == "backup-added-file";
+				if (sharesNameWithBackup) await WriteAsync(Path.Combine(destination, "user-added.txt"), "file from previous generation");
+				await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+				{
+					transaction.CreateStage(pending.Component.StagePath, CancellationToken.None);
+					await WriteAsync(Path.Combine(pending.Component.StagePath, "generation.txt"), "new version");
+					await WriteAsync(Path.Combine(pending.Component.StagePath, InstallerConstants.InstallRecordFileName), stagedRecord);
+					await transaction.SealStageAsync(pending.Component.StagePath, CancellationToken.None);
+					if (originalExisted) Directory.Move(destination, pending.Component.BackupPath);
+					Directory.Move(pending.Component.StagePath, destination);
+				}
+
+				var rewrite = scenario == "backup-rewritten-file";
+				var edited = rewrite ? generation : Path.Combine(destination, "user-added.txt");
+				var stagedTime = File.GetLastWriteTimeUtc(generation);
+				const string editedContents = "user edit!!";
+				await File.WriteAllTextAsync(edited, editedContents);
+				if (rewrite) File.SetLastWriteTimeUtc(edited, stagedTime);
+
+				var journal = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
+				var journalText = await File.ReadAllTextAsync(journal);
+				var selection = await engine.ProbeInstallationAsync(marker);
+				for (var attempt = 0; attempt < 2; ++attempt)
+				{
+					await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selection), InstallerError.RollbackContentsChanged);
+					Expect(await File.ReadAllTextAsync(edited) == editedContents
+						&& await File.ReadAllTextAsync(marker) == stagedRecord && await File.ReadAllTextAsync(journal) == journalText
+						&& Directory.Exists(pending.Component.BackupPath) == originalExisted && !Directory.Exists(pending.Component.StagePath),
+						"Rollback damaged a published directory containing user changes.");
+					if (sharesNameWithBackup)
+						Expect(await File.ReadAllTextAsync(Path.Combine(pending.Component.BackupPath, "user-added.txt")) == "file from previous generation",
+							"Rollback overwrote a same-name file in the backup.");
+				}
+
+				// The user saves the new data and restores the published bytes before retrying.
+				var retained = Path.Combine(context.Root, scenario, "saved-user-file.txt");
+				File.Move(edited, retained);
+				if (rewrite) await File.WriteAllTextAsync(generation, "new version");
+				if (sharesNameWithBackup) Directory.Move(destination, pending.Component.StagePath);
+				await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(marker));
+				Expect(!File.Exists(journal) && !Directory.Exists(pending.Component.BackupPath)
+					&& !Directory.Exists(pending.Component.StagePath) && await File.ReadAllTextAsync(retained) == editedContents
+					&& (originalExisted ? await File.ReadAllTextAsync(generation) == "previous generation" : !Directory.Exists(destination)),
+					"Recovery did not roll back the unchanged stage after the user saved the new data.");
+				if (sharesNameWithBackup)
+					Expect(await File.ReadAllTextAsync(edited) == "file from previous generation",
+						"Recovery did not restore the original same-name file from its backup.");
+			}
 		});
 	}
+
+	private static async Task<string> RewriteAsLegacyJournalAsync(string path)
+	{
+		var journal = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+		journal.Remove("StageOwnershipVersion");
+		var legacy = journal.ToJsonString();
+		await File.WriteAllTextAsync(path, legacy);
+		return legacy;
+	}
+
+	private static async Task LegacyRecoveryRetainsAllStagesAsync()
+	{
+		await WithBundleAsync(async context =>
+		{
+			var first = TransactionFixture(Path.Combine(context.Root, "legacy-a", "live"), originalExisted: false);
+			var second = TransactionFixture(Path.Combine(context.Root, "legacy-b", "live"), originalExisted: false, transactionId: first.Id);
+			var paths = new FakePathIntegration();
+			await using (var transaction = await InstallerTransaction.BeginAsync(first.Id, "install",
+					[first.Component, second.Component], CancellationToken.None))
+			{
+				await WriteAsync(Path.Combine(first.Component.StagePath, "first.txt"), "first was moved");
+				await WriteAsync(Path.Combine(second.Component.StagePath, "second.txt"), "second still staged");
+				await transaction.RecordRemovedPathIntentAsync(first.Component.Destination, CancellationToken.None);
+				Directory.Move(first.Component.StagePath, first.Component.Destination);
+			}
+			var snapshots = new Dictionary<string, string>();
+			foreach (var component in new[] { first.Component, second.Component })
+			{
+				var journal = Path.Combine(Path.GetDirectoryName(component.Destination)!, $".veroscript-transaction-{first.Id}.json");
+				snapshots.Add(journal, await RewriteAsLegacyJournalAsync(journal));
+			}
+			var engine = new InstallerEngine(paths);
+			var marker = Path.Combine(first.Component.Destination, InstallerConstants.InstallRecordFileName);
+			var selected = await engine.ProbeInstallationAsync(marker);
+			for (var attempt = 0; attempt < 2; ++attempt)
+			{
+				await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selected), InstallerError.LegacyRecoveryUncertain);
+			}
+			Expect(await File.ReadAllTextAsync(Path.Combine(first.Component.Destination, "first.txt")) == "first was moved"
+				&& await File.ReadAllTextAsync(Path.Combine(second.Component.StagePath, "second.txt")) == "second still staged"
+				&& !Directory.Exists(second.Component.Destination) && !paths.Contains(first.Component.Destination),
+				"Ambiguous legacy recovery performed a partial rollback.");
+			foreach (var (journal, expected) in snapshots)
+				Expect(await File.ReadAllTextAsync(journal) == expected, "Ambiguous recovery rewrote a legacy journal.");
+		});
+	}
+
+	private static Task WindowsPathTransactionPreservesRawValueAsync()
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			Console.WriteLine("SKIP raw Windows PATH registry fixture: Windows is required.");
+			return Task.CompletedTask;
+		}
+		return VerifyWindowsPathRegistryAsync();
+	}
+
+	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+	private static Task VerifyWindowsPathRegistryAsync() => WithBundleAsync(async context =>
+	{
+		var keyPath = @"Software\VeroScriptInstallerTests-" + Guid.NewGuid().ToString("N");
+		using var key = Registry.CurrentUser.CreateSubKey(keyPath);
+		try
+		{
+			var lockPath = Path.Combine(context.Root, "shared", "user-path.lock");
+			var adapter = new WindowsPathIntegration(writable => Registry.CurrentUser.OpenSubKey(keyPath, writable), lockPath);
+			var secondAdapter = new WindowsPathIntegration(writable => Registry.CurrentUser.OpenSubKey(keyPath, writable), lockPath);
+			var engine = new InstallerEngine(adapter, new MemoryAssociationRegistry());
+			const string raw = @"  C:\space  ;;%SystemRoot%\System32;";
+			var owned = Path.Combine(context.Root, "first-root", "runtime");
+			var pathWithOwned = raw + ";" + owned;
+			string? Raw() => key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+			void Set(string value, RegistryValueKind kind = RegistryValueKind.ExpandString) => key.SetValue("Path", value, kind);
+			void Check(string expected, RegistryValueKind kind = RegistryValueKind.ExpandString) =>
+				Expect(Raw() == expected && key.GetValueKind("Path") == kind, "PATH text or RegistryValueKind changed unexpectedly.");
+
+			Set(raw);
+			var installed = await engine.InstallAsync(CreateRuntimeOptions(context, owned, addToPath: true));
+			Expect(installed.PathAdded, "The new exact PATH entry is not recorded as owned.");
+			Check(pathWithOwned);
+			await engine.UninstallAsync(installed.InstallRecordPaths.Single(), expectedInstallationId: installed.InstallationId);
+			Check(raw);
+
+			var literalAlias = @"%LOCALAPPDATA%\VeroScript Test";
+			var absoluteAlias = Environment.ExpandEnvironmentVariables(literalAlias);
+			Set(literalAlias);
+			Expect(adapter.Prepare(null, absoluteAlias, out _) is null,
+				"A user replacement with an environment expression was claimed as owned.");
+			Check(literalAlias);
+			Set(pathWithOwned, RegistryValueKind.String);
+			var first = TransactionFixture(owned, originalExisted: false);
+			var other = TransactionFixture(Path.Combine(context.Root, "different-root", "runtime"), originalExisted: false);
+			var planned = adapter.Prepare(null, owned, out _)!;
+			await using (var transaction = await InstallerTransaction.BeginAsync(first.Id, "uninstall", [first.Component], CancellationToken.None,
+				pathIntegration: adapter))
+			{
+				await ExpectThrowsAsync<InvalidOperationException>(() => InstallerTransaction.BeginAsync(other.Id, "install", [other.Component],
+					CancellationToken.None, pathIntegration: secondAdapter), InstallerError.Busy);
+				await transaction.ApplyWindowsPathAsync(adapter, planned, CancellationToken.None);
+				Check(raw, RegistryValueKind.String);
+			}
+			await InstallerTransaction.RecoverForRootsAsync([owned], secondAdapter, CancellationToken.None);
+			Check(pathWithOwned, RegistryValueKind.String);
+
+			var edited = TransactionFixture(owned, originalExisted: false);
+			await using (var transaction = await InstallerTransaction.BeginAsync(edited.Id, "uninstall", [edited.Component], CancellationToken.None,
+				pathIntegration: adapter))
+			{
+				await transaction.ApplyWindowsPathAsync(adapter, planned, CancellationToken.None);
+			}
+			Set(raw, RegistryValueKind.ExpandString);
+			await InstallerTransaction.RecoverForRootsAsync([owned], secondAdapter, CancellationToken.None);
+			Check(raw);
+
+			var marker = Path.Combine(owned, InstallerConstants.InstallRecordFileName);
+			foreach (var wroteValue in new[] { false, true })
+			{
+				Set(pathWithOwned, RegistryValueKind.String);
+				var pending = TransactionFixture(owned, originalExisted: false);
+				await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "uninstall", [pending.Component],
+						CancellationToken.None, pathIntegration: adapter))
+				{
+					transaction.CreateStage(pending.Component.StagePath, CancellationToken.None);
+					if (wroteValue)
+						await transaction.ApplyWindowsPathAsync(adapter, planned, CancellationToken.None);
+					else
+					{
+						// A user removed this entry before the persisted change could apply.
+						Set(raw, RegistryValueKind.String);
+						await ExpectThrowsAsync<IOException>(() => transaction.ApplyWindowsPathAsync(adapter, planned, CancellationToken.None),
+							InstallerError.DestinationConflict);
+					}
+				}
+				var uncertainJournal = Path.Combine(Path.GetDirectoryName(owned)!, $".veroscript-transaction-{pending.Id}.json");
+				if (wroteValue)
+				{
+					// Reproduce a crash after the registry write and before its durable receipt.
+					var incomplete = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(uncertainJournal))!.AsObject();
+					Expect(incomplete.Remove("WindowsPathApplied"), "The fixture did not record the registry write.");
+					await File.WriteAllTextAsync(uncertainJournal, incomplete.ToJsonString());
+				}
+				var uncertainStageFile = Path.Combine(pending.Component.StagePath, "keep.txt");
+				await WriteAsync(uncertainStageFile, "uncertain transaction");
+				var uncertainJournalText = await File.ReadAllTextAsync(uncertainJournal);
+				var selection = await engine.ProbeInstallationAsync(marker);
+				await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selection),
+					InstallerError.PathRecoveryUncertain);
+				Check(raw, RegistryValueKind.String);
+				Expect(await File.ReadAllTextAsync(uncertainStageFile) == "uncertain transaction"
+					&& await File.ReadAllTextAsync(uncertainJournal) == uncertainJournalText,
+					"Ambiguous PATH recovery discarded its evidence.");
+				var laterPath = raw + @";C:\user-edited";
+				Set(laterPath, RegistryValueKind.String);
+				await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(marker));
+				Check(laterPath, RegistryValueKind.String);
+				Expect(!File.Exists(uncertainJournal), "Recovery could not settle after the user changed the PATH.");
+			}
+			foreach (var scenario in new[] { "no-intent", "interrupted-uninstall", "interrupted-install" })
+			{
+				Set(raw, RegistryValueKind.String);
+				var originalExisted = scenario != "interrupted-install";
+				var legacyRoot = Path.Combine(context.Root, scenario, "runtime");
+				var legacyMarker = Path.Combine(legacyRoot, InstallerConstants.InstallRecordFileName);
+				var legacyTool = Path.Combine(legacyRoot, ToolName("veroscript"));
+				string? originalRecord = null;
+				string? originalTool = null;
+				if (originalExisted)
+				{
+					var original = await engine.InstallAsync(CreateRuntimeOptions(context, legacyRoot, addToPath: true));
+					Expect(original.PathAdded, "The fixture did not record the installed PATH entry.");
+					originalRecord = await File.ReadAllTextAsync(legacyMarker);
+					originalTool = await File.ReadAllTextAsync(legacyTool);
+				}
+				var expectedPath = scenario == "interrupted-uninstall" ? raw : raw + ";" + legacyRoot;
+				var legacy = TransactionFixture(legacyRoot, originalExisted);
+				var staged = Path.Combine(legacy.Component.StagePath, "keep.txt");
+				await using (var transaction = await InstallerTransaction.BeginAsync(legacy.Id,
+					originalExisted ? "uninstall" : "install", [legacy.Component], CancellationToken.None, pathIntegration: adapter))
+				{
+					if (scenario != "no-intent") await WriteAsync(staged, "legacy staged file");
+					if (scenario == "interrupted-uninstall")
+					{
+						await transaction.RecordRemovedPathIntentAsync(legacyRoot, CancellationToken.None);
+						Set(expectedPath, RegistryValueKind.String);
+					}
+					else if (scenario == "interrupted-install")
+					{
+						await transaction.RecordAddedPathIntentAsync(legacyRoot, CancellationToken.None);
+						Set(expectedPath, RegistryValueKind.String);
+					}
+				}
+				var journalPath = Path.Combine(Path.GetDirectoryName(legacyRoot)!, $".veroscript-transaction-{legacy.Id}.json");
+				var journalText = await RewriteAsLegacyJournalAsync(journalPath);
+				var legacySelection = await engine.ProbeInstallationAsync(legacyMarker);
+				if (scenario == "no-intent")
+				{
+					await engine.RecoverInstallationAsync(legacySelection);
+					Check(expectedPath, RegistryValueKind.String);
+					Expect(!File.Exists(journalPath) && !Directory.Exists(legacy.Component.StagePath)
+						&& await File.ReadAllTextAsync(legacyMarker) == originalRecord
+						&& await File.ReadAllTextAsync(legacyTool) == originalTool,
+						"A legacy transaction without a PATH intent could not roll back normally.");
+					continue;
+				}
+				for (var attempt = 0; attempt < 2; ++attempt)
+				{
+					await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(legacySelection),
+						InstallerError.LegacyPathRecoveryUncertain);
+					Check(expectedPath, RegistryValueKind.String);
+					Expect(await File.ReadAllTextAsync(journalPath) == journalText
+						&& await File.ReadAllTextAsync(staged) == "legacy staged file"
+						&& !Directory.Exists(legacy.Component.BackupPath),
+						"Recovery discarded legacy PATH evidence or modified the staged component.");
+					Expect(originalExisted
+						? await File.ReadAllTextAsync(legacyMarker) == originalRecord && await File.ReadAllTextAsync(legacyTool) == originalTool
+						: !Directory.Exists(legacyRoot), "Recovery changed the live directory before establishing PATH ownership.");
+				}
+			}
+			await VerifyWindowsRollbackCleanupRetryAsync(context, adapter, key);
+		}
+		finally
+		{
+			key.Close();
+			Registry.CurrentUser.DeleteSubKeyTree(keyPath);
+		}
+	});
+
+	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+	private static async Task VerifyWindowsRollbackCleanupRetryAsync(BundleContext context, WindowsPathIntegration adapter, RegistryKey key)
+	{
+		const string raw = @"  C:\unrelated  ;;%SystemRoot%\System32;";
+		key.SetValue("Path", raw, RegistryValueKind.ExpandString);
+		var registry = new MemoryAssociationRegistry();
+		var engine = new InstallerEngine(adapter, registry);
+		var destination = Path.Combine(context.Root, "settled-cleanup", "runtime");
+		var installed = await engine.InstallAsync(CreateRuntimeOptions(context, destination, addToPath: true));
+		Expect(installed.PathAdded, "The rollback cleanup fixture did not own its PATH entry.");
+		var marker = installed.InstallRecordPaths.Single();
+		var originalRecord = await File.ReadAllTextAsync(marker);
+		var originalPath = raw + ";" + destination;
+		var change = adapter.Prepare(null, destination, out _)!;
+		var pending = TransactionFixture(destination, originalExisted: true);
+		var companion = TransactionFixture(Path.Combine(context.Root, "settled-cleanup-z", "other"),
+			originalExisted: false, transactionId: pending.Id);
+		var stage = pending.Component.StagePath;
+		var journal = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
+		var siblingJournal = Path.Combine(Path.GetDirectoryName(companion.Component.Destination)!, Path.GetFileName(journal));
+		var siblingMarker = Path.Combine(companion.Component.Destination, InstallerConstants.InstallRecordFileName);
+		string? RawPath() => key.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+
+		string preparedSibling;
+		await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "uninstall", [pending.Component, companion.Component],
+			CancellationToken.None, pathIntegration: adapter))
+		{
+			transaction.CreateStage(stage, CancellationToken.None);
+			transaction.CreateStage(companion.Component.StagePath, CancellationToken.None);
+			await WriteAsync(Path.Combine(stage, "first.txt"), "first staged file");
+			await WriteAsync(Path.Combine(stage, "second.txt"), "second staged file");
+			await WriteAsync(Path.Combine(companion.Component.StagePath, "staged.txt"), "unmoved component");
+			await transaction.SealStageAsync(stage, CancellationToken.None);
+			await transaction.SealStageAsync(companion.Component.StagePath, CancellationToken.None);
+			await transaction.ApplyWindowsPathAsync(adapter, change, CancellationToken.None);
+			Expect(RawPath() == raw, "The fixture did not apply the PATH change before rolling back.");
+			preparedSibling = await File.ReadAllTextAsync(siblingJournal);
+			Directory.Move(destination, pending.Component.BackupPath);
+			Directory.Move(stage, destination);
+			await transaction.SettleRollbackAsync(adapter, registry);
+		}
+		var settledJournal = await File.ReadAllTextAsync(journal);
+		using var document = System.Text.Json.JsonDocument.Parse(settledJournal);
+		Expect(document.RootElement.GetProperty("State").GetString() == "rolledback"
+			&& document.RootElement.GetProperty("RollbackCleanupStages").EnumerateArray()
+				.Select(index => index.GetInt32()).ToHashSet().SetEquals([0, 1])
+			&& !Directory.Exists(pending.Component.BackupPath) && await File.ReadAllTextAsync(marker) == originalRecord
+			&& RawPath() == originalPath && key.GetValueKind("Path") == RegistryValueKind.ExpandString,
+			"Settlement did not restore the backup and exact raw PATH before authorizing temporary cleanup.");
+
+		// Simulate a process stopping after deleting one file in the settled stage.
+		var stageMarker = Path.Combine(stage, $".veroscript-stage-owner-{pending.Id}");
+		File.Delete(Path.Combine(stage, "first.txt"));
+		await File.WriteAllTextAsync(siblingJournal, preparedSibling);
+		var remaining = Path.Combine(stage, "second.txt");
+		key.SetValue("Path", raw, RegistryValueKind.ExpandString);
+		var selection = await engine.ProbeInstallationAsync(siblingMarker);
+		using (File.Open(remaining, FileMode.Open, FileAccess.Read, FileShare.Read))
+		{
+			await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selection));
+			Expect(await File.ReadAllTextAsync(journal) == settledJournal && File.Exists(remaining)
+				&& await File.ReadAllTextAsync(stageMarker) == pending.Id && !Directory.Exists(companion.Component.StagePath)
+				&& await File.ReadAllTextAsync(siblingJournal) == preparedSibling
+				&& await File.ReadAllTextAsync(marker) == originalRecord && RawPath() == raw,
+				"A failed cleanup lost its journal, modified the backup generation or retried the PATH rollback.");
+		}
+		var replacementFile = Path.Combine(companion.Component.StagePath, "keep.txt");
+		await WriteAsync(replacementFile, "independently created after cleanup");
+		await ExpectThrowsAsync<IOException>(
+			() => engine.RecoverInstallationAsync(selection), InstallerError.RollbackStageOwnershipUncertain);
+		Expect(await File.ReadAllTextAsync(replacementFile) == "independently created after cleanup"
+			&& await File.ReadAllTextAsync(journal) == settledJournal && await File.ReadAllTextAsync(siblingJournal) == preparedSibling
+			&& File.Exists(remaining) && await File.ReadAllTextAsync(marker) == originalRecord && RawPath() == raw,
+			"Cleanup removed a replacement directory or changed the settled installation.");
+
+		var retained = Path.Combine(context.Root, "retained-replacement");
+		Directory.Move(companion.Component.StagePath, retained);
+		using (var heldDirectory = OpenDirectoryWithoutDeleteSharing(stage, 0x80000000, 3, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero))
+		{
+			Expect(!heldDirectory.IsInvalid, "The fixture could not hold the stage directory open.");
+			await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selection));
+			Expect(await File.ReadAllTextAsync(stageMarker) == pending.Id && await File.ReadAllTextAsync(journal) == settledJournal
+				&& await File.ReadAllTextAsync(marker) == originalRecord && RawPath() == raw,
+				"An open directory handle caused cleanup to discard its ownership marker or settled journal.");
+		}
+		await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(siblingMarker));
+		Expect(!File.Exists(journal) && !File.Exists(siblingJournal) && !Directory.Exists(stage)
+			&& !Directory.Exists(companion.Component.StagePath) && await File.ReadAllTextAsync(marker) == originalRecord
+			&& await File.ReadAllTextAsync(Path.Combine(retained, "keep.txt")) == "independently created after cleanup"
+			&& RawPath() == raw && key.GetValueKind("Path") == RegistryValueKind.ExpandString,
+			"Recovery could not finish partial cleanup without replaying the settled PATH rollback.");
+	}
+
+	[System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+	private static extern Microsoft.Win32.SafeHandles.SafeFileHandle OpenDirectoryWithoutDeleteSharing(string path,
+		uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
 
 	private static async Task RelocationRejectsAnotherComponentsDirectoryAsync()
 	{
@@ -1481,7 +2335,12 @@ internal static partial class Program
 		var original = $"  quoted-entry  {Path.PathSeparator}";
 		var updated = PathList.Append(original, directory);
 		Expect(PathList.Contains(updated, directory), "The appended PATH entry cannot be found.");
-		Expect(PathList.Remove(updated, directory) == original, "Adding and removing VeroScript changed unrelated PATH text or empty entries.");
+		Expect(PathList.RemoveOwnedWindowsEntry(updated, directory) == original, "Adding and removing VeroScript changed unrelated PATH text or empty entries.");
+		var duplicate = updated + Path.PathSeparator + directory;
+		Expect(PathList.RemoveOwnedWindowsEntry(duplicate, directory) == duplicate, "Removal claimed identical PATH entries.");
+		var quoted = (char)34 + directory + (char)34;
+		var alias = quoted + Path.PathSeparator + directory;
+		Expect(PathList.RemoveOwnedWindowsEntry(alias, directory) == quoted, "Removal deleted a manually quoted PATH alias.");
 		return Task.CompletedTask;
 	}
 
@@ -1677,6 +2536,7 @@ internal static partial class Program
 		internal int UndoCalls { get; private set; }
 		internal string? LastRemoved { get; private set; }
 		internal bool ThrowOnRemove { get; set; }
+		internal Action? OnRemove { get; set; }
 
 		public Task<bool> ContainsUserPathAsync(string directory, CancellationToken cancellationToken = default)
 		{
@@ -1712,6 +2572,7 @@ internal static partial class Program
 			}
 
 			_entries.Remove(LastRemoved);
+			OnRemove?.Invoke();
 			return Task.CompletedTask;
 		}
 

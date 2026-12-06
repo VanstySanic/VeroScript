@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptImageBindings.h"
+#include "VeroScriptNativeExtension.h"
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -19,6 +20,9 @@ namespace VeroScript::Image
 			std::vector<std::string> Names;
 			FResourceReader Reader;
 			FServiceFactory Factory;
+			FNativeResourceReader NativeReader;
+			FNativeServiceFactory NativeFactory;
+			INativeExtensionHost* Host = nullptr;
 		};
 		template <class T> struct FDelete
 		{
@@ -31,6 +35,15 @@ namespace VeroScript::Image
 		template <class T> FValue Make(const std::shared_ptr<FState> &State, std::size_t Index, T Value)
 		{
 			auto Payload = std::make_unique<T>(std::move(Value));
+			if (State->Host)
+			{
+				std::string Error;
+				auto Object = State->Host->MakeHostObject(State->Types[Index], Payload.get(),
+				    [](void* Value) { delete static_cast<T*>(Value); }, Error);
+				if (!Object) throw std::runtime_error(Error);
+				Payload.release();
+				return Object;
+			}
 			auto Object = std::make_unique<FHostObject>();
 			Object->TypeId = State->Types[Index].Value;
 			Object->TypeName = State->Names[Index];
@@ -61,7 +74,8 @@ namespace VeroScript::Image
 				return false;
 			}
 		}
-		bool Member(FHostBindingRegistry &Registry, const std::shared_ptr<FState> &State, unsigned Index,
+		template <class TRegistry>
+		bool Member(TRegistry &Registry, const std::shared_ptr<FState> &State, unsigned Index,
 					const char *Name, EHostMemberKind Kind, FNativeTypeDesc Return, std::vector<ENativeType> Params,
 					FCall Callback, std::string &Error)
 		{
@@ -78,7 +92,7 @@ namespace VeroScript::Image
 			Desc.bConstMethod = Kind == EHostMemberKind::Method;
 			return Registry.RegisterMember(State->Types[Index], std::move(Desc), Error);
 		}
-		bool Read(const FState &State, const std::string &Source, std::vector<std::uint8_t> &Bytes, std::string &Error)
+		bool Read(const FState &State, const IScriptCallInvoker* Invoker, const std::string &Source, std::vector<std::uint8_t> &Bytes, std::string &Error)
 		{
 			Error.clear();
 			if (Source.empty() || Source.find('\0') != std::string::npos)
@@ -86,9 +100,9 @@ namespace VeroScript::Image
 				Error = "image.invalid_source";
 				return false;
 			}
-			if (State.Reader)
+			if (State.Reader || State.NativeReader)
 			{
-				if (State.Reader(Source, Bytes, Error))
+				if (State.NativeReader ? State.NativeReader(Invoker, Source, Bytes, Error) : State.Reader(Source, Bytes, Error))
 				{
 					if (Bytes.size() > FDecodeOptions{}.MaxSourceBytes)
 					{
@@ -128,20 +142,30 @@ namespace VeroScript::Image
 			return static_cast<std::size_t>(Value);
 		}
 
-	} // namespace
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+		bool RegisterType(FHostBindingRegistry& Registry, const FHostTypeDesc& Type, FHostTypeId& Id, std::string& Error)
+		{
+			return Registry.RegisterType(Type.Name, Type.Kind, Id, Error);
+		}
+#endif
 
-	bool RegisterScriptBindings(FHostBindingRegistry &Registry, FServiceFactory Factory, std::string &Error,
-								FResourceReader Reader)
+		bool RegisterType(INativeExtensionHost& Host, const FHostTypeDesc& Type, FHostTypeId& Id, std::string& Error)
+		{
+			return Host.RegisterType(Type, Id, Error);
+		}
+	}
+
+	template <class TRegistry>
+	static bool RegisterBindings(TRegistry& Candidate, const std::shared_ptr<FState>& State, std::string& Error)
 	{
-		auto Candidate = Registry;
-		auto State = std::make_shared<FState>();
-		State->Reader = std::move(Reader);
-		State->Factory = std::move(Factory);
 		State->Names = {"VS.Image.Bitmap", "VS.Image.Service"};
 		State->Types.resize(State->Names.size());
 		for (std::size_t I = 0; I < State->Names.size(); ++I)
 		{
-			if (!Candidate.RegisterType(State->Names[I], EHostTypeKind::Class, State->Types[I], Error))
+			FHostTypeDesc Type;
+			Type.Name = State->Names[I];
+			Type.Kind = EHostTypeKind::Class;
+			if (!RegisterType(Candidate, Type, State->Types[I], Error))
 			{
 				return false;
 			}
@@ -154,7 +178,7 @@ namespace VeroScript::Image
 				{
 					std::vector<std::uint8_t> Bytes;
 					FDecodedImage Image;
-					if (!Read(*State, std::get<std::string>(Call.Args[0]), Bytes, Failure) ||
+					if (!Read(*State, Call.ScriptInvoker, std::get<std::string>(Call.Args[0]), Bytes, Failure) ||
 						!(*static_cast<const std::shared_ptr<IService> *>(Call.HostThis))
 							 ->Decode(Bytes, Image, Failure))
 					{
@@ -235,12 +259,14 @@ namespace VeroScript::Image
 				{ENativeType::String},
 				[State](const auto &Call, auto &Out, auto &Failure)
 				{
-					if (!State->Factory)
+					if (!State->Factory && !State->NativeFactory)
 					{
 						Failure = "image.service_factory_unavailable";
 						return false;
 					}
-					auto Service = State->Factory(std::get<std::string>(Call.Args[0]), Failure);
+					const auto& Backend = std::get<std::string>(Call.Args[0]);
+					auto Service = State->NativeFactory ? State->NativeFactory(Call.ScriptInvoker, Backend, Failure) :
+					    State->Factory(Backend, Failure);
 					if (!Service)
 					{
 						if (Failure.empty())
@@ -256,7 +282,30 @@ namespace VeroScript::Image
 		{
 			return false;
 		}
+		return true;
+	}
+
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+	bool RegisterScriptBindings(FHostBindingRegistry& Registry, FServiceFactory Factory, std::string& Error,
+	    FResourceReader Reader)
+	{
+		auto Candidate = Registry;
+		auto State = std::make_shared<FState>();
+		State->Reader = std::move(Reader);
+		State->Factory = std::move(Factory);
+		if (!RegisterBindings(Candidate, State, Error)) return false;
 		Registry = std::move(Candidate);
 		return true;
+	}
+#endif
+
+	bool RegisterScriptBindings(INativeExtensionHost& Host, FNativeServiceFactory Factory, std::string& Error,
+	    FNativeResourceReader Reader)
+	{
+		auto State = std::make_shared<FState>();
+		State->Host = &Host;
+		State->NativeReader = std::move(Reader);
+		State->NativeFactory = std::move(Factory);
+		return RegisterBindings(Host, State, Error);
 	}
 } // namespace VeroScript::Image

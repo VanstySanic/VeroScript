@@ -11,9 +11,9 @@ namespace VeroScript::Gui::ScriptBindings
 	{
 		const auto Program = Owner.lock();
 		if (Program && Generation &&
-			(Bridge.Invoker
-				 ? (Bridge.Invoker->GetProgramOwner() == Program &&
-					Bridge.Invoker->GetProgramGeneration() == Generation)
+			(Bridge.Runtime().Invoker
+				 ? (Bridge.Runtime().Invoker->GetProgramOwner() == Program &&
+					Bridge.Runtime().Invoker->GetProgramGeneration() == Generation)
 				 : (Bridge.Services.IsCurrentProgram && Bridge.Services.IsCurrentProgram(Owner, Generation))))
 		{
 			return true;
@@ -24,7 +24,7 @@ namespace VeroScript::Gui::ScriptBindings
 	bool DispatchScriptEvent(const std::shared_ptr<FBridge>& Bridge, std::int64_t Connection, FEvent& Event,
 							 std::string& Error)
 	{
-		if (Bridge->Thread != std::this_thread::get_id())
+		if (Bridge->Runtime().Thread != std::this_thread::get_id())
 		{
 			Error = "gui.wrong_thread";
 			return false;
@@ -48,9 +48,9 @@ namespace VeroScript::Gui::ScriptBindings
 									  Make(Bridge, 5, Snapshot), Connection};
 		FValue Ignored;
 		constexpr const char* Function = "VS.Gui.Internal.DispatchEvent";
-		if (Bridge->Invoker)
+		if (Bridge->Runtime().Invoker)
 		{
-			return Bridge->Invoker->InvokeFunction(Function, Arguments, Ignored, Error);
+			return Bridge->Runtime().Invoker->InvokeFunction(Function, Arguments, Ignored, Error);
 		}
 		if (Bridge->Services.Invoke)
 		{
@@ -60,7 +60,7 @@ namespace VeroScript::Gui::ScriptBindings
 		return false;
 	}
 
-	bool RegisterWidgetEvents(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterWidgetEvents(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 							  std::string& Error)
 	{
 		if (!Member(
@@ -82,25 +82,25 @@ namespace VeroScript::Gui::ScriptBindings
 						Error = "gui.widget_expired";
 						return false;
 					}
-					for (unsigned Index = 0; Index < 8 && !Bridge->Subscriptions.empty(); ++Index)
+					for (unsigned Index = 0; Index < 8 && !Bridge->Runtime().Subscriptions.empty(); ++Index)
 					{
-						auto Item = Bridge->Subscriptions.upper_bound(Bridge->SubscriptionSweep);
-						if (Item == Bridge->Subscriptions.end())
+						auto Item = Bridge->Runtime().Subscriptions.upper_bound(Bridge->Runtime().SubscriptionSweep);
+						if (Item == Bridge->Runtime().Subscriptions.end())
 						{
-							Item = Bridge->Subscriptions.begin();
+							Item = Bridge->Runtime().Subscriptions.begin();
 						}
-						Bridge->SubscriptionSweep = Item->first;
+						Bridge->Runtime().SubscriptionSweep = Item->first;
 						if (!Item->second.IsConnected())
 						{
-							Bridge->Subscriptions.erase(Item);
+							Bridge->Runtime().Subscriptions.erase(Item);
 						}
 					}
-					if (Bridge->NextSubscription == INT64_MAX)
+					if (Bridge->Runtime().NextSubscription == INT64_MAX)
 					{
 						Error = "gui.subscription_exhausted";
 						return false;
 					}
-					const auto Id = Bridge->NextSubscription++;
+					const auto Id = Bridge->Runtime().NextSubscription++;
 					if (!Call.ScriptInvoker)
 					{
 						Error = "gui.script_invoker_missing";
@@ -129,7 +129,7 @@ namespace VeroScript::Gui::ScriptBindings
 					}
 					try
 					{
-						Bridge->Subscriptions.emplace(Id, Token);
+						Bridge->Runtime().Subscriptions.emplace(Id, Token);
 					}
 					catch (...)
 					{
@@ -147,8 +147,8 @@ namespace VeroScript::Gui::ScriptBindings
 				[Bridge](const auto& Call, auto&, auto& Error)
 				{
 					FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
-					const auto Found = Bridge->Subscriptions.find(std::get<std::int64_t>(Call.Args[1]));
-					if (Found == Bridge->Subscriptions.end())
+					const auto Found = Bridge->Runtime().Subscriptions.find(std::get<std::int64_t>(Call.Args[1]));
+					if (Found == Bridge->Runtime().Subscriptions.end())
 					{
 						return true;
 					}
@@ -156,7 +156,7 @@ namespace VeroScript::Gui::ScriptBindings
 					{
 						return false;
 					}
-					Bridge->Subscriptions.erase(Found);
+					Bridge->Runtime().Subscriptions.erase(Found);
 					return true;
 				},
 				Error))
@@ -168,8 +168,8 @@ namespace VeroScript::Gui::ScriptBindings
 				FNativeTypeDesc::Scalar(ENativeType::Bool), {FNativeTypeDesc::Scalar(ENativeType::Int64)},
 				[Bridge](const auto& Call, auto& Out, auto&)
 				{
-					const auto Found = Bridge->Subscriptions.find(std::get<std::int64_t>(Call.Args[1]));
-					Out = Found != Bridge->Subscriptions.end() && Found->second.IsConnected();
+					const auto Found = Bridge->Runtime().Subscriptions.find(std::get<std::int64_t>(Call.Args[1]));
+					Out = Found != Bridge->Runtime().Subscriptions.end() && Found->second.IsConnected();
 					return true;
 				},
 				Error))

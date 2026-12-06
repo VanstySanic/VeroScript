@@ -8,6 +8,7 @@
 #include "Internal/VeroScriptReferences.h"
 #include "Internal/VeroScriptStandardNamespaceMetadata.h"
 #include "Internal/VeroScriptSymbolQuery.h"
+#include "Internal/VeroScriptSourceFormats.h"
 #include "Internal/VeroScriptSourceQuerySession.h"
 #include "Internal/VeroScriptTypeHierarchy.h"
 #include "VeroScriptDiagnosticUtil.h"
@@ -17,6 +18,7 @@
 #include "VeroScriptOverlayUtil.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptTypes.h"
+#include "ModuleSupport/VeroScriptPhysicalImportOverlay.h"
 
 #include <algorithm>
 #include <fstream>
@@ -318,6 +320,11 @@ namespace VeroScript::Tooling
 					return true;
 				}
 			}
+			if (const auto* Draft = FPhysicalImportOverlayScope::Find(Path, Options.ModuleEnvironment.get()))
+			{
+				OutSource = Draft->Source;
+				return true;
+			}
 			std::ifstream Input(
 				PathUtil::FromUtf8(NormalizePathKey(Path)),
 				std::ios::binary);
@@ -383,6 +390,7 @@ namespace VeroScript::Tooling
 		{
 			Detail::FSymbolQueryResult Query;
 			Detail::FSymbolQueryHit Target;
+			bool bPhysicalDraftDefinition = false;
 		};
 
 		bool TryResolveRenameTarget(
@@ -461,6 +469,11 @@ namespace VeroScript::Tooling
 				OutFailure = Refuse("virtual / builtin symbols cannot be renamed", OutResolved.Query.TokenText);
 				return false;
 			}
+			if (Detail::IsGuiMarkupSourcePath(OutResolved.Target.FileLabel))
+			{
+				OutFailure = Refuse("script rename cannot modify GUI markup", OutResolved.Query.TokenText);
+				return false;
+			}
 			if (OutResolved.Target.FileLabel.rfind("veroscript-generated:", 0) == 0)
 			{
 				OutFailure = Refuse("generated methods are read-only; change their annotation or processor",
@@ -495,6 +508,13 @@ namespace VeroScript::Tooling
 					"definition is ambiguous between a global and a member; "
 					"rename from an explicit declaration or qualified use",
 					OutResolved.Query.TokenText);
+				return false;
+			}
+			OutResolved.bPhysicalDraftDefinition = FPhysicalImportOverlayScope::Find(
+			    OutResolved.Target.FileLabel, Options.ModuleEnvironment.get()) != nullptr;
+			if (OutResolved.bPhysicalDraftDefinition && !OutResolved.Target.bPhysicalLocation)
+			{
+				OutFailure = Refuse("could not locate the definition in the open dependency", OutResolved.Query.TokenText);
 				return false;
 			}
 			return true;
@@ -597,6 +617,10 @@ namespace VeroScript::Tooling
 		Result.bCanRename = true;
 		Result.OldName = Query.TokenText;
 		Result.Edits.reserve(Refs.References.size());
+		bool bEditedDraftDefinition = false;
+		bool bEditedCaret = false;
+		const bool bCallableTarget = Target.Kind == Detail::EDocumentSymbolKind::Function ||
+		    Target.Kind == Detail::EDocumentSymbolKind::Method;
 		std::unordered_set<std::string> SeenEdits;
 		Detail::FSourceQuerySession Queries(QueryOptions);
 		for (const Detail::FReferenceHit& Hit : Refs.References)
@@ -633,6 +657,10 @@ namespace VeroScript::Tooling
 				continue;
 			}
 
+			if (Detail::IsGuiMarkupSourcePath(HitFile))
+			{
+				return Refuse("script rename cannot modify GUI markup", Query.TokenText);
+			}
 			if (HitFile.rfind("veroscript-module:/", 0) == 0)
 			{
 				return Refuse("rename would modify a read-only host module source", Query.TokenText);
@@ -646,8 +674,24 @@ namespace VeroScript::Tooling
 			Edit.Range.EndColumn = Hit.EndColumn;
 			Edit.NewText = std::string(NewName);
 			Result.Edits.push_back(std::move(Edit));
+			if (Resolved.bPhysicalDraftDefinition)
+			{
+				bEditedCaret |= Hit.Line == Query.TokenLine && Hit.StartColumn == Query.TokenColumn &&
+				    SameDocumentPath(HitFile, std::string(FileLabel));
+				bEditedDraftDefinition |=
+				    ((bCallableTarget && HitQuery.bAtCallableDeclaration) ||
+				        (Hit.bIsDefinition && Hit.Line == Target.DefLine && Hit.StartColumn == Target.DefColumn)) &&
+				    SameDocumentPath(HitFile, Target.FileLabel);
+			}
 		}
 
+		if (Resolved.bPhysicalDraftDefinition &&
+		    (!bEditedCaret || !bEditedDraftDefinition ||
+		        !FPhysicalImportOverlayScope::Find(Target.FileLabel, Options.ModuleEnvironment.get())))
+		{
+			return Refuse("could not include both the selected occurrence and its definition in the open dependency",
+			    Query.TokenText);
+		}
 		if (Result.Edits.empty())
 		{
 			return Refuse("no editable occurrences resolve to the same definition", Query.TokenText);

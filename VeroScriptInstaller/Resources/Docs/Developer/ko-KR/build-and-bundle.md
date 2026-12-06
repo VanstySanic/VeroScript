@@ -2,9 +2,9 @@
 
 ## 빌드 대상
 
-App과 Tool은 .NET 9를 대상으로 하며 `VeroScriptInstaller.Core`를 사용합니다. App은 언어 카탈로그를 리소스로 포함하고 번들을 단일 실행 파일의 자체 추출 콘텐츠로 포함합니다. Tool은 GUI 없이 번들 아카이브를 만들고 검증합니다.
+App과 Tool은 .NET 10를 대상으로 하며 `VeroScriptInstaller.Core`를 사용합니다. App은 언어 카탈로그를 리소스로 포함하고 번들은 일반적으로 실행 파일의 자체 추출 콘텐츠로 포함합니다. Tool은 GUI 없이 번들 아카이브를 만들고 검증합니다.
 
-`VeroScriptInstaller/global.json`은 .NET SDK `9.0.100`과 `latestFeature` 롤포워드를 선택합니다. 예제는 저장소 루트에서 시작하며 `Push-Location`으로 Installer 디렉터리에서 SDK를 결정합니다. .NET 10 모바일 워크로드가 있어도 .NET 9 SDK를 설치해 두세요. C# 모바일 도구 체인은 별도입니다.
+`VeroScriptInstaller/global.json`은 .NET SDK `10.0.100`과 `latestFeature` 롤포워드를 선택합니다. 예제는 저장소 루트에서 시작하며 `Push-Location`으로 Installer 디렉터리에서 SDK를 결정합니다.
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -122,7 +122,7 @@ Windows Python 페이로드 계약에는 패키지 진입점, 형식 스텁, `py
 
 ## 독립 설치 관리자 다운로드
 
-Windows Runtime 설치 관리자는 `package-veroscript-installer.ps1`, 일치하는 Linux/macOS 호스트에서는 `package-veroscript-installer.sh`를 사용합니다. 기본 관리 출력은 `Release/Runtime/<target>/<version>/archives/`의 Runtime 아카이브를 읽습니다. 준비된 펼친 페이로드는 `-RuntimePackageDir` 또는 `--runtime-package-dir`로 전달할 수 있습니다. 이름은 `VeroScript<business>Installer-<version>-<target>`에 Windows의 `.exe`, Linux의 `.tar.gz`, macOS의 `.dmg`를 붙입니다. Linux는 실행 파일을 담은 아카이브 하나, macOS는 앱을 담은 디스크 이미지 하나를 게시합니다. 내장 페이로드 검사는 [다운로드 검증](release-validation.md#installer-download-validation)을 참조하십시오.
+Windows Runtime 설치 관리자는 `package-veroscript-installer.ps1`, 일치하는 Linux/macOS 호스트에서는 `package-veroscript-installer.sh`를 사용합니다. 기본 관리 출력은 `Release/Runtime/<target>/<version>/archives/`의 Runtime 아카이브를 읽습니다. 준비된 펼친 페이로드는 `-RuntimePackageDir` 또는 `--runtime-package-dir`로 전달할 수 있습니다. 이름은 `VeroScript<business>Installer-<version>-<target>`에 Windows의 `.exe`, Linux의 `.tar.gz`, macOS의 `.dmg`를 붙입니다. Linux는 실행 파일을 담은 아카이브 하나, macOS는 앱을 담은 디스크 이미지 하나를 게시합니다. 내장 페이로드 검사는 [다운로드 검증](release-validation.md#installer-download-validation)을 참조하십시오. 대용량 Linux 다운로드에는 어셈블리의 SHA-256으로 검증하는 고정 이름의 ZIP이 실행 파일 옆에 포함될 수 있습니다.
 
 ## Windows 실행 파일 아이콘 입력
 

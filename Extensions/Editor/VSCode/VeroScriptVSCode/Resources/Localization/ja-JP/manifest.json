@@ -20,6 +20,7 @@
   "setting.allowProjectWideAccess": "プロジェクト全体でシンボルを参照可能にします。",
   "setting.runtimePath": "veroscript、veroscript-lsp、veroscript-dap、stdlib、localization を含む Runtime ルート。空の場合は PATH を検索。",
   "setting.lsp.enabled": "このリソースの言語サービスを有効化。",
+  "setting.lsp.environmentPath": "言語解析に使用する任意のパッケージ環境。空欄の場合はプロジェクトにインストール済みの環境を検出します。相対パスは所属ワークスペースまたはソースのディレクトリを基準にします。",
   "setting.lsp.executablePath": "カスタム stdio 言語サーバーのパス。空の場合は Runtime のサーバーを使用します。",
   "setting.lsp.arguments": "カスタム言語サーバーへの引数。配列の各要素をそのまま一つの引数として渡します。",
   "setting.lspRequestTimeoutMs": "対話的リクエストの処理予算（ミリ秒）。",

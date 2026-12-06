@@ -12,6 +12,26 @@ internal sealed class EmbeddedInstallerBundle : IDisposable
 	internal const string ResourceName = "VeroScriptInstaller.EmbeddedBundle.zip";
 	private const string BundleHashKey = "VeroScriptInstaller.BundleSha256";
 	private const string BundlePartCountKey = "VeroScriptInstaller.BundlePartCount";
+	internal const string ExternalBundleName = "VeroScriptInstaller.Payload.zip";
+	private const string ExternalBundleHashKey = "VeroScriptInstaller.ExternalBundleSha256";
+	private const long PartSizeLimit = 1024L * 1024 * 1024;
+	private const int PartCountLimit = 32;
+
+	internal static void VerifyMaintenanceSource()
+	{
+		if (MaintenanceSource() is not { } maintenance) return;
+		using var file = File.OpenRead(maintenance.ExecutablePath);
+		if (!Convert.ToHexString(SHA256.HashData(file)).Equals(maintenance.Sha256, StringComparison.OrdinalIgnoreCase))
+			throw new InvalidDataException("The embedded maintenance executable checksum differs from its assembly metadata.");
+	}
+
+	internal static InstallerMaintenanceSource? MaintenanceSource()
+	{
+		var hash = typeof(EmbeddedInstallerBundle).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+			.SingleOrDefault(attribute => attribute.Key == "VeroScriptInstaller.MaintenanceSha256")?.Value;
+		return hash is null ? null : new(
+			Path.Combine(AppContext.BaseDirectory, "VeroScriptInstaller.Maintenance.exe"), hash);
+	}
 
 	private EmbeddedInstallerBundle(string root, string manifestPath)
 	{
@@ -23,17 +43,13 @@ internal sealed class EmbeddedInstallerBundle : IDisposable
 	internal string ManifestPath { get; }
 
 	internal static bool IsAvailable => Assembly.GetExecutingAssembly().GetManifestResourceInfo(ResourceName) is not null
-		|| ExpectedContentHash is not null;
+		|| ContentHash(BundleHashKey) is not null || ContentHash(ExternalBundleHashKey) is not null;
 
-	private static string? ExpectedContentHash => Assembly.GetExecutingAssembly()
-		.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(attribute => attribute.Key == BundleHashKey)?.Value;
+	private static string? ContentHash(string key) => Assembly.GetExecutingAssembly()
+		.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(attribute => attribute.Key == key)?.Value;
 
-	internal static Stream OpenBundledFile(string directory, string expectedHash, int partCount = 1)
+	private static byte[] ParseContentHash(string expectedHash)
 	{
-		if (partCount < 1 || partCount > 32)
-		{
-			throw new InvalidDataException("The installer bundle content part count is invalid.");
-		}
 		byte[] expected;
 		try
 		{
@@ -47,32 +63,75 @@ internal sealed class EmbeddedInstallerBundle : IDisposable
 		{
 			throw new InvalidDataException("The installer bundle content hash is invalid.");
 		}
+		return expected;
+	}
+
+	private static FileStream OpenContentFile(string path)
+	{
+		var info = new FileInfo(path);
+		if (info.LinkTarget is not null || (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0))
+		{
+			throw new InvalidDataException("The installer bundle content must not be a link.");
+		}
+		return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
+	}
+
+	private static Stream VerifyContent(Stream stream, byte[] expected)
+	{
+		if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(stream), expected))
+		{
+			throw new InvalidDataException("The installer bundle content does not match this installer.");
+		}
+		stream.Position = 0;
+		return stream;
+	}
+
+	internal static Stream OpenExternalFile(string directory, string expectedHash)
+	{
+		var expected = ParseContentHash(expectedHash);
+		var path = Path.Combine(Path.GetFullPath(directory), ExternalBundleName);
+		var info = new FileInfo(path);
+		if (info.Exists && (info.Length < 1 || info.Length > PartCountLimit * PartSizeLimit))
+		{
+			throw new InvalidDataException("The external installer bundle size is invalid.");
+		}
+		var file = OpenContentFile(path);
+		try
+		{
+			if (file.Length < 1 || file.Length > PartCountLimit * PartSizeLimit)
+			{
+				throw new InvalidDataException("The external installer bundle size is invalid.");
+			}
+			return VerifyContent(file, expected);
+		}
+		catch
+		{
+			file.Dispose();
+			throw;
+		}
+	}
+
+	internal static Stream OpenBundledFile(string directory, string expectedHash, int partCount = 1)
+	{
+		if (partCount < 1 || partCount > PartCountLimit)
+		{
+			throw new InvalidDataException("The installer bundle content part count is invalid.");
+		}
+		var expected = ParseContentHash(expectedHash);
 		var parts = new List<FileStream>();
-		Stream? stream = null;
 		try
 		{
 			for (var index = 0; index < partCount; ++index)
 			{
 				var path = Path.Combine(Path.GetFullPath(directory), ResourceName + "." + index.ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-				var info = new FileInfo(path);
-				if (info.LinkTarget is not null || (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0))
-				{
-					throw new InvalidDataException("The installer bundle content must not be a link.");
-				}
-				var part = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
+				var part = OpenContentFile(path);
 				parts.Add(part);
-				if (part.Length < 1 || part.Length > 1024L * 1024 * 1024)
+				if (part.Length < 1 || part.Length > PartSizeLimit)
 				{
 					throw new InvalidDataException("The installer bundle content part size is invalid.");
 				}
 			}
-			stream = new BundlePartsStream(parts);
-			if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(stream), expected))
-			{
-				throw new InvalidDataException("The installer bundle content does not match this installer.");
-			}
-			stream.Position = 0;
-			return stream;
+			return VerifyContent(new BundlePartsStream(parts), expected);
 		}
 		catch
 		{
@@ -86,15 +145,30 @@ internal sealed class EmbeddedInstallerBundle : IDisposable
 
 	internal static EmbeddedInstallerBundle Open()
 	{
-		// Keep legacy resource-backed installers readable. New single-file builds extract
-		// their content next to the managed assembly; bind it to the installer by hash.
-		var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
-			?? (ExpectedContentHash is { } hash
-				? OpenBundledFile(AppContext.BaseDirectory, hash, ContentPartCount())
-				: throw new InvalidDataException("This installer does not contain an embedded VeroScript bundle."));
-		// Linux /tmp can be a small RAM-backed mount. The single-file cache already
-		// holds the verified payload on disk, so expand beside it on that platform.
-		var parent = OperatingSystem.IsLinux() && ExpectedContentHash is not null
+		var assembly = Assembly.GetExecutingAssembly();
+		var embeddedHash = ContentHash(BundleHashKey);
+		var externalHash = ContentHash(ExternalBundleHashKey);
+		Stream stream;
+		if (externalHash is not null)
+		{
+			if (!OperatingSystem.IsLinux() || embeddedHash is not null || assembly.GetManifestResourceInfo(ResourceName) is not null)
+			{
+				throw new InvalidDataException("An external installer bundle requires a Linux host without an embedded payload.");
+			}
+			// The managed assembly may be in the apphost's extraction cache. The ZIP stays beside the apphost.
+			var directory = Path.GetDirectoryName(Environment.ProcessPath)
+				?? throw new InvalidDataException("Could not locate the installer executable.");
+			stream = OpenExternalFile(directory, externalHash);
+		}
+		else
+		{
+			stream = assembly.GetManifestResourceStream(ResourceName)
+				?? (embeddedHash is not null
+					? OpenBundledFile(AppContext.BaseDirectory, embeddedHash, ContentPartCount())
+					: throw new InvalidDataException("This installer does not contain an embedded VeroScript bundle."));
+		}
+		// Linux /tmp can be RAM-backed. Expand beside the private single-file extraction cache.
+		var parent = OperatingSystem.IsLinux() && (embeddedHash is not null || externalHash is not null)
 			? Path.Combine(AppContext.BaseDirectory, "VeroScriptInstaller.Unpack")
 			: Path.Combine(Path.GetTempPath(), "VeroScriptInstaller");
 		var root = Path.Combine(parent, $"bundle-{Environment.ProcessId}-{Guid.NewGuid():N}");

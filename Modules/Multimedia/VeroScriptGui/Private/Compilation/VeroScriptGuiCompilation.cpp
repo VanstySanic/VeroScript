@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-#include "VeroScriptGuiCompilation.h"
+#include "VeroScriptGuiCompilerRegistration.h"
+#include "VeroScriptNativeExtension.h"
 #include "VeroScriptGuiSchema.h"
 #include "VeroScriptGuiSource.h"
 #include "VeroScriptGuiMarkupGeneration.h"
@@ -576,7 +577,7 @@ namespace VeroScript::Gui
 		}
 
 		std::string StyleMembers(const FCompileProcessingContext& Context, const FGuiTypeSchema& Type,
-		    FCompileProcessingOutput& Output, const FGuiCompilationConfiguration& Configuration)
+		    FGuiCompilerOutput& Output, const FGuiCompilationConfiguration& Configuration)
 		{
 			std::string Register = "public: void VsguiRegisterStyleProperties() override{";
 			std::string Pull = "public: void VsguiPullStyles() override{";
@@ -897,12 +898,14 @@ namespace VeroScript::Gui
 		class FProcessor final : public ICompileProcessor
 		{
 		public:
-			explicit FProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration)
-			    : Configuration(std::move(Configuration))
+			FProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration,
+			    FGuiCompilerOutputOperations OutputOperations)
+			    : Configuration(std::move(Configuration)), OutputOperations(std::move(OutputOperations))
 			{
 			}
-			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& ProcessingOutput) override
 			{
+				FGuiCompilerOutput Output(ProcessingOutput, OutputOperations);
 				if (Context.CheckCancelled)
 				{
 					Context.CheckCancelled();
@@ -1180,6 +1183,7 @@ namespace VeroScript::Gui
 
 		private:
 			std::shared_ptr<const FGuiCompilationConfiguration> Configuration;
+			FGuiCompilerOutputOperations OutputOperations;
 			std::uint64_t CachedSnapshot = 0;
 			std::shared_ptr<const FGuiSchema> CachedSchema;
 			std::set<std::string> SynchronizationOwners;
@@ -1187,16 +1191,12 @@ namespace VeroScript::Gui
 		};
 	} // namespace
 
-	bool ConfigureGuiCompilation(FCompileProcessingOptions& Options, std::string& Error)
-	{
-		return ConfigureGuiCompilation(Options, {}, Error);
-	}
-
-	bool ConfigureGuiCompilation(FCompileProcessingOptions& Options, const FGuiCompilationConfiguration& Configuration,
-	    std::string& Error)
+	bool DescribeGuiProcessors(const FGuiCompilationConfiguration& Configuration,
+	    const FGuiCompilerOutputOperations& OutputOperations,
+	    FCompileProcessorDesc& Declarations, FCompileProcessorDesc& Markup, std::string& Error,
+	    const std::string& InstalledFramework)
 	{
 		Error.clear();
-		auto Next = Options;
 		auto Profile = std::make_shared<FGuiCompilationConfiguration>(Configuration);
 		std::string ConfigurationKey = "schema-3:" + std::string(GetGuiCompilationFingerprint());
 		switch (Profile->ImportPolicy)
@@ -1252,66 +1252,6 @@ namespace VeroScript::Gui
 			Append(Binding.ContextModule);
 			Append(Binding.ContextType);
 		}
-		for (const auto* Name : {"@GuiWidget", "@GuiProperty", "@GuiMethod", "@GuiEvent"})
-		{
-			const auto Found =
-			    std::find_if(Next.AnnotationDefinitions.begin(), Next.AnnotationDefinitions.end(),
-			        [&](const auto& Item)
-			{
-				return AnnotationNamesEqual(Item.Name, Name, false);
-			});
-			if (Found != Next.AnnotationDefinitions.end())
-			{
-				if (Found->CaseSensitive)
-				{
-					Error = "gui.annotation_policy_conflict: " + Found->Name;
-					return false;
-				}
-				continue;
-			}
-			FAnnotationDefinition Definition;
-			Definition.Name = Name;
-			Definition.Id = std::string("gui:") + Name;
-			Definition.ProviderId = "veroscript.gui";
-			Definition.CaseSensitive = false;
-			Next.AnnotationDefinitions.push_back(std::move(Definition));
-		}
-		auto Registry = std::make_shared<FCompileProcessorRegistry>();
-		bool bHasDeclarations = false, bHasMarkup = false;
-		if (Next.Registry)
-		{
-			for (const auto& Existing : Next.Registry->GetProcessors())
-			{
-				if (!Registry->Register(Existing, Error))
-				{
-					return false;
-				}
-				if (Existing.ProcessorId == ProcessorId)
-				{
-					if (Existing.Version != "0.1.1" || Existing.ConfigurationKey != ConfigurationKey)
-					{
-						Error = "gui.processor_configuration_conflict";
-						return false;
-					}
-					if (!Next.Registry->IsFrozen())
-					{
-						Error = "gui.processor_registry_must_be_frozen";
-						return false;
-					}
-					bHasDeclarations = true;
-				}
-				if (Existing.ProcessorId == "veroscript.gui.markup")
-				{
-					const auto Expected = MakeGuiMarkupProcessor(Profile, ConfigurationKey);
-					if (Existing.Version != Expected.Version || Existing.ConfigurationKey != Expected.ConfigurationKey)
-					{
-						Error = "gui.markup_processor_configuration_conflict";
-						return false;
-					}
-					bHasMarkup = true;
-				}
-			}
-		}
 		FCompileProcessorDesc Processor;
 		Processor.ProcessorId = ProcessorId;
 		Processor.Version = "0.1.1";
@@ -1324,21 +1264,48 @@ namespace VeroScript::Gui
 		FCompileSubscription Subscription;
 		Subscription.Event = ECompileProcessingEvent::Module;
 		Processor.Subscriptions.push_back(std::move(Subscription));
-		Processor.Factory = [Profile]
+		Processor.Factory = [Profile, OutputOperations]
 		{
-			return std::make_unique<FProcessor>(Profile);
+			return std::make_unique<FProcessor>(Profile, OutputOperations);
 		};
-		if (!bHasDeclarations && !Registry->Register(std::move(Processor), Error))
-		{
-			return false;
-		}
-		if (!bHasMarkup && !Registry->Register(MakeGuiMarkupProcessor(Profile, ConfigurationKey), Error))
-		{
-			return false;
-		}
-		Registry->Freeze();
-		Next.Registry = std::move(Registry);
-		Options = std::move(Next);
+		Markup = MakeGuiMarkupProcessor(std::move(Profile), std::move(ConfigurationKey), OutputOperations,
+		    !InstalledFramework.empty(), InstalledFramework);
+		Declarations = std::move(Processor);
 		return true;
+	}
+
+	bool RegisterGuiCompiler(INativeExtensionHost& Host, const FGuiCompilationConfiguration& Configuration,
+	    std::string& Error, const std::string& InstalledFramework)
+	{
+		const FGuiCompilerOutputOperations OutputOperations{
+		    [&Host](FCompileProcessingOutput& Output, FCompileGenerationOperation Operation)
+		    {
+			    Host.SubmitCompileOperation(Output, std::move(Operation));
+		    },
+		    [&Host](FCompileProcessingOutput& Output, FScriptError Failure)
+		    {
+			    Host.ReportCompileDiagnostic(Output, std::move(Failure));
+		    }};
+		FCompileProcessorDesc Declarations, Markup;
+		if (!DescribeGuiProcessors(Configuration, OutputOperations, Declarations, Markup, Error, InstalledFramework))
+		{
+			return false;
+		}
+		for (const auto* Name : GuiAnnotationNames)
+		{
+			FHostAnnotationDesc Annotation;
+			Annotation.Name = Name;
+			Annotation.CaseSensitive = false;
+			if (!Host.RegisterAnnotation(std::move(Annotation), Error))
+			{
+				return false;
+			}
+		}
+		if (!Host.RegisterProcessor(std::move(Declarations), Error) || !Host.RegisterProcessor(std::move(Markup), Error))
+		{
+			return false;
+		}
+		return InstalledFramework.empty() || Configuration.ImportPolicy != EGuiScriptImportPolicy::Full ||
+		    Host.RegisterProcessor(MakeGuiSourceImportProcessor(InstalledFramework, OutputOperations), Error);
 	}
 } // namespace VeroScript::Gui

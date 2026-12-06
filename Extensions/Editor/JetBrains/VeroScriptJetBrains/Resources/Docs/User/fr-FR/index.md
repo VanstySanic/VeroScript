@@ -1,12 +1,12 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## Installation
 
-Installez le ZIP dans Paramètres → Plugins → Installer depuis le disque. Rider 2026.2.2 (262.10315.191) est la base SDK vérifiée et le build minimal déclaré ; les versions suivantes nécessitent une vérification. Pour édition, Run, Check et débogage local, extrayez le Runtime compatible et choisissez sa racine dans Langages et frameworks → VeroScript : `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/`, `localization/`. Le Runtime personnel du projet prime sur le défaut global ; si les deux sont vides, recherche via `PATH`. La coloration simple fonctionne sans Runtime. Redémarrez le serveur après remplacement des binaires.
+Installez le ZIP dans Paramètres → Plugins → Installer depuis le disque. Utilisez le même ZIP pour IntelliJ IDEA ou Rider, de la version 2026.1.2 à la branche 2026.2. L’IDE doit fournir la prise en charge du LSP d’IntelliJ Platform. Pour édition, Run, Check et débogage local, extrayez le Runtime compatible et choisissez sa racine dans Langages et frameworks → VeroScript : `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/`, `localization/`. Le Runtime personnel du projet prime sur le défaut global ; si les deux sont vides, recherche via `PATH`. La coloration simple fonctionne sans Runtime. Redémarrez le serveur après remplacement des binaires.
 
 Lors d’une mise à jour ou d’un déplacement, conservez tout le Runtime extrait,
 y compris `Vm/` et ses bibliothèques natives. Les outils fournissent la VM par
-défaut ; aucun réglage Rider supplémentaire n’est nécessaire.
+défaut sans réglage supplémentaire dans l’IDE.
 
 ## Paramètres
 
@@ -21,6 +21,8 @@ Le survol sépare la catégorie du symbole de son nom ; les types primitifs et c
 L’option « Placer l’accolade ouvrante d’un bloc vide sur une nouvelle ligne avec Entrée » est activée par défaut dans les paramètres VeroScript. Dans un bloc de déclaration ou de contrôle vide sur une seule ligne, Entrée déplace l’accolade ouvrante sur sa propre ligne et place le curseur à l’intérieur avec indentation. Les commentaires, chaînes, sélections, curseurs multiples et en-têtes ambigus ou répartis sur plusieurs lignes utilisent l’action Entrée normale. Modifier cette option ne redémarre pas LSP ; le formatage complet ou partiel suit toujours le style du serveur.
 
 Les diagnostics restent ceux de Runtime. `void t(){}` est une fonction complète valide ; `void t` est incomplet et nécessite `()`. Les diagnostics pendant la saisie disparaissent lorsque le serveur accepte le code complété.
+
+Ouvrez le projet dans votre IDE et sélectionnez le Runtime correspondant. Le serveur de langage détecte les paquets installés du projet, y compris les dépendances GUI. La navigation vers une source virtuelle d’un paquet ouvre un instantané en lecture seule. Après une modification du paquet ou un redémarrage du serveur, relancez la navigation depuis la source du projet.
 
 ## Chemins
 
@@ -57,7 +59,7 @@ Attach/domain accepte un ID attendu facultatif, sans Runtime ni fichier local. G
 
 ## Dépannage
 
-Consultez état LSP, console debug et journaux IDE. Installez ensemble les outils Runtime correspondants. Cibles : projets Rider locaux, transports Runtime Windows/Linux x64. Autres IDE, Remote Development, lancement Windows-vers-WSL, macOS/ARM64 et intégration réelle de domaine application/UE restent à valider.
+Consultez état LSP, console debug et journaux IDE. Installez ensemble les outils Runtime correspondants. Utilisez un projet local dans IntelliJ IDEA ou Rider avec les outils Runtime correspondants. La compatibilité du plugin, le transport natif du Runtime et le débogage dans une application hôte sont vérifiés séparément. Remote Development et le lancement de WSL depuis Windows demandent leur propre validation.
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

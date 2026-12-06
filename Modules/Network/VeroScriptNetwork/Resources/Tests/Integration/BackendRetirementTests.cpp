@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-#include "VeroScriptNetworkProviderHost.h"
 #include "VeroScriptNetworkBackend.h"
 #include "VeroScriptHttpBackend.h"
 #include "VeroScriptWebSocketBackend.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptNativeExtensionLoader.h"
 #include "VeroScriptPath.h"
 #include <filesystem>
@@ -44,16 +44,18 @@ static void Wait(N::FContext& Context, const N::FOperation& Operation)
 }
 
 template <class T>
-static std::shared_ptr<T> Resolve(const std::shared_ptr<N::FBackendCatalog>& Catalog,
+static std::shared_ptr<T> Resolve(const FModuleEnvironment& Environment,
     const char* Service, const char* Backend, const char* Contract)
 {
-	std::string Error;
-	auto Value = Catalog->Resolve(Service, Backend, Contract, "0.1.1", Error);
+	std::string Error, Choice;
+	FBackendSelectionResult Selection;
+	auto Value = Environment.ResolveSharedNativeService(Service, Backend, Contract, "0.1.1", Choice, Selection, Error);
 	if (!Value)
 	{
 		throw std::runtime_error(Error);
 	}
-	auto* Pointer = static_cast<T*>(Value.get());
+	Check(Selection.BackendId == Backend, "Unexpected backend provider selected");
+	auto* Pointer = static_cast<T*>(Value->Get());
 	return std::shared_ptr<T>(std::move(Value), Pointer);
 }
 
@@ -61,7 +63,6 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 {
 	std::string Error;
 	auto Registry = std::make_unique<FNativeExtensionRegistry>();
-	auto Catalog = std::make_shared<N::FBackendCatalog>();
 	std::vector<std::shared_ptr<const FLoadedNativeExtension>> Modules;
 	std::vector<std::weak_ptr<const FLoadedNativeExtension>> Probes;
 	for (std::size_t Index = 0; Index < Paths.size(); ++Index)
@@ -77,11 +78,16 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 		Probes.push_back(Module);
 		Modules.push_back(std::move(Module));
 	}
-	Catalog->Update(Registry->GetProviders());
+	FModuleEnvironmentDesc Description;
+	Description.EntryOwnerId = "entry";
+	Description.Scopes.push_back({"entry", {}});
+	Description.ServiceProviders = Registry->GetProviders();
+	auto Environment = FModuleEnvironment::Create(std::move(Description), Error);
+	Check(Environment != nullptr, "Cannot publish retirement fixture environment");
 	N::FContextOptions Options;
 	Options.Mode = N::EDriveMode::HostDriven;
 	auto Context = std::make_unique<N::FContext>(
-	    Resolve<N::Backend::IService>(Catalog, "network", "boost", N::Backend::ContractId), Options);
+	    Resolve<N::Backend::IService>(*Environment, "network", "boost", N::Backend::ContractId), Options);
 	std::shared_ptr<const void> Retained;
 	N::FError Failure;
 	if (Case == 0)
@@ -121,12 +127,12 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 	else if (Case == 5)
 	{
 		Retained = std::make_shared<H::FClient>(*Context,
-		    Resolve<H::Backend::IClientService>(Catalog, "http-client", "curl", H::Backend::ClientContractId));
+		    Resolve<H::Backend::IClientService>(*Environment, "http-client", "curl", H::Backend::ClientContractId));
 	}
 	else if (Case == 6 || Case >= 9)
 	{
 		H::FServerOptions ServerOptions;
-		ServerOptions.Service = Resolve<H::Backend::IServerService>(Catalog,
+		ServerOptions.Service = Resolve<H::Backend::IServerService>(*Environment,
 		    "http-server", "boost", H::Backend::ServerContractId);
 		auto Server = H::FServer::Listen(*Context, "127.0.0.1", 0, Failure, ServerOptions);
 		Check(Server && !Failure, "Cannot create retirement HTTP server");
@@ -137,7 +143,7 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 		else
 		{
 			H::FClient Client(*Context,
-			    Resolve<H::Backend::IClientService>(Catalog, "http-client", "curl", H::Backend::ClientContractId));
+			    Resolve<H::Backend::IClientService>(*Environment, "http-client", "curl", H::Backend::ClientContractId));
 			auto Incoming = Server->Accept();
 			H::FRequest Request;
 			Request.Url = "http://127.0.0.1:" + std::to_string(Server->Port()) + "/";
@@ -172,7 +178,7 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 	else
 	{
 		W::FOptions WebSocketOptions;
-		WebSocketOptions.Service = Resolve<W::Backend::IService>(Catalog,
+		WebSocketOptions.Service = Resolve<W::Backend::IService>(*Environment,
 		    "websocket-server", "boost", W::Backend::ContractId);
 		auto Server = W::FServer::Listen(*Context, "127.0.0.1", 0, Failure, WebSocketOptions);
 		Check(Server && !Failure, "Cannot create retirement WebSocket server");
@@ -196,7 +202,7 @@ static void RunCase(const std::vector<std::string>& Paths, unsigned Case)
 	Context->Shutdown();
 	Modules.clear();
 	Registry.reset();
-	Catalog.reset();
+	Environment.reset();
 	Context.reset();
 	Check(!Probes.front().expired(), "Provider code retired before its last object");
 	Retained.reset();

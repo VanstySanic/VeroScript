@@ -36,6 +36,12 @@
 
 文件更新按接收順序套用。語意權杖分析使用獨立工作執行緒及自有文件/繫結快照，因此著色期間仍可回應懸停與補全。未變更文件會重用有效的剖析快照與完整權杖串流。文件及相依變更使相關結果失效；分析設定、受監視檔案與繫結變更觸發重新分析。僅調整要求預算、追蹤或結果上限會保留語意快照；工作區掃描上限更新符號搜尋，不清除已剖析程式。重用前另檢查磁碟相依的時間戳記與大小。被取代的分析傳回 `-32801`，不得發佈過時權杖。
 
+<a id="installed-gui-diagnostics"></a>
+
+已啟用安裝態 GUI 分析的專案會在背景執行文件診斷。準備結果通過驗證後，切換近期使用的文件時，可重用這些結果回應語意權杖、移至定義、暫留提示、補全與簽章說明。文件、輸入或套件環境變更時，受影響的準備結果可能失效並觸發重新分析。
+
+大型 GUI 專案在編輯後，語意著色請求可能逾時。目前文件版本的背景分析完成後，可重新請求。達成 5 秒目標的效能改善已延至 0.3.1 之後。
+
 關閉並重新開啟同一 URI 會開始新的文件生命週期：即使版本號重新開始，舊語義 token 結果 ID 也會清除。攜帶舊 ID 的 delta 請求會收到完整 token 資料；後續請求應使用新回傳的 `resultId`。
 
 預算從協定執行緒開始調度請求時計算；分析佇列等待計入預算，輸入佇列等待不計入。取消回傳 `-32800`，逾時回傳 `-32001`。排隊的過期請求不必等候目前分析完成。為相容舊設定，僅設定 `lspRequestTimeoutMs` 也會設定分析預算；請明確設定 `lspAnalysisTimeoutMs` 以分開預算。追蹤包含 `lex`、`preprocess`、`parse`、匯入路徑解析（`imports`）、符號、查詢、編碼與佇列耗時。`load` 包含內部解析、前置處理及匯入階段，不能直接相加。
@@ -59,8 +65,6 @@
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -91,7 +95,7 @@
 | `allowCircularImports` | 布林值 | 是否允許循環模組相依性。 |
 | `allowProjectWideAccess` | 布林值 | 是否允許專案範圍共用未匯出宣告。 |
 | `lspRequestTimeoutMs` | 整數 | 互動請求截止時間（毫秒，50–30000），預設 2000。 |
-| `lspAnalysisTimeoutMs` | 整數 | 語義 full/delta 預算（毫秒，50–30000），預設 5000。 |
+| `lspAnalysisTimeoutMs` | 整數 | 語義 full/delta 預算（毫秒，50–30000），預設 5000。若專案使用已安裝的套件，明確設定任一逾時項目也會讓背景診斷採用生效後的分析預算。兩個選項均未覆寫時，新啟動的伺服器會為背景診斷單獨使用 60000 毫秒的預算。 |
 | `lspTraceAnalysis` | boolean | 透過 `window/logMessage` 輸出分析耗時，預設 false。 |
 | `maxCompletionItems` | 整數 | 單次補全清單回傳的最大項目數（32–5000）；截斷的清單會標記為 incomplete。 |
 | `maxWorkspaceSymbolResults` | 整數 | 單次 `workspace/symbol` 請求回傳的最大符號數（64–20000）。 |
@@ -261,9 +265,11 @@ JSON-RPC `-32601`；當方法要求特定文件或位置而參數格式錯誤時
 
 ## 主機提供的模組原始碼
 
-主機可以提供已解析的模組環境與編譯處理器。標準 Runtime 伺服器不會自動沿用 CLI 的套件選擇，也不會自動取得應用程式的原生回呼。請使用與所編輯程式一致的匯入路徑、繫結目錄與主機服務；繫結目錄提供描述，不會安裝可執行處理器。
+獨立 Runtime 語言伺服器從開啟檔案所屬工作區資料夾中選取最近的專案與已安裝套件。工作區外的檔案從自身所在的目錄查找。使用 `initializationOptions.veroscript.packageEnvironmentPath` 可明確選取專案目錄。宿主仍可透過 Tooling API 提供固定的模組環境。套件狀態變更時，伺服器會重新讀取已安裝的公開模組和繫結目錄。
 
-當 `capabilities.experimental.veroscriptModuleEnvironment` 宣告 `moduleSourceMethod` 時，支援此能力的用戶端可以透過該方法（`veroscript/moduleSource`），以唯讀方式開啟傳回的 `veroscript-module:` 位置。這些內容是原始碼快照，不是可編輯的工作區檔案。伺服器重新啟動或編譯指紋改變後，應從所屬原始碼重新跳轉；模組不存在或無權存取時傳回 `null`。一般磁碟原始碼仍使用檔案 URI。
+當 `capabilities.experimental.veroscriptModuleEnvironment` 宣告 `moduleSourceMethod` 時，支援此能力的用戶端可以透過 `veroscript/moduleSource` 唯讀開啟傳回的 `veroscript-module:` URI。動態來源需在初始化時協商 `dynamicModuleSources`，請求時傳回完整 URI。快照過期時會收到 `-32801`，請從原始檔案重新跳轉。固定宿主環境保留初始化指紋，來源不可用時傳回 `null`。磁碟原始碼使用檔案 URI。
+
+對於編譯程式庫中的一般型別宣告，語言伺服器可以唯讀開啟程式庫保留的前處理文字。此檢視的 `veroscript/moduleSource` 回應包含 `sourceView: "preprocessed"`。若無法驗證原始碼文字或對應位置，語言伺服器會略過該位置。
 
 <a id="rename-line-endings"></a>
 

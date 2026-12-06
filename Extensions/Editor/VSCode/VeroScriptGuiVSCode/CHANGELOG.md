@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Make unsaved `.vswml` edits available to the language server for scripts in the same project.
+- Retain native markup diagnostics and suppress duplicate structural messages.
+
 ## 0.2.1
 
 - Align the bundled schema and GUI tooling with the VeroScript 0.2.1 release.

@@ -22,6 +22,8 @@ VeroScript のツールチェーンは、検査と実行、パッケージ、デ
 [バイトコード VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md)
 
 
+[言語アダプター](source-adapters.md)
+
 <!-- docs-navigation -->
 
 ---

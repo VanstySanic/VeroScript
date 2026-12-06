@@ -94,6 +94,7 @@ add_library(VeroScriptGui STATIC
 	Private/VeroScriptGuiApplication.cpp
 	Private/VeroScriptGuiStyle.cpp
 	Private/VeroScriptGuiTypes.cpp Private/VeroScriptGuiBackend.cpp Private/VeroScriptGuiEvent.cpp
+	Private/Compilation/VeroScriptGuiEventDefinitions.cpp
 	Private/VeroScriptGuiWidget.cpp Private/VeroScriptGuiContext.cpp Private/VeroScriptGuiMarkup.cpp
 	Private/Compilation/VeroScriptGuiMarkupInternal.cpp Private/Compilation/VeroScriptGuiMarkupParser.cpp
 	Private/Compilation/VeroScriptGuiStyleSheet.cpp Private/Compilation/VeroScriptGuiMarkupCompiler.cpp
@@ -155,73 +156,15 @@ if(VEROSCRIPT_GUI_SCRIPTING)
 	if(NOT VEROSCRIPT_GUI_CPP_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
 		message(FATAL_ERROR "VeroScriptGui source requires an explicit C++ Runtime SDK product version")
 	endif()
-	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Resources/Scripts/VeroScriptGui.vs)
-	file(READ Resources/Scripts/VeroScriptGui.vs VEROSCRIPT_GUI_LIBRARY_SOURCE)
-	file(READ Resources/Scripts/Gui/Widget.vs VEROSCRIPT_GUI_WIDGET_SOURCE)
-	file(READ Resources/Scripts/Gui/Runtime.vs VEROSCRIPT_GUI_RUNTIME_SOURCE)
-	file(READ Resources/Scripts/Gui/Binding.vs VEROSCRIPT_GUI_BINDING_SOURCE)
-	file(READ Resources/Scripts/Gui/Controls.vs VEROSCRIPT_GUI_CONTROLS_SOURCE)
-	file(READ Resources/Scripts/Gui/Resources.vs VEROSCRIPT_GUI_RESOURCES_SOURCE)
-	file(READ Resources/Scripts/Gui/CompositeSupport.vs VEROSCRIPT_GUI_COMPOSITE_SOURCE)
-	file(READ Resources/Scripts/Gui/Collections.vs VEROSCRIPT_GUI_COLLECTIONS_SOURCE)
-	file(READ Resources/Scripts/Gui/Virtualization.vs VEROSCRIPT_GUI_VIRTUALIZATION_SOURCE)
-	file(READ Resources/Scripts/Gui/Table.vs VEROSCRIPT_GUI_TABLE_SOURCE)
-	file(READ Resources/Scripts/Gui/Navigation.vs VEROSCRIPT_GUI_NAVIGATION_SOURCE)
-	file(READ Resources/Scripts/Gui/Menus.vs VEROSCRIPT_GUI_MENUS_SOURCE)
-	file(READ Resources/Scripts/Gui/Dialogs.vs VEROSCRIPT_GUI_DIALOGS_SOURCE)
-	set(_vs_gui_compilation_identity "")
-	foreach(_vs_gui_source ../../../Shared/Private/VeroScriptFloatParsing.h
-		../../../Shared/Private/VeroScriptFloatFormatting.h
-		Private/Compilation/VeroScriptGuiCompilation.cpp
-		Private/Compilation/VeroScriptGuiSchema.cpp Public/VeroScriptGuiSchema.h Public/VeroScriptGuiWidget.h
-		Public/VeroScriptGuiContext.h Private/VeroScriptGuiContext.cpp Resources/Scripts/VeroScriptGui.vs
-		Resources/Scripts/Gui/Widget.vs Resources/Scripts/Gui/Runtime.vs
-		Resources/Scripts/Gui/Binding.vs Resources/Scripts/Gui/Resources.vs Resources/Scripts/Gui/Controls.vs
-		Resources/Scripts/Gui/CompositeSupport.vs Resources/Scripts/Gui/Collections.vs Resources/Scripts/Gui/Table.vs
-		Resources/Scripts/Gui/Virtualization.vs
-		Resources/Scripts/Gui/Navigation.vs Resources/Scripts/Gui/Menus.vs Resources/Scripts/Gui/Dialogs.vs
-		Public/VeroScriptGuiControls.h Private/VeroScriptGuiControlPaint.h Private/VeroScriptGuiControls.cpp
-		Private/VeroScriptGuiControlInput.cpp Private/VeroScriptGuiAdditionalControls.cpp Private/VeroScriptGuiControlPaint.cpp
-		Private/Compilation/VeroScriptGuiSource.cpp Private/Compilation/VeroScriptGuiSource.h
-		Private/Compilation/VeroScriptGuiSourceImports.cpp Private/Compilation/VeroScriptGuiSourceImports.h
-		Private/Bindings/VeroScriptGuiScriptLibrary.cpp Private/Bindings/VeroScriptGuiScriptLibrary.h
-		Private/Compilation/VeroScriptGuiMarkupGeneration.cpp Private/Compilation/VeroScriptGuiMarkupGeneration.h
-		Private/Compilation/VeroScriptGuiScriptExpression.cpp Private/Compilation/VeroScriptGuiScriptExpression.h
-		Private/Compilation/VeroScriptGuiMarkupParser.cpp Private/Compilation/VeroScriptGuiMarkupCompiler.cpp
-		Private/Compilation/VeroScriptGuiMarkupInternal.cpp Private/Compilation/VeroScriptGuiMarkupInternal.h
-		Private/Compilation/VeroScriptGuiStyleSheet.cpp Public/VeroScriptGuiMarkup.h
-		Private/VeroScriptGuiStyle.cpp Private/VeroScriptGuiTypes.cpp Public/VeroScriptGuiTypes.h
-		Private/VeroScriptGuiEvent.cpp Public/VeroScriptGuiEvent.h
-		Private/VeroScriptGuiPointer.cpp Public/VeroScriptGuiPointer.h
-		Private/Tools/VeroScriptGuiArtifact.h
-		Public/VeroScriptGuiStyle.h Public/VeroScriptGuiCompilation.h Public/VeroScriptGuiScript.h
-		Public/VeroScriptGuiBackend.h Public/VeroScriptGuiResources.h Public/VeroScriptGuiPaint.h
-		Private/Bindings/VeroScriptGuiScript.cpp Private/Bindings/VeroScriptGuiScriptInternal.h
-		Private/Bindings/VeroScriptGuiRuntimeBindings.cpp Private/Bindings/VeroScriptGuiStyleBindings.cpp
-		Private/Bindings/VeroScriptGuiResourceBindings.cpp Private/Bindings/VeroScriptGuiPaintBindings.cpp
-		Private/Bindings/VeroScriptGuiControlBindings.cpp Private/Bindings/VeroScriptGuiLifecycleBindings.cpp
-		Private/Bindings/VeroScriptGuiNotificationBindings.cpp)
-		get_filename_component(_vs_gui_source_path "${CMAKE_CURRENT_SOURCE_DIR}/${_vs_gui_source}" ABSOLUTE)
-		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_vs_gui_source_path}")
-		file(SHA256 "${_vs_gui_source_path}" _vs_gui_source_hash)
-		string(APPEND _vs_gui_compilation_identity "${_vs_gui_source}:${_vs_gui_source_hash}\n")
-	endforeach()
-	foreach(_vs_resource Image Font)
-		foreach(_vs_resource_source Public/VeroScript${_vs_resource}.h Public/VeroScript${_vs_resource}Bindings.h Private/VeroScript${_vs_resource}Bindings.cpp)
-			set(_vs_resource_path "${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScript${_vs_resource}/${_vs_resource_source}")
-			set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_vs_resource_path}")
-			file(SHA256 "${_vs_resource_path}" _vs_resource_hash)
-			string(APPEND _vs_gui_compilation_identity "${_vs_resource}:${_vs_resource_source}:${_vs_resource_hash}\n")
-		endforeach()
-	endforeach()
-	string(SHA256 VEROSCRIPT_GUI_COMPILATION_FINGERPRINT "${_vs_gui_compilation_identity}")
-	configure_file(Resources/Tools/CMake/VeroScriptGuiEmbeddedLibrary.h.in
-		"${CMAKE_CURRENT_BINARY_DIR}/Generated/VeroScriptGuiEmbeddedLibrary.h" @ONLY)
+	include(Resources/Tools/CMake/VeroScriptGuiCompiler.cmake)
+	vs_generate_gui_library_header("${CMAKE_CURRENT_SOURCE_DIR}"
+		"${CMAKE_CURRENT_BINARY_DIR}/Generated/VeroScriptGuiEmbeddedLibrary.h")
 	add_library(VeroScriptGuiScript STATIC Private/Bindings/VeroScriptGuiScript.cpp
-		Private/Bindings/VeroScriptGuiScriptInternal.cpp
+		Private/Bindings/VeroScriptGuiScriptBindings.cpp
+		Private/Bindings/VeroScriptGuiBindingRegistry.cpp
 		Private/Tools/VeroScriptGuiTools.cpp
-		Private/Tools/VeroScriptGuiCommandLine.cpp
-		Private/Tools/VeroScriptGuiArtifact.cpp
+		Private/Tools/VeroScriptGuiCommandLine.cpp Private/Tools/VeroScriptGuiCommandInput.cpp
+		Private/Tools/VeroScriptGuiArtifact.cpp Private/Tools/VeroScriptGuiArtifactRuntime.cpp
 		Private/Bindings/VeroScriptGuiLocalization.cpp
 		Private/Bindings/VeroScriptGuiServices.cpp
 		Private/Bindings/VeroScriptGuiStyleBindings.cpp
@@ -236,7 +179,7 @@ if(VEROSCRIPT_GUI_SCRIPTING)
 		Private/Compilation/VeroScriptGuiSource.cpp
 		Private/Compilation/VeroScriptGuiSourceImports.cpp
 		Private/Compilation/VeroScriptGuiMarkupGeneration.cpp
-		Private/Compilation/VeroScriptGuiCompilation.cpp
+		Private/Compilation/VeroScriptGuiCompilation.cpp Private/Compilation/VeroScriptGuiCompilerRegistry.cpp
 		Private/Compilation/VeroScriptGuiScriptExpression.cpp)
 	add_library(VeroScript::GuiScript ALIAS VeroScriptGuiScript)
 	target_link_libraries(VeroScriptGuiScript PUBLIC VeroScriptGui VeroScript::ImageBindings VeroScript::FontBindings
@@ -268,11 +211,50 @@ if(VEROSCRIPT_GUI_SCRIPTING)
 	else()
 		add_library(VeroScriptGuiToolsModule SHARED Private/Tools/VeroScriptGuiModule.cpp)
 	endif()
+	if(TARGET VeroScriptApplication AND TARGET VeroScriptPackageManager AND NOT VEROSCRIPT_GUI_STATIC_TOOLS)
+		set(_vs_packaged_gui_sources
+			Private/Tools/VeroScriptGuiPackageAdapter.cpp
+			Private/Tools/VeroScriptGuiPackageCommands.cpp
+			Private/Tools/VeroScriptGuiNativeCore.cpp
+			Private/Tools/VeroScriptGuiCommandInput.cpp
+			Private/Tools/VeroScriptGuiArtifact.cpp Private/Tools/VeroScriptGuiArtifactRuntime.cpp
+			Private/Bindings/VeroScriptGuiScriptBindings.cpp Private/Bindings/VeroScriptGuiScriptLibrary.cpp
+			Private/Bindings/VeroScriptGuiLocalization.cpp Private/Bindings/VeroScriptGuiServices.cpp
+			Private/Bindings/VeroScriptGuiStyleBindings.cpp Private/Bindings/VeroScriptGuiResourceBindings.cpp
+			Private/Bindings/VeroScriptGuiRuntimeBindings.cpp Private/Bindings/VeroScriptGuiEventBindings.cpp
+			Private/Bindings/VeroScriptGuiControlBindings.cpp Private/Bindings/VeroScriptGuiLifecycleBindings.cpp
+			Private/Bindings/VeroScriptGuiNotificationBindings.cpp Private/Bindings/VeroScriptGuiPaintBindings.cpp
+			Private/Compilation/VeroScriptGuiSchema.cpp Private/Compilation/VeroScriptGuiSource.cpp
+			Private/Compilation/VeroScriptGuiSourceImports.cpp Private/Compilation/VeroScriptGuiMarkupGeneration.cpp
+			Private/Compilation/VeroScriptGuiCompilation.cpp Private/Compilation/VeroScriptGuiScriptExpression.cpp)
+		target_sources(VeroScriptGuiToolsModule PRIVATE ${_vs_packaged_gui_sources}
+			"${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptImage/Private/VeroScriptImageBindings.cpp"
+			"${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptFont/Private/VeroScriptFontBindings.cpp")
+		target_compile_definitions(VeroScriptGuiToolsModule PRIVATE VEROSCRIPT_GUI_NATIVE_ADAPTER=1 VEROSCRIPT_WITH_APPLICATION=1)
+		target_include_directories(VeroScriptGuiToolsModule PRIVATE Private "${CMAKE_CURRENT_BINARY_DIR}/Generated"
+			"${VEROSCRIPT_MODULE_ROOT}/VeroScriptApplication/Public"
+			"${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Public"
+			"${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/ThirdParty"
+			"${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptImage/Public"
+			"${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptFont/Public")
+		# The native script features call the host's SDK operations. The module
+		# links the visual implementation only, with no embedded Core or C++ Session.
+		target_link_libraries(VeroScriptGuiToolsModule PRIVATE VeroScriptGui)
+		vs_use_shared_private_headers(VeroScriptGuiToolsModule)
+		set_target_properties(VeroScriptGuiToolsModule PROPERTIES
+			VEROSCRIPT_GUI_PACKAGED_ADAPTER ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+		if(APPLE)
+			target_link_options(VeroScriptGuiToolsModule PRIVATE "LINKER:-exported_symbol,_veroscript_extension_query"
+				"LINKER:-exported_symbol,_veroscript_gui_tools_query")
+		elseif(UNIX)
+			target_link_options(VeroScriptGuiToolsModule PRIVATE "LINKER:--exclude-libs,ALL" "LINKER:-z,defs")
+		endif()
+	endif()
 	target_compile_definitions(VeroScriptGuiToolsModule PRIVATE VEROSCRIPT_GUI_MODULE_EXPORTS=1)
 	target_compile_features(VeroScriptGuiToolsModule PRIVATE cxx_std_17)
 	target_include_directories(VeroScriptGuiToolsModule PUBLIC
 		"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>" "$<INSTALL_INTERFACE:include/VeroScriptVisual>")
-	# This forwarding adapter uses the host's typed task service and never embeds Core.
+	# Use the exact execution SDK headers without linking its implementation.
 	target_include_directories(VeroScriptGuiToolsModule PRIVATE "$<TARGET_PROPERTY:${_vs_gui_cpp},INTERFACE_INCLUDE_DIRECTORIES>")
 	if(TARGET VeroScript)
 		target_include_directories(VeroScriptGuiToolsModule PRIVATE "$<TARGET_PROPERTY:VeroScript,INTERFACE_INCLUDE_DIRECTORIES>")
@@ -300,6 +282,11 @@ if(BUILD_TESTING)
 	add_test(NAME VeroScriptGuiApplicationTests COMMAND VeroScriptGuiApplicationTests)
 	set_tests_properties(VeroScriptGuiApplicationTests PROPERTIES TIMEOUT 30)
 	if(VEROSCRIPT_GUI_SCRIPTING)
+		add_executable(VeroScriptGuiNativeBindingTests Resources/Tests/NativeBindingRegistrationTests.cpp)
+		target_link_libraries(VeroScriptGuiNativeBindingTests PRIVATE VeroScriptGuiScript)
+		target_include_directories(VeroScriptGuiNativeBindingTests PRIVATE Private)
+		vs_apply_cxx_defaults(VeroScriptGuiNativeBindingTests)
+		add_test(NAME VeroScriptGuiNativeBindingTests COMMAND VeroScriptGuiNativeBindingTests)
 		# The source-backed application check compiles the complete GUI script library.
 		# Match the cold-compilation budget of the other script integration checks.
 		set_tests_properties(VeroScriptGuiApplicationTests PROPERTIES TIMEOUT 600)
@@ -311,10 +298,16 @@ if(BUILD_TESTING)
 		endif()
 		add_executable(VeroScriptGuiToolsTests Resources/Tests/ToolsTests.cpp)
 		target_link_libraries(VeroScriptGuiToolsTests PRIVATE VeroScriptGuiScript)
+		if(TARGET VeroScriptApplication AND TARGET VeroScriptPackageRuntime)
+			target_link_libraries(VeroScriptGuiToolsTests PRIVATE VeroScriptPackageRuntime)
+			target_compile_definitions(VeroScriptGuiToolsTests PRIVATE VEROSCRIPT_GUI_TEST_PACKAGE_RUNTIME=1)
+		endif()
 		target_compile_definitions(VeroScriptGuiToolsTests PRIVATE
 			VEROSCRIPT_GUI_STDLIB="${VEROSCRIPT_MODULE_ROOT}/VeroScript/Resources/Scripts/stdlib")
 		vs_apply_cxx_defaults(VeroScriptGuiToolsTests)
-		if(NOT VEROSCRIPT_GUI_STATIC_TOOLS)
+		if(VEROSCRIPT_GUI_STATIC_TOOLS)
+			target_link_libraries(VeroScriptGuiToolsTests PRIVATE VeroScriptGuiToolsModule)
+		else()
 			add_dependencies(VeroScriptGuiToolsTests VeroScriptGuiToolsModule)
 		endif()
 		foreach(_vs_gui_tool_case Content Check Artifact Host SourceImports SourceDetection BackendSelection)

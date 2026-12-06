@@ -37,7 +37,7 @@ bool Register(FState& S, std::string& Error)
 				{
 					return false;
 				}
-				auto Backend = HttpClientBackend(S, "", E);
+				auto Backend = HttpClientBackend(S, C, "", E);
 				if (!Backend) return false;
 				return Make(S, "http::client", FHandle<FClient>{Owner,
 					std::make_shared<FClient>(Context(Owner), std::move(Backend))}, O, E);
@@ -360,7 +360,7 @@ bool Register(FState& S, std::string& Error)
 					return false;
 				}
 				Network::FError Failure;
-				auto Value = FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, {}, E));
+				auto Value = FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, C, {}, E));
 				if (!Value)
 				{
 					E = Failure.Message;

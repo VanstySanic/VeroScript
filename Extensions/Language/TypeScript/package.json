@@ -1,0 +1,38 @@
+{
+  "name": "veroscript-typescript",
+  "version": "0.3.1",
+  "private": true,
+  "description": "TypeScript host bindings and language tools for VeroScript",
+  "license": "MIT",
+  "type": "module",
+  "main": "./VeroScriptTypeScript/index.cjs",
+  "types": "./VeroScriptTypeScript/index.d.cts",
+  "engines": { "node": ">=18.3.0" },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./VeroScriptTypeScript/index.d.mts",
+        "default": "./VeroScriptTypeScript/index.mjs"
+      },
+      "require": {
+        "types": "./VeroScriptTypeScript/index.d.cts",
+        "default": "./VeroScriptTypeScript/index.cjs"
+      }
+    },
+    "./frontend": "./VeroScriptTypeScriptFrontend/index.mjs",
+    "./transpiler": "./VeroScriptTypeScriptTranspiler/index.mjs",
+    "./bindgen": "./VeroScriptTypeScriptBindGen/index.mjs",
+    "./aot": "./VeroScriptTypeScriptAot/index.mjs"
+  },
+  "bin": { "vs-typescript": "./Tools/cli.mjs" },
+  "files": [
+    "VeroScriptTypeScript/", "VeroScriptTypeScriptFrontend/",
+    "VeroScriptTypeScriptTranspiler/", "VeroScriptTypeScriptBindGen/",
+    "VeroScriptTypeScriptAot/index.mjs", "VeroScriptTypeScriptAot/index.d.mts",
+    "Tools/"
+  ],
+  "scripts": { "test": "node --test Tests/integration.test.mjs" },
+  "dependencies": { "typescript": "5.9.3" },
+  "peerDependencies": { "veroscript": "0.3.1" },
+  "peerDependenciesMeta": { "veroscript": { "optional": true } }
+}

@@ -14,6 +14,9 @@ public sealed class InstallOptions
 	public bool AddToUserPath { get; init; }
 	public bool PathAlreadyOwned { get; init; }
 	public string? ExistingInstallRecordPath { get; init; }
+	public string? ExpectedExistingInstallationId { get; init; }
+	internal InstallationRecord? ExpectedExistingRecord { get; init; }
+	public InstallerMaintenanceSource? MaintenanceSource { get; init; }
 	public bool AllowDowngrade { get; init; }
 	public FileAssociationOptions FileAssociations { get; init; } = new();
 }
@@ -27,6 +30,12 @@ public sealed class InstallResult
 	public string? PathEntry { get; init; }
 	public string? DefaultApplicationName { get; init; }
 	public bool AssociationSettingsPreserved { get; init; }
+	public IReadOnlyList<string> PreservedBackupPaths { get; init; } = [];
+}
+
+public sealed record UninstallResult(bool CleanupPending, IReadOnlyDictionary<string, string>? DeferredJournals)
+{
+	public IReadOnlyList<string> PreservedBackupPaths { get; init; } = [];
 }
 
 public sealed class InstallProgress
@@ -83,6 +92,9 @@ public sealed class InstallationRecord
 	public string? PathComponentId { get; set; }
 
 	// Missing in historical records: never infer ownership from installed icons.
+	[JsonPropertyName("maintenanceExecutableSha256")]
+	public string? MaintenanceExecutableSha256 { get; set; }
+
 	[JsonPropertyName("fileAssociations")]
 	public FileAssociationRecord? FileAssociations { get; set; }
 }

@@ -798,7 +798,21 @@ namespace VeroScript::Packages::Detail
 		if (M.contains("entries"))
 		{
 			const auto& E = M["entries"];
-			Keys(E, {"modules", "native", "compiler", "backends", "libraries"}, "entries");
+			Keys(E, {"modules", "native", "compiler", "backends", "libraries", "backendOptions"}, "entries");
+			if (const auto Options = E.find("backendOptions"); Options != E.end())
+			{
+				if (!Options->is_object() || Options->size() > 256)
+				{
+					Fail("backend-option", "backendOptions must map long option names to service IDs");
+				}
+				for (auto I = Options->begin(); I != Options->end(); ++I)
+				{
+					if (!Name(I.key()) || !I->is_string() || !Name(I->get_ref<const std::string&>()))
+					{
+						Fail("backend-option", "invalid backend option name or service ID");
+					}
+				}
+			}
 			if (E.contains("modules"))
 			{
 				if (!E["modules"].is_object())
@@ -842,7 +856,8 @@ namespace VeroScript::Packages::Detail
 							{
 								Keys(X,
 									 {"id", "path", "linkage", "roles", "catalog", "componentVersion",
-									  "libraries", "coreBuild"},
+									  "libraries", "coreBuild", "commandLine", "sourceExtensions", "analysisImports",
+									  "analysisSafe"},
 									 K);
 							}
 							else
@@ -884,6 +899,99 @@ namespace VeroScript::Packages::Detail
 									if (R != "bindings" && R != "compiler" && R != "provider" && R != "cli")
 									{
 										Fail("entry-role", "unknown native role");
+									}
+								}
+								if (const auto Analysis = X.find("analysisSafe"); Analysis != X.end())
+								{
+									if (!Analysis->is_boolean() ||
+									    (Analysis->get<bool>() &&
+									        (X.at("linkage") != "dynamic" || !X.contains("sourceExtensions") ||
+									            std::find(X["roles"].begin(), X["roles"].end(), "compiler") == X["roles"].end())))
+										Fail("analysis-compiler", "analysisSafe requires a dynamic compiler and declared source extensions");
+								}
+								for (const std::string_view Field : {"sourceExtensions", "analysisImports"})
+								{
+									const auto Declarations = X.find(Field);
+									if (Declarations == X.end()) continue;
+									const bool bSuffix = Field == "sourceExtensions";
+									if (!Declarations->is_object() || Declarations->empty() || Declarations->size() > 32 ||
+									    std::find(X["roles"].begin(), X["roles"].end(), "compiler") == X["roles"].end())
+									{
+										Fail("source-extension", std::string(Field) + " requires the compiler role");
+									}
+									for (auto Item = Declarations->begin(); Item != Declarations->end(); ++Item)
+									{
+										const auto& Key = Item.key();
+										if (bSuffix && (Key == ".vs" || Key == ".vslib" || Key == ".vsapp" || Key == ".vspkg"))
+											Fail("source-extension", "native compiler capabilities cannot claim Core format " + Key);
+										const auto letter = [](unsigned char C)
+										{
+											return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || C == '_';
+										};
+										if (Key.empty() || Key.size() > 64 ||
+										    (bSuffix ? Key.size() < 2 || Key.front() != '.' : !letter(Key.front())) ||
+										    !std::all_of(Key.begin() + 1, Key.end(), [&](unsigned char C)
+										    {
+											return (C >= '0' && C <= '9') || (bSuffix ? C >= 'a' && C <= 'z' : letter(C));
+										    }))
+										{
+											Fail("source-extension", "invalid analysis import key in " + std::string(Field));
+										}
+										Strings(*Item, "entry analysis imports");
+										if (Item->size() > 32 || (!bSuffix && Item->empty()))
+										{
+											Fail("source-extension", "invalid number of analysis imports");
+										}
+										for (const auto& Import : *Item)
+										{
+											if (!E.contains("modules") ||
+											    !E.at("modules").contains(Import.get_ref<const std::string&>()))
+											{
+												Fail("source-extension", "analysis imports must be public modules of this package");
+											}
+										}
+									}
+								}
+								if (const auto Cli = X.find("commandLine"); Cli != X.end())
+								{
+									Keys(*Cli, {"commands", "options", "compileOnly"}, "entry.commandLine");
+									if (std::find(X["roles"].begin(), X["roles"].end(), "cli") == X["roles"].end())
+									{
+										Fail("command-line", "commandLine metadata requires the cli role");
+									}
+									const auto ValidName = [](const std::string& Value)
+									{
+										return !Value.empty() && Value.size() <= 64 && Value.front() != '-' &&
+										    Value.back() != '-' && std::all_of(Value.begin(), Value.end(), [](unsigned char C)
+										{
+											return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') ||
+											    (C >= '0' && C <= '9') || C == '-' || C == '_';
+										});
+									};
+									const auto Commands = Cli->value("commands", J::array());
+									const auto CompileOnly = Cli->value("compileOnly", J::array());
+									const auto Options = Cli->value("options", J::object());
+									Strings(Commands, "entry.commandLine.commands");
+									Strings(CompileOnly, "entry.commandLine.compileOnly");
+									if (!Options.is_object() || Commands.size() + Options.size() > 256 ||
+									    (Commands.empty() && Options.empty()))
+									{
+										Fail("command-line", "invalid command or option declarations");
+									}
+									for (const auto& Command : CompileOnly)
+									{
+										if (std::find(Commands.begin(), Commands.end(), Command) == Commands.end())
+											Fail("command-line", "compileOnly requires a declared command");
+									}
+									for (const auto& Command : Commands)
+									{
+										if (!ValidName(Command.get_ref<const std::string&>()))
+											Fail("command-line", "invalid command name");
+									}
+									for (auto I = Options.begin(); I != Options.end(); ++I)
+									{
+										if (!ValidName(I.key()) || !I->is_boolean())
+											Fail("command-line", "options must map long names to requires-value booleans");
 									}
 								}
 								if (X.contains("catalog"))

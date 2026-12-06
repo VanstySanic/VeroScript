@@ -45,7 +45,7 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 ## 설치 관리자 다운로드 정적 검증
 
-`veroscript_installer.py`는 다운로드 이름과 대상 아키텍처를 확인하고 .NET 단일 파일 번들을 읽어 내장 조각을 어셈블리에 기록된 번들 SHA-256 및 조각 수와 비교합니다. 교차 대상 조립에서는 준비 단계에서 검증한 ZIP의 다이제스트와도 비교합니다. Linux는 `.tar.gz` 안의 단일 실행 파일과 실행 권한을, macOS는 `.dmg` 안의 앱과 내장 페이로드를 확인합니다. 다른 운영체제에서 DMG를 검사하려면 `VEROSCRIPT_7ZIP` 또는 PATH의 7-Zip이 필요합니다. 대상 실행 및 설치 수명 주기 검사는 별도로 기록합니다.
+`veroscript_installer.py`는 다운로드 이름과 대상 아키텍처를 확인하고 .NET 단일 파일 번들을 읽어 내장 조각을 어셈블리에 기록된 번들 SHA-256 및 조각 수와 비교합니다. 교차 대상 조립에서는 준비 단계에서 검증한 ZIP의 다이제스트와도 비교합니다. Linux는 `.tar.gz` 안의 실행 파일과 실행 권한을, macOS는 `.dmg` 안의 앱과 내장 페이로드를 확인합니다. 다른 운영체제에서 DMG를 검사하려면 `VEROSCRIPT_7ZIP` 또는 PATH의 7-Zip이 필요합니다. 대상 실행 및 설치 수명 주기 검사는 별도로 기록합니다. Linux 외부 ZIP 형식은 모드 `0644`의 일반 파일인 `VeroScriptInstaller.Payload.zip`을 추가로 요구하며 어셈블리의 SHA-256, 매니페스트 및 파일 목록을 검증합니다.
 
 정적 검증은 내장 `manifest.json`의 스키마를 검사하고 프로필, 제품 ID, 제품 버전, 플랫폼 및 아키텍처를 선택한 다운로드와 대조합니다.
 

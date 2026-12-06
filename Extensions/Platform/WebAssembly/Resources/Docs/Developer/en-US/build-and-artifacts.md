@@ -1,5 +1,10 @@
 # WebAssembly build and artifact contract
 
+## Build and verification tools
+
+Build the engine with Emscripten and CMake. The verified Emscripten SDK version is `4.0.23`.
+Verification requires Node.js 20 or later with npm and a Chromium browser. The verified Node.js version is `24.19.0`.
+
 ## Emscripten modules
 
 The WebAssembly CMake target links `VeroScriptWebAssembly` to the core and creates two executables

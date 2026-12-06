@@ -11,11 +11,17 @@ param(
 
 	[string]$TimestampServer = $env:VEROSCRIPT_TIMESTAMP_SERVER,
 
+	[switch]$VerifyOnly,
 	[switch]$RequireSignature
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'veroscript-authenticode.ps1')
 $fullPath = (Get-Item -LiteralPath $Path -ErrorAction Stop).FullName
+if ($VerifyOnly) {
+	Assert-VeroScriptAuthenticode $fullPath $CertificateThumbprint
+	return
+}
 if ([string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
 	if ($RequireSignature) {
 		throw 'A code-signing certificate thumbprint is required for this release.'
@@ -23,35 +29,24 @@ if ([string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
 	Write-Warning "Installer is unsigned because no code-signing certificate was configured: $fullPath"
 	return
 }
-if ($RequireSignature -and [string]::IsNullOrWhiteSpace($TimestampServer)) {
-	throw 'A timestamp server is required when signed installers are mandatory.'
+if ([string]::IsNullOrWhiteSpace($TimestampServer)) {
+	throw 'An RFC 3161 timestamp server is required for installer signing.'
 }
-
-$normalizedThumbprint = ($CertificateThumbprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
-$certificate = @(
-	Get-ChildItem -LiteralPath 'Cert:\CurrentUser\My' -ErrorAction SilentlyContinue
-	Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' -ErrorAction SilentlyContinue
-) | Where-Object {
-	$_.Thumbprint -eq $normalizedThumbprint -and $_.HasPrivateKey
-} | Select-Object -First 1
-if (-not $certificate) {
-	throw "Code-signing certificate with a private key was not found: $normalizedThumbprint"
+$NormalizedThumbprint = ConvertTo-VeroScriptSigningThumbprint $CertificateThumbprint
+$StoreArguments = @()
+$Certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$NormalizedThumbprint" -ErrorAction SilentlyContinue
+if (-not $Certificate -or -not $Certificate.HasPrivateKey) {
+	$Certificate = Get-Item -LiteralPath "Cert:\LocalMachine\My\$NormalizedThumbprint" -ErrorAction SilentlyContinue
+	$StoreArguments = @('/sm')
 }
-$codeSigningOid = '1.3.6.1.5.5.7.3.3'
-if (-not @($certificate.EnhancedKeyUsageList | Where-Object { $_.ObjectId.Value -eq $codeSigningOid })) {
-	throw "Certificate is not valid for code signing: $normalizedThumbprint"
+if (-not $Certificate -or -not $Certificate.HasPrivateKey -or
+	-not @($Certificate.EnhancedKeyUsageList | Where-Object { $_.ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' })) {
+	throw "Eligible code-signing certificate with private key not found: $NormalizedThumbprint"
 }
-
-$arguments = @{
-	FilePath = $fullPath
-	Certificate = $certificate
-	HashAlgorithm = 'SHA256'
+$SignTool = Get-VeroScriptSignTool
+& $SignTool sign /s My @StoreArguments /sha1 $NormalizedThumbprint /fd SHA256 /tr $TimestampServer /td SHA256 $fullPath | Out-Host
+if ($LASTEXITCODE -ne 0) {
+	throw "SignTool did not produce a timestamped installer signature: $fullPath"
 }
-if (-not [string]::IsNullOrWhiteSpace($TimestampServer)) {
-	$arguments.TimestampServer = $TimestampServer
-}
-$signature = Set-AuthenticodeSignature @arguments
-if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
-	throw "Installer signature verification failed for '$fullPath': $($signature.StatusMessage)"
-}
+Assert-VeroScriptAuthenticode $fullPath $NormalizedThumbprint
 Write-Host "Signed installer: $fullPath" -ForegroundColor Green

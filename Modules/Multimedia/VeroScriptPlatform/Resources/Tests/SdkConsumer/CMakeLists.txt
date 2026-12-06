@@ -4,9 +4,9 @@
 cmake_minimum_required(VERSION 3.25)
 project(VeroScriptPlatformConsumer LANGUAGES CXX)
 
-find_package(VeroScriptVisual 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Platform)
+find_package(VeroScriptVisual 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Platform)
 # Repeated component discovery must be safe and must not import a backend.
-find_package(VeroScriptVisual 0.2.1 EXACT CONFIG REQUIRED COMPONENTS Platform)
+find_package(VeroScriptVisual 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Platform)
 if(TARGET VeroScript::Sdl3 OR TARGET SDL3::SDL3 OR TARGET Threads::Threads OR
 		TARGET VeroScript::Graphics OR TARGET VeroScript::Core OR
 		TARGET VeroScript::PlatformBindings OR TARGET VeroScript::GraphicsBindings)

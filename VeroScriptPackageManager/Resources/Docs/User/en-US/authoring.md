@@ -91,12 +91,16 @@ Official VeroScript installable packages use the `vs-` prefix, for example `vs-a
 
 Native entry IDs use lowercase ASCII letters/digits separated by single hyphens, with no leading/trailing hyphen. The schema accepts 2–64 characters; a native descriptor stores 64 bytes including its NUL terminator, so use at most 63 characters for an actual native module. The declared ID must equal the descriptor and any expected ID. `entries.backends[].module` refers to a declared native provider ID, not a host service ID.
 
+An entry with the `cli` role can advertise its commands and options in `entries.native[].commandLine`. Use `commands` for the registered command names and `options` for bare long option names mapped to a boolean. Use `true` for an option that takes one value and `false` for a flag. Basic help reads these declarations without registering the extension. Requests for older modules without declarations use legacy discovery limited to those modules and requested advertised entries. A bare command name retains command precedence when a file has the same name. Use `./name` or `-- name` to select the file explicitly.
+
+A native entry combining `cli` with bindings or another required role can publish a deferred registrar during `Create` using `Packages::IDeferredCommandLineExtensionService` from `VeroScriptPackageCommandLine.h`. Request `veroscript.cli.deferred` at version `0.3.1` and supply a function plus state owned by the native instance. The package host invokes the function once when it selects the advertised CLI role, even if the bindings are already active. Keep CLI-specific service lookup and descriptor registration in that function. An explicitly loaded extension can fall back to the existing `veroscript.cli` service when the deferred service is absent.
+
 ### Official backend and GUI distributions
 
 JIT and script-enabled foundation releases provide installable `.vspkg` files alongside the existing portable ZIP/tar archives with a product directory. Only an archive with a root `veroscript-package.json` is installable. Installation defaults to the current project; `--path` accepts a relative or absolute project path and `--root` selects a Runtime/SDK environment.
 
 ```text
-veroscript install ./vs-asmjit-0.2.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 
@@ -105,6 +109,8 @@ The GUI adapter uses the host's existing `veroscript.gui.tools` service. Use a m
 ## Backend entries and reserved selections
 
 `entries.backends[]` requires `service` and `id`, using the package ID grammar (2–64 lowercase ASCII letters/digits with single hyphen separators). `auto` and `none` are reserved selection values and cannot be backend IDs. Choose exactly one form: `module` refers to a declared native entry with the `provider` role, excluding `path` and `contract`; or `path` plus `contract` declares a dedicated VM/JIT library, excludes `module`, and requires both `service` and `contract` to be `vm` or both `jit`. Native target and ABI validation still apply. In project `services`, omitting `backend` inherits automatic selection; an explicitly empty value or `none` disables, and `auto` requests automatic candidates.
+
+Application hosts recognize `--<service>-backend` before the script arguments. Packages can add long-name aliases in `entries.backendOptions` by mapping each bare name to its service ID, such as `{"display-engine":"graphics"}`. Runtime and Launcher read aliases from the bundled application environment, the explicitly selected `--path` environment, or the default environment discovered from the external application. The alias and `--path` can appear in either order within the host arguments. When an application requires explicit trust options, supply them before aliases that depend on its metadata. Put script arguments after `--`.
 
 <!-- docs-navigation -->
 

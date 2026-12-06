@@ -1683,7 +1683,23 @@ namespace VeroScript
 	FRunResult VeroScriptSession::PrepareReloadApplication(std::shared_ptr<const Application::FApplication> App,
 	    const FReloadMigration& Migration)
 	{
-		auto Result = LoadApplicationInternal(std::move(App), true, true, &Migration);
+		return PrepareReloadApplication(std::move(App), Migration, {});
+	}
+
+	FRunResult VeroScriptSession::PrepareReloadApplication(std::shared_ptr<const Application::FApplication> App,
+	    const FReloadMigration& Migration, const std::vector<FValueRoot>& Retire)
+	{
+		if (!Retire.empty() && !ValueRoots->IsOwnerThread())
+		{
+			FRunResult Result;
+			Result.ExitCode = 2;
+			Result.Error.Message = "root retirement requires the session owner thread";
+			Result.Diagnostics = {Result.Error};
+			return Result;
+		}
+		// Pin the authorized list across preparation callbacks and old-root cleanup.
+		const auto RetireSnapshot = Retire;
+		auto Result = LoadApplicationInternal(std::move(App), true, true, &Migration, RetireSnapshot);
 		if (!Result.bSuccess) return Result;
 		try
 		{
@@ -4459,7 +4475,7 @@ namespace VeroScript
 	    const bool bForceTransaction,
 	    const std::optional<EPackageKind> NewPackageKind,
 	    std::shared_ptr<const FModuleEnvironment> NewEnvironment,
-	    const bool bDeferPublication, const FReloadMigration* const Migration)
+	    const bool bDeferPublication, const FReloadMigration* const Migration, const std::vector<FValueRoot>& Retire)
 	{
 		if (!NewModule)
 		{
@@ -4481,6 +4497,11 @@ namespace VeroScript
 			Failed.Diagnostics = {Failed.Error};
 			return Failed;
 		}
+		FRunResult Published = SuccessResult;
+		// Allocate shared ownership before migration. The caller still owns the
+		// candidate if validation rejects it.
+		auto CandidateOwner = std::make_shared<std::unique_ptr<FBytecodeModule>>();
+		std::shared_ptr<FBytecodeModule> Candidate(CandidateOwner, NewModule.get());
 		if (!bUseTransaction)
 		{
 			DiscardRetainedCallables(Module.get(), ProgramGeneration);
@@ -4491,18 +4512,6 @@ namespace VeroScript
 			HotReloadState = std::make_unique<FHotReloadState>();
 			bCreatedTemporaryState = bForceTransaction && !bHotReloadEnabled && !bCoroutinesEnabled;
 		}
-		if (bUseTransaction && Module && HotReloadState->Types.empty() && HotReloadState->Functions.empty())
-		{
-			// A host-only graph can exist without an earlier persistent Run.
-			// Its old schema still belongs to the currently loaded generation.
-			HotReloadState->Types = Module->Types;
-			HotReloadState->ProgramGeneration = ProgramGeneration;
-			for (const auto& Function : Module->Functions)
-			{
-				HotReloadState->Functions.emplace_back(Function, *Module);
-			}
-		}
-
 		std::unique_ptr<FHotReloadRollback> Rollback;
 		bool bMigratedSchema = false;
 		struct FRootMigrationGuard
@@ -4510,24 +4519,46 @@ namespace VeroScript
 			std::shared_ptr<FValueRootOwner> Owner;
 			std::vector<FValueRoot>& Roots;
 			std::unique_ptr<FHotReloadState>& State;
+			bool bDiscardTemporaryState;
+			bool bPrepared = false;
 			bool Staged = false;
 			~FRootMigrationGuard()
 			{
-				if (!Staged)
+				if (Staged) return;
+				if (bPrepared)
 				{
-					std::string Ignored;
-					Owner->CompleteMigration(Roots, nullptr, Ignored);
+					Owner->AbandonMigration();
 					Roots.clear();
-					if (State)
-					{
-						State->ExternalRoots.clear();
-					}
+					State->ExternalRoots.clear();
+				}
+				if (bDiscardTemporaryState)
+				{
+					State.reset();
 				}
 			}
-		} RootMigration{ValueRoots, PendingMigratableRoots, HotReloadState};
+		} RootMigration{ValueRoots, PendingMigratableRoots, HotReloadState, bCreatedTemporaryState};
 		if (bUseTransaction)
 		{
-			if (!ValueRoots->PrepareMigration(PendingMigratableRoots, HotReloadState->ExternalRoots, RootError))
+			if (Module && HotReloadState->Types.empty() && HotReloadState->Functions.empty())
+			{
+				// A host-only graph can exist without an earlier persistent Run.
+				// Its old schema still belongs to the currently loaded generation.
+				auto Types = Module->Types;
+				std::vector<FHotReloadFunctionSchema> Functions;
+				Functions.reserve(Module->Functions.size());
+				for (const auto& Function : Module->Functions)
+				{
+					Functions.emplace_back(Function, *Module);
+				}
+				HotReloadState->Types = std::move(Types);
+				HotReloadState->Functions = std::move(Functions);
+				HotReloadState->ProgramGeneration = ProgramGeneration;
+			}
+			std::string DefiningFilePath = FilePath;
+			std::string DefiningSourcePath = ReloadSourcePath;
+			std::vector<FValue> RetiringValues;
+			if (!ValueRoots->PrepareMigration(PendingMigratableRoots, HotReloadState->ExternalRoots,
+			        Retire, RetiringValues, RootError))
 			{
 				FRunResult Failed;
 				Failed.ExitCode = 2;
@@ -4535,6 +4566,7 @@ namespace VeroScript
 				Failed.Diagnostics = {Failed.Error};
 				return Failed;
 			}
+			RootMigration.bPrepared = true;
 			Rollback = std::make_unique<FHotReloadRollback>();
 			Rollback->bDeferPublication = bDeferPublication;
 			std::shared_ptr<void> CandidateWeakReferences;
@@ -4544,7 +4576,7 @@ namespace VeroScript
 				    *std::static_pointer_cast<std::vector<VeroScriptVm::FWeakTarget>>(HotReloadState->WeakReferences));
 			}
 			const bool bPreviouslyEmpty = HotReloadState->Empty();
-			if (!bPreviouslyEmpty || (Migration &&
+			if (!bPreviouslyEmpty || !RetiringValues.empty() || (Migration &&
 			    (!Migration->Types.empty() || !Migration->Globals.empty() || !Migration->Functions.empty())))
 			{
 				std::string MigrationError;
@@ -4560,12 +4592,8 @@ namespace VeroScript
 					CandidateBindings = &Bindings;
 				}
 				if (!MigrateHotReloadState(*HotReloadState, *NewModule, Rollback.get(), MigrationError,
-				        CandidateBindings, NextProgramGeneration, ProgramOwner, Migration, &PreviousBindings))
+				        CandidateBindings, NextProgramGeneration, ProgramOwner, Migration, &PreviousBindings, RetiringValues))
 				{
-					if (bCreatedTemporaryState)
-					{
-						HotReloadState.reset();
-					}
 					FRunResult Result;
 					Result.ExitCode = 3;
 					Result.Error = MakeDiagnostic(
@@ -4594,8 +4622,8 @@ namespace VeroScript
 			{
 				HotReloadState->WeakReferences = std::move(CandidateWeakReferences);
 			}
-			PreviousHotReloadFilePath = FilePath;
-			PreviousReloadSourcePath = ReloadSourcePath;
+			PreviousHotReloadFilePath = std::move(DefiningFilePath);
+			PreviousReloadSourcePath = std::move(DefiningSourcePath);
 			PreviousHotReloadPackageKind = LoadedPackageKind;
 			PreviousHotReloadProgramGeneration = ProgramGeneration;
 			PreviousHotReloadModule = std::move(Module);
@@ -4608,7 +4636,8 @@ namespace VeroScript
 		}
 
 		ReusableJit.reset();
-		Module = std::move(NewModule);
+		*CandidateOwner = std::move(NewModule);
+		Module = std::move(Candidate);
 		if (NewEnvironment)
 		{
 			ModuleEnvironment = std::move(NewEnvironment);
@@ -4632,17 +4661,19 @@ namespace VeroScript
 		{
 			NotifyDebugProgramChanged();
 		}
-		return SuccessResult;
+		return Published;
 	}
 
 	FRunResult VeroScriptSession::LoadApplicationInternal(std::shared_ptr<const Application::FApplication> App,
-	    const bool bReload, const bool bDeferPublication, const FReloadMigration* const Migration)
+	    const bool bReload, const bool bDeferPublication, const FReloadMigration* const Migration,
+	    const std::vector<FValueRoot>& Retire)
 	{
 		if (RequiresReset()) return MakeResetRequiredResult();
 		FRunResult R;
 		R.ExitCode = 2;
 		#if defined(VEROSCRIPT_WITH_APPLICATION)
-		if (RejectIfRunning(bReload ? "ReloadApplication" : "LoadApplication", &R)) return R;
+		if (RejectIfRunning(bReload ? "ReloadApplication" : "LoadApplication", &R,
+		        Retire.empty() ? nullptr : &Retire)) return R;
 		if (!App)
 		{
 			R.Error.Message = "application is absent";
@@ -4718,7 +4749,7 @@ namespace VeroScript
 			R.bSuccess = true;
 			R.ExitCode = 0;
 			R = StageReloadedModule(NewModule, Prepared.LogicalPath, R, true, EPackageKind::Application,
-			    Prepared.Environment, bDeferPublication, Migration);
+			    Prepared.Environment, bDeferPublication, Migration, Retire);
 			if (R.bSuccess)
 			{
 				ReloadSourcePath.clear();
@@ -4737,6 +4768,7 @@ namespace VeroScript
 		(void)bReload;
 		(void)bDeferPublication;
 		(void)Migration;
+		(void)Retire;
 		R.Error.Message = "application container support was not built";
 		#endif
 		return R;
@@ -4754,7 +4786,8 @@ namespace VeroScript
 		EngineInternal::WriteError(Bridge.ErrorStream(), Error);
 	}
 
-	bool VeroScriptSession::RejectIfRunning(const std::string_view Action, FRunResult* const OutResult)
+	bool VeroScriptSession::RejectIfRunning(const std::string_view Action, FRunResult* const OutResult,
+	    const std::vector<FValueRoot>* const Retire)
 	{
 		const auto Reject = [&](FScriptError Error)
 		{
@@ -4787,6 +4820,22 @@ namespace VeroScript
 			return Reject(std::move(Error));
 		}
 
+		// A rejected retirement request must leave the old generation alone,
+		// including roots already queued for cleanup at the next safe point.
+		if (Retire)
+		{
+			std::string RetirementError;
+			if (!ValueRoots->ValidateMigrationRetirements(*Retire, RetirementError))
+			{
+				if (OutResult)
+				{
+					OutResult->ExitCode = 2;
+					OutResult->Error.Message = std::move(RetirementError);
+					OutResult->Diagnostics = {OutResult->Error};
+				}
+				return true;
+			}
+		}
 		const bool IsReload = Action.rfind("Reload", 0) == 0;
 		if (IsReload || Action == "LoadSource" || Action == "LoadFile" || Action == "LoadPackage" || Action == "LoadApplication" || Action == "CommitCompiledFile" || Action == "Clear")
 		{
@@ -4863,6 +4912,9 @@ namespace VeroScript
 		}
 		const FSessionCallbackGuard CallbackGuard(bRunning);
 		const FSessionCallbackGuard CleanupGuard(bCleaningUp);
+		// The failed transaction may still be prepared, even if it had no roots.
+		// Leave the values for the joint old/candidate graph cleanup below.
+		ValueRoots->AbandonMigration();
 		PendingMigratableRoots.clear();
 		std::vector<FValue> Retired;
 		if (!ValueRoots->InvalidateGeneration(Error) ||
@@ -5108,7 +5160,12 @@ namespace VeroScript
 			PendingHotReloadRollback->Clear();
 			HotReloadState->Clear();
 		}
-		bCleanupFailed |= !SettleMigratableRoots(false, RootError);
+		if (!SettleMigratableRoots(false, RootError))
+		{
+			// Keep both generations owned until Clear or destruction can discard them together.
+			ReloadStatus.State = EReloadState::ResetRequired;
+			return;
+		}
 		ReusableJit.reset();
 		Module = std::move(PreviousHotReloadModule);
 		ModuleEnvironment = std::move(PreviousHotReloadEnvironment);
@@ -5404,7 +5461,7 @@ namespace VeroScript
 		if (!PreviousHotReloadModule) return true;
 		auto& Journal = *PendingHotReloadRollback;
 		auto& OldState = Journal.PreviousState;
-		std::vector<FValue> Retired;
+		std::vector<FValue> Retired = Journal.RetiredRoots;
 		if (OldState.LocalStatics)
 		{
 			for (auto Slot = OldState.LocalStatics->Completed.rbegin(); Slot != OldState.LocalStatics->Completed.rend(); ++Slot)

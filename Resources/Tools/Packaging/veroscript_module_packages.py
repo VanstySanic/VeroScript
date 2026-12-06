@@ -9,8 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
-from veroscript_products import FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, verify_module_payload
-from veroscript_modules import binding_core_native_version, dependency_names, feature_requirements, matches_feature_version, verify_backend_identity, required_notices
+from veroscript_products import FEATURE_BACKEND_BUSINESSES, FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, verify_module_payload
+from veroscript_modules import binding_core_native_version, datachannel_runtime_path, dependency_names, feature_requirements, matches_feature_version, verify_backend_identity, required_notices
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime
 
 COMPAT_ABI = 'native-extension-compat'
@@ -99,7 +99,10 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 				path = stage / original.relative_to(sdk)
 				if original.resolve() == library.resolve():
 					continue
-				identity = 'boost-runtime' if 'VeroScriptBoostRuntime' in path.name else f'dependency-{index}'
+				if business == 'DataChannel' and path.relative_to(stage).as_posix() == datachannel_runtime_path(target):
+					identity = 'datachannel-runtime'
+				else:
+					identity = 'boost-runtime' if 'VeroScriptBoostRuntime' in path.name else f'dependency-{index}'
 				owned.append({'id': identity, 'path': path.relative_to(stage).as_posix(), 'linkage': 'dynamic'})
 			references = [entry['id'] for entry in owned]
 			native = {'id': descriptor['id'], 'path': library.relative_to(sdk).as_posix(), 'linkage': 'dynamic',
@@ -111,7 +114,7 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 						'target': {key: context[key] for key in ('os', 'arch', 'environment', 'coreBuild')},
 						'entries': {'native': [native], 'libraries': owned},
 						'resources': ({'localization': f'share/VeroScript{business}/Resources/Localization'}
-									  if business not in {'Boost', 'Curl'} else {})}
+									  if business not in FEATURE_BACKEND_BUSINESSES else {})}
 			manifest['target']['abis'] = {abi_key: descriptor['abi']}
 			dependency_versions = metadata['dependencies']
 			if requirements is not None:
@@ -129,7 +132,7 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 					manifest['extensions'] = {NATIVE_DEPENDENCIES: pins}
 			manifest['dependencies'] = {MODULE_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
 										for key, value in dependency_versions.items()}
-			if business in {'Boost', 'Curl'}:
+			if business in FEATURE_BACKEND_BUSINESSES:
 				backends = descriptor.get('backends', [])
 				if {item['service'] for item in backends} != set(metadata.get('backendServices', [])):
 					raise ValueError('Backend descriptor/service inventory mismatch')
@@ -166,7 +169,7 @@ def verify_installable_entries(entries, business, package_version, target):
 			or metadata.get('business') != business or metadata.get('version') != package_version
 			or metadata.get('target') != target or metadata.get('name') != manifest['name']):
 		raise ValueError('Installable module identity mismatch')
-	if (native.get('roles') != (['bindings', 'compiler'] if business == 'Json' else ['provider'] if business in {'Boost', 'Curl'} else ['bindings'])
+	if (native.get('roles') != (['bindings', 'compiler'] if business == 'Json' else ['provider'] if business in FEATURE_BACKEND_BUSINESSES else ['bindings'])
 			or not native['path'] in entries or manifest.get('licenseFile') != 'LICENSE' or 'LICENSE' not in entries):
 		raise ValueError('Installable module entry/role/license mismatch')
 	verify_backend_identity(metadata, business)
@@ -201,7 +204,7 @@ def verify_installable_entries(entries, business, package_version, target):
 			raise ValueError('Module dependency version/usage mismatch')
 		if name in pins and dependencies[name].get('sha256', pins[name]) != pins[name]:
 			raise ValueError('Module dependency archive digest conflicts with its target pin')
-	if business in {'Boost', 'Curl'}:
+	if business in FEATURE_BACKEND_BUSINESSES:
 		backends = manifest['entries'].get('backends', [])
 		if ({item.get('service') for item in backends} != set(metadata.get('backendServices', [])) or
 				len(backends) != len(metadata.get('backendServices', [])) or
@@ -228,6 +231,12 @@ def verify_installable_entries(entries, business, package_version, target):
 			raise ValueError('Missing shared Boost runtime entry')
 	elif any('VeroScriptBoostRuntime' in key for key in entries):
 		raise ValueError('Only Boost may distribute its runtime')
+	if business == 'DataChannel':
+		if ('datachannel-runtime' not in native.get('libraries', []) or
+				not any(library['id'] == 'datachannel-runtime' and library['path'] == datachannel_runtime_path(target) for library in owned)):
+			raise ValueError('Missing shared DataChannel runtime entry')
+	elif datachannel_runtime_path(target) in entries:
+		raise ValueError('Only DataChannel may distribute its runtime')
 	if any('VeroScriptNetworkRuntime' in key for key in entries):
 		raise ValueError('Obsolete Network runtime payload')
 	return metadata
@@ -277,15 +286,20 @@ def verify_installable_runtime(modules, context, *, check_all=False, resolved_de
 		pending.extend(dependencies[dependency][0] for dependency in manifest.get('dependencies', {}))
 
 
-def verify_installable_consumers(repo, candidate, builds, selected, target, supplied_tool=None, *, reuse_tool=None):
+def verify_installable_consumers(repo, candidate, builds, selected, target, supplied_tool=None, *, reuse_tool=None,
+								gui_fixture_root=None):
 	from veroscript_products import FOUNDATION_BUSINESSES
 	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
+	if gui_fixture_root and not {'Gui', 'RmlUi'}.issubset(foundation):
+		raise ValueError('GuiVSCode acceptance requires installable Gui and RmlUi packages from the same candidate')
+	gui_project = None
 	if foundation:
 		from veroscript_foundation_packages import verify_installable_foundation_consumers
-		verify_installable_foundation_consumers(repo, candidate, builds, foundation, target, supplied_tool)
+		gui_project = verify_installable_foundation_consumers(repo, candidate, builds, foundation, target, supplied_tool,
+															 fixture_root=gui_fixture_root)
 		selected = [name for name in selected if name not in FOUNDATION_BUSINESSES]
 		if not selected:
-			return
+			return gui_project
 	tool = package_tool(builds, supplied_tool)
 	with tempfile.TemporaryDirectory(prefix='veroscript-installed-packages-模块 ', dir=scratch_directory(repo)) as temporary:
 		work = Path(temporary)
@@ -340,6 +354,14 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 			path = work / name
 			path.write_text('\n'.join(source + ['return 0;}']), encoding='utf-8')
 			subprocess.run([str(tool), 'run', str(work), str(path), *suffix], check=True)
+		p2p_test = None
+		if 'P2P' in selected and 'DataChannel' in selected:
+			p2p_test = work / 'p2p.vs'
+			p2p_source = repo / 'Modules/Network/VeroScriptP2P/Resources/Tests/PeerExchange.vs'
+			p2p_test.write_text(p2p_source.read_text(encoding='utf-8') +
+				'\nint main() { return p2p_round_trip("", "datachannel"); }\n', encoding='utf-8')
+			for arguments in (['--analysis'], []):
+				subprocess.run([str(tool), 'run', str(work), str(p2p_test), *arguments], check=True, timeout=30)
 		defaults = {}
 		for path in archives.values():
 			with zipfile.ZipFile(path) as reader:
@@ -351,6 +373,8 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 			(work / 'veroscript-project.json').write_text(json.dumps(requirements), encoding='utf-8')
 			command('install', '--offline', '--cache-dir=' + str(work / '.test-cache'))
 			subprocess.run([str(tool), 'run', str(work), str(work / 'run.vs')], check=True)
+			if p2p_test is not None:
+				subprocess.run([str(tool), 'run', str(work), str(p2p_test)], check=True, timeout=30)
 		# Validate the installed state after both native loading and catalog-only analysis.
 		command('verify')
 		if 'Json' in selected:
@@ -361,7 +385,7 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 			(work / 'veroscript-project.json').write_text(json.dumps(requirements), encoding='utf-8')
 			command('install', '--offline', '--cache-dir=' + str(work / '.test-cache'))
 			subprocess.run([str(tool), 'run', str(work), str(work / 'run.vs')], check=True)
-		if set(selected).intersection(('Http', 'WebSocket')):
+		if set(selected).intersection(('Http', 'WebSocket', 'P2P')):
 			result = subprocess.run([str(tool), 'command', 'disable', 'vs-network', '--path=' + str(work)],
 									capture_output=True, text=True, encoding='utf-8')
 			if result.returncode == 0 or 'disabled-dependency' not in result.stderr:
@@ -369,7 +393,7 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 			# A protocol archive alone cannot invent an offline source for Network.
 			missing = work / 'missing dependency'
 			missing.mkdir()
-			protocol = 'Http' if 'Http' in selected else 'WebSocket'
+			protocol = next(name for name in ('Http', 'WebSocket', 'P2P') if name in selected)
 			dependency = dict(requirements['dependencies'][MODULE_PACKAGE_NAMES[protocol]])
 			dependency['archive'] = '../' + dependency['archive']
 			subset = {**requirements, 'dependencies': {MODULE_PACKAGE_NAMES[protocol]: dependency}}
@@ -387,6 +411,7 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 					command('uninstall', MODULE_PACKAGE_NAMES[business], '--offline')
 			command('verify')
 		print('Official module packages: installation, locked offline reuse, execution, analysis and removal passed')
+	return gui_project
 
 
 def verify_cross_core_consumers(original_tool, new_tool, work, requirements, archives):

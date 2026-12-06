@@ -102,6 +102,8 @@ CLI 프로세스 종료 코드는 스크립트의 최종 결과입니다. `int m
 
 완전한 Runtime은 호환 인터프리터를 `Vm/`에 제공합니다. CLI 배포 시 이 디렉터리를 유지하세요. `--vm-backend=vs-bytecode`는 제공된 VM을 선택합니다. 다른 단순 ID는 패키지 지원 시 명시적으로 선택한 설치 환경에서만 해석하며 설치만으로 선택되지는 않습니다. 파일/디렉터리 경로는 시작 디렉터리 기준이며 Runtime과 호환되어야 합니다. `--vm-backend`는 인터프리터, `--backend=vm|mixed|jit`는 실행 정책, `--jit-backend`는 JIT 구현을 선택합니다. 스크립트 컴파일 프로세서에도 VM이 필요합니다. 이런 프로세서를 실행하지 않는 일반 검사는 진입 프로그램을 실행하지 않습니다.
 
+독립 실행형 `veroscript-dap` 및 `veroscript-lsp` 도구는 각 실행 파일 옆 `Vm/`의 백엔드를 사용합니다. 호환 백엔드는 `--vm-backend=<파일-또는-디렉터리>`로 지정하고, 함께 제공된 백엔드는 `auto` 또는 `vs-bytecode`로 선택합니다. 상대 경로는 도구를 시작한 디렉터리를 기준으로 합니다. DAP는 디버그 대상을 시작할 때, LSP는 스크립트 컴파일 확장을 실행할 때 백엔드를 로드합니다. `--vm-backend=none`은 백엔드를 비활성화합니다. 일반 LSP 분석은 계속 사용할 수 있습니다. 파일이나 디렉터리의 실제 이름이 `none`이면 `./none`을 사용합니다.
+
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
 veroscript --vm-backend=./custom-vm script.vs

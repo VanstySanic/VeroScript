@@ -483,7 +483,9 @@ int main()
 	    10,
 	    "setVariable",
 	    "{\"variablesReference\":1,\"name\":\"x\",\"value\":\"5\"}"));
-	InputBuffer.Append(Request(11, "continue", "{\"threadId\":1}"));
+	const std::string Replacement = "{\"source\":\"int main() { return 23; }\",\"fileLabel\":\"relaunch.vs\",\"stopOnEntry\":false}";
+	InputBuffer.Append(Request(11, "launch", Replacement));
+	InputBuffer.Append(Request(12, "continue", "{\"threadId\":1}"));
 	if (!Expect(
 	        OutputBuffer.WaitContains("\"event\":\"terminated\"", std::chrono::seconds(5)),
 	        "continued debuggee terminated"))
@@ -492,9 +494,19 @@ int main()
 		Host.join();
 		return EXIT_FAILURE;
 	}
+	InputBuffer.Append(Request(13, "launch", Replacement));
+	InputBuffer.Append(Request(14, "configurationDone"));
+	if (!Expect(OutputBuffer.WaitContains("\"exitCode\":23", std::chrono::seconds(5)),
+	        "immediate relaunch after termination executes the replacement program"))
+	{
+		InputBuffer.Close();
+		Host.join();
+		std::cerr << OutputBuffer.Str() << '\n';
+		return EXIT_FAILURE;
+	}
 	// Keep the in-process test host alive: launch sessions otherwise default
 	// terminateDebuggee to true and intentionally return ExitTerminateHost.
-	InputBuffer.Append(Request(12, "disconnect", "{\"terminateDebuggee\":false}"));
+	InputBuffer.Append(Request(15, "disconnect", "{\"terminateDebuggee\":false}"));
 	InputBuffer.Close();
 	Host.join();
 	if (!Expect(ExitCode == 0, "stdio host should exit 0"))
@@ -508,6 +520,18 @@ int main()
 	{
 		return EXIT_FAILURE;
 	}
+	const auto FindBody = [&](std::string_view Field)
+	{
+		return std::find_if(Bodies.begin(), Bodies.end(), [Field](const auto& Body) { return Contains(Body, Field); });
+	};
+	const auto RejectedLaunch = FindBody("\"request_seq\":11,");
+	const auto Exited = FindBody("\"event\":\"exited\"");
+	const auto Terminated = FindBody("\"event\":\"terminated\"");
+	const auto Relaunch = FindBody("\"request_seq\":13,");
+	if (!Expect(RejectedLaunch < Exited && Exited < Terminated && Terminated < Relaunch && Relaunch != Bodies.end() &&
+	        Contains(*RejectedLaunch, "\"success\":false") && Contains(*Exited, "\"exitCode\":0") &&
+	        Contains(*Relaunch, "\"success\":true"),
+	        "running launch is rejected and exited/terminated precede a successful relaunch")) return EXIT_FAILURE;
 
 	if (!Expect(Contains(Output, "\"event\":\"initialized\""), "initialized event"))
 	{
@@ -615,7 +639,8 @@ int main()
 		    "{\"source\":\"void main() { while (true) {} }\\n\","
 		    "\"fileLabel\":\"pause.vs\",\"stopOnEntry\":false}"));
 		PauseInputBuffer.Append(Request(3, "configurationDone"));
-		PauseInputBuffer.Append(Request(4, "pause", "{\"threadId\":1}"));
+		PauseInputBuffer.Append(Request(4, "launch", Replacement));
+		PauseInputBuffer.Append(Request(5, "pause", "{\"threadId\":1}"));
 		int PauseExit = -1;
 		std::thread PauseHost(
 		    [&]()
@@ -630,11 +655,22 @@ int main()
 			PauseHost.join();
 			return EXIT_FAILURE;
 		}
-		PauseInputBuffer.Append(Request(5, "terminate"));
+		PauseInputBuffer.Append(Request(6, "terminate"));
 		PauseInputBuffer.Close();
 		PauseHost.join();
 		const std::string PauseOutput = PauseOutputBuffer.Str();
-		if (!Expect(PauseExit == VeroScript::Test::FDapStdio::ExitTerminateHost, "terminate exits DAP host") || !Expect(Contains(PauseOutput, "\"command\":\"pause\"") && Contains(PauseOutput, "\"success\":true"), "pause request succeeds") || !Expect(Contains(PauseOutput, "\"event\":\"terminated\""), "terminated event emitted"))
+		bool bLaunchRejected = false, bPaused = false;
+		for (const auto& Body : ExtractBodies(PauseOutput))
+		{
+			bLaunchRejected |= Contains(Body, "\"request_seq\":4,") && Contains(Body, "\"command\":\"launch\"") &&
+			    Contains(Body, "\"success\":false");
+			bPaused |= Contains(Body, "\"request_seq\":5,") && Contains(Body, "\"command\":\"pause\"") &&
+			    Contains(Body, "\"success\":true");
+		}
+		if (!Expect(PauseExit == VeroScript::Test::FDapStdio::ExitTerminateHost, "terminate exits DAP host") ||
+		    !Expect(bLaunchRejected, "launch is rejected while the VM is executing before pause") ||
+		    !Expect(bPaused, "pause request succeeds") ||
+		    !Expect(Contains(PauseOutput, "\"event\":\"terminated\""), "terminated event emitted"))
 		{
 			std::cerr << PauseOutput << '\n';
 			return EXIT_FAILURE;

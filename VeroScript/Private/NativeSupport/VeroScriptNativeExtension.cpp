@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptNativeExtensionLoader.h"
+#include "VeroScriptNativeScriptServices.h"
 #include "VeroScriptValueRoot.h"
 #include "VeroScriptVariant.h"
 #include "ModuleSupport/VeroScriptModuleSupport.h"
@@ -13,6 +14,7 @@
 
 namespace VeroScript
 {
+	std::shared_ptr<const INativeExtensionService> NativeScriptServices();
 	namespace
 	{
 		struct FActiveRegistration
@@ -94,6 +96,12 @@ namespace VeroScript
 				const std::string& Id, const std::string& Version, std::string& Error) const override
 			{
 				Error.clear();
+				if (Id == NativeScriptServicesId)
+				{
+					if (Version == NativeScriptServicesVersion) return NativeScriptServices();
+					Error = "native host service version mismatch: " + Id;
+					return {};
+				}
 				for (const auto& S : Options.Services)
 				{
 					if (S.Id == Id)
@@ -597,6 +605,20 @@ namespace VeroScript
 				return false;
 			}
 		}
+		if (Module->GetDescriptor().Roles & NativeExtensionRole(ENativeExtensionRole::Provider))
+		{
+			std::vector<FNativeExtensionServiceBinding> VisibleServices;
+			VisibleServices.reserve(O.Services.size());
+			for (auto& Service : O.Services)
+			{
+				if (Service.bExposeToProviderModules && Service.Service->IsAvailableToProviderModules())
+				{
+					VisibleServices.push_back(std::move(Service));
+				}
+			}
+			// Destroy removed services before releasing the code leases in their bindings.
+			O.Services.swap(VisibleServices);
+		}
 
 		auto Bindings = std::make_shared<FHostBindingRegistry>(*Impl->Bindings);
 		auto Processors = std::make_shared<FCompileProcessorRegistry>();
@@ -754,14 +776,14 @@ namespace VeroScript
 		return Found;
 	}
 
-	std::shared_ptr<FNativeServiceInstance> CreateNativeService(
+	template <class TCreate>
+	static std::shared_ptr<FNativeServiceInstance> ResolveNativeService(
 		const std::vector<FNativeServiceProviderDesc>& Providers, const std::string_view Service,
-		const std::string_view Backend, const std::string_view Contract, const std::string_view Version,
-		const FNativeServiceCreateContext& Context, std::string& Error, FBackendSelectionResult* Selection)
+		const std::string_view Request, const std::string_view Contract, const std::string_view Version,
+		const FModuleEnvironmentDesc* Environment, const std::function<void()>& CheckCancelled,
+		std::string& Error, FBackendSelectionResult* Selection,
+		TCreate&& Create)
 	{
-		const auto Request = ResolveBackendSelection(Service, Backend,
-			Context.Environment ? Context.Environment->GetDescription().SelectedBackends
-				: std::map<std::string, std::string>{});
 		std::vector<std::string> Candidates;
 		for (const auto& Provider : Providers)
 		{
@@ -779,12 +801,12 @@ namespace VeroScript
 				{
 					return false;
 				}
-				Instance = CreateNativeService(*Found, Context, Failure);
+				Instance = Create(*Found, Failure);
 				return Instance != nullptr;
-			}, Context.CheckCancelled);
-		if (Request == AutomaticBackend && Context.Environment)
+			}, CheckCancelled);
+		if (Request == AutomaticBackend && Environment)
 		{
-			const auto& Diagnostics = Context.Environment->GetDescription().BackendDiagnostics;
+			const auto& Diagnostics = Environment->BackendDiagnostics;
 			const auto Found = Diagnostics.find(std::string(Service));
 			if (Found != Diagnostics.end())
 			{
@@ -808,6 +830,95 @@ namespace VeroScript
 			*Selection = std::move(Result);
 		}
 		return Instance;
+	}
+
+	std::shared_ptr<FNativeServiceInstance> CreateNativeService(
+		const std::vector<FNativeServiceProviderDesc>& Providers, const std::string_view Service,
+		const std::string_view Backend, const std::string_view Contract, const std::string_view Version,
+		const FNativeServiceCreateContext& Context, std::string& Error, FBackendSelectionResult* Selection)
+	{
+		const auto* Environment = Context.Environment ? &Context.Environment->GetDescription() : nullptr;
+		const auto Request = Environment
+		    ? ResolveBackendSelection(Service, Backend, Environment->SelectedBackends)
+		    : ResolveBackendSelection(Service, Backend);
+		return ResolveNativeService(Providers, Service, Request, Contract, Version, Environment,
+		    Context.CheckCancelled, Error, Selection,
+		    [&](const FNativeServiceProviderDesc& Provider, std::string& Failure)
+		{
+			return CreateNativeService(Provider, Context, Failure);
+		});
+	}
+
+	std::shared_ptr<FNativeServiceInstance> FModuleEnvironment::FindSharedService(
+	    const FServiceKey& Key, std::string* Backend) const
+	{
+		std::shared_ptr<FNativeServiceInstance> Instance;
+		std::lock_guard<std::mutex> Lock(ServiceMutex);
+		const auto Found = SharedServices.find(Key);
+		if (Found == SharedServices.end()) return {};
+		Instance = Found->second.Instance.lock();
+		if (Instance && Backend)
+		{
+			*Backend = Found->second.Backend;
+		}
+		return Instance;
+	}
+
+	std::shared_ptr<FNativeServiceInstance> FModuleEnvironment::RememberSharedService(const FServiceKey& Key,
+	    std::string& Backend, std::shared_ptr<FNativeServiceInstance> Instance) const
+	{
+		// Release any unused instance after the lock, even if a finalizer reenters.
+		std::shared_ptr<FNativeServiceInstance> Existing;
+		std::lock_guard<std::mutex> Lock(ServiceMutex);
+		auto& Entry = SharedServices[Key];
+		Existing = Entry.Instance.lock();
+		if (Existing)
+		{
+			Backend = Entry.Backend;
+			return Existing;
+		}
+		Entry = {Backend, Instance};
+		return Instance;
+	}
+
+	std::shared_ptr<FNativeServiceInstance> FModuleEnvironment::ResolveSharedNativeService(const std::string_view Service,
+	    const std::string_view Backend, const std::string_view Contract, const std::string_view Version,
+	    std::string& Choice, FBackendSelectionResult& Selection, std::string& Error) const
+	{
+		Choice = ResolveBackendSelection(Service, Backend, Description.SelectedBackends);
+		Selection = {};
+		Error.clear();
+		const auto Key = [&](const std::string& Id)
+		{
+			return FServiceKey{std::string(Service), Id, std::string(Contract), std::string(Version)};
+		};
+		const auto Requested = Key(Choice);
+		if (auto Cached = FindSharedService(Requested, &Selection.BackendId))
+		{
+			Selection.State = EBackendSelectionState::Selected;
+			return Cached;
+		}
+		FNativeServiceCreateContext Context;
+		Context.Environment = Description.ServiceResources ? Description.ServiceResources : shared_from_this();
+		const auto Configured = Description.ServiceConfiguration.find(std::string(Service));
+		if (Configured != Description.ServiceConfiguration.end())
+		{
+			Context.Configuration = Configured->second;
+		}
+		auto Instance = ResolveNativeService(Description.ServiceProviders,
+		    Service, Choice, Contract, Version, &Description, Context.CheckCancelled, Error, &Selection,
+		    [&](const FNativeServiceProviderDesc& Provider, std::string& Failure)
+		{
+			const auto Identity = Key(Provider.BackendId);
+			if (auto Cached = FindSharedService(Identity)) return Cached;
+			auto Created = CreateNativeService(Provider, Context, Failure);
+			if (!Created) return Created;
+			auto Id = Provider.BackendId;
+			return RememberSharedService(Identity, Id, std::move(Created));
+		});
+		if (!Instance || Choice != AutomaticBackend) return Instance;
+		if (Selection.BackendId == Choice) return Instance;
+		return RememberSharedService(Requested, Selection.BackendId, std::move(Instance));
 	}
 
 	std::shared_ptr<FNativeServiceInstance> CreateNativeService(

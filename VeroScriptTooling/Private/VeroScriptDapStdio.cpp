@@ -179,6 +179,12 @@ namespace VeroScript::Tooling
 									: VeroScriptDapStdio::ExitOk);
 							break;
 						}
+						// The debuggee exits before the worker publishes its final events
+						// and clears its activity flag. Join that worker before dispatch.
+						if (ExecutionThread.joinable() && !Adapter.IsRunning())
+						{
+							ExecutionThread.join();
+						}
 						if (!DispatchMessage(*Body, /*bFromStopPump=*/false))
 						{
 							bCancelExecutionOnShutdown = true;
@@ -817,6 +823,10 @@ namespace VeroScript::Tooling
 					if (Adapter.IsDomainAttached())
 					{
 						return Reject("disconnect the live domain before loading a program");
+					}
+					if (Options.bDisableVmBackend)
+					{
+						return Reject("VM backend is disabled for local debug targets");
 					}
 					FDapLaunchArgs LaunchArgs;
 					LaunchArgs.AnnotationProcessing = Options.AnnotationProcessing;

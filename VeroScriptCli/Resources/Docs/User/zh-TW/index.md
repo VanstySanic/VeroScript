@@ -98,6 +98,8 @@ CLI 的處理程序退出碼直接反映腳本的最終結果碼：`int main` �
 
 完整 Runtime 在 `Vm/` 提供相符直譯器，部署 CLI 時須保留此目錄。`--vm-backend=vs-bytecode` 選擇隨附版本。其他單純 ID 僅在啟用套件支援時，從明確選定的已安裝環境解析；安裝本身不會選取。檔案／目錄路徑相對啟動目錄解析，須與 Runtime 相容。`--vm-backend` 選擇直譯器，`--backend=vm|mixed|jit` 選擇執行原則，`--jit-backend` 選擇 JIT 實作。指令碼編譯處理器也需要 VM；不執行這類處理器的一般檢查不會執行入口程式。
 
+獨立的 `veroscript-dap` 與 `veroscript-lsp` 從各自執行檔旁的 `Vm/` 選擇配套後端。可用 `--vm-backend=<檔案或目錄>` 指定相容後端，或用 `auto`／`vs-bytecode` 選擇配套後端。相對路徑以工具的啟動目錄為準。DAP 在啟動偵錯目標時載入，LSP 在實際執行編譯指令碼擴充時載入。 `--vm-backend=none` 停用後端。一般 LSP 分析仍可使用。若後端檔案或目錄實際名為 `none`，請寫作 `./none`。
+
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
 veroscript --vm-backend=./custom-vm script.vs

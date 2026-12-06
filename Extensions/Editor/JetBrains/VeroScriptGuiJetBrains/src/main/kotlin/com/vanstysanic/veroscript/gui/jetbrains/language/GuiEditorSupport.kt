@@ -126,8 +126,3 @@ object GuiTagClosing {
 		return "</${tag.name}>"
 	}
 }
-
-class GuiCompletionPreselection : com.jetbrains.rider.completion.RiderFrontendLanguagesPreselectionStrategy {
-	override fun shouldPreselectFirstSuggestion(parameters: com.intellij.codeInsight.completion.CompletionParameters) =
-		parameters.originalFile.fileType == GuiMarkupFileType || parameters.originalFile.fileType == GuiStyleFileType
-}

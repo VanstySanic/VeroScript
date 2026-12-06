@@ -3,11 +3,21 @@
 
 #include "VeroScriptTestVm.h"
 #include "VeroScriptGuiTools.h"
+#include "VeroScriptGuiVersion.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptNativeExtensionLoader.h"
+#if defined(VEROSCRIPT_GUI_STATIC_TOOLS)
+#include "VeroScriptGuiModule.h"
+#endif
 #include "VeroScriptSession.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptLocale.h"
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+#include "VeroScriptApplication.h"
+#endif
+#if defined(VEROSCRIPT_GUI_TEST_PACKAGE_RUNTIME)
+#include "VeroScriptPackageManager.h"
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -54,6 +64,63 @@ namespace
 		{
 		}
 	};
+#if defined(VEROSCRIPT_WITH_APPLICATION) && defined(VEROSCRIPT_GUI_TEST_PACKAGE_RUNTIME)
+	void BakeInstalledRuntimeFixture()
+	{
+		const auto Root = std::filesystem::current_path();
+		const auto Source = PathUtil::ToUtf8(Root / "sdk-bake.vs");
+		Packages::FEnvironmentInput Input;
+		Input.WorkingDirectory = PathUtil::ToUtf8(Root);
+		Packages::FDiagnostic PackageError;
+		Require(Packages::DiscoverProject(Source, {}, Input.Root, PackageError), PackageError.Message);
+		Require(!Input.Root.empty(), "SDK bake needs the installed project's native providers");
+		Packages::FPackageManager Manager;
+		Packages::FClientOptions Client;
+		Client.Offline = true;
+		std::shared_ptr<const Packages::FInstalledEnvironment> Installed;
+		Require(Manager.Load(Input, Installed, PackageError, Client), PackageError.Message);
+		Packages::FCoreEnvironmentOptions Environment;
+		Environment.EntryRoot = Input.Root;
+		Environment.StdlibSearchPaths = {VEROSCRIPT_GUI_STDLIB};
+		FCompileOptions Options;
+		VeroScript::Test::Configure(Options);
+		Options.StdlibSearchPaths = {VEROSCRIPT_GUI_STDLIB};
+		Require(Installed->BuildCoreEnvironment(Environment, Options.ModuleEnvironment, PackageError), PackageError.Message);
+		const auto Compiled = VeroScriptCompile::CompileFile(Source, Options);
+		Require(Compiled.bSuccess && Compiled.Module, Compiled.Error.Message);
+		const auto& Bindings = Options.ModuleEnvironment->GetDescription().Bindings;
+		const auto* Signal = Bindings ? Bindings->FindType("VS.Gui.__NativeSignal") : nullptr;
+		Require(Signal && !Signal->Origin.ProviderId.empty() &&
+		        std::any_of(Compiled.Module->NativeReferences.begin(), Compiled.Module->NativeReferences.end(),
+		            [&](const auto& Reference) { return Reference.ProviderId == Signal->Origin.ProviderId; }),
+		    "SDK bake did not record the installed GUI provider");
+		FGuiAssetOptions Assets;
+		Assets.Resources.push_back(PathUtil::ToUtf8(Root / "sample.tga"));
+		FPackageBuildOptions Package;
+		Package.PackageName = "gui.sdk-bake";
+		Package.PackageVersion = 1;
+		std::vector<std::uint8_t> Image;
+		std::string Error;
+		Require(BakeGuiApplication(Compiled, Package, Assets, Image, Error), Error);
+		FPackageData Baked;
+		Require(ReadPackage({Image.data(), Image.size()}, Baked, Error), Error);
+		FScriptServices Services;
+		Require(ConfigureGuiArtifactServices(Baked, Services, Error), Error);
+		const auto* Framework = Options.ModuleEnvironment->FindModule("VeroScriptGui.vs");
+		Require(Framework != nullptr, "Missing installed GUI framework module");
+		const auto WidgetModule = PathUtil::ToUtf8(PathUtil::FromUtf8(Framework->Path).parent_path() / "Gui/Widget.vs");
+		const auto& Functions = Compiled.Module->Functions;
+		const auto WidgetFunction = std::find_if(Functions.begin(), Functions.end(),
+		    [&](const auto& Function) { return PathUtil::Equal(Function.ModulePath, WidgetModule); });
+		Require(Baked.Module->Functions.size() == Functions.size() && WidgetFunction != Functions.end() &&
+		        Services.IsFrameworkModule(Baked.Module->Functions[WidgetFunction - Functions.begin()].ModulePath),
+		    "SDK bake did not retain the installed GUI framework resource base");
+		std::vector<Application::FContentFile> Files;
+		Application::FDiagnostic Diagnostic;
+		Require(Application::BuildApplication(std::move(Image), Version, {}, Files, Diagnostic), Diagnostic.Message);
+		Require(Application::WriteArchive(Files, PathUtil::ToUtf8(Root / "sdk-bake.vsapp"), Diagnostic), Diagnostic.Message);
+	}
+#endif
 	void CheckBackendSelection(const std::filesystem::path& Directory)
 	{
 		const auto Entry = Directory / "backend-entry.vs";
@@ -142,6 +209,13 @@ int main(int Argc, char** Argv)
 {
 	try
 	{
+#if defined(VEROSCRIPT_WITH_APPLICATION) && defined(VEROSCRIPT_GUI_TEST_PACKAGE_RUNTIME)
+		if (Argc == 2 && std::string_view(Argv[1]) == "--bake-sdk-fixture")
+		{
+			BakeInstalledRuntimeFixture();
+			return 0;
+		}
+#endif
 		std::string Scenario = "All", ModulePath;
 		for (int Index = 1; Index < Argc; ++Index)
 		{
@@ -631,6 +705,14 @@ export void register_extension(std::compiler::registration reg){
 		}
 		if (Selected("Host"))
 		{
+			FPackageData OtherPackage;
+			OtherPackage.HostMetadata["test.other-host"] = {1};
+			Error = "stale";
+			Require(Registration.UseArtifact(OtherPackage, Error) && Error.empty(),
+			    "GUI preparation rejected an unrelated application's metadata");
+			OtherPackage.HostMetadata["veroscript.gui.contract"] = {1};
+			Require(!Registration.UseArtifact(OtherPackage, Error) && Error == "gui.artifact.incompatible_contract",
+			    "GUI preparation accepted incompatible GUI metadata");
 			Require(Run(2, {"main.vs"}) == 0, Errors.str());
 			Require(Run(2, {"main.vs", "--frames", "1"}) == 2, "VS preview ignored its unsupported frame bound");
 			std::cout << "GUI tools host hooks\n"
@@ -646,33 +728,58 @@ export void register_extension(std::compiler::registration reg){
 			Require(Loaded.bSuccess, Loaded.Error.Message);
 			Require(Session.Run().bSuccess, "host hook execution failed");
 		}
-		if (Selected("Check") && !ModulePath.empty())
+		#if defined(VEROSCRIPT_GUI_STATIC_TOOLS)
+		const bool bCheckNativeRegistration = Selected("Check");
+		#else
+		const bool bCheckNativeRegistration = Selected("Check") && !ModulePath.empty();
+		#endif
+		if (bCheckNativeRegistration)
 		{
-			std::cout << "GUI tools native CLI forwarding\n"
+			std::cout << "GUI tools native registration\n"
 			          << std::flush;
 			auto Commands = std::make_shared<FCommands>();
 			FNativeExtensionLoadOptions Load;
 			Load.ExpectedId = "veroscript-gui-tools";
+			#if defined(VEROSCRIPT_GUI_STATIC_TOOLS)
+			auto Module = QueryNativeExtension(veroscript_gui_tools_query, {}, Error, Load);
+			#else
 			auto Module = LoadNativeExtension(ModulePath, Error, Load);
+			#endif
 			Require(Module != nullptr, Error);
 			FNativeExtensionRegistrationOptions Input;
 			Input.Origin.ProviderId = "gui.tools.test";
-			FNativeExtensionServiceBinding CliBinding;
-			CliBinding.Id = CommandLineServiceId;
-			CliBinding.Version = CommandLineServiceVersion;
-			CliBinding.Service = Commands;
-			Input.Services.push_back(std::move(CliBinding));
-			FNativeExtensionServiceBinding ToolBinding;
-			ToolBinding.Id = ToolServiceId;
-			ToolBinding.Version = ToolServiceVersion;
-			ToolBinding.Service = Service;
-			Input.Services.push_back(std::move(ToolBinding));
 			FNativeExtensionRegistry Registry;
-			Require(Registry.Add(Module, Input, Error), Error);
-			Require(Commands->Module.Commands.size() == 3, "native GUI adapter lost its commands");
-			const auto& Check = Commands->Module.Commands[0];
-			Require(Check.Run(Context, {"page.vswml"}, Check.UserData) == 0, Errors.str());
-			Commands->Module = {}; // Borrowed module state is released after its descriptor.
+			const auto CliRole = NativeExtensionRole(ENativeExtensionRole::CommandLine);
+			if (Module->GetDescriptor().Roles != CliRole)
+			{
+				// Same registration path as the catalog producer, with no CLI
+				// service or installed source environment supplied.
+				Require(Registry.Add(Module, Input, Error), Error);
+				const auto Catalog = Registry.GetBindings();
+				Require(Catalog->FindType("VS.Gui.__NativeWidget") &&
+				    Catalog->FindType("VS.Image.Bitmap") && Catalog->FindType("VS.Font.Face"),
+				    "packaged GUI adapter did not publish its native declarations");
+				Require(Registry.GetProcessors()->GetProcessors().size() >= 2 && !Registry.GetProviders().empty(),
+				    "packaged GUI adapter did not publish compiler and application capabilities");
+			}
+			else
+			{
+				FNativeExtensionServiceBinding CliBinding;
+				CliBinding.Id = CommandLineServiceId;
+				CliBinding.Version = CommandLineServiceVersion;
+				CliBinding.Service = Commands;
+				Input.Services.push_back(std::move(CliBinding));
+				FNativeExtensionServiceBinding ToolBinding;
+				ToolBinding.Id = ToolServiceId;
+				ToolBinding.Version = ToolServiceVersion;
+				ToolBinding.Service = Service;
+				Input.Services.push_back(std::move(ToolBinding));
+				Require(Registry.Add(Module, Input, Error), Error);
+				Require(Commands->Module.Commands.size() == 3, "native GUI adapter lost its commands");
+				const auto& Check = Commands->Module.Commands[0];
+				Require(Check.Run(Context, {"page.vswml"}, Check.UserData) == 0, Errors.str());
+				Commands->Module = {}; // Borrowed module state is released after its descriptor.
+			}
 		}
 		if (Scenario == "All")
 		{

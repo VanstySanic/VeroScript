@@ -9,7 +9,7 @@ Create services on the application main thread. Pump the shared native queue onc
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

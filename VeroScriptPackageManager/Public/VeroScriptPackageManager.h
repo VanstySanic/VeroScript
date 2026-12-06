@@ -14,8 +14,11 @@
 #include <iosfwd>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace VeroScript::Packages
@@ -171,10 +174,13 @@ namespace VeroScript::Packages
 		// Called only for an exact URL. The default HTTP implementation strips
 		// authentication on redirects; callers scope credentials to host/path.
 		std::function<std::string(const std::string& Url)> Credential;
-		// Install hooks use a separate governed execution domain. Omission uses
-		// the PackageManager product's static VM, when that component is built.
+		// Install hooks use a separate governed execution domain. Desktop SDK
+		// callers supply one selection. Mobile/Web builds may provide a static default.
 		std::shared_ptr<const IVmBackendFactory> VmBackendFactory;
 		std::string VmBackendPath;
+		bool bDisableVmBackend = false;
+		// Interactive read-only clients can retry contention without waiting on a writer.
+		bool WaitForReadOnlyLock = true;
 	};
 
 	struct FInstalledPackage
@@ -185,6 +191,19 @@ namespace VeroScript::Packages
 		bool Enabled = true;
 	};
 
+	struct FPackageCommandLineEntry
+	{
+		std::string Package, Entry;
+		std::vector<std::string> Commands;
+		// Bare long names and whether the option takes one value.
+		std::map<std::string, bool> Options;
+		bool Declared = false;
+		std::vector<std::string> CompileOnlyCommands;
+	};
+
+	using FPackageCommandLineSelection = std::set<std::pair<std::string, std::string>>;
+	using FActivatePackageCommandLine = std::function<void(const FPackageCommandLineSelection&)>;
+
 	struct FCoreEnvironmentOptions
 	{
 		struct FStaticExtension
@@ -192,6 +211,15 @@ namespace VeroScript::Packages
 			FNativeExtensionQuery Query = nullptr;
 			std::shared_ptr<const void> Owner;
 			std::string ContentIdentity;
+		};
+		struct FAnalysisCompiler
+		{
+			std::string Version, FrameworkModule, FrameworkContentIdentity, SourceExtension;
+			using FDescribe = std::function<bool(const FResolvedModule&, std::vector<FCompileProcessorDesc>&, std::string&)>;
+
+			FDescribe Describe;
+			// Host processing of the matched installed framework when source conversion is unavailable.
+			FDescribe DescribeFramework{};
 		};
 		std::string EntryRoot, EntryOwnerId = "project";
 		std::vector<std::string> StdlibSearchPaths;
@@ -210,6 +238,21 @@ namespace VeroScript::Packages
 		FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		bool AnalysisOnly = false, RuntimeOnly = false;
 		std::function<void()> CheckCancelled;
+		// Host implementations keyed by package and native entry. Analysis uses
+		// installed declarations and never loads the declaring native library.
+		std::map<std::pair<std::string, std::string>, FAnalysisCompiler> AnalysisCompilers;
+		// When set, admit the CLI role only for the listed package/entry pairs.
+		// Omitted preserves discovery for existing embedders supplying a CLI service.
+		std::optional<FPackageCommandLineSelection> CommandLineEntries;
+		// Parse remaining host arguments while the selected CLI registrars are alive.
+		// Activate requests only entries selected by the caller. The callback and
+		// activator are synchronous and belong to this environment build.
+		std::function<bool(const FActivatePackageCommandLine&)> ContinueCommandLine;
+		// A preparation deadline must not be retained by a published environment.
+		std::function<void()> CheckBuildCancelled;
+		// Analysis-only explicit catalog inputs. A physical input already
+		// declared by an installed module retains that module's binding owner.
+		std::vector<std::string> BaseBindingCatalogPaths;
 	};
 
 	struct FRequest
@@ -246,8 +289,21 @@ namespace VeroScript::Packages
 	{
 		std::string StartupDirectory, Executable, EntryFile, WorkspaceBoundary;
 		FEnvironmentSelection Selection;
+
 		FClientOptions Options;
+		// Called before inspecting each candidate, including paths that may not exist.
+		std::function<void(const std::string&)> ObserveDiscoveryInput;
 	};
+
+	// Metadata-only selection for clients that cache installed generations.
+	// DiscoveryInputs include missing candidates, which may appear later.
+	struct FRunEnvironmentLocation
+	{
+		FEnvironmentInput Input;
+		FEnvironmentLayout Layout;
+		std::vector<std::string> DiscoveryInputs;
+	};
+	bool LocateRunEnvironment(const FRunEnvironmentRequest&, FRunEnvironmentLocation&, FDiagnostic&);
 
 	class IHttpTransport
 	{
@@ -286,6 +342,9 @@ namespace VeroScript::Packages
 		std::vector<std::string> GetBackendCandidates(std::string_view Service) const;
 		// Metadata-only query; never loads a native library.
 		bool HasCommandLineModules() const;
+		std::vector<FPackageCommandLineEntry> GetCommandLineEntries() const;
+		// Includes canonical <service>-backend names and declared aliases.
+		bool GetBackendOptions(std::map<std::string, std::string>&, FDiagnostic&, bool RuntimeOnly = false) const;
 		bool BuildCoreEnvironment(const FCoreEnvironmentOptions&, std::shared_ptr<const FModuleEnvironment>&,
 								  FDiagnostic&,
 								  std::vector<FNativeServiceProviderDesc>* Providers = nullptr) const;
@@ -320,6 +379,12 @@ namespace VeroScript::Packages
 		bool Execute(const FRequest&, FResult&, FDiagnostic&) const;
 		bool Load(const FEnvironmentInput&, std::shared_ptr<const FInstalledEnvironment>&, FDiagnostic&,
 				  const FClientOptions& = {}) const;
+		// Read only metadata declared by a deployment. The reader supplies inventory-checked
+		// contents relative to its root. Runtime assembly separately verifies the full closure.
+		bool ReadDeploymentBackendOptions(std::string_view Descriptor,
+		    const std::function<bool(const std::string&, std::string&, std::string&)>& ReadManifest,
+		    bool RuntimeOnly, std::map<std::string, std::string>&, FDiagnostic&,
+		    const FClientOptions& = {}) const;
 		bool LoadDeployment(const std::string& AbsoluteRoot, std::shared_ptr<const FInstalledEnvironment>&,
 							FDiagnostic&, const FClientOptions& = {}) const;
 		// Explicit host composition only; discovery never merges environments.
@@ -343,6 +408,8 @@ namespace VeroScript::Packages
 								unsigned& Consumed, FDiagnostic&);
 	// Read-only discovery: explicit selection, entry/current project, then the
 	// executing component. Never merges, downloads, initializes or runs hooks.
+	bool LoadRunEnvironment(const FRunEnvironmentLocation&, const FClientOptions&,
+		std::shared_ptr<const FInstalledEnvironment>&, FDiagnostic&);
 	bool ResolveRunEnvironment(const FRunEnvironmentRequest&, std::shared_ptr<const FInstalledEnvironment>&,
 							   FDiagnostic&);
 	// argv-free CLI adapter also used by the normal run command. StartupDirectory

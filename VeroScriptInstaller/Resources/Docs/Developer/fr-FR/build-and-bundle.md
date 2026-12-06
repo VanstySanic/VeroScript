@@ -2,9 +2,9 @@
 
 ## Produits compilés
 
-App et Tool ciblent .NET 9 et utilisent `VeroScriptInstaller.Core`. App embarque les catalogues comme ressources et le bundle comme contenu auto-extractible dans l’exécutable unique. Tool construit et vérifie l’archive sans interface graphique.
+App et Tool ciblent .NET 10 et utilisent `VeroScriptInstaller.Core`. App embarque les catalogues comme ressources et, normalement, le bundle comme contenu auto-extractible dans l’exécutable. Tool construit et vérifie l’archive sans interface graphique.
 
-`VeroScriptInstaller/global.json` sélectionne le SDK .NET `9.0.100` avec roll-forward `latestFeature`. Lancez les exemples depuis la racine ; `Push-Location` résout le SDK depuis le répertoire Installer. Conservez un SDK .NET 9 installé même avec les workloads mobiles .NET 10 ; la chaîne C# mobile reste distincte.
+`VeroScriptInstaller/global.json` sélectionne le SDK .NET `10.0.100` avec roll-forward `latestFeature`. Lancez les exemples depuis la racine ; `Push-Location` résout le SDK depuis le répertoire Installer.
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -53,7 +53,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -122,7 +122,7 @@ Le contrat Python Windows exige le point d’entrée du paquet, son fichier de t
 
 ## Téléchargements des installateurs autonomes
 
-Utilisez `package-veroscript-installer.ps1` pour l’installateur Runtime Windows et `package-veroscript-installer.sh` sur un hôte Linux ou macOS correspondant. Avec la sortie gérée par défaut, l’archive Runtime provient de `Release/Runtime/<target>/<version>/archives/`. Un contenu déjà développé peut être fourni avec `-RuntimePackageDir` ou `--runtime-package-dir`. Les noms suivent `VeroScript<business>Installer-<version>-<target>`, avec `.exe` sous Windows, `.tar.gz` sous Linux et `.dmg` sous macOS. Linux publie une archive contenant l’exécutable et macOS une image contenant l’application. Voir la [validation des téléchargements](release-validation.md#installer-download-validation) pour le contenu embarqué.
+Utilisez `package-veroscript-installer.ps1` pour l’installateur Runtime Windows et `package-veroscript-installer.sh` sur un hôte Linux ou macOS correspondant. Avec la sortie gérée par défaut, l’archive Runtime provient de `Release/Runtime/<target>/<version>/archives/`. Un contenu déjà développé peut être fourni avec `-RuntimePackageDir` ou `--runtime-package-dir`. Les noms suivent `VeroScript<business>Installer-<version>-<target>`, avec `.exe` sous Windows, `.tar.gz` sous Linux et `.dmg` sous macOS. Linux publie une archive contenant l’exécutable et macOS une image contenant l’application. Voir la [validation des téléchargements](release-validation.md#installer-download-validation) pour le contenu embarqué. Les grands téléchargements Linux peuvent inclure un ZIP adjacent de nom fixe, vérifié par le SHA-256 inscrit dans l’assembly.
 
 ## Icônes des exécutables Windows
 

@@ -3,9 +3,11 @@
 
 #include "../../../../../VeroScript/Private/Tests/VeroScriptTestVm.h"
 #include "VeroScriptCompiler.h"
+#include "VeroScriptDebugger.h"
 #include "VeroScriptBuiltins.h"
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptMethodKey.h"
 #include "VeroScriptParser.h"
 #include "VeroScriptVm.h"
 #include "VeroScriptAsmJit.h"
@@ -30,7 +32,33 @@
 
 namespace
 {
+	bool HasNamePrefix(const VeroScript::FBytecodeFunction& Function, const std::string_view Prefix) noexcept
+	{
+		const std::string_view Name(Function.Name);
+		return Name.substr(VeroScript::FindLinkageIdentityStart(Name), Prefix.size()) == Prefix;
+	}
+
 	#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+	std::size_t ObservedStringFieldLengths = 0;
+	void ObserveStringFieldLength(const VeroScript::FBytecodeFunction& Function, const std::size_t Offset) noexcept
+	{
+		if (HasNamePrefix(Function, "work#") &&
+			static_cast<VeroScript::EOpcode>(Function.Code[Offset]) == VeroScript::EOpcode::LoadField)
+		{
+			++ObservedStringFieldLengths;
+		}
+	}
+
+	std::size_t ObservedStringGlobalLengths = 0;
+	void ObserveStringGlobalLength(const VeroScript::FBytecodeFunction& Function, const std::size_t Offset) noexcept
+	{
+		if (HasNamePrefix(Function, "work#") &&
+		    static_cast<VeroScript::EOpcode>(Function.Code[Offset]) == VeroScript::EOpcode::LoadGlobal)
+		{
+			++ObservedStringGlobalLengths;
+		}
+	}
+
 	std::string ExpectedAffineFunction;
 	std::uint32_t ExpectedAffineHeader = 0;
 	std::size_t ObservedAffineKernels = 0;
@@ -229,7 +257,9 @@ namespace
 	FRunCapture Run(
 		const VeroScript::FBytecodeModule& Module,
 		const VeroScript::EExecutionBackend Backend,
-		const std::vector<VeroScript::FNativeFunction>* const Natives = nullptr)
+		const std::vector<VeroScript::FNativeFunction>* const Natives = nullptr,
+		const VeroScript::FExecutionLimits Limits = {},
+		VeroScript::VeroScriptDebugger* const Debugger = nullptr)
 	{
 		std::ostringstream Output;
 		std::ostringstream Errors;
@@ -242,6 +272,8 @@ namespace
 			std::abort();
 		}
 		Vm.SetExecutionBackend(Backend);
+		Vm.SetExecutionLimits(Limits);
+		Vm.SetDebugger(Debugger);
 		FRunCapture Capture;
 		Capture.bSuccess = Vm.Execute(Module, VeroScript::ERunMode::Script, {}, Natives);
 		Capture.Dispatches = Vm.GetJitStats().Dispatches;
@@ -263,6 +295,264 @@ namespace
 			Capture.ErrorColumn = Error.Location.Column;
 		}
 		return Capture;
+	}
+
+	bool ExpectStringFieldLength()
+	{
+		using namespace VeroScript;
+		const auto Module = Compile(R"VS(
+class Text
+{
+public:
+	string value = "";
+};
+int work(int n, int seed)
+{
+	string value = "x";
+	while (len(value) < seed) { value += value; }
+	Text text = Text();
+	text.value = value;
+	int total = 0;
+	for (int index = 0; index < n; ++index)
+	{
+		total = to_int((total + len(text.value)) % 1000003);
+	}
+	return total;
+}
+void main()
+{
+	assert(work(20000, 128) == 559994);
+	assert(work(64, 65536) == 194292);
+	assert(work(64, 262144) == 777168);
+}
+)VS");
+		if (!Expect(bool(Module), "compile the field length benchmark shape")) return false;
+		const auto Values = Compile(R"VS(
+class Text
+{
+public:
+	string value = "";
+	wstring wide = L"";
+	array<int> numbers = {1, 2};
+	int64 measure() { return len(value) + len(wide); }
+};
+int64 choose(Text text, bool other)
+{
+	return len(other ? "other" : text.value);
+}
+void main()
+{
+	Text text = Text();
+	assert(len(text.value) == 0);
+	for (int i = 0; i < 32; ++i)
+	{
+		text.value = (i & 1) == 0 ? "" : "a\x00b";
+		assert(len(text.value) == ((i & 1) == 0 ? 0 : 3));
+	}
+	text.wide = L"\u00FF";
+	string snapshot = text.value;
+	text.value = "new!";
+	assert(len(snapshot) == 3);
+	assert(choose(text, false) == 4 && choose(text, true) == 5);
+	assert(text.measure() == 5);
+	assert(len(text.numbers) == 2);
+}
+)VS");
+		if (!Expect(bool(Values), "compile field length value-semantics cases")) return false;
+		const auto Invalid = Compile(R"VS(
+class Text { public: string value = "x"; };
+int64 work(Text text) { return len(text.value); }
+void main() { print(work(nullptr)); }
+)VS");
+		if (!Expect(bool(Invalid), "compile invalid receiver fixture")) return false;
+		for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
+		{
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			AsmJit::JitLinear::StringLengthObserver = &ObserveStringFieldLength;
+			ObservedStringFieldLengths = 0;
+			#endif
+			const auto Plain = Run(*Module, Backend);
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			const auto ObservedPlain = ObservedStringFieldLengths;
+			ObservedStringFieldLengths = 0;
+			#endif
+			const auto Controlled = Run(*Module, Backend, nullptr, {1000000, 0});
+			VeroScriptDebugger Debugger;
+			unsigned Stops = 0;
+			Debugger.SetRunMode(EDebugRunMode::StepIn);
+			Debugger.SetStopCallback([&](auto& Active, auto)
+			{
+				++Stops;
+				Active.SetRunMode(EDebugRunMode::Continue);
+			});
+			const auto Observed = Run(*Module, Backend, nullptr, {}, &Debugger);
+			const auto Updated = Run(*Values, Backend);
+			const auto Rejected = Run(*Invalid, Backend);
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			AsmJit::JitLinear::StringLengthObserver = nullptr;
+			const bool bExpectedPath = Backend == EExecutionBackend::Vm ? ObservedPlain == 0
+				: !VEROSCRIPT_ASMJIT_X64 || ObservedPlain >= 64;
+			if (!Expect(bExpectedPath && ObservedStringFieldLengths == 0,
+					"only plain Linear dispatch fuses string field length"))
+			{
+				std::cerr << ExecutionBackendName(Backend) << ": fused sites plain=" << ObservedPlain
+					<< " other=" << ObservedStringFieldLengths << '\n';
+				return false;
+			}
+			#endif
+			if (!Expect(Plain.bSuccess && Controlled.bSuccess && Observed.bSuccess && Updated.bSuccess && Stops != 0,
+					"string field length in plain, controlled and stepping execution") ||
+				!Expect(!Rejected.bSuccess && Rejected.bHasError && !Rejected.ErrorMessage.empty(),
+					"string field len retains invalid receiver errors"))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool ExpectGlobalStringLength()
+	{
+		using namespace VeroScript;
+		const auto Module = Compile(R"VS(
+string message = "";
+
+int work(int n, int seed)
+{
+	string value = "x";
+	while (len(value) < seed) { value += value; }
+	message = value;
+	int total = 0;
+	for (int index = 0; index < n; ++index)
+	{
+		total = to_int((total + len(message)) % 1000003);
+	}
+	return total;
+}
+void main()
+{
+	assert(work(20000, 128) == 559994);
+	assert(work(64, 65536) == 194292);
+	assert(work(64, 262144) == 777168);
+}
+)VS");
+		const auto Semantics = Compile(R"VS(
+string text = "";
+wstring wide = L"\u00FF";
+array<int> numbers = {1, 2};
+int initializerCalls = 0;
+class Needed<T> { public: static string value = "late"; };
+int64 readNeeded() { return len(Needed<int>::value); }
+class Startup { public: static int64 length = readNeeded(); };
+
+string initialize(int choice)
+{
+	initializerCalls += 1;
+	return choice == 0 ? "" : "a\x00b";
+}
+int64 readStatic(int seed)
+{
+	static string value = initialize(seed);
+	return len(value);
+}
+int64 choose(bool other)
+{
+	return len(other ? "other" : text);
+}
+void assign(string& target) { target = "updated"; }
+void main()
+{
+	assert(Startup::length == 4);
+	assert(len(text) == 0 && len(wide) == 1 && len(numbers) == 2);
+	text = "a\x00b";
+	string snapshot = text;
+	assign(ref text);
+	assert(len(snapshot) == 3 && len(text) == 7);
+	assert(choose(false) == 7 && choose(true) == 5);
+	assert(readStatic(1) == 3 && readStatic(0) == 3);
+	assert(initializerCalls == 1);
+}
+)VS");
+		if (!Expect(bool(Module) && bool(Semantics), "compile global and local-static text fixtures")) return false;
+
+		const auto HasLoadLengthPair = [](const FBytecodeModule& BytecodeModule, const std::string_view Name,
+			const bool bLocalStatic)
+		{
+			for (const auto& Function : BytecodeModule.Functions)
+			{
+				if (!HasNamePrefix(Function, Name)) continue;
+				const auto& Code = Function.Code;
+				for (std::size_t Offset = 0; Offset < Code.size();)
+				{
+					const auto Opcode = static_cast<EOpcode>(Code[Offset]);
+					const auto Size = Bytecode::InstructionSize(Opcode);
+					if (Size > Code.size() - Offset) return false;
+					if (Opcode == EOpcode::LoadGlobal && Runtime::IsUnaryLenCall(Code, Offset + Size))
+					{
+						const auto Slot = Bytecode::ReadU16LE(Code.data() + Offset + 1u);
+						if (Slot < BytecodeModule.GlobalMetadata.size() &&
+						    BytecodeModule.GlobalMetadata[Slot].bLocalStatic == bLocalStatic)
+						{
+							return true;
+						}
+					}
+					Offset += Size;
+				}
+			}
+			return false;
+		};
+		if (!Expect(HasLoadLengthPair(*Module, "work#", false) && HasLoadLengthPair(*Semantics, "readStatic#", true),
+				"the measured global and local-static reads use LoadGlobal followed by len"))
+		{
+			return false;
+		}
+
+		for (const auto Backend : {EExecutionBackend::Vm, EExecutionBackend::Mixed, EExecutionBackend::Jit})
+		{
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			AsmJit::JitLinear::StringLengthObserver = &ObserveStringGlobalLength;
+			ObservedStringGlobalLengths = 0;
+			#endif
+			const auto Plain = Run(*Module, Backend);
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			const auto PlainCount = ObservedStringGlobalLengths;
+			ObservedStringGlobalLengths = 0;
+			#endif
+			const auto Controlled = Run(*Module, Backend, nullptr, {1000000, 0});
+			const auto Values = Run(*Semantics, Backend);
+			const auto ControlledValues = Run(*Semantics, Backend, nullptr, {1000000, 0});
+			VeroScriptDebugger Debugger;
+			unsigned Stops = 0;
+			Debugger.SetRunMode(EDebugRunMode::StepIn);
+			Debugger.SetStopCallback([&](auto& Active, auto)
+			{
+				++Stops;
+				Active.SetRunMode(EDebugRunMode::Continue);
+			});
+			const auto Debugged = Run(*Module, Backend, nullptr, {}, &Debugger);
+			#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+			AsmJit::JitLinear::StringLengthObserver = nullptr;
+			const bool bExpectedPath = Backend == EExecutionBackend::Vm ? PlainCount == 0
+				: !VEROSCRIPT_ASMJIT_X64 || PlainCount >= 20000;
+			if (!Expect(bExpectedPath && ObservedStringGlobalLengths == 0,
+				"plain Linear global length observes the exact site without entering it under quota or stepping"))
+			{
+				std::cerr << ExecutionBackendName(Backend) << ": global length fusions plain="
+					<< PlainCount << " other=" << ObservedStringGlobalLengths << '\n';
+				return false;
+			}
+			#endif
+			if (!Expect(Plain.bSuccess && Controlled.bSuccess && Values.bSuccess &&
+					ControlledValues.bSuccess && Debugged.bSuccess && Stops != 0,
+				"global and local-static text preserve initialization, ref mutation, copy, quota and stepping"))
+			{
+				std::cerr << ExecutionBackendName(Backend) << ": "
+					<< Plain.ErrorMessage << ' ' << Controlled.ErrorMessage << ' '
+					<< Values.ErrorMessage << ' ' << ControlledValues.ErrorMessage << ' ' << Debugged.ErrorMessage << '\n';
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool ExpectEquivalent(const std::string_view Source, const char* const Name,
@@ -758,6 +1048,17 @@ int main()
 	return ExpectNativeMemoryReferenceReentry()
 		&& ExpectNestedMutationObserver()
 		&& ExpectLengthBounds()
+		&& ExpectStringFieldLength()
+		&& ExpectGlobalStringLength()
+		&& ExpectEquivalent(R"VS(
+string failInitialization() { assert(false); return "unreachable"; }
+int64 readStatic()
+{
+	static string text = failInitialization();
+	return len(text);
+}
+void main() { print(readStatic()); }
+)VS", "local-static string length preserves initializer failure", false, 0, false)
 		&& ExpectEquivalent(R"VS(
 class B
 {

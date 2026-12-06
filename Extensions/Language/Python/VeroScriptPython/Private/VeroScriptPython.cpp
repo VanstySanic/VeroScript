@@ -10,10 +10,11 @@
 #endif
 #include <Python.h>
 
-#if defined(VEROSCRIPT_PYTHON_MOBILE_BUILD)
-#if PY_VERSION_HEX < 0x030D0000 || PY_VERSION_HEX >= 0x030F0000 || defined(Py_DEBUG) || defined(Py_GIL_DISABLED)
-#error Mobile VeroScript requires normal CPython 3.13 or 3.14 target headers.
+#if defined(Py_DEBUG) || defined(Py_GIL_DISABLED) || defined(Py_TRACE_REFS)
+#error VeroScript Python requires standard CPython target headers with the GIL enabled.
 #endif
+#if defined(VEROSCRIPT_PYTHON_MOBILE_BUILD) && (PY_VERSION_HEX < 0x030D0000 || PY_VERSION_HEX >= 0x030F0000)
+#error Mobile VeroScript requires CPython 3.13 or 3.14 target headers.
 #endif
 #ifndef VEROSCRIPT_PYTHON_BUILD_ID
 #define VEROSCRIPT_PYTHON_BUILD_ID ""

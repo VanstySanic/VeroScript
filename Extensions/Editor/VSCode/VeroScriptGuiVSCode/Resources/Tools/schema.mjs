@@ -104,7 +104,7 @@ export function guiSchema(sources) {
 const files = {
 	version: 'Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h',
 	types: 'Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp',
-	events: 'Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiEvent.cpp',
+	events: 'Modules/Multimedia/VeroScriptGui/Private/Compilation/VeroScriptGuiEventDefinitions.cpp',
 	widget: 'Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Widget.vs'
 };
 const sources = Object.fromEntries(await Promise.all(Object.entries(files).map(async ([name, file]) =>

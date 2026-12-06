@@ -20,9 +20,9 @@ namespace VeroScript::NetworkBinding
 				"tls_available",
 				T::Bool,
 				{},
-				[&S](const auto&, auto& O, auto& E)
+				[&S](const auto& C, auto& O, auto& E)
 				{
-					auto Backend = BackendService<Network::Backend::IService>(S, Network::Backend::ServiceId, "", Network::Backend::ContractId, E);
+					auto Backend = BackendService<Network::Backend::IService>(S, C, Network::Backend::ServiceId, "", Network::Backend::ContractId, E);
 					if (!Backend) return false;
 					O = Backend->TlsAvailable();
 					return true;

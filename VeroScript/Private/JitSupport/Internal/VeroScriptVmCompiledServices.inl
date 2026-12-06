@@ -79,6 +79,44 @@
 			return Ok && !HasError() && !HasPendingControlTransfer() ? Result : -1;
 		}
 
+		bool TryExecuteGlobalLength(const std::size_t LoadOffset, const std::size_t CallOffset,
+		    bool& bExecuted, int& Result)
+		{
+			bExecuted = false;
+			if (!bCompiledActive || Vm.Frames.empty() || !Vm.Frames.back().Function ||
+			    Vm.OperandStack.size() >= Vm.MaxOperandStackDepth)
+			{
+				return true;
+			}
+			const auto& Code = Vm.Frames.back().Function->Code;
+			if (LoadOffset >= Code.size() || static_cast<EOpcode>(Code[LoadOffset]) != EOpcode::LoadGlobal ||
+			    CallOffset <= LoadOffset || CallOffset - LoadOffset != Bytecode::InstructionSize(EOpcode::LoadGlobal) ||
+			    !Runtime::IsUnaryLenCall(Code, CallOffset))
+			{
+				return true;
+			}
+			if (!CheckActiveStep(LoadOffset)) return false;
+			Vm.Frames.back().InstructionPointer = CallOffset;
+			const auto Slot = Bytecode::ReadU16LE(Code.data() + LoadOffset + 1u);
+			const auto* Storage = Vm.ResolveGlobalLoad(Slot);
+			if (!Storage) return false;
+			bExecuted = true;
+			std::int64_t Length = 0;
+			if (!Runtime::TryGetStringLength(*Storage, Length))
+			{
+				Vm.Push(*Storage);
+				return !HasError() && ExecuteInstruction(CallOffset, Result);
+			}
+
+			// Both offsets still belong to this block. Keep the normal active
+			// instruction and frame boundaries before publishing the scalar.
+			if (!CheckActiveStep(CallOffset)) return false;
+			Vm.Frames.back().InstructionPointer = CallOffset + Bytecode::InstructionSize(EOpcode::CallBuiltin);
+			Vm.Push(Length);
+			Result = 0;
+			return !HasError();
+		}
+
 		int ExecuteBlock(const FCompiledInstruction* Instructions, const std::size_t Count) noexcept override
 		{
 			int Result = -1;
@@ -87,6 +125,24 @@
 				if (!Instructions || Count == 0) return false;
 				for (std::size_t Index = 0; Index < Count; ++Index)
 				{
+					if (Instructions[Index].Opcode == EOpcode::LoadGlobal && Index + 1u < Count &&
+					    Instructions[Index + 1u].Opcode == EOpcode::CallBuiltin && !ScalarBlockState &&
+					    !Vm.Debugger && GetRequiredCapabilities() == 0)
+					{
+						bool bExecuted = false;
+						if (!TryExecuteGlobalLength(Instructions[Index].Offset, Instructions[Index + 1u].Offset,
+						        bExecuted, Result))
+						{
+							return false;
+						}
+						if (bExecuted)
+						{
+							if (HasError() || HasPendingControlTransfer()) return false;
+							if (Result != 0) return true;
+							++Index;
+							continue;
+						}
+					}
 					const bool StepOk = ScalarBlockState ? ExecuteScalarInstruction(Instructions[Index].Offset, Result)
 					                                     : ExecuteInstruction(Instructions[Index].Offset, Result);
 					if (!StepOk || HasError() || HasPendingControlTransfer())

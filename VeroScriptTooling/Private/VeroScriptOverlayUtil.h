@@ -7,6 +7,7 @@
 #include "VeroScriptHostBinding.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptStandardLibrary.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptDiagnosticUtil.h"
 #include "VeroScriptToolingTypes.h"
@@ -20,6 +21,19 @@
 
 namespace VeroScript::Tooling
 {
+	inline std::shared_ptr<const IHostBindingCatalog> MergeToolingBindings(
+		const IHostBindingCatalog* Bindings, const std::shared_ptr<const FModuleEnvironment>& Environment)
+	{
+		if (Environment)
+		{
+			if (auto Merged = Environment->GetOwnedStandardBindings(Bindings))
+			{
+				return Merged;
+			}
+		}
+		return StandardLibrary::MergeBindingCatalog(Bindings, nullptr);
+	}
+
 	// The loader uses the last overlay for a path. Apply the same precedence
 	// before enumerating sources, so stale environment text cannot add references
 	// or make a cross-file rename omit the declaration in the current buffer.
@@ -140,7 +154,8 @@ namespace VeroScript::Tooling
 	// Merging the complete options object must retain an explicit backend too.
 	inline bool IsDefaultScriptCompileExtensions(const FScriptCompileExtensionsOptions& O)
 	{
-		return IsDefaultScriptCompileExtensionProcessing(O) && !O.VmBackendFactory && O.VmBackendPath.empty();
+		return IsDefaultScriptCompileExtensionProcessing(O) && !O.bDisableVmBackend &&
+		    !O.VmBackendFactory && O.VmBackendPath.empty();
 	}
 	inline std::vector<VeroScript::FSourceOverlay> ToEngineOverlays(
 		const std::vector<FDocumentOverlay>& Overlays)
@@ -248,7 +263,8 @@ namespace VeroScript::Tooling
 	template <typename TOptions>
 	inline void ApplyModuleLoadingOptions(
 		VeroScript::VeroScriptModuleLoader& Loader,
-		const TOptions& Options)
+		const TOptions& Options,
+		std::shared_ptr<const FCompileProcessorRegistry> ObservedRegistry = {})
 	{
 		if (Options.ModuleEnvironment && Options.CompileProcessing.ModuleEnvironment != Options.ModuleEnvironment)
 		{
@@ -259,12 +275,13 @@ namespace VeroScript::Tooling
 				throw std::invalid_argument(Error);
 			}
 
-			ApplyModuleLoadingOptions(Loader, Effective);
+			ApplyModuleLoadingOptions(Loader, Effective, std::move(ObservedRegistry));
 			return;
 		}
 		Loader.SetBuildPreprocessLineMaps(true);
 		ApplyHostTypeNames(Loader, Options.Bindings);
 		auto Processing = Options.CompileProcessing;
+		if (ObservedRegistry) Processing.Registry = std::move(ObservedRegistry);
 		if (Options.Bindings)
 		{
 			for (auto Definition : VeroScript::GetAnnotationDefinitions(*Options.Bindings))

@@ -87,14 +87,15 @@ export class Services {
 	analysisContext(uri: vscode.Uri): AnalysisContext {
 		const context = sourceContext(uri);
 		const configuration = vscode.workspace.getConfiguration('veroscript', uri);
-		const settings = readAnalysisSettings(configuration, context.base, context.folder !== undefined);
-		const compileOverrides = settings.executablePath ? compileFields.filter(key => {
+		const configured = (key: string) => {
 			const entry = configuration.inspect(key);
 			return entry !== undefined && [
 				entry.globalValue, entry.workspaceValue, entry.workspaceFolderValue,
 				entry.globalLanguageValue, entry.workspaceLanguageValue, entry.workspaceFolderLanguageValue
 			].some(value => value !== undefined);
-		}) : [];
+		};
+		const settings = readAnalysisSettings(configuration, context.base, context.folder !== undefined, configured);
+		const compileOverrides = settings.executablePath ? compileFields.filter(configured) : [];
 		return { ...context, settings, compileOverrides };
 	}
 

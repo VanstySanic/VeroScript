@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include "VeroScriptCompileProcessing.h"
-#include "VeroScriptGuiCompilation.h"
+#include "VeroScriptGuiCompilerRegistration.h"
 
 namespace VeroScript::Gui
 {
 	FCompileProcessorDesc MakeGuiMarkupProcessor(std::shared_ptr<const FGuiCompilationConfiguration> Configuration,
-												 std::string ConfigurationKey, bool bImportFramework = false);
+												 std::string ConfigurationKey, FGuiCompilerOutputOperations OutputOperations, bool bImportFramework = false,
+		std::string FrameworkPath = {});
 } // namespace VeroScript::Gui

@@ -2,6 +2,10 @@
 
 `VeroScriptWebAssembly`은 브라우저와 기타 JavaScript 호스트를 위한 UI 비의존 WebAssembly SDK입니다. 메모리 내 소스 검사와 실행을 제공합니다. 화면, 편집기, 출력 패널과 프레임워크 연동은 호스트가 담당합니다.
 
+브라우저에는 WebAssembly, ECMAScript 모듈, Wasm의 64비트 정수를 처리하는
+`bigint` 지원이 필요합니다. 호스트 애플리케이션을 빌드할 때 TypeScript 래퍼를
+ECMAScript 모듈로 변환합니다. 워커에서 실행하려면 Web Workers를 사용합니다.
+
 <a id="runtime-factory-configuration"></a>
 
 TypeScript 팩토리는 Emscripten 인스턴스를 만들기 전에 호출자의 설정을 복사합니다. 동결된 객체를 포함해 같은 설정 객체를 재사용해도 런타임의 내보내기, 힙 및 리소스 소유권은 독립적입니다. 상속된 `locateFile`과 `wasmBinary` 설정도 유지됩니다.
@@ -152,7 +156,7 @@ C++의 `VeroScript::WebAssembly::FRuntime`은 언어 선택, 소스 검사와 �
 
 <a id="compiler-diagnostics"></a>
 
-내장 컴파일러는 파일 간 선언을 준비하고 구조화된 어노테이션을 처리하며, 알 수 없는 어노테이션은 메타데이터로 유지합니다. 브라우저 SDK는 네이티브 어노테이션 프로세서를 등록하지 않습니다. `delegate.vs`를 가져오면 소문자 멤버 이름을 사용하는 `std::delegate`와 `std::multicast_delegate`를 사용할 수 있습니다. 진단은 `error`, `warning`, `info`, `hint` 수준을 보존하며 성공 결과에도 오류가 아닌 진단이 포함될 수 있습니다. 소스 실행은 컴파일 진단을 유지하고 재사용 프로그램은 컴파일 결과에 이를 제공합니다. 바이트코드는 고정 `VSBC` 식별자와 제품 버전 `0.2.1`을 사용합니다. 이전 개발 빌드의 패키지와 캐시는 소스에서 다시 빌드하십시오.
+내장 컴파일러는 파일 간 선언을 준비하고 구조화된 어노테이션을 처리하며, 알 수 없는 어노테이션은 메타데이터로 유지합니다. 브라우저 SDK는 네이티브 어노테이션 프로세서를 등록하지 않습니다. `delegate.vs`를 가져오면 소문자 멤버 이름을 사용하는 `std::delegate`와 `std::multicast_delegate`를 사용할 수 있습니다. 진단은 `error`, `warning`, `info`, `hint` 수준을 보존하며 성공 결과에도 오류가 아닌 진단이 포함될 수 있습니다. 소스 실행은 컴파일 진단을 유지하고 재사용 프로그램은 컴파일 결과에 이를 제공합니다. 바이트코드는 고정 `VSBC` 식별자와 제품 버전 `0.3.1`을 사용합니다. 이전 개발 빌드의 패키지와 캐시는 소스에서 다시 빌드하십시오.
 
 ## 대화형 입력 소유권
 

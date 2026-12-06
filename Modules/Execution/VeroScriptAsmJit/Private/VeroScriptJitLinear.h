@@ -841,6 +841,9 @@ namespace VeroScript::AsmJit::JitLinear
 
 	using FAffineSetObserver = void (*)(FExecutionContext&, const FTypedLoopPlan&, const FAffineSetResult&);
 	extern thread_local FAffineSetObserver AffineSetObserver;
+
+	using FStringLengthObserver = void (*)(const FBytecodeFunction&, std::size_t) noexcept;
+	inline thread_local FStringLengthObserver StringLengthObserver = nullptr;
 	#endif
 
 	// Shared by plan admission and runtime preflight. Keeping this proof in the

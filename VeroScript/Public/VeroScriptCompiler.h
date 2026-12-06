@@ -328,6 +328,22 @@ namespace VeroScript
 		std::uint16_t FindFunctionIndex(const std::string& Name) const;
 
 		bool CanAccessNativeBinding(const FBindingOrigin&, const std::string& TypeName = {}) const;
+		// A concrete type argument carries access to that type into its template's
+		// definition. Other names in the definition still use its own scope.
+		class FNativeTypeArgumentScope
+		{
+		public:
+			FNativeTypeArgumentScope(VeroScriptCompiler&, const std::vector<std::string>&, std::string_view Module);
+			~FNativeTypeArgumentScope();
+			FNativeTypeArgumentScope(const FNativeTypeArgumentScope&) = delete;
+			FNativeTypeArgumentScope& operator=(const FNativeTypeArgumentScope&) = delete;
+			bool Contains(const std::string& Module, const FBindingOrigin&, const std::string& Type) const;
+		private:
+			VeroScriptCompiler& Compiler;
+			const FNativeTypeArgumentScope* Previous;
+			std::string_view Module;
+			std::unordered_map<std::string, FBindingOrigin> Types;
+		};
 		const FNativeFunction* FindNative(const std::string& Name, std::uint16_t& OutIndex) const;
 		const FNativeFunction* FindNativeForCall(const std::string& Name, FExprArgumentView Arguments,
 		    std::uint16_t& OutIndex, const FSourceLocation& Location, bool bReportErrors = true,
@@ -1897,6 +1913,7 @@ namespace VeroScript
 		std::shared_ptr<const IHostBindingCatalog> StandardBindings;
 		std::shared_ptr<const IHostBindingCatalog> ScopedBindings;
 		mutable std::unordered_map<std::string, std::unordered_set<std::string>> NativeExposure;
+		const FNativeTypeArgumentScope* NativeTypeArguments = nullptr;
 		FBytecodeFunction* CurrentFunction = nullptr;
 		std::vector<FScope> Scopes;
 		std::vector<FLoopContext> LoopStack;

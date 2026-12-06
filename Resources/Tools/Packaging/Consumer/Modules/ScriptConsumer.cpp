@@ -8,6 +8,7 @@
 #include <VeroScriptPath.h>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <vector>
@@ -31,6 +32,13 @@
 #if TEST_CURL
 #include <VeroScriptCurlModule.h>
 #endif
+#if TEST_P2P
+#include <VeroScriptP2PModule.h>
+#endif
+#if TEST_DATACHANNEL
+#include <VeroScriptDataChannelModule.h>
+#endif
+#define RUN_P2P (TEST_P2P && TEST_DATACHANNEL)
 #define RUN_NETWORK (TEST_NETWORK && TEST_BOOST)
 #define RUN_HTTP (TEST_HTTP && TEST_CURL && TEST_BOOST)
 #define RUN_WEBSOCKET (TEST_WEBSOCKET && TEST_BOOST)
@@ -57,11 +65,17 @@ static int RunConsumer(int Argc, char** Argv)
 	#if TEST_WEBSOCKET
 	    {"websocket", WebSocket::QueryModule, WebSocket::GetImplementationIdentity()},
 	#endif
+	#if TEST_P2P
+	    {"p2p", P2P::QueryModule, P2P::GetImplementationIdentity()},
+	#endif
 	#if TEST_BOOST
 	    {"boost", Boost::QueryModule, Boost::GetImplementationIdentity()},
 	#endif
 	#if TEST_CURL
 	    {"curl", Curl::QueryModule, Curl::GetImplementationIdentity()},
+	#endif
+	#if TEST_DATACHANNEL
+	    {"datachannel", DataChannel::QueryModule, DataChannel::GetImplementationIdentity()},
 	#endif
 	};
 	if (Argc != 2 && Argc != static_cast<int>(Modules.size()) + 2)
@@ -94,7 +108,8 @@ static int RunConsumer(int Argc, char** Argv)
 		FNativeExtensionRegistrationOptions Registration;
 		Registration.Origin.ProviderId = Module.Provider;
 		#if TEST_NETWORK
-		if (std::string_view(Module.Provider) != "boost" && std::string_view(Module.Provider) != "curl")
+		if (std::string_view(Module.Provider) != "boost" && std::string_view(Module.Provider) != "curl" &&
+		    std::string_view(Module.Provider) != "datachannel")
 		{
 			Registration.Services.push_back(BackendCatalog->Binding());
 		}
@@ -106,7 +121,8 @@ static int RunConsumer(int Argc, char** Argv)
 		}
 		Desc.Scopes[0].DirectDependencies.push_back(Module.Provider);
 		Desc.Scopes.push_back({Module.Provider,
-		    (std::string(Module.Provider) == "http" || std::string(Module.Provider) == "websocket")
+		    (std::string(Module.Provider) == "http" || std::string(Module.Provider) == "websocket" ||
+		        std::string(Module.Provider) == "p2p")
 		        ? std::vector<std::string>{"network"}
 		        : std::vector<std::string>{}});
 	}
@@ -138,7 +154,21 @@ class Cat : public Animal {public:int lives=9;int sound() override{return 1;}};
 	#if RUN_NETWORK
 	Source += "class ModuleCompletionCount{public:int value=0;};Network::operation saved_completion=nullptr;\n";
 	#endif
+	#if RUN_P2P
+	std::ifstream PeerSource("p2p-exchange.vs", std::ios::binary);
+	if (!PeerSource)
+	{
+		std::cerr << "Missing P2P script consumer fixture\n";
+		return 7;
+	}
+	std::ostringstream PeerCode;
+	PeerCode << PeerSource.rdbuf();
+	Source += PeerCode.str();
+	#endif
 	Source += "int main() {\n";
+	#if RUN_P2P
+	Source += "if (p2p_round_trip(\"\", \"datachannel\") != 0) return 34;\n";
+	#endif
 	#if TEST_JSON
 	Source += R"(
 	json::value value = json::parse("{\"count\":9223372036854775807}");

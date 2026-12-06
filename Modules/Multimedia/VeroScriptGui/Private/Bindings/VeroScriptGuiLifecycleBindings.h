@@ -7,6 +7,6 @@
 
 namespace VeroScript::Gui::ScriptBindings
 {
-	bool RegisterWidgetGeometry(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterWidgetGeometry(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 								std::string& Error);
 } // namespace VeroScript::Gui::ScriptBindings

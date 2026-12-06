@@ -22,6 +22,8 @@ VeroScript 工具链涵盖脚本检查与运行、包构建、调试、AOT 生�
 [字节码 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-CN/index.md)
 
 
+[语言适配模块](source-adapters.md)
+
 <!-- docs-navigation -->
 
 ---

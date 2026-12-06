@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory, mkdtemp
 import zipfile
 
 from veroscript_applications import stage_application_runtime
@@ -28,7 +29,8 @@ from veroscript_cpp_host import contains_cpp_host, stage_cpp_runtime
 from veroscript_cross_context import CrossPackagingContext
 from veroscript_csharp_packages import stage_csharp_packages
 from veroscript_icons import stage_runtime_icons,verify_runtime_bundle
-from veroscript_installer import package_unix_installer,verify_apphost
+from veroscript_installer import (export_installer_maintenance,installer_bundle_property,
+	linux_installer_publish_can_retry,linux_uses_external_installer_payload,package_unix_installer,verify_apphost)
 from veroscript_jit import stage_backend,pack_backend as pack_jit,build_cache,cmake_enabled
 from veroscript_modules import assemble_modules
 from veroscript_msvc_dependencies import verify_msvc_dependencies
@@ -39,13 +41,28 @@ from veroscript_release import TARGETS,archive_tree,binary_prefix,copy_tree,dige
 from veroscript_vm import stage_runtime,stage_sdk,stage_backend as stage_vm,pack_backend as pack_vm
 
 
-def run(*args,cwd=None):
-	print('+ '+' '.join(map(str,args)),flush=True)
-	subprocess.run(list(map(str,args)),check=True,cwd=cwd)
+def run(*args,cwd=None,log=None):
+	command=list(map(str,args))
+	print('+ '+' '.join(command),flush=True)
+	if log is not None:
+		with log.open('x',encoding='utf-8',buffering=1) as output, subprocess.Popen(
+				command,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+				text=True,encoding='utf-8',errors='replace') as process:
+			for line in process.stdout:
+				output.write(line)
+				print(line,end='',flush=True)
+			code=process.wait()
+		if code:
+			raise subprocess.CalledProcessError(code,command)
+		return
+	subprocess.run(command,check=True,cwd=cwd)
 
 
 class DesktopCrossRelease:
 	def __init__(self,args):
+		self.require_signed_installers = getattr(args, 'require_signed_installers', False)
+		if self.require_signed_installers and (os.name != 'nt' or not args.target.startswith('win-')):
+			raise ValueError('Mandatory Authenticode signing requires a Windows host and target')
 		self.args=args
 		self.repo=args.repo_root.resolve()
 		self.build=args.build_directory.resolve()
@@ -69,6 +86,8 @@ class DesktopCrossRelease:
 			raise ValueError('Desktop cross releases require VEROSCRIPT_INTEROP_STATIC=OFF')
 		if not cmake_enabled(self.settings,'VEROSCRIPT_INTEROP_DEFAULT_VM'):
 			raise ValueError('Desktop cross Python wheels require VEROSCRIPT_INTEROP_DEFAULT_VM=ON')
+		if not cmake_enabled(self.settings,'VEROSCRIPT_BUILD_APPLICATION'):
+			raise ValueError('Desktop cross releases require VEROSCRIPT_BUILD_APPLICATION=ON')
 		for key, directory in (('CMAKE_INSTALL_BINDIR', 'bin'), ('CMAKE_INSTALL_LIBDIR', 'lib'),
 							 ('CMAKE_INSTALL_INCLUDEDIR', 'include')):
 			if PurePosixPath(self.settings.get(key, directory)) != PurePosixPath(directory):
@@ -211,6 +230,29 @@ class DesktopCrossRelease:
 			*(['-DPACKAGE_NATIVE_VERSION='+self.native_version] if not cpp else []),
 			'-P',self.repo/'Resources/Tools/CMake/write-cmake-package-version.cmake')
 
+	def sign_windows_installer(self, executable, *, verify_only=False):
+		if os.name == 'nt':
+			command = [shutil.which('pwsh') or 'powershell.exe', '-NoProfile', '-File',
+				self.repo/'Resources/Tools/Packaging/sign-veroscript-installer.ps1', '-Path', executable]
+			if verify_only:
+				command.append('-VerifyOnly')
+			elif self.require_signed_installers:
+				command.append('-RequireSignature')
+			run(*command)
+		elif verify_only or self.require_signed_installers:
+			raise ValueError('Authenticode verification of cross-built Windows installers requires a Windows host')
+
+	def verify_windows_installer_signatures(self, download):
+		if not self.require_signed_installers and not (os.name == 'nt'
+			and os.environ.get('VEROSCRIPT_SIGNING_CERTIFICATE_THUMBPRINT', '').strip()):
+			return
+		self.sign_windows_installer(download, verify_only=True)
+		with TemporaryDirectory(prefix='verified-maintenance-', dir=self.work) as directory:
+			maintenance = Path(directory)/'VeroScriptInstaller.Maintenance.exe'
+			if not export_installer_maintenance(download, self.target, maintenance):
+				raise ValueError(f'Signed Windows installer is missing the maintenance executable: {download}')
+			self.sign_windows_installer(maintenance, verify_only=True)
+
 	def installer(self,business,profile,components):
 		root=self.repo/'VeroScriptInstaller'
 		tool=root/'Tool/VeroScriptInstaller.Tool.csproj'
@@ -229,18 +271,59 @@ class DesktopCrossRelease:
 		shutil.rmtree(bundle)
 		rid=('osx' if self.platform=='macos' else 'win' if self.windows else 'linux')+'-'+self.arch
 		publish=self.work/(business+'-installer-publish')
-		run('dotnet','publish',root/'App/VeroScriptInstaller.csproj','-c','Release','-r',rid,'--self-contained','true',
-			'-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true','-p:EnableCompressionInSingleFile=true','-p:PublishTrimmed=false','-p:DebugType=None','-p:DebugSymbols=false','-p:Version='+self.versions[business],
-			'-p:InstallerBundleArchive='+str(embedded),'-o',publish,cwd=root)
+		maintenance=[]
+		if self.windows:
+			directory=self.work/'maintenance-publish'
+			executable=directory/'VeroScriptInstaller.exe'
+			if not executable.exists():
+				run('dotnet','publish',root/'App/VeroScriptInstaller.csproj','-c','Release','-r',rid,'--self-contained','true',
+					'-p:InstallerBundleArchive=','-p:InstallerMaintenanceExecutable=','-o',directory,cwd=root)
+				self.sign_windows_installer(executable)
+			maintenance=['-p:InstallerMaintenanceExecutable='+str(executable)]
 		program=publish/self.exe('VeroScriptInstaller')
+		project=root/'App/VeroScriptInstaller.csproj'
+		external=linux_uses_external_installer_payload(embedded,self.target)
+
+		def publish_installer(log=None, *, force_external=False):
+			property_arg=installer_bundle_property(embedded,self.target,force_external=force_external)
+			run('dotnet','publish',project,'-c','Release','-r',rid,'--self-contained','true',
+				'-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true','-p:EnableCompressionInSingleFile=true','-p:PublishTrimmed=false','-p:DebugType=None','-p:DebugSymbols=false',
+				property_arg,*maintenance,'-o',publish,cwd=root,log=log)
+
+		publish_log=publish.with_suffix('.log') if self.target.startswith('linux-') and not external else None
+		try:
+			publish_installer(publish_log)
+		except subprocess.CalledProcessError:
+			if publish_log is None or not linux_installer_publish_can_retry(
+					self.target,program,publish_log.read_text(encoding='utf-8'),project=project):
+				raise
+			evidence=Path(mkdtemp(prefix='veroscript-installer-publish-',dir=self.work.parent))
+			publish.rename(evidence/'embedded-publish')
+			publish_log.rename(evidence/'embedded-publish.log')
+			print(f'Retrying the empty Linux installer with an external bundle; publish evidence: {evidence}',flush=True)
+			try:
+				publish_installer(evidence/'external-publish.log',force_external=True)
+			except subprocess.CalledProcessError:
+				if publish.is_dir():
+					publish.rename(evidence/'external-publish')
+				raise
+			external=True
 		program.chmod(program.stat().st_mode|0o111)
 		output=self.root/'installer'
 		if self.windows:
 			download=output/installer_filename(business,self.versions[business],self.target)
-			self.copy(program,download)
-			verify_apphost(download,self.target,expected_payload,product=(business,self.versions[business]),scratch=self.work)
+			output.mkdir(parents=True, exist_ok=True)
+			with TemporaryDirectory(prefix='installer-stage-', dir=output) as directory:
+				staged_download = Path(directory)/download.name
+				self.copy(program,staged_download)
+				self.sign_windows_installer(staged_download)
+				verify_apphost(staged_download,self.target,expected_payload,product=(business,self.versions[business]),scratch=self.work)
+				self.verify_windows_installer_signatures(staged_download)
+				os.replace(staged_download,download)
 		else:
-			package_unix_installer(self.repo,program,output,business,self.versions[business],self.target,expected_payload)
+			payload_options={'external_payload':embedded} if external else {}
+			package_unix_installer(self.repo,program,output,business,self.versions[business],
+				self.target,expected_payload,**payload_options)
 		shutil.rmtree(publish)
 		embedded.unlink()
 
@@ -428,6 +511,7 @@ def main():
 	parser.add_argument('--python-sdk',type=Path,action='append',required=True)
 	parser.add_argument('--target-tool',action='append',help='Target metadata tool command; repeat for emulator arguments')
 	parser.add_argument('--windows-crt',type=Path)
+	parser.add_argument('--require-signed-installers', action='store_true')
 	args=parser.parse_args()
 	DesktopCrossRelease(args).assemble()
 

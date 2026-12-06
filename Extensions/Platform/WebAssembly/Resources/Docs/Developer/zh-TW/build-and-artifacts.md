@@ -1,5 +1,10 @@
 # Web 構建與生成物契約
 
+## 建置與驗證工具
+
+使用 Emscripten 和 CMake 建置引擎，已驗證的 Emscripten SDK 版本為 `4.0.23`。
+驗證需要 Node.js 20 或更新版本、npm 和 Chromium 瀏覽器，已驗證的 Node.js 版本為 `24.19.0`。
+
 ## Emscripten 模組
 
 WebAssembly CMake target 將 `VeroScriptWebAssembly` 連結到 core，並從 shared module entry point 生成兩個 executable：支援 interactive input 的 `veroscript-engine`，以及不支援它的 `veroscript-engine-fast`。兩者都將 `stdlib/` 和 `localization/` embed 到 virtual filesystem。

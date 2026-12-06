@@ -4,6 +4,10 @@
 #include "VeroScriptToolingTestVm.h"
 #include "VeroScriptLocale.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptPackage.h"
+#include "VeroScriptPath.h"
+#include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptSourceMetadata.h"
 #include "VeroScriptLexer.h"
 #include "VeroScriptTooling.h"
 #include "VeroScriptProtocolTestStreams.h"
@@ -298,6 +302,17 @@ namespace
 				}
 				const std::size_t Length = std::strtoul(Output.c_str() + Header + 15, nullptr, 10);
 				return Output.size() - Body >= Length;
+			});
+		}
+		bool WaitForDiagnostics(const std::string_view Uri, const int Version,
+		    const std::string_view Expected = {}, const std::size_t After = 0)
+		{
+			const std::string VersionField = "\"version\":" + std::to_string(Version) + "}}";
+			std::unique_lock<std::mutex> Lock(Mutex);
+			return Changed.wait_for(Lock, std::chrono::seconds(10), [&]()
+			{
+				const auto Publication = LastDiagnosticsForUri(std::string_view(Output).substr(After), Uri);
+				return Contains(Publication, VersionField) && Contains(Publication, Expected);
 			});
 		}
 		std::string Str()
@@ -1136,16 +1151,14 @@ int main()
 	}
 
 	{
-		// UNC file URIs must remain absolute network paths and round-trip without
-		// gaining or losing slashes in diagnostics and navigation responses.
-		constexpr const char* UncUri = "file://server/share/unc-test.vs";
+		// Closing a document publishes its normalized URI without opening the
+		// share. The transcript can exercise UNC spelling without an SMB server.
+		constexpr const char* UncUri = "file://server/share/unc%20test.vs";
 		std::ostringstream UncInput;
 		UncInput << Request(1, "initialize");
 		UncInput << Notification("initialized");
-		UncInput << Notification(
-		    "textDocument/didOpen",
-		    std::string("{\"textDocument\":{\"uri\":\"") + UncUri + "\",\"languageId\":\"veroscript\",\"version\":1,"
-		                                                            "\"text\":\"void main() {}\\n\"}}");
+		UncInput << Notification("textDocument/didClose",
+		    std::string("{\"textDocument\":{\"uri\":") + JsonQuote(UncUri) + "}}");
 		UncInput << Request(2, "shutdown");
 		UncInput << Notification("exit");
 		std::istringstream UncIn(UncInput.str());
@@ -1153,7 +1166,7 @@ int main()
 		const int UncExit = RunTranscript(UncIn, UncOut);
 		const std::string UncOutput = UncOut.str();
 		if (!Expect(
-		        UncExit == 0 && Contains(UncOutput, "\"uri\":\"file://server/share/unc-test.vs\""),
+		        UncExit == 0 && Contains(LastDiagnosticsForUri(UncOutput, UncUri), "\"diagnostics\":[]"),
 		        "UNC file URI remains an absolute network path"))
 		{
 			std::cerr << UncOutput << '\n';
@@ -1164,11 +1177,12 @@ int main()
 	#if defined(_WIN32)
 	{
 		constexpr const char* LocalUri = "file:///C:/veroscript-tests/local%20authority.vs";
+		constexpr const char* OpenUri = "file://LoCaLhOsT/C%3A/veroscript-tests/local%20authority.vs";
 		std::ostringstream LocalInput;
 		LocalInput << Request(1, "initialize") << Notification("initialized");
 		LocalInput << Notification("textDocument/didOpen",
-		    "{\"textDocument\":{\"uri\":\"file://LoCaLhOsT/C%3A/veroscript-tests/local%20authority.vs\","
-		    "\"languageId\":\"veroscript\",\"version\":1,\"text\":\"int answer(){return 42;}\\nint main(){return answer();}\\n\"}}");
+		    std::string("{\"textDocument\":{\"uri\":") + JsonQuote(OpenUri) +
+		        ",\"languageId\":\"veroscript\",\"version\":1,\"text\":\"int answer(){return 42;}\\nint main(){return answer();}\\n\"}}");
 		LocalInput << Request(2, "textDocument/definition",
 		    std::string("{\"textDocument\":{\"uri\":") + JsonQuote(LocalUri) +
 		        "},\"position\":{\"line\":1,\"character\":20}}");
@@ -1177,8 +1191,8 @@ int main()
 		std::ostringstream LocalOut;
 		const int LocalExit = RunTranscript(LocalIn, LocalOut);
 		const std::string LocalOutput = LocalOut.str();
-		if (!Expect(LocalExit == 0 && !LastDiagnosticsForUri(LocalOutput, LocalUri).empty() &&
-		        Contains(ResponseForId(LocalOutput, 2), "\"uri\":" + JsonQuote(LocalUri)),
+		if (!Expect(LocalExit == 0 && !LastDiagnosticsForUri(LocalOutput, OpenUri).empty() &&
+		        Contains(ResponseForId(LocalOutput, 2), "\"uri\":" + JsonQuote(OpenUri)),
 		        "Windows localhost file URI and drive file URI share the same local overlay"))
 		{
 			std::cerr << LocalOutput << '\n';
@@ -1195,8 +1209,8 @@ int main()
 		LocalInput << Request(2, "shutdown") << Notification("exit");
 		std::istringstream LocalIn(LocalInput.str());
 		std::ostringstream LocalOut;
-		if (!Expect(RunTranscript(LocalIn, LocalOut) == 0 && Contains(LocalOut.str(), "\"uri\":\"file:///tmp/vero%5Cpath/main.vs\""),
-		        "POSIX localhost file URI identifies the local absolute path"))
+		if (!Expect(RunTranscript(LocalIn, LocalOut) == 0 && Contains(LastDiagnosticsForUri(LocalOut.str(), "file://LOCALHOST/tmp/vero%5Cpath/main.vs"), "\"diagnostics\":[]"),
+		        "POSIX localhost file URI retains its open document spelling"))
 		{
 			std::cerr << LocalOut.str() << '\n';
 			return EXIT_FAILURE;
@@ -2274,6 +2288,63 @@ int main()
 		}
 	}
 
+	{
+		const std::string OutlineUri = "file:///C:/veroscript-tests/lsp-ready-outline.vs";
+		const std::string Source =
+		    "#ifdef OUTLINE_PRIMARY\n"
+		    "struct Primary { int member; };\n"
+		    "#else\n"
+		    "struct Secondary { int member; };\n"
+		    "#endif\n";
+		const auto Params = "{\"textDocument\":{\"uri\":" + JsonQuote(OutlineUri) + "}}";
+		const auto SetDefines = [](const std::string_view Values)
+		{
+			return Notification("workspace/didChangeConfiguration",
+			    "{\"settings\":{\"veroscript\":{\"defines\":" + std::string(Values) + "}}}");
+		};
+		FLspConversationBuffer Buffer;
+		std::istream In(&Buffer);
+		std::ostream Out(&Buffer);
+		int Exit = -1;
+		std::thread Server([&]() { Exit = VeroScript::Test::FLspStdio::Run(In, Out); });
+
+		Buffer.Append(Request(1, "initialize"));
+		bool bResponsive = Buffer.WaitForResponse(1);
+		Buffer.Append(Notification("initialized"));
+		Buffer.Append(SetDefines("[\"OUTLINE_PRIMARY\"]"));
+		Buffer.Append(Notification("textDocument/didOpen",
+		    "{\"textDocument\":{\"uri\":" + JsonQuote(OutlineUri) +
+		    ",\"languageId\":\"veroscript\",\"version\":1,\"text\":" + JsonQuote(Source) + "}}"));
+		const auto Send = [&](const int Id, const char* Method, const std::string& Args)
+		{
+			if (bResponsive)
+			{
+				Buffer.Append(Request(Id, Method, Args));
+				bResponsive = Buffer.WaitForResponse(Id);
+			}
+		};
+		Send(2, "textDocument/semanticTokens/full", Params);
+		Send(3, "textDocument/documentSymbol", Params);
+		Buffer.Append(SetDefines("[]"));
+		Send(4, "textDocument/documentSymbol", Params);
+		Send(5, "shutdown", "{}");
+		Buffer.Close();
+		Server.join();
+
+		const auto Output = Buffer.Str();
+		const auto First = ResponseForId(Output, 3);
+		const auto AfterConfiguration = ResponseForId(Output, 4);
+		if (!Expect(bResponsive && Exit == 0 && !DecodeSemanticTokens(ResponseForId(Output, 2)).empty() &&
+		            Contains(First, "\"name\":\"Primary\"") && !Contains(First, "\"name\":\"Secondary\"") &&
+		            Contains(AfterConfiguration, "\"name\":\"Secondary\"") &&
+		            !Contains(AfterConfiguration, "\"name\":\"Primary\""),
+		        "changing defines refreshes the outline with identical open document text"))
+		{
+			std::cerr << Output << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
 	for (const bool PriorError : {false, true})
 	{
 		// Neither an authoritative empty result nor a failed live parse may
@@ -2380,6 +2451,69 @@ int main()
 			return EXIT_FAILURE;
 		}
 		(void)VeroScript::Locale::TrySetLanguageFromTag("en-US");
+	}
+
+	{
+		const std::string InitializerUri = "file:///C:/veroscript-tests/lsp-local-initializer.vs";
+		FLspConversationBuffer Buffer;
+		std::istream SessionIn(&Buffer);
+		std::ostream SessionOut(&Buffer);
+		int SessionExit = -1;
+		std::thread Session([&]()
+		{
+			SessionExit = VeroScript::Test::FLspStdio::Run(SessionIn, SessionOut);
+		});
+		Buffer.Append(Request(1, "initialize", "{\"locale\":\"zh-CN\"}"));
+		Buffer.Append(Notification("initialized"));
+		const std::string Document = "{\"textDocument\":{\"uri\":" + JsonQuote(InitializerUri);
+		const std::string Invalid = "void main() { int a; a = 3; }";
+		Buffer.Append(Notification("textDocument/didOpen", Document +
+			",\"languageId\":\"veroscript\",\"version\":1,\"text\":" + JsonQuote(Invalid) + "}}"));
+		const auto CheckPublication = [&](const int Version, const std::string_view Expected,
+			const std::string_view Message = {}, const std::string_view Position = {})
+		{
+			if (!Buffer.WaitForDiagnostics(InitializerUri, Version)) return false;
+			const auto Publication = Buffer.Str();
+			const auto Diagnostics = LastDiagnosticsForUri(Publication, InitializerUri);
+			return Contains(Diagnostics, Expected) && Contains(Diagnostics, Message) &&
+				Contains(Diagnostics, Position);
+		};
+		const auto Change = [&](const int Version, const std::string_view Source)
+		{
+			Buffer.Append(Notification("textDocument/didChange", Document +
+				",\"version\":" + std::to_string(Version) + "},\"contentChanges\":[{\"text\":" +
+				JsonQuote(Source) + "}]}"));
+		};
+		const std::string_view ValueId = "\"code\":\"diag.local_variable_requires_an_initializer\"";
+		const std::string_view ValueMessage = "局部变量必须在声明时初始化";
+		const std::string_view ValuePosition = "\"start\":{\"character\":19,\"line\":0}";
+		bool bCorrect = CheckPublication(1, ValueId, ValueMessage, ValuePosition);
+		if (bCorrect)
+		{
+			Change(2, "void main() { int a = 0; a = 3; }");
+			bCorrect = CheckPublication(2, "\"diagnostics\":[]");
+		}
+		if (bCorrect)
+		{
+			Change(3, Invalid);
+			bCorrect = CheckPublication(3, ValueId, ValueMessage, ValuePosition);
+		}
+		if (bCorrect)
+		{
+			Change(4, "void main() { int& a; }");
+			bCorrect = CheckPublication(4, "\"code\":\"diag.compiler_reference_variable_requires_an_initializer\"",
+				"引用变量必须在声明时绑定到目标", "\"start\":{\"character\":20,\"line\":0}");
+		}
+		Buffer.Append(Request(2, "shutdown"));
+		Buffer.Append(Notification("exit"));
+		Buffer.Close();
+		Session.join();
+		(void)VeroScript::Locale::TrySetLanguageFromTag("en-US");
+		if (!Expect(SessionExit == 0 && bCorrect, "localized initializer diagnostics follow document versions"))
+		{
+			std::cerr << Buffer.Str() << '\n';
+			return EXIT_FAILURE;
+		}
 	}
 
 	{
@@ -3961,6 +4095,342 @@ int main()
 		        "LSP member overload response retains both signatures in one item"))
 		{
 			std::cerr << MemberOutput << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
+	for (const bool bBackgroundDiagnostics : {false, true})
+	{
+		using namespace VeroScript;
+		const auto Directory = std::filesystem::temp_directory_path() /
+		    ("veroscript-lsp-external-overlay-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		const auto First = Directory / "one";
+		const auto Second = Directory / "two";
+		const auto RelativeSearch = PathUtil::ToUtf8(Directory.filename()) + "-relative";
+		std::filesystem::create_directories(First);
+		std::filesystem::create_directories(Second / RelativeSearch);
+		struct FFixtureDirectory
+		{
+			std::filesystem::path Path;
+			~FFixtureDirectory()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Path, Error);
+			}
+		} Fixture{Directory};
+		const auto ToUri = [](const std::filesystem::path& Path)
+		{
+			const auto Text = PathUtil::ToUtf8(Path);
+			std::string Encoded = Text.front() == '/' ? "file://" : "file:///";
+			constexpr char Digits[] = "0123456789ABCDEF";
+			for (const unsigned char C : Text)
+			{
+				if ((C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') ||
+				    (C >= '0' && C <= '9') || C == '/' || C == ':' || C == '-' ||
+				    C == '_' || C == '.' || C == '~')
+				{
+					Encoded += C;
+				}
+				else
+				{
+					Encoded += '%';
+					Encoded += Digits[C >> 4];
+					Encoded += Digits[C & 15];
+				}
+			}
+			return Encoded;
+		};
+		const auto FirstUri = ToUri(First);
+		const auto SecondUri = ToUri(Second);
+		const auto Main = ToUri(First / "main.vs");
+		const auto ExternalDisk = ToUri(Second / "external.vs");
+		const auto External = "file://localhost" + ExternalDisk.substr(7);
+		const auto Unrelated = ToUri(Second / RelativeSearch / "shadow.vs");
+		const auto MissingImport = ToUri(First / "missing-import.vs");
+		constexpr auto Disk = "export int64 sharedValue() { return 1; }\n";
+		{
+			std::ofstream Dependency(Second / "external.vs", std::ios::binary);
+			Dependency << Disk;
+			Dependency.close();
+			if (!Expect(bool(Dependency), "write the external dependency on disk")) return EXIT_FAILURE;
+		}
+		FLspStdioRunOptions Options;
+		Options.DefaultImportPaths = {PathUtil::ToUtf8(Second), RelativeSearch};
+		Options.SelectProjectEnvironment = [bBackgroundDiagnostics](const FLspProjectEnvironmentRequest& Context)
+		{
+			FLspProjectEnvironmentSelection Selection;
+			Selection.Root = Context.WorkspaceBoundary;
+			if (bBackgroundDiagnostics)
+			{
+				Selection.Load = [](const auto&, const auto*, const auto&, const auto& Check)
+				{
+					Check();
+					FLspProjectEnvironmentSnapshot Snapshot;
+					Snapshot.bBackgroundDiagnostics = true;
+					return Snapshot;
+				};
+			}
+			return Selection;
+		};
+		FLspConversationBuffer Buffer;
+		std::istream In(&Buffer);
+		std::ostream Out(&Buffer);
+		int Exit = -1;
+		std::thread Server([&]() { Exit = Test::FLspStdio::Run(In, Out, Options); });
+		int Id = 0;
+		bool Responsive = true;
+		const auto RequestFor = [&](const std::string& Method, const std::string& Params = "{}")
+		{
+			if (!Responsive) return std::string{};
+			Buffer.Append(Request(++Id, Method, Params));
+			Responsive = Buffer.WaitForResponse(Id);
+			return std::string(ResponseForId(Buffer.Str(), Id));
+		};
+		const auto Open = [&](const std::string& Uri, const std::string_view Source)
+		{
+			Buffer.Append(Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":" +
+			    JsonQuote(Uri) + ",\"languageId\":\"veroscript\",\"version\":1,\"text\":" + JsonQuote(Source) + "}}"));
+		};
+		const auto Change = [&](const std::string& Uri, const int Version, const std::string_view Source)
+		{
+			Buffer.Append(Notification("textDocument/didChange", "{\"textDocument\":{\"uri\":" +
+			    JsonQuote(Uri) + ",\"version\":" + std::to_string(Version) +
+			    "},\"contentChanges\":[{\"text\":" + JsonQuote(Source) + "}]}"));
+		};
+		const auto Close = [&](const std::string& Uri)
+		{
+			Buffer.Append(Notification("textDocument/didClose", "{\"textDocument\":{\"uri\":" + JsonQuote(Uri) + "}}"));
+		};
+		const auto Document = "{\"textDocument\":{\"uri\":" + JsonQuote(Main) + "}}";
+		const auto Position = "{\"textDocument\":{\"uri\":" + JsonQuote(Main) +
+		    "},\"position\":{\"line\":1,\"character\":21}}";
+		RequestFor("initialize", "{\"locale\":\"en-US\",\"workspaceFolders\":[{\"uri\":" + JsonQuote(FirstUri) +
+		    ",\"name\":\"one\"},{\"uri\":" + JsonQuote(SecondUri) + ",\"name\":\"two\"}]}");
+		Buffer.Append(Notification("initialized"));
+		Open(Main, "import \"external.vs\";\nvoid main() { print(sharedValue()); }\n");
+		bool Correct = Buffer.WaitForDiagnostics(Main, 1, "\"diagnostics\":[]");
+		Correct &= Contains(RequestFor("textDocument/hover", Position), "int64");
+		Open(External, "\n\nexport string sharedValue() { return \"draft\"; }\n");
+		Correct &= Contains(RequestFor("textDocument/hover", Position), "string");
+		const auto Definition = RequestFor("textDocument/definition", Position);
+		const auto LocalDefinition = RequestFor("textDocument/definition",
+		    "{\"textDocument\":{\"uri\":" + JsonQuote(External) + "},\"position\":{\"line\":2,\"character\":15}}");
+		// Go-to-definition anchors the declaration at its return type. Rename
+		// below must edit the identifier itself in the same physical document.
+		Correct &= Contains(Definition, JsonQuote(External)) &&
+		    Contains(Definition, "\"start\":{\"character\":7,\"line\":2}") &&
+		    Contains(LocalDefinition, JsonQuote(External)) &&
+		    Contains(LocalDefinition, "\"start\":{\"character\":7,\"line\":2}");
+		const auto Semantic = RequestFor("textDocument/semanticTokens/full", Document);
+		Correct &= Contains(Semantic, "\"data\":[") && !SemanticTokenData(Semantic).empty();
+		Change(External, 2, "export bool sharedValue() { return true; }\n");
+		Correct &= Contains(RequestFor("textDocument/hover", Position), "bool");
+		auto After = Buffer.Str().size();
+		Change(External, 3, "export bool otherValue() { return true; }\n");
+		Correct &= Buffer.WaitForDiagnostics(Main, 1, "unknown function: sharedValue", After);
+		After = Buffer.Str().size();
+		Close(External);
+		Correct &= Buffer.WaitForDiagnostics(Main, 1, "\"diagnostics\":[]", After);
+		Correct &= Contains(RequestFor("textDocument/hover", Position), "int64");
+
+		constexpr auto DraftOnly = "\n\nexport string draftOnly() { return \"draft\"; }\n";
+		Open(External, DraftOnly);
+		Change(Main, 2, "import \"external.vs\";\nvoid main() { print(draftOnly()); }\n");
+		Correct &= Buffer.WaitForDiagnostics(Main, 2, "\"diagnostics\":[]");
+		const auto References = RequestFor("textDocument/references", Position);
+		const auto Prepare = RequestFor("textDocument/prepareRename", Position);
+		const auto RenameParams = Position.substr(0, Position.size() - 1) + ",\"newName\":\"renamedDraft\"}";
+		const auto Rename = RequestFor("textDocument/rename", RenameParams);
+		constexpr auto DraftRange = "\"end\":{\"character\":23,\"line\":2},\"start\":{\"character\":14,\"line\":2}";
+		constexpr auto CallerRange = "\"end\":{\"character\":29,\"line\":1},\"start\":{\"character\":20,\"line\":1}";
+		Correct &= Contains(References, JsonQuote(External)) && Contains(References, JsonQuote(Main)) &&
+		    Contains(References, DraftRange) && Contains(References, CallerRange);
+		Correct &= Contains(Prepare, "\"placeholder\":\"draftOnly\"") &&
+		    Contains(Rename, JsonQuote(External) + ":[") && Contains(Rename, JsonQuote(Main) + ":[") &&
+		    !Contains(Rename, JsonQuote(ExternalDisk)) && CountOccurrences(Rename, "\"newText\":\"renamedDraft\"") == 2 &&
+		    Contains(Rename, DraftRange) && Contains(Rename, CallerRange);
+
+		Open(ExternalDisk, DraftOnly);
+		Correct &= Contains(RequestFor("textDocument/prepareRename", Position), "\"code\":-32602");
+		const auto AmbiguousRename = RequestFor("textDocument/rename", RenameParams);
+		Correct &= Contains(AmbiguousRename, "\"code\":-32602") && !Contains(AmbiguousRename, "\"changes\":");
+		After = Buffer.Str().size();
+		Close(ExternalDisk);
+		Close(External);
+		Correct &= Buffer.WaitForDiagnostics(Main, 2, "unknown function: draftOnly", After);
+		const auto ClosedRename = RequestFor("textDocument/rename", RenameParams);
+		Correct &= Contains(ClosedRename, "\"code\":-32602") && !Contains(ClosedRename, "\"changes\":");
+
+		Open(Unrelated, "export void wrong() {}\n");
+		Open(MissingImport, "import \"shadow.vs\";\nvoid main() {}\n");
+		Correct &= Buffer.WaitForDiagnostics(MissingImport, 1, "cannot resolve import: shadow.vs");
+		RequestFor("shutdown");
+		Buffer.Close();
+		Server.join();
+		if (!Expect(Responsive && Exit == 0 && Correct,
+		        "external drafts update diagnostics and queries, and rename includes the definition in its open buffer"))
+		{
+			std::cerr << "background diagnostics: " << bBackgroundDiagnostics << '\n' << Buffer.Str() << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
+	enum class ERetainedLibraryInput { Physical, OwnedVirtual, ReaderVirtual };
+	for (const auto Input : {ERetainedLibraryInput::Physical, ERetainedLibraryInput::OwnedVirtual, ERetainedLibraryInput::ReaderVirtual})
+	{
+		// Normal library finalization drops raw metadata text; navigation must expose the retained preprocessed template.
+		using namespace VeroScript;
+		const auto Compiled = VeroScriptCompile::CompileSource(
+		    "#define OLD NEW\n/* 😀中 */ export class OLD<T> { public: T value; }\n", DriveFixturePathPrefix + "producer.vs");
+		FPackageBuildOptions PackageOptions;
+		PackageOptions.Kind = EPackageKind::Library;
+		PackageOptions.PackageName = "Lsp.RetainedSource";
+		std::vector<std::uint8_t> Bytes;
+		std::string Error;
+		FPackageData Accepted;
+		if (!Expect(Compiled.bSuccess && Compiled.Module && BuildPackage(*Compiled.Module, PackageOptions, Bytes, Error) &&
+		        ReadPackage({Bytes.data(), Bytes.size()}, Accepted, Error), "build and read a real retained-template library")) return EXIT_FAILURE;
+		const auto Template = std::find_if(Accepted.Module->PackageTemplateModules.begin(), Accepted.Module->PackageTemplateModules.end(),
+		    [](const auto& Item) { return Contains(Item.Source, "/* 😀中 */ export class NEW"); });
+		if (!Expect(Template != Accepted.Module->PackageTemplateModules.end() && Template->InitialSourceMetadata &&
+		        !Template->InitialSourceMetadata->Documents.empty() &&
+		        std::all_of(Template->InitialSourceMetadata->Documents.begin(), Template->InitialSourceMetadata->Documents.end(),
+		            [](const auto& Item) { return Item.Text.empty(); }), "producer finalization removed metadata Text without patching the library")) return EXIT_FAILURE;
+		const auto Retained = Template->Source;
+		const auto Directory = std::filesystem::temp_directory_path() /
+		    ("veroscript-lsp-retained-library-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		if (!Expect(std::filesystem::create_directory(Directory), "create a unique physical library fixture")) return EXIT_FAILURE;
+		struct FScopedLibraryDirectory
+		{
+			std::filesystem::path Path;
+			~FScopedLibraryDirectory()
+			{
+				std::error_code Ignored;
+				std::filesystem::remove_all(Path, Ignored);
+			}
+		} Cleanup{Directory};
+		const auto LibraryPath = Directory / "retained.vslib";
+		if (Input == ERetainedLibraryInput::Physical)
+		{
+			std::ofstream File(LibraryPath, std::ios::binary);
+			File.write(reinterpret_cast<const char*>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
+			File.close();
+			if (!Expect(bool(File), "write the accepted library archive unchanged")) return EXIT_FAILURE;
+		}
+		const auto ClassLine = std::count(Retained.begin(), Retained.begin() + Retained.find("class NEW"), '\n');
+		FModuleEnvironmentDesc Description;
+		Description.EntryOwnerId = "project";
+		Description.Scopes = {{"project", {"dep"}}, {"dep", {}}};
+		Description.SourceRoots = {{DriveFixturePathPrefix, "project"}};
+		const std::string ModulePath = Input == ERetainedLibraryInput::Physical ? PathUtil::ToUtf8(LibraryPath)
+		                                                                        : "veroscript-module:/retained.vslib";
+		Description.Modules = {{"retained", "retained.library", ModulePath, "dep", "library-1", {}, {}, {}}};
+		if (Input == ERetainedLibraryInput::ReaderVirtual)
+		{
+			class FRetainedLibraryReader final : public IArtifactReader
+			{
+			public:
+				explicit FRetainedLibraryReader(std::vector<std::uint8_t> Data) : Bytes(std::move(Data)) {}
+				std::string GetIdentity() const override { return "retained-library-reader"; }
+				bool Read(const FArtifactRequest& Request, const FArtifactWork& Work, FArtifactData& Data,
+				    std::string& Failure) const override
+				{
+					if (Work.CheckCancelled) Work.CheckCancelled();
+					if (Request.Path != "veroscript-module:/retained.vslib" || Bytes.size() > Work.MaxBytes)
+					{
+						Failure = "unexpected retained library artifact request";
+						return false;
+					}
+					Data.Bytes = Bytes;
+					Data.ContentIdentity = "library-1";
+					return true;
+				}
+			private:
+				const std::vector<std::uint8_t> Bytes;
+			};
+			Description.ArtifactReader = std::make_shared<FRetainedLibraryReader>(std::move(Bytes));
+		}
+		else
+		{
+			Description.Modules.front().Binary = std::make_shared<const std::vector<std::uint8_t>>(std::move(Bytes));
+		}
+		const auto Environment = FModuleEnvironment::Create(std::move(Description), Error);
+		if (!Expect(bool(Environment), "create a real binary library environment")) return EXIT_FAILURE;
+		FLspStdioRunOptions Options;
+		Options.SelectProjectEnvironment = [Environment](const FLspProjectEnvironmentRequest&)
+		{
+			FLspProjectEnvironmentSelection Selection;
+			Selection.Root = DriveFixturePathPrefix;
+			Selection.Identity = "retained-source-test";
+			Selection.EnvironmentInputs = {DriveFixturePathPrefix + "library-source.generation"};
+			Selection.Load = [Environment](const auto&, const auto*, const auto&, const auto& Check)
+			{
+				Check();
+				FLspProjectEnvironmentSnapshot Snapshot;
+				Snapshot.ModuleEnvironment = Environment;
+				Snapshot.Generation = "library-1";
+				return Snapshot;
+			};
+			return Selection;
+		};
+		const std::string Uri = "file:///C:/veroscript-tests/library-source-main.vs";
+		const std::string Source = "import \"retained\";\nvoid main(){NEW<int> value=NEW<int>();}\n";
+		const auto Position = "{\"textDocument\":{\"uri\":" + JsonQuote(Uri) + "},\"position\":{\"line\":1,\"character\":13}}";
+		FLspConversationBuffer Buffer;
+		std::istream In(&Buffer);
+		std::ostream Out(&Buffer);
+		int Exit = -1;
+		std::thread Server([&]() { Exit = VeroScript::Test::FLspStdio::Run(In, Out, Options); });
+		bool bSession = true;
+		const auto Send = [&](int Id, const char* Method, const std::string& Params = "{}")
+		{
+			if (bSession)
+			{
+				Buffer.Append(Request(Id, Method, Params));
+				bSession = Buffer.WaitForResponse(Id);
+			}
+		};
+		Send(1, "initialize", "{\"rootUri\":\"file:///C:/veroscript-tests/\",\"capabilities\":{\"experimental\":{\"veroscriptModuleEnvironment\":{\"dynamicModuleSources\":true}}}}");
+		Buffer.Append(Notification("initialized"));
+		Buffer.Append(Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":" + JsonQuote(Uri) +
+		    ",\"languageId\":\"veroscript\",\"version\":1,\"text\":" + JsonQuote(Source) + "}}"));
+		bSession = bSession && Buffer.WaitForDiagnostics(Uri, 1);
+		Send(2, "textDocument/definition", Position);
+		const std::string Cold(ResponseForId(Buffer.Str(), 2));
+		const std::string LibraryUri(JsonStringField(Cold, "uri"));
+		Send(3, "veroscript/moduleSource", "{\"uri\":" + JsonQuote(LibraryUri) + "}");
+		const auto DocumentParams = "{\"textDocument\":{\"uri\":" + JsonQuote(Uri) + "}}";
+		Send(4, "textDocument/semanticTokens/full", DocumentParams);
+		Send(5, "textDocument/definition", Position);
+		Send(6, "textDocument/typeDefinition", Position);
+		if (Input == ERetainedLibraryInput::Physical)
+		{
+			std::error_code RemovalError;
+			bSession = bSession && std::filesystem::remove(LibraryPath, RemovalError);
+			Send(9, "textDocument/semanticTokens/full", DocumentParams);
+		}
+		Buffer.Append(Notification("workspace/didChangeWatchedFiles", "{\"changes\":[{\"uri\":\"file:///C:/veroscript-tests/library-source.generation\",\"type\":2}]}"));
+		Send(7, "veroscript/moduleSource", "{\"uri\":" + JsonQuote(LibraryUri) + "}");
+		Send(8, "shutdown");
+		Buffer.Close();
+		Server.join();
+		const auto Output = Buffer.Str();
+		const auto Point = "\"start\":{\"character\":17,\"line\":" + std::to_string(ClassLine) + "}";
+		const auto Semantic = ResponseForId(Output, 4);
+		const bool bSemanticCorrect = Input == ERetainedLibraryInput::ReaderVirtual
+		    ? Contains(Semantic, "\"code\":-32801")
+		    : HasSemanticToken(DecodeSemanticTokens(Semantic), 1, 12, 3, 2); // NEW class
+		if (!Expect(bSession && Exit == 0 && LibraryUri.rfind("veroscript-module:/vslib/", 0) == 0 && Contains(Cold, Point) &&
+		        Contains(ResponseForId(Output, 3), "\"text\":" + JsonQuote(Retained)) &&
+		        Contains(ResponseForId(Output, 3), "\"sourceView\":\"preprocessed\"") &&
+		        Contains(ResponseForId(Output, 3), "\"readOnly\":true") && !Contains(Retained, "class OLD") &&
+		        bSemanticCorrect && (Input != ERetainedLibraryInput::Physical || Contains(ResponseForId(Output, 9), "\"code\":-32801")) &&
+		        JsonStringField(ResponseForId(Output, 5), "uri") == LibraryUri && Contains(ResponseForId(Output, 5), Point) &&
+		        JsonStringField(ResponseForId(Output, 6), "uri") == LibraryUri && Contains(ResponseForId(Output, 6), Point) &&
+		        Contains(ResponseForId(Output, 7), "\"code\":-32801"),
+		        "cold/warm/type library navigation uses finalized processed source, UTF-16 and stale URI rejection"))
+		{
+			std::cerr << ModulePath << '\n' << Error << '\n' << Output << '\n';
 			return EXIT_FAILURE;
 		}
 	}

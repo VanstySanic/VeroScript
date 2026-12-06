@@ -20,6 +20,7 @@
   "setting.allowProjectWideAccess": "프로젝트 전체 심볼 가시성 허용.",
   "setting.runtimePath": "veroscript, veroscript-lsp, veroscript-dap, stdlib, localization을 포함하는 Runtime 루트. 비어 있으면 PATH 검색.",
   "setting.lsp.enabled": "이 리소스의 언어 서비스 활성화.",
+  "setting.lsp.environmentPath": "언어 분석에 사용할 선택적 패키지 환경입니다. 비워 두면 프로젝트에 설치된 환경을 찾습니다. 상대 경로는 소속 작업 영역 또는 소스 디렉터리를 기준으로 합니다.",
   "setting.lsp.executablePath": "사용자 지정 stdio 언어 서버 경로입니다. 비워 두면 Runtime 서버를 사용합니다.",
   "setting.lsp.arguments": "사용자 지정 언어 서버 인수입니다. 배열 항목마다 원래 문자열을 하나의 인수로 전달합니다.",
   "setting.lspRequestTimeoutMs": "대화형 요청 시간 예산(밀리초).",

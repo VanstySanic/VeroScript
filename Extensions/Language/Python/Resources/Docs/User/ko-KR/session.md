@@ -16,6 +16,12 @@ incremental evaluation 경로를 사용합니다.
 `VeroScriptError`가 발생하므로 구조화된 `VeroScriptError.result`를 확인하십시오.
 transport, 타입, 스레드와 callback 오류에는 모듈의 전용 예외가 사용됩니다.
 
+`Session.call`, `construct`, `call_method`, `call_method_bypassing_interceptor`
+및 `RetainedCallable`의 직접 호출 중 스크립트가 `exit(n)`을 실행하면
+`VeroScriptError`가 발생합니다. `exit(0)`도 포함됩니다. 종료 코드는
+`error.result.exit_code`에서 확인할 수 있습니다. `RetainedCallable.invoke`는
+전체 실행 결과를 반환합니다.
+
 ## 주요 공개 이름
 
 상태 접근의 정확한 이름은 `is_loaded`, `get_global(name)`,

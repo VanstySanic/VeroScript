@@ -1414,7 +1414,7 @@ def portable_mapping(repo):
 	return mapping
 
 
-def portable_bytes(repo, source):
+def portable_bytes(repo, source, *, document_mappings=None):
 	"""Convert source asset links to the published Resources layout."""
 	source = source.resolve()
 	data = source.read_bytes()
@@ -1432,7 +1432,13 @@ def portable_bytes(repo, source):
 				if metadata.get('schemaVersion') != 1 or metadata.get('files', {}).get(name) != hashlib.sha256(data).hexdigest():
 					raise ValueError(f'Edited/unrecognized publication document: {source}')
 				return data
-	user = portable_mapping(repo.resolve())
+	resolved_repo = repo.resolve()
+	if document_mappings is None:
+		user = portable_mapping(resolved_repo)
+	else:
+		if resolved_repo not in document_mappings:
+			document_mappings[resolved_repo] = portable_mapping(resolved_repo)
+		user = document_mappings[resolved_repo]
 	roots = [(module_root(repo) / 'Resources/Assets', 'Resources/Assets'),
 			 (module_root(repo) / 'VeroScript/Resources/Scripts', 'Resources/Scripts')]
 	def location(path):

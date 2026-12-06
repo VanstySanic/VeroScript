@@ -263,7 +263,29 @@ namespace VeroScript
 	    const std::string &Name, const std::vector<FFunctionParam> &Parameters, const bool Const,
 	    const FTemplateParameterList *TemplateParameters)
 	{
-		auto PreviousTemplates = CallableTemplateParameters;
+		struct FCallableContext
+		{
+			VeroScriptParser &Parser;
+			FTemplateParameterList Templates;
+			std::string Owner;
+			std::vector<std::string> TypeParameters;
+			std::string Scope;
+			std::vector<std::string> Blocks;
+			bool bHasRuntimeScope = false;
+
+			~FCallableContext() noexcept
+			{
+				if (bHasRuntimeScope) Parser.PopRuntimeScope();
+				Parser.FunctionOwner = std::move(Owner);
+				Parser.FunctionTypeParameters = std::move(TypeParameters);
+				Parser.CallableTemplateParameters = std::move(Templates);
+				Parser.FragmentScopeId = std::move(Scope);
+				Parser.BlockScopes = std::move(Blocks);
+			}
+		} Parent{*this, CallableTemplateParameters, FunctionOwner, std::move(FunctionTypeParameters),
+		    std::move(FragmentScopeId), std::move(BlockScopes)};
+		BlockScopes.clear();
+
 		if (TemplateParameters)
 		{
 			auto Records = CallableTemplateParameters.GetParameters();
@@ -280,8 +302,6 @@ namespace VeroScript
 			}
 			CallableTemplateParameters.Assign(std::move(Records));
 		}
-		const std::string PreviousOwner = FunctionOwner;
-		auto PreviousParameters = std::move(FunctionTypeParameters);
 		FunctionTypeParameters = TypeFrames.empty() ? std::vector<std::string>{} : TypeFrames.back().Parameters;
 		std::vector<std::string> AdditionalParameters(ActiveTypeParams.begin(), ActiveTypeParams.end());
 		std::sort(AdditionalParameters.begin(), AdditionalParameters.end());
@@ -293,29 +313,20 @@ namespace VeroScript
 				FunctionTypeParameters.push_back(Parameter);
 			}
 		}
-		const std::string PreviousScope = FragmentScopeId;
-		auto PreviousBlocks = std::move(BlockScopes);
-		BlockScopes.clear();
 		std::string Identity = CallableScopeName(ActiveNamespacePrefix, Name, Parameters, Const);
 		if (Name.rfind("$lambda:", 0) == 0)
 		{
-			Identity = TypeScopeIdentity(PreviousOwner, "lambda", Identity);
+			Identity = TypeScopeIdentity(Parent.Owner, "lambda", Identity);
 		}
 		FunctionOwner = Identity;
 		FragmentScopeId = TypeScopeIdentity(FileLabel, "function", Identity);
 		PushRuntimeScope();
+		Parent.bHasRuntimeScope = true;
 		for (const auto &Parameter : Parameters)
 		{
 			AddRuntimeBinding(Parameter.Name);
 		}
-		auto Result = ParseBlock();
-		PopRuntimeScope();
-		FunctionOwner = PreviousOwner;
-		FunctionTypeParameters = std::move(PreviousParameters);
-		CallableTemplateParameters = std::move(PreviousTemplates);
-		FragmentScopeId = PreviousScope;
-		BlockScopes = std::move(PreviousBlocks);
-		return Result;
+		return ParseBlock();
 	}
 
 	void VeroScriptParser::EnterTypeDeclaration(const std::string &Name, const bool Exported,

@@ -15,7 +15,7 @@
 - [有界位元組串流](Reference/streaming.md)
 - [TLS 設定](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-TW/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-TW/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-TW/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-TW/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/zh-TW/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/zh-TW/index.md)
 
 <!-- docs-navigation -->
 

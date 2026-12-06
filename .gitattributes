@@ -12,6 +12,7 @@
 **/Resources/Licenses/** text=auto !eol
 **/gradle/wrapper/** text=auto !eol
 **/Fixtures/** text=auto !eol
+Extensions/Language/Rust/VeroScriptRustTools/tests/fixtures/** text=auto !eol
 Modules/Multimedia/VeroScriptFont/Resources/Assets/Fonts/LICENSE.txt text=auto !eol
 
 # These license guides are authored project documentation.

@@ -1,11 +1,11 @@
-# VeroScript — Rider
+# VeroScript — JetBrains
 
 ## 설치
 
-설정 → Plugins → 디스크에서 설치로 ZIP을 선택합니다. Rider 2026.2.2(262.10315.191)는 검증 SDK 기준과 선언된 최소 빌드입니다. 이후 버전은 호환성 확인이 필요합니다. 편집, Run, Check, 로컬 디버깅에는 호환되는 Runtime을 풀고 Languages & Frameworks → VeroScript에서 루트를 선택합니다. `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/`, `localization/`이 바로 아래에 있어야 합니다. 프로젝트 개인 설정이 앱 기본값보다 우선하며 둘 다 비면 `PATH`를 검색합니다. 기본 색상은 Runtime 없이 동작합니다. 바이너리 교체 후 언어 서버를 재시작합니다.
+설정 → Plugins → 디스크에서 설치로 ZIP을 선택합니다. IntelliJ IDEA와 Rider 2026.1.2부터 2026.2 계열까지 동일한 ZIP을 사용합니다. IDE에서 IntelliJ Platform LSP를 지원해야 합니다. 편집, Run, Check, 로컬 디버깅에는 호환되는 Runtime을 풀고 Languages & Frameworks → VeroScript에서 루트를 선택합니다. `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/`, `localization/`이 바로 아래에 있어야 합니다. 프로젝트 개인 설정이 앱 기본값보다 우선하며 둘 다 비면 `PATH`를 검색합니다. 기본 색상은 Runtime 없이 동작합니다. 바이너리 교체 후 언어 서버를 재시작합니다.
 
 Runtime을 업데이트하거나 이동할 때는 `Vm/`과 해당 네이티브 라이브러리를 포함한 전체 압축 해제 디렉터리를 유지합니다.
-기본 VM은 도구가 제공하므로 Rider에 추가 설정이 필요하지 않습니다.
+기본 VM은 도구가 제공하므로 IDE에 추가 설정이 필요하지 않습니다.
 
 ## 설정
 
@@ -20,6 +20,8 @@ Runtime을 업데이트하거나 이동할 때는 `Vm/`과 해당 네이티브 �
 VeroScript 설정의 “빈 블록에서 Enter를 누르면 여는 중괄호를 새 줄로 이동”는 기본적으로 활성화됩니다. 같은 줄의 빈 선언 블록 또는 제어 블록 안에서 Enter를 누르면 여는 중괄호를 별도 줄로 옮기고 내부 들여쓰기 위치에 커서를 놓습니다. 주석, 문자열, 선택 영역, 여러 커서 및 모호하거나 여러 줄에 걸친 헤더에는 일반 Enter 동작을 사용합니다. 이 설정만 변경하면 LSP를 다시 시작하지 않습니다. 전체 문서 및 범위 서식은 계속 서버 스타일을 따릅니다.
 
 진단은 Runtime의 결과를 유지합니다. `void t(){}`는 유효한 완성된 함수이며 `void t`는 미완성이므로 `()`가 필요합니다. 입력 중 진단은 서버가 완성된 코드를 받아들이면 사라집니다.
+
+IDE에서 프로젝트를 열고 호환되는 Runtime을 선택합니다. 언어 서버는 GUI 종속성을 포함해 프로젝트에 설치된 패키지를 찾습니다. 패키지의 가상 소스로 이동하면 읽기 전용 스냅샷이 열립니다. 패키지가 변경되거나 언어 서버가 다시 시작되면 프로젝트 소스에서 다시 이동하세요.
 
 ## 경로
 
@@ -55,7 +57,7 @@ attach/domain은 선택적 예상 ID를 받으며 로컬 Runtime/파일이 필�
 
 ## 문제 해결
 
-언어 서비스 상태, 디버그 콘솔, IDE 로그를 확인하고 같은 Runtime의 도구를 설치합니다. 대상은 로컬 Rider 프로젝트와 Windows/Linux x64 Runtime입니다. 다른 IDE, Remote Development, Windows에서 WSL 실행, macOS/ARM64, 실제 앱/UE domain 통합은 별도 검증이 필요합니다。
+언어 서비스 상태, 디버그 콘솔, IDE 로그를 확인하고 같은 Runtime의 도구를 설치합니다. IntelliJ IDEA 또는 Rider의 로컬 프로젝트에서 일치하는 Runtime 도구를 사용합니다. 플러그인 호환성, 네이티브 Runtime 전송, 애플리케이션 호스트 디버깅은 각각 검증합니다. Remote Development 및 Windows에서의 WSL 실행은 별도 검증이 필요합니다.
 
 ```json
 {"importPaths":["src"],"defines":["FEATURE=1"],"bindingCatalogPaths":["bindings/catalog.json"]}

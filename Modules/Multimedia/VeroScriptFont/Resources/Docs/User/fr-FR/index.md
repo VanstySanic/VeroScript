@@ -11,7 +11,7 @@ Passez explicitement ITextLayoutService en premier argument de FTextLayout::Crea
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptFont 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 

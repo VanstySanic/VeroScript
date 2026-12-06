@@ -11,6 +11,6 @@ namespace VeroScript::Gui::ScriptBindings
 	{
 		FPaintContext* Active = nullptr;
 	};
-	bool RegisterPaintBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterPaintBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 							   std::string& Error);
 } // namespace VeroScript::Gui::ScriptBindings

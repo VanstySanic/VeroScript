@@ -30,7 +30,7 @@ namespace VeroScript::NetworkBinding
 					Options.Tls.bEnabled = true;
 					Network::FError Failure;
 					auto Server =
-						FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, std::move(Options), E));
+						FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, C, std::move(Options), E));
 					if (!Server)
 					{
 						E = Failure.Message;

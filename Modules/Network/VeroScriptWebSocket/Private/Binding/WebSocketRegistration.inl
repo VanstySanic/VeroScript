@@ -30,7 +30,7 @@ bool Register(FState& S, std::string& Error)
 					ContextArg(C),
 					[&](auto& Context)
 					{
-						return FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, std::move(Opt), false, E));
+						return FConnection::Connect(Context, String(C, 1), WebSocketBackend(S, C, std::move(Opt), false, E));
 					},
 					O,
 					E);
@@ -53,7 +53,7 @@ bool Register(FState& S, std::string& Error)
 					return false;
 				}
 				Network::FError Failure;
-				auto Value = FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, {}, true, E));
+				auto Value = FServer::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, WebSocketBackend(S, C, {}, true, E));
 				if (!Value)
 				{
 					E = Failure.Message;

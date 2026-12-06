@@ -5,9 +5,9 @@ cmake_minimum_required(VERSION 3.25)
 # External C++ integration consumer used by package smoke tests.
 project(VeroScriptCppSdkMinimal LANGUAGES CXX)
 
-set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.2.1" CACHE STRING
+set(VEROSCRIPT_SDK_PACKAGE_VERSION "0.3.1" CACHE STRING
   "Version of the C++ SDK package under test")
-set(VEROSCRIPT_NATIVE_VERSION "0.2.1" CACHE STRING "Version reported by the native tools")
+set(VEROSCRIPT_NATIVE_VERSION "0.3.1" CACHE STRING "Version reported by the native tools")
 if(NOT VEROSCRIPT_SDK_PACKAGE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
 	message(FATAL_ERROR "VEROSCRIPT_SDK_PACKAGE_VERSION must be major.minor.patch")
 endif()

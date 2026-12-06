@@ -61,7 +61,7 @@ bool Register(FState& S, std::string& Error)
 		}
 		FContextOptions Options;
 		Options.Mode = std::get<bool>(C.Args[0]) ? EDriveMode::HostDriven : EDriveMode::NativeBackground;
-		auto Backend = BackendService<Network::Backend::IService>(S, Network::Backend::ServiceId, "", Network::Backend::ContractId, E);
+		auto Backend = BackendService<Network::Backend::IService>(S, C, Network::Backend::ServiceId, "", Network::Backend::ContractId, E);
 		if (!Backend) return false;
 		auto Value = std::make_shared<FContext>(std::move(Backend), Options);
 		Network::FError Failure;
@@ -88,7 +88,7 @@ bool Register(FState& S, std::string& Error)
 			E = "Network context creation requires a script invocation";
 			return false;
 		}
-		auto Backend = BackendService<Network::Backend::IService>(S, Network::Backend::ServiceId, String(C, 0), Network::Backend::ContractId, E);
+		auto Backend = BackendService<Network::Backend::IService>(S, C, Network::Backend::ServiceId, String(C, 0), Network::Backend::ContractId, E);
 		if (!Backend) return false;
 		FContextOptions Options;
 		Options.Mode = std::get<bool>(C.Args[1]) ? EDriveMode::HostDriven : EDriveMode::NativeBackground;

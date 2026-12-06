@@ -74,6 +74,8 @@ qui réutilise ce jeton.
 
 `PrepareReloadApplication` suspend les racines de la génération précédente pendant l’initialisation du candidat. `FPreparedReloadView` donne au validateur sur le thread propriétaire accès au module candidat et à ses variables globales. Les prototypes temporaires évaluent les valeurs héritées dans la transaction candidate, sans rappels de débogage ni conservation de racines natives. Libérez les valeurs temporaires en tenant compte des racines encore vivantes avant de terminer le rechargement. L’annulation rétablit l’accès aux racines précédentes encore détenues. La validation finale invalide les anciennes racines de génération et termine la migration des racines migrables. Conservez la protection contre la réentrance pendant la validation et ses rappels.
 
+Vérifiez la sélection des racines à retirer avant de traiter les anciennes racines au point sûr du remplacement. Conservez les handles sélectionnés jusqu’à la fin de la transaction et excluez-les des racines de migration, tout en préservant les valeurs accessibles depuis les détenteurs qui subsistent. À la validation finale, les valeurs retirées rejoignent le journal de nettoyage de l’ancienne génération. Le test `RetireMigratableRoots` couvre le rejet préalable, la restauration après échec d’initialisation, l’invalidation à la validation finale et le cas d’un alias conservé indépendamment.
+
 `VeroScriptPreparedInspectionTests` dans Application vérifie la validation, les valeurs empruntées, les lectures imbriquées, l’annulation et la validation finale dans la VM. La variante `.Jit` couvre aussi Mixed et JIT lorsque la cible du backend AsmJit est disponible.
 
 <!-- docs-navigation -->

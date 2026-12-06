@@ -411,11 +411,14 @@ class RunResult:
 
 
 class VeroScriptError(_native.Error):
-	"""A script compilation or execution failure with structured diagnostics."""
+	"""A script failure or explicit exit with a structured execution result."""
 
 	def __init__(self, operation: str, result: RunResult):
 		self.operation = operation
 		self.result = result
+		if result.success and result.exit_requested:
+			super().__init__(f"{operation} requested script exit with code {result.exit_code}")
+			return
 		primary = next(
 			(item for item in result.diagnostics if item.severity is DiagnosticSeverity.ERROR),
 			result.diagnostics[0] if result.diagnostics else None,
@@ -458,12 +461,13 @@ class RetainedCallable:
 		return self._native.is_valid
 
 	def invoke(self, *arguments: object) -> tuple[object, RunResult]:
+		"""Return the value and full execution result, including explicit exits."""
 		value, native_result = self._native.invoke(*arguments)
 		return value, RunResult._from_native(native_result)
 
 	def __call__(self, *arguments: object) -> object:
 		value, result = self.invoke(*arguments)
-		if not result.success:
+		if not result.success or result.exit_requested:
 			raise VeroScriptError("invoke retained callable", result)
 		return value
 
@@ -1075,7 +1079,7 @@ class Session:
 	def call(self, function_name: str, *arguments: object) -> object:
 		value, native_result = self._native.call_function(function_name, *arguments)
 		result = RunResult._from_native(native_result)
-		if not result.success:
+		if not result.success or result.exit_requested:
 			raise VeroScriptError(f"call {function_name}", result)
 		return value
 
@@ -1089,14 +1093,14 @@ class Session:
 	def construct(self, type_name: str, *arguments: object) -> Value:
 		value, native_result = self._native.construct_object(type_name, *arguments)
 		result = RunResult._from_native(native_result)
-		if not result.success:
+		if not result.success or result.exit_requested:
 			raise VeroScriptError(f"construct {type_name}", result)
 		return value
 
 	def call_method(self, instance: Value, method_name: str, *arguments: object) -> object:
 		value, native_result = self._native.call_method(instance, method_name, *arguments)
 		result = RunResult._from_native(native_result)
-		if not result.success:
+		if not result.success or result.exit_requested:
 			raise VeroScriptError(f"call {method_name}", result)
 		return value
 
@@ -1108,7 +1112,7 @@ class Session:
 			instance, method_name, *arguments
 		)
 		result = RunResult._from_native(native_result)
-		if not result.success:
+		if not result.success or result.exit_requested:
 			raise VeroScriptError(f"call {method_name}", result)
 		return value
 

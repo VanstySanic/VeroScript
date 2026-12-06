@@ -6,12 +6,15 @@
 #include "VeroScriptAst.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptParser.h"
 #include "VeroScriptVm.h"
 
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -582,6 +585,208 @@ namespace
 			&& RunProgram(*FromMain, "43\n") && RunProgram(*MainAgain, "43\n");
 	}
 
+	bool TestModuleAnalysisSession()
+	{
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-analysis-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		struct FCleanup
+		{
+			std::filesystem::path Root;
+			~FCleanup()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Root, Error);
+			}
+		} Cleanup{Root};
+		const auto Dependencies = Root / "deps";
+		std::filesystem::create_directories(Dependencies);
+		const auto DiskValue = Dependencies / "value.vs";
+		const auto ShadowValue = Root / "value.vs";
+		const auto WriteValue = [](const std::filesystem::path& Path, int Value)
+		{
+			std::ofstream File(Path, std::ios::binary);
+			File << "#define_export VALUE " << Value <<
+			    "\nexport int macroValue(){return VALUE;}";
+			File.close();
+			return File.good();
+		};
+		if (!Expect(WriteValue(DiskValue, 40), "write stable import fixture"))
+		{
+			return false;
+		}
+
+		const std::string Entry = PathUtil::ToUtf8(Root / "main.vs");
+		const std::string Logic = PathUtil::ToUtf8(Root / "logic.vs");
+		const std::string Source = "import \"logic.vs\";void main(){print(value());}";
+		const std::string Edited = "import \"logic.vs\";void main(){print(value()+1);}";
+		const auto Configure = [&](VeroScriptModuleLoader& Loader)
+		{
+			Loader.AddImportPath(PathUtil::ToUtf8(Dependencies));
+			Loader.SetSourceOverlay(Logic, "import \"value.vs\";export int value(){return VALUE+DELTA;}");
+			Loader.SetDefines({"DELTA=0"});
+			Loader.SetBuildPreprocessLineMaps(true);
+		};
+
+		const auto Session = std::make_shared<FModuleAnalysisSession>();
+		const FModuleAnalysisScope Scope(Session);
+		std::unique_ptr<FProgram> Original, Updated;
+		{
+			VeroScriptModuleLoader Loader(Entry);
+			Configure(Loader);
+			Original = Loader.LoadSourceModule(Source, Entry);
+			const auto Cold = Loader.GetAnalysisStatistics();
+			Updated = Loader.LoadSourceModule(Edited, Entry);
+			const auto Warm = Loader.GetAnalysisStatistics();
+			if (!Expect(Original && Updated && Cold.ParsedModules == 3 &&
+			        Warm.ParsedModules == 1 && Warm.ReusedParsedModules == 2 &&
+			        Warm.PreprocessedModules == 2 && Warm.ReusedPreprocessedModules == 1,
+			        "entry edit reuses transitive parser input and leaf preprocessing"))
+			{
+				return false;
+			}
+			const FModuleAnalysisScope FullLoad(nullptr);
+			auto Fresh = Loader.LoadSourceModule(Edited, Entry);
+			if (!Expect(Fresh && Loader.GetAnalysisStatistics().ParsedModules == 3 &&
+			        Loader.GetAnalysisStatistics().ReusedParsedModules == 0,
+			        "an unscoped load performs full parsing") || !RunProgram(*Fresh, "41\n"))
+			{
+				return false;
+			}
+		}
+		if (!RunProgram(*Original, "40\n") || !RunProgram(*Updated, "41\n"))
+		{
+			return false;
+		}
+
+		VeroScriptModuleLoader Loader(Entry);
+		Configure(Loader);
+		const auto Check = [&](const char* Expected, const char* Message)
+		{
+			auto Program = Loader.LoadSourceModule(Edited, Entry);
+			return Expect(Program && Loader.GetAnalysisStatistics().ParsedModules == 3 &&
+			                  Loader.GetAnalysisStatistics().ReusedPreprocessedModules == 0, Message) &&
+			    RunProgram(*Program, Expected);
+		};
+
+		const auto Modified = std::filesystem::last_write_time(DiskValue);
+		if (!Expect(WriteValue(DiskValue, 41), "rewrite same-size dependency"))
+		{
+			return false;
+		}
+		std::filesystem::last_write_time(DiskValue, Modified);
+		if (!Check("42\n", "same-size rewrite is validated by content") ||
+		    !Expect(WriteValue(ShadowValue, 42), "create higher-priority import") ||
+		    !Check("43\n", "new import candidate shadows the old resolution"))
+		{
+			return false;
+		}
+		Loader.SetSourceOverlay(PathUtil::ToUtf8(ShadowValue),
+		    "#define_export VALUE 43\nexport int macroValue(){return VALUE;}");
+		if (!Check("44\n", "open dependency overlay replaces disk content"))
+		{
+			return false;
+		}
+		Loader.ClearSourceOverlays();
+		Configure(Loader);
+		std::filesystem::remove(ShadowValue);
+		if (!Check("42\n", "closing an overlay and removing its disk file restores the fallback import"))
+		{
+			return false;
+		}
+		Loader.SetDefines({"DELTA=10"});
+		auto Redefined = Loader.LoadSourceModule(Edited, Entry);
+		if (!Expect(Redefined && Loader.GetAnalysisStatistics().ReusedPreprocessedModules == 0,
+		        "changing defines invalidates preprocessing") || !RunProgram(*Redefined, "52\n"))
+		{
+			return false;
+		}
+
+		const FModuleAnalysisScope CancelledScope(std::make_shared<FModuleAnalysisSession>());
+		std::size_t Stored = 0;
+		try
+		{
+			const FAnalysisControlScope Control([&]() { return Stored == 3; },
+			    [&](std::string_view Stage, double)
+			    {
+				    if (Stage == "module.parse.store")
+				    {
+					    ++Stored;
+				    }
+			    });
+			(void)Loader.LoadSourceModule(Edited, Entry);
+			return Expect(false, "cancellation after staging the last module must propagate");
+		}
+		catch (const FAnalysisCancelled&)
+		{
+		}
+		auto Retried = Loader.LoadSourceModule(Edited, Entry);
+		const auto Stats = Loader.GetAnalysisStatistics();
+		return Expect(Retried && Stats.ReusedParsedModules == 0 && Stats.ReusedPreprocessedModules == 0,
+		           "a cancelled load publishes no partial graph artifacts") &&
+		    RunProgram(*Retried, "52\n");
+	}
+
+	bool TestModuleAnalysisLifetime()
+	{
+		const std::string Directory = "cache-lifetime/" + std::string(128, 'p') + "/";
+		const std::string Entry = Directory + "main.vs";
+		const std::string TypesPath = Directory + "types.vs";
+		const auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		Registry->Freeze();
+		FModuleEnvironmentDesc Desc;
+		Desc.EntryOwnerId = "project";
+		Desc.Scopes = {{"project", {}, false}};
+		Desc.bStrictSources = false;
+		Desc.bAllowAmbientSearch = true;
+		Desc.CompileProcessing.Registry = Registry;
+		std::string Error;
+		const auto Environment = FModuleEnvironment::Create(std::move(Desc), Error);
+		if (!Expect(Environment != nullptr, "create ordinary environment with an empty processing registry"))
+		{
+			return false;
+		}
+
+		const auto Load = [&](std::string_view Source, std::size_t ExpectedReuse)
+		{
+			VeroScriptModuleLoader Loader(Entry, Environment);
+			Loader.SetSourceOverlay(TypesPath,
+			    "export enum Mode{Ready};export interface Surface{};export class Empty{};"
+			    "export using Count=int;export template<int N=2+4> struct Box{int Get(){return N;}};");
+			auto Program = Loader.LoadSourceModule(Source, Entry);
+			if (!Expect(Program && Loader.GetAnalysisStatistics().ReusedParsedModules == ExpectedReuse,
+			        "load lifetime fixture with expected module parser reuse"))
+			{
+				return std::unique_ptr<FProgram>{};
+			}
+			return Program;
+		};
+		std::unique_ptr<FProgram> Warm;
+		{
+			const FModuleAnalysisScope Cache(std::make_shared<FModuleAnalysisSession>());
+			if (!Load("import \"./types.vs\";void main(){}", 0))
+			{
+				return false;
+			}
+			// Both the cold loader and its returned program have been destroyed.
+			Warm = Load("import \"./types.vs\";void main(){Box<> value=Box<>();print(value.Get()+1);}", 1);
+		}
+		if (!Expect(Warm && Warm->Enums.size() == 1 && Warm->Enums.front().DeclarationContext &&
+		        Warm->Interfaces.size() == 1 && Warm->Interfaces.front().DeclarationContext &&
+		        Warm->Classes.size() == 1 && Warm->Classes.front().DeclarationContext &&
+		        Warm->TypeAliases.size() == 1 && Warm->TypeAliases.front().DeclarationContext &&
+		        Warm->Structs.size() == 1 && Warm->Structs.front().DeclarationContext,
+		        "cached syntax retains all declaration contexts after the session is destroyed"))
+		{
+			return false;
+		}
+		const auto& Parameters = Warm->Structs.front().TemplateParameters.GetParameters();
+		return Expect(Parameters.size() == 1 &&
+		           Parameters.front().Location.FileLabel == TypesPath &&
+		           Parameters.front().DefaultValue && Parameters.front().DefaultValue->Location.FileLabel == TypesPath,
+		           "cached template defaults retain their original long source label") &&
+		    RunProgram(*Warm, "7\n");
+	}
+
 	bool TestAssociativity()
 	{
 		VeroScriptModuleLoader Loader("");
@@ -678,6 +883,10 @@ int main(const int Argc, const char* const* Argv)
 	if (Selection == "all" || Selection == "reuse")
 	{
 		Ok = TestReuse() && Ok;
+	}
+	if (Selection == "all" || Selection == "module-analysis-session")
+	{
+		Ok = TestModuleAnalysisSession() && TestModuleAnalysisLifetime() && Ok;
 	}
 	if (Selection == "all" || Selection == "borrowed-load-arguments")
 	{

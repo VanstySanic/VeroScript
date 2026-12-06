@@ -50,7 +50,7 @@ SetLocalization 連接 Core i18n context；GetLocalizationSnapshot 回傳畫面�
 
 `CompileGuiSource`／`CompileGuiFile` 使用完整編譯器，不執行使用者初始化器、不建立視窗或裝置。原生主機直接載入映像時，在 Session 的 `LoadPackage` 前呼叫 `RegisterGuiArtifactBindings`。資源清單保留移除原始碼／偵錯資訊後的呼叫者相對查詢；已烘焙的指令碼與樣式不需原始檔，外部資產仍需提供者。
 
-相符且啟用 GUI 的 Runtime 提供 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限，會拒絕此選項。
+在已啟用 `vs-gui` 的專案中使用相符的 Runtime。可用的 GUI 命令為 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限，會拒絕此選項。
 
 模組參數 `--platform-backend`、`--graphics-backend`、`--gui-backend` 位於命令或指令碼前，亦適用於一般 VS 應用程式。指令碼明確設定優先於本次呼叫／環境設定；空值表示繼承，`auto` 由工廠選擇可用提供者，`none` 停用服務。停用視窗、GUI 或啟用繪製時所需的圖形服務會報錯。原生宿主未為該服務提供預設選擇時，仍以 sdl3／sdl3／rmlui 作為一般回退。執行後端 `--backend` 繼續用於 VM／JIT。
 

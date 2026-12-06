@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "module": "Modules/Network/VeroScriptP2P",
+  "user": [
+    {
+      "source": "User/{locale}/index.md",
+      "output": "{locale}/p2p/index.md"
+    }
+  ],
+  "developer": true
+}

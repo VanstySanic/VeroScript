@@ -43,8 +43,8 @@ class Wire:
 		self.requests.append(message)
 		self.write(message)
 
-	def receive(self):
-		message = self.incoming.get(timeout=20)
+	def receive(self, timeout=20):
+		message = self.incoming.get(timeout=timeout)
 		if isinstance(message, Exception):
 			raise message
 		self.messages.append(message)
@@ -156,12 +156,14 @@ def run(lsp, dap, destination):
 			assert ("error" not in response) == success, (name, response)
 			return response["result"] if success else response["error"]
 
-		def open_doc(name, source):
-			uri = (root / (name + ".vs")).as_uri()
+		def open_uri(uri, source, language_id="veroscript"):
 			documents[uri] = source
 			client.send("textDocument/didOpen", {"textDocument": {"uri": uri,
-				"languageId": "veroscript", "version": 1, "text": source}})
+				"languageId": language_id, "version": 1, "text": source}})
 			return uri
+
+		def open_doc(name, source):
+			return open_uri((root / (name + ".vs")).as_uri(), source)
 
 		def change_doc(uri, source, version):
 			documents[uri] = source
@@ -171,6 +173,18 @@ def run(lsp, dap, destination):
 		def watched():
 			client.send("workspace/didChangeWatchedFiles",
 				{"changes": [{"uri": catalog.as_uri(), "type": 2}]})
+
+		def wait_diagnostics(uri, matches):
+			while True:
+				for index, message in enumerate(client.events):
+					if message.get("method") != "textDocument/publishDiagnostics":
+						continue
+					notice = message["params"]
+					if notice["uri"] == uri and matches(notice["diagnostics"]):
+						client.events.pop(index)
+						save()
+						return notice
+				client.receive()
 
 		try:
 			ask("initialize", "initialize", {"rootUri": root.as_uri(), "locale": "en-US",
@@ -225,6 +239,8 @@ def run(lsp, dap, destination):
 					assert actions == [], (tag, actions)
 					continue
 				assert len(actions) == 1 and actions[0]["kind"] == "source.organizeImports", actions
+				if tag == "simple":
+					assert ask("resolve-script-organize", "codeAction/resolve", actions[0]) == actions[0]
 				edits = actions[0]["edit"]["changes"][uri]
 				assert all(e["newText"] == "" and e["range"]["start"]["line"] > 0 for e in edits), edits
 				applied = apply_edits(original, edits)
@@ -255,14 +271,137 @@ def run(lsp, dap, destination):
 			assert error["code"] == -32602 and "LF or CRLF" in error["message"], error
 			error = ask("rename-bare-cr", "textDocument/rename", {**selection, "newName": "read"}, success=False)
 			assert error["code"] == -32602 and "LF or CRLF" in error["message"], error
+			for closed in (provider_uri, caller_uri, uri):
+				client.send("textDocument/didClose", {"textDocument": {"uri": closed}})
+				del documents[closed]
+
+			# Use a script-like buffer so any routed script formatter or rename
+			# would have a valid edit. The GUI compiler has its own integration.
+			markup_path = root / "gui edit.VSWML"
+			markup_uri = markup_path.as_uri().replace(".VSWML", "%2EVSWML")
+			unsaved = "untitled:GuiPage"
+			pseudo_source = "export int   gui_factory ( int value ){return value+1;}\n"
+			markup_path.write_text(pseudo_source, encoding="utf-8")
+			open_uri(markup_uri, pseudo_source)
+			open_uri(unsaved, pseudo_source, "veroscript-gui-markup")
+			options = {"tabSize": 4, "insertSpaces": True}
+			start = {"line": 0, "character": 0}
+			end = point(pseudo_source, pseudo_source.index("}"))
+			for name, uri in (("escaped-extension", markup_uri), ("unsaved-markup", unsaved)):
+				doc = {"textDocument": {"uri": uri}}
+				caret = {**doc, "position": point(pseudo_source, pseudo_source.index("gui_factory"))}
+				assert ask(name + "-format", "textDocument/formatting", {**doc, "options": options}) == []
+				assert ask(name + "-range-format", "textDocument/rangeFormatting",
+					{**doc, "range": {"start": start, "end": end}, "options": options}) == []
+				assert ask(name + "-on-type-format", "textDocument/onTypeFormatting",
+					{**doc, "position": end, "ch": ";", "options": options}) == []
+				assert ask(name + "-source-actions", "textDocument/codeAction",
+					{**doc, "range": {"start": start, "end": start}, "context": {"diagnostics": []}}) == []
+				assert ask(name + "-prepare-rename", "textDocument/prepareRename", caret) is None
+				error = ask(name + "-rename", "textDocument/rename", {**caret, "newName": "changed"}, success=False)
+				assert error["code"] == -32602 and "GUI markup" in error["message"], error
+				assert ask(name + "-script-completion", "textDocument/completion", caret) == {
+					"isIncomplete": False, "items": []}
+				edit = {"range": {"start": start, "end": end}, "newText": "unexpected"}
+				for shape in ({"changes": {uri: [edit]}},
+							  {"documentChanges": [{"textDocument": {"uri": uri, "version": 1}, "edits": [edit]}]}):
+					error = ask(name + "-resolve-script-action", "codeAction/resolve",
+						{"title": "Script action", "edit": shape}, success=False)
+					assert error["code"] == -32602 and "GUI markup" in error["message"], error
+
+			client.send("textDocument/didClose", {"textDocument": {"uri": unsaved}})
+			del documents[unsaved]
+			open_uri(unsaved, pseudo_source)
+			result = ask("reopened-as-script", "textDocument/formatting",
+				{"textDocument": {"uri": unsaved}, "options": options})
+			assert result and apply_edits(pseudo_source, result) != pseudo_source, result
+			client.send("textDocument/didClose", {"textDocument": {"uri": unsaved}})
+			del documents[unsaved]
+
+			caller = 'import "gui edit.VSWML";\nint call(){return gui_factory(2); }\n'
+			caller_uri = open_doc("gui-import-edit-routing", caller)
+			moved_source = "// unsaved dependency\n" + pseudo_source
+			change_doc(markup_uri, moved_source, 2)
+			target = {"textDocument": {"uri": caller_uri}, "position": point(caller, caller.index("gui_factory"))}
+			definition = ask("script-to-gui-definition", "textDocument/definition", target)
+			assert len(definition) == 1 and definition[0]["range"]["start"]["line"] == 1, definition
+			assert definition[0]["uri"].replace("%2E", ".") == markup_path.as_uri(), definition
+			for method, rename_params in (("textDocument/prepareRename", target),
+					("textDocument/rename", {**target, "newName": "changed"})):
+				error = ask("script-to-gui-" + method, method, rename_params, success=False)
+				assert error["code"] == -32602 and "GUI markup" in error["message"], error
+
+			provider = "export int script_factory() {return 1;}\n"
+			(root / "gui-rename-provider.vs").write_text(provider, encoding="utf-8")
+			provider_uri = open_doc("gui-rename-provider", provider)
+			consumer = 'import "gui-rename-provider.vs";\nint make(){return script_factory();}\n'
+			change_doc(markup_uri, consumer, 3)
+			request = {"textDocument": {"uri": provider_uri},
+				"position": point(provider, provider.index("script_factory")), "newName": "changed"}
+			error = ask("script-rename-with-gui-reference", "textDocument/rename", request, success=False)
+			assert error["code"] == -32602 and "GUI markup" in error["message"], error
+			for closed in (markup_uri, caller_uri, provider_uri):
+				client.send("textDocument/didClose", {"textDocument": {"uri": closed}})
+				del documents[closed]
+
+			# Use a real import graph with an unsaved dependency. Keeping the
+			# caller open proves its diagnostics were refreshed by the import edit.
+			for extension in ("vs", "vswml"):
+				area = root / ("dependency-" + extension)
+				area.mkdir()
+				dep = area / ("source." + extension)
+				original = "export int old_value(){return 1;}\n"
+				dep.write_text(original, encoding="utf-8")
+				dep_uri = open_uri(dep.as_uri(), original)
+				bridge = area / "bridge.vs"
+				bridge.write_text(f'export import "{dep.name}";\n', encoding="utf-8")
+				caller = 'import "bridge.vs";\nint read(){ return next_value(); }\n'
+				caller_uri = open_uri((area / "use.vs").as_uri(), caller)
+				unrelated = open_uri((area / "unrelated.vs").as_uri(), "int independent(){return 3;}\n")
+				missing = lambda items: any("next_value" in item["message"] for item in items)
+				wait_diagnostics(caller_uri, missing)
+				wait_diagnostics(unrelated, lambda items: not items)
+				after_open = len(client.messages)
+				change_doc(dep_uri, original.replace("old_value", "in_progress"), 2)
+				updated = "// unsaved definition\n" + original.replace("old_value", "next_value")
+				change_doc(dep_uri, updated, 3)
+				client.send("textDocument/didChange", {"textDocument": {"uri": dep_uri, "version": 2},
+					"contentChanges": [{"text": original}]})
+				target = {"textDocument": {"uri": caller_uri}, "position": point(caller, caller.index("next_value"))}
+				definition = ask("dependency-overlay-definition-" + extension, "textDocument/definition", target)
+				assert len(definition) == 1 and definition[0]["uri"] == dep_uri, definition
+				assert definition[0]["range"]["start"]["line"] == 1, definition
+				assert wait_diagnostics(caller_uri, lambda items: not items)["version"] == 1
+				assert dep.read_text(encoding="utf-8") == original
+				client.send("textDocument/didClose", {"textDocument": {"uri": dep_uri}})
+				del documents[dep_uri]
+				assert wait_diagnostics(caller_uri, missing)["version"] == 1
+				assert ask("dependency-disk-definition-" + extension, "textDocument/definition", target) == []
+				assert not any(message.get("method") == "textDocument/publishDiagnostics" and
+					message["params"]["uri"] == unrelated for message in client.messages[after_open:])
+				for closed in (caller_uri, unrelated):
+					client.send("textDocument/didClose", {"textDocument": {"uri": closed}})
+					del documents[closed]
+
+			future = root / "future.vs"
+			caller = 'import "./future.vs";\nint read(){return future_value();}\n'
+			caller_uri = open_doc("future-importer", caller)
+			wait_diagnostics(caller_uri, lambda items: any("future.vs" in item["message"] for item in items))
+			future_uri = open_uri(future.as_uri(), "export int future_value(){return 4;}\n")
+			assert wait_diagnostics(caller_uri, lambda items: not items)["version"] == 1
+			target = {"textDocument": {"uri": caller_uri}, "position": point(caller, caller.index("future_value"))}
+			locations = ask("missing-import-overlay-definition", "textDocument/definition", target)
+			assert len(locations) == 1 and locations[0]["uri"] == future_uri and not future.exists(), locations
+			for closed in (caller_uri, future_uri):
+				client.send("textDocument/didClose", {"textDocument": {"uri": closed}})
+				del documents[closed]
 
 			uri = open_doc("completion-mixed-line-endings", "// first\r// second comment\nvoid main(){ pr; }\n")
 			completion = ask("completion-mixed-line-endings", "textDocument/completion",
 				{"textDocument": {"uri": uri}, "position": {"line": 1, "character": 15}})
 			assert completion == {"isIncomplete": False, "items": []}, completion
-			for closed_uri in (provider_uri, caller_uri, selection["textDocument"]["uri"], uri):
-				client.send("textDocument/didClose", {"textDocument": {"uri": closed_uri}})
-				del documents[closed_uri]
+			client.send("textDocument/didClose", {"textDocument": {"uri": uri}})
+			del documents[uri]
 			for name, settings, changed in (
 					("host-keyword", {"defines": ["import=print(1);"]}, False),
 					("host-function-keyword", {"defines": [], "predefinedMacros": [

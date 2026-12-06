@@ -176,6 +176,7 @@ namespace VeroScript
 			Add(std::to_string(D.Operations));
 			Add(std::to_string(D.Order));
 			Add(D.Cacheable ? "1" : "0");
+			Add(D.ReadDependenciesAsSource ? "1" : "0");
 			Add(std::to_string(D.Subscriptions.size()));
 			for (const auto& S : D.Subscriptions)
 			{

@@ -5,6 +5,7 @@
 #include "VeroScriptAst.h"
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptModuleVisibility.h"
+#include "VeroScriptRuntime.h"
 #include <algorithm>
 
 namespace VeroScript
@@ -42,6 +43,63 @@ namespace VeroScript
 			}
 		}
 	}
+
+	VeroScriptCompiler::FNativeTypeArgumentScope::FNativeTypeArgumentScope(VeroScriptCompiler& Compiler,
+	    const std::vector<std::string>& ConcreteTypes, std::string_view Module)
+	    : Compiler(Compiler), Previous(Compiler.NativeTypeArguments), Module(Module)
+	{
+		if (!Compiler.ActiveProgram || !Compiler.ActiveProgram->ModuleEnvironment || !Compiler.StandardBindings) return;
+		const auto Collect = [&](const std::string& Argument, unsigned Depth, const auto& Visit) -> void
+		{
+			if (Depth == 64 || Argument.rfind("@value:", 0) == 0) return;
+			const auto Type = std::string(Runtime::StripReferenceTypeName(Argument));
+			if (const auto* Binding = Compiler.StandardBindings->FindType(Type);
+			    Binding && Binding->Origin.bExported && !Binding->Origin.ProviderId.empty() &&
+			    Compiler.CanAccessNativeBinding(Binding->Origin, Binding->Name))
+			{
+				Types.emplace(Binding->Name, Binding->Origin);
+			}
+			const auto Encoded = Type.find('#');
+			const auto Applied = Type.find('<');
+			if (Encoded < Applied)
+			{
+				for (const auto& Child : Compiler.DecodeGenericConcreteTypes(Type)) Visit(Child, Depth + 1, Visit);
+			}
+			else if (Applied != std::string::npos)
+			{
+				std::vector<FTypePathSegment> Segments;
+				if (ParseTypePath(Type, Segments))
+				{
+					for (const auto& Segment : Segments)
+						for (const auto& Child : Segment.Arguments) Visit(Child, Depth + 1, Visit);
+				}
+			}
+		};
+		for (const auto& Type : ConcreteTypes) Collect(Type, 0, Collect);
+		Compiler.NativeTypeArguments = this;
+	}
+
+	VeroScriptCompiler::FNativeTypeArgumentScope::~FNativeTypeArgumentScope()
+	{
+		Compiler.NativeTypeArguments = Previous;
+	}
+
+	bool VeroScriptCompiler::FNativeTypeArgumentScope::Contains(const std::string& From,
+	    const FBindingOrigin& Origin, const std::string& Type) const
+	{
+		// A nested instantiation may re-enter an outer module, but its own arguments
+		// replace any outer arguments for the same module.
+		for (const auto* Scope = this; Scope; Scope = Scope->Previous)
+		{
+			if (From == Scope->Module)
+			{
+				const auto Found = Scope->Types.find(Type);
+				return Found != Scope->Types.end() && Found->second == Origin;
+			}
+		}
+		return false;
+	}
+
 	bool VeroScriptCompiler::CanAccessNativeBinding(const FBindingOrigin& Origin, const std::string& Type) const
 	{
 		if (!ActiveProgram || !ActiveProgram->ModuleEnvironment || Origin.ProviderId.empty()) return true;
@@ -65,7 +123,8 @@ namespace VeroScript
 
 		const bool Visible = !Origin.ModulePath.empty() &&
 			CanAccessSymbol(Origin.ModulePath, Origin.bExported, From);
-		bool Allowed = Visible || (Environment.CanAccessOwner(Owner, Origin.ProviderId) &&
+		bool Allowed = Visible || (NativeTypeArguments && NativeTypeArguments->Contains(From, Origin, Type)) ||
+			(Environment.CanAccessOwner(Owner, Origin.ProviderId) &&
 			(Origin.ModulePath.empty() || Package || Origin.ModulePath == From));
 		if (!Allowed && Origin.bExported)
 		{

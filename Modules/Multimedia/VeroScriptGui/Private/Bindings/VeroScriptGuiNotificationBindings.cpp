@@ -42,17 +42,17 @@ namespace VeroScript::Gui::ScriptBindings
 
 	bool PublishBindingChanges(FBridge& Bridge, std::string& Error)
 	{
-		if (Bridge.BindingBatchDepth != 0)
+		if (Bridge.Runtime().BindingBatchDepth != 0)
 		{
 			Error = "GUI updates cannot run inside a notification batch";
 			return false;
 		}
-		if (Bridge.BindingSources.empty()) return true;
+		if (Bridge.Runtime().BindingSources.empty()) return true;
 		std::unordered_set<std::uint64_t> Affected;
 		std::size_t Index = 0;
-		for (; Index < Bridge.BindingSources.size(); ++Index)
+		for (; Index < Bridge.Runtime().BindingSources.size(); ++Index)
 		{
-			const auto Source = Bridge.BindingSources[Index].lock();
+			const auto Source = Bridge.Runtime().BindingSources[Index].lock();
 			if (!Source)
 			{
 				continue;
@@ -75,8 +75,8 @@ namespace VeroScript::Gui::ScriptBindings
 				}
 				// Reuse the existing lifecycle retry and immutable-source machinery.
 				// No script callback or property setter runs in this queue traversal.
-				const auto Found = Bridge.Lifecycles.find(Widget->GetIdentity());
-				if (Found != Bridge.Lifecycles.end())
+				const auto Found = Bridge.Runtime().Lifecycles.find(Widget->GetIdentity());
+				if (Found != Bridge.Runtime().Lifecycles.end())
 				{
 					if (const auto State = Found->second.lock())
 					{
@@ -91,17 +91,17 @@ namespace VeroScript::Gui::ScriptBindings
 				}
 				if (!Widget->Invalidate(Error))
 				{
-					Bridge.BindingSources.erase(Bridge.BindingSources.begin(), Bridge.BindingSources.begin() + Index);
+					Bridge.Runtime().BindingSources.erase(Bridge.Runtime().BindingSources.begin(), Bridge.Runtime().BindingSources.begin() + Index);
 					return false;
 				}
 			}
 			Source->bQueued = false;
 		}
-		Bridge.BindingSources.clear();
+		Bridge.Runtime().BindingSources.clear();
 		return true;
 	}
 
-	bool RegisterNotificationBindings(FHostBindingRegistry& Registry, const std::shared_ptr<FBridge>& Bridge,
+	bool RegisterNotificationBindings(IBindingTarget& Registry, const std::shared_ptr<FBridge>& Bridge,
 	    std::string& Error)
 	{
 		const auto Void = FNativeTypeDesc::Scalar(ENativeType::Void);
@@ -114,7 +114,7 @@ namespace VeroScript::Gui::ScriptBindings
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
 			auto Signal = std::make_shared<FBindingSignal>();
 			Signal->Owner = Bridge;
-			Signal->Revision = Bridge->BindingRevision;
+			Signal->Revision = Bridge->Runtime().BindingRevision;
 			Out = Make(Bridge, 10, std::move(Signal));
 			return true;
 		}, Error) ||
@@ -130,16 +130,16 @@ namespace VeroScript::Gui::ScriptBindings
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
 			const auto& Signal = *static_cast<const std::shared_ptr<FBindingSignal>*>(Call.HostThis);
-			if (Signal->Owner.lock() != Bridge || Bridge->BindingRevision == std::numeric_limits<std::int64_t>::max())
+			if (Signal->Owner.lock() != Bridge || Bridge->Runtime().BindingRevision == std::numeric_limits<std::int64_t>::max())
 			{
 				Failure = "gui.invalid_script_value";
 				return false;
 			}
 			// Retire dead suffixes in amortized linear time, including programs
 			// preparing models before any GUI update. No consumers need no queue.
-			while (!Bridge->BindingSources.empty())
+			while (!Bridge->Runtime().BindingSources.empty())
 			{
-				const auto Pending = Bridge->BindingSources.back().lock();
+				const auto Pending = Bridge->Runtime().BindingSources.back().lock();
 				if (Pending && Pending->HasSubscribers())
 				{
 					break;
@@ -148,14 +148,14 @@ namespace VeroScript::Gui::ScriptBindings
 				{
 					Pending->bQueued = false;
 				}
-				Bridge->BindingSources.pop_back();
+				Bridge->Runtime().BindingSources.pop_back();
 			}
 			if (!Signal->bQueued && Signal->HasSubscribers())
 			{
-				Bridge->BindingSources.emplace_back(Signal);
+				Bridge->Runtime().BindingSources.emplace_back(Signal);
 				Signal->bQueued = true;
 			}
-			Signal->Revision = ++Bridge->BindingRevision;
+			Signal->Revision = ++Bridge->Runtime().BindingRevision;
 			Out = Signal->Revision;
 			return true;
 		}, Error))
@@ -199,14 +199,14 @@ namespace VeroScript::Gui::ScriptBindings
 		        [Bridge](const auto& Call, auto& Out, auto& Failure)
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
-			if (Bridge->NextBindingWatch == std::numeric_limits<std::int64_t>::max())
+			if (Bridge->Runtime().NextBindingWatch == std::numeric_limits<std::int64_t>::max())
 			{
 				Failure = "gui.invalid_script_value";
 				return false;
 			}
 			auto Watch = std::make_shared<FBindingWatch>();
 			Watch->Widget = Payload<FWidgetView>(Call.Args[0]).Weak;
-			Watch->Id = Bridge->NextBindingWatch++;
+			Watch->Id = Bridge->Runtime().NextBindingWatch++;
 			Watch->bCanSuspend = std::get<bool>(Call.Args[2]);
 			const auto& Sources = std::get<FDynamicArrayHandle>(Call.Args[1]);
 			if (!Sources || Watch->Widget.expired())
@@ -273,14 +273,14 @@ namespace VeroScript::Gui::ScriptBindings
 			        Void, {}, [Bridge, Begin](const auto& Call, auto&, auto& Failure)
 			{
 				FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
-				if (Begin && Bridge->BindingBatchDepth != std::numeric_limits<unsigned>::max())
+				if (Begin && Bridge->Runtime().BindingBatchDepth != std::numeric_limits<unsigned>::max())
 				{
-					++Bridge->BindingBatchDepth;
+					++Bridge->Runtime().BindingBatchDepth;
 					return true;
 				}
-				if (!Begin && Bridge->BindingBatchDepth != 0)
+				if (!Begin && Bridge->Runtime().BindingBatchDepth != 0)
 				{
-					--Bridge->BindingBatchDepth;
+					--Bridge->Runtime().BindingBatchDepth;
 					return true;
 				}
 				Failure = "gui.invalid_script_value";
@@ -294,7 +294,7 @@ namespace VeroScript::Gui::ScriptBindings
 		           [Bridge](const auto& Call, auto& Out, auto&)
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
-			Out = static_cast<std::int64_t>(Bridge->BindingBatchDepth);
+			Out = static_cast<std::int64_t>(Bridge->Runtime().BindingBatchDepth);
 			return true;
 		}, Error, true) &&
 		    Member(Registry, Bridge->Types[10], "RestoreBatchDepth", EHostMemberKind::StaticMethod, Void, {Int64},
@@ -302,12 +302,12 @@ namespace VeroScript::Gui::ScriptBindings
 		{
 			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
 			const auto Depth = std::get<std::int64_t>(Call.Args[0]);
-			if (Depth < 0 || static_cast<std::uint64_t>(Depth) > Bridge->BindingBatchDepth)
+			if (Depth < 0 || static_cast<std::uint64_t>(Depth) > Bridge->Runtime().BindingBatchDepth)
 			{
 				Failure = "gui.invalid_script_value";
 				return false;
 			}
-			Bridge->BindingBatchDepth = static_cast<unsigned>(Depth);
+			Bridge->Runtime().BindingBatchDepth = static_cast<unsigned>(Depth);
 			return true;
 		}, Error);
 	}

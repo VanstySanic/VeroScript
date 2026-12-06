@@ -13,6 +13,12 @@ imports dynamiques, async, compréhensions, générateurs, descripteurs,
 propriétés, héritage multiple, réflexion et variables locales non annotées sont
 refusés.
 
+Les comparaisons qui impliquent des conteneurs ou des vues de dictionnaire
+identifiables statiquement produisent un diagnostic à leur emplacement dans le
+code source. Il en va de même des comparaisons susceptibles d’appeler une méthode
+de comparaison riche de Python et de celles entre un entier de 64 bits et une
+valeur flottante.
+
 `@dataclass` est refusé : les constructeurs, l'égalité et les autres comportements
 générés ne sont pas implémentés. Les arguments nommés de classe, dont `metaclass`,
 sont également refusés, car leur comportement à l'exécution n'est pas implémenté.

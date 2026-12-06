@@ -13,7 +13,9 @@
 #include "VeroScriptBackendSelection.h"
 
 #include <map>
+#include <mutex>
 #include <optional>
+#include <tuple>
 
 namespace VeroScript
 {
@@ -65,10 +67,21 @@ namespace VeroScript
 		std::uint64_t MaxResourceBytes = 64 * 1024 * 1024;
 		std::shared_ptr<const IArtifactReader> ArtifactReader;
 		std::shared_ptr<const IArtifactDecoder> ArtifactDecoder;
+		std::map<std::string, std::map<std::string, std::string>> ServiceConfiguration;
+		// Optional resource-only view for provider instances that outlive registrations.
+		std::shared_ptr<const FModuleEnvironment> ServiceResources;
 	};
-	class FModuleEnvironment final : public std::enable_shared_from_this<FModuleEnvironment>
+	class FModuleEnvironment final : public std::enable_shared_from_this<FModuleEnvironment>, public INativeServiceEnvironment
 	{
 	public:
+		std::shared_ptr<const FModuleEnvironment> AcquireModuleEnvironment() const override
+		{
+			return shared_from_this();
+		}
+		std::shared_ptr<FNativeServiceInstance> ResolveSharedNativeService(std::string_view Service,
+		    std::string_view Backend, std::string_view Contract, std::string_view Version,
+		    std::string& Choice, FBackendSelectionResult& Selection, std::string& Error) const override;
+
 		static std::shared_ptr<const FModuleEnvironment> Create(FModuleEnvironmentDesc, std::string& Error);
 		const FModuleEnvironmentDesc& GetDescription() const noexcept
 		{
@@ -82,6 +95,10 @@ namespace VeroScript
 		{
 			return ExecutionFingerprint;
 		}
+		// Returns the same owning standard-library merge for this environment's
+		// immutable host bindings and for callers already using that merge.
+		std::shared_ptr<const IHostBindingCatalog> GetOwnedStandardBindings(
+		    const IHostBindingCatalog* Requested) const;
 		const FResolvedModule* FindModule(const std::string& Name) const;
 		const FResolvedModule* FindSource(const std::string& Path) const;
 		std::string GetSourceOwner(const std::string& Path, bool bDirectory = false) const;
@@ -91,11 +108,24 @@ namespace VeroScript
 		bool ReadResource(const FResourceRequest&, const std::string& RequestingModule,
 		    const FResourceWork&, FResourceData&, std::string& Error) const;
 		bool ReadResourceDependency(const std::string& Id, const FResourceWork&, std::string& Content) const;
+		// True for this environment's reader installed by Apply without a user
+		// fallback. Analysis can still validate each registered dependency.
+		bool ProvidesDependencyReader(const FCompileProcessingOptions&) const noexcept;
 		// Idempotent normalization of the common compile input. Explicit conflicting
 		// live catalogs are rejected; prepare a combined catalog before publication.
 		bool Apply(FCompileOptions&, std::string& Error) const;
 
 	private:
+		using FServiceKey = std::tuple<std::string, std::string, std::string, std::string>;
+		struct FCachedService
+		{
+			std::string Backend;
+			std::weak_ptr<FNativeServiceInstance> Instance;
+		};
+		std::shared_ptr<FNativeServiceInstance> FindSharedService(const FServiceKey&, std::string* Backend = nullptr) const;
+		std::shared_ptr<FNativeServiceInstance> RememberSharedService(const FServiceKey&, std::string& Backend,
+		    std::shared_ptr<FNativeServiceInstance>) const;
+
 		explicit FModuleEnvironment(FModuleEnvironmentDesc Desc) : Description(std::move(Desc))
 		{
 		}
@@ -103,5 +133,9 @@ namespace VeroScript
 		std::map<std::string, std::size_t> Names, Sources, Scopes, Providers;
 		std::vector<std::pair<std::string, std::string>> CanonicalRoots;
 		std::string CompileFingerprint, ExecutionFingerprint;
+		mutable std::mutex ServiceMutex;
+		mutable std::map<FServiceKey, FCachedService> SharedServices;
+		mutable std::mutex StandardBindingsMutex;
+		mutable std::shared_ptr<const IHostBindingCatalog> StandardBindings;
 	};
 }

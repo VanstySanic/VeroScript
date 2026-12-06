@@ -18,10 +18,11 @@ def main():
 	parser.add_argument('--conflict', type=Path, required=True)
 	parser.add_argument('--throw-query', type=Path, required=True)
 	parser.add_argument('--throw-create', type=Path, required=True)
+	parser.add_argument('--deferred', type=Path, required=True)
 	parser.add_argument('--example', type=Path, required=True)
 	parser.add_argument('--packages', default='1')
 	args = parser.parse_args()
-	for field in ("cli", "module", "conflict", "example", "throw_query", "throw_create"):
+	for field in ("cli", "module", "conflict", "example", "throw_query", "throw_create", "deferred"):
 		setattr(args, field, getattr(args, field).resolve())
 	checks = 0
 	with tempfile.TemporaryDirectory(prefix='vero-cli-modules-') as temporary:
@@ -105,7 +106,8 @@ def main():
 			(vendor / 'veroscript-package.json').write_text(json.dumps(manifest), encoding='utf-8')
 			run('install', vendor, '--offline', cwd=project)
 			run('cli-echo', 'installed', cwd=project, contains='arg=installed')
-			run('--help', cwd=project, contains='cli-echo')
+			legacy_help = run('--help', cwd=project, contains='Usage:')
+			assert 'cli-echo' not in legacy_help.stdout
 			run('--module-message=package-value', '-e', 'print(native_cli_value());',
 				cwd=project, contains='package-value')
 			run('--path', project, '--module-message=selected', 'cli-echo', contains='selected:off')
@@ -123,9 +125,11 @@ def main():
 			shutil.copy2(args.example, pure_vendor / 'native' / args.example.name)
 			manifest['name'] = 'cli-example-package'
 			manifest['entries']['native'][0].update(
-				id='cli-example', path='native/' + args.example.name, roles=['cli'])
+				id='cli-example', path='native/' + args.example.name, roles=['cli'],
+				commandLine={'commands': ['greet'], 'options': {'greeting': True}})
 			(pure_vendor / 'veroscript-package.json').write_text(json.dumps(manifest), encoding='utf-8')
 			run('install', pure_vendor, '--offline', cwd=pure_project)
+			run('--help', cwd=pure_project, contains='greet (cli-example-package)')
 			run('--greeting=Package', 'greet', 'user', cwd=pure_project, contains='Package, user!')
 			shadow = pure_project / 'greet'
 			shadow.mkdir()
@@ -138,6 +142,85 @@ def main():
 			(pure_project / 'main.vs').write_text('int main(){return 0;}', encoding='utf-8')
 			run('aot', '--target=cpp', 'main.vs', '-o', 'main.cpp', cwd=pure_project)
 			assert (pure_project / 'main.cpp').is_file()
+
+			broken_vendor = root / 'broken-cli-vendor'
+			(broken_vendor / 'native').mkdir(parents=True)
+			shutil.copy2(args.throw_create, broken_vendor / 'native' / args.throw_create.name)
+			manifest['name'] = 'broken-cli-package'
+			manifest['entries']['native'][0].update(
+				id='cli-broken', path='native/' + args.throw_create.name,
+				commandLine={'commands': ['cli-broken'], 'options': {'broken-message': True}})
+			(broken_vendor / 'veroscript-package.json').write_text(json.dumps(manifest), encoding='utf-8')
+			run('install', broken_vendor, '--offline', cwd=pure_project)
+			run('--help', cwd=pure_project, contains='cli-broken (broken-cli-package)')
+			run('--check', 'main.vs', cwd=pure_project)
+			run('main.vs', cwd=pure_project)
+			run('--greeting', '-42', 'greet', 'user', cwd=pure_project, contains='-42, user!')
+			run('cli-broken', cwd=pure_project, code=2, contains='fixture native initialization exception')
+			run('--broken-message=test', 'main.vs', cwd=pure_project, code=2,
+				contains='fixture native initialization exception')
+			run('main.vs', cwd=pure_project)
+			run('install', vendor, '--offline', cwd=pure_project)
+			legacy_shadow = pure_project / 'cli-echo'
+			legacy_shadow.write_text('int main(){print("explicit legacy shadow");return 0;}', encoding='utf-8')
+			run('cli-echo', 'legacy', cwd=pure_project, contains='arg=legacy')
+			run('./cli-echo', cwd=pure_project, contains='explicit legacy shadow')
+			run('--', 'cli-echo', cwd=pure_project, contains='explicit legacy shadow')
+			run('--check', 'main.vs', cwd=pure_project)
+			run('main.vs', cwd=pure_project)
+			run('--module-message=legacy', 'cli-echo', cwd=pure_project, contains='legacy:off')
+			run('--greeting=selected', '--module-message=legacy', 'greet', 'user',
+				cwd=pure_project, contains='selected, user!')
+			run('--greeting', 'selected', '--module-message', 'legacy value', 'greet', 'user',
+				cwd=pure_project, contains='selected, user!')
+			run('--module-message', 'legacy value', 'greet', 'user', cwd=pure_project, contains='Hello, user!')
+			run('--module-message', 'cli-broken', '--greeting', 'selected', 'greet', 'user',
+				cwd=pure_project, contains='selected, user!')
+			run('--module-message=--broken-message', 'cli-echo', cwd=pure_project,
+				contains='--broken-message:off')
+			run('--module-message', 'legacy', 'main.vs', '--broken-message=fake', 'cli-broken', cwd=pure_project)
+			run('--module-message', 'legacy', '--', 'main.vs', '--broken-message=fake', 'cli-broken', cwd=pure_project)
+			run('--module-message', 'legacy', '--', 'cli-echo', cwd=pure_project, contains='explicit legacy shadow')
+			run('--module-message', '--', 'greet', 'user', cwd=pure_project, code=2, contains='missing value')
+			run('--module-message', 'legacy', '--broken-message', '--', 'main.vs',
+				cwd=pure_project, code=2, contains='missing value')
+			run('--module-message', 'legacy', 'cli-broken', cwd=pure_project, code=2,
+				contains='fixture native initialization exception')
+			run('cli-broken', cwd=pure_project, code=2, contains='fixture native initialization exception')
+			# The unindexed legacy entry is a real dependent of the advertised
+			# binding/CLI entry. Its dependency must publish bindings before the
+			# first legacy option can be parsed.
+			mixed_project = root / 'mixed-dependency-project'
+			mixed_project.mkdir()
+			mixed_vendor = root / 'mixed-vendor'
+			(mixed_vendor / 'native').mkdir(parents=True)
+			shutil.copy2(args.deferred, mixed_vendor / 'native' / args.deferred.name)
+			mixed_manifest = {
+				'format': 'veroscript-package', 'formatVersion': '0.1.1',
+				'name': 'cli-mixed-package', 'version': '0.1.1', 'target': target,
+				'entries': {'native': [{'id': 'cli-mixed', 'path': 'native/' + args.deferred.name,
+					'linkage': 'dynamic', 'componentVersion': '0.1.1', 'roles': ['bindings', 'cli'],
+					'commandLine': {'commands': ['mixed-echo'], 'options': {'mixed-message': True}}}]}}
+			(mixed_vendor / 'veroscript-package.json').write_text(json.dumps(mixed_manifest), encoding='utf-8')
+			legacy_manifest_path = vendor / 'veroscript-package.json'
+			legacy_manifest = json.loads(legacy_manifest_path.read_text(encoding='utf-8'))
+			legacy_manifest['dependencies'] = {'cli-mixed-package': {'version': '0.1.1'}}
+			legacy_manifest_path.write_text(json.dumps(legacy_manifest), encoding='utf-8')
+			(mixed_project / 'veroscript-project.json').write_text(json.dumps({
+				'format': 'veroscript-project', 'formatVersion': '0.1.1',
+				'name': 'cli-mixed-test', 'version': '0.1.1',
+				'dependencies': {'cli-fixture-package': {'version': '0.1.1', 'directory': '../vendor'},
+					'cli-mixed-package': {'version': '0.1.1', 'directory': '../mixed-vendor'}}}), encoding='utf-8')
+			run('install', '--offline', cwd=mixed_project)
+			run('-e', 'print(native_mixed_value());', cwd=mixed_project, contains='default:dormant')
+			run('--module-message', 'mixed-echo', '-e', 'print(native_mixed_value());',
+				cwd=mixed_project, contains='default:dormant')
+			run('--module-message', 'legacy', 'mixed-echo', 'selected',
+				cwd=mixed_project, contains='arg=selected')
+			run('--module-message', 'legacy', '--mixed-message', 'configured', '-e', 'print(native_mixed_value());',
+				cwd=mixed_project, contains='configured:active')
+			run('--mixed-message', 'reverse', '--module-message', 'legacy', '-e', 'print(native_mixed_value());',
+				cwd=mixed_project, contains='reverse:active')
 		print(f'CLI module checks passed: {checks}')
 
 

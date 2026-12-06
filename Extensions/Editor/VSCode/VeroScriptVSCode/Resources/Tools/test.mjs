@@ -29,7 +29,9 @@ const nested = path.join(rootA, 'nested');
 const outside = path.join(session, 'outside');
 const user = path.join(session, 'user');
 const extensions = path.join(session, 'extensions');
-await Promise.all([rootA, rootB, nested, outside, path.join(user, 'User'), extensions].map(directory => fs.mkdir(directory, { recursive: true })));
+const packageWatcher = path.join(rootA, 'package watcher 中文', '.veroscript');
+await Promise.all([packageWatcher, rootB, nested, outside, path.join(user, 'User'), extensions]
+	.map(directory => fs.mkdir(directory, { recursive: true })));
 const files = {
 	[path.join(rootA, 'hello world 中文.vs')]: 'int64 add(int64 left, int64 right)\n{\n    return left + right;\n}\n\nvoid main()\n{\n    int64 answer = add(20, 22);\n    print(answer);\n}\n',
 	[path.join(rootB, 'other.vs')]: 'int64 onlyB() { return 7; }\nvoid main() { print(onlyB()); }\n',
@@ -41,7 +43,16 @@ await Promise.all(Object.entries(files).map(([file, content]) => fs.writeFile(fi
 const settings = { 'veroscript.runtimePath': runtime, 'task.saveBeforeRun': 'never', 'debug.openDebug': 'neverOpen', 'debug.internalConsoleOptions': 'neverOpen', 'files.hotExit': 'off', 'workbench.localHistory.enabled': false };
 await fs.writeFile(path.join(user, 'User/settings.json'), JSON.stringify(settings));
 const workspace = path.join(session, 'test.code-workspace');
-await fs.writeFile(workspace, JSON.stringify({ folders: [{ path: rootA }, { path: rootB }, { path: nested }], settings }));
+const folders = [{ path: rootA }, { path: rootB }, { path: nested }];
+const reader = process.env.VEROSCRIPT_TEST_READER_PROJECT;
+if (reader && !process.argv.includes('--folderless')) {
+	if (!path.isAbsolute(reader)) {
+		throw new Error('VEROSCRIPT_TEST_READER_PROJECT must be an absolute, prepared Reader project directory.');
+	}
+	await Promise.all(['veroscript-project.json', 'Reader/UI/Theme.vs'].map(file => fs.access(path.join(reader, file))));
+	folders.push({ path: reader });
+}
+await fs.writeFile(workspace, JSON.stringify({ folders, settings }));
 const cli = JSON.parse(await fs.readFile(path.join(moduleRoot, 'node_modules/@vscode/test-cli/package.json'), 'utf8'));
 let harness;
 let vsix;

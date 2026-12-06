@@ -40,6 +40,12 @@ client가 `workspace/didChangeWatchedFiles`의 dynamic registration을 advertise
 
 문서 갱신은 수신 순서로 적용합니다. 의미 토큰 분석은 문서와 바인딩 스냅샷을 소유한 별도 워커에서 실행하여 색칠 중에도 호버와 완성이 응답할 수 있습니다. 변경 없는 문서는 유효한 파싱 스냅샷과 전체 토큰 스트림을 재사용합니다. 문서/의존성 변경은 영향받는 결과를 무효화하고 분석 설정, 감시 파일과 바인딩 변경은 재분석을 시작합니다. 요청 예산, 추적, 결과 한도만 바꾸면 의미 스냅샷을 유지하며 워크스페이스 탐색 한도는 파싱 프로그램을 지우지 않고 심벌 검색만 갱신합니다. 재사용 전 디스크 의존성의 수정 시각과 크기를 검사합니다. 대체된 분석은 `-32801`을 반환하며 오래된 토큰을 게시하지 않습니다.
 
+<a id="installed-gui-diagnostics"></a>
+
+설치된 GUI의 분석이 활성화된 프로젝트에서는 문서 진단이 백그라운드에서 실행됩니다. 준비 결과가 검증되면 최근 문서 사이를 전환할 때 의미 토큰, 정의 이동, 호버, 완성 및 시그니처 도움말에 이를 재사용할 수 있습니다. 문서, 입력 또는 패키지 환경이 바뀌면 해당 결과가 무효화되어 다시 분석할 수 있습니다.
+
+규모가 큰 GUI 프로젝트에서는 편집 후 의미 강조 표시 요청 시간이 초과될 수 있습니다. 현재 문서 버전의 백그라운드 분석이 끝난 뒤 다시 요청할 수 있습니다. 5초 목표를 달성하기 위한 최적화는 0.3.1 이후로 미뤘습니다.
+
 같은 URI를 닫았다 다시 열면 새 문서 수명 주기가 시작됩니다. 버전 번호가 다시 시작해도 이전 시맨틱 토큰 결과 ID는 삭제합니다. 이전 ID를 보낸 delta 요청에는 전체 토큰 데이터를 반환하므로 이후에는 새 `resultId`를 사용하세요.
 
 budget은 protocol worker가 dispatch할 때 시작합니다. analysis queue 대기는 포함하고 input queue 대기는 제외합니다. cancel은 `-32800`, timeout은 `-32001`을 반환합니다. 대기 중 만료된 request는 실행 중인 분석을 기다리지 않고 해제합니다. 이전 설정과 호환되도록 `lspRequestTimeoutMs`만 지정하면 analysis budget도 설정합니다. 분리하려면 `lspAnalysisTimeoutMs`를 명시하십시오. trace는 `lex`, `preprocess`, `parse`, import 경로 해석(`imports`), symbol, query, encode, queue를 기록합니다. `load`에는 내부 stage가 포함되므로 시간을 단순 합산하면 안 됩니다.
@@ -63,8 +69,6 @@ budget은 protocol worker가 dispatch할 때 시작합니다. analysis queue 대
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -95,7 +99,7 @@ budget은 protocol worker가 dispatch할 때 시작합니다. analysis queue 대
 | `allowCircularImports` | boolean | 순환 module dependency를 허용할지 정합니다. |
 | `allowProjectWideAccess` | boolean | non-exported declaration의 project-wide 공유를 허용합니다. |
 | `lspRequestTimeoutMs` | integer | 대화형 request deadline(milliseconds, 50–30000), 기본 2000. |
-| `lspAnalysisTimeoutMs` | integer | semantic full/delta budget(milliseconds, 50–30000), 기본 5000. |
+| `lspAnalysisTimeoutMs` | integer | semantic full/delta budget(milliseconds, 50–30000), 기본 5000. 두 시간 제한 중 하나라도 명시하면 설치된 패키지를 사용하는 프로젝트의 백그라운드 진단에도 적용 중인 분석 예산을 사용합니다. 둘 다 지정하지 않으면 새 서버는 진단에 별도의 60000밀리초 예산을 적용합니다. |
 | `lspTraceAnalysis` | boolean | `window/logMessage`로 분석 시간을 출력합니다. 기본 false. |
 | `maxCompletionItems` | integer | 한 completion list에서 반환하는 최대 항목 수(32–5000)이며, 잘린 목록은 incomplete로 표시됩니다. |
 | `maxWorkspaceSymbolResults` | integer | 한 `workspace/symbol` request에서 반환하는 최대 symbol 수(64–20000)입니다. |
@@ -286,9 +290,11 @@ text가 아니라 message ID/code를 logic 경계로 사용해야 합니다. 누
 
 ## 호스트가 제공하는 모듈 소스
 
-호스트는 해석된 모듈 환경과 컴파일 프로세서를 제공할 수 있습니다. 기본 Runtime 서버는 CLI의 패키지 선택이나 애플리케이션의 네이티브 콜백을 자동으로 가져오지 않습니다. 편집하는 프로그램에 맞는 가져오기 경로, 바인딩 카탈로그 및 호스트 서비스를 사용하세요. 카탈로그는 설명을 제공하며 실행 가능한 프로세서를 설치하지 않습니다.
+독립 실행형 언어 서버는 열린 파일이 속한 작업 영역 폴더에서 가장 가까운 프로젝트의 설치된 패키지를 사용합니다. 작업 영역 밖의 파일은 해당 파일의 디렉터리에서 검색을 시작합니다. `initializationOptions.veroscript.packageEnvironmentPath`로 프로젝트를 직접 선택할 수 있습니다. 설치 상태가 바뀌면 공개 모듈과 바인딩 카탈로그를 다시 읽습니다. 호스트는 Tooling API로 고정 모듈 환경을 제공할 수 있습니다.
 
-`capabilities.experimental.veroscriptModuleEnvironment`가 `moduleSourceMethod`를 알리면 지원 클라이언트는 해당 메서드(`veroscript/moduleSource`)로 반환된 `veroscript-module:` 위치를 읽기 전용으로 열 수 있습니다. 이는 편집 가능한 작업 영역 파일이 아닌 스냅샷입니다. 서버가 다시 시작되거나 컴파일 지문이 바뀌면 원본 소스에서 다시 이동하세요. 없거나 접근할 수 없는 모듈은 `null`을 반환합니다. 일반 디스크 소스는 계속 파일 URI를 사용합니다.
+디스크의 소스에는 파일 URI를 사용합니다. 서버가 `moduleSourceMethod`를 알리면 클라이언트는 `veroscript/moduleSource`로 `veroscript-module:` URI를 읽기 전용으로 열 수 있습니다. 동적 소스를 사용하려면 초기화할 때 `dynamicModuleSources`를 협상하고 요청에 전체 URI를 전달합니다. `-32801`이 반환되면 원본 파일에서 다시 이동하세요. 고정 환경은 초기화 지문을 유지하고 소스를 가져올 수 없을 때 `null`을 반환합니다.
+
+컴파일된 라이브러리의 일반 타입 선언은 보존된 전처리 텍스트에서 읽기 전용으로 열 수 있습니다. 이 뷰를 제공하는 `veroscript/moduleSource` 응답에는 `sourceView: "preprocessed"`가 포함됩니다. 소스 텍스트나 해당 위치를 검증할 수 없으면 탐색 결과에서 제외합니다.
 
 <a id="rename-line-endings"></a>
 

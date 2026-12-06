@@ -32,6 +32,6 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-CMake 示例用 `find_package(VeroScript 0.2.1 CONFIG REQUIRED)` 查找 Core SDK，可选版本由 SDK 导出的 CMake 版本文件决定。Bytecode VM SDK 仍须与所选 Core 匹配。两者安装在同一目录时，只需提供一个前缀。CTest 使用 Core SDK 安装目录内的标准库。可通过 `VEROSCRIPT_EXAMPLE_STDLIB_PATH` 指定其他标准库目录。宿主程序接受入口脚本和标准库目录两个可选参数。
+CMake 示例用 `find_package(VeroScript 0.3.1 CONFIG REQUIRED)` 查找 Core SDK，可选版本由 SDK 导出的 CMake 版本文件决定。Bytecode VM SDK 仍须与所选 Core 匹配。两者安装在同一目录时，只需提供一个前缀。CTest 使用 Core SDK 安装目录内的标准库。可通过 `VEROSCRIPT_EXAMPLE_STDLIB_PATH` 指定其他标准库目录。宿主程序接受入口脚本和标准库目录两个可选参数。
 
 Windows 示例使用宽字符入口，将命令行文件路径转换为核心约定的 UTF-8；CTest 同时验证含空格和中文的入口脚本目录。

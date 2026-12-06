@@ -63,6 +63,17 @@ namespace VeroScript
 		// settlement, including roots concurrently retired by a host wrapper.
 		bool PrepareMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>& Values, std::string& Error);
 		bool CompleteMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>* Values, std::string& Error);
+		// Check the retirement request before a host safe point can run cleanup.
+		// Prepare repeats the checks under the owner lock. Duplicate leases count once.
+		bool ValidateMigrationRetirements(const std::vector<FValueRoot>& Retire, std::string& Error) const;
+		// Roots pins the full transaction. Values contains only migrating roots,
+		// and RetiringValues snapshots the old values for rollback protection.
+		bool PrepareMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>& Values,
+		    const std::vector<FValueRoot>& Retire, std::vector<FValue>& RetiringValues, std::string& Error);
+		// Commit requires the migrated values and empty output storage for retired
+		// values. Rollback passes nullptr for both pointers and changes no root value.
+		bool CompleteMigration(std::vector<FValueRoot>& Roots, std::vector<FValue>* Values,
+		    std::vector<FValue>* RetiredValues, std::string& Error);
 		// Reserve before an operation that may create script-owned temporaries.
 		// Commit moves into that slot without allocation, including during Closing.
 		bool Reserve(FValueRoot& Output, std::string& Error);
@@ -85,6 +96,8 @@ namespace VeroScript
 		friend class FValueRoot;
 		friend class VeroScriptSession;
 		void SuspendGeneration(bool bSuspend) noexcept;
+		void AbandonMigration();
+		bool ValidateMigrationRetirementsLocked(const std::vector<FValueRoot>& Retire, std::string& Error) const;
 		bool DrainImpl(const FCleanup& Cleanup, std::string& Error, bool GenerationOnly);
 		std::shared_ptr<FValueRootState> State;
 	};

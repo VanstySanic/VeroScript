@@ -592,7 +592,8 @@ namespace VeroScript::Tooling
 		CompileOptions.AnnotationProcessing = Options.AnnotationProcessing;
 		CompileOptions.CompileProcessing = Options.CompileProcessing;
 		CompileOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
-		if (!CompileOptions.ScriptCompileExtensions.VmBackendFactory && CompileOptions.ScriptCompileExtensions.VmBackendPath.empty())
+		if (!CompileOptions.ScriptCompileExtensions.bDisableVmBackend &&
+		    !CompileOptions.ScriptCompileExtensions.VmBackendFactory && CompileOptions.ScriptCompileExtensions.VmBackendPath.empty())
 		{
 			CompileOptions.ScriptCompileExtensions.VmBackendFactory = State->VmDomain->GetFactory();
 		}
@@ -688,7 +689,8 @@ namespace VeroScript::Tooling
 		CompileOptions.AnnotationProcessing = Options.AnnotationProcessing;
 		CompileOptions.CompileProcessing = Options.CompileProcessing;
 		CompileOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
-		if (!CompileOptions.ScriptCompileExtensions.VmBackendFactory && CompileOptions.ScriptCompileExtensions.VmBackendPath.empty())
+		if (!CompileOptions.ScriptCompileExtensions.bDisableVmBackend &&
+		    !CompileOptions.ScriptCompileExtensions.VmBackendFactory && CompileOptions.ScriptCompileExtensions.VmBackendPath.empty())
 		{
 			CompileOptions.ScriptCompileExtensions.VmBackendFactory = State->VmDomain->GetFactory();
 		}

@@ -15,7 +15,7 @@ En script, `Network::create_context_with_backend("boost", false)` sélectionne e
 - [Flux d’octets bornés](Reference/streaming.md)
 - [Configuration TLS](Reference/tls.md)
 
-[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/fr-FR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/fr-FR/index.md)
+[Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/fr-FR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/fr-FR/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/fr-FR/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/fr-FR/index.md)
 
 <!-- docs-navigation -->
 

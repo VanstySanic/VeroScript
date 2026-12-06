@@ -144,6 +144,7 @@ class ModuleReleaseTests(unittest.TestCase):
 		self.assertEqual(module_selection(['Network']), ['Network'])
 		self.assertEqual(module_selection(['Boost']), ['Network', 'Boost'])
 		self.assertEqual(module_selection(['Curl']), ['Network', 'Http', 'Curl'])
+		self.assertEqual(module_selection(['DataChannel']), ['Network', 'P2P', 'DataChannel'])
 		self.assertEqual(MODULE_PACKAGE_NAMES['Boost'], 'vs-boost')
 		self.assertEqual(MODULE_PACKAGE_NAMES['Curl'], 'vs-curl')
 		self.assertEqual(MODULE_PACKAGE_NAMES['Network'], 'vs-network')
@@ -295,13 +296,13 @@ class ModuleReleaseTests(unittest.TestCase):
 				'dependencies': module_dependencies(business, {name: '1.0.0' for name in MODULE_PACKAGE_NAMES})}
 		if business != 'Json':
 			meta['networkImplementationId'] = 'e' * 64
-		if business in {'Boost', 'Curl'}:
+		if business in {'Boost', 'Curl', 'DataChannel'}:
 			meta['backendServices'] = backend_services(business)
 		if business == 'Boost':
 			meta['boostRuntimeId'] = '0' * 64
 			meta.update(nativeTls=False, websocketCompression=False)
 		native = {'id': business.lower(), 'path': path, 'linkage': 'dynamic', 'componentVersion': '1.0.0',
-				  'roles': ['bindings', 'compiler'] if business == 'Json' else ['provider'] if business in {'Boost', 'Curl'} else ['bindings'],
+				  'roles': ['bindings', 'compiler'] if business == 'Json' else ['provider'] if business in {'Boost', 'Curl', 'DataChannel'} else ['bindings'],
 				  'catalog': 'catalog/bindings.json', 'libraries': []}
 		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': name, 'version': '1.0.0',
 					'licenseFile': 'LICENSE', 'target': {'os': 'linux', 'arch': 'x64', 'environment': 'test',
@@ -315,9 +316,14 @@ class ModuleReleaseTests(unittest.TestCase):
 			manifest['entries']['libraries'] = [{'id': 'boost-runtime', 'path': runtime, 'linkage': 'dynamic'}]
 			entries[runtime] = (release_tests.elf(), 0)
 			native['libraries'] = ['boost-runtime']
+		if business == 'DataChannel':
+			runtime = 'lib/veroscript/modules/libVeroScriptDataChannel.so'
+			manifest['entries']['libraries'] = [{'id': 'datachannel-runtime', 'path': runtime, 'linkage': 'dynamic'}]
+			entries[runtime] = (release_tests.elf(), 0)
+			native['libraries'] = ['datachannel-runtime']
 		manifest['dependencies'] = {MODULE_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
 									for key, value in meta['dependencies'].items()}
-		if business in {'Boost', 'Curl'}:
+		if business in {'Boost', 'Curl', 'DataChannel'}:
 			manifest['entries']['backends'] = [{'service': service, 'id': business.lower(), 'module': business.lower()}
 												for service in meta['backendServices']]
 		def encode(value):
@@ -336,13 +342,13 @@ class ModuleReleaseTests(unittest.TestCase):
 						 lambda m: m['entries']['native'][0].update(id='VeroScript' + business),
 						 lambda m: m['entries']['native'][0].update(catalog='missing.json'),
 						 lambda m: m['target'].update(arch='arm64')]
-			if business in ('Http', 'WebSocket', 'Boost', 'Curl'):
+			if business in ('Http', 'WebSocket', 'P2P', 'Boost', 'Curl', 'DataChannel'):
 				mutations += [lambda m: m.update(dependencies={}),
 							  lambda m: m['dependencies']['vs-network'].update(version='2.0.0'),
 							  lambda m: m['dependencies']['vs-network'].update(usage=['compile'])]
-			if business == 'Boost':
+			if business in {'Boost', 'DataChannel'}:
 				mutations += [lambda m: m['entries']['native'][0].update(libraries=[])]
-			if business in {'Boost', 'Curl'}:
+			if business in {'Boost', 'Curl', 'DataChannel'}:
 				mutations += [lambda m: m['entries'].update(backends=[]),
 							  lambda m: m['entries']['backends'][0].update(id='unknown')]
 			for mutate in mutations:
@@ -351,10 +357,30 @@ class ModuleReleaseTests(unittest.TestCase):
 				with self.subTest(business=business, broken=broken), self.assertRaises(ValueError):
 					verify_installable_entries(encode(broken), business, '1.0.0', 'linux-x64')
 
+	def test_datachannel_requires_usrsctp_source_notices(self):
+		from veroscript_module_packages import verify_installable_entries
+
+		business, version, target = 'DataChannel', '1.0.0', 'linux-x64'
+		path = 'licenses/VeroScriptDataChannel/usrsctp/NOTICE.txt'
+		manifest, encode = self.installable(business)
+		for verify, entries, message in (
+				(verify_module_entries, self.entries(business), path),
+				(verify_installable_entries, encode(manifest), 'Missing installable module third-party notices')):
+			verify(entries, business, version, target)
+			for empty in (False, True):
+				broken = dict(entries)
+				if empty:
+					broken[path] = (b'', 0)
+				else:
+					del broken[path]
+				with self.subTest(verify=verify.__name__, empty=empty), self.assertRaisesRegex(ValueError, message):
+					verify(broken, business, version, target)
+
 	def test_installable_rejects_sdk_and_duplicate_runtime(self):
 		from veroscript_module_packages import verify_installable_entries
 		manifest, encode = self.installable('Http')
-		for path in ('include/Header.h', 'lib/libExample.a', 'lib/veroscript/modules/libVeroScriptBoostRuntime.so'):
+		for path in ('include/Header.h', 'lib/libExample.a', 'lib/veroscript/modules/libVeroScriptBoostRuntime.so',
+					 'lib/veroscript/modules/libVeroScriptDataChannel.so'):
 			entries = encode(manifest)
 			entries[path] = (release_tests.elf(), 0)
 			with self.subTest(path=path), self.assertRaises(ValueError):

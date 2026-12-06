@@ -2,7 +2,7 @@
 
 Network は不透明なコンテキスト、操作、割当制限と共通ストリーム／ファイル契約、Http/WebSocket はプロトコルの窓口とバインディングを所有します。Boost は Asio/Beast、OpenSSL 統合と BoostRuntime、Curl は HTTP クライアントと curl ソースを所有します。サービス／基盤の識別情報、作成元イメージの寿命、公開オブジェクトの制御ブロックをアンロードまで維持します。
 
-手動登録するホストは FBackendCatalog::Binding() をフロントエンド登録だけに渡し、全プロバイダー登録後に Update を呼びます。プロバイダーはこのカタログを保持してはいけません。パッケージ管理がカタログ構成とサービス選択を行います。契約、基盤、対応する Core の識別情報が変わった場合は関係するイメージを再構築します。
+パッケージマネージャーは、登録済みプロバイダーとプロジェクトのサービス設定をモジュール環境に公開します。Network、HTTP、WebSocket、P2P は、実行時に現在の環境からバックエンドを解決します。プロバイダーを手動で登録するホストもこの方式を利用できます。`FBackendCatalog::Binding()` で渡したカタログは優先され、利用側にのみ公開されます。この場合は、すべてのプロバイダーを登録してから `Update` を呼びます。契約、基盤、対応する Core の識別情報が変わった場合は、関連するバイナリを再構築します。
 
 `Public` · `Internal` （版管理したプロバイダー拡張契約） · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
@@ -36,7 +36,9 @@ POSIX の非置換アトミック出力は利用可能なら `renameat2(RENAME_N
 
 ## ローカライズ資材のステージング
 
-ソース側の補助ファイル `Resources/Tools/CMake/VeroScriptLocalization.cmake` は、`network`、`http`、`websocket`、`network-all` と独立した `json` プロファイルを選択します。HTTP/WebSocket のプロファイルには Network を含み、`network-all` はネットワーク 3 モジュールを統合します。これらはビルド／配布用の入力であり、実行時 SDK API ではありません。ステージングは出力先のプロファイルを置換して不要な項目を削除するため、プロファイルを順次重ねず、必要な全リソースルートを先に選択してください。利用者向けの登録方法は User の診断リファレンスで説明します。
+ソース側の補助ファイル `Resources/Tools/CMake/VeroScriptLocalization.cmake` は、`network`、`http`、`websocket`、`network-all` と独立した `json` プロファイルを選択します。HTTP/WebSocket のプロファイルには Network を含み、`network-all` は Network、HTTP、WebSocket を統合します。P2P SDK とパッケージは独自のローカライズリソースを同梱します。これらはビルド／配布用の入力であり、実行時 SDK API ではありません。ステージングは出力先のプロファイルを置換して不要な項目を削除するため、プロファイルを順次重ねず、必要な全リソースルートを先に選択してください。利用者向けの登録方法は User の診断リファレンスで説明します。
+
+[P2P](../../../../../VeroScriptP2P/Resources/Docs/Developer/ja-JP/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/Developer/ja-JP/index.md)
 
 <!-- docs-navigation -->
 

@@ -259,7 +259,7 @@ namespace VeroScript::NetworkBinding
 			}
 			Network::FError Failure;
 			auto Server = Http::FServer::Listen(
-			    Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, Object<Http::FServerOptions>(C, 3), E));
+			    Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure, HttpServerBackend(S, C, Object<Http::FServerOptions>(C, 3), E));
 			if (!Server)
 			{
 				E = Failure.Message;

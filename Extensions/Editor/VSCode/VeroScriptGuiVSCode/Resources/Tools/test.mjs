@@ -11,6 +11,10 @@ if ((process.env.VEROSCRIPT_GUI_TEST_NATIVE === '1' || process.env.VEROSCRIPT_GU
 	&& !process.env.VEROSCRIPT_TEST_RUNTIME) {
 	throw new Error('Native GUI acceptance requires an explicit matching VEROSCRIPT_TEST_RUNTIME.');
 }
+if (process.env.VEROSCRIPT_GUI_TEST_LSP === '1'
+	&& (!process.env.VEROSCRIPT_TEST_RUNTIME || !process.env.VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH)) {
+	throw new Error('GUI LSP acceptance requires VEROSCRIPT_TEST_RUNTIME and VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH.');
+}
 if (process.env.VEROSCRIPT_GUI_TEST_PREVIEW === '1' && process.env.VEROSCRIPT_GUI_TEST_NATIVE !== '1') {
 	throw new Error('Preview acceptance also requires VEROSCRIPT_GUI_TEST_NATIVE=1.');
 }

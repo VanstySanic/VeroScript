@@ -3,15 +3,22 @@
 
 #pragma once
 
+#include "VeroScriptModuleAnalysis.h"
 #include "VeroScriptToolingTypes.h"
 
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace VeroScript::Tooling
 {
+	namespace Detail
+	{
+		class FPreparedQuerySession;
+	}
+
 	/**
 	 * Open document store for multi-file analysis and queries.
 	 * Overlays open buffers onto ModuleLoader so imports see editor content, not stale disk.
@@ -19,10 +26,22 @@ namespace VeroScript::Tooling
 	class VeroScriptWorkspace
 	{
 	public:
+		VeroScriptWorkspace();
+		VeroScriptWorkspace(const VeroScriptWorkspace& Other);
+		VeroScriptWorkspace& operator=(const VeroScriptWorkspace& Other);
+		VeroScriptWorkspace(VeroScriptWorkspace&&) noexcept = default;
+		VeroScriptWorkspace& operator=(VeroScriptWorkspace&& Other) noexcept;
+
 		void SetOptions(const FWorkspaceOptions& Options);
 		const FWorkspaceOptions& GetOptions() const
 		{
 			return Options;
+		}
+		// Workspace copies (including immutable background requests) share the
+		// module cache. Passing null lets callers run the full loader for comparison.
+		void SetModuleAnalysisSession(std::shared_ptr<FModuleAnalysisSession> Session)
+		{
+			ModuleAnalysis = std::move(Session);
 		}
 
 		void OpenDocument(std::string_view Path, std::string_view Source);
@@ -92,6 +111,7 @@ namespace VeroScript::Tooling
 			const std::vector<std::string_view>& ImplicitImportPaths = {});
 
 	private:
+		void InvalidatePreparedAnalysis();
 		void FillImportPaths(std::vector<std::string_view>& OutImportPaths) const;
 		void FillStdlibSearchPaths(std::vector<std::string_view>& OutPaths) const;
 		void FillImplicitImportPaths(
@@ -111,6 +131,9 @@ namespace VeroScript::Tooling
 
 		FWorkspaceOptions Options;
 		std::vector<FDocumentOverlay> Documents;
+		std::shared_ptr<FModuleAnalysisSession> ModuleAnalysis =
+		    std::make_shared<FModuleAnalysisSession>();
+		std::shared_ptr<Detail::FPreparedQuerySession> PreparedAnalysis;
 		// The default workspace-symbol request is used by LSP's workspace/symbol.
 		// Cache it between document/configuration changes instead of rescanning the
 		// workspace for every query keystroke.

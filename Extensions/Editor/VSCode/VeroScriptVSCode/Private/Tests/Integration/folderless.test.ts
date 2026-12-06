@@ -15,8 +15,24 @@ suite('VeroScript without a workspace', () => {
 		await vscode.window.showTextDocument(document);
 		const extension = await extensionUnderTest<{ ready(uri: vscode.Uri): Promise<unknown> }>();
 		const api = await extension.activate();
-		await api.ready(uri);
-		const tokens = await vscode.commands.executeCommand<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', uri);
+		assert.ok(await api.ready(uri), 'standalone language client');
+		// The first request can cross a native snapshot change while opening the file.
+		const deadline = Date.now() + 15000;
+		let tokens: vscode.SemanticTokens | undefined;
+		for (;;) {
+			try {
+				tokens = await vscode.commands.executeCommand<vscode.SemanticTokens>('vscode.provideDocumentSemanticTokens', uri);
+				break;
+			}
+			catch (error)
+			{
+				const canceled = error instanceof vscode.CancellationError || (error instanceof Error && error.name === 'Canceled');
+				if (!canceled || Date.now() >= deadline) {
+					throw error;
+				}
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
+		}
 		assert.ok(tokens?.data.length);
 		for (const command of ['checkFile', 'runFile']) {
 			const ended = new Promise<number | undefined>(resolve => {

@@ -2,6 +2,9 @@
 
 `VeroScriptWebAssembly` 是面向浏览器及其他 JavaScript 宿主的无界面 WebAssembly SDK。它提供内存中的源代码检查与执行；页面布局、编辑器、输出面板和框架集成由宿主负责。
 
+浏览器需支持 WebAssembly、ECMAScript 模块，以及 Wasm 64 位整数所用的 `bigint`。
+在宿主应用的构建过程中，将 TypeScript 封装转换为 ECMAScript 模块。在 Worker 中运行时使用浏览器的 Web Workers。
+
 <a id="runtime-factory-configuration"></a>
 
 TypeScript 工厂在创建 Emscripten 实例前复制宿主配置。同一个配置对象（包括冻结对象）可用于创建独立运行时，不会共享实例导出、堆或资源所有权。继承的 `locateFile` 和 `wasmBinary` 配置也会保留。
@@ -233,7 +236,7 @@ C++ 的 `VeroScript::WebAssembly::FRuntime` 支持语言选择、源代码检查
 
 <a id="compiler-diagnostics"></a>
 
-内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和产品版本 `0.2.1`；旧开发构建生成的包与缓存应从源码重建。
+内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和产品版本 `0.3.1`；旧开发构建生成的包与缓存应从源码重建。
 
 ## 交互输入所有权
 

@@ -84,7 +84,10 @@ def native_extension_contract(library, target, public_abi, implementation, packa
 		descriptor = Descriptor()
 		expected_id = {'Gui': 'veroscript-gui-tools', 'FontBackend': 'veroscript-font-backend'}.get(
 			business, 'veroscript-' + business.lower())
-		expected_roles = 8 if business == 'Gui' else 5 if business in {'Sdl3', 'FontBackend'} else 4
+		from veroscript_foundation_packages import native_roles
+		roles = native_roles(business, package_version)
+		expected_roles = sum(1 << index for index, role in enumerate(('bindings', 'compiler', 'provider', 'cli'))
+						 if role in roles)
 		if (query(0x101, ctypes.sizeof(descriptor), ctypes.byref(descriptor)) != 0x101 or
 				descriptor.size != ctypes.sizeof(descriptor) or descriptor.api != 0x101 or
 				descriptor.id != expected_id.encode('ascii') or descriptor.version.decode('ascii') != package_version or

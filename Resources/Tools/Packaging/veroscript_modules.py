@@ -14,7 +14,8 @@ import tempfile
 import tarfile
 import zipfile
 
-from veroscript_products import FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, clean_functional_payload, verify_module_payload
+from veroscript_products import (FEATURE_BACKEND_BUSINESSES, FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES,
+	MODULE_PACKAGE_NAMES, MODULE_SOURCE_DIRECTORIES, SDK_MODULE_BUSINESSES, clean_functional_payload, verify_module_payload)
 from veroscript_release import TARGETS, binary_prefix, digest, native_identity, verify_windows_runtime
 from veroscript_locale_registry import load_locale_registry
 from veroscript_native_symbols import strip_linux_tree
@@ -55,9 +56,7 @@ def assemble_modules(repo, builds, destination, versions, target, selected, *, b
 		symbol_status.update(status)
 	return identities
 
-MODULE_SOURCES = {'Json': 'Modules/Network/VeroScriptJson',
-				  **{name: 'Modules/Network/VeroScript' + name for name in ('Network', 'Http', 'WebSocket')},
-				  **{name: 'Modules/Network/Backend/VeroScript' + name for name in ('Boost', 'Curl')}}
+MODULE_SOURCES = {business: MODULE_SOURCE_DIRECTORIES[business] for business in FEATURE_MODULE_BUSINESSES}
 
 
 def read_module_metadata(archive):
@@ -116,8 +115,10 @@ def module_selection(businesses, builds=None):
 	selected = set(businesses)
 	if not selected or not selected.issubset(SDK_MODULE_BUSINESSES):
 		raise ValueError('Select a registered SDK module business')
-	if selected.intersection({'Http', 'WebSocket', 'Boost', 'Curl'}):
+	if selected.intersection({'Http', 'WebSocket', 'P2P', 'Boost', 'Curl', 'DataChannel'}):
 		selected.add('Network')
+	if 'DataChannel' in selected:
+		selected.add('P2P')
 	if 'Curl' in selected:
 		selected.add('Http')
 	if 'Boost' in selected and builds:
@@ -146,6 +147,8 @@ def backend_services(business, flags=None):
 	flags = flags or {}
 	if business == 'Curl':
 		return ['http-client']
+	if business == 'DataChannel':
+		return ['p2p']
 	if business != 'Boost':
 		return []
 	services = ['network']
@@ -176,6 +179,9 @@ def verify_backend_identity(metadata, business):
 	elif business == 'Curl':
 		if services != ['http-client']:
 			raise ValueError('Invalid curl service identity')
+	elif business == 'DataChannel':
+		if services != ['p2p']:
+			raise ValueError('Invalid DataChannel service identity')
 	elif services:
 		raise ValueError('Frontend modules cannot advertise backend services')
 	if business != 'Boost' and 'boostRuntimeId' in metadata:
@@ -189,6 +195,10 @@ def required_notices(business, metadata):
 		return ['licenses/VeroScriptJson/jsoncons/LICENSE', 'licenses/VeroScriptJson/quickjs-regexp/LICENSE']
 	if business == 'Curl':
 		return ['licenses/VeroScriptCurl/curl/COPYING']
+	if business == 'DataChannel':
+		return ['licenses/VeroScriptDataChannel/' + path for path in (
+			'libdatachannel/LICENSE', 'libjuice/LICENSE', 'usrsctp/LICENSE.md', 'usrsctp/NOTICE.txt', 'plog/LICENSE',
+			'openssl/OpenSSL-LICENSE.txt', 'sources.json', 'patches/rtc-cleanup-thread-exit.patch', 'patches/rtc-relay-only.patch', 'patches/rtc-send-buffering.patch')]
 	if business == 'Boost':
 		return ['licenses/VeroScriptBoost/boost/LICENSE_1_0.txt'] + ([
 			'licenses/VeroScriptBoost/openssl/OpenSSL-LICENSE.txt',
@@ -197,7 +207,9 @@ def required_notices(business, metadata):
 
 
 def dependency_names(business, services=()):
-	dependencies = {'Network'} if business in {'Http', 'WebSocket', 'Boost', 'Curl'} else set()
+	dependencies = {'Network'} if business in {'Http', 'WebSocket', 'P2P', 'Boost', 'Curl', 'DataChannel'} else set()
+	if business == 'DataChannel':
+		dependencies.add('P2P')
 	if business == 'Curl' or 'http-server' in services:
 		dependencies.add('Http')
 	if any(service.startswith('websocket-') for service in services):
@@ -242,6 +254,12 @@ def binding_core_native_version(metadata):
 	return metadata.get('bindingCoreNativeVersion', metadata.get('bindingCoreVersion', ''))
 
 
+def datachannel_runtime_path(target):
+	system = TARGETS[target][0]
+	prefix, suffix = {'windows': ('', '.dll'), 'macos': ('lib', '.dylib'), 'linux': ('lib', '.so')}[system]
+	return f'lib/veroscript/modules/{prefix}VeroScriptDataChannel{suffix}'
+
+
 def verify_module_entries(entries, business, package_version, target, repo=None, *, file_digests=None):
 	"""Validate independent package contents, including native target and notices."""
 	if business in FOUNDATION_BUSINESSES:
@@ -270,11 +288,15 @@ def verify_module_entries(entries, business, package_version, target, repo=None,
 	base = 'VeroScript' + business
 	system, architecture = TARGETS[target]
 	static = 'lib/' + (base + '.lib' if system == 'windows' else 'lib' + base + '.a')
-	required = ['LICENSE', static, 'include/' + base + '/' + base + '.h',
+	required = ['LICENSE', 'include/' + base + '/' + base + '.h',
 				'lib/cmake/' + base + '/' + base + 'Config.cmake',
 				'lib/cmake/' + base + '/' + base + 'ConfigVersion.cmake']
+	if business != 'DataChannel' or system == 'windows':
+		required.append(static)
+	if business == 'DataChannel':
+		required.append(datachannel_runtime_path(target))
 	catalogs = []
-	if business not in {'Boost', 'Curl'}:
+	if business not in FEATURE_BACKEND_BUSINESSES:
 		prefix = f'share/{base}/Resources/Localization/'
 		filename = business.lower() + '.json'
 		if repo is None:
@@ -311,6 +333,8 @@ def verify_module_entries(entries, business, package_version, target, repo=None,
 			raise ValueError('Invalid feature module localization: ' + path)
 	if business != 'Boost' and any('VeroScriptBoostRuntime' in path for path in entries):
 		raise ValueError('Only Boost may distribute its runtime')
+	if business != 'DataChannel' and datachannel_runtime_path(target) in entries:
+		raise ValueError('Only DataChannel may distribute its runtime')
 	if any('VeroScriptNetworkRuntime' in path for path in entries):
 		raise ValueError('Obsolete Network runtime payload')
 	for path, (data, _) in entries.items():
@@ -350,17 +374,18 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 	if destination.exists() and any(destination.iterdir()):
 		raise ValueError('Feature module staging requires an empty directory')
 	settings = build_cache(build)
-	expected_source = repo / ('Modules/Network/VeroScriptJson' if business == 'Json' else MODULE_SOURCES[business] if business in {'Boost', 'Curl'} else 'Modules/Network')
+	expected_source = repo / ('Modules/Network/VeroScriptJson' if business == 'Json' else MODULE_SOURCES[business] if business in FEATURE_BACKEND_BUSINESSES else 'Modules/Network')
 	allowed_sources = {repo, expected_source, repo / 'Modules/Network'}
 	if business in {'Network', 'Http', 'WebSocket'}:
-		allowed_sources.update(repo / MODULE_SOURCES[name] for name in ('Boost', 'Curl'))
+		allowed_sources.update(repo / MODULE_SOURCES[name] for name in FEATURE_BACKEND_BUSINESSES)
 	if Path(settings['CMAKE_HOME_DIRECTORY']).resolve() not in allowed_sources:
 		raise ValueError('Feature module build belongs to another source tree')
 	binding_option = 'VEROSCRIPT_JSON_BUILD_BINDINGS' if business == 'Json' else 'VEROSCRIPT_NETWORK_BUILD_BINDINGS'
 	if bindings and not enabled(settings.get(binding_option, 'OFF')):
 		raise ValueError('Script SDK requested from a data-only build')
-	if business in {'Http', 'WebSocket'} and not enabled(settings.get('VEROSCRIPT_BUILD_' + business.upper(), 'OFF')):
-		raise ValueError('Requested protocol is disabled in the build')
+	if business in {'Http', 'WebSocket', 'P2P', 'DataChannel'} and not enabled(settings.get('VEROSCRIPT_BUILD_' + business.upper(), 'OFF')):
+		if business != 'P2P' or not enabled(settings.get('VEROSCRIPT_BUILD_DATACHANNEL', 'OFF')):
+			raise ValueError('Requested protocol is disabled in the build')
 	cmake = settings.get('CMAKE_COMMAND', 'cmake')
 	destination.mkdir(parents=True, exist_ok=True)
 	for component in ['VeroScript' + business] + (['VeroScript' + business + 'Bindings'] if bindings else []):
@@ -411,7 +436,7 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 	if business != 'Json':
 		identity = build / ('veroscript-network-identity-' + config + '.txt')
 		metadata['networkImplementationId'] = digest(identity)
-	if business in {'Boost', 'Curl'}:
+	if business in FEATURE_BACKEND_BUSINESSES:
 		metadata['backendServices'] = backend_services(business, settings)
 	if business == 'Boost':
 		metadata['nativeTls'] = enabled(settings.get('VEROSCRIPT_NETWORK_TLS', 'OFF'))
@@ -420,7 +445,8 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 		metadata['boostRuntimeId'] = digest(runtime)
 	static_ssl = enabled(settings.get('OPENSSL_USE_STATIC_LIBS', 'ON' if target.startswith('win-') else 'OFF'))
 	if ((business == 'Boost' and enabled(settings.get('VEROSCRIPT_NETWORK_TLS', 'OFF')) and not static_ssl)
-			or (business == 'Curl' and bundled_curl and not target.startswith('win-'))):
+			or (business == 'Curl' and bundled_curl and not target.startswith('win-'))
+			or (business == 'DataChannel' and not static_ssl)):
 		metadata['systemDependencies'].append('OpenSSL >= 3.0')
 	# This is an identity of the actual package payload, independent of the
 	# compiler/build directory. The enclosing release also hashes the archive.

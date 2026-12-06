@@ -1,0 +1,12 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageId>VeroScript.VisualBasicTranspiler</PackageId>
+		<Description>Translates supported Visual Basic source to VeroScript.</Description>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="../VeroScriptVisualBasicFrontend/VeroScriptVisualBasicFrontend.csproj" />
+	</ItemGroup>
+</Project>

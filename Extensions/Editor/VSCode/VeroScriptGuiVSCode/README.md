@@ -23,7 +23,7 @@ The base extension continues to own `.vs`, LSP, DAP and Runtime selection. GUI e
 </Stack>
 ```
 
-3. For execution, select a complete matching GUI-enabled VeroScript Runtime with **VeroScript: Select Runtime**. Keep its `Vm/` module and native GUI providers available.
+3. Select the complete matching VeroScript Runtime with **VeroScript: Select Runtime**. Install and enable `vs-gui` in the project, with the required native providers for execution.
 4. Use **VeroScript GUI: Check GUI**, **Compile GUI Application** or **Preview GUI** from the Command Palette. Compilation produces a standard `.vsapp` application container.
 
 Preview launches a native application. A cold command can compile the complete GUI framework and take over a minute; use VS Code task controls to stop it if needed.
@@ -48,6 +48,8 @@ Preview launches a native application. A cold command can compile the complete G
 - `previewFrames`: `0` supplies no limit; positive frame limits apply to `.vswml` only. `.vs` and compiled applications own their execution loop.
 
 Relative settings use the owning workspace folder, or the selected file directory without a workspace. Run/compiler settings inherit the base extension. Check/compile use VM; preview inherits the run backend. GUI package environment selection does not configure the base LSP or debugger.
+
+The base extension’s Runtime language server discovers installed project packages for `.vs` analysis. Set `veroscript.lsp.environmentPath` when analysis should use an explicitly selected package environment.
 
 ## Tasks and scope
 

@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 #include "PackageInstalledInternal.h"
+#include "VeroScriptBackendSelection.h"
+#if VEROSCRIPT_PACKAGE_MANAGER_DESKTOP_VM
+#include "VeroScriptBytecodeVmAssembly.h"
+#endif
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
@@ -74,163 +78,10 @@ namespace VeroScript::Packages
 			    {"field", E.Field},
 			    {"dependencyChain", E.DependencyChain}};
 		}
-		FEnvironmentInput SelectEnvironment(const FEnvironmentSelection& Selection,
-		    const std::string& Startup, const std::string& Executable)
-		{
-			FEnvironmentInput Selected;
-			Selected.WorkingDirectory = NativePathText(Absolute(Startup, {}));
-			Selected.Root = Selection.Path.empty()
-			    ? Selected.WorkingDirectory
-			    : NativePathText(Absolute(Selection.Path, Selected.WorkingDirectory));
-			if (Selection.ComponentRoot)
-			{
-				FDiagnostic E;
-				bool Found = false;
-				auto ComponentPath = Selected.Root;
-				bool Ok = Selection.Path.empty() ? DiscoverComponent(Executable, Selected, Found, E)
-				                                 : DiscoverComponentRoot(ComponentPath, Selected, Found, E);
-				if (!Ok)
-				{
-					throw FFailure(E.Code, E.Message, E.Field);
-				}
-				if (!Found)
-				{
-					Fail("component-missing", "--root requires a verified Runtime or SDK component");
-				}
-				Selected.WorkingDirectory = NativePathText(Absolute(Startup, {}));
-			}
-			return Selected;
-		}
-		bool MaybeLoad(FPackageManager& M, FEnvironmentInput I, const FClientOptions& O,
-		    std::shared_ptr<const FInstalledEnvironment>& Out, FDiagnostic& E)
-		{
-			FEnvironmentLayout L;
-			if (!ResolveEnvironment(I, L, E))
-			{
-				return false;
-			}
-			if (!fs::exists(U8Path(L.State)))
-			{
-				if (fs::exists(U8Path(L.Management) / "transaction.json"))
-				{
-					Fail("recovery-required", "installation transaction needs writer recovery");
-				}
-				if (fs::exists(U8Path(L.Requirements)))
-				{
-					auto P =
-					    Project(Parse(Read(U8Path(L.Requirements), O.Limits.MaxManifestBytes), O.Limits));
-					if (!P.value("dependencies", J::object()).empty())
-					{
-						Fail("environment-uninstalled",
-						    "declared packages are not installed; run install explicitly");
-					}
-				}
-				Out.reset();
-				return true;
-			}
-			return M.Load(I, Out, E, O);
-		}
 	} // namespace
 	bool IsPackageCommand(std::string_view S)
 	{
 		return S == "env" || Commands.count(std::string(S)) != 0;
-	}
-	bool ParseEnvironmentOption(std::string_view Option, std::string_view Next,
-	    FEnvironmentSelection& Selection, unsigned& Consumed, FDiagnostic& E)
-	{
-		Consumed = 0;
-		E = {};
-		try
-		{
-			if (Option == "--root" || Option.rfind("--root=", 0) == 0)
-			{
-				if (Option != "--root")
-				{
-					Fail("option-value", "--root accepts no value; use --path for a directory");
-				}
-				if (Selection.ComponentRoot)
-				{
-					Fail("environment-selector", "duplicate --root selector");
-				}
-				Selection.ComponentRoot = true;
-				Consumed = 1;
-			}
-			else if (Option == "--path" || Option.rfind("--path=", 0) == 0)
-			{
-				if (!Selection.Path.empty())
-				{
-					Fail("environment-selector", "duplicate --path selector");
-				}
-				auto Path = Option == "--path" ? Next : Option.substr(7);
-				if (Path.empty() || (Option == "--path" && Path.front() == '-'))
-				{
-					Fail("option-value", "--path requires a directory");
-				}
-				Selection.Path = std::string(Path);
-				Consumed = Option == "--path" ? 2 : 1;
-			}
-			else if (Option == "--project" || Option.rfind("--project=", 0) == 0 || Option == "--user" ||
-			    Option.rfind("--user=", 0) == 0)
-			{
-				Fail("unknown-option", "unknown environment option", std::string(Option));
-			}
-			return true;
-		}
-		catch (const FFailure& X)
-		{
-			E = X.Diagnostic;
-			return false;
-		}
-	}
-	bool ResolveRunEnvironment(const FRunEnvironmentRequest& R,
-	    std::shared_ptr<const FInstalledEnvironment>& Out, FDiagnostic& E)
-	{
-		try
-		{
-			Out.reset();
-			E = {};
-			FPackageManager M;
-			if (R.Selection.ComponentRoot || !R.Selection.Path.empty())
-			{
-				return MaybeLoad(M, SelectEnvironment(R.Selection, R.StartupDirectory, R.Executable),
-				    R.Options, Out, E);
-			}
-			auto Startup = Absolute(R.StartupDirectory, {});
-			auto Directory =
-			    R.EntryFile.empty() ? Startup : Absolute(R.EntryFile, NativePathText(Startup)).parent_path();
-			auto ProjectRoot = FindProjectRoot(Directory, R.WorkspaceBoundary);
-			FEnvironmentInput Selected;
-			Selected.WorkingDirectory = NativePathText(Startup);
-			if (!ProjectRoot.empty())
-			{
-				Selected.Root = ProjectRoot;
-				return MaybeLoad(M, Selected, R.Options, Out, E);
-			}
-			bool Found = false;
-			if (!DiscoverComponent(R.Executable, Selected, Found, E))
-			{
-				return false;
-			}
-			if (!Found)
-			{
-				return true;
-			}
-			Selected.WorkingDirectory = NativePathText(Startup);
-			return MaybeLoad(M, Selected, R.Options, Out, E);
-		}
-		catch (const FFailure& X)
-		{
-			E = X.Diagnostic;
-			Out.reset();
-			return false;
-		}
-		catch (const std::exception& X)
-		{
-			E.Code = "environment-selection";
-			E.Message = X.what();
-			Out.reset();
-			return false;
-		}
 	}
 	int RunPackageCommand(const std::vector<std::string>& Args, const std::string& Startup,
 	    const std::string& Executable, std::ostream& Output, std::ostream& Errors,
@@ -379,6 +230,31 @@ namespace VeroScript::Packages
 					Flag();
 					Q.Options.SkipHooks = true;
 				}
+				else if (Key == "--vm-backend")
+				{
+					if (Env || (Q.Operation != EOperation::Install && Q.Operation != EOperation::Uninstall))
+					{
+						Fail("argument-conflict", "--vm-backend configures package install and uninstall hooks");
+					}
+					const auto VmChoice = Get();
+					if (VmChoice.empty())
+					{
+						Fail("option-value", "--vm-backend requires auto, none, vs-bytecode, a file or a directory", Key);
+					}
+					Q.Options.bDisableVmBackend = VmChoice == DisabledBackend;
+					Q.Options.VmBackendPath.clear();
+					if (Q.Options.bDisableVmBackend || VmChoice == AutomaticBackend || VmChoice == "vs-bytecode")
+					{
+						continue;
+					}
+					const auto Path = U8Path(VmChoice);
+					if (Path.has_root_name() && !Path.has_root_directory())
+					{
+						Fail("invalid-path", "drive-relative paths are not supported", Key);
+					}
+					Q.Options.VmBackendPath = PathUtil::ToUtf8(
+					    (Path.is_absolute() ? Path : U8Path(Startup) / Path).lexically_normal());
+				}
 				else if (Key == "--allow-http")
 				{
 					Flag();
@@ -498,7 +374,8 @@ namespace VeroScript::Packages
 					       "--registry-api=<https-url>; --mirror=<https-url>; --proxy=<url>; "
 					       "--ca-file=<file>\n  --credential-env=<name>; --credential-scope=<url>; "
 					       "--timeout-ms=<n>\n  --allow-hooks; --skip-hooks (uninstall only); "
-					       "--input=name=<json>; --secret-env=name=ENV\n  --output=<path>; --lang=<tag>; "
+						       "--vm-backend=<auto|none|vs-bytecode|file-or-directory> (hooks)\n  "
+						       "--input=name=<json>; --secret-env=name=ENV\n  --output=<path>; --lang=<tag>; "
 					       "--stdlib-path=<directory>; --target=<target-json>\n"
 					    << "  --application-options=<file>  Explicit distribution trust service options\n"
 					    << "  Default official API: " << DefaultOfficialApi << '\n';
@@ -509,6 +386,15 @@ namespace VeroScript::Packages
 					Fail("unknown-option", "unknown package option", Key);
 				}
 			}
+			#if VEROSCRIPT_PACKAGE_MANAGER_DESKTOP_VM
+			if (!Env && Q.Options.AllowHooks && !Q.Options.SkipHooks && !Q.Options.bDisableVmBackend &&
+			    Q.Options.VmBackendPath.empty() &&
+			    (Q.Operation == EOperation::Install || Q.Operation == EOperation::Uninstall) &&
+			    U8Path(Executable).is_absolute())
+			{
+				Q.Options.VmBackendPath = BytecodeVm::RuntimeLibraryPath(Executable);
+			}
+			#endif
 			if (!ProtectionOptions.empty())
 			{
 				if (!ProtectionFactory)

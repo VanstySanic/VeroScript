@@ -22,7 +22,8 @@ VeroScript est un langage de script embarquable et multiplateforme. Il fournit u
 | --- | --- |
 | Runtime et SDK pour ordinateur | Windows (x86, x64, ARM64), Linux (x64, ARM64), macOS (x64, ARM64) |
 | Intégration mobile | Adaptateurs Android et iOS expérimentaux |
-| Navigateurs et hôtes JavaScript | SDK WebAssembly |
+| Navigateurs et hôtes WebAssembly | SDK WebAssembly |
+| Intégrations linguistiques de bureau | [Téléchargements JavaScript, TypeScript, Lua, Rust et Visual Basic](../User/fr-FR/toolchain/source-adapters.md) |
 
 La disponibilité et le niveau de validation varient selon le produit et la version. Consultez les guides, les dépendances et les capacités des moteurs dans la [présentation du déploiement multiplateforme](../Overview/fr-FR/index.md#déploiement-multiplateforme).
 

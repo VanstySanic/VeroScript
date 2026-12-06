@@ -101,6 +101,13 @@ namespace VeroScript::AsmJit
 			return ExecutionStatus.Error ? *ExecutionStatus.Error : Services.HasError();
 		}
 
+		VEROSCRIPT_ASMJIT_HOT_INLINE bool HasPendingControlTransfer() const noexcept
+		{
+			return ExecutionStatus.PendingException && ExecutionStatus.ExitRequested
+				? *ExecutionStatus.PendingException || *ExecutionStatus.ExitRequested
+				: Services.HasPendingControlTransfer();
+		}
+
 		bool JitInvokeFunctionF64Fast(std::uint16_t FunctionIndex,
 			const double* Arguments,
 			std::uint8_t ArgumentCount,
@@ -151,6 +158,8 @@ namespace VeroScript::AsmJit
 			std::uint32_t CallSiteOffset = 0xFFFFFFFFu);
 
 		bool JitLoadGlobal(std::uint16_t Slot, FValue& OutValue);
+
+		bool JitLoadGlobalForLength(std::uint16_t Slot, FValue& OutValue, bool& bIsLength);
 
 		bool JitStoreGlobal(std::uint16_t Slot, FValue Value);
 
@@ -440,6 +449,8 @@ namespace VeroScript::AsmJit
 			bool& bOutHandled);
 
 		bool JitLoadThisField(std::uint16_t NameIndex, FValue& OutValue);
+		bool JitTryLoadStringFieldLength(const FObjectHandle* Receiver, std::uint16_t NameIndex,
+			std::int64_t& OutLength, bool& bOutHandled);
 
 		bool JitStoreThisField(std::uint16_t NameIndex, FValue Value);
 
@@ -783,13 +794,6 @@ namespace VeroScript::AsmJit
 			std::initializer_list<std::string> Arguments = {});
 
 		void PushCallResult(FValue Value);
-
-		VEROSCRIPT_ASMJIT_HOT_INLINE bool HasPendingControlTransfer() const noexcept
-		{
-			return ExecutionStatus.PendingException && ExecutionStatus.ExitRequested
-				? *ExecutionStatus.PendingException || *ExecutionStatus.ExitRequested
-				: Services.HasPendingControlTransfer();
-		}
 
 		bool IsExitRequested() const noexcept
 		{

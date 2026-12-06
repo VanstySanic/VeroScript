@@ -1,0 +1,26 @@
+{
+	"name": "veroscript",
+	"version": "0.3.1",
+	"description": "Native Node.js host bindings for VeroScript",
+	"private": true,
+	"license": "MIT",
+	"engines": { "node": ">=18" },
+	"main": "./index.cjs",
+	"types": "./index.d.ts",
+	"bin": { "veroscript-js": "./Tools/cli.cjs" },
+	"peerDependencies": { "typescript": "~5.9.0" },
+	"peerDependenciesMeta": { "typescript": { "optional": true } },
+	"exports": {
+		".": {
+			"import": { "types": "./index.d.ts", "default": "./index.mjs" },
+			"require": { "types": "./index.d.cts", "default": "./index.cjs" }
+		},
+		"./tools": {
+			"import": { "types": "./Tools/index.d.mts", "default": "./Tools/index.mjs" },
+			"require": { "types": "./Tools/index.d.cts", "default": "./Tools/index.cjs" }
+		}
+	},
+	"type": "module",
+	"files": ["index.*", "binding-definition.cjs", "Tools", "veroscript.node", "veroscript-js-aot", "veroscript-js-aot.exe",
+		"*.dll", "*.so", "*.so.*", "*.dylib", "LICENSE", "licenses", "stdlib", "localization"]
+}

@@ -85,7 +85,7 @@ function Get-RequiredCMakeBool([string]$Name)
 
 if ($BuildPreset)
 {
-	& cmake --build --preset $BuildPreset --target VeroScript VeroScriptTooling VeroScriptCli VeroScriptLsp VeroScriptDap
+	& cmake --build --preset $BuildPreset --target VeroScript VeroScriptTooling VeroScriptCli VeroScriptLsp VeroScriptDap VeroScriptBytecodeVm
 	if ($LASTEXITCODE -ne 0) { throw "Core SDK build failed ($LASTEXITCODE)." }
 	if ((Get-RequiredCMakeBool 'VEROSCRIPT_BUILD_APPLICATION') -eq 1) {
 		& cmake --build --preset $BuildPreset --target VeroScriptRuntime VeroScriptLauncher

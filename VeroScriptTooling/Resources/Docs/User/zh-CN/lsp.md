@@ -36,6 +36,12 @@ JSON 错误会写入错误流。
 
 文档更新按接收顺序应用。语义 token 分析使用独立工作线程及自有文档/绑定快照，因此着色期间仍可响应悬停和补全。未变化文档会复用有效的解析快照与完整 token 流。文档和依赖变化使相关结果失效；分析设置、受监视文件及绑定变化触发重新分析。仅调整请求预算、跟踪或结果上限会保留语义快照；工作区扫描上限更新符号搜索，不清除已解析程序。复用前还会检查磁盘依赖的时间戳与大小。被替代的分析返回 `-32801`，不能发布过时 token。
 
+<a id="installed-gui-diagnostics"></a>
+
+对已启用安装态 GUI 分析的项目，文档诊断在后台执行。准备结果通过校验后，切换近期使用的文档时可复用它来响应语义标记、跳转到定义、悬停、补全和签名帮助。文档、其输入或包环境发生变化时，受影响的准备结果可能失效并触发重新分析。
+
+大型 GUI 项目在编辑后，语义着色请求可能超时。可在当前文档版本的后台分析完成后重试。达到 5 秒目标所需的性能优化已推迟到 0.3.1 之后。
+
 关闭并重新打开同一 URI 会开始新的文档生命周期：即使版本号重新开始，旧语义 token 结果 ID 也会清除。携带旧 ID 的 delta 请求会收到完整 token 数据；后续请求应使用新返回的 `resultId`。
 
 预算从协议线程开始调度请求时计算；语义分析队列的等待时间计入预算，输入队列的等待时间不计入。取消返回 `-32800`，超时返回 `-32001`。排队中的过期请求无需等当前分析结束即可释放。为兼容旧配置，仅设置 `lspRequestTimeoutMs` 时，它也会设置分析预算；请显式设置 `lspAnalysisTimeoutMs` 来分开两类预算。跟踪包含 `lex`、`preprocess`、`parse`、导入路径解析（`imports`）、符号、查询、编码及分析队列耗时。`load` 包含其内部解析、预处理和导入阶段，不能把这些耗时直接相加。
@@ -59,8 +65,6 @@ JSON 错误会写入错误流。
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -91,7 +95,7 @@ JSON 错误会写入错误流。
 | `allowCircularImports` | 布尔值 | 是否允许循环模块依赖。 |
 | `allowProjectWideAccess` | 布尔值 | 是否允许项目范围共享未导出声明。 |
 | `lspRequestTimeoutMs` | 整数 | 交互请求的超时毫秒数（50–30000），默认 2000。 |
-| `lspAnalysisTimeoutMs` | 整数 | 语义 full/delta 的预算毫秒数（50–30000），默认 5000。 |
+| `lspAnalysisTimeoutMs` | 整数 | 语义 full/delta 的预算毫秒数（50–30000），默认 5000。若项目使用已安装的包，显式设置任一超时项也会让后台诊断采用生效后的分析预算。两个选项均未覆盖时，新启动的服务器对后台诊断单独使用 60000 毫秒的预算。 |
 | `lspTraceAnalysis` | boolean | 通过 `window/logMessage` 输出分析阶段耗时，默认 false。 |
 | `maxCompletionItems` | 整数 | 单次补全的最大条目数（32–5000）；被截断的列表会标记为不完整。 |
 | `maxWorkspaceSymbolResults` | 整数 | 单次 `workspace/symbol` 返回的最大符号数（64–20000）。 |
@@ -258,9 +262,15 @@ JSON-RPC `-32601`；当方法要求特定文档或位置而参数格式错误时
 
 ## 宿主提供的模块源码
 
-宿主可以提供已解析的模块环境和编译处理器。标准 Runtime 服务器不会自动沿用 CLI 的包选择，也不会自动获得应用的原生回调。请使用与所编辑程序一致的导入路径、绑定目录和宿主服务；绑定目录提供描述，不会安装可执行处理器。
+独立 Runtime 语言服务器按打开文件选择已安装的包。它在所属工作区文件夹内查找最近的项目。文件同时属于多个工作区时，使用范围最小的工作区文件夹作为边界。工作区外的文件从自身目录查找。显式传入空工作区列表时也是如此。未选中项目时，可以使用当前 Runtime 或 SDK 组件环境。
 
-当 `capabilities.experimental.veroscriptModuleEnvironment` 声明 `moduleSourceMethod` 时，支持此能力的客户端可以通过该方法（`veroscript/moduleSource`），以只读方式打开返回的 `veroscript-module:` 位置。这些内容是源码快照，不是可编辑的工作区文件。服务器重启或编译指纹改变后，应从所属源码重新跳转；模块不存在或无权访问时返回 `null`。普通磁盘源码仍使用文件 URI。
+项目在工作区边界外时，可将 `initializationOptions.veroscript.packageEnvironmentPath` 设为项目目录。相对路径以服务器启动目录为基准。将 `packageComponentRoot` 设为 `true` 可选择经验证的 Runtime 或 SDK 组件。通过 Tooling API 传入固定模块环境的宿主继续使用该环境。
+
+分析读取已安装包的公开模块和绑定目录，并在包状态变化后重新加载。请显式运行包管理器安装依赖或恢复待处理的事务。环境不可用时，服务器日志会标明项目及包管理器诊断代码。
+
+磁盘源码使用文件 URI。支持动态模块源码的客户端在初始化时将 `capabilities.experimental.veroscriptModuleEnvironment.dynamicModuleSources` 设为 `true`。服务器应答声明相同能力后，将导航结果中的完整 `veroscript-module:` URI 放到 `veroscript/moduleSource` 请求的 `uri` 字段。URI 携带项目、安装代际和编译快照，响应返回对应身份和只读源码。快照过期时服务器返回 `-32801`，客户端可提示重新跳转。固定宿主环境仍在初始化时公布编译指纹，源码不可用时返回 `null`。
+
+对于编译库中的普通类型声明，语言服务器可以只读打开库中保留的预处理文本。此视图的 `veroscript/moduleSource` 响应包含 `sourceView: "preprocessed"`。无法验证源码文本或对应位置时，语言服务器会省略该位置。
 
 <a id="rename-line-endings"></a>
 

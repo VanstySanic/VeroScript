@@ -2,7 +2,7 @@
 
 [可替换 VM 后端](vm-backends.md)
 
-字节码采用固定标识 `VSBC`，格式版本跟随产品版本，当前均为 `0.2.1`。旧开发构建的产物须重新生成。
+字节码采用固定标识 `VSBC`，格式版本跟随产品版本，当前均为 `0.3.1`。旧开发构建的产物须重新生成。
 
 核心拥有语言实现，是原生适配器的依赖根。其公共范围包括 lexer、parser、AST、preprocessor、compiler、bytecode、VM、代码生成、JIT、模块加载、包、调试、宿主绑定、反射、序列化、并发、变更机制与区域设置选择。
 
@@ -52,11 +52,11 @@ Core 提供程序、值、逻辑帧、语言操作、执行控制和调度；完
 
 参阅[预处理器 — 公开宏](../../User/zh-CN/language-basics/preprocessor.md#exported-macro-contract)。
 
-VSBC 0.2.1 还在尾部保存经过校验的公开宏表；源码缓存和 `.vslib` 库保留该表，`.vsapp` 写入空表。旧二进制包和字节码缓存都需重新生成。模块预处理在最终输出的导入路径处暂停，目标接口准备完成后恢复；模块准备使用有界的堆上栈。
+`VSBC` 还在尾部保存经过校验的公开宏表；源码缓存和 `.vslib` 库保留该表，`.vsapp` 写入空表。旧二进制包和字节码缓存都需重新生成。模块预处理在最终输出的导入路径处暂停，目标接口准备完成后恢复；模块准备使用有界的堆上栈。
 
 ## 编译期注解处理
 
-冻结后的原生处理器注册表通过 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等价于 `@Name()`，保留有序标记、命名标量参数及嵌套分组；未知注解仍为元数据。单一声明阶段先绑定用户补定义，再生成方法正文及辅助方法，随后复用普通检查、虚方法分派及泛型代入。跨文件定义需要加载声明和实现模块。包保留生成成员及开放模板，消费时无需生产者处理器。Tooling 公开只读 `GeneratedDocuments`，嵌入工具负责显示虚拟文档；独立工具不会自动加载原生处理器，由宿主注册。C# / Python 通过 Interop 接入原生服务句柄。VSBC 0.2.1 保存结构化注解及生成操作，旧缓存和二进制包须重新生成。原生样例位于 `VeroScript/Resources/Examples/AnnotationProcessing`。
+冻结后的原生处理器注册表通过 `FCompileOptions.AnnotationProcessing`、C++ Engine/Session、Tooling 或 `FCodegenOptions` 接入。裸 `@Name` 等价于 `@Name()`，保留有序标记、命名标量参数及嵌套分组；未知注解仍为元数据。单一声明阶段先绑定用户补定义，再生成方法正文及辅助方法，随后复用普通检查、虚方法分派及泛型代入。跨文件定义需要加载声明和实现模块。包保留生成成员及开放模板，消费时无需生产者处理器。Tooling 公开只读 `GeneratedDocuments`，嵌入工具负责显示虚拟文档；独立工具不会自动加载原生处理器，由宿主注册。C# / Python 通过 Interop 接入原生服务句柄。`VSBC` 保存结构化注解及生成操作，旧缓存和二进制包须重新生成。原生样例位于 `VeroScript/Resources/Examples/AnnotationProcessing`。
 
 CLI 回归已覆盖两个库各自编译属性实例化，以及裁剪调试信息后的应用包执行。
 

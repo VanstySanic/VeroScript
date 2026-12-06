@@ -20,7 +20,7 @@ from veroscript_applications import verify_application_payload
 from veroscript_business_release import ALL_BUSINESSES, business_root, publish_businesses, verify_collection
 from veroscript_packages import stage_package_manager_sdk
 from veroscript_ide import check_ide_prerequisites
-from veroscript_products import IDE_PRODUCTS
+from veroscript_products import IDE_PRODUCTS, SDK_MODULE_BUSINESSES
 from veroscript_release import archive_entries, digest, verify_release, write_manifest
 from veroscript_vm import install
 from veroscript_csharp_packages import PACKAGE_IDS, stage_csharp_packages
@@ -34,6 +34,32 @@ class PackagingReviewTests(unittest.TestCase):
 		self.addCleanup(temporary.cleanup)
 		self.root = Path(temporary.name).resolve()
 		(self.root / '.tmp').mkdir()
+
+	def test_unix_cpp_sdk_uses_the_normalized_application_switch(self):
+		producer_path = Path(__file__).resolve().parents[1] / 'package-veroscript-all.py'
+		spec = importlib.util.spec_from_file_location('unix_release_producer', producer_path)
+		producer = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(producer)
+		build = self.root / 'build'
+		(build / 'bin').mkdir(parents=True)
+		(build / 'lib').mkdir()
+		for file in ('bin/veroscript', 'lib/libVeroScript.a', 'lib/libVeroScriptInterop.so'):
+			(build / file).touch()
+		versions = {'nativeVersion': '0.3.1', 'businesses': {'CoreSDK': '0.3.1', 'Cpp': '0.3.1'}}
+		args = type('Arguments', (), {'release_versions': versions})()
+		repo = producer_path.parents[3]
+		for value, switch in (('TRUE', 1), ('YES', 1), ('Y', 1), ('OFF', 0), ('MISSING-NOTFOUND', 0)):
+			with self.subTest(value=value):
+				(build / 'CMakeCache.txt').write_text(
+					f'CMAKE_CXX_COMPILER:FILEPATH=c++\nVEROSCRIPT_BUILD_APPLICATION:BOOL={value}\n', encoding='utf-8')
+				stage = self.root / value
+				stage.mkdir()
+				with patch.object(producer, 'LinuxNativeSymbols', return_value=None), patch.object(producer, 'run', side_effect=['compiler', '{}', None]):
+					release = producer.Release(args, repo, stage, build, 'linux-x64')
+					release.config('cpp', stage / 'sdk')
+				config = (stage / 'sdk/lib/cmake/VeroScriptCpp/VeroScriptCppConfig.cmake').read_text(encoding='utf-8')
+				self.assertIn(f'\tif({switch})\n\t\tset_property(TARGET VeroScript::VeroScriptCpp APPEND PROPERTY\n'
+							  '\t\t  INTERFACE_LINK_LIBRARIES VeroScript::VeroScriptApplication)', config)
 
 	def test_windows_interop_producer_stages_runtime_before_consumption(self):
 		powershell = shutil.which('pwsh') or shutil.which('powershell')
@@ -115,6 +141,75 @@ if (($Calls -join ',') -cne 'runtime,consumer,archive')
 			'-Producer', str(producer), '-Stage', str(self.root)], capture_output=True, encoding='utf-8', errors='replace')
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+	def test_windows_full_producer_stages_all_registered_sdk_modules(self):
+		powershell = shutil.which('pwsh') or shutil.which('powershell')
+		if not powershell:
+			self.skipTest('PowerShell is required to execute the Windows producer segment')
+		producer = Path(__file__).resolve().parents[1] / 'package-veroscript-all.ps1'
+		registry = self.root / 'registry.json'
+		registry.write_text(json.dumps({'sdkModuleBusinesses': SDK_MODULE_BUSINESSES}), encoding='utf-8')
+		script = self.root / 'feature-arguments.ps1'
+		script.write_text(r'''
+param([string]$Producer, [string]$Registry)
+$ErrorActionPreference = 'Stop'
+$Source = [IO.File]::ReadAllText($Producer)
+$Start = $Source.IndexOf('$FeatureArguments =')
+$End = $Source.IndexOf('$GuiIdeFixtureRoot =', $Start)
+if ($Start -lt 0 -or $End -le $Start) { throw 'Feature producer segment is absent' }
+$ReleaseConfiguration = Get-Content -LiteralPath $Registry -Raw | ConvertFrom-Json
+$PackagingRoot = Split-Path -Parent $Producer
+$FeatureSegment = $Source.Substring($Start, $End - $Start).Replace('$PSScriptRoot', '$PackagingRoot')
+. ([ScriptBlock]::Create($FeatureSegment))
+ConvertTo-Json -InputObject $FeatureArguments -Compress
+''', encoding='utf-8')
+		result = subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(script),
+			'-Producer', str(producer), '-Registry', str(registry)], capture_output=True, encoding='utf-8', errors='replace')
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		arguments = json.loads(result.stdout)
+		self.assertEqual([arguments[index + 1] for index, value in enumerate(arguments) if value == '--business'],
+			list(SDK_MODULE_BUSINESSES))
+
+	def test_windows_component_cleanup_accepts_a_dedicated_external_stage(self):
+		powershell = shutil.which('pwsh') or shutil.which('powershell')
+		if not powershell:
+			self.skipTest('PowerShell is required to execute the Windows component cleanup')
+		repo = self.root / 'repo'
+		repo.mkdir()
+		script = self.root / 'cleanup-component.ps1'
+		script.write_text(r'''
+param([string]$Helper, [string]$RepoRoot, [string]$Stage, [string]$PythonExecutable)
+$ErrorActionPreference = 'Stop'
+. $Helper
+function python { & $PythonExecutable @args }
+Remove-VeroScriptAuxiliaryContent $Stage
+''', encoding='utf-8', newline='\n')
+		helper = Path(__file__).resolve().parents[1] / 'veroscript-output.ps1'
+		for managed in (False, True):
+			with self.subTest(managed=managed):
+				output = self.root / f'external output {managed}'
+				stage = output / '.VeroScriptRuntime-0.3.1-win-x64.stage-test'
+				docs = stage / 'docs'
+				docs.mkdir(parents=True)
+				(docs / 'guide.md').write_bytes(b'auxiliary')
+				(stage / 'LICENSE').write_bytes(b'license')
+				outside = output / 'README.md'
+				outside.write_bytes(b'unrelated')
+				if managed:
+					(output / 'release-index.json').write_text('{}', encoding='utf-8')
+				result = subprocess.run([powershell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+					'-File', str(script), '-Helper', str(helper), '-RepoRoot', str(repo),
+					'-Stage', str(stage), '-PythonExecutable', sys.executable],
+					capture_output=True, encoding='utf-8', timeout=30, errors='replace')
+				self.assertEqual((stage / 'LICENSE').read_bytes(), b'license')
+				self.assertEqual(outside.read_bytes(), b'unrelated')
+				if managed:
+					self.assertNotEqual(result.returncode, 0, result.stdout)
+					self.assertIn('release platform collection', result.stderr)
+					self.assertTrue(docs.is_dir())
+				else:
+					self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+					self.assertFalse(docs.exists())
+
 	def test_archiving_releases_only_the_private_root_copy(self):
 		path = Path(__file__).resolve().parents[1] / 'package-veroscript-all.py'
 		spec = importlib.util.spec_from_file_location('veroscript_archive_storage_review', path)
@@ -166,6 +261,8 @@ if (($Calls -join ',') -cne 'runtime,consumer,archive')
 					release.repo, release.work = tools.parents[2], work
 					release.versions = {'CoreSDK': '0.1.1'}
 					release.target, release.platform, release.arch = 'macos-x64', 'macos', 'x64'
+					if class_name == 'DesktopCrossRelease':
+						release.windows = False
 					bundle = work / ('core-sdk-bundle' if class_name == 'Release' else 'CoreSDK-bundle')
 					def run(*arguments, **kwargs):
 						command = list(map(str, arguments))

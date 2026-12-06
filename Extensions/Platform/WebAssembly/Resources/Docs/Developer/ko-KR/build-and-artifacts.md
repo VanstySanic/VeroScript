@@ -1,5 +1,10 @@
 # WebAssembly build와 artifact 계약
 
+## 빌드 및 검증 도구
+
+엔진은 Emscripten과 CMake로 빌드합니다. 검증한 Emscripten SDK 버전은 `4.0.23`입니다.
+검증에는 Node.js 20 이상, npm, Chromium 브라우저가 필요합니다. 검증한 Node.js 버전은 `24.19.0`입니다.
+
 ## Emscripten 모듈
 
 WebAssembly CMake target은 `VeroScriptWebAssembly`를 core에 link하고 shared module entry point에서 interactive input 지원 `veroscript-engine`, 미지원 `veroscript-engine-fast` 두 executable을 만듭니다. 둘 다 `stdlib/`, `localization/`을 virtual filesystem에 embed합니다.

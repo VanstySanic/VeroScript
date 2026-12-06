@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 """Verify .NET single-file installer payloads without executing the target apphost."""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import gzip
 import hashlib
 import io
@@ -20,9 +20,13 @@ import zlib
 
 from veroscript_products import NATIVE_TARGETS, installer_filename, verify_functional_payload
 
-# .NET 9 HostModel AppHost/HostWriter.cs and Bundle/{Manifest,FileEntry}.cs.
+# Version 6 of the HostModel bundle format, shared by .NET 9 and .NET 10.
 BUNDLE_SIGNATURE = bytes.fromhex('8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae')
 PART_PREFIX = 'VeroScriptInstaller.EmbeddedBundle.zip.'
+EXTERNAL_PAYLOAD_NAME = 'VeroScriptInstaller.Payload.zip'
+EXTERNAL_PAYLOAD_HASH_KEY = 'VeroScriptInstaller.ExternalBundleSha256'
+EMPTY_APPHOST_DIAGNOSTIC = ('The single-file installer is missing or empty. Check the selected .NET 10 SDK '
+                           'and single-file bundler, especially for outputs near or above 2 GiB.')
 BLOCK = 1024 * 1024
 PART_LIMIT = 1024 * BLOCK
 # Mirror InstallerConstants and InstallerBundleArchive extraction limits.
@@ -30,6 +34,38 @@ MAX_PAYLOAD_FILES = 200_000
 MAX_PAYLOAD_FILE_SIZE = 8 * 1024**3
 MAX_PAYLOAD_SIZE = 32 * 1024**3
 _VERIFIED_DOWNLOADS = set()
+
+
+def linux_uses_external_installer_payload(archive, target):
+	# A ZIP at the signed-32-bit boundary necessarily takes the current
+	# .NET single-file writer beyond its supported completed output length.
+	return target.startswith('linux-') and Path(archive).stat().st_size >= 2**31
+
+
+def installer_bundle_property(archive, target, *, force_external=False):
+	if force_external and not target.startswith('linux-'):
+		raise ValueError('An external installer payload requires a Linux target')
+	property_name = ('InstallerExternalBundleArchive'
+					 if force_external or linux_uses_external_installer_payload(archive, target)
+					 else 'InstallerBundleArchive')
+	return f'-p:{property_name}={archive}'
+
+
+def linux_installer_publish_can_retry(target, output_exe, publish_stdout, project=None):
+	if not target.startswith('linux-'):
+		return False
+	output = Path(output_exe)
+	if output.is_symlink() or not output.is_file() or output.stat().st_size != 0:
+		return False
+	project_name = Path(project).name if project is not None else 'VeroScriptInstaller.csproj'
+	pattern = re.compile(
+		r'^.*[/\\\\]InstallerBundleContent[.]targets[(][0-9]+,[0-9]+[)]: error *: '
+		+ re.escape(EMPTY_APPHOST_DIAGNOSTIC) + r' \[.*[/\\\\]' + re.escape(project_name) + r'\]$')
+	if isinstance(publish_stdout, bytes):
+		publish_stdout = publish_stdout.decode('utf-8', errors='replace')
+	errors = [line.strip() for line in (publish_stdout or '').splitlines()
+			  if re.search(r'(?:^|\s)error(?: [A-Z0-9]+)? *:', line, re.IGNORECASE)]
+	return bool(errors) and all(pattern.fullmatch(line) for line in errors)
 
 
 def _read(stream, size):
@@ -117,11 +153,13 @@ def _entry_chunks(stream, entry):
 		raise ValueError('Truncated installer content')
 
 
-def _assembly_metadata(assembly, key):
+def _assembly_metadata(assembly, key, *, required=True):
 	# ECMA-335 attribute prolog, two length-prefixed UTF-8 strings, no named arguments.
 	encoded = key.encode('ascii')
 	prefix = b'\x01\x00' + bytes([len(encoded)]) + encoded
 	positions = [match.end() for match in re.finditer(re.escape(prefix), assembly)]
+	if not positions and not required:
+		return None
 	if len(positions) != 1 or positions[0] >= len(assembly):
 		raise ValueError(f'Missing/ambiguous installer assembly metadata: {key}')
 	start = positions[0] + 1
@@ -278,20 +316,76 @@ def _verify_payload_manifest(stream, target, business, version, native_version=N
 		raise ValueError('Invalid embedded installer ZIP or manifest') from error
 
 
-def _verify_apphost(stream, target, expected_payload, product=None, *, scratch=None):
+def _verify_maintenance(stream, entries, assembly, target, destination=None):
+	from veroscript_release import native_identity
+	name = 'VeroScriptInstaller.Maintenance.exe'
+	key = b'VeroScriptInstaller.MaintenanceSha256'
+	entry = entries.get(name)
+	if not entry and key not in assembly:
+		return False
+	if not target.startswith('win-') or not entry or entry[1] <= 0:
+		raise ValueError('Invalid installer maintenance executable entry')
+	checksum = hashlib.sha256()
+	sample = bytearray()
+	output = Path(destination).open('xb') if destination is not None else nullcontext()
+	with output as extracted:
+		for part in _entry_chunks(stream, entry):
+			checksum.update(part)
+			sample.extend(part[:max(0, 4096 - len(sample))])
+			if extracted is not None:
+				extracted.write(part)
+	if (checksum.hexdigest() != _assembly_metadata(assembly, key.decode()).lower()
+			or native_identity(bytes(sample)) != NATIVE_TARGETS[target]):
+		raise ValueError('Installer maintenance executable checksum or architecture mismatch')
+	return True
+
+
+def export_installer_maintenance(path, target, destination):
+	with Path(path).open('rb') as stream:
+		entries = _bundle_entries(stream)
+		entry = entries.get('VeroScriptInstaller.dll')
+		if not entry or not 0 < entry[1] <= 64 * BLOCK:
+			raise ValueError('Missing/invalid VeroScript installer assembly')
+		assembly = b''.join(_entry_chunks(stream, entry))
+		return _verify_maintenance(stream, entries, assembly, target, destination)
+
+
+def _verify_external_payload(payload, declared, expected_payload, target, product):
+	if not re.fullmatch(r'[0-9a-fA-F]{64}', declared):
+		raise ValueError('Invalid installer assembly external bundle SHA-256')
+	if not 0 < payload.seek(0, os.SEEK_END) <= MAX_PAYLOAD_SIZE:
+		raise ValueError('External installer bundle size is invalid')
+	payload.seek(0)
+	actual = hashlib.file_digest(payload, 'sha256').hexdigest()
+	if actual != declared.lower() or (expected_payload is not None and actual != expected_payload):
+		raise ValueError('External installer payload differs from its verified bundle SHA-256')
+	if product:
+		_verify_payload_manifest(payload, target, *product)
+	return actual
+
+
+def _verify_apphost(stream, target, expected_payload, product=None, *, scratch=None, external_payload=None):
 	from veroscript_release import native_identity
 	stream.seek(0)
 	if native_identity(stream.read(4096)) != NATIVE_TARGETS[target]:
 		raise ValueError('Installer architecture mismatch')
 	entries = _bundle_entries(stream)
 	names = sorted(name for name in entries if name.casefold().startswith(PART_PREFIX.casefold()))
-	if (not 1 <= len(names) <= 32 or names != [f'{PART_PREFIX}{index:04d}' for index in range(len(names))]
-			or any(not 0 < entries[name][1] <= PART_LIMIT for name in names)):
-		raise ValueError('Invalid installer bundle content parts')
 	entry = entries.get('VeroScriptInstaller.dll')
 	if not entry or not 0 < entry[1] <= 64 * BLOCK:
 		raise ValueError('Missing/invalid VeroScript installer assembly')
 	assembly = b''.join(_entry_chunks(stream, entry))
+	_verify_maintenance(stream, entries, assembly, target)
+	external_hash = _assembly_metadata(assembly, EXTERNAL_PAYLOAD_HASH_KEY, required=False)
+	if external_hash is not None or external_payload is not None:
+		if (not target.startswith('linux-') or external_hash is None or external_payload is None
+				or names or _assembly_metadata(assembly, 'VeroScriptInstaller.BundleSha256', required=False)
+				or _assembly_metadata(assembly, 'VeroScriptInstaller.BundlePartCount', required=False)):
+			raise ValueError('External installer archive does not match the Linux apphost bundle layout')
+		return _verify_external_payload(external_payload, external_hash, expected_payload, target, product)
+	if (not 1 <= len(names) <= 32 or names != [f'{PART_PREFIX}{index:04d}' for index in range(len(names))]
+			or any(not 0 < entries[name][1] <= PART_LIMIT for name in names)):
+		raise ValueError('Invalid installer bundle content parts')
 	if _assembly_metadata(assembly, 'VeroScriptInstaller.BundlePartCount') != str(len(names)):
 		raise ValueError('Installer assembly content part count mismatch')
 	declared = _assembly_metadata(assembly, 'VeroScriptInstaller.BundleSha256').lower()
@@ -318,26 +412,42 @@ def _verify_apphost(stream, target, expected_payload, product=None, *, scratch=N
 		return actual
 
 
-def verify_apphost(path, target, expected_payload=None, *, product=None, scratch=None):
-	with Path(path).open('rb') as stream:
-		return _verify_apphost(stream, target, expected_payload, product, scratch=scratch)
+def verify_apphost(path, target, expected_payload=None, *, product=None, scratch=None, external_payload=None):
+	with ExitStack() as stack:
+		stream = stack.enter_context(Path(path).open('rb'))
+		payload = None
+		if external_payload is not None:
+			external = Path(external_payload)
+			if not external.is_file() or external.is_symlink():
+				raise ValueError('External installer payload must be a regular file')
+			payload = stack.enter_context(external.open('rb'))
+		return _verify_apphost(stream, target, expected_payload, product, scratch=scratch, external_payload=payload)
 
 
 def verify_linux_download(path, target, expected_payload=None, *, product=None, scratch=None):
 	executable = path.name.removesuffix('.tar.gz')
-	with gzip.open(path, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r|') as archive:
+	with gzip.open(path, 'rb') as compressed, tarfile.open(fileobj=compressed, mode='r|') as archive, ExitStack() as stack:
 		member = archive.next()
 		if member is None or not member.isfile() or member.name != executable or not member.mode & 0o111:
 			raise ValueError('Installer download archive identity/permissions mismatch')
-		with tempfile.TemporaryFile(dir=scratch) as program, archive.extractfile(member) as source:
+		program = stack.enter_context(tempfile.TemporaryFile(dir=scratch))
+		with archive.extractfile(member) as source:
 			shutil.copyfileobj(source, program, BLOCK)
+		payload = None
+		if (member := archive.next()) is not None:
+			if (not member.isfile() or member.name != EXTERNAL_PAYLOAD_NAME or member.mode & 0o7777 != 0o644
+					or not 0 < member.size <= MAX_PAYLOAD_SIZE):
+				raise ValueError('Invalid external installer ZIP member')
+			payload = stack.enter_context(tempfile.TemporaryFile(dir=scratch))
+			with archive.extractfile(member) as source:
+				shutil.copyfileobj(source, payload, BLOCK)
 			if archive.next() is not None:
-				raise ValueError('Installer download must contain exactly one executable')
-			# Consume tar padding and the gzip trailer after the last member.
-			while chunk := archive.fileobj.read(BLOCK):
-				if chunk.strip(b'\x00'):
-					raise ValueError('Unexpected data after the installer download archive')
-			return _verify_apphost(program, target, expected_payload, product, scratch=scratch)
+				raise ValueError('Unexpected member after the external installer ZIP')
+		# Consume tar padding and the gzip trailer after the last member.
+		while chunk := archive.fileobj.read(BLOCK):
+			if chunk.strip(b'\x00'):
+				raise ValueError('Unexpected data after the installer download archive')
+		return _verify_apphost(program, target, expected_payload, product, scratch=scratch, external_payload=payload)
 
 
 def verify_installer_download(path, business, version, target, checksum, repo=None, *, native_version=None):
@@ -365,7 +475,12 @@ def verify_installer_download(path, business, version, target, checksum, repo=No
 		_VERIFIED_DOWNLOADS.add(key)
 
 
-def package_unix_installer(repo, program, output, business, version, target, expected_payload):
+def package_unix_installer(repo, program, output, business, version, target, expected_payload, *, external_payload=None):
+	if external_payload is not None:
+		external_payload = Path(external_payload)
+		if (not target.startswith('linux-') or external_payload.is_symlink() or not external_payload.is_file()
+				or not 0 < external_payload.stat().st_size <= MAX_PAYLOAD_SIZE):
+			raise ValueError('External installer payload requires a regular bounded Linux ZIP')
 	filename = installer_filename(business, version, target)
 	output.mkdir(parents=True, exist_ok=True)
 	with tempfile.TemporaryDirectory(prefix='veroscript-installer-', dir=output) as temporary:
@@ -378,8 +493,77 @@ def package_unix_installer(repo, program, output, business, version, target, exp
 				entry = archive.gettarinfo(program, arcname=filename.removesuffix('.tar.gz'))
 				entry.mode = 0o755
 				archive.addfile(entry, source)
+				if external_payload is not None:
+					with external_payload.open('rb') as payload:
+						entry = archive.gettarinfo(external_payload, arcname=EXTERNAL_PAYLOAD_NAME)
+						entry.mode = 0o644
+						archive.addfile(entry, payload)
 			verify_linux_download(stage, target, expected_payload, product=(business, version), scratch=stage.parent)
 		else:
 			raise ValueError('A Unix installer download requires a Linux or macOS target')
 		os.replace(stage, output / filename)
 	return output / filename
+
+
+def signed_installer_inventory(root, target, selection=None):
+	from veroscript_products import INSTALLER_BUSINESSES
+	root = Path(root)
+	if not target.startswith('win-'):
+		raise ValueError('Authenticode verification requires a Windows target')
+	if selection and selection.keys() - set(INSTALLER_BUSINESSES):
+		raise ValueError('Signing selection contains an unknown Windows installer business')
+	items = {}
+	if (root / 'release-index.json').is_file():
+		index = json.loads((root / 'indexes' / (target + '.json')).read_text(encoding='utf-8-sig'))
+		for business, entry in index['businesses'].items():
+			if business not in INSTALLER_BUSINESSES or selection and business not in selection:
+				continue
+			for ref in entry['manifests']:
+				version = ref['version']
+				if ref['target'] != target or selection and version != selection[business]:
+					continue
+				manifest = root / ref['manifest']
+				record = json.loads(manifest.read_text(encoding='utf-8-sig'))
+				name = 'installers/' + installer_filename(business, version, target)
+				if sum(item['path'] == name and item['role'] == 'installers' for item in record['artifacts']) != 1:
+					raise ValueError(f'Missing expected Windows installer: {business} {version} {target}')
+				items[business, version] = manifest.parent / name
+	else:
+		manifest = json.loads((root / 'release-manifest.json').read_text(encoding='utf-8-sig'))
+		versions = manifest.get('businessVersions') or dict.fromkeys(INSTALLER_BUSINESSES, manifest.get('version'))
+		businesses = manifest.get('selectedBusinesses') or versions.keys()
+		files = {item['path'] for item in manifest['artifacts']}
+		for business in businesses:
+			if business not in INSTALLER_BUSINESSES or selection and business not in selection:
+				continue
+			version = versions[business]
+			if selection and version != selection[business]:
+				continue
+			name = 'installer/' + installer_filename(business, version, target)
+			if name not in files:
+				raise ValueError(f'Missing expected Windows installer: {business} {version} {target}')
+			items[business, version] = root / name
+	if not items or selection and items.keys() != set(selection.items()):
+		raise ValueError(f'Windows installer signing selection is empty or incomplete: {target}')
+	if any(not path.is_file() for path in items.values()):
+		raise ValueError(f'A selected Windows installer is missing: {target}')
+	return list(items.values())
+
+
+if __name__ == '__main__':
+	import sys
+	if len(sys.argv) > 1 and sys.argv[1] == 'signed-inventory':
+		import base64
+		if len(sys.argv) != 5:
+			raise SystemExit('Usage: signed-inventory <release-root> <target> <base64 business-version JSON>')
+		print(json.dumps([str(path) for path in signed_installer_inventory(sys.argv[2], sys.argv[3], json.loads(base64.b64decode(sys.argv[4], validate=True)))]))
+		raise SystemExit(0)
+	import argparse
+	parser = argparse.ArgumentParser(description='Extract the verified Windows maintenance executable')
+	parser.add_argument('installer', type=Path)
+	parser.add_argument('target', choices=('win-x64', 'win-x86', 'win-arm64'))
+	parser.add_argument('destination', type=Path)
+	parser.add_argument('--required', action='store_true')
+	args = parser.parse_args()
+	if not export_installer_maintenance(args.installer, args.target, args.destination) and args.required:
+		parser.error('Installer does not contain a maintenance executable')

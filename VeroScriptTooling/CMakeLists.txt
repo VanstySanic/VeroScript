@@ -159,6 +159,47 @@ if(BUILD_TESTING)
 				$<TARGET_FILE:VeroScriptLsp>)
 		# Request deadlines are measured without competing functional LSP servers.
 		set_tests_properties(VeroScriptLspResponsivenessTest PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+		if(NOT CMAKE_CROSSCOMPILING)
+			add_test(NAME VeroScriptLspProjectVirtualSourcesTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					virtual $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>)
+			set_tests_properties(VeroScriptLspProjectVirtualSourcesTest PROPERTIES TIMEOUT 60)
+			add_test(NAME VeroScriptLspProjectAliasDiagnosticsTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					aliases $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>)
+			set_tests_properties(VeroScriptLspProjectAliasDiagnosticsTest PROPERTIES TIMEOUT 60)
+			add_test(NAME VeroScriptLspProjectDiagnosticOwnershipTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					diagnostics $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>)
+			set_tests_properties(VeroScriptLspProjectDiagnosticOwnershipTest PROPERTIES TIMEOUT 60)
+			add_test(NAME VeroScriptLspProjectBackgroundDiagnosticsTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					background-diagnostics $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>
+					"${CMAKE_CURRENT_BINARY_DIR}/evidence/$<CONFIG>/background-diagnostics.json")
+			set_tests_properties(VeroScriptLspProjectBackgroundDiagnosticsTest PROPERTIES TIMEOUT 60)
+			add_test(NAME VeroScriptLspProjectEnvironmentTimeoutRetryTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					environment-timeout-retry $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>
+					"${CMAKE_CURRENT_BINARY_DIR}/evidence/$<CONFIG>/lsp-project-environment-retry.json")
+			set_tests_properties(VeroScriptLspProjectEnvironmentTimeoutRetryTest PROPERTIES TIMEOUT 60)
+			add_test(NAME VeroScriptLspProjectSelectorCancellationTest
+				COMMAND "${Python3_EXECUTABLE}" -B
+					"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+					selector-cancellation $<TARGET_FILE:VeroScriptModuleEnvironmentToolingTests>)
+			set_tests_properties(VeroScriptLspProjectSelectorCancellationTest PROPERTIES TIMEOUT 60)
+			if(VEROSCRIPT_BUILD_PACKAGE_MANAGER)
+				add_test(NAME VeroScriptLspInstalledProjectEnvironmentTest
+					COMMAND "${Python3_EXECUTABLE}" -B
+						"${CMAKE_CURRENT_SOURCE_DIR}/Private/Tests/VeroScriptLspProjectEnvironmentTests.py"
+						installed $<TARGET_FILE:VeroScriptLsp> $<TARGET_FILE:VeroScriptTestCli>)
+				set_tests_properties(VeroScriptLspInstalledProjectEnvironmentTest PROPERTIES TIMEOUT 120)
+			endif()
+		endif()
 		add_executable(VeroScriptAnnotationToolingFixture Private/Tests/VeroScriptAnnotationToolingFixture.cpp)
 		add_executable(VeroScriptCompileProcessingToolingFixture Private/Tests/VeroScriptCompileProcessingToolingFixture.cpp)
 		target_link_libraries(VeroScriptCompileProcessingToolingFixture PRIVATE VeroScriptTooling)

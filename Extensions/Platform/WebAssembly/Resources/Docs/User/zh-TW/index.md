@@ -2,6 +2,9 @@
 
 `VeroScriptWebAssembly` 是面向瀏覽器及其他 JavaScript 宿主的無介面 WebAssembly SDK。它提供記憶體中的原始碼檢查與執行；頁面配置、編輯器、輸出面板與框架整合由宿主負責。
 
+瀏覽器需支援 WebAssembly、ECMAScript 模組，以及 Wasm 64 位元整數使用的 `bigint`。
+建置宿主應用程式時，請將 TypeScript 封裝轉換為 ECMAScript 模組。在 Worker 中執行時使用瀏覽器的 Web Workers。
+
 <a id="runtime-factory-configuration"></a>
 
 TypeScript 工廠在建立 Emscripten 實例前複製宿主設定。同一個設定物件（包括凍結物件）可用於建立獨立執行時期，不會共用實例匯出、堆積或資源所有權。繼承的 `locateFile` 和 `wasmBinary` 設定也會保留。
@@ -149,7 +152,7 @@ C++ 的 `VeroScript::WebAssembly::FRuntime` 支援語言選擇、原始碼檢查
 
 <a id="compiler-diagnostics"></a>
 
-內建編譯器會準備跨檔案宣告，並接受結構化註記；未知註記保留為中繼資料。瀏覽器 SDK 不註冊原生註記處理器。匯入 `delegate.vs` 後使用 `std::delegate` 和 `std::multicast_delegate`，其成員採用小寫命名。診斷保留 `error`、`warning`、`info`、`hint` 層級；成功結果也可能包含非錯誤診斷。原始碼執行保留編譯診斷，可重複使用的程式則在編譯結果中提供這些診斷。位元組碼使用固定 `VSBC` 識別碼和產品版本 `0.2.1`；舊開發組建產生的套件與快取應從原始碼重建。
+內建編譯器會準備跨檔案宣告，並接受結構化註記；未知註記保留為中繼資料。瀏覽器 SDK 不註冊原生註記處理器。匯入 `delegate.vs` 後使用 `std::delegate` 和 `std::multicast_delegate`，其成員採用小寫命名。診斷保留 `error`、`warning`、`info`、`hint` 層級；成功結果也可能包含非錯誤診斷。原始碼執行保留編譯診斷，可重複使用的程式則在編譯結果中提供這些診斷。位元組碼使用固定 `VSBC` 識別碼和產品版本 `0.3.1`；舊開發組建產生的套件與快取應從原始碼重建。
 
 ## 互動輸入所有權
 

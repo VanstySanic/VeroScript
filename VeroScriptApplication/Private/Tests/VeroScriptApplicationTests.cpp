@@ -6,6 +6,7 @@
 #include "VeroScriptTestVm.h"
 #include "VeroScriptLambdaStaticFixture.h"
 #include "VeroScriptApplication.h"
+#include "VeroScriptNativeExtension.h"
 #include "VeroScriptModuleMeta.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptHost.h"
@@ -365,6 +366,9 @@ namespace
 		Options.PackageName = "baked.image";
 		Options.PackageVersion = (1ull << 40) + 7;
 		Options.HostMetadata["baked.resources"] = {1, 2, 3};
+		const std::string Requirement = std::string(ApplicationPreparationMetadataPrefix) + "baked-host";
+		Options.HostMetadata[Requirement] = {
+		    ApplicationPreparationContractVersion.begin(), ApplicationPreparationContractVersion.end()};
 		std::vector<std::uint8_t> Image;
 		std::string Failure;
 		Expect(BuildPackage(*Compiled.Module, Options, Image, Failure), "bake application image: " + Failure);
@@ -383,6 +387,46 @@ namespace
 		Description.Scopes.push_back({"host.stdlib", {}, true});
 		Description.SourceRoots.push_back({PathUtil::ToUtf8(Stdlib), "host.stdlib"});
 		Description.StdlibSearchPaths.push_back(PathUtil::ToUtf8(Stdlib));
+		struct FPreparationState
+		{
+			int Prepared = 0;
+			int Destroyed = 0;
+			const IApplicationPackagePreparation* PreparedHandle = nullptr;
+		};
+		class FPreparation final : public IApplicationPackagePreparation
+		{
+		public:
+			explicit FPreparation(FPreparationState& InState) : State(InState) {}
+			~FPreparation() override { ++State.Destroyed; }
+			bool Prepare(const FPackageData& Package, std::string&) override
+			{
+				if (Package.HostMetadata.at("baked.resources") != std::vector<std::uint8_t>{1, 2, 3})
+					return false;
+				++State.Prepared;
+				State.PreparedHandle = this;
+				return true;
+			}
+		private:
+			FPreparationState& State;
+		};
+		auto Preparation = std::make_shared<FPreparationState>();
+		FNativeServiceProviderDesc Provider;
+		Provider.Owner = Preparation;
+		Provider.ServiceId = ApplicationPreparationServiceId;
+		Provider.BackendId = "baked-host";
+		Provider.ContractId = ApplicationPreparationContractId;
+		Provider.ContractVersion = ApplicationPreparationContractVersion;
+		Provider.UserData = Preparation.get();
+		Provider.Create = [](const FNativeServiceCreateContext& Context, void* User, std::string&) -> void*
+		{
+			if (!Context.Environment) return nullptr;
+			return static_cast<IApplicationPackagePreparation*>(new FPreparation(*static_cast<FPreparationState*>(User)));
+		};
+		Provider.Destroy = [](void* Instance, void*)
+		{
+			delete static_cast<IApplicationPackagePreparation*>(Instance);
+		};
+		Description.ServiceProviders.push_back(std::move(Provider));
 		auto Environment = FModuleEnvironment::Create(std::move(Description), Failure);
 		Expect(bool(Environment), "prepare the host standard library environment: " + Failure);
 		auto Services = CreateApplicationServices();
@@ -406,12 +450,38 @@ namespace
 		FArtifactData Stored;
 		Expect(App->Read("program/entry.bin", Stored, Error) && Stored.Bytes == Original, "baked image remains byte-identical");
 		FPackageData Inspected;
-		Expect(App->ReadEntryPackage(Inspected, Error) && Preparations == 0, "image inspection does not invoke host preparation");
+		Expect(App->ReadEntryPackage(Inspected, Error) && Preparations == 0 && Preparation->Prepared == 0,
+		    "image inspection does not invoke either host preparation callback");
 		FPreparedApplication Prepared;
-		Expect(App->Prepare(Prepared, Error) && Preparations == 1, "compiled host preparation runs once");
+		Expect(App->Prepare(Prepared, Error) && Preparations == 1 && Preparation->Prepared == 1 &&
+		        Preparation->Destroyed == 0, "compiled host preparation runs once and retains the service");
 		Expect(Prepared.Environment->GetDescription().StdlibSearchPaths.size() == 1,
 		    "the same standard library root is not republished under a different path spelling");
+		FNativeServiceCreateContext Context;
+		Context.Environment = Prepared.Environment;
+		auto PreparedService = CreateNativeService(Prepared.Environment->GetDescription().ServiceProviders,
+		    ApplicationPreparationServiceId, "baked-host", ApplicationPreparationContractId,
+		    ApplicationPreparationContractVersion, Context, Failure);
+		Expect(PreparedService && PreparedService->Get() == Preparation->PreparedHandle,
+		    "the execution environment exposes this application's prepared service");
 		RunPrepared(Prepared, 23);
+		Context.Environment.reset();
+		Prepared = {};
+		Expect(Preparation->Destroyed == 0, "a retained service keeps the original preparation alive");
+		PreparedService.reset();
+		Expect(Preparation->Destroyed == 1, "the preparation service follows the prepared environment lifetime");
+		auto Analysis = Services;
+		Analysis.AnalysisOnly = true;
+		Analysis.PreparePackage = {};
+		App = FApplication::Open(Container, Analysis, Error);
+		Expect(App && App->Prepare(Prepared, Error) && Preparation->Prepared == 1,
+		    "analysis does not instantiate a package preparation provider");
+		Prepared = {};
+		auto Missing = Services;
+		Missing.LoadExternalEnvironment = {};
+		App = FApplication::Open(Container, Missing, Error);
+		Expect(App && !App->Prepare(Prepared, Error) && Error.Code == "application-preparation" &&
+		        !Prepared.Environment, "missing application preparation fails before publishing an environment");
 		Services.PreparePackage = [](const auto&, std::string& Error)
 		{
 			Error = "host cannot prepare this application";
@@ -459,6 +529,28 @@ namespace
 		Expect(WriteArchive(Files, Archive, Error), "write application: " + Error.Message);
 		auto App = FApplication::Open(Archive, {}, Error);
 		Expect(bool(App), "open application: " + Error.Message);
+		#if defined(_WIN32)
+		const auto RuntimeRoot = PathUtil::ToUtf8(Work / "runtime inventory");
+		const auto Notice = "licenses/" + std::string(126, 'a') + "/" + std::string(126, 'b') + "/NOTICE.txt";
+		const auto ExecutableBytes = Bytes("runtime fixture");
+		const auto NoticeBytes = Bytes("runtime notice");
+		const auto InventoryEntry = [](const std::string& Name, const auto& Contents, const char* Mode)
+		{
+			return J{{"path", Name}, {"bytes", std::to_string(Contents.size())}, {"sha256", ContentSha256(Contents)}, {"mode", Mode}};
+		};
+		const J RuntimeDescriptor{{"format", "veroscript-runtime"}, {"formatVersion", "0.1.1"},
+		    {"applicationProtocol", "0.1.1"}, {"target", J::parse(HostApplicationTargetJson())},
+		    {"executable", "runtime.exe"}, {"stdlib", J::array()}, {"files", J::array({
+		        InventoryEntry("runtime.exe", ExecutableBytes, "0755"), InventoryEntry(Notice, NoticeBytes, "0644")})}};
+		ExpectOk(WriteContentTree({{"runtime.exe", ExecutableBytes, true}, {Notice, NoticeBytes, false},
+		        {"veroscript-runtime.json", Bytes(RuntimeDescriptor.dump()), false}}, RuntimeRoot, Error),
+		    Error, "write a Runtime inventory with a long nested member");
+		std::shared_ptr<const void> RuntimeLease;
+		std::string RuntimeExecutable;
+		ExpectOk(App->ResolveRuntime(RuntimeRoot, RuntimeExecutable, RuntimeLease, Error), Error,
+		    "validate a Runtime inventory with a long nested member");
+		Expect(PathUtil::Equal(RuntimeExecutable, RuntimeRoot + "/runtime.exe"), "resolved Runtime executable");
+		#endif
 		FArtifactData Data;
 		Expect(App->Read("resources/test.txt", Data, Error) && Data.Bytes == Bytes("hello"), "read resource");
 		Expect(!App->Read("../external", Data, Error), "reject undeclared resource");
@@ -816,13 +908,17 @@ int main() {
 		Migration.Types.emplace(OldName, NewName);
 		Migration.Globals.emplace(FindGlobal(*S.GetLoadedModule(), "keep"), FindGlobal(*NewCompiled.Module, "retained"));
 		Migration.Functions.emplace(S.GetLoadedModule()->Functions[Tally].Name, NewCompiled.Module->Functions[Next].Name);
-		const auto PreparedRename = S.PrepareReloadApplication(Make(NewLayout), Migration);
-		Expect(PreparedRename.bSuccess && S.RollbackReload().bSuccess &&
+		FValueRoot RenamedRetirement;
+		Expect(S.RetainMigratableValue(OldInstance, RenamedRetirement, RootError),
+		    "select one of two roots owning the same migrated instance");
+		const auto PreparedRename = S.PrepareReloadApplication(Make(NewLayout), Migration, {RenamedRetirement});
+		Expect(PreparedRename.bSuccess && !RenamedRetirement.Read() && S.RollbackReload().bSuccess &&
+		    RenamedRetirement.Read() && std::get<FObjectHandle>(*RenamedRetirement.Read()) == OldInstance &&
 		    Root.Read() && std::get<FObjectHandle>(*Root.Read()) == OldInstance &&
 		    OldInstance->GetTypeName() == OldName && S.Run().ExitCode == 39,
 		    "rollback restores renamed globals, instances, variants and local statics: " + PreparedRename.Error.Message);
-		const auto PreparedCommit = S.PrepareReloadApplication(Make(NewLayout), Migration);
-		Expect(PreparedCommit.bSuccess && S.CommitReload().bSuccess &&
+		const auto PreparedCommit = S.PrepareReloadApplication(Make(NewLayout), Migration, {RenamedRetirement});
+		Expect(PreparedCommit.bSuccess && S.CommitReload().bSuccess && !RenamedRetirement.Read() &&
 		    Root.Read() && std::get<FObjectHandle>(*Root.Read()) == OldInstance &&
 		    OldInstance->GetTypeName() == NewName && S.Run().ExitCode == 51,
 		    "commit preserves identity, retained values and callable state: " + PreparedCommit.Error.Message);
@@ -1057,29 +1153,44 @@ int main() { return saved.Tag + result; }
 
 		const std::string Shallow =
 		    "class Node { public: Node Next; } Node head = Node(); int main() { return 7; } ";
-		Expect(S.LoadApplication(Make(Shallow)).bSuccess && S.Run().ExitCode == 7 &&
-		    S.GetGlobal("head", Owner).bSuccess && S.RetainMigratableValue(Owner, Root, RootError),
-		    "retain the head of a shallow graph");
-		const std::weak_ptr<FScriptObject> HeadLifetime = std::get<FObjectHandle>(Owner);
-		Owner = std::int32_t{0};
-		const auto Deep = S.PrepareReloadApplication(Make(Shallow +
+		const auto DeepApplication = Make(Shallow +
 		    "int grow() { Node tail = head; for (int i = 0; i < 300; i++) "
-		    "{ tail.Next = Node(); tail = tail.Next; } tail.Next = head; return 0; } int added = grow();"));
-		Expect(Deep.bSuccess, "prepare the deeper value graph: " + Deep.Error.Message);
-		const auto CommitDeep = S.CommitReload();
-		Expect(!CommitDeep.bSuccess && S.RequiresReset() &&
-		    S.GetReloadStatus().State == EReloadState::ResetRequired,
-		    "a failed root settlement requires a reset");
-		S.Clear();
-		Expect(S.IsLoaded() && S.RequiresReset() && Root.IsRegistered(),
-		    "clear refuses to retire a live external root");
-		Root.Reset();
-		S.Clear();
-		Expect(!S.IsLoaded() && !S.RequiresReset(), "clear resets an unsettled reload: " + Error.str());
-		Expect(HeadLifetime.expired(), "clear releases the cyclic graph of an unsettled reload");
-		const auto Reloaded = S.LoadApplication(Make("int main() { return 11; }"));
-		Expect(Reloaded.bSuccess && S.Run().ExitCode == 11,
-		    "the reset session can load a new program: " + Reloaded.Error.Message);
+		    "{ tail.Next = Node(); tail = tail.Next; } tail.Next = head; return 0; } int added = grow();");
+		for (const bool bRetainHead : {true, false})
+		{
+			Expect(S.LoadApplication(Make(Shallow)).bSuccess && S.Run().ExitCode == 7 &&
+			    S.GetGlobal("head", Owner).bSuccess, "load a shallow graph");
+			FValueRoot HeadRoot;
+			if (bRetainHead)
+			{
+				Expect(S.RetainMigratableValue(Owner, HeadRoot, RootError), "retain the head of the shallow graph");
+			}
+			const std::weak_ptr<FScriptObject> HeadLifetime = std::get<FObjectHandle>(Owner);
+			Owner = std::int32_t{0};
+			const auto Deep = S.PrepareReloadApplication(DeepApplication);
+			Expect(Deep.bSuccess, "prepare the deeper value graph: " + Deep.Error.Message);
+			const auto CommitDeep = S.CommitReload();
+			Expect(!CommitDeep.bSuccess && S.RequiresReset() &&
+			    S.GetReloadStatus().State == EReloadState::ResetRequired,
+			    "a failed root settlement requires a reset");
+			if (bRetainHead)
+			{
+				S.Clear();
+				Expect(S.IsLoaded() && S.RequiresReset() && HeadRoot.IsRegistered(),
+				    "clear refuses to retire a live external root");
+				HeadRoot.Reset();
+			}
+			S.Clear();
+			Expect(!S.IsLoaded() && !S.RequiresReset(), "clear resets an unsettled reload: " + Error.str());
+			Expect(HeadLifetime.expired(), "clear releases the cyclic graph of an unsettled reload");
+			const auto Reloaded = S.LoadApplication(Make("int main() { return 11; }"));
+			Expect(Reloaded.bSuccess && S.Run().ExitCode == 11,
+			    "the reset session can load a new program: " + Reloaded.Error.Message);
+			const auto NextReload = S.PrepareReloadApplication(Make("int main() { return 12; }"));
+			Expect(NextReload.bSuccess && S.CommitReload().bSuccess && S.Run().ExitCode == 12,
+			    "the reset session can prepare and commit another reload: " + NextReload.Error.Message);
+			S.Clear();
+		}
 		(void)Work;
 	}
 	std::vector<std::uint8_t> Hex(std::string_view S)

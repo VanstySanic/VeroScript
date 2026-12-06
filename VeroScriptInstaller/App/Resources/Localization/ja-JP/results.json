@@ -1,8 +1,10 @@
 {
+  "OriginalFilesRetained": "元のファイルの保存先は {0} です",
   "Success": "VeroScript {0} は正常にインストールされました。",
   "UpdateSuccess": "VeroScript は {0} に更新されました。ユーザー所有のファイルは保存されました。",
   "UninstallReady": "この VeroScript インストールを削除する準備ができました。",
   "UninstallSuccess": "VeroScript は正常にアンインストールされました。",
+  "UninstallCleanupPending": "VeroScript をアンインストールしました。残りのクリーンアップは、ウィンドウを閉じた後やインストールの回復時に再試行します。",
   "RepairReady": "この VeroScript インストールを検証して修復する準備ができました。",
   "RepairSuccess": "VeroScript {0} は正常に修復されました。"
 }

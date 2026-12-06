@@ -2,7 +2,7 @@
 
 Network possède contextes opaques, opérations, quotas et contrats de flux/fichiers ; Http/WebSocket possèdent façades et liaisons. Boost possède Asio/Beast, l’intégration OpenSSL et BoostRuntime ; Curl possède le client HTTP et ses sources curl. Préservez les identités des contrats et de la fondation, les durées de vie de l’image créatrice et les blocs de contrôle des façades lors du déchargement.
 
-Dans un hôte à registre manuel, passez FBackendCatalog::Binding() uniquement aux interfaces, enregistrez tous les fournisseurs puis appelez Update. Les fournisseurs ne doivent pas conserver ce catalogue. Le gestionnaire de paquets compose le catalogue et applique les choix du projet. Reconstruisez les images après une modification des contrats, de la fondation ou de l’identité Core requise.
+Le gestionnaire de paquets publie les fournisseurs enregistrés et les paramètres de service du projet dans l’environnement du module. Network, HTTP, WebSocket et P2P y résolvent leurs backends pendant l’exécution. Un hôte qui enregistre les fournisseurs lui-même peut suivre la même méthode ou fournir un catalogue prioritaire avec `FBackendCatalog::Binding()`. Dans ce dernier cas, enregistrez tous les fournisseurs avant d’appeler `Update`. Seuls les consommateurs accèdent à cette liaison. Reconstruisez les binaires concernés si les contrats, la fondation ou l’identité Core requise changent.
 
 `Public` · `Internal` (contrats des fournisseurs explicitement versionnés) · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
@@ -36,7 +36,9 @@ L’enveloppe de façade reçoit le contexte opaque propriétaire et garde son a
 
 ## Préparation des ressources de localisation
 
-L’utilitaire source `Resources/Tools/CMake/VeroScriptLocalization.cmake` sélectionne `network`, `http`, `websocket`, `network-all` et le profil indépendant `json`. Les profils HTTP/WebSocket incluent Network ; `network-all` réunit les trois modules réseau. Ce sont des entrées de construction/déploiement, pas une API SDK d’exécution. La préparation remplace le profil de destination et supprime les anciennes entrées ; choisissez toutes les racines requises avant cette étape, sans superposer les profils successivement. Le montage par un consommateur relève de la référence User sur les diagnostics.
+L’utilitaire source `Resources/Tools/CMake/VeroScriptLocalization.cmake` sélectionne `network`, `http`, `websocket`, `network-all` et le profil indépendant `json`. Les profils HTTP/WebSocket incluent Network ; `network-all` réunit Network, HTTP et WebSocket. Le SDK et le paquet P2P livrent leurs propres ressources linguistiques. Ce sont des entrées de construction/déploiement, pas une API SDK d’exécution. La préparation remplace le profil de destination et supprime les anciennes entrées ; choisissez toutes les racines requises avant cette étape, sans superposer les profils successivement. Le montage par un consommateur relève de la référence User sur les diagnostics.
+
+[P2P](../../../../../VeroScriptP2P/Resources/Docs/Developer/fr-FR/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/Developer/fr-FR/index.md)
 
 <!-- docs-navigation -->
 

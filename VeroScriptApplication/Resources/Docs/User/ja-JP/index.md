@@ -12,7 +12,7 @@ C++ は `VeroScriptSession::LoadApplication`、または `CreateApplicationServi
 
 任意の libsodium アダプターは XChaCha20-Poly1305 IETF と Ed25519 を提供します。外側の ZIP は暗号化しません。信頼する公開鍵と独立署名数は利用側で設定し、失敗しても平文へ切り替えません。ディレクトリーと単一実行ファイルには内容署名を使い、OS のコード署名は別工程です。鍵ファイルを配布物へ入れないでください。
 
-Runtime への委譲は一度だけで、引数、出力、終了コードを転送します。`VeroScriptSession::ReloadApplication` はコードと環境を同時更新し、失敗時に戻します。Session の所有スレッドと寿命契約に従ってください。停止中のネイティブコールバックは強制中断できません。SDK は `find_package(VeroScriptApplication 0.2.1 EXACT CONFIG REQUIRED)` を使います。
+Runtime への委譲は一度だけで、引数、出力、終了コードを転送します。`VeroScriptSession::ReloadApplication` はコードと環境を同時更新し、失敗時に戻します。Session の所有スレッドと寿命契約に従ってください。停止中のネイティブコールバックは強制中断できません。SDK は `find_package(VeroScriptApplication 0.3.1 EXACT CONFIG REQUIRED)` を使います。
 
 署名済みアプリを再構成する場合、新しい内容の署名ポリシーを明示してください。
 

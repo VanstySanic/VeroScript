@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptToolingTestVm.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptTooling.h"
 #include "VeroScriptWorkspace.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptLocale.h"
+#include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptPackage.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptPath.h"
 #include "../VeroScriptOverlayUtil.h"
@@ -67,6 +71,20 @@ namespace
 		Options.Registry = std::move(Registry);
 		return Options;
 	}
+	class FGeneratedTypeWithBase final : public ICompileProcessor
+	{
+	public:
+		explicit FGeneratedTypeWithBase(std::string InBase) : Base(std::move(InBase)) {}
+
+		void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+		{
+			Output.AddDeclaration({Context.ModuleId, "", "", Context.Snapshot},
+			    "class Generated : " + Base + " {};");
+		}
+
+	private:
+		std::string Base;
+	};
 	struct FTemporarySource
 	{
 		~FTemporarySource()
@@ -345,10 +363,23 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		VeroScriptWorkspace Workspace;
 		Workspace.SetOptions(Options);
 		Workspace.OpenDocument(Label, Source);
-		const auto Missing = Workspace.SemanticTokensDocument(Label);
+		std::size_t Preparations = 0, ValidatedReuses = 0;
+		FSemanticTokensOptions Trace;
+		Trace.RecordStage = [&](std::string_view Stage, double)
+		{
+			Preparations += Stage == "prepare.query.caller";
+			ValidatedReuses += Stage == "prepare.query.reused-validated";
+		};
+		const auto Missing = Workspace.SemanticTokensDocument(Label, Trace);
 		if (!Expect(Missing.bSuccess && Detail::IsSemanticQuerySnapshotCacheable(Missing.Snapshot) &&
 		            Detail::IsSemanticQuerySnapshotCurrent(Missing.Snapshot),
 		        "script snapshots retain missing dependency observations"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto Unchanged = Workspace.SemanticTokensDocument(Label, Trace);
+		if (!Expect(Unchanged.bSuccess && Preparations == 1 && ValidatedReuses == 1,
+		        "fresh bootstrap validates and reuses the prepared result for unchanged inputs"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -362,8 +393,9 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		{
 			return EXIT_FAILURE;
 		}
-		const auto Existing = Workspace.SemanticTokensDocument(Label);
-		if (!Expect(Existing.bSuccess && Detail::IsSemanticQuerySnapshotCurrent(Existing.Snapshot),
+		const auto Existing = Workspace.SemanticTokensDocument(Label, Trace);
+		if (!Expect(Existing.bSuccess && Detail::IsSemanticQuerySnapshotCurrent(Existing.Snapshot) &&
+		                Preparations == 2 && ValidatedReuses == 1,
 		        "fresh script dependency snapshots are usable"))
 		{
 			return EXIT_FAILURE;
@@ -377,9 +409,10 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		{
 			return EXIT_FAILURE;
 		}
-		const auto Updated = Workspace.SemanticTokensDocument(Label);
+		const auto Updated = Workspace.SemanticTokensDocument(Label, Trace);
 		std::filesystem::remove(Resource.Path);
-		if (!Expect(Updated.bSuccess && !Detail::IsSemanticQuerySnapshotCurrent(Updated.Snapshot),
+		if (!Expect(Updated.bSuccess && !Detail::IsSemanticQuerySnapshotCurrent(Updated.Snapshot) &&
+		                Preparations == 3 && ValidatedReuses == 1,
 		        "deleting a resource invalidates semantic snapshots"))
 		{
 			return EXIT_FAILURE;
@@ -390,13 +423,78 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 			return true;
 		};
 		Workspace.SetOptions(Options);
-		const auto Custom = Workspace.SemanticTokensDocument(Label);
+		const auto Custom = Workspace.SemanticTokensDocument(Label, Trace);
 		if (!Expect(Custom.bSuccess && Detail::IsSemanticQuerySnapshotCurrent(Custom.Snapshot) &&
-		            !Detail::IsSemanticQuerySnapshotCacheable(Custom.Snapshot),
+		            !Detail::IsSemanticQuerySnapshotCacheable(Custom.Snapshot) &&
+		            Preparations == 3 && ValidatedReuses == 1,
 		        "custom script resource readers do not confuse bootstrap code with resources"))
 		{
 			return EXIT_FAILURE;
 		}
+	}
+	{
+		FTemporarySource Extension, Library, Signature, Main;
+		Library.Path.replace_extension(".vslib");
+		Signature.Path = Library.Path;
+		Signature.Path += ".sig.json";
+
+		const auto Helper = VeroScriptCompile::CompileSource(
+		    "#define_export TOOLING_GENERATED \"int Generated(){return 7;}\"\n", "tooling-library.vs");
+		FPackageBuildOptions Build;
+		Build.Kind = EPackageKind::Library;
+		Build.PackageName = "ToolingHelper";
+		std::string Error;
+		std::vector<std::uint8_t> Bytes;
+		if (!Expect(Helper.bSuccess && BuildPackage(*Helper.Module, Build, Bytes, Error),
+		            "build a plain bootstrap helper library")) return EXIT_FAILURE;
+		{
+			std::ofstream Package(Library.Path, std::ios::binary);
+			Package.write(reinterpret_cast<const char*>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
+			Package.close();
+			if (!Expect(bool(Package), "write bootstrap library")) return EXIT_FAILURE;
+
+			std::ofstream Script(Extension.Path, std::ios::binary);
+			Script << "import \"" << PathUtil::ToUtf8(Library.Path.filename()) << "\";\n"
+			       << R"vs(import "compiler.vs";
+using callback=fn(std::compiler::context,std::compiler::output)->void;
+callback create(){return [](std::compiler::context ctx,std::compiler::output out)->void{
+out.add_declaration(ctx.top_scope(),TOOLING_GENERATED);};}
+export void register_extension(std::compiler::registration reg){
+std::compiler::subscription s=std::compiler::subscription();s.event=std::compiler::event::module;
+std::compiler::processor_definition d=std::compiler::processor_definition();
+d.id="tooling.bootstrap.sidecar";d.version="1";
+d.phases=array<std::compiler::phase>{std::compiler::phase::members};
+d.operations=array<std::compiler::operation>{std::compiler::operation::add_declaration};
+d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,create);})vs";
+			Script.close();
+			if (!Expect(bool(Script), "write bootstrap processor")) return EXIT_FAILURE;
+		}
+
+		FModuleEnvironmentDesc Environment;
+		Environment.Scopes = {{"tooling.app", {}}};
+		Environment.EntryOwnerId = "tooling.app";
+		Environment.bAllowAmbientSearch = true;
+		Environment.bStrictSources = false;
+		FWorkspaceOptions Options;
+		Options.ModuleEnvironment = FModuleEnvironment::Create(std::move(Environment), Error);
+		if (!Expect(bool(Options.ModuleEnvironment), Error.c_str())) return EXIT_FAILURE;
+
+		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
+		Options.ScriptCompileExtensions.Roots = {{PathUtil::ToUtf8(Extension.Path), {}}};
+		VeroScriptWorkspace Workspace;
+		Workspace.SetOptions(Options);
+		const auto MainPath = PathUtil::ToUtf8(Main.Path);
+		Workspace.OpenDocument(MainPath, "int main(){return Generated();}");
+		const auto Initial = Workspace.SemanticTokensDocument(MainPath);
+		if (!Expect(Initial.bSuccess && Detail::IsSemanticQuerySnapshotCurrent(Initial.Snapshot),
+		            "environment-backed bootstrap snapshot is current with no sidecar")) return EXIT_FAILURE;
+
+		if (!Expect(std::filesystem::create_directory(Signature.Path) &&
+		                !Detail::IsSemanticQuerySnapshotCurrent(Initial.Snapshot),
+		            "new bootstrap sidecar invalidates the first result with an environment reader")) return EXIT_FAILURE;
+		std::filesystem::remove(Signature.Path);
+		if (!Expect(Detail::IsSemanticQuerySnapshotCurrent(Initial.Snapshot),
+		            "removing the bootstrap sidecar restores the observed absence")) return EXIT_FAILURE;
 	}
 	for (const std::string Newline : {"\n", "\r\n"})
 	{
@@ -458,6 +556,64 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 		const auto Bound = Debug.BindBreakpoint("raw-shift.vs", 3);
 		if (!Expect(Bound.Id != 0 && Bound.Line == 3, "RawSource edits retain original active lines for breakpoint binding")) return EXIT_FAILURE;
 		if (!Expect(Debug.BindBreakpoint("raw-shift.vs", 5).Id == 0, "RawSource edits do not activate preprocessor directives")) return EXIT_FAILURE;
+	}
+	for (const std::string Base : {"std::i18n::snapshot<int>", "public ScriptBase"})
+	{
+		auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "tooling.test.generated-base";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = [Base] { return std::make_unique<FGeneratedTypeWithBase>(Base); };
+		std::string Error;
+		if (!Registry->Register(std::move(Desc), Error))
+		{
+			Expect(false, Error.c_str());
+			return EXIT_FAILURE;
+		}
+		Registry->Freeze();
+
+		const std::string Source = "class ScriptBase {}; int main() { return 0; }";
+		const std::string Path = "generated-base.vs";
+		FCompileOptions Compile;
+		Compile.CompileProcessing.Registry = Registry;
+		const auto Core = VeroScriptCompile::CompileSource(Source, Path, Compile);
+
+		FWorkspaceOptions Options;
+		Options.CompileProcessing = Compile.CompileProcessing;
+		VeroScriptWorkspace Workspace;
+		Workspace.SetOptions(Options);
+		Workspace.OpenDocument(Path, Source);
+		const auto Tokens = Workspace.SemanticTokensDocument(Path);
+		if (Base == "public ScriptBase")
+		{
+			if (!Expect(Core.bSuccess && Core.PreparedProgram &&
+			            Core.PreparedProgram->GetCompileGeneratedOperations().size() == 1 &&
+			            Tokens.bSuccess && !Tokens.Tokens.empty(),
+			        "exact semantic tokens accept valid generated script inheritance"))
+			{
+				return EXIT_FAILURE;
+			}
+			continue;
+		}
+		const std::string ExpectedMessage = Locale::FormatDiagnosticMessage(
+		    Core.Error.MessageId, Core.Error.MessageArgs, Core.Error.Message);
+		const auto SameError = [&](const auto& D)
+		{
+			return D.Code == Core.Error.MessageId && D.MessageArgs == Core.Error.MessageArgs &&
+			    D.Message == ExpectedMessage &&
+			    D.Range.StartLine == Core.Error.Location.Line &&
+			    D.Range.StartColumn == Core.Error.Location.Column;
+		};
+		if (!Expect(!Core.bSuccess && Core.Error.Message.find("host base type cannot be generic") != std::string::npos &&
+		            !Tokens.bSuccess && !Tokens.bCancelled && Tokens.Tokens.empty() &&
+		            std::any_of(Tokens.Diagnostics.begin(), Tokens.Diagnostics.end(), SameError),
+		        "exact semantic tokens reject a generated generic host base like Core"))
+		{
+			return EXIT_FAILURE;
+		}
 	}
 	// The tooling orchestration preserves the core's native metadata validation.
 	for (const auto InvalidContainer : {false, true})

@@ -34,6 +34,73 @@ namespace VeroScript::Packages
 			return {};
 		}
 	}
+	bool FPackageManager::ReadDeploymentBackendOptions(std::string_view Descriptor,
+	    const std::function<bool(const std::string&, std::string&, std::string&)>& ReadManifest,
+	    bool RuntimeOnly, std::map<std::string, std::string>& Out, FDiagnostic& E, const FClientOptions& O) const
+	{
+		using namespace Detail;
+		Out.clear();
+		E = {};
+		try
+		{
+			if (!ReadManifest || Descriptor.size() > O.Limits.MaxManifestBytes ||
+			    Descriptor.size() > O.Limits.MaxMetadataBytes)
+			{
+				Fail("deployment-limit", "missing manifest reader or deployment metadata exceeds its budget");
+			}
+			const auto D = Parse(Descriptor, O.Limits);
+			const auto Target = HostTargetContext();
+			const auto& Packages = D.at("packages");
+			if (D.at("format") != "veroscript-deployment" || D.at("formatVersion") != FormatVersion ||
+			    D.at("target") != TargetJson(Target) || !Packages.is_array() || Packages.size() > O.Limits.MaxPackages)
+			{
+				Fail("deployment-target", "deployment format, package set or target differs");
+			}
+			std::map<std::string, std::string> Options;
+			std::set<std::string> Names;
+			std::uint64_t Bytes = Descriptor.size();
+			const FWork Work{O};
+			for (const auto& Record : Packages)
+			{
+				Work.Check();
+				const auto Usage = Record.at("usage").get<std::vector<std::string>>();
+				if (RuntimeOnly && std::find(Usage.begin(), Usage.end(), "runtime") == Usage.end()) continue;
+				const auto Path = Record.at("path").get<std::string>();
+				CheckPath(Path);
+				std::string Input, Error;
+				if (!ReadManifest(Path + "/veroscript-package.json", Input, Error))
+				{
+					Fail("deployment-manifest", Error, Path);
+				}
+				if (Input.size() > O.Limits.MaxManifestBytes || Input.size() > O.Limits.MaxMetadataBytes - Bytes)
+				{
+					Fail("deployment-limit", "deployment metadata exceeds its budget");
+				}
+				Bytes += Input.size();
+				const auto M = Manifest(Parse(Input, O.Limits));
+				if (M.at("name") != Record.at("name") || !Names.insert(M.at("name").get<std::string>()).second ||
+				    Record.at("artifact").at("manifestSha256") != Hash(Input) ||
+				    !MatchesTarget(M.value("target", J::object()), Target))
+				{
+					Fail("deployment-identity", "deployment manifest identity or target differs", Path);
+				}
+				AddBackendOptions(M, Options);
+			}
+			Out = std::move(Options);
+			return true;
+		}
+		catch (const FFailure& Failure)
+		{
+			E = Failure.Diagnostic;
+		}
+		catch (const std::exception& Failure)
+		{
+			E.Code = "deployment-metadata";
+			E.Message = Failure.what();
+		}
+		return false;
+	}
+
 	bool FPackageManager::LoadDeployment(const std::string& Path,
 	    std::shared_ptr<const FInstalledEnvironment>& Out, FDiagnostic& E,
 	    const FClientOptions& O) const

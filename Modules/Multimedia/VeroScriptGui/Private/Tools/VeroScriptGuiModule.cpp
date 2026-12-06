@@ -3,6 +3,9 @@
 
 #include "VeroScriptGuiModule.h"
 #include "VeroScriptGuiCommandLine.h"
+#if defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+#include "VeroScriptGuiPackageAdapter.h"
+#endif
 #include <algorithm>
 #include <cstring>
 #include <exception>
@@ -11,11 +14,13 @@ namespace VeroScript::Gui
 {
 	namespace
 	{
+		#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
 		struct FRegistration
 		{
 			std::shared_ptr<const ICommandLineService> Service;
 			FCommandLineRegistration Commands;
 		};
+		#endif
 		void Report(char* Output, std::uint32_t Capacity, const std::string& Error)
 		{
 			if (Output && Capacity)
@@ -35,6 +40,11 @@ namespace VeroScript::Gui
 				}
 				const auto& Host = *static_cast<const INativeExtensionHost*>(Input);
 				std::string Error;
+				#if defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+				auto* State = CreatePackageAdapter(const_cast<INativeExtensionHost&>(Host), Error);
+				if (!State) Report(Output, Capacity, Error);
+				return State;
+				#else
 				auto Cli = std::dynamic_pointer_cast<const ICommandLineExtensionService>(
 					Host.GetService(CommandLineServiceId, CommandLineServiceVersion, Error));
 				auto Tools = std::dynamic_pointer_cast<const ICommandLineService>(
@@ -57,6 +67,7 @@ namespace VeroScript::Gui
 					return nullptr;
 				}
 				return State.release();
+				#endif
 			}
 			catch (const std::exception& Exception)
 			{
@@ -70,7 +81,11 @@ namespace VeroScript::Gui
 		}
 		void VEROSCRIPT_EXTENSION_CALL Destroy(void* State)
 		{
+			#if defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+			DestroyPackageAdapter(State);
+			#else
 			delete static_cast<FRegistration*>(State);
+			#endif
 		}
 	} // namespace
 } // namespace VeroScript::Gui
@@ -98,6 +113,10 @@ veroscript_gui_tools_query(std::uint32_t Version, std::uint32_t Size, void* Outp
 		std::memcpy(Descriptor.Id, "veroscript-gui-tools", sizeof("veroscript-gui-tools"));
 		std::memcpy(Descriptor.Version, Gui::Version, sizeof(Gui::Version));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::CommandLine);
+		#if defined(VEROSCRIPT_GUI_NATIVE_ADAPTER)
+		Descriptor.Roles |= NativeExtensionRole(ENativeExtensionRole::Bindings) |
+		    NativeExtensionRole(ENativeExtensionRole::Compiler) | NativeExtensionRole(ENativeExtensionRole::Provider);
+		#endif
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = Gui::Create;
 		Descriptor.Destroy = Gui::Destroy;

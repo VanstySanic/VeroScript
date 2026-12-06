@@ -4,12 +4,14 @@
 
 將以下內容分別儲存為同一目錄的 CMakeLists.txt 和 main.cpp。設定時將 CMAKE_PREFIX_PATH 指向相符的已安裝 Core SDK，再建置 package-manager-embed 目標。
 
+在 Linux 上設定前，請參閱 [PackageManager 的前置相依項目](../../../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md#linux-package-manager-prerequisites)。
+
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.2.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -111,7 +113,7 @@ if (!FPackageManager{}.Execute(Request, Result, Error))
 
 本例明確連結並選擇靜態 `VeroScriptBytecodeVm` SDK。若使用已安裝直譯器，呼叫 `FInstalledEnvironment::LoadVmBackend(id, factory, error)`，成功後將工廠交給執行主機；安裝後端不會自動為原始 Core VM 選取它。執行期間保留工廠與環境擁有者。
 
-`FCoreEnvironmentOptions.ScriptCompileExtensions` 提供已安裝編譯擴充的可信主機原則。根目錄來自 `entries.compiler`，呼叫者根不能取代這些項目；Core 與各編譯要求合併時保留較嚴格的有限預算，並取允許原始碼根的交集。編譯指令碼 VM 的工廠與路徑只能指定其一。安裝鉤子使用獨立受治理執行域，由 `FClientOptions.VmBackendFactory`／`VmBackendPath` 設定；省略時僅在已建置對應元件的套件管理產品使用其靜態 VM。
+`FCoreEnvironmentOptions.ScriptCompileExtensions` 提供已安裝編譯擴充的可信主機原則。根目錄來自 `entries.compiler`，呼叫者根不能取代這些項目；Core 與各編譯要求合併時保留較嚴格的有限預算，並取允許原始碼根的交集。編譯指令碼 VM 的工廠與路徑只能指定其一。安裝鉤子另用受治理的執行域。桌面 SDK 主機透過 `FClientOptions.VmBackendFactory` 或 `VmBackendPath` 選擇後端。桌面套件命令預設使用執行檔旁 `Vm/` 內的後端，也可用 `--vm-backend=<檔案或目錄>` 覆寫，相對路徑以啟動目錄為準。建置時啟用了靜態 VM 的行動或 Web 主機可沿用該預設組裝。 `auto` 和 `vs-bytecode` 選擇配套後端。`none` 停用鉤子使用的 VM。若交易需要執行鉤子，可在選擇有效後端後重試。若實際路徑名為 `none`，請寫作 `./none`。
 
 自動、明確選擇及停用的統一規則請參閱 [服務後端選擇](../../../../../VeroScript/Resources/Docs/User/zh-TW/introduction.md#backend-selection).
 

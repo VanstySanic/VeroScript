@@ -7,9 +7,9 @@ Gui는 위젯 트리, 빌더, 속성, 이벤트와 ML/CSS를 제공합니다. Rm
 
 `vs-gui` / `vs-rmlui`. CMake: `VeroScriptGui` / `VeroScriptRmlUi`; VS: `VS::Gui`.
 
-[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/ko-KR/index.md) · [Rider](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/ko-KR/index.md)
+[VS Code](../../../../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/ko-KR/index.md) · [JetBrains GUI](../../../../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/ko-KR/index.md)
 
-`gui-compile`에는 Application 지원이 필요하며 표준 ZIP `.vsapp` 응용 프로그램 컨테이너를 생성합니다. 시작 설명, 컴파일된 GUI 이미지, 리소스 메타데이터와 명시적으로 포함한 자산을 보존합니다. GUI 검사/미리 보기와 일반 CLI 검사/실행/inspect는 같은 컨테이너를 읽습니다. GUI 스크립트를 지원하는 Runtime에서도 실행할 수 있습니다. 이전 원시 GUI `.vsapp` 파일은 다시 컴파일하십시오. 백엔드는 설치 환경의 서비스 선택 규칙을 따르며 호스트, 프로젝트 설정 및 명령 옵션으로 재정의할 수 있습니다. 편집기는 RmlUi를 고정하지 않습니다.
+`gui-compile`에는 Application 지원이 필요하며 표준 ZIP `.vsapp` 응용 프로그램 컨테이너를 생성합니다. 시작 설명, 컴파일된 GUI 이미지, 리소스 메타데이터와 명시적으로 포함한 자산을 보존합니다. GUI 검사/미리 보기와 일반 CLI 검사/실행/inspect는 같은 컨테이너를 읽습니다. 독립 실행형 Runtime에서 GUI `.vsapp`을 실행하려면 프로젝트 환경에 `vs-gui`와 필요한 호환 백엔드 패키지를 설치하고 활성화합니다. 이전 원시 GUI `.vsapp` 파일은 다시 컴파일하십시오. 백엔드는 설치 환경의 서비스 선택 규칙을 따르며 호스트, 프로젝트 설정 및 명령 옵션으로 재정의할 수 있습니다. 편집기는 RmlUi를 고정하지 않습니다. [패키지 관리자](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/ko-KR/index.md)
 
 [튜토리얼: 컬렉션, 탐색 및 대화 상자](../../../../../../../Resources/Docs/Tutorials/ko-KR/toolchain/24-gui-collections.md)
 

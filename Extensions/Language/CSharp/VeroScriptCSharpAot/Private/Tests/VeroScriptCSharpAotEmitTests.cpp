@@ -19,7 +19,7 @@
 #include <string>
 
 #ifndef VEROSCRIPT_CSHARP_AOT_TEST_VERSION
-#define VEROSCRIPT_CSHARP_AOT_TEST_VERSION "0.2.1"
+#define VEROSCRIPT_CSHARP_AOT_TEST_VERSION "0.3.1"
 #endif
 
 namespace

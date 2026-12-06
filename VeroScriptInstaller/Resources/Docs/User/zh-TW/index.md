@@ -2,6 +2,8 @@
 
 選擇符合你的作業系統與架構的套件。Runtime 用於執行腳本，包含 CLI、LSP 與 DAP；SDK 產品用於將 VeroScript 接入宿主應用程式。安裝程式部署所選元件；可攜套件可解壓縮到自行選擇的目錄。
 
+0.3.1 的 Windows 安裝程式及其內附的維護程式未進行程式碼簽署。
+
 ## 選擇產品
 
 | 產品 | 用途 |
@@ -24,11 +26,11 @@ Runtime 不會安裝 SDK。安裝程式提供套件內實際包含的工具、AO
 
 Windows 啟動 `.exe` 安裝程式；Linux 解壓縮 `.tar.gz` 後執行其中的程式；macOS 開啟 `.dmg` 後啟動其中的 `.app`。按精靈依序選擇功能元件、安裝位置，按需設定出現的檔案關聯選項，核對資訊後執行安裝。透過「下一步」和「上一步」切換頁面；元件較多時分頁顯示，視窗無需捲動。安裝程式不提供文件與範例的安裝選項。安裝程式為自含式，目標電腦不需另裝 .NET Runtime。Runtime 的 `PATH` 整合預設關閉；啟用後請開啟新的終端機。
 
-安裝程式只在目前元件目標目錄中尋找屬於本產品的有效記錄；找到相符安裝後才進入更新模式，同版本重新打包亦適用。更新保留使用者自行建立的檔案；若新套件檔案與使用者檔案衝突，會失敗，請先移走衝突檔案再重試。取消選取已安裝的選用元件會移除受管理檔案，但保留使用者檔案。清除 PATH 選項只會移除安裝記錄擁有的項目。
+安裝程式會在所選根目錄及預設根目錄尋找本產品的有效記錄。Windows 也會檢查目前使用者的 VeroScript 登錄及本機 Runtime 路徑。也可手動選取 `.veroscript-install.json`。所選目的地有相符安裝時即可更新，同版本重新封裝亦適用。更新保留使用者自行建立的檔案；若新套件檔案與使用者檔案衝突，會失敗，請先移走衝突檔案再重試。取消選取已安裝的選用元件會移除受管理檔案，但保留使用者檔案。清除 PATH 選項只會移除安裝記錄擁有的項目。
 
 識別既有安裝時，僅為尚未手動修改的元件、PATH 和受支援的檔案關聯選項填入安裝記錄中的預設值。更新與解除安裝確認頁會明確說明是否移除此安裝擁有的 PATH 項目。
 
-安裝根目錄是精靈中選取的父目錄，不是 `SDK/Core/<version>` 這類元件目錄。內建產品的元件目錄含版本；產品版本不同時，即使使用相同根目錄，也可與舊版並行安裝。安裝程式不會自動掃描、遷移或解除安裝其他版本。若要替換舊版，先安裝並確認新版可用，再使用舊版原安裝程式及安裝記錄解除安裝舊版。若要更換安裝根目錄，請在新根目錄安裝、複製自己的檔案，再依原記錄解除安裝舊安裝；不要直接拖曳受管理元件目錄來遷移安裝。
+安裝根目錄是精靈中選取的父目錄，不是 `SDK/Core/<version>` 這類元件目錄。內建產品的元件目錄含版本；產品版本不同時，即使使用相同根目錄，也可與舊版並行安裝。在安裝位置頁選取既有安裝，即可確認取代、開啟解除安裝或復原中斷的作業。若要保留不同版本並行使用，請保留該欄位空白。更換安裝根目錄前請備份自己的檔案。
 
 ## Windows 原生執行階段檔案
 
@@ -43,36 +45,46 @@ Windows 套件在原生程式及函式庫旁隨附相符的 Visual C++ 執行階
 僅修復:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 僅解除安裝:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.2.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
-解除安裝只移除受管理檔案、安裝程式擁有的 PATH 項目，以及仍屬於此安裝的關聯與圖示登錄值；包含使用者檔案的目錄會保留。作業中斷後，讀取記錄、修復或解除安裝都會先恢復交易。不要手動刪除 `.veroscript-transaction-*.json`、暫存或備份目錄來繞過恢復。
+Windows 的新安裝會顯示在目前使用者的「設定 → 應用程式 → 已安裝的應用程式」，可在離線時解除安裝。舊安裝若沒有登錄，請使用精靈或上述記錄命令。
+
+解除安裝只移除受管理檔案、安裝程式擁有的 PATH 項目，以及仍屬於此安裝的關聯與圖示登錄值；包含使用者檔案的目錄會保留。若作業中斷，請在安裝位置頁選取受影響的項目，選擇「復原安裝」後再重試。不要手動刪除 `.veroscript-transaction-*.json`、暫存或備份目錄來繞過恢復。
+
+<a id="retained-original-files"></a>
+
+作業完成或復原後，若安裝程式保留了未受管理的原始檔案，安裝精靈會顯示備份目錄的絕對路徑。可依顯示的路徑找到原始檔案。
 
 ## 以 CMake 使用 SDK
 
 將解壓的 Core SDK 根目錄加入 `CMAKE_PREFIX_PATH`：
 
 ```cmake
-find_package(VeroScript 0.2.1 CONFIG REQUIRED)
+find_package(VeroScript 0.3.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
 Core SDK 提供 `VeroScript::VeroScript` 與 `VeroScript::VeroScriptTooling`，匯入目標會傳遞公開標頭的編譯要求。JIT 後端是獨立模組，Core 不匯出 `VeroScript::asmjit`。C++/AOT 程式庫屬於獨立 C++ 產品。使用安裝程式部署的 Core SDK 時，把 `<install-root>/SDK/Core/<version>` 加入 `CMAKE_PREFIX_PATH`；`<install-root>` 是精靈中選擇的安裝根目錄。範例需另行取得，不包含在目前的可攜 SDK 或安裝程式內。
 
+<a id="linux-package-manager-prerequisites"></a>
+
+在 Linux 上使用已安裝 Core SDK 發行版中的 `VeroScriptPackageManager` CMake 套件時，需要安裝符合目標架構的 OpenSSL 3 開發標頭檔與連結程式庫。官方 `EmbedMinimal` 範例啟用 PackageManager 目標時也需要這些檔案。AlmaLinux 或 RHEL 使用者可安裝 `openssl-devel`。如果 OpenSSL 安裝在非預設位置，請透過 `OPENSSL_ROOT_DIR` 指定其安裝前置路徑。
+
 C++ SDK 需要相符的 Core SDK 與 `Runtime` 目錄：
 
 ```cmake
-find_package(VeroScriptCpp 0.2.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -97,20 +109,20 @@ Core SDK 工具以 `bin` 為基準尋找 `assets/stdlib` 及 `assets/localizatio
 安裝程式提供英語、法語、日語、韓語、簡體中文與繁體中文。可在視窗中選擇語言，也可啟動時傳入 `--language`。初始語言跟隨系統介面語言，無相符語言時使用英文。此設定僅控制安裝介面；腳本診斷請另用 CLI 的 `--lang` 或 SDK 語言 API。以下 Windows 範例的路徑及版本請替換為實際下載檔案：
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe' --language zh-TW
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language zh-TW
 ```
 
 ## Linux/macOS 安裝
 
-Linux 解壓縮相符的 `linux-x64` 或 `linux-arm64` `.tar.gz` 安裝程式後執行其中的程式；macOS 開啟相符的 `macos-x64` 或 `macos-arm64` `.dmg`，啟動其中的安裝程式 `.app`。安裝視窗需要圖形桌面。修復與解除安裝使用和 Windows 相同的記錄參數。下例使用 Linux；macOS 將 `installer` 設為原安裝程式的 `<installer>.app/Contents/MacOS/VeroScriptInstaller`，在唯讀映像中的應用程式上省略 `chmod`。所有範例路徑均需換成實際路徑。解壓縮可攜 Runtime/SDK 封存時亦應保留執行權限。
+Linux 解壓縮相符的 `linux-x64` 或 `linux-arm64` `.tar.gz` 安裝程式後執行其中的程式；macOS 開啟相符的 `macos-x64` 或 `macos-arm64` `.dmg`，啟動其中的安裝程式 `.app`。安裝視窗需要圖形桌面。修復與解除安裝使用和 Windows 相同的記錄參數。下例使用 Linux；macOS 將 `installer` 設為原安裝程式的 `<installer>.app/Contents/MacOS/VeroScriptInstaller`，在唯讀映像中的應用程式上省略 `chmod`。所有範例路徑均需換成實際路徑。解壓縮可攜 Runtime/SDK 封存時亦應保留執行權限。 若封存包含 `VeroScriptInstaller.Payload.zip`，請將兩個檔案解壓縮至同一目錄。
 
 請選擇下方的一種操作，並將安裝程式與記錄路徑替換為實際路徑。每條命令開啟對應視窗，確認後才執行。
 
 僅修復:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -118,8 +130,8 @@ chmod +x "$installer"
 僅解除安裝:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.2.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.2.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -131,7 +143,7 @@ chmod +x "$installer"
 範例暫時使用 UTF-8，確保 Windows PowerShell 5.1 正確顯示聲明中的字元，並在結束後恢復終端原本的編碼。
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.2.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

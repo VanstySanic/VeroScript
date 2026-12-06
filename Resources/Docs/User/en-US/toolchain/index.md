@@ -22,6 +22,8 @@ Keep toolchain commands and language versions compatible. Use `veroscript --vers
 [Bytecode VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/en-US/index.md)
 
 
+[Language adapters](source-adapters.md)
+
 <!-- docs-navigation -->
 
 ---

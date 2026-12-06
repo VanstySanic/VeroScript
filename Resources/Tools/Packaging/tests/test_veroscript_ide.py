@@ -14,7 +14,8 @@ import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from veroscript_ide import check_ide_sources, verify_ide_artifact
+from veroscript_ide import check_ide_prerequisites, check_ide_sources, verify_ide_artifact, verify_jetbrains_pair
+from veroscript_products import IDE_PRODUCTS
 from veroscript_locale_registry import REGISTRY, load_locale_registry
 from veroscript_release import digest, verify_release, write_manifest
 from veroscript_business_release import ALL_BUSINESSES, publish_businesses, publish_component, verify_collection
@@ -137,7 +138,8 @@ class IdeReleaseTests(unittest.TestCase):
 					  'extension/README.md', 'extension/CHANGELOG.md'):
 			with self.subTest(entry=entry):
 				vsix(self.artifact, extra={entry: 'Repository-only documentation'})
-				with self.assertRaisesRegex(ValueError, 'Non-functional'):
+				message = 'Colliding archive paths' if entry == 'extension/README.md' else 'Non-functional'
+				with self.assertRaisesRegex(ValueError, message):
 					verify_ide_artifact(self.artifact, 'VSCode', '0.1.1', functional_only=True)
 
 	def test_vsix_manifest_cannot_install_under_a_different_extension_identity(self):
@@ -218,6 +220,154 @@ class IdeReleaseTests(unittest.TestCase):
 			archive.writestr('VeroScriptJetBrains/lib/VeroScriptJetBrains-0.1.1.jar', jar.getvalue())
 		with self.assertRaisesRegex(ValueError, 'identity/version mismatch'):
 			verify_ide_artifact(path, 'JetBrains', '0.1.1')
+
+	def test_portable_jetbrains_zip_checks_optional_descriptor_range_and_java(self):
+		product = IDE_PRODUCTS['GuiJetBrains']
+		path = self.candidate / 'ide/VeroScriptGuiJetBrains-0.1.1.zip'
+		for mode, error in (
+			('valid', None),
+			('strict-only-262', None),
+			('conflicting-limits', 'Conflicting portable JetBrains build limits'),
+			('missing-optional', 'optional JetBrains Rider descriptor'),
+			('required-rider', 'minimum Rider build mismatch'),
+			('optional-base', 'required base plugin dependency'),
+			('root-rider-extension', 'Rider extensions must live'),
+			('strict-only-251', 'before 253 require until-build'),
+			('java-25', 'does not target Java 21'),
+		):
+			base = '<depends>com.vanstysanic.veroscript</depends>'
+			rider = '<depends optional="true" config-file="vero-rider.xml">com.intellij.modules.rider</depends>'
+			range_xml = '<idea-version since-build="251.1234.5" until-build="251.*"/>'
+			root_extension = ''
+			if mode == 'optional-base':
+				base = base.replace('<depends>', '<depends optional="true">')
+			if mode == 'required-rider':
+				rider = '<depends>com.intellij.modules.rider</depends>'
+			if mode == 'strict-only-251':
+				range_xml = '<idea-version since-build="251.1234.5" strict-until-build="251.*"/>'
+			if mode == 'strict-only-262':
+				range_xml = '<idea-version since-build="262.10315.191" strict-until-build="262.*"/>'
+			if mode == 'conflicting-limits':
+				range_xml = '<idea-version since-build="262.10315.191" until-build="262.*" strict-until-build="263.*"/>'
+			if mode == 'root-rider-extension':
+				root_extension = '<extensions defaultExtensionNs="com.intellij"><rider.completion.preselectionStrategy/></extensions>'
+			xml = (f'<idea-plugin><id>{product["id"]}</id><version>0.1.1</version>'
+				   f'{range_xml}{base}{rider}{root_extension}</idea-plugin>')
+			jar = io.BytesIO()
+			with zipfile.ZipFile(jar, 'w') as stream:
+				stream.writestr('META-INF/plugin.xml', xml)
+				stream.writestr('META-INF/LICENSE', 'MIT')
+				if mode != 'missing-optional':
+					stream.writestr('META-INF/vero-rider.xml', '<idea-plugin/>')
+				stream.writestr(product['namespace'] + 'Plugin.class',
+								b'\xca\xfe\xba\xbe\0\0\0' + bytes([69 if mode == 'java-25' else 65]))
+			with zipfile.ZipFile(path, 'w') as stream:
+				stream.writestr('VeroScriptGuiJetBrains/lib/VeroScriptGuiJetBrains-0.1.1.jar', jar.getvalue())
+			with self.subTest(mode=mode):
+				if error:
+					with self.assertRaisesRegex(ValueError, error):
+						verify_ide_artifact(path, 'GuiJetBrains', '0.1.1')
+				else:
+					window = verify_ide_artifact(path, 'GuiJetBrains', '0.1.1')
+					expected = (262, 10315, 191) if mode == 'strict-only-262' else (251, 1234, 5)
+					self.assertEqual(window, (expected, (expected[0], float('inf'))))
+
+	def test_portable_jetbrains_matrix_binds_exact_ide_and_both_zip_bytes(self):
+		builds = ('IU-261.24374.151', 'RD-261.24374.153', 'IU-262.10315.181', 'RD-262.10315.191')
+		rows = []
+		for identity in builds:
+			code, build = identity.split('-', 1)
+			ide = self.repo / identity
+			ide.mkdir()
+			(ide / 'product-info.json').write_text(json.dumps({'productCode': code, 'buildNumber': build}), encoding='utf-8')
+			rows.append({'productCode': code, 'buildNumber': build, 'path': str(ide)})
+		matrix = self.repo / 'matrix.json'
+		verifier = self.repo / 'verifier.jar'
+		verifier.touch()
+		env = {'VEROSCRIPT_JETBRAINS_MATRIX': str(matrix), 'VEROSCRIPT_JETBRAINS_VERIFIER_JAR': str(verifier)}
+		products = ('JetBrains', 'GuiJetBrains')
+		artifacts = {name: self.candidate / 'ide' / (IDE_PRODUCTS[name]['artifact'] + '-0.1.1.zip') for name in products}
+		for name, path in artifacts.items():
+			path.write_bytes(name.encode())
+		preflight_failures = ('build-mismatch', 'one-product', 'range-without-evidence', 'diagonal', 'missing-rider-low', 'missing-idea-high')
+		for mode in ('valid', *preflight_failures, 'wrong-report-build', 'missing-gui', 'different-base'):
+			entries = [dict(row) for row in rows]
+			if mode == 'build-mismatch':
+				entries[0]['buildNumber'] = '261.24374.159'
+			if mode == 'one-product':
+				entries = entries[::2]
+			if mode == 'diagonal':
+				entries = [entries[0], entries[-1]]
+			if mode == 'missing-rider-low':
+				del entries[1]
+			if mode == 'missing-idea-high':
+				del entries[2]
+			matrix.write_text(json.dumps(entries), encoding='utf-8')
+			def run(command, **kwargs):
+				self.assertIn('-offline', command)
+				identity = Path(command[command.index('-verification-reports-dir') - 1]).name
+				roots = Path(command[command.index('-verification-reports-dir') + 1])
+				if mode == 'wrong-report-build':
+					identity += '0'
+				for name in products:
+					if mode == 'missing-gui' and name == 'GuiJetBrains':
+						continue
+					report = roots / identity / 'plugins' / IDE_PRODUCTS[name]['id'] / '0.1.1'
+					report.mkdir(parents=True)
+					(report / 'verification-verdict.txt').write_text('Compatible.', encoding='utf-8')
+					base_id = 'other.com.vanstysanic.veroscript' if mode == 'different-base' else 'com.vanstysanic.veroscript'
+					(report / 'dependencies.txt').write_text(base_id + ':0.1.1\n', encoding='utf-8')
+				return subprocess.CompletedProcess(command, 0, '', '')
+			earliest = (261, 24374, 150 if mode == 'range-without-evidence' else 151)
+			window = (earliest, (262, float('inf')))
+			with self.subTest(mode=mode), patch('veroscript_ide._java_executable', return_value='java'), \
+					patch('veroscript_ide.verify_ide_artifact', return_value=window), \
+					patch('veroscript_ide.subprocess.run', side_effect=run) as subprocess_run:
+				if mode == 'valid':
+					verify_jetbrains_pair(self.repo, artifacts, self.versions, env)
+					self.assertEqual(subprocess_run.call_count, len(builds))
+					receipt_path, = (self.repo / '.tmp').glob('veroscript-ide-verification-*/inputs.json')
+					receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+					self.assertEqual(receipt['ideBuilds'], list(builds))
+					self.assertEqual(receipt['sha256'], {name: digest(path) for name, path in artifacts.items()})
+				else:
+					with self.assertRaises(ValueError):
+						verify_jetbrains_pair(self.repo, artifacts, self.versions, env)
+					if mode in preflight_failures:
+						subprocess_run.assert_not_called()
+
+	def test_portable_jetbrains_preflight_requires_the_pinned_rider_for_compilation(self):
+		marker = self.repo / 'VeroScript/Public/VeroScriptVersion.h'
+		marker.parent.mkdir(parents=True)
+		marker.touch()
+		source = self.repo / IDE_PRODUCTS['JetBrains']['source']
+		source.mkdir(parents=True)
+		(source / 'gradle.properties').write_text('platformVersion=2025.1.7\n', encoding='utf-8')
+		matrix = self.repo / 'matrix.json'
+		verifier = self.repo / 'verifier.jar'
+		verifier.touch()
+		rows = []
+		for label, code, build, version in (
+			('idea', 'IU', '251.1234.5', '2025.1.7'),
+			('pinned-rider', 'RD', '251.4321.6', '2025.1.7'),
+			('other-rider', 'RD', '262.10315.191', '2026.2.2'),
+		):
+			ide = self.repo / label
+			ide.mkdir()
+			(ide / 'product-info.json').write_text(json.dumps({'productCode': code, 'buildNumber': build, 'version': version}), encoding='utf-8')
+			rows.append({'productCode': code, 'buildNumber': build, 'path': str(ide)})
+		matrix.write_text(json.dumps(rows), encoding='utf-8')
+		env = {'VEROSCRIPT_JETBRAINS_MATRIX': str(matrix), 'VEROSCRIPT_JETBRAINS_VERIFIER_JAR': str(verifier)}
+		with patch('veroscript_ide._java_executable', return_value='java'), patch('veroscript_ide.subprocess.run') as run:
+			for label, error in (('idea', 'Rider compilation SDK'), ('other-rider', 'platformVersion'), ('pinned-rider', None)):
+				env['VEROSCRIPT_JETBRAINS_IDE_PATH'] = str(self.repo / label)
+				with self.subTest(label=label):
+					if error:
+						with self.assertRaisesRegex(ValueError, error):
+							check_ide_prerequisites(self.repo, ['GuiJetBrains'], env)
+					else:
+						check_ide_prerequisites(self.repo, ['GuiJetBrains'], env)
+			run.assert_not_called()
 
 	def test_source_preflight_rejects_a_stale_lockfile_version(self):
 		source = self.repo / 'Extensions/Editor/VSCode/VeroScriptVSCode'

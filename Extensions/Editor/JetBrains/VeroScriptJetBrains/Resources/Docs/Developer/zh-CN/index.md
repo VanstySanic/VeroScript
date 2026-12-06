@@ -1,10 +1,10 @@
-# 开发文档 — Rider
+# 开发文档 — JetBrains
 
 编辑器与原生宿主的公共职责及本地化维护统一见 [公共编辑器集成](../../../../../../../../Resources/Docs/Developer/zh-CN/editors.md)。
 
 采用 `VeroScriptBundle`／`DynamicBundle` 和本地化 `.properties` 资源。校验 `MessageFormat` 占位符及单引号转义，允许执行时再验证真实参数替换。
 
-使用 JDK/JVM 25、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform 插件 2.19.0。SDK 固定 Rider 2026.2.2；`sinceBuild=262.10315.191`、`strict-until-build=262.*` 将安装限制在 262 分支，其他分支须另行验证。`VEROSCRIPT_TEST_RUNTIME` 指向当前 Runtime 后运行原生测试，否则明确跳过；可选 `VEROSCRIPT_TEST_JIT_BACKEND` 启用真实模块测试。SDK 结构检查和 ZIP 构建不能替代 Rider 界面验收。
+使用 JDK/JVM 21、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform 插件 2.19.0。使用 Rider 2026.1.2 SDK 编译可选的 Rider 补全集成。IntelliJ IDEA 和 Rider 共用安装包，最低构建为 `261.24374.151`，上界为 `262.*`。`VEROSCRIPT_TEST_RUNTIME` 指向当前 Runtime 后运行原生测试，否则明确跳过；可选 `VEROSCRIPT_TEST_JIT_BACKEND` 启用真实模块测试。SDK 结构检查和 ZIP 构建不能替代 Rider 界面验收。
 
 ```sh
 ./gradlew test verifyPluginProjectConfiguration verifyPluginStructure buildPlugin
@@ -30,7 +30,9 @@
 
 DAP `stackTrace` 栈帧的 `column` 已使用从 1 开始的 UTF-16 列号，适用于本地文件、正 `sourceReference` 只读快照及在线调试域。编辑器行文本可用时，客户端只将计数起点改为 0，在该行范围内限界并避免拆开代理对；不能再次按 UTF-8 字节转换。坐标及控制器回归用例覆盖中文、补充字符和 CRLF。
 
-调试源码引用在展示首批或分页栈帧之前异步解析。正引用号在单个连接内缓存为不可变只读文件；即使同时提供本地路径，也优先使用引用。快照不参与项目操作或 LSP。源码读取失败保留当前暂停；版本检查拒绝迟到的暂停结果，销毁时释放缓存。原生回归覆盖源码编译扩展导入、生成成员补全/悬停/导航及进入生成方法的单步调试，并覆盖导入公共宏。独立工具发现源码编译扩展导入；原生处理器注册表与 `ModuleEnvironment` 属于宿主 API 选项，不属于 LSP 初始化 JSON 设置。`veroscript/moduleSource` 提供宿主环境模块；当前插件启动独立 LSP，不连接宿主 LSP 端点。 失败的源码请求会移出缓存，后续加载栈帧时可重试；同一栈页内的重复引用只读取一次。
+调试源码引用在展示首批或分页栈帧之前异步解析。正引用号在单个连接内缓存为不可变只读文件；即使同时提供本地路径，也优先使用引用。快照不参与项目操作或 LSP。源码读取失败保留当前暂停；版本检查拒绝迟到的暂停结果，销毁时释放缓存。原生回归覆盖源码编译扩展导入、生成成员补全/悬停/导航及进入生成方法的单步调试，并覆盖导入公共宏。独立工具发现源码编译扩展导入；原生处理器注册表与 `ModuleEnvironment` 属于宿主 API 选项，不属于 LSP 初始化 JSON 设置。失败的源码请求会移出缓存，后续加载栈帧时可重试；同一栈页内的重复引用只读取一次。
+
+插件使用 Rider 的工程根目录启动独立 LSP。对协商支持的 `veroscript-module:` 导航目标，插件通过所属连接，以原始 URI 请求 `veroscript/moduleSource`。客户端验证快照后显示只读文件，文件不参与文档同步。目标过期时需重新跳转。
 
 注解名称匹配由 Tooling/Core 处理；客户端保留源码拼写和服务端标签。原生回归覆盖不重启时切换目录定义的 `caseSensitive` 策略、LSP/DAP 中混合大小写的编译注解、`matches_name`/`case_sensitive` 补全及可调用类型参数标签。运行域协议夹具还覆盖 attach 响应之前到达的暂停事件，并验证能力信息可用及随后恢复执行。
 

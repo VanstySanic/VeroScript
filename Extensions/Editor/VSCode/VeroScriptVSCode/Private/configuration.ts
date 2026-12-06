@@ -33,6 +33,7 @@ export interface AnalysisSettings extends RuntimeSettings {
 	readonly enabled: boolean;
 	readonly executablePath: string;
 	readonly arguments: readonly string[];
+	readonly environmentPath: string;
 	readonly limits: Readonly<Record<string, number | boolean>>;
 }
 
@@ -43,6 +44,8 @@ export interface Settings extends RuntimeSettings {
 	readonly cwd: string;
 	readonly env: Readonly<Record<string, string>>;
 }
+
+export const timeoutFields = ['lspRequestTimeoutMs', 'lspAnalysisTimeoutMs'] as const;
 
 export const limitDefaults: Readonly<Record<string, readonly [number, number, number]>> = {
 	lspRequestTimeoutMs: [2000, 50, 30000],
@@ -207,7 +210,8 @@ export function readRuntimeSettings(reader: ConfigurationReader, base: string, h
 	return { ...readCompileOptions(reader, base, hasWorkspace), runtimePath: runtime ? resolvePath(runtime, base) : '' };
 }
 
-export function readAnalysisSettings(reader: ConfigurationReader, base: string, hasWorkspace = true): AnalysisSettings {
+export function readAnalysisSettings(reader: ConfigurationReader, base: string, hasWorkspace = true,
+	isConfigured: (key: string) => boolean = () => false): AnalysisSettings {
 	const limits: Record<string, number | boolean> = {};
 	for (const [key, [fallback, minimum, maximum]] of Object.entries(limitDefaults)) {
 		const value = reader.get<unknown>(key, fallback);
@@ -220,12 +224,22 @@ export function readAnalysisSettings(reader: ConfigurationReader, base: string, 
 	const executable = text(reader.get('lsp.executablePath', ''), 'lsp.executablePath');
 	requireWorkspaceContext(executable, hasWorkspace);
 	const executablePath = executable ? resolvePath(executable, base) : '';
+	if (!executablePath) {
+		for (const key of timeoutFields) {
+			if (!isConfigured(key)) {
+				delete limits[key];
+			}
+		}
+	}
+	const environmentPath = text(reader.get('lsp.environmentPath', ''), 'lsp.environmentPath');
+	requireWorkspaceContext(environmentPath, hasWorkspace);
 	const options = executablePath
 		? { ...readCompileOptions(reader, base, hasWorkspace), runtimePath: '' }
 		: readRuntimeSettings(reader, base, hasWorkspace);
 	return {
 		...options, limits, enabled: boolean(reader.get('lsp.enabled', true), 'lsp.enabled'),
-		executablePath, arguments: executablePath ? strings(reader.get('lsp.arguments', []), 'lsp.arguments') : []
+		executablePath, arguments: executablePath ? strings(reader.get('lsp.arguments', []), 'lsp.arguments') : [],
+		environmentPath: environmentPath ? resolvePath(environmentPath, base) : ''
 	};
 }
 

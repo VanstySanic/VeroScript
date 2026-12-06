@@ -75,6 +75,11 @@ end_of_line = unset
 charset = unset
 insert_final_newline = unset
 
+[Extensions/Language/Rust/VeroScriptRustTools/tests/fixtures/**]
+end_of_line = unset
+charset = unset
+insert_final_newline = unset
+
 [**/Resources/Licenses/**]
 indent_style = unset
 indent_size = unset

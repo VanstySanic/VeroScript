@@ -45,7 +45,7 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 ## Static installer download validation
 
-`veroscript_installer.py` verifies the selected download name and target architecture, reads the .NET single-file bundle and compares its embedded content parts with the assembly’s bundle SHA-256 and part count. Cross-target assembly also compares that digest with the ZIP verified during staging. Linux validation checks the single executable and its permissions inside the `.tar.gz`. macOS validation checks the app and embedded payload inside the `.dmg`. DMG inspection on Windows or Linux requires 7-Zip through `VEROSCRIPT_7ZIP` or PATH. Record target-runtime and installation lifecycle checks separately.
+`veroscript_installer.py` verifies the selected download name and target architecture, reads the .NET single-file bundle and compares its embedded content parts with the assembly’s bundle SHA-256 and part count. Cross-target assembly also compares that digest with the ZIP verified during staging. Linux validation checks the executable and its permissions inside the `.tar.gz`. macOS validation checks the app and embedded payload inside the `.dmg`. DMG inspection on Windows or Linux requires 7-Zip through `VEROSCRIPT_7ZIP` or PATH. Record target-runtime and installation lifecycle checks separately. For the external Linux layout, it also requires a regular `VeroScriptInstaller.Payload.zip` member with mode `0644`, checks its SHA-256 against the assembly, and verifies its manifest and inventory.
 
 The static download check also verifies the embedded `manifest.json` schema and matches its profile, product ID, product version, platform and architecture to the selected download.
 

@@ -924,22 +924,41 @@ namespace VeroScript
 			}
 		}
 
+		// Keep the live bindings so restoration can leave the parent context intact
+		// without rebuilding a binding snapshot while unwinding.
 		struct FParserContextGuard
 		{
 			VeroScriptParser& Parser;
-			std::shared_ptr<FDeferredSyntax> Context;
+			decltype(BindingStore) Bindings;
+			decltype(LocalTypeAliasScopes) Aliases;
+			decltype(RuntimeBindingScopes) Runtime;
 			std::vector<FTypeFrame> Frames;
 			std::string Namespace;
-			~FParserContextGuard()
+			std::string FragmentScope;
+			std::string BlockScope;
+			std::string Owner;
+			std::vector<std::string> TypeParameters;
+			FTemplateParameterList Templates;
+			decltype(ActiveValueParams) ValueParameters;
+			~FParserContextGuard() noexcept
 			{
-				Parser.RestoreBindings(*Context);
+				Parser.BindingStore = std::move(Bindings);
+				Parser.LocalTypeAliasScopes = std::move(Aliases);
+				Parser.RuntimeBindingScopes = std::move(Runtime);
 				Parser.TypeFrames = std::move(Frames);
 				Parser.ActiveNamespacePrefix = std::move(Namespace);
-				Parser.FragmentScopeId = Context->ScopeId;
-				Parser.FunctionOwner = Context->FunctionOwner;
-				Parser.FunctionTypeParameters = Context->FunctionTypeParameters;
+				Parser.FragmentScopeId = std::move(FragmentScope);
+				Parser.RestoredBlockScope = std::move(BlockScope);
+				Parser.FunctionOwner = std::move(Owner);
+				Parser.FunctionTypeParameters = std::move(TypeParameters);
+				Parser.CallableTemplateParameters = std::move(Templates);
+				Parser.ActiveValueParams = std::move(ValueParameters);
 			}
-		} ContextGuard{*this, CaptureDeclarationContext(), std::move(TypeFrames), ActiveNamespacePrefix};
+		} ContextGuard{*this, std::move(BindingStore), std::move(LocalTypeAliasScopes),
+		    std::move(RuntimeBindingScopes), std::move(TypeFrames), std::move(ActiveNamespacePrefix),
+		    std::move(FragmentScopeId), std::move(RestoredBlockScope), std::move(FunctionOwner),
+		    std::move(FunctionTypeParameters), std::move(CallableTemplateParameters), std::move(ActiveValueParams)};
+		TypeFrames.clear();
 		FDeferredSyntax OwnerContext = OwnerDeclarationContext ? *OwnerDeclarationContext : FDeferredSyntax{};
 		OwnerContext.TypeOwner = OwnerName;
 		OwnerContext.TypeScope = std::make_shared<FTypeDeclarationScope>(OwnerScope);

@@ -92,7 +92,11 @@ of these built-ins.
 | `diagnostics` | Structured `Diagnostic` records with message ID, file label, line, column, and arguments. |
 
 Methods that return values, such as `call`, raise `VeroScriptError` when the
-returned `RunResult` is unsuccessful. Transport, type, thread, or callback
+returned `RunResult` is unsuccessful. `Session.call`, `construct`,
+`call_method`, `call_method_bypassing_interceptor`, and calling a
+`RetainedCallable` also raise `VeroScriptError` on explicit `exit(n)`, including
+`exit(0)`. Read the exit code from `error.result.exit_code` or use
+`RetainedCallable.invoke` to receive the full execution result. Transport, type, thread, or callback
 failures raise `Error`, `TypeMismatchError`, `ThreadError`, or
 `CallbackError` as appropriate. Inspect `VeroScriptError.result` for the
 structured failure.

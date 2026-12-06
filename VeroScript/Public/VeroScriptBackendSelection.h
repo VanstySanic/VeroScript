@@ -13,6 +13,7 @@
 namespace VeroScript
 {
 	class FModuleEnvironment;
+	class FNativeServiceInstance;
 	class IJitBackendFactory;
 	class IVmBackendFactory;
 	struct FEngineConfig;
@@ -68,6 +69,21 @@ namespace VeroScript
 		void* UserData = nullptr;
 		void* (*Create)(const FNativeServiceCreateContext&, void*, std::string& Error) = nullptr;
 		void (*Destroy)(void*, void*) = nullptr;
+	};
+
+	// Resolution against the published environment of an active execution.
+	class INativeServiceEnvironment
+	{
+	public:
+		virtual ~INativeServiceEnvironment() = default;
+		// Native consumers that keep resources beyond the current call acquire
+		// the active environment, including any application-specific preparation.
+		virtual std::shared_ptr<const FModuleEnvironment> AcquireModuleEnvironment() const { return {}; }
+		// Share a reusable factory while callers retain it. The instance owns its
+		// provider and resources, and must not be stored in its own environment.
+		virtual std::shared_ptr<FNativeServiceInstance> ResolveSharedNativeService(std::string_view Service,
+		    std::string_view Backend, std::string_view Contract, std::string_view Version,
+		    std::string& Choice, FBackendSelectionResult& Selection, std::string& Error) const = 0;
 	};
 
 	// Package/host adapters provide immutable candidates through public Core

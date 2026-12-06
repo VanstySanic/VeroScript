@@ -100,6 +100,8 @@ namespace VeroScript
 		std::shared_ptr<const INativeExtensionService> Service;
 		std::string Id, Version, Identity;
 		bool bDeterministic = false;
+		// Hosts may further restrict visibility declared by the service type.
+		bool bExposeToProviderModules = true;
 	};
 
 	struct FNativeExtensionRegistrationOptions
@@ -137,6 +139,11 @@ namespace VeroScript
 	{
 	public:
 		virtual ~INativeExtensionService() = default;
+		// Services that retain provider registrations must exclude provider modules.
+		virtual bool IsAvailableToProviderModules() const noexcept
+		{
+			return true;
+		}
 	};
 	class FNativeServiceInstance final
 	{

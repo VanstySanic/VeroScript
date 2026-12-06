@@ -109,10 +109,61 @@ def check_ide_sources(repo: Path, versions: dict, businesses):
 				base_properties = (base_source / 'gradle.properties').read_text(encoding='utf-8')
 				platform = re.findall(r'^platformVersion=(\S+)\s*$', properties, re.MULTILINE)
 				if not platform or platform != re.findall(r'^platformVersion=(\S+)\s*$', base_properties, re.MULTILINE):
-					raise ValueError('Base and GUI JetBrains plugins require the same Rider SDK')
+					raise ValueError('Base and GUI JetBrains plugins require the same IntelliJ Platform SDK')
 				descriptor = ET.parse(source / 'Resources/META-INF/plugin.xml').getroot()
 				if IDE_PRODUCTS[product['base']]['id'] not in [node.text for node in descriptor.findall('depends')]:
 					raise ValueError('GUI JetBrains source must declare its base plugin dependency')
+
+
+def _jetbrains_build_number(value):
+	if not isinstance(value, str) or not re.fullmatch(r'[1-9][0-9]{2,3}(?:\.[0-9]+)+', value):
+		raise ValueError(f'Expected a full JetBrains build number: {value!r}')
+	return tuple(int(part) for part in value.split('.'))
+
+
+def _portable_jetbrains_range(document, jar):
+	"""Validate the load boundary in the actual plugin JAR."""
+	rider = [node for node in document.findall('depends') if (node.text or '').strip() == 'com.intellij.modules.rider']
+	if not any(node.get('optional') == 'true' for node in rider):
+		return None
+	if len(rider) != 1:
+		raise ValueError('JetBrains Rider integration must have one optional dependency')
+	config = rider[0].get('config-file', '')
+	member = 'META-INF/' + config
+	if (not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\.xml', config) or config.casefold() == 'plugin.xml'
+			or member not in jar or sum(name.casefold() == member.casefold() for name in jar) != 1
+			or ET.fromstring(jar[member]).tag != 'idea-plugin'):
+		raise ValueError('Missing or invalid optional JetBrains Rider descriptor')
+	for extensions in document.findall('extensions'):
+		namespace = extensions.get('defaultExtensionNs', '')
+		if namespace == 'rider' or namespace.startswith('rider.') or any(child.tag.startswith('rider.') for child in extensions):
+			raise ValueError('Rider extensions must live in the optional descriptor')
+	idea = document.find('idea-version')
+	if idea is None:
+		raise ValueError('Missing portable JetBrains build range')
+	start = _jetbrains_build_number(idea.get('since-build'))
+	end = idea.get('until-build')
+	strict_end = idea.get('strict-until-build')
+	if end is None:
+		if start[0] < 253:
+			raise ValueError('Portable JetBrains builds before 253 require until-build')
+		end = strict_end
+	elif strict_end is not None and strict_end != end:
+		raise ValueError('Conflicting portable JetBrains build limits')
+	if end is None:
+		raise ValueError('Missing portable JetBrains build limit')
+	if re.fullmatch(r'[1-9][0-9]{2,3}\.\*', end):
+		upper = (int(end[:-2]), float('inf'))
+	else:
+		upper = _jetbrains_build_number(end)
+	if upper < start:
+		raise ValueError('Invalid portable JetBrains build range')
+	if start[0] <= 261:
+		for name, data in jar.items():
+			if name.endswith('.class') and (len(data) < 8 or data[:4] != b'\xca\xfe\xba\xbe'
+					or int.from_bytes(data[6:8], 'big') > 65 or data[4:6] == b'\xff\xff'):
+				raise ValueError('Class file does not target Java 21: ' + name)
+	return start, upper
 
 
 def verify_ide_artifact(path: Path, business: str, release_version: str, repo: Path | None = None, *, functional_only=False):
@@ -203,10 +254,14 @@ def verify_ide_artifact(path: Path, business: str, release_version: str, repo: P
 		document = ET.fromstring(jar['META-INF/plugin.xml'])
 		if document.findtext('id') != product['id'] or document.findtext('version') != release_version:
 			raise ValueError('JetBrains plugin identity/version mismatch')
-		if product.get('base') and IDE_PRODUCTS[product['base']]['id'] not in [n.text for n in document.findall('depends')]:
-			raise ValueError('GUI JetBrains package is missing its base plugin dependency')
+		if product.get('base'):
+			base_id = IDE_PRODUCTS[product['base']]['id']
+			dependencies = [node for node in document.findall('depends') if (node.text or '').strip() == base_id]
+			if len(dependencies) != 1 or dependencies[0].get('optional', 'false') != 'false' or dependencies[0].get('config-file'):
+				raise ValueError('GUI JetBrains package is missing its required base plugin dependency')
+		portable_range = _portable_jetbrains_range(document, jar)
 		idea = document.find('idea-version')
-		if idea is None or idea.get('since-build') != '262.10315.191':
+		if portable_range is None and (idea is None or idea.get('since-build') != '262.10315.191'):
 			raise ValueError('JetBrains minimum Rider build mismatch')
 		if not any(name.endswith('.class') and name.startswith(product['namespace']) for name in jar):
 			raise ValueError('Missing compiled JetBrains plugin')
@@ -236,27 +291,60 @@ def verify_ide_artifact(path: Path, business: str, release_version: str, repo: P
 					if jar.get(name) != file.read_bytes():
 						raise ValueError('Stale JetBrains icon: ' + name)
 			original = ET.parse(source / 'Resources/META-INF/plugin.xml').getroot()
+			# Patching changes whitespace, so compare element content recursively.
+			def tree(node):
+				return (node.tag, node.attrib, (node.text or '').strip(), [tree(child) for child in node])
 			for tag in ('id', 'name', 'vendor', 'description', 'resource-bundle', 'extensions', 'actions', 'depends'):
-				# Patching changes whitespace, so compare element content recursively.
-				def tree(node):
-					return (node.tag, node.attrib, (node.text or '').strip(), [tree(child) for child in node])
 				if [tree(n) for n in original.findall(tag)] != [tree(n) for n in document.findall(tag)]:
 					raise ValueError(f'Stale JetBrains plugin contract: {tag}')
+			if portable_range:
+				for node in original.findall('depends'):
+					if node.get('optional') == 'true' and node.get('config-file'):
+						member = 'META-INF/' + node.get('config-file')
+						if member not in jar or tree(ET.fromstring(jar[member])) != tree(ET.parse(source / 'Resources' / member).getroot()):
+							raise ValueError('Stale JetBrains optional descriptor: ' + member)
+		return portable_range
+
+
+def _jetbrains_ide_path(value):
+	ide = Path(value).resolve()
+	return ide / 'Contents' if (ide / 'Contents/product-info.json').is_file() else ide
+
+
+def _jetbrains_matrix(env):
+	config = env.get('VEROSCRIPT_JETBRAINS_MATRIX')
+	if not config:
+		return {}
+	result = {}
+	rows = json.loads(Path(config).read_text(encoding='utf-8-sig'))
+	if not isinstance(rows, list) or not rows:
+		raise ValueError('The JetBrains verification matrix must contain local IDE entries')
+	for row in rows:
+		if not isinstance(row, dict) or set(row) != {'productCode', 'buildNumber', 'path'}:
+			raise ValueError('JetBrains matrix rows require productCode, buildNumber and path')
+		code, build, local_path = row['productCode'], row['buildNumber'], row['path']
+		_jetbrains_build_number(build)
+		if not isinstance(code, str) or not re.fullmatch(r'[A-Z]{2,4}', code):
+			raise ValueError('Invalid JetBrains IDE product code')
+		identity = f'{code}-{build}'
+		if not isinstance(local_path, str) or not Path(local_path).is_absolute() or identity in result:
+			raise ValueError('JetBrains matrix requires absolute IDE paths and unique builds: ' + identity)
+		ide = _jetbrains_ide_path(local_path)
+		info = json.loads((ide / 'product-info.json').read_text(encoding='utf-8'))
+		if info.get('productCode') != code or info.get('buildNumber') not in {build, identity}:
+			raise ValueError('Unexpected product or build number in JetBrains SDK: ' + identity)
+		result[identity] = ide
+	codes = {identity.split('-')[0] for identity in result}
+	if 'RD' not in codes or codes.isdisjoint({'IU', 'IC'}):
+		raise ValueError('The JetBrains matrix requires both IntelliJ IDEA and Rider')
+	return result
 
 
 def _jetbrains_verifier_tools(repo, env):
-	ide = Path(env.get('VEROSCRIPT_JETBRAINS_IDE_PATH', '')).resolve()
-	if not env.get('VEROSCRIPT_JETBRAINS_IDE_PATH') or not ide.is_dir():
-		raise ValueError('GUI JetBrains verification requires VEROSCRIPT_JETBRAINS_IDE_PATH')
-	if (ide / 'Contents/product-info.json').is_file():
-		ide /= 'Contents'
-	if not (ide / 'product-info.json').is_file():
-		raise ValueError('The selected Rider SDK is missing product-info.json')
-	info = json.loads((ide / 'product-info.json').read_text(encoding='utf-8'))
-	properties = (module_root(repo) / IDE_MODULES['GuiJetBrains'] / 'gradle.properties').read_text(encoding='utf-8')
-	expected = re.search(r'^platformVersion=(\S+)\s*$', properties, re.MULTILINE)
-	if not expected or info.get('productCode') != 'RD' or info.get('version') != expected[1]:
-		raise ValueError('Joint plugin verification requires the configured matching Rider SDK')
+	targets = _jetbrains_matrix(env)
+	if not targets:
+		targets = {'': _legacy_rider_sdk(repo, env)}
+
 	jar = env.get('VEROSCRIPT_JETBRAINS_VERIFIER_JAR')
 	if not jar:
 		home = Path(env.get('GRADLE_USER_HOME', Path.home() / '.gradle'))
@@ -265,11 +353,29 @@ def _jetbrains_verifier_tools(repo, env):
 			jar = max(candidates, key=lambda path: path.stat().st_mtime_ns)
 	if not jar or not Path(jar).is_file():
 		raise ValueError('Set VEROSCRIPT_JETBRAINS_VERIFIER_JAR to the official verifier CLI, or use its populated GRADLE_USER_HOME')
-	jar = Path(jar).resolve()
 	java = _java_executable(env)
 	if not java:
 		raise ValueError('Java is required for joint JetBrains verification')
-	return ide, jar, java
+	return targets, Path(jar).resolve(), java
+
+
+def _legacy_rider_sdk(repo, env):
+	local = env.get('VEROSCRIPT_JETBRAINS_IDE_PATH')
+	if not local:
+		raise ValueError('GUI JetBrains verification requires VEROSCRIPT_JETBRAINS_IDE_PATH')
+	ide = _jetbrains_ide_path(local)
+	_verify_rider_sdk_version(repo, 'GuiJetBrains', ide)
+	return ide
+
+
+def _verify_rider_sdk_version(repo, business, ide):
+	if not (ide / 'product-info.json').is_file():
+		raise ValueError('The selected Rider SDK is missing product-info.json')
+	info = json.loads((ide / 'product-info.json').read_text(encoding='utf-8'))
+	properties = (module_root(repo) / IDE_MODULES[business] / 'gradle.properties').read_text(encoding='utf-8')
+	expected = re.search(r'^platformVersion=(\S+)\s*$', properties, re.MULTILINE)
+	if not expected or info.get('productCode') != 'RD' or info.get('version') != expected[1]:
+		raise ValueError('JetBrains packaging requires the configured matching Rider SDK (platformVersion)')
 
 
 def _java_executable(env):
@@ -294,47 +400,112 @@ def check_ide_prerequisites(repo, businesses, env=None):
 			raise ValueError('Node.js and npm are required for IDE packaging')
 	if any(IDE_PRODUCTS[name]['family'] == 'jetbrains' for name in selected) and not _java_executable(env):
 		raise ValueError('Java is required for JetBrains packaging')
-	if 'GuiJetBrains' in selected:
-		_jetbrains_verifier_tools(repo, env)
+	matrix = env.get('VEROSCRIPT_JETBRAINS_MATRIX')
+	if 'JetBrains' in selected and not matrix:
+		for name in (name for name in selected if IDE_PRODUCTS[name]['family'] == 'jetbrains'):
+			descriptor = module_root(repo) / IDE_MODULES[name] / 'Resources/META-INF/plugin.xml'
+			if descriptor.is_file() and any(node.get('optional') == 'true' and (node.text or '').strip() == 'com.intellij.modules.rider'
+											for node in ET.parse(descriptor).getroot().findall('depends')):
+				raise ValueError('Portable JetBrains packages require VEROSCRIPT_JETBRAINS_MATRIX')
+	if 'GuiJetBrains' in selected or ('JetBrains' in selected and matrix):
+		targets, _, _ = _jetbrains_verifier_tools(repo, env)
+		if '' not in targets:
+			_require_jetbrains_compile_sdk(repo, targets, env)
+
+
+def _require_jetbrains_compile_sdk(repo, targets, env):
+	local = env.get('VEROSCRIPT_JETBRAINS_IDE_PATH')
+	ide = _jetbrains_ide_path(local) if local else None
+	if not any(identity.startswith('RD-') and path == ide for identity, path in targets.items()):
+		raise ValueError('Select a local Rider compilation SDK from the JetBrains verification matrix')
+	_verify_rider_sdk_version(repo, 'JetBrains', ide)
 
 
 def verify_jetbrains_pair(repo, artifacts, versions, env):
-	"""Verify local base/add-on ZIPs together, including their dependency resolution."""
-	ide, jar, java = _jetbrains_verifier_tools(repo, env)
+	"""Verify the same local ZIPs against the declared IDEs without rebuilding them."""
+	targets, jar, java = _jetbrains_verifier_tools(repo, env)
+	businesses = [name for name in ('JetBrains', 'GuiJetBrains') if name in artifacts]
+	portable = '' not in targets
+	if not businesses or ('GuiJetBrains' in businesses and 'JetBrains' not in businesses):
+		raise ValueError('Joint JetBrains verification requires the exact local base plugin')
 	work = Path(tempfile.mkdtemp(prefix='veroscript-ide-verification-', dir=scratch_directory(repo)))
 	plugins = work / 'plugins.txt'
-	paths = [str(artifacts[business].resolve()) for business in ('JetBrains', 'GuiJetBrains')]
+	paths = [str(artifacts[business].resolve()) for business in businesses]
 	if any('\n' in path or '\r' in path for path in paths):
 		raise ValueError('Plugin Verifier paths cannot contain newlines')
+	hashes = {name: digest(artifacts[name]) for name in businesses}
 	plugins.write_text(''.join('path:' + path + '\n' for path in paths), encoding='utf-8')
-	reports = work / 'reports'
-	command = [java, '-jar', str(jar), 'check-plugin', '@' + str(plugins), str(ide),
-			   '-verification-reports-dir', str(reports), '-verification-reports-formats', 'plain']
-	result = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
-	(work / 'verifier.log').write_text(result.stdout + result.stderr, encoding='utf-8')
-	if result.returncode:
-		raise ValueError('Joint JetBrains verification failed; reports: ' + str(work))
-	for business in ('JetBrains', 'GuiJetBrains'):
-		matches = [path for path in reports.rglob('verification-verdict.txt')
-				   if path.parent.name == versions[business] and path.parent.parent.name == IDE_PRODUCTS[business]['id']]
-		if len(matches) != 1 or not re.match(r'^Compatible(?:\.|\s|$)', matches[0].read_text(encoding='utf-8').strip()):
-			raise ValueError('Plugin Verifier did not confirm compatibility for ' + business + '; reports: ' + str(work))
-		for name in ('compatibility-problems.txt', 'invalid-plugin.txt', 'missing-dependencies.txt'):
-			path = matches[0].with_name(name)
-			if path.is_file() and path.read_text(encoding='utf-8').strip():
-				raise ValueError('Plugin Verifier reported ' + name + '; reports: ' + str(work))
-		if business == 'GuiJetBrains':
-			dependency_file = matches[0].with_name('dependencies.txt')
-			if not dependency_file.is_file():
-				raise ValueError('Plugin Verifier did not report GUI dependencies; reports: ' + str(work))
-			dependencies = dependency_file.read_text(encoding='utf-8')
-			if not re.search(re.escape(IDE_PRODUCTS['JetBrains']['id'] + ':' + versions['JetBrains']) + r'(?:\s|$)', dependencies):
-				raise ValueError('GUI plugin was not verified with the selected base plugin; reports: ' + str(work))
+	if portable:
+		ranges = {name: verify_ide_artifact(artifacts[name], name, versions[name], repo) for name in businesses}
+		builds_by_product = {}
+		for identity in targets:
+			product, build = identity.split('-', 1)
+			builds_by_product.setdefault(product, []).append(_jetbrains_build_number(build))
+		first = min(min(builds) for builds in builds_by_product.values())
+		last = max(max(builds) for builds in builds_by_product.values())
+		for name, window in ranges.items():
+			if window is None or window[0] != first:
+				raise ValueError('JetBrains since-build must match the earliest verified build: ' + name)
+			upper = window[1]
+			if last != upper and not (upper[-1] == float('inf') and last[0] == upper[0]):
+				raise ValueError('JetBrains until-build must match the latest verified build or branch: ' + name)
+		# Full build numbers vary between products. Each advertised product needs a
+		# real target on both boundary branches, with each target inside both ranges.
+		edge_branches = {first[0], last[0]}
+		missing = [f'{product}-{branch}' for product, builds in builds_by_product.items()
+				   for branch in sorted(edge_branches - {build[0] for build in builds})]
+		if missing:
+			raise ValueError('JetBrains matrix is missing compatibility boundary coverage: ' + ', '.join(missing))
+	for identity, ide in targets.items():
+		report_root = work / (identity or 'rider')
+		report_root.mkdir()
+		reports = report_root / 'reports'
+		command = [java]
+		if portable:
+			command.append(f'-Dplugin.verifier.home.dir={work / "verifier-cache"}')
+		command.extend(['-jar', str(jar), 'check-plugin', '@' + str(plugins), str(ide),
+						'-verification-reports-dir', str(reports), '-verification-reports-formats', 'plain'])
+		if portable:
+			command.append('-offline')
+		result = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
+		(report_root / 'verifier.log').write_text(result.stdout + result.stderr, encoding='utf-8')
+		if result.returncode:
+			raise ValueError('Joint JetBrains verification failed; reports: ' + str(report_root))
+		_check_jetbrains_reports(reports, businesses, versions, identity)
+	if any(digest(artifacts[name]) != hashes[name] for name in businesses):
+		raise ValueError('JetBrains ZIP changed during verification')
+	receipt = {'ideBuilds': list(targets) if portable else [], 'sha256': hashes, 'verifierSha256': digest(jar)}
+	(work / 'inputs.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
 	print('Joint JetBrains verification reports:', work, flush=True)
 
 
+def _check_jetbrains_reports(reports, businesses, versions, identity):
+	for business in businesses:
+		plugin_id = IDE_PRODUCTS[business]['id']
+		if identity:
+			verdict = reports / identity / 'plugins' / plugin_id / versions[business] / 'verification-verdict.txt'
+			matches = [verdict] if verdict.is_file() else []
+		else:
+			matches = [path for path in reports.rglob('verification-verdict.txt')
+					   if path.parent.name == versions[business] and path.parent.parent.name == plugin_id]
+		if len(matches) != 1 or not re.match(r'^Compatible(?:\.|\s|$)', matches[0].read_text(encoding='utf-8').strip()):
+			raise ValueError('Plugin Verifier did not confirm compatibility for ' + business + '; reports: ' + str(reports))
+		for name in ('compatibility-problems.txt', 'invalid-plugin.txt', 'missing-dependencies.txt'):
+			path = matches[0].with_name(name)
+			if path.is_file() and path.read_text(encoding='utf-8').strip():
+				raise ValueError('Plugin Verifier reported ' + name + '; reports: ' + str(reports))
+		if business == 'GuiJetBrains':
+			dependency_file = matches[0].with_name('dependencies.txt')
+			if not dependency_file.is_file():
+				raise ValueError('Plugin Verifier did not report GUI dependencies; reports: ' + str(reports))
+			dependencies = dependency_file.read_text(encoding='utf-8')
+			base = re.escape(IDE_PRODUCTS['JetBrains']['id'] + ':' + versions['JetBrains'])
+			if not re.search(r'(?:^|\s)' + base + r'(?:\s|$)', dependencies):
+				raise ValueError('GUI plugin was not verified with the selected base plugin; reports: ' + str(reports))
+
+
 def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Path, jit_backend: Path | None = None,
-			  *, dependency_pins: dict | None = None):
+			  *, dependency_pins: dict | None = None, gui_test_project: Path | None = None):
 	selected = [business for business in IDE_ARTIFACTS if business in businesses]
 	if not selected:
 		return {}
@@ -348,7 +519,20 @@ def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Pat
 	env['VEROSCRIPT_TEST_RUNTIME'] = str(runtime)
 	if jit_backend:
 		env['VEROSCRIPT_TEST_JIT_BACKEND'] = str(jit_backend.resolve())
-	if 'GuiJetBrains' in selected and not env.get('VEROSCRIPT_JETBRAINS_IDE_PATH'):
+	if 'GuiVSCode' in selected:
+		if gui_test_project is None and env.get('VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH'):
+			gui_test_project = Path(env['VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH'])
+		if gui_test_project is None or not gui_test_project.is_absolute():
+			raise ValueError('GuiVSCode acceptance requires an absolute --gui-test-project or VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH')
+		gui_test_project = gui_test_project.resolve()
+		if not (gui_test_project / 'veroscript-project.json').is_file() or not (gui_test_project / '.veroscript').is_dir():
+			raise ValueError(f'GuiVSCode acceptance requires an installed package project: {gui_test_project}')
+		lsp = runtime / ('veroscript-lsp.exe' if os.name == 'nt' else 'veroscript-lsp')
+		if not lsp.is_file():
+			raise ValueError('GuiVSCode acceptance requires veroscript-lsp from the same extracted Runtime')
+	if 'JetBrains' in build_selection and env.get('VEROSCRIPT_JETBRAINS_MATRIX'):
+		_require_jetbrains_compile_sdk(repo, _jetbrains_matrix(env), env)
+	elif 'GuiJetBrains' in selected and not env.get('VEROSCRIPT_JETBRAINS_IDE_PATH'):
 		raise ValueError('Set VEROSCRIPT_JETBRAINS_IDE_PATH for local base/GUI plugin verification')
 	with tempfile.TemporaryDirectory(prefix='veroscript-ide-artifacts-', dir=scratch_directory(repo)) as temporary:
 		identities = {}
@@ -356,9 +540,9 @@ def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Pat
 		# Base products are prepared first, including when only their add-on is published.
 		for business in build_selection:
 			source = module_root(repo) / IDE_MODULES[business]
-			def run(*args):
+			def run(*args, test_env=env):
 				print('+', ' '.join(map(str, args)), flush=True)
-				subprocess.run(list(map(str, args)), cwd=source, env=env, check=True)
+				subprocess.run(list(map(str, args)), cwd=source, env=test_env, check=True)
 			if IDE_PRODUCTS[business]['family'] == 'vscode':
 				package = json.loads((source / 'package.json').read_text(encoding='utf-8'))
 				# Resolve npm through Node on Windows, avoiding cmd shell quoting and npm.ps1 policy.
@@ -371,9 +555,14 @@ def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Pat
 				run(*npm_command, 'run', 'test:unit')
 				run(*npm_command, 'run', 'package')
 				if business == 'GuiVSCode':
-					env['VEROSCRIPT_GUI_TEST_NATIVE'] = '1'
-				run(node, 'Resources/Tools/test.mjs', '--packaged', '--skip-build')
-				if business == 'VSCode':
+					# Generated sources must belong to the installed project.
+					with tempfile.TemporaryDirectory(prefix='.ide-tests-', dir=gui_test_project) as tests:
+						test_env = dict(env, VEROSCRIPT_GUI_TEST_NATIVE='1', VEROSCRIPT_GUI_TEST_LSP='1',
+										VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH=str(gui_test_project),
+										VEROSCRIPT_TEST_DIRECTORY=tests)
+						run(node, 'Resources/Tools/test.mjs', '--packaged', '--skip-build', test_env=test_env)
+				else:
+					run(node, 'Resources/Tools/test.mjs', '--packaged', '--skip-build')
 					run(node, 'Resources/Tools/test.mjs', '--packaged', '--folderless', '--skip-build')
 				artifact = source / 'out' / f"{package['name']}-{package['version']}.vsix"
 			else:
@@ -385,7 +574,7 @@ def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Pat
 				# The GUI Gradle project includes the base as a subproject. Select root
 				# tasks explicitly; the base has already completed its own acceptance.
 				tasks = [':test', ':verifyPluginProjectConfiguration', ':verifyPluginStructure', ':buildPlugin']
-				if 'GuiJetBrains' not in build_selection:
+				if 'GuiJetBrains' not in build_selection and not env.get('VEROSCRIPT_JETBRAINS_MATRIX'):
 					tasks.append(':verifyPlugin')
 				run(*command, '--no-daemon', *tasks)
 				artifact = source / 'build/distributions' / f'{IDE_PRODUCTS[business]["artifact"]}-{versions[business]}.zip'
@@ -395,9 +584,11 @@ def stage_ide(repo: Path, output: Path, versions: dict, businesses, runtime: Pat
 			snapshot = Path(temporary) / business / f'{prefix}-{versions[business]}{suffix}'
 			snapshot.parent.mkdir()
 			shutil.copy2(artifact, snapshot)
-			verify_ide_artifact(snapshot, business, versions[business], repo)
+			window = verify_ide_artifact(snapshot, business, versions[business], repo)
+			if IDE_PRODUCTS[business]['family'] == 'jetbrains' and window is not None and not env.get('VEROSCRIPT_JETBRAINS_MATRIX'):
+				raise ValueError('Portable JetBrains packages require VEROSCRIPT_JETBRAINS_MATRIX')
 			artifacts[business] = snapshot
-		if 'GuiJetBrains' in selected:
+		if 'GuiJetBrains' in selected or ('JetBrains' in selected and env.get('VEROSCRIPT_JETBRAINS_MATRIX')):
 			verify_jetbrains_pair(repo, artifacts, versions, env)
 		if dependency_pins is not None:
 			for business in selected:

@@ -1,21 +1,22 @@
-# VeroScript GUI dans Rider
+# VeroScript GUI pour les IDE JetBrains
 
 ## Installation et configuration
 
-Installez **VeroScript**, puis une version compatible de **VeroScript GUI** via **Settings → Plugins → Install Plugin from Disk**. Redémarrez si demandé. Les prérequis Rider et le choix du Runtime suivent le guide du plugin principal ci-dessous.
+Installez **VeroScript**, puis une version compatible de **VeroScript GUI** via **Settings → Plugins → Install Plugin from Disk**. Redémarrez si demandé. Consultez le guide du plugin principal ci-dessous pour les builds d’IDE pris en charge et la configuration du Runtime.
 
-Configurez le Runtime dans **Langages et frameworks → VeroScript** selon le
+Sélectionnez un Runtime VeroScript compatible dans **Langages et frameworks → VeroScript** selon le
 [guide du plugin de base](../../../../../VeroScriptJetBrains/Resources/Docs/User/fr-FR/index.md).
-Les tâches GUI nécessitent le CLI avec GUI correspondant, les bibliothèques de
-scripts GUI et les fournisseurs natifs. Le plugin ne les installe pas. Sans
-Runtime, la coloration locale et les suggestions intégrées restent disponibles.
+Installez et activez `vs-gui` dans le projet. Pour l’exécution et la prévisualisation,
+installez et activez aussi les paquets de backends compatibles requis par l’application.
+Installez ces paquets dans le projet. La coloration locale du balisage et des
+styles ainsi que les suggestions intégrées restent disponibles sans Runtime.
 
 ## Éditer le balisage et les styles
 
 Les suggestions intégrées comprennent `ListView`, `TreeView`, `TableView`,
 `ComboBox`, `TabView`, `Menu` et `Dialog`, leurs propriétés héritées de sélection
 et de popup, événements et styles. Configurez les données et la virtualisation
-via l’API de script GUI. Utilisez un Runtime GUI compatible contenant ces contrôles.
+via l’API de script GUI. Utilisez une version compatible de `vs-gui` qui fournit ces contrôles.
 
 `.vswml` utilise le balisage GUI natif et `.vswcss` son langage de styles. Il ne
 s’agit ni de HTML ni de CSS complet. `bind:` et `on:` ne nécessitent pas de
@@ -43,6 +44,12 @@ compilation automatiques. Lancez **Vérifier GUI** pour la validation native.
 Un widget personnalisé absent du catalogue intégré n’est pas déclaré invalide.
 La résolution sémantique des API GUI et leur débogage dépendent du LSP/DAP et de
 l’hôte configurés ; cette extension ne génère pas leurs liaisons exécutables.
+
+Lorsque le Runtime prend en charge les paquets de projet et que `vs-gui` est
+installé et activé, Rider transmet les modifications non enregistrées des fichiers
+`.vswml` au serveur de langage qui analyse les fichiers `.vs` qui les importent.
+L’analyse des scripts est ainsi actualisée avant l’enregistrement. L’édition locale
+du balisage reste disponible avec les anciens Runtimes.
 
 `page.vswml` :
 
@@ -80,7 +87,10 @@ exécution directe.
 | Prévisualiser GUI | `gui-preview` exécute dans une fenêtre native séparée. Arrêtez depuis Rider ou fermez la fenêtre. |
 | Configurer la compilation de l’application GUI | Ouvre la configuration. Vérifiez sortie et ressources, puis utilisez Exécuter pour appeler `gui-compile`. |
 
-La vérification ou la compilation des sources peut exécuter des processeurs de compilation écrits en script. Utilisez un Runtime complet et compatible avec sa VM et ses bibliothèques GUI ; ces tâches ne nécessitent pas de fournisseur JIT d’exécution.
+La vérification ou la compilation des sources peut exécuter des processeurs de
+compilation écrits en script. Utilisez un Runtime complet et compatible avec sa VM,
+et activez le paquet `vs-gui` installé dans le projet. Ces tâches ne nécessitent pas
+de fournisseur JIT d’exécution.
 
 Créez une configuration **VeroScript GUI** dans le sélecteur d’exécution. Les
 `.vswml` proposent une configuration contextuelle de prévisualisation. Les `.vs`
@@ -104,8 +114,8 @@ prévisualisation est explicite, sans concepteur intégré ni rechargement autom
   la sélection au moteur natif ; `none` désactive le service. Désactiver un service
   requis par la prévisualisation produit une erreur. Une valeur de backend
   explicitement vide dans l’environnement natif signifie `none`, contrairement
-  au champ vide ici. Les fournisseurs requis doivent toujours être installés
-  ou fournis par le Runtime GUI.
+  au champ vide ici. Installez et activez les paquets de backends compatibles requis
+  dans l’environnement de projet sélectionné.
 - La fabrique `Context` standard utilise `rmlui` seulement si le constructeur,
   l’invocation et les valeurs de la fabrique ne choisissent aucun backend GUI.
   Les choix explicites `auto` et `none` sont conservés. Ces six champs concernent

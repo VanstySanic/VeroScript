@@ -89,10 +89,12 @@ try
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('run', '--project', $ToolProject, '-c', 'Release', '--', 'pack-bundle',
 		'--bundle', $BundleDirectory, '--output', $EmbeddedArchive)
 
+	$MaintenanceRoot = Join-Path $BundleDirectory 'maintenance-publish'
+	$Maintenance = Publish-VeroScriptMaintenanceExecutable $RepoRoot $InstallerProject $DotnetRuntime $MaintenanceRoot $SigningCertificateThumbprint $TimestampServer -RequireSignature:$RequireSignature
 	Invoke-VeroScriptInstallerDotNet $RepoRoot @('publish', $InstallerProject, '-c', 'Release', '-r', $DotnetRuntime, '--self-contained', 'true',
 		'-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=true',
-		'-p:PublishTrimmed=false', '-p:DebugType=None', '-p:DebugSymbols=false', "-p:Version=$Version",
-		"-p:InstallerBundleArchive=$EmbeddedArchive", '-o', $PublishDirectory)
+		'-p:PublishTrimmed=false', '-p:DebugType=None', '-p:DebugSymbols=false',
+		"-p:InstallerBundleArchive=$EmbeddedArchive", "-p:InstallerMaintenanceExecutable=$Maintenance", '-o', $PublishDirectory)
 	$PublishedInstaller = Join-Path $PublishDirectory "VeroScriptInstaller.exe"
 	Assert-VeroScriptInstallerLicense $PublishedInstaller (Join-Path $RepoRoot 'LICENSE')
 	foreach ($Arguments in @("--verify-localization", "--verify-embedded-bundle"))
@@ -107,6 +109,8 @@ try
 		-CertificateThumbprint $SigningCertificateThumbprint `
 		-TimestampServer $TimestampServer `
 		-RequireSignature:$RequireSignature
+	Assert-VeroScriptPublishedInstallerSignatures -Path $Stage -Target $DotnetRuntime `
+		-SigningCertificateThumbprint $SigningCertificateThumbprint -RequireSignature:$RequireSignature
 	foreach ($VerificationArgument in @('--verify-localization', '--verify-embedded-bundle'))
 	{
 		$SignedVerification = Start-Process -FilePath $Stage `

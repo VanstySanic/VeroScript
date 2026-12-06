@@ -2,7 +2,7 @@
   "name": "veroscript-gui",
   "displayName": "VeroScript GUI",
   "description": "%extension.description%",
-  "version": "0.2.1",
+  "version": "0.3.1",
   "publisher": "VanstySanic",
   "license": "MIT",
   "icon": "./Resources/Assets/Icons/product.png",

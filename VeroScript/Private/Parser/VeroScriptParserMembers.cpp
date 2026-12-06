@@ -113,7 +113,6 @@ namespace VeroScript
 		ActiveNamespacePrefix = std::move(Namespace);
 		ActiveTypeParams.insert(TypeParams.begin(), TypeParams.end());
 		if (!ExternalTypeProgram) return;
-		Program->Namespaces = ExternalTypeProgram->Namespaces;
 		const auto Anchor = ResolveProgramLookupLocation(ExternalTypeProgram, Tokens.front().Location);
 		for (const auto& D : ExternalTypeProgram->UsingNamespaces)
 		{

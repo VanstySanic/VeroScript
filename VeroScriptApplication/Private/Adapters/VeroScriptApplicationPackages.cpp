@@ -9,6 +9,40 @@
 
 namespace VeroScript::Application
 {
+	bool InspectBundledApplicationBackendOptions(const FApplication& App, bool& Bundled,
+	    std::map<std::string, std::string>& Out, std::string& Error)
+	{
+		Out.clear();
+		Error.clear();
+		const auto Descriptor = nlohmann::json::parse(App.GetDescriptorJson());
+		const auto& Environment = Descriptor.at("environment");
+		Bundled = Environment.at("mode") == "bundled";
+		if (!Bundled) return true;
+		const auto Root = Environment.at("path").get<std::string>();
+		const Packages::FClientOptions Options;
+		const auto Read = [&](const std::string& Path, std::string& Text, std::string& Failure)
+		{
+			FArtifactData Data;
+			FDiagnostic Diagnostic;
+			if (!App.ReadStored(Root + "/" + Path, Data, Diagnostic, {Options.Limits.MaxManifestBytes, {}}))
+			{
+				Failure = Diagnostic.Code + ": " + Diagnostic.Message;
+				return false;
+			}
+			Text.assign(Data.Bytes.begin(), Data.Bytes.end());
+			return true;
+		};
+		std::string Deployment;
+		if (!Read("veroscript-deployment.json", Deployment, Error)) return false;
+		Packages::FDiagnostic Diagnostic;
+		if (Packages::FPackageManager().ReadDeploymentBackendOptions(Deployment, Read, !App.IsSourceEntry(), Out, Diagnostic, Options))
+		{
+			return true;
+		}
+		Error = Diagnostic.Code + ": " + Diagnostic.Message;
+		return false;
+	}
+
 	void ConfigurePackageApplicationServices(FApplicationServices& S,
 	    std::shared_ptr<const Packages::FInstalledEnvironment> External, Packages::FCoreEnvironmentOptions Base,
 	    std::function<void(std::vector<FNativeServiceProviderDesc>, std::shared_ptr<const FModuleEnvironment>,

@@ -1,11 +1,11 @@
-# Rider GUI アドオンの開発
+# JetBrains GUI アドオンの開発
 
 ## 所有範囲と依存
 
 [プラグイン記述子](../../../META-INF/plugin.xml) が識別子と基本プラグインへの必須依存を定義します。基本 VeroScript プロジェクトから Runtime の解決、コンパイラー設定、VS 字句強調を利用し、そのクラスを再同梱しません。[Gradle の localPlugin プロジェクト依存](https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html#local-plugin) は開発、テスト、IDE サンドボックスで使います。インストール用 ZIP はそれぞれ独立しています。
 
-JDK/JVM 25、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle プラグイン 2.19.0 を使用。
-Rider SDK は 2026.2.2、最小ビルド `262.10315.191`、厳密な上限系列 `262.*` です。
+JDK/JVM 21、Gradle 9.5.0、Kotlin 2.4.0、IntelliJ Platform Gradle プラグイン 2.19.0 を使用。
+Rider SDK は 2026.1.2、最小ビルド `261.24374.151`、上限系列 `262.*` です。
 他系列は別検証が必要です。ネイティブ実行ファイルやプロバイダーは同梱しません。
 MIT ライセンスは `META-INF/LICENSE`、Wrapper の原文告知は `Resources/Licenses` にあります。
 
@@ -69,7 +69,7 @@ python -B Resources/Tools/check-static.py
 Windows は `gradlew.bat`、POSIX は必要に応じ `bash ./gradlew`。
 `-PlocalIdePath=/absolute/path/to/Rider` で既存 SDK を選択できます。明示ルートタスクで
 兄弟プロジェクト全体のテストを不用意に選択しません。GUI 出力は独立した
-`VeroScriptGuiJetBrains-0.2.1.zip` です。統合 IDE パッケージでは GuiJetBrains を独立製品として登録し、
+`VeroScriptGuiJetBrains-0.3.1.zip` です。統合 IDE パッケージでは GuiJetBrains を独立製品として登録し、
 基本プラグインもビルドして、各製品のバージョンに従って両方のローカル ZIP を一緒に検証します。
 単独の開発ビルドには引き続き上記コマンドを使用できます。
 

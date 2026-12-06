@@ -78,7 +78,11 @@ namespace VeroScript::Packages::Detail
 	// replacement. Directories require native atomic no-replace rename support.
 	void MovePathNoReplace(const fs::path& From, const fs::path& To);
 	fs::path Absolute(const std::string&, const std::string& Base);
-	std::string FindProjectRoot(const fs::path& StartDirectory, const std::string& Boundary);
+	FEnvironmentInput SelectEnvironment(const FEnvironmentSelection&, const std::string& Startup,
+		const std::string& Executable);
+	std::string FindProjectRoot(const fs::path& StartDirectory, const std::string& Boundary,
+		const FWork* Work = nullptr, const std::function<void(const std::string&)>& Observe = {},
+		std::string* CandidateRoot = nullptr);
 	void CheckPath(const std::string&, bool Directory = false);
 	bool Under(const fs::path&, const fs::path&);
 	fs::path Relative(const fs::path&, const fs::path&);

@@ -144,6 +144,11 @@ internal static partial class Program
 			try
 			{
 				Require(window.CurrentPage == InstallerWizardPage.Components, "Initial component page missing.");
+				if (culture == "en-US")
+				{
+					Require(Control<ComboBox>(window, "LanguageBox").SelectedItem is ComboBoxItem { Content: "English", Tag: "en-US" },
+						"The English language option must use the short label and retain its locale tag.");
+				}
 				var first = Control<StackPanel>(window, "ComponentsHost");
 				Require(first.Children.Count == 2, "Component page is not bounded.");
 				Require(!first.GetVisualDescendants().OfType<CheckBox>().Any(check => check.Tag as string is "docs" or "examples"), "Auxiliary option is still visible.");
@@ -193,6 +198,7 @@ internal static partial class Program
 		await CheckCancellationAndPathConfirmation();
 		await CheckLiveLanguageChanges();
 		await CheckLegacyMaintenance();
+		await CheckRecoveredBackupNotice();
 		await CheckOptionalOnlyUpdate();
 		await CheckFileAssociations();
 		var invalid = await Open(InstallerLaunchOptions.Parse(["--manifest", Path.Combine(fixture.Root, "missing.json"), "--language", "zh-CN"]));

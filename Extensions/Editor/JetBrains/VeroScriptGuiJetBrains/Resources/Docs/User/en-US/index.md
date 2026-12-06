@@ -1,21 +1,22 @@
-# VeroScript GUI in Rider
+# VeroScript GUI for JetBrains IDEs
 
 ## Install and configure
 
-Install **VeroScript** first, then a compatible **VeroScript GUI** plugin. Use **Settings → Plugins → Install Plugin from Disk** and restart when requested. Rider requirements and Runtime selection follow the base plugin guide below.
+Install **VeroScript** first, then a compatible **VeroScript GUI** plugin. Use **Settings → Plugins → Install Plugin from Disk** and restart when requested. For supported IDE builds and Runtime setup, see the base plugin guide below.
 
-Configure Runtime in **Languages & Frameworks → VeroScript** using the
+Select a matching VeroScript Runtime in **Languages & Frameworks → VeroScript** using the
 [base plugin guide](../../../../../VeroScriptJetBrains/Resources/Docs/User/en-US/index.md).
-GUI tasks require the matching GUI-enabled CLI, GUI script libraries and native
-providers. Installing the plugin does not install them. Without Runtime, local
-markup/style highlighting and built-in suggestions remain available.
+Install and enable `vs-gui` in the project. For execution and preview, also install
+and enable the compatible backend packages the application needs. The IDE plugins
+do not install these packages. Local markup and style highlighting and built-in
+suggestions work without a Runtime.
 
 ## Edit markup and styles
 
 Built-in suggestions include `ListView`, `TreeView`, `TableView`, `ComboBox`,
 `TabView`, `Menu` and `Dialog`, with inherited selection/popup properties, custom
 events and style properties. Configure item data and virtualization through the
-GUI script API. Use a matching GUI Runtime that contains these controls.
+GUI script API. Use a compatible version of `vs-gui` that provides these controls.
 
 `.vswml` uses native GUI syntax; `.vswcss` is the GUI style language. These are
 not HTML or unrestricted CSS. `bind:` and `on:` need no `xmlns` declaration.
@@ -41,6 +42,11 @@ depend on the configured native tools and host; the add-on does not generate
 executable bindings for LSP/DAP. Inline script/binding semantics,
 custom widget schemas, formatting and automatic compiler diagnostics are not
 implemented by this add-on. Run **Check GUI** for native validation.
+
+When the Runtime supports project packages and `vs-gui` is installed and enabled,
+Rider sends unsaved `.vswml` changes to the language server that analyzes the
+importing `.vs` files. This updates script analysis before saving. Local markup
+editing remains available with older Runtimes.
 
 Example `page.vswml`:
 
@@ -79,7 +85,9 @@ Right-click a local `.vswml`, `.vs` or `.vsapp` entry and open **VeroScript GUI*
 | Preview GUI | Calls `gui-preview`; executes the entry in a separate native window. Stop from Rider or close the window. |
 | Configure GUI Application Baking | Opens a compile configuration. Review `.vsapp` output and assets, then use Run to call `gui-compile`. |
 
-Checking or baking source can execute script-based compile processors. Use a complete matching Runtime with its VM and GUI script libraries; no execution JIT provider is required for these tasks.
+Checking or baking source can execute script-based compile processors. Use a complete
+matching Runtime with its VM and enable the installed `vs-gui` package in the project.
+These tasks do not require an execution JIT provider.
 
 The run selector can create a **VeroScript GUI** configuration. Context-produced
 configurations are offered for `.vswml`; ordinary `.vs` Run/Debug stays with the
@@ -100,8 +108,8 @@ Preview is explicit; there is no editor-embedded designer or automatic reload.
   override and inherit Runtime/package defaults. `auto` delegates provider
   selection to the native host; `none` disables the service. Disabling a required
   preview service reports an error. An explicitly empty backend value stored in
-  the native environment means `none`, unlike a blank field here. Required
-  providers must still be installed or supplied by the GUI-enabled Runtime.
+  the native environment means `none`, unlike a blank field here. Install and enable
+  the required compatible backend packages in the selected project environment.
 - The standard `Context` factory falls back to `rmlui` only when the constructor,
   invocation and factory defaults supply no GUI choice. Explicit `auto` and
   `none` are preserved. These six backend fields cover GUI services; VM/JIT

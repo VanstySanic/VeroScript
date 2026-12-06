@@ -141,7 +141,9 @@ export int answer() {
 								for item in descriptor['files']}, ('windows', descriptor['target']['arch']))
 	native = root / "native project"
 	native.mkdir()
-	(native / "main.vs").write_text('int main() { print("native application"); return 23; }', encoding="utf-8")
+	(native / "main.vs").write_text(
+		'int main(string[] args) { print("native application"); for (int64 i = 0; i < len(args); ++i) print("arg=" + args[i]); return 23; }',
+		encoding="utf-8")
 	reference = {"target": "application", "output": "main"}
 	suffix = ".exe" if sys.platform == "win32" else ""
 	single_file_supported = sys.platform != "darwin"
@@ -171,7 +173,40 @@ export int answer() {
 		with zipfile.ZipFile(built['zip']['main']) as archive:
 			verify_windows_runtime({name: (archive.read(name), 0) for name in archive.namelist()},
 								   ('windows', descriptor['target']['arch']))
-	assert "native application" in run(built["directory"]["main"] / ("app" + suffix), "--application-cache", root / "native-cache", cwd=root, expected=23)
+	launcher = built["directory"]["main"] / ("app" + suffix)
+	app = built["application"]["main"]
+	standard_library, cache = component / "stdlib", root / "native cache"
+	host = ("--stdlib-path", standard_library, "--application-cache", cache, "--fixture-backend=none")
+	tail = ("--fixture-backend", "脚本 参数", "--stdlib-path", "path with spaces")
+	expected_args = ["arg=" + token for token in tail]
+	for executable, tokens in (
+		(args.runtime, (*host, "--application-file", app)),
+		(args.runtime, (app, *host)),
+		(launcher, host),
+	):
+		output = run(executable, *tokens, "--", *tail, cwd=root, expected=23)
+		assert output.splitlines() == ["native application", *expected_args], output
+	output = run(launcher, *host, "positional", "--fixture-backend=missing", cwd=root, expected=23)
+	assert output.splitlines() == ["native application", "arg=positional", "arg=--fixture-backend=missing"], output
+	if sys.platform == "win32":
+		def capture(executable, *tokens):
+			return subprocess.run([str(executable), *map(str, tokens)], cwd=root, capture_output=True, timeout=120)
+
+		direct = capture(args.runtime, "--application-file", app, *host, "--", *tail)
+		forwarded = capture(launcher, *host, "--", *tail)
+		assert direct.returncode == forwarded.returncode == 23
+		assert forwarded.stdout == direct.stdout, (forwarded.stdout, direct.stdout)
+		assert not forwarded.stderr and not direct.stderr
+
+		missing = (*host[:-1], "--fixture-backend=missing")
+		direct = capture(args.runtime, "--application-file", app, *missing)
+		forwarded = capture(launcher, *missing)
+		assert direct.returncode == forwarded.returncode == 2
+		assert not forwarded.stdout and not direct.stdout
+		assert b"application backend is unavailable: fixture=missing" in direct.stderr, direct.stderr
+		assert forwarded.stderr == direct.stderr, (forwarded.stderr, direct.stderr)
+	run(args.runtime, "--fixture-backend", "--", "--application-file", app, cwd=root, expected=2)
+	run(args.runtime, "--unknown-required-option", app, cwd=root, expected=2)
 	if single_file_supported:
 		assert "native application" in run(built["single"]["main"], "--application-cache", root / "native-cache", cwd=root, expected=23)
 		assert "native application" not in run(built["single"]["main"], "--check", "--application-cache", root / "native-cache", cwd=root)
@@ -192,6 +227,13 @@ export int answer() {
 	dependencies = root / "dependency project"
 	shutil.copytree(args.repo / "VeroScriptPackageManager/Resources/Examples/Local", dependencies)
 	application = dependencies / "app"
+	package = dependencies / "library" / "veroscript-package.json"
+	manifest = json.loads(package.read_text(encoding="utf-8"))
+	manifest["entries"]["backendOptions"] = {"choose-compute": "fixture", "choose-compute-backend": "fixture"}
+	package.write_text(json.dumps(manifest), encoding="utf-8")
+	(application / "main.vs").write_text(
+		'import "example/math.vs"; int main(string[] args) { print(answer()); '
+		'for (int64 i = 0; i < len(args); ++i) print("arg=" + args[i]); return 0; }', encoding="utf-8")
 	run(args.cli, "install", "--path", application, cwd=root)
 	config = {"format": "veroscript-build", "formatVersion": "0.1.1", "defaultTargets": ["release", "source-release"], "targets": {
 		"application": {"kind": "application", "entry": "main.vs", "packageName": "dependency.application", "options": {"version": "0.1.1"}, "output": "application.vsapp"},
@@ -208,6 +250,32 @@ export int answer() {
 						   deployed[name]["main"], cwd=root)
 	for name in ("release", "source-release"):
 		assert "42" in run(args.runtime, deployed[name]["main"], "--application-cache", root / "dependency-cache", cwd=root)
+	external = deployed["application"]["main"]
+	bundled = deployed["release"]["main"]
+	alias = ("--choose-compute", "none")
+	app_host = ("--stdlib-path", stdlib, "--application-cache", root / "alias-cache")
+	for executable, tokens in (
+		(args.runtime, (*alias, "--path", application, external)),
+		(args.runtime, (external, *alias, "--path", application)),
+		(args.runtime, (*alias, external)),
+		(args.runtime, ("--choose-compute-backend=none", external)),
+		(args.runtime, (bundled, *alias)),
+		(args.runtime, ("--choose-compute=none", bundled)),
+		(launcher, (*alias, "--path", application, "--runtime", component, "--application-file", external)),
+		(launcher, (*alias, "--runtime", component, "--application-file", external)),
+		(launcher, (*alias, "--runtime", component, "--application-file", bundled)),
+	):
+		result = run(executable, *tokens, *app_host, "--", *alias, "脚本 参数", cwd=root)
+		assert result.splitlines() == ["42", "arg=--choose-compute", "arg=none", "arg=脚本 参数"], result
+	run(args.runtime, bundled, "--choose-compute", "--", cwd=root, expected=2)
+	untrusted = ("--unrecognized", "literal", "--path", root / "absent", "--crypto-library",
+				 root / "absent-native-library", *alias)
+	expected = ["42", *["arg=" + str(token) for token in untrusted]]
+	result = run(args.runtime, *app_host, bundled, *untrusted, cwd=root)
+	assert result.splitlines() == expected, result
+	result = run(launcher, *app_host, "--runtime", component, "--application-file", bundled,
+				 "positional", *untrusted, cwd=root)
+	assert result.splitlines() == ["42", "arg=positional", *expected[1:]], result
 	if args.sodium:
 		seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
 		public = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")

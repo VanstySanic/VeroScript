@@ -2,11 +2,11 @@
 
 ## 构建产物
 
-安装程序应用和工具以 .NET 9 为目标，并使用 `VeroScriptInstaller.Core`。图形应用将本地化目录嵌入为资源，将 bundle 作为自解压内容封装进单文件可执行程序；工具无需图形宿主即可构建或检查 bundle 归档。
+安装程序应用和工具以 .NET 10 为目标，并使用 `VeroScriptInstaller.Core`。图形应用将本地化目录嵌入为资源，通常将 bundle 作为自解压内容封装进可执行程序；工具无需图形宿主即可构建或检查 bundle 归档。
 
 以下命令均从仓库根目录执行。构建并运行安装程序回归可执行文件：
 
-`VeroScriptInstaller/global.json` 以 `latestFeature` 前滚策略选择 .NET SDK `9.0.100`。从仓库根目录开始执行示例，其中的 `Push-Location` 使 SDK 解析以 Installer 目录为起点。即使已安装 .NET 10 移动工作负载，仍须保留 .NET 9 SDK；C# 移动工具链与此分开。
+`VeroScriptInstaller/global.json` 以 `latestFeature` 前滚策略选择 .NET SDK `10.0.100`。从仓库根目录开始执行示例，其中的 `Push-Location` 使 SDK 解析以 Installer 目录为起点。
 
 ```powershell
 Push-Location VeroScriptInstaller
@@ -68,7 +68,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.2.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }
@@ -141,7 +141,7 @@ Core 项目内嵌仓库根目录 `LICENSE` 和 `VeroScriptInstaller/Resources/Li
 
 ## 独立安装器下载文件
 
-Windows Runtime 安装器使用 `package-veroscript-installer.ps1`，匹配的 Linux/macOS 宿主使用 `package-veroscript-installer.sh`。默认受管输出从 `Release/Runtime/<target>/<version>/archives/` 读取 Runtime 归档，也可通过 `-RuntimePackageDir` 或 `--runtime-package-dir` 提供已展开的载荷。下载文件名采用 `VeroScript<business>Installer-<version>-<target>`，Windows 后缀为 `.exe`，Linux 为 `.tar.gz`，macOS 为 `.dmg`。Linux 发布一份包含可执行程序的归档，macOS 发布一份包含应用的磁盘映像。嵌入载荷核验见[安装器下载校验](release-validation.md#installer-download-validation)。
+Windows Runtime 安装器使用 `package-veroscript-installer.ps1`，匹配的 Linux/macOS 宿主使用 `package-veroscript-installer.sh`。默认受管输出从 `Release/Runtime/<target>/<version>/archives/` 读取 Runtime 归档，也可通过 `-RuntimePackageDir` 或 `--runtime-package-dir` 提供已展开的载荷。下载文件名采用 `VeroScript<business>Installer-<version>-<target>`，Windows 后缀为 `.exe`，Linux 为 `.tar.gz`，macOS 为 `.dmg`。Linux 发布一份包含可执行程序的归档，macOS 发布一份包含应用的磁盘映像。嵌入载荷核验见[安装器下载校验](release-validation.md#installer-download-validation)。 Linux 大容量下载可在可执行程序旁附带固定名称的 ZIP，由安装器程序集内的 SHA-256 校验。
 
 ## Windows 可执行文件的图标输入
 

@@ -1773,7 +1773,7 @@ namespace VeroScript::Tooling::Detail
 			return ToolingModuleEnvironmentFailure<FDocumentSymbolResult>(EnvironmentError);
 		}
 
-		const auto StandardBindings = StandardLibrary::MergeBindingCatalog(Options.Bindings, nullptr);
+		const auto StandardBindings = MergeToolingBindings(Options.Bindings, Options.ModuleEnvironment);
 		const auto QueryBindings = SourceMetadataQueryBindings(StandardBindings.get(),
 		    Program.SourceMetadata ? Program.SourceMetadata->Definitions : Options.CompileProcessing.AnnotationDefinitions);
 		Options.Bindings = QueryBindings.get();
@@ -1787,16 +1787,42 @@ namespace VeroScript::Tooling::Detail
 		return Result;
 	}
 
+	namespace
+	{
+		FDocumentSymbolResult CollectSourceSymbols(
+		    const FProgram& Program, const std::string_view FileLabel,
+		    const FDocumentSymbolOptions& Options)
+		{
+			auto Result = VeroScriptDocumentSymbols::CollectFromProgram(Program, Options);
+			if (Options.bIncludeImportedExports)
+			{
+				RemapImportedDeclarationSites(
+				    Program, PathUtil::IdentityKey(std::string(FileLabel)), Result.Symbols);
+			}
+			if (const auto* Map = ProgramPreprocessorLineMap(Program, FileLabel))
+			{
+				Result.PreprocessLineMap = *Map;
+			}
+			return Result;
+		}
+	} // namespace
+
 	FDocumentSymbolResult VeroScriptDocumentSymbols::CollectFromSource(
 	    const std::string_view Source,
 	    const std::string_view FileLabel,
-	    const FDocumentSymbolOptions& RequestedOptions)
+	    const FDocumentSymbolOptions& RequestedOptions,
+	    const FProgram* Prepared)
 	{
 		auto Options = RequestedOptions;
 		std::string EnvironmentError;
 		if (!ResolveToolingModuleEnvironment(Options, EnvironmentError))
 		{
 			return ToolingModuleEnvironmentFailure<FDocumentSymbolResult>(EnvironmentError);
+		}
+
+		if (Prepared)
+		{
+			return CollectSourceSymbols(*Prepared, FileLabel, Options);
 		}
 
 		VeroScriptModuleLoader Loader("", Options.ModuleEnvironment);
@@ -1829,19 +1855,7 @@ namespace VeroScript::Tooling::Detail
 			return Fail(std::move(Error));
 		}
 
-		auto Result = CollectFromProgram(*Program, Options);
-		if (Options.bIncludeImportedExports)
-		{
-			RemapImportedDeclarationSites(
-			    *Program, PathUtil::IdentityKey(std::string(FileLabel)), Result.Symbols);
-		}
-
-		if (const auto Map = ProgramPreprocessorLineMap(*Program, FileLabel))
-		{
-			Result.PreprocessLineMap = *Map;
-		}
-
-		return Result;
+		return CollectSourceSymbols(*Program, FileLabel, Options);
 	}
 
 	FDocumentSymbolResult VeroScriptDocumentSymbols::CollectFromFile(

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
-add_library(VeroScriptGraphics STATIC Private/VeroScriptGraphics.cpp Private/VeroScriptGraphics2D.cpp
+add_library(VeroScriptGraphics STATIC Private/VeroScriptGraphics.cpp Private/VeroScriptGraphicsColor.cpp Private/VeroScriptGraphics2D.cpp
 	Private/VeroScriptGraphicsComposition2D.cpp)
 add_library(VeroScript::Graphics ALIAS VeroScriptGraphics)
 target_include_directories(VeroScriptGraphics PUBLIC

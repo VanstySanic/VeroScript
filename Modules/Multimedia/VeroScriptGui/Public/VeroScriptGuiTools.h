@@ -9,6 +9,13 @@
 #include "VeroScriptGuiScript.h"
 #include "VeroScriptGuiCommandLine.h"
 
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+namespace VeroScript::Application
+{
+	struct FApplicationServices;
+}
+#endif
+
 namespace VeroScript::Gui
 {
 	struct FToolOptions
@@ -33,7 +40,10 @@ namespace VeroScript::Gui
 		FResourceReader ReadResource;
 	};
 	/** Bake a Core application image for embedding. gui-compile wraps it in the standard .vsapp container.
-	 * ML factories, code and styles are in bytecode; listed images/fonts are embedded as bytes. */
+	 * ML factories, code and styles are in bytecode. Listed images and fonts are embedded as bytes.
+	 * For an installed Runtime, compile with VeroScriptCompile and the target project's package
+	 * module environment so the image records its exact native providers. Standalone GUI compilation
+	 * uses host-local bindings for an embedded consumer with matching registrations. */
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
 							std::vector<std::uint8_t>& Bytes, std::string& Error);
 	bool BakeGuiApplication(const FCompileResult& Compilation, FPackageBuildOptions Options,
@@ -42,4 +52,8 @@ namespace VeroScript::Gui
 	bool ConfigureGuiArtifactServices(const FPackageData& Package, FScriptServices& Services, std::string& Error);
 	bool RegisterGuiArtifactBindings(FHostBindingRegistry& Registry, const FPackageData& Package,
 									 FScriptServices Services, std::string& Error);
+#if defined(VEROSCRIPT_WITH_APPLICATION)
+	/** Provide the GUI application preparation service in a statically composed application host. */
+	bool ConfigureGuiApplicationPreparation(Application::FApplicationServices&, std::string& Error);
+#endif
 } // namespace VeroScript::Gui

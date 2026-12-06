@@ -1,0 +1,19 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<PackageId>VeroScript.VisualBasic</PackageId>
+		<Description>VeroScript embedding adapters for Visual Basic .NET.</Description>
+		<TargetFrameworks Condition="'$(VeroScriptIncludeMobile)' == 'true'">net8.0;net9.0;net10.0-android;net10.0-ios</TargetFrameworks>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+		<IsAotCompatible>true</IsAotCompatible>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' == ''">
+		<PackageReference Include="VeroScript.CSharp" Version="[$(VeroScriptSdkVersion)]" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(VeroScriptSourceRoot)' != ''">
+		<ProjectReference Include="$(VeroScriptSourceRoot)/Extensions/Language/CSharp/VeroScriptCSharp/VeroScriptCSharp.csproj" />
+	</ItemGroup>
+</Project>

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "VeroScriptDiagnostics.h"
+#include "VeroScriptModuleAnalysis.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptPreprocessor.h"
 #include "VeroScriptCompileProcessing.h"
@@ -108,6 +109,10 @@ namespace VeroScript
 			return SourceFingerprint;
 		}
 		std::uint64_t GetModuleResolutionFingerprint() const;
+		const FModuleAnalysisStatistics& GetAnalysisStatistics() const
+		{
+			return AnalysisStatistics;
+		}
 		const std::unordered_set<std::string>& GetLoadedModulePaths() const
 		{
 			return LoadedPaths;
@@ -136,8 +141,11 @@ namespace VeroScript
 
 	private:
 		struct FPreparedModule;
+		struct FAnalysisLoad;
 
 		void ResetLoadState();
+		void BeginModuleAnalysis();
+		void CommitModuleAnalysis();
 		bool PrepareScriptExtensions(std::string_view Source, std::string_view Label);
 
 		void RecordLoadedFileStamp(const std::string& Path);
@@ -199,6 +207,11 @@ namespace VeroScript
 			std::string_view Source,
 			const FSourceLocation* ImportLocation = nullptr);
 
+		std::unique_ptr<FProgram> ParsePreparedModule(
+			const FPreparedModule& Module,
+			std::unordered_set<std::string> VisibleModulePaths,
+			const std::vector<FImportDecl>& Imports);
+
 		// Exact or path-suffix match against overlay keys. Returns overlay map key if found.
 		const std::string* FindOverlayKey(const std::string& ResolvedPath) const;
 
@@ -251,6 +264,8 @@ namespace VeroScript
 		std::unordered_set<std::string> ImplicitForwardInterfaceNames;
 		std::unordered_set<std::string> HostTypeNames;
 		std::unique_ptr<FProgram> MergedProgram;
+		std::unique_ptr<FAnalysisLoad> Analysis;
+		FModuleAnalysisStatistics AnalysisStatistics;
 		std::uint64_t SourceFingerprint = 14695981039346656037ull;
 		bool bDefinesFoldedIntoFingerprint = false;
 		bool bModuleGraphPrepared = false;

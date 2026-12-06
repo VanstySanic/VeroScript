@@ -40,6 +40,8 @@ In WSL, SSH or container workspaces, install the Runtime inside that extension h
 
 Use `veroscript.runtimePath` for the extracted Runtime directory. Compiler settings include `stdlibSearchPaths`, `importPaths`, `implicitImportPaths`, `defines`, `predefinedMacros` and `bindingCatalogPaths`. Relative paths use the owning workspace folder, or the source directory without a workspace. Tasks and debug configurations can override their supported options.
 
+The matching Runtime language server discovers installed packages for each project. Open the folder containing `veroscript-project.json`, with the declared packages installed and enabled. To explicitly select an analysis environment, set `veroscript.lsp.environmentPath` to its directory.
+
 After replacing Runtime binaries, run **VeroScript: Restart Language Server**. **Show Output** and **Show Environment** help inspect the selected toolchain. If terminal tasks are restricted in an empty window, open the script directory as a workspace.
 
 ## Debugging and hosts
@@ -52,7 +54,7 @@ Host APIs need a compatible host and matching binding catalogs. Metadata enables
 
 ## GUI companion
 
-Install **VeroScript GUI** alongside this extension for `.vswml` and `.vswcss` editing, plus native GUI check, compile and preview tasks. GUI execution additionally needs a matching GUI-enabled Runtime and its native providers.
+Install **VeroScript GUI** alongside this extension for `.vswml` and `.vswcss` editing, plus native GUI check, compile and preview tasks. Install and enable the matching `vs-gui` package in the project and install the native providers required for execution.
 
 The [documentation index](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/README.md)
 provides user and developer guides in all six languages.

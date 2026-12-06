@@ -1,0 +1,33 @@
+{
+  "sources": [
+    {
+      "path": ".",
+      "source": "https://github.com/paullouisageneau/libdatachannel",
+      "revision": "6b1e2e620f1e37f0eafeee702eaea0043cb305fd",
+      "archive": "https://github.com/paullouisageneau/libdatachannel/archive/6b1e2e620f1e37f0eafeee702eaea0043cb305fd.tar.gz"
+    },
+    {
+      "path": "deps/libjuice",
+      "source": "https://github.com/paullouisageneau/libjuice",
+      "revision": "b89c792e3612faf2f12cf35bcc56857313a06be3",
+      "archive": "https://github.com/paullouisageneau/libjuice/archive/b89c792e3612faf2f12cf35bcc56857313a06be3.tar.gz"
+    },
+    {
+      "path": "deps/usrsctp",
+      "source": "https://github.com/paullouisageneau/usrsctp",
+      "revision": "fec583d54493f879d2ae44a743423bf8a04371ab",
+      "archive": "https://github.com/paullouisageneau/usrsctp/archive/fec583d54493f879d2ae44a743423bf8a04371ab.tar.gz"
+    },
+    {
+      "path": "deps/plog",
+      "source": "https://github.com/SergiusTheBest/plog",
+      "revision": "94899e0b926ac1b0f4750bfbd495167b4a6ae9ef",
+      "archive": "https://github.com/SergiusTheBest/plog/archive/94899e0b926ac1b0f4750bfbd495167b4a6ae9ef.tar.gz"
+    }
+  ],
+  "patches": [
+    "patches/rtc-cleanup-thread-exit.patch",
+    "patches/rtc-relay-only.patch",
+    "patches/rtc-send-buffering.patch"
+  ]
+}

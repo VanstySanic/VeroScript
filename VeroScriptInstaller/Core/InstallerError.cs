@@ -12,6 +12,14 @@ public enum InstallerError
 	RepairMismatch,
 	DestinationConflict,
 	Busy,
+	RecoveryRequired,
+	LegacyRecoveryUncertain,
+	PathRecoveryUncertain,
+	LegacyPathRecoveryUncertain,
+	RollbackContentsChanged,
+	RollbackStageOwnershipUncertain,
+	UserFilesChanged,
+	InstalledApplicationRecoveryUncertain,
 }
 
 public static class InstallerErrors

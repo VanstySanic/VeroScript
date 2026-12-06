@@ -77,12 +77,15 @@ def verify_consumers(repo, candidate, builds, selected, target, core_sdk=None, *
 					 '-DVEROSCRIPT_MODULES=' + ';'.join(selected),
 					 '-DVEROSCRIPT_TEST_BINDINGS=' + ('ON' if bindings else 'OFF'),
 					 '-DVEROSCRIPT_JSON_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptJson/Private/Tests/Consumer/main.cpp'),
-					 '-DVEROSCRIPT_NETWORK_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptNetwork/Resources/Tests/Integration/Consumer/main.cpp')]
+					 '-DVEROSCRIPT_NETWORK_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptNetwork/Resources/Tests/Integration/Consumer/main.cpp'),
+					 '-DVEROSCRIPT_P2P_CONSUMER_SOURCE=' + str(repo / 'Modules/Network/VeroScriptP2P/Resources/Tests/PeerExchange.vs')]
 		arguments.extend(f'-DVEROSCRIPT_TEST_{business}_VERSION={version}' for business, version in versions.items())
 		if bindings:
 			arguments.append('-DVEROSCRIPT_TEST_VM_LIBRARY=' + str(vm_library))
 		if settings.get('CMAKE_CXX_STANDARD'):
 			arguments.append('-DCMAKE_CXX_STANDARD=' + settings['CMAKE_CXX_STANDARD'])
+		if settings['CMAKE_GENERATOR'].startswith('Ninja') and settings.get('CMAKE_MAKE_PROGRAM'):
+			arguments.append('-DCMAKE_MAKE_PROGRAM=' + settings['CMAKE_MAKE_PROGRAM'])
 		if settings.get('CMAKE_GENERATOR_PLATFORM'):
 			arguments += ['-A', settings['CMAKE_GENERATOR_PLATFORM']]
 		subprocess.run(arguments, check=True)

@@ -41,6 +41,8 @@ C++ hosts use ScriptCompileExtensions options; C uses `vs_interop_session_set_sc
 
 Tools and source AOT share Core's prepared program; standalone output does not retain the processor VM. JIT runs the business program, while compile extensions always use VM. Prepared caches revalidate processing configuration and dependencies as well as the host's own source/import key.
 
+For source-only bootstrap with complete source-read and resolved-import evidence, cache matching can ignore the contents of overlays the bootstrap did not read. Reuse still checks the sources actually read and resolves the recorded imports again. If the evidence is incomplete or the bootstrap has binary dependencies, all overlay contents must match. A hit still charges bootstrap work to the current constant-evaluation budget.
+
 Examples: [builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs), [main.vs](../../../Examples/ScriptCompileExtensions/main.vs).
 
 <!-- docs-navigation -->

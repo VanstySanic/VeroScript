@@ -149,18 +149,82 @@ python3 "$MODULE_ROOT/Resources/Tools/Packaging/veroscript_icons.py" verify-bund
 installer_dotnet run --project "$TOOL" -c Release -- verify --bundle "$BUNDLE_DIR"
 installer_dotnet run --project "$TOOL" -c Release -- pack-bundle --bundle "$BUNDLE_DIR" --output "$EMBEDDED_ARCHIVE"
 
-installer_dotnet publish "$PROJECT" -c Release -r "$RUNTIME" --self-contained true \
-	-p:PublishSingleFile=true \
-	-p:IncludeNativeLibrariesForSelfExtract=true \
-	-p:EnableCompressionInSingleFile=true \
-	-p:PublishTrimmed=false \
-	-p:DebugType=None \
-	-p:DebugSymbols=false \
-	-p:Version="$VERSION" \
-	-p:InstallerBundleArchive="$EMBEDDED_ARCHIVE" \
-	-o "$PUBLISH_DIR"
+installer_bundle_property() {
+	python3 - "$MODULE_ROOT" "$EMBEDDED_ARCHIVE" "$PACKAGE_OS-$ARCH" "$1" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'Resources/Tools/Packaging'))
+from veroscript_installer import installer_bundle_property
+print(installer_bundle_property(Path(sys.argv[2]), sys.argv[3], force_external=sys.argv[4] == 'true'))
+PY
+}
+
+publish_installer() {
+	installer_dotnet publish "$PROJECT" -c Release -r "$RUNTIME" --self-contained true \
+		-p:PublishSingleFile=true \
+		-p:IncludeNativeLibrariesForSelfExtract=true \
+		-p:EnableCompressionInSingleFile=true \
+		-p:PublishTrimmed=false \
+		-p:DebugType=None \
+		-p:DebugSymbols=false \
+		"$1" -o "$PUBLISH_DIR"
+}
 
 PUBLISHED_INSTALLER="$PUBLISH_DIR/VeroScriptInstaller"
+BUNDLE_PROPERTY="-p:InstallerBundleArchive=$EMBEDDED_ARCHIVE"
+if [[ "$PACKAGE_OS" == "linux" ]]; then
+	BUNDLE_PROPERTY="$(installer_bundle_property false)"
+fi
+if [[ "$PACKAGE_OS" == "linux" && "$BUNDLE_PROPERTY" == -p:InstallerBundleArchive=* ]]; then
+	PUBLISH_LOG="$WORK_DIR/publish.log"
+	if publish_installer "$BUNDLE_PROPERTY" 2>&1 | tee "$PUBLISH_LOG"; then
+		:
+	else
+		PUBLISH_STATUS=("${PIPESTATUS[@]}")
+		if (( PUBLISH_STATUS[1] != 0 )); then exit "${PUBLISH_STATUS[1]}"; fi
+		if ! python3 - "$MODULE_ROOT" "$PUBLISHED_INSTALLER" "$PUBLISH_LOG" "$PROJECT" "$PACKAGE_OS-$ARCH" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'Resources/Tools/Packaging'))
+from veroscript_installer import linux_installer_publish_can_retry
+program, log, project = map(Path, sys.argv[2:5])
+sys.exit(0 if linux_installer_publish_can_retry(sys.argv[5], program, log.read_text(encoding='utf-8'), project=project) else 1)
+PY
+		then
+			exit "${PUBLISH_STATUS[0]}"
+		fi
+		PUBLISH_EVIDENCE="$(mktemp -d "$WORK_ROOT/veroscript-installer-publish.XXXXXX")"
+		mv -- "$PUBLISH_DIR" "$PUBLISH_EVIDENCE/embedded-publish"
+		mv -- "$PUBLISH_LOG" "$PUBLISH_EVIDENCE/embedded-publish.log"
+		echo "Retrying the empty Linux installer with an external bundle; publish evidence: $PUBLISH_EVIDENCE" >&2
+		BUNDLE_PROPERTY="$(installer_bundle_property true)"
+		if publish_installer "$BUNDLE_PROPERTY" 2>&1 | tee "$PUBLISH_EVIDENCE/external-publish.log"; then
+			:
+		else
+			RETRY_STATUS=$?
+			if [[ -d "$PUBLISH_DIR" ]]; then mv -- "$PUBLISH_DIR" "$PUBLISH_EVIDENCE/external-publish"; fi
+			exit "$RETRY_STATUS"
+		fi
+	fi
+else
+	publish_installer "$BUNDLE_PROPERTY"
+fi
+PUBLISHED_PAYLOAD="$EMBEDDED_ARCHIVE"
+EXTERNAL_PAYLOAD=false
+if [[ "$BUNDLE_PROPERTY" == -p:InstallerExternalBundleArchive=* ]]; then
+	PAYLOAD_NAME="$(python3 - "$MODULE_ROOT" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / 'Resources/Tools/Packaging'))
+from veroscript_installer import EXTERNAL_PAYLOAD_NAME
+print(EXTERNAL_PAYLOAD_NAME)
+PY
+)"
+	PUBLISHED_PAYLOAD="$PUBLISH_DIR/$PAYLOAD_NAME"
+	mv -- "$EMBEDDED_ARCHIVE" "$PUBLISHED_PAYLOAD"
+	EXTERNAL_PAYLOAD=true
+fi
+
 [[ -f "$PUBLISHED_INSTALLER" ]] || { echo "Published installer not found: $PUBLISHED_INSTALLER" >&2; exit 1; }
 chmod +x "$PUBLISHED_INSTALLER"
 "$PUBLISHED_INSTALLER" --verify-localization
@@ -176,13 +240,15 @@ cmp -s "$MODULE_ROOT/VeroScriptInstaller/Resources/Licenses/THIRD-PARTY-NOTICES.
 	exit 1
 }
 
-python3 - "$MODULE_ROOT" "$PUBLISHED_INSTALLER" "$OUT_ROOT_PATH" "$VERSION" "$PACKAGE_OS-$ARCH" "$EMBEDDED_ARCHIVE" <<'PY'
+python3 - "$MODULE_ROOT" "$PUBLISHED_INSTALLER" "$OUT_ROOT_PATH" "$VERSION" "$PACKAGE_OS-$ARCH" "$PUBLISHED_PAYLOAD" "$EXTERNAL_PAYLOAD" <<'PY'
 import sys
 from pathlib import Path
 repo, program, output = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(repo / 'Resources/Tools/Packaging'))
 from veroscript_installer import package_unix_installer
 from veroscript_release import digest
-print(package_unix_installer(repo, program, output, 'Runtime', sys.argv[4], sys.argv[5], digest(Path(sys.argv[6]))))
+payload = Path(sys.argv[6])
+options = {'external_payload': payload} if sys.argv[7] == 'true' else {}
+print(package_unix_installer(repo, program, output, 'Runtime', sys.argv[4], sys.argv[5], digest(payload), **options))
 PY
 echo "PATH modification is an explicit, default-off checkbox in the installer."

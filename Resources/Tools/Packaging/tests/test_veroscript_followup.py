@@ -20,6 +20,8 @@ REPO = TOOLS.parents[2]
 sys.path.insert(0, str(TOOLS))
 from veroscript_products import ALL_BUSINESSES, IDE_PRODUCTS, check_product_inventory, business_route
 from veroscript_ide import ide_build_selection, stage_ide, verify_ide_artifact, verify_jetbrains_pair
+from veroscript_module_packages import verify_installable_consumers
+from veroscript_products import FOUNDATION_PACKAGE_NAMES
 from veroscript_applications import finalize_application_sdk, verify_application_payload
 from veroscript_vm import stage_backend
 from test_veroscript_ide import vsix
@@ -31,23 +33,45 @@ class FollowupTests(unittest.TestCase):
 		self.addCleanup(self.temp.cleanup)
 		self.root = Path(self.temp.name).resolve()
 
-	def test_inventory_rejects_an_unregistered_editor_or_native_module(self):
-		for route, marker in [('Extensions/Editor/VSCode/FutureEditor', 'package.json'),
-							  ('Extensions/Platform/Mobile/VeroScriptFuture', 'CMakeLists.txt'),
-							  ('Modules/Future/VeroScriptExtra', 'CMakeLists.txt')]:
+	def test_inventory_rejects_an_unregistered_product_source(self):
+		routes = [('Extensions/Editor/VSCode/FutureEditor', 'package.json'),
+				  ('Extensions/Platform/Mobile/VeroScriptFuture', 'CMakeLists.txt'),
+				  ('Extensions/Language/FutureLanguage', 'CMakeLists.txt'),
+				  ('Modules/Future/VeroScriptExtra', 'CMakeLists.txt')]
+		for index, (route, marker) in enumerate(routes):
 			with self.subTest(route=route):
-				root = self.root / marker.replace('.', '-')
+				root = self.root / str(index)
 				file = root / route / marker
 				file.parent.mkdir(parents=True)
 				file.write_text('{}')
 				if marker == 'CMakeLists.txt':
 					(file.parent / 'Public').mkdir()
+				if route.startswith('Extensions/Language/'):
+					(root / 'Extensions/Language/Rust').mkdir()
 				with patch('veroscript_paths.module_root', return_value=root):
-					with self.assertRaisesRegex(ValueError, 'Unregistered release product'):
+					with self.assertRaisesRegex(ValueError, 'Unregistered release product') as error:
 						check_product_inventory(root)
+					self.assertIn(route, str(error.exception))
+
+	def test_inventory_registers_the_desktop_language_distributions(self):
+		languages = ('JavaScript', 'Lua', 'Rust', 'TypeScript', 'VisualBasic')
+		for name in languages:
+			(self.root / 'Extensions/Language' / name).mkdir(parents=True)
+		with patch('veroscript_paths.module_root', return_value=self.root):
+			self.assertEqual(check_product_inventory(self.root),
+				{'businesses': len(ALL_BUSINESSES), 'moduleSources': 20, 'editorSources': 4})
+		for name in languages:
+			with self.subTest(name=name):
+				self.assertEqual(business_route(name), 'Extensions/Language/' + name)
+
+	def test_inventory_rejects_a_language_that_is_both_staged_and_registered(self):
+		with patch('veroscript_paths.module_root', return_value=self.root), \
+				patch('veroscript_products.STAGED_LANGUAGE_SOURCE_DIRECTORIES', {'Extensions/Language/Cpp'}):
+			with self.assertRaisesRegex(ValueError, 'Released language sources must be removed'):
+				check_product_inventory(self.root)
 
 	def test_real_inventory_and_gui_routes_are_complete(self):
-		self.assertEqual(check_product_inventory(REPO), {'businesses': len(ALL_BUSINESSES), 'moduleSources': 18, 'editorSources': 4})
+		self.assertEqual(check_product_inventory(REPO), {'businesses': len(ALL_BUSINESSES), 'moduleSources': 20, 'editorSources': 4})
 		for business in ('GuiVSCode', 'GuiJetBrains'):
 			family = 'VSCode' if business == 'GuiVSCode' else 'JetBrains'
 			self.assertEqual(business_route(business), 'Extensions/Editor/' + family + '/' + business)
@@ -186,6 +210,10 @@ class FollowupTests(unittest.TestCase):
 				runtime = repo / 'runtime'
 				runtime.mkdir(parents=True)
 				(runtime / ('veroscript.exe' if sys.platform == 'win32' else 'veroscript')).write_bytes(b'fixture')
+				(runtime / ('veroscript-lsp.exe' if sys.platform == 'win32' else 'veroscript-lsp')).write_bytes(b'fixture')
+				project = repo / 'installed GUI 中文'
+				(project / '.veroscript').mkdir(parents=True)
+				(project / 'veroscript-project.json').write_text('{}')
 				versions = {base: '2.3.4', addon: '3.4.5'}
 				for business in (base, addon):
 					product = IDE_PRODUCTS[business]
@@ -204,11 +232,13 @@ class FollowupTests(unittest.TestCase):
 					return subprocess.CompletedProcess(command, 0)
 				with patch('veroscript_ide.module_root', return_value=repo), patch('veroscript_ide.check_ide_sources'), \
 						patch('veroscript_ide.shutil.which', side_effect=lambda name: str(repo / name)), \
-						patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact'), \
+						patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact', return_value=None), \
 						patch('veroscript_ide.verify_jetbrains_pair') as pair, \
-						patch('os.environ', dict(os.environ, VEROSCRIPT_JETBRAINS_IDE_PATH=str(repo / 'rider'))):
+						patch.dict(os.environ, {'VEROSCRIPT_JETBRAINS_IDE_PATH': str(repo / 'rider'),
+							'VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH': str(repo / 'stale-fixture')}, clear=True):
 					pins = {}
-					result = stage_ide(repo, repo / 'candidate', versions, [addon], runtime, dependency_pins=pins)
+					result = stage_ide(repo, repo / 'candidate', versions, [addon], runtime,
+									   dependency_pins=pins, gui_test_project=project if addon == 'GuiVSCode' else None)
 					if addon == 'GuiJetBrains':
 						self.assertEqual(set(pair.call_args.args[1]), {base, addon})
 					else:
@@ -220,12 +250,77 @@ class FollowupTests(unittest.TestCase):
 				self.assertEqual({cwd for _, cwd, _ in calls}, {repo / IDE_PRODUCTS[name]['source'] for name in (base, addon)})
 				if addon == 'GuiVSCode':
 					self.assertTrue(any('--folderless' in command for command, _, _ in calls))
-					self.assertTrue(any('--packaged' in command and env.get('VEROSCRIPT_GUI_TEST_NATIVE') == '1'
-						for command, cwd, env in calls if cwd == repo / IDE_PRODUCTS[addon]['source']))
+					gui_tests = [env for command, cwd, env in calls
+						if '--packaged' in command and cwd == repo / IDE_PRODUCTS[addon]['source']]
+					self.assertEqual(len(gui_tests), 1)
+					test_env = gui_tests[0]
+					self.assertEqual(test_env['VEROSCRIPT_GUI_TEST_NATIVE'], '1')
+					self.assertEqual(test_env['VEROSCRIPT_GUI_TEST_LSP'], '1')
+					self.assertEqual(test_env['VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH'], str(project))
+					self.assertEqual(test_env['VEROSCRIPT_TEST_RUNTIME'], str(runtime))
+					test_directory = Path(test_env['VEROSCRIPT_TEST_DIRECTORY'])
+					self.assertEqual(test_directory.parent, project)
+					self.assertFalse(test_directory.exists())
 				else:
-					for command, _, _ in calls:
+					for command, _, env in calls:
 						self.assertIn(':buildPlugin', command)
 						self.assertNotIn(':verifyPlugin', command)
+						self.assertEqual(env['VEROSCRIPT_TEST_RUNTIME'], str(runtime))
+						self.assertNotIn('VEROSCRIPT_GUI_TEST_LSP', env)
+
+	def test_gui_vscode_requires_an_installed_project_and_runtime_lsp_before_building(self):
+		runtime = self.root / 'runtime'
+		runtime.mkdir()
+		(runtime / ('veroscript.exe' if sys.platform == 'win32' else 'veroscript')).write_bytes(b'fixture')
+		project = self.root / 'project'
+		(project / '.veroscript').mkdir(parents=True)
+		with patch('veroscript_ide.check_ide_sources'), patch.dict(os.environ, {}, clear=True):
+			args = (self.root, self.root / 'candidate', {}, ['GuiVSCode'], runtime)
+			with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires an absolute'):
+				stage_ide(*args)
+			with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires an installed package project'):
+				stage_ide(*args, gui_test_project=project)
+			(project / 'veroscript-project.json').write_text('{}')
+			with patch.dict(os.environ, {'VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH': str(project)}):
+				with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires veroscript-lsp'):
+					stage_ide(*args)
+
+	def test_installable_consumers_leave_the_requested_gui_fixture_ready(self):
+		candidate = self.root / 'release'
+		(candidate / 'modules').mkdir(parents=True)
+		build = self.root / 'build'
+		(build / 'bin').mkdir(parents=True)
+		(build / 'bin/veroscript.exe').touch()
+		tool = build / 'bin/package-tool.exe'
+		tool.touch()
+		components = {'Gui': ('application-prepare', 'gui'), 'RmlUi': ('gui', 'rmlui')}
+		for business, (service, backend) in components.items():
+			name = FOUNDATION_PACKAGE_NAMES[business]
+			with zipfile.ZipFile(candidate / 'modules' / f'{name}-0.3.1-win-x64.vspkg', 'w') as archive:
+				archive.writestr('veroscript-package.json', json.dumps({'name': name, 'version': '0.3.1',
+					'entries': {'backends': [{'service': service, 'id': backend}]}}))
+		fixture = self.root / 'gui fixture'
+		project = fixture / 'project'
+		configuration = project / 'veroscript-project.json'
+		commands = []
+		def run(command, **options):
+			if command[0] == str(tool) and command[1] == 'command':
+				commands.append(command[2])
+				if command[2] == 'install':
+					(project / '.veroscript').mkdir(exist_ok=True)
+				elif command[2] == 'uninstall':
+					configuration.write_text('{}')
+			return subprocess.CompletedProcess(command, int(options.get('capture_output', False)))
+		with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires installable Gui and RmlUi'):
+			verify_installable_consumers(self.root, candidate, {'Gui': build}, ['Gui'], 'win-x64', tool, gui_fixture_root=fixture)
+		with patch('veroscript_foundation_packages.subprocess.run', side_effect=run), \
+				patch('veroscript_foundation_packages.subprocess.check_output',
+					  return_value='provider application-prepare/gui\nprovider gui/rmlui\n'):
+			self.assertEqual(verify_installable_consumers(self.root, candidate, dict.fromkeys(components, build),
+				list(components), 'win-x64', tool, gui_fixture_root=fixture), project)
+		self.assertEqual(commands, ['install', 'verify', 'install', 'disable', 'enable', 'uninstall', 'install', 'verify'])
+		self.assertEqual(set(json.loads(configuration.read_text())['dependencies']),
+						 {FOUNDATION_PACKAGE_NAMES[name] for name in components})
 
 	def test_joint_staging_retains_base_bytes_when_the_included_project_overwrites_its_output(self):
 		products = ('JetBrains', 'GuiJetBrains')
@@ -249,7 +344,7 @@ class FollowupTests(unittest.TestCase):
 			for business in products:
 				self.assertEqual(selected[business].read_bytes(), payloads[business])
 		with patch('veroscript_ide.module_root', return_value=self.root), patch('veroscript_ide.check_ide_sources'), \
-				patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact'), \
+				patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact', return_value=None), \
 				patch('veroscript_ide.verify_jetbrains_pair', side_effect=verify_pair) as pair, \
 				patch('os.environ', dict(os.environ, VEROSCRIPT_JETBRAINS_IDE_PATH=str(self.root / 'rider'))):
 			output = self.root / 'candidate'

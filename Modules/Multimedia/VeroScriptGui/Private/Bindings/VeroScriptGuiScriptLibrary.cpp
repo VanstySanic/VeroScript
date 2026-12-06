@@ -29,6 +29,7 @@ namespace VeroScript::Gui
 		    {"Gui/Navigation.vs", EmbeddedGuiNavigationLibrary}, {"Gui/Menus.vs", EmbeddedGuiMenusLibrary},
 		    {"Gui/Dialogs.vs", EmbeddedGuiDialogsLibrary}}};
 
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER) && !defined(VEROSCRIPT_GUI_ANALYSIS_COMPILER)
 		struct FDefaultDependencyReader
 		{
 			std::vector<FSourceOverlay> Overlays;
@@ -54,6 +55,7 @@ namespace VeroScript::Gui
 				return true;
 			}
 		};
+#endif
 	} // namespace
 
 	std::string_view GetGuiScriptLibrarySource()
@@ -89,6 +91,7 @@ namespace VeroScript::Gui
 		});
 	}
 
+#if !defined(VEROSCRIPT_GUI_NATIVE_ADAPTER) && !defined(VEROSCRIPT_GUI_ANALYSIS_COMPILER)
 	bool ConfigureGuiLibrarySources(FEngineConfig& Config, bool bImplicitFramework, std::string& Error)
 	{
 		auto Next = Config;
@@ -173,4 +176,5 @@ namespace VeroScript::Gui
 		Error.clear();
 		return true;
 	}
+#endif
 } // namespace VeroScript::Gui

@@ -40,6 +40,12 @@ UNC URI は network path として扱われ、host と share を失わずに rou
 
 文書の更新は受信順に適用します。意味トークン解析は文書とバインディングのスナップショットを所有する別ワーカーで実行するため、色付け中もホバーや補完に応答できます。変更のない文書では有効な解析済みスナップショットと完全なトークン列を再利用します。文書/依存の変更は影響する結果を無効にし、解析設定、監視ファイル、バインディングの変更は再解析を開始します。要求予算、トレース、結果上限だけの変更では意味スナップショットを維持し、ワークスペース探索上限は解析済みプログラムを消さずシンボル検索を更新します。再利用前にディスク依存の更新時刻とサイズを確認します。置き換えられた解析は `-32801` を返し、古いトークンを公開しません。
 
+<a id="installed-gui-diagnostics"></a>
+
+インストール済み GUI の解析が有効なプロジェクトでは、文書診断をバックグラウンドで実行します。準備結果の検証後は、最近使用した文書間を切り替えたときに、その結果を意味トークン、定義への移動、ホバー、補完、シグネチャヘルプに再利用できます。文書、その入力、またはパッケージ環境の変更により結果が無効になった場合は、再解析します。
+
+大規模な GUI プロジェクトでは、編集後のセマンティックハイライトの要求がタイムアウトすることがあります。現在の文書バージョンのバックグラウンド解析が完了したら、再試行できます。5 秒の目標に向けた最適化は、0.3.1 より後の作業に延期しました。
+
 同じ URI を閉じて再度開くと、新しい文書ライフサイクルが始まります。バージョン番号が再開しても古いセマンティックトークン結果 ID は破棄します。古い ID の delta リクエストには完全なトークンデータを返すため、以降は新しい `resultId` を使用してください。
 
 budget は protocol worker の dispatch 時から計測します。analysis queue の待ち時間は含み、input queue の待ち時間は含みません。cancel は `-32800`、timeout は `-32001` を返します。queue 内の期限切れ request は実行中の解析を待たずに解放します。互換性のため `lspRequestTimeoutMs` だけを指定すると analysis budget も設定します。分離するには `lspAnalysisTimeoutMs` を明示してください。trace は `lex`、`preprocess`、`parse`、import path resolution（`imports`）、symbol、query、encode、queue を記録します。`load` は内部 stage を含むため単純に合計できません。
@@ -63,8 +69,6 @@ budget は protocol worker の dispatch 時から計測します。analysis queu
 			"implicitImportPaths": [],
 			"allowCircularImports": true,
 			"allowProjectWideAccess": false,
-			"lspRequestTimeoutMs": 2000,
-			"lspAnalysisTimeoutMs": 5000,
 			"lspTraceAnalysis": false,
 			"maxCompletionItems": 512,
 			"maxWorkspaceSymbolResults": 2000,
@@ -95,7 +99,7 @@ budget は protocol worker の dispatch 時から計測します。analysis queu
 | `allowCircularImports` | boolean | circular module dependency を許可するか。 |
 | `allowProjectWideAccess` | boolean | non-exported declaration の project-wide sharing を許可するか。 |
 | `lspRequestTimeoutMs` | integer | 対話 request の deadline（milliseconds、50–30000）、既定値 2000。 |
-| `lspAnalysisTimeoutMs` | integer | semantic full/delta の budget（milliseconds、50–30000）、既定値 5000。 |
+| `lspAnalysisTimeoutMs` | integer | semantic full/delta の budget（milliseconds、50–30000）、既定値 5000。どちらかのタイムアウトを明示すると、インストール済みパッケージを使うプロジェクトのバックグラウンド診断にも有効な解析予算が適用されます。どちらも指定しない場合、新しいサーバーでは診断に独立した 60000 ミリ秒の予算が適用されます。 |
 | `lspTraceAnalysis` | boolean | `window/logMessage` で解析時間を出力。既定値 false。 |
 | `maxCompletionItems` | integer | 1 回の completion list の最大項目数（32–5000）。超過時は incomplete と表示されます。 |
 | `maxWorkspaceSymbolResults` | integer | 1 回の `workspace/symbol` で返す最大 symbol 数（64–20000）。 |
@@ -286,9 +290,11 @@ server は CLI と runtime と同じ localization policy を使用します。`i
 
 ## ホストが提供するモジュールソース
 
-ホストは解決済みのモジュール環境とコンパイルプロセッサを提供できます。標準の Runtime サーバーは CLI のパッケージ選択やアプリケーションのネイティブコールバックを自動では引き継ぎません。編集中のプログラムに合わせてインポート、バインディングカタログ、ホストサービスを設定してください。カタログは説明を提供するもので、実行可能なプロセッサではありません。
+スタンドアロンの言語サーバーは、開いたファイルを含むワークスペースフォルダー内で最も近いプロジェクトのインストール済みパッケージを使います。ワークスペース外のファイルは、そのファイルのディレクトリから検索します。プロジェクトを明示的に選ぶには `initializationOptions.veroscript.packageEnvironmentPath` を指定します。インストール状態が変わると、公開モジュールとバインディングカタログを読み直します。ホストは引き続き Tooling API で固定のモジュール環境を渡せます。
 
-`capabilities.experimental.veroscriptModuleEnvironment` が `moduleSourceMethod` を通知した場合、対応クライアントはそのメソッド（`veroscript/moduleSource`）を使って `veroscript-module:` の参照先を読み取り専用で開けます。これは編集可能なワークスペースファイルではなくスナップショットです。サーバーの再起動やコンパイルフィンガープリントの変更後は、元のソースから再度移動してください。存在しない、またはアクセスできないモジュールは `null` を返します。通常のディスク上のソースには引き続きファイル URI を使います。
+ディスク上のソースにはファイル URI を使います。サーバーが `moduleSourceMethod` を通知した場合、クライアントは `veroscript/moduleSource` で `veroscript-module:` の参照先を読み取り専用で開けます。動的ソースを使うには初期化時に `dynamicModuleSources` をネゴシエートし、返された URI 全体を要求に含めます。`-32801` が返った場合は元のファイルから再度移動してください。固定環境は初期化時のフィンガープリントを維持し、参照できないソースには `null` を返します。
+
+コンパイル済みライブラリの通常の型宣言では、保持されている前処理済みテキストを読み取り専用で開けることがあります。このビューを返す `veroscript/moduleSource` の応答には `sourceView: "preprocessed"` が含まれます。ソーステキストや対応する位置を確認できない箇所は、ナビゲーション結果から省略されます。
 
 <a id="rename-line-endings"></a>
 

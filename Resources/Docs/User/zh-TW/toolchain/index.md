@@ -22,6 +22,8 @@ VeroScript 工具鏈涵蓋腳本檢查與執行、套件建置、除錯、AOT �
 [位元組碼 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md)
 
 
+[語言配接模組](source-adapters.md)
+
 <!-- docs-navigation -->
 
 ---

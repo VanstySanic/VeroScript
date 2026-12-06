@@ -5,7 +5,8 @@
 param(
 	[ValidateSet('Debug', 'Release')]
 	[string]$Configuration = 'Release',
-	[string]$BuildDirectory = 'build/webassembly'
+	[string]$BuildDirectory = 'build/webassembly',
+	[switch]$InitializeEnvironmentOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,6 +68,9 @@ if (-not $emcmake) {
 }
 if (-not $emcmake) {
 	throw 'emcmake was not found. Install/activate Emscripten or place an SDK under .tmp/emsdk.'
+}
+if ($InitializeEnvironmentOnly) {
+	return
 }
 
 # Let the active Emscripten configuration select its pinned Binaryen toolchain.

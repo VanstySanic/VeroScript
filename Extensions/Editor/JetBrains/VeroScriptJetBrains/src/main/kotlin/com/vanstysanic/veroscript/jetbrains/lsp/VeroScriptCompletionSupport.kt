@@ -14,6 +14,9 @@ import org.eclipse.lsp4j.CompletionItem
 import org.eclipse.lsp4j.InsertTextFormat
 
 class VeroScriptCompletionSupport : LspCompletionSupport() {
+	override fun shouldRunCodeCompletion(parameters: CompletionParameters) =
+		parameters.originalFile.fileType == VeroScriptFileType && super.shouldRunCodeCompletion(parameters)
+
 	override fun createLookupElement(parameters: CompletionParameters, item: CompletionItem): LookupElement? {
 		val element = super.createLookupElement(parameters, item) ?: return null
 		if (item.insertTextFormat == InsertTextFormat.Snippet || !element.lookupString.endsWith("::")) return element

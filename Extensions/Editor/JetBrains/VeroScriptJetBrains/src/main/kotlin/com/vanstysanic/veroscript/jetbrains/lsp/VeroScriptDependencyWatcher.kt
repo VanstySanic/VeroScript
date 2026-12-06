@@ -12,7 +12,7 @@ import com.intellij.openapi.vfs.newvfs.BulkFileListener
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
 import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
-import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.platform.lsp.api.LspServerManager
 import com.intellij.util.Alarm
 import com.vanstysanic.veroscript.jetbrains.settings.SemanticOptions
 import com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout
@@ -82,7 +82,7 @@ class VeroScriptDependencyWatcher(private val project: Project) : Disposable {
 		val uris = synchronized(pending) { pending.toList().also { pending.clear() } }
 		if (uris.isEmpty()) return
 		val params = DidChangeWatchedFilesParams(uris.map { FileEvent(it, FileChangeType.Changed) })
-		LspClientManager.getInstance(project).getClients(VeroScriptLspProvider::class.java).forEach { client ->
+		LspServerManager.getInstance(project).getServersForProvider(VeroScriptLspProvider::class.java).forEach { client ->
 			client.sendNotification { it.workspaceService.didChangeWatchedFiles(params) }
 		}
 	}

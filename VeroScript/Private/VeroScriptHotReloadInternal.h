@@ -243,7 +243,7 @@ namespace VeroScript
 			return PreviousState.Empty() && Objects.empty() && Functions.empty()
 				&& DynamicArrays.empty() && Maps.empty() && Sets.empty()
 				&& Queues.empty() && Stacks.empty() && OrderedMaps.empty()
-				&& Deques.empty();
+				&& Deques.empty() && RetiredRoots.empty();
 		}
 
 		void Clear()
@@ -258,6 +258,7 @@ namespace VeroScript
 			Stacks.clear();
 			OrderedMaps.clear();
 			Deques.clear();
+			RetiredRoots.clear();
 			RetainedValues.clear();
 			RetainedIdentities.clear();
 		}
@@ -276,6 +277,8 @@ namespace VeroScript
 		std::vector<THotReloadHandleUndo<FStack>> Stacks;
 		std::vector<THotReloadHandleUndo<FOrderedMap>> OrderedMaps;
 		std::vector<THotReloadHandleUndo<FDeque>> Deques;
+		// Old values of the selected leases, moved out atomically at publication.
+		std::vector<FValue> RetiredRoots;
 		// Pin the old graph through candidate destruction, including identities
 		// reachable only through a field or container entry the candidate replaces.
 		std::vector<FValue> RetainedValues;
@@ -302,7 +305,8 @@ namespace VeroScript
 		std::uint64_t NewProgramGeneration = 0,
 	    std::shared_ptr<const void> ProgramOwner = {},
 	    const FReloadMigration* Migration = nullptr,
-	    const IHostBindingCatalog* PreviousBindings = nullptr);
+	    const IHostBindingCatalog* PreviousBindings = nullptr,
+	    const std::vector<FValue>& RetiringRoots = {});
 
 	// Build the replacement slots used while restored objects receive cleanup callbacks.
 	bool BuildHotReloadFieldSlots(

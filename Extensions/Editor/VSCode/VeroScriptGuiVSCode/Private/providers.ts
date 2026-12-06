@@ -4,6 +4,7 @@
 import * as vscode from 'vscode';
 import { Catalogs } from './catalog';
 import { Attribute, containingElements, decodeAttribute, editorSourceLimit, Markup, parseMarkup, tagAt } from './markup';
+import { distinctMarkupIssues } from './markupDiagnostics';
 import { fileReference } from './paths';
 import { GuiMember, names, SchemaIndex } from './schema';
 import { parseStyle, styleContext, StyleModel, styleStates } from './style';
@@ -22,6 +23,11 @@ const selectors = [{ language: markupLanguage }, { language: styleLanguage }];
 const directives: Record<string, readonly string[]> = {
 	component: ['type', 'mark', 'base'], template: [], import: ['src'], style: ['src'], script: ['src', 'type']
 };
+
+function canProvide(document: vscode.TextDocument, token: vscode.CancellationToken): boolean {
+	return !token.isCancellationRequested && !document.isClosed &&
+		(document.languageId === markupLanguage || document.languageId === styleLanguage);
+}
 
 function range(document: vscode.TextDocument, start: number, end: number): vscode.Range {
 	return new vscode.Range(document.positionAt(start), document.positionAt(end));
@@ -53,16 +59,16 @@ function xmlText(value: string): string {
 export class GuiProviders implements vscode.Disposable {
 	constructor(private readonly catalogs: Catalogs, private readonly output: vscode.LogOutputChannel) {
 		this.resources.push(
-			vscode.languages.registerCompletionItemProvider(selectors, { provideCompletionItems: (document, position, token) => this.complete(document, position, token) }, '<', '/', ':', ' ', '"', "'", '.', '#'),
-			vscode.languages.registerHoverProvider(selectors, { provideHover: (document, position, token) => this.hover(document, position, token) }),
-			vscode.languages.registerDocumentLinkProvider(selectors, { provideDocumentLinks: (document, token) => token.isCancellationRequested ? [] : this.links(document) }),
-			vscode.languages.registerDocumentSymbolProvider(selectors, { provideDocumentSymbols: (document, token) => token.isCancellationRequested ? [] : this.symbols(document) }),
-			vscode.languages.registerFoldingRangeProvider(selectors, { provideFoldingRanges: (document, _context, token) => token.isCancellationRequested ? [] : this.folding(document) }),
+			vscode.languages.registerCompletionItemProvider(selectors, { provideCompletionItems: (document, position, token) => canProvide(document, token) ? this.complete(document, position, token) : [] }, '<', '/', ':', ' ', '"', "'", '.', '#'),
+			vscode.languages.registerHoverProvider(selectors, { provideHover: (document, position, token) => canProvide(document, token) ? this.hover(document, position, token) : undefined }),
+			vscode.languages.registerDocumentLinkProvider(selectors, { provideDocumentLinks: (document, token) => canProvide(document, token) ? this.links(document) : [] }),
+			vscode.languages.registerDocumentSymbolProvider(selectors, { provideDocumentSymbols: (document, token) => canProvide(document, token) ? this.symbols(document) : [] }),
+			vscode.languages.registerFoldingRangeProvider(selectors, { provideFoldingRanges: (document, _context, token) => canProvide(document, token) ? this.folding(document) : [] }),
 			vscode.languages.registerDocumentHighlightProvider({ language: markupLanguage }, {
-				provideDocumentHighlights: (document, position, token) => token.isCancellationRequested ? [] : this.highlights(document, position)
+				provideDocumentHighlights: (document, position, token) => canProvide(document, token) && document.languageId === markupLanguage ? this.highlights(document, position) : []
 			}),
 			vscode.languages.registerColorProvider(selectors, {
-				provideDocumentColors: (document, token) => token.isCancellationRequested ? [] : this.colors(document),
+				provideDocumentColors: (document, token) => canProvide(document, token) ? this.colors(document) : [],
 				provideColorPresentations: (color, context) => {
 					const channel = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).padStart(2, '0');
 					const text = '#' + [color.red, color.green, color.blue, ...(color.alpha < 1 ? [color.alpha] : [])].map(channel).join('');
@@ -76,7 +82,17 @@ export class GuiProviders implements vscode.Disposable {
 			vscode.workspace.onDidCloseTextDocument(document => {
 				clearTimeout(this.timers.get(document.uri.toString()));
 				this.timers.delete(document.uri.toString());
+				this.markupIssues.delete(document.uri.toString());
 				this.diagnostics.delete(document.uri);
+			}),
+			vscode.languages.onDidChangeDiagnostics(event => {
+				for (const uri of event.uris) {
+					const key = uri.toString();
+					const document = this.markupIssues.get(key);
+					if (document && !document.isClosed && !this.timers.has(key)) {
+						this.publishDiagnostics(document);
+					}
+				}
 			})
 		);
 		for (const document of vscode.workspace.textDocuments) {
@@ -91,6 +107,7 @@ export class GuiProviders implements vscode.Disposable {
 		for (const resource of this.resources) {
 			resource.dispose();
 		}
+		this.markupIssues.clear();
 		this.diagnostics.dispose();
 	}
 
@@ -111,22 +128,51 @@ export class GuiProviders implements vscode.Disposable {
 		clearTimeout(this.timers.get(key));
 		this.timers.set(key, setTimeout(() => {
 			this.timers.delete(key);
-			if (document.isClosed) return;
-			const model = this.model(document);
-			const issues = model.markup?.issues ?? (model.text.length > editorSourceLimit
-				? [{ message: 'Document exceeds the editor analysis limit.', args: [], start: 0, end: 0 }] : []);
-			this.diagnostics.set(document.uri, issues.map(issue => {
-				const diagnostic = new vscode.Diagnostic(range(document, issue.start, Math.max(issue.start + 1, issue.end)),
-					vscode.l10n.t(issue.message, ...issue.args), vscode.DiagnosticSeverity.Information);
-				diagnostic.source = 'VeroScript GUI';
-				diagnostic.code = 'gui.editor.structure';
-				return diagnostic;
-			}));
+			if (!document.isClosed) {
+				this.publishDiagnostics(document);
+			}
 		}, 200));
 	}
 
+	private publishDiagnostics(document: vscode.TextDocument): void {
+		const key = document.uri.toString();
+		const model = this.model(document);
+		let issues = model.markup?.issues ?? (model.text.length > editorSourceLimit
+			? [{ message: 'Document exceeds the editor analysis limit.', args: [], start: 0, end: 0 }] : []);
+		if (model.markup && issues.length) {
+			this.markupIssues.set(key, document);
+			const native = vscode.languages.getDiagnostics(document.uri)
+				.filter(item => item.source === 'veroscript' && item.code === 'gui.markup.compilation')
+				.map(item => ({ message: item.message, offset: document.offsetAt(item.range.start) }));
+			issues = distinctMarkupIssues(issues, model.text, native);
+		}
+		else
+		{
+			this.markupIssues.delete(key);
+		}
+
+		const diagnostics = issues.map(issue => {
+			const diagnostic = new vscode.Diagnostic(range(document, issue.start, Math.max(issue.start + 1, issue.end)),
+				vscode.l10n.t(issue.message, ...issue.args), vscode.DiagnosticSeverity.Information);
+			diagnostic.source = 'VeroScript GUI';
+			diagnostic.code = 'gui.editor.structure';
+			return diagnostic;
+		});
+		// The diagnostics event also includes our own writes. Leave an equivalent
+		// local collection alone and never write another extension's diagnostics.
+		const previous = this.diagnostics.get(document.uri) ?? [];
+		if (previous.length === diagnostics.length && diagnostics.every((item, index) =>
+			item.message === previous[index]?.message && item.range.isEqual(previous[index].range))) return;
+		if (diagnostics.length) {
+			this.diagnostics.set(document.uri, diagnostics);
+		}
+		else
+		{
+			this.diagnostics.delete(document.uri);
+		}
+	}
+
 	private async complete(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.CompletionItem[]> {
-		if (token.isCancellationRequested) return [];
 		const model = this.model(document);
 		if (model.text.length > editorSourceLimit) return [];
 		const offset = document.offsetAt(position);
@@ -292,7 +338,6 @@ export class GuiProviders implements vscode.Disposable {
 	}
 
 	private async hover(document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
-		if (token.isCancellationRequested) return undefined;
 		const model = this.model(document);
 		if (model.text.length > editorSourceLimit) return undefined;
 		const offset = document.offsetAt(position);
@@ -420,5 +465,6 @@ export class GuiProviders implements vscode.Disposable {
 	private readonly models = new WeakMap<vscode.TextDocument, DocumentModel>();
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly resources: vscode.Disposable[] = [];
+	private readonly markupIssues = new Map<string, vscode.TextDocument>();
 	private readonly diagnostics = vscode.languages.createDiagnosticCollection('veroscript-gui-structure');
 }

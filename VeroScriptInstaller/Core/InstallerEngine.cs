@@ -31,6 +31,10 @@ public sealed class InstallerEngine
 		ArgumentNullException.ThrowIfNull(options.SelectedComponents);
 		ArgumentNullException.ThrowIfNull(options.ComponentDestinations);
 		var manifest = await ManifestValidator.LoadAsync(options.ManifestPath, cancellationToken);
+		if (options.ExpectedExistingRecord is { } repairRecord
+			&& !ManifestValidator.ComputeFingerprint(manifest).Equals(repairRecord.ManifestFingerprint, StringComparison.OrdinalIgnoreCase))
+			throw new InvalidOperationException("The repair package changed after verification.")
+				.WithInstallerError(InstallerError.RepairMismatch);
 		var selected = ResolveSelectedComponents(manifest, options);
 		ArgumentNullException.ThrowIfNull(options.FileAssociations);
 		if (options.FileAssociations.Any)
@@ -49,14 +53,14 @@ public sealed class InstallerEngine
 			}
 			FileAssociationRegistration.ValidateRuntimeRoot(selected.Single(item => item.Component.Id == InstallerConstants.RuntimeComponentId).Destination);
 		}
-		var recoveryRoots = selected.Select(item => item.Destination).ToList();
-		if (!string.IsNullOrWhiteSpace(options.ExistingInstallRecordPath))
+		foreach (var root in selected.Select(item => item.Destination).Distinct(PathSafety.RelativePathComparer))
 		{
-			recoveryRoots.Add(Path.GetDirectoryName(Path.GetFullPath(options.ExistingInstallRecordPath))
-				?? throw new InvalidDataException("The existing install record has no parent directory."));
+			var (state, _) = await InstallerTransaction.ProbeRootAsync(root, cancellationToken);
+			if (state == InstallationProbeState.RecoveryRequired) throw InstallerTransaction.RecoveryRequiredException();
+			if (state == InstallationProbeState.Busy)
+				throw new InvalidOperationException("Another installer is modifying this installation.")
+					.WithInstallerError(InstallerError.Busy);
 		}
-		await InstallerTransaction.RecoverForRootsAsync(
-			recoveryRoots, _pathIntegration, cancellationToken, _fileAssociations);
 		var pathDefinition = manifest.PathIntegration;
 		if (options.PathAlreadyOwned
 			&& (pathDefinition is null || selected.All(item => item.Component.Id != pathDefinition.ComponentId)))
@@ -72,9 +76,10 @@ public sealed class InstallerEngine
 		if (!string.IsNullOrWhiteSpace(options.ExistingInstallRecordPath))
 		{
 			var recordPath = Path.GetFullPath(options.ExistingInstallRecordPath);
-			requestedExistingRecord = await InstallerJson.ReadAsync<InstallationRecord>(recordPath, cancellationToken);
-			ValidateRecord(requestedExistingRecord);
-			await ValidateRecordLocationAndSiblingsAsync(recordPath, requestedExistingRecord, cancellationToken);
+			requestedExistingRecord = await LoadRecordAsync(recordPath, cancellationToken);
+			EnsureExpectedInstallation(requestedExistingRecord, options.ExpectedExistingInstallationId);
+			if (options.ExpectedExistingRecord is { } expected && !RecordsDescribeSameInstallation(requestedExistingRecord, expected))
+				throw InstallationChanged();
 			if (!requestedExistingRecord.ProductId.Equals(manifest.ProductId, StringComparison.Ordinal))
 			{
 				throw new InvalidOperationException("The selected installation belongs to a different product.")
@@ -158,6 +163,24 @@ public sealed class InstallerEngine
 		string? removedPathEntry = null;
 		var pathOwned = false;
 		string? pathEntry = null;
+		var installationId = Guid.NewGuid().ToString("D");
+		var previousEntry = InstalledApplications.Entry(existingRecords.SingleOrDefault());
+		var maintenanceSource = options.MaintenanceSource ?? (previousEntry is null ? null
+			: new InstallerMaintenanceSource(InstalledApplications.ExecutablePath(previousEntry.InstallationId), previousEntry.ExecutableSha256));
+		PreparedComponent? maintenance = null;
+		if (maintenanceSource is not null)
+		{
+			if (manifest.Platform != "windows" || !_fileAssociations.IsSupported
+				|| !InstallerProductCatalog.All.Any(product => product.ProductId == manifest.ProductId))
+				throw new InvalidOperationException("Installed Apps registration requires a supported Windows product.");
+			var maintenanceDirectory = InstalledApplications.DirectoryPath(installationId);
+			ValidateDestinationRoots(selectedDestinations.Values.Append(maintenanceDirectory), options.PayloadRoot);
+			PathSafety.EnsureUnlinkedAncestors(maintenanceDirectory);
+			if (Directory.Exists(maintenanceDirectory) || File.Exists(maintenanceDirectory))
+				throw new IOException("The installation maintenance directory already exists.");
+			maintenance = CreatePreparedComponent(new InstallerComponent { Id = "maintenance" },
+				maintenanceDirectory, null, transactionId);
+		}
 		var totalFiles = selected.Sum(item => item.Files.Count);
 		var completedFiles = 0;
 		try
@@ -181,8 +204,27 @@ public sealed class InstallerEngine
 				"install",
 				prepared.Select(component => ToTransactionComponent(component, removeIfEmpty: false))
 					.Concat(preparedRemovals.Select(component => ToTransactionComponent(component, removeIfEmpty: true)))
+					.Concat(maintenance is null ? [] : [ToTransactionComponent(maintenance, removeIfEmpty: false)])
 					.ToArray(),
-				cancellationToken);
+				cancellationToken, async () =>
+				{
+					foreach (var existing in existingRecords)
+					{
+						var marker = Path.Combine(existing.Components[0].RootPath, InstallerConstants.InstallRecordFileName);
+						await RevalidateSelectedInstallationAsync(marker, existing, cancellationToken);
+					}
+					foreach (var component in maintenance is null ? prepared : prepared.Append(maintenance))
+					{
+						PathSafety.EnsureUnlinkedAncestors(component.Destination);
+						if (File.Exists(component.Destination)
+							|| (!existingByComponent.ContainsKey(component.Component.Id) || !PathsEqual(component.OriginalDestination, component.Destination))
+								&& Directory.Exists(component.Destination) && Directory.EnumerateFileSystemEntries(component.Destination).Any())
+						{
+							throw new IOException("The selected installation destination changed.")
+								.WithInstallerError(InstallerError.DestinationConflict);
+						}
+					}
+				}, options.AddToUserPath || existingPathEntry is not null ? _pathIntegration : null);
 
 			for (var index = 0; index < selected.Count; ++index)
 			{
@@ -192,7 +234,7 @@ public sealed class InstallerEngine
 				var existingComponent = existingByComponent.TryGetValue(item.Component.Id, out var existingRecord)
 					? existingRecord.Components.Single(component => component.Id == item.Component.Id)
 					: null;
-				Directory.CreateDirectory(preparedComponent.StagePath);
+				transaction.CreateStage(preparedComponent.StagePath, cancellationToken);
 				var componentPayloadRoot = PathSafety.ResolveUnderRoot(options.PayloadRoot, item.Component.PayloadDirectory);
 				PathSafety.EnsureDirectoryIsNotLink(componentPayloadRoot);
 
@@ -213,8 +255,7 @@ public sealed class InstallerEngine
 				if (existingComponent is not null)
 				{
 					await PreserveUnownedFilesAsync(
-						existingComponent.RootPath,
-						preparedComponent.StagePath,
+						preparedComponent,
 						existingComponent,
 						item.Files,
 						cancellationToken);
@@ -225,56 +266,60 @@ public sealed class InstallerEngine
 			{
 				var removed = removedComponents[index];
 				var removal = preparedRemovals[index];
-				Directory.CreateDirectory(removal.StagePath);
+				transaction.CreateStage(removal.StagePath, cancellationToken);
 				await PreserveUnownedFilesAsync(
-					removed.RootPath, removal.StagePath, removed, [], cancellationToken);
+					removal, removed, [], cancellationToken);
 			}
 
+			string? configuredPath = null;
 			if (options.AddToUserPath)
 			{
 				if (pathDefinition is null)
-				{
 					throw new InvalidOperationException("This product does not support PATH integration.");
-				}
 				var pathComponent = selected.SingleOrDefault(item => item.Component.Id == pathDefinition.ComponentId)
 					?? throw new InvalidOperationException("PATH integration requires its configured component to be selected.");
-				var configuredPath = pathDefinition.RelativeDirectory == "."
+				configuredPath = pathDefinition.RelativeDirectory == "."
 					? pathComponent.Destination
 					: PathSafety.ResolveUnderRoot(pathComponent.Destination, pathDefinition.RelativeDirectory);
-				var pathAlreadyPresent = await _pathIntegration.ContainsUserPathAsync(
-					configuredPath, cancellationToken);
-				if (!pathAlreadyPresent)
-				{
-					await transaction.RecordAddedPathIntentAsync(configuredPath, cancellationToken);
-				}
-				addedPathMutation = await _pathIntegration.AddToUserPathAsync(
-					configuredPath, cancellationToken);
-				if ((existingPathOwned || options.PathAlreadyOwned)
-					&& existingPathEntry is not null
-					&& PathsEqual(existingPathEntry, configuredPath))
-				{
-					pathOwned = true;
-					pathEntry = configuredPath;
-				}
-				else
-				{
-					pathOwned = addedPathMutation.Changed;
-					pathEntry = pathOwned ? addedPathMutation.Entry : null;
-				}
-			}
-			if ((existingPathOwned || options.PathAlreadyOwned)
-				&& existingPathEntry is not null
-				&& (!options.AddToUserPath
-					|| pathEntry is null
-					|| !PathsEqual(existingPathEntry, pathEntry)))
-			{
-				await transaction.RecordRemovedPathIntentAsync(existingPathEntry, cancellationToken);
-				await _pathIntegration.RemoveFromUserPathAsync(existingPathEntry, cancellationToken);
-				removedPathEntry = existingPathEntry;
 			}
 
+			if (OperatingSystem.IsWindows() && _pathIntegration is WindowsPathIntegration windowsPath)
+			{
+				if (configuredPath is not null || existingPathEntry is not null)
+				{
+					var change = windowsPath.Prepare(configuredPath, existingPathEntry, out pathEntry);
+					if (change is not null) await transaction.ApplyWindowsPathAsync(windowsPath, change, cancellationToken);
+					pathOwned = pathEntry is not null;
+				}
+			}
+			else
+			{
+				if (configuredPath is not null)
+				{
+					var pathAlreadyPresent = await _pathIntegration.ContainsUserPathAsync(configuredPath, cancellationToken);
+					if (!pathAlreadyPresent)
+						await transaction.RecordAddedPathIntentAsync(configuredPath, cancellationToken);
+					addedPathMutation = await _pathIntegration.AddToUserPathAsync(configuredPath, cancellationToken);
+					pathOwned = addedPathMutation.Changed || existingPathEntry is not null && PathsEqual(existingPathEntry, configuredPath);
+					pathEntry = pathOwned ? addedPathMutation.Entry : null;
+				}
+				if (existingPathEntry is not null && (configuredPath is null || !PathsEqual(existingPathEntry, configuredPath))
+					&& await _pathIntegration.ContainsUserPathAsync(existingPathEntry, cancellationToken))
+				{
+					await transaction.RecordRemovedPathIntentAsync(existingPathEntry, cancellationToken);
+					await _pathIntegration.RemoveFromUserPathAsync(existingPathEntry, cancellationToken);
+					removedPathEntry = existingPathEntry;
+				}
+			}
+
+			if (maintenance is not null && maintenanceSource is not null)
+			{
+				transaction.CreateStage(maintenance.StagePath, cancellationToken);
+				await InstalledApplications.StageAsync(maintenanceSource, maintenance.StagePath, cancellationToken);
+			}
 			var record = CreateRecord(
 				manifest,
+				installationId,
 				selected,
 				pathOwned,
 				pathEntry);
@@ -282,7 +327,11 @@ public sealed class InstallerEngine
 				selected.SingleOrDefault(item => item.Component.Id == InstallerConstants.RuntimeComponentId)?.Destination,
 				existingRecords.SingleOrDefault()?.FileAssociations);
 			record.FileAssociations = associationPlan.Record;
+			record.MaintenanceExecutableSha256 = maintenanceSource?.Sha256;
 			ValidateRecord(record);
+			var registration = InstalledApplications.Prepare(_fileAssociations, previousEntry, InstalledApplications.Entry(record));
+			if (registration is not null)
+				await transaction.RecordInstalledApplicationIntentAsync(registration, cancellationToken);
 			if (associationPlan.Change is { } associationChange)
 			{
 				await transaction.RecordFileAssociationsIntentAsync(associationChange, cancellationToken);
@@ -303,12 +352,12 @@ public sealed class InstallerEngine
 			});
 			foreach (var component in prepared)
 			{
-				await CommitAsync(component, cancellationToken);
+				await CommitAsync(transaction, component, cancellationToken);
 			}
 			foreach (var removal in preparedRemovals)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				await CommitAsync(removal, cancellationToken);
+				await CommitAsync(transaction, removal, cancellationToken);
 			}
 			if (associationPlan.Change is { } pendingAssociations)
 			{
@@ -317,8 +366,11 @@ public sealed class InstallerEngine
 				await Task.Run(() => FileAssociationRegistration.Apply(_fileAssociations, pendingAssociations, cancellationToken));
 				progress?.Report(new InstallProgress { Stage = "associations", CompletedFiles = completedFiles, TotalFiles = totalFiles });
 			}
+			if (maintenance is not null) await CommitAsync(transaction, maintenance, cancellationToken);
+			if (registration is not null) InstalledApplications.Apply(_fileAssociations, registration);
+			await VerifyBackupsAsync(prepared.Concat(preparedRemovals), cancellationToken);
 			await transaction.MarkCommittedAsync(cancellationToken);
-			await transaction.FinishCommittedAsync();
+			var cleanup = await transaction.FinishCommittedAsync(_fileAssociations);
 			transaction = null;
 			return new InstallResult
 			{
@@ -331,6 +383,7 @@ public sealed class InstallerEngine
 				PathEntry = record.PathEntry,
 				DefaultApplicationName = FileAssociationRegistration.DefaultApplicationName(record.FileAssociations),
 				AssociationSettingsPreserved = associationPlan.PreservedSettings,
+				PreservedBackupPaths = cleanup.PreservedBackupPaths,
 			};
 		}
 		catch
@@ -364,18 +417,92 @@ public sealed class InstallerEngine
 		}
 	}
 
+	public async Task<InstallationProbe> ProbeInstallationAsync(
+		string recordPath, CancellationToken cancellationToken = default)
+	{
+		var fullPath = Path.GetFullPath(recordPath);
+		var root = Path.GetDirectoryName(fullPath) ?? throw new InvalidDataException("An installation record must have a component root.");
+		try
+		{
+			if (!PathSafety.RelativePathComparer.Equals(Path.GetFileName(fullPath), InstallerConstants.InstallRecordFileName))
+				return new(fullPath, InstallationProbeState.Invalid);
+			PathSafety.EnsureUnlinkedAncestors(fullPath);
+			var (state, recovery) = await InstallerTransaction.ProbeRootAsync(root, cancellationToken);
+			if (state is not InstallationProbeState.Missing)
+				return new(fullPath, state) { Recovery = recovery };
+			if (!File.Exists(fullPath))
+			{
+				return new(fullPath, InstallationProbeState.Missing);
+			}
+			var record = await InstallerJson.ReadAsync<InstallationRecord>(fullPath, cancellationToken);
+			ValidateRecord(record);
+			foreach (var component in record.Components)
+			{
+				if (PathsEqual(root, component.RootPath)) continue;
+				(state, recovery) = await InstallerTransaction.ProbeRootAsync(component.RootPath, cancellationToken);
+				if (state is not InstallationProbeState.Missing)
+					return new(fullPath, state) { Recovery = recovery };
+			}
+			await ValidateRecordLocationAndSiblingsAsync(fullPath, record, cancellationToken);
+			return new(fullPath, InstallationProbeState.Installed, record);
+		}
+		catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException
+			or ArgumentException or NotSupportedException)
+		{
+			return new(fullPath, InstallationProbeState.Invalid);
+		}
+	}
+
+	private static async Task RevalidateSelectedInstallationAsync(
+		string marker, InstallationRecord expected, CancellationToken cancellationToken)
+	{
+		var current = await ReadValidatedRecordAsync(marker, cancellationToken);
+		if (!RecordsDescribeSameInstallation(current, expected))
+		{
+			throw InstallationChanged();
+		}
+	}
+
+	private static async Task<InstallationRecord> ReadValidatedRecordAsync(string fullPath, CancellationToken cancellationToken)
+	{
+		PathSafety.EnsureUnlinkedAncestors(fullPath);
+		var record = await InstallerJson.ReadAsync<InstallationRecord>(fullPath, cancellationToken);
+		ValidateRecord(record);
+		await ValidateRecordLocationAndSiblingsAsync(fullPath, record, cancellationToken);
+		return record;
+	}
+
 	public async Task<InstallationRecord> LoadRecordAsync(
 		string recordPath,
 		CancellationToken cancellationToken = default)
 	{
-		var fullRecordPath = Path.GetFullPath(recordPath);
-		var requestedRoot = Path.GetDirectoryName(fullRecordPath)
-			?? throw new InvalidDataException("The install record has no parent directory.");
-		await InstallerTransaction.RecoverForRootsAsync(
-			[requestedRoot], _pathIntegration, cancellationToken, _fileAssociations);
-		var record = await InstallerJson.ReadAsync<InstallationRecord>(fullRecordPath, cancellationToken);
-		ValidateRecord(record);
-		return record;
+		var probe = await ProbeInstallationAsync(recordPath, cancellationToken);
+		return probe.State switch
+		{
+			InstallationProbeState.Installed when probe.Record is { } record => record,
+			InstallationProbeState.Missing => throw new FileNotFoundException("The installation record is missing.", probe.RecordPath),
+			InstallationProbeState.Busy => throw new InvalidOperationException("Another installer is modifying this installation.")
+				.WithInstallerError(InstallerError.Busy),
+			InstallationProbeState.RecoveryRequired => throw InstallerTransaction.RecoveryRequiredException(),
+			_ => throw new InvalidDataException("The VeroScript installation record is invalid."),
+		};
+	}
+
+	/// <summary>Recovers the selected transaction and returns any backup paths retained by committed cleanup.</summary>
+	public Task<IReadOnlyList<string>> RecoverInstallationAsync(InstallationProbe selection, CancellationToken cancellationToken = default)
+	{
+		if (selection is not { State: InstallationProbeState.RecoveryRequired, Recovery: { } recovery })
+			throw new InvalidOperationException("Select the interrupted installation before recovering it.");
+		return InstallerTransaction.RecoverForRootsAsync([recovery.Root], _pathIntegration, cancellationToken, _fileAssociations, recovery);
+	}
+
+	private static IOException InstallationChanged() =>
+		new IOException("The selected installation changed. Reopen maintenance and confirm the current record.")
+			.WithInstallerError(InstallerError.DestinationConflict);
+
+	private static void EnsureExpectedInstallation(InstallationRecord record, string? expectedId)
+	{
+		if (expectedId is not null && record.InstallationId != expectedId) throw InstallationChanged();
 	}
 
 	public async Task<InstallResult> RepairAsync(
@@ -383,11 +510,12 @@ public sealed class InstallerEngine
 		string manifestPath,
 		string payloadRoot,
 		IProgress<InstallProgress>? progress = null,
-		CancellationToken cancellationToken = default)
+		CancellationToken cancellationToken = default, InstallerMaintenanceSource? maintenanceSource = null,
+		string? expectedInstallationId = null)
 	{
 		var fullRecordPath = Path.GetFullPath(recordPath);
 		var record = await LoadRecordAsync(fullRecordPath, cancellationToken);
-		await ValidateRecordLocationAndSiblingsAsync(fullRecordPath, record, cancellationToken);
+		EnsureExpectedInstallation(record, expectedInstallationId);
 		var manifest = await ManifestValidator.LoadAsync(manifestPath, cancellationToken);
 		if (manifest.ProductId != record.ProductId || manifest.ProductVersion != record.ProductVersion
 			|| manifest.Platform != record.Platform || manifest.Architecture != record.Architecture)
@@ -420,15 +548,21 @@ public sealed class InstallerEngine
 					component => component.Id, component => component.RootPath, StringComparer.Ordinal),
 			AddToUserPath = record.PathAdded,
 			PathAlreadyOwned = record.PathAdded,
+			ExistingInstallRecordPath = fullRecordPath,
+			ExpectedExistingInstallationId = record.InstallationId,
+			ExpectedExistingRecord = record,
+			MaintenanceSource = maintenanceSource,
 			FileAssociations = record.FileAssociations?.Options ?? new(),
 		}, progress, cancellationToken);
 	}
 
-	public async Task UninstallAsync(string recordPath, CancellationToken cancellationToken = default)
+	public async Task<UninstallResult> UninstallAsync(string recordPath, CancellationToken cancellationToken = default, string? expectedInstallationId = null)
 	{
 		var fullRecordPath = Path.GetFullPath(recordPath);
 		var record = await LoadRecordAsync(fullRecordPath, cancellationToken);
-		await ValidateRecordLocationAndSiblingsAsync(fullRecordPath, record, cancellationToken);
+		EnsureExpectedInstallation(record, expectedInstallationId);
+		if (record.Platform != PlatformInfo.CurrentPlatform)
+			throw new InvalidOperationException("This installation belongs to another platform.").WithInstallerError(InstallerError.WrongPlatform);
 		var transactionId = Guid.NewGuid().ToString("N");
 		var prepared = new List<PreparedComponent>();
 		InstallerTransaction? transaction = null;
@@ -447,25 +581,36 @@ public sealed class InstallerEngine
 				transactionId,
 				"uninstall",
 				prepared.Select(component => ToTransactionComponent(component, removeIfEmpty: true)).ToArray(),
-				cancellationToken);
+				cancellationToken, () => RevalidateSelectedInstallationAsync(fullRecordPath, record, cancellationToken),
+				record.PathAdded ? _pathIntegration : null);
 			for (var index = 0; index < record.Components.Count; ++index)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				var component = record.Components[index];
 				var preparedComponent = prepared[index];
-				Directory.CreateDirectory(preparedComponent.StagePath);
+				transaction.CreateStage(preparedComponent.StagePath, cancellationToken);
 				await PreserveUnownedFilesAsync(
-					component.RootPath,
-					preparedComponent.StagePath,
+					preparedComponent,
 					component,
 					[],
 					cancellationToken);
 			}
 			if (record.PathAdded && !string.IsNullOrWhiteSpace(record.PathEntry))
 			{
-				await transaction.RecordRemovedPathIntentAsync(record.PathEntry, cancellationToken);
-				await _pathIntegration.RemoveFromUserPathAsync(record.PathEntry, cancellationToken);
+				if (OperatingSystem.IsWindows() && _pathIntegration is WindowsPathIntegration windowsPath)
+				{
+					var change = windowsPath.Prepare(null, record.PathEntry, out _);
+					if (change is not null) await transaction.ApplyWindowsPathAsync(windowsPath, change, cancellationToken);
+				}
+				else if (await _pathIntegration.ContainsUserPathAsync(record.PathEntry, cancellationToken))
+				{
+					await transaction.RecordRemovedPathIntentAsync(record.PathEntry, cancellationToken);
+					await _pathIntegration.RemoveFromUserPathAsync(record.PathEntry, cancellationToken);
+				}
 			}
+			var registration = InstalledApplications.Prepare(_fileAssociations, InstalledApplications.Entry(record), null);
+			if (registration is not null)
+				await transaction.RecordInstalledApplicationIntentAsync(registration, cancellationToken);
 			var associationPlan = FileAssociationRegistration.Prepare(_fileAssociations, new(), null, record.FileAssociations);
 			if (associationPlan.Change is { } associationChange)
 			{
@@ -473,15 +618,21 @@ public sealed class InstallerEngine
 			}
 			foreach (var component in prepared)
 			{
-				await CommitAsync(component, cancellationToken);
+				await CommitAsync(transaction, component, cancellationToken);
 			}
 			if (associationPlan.Change is { } pendingAssociations)
 			{
 				await Task.Run(() => FileAssociationRegistration.Apply(_fileAssociations, pendingAssociations, cancellationToken));
 			}
+			if (registration is not null) InstalledApplications.Apply(_fileAssociations, registration);
+			await VerifyBackupsAsync(prepared, cancellationToken);
 			await transaction.MarkCommittedAsync(cancellationToken);
-			await transaction.FinishCommittedAsync();
+			var deferMaintenance = registration?.Previous is { } previous
+				&& OperatingSystem.IsWindows()
+				&& PathSafety.RelativePathComparer.Equals(Environment.ProcessPath, InstalledApplications.ExecutablePath(previous.InstallationId));
+			var result = await transaction.FinishCommittedAsync(_fileAssociations, deferMaintenance);
 			transaction = null;
+			return result;
 		}
 		catch
 		{
@@ -722,23 +873,15 @@ public sealed class InstallerEngine
 	}
 
 	private static async Task PreserveUnownedFilesAsync(
-		string existingRoot,
-		string stageRoot,
+		PreparedComponent component,
 		InstalledComponentRecord existingComponent,
 		IReadOnlyList<InstallerFile> incomingFiles,
 		CancellationToken cancellationToken)
 	{
-		var previouslyOwned = existingComponent.Files.Select(PathSafety.NormalizeRelativePath)
-			.ToHashSet(PathSafety.RelativePathComparer);
-		previouslyOwned.Add(InstallerConstants.InstallRecordFileName);
-		var previouslyOwnedDirectories = new HashSet<string>(PathSafety.RelativePathComparer);
-		foreach (var path in previouslyOwned)
-		{
-			for (var separator = path.LastIndexOf('/'); separator > 0; separator = path.LastIndexOf('/', separator - 1))
-			{
-				previouslyOwnedDirectories.Add(path[..separator]);
-			}
-		}
+		var existingRoot = existingComponent.RootPath;
+		var stageRoot = component.StagePath;
+		var snapshot = new UnownedSnapshot(existingComponent.Files);
+		component.Unowned = snapshot;
 		var incoming = incomingFiles.Select(file => PathSafety.NormalizeRelativePath(file.Path))
 			.ToHashSet(PathSafety.RelativePathComparer);
 
@@ -746,18 +889,19 @@ public sealed class InstallerEngine
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			var relative = PathSafety.NormalizeRelativePath(Path.GetRelativePath(existingRoot, directory));
-			if (previouslyOwnedDirectories.Contains(relative))
+			if (snapshot.OwnedDirectories.Contains(relative))
 			{
 				continue;
 			}
 			Directory.CreateDirectory(PathSafety.ResolveUnderRoot(stageRoot, relative));
+			snapshot.Directories.Add(relative);
 		}
 		foreach (var source in PathSafety.EnumerateFilesWithoutLinks(existingRoot))
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			PathSafety.EnsurePathHasNoLinks(existingRoot, source);
 			var relative = PathSafety.NormalizeRelativePath(Path.GetRelativePath(existingRoot, source));
-			if (previouslyOwned.Contains(relative))
+			if (snapshot.OwnedFiles.Contains(relative))
 			{
 				continue;
 			}
@@ -771,14 +915,64 @@ public sealed class InstallerEngine
 			Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
 			await using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
 				FileOptions.Asynchronous | FileOptions.SequentialScan);
-			await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024,
-				FileOptions.Asynchronous | FileOptions.WriteThrough);
-			await input.CopyToAsync(output, cancellationToken);
-			await output.FlushAsync(cancellationToken);
+			await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024,
+				FileOptions.Asynchronous | FileOptions.WriteThrough))
+			{
+				await input.CopyToAsync(output, cancellationToken);
+				await output.FlushAsync(cancellationToken);
+			}
+			UnixFileMode? mode = null;
 			if (!OperatingSystem.IsWindows())
 			{
-				File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
+				mode = File.GetUnixFileMode(source);
+				File.SetUnixFileMode(destination, mode.Value);
 			}
+			snapshot.Files.Add(relative, (await ContentHashAsync(destination, cancellationToken), mode));
+		}
+	}
+
+	private static async Task<string> ContentHashAsync(string path, CancellationToken cancellationToken)
+	{
+		await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024,
+			FileOptions.Asynchronous | FileOptions.SequentialScan);
+		return Convert.ToHexString(await SHA256.HashDataAsync(file, cancellationToken));
+	}
+
+	private static async Task VerifyBackupsAsync(IEnumerable<PreparedComponent> components, CancellationToken cancellationToken)
+	{
+		foreach (var component in components)
+			await VerifyBackupAsync(component, cancellationToken);
+	}
+
+	private static async Task VerifyBackupAsync(PreparedComponent component, CancellationToken cancellationToken)
+	{
+		if (component.Unowned is not { } snapshot) return;
+		var root = component.BackupPath;
+		try
+		{
+			var directories = PathSafety.EnumerateDirectoriesWithoutLinks(root)
+				.Select(path => PathSafety.NormalizeRelativePath(Path.GetRelativePath(root, path)))
+				.Where(path => !snapshot.OwnedDirectories.Contains(path));
+			if (!snapshot.Directories.SetEquals(directories))
+				throw new InvalidDataException("Unmanaged directory inventory changed.");
+			var fileCount = 0;
+			foreach (var path in PathSafety.EnumerateFilesWithoutLinks(root))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				var relative = PathSafety.NormalizeRelativePath(Path.GetRelativePath(root, path));
+				if (snapshot.OwnedFiles.Contains(relative)) continue;
+				++fileCount;
+				if (!snapshot.Files.TryGetValue(relative, out var expected)
+					|| await ContentHashAsync(path, cancellationToken) != expected.Hash
+					|| !OperatingSystem.IsWindows() && File.GetUnixFileMode(path) != expected.Mode)
+					throw new InvalidDataException($"Unmanaged file changed: '{relative}'.");
+			}
+			if (fileCount != snapshot.Files.Count) throw new InvalidDataException("Unmanaged file inventory changed.");
+		}
+		catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+		{
+			throw new IOException($"Could not confirm user files in '{component.OriginalDestination}' are unchanged. The prior installation and its files will be kept for recovery.", error)
+				.WithInstallerError(InstallerError.UserFilesChanged);
 		}
 	}
 
@@ -790,6 +984,7 @@ public sealed class InstallerEngine
 	{
 		var parent = Path.GetDirectoryName(destination)
 			?? throw new InvalidOperationException($"Installation path has no parent: {destination}");
+		PathSafety.EnsureUnlinkedAncestors(destination);
 		Directory.CreateDirectory(parent);
 		var leaf = Path.GetFileName(destination.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
 		var original = Path.GetFullPath(originalDestination ?? destination);
@@ -867,13 +1062,14 @@ public sealed class InstallerEngine
 
 	private static InstallationRecord CreateRecord(
 		InstallerManifest manifest,
+		string installationId,
 		IReadOnlyList<SelectedComponent> selected,
 		bool pathOwned,
 		string? pathEntry)
 	{
 		return new InstallationRecord
 		{
-			InstallationId = Guid.NewGuid().ToString("D"),
+			InstallationId = installationId,
 			ProductId = manifest.ProductId,
 			ProductName = manifest.ProductName,
 			LocalizedNames = new Dictionary<string, string>(manifest.LocalizedNames, StringComparer.OrdinalIgnoreCase),
@@ -894,8 +1090,9 @@ public sealed class InstallerEngine
 		};
 	}
 
-	private static async Task CommitAsync(PreparedComponent component, CancellationToken cancellationToken)
+	private static async Task CommitAsync(InstallerTransaction transaction, PreparedComponent component, CancellationToken cancellationToken)
 	{
+		await transaction.SealStageAsync(component.StagePath, cancellationToken);
 		if (!PathsEqual(component.OriginalDestination, component.Destination)
 			&& Directory.Exists(component.Destination))
 		{
@@ -908,9 +1105,15 @@ public sealed class InstallerEngine
 		}
 		if (Directory.Exists(component.OriginalDestination))
 		{
+			if (!component.OriginalExisted)
+				throw new IOException("The installation destination was created after preparation.")
+					.WithInstallerError(InstallerError.DestinationConflict);
+			if (component.Unowned is { } snapshot)
+				await transaction.RecordBackupOwnershipAsync(component.StagePath, snapshot.OwnedFiles, cancellationToken);
 			await FileSystemRetry.MoveDirectoryAsync(
 				component.OriginalDestination, component.BackupPath, cancellationToken);
 			component.BackupMoved = true;
+			await VerifyBackupAsync(component, cancellationToken);
 		}
 		await FileSystemRetry.MoveDirectoryAsync(component.StagePath, component.Destination, cancellationToken);
 		component.Committed = true;
@@ -994,7 +1197,7 @@ public sealed class InstallerEngine
 				|| string.IsNullOrWhiteSpace(component.Id)
 				|| component.Id.Length > 64
 				|| !ids.Add(component.Id) || string.IsNullOrWhiteSpace(component.RootPath)
-				|| !Path.IsPathRooted(component.RootPath))
+				|| !Path.IsPathFullyQualified(component.RootPath))
 			{
 				throw new InvalidDataException("Invalid component in VeroScript installation record.");
 			}
@@ -1041,6 +1244,10 @@ public sealed class InstallerEngine
 		{
 			throw new InvalidDataException("The installation record has an unowned PATH entry.");
 		}
+		if (record.MaintenanceExecutableSha256 is { } maintenanceHash
+			&& (record.Platform != "windows" || !InstalledApplications.IsHash(maintenanceHash)
+				|| !InstallerProductCatalog.All.Any(product => product.ProductId == record.ProductId)))
+			throw new InvalidDataException("The installation record has invalid maintenance ownership metadata.");
 		FileAssociationRegistration.ValidateRecord(record);
 	}
 
@@ -1066,6 +1273,7 @@ public sealed class InstallerEngine
 		{
 			var root = Path.GetFullPath(component.RootPath);
 			var siblingRecordPath = Path.Combine(root, InstallerConstants.InstallRecordFileName);
+			PathSafety.EnsureUnlinkedAncestors(siblingRecordPath);
 			var siblingRecord = await InstallerJson.ReadAsync<InstallationRecord>(siblingRecordPath, cancellationToken);
 			ValidateRecord(siblingRecord);
 			if (!RecordsDescribeSameInstallation(record, siblingRecord))
@@ -1089,6 +1297,7 @@ public sealed class InstallerEngine
 			|| left.PathAdded != right.PathAdded
 			|| !OptionalPathsEqual(left.PathEntry, right.PathEntry)
 			|| left.PathComponentId != right.PathComponentId
+			|| left.MaintenanceExecutableSha256 != right.MaintenanceExecutableSha256
 			|| System.Text.Json.JsonSerializer.Serialize(left.FileAssociations, InstallerJson.Options)
 				!= System.Text.Json.JsonSerializer.Serialize(right.FileAssociations, InstallerJson.Options)
 			|| left.Components.Count != right.Components.Count)
@@ -1159,6 +1368,24 @@ public sealed class InstallerEngine
 		public bool OriginalExisted { get; } = originalExisted;
 		public bool BackupMoved { get; set; }
 		public bool Committed { get; set; }
+		public UnownedSnapshot? Unowned { get; set; }
+	}
+
+	private sealed class UnownedSnapshot
+	{
+		public HashSet<string> OwnedFiles { get; }
+		public HashSet<string> OwnedDirectories { get; } = new(PathSafety.RelativePathComparer);
+		public HashSet<string> Directories { get; } = new(PathSafety.RelativePathComparer);
+		public Dictionary<string, (string Hash, UnixFileMode? Mode)> Files { get; } = new(PathSafety.RelativePathComparer);
+
+		public UnownedSnapshot(IEnumerable<string> ownedFiles)
+		{
+			OwnedFiles = ownedFiles.Select(PathSafety.NormalizeRelativePath).ToHashSet(PathSafety.RelativePathComparer);
+			OwnedFiles.Add(InstallerConstants.InstallRecordFileName);
+			foreach (var path in OwnedFiles)
+				for (var separator = path.LastIndexOf('/'); separator > 0; separator = path.LastIndexOf('/', separator - 1))
+					OwnedDirectories.Add(path[..separator]);
+		}
 	}
 
 }

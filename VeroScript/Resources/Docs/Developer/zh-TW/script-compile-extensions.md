@@ -41,6 +41,8 @@ C++ 使用 ScriptCompileExtensions；C 使用 vs_interop_session_set_script_comp
 
 工具與原始碼 AOT 使用相同準備程式，獨立輸出不保留處理器 VM。JIT 執行業務程式，編譯擴充始終使用 VM。快取在宿主原始碼／匯入鍵之外，複核設定及所有依賴。
 
+僅使用原始碼的啟動流程若具備完整的原始碼讀取與匯入解析紀錄，進行快取比對時可略過啟動流程未讀取的覆疊內容。重用前仍須核對實際讀取的原始碼，並重新解析已記錄的匯入。讀取證明不完整或包含二進位相依項目時，須比對全部原始碼覆疊內容。命中快取時，啟動工作量仍計入本次的常數求值預算。
+
 範例：[builder.vs](../../../Examples/ScriptCompileExtensions/builder.vs)、[main.vs](../../../Examples/ScriptCompileExtensions/main.vs)。
 
 <!-- docs-navigation -->

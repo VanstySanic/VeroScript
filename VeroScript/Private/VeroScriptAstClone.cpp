@@ -923,6 +923,7 @@ namespace VeroScript
 		FEnumDecl Copy(const FEnumDecl& S)
 		{
 			FEnumDecl R;
+			R.DeclarationContext = S.DeclarationContext;
 			R.Scope = S.Scope;
 			R.Name = Copy(S.Name);
 			R.ModulePath = Copy(S.ModulePath);
@@ -945,6 +946,7 @@ namespace VeroScript
 		FInterfaceDecl Copy(const FInterfaceDecl& S)
 		{
 			FInterfaceDecl R;
+			R.DeclarationContext = S.DeclarationContext;
 			R.TemplateParameters = Copy(S.TemplateParameters);
 			R.Scope = S.Scope;
 			R.Name = Copy(S.Name);
@@ -966,6 +968,7 @@ namespace VeroScript
 		FStructDecl Copy(const FStructDecl& S)
 		{
 			FStructDecl R;
+			R.DeclarationContext = S.DeclarationContext;
 			R.TemplateParameters = Copy(S.TemplateParameters);
 			R.Scope = S.Scope;
 			R.Name = Copy(S.Name);
@@ -993,6 +996,7 @@ namespace VeroScript
 		FClassDecl Copy(const FClassDecl& S)
 		{
 			FClassDecl R;
+			R.DeclarationContext = S.DeclarationContext;
 			R.TemplateParameters = Copy(S.TemplateParameters);
 			R.Scope = S.Scope;
 			R.Name = Copy(S.Name);
@@ -1067,6 +1071,7 @@ namespace VeroScript
 		FTypeAliasDecl Copy(const FTypeAliasDecl& S)
 		{
 			FTypeAliasDecl R;
+			R.DeclarationContext = S.DeclarationContext;
 			R.Scope = S.Scope;
 			R.DeclMeta = S.DeclMeta;
 			R.Name = Copy(S.Name);

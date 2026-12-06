@@ -164,7 +164,7 @@ namespace VeroScript::Tooling
 		bool IsIgnoredWorkspaceDirectory(const std::filesystem::path& Path)
 		{
 			const std::string Name = VeroScript::PathUtil::ToUtf8(Path.filename());
-			return Name == ".git" || Name == ".verocache" || Name == "build"
+			return Name == ".git" || Name == ".verocache" || Name == ".veroscript" || Name == "build"
 				|| Name == "dist" || Name == "Binaries" || Name == "Intermediate";
 		}
 
@@ -228,7 +228,13 @@ namespace VeroScript::Tooling
 						return false;
 					}
 					const std::filesystem::directory_entry Entry = *Iterator;
-					if (Entry.is_directory(Error) && !Error && IsIgnoredWorkspaceDirectory(Entry.path()))
+					if (Entry.is_directory(Error) && !Error &&
+					    (IsIgnoredWorkspaceDirectory(Entry.path()) ||
+					     std::any_of(Options.ExcludedWorkspaceRoots.begin(), Options.ExcludedWorkspaceRoots.end(),
+					         [&](const std::string& Excluded)
+					         {
+						         return PathUtil::Equal(Excluded, PathUtil::ToUtf8(Entry.path()));
+					         })))
 					{
 						Iterator.disable_recursion_pending();
 					}

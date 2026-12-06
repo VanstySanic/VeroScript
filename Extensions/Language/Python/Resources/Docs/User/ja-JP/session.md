@@ -17,6 +17,11 @@
 `VeroScriptError.result` を確認してください。transport、型、thread、callback
 のエラーにはモジュールの専用例外が使われます。
 
+`Session.call`、`construct`、`call_method`、`call_method_bypassing_interceptor`、
+および `RetainedCallable` の直接呼び出しでスクリプトが明示的に `exit(n)` を実行すると、
+`exit(0)` の場合も `VeroScriptError` が送出されます。終了コードは
+`error.result.exit_code` で確認できます。`RetainedCallable.invoke` は実行結果全体を返します。
+
 ## 主な公開名
 
 状態アクセスの正確な名前は `is_loaded`、`get_global(name)`、

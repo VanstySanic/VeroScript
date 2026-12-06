@@ -48,7 +48,9 @@ DAP `memoryReference`와 `veroMemory` 필드는 JavaScript의 안전한 정수 �
 
 `ModuleSources`는 언어 클라이언트 경계에서 URI를 변환하고 공개된 `moduleSourceMethod`를 호출합니다. 편집기 URI는 원래 프로토콜 URI, 서버 수명 및 컴파일 지문을 유지하며 서버에는 원래 URI만 보냅니다. 읽기 전용 뷰는 소스 오버레이나 쓰기 가능한 편집 대상이 되지 않습니다. 없거나 종료되거나 취소되거나 변경된 스냅샷을 거부하고 응답 대기 중 변경도 확인합니다. 모듈 심볼과 진단은 소유 클라이언트에 속합니다. 자동 재시작 시 클라이언트 객체와 컴파일 지문이 같아도 새 소스 수명을 시작합니다.
 
-`VEROSCRIPT_TEST_MODULE_LSP`를 `VeroScriptModuleEnvironmentToolingTests` 실행 파일의 절대 경로로 설정하면 Extension Host에서 네이티브 `--lsp` 테스트 대역을 실행합니다. 생략 시 건너뛰므로 네이티브 환경 검증으로 볼 수 없습니다. 기본 Runtime 서버는 네이티브 시작 옵션을 사용하며 처리기 JSON 설정이나 CLI 패키지 환경 자동 주입은 추가하지 않습니다. DAP `sourceReference`와 고정 소스 응답은 VS Code 표준 처리를 따릅니다.
+클라이언트는 소속 작업 영역 폴더를 전달하고 작업 영역 밖의 파일에는 빈 목록을 전달합니다. `experimental.veroscriptModuleEnvironment.dynamicModuleSources`를 수락한 서버에 패키지 입력 변경을 전달합니다. 동적 소스 응답은 URI, 프로젝트, 세대, 컴파일 지문으로 확인합니다. `veroscript.lsp.environmentPath`가 바뀌면 해당 클라이언트를 다시 초기화합니다. DAP `sourceReference`는 VS Code 표준 처리를 따릅니다.
+
+고정 환경을 테스트하려면 `VEROSCRIPT_TEST_MODULE_LSP`에 `VeroScriptModuleEnvironmentToolingTests`의 절대 경로를 지정합니다. GUI 진단과 정의 이동을 검증하려면 후보 Runtime과 패키지를 준비하고 `VEROSCRIPT_TEST_READER_PROJECT`에 Reader 프로젝트의 절대 경로를 지정합니다. 미설정 테스트는 건너뜁니다.
 
 어노테이션 이름 비교, 표준 표기 및 시그니처 매개변수 파싱은 네이티브 도구가 담당하며 여러 줄 라벨, 중첩 제네릭과 쉼표가 포함된 리터럴을 지원합니다. 결과는 SDK를 통해 전달합니다. 통합 테스트는 클라이언트를 교체하지 않고 같은 카탈로그의 `caseSensitive` 정책을 변경하며, VS Code에서 `source.organizeImports` 편집을 적용해 정확한 범위, CRLF 유지와 멱등성을 확인합니다.
 

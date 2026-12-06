@@ -1,0 +1,16 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
+		<RollForward>Major</RollForward>
+	</PropertyGroup>
+	<ItemGroup>
+		<ProjectReference Include="../../VeroScriptVisualBasicBindGen/VeroScriptVisualBasicBindGen.csproj" />
+		<ProjectReference Include="../../VeroScriptVisualBasicTranspiler/VeroScriptVisualBasicTranspiler.csproj" />
+		<ProjectReference Include="../../VeroScriptVisualBasic/VeroScriptVisualBasic.csproj" />
+		<None Update="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+</Project>
