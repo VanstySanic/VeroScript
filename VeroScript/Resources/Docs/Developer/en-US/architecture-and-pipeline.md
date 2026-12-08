@@ -2,7 +2,7 @@
 
 [Replaceable VM backends](vm-backends.md)
 
-The fixed bytecode identifier is `VSBC`; its format version follows the product version, currently `0.3.1`. Rebuild artifacts from earlier development builds.
+The bytecode uses the fixed `VSBC` identifier and an independently versioned format. Rebuild artifacts from earlier development builds with matching tools.
 
 The core owns the language implementation and is the dependency root for the
 native adapters. Its public areas cover lexer, parser, AST, preprocessor,

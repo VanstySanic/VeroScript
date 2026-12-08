@@ -9,7 +9,7 @@ ZIP 根放置 veroscript-package.json。名稱為 2–64 位小寫字母/數字�
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## 原生項目與 CLI 套件
 
+`compiler` 角色的原生項目可宣告 `sourceExtensions` 和 `analysisImports`。將 `analysisSafe` 設為 `true` 需要動態連結及已宣告的原始碼副檔名。`cli` 角色可在 `commandLine.compileOnly` 列出編譯輸入程式但不執行它的命令。清單中的每個命令名稱也必須列在 `commandLine.commands` 中。
+
 `entries.native` 必須提供 `id`、`path`、`linkage` 與 `roles`。`componentVersion` 用於核對原生描述元版本；分析 bindings/compiler 項目時，必須同時提供它與 `catalog`。角色支援 `bindings`、`compiler`、`provider`、`cli`，其集合須與程式庫查詢描述元相符。
 
 在 `target.os`、`target.arch` 與 `target.environment` 中宣告作業系統、架構和環境。使用 `veroscript env --json` 查閱目標 Runtime 的資訊。在下列兩個原生擴充 ABI 欄位中選用一個。
@@ -84,6 +86,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 - 相容動態套件填入 `target.abis["native-extension-compat"]`，並在 `requires.core` 指定明確的 Core 版本需求。每個原生項目都須宣告 `linkage: "dynamic"`、`componentVersion` 和 `coreBuild`。項目中的 `coreBuild` 識別產生該程式庫時所用的 Core 建置。若也需要固定使用該套件的宿主建置，可設定 `target.coreBuild`。
 
 `cli` 項目向 CLI 宿主服務登錄命令及選項。套件在選定環境安裝並啟用後，直接使用登錄名稱，不須指定程式庫選擇器；停用套件後不再探索其命令。分析模式及未提供 CLI 服務的宿主會跳過僅有 CLI 角色的項目。組合的 bindings/compiler 角色仍須滿足分析目錄及元件版本要求。安裝過程照常驗證不可變產物與載入器中繼資料。
+
+宣告 `cli` 角色的每個項目都必須在 `entries.native[].commandLine` 中宣告命令或選項。`commands` 列出登錄的命令名稱。`options` 將去掉 `--` 的長選項名稱對應至布林值，`true` 表示需要一個值，`false` 表示旗標。沒有 CLI 輸入時，可明確宣告 `"commands": []` 或 `"options": {}`。基本說明讀取套件清單。請求命令或選項時會啟用宣告它的項目。只輸入命令名稱時，命令優先於同名檔案。若要選擇檔案，請使用 `./name` 或 `-- name`。
 
 [命令使用說明](../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/index.md)
 
@@ -96,7 +100,7 @@ VeroScript 官方安裝分發包統一使用 `vs-` 前綴，例如 `vs-asmjit`�
 JIT 與支援腳本的基礎模組發行物，除含產品目錄的可攜 ZIP/tar 外，也提供可安裝的 `.vspkg`。只有根目錄含 `veroscript-package.json` 的封存檔才能安裝。預設安裝至目前專案；`--path` 接受相對或絕對專案路徑，`--root` 選擇 Runtime/SDK 環境。`vs-asmjit` 的 JIT 後端 ID 仍為 `asmjit`。
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

@@ -4,7 +4,7 @@
 
 FScriptError.MessageId/MessageArgs 可交宿主診斷服務。普通 JSON 錯誤有兩參數：原始詳細資訊及實例 JSON Pointer（根為空）；json.mapping.declaration 一個詳細資訊參數。語言/目錄缺失回退基準英文，不改類別/路徑。顯示中繼資料配置失敗保留原錯誤。
 
-不擲例外的 `json::error` 依相同參數規則提供 `message_id`、`message` 和 `instance_pointer`。獨立 C++ SDK 不連結 Core，也不維護全域語言狀態。將已安裝的 `share/VeroScriptJson/Resources/Localization` 掛載到宿主資源解析器；與其他模組的 Catalog 合併時仍須保留 `json.json`。
+不擲例外的 `VS::Json::error` 依相同參數規則提供 `message_id`、`message` 和 `instance_pointer`。獨立 C++ SDK 不連結 Core，也不維護全域語言狀態。將已安裝的 `share/VeroScriptJson/Resources/Localization` 掛載到宿主資源解析器；與其他模組的 Catalog 合併時仍須保留 `json.json`。
 
 <!-- docs-navigation -->
 

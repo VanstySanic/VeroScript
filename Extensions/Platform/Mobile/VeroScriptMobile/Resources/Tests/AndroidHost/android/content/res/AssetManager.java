@@ -7,10 +7,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Test-only filesystem fixture; never packaged into the Android AAR. */
 public final class AssetManager {
 	private final Path root;
+	private final Map<String, Integer> openCounts = new HashMap<>();
 	public AssetManager(Path root) { this.root = root; }
 	public String[] list(String path) throws IOException {
 		Path directory = root.resolve(path);
@@ -19,5 +22,9 @@ public final class AssetManager {
 			return children.map(child -> child.getFileName().toString()).toArray(String[]::new);
 		}
 	}
-	public InputStream open(String path) throws IOException { return Files.newInputStream(root.resolve(path)); }
+	public InputStream open(String path) throws IOException {
+		openCounts.merge(path, 1, Integer::sum);
+		return Files.newInputStream(root.resolve(path));
+	}
+	public int openCount(String path) { return openCounts.getOrDefault(path, 0); }
 }

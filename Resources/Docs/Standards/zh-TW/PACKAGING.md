@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Runtime、CoreSDK、Interop、Resources 直接歸根目錄；Cpp、CSharp、Pyth
 各業務、各目標允許獨立版本；`ReleaseVersions.json` 提供預設值，不是集合統一產品版本。共用分發也有明確版本，平台更新不得靜默覆寫其他目標仍參照的內容。索引固定選定版本及資訊清單摘要，不隱式選擇最新版。NuGet、wheel、sdist、外掛與二進位保留真實版本，不只改檔名或偽造平台標籤。
 
 原生版本、業務版本、公開 ABI、建置識別及格式版本分別記錄。Cpp/Core、GUI 附加外掛/基礎外掛及模組相依性，依實際版本、ABI、建置識別或程式庫摘要核對。對外發行的同一套件識別不得靜默替換為不同內容；重建未發行的本機候選必須更新摘要並重做受影響驗收，產品版本策略仍須明確。
+
+VeroScript 新的資料格式系列採用 `major.minor.patch` 時，修補版本號從 `1` 開始。既有 ABI 與服務協定繼續遵循各自的版本規則。
 
 同一生態包識別必須對應唯一內容，不能將同 ID/版本的不同 NuGet 或 sdist 放在多個平台目錄，再以目錄名稱區分。多目標差異使用生態的 TFM、RID、ABI 或平台標籤；無法合併時明確定義不同分發識別，不破壞既有包 ID/版本契約。
 

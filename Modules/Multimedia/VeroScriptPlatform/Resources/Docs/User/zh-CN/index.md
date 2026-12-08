@@ -9,7 +9,7 @@ Platform 提供窗口、逻辑／像素尺寸、键盘、鼠标、触摸、UTF-8
 ## 使用已安装的原生 SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -23,7 +23,7 @@ target_link_libraries(app PRIVATE VeroScript::Platform)
 
 设备身份为 `(InputDeviceKind,DeviceId)`，触点编号只在设备内有效。类型为 `Unknown/Keyboard/Mouse/Touch/Joystick/Gamepad`。零编号明确表示聚合输入；能枚举物理鼠标不代表系统会为鼠标事件提供独立编号。状态由本服务已消费的事件产生，应先泵取事件再查询；快照修饰键仅来自本设备已观察的按键，不含系统锁定状态。连接事件为 `InputDeviceAdded/Removed`，事件新增 `DeviceKind`、`DeviceName`、`AggregateDevice`、`Synthetic`。
 
-断开、失焦、生命周期变化和销毁窗口会清理对应按键与触点，先发出合成释放／取消通知，再发出原因事件。`ClearInputState(windowId)` 清理指定窗口，零表示全部，同时丢弃对应范围排队的规范输入并发出 `InputStateReset`；宿主提交的重置保持后续事件顺序。合成的全局重置也用于通知丢失后的重新同步：清除使用方的捕获／按下状态并重新枚举。外部泵服务的状态相互独立，由宿主提供。原生设备发现方式和具体设备能力由所选后端提供，物理事件限制见后端文档。版本号未修改；原生宿主与提供者应配套重建。
+断开、失焦、生命周期变化和销毁窗口会清理对应按键与触点，先发出合成释放／取消通知，再发出原因事件。`ClearInputState(windowId)` 清理指定窗口，零表示全部，同时丢弃对应范围排队的规范输入并发出 `InputStateReset`；宿主提交的重置保持后续事件顺序。合成的全局重置也用于通知丢失后的重新同步：清除使用方的捕获／按下状态并重新枚举。外部泵服务的状态相互独立，由宿主提供。原生设备发现方式和具体设备能力由所选后端提供，物理事件限制见后端文档。原生宿主与提供者应配套重建。
 
 非零编号设备断开时，也会保守释放同类聚合输入的按下状态，因为无法确定其物理来源；仍然按住的聚合输入需等待后续事件重新观察。释放事件路由或键盘布局变化时，也会通过合成释放／取消清理原先按下的状态。
 

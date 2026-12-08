@@ -61,8 +61,8 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Reader, Writer, Pipe;
-		if (!Type(S, "Network::readable_stream", Reader, Error) || !Type(S, "Network::writable_stream", Writer, Error) ||
-			!Type(S, "Network::byte_pipe", Pipe, Error) || !StreamQueries<FReadStreamValue>(S, Reader, Error) ||
+		if (!Type(S, "VS::Network::readable_stream", Reader, Error) || !Type(S, "VS::Network::writable_stream", Writer, Error) ||
+			!Type(S, "VS::Network::byte_pipe", Pipe, Error) || !StreamQueries<FReadStreamValue>(S, Reader, Error) ||
 			!StreamQueries<FWriteStreamValue>(S, Writer, Error))
 		{
 			return false;
@@ -94,11 +94,11 @@ namespace VeroScript::NetworkBinding
 						E = "Cannot create byte pipe";
 						return false;
 					}
-					return Make(S, "Network::byte_pipe", FPipeValue{Owner, std::move(Pipe)}, O, E);
+					return Make(S, "VS::Network::byte_pipe", FPipeValue{Owner, std::move(Pipe)}, O, E);
 				},
 				Error,
-				"Network::byte_pipe",
-				{"Network::context", ""},
+				"VS::Network::byte_pipe",
+				{"VS::Network::context", ""},
 				true))
 		{
 			return false;
@@ -112,10 +112,10 @@ namespace VeroScript::NetworkBinding
 				[&S](const auto& C, auto& O, auto& E)
 				{
 					auto& V = This<FPipeValue>(C);
-					return Make(S, "Network::readable_stream", FReadStreamValue{V.Context, V.Pipe.Reader, {}}, O, E);
+					return Make(S, "VS::Network::readable_stream", FReadStreamValue{V.Context, V.Pipe.Reader, {}}, O, E);
 				},
 				Error,
-				"Network::readable_stream") ||
+				"VS::Network::readable_stream") ||
 			!Member(
 				S,
 				Pipe,
@@ -125,10 +125,10 @@ namespace VeroScript::NetworkBinding
 				[&S](const auto& C, auto& O, auto& E)
 				{
 					auto& V = This<FPipeValue>(C);
-					return Make(S, "Network::writable_stream", FWriteStreamValue{V.Context, V.Pipe.Writer, {}}, O, E);
+					return Make(S, "VS::Network::writable_stream", FWriteStreamValue{V.Context, V.Pipe.Writer, {}}, O, E);
 				},
 				Error,
-				"Network::writable_stream"))
+				"VS::Network::writable_stream"))
 		{
 			return false;
 		}

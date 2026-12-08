@@ -9,11 +9,11 @@
 ## 範例
 
 ```VeroScript
-http::exchange exchange = incoming.exchange();
-Network::upgrade_source source = exchange.prepare_upgrade();
-websocket::options options = websocket::make_options();
+VS::Http::exchange exchange = incoming.exchange();
+VS::Network::upgrade_source source = exchange.prepare_upgrade();
+VS::WebSocket::options options = VS::WebSocket::make_options();
 options.set_timeout(10000);
-websocket::operation accepting = websocket::accept_upgrade(source, options);
+VS::WebSocket::operation accepting = VS::WebSocket::accept_upgrade(source, options);
 ```
 
 <!-- docs-navigation -->

@@ -7,9 +7,9 @@ bool Register(FState& S, std::string& Error)
 {
 	using T = ENativeType;
 	FHostTypeId Api, Connection, Server, Op;
-	if (!Type(S, "websocket", Api, Error) || !Type(S, "websocket::connection", Connection, Error) ||
-		!Type(S, "websocket::server", Server, Error) || !Type(S, "websocket::operation", Op, Error) ||
-		!OperationMembers(S, Op, Error, "websocket::operation") || !RegisterWebSocketTls(S, Api, Error) ||
+	if (!Type(S, "VS::WebSocket", Api, Error) || !Type(S, "VS::WebSocket::connection", Connection, Error) ||
+		!Type(S, "VS::WebSocket::server", Server, Error) || !Type(S, "VS::WebSocket::operation", Op, Error) ||
+		!OperationMembers(S, Op, Error, "VS::WebSocket::operation") || !RegisterWebSocketTls(S, Api, Error) ||
 		!RegisterWebSocketOptions(S, Api, Connection, Op, Error) || !RegisterWebSocketReconnect(S, Api, Error))
 	{
 		return false;
@@ -26,7 +26,7 @@ bool Register(FState& S, std::string& Error)
 				Opt.Operation = Options(Integer(C, 2));
 				return Start(
 					S,
-					"websocket::operation",
+					"VS::WebSocket::operation",
 					ContextArg(C),
 					[&](auto& Context)
 					{
@@ -36,8 +36,8 @@ bool Register(FState& S, std::string& Error)
 					E);
 			},
 			Error,
-			"websocket::operation",
-			{"Network::context", "", ""},
+			"VS::WebSocket::operation",
+			{"VS::Network::context", "", ""},
 			true) ||
 		!Member(
 			S,
@@ -59,11 +59,11 @@ bool Register(FState& S, std::string& Error)
 					E = Failure.Message;
 					return false;
 				}
-				return Make(S, "websocket::server", FHandle<FServer>{Owner, Value}, O, E);
+				return Make(S, "VS::WebSocket::server", FHandle<FServer>{Owner, Value}, O, E);
 			},
 			Error,
-			"websocket::server",
-			{"Network::context", "", ""},
+			"VS::WebSocket::server",
+			{"VS::Network::context", "", ""},
 			true))
 	{
 		return false;
@@ -78,13 +78,13 @@ bool Register(FState& S, std::string& Error)
 			{
 				auto& V = This<FOperationValue>(C);
 				return Make(S,
-					"websocket::connection",
+					"VS::WebSocket::connection",
 					FHandle<FConnection>{V.Context, *Result<std::shared_ptr<FConnection>>(V)},
 					O,
 					E);
 			},
 			Error,
-			"websocket::connection") ||
+			"VS::WebSocket::connection") ||
 		!Member(
 			S,
 			Op,
@@ -149,7 +149,7 @@ bool Register(FState& S, std::string& Error)
 					auto& V = This<FHandle<FConnection>>(C);
 					return Start(
 						S,
-						"websocket::operation",
+						"VS::WebSocket::operation",
 						V.Context,
 						[&](auto&)
 						{
@@ -159,7 +159,7 @@ bool Register(FState& S, std::string& Error)
 						E);
 				},
 				Error,
-				"websocket::operation",
+				"VS::WebSocket::operation",
 				{},
 				false,
 				true))
@@ -178,7 +178,7 @@ bool Register(FState& S, std::string& Error)
 				   auto& V = This<FHandle<FConnection>>(C);
 				   return Start(
 					   S,
-					   "websocket::operation",
+					   "VS::WebSocket::operation",
 					   V.Context,
 					   [&](auto&)
 					   {
@@ -188,7 +188,7 @@ bool Register(FState& S, std::string& Error)
 					   E);
 			   },
 			   Error,
-			   "websocket::operation",
+			   "VS::WebSocket::operation",
 			   {},
 			   false,
 			   true) &&
@@ -203,7 +203,7 @@ bool Register(FState& S, std::string& Error)
 				   auto& V = This<FHandle<FConnection>>(C);
 				   return Start(
 					   S,
-					   "websocket::operation",
+					   "VS::WebSocket::operation",
 					   V.Context,
 					   [&](auto&)
 					   {
@@ -213,7 +213,7 @@ bool Register(FState& S, std::string& Error)
 					   E);
 			   },
 			   Error,
-			   "websocket::operation",
+			   "VS::WebSocket::operation",
 			   {},
 			   false,
 			   true) &&
@@ -252,7 +252,7 @@ bool Register(FState& S, std::string& Error)
 				   auto& V = This<FHandle<FServer>>(C);
 				   return Start(
 					   S,
-					   "websocket::operation",
+					   "VS::WebSocket::operation",
 					   V.Context,
 					   [&](auto&)
 					   {
@@ -262,7 +262,7 @@ bool Register(FState& S, std::string& Error)
 					   E);
 			   },
 			   Error,
-			   "websocket::operation",
+			   "VS::WebSocket::operation",
 			   {},
 			   false,
 			   true) &&

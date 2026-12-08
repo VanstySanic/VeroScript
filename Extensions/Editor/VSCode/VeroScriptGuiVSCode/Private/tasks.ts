@@ -4,7 +4,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { VeroScriptToolchain } from '../../VeroScriptVSCode/Public/api';
-import { baseExtension } from './dependency';
+import { baseExtension, reportRuntimeError } from './dependency';
 import { backendValues, GuiArgumentError, GuiInvocation, invocationArguments, stringList, stringValue } from './invocation';
 import { containsPath, localContext, resolveSetting } from './paths';
 
@@ -24,11 +24,12 @@ export function report(error: unknown, output: vscode.LogOutputChannel): void {
 	const message = error instanceof GuiArgumentError ? vscode.l10n.t(error.message, ...error.args)
 		: error instanceof Error ? error.message : String(error);
 	output.error(message);
+	if (reportRuntimeError(error)) return;
 	void vscode.window.showErrorMessage(vscode.l10n.t('VeroScript GUI: {0}', message));
 }
 
 export class GuiTasks implements vscode.TaskProvider {
-	constructor(private readonly output: vscode.LogOutputChannel) {}
+	constructor(private readonly output: vscode.LogOutputChannel, private readonly version: string) {}
 
 	provideTasks(): vscode.Task[] {
 		return [];
@@ -119,7 +120,7 @@ export class GuiTasks implements vscode.TaskProvider {
 		}
 		const settings = vscode.workspace.getConfiguration('veroscriptGui', anchor);
 		const value = (key: string, fallback: unknown) => definition[key] === undefined ? settings.get(key === 'frames' ? 'previewFrames' : key === 'name' ? 'packageName' : key, fallback) : definition[key];
-		const toolchain = await (await baseExtension()).getToolchain(anchor, source);
+		const toolchain = await (await baseExtension(this.version)).getToolchain(anchor, source);
 		const environmentPath = stringValue(value('environmentPath', ''), 'environmentPath');
 		const invocation: GuiInvocation = {
 			action: definition.action, input,

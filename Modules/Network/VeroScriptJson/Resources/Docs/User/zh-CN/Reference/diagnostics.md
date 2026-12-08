@@ -10,7 +10,7 @@
 未知语言或缺失资源时沿用宿主的英文 fallback，不改变错误类别和路径。
 本地化元数据无法分配时保留原始失败，避免显示错误覆盖首个错误。
 
-非抛错 try 接口返回的 json::error 仍可直接读取 message_id、message 和 instance_pointer；
+非抛错 try 接口返回的 VS::Json::error 仍可直接读取 message_id、message 和 instance_pointer；
 宿主可以用同样的参数规则生成显示文本。独立 C++ 数据 SDK 不链接 Core，也不维护全局语言状态。
 
 已安装的 JSON 资源位于 `share/VeroScriptJson/Resources/Localization`，应挂载到宿主资源解析器；与其他模块的 Catalog 合并时仍须保留 `json.json`。

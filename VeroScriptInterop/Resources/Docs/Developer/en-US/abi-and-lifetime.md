@@ -17,11 +17,37 @@ mode, package kind, value kind, and status codes are distinct fields. The ABI
 query functions report them separately. A binding must not display or compare an
 ABI value as if it were the product version.
 
-The current `VS_INTEROP_ABI_VERSION` is `0x00000101` (0.1.1), encoded as `(major << 16) | (minor << 8) | patch`: 16 bits for major and 8 bits each for minor and patch. C# and CPython adapters require exact equality; capability bits and append-only fields governed by `struct_size` do not waive that version check. Review ABI changes independently of each business’s package version.
+The current `VS_INTEROP_ABI_VERSION` is `0x00000102` (0.1.2), encoded as `(major << 16) | (minor << 8) | patch`: 16 bits for major and 8 bits each for minor and patch. C# and CPython adapters require exact equality; capability bits and append-only fields governed by `struct_size` do not waive that version check. Review ABI changes independently of each business’s package version.
 
 Every operation returns an ABI status where applicable. The last-error buffer is
 for operation-level failures; structured diagnostics are read through session
 diagnostic APIs and formatted only at the presentation boundary.
+
+
+### Nested native callback completion
+
+Use the same C header and library release. Dynamic bindings call
+`vs_interop_get_abi_version` first and require exactly `0x00000102`.
+The C header maps affected source names to physical `_abi102` exports.
+Dynamic imports use the exported names in the [manifest](../../../../Private/VeroScriptInterop.def).
+Initialize each sized argument with the current structure size.
+
+Both `vs_interop_call_context_invoke_function` and
+`vs_interop_call_context_invoke_callable` take a required
+`vs_interop_nested_result*` after the optional return slot. The caller owns
+this 16-byte result. Initialize its `struct_size` to `sizeof(vs_interop_nested_result)`.
+
+- `OK + RETURNED` publishes the return value and mutable ref replacements.
+- `OK + EXITED` carries the exact script exit code, including zero. Return
+  and ref slots keep their values. A subsequent nested call reports the same
+  pending exit without starting another script frame. The native callback can
+  complete without setting its own return value.
+- A failing call reports `FAILED` once entry validation succeeds and preserves
+  the return and ref slots. Invalid entry arguments preserve the result as well.
+
+Bindings with a value-only convenience API propagate the exit through their
+host-language control-flow mechanism. The outer session result reports the
+script exit. Its success status is independent of the exit code.
 
 ## Ownership
 
@@ -46,16 +72,11 @@ only on `OK`; unmatched data, duplicate transfers, null release functions, and
 rejected calls do not invoke the release function. The release function runs
 exactly once after the session and its last related host value release their
 bridges, potentially on another thread. This additive export preserves existing
-C structure layouts and ABI version 0.1.1.
+C structure layouts and ABI version 0.1.2.
 
 ## Session JIT-cache extension
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE` gates the session cache limit/statistic
-exports. The extension appends `reuse_session_code` to
-`vs_interop_jit_policy`; callers compiled against the original 32-byte layout
-remain valid and receive enabled reuse by default. Current callers send the full
-structure and can set the byte to zero. This preserves ABI 0.1.1 while allowing an
-explicit opt-out.
+Provide the full current `vs_interop_jit_policy`. Set `reuse_session_code` to 1 to enable reuse or 0 to disable it.
 
 Reuse retains compiled code for eligible execution, including persistent
 sessions. It requires a compatible backend and a stable binding revision.
@@ -126,11 +147,7 @@ allocation-free multiset counts, and the memory guard's original failure status.
 UTF-16 view allocation failure returns `OUT_OF_MEMORY` without changing output
 parameters; retry preserves all code units and later reads reuse the cached view.
 
-Console callbacks extend the session-options prefix without changing the C ABI
-version. Only complete trailing fields are read; old options remain valid. Query
-and control callbacks describe terminal operations, while the optional write
-callback receives exact UTF-8 bytes without an added newline. All use the existing
-callback lifetime and worker-thread rules.
+Pass the full current `vs_interop_session_options` when options are supplied. Query and control callbacks describe terminal operations. The optional write callback receives the exact UTF-8 bytes. Callback lifetime and worker-thread rules apply.
 The extended tests run native, interception, and mutation callbacks from script
 destructors during final session teardown. Host callback data must remain alive
 until destruction finishes.
@@ -147,7 +164,7 @@ checks, and configuration reentry from processors and release callbacks. It
 generates/invokes a method, verifies all four diagnostic severities and primary
 error selection, and confirms that clearing the service disables generation.
 The native creator requires the matching Core C++ SDK; the five added C exports
-preserve ABI 0.1.1 and existing diagnostic layouts.
+preserve ABI 0.1.2 and existing diagnostic layouts.
 
 The test also exercises service-functor copy and destruction during ApplyConfig:
 configuration reentry is rejected, allocation failure returns `OUT_OF_MEMORY`

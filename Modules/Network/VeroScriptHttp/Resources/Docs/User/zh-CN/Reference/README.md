@@ -2,7 +2,7 @@
 
 前端安装与后端选择的公共规则统一见 [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/zh-CN/index.md#backend-selection)。
 
-正式包 `vs-http`，原生入口 ID 和脚本命名空间为 `http`；CMake 包为 `VeroScriptHttp`，target 为 `VeroScript::Http`。精确依赖同版本 `vs-network`，共享原生运行时只由 Boost 后端包分发。
+正式包 `vs-http`，原生入口 ID 为 `http`，脚本命名空间为 `VS::Http`；CMake 包为 `VeroScriptHttp`，target 为 `VeroScript::Http`。精确依赖同版本 `vs-network`，共享原生运行时只由 Boost 后端包分发。
 
 客户端 `Send` 返回 operation，结果类型为 `Http::FResponse`。
 404/500 属于正常 HTTP 响应；只有完整正文收取成功才返回成功结果。字段保留顺序和重复项。
@@ -28,10 +28,10 @@ FServerOptions::bStreamRequests 可提前交付请求头并以有界管道接收
 
 | 入口 | 主要方法 |
 | --- | --- |
-| `http::create_request(method, url)` | 独立值；`set_body/set_header/add_header/set_timeout/set_body_limit/follow_redirects/require_http2/set_proxy/set_ca_file` |
-| `http::create_client(context)` | `send(request)/close/tls_supported/http2_supported` |
-| `http::create_form()` | 独立值；`add(name, value)/encode`，以 `request.set_form(form)` 设置正文 |
-| `http::listen(context, address, port)` | `accept(timeout)/port/close`；完成后 `exchange()` 读取请求并 `reply(status, body, timeout)` |
+| `VS::Http::create_request(method, url)` | 独立值；`set_body/set_header/add_header/set_timeout/set_body_limit/follow_redirects/require_http2/set_proxy/set_ca_file` |
+| `VS::Http::create_client(context)` | `send(request)/close/tls_supported/http2_supported` |
+| `VS::Http::create_form()` | 独立值；`add(name, value)/encode`，以 `request.set_form(form)` 设置正文 |
+| `VS::Http::listen(context, address, port)` | `accept(timeout)/port/close`；完成后 `exchange()` 读取请求并 `reply(status, body, timeout)` |
 
 ## SDK 消费
 
@@ -45,7 +45,7 @@ FServerOptions::bStreamRequests 可提前交付请求头并以有界管道接收
 `Feed` 最多返回一个事件，保留未消费后缀供下一次提交；事件不借用输入。默认限制每行 64 KiB、data 1 MiB。
 retry 非数字或超出 uint64 的字段被忽略；编码器要求合法 UTF-8 与 LF 文本，ID 不允许 NUL/换行。
 
-脚本 `http::make_sse_reader()` 或 `make_sse_reader_with_limits(line_bytes, event_bytes)` 返回共享句柄。
+脚本 `VS::Http::make_sse_reader()` 或 `make_sse_reader_with_limits(line_bytes, event_bytes)` 返回共享句柄。
 `feed(chunk, final)` 返回消费字节数，`state()` 为 0 NeedInput、1 EventReady、2 Done、3 Failed。
 EventReady 时读取 `event_data/event_type/event_id`；另有 `last_event_id/retry_ms/error_code/error/reset`。
 `retry_ms` 未指定时为 -1；超出 int64 则明确报错。`encode_sse(data, event_type, id)` 和

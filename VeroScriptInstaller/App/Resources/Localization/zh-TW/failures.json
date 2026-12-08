@@ -12,7 +12,7 @@
   "FailureDestinationConflict": "目標目錄與其他位置重疊或存在檔案衝突。請選擇空目錄，或先移走衝突的使用者檔案再重試。",
   "FailureBusy": "其他安裝程式正在使用此安裝。請等待其完成後重試。",
   "FailureRecoveryRequired": "有未完成的安裝交易。請在安裝位置頁選取並復原，再重試。",
-  "FailureLegacyRecoveryUncertain": "無法確認舊版安裝程式留下的目錄屬於該交易。已保留日誌及暫存檔案。請先核對檔案與備份，再用建立該交易的原版安裝程式處理。",
+  "FailureUnsupportedDataSchema": "安裝記錄或交易日誌的格式缺失或不受支援。請使用原版安裝程式或維護程式處理，或選擇獨立目錄重新安裝。",
   "FailurePathRecoveryUncertain": "無法確認中斷的使用者 PATH 寫入是否完成。已保留現有值與日誌。請核對日誌記錄的值，再重試復原。",
   "FailureLegacyPathRecoveryUncertain": "舊版日誌只記錄了 PATH 變更意圖，無法確認是否已寫入。已保留目前的 PATH、安裝檔案與日誌。請先核對記錄中的項目，再用建立該交易的原版安裝程式處理。",
   "FailureRollbackContentsChanged": "無法確認已移入安裝目錄的檔案仍與暫存內容一致。已保留檔案及復原日誌，請核對變更後再重試。",

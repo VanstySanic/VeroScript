@@ -62,9 +62,9 @@ curl 的里程碑会累计重定向请求的对应时间，不能把一条链的
 ```cpp
 request.follow_redirects(true);
 request.set_redirect_limit(4);
-http::transfer_details details = response.details();
-http::response_head first = details.response(0);
-http::transfer_statistics stats = details.statistics();
+VS::Http::transfer_details details = response.details();
+VS::Http::response_head first = details.response(0);
+VS::Http::transfer_statistics stats = details.statistics();
 print(first.url());
 print(to_string(stats.total_time_us()));
 ```

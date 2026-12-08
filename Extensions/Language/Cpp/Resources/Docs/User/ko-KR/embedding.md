@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -47,6 +47,8 @@ SDK에서 제공하는 공개 `VeroScriptEngine.h` 헤더를 포함합니다. `V
 0이 아닌 `ExitCode`. `bExitRequested`는 명시적인 `exit(n)`에 의해서만 설정됩니다.
 `exit(0)` 포함; 일반적인 `int main` 반환은 이를 설정하지 않습니다. `Error` 읽기
 오류 세부정보는 `Diagnostics`을 참조하세요.
+
+네이티브 콜백이 `FNativeCallContext::ScriptInvoker`로 스크립트를 호출하면 결과를 사용하거나 콜백을 계속하기 전에 `TryGetRequestedExitCode`를 확인하세요. 호출이 성공해도 반환값 없이 `exit(0)` 또는 다른 종료 코드를 요청할 수 있습니다. 콜백에서 반환하면 바깥쪽 실행이 `FRunResult`에 종료를 보고합니다.
 
 ```cpp
 #include "VeroScriptBytecodeVmAssembly.h"

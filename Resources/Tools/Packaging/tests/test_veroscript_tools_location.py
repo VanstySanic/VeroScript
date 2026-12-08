@@ -33,7 +33,7 @@ class ToolLocationTests(unittest.TestCase):
 		release.args = SimpleNamespace(release_versions={'nativeVersion': '0.1.2'})
 		release.build_id = 'matching-build'
 		release.build_environment = {'asmjit': 'OFF'}
-		release.settings = {'VEROSCRIPT_BUILD_APPLICATION': 'OFF'}
+		release.application = False
 		release.arch = 'x64'
 		with tempfile.TemporaryDirectory(prefix='vero SDK source layout ') as temporary:
 			root = Path(temporary).resolve()

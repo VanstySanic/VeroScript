@@ -13,6 +13,7 @@ namespace VeroScript
 	namespace
 	{
 		constexpr std::size_t MaxBytes=64u*1024u*1024u,MaxNodes=262144,MaxDepth=64;
+		constexpr std::uint64_t SourceMetadataFormat = 0x3454454d43534256ull; // VBCSMET4
 		constexpr std::uint64_t TextReferenceBit = std::uint64_t{1} << 63;
 		// Snapshots own their decoded strings, including repeated references.
 		constexpr std::size_t MaxExpandedTextBytes = 8u * MaxBytes;
@@ -472,7 +473,7 @@ namespace VeroScript
 		// Metadata identities and source labels repeat across syntax nodes. Keep
 		// their complete values while writing each distinct string only once.
 		W.bStringReferences = true;
-		W.U(0x3454454d43534256ull);
+		W.U(SourceMetadataFormat);
 		W.U(static_cast<unsigned>(S.Retention));
 		if (static_cast<unsigned>(S.Retention) > 3)
 		{
@@ -787,12 +788,11 @@ namespace VeroScript
 		}
 
 		FReader R{Bytes, Size};
-		const auto Format = R.U();
-		if (Format != 0x3454454d43534256ull && Format != 0x3354454d43534256ull)
+		if (R.U() != SourceMetadataFormat)
 		{
 			throw std::runtime_error("source metadata contract mismatch");
 		}
-		R.bStringReferences = Format == 0x3454454d43534256ull;
+		R.bStringReferences = true;
 
 		auto S = std::make_shared<FSourceMetadataSnapshot>();
 		const auto Policy = R.U();

@@ -6,7 +6,7 @@
 
 ## 目录文件与版本
 
-绑定目录的顶层对象由以下字段组成。导入时各数组字段可以省略；宿主导出目录时会输出这些数组。`version` 如果出现，必须是整数 `1`。
+绑定目录的顶层对象由以下字段组成。导入时各数组字段可以省略；宿主导出目录时会输出这些数组。`version` 是必填字段，必须写为整数 `1`。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -153,6 +153,8 @@
 
 成员的 `returnType`、`paramTypes`、`paramFlags` 与函数描述具有相同含义。枚举成员应使用 `enumMember`；对于超出 JSON 精确整数范围的值，不要把近似的 JSON number 写入 `enumValue`，应写入十进制字符串 `enumValueInt64`。
 
+非枚举成员必须提供 `returnType`。构造函数、方法、静态方法和属性 setter 必须提供 `paramTypes`，无参数时写为 `[]`。枚举成员必须提供 `enumValue` 或 `enumValueInt64`。
+
 ## 泛型模板与类型别名
 
 ### `genericTypeTemplates`
@@ -180,6 +182,7 @@
 
 ```json
 {
+	"version": 1,
 	"genericTypeTemplates": [
 		{ "name": "Box", "arity": 1, "documentation": "A generic host box." }
 	],

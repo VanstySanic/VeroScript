@@ -9,11 +9,11 @@ IDNA utilise Unicode 17 / python-idna 3.12, compilé en C++, sans Python d’ex�
 Une méta-Schema personnalisée peut déclarer format-assertion et être sélectionnée par $schema. Vocabulaire connu facultatif : sémantique entière ; inconnu obligatoire : refus ; mots-clés inconnus facultatifs : annotations. Seul $vocabulary de la méta-Schema directement sélectionnée s’applique : pas d’héritage par $ref ni de choix de dialecte par $vocabulary de la Schema métier. Les ressources embarquées héritent sauf leur propre $schema ; documents récupérés sans $schema : Draft 2020-12 du module. Les méta-Schema cycliques restent validées et bornées. bAssertFormats est un remplacement explicite. meta/format-assertion est intégré ; un format inconnu reste permis en mode annotation.
 
 ```VeroScript
-json::schema_options options = json::schema_options();
+VS::Json::schema_options options = VS::Json::schema_options();
 options.set_assert_formats(true);
-json::schema schema = json::compile_schema_with_options(
-	json::parse("{\"format\":\"email\"}"), options, json::object());
-bool valid = schema.is_valid(json::from_string("x@example.test"));
+VS::Json::schema schema = VS::Json::compile_schema_with_options(
+	VS::Json::parse("{\"format\":\"email\"}"), options, VS::Json::object());
+bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 ```
 
 <!-- docs-navigation -->

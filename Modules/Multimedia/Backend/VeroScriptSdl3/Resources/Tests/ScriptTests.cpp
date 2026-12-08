@@ -214,11 +214,11 @@ int main()
 int main()
 {
     VS::Platform::Service platform = VS::Platform::Service::Create("sdl3");
-    VS::Platform::Window window = platform.CreateWindow("VeroScript GPU", 96, 64, true);
     VS::Graphics::Service graphics = VS::Graphics::Service::Create("sdl3");
     VS::Graphics::DeviceRequest creation = graphics.CreateDeviceAsync("");
     assert(creation.Poll() == VS::Graphics::RequestStatus::Succeeded);
     VS::Graphics::Device device = creation.GetDevice();
+    VS::Platform::Window window = platform.CreateWindowForGraphics("VeroScript GPU", 96, 64, true, device.GetDriver());
     device.Poll();
     VS::Graphics::Texture texture = device.CreateTexture(17, 9);
     assert(texture.GetWidth() == 17);

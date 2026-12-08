@@ -12,6 +12,8 @@
   "Select a Runtime or open VeroScript output for details.": "Runtime を選択するか、VeroScript の出力を確認してください。",
   "The configured language server requires a trusted workspace.": "カスタム言語サーバーを使うには信頼済みのワークスペースが必要です。",
   "Timed out initializing the language server at {0}.": "言語サーバー {0} の初期化がタイムアウトしました。",
+  "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.": "VS Code で {0} にターミナルを起動するには、フォルダーを開く必要があります。スクリプトのフォルダーを開いてから、もう一度実行してください。",
+  "Open Script Folder": "スクリプトのフォルダーを開く",
   "Select Runtime": "Runtime を選択",
   "VeroScript: Attach to Host": "VeroScript: ホストに接続",
   "Select Script": "スクリプトを選択",
@@ -43,5 +45,9 @@
   "Enter both the owner ID and the program ID supplied by the host.": "ホストが指定した所有者 ID とプログラム ID の両方を入力してください。",
   "This host does not advertise the required VeroScript capability: {0}.": "ホストは必要な VeroScript 機能を通知していません: {0}。",
   "This request does not match the selected VeroScript host debug target.": "この要求は選択した VeroScript ホストのデバッグ対象と一致しません。",
-  "The host has not accepted the prepared program.": "ホストは準備済みプログラムを受理していません。"
+  "The host has not accepted the prepared program.": "ホストは準備済みプログラムを受理していません。",
+  "No VeroScript Runtime for version {0} was found on PATH.": "バージョン {0} の VeroScript Runtime が PATH に見つかりませんでした。",
+  "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "{0} にある VeroScript Runtime のバージョンは {1} です。バージョン {2} が必要です。",
+  "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "{0} にある VeroScript Runtime（バージョン {1}）を使用できません。バージョン {2} が必要です。{3}",
+  "Unknown": "不明"
 }

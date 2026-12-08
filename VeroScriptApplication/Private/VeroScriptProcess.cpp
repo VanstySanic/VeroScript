@@ -2,6 +2,21 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptProcess.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IOS
+namespace VeroScript::Application
+{
+	bool RunProcess(const FProcessRequest& Request, int& ExitCode, FDiagnostic& Error)
+	{
+		ExitCode = -1;
+		Error = {"process-unavailable", "iOS applications cannot launch child processes", Request.Executable, {}};
+		return false;
+	}
+}
+#else
 #include "ApplicationInternal.h"
 #include <chrono>
 #include <thread>
@@ -448,3 +463,4 @@ namespace VeroScript::Application
 		}
 	}
 }
+#endif

@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。通过
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安装 SDK。显式根任务路径避免误选所有子项目
-测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.3.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
+测试。GUI 输出为独立的 `VeroScriptGuiJetBrains-0.4.1.zip`。仓库综合 IDE 打包已登记 GuiJetBrains；正式流程会构建基础插件并将两个 ZIP 联合交给 Plugin Verifier，按各自版本校验依赖。单独开发构建仍可使用上述命令。
 
 基础插件尚未发布时，单独执行 `:verifyPlugin` 无法从 Marketplace 解析这项依赖。
 应使用官方 Plugin Verifier CLI 同时校验两个 ZIP：在 `plugins.txt` 中逐行写入两者的绝对路径，

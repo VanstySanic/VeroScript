@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 

@@ -13,7 +13,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Stream;
-		if (!Type(S, "http::stream_operation", Stream, Error))
+		if (!Type(S, "VS::Http::stream_operation", Stream, Error))
 		{
 			return false;
 		}
@@ -74,7 +74,7 @@ namespace VeroScript::NetworkBinding
 				   },
 				   Error,
 				   "",
-				   {"Network::readable_stream", ""},
+				   {"VS::Network::readable_stream", ""},
 				   false,
 				   true) &&
 			   Member(
@@ -108,7 +108,7 @@ namespace VeroScript::NetworkBinding
 					   }
 					   return StartTask<Http::FStreamingOperation>(
 						   S,
-						   "http::stream_operation",
+						   "VS::Http::stream_operation",
 						   V.Context,
 						   [&]
 						   {
@@ -118,8 +118,8 @@ namespace VeroScript::NetworkBinding
 						   E);
 				   },
 				   Error,
-				   "http::stream_operation",
-				   {"http::request", ""},
+				   "VS::Http::stream_operation",
+				   {"VS::Http::request", ""},
 				   false,
 				   true) &&
 			   Member(
@@ -131,10 +131,10 @@ namespace VeroScript::NetworkBinding
 				   [&S](const auto& C, auto& O, auto& E)
 				   {
 					   const auto& V = This<FStreamValue>(C);
-					   return Make(S, "http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
+					   return Make(S, "VS::Http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
 				   },
 				   Error,
-				   "http::operation") &&
+				   "VS::Http::operation") &&
 			   Member(
 				   S,
 				   Stream,
@@ -159,7 +159,7 @@ namespace VeroScript::NetworkBinding
 					   return Service->MakeReadable(V.Context, std::move(Body), O, E);
 				   },
 				   Error,
-				   "Network::readable_stream") &&
+				   "VS::Network::readable_stream") &&
 			   Member(
 				   S,
 				   Stream,
@@ -191,13 +191,13 @@ namespace VeroScript::NetworkBinding
 						   return false;
 					   }
 					   return Make(S,
-						   "http::response",
+						   "VS::Http::response",
 						   FHttpResponseValue{std::make_shared<const Http::FResponse>(std::move(Head))},
 						   O,
 						   E);
 				   },
 				   Error,
-				   "http::response") &&
+				   "VS::Http::response") &&
 			   Member(
 				   S,
 				   Response,

@@ -2,6 +2,10 @@
 
 L’AAR expérimental cible `arm64-v8a` et `x86_64`, API 26+, VM et NDK `c++_shared`. Ajoutez-le à l’app avec des dépendances natives compatibles. Il contient `assets/veroscript/stdlib`, en-têtes C ABI Prefab et licences ; placez les scripts dans `src/main/assets/scripts`. `scripts/helper.vs` devient `/veroscript/scripts/helper.vs`. Créez/exécutez/fermez sur un worker et gardez l’engine pour `requestCancel()`. Utilisez `executeAsset` ou `execute(source, absoluteLabel)`. État neuf à chaque appel, concurrence refusée. `close()` attend et est répétable ; ne l’appelez pas synchroniquement dans un callback de l’engine. Les octets UTF-8 préservent NUL et caractères supplémentaires ; vérifiez `outputTruncated`.
 
+<a id="script-asset-labels"></a>
+
+Les chemins virtuels sous `/veroscript/stdlib/` sont réservés à la bibliothèque standard du SDK. Choisissez une racine distincte pour les ressources de l’application, par exemple `scripts`. La ressource `assets/veroscript/scripts/helper.vs` correspond au chemin virtuel `/veroscript/scripts/helper.vs`. Si deux chemins de ressources distincts produisent le même chemin virtuel ou si une ressource d’application utilise un chemin réservé, la construction du moteur lève une `IOException` qui indique le chemin virtuel et les chemins de ressources concernés. Si la racine de l’application chevauche l’arbre des ressources du SDK, les ressources du SDK ne sont lues qu’une fois.
+
 Importez le type [VeroScriptEngine](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Platform/Mobile/VeroScriptAndroid/src/main/java/com/vanstysanic/veroscript/android/VeroScriptEngine.java) du SDK. Ce fragment de méthode s’exécute sur un worker et suppose un `context` Android disponible.
 
 ```java

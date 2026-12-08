@@ -2,7 +2,7 @@
 
 공통 프런트엔드 설치와 백엔드 선택 규칙은 [Network](../index.md#backend-selection)에 정의합니다.
 
-vs-network 0.1.1 은 context/operation, URL/DNS, TCP/UDP, 바이트 파이프, 파일 및 공유 TLS 를 제공합니다. Http/WS 는 독립 모듈입니다. 네이티브 ID network, 스크립트 Network, CMake VeroScript::Network 입니다. 네이티브 SDK 는 Core 독립, Bindings 는 일치 Core 가 필요합니다. 프로토콜은 같은 Network 에 의존하며 오프라인 설치는 로컬 원본을 명시합니다.
+`vs-network`는 context/operation, URL/DNS, TCP/UDP, 바이트 파이프, 파일 및 공유 TLS 를 제공합니다. Http/WS 는 독립 모듈입니다. 네이티브 ID network, 스크립트 `VS::Network`, CMake VeroScript::Network 입니다. 네이티브 SDK 는 Core 독립, Bindings 는 일치 Core 가 필요합니다. 프로토콜은 같은 Network 에 의존하며 오프라인 설치는 로컬 원본을 명시합니다.
 
 FUrl::TryResolve 는 authority 가 있는 네트워크 URL 에 RFC3986 §5 를 적용합니다. 경로의 리터럴 ./..만 정규화하고 반복 슬래시/percent/query/fragment 의 점은 보존합니다. 빈 query 와 없음은 구분하고 빈 참조는 query 를 상속하며 fragment 를 지웁니다. 빈 경로는 /, g:h 같은 불투명 URI 는 거부하고 실패 시 출력을 유지합니다. 바이트당 한 번 인코딩하며 form 에서만 +/공백 변환, NUL 을 보존합니다.
 

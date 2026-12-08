@@ -23,7 +23,7 @@ import time
 import uuid
 import zipfile
 from veroscript_products import ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, ALL_BUSINESSES, business_route, INSTALLER_BUSINESSES, MODULE_BUSINESSES, verify_module_payload, verify_functional_payload
-from veroscript_products import INSTALLABLE_PACKAGE_NAMES, installable_archive, installer_filename
+from veroscript_products import FEATURE_MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES, installable_archive, installer_filename
 
 # Keep native build/host gates separate from multi-ABI mobile distributions.
 from veroscript_products import NATIVE_TARGETS as TARGETS, MOBILE_TARGETS, RELEASE_TARGETS
@@ -782,6 +782,9 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 				file_digests = {key[len(prefix):]: value for key, value in archive_digests(path).items()}
 			feature_metadata[business] = verify_module_entries({key[len(prefix):]: value for key, value in entries.items()},
 								  business, versions[business], target, repo, file_digests=file_digests)
+			if repo and business in FEATURE_MODULE_BUSINESSES:
+				from veroscript_modules import verify_official_feature_core
+				verify_official_feature_core(feature_metadata[business], native_versions[business])
 			if business in FOUNDATION_PACKAGE_NAMES:
 				recorded = manifest.get('businessBuildIds', {}).get(business)
 				if recorded and recorded != feature_metadata[business]['payloadId']:
@@ -892,6 +895,12 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			raise ValueError('Installable module and SDK payload identities differ')
 		if metadata['payloadId'] != manifest.get('businessBuildIds', {}).get(business):
 			raise ValueError('Installable module/business payload identity mismatch')
+		if repo and business in FEATURE_MODULE_BUSINESSES and metadata.get('profile') == 'native-script-sdk':
+			from veroscript_modules import verify_official_feature_core
+			verify_official_feature_core(metadata, native_versions[business])
+			package, _ = installable_modules[MODULE_PACKAGE_NAMES[business]]
+			if package['target'].get('coreBuild') != metadata['bindingCoreBuild']:
+				raise ValueError('Official module package must pin the Core build used by its Bindings: ' + business)
 	if installable_modules:
 		from veroscript_module_packages import verify_installable_dependencies, verify_installable_runtime
 		if resolved_module_dependencies is None:

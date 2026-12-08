@@ -81,7 +81,7 @@ Push-Location VeroScriptInstaller
 try
 {
 	$tool = 'Tool/VeroScriptInstaller.Tool.csproj'
-	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.3.1 --profile runtime --source-runtime D:/Packages/Runtime
+	dotnet run --project $tool -c Release -- build-bundle --output ../.tmp/runtime-installer-bundle --version 0.4.1 --profile runtime --source-runtime D:/Packages/Runtime
 	dotnet run --project $tool -c Release -- verify --bundle ../.tmp/runtime-installer-bundle
 	dotnet run --project $tool -c Release -- pack-bundle --bundle ../.tmp/runtime-installer-bundle --output ../.tmp/runtime-installer-bundle.zip
 }

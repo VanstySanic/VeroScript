@@ -214,7 +214,8 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 				target === 'domain' ? undefined : target));
 		}
 		if (config.request === 'attach') return new vscode.DebugAdapterServer(config.port, config.host);
-		const runtime = await this.services.resolver.resolve(text(config._veroscriptRuntimeRoot, 'Runtime'));
+		const resource = typeof config.program === 'string' ? vscode.Uri.file(config.program) : session.workspaceFolder?.uri;
+		const runtime = await this.services.resolveRuntime(text(config._veroscriptRuntimeRoot, 'Runtime'), resource);
 		return new vscode.DebugAdapterExecutable(runtime.dap, [], { cwd: config.cwd, env: processEnvironment(environment(config.env ?? {})) as Record<string, string> });
 	}
 

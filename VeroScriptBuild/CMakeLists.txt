@@ -8,7 +8,7 @@ file(GLOB _build_sources CONFIGURE_DEPENDS Private/*.cpp)
 add_library(VeroScriptBuild STATIC ${_build_sources})
 target_include_directories(VeroScriptBuild PUBLIC
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>" "$<INSTALL_INTERFACE:include/Build>"
-	PRIVATE ThirdParty)
+	PRIVATE ThirdParty "${CMAKE_CURRENT_SOURCE_DIR}/../VeroScriptPackageManager/Public")
 target_link_libraries(VeroScriptBuild PUBLIC VeroScriptApplication)
 target_compile_features(VeroScriptBuild PUBLIC cxx_std_17)
 set_target_properties(VeroScriptBuild PROPERTIES POSITION_INDEPENDENT_CODE ON)

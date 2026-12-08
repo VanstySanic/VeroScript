@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -22,7 +23,9 @@ namespace VeroScript::JavaScript
 	struct FStatusError : std::runtime_error
 	{
 		uint32_t Status;
+		std::optional<int32_t> ExitCode;
 		FStatusError(uint32_t Status, std::string Message);
+		static FStatusError ScriptExit(int32_t Code);
 	};
 
 	void Check(napi_env Env, napi_status Status);
@@ -118,9 +121,13 @@ namespace VeroScript::JavaScript
 	{
 		std::vector<FValue> Owned;
 		std::vector<vs_interop_value*> Items;
-		FArguments(napi_env Env, napi_value Array);
+		FArguments(napi_env Env, napi_value Array, bool DeferWriteBack = false);
 		vs_interop_value* const* Data() const { return Items.data(); }
 		uint64_t Size() const { return Items.size(); }
+		void MarkWritten() const noexcept;
+
+	private:
+		std::vector<FValueSlot*> PendingWrites;
 	};
 
 	struct FBinding;

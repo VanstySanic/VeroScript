@@ -12,6 +12,13 @@
 
 namespace VeroScript::Packages::Detail
 {
+	inline constexpr char TransactionFormatVersion[] = "0.2.1";
+	inline constexpr char StoreOwnerFormatVersion[] = "0.1.1";
+	inline constexpr char PackageReceiptFormatVersion[] = "0.1.1";
+	inline constexpr char GeneratedReceiptFormatVersion[] = "0.1.1";
+	inline constexpr char PublicationRecordFormatVersion[] = "0.1.1";
+	inline constexpr char PackageCommandFormatVersion[] = "0.1.1";
+
 	using J = nlohmann::json;
 	namespace fs = std::filesystem;
 	inline fs::path U8Path(std::string_view S)
@@ -35,6 +42,11 @@ namespace VeroScript::Packages::Detail
 		FFailure(std::string Code, std::string Message, std::string Field = {});
 
 		FDiagnostic Diagnostic;
+	};
+	// Only a package-list lookup can establish this kind of unavailable candidate.
+	struct FMissingPackageList : FFailure
+	{
+		using FFailure::FFailure;
 	};
 	[[noreturn]] void Fail(const std::string& Code, const std::string& Message,
 						   const std::string& Field = {});
@@ -95,6 +107,7 @@ namespace VeroScript::Packages::Detail
 	void ValidateTarget(const J&, const std::string&);
 	bool MatchesTarget(const J&, const FTargetContext&);
 	bool Satisfies(const std::string&, const std::string&);
+	void RequirePackageManagerCapability(const std::string&);
 	int CompareVersions(const std::string&, const std::string&);
 	void ValidateRequirements(const std::string&);
 	void ValidateDependency(const J&, const std::string&, bool Distribution);
@@ -179,6 +192,7 @@ namespace VeroScript::Packages::Detail
 		J Source(const J&) const;
 
 	private:
+		J RequestJson(const std::string& Alias, const std::string& Route, bool PackageList);
 		fs::path Download(const std::string&, const std::string&, std::uint64_t, const std::string& = {});
 
 		FEnvironmentLayout Layout;

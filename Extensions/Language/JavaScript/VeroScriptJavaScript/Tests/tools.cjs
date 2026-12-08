@@ -57,7 +57,7 @@ function withSession(work) {
 
 test('frontend reads JSDoc types and physical source ranges without executing code', () => {
 	const ast = tools.parseSource(hostSource, { ...options, fileName: 'host.js' });
-	assert.equal(ast.version, '0.3.1');
+	assert.equal(ast.version, require('../package.json').version);
 	assert.equal(ast.declarations[0].parameters[0].type.name, 'number');
 	assert.equal(ast.declarations[0].location.file, 'host.js');
 	assert.equal(ast.declarations[0].location.line, 2);

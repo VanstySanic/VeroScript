@@ -34,6 +34,15 @@ export int value() { return VALUE + initialized - 1; }
 ]=])
 run_cli("" --emit-package library.vslib --package-version 7 library.vs)
 run_cli("Kind: library" package inspect library.vslib)
+file(WRITE "${VERO_WORK}/invalid-import.vslib" "VSPK")
+file(WRITE "${VERO_WORK}/invalid-library-consumer.vs" "\nimport \"invalid-import.vslib\";\n")
+execute_process(COMMAND "${VERO_CLI}" --lang en-US --check invalid-library-consumer.vs
+	WORKING_DIRECTORY "${VERO_WORK}"
+	RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 30)
+if(NOT result MATCHES "^[1-9][0-9]*$"
+		OR NOT error MATCHES "invalid-library-consumer[.]vs:2:1: invalid library import [^\n]*invalid-import[.]vslib: package header is too small")
+	message(FATAL_ERROR "expected CLI import diagnostic with its location and package error (${result})\n${output}\n${error}")
+endif()
 file(WRITE "${VERO_WORK}/implicit-main.vs" [=[
 #ifdef PRIVATE
 #error private macro leaked

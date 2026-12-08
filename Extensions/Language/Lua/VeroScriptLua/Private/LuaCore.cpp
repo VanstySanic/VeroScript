@@ -7,7 +7,7 @@
 #include <cstring>
 #include <limits>
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	FOperation::~FOperation()
 	{
@@ -261,7 +261,7 @@ namespace VeroScriptLua
 
 extern "C" VS_LUA_EXPORT int luaopen_veroscript(lua_State* L)
 {
-	using namespace VeroScriptLua;
+	using namespace VeroScript::Lua::Detail;
 	luaL_checkversion(L);
 	if (vs_interop_get_abi_version() != VS_INTEROP_ABI_VERSION)
 	{

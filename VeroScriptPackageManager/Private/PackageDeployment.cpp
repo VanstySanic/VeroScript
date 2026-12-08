@@ -51,7 +51,7 @@ namespace VeroScript::Packages
 			const auto D = Parse(Descriptor, O.Limits);
 			const auto Target = HostTargetContext();
 			const auto& Packages = D.at("packages");
-			if (D.at("format") != "veroscript-deployment" || D.at("formatVersion") != FormatVersion ||
+			if (D.at("format") != "veroscript-deployment" || D.at("formatVersion") != DeploymentFormatVersion ||
 			    D.at("target") != TargetJson(Target) || !Packages.is_array() || Packages.size() > O.Limits.MaxPackages)
 			{
 				Fail("deployment-target", "deployment format, package set or target differs");
@@ -128,7 +128,7 @@ namespace VeroScript::Packages
 			Keys(D, {"format", "formatVersion", "target", "roots", "services", "packages", "applications", "usage"},
 			    "deployment");
 			if (D.value("format", "") != "veroscript-deployment" ||
-			    D.value("formatVersion", "") != FormatVersion ||
+			    D.value("formatVersion", "") != DeploymentFormatVersion ||
 			    D.at("target") != TargetJson(ExpectedTarget))
 			{
 				Fail("deployment-target", "deployment format or target does not match the expected target");
@@ -156,7 +156,7 @@ namespace VeroScript::Packages
 			Data->Project = NewProject("deployment");
 			Data->Project["services"] = D.value("services", J::object());
 			Data->Profile = {{"packages", J::object()}};
-			Data->Lock = {{"format", "veroscript-lock"}, {"formatVersion", FormatVersion},
+			Data->Lock = {{"format", "veroscript-lock"}, {"formatVersion", PackageLockFormatVersion},
 			    {"target", D.at("target")}, {"packages", J::array()}};
 			std::set<std::string> Names;
 			std::size_t Edges = 0, RuntimeEdges = 0;

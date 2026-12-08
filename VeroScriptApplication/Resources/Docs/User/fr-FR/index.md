@@ -12,7 +12,7 @@ L’inventaire vérifie taille, SHA-256 et permissions de chaque fichier. Les ch
 
 L’adaptateur libsodium facultatif fournit XChaCha20-Poly1305 IETF et Ed25519 ; le ZIP externe reste lisible. Le consommateur définit les clés fiables et le seuil de signataires indépendants. Un échec ne provoque aucun repli en clair. Les répertoires et exécutables autonomes utilisent une signature du contenu ; la signature native reste une étape distincte. Ne distribuez jamais les fichiers de clés.
 
-La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.3.1 EXACT CONFIG REQUIRED)`.
+La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.4.1 EXACT CONFIG REQUIRED)`.
 
 La recomposition d’une application signée exige une politique de signature explicite pour le nouveau contenu.
 

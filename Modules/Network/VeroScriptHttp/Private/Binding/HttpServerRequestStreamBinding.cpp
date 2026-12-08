@@ -43,8 +43,8 @@ namespace VeroScript::NetworkBinding
 			}
 		}
 		FHostTypeId OptionsType, ResultType;
-		if (!ValueType<Http::FServerOptions>(S, "http::server_options", OptionsType, Error) ||
-		    !Type(S, "http::request_body_result", ResultType, Error))
+		if (!ValueType<Http::FServerOptions>(S, "VS::Http::server_options", OptionsType, Error) ||
+		    !Type(S, "VS::Http::request_body_result", ResultType, Error))
 		{
 			return false;
 		}
@@ -56,10 +56,10 @@ namespace VeroScript::NetworkBinding
 		        {},
 		        [&S](const auto&, auto& O, auto& E)
 		{
-			return Make(S, "http::server_options", Http::FServerOptions{}, O, E);
+			return Make(S, "VS::Http::server_options", Http::FServerOptions{}, O, E);
 		},
 		        Error,
-		        "http::server_options",
+		        "VS::Http::server_options",
 		        {},
 		        true))
 		{
@@ -225,7 +225,7 @@ namespace VeroScript::NetworkBinding
 		},
 		        Error,
 		        "",
-		        {"Network::tls_options"},
+		        {"VS::Network::tls_options"},
 		        false,
 		        true) ||
 		    !Member(
@@ -265,11 +265,11 @@ namespace VeroScript::NetworkBinding
 				E = Failure.Message;
 				return false;
 			}
-			return Make(S, "http::server", FHandle<Http::FServer>{Owner, std::move(Server)}, O, E);
+			return Make(S, "VS::Http::server", FHandle<Http::FServer>{Owner, std::move(Server)}, O, E);
 		},
 		        Error,
-		        "http::server",
-		        {"Network::context", "", "", "http::server_options"},
+		        "VS::Http::server",
+		        {"VS::Network::context", "", "", "VS::Http::server_options"},
 		        true))
 		{
 			return false;
@@ -314,7 +314,7 @@ namespace VeroScript::NetworkBinding
 			return Service->MakeReadable(V.Context, Body, O, E);
 		},
 		        Error,
-		        "Network::readable_stream") ||
+		        "VS::Network::readable_stream") ||
 		    !Member(
 		        S,
 		        Exchange,
@@ -330,10 +330,10 @@ namespace VeroScript::NetworkBinding
 				E = "HTTP exchange uses buffered request bodies";
 				return false;
 			}
-			return Make(S, "http::operation", FOperationValue{V.Context, Op}, O, E);
+			return Make(S, "VS::Http::operation", FOperationValue{V.Context, Op}, O, E);
 		},
 		        Error,
-		        "http::operation") ||
+		        "VS::Http::operation") ||
 		    !Member(
 		        S,
 		        Operation,
@@ -343,13 +343,13 @@ namespace VeroScript::NetworkBinding
 		        [&S](const auto& C, auto& O, auto& E)
 		{
 			return Make(S,
-			    "http::request_body_result",
+			    "VS::Http::request_body_result",
 			    Result<Http::FRequestBodyResult>(This<FOperationValue>(C)),
 			    O,
 			    E);
 		},
 		        Error,
-		        "http::request_body_result") ||
+		        "VS::Http::request_body_result") ||
 		    !Member(
 		        S,
 		        ResultType,
@@ -425,7 +425,7 @@ namespace VeroScript::NetworkBinding
 			const auto& V = This<FHandle<Http::FServer>>(C);
 			return Start(
 			    S,
-			    "http::operation",
+			    "VS::Http::operation",
 			    V.Context,
 			    [&](auto&)
 			{
@@ -435,7 +435,7 @@ namespace VeroScript::NetworkBinding
 			    E);
 		},
 		        Error,
-		        "http::operation",
+		        "VS::Http::operation",
 		        {},
 		        false,
 		        true) ||

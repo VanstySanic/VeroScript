@@ -589,7 +589,7 @@ namespace VeroScript::JavaScript
 		return Value;
 	}
 
-	FArguments::FArguments(napi_env Env, napi_value Arguments)
+	FArguments::FArguments(napi_env Env, napi_value Arguments, bool DeferWriteBack)
 	{
 		const auto Count = Length(Env, Arguments);
 		Owned.reserve(Count);
@@ -600,12 +600,27 @@ namespace VeroScript::JavaScript
 			if (auto* Slot = Wrapped(Env, Item); Slot && !Slot->ReadOnly)
 			{
 				Items.push_back(Owned.emplace_back(Value(Env, Item)).get());
-				Slot->Written = true;
+				if (DeferWriteBack)
+				{
+					PendingWrites.push_back(Slot);
+				}
+				else
+				{
+					Slot->Written = true;
+				}
 			}
 			else
 			{
 				Items.push_back(Owned.emplace_back(Box(Env, Item)).get());
 			}
+		}
+	}
+
+	void FArguments::MarkWritten() const noexcept
+	{
+		for (auto* Slot : PendingWrites)
+		{
+			Slot->Written = true;
 		}
 	}
 

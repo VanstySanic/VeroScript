@@ -21,10 +21,11 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 REPO = TOOLS.parents[2]
 sys.path.insert(0, str(TOOLS))
-from veroscript_mobile_native import (SLICES, CAPABILITY_OPTIONS, MODULE_NOTICES, sdk_capabilities,
+from veroscript_mobile_native import (SLICES, CAPABILITY_OPTIONS, MODULE_NOTICES, P2P_SDK_NOTICES, sdk_capabilities,
 	stage_native_sdk, verify_native_cmake_sdk, version_config, required_service_libraries, check_build, android_build_settings,
 	guard_build_input, validate_ndk)
 from veroscript_mobile_release import load_tool
+from veroscript_mobile_p2p import OPENSSL_FILES, P2P_MODULES, openssl_matrix, openssl_settings
 from veroscript_products import MOBILE_SDK_MODULE_BUSINESSES, MODULE_SOURCE_DIRECTORIES
 from veroscript_mobile_release import stage_mobile_candidate
 from veroscript_business_release import load_versions, publish_businesses, verify_collection, business_root, read_business
@@ -114,12 +115,54 @@ class NativeMobileStageTests(unittest.TestCase):
 			if component == 'FontBackend':
 				for filename in ('libfreetype.a', 'libVeroScriptFontBackendHarfBuzz.a', 'libVeroScriptFontBackendSheenBidi.a'):
 					write('lib/' + filename, binary)
+			if component == 'DataChannel':
+				for route in required_service_libraries(component, target):
+					write(route, binary)
 			for path in (REPO / MODULE_SOURCE_DIRECTORIES[component] / 'Public').rglob('*.h'):
 				write('include/' + component + '/' + path.name, path.read_bytes())
 			for notice in MODULE_NOTICES.get(component, ()):
-				write(notice, b'Synthetic redistribution notice\n')
+				source = P2P_SDK_NOTICES[notice.removeprefix('licenses/VeroScriptDataChannel/')] if component == 'DataChannel' else None
+				write(notice, (REPO / source).read_bytes() if source else b'Synthetic redistribution notice\n')
 			config('VeroScript' + component, BUSINESS_VERSIONS[component])
 		return run
+
+	def test_private_p2p_cmake_sdk_installs_only_the_static_provider_closure(self):
+		for target, slices in SLICES.items():
+			with self.subTest(target=target):
+				builds = self.builds(target)
+				prefixes = {}
+				for name, (arch, variant) in slices.items():
+					prefix = self.root / ('ssl-' + name)
+					prefixes[name] = prefix
+					binary = ar(relocatable(183 if arch == 'arm64-v8a' else 62)) if target == 'android' else ar(macho(
+						cpu=0x1000007 if arch == 'x64' else 0x100000C, platform=7 if variant == 'simulator' else 2))
+					for route in OPENSSL_FILES:
+						path = prefix / route
+						path.parent.mkdir(parents=True, exist_ok=True)
+						path.write_bytes(binary if path.suffix == '.a' else b'# synthetic target header')
+					settings = openssl_settings(prefix)
+					settings.update({'VEROSCRIPT_BUILD_' + component.upper(): 'ON' for component in P2P_MODULES})
+					with (builds[name] / 'CMakeCache.txt').open('a', encoding='utf-8') as cache:
+						cache.writelines(f'{key}:STRING={value}\n' for key, value in settings.items())
+				sdk = self.root / ('p2p-' + target)
+				with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer(target)):
+					stage_native_sdk(REPO, sdk, 'DataChannel', target, builds, NATIVE_VERSION, qa_p2p=True)
+				self.seal_qualification(sdk, target)
+				verify_native_cmake_sdk(sdk, 'DataChannel', target, NATIVE_VERSION, REPO, qa_p2p=True)
+				with self.assertRaisesRegex(ValueError, 'Unsupported mobile native SDK'):
+					verify_native_cmake_sdk(sdk, 'DataChannel', target, NATIVE_VERSION, REPO)
+				metadata = json.loads((sdk / 'mobile-native-sdk.json').read_bytes())
+				self.assertEqual(metadata['bundledBusinesses'], list(P2P_MODULES))
+				self.assertEqual(metadata['openssl'], openssl_matrix(prefixes, target))
+				if target == 'ios':
+					(prefixes['ios-simulator-arm64'] / 'lib/libssl.a').write_bytes(
+						ar(macho(platform=7, minimum=18 << 16)))
+					with self.assertRaisesRegex(ValueError, 'unsupported minimum OS'):
+						openssl_matrix(prefixes, target)
+				else:
+					(prefixes['android-x86_64'] / 'lib/libssl.a').write_bytes(ar(relocatable(183)))
+					with self.assertRaisesRegex(ValueError, 'wrong-ABI'):
+						openssl_matrix(prefixes, target)
 
 	def seal_qualification(self, sdk, target):
 		path = sdk / 'mobile-native-sdk.json'

@@ -4,7 +4,7 @@
 
 ## ABI 공개 인터페이스
 
-public header는 opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context, string/byte view, status/enum, session option, source overlay, runtime configuration, JIT policy/statistic, native signature, host-type description, mutation event, visitor callback을 정의합니다. optional session JIT-cache capability는 ABI 0.1.1/original 32-byte policy layout을 유지하면서 append-only switch, retained-resource limit, cumulative cache-context statistic을 추가합니다.
+public header는 opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context, string/byte view, status/enum, session option, source overlay, runtime configuration, JIT policy/statistic, native signature, host-type description, mutation event, visitor callback을 정의합니다. 세션 JIT 캐시는 코드 재사용 옵션, 보존 리소스 한도 및 누적 통계를 제공합니다.
 
 exported function은 runtime/version/capability query, buffer, locale catalog, session create/destroy, configuration, source/file loading, execution, value, call, package, host binding, interceptor, mutation, reflection, serialization을 다룹니다. exported name, layout, calling convention, enum value, status meaning은 prose가 아니라 ABI입니다.
 

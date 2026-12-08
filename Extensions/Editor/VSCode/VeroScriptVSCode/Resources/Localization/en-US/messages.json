@@ -12,6 +12,8 @@
   "Select a Runtime or open VeroScript output for details.": "Select a Runtime or open VeroScript output for details.",
   "The configured language server requires a trusted workspace.": "The configured language server requires a trusted workspace.",
   "Timed out initializing the language server at {0}.": "Timed out initializing the language server at {0}.",
+  "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.": "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.",
+  "Open Script Folder": "Open Script Folder",
   "Select Runtime": "Select Runtime",
   "VeroScript: Attach to Host": "VeroScript: Attach to Host",
   "Select Script": "Select Script",
@@ -43,5 +45,9 @@
   "Enter both the owner ID and the program ID supplied by the host.": "Enter both the owner ID and the program ID supplied by the host.",
   "This host does not advertise the required VeroScript capability: {0}.": "This host does not advertise the required VeroScript capability: {0}.",
   "This request does not match the selected VeroScript host debug target.": "This request does not match the selected VeroScript host debug target.",
-  "The host has not accepted the prepared program.": "The host has not accepted the prepared program."
+  "The host has not accepted the prepared program.": "The host has not accepted the prepared program.",
+  "No VeroScript Runtime for version {0} was found on PATH.": "No VeroScript Runtime for version {0} was found on PATH.",
+  "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.",
+  "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}",
+  "Unknown": "Unknown"
 }

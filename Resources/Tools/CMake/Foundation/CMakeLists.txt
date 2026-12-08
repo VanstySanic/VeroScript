@@ -254,7 +254,7 @@ if(BUILD_TESTING)
 				set_tests_properties(VeroScriptVisualScriptGpuTests PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 			endif()
 		endif()
-		if(TARGET VeroScriptGraphicsBindings)
+		if(TARGET VeroScriptGraphicsBindings AND VEROSCRIPT_SDL3_NATIVE_EXTENSION)
 			if(NOT CMAKE_SYSTEM_NAME MATCHES "^(iOS|Emscripten)$" AND
 			   NOT (MSVC AND CMAKE_MSVC_RUNTIME_LIBRARY AND NOT CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL"))
 				add_executable(VeroScriptSdl3ProviderTests "${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/Backend/VeroScriptSdl3/Resources/Tests/ProviderTests.cpp")

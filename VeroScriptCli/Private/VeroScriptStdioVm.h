@@ -10,7 +10,8 @@
 namespace VeroScript::Cli
 {
 	// Keep the path unresolved until a launch or a script compile processor needs a VM.
-	inline FScriptCompileExtensionsOptions StdioVmOptions(int Argc, char** Argv)
+	inline FScriptCompileExtensionsOptions StdioVmOptions(
+		int Argc, char** Argv, bool* OverrideProjectVm = nullptr)
 	{
 		FScriptCompileExtensionsOptions Options;
 		constexpr std::string_view Key = "--vm-backend";
@@ -44,6 +45,10 @@ namespace VeroScript::Cli
 			}
 		}
 
+		if (OverrideProjectVm)
+		{
+			*OverrideProjectVm = !Selection.empty() && Selection != AutomaticBackend;
+		}
 		if (Selection == DisabledBackend)
 		{
 			Options.bDisableVmBackend = true;

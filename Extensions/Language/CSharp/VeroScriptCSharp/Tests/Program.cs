@@ -16,6 +16,12 @@ if (args is ["--write-public-api", string outputPath])
 }
 
 PublicApiContract.Verify(typeof(VeroScriptRuntime).Assembly, publicApiBaseline, "VeroScriptCSharp");
+if (args is ["--nested-call-contracts"])
+{
+	NestedCallContractTests.Run();
+	return;
+}
+
 if (args is ["--vm-backend-contracts"])
 {
 	VmBackendContractTests.Run();
@@ -951,11 +957,13 @@ ExpectNativeSize<NativeByteView>(16, 16);
 ExpectNativeSize<NativePackageMetadata>(32, 32);
 ExpectNativeSize<NativePackageBuildOptions>(56, 56);
 ExpectNativeSize<NativeRunResult>(16, 16);
+ExpectNativeSize<NativeNestedResult>(16, 16);
 ExpectNativeSize<NativeReloadStatus>(48, 48);
 ExpectNativeSize<NativeDiagnostic>(64, 64);
 ExpectNativeSize<NativeSessionOptions>(56, 28);
 ExpectNativeSize<NativeConsoleInfo>(16, 16);
 ConsoleAbiContractTests.Run();
+NestedCallContractTests.Run();
 ExpectNativeSize<NativeStringList>(16, 16);
 ExpectNativeSize<NativePredefinedMacro>(80, 80);
 ExpectNativeSize<NativeSourceOverlay>(32, 32);

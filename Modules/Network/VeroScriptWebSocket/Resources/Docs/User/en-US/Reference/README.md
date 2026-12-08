@@ -2,7 +2,7 @@
 
 Shared frontend installation and backend-selection rules are specified in [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/en-US/index.md#backend-selection).
 
-`vs-websocket` pins matching `vs-network`; native ID is websocket, script namespace websocket, CMake target VeroScript::WebSocket, optional VeroScript::WebSocketBindings with the matching Core. Load network before websocket and declare dependencies. Standalone WebSocket does not require Http/curl/Json. Optional C++ Json composition uses COMPONENTS Json.
+`vs-websocket` pins matching `vs-network`; native ID is websocket, script namespace `VS::WebSocket`, CMake target VeroScript::WebSocket, optional VeroScript::WebSocketBindings with the matching Core. Load network before websocket and declare dependencies. Standalone WebSocket does not require Http/curl/Json. Optional C++ Json composition uses COMPONENTS Json.
 
 FConnection supports ws/wss clients/servers, text/binary, optional compression, automatic Pong and bounded queues. Native reads continue without a pending script receive, so Ping/close can progress. Context operation, dispatch, deadline, lifetime and quota rules apply. Script connect/listen and TLS/with_options variants return protocol-specific operations; wrong result type, unfinished or failed result access fails. Options are value snapshots. Keep the shared BoostRuntime with deployed native providers; all native components must match Core/build/platform/toolchain.
 

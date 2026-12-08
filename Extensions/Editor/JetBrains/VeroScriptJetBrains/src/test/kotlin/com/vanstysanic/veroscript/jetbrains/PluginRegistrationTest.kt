@@ -72,16 +72,12 @@ class PluginRegistrationTest {
 		val working = java.nio.file.Files.createDirectory(root.resolve("work"))
 		val program = java.nio.file.Files.writeString(root.resolve("main.vs"), "void main() {}")
 		val settings = com.vanstysanic.veroscript.jetbrains.settings.VeroScriptProjectSettings()
-		val local = com.vanstysanic.veroscript.jetbrains.settings.VeroScriptLocalSettings().apply {
-			state.runtimeHome = root.toString()
-		}
 		val project = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader,
 			arrayOf(com.intellij.openapi.project.Project::class.java)) { instance, method, args ->
 			when (method.name) {
 				"getBasePath" -> root.toString()
 				"getService" -> when (args?.firstOrNull()) {
 					settings.javaClass -> settings
-					local.javaClass -> local
 					else -> error("Unexpected project service")
 				}
 				"hashCode" -> System.identityHashCode(instance)

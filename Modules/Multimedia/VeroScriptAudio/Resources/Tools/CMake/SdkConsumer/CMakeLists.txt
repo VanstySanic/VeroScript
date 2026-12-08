@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.25)
 project(VeroScriptAudioSdkTest LANGUAGES CXX)
-find_package(VeroScriptVisual 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Audio)
+find_package(VeroScriptVisual 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Audio)
 foreach(_vs_unrelated SDL3::SDL3 Threads::Threads VeroScript::Platform VeroScript::Graphics VeroScript::Core)
 	if(TARGET ${_vs_unrelated})
 		message(FATAL_ERROR "Audio imported unrelated target ${_vs_unrelated}")

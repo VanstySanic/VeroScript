@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+import { homedir } from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { backend, cliArguments, compileFields, environment, mergedCompileOptions, processEnvironment, requireWorkspaceContext, resolvePath, strings, text } from './configuration';
 import { locale, participating, ResourceContext, saveDocuments, Services } from './context';
-import { requireDirectory, requireFile } from './runtime';
+import { requireDirectory, requireFile, Runtime } from './runtime';
 
 export interface VeroTaskDefinition extends vscode.TaskDefinition {
 	type: 'veroscript';
@@ -58,14 +59,30 @@ export class VeroTasks implements vscode.TaskProvider {
 		const options = mergedCompileOptions(context.settings, {}, context.base, runtime.stdlib);
 		if (!await saveDocuments(context, options)) return undefined;
 		const definition: VeroTaskDefinition = { type: 'veroscript', action, program: uri.fsPath };
+		const execution = await this.execution(definition, context, uri.fsPath, runtime);
+		const cwd = execution.options?.cwd;
+		// Code 1.148.0 rejects a new terminal with a non-home working directory in an empty window.
+		// Let the host decide whether it can reuse an existing terminal.
+		if (cwd && vscode.version === '1.148.0' && vscode.env.appName === 'Visual Studio Code'
+			&& vscode.env.appHost === 'desktop' && !vscode.env.remoteName && vscode.workspace.isTrusted
+			&& !vscode.workspace.workspaceFolders?.length && !vscode.window.terminals.length
+			&& path.relative(homedir(), cwd) !== '') {
+			const openFolder = vscode.l10n.t('Open Script Folder');
+			const message = vscode.l10n.t('VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.', cwd);
+			const choice = await vscode.window.showWarningMessage(message, openFolder);
+			if (choice === openFolder) {
+				await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path.dirname(uri.fsPath)), { forceNewWindow: true });
+			}
+			return undefined;
+		}
 		const task = new vscode.Task(definition, context.folder ?? vscode.TaskScope.Global,
-			`${action}: ${path.basename(uri.fsPath)}`, 'VeroScript', await this.execution(definition, context, uri.fsPath), []);
+			`${action}: ${path.basename(uri.fsPath)}`, 'VeroScript', execution, []);
 		task.presentationOptions = { reveal: vscode.TaskRevealKind.Always, panel: vscode.TaskPanelKind.Dedicated, clear: true };
 		if (vscode.workspace.textDocuments.some(document => document.isDirty && participating(document, context, options))) return undefined;
 		return vscode.tasks.executeTask(task);
 	}
 
-	private async execution(definition: VeroTaskDefinition, context: ResourceContext, activeFile?: string): Promise<vscode.ProcessExecution> {
+	private async execution(definition: VeroTaskDefinition, context: ResourceContext, activeFile?: string, selected?: Runtime): Promise<vscode.ProcessExecution> {
 		if (definition.action !== 'run' && definition.action !== 'check') {
 			throw new Error('task.action: expected run or check.');
 		}
@@ -76,7 +93,7 @@ export class VeroTasks implements vscode.TaskProvider {
 			: definition.cwd === '' ? context.base : resolvePath(definition.cwd, context.base, activeFile);
 		const program = resolvePath(definition.program, cwd, activeFile, context.base);
 		await Promise.all([requireDirectory(cwd), requireFile(program)]);
-		const runtime = await this.services.runtime(context);
+		const runtime = selected ?? await this.services.runtime(context);
 		const options = mergedCompileOptions(context.settings, definition, context.base, runtime.stdlib);
 		const mode = definition.backend === undefined ? context.settings.backend : backend(definition.backend);
 		const jitBackendPath = definition.jitBackendPath === undefined ? context.settings.jitBackendPath

@@ -28,6 +28,10 @@ import "concurrent.vs";
 
 ## 隔離任務
 
+<a id="task-initialization"></a>
+
+在 `--eval` 頂層程式碼或任務工作 VM 的全域初始化期間呼叫 `spawn` 或 `spawn_task<T>`，會在啟動執行緒前回報診斷。具名和可呼叫物件入口均受此限制，初始化程式碼間接呼叫的函式也一樣。工作 VM 仍會獨立初始化全域變數。請從 `main` 或它在初始化完成後呼叫的程式碼啟動任務，避免工作 VM 重入全域初始化。
+
 `std::concurrent::spawn` 啟動一個隔離任務，並傳回任務 ID。任務入口必須是與通道類型相符的函式：
 
 ```VeroScript

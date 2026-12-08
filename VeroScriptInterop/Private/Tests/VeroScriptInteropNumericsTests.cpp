@@ -56,8 +56,9 @@ namespace
 			{
 				return VS_INTEROP_CALLBACK_ERROR;
 			}
-			const auto Function = vs_interop_call_context_invoke_function(Call, Text("sink"), Arguments, 1, Out);
-			const auto Callable = vs_interop_call_context_invoke_callable(Call, Probe.Value, nullptr, 0, Out);
+			vs_interop_nested_result Nested{sizeof(Nested)};
+			const auto Function = vs_interop_call_context_invoke_function(Call, Text("sink"), Arguments, 1, Out, &Nested);
+			const auto Callable = vs_interop_call_context_invoke_callable(Call, Probe.Value, nullptr, 0, Out, &Nested);
 			int32_t Unchanged = 0;
 			Probe.NestedChecked = Function == VS_INTEROP_STATUS_ENGINE_ERROR && Callable == VS_INTEROP_STATUS_ENGINE_ERROR && vs_interop_value_get_int32(Out, &Unchanged) == VS_INTEROP_STATUS_OK && Unchanged == 99;
 			return Probe.NestedChecked ? VS_INTEROP_CALLBACK_OK : VS_INTEROP_CALLBACK_ERROR;

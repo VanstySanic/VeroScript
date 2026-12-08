@@ -12,6 +12,8 @@ VeroScript is a cross-platform, embeddable scripting language with a compiler, s
 
 ## Quick start
 
+VeroScript is in early development. New releases may introduce breaking changes. Before upgrading, check the [release notes](Resources/Docs/Releases/en-US/index.md) for compatibility changes and any required migration steps.
+
 1. Check [Runtime downloads](https://github.com/VanstySanic/VeroScript/releases) for your operating system and CPU architecture. If no matching package is listed, see the [source build guide](VeroScriptInstaller/Resources/Docs/Developer/en-US/build-and-bundle.md).
 2. [Install or extract the Runtime](VeroScriptInstaller/Resources/Docs/User/en-US/index.md), then make `veroscript` available on `PATH`.
 3. [Run your first script](Resources/Docs/Tutorials/en-US/getting-started/01-first-script.md) and look for `hello, VeroScript` in your terminal.

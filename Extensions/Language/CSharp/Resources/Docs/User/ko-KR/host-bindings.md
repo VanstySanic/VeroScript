@@ -51,6 +51,8 @@ session.RegisterFunction(
 
 `VeroScriptCallContext` 콜백 안의 `InvokeFunction`과 `InvokeCallable`은 세션 연산에 재진입하지 않고 스크립트 대상을 호출합니다. 반환된 소유 값은 해제하세요. 빌린 인수와 반환 뷰는 현재 콜백 안에서만 유효합니다. 제네릭 형식의 복제, 동등 비교, 해시, 하위 클래스 프로토콜은 팩터리를 통해 설치되며 세션이 유지합니다.
 
+중첩 스크립트가 `exit(code)`를 호출하면 `InvokeFunction`과 `InvokeCallable`은 0을 포함한 정확한 `ExitCode`를 담은 `VeroScriptExitException`을 던집니다. 바깥쪽 세션은 같은 종료를 `VeroScriptRunResult`로 보고합니다. 중첩 호출의 `ref` 인수 슬롯은 유지됩니다.
+
 `VeroScriptInterceptContext`는 `Unhandled`, `Proceed`, 대체 결과, `Failed`를 처리합니다. `RegisterExternalSerializer`는 외부 영속성을 등록합니다. 직렬화 컨텍스트는 `TypeName`, `MutationVersion`, `FieldCount`, `GetField`, `SetBytes`를, 역직렬화는 `EncodedVersion`, `GetBytes`, `AddField`, `SetError`를 제공합니다. 바이트의 형식, 버전, 출처를 검증하세요. 이 API는 패키지나 네이티브 라이브러리를 인증하지 않습니다.
 
 <!-- docs-navigation -->

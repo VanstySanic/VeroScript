@@ -145,6 +145,19 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 	Options.ModuleEnvironment = Environment;
 	if (!bExplicitCatalog)
 	{
+		const char* LegacyCalls[] = {
+		    "int main() { Network::context context = Network::create_context(false); return 0; }",
+		    "int main() { VS::Network::context context = nullptr; http::create_client(context); return 0; }",
+		    "int main() { websocket::connection connection = nullptr; return 0; }"};
+		for (const char* Legacy : LegacyCalls)
+		{
+			if (VeroScriptCompile::CompileSource(Legacy, Root + "/network-legacy-name.vs", Options).bSuccess)
+			{
+				std::cerr << "A legacy network script namespace resolved: " << Legacy << '\n';
+				return false;
+			}
+		}
+
 		const auto Rejects = [&](const std::shared_ptr<const FModuleEnvironment>& Selected,
 		    const char* Script, std::string_view Reason)
 		{
@@ -171,9 +184,9 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 		DisabledDesc.SelectedBackends["network"] = "none";
 		auto Disabled = FModuleEnvironment::Create(std::move(DisabledDesc), Error);
 		if (!Disabled || !Rejects(Disabled,
-		        "int main(){Network::create_context(true);return 0;}", "network/none: service is disabled") ||
+		        "int main(){VS::Network::create_context(true);return 0;}", "network/none: service is disabled") ||
 		    !Rejects(Environment,
-		        "int main(){Network::create_context_with_backend(\"missing\",true);return 0;}", "network/missing"))
+		        "int main(){VS::Network::create_context_with_backend(\"missing\",true);return 0;}", "network/missing"))
 		{
 			return false;
 		}
@@ -181,37 +194,37 @@ static bool Run(const std::vector<std::string>& Paths, bool bExplicitClose = tru
 	const auto Source = R"(
 int main()
 {
-	Network::url address = Network::parse_url("HTTPS://[::1]:8443/a?x#f");
+	VS::Network::url address = VS::Network::parse_url("HTTPS://[::1]:8443/a?x#f");
 	if (address.scheme() != "https" || address.host() != "::1" || address.port() != 8443 || !address.ipv6()) return 26;
 	if (address.authority() != "[::1]:8443" || address.target() != "/a?x" || !address.explicit_port()) return 27;
 	if (address.without_fragment() != "https://[::1]:8443/a?x" || address.fragment() != "f") return 28;
-	Network::url address_copy = address;
-	address = Network::resolve_url("https://a/b/c?x#f", "../d?");
+	VS::Network::url address_copy = address;
+	address = VS::Network::resolve_url("https://a/b/c?x#f", "../d?");
 	if (address.to_string() != "https://a/d?" || !address.has_query() || address.query() != "" || address.has_fragment()) return 29;
 	if (address_copy.to_string() != "https://[::1]:8443/a?x#f") return 30;
-	if (Network::percent_decode("a+b%00", true) != "a b\0" || Network::percent_encode("a +", true) != "a+%2B") return 31;
-	Network::context named_context = Network::create_context_with_backend("boost", true);
+	if (VS::Network::percent_decode("a+b%00", true) != "a b\0" || VS::Network::percent_encode("a +", true) != "a+%2B") return 31;
+	VS::Network::context named_context = VS::Network::create_context_with_backend("boost", true);
 	named_context.shutdown();
-	Network::context context = Network::create_context(false);
-	Network::file_executor files = Network::create_file_executor(context);
+	VS::Network::context context = VS::Network::create_context(false);
+	VS::Network::file_executor files = VS::Network::create_file_executor(context);
 	string file_data = "file\0payload";
-	Network::byte_pipe file_pipe = Network::create_byte_pipe(context, 64);
+	VS::Network::byte_pipe file_pipe = VS::Network::create_byte_pipe(context, 64);
 	if (file_pipe.writer().write(file_data) != len(file_data)) return 170;
 	file_pipe.writer().finish();
-	Network::file_write_options file_write_options = Network::make_file_write_options("sample.bin", __TEST_FILE_ROOT__);
+	VS::Network::file_write_options file_write_options = VS::Network::make_file_write_options("sample.bin", __TEST_FILE_ROOT__);
 	file_write_options.set_expected_length(len(file_data));
 	file_write_options.set_commit_options(true, false, true);
-	Network::file_operation file_write = files.write(file_write_options, file_pipe.reader());
-	Network::operation file_written = file_write.operation();
+	VS::Network::file_operation file_write = files.write(file_write_options, file_pipe.reader());
+	VS::Network::operation file_written = file_write.operation();
 	if (file_written.wait(10000) != 0 || file_written.error_code() != 0) return 171;
 	if (file_written.message_id() != "") return 192;
-	Network::file_progress file_progress = file_write.progress();
+	VS::Network::file_progress file_progress = file_write.progress();
 	if (file_progress.bytes() != len(file_data) || file_progress.total_bytes() != len(file_data) ||
 		!file_progress.physical_complete() || file_progress.commit_state() != 2 || file_progress.partial_path() != "") return 172;
-	Network::file_read_options file_read_options = Network::make_file_read_options("sample.bin", __TEST_FILE_ROOT__);
+	VS::Network::file_read_options file_read_options = VS::Network::make_file_read_options("sample.bin", __TEST_FILE_ROOT__);
 	file_read_options.set_range(4, 1);
-	Network::file_operation file_read = files.read(file_read_options);
-	Network::readable_stream file_reader = file_read.body();
+	VS::Network::file_operation file_read = files.read(file_read_options);
+	VS::Network::readable_stream file_reader = file_read.body();
 	string selected = "";
 	while (file_reader.state() != 2 && file_reader.state() != 3)
 	{
@@ -220,61 +233,61 @@ int main()
 	}
 	if (selected != "\0" || file_reader.state() != 2 || file_read.operation().wait(10000) != 0 || file_read.progress().bytes() != 1) return 173;
 	file_read_options.set_range(0, -1);
-	Network::byte_pipe pipe = Network::create_byte_pipe(context, 4);
-	Network::readable_stream pipe_reader = pipe.reader();
-	Network::writable_stream pipe_writer = pipe.writer();
+	VS::Network::byte_pipe pipe = VS::Network::create_byte_pipe(context, 4);
+	VS::Network::readable_stream pipe_reader = pipe.reader();
+	VS::Network::writable_stream pipe_writer = pipe.writer();
 	if (pipe_reader.message_id() != "" || pipe_writer.message_id() != "") return 194;
 	if (pipe_reader.read(1) != "" || pipe_reader.state() != 1) return 32;
 	if (pipe_writer.write("ab\0c!") != 4 || pipe_writer.write("x") != 0 || pipe_writer.state() != 1) return 33;
 	if (pipe_reader.read(2) != "ab" || pipe_writer.write("d") != 1) return 34;
 	pipe_writer.finish();
 	if (pipe_reader.read(10) != "\0cd" || pipe_reader.read(1) != "" || pipe_reader.state() != 2 || pipe_reader.error_code() != 0) return 35;
-	Network::tcp_listener listener = Network::listen(context, "127.0.0.1", 0);
-	Network::operation cancelled = listener.accept(10000);
+	VS::Network::tcp_listener listener = VS::Network::listen(context, "127.0.0.1", 0);
+	VS::Network::operation cancelled = listener.accept(10000);
 	cancelled.cancel();
 	if (cancelled.wait(10000) != 0 || cancelled.message_id() != "network.cancelled") return 193;
-	Network::operation accept = listener.accept(10000);
-	Network::operation connect = Network::connect(context, "127.0.0.1", listener.port(), 10000);
+	VS::Network::operation accept = listener.accept(10000);
+	VS::Network::operation connect = VS::Network::connect(context, "127.0.0.1", listener.port(), 10000);
 	if (connect.wait(10000) != 0 || accept.wait(10000) != 0) return 1;
-	Network::tcp_socket sender = connect.socket();
-	Network::tcp_socket peer = accept.socket();
-	Network::operation sent = sender.write("hello", 10000);
+	VS::Network::tcp_socket sender = connect.socket();
+	VS::Network::tcp_socket peer = accept.socket();
+	VS::Network::operation sent = sender.write("hello", 10000);
 	if (sent.wait(10000) != 0 || sent.count() != 5) return 2;
-	Network::operation read = peer.read(5, 10000);
+	VS::Network::operation read = peer.read(5, 10000);
 	if (read.wait(10000) != 0 || read.data() != "hello" || read.eof()) return 3;
 	listener.close();
 	sender.close();
 	peer.close();
-	http::server server = http::listen(context, "127.0.0.1", 0);
-	http::client client = http::create_client(context);
-	http::request request = http::create_request("POST", "http://127.0.0.1:" + to_string(server.port()) + "/test");
+	VS::Http::server server = VS::Http::listen(context, "127.0.0.1", 0);
+	VS::Http::client client = VS::Http::create_client(context);
+	VS::Http::request request = VS::Http::create_request("POST", "http://127.0.0.1:" + to_string(server.port()) + "/test");
 	request.set_body("first");
 	request.set_header("Content-Type", "text/plain");
-	http::request copy = request;
+	VS::Http::request copy = request;
 	copy.set_body("second");
-	http::operation incoming = server.accept(10000);
-	http::operation outgoing = client.send(request);
+	VS::Http::operation incoming = server.accept(10000);
+	VS::Http::operation outgoing = client.send(request);
 	if (incoming.wait(10000) != 0 || incoming.error_code() != 0)
 	{
 		print("HTTP accept: " + to_string(incoming.state()) + " " + incoming.error());
 		print("HTTP send: " + to_string(outgoing.state()) + " " + outgoing.error());
 		return 4;
 	}
-	http::exchange exchange = incoming.exchange();
+	VS::Http::exchange exchange = incoming.exchange();
 	if (exchange.target() != "/test" || exchange.method() != "POST" || exchange.body() != "first") return 5;
-	http::operation reply = exchange.reply(201, "response", 10000);
+	VS::Http::operation reply = exchange.reply(201, "response", 10000);
 	if (reply.wait(10000) != 0 || outgoing.wait(10000) != 0) return 6;
-	http::response response = outgoing.response();
+	VS::Http::response response = outgoing.response();
 	if (response.status() != 201 || response.body() != "response") return 7;
-	http::transfer_details details = response.details();
-	http::transfer_statistics measurements = details.statistics();
+	VS::Http::transfer_details details = response.details();
+	VS::Http::transfer_statistics measurements = details.statistics();
 	if (details.response_count() != 1 || details.response(0).status() != 201 ||
 		details.response(0).method() != "POST" || details.response(0).redirect_followed() ||
 		details.response(0).location_count() != 0 || !measurements.is_final() ||
 		measurements.total_time_us() < 0 || measurements.received_header_bytes() <= 0 ||
 		measurements.accepted_body_bytes() != len("response") || measurements.last_transfer_downloaded_bytes() != len("response") ||
 		measurements.followed_redirects() != 0 || response.attempt(0).details().response_count() != 1) return 184;
-	http::request file_request = http::create_request("POST", "http://127.0.0.1:" + to_string(server.port()) + "/file");
+	VS::Http::request file_request = VS::Http::create_request("POST", "http://127.0.0.1:" + to_string(server.port()) + "/file");
 	file_request.set_upload_file(files, file_read_options);
 	incoming = server.accept(10000);
 	outgoing = client.send(file_request);
@@ -300,11 +313,11 @@ int main()
 	}
 	exchange = incoming.exchange();
 	string file_multipart_body = exchange.body();
-	Network::byte_pipe file_mime_pipe = Network::create_byte_pipe(context, len(file_multipart_body));
+	VS::Network::byte_pipe file_mime_pipe = VS::Network::create_byte_pipe(context, len(file_multipart_body));
 	if (file_mime_pipe.writer().write(file_multipart_body) != len(file_multipart_body)) return 178;
 	file_mime_pipe.writer().finish();
-	Network::readable_stream file_mime_bytes = file_mime_pipe.reader();
-	http::multipart_reader file_mime = http::make_multipart_reader(context, exchange.header("content-type", 0));
+	VS::Network::readable_stream file_mime_bytes = file_mime_pipe.reader();
+	VS::Http::multipart_reader file_mime = VS::Http::make_multipart_reader(context, exchange.header("content-type", 0));
 	if (file_mime.message_id() != "") return 195;
 	string file_mime_pending = "";
 	string file_mime_payload = "";
@@ -324,34 +337,34 @@ int main()
 	if (file_mime.state() != 2 || file_mime_payload != file_data) return 178;
 	reply = exchange.reply(200, "file-multipart", 10000);
 	if (reply.wait(10000) != 0 || outgoing.wait(10000) != 0 || outgoing.error_code() != 0) return 179;
-	file_request = http::create_request("GET", "http://127.0.0.1:" + to_string(server.port()) + "/file");
-	http::download_options download_options = http::make_download_options("download.bin", __TEST_FILE_ROOT__);
-	Network::file_write_options download_file_options = Network::make_file_write_options("download.bin", __TEST_FILE_ROOT__);
+	file_request = VS::Http::create_request("GET", "http://127.0.0.1:" + to_string(server.port()) + "/file");
+	VS::Http::download_options download_options = VS::Http::make_download_options("download.bin", __TEST_FILE_ROOT__);
+	VS::Network::file_write_options download_file_options = VS::Network::make_file_write_options("download.bin", __TEST_FILE_ROOT__);
 	download_file_options.set_expected_length(len(file_data));
 	download_file_options.set_commit_options(true, false, true);
 	download_options.set_file_options(download_file_options);
 	incoming = server.accept(10000);
-	http::download_operation downloading = client.download_file(files, file_request, download_options);
+	VS::Http::download_operation downloading = client.download_file(files, file_request, download_options);
 	if (incoming.wait(10000) != 0 || incoming.error_code() != 0) return 180;
 	exchange = incoming.exchange();
 	reply = exchange.reply(200, file_data, 10000);
-	http::operation downloaded = downloading.operation();
+	VS::Http::operation downloaded = downloading.operation();
 	if (reply.wait(10000) != 0 || downloaded.wait(10000) != 0 || downloaded.error_code() != 0)
 	{
 		print("file-download reply: " + to_string(reply.error_code()) + " " + reply.message_id());
 		print("file-download result: " + to_string(downloaded.error_code()) + " " + downloaded.message_id());
 		return 181;
 	}
-	http::download_progress download_progress = downloading.progress();
+	VS::Http::download_progress download_progress = downloading.progress();
 	if (!downloading.head_ready() || downloading.head().status() != 200 || downloading.response().body_bytes() != len(file_data) ||
 		download_progress.received_bytes() != len(file_data) || download_progress.representation_bytes() != len(file_data) ||
 		download_progress.resumed() || download_progress.already_complete()) return 182;
 	file_progress = download_progress.file();
 	if (file_progress.bytes() != len(file_data) || !file_progress.physical_complete() || file_progress.commit_state() != 2) return 183;
-	http::form form = http::create_form();
+	VS::Http::form form = VS::Http::create_form();
 	form.add("name", "first second");
 	form.add("name", "+*~");
-	http::form form_copy = form;
+	VS::Http::form form_copy = form;
 	form_copy.add("copy", "x");
 	if (form.encode() != "name=first+second&name=%2B*%7E") return 19;
 	request.set_form(form);
@@ -376,13 +389,13 @@ int main()
 	if (reply.wait(10000) != 0 || outgoing.wait(10000) != 0 || outgoing.response().body() != "multipart-ok") return 25;
 	request.set_body("");
 	incoming = server.accept(10000);
-	http::stream_operation streamed = client.send_stream(request, 16384);
+	VS::Http::stream_operation streamed = client.send_stream(request, 16384);
 	if (incoming.wait(10000) != 0) return 36;
 	exchange = incoming.exchange();
 	reply = exchange.reply(200, "stream\0body", 10000);
-	http::operation transfer = streamed.operation();
+	VS::Http::operation transfer = streamed.operation();
 	if (reply.wait(10000) != 0 || transfer.wait(10000) != 0 || !streamed.head_ready() || streamed.head().status() != 200) return 37;
-	Network::readable_stream body_stream = streamed.body();
+	VS::Network::readable_stream body_stream = streamed.body();
 	string stream_body = body_stream.read(100);
 	string stream_end = body_stream.read(1);
 	if (stream_body != "stream\0body" || stream_end != "" || body_stream.state() != 2)
@@ -392,8 +405,8 @@ int main()
 		return 38;
 	}
 	if (transfer.response().body() != "" || transfer.response().body_bytes() != 11) return 39;
-	Network::byte_pipe upload_pipe = Network::create_byte_pipe(context, 16);
-	Network::writable_stream upload_writer = upload_pipe.writer();
+	VS::Network::byte_pipe upload_pipe = VS::Network::create_byte_pipe(context, 16);
+	VS::Network::writable_stream upload_writer = upload_pipe.writer();
 	if (upload_writer.write("upload\0bytes") != 12) return 40;
 	upload_writer.finish();
 	request.set_upload(upload_pipe.reader(), 12);
@@ -406,15 +419,15 @@ int main()
 	if (reply.wait(10000) != 0 || outgoing.wait(10000) != 0 || outgoing.response().body() != "uploaded") return 43;
 
     {
-        http::request stream_request=http::create_request("GET","http://127.0.0.1:"+to_string(server.port())+"/server-stream");
+        VS::Http::request stream_request=VS::Http::create_request("GET","http://127.0.0.1:"+to_string(server.port())+"/server-stream");
         incoming=server.accept(10000);
-        http::stream_operation received_stream=client.send_stream(stream_request,16384);
+        VS::Http::stream_operation received_stream=client.send_stream(stream_request,16384);
         if(incoming.wait(10000)!=0)return 75;
-        Network::byte_pipe response_pipe=Network::create_byte_pipe(context,64);
-        Network::writable_stream response_writer=response_pipe.writer();
-        http::response_builder stream_response=http::create_response(200,"");
+        VS::Network::byte_pipe response_pipe=VS::Network::create_byte_pipe(context,64);
+        VS::Network::writable_stream response_writer=response_pipe.writer();
+        VS::Http::response_builder stream_response=VS::Http::create_response(200,"");
         stream_response.add_trailer("X-Result","complete");
-        http::response_stream_operation responding=incoming.exchange().reply_stream(stream_response,response_pipe.reader(),-1,10000);
+        VS::Http::response_stream_operation responding=incoming.exchange().reply_stream(stream_response,response_pipe.reader(),-1,10000);
         // The client's header read can complete before the server's write callback publishes HeadersSent.
         for(int attempt=0;attempt<1000 && (!received_stream.head_ready() || responding.state()==0) &&
             !received_stream.operation().done() && !responding.operation().done();++attempt)std::this_thread::sleep(1);
@@ -422,7 +435,7 @@ int main()
             print("stream head="+to_string(received_stream.head_ready()?1:0)+", reply state="+to_string(responding.state())+
                 ", reply error="+to_string(responding.operation().error_code()));return 76;
         }
-        Network::readable_stream response_body=received_stream.body();
+        VS::Network::readable_stream response_body=received_stream.body();
         if(response_writer.write("live")!=4)return 77;
         for(int attempt=0;attempt<1000 && response_body.buffered()!=4;++attempt)std::this_thread::sleep(1);
         if(response_body.read(4)!="live" || responding.operation().done())return 78;
@@ -432,19 +445,19 @@ int main()
     }
 
     {
-        http::server_options server_options=http::make_server_options();
+        VS::Http::server_options server_options=VS::Http::make_server_options();
         server_options.set_stream_requests(true);server_options.set_request_stream_buffer_bytes(16);
-        http::server_options copied_server_options=server_options;copied_server_options.set_request_stream_buffer_bytes(8);
+        VS::Http::server_options copied_server_options=server_options;copied_server_options.set_request_stream_buffer_bytes(8);
         if(server_options.request_stream_buffer_bytes()!=16 || copied_server_options.request_stream_buffer_bytes()!=8 || !server_options.stream_requests())return 80;
-        http::server stream_server=http::listen_with_options(context,"127.0.0.1",0,server_options);
-        http::request upload_request=http::create_request("POST","http://127.0.0.1:"+to_string(stream_server.port())+"/body");
-        Network::byte_pipe input=Network::create_byte_pipe(context,16);Network::writable_stream input_writer=input.writer();
+        VS::Http::server stream_server=VS::Http::listen_with_options(context,"127.0.0.1",0,server_options);
+        VS::Http::request upload_request=VS::Http::create_request("POST","http://127.0.0.1:"+to_string(stream_server.port())+"/body");
+        VS::Network::byte_pipe input=VS::Network::create_byte_pipe(context,16);VS::Network::writable_stream input_writer=input.writer();
         upload_request.set_upload(input.reader(),-1);upload_request.set_header("Expect","100-continue");
-        http::operation input_accept=stream_server.accept(10000);http::operation input_sent=client.send(upload_request);
+        VS::Http::operation input_accept=stream_server.accept(10000);VS::Http::operation input_sent=client.send(upload_request);
         if(input_accept.wait(10000)!=0 || input_accept.error_code()!=0)return 81;
-        http::exchange input_exchange=input_accept.exchange();
+        VS::Http::exchange input_exchange=input_accept.exchange();
         if(!input_exchange.has_body_stream() || input_exchange.body()!="" || input_exchange.header_count("expect")!=1 || input_exchange.header("Expect",0)!="100-continue")return 82;
-        Network::readable_stream input_body=input_exchange.body_stream();http::operation input_operation=input_exchange.body_operation();
+        VS::Network::readable_stream input_body=input_exchange.body_stream();VS::Http::operation input_operation=input_exchange.body_operation();
         if(input_writer.write("live")!=4)return 83;
         for(int attempt=0;attempt<1000 && input_body.buffered()!=4;++attempt)std::this_thread::sleep(1);
         if(input_operation.done() || input_body.read(4)!="live")return 84;
@@ -452,17 +465,17 @@ int main()
         if(input_operation.wait(10000)!=0 || input_operation.error_code()!=0 || input_operation.request_body_result().body_bytes()!=4 || input_operation.request_body_result().trailer_count()!=0)return 85;
         if(input_exchange.reply(200,"received",10000).wait(10000)!=0 || input_sent.wait(10000)!=0 || input_sent.response().body()!="received")return 86;
 
-        http::request mime_request=http::create_request("POST","http://127.0.0.1:"+to_string(stream_server.port())+"/multipart");
-        Network::byte_pipe mime_pipe=Network::create_byte_pipe(context,64);Network::writable_stream mime_writer=mime_pipe.writer();
+        VS::Http::request mime_request=VS::Http::create_request("POST","http://127.0.0.1:"+to_string(stream_server.port())+"/multipart");
+        VS::Network::byte_pipe mime_pipe=VS::Network::create_byte_pipe(context,64);VS::Network::writable_stream mime_writer=mime_pipe.writer();
         mime_request.begin_multipart();mime_request.add_field("field","text");mime_request.add_file_stream("file","hello.bin","application/octet-stream",mime_pipe.reader(),-1);
-        http::operation mime_accept=stream_server.accept(10000);http::operation mime_sent=client.send(mime_request);
+        VS::Http::operation mime_accept=stream_server.accept(10000);VS::Http::operation mime_sent=client.send(mime_request);
         if(mime_accept.wait(10000)!=0 || mime_accept.error_code()!=0)return 90;
-        http::exchange mime_exchange=mime_accept.exchange();Network::readable_stream mime_body=mime_exchange.body_stream();
+        VS::Http::exchange mime_exchange=mime_accept.exchange();VS::Network::readable_stream mime_body=mime_exchange.body_stream();
         if(mime_sent.done() || mime_writer.write("data\0bytes")!=10)return 99;mime_writer.finish();
-        http::multipart_options mime_options=http::make_multipart_options();mime_options.set_max_parts(4);
-        http::multipart_options mime_copy=mime_options;mime_copy.set_max_parts(3);
+        VS::Http::multipart_options mime_options=VS::Http::make_multipart_options();mime_options.set_max_parts(4);
+        VS::Http::multipart_options mime_copy=mime_options;mime_copy.set_max_parts(3);
         if(mime_options.max_parts()!=4 || mime_copy.max_parts()!=3)return 91;
-        http::multipart_reader mime=http::make_multipart_reader_with_options(context,mime_exchange.header("Content-Type",0),mime_options);
+        VS::Http::multipart_reader mime=VS::Http::make_multipart_reader_with_options(context,mime_exchange.header("Content-Type",0),mime_options);
         string carry="";bool mime_eof=false;int mime_begins=0;int mime_ends=0;int mime_closed=0;string field_bytes="";string file_bytes="";
         for(int round=0;round<100000 && mime.state()!=2 && mime.state()!=3;++round)
         {
@@ -477,7 +490,7 @@ int main()
             if(accepted==len(carry))carry="";
             if(mime.state()==1)
             {
-                http::multipart_event event=mime.event();
+                VS::Http::multipart_event event=mime.event();
                 if(event.kind()==0)
                 {
                     if(event.part_index()!=mime_begins)return 94;
@@ -491,123 +504,123 @@ int main()
         }
         if(mime.state()!=2 || mime.error_code()!=0 || mime_begins!=2 || mime_ends!=2 || mime_closed!=1 || field_bytes!="text" || file_bytes!="data\0bytes")return 97;
         if(mime_exchange.body_operation().wait(10000)!=0 || mime_exchange.reply(200,"multipart-stream",10000).wait(10000)!=0 || mime_sent.wait(10000)!=0 || mime_sent.response().body()!="multipart-stream")return 98;
-        http::operation stream_stopped=stream_server.shutdown(1000,10000);
+        VS::Http::operation stream_stopped=stream_server.shutdown(1000,10000);
         if(stream_stopped.wait(10000)!=0 || stream_stopped.error_code()!=0 || stream_stopped.shutdown_forced() || stream_stopped.shutdown_connections()!=1)return 88;
     }
 
 
- http::router router=http::create_router();router.add("GET","/user/:id",7);router.add("GET","/user/me",8);
- http::route_snapshot routes=router.snapshot();http::route_match route=routes.match("GET","/user/a%2Fb?flag&flag=");
+ VS::Http::router router=VS::Http::create_router();router.add("GET","/user/:id",7);router.add("GET","/user/me",8);
+ VS::Http::route_snapshot routes=router.snapshot();VS::Http::route_match route=routes.match("GET","/user/a%2Fb?flag&flag=");
  if(!route.found() || route.id()!=7 || route.parameter_count()!=1 || route.parameter_value(0)!="a/b" || route.query_count()!=2 || route.query_has_equals(0) || !route.query_has_equals(1))return 73;
  if(!router.remove(8) || routes.match("GET","/user/me").id()!=8 || router.snapshot().match("GET","/user/me").id()!=7)return 74;
- http::client_options client_options=http::make_client_options();client_options.set_cookies(true);client_options.set_max_cookie_bytes(8192);
- http::client_options copied_options=client_options;copied_options.set_max_pending_requests(1);
+ VS::Http::client_options client_options=VS::Http::make_client_options();client_options.set_cookies(true);client_options.set_max_cookie_bytes(8192);
+ VS::Http::client_options copied_options=client_options;copied_options.set_max_pending_requests(1);
  if(client_options.max_pending_requests()!=128 || copied_options.max_pending_requests()!=1)return 61;
- http::client cookie_client=http::create_client_with_options(context,client_options);
- http::request cookie_request=http::create_request("GET","http://127.0.0.1:"+to_string(server.port())+"/cookies");
- incoming=server.accept(10000);http::operation cookie_sent=cookie_client.send(cookie_request);
+ VS::Http::client cookie_client=VS::Http::create_client_with_options(context,client_options);
+ VS::Http::request cookie_request=VS::Http::create_request("GET","http://127.0.0.1:"+to_string(server.port())+"/cookies");
+ incoming=server.accept(10000);VS::Http::operation cookie_sent=cookie_client.send(cookie_request);
  if(incoming.wait(10000)!=0)return 62;
- http::response_builder cookie_response=http::create_response(200,"cookies");cookie_response.add_header("Set-Cookie","a=1; Path=/");cookie_response.add_header("Set-Cookie","b=2; Path=/");
+ VS::Http::response_builder cookie_response=VS::Http::create_response(200,"cookies");cookie_response.add_header("Set-Cookie","a=1; Path=/");cookie_response.add_header("Set-Cookie","b=2; Path=/");
  if(incoming.exchange().reply_response(cookie_response,10000).wait(10000)!=0 || cookie_sent.wait(10000)!=0 || cookie_sent.error_code()!=0)return 63;
- http::operation cookie_export=cookie_client.cookies(10000);if(cookie_export.wait(10000)!=0 || cookie_export.error_code()!=0 || cookie_export.cookies().size()!=2)return 64;
- http::cookies saved_cookies=cookie_export.cookies();http::operation cleared=cookie_client.clear_cookies(10000);
+ VS::Http::operation cookie_export=cookie_client.cookies(10000);if(cookie_export.wait(10000)!=0 || cookie_export.error_code()!=0 || cookie_export.cookies().size()!=2)return 64;
+ VS::Http::cookies saved_cookies=cookie_export.cookies();VS::Http::operation cleared=cookie_client.clear_cookies(10000);
  if(cleared.wait(10000)!=0 || cleared.count()!=0)return 65;
- http::operation imported=cookie_client.import_cookies(saved_cookies,10000);if(imported.wait(10000)!=0 || imported.count()!=2)return 66;
- http::retry_options retry_options=http::make_retry_options();retry_options.set_max_attempts(2);retry_options.set_allow_replay(true);retry_options.set_delay_ms(1);retry_options.clear_statuses();retry_options.add_status(503);
- http::attempt_history attempt_history=http::make_attempt_history();cookie_request.set_attempt_history(attempt_history);
+ VS::Http::operation imported=cookie_client.import_cookies(saved_cookies,10000);if(imported.wait(10000)!=0 || imported.count()!=2)return 66;
+ VS::Http::retry_options retry_options=VS::Http::make_retry_options();retry_options.set_max_attempts(2);retry_options.set_allow_replay(true);retry_options.set_delay_ms(1);retry_options.clear_statuses();retry_options.add_status(503);
+ VS::Http::attempt_history attempt_history=VS::Http::make_attempt_history();cookie_request.set_attempt_history(attempt_history);
  cookie_request.set_retry_options(retry_options);incoming=server.accept(10000);cookie_sent=cookie_client.send(cookie_request);
  if(incoming.wait(10000)!=0 || incoming.exchange().reply(503,"retry",10000).wait(10000)!=0)return 67;
  incoming=server.accept(10000);if(incoming.wait(10000)!=0 || incoming.exchange().reply(200,"retried",10000).wait(10000)!=0 || cookie_sent.wait(10000)!=0)return 68;
  if(cookie_sent.error_code()!=0 || cookie_sent.response().attempt_count()!=2 || cookie_sent.response().attempt(0).status()!=503 || cookie_sent.response().attempt(1).number()!=2)return 69;
 
  while(!attempt_history.snapshot().is_final())std::this_thread::sleep(1);
- http::attempt_snapshot attempt_snapshot=attempt_history.snapshot();
+ VS::Http::attempt_snapshot attempt_snapshot=attempt_history.snapshot();
  if(attempt_snapshot.attempt_count()!=2 || attempt_snapshot.error_code()!=0 || attempt_snapshot.is_truncated() || attempt_snapshot.attempt(0).status()!=503 || attempt_snapshot.attempt(1).error_code()!=0)return 70;
  if(attempt_snapshot.message_id()!="" || attempt_snapshot.attempt(0).message_id()!="")return 196;
- http::request invalid_history_request=http::create_request("GET","invalid");invalid_history_request.set_attempt_history(attempt_history);
- http::operation history_failed=cookie_client.send(invalid_history_request);if(history_failed.wait(10000)!=0 || history_failed.error_code()==0)return 71;
+ VS::Http::request invalid_history_request=VS::Http::create_request("GET","invalid");invalid_history_request.set_attempt_history(attempt_history);
+ VS::Http::operation history_failed=cookie_client.send(invalid_history_request);if(history_failed.wait(10000)!=0 || history_failed.error_code()==0)return 71;
  if(attempt_history.snapshot().error_code()==0 || attempt_snapshot.attempt_count()!=2 || attempt_snapshot.error_code()!=0)return 72;
  if(attempt_history.snapshot().message_id()!="network.invalid_argument" || history_failed.message_id()!="network.invalid_argument")return 197;
  cookie_client.close();
 	server.close();
 	client.close();
 	{
-		http::server_options upgrade_server_options = http::make_server_options();
+		VS::Http::server_options upgrade_server_options = VS::Http::make_server_options();
 		upgrade_server_options.set_stream_requests(true);
-		http::server upgrade_server = http::listen_with_options(context, "127.0.0.1", 0, upgrade_server_options);
-		websocket::options upgrade_options = websocket::make_options();
+		VS::Http::server upgrade_server = VS::Http::listen_with_options(context, "127.0.0.1", 0, upgrade_server_options);
+		VS::WebSocket::options upgrade_options = VS::WebSocket::make_options();
 		upgrade_options.add_subprotocol("vero.upgrade");
 		upgrade_options.set_require_subprotocol(true);
-		http::operation upgrade_incoming = upgrade_server.accept(10000);
-		websocket::operation upgrade_connecting = websocket::connect_with_options(context,
+		VS::Http::operation upgrade_incoming = upgrade_server.accept(10000);
+		VS::WebSocket::operation upgrade_connecting = VS::WebSocket::connect_with_options(context,
 			"ws://127.0.0.1:" + to_string(upgrade_server.port()) + "/upgrade", upgrade_options);
 		if (upgrade_incoming.wait(10000) != 0 || upgrade_incoming.error_code() != 0) return 184;
-		http::exchange upgrade_exchange = upgrade_incoming.exchange();
-		Network::upgrade_source upgrade_source = upgrade_exchange.prepare_upgrade();
+		VS::Http::exchange upgrade_exchange = upgrade_incoming.exchange();
+		VS::Network::upgrade_source upgrade_source = upgrade_exchange.prepare_upgrade();
 		if (upgrade_source.consumed() || upgrade_source.protocol() != "websocket" || len(upgrade_source.request_head()) == 0) return 185;
-		websocket::operation upgraded = websocket::accept_upgrade(upgrade_source, upgrade_options);
+		VS::WebSocket::operation upgraded = VS::WebSocket::accept_upgrade(upgrade_source, upgrade_options);
 		if (upgraded.wait(10000) != 0 || upgraded.error_code() != 0 || upgrade_connecting.wait(10000) != 0 ||
 			upgrade_connecting.error_code() != 0 || !upgrade_source.consumed()) return 186;
-		websocket::connection upgrade_peer = upgraded.connection();
-		websocket::connection upgrade_client = upgrade_connecting.connection();
-		websocket::operation upgrade_reading = upgrade_peer.receive(10000);
-		websocket::operation upgrade_sending = upgrade_client.send_binary("upgrade\0bytes", 10000);
+		VS::WebSocket::connection upgrade_peer = upgraded.connection();
+		VS::WebSocket::connection upgrade_client = upgrade_connecting.connection();
+		VS::WebSocket::operation upgrade_reading = upgrade_peer.receive(10000);
+		VS::WebSocket::operation upgrade_sending = upgrade_client.send_binary("upgrade\0bytes", 10000);
 		if (upgrade_sending.wait(10000) != 0 || upgrade_sending.error_code() != 0 || upgrade_reading.wait(10000) != 0 ||
 			upgrade_reading.data() != "upgrade\0bytes") return 187;
-		http::operation upgrade_stopped = upgrade_server.shutdown(10, 10000);
+		VS::Http::operation upgrade_stopped = upgrade_server.shutdown(10, 10000);
 		if (upgrade_stopped.wait(10000) != 0 || upgrade_stopped.error_code() != 0 || upgrade_stopped.shutdown_forced()) return 188;
-		websocket::operation upgrade_closed = upgrade_client.close(1000, "done", 10000);
+		VS::WebSocket::operation upgrade_closed = upgrade_client.close(1000, "done", 10000);
 		if (upgrade_closed.wait(10000) != 0 || !upgrade_closed.clean()) return 189;
 	}
-	if (Network::tls_available())
+	if (VS::Network::tls_available())
 	{
-		Network::tls_options tls = Network::make_tls_options();
+		VS::Network::tls_options tls = VS::Network::make_tls_options();
 		tls.set_certificate_pem(__TEST_CERT_PEM__);
 		tls.set_private_key_pem(__TEST_KEY_PEM__);
 		tls.set_trust_pem(__TEST_CERT_PEM__);
 		tls.use_system_trust(false);
-		websocket::server secure_server = websocket::listen_tls(context, "127.0.0.1", 0, tls);
-		websocket::operation secure_accept = secure_server.accept(10000);
-		websocket::operation secure_connect = websocket::connect_tls(context, "wss://127.0.0.1:" + to_string(secure_server.port()), tls, 10000);
+		VS::WebSocket::server secure_server = VS::WebSocket::listen_tls(context, "127.0.0.1", 0, tls);
+		VS::WebSocket::operation secure_accept = secure_server.accept(10000);
+		VS::WebSocket::operation secure_connect = VS::WebSocket::connect_tls(context, "wss://127.0.0.1:" + to_string(secure_server.port()), tls, 10000);
 		if (secure_accept.wait(10000) != 0 || secure_connect.wait(10000) != 0 || secure_connect.error_code() != 0) return 44;
-		websocket::connection secure_client = secure_connect.connection();
-		websocket::connection secure_peer = secure_accept.connection();
-		websocket::operation secure_read = secure_peer.receive(10000);
-		websocket::operation secure_sent = secure_client.send_text("secure", 10000);
+		VS::WebSocket::connection secure_client = secure_connect.connection();
+		VS::WebSocket::connection secure_peer = secure_accept.connection();
+		VS::WebSocket::operation secure_read = secure_peer.receive(10000);
+		VS::WebSocket::operation secure_sent = secure_client.send_text("secure", 10000);
 		if (secure_read.wait(10000) != 0 || secure_sent.wait(10000) != 0 || secure_read.data() != "secure") return 45;
-		websocket::operation secure_close = secure_client.close(1000, "done", 10000);
+		VS::WebSocket::operation secure_close = secure_client.close(1000, "done", 10000);
 		if (secure_close.wait(10000) != 0 || !secure_close.clean()) return 46;
 		secure_server.close();
-		http::server_options https_options=http::make_server_options();
+		VS::Http::server_options https_options=VS::Http::make_server_options();
         https_options.set_stream_requests(true);https_options.set_request_stream_buffer_bytes(16);https_options.set_tls(tls);
-        http::server https_server=http::listen_with_options(context,"127.0.0.1",0,https_options);
-		http::client https_client = http::create_client(context);
-		http::request https_request = http::create_request("POST", "https://127.0.0.1:" + to_string(https_server.port()));
+        VS::Http::server https_server=VS::Http::listen_with_options(context,"127.0.0.1",0,https_options);
+		VS::Http::client https_client = VS::Http::create_client(context);
+		VS::Http::request https_request = VS::Http::create_request("POST", "https://127.0.0.1:" + to_string(https_server.port()));
 		https_request.set_ca_file(__TEST_CERT_PATH__);https_request.set_body("secure-input");
-		http::operation https_accept = https_server.accept(10000);
-		http::operation https_sent = https_client.send(https_request);
+		VS::Http::operation https_accept = https_server.accept(10000);
+		VS::Http::operation https_sent = https_client.send(https_request);
 		if (https_accept.wait(10000) != 0 || https_accept.error_code() != 0) return 47;
-		http::exchange https_exchange = https_accept.exchange();
+		VS::Http::exchange https_exchange = https_accept.exchange();
 		if(!https_exchange.has_body_stream() || https_exchange.body_operation().wait(10000)!=0 || https_exchange.body_operation().request_body_result().body_bytes()!=12 || https_exchange.body_stream().read(16)!="secure-input")return 87;
-        Network::byte_pipe https_output=Network::create_byte_pipe(context,32);Network::writable_stream https_writer=https_output.writer();
+        VS::Network::byte_pipe https_output=VS::Network::create_byte_pipe(context,32);VS::Network::writable_stream https_writer=https_output.writer();
         https_writer.write("secure-body");https_writer.finish();
-        http::response_builder https_response=http::create_response(200,"");https_response.add_trailer("X-Result","complete");
-        http::response_stream_operation https_reply=https_exchange.reply_stream(https_response,https_output.reader(),-1,10000);
+        VS::Http::response_builder https_response=VS::Http::create_response(200,"");https_response.add_trailer("X-Result","complete");
+        VS::Http::response_stream_operation https_reply=https_exchange.reply_stream(https_response,https_output.reader(),-1,10000);
         if(https_reply.operation().wait(10000)!=0 || https_reply.operation().error_code()!=0 || https_sent.wait(10000)!=0 || https_sent.response().body()!="secure-body" || https_sent.response().trailer("X-Result",0)!="complete")return 48;
 		https_server.close(); https_client.close();
 	}
-	websocket::options ws_options = websocket::make_options();
-	http::sse_options sse_options = http::make_sse_options();
+	VS::WebSocket::options ws_options = VS::WebSocket::make_options();
+	VS::Http::sse_options sse_options = VS::Http::make_sse_options();
 	sse_options.set_reconnect(0, 0, 0);
 	sse_options.set_limits(1024, 4096, 16384, 2);
-	http::server sse_server = http::listen(context, "127.0.0.1", 0);
-	http::operation sse_accept = sse_server.accept(10000);
-	http::sse_client sse_client = http::connect_sse_with_options(context, "http://127.0.0.1:" + to_string(sse_server.port()), sse_options);
+	VS::Http::server sse_server = VS::Http::listen(context, "127.0.0.1", 0);
+	VS::Http::operation sse_accept = sse_server.accept(10000);
+	VS::Http::sse_client sse_client = VS::Http::connect_sse_with_options(context, "http://127.0.0.1:" + to_string(sse_server.port()), sse_options);
 	if (sse_accept.wait(10000) != 0) return 57;
-	http::response_builder sse_response = http::create_response(200, "");
+	VS::Http::response_builder sse_response = VS::Http::create_response(200, "");
 	sse_response.set_header("Content-Type", "text/event-stream");
-	Network::byte_pipe sse_output=Network::create_byte_pipe(context,64);Network::writable_stream sse_writer=sse_output.writer();
-    http::response_stream_operation sse_sending=sse_accept.exchange().reply_stream(sse_response,sse_output.reader(),-1,10000);
+	VS::Network::byte_pipe sse_output=VS::Network::create_byte_pipe(context,64);VS::Network::writable_stream sse_writer=sse_output.writer();
+    VS::Http::response_stream_operation sse_sending=sse_accept.exchange().reply_stream(sse_response,sse_output.reader(),-1,10000);
     if(sse_writer.write("id: probe\ndata: hello\n\n")!=23)return 58;
 	int sse_state = 0;
 	for (int attempt = 0; attempt < 1000 && sse_state == 0; attempt++) { sse_state = sse_client.poll(); std::this_thread::sleep(1); }
@@ -616,27 +629,27 @@ int main()
     sse_writer.finish();if(sse_sending.operation().wait(10000)!=0 || sse_sending.operation().error_code()!=0)return 89;
 	sse_client.close();
 	sse_server.close();
-	ws_options.set_compression(websocket::compression_supported());
+	ws_options.set_compression(VS::WebSocket::compression_supported());
 	ws_options.set_receive_fragments(true);
 	ws_options.set_limits(1048576, 2097152, 128);
 	ws_options.set_idle_timeout(30000, true);
 	ws_options.add_subprotocol("vero.test");
 	ws_options.set_require_subprotocol(true);
-	websocket::server ws_server = websocket::listen_with_options(context, "127.0.0.1", 0, ws_options);
-	websocket::operation ws_accept = ws_server.accept(10000);
+	VS::WebSocket::server ws_server = VS::WebSocket::listen_with_options(context, "127.0.0.1", 0, ws_options);
+	VS::WebSocket::operation ws_accept = ws_server.accept(10000);
 	ws_options.set_receive_fragments(false);
-	websocket::operation ws_connect = websocket::connect_with_options(context, "ws://127.0.0.1:" + to_string(ws_server.port()), ws_options);
+	VS::WebSocket::operation ws_connect = VS::WebSocket::connect_with_options(context, "ws://127.0.0.1:" + to_string(ws_server.port()), ws_options);
 	if (ws_accept.wait(10000) != 0 || ws_connect.wait(10000) != 0) return 8;
-	websocket::connection ws_client = ws_connect.connection();
-	websocket::connection ws_peer = ws_accept.connection();
+	VS::WebSocket::connection ws_client = ws_connect.connection();
+	VS::WebSocket::connection ws_peer = ws_accept.connection();
 	if (ws_client.subprotocol() != "vero.test" || ws_peer.subprotocol() != "vero.test") return 56;
 	if (ws_client.closed()) return 9;
-	websocket::operation message = ws_peer.receive(10000);
-	websocket::operation ws_sent = ws_client.send_text("hello", 10000);
+	VS::WebSocket::operation message = ws_peer.receive(10000);
+	VS::WebSocket::operation ws_sent = ws_client.send_text("hello", 10000);
 	if (message.wait(10000) != 0 || ws_sent.wait(10000) != 0 || !message.is_text() || message.data() != "hello") return 10;
-	websocket::operation fragment = ws_client.send_text_fragment("left", false, 10000);
+	VS::WebSocket::operation fragment = ws_client.send_text_fragment("left", false, 10000);
 	if (fragment.wait(10000) != 0 || fragment.error_code() != 0) return 49;
-	websocket::operation invalid_message = ws_client.send_text("other", 10000);
+	VS::WebSocket::operation invalid_message = ws_client.send_text("other", 10000);
 	if (invalid_message.wait(10000) != 0 || invalid_message.error_code() == 0) return 50;
 	fragment = ws_client.send_text_fragment("-right", true, 10000);
 	if (fragment.wait(10000) != 0 || fragment.error_code() != 0) return 51;
@@ -653,26 +666,26 @@ int main()
 		final_piece = message.is_final();
 	}
 	if (combined != "left-right") return 53;
-	websocket::operation ping = ws_client.ping("probe", 10000);
+	VS::WebSocket::operation ping = ws_client.ping("probe", 10000);
 	if (ping.wait(10000) != 0 || ping.error_code() != 0) return 54;
-	websocket::control_event control = ws_client.try_control();
+	VS::WebSocket::control_event control = ws_client.try_control();
 	if (control.has_value() && (control.is_ping() || control.payload() != "probe")) return 55;
 	if (context.memory_limit() != 268435456 || context.peak_retained_bytes() < context.retained_bytes()) return 56;
-	websocket::operation close = ws_client.close(1000, "done", 10000);
+	VS::WebSocket::operation close = ws_client.close(1000, "done", 10000);
 	if (close.wait(10000) != 0 || !close.clean()) return 11;
 	ws_server.close();
 	context.shutdown();
 	if (!context.closed()) return 12;
-	http::sse_reader sse = http::make_sse_reader();
+	VS::Http::sse_reader sse = VS::Http::make_sse_reader();
 	if (sse.message_id() != "") return 199;
-	string event_bytes = http::encode_sse("first\nsecond", "update", "one");
+	string event_bytes = VS::Http::encode_sse("first\nsecond", "update", "one");
 	if (sse.feed(event_bytes, true) != len(event_bytes) || sse.state() != 1) return 13;
 	if (sse.event_data() != "first\nsecond" || sse.event_type() != "update" || sse.event_id() != "one") return 14;
 	if (sse.feed("", true) != 0 || sse.state() != 2 || sse.last_event_id() != "one") return 15;
 	sse.reset();
 	if (sse.feed("retry: 12\n\n", false) != 11 || sse.retry_ms() != 12 || sse.last_event_id() != "") return 16;
-	if (http::encode_sse_comment("keep\nalive") != ": keep\n: alive\n") return 17;
-	sse = http::make_sse_reader_with_limits(8, 3);
+	if (VS::Http::encode_sse_comment("keep\nalive") != ": keep\n: alive\n") return 17;
+	sse = VS::Http::make_sse_reader_with_limits(8, 3);
 	sse.feed("data: large\n\n", true);
 	if (sse.state() != 3 || sse.error_code() == 0 || sse.error() == "") return 18;
 	if (sse.message_id() != "network.limit") return 200;
@@ -758,26 +771,26 @@ int main()
 	if (bExplicitClose)
 	{
 		for (const auto* Negative :
-		    {"int main(){Network::context missing=nullptr;Network::resolve(missing,\"localhost\",80,1000);return 0;}",
+		    {"int main(){VS::Network::context missing=nullptr;VS::Network::resolve(missing,\"localhost\",80,1000);return 0;}",
 		        R"VS(int main(){
-Network::context c=Network::create_context(false);
-Network::operation op=Network::resolve(c,"localhost",80,5000);
+VS::Network::context c=VS::Network::create_context(false);
+VS::Network::operation op=VS::Network::resolve(c,"localhost",80,5000);
 op.wait(5000);
-op.on_complete([c](Network::operation completed)mutable->void{c.dispatch(1);});
+op.on_complete([c](VS::Network::operation completed)mutable->void{c.dispatch(1);});
 c.dispatch(1);return 0;})VS",
 		        R"VS(int main(){
-Network::context c=Network::create_context(false);
-Network::operation op=Network::resolve(c,"localhost",80,5000);
+VS::Network::context c=VS::Network::create_context(false);
+VS::Network::operation op=VS::Network::resolve(c,"localhost",80,5000);
 op.wait(5000);
-op.on_complete([](Network::operation completed)->void{assert(false);});
+op.on_complete([](VS::Network::operation completed)->void{assert(false);});
 c.dispatch(1);return 0;})VS",
 		        R"VS(int main(){
-Network::context c=Network::create_context(false);
-Network::operation op=Network::resolve(c,"localhost",80,5000);
-op.on_complete([](Network::operation completed)->void{});
-op.on_complete([](Network::operation completed)->void{});return 0;})VS",
-		        "int main(){Network::upgrade_source "
-		        "missing=nullptr;websocket::accept_upgrade(missing,websocket::make_options());return 0;}"})
+VS::Network::context c=VS::Network::create_context(false);
+VS::Network::operation op=VS::Network::resolve(c,"localhost",80,5000);
+op.on_complete([](VS::Network::operation completed)->void{});
+op.on_complete([](VS::Network::operation completed)->void{});return 0;})VS",
+		        "int main(){VS::Network::upgrade_source "
+		        "missing=nullptr;VS::WebSocket::accept_upgrade(missing,VS::WebSocket::make_options());return 0;}"})
 		{
 			auto NegativeCode = VeroScriptCompile::CompileSource(Negative, Root + "/network-null-argument.vs", Options);
 			if (!NegativeCode.bSuccess)

@@ -187,7 +187,9 @@ project(ProjectInitializationStandards LANGUAGES CXX)
 enable_testing()
 foreach(standard 17 20)
   add_executable(init${{standard}} main.cpp "{(ROOT / 'VeroScriptCli/Private/VeroScriptCliProject.cpp').as_posix()}")
-  target_include_directories(init${{standard}} PRIVATE "{(ROOT / 'VeroScriptCli/Private').as_posix()}")
+  target_include_directories(init${{standard}} PRIVATE
+    "{(ROOT / 'VeroScriptCli/Private').as_posix()}"
+    "{(ROOT / 'VeroScriptPackageManager/Public').as_posix()}")
   set_target_properties(init${{standard}} PROPERTIES CXX_STANDARD ${{standard}} CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
   if(MSVC)
     target_compile_options(init${{standard}} PRIVATE /W4 /WX /utf-8 /permissive-)
@@ -393,6 +395,30 @@ endforeach()
 			encoding='utf-8', errors='replace', timeout=60)
 		self.assertNotEqual(wrong_build.returncode, 0)
 		self.assertIn('does not match the selected VeroScript SDK build', ' '.join((wrong_build.stdout + wrong_build.stderr).split()))
+
+	def test_cpp_sdk_version_file_rejects_same_major_version_substitution(self):
+		writer = ROOT / 'Resources/Tools/CMake/write-cmake-package-version.cmake'
+		source = self.work / 'source'
+		source.mkdir()
+		for label, installed, incompatible in (
+				('current', '0.4.1', '0.3.1'), ('older', '0.3.1', '0.4.1'), ('independent', '7.8.2', '7.8.1')):
+			with self.subTest(installed=installed, incompatible=incompatible):
+				prefix = self.work / label
+				prefix.mkdir()
+				(prefix / 'VeroScriptCppConfig.cmake').write_text(
+					f'set(VeroScriptCpp_VERSION "{installed}")\n', encoding='utf-8')
+				self.run_cmake('-DOUTPUT_FILE=' + str(prefix / 'VeroScriptCppConfigVersion.cmake'),
+					'-DPACKAGE_SEMANTIC_VERSION=' + installed, '-DPACKAGE_POINTER_SIZE=' + str(struct.calcsize('P')),
+					'-DPACKAGE_EXACT_VERSION:BOOL=ON', '-P', writer)
+				(source / 'CMakeLists.txt').write_text(
+					'cmake_minimum_required(VERSION 3.25)\nproject(CppSdkVersion LANGUAGES NONE)\n'
+					f'find_package(VeroScriptCpp {incompatible} QUIET CONFIG NO_DEFAULT_PATH PATHS "{prefix.as_posix()}")\n'
+					'if(VeroScriptCpp_FOUND)\n'
+					'  message(FATAL_ERROR "Accepted a different C++ SDK product version")\n'
+					'endif()\n'
+					f'find_package(VeroScriptCpp {installed} EXACT CONFIG REQUIRED NO_DEFAULT_PATH PATHS "{prefix.as_posix()}")\n',
+					encoding='utf-8')
+				self.run_cmake('-S', source, '-B', self.work / ('build-' + label))
 
 	def test_installed_cpp_keeps_core_identity_and_package_prefix(self):
 		core_template = (ROOT / 'VeroScript/Resources/Tools/CMake/VeroScriptConfig.cmake.in').read_text(encoding='utf-8')
@@ -707,13 +733,19 @@ endforeach()
 		source.mkdir()
 		template = (ROOT / 'VeroScript/Resources/Tools/CMake/VeroScriptConfig.cmake.in').read_text(encoding='utf-8')
 		writer = ROOT / 'Resources/Tools/CMake/write-cmake-package-version.cmake'
+		native = json.loads((ROOT / 'Resources/Tools/Packaging/ReleaseVersions.json').read_text(encoding='utf-8'))['nativeVersion']
+		major, minor, patch = map(int, native.split('.'))
+		next_patch = f'{major}.{minor}.{patch + 1}'
+		next_minor = f'{major}.{minor + 1}.0'
+		old_native = '0.2.1'
 		prefixes = []
 		pointer_size = struct.calcsize('P')
 		other_pointer_size = 4 if pointer_size == 8 else 8
 		for sdk_version, native_version, sdk_pointer_size in (
 				('0.1.2', None, pointer_size), ('9.0.0', '0.2.0', pointer_size),
-				('8.0.0', '1.0.0', pointer_size), ('7.1.0', '0.2.2', other_pointer_size),
-				('7.0.0', '0.2.2', pointer_size), ('6.0.0', '0.2.1', pointer_size)):
+				('8.0.0', next_minor, pointer_size), ('7.1.0', next_patch, other_pointer_size),
+				('7.0.0', next_patch, pointer_size), ('6.0.0', native, pointer_size),
+				('5.0.0', old_native, pointer_size)):
 			prefix = self.work / sdk_version
 			prefixes.append(prefix.as_posix())
 			directory = prefix / 'lib/cmake/VeroScript'
@@ -742,9 +774,10 @@ endforeach()
 			'find_package(VeroScript ${EXPECTED_SDK_VERSION} EXACT CONFIG REQUIRED)\n'
 			'vs_select_source_core(selected_sdk selected_core)\n', encoding='utf-8')
 		for mode, requirement, expected_sdk, expected_native in (
-				('minimum', '', '8.0.0', '1.0.0'),
-				('bounded', '>=0.2.1 <0.3.0', '7.0.0', '0.2.2'),
-				('exact', '0.2.1', '6.0.0', '0.2.1')):
+				('official', '', '6.0.0', native),
+				('custom-minimum', f'>={native}', '8.0.0', next_minor),
+				('bounded', f'>={native} <{next_minor}', '7.0.0', next_patch),
+				('exact', native, '6.0.0', native)):
 			with self.subTest(mode=mode):
 				build = self.work / mode
 				args = ['-DVEROSCRIPT_JSON_CORE_REQUIREMENT=' + requirement] if requirement else [
@@ -753,8 +786,14 @@ endforeach()
 					'-DEXPECTED_SDK_VERSION=' + expected_sdk, '-DVS_VEROSCRIPT_JSON_VERSION=0.2.7', *args)
 				receipt = json.loads((build / 'veroscript-feature-Json.json').read_text(encoding='utf-8'))
 				self.assertEqual((receipt['coreVersion'], receipt['coreNativeVersion']), (expected_sdk, expected_native))
-				self.assertEqual(receipt['requirements']['core'], requirement or '>=0.2.1')
+				self.assertEqual(receipt['requirements']['core'], requirement or native)
 				self.assertEqual(receipt['version'], '0.2.7')
+		result = subprocess.run([CMAKE, '-S', str(source), '-B', str(self.work / 'below-source-minimum'),
+			'-DCMAKE_PREFIX_PATH=' + str(self.work / '5.0.0'), '-DEXPECTED_SDK_VERSION=5.0.0',
+			'-DVEROSCRIPT_JSON_CORE_REQUIREMENT=' + old_native], cwd=self.work, text=True,
+			capture_output=True, encoding='utf-8', errors='replace', timeout=180)
+		self.assertNotEqual(result.returncode, 0)
+		self.assertIn(f'VeroScript source requires Core >={native}; selected {old_native}', result.stdout + result.stderr)
 
 	def test_root_bindings_use_the_selected_sdk_product_versions(self):
 		build = self.work / 'root'

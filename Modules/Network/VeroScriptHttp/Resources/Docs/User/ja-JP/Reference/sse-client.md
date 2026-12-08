@@ -28,9 +28,9 @@
 
 ## スクリプト API
 
-`http::make_sse_options()` で `http::sse_options` を作成します。設定メソッドは `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` で無効化）、`set_request(request)`、`set_backend(id)` です。
+`VS::Http::make_sse_options()` で `VS::Http::sse_options` を作成します。設定メソッドは `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` で無効化）、`set_request(request)`、`set_backend(id)` です。
 
-`http::connect_sse(context, url)` と `http::connect_sse_with_options(context, url, options)` は `http::sse_client` を返します。URL 引数は設定したリクエストの URL より優先されます。`poll()` で処理を進め、`close()` で終了します。`event_data()`、`event_type()`、`event_id()` は `poll()` が `1` を返した直後に読み取ります。ほかに `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（ミリ秒）、`error_code()`、`error()`、診断 ID を返す `message_id()` が使えます。
+`VS::Http::connect_sse(context, url)` と `VS::Http::connect_sse_with_options(context, url, options)` は `VS::Http::sse_client` を返します。URL 引数は設定したリクエストの URL より優先されます。`poll()` で処理を進め、`close()` で終了します。`event_data()`、`event_type()`、`event_id()` は `poll()` が `1` を返した直後に読み取ります。ほかに `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（ミリ秒）、`error_code()`、`error()`、診断 ID を返す `message_id()` が使えます。
 
 サーバーから SSE を継続して送るには、`text/event-stream` を設定して [`reply_stream`](streaming.md) を使います。バッファーにまとめた応答には `create_response` と `reply_response` を使います。
 

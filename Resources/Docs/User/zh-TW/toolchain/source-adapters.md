@@ -1,6 +1,6 @@
 # 語言配接模組
 
-請從 0.3.1 發行集合選擇符合宿主作業系統與架構的下載。原生嵌入時，依配接模組的需求準備同一發行版本的 [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) 和[位元組碼 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md)。[WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) 另行提供。
+請從所用 VeroScript 版本的發行集合選擇符合宿主作業系統與架構的下載。原生嵌入時，依配接模組的需求準備同一發行版本的 [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) 和[位元組碼 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md)。[WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) 另行提供。
 
 <a id="javascript"></a>
 
@@ -26,9 +26,9 @@
 
 ## Lua
 
-解壓縮符合宿主的 Lua SDK，使用具備 64 位元有號整數和雙精度浮點數的 PUC Lua 5.4。將 `share/lua/5.4/?.lua` 加入 `LUA_PATH`，將原生模組比對路徑（例如 `lib/lua/5.4/?.dll` 或 `lib/lua/5.4/?.so`）加入 `LUA_CPATH`，再以 `require("veroscript")` 載入。Windows 的解譯器與模組應使用同一個共用 Lua DLL。
+解壓縮符合宿主的 Lua SDK，使用具備 64 位元有號整數和雙精度浮點數的 PUC Lua 5.4。將 `share/lua/5.4/?.lua` 加入 `LUA_PATH`，將原生模組比對路徑（例如 `lib/lua/5.4/?.dll` 或 `lib/lua/5.4/?.so`）加入 `LUA_CPATH`，再以 `require("veroscript")` 載入。在 Windows 請使用 SDK 隨附的 `bin/VeroScriptLuaInterpreter.exe`，讓直譯器與模組使用相同的 Lua DLL。
 
-以 `lua <installed-directory>/vs-lua.lua` 執行 `check`、`transpile` 或 `bindgen`，處理 Lua 原始碼。這些工具使用 Lua 5.4。CMake AOT 輔助工具另需相符的 VeroScript CLI，產生的原生程式碼需要 C++ 編譯器。
+以 `lua "<sdk>/share/lua/5.4/vs-lua.lua"` 執行 `check`、`transpile` 或 `bindgen`，處理 Lua 原始碼。這些工具使用 Lua 5.4。CMake AOT 輔助工具另需相符的 VeroScript CLI，產生的原生程式碼需要 C++ 編譯器。
 
 <a id="rust"></a>
 

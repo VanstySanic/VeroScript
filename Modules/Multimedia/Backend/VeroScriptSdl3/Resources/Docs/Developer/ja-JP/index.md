@@ -20,7 +20,7 @@ cmake --install build/visual --config Release --component VeroScriptVisual --pre
 
 ルート音声ビルドは `VEROSCRIPT_BUILD_AUDIO=ON`、SDL 実装は加えて `VEROSCRIPT_BUILD_SDL3=ON` と `VEROSCRIPT_SDL3_AUDIO=ON` を使用します。基盤の単独ビルドも Audio に対応します。Linux の実ドライバーはダミーデバイスのテストと別に検証してください。
 
-`VEROSCRIPT_SDL3_CONTROLLERS` は既定 ON、OFF はネイティブ入力だけを無効化します。各機器を一度だけ開き、別スレッドでの最終解放も所有スレッドで回収します。ホストの背景入力設定は変更しません。ジャイロ、パッドのタッチ面、トラックボール、高度な力覚は対象外です。音声は `VEROSCRIPT_SDL3_AUDIO` で個別に有効化でき、カメラ、SDL_Renderer、独立 Haptic は無効のままです。バージョンは変更せず、ホスト・提供者・バインディング・SDK を一緒に再ビルドしてください。
+`VEROSCRIPT_SDL3_CONTROLLERS` は既定 ON、OFF はネイティブ入力だけを無効化します。各機器を一度だけ開き、別スレッドでの最終解放も所有スレッドで回収します。ホストの背景入力設定は変更しません。ジャイロ、パッドのタッチ面、トラックボール、高度な力覚は対象外です。音声は `VEROSCRIPT_SDL3_AUDIO` で個別に有効化でき、カメラ、SDL_Renderer、独立 Haptic は無効のままです。ホスト・提供者・バインディング・SDK を一緒に再ビルドしてください。
 
 `VeroScriptSdl3ControllerTests` は SDL 仮想機器で列挙、接続変更、マッピング、独立状態、振動、範囲、破棄を検証します。メモリ提供者とスクリプトのテストも含みます。物理機器および Apple／モバイル／ブラウザのドライバーは別途実機検証が必要です。
 

@@ -1,10 +1,12 @@
 # VeroScript for VS Code
 
-Some editor versions restrict terminal processes in an empty workspace. If Run/Check refuses the script's working directory, open that directory as a workspace. Domain attachment does not use a terminal.
+In a trusted local VS Code 1.148.0 desktop window with no folder or terminal open, **Run File** and **Check File** prompt you to open the script folder if the task’s working directory differs from your home directory. Choose **Open Script Folder**, reopen the script in the new window, then retry the command. With a terminal already open, VS Code decides whether it can reuse it. If VS Code still refuses to start a new terminal, open the script folder and retry. Domain attachment does not use a terminal.
 
 ## Quick start
 
 Install the local VSIX in desktop VS Code 1.106.0+. Extract a matching Runtime for the extension host, run **VeroScript: Select Runtime**, and select the root containing all three programs, stdlib and localization.
+
+When the Runtime path is unset, the extension uses the first complete installation on PATH that reports the extension version. Run, Check, LSP, Debug and the GUI companion share this selection. An unavailable or incompatible Runtime is reported with its path and detected version when available. Use **Select Runtime** to choose a matching installation; the existing setting stays in place until the selection succeeds.
 
 Save a .vs file, then use **Run File**, **Check File** or **Debug File**. Basic coloring/snippets work without Runtime. WSL/SSH/container sessions need a Runtime inside that host.
 

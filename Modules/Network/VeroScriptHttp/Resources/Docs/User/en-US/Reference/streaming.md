@@ -13,12 +13,12 @@ server.Shutdown(grace,operation_options) stops new connections/requests and pend
 ## Examples
 
 ```VeroScript
-Network::byte_pipe output = Network::create_byte_pipe(context, 65536);
-http::response_builder response = http::create_response(200, "");
+VS::Network::byte_pipe output = VS::Network::create_byte_pipe(context, 65536);
+VS::Http::response_builder response = VS::Http::create_response(200, "");
 response.set_header("Content-Type", "text/event-stream");
-http::response_stream_operation sending = exchange.reply_stream(response, output.reader(), -1, -1);
-Network::writable_stream writer = output.writer();
-writer.write(http::encode_sse("hello", "", ""));
+VS::Http::response_stream_operation sending = exchange.reply_stream(response, output.reader(), -1, -1);
+VS::Network::writable_stream writer = output.writer();
+writer.write(VS::Http::encode_sse("hello", "", ""));
 // On WouldBlock yield; retry the unaccepted suffix on a later tick.
 writer.finish();
 ```

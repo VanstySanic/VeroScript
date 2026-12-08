@@ -119,7 +119,7 @@ extern "C" VEROSCRIPT_STB_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL ver
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-stb", sizeof("veroscript-stb"));
-		std::memcpy(Descriptor.Version, "0.3.1", sizeof("0.3.1"));
+		std::memcpy(Descriptor.Version, "0.4.1", sizeof("0.4.1"));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::Provider);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = Stb::Register;

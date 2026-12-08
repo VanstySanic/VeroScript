@@ -200,7 +200,7 @@ veroscript_font_backend_query(std::uint32_t Version, std::uint32_t Size, void *O
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-font-backend", sizeof("veroscript-font-backend"));
-		std::memcpy(Descriptor.Version, "0.3.1", sizeof("0.3.1"));
+		std::memcpy(Descriptor.Version, "0.4.1", sizeof("0.4.1"));
 		Descriptor.Roles =
 		    NativeExtensionRole(ENativeExtensionRole::Provider) | NativeExtensionRole(ENativeExtensionRole::Bindings);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;

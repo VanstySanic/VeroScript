@@ -28,9 +28,9 @@
 
 ## 脚本
 
-通过 `http::make_sse_options()` 创建 `http::sse_options`，可调用 `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` 关闭空闲超时）、`set_request(request)` 和 `set_backend(id)`。
+通过 `VS::Http::make_sse_options()` 创建 `VS::Http::sse_options`，可调用 `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`、`set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`、`set_idle_timeout(milliseconds)`（`-1` 关闭空闲超时）、`set_request(request)` 和 `set_backend(id)`。
 
-`http::connect_sse(context, url)` 和 `http::connect_sse_with_options(context, url, options)` 返回 `http::sse_client`。URL 参数覆盖选项中请求的 URL。调用 `poll()` 推进处理，调用 `close()` 关闭。`poll()` 返回 `1` 后可读取 `event_data()`、`event_type()` 和 `event_id()`。其他访问器包括 `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（毫秒）、`error_code()`、`error()` 和返回诊断 ID 的 `message_id()`。
+`VS::Http::connect_sse(context, url)` 和 `VS::Http::connect_sse_with_options(context, url, options)` 返回 `VS::Http::sse_client`。URL 参数覆盖选项中请求的 URL。调用 `poll()` 推进处理，调用 `close()` 关闭。`poll()` 返回 `1` 后可读取 `event_data()`、`event_type()` 和 `event_id()`。其他访问器包括 `last_event_id()`、`response_status()`、`reconnect_count()`、`reconnect_remaining()`（毫秒）、`error_code()`、`error()` 和返回诊断 ID 的 `message_id()`。
 
 服务端持续发送 SSE 时，使用 [`reply_stream`](streaming.md) 并设置 `text/event-stream`。缓冲响应使用 `create_response` 和 `reply_response`。
 

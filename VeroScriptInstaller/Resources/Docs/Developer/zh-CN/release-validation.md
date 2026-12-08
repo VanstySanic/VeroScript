@@ -27,7 +27,7 @@ python Resources/Tools/Packaging/verify-veroscript-release.py --release-director
 `--require-complete` 核对该目标的必需业务集合并拒绝 partial 业务，不执行或认证目标运行、设备、图形、安装生命周期、签名或公证验收。`--check-source` 额外将验证器覆盖的公开载荷与其当前源码正本比较，不证明二进制已由该源码重新构建；仅审计较早的有效新格式集合所记录的契约时才省略。`--version` 要求每条选中业务引用具有该真实版本，不代表集合统一版本。
 
 ```powershell
-./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource -RequireSignedInstallers
+./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource
 ```
 
 ## 验收证据与最终复核

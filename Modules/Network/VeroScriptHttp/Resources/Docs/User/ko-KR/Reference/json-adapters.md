@@ -7,7 +7,7 @@ TrySetJsonBody 는 완전히 인코딩한 뒤 본문과 Content-Type 을 원자�
 ## 예제
 
 ```cmake
-find_package(VeroScriptHttp 0.3.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptHttp 0.4.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::HttpJson)
 ```
 

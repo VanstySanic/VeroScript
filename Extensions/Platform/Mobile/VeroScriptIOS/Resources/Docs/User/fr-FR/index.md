@@ -26,6 +26,8 @@ Sur iOS, créez le programme avec `VSMAotProgram.programWithFactory:error:` et c
 
 <a id="ios-application-resources"></a>
 
+Pour une application compilée, créez le conteneur public `.vsapp` avec la CLI de bureau correspondante. Intégrez-le au bundle de l’app et transmettez ses octets sous forme de `NSData` à `executePackage:fileLabel:error:` dans la file de travail. Fournissez une étiquette de fichier absolue. Voir [Paquets et distribution](../../../../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/packages.md).
+
 Liez le `VeroScriptIOS.xcframework` statique avec Foundation/libc++ ; son module expose aussi `VeroScriptInterop.h` aux consommateurs de l’ABI C. Copiez la bibliothèque standard sans aplatir les répertoires. Dans l’exemple, `stdlibURL` est l’URL vérifiée du répertoire déployé et `cacheURL` un répertoire existant, accessible en écriture et appartenant à l’application. Appelez depuis un worker hôte. Le moteur copie la configuration, dont `sourceResources` ; les labels virtuels absolus doivent correspondre aux imports. Recréez le moteur après une mise à jour des ressources.
 
 ```objc

@@ -46,11 +46,11 @@ auto operation = task.Operation();
 ## 脚本
 
 ```vs
-websocket::reconnect_policy policy=websocket::make_reconnect_policy();
+VS::WebSocket::reconnect_policy policy=VS::WebSocket::make_reconnect_policy();
 policy.set_limits(3,15000);
 policy.set_backoff(100,2000,true);
-websocket::reconnect_task task=websocket::connect_with_retry(context,url,options,policy);
-websocket::operation opening=task.operation();
+VS::WebSocket::reconnect_task task=VS::WebSocket::connect_with_retry(context,url,options,policy);
+VS::WebSocket::operation opening=task.operation();
 ```
 
 policy 按值复制，提供 max_attempts、max_elapsed_ms 与 set_retry_protocol_errors。

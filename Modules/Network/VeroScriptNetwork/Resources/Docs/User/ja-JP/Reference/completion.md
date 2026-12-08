@@ -18,10 +18,10 @@ class CompletionFlag
 public:
 	bool done = false;
 };
-Network::context context = Network::create_context(false);
+VS::Network::context context = VS::Network::create_context(false);
 CompletionFlag flag = CompletionFlag();
-Network::operation operation = Network::resolve(context, "localhost", 80, 5000);
-operation.on_complete([flag](Network::operation completed) mutable -> void
+VS::Network::operation operation = VS::Network::resolve(context, "localhost", 80, 5000);
+operation.on_complete([flag](VS::Network::operation completed) mutable -> void
 {
 	assert(completed.done());
 	print(completed.message_id());

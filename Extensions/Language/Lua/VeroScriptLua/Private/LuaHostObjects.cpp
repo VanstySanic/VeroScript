@@ -3,7 +3,7 @@
 
 #include "LuaInternal.h"
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	FHostObjects::~FHostObjects()
 	{

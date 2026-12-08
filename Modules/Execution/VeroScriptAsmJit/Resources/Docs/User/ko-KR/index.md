@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++는 `SetJitBackendPath`, C는 `vs_interop_session_set_jit_backend`와 `vs_interop_session_get_jit_backend_info`, C#은 `SetJitBackend`와 `GetJitBackendInfo`, Python은 `set_jit_backend`와 `get_jit_backend_info`를 사용합니다. 실행 정책은 별도로 선택합니다. 팩터리, 인스턴스, 작업자나 보관 실행 산출물이 필요로 하는 동안 모듈을 유지합니다.
 
-공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.3.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
+공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.4.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
 
 <a id="jit-execution-diagnostics"></a>
 

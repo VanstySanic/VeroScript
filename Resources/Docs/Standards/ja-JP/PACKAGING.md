@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Runtime、CoreSDK、Interop、Resources はルート直下、Cpp、CSharp、Pyth
 製品と対象は独立した版を持てる。`ReleaseVersions.json` は既定値で、集合全体の製品版ではない。共有配布も版を明示し、他対象が参照する内容を対象更新で黙って上書きしない。索引は版とマニフェストハッシュを固定し、暗黙の最新版を解決しない。NuGet、wheel、sdist、プラグイン、バイナリの実版を保持し、改名や架空タグを禁止する。
 
 ネイティブ版、製品版、公開 ABI、ビルド識別、形式版は別記する。Cpp/Core、GUI 追加/基本プラグイン、モジュール依存を実版、ABI、識別、ライブラリハッシュで検証する。外部公開済みの同一識別を別内容に黙って置換しない。未公開のローカル候補の再構築はハッシュを更新し、影響する検証を無効にする。製品の版方針も明示する。
+
+VeroScript の新しいデータ形式系列に `major.minor.patch` を使う場合は、パッチ番号 `1` から始める。既存の ABI とサービスプロトコルは、それぞれのバージョン管理規則に従う。
 
 同一パッケージ識別は一つの内容に対応する。同 ID/版の異なる NuGet や sdist を複数の対象フォルダーに置いて名前で区別しない。差は TFM、RID、ABI、プラットフォームタグで表し、統合不能なら既存 ID/版契約を破らず別の配布識別を明示する。
 

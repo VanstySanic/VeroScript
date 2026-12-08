@@ -47,7 +47,7 @@ namespace VeroScript::NetworkBinding
 				return Service->MakeUpgradeSource(V.Context, std::move(Source), Out, E);
 			},
 			Error,
-			"Network::upgrade_source",
+			"VS::Network::upgrade_source",
 			{},
 			false,
 			true);

@@ -70,6 +70,7 @@ int main(int Count, char** Args)
 			std::cerr << Error << '\n';
 			return 5;
 		}
+		std::shared_ptr<FNativeServiceInstance> PlatformInstance;
 		for (const auto& Provider : Providers)
 		{
 			if (Provider.ServiceId != Platform::ServiceId)
@@ -82,13 +83,13 @@ int main(int Count, char** Args)
 			}
 			FNativeServiceCreateContext Context;
 			Context.Environment = Environment;
-			auto Instance = CreateNativeService(Provider, Context, Error);
-			if (!Instance)
+			PlatformInstance = CreateNativeService(Provider, Context, Error);
+			if (!PlatformInstance)
 			{
 				std::cerr << Error << '\n';
 				return 7;
 			}
-			auto* Service = static_cast<Platform::IService*>(Instance->Get());
+			auto* Service = static_cast<Platform::IService*>(PlatformInstance->Get());
 			std::vector<Platform::FInputDevice> Inputs;
 			Platform::FInputState Input;
 			if (!Service->GetCapabilities().bInputDevices || !Service->GetInputDevices(Inputs, Error) ||
@@ -104,16 +105,11 @@ int main(int Count, char** Args)
 				std::cerr << "Provider did not forward controller feedback: " << Error;
 				return 25;
 			}
-			Platform::FWindowOptions Options;
-			Options.bVisible = bGpu;
-			Options.Width = 64;
-			Options.Height = 64;
-			Window = Service->CreateWindow(Options, Error);
-			if (!Window)
-			{
-				std::cerr << Error << '\n';
-				return 8;
-			}
+			break;
+		}
+		if (!PlatformInstance)
+		{
+			return 7;
 		}
 		#if VS_TEST_AUDIO
 		for (const auto& Provider : Providers)
@@ -185,6 +181,20 @@ int main(int Count, char** Args)
 			{
 				return 14;
 			}
+		}
+		Platform::FWindowOptions Options;
+		Options.bVisible = bGpu;
+		Options.Width = 64;
+		Options.Height = 64;
+		if (Device)
+		{
+			Options.GraphicsApi = Device->GetDriver();
+		}
+		Window = static_cast<Platform::IService*>(PlatformInstance->Get())->CreateWindow(Options, Error);
+		if (!Window)
+		{
+			std::cerr << Error << '\n';
+			return 8;
 		}
 	}
 	// No registry, provider descriptor, service instance or environment remains outside the child resource.

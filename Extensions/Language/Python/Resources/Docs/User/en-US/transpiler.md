@@ -31,6 +31,12 @@ known containers and dictionary views report a source diagnostic. This also
 applies to comparisons that can dispatch to a Python rich comparison method
 or that mix a 64-bit integer with a floating-point value.
 
+<a id="print-and-right-shift"></a>
+
+Use the built-in `print()` as a statement with positional arguments. Supported values are strings, known fixed-width integers and booleans, plus `None` and floating-point literals (including a sign). The call evaluates its arguments left to right, separates them with one space and ends with a newline. `print()` by itself writes a newline. `print("{}", 42)` prints `{} 42`. Keyword arguments such as `sep` and `end`, unpacking, using the result as a value and unsupported argument types report source diagnostics.
+
+For `>>` and `>>=`, the value and count must be statically known fixed-width integer types or booleans. The shift uses 32 bits for narrow values and 64 bits for 64-bit values. A nonnegative count at or above that width produces `-1` for a negative signed value and `0` otherwise. A negative count fails at runtime. For compound assignment, the receiver or indexed target and the count are each evaluated once. These rules apply to transpiled Python. Native VeroScript's shift rules are unchanged.
+
 ## Single-file command
 
 Class-body field defaults accept immutable scalar literals, supported pure literal

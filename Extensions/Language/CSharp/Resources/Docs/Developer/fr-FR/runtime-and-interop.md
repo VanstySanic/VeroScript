@@ -10,7 +10,7 @@
 
 `VeroScriptRuntime` expose version ABI, version runtime sémantique, plateforme hôte, bits de capacité, langue courante, JSON des langues disponibles et opérations load/merge de catalogue. `EnsureCompatible()` est la porte d’entrée managée. Version ABI et version sémantique produit sont des contrats distincts et ne sont jamais combinés dans une version affichée.
 
-`EnsureCompatible()` compare la valeur ABI complète à `SupportedAbiVersion`, actuellement `0x00000101` (0.1.1). Toute différence provoque `NotSupportedException` ; une version majeure identique ou une ABI numériquement supérieure ne suffit pas. Lors d’un changement d’ABI, synchronisez `NativeMethods.AbiVersion`, le header natif, le contrat de l’API publique et la documentation du paquet.
+`EnsureCompatible()` compare la valeur ABI complète à `SupportedAbiVersion`, actuellement `0x00000102` (0.1.2). Toute différence provoque `NotSupportedException` ; une version majeure identique ou une ABI numériquement supérieure ne suffit pas. Lors d’un changement d’ABI, synchronisez `NativeMethods.AbiVersion`, le header natif, le contrat de l’API publique et la documentation du paquet.
 
 `LoadCatalogDirectory` remplace l’arbre runtime après validation de sa baseline `en-US`. `MergeCatalogDirectory` ajoute un arbre validé au catalogue courant et peut autoriser explicitement l’override des ID existants. L’hôte choisit délibérément remplacement ou augmentation ; il ne simule pas une fusion en copiant du JSON ou en codant une liste de cultures.
 

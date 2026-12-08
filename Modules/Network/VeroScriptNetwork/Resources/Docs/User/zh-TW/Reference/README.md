@@ -2,7 +2,7 @@
 
 前端安裝與後端選擇的公共規則統一見 [Network](../index.md#backend-selection)。
 
-vs-network 0.1.1 提供 context、operation、URL/DNS、TCP/UDP、位元組管道、檔案及共享 TLS；Http/WebSocket 為獨立模組。原生 ID 是 network、腳本命名空間 Network、CMake 目標 VeroScript::Network。原生 SDK 不依 Core，Bindings 須匹配 Core。協定套件依賴同版 Network，離線安裝須明確指定本地歸檔。
+`vs-network` 提供 context、operation、URL/DNS、TCP/UDP、位元組管道、檔案及共享 TLS；Http/WebSocket 為獨立模組。原生 ID 是 network、腳本命名空間 `VS::Network`、CMake 目標 VeroScript::Network。原生 SDK 不依 Core，Bindings 須匹配 Core。協定套件依賴同版 Network，離線安裝須明確指定本地歸檔。
 
 FUrl::TryResolve 依 RFC 3986 §5 解決含 authority 的網路 URL，只正規化路徑字面 ./..，保留重複斜線、百分號、query/fragment 點段。空 query 與缺少不同；空參考繼承 query、移除 fragment；空路徑為 /，g:h 等不透明 URI 拒絕。失敗保留輸出；位元組僅編解碼一次，form 明確啟用 +/空白轉換，字串保留 NUL。
 

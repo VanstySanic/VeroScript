@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-// This uses real SDL_GPU submission, without any GUI dependency.
+// Present to a desktop window using the selected SDL3 graphics driver.
 int main()
 {
 	VS::Platform::Service platform = VS::Platform::Service::Create("sdl3");
-	VS::Platform::Window window = platform.CreateWindow("VeroScript Graphics", 800, 500, true);
 	VS::Graphics::Service graphics = VS::Graphics::Service::Create("sdl3");
 	VS::Graphics::Device device = graphics.CreateDevice("");
+	VS::Platform::Window window = platform.CreateWindowForGraphics("VeroScript Graphics", 800, 500, true, device.GetDriver());
 	VS::Graphics::Surface surface = device.CreateSurface(window);
 	bool running = true;
 	while (running)

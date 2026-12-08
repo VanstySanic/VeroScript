@@ -10,7 +10,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Url;
-		if (!ValueType<Network::FUrl>(S, "Network::url", Url, Error))
+		if (!ValueType<Network::FUrl>(S, "VS::Network::url", Url, Error))
 		{
 			return false;
 		}
@@ -33,10 +33,10 @@ namespace VeroScript::NetworkBinding
 							E = Failure.Message;
 							return false;
 						}
-						return Make(S, "Network::url", std::move(Value), O, E);
+						return Make(S, "VS::Network::url", std::move(Value), O, E);
 					},
 					Error,
-					"Network::url",
+					"VS::Network::url",
 					{},
 					true))
 			{

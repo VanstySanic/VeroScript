@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import org.gradle.jvm.tasks.Jar
+import groovy.json.JsonSlurper
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 
@@ -12,6 +13,12 @@ plugins {
 
 group = "com.vanstysanic.veroscript"
 version = providers.gradleProperty("pluginVersion").get()
+val requiredRuntimeVersion = providers.fileContents(
+	layout.projectDirectory.file("../../../../Resources/Tools/Packaging/ReleaseVersions.json")
+).asText.map { text ->
+	val versions = (JsonSlurper().parseText(text) as Map<*, *>)["businesses"] as Map<*, *>
+	requireNotNull(versions["Runtime"] as? String)
+}
 
 repositories {
 	mavenCentral()
@@ -39,10 +46,16 @@ kotlin {
 sourceSets {
 	main {
 		resources.setSrcDirs(listOf("Resources", "Resources/Assets"))
-		resources.include("META-INF/**", "Localization/**", "Icons/**")
+		resources.include("META-INF/**", "Localization/**", "Icons/**", "Runtime/**")
 		resources.exclude("META-INF/plugin.xml", "Icons/pluginIcon*.svg")
 	}
 	test { resources.setSrcDirs(listOf("Resources/Tests/Fixtures")) }
+}
+tasks.processResources {
+	inputs.property("requiredRuntimeVersion", requiredRuntimeVersion)
+	filesMatching("Runtime/version.properties") {
+		expand("version" to requiredRuntimeVersion.get())
+	}
 }
 tasks.jar {
 	from("Resources/Assets/Icons") {

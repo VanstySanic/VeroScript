@@ -629,7 +629,7 @@ def _read_indexes(root: Path) -> tuple[dict, dict]:
 			raise ValueError(f'Target completeness uses a different product registry: {target}. Use a clean, dedicated release output and rebuild from source.')
 		if 'qualificationStatus' in index or 'qualified' in index:
 			from veroscript_qualification import target_qualification
-			expected_qualification = target_qualification(index['businesses'], index.get('complete', False))
+			expected_qualification = target_qualification(index['businesses'], index.get('complete', False), target=target)
 			if any(index.get(key) != value or type(index.get(key)) is not type(value) for key, value in expected_qualification.items()):
 				raise ValueError('Target qualification rollup differs from its business records')
 		indexes[target] = index
@@ -639,12 +639,11 @@ def _read_indexes(root: Path) -> tuple[dict, dict]:
 	return metadata, indexes
 
 
-def manifest_references(root: Path, index: dict, overlay: dict | None = None) -> dict:
+def manifest_references(root: Path, index: dict, overlay: dict | None = None, *, qualification_updates=None) -> dict:
+	from veroscript_qualification import update_index_qualifications
 	result = {}
 	target = index['target']
 	for business, entry in index['businesses'].items():
-		from veroscript_qualification import verify_qualification
-		verify_qualification(entry.get('qualification'), entry.get('manifests', []))
 		if business not in ALL_BUSINESSES or not isinstance(entry.get('manifests'), list) or not entry['manifests']:
 			raise ValueError('Unknown business or empty manifest references')
 		seen = set()
@@ -667,6 +666,7 @@ def manifest_references(root: Path, index: dict, overlay: dict | None = None) ->
 			if target not in ('any', 'wasm32') and business not in target_businesses(target, optional=True):
 				raise ValueError('Business is not part of the selected target')
 			result[(business, scope, release_version)] = (leaf, manifest)
+	update_index_qualifications(index, result, updates=qualification_updates)
 	return result
 
 
@@ -730,6 +730,26 @@ def _dependency_closure(root: Path, records: dict, overlay: dict | None = None) 
 				if native is not None and native != actual['nativeVersion']:
 					raise ValueError('Feature SDK requires a different native Core version')
 			visit(dependency, actual)
+		if manifest['business'] in ('JavaScript', 'Lua'):
+			business, release_version = manifest['business'], manifest['version']
+			for item in manifest['artifacts']:
+				package = leaf / item['path']
+				scope, = language_support(package.name, business, release_version)
+				dependency = business_root(root, 'Interop', scope) / release_version
+				dependency = (overlay or {}).get(dependency, dependency)
+				if not (dependency / manifest_name(scope)).is_file():
+					raise ValueError(f'{business} requires the published Interop SDK for {scope} ({release_version})')
+				actual = read_business(dependency, scope)
+				verify_business_inventory(dependency)
+				if actual['business'] != 'Interop':
+					raise ValueError('Language dependency is not an Interop SDK')
+				cache = getattr(_verification_cache, 'records', None)
+				proof = ('language-interop', item['sha256'], digest(dependency / manifest_name(scope)))
+				if cache is None or proof not in cache:
+					verify_bound_interop(package, business, release_version, root, interop_root=dependency)
+					if cache is not None:
+						cache[proof] = True
+				visit(dependency, actual)
 		visiting.remove(key)
 		retained[key] = (leaf, manifest)
 	for leaf, manifest in records.values():
@@ -880,13 +900,6 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 				raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
 	retained = _dependency_closure(root, records)
 	manifests = composed_businesses(root, index)
-	if target == 'any':
-		for business in ('JavaScript', 'Lua'):
-			if business not in manifests:
-				continue
-			manifest = manifests[business]
-			for item in manifest['artifacts']:
-				verify_bound_interop(Path(item['_leaf']) / item['path'], business, manifest['version'], root)
 	if require_complete:
 		if target not in RELEASE_TARGETS or not set(target_businesses(target)).issubset(manifests):
 			raise ValueError('Incomplete publication: missing businesses for the selected target')
@@ -1062,12 +1075,20 @@ def _index_state(root: Path, target: str, businesses: dict) -> dict:
 	from veroscript_qualification import target_qualification
 	return {'schemaVersion': INDEX_SCHEMA, 'product': INDEX_PRODUCT, 'target': target, 'businesses': businesses,
 		'requiredBusinesses': required, 'missingBusinesses': missing, 'partialBusinesses': partial,
-		'complete': complete, **target_qualification(businesses, complete)}
+		'complete': complete, **target_qualification(businesses, complete, target=target)}
+
+
+def _inherit_qualification(previous, entry):
+	qualification = previous.get('qualification')
+	if qualification is not None and all(previous.get(field, default) == entry.get(field, default)
+		for field, default in (('version', None), ('manifests', None), ('partial', False), ('nativeVersion', None))):
+		entry['qualification'] = qualification
 
 
 @verification_operation
 def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str] | None, *,
 					shared_consumers=(), rebuild_local_resources=False) -> None:
+	from veroscript_qualification import bind_qualification, build_only_qualification
 	from veroscript_release import verify_release
 	identity = json.loads((candidate / 'release-manifest.json').read_text(encoding='utf-8'))
 	selection = identity.get('selectedBusinesses')
@@ -1165,34 +1186,33 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 			replacements.append((prepared, destination))
 		updated = json.loads(json.dumps(indexes))
 		changed_scopes = set(publication_targets)
+		qualification_updates = {}
 		for scope in publication_targets:
 			updated.setdefault(scope, {'businesses': {}})
 		for business, refs in refs_by_business.items():
 			previous_entry = updated[target]['businesses'].get(business, {})
 			updated[target]['businesses'][business] = {'version': identity['businessVersions'][business], 'manifests': refs,
 				'partial': business in identity.get('partialBusinesses', [])}
-			from veroscript_qualification import bind_qualification
-			qualification = bind_qualification(identity.get('businessQualifications', {}).get(business), refs)
-			if qualification is not None:
-				updated[target]['businesses'][business]['qualification'] = qualification
+			record = identity.get('businessQualifications', {}).get(business)
+			qualification = bind_qualification(record, refs, target=target)
+			if record is not None:
+				qualification_updates.setdefault(target, {})[business] = record
 			if business == 'CSharp':
 				updated[target]['businesses'][business]['nativeVersion'] = identity.get('businessNativeVersions', {}).get(business,
 					identity.get('nativeVersion', identity['version']))
 			entry = updated[target]['businesses'][business]
-			if qualification is None and previous_entry.get('qualification') is not None and all(
-				previous_entry.get(field, False if field == 'partial' else None) == entry.get(field, False if field == 'partial' else None)
-				for field in ('version', 'manifests', 'partial', 'nativeVersion')):
-				entry['qualification'] = previous_entry['qualification']
+			if qualification is None:
+				_inherit_qualification(previous_entry, entry)
+			share_build = qualification is not None and (
+				business in LANGUAGE_DISTRIBUTIONS or (business == 'Resources' and rebuild_local_resources))
 			for scope in shared_consumers:
 				if business in LANGUAGE_DISTRIBUTIONS and scope not in hosts_by_business[business]:
 					continue
 				other = updated[scope]['businesses'].get(business, {})
 				shared_reference = {'version': entry['version'], 'manifests': refs, 'partial': entry['partial']}
-				if (business in LANGUAGE_DISTRIBUTIONS or (business == 'Resources' and rebuild_local_resources)) and qualification is not None:
-					shared_reference['qualification'] = qualification
-				if other.get('qualification') is not None and 'qualification' not in shared_reference and all(
-						other.get(key, False if key == 'partial' else None) == value for key, value in shared_reference.items()):
-					shared_reference['qualification'] = other['qualification']
+				_inherit_qualification(other, shared_reference)
+				if share_build and 'qualification' not in shared_reference:
+					qualification_updates.setdefault(scope, {})[business] = build_only_qualification(qualification['checks'], scope)
 				updated[scope]['businesses'][business] = shared_reference
 			for ref in refs:
 				if ref['target'] in ('any', 'wasm32'):
@@ -1200,17 +1220,20 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 					shared = updated.setdefault(ref['target'], {'businesses': {}})
 					previous_shared = shared['businesses'].get(business, {})
 					shared_entry = {'version': ref['version'], 'manifests': [ref]}
-					if (business in LANGUAGE_DISTRIBUTIONS or (business == 'Resources' and rebuild_local_resources)) and qualification is not None:
-						shared_entry['qualification'] = qualification
-					if 'qualification' not in shared_entry and previous_shared.get('version') == ref['version'] and previous_shared.get('manifests') == [ref] and previous_shared.get('qualification') is not None:
-						shared_entry['qualification'] = previous_shared['qualification']
+					_inherit_qualification(previous_shared, shared_entry)
+					if share_build and 'qualification' not in shared_entry:
+						qualification_updates.setdefault(ref['target'], {})[business] = build_only_qualification(
+							qualification['checks'], ref['target'])
 					shared['businesses'][business] = shared_entry
 		# Resolve every prospective reference and dependency before replacing files.
 		overlay = {destination: prepared for prepared, destination in replacements}
 		prospective = {}
 		for scope, index in updated.items():
 			index['target'] = scope
-			prospective.update(manifest_references(root, index, overlay))
+			prospective.update(manifest_references(root, index, overlay,
+				qualification_updates=qualification_updates.get(scope, {})))
+			if index != indexes.get(scope):
+				changed_scopes.add(scope)
 		retained = _dependency_closure(root, prospective, overlay)
 		if target in NATIVE_TARGETS:
 			_installable_dependency_records(retained, target)

@@ -3,12 +3,14 @@
 
 import * as assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import { backend, cliArguments, compileArguments, compileOptions, containsPath, environment, expand, macros, mergedCompileOptions, processEnvironment, readAnalysisSettings, readRuntimeSettings, readSettings, resolvePath, timeoutFields, watchDirectories } from '../../configuration';
 import { RuntimeResolver } from '../../runtime';
 
+const requiredRuntimeVersion = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
 const base = path.resolve('fixture workspace');
 const defaults = readSettings({ get: <T>(_key: string, fallback: T) => fallback }, base);
 
@@ -149,7 +151,7 @@ test('validates macro signatures and environment without changing process state'
 });
 
 test('explicit invalid Runtime never falls back to PATH', async () => {
-	await assert.rejects(new RuntimeResolver().resolve(path.join(base, 'missing-runtime')));
+	await assert.rejects(new RuntimeResolver(requiredRuntimeVersion).resolve(path.join(base, 'missing-runtime')));
 });
 
 test('watch roots retain one ancestor when paths repeat or overlap', () => {
@@ -161,7 +163,7 @@ test('watch roots retain one ancestor when paths repeat or overlap', () => {
 });
 
 test('real Runtime preserves Unicode and shell characters in script argv', { skip: !process.env.VEROSCRIPT_TEST_RUNTIME }, async () => {
-	const runtime = await new RuntimeResolver().resolve(process.env.VEROSCRIPT_TEST_RUNTIME!);
+	const runtime = await new RuntimeResolver(requiredRuntimeVersion).resolve(process.env.VEROSCRIPT_TEST_RUNTIME!);
 	const parent = path.resolve('../../../../.tmp/vscode-plugin/unit');
 	await fs.mkdir(parent, { recursive: true });
 	const directory = await fs.mkdtemp(path.join(parent, 'argv-'));
@@ -181,7 +183,7 @@ test('real Runtime preserves Unicode and shell characters in script argv', { ski
 test('real Runtime loads an explicit independent JIT file and directory', {
 	skip: !process.env.VEROSCRIPT_TEST_RUNTIME || !process.env.VEROSCRIPT_TEST_JIT_BACKEND
 }, async () => {
-	const runtime = await new RuntimeResolver().resolve(process.env.VEROSCRIPT_TEST_RUNTIME!);
+	const runtime = await new RuntimeResolver(requiredRuntimeVersion).resolve(process.env.VEROSCRIPT_TEST_RUNTIME!);
 	const module = path.resolve(process.env.VEROSCRIPT_TEST_JIT_BACKEND!);
 	const parent = path.resolve('../../../../.tmp/vscode-plugin/unit');
 	await fs.mkdir(parent, { recursive: true });

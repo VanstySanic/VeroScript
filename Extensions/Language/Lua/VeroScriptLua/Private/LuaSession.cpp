@@ -5,7 +5,7 @@
 
 #include <filesystem>
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	namespace
 	{
@@ -210,6 +210,7 @@ namespace VeroScriptLua
 		{
 			auto& Session = Activate(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			const auto Source = String(Op.Lua, 2);
 			auto Label = OptionalString(Op.Lua, 3);
 			if (!Label.size)
@@ -225,6 +226,7 @@ namespace VeroScriptLua
 		{
 			auto& Session = Activate(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			Check(Op, vs_interop_session_load_file(Session.Native, String(Op.Lua, 2), &Result), &Session);
 			PushResult(Op.Lua, Result);
 			return 1;
@@ -252,6 +254,7 @@ namespace VeroScriptLua
 				}
 			}
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			Check(Op, vs_interop_session_run(Session.Native, RunMode, &Result), &Session);
 			PushResult(Op.Lua, Result);
 			return 1;
@@ -264,6 +267,7 @@ namespace VeroScriptLua
 			ReadArguments(Op, 3);
 			auto* Return = NewTemporary(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			CheckCallResult(Op, Session, vs_interop_session_call_function(Session.Native, Name,
 				Op.Arguments.data(), Op.Arguments.size(), Return, &Result), Result);
 			PushValue(Op, Return);
@@ -278,6 +282,7 @@ namespace VeroScriptLua
 			ReadArguments(Op, 4);
 			auto* Return = NewTemporary(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			CheckCallResult(Op, Session, vs_interop_session_call_method(Session.Native, Object, Name,
 				Op.Arguments.data(), Op.Arguments.size(), Return, &Result), Result);
 			PushValue(Op, Return);
@@ -291,6 +296,7 @@ namespace VeroScriptLua
 			ReadArguments(Op, 3);
 			auto* Object = NewValue(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			CheckCallResult(Op, Session, vs_interop_session_construct_object(Session.Native, Name,
 				Op.Arguments.data(), Op.Arguments.size(), Object, &Result), Result);
 			return 1;
@@ -380,6 +386,7 @@ namespace VeroScriptLua
 		{
 			auto& Session = Activate(Op);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			Check(Op, vs_interop_session_reload(Session.Native, &Result), &Session);
 			PushResult(Op.Lua, Result);
 			return 1;
@@ -480,7 +487,7 @@ namespace VeroScriptLua
 
 		int Cancel(FOperation& Op)
 		{
-			auto& Session = VeroScriptLua::Session(Op.Lua);
+			auto& Session = VeroScript::Lua::Detail::Session(Op.Lua);
 			Check(Op, vs_interop_session_request_cancel(Session.Native), &Session);
 			return 0;
 		}

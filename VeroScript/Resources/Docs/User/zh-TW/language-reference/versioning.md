@@ -11,7 +11,7 @@ veroscript --version
 
 ## 檔案格式相容性
 
-Core 位元組碼格式跟隨 `veroscript --version` 顯示的原生版本。Interop 與 WebAssembly 分別使用獨立的 ABI 版本，目前兩者均為 `0.1.1`。位元組碼載入器要求格式版本與魔數完全匹配。請從原始碼重建舊開發版本產生的 `.vsbc`、`.vsapp` 與 `.vslib`；不提供這些舊二進位檔案的相容性。
+Core 位元組碼格式有獨立版本，`veroscript --version` 會同時顯示原生版本和位元組碼版本。Interop C ABI 為 `0.1.2`（`0x102`）。WebAssembly 使用獨立的 ABI `0.1.1`。位元組碼載入器要求格式版本與魔數完全匹配。請從原始碼重建舊開發版本產生的 `.vsbc`、`.vsapp` 與 `.vslib`；不提供這些舊二進位檔案的相容性。
 
 - `.vs` 是原始檔案，通常需要由對應版本的編譯器重新檢查；
 - `.vsbc` 是位元組碼快取，不應作為跨版本發佈格式；

@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error) の最初に ITextLayoutServic
 ## SDK と統合
 
 ```cmake
-find_package(VeroScriptFont 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 

@@ -43,6 +43,8 @@ script targets from a callback. `ArgumentCount`, `ProgramGeneration`, and
 view and call `context.SetError(...)` for a deliberate failure. Managed
 exceptions are translated into callback failures.
 
+When a nested script calls `exit(code)`, `InvokeFunction` and `InvokeCallable` throw `VeroScriptExitException` with the exact `ExitCode`, including zero. The outer session reports the same exit in its `VeroScriptRunResult`. Exit preserves the nested call's ref argument slots.
+
 For richer metadata use `VeroScriptHostFunctionDefinition`, including
 documentation, parameter names and documentation, annotations, type
 parameters, and generic host-object flags.

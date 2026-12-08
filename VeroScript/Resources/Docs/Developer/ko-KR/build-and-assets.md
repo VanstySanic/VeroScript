@@ -28,9 +28,9 @@ bytecode와 package 호환성은 asmjit 사용 여부와 독립적입니다. opt
 
 Json과 Network 계열은 스크립트 바인딩에 `vs_select_source_core`를 사용합니다. Image, Font, Stb, FontBackend, Gui, RmlUi의 Core 연동에도 이 도우미가 쓰입니다. 명시적인 요구사항이 없으면 `VeroScriptVersion.h`에 지정된 네이티브 버전을 최소 버전으로 사용합니다. 기존 Core 타깃을 먼저 확인합니다. Core 타깃이 없으면 설치된 SDK에 기록된 네이티브 버전으로 SDK를 찾습니다.
 
-Json, Network, Http, WebSocket, Boost, Curl의 경우 `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT`가 설정되지 않았거나 비어 있으면 상한이 없는 `>=0.2.1`을 사용합니다. `VEROSCRIPT_JSON_CORE_REQUIREMENT`처럼 모듈 이름은 대문자로 씁니다. `0.2.1`처럼 정확한 버전, `>=0.2.1`처럼 최소 버전, `>=0.2.1 <0.3.0`처럼 범위를 지정할 수 있습니다. 상한 버전은 범위에 포함되지 않습니다. 기존 캐시 값을 지우거나 빈 문자열로 설정하면 기본값이 복원됩니다. 이 모듈에서 선택한 Core 타깃은 네이티브 계약과 구현 식별 정보를 제공해야 합니다.
+Json, Network, Http, WebSocket, P2P, Boost, Curl 및 DataChannel 바인딩을 소스에서 빌드할 때 `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT`를 설정하지 않거나 비워 두면 `VeroScriptVersion.h`에 선언된 네이티브 Core 버전(이 소스에서는 `0.4.1`)과 정확히 일치해야 합니다. 별도의 개발 빌드에서는 `VEROSCRIPT_JSON_CORE_REQUIREMENT`처럼 모듈 이름을 대문자로 쓰고 정확한 버전(`0.4.1`), 최소 버전(`>=0.4.1`) 또는 범위(`>=0.4.1 <0.5.0`)를 설정할 수 있습니다. 상한 버전은 범위에 포함되지 않습니다. 캐시 값을 지우거나 비워 두면 기본값인 정확한 버전으로 돌아갑니다. 선택한 Core 타깃은 네이티브 계약과 구현 식별 정보를 제공해야 합니다.
 
-설치된 Bindings 내보내기는 선택한 Core SDK 제품 버전을 고정합니다. Json과 Network 계열의 내보내기는 Core 구현 식별 정보도 확인합니다. GUI 스크립팅은 해당 Core로 빌드한 C++ Runtime SDK도 사용하며 그 SDK의 제품 버전을 기록합니다. 호환 동적 패키지의 실행 시 재사용은 `requires.core`, 대상 ABI, 의존성에 따라 별도로 확인합니다.
+설치된 Bindings 내보내기는 선택한 Core SDK 제품 버전을 고정합니다. Json과 Network 계열의 내보내기는 Core 구현 식별 정보도 확인합니다. GUI 스크립팅은 해당 Core로 빌드한 C++ Runtime SDK도 사용하며 그 SDK의 제품 버전을 기록합니다. 호환 동적 패키지의 실행 시 재사용은 `requires.core`, 대상 ABI, 의존성에 따라 별도로 확인합니다. 공식 설치형 모듈은 `requires.core`에 릴리스의 정확한 Core 버전을 선언하고 `target.coreBuild`에 해당 Core 빌드를 고정합니다.
 
 <!-- docs-navigation -->
 

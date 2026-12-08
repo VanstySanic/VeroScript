@@ -2,7 +2,7 @@
 
 ## Compatibilité des statistiques JIT
 
-Pour `vs_interop_session_get_last_jit_stats`, un `struct_size` nul est la forme héritée et n’écrit que le préfixe original des statistiques ; les appelants actuels passent `sizeof(vs_interop_jit_stats)` pour recevoir les compteurs ajoutés. `native_typed_loop_executions` compte les invocations de noyaux natifs de boucles typées, y compris une invocation qui se termine après avoir signalé une erreur runtime visible dans le source. Ce n’est pas un compteur de succès.
+Définissez `struct_size` à `sizeof(vs_interop_jit_stats)` avant d’appeler `vs_interop_session_get_last_jit_stats`. Une taille nulle ou insuffisante est rejetée. `native_typed_loop_executions` compte les invocations de noyaux natifs de boucles typées, y compris une invocation qui se termine après avoir signalé une erreur runtime visible dans le source. Ce n’est pas un compteur de succès.
 
 `native_leaf_executions`, `native_cfg_executions`, `bridge_executions`, `linear_executions` et `vm_trampoline_executions` comptent les entrées effectives dans les exécutables ordinaires, y compris celles qui se terminent par une erreur ou un transfert de contrôle. Les champs `*_entries` correspondants comptent les artefacts compilés. Ces compteurs concernent la dernière exécution ; un accès au cache peut exécuter du code sans compilation. `scalar_native_fast_path_calls` compte uniquement les appels natifs rapides de l’hôte. Les appels directs et les boucles typées sont des événements imbriqués et ne doivent pas être additionnés comme des appels de fonction indépendants.
 
@@ -23,10 +23,10 @@ les modes d'utilisation ; consultez cet en-tête pour obtenir la liste complète
 Le SDK fournit un en-tête public `VeroScriptInterop.h` valide en C11 et C++17 :
 
 ```c
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
 ```
 
-La version de référence est l'ABI 0.1.1. Les 16 bits supérieurs codent la version majeure,
+La version de référence est l'ABI 0.1.2. Les 16 bits supérieurs codent la version majeure,
 les 8 bits suivants la version mineure et les 8 bits inférieurs le correctif.
 Les bindings exigent une version ABI exactement identique. Les descripteurs et les structures de sortie
 commencent par `struct_size` ; les révisions compatibles ajoutent des champs à la fin. Les vues de
@@ -282,7 +282,7 @@ pour les deux valeurs de `strip_debug_info`. Les exports conditionnels sont fix�
 Les paquets application ne portent pas d'interface de macros publiques. Le format
 du bytecode utilise l'identifiant fixe `VSBC` et une version de format séparée,
 qui doit correspondre exactement au chargement ; reconstruisez les paquets et
-caches contenant `VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4`. L'ABI C publique reste 0.1.1. Reconstruisez
+caches contenant `VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4`. L'ABI C publique reste 0.1.2. Reconstruisez
 aussi les backends JIT indépendants avec le cœur actuel ; les empreintes d'en-têtes
 ou dispositions incompatibles sont rejetées au chargement.
 
@@ -451,9 +451,7 @@ fonctions optionnelles. La détection des capacités ne modifie pas `VS_INTEROP_
 n’est implicite. Interrogez `vs_interop_session_get_jit_backend_info`, puis
 `native_code`, `VS_INTEROP_JIT_CAP_NATIVE_CODE` et
 `VS_INTEROP_JIT_CAP_NATIVE_TYPED_LOOPS` pour le backend choisi par la session.
-La chaîne de plateforme ne prouve pas la capacité native. Les champs ABI 0.1.1 ajoutés `cost_model_vm_fallbacks` et
-`native_typed_loop_executions` de `vs_interop_jit_stats` ne sont visibles que si l’appelant fournit
-un `struct_size` assez grand ; les anciens appelants conservent leur préfixe précédent en sûreté.
+Utilisez les métadonnées du backend sélectionné pour connaître ses capacités. La structure `vs_interop_jit_stats` inclut `cost_model_vm_fallbacks` et `native_typed_loop_executions`.
 
 Les règles de compatibilité ne modifient ni les signatures existantes, ni les valeurs
 d'énumération, ni les dispositions publiées des structures. Les nouveaux champs de structure
@@ -470,7 +468,7 @@ au niveau des champs, consultez [Liaisons d'hôte](../../../../../Extensions/Lan
 
 ## Types de valeurs de l'ABI
 
-L'ABI 0.1.1 inclut les kinds `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`,
+L'ABI 0.1.2 inclut les kinds `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`,
 `PRIORITY_QUEUE`, `MULTI_SET` et `ORDERED_MULTI_SET`. Utilisez
 `vs_interop_value_set_null` et `vs_interop_value_is_null` pour représenter
 `nullptr` de VeroScript ; null est une vraie valeur, et non un handle invalide.
@@ -533,7 +531,7 @@ La réentrée de configuration depuis les callbacks de compilation ou de libéra
 est rejetée. Gardez le code natif et les données vivants jusqu'à la libération de
 tous les handles et sessions associés. Les handles ne sont pas sérialisables.
 
-La disposition des diagnostics et l'ABI C 0.1.1 restent compatibles. Interrogez
+La disposition des diagnostics et l'ABI C 0.1.2 restent compatibles. Interrogez
 `vs_interop_session_get_diagnostic_severity` : les suffixes `ERROR`, `WARNING`,
 `INFORMATION`, `HINT` du préfixe `VS_INTEROP_DIAGNOSTIC_SEVERITY_` valent 0, 1, 2, 3.
 Un index invalide ou un mauvais thread laisse la sortie inchangée. Une compilation

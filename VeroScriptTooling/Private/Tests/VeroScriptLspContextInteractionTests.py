@@ -254,7 +254,7 @@ def check_host_generic_chains(client, folder, records):
 				{"kind": "propertyGetter", "name": "child", "returnType": "object", "returnHostTypeName": owner,
 				 "annotations": [{"name": "Child"}]},
 				{"kind": "propertyGetter", "name": "value", "returnType": argument},
-				{"kind": "method", "name": "read", "returnType": argument}]})
+				{"kind": "method", "name": "read", "returnType": argument, "paramTypes": []}]})
 	# Core forbids generic host bases. Ordinary inheritable host metadata covers
 	# the same lookup/shadowing boundary without claiming that language feature.
 	catalog["types"].append({"name": "HostBase", "kind": "class", "inheritable": True, "hasSubclass": True,
@@ -265,7 +265,7 @@ def check_host_generic_chains(client, folder, records):
 			{"kind": "propertyGetter", "name": "child", "returnType": "object", "returnHostTypeName": "HostBase",
 			 "annotations": [{"name": "Child"}]},
 			{"kind": "propertyGetter", "name": "value", "returnType": "int"},
-			{"kind": "method", "name": "read", "returnType": "int"}]})
+			{"kind": "method", "name": "read", "returnType": "int", "paramTypes": []}]})
 	path = folder / "host-generic-chains.json"
 	path.write_text(json.dumps(catalog), encoding="utf-8")
 	client.send("workspace/didChangeConfiguration", {"settings": {"veroscript": {"bindingCatalogPaths": [str(path)]}}})

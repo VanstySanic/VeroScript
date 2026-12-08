@@ -11,7 +11,7 @@ library/veroscript-package.json にパッケージ、library/scripts/math.vs に
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {

@@ -26,6 +26,8 @@ iOS에서는 `VSMAotProgram.programWithFactory:error:`로 프로그램을 만들
 
 <a id="ios-application-resources"></a>
 
+컴파일한 애플리케이션에는 일치하는 데스크톱 CLI로 공개 `.vsapp` 컨테이너를 만드세요. 앱 번들에 포함하고 작업자 큐에서 해당 바이트를 `NSData`로 `executePackage:fileLabel:error:`에 전달하세요. 절대 파일 레이블을 사용하세요. [패키지 및 배포](../../../../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/packages.md)를 참고하세요.
+
 정적 `VeroScriptIOS.xcframework`를 Foundation/libc++와 링크합니다. 모듈은 C ABI 소비자를 위해 `VeroScriptInterop.h`도 제공합니다. 표준 라이브러리의 디렉터리 구조를 보존해 복사하세요. 예제의 `stdlibURL`은 배포한 디렉터리의 확인된 URL이고 `cacheURL`은 앱 소유의 기존 쓰기 가능한 디렉터리입니다. 호스트 작업 큐에서 호출합니다. 엔진은 `sourceResources`를 포함한 설정을 복사하며 가상 절대 라벨을 import와 일치시켜야 합니다. 리소스 변경 후 엔진을 다시 만드세요.
 
 ```objc

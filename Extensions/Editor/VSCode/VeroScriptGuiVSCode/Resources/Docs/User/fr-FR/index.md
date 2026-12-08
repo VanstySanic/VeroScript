@@ -2,6 +2,8 @@
 
 Installez **VeroScript**, puis **VeroScript GUI**. Les versions locales doivent fournir l’API outils 1. Le compagnon gère `.vswml` et `.vswcss` ; l’extension principale gère `.vs`, LSP, DAP, Runtime et les options de compilation. Les couleurs suivent le thème de VS Code.
 
+Les tâches GUI utilisent le Runtime validé par l’extension principale de même version. Si le Runtime est inutilisable, choisissez une installation compatible avec **Choisir le Runtime** dans la notification d’erreur.
+
 Pour les fichiers `.vs` qui utilisent les API GUI, installez et activez le paquet compatible `vs-gui` dans le projet. Le serveur de langage du Runtime de l’extension de base le détecte. Pour choisir un environnement d’analyse séparé, utilisez `veroscript.lsp.environmentPath`.
 
 Lorsque le serveur de langage du Runtime compatible analyse le projet, il reçoit les tampons `.vswml` ouverts pour analyser les fichiers `.vs` qui les importent. VeroScript GUI continue de fournir l’édition et les indications de structure du balisage. Les erreurs GUI natives s’affichent à leur emplacement dans le balisage. Une indication locale de structure est masquée tant que le diagnostic natif correspondant est présent.

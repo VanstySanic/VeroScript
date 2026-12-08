@@ -10,10 +10,10 @@ public:
 
 int main()
 {
-	Network::context context = Network::create_context(true);
+	VS::Network::context context = VS::Network::create_context(true);
 	CompletionCount count = CompletionCount();
-	Network::operation operation = Network::resolve(context, "localhost", 80, 5000);
-	operation.on_complete([count](Network::operation completed) mutable -> void
+	VS::Network::operation operation = VS::Network::resolve(context, "localhost", 80, 5000);
+	operation.on_complete([count](VS::Network::operation completed) mutable -> void
 	{
 		assert(completed.done() && completed.error_code() == 0); assert(completed.address_count() > 0); count.value += 1;
 	});

@@ -192,6 +192,22 @@ internal struct NativeRunResult
 	internal uint DiagnosticCount;
 }
 
+internal enum NativeNestedOutcome : uint
+{
+	Returned = 0,
+	Exited = 1,
+	Failed = 2
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeNestedResult
+{
+	internal uint StructSize;
+	internal NativeNestedOutcome Outcome;
+	internal int ExitCode;
+	private uint _reserved;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 internal struct NativeReloadStatus
 {

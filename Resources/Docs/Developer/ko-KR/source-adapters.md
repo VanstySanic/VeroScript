@@ -12,7 +12,7 @@ CMake 3.25 이상, C++17 및 일치하는 Interop SDK로 [애드온](../../../..
 
 ## TypeScript
 
-[패키지 매니페스트](../../../../Extensions/Language/TypeScript/package.json)에서 호스트, 프런트엔드, 트랜스파일러, 바인딩 생성기 및 AOT의 내보내기를 각각 선언합니다. TypeScript 의존성은 소스 도구용입니다. 호스트 진입점에서 JavaScript SDK 버전과 기능을 확인합니다. CMake 3.25 이상, C++17 및 Core SDK 0.3.1 이상으로 호스트에서 [AOT 생성기](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)를 빌드합니다. AOT 소스는 생성기의 `Private` 디렉터리에 있습니다.
+[패키지 매니페스트](../../../../Extensions/Language/TypeScript/package.json)에서 호스트, 프런트엔드, 트랜스파일러, 바인딩 생성기 및 AOT의 내보내기를 각각 선언합니다. TypeScript 의존성은 소스 도구용입니다. 호스트 진입점에서 JavaScript SDK 버전과 기능을 확인합니다. CMake 3.25 이상, C++17 및 Core SDK 0.4.1 이상으로 호스트에서 [AOT 생성기](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)를 빌드합니다. AOT 소스는 생성기의 `Private` 디렉터리에 있습니다.
 
 <a id="lua"></a>
 

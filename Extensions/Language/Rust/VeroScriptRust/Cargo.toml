@@ -8,4 +8,4 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-veroscript-sys = { version = "0.3.1", path = "../VeroScriptRustSys" }
+veroscript-sys = { version = "0.4.1", path = "../VeroScriptRustSys" }

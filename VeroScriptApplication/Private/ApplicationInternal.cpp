@@ -120,21 +120,26 @@ namespace VeroScript::Application::Detail
 		}
 		return S;
 	}
-	bool Under(const fs::path& Child, const fs::path& Parent)
+	fs::path RelativeWithin(const fs::path& Child, const fs::path& Parent)
 	{
 		const auto C = TreePath(Child);
 		const auto P = TreePath(Parent);
 		auto I = C.begin();
 		for (auto K = P.begin(); K != P.end(); ++K, ++I)
 		{
-			if (I == C.end()) return false;
+			if (I == C.end()) return {};
 			#if defined(_WIN32)
-			if (CompareStringOrdinal(I->native().c_str(), -1, K->native().c_str(), -1, TRUE) != CSTR_EQUAL) return false;
+			if (CompareStringOrdinal(I->native().c_str(), -1, K->native().c_str(), -1, TRUE) != CSTR_EQUAL) return {};
 			#else
-			if (*I != *K) return false;
+			if (*I != *K) return {};
 			#endif
 		}
-		return true;
+		fs::path Relative;
+		for (; I != C.end(); ++I)
+		{
+			Relative /= *I;
+		}
+		return Relative.empty() ? fs::path(".") : Relative;
 	}
 	void Path(const std::string& S)
 	{

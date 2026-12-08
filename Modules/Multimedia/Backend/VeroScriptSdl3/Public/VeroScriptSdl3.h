@@ -29,7 +29,7 @@ namespace VeroScript::Graphics
 
 namespace VeroScript::Sdl3
 {
-	inline constexpr char ModuleVersion[] = "0.3.1";
+	inline constexpr char ModuleVersion[] = "0.4.1";
 
 	struct FPlatformOptions
 	{

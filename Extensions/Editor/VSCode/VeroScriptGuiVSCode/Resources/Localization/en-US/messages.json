@@ -34,5 +34,6 @@
   "Closing tag {0} does not match {1}.": "Closing tag {0} does not match {1}.",
   "Only one root element is supported.": "Only one root element is supported.",
   "Markup nesting exceeds 256 levels.": "Markup nesting exceeds 256 levels.",
-  "Unclosed tag: {0}.": "Unclosed tag: {0}."
+  "Unclosed tag: {0}.": "Unclosed tag: {0}.",
+  "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed.": "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed."
 }

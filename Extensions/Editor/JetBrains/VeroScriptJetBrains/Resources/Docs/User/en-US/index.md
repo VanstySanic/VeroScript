@@ -4,6 +4,8 @@
 
 Install the plugin ZIP through Settings → Plugins → Install Plugin from Disk. Use the same ZIP for IntelliJ IDEA or Rider from 2026.1.2 through the 2026.2 branch. The IDE must provide IntelliJ Platform LSP support. For editing, Run, Check and local debugging, extract a matching Runtime and select its root in Settings → Languages & Frameworks → VeroScript. The root contains `veroscript`, `veroscript-lsp`, `veroscript-dap`, `stdlib/` and `localization/`. Project personal Runtime overrides the application default; when both are empty, discovery uses `PATH`. Basic coloring works without Runtime. Restart the language server after replacing its binaries.
 
+Automatic discovery skips older or incomplete installations on `PATH` and uses the first complete Runtime with the required version. An explicitly selected Runtime stays configured. If its version is incompatible, open the VeroScript settings to choose a matching installation.
+
 Preserve the complete extracted Runtime, including `Vm/` and its native libraries,
 when updating or moving it. The tools supply the default VM without additional IDE settings.
 

@@ -39,6 +39,90 @@ namespace VeroScript::Interop
 			}
 		}
 
+		template <class FInvoke>
+		vs_interop_status InvokeNestedCall(
+		    ::vs_interop_call_context* Context,
+		    ::vs_interop_value* const* Arguments,
+		    const std::uint64_t ArgumentCount,
+		    ::vs_interop_value* OutReturn,
+		    vs_interop_nested_result* OutResult,
+		    FInvoke&& Invoke)
+		{
+			if (!Context || !Context->Native || !Context->Native->ScriptInvoker || !OutResult ||
+			    OutResult->struct_size < sizeof(*OutResult) || (ArgumentCount && !Arguments) ||
+			    (OutReturn && !IsWritableValue(OutReturn)))
+			{
+				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
+			}
+
+			*OutResult = {sizeof(*OutResult), VS_INTEROP_NESTED_FAILED, 0, 0};
+			auto& Invoker = *Context->Native->ScriptInvoker;
+			const auto ReportExit = [&]
+			{
+				std::int32_t Code = 0;
+				if (!Invoker.TryGetRequestedExitCode(Code))
+				{
+					return false;
+				}
+				OutResult->outcome = VS_INTEROP_NESTED_EXITED;
+				OutResult->exit_code = Code;
+				return true;
+			};
+			if (ReportExit())
+			{
+				return VS_INTEROP_STATUS_OK;
+			}
+			try
+			{
+				if (!Context->Owner)
+				{
+					return VS_INTEROP_STATUS_ENGINE_ERROR;
+				}
+				const FScopedValueSession ValueSession(Context->Owner);
+				std::vector<FValue> Values;
+				if (const auto Status = BuildArguments(Arguments, ArgumentCount, Values, true, Context->Owner);
+				    Status != VS_INTEROP_STATUS_OK)
+				{
+					return Status;
+				}
+				FValue Return = std::int32_t{0};
+				const FStagedValueResults Staging(*Context->Owner, Return, &Values);
+				std::string Error;
+				if (const auto Status = Invoke(Invoker, Values, Return, Error); Status != VS_INTEROP_STATUS_OK)
+				{
+					return Error.empty() ? Status : StoreCallContextError(*Context, Error, Status);
+				}
+				if (ReportExit())
+				{
+					return VS_INTEROP_STATUS_OK;
+				}
+
+				PublishNestedCallValues(Arguments, Values, OutReturn, Return);
+				OutResult->outcome = VS_INTEROP_NESTED_RETURNED;
+				return VS_INTEROP_STATUS_OK;
+			}
+			catch (const FValueAccessFailure& Failure)
+			{
+				return StoreCallContextError(*Context,
+				    Failure.Message ? Failure.Message : "VeroScriptInterop nested-call value is unavailable in this context",
+				    Failure.Status);
+			}
+			catch (const std::bad_alloc&)
+			{
+				return StoreCallContextError(*Context,
+				    "VeroScriptInterop nested-call allocation failed", VS_INTEROP_STATUS_OUT_OF_MEMORY);
+			}
+			catch (const std::exception& Error)
+			{
+				return StoreCallContextError(*Context, Error.what(), VS_INTEROP_STATUS_INTERNAL_ERROR);
+			}
+			catch (...)
+			{
+				return StoreCallContextError(*Context,
+				    "unknown nested-call exception", VS_INTEROP_STATUS_INTERNAL_ERROR);
+			}
+		}
+
 		vs_interop_status FinishCall(
 		    FSessionState& State,
 		    const FRunResult& Result,
@@ -145,6 +229,12 @@ namespace VeroScript::Interop
 			} Transfer{Return, OutReturn};
 			const vs_interop_callback_result CallbackResult = Thunk->Callback(
 			    &InteropContext, &Return, Thunk->UserData);
+			std::int32_t ExitCode = 0;
+			if (Context.ScriptInvoker && Context.ScriptInvoker->TryGetRequestedExitCode(ExitCode))
+			{
+				// The VM unwinds the callback without consuming its outputs.
+				return true;
+			}
 			if (CallbackResult != VS_INTEROP_CALLBACK_OK)
 			{
 				OutError = InteropContext.Error.empty()
@@ -926,65 +1016,20 @@ extern "C"
 	    const vs_interop_string_view function_name,
 	    vs_interop_value* const* arguments,
 	    const uint64_t argument_count,
-	    vs_interop_value* out_return)
+	    vs_interop_value* out_return,
+	    vs_interop_nested_result* out_result)
 	{
-		if (!context || !context->Native || !context->Native->ScriptInvoker || !VeroScript::Interop::IsValidText(function_name) || function_name.size == 0 || (out_return && !VeroScript::Interop::IsWritableValue(out_return)))
+		using namespace VeroScript::Interop;
+		if (!IsValidText(function_name) || function_name.size == 0)
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
-		try
-		{
-			const VeroScript::Interop::FScopedValueSession ValueSession(context->Owner);
-			std::vector<VeroScript::FValue> Values;
-			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
-			        argument_count, Values, true, context->Owner);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			VeroScript::FValue Return = std::int32_t{0};
-			if (!context->Owner) return VS_INTEROP_STATUS_ENGINE_ERROR;
-			const VeroScript::Interop::FStagedValueResults Staging(*context->Owner, Return, &Values);
-			std::string Error;
-			if (!context->Native->ScriptInvoker->InvokeFunction(
-			        VeroScript::Interop::CopyString(function_name), Values, Return, Error))
-			{
-				return VeroScript::Interop::StoreCallContextError(*context, Error,
-				    VS_INTEROP_STATUS_ENGINE_ERROR);
-			}
-			if (const auto Status = VeroScript::Interop::CommitArguments(arguments,
-			        argument_count, Values);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			if (out_return)
-			{
-				VeroScript::Interop::AssignValue(*out_return, Return);
-			}
-			return VS_INTEROP_STATUS_OK;
-		}
-		catch (const VeroScript::Interop::FValueAccessFailure& Failure)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "VeroScriptInterop nested-call value is unavailable on this thread", Failure.Status);
-		}
-		catch (const std::bad_alloc&)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "VeroScriptInterop nested-call allocation failed",
-			    VS_INTEROP_STATUS_OUT_OF_MEMORY);
-		}
-		catch (const std::exception& Error)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context, Error.what(),
-			    VS_INTEROP_STATUS_INTERNAL_ERROR);
-		}
-		catch (...)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "unknown nested-call exception", VS_INTEROP_STATUS_INTERNAL_ERROR);
-		}
+		return InvokeNestedCall(context, arguments, argument_count, out_return, out_result,
+		    [&](auto& Invoker, auto& Values, auto& Return, auto& Error)
+		    {
+			    return Invoker.InvokeFunction(CopyString(function_name), Values, Return, Error)
+			        ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR;
+		    });
 	}
 
 	vs_interop_status VS_INTEROP_CALL vs_interop_call_context_invoke_callable(
@@ -992,69 +1037,27 @@ extern "C"
 	    const vs_interop_value* function_value,
 	    vs_interop_value* const* arguments,
 	    const uint64_t argument_count,
-	    vs_interop_value* out_return)
+	    vs_interop_value* out_return,
+	    vs_interop_nested_result* out_result)
 	{
-		if (!context || !context->Native || !context->Native->ScriptInvoker || (out_return && !VeroScript::Interop::IsWritableValue(out_return)))
+		using namespace VeroScript::Interop;
+		if (!function_value)
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
-		try
-		{
-			const VeroScript::Interop::FScopedValueSession ValueSession(context->Owner);
-			const auto* Data = VeroScript::Interop::ReadValue(function_value, context->Owner);
-			const auto* Function = Data ? std::get_if<VeroScript::FFunctionHandle>(Data) : nullptr;
-			if (!Function || !*Function)
-			{
-				return VS_INTEROP_STATUS_TYPE_MISMATCH;
-			}
-			std::vector<VeroScript::FValue> Values;
-			if (const auto Status = VeroScript::Interop::BuildArguments(arguments,
-			        argument_count, Values, true, context->Owner);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			VeroScript::FValue Return = std::int32_t{0};
-			if (!context->Owner) return VS_INTEROP_STATUS_ENGINE_ERROR;
-			const VeroScript::Interop::FStagedValueResults Staging(*context->Owner, Return, &Values);
-			std::string Error;
-			if (!context->Native->ScriptInvoker->InvokeCallable(*Function, Values, Return, Error))
-			{
-				return VeroScript::Interop::StoreCallContextError(*context, Error,
-				    VS_INTEROP_STATUS_ENGINE_ERROR);
-			}
-			if (const auto Status = VeroScript::Interop::CommitArguments(arguments,
-			        argument_count, Values);
-			    Status != VS_INTEROP_STATUS_OK)
-			{
-				return Status;
-			}
-			if (out_return)
-			{
-				VeroScript::Interop::AssignValue(*out_return, Return);
-			}
-			return VS_INTEROP_STATUS_OK;
-		}
-		catch (const VeroScript::Interop::FValueAccessFailure& Failure)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "VeroScriptInterop nested-call value is unavailable on this thread", Failure.Status);
-		}
-		catch (const std::bad_alloc&)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "VeroScriptInterop nested-call allocation failed",
-			    VS_INTEROP_STATUS_OUT_OF_MEMORY);
-		}
-		catch (const std::exception& Error)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context, Error.what(),
-			    VS_INTEROP_STATUS_INTERNAL_ERROR);
-		}
-		catch (...)
-		{
-			return VeroScript::Interop::StoreCallContextError(*context,
-			    "unknown nested-call exception", VS_INTEROP_STATUS_INTERNAL_ERROR);
-		}
+		return InvokeNestedCall(context, arguments, argument_count, out_return, out_result,
+		    [&](auto& Invoker, auto& Values, auto& Return, auto& Error)
+		    {
+			    const auto* Data = ReadValue(function_value, context->Owner);
+			    const auto* Function = Data ? std::get_if<VeroScript::FFunctionHandle>(Data) : nullptr;
+			    if (!Function || !*Function)
+			    {
+				    return VS_INTEROP_STATUS_TYPE_MISMATCH;
+			    }
+			    // Invocation can reenter host code that owns the callable wrapper.
+			    const auto KeepAlive = *Function;
+			    return Invoker.InvokeCallable(KeepAlive, Values, Return, Error)
+			        ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR;
+		    });
 	}
 }

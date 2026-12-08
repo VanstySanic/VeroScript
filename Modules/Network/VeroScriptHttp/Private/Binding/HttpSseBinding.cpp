@@ -24,7 +24,7 @@ namespace VeroScript::NetworkBinding
 			return false;
 		}
 		FHostTypeId Reader;
-		if (!Type(S, "http::sse_reader", Reader, Error))
+		if (!Type(S, "VS::Http::sse_reader", Reader, Error))
 		{
 			return false;
 		}
@@ -43,10 +43,10 @@ namespace VeroScript::NetworkBinding
 				{
 					Options = {Count(Integer(C, 0)), Count(Integer(C, 1))};
 				}
-				return Make(S, "http::sse_reader", FScriptSse{Options}, O, E);
+				return Make(S, "VS::Http::sse_reader", FScriptSse{Options}, O, E);
 			},
 			        Error,
-			        "http::sse_reader",
+			        "VS::Http::sse_reader",
 			        {},
 			        true))
 			{

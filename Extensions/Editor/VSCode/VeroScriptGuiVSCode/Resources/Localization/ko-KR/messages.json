@@ -34,5 +34,6 @@
   "Closing tag {0} does not match {1}.": "닫는 태그 {0}이(가) {1}과(와) 일치하지 않습니다.",
   "Only one root element is supported.": "루트 요소는 하나만 지원합니다.",
   "Markup nesting exceeds 256 levels.": "태그 중첩이 256단계를 초과했습니다.",
-  "Unclosed tag: {0}.": "닫히지 않은 태그: {0}."
+  "Unclosed tag: {0}.": "닫히지 않은 태그: {0}.",
+  "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed.": "VeroScript GUI에는 VeroScript 확장 버전 {0}이 필요합니다. 설치된 버전은 {1}입니다."
 }

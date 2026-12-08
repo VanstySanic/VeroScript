@@ -136,7 +136,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"json::value", "json::error"},
+				   {"VS::Json::value", "VS::Json::error"},
 				   {0, R}) &&
 			   Method<BuilderTry<EBuilderTry::Set>>(S,
 				   Id,
@@ -146,7 +146,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"", "json::value", "json::error"},
+				   {"", "VS::Json::value", "VS::Json::error"},
 				   {0, 0, R}) &&
 			   Method<BuilderTry<EBuilderTry::Reserve>>(S,
 				   Id,
@@ -156,7 +156,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"", "json::error"},
+				   {"", "VS::Json::error"},
 				   {0, R}) &&
 			   Method<BuilderTry<EBuilderTry::Finish>>(S,
 				   Id,
@@ -166,12 +166,12 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"json::value", "json::error"},
+				   {"VS::Json::value", "VS::Json::error"},
 				   {R, R}) &&
 			   Method<BuilderTry<EBuilderTry::ResetArray>>(
-				   S, Id, "try_reset_array", T::Bool, {T::HostObject}, Error, true, "", {"json::error"}, {R}) &&
+				   S, Id, "try_reset_array", T::Bool, {T::HostObject}, Error, true, "", {"VS::Json::error"}, {R}) &&
 			   Method<BuilderTry<EBuilderTry::ResetObject>>(
-				   S, Id, "try_reset_object", T::Bool, {T::HostObject}, Error, true, "", {"json::error"}, {R}) &&
+				   S, Id, "try_reset_object", T::Bool, {T::HostObject}, Error, true, "", {"VS::Json::error"}, {R}) &&
 			   Method<BuilderTry<EBuilderTry::Size>>(S,
 				   Id,
 				   "try_size",
@@ -180,7 +180,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   false,
 				   "",
-				   {"", "json::error"},
+				   {"", "VS::Json::error"},
 				   {R, R}) &&
 			   Method<BuilderTry<EBuilderTry::Capacity>>(S,
 				   Id,
@@ -190,7 +190,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   false,
 				   "",
-				   {"", "json::error"},
+				   {"", "VS::Json::error"},
 				   {R, R});
 	}
 } // namespace VeroScript::Json::Binding

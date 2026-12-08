@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCliProject.h"
+#include "VeroScriptPackageContracts.h"
 #include <cerrno>
 #include <filesystem>
 #include <ostream>
@@ -271,15 +272,15 @@ namespace VeroScript::Cli
 				Output << (bCreated ? "Created " : "Kept ") << Utf8Path(Path) << '\n';
 				return bCreated;
 			};
-			Create(Project, "{\n\t\"format\": \"veroscript-project\",\n\t\"formatVersion\": \"0.1.1\",\n\t\"name\": \"" + Name +
-			    "\",\n\t\"version\": \"0.1.1\",\n\t\"dependencies\": {}\n}\n");
+			Create(Project, "{\n\t\"format\": \"veroscript-project\",\n\t\"formatVersion\": \"" + std::string(Packages::ProjectFormatVersion) + "\",\n\t\"name\": \"" + Name +
+			    "\",\n\t\"version\": \"" + Packages::DefaultProjectVersion + "\",\n\t\"dependencies\": {}\n}\n");
 			if (!bHasBuild)
 			{
 				Create(Entry, "int main()\n{\n\treturn 0;\n}\n");
 			}
 			Create(Build, "{\n\t\"format\": \"veroscript-build\",\n\t\"formatVersion\": \"0.1.1\",\n\t\"platform\": \"portable\",\n"
 			    "\t\"defaultTargets\": [\"application\"],\n\t\"targets\": {\n\t\t\"application\": {\n\t\t\t\"kind\": \"application\",\n"
-			    "\t\t\t\"entry\": \"main.vs\",\n\t\t\t\"packageName\": \"" + Name + "\",\n\t\t\t\"options\": {\"version\": \"0.1.1\"},\n"
+			    "\t\t\t\"entry\": \"main.vs\",\n\t\t\t\"packageName\": \"" + Name + "\",\n\t\t\t\"options\": {\"version\": \"" + Packages::DefaultProjectVersion + "\"},\n"
 			    "\t\t\t\"output\": \"app.vsapp\"\n\t\t}\n\t}\n}\n");
 			return 0;
 		}

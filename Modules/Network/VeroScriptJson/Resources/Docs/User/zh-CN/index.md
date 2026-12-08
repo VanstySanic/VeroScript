@@ -1,6 +1,6 @@
 # JSON
 
-`vs-json` · `json` · `VeroScript::Json`
+`vs-json` · `VS::Json` · `VeroScript::Json`
 
 - [JSON 参考](Reference/README.md)
 - [C++ 类型映射](Reference/native-mapping.md)

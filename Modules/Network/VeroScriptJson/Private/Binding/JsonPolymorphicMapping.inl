@@ -144,7 +144,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			S.str({});
 			S.clear();
 		};
-		S << "public: static " << Base << " create(json::value input,json::mapping_context context){return nullptr;}";
+		S << "public: static " << Base << " create(VS::Json::value input,VS::Json::mapping_context context){return nullptr;}";
 		Member();
 		for (std::size_t I = 0; I < Cases.size(); ++I)
 		{
@@ -153,8 +153,8 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			Member();
 		}
 		S << "public: static bool encode(const " << Base
-		  << "& input,json::value& output,json::mapping_context context){"
-			 "if(input==nullptr){if(!context.visit())return false;output=json::from_null();return true;}"
+		  << "& input,VS::Json::value& output,VS::Json::mapping_context context){"
+			 "if(input==nullptr){if(!context.visit())return false;output=VS::Json::from_null();return true;}"
 			 "if(!context.visit())return false;string actual=context.runtime_type(input);int matches=0;";
 		for (const auto& Item : Cases)
 		{
@@ -168,28 +168,28 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			  << ">(input);"
 				 "if(!context.push("
 			  << PKey
-			  << "))return false;json::value body=json::value();"
-				 "bool ok=json::converter<"
+			  << "))return false;VS::Json::value body=VS::Json::value();"
+				 "bool ok=VS::Json::converter<"
 			  << Item.second
 			  << ">::encode(ref typed,ref body,context);"
 				 "if(ok && body.kind()==0)ok=context.fail(\"A tagged polymorphic payload cannot be "
 				 "null\");context.pop();if(!ok)return false;"
-				 "json::value tag=json::value();if(!context.push("
+				 "VS::Json::value tag=VS::Json::value();if(!context.push("
 			  << DKey << "))return false;ok=context.write_string(" << Literal(Item.first)
 			  << ",ref tag);"
-				 "context.pop();if(!ok)return false;json::builder result=json::object_builder();result.set("
+				 "context.pop();if(!ok)return false;VS::Json::builder result=VS::Json::object_builder();result.set("
 			  << DKey << ",tag);result.set(" << PKey
 			  << ",body);"
 				 "output=result.finish();return true;}";
 		}
 		S << "return false;}";
 		Member();
-		S << "public: static bool decode(json::value input," << Base
-		  << "& output,json::mapping_context context){"
+		S << "public: static bool decode(VS::Json::value input," << Base
+		  << "& output,VS::Json::mapping_context context){"
 			 "if(input.kind()==0){if(!context.visit())return false;output=nullptr;return "
 			 "true;}if(!context.visit())return false;"
 			 "if(input.kind()!=5)return context.fail(\"Expected a polymorphic JSON envelope\");"
-			 "json::value keys=input.keys();for(int64 i=0;i<keys.size();i++){string key=keys.at(i).as_string();"
+			 "VS::Json::value keys=input.keys();for(int64 i=0;i<keys.size();i++){string key=keys.at(i).as_string();"
 			 "if(key!="
 		  << DKey << " && key!=" << PKey
 		  << " && !context.ignore_unknown()){if(!context.push(key))return false;"
@@ -209,7 +209,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 				 "if(!input.contains("
 			  << PKey << ") || input.get(" << PKey
 			  << ").kind()==0){context.fail(\"Missing or null polymorphic payload\");context.pop();return false;}"
-			  << Item.second << " candidate=nullptr;bool ok=json::converter<" << Item.second << ">::decode(input.get("
+			  << Item.second << " candidate=nullptr;bool ok=VS::Json::converter<" << Item.second << ">::decode(input.get("
 			  << PKey
 			  << "),ref candidate,context);"
 				 "if(ok && context.runtime_type(candidate)!=type<"
@@ -222,30 +222,30 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 		  << "))return false;context.fail(\"Unknown polymorphic discriminator\");context.pop();return false;}";
 		Member();
 		const auto SchemaName = Literal("polymorphic:" + Identity(D));
-		S << "public: static json::value schema(json::mapping_context context){json::value reference=json::value();"
+		S << "public: static VS::Json::value schema(VS::Json::mapping_context context){VS::Json::value reference=VS::Json::value();"
 			 "if(context.schema_reference("
 		  << SchemaName
-		  << ",ref reference))return reference;json::builder choices=json::array_builder();"
-			 "choices.push(json::parse(\"{\\\"type\\\":\\\"null\\\"}\"));";
+		  << ",ref reference))return reference;VS::Json::builder choices=VS::Json::array_builder();"
+			 "choices.push(VS::Json::parse(\"{\\\"type\\\":\\\"null\\\"}\"));";
 		for (const auto& Item : Cases)
 		{
-			S << "{json::builder both=json::array_builder();both.push(json::converter<" << Item.second
+			S << "{VS::Json::builder both=VS::Json::array_builder();both.push(VS::Json::converter<" << Item.second
 			  << ">::schema_nested(context));"
-				 "both.push(json::parse(\"{\\\"not\\\":{\\\"type\\\":\\\"null\\\"}}\"));json::value "
-				 "body=json::object();body.set(\"allOf\",both.finish());"
-				 "json::value tag=json::object();tag.set(\"const\",json::from_string("
+				 "both.push(VS::Json::parse(\"{\\\"not\\\":{\\\"type\\\":\\\"null\\\"}}\"));VS::Json::value "
+				 "body=VS::Json::object();body.set(\"allOf\",both.finish());"
+				 "VS::Json::value tag=VS::Json::object();tag.set(\"const\",VS::Json::from_string("
 			  << Literal(Item.first)
-			  << "));json::value fields=json::object();"
+			  << "));VS::Json::value fields=VS::Json::object();"
 				 "fields.set("
 			  << DKey << ",tag);fields.set(" << PKey
-			  << ",body);json::builder required=json::array_builder();required.push(json::from_string(" << DKey
-			  << "));required.push(json::from_string(" << PKey
-			  << "));json::value branch=json::object();branch.set(\"type\",json::from_string(\"object\"));"
+			  << ",body);VS::Json::builder required=VS::Json::array_builder();required.push(VS::Json::from_string(" << DKey
+			  << "));required.push(VS::Json::from_string(" << PKey
+			  << "));VS::Json::value branch=VS::Json::object();branch.set(\"type\",VS::Json::from_string(\"object\"));"
 				 "branch.set(\"properties\",fields);branch.set(\"required\",required.finish());branch.set("
-				 "\"additionalProperties\",json::from_bool(context.schema_input() && context.ignore_unknown()));"
+				 "\"additionalProperties\",VS::Json::from_bool(context.schema_input() && context.ignore_unknown()));"
 				 "choices.push(branch);} ";
 		}
-		S << "json::value definition=json::object();definition.set(\"oneOf\",choices.finish());context.schema_define("
+		S << "VS::Json::value definition=VS::Json::object();definition.set(\"oneOf\",choices.finish());context.schema_define("
 		  << SchemaName << ",definition);return reference;}";
 		Member();
 	}

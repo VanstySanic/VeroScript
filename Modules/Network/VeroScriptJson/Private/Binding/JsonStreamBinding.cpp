@@ -94,12 +94,12 @@ namespace VeroScript::Json::Binding
 	template <>
 	const char* TypeName<FScriptReader>()
 	{
-		return "json::reader";
+		return "VS::Json::reader";
 	}
 	template <>
 	const char* TypeName<FScriptWriter>()
 	{
-		return "json::writer";
+		return "VS::Json::writer";
 	}
 
 	template <EStreamAction Action>
@@ -355,37 +355,37 @@ namespace VeroScript::Json::Binding
 		return HandleType<FScriptReader>(S, R, Error) && HandleType<FScriptWriter>(S, W, Error) &&
 			   HandleType<FBuilder>(S, B, Error) && Type<FEvent>(S, Event, Error) && RegisterBuilderTry(S, B, Error) &&
 			   Function<StreamCall<EStreamAction::Reader>>(
-				   S, "json::make_reader", T::HostObject, {}, Error, {}, {}, "json::reader") &&
+				   S, "make_reader", T::HostObject, {}, Error, {}, {}, "VS::Json::reader") &&
 			   Function<StreamCall<EStreamAction::Reader>>(S,
-				   "json::make_reader_with_options",
+				   "make_reader_with_options",
 				   T::HostObject,
 				   {T::HostObject},
 				   Error,
-				   {"json::parse_options"},
+				   {"VS::Json::parse_options"},
 				   {},
-				   "json::reader") &&
+				   "VS::Json::reader") &&
 			   Function<StreamCall<EStreamAction::Writer>>(
-				   S, "json::make_writer", T::HostObject, {}, Error, {}, {}, "json::writer") &&
+				   S, "make_writer", T::HostObject, {}, Error, {}, {}, "VS::Json::writer") &&
 			   Function<StreamCall<EStreamAction::Writer>>(S,
-				   "json::make_writer_with_options",
+				   "make_writer_with_options",
 				   T::HostObject,
 				   {T::HostObject},
 				   Error,
-				   {"json::write_options"},
+				   {"VS::Json::write_options"},
 				   {},
-				   "json::writer") &&
+				   "VS::Json::writer") &&
 			   Function<StreamCall<EStreamAction::ArrayBuilder>>(
-				   S, "json::array_builder", T::HostObject, {}, Error, {}, {}, "json::builder") &&
+				   S, "array_builder", T::HostObject, {}, Error, {}, {}, "VS::Json::builder") &&
 			   Function<StreamCall<EStreamAction::ObjectBuilder>>(
-				   S, "json::object_builder", T::HostObject, {}, Error, {}, {}, "json::builder") &&
+				   S, "object_builder", T::HostObject, {}, Error, {}, {}, "VS::Json::builder") &&
 			   Function<StreamCall<EStreamAction::MakeEvent>>(S,
-				   "json::make_event",
+				   "make_event",
 				   T::HostObject,
 				   {T::Int64, T::String, T::Bool},
 				   Error,
 				   {},
 				   {},
-				   "json::event") &&
+				   "VS::Json::event") &&
 			   Method<StreamCall<EStreamAction::ReaderFeed>>(
 				   S, R, "feed", T::Int64, {T::String, T::Bool}, Error, true) &&
 			   Method<StreamCall<EStreamAction::ReaderVisit>>(S,
@@ -396,20 +396,20 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"", "", "fn(json::event)->bool"}) &&
+				   {"", "", "fn(VS::Json::event)->bool"}) &&
 			   Method<StreamCall<EStreamAction::ReaderEvent>>(
-				   S, R, "event", T::HostObject, {}, Error, false, "json::event") &&
+				   S, R, "event", T::HostObject, {}, Error, false, "VS::Json::event") &&
 			   Method<StreamCall<EStreamAction::ReaderError>>(
-				   S, R, "error", T::HostObject, {}, Error, false, "json::error") &&
+				   S, R, "error", T::HostObject, {}, Error, false, "VS::Json::error") &&
 			   Method<StreamCall<EStreamAction::ReaderState>>(S, R, "state", T::Int64, {}, Error) &&
 			   Method<StreamCall<EStreamAction::ReaderReset>>(S, R, "reset", T::Void, {}, Error, true) &&
 			   Method<StreamCall<EStreamAction::WriterWrite>>(
-				   S, W, "write", T::Bool, {T::HostObject}, Error, true, "", {"json::event"}) &&
+				   S, W, "write", T::Bool, {T::HostObject}, Error, true, "", {"VS::Json::event"}) &&
 			   Method<StreamCall<EStreamAction::WriterResume>>(S, W, "resume", T::Void, {}, Error, true) &&
 			   Method<StreamCall<EStreamAction::WriterFinish>>(S, W, "finish", T::Void, {}, Error, true) &&
 			   Method<StreamCall<EStreamAction::WriterState>>(S, W, "state", T::Int64, {}, Error) &&
 			   Method<StreamCall<EStreamAction::WriterError>>(
-				   S, W, "error", T::HostObject, {}, Error, false, "json::error") &&
+				   S, W, "error", T::HostObject, {}, Error, false, "VS::Json::error") &&
 			   Method<StreamCall<EStreamAction::WriterTake>>(S, W, "take", T::String, {}, Error, true) &&
 			   Method<StreamCall<EStreamAction::EventKind>>(S, Event, "kind", T::Int64, {}, Error) &&
 			   Method<StreamCall<EStreamAction::EventText>>(S, Event, "text", T::String, {}, Error) &&

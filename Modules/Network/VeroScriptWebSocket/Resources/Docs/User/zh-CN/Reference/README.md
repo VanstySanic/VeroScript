@@ -2,7 +2,7 @@
 
 前端安装与后端选择的公共规则统一见 [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/zh-CN/index.md#backend-selection)。
 
-正式包 `vs-websocket`，原生入口 ID 和脚本命名空间为 `websocket`；CMake 包为 `VeroScriptWebSocket`，target 为 `VeroScript::WebSocket`。精确依赖同版本 `vs-network`，共享原生运行时只由 Boost 后端包分发。
+正式包 `vs-websocket`，原生入口 ID 为 `websocket`，脚本命名空间为 `VS::WebSocket`；CMake 包为 `VeroScriptWebSocket`，target 为 `VeroScript::WebSocket`。精确依赖同版本 `vs-network`，共享原生运行时只由 Boost 后端包分发。
 
 `Connect` 和服务端 `Accept` 的结果为 `shared_ptr<FConnection>`。
 `Send` 成功表示本地传输写入完成，不表示对方业务确认；`Receive` 默认返回完整 `FMessage`。
@@ -16,9 +16,9 @@ HTTP 升级转交见 [协议升级](../../../../../../VeroScriptHttp/Resources/D
 
 | 入口 | 主要方法 |
 | --- | --- |
-| `websocket::connect(context, url, timeout)` | 完成后 `connection()` 取连接 |
-| `websocket::listen(context, address, port)` | `accept(timeout)/port/close` |
-| `websocket::connection` | `send_text/send_binary/receive/close/closed` |
+| `VS::WebSocket::connect(context, url, timeout)` | 完成后 `connection()` 取连接 |
+| `VS::WebSocket::listen(context, address, port)` | `accept(timeout)/port/close` |
+| `VS::WebSocket::connection` | `send_text/send_binary/receive/close/closed` |
 
 ## SDK 消费
 

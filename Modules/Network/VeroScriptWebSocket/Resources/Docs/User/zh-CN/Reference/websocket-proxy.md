@@ -31,10 +31,10 @@ CONNECT 的成功响应为 2xx；1xx 信息响应最多接受八次。
 ## 脚本
 
 ```vs
-websocket::options options=websocket::make_options();
+VS::WebSocket::options options=VS::WebSocket::make_options();
 options.set_proxy("http://127.0.0.1:8080", "");
 options.set_timeout(10000);
-websocket::operation opening=websocket::connect_with_options(context,"ws://example.com/socket",options);
+VS::WebSocket::operation opening=VS::WebSocket::connect_with_options(context,"ws://example.com/socket",options);
 ```
 
 `proxy_url()` 查询配置；`clear_proxy()` 同时清空代理地址与认证。

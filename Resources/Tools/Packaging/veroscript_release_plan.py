@@ -9,8 +9,10 @@ from pathlib import Path
 
 from veroscript_paths import repository_root
 from veroscript_language_distributions import host_artifacts, language_source, portable_artifacts
-from veroscript_products import (ALL_BUSINESSES, IDE_PRODUCTS, INSTALLABLE_PACKAGE_NAMES, LANGUAGE_DISTRIBUTIONS,
-	INSTALLER_BUSINESSES, business_route, check_product_inventory, installer_filename, target_businesses, mobile_coverage)
+from veroscript_products import (
+	ALL_BUSINESSES, IDE_PRODUCTS, INSTALLABLE_PACKAGE_NAMES, LANGUAGE_DISTRIBUTIONS, INSTALLER_BUSINESSES,
+	MODULE_BUSINESSES, business_route, check_product_inventory, installer_filename, target_businesses, mobile_coverage,
+)
 from veroscript_business_release import load_versions, PREFIXES
 from veroscript_release import PACKAGES, RELEASE_TARGETS, MOBILE_TARGETS, version
 
@@ -67,7 +69,8 @@ def release_plan(repo, config, targets, businesses=None):
 				for filename in artifact_names(business, target, v):
 					add(business, target, 'mobile/' + filename)
 				for filename in optional_artifact_names(business, target, v):
-					add(business, target, 'mobile/' + filename, True)
+					directory = 'symbols/' if business in MODULE_BUSINESSES else 'mobile/'
+					add(business, target, directory + filename, True)
 				continue
 			suffix = '.zip' if target.startswith('win-') else '.tar.gz'
 			for category, names in PACKAGES.items():

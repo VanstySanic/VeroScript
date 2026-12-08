@@ -29,7 +29,7 @@ Owner 持续到两端和底层存储全部释放。
 
 | 入口 | 行为 |
 | --- | --- |
-| `Network::create_byte_pipe(context, capacity)` | 创建 1 字节至 16 MiB 的管道 |
+| `VS::Network::create_byte_pipe(context, capacity)` | 创建 1 字节至 16 MiB 的管道 |
 | `pipe.reader()` / `pipe.writer()` | 取得共享端点 |
 | `reader.read(count)` | 本次最多读 64 KiB，返回保留 NUL 的 string |
 | `writer.write(bytes)` | 本次最多接受 64 KiB，返回实际数量 |

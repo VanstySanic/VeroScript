@@ -6,6 +6,7 @@
 #include "VeroScriptPath.h"
 #include "VeroScriptHost.h"
 #include "VeroScriptEnvironment.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptRuntime.h"
@@ -46,6 +47,86 @@ namespace
 		}
 		return true;
 	}
+	bool CheckTaskInitialization()
+	{
+		constexpr const char* Key = "VEROSCRIPT_TASK_INIT_TEST";
+		constexpr const char* Diagnostic = "diag.task_spawn_during_initialization";
+		const auto Previous = Environment::GetUtf8(Key);
+		const auto Check = [&](const std::string& Source, ERunMode Mode, bool WorkerFailure)
+		{
+			if (!Environment::SetUtf8(Key, "initial")) return false;
+			std::ostringstream Output, Errors;
+			FStreamEngineHost Host(Output, Errors);
+			FEngineConfig Config;
+			Config.ExecutionBackend = Backend;
+			Config.JitBackendFactory = Factory;
+			Config.bUseBytecodeCache = false;
+			Config.StdlibSearchPaths = {VEROSCRIPT_TEST_STDLIB};
+			Config.ExecutionLimits = {200000, 2000};
+			const auto Result = VeroScript::Test::FEngine::RunSource(Source, "task-init.vs", Host, Mode, Config);
+			const bool Matched = !Result.bSuccess && (WorkerFailure
+			    ? Result.Error.Message.find(Locale::FormatEnglish(Diagnostic)) != std::string::npos
+			    : Result.Error.MessageId == Diagnostic);
+			if (!Matched) std::cerr << "expected task initialization diagnostic\n" << Errors.str();
+			return Matched;
+		};
+		const std::string Eval = R"VS(import "concurrent.vs";
+void named_value(channel<int> output) { output.send(42); }
+int callable_value() { return 42; }
+if (std::environment::getenv("VEROSCRIPT_TASK_INIT_TEST") == "initial") {
+    std::environment::setenv("VEROSCRIPT_TASK_INIT_TEST", "owner");
+)VS";
+		bool Ok = Check(Eval + R"VS(auto work = std::concurrent::spawn_task<int>("named_value"); work.await(); })VS",
+		    ERunMode::EvalOnce, false);
+		Ok &= Check(Eval + R"VS(auto work = std::concurrent::spawn_task<int>(callable_value); work.await(); })VS",
+		    ERunMode::EvalOnce, false);
+
+		// These nested attempts use invalid targets, bounding even the old VM to one worker.
+		const std::string Worker = R"VS(import "concurrent.vs";
+int answer() { return 42; }
+int initialize() {
+    if (std::environment::getenv("VEROSCRIPT_TASK_INIT_TEST") == "owner") {
+)VS";
+		const std::string StartOwner = R"VS(
+        return 7;
+    }
+    std::environment::setenv("VEROSCRIPT_TASK_INIT_TEST", "owner");
+    auto work = std::concurrent::spawn_task<int>(answer);
+    return work.await();
+}
+int initialized = initialize();
+int main() { return 0; }
+)VS";
+		Ok &= Check(Worker + R"VS(auto nested = std::concurrent::spawn_task<int>("missing_target");)VS" + StartOwner,
+		    ERunMode::Script, true);
+		Ok &= Check(Worker + R"VS(int value = 1;
+        auto callback = [&value](int x) -> int => value + x;
+        auto nested = std::concurrent::spawn_task<int>(callback, 2);)VS" + StartOwner,
+		    ERunMode::Script, true);
+		if (Environment::SetUtf8(Key, "initial"))
+		{
+			Ok &= Run(R"VS(import "concurrent.vs";
+int seed() {
+    return std::environment::getenv("VEROSCRIPT_TASK_INIT_TEST") == "owner" ? 20 : 10;
+}
+int initialized = seed();
+int add(int x) { return x + initialized; }
+void main() {
+    std::environment::setenv("VEROSCRIPT_TASK_INIT_TEST", "owner");
+    auto work = std::concurrent::spawn_task<int>(add, 22);
+    assert(work.await() == 42);
+    assert(initialized == 10);
+}
+)VS", {}, {}, true, {200000, 2000});
+		}
+		else
+		{
+			Ok = false;
+		}
+		const bool Restored = Previous ? Environment::SetUtf8(Key, *Previous) : Environment::UnsetUtf8(Key);
+		return Ok && Restored;
+	}
+
 	bool CheckSessionFailures()
 	{
 		std::ostringstream Output, Errors;
@@ -183,6 +264,7 @@ string consume(){return saved.await();}
 int RunSuite()
 {
 	bool Ok = CheckSessionFailures();
+	Ok &= CheckTaskInitialization();
 	constexpr std::string_view TextValues = R"VS(import "string.vs";
 string change(ref string text)
 {

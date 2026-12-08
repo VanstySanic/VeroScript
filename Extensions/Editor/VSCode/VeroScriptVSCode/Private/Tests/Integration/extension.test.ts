@@ -99,6 +99,7 @@ const rootB = path.join(sessionRoot, 'workspace B');
 const program = vscode.Uri.file(path.join(rootA, 'hello world 中文.vs'));
 let api: ExtensionApi;
 let original: string;
+let requiredRuntimeVersion: string;
 const documents: vscode.TextDocument[] = [];
 const resources: vscode.Disposable[] = [];
 const messages: DapMessage[] = [];
@@ -107,6 +108,7 @@ let externalHost: ChildProcess | undefined;
 suite('VeroScript real Extension Host', () => {
 	suiteSetup(async () => {
 		const extension = await extensionUnderTest<ExtensionApi>();
+		requiredRuntimeVersion = extension.packageJSON.version;
 		api = await extension.activate();
 		const document = await vscode.workspace.openTextDocument(program);
 		await vscode.window.showTextDocument(document);
@@ -343,11 +345,56 @@ child.on('exit', code => {
 		assert.ok((await api.ready(program))?.initializeResult);
 	});
 
+	test('selects the matching Runtime after an older PATH entry and keeps an explicit mismatch', async function () {
+		const legacy = process.env.VEROSCRIPT_TEST_LEGACY_RUNTIME;
+		if (!legacy) return this.skip();
+		this.timeout(120000);
+		assert.ok(path.isAbsolute(legacy));
+		const current = await fs.realpath(process.env.VEROSCRIPT_TEST_RUNTIME!);
+		const settings = vscode.workspace.getConfiguration('veroscript', program);
+		const target = vscode.ConfigurationTarget.WorkspaceFolder;
+		const previousRoot = settings.inspect('runtimePath')?.workspaceFolderValue;
+		const previousPath = process.env.PATH;
+		try {
+			process.env.PATH = [legacy, current, previousPath].filter(Boolean).join(path.delimiter);
+			await settings.update('runtimePath', '', target);
+			await vscode.commands.executeCommand('veroscript.restartLanguageServer');
+			const tools = await api.getToolchain(program);
+			assert.equal(path.relative(current, tools.runtimeRoot), '');
+			const client = await api.ready(program);
+			assert.ok(client?.initializeResult?.serverInfo?.version?.startsWith(requiredRuntimeVersion + ' '));
+
+			await settings.update('runtimePath', legacy, target);
+			const legacyCli = await fs.realpath(path.join(legacy, process.platform === 'win32' ? 'veroscript.exe' : 'veroscript'));
+			await assert.rejects(api.getToolchain(program), error => {
+				assert.ok(error instanceof Error);
+				assert.ok(error.message.includes(legacyCli));
+				const messageWithoutPath = error.message.replace(legacyCli, '');
+				assert.ok(messageWithoutPath.includes(requiredRuntimeVersion));
+				assert.match(messageWithoutPath, /\b0\.2\.1\b/);
+				return true;
+			});
+			assert.equal(settings.inspect('runtimePath')?.workspaceFolderValue, legacy);
+		}
+		finally
+		{
+			if (previousPath === undefined) {
+				delete process.env.PATH;
+			}
+			else
+			{
+				process.env.PATH = previousPath;
+			}
+			await settings.update('runtimePath', previousRoot, target);
+			await vscode.commands.executeCommand('veroscript.restartLanguageServer');
+		}
+	});
+
 	test('coalesces document event bursts while retaining resets and work queued during a failed pass', async () => {
 		const errors: string[] = [];
 		const output = { error: (message: string) => { errors.push(message); } } as unknown as vscode.LogOutputChannel;
 		const status = vscode.window.createStatusBarItem();
-		const manager = new LanguageServers(new Services(output), status);
+		const manager = new LanguageServers(new Services(output, requiredRuntimeVersion), status);
 		const worker = manager as unknown as { schedule(reset?: boolean): void; reconcile(): Promise<void>; stopAll(): Promise<void> };
 		let passes = 0;
 		let resets = 0;
@@ -1608,7 +1655,7 @@ child.on('exit', code => {
 		await execute('veroscript.runFile');
 		const output = vscode.window.createOutputChannel('VeroScript test', { log: true });
 		resources.push(output);
-		const tasks = new VeroTasks(new Services(output));
+		const tasks = new VeroTasks(new Services(output, requiredRuntimeVersion));
 		const definition = { type: 'veroscript', action: 'run', program: 'args.vs', args: ['a b', '中文', '$(literal)'], importPaths: [], defines: [], backend: 'vm' };
 		const task = new vscode.Task(definition, vscode.workspace.getWorkspaceFolder(program)!, 'Custom run', 'VeroScript');
 		const resolved = await tasks.resolveTask(task);
@@ -1665,7 +1712,7 @@ child.on('exit', code => {
 		const previousBackend = settings.inspect<string>('run.backend')?.workspaceFolderValue;
 		const output = vscode.window.createOutputChannel('VeroScript JIT task test', { log: true });
 		resources.push(output);
-		const tasks = new VeroTasks(new Services(output));
+		const tasks = new VeroTasks(new Services(output, requiredRuntimeVersion));
 		const folder = vscode.workspace.getWorkspaceFolder(uri)!;
 		const resolve = async (overrides: Record<string, unknown>) => {
 			const definition = { type: 'veroscript', action: 'run', program: uri.fsPath, backend: 'jit', ...overrides };
@@ -1910,7 +1957,7 @@ child.on('exit', code => {
 		const output = vscode.window.createOutputChannel('VeroScript host input test', { log: true });
 		resources.push(output);
 		const prompts: vscode.InputBoxOptions[] = [];
-		const provider = new VeroDebugger(new Services(output), async options => {
+		const provider = new VeroDebugger(new Services(output, requiredRuntimeVersion), async options => {
 			prompts.push(options!);
 			return undefined;
 		});
@@ -1936,7 +1983,7 @@ child.on('exit', code => {
 			assert.ok(await prompts[0]!.validateInput!(host), host);
 		}
 		const portPrompts: vscode.InputBoxOptions[] = [];
-		const portProvider = new VeroDebugger(new Services(output), async options => {
+		const portProvider = new VeroDebugger(new Services(output, requiredRuntimeVersion), async options => {
 			portPrompts.push(options!);
 			return portPrompts.length === 1 ? 'localhost' : undefined;
 		});
@@ -1967,7 +2014,7 @@ child.on('exit', code => {
 		const output = vscode.window.createOutputChannel('VeroScript host workflow test', { log: true });
 		resources.push(output);
 		const answers = [' 127.0.0.1 ', String(port)];
-		const provider = new VeroDebugger(new Services(output), async () => answers.shift());
+		const provider = new VeroDebugger(new Services(output, requiredRuntimeVersion), async () => answers.shift());
 		assert.ok(await provider.attachToHost(program));
 		await eventually(() => messages, events => events.some(event => event.event === 'stopped'), 'attach stop');
 		assert.ok(!('cwd' in vscode.debug.activeDebugSession!.configuration));
@@ -1994,7 +2041,7 @@ child.on('exit', code => {
 	test('normalizes attach without inheriting launch compile settings', async () => {
 		const output = vscode.window.createOutputChannel('VeroScript configuration test', { log: true });
 		resources.push(output);
-		const provider = new VeroDebugger(new Services(output));
+		const provider = new VeroDebugger(new Services(output, requiredRuntimeVersion));
 		const uri = vscode.Uri.file(path.join(rootB, 'other.vs'));
 		const settings = vscode.workspace.getConfiguration('veroscript', uri);
 		await settings.update('runtimePath', '${env:VEROSCRIPT_TEST_MISSING_RUNTIME}', vscode.ConfigurationTarget.WorkspaceFolder);

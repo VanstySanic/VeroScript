@@ -23,6 +23,8 @@ sys.path.insert(0, str(REPO / "Resources/Tools/Packaging"))
 from veroscript_mobile import checked, mobile_catalog_files, verify_android_aar, verify_android_elf, verify_ios_archive
 from veroscript_products import verify_functional_payload
 
+INTEROP_ABI_VERSION = "0x00000102"
+
 
 def digest(data: bytes) -> str:
 	return hashlib.sha256(data).hexdigest()
@@ -150,13 +152,26 @@ def resources() -> dict[str, bytes]:
 
 def static_symbols() -> bytes:
 	interop_root = REPO / "Extensions/Language/CSharp/VeroScriptCSharp/Interop"
+	imports = re.compile(
+		r"^[ \t]*\[\s*DllImport\s*\(\s*LibraryName\b(?P<options>[^)]*)\)\s*\]\s*"
+		r"internal\s+static\s+extern\s+\w+\s+(?P<method>\w+)\s*\(", re.MULTILINE)
 	names = set()
-	# NativeMethods is split across feature files; file names do not identify
-	# the whole import surface. Match declarations rather than call sites.
+	# NativeMethods is split across feature files. The iOS linker roots the
+	# native entry point recorded on each import, which can differ from its method.
 	for path in sorted(interop_root.glob("*.cs")):
 		source = path.read_text(encoding="utf-8-sig")
-		if re.search(r"\bpartial\s+class\s+NativeMethods\b", source):
-			names.update(re.findall(r"\bextern\s+\w+\s+(vs_interop_[A-Za-z0-9_]+)\s*\(", source))
+		if not re.search(r"\bpartial\s+class\s+NativeMethods\b", source):
+			continue
+		for declaration in imports.finditer(source):
+			method = declaration["method"]
+			entry_point = re.search(r",\s*EntryPoint\s*=\s*([^,]*)", declaration["options"])
+			if entry_point is None:
+				names.add(method)
+				continue
+			symbol = re.fullmatch(r'\s*"(vs_interop_[A-Za-z0-9_]+)"\s*', entry_point[1])
+			if symbol is None:
+				raise ValueError(f"Unsupported managed iOS EntryPoint for {method} in {path.name}")
+			names.add(symbol[1])
 	exports = set(re.findall(r"^\s*(vs_interop_[A-Za-z0-9_]+)\s*$",
 							(REPO / "VeroScriptInterop/Private/VeroScriptInterop.def")
 							.read_text(encoding="utf-8-sig"), re.MULTILINE))
@@ -174,7 +189,7 @@ def verify(root: Path) -> dict:
 	entries = tree(root)
 	verify_functional_payload(entries)
 	metadata = json.loads(entries["mobile-sdk.json"])
-	if (metadata.get("schemaVersion") != 1 or metadata.get("abiVersion") != "0x00000101"
+	if (metadata.get("schemaVersion") != 1 or metadata.get("abiVersion") != INTEROP_ABI_VERSION
 			or metadata.get("nativeJit") is not False):
 		raise ValueError("Invalid C# mobile SDK contract")
 	actual = {route: digest(data) for route, data in entries.items() if route != "mobile-sdk.json"}
@@ -237,7 +252,7 @@ def prepare(android_aar: Path, ios_sdk: Path, output: Path) -> None:
 			target.write_bytes(data)
 		(stage / "assets/resources.json").write_text(json.dumps(
 			{"schemaVersion": 1, "files": {route: digest(data) for route, data in expected.items()}}, indent=2) + "\n", encoding="utf-8")
-		metadata = {"schemaVersion": 1, "abiVersion": "0x00000101", "nativeJit": False,
+		metadata = {"schemaVersion": 1, "abiVersion": INTEROP_ABI_VERSION, "nativeJit": False,
 					"applicationValidation": "required: Android emulator/device and iOS simulator/device; signing and Release trimming/AOT",
 					"files": {route: digest(data) for route, data in tree(stage).items()}}
 		(stage / "mobile-sdk.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")

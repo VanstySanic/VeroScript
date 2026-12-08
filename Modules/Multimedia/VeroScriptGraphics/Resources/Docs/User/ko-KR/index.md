@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics는 VS::Graphics로 장치, 텍스처, 샘플러, 인덱스 기하와 Renderer2D를 제공합니다. 공개 계약에는 SDL/Core 형식이 없습니다. 모듈과 네이티브 서비스 계약은 같은 버전 0.3.1을 사용하며 갱신 시 호스트와 공급자를 함께 빌드합니다.
+Graphics는 VS::Graphics로 장치, 텍스처, 샘플러, 인덱스 기하와 Renderer2D를 제공합니다. 공개 계약에는 SDL/Core 형식이 없습니다. 모듈과 네이티브 서비스 계약은 같은 버전 0.4.1을 사용하며 갱신 시 호스트와 공급자를 함께 빌드합니다.
 
 스크립트의 리소스, 기능, 크기 조회 및 완료된 요청의 결과 조회(`GetDevice`, `GetPixels`) 메서드는 const이므로 읽기 전용 값 캡처에서도 호출할 수 있습니다. 그리기, 갱신, 요청 폴링·취소 및 리소스 닫기에는 쓰기 가능한 수신 객체가 필요합니다. `GetError`도 요청을 폴링하므로 이러한 작업에는 `mutable` 또는 쓰기 가능한 참조 캡처를 사용하세요.
 
@@ -39,7 +39,7 @@ SDL 창 표면은 일관된 선형 혼합을 위해 SDR_LINEAR 합성을 요구�
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptGraphics 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 

@@ -177,10 +177,12 @@ class Release:
 		directory = destination / "lib/cmake" / product
 		directory.mkdir(parents=True, exist_ok=True)
 		(directory / f"{product}Config.cmake").write_text(text, encoding='utf-8')
-		native_option = [f'-DPACKAGE_NATIVE_VERSION={values["NATIVE_VERSION"]}'] if name == 'core' else []
+		version_options = (
+			[f'-DPACKAGE_NATIVE_VERSION={values["NATIVE_VERSION"]}'] if name == 'core'
+			else ['-DPACKAGE_EXACT_VERSION:BOOL=ON'])
 		run("cmake", f"-DOUTPUT_FILE:FILEPATH={directory / (product + 'ConfigVersion.cmake')}",
 			f"-DPACKAGE_SEMANTIC_VERSION:STRING={package_version}", "-DPACKAGE_POINTER_SIZE:STRING=8",
-			*native_option,
+			*version_options,
 			"-P", module_root(self.repo) / "Resources/Tools/CMake/write-cmake-package-version.cmake")
 
 	def consumer(self, sdk, sample, name, prefixes=None):

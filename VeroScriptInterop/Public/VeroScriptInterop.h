@@ -31,11 +31,12 @@ extern "C"
 {
 #endif
 
-/* ABI 0.1.1, encoded as (major << 16) | (minor << 8) | patch.
- * This release intentionally establishes a single clean ABI
- * baseline; callers must use the complete current vs_interop_config layout.
- */
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+/* C Interop ABI 0.1.2, encoded as (major << 16) | (minor << 8) | patch. */
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
+
+/* Set struct_size to sizeof(the current structure) for every sized argument.
+ * Where an API accepts a larger output buffer, it writes only the current
+ * structure. */
 
 	typedef struct vs_interop_session vs_interop_session;
 	typedef struct vs_interop_annotation_service vs_interop_annotation_service;
@@ -641,8 +642,7 @@ extern "C"
 		vs_interop_line_callback print_callback;
 		vs_interop_line_callback diagnostic_callback;
 		void* user_data;
-		/* Optional trailing callbacks; the original options prefix remains valid.
-		 * Only complete fields covered by struct_size are read. */
+		/* Optional callbacks. Supply the full structure when options is non-null. */
 		vs_interop_console_query_callback console_query_callback;
 		vs_interop_console_control_callback console_control_callback;
 		vs_interop_console_write_callback console_write_callback;
@@ -709,7 +709,7 @@ extern "C"
 		uint64_t max_compile_attempts;
 		uint64_t max_cached_entries;
 		uint64_t eager_compile_budget;
-		/* Optional trailing field: a 32-byte descriptor defaults to enabled. */
+		/* Set to 1 to reuse compiled entries across eligible session calls. */
 		uint8_t reuse_session_code;
 		/* Governed Mixed defaults to VM; opt in only after measuring the target.
 		 * Explicit JIT selection is independent. Unsupported or VM-preferred
@@ -818,12 +818,10 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 		uint64_t linear_scratch_allocations;
 		uint64_t linear_argument_scratch_leases;
 		uint64_t linear_argument_scratch_reuses;
-		/* Optional trailing fields, as indicated by struct_size. */
 		uint64_t scalar_method_fast_path_mixed;
 		uint64_t scalar_function_fast_path_mixed;
 		/* Generation-scoped NativeCfg calls that bypassed the VM/FValue bridge. */
 		uint64_t direct_native_calls;
-		/* Optional trailing fields: a 328-byte output omits these fields. */
 		/* Subset of fallbacks deliberately selected by the backend cost model. */
 		uint64_t cost_model_vm_fallbacks;
 		/* Typed-loop kernels invoked through the native backend, including kernels
@@ -1142,7 +1140,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	uint8_t override_existing,
 	vs_interop_buffer** out_error);
 
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_create(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_create_abi102(
 	const vs_interop_session_options* options,
 	vs_interop_session** out_session);
 	/* Compilation/execution and configuration entry points reject session reentry,
@@ -1172,16 +1170,16 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
  * Does not asynchronously terminate host/native callbacks. */
 	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_request_cancel(
 	vs_interop_session* session);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_source(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_source_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view source,
 	vs_interop_string_view file_label,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_file(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_file_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view file_path,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_run(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_run_abi102(
 	vs_interop_session* session,
 	vs_interop_run_mode mode,
 	vs_interop_run_result* out_result);
@@ -1197,7 +1195,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	uint8_t enabled);
 	VS_INTEROP_API uint8_t VS_INTEROP_CALL vs_interop_session_is_hot_reload_enabled(
 	const vs_interop_session* session);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_reload(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_reload_abi102(
 	vs_interop_session* session,
 	vs_interop_run_result* out_result);
 	/* Creator thread. Initialize struct_size to sizeof(vs_interop_reload_status).
@@ -1210,23 +1208,22 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	const vs_interop_session* session,
 	vs_interop_reload_status* out_status);
 
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_jit_policy(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_jit_policy_abi102(
 	vs_interop_session* session,
 	const vs_interop_jit_policy* policy);
 	/* Requires VS_INTEROP_CAP_SESSION_JIT_CACHE and invalidates retained code. */
 	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_jit_cache_limits(
 	vs_interop_session* session,
 	const vs_interop_jit_cache_limits* limits);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_jit_cache_limits(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_jit_cache_limits_abi102(
 	const vs_interop_session* session,
 	vs_interop_jit_cache_limits* out_limits);
 	/* Settled cumulative context statistics, distinct from last-run statistics. */
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_jit_cache_stats(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_jit_cache_stats_abi102(
 	const vs_interop_session* session,
 	vs_interop_jit_cache_stats* out_stats);
-	/* A zero struct_size is the legacy ABI form and writes only the original prefix.
- * Current callers must provide sizeof(vs_interop_jit_stats) to receive all fields. */
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_last_jit_stats(
+	/* Initialize struct_size to sizeof(vs_interop_jit_stats). */
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_last_jit_stats_abi102(
 	const vs_interop_session* session,
 	vs_interop_jit_stats* out_stats);
 
@@ -1243,7 +1240,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 		vs_interop_string_view options_json, const vs_interop_module_environment* environment,
 		vs_interop_application_services** out_services, vs_interop_buffer** out_error_utf8);
 	VS_INTEROP_API void VS_INTEROP_CALL vs_interop_application_services_destroy(vs_interop_application_services* services);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_application(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_application_abi102(
 		vs_interop_session* session, vs_interop_string_view absolute_path,
 		const vs_interop_application_services* services, vs_interop_run_result* out_result);
 	/* signatures_json is empty for an absent outer signature. A present signature
@@ -1268,31 +1265,31 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	VS_INTEROP_API vs_interop_byte_view VS_INTEROP_CALL vs_interop_package_get_canonical_signed_bytes(
 	const vs_interop_package* package);
 	/* Loading consumes the package module only on success; package metadata remains readable. */
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_package(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_load_package_abi102(
 	vs_interop_session* session,
 	vs_interop_package* package,
 	vs_interop_string_view logical_path,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_reload_package(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_reload_package_abi102(
 	vs_interop_session* session,
 	vs_interop_package* package,
 	vs_interop_string_view logical_path,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_build_package_file(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_build_package_file_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view source_path,
 	const vs_interop_package_build_options* options,
 	vs_interop_buffer** out_package_bytes,
 	vs_interop_run_result* out_result);
 
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_function(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_function_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view function_name,
 	vs_interop_value* const* arguments,
 	uint64_t argument_count,
 	vs_interop_value* out_return,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_method(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_method_abi102(
 	vs_interop_session* session,
 	const vs_interop_value* object,
 	vs_interop_string_view method_name,
@@ -1300,7 +1297,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	uint64_t argument_count,
 	vs_interop_value* out_return,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_method_bypassing_interceptor(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_call_method_bypassing_interceptor_abi102(
 	vs_interop_session* session,
 	const vs_interop_value* object,
 	vs_interop_string_view method_name,
@@ -1319,31 +1316,31 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	vs_interop_string_view function_name,
 	uint32_t argument_count,
 	uint8_t* out_has_function);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_construct_object(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_construct_object_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view type_name,
 	vs_interop_value* const* arguments,
 	uint64_t argument_count,
 	vs_interop_value* out_object,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_field(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_field_abi102(
 	vs_interop_session* session,
 	const vs_interop_value* object,
 	vs_interop_string_view field_name,
 	vs_interop_value* out_value,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_field(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_field_abi102(
 	vs_interop_session* session,
 	const vs_interop_value* object,
 	vs_interop_string_view field_name,
 	const vs_interop_value* value,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_global(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_global_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view global_name,
 	vs_interop_value* out_value,
 	vs_interop_run_result* out_result);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_global(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_global_abi102(
 	vs_interop_session* session,
 	vs_interop_string_view global_name,
 	const vs_interop_value* value,
@@ -1416,7 +1413,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	vs_interop_session* session,
 	vs_interop_mutation_callback callback,
 	void* user_data);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_apply_class_defaults(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_apply_class_defaults_abi102(
 	vs_interop_session* session,
 	const vs_interop_value* object,
 	vs_interop_run_result* out_result);
@@ -1445,7 +1442,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 
 	VS_INTEROP_API uint64_t VS_INTEROP_CALL vs_interop_session_diagnostic_count(
 	const vs_interop_session* session);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_diagnostic(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_get_diagnostic_abi102(
 	const vs_interop_session* session,
 	uint64_t index,
 	vs_interop_diagnostic* out_diagnostic);
@@ -1757,7 +1754,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 
 	VS_INTEROP_API const vs_interop_value* VS_INTEROP_CALL vs_interop_intercept_context_receiver(
 	const vs_interop_intercept_context* context);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_intercept_context_get_target(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_intercept_context_get_target_abi102(
 	const vs_interop_intercept_context* context,
 	vs_interop_resolved_method* out_target);
 	VS_INTEROP_API uint64_t VS_INTEROP_CALL vs_interop_intercept_context_argument_count(
@@ -1785,7 +1782,7 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
  * core capture is then reclaimed when its session is destroyed. */
 	VS_INTEROP_API void VS_INTEROP_CALL vs_interop_callable_destroy(vs_interop_callable* callable);
 	VS_INTEROP_API uint8_t VS_INTEROP_CALL vs_interop_callable_is_valid(const vs_interop_callable* callable);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_callable_invoke(
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_callable_invoke_abi102(
 	vs_interop_callable* callable,
 	vs_interop_value* const* arguments,
 	uint64_t argument_count,
@@ -1811,18 +1808,70 @@ VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_session_set_aot_prog
 	VS_INTEROP_API void VS_INTEROP_CALL vs_interop_call_context_set_error(
 	vs_interop_call_context* context,
 	vs_interop_string_view error);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_call_context_invoke_function(
+#define VS_INTEROP_NESTED_RETURNED UINT32_C(0)
+#define VS_INTEROP_NESTED_EXITED UINT32_C(1)
+#define VS_INTEROP_NESTED_FAILED UINT32_C(2)
+
+	typedef struct vs_interop_nested_result
+	{
+		uint32_t struct_size;
+		uint32_t outcome;
+		int32_t exit_code;
+		uint32_t reserved;
+	} vs_interop_nested_result;
+
+	/* out_result is required. Initialize struct_size to sizeof(vs_interop_nested_result).
+	 * OK + RETURNED publishes the optional return and mutable ref write-back.
+	 * This contract covers slot replacement. Ordinary shared object/container
+	 * side effects performed by the script have their usual semantics.
+	 * OK + EXITED carries the exact exit code and preserves the return and arguments.
+	 * A pending exit is reported again without invoking another script frame.
+	 * Other statuses report FAILED after entry validation and preserve the return
+	 * and arguments. A rejected context or result descriptor leaves out_result untouched.
+	 * exit_code is zero for other outcomes, and reserved is always written as zero. */
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_call_context_invoke_function_abi102(
 	vs_interop_call_context* context,
 	vs_interop_string_view function_name,
 	vs_interop_value* const* arguments,
 	uint64_t argument_count,
-	vs_interop_value* out_return);
-	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_call_context_invoke_callable(
+	vs_interop_value* out_return,
+	vs_interop_nested_result* out_result);
+	VS_INTEROP_API vs_interop_status VS_INTEROP_CALL vs_interop_call_context_invoke_callable_abi102(
 	vs_interop_call_context* context,
 	const vs_interop_value* function_value,
 	vs_interop_value* const* arguments,
 	uint64_t argument_count,
-	vs_interop_value* out_return);
+	vs_interop_value* out_return,
+	vs_interop_nested_result* out_result);
+
+/* ABI 0x102 entry points with changed signatures or size contracts. */
+#define vs_interop_call_context_invoke_callable vs_interop_call_context_invoke_callable_abi102
+#define vs_interop_call_context_invoke_function vs_interop_call_context_invoke_function_abi102
+#define vs_interop_callable_invoke vs_interop_callable_invoke_abi102
+#define vs_interop_intercept_context_get_target vs_interop_intercept_context_get_target_abi102
+#define vs_interop_session_apply_class_defaults vs_interop_session_apply_class_defaults_abi102
+#define vs_interop_session_build_package_file vs_interop_session_build_package_file_abi102
+#define vs_interop_session_call_function vs_interop_session_call_function_abi102
+#define vs_interop_session_call_method vs_interop_session_call_method_abi102
+#define vs_interop_session_call_method_bypassing_interceptor vs_interop_session_call_method_bypassing_interceptor_abi102
+#define vs_interop_session_construct_object vs_interop_session_construct_object_abi102
+#define vs_interop_session_create vs_interop_session_create_abi102
+#define vs_interop_session_get_diagnostic vs_interop_session_get_diagnostic_abi102
+#define vs_interop_session_get_field vs_interop_session_get_field_abi102
+#define vs_interop_session_get_global vs_interop_session_get_global_abi102
+#define vs_interop_session_get_jit_cache_limits vs_interop_session_get_jit_cache_limits_abi102
+#define vs_interop_session_get_jit_cache_stats vs_interop_session_get_jit_cache_stats_abi102
+#define vs_interop_session_get_last_jit_stats vs_interop_session_get_last_jit_stats_abi102
+#define vs_interop_session_load_application vs_interop_session_load_application_abi102
+#define vs_interop_session_load_file vs_interop_session_load_file_abi102
+#define vs_interop_session_load_package vs_interop_session_load_package_abi102
+#define vs_interop_session_load_source vs_interop_session_load_source_abi102
+#define vs_interop_session_reload vs_interop_session_reload_abi102
+#define vs_interop_session_reload_package vs_interop_session_reload_package_abi102
+#define vs_interop_session_run vs_interop_session_run_abi102
+#define vs_interop_session_set_field vs_interop_session_set_field_abi102
+#define vs_interop_session_set_global vs_interop_session_set_global_abi102
+#define vs_interop_session_set_jit_policy vs_interop_session_set_jit_policy_abi102
 
 #ifdef __cplusplus
 } /* extern "C" */

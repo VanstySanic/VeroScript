@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 在已有 CMake 宿主目标 `app` 中查找两个匹配 SDK 包并链接两个目标，然后在执行前显式配置每个原始 VM；仅链接不会选中。C++ Session／Engine 宿主可配置 `FEngineConfig` 或使用对应显式选择 API。
 
 ```cmake
-find_package(VeroScript 0.3.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```

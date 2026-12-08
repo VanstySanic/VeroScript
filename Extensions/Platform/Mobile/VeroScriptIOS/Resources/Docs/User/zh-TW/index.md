@@ -26,6 +26,8 @@ iOS 使用 `VSMAotProgram.programWithFactory:error:` 建立程式，設定 `VSMC
 
 <a id="ios-application-resources"></a>
 
+執行已編譯的應用程式時，請使用相符的桌面 CLI 產生公開格式的 `.vsapp` 容器。將它加入 App 的資源套件，在工作佇列中把容器位元組以 `NSData` 傳給 `executePackage:fileLabel:error:`，並使用絕對檔案標籤。請參閱[套件與發佈](../../../../../../../../VeroScriptCli/Resources/Docs/User/zh-TW/packages.md)。
+
 將靜態 `VeroScriptIOS.xcframework` 與 Foundation／libc++ 連結；模組也提供面向 C ABI 使用者的 `VeroScriptInterop.h`。複製標準庫時保留目錄層級。範例中 `stdlibURL` 是已檢查的實際部署目錄 URL，`cacheURL` 是已存在、可寫且由應用程式擁有的目錄。在宿主工作佇列呼叫。引擎複製包括 `sourceResources` 在內的設定，絕對虛擬標籤須與匯入一致；資源更新後重新建立引擎。
 
 ```objc

@@ -9,7 +9,7 @@ L’enregistrement seul n’initialise pas SDL. Créez et utilisez les services 
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -25,7 +25,7 @@ Voir [VeroScriptGraphics — Ressources et dessin 2D — Utiliser le SDK natif i
 
 Voir [VeroScriptPlatform — Fondations — Plusieurs périphériques d’entrée](../../../../../../VeroScriptPlatform/Resources/Docs/User/fr-FR/index.md#input-device-snapshots).
 
-Déconnexion, perte de focus, cycle de vie et destruction de fenêtre effacent l’état concerné, avec relâchements/annulations synthétiques avant l’événement déclencheur. `ClearInputState(windowId)` efface une fenêtre, ou toutes pour zéro, retire les entrées normalisées en attente et produit `InputStateReset`. Un reset soumis par l’hôte conserve l’ordre des événements suivants. Un reset global synthétique peut signaler une perte de notifications : effacer captures/pressions locales et réénumérer. Les services externes ont des états indépendants alimentés par l’hôte. SDL réconcilie les périphériques tactiles lors du traitement/énumération toutes les 250 ms ; clavier/souris suivent les événements SDL ordonnés. Les stylets dédiés ne sont pas implémentés. Versions inchangées ; reconstruire ensemble hôtes et fournisseurs natifs.
+Déconnexion, perte de focus, cycle de vie et destruction de fenêtre effacent l’état concerné, avec relâchements/annulations synthétiques avant l’événement déclencheur. `ClearInputState(windowId)` efface une fenêtre, ou toutes pour zéro, retire les entrées normalisées en attente et produit `InputStateReset`. Un reset soumis par l’hôte conserve l’ordre des événements suivants. Un reset global synthétique peut signaler une perte de notifications : effacer captures/pressions locales et réénumérer. Les services externes ont des états indépendants alimentés par l’hôte. SDL réconcilie les périphériques tactiles lors du traitement/énumération toutes les 250 ms ; clavier/souris suivent les événements SDL ordonnés. Les stylets dédiés ne sont pas implémentés. Reconstruire ensemble hôtes et fournisseurs natifs.
 
 Voir [VeroScriptPlatform — Fondations — Plusieurs périphériques d’entrée](../../../../../../VeroScriptPlatform/Resources/Docs/User/fr-FR/index.md#input-device-snapshots).
 
@@ -65,7 +65,7 @@ Voir [VeroScriptPlatform — Fondations — Manettes, joysticks et vibration](..
 
 ## Audio
 
-Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.3.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
+Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.4.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
 
 Les flux démarrent en pause et sont indépendants. Un débordement d’enregistrement vide les données non lues et conserve son indicateur ; le thread audio n’exécute aucun rappel script. Fermez les flux et terminez leur retrait sur le thread propriétaire. Le SDK Linux déployé doit inclure un pilote réel, par exemple ALSA/PulseAudio. Permissions du microphone, gestes utilisateur du navigateur et disponibilité matérielle restent à vérifier sur la cible.
 

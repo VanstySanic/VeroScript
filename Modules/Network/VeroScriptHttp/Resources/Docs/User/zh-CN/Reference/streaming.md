@@ -39,7 +39,7 @@ Content-Length／Transfer-Encoding 由后端管理，手工冲突的请求会失
 | --- | --- |
 | `request.set_upload(reader, length)` | length 为 -1 表示未知；正常正文 setter 会清理旧上传来源 |
 | `request.set_upload_limit(count)` | 设置累计上传上限 |
-| `client.send_stream(request, buffer_bytes)` | 返回 `http::stream_operation` |
+| `client.send_stream(request, buffer_bytes)` | 返回 `VS::Http::stream_operation` |
 | `stream.operation/body/head_ready/head` | 操作、可读流和头快照 |
 | `response.body_bytes()` | 累计正文数量，超出 int64 时明确失败 |
 
@@ -72,12 +72,12 @@ State 为 Uncommitted、HeadersSent、BodyStreaming、Finished、Aborted（0–4
 脚本入口：
 
 ```vs
-Network::byte_pipe output = Network::create_byte_pipe(context, 65536);
-http::response_builder response = http::create_response(200, "");
+VS::Network::byte_pipe output = VS::Network::create_byte_pipe(context, 65536);
+VS::Http::response_builder response = VS::Http::create_response(200, "");
 response.set_header("Content-Type", "text/event-stream");
-http::response_stream_operation sending = exchange.reply_stream(response, output.reader(), -1, -1);
-Network::writable_stream writer = output.writer();
-writer.write(http::encode_sse("hello", "", ""));
+VS::Http::response_stream_operation sending = exchange.reply_stream(response, output.reader(), -1, -1);
+VS::Network::writable_stream writer = output.writer();
+writer.write(VS::Http::encode_sse("hello", "", ""));
 // WouldBlock 时返回应用调度器，后续 tick 重试尚未接受的后缀。
 writer.finish();
 ```
@@ -98,8 +98,8 @@ RequestStreamBufferBytes 控制排队容量（默认 64 KiB），MaxStreamBodyBy
 应用必须持续排空正文，或取消 reader 结束连接。完整请求体和响应均结束后才读取下一请求，
 旧 exchange 仍不能回复后续请求。请求流与响应流可分别推进，应用负责它们的数据依赖关系。
 
-脚本使用 http::make_server_options()，设置 set_stream_requests(true)、set_request_stream_buffer_bytes(count)
-和 set_max_stream_body_bytes(count)，通过 http::listen_with_options(context, address, port, options) 启动。
+脚本使用 VS::Http::make_server_options()，设置 set_stream_requests(true)、set_request_stream_buffer_bytes(count)
+和 set_max_stream_body_bytes(count)，通过 VS::Http::listen_with_options(context, address, port, options) 启动。
 其他选项包括 max_body_bytes、max_header_bytes、max_pending_requests、response_timeout_ms、handshake_timeout_ms
 及对应 set_*；set_tls(tls_options)/clear_tls() 控制 TLS。选项采用独立值语义，提交时快照。
 
@@ -118,7 +118,7 @@ Grace 为 0 至 365 天；操作自己的总期限仍从提交起计算。取消
 并保留 Cancelled、TimedOut 或 Closed 错误。关闭中的第二次 Shutdown 报告 State；已关闭服务器再次 Shutdown 成功且连接数为 0。
 应保持 server 句柄直到完成；销毁句柄等同显式 Close。
 
-脚本使用 server.shutdown(grace_ms, total_timeout_ms)，返回 http::operation。
+脚本使用 server.shutdown(grace_ms, total_timeout_ms)，返回 VS::Http::operation。
 成功后用 shutdown_forced()、shutdown_connections() 查看结果，其他结果类型上调用会报类型错误。
 exchange.header_count(name)/header(name,index) 读取请求头，名称不区分大小写。
 最终响应的 response.trailer_count(name)/trailer(name,index) 读取 trailers；提前发布的 head 保持原始快照，不追加最终 trailers。

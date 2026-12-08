@@ -153,7 +153,7 @@ def manifest_name_tests(run, root):
 			assert json.loads(archive.read('veroscript-package.json'))['name'] == 'generated-package'
 	if config.name != 'veroscript-project.json':
 		config = config.rename(source / 'veroscript-project.json')
-	package = {'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': 'explicit-package',
+	package = {'format': 'veroscript-package', 'formatVersion': '0.2.1', 'name': 'explicit-package',
 			   'version': '0.1.1', **distribution}
 	(source / 'veroscript-package.json').write_text(json.dumps(package), encoding='utf-8')
 	explicit = root / 'explicit-package.vspkg'
@@ -341,7 +341,7 @@ def publication_tests(run,root):
 			source=area/label
 			source.mkdir()
 			(source/'veroscript-package.json').write_text(json.dumps({'format':'veroscript-package',
-				'formatVersion':'0.1.1','name':'cli-platform','version':'0.1.1','target':{'os':os_name}}),encoding='utf-8')
+				'formatVersion':'0.2.1','name':'cli-platform','version':'0.1.1','target':{'os':os_name}}),encoding='utf-8')
 			(source/'payload.txt').write_text(label,encoding='utf-8')
 			archive=area/(label+'.vspkg')
 			run('pack',source,f'--output={archive}',cwd=area)
@@ -534,7 +534,7 @@ def main():
 		isolated=root/'isolated'
 		isolated.mkdir()
 		assert '84' in run('-e','import "example/math.vs";print("{}",answer());',cwd=isolated,executable=component_cli).stdout
-		manifest={'format':'veroscript-package','formatVersion':'0.1.1','name':'network-example','version':'0.1.1','entries':{'modules':{'network/example.vs':'api.vs'}}}
+		manifest={'format':'veroscript-package','formatVersion':'0.2.1','name':'network-example','version':'0.1.1','entries':{'modules':{'network/example.vs':'api.vs'}}}
 		raw=json.dumps(manifest,sort_keys=True,indent=2).encode()
 		stream=io.BytesIO()
 		with zipfile.ZipFile(stream,'w',compression=zipfile.ZIP_STORED) as z:

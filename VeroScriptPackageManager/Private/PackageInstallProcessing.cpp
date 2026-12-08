@@ -210,6 +210,7 @@ namespace VeroScript::Packages::Detail
 			std::string Name = Required.at("id");
 			if (Name == "veroscript.package-manager")
 			{
+				RequirePackageManagerCapability(Required.at("version"));
 				continue;
 			}
 			auto Handler = W.Options.Features.find(Name);

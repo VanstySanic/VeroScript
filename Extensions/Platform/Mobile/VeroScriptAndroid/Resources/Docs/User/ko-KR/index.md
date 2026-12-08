@@ -2,6 +2,10 @@
 
 실험적 AAR은 `arm64-v8a`, `x86_64`, API 26+를 대상으로 VM과 NDK `c++_shared`를 사용합니다. 호환 네이티브 의존성과 함께 앱에 추가합니다. `assets/veroscript/stdlib`, C ABI Prefab 헤더와 라이선스가 포함되며 앱 스크립트는 `src/main/assets/scripts`에 둡니다. `scripts/helper.vs`는 `/veroscript/scripts/helper.vs`로 매핑합니다. 생성/실행/닫기는 작업자에서 수행하고 `requestCancel()`용 engine 참조를 유지합니다. `executeAsset` 또는 `execute(source, absoluteLabel)`을 사용합니다. 매 호출은 새 상태이고 동시 실행은 거부합니다. `close()`는 기다리며 반복할 수 있지만 자체 콜백에서 동기 호출하지 않습니다. UTF-8 바이트 배열은 NUL과 보조 문자를 유지하므로 `outputTruncated`를 확인하세요.
 
+<a id="script-asset-labels"></a>
+
+`/veroscript/stdlib/` 아래 가상 레이블은 SDK 표준 라이브러리 전용입니다. 앱 에셋에는 `scripts`와 같은 별도 루트를 선택합니다. `assets/veroscript/scripts/helper.vs`는 `/veroscript/scripts/helper.vs`로 매핑합니다. 서로 다른 에셋 경로가 같은 레이블로 매핑되거나 앱 에셋이 예약된 레이블을 사용하면 엔진 생성에서 `IOException`이 발생하며 문제 레이블과 에셋 경로를 알려줍니다. 앱 루트와 SDK 에셋 트리가 겹치면 SDK 에셋은 한 번만 읽습니다.
+
 SDK의 [VeroScriptEngine](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Platform/Mobile/VeroScriptAndroid/src/main/java/com/vanstysanic/veroscript/android/VeroScriptEngine.java) 형식을 가져옵니다. 다음 메서드 조각은 작업 스레드에서 실행하며 Android `context`를 사용할 수 있다고 가정합니다.
 
 ```java

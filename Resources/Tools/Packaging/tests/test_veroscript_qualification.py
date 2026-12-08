@@ -24,6 +24,19 @@ class QualificationTests(unittest.TestCase):
 		self.record['checks']['target-runtime']['status']='failed'
 		self.assertEqual(bind_qualification(self.record,self.refs)['status'],'failed')
 
+	def test_current_release_requires_a_bound_target_but_legacy_receipts_remain_readable(self):
+		target = 'linux-arm64'
+		legacy = [{**self.refs[0], 'version': '0.3.1'}]
+		current = [{**self.refs[0], 'version': '0.4.1'}]
+		self.record['checks']['target-runtime']['status'] = 'passed'
+		self.assertEqual(verify_qualification(bind_qualification(self.record, legacy), legacy, target=target), 'passed')
+		with self.assertRaisesRegex(ValueError, 'must explicitly identify its target'):
+			verify_qualification(bind_qualification(self.record, current), current, target=target)
+		bound = bind_qualification(self.record, current, target=target)
+		self.assertEqual(verify_qualification(bound, current, target=target), 'passed')
+		with self.assertRaisesRegex(ValueError, 'different target'):
+			verify_qualification(bound, current, target='linux-x64')
+
 	def test_missing_acceptance_is_not_inferred_as_passed(self):
 		self.assertEqual(verify_qualification(None,self.refs),'not-recorded')
 		self.record['checks'].pop('target-runtime')

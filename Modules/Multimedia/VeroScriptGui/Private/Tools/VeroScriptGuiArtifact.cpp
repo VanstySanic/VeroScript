@@ -20,6 +20,22 @@ namespace VeroScript::Gui
 
 	namespace
 	{
+		std::filesystem::path ArtifactComparisonPath(const std::filesystem::path& Path)
+		{
+#if defined(_WIN32)
+			// Keep extended prefixes for file access. For lexical comparisons, use
+			// the public spelling, which preserves verbatim-only Windows names.
+			const auto Text = PathUtil::ToUtf8(Path);
+#if defined(__cpp_char8_t) && __cpp_char8_t >= 201811L
+			return std::filesystem::path(std::u8string(Text.begin(), Text.end()));
+#else
+			return std::filesystem::u8path(Text);
+#endif
+#else
+			return Path;
+#endif
+		}
+
 		void Write(std::vector<std::uint8_t>& Bytes, const std::string& Text)
 		{
 			if (Text.size() > UINT32_MAX)
@@ -42,7 +58,8 @@ namespace VeroScript::Gui
 	try
 	{
 		auto Module = *Compilation.Module;
-		const auto Root = std::filesystem::absolute(PathUtil::FromUtf8(Module.EntryModulePath)).parent_path();
+		const auto Root = ArtifactComparisonPath(
+		    std::filesystem::absolute(PathUtil::FromUtf8(Module.EntryModulePath)).lexically_normal().parent_path());
 		const auto Relative = [&](const std::string& Source)
 		{
 			const auto Path = PathUtil::FromUtf8(Source);
@@ -50,7 +67,8 @@ namespace VeroScript::Gui
 			{
 				throw std::runtime_error("gui.artifact.requires_module_resource_bases");
 			}
-			const auto Result = std::filesystem::absolute(Path).lexically_normal().lexically_relative(Root);
+			const auto Result =
+			    ArtifactComparisonPath(std::filesystem::absolute(Path).lexically_normal()).lexically_relative(Root);
 			if (Result.empty() || Result.is_absolute())
 			{
 				throw std::runtime_error("gui.artifact.nonportable_resource_base");
@@ -128,15 +146,16 @@ namespace VeroScript::Gui
 			Error = "gui.artifact.module_mapping_mismatch";
 			return false;
 		}
-		const auto FrameworkRoot = PathUtil::FromUtf8(
-		    InstalledFramework.empty() ? GetGuiScriptLibraryPath() : InstalledFramework).parent_path();
+		const auto FrameworkRoot = ArtifactComparisonPath(PathUtil::FromUtf8(
+		    InstalledFramework.empty() ? GetGuiScriptLibraryPath() : InstalledFramework).parent_path());
 		const auto AddModule = [&](const std::string& Original, const std::string& Packaged)
 		{
 			if (Original.empty() || Packaged.empty() || Manifest.Modules.count(Packaged))
 			{
 				return;
 			}
-			const auto Parent = PathUtil::FromUtf8(Original).parent_path();
+			const auto OriginalPath = PathUtil::FromUtf8(Original);
+			const auto Parent = ArtifactComparisonPath(OriginalPath.parent_path());
 			const bool Framework = Parent == FrameworkRoot || Parent == FrameworkRoot / "Gui" ||
 								   Original == "veroscript.gui.framework" ||
 								   Original.rfind("veroscript.gui.framework/", 0) == 0;
@@ -147,9 +166,7 @@ namespace VeroScript::Gui
 			// Libraries on another volume need no GUI base unless they define a baked
 			// GUI resource (validated above). Do not reject an unrelated stdlib SDK.
 			const auto Base = Framework ? std::filesystem::path{}
-										: std::filesystem::absolute(PathUtil::FromUtf8(Original))
-											  .lexically_normal()
-											  .lexically_relative(Root);
+			    : ArtifactComparisonPath(std::filesystem::absolute(OriginalPath).lexically_normal()).lexically_relative(Root);
 			if (!Framework && (Base.empty() || Base.is_absolute()))
 			{
 				return;

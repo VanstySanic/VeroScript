@@ -1,10 +1,12 @@
 # VeroScript pour VS Code
 
-Certaines versions de l’éditeur limitent les processus de terminal sans dossier de travail ouvert. Si Exécuter/Vérifier refuse le répertoire du script, ouvrez ce répertoire comme espace de travail. L’attachement à un domaine n’utilise pas de terminal.
+Dans VS Code 1.148.0 pour ordinateur, si la fenêtre locale est approuvée et qu’aucun dossier ni terminal n’est ouvert, **Exécuter le fichier** et **Vérifier le fichier** invitent à ouvrir le dossier du script lorsque le répertoire de travail de la tâche diffère de votre dossier personnel. Choisissez **Ouvrir le dossier du script**, rouvrez le script dans la nouvelle fenêtre, puis relancez la commande. Si un terminal est déjà ouvert, VS Code décide s’il peut le réutiliser. Si VS Code refuse toujours de démarrer un nouveau terminal, ouvrez le dossier du script et réessayez. L’attachement à un domaine n’utilise pas de terminal.
 
 ## Démarrage
 
 Utilisez VS Code de bureau 1.106.0 ou ultérieur et installez le VSIX local. Extrayez le Runtime compatible pour le système et l’architecture de l’hôte d’extensions. Exécutez **VeroScript: Choisir le Runtime** et sélectionnez sa racine contenant les trois programmes, stdlib et localization.
+
+Si le chemin du Runtime n’est pas défini, l’extension utilise la première installation complète dans PATH qui indique la même version que l’extension. L’exécution, la vérification, LSP, le débogage et le compagnon GUI utilisent cette sélection. Si le Runtime est indisponible ou incompatible, son chemin et sa version détectée sont indiqués lorsqu’ils sont connus. Utilisez **Choisir le Runtime** pour sélectionner une installation compatible ; le réglage existant est conservé jusqu’à ce que la sélection aboutisse.
 
 Enregistrez un fichier .vs puis utilisez **Exécuter le fichier**, **Vérifier le fichier** ou **Déboguer le fichier**. La coloration de base et les extraits fonctionnent sans Runtime. WSL, SSH et les conteneurs nécessitent un Runtime sur l’hôte distant.
 

@@ -4,7 +4,7 @@ Use Rust 1.85 or later and the VeroScript Interop SDK for your target. Extract t
 
 ```toml
 [dependencies]
-veroscript = { path = "path/to/VeroScriptRustSDK-0.3.1-any/VeroScriptRust" }
+veroscript = { path = "path/to/VeroScriptRustSDK-0.4.1-any/VeroScriptRust" }
 ```
 
 Set `VEROSCRIPT_INTEROP_LIB_DIR` to the absolute `lib` directory of the installed Interop SDK. For shared linking, make the SDK's `bin` directory on Windows or `lib` directory on Linux and macOS visible to the native loader. Set `VEROSCRIPT_STDLIB_DIR` to the matching Runtime's `stdlib` directory when running scripts that import the standard library.

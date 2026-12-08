@@ -13,7 +13,7 @@ Le SDK couvre les backends VM, mixed et JIT, les diagnostics structurés, les co
 python -m pip install veroscript
 ```
 
-L’extension exige une correspondance exacte avec l’ABI Interop native : `0x00000101` (0.1.1). Une incompatibilité provoque `ImportError` lors de l’import de `veroscript`. Conservez ensemble les bibliothèques natives de la wheel ; ne remplacez pas sa bibliothèque Interop par celle d’une autre version. Après un import réussi, `veroscript.ABI_VERSION` indique l’ABI et `veroscript.RUNTIME_VERSION` la version du runtime.
+L’extension exige une correspondance exacte avec l’ABI Interop native : `0x00000102` (0.1.2). Une incompatibilité provoque `ImportError` lors de l’import de `veroscript`. Conservez ensemble les bibliothèques natives de la wheel ; ne remplacez pas sa bibliothèque Interop par celle d’une autre version. Après un import réussi, `veroscript.ABI_VERSION` indique l’ABI et `veroscript.RUNTIME_VERSION` la version du runtime.
 
 La wheel contient l'extension Python, la bibliothèque Interop correspondante, les catalogues, les informations de type et la bibliothèque standard. L'extension native dépend de la version mineure de CPython et de l'architecture. `py.typed` et `_veroscript.pyi` sont fournis pour les vérificateurs de types.
 

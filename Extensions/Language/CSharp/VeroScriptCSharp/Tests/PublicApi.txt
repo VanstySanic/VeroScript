@@ -233,6 +233,9 @@ type enum VeroScript.VeroScriptExecutionBackend : System.IComparable, System.ICo
   field static const VeroScript.VeroScriptExecutionBackend Mixed = 1
   field static const VeroScript.VeroScriptExecutionBackend Jit = 2
 
+type sealed class VeroScript.VeroScriptExitException : System.Exception, System.Runtime.Serialization.ISerializable
+  property System.Int32 ExitCode { get; }
+
 type sealed class VeroScript.VeroScriptExternalDeserializeContext
   property System.UInt32 EncodedVersion { get; }
   method System.Byte[] GetBytes()
@@ -795,7 +798,7 @@ type readonly struct VeroScript.VeroScriptRunResult : System.IEquatable<VeroScri
   method System.Void Deconstruct(out System.Boolean Success, out System.Boolean ExitRequested, out System.Int32 ExitCode, out System.UInt32 DiagnosticCount)
 
 type static class VeroScript.VeroScriptRuntime
-  field static const System.UInt32 SupportedAbiVersion = 257
+  field static const System.UInt32 SupportedAbiVersion = 258
   property static System.UInt32 AbiVersion { get; }
   property static System.String RuntimeVersion { get; }
   property static System.String HostPlatform { get; }

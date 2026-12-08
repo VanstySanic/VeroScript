@@ -105,7 +105,7 @@ def installed_projects(lsp, cli, area):
 		(vendor / "scripts").mkdir()
 		version = f"0.1.{index}"
 		put_json(vendor / "veroscript-package.json", {
-		    "format": "veroscript-package", "formatVersion": "0.1.1",
+		    "format": "veroscript-package", "formatVersion": "0.2.1",
 		    "name": "example-lsp", "version": version,
 		    "target": package_target,
 		    "entries": {

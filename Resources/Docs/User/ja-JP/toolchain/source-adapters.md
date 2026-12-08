@@ -1,6 +1,6 @@
 # 言語アダプター
 
-0.3.1 のリリースコレクションから、ホストの OS とアーキテクチャに合う配布ファイルを選びます。ネイティブの組み込みに必要な場合は、同じリリースの [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) と [Bytecode VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md) を用意します。[WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) は別途入手できます。
+使用する VeroScript バージョンのリリースコレクションから、ホストの OS とアーキテクチャに合う配布ファイルを選びます。ネイティブの組み込みに必要な場合は、同じリリースの [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) と [Bytecode VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md) を用意します。[WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) は別途入手できます。
 
 <a id="javascript"></a>
 
@@ -26,9 +26,9 @@ Node.js 18.3 以上を使用します。ポータブルな `veroscript-typescrip
 
 ## Lua
 
-ホスト向け Lua SDK のアーカイブを展開し、符号付き 64 ビット整数と倍精度浮動小数点数を使う PUC Lua 5.4 を使用します。`share/lua/5.4/?.lua` を `LUA_PATH` に、`lib/lua/5.4/?.dll` や `lib/lua/5.4/?.so` などのモジュールパターンを `LUA_CPATH` に追加し、`require("veroscript")` でロードします。Windows ではインタープリターとモジュールが同じ共有 Lua DLL を使います。
+ホスト向け Lua SDK のアーカイブを展開し、符号付き 64 ビット整数と倍精度浮動小数点数を使う PUC Lua 5.4 を使用します。`share/lua/5.4/?.lua` を `LUA_PATH` に、`lib/lua/5.4/?.dll` や `lib/lua/5.4/?.so` などのモジュールパターンを `LUA_CPATH` に追加し、`require("veroscript")` でロードします。Windows では SDK の `bin/VeroScriptLuaInterpreter.exe` を使うと、インタープリターとモジュールで同じ Lua DLL を使用できます。
 
-Lua ソースの処理には `lua <installed-directory>/vs-lua.lua` を `check`、`transpile`、または `bindgen` 付きで実行します。これらのツールは Lua 5.4 を使います。CMake の AOT ヘルパーには対応する VeroScript CLI も必要で、生成されたネイティブ出力には C++ コンパイラーを使います。
+Lua ソースの処理には `lua "<sdk>/share/lua/5.4/vs-lua.lua"` を `check`、`transpile`、または `bindgen` 付きで実行します。これらのツールは Lua 5.4 を使います。CMake の AOT ヘルパーには対応する VeroScript CLI も必要で、生成されたネイティブ出力には C++ コンパイラーを使います。
 
 <a id="rust"></a>
 

@@ -44,7 +44,7 @@ sink 返回 `0 + NeedOutput` 是正常背压，`0 + Progress` 是错误。`Finis
 
 ### 选项与结构化错误
 
-`json::limits`、`json::parse_options`、`json::write_options` 是独立值，复制后修改互不影响。
+`VS::Json::limits`、`VS::Json::parse_options`、`VS::Json::write_options` 是独立值，复制后修改互不影响。
 `options.limits()` 返回限制的副本，修改后用 `options.set_limits(limits)` 提交。
 limits 支持 `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units` 及对应 `set_*`。
 脚本数量为非负 `int64`；设置更高深度不会取消数据层 256 的硬上限。
@@ -53,9 +53,9 @@ limits 支持 `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exp
 `allow_leading_bom/set_allow_leading_bom`。ReportAll 仅用于 reader/SAX，DOM 不接受该策略。
 写入选项提供 `pretty/sort_keys/indent` 和对应 setter，缩进为 0–16。
 
-带选项的入口为 `json::parse_with_options(text, options)`、
-`json::try_parse_with_options(text, ref value, ref error, options)`、`value.write_with_options(options)`、
-`json::make_reader_with_options(options)` 和 `json::make_writer_with_options(options)`。
+带选项的入口为 `VS::Json::parse_with_options(text, options)`、
+`VS::Json::try_parse_with_options(text, ref value, ref error, options)`、`value.write_with_options(options)`、
+`VS::Json::make_reader_with_options(options)` 和 `VS::Json::make_writer_with_options(options)`。
 这些名称避免依赖当前宿主成员注册所不支持的普通方法重载。
 
 | 非抛错入口 | 输出参数 |
@@ -71,36 +71,36 @@ limits 支持 `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exp
 | `try_patch(document, patch, ref document_result, ref error)` | 文档与错误 |
 | `try_merge_patch(value, patch, ref value_result, ref error)` | DOM 与错误 |
 
-以上函数均位于 `json`；普通数据错误返回 false、保留原结果并写入结构化错误，成功清空错误。
+以上函数均位于 `VS::Json`；普通数据错误返回 false、保留原结果并写入结构化错误，成功清空错误。
 执行取消和无法交付错误/结果对象的失败仍使 native 调用失败。`error` 提供
 `code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation`。
 Pointer 的编译和查询、Patch 路径扫描也检查工作预算与取消，编译后的路径在查询时重新检查当前深度和 token 限额。
 
 ### 脚本 builder 和流
 
-`json::array_builder()` / `json::object_builder()` 返回共享 builder 句柄，支持 `push/set/reserve/size/capacity/finish`。
+`VS::Json::array_builder()` / `VS::Json::object_builder()` 返回共享 builder 句柄，支持 `push/set/reserve/size/capacity/finish`。
 `finish()` 返回独立 DOM 并关闭当前构建；`reset_array/reset_object` 开始新构建，所有别名观察同一状态。
 
 builder 还提供 try_push、try_set、try_reserve、try_finish、try_reset_array/object、try_size/capacity，
 最后一参为 ref error；finish/size/capacity 的第一参为 ref 输出。普通失败保留结果，关闭或类型错误可用 error 检查。
 DOM 另有 try_contains(key, ref found, ref error) 与 try_keys(ref array, ref error)。
 
-`json::make_reader()` 返回共享 reader。`feed(chunk, final)` 返回实际消费的 `int64` 字节数；
+`VS::Json::make_reader()` 返回共享 reader。`feed(chunk, final)` 返回实际消费的 `int64` 字节数；
 `state()` 为 0 NeedInput、1 EventReady、2 Done、3 Failed。EventReady 时用 `event()` 取得独立事件值，
 通过 `kind/text/boolean` 读取。失败后可用 `error()` 取得结构化错误，再用 `reset()` 开始新文档。
 调用方必须保留并重新提交未消费的输入后缀。
 
-`json::make_writer()` 接收 `write(event)`，返回事件是否已接受。`state()` 为 0 Active、1 NeedOutput、
+`VS::Json::make_writer()` 接收 `write(event)`，返回事件是否已接受。`state()` 为 0 Active、1 NeedOutput、
 2 Done、3 Failed。`take()` 取走当前缓冲字节（每批最多 64 KiB）；NeedOutput 时先取走字节，再 `resume()`，
 不要重复提交已接受事件。`finish()` 可暂停；继续 take/resume 直到 Done，并取走最后一批。流的总输出仍受限额约束。
 reader/writer 的语法与状态失败通过 state/error 报告；执行取消仍使 native 调用失败，避免继续运行已取消脚本。
 
-`reader.visit(chunk, final, visitor)` 提供 SAX，visitor 类型为 `function(json::event)->bool`：
+`reader.visit(chunk, final, visitor)` 提供 SAX，visitor 类型为 `function(VS::Json::event)->bool`：
 返回 true 继续，false 在当前事件后暂停。返回值仍为消费字节数，EventReady 表示暂停；使用未消费后缀恢复。
 visitor 只在本次合法 VM 调用内执行，不保留到后台。visitor 的脚本错误使外层调用失败；禁止在 visitor 内
 重入同一 reader 的 feed/visit/reset。捕获其他独立 reader 或 writer 不受该限制。
 
-`json::make_event(kind, text, boolean)` 可手工建立事件；kind 按 `EEvent` 定义依次为 BeginArray、EndArray、
+`VS::Json::make_event(kind, text, boolean)` 可手工建立事件；kind 按 `EEvent` 定义依次为 BeginArray、EndArray、
 BeginObject、EndObject、Key、Null、Boolean、Number、String（0–8）。数字 text 保留精度，交给 writer 校验。
 
 ## JSON Schema
@@ -110,9 +110,9 @@ BeginObject、EndObject、Key、Null、Boolean、Number、String（0–8）。�
 实例不符合约束是正常结果。`TryValidate` 另提供实例 Pointer、Schema 位置、关键字、说明和子错误。
 
 ```vs
-json::schema schema = json::compile_schema(json::parse("{\"type\":\"integer\",\"minimum\":0}"));
-bool valid = schema.is_valid(json::from_number("1.0"));
-json::schema_report report = schema.validate(json::from_string("bad"));
+VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"type\":\"integer\",\"minimum\":0}"));
+bool valid = schema.is_valid(VS::Json::from_number("1.0"));
+VS::Json::schema_report report = schema.validate(VS::Json::from_string("bad"));
 print(report.issue(0).get("keyword").as_string());
 ```
 
@@ -120,12 +120,12 @@ print(report.issue(0).get("keyword").as_string());
 注解及其控制选项见 [Schema 注解报告](schema-annotations.md)。
 `schema_report` 提供 `valid/truncated/size/issue`；`issue(index)` 返回带 `details` 的 JSON 对象。
 `truncated` 表示报告边界已到达，后续可能仍有错误；不会把不完整报告视为验证成功。
-`json::try_compile_schema(value, ref schema, ref error)` 和
-`json::try_validate_schema(schema, value, ref report, ref error)` 遵循保留原结果的规则。
+`VS::Json::try_compile_schema(value, ref schema, ref error)` 和
+`VS::Json::try_validate_schema(schema, value, ref report, ref error)` 遵循保留原结果的规则。
 
-`json::schema_options` 提供 `retrieval_uri/limits/max_resources` 和相应的 `set_*` 方法。
+`VS::Json::schema_options` 提供 `retrieval_uri/limits/max_resources` 和相应的 `set_*` 方法。
 空检索 URI 使用 `urn:veroscript:json-schema:root`；相对引用不依赖工作目录。
-`json::compile_schema_with_options(schema, options, resources)` 的最后一项为 URI → Schema 的 JSON 对象。
+`VS::Json::compile_schema_with_options(schema, options, resources)` 的最后一项为 URI → Schema 的 JSON 对象。
 C++ 另支持编译期间借用的同步 `FSchemaResolver`；解析到的资源全部由编译结果拥有，不保留回调。
 Json 不自行下载引用。内置 Draft 2020-12 元 Schema 和八种标准词汇资源随实现提供。
 
@@ -149,7 +149,7 @@ Json 不自行下载引用。内置 Draft 2020-12 元 Schema 和八种标准词�
 `try_compile_pointer_with_limits(text, uri_fragment, ref pointer, ref error, limits)` 检查当前编译额度。
 
 ```cmake
-find_package(VeroScriptJson 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

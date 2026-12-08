@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.25)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	project(VeroScriptJavaScriptAot VERSION 0.3.1 LANGUAGES CXX)
+	project(VeroScriptJavaScriptAot VERSION 0.4.1 LANGUAGES CXX)
 endif()
 
 if(TARGET VeroScript)
@@ -12,8 +12,8 @@ else()
 	find_package(VeroScript CONFIG REQUIRED)
 	set(_core VeroScript::VeroScript)
 	get_target_property(_version ${_core} VEROSCRIPT_CORE_TARGET_VERSION)
-	if(NOT _version OR _version VERSION_LESS 0.3.1)
-		message(FATAL_ERROR "VeroScriptJavaScriptAot requires Core SDK 0.3.1 or later")
+	if(NOT _version OR _version VERSION_LESS 0.4.1)
+		message(FATAL_ERROR "VeroScriptJavaScriptAot requires Core SDK 0.4.1 or later")
 	endif()
 endif()
 

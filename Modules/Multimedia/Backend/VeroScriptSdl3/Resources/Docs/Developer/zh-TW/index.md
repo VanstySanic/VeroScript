@@ -20,7 +20,7 @@ cmake --install build/visual --config Release --component VeroScriptVisual --pre
 
 根建置以 `VEROSCRIPT_BUILD_AUDIO=ON` 啟用 Audio；SDL 實作另需 `VEROSCRIPT_BUILD_SDL3=ON` 與 `VEROSCRIPT_SDL3_AUDIO=ON`。基礎模組的獨立建置入口也支援 Audio。Linux 實際驅動須與空裝置測試分別驗證。
 
-`VEROSCRIPT_SDL3_CONTROLLERS` 預設 ON，OFF 僅停用原生手把。每個裝置開啟一次，異執行緒最終釋放仍在所屬執行緒回收。後端保留主機背景輸入設定；實體能力取決於系統／裝置／驅動。不包含陀螺儀、手把觸控板、軌跡球或進階力回饋；音訊可透過 `VEROSCRIPT_SDL3_AUDIO` 單獨啟用；攝影機、SDL_Renderer 及獨立 Haptic 子系統保持關閉。版本不變，請配套重建主機、提供者、繫結和 SDK。
+`VEROSCRIPT_SDL3_CONTROLLERS` 預設 ON，OFF 僅停用原生手把。每個裝置開啟一次，異執行緒最終釋放仍在所屬執行緒回收。後端保留主機背景輸入設定；實體能力取決於系統／裝置／驅動。不包含陀螺儀、手把觸控板、軌跡球或進階力回饋；音訊可透過 `VEROSCRIPT_SDL3_AUDIO` 單獨啟用；攝影機、SDL_Renderer 及獨立 Haptic 子系統保持關閉。請配套重建主機、提供者、繫結和 SDK。
 
 `VeroScriptSdl3ControllerTests` 以 SDL 虛擬裝置驗證列舉、熱插拔、映射、獨立狀態、震動、範圍及生命週期；記憶體後端和腳本測試覆蓋公共介面。實體手把與 Apple／行動端／瀏覽器驅動仍需實機驗收。
 

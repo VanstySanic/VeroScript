@@ -73,6 +73,7 @@
   "diag.expected_set": "需要 set",
   "diag.expects_string_path": "{0} 期望 string 路徑",
   "diag.failed_to_read_line_from_input": "從輸入讀取行失敗",
+  "diag.task_spawn_during_initialization": "無法在求值命令或任務工作執行緒初始化期間啟動任務",
   "diag.failed_to_spawn_task_thread": "無法建立任務執行緒",
   "diag.field_initializer_produced_no_value": "字段初始化未產生值",
   "diag.field_ref_requires_object": "字段引用需要對象",

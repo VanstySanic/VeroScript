@@ -96,7 +96,7 @@ namespace VeroScript::Packages::Detail
 			Previous[NativePathText(P)] = std::move(Bytes);
 		}
 		J Journal = {{"format", "veroscript-package-transaction"},
-					 {"formatVersion", FormatVersion},
+					 {"formatVersion", TransactionFormatVersion},
 					 {"management", L.Management},
 					 {"phase", "applying"},
 					 {"writes", J::array()}};

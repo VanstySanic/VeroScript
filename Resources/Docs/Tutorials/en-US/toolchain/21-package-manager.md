@@ -11,7 +11,7 @@ Save the package manifest as library/veroscript-package.json, its module as libr
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {

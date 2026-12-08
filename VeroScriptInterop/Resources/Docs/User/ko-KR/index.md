@@ -2,7 +2,7 @@
 
 ## JIT 통계 호환성
 
-`vs_interop_session_get_last_jit_stats`에서 `struct_size`가 0이면 legacy form이며 원래 statistics prefix만 씁니다. current caller는 appended counter를 받으려면 `sizeof(vs_interop_jit_stats)`를 전달합니다. `native_typed_loop_executions`는 native typed-loop kernel invocation을 세며 source-visible runtime failure를 보고하고 끝난 invocation도 포함합니다. 이는 success counter가 아닙니다.
+`vs_interop_session_get_last_jit_stats`를 호출하기 전에 `struct_size`를 `sizeof(vs_interop_jit_stats)`로 설정합니다. 크기가 0이거나 부족한 구조체는 거부됩니다. `native_typed_loop_executions`는 native typed-loop kernel invocation을 세며 source-visible runtime failure를 보고하고 끝난 invocation도 포함합니다. 이는 success counter가 아닙니다.
 
 `native_leaf_executions`, `native_cfg_executions`, `bridge_executions`, `linear_executions`, `vm_trampoline_executions`는 일반 실행 진입점에 실제로 진입한 횟수를 셉니다. 오류나 제어 이동으로 종료된 호출도 포함합니다. 대응하는 `*_entries`는 컴파일 산출물 수입니다. 이 통계는 마지막 실행에 해당하며, 캐시 적중 시 컴파일 없이 실행할 수 있습니다. `scalar_native_fast_path_calls`는 호스트 네이티브 빠른 경로 호출만 셉니다. 직접 호출과 형식화된 루프 호출은 중첩 이벤트이므로 독립 함수 호출 수로 합산하면 안 됩니다.
 
@@ -22,10 +22,10 @@ C++ 객체 레이아웃이나 STL 타입에 의존하지 않고 VeroScript 세�
 SDK는 C11 및 C++17에서 유효한 `VeroScriptInterop.h` 공개 헤더를 제공합니다.
 
 ```c
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
 ```
 
-현재 기준은 ABI 0.1.1입니다. 상위 16비트는 major, 다음 8비트는 minor,
+현재 기준은 ABI 0.1.2입니다. 상위 16비트는 major, 다음 8비트는 minor,
 하위 8비트는 patch 버전을 인코딩합니다. 바인딩은 ABI 버전의 정확한 일치를 요구합니다. 설명자 및 출력 구조
 `struct_size`으로 시작합니다. 호환되는 개정판은 끝에 필드를 추가합니다. 고정
 문자열 뷰와 키/값 쌍에는 의도적으로 `struct_size`이 없습니다.
@@ -271,7 +271,7 @@ C ABI로 만든 라이브러리 패키지는 `strip_debug_info`의 두 값 모�
 애플리케이션 패키지는 공개 매크로 인터페이스를 포함하지 않습니다. 현재 바이트코드
 는 고정 `VSBC` 식별자와 별도의 형식 버전을 사용하며 로드 시 버전이 정확히 일치해야 합니다.
 `VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4`가 포함된 패키지와 캐시는 소스에서 다시
-빌드해야 합니다. 공개 C ABI는 0.1.1을 유지합니다. 독립 JIT 백엔드도 현재 코어로 다시
+빌드해야 합니다. 공개 C ABI는 0.1.2을 유지합니다. 독립 JIT 백엔드도 현재 코어로 다시
 빌드하세요. 헤더 지문이나 레이아웃이 호환되지 않는 모듈은 로드 시 거부됩니다.
 
 ## 유형 및 값
@@ -430,9 +430,7 @@ Interop은 메모리 내 `.vsapp` 및 `.vslib`을 읽고, 검증하고, 빌드�
 `native_code`, `VS_INTEROP_JIT_CAP_NATIVE_CODE`,
 `VS_INTEROP_JIT_CAP_NATIVE_TYPED_LOOPS`로 확인합니다. 플랫폼 문자열만으로 네이티브
 지원 여부를 판단할 수 없습니다.
-ABI 0.1.1에 추가된 `vs_interop_jit_stats`의 `cost_model_vm_fallbacks`와
-`native_typed_loop_executions`는 호출자가 충분히 큰 `struct_size`를 제공한 경우에만 보입니다.
-이전 호출자는 기존 prefix를 안전하게 유지합니다.
+선택한 백엔드의 메타데이터에서 지원 기능을 확인합니다. `vs_interop_jit_stats`에는 `cost_model_vm_fallbacks`와 `native_typed_loop_executions`가 포함됩니다.
 
 호환성 규칙은 기존 서명, 열거형 값 또는 공개된 구조체 레이아웃을 변경하지 않습니다. 새 구조체 필드는 끝에
 추가되고 `struct_size`로 가시 범위가 보호됩니다. 어댑터는 플랫폼별 레이아웃을 하드 코딩하는 대신 진단을
@@ -444,7 +442,7 @@ SDK는 Python, C#, Rust, Unreal 또는 AOT 정책을 규정하지 않으며 해�
 
 ## ABI 값 종류
 
-ABI 0.1.1에는 `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
+ABI 0.1.2에는 `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
 `MULTI_SET`, `ORDERED_MULTI_SET` 값 종류가 추가되었습니다. VeroScript의
 `nullptr`에는 `vs_interop_value_set_null` 및 `vs_interop_value_is_null`을
 사용합니다. null은 잘못된 핸들이 아니라 독립적인 값 종류입니다.
@@ -503,7 +501,7 @@ NULL은 명시적으로 지웁니다. 컴파일 또는 서비스 해제 콜백�
 모든 핸들과 연결된 세션이 서비스를 해제할 때까지 네이티브 코드와 콜백 데이터를 유지해야
 합니다. 핸들은 현재 프로세스에서만 유효하며 직렬화할 수 없습니다.
 
-기존 진단 레이아웃과 C ABI 0.1.1은 호환성을 유지합니다.
+기존 진단 레이아웃과 C ABI 0.1.2은 호환성을 유지합니다.
 `vs_interop_session_get_diagnostic_severity`로 심각도를 조회하세요.
 `VS_INTEROP_DIAGNOSTIC_SEVERITY_`의 접미사 `ERROR`, `WARNING`, `INFORMATION`, `HINT`는
 각각 0, 1, 2, 3입니다. 잘못된 인덱스나 다른 스레드의 조회는 출력을 바꾸지 않습니다.

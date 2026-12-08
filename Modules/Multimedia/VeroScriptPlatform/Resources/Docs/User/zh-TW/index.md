@@ -9,7 +9,7 @@ Platform 提供視窗、邏輯／像素尺寸、鍵盤、滑鼠、觸控、UTF-8
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -23,7 +23,7 @@ target_link_libraries(app PRIVATE VeroScript::Platform)
 
 裝置識別為 `(InputDeviceKind,DeviceId)`，接觸點編號只在裝置內有效。類型為 `Unknown/Keyboard/Mouse/Touch/Joystick/Gamepad`。零編號明確表示彙總輸入；可列舉實體滑鼠不代表系統會提供各滑鼠的事件識別。狀態來自本服務已消費的事件，查詢前應先泵取事件；修飾鍵只反映該裝置已觀察的按鍵，不包含系統鎖定狀態。連接事件為 `InputDeviceAdded/Removed`，事件新增 `DeviceKind`、`DeviceName`、`AggregateDevice`、`Synthetic`。
 
-斷線、失焦、生命週期變更與視窗銷毀會清理對應狀態，先發出合成釋放／取消通知，再發出原因事件。`ClearInputState(windowId)` 清理指定視窗，零表示全部，丟棄相同範圍排隊的正規化輸入並發出 `InputStateReset`；主機提交的重設保留後續事件順序。合成全域重設亦表示通知遺失後需重新同步：清除呼叫端擷取／按下狀態並重新列舉。外部服務維持獨立的主機輸入狀態。原生裝置探索與具體能力由所選後端提供，實體事件限制請參閱後端文件。版本未變更；原生主機與提供者應配套重建。
+斷線、失焦、生命週期變更與視窗銷毀會清理對應狀態，先發出合成釋放／取消通知，再發出原因事件。`ClearInputState(windowId)` 清理指定視窗，零表示全部，丟棄相同範圍排隊的正規化輸入並發出 `InputStateReset`；主機提交的重設保留後續事件順序。合成全域重設亦表示通知遺失後需重新同步：清除呼叫端擷取／按下狀態並重新列舉。外部服務維持獨立的主機輸入狀態。原生裝置探索與具體能力由所選後端提供，實體事件限制請參閱後端文件。原生主機與提供者應配套重建。
 
 非零編號裝置斷線時，亦會保守釋放同類彙總輸入的按下狀態，因為無法確定其實體來源；仍按住的彙總輸入需等待後續事件重新觀察。釋放路由或鍵盤配置變更時，亦會以合成釋放／取消清理原先狀態。
 

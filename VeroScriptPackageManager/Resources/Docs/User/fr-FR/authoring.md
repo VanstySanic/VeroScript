@@ -9,7 +9,7 @@ Placez veroscript-package.json à la racine ZIP. Noms : 2–64 lettres minuscule
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## Entrées natives et paquets CLI
 
+Une entrée native de rôle `compiler` peut déclarer `sourceExtensions` et `analysisImports`. La valeur `analysisSafe: true` exige un chargement dynamique et des extensions source déclarées. Une entrée de rôle `cli` peut indiquer dans `commandLine.compileOnly` les commandes qui compilent sans exécuter le programme fourni en entrée. Chaque nom de cette liste doit aussi figurer dans `commandLine.commands`.
+
 Les entrées `entries.native` exigent `id`, `path`, `linkage` et `roles`. Le champ `componentVersion` vérifie la version du descripteur natif ; l’analyse des entrées bindings/compiler exige ce champ et `catalog`. Les rôles admis sont `bindings`, `compiler`, `provider` et `cli` ; leur ensemble doit correspondre au descripteur interrogé de la bibliothèque.
 
 Déclarez le système, l’architecture et l’environnement dans `target.os`, `target.arch` et `target.environment`. Consultez la cible du Runtime prévu avec `veroscript env --json`. Choisissez l’un des deux champs d’ABI d’extension native.
@@ -84,6 +86,8 @@ Déclarez le système, l’architecture et l’environnement dans `target.os`, `
 - Pour un paquet dynamique compatible, renseignez `target.abis["native-extension-compat"]` et une contrainte de version Core précise dans `requires.core`. Chaque entrée native doit déclarer `linkage: "dynamic"`, `componentVersion` et `coreBuild`. Ce dernier champ identifie le build Core qui a produit la bibliothèque. Renseignez aussi `target.coreBuild` pour imposer un build hôte précis.
 
 Une entrée `cli` enregistre commandes/options auprès du service hôte CLI. Après installation et activation dans l’environnement sélectionné, utilisez les noms enregistrés sans sélecteur de bibliothèque. Désactiver le paquet retire ses commandes de la découverte. Les entrées exclusivement CLI sont ignorées en analyse et hors des hôtes fournissant le service. Les rôles combinés bindings/compiler conservent leurs exigences de catalogue d’analyse et de version de composant. L’installation vérifie l’artefact immuable et ses métadonnées de chargement ordinaires.
+
+Toute entrée de rôle `cli` doit déclarer ses commandes ou options dans `entries.native[].commandLine`. `commands` contient les noms des commandes. `options` associe chaque nom d’option longue sans `--` à `true` si elle prend une valeur, ou à `false` s’il s’agit d’un indicateur. Sans entrée CLI à déclarer, indiquez `"commands": []` ou `"options": {}`. L’aide de base lit le manifeste. Une commande ou une option active l’entrée qui la déclare. Un nom de commande seul a priorité sur un fichier homonyme. Utilisez `./nom` ou `-- nom` pour sélectionner ce fichier.
 
 [Utilisation des commandes](../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/index.md)
 
@@ -96,7 +100,7 @@ Les ID natifs utilisent lettres ASCII minuscules et chiffres, séparés par des 
 Les distributions JIT et les modules de base avec scripts fournissent des fichiers `.vspkg` installables à côté des archives portables ZIP/tar contenant un dossier de produit. Seule une archive avec `veroscript-package.json` à sa racine est installable. L’installation cible le projet courant par défaut ; `--path` accepte un chemin de projet relatif ou absolu et `--root` sélectionne un environnement Runtime/SDK. L’identifiant de backend JIT de `vs-asmjit` reste `asmjit`.
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

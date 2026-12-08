@@ -97,6 +97,7 @@ class VeroScriptRunConfiguration(project: Project, factory: ConfigurationFactory
 		}
 	}
 
+	/** Resolve configuration data without starting a Runtime process during IDE validation. */
 	fun resolve(includeJitBackend: Boolean = true): ResolvedRun {
 		val values = options
 		val root = Path.of(requireNotNull(project.basePath) { message("runtime.projectDirectory") })
@@ -174,12 +175,7 @@ class VeroScriptRunConfiguration(project: Project, factory: ConfigurationFactory
 			message("run.invalidHost")
 		}
 		if (values.mode == "check") require(values.arguments.isNullOrBlank()) { message("run.checkArguments") }
-		val runtime = if (attach) null
-		else RuntimeLayout.resolve(project)
-		if (!attach && !inherited.has("stdlibPath") && !inherited.has("stdlibSearchPaths")) {
-			inherited.addProperty("stdlibPath", runtime!!.stdlib.toString())
-		}
-		return ResolvedRun(runtime, program, cwd, ParametersListUtil.parse(values.arguments.orEmpty()),
+		return ResolvedRun(null, program, cwd, ParametersListUtil.parse(values.arguments.orEmpty()),
 			environment.asJsonObject.entrySet().associate { it.key to it.value.asString },
 			if (attach) overrides
 			else inherited, values.mode.orEmpty(), values.backend.orEmpty(), input,
@@ -190,9 +186,20 @@ class VeroScriptRunConfiguration(project: Project, factory: ConfigurationFactory
 				?.let { SemanticOptions.absolute(it, cwd, root) })
 	}
 
+	internal fun resolveForExecution(includeJitBackend: Boolean = true,
+		selectRuntime: (Project) -> RuntimeLayout = RuntimeLayout.Companion::resolveForExecution): ResolvedRun {
+		val run = resolve(includeJitBackend)
+		if (run.usesTcp) return run
+		val runtime = selectRuntime(project)
+		if (!run.semantics.has("stdlibPath") && !run.semantics.has("stdlibSearchPaths")) {
+			run.semantics.addProperty("stdlibPath", runtime.stdlib.toString())
+		}
+		return run.copy(runtime = runtime)
+	}
+
 	override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState = object : CommandLineState(environment) {
 		override fun startProcess(): ProcessHandler {
-			val run = resolve()
+			val run = resolveForExecution()
 			require(!run.usesTcp) { message(if (run.isPreparedTarget) "run.preparedUseDebug" else "run.attachUseDebug") }
 			val command = run.commandLine()
 			return KillableColoredProcessHandler(command).apply {

@@ -6,6 +6,7 @@
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptNativeExtension.h"
 #include "VeroScriptNumerics.h"
+#include "VeroScriptPackageContracts.h"
 #include "VeroScriptTemplate.h"
 #include "VeroScriptVmBackend.h"
 #include <chrono>
@@ -28,7 +29,6 @@ namespace VeroScript::Packages
 	class FInstalledEnvironment;
 	struct FClientOptions;
 
-	inline constexpr const char* FormatVersion = "0.1.1";
 	enum class EEnvironmentScope
 	{
 		Project,
@@ -197,12 +197,10 @@ namespace VeroScript::Packages
 		std::vector<std::string> Commands;
 		// Bare long names and whether the option takes one value.
 		std::map<std::string, bool> Options;
-		bool Declared = false;
 		std::vector<std::string> CompileOnlyCommands;
 	};
 
 	using FPackageCommandLineSelection = std::set<std::pair<std::string, std::string>>;
-	using FActivatePackageCommandLine = std::function<void(const FPackageCommandLineSelection&)>;
 
 	struct FCoreEnvironmentOptions
 	{
@@ -242,12 +240,8 @@ namespace VeroScript::Packages
 		// installed declarations and never loads the declaring native library.
 		std::map<std::pair<std::string, std::string>, FAnalysisCompiler> AnalysisCompilers;
 		// When set, admit the CLI role only for the listed package/entry pairs.
-		// Omitted preserves discovery for existing embedders supplying a CLI service.
+		// Without a selection, a host CLI service admits all advertised entries.
 		std::optional<FPackageCommandLineSelection> CommandLineEntries;
-		// Parse remaining host arguments while the selected CLI registrars are alive.
-		// Activate requests only entries selected by the caller. The callback and
-		// activator are synchronous and belong to this environment build.
-		std::function<bool(const FActivatePackageCommandLine&)> ContinueCommandLine;
 		// A preparation deadline must not be retained by a published environment.
 		std::function<void()> CheckBuildCancelled;
 		// Analysis-only explicit catalog inputs. A physical input already

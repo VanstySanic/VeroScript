@@ -14,10 +14,11 @@ import tempfile
 
 from veroscript_business_release import load_versions, publish_businesses
 from veroscript_language_distributions import (language_artifact, language_source,
-	language_support, verify_bound_interop, verify_language_artifact, verify_language_inventory)
+	language_support, typescript_target_downloads, verify_bound_interop, verify_language_artifact, verify_language_inventory)
 from veroscript_docs import publish_docs
 from veroscript_paths import repository_root
 from veroscript_products import LANGUAGE_DISTRIBUTIONS, NATIVE_TARGETS
+from veroscript_qualification import bind_qualification
 from veroscript_release import (digest, host_target, portable_asset_bytes, release_asset_files,
 	safe_output, scratch_directory, verify_release, write_manifest)
 
@@ -43,6 +44,15 @@ def stage_languages(repo, output, collection, artifacts, target, config, qualifi
 		verify_language_inventory(business, versions[business], (file.name for file in files))
 		if not any(target in language_support(file.name, business, versions[business]) for file in files):
 			raise ValueError(f'{business} does not support the publishing desktop target {target}')
+	typescript = bind_qualification(qualifications.get('TypeScript'), ())
+	if typescript is not None:
+		status = typescript['checks']['target-runtime']['status']
+		if status == 'not-applicable':
+			raise ValueError('TypeScript target runtime acceptance is applicable to desktop targets')
+		if status == 'passed':
+			for business, names in typescript_target_downloads(versions['TypeScript'], target).items():
+				if not set(names).issubset(file.name for file in businesses[business]):
+					raise ValueError(f'TypeScript runtime acceptance for {target} requires {", ".join(names)}')
 
 	output = safe_output(repo, output, component=True)
 	if output.exists():

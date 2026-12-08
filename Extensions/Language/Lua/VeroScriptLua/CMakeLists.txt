@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-set(_veroscript_lua_version 0.3.1)
+set(_veroscript_lua_version 0.4.1)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(VeroScriptLua VERSION "${_veroscript_lua_version}" LANGUAGES C CXX)
 	include(CTest)
@@ -11,6 +11,10 @@ include(GNUInstallDirs)
 
 set(VEROSCRIPT_LUA_SOURCE_DIR "" CACHE PATH "Optional PUC Lua 5.4 src directory (bundles Lua on Windows)")
 set(VEROSCRIPT_LUA_EXECUTABLE "" CACHE FILEPATH "Lua 5.4 interpreter for tests")
+option(VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER "Build a local interpreter for installed SDK verification" OFF)
+if(VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER AND NOT VEROSCRIPT_LUA_SOURCE_DIR)
+	message(FATAL_ERROR "VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER requires VEROSCRIPT_LUA_SOURCE_DIR")
+endif()
 if(VEROSCRIPT_LUA_SOURCE_DIR)
 	enable_language(C)
 	set(_lua_include "${VEROSCRIPT_LUA_SOURCE_DIR}")
@@ -21,10 +25,14 @@ if(VEROSCRIPT_LUA_SOURCE_DIR)
 	if(NOT _lua_version MATCHES "[ \t]504$")
 		message(FATAL_ERROR "VeroScriptLua requires PUC Lua 5.4")
 	endif()
-	if(WIN32 OR (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING))
+	if(WIN32 OR (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING) OR VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER)
 		file(GLOB _lua_sources CONFIGURE_DEPENDS "${_lua_include}/*.c")
 		list(REMOVE_ITEM _lua_sources "${_lua_include}/lua.c" "${_lua_include}/luac.c" "${_lua_include}/onelua.c")
-		add_library(VeroScriptLuaRuntime SHARED ${_lua_sources})
+		set(_lua_runtime_type SHARED)
+		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER)
+			set(_lua_runtime_type STATIC)
+		endif()
+		add_library(VeroScriptLuaRuntime ${_lua_runtime_type} ${_lua_sources})
 		target_include_directories(VeroScriptLuaRuntime PUBLIC "${_lua_include}")
 		set_target_properties(VeroScriptLuaRuntime PROPERTIES OUTPUT_NAME lua54)
 		if(WIN32)
@@ -38,6 +46,9 @@ if(VEROSCRIPT_LUA_SOURCE_DIR)
 		endif()
 		add_executable(VeroScriptLuaInterpreter "${_lua_include}/lua.c")
 		target_link_libraries(VeroScriptLuaInterpreter PRIVATE VeroScriptLuaRuntime)
+		if(_lua_runtime_type STREQUAL "STATIC")
+			set_target_properties(VeroScriptLuaInterpreter PROPERTIES ENABLE_EXPORTS ON)
+		endif()
 		if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
 			set(VEROSCRIPT_LUA_EXECUTABLE "$<TARGET_FILE:VeroScriptLuaInterpreter>")
 		endif()
@@ -222,6 +233,8 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
 		vs_lua_test_environment("${name}")
 	endfunction()
 	vs_lua_test(VeroScriptLuaValues values.lua vm)
+	set_tests_properties(VeroScriptLuaValues PROPERTIES ENVIRONMENT
+		"VEROSCRIPT_LUA_TEST_VERSION=${_veroscript_lua_version}")
 	vs_lua_test(VeroScriptLuaSession session.lua vm)
 	vs_lua_test(VeroScriptLuaBindings bindings.lua vm)
 	vs_lua_test(VeroScriptLuaClasses classes.lua vm)
@@ -267,6 +280,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
 				"-DMODULE_DIRECTORY=${VEROSCRIPT_LUA_INSTALL_DIR}"
 				"-DMODULE_FILENAME=$<TARGET_FILE_NAME:VeroScriptLua>"
 				"-DTEST_FILE=${CMAKE_CURRENT_SOURCE_DIR}/Tests/values.lua"
+				"-DEXPECTED_VERSION=${_veroscript_lua_version}"
 				"-DTOOLS_DIRECTORY=${VEROSCRIPT_LUA_TOOLS_INSTALL_DIR}"
 				"-DBUNDLED_STDLIB=$<BOOL:${VEROSCRIPT_LUA_STDLIB}>"
 				"-DTOOLING_TEST=${CMAKE_CURRENT_SOURCE_DIR}/Tests/tooling.lua"

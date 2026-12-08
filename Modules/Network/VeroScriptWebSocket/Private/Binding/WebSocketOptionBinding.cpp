@@ -19,8 +19,8 @@ namespace VeroScript::NetworkBinding
 		using T = ENativeType;
 		using O = WebSocket::FOptions;
 		FHostTypeId OptionsType, Control;
-		if (!ValueType<O>(S, "websocket::options", OptionsType, Error) ||
-		    !Type(S, "websocket::control_event", Control, Error) ||
+		if (!ValueType<O>(S, "VS::WebSocket::options", OptionsType, Error) ||
+		    !Type(S, "VS::WebSocket::control_event", Control, Error) ||
 		    !RegisterWebSocketCompression(S, Api, OptionsType, Connection, Error))
 		{
 			return false;
@@ -33,10 +33,10 @@ namespace VeroScript::NetworkBinding
 		        {},
 		        [&S](const auto&, auto& Out, auto& E)
 		{
-			return Make(S, "websocket::options", O{}, Out, E);
+			return Make(S, "VS::WebSocket::options", O{}, Out, E);
 		},
 		        Error,
-		        "websocket::options",
+		        "VS::WebSocket::options",
 		        {},
 		        true))
 		{
@@ -127,7 +127,7 @@ namespace VeroScript::NetworkBinding
 			}
 			return Start(
 			    S,
-			    "websocket::operation",
+			    "VS::WebSocket::operation",
 			    Source.Context,
 			    [&](auto& Context)
 			{
@@ -137,8 +137,8 @@ namespace VeroScript::NetworkBinding
 			    E);
 		},
 		        Error,
-		        "websocket::operation",
-		        {"Network::upgrade_source", "websocket::options"},
+		        "VS::WebSocket::operation",
+		        {"VS::Network::upgrade_source", "VS::WebSocket::options"},
 		        true))
 		{
 			return false;
@@ -322,7 +322,7 @@ namespace VeroScript::NetworkBinding
 		},
 		        Error,
 		        "",
-		        {"Network::tls_options"},
+		        {"VS::Network::tls_options"},
 		        false,
 		        true))
 		{
@@ -338,7 +338,7 @@ namespace VeroScript::NetworkBinding
 		{
 			return Start(
 			    S,
-			    "websocket::operation",
+			    "VS::WebSocket::operation",
 			    ContextArg(C),
 			    [&](auto& Context)
 			{
@@ -348,8 +348,8 @@ namespace VeroScript::NetworkBinding
 			    E);
 		},
 		        Error,
-		        "websocket::operation",
-		        {"Network::context", "", "websocket::options"},
+		        "VS::WebSocket::operation",
+		        {"VS::Network::context", "", "VS::WebSocket::options"},
 		        true) ||
 		    !Member(
 		        S,
@@ -372,11 +372,11 @@ namespace VeroScript::NetworkBinding
 				E = Failure.Message.empty() ? "Cannot create WebSocket server" : Failure.Message;
 				return false;
 			}
-			return Make(S, "websocket::server", FHandle<WebSocket::FServer>{Owner, std::move(Value)}, Out, E);
+			return Make(S, "VS::WebSocket::server", FHandle<WebSocket::FServer>{Owner, std::move(Value)}, Out, E);
 		},
 		        Error,
-		        "websocket::server",
-		        {"Network::context", "", "", "websocket::options"},
+		        "VS::WebSocket::server",
+		        {"VS::Network::context", "", "", "VS::WebSocket::options"},
 		        true))
 		{
 			return false;
@@ -394,7 +394,7 @@ namespace VeroScript::NetworkBinding
 				auto& V = This<FHandle<WebSocket::FConnection>>(C);
 				return Start(
 				    S,
-				    "websocket::operation",
+				    "VS::WebSocket::operation",
 				    V.Context,
 				    [&](auto&)
 				{
@@ -405,7 +405,7 @@ namespace VeroScript::NetworkBinding
 				    E);
 			},
 			        Error,
-			        "websocket::operation",
+			        "VS::WebSocket::operation",
 			        {},
 			        false,
 			        true))
@@ -424,7 +424,7 @@ namespace VeroScript::NetworkBinding
 			auto& V = This<FHandle<WebSocket::FConnection>>(C);
 			return Start(
 			    S,
-			    "websocket::operation",
+			    "VS::WebSocket::operation",
 			    V.Context,
 			    [&](auto&)
 			{
@@ -434,7 +434,7 @@ namespace VeroScript::NetworkBinding
 			    E);
 		},
 		        Error,
-		        "websocket::operation",
+		        "VS::WebSocket::operation",
 		        {},
 		        false,
 		        true) ||
@@ -476,10 +476,10 @@ namespace VeroScript::NetworkBinding
 			{
 				Value.Value = std::move(Event);
 			}
-			return Make(S, "websocket::control_event", std::move(Value), Out, E);
+			return Make(S, "VS::WebSocket::control_event", std::move(Value), Out, E);
 		},
 		        Error,
-		        "websocket::control_event",
+		        "VS::WebSocket::control_event",
 		        {},
 		        false,
 		        true))

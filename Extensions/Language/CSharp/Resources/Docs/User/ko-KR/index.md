@@ -4,7 +4,7 @@ C# 소스 생성, bundle 및 NativeAOT 경계는 [C# AOT](aot.md)도 참조하�
 
 `VeroScriptCSharp`는 안정적인 VeroScript Interop C ABI를 사용하는 NativeAOT 친화적 .NET 어댑터입니다. 관리 세션, 값, 콜백, 호스트 바인딩, 패키지, 리플렉션, 지역화와 JIT 통계를 제공합니다. 관리 패키지는 .NET 8과 .NET 9를 대상으로 하며 네이티브 `VeroScriptInterop`은 별도로 배포하고 프로세스 아키텍처를 맞춰야 합니다.
 
-현재 Interop ABI는 `0x00000101`(ABI 0.1.1)입니다. 관리 어댑터는 ABI 버전의 정확한 일치를 요구합니다. 세션을 만들기 전에 `VeroScriptRuntime.AbiVersion`을 확인하고 관리 패키지와 네이티브 Interop 라이브러리를 일치하는 릴리스에서 배포하십시오.
+현재 Interop ABI는 `0x00000102`(ABI 0.1.2)입니다. 관리 어댑터는 ABI 버전의 정확한 일치를 요구합니다. 세션을 만들기 전에 `VeroScriptRuntime.AbiVersion`을 확인하고 관리 패키지와 네이티브 Interop 라이브러리를 일치하는 릴리스에서 배포하십시오.
 
 ```CSharp
 using System;

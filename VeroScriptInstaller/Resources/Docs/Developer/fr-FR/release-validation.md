@@ -27,7 +27,7 @@ python Resources/Tools/Packaging/verify-veroscript-release.py --release-director
 `--require-complete` vérifie les produits requis par la cible et refuse les produits partiels ; il n’exécute ni ne certifie les validations runtime/appareil, graphiques, cycle de vie, signature ou notarisation. `--check-source` compare en plus les contenus publics issus des sources couverts par le vérificateur à leurs originaux actuels ; il ne prouve pas que les binaires ont été reconstruits depuis ces sources. Omettez-le seulement pour auditer le contrat enregistré d’une ancienne collection valide au nouveau format. `--version` exige cette version réelle pour chaque référence produit sélectionnée ; ce n’est pas une version commune de collection.
 
 ```powershell
-./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource -RequireSignedInstallers
+./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource
 ```
 
 ## Preuves et contrôle final

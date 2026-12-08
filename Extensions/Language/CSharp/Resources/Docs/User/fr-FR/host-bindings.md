@@ -56,6 +56,8 @@ correspondant, dont le descripteur d'annotation inclut ce nouveau champ.
 
 Dans un callback `VeroScriptCallContext`, `InvokeFunction` et `InvokeCallable` invoquent des cibles script sans repasser par une opération de session réentrante ; libérez leurs valeurs de retour possédées. Les arguments et le résultat emprunté restent limités au rappel courant. Les protocoles de clonage, égalité, hachage et sous-classe d’un type générique sont installés via la fabrique et conservés par la session.
 
+Quand un script imbriqué appelle `exit(code)`, `InvokeFunction` et `InvokeCallable` lèvent `VeroScriptExitException` avec la valeur exacte de `ExitCode`, y compris zéro. Le `VeroScriptRunResult` de la session externe signale la même sortie. Les arguments `ref` de l'appel imbriqué restent inchangés.
+
 `VeroScriptInterceptContext` peut renvoyer `Unhandled`, utiliser `Proceed`, fournir un résultat de remplacement ou renvoyer `Failed`. `RegisterExternalSerializer` enregistre la persistance externe. Le contexte de sérialisation fournit `TypeName`, `MutationVersion`, `FieldCount`, `GetField`, `SetBytes` ; celui de désérialisation fournit `EncodedVersion`, `GetBytes`, `AddField`, `SetError`. Vérifiez le type, la version et la provenance des octets ; cette API n’authentifie pas un paquet ou une bibliothèque native.
 
 <!-- docs-navigation -->

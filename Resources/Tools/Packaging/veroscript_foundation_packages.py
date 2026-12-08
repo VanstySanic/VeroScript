@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import zipfile
 
+from veroscript_package_format import package_manifest_format
 from veroscript_module_packages import NATIVE_DEPENDENCIES, shared_files
 from veroscript_products import FOUNDATION_PACKAGE_NAMES, verify_module_payload
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime, version as release_version
@@ -136,7 +137,7 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 				for group in sorted(resource_root.iterdir()):
 					if group.is_dir():
 						resources[group.name.lower()] = group.relative_to(stage).as_posix()
-			manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1',
+			manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
 						'name': FOUNDATION_PACKAGE_NAMES[business], 'version': versions[business],
 						'description': 'VeroScript ' + business + ' runtime resources and optional native providers.',
 						'licenseFile': 'LICENSE',
@@ -163,7 +164,7 @@ def verify_installable_foundation(entries, business, version, target):
 	try:
 		manifest = json.loads(entries['veroscript-package.json'][0])
 		metadata = json.loads(entries['veroscript-module.json'][0])
-		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
+		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != package_manifest_format()
 				or manifest.get('name') != FOUNDATION_PACKAGE_NAMES[business] or manifest.get('version') != version
 				or (manifest['target'].get('os'), manifest['target'].get('arch')) != TARGETS[target]
 				or not manifest['target'].get('environment')

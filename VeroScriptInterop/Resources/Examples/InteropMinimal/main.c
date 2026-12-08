@@ -9,7 +9,7 @@
 #include <string.h>
 
 #ifndef VEROSCRIPT_EXPECTED_RUNTIME_SEMVER
-#define VEROSCRIPT_EXPECTED_RUNTIME_SEMVER "0.3.1"
+#define VEROSCRIPT_EXPECTED_RUNTIME_SEMVER "0.4.1"
 #endif
 
 static vs_interop_string_view view_of(const char* text)
@@ -97,7 +97,7 @@ int main(int argc, char** argv)
 		"    return value + 1;\n"
 		"}\n";
 	vs_interop_session_options options = {0};
-	vs_interop_run_result result = {0};
+	vs_interop_run_result result = {sizeof(result)};
 	vs_interop_jit_backend_info backend_info = {0};
 	vs_interop_vm_backend_info vm_info = {0};
 	const int use_jit = argc == 2;

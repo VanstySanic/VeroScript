@@ -28,9 +28,9 @@ The server's `retry` delay persists across reconnects and is capped by `MaxRecon
 
 ## Script API
 
-Create `http::sse_options` with `http::make_sse_options()`. Its setters are `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)` (`-1` disables the idle timeout), `set_request(request)` and `set_backend(id)`.
+Create `VS::Http::sse_options` with `VS::Http::make_sse_options()`. Its setters are `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)` (`-1` disables the idle timeout), `set_request(request)` and `set_backend(id)`.
 
-`http::connect_sse(context, url)` and `http::connect_sse_with_options(context, url, options)` return an `http::sse_client`. The URL argument overrides the URL in the supplied request. Use `poll()` to advance it and `close()` to stop. Read `event_data()`, `event_type()` and `event_id()` after `poll()` returns `1`. The other accessors are `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()` (milliseconds), `error_code()`, `error()` and the diagnostic identifier `message_id()`.
+`VS::Http::connect_sse(context, url)` and `VS::Http::connect_sse_with_options(context, url, options)` return an `VS::Http::sse_client`. The URL argument overrides the URL in the supplied request. Use `poll()` to advance it and `close()` to stop. Read `event_data()`, `event_type()` and `event_id()` after `poll()` returns `1`. The other accessors are `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()` (milliseconds), `error_code()`, `error()` and the diagnostic identifier `message_id()`.
 
 For a continuous SSE response on the server, use [`reply_stream`](streaming.md) with `text/event-stream`. For a buffered response, use `create_response` and `reply_response`.
 

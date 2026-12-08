@@ -164,6 +164,7 @@ namespace
 			throw std::invalid_argument("iOS supports VM or static AOT mixed execution");
 		}
 		Options.ExecutionBackend = static_cast<vs_interop_execution_backend>(configuration.executionBackend);
+		Options.bEnableP2P = configuration.enableP2P;
 		if (configuration.aotProgramId)
 		{
 			Options.AotProgramId = Utf8(configuration.aotProgramId);

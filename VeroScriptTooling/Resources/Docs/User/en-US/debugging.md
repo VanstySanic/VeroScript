@@ -10,6 +10,14 @@ veroscript --debug script.vs
 
 This mode transports DAP messages over standard input and output, which is suitable for an editor or another debug client that launches and manages the process.
 
+## Launch a local project with the standalone adapter
+
+<a id="standalone-local-launch"></a>
+
+Run `veroscript-dap` as a standard-input/output adapter and send `launch` with a local file in `program`. With package support enabled, the adapter discovers the project from the file’s directory and loads its installed packages before launching. Install the project’s dependencies with `veroscript install` before debugging. If the project declares dependencies and has no installed environment, the launch reports `environment-uninstalled`.
+
+Relative launch paths use `cwd`, then `workspace`, then the adapter process’s working directory. The adapter can inherit the installed environment’s VM selection when `--vm-backend` is omitted or set to `auto`. Inline source follows the normal source launch path. TCP and host `attach` use their existing host configuration.
+
 ## TCP mode
 
 ```powershell
@@ -19,7 +27,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 
 `--dap-port` starts a TCP DAP service on a port from `1` to `65535`. `--dap-bind` selects the bind address and defaults to `127.0.0.1`. Bind to a non-loopback address only when an external client genuinely requires it.
 
-`veroscript-dap` is a thin alias for the same debug host. IDE F6 launch and attach sessions also use DAP; when a session disconnects, the client can choose whether to terminate the debuggee with `terminateDebuggee`.
+IDE F6 launch and attach sessions also use DAP; when a session disconnects, the client can choose whether to terminate the debuggee with `terminateDebuggee`.
 
 ## Session lifecycle and launch inputs
 

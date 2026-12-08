@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,9 +10,10 @@ import { pathToFileURL } from "node:url";
 import { transform } from "esbuild";
 
 const bindingsPath = process.argv[2];
+const handshakeOnly = process.argv[3] === "--handshake-only";
 if (!bindingsPath) {
 	throw new Error(
-		"usage: node VeroScriptWebAssemblyBindingsSmoke.mjs <veroscript-webassembly.ts>",
+		"usage: node VeroScriptWebAssemblyBindingsSmoke.mjs <veroscript-webassembly.ts> [--handshake-only]",
 	);
 }
 
@@ -31,6 +33,64 @@ const transformedBindings = await transform(await readFile(resolvedBindingsPath,
 	loader: "ts",
 	target: "es2022",
 });
+async function verifyEngineHandshake() {
+	const directory = join(temporaryDirectory, "handshake");
+	await mkdir(directory);
+	await Promise.all([
+		writeFile(join(directory, "veroscript-webassembly.mjs"), transformedBindings.code, "utf8"),
+		...["veroscript-engine.mjs", "veroscript-engine-fast.mjs"].map(file =>
+			writeFile(join(directory, file), "export default async options => options.testEngine;\n", "utf8")),
+	]);
+	const { createVeroScriptRuntime, createFastVeroScriptRuntime } = await import(
+		pathToFileURL(join(directory, "veroscript-webassembly.mjs")).href
+	);
+
+	let created = 0;
+	const engine = {
+		_vero_web_abi_version: () => 1,
+		_vero_web_create: () => ++created,
+		_vero_web_destroy: () => {},
+		_vero_web_set_language: () => 1,
+		_vero_web_get_language: () => 2,
+		_malloc: () => 3,
+		_free: () => {},
+		lengthBytesUTF8: value => value.length,
+		stringToUTF8: () => {},
+		UTF8ToString: pointer => pointer === 1 ? "0.1.1" : "en-US",
+	};
+	const interactive = {
+		...engine,
+		_vero_web_run_source_interactive_with_context: () => 0,
+		_vero_web_run_program_interactive: () => 0,
+		ccall: () => assert.fail("the handshake must not execute a script"),
+	};
+	await assert.rejects(createFastVeroScriptRuntime({
+		testEngine: { ...engine, _vero_web_abi_version: undefined },
+	}), /missing the ABI version export; expected 0\.1\.1/);
+	await assert.rejects(createVeroScriptRuntime({
+		testEngine: { ...engine, UTF8ToString: () => "0.0.9" },
+	}), /Unsupported VeroScript WebAssembly ABI 0\.0\.9; expected 0\.1\.1/);
+	await assert.rejects(createVeroScriptRuntime({ testEngine: engine }), /does not match the interactive loader/);
+	await assert.rejects(createFastVeroScriptRuntime({ testEngine: interactive }), /does not match the fast loader/);
+	await assert.rejects(createVeroScriptRuntime({
+		testEngine: { ...interactive, ccall: undefined },
+	}), /does not match the interactive loader/);
+	assert.equal(created, 0);
+
+	const fast = await createFastVeroScriptRuntime({ testEngine: engine });
+	const compatible = await createVeroScriptRuntime({ testEngine: interactive });
+	assert.equal(fast.supportsInteractiveInput, false);
+	assert.equal(compatible.supportsInteractiveInput, true);
+	fast.dispose();
+	compatible.dispose();
+}
+
+await verifyEngineHandshake();
+if (handshakeOnly) {
+	console.log("VeroScript WebAssembly engine handshake passed");
+	process.exit(0);
+}
+
 await Promise.all(
 	[
 		"veroscript-engine.mjs",

@@ -1,6 +1,6 @@
 # Adaptateurs de langage
 
-Dans la collection 0.3.1, choisissez les téléchargements correspondant au système et à l’architecture de votre hôte. Pour intégrer le moteur natif, utilisez le [SDK Interop](../../../../../VeroScriptInterop/Resources/Docs/User/fr-FR/index.md) et la [machine virtuelle bytecode](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/fr-FR/index.md) de la même version lorsque l’adaptateur les requiert. Le [SDK WebAssembly](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) est disponible séparément.
+Dans la collection de votre version de VeroScript, choisissez les téléchargements correspondant au système et à l’architecture de votre hôte. Pour intégrer le moteur natif, utilisez le [SDK Interop](../../../../../VeroScriptInterop/Resources/Docs/User/fr-FR/index.md) et la [machine virtuelle bytecode](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/fr-FR/index.md) de la même version lorsque l’adaptateur les requiert. Le [SDK WebAssembly](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) est disponible séparément.
 
 <a id="javascript"></a>
 
@@ -26,9 +26,9 @@ Les déclarations hôte utilisent la syntaxe TypeScript 5.0.
 
 ## Lua
 
-Extrayez l’archive du SDK Lua pour votre hôte et utilisez PUC Lua 5.4 avec des entiers signés de 64 bits et des nombres à double précision. Ajoutez `share/lua/5.4/?.lua` à `LUA_PATH` et le motif du module natif, par exemple `lib/lua/5.4/?.dll` ou `lib/lua/5.4/?.so`, à `LUA_CPATH`. Chargez ensuite `require("veroscript")`. Sous Windows, l’interpréteur et le module doivent utiliser la même DLL Lua partagée.
+Extrayez l’archive du SDK Lua pour votre hôte et utilisez PUC Lua 5.4 avec des entiers signés de 64 bits et des nombres à double précision. Ajoutez `share/lua/5.4/?.lua` à `LUA_PATH` et le motif du module natif, par exemple `lib/lua/5.4/?.dll` ou `lib/lua/5.4/?.so`, à `LUA_CPATH`. Chargez ensuite `require("veroscript")`. Sous Windows, utilisez `bin/VeroScriptLuaInterpreter.exe` du SDK pour que l’interpréteur et le module utilisent la même DLL Lua.
 
-Lancez `lua <installed-directory>/vs-lua.lua` avec `check`, `transpile` ou `bindgen` pour traiter du code Lua. Ces outils utilisent Lua 5.4. L’outil CMake pour l’AOT requiert aussi une CLI VeroScript compatible, et le résultat natif requiert un compilateur C++.
+Lancez `lua "<sdk>/share/lua/5.4/vs-lua.lua"` avec `check`, `transpile` ou `bindgen` pour traiter du code Lua. Ces outils utilisent Lua 5.4. L’outil CMake pour l’AOT requiert aussi une CLI VeroScript compatible, et le résultat natif requiert un compilateur C++.
 
 <a id="rust"></a>
 

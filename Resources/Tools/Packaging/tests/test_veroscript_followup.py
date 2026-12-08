@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -189,13 +190,16 @@ class FollowupTests(unittest.TestCase):
 			'licenses/package-runtime/json/LICENSE.MIT', 'licenses/package-runtime/miniz/LICENSE',
 			'licenses/package-runtime/sha256/LICENSE')}
 		entries[prefix + 'sdk-manifest.json'] = (b'{"application":false,"packageRuntime":true,"buildSystem":false}', 0o644)
+		from veroscript_package_format import SDK_HEADER
+		header = REPO / 'VeroScriptPackageManager/Public/VeroScriptPackageContracts.h'
+		entries[prefix + SDK_HEADER] = (header.read_bytes(), 0o644)
 		entries[prefix + config] = (b'find_dependency(VeroScript 2.3.4 EXACT CONFIG)', 0o644)
 		entries[prefix + pin] = (('set(VeroScriptPackageRuntime_CORE_BUILD_ID "' + 'a'*64 + '")').encode(), 0o644)
 		def verify(payload):
 			verify_application_payload(self.root / 'unused.zip', payload, prefix, 'core-sdk', ('linux', 'x64'), '2.3.4', 'a'*64, '0.1.1')
 		verify(entries)
 		for missing in ('lib/libVeroScriptPackageZip.a', folder + 'VeroScriptPackageRuntimeTargets.cmake',
-						'licenses/package-runtime/miniz/LICENSE', config):
+						'licenses/package-runtime/miniz/LICENSE', config, SDK_HEADER):
 			with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, 'payload|declared feature'):
 				verify({name: value for name, value in entries.items() if name != prefix + missing})
 		for name, data in ((config, b'find_dependency(VeroScript 0.1.1 EXACT CONFIG)'),
@@ -234,8 +238,9 @@ class FollowupTests(unittest.TestCase):
 						patch('veroscript_ide.shutil.which', side_effect=lambda name: str(repo / name)), \
 						patch('veroscript_ide.subprocess.run', side_effect=run), patch('veroscript_ide.verify_ide_artifact', return_value=None), \
 						patch('veroscript_ide.verify_jetbrains_pair') as pair, \
-						patch.dict(os.environ, {'VEROSCRIPT_JETBRAINS_IDE_PATH': str(repo / 'rider'),
-							'VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH': str(repo / 'stale-fixture')}, clear=True):
+						patch('veroscript_ide.os', SimpleNamespace(name=os.name, environ={
+							'VEROSCRIPT_JETBRAINS_IDE_PATH': str(repo / 'rider'),
+							'VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH': str(repo / 'stale-fixture')})):
 					pins = {}
 					result = stage_ide(repo, repo / 'candidate', versions, [addon], runtime,
 									   dependency_pins=pins, gui_test_project=project if addon == 'GuiVSCode' else None)
@@ -274,16 +279,18 @@ class FollowupTests(unittest.TestCase):
 		(runtime / ('veroscript.exe' if sys.platform == 'win32' else 'veroscript')).write_bytes(b'fixture')
 		project = self.root / 'project'
 		(project / '.veroscript').mkdir(parents=True)
-		with patch('veroscript_ide.check_ide_sources'), patch.dict(os.environ, {}, clear=True):
+		environment = {}
+		with patch('veroscript_ide.check_ide_sources'), \
+				patch('veroscript_ide.os', SimpleNamespace(name=os.name, environ=environment)):
 			args = (self.root, self.root / 'candidate', {}, ['GuiVSCode'], runtime)
 			with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires an absolute'):
 				stage_ide(*args)
 			with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires an installed package project'):
 				stage_ide(*args, gui_test_project=project)
 			(project / 'veroscript-project.json').write_text('{}')
-			with patch.dict(os.environ, {'VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH': str(project)}):
-				with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires veroscript-lsp'):
-					stage_ide(*args)
+			environment['VEROSCRIPT_GUI_TEST_ENVIRONMENT_PATH'] = str(project)
+			with self.assertRaisesRegex(ValueError, 'GuiVSCode acceptance requires veroscript-lsp'):
+				stage_ide(*args)
 
 	def test_installable_consumers_leave_the_requested_gui_fixture_ready(self):
 		candidate = self.root / 'release'

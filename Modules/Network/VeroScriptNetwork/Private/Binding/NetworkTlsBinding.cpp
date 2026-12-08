@@ -10,7 +10,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Tls;
-		if (!ValueType<Network::FTlsOptions>(S, "Network::tls_options", Tls, Error))
+		if (!ValueType<Network::FTlsOptions>(S, "VS::Network::tls_options", Tls, Error))
 		{
 			return false;
 		}
@@ -41,10 +41,10 @@ namespace VeroScript::NetworkBinding
 				{
 					Network::FTlsOptions Value;
 					Value.bEnabled = true;
-					return Make(S, "Network::tls_options", std::move(Value), O, E);
+					return Make(S, "VS::Network::tls_options", std::move(Value), O, E);
 				},
 				Error,
-				"Network::tls_options",
+				"VS::Network::tls_options",
 				{},
 				true))
 		{

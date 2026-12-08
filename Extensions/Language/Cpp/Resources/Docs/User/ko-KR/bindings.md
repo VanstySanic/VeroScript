@@ -6,7 +6,7 @@
 
 ## 카탈로그 파일 및 버전
 
-최상위 개체에는 다음 필드가 포함되어 있습니다. 카탈로그를 가져올 때 배열 필드가 생략될 수 있습니다. 호스트 내보내기는 그것들을 모두 씁니다. `version`이 있는 경우 정수 `1`이어야 합니다.
+최상위 개체에는 다음 필드가 포함되어 있습니다. 카탈로그를 가져올 때 배열 필드가 생략될 수 있습니다. 호스트 내보내기는 그것들을 모두 씁니다. `version` 필드는 필수이며 정수 `1`을 지정해야 합니다.
 
 | 필드 | 유형 | 설명 |
 | --- | --- | --- |
@@ -153,6 +153,8 @@
 
 멤버는 `returnType`, `paramTypes` 및 `paramFlags`에 대해 동일한 의미를 함수로 사용합니다. 열거형 항목에는 `enumMember`을 사용합니다. 정확한 JSON 정수 범위를 벗어나는 값의 경우 `enumValue`에 대략적인 JSON 숫자를 쓰지 마십시오. 대신 `enumValueInt64`에 10진수 표현을 작성하세요.
 
+열거형 이외의 멤버에는 `returnType`이 필요합니다. 생성자, 메서드, 정적 메서드 및 속성 설정자에는 `paramTypes`가 필요하며, 인수가 없으면 `[]`를 지정합니다. 열거형 멤버에는 `enumValue` 또는 `enumValueInt64`가 필요합니다.
+
 ## 일반 템플릿 및 유형 별칭
 
 ### `genericTypeTemplates`
@@ -180,6 +182,7 @@
 
 ```json
 {
+	"version": 1,
 	"genericTypeTemplates": [
 		{ "name": "Box", "arity": 1, "documentation": "A generic host box." }
 	],

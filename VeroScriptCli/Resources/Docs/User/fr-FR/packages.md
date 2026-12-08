@@ -70,7 +70,7 @@ veroscript publish ./library-0.1.1.vspkg
 veroscript install ./library.vspkg
 veroscript install ./library.zip --path "./My App"
 veroscript install ./library.vspkg --root
-veroscript install ./library.vspkg --root --path "D:/VeroScript/SDK/Core/0.3.1"
+veroscript install ./library.vspkg --root --path "D:/VeroScript/SDK/Core/0.4.1"
 veroscript --path "./My App" "./My App/main.vs"
 ```
 

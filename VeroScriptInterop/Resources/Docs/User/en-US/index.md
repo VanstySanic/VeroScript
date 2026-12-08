@@ -2,7 +2,7 @@
 
 ## JIT statistics compatibility
 
-For `vs_interop_session_get_last_jit_stats`, a zero `struct_size` is the legacy form and writes only the original statistics prefix; current callers pass `sizeof(vs_interop_jit_stats)` to receive appended counters. `native_typed_loop_executions` counts native typed-loop kernel invocations, including one that ends after reporting a source-visible runtime failure. It is not a success counter.
+Set `struct_size` to `sizeof(vs_interop_jit_stats)` before calling `vs_interop_session_get_last_jit_stats`. Short buffers and zero sizes are rejected. `native_typed_loop_executions` counts native typed-loop kernel invocations, including one that ends after reporting a source-visible runtime failure. It is not a success counter.
 
 `native_leaf_executions`, `native_cfg_executions`, `bridge_executions`, `linear_executions` and `vm_trampoline_executions` count actual ordinary executable entries, including entries that exit by error or control transfer. The corresponding `*_entries` fields count compiled artifacts. These are last-execution counters; a warm cache hit can execute without compiling. `scalar_native_fast_path_calls` counts host native fast-path calls. Direct calls and typed-loop invocations are nested events and must not be added as independent function calls.
 
@@ -23,10 +23,10 @@ patterns; consult that header for the complete declaration list.
 The SDK supplies a `VeroScriptInterop.h` public header valid in C11 and C++17:
 
 ```c
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
 ```
 
-This release establishes ABI 0.1.1 as the complete baseline. The upper 16 bits
+This release establishes ABI 0.1.2 as the complete baseline. The upper 16 bits
 encode the major version; the next 8 bits encode the minor version and the
 lowest 8 bits encode the patch version. Bindings require an exact version match. Descriptor and output structures begin with
 `struct_size`; future compatible revisions append fields at the end. Fixed
@@ -314,7 +314,7 @@ of `strip_debug_info`. Conditional exports are fixed at build time; consumer
 defines do not reevaluate them. Application packages carry no public macros.
 Bytecode uses a fixed `VSBC` identifier and a separate format version that must
 match exactly when loading; rebuild packages and caches containing
-`VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4` from source. The public C ABI remains 0.1.1. Rebuild independent
+`VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4` from source. The public C ABI remains 0.1.2. Rebuild independent
 JIT backends against the current core; incompatible header fingerprints/layouts
 are rejected during loading.
 
@@ -360,7 +360,7 @@ wakes waiters.
 
 ### Value kinds in ABI
 
-ABI 0.1.1 includes the `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
+ABI 0.1.2 includes the `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
 `MULTI_SET`, and `ORDERED_MULTI_SET` value kinds. Use
 `vs_interop_value_set_null` and `vs_interop_value_is_null` for script
 `nullptr`; null is a real value kind, not an invalid handle. Typed native calls
@@ -507,10 +507,7 @@ exports. Capability discovery does not change `VS_INTEROP_ABI_VERSION`.
 implicit backend. Query `vs_interop_session_get_jit_backend_info` and inspect
 `native_code`, `VS_INTEROP_JIT_CAP_NATIVE_CODE`, and
 `VS_INTEROP_JIT_CAP_NATIVE_TYPED_LOOPS` for the selected session backend.
-The host platform string does not establish native capability. The ABI-0.1.1 appendages
-`cost_model_vm_fallbacks` and `native_typed_loop_executions` in
-`vs_interop_jit_stats` are visible only when the caller supplies a sufficiently
-large `struct_size`; older callers retain their previous prefix safely.
+The host platform string does not establish native capability. The current `vs_interop_jit_stats` includes `cost_model_vm_fallbacks` and `native_typed_loop_executions`.
 
 Compatibility rules do not change existing signatures, enum values, or published
 structure layouts. New structure fields are appended and guarded by
@@ -569,7 +566,7 @@ changes from compilation or service-release callbacks are rejected. Keep native 
 and callback data alive until all handles and attached sessions release the service.
 Handles are process-local and cannot be serialized.
 
-The existing diagnostic layout and C ABI 0.1.1 remain stable. Query severity with
+The existing diagnostic layout and C ABI 0.1.2 remain stable. Query severity with
 `vs_interop_session_get_diagnostic_severity`: `VS_INTEROP_DIAGNOSTIC_SEVERITY_ERROR`,
 `WARNING`, `INFORMATION`, and `HINT` use values 0, 1, 2, and 3 respectively with
 the same prefix. Invalid or foreign-thread queries leave the output unchanged.

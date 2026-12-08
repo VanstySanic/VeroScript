@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -36,6 +36,8 @@ target_link_libraries(app PRIVATE
 `bAllowProcessDirectoryChange` 可單獨禁止 `chdir` 修改整個宿主程序的工作目錄；`chdir` 同時要求環境寫入權限。
 
 入口傳回 `FRunResult`。 `bSuccess` 表示編譯/執行是否正常完成；成功的 `int main` 或 `exit(n)` 可以產生非零 `ExitCode`。 `bExitRequested` 只表示腳本明確呼叫了 `exit(n)`，包含 `exit(0)`；普通的 `int main` 回傳不會設定該標誌。失敗原因可從 `Error` 和 `Diagnostics` 讀取。
+
+原生回呼透過 `FNativeCallContext::ScriptInvoker` 呼叫腳本時，先用 `TryGetRequestedExitCode` 檢查是否要求結束，再讀取回傳值或繼續執行回呼。呼叫成功也可能因 `exit(0)` 或其他結束碼而沒有回傳值。此時結束回呼，由外層執行透過 `FRunResult` 回報。
 
 ```cpp
 #include "VeroScriptBytecodeVmAssembly.h"

@@ -10,6 +10,14 @@ veroscript --debug script.vs
 
 Ce mode transporte les messages DAP via une entrée et une sortie standard, ce qui convient à un éditeur ou à un autre client de débogage qui lance et gère le processus.
 
+## Lancer un projet local avec l’adaptateur autonome
+
+<a id="standalone-local-launch"></a>
+
+Lancez `veroscript-dap` comme adaptateur sur l’entrée et la sortie standard, puis envoyez `launch` avec un fichier local dans `program`. Quand la prise en charge des paquets est activée, l’adaptateur repère le projet à partir du dossier du fichier et charge les paquets déjà installés avant le lancement. Utilisez `veroscript install` pour installer les dépendances du projet avant de déboguer. Si le projet déclare des dépendances et que son environnement n’est pas installé, le lancement signale `environment-uninstalled`.
+
+Les chemins relatifs utilisent `cwd`, puis `workspace`, puis le répertoire de travail du processus adaptateur. L’adaptateur peut hériter de la VM de l’environnement installé si `--vm-backend` est omis ou vaut `auto`. Le code source fourni en ligne suit les règles de lancement de source habituelles. TCP et la requête `attach` vers un hôte utilisent leur configuration hôte habituelle.
+
 ## Mode TCP
 
 ```powershell
@@ -19,7 +27,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 
 `--dap-port` démarre un service TCP DAP sur un port de `1` à `65535`. `--dap-bind` sélectionne l'adresse de liaison et prend par défaut la valeur `127.0.0.1`. Liez-vous à une adresse sans bouclage uniquement lorsqu'un client externe en a réellement besoin.
 
-`veroscript-dap` est un alias léger pour le même hôte de débogage. Les sessions de lancement et d'attachement de l'IDE F6 utilisent également DAP ; lorsqu'une session se déconnecte, le client peut choisir de mettre fin au débogueur avec `terminateDebuggee`.
+Les sessions de lancement et d'attachement de l'IDE F6 utilisent également DAP ; lorsqu'une session se déconnecte, le client peut choisir de mettre fin au programme débogué avec `terminateDebuggee`.
 
 ## Cycle de session et paramètres de lancement
 

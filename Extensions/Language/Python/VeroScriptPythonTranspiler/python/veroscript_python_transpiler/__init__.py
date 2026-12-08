@@ -204,6 +204,7 @@ class _Emitter:
 		self.uses_index_helpers = False
 		self.string_length = self.internal_name("string_length")
 		self.uses_string_length = False
+		self.right_shifts: dict[tuple[str, str], str] = {}
 		self.string_locals: set[str] = set()
 
 	def internal_name(self, stem: str) -> str:
@@ -246,6 +247,45 @@ class _Emitter:
 			self.line("}")
 			self.line()
 
+	def right_shift(self, left: ast.expr, right: ast.expr, left_value: str | None = None) -> str:
+		left_type = self.expression_type(left)
+		right_type = self.expression_type(right)
+		if left_type not in _INTEGER_TYPES and left_type != "bool":
+			raise _Unsupported(left, "right shift requires a known fixed-width integer value")
+		if right_type not in _INTEGER_TYPES and right_type != "bool":
+			raise _Unsupported(right, "right shift requires a known fixed-width integer count")
+
+		value_type = left_type if left_type in _WIDE_INTEGER_TYPES else (
+			"unsigned int" if left_type in _UNSIGNED_INTEGER_TYPES else "int"
+		)
+		count_type = "uint64" if right_type in _UNSIGNED_INTEGER_TYPES else "int64"
+		key = (value_type, count_type)
+		if key not in self.right_shifts:
+			self.right_shifts[key] = self.internal_name("rshift")
+		value = self.expression(left) if left_value is None else left_value
+		count = self.expression(right)
+		return f"{self.right_shifts[key]}(cast<{value_type}>({value}), cast<{count_type}>({count}))"
+
+	def emit_right_shift_helpers(self) -> None:
+		for (value_type, count_type), name in self.right_shifts.items():
+			width = 64 if value_type in _WIDE_INTEGER_TYPES else 32
+			# Core accepts shift counts within the width. Python extends the sign
+			# for larger counts and fails on negative counts.
+			self.line(f"{value_type} {name}({value_type} value, {count_type} count)")
+			self.line("{")
+			if count_type == "int64":
+				self.line('\tassert(count >= 0, "negative shift count");')
+			self.line(f"\tif (count >= cast<{count_type}>({width}))")
+			self.line("\t{")
+			if value_type in _SIGNED_INTEGER_TYPES:
+				self.line(f"\t\treturn cast<{value_type}>(value < 0 ? -1 : 0);")
+			else:
+				self.line(f"\t\treturn cast<{value_type}>(0);")
+			self.line("\t}")
+			self.line(f"\treturn value >> cast<{value_type}>(count);")
+			self.line("}")
+			self.line()
+
 	def indexed_assignment(self, node: ast.Subscript, value: ast.expr, operator: str = "") -> None:
 		self.uses_index_helpers = True
 		base, index, result = (self.internal_name(stem) for stem in ("base", "index", "value"))
@@ -258,7 +298,9 @@ class _Emitter:
 		self.line(f"auto {index} = {self.expression(node.slice)};")
 		if operator:
 			self.line(f"auto {result} = {self.index_getter}({base}, {index});")
-			assigned = f"{result} {operator} {self.expression(value)}"
+			assigned = self.right_shift(node, value, result) if operator == ">>" else (
+				f"{result} {operator} {self.expression(value)}"
+			)
 		else:
 			assigned = result
 		self.line(f"{self.index_setter}({base}, {index}, {assigned});")
@@ -274,6 +316,25 @@ class _Emitter:
 		self.line(f"{self.target(node)} = {result};")
 		self.indent -= 1
 		self.line("}")
+
+	def right_shift_assignment(self, node: ast.AugAssign) -> None:
+		target = node.target
+		if isinstance(target, ast.Subscript):
+			self.indexed_assignment(target, node.value, ">>")
+			return
+		if isinstance(target, ast.Attribute):
+			receiver = self.internal_name("receiver")
+			member = self.identifier(target.attr, target, "attribute")
+			destination = f"{receiver}.{member}"
+			self.line("{", node)
+			self.indent += 1
+			self.line(f"auto {receiver} = {self.expression(target.value)};")
+			self.line(f"{destination} = {self.right_shift(target, node.value, destination)};")
+			self.indent -= 1
+			self.line("}")
+			return
+		destination = self.target(target)
+		self.line(f"{destination} = {self.right_shift(target, node.value, destination)};", node)
 
 	def expression_type(self, node: ast.expr) -> str | None:
 		# Classify expressions using the types known to the emitter.
@@ -308,6 +369,8 @@ class _Emitter:
 				if name in _SCALAR_CASTS and len(node.args) == 1:
 					return _SCALAR_CASTS[name]
 				if name not in self.local_bindings and name not in self.module_bindings:
+					if name == "len" and len(node.args) == 1:
+						return "int64"
 					if name == "abs" and len(node.args) == 1:
 						argument = self.expression_type(node.args[0])
 						return argument if argument in _NUMERIC_TYPES else None
@@ -346,6 +409,8 @@ class _Emitter:
 			body_type = self.expression_type(node.body)
 			if body_type == self.expression_type(node.orelse):
 				return body_type
+		if isinstance(node, ast.Compare) or isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+			return "bool"
 		if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub, ast.Invert)):
 			operand = self.expression_type(node.operand)
 			return operand if operand in _NUMERIC_TYPES else None
@@ -354,8 +419,10 @@ class _Emitter:
 			right = self.expression_type(node.right)
 			if isinstance(node.op, ast.Add) and left == right == "string":
 				return "string"
+			if isinstance(node.op, ast.RShift) and (right in _INTEGER_TYPES or right == "bool"):
+				return "int" if left == "bool" else left if left in _INTEGER_TYPES else None
 			if left in _INTEGER_TYPES and right in _INTEGER_TYPES:
-				if isinstance(node.op, (ast.LShift, ast.RShift)):
+				if isinstance(node.op, ast.LShift):
 					return left
 				if isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.BitAnd, ast.BitOr, ast.BitXor)):
 					return next((kind for kind in ("uint64", "int64") if kind in (left, right)), "int")
@@ -491,7 +558,34 @@ class _Emitter:
 			return f"map<{key},{value}>"
 		raise _Unsupported(node, f"type annotation {type_ref.spelling}")
 
-	def expression(self, node: ast.expr) -> str:
+	def print_call(self, node: ast.Call) -> str:
+		arguments: list[str] = []
+		for argument in node.args:
+			if isinstance(argument, ast.Starred):
+				raise _Unsupported(argument, "print() argument unpacking")
+			if isinstance(argument, ast.Constant) and argument.value is None:
+				arguments.append('"None"')
+				continue
+			value = self.expression(argument)
+			argument_type = self.expression_type(argument)
+			if argument_type in _FLOAT_TYPES and (
+				isinstance(argument, ast.Constant)
+				or isinstance(argument, ast.UnaryOp) and isinstance(argument.op, (ast.UAdd, ast.USub))
+				and isinstance(argument.operand, ast.Constant)
+			):
+				# Format literal floats in Python, preserving forms such as -0.0.
+				value = json.dumps(str(ast.literal_eval(argument)))
+			elif argument_type not in _INTEGER_TYPES and argument_type not in {"string", "bool"}:
+				raise _Unsupported(argument, "print() requires a string, integer, bool, or a None or float literal")
+			if argument_type == "bool":
+				value = f'({value} ? "True" : "False")'
+			arguments.append(value)
+		# Only the compiler-generated string is a Core format. User text is
+		# passed as a value and evaluated left to right with the other arguments.
+		format_string = json.dumps(" ".join("{}" for _ in arguments))
+		return f"print({', '.join((format_string, *arguments))})"
+
+	def expression(self, node: ast.expr, *, allow_print: bool = False) -> str:
 		if isinstance(node, ast.Constant):
 			if node.value is None:
 				raise _Unsupported(
@@ -533,6 +627,8 @@ class _Emitter:
 			self.uses_index_helpers = True
 			return f"{self.index_getter}({self.expression(node.value)}, {self.expression(node.slice)})"
 		if isinstance(node, ast.BinOp):
+			if isinstance(node.op, ast.RShift):
+				return self.right_shift(node.left, node.right)
 			binary_operators: dict[type[ast.operator], str | None] = {
 				ast.Add: "+",
 				ast.Sub: "-",
@@ -542,7 +638,6 @@ class _Emitter:
 				ast.Mod: None,
 				ast.Pow: None,
 				ast.LShift: "<<",
-				ast.RShift: ">>",
 				ast.BitOr: "|",
 				ast.BitXor: "^",
 				ast.BitAnd: "&",
@@ -623,6 +718,10 @@ class _Emitter:
 				name in self.local_bindings or name in self.module_bindings
 			):
 				raise _Unsupported(node, f"Python binding {name} would be intercepted by a VeroScript builtin")
+			if name == "print":
+				if not allow_print:
+					raise _Unsupported(node, "using the result of print() as a value")
+				return self.print_call(node)
 			forbidden = {
 				"eval",
 				"exec",
@@ -766,6 +865,9 @@ class _Emitter:
 			self.line(f"{self.target(target)} = {self.expression(node.value)};", node)
 			return
 		if isinstance(node, ast.AugAssign):
+			if isinstance(node.op, ast.RShift):
+				self.right_shift_assignment(node)
+				return
 			operators = {
 				ast.Add: "+=",
 				ast.Sub: "-=",
@@ -774,7 +876,6 @@ class _Emitter:
 				ast.BitXor: "^=",
 				ast.BitAnd: "&=",
 				ast.LShift: "<<=",
-				ast.RShift: ">>=",
 			}
 			operator = operators.get(type(node.op))
 			if operator is None:
@@ -787,7 +888,7 @@ class _Emitter:
 		if isinstance(node, ast.Expr):
 			if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
 				return
-			self.line(f"{self.expression(node.value)};", node)
+			self.line(f"{self.expression(node.value, allow_print=True)};", node)
 			return
 		if isinstance(node, ast.If):
 			self.line(f"if ({self.expression(node.test)})", node)
@@ -1109,6 +1210,7 @@ class _Emitter:
 					self.function(function_entry)
 					self.line()
 			self.emit_index_helpers()
+			self.emit_right_shift_helpers()
 			self.emit_string_length(module_node)
 		except _Unsupported as error:
 			self.fail(error.node, error.detail)

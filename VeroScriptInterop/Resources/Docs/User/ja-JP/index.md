@@ -2,7 +2,7 @@
 
 ## JIT 統計の互換性
 
-`vs_interop_session_get_last_jit_stats` では、`struct_size` が 0 の場合は legacy form となり、元の statistics prefix だけを書き込みます。current caller は appended counter を受け取るため `sizeof(vs_interop_jit_stats)` を渡します。`native_typed_loop_executions` は native typed-loop kernel の invocation を数え、source-visible runtime failure を報告して終了した invocation も含みます。これは success counter ではありません。
+`vs_interop_session_get_last_jit_stats` の呼び出し前に `struct_size` を `sizeof(vs_interop_jit_stats)` に設定します。サイズがゼロまたは不足している場合はエラーになります。 `native_typed_loop_executions` は native typed-loop kernel の invocation を数え、source-visible runtime failure を報告して終了した invocation も含みます。これは success counter ではありません。
 
 `native_leaf_executions`、`native_cfg_executions`、`bridge_executions`、`linear_executions`、`vm_trampoline_executions` は、通常の実行可能エントリに実際に入った回数を数えます。エラーや制御移動で終了した呼び出しも含みます。対応する `*_entries` はコンパイル成果物の数です。これらは直近の実行の統計であり、キャッシュヒットではコンパイルなしで実行できます。`scalar_native_fast_path_calls` はホストのネイティブ高速呼び出しのみを数えます。直接呼び出しと型付きループは入れ子のイベントなので、独立した関数呼び出し数として加算しないでください。
 
@@ -23,10 +23,10 @@ C API は集計統計を公開します。任意の関数別診断スナップ�
 SDK は、C11 および C++17 で有効な `VeroScriptInterop.h` パブリック ヘッダーを提供します。
 
 ```c
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
 ```
 
-現在の基準は ABI 0.1.1 です。上位 16 ビットはメジャー、次の 8 ビットはマイナー、
+現在の基準は ABI 0.1.2 です。上位 16 ビットはメジャー、次の 8 ビットはマイナー、
 下位 8 ビットはパッチ バージョンを表します。バインディングは ABI バージョンの完全一致を要求します。記述子と出力構造
 `struct_size` で始まります。互換性のあるリビジョンでは最後にフィールドが追加されます。修正済み
 文字列ビューとキー/値ペアには意図的に `struct_size` がありません。
@@ -274,7 +274,7 @@ C ABI で構築したライブラリパッケージは `strip_debug_info` のど
 再評価されません。アプリケーションパッケージは公開マクロを持ちません。
 バイトコードは固定の `VSBC` 識別子と独立した形式バージョンを持ち、ロード時に完全一致が
 必要です。`VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4` を含むパッケージと
-キャッシュはソースから再構築してください。公開 C ABI は 0.1.1 のままです。
+キャッシュはソースから再構築してください。公開 C ABI は 0.1.2 のままです。
 独立した JIT バックエンドも現在のコアで再構築してください。ヘッダーの指紋や
 レイアウトが非互換のモジュールはロード時に拒否されます。
 
@@ -435,9 +435,7 @@ identity semantics を保持し、読み取り専用の borrowed destination は
 `native_code`、`VS_INTEROP_JIT_CAP_NATIVE_CODE`、
 `VS_INTEROP_JIT_CAP_NATIVE_TYPED_LOOPS` で確認します。プラットフォーム文字列だけでは
 ネイティブ能力を判定できません。
-ABI 0.1.1 で追加された `vs_interop_jit_stats` の `cost_model_vm_fallbacks` と
-`native_typed_loop_executions` は、呼び出し側が十分に大きい `struct_size` を渡した場合だけ見えます。
-古い呼び出し側は従来の prefix を安全に保持します。
+選択したバックエンドのメタデータで機能を確認します。`vs_interop_jit_stats` には `cost_model_vm_fallbacks` と `native_typed_loop_executions` が含まれます。
 
 互換性ルールにより、既存の署名、列挙値、公開済みの構造体レイアウトは変更されません。新しい構造体
 フィールドは末尾に追加され、その可視範囲は `struct_size` で保護されます。アダプターは、プラットフォーム
@@ -452,7 +450,7 @@ SDK は Python、C#、Rust、Unreal、または AOT のポリシーを規定せ�
 
 ## ABI の値種別
 
-ABI 0.1.1 には `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
+ABI 0.1.2 には `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
 `MULTI_SET`、`ORDERED_MULTI_SET` の値種別が追加されました。
 VeroScript の `nullptr` には `vs_interop_value_set_null` と
 `vs_interop_value_is_null` を使用します。null は無効なハンドルではなく、
@@ -512,7 +510,7 @@ C11 ホストはハンドルだけを渡します。`vs_interop_annotation_servi
 コールバックからの設定再入は拒否されます。すべてのハンドルと接続セッションが解放する
 まで、ネイティブコードとコールバックデータを保持します。ハンドルはシリアライズできません。
 
-診断の既存レイアウトと C ABI 0.1.1 は互換性を保ちます。
+診断の既存レイアウトと C ABI 0.1.2 は互換性を保ちます。
 `vs_interop_session_get_diagnostic_severity` で重大度を取得します。
 `VS_INTEROP_DIAGNOSTIC_SEVERITY_` の接尾辞 `ERROR`、`WARNING`、`INFORMATION`、`HINT`
 はそれぞれ 0、1、2、3 です。無効な添字や異なるスレッドの問い合わせは出力を変更しません。

@@ -77,13 +77,22 @@ class MobileSdkTests(unittest.TestCase):
 		self.assertIn("licenses/NOTICE.toolchain", metadata["files"])
 		self.assertFalse((self.output / "Resources/Docs").exists())
 		self.assertFalse((self.output / "README.md").exists())
-		symbols = ET.fromstring(sdk.static_symbols())
-		retained = {item.get("Include") for item in symbols.findall(".//ReferenceNativeSymbol")}
+		symbols = ET.parse(self.output / "ios/VeroScriptInterop.symbols.targets")
+		items = symbols.findall(".//ReferenceNativeSymbol")
+		retained = {item.get("Include") for item in items}
+		self.assertEqual(len(items), len(retained))
+		self.assertTrue(all(item.get("SymbolType") == "Function" for item in items))
 		expected = {line.strip() for line in
 					(REPO / "VeroScriptInterop/Private/VeroScriptInterop.def")
 					.read_text(encoding="utf-8-sig").splitlines()
 					if line.strip().startswith("vs_interop_")}
 		self.assertEqual(retained, expected)
+		self.assertIn("vs_interop_get_abi_version", retained)
+		for method in ("vs_interop_session_create", "vs_interop_call_context_invoke_function",
+					   "vs_interop_call_context_invoke_callable"):
+			with self.subTest(method=method):
+				self.assertIn(method + "_abi102", retained)
+				self.assertNotIn(method, retained)
 		self.assertIn("vs_interop_memory_acquire_lease", retained)
 		self.assertIn("vs_interop_memory_release_lease", retained)
 		self.assertIn("vs_interop_session_set_memory_limits", retained)

@@ -5,11 +5,11 @@ C++ `FSchemaOptions::bAssertFormats=true`，或脚本 `schema_options.set_assert
 该选项对本次编译的全部资源生效，未知格式名称是编译错误。
 
 ```vs
-json::schema_options options = json::schema_options();
+VS::Json::schema_options options = VS::Json::schema_options();
 options.set_assert_formats(true);
-json::schema schema = json::compile_schema_with_options(
-    json::parse("{\"format\":\"email\"}"), options, json::object());
-bool valid = schema.is_valid(json::from_string("x@example.test"));
+VS::Json::schema schema = VS::Json::compile_schema_with_options(
+    VS::Json::parse("{\"format\":\"email\"}"), options, VS::Json::object());
+bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 ```
 
 完整示例：[schema_formats.vs](../../../../Examples/schema_formats.vs)。

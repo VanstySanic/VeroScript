@@ -11,6 +11,7 @@ const { Worker } = require('node:worker_threads');
 const { pathToFileURL } = require('node:url');
 
 const root = process.env.VS_JS_PACKAGE;
+const expectedVersion = require('../package.json').version;
 const { Session, Value, localization, version, runtimeInfo } = require(root);
 const options = {
 	backend: process.env.VS_JS_BACKEND || 'vm',
@@ -35,11 +36,12 @@ function succeeds(result) {
 }
 
 test('CommonJS and ESM load the same native SDK', async () => {
-	assert.equal(version, '0.3.1');
+	assert.equal(version, expectedVersion);
 	const manifest = require(path.join(root, 'package.json'));
+	assert.equal(manifest.version, expectedVersion);
 	assert.deepEqual(manifest.os, [process.platform]);
 	assert.ok(!manifest.cpu || manifest.cpu.includes(process.arch));
-	assert.match(runtimeInfo().version, /^0\.3\.1\b/);
+	assert.equal(runtimeInfo().version.split(' ', 1)[0], expectedVersion);
 	assert.equal(typeof runtimeInfo().capabilities, 'bigint');
 	assert.equal((await import(pathToFileURL(path.join(root, 'index.mjs')))).Session, Session);
 });
@@ -199,6 +201,110 @@ test('value-returning invocations report script exit without committing referenc
 		functionValue.dispose();
 		item.dispose();
 		value.dispose();
+	}
+}));
+
+test('nested named and callable invocations report exits and only commit refs on return', () => fixture({}, session => {
+	let target;
+	let callable;
+	let observed;
+	session.registerFunction('Host::Probe', 'int', [{ type: 'int', mode: 'ref' }], ([argument], context) => {
+		observed = {};
+		try {
+			const result = callable ? context.invoke(callable, argument) : context.call(target, argument);
+			observed.value = result.value;
+			result.dispose();
+			return observed.value;
+		}
+		catch (error)
+		{
+			observed.error = error;
+			if (error.exitCode !== undefined)
+			{
+				try
+				{
+					context.call('mustNotRun').dispose();
+				}
+				catch (pending)
+				{
+					observed.pendingExitCode = pending.exitCode;
+				}
+			}
+			throw error;
+		}
+		finally
+		{
+			observed.ref = argument.value;
+		}
+	});
+	succeeds(session.loadSource(`
+		int returnZero(ref int value) { value = 91; return 0; }
+		int exitZero(ref int value) { value = 91; exit(0); return 99; }
+		int exitThirteen(ref int value) { value = 91; exit(13); return 99; }
+		int failNested(ref int value) { value = 91; assert(value == 0); return 99; }
+		function(ref int)->int getCallable(int index) {
+			if (index == 0) return returnZero;
+			if (index == 1) return exitZero;
+			if (index == 2) return exitThirteen;
+			return failNested;
+		}
+		int mustNotRun() { exit(99); return 99; }
+		int entry(ref int value) { return Host::Probe(ref value); }
+		int main() { int value = 7; return entry(ref value); }
+		int reuse() { return 42; }
+	`));
+
+	const targets = [
+		{ name: 'returnZero', ref: 91 },
+		{ name: 'exitZero', ref: 7, exitCode: 0 },
+		{ name: 'exitThirteen', ref: 7, exitCode: 13 },
+		{ name: 'failNested', ref: 7, failure: true }
+	];
+	for (const byCallable of [false, true])
+	{
+		for (const [index, expected] of targets.entries())
+		{
+			target = expected.name;
+			observed = undefined;
+			const input = new Value(7);
+			try {
+				callable = byCallable ? session.call('getCallable', index) : undefined;
+				if (expected.exitCode !== undefined)
+				{
+					assert.throws(() => session.call('entry', input), {
+						name: 'VeroScriptError', status: 4, exitCode: expected.exitCode
+					});
+					assert.equal(observed.error.exitCode, expected.exitCode);
+					assert.equal(observed.pendingExitCode, expected.exitCode);
+					assert.deepEqual(session.run(), {
+						success: true, exitRequested: true, exitCode: expected.exitCode, diagnostics: []
+					});
+				}
+				else if (expected.failure)
+				{
+					assert.throws(() => session.call('entry', input), { name: 'VeroScriptError', status: 4 });
+					assert.equal(observed.error.status, 4);
+					assert.equal('exitCode' in observed.error, false);
+				}
+				else
+				{
+					const result = session.call('entry', input);
+					assert.equal(result.value, 0);
+					result.dispose();
+					assert.equal(observed.value, 0);
+				}
+				assert.equal(observed.ref, expected.ref);
+				assert.equal(input.value, expected.ref);
+				const after = session.call('reuse');
+				assert.equal(after.value, 42);
+				after.dispose();
+			}
+			finally
+			{
+				input.dispose();
+				callable?.dispose();
+			}
+		}
 	}
 }));
 

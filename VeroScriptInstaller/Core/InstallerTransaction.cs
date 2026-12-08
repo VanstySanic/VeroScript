@@ -21,7 +21,7 @@ internal sealed record InstallerTransactionComponent(
 
 internal sealed partial class InstallerTransaction : IAsyncDisposable
 {
-	private const int JournalSchemaVersion = 1;
+	private const int StageOwnershipVersion = 2;
 	private const string PreparedState = "prepared";
 	private const string CommittedState = "committed";
 	private const string RolledBackState = "rolledback";
@@ -64,10 +64,11 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		}).ToList();
 		var journal = new TransactionJournal
 		{
+			SchemaVersion = InstallerConstants.TransactionJournalSchemaVersion,
 			TransactionId = transactionId,
 			Operation = operation,
 			State = PreparedState,
-			StageOwnershipVersion = 2,
+			StageOwnershipVersion = StageOwnershipVersion,
 			Entries = entries,
 		};
 		Validate(journal);
@@ -76,17 +77,14 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		var lockStreams = AcquireLocks(lockPaths);
 		try
 		{
-			if (validateUnderLock is not null)
+			var roots = entries.SelectMany(entry => new[] { entry.Destination, entry.OriginalDestination })
+				.Distinct(TransactionPathComparer);
+			foreach (var root in roots)
 			{
-				var roots = entries.SelectMany(entry => new[] { entry.Destination, entry.OriginalDestination })
-					.Distinct(TransactionPathComparer);
-				foreach (var root in roots)
-				{
-					if (await FindRecoveryAsync(root, cancellationToken) is not null)
-						throw RecoveryRequiredException();
-				}
-				await validateUnderLock();
+				if (await FindRecoveryAsync(root, cancellationToken) is not null)
+					throw RecoveryRequiredException();
 			}
+			if (validateUnderLock is not null) await validateUnderLock();
 		}
 		catch
 		{
@@ -460,6 +458,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 			cancellationToken.ThrowIfCancellationRequested();
 			PathSafety.EnsureUnlinkedAncestors(path);
 			var journal = await InstallerJson.ReadAsync<TransactionJournal>(path, cancellationToken);
+			if (IsDisjointLegacyJournal(journal, path, [root])) continue;
 			Validate(journal);
 			if (journal.Entries.Any(entry => PathsEqual(entry.Destination, root) || PathsEqual(entry.OriginalDestination, root)))
 			{
@@ -501,6 +500,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 			}
 			PathSafety.EnsureUnlinkedAncestors(journalPath);
 			var probe = await InstallerJson.ReadAsync<TransactionJournal>(journalPath, cancellationToken);
+			if (recovery is null && IsDisjointLegacyJournal(probe, journalPath, selected)) continue;
 			Validate(probe);
 			if (!probe.Entries.Any(entry => selected.Any(root => PathsEqual(entry.Destination, root) || PathsEqual(entry.OriginalDestination, root))))
 			{
@@ -514,6 +514,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 			}
 			if (recovery is not null && RecoveryFingerprint(journal) != recovery.Fingerprint)
 				throw RecoveryRequiredException();
+			await CheckRecoveryRecordSchemasAsync(journal, cancellationToken);
 			var lockPaths = GetLockPaths(journal, pathIntegration);
 			var lockStreams = AcquireLocks(lockPaths);
 			try
@@ -527,6 +528,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 				if (!JournalsDescribeSameTransaction(journal, current)
 					|| recovery is not null && RecoveryFingerprint(current) != recovery.Fingerprint)
 					throw RecoveryRequiredException();
+				await CheckRecoveryRecordSchemasAsync(current, cancellationToken);
 				foreach (var entry in current.Entries)
 				{
 					PathSafety.EnsureUnlinkedAncestors(entry.Destination);
@@ -547,6 +549,16 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 			}
 		}
 		return preserved;
+	}
+
+	private static async Task CheckRecoveryRecordSchemasAsync(TransactionJournal journal, CancellationToken cancellationToken)
+	{
+		foreach (var root in journal.Entries.SelectMany(entry => new[] { entry.Destination, entry.OriginalDestination })
+			.Distinct(TransactionPathComparer))
+		{
+			var marker = Path.Combine(root, InstallerConstants.InstallRecordFileName);
+			await InstallerJson.CheckRecoveryRecordSchemaAsync(marker, cancellationToken);
+		}
 	}
 
 	private async Task SaveAsync(CancellationToken cancellationToken)
@@ -701,14 +713,6 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 
 	private static async Task<int[]> RollbackAsync(TransactionJournal journal, IPathIntegration pathIntegration, IFileAssociationRegistry fileAssociations)
 	{
-		// Legacy journals cannot distinguish a moved stage from an independently
-		// created or later modified destination.
-		if (journal.StageOwnershipVersion is null or 1 && journal.Entries.Any(MayHavePublishedStage))
-		{
-			throw new IOException("Recovery could not establish ownership of a directory in a legacy transaction. "
-				+ "The journal and staged files were kept. Check the affected files and backups before using the installer that started the transaction.")
-				.WithInstallerError(InstallerError.LegacyRecoveryUncertain);
-		}
 		if (OperatingSystem.IsWindows() && pathIntegration is WindowsPathIntegration pendingPath)
 		{
 			// The original Windows journal recorded the intended entry but never
@@ -879,7 +883,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 			await DeleteOwnedStageAsync(entry.StagePath, journal.TransactionId);
 			if (Path.Exists(entry.BackupPath) && !await DeleteOwnedBackupFilesAsync(entry))
 				preserved.Add(entry.BackupPath);
-			if (journal.StageOwnershipVersion is 1 or 2 && await OwnsLiveDirectoryAsync(entry.Destination, journal.TransactionId))
+			if (await OwnsLiveDirectoryAsync(entry.Destination, journal.TransactionId))
 			{
 				await FileSystemRetry.DeleteFileAsync(OwnershipMarker(entry.Destination, journal.TransactionId), CancellationToken.None);
 				if (entry.RemoveDestinationIfEmpty && !Directory.EnumerateFileSystemEntries(entry.Destination).Any())
@@ -925,15 +929,11 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 
 	private static void Validate(TransactionJournal journal)
 	{
-		if (journal.SchemaVersion != JournalSchemaVersion
-			|| journal.StageOwnershipVersion is not (null or 1 or 2)
-			|| !Guid.TryParseExact(journal.TransactionId, "N", out _)
-			|| journal.Operation is not ("install" or "uninstall")
-			|| journal.State is not (PreparedState or CommittedState or RolledBackState)
-			|| journal.Entries is null || journal.Entries.Count is < 1 or > 128 || journal.Entries.Any(entry => entry is null))
-		{
-			throw new InvalidDataException("Invalid installer transaction journal.");
-		}
+		if (journal.SchemaVersion != InstallerConstants.TransactionJournalSchemaVersion
+			|| journal.StageOwnershipVersion != StageOwnershipVersion)
+			throw InstallerErrors.UnsupportedSchema("transaction journal");
+		ValidateJournalHeader(journal);
+		ValidateJournalPaths(journal);
 		if (journal.WindowsPathApplied is not null && (journal.WindowsPathApplied != true || journal.WindowsPath is null)
 			|| journal.WindowsPath is not null && (journal.RemovedPathEntry is not null || journal.AddedPathEntry is not null))
 			throw new InvalidDataException("Invalid user PATH transaction state.");
@@ -957,13 +957,31 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		}
 		foreach (var entry in journal.Entries)
 		{
-			if (entry.StageTreeSha256 is not null && (journal.StageOwnershipVersion != 2 || !InstalledApplications.IsHash(entry.StageTreeSha256)))
+			if (entry.StageTreeSha256 is not null && !InstalledApplications.IsHash(entry.StageTreeSha256))
 				throw new InvalidDataException("Invalid installer stage content digest.");
 			if (entry.Backup is { } backup && (!entry.OriginalExisted || !InstalledApplications.IsHash(backup.RecordSha256)
 				|| backup.Files is null || !backup.Files.Contains(InstallerConstants.InstallRecordFileName, PathSafety.RelativePathComparer)
 				|| backup.Files.Any(path => path != PathSafety.NormalizeRelativePath(path))
 				|| backup.Files.Distinct(PathSafety.RelativePathComparer).Count() != backup.Files.Length))
 				throw new InvalidDataException("Invalid installer backup ownership.");
+		}
+	}
+
+	private static void ValidateJournalHeader(TransactionJournal journal)
+	{
+		if (!Guid.TryParseExact(journal.TransactionId, "N", out _)
+			|| journal.Operation is not ("install" or "uninstall")
+			|| journal.State is not (PreparedState or CommittedState or RolledBackState)
+			|| journal.Entries is null || journal.Entries.Count is < 1 or > 128 || journal.Entries.Any(entry => entry is null))
+		{
+			throw new InvalidDataException("Invalid installer transaction journal.");
+		}
+	}
+
+	private static void ValidateJournalPaths(TransactionJournal journal)
+	{
+		foreach (var entry in journal.Entries)
+		{
 			ValidateTransactionPath(entry.Destination);
 			ValidateTransactionPath(entry.OriginalDestination);
 			ValidateTransactionPath(entry.StagePath);
@@ -984,9 +1002,35 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		}
 	}
 
+	private static bool IsDisjointLegacyJournal(TransactionJournal journal, string path, IReadOnlyList<string> selected)
+	{
+		if (journal.SchemaVersion != 1 || journal.StageOwnershipVersion is not (null or 1 or 2)) return false;
+		try
+		{
+			// Schema 1 has a known path layout. This proof only permits skipping
+			// an unrelated file; the current validator still forbids recovering it.
+			ValidateJournalHeader(journal);
+			ValidateJournalPaths(journal);
+			if (!GetJournalPaths(journal).Any(expected => PathsEqual(expected, path))) return false;
+			foreach (var protectedPath in journal.Entries.SelectMany(entry => new[]
+				{ entry.Destination, entry.OriginalDestination, entry.StagePath, entry.BackupPath }))
+			{
+				PathSafety.EnsureUnlinkedAncestors(protectedPath);
+				if (selected.Any(root => PathSafety.IsWithinRoot(root, protectedPath)
+					|| PathSafety.IsWithinRoot(protectedPath, root))) return false;
+			}
+			return true;
+		}
+		catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException
+			or UnauthorizedAccessException or NotSupportedException)
+		{
+			return false;
+		}
+	}
+
 	private static void ValidateTransactionPath(string path)
 	{
-		if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
+		if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
 		{
 			throw new InvalidDataException("Installer transaction contains a non-absolute path.");
 		}
@@ -1079,7 +1123,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 
 	private sealed class TransactionJournal
 	{
-		public int SchemaVersion { get; set; } = JournalSchemaVersion;
+		public int SchemaVersion { get; set; }
 		public string TransactionId { get; set; } = string.Empty;
 		public string Operation { get; set; } = string.Empty;
 		public int? StageOwnershipVersion { get; set; }

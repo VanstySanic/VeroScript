@@ -3,6 +3,7 @@
 
 import android.content.res.AssetManager;
 import com.vanstysanic.veroscript.android.VeroScriptEngine;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -14,6 +15,54 @@ public final class MobileSmoke {
 	private static void require(boolean condition, String message) {
 		if (!condition) { throw new AssertionError(message); }
 	}
+
+	private static void requireAssetRejection(AssetManager assets, String root, String... details) throws Exception {
+		try (var ignored = new VeroScriptEngine(assets, root)) {
+			throw new AssertionError("Accepted a conflicting script asset root: " + root);
+		}
+		catch (IOException expected)
+		{
+			for (String detail : details) {
+				require(expected.getMessage().contains(detail), "Incomplete asset diagnostic: " + expected.getMessage());
+			}
+		}
+	}
+
+	private static void checkAssetPaths(Path root) throws Exception {
+		Path collisionRoot = Files.createDirectories(root.resolve("stdlib"));
+		Files.writeString(collisionRoot.resolve("io.vs"), "// Must not replace the SDK's io.vs.");
+		var collisionAssets = new AssetManager(root);
+		requireAssetRejection(collisionAssets, "stdlib", "/veroscript/stdlib/io.vs",
+			"assets/stdlib/io.vs", "assets/veroscript/stdlib/io.vs");
+		require(collisionAssets.openCount("stdlib/io.vs") == 0, "Conflicting content was opened");
+		Files.delete(collisionRoot.resolve("io.vs"));
+		Files.writeString(collisionRoot.resolve("app-only.vs"), "// Must not extend the SDK's virtual stdlib.");
+		requireAssetRejection(new AssetManager(root), "stdlib", "reserved standard library label",
+			"/veroscript/stdlib/app-only.vs", "assets/stdlib/app-only.vs");
+
+		// The component boundary is significant: stdlib-extra is an ordinary app root.
+		Path app = Files.createDirectories(root.resolve("veroscript/stdlib-extra"));
+		Files.writeString(app.resolve("dep.vs"), "export int assetValue(){return 41;}");
+		Files.writeString(app.resolve("main.vs"), "import \"dep.vs\"; import \"io.vs\"; void main(){print(assetValue());}");
+		for (String appRoot : new String[]{"veroscript/stdlib-extra", "veroscript"}) {
+			var assets = new AssetManager(root);
+			try (var engine = new VeroScriptEngine(assets, appRoot, 100000, 5000, 256)) {
+				var result = engine.executeAsset("veroscript/stdlib-extra/main.vs");
+				require(result.success && result.output.equals("41\n"), result.error + result.diagnostics + result.output);
+				require(assets.openCount("veroscript/stdlib/io.vs") == 1, "SDK asset was loaded twice for " + appRoot);
+			}
+		}
+		// Exercise both the SDK root itself and a configured file within that root.
+		for (String appRoot : new String[]{"veroscript/stdlib", "veroscript/stdlib/io.vs"}) {
+			var assets = new AssetManager(root);
+			try (var engine = new VeroScriptEngine(assets, appRoot, 100000, 5000, 256)) {
+				require(assets.openCount("veroscript/stdlib/io.vs") == 1, "SDK asset was loaded twice for " + appRoot);
+				var result = engine.execute("import \"io.vs\"; void main(){print(7);}", "/veroscript/test.vs");
+				require(result.success && result.output.equals("7\n"), result.error + result.diagnostics + result.output);
+			}
+		}
+	}
+
 	public static void main(String[] args) throws Exception {
 		Path root = Files.createTempDirectory("vero-jni-📦");
 		try {
@@ -28,6 +77,7 @@ public final class MobileSmoke {
 					}
 				}
 			}
+			checkAssetPaths(root);
 			Files.createDirectories(root.resolve("scripts"));
 			Files.writeString(root.resolve("scripts/dep.vs"), "export int value(){return 42;}");
 			Files.writeString(root.resolve("scripts/loop.vs"), "void main(){while(true){}}");

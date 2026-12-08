@@ -393,9 +393,19 @@ namespace VeroScript::Packages::Detail
 		}
 		return Result;
 	}
+	void RequirePackageManagerCapability(const std::string& Requirement)
+	{
+		if (!Satisfies(PackageManagerCapabilityVersion, Requirement))
+		{
+			Fail("installer-feature",
+			    "package manager capability " + std::string(PackageManagerCapabilityVersion) +
+			        " does not satisfy " + Requirement,
+			    "veroscript.package-manager");
+		}
+	}
 	void ValidateRequirements(const std::string& R)
 	{
-		(void)Satisfies("0.1.1", R);
+		(void)Satisfies("0.0.0", R);
 	}
 	J TargetJson(const FTargetContext& T)
 	{
@@ -604,9 +614,9 @@ namespace VeroScript::Packages::Detail
 				 "conflicts", "entries",	   "resources",	 "localization", "files",		"exclude",
 				 "install",	  "extensions"},
 			 "package");
-		if (M.value("format", "") != "veroscript-package" || M.value("formatVersion", "") != FormatVersion)
+		if (M.value("format", J{}) != "veroscript-package" || M.value("formatVersion", J{}) != PackageManifestFormatVersion)
 		{
-			Fail("manifest-format", "expected veroscript-package 0.1.1");
+			Fail("manifest-format", "expected veroscript-package " + std::string(PackageManifestFormatVersion));
 		}
 		if (!M.contains("name") || !M["name"].is_string() || !Name(M["name"].get<std::string>()))
 		{
@@ -952,10 +962,17 @@ namespace VeroScript::Packages::Detail
 										}
 									}
 								}
-								if (const auto Cli = X.find("commandLine"); Cli != X.end())
+								const auto Cli = X.find("commandLine");
+								const auto& Roles = X.at("roles");
+								const bool HasCliRole = std::find(Roles.begin(), Roles.end(), "cli") != Roles.end();
+								if (HasCliRole && Cli == X.end())
+								{
+									Fail("command-line", "cli role requires commandLine metadata");
+								}
+								if (Cli != X.end())
 								{
 									Keys(*Cli, {"commands", "options", "compileOnly"}, "entry.commandLine");
-									if (std::find(X["roles"].begin(), X["roles"].end(), "cli") == X["roles"].end())
+									if (!HasCliRole)
 									{
 										Fail("command-line", "commandLine metadata requires the cli role");
 									}
@@ -974,7 +991,7 @@ namespace VeroScript::Packages::Detail
 									Strings(Commands, "entry.commandLine.commands");
 									Strings(CompileOnly, "entry.commandLine.compileOnly");
 									if (!Options.is_object() || Commands.size() + Options.size() > 256 ||
-									    (Commands.empty() && Options.empty()))
+									    (!Cli->contains("commands") && !Cli->contains("options")))
 									{
 										Fail("command-line", "invalid command or option declarations");
 									}
@@ -1243,9 +1260,9 @@ namespace VeroScript::Packages::Detail
 			 {"format", "formatVersion", "name", "version", "dependencies", "packages", "services",
 			  "packageManager", "extensions"},
 			 "project");
-		if (P.value("format", "") != "veroscript-project" || P.value("formatVersion", "") != FormatVersion)
+		if (P.value("format", "") != "veroscript-project" || P.value("formatVersion", "") != ProjectFormatVersion)
 		{
-			Fail("project-format", "expected veroscript-project 0.1.1");
+			Fail("project-format", "expected veroscript-project " + std::string(ProjectFormatVersion));
 		}
 		if (!P.contains("name") || !P["name"].is_string() || !Name(P["name"].get<std::string>()))
 		{

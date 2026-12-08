@@ -11,9 +11,9 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Router, Snapshot, Match, Limits;
-		if (!Type(S, "http::router", Router, Error) || !Type(S, "http::route_snapshot", Snapshot, Error) ||
-			!Type(S, "http::route_match", Match, Error) ||
-			!ValueType<Http::FRouteLimits>(S, "http::route_limits", Limits, Error))
+		if (!Type(S, "VS::Http::router", Router, Error) || !Type(S, "VS::Http::route_snapshot", Snapshot, Error) ||
+			!Type(S, "VS::Http::route_match", Match, Error) ||
+			!ValueType<Http::FRouteLimits>(S, "VS::Http::route_limits", Limits, Error))
 		{
 			return false;
 		}
@@ -26,10 +26,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto&, auto& Out, auto& E)
 				{
-					return Make(S, "http::route_limits", Http::FRouteLimits{}, Out, E);
+					return Make(S, "VS::Http::route_limits", Http::FRouteLimits{}, Out, E);
 				},
 				Error,
-				"http::route_limits",
+				"VS::Http::route_limits",
 				{},
 				true) ||
 			!Member(
@@ -40,11 +40,11 @@ namespace VeroScript::NetworkBinding
 				{T::HostObject},
 				[&S](const auto& C, auto& Out, auto& E)
 				{
-					return Make(S, "http::router", Http::FRouter(Object<Http::FRouteLimits>(C, 0)), Out, E);
+					return Make(S, "VS::Http::router", Http::FRouter(Object<Http::FRouteLimits>(C, 0)), Out, E);
 				},
 				Error,
-				"http::router",
-				{"http::route_limits"},
+				"VS::Http::router",
+				{"VS::Http::route_limits"},
 				true))
 		{
 			return false;
@@ -144,10 +144,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto&, auto& Out, auto& E)
 				{
-					return Make(S, "http::router", Http::FRouter{}, Out, E);
+					return Make(S, "VS::Http::router", Http::FRouter{}, Out, E);
 				},
 				Error,
-				"http::router",
+				"VS::Http::router",
 				{},
 				true) ||
 			!Member(
@@ -197,10 +197,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto& C, auto& Out, auto& E)
 				{
-					return Make(S, "http::route_snapshot", This<Http::FRouter>(C).Snapshot(), Out, E);
+					return Make(S, "VS::Http::route_snapshot", This<Http::FRouter>(C).Snapshot(), Out, E);
 				},
 				Error,
-				"http::route_snapshot") ||
+				"VS::Http::route_snapshot") ||
 			!Member(S,
 				Exchange,
 				"route",
@@ -217,11 +217,11 @@ namespace VeroScript::NetworkBinding
 						E = Failure.Message;
 						return false;
 					}
-					return Make(S, "http::route_match", std::move(Result), Out, E);
+					return Make(S, "VS::Http::route_match", std::move(Result), Out, E);
 				},
 				Error,
-				"http::route_match",
-				{"http::router"}) ||
+				"VS::Http::route_match",
+				{"VS::Http::router"}) ||
 			!Member(
 				S,
 				Snapshot,
@@ -237,10 +237,10 @@ namespace VeroScript::NetworkBinding
 						E = Failure.Message;
 						return false;
 					}
-					return Make(S, "http::route_match", std::move(Result), Out, E);
+					return Make(S, "VS::Http::route_match", std::move(Result), Out, E);
 				},
 				Error,
-				"http::route_match") ||
+				"VS::Http::route_match") ||
 			!Member(
 				S,
 				Snapshot,

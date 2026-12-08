@@ -9,7 +9,7 @@ SDL3 後端使用 SDL 3.4.18，提供者 ID 為 `sdl3`。它提供 `platform/sdl
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -25,7 +25,7 @@ target_link_libraries(app PRIVATE VeroScript::Sdl3)
 
 請參閱[VeroScriptPlatform — 基礎實作 — 多輸入裝置](../../../../../../VeroScriptPlatform/Resources/Docs/User/zh-TW/index.md#input-device-snapshots)。
 
-斷線、失焦、生命週期變更與視窗銷毀會清理對應狀態，先發出合成釋放／取消通知，再發出原因事件。`ClearInputState(windowId)` 清理指定視窗，零表示全部，丟棄相同範圍排隊的正規化輸入並發出 `InputStateReset`；主機提交的重設保留後續事件順序。合成全域重設亦表示通知遺失後需重新同步：清除呼叫端擷取／按下狀態並重新列舉。外部服務維持獨立的主機輸入狀態。SDL 每 250 ms 在泵取／列舉時核對觸控拓撲；鍵盤／滑鼠依 SDL 有序連接事件更新。獨立觸控筆不在本次範圍。版本未變更；原生主機與提供者應配套重建。
+斷線、失焦、生命週期變更與視窗銷毀會清理對應狀態，先發出合成釋放／取消通知，再發出原因事件。`ClearInputState(windowId)` 清理指定視窗，零表示全部，丟棄相同範圍排隊的正規化輸入並發出 `InputStateReset`；主機提交的重設保留後續事件順序。合成全域重設亦表示通知遺失後需重新同步：清除呼叫端擷取／按下狀態並重新列舉。外部服務維持獨立的主機輸入狀態。SDL 每 250 ms 在泵取／列舉時核對觸控拓撲；鍵盤／滑鼠依 SDL 有序連接事件更新。獨立觸控筆不在本次範圍。原生主機與提供者應配套重建。
 
 請參閱[VeroScriptPlatform — 基礎實作 — 多輸入裝置](../../../../../../VeroScriptPlatform/Resources/Docs/User/zh-TW/index.md#input-device-snapshots)。
 
@@ -65,7 +65,7 @@ CreateDevice 與 CreateDeviceAsync 共用預設 API 選擇；原生組建僅啟�
 
 ## 音訊
 
-包含音訊能力時，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.3.1）。`CreateAudio` 僅初始化音訊，並共用既有 SDL 執行階段。`VS::Audio` 提供播放／錄音串流、裝置快照及可合併的拓撲變更、有界 PCM 佇列、音量與暫停控制。原生串流負責取樣率／聲道轉換；公共 Audio 模組可無裝置解碼未壓縮 PCM／浮點 RIFF/WAVE。
+包含音訊能力時，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.4.1）。`CreateAudio` 僅初始化音訊，並共用既有 SDL 執行階段。`VS::Audio` 提供播放／錄音串流、裝置快照及可合併的拓撲變更、有界 PCM 佇列、音量與暫停控制。原生串流負責取樣率／聲道轉換；公共 Audio 模組可無裝置解碼未壓縮 PCM／浮點 RIFF/WAVE。
 
 串流初始暫停並彼此獨立。錄音溢位會清空未讀資料並保留旗標，音訊執行緒不執行指令碼回呼。關閉串流後在擁有者執行緒完成回收。部署的 Linux SDK 須包含 ALSA／PulseAudio 等實際驅動；麥克風權限和瀏覽器使用者手勢由主程式處理，裝置能力須在實際目標確認。
 

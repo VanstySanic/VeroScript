@@ -107,7 +107,7 @@ namespace
 		    "reject an unresolved string reference");
 		std::cout << "repeated source metadata bytes=" << Again.size() << '\n';
 	}
-	void TestLiteralSourceMetadata()
+	void TestLegacySourceMetadataIsRejected()
 	{
 		std::vector<std::uint8_t> Bytes;
 		const auto U = [&](std::uint64_t Value)
@@ -119,7 +119,7 @@ namespace
 			U(Value.size());
 			Bytes.insert(Bytes.end(), Value.begin(), Value.end());
 		};
-		U(0x3354454d43534256ull);
+		U(0x3354454d43534256ull); // VBCSMET3, with a complete literal-string payload.
 		U(0);
 		U(1);
 		Text("legacy");
@@ -132,8 +132,9 @@ namespace
 		U(0);
 		U(0);
 		std::string Error;
-		const auto Source = DecodeSourceMetadata(Bytes.data(), Bytes.size(), Error);
-		Require(Source && Source->Documents.size() == 1 && Source->Documents[0].Text == "x", "read literal metadata: " + Error);
+		Require(!DecodeSourceMetadata(Bytes.data(), Bytes.size(), Error) &&
+		        Error == "source metadata contract mismatch",
+		    "reject legacy metadata before decoding its payload");
 	}
 	void TestSourceMetadataByteBudget()
 	{
@@ -153,7 +154,7 @@ int main()
 	try
 	{
 		TestRepeatedSourceMetadata();
-		TestLiteralSourceMetadata();
+		TestLegacySourceMetadataIsRejected();
 		TestSourceMetadataByteBudget();
 	}
 	catch (const std::exception& Error)

@@ -28,7 +28,7 @@ namespace VeroScript
 
 	};
 
-	inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 3, 1};
+	inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 4, 1};
 	// Binary descriptors use the product version directly, encoded as
 	// major:8/minor:8/patch:16, without an additional version counter.
 	static_assert(VEROSCRIPT_VERSION.Major <= 0xff && VEROSCRIPT_VERSION.Minor <= 0xff,
@@ -37,9 +37,9 @@ namespace VeroScript
 		(static_cast<std::uint32_t>(VEROSCRIPT_VERSION.Major) << 24)
 		| (static_cast<std::uint32_t>(VEROSCRIPT_VERSION.Minor) << 16)
 		| static_cast<std::uint32_t>(VEROSCRIPT_VERSION.Patch);
-	// Bytecode format follows the product version. Loading requires an exact
+	// Bytecode has an independent format version. Loading requires an exact
 	// version match and the fixed VSBC identifier; development artifacts are rebuilt.
-	inline constexpr FSemanticVersion VEROSCRIPT_BC_VERSION = VEROSCRIPT_VERSION;
+	inline constexpr FSemanticVersion VEROSCRIPT_BC_VERSION = {0, 4, 1};
 	std::string FormatVersion(const FSemanticVersion& Version);
 	const char* GetVersionString();
 

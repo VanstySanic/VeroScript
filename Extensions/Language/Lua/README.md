@@ -9,3 +9,10 @@ To stage a release archive, pass the published Interop and Runtime business vers
 On an Intel Mac, `--cross-macos-arm64` takes the published ARM64 Interop and Runtime directories. It verifies the archive's ARM64 images, deployment target and native library linkage. Runtime tests require an Apple Silicon Mac.
 
 [User guide](../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#lua) · [Build and maintenance](../../../Resources/Docs/Developer/en-US/source-adapters.md#lua)
+
+In a host callback, `context:call` and `context:invoke` return the script value
+on success. If the script requests an exit, they raise a Lua error table with
+`exit_requested = true`, the exact `exit_code`, and a `message`. Use `pcall` to
+inspect it. The outer run still reports the requested exit even when the
+callback catches the error. The nested call only writes back `ref` slots when
+it returns normally.

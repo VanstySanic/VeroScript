@@ -178,7 +178,7 @@ function emitClass(lines, helpers, spec, type, bindingType) {
 
 export function generateScriptBindings(reflection, { functions, classes = [] } = {}) {
 	if (reflection?.version !== 1 || !Array.isArray(reflection.freeFunctions)) {
-		throw new TypeError('Expected a VeroScript 0.3.1 reflection export');
+		throw new TypeError('Expected a VeroScript reflection export with format version 1');
 	}
 	if (!Array.isArray(classes) || classes.some(spec => typeof spec?.name !== 'string' || !spec.name)) {
 		throw new TypeError('Expected class selections with class names');

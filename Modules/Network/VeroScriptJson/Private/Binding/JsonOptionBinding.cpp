@@ -100,7 +100,7 @@ namespace VeroScript::Json::Binding
 	bool RegisterLimits(FState& S, FHostTypeId Id, std::string& Error)
 	{
 		return Method<OptionLimits<T, false>>(
-				   S, Id, "limits", ENativeType::HostObject, {}, Error, false, "json::limits") &&
+				   S, Id, "limits", ENativeType::HostObject, {}, Error, false, "VS::Json::limits") &&
 			   Method<OptionLimits<T, true>>(S,
 				   Id,
 				   "set_limits",
@@ -109,7 +109,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   true,
 				   "",
-				   {"json::limits"});
+				   {"VS::Json::limits"});
 	}
 
 	template <class T>
@@ -300,18 +300,18 @@ namespace VeroScript::Json::Binding
 			Action == ETryAction::Number || Action == ETryAction::CompilePointer || Action == ETryAction::FromString;
 		std::vector<T> Params{StringInput ? T::String : Action == ETryAction::FromDouble ? T::Double : T::HostObject};
 		std::vector<std::string> Names{StringInput || Action == ETryAction::FromDouble				  ? ""
-									   : Action == ETryAction::Resolve || Action == ETryAction::Patch ? "json::document"
-																									  : "json::value"};
+									   : Action == ETryAction::Resolve || Action == ETryAction::Patch ? "VS::Json::document"
+																									  : "VS::Json::value"};
 		if constexpr (bTwoInputs)
 		{
 			Params.push_back(Action == ETryAction::CompilePointer ? T::Bool
 							 : Action == ETryAction::Resolve	  ? T::String
 																  : T::HostObject);
-			Names.push_back(Action == ETryAction::Resolve || Action == ETryAction::CompilePointer ? "" : "json::value");
+			Names.push_back(Action == ETryAction::Resolve || Action == ETryAction::CompilePointer ? "" : "VS::Json::value");
 		}
 		std::vector<std::uint8_t> Flags(Params.size(), 0);
 		Params.insert(Params.end(), {ResultType, T::HostObject});
-		Names.insert(Names.end(), {ResultName, "json::error"});
+		Names.insert(Names.end(), {ResultName, "VS::Json::error"});
 		Flags.insert(Flags.end(), {NativeParamFlagRef, NativeParamFlagRef});
 		if (OptionName)
 		{
@@ -335,7 +335,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   false,
 				   "",
-				   {"json::document", "json::value", "json::error"},
+				   {"VS::Json::document", "VS::Json::value", "VS::Json::error"},
 				   {0, R, R}) &&
 			   Method<TryCall<ETryAction::PointerResolve>>(S,
 				   Pointer,
@@ -345,7 +345,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   false,
 				   "",
-				   {"json::document", "json::value", "json::error", "json::limits"},
+				   {"VS::Json::document", "VS::Json::value", "VS::Json::error", "VS::Json::limits"},
 				   {0, R, R, 0}) &&
 			   Method<TryCall<ETryAction::DocumentGet>>(S,
 				   Document,
@@ -355,7 +355,7 @@ namespace VeroScript::Json::Binding
 				   Error,
 				   false,
 				   "",
-				   {"json::value", "json::error"},
+				   {"VS::Json::value", "VS::Json::error"},
 				   {R, R});
 	}
 
@@ -382,23 +382,23 @@ namespace VeroScript::Json::Binding
 			   RegisterProperty<FWriteOptions, std::uint32_t, &FWriteOptions::Indent>(S, W, "indent", Error) &&
 
 			   RegisterTry<ETryAction::CompilePointer>(
-				   S, "json::try_compile_pointer", T::HostObject, "json::pointer", Error) &&
+				   S, "try_compile_pointer", T::HostObject, "VS::Json::pointer", Error) &&
 			   RegisterTry<ETryAction::CompilePointer>(
-				   S, "json::try_compile_pointer_with_limits", T::HostObject, "json::pointer", Error, "json::limits") &&
-			   RegisterTry<ETryAction::UInt64>(S, "json::try_as_uint64", T::UInt64, "", Error) &&
-			   RegisterTry<ETryAction::FromString>(S, "json::try_from_string", T::HostObject, "json::value", Error) &&
-			   RegisterTry<ETryAction::FromDouble>(S, "json::try_from_double", T::HostObject, "json::value", Error) &&
-			   RegisterTry<ETryAction::Write>(S, "json::try_write", T::String, "", Error) &&
+				   S, "try_compile_pointer_with_limits", T::HostObject, "VS::Json::pointer", Error, "VS::Json::limits") &&
+			   RegisterTry<ETryAction::UInt64>(S, "try_as_uint64", T::UInt64, "", Error) &&
+			   RegisterTry<ETryAction::FromString>(S, "try_from_string", T::HostObject, "VS::Json::value", Error) &&
+			   RegisterTry<ETryAction::FromDouble>(S, "try_from_double", T::HostObject, "VS::Json::value", Error) &&
+			   RegisterTry<ETryAction::Write>(S, "try_write", T::String, "", Error) &&
 			   RegisterTry<ETryAction::Write>(
-				   S, "json::try_write_with_options", T::String, "", Error, "json::write_options") &&
-			   RegisterTry<ETryAction::Resolve>(S, "json::try_resolve", T::HostObject, "json::value", Error) &&
-			   RegisterTry<ETryAction::Patch>(S, "json::try_patch", T::HostObject, "json::document", Error) &&
-			   RegisterTry<ETryAction::MergePatch>(S, "json::try_merge_patch", T::HostObject, "json::value", Error) &&
-			   RegisterTry<ETryAction::Number>(S, "json::try_number", T::HostObject, "json::value", Error) &&
-			   RegisterTry<ETryAction::Int64>(S, "json::try_as_int64", T::Int64, "", Error) &&
-			   RegisterTry<ETryAction::Double>(S, "json::try_as_double", T::Double, "", Error) &&
-			   RegisterTry<ETryAction::DoubleExact>(S, "json::try_as_double_exact", T::Double, "", Error) &&
-			   RegisterTry<ETryAction::Boolean>(S, "json::try_as_bool", T::Bool, "", Error) &&
-			   RegisterTry<ETryAction::String>(S, "json::try_as_string", T::String, "", Error);
+				   S, "try_write_with_options", T::String, "", Error, "VS::Json::write_options") &&
+			   RegisterTry<ETryAction::Resolve>(S, "try_resolve", T::HostObject, "VS::Json::value", Error) &&
+			   RegisterTry<ETryAction::Patch>(S, "try_patch", T::HostObject, "VS::Json::document", Error) &&
+			   RegisterTry<ETryAction::MergePatch>(S, "try_merge_patch", T::HostObject, "VS::Json::value", Error) &&
+			   RegisterTry<ETryAction::Number>(S, "try_number", T::HostObject, "VS::Json::value", Error) &&
+			   RegisterTry<ETryAction::Int64>(S, "try_as_int64", T::Int64, "", Error) &&
+			   RegisterTry<ETryAction::Double>(S, "try_as_double", T::Double, "", Error) &&
+			   RegisterTry<ETryAction::DoubleExact>(S, "try_as_double_exact", T::Double, "", Error) &&
+			   RegisterTry<ETryAction::Boolean>(S, "try_as_bool", T::Bool, "", Error) &&
+			   RegisterTry<ETryAction::String>(S, "try_as_string", T::String, "", Error);
 	}
 } // namespace VeroScript::Json::Binding

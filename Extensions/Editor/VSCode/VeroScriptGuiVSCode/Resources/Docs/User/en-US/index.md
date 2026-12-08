@@ -2,6 +2,8 @@
 
 Install both **VeroScript** and **VeroScript GUI**, base first. Matching local builds must expose base tools API 1. This companion owns `.vswml` and `.vswcss`; `.vs`, LSP, DAP, Runtime selection and compiler settings remain with VeroScript. It follows the VS Code theme.
 
+GUI tasks use the Runtime validated by the matching base extension. If the Runtime cannot be used, choose a matching installation with **Select Runtime** in the error notification.
+
 For `.vs` files using GUI APIs, install and enable a matching `vs-gui` package in the project. The base extension’s Runtime language server discovers it from the workspace. For a separately selected language-analysis environment, use `veroscript.lsp.environmentPath` in the base extension.
 
 With a compatible project-aware Runtime language server already in use, open `.vswml` buffers are shared for analysis of importing `.vs` files. VeroScript GUI continues to provide markup editing and structural hints. Native GUI errors appear at their markup locations. Matching local structural hints are omitted while the native diagnostic is present.

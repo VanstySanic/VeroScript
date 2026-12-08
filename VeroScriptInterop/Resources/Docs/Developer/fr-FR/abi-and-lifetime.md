@@ -12,7 +12,7 @@ Initialiser `struct_size` en sortie. Une requête échouée préserve la sortie.
 
 La version ABI, version sémantique runtime, capability bits, backend d’exécution, run mode, package kind, value kind et status codes sont des champs distincts. Les fonctions de requête ABI les rapportent séparément : un binding ne doit ni afficher ni comparer une valeur ABI comme si c’était la version produit.
 
-La valeur actuelle de `VS_INTEROP_ABI_VERSION` est `0x00000101` (0.1.1), encodée par `(major << 16) | (minor << 8) | patch` : 16 bits pour la version majeure, puis 8 bits pour la mineure et 8 pour le correctif. Les adaptateurs C# et CPython exigent une égalité exacte ; les bits de capacité et les champs ajoutés en fin de structure selon `struct_size` ne dispensent pas de cette vérification. Examinez les changements d’ABI indépendamment de la version du paquet de chaque produit.
+La valeur actuelle de `VS_INTEROP_ABI_VERSION` est `0x00000102` (0.1.2), encodée par `(major << 16) | (minor << 8) | patch` : 16 bits pour la version majeure, puis 8 bits pour la mineure et 8 pour le correctif. Les adaptateurs C# et CPython exigent une égalité exacte ; les bits de capacité et les champs ajoutés en fin de structure selon `struct_size` ne dispensent pas de cette vérification. Examinez les changements d’ABI indépendamment de la version du paquet de chaque produit.
 
 Chaque opération retourne un ABI status lorsque c’est applicable. Le last-error buffer sert aux échecs d’opération ; les diagnostics structurés sont lus par les API de diagnostic de session et formatés uniquement à la frontière de présentation.
 
@@ -24,7 +24,7 @@ Le header C est compilé et linké depuis C comme C++ : calling convention, stru
 
 ## Extension de cache JIT de session
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE` protège les exports de limite/statistique cache. L’extension ajoute `reuse_session_code` à `vs_interop_jit_policy` ; un caller compilé pour le layout original de 32 bytes reste valide et reçoit la réutilisation activée par défaut. Les callers actuels envoient la structure complète et peuvent mettre ce byte à zéro. Cela conserve ABI 0.1.1 tout en offrant un opt-out explicite.
+Fournissez la structure `vs_interop_jit_policy` complète. Définissez `reuse_session_code` à 1 pour activer la réutilisation du code ou à 0 pour la désactiver.
 
 La réutilisation concerne les Run, EvalOnce et appels ordinaires admissibles. Elle conserve l’état compilé, pas les globals VM ni les objets script. Les sessions persistantes peuvent aussi réutiliser le code avec un backend compatible et une révision stable des bindings. Modifier un intercepteur ou un rappel de mutation invalide le code conservé. Le backend VM effectif contourne ce cache. Une exécution contrôlée peut conserver le cache compatible et son identité de gouvernance avec un quota de compilation cumulé. Un budget de tentatives/entrées nul est illimité pour ce compteur ; les plafonds mémoire restent applicables. `vs_interop_session_set_jit_cache_limits` invalide le contexte ; les valeurs par défaut sont 8 Mio/32 Mio et zéro interdit la conservation correspondante. Mixed contrôlé utilise la VM par défaut ; activez `enable_controlled_mixed` après mesure. La sélection explicite JIT est indépendante. Vérifiez `VS_INTEROP_JIT_CAP_CONTROLLED_EXECUTION` et `controlled_native_executions` ; les entrées non prises en charge ou préférées sur VM gardent les contrôles via la VM.
 
@@ -84,7 +84,7 @@ la conservation par ApplyConfig, le thread créateur et la réentrée de configu
 depuis les processeurs et callbacks de libération. Il génère et appelle une méthode,
 vérifie quatre gravités de diagnostic et l'erreur principale, puis désactive la
 génération en effaçant le service. Le créateur natif exige le SDK Core C++ correspondant ;
-les cinq nouveaux exports C préservent l'ABI 0.1.1 et les dispositions existantes.
+les cinq nouveaux exports C préservent l'ABI 0.1.2 et les dispositions existantes.
 
 Le test couvre aussi la copie et la destruction des objets fonction du service
 pendant ApplyConfig : la réentrance de configuration est refusée, un échec

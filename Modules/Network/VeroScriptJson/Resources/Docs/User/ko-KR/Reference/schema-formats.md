@@ -9,11 +9,11 @@ IDNA는 Unicode 17 / python-idna 3.12의 생성 C++ 데이터로 Python 런타�
 사용자 메타 Schema에 format-assertion 어휘를 선언하고 $schema로 선택할 수 있습니다. 알려진 선택 어휘는 완전한 의미를 가지며 미지 필수 어휘는 실패, 미지 선택 키워드는 주석입니다. 직접 선택한 메타 Schema의 $vocabulary만 적용하고 $ref로 상속하지 않으며 업무 Schema의 $vocabulary로 방언을 바꾸지 않습니다. 포함 리소스는 자체 $schema가 없으면 상속하고 별도 검색 문서에 $schema가 없으면 모듈의 `Draft 2020-12`를 사용합니다. 자체/순환 메타 Schema도 검증/예산을 따릅니다. bAssertFormats는 명시적 덮어쓰기이며 meta/format-assertion은 내장됩니다. 주석 모드의 미지 형식은 허용됩니다.
 
 ```VeroScript
-json::schema_options options = json::schema_options();
+VS::Json::schema_options options = VS::Json::schema_options();
 options.set_assert_formats(true);
-json::schema schema = json::compile_schema_with_options(
-	json::parse("{\"format\":\"email\"}"), options, json::object());
-bool valid = schema.is_valid(json::from_string("x@example.test"));
+VS::Json::schema schema = VS::Json::compile_schema_with_options(
+	VS::Json::parse("{\"format\":\"email\"}"), options, VS::Json::object());
+bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 ```
 
 <!-- docs-navigation -->

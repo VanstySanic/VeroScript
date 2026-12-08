@@ -121,7 +121,7 @@ namespace VeroScript::Application
 				FArtifactData Record;
 				if (!ReadArtifactFile({PathUtil::ToUtf8((PathUtil::FromUtf8(Root) / "veroscript-deployment.json")), "generic", {}}, {4ull << 20, {}}, Record, Error)) return false;
 				const auto Descriptor = nlohmann::json::parse(Record.Bytes);
-				if (Descriptor.at("format") != "veroscript-deployment" || Descriptor.at("formatVersion") != "0.1.1" ||
+				if (Descriptor.at("format") != "veroscript-deployment" || Descriptor.at("formatVersion") != Packages::DeploymentFormatVersion ||
 				    !Descriptor.at("packages").is_array() || Descriptor.at("packages").size() > 4096)
 				{
 					Error = "invalid deployment descriptor";

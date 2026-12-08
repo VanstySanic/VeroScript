@@ -51,7 +51,7 @@ Python 工具组维护 `Extensions/Language/Python/pyproject.toml` 中的 PEP 51
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.3.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.4.1
 ```
 
 ## 分发元数据核验

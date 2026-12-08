@@ -75,7 +75,7 @@ impl MethodCall<'_> {
 			..Default::default()
 		};
 		check(
-			unsafe { sys::vs_interop_intercept_context_get_target(self.raw, &mut target) },
+			unsafe { sys::vs_interop_intercept_context_get_target_abi102(self.raw, &mut target) },
 			"query intercepted method",
 		)?;
 		Ok(MethodTarget {

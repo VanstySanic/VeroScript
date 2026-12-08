@@ -14,6 +14,9 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Execute on an application worker thread; cancellation may come from the UI thread. */
 public final class VeroScriptEngine implements AutoCloseable {
+	private static final String STANDARD_LIBRARY_ROOT = "veroscript/stdlib";
+	private static final String STANDARD_LIBRARY_LABEL_PREFIX = "/" + STANDARD_LIBRARY_ROOT + "/";
+
 	static {
 		System.loadLibrary("VeroScriptInterop");
 		System.loadLibrary("VeroScriptAndroid");
@@ -64,6 +67,8 @@ public final class VeroScriptEngine implements AutoCloseable {
 	/**
 	 * The AAR supplies veroscript/stdlib. scriptAssetRoot identifies the app's
 	 * bundled script tree (for example "scripts"). No assets are written to disk.
+	 * Virtual labels under /veroscript/stdlib/ are reserved for the SDK assets.
+	 * Distinct assets with the same virtual label cause an IOException.
 	 * This reads assets synchronously, so construct on a worker thread as well.
 	 */
 	public VeroScriptEngine(AssetManager assets, String scriptAssetRoot) throws IOException {
@@ -104,15 +109,30 @@ public final class VeroScriptEngine implements AutoCloseable {
 							long maxInstructions, long timeoutMilliseconds, long maxCallDepth,
 							long maxBufferBytes, long maxRetainedBytes, ExecutionBackend backend,
 							String vmBackendPath, String jitBackendPath, AotPrograms programs, String aotProgramId) throws IOException {
+		this(assets, scriptAssetRoot, cacheDirectory, maxInstructions, timeoutMilliseconds, maxCallDepth,
+			maxBufferBytes, maxRetainedBytes, backend, vmBackendPath, jitBackendPath, programs, aotProgramId, false);
+	}
+
+	/**
+	 * Enable the bundled Network, P2P and DataChannel bindings for this engine.
+	 * A P2P-enabled native library and the application's INTERNET permission are required
+	 * to use sockets. Signaling remains the application's responsibility.
+	 */
+	public VeroScriptEngine(AssetManager assets, String scriptAssetRoot, String cacheDirectory,
+							long maxInstructions, long timeoutMilliseconds, long maxCallDepth,
+							long maxBufferBytes, long maxRetainedBytes, ExecutionBackend backend,
+							String vmBackendPath, String jitBackendPath, AotPrograms programs, String aotProgramId,
+							boolean enableP2p) throws IOException {
 		if (backend == null) throw new IllegalArgumentException(message("Execution backend is required"));
 		if (maxInstructions < 0 || timeoutMilliseconds < 0 || maxCallDepth <= 0) {
 			throw new IllegalArgumentException(message("Invalid execution limits"));
 		}
 		validateAssetRoot(scriptAssetRoot);
 		Map<String, byte[]> loaded = new LinkedHashMap<>();
+		Map<String, String> assetPaths = new LinkedHashMap<>();
 		long[] bytes = {0};
-		readAssets(assets, "veroscript/stdlib", loaded, bytes);
-		readAssets(assets, scriptAssetRoot, loaded, bytes);
+		readAssets(assets, STANDARD_LIBRARY_ROOT, true, loaded, assetPaths, bytes);
+		readAssets(assets, scriptAssetRoot, false, loaded, assetPaths, bytes);
 		resources = loaded;
 		byte[][] paths = new byte[loaded.size()][];
 		byte[][] sources = new byte[loaded.size()][];
@@ -124,13 +144,13 @@ public final class VeroScriptEngine implements AutoCloseable {
 		if (programs != null) programs.lifetime.readLock().lock();
 		try {
 			if (programs != null && programs.nativeHandle == 0) throw new IllegalStateException(message("AOT catalog is closed"));
-			nativeHandle = nativeCreate(paths, sources,
+			nativeHandle = nativeCreateWithOptions(paths, sources,
 				(cacheDirectory == null ? "" : cacheDirectory).getBytes(StandardCharsets.UTF_8),
 				maxInstructions, timeoutMilliseconds, maxCallDepth, maxBufferBytes, maxRetainedBytes,
 				backend.ordinal(), (vmBackendPath == null ? "" : vmBackendPath).getBytes(StandardCharsets.UTF_8),
 				(jitBackendPath == null ? "" : jitBackendPath).getBytes(StandardCharsets.UTF_8),
 				programs == null ? 0 : programs.nativeHandle,
-				(aotProgramId == null ? "" : aotProgramId).getBytes(StandardCharsets.UTF_8));
+				(aotProgramId == null ? "" : aotProgramId).getBytes(StandardCharsets.UTF_8), enableP2p);
 		}
 		finally
 		{
@@ -247,19 +267,38 @@ public final class VeroScriptEngine implements AutoCloseable {
 		return path.startsWith("veroscript/") ? "/" + path : "/veroscript/" + path;
 	}
 
-	private static void readAssets(AssetManager assets, String path, Map<String, byte[]> loaded, long[] total) throws IOException {
+	private static void readAssets(AssetManager assets, String path, boolean readingStandardLibrary,
+								   Map<String, byte[]> loaded, Map<String, String> assetPaths, long[] total) throws IOException {
+		// An app root may contain or sit inside the SDK tree, which was read first.
+		if (!readingStandardLibrary && (path.equals(STANDARD_LIBRARY_ROOT) || path.startsWith(STANDARD_LIBRARY_ROOT + "/"))) {
+			return;
+		}
 		if (path.getBytes(StandardCharsets.UTF_8).length > 4096 || path.split("/").length > 128) {
 			throw new IOException(message("Script asset path exceeds the length or nesting budget"));
 		}
 		String[] children = assets.list(path);
 		if (children != null && children.length > 0) {
 			for (String child : children) {
-				readAssets(assets, path + "/" + child, loaded, total);
+				readAssets(assets, path + "/" + child, readingStandardLibrary, loaded, assetPaths, total);
 			}
 			return;
 		}
 		if (!path.endsWith(".vs")) {
 			return;
+		}
+		String label = resourceLabel(path);
+		String previousPath = assetPaths.get(label);
+		if (previousPath != null) {
+			if (previousPath.equals(path)) return;
+			throw new IOException(message("Script assets map to the same virtual label")
+				+ ": " + label + " (assets/" + previousPath + ", assets/" + path + ")");
+		}
+		if (!readingStandardLibrary && label.startsWith(STANDARD_LIBRARY_LABEL_PREFIX)) {
+			throw new IOException(message("Script asset maps to a reserved standard library label")
+				+ ": " + label + " (assets/" + path + ")");
+		}
+		if (loaded.size() >= 4096) {
+			throw new IOException(message("Too many script assets"));
 		}
 		try (InputStream input = assets.open(path); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
 			byte[] block = new byte[8192];
@@ -270,10 +309,8 @@ public final class VeroScriptEngine implements AutoCloseable {
 				total[0] += count;
 				output.write(block, 0, count);
 			}
-			if (loaded.size() >= 4096) {
-				throw new IOException(message("Too many script assets"));
-			}
-			loaded.put(resourceLabel(path), output.toByteArray());
+			loaded.put(label, output.toByteArray());
+			assetPaths.put(label, path);
 		}
 	}
 
@@ -296,9 +333,10 @@ public final class VeroScriptEngine implements AutoCloseable {
 	private static native boolean nativeLoadCatalogs(byte[] directory);
 
 	// Standard UTF-8 byte arrays avoid JNI's modified UTF-8 string encoding.
-	private static native long nativeCreate(byte[][] paths, byte[][] sources, byte[] cacheDirectory,
+	private static native long nativeCreateWithOptions(byte[][] paths, byte[][] sources, byte[] cacheDirectory,
 										   long instructions, long timeout, long depth, long maxBufferBytes, long maxRetainedBytes,
-										   int backend, byte[] vmPath, byte[] jitPath, long aotCatalog, byte[] aotProgramId);
+										   int backend, byte[] vmPath, byte[] jitPath, long aotCatalog, byte[] aotProgramId,
+										   boolean enableP2p);
 	private static native Result nativeExecute(long handle, byte[] source, byte[] label);
 	private static native Result nativeExecutePackage(long handle, byte[] program, byte[] label);
 	private static native void nativeReleaseAotPrograms(long handle);

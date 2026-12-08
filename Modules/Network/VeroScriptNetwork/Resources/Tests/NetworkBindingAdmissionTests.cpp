@@ -78,7 +78,7 @@ namespace
 			{
 				B::StartTask<Network::FFileOperation>(
 					State,
-					"Network::file_operation",
+					"VS::Network::file_operation",
 					Owner,
 					[&]
 					{
@@ -102,7 +102,7 @@ namespace
 				{
 					B::Start(
 						State,
-						"Network::operation",
+						"VS::Network::operation",
 						Owner,
 						[&](auto&)
 						{
@@ -119,7 +119,7 @@ namespace
 			RejectAllocation(
 				[&]
 				{
-					B::MakeTask(State, "Network::file_operation", Owner, Task, Out, Message);
+					B::MakeTask(State, "VS::Network::file_operation", Owner, Task, Out, Message);
 				});
 		}
 		Check(Task->Operation().IsComplete(), "A failed script handle left its native operation running");

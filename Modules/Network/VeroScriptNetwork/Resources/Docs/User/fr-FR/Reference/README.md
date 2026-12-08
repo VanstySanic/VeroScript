@@ -2,7 +2,7 @@
 
 Les règles communes d’installation des interfaces et de sélection des fournisseurs sont définies dans [Network](../index.md#backend-selection).
 
-vs-network 0.1.1 fournit contexte/opérations, URL/DNS, TCP/UDP, flux, fichiers et TLS partagé. Http/WebSocket restent indépendants. ID natif network, namespace script Network, cible VeroScript::Network ; les Bindings exigent Core compatible, le SDK natif non. Les protocoles épinglent Network ; hors ligne, déclarez son archive locale.
+`vs-network` fournit contexte/opérations, URL/DNS, TCP/UDP, flux, fichiers et TLS partagé. Http/WebSocket restent indépendants. ID natif network, namespace script `VS::Network`, cible VeroScript::Network ; les Bindings exigent Core compatible, le SDK natif non. Les protocoles épinglent Network ; hors ligne, déclarez son archive locale.
 
 FUrl::TryResolve suit RFC 3986 §5 pour URL réseau avec autorité : seuls les segments littéraux ./.. du chemin se normalisent. Doubles slashs, échappements et points dans query/fragment sont conservés. Requête vide distincte d’absente ; référence vide hérite de query et retire fragment. Chemin vide devient / ; URI opaque g:h refusée. Échec conserve la sortie. Encodage une fois par octet, plus/espace seulement en mode form, NUL conservé.
 

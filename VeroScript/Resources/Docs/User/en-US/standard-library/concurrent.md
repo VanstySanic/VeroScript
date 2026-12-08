@@ -28,6 +28,10 @@ Channel values use shared-handle semantics.
 
 ## Isolated tasks
 
+<a id="task-initialization"></a>
+
+During top-level `--eval` code and during a worker VM's global initialization, `spawn` and `spawn_task<T>` report a diagnostic before starting another thread. This applies to named and callable targets, including launches made from functions called by an initializer. Workers still initialize their own globals. Launch tasks from `main` or code it calls after initialization to avoid re-entering a global initializer in a worker.
+
 `std::concurrent::spawn` starts an isolated task and returns a task ID. The worker entry point must match the channel type:
 
 ```VeroScript

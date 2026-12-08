@@ -18,6 +18,7 @@ import com.intellij.xdebugger.breakpoints.XBreakpointManager
 import com.vanstysanic.veroscript.jetbrains.debug.VeroScriptDebugRunner
 import com.vanstysanic.veroscript.jetbrains.run.VeroScriptConfigurationType
 import com.vanstysanic.veroscript.jetbrains.run.VeroScriptRunConfiguration
+import com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout
 import com.vanstysanic.veroscript.jetbrains.settings.VeroScriptLocalSettings
 import com.vanstysanic.veroscript.jetbrains.settings.VeroScriptProjectSettings
 import org.junit.Assert.*
@@ -70,7 +71,12 @@ class DebugRunnerTest {
 			// Even malformed unused JIT paths must not block VM-only debugging.
 			configuration.options.jitBackendPath = "unused\u0000backend"
 			configuration.checkConfiguration()
-			val runner = VeroScriptDebugRunner()
+			var selectedRuntime = false
+			val runner = VeroScriptDebugRunner { owner ->
+				assertSame(project, owner)
+				selectedRuntime = true
+				RuntimeLayout(root)
+			}
 			val environment = ExecutionEnvironmentBuilder(project, DefaultDebugExecutor.getDebugExecutorInstance())
 				.runner(runner).runProfile(configuration).build()
 			val state = RunProfileState { _, _ -> null }
@@ -80,6 +86,7 @@ class DebugRunnerTest {
 				assertSame(descriptor, execute.invoke(runner, state, environment))
 			}
 			assertSame(environment, calls["environment"])
+			assertTrue(selectedRuntime)
 		}
 		finally
 		{

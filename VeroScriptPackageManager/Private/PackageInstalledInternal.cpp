@@ -57,8 +57,8 @@ namespace VeroScript::Packages::Detail
 	J NewProject(const std::string& Name)
 	{
 		return {
-		    {"format", "veroscript-project"}, {"formatVersion", FormatVersion}, {"name", Name},
-		    {"version", FormatVersion}, {"dependencies", J::object()}, {"packages", J::object()}};
+		    {"format", "veroscript-project"}, {"formatVersion", ProjectFormatVersion}, {"name", Name},
+		    {"version", DefaultProjectVersion}, {"dependencies", J::object()}, {"packages", J::object()}};
 	}
 	J LoadRequirements(const FEnvironmentLayout& L, const FWork& W, bool AllowMissing)
 	{
@@ -78,18 +78,22 @@ namespace VeroScript::Packages::Detail
 		if (!fs::exists(U8Path(L.State)))
 		{
 			return {{"format", "veroscript-installation"},
-			    {"formatVersion", FormatVersion},
+			    {"formatVersion", InstallationStateFormatVersion},
 			    {"generation", 0},
 			    {"profiles", J::object()},
 			    {"retired", J::array()}};
 		}
 		auto S = ReadRecord(U8Path(L.State), W);
+		if (!S.is_object() || S.value("format", J{}) != "veroscript-installation" ||
+		    S.value("formatVersion", J{}) != InstallationStateFormatVersion)
+		{
+			Fail("state-format", "expected veroscript-installation " + std::string(InstallationStateFormatVersion), L.State);
+		}
 		Keys(S,
 		    {"format", "formatVersion", "environmentId", "generation", "profiles", "retired", "packageRoot"},
 		    "state");
-		if (S.value("format", "") != "veroscript-installation" ||
-		    S.value("formatVersion", "") != FormatVersion || !S.at("profiles").is_object() ||
-		    !S.at("generation").is_number_unsigned())
+		if (!S.contains("profiles") || !S.at("profiles").is_object() ||
+		    !S.contains("generation") || !S.at("generation").is_number_unsigned())
 		{
 			Fail("state-format", "invalid installation state");
 		}
@@ -102,7 +106,7 @@ namespace VeroScript::Packages::Detail
 		{
 			auto O = ReadRecord(Marker, W);
 			if (O.value("format", "") != "veroscript-package-store" ||
-			    O.value("formatVersion", "") != FormatVersion ||
+			    O.value("formatVersion", "") != StoreOwnerFormatVersion ||
 			    O.value("management", "") != PathReference(ManagementRoot(L), U8Path(L.Packages)))
 			{
 				Fail("store-owner", "package directory belongs to another management environment");
@@ -120,13 +124,32 @@ namespace VeroScript::Packages::Detail
 		}
 		return Hash("veroscript-package-owner:0.1.1:" + NativePathText(ManagementRoot(L)));
 	}
+	namespace
+	{
+		void ValidateLockFormat(const J& Lock)
+		{
+			if (!Lock.is_object() || Lock.value("format", J{}) != "veroscript-lock" ||
+			    Lock.value("formatVersion", J{}) != PackageLockFormatVersion)
+			{
+				Fail("lock-format", "expected veroscript-lock " + std::string(PackageLockFormatVersion));
+			}
+		}
+	}
+	J LoadLock(const FEnvironmentLayout& L, const FWork& W)
+	{
+		const auto Path = U8Path(L.Lockfile);
+		if (!fs::exists(Path))
+		{
+			return {{"packages", J::array()}};
+		}
+		auto Lock = ReadRecord(Path, W);
+		ValidateLockFormat(Lock);
+		return Lock;
+	}
 	FGraph GraphFromLock(const J& L, const J& Project, const FWork& W, bool ActivateGraph)
 	{
 		W.Check();
-		if (L.value("format", "") != "veroscript-lock" || L.value("formatVersion", "") != FormatVersion)
-		{
-			Fail("lock-format", "expected veroscript-lock 0.1.1");
-		}
+		ValidateLockFormat(L);
 		const auto& Packages = L.at("packages");
 		if (!Packages.is_array())
 		{
@@ -270,11 +293,11 @@ namespace VeroScript::Packages::Detail
 			}
 		}
 		auto P = LoadRequirements(L, W, false), State = LoadState(L, W);
-		if (!fs::exists(U8Path(L.Lockfile)))
+		auto Lock = LoadLock(L, W);
+		if (!Lock.contains("format"))
 		{
 			Fail("environment-uninstalled", "requirements have no installed profile for this lockfile");
 		}
-		auto Lock = ReadRecord(U8Path(L.Lockfile), W);
 		return BuildInstalled(L, W, P, State, Lock, StoreOwner(L, State, W));
 	}
 	std::shared_ptr<FInstalledEnvironment::FImpl> BuildInstalled(const FEnvironmentLayout& L, FWork& W,

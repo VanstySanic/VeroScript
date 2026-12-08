@@ -157,6 +157,7 @@ public enum VeroScriptParameterFlags : uint
 
 /// <summary>Reports script execution, exit, and diagnostic state.</summary>
 public readonly record struct VeroScriptRunResult(bool Success, bool ExitRequested, int ExitCode, uint DiagnosticCount);
+
 /// <summary>Describes the most recent reload operation in a session.</summary>
 public enum VeroScriptReloadState : uint
 {
@@ -216,6 +217,15 @@ public sealed class VeroScriptException : Exception
 {
 	public VeroScriptStatus Status { get; }
 	public VeroScriptException(VeroScriptStatus status, string message) : base(message) => Status = status;
+}
+
+/// <summary>Reports that a value-only nested invocation requested script exit.</summary>
+public sealed class VeroScriptExitException : Exception
+{
+	public int ExitCode { get; }
+
+	internal VeroScriptExitException(int exitCode)
+		: base($"The nested VeroScript call requested exit with code {exitCode}.") => ExitCode = exitCode;
 }
 
 /// <summary>Recursively describes a type used by a managed host binding.</summary>

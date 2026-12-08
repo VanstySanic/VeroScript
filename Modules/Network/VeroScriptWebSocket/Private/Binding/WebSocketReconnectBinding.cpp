@@ -24,10 +24,10 @@ namespace VeroScript::NetworkBinding
 		using P = WebSocket::FReconnectPolicy;
 		using Task = WebSocket::FReconnectTask;
 		FHostTypeId Policy, TaskType, Snapshot, Attempt;
-		if (!ValueType<P>(S, "websocket::reconnect_policy", Policy, Error) ||
-			!Type(S, "websocket::reconnect_task", TaskType, Error) ||
-			!Type(S, "websocket::reconnect_snapshot", Snapshot, Error) ||
-			!Type(S, "websocket::reconnect_attempt", Attempt, Error))
+		if (!ValueType<P>(S, "VS::WebSocket::reconnect_policy", Policy, Error) ||
+			!Type(S, "VS::WebSocket::reconnect_task", TaskType, Error) ||
+			!Type(S, "VS::WebSocket::reconnect_snapshot", Snapshot, Error) ||
+			!Type(S, "VS::WebSocket::reconnect_attempt", Attempt, Error))
 		{
 			return false;
 		}
@@ -39,10 +39,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto&, auto& Out, auto& E)
 				{
-					return Make(S, "websocket::reconnect_policy", P{}, Out, E);
+					return Make(S, "VS::WebSocket::reconnect_policy", P{}, Out, E);
 				},
 				Error,
-				"websocket::reconnect_policy",
+				"VS::WebSocket::reconnect_policy",
 				{},
 				true))
 		{
@@ -156,7 +156,7 @@ namespace VeroScript::NetworkBinding
 					}
 					return StartTask<Task>(
 						S,
-						"websocket::reconnect_task",
+						"VS::WebSocket::reconnect_task",
 						Owner,
 						[&]
 						{
@@ -167,8 +167,8 @@ namespace VeroScript::NetworkBinding
 						E);
 				},
 				Error,
-				"websocket::reconnect_task",
-				{"Network::context", "", "websocket::options", "websocket::reconnect_policy"},
+				"VS::WebSocket::reconnect_task",
+				{"VS::Network::context", "", "VS::WebSocket::options", "VS::WebSocket::reconnect_policy"},
 				true) ||
 			!Member(
 				S,
@@ -180,10 +180,10 @@ namespace VeroScript::NetworkBinding
 				{
 					const auto& Value = This<FHandle<Task>>(C);
 					return Make(
-						S, "websocket::operation", FOperationValue{Value.Context, Value.Value->Operation()}, Out, E);
+						S, "VS::WebSocket::operation", FOperationValue{Value.Context, Value.Value->Operation()}, Out, E);
 				},
 				Error,
-				"websocket::operation") ||
+				"VS::WebSocket::operation") ||
 			!Member(
 				S,
 				TaskType,
@@ -208,10 +208,10 @@ namespace VeroScript::NetworkBinding
 					{
 						return false;
 					}
-					return Make(S, "websocket::reconnect_snapshot", FReconnectSnapshotValue{std::move(Value)}, Out, E);
+					return Make(S, "VS::WebSocket::reconnect_snapshot", FReconnectSnapshotValue{std::move(Value)}, Out, E);
 				},
 				Error,
-				"websocket::reconnect_snapshot"))
+				"VS::WebSocket::reconnect_snapshot"))
 		{
 			return false;
 		}
@@ -302,13 +302,13 @@ namespace VeroScript::NetworkBinding
 						return false;
 					}
 					return Make(S,
-						"websocket::reconnect_attempt",
+						"VS::WebSocket::reconnect_attempt",
 						FReconnectAttemptValue{std::move(Owner), static_cast<std::size_t>(Index)},
 						Out,
 						E);
 				},
 				Error,
-				"websocket::reconnect_attempt"))
+				"VS::WebSocket::reconnect_attempt"))
 		{
 			return false;
 		}

@@ -11,10 +11,10 @@ FSchemaReportOptions는 기본 수집, MaxIssues=MaxAnnotations=256입니다. �
 TryValidate/schema.validate는 기본 주석 옵션, 기존 MaxIssues/Limits 및 validate_with_limits를 유지합니다. 모듈 고유 안정 구조이며 표준 verbose 트리를 주장하지 않습니다. schema_report는 annotation_count/annotation/annotations_truncated, schema_report_options는 limits/max_issues/max_annotations/collect_annotations와 setter를 제공합니다. try_validate_schema_with_options(schema,value,options,ref report,ref error)는 일반 실패 시 보고서를 보존하지만 취소/wrapper 전달 실패는 네이티브 실행 실패입니다.
 
 ```VeroScript
-json::schema schema = json::compile_schema(json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
-json::schema_report_options options = json::schema_report_options();
+VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
+VS::Json::schema_report_options options = VS::Json::schema_report_options();
 options.set_max_annotations(16);
-json::schema_report report = schema.validate_with_options(json::from_int(3), options);
+VS::Json::schema_report report = schema.validate_with_options(VS::Json::from_int(3), options);
 print(report.annotation(0).get("value").as_string());
 ```
 

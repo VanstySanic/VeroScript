@@ -24,20 +24,20 @@ int main()
 	PolymorphicAliasScope::Anchor anchor=PolymorphicAliasScope::Anchor();
 	assert(anchor.value==0);
 	PolymorphicAliasScope::Base input=PolymorphicAliasScope::Case();
-	json::value data=json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::write(ref input);
+	VS::Json::value data=VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::write(ref input);
 	assert(data.get("kind").as_string()=="item");
 	assert(data.get("value").get("value").as_int64()==7 && data.get("value").get("child").as_int64()==11);
-	PolymorphicAliasScope::Base copy=json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::read(data);
+	PolymorphicAliasScope::Base copy=VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::read(data);
 	assert(copy.value==7);
-	json::schema schema=json::compile_schema(json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::schema());
+	VS::Json::schema schema=VS::Json::compile_schema(VS::Json::custom_converter<PolymorphicAliasScope::Base,PolymorphicAliasScope::Table>::schema());
 	assert(schema.is_valid(data));
 
 	PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready> enum_input=PolymorphicAliasScope::EnumCase<PolymorphicAliasScope::Mode::Ready>();
-	data=json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::write(ref enum_input);
+	data=VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::write(ref enum_input);
 	assert(data.get("kind").as_string()=="item" && data.get("value").get("value").as_int64()==1);
-	PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready> enum_copy=json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::read(data);
+	PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready> enum_copy=VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::read(data);
 	assert(enum_copy.value==1);
-	schema=json::compile_schema(json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::schema());
+	schema=VS::Json::compile_schema(VS::Json::custom_converter<PolymorphicAliasScope::EnumBase<PolymorphicAliasScope::Mode::Ready>,PolymorphicAliasScope::EnumTable>::schema());
 	assert(schema.is_valid(data));
 	return 0;
 }

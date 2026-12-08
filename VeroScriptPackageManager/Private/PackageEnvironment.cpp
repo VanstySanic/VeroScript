@@ -527,7 +527,7 @@ namespace VeroScript::Packages
 		    : Impl->Layout.Scope == EEnvironmentScope::Sdk                   ? "sdk"
 		                                                                     : "runtime";
 		return J{{"format", "veroscript-installed-environment"},
-		    {"formatVersion", FormatVersion},
+		    {"formatVersion", PackageCommandFormatVersion},
 		    {"scope", Scope},
 		    {"root", Impl->Layout.Root},
 		    {"management", Impl->Layout.Management},
@@ -606,13 +606,10 @@ namespace VeroScript::Packages
 				auto& Entry = Result.emplace_back();
 				Entry.Package = Package.Name;
 				Entry.Entry = Native.at("id");
-				if (const auto Cli = Native.find("commandLine"); Cli != Native.end())
-				{
-					Entry.Commands = Cli->value("commands", std::vector<std::string>{});
-					Entry.Options = Cli->value("options", std::map<std::string, bool>{});
-					Entry.Declared = true;
-				Entry.CompileOnlyCommands = Cli->value("compileOnly", std::vector<std::string>{});
-				}
+				const auto& Cli = Native.at("commandLine");
+				Entry.Commands = Cli.value("commands", std::vector<std::string>{});
+				Entry.Options = Cli.value("options", std::map<std::string, bool>{});
+				Entry.CompileOnlyCommands = Cli.value("compileOnly", std::vector<std::string>{});
 			}
 		}
 		return Result;
@@ -967,57 +964,27 @@ namespace VeroScript::Packages
 							ClaimAnalysisFormats(Claims, *Package, *Formats, *ResourceEnvironment);
 				}
 			}
-			auto SelectedCli = O.CommandLineEntries;
 			const auto HostCli = std::find_if(O.Services.begin(), O.Services.end(), [](const auto& Service)
 			{
 				return Service.Id == CommandLineServiceId && Service.Version == CommandLineServiceVersion;
 			});
 			const auto Cli = HostCli == O.Services.end() ? nullptr :
 			    std::dynamic_pointer_cast<const ICommandLineExtensionService>(HostCli->Service);
-			struct FRegisteredEntry
-			{
-				bool CliActive;
-				std::shared_ptr<FDeferredCommandLineRegistration> Deferred;
-			};
-			std::map<FPackageCommandLineSelection::value_type, FRegisteredEntry> RegisteredEntries;
-			const auto ActivateCli = [&](const FInstalledPackage& Package,
-			    const std::shared_ptr<FDeferredCommandLineRegistration>& Deferred)
-			{
-				std::string Failure;
-				if (!Deferred || !Deferred->HasRegistrar() || !Cli)
-				{
-					Fail("command-line-role", "mixed-role extension must publish a deferred CLI registrar", Package.Name);
-				}
-				if (!Deferred->Activate(*Cli, Failure))
-				{
-					Fail("native-registration", Failure.empty() ? "deferred CLI registration failed" : Failure, Package.Name);
-				}
-			};
-			std::set<std::string> InstalledLoadersChecked;
 			const auto RegisterPackage = [&](const FInstalledPackage& P)
 			{
 				auto M = Parse(P.ManifestJson, {});
 				auto Entries = M.value("entries", J::object());
 				auto Loaders = Parse(P.LoadersJson, {});
-				if (!O.ContinueCommandLine || InstalledLoadersChecked.insert(P.Name).second)
-					VerifyLoaders(U8Path(P.GeneratedPath), Loaders, W);
+				VerifyLoaders(U8Path(P.GeneratedPath), Loaders, W);
 				for (const auto& N : Entries.value("native", J::array()))
 				{
 					W.Check();
 					bool Load = false;
-					const auto Entry = std::make_pair(P.Name, N.at("id").get<std::string>());
-					const bool SelectCli = !SelectedCli || SelectedCli->count(Entry) != 0;
-					const auto Existing = RegisteredEntries.find(Entry);
-					if (Existing != RegisteredEntries.end())
-					{
-						if (SelectCli && !Existing->second.CliActive &&
-						    std::find(N.at("roles").begin(), N.at("roles").end(), "cli") != N.at("roles").end())
-						{
-							ActivateCli(P, Existing->second.Deferred);
-							Existing->second.CliActive = true;
-						}
-						continue;
-					}
+					const auto CommandLine = N.find("commandLine");
+					const bool SelectCli = !O.AnalysisOnly && !O.RuntimeOnly && CommandLine != N.end() &&
+					    ((CommandLine->contains("commands") && !CommandLine->at("commands").empty()) ||
+					        (CommandLine->contains("options") && !CommandLine->at("options").empty())) &&
+					    (!O.CommandLineEntries || O.CommandLineEntries->count({P.Name, N.at("id").get<std::string>()}) != 0);
 					std::uint32_t Roles = 0;
 					for (const auto& R : N.at("roles"))
 					{
@@ -1038,7 +1005,7 @@ namespace VeroScript::Packages
 						if (R == "cli")
 						{
 							Roles |= 8;
-							Load = Load || (SelectCli && !O.AnalysisOnly && !O.RuntimeOnly && std::any_of(O.Services.begin(), O.Services.end(), [](const auto& S)
+							Load = Load || (SelectCli && std::any_of(O.Services.begin(), O.Services.end(), [](const auto& S)
 							{
 								return S.Id == CommandLineServiceId;
 							}));
@@ -1122,7 +1089,7 @@ namespace VeroScript::Packages
 						    Contract.Abi, Contract.CoreBuild,
 						    std::move(ContentIdentity)});
 						std::string Failure;
-						const auto HostCompiler = O.AnalysisCompilers.find(Entry);
+						const auto HostCompiler = O.AnalysisCompilers.find({P.Name, N.at("id").get_ref<const std::string&>()});
 						if (N.value("analysisSafe", false))
 						{
 							if (!EffectiveRoots.count(P.Name))
@@ -1212,7 +1179,7 @@ namespace VeroScript::Packages
 					Registration.Origin.ProviderId = Provider;
 					Registration.ResourceEnvironment = ResourceEnvironment;
 					Registration.Services = O.Services;
-					if (!SelectCli || O.RuntimeOnly || !(Roles & NativeExtensionRole(ENativeExtensionRole::CommandLine)))
+					if (!SelectCli)
 					{
 						Registration.Services.erase(std::remove_if(Registration.Services.begin(), Registration.Services.end(),
 						                                [](const auto& Service)
@@ -1223,7 +1190,7 @@ namespace VeroScript::Packages
 					}
 					std::shared_ptr<FDeferredCommandLineRegistration> Deferred;
 					const auto CliRole = NativeExtensionRole(ENativeExtensionRole::CommandLine);
-					if (Cli && !O.AnalysisOnly && !O.RuntimeOnly && N.contains("commandLine") && (Roles & CliRole) && Roles != CliRole)
+					if (Cli && SelectCli && Roles != CliRole)
 					{
 						Deferred = std::make_shared<FDeferredCommandLineRegistration>();
 						Registration.Services.push_back({{}, Deferred, DeferredCommandLineServiceId, DeferredCommandLineServiceVersion, {}, false});
@@ -1293,34 +1260,14 @@ namespace VeroScript::Packages
 						    "native provider IDs do not match the declaring module's backend entries",
 						    P.Name);
 					}
-					if (SelectCli && Deferred && Deferred->HasRegistrar()) ActivateCli(P, Deferred);
-					if (O.ContinueCommandLine)
-						RegisteredEntries.emplace(Entry, FRegisteredEntry{SelectCli, std::move(Deferred)});
+					if (Deferred && Deferred->HasRegistrar())
+					{
+						std::string Failure;
+						if (!Deferred->Activate(*Cli, Failure))
+							Fail("native-registration", Failure.empty() ? "deferred CLI registration failed" : Failure, P.Name);
+					}
 				}
 			};
-			if (O.ContinueCommandLine && SelectedCli && !O.AnalysisOnly && !O.RuntimeOnly)
-			{
-				const FActivatePackageCommandLine Activate = [&](const FPackageCommandLineSelection& Requested)
-				{
-					SelectedCli->insert(Requested.begin(), Requested.end());
-					std::set<std::string> RequiredPackages;
-					const auto Include = [&](const std::string& Name, const auto& VisitDependency) -> void
-					{
-						if (!RequiredPackages.insert(Name).second) return;
-						for (const auto& Dependency : Active.at(Name)->Dependencies)
-							VisitDependency(Dependency, VisitDependency);
-					};
-					for (const auto& Entry : Requested) Include(Entry.first, Include);
-					for (const auto* Package : RegistrationOrder)
-					{
-						if (RequiredPackages.count(Package->Name)) RegisterPackage(*Package);
-					}
-				};
-				const auto Initial = *SelectedCli;
-				Activate(Initial);
-				if (!O.ContinueCommandLine(Activate))
-					Fail("command-line-cancelled", "command-line parsing ended before publishing an environment");
-			}
 			for (const auto* Package : RegistrationOrder)
 			{
 				RegisterPackage(*Package);

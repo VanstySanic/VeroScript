@@ -1560,10 +1560,9 @@ namespace VeroScript
 		if (!Read)
 		{
 			bHasError = true;
-			FillDiagnostic(Error, "diag.cannot_open_import",
-			    Location != nullptr ? *Location : FSourceLocation{ResolvedPath, 1, 1},
-			    {ResolvedPath});
-			Error.Message += ": " + ArtifactError;
+			FillDiagnostic(Error, "diag.cannot_load_library_import",
+			    Location != nullptr ? *Location : FSourceLocation{StablePath, 1, 1},
+			    {StablePath, ArtifactError.empty() ? "artifact reader or decoder failed" : ArtifactError});
 			Diagnostics = {Error};
 			return nullptr;
 		}
@@ -1571,16 +1570,15 @@ namespace VeroScript
 
 		FPackageData Package;
 		std::string PackageError;
-		if (!ReadPackage(FByteView(Bytes), Package, PackageError) || Package.Kind != EPackageKind::Library || !Package.Module)
+		const bool bReadPackage = ReadPackage(FByteView(Bytes), Package, PackageError);
+		if (!bReadPackage || Package.Kind != EPackageKind::Library || !Package.Module)
 		{
 			bHasError = true;
-			FillDiagnostic(Error, "diag.cannot_open_import",
-			    Location != nullptr ? *Location : FSourceLocation{ResolvedPath, 1, 1},
-			    {ResolvedPath});
-			Error.Message += ": ";
-			Error.Message += PackageError.empty()
-			    ? "imported package is not a library"
-			    : PackageError;
+			const std::string_view Reason = bReadPackage ? "imported package is not a library" :
+			    PackageError.empty() ? "invalid library package" : std::string_view(PackageError);
+			FillDiagnostic(Error, "diag.invalid_library_import",
+			    Location != nullptr ? *Location : FSourceLocation{StablePath, 1, 1},
+			    {StablePath, Reason});
 			Diagnostics = {Error};
 			return nullptr;
 		}
@@ -2592,12 +2590,11 @@ namespace VeroScript
 						bHasError = true;
 						FillDiagnostic(
 						    Error,
-						    "diag.cannot_open_import",
+						    "diag.invalid_library_import",
 						    ImportLocation != nullptr
 						        ? *ImportLocation
 						        : FSourceLocation{RequestedPath, 1, 1},
-						    {RequestedPath});
-						Error.Message += ": conflicting package template module: " + Template.ModulePath;
+						    {RequestedPath, "conflicting package template module: " + Template.ModulePath});
 						Diagnostics = {Error};
 						return false;
 					}
@@ -2894,12 +2891,11 @@ namespace VeroScript
 					bHasError = true;
 					FillDiagnostic(
 					    Error,
-					    "diag.cannot_open_import",
+					    "diag.invalid_library_import",
 					    ImportLocation != nullptr
 					        ? *ImportLocation
 					        : FSourceLocation{RequestedPath, 1, 1},
-					    {RequestedPath});
-					Error.Message += ": exported function has incomplete signature metadata: " + BytecodeFunction.Name;
+					    {RequestedPath, "exported function has incomplete signature metadata: " + BytecodeFunction.Name});
 					Diagnostics = {Error};
 					return false;
 				}
@@ -2964,12 +2960,11 @@ namespace VeroScript
 		bHasError = true;
 		FillDiagnostic(
 		    Error,
-		    "diag.cannot_open_import",
+		    "diag.cannot_load_library_import",
 		    ImportLocation != nullptr
 		        ? *ImportLocation
 		        : FSourceLocation{RequestedPath, 1, 1},
-		    {RequestedPath});
-		Error.Message += ": out of memory while loading package";
+		    {RequestedPath, "out of memory while loading package"});
 		Diagnostics = {Error};
 		return false;
 	}
@@ -2978,12 +2973,11 @@ namespace VeroScript
 		bHasError = true;
 		FillDiagnostic(
 		    Error,
-		    "diag.cannot_open_import",
+		    "diag.cannot_load_library_import",
 		    ImportLocation != nullptr
 		        ? *ImportLocation
 		        : FSourceLocation{RequestedPath, 1, 1},
-		    {RequestedPath});
-		Error.Message += ": invalid package allocation size";
+		    {RequestedPath, "invalid package allocation size"});
 		Diagnostics = {Error};
 		return false;
 	}

@@ -2,7 +2,7 @@
 
 フロントエンドの導入とバックエンド選択の共通ルールは [Network](../index.md#backend-selection) で定義します。
 
-vs-network 0.1.1 は context、operation、URL/DNS、TCP/UDP、pipe、file、共有 TLS を提供します。Http/WS は別 module です。native ID network、script Network、CMake VeroScript::Network。native SDK は Core 不要、Bindings は対応 Core が必要です。protocol は対応 Network に依存し、offline 導入ではその local archive を明示します。
+`vs-network` は context、operation、URL/DNS、TCP/UDP、pipe、file、共有 TLS を提供します。Http/WS は別 module です。native ID network、script `VS::Network`、CMake VeroScript::Network。native SDK は Core 不要、Bindings は対応 Core が必要です。protocol は対応 Network に依存し、offline 導入ではその local archive を明示します。
 
 FUrl::TryResolve は authority 付き network URL を RFC3986 §5 で解決します。path の文字どおり ./.. のみ正規化し、連続 slash、percent、query/fragment の点は保持します。空 query と欠落は別、空 reference は query を継承し fragment を消します。空 path は /、g:h のような opaque URI は拒否、失敗時出力保持です。byte 単位で一回 encode/decode、plus/space は form 明示時のみ、NUL を保持します。
 

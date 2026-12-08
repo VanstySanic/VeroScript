@@ -53,13 +53,13 @@ pub fn runtime_info() -> Result<&'static RuntimeInfo> {
 		components.next().and_then(|part| part.parse::<u32>().ok()),
 		components.next().and_then(|part| part.parse::<u32>().ok()),
 	];
-	if !matches!(numbers, [Some(major), Some(minor), Some(patch)] if (major, minor, patch) >= (0, 3, 1))
+	if !matches!(numbers, [Some(major), Some(minor), Some(patch)] if (major, minor, patch) >= (0, 4, 1))
 		|| components.next().is_some()
 	{
 		return Err(Error::new(
 			sys::VS_INTEROP_STATUS_UNSUPPORTED,
 			format!(
-				"Rust 0.3.1 requires a compatible VeroScript runtime >= 0.3.1; received {version:?}"
+				"Rust 0.4.1 requires a compatible VeroScript runtime >= 0.4.1; received {version:?}"
 			),
 		));
 	}
@@ -154,13 +154,7 @@ pub struct RunResult {
 impl RunResult {
 	pub(crate) fn require_return(self) -> Result<()> {
 		if self.exit_requested {
-			return Err(Error::new(
-				sys::VS_INTEROP_STATUS_ENGINE_ERROR,
-				format!(
-					"script exited with code {} before returning a value",
-					self.exit_code
-				),
-			));
+			return Err(Error::script_exit(self.exit_code));
 		}
 		Ok(())
 	}
@@ -258,7 +252,7 @@ impl Session {
 		let mut raw = ptr::null_mut();
 		check(
 			unsafe {
-				sys::vs_interop_session_create(
+				sys::vs_interop_session_create_abi102(
 					opts.as_ref().map_or(ptr::null(), ptr::from_ref),
 					&mut raw,
 				)
@@ -353,7 +347,7 @@ impl Session {
 			struct_size: size_of::<sys::vs_interop_jit_policy>() as u32,
 			..*policy
 		};
-		let status = unsafe { sys::vs_interop_session_set_jit_policy(self.as_raw(), &native) };
+		let status = unsafe { sys::vs_interop_session_set_jit_policy_abi102(self.as_raw(), &native) };
 		self.check_status(status, "set JIT policy")
 	}
 
@@ -363,7 +357,7 @@ impl Session {
 			..Default::default()
 		};
 		check(
-			unsafe { sys::vs_interop_session_get_last_jit_stats(self.as_raw(), &mut raw) },
+			unsafe { sys::vs_interop_session_get_last_jit_stats_abi102(self.as_raw(), &mut raw) },
 			"query JIT statistics",
 		)?;
 		Ok(raw)
@@ -371,20 +365,20 @@ impl Session {
 
 	pub fn load_source(&mut self, source: &str, file_label: &str) -> Result<RunResult> {
 		self.operation("load VeroScript source", |session, result| unsafe {
-			sys::vs_interop_session_load_source(session, view(source), view(file_label), result)
+			sys::vs_interop_session_load_source_abi102(session, view(source), view(file_label), result)
 		})
 	}
 
 	pub fn load_file(&mut self, path: impl AsRef<Path>) -> Result<RunResult> {
 		let path = view(path_text(path.as_ref())?);
 		self.operation("load VeroScript file", |session, result| unsafe {
-			sys::vs_interop_session_load_file(session, path, result)
+			sys::vs_interop_session_load_file_abi102(session, path, result)
 		})
 	}
 
 	pub fn run(&mut self, mode: RunMode) -> Result<RunResult> {
 		self.operation("run VeroScript", |session, result| unsafe {
-			sys::vs_interop_session_run(session, mode as u32, result)
+			sys::vs_interop_session_run_abi102(session, mode as u32, result)
 		})
 	}
 
@@ -415,7 +409,7 @@ impl Session {
 
 	pub fn reload(&mut self) -> Result<RunResult> {
 		self.operation("reload VeroScript", |session, result| unsafe {
-			sys::vs_interop_session_reload(session, result)
+			sys::vs_interop_session_reload_abi102(session, result)
 		})
 	}
 
@@ -434,7 +428,7 @@ impl Session {
 	pub fn call(&mut self, name: &str, args: &mut [Value]) -> Result<Value> {
 		let args = argument_ptrs(args);
 		self.value_operation("call script function", |session, value, result| unsafe {
-			sys::vs_interop_session_call_function(
+			sys::vs_interop_session_call_function_abi102(
 				session,
 				view(name),
 				slice_ptr(&args),
@@ -453,7 +447,7 @@ impl Session {
 	) -> Result<Value> {
 		let args = argument_ptrs(args);
 		self.value_operation("call script method", |session, value, result| unsafe {
-			sys::vs_interop_session_call_method(
+			sys::vs_interop_session_call_method_abi102(
 				session,
 				receiver.as_raw(),
 				view(name),
@@ -468,7 +462,7 @@ impl Session {
 	pub fn construct(&mut self, name: &str, args: &mut [Value]) -> Result<Value> {
 		let args = argument_ptrs(args);
 		self.value_operation("construct script object", |session, value, result| unsafe {
-			sys::vs_interop_session_construct_object(
+			sys::vs_interop_session_construct_object_abi102(
 				session,
 				view(name),
 				slice_ptr(&args),
@@ -481,13 +475,13 @@ impl Session {
 
 	pub fn get_field(&mut self, receiver: &Value, name: &str) -> Result<Value> {
 		self.value_operation("read script field", |session, value, result| unsafe {
-			sys::vs_interop_session_get_field(session, receiver.as_raw(), view(name), value, result)
+			sys::vs_interop_session_get_field_abi102(session, receiver.as_raw(), view(name), value, result)
 		})
 	}
 
 	pub fn set_field(&mut self, receiver: &Value, name: &str, value: &Value) -> Result<()> {
 		self.operation("write script field", |session, result| unsafe {
-			sys::vs_interop_session_set_field(
+			sys::vs_interop_session_set_field_abi102(
 				session,
 				receiver.as_raw(),
 				view(name),
@@ -500,13 +494,13 @@ impl Session {
 
 	pub fn get_global(&mut self, name: &str) -> Result<Value> {
 		self.value_operation("read script global", |session, value, result| unsafe {
-			sys::vs_interop_session_get_global(session, view(name), value, result)
+			sys::vs_interop_session_get_global_abi102(session, view(name), value, result)
 		})
 	}
 
 	pub fn set_global(&mut self, name: &str, value: &Value) -> Result<()> {
 		self.operation("write script global", |session, result| unsafe {
-			sys::vs_interop_session_set_global(session, view(name), value.as_raw(), result)
+			sys::vs_interop_session_set_global_abi102(session, view(name), value.as_raw(), result)
 		})
 		.map(|_| ())
 	}
@@ -534,7 +528,7 @@ impl Session {
 			};
 			let mut severity = 0;
 			check(
-				unsafe { sys::vs_interop_session_get_diagnostic(self.as_raw(), index, &mut raw) },
+				unsafe { sys::vs_interop_session_get_diagnostic_abi102(self.as_raw(), index, &mut raw) },
 				"read diagnostic",
 			)?;
 			check(

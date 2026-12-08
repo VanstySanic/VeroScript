@@ -34,5 +34,6 @@
   "Closing tag {0} does not match {1}.": "La balise de fermeture {0} ne correspond pas à {1}.",
   "Only one root element is supported.": "Un seul élément racine est pris en charge.",
   "Markup nesting exceeds 256 levels.": "L’imbrication dépasse 256 niveaux.",
-  "Unclosed tag: {0}.": "Balise non fermée : {0}."
+  "Unclosed tag: {0}.": "Balise non fermée : {0}.",
+  "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed.": "VeroScript GUI nécessite la version {0} de l’extension VeroScript. La version {1} est installée."
 }

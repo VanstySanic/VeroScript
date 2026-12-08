@@ -31,6 +31,7 @@ import com.vanstysanic.veroscript.gui.jetbrains.run.GuiDiagnosticFilter
 import com.vanstysanic.veroscript.jetbrains.language.VeroScriptFileType
 import com.vanstysanic.veroscript.jetbrains.lsp.VeroScriptLspDescriptor
 import com.vanstysanic.veroscript.jetbrains.runtime.RuntimeLayout
+import com.vanstysanic.veroscript.jetbrains.settings.VeroScriptProjectSettings
 import org.eclipse.lsp4j.InitializeResult
 import org.eclipse.lsp4j.ServerCapabilities
 import java.nio.file.Files
@@ -38,12 +39,30 @@ import java.nio.file.Path
 
 /** Editor fixtures exercise the GUI client without starting a native Runtime. */
 class GuiEditorTest : BasePlatformTestCase() {
+	private var restoreLspSetting: (() -> Unit)? = null
+
 	override fun setUp()
 	{
 		TestApplicationManager.getInstance()
 		// Keep the SDK damage guard while comparing against Rider's initialized editor defaults.
 		setDefaultCodeInsightSettings(CodeInsightSettings.getInstance().clone())
 		super.setUp()
+		// Keep automatic LSP startup out of the local editor fixtures.
+		val state = VeroScriptProjectSettings.get(project).state
+		val enabled = state.enabled
+		restoreLspSetting = { state.enabled = enabled }
+		state.enabled = false
+	}
+
+	override fun tearDown() {
+		try {
+			super.tearDown()
+		}
+		finally
+		{
+			restoreLspSetting?.invoke()
+			restoreLspSetting = null
+		}
 	}
 
 	// Rider solution scopes map files to NIO paths; an in-memory temp:// root is insufficient.

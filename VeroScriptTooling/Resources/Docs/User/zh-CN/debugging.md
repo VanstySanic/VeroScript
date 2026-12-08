@@ -10,6 +10,14 @@ veroscript --debug script.vs
 
 该模式通过标准输入输出传输 DAP 消息，适合由编辑器或其他调试客户端启动并管理。
 
+## 用独立适配器启动本地项目
+
+<a id="standalone-local-launch"></a>
+
+将 `veroscript-dap` 作为标准输入输出适配器运行，发送 `launch` 请求并在 `program` 中指定本地文件。启用包支持时，适配器从文件所在目录查找项目，先加载已安装的包，再启动程序。请在调试前用 `veroscript install` 安装项目依赖。如果项目声明了依赖，但尚未建立已安装环境，启动时会报告 `environment-uninstalled`。
+
+相对路径依次以 `cwd`、`workspace` 和适配器进程的工作目录为基准。省略 `--vm-backend` 或选用 `auto` 时，适配器可以继承已安装环境中的 VM 选择。内联源码遵循原有的源码启动规则。TCP 和宿主 `attach` 仍采用各自的宿主配置。
+
 ## TCP 模式
 
 ```powershell
@@ -19,7 +27,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 
 `--dap-port` 启动 TCP DAP 服务，端口范围为 `1` 到 `65535`；`--dap-bind` 指定绑定地址，默认是 `127.0.0.1`。只在确实需要远程或独立客户端连接时开放非回环地址。
 
-`veroscript-dap` 是同一调试宿主的薄封装。IDE 的 F6 启动和附加调试也使用 DAP；调试会话断开时，客户端可以通过 `terminateDebuggee` 选择是否结束调试进程。
+IDE 的 F6 启动和附加调试也使用 DAP；调试会话断开时，客户端可以通过 `terminateDebuggee` 选择是否结束被调试的程序。
 
 ## 会话生命周期与启动参数
 

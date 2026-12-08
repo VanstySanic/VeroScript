@@ -3,7 +3,7 @@
 
 #include "LuaInternal.h"
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	vs_interop_native_type NamedType(lua_State* L, int Index)
 	{
@@ -131,16 +131,40 @@ namespace VeroScriptLua
 		return 0;
 	}
 
+	int FinishContextCall(FOperation& Op, vs_interop_status Status,
+		const vs_interop_nested_result& Result, const vs_interop_value* Return)
+	{
+		Check(Op, Status);
+		if (Result.outcome == VS_INTEROP_NESTED_EXITED)
+		{
+			lua_State* L = Op.Lua;
+			lua_createtable(L, 0, 3);
+			lua_pushboolean(L, 1);
+			lua_setfield(L, -2, "exit_requested");
+			lua_pushinteger(L, Result.exit_code);
+			lua_setfield(L, -2, "exit_code");
+			lua_pushfstring(L, "VeroScript requested exit (code %d)", static_cast<int>(Result.exit_code));
+			lua_setfield(L, -2, "message");
+			return lua_error(L);
+		}
+		if (Result.outcome != VS_INTEROP_NESTED_RETURNED)
+		{
+			return luaL_error(Op.Lua, "VeroScript: invalid nested call outcome");
+		}
+		PushValue(Op, Return);
+		return 1;
+	}
+
 	int CallFromContext(FOperation& Op)
 	{
 		auto& Frame = CallbackFrame(Op.Lua);
 		const auto Name = String(Op.Lua, 2);
 		ReadArguments(Op, 3);
 		auto* Return = NewTemporary(Op);
-		Check(Op, vs_interop_call_context_invoke_function(Frame.Native, Name, Op.Arguments.data(),
-			Op.Arguments.size(), Return));
-		PushValue(Op, Return);
-		return 1;
+		vs_interop_nested_result Result{sizeof(Result), VS_INTEROP_NESTED_FAILED, 0, 0};
+		const auto Status = vs_interop_call_context_invoke_function(Frame.Native, Name, Op.Arguments.data(),
+			Op.Arguments.size(), Return, &Result);
+		return FinishContextCall(Op, Status, Result, Return);
 	}
 
 	int InvokeFromContext(FOperation& Op)
@@ -149,10 +173,10 @@ namespace VeroScriptLua
 		const auto* Callable = Pin<vs_interop_value>(Op, 2, ValueType);
 		ReadArguments(Op, 3);
 		auto* Return = NewTemporary(Op);
-		Check(Op, vs_interop_call_context_invoke_callable(Frame.Native, Callable,
-			Op.Arguments.data(), Op.Arguments.size(), Return));
-		PushValue(Op, Return);
-		return 1;
+		vs_interop_nested_result Result{sizeof(Result), VS_INTEROP_NESTED_FAILED, 0, 0};
+		const auto Status = vs_interop_call_context_invoke_callable(Frame.Native, Callable,
+			Op.Arguments.data(), Op.Arguments.size(), Return, &Result);
+		return FinishContextCall(Op, Status, Result, Return);
 	}
 
 	int ExecuteBinding(FOperation& Op)
@@ -267,6 +291,7 @@ namespace VeroScriptLua
 		auto& Host = Activate(Op, LastArgument + 1);
 		auto* Return = NewTemporary(Op);
 		vs_interop_run_result Result{};
+		Result.struct_size = sizeof(Result);
 		CheckCallResult(Op, Host, vs_interop_callable_invoke(Callable, Op.Arguments.data(),
 			Op.Arguments.size(), Return, &Result), Result);
 		PushValue(Op, Return);

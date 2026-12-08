@@ -63,8 +63,8 @@ class AnimalJson
 };
 
 Animal source=Cat();
-json::value data=json::converter<Animal>::write(ref source);
-Animal copy=json::converter<Animal>::read(data);
+VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
+Animal copy=VS::Json::converter<Animal>::read(data);
 ```
 
 <!-- docs-navigation -->

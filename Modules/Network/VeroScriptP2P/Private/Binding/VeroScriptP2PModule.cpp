@@ -16,11 +16,11 @@ namespace VeroScript::P2P
 		using T = ENativeType;
 		using FPeerHandle = std::shared_ptr<IPeer>;
 		using FChannelHandle = std::shared_ptr<IChannel>;
-		constexpr char PeerType[] = "p2p::peer";
-		constexpr char ChannelType[] = "p2p::channel";
-		constexpr char SignalType[] = "p2p::signal";
-		constexpr char MessageType[] = "p2p::message";
-		constexpr char OptionsType[] = "p2p::peer_options";
+		constexpr char PeerType[] = "VS::P2P::peer";
+		constexpr char ChannelType[] = "VS::P2P::channel";
+		constexpr char SignalType[] = "VS::P2P::signal";
+		constexpr char MessageType[] = "VS::P2P::message";
+		constexpr char OptionsType[] = "VS::P2P::peer_options";
 
 		std::optional<std::uint16_t> OptionalLimit(std::int64_t Value)
 		{
@@ -191,7 +191,7 @@ namespace VeroScript::P2P
 		bool Register(FState& S, std::string& Error)
 		{
 			FHostTypeId Api, Options, Peer, Channel, Signal, Message;
-			return Type(S, "p2p", Api, Error) && ValueType<FPeerOptions>(S, OptionsType, Options, Error) &&
+			return Type(S, "VS::P2P", Api, Error) && ValueType<FPeerOptions>(S, OptionsType, Options, Error) &&
 			    Type(S, PeerType, Peer, Error) && Type(S, ChannelType, Channel, Error) &&
 			    Type(S, SignalType, Signal, Error) && Type(S, MessageType, Message, Error) &&
 			    RegisterOptions(S, Options, Error) && RegisterPeer(S, Peer, Error) && RegisterChannel(S, Channel, Error) &&

@@ -50,7 +50,6 @@ def copy_workspace(destination: Path) -> None:
 	for filename in ('Cargo.toml', 'Cargo.lock', 'CMakeLists.txt'):
 		shutil.copy2(SOURCE / filename, destination / filename)
 	shutil.copy2(REPO / 'LICENSE', destination / 'LICENSE')
-	shutil.copy2(Path(__file__).with_name('SDK.md'), destination / 'README.md')
 	for directory in CRATES:
 		crate = SOURCE / directory
 		guard_tree(crate)
@@ -59,9 +58,7 @@ def copy_workspace(destination: Path) -> None:
 		for filename in ('Cargo.toml', 'LICENSE', 'build.rs'):
 			if filename != 'build.rs' or (crate / filename).is_file():
 				shutil.copy2(crate / filename, output / filename)
-		for name in ('src', 'examples', 'tests'):
-			if (crate / name).is_dir():
-				shutil.copytree(crate / name, output / name)
+		shutil.copytree(crate / 'src', output / 'src')
 	aot = SOURCE / 'VeroScriptRustAot'
 	guard_tree(aot)
 	shutil.copytree(aot, destination / aot.name)
@@ -98,6 +95,11 @@ def check_installation(cargo: Path, sdk: Path, crates: dict[str, Path], work: Pa
 	else:
 		env['PATH'] = os.pathsep.join([str(cargo.parent), env.get('PATH', '')])
 		env[loader] = str(interop / 'lib')
+	for directory in CRATES:
+		for name in ('examples', 'tests'):
+			fixtures = SOURCE / directory / name
+			if fixtures.is_dir():
+				shutil.copytree(fixtures, sdk / directory / name)
 	subprocess.run([cargo, 'test', '--offline', '--locked', '--release', '--workspace', '--all-targets', '--jobs', jobs],
 		cwd=sdk, env=env, check=True)
 	installed = work / 'installed-tools'
@@ -120,7 +122,7 @@ veroscript = {{ path = {json.dumps(crates['veroscript'].as_posix())} }}
 [patch.crates-io]
 veroscript-sys = {{ path = {json.dumps(crates['veroscript-sys'].as_posix())} }}
 ''', encoding='utf-8')
-	shutil.copy2(sdk / 'VeroScriptRust/examples/embed.rs', consumer / 'src/main.rs')
+	shutil.copy2(SOURCE / 'VeroScriptRust/examples/embed.rs', consumer / 'src/main.rs')
 	answer = subprocess.check_output([cargo, 'run', '--offline', '--quiet', '--release', '--jobs', jobs],
 		cwd=consumer, env=env, text=True)
 	if answer.strip() != '42':

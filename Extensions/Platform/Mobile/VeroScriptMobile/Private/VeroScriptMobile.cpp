@@ -3,6 +3,10 @@
 
 #include "VeroScriptMobile.h"
 
+#if defined(VEROSCRIPT_MOBILE_WITH_P2P)
+#include "VeroScriptMobileP2P.h"
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
@@ -159,6 +163,12 @@ namespace VeroScript::Mobile
 
 		void ValidateOptions(const FSessionOptions& Options)
 		{
+			#if !defined(VEROSCRIPT_MOBILE_WITH_P2P)
+			if (Options.bEnableP2P)
+			{
+				throw std::invalid_argument(TranslateMessage("mobile P2P support is not available in this build"));
+			}
+			#endif
 			if (Options.ExecutionBackend != VS_INTEROP_BACKEND_VM && Options.ExecutionBackend != VS_INTEROP_BACKEND_MIXED &&
 			    Options.ExecutionBackend != VS_INTEROP_BACKEND_JIT)
 			{
@@ -301,7 +311,16 @@ namespace VeroScript::Mobile
 			Config.capability_policy_enabled = 1;
 			Config.allowed_script_capabilities = VS_INTEROP_SCRIPT_CAP_CONSOLE_OUTPUT;
 			Config.allow_circular_imports = 1;
-			const auto Status = vs_interop_session_apply_config(Session, &Config);
+			const auto Status = [&]
+			{
+				#if defined(VEROSCRIPT_MOBILE_WITH_P2P)
+				if (Options.bEnableP2P)
+				{
+					return Detail::vs_mobile_apply_p2p_config(Session, &Config);
+				}
+				#endif
+				return vs_interop_session_apply_config(Session, &Config);
+			}();
 			if (Status != VS_INTEROP_STATUS_OK)
 			{
 				return Status;

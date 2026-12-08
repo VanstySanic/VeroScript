@@ -46,7 +46,7 @@ namespace VeroScript::NetworkBinding
 			// A null alias owns the guard without exposing a dispatchable service.
 			std::shared_ptr<const INetworkBindingService> Lifetime(Scope, nullptr);
 			FValue Value;
-			if (!Make(State, "Network::context", FContextValue{nullptr, std::move(Lifetime)}, Value, Error))
+			if (!Make(State, "VS::Network::context", FContextValue{nullptr, std::move(Lifetime)}, Value, Error))
 			{
 				return false;
 			}
@@ -55,16 +55,16 @@ namespace VeroScript::NetworkBinding
 		bool MakeReadable(const FHostObjectHandle& Context, std::shared_ptr<Network::FReadableStream> Stream, FValue& Out,
 			std::string& Error) const override
 		{
-			return Make(State, "Network::readable_stream", FReadStreamValue{Context, std::move(Stream), {}}, Out, Error);
+			return Make(State, "VS::Network::readable_stream", FReadStreamValue{Context, std::move(Stream), {}}, Out, Error);
 		}
 		bool MakeFileProgress(Network::FFileProgress Progress, FValue& Out, std::string& Error) const override
 		{
-			return Make(State, "Network::file_progress", std::move(Progress), Out, Error);
+			return Make(State, "VS::Network::file_progress", std::move(Progress), Out, Error);
 		}
 		bool MakeUpgradeSource(const FHostObjectHandle& Context, std::shared_ptr<Network::FUpgradeSource> Source,
 			FValue& Out, std::string& Error) const override
 		{
-			return Make(State, "Network::upgrade_source", FUpgradeSourceValue{Context, std::move(Source)}, Out, Error);
+			return Make(State, "VS::Network::upgrade_source", FUpgradeSourceValue{Context, std::move(Source)}, Out, Error);
 		}
 		bool AttachCompletion(const FHostObjectHandle& Context, const Network::FOperation& Operation,
 			const FValue& Callback, const FHostObjectHandle& Receiver, IScriptCallInvoker& Invoker,

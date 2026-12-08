@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Exact resolved graph 0.1.1",
+  "title": "Exact resolved graph 0.2.1",
   "type": "object",
   "properties": {
     "format": {
       "const": "veroscript-lock"
     },
     "formatVersion": {
-      "const": "0.1.1"
+      "const": "0.2.1"
     },
     "target": {
       "$ref": "veroscript-target.schema.json"

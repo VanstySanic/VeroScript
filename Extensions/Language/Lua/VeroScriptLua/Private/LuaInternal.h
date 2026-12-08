@@ -17,7 +17,7 @@
 #include <thread>
 #include <vector>
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	static_assert(LUA_VERSION_NUM == 504, "VeroScriptLua requires Lua 5.4");
 	static_assert(std::is_signed_v<lua_Integer> && sizeof(lua_Integer) == sizeof(int64_t) &&

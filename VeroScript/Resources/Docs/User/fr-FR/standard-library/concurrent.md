@@ -28,6 +28,10 @@ Les valeurs de canal utilisent une sémantique de handle partagé.
 
 ## Tâches isolées
 
+<a id="task-initialization"></a>
+
+Dans le code de premier niveau de `--eval` et pendant l’initialisation des variables globales de la VM d’un worker, `spawn` et `spawn_task<T>` produisent un diagnostic avant de lancer un thread. Cette règle s’applique aux points d’entrée nommés et appelables, y compris via une fonction appelée par l’initialisation. Chaque worker initialise toujours ses propres variables globales. Lancez les tâches depuis `main` ou depuis du code qu’il appelle après l’initialisation pour éviter de relancer une initialisation globale dans le worker.
+
 `std::concurrent::spawn` démarre une tâche isolée et renvoie un ID de tâche. Le point d'entrée du travailleur doit correspondre au type de canal :
 
 ```VeroScript

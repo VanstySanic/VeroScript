@@ -50,7 +50,7 @@ public sealed class InstallProgress
 public sealed class InstallationRecord
 {
 	[JsonPropertyName("schemaVersion")]
-	public int SchemaVersion { get; set; } = InstallerConstants.InstallRecordSchemaVersion;
+	public int SchemaVersion { get; set; }
 
 	[JsonPropertyName("installationId")]
 	public string InstallationId { get; set; } = string.Empty;
@@ -91,7 +91,7 @@ public sealed class InstallationRecord
 	[JsonPropertyName("pathComponentId")]
 	public string? PathComponentId { get; set; }
 
-	// Missing in historical records: never infer ownership from installed icons.
+	// Optional registration receipts never imply ownership when absent.
 	[JsonPropertyName("maintenanceExecutableSha256")]
 	public string? MaintenanceExecutableSha256 { get; set; }
 

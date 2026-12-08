@@ -98,7 +98,7 @@ CLI 的进程退出码直接反映脚本的最终结果码：`int main` 的返�
 
 完整 Runtime 在 `Vm/` 中提供匹配的解释器，部署 CLI 时需保留该目录。`--vm-backend=vs-bytecode` 选择随附版本；其他不含路径分隔符及点号的 ID 仅在启用包支持时，从显式选定的已安装环境解析，安装本身不会自动选中它。文件／目录路径相对启动目录解析，必须与 Runtime 匹配。`--vm-backend` 选择解释器，`--backend=vm|mixed|jit` 选择执行策略，`--jit-backend` 选择 JIT 实现。执行脚本编译处理器也需要所选解释器；不执行这类处理器的普通检查不会运行入口程序。
 
-独立的 `veroscript-dap` 与 `veroscript-lsp` 从各自可执行文件旁的 `Vm/` 选择配套后端。可用 `--vm-backend=<文件或目录>` 指定兼容后端，或用 `auto`／`vs-bytecode` 选择配套后端。相对路径以工具的启动目录为基准。DAP 在启动调试目标时加载，LSP 在实际执行脚本编译扩展时加载。 `--vm-backend=none` 停用后端。常规 LSP 分析仍可使用。若后端文件或目录实际名为 `none`，请写作 `./none`。
+独立的 `veroscript-dap` 与 `veroscript-lsp` 在各自可执行文件旁的 `Vm/` 提供配套后端。可用 `--vm-backend=<文件或目录>` 指定兼容后端，或用 `vs-bytecode` 选择配套后端。使用 `auto` 时，独立 DAP 的本地启动可以继承已安装环境中的 VM 选择。相对路径以工具的启动目录为基准。DAP 在启动调试目标时加载，LSP 在实际执行脚本编译扩展时加载。 `--vm-backend=none` 停用后端。常规 LSP 分析仍可使用。若后端文件或目录实际名为 `none`，请写作 `./none`。
 
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
@@ -126,7 +126,7 @@ veroscript --debug --dap-port=4711 hello.vs
 veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 hello.vs
 ```
 
-`--dap-port` 的范围为 `1`–`65535`；`--dap-bind` 指定监听地址，默认值为 `127.0.0.1`，必须与 `--debug --dap-port` 一起使用。调试模式通过 DAP 的 `launch` 或 `attach` 传递程序和参数；命令行形式中的脚本路径会预置程序，路径后面的命令行参数则会成为该请求的默认脚本参数。`veroscript-dap` 是同一调试主机的薄封装。详细规则见[调试](../../../../../VeroScriptTooling/Resources/Docs/User/zh-CN/debugging.md)。
+`--dap-port` 的范围为 `1`–`65535`；`--dap-bind` 指定监听地址，默认值为 `127.0.0.1`，必须与 `--debug --dap-port` 一起使用。调试模式通过 DAP 的 `launch` 或 `attach` 传递程序和参数；命令行形式中的脚本路径会预置程序，路径后面的命令行参数则会成为该请求的默认脚本参数。需要加载已安装的项目依赖来启动本地文件时，请使用通过标准输入输出通信的独立 `veroscript-dap`。详细规则见[调试](../../../../../VeroScriptTooling/Resources/Docs/User/zh-CN/debugging.md)。
 
 ## 包、AOT 与绑定目录
 

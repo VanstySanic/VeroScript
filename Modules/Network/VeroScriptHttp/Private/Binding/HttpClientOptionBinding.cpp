@@ -24,7 +24,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId History, Snapshot;
-		if (!Type(S, "http::attempt_history", History, Error) || !Type(S, "http::attempt_snapshot", Snapshot, Error))
+		if (!Type(S, "VS::Http::attempt_history", History, Error) || !Type(S, "VS::Http::attempt_snapshot", Snapshot, Error))
 		{
 			return false;
 		}
@@ -37,10 +37,10 @@ namespace VeroScript::NetworkBinding
 		        [&S](const auto&, auto& Out, auto& E)
 		{
 			return Make(
-			    S, "http::attempt_history", FHistoryValue{std::make_shared<Http::FAttemptHistory>()}, Out, E);
+			    S, "VS::Http::attempt_history", FHistoryValue{std::make_shared<Http::FAttemptHistory>()}, Out, E);
 		},
 		        Error,
-		        "http::attempt_history",
+		        "VS::Http::attempt_history",
 		        {},
 		        true) ||
 		    !Member(
@@ -56,7 +56,7 @@ namespace VeroScript::NetworkBinding
 		},
 		        Error,
 		        "",
-		        {"http::attempt_history"},
+		        {"VS::Http::attempt_history"},
 		        false,
 		        true) ||
 		    !Member(
@@ -68,13 +68,13 @@ namespace VeroScript::NetworkBinding
 		        [&S](const auto& C, auto& Out, auto& E)
 		{
 			return Make(S,
-			    "http::attempt_snapshot",
+			    "VS::Http::attempt_snapshot",
 			    FHistorySnapshotValue{This<FHistoryValue>(C).Value->Snapshot()},
 			    Out,
 			    E);
 		},
 		        Error,
-		        "http::attempt_snapshot"))
+		        "VS::Http::attempt_snapshot"))
 		{
 			return false;
 		}
@@ -143,10 +143,10 @@ namespace VeroScript::NetworkBinding
 				throw std::range_error("HTTP attempt index is out of range");
 			}
 			return Make(
-			    S, "http::attempt", FAttemptValue{V, &V->Attempts[static_cast<std::size_t>(Index)]}, Out, E);
+			    S, "VS::Http::attempt", FAttemptValue{V, &V->Attempts[static_cast<std::size_t>(Index)]}, Out, E);
 		},
 		    Error,
-		    "http::attempt");
+		    "VS::Http::attempt");
 	}
 
 	bool RegisterHttpClientOptions(FState& S, FHostTypeId Api, FHostTypeId Client, FHostTypeId Request,
@@ -156,9 +156,9 @@ namespace VeroScript::NetworkBinding
 		using O = Http::FClientOptions;
 		using R = Http::FRetryOptions;
 		FHostTypeId OptionsType, RetryType, Cookies, Attempt;
-		if (!ValueType<O>(S, "http::client_options", OptionsType, Error) ||
-		    !ValueType<R>(S, "http::retry_options", RetryType, Error) || !Type(S, "http::cookies", Cookies, Error) ||
-		    !Type(S, "http::attempt", Attempt, Error) || !RegisterHttpTrace(S, Response, Attempt, Error))
+		if (!ValueType<O>(S, "VS::Http::client_options", OptionsType, Error) ||
+		    !ValueType<R>(S, "VS::Http::retry_options", RetryType, Error) || !Type(S, "VS::Http::cookies", Cookies, Error) ||
+		    !Type(S, "VS::Http::attempt", Attempt, Error) || !RegisterHttpTrace(S, Response, Attempt, Error))
 		{
 			return false;
 		}
@@ -170,10 +170,10 @@ namespace VeroScript::NetworkBinding
 		        {},
 		        [&S](const auto&, auto& Out, auto& E)
 		{
-			return Make(S, "http::client_options", O{}, Out, E);
+			return Make(S, "VS::Http::client_options", O{}, Out, E);
 		},
 		        Error,
-		        "http::client_options",
+		        "VS::Http::client_options",
 		        {},
 		        true) ||
 		    !Member(
@@ -184,10 +184,10 @@ namespace VeroScript::NetworkBinding
 		        {},
 		        [&S](const auto&, auto& Out, auto& E)
 		{
-			return Make(S, "http::retry_options", R{}, Out, E);
+			return Make(S, "VS::Http::retry_options", R{}, Out, E);
 		},
 		        Error,
-		        "http::retry_options",
+		        "VS::Http::retry_options",
 		        {},
 		        true) ||
 		    !Member(
@@ -206,14 +206,14 @@ namespace VeroScript::NetworkBinding
 			auto Backend = HttpClientBackend(S, C, Object<O>(C, 1).BackendId, E);
 			if (!Backend) return false;
 			return Make(S,
-			    "http::client",
+			    "VS::Http::client",
 			    FHandle<Http::FClient>{Owner, std::make_shared<Http::FClient>(Context(Owner), std::move(Backend), Object<O>(C, 1))},
 			    Out,
 			    E);
 		},
 		        Error,
-		        "http::client",
-		        {"Network::context", "http::client_options"},
+		        "VS::Http::client",
+		        {"VS::Network::context", "VS::Http::client_options"},
 		        true) ||
 		    !Member(
 		        S,
@@ -228,7 +228,7 @@ namespace VeroScript::NetworkBinding
 		},
 		        Error,
 		        "",
-		        {"http::retry_options"},
+		        {"VS::Http::retry_options"},
 		        false,
 		        true))
 		{
@@ -528,7 +528,7 @@ namespace VeroScript::NetworkBinding
 				const auto Limit = Options(Integer(C, Command < 2 ? 0 : 1));
 				return Start(
 				    S,
-				    "http::operation",
+				    "VS::Http::operation",
 				    V.Context,
 				    [&](auto&)
 				{
@@ -548,8 +548,8 @@ namespace VeroScript::NetworkBinding
 				    E);
 			},
 			        Error,
-			        "http::operation",
-			        Command == 2 ? std::vector<std::string>{"http::cookies", ""} : std::vector<std::string>{},
+			        "VS::Http::operation",
+			        Command == 2 ? std::vector<std::string>{"VS::Http::cookies", ""} : std::vector<std::string>{},
 			        false,
 			        true))
 			{
@@ -565,10 +565,10 @@ namespace VeroScript::NetworkBinding
 		        [&S](const auto& C, auto& Out, auto& E)
 		{
 			return Make(
-			    S, "http::cookies", FCookieValue{Result<Http::FCookies>(This<FOperationValue>(C))}, Out, E);
+			    S, "VS::Http::cookies", FCookieValue{Result<Http::FCookies>(This<FOperationValue>(C))}, Out, E);
 		},
 		        Error,
-		        "http::cookies") ||
+		        "VS::Http::cookies") ||
 		    !Member(
 		        S,
 		        Cookies,
@@ -626,10 +626,10 @@ namespace VeroScript::NetworkBinding
 				throw std::range_error("HTTP attempt index is out of range");
 			}
 			return Make(
-			    S, "http::attempt", FAttemptValue{V, &V->Attempts[static_cast<std::size_t>(Index)]}, Out, E);
+			    S, "VS::Http::attempt", FAttemptValue{V, &V->Attempts[static_cast<std::size_t>(Index)]}, Out, E);
 		},
 		        Error,
-		        "http::attempt"))
+		        "VS::Http::attempt"))
 		{
 			return false;
 		}

@@ -734,6 +734,9 @@ class Runtime implements VeroScriptRuntime {
 			return Array.from({ length: 5 }, (_, field) => BigInt.asUintN(64, result(this.handle, field)));
 		}, this.module, () => this.handle !== 0);
 		this.supportsInteractiveInput = supportsInteractiveInput;
+		if (typeof module._vero_web_abi_version !== "function") {
+			throw new Error(`VeroScript WebAssembly is missing the ABI version export; expected ${expectedAbiVersion}`);
+		}
 		const abiVersionPointer = module._vero_web_abi_version();
 		if (abiVersionPointer === 0) {
 			throw new Error("VeroScript WebAssembly returned no ABI version");
@@ -742,6 +745,17 @@ class Runtime implements VeroScriptRuntime {
 		if (this.abiVersion !== expectedAbiVersion) {
 			throw new Error(
 				`Unsupported VeroScript WebAssembly ABI ${this.abiVersion}; expected ${expectedAbiVersion}`,
+			);
+		}
+		const hasInteractiveSource = typeof module._vero_web_run_source_interactive_with_context === "function";
+		const hasInteractiveProgram = typeof module._vero_web_run_program_interactive === "function";
+		const matchesLoader = supportsInteractiveInput
+			? hasInteractiveSource && typeof module.ccall === "function"
+			: !hasInteractiveSource && !hasInteractiveProgram;
+		if (!matchesLoader) {
+			const variant = supportsInteractiveInput ? "interactive" : "fast";
+			throw new Error(
+				`VeroScript WebAssembly engine does not match the ${variant} loader; use the .mjs and .wasm from the same SDK`,
 			);
 		}
 		this.supportsThreads = module._vero_web_supports_threads?.() === 1;

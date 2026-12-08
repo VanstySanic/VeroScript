@@ -1,6 +1,6 @@
 # Peer-to-peer messaging
 
-Install compatible `vs-p2p` and `vs-datachannel` packages for your Runtime and target in the same project. Their dependencies include `vs-network`. See [package installation](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/en-US/index.md) for project and offline installation. The native binding exposes `p2p` to scripts in that project. `p2p::create_peer("", options)` follows the [project service selection](../../../../../VeroScriptNetwork/Resources/Docs/User/en-US/index.md#backend-selection) for `p2p`. With no configured default, it selects an enabled compatible backend automatically. Use `p2p::create_peer("datachannel", options)` to request the [DataChannel backend](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/en-US/index.md) explicitly.
+Install compatible `vs-p2p` and `vs-datachannel` packages for your Runtime and target in the same project. Their dependencies include `vs-network`. See [package installation](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/en-US/index.md) for project and offline installation. The native binding exposes `VS::P2P` to scripts in that project. `VS::P2P::create_peer("", options)` follows the [project service selection](../../../../../VeroScriptNetwork/Resources/Docs/User/en-US/index.md#backend-selection) for `p2p`. With no configured default, it selects an enabled compatible backend automatically. Use `VS::P2P::create_peer("datachannel", options)` to request the [DataChannel backend](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/en-US/index.md) explicitly.
 
 For offline installation, list the paths to the matching `vs-network`, `vs-p2p` and `vs-datachannel` `.vspkg` files in `p2p-packages.txt`, one per line. From the project directory run `veroscript install -r p2p-packages.txt --offline`.
 
@@ -14,11 +14,11 @@ For offline installation, list the paths to the matching `vs-network`, `vs-p2p` 
 Save this single-process loopback example as `main.vs` in the project and run `veroscript main.vs` there. It forwards signaling in memory and exits with code 0 after receiving `"hello"`. For separate processes, replace the in-memory forwarding with your signaling transport.
 
 ```cpp
-void forward_signals(p2p::peer source, p2p::peer destination)
+void forward_signals(VS::P2P::peer source, VS::P2P::peer destination)
 {
 	for (int index = 0; index < 256; ++index)
 	{
-		p2p::signal message = source.next_signal();
+		VS::P2P::signal message = source.next_signal();
 		if (message == nullptr)
 		{
 			return;
@@ -29,14 +29,14 @@ void forward_signals(p2p::peer source, p2p::peer destination)
 
 int main()
 {
-	p2p::peer_options options = p2p::make_peer_options();
+	VS::P2P::peer_options options = VS::P2P::make_peer_options();
 	options.set_timeout_ms(5000);
-	p2p::peer first = p2p::create_peer("", options);
-	p2p::peer second = p2p::create_peer("datachannel", options);
-	p2p::channel outgoing = first.open_channel("demo", "", true, -1, -1);
+	VS::P2P::peer first = VS::P2P::create_peer("", options);
+	VS::P2P::peer second = VS::P2P::create_peer("datachannel", options);
+	VS::P2P::channel outgoing = first.open_channel("demo", "", true, -1, -1);
 	first.start_offer();
 
-	p2p::channel incoming = nullptr;
+	VS::P2P::channel incoming = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		forward_signals(first, second);
@@ -55,7 +55,7 @@ int main()
 
 	bool sent = outgoing.send("hello", false);
 	assert(sent);
-	p2p::message received = nullptr;
+	VS::P2P::message received = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		received = incoming.receive();

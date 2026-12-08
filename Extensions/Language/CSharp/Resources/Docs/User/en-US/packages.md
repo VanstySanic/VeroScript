@@ -73,7 +73,7 @@ enumeration, retained callables, generic host types, serialization, execution
 governance, or JIT diagnostics. Execution governance covers cooperative
 instruction/time limits, cancellation, and the standard-library capability
 policy.
-`VeroScriptRuntime.AbiVersion` must exactly match the adapter ABI `0x00000101` (0.1.1). Deploy the managed package, native Interop library, and runtime catalogs from matching releases.
+`VeroScriptRuntime.AbiVersion` must exactly match the adapter ABI `0x00000102` (0.1.2). Deploy the managed package, native Interop library, and runtime catalogs from matching releases.
 
 See [C# values and ownership — Borrowed values and callables](values.md#managed-call-lifetime).
 

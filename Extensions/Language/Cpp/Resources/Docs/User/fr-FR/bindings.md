@@ -6,7 +6,7 @@ Un catalogue est un contrat d'interface. Il ne remplace pas le code d'enregistre
 
 ## Fichier et version du catalogue
 
-L'objet de niveau supérieur contient les champs suivants. Les champs du tableau peuvent être omis lors de l'importation d'un catalogue ; L'export hôte les écrit tous. Si `version` est présent, il doit s’agir de l’entier `1`.
+L'objet de niveau supérieur contient les champs suivants. Les champs du tableau peuvent être omis lors de l'importation d'un catalogue ; L'export hôte les écrit tous. Le champ obligatoire `version` doit contenir l’entier `1`.
 
 | Champ | Type | Descriptif |
 | --- | --- | --- |
@@ -153,6 +153,8 @@ Les membres acceptent les champs de documentation de fonction, d'annotation, de 
 
 Les membres utilisent les mêmes significations pour `returnType`, `paramTypes` et `paramFlags` en tant que fonctions. Utilisez `enumMember` pour les entrées d'énumération. Pour une valeur en dehors de la plage entière exacte JSON, n’écrivez pas de numéro JSON approximatif dans `enumValue` ; écrivez plutôt sa représentation décimale dans `enumValueInt64`.
 
+Les membres hors énumération exigent `returnType`. Les constructeurs, les méthodes, les méthodes statiques et les accesseurs en écriture exigent `paramTypes` avec `[]` pour une signature sans argument. Les membres d’énumération exigent `enumValue` ou `enumValueInt64`.
+
 ## Modèles génériques et alias de type
 
 ### `genericTypeTemplates`
@@ -180,6 +182,7 @@ Par exemple:
 
 ```json
 {
+	"version": 1,
 	"genericTypeTemplates": [
 		{ "name": "Box", "arity": 1, "documentation": "A generic host box." }
 	],

@@ -44,6 +44,51 @@
 			std::cerr << DeepError << '\n';
 			return Fail("binding catalog schema must reject invalid field kinds and lossy integers");
 		}
+		const std::pair<std::string_view, std::string_view> InvalidCatalogs[] = {
+			{R"({"functions":[]})", "missing binding catalog version"},
+			{R"({"version":0})", "binding catalog version must be the integer 1"},
+			{R"({"version":2})", "binding catalog version must be the integer 1"},
+			{R"({"version":1.0})", "binding catalog version must be the integer 1"},
+			{R"({"version":1e0})", "binding catalog version must be the integer 1"},
+			{R"({"version":1,"functions":[{"name":"f","returnType":"void"}]})", "missing field: paramTypes"},
+			{R"({"version":1,"typeAliases":[{"name":"Alias","targetTypeName":"int"}]})", "missing field: typeParams"},
+			{R"({"version":1,"types":[{"name":"C","kind":"class","members":[{"kind":"method","returnType":"void","paramTypes":[]}]}]})",
+				"missing field: name"},
+			{R"({"version":1,"types":[{"name":"C","kind":"class","members":[{"kind":"method","name":"m","paramTypes":[]}]}]})",
+				"missing field: returnType"},
+			{R"({"version":1,"types":[{"name":"C","kind":"class","members":[{"kind":"method","name":"m","returnType":"void"}]}]})",
+				"missing field: paramTypes"},
+			{R"({"version":1,"types":[{"name":"E","kind":"enum","members":[{"kind":"enumMember","name":"A"}]}]})",
+				"enum member requires enumValueInt64 or enumValue"},
+		};
+		for (const auto& [Json, ExpectedError] : InvalidCatalogs)
+		{
+			if (!MustRejectCatalog(Json) || DeepError.find(ExpectedError) == std::string::npos)
+			{
+				std::cerr << Json << '\n' << DeepError << '\n';
+				return Fail("incomplete binding catalog must identify the required field");
+			}
+		}
+		if (!ImportBindingCatalogJson(R"({"version":1})", DeepRegistry, DeepError) ||
+			!ImportBindingCatalogJson(R"({
+				"version":1,
+				"types":[
+					{"name":"C","kind":"class","members":[
+						{"kind":"constructor","returnType":"object","returnHostTypeName":"C","paramTypes":[]},
+						{"kind":"staticConstant","name":"Value","returnType":"int"}
+					]},
+					{"name":"E","kind":"enum","enumUnderlyingType":"int64","members":[
+						{"kind":"enumMember","name":"Zero","enumValue":0},
+						{"kind":"enumMember","name":"Wide","enumValueInt64":"9223372036854775807"}
+					]}
+				],
+				"annotations":[{"name":"@marker"}]
+			})", DeepRegistry, DeepError) ||
+			!DeepRegistry.FindType("C") || !DeepRegistry.FindType("E"))
+		{
+			std::cerr << DeepError << '\n';
+			return Fail("current binding catalogs accept omitted optional fields and explicit enum values");
+		}
 		FHostBindingRegistry AtomicAppendRegistry;
 		FHostTypeId ExistingId;
 		if (!AtomicAppendRegistry.RegisterType(
@@ -91,6 +136,24 @@
 			|| AtomicAppendRegistry.GetNativeFunctions().front().Callback != HostAdd)
 		{
 			return Fail("append catalog signatures must resolve previously registered dependency types");
+		}
+		constexpr std::string_view MissingSignature = R"({
+			"version":1,
+			"types":[{"name":"WouldLeak","kind":"class"}],
+			"functions":[{"name":"incomplete","returnType":"void"}]
+		})";
+		for (const bool bClearFirst : {false, true})
+		{
+			if (ImportBindingCatalogJson(MissingSignature, AtomicAppendRegistry, DeepError, bClearFirst) ||
+				DeepError != "missing field: paramTypes" ||
+				AtomicAppendRegistry.FindType("WouldLeak") ||
+				AtomicAppendRegistry.FindType("Existing") == nullptr ||
+				AtomicAppendRegistry.GetTypes().size() != 2 ||
+				AtomicAppendRegistry.GetFunctions().size() != 2 ||
+				AtomicAppendRegistry.GetNativeFunctions().front().Callback != HostAdd)
+			{
+				return Fail("a missing signature field must preserve the registry in both import modes");
+			}
 		}
 	}
 

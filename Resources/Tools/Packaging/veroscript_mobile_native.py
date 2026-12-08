@@ -26,6 +26,8 @@ from veroscript_products import (MOBILE_EMBEDDING_BUSINESSES, MOBILE_NATIVE_BUSI
 from veroscript_mobile import checked, verify_android_elf, verify_ios_archive, strip_mobile_debug, verify_mobile_no_debug
 from veroscript_cmake_exports import normalize_curl_exports, sdk_package_version, verify_curl_exports
 from veroscript_cpp_host import CPP_HOST_HEADER, CPP_HOST_OPTION, contains_cpp_host
+from veroscript_mobile_p2p import (P2P_MODULES, P2P_NOTICES, P2P_PROFILE, P2P_PROVIDER, P2P_RTC_LIBRARIES,
+	openssl_matrix, openssl_settings, verify_openssl_matrix)
 
 SLICES = {
 	'android': {'android-arm64-v8a': ('arm64-v8a', 'device'), 'android-x86_64': ('x86_64', 'device')},
@@ -47,6 +49,18 @@ PRIMARY_HEADERS = {'CoreSDK': 'VeroScript.h', 'Cpp': 'VeroScriptCpp.h', 'Interop
 CAPABILITY_OPTIONS = ('VEROSCRIPT_NETWORK_TLS', 'VEROSCRIPT_BOOST_HAS_HTTP_SERVER', 'VEROSCRIPT_BOOST_HAS_WEBSOCKET',
 	'VEROSCRIPT_WEBSOCKET_COMPRESSION', 'VEROSCRIPT_SDL3_GPU', 'VEROSCRIPT_SDL3_AUDIO',
 	'VEROSCRIPT_SDL3_OPENGL', 'VEROSCRIPT_SDL3_WEBGPU', 'VEROSCRIPT_SDL3_CONTROLLERS')
+P2P_SDK_NOTICES = {
+	'LICENSE': 'LICENSE',
+	'sources.json': P2P_NOTICES['DATACHANNEL-SOURCES.json'],
+	'libdatachannel/LICENSE': P2P_NOTICES['LIBDATACHANNEL-LICENSE.txt'],
+	'libjuice/LICENSE': P2P_NOTICES['LIBJUICE-LICENSE.txt'],
+	'usrsctp/LICENSE.md': P2P_NOTICES['USRSCTP-LICENSE.md'],
+	'usrsctp/NOTICE.txt': P2P_NOTICES['USRSCTP-NOTICES.txt'],
+	'plog/LICENSE': P2P_NOTICES['PLOG-LICENSE.txt'],
+	'openssl/OpenSSL-LICENSE.txt': P2P_NOTICES['OPENSSL-LICENSE.txt'],
+	**{f'patches/{name}.patch': f'{P2P_PROVIDER}/ThirdParty/patches/{name}.patch'
+		for name in ('rtc-cleanup-thread-exit', 'rtc-relay-only', 'rtc-send-buffering')},
+}
 MODULE_NOTICES = {
 	'Json': ('licenses/VeroScriptJson/jsoncons/LICENSE', 'licenses/VeroScriptJson/quickjs-regexp/LICENSE'),
 	'Boost': ('licenses/VeroScriptBoost/boost/LICENSE_1_0.txt',),
@@ -59,11 +73,14 @@ MODULE_NOTICES = {
 		'licenses/SheenBidi/LICENSE.Apache-2.0.txt', 'licenses/SheenBidi/LICENSE.Unicode-3.0.txt', 'licenses/SheenBidi/NOTICE.SheenBidi.txt'),
 	'RmlUi': ('licenses/RmlUi/LICENSE.txt', 'licenses/RmlUi/RmlUi.version.json', 'licenses/RmlUi/NOTICES.md',
 		'licenses/RmlUi/LICENSE.Containers.txt', 'licenses/RmlUi/LICENSE.Debugger.txt'),
+	'DataChannel': tuple('licenses/VeroScriptDataChannel/' + name for name in P2P_SDK_NOTICES),
 }
 
 
-def sdk_closure(business: str, settings: dict | None = None) -> tuple[str, ...]:
+def sdk_closure(business: str, settings: dict | None = None, *, qa_p2p: bool = False) -> tuple[str, ...]:
 	"""Bundle native service dependencies without depending on desktop releases."""
+	if qa_p2p and business == 'DataChannel':
+		return P2P_MODULES
 	if business not in MOBILE_NATIVE_BUSINESSES:
 		raise ValueError('Unknown mobile native SDK business')
 	if business in BASE_LIBRARIES:
@@ -364,7 +381,7 @@ def validate_ndk(path: Path) -> Path:
 	return ndk
 
 
-def check_build(repo: Path, build: Path, target: str, slice_name: str) -> dict:
+def check_build(repo: Path, build: Path, target: str, slice_name: str, *, qa_p2p: bool = False) -> dict:
 	from veroscript_modules import build_cache, enabled
 	guard_build_input(build)
 	settings = build_cache(build)
@@ -381,11 +398,16 @@ def check_build(repo: Path, build: Path, target: str, slice_name: str) -> dict:
 		'VEROSCRIPT_BUILD_BUILD_SYSTEM', 'VEROSCRIPT_BUILD_MOBILE_ADAPTERS', 'VS_BUILD_VEROSCRIPT_PYTHON_ONLY',
 		'VS_BUILD_VEROSCRIPT_WEBASSEMBLY_ONLY', 'VEROSCRIPT_BUILD_ASMJIT_BACKEND', 'VEROSCRIPT_ENABLE_ASMJIT', CPP_HOST_OPTION,
 		'VEROSCRIPT_JSON_BUILD_BINDINGS', 'VEROSCRIPT_NETWORK_BUILD_BINDINGS', 'VEROSCRIPT_VISUAL_SCRIPT_BINDINGS',
-		'VEROSCRIPT_GUI_SCRIPTING', 'VEROSCRIPT_SDL3_NATIVE_EXTENSION', 'VS_ENABLE_IPO', 'CMAKE_INTERPROCEDURAL_OPTIMIZATION'):
+		'VEROSCRIPT_GUI_SCRIPTING', 'VEROSCRIPT_SDL3_NATIVE_EXTENSION', 'VS_ENABLE_IPO', 'CMAKE_INTERPROCEDURAL_OPTIMIZATION',
+		'VEROSCRIPT_MOBILE_ENABLE_P2P'):
 		if enabled(settings.get(key, 'OFF')):
 			raise ValueError('Mobile native/data SDK build must disable ' + key)
 	if not enabled(settings.get('VEROSCRIPT_BUILD_VM_BACKEND', 'OFF')) or not enabled(settings.get('VEROSCRIPT_INTEROP_STATIC', 'OFF')):
 		raise ValueError('Mobile C++ SDK requires the static VM and static Interop build profile')
+	if qa_p2p:
+		for business in P2P_MODULES:
+			if not enabled(settings.get('VEROSCRIPT_BUILD_' + business.upper(), 'OFF')):
+				raise ValueError('Private mobile P2P native SDK requires ' + business)
 	arch, variant = SLICES[target][slice_name]
 	if target == 'android':
 		android = android_build_settings(settings)
@@ -504,6 +526,9 @@ def required_service_libraries(business: str, target: str) -> set[str]:
 	"""Mirror the public target's real library kind, including the Android SDL bridge."""
 	if business in BASE_LIBRARIES:
 		return {'lib/lib' + library + '.a' for library in BASE_LIBRARIES[business]}
+	if business == 'DataChannel':
+		return {'lib/libVeroScriptDataChannel.a',
+			*('lib/veroscript/datachannel/lib' + name + '.a' for name in P2P_RTC_LIBRARIES)}
 	suffix = '.so' if business == 'Sdl3' and target == 'android' else '.a'
 	return {'lib/libVeroScript' + business + suffix}
 
@@ -565,19 +590,29 @@ def bundled_component_versions(prefix: Path, businesses) -> dict:
 	return versions
 
 
-def stage_native_sdk(repo: Path, output: Path, business: str, target: str, builds: dict, native_version: str) -> None:
+def stage_native_sdk(repo: Path, output: Path, business: str, target: str, builds: dict, native_version: str, *,
+					 qa_p2p: bool = False) -> None:
 	from veroscript_mobile_release import payload_files
 	from veroscript_modules import build_cache, enabled
 	from veroscript_release import version
-	if business not in MOBILE_NATIVE_BUSINESSES or set(builds) != set(SLICES[target]):
+	if (business not in (('DataChannel',) if qa_p2p else MOBILE_NATIVE_BUSINESSES)
+			or set(builds) != set(SLICES[target])):
 		raise ValueError('Mobile SDK requires a supported business and every platform slice')
 	if output.exists():
 		raise ValueError('Choose a new mobile native SDK directory')
 	closures, headers, records, packages, capabilities = None, {}, {}, None, None
 	component_versions = None
+	prefixes = {}
 	for name, build in builds.items():
-		settings = check_build(repo, build, target, name)
-		closure = sdk_closure(business, settings)
+		settings = check_build(repo, build, target, name, qa_p2p=True) if qa_p2p else check_build(repo, build, target, name)
+		closure = sdk_closure(business, settings, qa_p2p=qa_p2p)
+		if qa_p2p:
+			if not settings.get('OPENSSL_ROOT_DIR'):
+				raise ValueError('Missing recorded OpenSSL prefix for ' + name)
+			prefixes[name] = guard_build_input(Path(settings['OPENSSL_ROOT_DIR']))
+			for key, value in openssl_settings(prefixes[name]).items():
+				if key != 'OPENSSL_USE_STATIC_LIBS' and Path(settings.get(key, '')).resolve() != Path(value).resolve():
+					raise ValueError(f'Mobile P2P {name} did not use the pinned target OpenSSL input {key}')
 		if 'Curl' in closure and not enabled(settings.get('VEROSCRIPT_CURL_BUNDLED', 'OFF')):
 			raise ValueError('Mobile Curl SDKs require the target-built, bundled curl SDK/export')
 		if 'Sdl3' in closure and (enabled(settings.get('SDL_SHARED', 'OFF')) or not enabled(settings.get('SDL_STATIC', 'OFF'))):
@@ -649,22 +684,31 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 		'target': target, 'nativeVersion': native_version, 'profile': 'embedding-static-sdk' if business in MOBILE_EMBEDDING_BUSINESSES else 'native-data-sdk',
 		'bundledBusinesses': list(closures), 'packages': sorted(packages or ()), 'slices': records, 'sourceHeaders': headers,
 		'capabilities': capabilities, 'bundledNativeVersions': component_versions,
-		'externalDependencies': ['OpenSSL >= 3.0 target SDK/runtime'] if 'Curl' in closures or 'Boost' in closures and capabilities['VEROSCRIPT_NETWORK_TLS'] else [],
+		'externalDependencies': ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'Curl' in closures or 'Boost' in closures and capabilities['VEROSCRIPT_NETWORK_TLS'] else [],
 		'minimumApi': 26 if target == 'android' else None, 'minimumOS': '15.0' if target == 'ios' else None,
 		'toolchain': 'android-ndk-28.2.13676358' if target == 'android' else 'xcode-ios',
 		'targetAcceptance': 'required', 'files': payload_files(output)}
 	if business in MOBILE_EMBEDDING_BUSINESSES:
 		from veroscript_mobile_release import load_tool
 		metadata['coreContract'] = load_tool('Resources/Tools/Packaging/package-veroscript-mobile.py', repo).aot_source_contract(repo)
+	if qa_p2p:
+		metadata.update(qaProfile=P2P_PROFILE, openssl=openssl_matrix(prefixes, target))
 	(output / 'mobile-native-sdk.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
-	verify_native_cmake_sdk(output, business, target, native_version, repo, require_consumer=False)
+	verify_native_cmake_sdk(output, business, target, native_version, repo, require_consumer=False, qa_p2p=qa_p2p)
 
 
-def verify_native_cmake_sdk(root: Path, business: str, target: str, native_version: str, repo: Path | None = None, *, require_consumer: bool = True) -> None:
+def verify_native_cmake_sdk(root: Path, business: str, target: str, native_version: str, repo: Path | None = None, *,
+						   require_consumer: bool = True, qa_p2p: bool = False) -> None:
 	from veroscript_mobile_release import verify_inventory, payload_files, portable_member
-	if business not in MOBILE_NATIVE_BUSINESSES or target not in SLICES:
+	if business not in (('DataChannel',) if qa_p2p else MOBILE_NATIVE_BUSINESSES) or target not in SLICES:
 		raise ValueError('Unsupported mobile native SDK business/target')
 	metadata = verify_inventory(root, 'mobile-native-sdk.json')
+	if qa_p2p:
+		if metadata.get('qaProfile') != P2P_PROFILE:
+			raise ValueError('Missing private mobile P2P native SDK profile')
+		verify_openssl_matrix(metadata.get('openssl'), target)
+	elif {'qaProfile', 'openssl'} & metadata.keys():
+		raise ValueError('Private mobile P2P CMake SDK cannot be used as a release input')
 	if contains_cpp_host(metadata['files']):
 		raise ValueError('Desktop C++ shared host payload in a mobile SDK')
 	allowed_roots = {'mobile-native-sdk.json', 'LICENSE', 'slices', 'lib'} | ({'assets'} if business in {'CoreSDK', 'Cpp', 'Interop'} else set())
@@ -684,7 +728,7 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		raise ValueError('Unexpected mobile SDK slice directory')
 	bundled = metadata.get('bundledBusinesses')
 	if (not isinstance(bundled, list) or len(bundled) != len(set(bundled)) or business not in bundled
-			or any(name not in MOBILE_NATIVE_BUSINESSES for name in bundled)
+			or any(name not in MOBILE_NATIVE_BUSINESSES and not (qa_p2p and name in P2P_MODULES) for name in bundled)
 			or business in MOBILE_EMBEDDING_BUSINESSES and tuple(bundled) != sdk_closure(business)):
 		raise ValueError('Invalid mobile native SDK dependency closure')
 	component_versions = metadata.get('bundledNativeVersions')
@@ -695,9 +739,10 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		raise ValueError('Missing or invalid mobile SDK build capabilities')
 	if flags != sdk_capabilities(bundled, {key: 'ON' if value else 'OFF' for key, value in flags.items()}):
 		raise ValueError('Mobile SDK advertises capabilities from an unbundled provider')
-	if tuple(bundled) != sdk_closure(business, {key: 'ON' if value else 'OFF' for key, value in flags.items()}):
+	if tuple(bundled) != sdk_closure(business, {key: 'ON' if value else 'OFF' for key, value in flags.items()},
+			qa_p2p=qa_p2p):
 		raise ValueError('Mobile SDK is missing native service dependencies')
-	external = ['OpenSSL >= 3.0 target SDK/runtime'] if 'Curl' in bundled or 'Boost' in bundled and flags['VEROSCRIPT_NETWORK_TLS'] else []
+	external = ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'Curl' in bundled or 'Boost' in bundled and flags['VEROSCRIPT_NETWORK_TLS'] else []
 	if metadata.get('externalDependencies') != external:
 		raise ValueError('Mobile SDK external dependency contract mismatch')
 	contract = metadata.get('coreContract', {})
@@ -722,6 +767,17 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		verify_curl_exports(prefix)
 		if native_libraries(prefix, target, name) != declared:
 			raise ValueError('Mobile native SDK binary identity/inventory mismatch')
+		if qa_p2p:
+			expected_libraries = set().union(*(required_service_libraries(component, target) for component in P2P_MODULES))
+			if target == 'android':
+				expected_libraries.add('lib/libc++_shared.so')
+			if set(declared) != expected_libraries:
+				raise ValueError('Private mobile P2P SDK must carry only its static provider closure')
+			if repo:
+				for notice, source in P2P_SDK_NOTICES.items():
+					path = prefix / 'licenses/VeroScriptDataChannel' / notice
+					if not path.is_file() or path.read_bytes() != (module_root(repo) / source).read_bytes():
+						raise ValueError('Missing or stale mobile DataChannel redistribution notice: ' + notice)
 		for component in bundled:
 			if not required_service_libraries(component, target).issubset(declared):
 				raise ValueError('Missing bundled mobile SDK native service library: ' + component)

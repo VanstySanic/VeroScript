@@ -10,7 +10,7 @@
 
 `VeroScriptRuntime` は ABI version、semantic runtime version、host platform、capability bit、current language、available-language JSON、catalog load/merge を公開します。`EnsureCompatible()` は managed entry gate です。ABI と product semantic version は別契約で、表示 version に結合しません。`LoadCatalogDirectory` は `en-US` baseline を検証して catalog tree を置換し、`MergeCatalogDirectory` は検証済み tree を追加し既存 ID override を明示できます。JSON コピーや固定 culture list で merge を模倣してはいけません。
 
-`EnsureCompatible()` は ABI の全体値を `SupportedAbiVersion`（現在は `0x00000101`、0.1.1）と比較します。不一致の場合は `NotSupportedException` を送出し、メジャーバージョンの一致や数値上新しい ABI だけでは受け入れません。ABI 変更時は `NativeMethods.AbiVersion`、ネイティブヘッダー、公開 API 契約、パッケージ文書を同期してください。
+`EnsureCompatible()` は ABI の全体値を `SupportedAbiVersion`（現在は `0x00000102`、0.1.2）と比較します。不一致の場合は `NotSupportedException` を送出し、メジャーバージョンの一致や数値上新しい ABI だけでは受け入れません。ABI 変更時は `NativeMethods.AbiVersion`、ネイティブヘッダー、公開 API 契約、パッケージ文書を同期してください。
 
 ## session と handle
 

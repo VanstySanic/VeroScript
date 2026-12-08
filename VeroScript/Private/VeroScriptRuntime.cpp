@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptEnumValueIdentity.h"
-#include "VeroScriptRuntime.h"
+#include "VeroScriptNumericConversions.h"
 #include "NativeSupport/VeroScriptHostValueServices.h"
 #include "VeroScriptTypeScope.h"
 #include "VeroScriptVariantInternal.h"
@@ -483,10 +483,7 @@ namespace VeroScript::Runtime
 				OutError = "expected numeric value";
 				return false;
 			}
-			const double Number = ToDouble(Value);
-			Value = Kind == EPrimitiveValueKind::Float
-			    ? FValue{static_cast<float>(Number)}
-			    : FValue{Number};
+			Value = Kind == EPrimitiveValueKind::Float ? FValue{ToFloat(Value)} : FValue{ToDouble(Value)};
 			return true;
 		}
 

@@ -4,6 +4,8 @@
 
 設定 → Plugins → ディスクからインストールで ZIP を選択します。2026.1.2 から 2026.2 系列までの IntelliJ IDEA と Rider で同じ ZIP を使用します。IDE は IntelliJ Platform の LSP に対応している必要があります。編集、Run、Check、ローカルデバッグには 対応する Runtime を展開し、Languages & Frameworks → VeroScript でルートを指定します。直下に `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/`、`localization/` が必要です。プロジェクト個人設定が全体既定値に優先し、両方空なら `PATH` を検索します。基本着色は Runtime 不要です。バイナリ交換後は言語サーバーを再起動します。
 
+自動検出では `PATH` 上の古い環境や不完全な環境を飛ばし、必要なバージョンがそろった最初の Runtime を使います。明示的に指定したパスは保持されます。バージョンが合わない場合は、VeroScript の設定から対応する Runtime を選び直してください。
+
 Runtime を更新・移動するときは、`Vm/` と対応するネイティブライブラリを含む展開先全体を保持します。
 既定の VM はツール側が提供するため、IDE に追加の設定は不要です。
 

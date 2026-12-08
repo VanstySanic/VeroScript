@@ -12,6 +12,8 @@ VeroScript 是一门跨平台、可嵌入的脚本语言，提供编译器、标
 
 ## 快速开始
 
+VeroScript 仍处于早期开发阶段，新版本可能引入向后不兼容的变更。升级前请查阅[发行说明](../Releases/zh-CN/index.md)，了解兼容性变化及所需的迁移步骤。
+
 1. 查看 [Runtime 下载](https://github.com/VanstySanic/VeroScript/releases)，按操作系统和 CPU 架构选择发行包。如无匹配的包，参阅[源码构建指南](../../../VeroScriptInstaller/Resources/Docs/Developer/zh-CN/build-and-bundle.md)。
 2. [安装或解压 Runtime](../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md)，并让终端可以通过 `PATH` 找到 `veroscript`。
 3. [运行第一个脚本](../Tutorials/zh-CN/getting-started/01-first-script.md)，在终端中查看 `hello, VeroScript`。

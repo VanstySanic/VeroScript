@@ -9,7 +9,7 @@ Registration does not initialize SDL. Create and operate services on the applica
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -25,7 +25,7 @@ See [VeroScriptGraphics — Resources and 2D drawing — Use the installed nativ
 
 See [VeroScriptPlatform — Foundation — Multiple input devices](../../../../../../VeroScriptPlatform/Resources/Docs/User/en-US/index.md#input-device-snapshots).
 
-Disconnection, focus/lifecycle changes and window destruction clear affected keys/contacts, emitting synthetic releases/cancellations before the reason event. `ClearInputState(windowId)` clears a window, or all for zero, discards queued normalized input for that scope and emits `InputStateReset`. A host-submitted reset preserves subsequent event order. A synthetic global reset also signals notification loss: clear local captures/pressed state and re-enumerate. External services have independent host-fed state. SDL reconciles touch topology during pumping/enumeration every 250 ms; keyboard/mouse changes follow ordered SDL events. Dedicated pen devices are outside this implementation. Versions remain unchanged; rebuild native hosts and providers together.
+Disconnection, focus/lifecycle changes and window destruction clear affected keys/contacts, emitting synthetic releases/cancellations before the reason event. `ClearInputState(windowId)` clears a window, or all for zero, discards queued normalized input for that scope and emits `InputStateReset`. A host-submitted reset preserves subsequent event order. A synthetic global reset also signals notification loss: clear local captures/pressed state and re-enumerate. External services have independent host-fed state. SDL reconciles touch topology during pumping/enumeration every 250 ms; keyboard/mouse changes follow ordered SDL events. Dedicated pen devices are outside this implementation. Rebuild native hosts and providers together.
 
 See [VeroScriptPlatform — Foundation — Multiple input devices](../../../../../../VeroScriptPlatform/Resources/Docs/User/en-US/index.md#input-device-snapshots).
 
@@ -65,7 +65,7 @@ See [VeroScriptPlatform — Foundation — Controllers and feedback](../../../..
 
 ## Audio
 
-When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.3.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
+When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.4.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
 
 Streams start paused and are independent. Recording overflow clears unread data and retains its flag; the audio thread runs no script callbacks. Close streams and drain retirement on the owner thread. A deployed Linux SDK needs a real driver such as ALSA/PulseAudio. Microphone permissions and browser user gestures belong to the host; device availability must be checked on the actual target.
 

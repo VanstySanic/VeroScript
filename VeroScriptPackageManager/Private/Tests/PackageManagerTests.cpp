@@ -65,7 +65,7 @@ namespace
 	J Manifest(const std::string& Name)
 	{
 		return {{"format", "veroscript-package"},
-		    {"formatVersion", "0.1.1"},
+		    {"formatVersion", PackageManifestFormatVersion},
 		    {"name", Name},
 		    {"version", "0.1.1"}};
 	}
@@ -153,7 +153,7 @@ namespace
 		    "minimal data-only distribution");
 		Expect(
 		    !ValidateDistribution(
-		        R"({"format":"veroscript-package","format":"veroscript-package","formatVersion":"0.1.1","name":"test-package","version":"0.1.1"})",
+		        R"({"format":"veroscript-package","format":"veroscript-package","formatVersion":"0.2.1","name":"test-package","version":"0.1.1"})",
 		        Out, E) &&
 		        E.Code == "json-duplicate",
 		    "duplicate JSON keys rejected");
@@ -188,6 +188,36 @@ namespace
 		Compatible["dependencies"]["native-dependency"] = {{"version", "0.1.2"}};
 		Compatible["extensions"]["veroscript.native-dependencies"]["native-dependency"] = std::string(64, 'b');
 		Expect(ValidateDistribution(Compatible.dump(), Out, E), "compatible dynamic entry has independent Core provenance");
+		auto Gui = Compatible;
+		Gui["entries"]["modules"]["gui/api.vs"] = "scripts/api.vs";
+		auto& GuiEntry = Gui["entries"]["native"][0];
+		GuiEntry["roles"] = {"bindings", "compiler", "cli"};
+		GuiEntry["sourceExtensions"] = {{".vswml", J::array({"gui/api.vs"})}};
+		GuiEntry["analysisImports"] = {{"Widget", J::array({"gui/api.vs"})}};
+		GuiEntry["analysisSafe"] = true;
+		GuiEntry["commandLine"] = {{"commands", J::array({"gui-check", "gui-run"})},
+		    {"compileOnly", J::array({"gui-check"})}};
+		Expect(ValidateDistribution(Gui.dump(), Out, E), "GUI compiler analysis and CLI metadata");
+		auto NoCliInputs = Gui;
+		auto& NoCliEntry = NoCliInputs["entries"]["native"][0];
+		NoCliEntry.erase("commandLine");
+		Expect(!ValidateDistribution(NoCliInputs.dump(), Out, E) && E.Code == "command-line",
+		    "CLI role requires a manifest advertisement");
+		NoCliEntry["commandLine"] = J::object();
+		Expect(!ValidateDistribution(NoCliInputs.dump(), Out, E) && E.Code == "command-line",
+		    "CLI advertisement explicitly lists commands or options");
+		NoCliEntry["commandLine"] = {{"commands", J::array()}, {"options", J::object()}};
+		Expect(ValidateDistribution(NoCliInputs.dump(), Out, E), "CLI advertisement can explicitly declare no inputs");
+		for (const auto& Invalid : std::vector<std::pair<const char*, J>>{
+		         {"analysisSafe", "true"}, {"analysisImports", J::array()},
+		         {"sourceExtensions", {{".vs", J::array()}}}, {"roles", J::array({"bindings", "cli"})},
+		         {"commandLine", {{"commands", J::array({"gui-run"})}, {"compileOnly", J::array({"gui-check"})}}}})
+		{
+			auto InvalidGui = Gui;
+			InvalidGui["entries"]["native"][0][Invalid.first] = Invalid.second;
+			Expect(!ValidateDistribution(InvalidGui.dump(), Out, E),
+			    "invalid GUI native metadata: " + std::string(Invalid.first));
+		}
 		auto Broken = Compatible;
 		Broken["entries"]["native"][0].erase("coreBuild");
 		Expect(!ValidateDistribution(Broken.dump(), Out, E) && E.Code == "native-abi", "compatible entry requires build provenance");
@@ -261,7 +291,7 @@ namespace
 		     Cache = Root / "cache";
 		fs::create_directories(Project);
 		auto M = Manifest("test-math");
-		M["requires"]["features"] = J::array({J{{"id", "veroscript.package-manager"}, {"version", "0.1.1"}}});
+		M["requires"]["features"] = J::array({J{{"id", "veroscript.package-manager"}, {"version", PackageManagerCapabilityVersion}}});
 		M["entries"]["modules"]["sample/math.vs"] = "scripts/math.vs";
 		Write(Vendor / "veroscript-package.json", M.dump(2));
 		Write(Vendor / U8Path("scripts/math.vs"), "export int answer(){return 42;}");
@@ -430,13 +460,18 @@ namespace
 			{
 				Q.CheckCancelled();
 			}
+			if (const auto Failure = TransportErrors.find(Q.Url); Failure != TransportErrors.end())
+			{
+				E = Failure->second;
+				return false;
+			}
 			auto I = Data.find(Q.Url);
 			if (I == Data.end())
 			{
 				R.Status = 404;
 				R.Body = J{{"code", "not-found"},
 				    {"message", "fixture resource not found"},
-				    {"sourceId", "test.source"}}
+				    {"sourceId", MissingSource}}
 				             .dump();
 				return true;
 			}
@@ -491,7 +526,221 @@ namespace
 		mutable std::vector<std::string> Calls;
 
 		std::map<std::string, std::string> Data;
+		std::map<std::string, FDiagnostic> TransportErrors;
+		std::string MissingSource = "test.source";
 	};
+	void PackageContractTests(const fs::path& Root)
+	{
+		FPackageManager Manager;
+		FResult Result;
+		FDiagnostic Error;
+		const auto Registry = std::make_shared<FRegistry>();
+		auto Distribution = Manifest("capability-lib");
+		std::string Canonical;
+		Expect(ValidateDistribution(Distribution.dump(), Canonical, Error), "current distribution contract is accepted");
+		for (const auto* PreviousFormat : {"0.1.1", "0.2.0"})
+		{
+			auto Legacy = Distribution;
+			Legacy["formatVersion"] = PreviousFormat;
+			Expect(!ValidateDistribution(Legacy.dump(), Canonical, Error) && Error.Code == "manifest-format",
+			    std::string("distribution contract is rejected for version ") + PreviousFormat);
+		}
+
+		Distribution["version"] = "1.0.0";
+		Distribution["requires"]["features"] = J::array({J{{"id", "veroscript.package-manager"}, {"version", "=0.4.1"}}});
+		const auto Artifacts = Root / "contracts-registry";
+		Registry->Add(Artifacts, Distribution);
+		Distribution["version"] = "2.0.0";
+		Distribution["requires"]["features"].front()["version"] = "=0.1.1";
+		Registry->Add(Artifacts, Distribution);
+
+		auto Project = Detail::NewProject("contract-project");
+		Project["packageManager"]["registries"]["official"] = {{"id", "test.source"}, {"api", "https://fixture.invalid/api"}};
+		FRequest Request;
+		Request.Operation = EOperation::Install;
+		Request.Environment.CacheDirectory = NativePathText(Root / "contracts-cache");
+		Request.Options.Transport = Registry;
+		const auto SelectProject = [&](const char* Name)
+		{
+			const auto Directory = Root / Name;
+			Write(Directory / "veroscript-project.json", Project.dump());
+			Request.Environment.Root = NativePathText(Directory);
+			return Directory;
+		};
+		const auto SelectedCompatible = [&]()
+		{
+			return Result.Environment && Result.Environment->GetPackages().size() == 1 &&
+			    Result.Environment->GetPackages().front().Version == "1.0.0";
+		};
+		const auto Online = SelectProject("contracts-online");
+		Request.Arguments = {"capability-lib"};
+		const bool Installed = Manager.Execute(Request, Result, Error) && SelectedCompatible();
+		Expect(Installed, "online install selects the package matching capability 0.4.1");
+		if (Installed)
+		{
+			const auto Lock = Online / "veroscript.lock";
+			const auto State = Online / ".veroscript" / "state.json";
+			const auto OriginalLock = Detail::Read(Lock, 1 << 20);
+			Expect(Read(Lock).at("formatVersion") == "0.2.1" && Read(State).at("formatVersion") == "0.2.1",
+			    "install writes both current format versions");
+			const auto Calls = Registry->Calls.size();
+			Request.Arguments.clear();
+			Request.Options.Locked = true;
+			Request.Options.Offline = true;
+			Expect(Manager.Execute(Request, Result, Error) && SelectedCompatible() &&
+			        Detail::Read(Lock, 1 << 20) == OriginalLock && Registry->Calls.size() == Calls,
+			    "locked offline restore keeps exact identity and does not call the transport");
+			SelectProject("contracts-offline");
+			Request.Arguments = {"capability-lib"};
+			Request.Options.Locked = false;
+			Expect(Manager.Execute(Request, Result, Error) && SelectedCompatible() && Registry->Calls.size() == Calls,
+			    "offline candidate selection applies the same capability rule");
+		}
+
+		SelectProject("contracts-local");
+		Request.Options.Offline = false;
+		Request.Arguments = {NativePathText(Artifacts / "capability-lib-2.0.0.zip")};
+		Expect(!Manager.Execute(Request, Result, Error) && Error.Code == "installer-feature",
+		    "local archive rejects the incompatible manager capability");
+
+		for (const auto& LegacyRecord : {std::pair{"veroscript.lock", "veroscript-lock"},
+		         std::pair{"state.json", "veroscript-installation"},
+		         std::pair{"transaction.json", "veroscript-package-transaction"}})
+		{
+			const auto Directory = SelectProject(LegacyRecord.second);
+			const auto Management = Directory / ".veroscript";
+			const auto Record = std::string_view(LegacyRecord.first) == "veroscript.lock"
+			    ? Directory / LegacyRecord.first
+			    : Management / LegacyRecord.first;
+			const std::string Format = LegacyRecord.second;
+			const std::string Expected = Format == "veroscript-lock" ? "lock-format" :
+			    Format == "veroscript-installation" ? "state-format" : "recovery-invalid";
+			Request.Arguments.clear();
+			for (const auto* PreviousFormat : {"0.1.1", "0.2.0"})
+			{
+				const auto Bytes = J{{"format", Format}, {"formatVersion", PreviousFormat},
+				    {"management", NativePathText(Management)}, {"phase", "applying"}, {"writes", J::array()}}.dump();
+				Write(Record, Bytes);
+				const auto Calls = Registry->Calls.size();
+				const auto RejectBeforeWrites = [&]()
+				{
+					return !Manager.Execute(Request, Result, Error) && Error.Code == Expected &&
+					    Detail::Read(Record, 1 << 20) == Bytes && Registry->Calls.size() == Calls &&
+					    !fs::exists(Management / "manager.lock") &&
+					    !fs::exists(Management / "packages");
+				};
+				const auto Description = Format + " version " + PreviousFormat;
+				Request.Operation = EOperation::Install;
+				Request.Options.Locked = false;
+				Expect(RejectBeforeWrites(), Description + " rejected before ordinary install writes");
+				Request.Options.Locked = true;
+				Expect(RejectBeforeWrites(), Description + " rejected before locked install writes");
+				Request.Operation = EOperation::Clean;
+				Request.Options.Locked = false;
+				Expect(RejectBeforeWrites(), Description + " rejected before cleanup or journal replay");
+			}
+		}
+	}
+	void MissingPackageListTests(const fs::path& Root)
+	{
+		const std::string Api = "https://fixture.invalid/api";
+		const auto Registry = std::make_shared<FRegistry>();
+		const auto Packages = Root / "missing-list-registry";
+		auto App = Manifest("fallback-app");
+		App["version"] = "1.0.0";
+		Registry->Add(Packages, App);
+		App["version"] = "2.0.0";
+		App["dependencies"]["middle-lib"] = {{"version", "*"}};
+		Registry->Add(Packages, App);
+		auto Middle = Manifest("middle-lib");
+		Middle["dependencies"]["missing-lib"] = {{"version", "*"}};
+		Registry->Add(Packages, Middle);
+
+		auto Project = Detail::NewProject("missing-list-project");
+		Project["packageManager"]["registries"]["official"] = {{"id", "test.source"}, {"api", Api}};
+		FRequest Q;
+		Q.Environment.CacheDirectory = NativePathText(Root / "missing-list-cache");
+		Q.Options.Transport = Registry;
+		const auto SelectProject = [&](const char* Name, const J& Content)
+		{
+			const auto Path = Root / Name;
+			Write(Path / "veroscript-project.json", Content.dump());
+			Q.Environment.Root = NativePathText(Path);
+			return Path;
+		};
+		const auto Online = SelectProject("missing-list-online", Project);
+		Q.Arguments = {"fallback-app"};
+		FPackageManager Manager;
+		FResult Result;
+		FDiagnostic Error;
+		const auto SelectedLower = [&]()
+		{
+			return Result.Environment && Result.Environment->GetPackages().size() == 1 &&
+			    Result.Environment->GetPackages().front().Version == "1.0.0";
+		};
+		const bool OnlineReady = Manager.Execute(Q, Result, Error) && SelectedLower();
+		Expect(OnlineReady, "a confirmed missing transitive package list permits an older candidate");
+		if (!OnlineReady) return;
+		const auto Offline = SelectProject("missing-list-offline", Project);
+		const auto Calls = Registry->Calls.size();
+		Q.Options.Offline = true;
+		const bool OfflineReady = Manager.Execute(Q, Result, Error) && SelectedLower();
+		Expect(OfflineReady && Registry->Calls.size() == Calls,
+		    "missing offline list permits the complete cached candidate without requests");
+		if (!OfflineReady) return;
+
+		Q.Arguments = {"missing-lib"};
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "offline-missing" &&
+		        Error.Package == "missing-lib" && Error.Source == "test.source" &&
+		        Error.DependencyChain == std::vector<std::string>{"missing-lib"},
+		    "missing offline root retains package and source");
+		Q.Options.Offline = false;
+		Q.Environment.Root = NativePathText(Online);
+		const auto Lock = Online / "veroscript.lock", State = Online / ".veroscript" / "state.json";
+		const auto BeforeLock = Detail::Read(Lock, 1 << 20), BeforeState = Detail::Read(State, 1 << 20);
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "not-found" &&
+		        Error.Package == "missing-lib" && Error.Source == "test.source" &&
+		        Error.DependencyChain == std::vector<std::string>{"missing-lib"} &&
+		        J::parse(Error.DetailsJson).at("status") == 404,
+		    "missing registry root retains package, source and HTTP error");
+		Expect(Detail::Read(Lock, 1 << 20) == BeforeLock && Detail::Read(State, 1 << 20) == BeforeState,
+		    "failed root lookup preserves the existing lock and install state");
+
+		const auto Forced = SelectProject("missing-list-forced", Project);
+		Q.Arguments = {"fallback-app@2.0.0"};
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "not-found" &&
+		        Error.DependencyChain == std::vector<std::string>{"fallback-app", "middle-lib", "missing-lib"} &&
+		        !fs::exists(Forced / "veroscript.lock"),
+		    "exhausted transitive lookup reports the chain from the project root");
+
+		Q.Arguments = {"fallback-app"};
+		Registry->TransportErrors[Api + "/packages/missing-lib"] = {"http-transfer", {}, "fixture transport failed"};
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "http-transfer",
+		    "transport failure cannot downgrade a candidate");
+		Registry->TransportErrors[Api + "/packages/missing-lib"] = {"not-found", {}, "transport diagnostic only"};
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "not-found" && Error.DependencyChain.empty(),
+		    "transport diagnostic code cannot impersonate an authoritative 404");
+		Registry->TransportErrors.clear();
+		Registry->MissingSource = "other.source";
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "not-found" && Error.DependencyChain.empty(),
+		    "404 from an unconfirmed logical source cannot downgrade a candidate");
+		Registry->MissingSource = "test.source";
+		Registry->Data.erase(Api + "/packages/middle-lib/versions/0.1.1");
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "not-found" && Error.DependencyChain.empty(),
+		    "version-detail 404 remains a terminal failure");
+
+		const auto Locked = SelectProject("missing-list-locked", Read(Offline / "veroscript-project.json"));
+		const auto Pinned = Detail::Read(Offline / "veroscript.lock", 1 << 20);
+		Write(Locked / "veroscript.lock", Pinned);
+		Q.Arguments.clear();
+		Q.Options.Offline = Q.Options.Locked = true;
+		Q.Environment.CacheDirectory = NativePathText(Root / "missing-list-empty-cache");
+		const auto LockedCalls = Registry->Calls.size();
+		Expect(!Manager.Execute(Q, Result, Error) && Error.Code == "offline-missing" &&
+		        Registry->Calls.size() == LockedCalls &&
+		        Detail::Read(Locked / "veroscript.lock", 1 << 20) == Pinned,
+		    "locked install with missing archive preserves the exact identity and fails");
+	}
 	void RequirementsTests(const fs::path& Root)
 	{
 		auto Area = Root / U8Path("requirements 路径 with spaces"), Lists = Area / "lists";
@@ -1483,7 +1732,7 @@ namespace
 	{
 		const auto Project = Root / "incomplete-project";
 		const auto Journal = Project / ".veroscript" / "transaction.json";
-		Write(Journal, J{{"format", "veroscript-package-transaction"}, {"formatVersion", "0.1.1"}, {"management", NativePathText(Journal.parent_path())}, {"phase", "applying"}, {"writes", J::array()}}.dump());
+		Write(Journal, J{{"format", "veroscript-package-transaction"}, {"formatVersion", Detail::TransactionFormatVersion}, {"management", NativePathText(Journal.parent_path())}, {"phase", "applying"}, {"writes", J::array()}}.dump());
 		FRunEnvironmentRequest Q;
 		Q.StartupDirectory = NativePathText(Project);
 		Q.EntryFile = NativePathText(Project / "main.vs");
@@ -1539,7 +1788,7 @@ namespace
 			    J{{"format", "veroscript-component"}, {"formatVersion", "0.1.1"}, {"role", Role},
 			        {"root", ".."}, {"target", Detail::TargetJson(HostTargetContext())}}
 			        .dump());
-			Write(Log, J{{"format", "veroscript-package-transaction"}, {"formatVersion", "0.1.1"}, {"management", NativePathText(Log.parent_path())}, {"phase", "applying"}, {"writes", J::array()}}.dump());
+			Write(Log, J{{"format", "veroscript-package-transaction"}, {"formatVersion", Detail::TransactionFormatVersion}, {"management", NativePathText(Log.parent_path())}, {"phase", "applying"}, {"writes", J::array()}}.dump());
 			Q.Selection = {};
 			Q.StartupDirectory = NativePathText(Startup);
 			Q.EntryFile = NativePathText(Startup / "main.vs");
@@ -3127,7 +3376,7 @@ export void register_extension(std::compiler::registration reg){
 			    {"artifact", {{"sha256", Detail::Id(M)}, {"manifestSha256", Detail::Id(M)}}},
 			    {"dependencies", Dependencies}, {"usage", J::array({"runtime"})}};
 		};
-		J Lock = {{"format", "veroscript-lock"}, {"formatVersion", "0.1.1"},
+		J Lock = {{"format", "veroscript-lock"}, {"formatVersion", PackageLockFormatVersion},
 		    {"target", Detail::TargetJson(HostTargetContext())},
 		    {"packages", J::array({Package(Parent, J::array({"locked-child"})), Package(Child, J::array())})}};
 		auto Project = Detail::NewProject("locked-array-project");
@@ -3974,7 +4223,7 @@ export void register_extension(std::compiler::registration reg){
 		}
 		Q.Options.Message = {};
 		const auto JournalPath = U8Path(Layout.Management) / "transaction.json";
-		J Completed = {{"format", "veroscript-package-transaction"}, {"formatVersion", VeroScript::Packages::FormatVersion},
+		J Completed = {{"format", "veroscript-package-transaction"}, {"formatVersion", Detail::TransactionFormatVersion},
 		    {"management", Layout.Management}, {"phase", "committed"}, {"writes", J::array()}};
 		std::map<fs::path, std::string> CommittedRecords;
 		for (const auto& Path : {U8Path(Layout.Requirements), U8Path(Layout.Lockfile), U8Path(Layout.State),
@@ -4136,7 +4385,7 @@ export void register_extension(std::compiler::registration reg){
 		    {{"path", NativePathText(State)}, {"old", nullptr}, {"new", "new state"}}});
 		const auto Journal = [&](const char* Phase)
 		{
-			return J{{"format", "veroscript-package-transaction"}, {"formatVersion", VeroScript::Packages::FormatVersion},
+			return J{{"format", "veroscript-package-transaction"}, {"formatVersion", Detail::TransactionFormatVersion},
 			    {"management", L.Management}, {"phase", Phase}, {"writes", Writes}};
 		};
 		for (const auto* Phase : {"applying", "rollback", "committed"})
@@ -5365,6 +5614,8 @@ int main(int Argc, char** Argv)
 		ExplicitRootSourceTests(Root);
 		std::cerr << "SUITE: RemoteTests\n";
 		RemoteTests(Root);
+		MissingPackageListTests(Root);
+		PackageContractTests(Root);
 		RegistryDependencyDigestTests(Root, true);
 		RegistryDependencyDigestTests(Root, false);
 		RequirementsTests(Root);

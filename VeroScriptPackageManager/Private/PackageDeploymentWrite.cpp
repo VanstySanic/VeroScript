@@ -131,7 +131,7 @@ namespace VeroScript::Packages
 			FTempDirectory Temp(Output.parent_path());
 			const auto Root = Temp.Path / "deployment";
 			fs::create_directories(Root);
-			J D{{"format", "veroscript-deployment"}, {"formatVersion", FormatVersion},
+			J D{{"format", "veroscript-deployment"}, {"formatVersion", DeploymentFormatVersion},
 			    {"target", TargetJson(Impl->Layout.Target)}, {"usage", Usage}, {"roots", RootSet},
 			    {"services", Impl->Project.value("services", J::object())}, {"packages", J::array()}, {"applications", J::array()}};
 			std::map<std::string, J> Locked;

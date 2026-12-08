@@ -2,7 +2,7 @@
 
 [교체 가능한 VM 백엔드](vm-backends.md)
 
-바이트코드 식별자는 고정된 `VSBC`입니다. 형식 버전은 제품 버전을 따르며 현재 `0.3.1`입니다. 이전 개발 빌드의 산출물은 다시 생성해야 합니다.
+바이트코드의 식별자는 고정된 `VSBC`이며 형식 버전은 독립적으로 관리합니다. 이전 개발 빌드의 산출물은 일치하는 도구로 다시 생성하세요.
 
 코어는 lexer, parser, AST, preprocessor, compiler, bytecode, VM, code generation, JIT, module, package, debugger, host binding, reflection, serialization, concurrency, mutation, localization을 소유합니다.
 

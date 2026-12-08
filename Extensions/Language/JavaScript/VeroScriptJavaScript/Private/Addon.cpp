@@ -14,6 +14,14 @@ namespace VeroScript::JavaScript
 	{
 	}
 
+	FStatusError FStatusError::ScriptExit(int32_t Code)
+	{
+		FStatusError Error(VS_INTEROP_STATUS_ENGINE_ERROR,
+			"Script requested exit with code " + std::to_string(Code));
+		Error.ExitCode = Code;
+		return Error;
+	}
+
 	void Check(napi_env Env, napi_status Status)
 	{
 		if (Status == napi_ok)
@@ -45,6 +53,10 @@ namespace VeroScript::JavaScript
 			Check(Env, napi_create_error(Env, nullptr, Text(Env, std::string_view(Error.what())), &Exception));
 			Put(Env, Exception, "name", Text(Env, "VeroScriptError"));
 			Put(Env, Exception, "status", Number(Env, Error.Status));
+			if (Error.ExitCode)
+			{
+				Put(Env, Exception, "exitCode", Number(Env, *Error.ExitCode));
+			}
 			napi_throw(Env, Exception);
 		}
 		catch (const FPendingException&)

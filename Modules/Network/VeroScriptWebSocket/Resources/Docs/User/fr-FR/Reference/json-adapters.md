@@ -5,7 +5,7 @@ VeroScriptWebSocket COMPONENTS Json, cible VeroScript::WebSocketJson, en-tête V
 ## Exemples
 
 ```cmake
-find_package(VeroScriptWebSocket 0.3.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptWebSocket 0.4.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::WebSocketJson)
 ```
 

@@ -9,7 +9,7 @@ ZIP ルートに veroscript-package.json を置きます。名前は小文字英
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## ネイティブ項目と CLI パッケージ
 
+ネイティブエントリーの `compiler` ロールでは、`sourceExtensions` と `analysisImports` を宣言できます。`analysisSafe` を `true` にするには、動的リンクと宣言済みのソース拡張子が必要です。`cli` ロールでは入力プログラムを実行せずにコンパイルするコマンドを `commandLine.compileOnly` に指定できます。指定した名前はすべて `commandLine.commands` にも含めます。
+
 `entries.native` では `id`、`path`、`linkage`、`roles` が必須です。`componentVersion` はネイティブ記述子のバージョンを検証します。bindings/compiler 項目の解析には `componentVersion` と `catalog` の両方が必要です。対応ロールは `bindings`、`compiler`、`provider`、`cli` で、集合が問い合わせたライブラリー記述子と一致する必要があります。
 
 `target.os`、`target.arch`、`target.environment` に OS、アーキテクチャー、環境を指定します。対象の Runtime の情報は `veroscript env --json` で確認できます。ネイティブ拡張用の ABI 項目を二つのうち一方から選びます。
@@ -84,6 +86,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 - 互換動的パッケージでは `target.abis["native-extension-compat"]` と、`requires.core` に具体的な Core バージョン条件を設定します。各ネイティブ項目には `linkage: "dynamic"`、`componentVersion`、`coreBuild` が必要です。項目の `coreBuild` はライブラリーの生成に使った Core ビルドを識別します。利用側ホストのビルドも固定する場合は `target.coreBuild` を設定します。
 
 `cli` 項目は CLI ホストサービスへコマンドとオプションを登録します。選択環境でインストールして有効化すると登録名で直接使え、ライブラリー選択は不要です。無効化したパッケージはコマンド探索に寄与しません。CLI 専用項目は解析とサービスを持たないホストでは省略します。bindings/compiler を兼ねる場合は通常どおり解析カタログとコンポーネントバージョンが必要です。インストールでは通常の不変成果物とローダーメタデータを検証します。
+
+`cli` ロールの各エントリーでは、`entries.native[].commandLine` でコマンドまたはオプションを宣言する必要があります。`commands` にはコマンド名を指定します。`options` では `--` を除いた長いオプション名に、値を 1 つ取る場合は `true`、フラグの場合は `false` を指定します。CLI 入力がない場合は `"commands": []` または `"options": {}` を明示します。基本ヘルプはマニフェストを読み取ります。コマンドやオプションを要求すると、その宣言元のエントリーが有効になります。コマンド名だけを入力した場合は、同名のファイルよりコマンドが優先されます。ファイルを指定するには `./name` または `-- name` を使います。
 
 [コマンドの使用方法](../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/index.md)
 
@@ -96,7 +100,7 @@ VeroScript の公式インストールパッケージ名は `vs-` 接頭辞を�
 JIT およびスクリプト対応の基盤モジュールの配布物には、製品ディレクトリを含むポータブル ZIP/tar に加えて、インストール可能な `.vspkg` があります。インストールできるのは、ルートに `veroscript-package.json` を持つアーカイブだけです。既定のインストール先は現在のプロジェクトです。`--path` は相対または絶対プロジェクトパス、`--root` は Runtime/SDK 環境を選択します。`vs-asmjit` の JIT バックエンド ID は `asmjit` です。
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

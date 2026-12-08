@@ -9,7 +9,7 @@ Keep veroscript-package.json at the ZIP root. Names use 2–64 lowercase letters
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## Native entries and CLI packages
 
+A native `compiler` entry can declare `sourceExtensions` and `analysisImports`. Setting `analysisSafe` to `true` requires dynamic linkage and declared source extensions. A `cli` entry can list commands that compile without running the input program in `commandLine.compileOnly`. Each name in that list must also appear in `commandLine.commands`.
+
 Native entries require `id`, `path`, `linkage` and `roles` in `entries.native`. The `componentVersion` field checks the native descriptor version; analysis of bindings/compiler entries requires both it and `catalog`. Supported role strings are `bindings`, `compiler`, `provider` and `cli`; the manifest role set must match the queried library descriptor.
 
 Declare the OS, architecture and environment in `target.os`, `target.arch` and `target.environment`. Use `veroscript env --json` to inspect the intended Runtime's target information. Choose one of the two native-extension ABI fields.
@@ -91,7 +93,7 @@ Official VeroScript installable packages use the `vs-` prefix, for example `vs-a
 
 Native entry IDs use lowercase ASCII letters/digits separated by single hyphens, with no leading/trailing hyphen. The schema accepts 2–64 characters; a native descriptor stores 64 bytes including its NUL terminator, so use at most 63 characters for an actual native module. The declared ID must equal the descriptor and any expected ID. `entries.backends[].module` refers to a declared native provider ID, not a host service ID.
 
-An entry with the `cli` role can advertise its commands and options in `entries.native[].commandLine`. Use `commands` for the registered command names and `options` for bare long option names mapped to a boolean. Use `true` for an option that takes one value and `false` for a flag. Basic help reads these declarations without registering the extension. Requests for older modules without declarations use legacy discovery limited to those modules and requested advertised entries. A bare command name retains command precedence when a file has the same name. Use `./name` or `-- name` to select the file explicitly.
+Every entry with the `cli` role declares its commands or options in `entries.native[].commandLine`. Use `commands` for registered command names and `options` for bare long option names mapped to a boolean. Use `true` for an option that takes one value and `false` for a flag. To advertise no CLI inputs, declare `"commands": []` or `"options": {}`. Basic help reads the manifest. A requested command or option activates its declaring entry. A bare command name takes precedence over a file of the same name. Use `./name` or `-- name` to select the file explicitly.
 
 A native entry combining `cli` with bindings or another required role can publish a deferred registrar during `Create` using `Packages::IDeferredCommandLineExtensionService` from `VeroScriptPackageCommandLine.h`. Request `veroscript.cli.deferred` at version `0.3.1` and supply a function plus state owned by the native instance. The package host invokes the function once when it selects the advertised CLI role, even if the bindings are already active. Keep CLI-specific service lookup and descriptor registration in that function. An explicitly loaded extension can fall back to the existing `veroscript.cli` service when the deferred service is absent.
 
@@ -100,7 +102,7 @@ A native entry combining `cli` with bindings or another required role can publis
 JIT and script-enabled foundation releases provide installable `.vspkg` files alongside the existing portable ZIP/tar archives with a product directory. Only an archive with a root `veroscript-package.json` is installable. Installation defaults to the current project; `--path` accepts a relative or absolute project path and `--root` selects a Runtime/SDK environment.
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

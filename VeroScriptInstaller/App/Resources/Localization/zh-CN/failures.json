@@ -12,7 +12,7 @@
   "FailureDestinationConflict": "目标目录与其他位置重叠或存在文件冲突。请选择空目录，或先移走冲突的用户文件再重试。",
   "FailureBusy": "其他安装程序正在使用此安装。请等待其完成后重试。",
   "FailureRecoveryRequired": "存在未完成的安装事务。请在安装位置页选中该事务并恢复，再重试。",
-  "FailureLegacyRecoveryUncertain": "无法确认旧版安装器留下的目录属于该事务。日志和暂存文件已保留。请先核对文件与备份，再使用创建该事务的原版安装器处理。",
+  "FailureUnsupportedDataSchema": "安装记录或事务日志的格式缺失或不受支持。请使用原版安装器或维护程序处理，或选择独立目录重新安装。",
   "FailurePathRecoveryUncertain": "无法确认中断的用户 PATH 写入是否完成。当前值和日志已保留。请核对日志记录的值，再重试恢复。",
   "FailureLegacyPathRecoveryUncertain": "旧版日志只记录了 PATH 变更意图，无法确认是否已写入。当前 PATH、安装文件和日志已保留。请核对记录中的条目，再使用创建该事务的原版安装器处理。",
   "FailureRollbackContentsChanged": "无法确认已移入安装目录的文件仍与暂存内容一致。文件和恢复日志已保留，请核对改动后再重试。",

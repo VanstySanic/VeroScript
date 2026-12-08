@@ -1634,5 +1634,11 @@ namespace VeroScript
 		{
 			return nullptr;
 		}
+		// An exit can complete a nested call without producing a return value.
+		virtual bool TryGetRequestedExitCode(std::int32_t& OutCode) const noexcept
+		{
+			(void)OutCode;
+			return false;
+		}
 	};
 }

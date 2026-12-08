@@ -54,8 +54,8 @@ UDP 保留零长度报文，截断结果同时提供实际返回长度、原报�
 
 ## 原生 SDK 与部署
 
-安装后按需分别使用 `find_package(VeroScriptNetwork 0.3.1 EXACT CONFIG REQUIRED)`、
-`find_package(VeroScriptHttp 0.3.1 EXACT CONFIG REQUIRED)`、`find_package(VeroScriptWebSocket 0.3.1 EXACT CONFIG REQUIRED)`，
+安装后按需分别使用 `find_package(VeroScriptNetwork 0.4.1 EXACT CONFIG REQUIRED)`、
+`find_package(VeroScriptHttp 0.4.1 EXACT CONFIG REQUIRED)`、`find_package(VeroScriptWebSocket 0.4.1 EXACT CONFIG REQUIRED)`，
 链接相应的 `VeroScript::Network`、`VeroScript::Http`、`VeroScript::WebSocket`。
 Boost SDK 的导出 target 会自动链接这一依赖；部署时须保留安装在 `lib/veroscript/modules` 的运行时库。
 三个 provider 与运行时应使用相同源码和兼容的编译配置；更新时同步部署配套产物。
@@ -63,28 +63,28 @@ Windows 的独立宿主应将运行时 DLL 放在可执行文件旁；模块加�
 Linux/macOS 的已安装动态模块通过相对 loader 路径查找同目录运行时。
 iOS 仅支持静态注册，运行时随同一宿主映像静态链接；这些平台的实际设备验证仍未完成。
 
-需要静态原生注册 SDK 时，安装数据 SDK 和匹配 Core SDK 后，分别请求 `find_package(VeroScriptNetwork 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)`、
-`find_package(VeroScriptHttp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)` 和
-`find_package(VeroScriptWebSocket 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)`，
+需要静态原生注册 SDK 时，安装数据 SDK 和匹配 Core SDK 后，分别请求 `find_package(VeroScriptNetwork 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)`、
+`find_package(VeroScriptHttp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)` 和
+`find_package(VeroScriptWebSocket 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Bindings)`，
 链接对应的 `VeroScript::NetworkBindings/HttpBindings/WebSocketBindings`。动态扩展安装在 `lib/veroscript/modules`。
 安装 component 分别为 `VeroScriptNetwork`、`VeroScriptHttp`、`VeroScriptWebSocket`，绑定层分别追加 `Bindings`。
-也可使用 `find_package(VeroScriptNetwork 0.3.1 EXACT REQUIRED)` 与对应 Http/WebSocket package。
+也可使用 `find_package(VeroScriptNetwork 0.4.1 EXACT REQUIRED)` 与对应 Http/WebSocket package。
 各 package 的脚本组件名为 `Bindings`。基础包 `VeroScriptNetwork` 只查找自身依赖，不要求 curl，
 也不会隐式加载 Http/WebSocket；协议包各自自动查找基础包。C++ 命名空间为 `VeroScript::Network`，
-脚本命名空间为 `Network`，原生入口 ID 为 `network`。
+脚本命名空间为 `VS::Network`，原生入口 ID 为 `network`。
 
 ## 脚本入口
 
-脚本命名空间为 `Network`，原生入口 ID 为 `network`，CMake 包为 `VeroScriptNetwork`，target 为 `VeroScript::Network`。
+脚本命名空间为 `VS::Network`，原生入口 ID 为 `network`，CMake 包为 `VeroScriptNetwork`，target 为 `VeroScript::Network`。
 
 | 入口 | 主要方法 |
 | --- | --- |
-| `Network::parse_url(text)` / `Network::resolve_url(base, reference)` | URL 值；`scheme/host/port/path/query/fragment/has_query/has_fragment/explicit_port/ipv6/authority/target/to_string/without_fragment` |
-| `Network::percent_encode(text, form)` / `Network::percent_decode(text, form)` | 组件字节编解码；字符串内 NUL 保留 |
-| `Network::create_context(host_driven)` | `poll/shutdown/closed` |
-| `Network::connect(context, host, port, timeout)` | 返回 operation；完成后 `socket()` 取 TCP 句柄 |
-| `Network::listen(context, address, port)` | `port/accept(timeout)/close` |
-| `Network::bind_udp(context, address, port)` | `port/send_to(bytes, address, port, timeout)/receive(limit, timeout)/close` |
+| `VS::Network::parse_url(text)` / `VS::Network::resolve_url(base, reference)` | URL 值；`scheme/host/port/path/query/fragment/has_query/has_fragment/explicit_port/ipv6/authority/target/to_string/without_fragment` |
+| `VS::Network::percent_encode(text, form)` / `VS::Network::percent_decode(text, form)` | 组件字节编解码；字符串内 NUL 保留 |
+| `VS::Network::create_context(host_driven)` | `poll/shutdown/closed` |
+| `VS::Network::connect(context, host, port, timeout)` | 返回 operation；完成后 `socket()` 取 TCP 句柄 |
+| `VS::Network::listen(context, address, port)` | `port/accept(timeout)/close` |
+| `VS::Network::bind_udp(context, address, port)` | `port/send_to(bytes, address, port, timeout)/receive(limit, timeout)/close` |
 
 每个模块的 operation 提供 `done/state/cancel/error/error_code/wait`，以及受检的结果访问。
 `wait(milliseconds)` 的返回值为 0 Completed、1 WaitTimedOut、2 RequiresPoll；观察超时不会取消操作。

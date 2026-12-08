@@ -13,7 +13,7 @@ namespace VeroScript::Packages::Detail
 	void ValidateTransactionJournal(const FEnvironmentLayout& L, const J& Journal, const FWork& W)
 	{
 		if (!Journal.is_object() || Journal.value("format", J{}) != "veroscript-package-transaction" ||
-			Journal.value("formatVersion", J{}) != FormatVersion ||
+			Journal.value("formatVersion", J{}) != TransactionFormatVersion ||
 			Journal.value("management", J{}) != L.Management || !Journal.contains("writes") ||
 			!Journal.at("writes").is_array())
 		{

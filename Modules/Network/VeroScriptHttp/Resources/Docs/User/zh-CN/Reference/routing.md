@@ -39,9 +39,9 @@ if (routes.TryMatch(exchange->Request().Method, exchange->Request().Target, matc
 ## 脚本
 
 ```cpp
-http::router router = http::create_router();
+VS::Http::router router = VS::Http::create_router();
 router.add("GET", "/users/:id", 1);
-http::route_match match = exchange.route(router);
+VS::Http::route_match match = exchange.route(router);
 if (match.found())
 {
 	print(match.parameter_value(0));

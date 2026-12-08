@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptVm.h"
+#include "VeroScriptTaskInitializationScope.h"
 #include "VeroScriptVmCleanup.h"
 #include "VeroScriptExecutionCleanup.h"
 #include "VeroScriptCoroutineInternal.h"
@@ -1468,6 +1469,9 @@ namespace VeroScript
 
 		if (!Module.InitCode.empty())
 		{
+			// Workers initialize their own globals. A task started by those
+			// initializers would start the same initialization again.
+			const VmDetail::FTaskInitializationScope TaskInitialization(WorkerCancellation ? this : nullptr);
 			FCallFrame InitFrame;
 			InitFrame.Function = nullptr;
 			InitFrame.InstructionPointer = 0;
@@ -2728,6 +2732,8 @@ namespace VeroScript
 		const bool bRunModuleInitialization = PersistentState == nullptr || PersistentState->bNeedsModuleInitialization;
 		if (bRunModuleInitialization && !Module.InitCode.empty())
 		{
+			// An eval command shares its top-level code with the init image.
+			const VmDetail::FTaskInitializationScope TaskInitialization(RunMode == ERunMode::EvalOnce ? this : nullptr);
 			bHotReloadModuleInitializing = PersistentState && (!PersistentState->Empty() ||
 			    (InitializationRollback && InitializationRollback->bDeferPublication));
 			if (bHotReloadModuleInitializing)

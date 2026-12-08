@@ -18,10 +18,10 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Executor, ReadOptions, WriteOptions, Task, Progress;
-		if (!Type(S, "Network::file_executor", Executor, Error) || !Type(S, "Network::file_operation", Task, Error) ||
-			!Type(S, "Network::file_progress", Progress, Error) ||
-			!ValueType<Network::FFileReadOptions>(S, "Network::file_read_options", ReadOptions, Error) ||
-			!ValueType<Network::FFileWriteOptions>(S, "Network::file_write_options", WriteOptions, Error))
+		if (!Type(S, "VS::Network::file_executor", Executor, Error) || !Type(S, "VS::Network::file_operation", Task, Error) ||
+			!Type(S, "VS::Network::file_progress", Progress, Error) ||
+			!ValueType<Network::FFileReadOptions>(S, "VS::Network::file_read_options", ReadOptions, Error) ||
+			!ValueType<Network::FFileWriteOptions>(S, "VS::Network::file_write_options", WriteOptions, Error))
 		{
 			return false;
 		}
@@ -55,16 +55,16 @@ namespace VeroScript::NetworkBinding
 							Options.PollInterval = std::chrono::milliseconds(Count(Integer(C, 4)));
 						}
 						return Make(S,
-							"Network::file_executor",
+							"VS::Network::file_executor",
 							FHandle<Network::FFileExecutor>{
 								Owner, std::make_shared<Network::FFileExecutor>(Context(Owner), Options)},
 							O,
 							E);
 					},
 					Error,
-					"Network::file_executor",
-					WithLimits ? std::vector<std::string>{"Network::context", "", "", "", ""}
-							   : std::vector<std::string>{"Network::context"},
+					"VS::Network::file_executor",
+					WithLimits ? std::vector<std::string>{"VS::Network::context", "", "", "", ""}
+							   : std::vector<std::string>{"VS::Network::context"},
 					true))
 			{
 				return false;
@@ -90,15 +90,15 @@ namespace VeroScript::NetworkBinding
 							Network::FFileReadOptions V;
 							V.Path = String(C, 0);
 							V.BaseDirectory = String(C, 1);
-							return Make(S, "Network::file_read_options", std::move(V), O, E);
+							return Make(S, "VS::Network::file_read_options", std::move(V), O, E);
 						}
 						Network::FFileWriteOptions V;
 						V.Path = String(C, 0);
 						V.BaseDirectory = String(C, 1);
-						return Make(S, "Network::file_write_options", std::move(V), O, E);
+						return Make(S, "VS::Network::file_write_options", std::move(V), O, E);
 					},
 					Error,
-					Read ? "Network::file_read_options" : "Network::file_write_options",
+					Read ? "VS::Network::file_read_options" : "VS::Network::file_write_options",
 					{},
 					true) ||
 				!Member(
@@ -258,7 +258,7 @@ namespace VeroScript::NetworkBinding
 						}
 						return StartTask<Network::FFileOperation>(
 							S,
-							"Network::file_operation",
+							"VS::Network::file_operation",
 							V.Context,
 							[&]
 							{
@@ -270,9 +270,9 @@ namespace VeroScript::NetworkBinding
 							E);
 					},
 					Error,
-					"Network::file_operation",
-					Read ? std::vector<std::string>{"Network::file_read_options"}
-						 : std::vector<std::string>{"Network::file_write_options", "Network::readable_stream"},
+					"VS::Network::file_operation",
+					Read ? std::vector<std::string>{"VS::Network::file_read_options"}
+						 : std::vector<std::string>{"VS::Network::file_write_options", "VS::Network::readable_stream"},
 					false,
 					true))
 			{
@@ -330,10 +330,10 @@ namespace VeroScript::NetworkBinding
 				[&S](const auto& C, auto& O, auto& E)
 				{
 					const auto& V = This<FHandle<Network::FFileOperation>>(C);
-					return Make(S, "Network::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
+					return Make(S, "VS::Network::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
 				},
 				Error,
-				"Network::operation") ||
+				"VS::Network::operation") ||
 			!Member(
 				S,
 				Task,
@@ -349,10 +349,10 @@ namespace VeroScript::NetworkBinding
 						E = "File operation has no readable body";
 						return false;
 					}
-					return Make(S, "Network::readable_stream", FReadStreamValue{V.Context, std::move(Reader), {}}, O, E);
+					return Make(S, "VS::Network::readable_stream", FReadStreamValue{V.Context, std::move(Reader), {}}, O, E);
 				},
 				Error,
-				"Network::readable_stream") ||
+				"VS::Network::readable_stream") ||
 			!Member(
 				S,
 				Task,
@@ -361,10 +361,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto& C, auto& O, auto& E)
 				{
-					return Make(S, "Network::file_progress", This<FHandle<Network::FFileOperation>>(C).Value->Progress(), O, E);
+					return Make(S, "VS::Network::file_progress", This<FHandle<Network::FFileOperation>>(C).Value->Progress(), O, E);
 				},
 				Error,
-				"Network::file_progress"))
+				"VS::Network::file_progress"))
 		{
 			return false;
 		}

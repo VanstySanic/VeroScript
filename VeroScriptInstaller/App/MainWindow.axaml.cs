@@ -42,6 +42,7 @@ public partial class MainWindow : Window
 	private string? _pickedRecordPath;
 	private bool _refreshingInstallations;
 	private bool _locationRecordBlocked;
+	private bool _locationRecordUnsupported;
 	private CancellationTokenSource? _operationCancellation;
 	private bool _updateDetected;
 	private bool _synchronizing;
@@ -495,7 +496,9 @@ public partial class MainWindow : Window
 		RecoveryBackupNoticeText.IsVisible = _wizard.Page == InstallerWizardPage.Location
 			&& !LocationValidationText.IsVisible && _recoveredBackupPaths.Count > 0;
 		SetText(LocationValidationText, _operationFailed ? _status?.Render(_localizer) ?? string.Empty
-			: _localizer[_checkingInstallation ? "Wizard.CheckingLocation" : _locationRecordBlocked ? "Wizard.InstallationUnavailable" : "Wizard.InvalidLocation"]);
+			: _localizer[_checkingInstallation ? "Wizard.CheckingLocation"
+				: _locationRecordUnsupported ? "FailureUnsupportedDataSchema"
+				: _locationRecordBlocked ? "Wizard.InstallationUnavailable" : "Wizard.InvalidLocation"]);
 	}
 
 	private void OnComponentChanged(object? sender, RoutedEventArgs eventArgs)
@@ -585,6 +588,8 @@ public partial class MainWindow : Window
 			var explicitlySelected = results.FirstOrDefault(candidate =>
 				PathSafety.RelativePathComparer.Equals(candidate.RecordPath, _selectedRecordPath));
 			var selected = _selectedRecordPath is null ? matchingDestination.FirstOrDefault() : explicitlySelected;
+			_locationRecordUnsupported = selected?.State == InstallationProbeState.UnsupportedDataSchema
+				|| matchingDestination.Any(candidate => candidate.State == InstallationProbeState.UnsupportedDataSchema);
 			var found = selected?.Record is { } owned && owned.Architecture == _manifest.Architecture
 				&& Version.Parse(owned.ProductVersion) <= Version.Parse(_manifest.ProductVersion) ? owned : null;
 			if (found is null && (_selectedRecordPath is not null || selected?.Record is not null)) _locationRecordBlocked = true;
@@ -634,6 +639,7 @@ public partial class MainWindow : Window
 				_existingInstallRecordPath = null;
 				_updateDetected = false;
 				_locationRecordBlocked = _selectedRecordPath is not null;
+				_locationRecordUnsupported = false;
 				ApplyLocalization();
 			}
 		}

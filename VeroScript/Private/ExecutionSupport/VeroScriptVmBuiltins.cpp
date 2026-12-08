@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptVm.h"
+#include "VeroScriptTaskInitializationScope.h"
 #include "TypeSupport/VeroScriptTemplateReflection.h"
 #include "VeroScriptNumericBindings.h"
 #include "VeroScriptStandardLibrary.h"
@@ -18,7 +19,7 @@
 #include "VeroScriptMethodBindingInternal.h"
 #include "VeroScriptModuleMeta.h"
 #include "VeroScriptPath.h"
-#include "VeroScriptRuntime.h"
+#include "VeroScriptNumericConversions.h"
 #include "VeroScriptSourceMetadata.h"
 #include "VeroScriptConsole.h"
 #include "VeroScriptVmInternal.h"
@@ -420,14 +421,23 @@ namespace VeroScript
 					return false;
 				}
 			}
-			if (ActiveModule && (Builtin == EBuiltinId::Spawn || Builtin == EBuiltinId::SpawnResult || Builtin == EBuiltinId::SpawnCallable || Builtin == EBuiltinId::SpawnCallableResult))
+			if (Builtin == EBuiltinId::Spawn || Builtin == EBuiltinId::SpawnResult ||
+			    Builtin == EBuiltinId::SpawnCallable || Builtin == EBuiltinId::SpawnCallableResult)
 			{
-				for (const auto& Type : ActiveModule->GlobalTypeNames)
+				if (VmDetail::FTaskInitializationScope::BlocksSpawn(*this))
 				{
-					if (Variant::ContainsType(*ActiveModule, Type))
+					ReportErrorId("diag.task_spawn_during_initialization");
+					return false;
+				}
+				if (ActiveModule)
+				{
+					for (const auto& Type : ActiveModule->GlobalTypeNames)
 					{
-						ReportErrorId("diag.variant_worker_transfer_unsupported");
-						return false;
+						if (Variant::ContainsType(*ActiveModule, Type))
+						{
+							ReportErrorId("diag.variant_worker_transfer_unsupported");
+							return false;
+						}
 					}
 				}
 			}
@@ -1148,7 +1158,7 @@ namespace VeroScript
 					}
 					if (Runtime::IsNumericValue(Arguments.front()))
 					{
-						Push(static_cast<float>(Runtime::ToDouble(Arguments.front())));
+						Push(Runtime::ToFloat(Arguments.front()));
 						return true;
 					}
 					ReportError("to_float expects numeric or bool argument");
@@ -1663,8 +1673,8 @@ namespace VeroScript
 					}
 					if (!std::holds_alternative<double>(Arguments[0]) && !std::holds_alternative<double>(Arguments[1]) && (std::holds_alternative<float>(Arguments[0]) || std::holds_alternative<float>(Arguments[1])))
 					{
-						const float Left = static_cast<float>(Runtime::ToDouble(Arguments[0]));
-						const float Right = static_cast<float>(Runtime::ToDouble(Arguments[1]));
+						const float Left = Runtime::ToFloat(Arguments[0]);
+						const float Right = Runtime::ToFloat(Arguments[1]);
 						Push(Builtin == EBuiltinId::Min
 						        ? (Left < Right ? Left : Right)
 						        : (Left > Right ? Left : Right));

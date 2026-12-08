@@ -47,6 +47,10 @@ namespace VeroScript
 	    std::string& OutError)
 	{
 		OutError.clear();
+		if (bExitRequested)
+		{
+			return !bHasError;
+		}
 		if (!Callable)
 		{
 			OutError = "cannot invoke an unbound script callable";
@@ -82,6 +86,10 @@ namespace VeroScript
 	    std::string& OutError)
 	{
 		OutError.clear();
+		if (bExitRequested)
+		{
+			return !bHasError;
+		}
 		if (!ActiveModule)
 		{
 			OutError = "script invocation requires an active VM call";
@@ -639,8 +647,7 @@ namespace VeroScript
 		if (bExitRequested)
 		{
 			CleanupAnchor();
-			OutReturn = std::int32_t{0};
-			return true;
+			return !bHasError;
 		}
 
 		FValue ReturnValue = Pop();

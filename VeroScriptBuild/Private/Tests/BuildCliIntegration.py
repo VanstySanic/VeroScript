@@ -6,6 +6,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -26,6 +27,36 @@ def run(*args, cwd, expected=0):
 def artifacts(text):
 	return {target["id"]: {item["output"]: Path(item["path"]) for item in target["artifacts"]}
 			for target in json.loads(text)["targets"]}
+
+
+def extended_windows_path(path):
+	text = str(path)
+	if text.startswith("\\\\?\\"):
+		return path
+	return Path("\\\\?\\UNC\\" + text[2:] if text.startswith("\\\\") else "\\\\?\\" + text)
+
+
+def windows_path_width(path):
+	text = str(path)
+	if text.startswith("\\\\?\\UNC\\"):
+		text = "\\\\" + text[8:]
+	return len(text.removeprefix("\\\\?\\").encode("utf-16-le")) // 2
+
+
+def windows_long_path_root():
+	bases = [Path(tempfile.gettempdir())]
+	if local := os.environ.get("LOCALAPPDATA"):
+		bases.append(Path(local) / "Temp")
+	# A deployed application adds two SHA-256 directories below the cache.
+	sample = Path("vs-bp-xxxxxxxx") / "cache" / ("x" * 64) / ("x" * 64) / "content"
+	for candidate in dict.fromkeys(bases):
+		try:
+			base = candidate.resolve(strict=True)
+			if windows_path_width(base / sample) < 248:
+				return Path(tempfile.mkdtemp(prefix="vs-bp-", dir=base))
+		except OSError:
+			continue
+	raise RuntimeError("Windows long-path tests need a writable short system temporary directory")
 
 
 def configuration_names(args, root):
@@ -66,6 +97,95 @@ def configuration_names(args, root):
 	run(args.cli, "build", "--path", old, "--plan", cwd=root, expected=2)
 
 
+def windows_long_paths(args, root):
+	def long_name(parent, stem, suffix):
+		count = 282 - windows_path_width(parent / (stem + suffix))
+		assert windows_path_width(parent) < 248 and 0 < count < 240, parent
+		return stem + "x" * count + suffix
+
+	def application(entry, output, **extra):
+		return {"kind": "application", "entry": entry, "packageName": "path.fixture",
+				"options": {"version": "0.1.1"}, "output": output, **extra}
+
+	def config(project, targets, default, platform="portable"):
+		(project / "veroscript-build.json").write_text(json.dumps({
+			"format": "veroscript-build", "formatVersion": "0.1.1", "platform": platform,
+			"targets": targets, "defaultTargets": default}), encoding="utf-8")
+
+	def build(project, *options):
+		return run(args.cli, "build", "--path", project, "--json", *options, cwd=root)
+
+	project = root / "长产物 project"
+	project.mkdir()
+	(project / "main.vs").write_text('int main(){print("long-build-ok");return 0;}', encoding="utf-8")
+	release = project / "dist/release/portable"
+	output = long_name(release / "app", "产物-", ".vsapp")
+	custom = long_name(release / "custom", "生成-", ".txt")
+	config(project, {"app": application("main.vs", output),
+		"custom": {"kind": "custom", "provider": "process",
+			"outputs": {"text": {"path": custom, "type": "file", "kind": "generic"}},
+			"options": {"program": sys.executable, "arguments": ["-B", "-c",
+				"from pathlib import Path; import sys; "
+				"assert sys.argv[1].startswith('\\\\\\\\?\\\\'); "
+				"Path(sys.argv[1]).write_text('provider-ok', encoding='utf-8')",
+				{"output": "text"}]}}}, ["app"])
+	image = artifacts(build(project))["app"]["main"]
+	assert windows_path_width(image) == 282 and image.name == output and extended_windows_path(image).is_file()
+	assert run(args.cli, image, cwd=root).strip() == "long-build-ok"
+	target = json.loads(build(project))["targets"][0]
+	assert target["cached"] and Path(target["artifacts"][0]["path"]) == image
+	text = artifacts(build(project, "--allow-process", "--target", "custom"))["custom"]["text"]
+	assert windows_path_width(text) == 282 and text.name == custom
+	assert extended_windows_path(text).read_text(encoding="utf-8") == "provider-ok"
+
+	source = root / "长入口 project"
+	code = source / "src/源码"
+	code.mkdir(parents=True)
+	entry = code / long_name(code, "入口-", ".vs")
+	assert windows_path_width(entry) == 282 and windows_path_width(source / "src") < 248
+	extended_windows_path(entry).write_text('import "helper.vs"; int main(){print(marker()); return 0;}', encoding="utf-8")
+	(code / "helper.vs").write_text('export int marker(){return 43;}', encoding="utf-8")
+	config(source, {"app": application(entry.relative_to(source).as_posix(), "source.vsapp",
+										mode="source", files=[{"from": "src", "to": "program"}])}, ["app"])
+	image = artifacts(build(source))["app"]["main"]
+	with zipfile.ZipFile(image) as archive:
+		descriptor = json.loads(archive.read("veroscript-app.json"))
+		assert descriptor["entry"]["path"] == "program/源码/" + entry.name
+	assert run(args.cli, image, cwd=root).strip() == "43"
+
+	# Importing a physical source can use the source loader. A library always
+	# exercises the artifact reader's mapping from the deployment cache.
+	library_dir = root / "long-path library"
+	library_dir.mkdir()
+	(library_dir / "math.vs").write_text('export int marker(){return 44;}', encoding="utf-8")
+	config(library_dir, {"lib": {"kind": "library", "entry": "math.vs",
+		"packageName": "path.library", "output": "math.vslib"}}, ["lib"])
+	library = artifacts(build(library_dir))["lib"]["main"]
+	vendor = root / "path vendor"
+	vendor.mkdir()
+	shutil.copyfile(library, vendor / "math.vslib")
+	(vendor / "veroscript-package.json").write_text(json.dumps({
+		"format": "veroscript-package", "formatVersion": "0.2.1", "name": "path-library",
+		"version": "0.1.1", "entries": {"modules": {"fixture/math.vslib": "math.vslib"}}}), encoding="utf-8")
+	bundle = root / "path bundle"
+	bundle.mkdir()
+	(bundle / "main.vs").write_text('import "fixture/math.vslib"; int main(){print(marker()); return 0;}', encoding="utf-8")
+	run(args.cli, "install", "--path", bundle, "--offline", vendor, cwd=root)
+	config(bundle, {"app": application("main.vs", "source.vsapp", mode="source"),
+		"deployment": {"kind": "deployment", "usage": ["compile", "runtime"], "output": "environment"},
+		"release": {"kind": "bundle", "application": {"target": "app", "output": "main"},
+			"environment": {"mode": "bundled", "artifact": {"target": "deployment", "output": "main"}},
+			"output": "release.vsapp"}}, ["release"], "host")
+	image = artifacts(build(bundle))["release"]["main"]
+	# Materialize uses two SHA-256 directory names and a final content directory.
+	pad = max(0, 220 - windows_path_width(root / "cache" / ("x" * 64) / ("x" * 64) / "content"))
+	cache = root / ("cache" + "x" * pad)
+	assert run(args.runtime, image, "--application-cache", cache, cwd=root).strip() == "44"
+	materialized, = extended_windows_path(cache).rglob("veroscript-deployment.json")
+	imported, = materialized.parent.rglob("math.vslib")
+	assert windows_path_width(materialized.parent) < 248 <= windows_path_width(imported)
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--cli", required=True, type=Path)
@@ -84,6 +204,13 @@ def main():
 	root = Path(tempfile.mkdtemp(prefix="应用 build-", dir=args.work.resolve()))
 	(root / "veroscript-project.json").write_text("unrelated startup-directory configuration", encoding="utf-8")
 	configuration_names(args, root)
+	if sys.platform == "win32":
+		path_root = windows_long_path_root()
+		windows_long_paths(args, path_root)
+		owned_path_root = path_root.resolve(strict=True)
+		if owned_path_root != path_root or not owned_path_root.name.startswith("vs-bp-"):
+			raise AssertionError("long-path test cleanup escaped its exclusively created directory")
+		shutil.rmtree(extended_windows_path(owned_path_root))
 	project = root / "project with spaces"
 	shutil.copytree(args.repo / "VeroScriptBuild/Resources/Examples/hello", project)
 	# Keep construction side effects intact through library relocation and both

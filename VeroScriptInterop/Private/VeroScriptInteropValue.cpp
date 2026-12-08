@@ -6,10 +6,13 @@
 #include "VeroScriptRuntime.h"
 #include "VeroScriptVmInternal.h"
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <new>
+#include <stdexcept>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 
 namespace VeroScript::Interop
@@ -1268,90 +1271,101 @@ namespace VeroScript::Interop
 		return Value && (!Value->BorrowedRead || Value->BorrowedWrite);
 	}
 
-	void AssignValue(::vs_interop_value& Value, FValue Data, const ::vs_interop_value* Source)
+	namespace
 	{
-		SynchronizeValueOwnership(Value);
-		if (Value.Root.IsRegistered())
+		struct FPreparedValueAssignment
 		{
-			(void)ReadValue(&Value);
+			::vs_interop_value* Target = nullptr;
+			std::shared_ptr<FSessionState> PreviousOwner;
+			std::weak_ptr<FSessionState> Owner;
+			std::shared_ptr<FSharedValueOwnership> SharedOwnership;
+			FValueRoot Root;
+			std::optional<FValue> Storage;
+		};
+
+		// A borrowed native slot defers displaced values to the VM. Reserve all
+		// space before publishing a batch so a ref write cannot fail halfway.
+		std::vector<FValue>* DeferredAssignments(const ::vs_interop_value& Value) noexcept
+		{
+			return Value.NativeContext ? Value.NativeContext->DeferredValues : nullptr;
 		}
-		const auto PreviousOwner = Value.Owner.lock();
-		const FValue* const Visible = UnwrapClosureReferenceCell(&Data);
-		if (!Visible)
+
+		FPreparedValueAssignment PrepareValueAssignment(
+		    ::vs_interop_value& Value, FValue Data, const ::vs_interop_value* Source = nullptr)
 		{
-			// A cyclic internal cell can only come from malformed core/host data.
-			// Never copy its private handle across the ABI boundary.
-			Data = std::int32_t{0};
-		}
-		else if (Visible != &Data)
-		{
-			Data = *Visible;
-		}
-		auto OriginIdentity = Source ? Source->Owner : std::weak_ptr<FSessionState>{};
-		if (!HasOwnerIdentity(OriginIdentity) && ActiveValueSession)
-		{
-			OriginIdentity = ActiveValueSession->weak_from_this();
-		}
-		const auto Origin = OriginIdentity.lock();
-		auto Owner = Source ? Origin : PreviousOwner;
-		if (!Owner)
-		{
-			Owner = Origin;
-		}
-		const auto* OriginContext = Source ? ValueOwnerContext(*Source, Origin) : Origin.get();
-		const auto* Native = Source ? Source->NativeContext : nullptr;
-		if (!Native && Value.NativeContext && (!Source || !HasOwnerIdentity(Source->Owner)) && (!HasOwnerIdentity(OriginIdentity) || (!Value.Owner.owner_before(OriginIdentity) && !OriginIdentity.owner_before(Value.Owner))))
-		{
-			Native = Value.NativeContext;
-		}
-		const bool NeedsOwner = ValueNeedsSessionOwner(Data,
-		    OriginContext ? OriginContext : Owner ? Owner.get()
-		                                          : ActiveValueSession,
-		    Native);
-		if (HasOwnerIdentity(Value.Owner) && HasOwnerIdentity(OriginIdentity) && (Value.Owner.owner_before(OriginIdentity) || OriginIdentity.owner_before(Value.Owner)) && NeedsOwner)
-		{
-			throw FValueAccessFailure{VS_INTEROP_STATUS_ENGINE_ERROR,
-			    "VeroScriptInterop value belongs to a foreign session"};
-		}
-		// Only external C wrappers create tracking sidecars. Private callback
-		// return slots remain forwardable during replacement initialization.
-		auto SharedOwnership = Value.bOwnedHandle ? GetValueSharedOwnership(Data) : nullptr;
-		if (Owner)
-		{
-			BindValueOwnership(Data, *Owner, Native);
-		}
-		else
-		{
-			RejectUnownedModuleStorage(Data, Value.NativeContext);
-		}
-		Value.Utf16View.clear();
-		Value.bUtf16ViewValid = false;
-		if (Value.NativeContext && !Value.bOwnedHandle && !Value.BorrowedRead)
-		{
-			if (!Value.Storage)
+			SynchronizeValueOwnership(Value);
+			if (Value.Root.IsRegistered())
 			{
-				Value.Storage.emplace(std::int32_t{0});
+				(void)ReadValue(&Value);
 			}
-			Value.NativeContext->AssignValue(*Value.Storage, std::move(Data));
-			return;
-		}
-		if (Value.BorrowedRead)
-		{
-			if (Value.BorrowedWrite)
+			const auto PreviousOwner = Value.Owner.lock();
+			const FValue* const Visible = UnwrapClosureReferenceCell(&Data);
+			if (!Visible)
 			{
-				if (Value.NativeContext)
-				{
-					Value.NativeContext->AssignValue(*Value.BorrowedWrite, std::move(Data));
-				}
-				else
-				{
-					*Value.BorrowedWrite = std::move(Data);
-				}
+				// A cyclic internal cell can only come from malformed core/host data.
+				// Never copy its private handle across the ABI boundary.
+				Data = std::int32_t{0};
 			}
-			return;
-		}
-		if (NeedsOwner)
-		{
+			else if (Visible != &Data)
+			{
+				Data = *Visible;
+			}
+			auto OriginIdentity = Source ? Source->Owner : std::weak_ptr<FSessionState>{};
+			if (!HasOwnerIdentity(OriginIdentity) && ActiveValueSession)
+			{
+				OriginIdentity = ActiveValueSession->weak_from_this();
+			}
+			const auto Origin = OriginIdentity.lock();
+			auto Owner = Source ? Origin : PreviousOwner;
+			if (!Owner)
+			{
+				Owner = Origin;
+			}
+			const auto* OriginContext = Source ? ValueOwnerContext(*Source, Origin) : Origin.get();
+			const auto* Native = Source ? Source->NativeContext : nullptr;
+			if (!Native && Value.NativeContext && (!Source || !HasOwnerIdentity(Source->Owner)) && (!HasOwnerIdentity(OriginIdentity) || (!Value.Owner.owner_before(OriginIdentity) && !OriginIdentity.owner_before(Value.Owner))))
+			{
+				Native = Value.NativeContext;
+			}
+			const bool NeedsOwner = ValueNeedsSessionOwner(Data,
+			    OriginContext ? OriginContext : Owner ? Owner.get()
+			                                          : ActiveValueSession,
+			    Native);
+			if (HasOwnerIdentity(Value.Owner) && HasOwnerIdentity(OriginIdentity) && (Value.Owner.owner_before(OriginIdentity) || OriginIdentity.owner_before(Value.Owner)) && NeedsOwner)
+			{
+				throw FValueAccessFailure{VS_INTEROP_STATUS_ENGINE_ERROR,
+				    "VeroScriptInterop value belongs to a foreign session"};
+			}
+			// Only external C wrappers create tracking sidecars. Private callback
+			// return slots remain forwardable during replacement initialization.
+			auto SharedOwnership = Value.bOwnedHandle ? GetValueSharedOwnership(Data) : nullptr;
+			if (Owner)
+			{
+				BindValueOwnership(Data, *Owner, Native);
+			}
+			else
+			{
+				RejectUnownedModuleStorage(Data, Value.NativeContext);
+			}
+			FPreparedValueAssignment Result;
+			Result.Target = &Value;
+			Result.PreviousOwner = PreviousOwner;
+			if (Value.BorrowedRead || (Value.NativeContext && !Value.bOwnedHandle))
+			{
+				Result.Storage.emplace(std::move(Data));
+				return Result;
+			}
+			Result.SharedOwnership = std::move(SharedOwnership);
+			Result.Owner = Value.Owner;
+			if (!NeedsOwner)
+			{
+				Result.Storage.emplace(std::move(Data));
+				if (Value.bOwnedHandle)
+				{
+					Result.Owner.reset();
+				}
+				return Result;
+			}
 			if (!Owner)
 			{
 				throw FValueAccessFailure{VS_INTEROP_STATUS_ENGINE_ERROR};
@@ -1360,7 +1374,6 @@ namespace VeroScript::Interop
 			{
 				throw FValueAccessFailure{VS_INTEROP_STATUS_WRONG_THREAD};
 			}
-			FValueRoot Prepared;
 			std::string Error;
 			if (Value.bOwnedHandle)
 			{
@@ -1370,15 +1383,15 @@ namespace VeroScript::Interop
 				}
 				// A shared backing has one lease across aliases. Reuse it instead
 				// of registering a separate module root for every C clone/getter.
-				if (SharedOwnership)
+				if (Result.SharedOwnership)
 				{
 					::vs_interop_value Candidate;
-					Candidate.SharedOwnership = SharedOwnership;
+					Candidate.SharedOwnership = Result.SharedOwnership;
 					Candidate.BorrowedRead = &Data;
 					SynchronizeValueOwnership(Candidate);
-					Prepared = std::move(Candidate.Root);
+					Result.Root = std::move(Candidate.Root);
 				}
-				if (!Prepared.IsRegistered() && !Owner->Session.RetainValue(Data, Prepared, Error))
+				if (!Result.Root.IsRegistered() && !Owner->Session.RetainValue(Data, Result.Root, Error))
 				{
 					throw FValueAccessFailure{VS_INTEROP_STATUS_ENGINE_ERROR};
 				}
@@ -1388,35 +1401,139 @@ namespace VeroScript::Interop
 				// An interceptor return is borrowed for this callback, like a native
 				// return above. Keep its graph until the VM consumes it without
 				// publishing an external root during replacement initialization.
-				if (!Owner->Session.ReserveValueResult(Prepared, Error) || !Prepared.Owner()->CommitReserved(Prepared, Data, Error))
+				if (!Owner->Session.ReserveValueResult(Result.Root, Error) || !Result.Root.Owner()->CommitReserved(Result.Root, Data, Error))
 				{
 					throw FValueAccessFailure{VS_INTEROP_STATUS_ENGINE_ERROR};
 				}
 			}
-			Value.Owner = Owner;
-			Value.Root = std::move(Prepared);
-			Value.Storage.reset();
+			Result.Owner = Owner;
+			return Result;
 		}
-		else
+
+		void PublishValueAssignment(FPreparedValueAssignment& Assignment)
 		{
-			if (Value.NativeContext && Value.Storage)
+			static_assert(std::is_nothrow_swappable_v<std::optional<FValue>>);
+			auto& Target = *Assignment.Target;
+			Target.Utf16View.clear();
+			Target.bUtf16ViewValid = false;
+			if (Target.BorrowedRead)
 			{
-				Value.NativeContext->AssignValue(*Value.Storage, std::move(Data));
+				if (Target.BorrowedWrite)
+				{
+					if (DeferredAssignments(Target))
+					{
+						Target.NativeContext->AssignValue(*Target.BorrowedWrite, std::move(*Assignment.Storage));
+					}
+					else
+					{
+						std::swap(*Target.BorrowedWrite, *Assignment.Storage);
+					}
+				}
+				return;
 			}
-			else
+			if (Target.NativeContext && !Target.bOwnedHandle)
 			{
-				Value.Storage = std::move(Data);
+				if (!Target.Storage)
+				{
+					Target.Storage.emplace(std::int32_t{0});
+				}
+				if (DeferredAssignments(Target))
+				{
+					Target.NativeContext->AssignValue(*Target.Storage, std::move(*Assignment.Storage));
+				}
+				else
+				{
+					Target.Storage.swap(Assignment.Storage);
+				}
+				return;
 			}
-			Value.Root.Reset();
-			// An owned handle becomes independent with its replacement value. A
-			// borrowed writable return slot keeps the callback's session identity.
-			if (Value.bOwnedHandle)
+			Target.Owner.swap(Assignment.Owner);
+			std::swap(Target.Root, Assignment.Root);
+			Target.Storage.swap(Assignment.Storage);
+			Target.SharedOwnership.swap(Assignment.SharedOwnership);
+		}
+	}
+
+	void AssignValue(::vs_interop_value& Value, FValue Data, const ::vs_interop_value* Source)
+	{
+		std::shared_ptr<FSessionState> PreviousOwner;
+		{
+			auto Assignment = PrepareValueAssignment(Value, std::move(Data), Source);
+			PublishValueAssignment(Assignment);
+			if (!Value.BorrowedRead && !(Value.NativeContext && !Value.bOwnedHandle))
 			{
-				Value.Owner.reset();
+				PreviousOwner = std::move(Assignment.PreviousOwner);
 			}
 		}
-		Value.SharedOwnership = std::move(SharedOwnership);
 		DrainAfterValuePublication(PreviousOwner);
+	}
+
+	void PublishNestedCallValues(
+	    ::vs_interop_value* const* Arguments,
+	    const std::vector<FValue>& Values,
+	    ::vs_interop_value* OutReturn,
+	    const FValue& Return)
+	{
+		std::vector<FPreparedValueAssignment> Assignments;
+		std::unordered_map<::vs_interop_value*, std::size_t> LastAssignment;
+		for (std::size_t Index = 0; Index < Values.size(); ++Index)
+		{
+			auto* Target = Arguments[Index];
+			const auto Previous = LastAssignment.find(Target);
+			const FValue* Existing = Previous == LastAssignment.end()
+			    ? ReadValue(Target)
+			    : &Values[Previous->second];
+			if (!Existing || !ValuesEquivalentForWriteBack(*Existing, Values[Index]))
+			{
+				Assignments.push_back(PrepareValueAssignment(*Target, Values[Index]));
+				LastAssignment.insert_or_assign(Target, Index);
+			}
+		}
+		if (OutReturn)
+		{
+			Assignments.push_back(PrepareValueAssignment(*OutReturn, Return));
+		}
+
+		std::unordered_map<std::vector<FValue>*, std::size_t> DeferredCounts;
+		for (const auto& Assignment : Assignments)
+		{
+			if (auto* Deferred = DeferredAssignments(*Assignment.Target))
+			{
+				++DeferredCounts[Deferred];
+			}
+		}
+		for (const auto& [Deferred, Count] : DeferredCounts)
+		{
+			const auto Size = Deferred->size();
+			const auto MaxSize = Deferred->max_size();
+			if (Count > MaxSize - Size)
+			{
+				throw std::length_error("nested call deferred values exceed the vector size limit");
+			}
+			const auto Required = Size + Count;
+			const auto Capacity = Deferred->capacity();
+			if (Required > Capacity)
+			{
+				// The same native callback can publish many nested results.
+				const auto Growth = std::min(Capacity, MaxSize - Capacity);
+				Deferred->reserve(std::max(Required, Capacity + Growth));
+			}
+		}
+		for (auto& Assignment : Assignments)
+		{
+			PublishValueAssignment(Assignment);
+		}
+		// Retire displaced roots/storage only after every slot is published.
+		for (auto& Assignment : Assignments)
+		{
+			Assignment.Root.Reset();
+			Assignment.Storage.reset();
+			Assignment.SharedOwnership.reset();
+		}
+		for (const auto& Assignment : Assignments)
+		{
+			DrainAfterValuePublication(Assignment.PreviousOwner);
+		}
 	}
 
 	void ResetValue(::vs_interop_value& Value)

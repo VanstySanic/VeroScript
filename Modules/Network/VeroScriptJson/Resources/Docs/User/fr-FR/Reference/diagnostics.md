@@ -4,7 +4,7 @@ Pilotez le programme avec FError::Code/Id() et error.message_id(), jamais avec l
 
 FScriptError.MessageId/MessageArgs se rendent via le service de diagnostic hôte. Erreur JSON : deux arguments, détail brut et JSON Pointer d’instance (vide à la racine). json.mapping.declaration : un détail. Catalogue/langue absent : anglais de référence, sans changer catégorie/chemin. Une allocation de présentation échouée garde l’erreur initiale.
 
-L’erreur non levante `json::error` expose `message_id`, `message` et `instance_pointer` selon les mêmes règles d’arguments. Le SDK C++ indépendant ne lie pas Core et ne gère pas de langue globale. Montez le répertoire installé `share/VeroScriptJson/Resources/Localization` dans le résolveur de ressources de l’hôte ; conservez `json.json` lors d’une fusion avec les catalogues d’autres modules.
+L’erreur non levante `VS::Json::error` expose `message_id`, `message` et `instance_pointer` selon les mêmes règles d’arguments. Le SDK C++ indépendant ne lie pas Core et ne gère pas de langue globale. Montez le répertoire installé `share/VeroScriptJson/Resources/Localization` dans le résolveur de ressources de l’hôte ; conservez `json.json` lors d’une fusion avec les catalogues d’autres modules.
 
 <!-- docs-navigation -->
 

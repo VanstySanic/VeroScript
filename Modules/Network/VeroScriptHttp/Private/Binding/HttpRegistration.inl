@@ -9,10 +9,10 @@ bool Register(FState& S, std::string& Error)
 {
 	using T = ENativeType;
 	FHostTypeId Api, Client, Request, Response, Server, Exchange, Op;
-	if (!Type(S, "http", Api, Error) || !Type(S, "http::client", Client, Error) ||
-		!ValueType<FRequest>(S, "http::request", Request, Error) || !Type(S, "http::response", Response, Error) ||
-		!Type(S, "http::server", Server, Error) || !Type(S, "http::exchange", Exchange, Error) ||
-		!Type(S, "http::operation", Op, Error) || !OperationMembers(S, Op, Error, "http::operation") ||
+	if (!Type(S, "VS::Http", Api, Error) || !Type(S, "VS::Http::client", Client, Error) ||
+		!ValueType<FRequest>(S, "VS::Http::request", Request, Error) || !Type(S, "VS::Http::response", Response, Error) ||
+		!Type(S, "VS::Http::server", Server, Error) || !Type(S, "VS::Http::exchange", Exchange, Error) ||
+		!Type(S, "VS::Http::operation", Op, Error) || !OperationMembers(S, Op, Error, "VS::Http::operation") ||
 		!RegisterHttpSse(S, Api, Error) || !RegisterHttpBody(S, Api, Request, Error) ||
 		!RegisterHttpStreams(S, Client, Response, Request, Error) || !RegisterHttpMultipart(S, Api, Error) ||
 		!RegisterHttpTls(S, Api, Error) || !RegisterHttpServerResponses(S, Api, Exchange, Error) ||
@@ -39,12 +39,12 @@ bool Register(FState& S, std::string& Error)
 				}
 				auto Backend = HttpClientBackend(S, C, "", E);
 				if (!Backend) return false;
-				return Make(S, "http::client", FHandle<FClient>{Owner,
+				return Make(S, "VS::Http::client", FHandle<FClient>{Owner,
 					std::make_shared<FClient>(Context(Owner), std::move(Backend))}, O, E);
 			},
 			Error,
-			"http::client",
-			{"Network::context"},
+			"VS::Http::client",
+			{"VS::Network::context"},
 			true) ||
 		!Member(
 			S,
@@ -57,10 +57,10 @@ bool Register(FState& S, std::string& Error)
 				FRequest R;
 				R.Method = String(C, 0);
 				R.Url = String(C, 1);
-				return Make(S, "http::request", std::move(R), O, E);
+				return Make(S, "VS::Http::request", std::move(R), O, E);
 			},
 			Error,
-			"http::request",
+			"VS::Http::request",
 			{},
 			true))
 	{
@@ -205,7 +205,7 @@ bool Register(FState& S, std::string& Error)
 				auto& V = This<FHandle<FClient>>(C);
 				return Start(
 					S,
-					"http::operation",
+					"VS::Http::operation",
 					V.Context,
 					[&](auto&)
 					{
@@ -215,8 +215,8 @@ bool Register(FState& S, std::string& Error)
 					E);
 			},
 			Error,
-			"http::operation",
-			{"http::request"},
+			"VS::Http::operation",
+			{"VS::Http::request"},
 			false,
 			true) ||
 		!Member(
@@ -270,10 +270,10 @@ bool Register(FState& S, std::string& Error)
 			{},
 			[&S](const auto& C, auto& O, auto& E)
 			{
-				return Make(S, "http::response", FResponseValue{Result<FResponse>(This<FOperationValue>(C))}, O, E);
+				return Make(S, "VS::Http::response", FResponseValue{Result<FResponse>(This<FOperationValue>(C))}, O, E);
 			},
 			Error,
-			"http::response") ||
+			"VS::Http::response") ||
 		!Member(
 			S,
 			Response,
@@ -366,11 +366,11 @@ bool Register(FState& S, std::string& Error)
 					E = Failure.Message;
 					return false;
 				}
-				return Make(S, "http::server", FHandle<FServer>{Owner, Value}, O, E);
+				return Make(S, "VS::Http::server", FHandle<FServer>{Owner, Value}, O, E);
 			},
 			Error,
-			"http::server",
-			{"Network::context", "", ""},
+			"VS::Http::server",
+			{"VS::Network::context", "", ""},
 			true))
 	{
 		return false;
@@ -414,7 +414,7 @@ bool Register(FState& S, std::string& Error)
 				   auto& V = This<FHandle<FServer>>(C);
 				   return Start(
 					   S,
-					   "http::operation",
+					   "VS::Http::operation",
 					   V.Context,
 					   [&](auto&)
 					   {
@@ -424,7 +424,7 @@ bool Register(FState& S, std::string& Error)
 					   E);
 			   },
 			   Error,
-			   "http::operation",
+			   "VS::Http::operation",
 			   {},
 			   false,
 			   true) &&
@@ -438,13 +438,13 @@ bool Register(FState& S, std::string& Error)
 			   {
 				   auto& V = This<FOperationValue>(C);
 				   return Make(S,
-					   "http::exchange",
+					   "VS::Http::exchange",
 					   FHandle<FExchange>{V.Context, *Result<std::shared_ptr<FExchange>>(V)},
 					   O,
 					   E);
 			   },
 			   Error,
-			   "http::exchange") &&
+			   "VS::Http::exchange") &&
 		   Member(
 			   S,
 			   Exchange,
@@ -500,7 +500,7 @@ bool Register(FState& S, std::string& Error)
 				   auto& V = This<FHandle<FExchange>>(C);
 				   return Start(
 					   S,
-					   "http::operation",
+					   "VS::Http::operation",
 					   V.Context,
 					   [&](auto&)
 					   {
@@ -510,7 +510,7 @@ bool Register(FState& S, std::string& Error)
 					   E);
 			   },
 			   Error,
-			   "http::operation",
+			   "VS::Http::operation",
 			   {},
 			   false,
 			   true);

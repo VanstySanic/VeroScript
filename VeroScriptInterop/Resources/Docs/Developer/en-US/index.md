@@ -12,9 +12,8 @@ package, interception, generic-host-type, and serialization contexts. It also
 defines string and byte views, status and enum values, session options, source
 overlays, runtime configuration, JIT policy/statistics, native signatures,
 host-type descriptions, mutation events, and visitor callbacks.
-The optional session JIT-cache capability adds an append-only policy switch,
-retained-resource limits, and cumulative cache-context statistics while keeping
-the ABI version at 0.1.1 and accepting the original 32-byte policy layout.
+The session JIT-cache capability exposes a policy switch, retained-resource
+limits, and cumulative cache-context statistics. Pass the full current structures.
 
 The exported functions cover runtime/version/capability queries, buffers,
 locale catalogs, session creation and destruction, configuration, source/file

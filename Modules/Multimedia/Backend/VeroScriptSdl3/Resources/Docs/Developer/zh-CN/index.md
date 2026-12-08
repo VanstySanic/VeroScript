@@ -20,7 +20,7 @@ cmake --install build/visual --config Release --component VeroScriptVisual --pre
 
 根构建通过 `VEROSCRIPT_BUILD_AUDIO=ON` 启用 Audio；SDL 实现另需 `VEROSCRIPT_BUILD_SDL3=ON` 与 `VEROSCRIPT_SDL3_AUDIO=ON`。基础模块的独立构建入口也支持 Audio。Linux 真实驱动须与空设备测试分别验证。
 
-`VEROSCRIPT_SDL3_CONTROLLERS` 默认 ON，OFF 关闭原生手柄支持，仍可接收外部规范状态。每个原生控制器只打开一次，句柄及震动在所属线程回收，包括异线程最终释放。后端不修改宿主的后台输入策略；实际物理能力取决于系统、设备和驱动。本接口不包含陀螺仪、手柄触摸板、轨迹球或高级力反馈。音频可通过 `VEROSCRIPT_SDL3_AUDIO` 单独启用；摄像头、SDL_Renderer 和独立 Haptic 子系统保持关闭。版本不变，宿主、提供者、绑定和 SDK 使用方须一起重建。
+`VEROSCRIPT_SDL3_CONTROLLERS` 默认 ON，OFF 关闭原生手柄支持，仍可接收外部规范状态。每个原生控制器只打开一次，句柄及震动在所属线程回收，包括异线程最终释放。后端不修改宿主的后台输入策略；实际物理能力取决于系统、设备和驱动。本接口不包含陀螺仪、手柄触摸板、轨迹球或高级力反馈。音频可通过 `VEROSCRIPT_SDL3_AUDIO` 单独启用；摄像头、SDL_Renderer 和独立 Haptic 子系统保持关闭。宿主、提供者、绑定和 SDK 使用方须一起重建。
 
 `VeroScriptSdl3ControllerTests` 使用 SDL 虚拟手柄／摇杆验证预连接枚举、热插拔、映射切换、独立状态、规范化、震动回调、错误参数及生命周期清理；内存后端和 SDL 脚本测试覆盖公共适配。虚拟设备测试不能代替所有物理手柄及 Apple／移动端／浏览器设备驱动的实机验收。
 

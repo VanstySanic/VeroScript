@@ -36,6 +36,8 @@ typedef vs_interop_status (*VSMAotProgramFactory)(
 @property(nonatomic) uint64_t maxBufferBytes;
 @property(nonatomic) uint64_t maxRetainedBytes;
 @property(nonatomic) VSMExecutionBackend executionBackend;
+// Default NO. Set YES before creating an engine backed by an SDK with the static DataChannel provider.
+@property(nonatomic) BOOL enableP2P;
 @property(nonatomic, copy) NSDictionary<NSString*, VSMAotProgram*>* aotPrograms;
 @property(nonatomic, copy, nullable) NSString* aotProgramId;
 @end

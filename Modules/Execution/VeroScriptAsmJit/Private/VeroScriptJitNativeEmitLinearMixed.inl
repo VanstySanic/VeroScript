@@ -2733,11 +2733,16 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 		{
 			return false;
 		}
+		// VM comparisons promote mixed numeric operands to double, even when
+		// arithmetic on the same operands would produce a float.
+		const bool bComparison = Op == EOpcode::Eq || Op == EOpcode::Ne
+			|| Op == EOpcode::Lt || Op == EOpcode::Le
+			|| Op == EOpcode::Gt || Op == EOpcode::Ge;
 		const auto Convert = [&](const EMixTag SourceTag,
 			const x86::Gp& Source64, const x86::Gp& Source32,
 			const x86::Vec& Destination) -> bool
 		{
-			if (ResultTag == EMixTag::F64)
+			if (bComparison || ResultTag == EMixTag::F64)
 			{
 				if (SourceTag == EMixTag::F64)
 				{
@@ -2795,19 +2800,9 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 		{
 			return false;
 		}
-		const bool bComparison = Op == EOpcode::Eq || Op == EOpcode::Ne
-			|| Op == EOpcode::Lt || Op == EOpcode::Le
-			|| Op == EOpcode::Gt || Op == EOpcode::Ge;
 		if (bComparison)
 		{
-			if (ResultTag == EMixTag::F32)
-			{
-				A.ucomiss(x86::xmm0, x86::xmm1);
-			}
-			else
-			{
-				A.ucomisd(x86::xmm0, x86::xmm1);
-			}
+			A.ucomisd(x86::xmm0, x86::xmm1);
 			Label TrueResult = A.new_label();
 			Label FalseResult = A.new_label();
 			Label Done = A.new_label();
@@ -5067,16 +5062,11 @@ FLinearMixedKernel EmitLinearMixedCfgKernel(
 				else if (Tag == EMixTag::F32)
 				{
 					A.movss(x86::xmm0, x86::dword_ptr(x86::rbx, static_cast<int32_t>(Slot * 8)));
-					const float ImmF = static_cast<float>(Imm);
-					std::uint32_t Bits = 0;
-					std::memcpy(&Bits, &ImmF, sizeof(Bits));
-					A.mov(x86::eax, Bits);
-					A.movd(x86::xmm1, x86::eax);
-					// JmpIfLocalGeImm means !(local < imm), not merely local >= imm:
-					// unordered NaN comparisons must also take the jump. Keep both tests
-					// in generated code so a hot float loop does not call a helper on
-					// every back edge.
-					A.ucomiss(x86::xmm0, x86::xmm1);
+					A.cvtss2sd(x86::xmm0, x86::xmm0);
+					A.mov(x86::eax, Imm);
+					A.cvtsi2sd(x86::xmm1, x86::eax);
+					// The VM branches on !(local < imm), including unordered inputs.
+					A.ucomisd(x86::xmm0, x86::xmm1);
 					A.jp(At[Target]);
 					A.jae(At[Target]);
 				}

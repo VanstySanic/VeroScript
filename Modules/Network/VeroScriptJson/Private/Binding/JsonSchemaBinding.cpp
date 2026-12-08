@@ -450,9 +450,9 @@ namespace VeroScript::Json::Binding
 			   Method<SchemaCall<ESchemaAction::SetAssertFormats>>(
 				   S, Options, "set_assert_formats", T::Void, {T::Bool}, Error, true) &&
 			   Method<SchemaCall<ESchemaAction::ReportLimits>>(
-				   S, ReportOptions, "limits", T::HostObject, {}, Error, false, "json::limits") &&
+				   S, ReportOptions, "limits", T::HostObject, {}, Error, false, "VS::Json::limits") &&
 			   Method<SchemaCall<ESchemaAction::SetReportLimits>>(
-				   S, ReportOptions, "set_limits", T::Void, {T::HostObject}, Error, true, "", {"json::limits"}) &&
+				   S, ReportOptions, "set_limits", T::Void, {T::HostObject}, Error, true, "", {"VS::Json::limits"}) &&
 			   Method<SchemaCall<ESchemaAction::ReportMaxIssues>>(
 				   S, ReportOptions, "max_issues", T::Int64, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::SetReportMaxIssues>>(
@@ -470,7 +470,7 @@ namespace VeroScript::Json::Binding
 			   Method<SchemaCall<ESchemaAction::ReportAnnotationsTruncated>>(
 				   S, Report, "annotations_truncated", T::Bool, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::ReportAnnotation>>(
-				   S, Report, "annotation", T::HostObject, {T::Int64}, Error, false, "json::value") &&
+				   S, Report, "annotation", T::HostObject, {T::Int64}, Error, false, "VS::Json::value") &&
 			   Method<SchemaCall<ESchemaAction::ValidateOptions>>(S,
 				   Schema,
 				   "validate_with_options",
@@ -478,64 +478,64 @@ namespace VeroScript::Json::Binding
 				   {T::HostObject, T::HostObject},
 				   Error,
 				   false,
-				   "json::schema_report",
-				   {"json::value", "json::schema_report_options"}) &&
+				   "VS::Json::schema_report",
+				   {"VS::Json::value", "VS::Json::schema_report_options"}) &&
 			   Function<SchemaCall<ESchemaAction::TryValidateOptions>>(S,
-				   "json::try_validate_schema_with_options",
+				   "try_validate_schema_with_options",
 				   T::Bool,
 				   {T::HostObject, T::HostObject, T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::schema", "json::value", "json::schema_report_options", "json::schema_report", "json::error"},
+				   {"VS::Json::schema", "VS::Json::value", "VS::Json::schema_report_options", "VS::Json::schema_report", "VS::Json::error"},
 				   {0, 0, 0, NativeParamFlagRef, NativeParamFlagRef}) &&
 			   Function<SchemaCall<ESchemaAction::Compile>>(S,
-				   "json::compile_schema",
+				   "compile_schema",
 				   T::HostObject,
 				   {T::HostObject},
 				   Error,
-				   {"json::value"},
+				   {"VS::Json::value"},
 				   {},
-				   "json::schema") &&
+				   "VS::Json::schema") &&
 			   Function<SchemaCall<ESchemaAction::CompileOptions>>(S,
-				   "json::compile_schema_with_options",
+				   "compile_schema_with_options",
 				   T::HostObject,
 				   {T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::value", "json::schema_options", "json::value"},
+				   {"VS::Json::value", "VS::Json::schema_options", "VS::Json::value"},
 				   {},
-				   "json::schema") &&
+				   "VS::Json::schema") &&
 			   Function<SchemaCall<ESchemaAction::TryCompile>>(S,
-				   "json::try_compile_schema",
+				   "try_compile_schema",
 				   T::Bool,
 				   {T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::value", "json::schema", "json::error"},
+				   {"VS::Json::value", "VS::Json::schema", "VS::Json::error"},
 				   {0, NativeParamFlagRef, NativeParamFlagRef}) &&
 
 			   Function<SchemaCall<ESchemaAction::TryCompileOptions>>(S,
-				   "json::try_compile_schema_with_options",
+				   "try_compile_schema_with_options",
 				   T::Bool,
 				   {T::HostObject, T::HostObject, T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::value", "json::schema_options", "json::value", "json::schema", "json::error"},
+				   {"VS::Json::value", "VS::Json::schema_options", "VS::Json::value", "VS::Json::schema", "VS::Json::error"},
 				   {0, 0, 0, NativeParamFlagRef, NativeParamFlagRef}) &&
 			   Function<SchemaCall<ESchemaAction::TryValidateLimits>>(S,
-				   "json::try_validate_schema_with_limits",
+				   "try_validate_schema_with_limits",
 				   T::Bool,
 				   {T::HostObject, T::HostObject, T::Int64, T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::schema", "json::value", "", "json::limits", "json::schema_report", "json::error"},
+				   {"VS::Json::schema", "VS::Json::value", "", "VS::Json::limits", "VS::Json::schema_report", "VS::Json::error"},
 				   {0, 0, 0, 0, NativeParamFlagRef, NativeParamFlagRef}) &&
 			   Function<SchemaCall<ESchemaAction::TryValidate>>(S,
-				   "json::try_validate_schema",
+				   "try_validate_schema",
 				   T::Bool,
 				   {T::HostObject, T::HostObject, T::HostObject, T::HostObject},
 				   Error,
-				   {"json::schema", "json::value", "json::schema_report", "json::error"},
+				   {"VS::Json::schema", "VS::Json::value", "VS::Json::schema_report", "VS::Json::error"},
 				   {0, 0, NativeParamFlagRef, NativeParamFlagRef}) &&
 			   Method<SchemaCall<ESchemaAction::IsCompiled>>(S, Schema, "compiled", T::Bool, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::IsValid>>(S, Schema, "is_valid", T::Bool, {T::HostObject}, Error) &&
 			   Method<SchemaCall<ESchemaAction::Validate>>(
-				   S, Schema, "validate", T::HostObject, {T::HostObject}, Error, false, "json::schema_report") &&
+				   S, Schema, "validate", T::HostObject, {T::HostObject}, Error, false, "VS::Json::schema_report") &&
 			   Method<SchemaCall<ESchemaAction::ValidateLimits>>(S,
 				   Schema,
 				   "validate_with_limits",
@@ -543,8 +543,8 @@ namespace VeroScript::Json::Binding
 				   {T::HostObject, T::Int64, T::HostObject},
 				   Error,
 				   false,
-				   "json::schema_report",
-				   {"json::value", "", "json::limits"}) &&
+				   "VS::Json::schema_report",
+				   {"VS::Json::value", "", "VS::Json::limits"}) &&
 			   Method<SchemaCall<ESchemaAction::ReportValid>>(S, Report, "valid", T::Bool, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::ReportTruncated>>(S, Report, "truncated", T::Bool, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::ReportSize>>(S, Report, "size", T::Int64, {}, Error) &&
@@ -553,9 +553,9 @@ namespace VeroScript::Json::Binding
 			   Method<SchemaCall<ESchemaAction::SetUri>>(
 				   S, Options, "set_retrieval_uri", T::Void, {T::String}, Error, true) &&
 			   Method<SchemaCall<ESchemaAction::Limits>>(
-				   S, Options, "limits", T::HostObject, {}, Error, false, "json::limits") &&
+				   S, Options, "limits", T::HostObject, {}, Error, false, "VS::Json::limits") &&
 			   Method<SchemaCall<ESchemaAction::SetLimits>>(
-				   S, Options, "set_limits", T::Void, {T::HostObject}, Error, true, "", {"json::limits"}) &&
+				   S, Options, "set_limits", T::Void, {T::HostObject}, Error, true, "", {"VS::Json::limits"}) &&
 			   Method<SchemaCall<ESchemaAction::Resources>>(S, Options, "max_resources", T::Int64, {}, Error) &&
 			   Method<SchemaCall<ESchemaAction::SetResources>>(
 				   S, Options, "set_max_resources", T::Void, {T::Int64}, Error, true);

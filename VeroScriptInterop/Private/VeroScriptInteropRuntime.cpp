@@ -360,9 +360,7 @@ extern "C"
 	    vs_interop_session* session,
 	    const vs_interop_jit_policy* policy)
 	{
-		constexpr std::size_t LegacyPolicySize =
-		    offsetof(vs_interop_jit_policy, reuse_session_code);
-		if (!session || !session->State || !policy || policy->struct_size < LegacyPolicySize || policy->max_compile_attempts > std::numeric_limits<std::size_t>::max() || policy->max_cached_entries > std::numeric_limits<std::size_t>::max() || policy->eager_compile_budget > std::numeric_limits<std::size_t>::max())
+		if (!session || !session->State || !policy || policy->struct_size < sizeof(*policy) || policy->max_compile_attempts > std::numeric_limits<std::size_t>::max() || policy->max_cached_entries > std::numeric_limits<std::size_t>::max() || policy->eager_compile_budget > std::numeric_limits<std::size_t>::max())
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
@@ -386,14 +384,8 @@ extern "C"
 			Policy.MaxCompileAttempts = static_cast<std::size_t>(policy->max_compile_attempts);
 			Policy.MaxCachedEntries = static_cast<std::size_t>(policy->max_cached_entries);
 			Policy.EagerCompileBudget = static_cast<std::size_t>(policy->eager_compile_budget);
-			if (policy->struct_size >= offsetof(vs_interop_jit_policy, reuse_session_code) + sizeof(policy->reuse_session_code))
-			{
-				Policy.bReuseSessionCode = policy->reuse_session_code != 0;
-			}
-			if (policy->struct_size >= offsetof(vs_interop_jit_policy, enable_controlled_mixed) + sizeof(policy->enable_controlled_mixed))
-			{
-				Policy.bEnableControlledMixed = policy->enable_controlled_mixed != 0;
-			}
+			Policy.bReuseSessionCode = policy->reuse_session_code != 0;
+			Policy.bEnableControlledMixed = policy->enable_controlled_mixed != 0;
 			const VeroScript::Interop::FScopedSessionActivity Activity(State);
 			State.Session.SetJitPolicy(Policy);
 			State.LastError.clear();
@@ -447,13 +439,10 @@ extern "C"
 	    const vs_interop_session* session,
 	    vs_interop_jit_cache_limits* out_limits)
 	{
-		if (!session || !session->State || !out_limits || (out_limits->struct_size != 0 && out_limits->struct_size < sizeof(vs_interop_jit_cache_limits)))
+		if (!session || !session->State || !out_limits || out_limits->struct_size < sizeof(*out_limits))
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
-		const std::size_t WritableSize = out_limits->struct_size == 0
-		    ? sizeof(vs_interop_jit_cache_limits)
-		    : static_cast<std::size_t>(out_limits->struct_size);
 		const auto StateHandle = session->State;
 		auto& State = *StateHandle;
 		if (const auto Status = VeroScript::Interop::RequireOwnerThread(State);
@@ -469,7 +458,7 @@ extern "C"
 			Limits.max_native_bytes = static_cast<std::uint64_t>(Source.MaxNativeBytes);
 			Limits.max_retained_payload_bytes = static_cast<std::uint64_t>(
 			    Source.MaxRetainedPayloadBytes);
-			std::memcpy(out_limits, &Limits, std::min(WritableSize, sizeof(Limits)));
+			*out_limits = Limits;
 			return VS_INTEROP_STATUS_OK;
 		}
 		catch (...)
@@ -482,13 +471,10 @@ extern "C"
 	    const vs_interop_session* session,
 	    vs_interop_jit_cache_stats* out_stats)
 	{
-		if (!session || !session->State || !out_stats || (out_stats->struct_size != 0 && out_stats->struct_size < sizeof(vs_interop_jit_cache_stats)))
+		if (!session || !session->State || !out_stats || out_stats->struct_size < sizeof(*out_stats))
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
-		const std::size_t WritableSize = out_stats->struct_size == 0
-		    ? sizeof(vs_interop_jit_cache_stats)
-		    : static_cast<std::size_t>(out_stats->struct_size);
 		const auto StateHandle = session->State;
 		auto& State = *StateHandle;
 		if (const auto Status = VeroScript::Interop::RequireOwnerThread(State);
@@ -506,7 +492,7 @@ extern "C"
 			    Source.RetainedPayloadBytes);
 			Stats.native_bytes = static_cast<std::uint64_t>(Source.NativeBytes);
 			Stats.resource_limit_reached = Source.bResourceLimitReached ? 1 : 0;
-			std::memcpy(out_stats, &Stats, std::min(WritableSize, sizeof(Stats)));
+			*out_stats = Stats;
 			return VS_INTEROP_STATUS_OK;
 		}
 		catch (...)
@@ -519,15 +505,10 @@ extern "C"
 	    const vs_interop_session* session,
 	    vs_interop_jit_stats* out_stats)
 	{
-		constexpr std::size_t LegacyStatsSize =
-		    offsetof(vs_interop_jit_stats, scalar_method_fast_path_mixed);
-		if (!session || !session->State || !out_stats || (out_stats->struct_size != 0 && out_stats->struct_size < LegacyStatsSize))
+		if (!session || !session->State || !out_stats || out_stats->struct_size < sizeof(*out_stats))
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}
-		const std::size_t WritableSize = out_stats->struct_size == 0
-		    ? LegacyStatsSize
-		    : static_cast<std::size_t>(out_stats->struct_size);
 		const auto StateHandle = session->State;
 		auto& State = *StateHandle;
 		if (const auto Status = VeroScript::Interop::RequireOwnerThread(State);
@@ -592,10 +573,7 @@ extern "C"
 			VS_COPY_JIT_STAT(linear_executions, LinearExecutions);
 			VS_COPY_JIT_STAT(vm_trampoline_executions, VmTrampolineExecutions);
 			#undef VS_COPY_JIT_STAT
-			const std::size_t CopySize = WritableSize < sizeof(Stats)
-			    ? WritableSize
-			    : sizeof(Stats);
-			std::memcpy(out_stats, &Stats, CopySize);
+			*out_stats = Stats;
 			return VS_INTEROP_STATUS_OK;
 		}
 		catch (...)

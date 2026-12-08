@@ -6,7 +6,7 @@ process. The SDK includes its matching VeroScript Interop library, standard
 library, localization and JavaScript AOT compiler.
 
 ```sh
-npm install ./veroscript-0.3.1-win-x64.tgz
+npm install ./veroscript-0.4.1-win-x64.tgz
 ```
 
 ```js
@@ -23,6 +23,11 @@ try {
 	session.close();
 }
 ```
+
+Inside a host callback, `context.call()` and `context.invoke()` return a `Value`
+when the script returns. A script `exit(code)` throws a `VeroScriptError` with
+`exitCode`, including `0`, and leaves reference arguments unchanged. The outer
+`Session.run()` reports the exit through `exitRequested` and `exitCode`.
 
 Use `veroscript-js` or `veroscript/tools` for source analysis, transpilation,
 binding generation and AOT. Install TypeScript 5.9.x alongside the SDK for the

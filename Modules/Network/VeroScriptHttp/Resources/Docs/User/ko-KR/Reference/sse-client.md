@@ -28,9 +28,9 @@
 
 ## 스크립트 API
 
-`http::make_sse_options()`로 `http::sse_options`를 만듭니다. 설정 메서드는 `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)`(`-1`이면 비활성화), `set_request(request)`, `set_backend(id)`입니다.
+`VS::Http::make_sse_options()`로 `VS::Http::sse_options`를 만듭니다. 설정 메서드는 `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)`(`-1`이면 비활성화), `set_request(request)`, `set_backend(id)`입니다.
 
-`http::connect_sse(context, url)`과 `http::connect_sse_with_options(context, url, options)`는 `http::sse_client`를 반환합니다. URL 인자는 옵션에 담긴 요청의 URL보다 우선합니다. `poll()`로 처리를 진행하고 `close()`로 닫습니다. `poll()`이 `1`을 반환한 직후에 `event_data()`, `event_type()`, `event_id()`를 읽습니다. 다른 접근자로는 `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()`(밀리초), `error_code()`, `error()`, 진단 ID를 반환하는 `message_id()`가 있습니다.
+`VS::Http::connect_sse(context, url)`과 `VS::Http::connect_sse_with_options(context, url, options)`는 `VS::Http::sse_client`를 반환합니다. URL 인자는 옵션에 담긴 요청의 URL보다 우선합니다. `poll()`로 처리를 진행하고 `close()`로 닫습니다. `poll()`이 `1`을 반환한 직후에 `event_data()`, `event_type()`, `event_id()`를 읽습니다. 다른 접근자로는 `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()`(밀리초), `error_code()`, `error()`, 진단 ID를 반환하는 `message_id()`가 있습니다.
 
 서버가 SSE 응답을 계속 전송하려면 `text/event-stream`을 설정하고 [`reply_stream`](streaming.md)을 사용합니다. 버퍼에 담긴 응답에는 `create_response`와 `reply_response`를 사용합니다.
 

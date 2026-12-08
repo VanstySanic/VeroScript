@@ -12,6 +12,7 @@ import zipfile
 
 from test_veroscript_mobile import aar_entries, ar, macho, elf, package_mobile
 from veroscript_business_release import load_versions
+from veroscript_mobile import source_interop_abi, source_interop_exports
 from veroscript_mobile_release import csharp_tool, load_tool, APPLICATION_NOTICES
 
 REPO = Path(__file__).resolve().parents[4]
@@ -84,6 +85,42 @@ def write_zip(path, entries):
 			archive.writestr(name, data)
 
 
+def android_interop_binary(machine, exports, dependencies=()):
+	data = bytearray(elf(machine=machine))
+	strings, symbols = bytearray(b'\0'), bytearray(24)
+	for symbol in sorted(exports):
+		symbols.extend(struct.pack('<IBBHQQ', len(strings), 0x12, 0, 1, 0, 0))
+		strings.extend(symbol.encode('ascii') + b'\0')
+	dynamic = bytearray()
+	for name in dependencies:
+		dynamic.extend(struct.pack('<qQ', 1, len(strings)))
+		strings.extend(name.encode('ascii') + b'\0')
+	string_offset = len(data)
+	symbol_offset = string_offset + len(strings)
+	dynamic_offset = symbol_offset + len(symbols)
+	section_offset = dynamic_offset + len(dynamic)
+	struct.pack_into('<Q', data, 40, section_offset)
+	struct.pack_into('<HHH', data, 58, 64, 4 if dynamic else 3, 0)
+	data.extend(strings + symbols + dynamic + bytes(64))
+	data.extend(struct.pack('<IIQQQQIIQQ', 0, 3, 0, 0, string_offset, len(strings), 0, 0, 1, 0))
+	data.extend(struct.pack('<IIQQQQIIQQ', 0, 11, 0, 0, symbol_offset, len(symbols), 1, 0, 8, 24))
+	if dynamic:
+		data.extend(struct.pack('<IIQQQQIIQQ', 0, 6, 0, 0, dynamic_offset, len(dynamic), 1, 0, 8, 16))
+	return bytes(data)
+
+
+def ios_interop_object(cpu, platform, exports):
+	data = bytearray(macho(cpu=cpu, platform=platform))
+	strings, symbols = bytearray(b'\0'), bytearray()
+	for symbol in sorted(exports):
+		symbols.extend(struct.pack('<IBBHQ', len(strings), 0x0f, 1, 0, 0))
+		strings.extend(b'_' + symbol.encode('ascii') + b'\0')
+	symbol_offset = len(data) + 24
+	struct.pack_into('<II', data, 16, 2, 48)
+	data.extend(struct.pack('<IIIIII', 2, 24, symbol_offset, len(exports), symbol_offset + len(symbols), len(strings)))
+	return bytes(data + symbols + strings)
+
+
 def managed_pe():
 	data = bytearray(1024)
 	data[:2] = b'MZ'
@@ -99,12 +136,18 @@ def managed_pe():
 	return bytes(data)
 
 
-def create_inputs(root: Path):
+def create_adapter_inputs(root: Path, *, ios_extra_exports=()):
 	helper = csharp_tool(REPO)
 	android = root / 'android'
 	android.mkdir(parents=True)
 	aar = android / f'VeroScriptAndroid-{NATIVE_VERSION}.aar'
 	entries = aar_entries()
+	exports = source_interop_exports(REPO)
+	prefab = 'prefab/modules/VeroScriptInterop/'
+	for abi, machine in (('arm64-v8a', 183), ('x86_64', 62)):
+		image = android_interop_binary(machine, exports)
+		entries[f'jni/{abi}/libVeroScriptInterop.so'] = image
+		entries[prefab + f'libs/android.{abi}/libVeroScriptInterop.so'] = image
 	for name, source in {'LICENSE': 'LICENSE', **APPLICATION_NOTICES}.items():
 		entries['assets/veroscript/licenses/' + name] = (REPO / source).read_bytes()
 	entries['prefab/modules/VeroScriptInterop/include/VeroScriptInterop.h'] = (REPO / 'VeroScriptInterop/Public/VeroScriptInterop.h').read_bytes()
@@ -112,17 +155,21 @@ def create_inputs(root: Path):
 		entries['assets/veroscript/' + name] = data
 	write_zip(aar, entries)
 	ios = root / 'ios'
+	(ios / 'licenses').mkdir(parents=True)
+	for name, source in APPLICATION_NOTICES.items():
+		(ios / 'licenses' / name).write_bytes((REPO / source).read_bytes())
 	framework = ios / 'VeroScriptIOS.xcframework'
 	libraries = []
+	ios_exports = exports | set(ios_extra_exports)
 	for identifier, architectures, simulator in (('ios-arm64', ['arm64'], False), ('ios-arm64_x86_64-simulator', ['arm64', 'x86_64'], True)):
 		directory = framework / identifier
 		(directory / 'Headers').mkdir(parents=True)
 		(directory / 'Headers/VeroScriptInterop.h').write_bytes((REPO / 'VeroScriptInterop/Public/VeroScriptInterop.h').read_bytes())
 		for name in ('VeroScriptIOS.h', 'module.modulemap'):
 			(directory / 'Headers' / name).write_bytes((REPO / 'Extensions/Platform/Mobile/VeroScriptIOS/Public' / name).read_bytes())
-		arm = ar(macho(platform=7 if simulator else 2))
+		arm = ar(ios_interop_object(0x100000C, 7 if simulator else 2, ios_exports))
 		if simulator:
-			intel = ar(macho(cpu=0x1000007, platform=7))
+			intel = ar(ios_interop_object(0x1000007, 7, ios_exports))
 			arm = (struct.pack('>II', 0xCAFEBABE, 2) + struct.pack('>IIIII', 0x100000C, 0, 48, len(arm), 0)
 				+ struct.pack('>IIIII', 0x1000007, 0, 48 + len(arm), len(intel), 0) + arm + intel)
 		(directory / 'mobile.a').write_bytes(arm)
@@ -143,7 +190,15 @@ def create_inputs(root: Path):
 		aot = package_mobile.stage_aot_headers(REPO, [header], stage)
 		(stage / 'LICENSE').write_bytes((REPO / 'LICENSE').read_bytes())
 		(stage / 'mobile-sdk.json').write_text(json.dumps({'product': 'VeroScript Mobile SDK', 'version': NATIVE_VERSION,
-			'platform': platform, 'nativeJit': False, 'defaultExecution': 'vm', 'aotHeaders': aot}), encoding='utf-8')
+			'platform': platform, 'abiVersion': source_interop_abi(REPO), 'nativeJit': False,
+			'defaultExecution': 'vm', 'aotHeaders': aot}), encoding='utf-8')
+	return aar, ios
+
+
+def create_inputs(root: Path):
+	aar, ios = create_adapter_inputs(root)
+	android = aar.parent
+	helper = csharp_tool(REPO)
 	native = root / 'csharp-native'
 	helper.prepare(aar, ios, native)
 	csharp_version = BUSINESS_VERSIONS['CSharp']

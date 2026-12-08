@@ -2,9 +2,9 @@
 
 ## Normal use after installation
 
-An enabled package declaring the native `cli` role is discovered in the selected
-project or Runtime/SDK environment. Once the example is distributed as such a
-package, use its registered command directly:
+The selected project or Runtime/SDK environment advertises commands from each
+enabled package's `commandLine` metadata. Once the example is installed, use its
+registered command directly:
 
 ```text
 veroscript install <cli-package>
@@ -13,7 +13,7 @@ veroscript --greeting="你好" greet Vero
 ```
 
 For another project, place `--path <project>` before module options. The command
-name comes from its registration, independently of the package or module name.
+name is declared in the manifest and must match the native registration.
 No module path/name argument is needed for these installed commands.
 
 ## Build and load a local library
@@ -29,7 +29,7 @@ compiler and runtime configuration as the executable. It consumes SDK headers
 and the host vtable; do not link another static Core into the shared library.
 
 ```powershell
-cmake -S VeroScriptCli/Resources/Examples/NativeModule -B .tmp/cli-example -DCMAKE_PREFIX_PATH=D:/VeroScript/SDK/Core/0.3.1
+cmake -S VeroScriptCli/Resources/Examples/NativeModule -B .tmp/cli-example -DCMAKE_PREFIX_PATH=D:/VeroScript/SDK/Core/0.4.1
 cmake --build .tmp/cli-example --config Release
 veroscript --cli-module .tmp/cli-example/Release/VeroScriptCliExample.dll --greeting "你好" greet "Vero"
 veroscript --cli-module .tmp/cli-example/Release/VeroScriptCliExample.dll greet --help
@@ -39,12 +39,23 @@ Linux/macOS use the built `.so`/`.dylib` path. The explicit loader accepts files
 resolves relative paths against the invocation's startup directory, and does not
 scan PATH or module directories. Repeat `--cli-module` to load additional modules.
 
-For package installation, declare this native entry with `roles: ["cli"]` in the
-ordinary native-target package manifest. Its target must contain the actual
+For package installation, declare this native entry in the native-target
+package manifest.
+
+```json
+{
+  "roles": ["cli"],
+  "commandLine": {"commands": ["greet"], "options": {"greeting": true}}
+}
+```
+
+Specify an empty commands array and options object when the entry advertises no
+CLI input. The native target must contain the actual
 `os`, `arch`, `environment`, `coreBuild` and `abis.native-extension` reported by
 the matching `veroscript env --json`. The package manager generates and verifies
-the loader view normally. Enabled CLI modules in the selected project/component
-environment are then loaded by the CLI; disabled packages contribute no commands.
+the loader view normally. Help reads enabled packages' advertisements without
+loading their CLI libraries. Invoking a command or passing an advertised option
+activates the matching entry.
 
 Global environment, binding-catalog, standard-library and execution-backend
 options precede module options. Module options precede the script/command name;

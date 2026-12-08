@@ -103,9 +103,7 @@ class GuiRunConfiguration(project: Project, factory: ConfigurationFactory, name:
 		if (overrides.has("stdlibPath")) semantics.remove("stdlibSearchPaths")
 		if (overrides.has("stdlibSearchPaths")) semantics.remove("stdlibPath")
 		overrides.entrySet().forEach { (key, value) -> semantics.add(key, value) }
-		val runtime = RuntimeLayout.resolve(project)
-		if (!semantics.has("stdlibPath") && !semantics.has("stdlibSearchPaths")) semantics.addProperty("stdlibPath", runtime.stdlib.toString())
-		return GuiCommand.resolve(options, root, cwd, runtime, semantics, settings.locale())
+		return GuiCommand.resolve(options, root, cwd, semantics, settings.locale())
 	}
 
 	override fun getState(executor: Executor, environment: ExecutionEnvironment): RunProfileState {
@@ -114,18 +112,18 @@ class GuiRunConfiguration(project: Project, factory: ConfigurationFactory, name:
 			override fun startProcess(): ProcessHandler {
 				val run = resolve()
 				consoleBuilder.addFilter(GuiDiagnosticFilter(project, run.cwd))
-				return KillableColoredProcessHandler(run.commandLine())
+				return KillableColoredProcessHandler(run.commandLine(RuntimeLayout.resolveForExecution(project)))
 			}
 		}
 	}
 }
 
-data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path, val task: String,
+data class GuiCommand(val entry: Path, val cwd: Path, val task: String,
 	val semantics: JsonObject, val locale: String, val scriptArguments: List<String>, val output: Path?,
 	val applicationName: String, val assets: List<Path>, val frames: Long?, val packageRoot: Path?,
 	val backends: Map<String, String>, val environment: Map<String, String>, val inheritEnvironment: Boolean) {
 
-	fun arguments(): List<String> = buildList {
+	fun arguments(runtime: RuntimeLayout? = null): List<String> = buildList {
 		// Checking and baking must not load a package environment's execution JIT provider.
 		if (task != "preview") add("--backend=vm")
 		addAll(listOf("--lang", locale))
@@ -135,6 +133,9 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 		paths("importPaths", "-I")
 		paths("stdlibSearchPaths", "--stdlib-path")
 		semantics["stdlibPath"]?.let { addAll(listOf("--stdlib-path", it.asString)) }
+		if (runtime != null && !semantics.has("stdlibPath") && !semantics.has("stdlibSearchPaths")) {
+			addAll(listOf("--stdlib-path", runtime.stdlib.toString()))
+		}
 		paths("implicitImportPaths", "--implicit-import")
 		paths("bindingCatalogPaths", "--binding-catalog")
 		paths("defines", "-D")
@@ -159,7 +160,7 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 		}
 	}
 
-	fun commandLine() = GeneralCommandLine(runtime.tool("").toString()).withParameters(arguments())
+	fun commandLine(runtime: RuntimeLayout) = GeneralCommandLine(runtime.tool("").toString()).withParameters(arguments(runtime))
 		.withWorkDirectory(cwd.toFile()).withEnvironment(environment).withCharset(Charsets.UTF_8)
 		.withParentEnvironmentType(if (inheritEnvironment) GeneralCommandLine.ParentEnvironmentType.CONSOLE
 		else GeneralCommandLine.ParentEnvironmentType.NONE)
@@ -175,7 +176,7 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 			return if (absolute.startsWith(base)) "\$PROJECT_DIR\$/" + base.relativize(absolute).toString().replace(java.io.File.separatorChar, '/')
 			else absolute.toString()
 		}
-		fun resolve(options: GuiRunOptions, root: Path, cwd: Path, runtime: RuntimeLayout, semantics: JsonObject, locale: String): GuiCommand {
+		fun resolve(options: GuiRunOptions, root: Path, cwd: Path, semantics: JsonObject, locale: String): GuiCommand {
 			val task = options.task.orEmpty()
 			require(task in setOf("preview", "check", "compile")) { message("error.task") }
 			require(!options.entry.isNullOrBlank()) { message("error.entry") }
@@ -217,7 +218,7 @@ data class GuiCommand(val runtime: RuntimeLayout, val entry: Path, val cwd: Path
 				it.key.isNotBlank() && '=' !in it.key && '\u0000' !in it.key && it.value.isJsonPrimitive &&
 					it.value.asJsonPrimitive.isString && '\u0000' !in it.value.asString
 			}) { message("error.environment") }
-			return GuiCommand(runtime, entry, cwd, task, semantics, locale, ParametersListUtil.parse(arguments), output, name,
+			return GuiCommand(entry, cwd, task, semantics, locale, ParametersListUtil.parse(arguments), output, name,
 				assets, frames, packageRoot, backends, environment.asJsonObject.entrySet().associate { it.key to it.value.asString },
 				options.inheritParentEnvironment)
 		}

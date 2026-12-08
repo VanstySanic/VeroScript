@@ -50,19 +50,19 @@ client/server 前缀遵循协议方向，不是 local/remote。客户端的 clie
 构建选项与私有补丁参与模块实现身份。
 
 ```cpp
-websocket::compression_options compression = websocket::make_compression_options();
+VS::WebSocket::compression_options compression = VS::WebSocket::make_compression_options();
 compression.set_server_window_bits(12);
 compression.set_client_no_context_takeover(true);
-websocket::options options = websocket::make_options();
+VS::WebSocket::options options = VS::WebSocket::make_options();
 options.set_compression(true);
 options.set_compression_options(compression);
 // Query after a successful connection.
-websocket::compression_info actual = connection.compression();
+VS::WebSocket::compression_info actual = connection.compression();
 ```
 
 compression_options 提供 client_window_bits、server_window_bits、level、memory_level、
 client_no_context_takeover、server_no_context_takeover 的 getter 和 `set_` setter。
-options 保存参数副本，可通过 `compression_options()` 读回。`websocket::compression_supported()`
+options 保存参数副本，可通过 `compression_options()` 读回。`VS::WebSocket::compression_supported()`
 查询能力；compression_info 提供 enabled、两个 window_bits 和两个 no_context_takeover。
 
 完整本地示例：[compression.vs](../../../../Examples/compression.vs)。

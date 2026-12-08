@@ -229,61 +229,61 @@ namespace VeroScript::Json::Binding
 				   Id,
 				   "try_contains",
 				   {T::String, T::Bool, T::HostObject},
-				   {"", "", "json::error"},
+				   {"", "", "VS::Json::error"},
 				   {0, R, R},
 				   Error) &&
 			   AddQuery<EQuery::Keys>(
-				   S, Id, "try_keys", {T::HostObject, T::HostObject}, {"json::value", "json::error"}, {R, R}, Error) &&
+				   S, Id, "try_keys", {T::HostObject, T::HostObject}, {"VS::Json::value", "VS::Json::error"}, {R, R}, Error) &&
 			   AddQuery<EQuery::Get>(S,
 				   Id,
 				   "try_get",
 				   {T::String, T::Bool, T::HostObject, T::HostObject},
-				   {"", "", "json::value", "json::error"},
+				   {"", "", "VS::Json::value", "VS::Json::error"},
 				   {0, R, R, R},
 				   Error) &&
 			   AddQuery<EQuery::At>(S,
 				   Id,
 				   "try_at",
 				   {T::Int64, T::HostObject, T::HostObject},
-				   {"", "json::value", "json::error"},
+				   {"", "VS::Json::value", "VS::Json::error"},
 				   {0, R, R},
 				   Error) &&
 			   AddQuery<EQuery::Set>(S,
 				   Id,
 				   "try_set",
 				   {T::String, T::HostObject, T::HostObject},
-				   {"", "json::value", "json::error"},
+				   {"", "VS::Json::value", "VS::Json::error"},
 				   {0, 0, R},
 				   Error) &&
 			   AddQuery<EQuery::Push>(
-				   S, Id, "try_push", {T::HostObject, T::HostObject}, {"json::value", "json::error"}, {0, R}, Error) &&
+				   S, Id, "try_push", {T::HostObject, T::HostObject}, {"VS::Json::value", "VS::Json::error"}, {0, R}, Error) &&
 			   AddQuery<EQuery::Replace>(S,
 				   Id,
 				   "try_replace",
 				   {T::Int64, T::HostObject, T::HostObject},
-				   {"", "json::value", "json::error"},
+				   {"", "VS::Json::value", "VS::Json::error"},
 				   {0, 0, R},
 				   Error) &&
 			   AddQuery<EQuery::Insert>(S,
 				   Id,
 				   "try_insert",
 				   {T::Int64, T::HostObject, T::HostObject},
-				   {"", "json::value", "json::error"},
+				   {"", "VS::Json::value", "VS::Json::error"},
 				   {0, 0, R},
 				   Error) &&
 			   AddQuery<EQuery::Erase>(
-				   S, Id, "try_erase", {T::String, T::HostObject}, {"", "json::error"}, {0, R}, Error) &&
+				   S, Id, "try_erase", {T::String, T::HostObject}, {"", "VS::Json::error"}, {0, R}, Error) &&
 			   AddQuery<EQuery::Remove>(
-				   S, Id, "try_remove_at", {T::Int64, T::HostObject}, {"", "json::error"}, {0, R}, Error) &&
+				   S, Id, "try_remove_at", {T::Int64, T::HostObject}, {"", "VS::Json::error"}, {0, R}, Error) &&
 			   AddQuery<EQuery::Size>(
-				   S, Id, "try_size", {T::Int64, T::HostObject}, {"", "json::error"}, {R, R}, Error) &&
+				   S, Id, "try_size", {T::Int64, T::HostObject}, {"", "VS::Json::error"}, {R, R}, Error) &&
 			   AddQuery<EQuery::UInt64>(
-				   S, Id, "try_as_uint64", {T::UInt64, T::HostObject}, {"", "json::error"}, {R, R}, Error) &&
+				   S, Id, "try_as_uint64", {T::UInt64, T::HostObject}, {"", "VS::Json::error"}, {R, R}, Error) &&
 			   AddQuery<EQuery::Equals>(S,
 				   Id,
 				   "try_equals",
 				   {T::HostObject, T::Bool, T::HostObject},
-				   {"json::value", "", "json::error"},
+				   {"VS::Json::value", "", "VS::Json::error"},
 				   {0, R, R},
 				   Error);
 	}

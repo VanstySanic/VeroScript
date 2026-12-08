@@ -33,6 +33,34 @@ internal static class InstallerJson
 		return value ?? throw new InvalidDataException($"JSON document is empty: {path}");
 	}
 
+	internal static async Task<InstallationRecord> ReadInstallationRecordAsync(string path, CancellationToken cancellationToken)
+	{
+		PathSafety.EnsureUnlinkedAncestors(path);
+		var record = await ReadAsync<InstallationRecord>(path, cancellationToken);
+		if (record.SchemaVersion != InstallerConstants.InstallRecordSchemaVersion)
+			throw InstallerErrors.UnsupportedSchema("installation record");
+		return record;
+	}
+
+	internal static async Task CheckRecoveryRecordSchemaAsync(string path, CancellationToken cancellationToken)
+	{
+		if (!File.Exists(path)) return;
+		PathSafety.EnsureUnlinkedAncestors(path);
+		try
+		{
+			var document = await ReadAsync<JsonElement>(path, cancellationToken);
+			if (document.ValueKind == JsonValueKind.Object
+				&& (!document.TryGetProperty("schemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number
+					|| !schema.TryGetInt32(out var value) || value != InstallerConstants.InstallRecordSchemaVersion))
+				throw InstallerErrors.UnsupportedSchema("installation record");
+		}
+		catch (JsonException)
+		{
+			// A supported journal can still diagnose damaged live content using
+			// its recorded ownership and digest. Never read that content as a record.
+		}
+	}
+
 	internal static async Task WriteAsync<T>(string path, T value, CancellationToken cancellationToken)
 	{
 		await using var stream = new FileStream(

@@ -2,6 +2,10 @@
 
 實驗性 AAR 面向 `arm64-v8a`、`x86_64`、API 26+，使用 VM 與 NDK `c++_shared`。向應用程式新增 AAR 並保持原生相依項相容。包含 `assets/veroscript/stdlib`、C ABI Prefab 標頭和授權；應用腳本放在 `src/main/assets/scripts`。`scripts/helper.vs` 對應 `/veroscript/scripts/helper.vs`。在工作執行緒建立／執行／關閉，保留 engine 參考供 `requestCancel()` 使用。透過 `executeAsset` 讀取入口，或呼叫 `execute(source, absoluteLabel)`。每次執行使用新狀態，不支援並行執行。`close()` 等待並可重複呼叫，但不能在自身回呼中同步關閉。UTF-8 位元組陣列保留 NUL 和補充字元，須檢查 `outputTruncated`。
 
+<a id="script-asset-labels"></a>
+
+SDK 標準函式庫專用的虛擬標籤位於 `/veroscript/stdlib/` 下。請選擇獨立的應用程式資源根目錄，例如 `scripts`。`assets/veroscript/scripts/helper.vs` 映射為 `/veroscript/scripts/helper.vs`。如果不同資源路徑映射到同一標籤，或應用程式資源使用保留標籤，建構引擎時會擲出 `IOException`，並指出衝突標籤和資源路徑。應用程式根目錄與 SDK 資源樹重疊時，SDK 資源只會讀取一次。
+
 匯入 SDK 的 [VeroScriptEngine](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Platform/Mobile/VeroScriptAndroid/src/main/java/com/vanstysanic/veroscript/android/VeroScriptEngine.java) 型別。以下方法本體片段應在工作執行緒中執行，並假定已有 Android `context`。
 
 ```java

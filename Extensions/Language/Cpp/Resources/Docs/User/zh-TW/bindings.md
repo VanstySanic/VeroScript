@@ -6,7 +6,7 @@
 
 ## 目錄檔案與版本
 
-綁定目錄的頂層物件由以下欄位組成。匯入時各陣列欄位可以省略；宿主匯出目錄時會輸出這些陣列。 `version` 如果出現，必須是整數 `1`。
+綁定目錄的頂層物件由以下欄位組成。匯入時各陣列欄位可以省略；宿主匯出目錄時會輸出這些陣列。 `version` 為必填欄位，必須寫為整數 `1`。
 
 | 欄位 | 類型 | 說明 |
 | --- | --- | --- |
@@ -153,6 +153,8 @@
 
 成員的 `returnType`、`paramTypes`、`paramFlags` 與函式描述具有相同意義。枚舉成員應使用 `enumMember`；對於超出 JSON 精確整數範圍的值，不要把近似的 JSON number 寫入 `enumValue`，應寫入十進位字串 `enumValueInt64`。
 
+非列舉成員必須提供 `returnType`。建構函式、方法、靜態方法和屬性 setter 必須提供 `paramTypes`，沒有參數時寫為 `[]`。列舉成員必須提供 `enumValue` 或 `enumValueInt64`。
+
 ## 泛型模板與型別別名
 
 ### `genericTypeTemplates`
@@ -180,6 +182,7 @@
 
 ```json
 {
+	"version": 1,
 	"genericTypeTemplates": [
 		{ "name": "Box", "arity": 1, "documentation": "A generic host box." }
 	],

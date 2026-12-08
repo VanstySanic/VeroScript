@@ -4312,6 +4312,52 @@ int main()
 		const auto LibraryPath = Directory / "retained.vslib";
 		if (Input == ERetainedLibraryInput::Physical)
 		{
+			// Keep the outer package valid and change only its embedded bytecode
+			// version. This distinguishes the decoder error from a missing import.
+			auto Incompatible = Bytes;
+			const auto Payload = 28u + PackageOptions.PackageName.size() + 8u;
+			if (!Expect(Incompatible.size() >= Payload + 10 &&
+			        std::string_view(reinterpret_cast<const char*>(Incompatible.data() + Payload), 4) == "VSBC",
+			        "locate canonical bytecode in the package fixture")) return EXIT_FAILURE;
+			Incompatible[Payload + 4] ^= 1u;
+			{
+				std::ofstream Package(Directory / "incompatible.vslib", std::ios::binary);
+				Package.write(reinterpret_cast<const char*>(Incompatible.data()),
+				    static_cast<std::streamsize>(Incompatible.size()));
+				Package.close();
+				if (!Expect(bool(Package), "write the unsupported bytecode version fixture")) return EXIT_FAILURE;
+			}
+			const std::string BadUri = "file:///C:/veroscript-tests/incompatible-library.vs";
+			const std::string MissingUri = "file:///C:/veroscript-tests/missing-library.vs";
+			const auto OpenImporter = [](const std::string& Uri, const char* Import)
+			{
+				return Notification("textDocument/didOpen", "{\"textDocument\":{\"uri\":" + JsonQuote(Uri) +
+				    ",\"languageId\":\"veroscript\",\"version\":1,\"text\":" +
+				    JsonQuote(std::string("\nimport \"") + Import + "\";\nvoid main() {}\n") + "}}");
+			};
+			FLspStdioRunOptions DiagnosticOptions;
+			DiagnosticOptions.DefaultImportPaths = {PathUtil::ToUtf8(Directory)};
+			std::istringstream DiagnosticIn(Request(1, "initialize", R"({"locale":"en-US"})") +
+			    Notification("initialized") + OpenImporter(BadUri, "incompatible.vslib") +
+			    OpenImporter(MissingUri, "absent.vslib") + Request(2, "shutdown"));
+			std::ostringstream DiagnosticOut;
+			const auto DiagnosticExit = RunTranscript(DiagnosticIn, DiagnosticOut, DiagnosticOptions);
+			const auto DiagnosticWire = DiagnosticOut.str();
+			const auto Invalid = LastDiagnosticsForUri(DiagnosticWire, BadUri);
+			const auto Missing = LastDiagnosticsForUri(DiagnosticWire, MissingUri);
+			constexpr auto ImportStart = "\"start\":{\"character\":0,\"line\":1}";
+			if (!Expect(DiagnosticExit == 0 &&
+			        Contains(Invalid, "\"code\":\"diag.invalid_library_import\"") &&
+			        Contains(Invalid, "incompatible.vslib") && Contains(Invalid, "invalid package bytecode") &&
+			        Contains(Invalid, "version mismatch") && Contains(Invalid, ImportStart) &&
+			        Contains(Missing, "\"code\":\"diag.cannot_resolve_import\"") &&
+			        Contains(Missing, "absent.vslib") && Contains(Missing, ImportStart),
+			        "localized LSP diagnostics preserve package version failure and the importing source range"))
+			{
+				std::cerr << DiagnosticWire << '\n';
+				return EXIT_FAILURE;
+			}
+
 			std::ofstream File(LibraryPath, std::ios::binary);
 			File.write(reinterpret_cast<const char*>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
 			File.close();

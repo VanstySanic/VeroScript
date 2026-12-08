@@ -6,7 +6,7 @@ A catalog is an interface contract. It does not replace the C++ registration cod
 
 ## Catalog file and version
 
-The top-level object contains the following fields. The array fields may be omitted when importing a catalog; host export writes all of them. If `version` is present, it must be the integer `1`.
+The top-level object contains the following fields. The array fields may be omitted when importing a catalog; host export writes all of them. The required `version` field must be the integer `1`.
 
 | Field | Type | Description |
 | --- | --- | --- |
@@ -153,6 +153,8 @@ Members accept the function documentation, annotation, parameter, return, and ty
 
 Members use the same meanings for `returnType`, `paramTypes`, and `paramFlags` as functions. Use `enumMember` for enum entries. For a value outside the exact JSON integer range, do not write an approximate JSON number in `enumValue`; write its decimal representation in `enumValueInt64` instead.
 
+Non-enum members require `returnType`. Constructors, methods, static methods, and property setters require `paramTypes`, using `[]` for a zero-argument signature. Enum members require `enumValue` or `enumValueInt64`.
+
 ## Generic templates and type aliases
 
 ### `genericTypeTemplates`
@@ -180,6 +182,7 @@ For example:
 
 ```json
 {
+	"version": 1,
 	"genericTypeTemplates": [
 		{ "name": "Box", "arity": 1, "documentation": "A generic host box." }
 	],

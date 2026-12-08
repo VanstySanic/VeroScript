@@ -1,6 +1,6 @@
 # Language adapters
 
-Use the 0.3.1 release collection to choose downloads for your host operating system and architecture. For native embedding, obtain the matching [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) and [Bytecode VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/en-US/index.md) as required by the adapter. The [WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) is available separately.
+Use the release collection for your VeroScript version to choose downloads for your host operating system and architecture. For native embedding, obtain the matching [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) and [Bytecode VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/en-US/index.md) as required by the adapter. The [WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) is available separately.
 
 <a id="javascript"></a>
 
@@ -26,9 +26,9 @@ The host declarations use TypeScript 5.0 syntax.
 
 ## Lua
 
-Extract the Lua SDK archive for your host and use PUC Lua 5.4 with signed 64-bit integers and double-precision numbers. Add its `share/lua/5.4/?.lua` path to `LUA_PATH` and its native module pattern (such as `lib/lua/5.4/?.dll` or `lib/lua/5.4/?.so`) to `LUA_CPATH`, then load `require("veroscript")`. On Windows, use the same shared Lua DLL for the interpreter and module.
+Extract the Lua SDK archive for your host and use PUC Lua 5.4 with signed 64-bit integers and double-precision numbers. Add its `share/lua/5.4/?.lua` path to `LUA_PATH` and its native module pattern (such as `lib/lua/5.4/?.dll` or `lib/lua/5.4/?.so`) to `LUA_CPATH`, then load `require("veroscript")`. On Windows, use the SDK’s `bin/VeroScriptLuaInterpreter.exe` so the interpreter and module use the same Lua DLL.
 
-Run `lua <installed-directory>/vs-lua.lua` with `check`, `transpile` or `bindgen` for Lua source. These tools use Lua 5.4. The CMake AOT helper additionally needs a matching VeroScript CLI, and native output requires a C++ compiler.
+Run `lua "<sdk>/share/lua/5.4/vs-lua.lua"` with `check`, `transpile` or `bindgen` for Lua source. These tools use Lua 5.4. The CMake AOT helper additionally needs a matching VeroScript CLI, and native output requires a C++ compiler.
 
 <a id="rust"></a>
 

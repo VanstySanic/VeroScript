@@ -474,7 +474,7 @@ namespace
 		{
 			if (Arguments.size() == 2 && Arguments[1] == "--version")
 			{
-				std::cout << "0.3.1\n";
+				std::cout << "0.4.1\n";
 				return 0;
 			}
 			std::string Source;

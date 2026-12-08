@@ -12,7 +12,7 @@ namespace VeroScript::NetworkBinding
 		using T = ENativeType;
 		using FReplyValue = FHandle<Http::FResponseOperation>;
 		FHostTypeId Stream;
-		if (!Type(S, "http::response_stream_operation", Stream, Error))
+		if (!Type(S, "VS::Http::response_stream_operation", Stream, Error))
 		{
 			return false;
 		}
@@ -45,7 +45,7 @@ namespace VeroScript::NetworkBinding
 						Length < 0 ? std::nullopt : std::optional<std::uint64_t>(static_cast<std::uint64_t>(Length))};
 					return StartTask<Http::FResponseOperation>(
 						S,
-						"http::response_stream_operation",
+						"VS::Http::response_stream_operation",
 						V.Context,
 						[&]
 						{
@@ -56,8 +56,8 @@ namespace VeroScript::NetworkBinding
 						E);
 				},
 				Error,
-				"http::response_stream_operation",
-				{"http::response_builder", "Network::readable_stream", "", ""},
+				"VS::Http::response_stream_operation",
+				{"VS::Http::response_builder", "VS::Network::readable_stream", "", ""},
 				false,
 				true))
 		{
@@ -72,10 +72,10 @@ namespace VeroScript::NetworkBinding
 				   [&S](const auto& C, auto& O, auto& E)
 				   {
 					   const auto& V = This<FReplyValue>(C);
-					   return Make(S, "http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
+					   return Make(S, "VS::Http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
 				   },
 				   Error,
-				   "http::operation") &&
+				   "VS::Http::operation") &&
 			   Member(
 				   S,
 				   Stream,

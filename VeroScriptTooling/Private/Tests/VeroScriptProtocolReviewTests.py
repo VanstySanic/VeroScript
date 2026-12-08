@@ -501,6 +501,20 @@ def run(lsp, dap, destination):
 			hover("catalog-invalid-retains-last", "bool")
 			assert any(m.get("method") == "window/logMessage" and m["params"]["type"] == 2
 					   for m in client.messages)
+			# The LSP publishes one warning per stale episode. Restore a different
+			# valid alias first and wait until hover observes it.
+			catalog.write_text(catalog_text("any"), encoding="utf-8")
+			watched()
+			hover("catalog-valid-before-versionless", "any")
+			before_versionless = len(client.messages)
+			versionless = json.loads(catalog_text("int"))
+			del versionless["version"]
+			catalog.write_text(json.dumps(versionless), encoding="utf-8")
+			watched()
+			hover("catalog-missing-version-retains-last", "any")
+			notices = client.messages[before_versionless:]
+			assert any(m.get("method") == "window/logMessage" and m["params"]["type"] == 2 and
+					   "missing binding catalog version" in m["params"]["message"] for m in notices), notices
 			catalog.write_text(catalog_text("int"), encoding="utf-8")
 			watched()
 			hover("catalog-recovered", "int")
@@ -603,8 +617,11 @@ def run(lsp, dap, destination):
 		partial = root / "dap-partial.json"
 		partial.write_text(json.dumps({**function_catalog, "functions": [
 			{"name": "otherProbe", "returnType": "int", "paramTypes": []}]}), encoding="utf-8")
+		versionless = root / "dap-versionless.json"
+		versionless.write_text(json.dumps({"functions": []}), encoding="utf-8")
 		failures = {
 			"partial-catalog": {"bindingCatalogPaths": [str(partial), str(root / "missing.json")]},
+			"missing-catalog-version": {"bindingCatalogPaths": [str(partial), str(versionless)]},
 			"distinct-duplicate": {"bindingCatalogPaths": [str(functions), str(catalog)]},
 			"environment": {"bindingCatalogPaths": [str(partial)], "env": {"bad=name": "value"}},
 			"directory": {"bindingCatalogPaths": [str(partial)], "cwd": str(root / "missing-directory")}}
@@ -619,6 +636,8 @@ def run(lsp, dap, destination):
 					"fileLabel": "dap-retained.vs", "bindingCatalogPaths": [str(functions)]}, debugger)
 				ask("dap-rejected-launch-" + name, "launch", {"source": "void main(){}", **arguments},
 					debugger, False)
+				if name == "missing-catalog-version":
+					assert "missing binding catalog version" in records[-1]["response"]["message"], records[-1]
 				threads = ask("dap-retained-threads-" + name, "threads", {}, debugger)
 				assert [t["id"] for t in threads["threads"]] == [1], threads
 				ask("dap-retained-configured-" + name, "configurationDone", {}, debugger)

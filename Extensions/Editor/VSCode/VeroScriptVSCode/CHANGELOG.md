@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Skip incompatible Runtime installations during automatic discovery. Report a mismatched explicit selection without changing the setting.
+- Use the matching Runtime for language services, script execution and debugging. Local file launches can debug projects with installed native modules.
+
 ## 0.3.1
 
 - Use the Runtime language server to resolve installed modules within each project.

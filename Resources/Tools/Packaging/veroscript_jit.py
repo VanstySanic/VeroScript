@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 
+from veroscript_package_format import package_manifest_format
 from veroscript_paths import repository_root, module_root
 from veroscript_release import (TARGETS, archive_tree, binary_prefix, core_public_abi, host_target, jit_identity, native_identity,
 							   safe_output, scratch_directory, verify_windows_runtime, version)
@@ -140,7 +141,7 @@ def pack_backend(repo: Path, source: Path, archive: Path, tool: Path, target: st
 			'dylib' if target.startswith('macos-') else 'so')
 		owned = [{'id': f'runtime-{index}', 'path': p.relative_to(stage).as_posix(), 'linkage': 'dynamic'}
 				 for index, p in enumerate(shared_files(stage)) if p != stage / library]
-		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1',
+		manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
 					'name': ASMJIT_PACKAGE_NAME, 'version': package_version,
 					'description': 'Optional AsmJit execution backend.', 'licenseFile': 'LICENSE',
 					'requires': {'core': context['core']},

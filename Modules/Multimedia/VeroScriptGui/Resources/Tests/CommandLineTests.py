@@ -139,7 +139,7 @@ def main():
 		entry = {'id': 'gui-test-claim', 'path': 'compiler.lib', 'linkage': 'static',
 				 'roles': ['compiler'], 'componentVersion': original['version'],
 				 'catalog': 'catalog.json', 'sourceExtensions': {'.vs': []}}
-		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': 'gui-test-claim',
+		manifest = {'format': 'veroscript-package', 'formatVersion': '0.2.1', 'name': 'gui-test-claim',
 					'version': original['version'], 'target': original['target'],
 					'requires': original['requires'], 'entries': {'native': [entry]}}
 		path = payload / 'veroscript-package.json'
@@ -167,7 +167,7 @@ def main():
 		entry = {'id': 'gui-test-unapproved', 'path': library.name, 'linkage': 'dynamic',
 				 'roles': ['compiler'], 'componentVersion': original['version'], 'analysisSafe': True,
 				 'catalog': 'catalog.json', 'sourceExtensions': {'.probe': []}}
-		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': 'gui-test-unapproved',
+		manifest = {'format': 'veroscript-package', 'formatVersion': '0.2.1', 'name': 'gui-test-unapproved',
 					'version': original['version'], 'target': original['target'],
 					'requires': original['requires'], 'entries': {'native': [entry]}}
 		(payload / 'veroscript-package.json').write_text(json.dumps(manifest), encoding='utf-8')
@@ -294,7 +294,7 @@ def main():
 							target = {key: environment[key] for key in ('os', 'arch', 'environment', 'coreBuild')}
 							target['abis'] = {'vm': environment['abis']['vm']}
 							(vm_source / 'veroscript-package.json').write_text(json.dumps({
-								'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': 'gui-test-vm',
+								'format': 'veroscript-package', 'formatVersion': '0.2.1', 'name': 'gui-test-vm',
 								'version': '0.1.1', 'target': target,
 								'entries': {'backends': [{'service': 'vm', 'id': 'gui-test-vm',
 														 'contract': 'vm', 'path': library.name}]}

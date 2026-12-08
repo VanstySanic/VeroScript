@@ -12,6 +12,8 @@ VeroScript は、アプリケーションに組み込めるクロスプラット
 
 ## はじめに
 
+VeroScript は開発の初期段階にあり、新しいバージョンには後方互換性を損なう変更が含まれることがあります。アップグレードする前に、[リリースノート](../Releases/ja-JP/index.md)で互換性の変更点と必要な移行手順を確認してください。
+
 1. [Runtime のダウンロード](https://github.com/VanstySanic/VeroScript/releases)で、OS と CPU アーキテクチャに合うパッケージを探します。該当するパッケージがない場合は、[ソースからのビルド手順](../../../VeroScriptInstaller/Resources/Docs/Developer/ja-JP/build-and-bundle.md)を参照してください。
 2. [Runtime をインストールまたは展開](../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md)し、`PATH` から `veroscript` を実行できるようにします。
 3. [最初のスクリプトを実行](../Tutorials/ja-JP/getting-started/01-first-script.md)し、端末に `hello, VeroScript` と表示されることを確認します。

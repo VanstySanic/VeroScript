@@ -28,9 +28,9 @@ Le délai `retry` du serveur est conservé entre les connexions et plafonné par
 
 ## API de script
 
-Créez un `http::sse_options` avec `http::make_sse_options()`. Utilisez `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)` (`-1` désactive le délai d’inactivité), `set_request(request)` et `set_backend(id)`.
+Créez un `VS::Http::sse_options` avec `VS::Http::make_sse_options()`. Utilisez `set_limits(line_bytes, event_bytes, buffer_bytes, poll_bytes)`, `set_reconnect(initial_ms, maximum_ms, maximum_reconnects)`, `set_idle_timeout(milliseconds)` (`-1` désactive le délai d’inactivité), `set_request(request)` et `set_backend(id)`.
 
-`http::connect_sse(context, url)` et `http::connect_sse_with_options(context, url, options)` renvoient un `http::sse_client`. L’argument URL remplace l’URL de la requête fournie. Appelez `poll()` pour faire progresser le client et `close()` pour l’arrêter. Lisez `event_data()`, `event_type()` et `event_id()` après un résultat `1` de `poll()`. Les autres accesseurs sont `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()` (en millisecondes), `error_code()`, `error()` et `message_id()` pour l’identifiant du diagnostic.
+`VS::Http::connect_sse(context, url)` et `VS::Http::connect_sse_with_options(context, url, options)` renvoient un `VS::Http::sse_client`. L’argument URL remplace l’URL de la requête fournie. Appelez `poll()` pour faire progresser le client et `close()` pour l’arrêter. Lisez `event_data()`, `event_type()` et `event_id()` après un résultat `1` de `poll()`. Les autres accesseurs sont `last_event_id()`, `response_status()`, `reconnect_count()`, `reconnect_remaining()` (en millisecondes), `error_code()`, `error()` et `message_id()` pour l’identifiant du diagnostic.
 
 Sur le serveur, utilisez [`reply_stream`](streaming.md) avec `text/event-stream` pour une réponse SSE continue. Pour une réponse mise en mémoire tampon, utilisez `create_response` et `reply_response`.
 

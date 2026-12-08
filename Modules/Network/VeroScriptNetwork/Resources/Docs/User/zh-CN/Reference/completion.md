@@ -2,7 +2,7 @@
 
 脚本的按值捕获遵循 Core 的只读绑定规则。需要对捕获的宿主值调用可变原生成员时，使用 `mutable` Lambda，或对可写绑定进行引用捕获。初始化捕获与局部 static 沿用 Core 的普通语义。 保存在局部 static 中的 context 仍属于当前程序代次，代次退役时会关闭。
 
-`Network::operation`、`http::operation` 和 `websocket::operation` 提供
+`VS::Network::operation`、`VS::Http::operation` 和 `VS::WebSocket::operation` 提供
 `on_complete(fn(对应 operation)->void)`。回调可使用 delegate、lambda 和绑定方法；
 函数及捕获值由 Core 的程序代次根保活。每个 operation 只能注册一个完成回调，最多执行一次。
 操作已经结束时也可以注册；回调仍等待显式派发，不在注册调用内执行。
@@ -26,10 +26,10 @@ class CompletionFlag
 public:
 	bool done = false;
 };
-Network::context context = Network::create_context(false);
+VS::Network::context context = VS::Network::create_context(false);
 CompletionFlag flag = CompletionFlag();
-Network::operation operation = Network::resolve(context, "localhost", 80, 5000);
-operation.on_complete([flag](Network::operation completed) mutable -> void
+VS::Network::operation operation = VS::Network::resolve(context, "localhost", 80, 5000);
+operation.on_complete([flag](VS::Network::operation completed) mutable -> void
 {
 	assert(completed.done());
 	print(completed.message_id());

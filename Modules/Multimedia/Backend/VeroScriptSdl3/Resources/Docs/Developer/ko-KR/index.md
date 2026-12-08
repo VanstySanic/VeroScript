@@ -20,7 +20,7 @@ cmake --install build/visual --config Release --component VeroScriptVisual --pre
 
 루트 오디오 빌드는 `VEROSCRIPT_BUILD_AUDIO=ON`, SDL 구현은 추가로 `VEROSCRIPT_BUILD_SDL3=ON`, `VEROSCRIPT_SDL3_AUDIO=ON`을 사용합니다. 기반 단독 빌드도 Audio를 지원합니다. 실제 Linux 드라이버는 더미 장치 테스트와 별도로 검증합니다.
 
-`VEROSCRIPT_SDL3_CONTROLLERS` 기본값은 ON이며 OFF는 네이티브 컨트롤러만 비활성화합니다. 장치당 한 번 열고 다른 스레드의 최종 해제도 소유 스레드에서 회수합니다. 호스트의 백그라운드 입력 설정은 변경하지 않습니다. 자이로, 패드 터치패드, 트랙볼과 고급 힘 피드백은 포함하지 않습니다. 오디오는 `VEROSCRIPT_SDL3_AUDIO`로 별도 활성화하며 카메라, SDL_Renderer와 별도 Haptic은 비활성화 상태를 유지합니다. 버전은 유지하며 호스트/공급자/바인딩/SDK를 함께 다시 빌드합니다.
+`VEROSCRIPT_SDL3_CONTROLLERS` 기본값은 ON이며 OFF는 네이티브 컨트롤러만 비활성화합니다. 장치당 한 번 열고 다른 스레드의 최종 해제도 소유 스레드에서 회수합니다. 호스트의 백그라운드 입력 설정은 변경하지 않습니다. 자이로, 패드 터치패드, 트랙볼과 고급 힘 피드백은 포함하지 않습니다. 오디오는 `VEROSCRIPT_SDL3_AUDIO`로 별도 활성화하며 카메라, SDL_Renderer와 별도 Haptic은 비활성화 상태를 유지합니다. 호스트/공급자/바인딩/SDK를 함께 다시 빌드합니다.
 
 `VeroScriptSdl3ControllerTests`는 SDL 가상 장치로 열거, 핫플러그, 매핑, 독립 상태, 진동, 범위와 해제를 검증합니다. 메모리 공급자 및 스크립트 테스트도 포함됩니다. 물리 장치와 Apple/모바일/브라우저 드라이버는 별도 실기기 검증이 필요합니다.
 

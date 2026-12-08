@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { suite, suiteSetup, suiteTeardown, test } from 'mocha';
+import type { VeroScriptToolsApi } from '../../../../VeroScriptVSCode/Public/api';
 
 async function eventually<T>(read: () => T | PromiseLike<T>, accept: (value: T) => boolean, label: string, timeout = 15000): Promise<T> {
 	const deadline = Date.now() + timeout;
@@ -277,6 +278,9 @@ suite('VeroScript GUI editor and dependency', () => {
 			values => values.some(task => task.definition.input === page.fsPath), 'branded GUI task resolution');
 		const task = tasks.find(task => task.definition.input === page.fsPath)!;
 		assert.ok(task.execution instanceof vscode.ProcessExecution);
+		const base = vscode.extensions.getExtension<VeroScriptToolsApi>('VanstySanic.veroscript')!.exports;
+		const tools = await base.getToolchain(vscode.workspace.workspaceFolders![0]!.uri, page);
+		assert.equal(path.relative(task.execution.process, tools.executable), '');
 		assert.ok(task.execution.args.includes('gui-check'));
 		assert.ok(task.execution.args.includes(page.fsPath));
 	});

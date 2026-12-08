@@ -13,7 +13,7 @@ import { toolchain } from './toolchain';
 export function activate(context: vscode.ExtensionContext) {
 	const output = vscode.window.createOutputChannel('VeroScript', { log: true });
 	const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 10);
-	const services = new Services(output);
+	const services = new Services(output, context.extension.packageJSON.version);
 	const languages = new LanguageServers(services, status);
 	languageServers = languages;
 	const tasks = new VeroTasks(services);
@@ -56,7 +56,7 @@ export function activate(context: vscode.ExtensionContext) {
 		}
 		const selected = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: vscode.l10n.t('Select Runtime') });
 		if (!selected?.[0]) return;
-		const runtime = await services.resolver.resolve(selected[0].fsPath);
+		const runtime = await services.resolveRuntime(selected[0].fsPath, folder?.uri ?? uri);
 		const settings = vscode.workspace.getConfiguration('veroscript', folder?.uri ?? uri);
 		const target = folder ? vscode.ConfigurationTarget.WorkspaceFolder
 			: settings.inspect('runtimePath')?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
@@ -76,6 +76,7 @@ export function activate(context: vscode.ExtensionContext) {
 		output.show();
 	});
 	return { apiVersion: 1 as const, getToolchain: (uri: vscode.Uri, sourceFile?: vscode.Uri) => toolchain(services, uri, sourceFile),
+		reportRuntimeError: (error: unknown) => services.reportRuntimeError(error),
 		ready: (uri?: vscode.Uri) => languages.ready(uri), snapshot: () => languages.snapshot() };
 }
 

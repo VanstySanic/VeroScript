@@ -29,10 +29,7 @@ namespace VeroScript::Packages::Detail
 				auto I = O.Features.find(Name);
 				if (Name == "veroscript.package-manager")
 				{
-					if (!Satisfies(FormatVersion, Version))
-					{
-						Fail("installer-feature", "unsupported package manager version");
-					}
+					RequirePackageManagerCapability(Version);
 				}
 				else if (I == O.Features.end() || !I->second ||
 				    !Satisfies(I->second->GetVersion(), Version))
@@ -137,9 +134,9 @@ namespace VeroScript::Packages::Detail
 			return Result;
 		}
 		auto Alias = Src["alias"].get<std::string>();
-		auto Package = RequestJson(Alias, "/packages/" + EscapeUrl(Name));
+		auto Package = RequestJson(Alias, "/packages/" + EscapeUrl(Name), true);
 		if (Package.value("format", "") != "veroscript-registry-package" ||
-		    Package.value("formatVersion", "") != FormatVersion || Package.value("name", "") != Name ||
+		    Package.value("formatVersion", "") != RegistryProtocolVersion || Package.value("name", "") != Name ||
 		    !Package.contains("versions") || !Package["versions"].is_array())
 		{
 			Fail("registry-format", "invalid registry package response", Name);
@@ -174,7 +171,7 @@ namespace VeroScript::Packages::Detail
 			}
 			auto Meta = RequestJson(Alias, "/packages/" + EscapeUrl(Name) + "/versions/" + EscapeUrl(V));
 			if (Meta.value("format", "") != "veroscript-registry-version" ||
-			    Meta.value("formatVersion", "") != FormatVersion || Meta.value("name", "") != Name ||
+			    Meta.value("formatVersion", "") != RegistryProtocolVersion || Meta.value("name", "") != Name ||
 			    Meta.value("version", "") != V)
 			{
 				Fail("registry-format", "invalid registry version response", Name);
@@ -251,7 +248,7 @@ namespace VeroScript::Packages::Detail
 			C.Source = Src;
 			C.Artifact = Artifacts.front();
 			C.Manifest = {{"format", "veroscript-package"},
-			    {"formatVersion", FormatVersion},
+			    {"formatVersion", PackageManifestFormatVersion},
 			    {"name", Name},
 			    {"version", V},
 			    {"dependencies", Meta.value("dependencies", J::object())},
@@ -499,6 +496,10 @@ namespace VeroScript::Packages::Detail
 	}
 	J FRepository::RequestJson(const std::string& Alias, const std::string& Route)
 	{
+		return RequestJson(Alias, Route, false);
+	}
+	J FRepository::RequestJson(const std::string& Alias, const std::string& Route, bool PackageList)
+	{
 		Work.Check();
 		auto Sources = Registries();
 		if (!Sources.contains(Alias))
@@ -530,7 +531,8 @@ namespace VeroScript::Packages::Detail
 		J Saved;
 		bool PublicCache = !Options.Credential && Http->AllowsPublicMetadataCache() &&
 		    Options.Proxy.find('@') == std::string::npos;
-		if (PublicCache && fs::exists(CacheFile))
+		const bool HasCache = PublicCache && fs::exists(CacheFile);
+		if (HasCache)
 		{
 			Saved = ReadJson(CacheFile, Work, Options.Limits.MaxResponseBytes);
 		}
@@ -538,6 +540,12 @@ namespace VeroScript::Packages::Detail
 		{
 			if (Saved.is_null())
 			{
+				if (PackageList && !HasCache)
+				{
+					FMissingPackageList Missing("offline-missing", "registry metadata is not available offline", Alias + ":" + Route);
+					Missing.Diagnostic.Source = S.at("id").get<std::string>();
+					throw Missing;
+				}
 				Fail("offline-missing", "registry metadata is not available offline", Alias + ":" + Route);
 			}
 			return Saved.at("data");
@@ -603,6 +611,15 @@ namespace VeroScript::Packages::Detail
 					FFailure F(B.value("code", "http-status"), B.value("message", "registry request failed"));
 					F.Diagnostic.DetailsJson =
 					    J{{"status", Response.Status}, {"requestId", B.value("requestId", "")}}.dump();
+					if (PackageList && Response.Status == 404 && F.Diagnostic.Code == "not-found" &&
+					    B.contains("sourceId") && B.at("sourceId") == S.at("id"))
+					{
+						Work.ChargeMetadata(Response.Body.size());
+						FMissingPackageList Missing(F.Diagnostic.Code, F.Diagnostic.Message);
+						Missing.Diagnostic = std::move(F.Diagnostic);
+						Missing.Diagnostic.Source = S.at("id").get<std::string>();
+						throw Missing;
+					}
 					throw F;
 				}
 				catch (const FFailure&)

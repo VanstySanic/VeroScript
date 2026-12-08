@@ -9,7 +9,7 @@ Platform은 창, 논리／픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -23,7 +23,7 @@ target_link_libraries(app PRIVATE VeroScript::Platform)
 
 장치 식별은 `(InputDeviceKind,DeviceId)`이며 접촉점 ID는 장치 내부에서 유효합니다. 종류는 `Unknown/Keyboard/Mouse/Touch/Joystick/Gamepad`입니다. ID 0은 집계 입력을 명시합니다. 물리 마우스를 열거해도 운영체제가 마우스별 이벤트 ID를 제공한다고 보장하지 않습니다. 상태는 이 서비스가 소비한 이벤트에서 생성되므로 조회 전에 이벤트를 처리합니다. 수정 키는 장치 자체에서 관측한 눌림 상태이며 시스템 잠금 상태는 포함하지 않습니다. 연결 이벤트는 `InputDeviceAdded/Removed`, 추가 필드는 `DeviceKind`, `DeviceName`, `AggregateDevice`, `Synthetic`입니다.
 
-연결 해제, 포커스 상실, 수명 주기 변경, 창 파괴 시 해당 상태를 지우고 원인 이벤트 전에 합성 해제/취소를 전달합니다. `ClearInputState(windowId)`는 지정 창, 0이면 전체를 지우며 해당 범위의 대기 중 정규화 입력을 제거하고 `InputStateReset`을 생성합니다. 호스트가 제출한 초기화는 후속 이벤트 순서를 보존합니다. 합성 전역 초기화는 알림 손실 후 재동기화에도 사용하므로 호출자는 캡처/눌림 상태를 지우고 다시 열거해야 합니다. 외부 서비스 상태는 호스트 입력별로 독립적입니다. 네이티브 장치 검색 방식과 지원 종류는 선택한 백엔드가 정의합니다. 물리 이벤트 제한은 해당 문서를 참고하세요. 버전은 유지하며 네이티브 호스트와 공급자를 함께 다시 빌드합니다.
+연결 해제, 포커스 상실, 수명 주기 변경, 창 파괴 시 해당 상태를 지우고 원인 이벤트 전에 합성 해제/취소를 전달합니다. `ClearInputState(windowId)`는 지정 창, 0이면 전체를 지우며 해당 범위의 대기 중 정규화 입력을 제거하고 `InputStateReset`을 생성합니다. 호스트가 제출한 초기화는 후속 이벤트 순서를 보존합니다. 합성 전역 초기화는 알림 손실 후 재동기화에도 사용하므로 호출자는 캡처/눌림 상태를 지우고 다시 열거해야 합니다. 외부 서비스 상태는 호스트 입력별로 독립적입니다. 네이티브 장치 검색 방식과 지원 종류는 선택한 백엔드가 정의합니다. 물리 이벤트 제한은 해당 문서를 참고하세요. 네이티브 호스트와 공급자를 함께 다시 빌드합니다.
 
 0이 아닌 장치가 연결 해제되면 물리적 출처를 알 수 없으므로 같은 종류의 집계 입력 눌림 상태도 보수적으로 해제합니다. 남아 있는 집계 눌림은 후속 이벤트로 다시 관측해야 합니다. 해제 이벤트의 대상이나 키보드 배열이 달라지면 원래 소유자에게도 합성 해제/취소를 전달합니다.
 

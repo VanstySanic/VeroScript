@@ -1,6 +1,6 @@
 {
   "format": "veroscript-package",
-  "formatVersion": "0.1.1",
+  "formatVersion": "0.2.1",
   "name": "example-math",
   "version": "0.1.1",
   "description": "A portable package with one public module and owned resources.",

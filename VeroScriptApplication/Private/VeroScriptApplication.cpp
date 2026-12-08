@@ -384,11 +384,12 @@ namespace VeroScript::Application
 				}
 				for (const auto& Root : PhysicalRoots)
 				{
-					if (PathUtil::FromUtf8(Request.Path).is_absolute() && Under(PathUtil::FromUtf8(Request.Path), PathUtil::FromUtf8(Root.first)))
+					const auto Path = PathUtil::FromUtf8(Request.Path);
+					const auto Relative = Path.is_absolute() ? RelativeWithin(Path, PathUtil::FromUtf8(Root.first)) : fs::path{};
+					if (!Relative.empty())
 					{
 						FDiagnostic D;
-						const auto Relative = PathUtil::ToUtf8(PathUtil::FromUtf8(Request.Path).lexically_relative(PathUtil::FromUtf8(Root.first)));
-						if (!App->ReadStored(Root.second + "/" + Relative, Data, D, Work))
+						if (!App->ReadStored(Root.second + "/" + PathUtil::ToUtf8(Relative), Data, D, Work))
 						{
 							Error = D.Message;
 							return false;

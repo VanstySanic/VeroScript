@@ -13,9 +13,9 @@ LastTransferDownloadedBytes/UploadedBytes = payload curl final sans têtes, tél
 ```cpp
 request.follow_redirects(true);
 request.set_redirect_limit(4);
-http::transfer_details details = response.details();
-http::response_head first = details.response(0);
-http::transfer_statistics stats = details.statistics();
+VS::Http::transfer_details details = response.details();
+VS::Http::response_head first = details.response(0);
+VS::Http::transfer_statistics stats = details.statistics();
 print(first.url());
 print(to_string(stats.total_time_us()));
 ```

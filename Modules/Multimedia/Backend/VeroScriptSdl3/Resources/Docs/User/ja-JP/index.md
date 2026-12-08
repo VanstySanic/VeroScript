@@ -9,7 +9,7 @@ SDL3 バックエンドは SDL 3.4.18 とプロバイダー ID `sdl3` を使用�
 ## インストール済みネイティブ SDK の使用
 
 ```cmake
-find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -25,7 +25,7 @@ target_link_libraries(app PRIVATE VeroScript::Sdl3)
 
 [VeroScriptPlatform — 基盤実装 — 複数の入力デバイス](../../../../../../VeroScriptPlatform/Resources/Docs/User/ja-JP/index.md#input-device-snapshots) を参照してください。
 
-切断、フォーカス喪失、ライフサイクル変更、ウィンドウ破棄時に状態を消去し、原因イベントの前に合成解放／キャンセルを通知します。`ClearInputState(windowId)` は指定ウィンドウ、ゼロなら全体を消去し、該当する待機中の正規化入力を除いて `InputStateReset` を通知します。ホストから送ったリセットは後続イベントの順序を保持します。合成の全体リセットは通知欠落後の再同期にも使われ、利用側のキャプチャ／押下状態を消去して再列挙します。外部サービスの状態はホスト入力ごとに独立します。SDL はイベント処理／列挙時に 250 ms 間隔でタッチ構成を照合し、キーボード／マウスは順序付き接続イベントに従います。専用ペンは対象外です。バージョンは変更せず、ネイティブホストと提供者を一緒に再ビルドします。
+切断、フォーカス喪失、ライフサイクル変更、ウィンドウ破棄時に状態を消去し、原因イベントの前に合成解放／キャンセルを通知します。`ClearInputState(windowId)` は指定ウィンドウ、ゼロなら全体を消去し、該当する待機中の正規化入力を除いて `InputStateReset` を通知します。ホストから送ったリセットは後続イベントの順序を保持します。合成の全体リセットは通知欠落後の再同期にも使われ、利用側のキャプチャ／押下状態を消去して再列挙します。外部サービスの状態はホスト入力ごとに独立します。SDL はイベント処理／列挙時に 250 ms 間隔でタッチ構成を照合し、キーボード／マウスは順序付き接続イベントに従います。専用ペンは対象外です。ネイティブホストと提供者を一緒に再ビルドします。
 
 [VeroScriptPlatform — 基盤実装 — 複数の入力デバイス](../../../../../../VeroScriptPlatform/Resources/Docs/User/ja-JP/index.md#input-device-snapshots) を参照してください。
 
@@ -65,7 +65,7 @@ CreateDevice と CreateDeviceAsync は既定 API の選択を共有します。�
 
 ## 音声
 
-音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.3.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
+音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.4.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
 
 ストリームは一時停止状態で開始し、それぞれ独立しています。録音のオーバーフローは未読データを破棄してフラグを保持し、音声スレッドでスクリプトコールバックは実行しません。ストリームを閉じ、所有スレッドで遅延解放を完了します。Linux の配布 SDK には ALSA/PulseAudio などの実ドライバーが必要です。マイク権限とブラウザーのユーザー操作はホストの責任であり、機器の利用可否は実ターゲットで確認します。
 

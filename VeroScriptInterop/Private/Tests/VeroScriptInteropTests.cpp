@@ -97,9 +97,10 @@ namespace
 		}
 		/* A by-value callback argument is a read-only borrowed view. Calls that may
 		 * write ref/out values must reject it before entering the script. */
+		vs_interop_nested_result Nested{sizeof(Nested)};
 		auto* ReadOnlyInput = const_cast<vs_interop_value*>(Input);
 		vs_interop_value* ReadOnlyArgs[] = {ReadOnlyInput};
-		if (vs_interop_value_reset(ReadOnlyInput) != VS_INTEROP_STATUS_INVALID_ARGUMENT || vs_interop_call_context_invoke_function(Context, View("Double"), ReadOnlyArgs, 1, OutReturn) != VS_INTEROP_STATUS_INVALID_ARGUMENT)
+		if (vs_interop_value_reset(ReadOnlyInput) != VS_INTEROP_STATUS_INVALID_ARGUMENT || vs_interop_call_context_invoke_function(Context, View("Double"), ReadOnlyArgs, 1, OutReturn, &Nested) != VS_INTEROP_STATUS_INVALID_ARGUMENT)
 		{
 			return VS_INTEROP_CALLBACK_ERROR;
 		}
@@ -110,7 +111,7 @@ namespace
 		}
 		vs_interop_value* Args[] = {Copy};
 		const vs_interop_status Status = vs_interop_call_context_invoke_function(
-		    Context, View("Double"), Args, 1, OutReturn);
+		    Context, View("Double"), Args, 1, OutReturn, &Nested);
 		vs_interop_value_destroy(Copy);
 		if (Status != VS_INTEROP_STATUS_OK)
 		{
@@ -132,9 +133,10 @@ namespace
 	    void* UserData)
 	{
 		auto& Probe = *static_cast<FNestedFailureProbe*>(UserData);
+		vs_interop_nested_result Nested{sizeof(Nested)};
 		vs_interop_call_context_set_error(Context, {nullptr, 0});
 		Probe.EngineStatus = vs_interop_call_context_invoke_function(
-		    Context, View("MissingNestedFunction"), nullptr, 0, nullptr);
+		    Context, View("MissingNestedFunction"), nullptr, 0, nullptr, &Nested);
 
 		/* On 64-bit hosts this exceeds vector<FValue>::max_size() and exercises the
 		 * nested exception translator. A 32-bit adapter rejects the uint64_t range
@@ -142,7 +144,7 @@ namespace
 		vs_interop_value* Placeholder = nullptr;
 		vs_interop_value* Arguments[] = {Placeholder};
 		Probe.ExceptionStatus = vs_interop_call_context_invoke_function(Context,
-		    View("Double"), Arguments, std::numeric_limits<std::uint64_t>::max(), nullptr);
+		    View("Double"), Arguments, std::numeric_limits<std::uint64_t>::max(), nullptr, &Nested);
 		return VS_INTEROP_CALLBACK_OK;
 	}
 
@@ -608,11 +610,12 @@ static vs_interop_callback_result VS_INTEROP_CALL BoundaryInSecond(
 	}
 	// A result from the still-active first context must not be published into
 	// this second context's native return slot, even though both are borrowed.
+	vs_interop_nested_result Nested{sizeof(Nested)};
 	const auto Rejected = vs_interop_call_context_invoke_function(Probe.FirstCall, View("make"),
-	    nullptr, 0, Out);
+	    nullptr, 0, Out, &Nested);
 	int32_t Unchanged = 0;
 	const bool Kept = vs_interop_value_get_int32(Out, &Unchanged) == VS_INTEROP_STATUS_OK && Unchanged == 77;
-	Probe.ContextRestored = Rejected == VS_INTEROP_STATUS_ENGINE_ERROR && Kept && vs_interop_call_context_invoke_function(Probe.FirstCall, View("make"), nullptr, 0, FirstValue.Value) == VS_INTEROP_STATUS_OK && vs_interop_session_get_field(Probe.Second, FirstValue.Value, View("value"), SecondValue.Value, &Result) == VS_INTEROP_STATUS_ENGINE_ERROR && vs_interop_call_context_invoke_function(Call, View("make"), nullptr, 0, SecondValue.Value) == VS_INTEROP_STATUS_OK && vs_interop_session_get_field(Probe.First, SecondValue.Value, View("value"), FirstValue.Value, &Result) == VS_INTEROP_STATUS_ENGINE_ERROR;
+	Probe.ContextRestored = Rejected == VS_INTEROP_STATUS_ENGINE_ERROR && Kept && vs_interop_call_context_invoke_function(Probe.FirstCall, View("make"), nullptr, 0, FirstValue.Value, &Nested) == VS_INTEROP_STATUS_OK && vs_interop_session_get_field(Probe.Second, FirstValue.Value, View("value"), SecondValue.Value, &Result) == VS_INTEROP_STATUS_ENGINE_ERROR && vs_interop_call_context_invoke_function(Call, View("make"), nullptr, 0, SecondValue.Value, &Nested) == VS_INTEROP_STATUS_OK && vs_interop_session_get_field(Probe.First, SecondValue.Value, View("value"), FirstValue.Value, &Result) == VS_INTEROP_STATUS_ENGINE_ERROR;
 	return Probe.ContextRestored && vs_interop_value_set_int32(Out, 42) == VS_INTEROP_STATUS_OK
 	    ? VS_INTEROP_CALLBACK_OK
 	    : VS_INTEROP_CALLBACK_ERROR;
@@ -852,7 +855,8 @@ static vs_interop_callback_result VS_INTEROP_CALL CloseOtherSession(
 	const auto Status = vs_interop_session_destroy(Probe.First);
 	Probe.First = nullptr;
 	FValueOwner Created;
-	Probe.Restored = Status == VS_INTEROP_STATUS_OK && Created.Value && vs_interop_call_context_invoke_function(Call, View("make"), nullptr, 0, Created.Value) == VS_INTEROP_STATUS_OK && vs_interop_value_get_kind(Created.Value) == VS_INTEROP_VALUE_OBJECT;
+	vs_interop_nested_result Nested{sizeof(Nested)};
+	Probe.Restored = Status == VS_INTEROP_STATUS_OK && Created.Value && vs_interop_call_context_invoke_function(Call, View("make"), nullptr, 0, Created.Value, &Nested) == VS_INTEROP_STATUS_OK && vs_interop_value_get_kind(Created.Value) == VS_INTEROP_VALUE_OBJECT;
 	return Probe.Restored && vs_interop_value_set_int32(Out, 42) == VS_INTEROP_STATUS_OK
 	    ? VS_INTEROP_CALLBACK_OK
 	    : VS_INTEROP_CALLBACK_ERROR;
@@ -1220,9 +1224,167 @@ static bool TestFloatingPointWriteBack()
 	return true;
 }
 
+
+struct FNestedCallProbe
+{
+	const char* Target = nullptr;
+	bool Callable = false;
+	uint32_t Outcome = VS_INTEROP_NESTED_RETURNED;
+	int32_t ExitCode = 0;
+	bool Checked = false;
+};
+static vs_interop_callback_result VS_INTEROP_CALL HostNestedCompletion(
+    vs_interop_call_context* Call, vs_interop_value* Out, void* UserData)
+{
+	auto& Test = *static_cast<FNestedCallProbe*>(UserData);
+	FValueOwner Argument, Return;
+	const vs_interop_value* Callable = nullptr;
+	if (!Argument.Value || !Return.Value ||
+	    (Test.Callable && vs_interop_call_context_get_argument(Call, 0, &Callable) != VS_INTEROP_STATUS_OK) ||
+	    vs_interop_value_set_int32(Argument.Value, 7) != VS_INTEROP_STATUS_OK ||
+	    vs_interop_value_set_int32(Return.Value, 77) != VS_INTEROP_STATUS_OK)
+	{
+		return VS_INTEROP_CALLBACK_ERROR;
+	}
+	vs_interop_value* Arguments[] = {Argument.Value};
+	const auto Invoke = [&](vs_interop_nested_result* Result)
+	{
+		return Test.Callable
+		    ? vs_interop_call_context_invoke_callable(Call, Callable, Arguments, 1, Return.Value, Result)
+		    : vs_interop_call_context_invoke_function(Call, View(Test.Target), Arguments, 1, Return.Value, Result);
+	};
+	vs_interop_nested_result Invalid{sizeof(Invalid) - 1, UINT32_MAX, 90, UINT32_MAX};
+	if (Invoke(nullptr) != VS_INTEROP_STATUS_INVALID_ARGUMENT ||
+	    Invoke(&Invalid) != VS_INTEROP_STATUS_INVALID_ARGUMENT ||
+	    Invalid.struct_size != sizeof(Invalid) - 1 || Invalid.outcome != UINT32_MAX ||
+	    Invalid.exit_code != 90 || Invalid.reserved != UINT32_MAX)
+	{
+		return VS_INTEROP_CALLBACK_ERROR;
+	}
+	struct FWiderResult
+	{
+		vs_interop_nested_result Result;
+		uint64_t Canary;
+	} Wider{{sizeof(FWiderResult), UINT32_MAX, 90, UINT32_MAX}, UINT64_MAX};
+	const bool Returned = Test.Outcome == VS_INTEROP_NESTED_RETURNED;
+	const bool Failed = Test.Outcome == VS_INTEROP_NESTED_FAILED;
+	const auto Status = Invoke(&Wider.Result);
+	int32_t RefValue = 0, ReturnValue = 0;
+	Test.Checked = Status == (Failed ? VS_INTEROP_STATUS_ENGINE_ERROR : VS_INTEROP_STATUS_OK) &&
+	    Wider.Result.struct_size == sizeof(Wider.Result) && Wider.Result.outcome == Test.Outcome &&
+	    Wider.Result.exit_code == Test.ExitCode && Wider.Result.reserved == 0 && Wider.Canary == UINT64_MAX &&
+	    vs_interop_value_get_int32(Argument.Value, &RefValue) == VS_INTEROP_STATUS_OK && RefValue == (Returned ? 91 : 7) &&
+	    vs_interop_value_get_int32(Return.Value, &ReturnValue) == VS_INTEROP_STATUS_OK && ReturnValue == (Returned ? 0 : 77);
+	if (Test.Outcome == VS_INTEROP_NESTED_EXITED)
+	{
+		// Running this function would replace exit(0/13) with exit(99).
+		vs_interop_nested_result Pending{sizeof(Pending)};
+		Test.Checked &= vs_interop_call_context_invoke_function(Call, View("MustNotRun"), nullptr, 0, Return.Value, &Pending) == VS_INTEROP_STATUS_OK &&
+		    Pending.outcome == VS_INTEROP_NESTED_EXITED && Pending.exit_code == Test.ExitCode;
+		if (Callable)
+		{
+			Pending = {sizeof(Pending)};
+			Test.Checked &= vs_interop_call_context_invoke_callable(Call, Callable, Arguments, 1, Return.Value, &Pending) == VS_INTEROP_STATUS_OK &&
+			    Pending.outcome == VS_INTEROP_NESTED_EXITED && Pending.exit_code == Test.ExitCode;
+		}
+		// A non-void host callback deliberately leaves its result unset.
+		return VS_INTEROP_CALLBACK_OK;
+	}
+	return Returned && Test.Checked && vs_interop_value_set_int32(Out, ReturnValue) == VS_INTEROP_STATUS_OK
+	    ? VS_INTEROP_CALLBACK_OK : VS_INTEROP_CALLBACK_ERROR;
+}
+
+static bool TestNestedCallCompletion()
+{
+	FNestedCallProbe Probe;
+	const char* JitPath = std::getenv("VEROSCRIPT_TEST_JIT_BACKEND");
+	for (const auto Backend : {VS_INTEROP_BACKEND_VM, VS_INTEROP_BACKEND_MIXED, VS_INTEROP_BACKEND_JIT})
+	{
+		if (Backend == VS_INTEROP_BACKEND_JIT && (!JitPath || !*JitPath)) continue;
+		vs_interop_session* Raw = nullptr;
+		if (!Expect(vs_interop_session_create(nullptr, &Raw) == VS_INTEROP_STATUS_OK,
+		        "nested completion session")) return false;
+		const std::unique_ptr<vs_interop_session, decltype(&vs_interop_session_destroy)>
+		    Session(Raw, &vs_interop_session_destroy);
+		vs_interop_config Config{sizeof(Config)};
+		Config.execution_backend = Backend;
+		vs_interop_native_type_desc Int{sizeof(Int)};
+		Int.type = VS_INTEROP_NATIVE_INT32;
+		vs_interop_native_param_desc Callable{sizeof(Callable)};
+		Callable.type.struct_size = sizeof(Callable.type);
+		Callable.type.type = VS_INTEROP_NATIVE_FUNCTION;
+		Callable.type.name = View("fn(ref int)->int");
+		vs_interop_run_result Result{sizeof(Result)};
+		constexpr auto Source =
+		    "int ReturnZero(ref int value){value=91;return 0;}"
+		    "int ExitZero(ref int value){value=91;exit(0);return 0;}"
+		    "int ExitThirteen(ref int value){value=91;exit(13);return 0;}"
+		    "int FailNested(ref int value){value=91;assert(value==0);return 0;}"
+		    "int MustNotRun(){exit(99);return 0;}"
+		    "int HostReturn(){function(ref int)->int f=ReturnZero;return host_completion(f);}"
+		    "int HostExitZero(){function(ref int)->int f=ExitZero;return host_completion(f);}"
+		    "int HostExitThirteen(){function(ref int)->int f=ExitThirteen;return host_completion(f);}"
+		    "int HostFail(){function(ref int)->int f=FailNested;return host_completion(f);}"
+		    "int HostScalarExit(){return host_scalar_completion();}"
+		    "int Reuse(){return 42;}";
+		if (!Expect((Backend == VS_INTEROP_BACKEND_VM || !JitPath || !*JitPath ||
+		                vs_interop_session_set_jit_backend(Raw, View(JitPath)) == VS_INTEROP_STATUS_OK) &&
+		            vs_interop_session_apply_config(Raw, &Config) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_register_native(Raw, View("host_completion"), &Int, &Callable, 1,
+		                HostNestedCompletion, &Probe) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_register_native(Raw, View("host_scalar_completion"), &Int, nullptr, 0,
+		                HostNestedCompletion, &Probe) == VS_INTEROP_STATUS_OK &&
+		            vs_interop_session_load_source(Raw, View(Source), View("nested-completion.vs"), &Result) == VS_INTEROP_STATUS_OK,
+		        "nested completion fixture"))
+		{
+			return false;
+		}
+		const struct FCase
+		{
+			const char* Entry;
+			const char* Target;
+			uint32_t Outcome;
+			int32_t ExitCode;
+		} Cases[] = {
+			{"HostReturn", "ReturnZero", VS_INTEROP_NESTED_RETURNED, 0},
+			{"HostExitZero", "ExitZero", VS_INTEROP_NESTED_EXITED, 0},
+			{"HostExitThirteen", "ExitThirteen", VS_INTEROP_NESTED_EXITED, 13},
+			{"HostFail", "FailNested", VS_INTEROP_NESTED_FAILED, 0},
+			{"HostScalarExit", "ExitThirteen", VS_INTEROP_NESTED_EXITED, 13},
+		};
+		FValueOwner Output;
+		for (const bool ByCallable : {false, true})
+		{
+			for (const auto& Test : Cases)
+			{
+				if (ByCallable && std::string_view(Test.Entry) == "HostScalarExit") continue;
+				Probe = {Test.Target, ByCallable, Test.Outcome, Test.ExitCode, false};
+				if (!Output.Value || vs_interop_value_set_int32(Output.Value, 77) != VS_INTEROP_STATUS_OK) return false;
+				const auto Status = vs_interop_session_call_function(Raw, View(Test.Entry), nullptr, 0, Output.Value, &Result);
+				const bool Returned = Test.Outcome == VS_INTEROP_NESTED_RETURNED;
+				const bool Failed = Test.Outcome == VS_INTEROP_NESTED_FAILED;
+				int32_t Value = 0;
+				if (!Expect(Probe.Checked && Status == (Failed ? VS_INTEROP_STATUS_ENGINE_ERROR : VS_INTEROP_STATUS_OK) &&
+				            static_cast<bool>(Result.success) == !Failed &&
+				            static_cast<bool>(Result.exit_requested) == (Test.Outcome == VS_INTEROP_NESTED_EXITED) &&
+				            (Failed || Result.exit_code == Test.ExitCode) &&
+				            vs_interop_value_get_int32(Output.Value, &Value) == VS_INTEROP_STATUS_OK && Value == (Returned ? 0 : 77),
+				        Test.Entry) ||
+				    !Expect(vs_interop_session_call_function(Raw, View("Reuse"), nullptr, 0, Output.Value, &Result) == VS_INTEROP_STATUS_OK &&
+				                Result.success && !Result.exit_requested && vs_interop_value_get_int32(Output.Value, &Value) == VS_INTEROP_STATUS_OK && Value == 42,
+				        "session reusable after nested completion"))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
 int main()
 {
-	if (!TestFloatingPointWriteBack() || !TestJitBackendSelection() || !TestGovernedJitCache() || !TestRunModes() || !TestStandardLibraryConfigurationLimits() || !TestCrossSessionObjectBoundaries() || !TestNestedSessionTeardownOrigin() || !TestExpiredAggregateOrigin())
+	if (!TestNestedCallCompletion() || !TestFloatingPointWriteBack() || !TestJitBackendSelection() || !TestGovernedJitCache() || !TestRunModes() || !TestStandardLibraryConfigurationLimits() || !TestCrossSessionObjectBoundaries() || !TestNestedSessionTeardownOrigin() || !TestExpiredAggregateOrigin())
 	{
 		return EXIT_FAILURE;
 	}
@@ -2025,6 +2187,7 @@ int main()
 	}
 
 	const std::string ExceptionSource = R"(
+
 int main()
 {
 	int result = 0;

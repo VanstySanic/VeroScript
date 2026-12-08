@@ -1,6 +1,6 @@
 # 언어 어댑터
 
-0.3.1 릴리스 컬렉션에서 호스트 운영 체제와 아키텍처에 맞는 파일을 선택합니다. 네이티브 임베딩에 필요한 경우 같은 릴리스의 [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md)와 [바이트코드 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ko-KR/index.md)을 준비합니다. [WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md)는 별도로 제공됩니다.
+사용하는 VeroScript 버전의 릴리스 컬렉션에서 호스트 운영 체제와 아키텍처에 맞는 파일을 선택합니다. 네이티브 임베딩에 필요한 경우 같은 릴리스의 [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md)와 [바이트코드 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ko-KR/index.md)을 준비합니다. [WebAssembly SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md)는 별도로 제공됩니다.
 
 <a id="javascript"></a>
 
@@ -26,9 +26,9 @@ Node.js 18.3 이상을 사용합니다. 이식 가능한 `veroscript-typescript`
 
 ## Lua
 
-호스트용 Lua SDK 아카이브를 풀고 부호 있는 64비트 정수와 배정밀도 실수를 사용하는 PUC Lua 5.4를 사용합니다. `share/lua/5.4/?.lua`를 `LUA_PATH`에, `lib/lua/5.4/?.dll` 또는 `lib/lua/5.4/?.so` 같은 네이티브 모듈 패턴을 `LUA_CPATH`에 추가한 뒤 `require("veroscript")`로 로드합니다. Windows에서는 인터프리터와 모듈이 같은 공유 Lua DLL을 사용합니다.
+호스트용 Lua SDK 아카이브를 풀고 부호 있는 64비트 정수와 배정밀도 실수를 사용하는 PUC Lua 5.4를 사용합니다. `share/lua/5.4/?.lua`를 `LUA_PATH`에, `lib/lua/5.4/?.dll` 또는 `lib/lua/5.4/?.so` 같은 네이티브 모듈 패턴을 `LUA_CPATH`에 추가한 뒤 `require("veroscript")`로 로드합니다. Windows에서는 SDK의 `bin/VeroScriptLuaInterpreter.exe`를 사용해 인터프리터와 모듈이 같은 Lua DLL을 쓰도록 하세요.
 
-Lua 소스를 처리하려면 `lua <installed-directory>/vs-lua.lua`에 `check`, `transpile` 또는 `bindgen`을 전달합니다. 이 도구는 Lua 5.4를 사용합니다. CMake AOT 도우미는 호환 VeroScript CLI도 필요하며 네이티브 출력을 빌드하려면 C++ 컴파일러가 필요합니다.
+Lua 소스를 처리하려면 `lua "<sdk>/share/lua/5.4/vs-lua.lua"`에 `check`, `transpile` 또는 `bindgen`을 전달합니다. 이 도구는 Lua 5.4를 사용합니다. CMake AOT 도우미는 호환 VeroScript CLI도 필요하며 네이티브 출력을 빌드하려면 C++ 컴파일러가 필요합니다.
 
 <a id="rust"></a>
 

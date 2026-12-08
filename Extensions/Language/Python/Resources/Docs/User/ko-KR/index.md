@@ -12,7 +12,7 @@ VM, mixed, JIT 백엔드, 구조화된 진단, 타입이 지정된 컨테이너,
 python -m pip install veroscript
 ```
 
-확장은 네이티브 Interop ABI의 정확한 일치를 요구합니다. 현재 값은 `0x00000101` (0.1.1)이며, 일치하지 않으면 `veroscript`를 가져올 때 `ImportError`가 발생합니다. Wheel의 네이티브 라이브러리를 함께 사용하고 Interop 라이브러리를 다른 릴리스의 파일로 교체하지 마십시오. 가져오기에 성공한 뒤 `veroscript.ABI_VERSION`으로 ABI를, `veroscript.RUNTIME_VERSION`으로 런타임 버전을 확인할 수 있습니다.
+확장은 네이티브 Interop ABI의 정확한 일치를 요구합니다. 현재 값은 `0x00000102` (0.1.2)이며, 일치하지 않으면 `veroscript`를 가져올 때 `ImportError`가 발생합니다. Wheel의 네이티브 라이브러리를 함께 사용하고 Interop 라이브러리를 다른 릴리스의 파일로 교체하지 마십시오. 가져오기에 성공한 뒤 `veroscript.ABI_VERSION`으로 ABI를, `veroscript.RUNTIME_VERSION`으로 런타임 버전을 확인할 수 있습니다.
 
 Wheel에는 Python 확장, 일치하는 Interop 라이브러리, 카탈로그, 타입 정보와 표준 라이브러리가 포함됩니다. 네이티브 확장은 CPython 마이너 버전과 아키텍처에 종속됩니다. `py.typed`와 `_veroscript.pyi`도 포함됩니다. Python 콜백 예외는 `CallbackError`로 변환되어 C ABI를 넘어 전파되지 않습니다.
 

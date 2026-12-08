@@ -9,11 +9,11 @@ IDNA 使用 Unicode 17 / python-idna 3.12 產生的 C++ 表，不需要 Python �
 自訂 meta-Schema 可宣告 format-assertion 詞彙，由 $schema 選用。已知選用詞彙有完整語意，未知必需詞彙拒絕，未知選用關鍵字為註解。只採直接指定 meta-Schema 的 $vocabulary，$ref 不繼承，業務 Schema 自身 $vocabulary 不切換方言。內嵌資源無自己的 $schema 則繼承；獨立檢索文檔缺少 $schema 使用模組 Draft 2020-12。自參考/循環 meta-Schema 仍受驗證與預算限制。bAssertFormats 為明確覆寫，內建 meta/format-assertion；預設註解模式允許未知格式。
 
 ```VeroScript
-json::schema_options options = json::schema_options();
+VS::Json::schema_options options = VS::Json::schema_options();
 options.set_assert_formats(true);
-json::schema schema = json::compile_schema_with_options(
-	json::parse("{\"format\":\"email\"}"), options, json::object());
-bool valid = schema.is_valid(json::from_string("x@example.test"));
+VS::Json::schema schema = VS::Json::compile_schema_with_options(
+	VS::Json::parse("{\"format\":\"email\"}"), options, VS::Json::object());
+bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 ```
 
 <!-- docs-navigation -->

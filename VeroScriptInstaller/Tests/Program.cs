@@ -55,6 +55,8 @@ internal static partial class Program
 			("transaction-rollback-preserves-unowned-destinations", TransactionRollbackPreservesUnownedDestinationsAsync),
 			("transaction-rollback-preserves-edits-to-published-stage", RollbackPreservesPublishedEditsAsync),
 			("legacy-recovery-retains-all-stages-when-one-component-is-ambiguous", LegacyRecoveryRetainsAllStagesAsync),
+			("installer-rejects-old-or-missing-record-and-journal-formats-before-maintenance", UnsupportedInstallerDataAsync),
+			("a-routable-legacy-journal-does-not-block-a-versioned-sibling", LegacyJournalAllowsDisjointSiblingAsync),
 			("windows-path-transaction-preserves-raw-value-and-kind", WindowsPathTransactionPreservesRawValueAsync),
 			("relocation-recovers-from-old-record-root", RelocationRecoversFromOldRecordRootAsync),
 			("relocation-rejects-another-components-directory", RelocationRejectsAnotherComponentsDirectoryAsync),
@@ -208,6 +210,7 @@ internal static partial class Program
 				"A portable runtime must not be adopted from files or PATH.");
 			var record = new InstallationRecord
 			{
+				SchemaVersion = InstallerConstants.InstallRecordSchemaVersion,
 				InstallationId = Guid.NewGuid().ToString(),
 				ProductName = "VeroScript Runtime",
 				ProductVersion = "0.1.1",
@@ -1450,8 +1453,8 @@ internal static partial class Program
 				{
 					var journalPath = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
 					var legacy = await RewriteAsLegacyJournalAsync(journalPath);
-					await ExpectThrowsAsync<IOException>(() => InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None),
-						InstallerError.LegacyRecoveryUncertain);
+					await ExpectThrowsAsync<InvalidDataException>(() => InstallerTransaction.RecoverForRootsAsync([destination], paths, CancellationToken.None),
+						InstallerError.UnsupportedDataSchema);
 					Expect(File.Exists(Path.Combine(destination, "keep.txt")) && await File.ReadAllTextAsync(journalPath) == legacy,
 						"Recovery destroyed an ambiguous legacy destination or its journal.");
 					continue;
@@ -1535,11 +1538,84 @@ internal static partial class Program
 	private static async Task<string> RewriteAsLegacyJournalAsync(string path)
 	{
 		var journal = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
-		journal.Remove("StageOwnershipVersion");
+		journal["SchemaVersion"] = 1;
 		var legacy = journal.ToJsonString();
 		await File.WriteAllTextAsync(path, legacy);
 		return legacy;
 	}
+
+	private static Task UnsupportedInstallerDataAsync() => WithBundleAsync(async context =>
+	{
+		var destination = Path.Combine(context.Root, "format-boundary", "runtime");
+		var paths = new FakePathIntegration();
+		var engine = new InstallerEngine(paths);
+		var options = CreateRuntimeOptions(context, destination, addToPath: true);
+		var installed = await engine.InstallAsync(options);
+		var marker = installed.InstallRecordPaths.Single();
+		var currentRecord = await File.ReadAllTextAsync(marker);
+		var userFile = Path.Combine(destination, "keep.vs");
+		await WriteAsync(userFile, "user data");
+		foreach (var schema in new int?[] { 1, null })
+		{
+			var record = System.Text.Json.Nodes.JsonNode.Parse(currentRecord)!.AsObject();
+			Expect(record["schemaVersion"]!.GetValue<int>() == InstallerConstants.InstallRecordSchemaVersion,
+				"The new installation did not write its schema explicitly.");
+			if (schema is { } version) record["schemaVersion"] = version;
+			else record.Remove("schemaVersion");
+			var snapshot = record.ToJsonString();
+			await File.WriteAllTextAsync(marker, snapshot);
+			Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.UnsupportedDataSchema,
+				"An old or unversioned installation was offered for maintenance.");
+			await ExpectThrowsAsync<InvalidDataException>(() => engine.InstallAsync(options), InstallerError.UnsupportedDataSchema);
+			await ExpectThrowsAsync<InvalidDataException>(() => engine.RepairAsync(marker, context.ManifestPath, context.Bundle),
+				InstallerError.UnsupportedDataSchema);
+			await ExpectThrowsAsync<InvalidDataException>(() => engine.UninstallAsync(marker), InstallerError.UnsupportedDataSchema);
+			Expect(await File.ReadAllTextAsync(marker) == snapshot && await File.ReadAllTextAsync(userFile) == "user data"
+				&& paths.Contains(destination), "Unsupported installation data changed live files or PATH.");
+			Expect(!Directory.EnumerateFiles(Path.GetDirectoryName(destination)!, ".veroscript-transaction-*.json").Any(),
+				"Unsupported installation data started a transaction.");
+		}
+		await File.WriteAllTextAsync(marker, currentRecord);
+		var pending = TransactionFixture(destination, originalExisted: true);
+		await using (await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+		{
+		}
+		var journalPath = Path.Combine(Path.GetDirectoryName(destination)!, $".veroscript-transaction-{pending.Id}.json");
+		var currentJournal = await File.ReadAllTextAsync(journalPath);
+		var selected = await engine.ProbeInstallationAsync(marker);
+		Expect(selected.State == InstallationProbeState.RecoveryRequired, "The current journal cannot be selected.");
+		foreach (var field in new[] { "SchemaVersion", "StageOwnershipVersion" })
+		{
+			foreach (var schema in new int?[] { 1, null })
+			{
+				var journal = System.Text.Json.Nodes.JsonNode.Parse(currentJournal)!.AsObject();
+				Expect(journal[field]!.GetValue<int>() == 2, "The new journal did not write both version fields.");
+				if (schema is { } version)
+				{
+					journal[field] = version;
+				}
+				else
+				{
+					journal.Remove(field);
+				}
+				var snapshot = journal.ToJsonString();
+				await File.WriteAllTextAsync(journalPath, snapshot);
+				Expect((await engine.ProbeInstallationAsync(marker)).State == InstallationProbeState.UnsupportedDataSchema,
+					"An old or unversioned journal was offered for recovery.");
+				await ExpectThrowsAsync<InvalidDataException>(() => engine.RecoverInstallationAsync(selected), InstallerError.UnsupportedDataSchema);
+				await ExpectThrowsAsync<InvalidDataException>(() => engine.InstallAsync(options), InstallerError.UnsupportedDataSchema);
+				Expect(await File.ReadAllTextAsync(journalPath) == snapshot && await File.ReadAllTextAsync(marker) == currentRecord
+					&& paths.Contains(destination), "Unsupported transaction data changed the journal, installation or PATH.");
+			}
+		}
+		await File.WriteAllTextAsync(journalPath, currentJournal);
+		await engine.RecoverInstallationAsync(await engine.ProbeInstallationAsync(marker));
+		Expect(!File.Exists(journalPath) && await File.ReadAllTextAsync(userFile) == "user data",
+			"The current journal did not recover normally.");
+		await engine.UninstallAsync(marker);
+		Expect(!File.Exists(marker) && !paths.Contains(destination) && await File.ReadAllTextAsync(userFile) == "user data",
+			"Uninstall with the current schema did not preserve user data.");
+	});
 
 	private static async Task LegacyRecoveryRetainsAllStagesAsync()
 	{
@@ -1565,9 +1641,10 @@ internal static partial class Program
 			var engine = new InstallerEngine(paths);
 			var marker = Path.Combine(first.Component.Destination, InstallerConstants.InstallRecordFileName);
 			var selected = await engine.ProbeInstallationAsync(marker);
+			Expect(selected.State == InstallationProbeState.UnsupportedDataSchema, "An old journal was offered for recovery.");
 			for (var attempt = 0; attempt < 2; ++attempt)
 			{
-				await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(selected), InstallerError.LegacyRecoveryUncertain);
+				await ExpectThrowsAsync<InvalidDataException>(() => engine.RecoverInstallationAsync(selected), InstallerError.UnsupportedDataSchema);
 			}
 			Expect(await File.ReadAllTextAsync(Path.Combine(first.Component.Destination, "first.txt")) == "first was moved"
 				&& await File.ReadAllTextAsync(Path.Combine(second.Component.StagePath, "second.txt")) == "second still staged"
@@ -1577,6 +1654,55 @@ internal static partial class Program
 				Expect(await File.ReadAllTextAsync(journal) == expected, "Ambiguous recovery rewrote a legacy journal.");
 		});
 	}
+
+	private static Task LegacyJournalAllowsDisjointSiblingAsync() => WithBundleAsync(async context =>
+	{
+		var parent = Path.Combine(context.Root, "Runtime");
+		var oldRoot = Path.Combine(parent, "0.3.1");
+		var newRoot = Path.Combine(parent, "0.4.1");
+		var paths = new FakePathIntegration();
+		var engine = new InstallerEngine(paths);
+		var oldOptions = CreateRuntimeOptions(context, oldRoot, addToPath: true);
+		var oldInstall = await engine.InstallAsync(oldOptions);
+		var oldMarker = oldInstall.InstallRecordPaths.Single();
+		var pending = TransactionFixture(oldRoot, originalExisted: true);
+		await using (var transaction = await InstallerTransaction.BeginAsync(pending.Id, "install", [pending.Component], CancellationToken.None))
+		{
+			transaction.CreateStage(pending.Component.StagePath, CancellationToken.None);
+			await WriteAsync(Path.Combine(pending.Component.StagePath, "keep.txt"), "older staged files");
+		}
+		var journalPath = Path.Combine(parent, $".veroscript-transaction-{pending.Id}.json");
+		var journal = await RewriteAsLegacyJournalAsync(journalPath);
+		var record = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(oldMarker))!.AsObject();
+		record["schemaVersion"] = 1;
+		var marker = record.ToJsonString();
+		await File.WriteAllTextAsync(oldMarker, marker);
+		var newMarker = Path.Combine(newRoot, InstallerConstants.InstallRecordFileName);
+		var newOptions = CreateRuntimeOptions(context, newRoot, addToPath: true);
+
+		var ambiguous = System.Text.Json.Nodes.JsonNode.Parse(journal)!.AsObject();
+		ambiguous["Entries"]![0]!["StagePath"] = Path.Combine(parent, "unknown staging");
+		await File.WriteAllTextAsync(journalPath, ambiguous.ToJsonString());
+		Expect((await engine.ProbeInstallationAsync(newMarker)).State == InstallationProbeState.UnsupportedDataSchema,
+			"The installer ignored a legacy journal without a verifiable directory assignment.");
+		await ExpectThrowsAsync<InvalidDataException>(() => engine.InstallAsync(newOptions), InstallerError.UnsupportedDataSchema);
+		Expect(!Directory.Exists(newRoot), "An ambiguous legacy journal was ignored during installation.");
+		await File.WriteAllTextAsync(journalPath, journal);
+
+		Expect((await engine.ProbeInstallationAsync(oldMarker)).State == InstallationProbeState.UnsupportedDataSchema
+			&& (await engine.ProbeInstallationAsync(newMarker)).State == InstallationProbeState.Missing,
+			"The current and previous installation locations were not distinguished.");
+		await ExpectThrowsAsync<InvalidDataException>(() => engine.InstallAsync(oldOptions), InstallerError.UnsupportedDataSchema);
+		await engine.InstallAsync(newOptions);
+		await engine.RepairAsync(newMarker, context.ManifestPath, context.Bundle);
+		await InstallerTransaction.RecoverForRootsAsync([newRoot], paths, CancellationToken.None);
+		await engine.UninstallAsync(newMarker);
+		Expect(!File.Exists(newMarker) && !paths.Contains(newRoot) && paths.Contains(oldRoot)
+			&& await File.ReadAllTextAsync(oldMarker) == marker
+			&& await File.ReadAllTextAsync(journalPath) == journal
+			&& await File.ReadAllTextAsync(Path.Combine(pending.Component.StagePath, "keep.txt")) == "older staged files",
+			"Maintaining the new sibling changed the old installation, journal or PATH.");
+	});
 
 	private static Task WindowsPathTransactionPreservesRawValueAsync()
 	{
@@ -1725,23 +1851,13 @@ internal static partial class Program
 				var journalPath = Path.Combine(Path.GetDirectoryName(legacyRoot)!, $".veroscript-transaction-{legacy.Id}.json");
 				var journalText = await RewriteAsLegacyJournalAsync(journalPath);
 				var legacySelection = await engine.ProbeInstallationAsync(legacyMarker);
-				if (scenario == "no-intent")
-				{
-					await engine.RecoverInstallationAsync(legacySelection);
-					Check(expectedPath, RegistryValueKind.String);
-					Expect(!File.Exists(journalPath) && !Directory.Exists(legacy.Component.StagePath)
-						&& await File.ReadAllTextAsync(legacyMarker) == originalRecord
-						&& await File.ReadAllTextAsync(legacyTool) == originalTool,
-						"A legacy transaction without a PATH intent could not roll back normally.");
-					continue;
-				}
 				for (var attempt = 0; attempt < 2; ++attempt)
 				{
-					await ExpectThrowsAsync<IOException>(() => engine.RecoverInstallationAsync(legacySelection),
-						InstallerError.LegacyPathRecoveryUncertain);
+					await ExpectThrowsAsync<InvalidDataException>(() => engine.RecoverInstallationAsync(legacySelection),
+						InstallerError.UnsupportedDataSchema);
 					Check(expectedPath, RegistryValueKind.String);
 					Expect(await File.ReadAllTextAsync(journalPath) == journalText
-						&& await File.ReadAllTextAsync(staged) == "legacy staged file"
+						&& (scenario == "no-intent" ? !File.Exists(staged) : await File.ReadAllTextAsync(staged) == "legacy staged file")
 						&& !Directory.Exists(legacy.Component.BackupPath),
 						"Recovery discarded legacy PATH evidence or modified the staged component.");
 					Expect(originalExisted

@@ -16,7 +16,7 @@ load/merge operations. `EnsureCompatible()` is the managed entry gate. ABI
 version and product semantic version are distinct values and must never be
 combined in a displayed version string.
 
-`EnsureCompatible()` compares the complete ABI value with `SupportedAbiVersion`, currently `0x00000101` (0.1.1). Any mismatch throws `NotSupportedException`; a matching major version or a numerically newer ABI is insufficient. Keep `NativeMethods.AbiVersion`, the native header, public API contract and package documentation aligned when the ABI changes.
+`EnsureCompatible()` compares the complete ABI value with `SupportedAbiVersion`, currently `0x00000102` (0.1.2). Any mismatch throws `NotSupportedException`; a matching major version or a numerically newer ABI is insufficient. Keep `NativeMethods.AbiVersion`, the native header, public API contract and package documentation aligned when the ABI changes.
 
 `LoadCatalogDirectory` replaces the runtime catalog tree after validating its
 `en-US` baseline. `MergeCatalogDirectory` adds a validated tree to the current

@@ -34,5 +34,6 @@
   "Closing tag {0} does not match {1}.": "終了タグ {0} が {1} と一致しません。",
   "Only one root element is supported.": "ルート要素は 1 つのみ指定できます。",
   "Markup nesting exceeds 256 levels.": "タグの入れ子が 256 階層を超えています。",
-  "Unclosed tag: {0}.": "閉じられていないタグ: {0}。"
+  "Unclosed tag: {0}.": "閉じられていないタグ: {0}。",
+  "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed.": "VeroScript GUI には VeroScript 拡張機能のバージョン {0} が必要です。インストールされているバージョンは {1} です。"
 }

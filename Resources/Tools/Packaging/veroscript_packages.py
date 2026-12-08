@@ -124,8 +124,9 @@ def verify_package_client_payload(entries: dict, prefix: str, role: str, *,
 	required = ['licenses/package-manager/' + name for name in
 				('json/LICENSE.MIT', 'miniz/LICENSE', 'sha256/LICENSE', 'curl/COPYING', 'sources.json')]
 	if role == 'core-sdk':
+		from veroscript_package_format import SDK_HEADER, verify_package_contract_header
 		cmake = 'lib/cmake/VeroScriptPackageManager/'
-		required += ['include/PackageManager/VeroScriptPackageManager.h',
+		required += ['include/PackageManager/VeroScriptPackageManager.h', SDK_HEADER,
 					 cmake + 'VeroScriptPackageManagerConfig.cmake',
 					 cmake + 'VeroScriptPackageManagerConfigVersion.cmake',
 					 cmake + 'VeroScriptPackageManagerTargets.cmake',
@@ -137,6 +138,7 @@ def verify_package_client_payload(entries: dict, prefix: str, role: str, *,
 		if not entries.get(prefix + relative, (b'', 0))[0].strip():
 			raise ValueError(f'Missing package-client payload: {relative}')
 	if role == 'core-sdk':
+		verify_package_contract_header(entries[prefix + SDK_HEADER][0])
 		config = entries[prefix + cmake + 'VeroScriptPackageManagerConfig.cmake'][0].decode('utf-8-sig')
 		dependency = re.findall(r'find_dependency\(VeroScript\s+(\d+\.\d+\.\d+)\s+EXACT\s+CONFIG\)', config)
 		identity = entries[prefix + cmake + 'VeroScriptPackageManagerCoreBuild.cmake'][0].decode('utf-8-sig')

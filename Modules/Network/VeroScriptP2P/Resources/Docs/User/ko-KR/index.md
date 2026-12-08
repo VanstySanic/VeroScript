@@ -1,6 +1,6 @@
 # 피어 간 메시징
 
-Runtime과 대상에 맞는 `vs-p2p` 및 `vs-datachannel` 패키지를 같은 프로젝트에 설치합니다. 의존성에는 `vs-network`가 포함됩니다. 프로젝트 지정 및 오프라인 설치는 [패키지 설치](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/ko-KR/index.md)를 참조하세요. 네이티브 바인딩이 해당 프로젝트의 스크립트에 `p2p`를 제공합니다. `p2p::create_peer("", options)`는 `p2p`의 [프로젝트 서비스 선택 규칙](../../../../../VeroScriptNetwork/Resources/Docs/User/ko-KR/index.md#backend-selection)을 따릅니다. 기본값이 없으면 활성화된 호환 백엔드를 자동으로 선택합니다. `p2p::create_peer("datachannel", options)`로 [DataChannel 백엔드](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ko-KR/index.md)를 명시할 수 있습니다.
+Runtime과 대상에 맞는 `vs-p2p` 및 `vs-datachannel` 패키지를 같은 프로젝트에 설치합니다. 의존성에는 `vs-network`가 포함됩니다. 프로젝트 지정 및 오프라인 설치는 [패키지 설치](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/ko-KR/index.md)를 참조하세요. 네이티브 바인딩이 해당 프로젝트의 스크립트에 `VS::P2P`를 제공합니다. `VS::P2P::create_peer("", options)`는 `p2p`의 [프로젝트 서비스 선택 규칙](../../../../../VeroScriptNetwork/Resources/Docs/User/ko-KR/index.md#backend-selection)을 따릅니다. 기본값이 없으면 활성화된 호환 백엔드를 자동으로 선택합니다. `VS::P2P::create_peer("datachannel", options)`로 [DataChannel 백엔드](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ko-KR/index.md)를 명시할 수 있습니다.
 
 오프라인 설치의 경우 일치하는 `vs-network`, `vs-p2p` 및 `vs-datachannel`의 `.vspkg` 경로를 `p2p-packages.txt`에 한 줄에 하나씩 적습니다. 프로젝트 디렉터리에서 `veroscript install -r p2p-packages.txt --offline`를 실행합니다.
 
@@ -14,11 +14,11 @@ Runtime과 대상에 맞는 `vs-p2p` 및 `vs-datachannel` 패키지를 같은 �
 아래의 단일 프로세스 루프백 예제를 프로젝트의 `main.vs`로 저장하고, 프로젝트에서 `veroscript main.vs`를 실행합니다. 신호를 메모리에서 전달하며 `"hello"`를 받으면 종료 코드 0으로 끝납니다. 별도 프로세스에서는 메모리 전달을 애플리케이션의 시그널링 전송으로 바꾸세요.
 
 ```cpp
-void forward_signals(p2p::peer source, p2p::peer destination)
+void forward_signals(VS::P2P::peer source, VS::P2P::peer destination)
 {
 	for (int index = 0; index < 256; ++index)
 	{
-		p2p::signal message = source.next_signal();
+		VS::P2P::signal message = source.next_signal();
 		if (message == nullptr)
 		{
 			return;
@@ -29,14 +29,14 @@ void forward_signals(p2p::peer source, p2p::peer destination)
 
 int main()
 {
-	p2p::peer_options options = p2p::make_peer_options();
+	VS::P2P::peer_options options = VS::P2P::make_peer_options();
 	options.set_timeout_ms(5000);
-	p2p::peer first = p2p::create_peer("", options);
-	p2p::peer second = p2p::create_peer("datachannel", options);
-	p2p::channel outgoing = first.open_channel("demo", "", true, -1, -1);
+	VS::P2P::peer first = VS::P2P::create_peer("", options);
+	VS::P2P::peer second = VS::P2P::create_peer("datachannel", options);
+	VS::P2P::channel outgoing = first.open_channel("demo", "", true, -1, -1);
 	first.start_offer();
 
-	p2p::channel incoming = nullptr;
+	VS::P2P::channel incoming = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		forward_signals(first, second);
@@ -55,7 +55,7 @@ int main()
 
 	bool sent = outgoing.send("hello", false);
 	assert(sent);
-	p2p::message received = nullptr;
+	VS::P2P::message received = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		received = incoming.receive();

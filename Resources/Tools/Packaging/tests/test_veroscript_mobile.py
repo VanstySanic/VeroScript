@@ -88,6 +88,148 @@ def aar_entries():
 
 
 class MobileBinaryTests(unittest.TestCase):
+	def test_mobile_interop_exports_use_the_current_signature_names(self):
+		from mobile_release_fixtures import android_interop_binary, ios_interop_object
+		from veroscript_mobile import source_interop_abi, source_interop_exports, verify_interop_exports
+		from veroscript_mobile_release import python_tool
+		self.assertEqual(source_interop_abi(), '0x00000102')
+		required = source_interop_exports()
+		revised = 'vs_interop_session_call_function_abi102'
+		old = 'vs_interop_session_call_function'
+		self.assertIn(revised, required)
+		self.assertNotIn(old, required)
+		helper = python_tool()
+		for symbols, failure in ((required, None), (required - {revised}, 'Missing: .*abi102'),
+				(required | {old}, 'Obsolete: .*vs_interop_session_call_function')):
+			android = android_interop_binary(183, symbols)
+			apple = ios_interop_object(0x100000C, 2, symbols)
+			elf_exports, _ = helper.elf_symbols_and_dependencies(android)
+			macho_exports = {name.removeprefix('_') for name in helper.macho_exports(apple)}
+			for exports in (elf_exports, macho_exports):
+				if failure:
+					with self.assertRaisesRegex(ValueError, failure):
+						verify_interop_exports(exports, required, 'fixture')
+				else:
+					verify_interop_exports(exports, required, 'fixture')
+
+	def test_opt_in_p2p_bridge_preserves_the_public_abi(self):
+		from mobile_release_fixtures import android_interop_binary, ios_interop_object
+		from veroscript_mobile import source_interop_exports, verify_interop_exports
+		from veroscript_mobile_p2p import P2P_BRIDGE
+		from veroscript_mobile_release import python_tool
+		public = source_interop_exports()
+		helper = python_tool()
+		for symbols, enabled, valid in ((public, False, True), (public, True, False),
+				(public | {P2P_BRIDGE}, False, False), (public | {P2P_BRIDGE}, True, True),
+				(public | {P2P_BRIDGE, 'vs_mobile_unrelated'}, True, False)):
+			android, _ = helper.elf_symbols_and_dependencies(android_interop_binary(183, symbols))
+			ios = {name.removeprefix('_') for name in helper.macho_exports(ios_interop_object(0x100000C, 2, symbols))}
+			for exports in (android, ios):
+				if valid:
+					verify_interop_exports(exports, public, 'fixture', qa_p2p=enabled)
+				else:
+					with self.assertRaisesRegex(ValueError, 'mobile P2P bridge'):
+						verify_interop_exports(exports, public, 'fixture', qa_p2p=enabled)
+
+	def test_private_android_sdk_requires_p2p_in_both_abis_and_its_notices(self):
+		from mobile_release_fixtures import REPO, NATIVE_VERSION, android_interop_binary, create_adapter_inputs, write_zip
+		from veroscript_mobile import p2p_catalog_files, source_interop_exports
+		from veroscript_mobile_native import SLICES
+		from veroscript_mobile_p2p import OPENSSL_FILES, P2P_ANDROID_JNI, P2P_BRIDGE, P2P_MODULES, P2P_NOTICES, P2P_PROFILE
+		from veroscript_mobile_release import payload_files, verify_native_sdk
+		with tempfile.TemporaryDirectory() as temporary:
+			aar, _ = create_adapter_inputs(Path(temporary))
+			root = aar.parent
+			metadata_file = root / 'mobile-sdk.json'
+			metadata = json.loads(metadata_file.read_bytes())
+			with zipfile.ZipFile(aar) as archive:
+				entries = {name: archive.read(name) for name in archive.namelist()}
+			public = source_interop_exports(REPO)
+			metadata.update(schemaVersion=1, qaProfile=P2P_PROFILE, p2pModules=list(P2P_MODULES),
+				openssl={name: dict.fromkeys(OPENSSL_FILES, 'a' * 64) for name in SLICES['android']})
+
+			def seal():
+				write_zip(aar, entries)
+				metadata_file.unlink(missing_ok=True)
+				metadata['files'] = payload_files(root)
+				metadata_file.write_text(json.dumps(metadata), encoding='utf-8')
+
+			for abi, machine in (('arm64-v8a', 183), ('x86_64', 62)):
+				image = android_interop_binary(machine, public | {P2P_BRIDGE})
+				entries[f'jni/{abi}/libVeroScriptInterop.so'] = image
+				entries[f'prefab/modules/VeroScriptInterop/libs/android.{abi}/libVeroScriptInterop.so'] = image
+				entries[f'jni/{abi}/libVeroScriptAndroid.so'] = android_interop_binary(
+					machine, {P2P_ANDROID_JNI}, ('libVeroScriptInterop.so',))
+			for name, source in P2P_NOTICES.items():
+				entries['assets/veroscript/licenses/' + name] = (REPO / source).read_bytes()
+			for name, data in p2p_catalog_files(REPO).items():
+				entries['assets/veroscript/localization/' + name] = data
+			seal()
+			verify_native_sdk(root, 'android', NATIVE_VERSION, REPO, qa_p2p=True)
+			with self.assertRaisesRegex(ValueError, 'cannot be used as a release input'):
+				verify_native_sdk(root, 'android', NATIVE_VERSION, REPO)
+			del entries['assets/veroscript/licenses/OPENSSL-LICENSE.txt']
+			seal()
+			with self.assertRaisesRegex(ValueError, 'Missing Android redistribution notice'):
+				verify_native_sdk(root, 'android', NATIVE_VERSION, REPO, qa_p2p=True)
+			entries['assets/veroscript/licenses/OPENSSL-LICENSE.txt'] = (REPO / P2P_NOTICES['OPENSSL-LICENSE.txt']).read_bytes()
+			image = android_interop_binary(62, public)
+			entries['jni/x86_64/libVeroScriptInterop.so'] = image
+			entries['prefab/modules/VeroScriptInterop/libs/android.x86_64/libVeroScriptInterop.so'] = image
+			seal()
+			with self.assertRaisesRegex(ValueError, 'P2P bridge exports for Android x86_64'):
+				verify_native_sdk(root, 'android', NATIVE_VERSION, REPO, qa_p2p=True)
+
+	def test_private_ios_xcframework_requires_the_static_providers_in_every_slice(self):
+		from mobile_release_fixtures import REPO, create_adapter_inputs, ios_interop_object
+		from veroscript_mobile import source_interop_abi, source_interop_exports
+		from veroscript_mobile_p2p import P2P_BRIDGE, P2P_IOS_LINK_SYMBOLS
+		from veroscript_mobile_release import verify_xcframework
+		private_symbols = P2P_IOS_LINK_SYMBOLS | {P2P_BRIDGE}
+		with tempfile.TemporaryDirectory() as temporary:
+			_, ios = create_adapter_inputs(Path(temporary), ios_extra_exports=private_symbols)
+			framework = ios / 'VeroScriptIOS.xcframework'
+			arguments = {'interop_abi': source_interop_abi(REPO), 'require_ios_api': True}
+			verify_xcframework(framework, REPO, **arguments, qa_p2p=True)
+			with self.assertRaisesRegex(ValueError, 'P2P bridge exports'):
+				verify_xcframework(framework, REPO, **arguments)
+			device = framework / 'ios-arm64/mobile.a'
+			exports = source_interop_exports(REPO) | (private_symbols - {'juice_create'})
+			device.write_bytes(ar(ios_interop_object(0x100000C, 2, exports)))
+			with self.assertRaisesRegex(ValueError, 'Incomplete static P2P closure.*juice_create'):
+				verify_xcframework(framework, REPO, **arguments, qa_p2p=True)
+
+	def test_adapter_audit_rejects_stale_abi_metadata_and_stale_native_exports(self):
+		from mobile_release_fixtures import (NATIVE_VERSION, REPO, create_adapter_inputs,
+			ios_interop_object, write_zip)
+		from veroscript_mobile import source_interop_exports
+		from veroscript_mobile_release import verify_native_sdk
+		with tempfile.TemporaryDirectory() as temporary:
+			aar, ios = create_adapter_inputs(Path(temporary))
+			for target, path in (('android', aar.parent), ('ios', ios)):
+				verify_native_sdk(path, target, NATIVE_VERSION, REPO)
+				metadata = path / 'mobile-sdk.json'
+				original = metadata.read_bytes()
+				metadata.write_bytes(original.replace(b'0x00000102', b'0x00000101'))
+				with self.assertRaisesRegex(ValueError, 'Interop ABI metadata'):
+					verify_native_sdk(path, target, NATIVE_VERSION, REPO)
+				metadata.write_bytes(original)
+			required = source_interop_exports(REPO)
+			stale = required - {'vs_interop_session_call_function_abi102'}
+			binary = ios / 'VeroScriptIOS.xcframework/ios-arm64/mobile.a'
+			binary.write_bytes(ar(ios_interop_object(0x100000C, 2, stale)))
+			with self.assertRaisesRegex(ValueError, 'Interop export signatures.*iOS device'):
+				verify_native_sdk(ios, 'ios', NATIVE_VERSION, REPO)
+			with zipfile.ZipFile(aar) as archive:
+				entries = {name: archive.read(name) for name in archive.namelist()}
+			from mobile_release_fixtures import android_interop_binary
+			image = android_interop_binary(183, stale)
+			entries['jni/arm64-v8a/libVeroScriptInterop.so'] = image
+			entries['prefab/modules/VeroScriptInterop/libs/android.arm64-v8a/libVeroScriptInterop.so'] = image
+			write_zip(aar, entries)
+			with self.assertRaisesRegex(ValueError, 'Interop export signatures.*Android arm64'):
+				verify_native_sdk(aar.parent, 'android', NATIVE_VERSION, REPO)
+
 	def test_elf_without_section_names_requires_undefined_name_offsets(self):
 		data = bytearray(elf())
 		data.extend(bytes(128))
@@ -146,6 +288,48 @@ class MobileBinaryTests(unittest.TestCase):
 			for unsupported in (b'BC\xc0\xde' + b'\0' * 64, ar(b'BC\xc0\xde' + b'\0' * 64)):
 				with self.assertRaisesRegex(ValueError, 'LLVM bitcode'):
 					verify_mobile_no_debug(unsupported, 'android')
+
+	def test_ios_strip_removes_only_proven_empty_dwarf_archive_members(self):
+		debug = bytearray(macho(cpu=0x1000007, platform=7))
+		struct.pack_into('<II', debug, 16, 2, 176)
+		debug.extend(struct.pack('<II16sQQQQIIII', 0x19, 152, b'', 0, 1, 208, 1, 0, 0, 1, 0))
+		debug.extend(struct.pack('<16s16sQQIIIIIIII', b'__debug_info', b'__DWARF',
+			0, 1, 208, 0, 0, 0, 0x02000000, 0, 0, 0))
+		debug.extend(b'x')
+		clean = ar(macho(cpu=0x1000007, platform=7))
+		with tempfile.TemporaryDirectory() as directory:
+			library = Path(directory) / 'native.a'
+			for empty in (True, False):
+				with self.subTest(empty=empty):
+					obj = bytearray(debug)
+					if not empty:
+						# An autolink-only object still participates in linking.
+						struct.pack_into('<II', obj, 16, 3, 200)
+						obj[208:208] = struct.pack('<III', 0x2D, 24, 1) + b'-lveroproof\0'
+						struct.pack_into('<Q', obj, 96, 232)
+						struct.pack_into('<I', obj, 176, 232)
+					member = bytearray(ar(bytes(obj)))
+					member[8:24] = b'dwarf.o/'.ljust(16)
+					value = bytes(member) + clean[8:]
+					library.write_bytes(value)
+					def execute(arguments, **options):
+						if arguments[:2] == ['xcrun', 'strip']:
+							Path(arguments[4]).write_bytes(value)
+						elif arguments[:3] == ['xcrun', 'ar', '-t']:
+							return type('Listing', (), {'stdout': '__.SYMDEF\ndwarf.o\nmember.o\n'})()
+						else:
+							self.assertTrue(empty)
+							self.assertEqual(arguments[:3], ['xcrun', 'ar', '-d'])
+							self.assertEqual(arguments[4:], ['dwarf.o'])
+							Path(arguments[3]).write_bytes(clean)
+					with patch('veroscript_mobile.subprocess.run', side_effect=execute):
+						if empty:
+							strip_mobile_debug(library, 'ios')
+							self.assertEqual(library.read_bytes(), clean)
+						else:
+							with self.assertRaisesRegex(ValueError, 'nonempty or ambiguous'):
+								strip_mobile_debug(library, 'ios')
+							self.assertEqual(library.read_bytes(), value)
 
 	def test_android_requires_identity_architecture_and_page_alignment(self):
 		self.assertEqual(verify_android_elf(elf(), "arm64-v8a")["minimumApi"], 26)
@@ -343,6 +527,24 @@ class MobileBinaryTests(unittest.TestCase):
 						stage_android_aar(source, destination)
 					self.assertFalse(destination.exists())
 
+	def test_private_aar_staging_adds_only_current_source_catalogs(self):
+		from mobile_release_fixtures import write_zip
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			source, staged = root / 'input.aar', root / 'p2p.aar'
+			catalogs = {'en-US/p2p.json': b'{}', 'en-US/network.json': b'{}'}
+			entries = aar_entries()
+			entries['assets/veroscript/localization/en-US/network.json'] = b'{}'
+			write_zip(source, entries)
+			stage_android_aar(source, staged, extra_catalogs=catalogs)
+			verify_android_aar(staged, catalogs=catalogs)
+			with zipfile.ZipFile(source) as archive:
+				self.assertNotIn('assets/veroscript/localization/en-US/p2p.json', archive.namelist())
+			entries['assets/veroscript/localization/en-US/network.json'] = b'stale'
+			write_zip(source, entries)
+			with self.assertRaisesRegex(ValueError, 'Stale Android localization'):
+				stage_android_aar(source, root / 'stale.aar', extra_catalogs=catalogs)
+
 	def test_aar_rejects_stale_standard_library(self):
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
@@ -392,7 +594,7 @@ class MobileBuildEntryTests(unittest.TestCase):
 						for key in ('OPENSSL_ROOT_DIR', 'OPENSSL_INCLUDE_DIR', 'OPENSSL_SSL_LIBRARY', 'OPENSSL_CRYPTO_LIBRARY'):
 							self.assertIn('-D' + key + ':PATH=' + settings[key], call.args[0])
 
-	def test_ios_combines_the_vm_archive_in_every_static_slice(self):
+	def test_ios_combines_the_application_and_vm_archives_in_every_slice(self):
 		with tempfile.TemporaryDirectory() as directory:
 			root = Path(directory)
 			stage = root / "stage"
@@ -402,6 +604,10 @@ class MobileBuildEntryTests(unittest.TestCase):
 			interop.mkdir(parents=True)
 			(interop / "VeroScriptInterop.h").write_text("#pragma once\n")
 			(root / "VeroScript/Resources/Scripts/stdlib").mkdir(parents=True)
+			for source in (package_mobile.APPLICATION_NOTICES | package_mobile.P2P_NOTICES).values():
+				notice = root / source
+				notice.parent.mkdir(parents=True, exist_ok=True)
+				notice.write_bytes(b"notice")
 			commands = []
 
 			def execute(arguments, **options):
@@ -421,13 +627,42 @@ class MobileBuildEntryTests(unittest.TestCase):
 				package_mobile.ios(root, stage, "cmake")
 			merges = [command for command in commands if command[:2] == ["xcrun", "libtool"]]
 			self.assertEqual(len(merges), 3)
-			self.assertTrue(all(any(Path(arg).name == "libVeroScriptBytecodeVm.a" for arg in command) for command in merges))
+			required = {"libVeroScriptBytecodeVm.a", "libVeroScriptApplication.a", "libVeroScriptApplicationZip.a"}
+			self.assertTrue(all(required <= {Path(arg).name for arg in command} for command in merges))
+			self.assertEqual({p.name: p.read_bytes() for p in (stage / "licenses").iterdir()},
+				{name: b"notice" for name in package_mobile.APPLICATION_NOTICES})
 			configurations = [command for command in commands if command[:2] == ["cmake", "-S"]]
+			self.assertEqual(len(configurations), 3)
 			self.assertTrue(all("-DVEROSCRIPT_BUILD_VM_BACKEND=ON" in command
+								and "-DVEROSCRIPT_BUILD_APPLICATION=ON" in command
 								and "-DVEROSCRIPT_INTEROP_DEFAULT_VM=ON" in command for command in configurations))
-			for option in ('VEROSCRIPT_BUILD_APPLICATION', 'VEROSCRIPT_BUILD_PACKAGE_MANAGER',
+			for option in ('VEROSCRIPT_BUILD_PACKAGE_MANAGER',
 						   'VEROSCRIPT_BUILD_PACKAGE_RUNTIME', 'VEROSCRIPT_BUILD_BUILD_SYSTEM', 'VEROSCRIPT_ENABLE_ASMJIT'):
 				self.assertTrue(all('-D' + option + '=OFF' in command for command in configurations))
+
+			p2p_stage = root / 'p2p-stage'
+			p2p_stage.mkdir()
+			from veroscript_mobile_native import SLICES
+			prefixes = {name: root / name for name in SLICES['ios']}
+			commands.clear()
+			with patch.object(package_mobile.platform, "system", return_value="Darwin"), \
+				 patch.object(package_mobile.subprocess, "run", side_effect=execute), \
+				 patch.object(package_mobile, "strip_mobile_debug"), \
+				 patch.object(package_mobile, "find_archive", side_effect=lambda build, name: build / ("lib" + name + ".a")), \
+				 patch.object(package_mobile, "verify_ios_archive", return_value=1), \
+				 patch.object(package_mobile, "mobile_catalog_files", return_value={}), \
+				 patch.object(package_mobile, "stage_aot_headers", return_value={}):
+				package_mobile.ios(root, p2p_stage, "cmake", p2p_prefixes=prefixes)
+			configurations = [command for command in commands if command[:2] == ["cmake", "-S"]]
+			merges = [command for command in commands if command[:2] == ["xcrun", "libtool"]]
+			for prefix, configure, merge in zip(prefixes.values(), configurations, merges, strict=True):
+				self.assertIn('-DVEROSCRIPT_MOBILE_ENABLE_P2P=ON', configure)
+				self.assertIn('-DOPENSSL_SSL_LIBRARY=' + str(prefix / 'lib/libssl.a'), configure)
+				self.assertIn(str(prefix / 'lib/libcrypto.a'), merge)
+				self.assertTrue({'lib' + name + '.a' for name in package_mobile.P2P_ADAPTER_LIBRARIES}
+					<= {Path(path).name for path in merge})
+			self.assertEqual({path.name for path in (p2p_stage / 'licenses').iterdir()},
+				set(package_mobile.APPLICATION_NOTICES) | set(package_mobile.P2P_NOTICES))
 
 	def test_mobile_catalogs_include_complete_owned_profile(self):
 		repo = Path(__file__).resolve().parents[4]

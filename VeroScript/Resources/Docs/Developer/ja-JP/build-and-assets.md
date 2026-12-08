@@ -28,9 +28,9 @@ bytecode と package の互換性は asmjit の有無から独立しています
 
 Json と Network 系モジュールはスクリプトバインディングに `vs_select_source_core` を使います。Image、Font、Stb、FontBackend、Gui、RmlUi の Core 連携でも同じヘルパーを使います。明示的な要件がない場合、`VeroScriptVersion.h` に記載されたネイティブバージョンが最低要件です。既存の Core ターゲットを先に確認し、なければ SDK に記録されたネイティブバージョンに基づいてインストール済み SDK を検索します。
 
-Json、Network、Http、WebSocket、Boost、Curl では、`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` が未設定または空なら上限なしの `>=0.2.1` を使用します。`VEROSCRIPT_JSON_CORE_REQUIREMENT` のようにモジュール名を大文字で指定します。`0.2.1` のような完全一致、`>=0.2.1` のような下限、`>=0.2.1 <0.3.0` のような範囲を指定できます。上限のバージョンは含みません。古いキャッシュ値を削除するか空にすると既定値に戻ります。選んだ Core ターゲットはネイティブ契約と実装の識別情報を提供する必要があります。
+Json、Network、Http、WebSocket、P2P、Boost、Curl、DataChannel のバインディングをソースからビルドする際、`VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` が未設定または空の場合は `VeroScriptVersion.h` にあるネイティブ Core バージョン（このソースでは `0.4.1`）と完全に一致する必要があります。個別の開発ビルドでは、`VEROSCRIPT_JSON_CORE_REQUIREMENT` のようにモジュール名を大文字で指定し、完全一致（`0.4.1`）、下限（`>=0.4.1`）、範囲（`>=0.4.1 <0.5.0`）を選べます。上限のバージョンは含みません。キャッシュ値を削除するか空にすると既定の完全一致に戻ります。選んだ Core ターゲットはネイティブ契約と実装の識別情報を提供する必要があります。
 
-インストール済み Bindings のエクスポートは、選んだ Core SDK の製品バージョンを固定します。Json と Network 系のエクスポートでは、Core 実装の識別情報も確認します。GUI スクリプトは、その Core でビルドした C++ Runtime SDK も使用し、その SDK 自体の製品バージョンを記録します。互換動的パッケージの実行時の再利用は、`requires.core`、対象 ABI、依存関係を別途照合します。
+インストール済み Bindings のエクスポートは、選んだ Core SDK の製品バージョンを固定します。Json と Network 系のエクスポートでは、Core 実装の識別情報も確認します。GUI スクリプトは、その Core でビルドした C++ Runtime SDK も使用し、その SDK 自体の製品バージョンを記録します。互換動的パッケージの実行時の再利用は、`requires.core`、対象 ABI、依存関係を別途照合します。公式のインストール可能モジュールは、`requires.core` にリリースの Core バージョンを完全一致で指定し、対応する Core ビルドを `target.coreBuild` に固定します。
 
 <!-- docs-navigation -->
 

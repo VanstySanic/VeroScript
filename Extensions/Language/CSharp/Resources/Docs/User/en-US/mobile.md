@@ -10,7 +10,7 @@ MAUI package assets are streams. Complete `VeroScriptMobileResources.InstallAsyn
 using VeroScript;
 
 string root = await VeroScriptMobileResources.InstallAsync(
-	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.1.1"),
+	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.4.1"),
 	(name, _) => FileSystem.OpenAppPackageFileAsync(name));
 
 string output = await Task.Run(() =>

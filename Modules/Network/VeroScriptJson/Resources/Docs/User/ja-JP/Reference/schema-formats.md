@@ -9,11 +9,11 @@ IDNA は Unicode 17 / python-idna 3.12 の C++ 組み込み表で Python 実行�
 format-assertion vocabulary を宣言する独自 meta-Schema を $schema で選べます。既知の optional vocabulary も完全な意味を持ち、未知 required は拒否、未知 optional keyword は注釈です。直接選択した meta-Schema の $vocabulary のみ適用し、$ref で継承せず、業務 Schema 自身の $vocabulary で方言を変更しません。埋め込み resource は自身の $schema がなければ継承、独立取得文書に $schema がなければモジュール既定 Draft 2020-12 を使います。自己／循環 meta-Schema も検証と予算の対象です。bAssertFormats は明示的 override、meta/format-assertion は内蔵です。注釈モードでは未知 format も許可します。
 
 ```VeroScript
-json::schema_options options = json::schema_options();
+VS::Json::schema_options options = VS::Json::schema_options();
 options.set_assert_formats(true);
-json::schema schema = json::compile_schema_with_options(
-	json::parse("{\"format\":\"email\"}"), options, json::object());
-bool valid = schema.is_valid(json::from_string("x@example.test"));
+VS::Json::schema schema = VS::Json::compile_schema_with_options(
+	VS::Json::parse("{\"format\":\"email\"}"), options, VS::Json::object());
+bool valid = schema.is_valid(VS::Json::from_string("x@example.test"));
 ```
 
 <!-- docs-navigation -->

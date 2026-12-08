@@ -435,12 +435,25 @@ namespace VeroScript::JavaScript
 			{
 				throw FStatusError(VS_INTEROP_STATUS_EXPIRED, "The callback has returned");
 			}
-			const FArguments Arguments(Env, Call[2]);
+			const FArguments Arguments(Env, Call[2], true);
 			auto Out = NewValue();
+			vs_interop_nested_result Result{};
+			Result.struct_size = sizeof(Result);
 			const auto Status = Callable ?
-				vs_interop_call_context_invoke_callable(Scope->Context, Value(Env, Call[1]).get(), Arguments.Data(), Arguments.Size(), Out.get()) :
-				vs_interop_call_context_invoke_function(Scope->Context, View(String(Env, Call[1])), Arguments.Data(), Arguments.Size(), Out.get());
+				vs_interop_call_context_invoke_callable(Scope->Context, Value(Env, Call[1]).get(),
+					Arguments.Data(), Arguments.Size(), Out.get(), &Result) :
+				vs_interop_call_context_invoke_function(Scope->Context, View(String(Env, Call[1])),
+					Arguments.Data(), Arguments.Size(), Out.get(), &Result);
 			Require(Status, "Invoke script from host callback");
+			if (Result.outcome == VS_INTEROP_NESTED_EXITED)
+			{
+				throw FStatusError::ScriptExit(Result.exit_code);
+			}
+			if (Result.outcome != VS_INTEROP_NESTED_RETURNED)
+			{
+				throw FStatusError(VS_INTEROP_STATUS_INTERNAL_ERROR, "Invalid nested script call outcome");
+			}
+			Arguments.MarkWritten();
 			return WrapValue(Env, std::move(Out));
 		}
 

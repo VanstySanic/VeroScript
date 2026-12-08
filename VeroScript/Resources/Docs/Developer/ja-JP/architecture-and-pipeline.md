@@ -2,7 +2,7 @@
 
 [交換可能な VM バックエンド](vm-backends.md)
 
-バイトコード識別子は固定の `VSBC` です。形式バージョンは製品バージョンに従い、現在は `0.3.1` です。以前の開発ビルドの成果物は再生成してください。
+バイトコード識別子は固定の `VSBC` です。形式のバージョンは独立して管理されます。以前の開発ビルドの成果物は、対応するツールで再生成してください。
 
 コアは言語実装を所有します。これには lexer、parser、AST、preprocessor、compiler、bytecode、VM、code generation、JIT、module、package、debugger、host binding、reflection、serialization、concurrency、mutation、localization が含まれます。
 

@@ -480,7 +480,7 @@ namespace VeroScript::Packages
 				}
 				FWork Work{Q.Options};
 				ConfigureStorage(L, Q.Environment, LoadRequirements(L, Work, true), LoadState(L, Work));
-				Output << J{{"formatVersion", FormatVersion},
+				Output << J{{"formatVersion", PackageCommandFormatVersion},
 				              {"scope", L.Scope == EEnvironmentScope::Project ? "project" : L.Scope == EEnvironmentScope::Sdk ? "sdk"
 				                                                                                                              : "runtime"},
 				              {"root", L.Root},
@@ -500,7 +500,7 @@ namespace VeroScript::Packages
 			{
 				if (Json)
 				{
-					Errors << J{{"formatVersion", FormatVersion}, {"error", Diagnostic(E)}}.dump() << '\n';
+					Errors << J{{"formatVersion", PackageCommandFormatVersion}, {"error", Diagnostic(E)}}.dump() << '\n';
 				}
 				else
 				{
@@ -520,7 +520,7 @@ namespace VeroScript::Packages
 		{
 			if (Json)
 			{
-				Errors << J{{"formatVersion", FormatVersion}, {"error", Diagnostic(X.Diagnostic)}}.dump()
+				Errors << J{{"formatVersion", PackageCommandFormatVersion}, {"error", Diagnostic(X.Diagnostic)}}.dump()
 				       << '\n';
 			}
 			else

@@ -67,7 +67,8 @@ $NodeRuntime = try {
 	if ($NodeOutput -isnot [string]) { throw 'Expected one probe result.' }
 	[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($NodeOutput)) | ConvertFrom-Json -ErrorAction Stop
 }
-catch {
+catch
+{
 	throw "Invalid Node.js runtime probe output from $NodeLauncher."
 }
 [version]$NodeVersion = $null
@@ -110,7 +111,8 @@ if ($Npm -and -not (Test-Path -LiteralPath $NpmCli -PathType Leaf)) {
 			}
 		}
 	}
-	catch {
+	catch
+	{
 		Write-Verbose "Could not resolve the npm CLI through $($Npm.Source)."
 	}
 	finally

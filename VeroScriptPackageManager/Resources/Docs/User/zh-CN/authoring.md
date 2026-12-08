@@ -9,7 +9,7 @@ ZIP 根放置 veroscript-package.json。名称为 2–64 位小写字母/数字�
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## 原生条目与 CLI 包
 
+`compiler` 角色的原生条目可声明 `sourceExtensions` 和 `analysisImports`。将 `analysisSafe` 设为 `true` 需要动态链接及已声明的源码扩展名。`cli` 角色可用 `commandLine.compileOnly` 列出编译输入程序但不运行它的命令。该列表中的每个命令名也必须出现在 `commandLine.commands` 中。
+
 `entries.native` 必须提供 `id`、`path`、`linkage` 和 `roles`。`componentVersion` 用于核对原生描述符版本；分析 bindings/compiler 条目时，必须同时提供它和 `catalog`。角色支持 `bindings`、`compiler`、`provider`、`cli`，其集合须与库查询描述符一致。
 
 在 `target.os`、`target.arch` 和 `target.environment` 中声明操作系统、架构和环境。用 `veroscript env --json` 查看目标 Runtime 的信息。在下列两个原生扩展 ABI 字段中选用一个。
@@ -91,7 +93,7 @@ VeroScript 官方安装分发包统一使用 `vs-` 前缀，例如 `vs-asmjit`�
 
 原生条目 ID 由小写 ASCII 字母和数字组成，以单个连字符分段，不能以连字符开头或结尾。Schema 允许 2–64 个字符；原生描述符的 64 字节存储包含 NUL 终止符，因此实际原生模块最多使用 63 个字符。声明 ID 必须与描述符及预期 ID 相同。`entries.backends[].module` 引用已声明的原生提供者 ID，不是宿主服务 ID。
 
-声明 `cli` 角色的条目可通过 `entries.native[].commandLine` 提供命令和选项信息。`commands` 列出注册的命令名。`options` 将去掉 `--` 的长选项名映射到布尔值，其中 `true` 表示需要一个值，`false` 表示开关。基础帮助只读取这些声明。旧版发现只选择未提供声明的模块和本次请求匹配的已声明条目。裸命令名与文件同名时，仍优先调用命令。可用 `./name` 或 `-- name` 明确指定文件。
+声明 `cli` 角色的条目必须在 `entries.native[].commandLine` 中声明命令或选项。`commands` 列出注册的命令名。`options` 将去掉 `--` 的长选项名映射到布尔值，其中 `true` 表示需要一个值，`false` 表示开关。没有 CLI 输入时，可显式声明 `"commands": []` 或 `"options": {}`。基础帮助读取清单。请求命令或选项时会激活声明它的条目。裸命令名与文件同名时优先调用命令，可用 `./name` 或 `-- name` 明确指定文件。
 
 原生条目同时提供 `cli` 与绑定或其他必需角色时，可在 `Create` 中通过 `VeroScriptPackageCommandLine.h` 的 `Packages::IDeferredCommandLineExtensionService` 提交延迟注册器。请求版本为 `0.3.1` 的 `veroscript.cli.deferred` 服务，传入回调及由原生实例持有的状态。宿主选中其声明的 CLI 角色时调用一次，即使绑定已启用。把 CLI 专用服务查询和描述符注册放在该回调中。显式加载扩展时，如没有延迟服务，可沿用已有的 `veroscript.cli` 服务。
 
@@ -100,7 +102,7 @@ VeroScript 官方安装分发包统一使用 `vs-` 前缀，例如 `vs-asmjit`�
 JIT 和启用脚本适配的 GUI／基础模块同时提供可安装 `.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。仅安装 `.vspkg`；普通发行 ZIP 不能通过改后缀变成安装包。安装默认使用当前项目，`--path` 支持相对或绝对项目路径，`--root` 选择 Runtime／SDK 环境。
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

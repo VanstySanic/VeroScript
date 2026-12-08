@@ -30,15 +30,14 @@ from veroscript_products import (MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBI
 from veroscript_release import (archive_entries, archive_tree, digest, linked_path,
 	MOBILE_TARGETS, safe_member, scratch_directory, source_native_version, version, write_manifest)
 from veroscript_release import business_native_versions as mobile_native_versions
-from veroscript_mobile import (mobile_catalog_files, verify_android_aar,
-	verify_android_elf, verify_android_jit_aar, verify_ios_archive)
+from veroscript_mobile import (APPLICATION_NOTICES, mobile_catalog_files, verify_android_aar,
+	interop_header_abi, source_interop_abi, source_interop_exports, verify_android_elf, verify_android_jit_aar,
+	verify_interop_exports, verify_ios_archive)
+from veroscript_mobile_p2p import (P2P_ANDROID_JNI, P2P_IOS_LINK_SYMBOLS, P2P_MODULES, P2P_NOTICES, P2P_PROFILE,
+	verify_openssl_matrix)
 
 MOBILE_PYTHON_VERSIONS = ('3.13', '3.14')
 SDK_PREFIXES = {'Android': 'VeroScriptAndroidSDK', 'iOS': 'VeroScriptIOSSDK', **MOBILE_NATIVE_PREFIXES}
-APPLICATION_NOTICES = {'MINIZ-LICENSE.txt': 'VeroScriptApplication/ThirdParty/miniz/LICENSE',
-	'JSON-LICENSE.txt': 'VeroScriptApplication/ThirdParty/json/LICENSE.MIT',
-	'SHA256-LICENSE.txt': 'VeroScriptApplication/ThirdParty/sha256/LICENSE'}
-
 
 
 def load_tool(relative: str, repo: Path | None = None):
@@ -178,9 +177,16 @@ def checked_zip_entries(path: Path, *, max_entry_bytes: int = 0):
 	return archive_entries(path, max_entry_bytes=max_entry_bytes)
 
 
-def verify_xcframework(root: Path, repo: Path | None = None, *, require_ios_api: bool = False) -> None:
+def verify_xcframework(root: Path, repo: Path | None = None, *, require_ios_api: bool = False,
+					   interop_abi: str | None = None, qa_p2p: bool = False) -> None:
 	"""Audit static device/simulator objects, including universal simulator slices."""
+	if qa_p2p and interop_abi is None:
+		raise ValueError('Private mobile P2P XCFramework requires the Interop ABI contract')
 	helper = csharp_tool()
+	required = source_interop_exports(repo) if interop_abi is not None else None
+	if required is not None:
+		from veroscript_mobile_native import ar_objects
+		macho_exports = python_tool().macho_exports
 	info = plistlib.loads((root / 'Info.plist').read_bytes())
 	seen, native = set(), set()
 	for library in info.get('AvailableLibraries', []):
@@ -200,6 +206,8 @@ def verify_xcframework(root: Path, repo: Path | None = None, *, require_ios_api:
 					raise ValueError('Stale iOS adapter header/module map: ' + name)
 		if repo and (headers / 'VeroScriptInterop.h').read_bytes() != (module_root(repo) / 'VeroScriptInterop/Public/VeroScriptInterop.h').read_bytes():
 			raise ValueError('Stale iOS Interop headers')
+		if required is not None and interop_header_abi((headers / 'VeroScriptInterop.h').read_bytes()) != interop_abi:
+			raise ValueError('iOS Interop header ABI differs from mobile SDK metadata')
 		native.add(binary.relative_to(root).as_posix())
 		architectures = library.get('SupportedArchitectures', [])
 		if not architectures or len(set(architectures)) != len(architectures):
@@ -219,6 +227,11 @@ def verify_xcframework(root: Path, repo: Path | None = None, *, require_ios_api:
 				path = Path(temporary) / 'slice.a'
 				path.write_bytes(data)
 				verify_ios_archive(path, arch, variant == 'simulator')
+				if required is not None:
+					exports = {name.removeprefix('_') for member in ar_objects(data) for name in macho_exports(member)}
+					verify_interop_exports(exports, required, f'iOS {variant}/{arch}', qa_p2p=qa_p2p)
+					if qa_p2p and (missing := P2P_IOS_LINK_SYMBOLS - exports):
+						raise ValueError(f'Incomplete static P2P closure for iOS {variant}/{arch}: {sorted(missing)}')
 	if seen != {('device', 'arm64'), ('simulator', 'arm64'), ('simulator', 'x64')}:
 		raise ValueError('Missing iOS device or simulator slice')
 	helper.verify_native_inventory({name: (root / name).read_bytes() for name in payload_files(root)}, native)
@@ -249,21 +262,42 @@ def verify_aot_headers(root: Path, metadata: dict, repo: Path | None) -> None:
 			raise ValueError('Incomplete or stale mobile Core service headers')
 
 
-def verify_native_sdk(root: Path, target: str, native_version: str, repo: Path | None = None) -> None:
+def verify_native_sdk(root: Path, target: str, native_version: str, repo: Path | None = None, *,
+					  qa_p2p: bool = False) -> None:
 	metadata = json.loads((root / 'mobile-sdk.json').read_text(encoding='utf-8-sig'))
+	if qa_p2p:
+		verify_inventory(root, 'mobile-sdk.json')
+		if metadata.get('qaProfile') != P2P_PROFILE or metadata.get('p2pModules') != list(P2P_MODULES):
+			raise ValueError('Missing private mobile P2P adapter profile')
+		verify_openssl_matrix(metadata.get('openssl'), target)
+	elif {'qaProfile', 'p2pModules', 'openssl'} & metadata.keys():
+		raise ValueError('Private mobile P2P SDK cannot be used as a release input')
 	if (metadata.get('product') != 'VeroScript Mobile SDK' or metadata.get('platform') != target
 			or metadata.get('version') != native_version or metadata.get('nativeJit') is not False
 			or metadata.get('defaultExecution') != 'vm' or not (root / 'LICENSE').read_bytes()):
 		raise ValueError('Mobile SDK target/version/execution identity mismatch')
 	verify_aot_headers(root, metadata, repo)
+	interop_abi = None
+	if qa_p2p or tuple(map(int, version(native_version).split('.'))) >= (0, 4, 1):
+		interop_abi = source_interop_abi(repo)
+		if metadata.get('abiVersion') != interop_abi:
+			raise ValueError('Mobile SDK Interop ABI metadata differs from the current public header')
 	if repo and (root / 'LICENSE').read_bytes() != (module_root(repo) / 'LICENSE').read_bytes():
 		raise ValueError('Stale mobile project license')
-	expected = {'mobile-sdk.json', 'LICENSE', 'aot'} | ({f'VeroScriptAndroid-{native_version}.aar'} if target == 'android' else {'assets', 'VeroScriptIOS.xcframework'})
+	expected = {'mobile-sdk.json', 'LICENSE', 'aot'}
+	if target == 'android':
+		expected.add(f'VeroScriptAndroid-{native_version}.aar')
+	else:
+		expected.update({'assets', 'VeroScriptIOS.xcframework'})
+		# The iOS archive gained the Application reader in native version 0.4.1.
+		if tuple(map(int, version(native_version).split('.'))) >= (0, 4, 1) or (root / 'licenses').exists():
+			expected.add('licenses')
 	if {p.name for p in root.iterdir()} != expected:
 		raise ValueError('Unexpected native mobile SDK payload')
 	# Embedded framework archives are audited separately below. Headers/resources
 	# cannot authorize an additional executable merely by hashing it.
 	helper = csharp_tool()
+	notices = APPLICATION_NOTICES | (P2P_NOTICES if qa_p2p else {})
 	helper.verify_native_inventory({name: (root / name).read_bytes() for name in payload_files(root)
 		if not name.startswith('VeroScriptIOS.xcframework/') and not name.endswith('.aar')}, set())
 	if target == 'android':
@@ -271,22 +305,56 @@ def verify_native_sdk(root: Path, target: str, native_version: str, repo: Path |
 		if len(archives) != 1 or archives[0].name != f'VeroScriptAndroid-{native_version}.aar':
 			raise ValueError('Expected exactly one matching Android AAR')
 		verify_android_aar(archives[0], module_root(repo) / 'VeroScript/Resources/Scripts/stdlib' if repo else None,
-			mobile_catalog_files(module_root(repo)) if repo else None,
+			mobile_catalog_files(module_root(repo), qa_p2p=qa_p2p) if repo else None,
 			module_root(repo) / 'VeroScriptInterop/Public/VeroScriptInterop.h' if repo else None)
 		verify_functional_payload(checked_zip_entries(archives[0]))
-		if repo:
+		if interop_abi is not None:
+			required = source_interop_exports(repo)
+			elf_exports = python_tool().elf_symbols_and_dependencies
 			with zipfile.ZipFile(archives[0]) as archive:
-				for name, source in {'LICENSE': 'LICENSE', **APPLICATION_NOTICES}.items():
-					if archive.read('assets/veroscript/licenses/' + name) != (module_root(repo) / source).read_bytes():
+				header = archive.read('prefab/modules/VeroScriptInterop/include/VeroScriptInterop.h')
+				if interop_header_abi(header) != interop_abi:
+					raise ValueError('Android Interop header ABI differs from mobile SDK metadata')
+				for abi in ('arm64-v8a', 'x86_64'):
+					exports, dependencies = elf_exports(archive.read(f'jni/{abi}/libVeroScriptInterop.so'))
+					verify_interop_exports(exports, required, f'Android {abi}', qa_p2p=qa_p2p)
+					if qa_p2p:
+						system_libraries = {'libc++_shared.so', 'libc.so', 'libdl.so', 'libm.so', 'liblog.so', 'libandroid.so'}
+						if unexpected := dependencies - system_libraries:
+							raise ValueError(f'Unexpected shared P2P dependency for Android {abi}: {sorted(unexpected)}')
+						jni, linked = elf_exports(archive.read(f'jni/{abi}/libVeroScriptAndroid.so'))
+						if P2P_ANDROID_JNI not in jni or 'libVeroScriptInterop.so' not in linked:
+							raise ValueError(f'Missing P2P JNI entry or shared Interop link for Android {abi}')
+						if unexpected := linked - system_libraries - {'libVeroScriptInterop.so'}:
+							raise ValueError(f'Unexpected P2P JNI dependency for Android {abi}: {sorted(unexpected)}')
+		if repo or qa_p2p:
+			with zipfile.ZipFile(archives[0]) as archive:
+				prefix = 'assets/veroscript/licenses/'
+				for name, source in {'LICENSE': 'LICENSE', **notices}.items():
+					if prefix + name not in archive.namelist() or not (notice := archive.read(prefix + name)):
+						raise ValueError('Missing Android redistribution notice: ' + name)
+					if repo and notice != (module_root(repo) / source).read_bytes():
 						raise ValueError('Stale Android redistribution notice: ' + name)
 	else:
-		verify_xcframework(root / 'VeroScriptIOS.xcframework', repo, require_ios_api=True)
+		verify_xcframework(root / 'VeroScriptIOS.xcframework', repo, require_ios_api=True, interop_abi=interop_abi,
+			qa_p2p=qa_p2p)
+		if 'licenses' in expected:
+			licenses = root / 'licenses'
+			if not licenses.is_dir() or {path.name for path in licenses.iterdir()} != set(notices):
+				raise ValueError('Incomplete iOS application redistribution notices')
+			for name, source in notices.items():
+				path = licenses / name
+				if not path.is_file() or not (notice := path.read_bytes()):
+					raise ValueError('Missing iOS application redistribution notice: ' + name)
+				if repo and notice != (module_root(repo) / source).read_bytes():
+					raise ValueError('Stale iOS application redistribution notice: ' + name)
 		if not (root / 'assets/stdlib/core.vs').is_file():
 			raise ValueError('Missing iOS standard library')
 		if repo:
 			expected = {'stdlib/' + p.relative_to(module_root(repo) / 'VeroScript/Resources/Scripts/stdlib').as_posix(): p.read_bytes()
 				for p in (module_root(repo) / 'VeroScript/Resources/Scripts/stdlib').rglob('*') if p.is_file()}
-			expected.update({'localization/' + name: data for name, data in mobile_catalog_files(module_root(repo)).items()})
+			expected.update({'localization/' + name: data
+				for name, data in mobile_catalog_files(module_root(repo), qa_p2p=qa_p2p).items()})
 			actual = {name: (root / 'assets' / name).read_bytes() for name in payload_files(root / 'assets')}
 			if actual != expected:
 				raise ValueError('Incomplete or stale iOS functional resources')
@@ -377,12 +445,17 @@ def verify_csharp_package(path: Path, release_version: str, repo: Path | None = 
 		if not build.is_file() or not (root / 'LICENSE').is_file():
 			raise ValueError('Missing C# mobile build integration/license')
 		metadata = verify_inventory(root / 'native', 'mobile-sdk.json')
-		if metadata.get('schemaVersion') != 1 or metadata.get('abiVersion') != '0x00000101' or metadata.get('nativeJit') is not False:
+		interop_abi = source_interop_abi(repo)
+		if metadata.get('schemaVersion') != 1 or metadata.get('abiVersion') != interop_abi or metadata.get('nativeJit') is not False:
 			raise ValueError('Invalid C# native mobile contract')
+		required = source_interop_exports(repo)
+		elf_exports = python_tool().elf_symbols_and_dependencies
 		for abi in ('arm64-v8a', 'x86_64'):
 			for name in ('libVeroScriptInterop.so', 'libc++_shared.so'):
 				verify_android_elf((root / 'native/android' / abi / name).read_bytes(), abi)
-		verify_xcframework(root / 'native/ios/VeroScriptIOS.xcframework', repo)
+			exports, _ = elf_exports((root / 'native/android' / abi / 'libVeroScriptInterop.so').read_bytes())
+			verify_interop_exports(exports, required, f'C# Android {abi}')
+		verify_xcframework(root / 'native/ios/VeroScriptIOS.xcframework', repo, interop_abi=interop_abi)
 		helper = csharp_tool()
 		helper.verify_native_inventory({name: (root / 'native' / name).read_bytes() for name in metadata['files']
 			if not name.startswith('ios/VeroScriptIOS.xcframework/')},
@@ -394,7 +467,11 @@ def verify_csharp_package(path: Path, release_version: str, repo: Path | None = 
 		for name in ('LICENSE', 'NOTICE', 'NOTICE.toolchain', *APPLICATION_NOTICES):
 			if not (root / 'native/licenses' / name).read_bytes():
 				raise ValueError('Missing C# mobile redistribution notice')
-		ET.parse(root / 'native/ios/VeroScriptInterop.symbols.targets')
+		symbols = ET.parse(root / 'native/ios/VeroScriptInterop.symbols.targets')
+		roots = [node.get('Include') for node in symbols.findall('./ItemGroup/ReferenceNativeSymbol')
+			if node.get('SymbolType') == 'Function']
+		if len(roots) != len(required) or set(roots) != required:
+			raise ValueError('C# iOS static symbol roots differ from the current Interop exports')
 		if repo:
 			helper = csharp_tool(repo)
 			helper.verify(root / 'native')

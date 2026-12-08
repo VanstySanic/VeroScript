@@ -4,9 +4,9 @@
 int main()
 {
 	VS::Platform::Service platform = VS::Platform::Service::Create("sdl3");
-	VS::Platform::Window window = platform.CreateWindow("VeroScript composition", 640, 420, true);
 	VS::Graphics::Service graphics = VS::Graphics::Service::Create("sdl3");
 	VS::Graphics::Device device = graphics.CreateDevice("");
+	VS::Platform::Window window = platform.CreateWindowForGraphics("VeroScript composition", 640, 420, true, device.GetDriver());
 	VS::Graphics::Surface surface = device.CreateSurface(window);
 	VS::Graphics::Renderer2D renderer = device.CreateRenderer2D();
 	VS::Graphics::Compositor2D compositor = device.CreateCompositor2D();

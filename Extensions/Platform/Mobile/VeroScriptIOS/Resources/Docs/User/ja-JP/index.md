@@ -26,6 +26,8 @@ iOS では `VSMAotProgram.programWithFactory:error:` でプログラムを作成
 
 <a id="ios-application-resources"></a>
 
+コンパイル済みアプリケーションでは、対応するデスクトップ CLI で公開形式の `.vsapp` コンテナーを作成します。アプリのバンドルに含め、ワーカーキューでそのバイト列を `NSData` として `executePackage:fileLabel:error:` に渡します。ファイルラベルには絶対パスを使ってください。[パッケージと配布](../../../../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/packages.md)を参照してください。
+
 静的な `VeroScriptIOS.xcframework` を Foundation／libc++ とリンクします。モジュールは C ABI 用の `VeroScriptInterop.h` も公開します。標準ライブラリはディレクトリ構造を保ってコピーしてください。例の `stdlibURL` は配備したディレクトリの確認済み URL、`cacheURL` は既存の書き込み可能なアプリ所有ディレクトリです。ホストのワーカーキューから呼び出します。エンジンは `sourceResources` を含む設定をコピーし、仮想絶対ラベルはインポートと一致させます。資源更新後はエンジンを作り直します。
 
 ```objc

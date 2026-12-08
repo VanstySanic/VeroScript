@@ -26,7 +26,7 @@ namespace VeroScript::Application::Detail
 	void Keys(const J&, std::initializer_list<const char*>, const std::string&);
 	std::uint64_t Count(const J&, const std::string&);
 	std::string Fold(std::string);
-	bool Under(const fs::path&, const fs::path&);
+	fs::path RelativeWithin(const fs::path&, const fs::path&);
 	void Path(const std::string&);
 	void Physical(const fs::path&, bool Missing = false);
 	fs::path TreePath(const fs::path&);

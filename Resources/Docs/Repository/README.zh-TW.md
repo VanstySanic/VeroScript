@@ -12,6 +12,8 @@ VeroScript 是一門跨平台、可嵌入的指令碼語言，提供編譯器、
 
 ## 快速入門
 
+VeroScript 仍處於早期開發階段，新版本可能包含與舊版不相容的變更。升級前請參閱[發行說明](../Releases/zh-TW/index.md)，了解相容性變更及必要的移轉步驟。
+
 1. 查看 [Runtime 下載](https://github.com/VanstySanic/VeroScript/releases)，依作業系統及 CPU 架構選擇套件。如無相符的套件，請參閱[從原始碼建置](../../../VeroScriptInstaller/Resources/Docs/Developer/zh-TW/build-and-bundle.md)。
 2. [安裝或解壓縮 Runtime](../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md)，讓終端機可透過 `PATH` 找到 `veroscript`。
 3. [執行第一個指令碼](../Tutorials/zh-TW/getting-started/01-first-script.md)，在終端機中查看 `hello, VeroScript`。

@@ -618,36 +618,36 @@ namespace VeroScript::Json::Binding
 			const auto Suffix = Identity(D);
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> bool mapping_encode(const " + Type +
-			        "& input,json::value& output,json::mapping_context context,JsonGuard guard=0){return "
-			        "veroscript_json_mapping::mapping_encode_" +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> bool mapping_encode(const " + Type +
+			        "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        "VS::Json::Internal::mapping_encode_" +
 			        Suffix + "<int>(ref input,ref output,context);}}");
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters +
-			        "> bool mapping_decode(json::value input," + Type +
-			        "& output,json::mapping_context context,JsonGuard guard=0){return "
-			        "veroscript_json_mapping::mapping_decode_" +
+			    "namespace VS::Json::Internal {template<" + Parameters +
+			        "> bool mapping_decode(VS::Json::value input," + Type +
+			        "& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        "VS::Json::Internal::mapping_decode_" +
 			        Suffix + "<int>(input,ref output,context);}}");
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> json::value mapping_schema(type<" +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> VS::Json::value mapping_schema(type<" +
 			        Type +
-			        "> tag,json::mapping_context context,JsonGuard guard=0){return "
-			        "veroscript_json_mapping::mapping_schema_" +
+			        "> tag,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        "VS::Json::Internal::mapping_schema_" +
 			        Suffix + "<int>(tag,context);}}");
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> bool mapping_validate(type<" + Type +
-			        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return "
-			        "veroscript_json_mapping::mapping_validate_" +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> bool mapping_validate(type<" + Type +
+			        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        "VS::Json::Internal::mapping_validate_" +
 			        Suffix + "<int>(tag,input,context);}}");
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> " + Type + " mapping_initial(type<" +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> " + Type + " mapping_initial(type<" +
 			        Type +
-			        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return "
-			        "veroscript_json_mapping::mapping_initial_" +
+			        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        "VS::Json::Internal::mapping_initial_" +
 			        Suffix + "<int>(tag,input,context);}}");
 		}
 		void Emit(const FCompileProcessingContext& C, FCompileProcessingOutput& Out, std::string Source,
@@ -749,17 +749,17 @@ namespace VeroScript::Json::Binding
 					const bool Unsigned = T == "uint8" || T == "uint16" || T == "uint32" || T == "uint64";
 					const auto Native = Signed ? "int64" : Unsigned ? "uint64"
 					                                                : Type;
-					Source << "namespace veroscript_json_mapping {template<JsonGuard=int> bool mapping_encode(const "
+					Source << "namespace VS::Json::Internal {template<JsonGuard=int> bool mapping_encode(const "
 					       << T
-					       << "& input,json::value& output,json::mapping_context context,JsonGuard guard=0){return "
+					       << "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 					          "context.write_"
 					       << Native << "(input,ref output);}}\n";
 					Emit(C, Out, Source.str());
 					Source.str({});
 					Source.clear();
-					Source << "namespace veroscript_json_mapping {template<JsonGuard=int> bool "
-					          "mapping_decode(json::value input,"
-					       << T << "& output,json::mapping_context context,JsonGuard guard=0){" << Native << " scalar="
+					Source << "namespace VS::Json::Internal {template<JsonGuard=int> bool "
+					          "mapping_decode(VS::Json::value input,"
+					       << T << "& output,VS::Json::mapping_context context,JsonGuard guard=0){" << Native << " scalar="
 					       << (T == "bool"            ? "false"
 					                  : T == "string" ? "\"\""
 					                                  : "0")
@@ -818,19 +818,19 @@ namespace VeroScript::Json::Binding
 					                                                           : "0";
 					Emit(C,
 					    Out,
-					    "namespace veroscript_json_mapping {template<JsonGuard=int> " + T + " mapping_initial(type<" +
-					        T + "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return " +
+					    "namespace VS::Json::Internal {template<JsonGuard=int> " + T + " mapping_initial(type<" +
+					        T + "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return " +
 					        Initial + ";}}");
 					Emit(C,
 					    Out,
-					    "namespace veroscript_json_mapping {template<JsonGuard=int> bool mapping_validate(type<" + T +
-					        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return true;}}");
+					    "namespace VS::Json::Internal {template<JsonGuard=int> bool mapping_validate(type<" + T +
+					        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return true;}}");
 
 					Schema += '}';
 					Emit(C,
 					    Out,
-					    "namespace veroscript_json_mapping {template<JsonGuard=int> json::value mapping_schema(type<" +
-					        T + "> tag,json::mapping_context context,JsonGuard guard=0){return json::parse(" +
+					    "namespace VS::Json::Internal {template<JsonGuard=int> VS::Json::value mapping_schema(type<" +
+					        T + "> tag,VS::Json::mapping_context context,JsonGuard guard=0){return VS::Json::parse(" +
 					        Literal(Schema) + ");}}");
 				}
 				const auto Visible = VisibleModules(C);
@@ -873,7 +873,7 @@ namespace VeroScript::Json::Binding
 				    (Annotation(D.Metadata, "JsonConverter") || Annotation(D.Metadata, "JsonFactory")))
 				{
 					Error(C, Out, "Automatic JSON mapping requires a module- or namespace-scope type; "
-					              "use json::custom_converter for local or nested types");
+					              "use VS::Json::custom_converter for local or nested types");
 				}
 				return;
 			}
@@ -958,19 +958,19 @@ namespace VeroScript::Json::Binding
 				const std::string EnumType = "::" + D.Name;
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<JsonGuard=int> export " + EnumType +
+				    "namespace VS::Json::Internal {template<JsonGuard=int> export " + EnumType +
 				        " mapping_initial(type<" + EnumType +
-				        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return cast<" +
+				        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return cast<" +
 				        EnumType + ">(0);}}");
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<JsonGuard=int> export bool mapping_validate(type<" +
+				    "namespace VS::Json::Internal {template<JsonGuard=int> export bool mapping_validate(type<" +
 				        EnumType +
-				        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return true;}}");
+				        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return true;}}");
 
 				std::ostringstream S;
-				S << "namespace veroscript_json_mapping {template<JsonGuard=int> export bool mapping_encode(const "
-				  << EnumType << "& input,json::value& output,json::mapping_context context,JsonGuard guard=0){";
+				S << "namespace VS::Json::Internal {template<JsonGuard=int> export bool mapping_encode(const "
+				  << EnumType << "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){";
 				for (const auto& M : Members)
 				{
 					S << "if(input==" << EnumType << "::" << M.first
@@ -981,9 +981,9 @@ namespace VeroScript::Json::Binding
 				Emit(C, Out, S.str());
 				S.str({});
 				S.clear();
-				S << "namespace veroscript_json_mapping {template<JsonGuard=int> export bool "
-				     "mapping_decode(json::value input,"
-				  << EnumType << "& output,json::mapping_context context,JsonGuard guard=0){if(context.numeric_enums()){"
+				S << "namespace VS::Json::Internal {template<JsonGuard=int> export bool "
+				     "mapping_decode(VS::Json::value input,"
+				  << EnumType << "& output,VS::Json::mapping_context context,JsonGuard guard=0){if(context.numeric_enums()){"
 				  << Number << " scalar=0;if(!context.read_" << Number << "(input,ref scalar))return false;";
 				for (const auto& M : Members)
 				{
@@ -1000,11 +1000,11 @@ namespace VeroScript::Json::Binding
 				Emit(C, Out, S.str());
 				S.str({});
 				S.clear();
-				S << "namespace veroscript_json_mapping {template<JsonGuard=int> export json::value "
+				S << "namespace VS::Json::Internal {template<JsonGuard=int> export VS::Json::value "
 				     "mapping_schema(type<"
 				  << EnumType
-				  << "> tag,json::mapping_context context,JsonGuard guard=0){json::builder "
-				     "choices=json::array_builder();json::value item=json::value();map<string,bool> "
+				  << "> tag,VS::Json::mapping_context context,JsonGuard guard=0){VS::Json::builder "
+				     "choices=VS::Json::array_builder();VS::Json::value item=VS::Json::value();map<string,bool> "
 				     "seen=map<string,bool>();";
 				for (const auto& M : Members)
 				{
@@ -1012,11 +1012,11 @@ namespace VeroScript::Json::Binding
 					  << "if(context.numeric_enums()){if(!seen.has(identity)){context.require(context.write_" << Number
 					  << "(cast<" << Number << ">(" << EnumType << "::" << M.first
 					  << "),ref item));choices.push(item);}}else if(context.schema_input() || "
-					     "!seen.has(identity))choices.push(json::from_string("
+					     "!seen.has(identity))choices.push(VS::Json::from_string("
 					  << Literal(M.second) << "));seen[identity]=true;}";
 				}
-				S << "json::value values=choices.finish();if(values.size()==0)return "
-				     "json::from_bool(false);json::value result=json::object();result.set(\"enum\",values);return "
+				S << "VS::Json::value values=choices.finish();if(values.size()==0)return "
+				     "VS::Json::from_bool(false);VS::Json::value result=VS::Json::object();result.set(\"enum\",values);return "
 				     "result;}}";
 				Emit(C, Out, S.str());
 				return;
@@ -1286,9 +1286,9 @@ namespace VeroScript::Json::Binding
 				const auto Adapter = Lookup(C, D, Callable(Argument(*A, "type")));
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<" + Parameters +
+				    "namespace VS::Json::Internal {template<" + Parameters +
 				        "> export bool mapping_encode(const " + ThisType +
-				        "& input,json::value& output,json::mapping_context context,JsonGuard guard=0){return "
+				        "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 				        "context.callback_result(" +
 				        Adapter + "::encode(ref input,ref output,context));}}");
 				const auto* Factory = Annotation(D.Metadata, "JsonFactory");
@@ -1298,20 +1298,20 @@ namespace VeroScript::Json::Binding
 				                                           : Adapter + "::create(input,context)";
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<" + Parameters + "> export " + ThisType +
+				    "namespace VS::Json::Internal {template<" + Parameters + "> export " + ThisType +
 				        " mapping_initial(type<" + ThisType +
-				        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return " + Initial +
+				        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return " + Initial +
 				        ";}}");
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<" + Parameters +
+				    "namespace VS::Json::Internal {template<" + Parameters +
 				        "> export bool mapping_validate(type<" + ThisType +
-				        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){return true;}}");
+				        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){return true;}}");
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<" + Parameters +
-				        "> export bool mapping_decode(json::value input," + ThisType +
-				        "& output,json::mapping_context context,JsonGuard guard=0){bool "
+				    "namespace VS::Json::Internal {template<" + Parameters +
+				        "> export bool mapping_decode(VS::Json::value input," + ThisType +
+				        "& output,VS::Json::mapping_context context,JsonGuard guard=0){bool "
 				        "fresh=context.take_fresh(type<" +
 				        ThisType + ">().qualified_name);" + ThisType +
 				        " candidate=output;if(!fresh)candidate=" + Initial + ";if(!context.callback_result(" + Adapter +
@@ -1319,23 +1319,23 @@ namespace VeroScript::Json::Binding
 
 				Emit(C,
 				    Out,
-				    "namespace veroscript_json_mapping {template<" + Parameters +
-				        "> export json::value mapping_schema(type<" + ThisType +
-				        "> tag,json::mapping_context context,JsonGuard guard=0){return " + Adapter +
+				    "namespace VS::Json::Internal {template<" + Parameters +
+				        "> export VS::Json::value mapping_schema(type<" + ThisType +
+				        "> tag,VS::Json::mapping_context context,JsonGuard guard=0){return " + Adapter +
 				        "::schema(context);}}");
 				return;
 			}
-			Source << "namespace veroscript_json_mapping {template<" << Parameters
+			Source << "namespace VS::Json::Internal {template<" << Parameters
 			       << "> export bool mapping_encode(const " << ThisType
-			       << "& input,json::value& output,json::mapping_context context,JsonGuard guard=0){";
+			       << "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){";
 			if (D.Target == EAnnotationTarget::Class)
 			{
-				Source << "if(input==nullptr){output=json::from_null();return context.visit();}";
+				Source << "if(input==nullptr){output=VS::Json::from_null();return context.visit();}";
 			}
 			Source << "if(!context.enter("
 			       << (D.Target == EAnnotationTarget::Class ? "std::memory::object_id(input)" : "0u64")
 			       << "))return false;"
-			       << "json::builder result=json::object_builder();json::value item=json::value();bool success=true;";
+			       << "VS::Json::builder result=VS::Json::object_builder();VS::Json::value item=VS::Json::value();bool success=true;";
 			for (const auto& F : Fields)
 			{
 				if (F.Ignore || F.DeserializeOnly)
@@ -1350,7 +1350,7 @@ namespace VeroScript::Json::Binding
 					Operand = "property";
 				}
 				Source << "success=context.callback_result("
-				       << (F.Converter.empty() ? "veroscript_json_mapping::mapping_encode<int>"
+				       << (F.Converter.empty() ? "VS::Json::Internal::mapping_encode<int>"
 				                               : F.Converter + "::encode")
 				       << "(ref " << Operand << ",ref item,context));context.pop();"
 				       << "if(success)result.set(" << Literal(F.Name) << ",item);}";
@@ -1359,9 +1359,9 @@ namespace VeroScript::Json::Binding
 			Emit(C, Out, Source.str());
 			Source.str({});
 			Source.clear();
-			Source << "namespace veroscript_json_mapping {template<" << Parameters
-			       << "> export bool mapping_decode(json::value input," << ThisType
-			       << "& output,json::mapping_context context,JsonGuard guard=0){";
+			Source << "namespace VS::Json::Internal {template<" << Parameters
+			       << "> export bool mapping_decode(VS::Json::value input," << ThisType
+			       << "& output,VS::Json::mapping_context context,JsonGuard guard=0){";
 			if (D.Target == EAnnotationTarget::Class)
 			{
 				Source << "if(input.kind()==0){output=nullptr;return context.visit();}";
@@ -1372,7 +1372,7 @@ namespace VeroScript::Json::Binding
 			{
 				Source << "rules[" << Literal(F.Name) << "]=" << (F.SerializeOnly ? 1 : 0) << ';';
 			}
-			Source << "json::value keys=input.keys();for(int64 i=0;i<keys.size();i++){string "
+			Source << "VS::Json::value keys=input.keys();for(int64 i=0;i<keys.size();i++){string "
 			          "key=keys.at(i).as_string();bool known=rules.has(key);"
 			          "if(known && rules[key]==1){context.push(key);context.fail(\"Output-only JSON "
 			          "field\");context.pop();context.leave();return false;}"
@@ -1403,8 +1403,8 @@ namespace VeroScript::Json::Binding
 			}
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> export bool mapping_validate(type<" +
-			        ThisType + "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){" +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> export bool mapping_validate(type<" +
+			        ThisType + "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){" +
 			        Validation + "return true;}}");
 
 			const auto* Factory = Annotation(D.Metadata, "JsonFactory");
@@ -1413,9 +1413,9 @@ namespace VeroScript::Json::Binding
 			    : ThisType + "()";
 			Emit(C,
 			    Out,
-			    "namespace veroscript_json_mapping {template<" + Parameters + "> export " + ThisType +
+			    "namespace VS::Json::Internal {template<" + Parameters + "> export " + ThisType +
 			        " mapping_initial(type<" + ThisType +
-			        "> tag,json::value input,json::mapping_context context,JsonGuard guard=0){" +
+			        "> tag,VS::Json::value input,VS::Json::mapping_context context,JsonGuard guard=0){" +
 			        (D.Target == EAnnotationTarget::Class ? "if(input.kind()==0)return nullptr;" : "") + "return " +
 			        Initial + ";}}");
 			Source << "bool fresh=context.take_fresh(type<" << ThisType << ">().qualified_name);" << ThisType
@@ -1434,14 +1434,14 @@ namespace VeroScript::Json::Binding
 				{
 					Source << "auto property="
 					       << (F.Converter.empty()
-					                  ? "veroscript_json_mapping::mapping_initial<int>(type<" + F.TypeName +
+					                  ? "VS::Json::Internal::mapping_initial<int>(type<" + F.TypeName +
 					                      ">(),input.get(" + Literal(F.Name) + "),context)"
 					                  : F.Converter + "::create(input.get(" + Literal(F.Name) + "),context)")
 					       << ";context.use_fresh(type<" << F.TypeName << ">().qualified_name);";
 					Operand = "property";
 				}
 				Source << "success=context.callback_result("
-				       << (F.Converter.empty() ? "veroscript_json_mapping::mapping_decode<int>"
+				       << (F.Converter.empty() ? "VS::Json::Internal::mapping_decode<int>"
 				                               : F.Converter + "::decode")
 				       << "(input.get(" << Literal(F.Name) << "),ref " << Operand << ",context));";
 				if (!F.Setter.empty())
@@ -1454,23 +1454,23 @@ namespace VeroScript::Json::Binding
 			Emit(C, Out, Source.str());
 			Source.str({});
 			Source.clear();
-			Source << "namespace veroscript_json_mapping {template<" << Parameters
-			       << "> export json::value mapping_schema(type<" << ThisType
-			       << "> tag,json::mapping_context context,JsonGuard guard=0){string name=" << Literal(D.Id)
+			Source << "namespace VS::Json::Internal {template<" << Parameters
+			       << "> export VS::Json::value mapping_schema(type<" << ThisType
+			       << "> tag,VS::Json::mapping_context context,JsonGuard guard=0){string name=" << Literal(D.Id)
 			       << "+\"/\"+type<" << ThisType << ">().qualified_name";
-			Source << ";json::value reference=json::value();if(context.schema_reference(name,ref reference))return "
-			          "reference;json::builder properties=json::object_builder();json::builder "
-			          "required=json::array_builder();";
+			Source << ";VS::Json::value reference=VS::Json::value();if(context.schema_reference(name,ref reference))return "
+			          "reference;VS::Json::builder properties=VS::Json::object_builder();VS::Json::builder "
+			          "required=VS::Json::array_builder();";
 			for (const auto& F : Fields)
 			{
 				Source << "if(context.schema_input()){properties.set(" << Literal(F.Name) << ',';
 				if (F.SerializeOnly)
 				{
-					Source << "json::from_bool(false)";
+					Source << "VS::Json::from_bool(false)";
 				}
 				else if (F.Ignore)
 				{
-					Source << "json::object()";
+					Source << "VS::Json::object()";
 				}
 				else if (!F.Converter.empty())
 				{
@@ -1478,33 +1478,33 @@ namespace VeroScript::Json::Binding
 				}
 				else
 				{
-					Source << "veroscript_json_mapping::mapping_schema<int>(type<" << F.TypeName << ">(),context)";
+					Source << "VS::Json::Internal::mapping_schema<int>(type<" << F.TypeName << ">(),context)";
 				}
 				Source << ");";
 				if (F.Required)
 				{
-					Source << "required.push(json::from_string(" << Literal(F.Name) << "));";
+					Source << "required.push(VS::Json::from_string(" << Literal(F.Name) << "));";
 				}
 				Source << "}";
 				if (!F.Ignore && !F.DeserializeOnly)
 				{
 					Source << "else{properties.set(" << Literal(F.Name) << ','
-					       << (F.Converter.empty() ? "veroscript_json_mapping::mapping_schema<int>(type<" + F.TypeName +
+					       << (F.Converter.empty() ? "VS::Json::Internal::mapping_schema<int>(type<" + F.TypeName +
 					                      ">(),context)"
 					                               : F.Converter + "::schema(context)")
-					       << ");required.push(json::from_string(" << Literal(F.Name) << "));}";
+					       << ");required.push(VS::Json::from_string(" << Literal(F.Name) << "));}";
 				}
 			}
 			Source
-			    << "json::value "
-			       "definition=json::object();definition.set(\"type\",json::from_string(\"object\"));definition.set("
+			    << "VS::Json::value "
+			       "definition=VS::Json::object();definition.set(\"type\",VS::Json::from_string(\"object\"));definition.set("
 			       "\"properties\",properties.finish());definition.set(\"required\",required.finish());definition.set("
-			       "\"additionalProperties\",json::from_bool(context.schema_input() && context.ignore_unknown()));";
+			       "\"additionalProperties\",VS::Json::from_bool(context.schema_input() && context.ignore_unknown()));";
 			if (D.Target == EAnnotationTarget::Class)
 			{
-				Source << "json::builder "
-				          "alternatives=json::array_builder();alternatives.push(definition);alternatives.push(json::"
-				          "parse(\"{\\\"type\\\":\\\"null\\\"}\"));definition=json::object();definition.set(\"anyOf\","
+				Source << "VS::Json::builder "
+				          "alternatives=VS::Json::array_builder();alternatives.push(definition);alternatives.push(VS::Json::"
+				          "parse(\"{\\\"type\\\":\\\"null\\\"}\"));definition=VS::Json::object();definition.set(\"anyOf\","
 				          "alternatives.finish());";
 			}
 			Source << "context.schema_define(name,definition);return reference;}}";

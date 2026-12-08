@@ -11,7 +11,7 @@ veroscript --version
 
 ## 文件格式兼容性
 
-Core 字节码格式跟随 `veroscript --version` 报告的原生版本。Interop 与 WebAssembly 各有独立的 ABI 版本，目前两者均为 `0.1.1`。字节码加载器要求格式版本与魔数完全匹配。请从源码重建旧开发构建生成的 `.vsbc`、`.vsapp` 和 `.vslib`；不提供这些旧二进制文件的兼容性。
+Core 字节码格式有独立版本，`veroscript --version` 会同时显示原生版本和字节码版本。Interop C ABI 为 `0.1.2`（`0x102`）。WebAssembly 使用独立的 ABI `0.1.1`。字节码加载器要求格式版本与魔数完全匹配。请从源码重建旧开发构建生成的 `.vsbc`、`.vsapp` 和 `.vslib`；不提供这些旧二进制文件的兼容性。
 
 - `.vs` 是源文件，通常需要由对应版本的编译器重新检查；
 - `.vsbc` 是字节码缓存，不应作为跨版本发布格式；

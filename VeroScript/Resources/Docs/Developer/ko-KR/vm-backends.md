@@ -7,8 +7,8 @@ Core는 프로그램, 값, 논리 프레임, 언어 연산, 실행 제어와 디
 ## 정적 구성
 
 ```cmake
-find_package(VeroScript 0.3.1 CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -56,14 +56,14 @@ cmake -S Modules/Execution/VeroScriptBytecodeVm -B <vm-build> -DCMAKE_PREFIX_PAT
 
 ## 실행 및 배포 제약
 
-EExecutionBackend::Vm/Mixed/Jit는 별도 정책이며 기본 JIT는 없습니다. VM이 없거나 기능이 부족하면 명시적으로 실패하며 인수를 반복 준비하거나 숨은 폴백을 실행하지 않습니다. 제한, 취소, 권한 및 공유된 유한 정리는 Core 의미를 유지합니다. 불완전한 정리나 잘못된 백엔드 상태에는 Session 초기화가 필요합니다. 버전은 0.3.1이며 공개 헤더 지문, 컴파일러, STL, CRT, 플랫폼 및 레이아웃도 일치해야 합니다. Windows는 일치하는 /MD를, iOS/Web은 정적 구성을 사용합니다. 데스크톱 테스트는 모바일 도구 체인과 장치 검증을 대체하지 않습니다.
+EExecutionBackend::Vm/Mixed/Jit는 별도 정책이며 기본 JIT는 없습니다. VM이 없거나 기능이 부족하면 명시적으로 실패하며 인수를 반복 준비하거나 숨은 폴백을 실행하지 않습니다. 제한, 취소, 권한 및 공유된 유한 정리는 Core 의미를 유지합니다. 불완전한 정리나 잘못된 백엔드 상태에는 Session 초기화가 필요합니다. 버전은 0.4.1이며 공개 헤더 지문, 컴파일러, STL, CRT, 플랫폼 및 레이아웃도 일치해야 합니다. Windows는 일치하는 /MD를, iOS/Web은 정적 구성을 사용합니다. 데스크톱 테스트는 모바일 도구 체인과 장치 검증을 대체하지 않습니다.
 
-독립 배포는 이식 가능한 ZIP/tar와 루트에 매니페스트가 있는 설치용 `.vspkg`를 제공합니다. `veroscript install ./vs-bytecode-vm-0.3.1-<target>.vspkg --path=<project>`로 설치합니다. 설치는 `vm` 서비스와 `vs-bytecode` ID를 기록하며 기존 실행 도메인의 선택을 바꾸지 않습니다. 압축을 푼 라이브러리는 파일이나 디렉터리로 직접 지정할 수도 있습니다.
+독립 배포는 이식 가능한 ZIP/tar와 루트에 매니페스트가 있는 설치용 `.vspkg`를 제공합니다. `veroscript install ./vs-bytecode-vm-0.4.1-<target>.vspkg --path=<project>`로 설치합니다. 설치는 `vm` 서비스와 `vs-bytecode` ID를 기록하며 기존 실행 도메인의 선택을 바꾸지 않습니다. 압축을 푼 라이브러리는 파일이나 디렉터리로 직접 지정할 수도 있습니다.
 
 ## VM 없이 컴파일
 
 ```cmake
-find_package(VeroScript 0.3.1 CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript)
 ```
 

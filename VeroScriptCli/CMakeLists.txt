@@ -19,6 +19,7 @@ vs_add_cli_executable(VeroScriptCli
 		VeroScriptPythonAot VeroScriptTooling)
 
 target_include_directories(VeroScriptCli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Private")
+target_include_directories(VeroScriptCli PRIVATE "${VEROSCRIPT_MODULE_ROOT}/VeroScriptPackageManager/Public")
 target_include_directories(VeroScriptCli PRIVATE "${VEROSCRIPT_MODULE_ROOT}/Modules/Execution/VeroScriptBytecodeVm/Public")
 if(TARGET VeroScriptBytecodeVmBackend)
 	add_dependencies(VeroScriptCli VeroScriptRuntimeVmAssets)
@@ -121,6 +122,7 @@ if(BUILD_TESTING)
 				--throw-create "$<TARGET_FILE:VeroScriptCliModuleThrowCreate>"
 				--deferred "$<TARGET_FILE:VeroScriptCliModuleDeferred>"
 				--example "$<TARGET_FILE:VeroScriptCliExampleModule>"
+				--dap "$<TARGET_FILE:VeroScriptDap>"
 				--packages "$<BOOL:${VEROSCRIPT_BUILD_PACKAGE_MANAGER}>")
 			set_tests_properties(VeroScriptCliModulesTests PROPERTIES LABELS "VeroScript;CLI;Modules" TIMEOUT 180)
 		endif()
@@ -301,6 +303,9 @@ foreach(_vm_host IN ITEMS VeroScriptDap VeroScriptLsp)
 endforeach()
 
 if(TARGET VeroScriptPackageRuntime)
+	target_include_directories(VeroScriptDap PRIVATE "${VEROSCRIPT_MODULE_ROOT}/VeroScriptTooling/Private/Internal")
+	target_link_libraries(VeroScriptDap PRIVATE VeroScriptPackageRuntime)
+	target_compile_definitions(VeroScriptDap PRIVATE VEROSCRIPT_DAP_HAS_PACKAGE_RUNTIME=1)
 	target_sources(VeroScriptLsp PRIVATE Private/VeroScriptLspPackages.cpp)
 	target_link_libraries(VeroScriptLsp PRIVATE VeroScriptPackageRuntime)
 	target_compile_definitions(VeroScriptLsp PRIVATE VEROSCRIPT_LSP_HAS_PACKAGE_RUNTIME=1)

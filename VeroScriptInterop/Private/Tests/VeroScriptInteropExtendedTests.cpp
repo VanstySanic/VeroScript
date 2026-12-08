@@ -315,58 +315,19 @@ namespace
 		return true;
 	}
 
-	bool TestConsoleOptionsPrefix()
+	bool TestConsoleOptionsSize()
 	{
-		// The last byte before each field's end must not enable that callback.
-		const std::size_t QueryEnd = offsetof(vs_interop_session_options, console_query_callback) + sizeof(vs_interop_console_query_callback);
-		const std::size_t ControlEnd = offsetof(vs_interop_session_options, console_control_callback) + sizeof(vs_interop_console_control_callback);
-		const std::size_t WriteEnd = offsetof(vs_interop_session_options, console_write_callback) + sizeof(vs_interop_console_write_callback);
-		for (const std::size_t Size : {offsetof(vs_interop_session_options, console_query_callback),
-		         QueryEnd - 1, QueryEnd, ControlEnd - 1, ControlEnd, WriteEnd - 1, WriteEnd})
+		constexpr uint32_t PrefixSize = offsetof(vs_interop_session_options, console_query_callback);
+		for (const uint32_t Size : {uint32_t{0}, PrefixSize, uint32_t{sizeof(vs_interop_session_options) - 1}})
 		{
-			struct FState
-			{
-				std::string Printed, Written;
-			} State;
 			vs_interop_session_options Options{};
-			Options.struct_size = static_cast<uint32_t>(Size);
-			Options.user_data = &State;
-			Options.print_callback = [](vs_interop_string_view Text, void* Data)
-			{
-				static_cast<FState*>(Data)->Printed.append(Text.data, static_cast<std::size_t>(Text.size));
-			};
-			Options.console_query_callback = [](vs_interop_console_info* Info, void*) -> uint8_t
-			{
-				Info->flags = VS_INTEROP_CONSOLE_COLOR;
-				Info->width = 80;
-				return 1;
-			};
-			Options.console_control_callback = [](uint32_t, int32_t, int32_t, void*) -> uint8_t
-			{
-				return 1;
-			};
-			Options.console_write_callback = [](vs_interop_string_view Text, void* Data) -> uint8_t
-			{
-				static_cast<FState*>(Data)->Written.append(Text.data, static_cast<std::size_t>(Text.size));
-				return 1;
-			};
+			Options.struct_size = Size;
 			vs_interop_session* Session = nullptr;
-			if (!Expect(vs_interop_session_create(&Options, &Session) == VS_INTEROP_STATUS_OK,
-			        "console options prefix session"))
+			if (!Expect(vs_interop_session_create(&Options, &Session) == VS_INTEROP_STATUS_INVALID_ARGUMENT && !Session,
+			        "zero and short session options are rejected"))
 			{
 				return false;
 			}
-
-			const std::string Source =
-			    "void main() { assert(std::console::width() == " + std::to_string(Size >= QueryEnd ? 80 : 0) +
-			    "); assert(std::console::supports_color() == " + (Size >= ControlEnd ? "true" : "false") +
-			    "); std::console::write(\"AB\"); }";
-			vs_interop_run_result Result{sizeof(Result)};
-			bool Passed = vs_interop_session_load_source(Session, View(Source), View("console-prefix.vs"), &Result) == VS_INTEROP_STATUS_OK && vs_interop_session_run(Session, VS_INTEROP_RUN_SCRIPT, &Result) == VS_INTEROP_STATUS_OK && Result.success;
-			Passed &= vs_interop_session_destroy(Session) == VS_INTEROP_STATUS_OK;
-			Passed &= Size >= WriteEnd ? State.Written == "AB" && State.Printed.empty()
-			                           : State.Printed == "AB" && State.Written.empty();
-			if (!Expect(Passed, "console options read only complete trailing fields")) return false;
 		}
 		return true;
 	}
@@ -1039,6 +1000,7 @@ namespace
 		std::filesystem::path Path;
 		vs_interop_status PublicationStatus = VS_INTEROP_STATUS_OK;
 		bool ForwardReturn = false;
+		bool FailedPublicationPreservedRef = false;
 		int NestedCalls = 0, Intercepts = 0, Destroyed = 0;
 	};
 
@@ -1054,8 +1016,18 @@ namespace
 	{
 		auto& State = *static_cast<FPendingInitializationCleanupState*>(UserData);
 		++State.NestedCalls;
+		FValue Argument;
+		if (!Argument.Handle || vs_interop_value_set_int32(Argument.Handle, 7) != VS_INTEROP_STATUS_OK)
+		{
+			return VS_INTEROP_CALLBACK_ERROR;
+		}
+		vs_interop_value* Arguments[] = {Argument.Handle};
+		vs_interop_nested_result Nested{sizeof(Nested)};
 		State.PublicationStatus = vs_interop_call_context_invoke_function(
-		    Context, View("produce_item"), nullptr, 0, State.Output);
+		    Context, View("produce_item"), Arguments, 1, State.Output, &Nested);
+		int32_t Ref = 0;
+		State.FailedPublicationPreservedRef = Nested.outcome == VS_INTEROP_NESTED_FAILED &&
+		    vs_interop_value_get_int32(Argument.Handle, &Ref) == VS_INTEROP_STATUS_OK && Ref == 7;
 		// The initializer fails after the nested call has returned, so rollback
 		// must retire its rejected Item while replacement metadata is still live.
 		return vs_interop_value_set_int32(OutReturn, 0) == VS_INTEROP_STATUS_OK
@@ -1145,7 +1117,7 @@ namespace
 			      "int pending=initialize();int version(){return 2;}void main(){}"
 			    : EmptyContainer
 			    ? "class Item{public:int value=42;~Item(){notify_pending_cleanup();}};"
-			      "array<Item> produce_item(){return array<Item>();}"
+			      "array<Item> produce_item(ref int value){value=91;return array<Item>();}"
 			      "int pending=1/probe_pending_cleanup();int version(){return 2;}void main(){}"
 			    : State.ForwardReturn
 			    ? "class Item{public:int value=42;~Item(){notify_pending_cleanup();}};"
@@ -1158,7 +1130,7 @@ namespace
 			      "int initialize(){Producer p=Producer();p.produce();return 0;}"
 			      "int pending=initialize();int version(){return 2;}void main(){}"
 			    : "class Item{public:int value=42;~Item(){notify_pending_cleanup();}};"
-			      "Item produce_item(){return Item();}"
+			      "Item produce_item(ref int value){value=91;return Item();}"
 			      "int pending=1/probe_pending_cleanup();int version(){return 2;}void main(){}";
 			if (Mode == 0)
 			{
@@ -1199,7 +1171,7 @@ namespace
 			const uint64_t CandidateGeneration = Status.candidate_generation;
 			int32_t Unchanged = 0;
 			const auto RunStatus = vs_interop_session_run(State.Session, VS_INTEROP_RUN_EVAL, &Result);
-			if (!Expect(RunStatus == (State.ForwardReturn ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR) && static_cast<bool>(Result.success) == State.ForwardReturn && State.PublicationStatus == (State.ForwardReturn ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR) && State.NestedCalls == (UseProceed ? 0 : 1) && State.Intercepts == (UseProceed ? 1 : 0) && vs_interop_value_get_int32(State.Output, &Unchanged) == VS_INTEROP_STATUS_OK && Unchanged == 17 && State.Destroyed == ExpectedDestroyed,
+			if (!Expect(RunStatus == (State.ForwardReturn ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR) && static_cast<bool>(Result.success) == State.ForwardReturn && State.PublicationStatus == (State.ForwardReturn ? VS_INTEROP_STATUS_OK : VS_INTEROP_STATUS_ENGINE_ERROR) && State.NestedCalls == (UseProceed ? 0 : 1) && (UseProceed || State.FailedPublicationPreservedRef) && State.Intercepts == (UseProceed ? 1 : 0) && vs_interop_value_get_int32(State.Output, &Unchanged) == VS_INTEROP_STATUS_OK && Unchanged == 17 && State.Destroyed == ExpectedDestroyed,
 			        "pending initialization rejects owned Item/container exports and permits borrowed returns"))
 			{
 				return false;
@@ -2031,17 +2003,21 @@ namespace
 			return false;
 		}
 
-		// A shorter descriptor omits fields after eager_compile_budget.
-		// A legacy caller cannot spell the appended switch, so it must receive the
-		// optimized default instead of the zero in this test's backing storage.
 		vs_interop_jit_policy Policy{};
-		Policy.struct_size = static_cast<std::uint32_t>(
-		    offsetof(vs_interop_jit_policy, reuse_session_code));
+		Policy.struct_size = offsetof(vs_interop_jit_policy, reuse_session_code);
+		if (!Expect(vs_interop_session_set_jit_policy(Session, &Policy) == VS_INTEROP_STATUS_INVALID_ARGUMENT,
+		        "undersized JIT policy is rejected"))
+		{
+			return false;
+		}
+		Policy.struct_size = sizeof(Policy);
 		Policy.mixed_hot_call_threshold = 1;
 		Policy.max_compile_attempts = 128;
 		Policy.max_cached_entries = 128;
 		Policy.eager_compile_budget = 128;
-		if (!Expect(vs_interop_session_set_jit_policy(Session, &Policy) == VS_INTEROP_STATUS_OK, "legacy-sized JIT policy compatibility"))
+		Policy.reuse_session_code = 1;
+		if (!Expect(vs_interop_session_set_jit_policy(Session, &Policy) == VS_INTEROP_STATUS_OK,
+		        "set full JIT policy and enable code reuse"))
 		{
 			return false;
 		}
@@ -2060,9 +2036,9 @@ namespace
 		{
 			return false;
 		}
-		Limits = {};
+		Limits = {sizeof(Limits)};
 		if (!Expect(vs_interop_session_get_jit_cache_limits(Session, &Limits) == VS_INTEROP_STATUS_OK && Limits.struct_size == sizeof(Limits) && Limits.max_native_bytes == 4u * 1024u * 1024u && Limits.max_retained_payload_bytes == 16u * 1024u * 1024u,
-		        "get session JIT cache limits with zero-sized output"))
+		        "get session JIT cache limits"))
 		{
 			return false;
 		}
@@ -2105,9 +2081,9 @@ namespace
 		}
 		Last = {};
 		Last.struct_size = sizeof(Last);
-		Cache = {};
+		Cache = {sizeof(Cache)};
 		if (!Expect(vs_interop_session_get_last_jit_stats(Session, &Last) == VS_INTEROP_STATUS_OK && Last.compile_attempts == 0 && vs_interop_session_get_jit_cache_stats(Session, &Cache) == VS_INTEROP_STATUS_OK && Cache.struct_size == sizeof(Cache) && Cache.compile_attempts == ColdAttempts && Cache.retained_payload_bytes > 0,
-		        "legacy policy enables warm session-code reuse"))
+		        "configured policy enables warm session-code reuse"))
 		{
 			return false;
 		}
@@ -2135,8 +2111,7 @@ namespace
 				return false;
 			}
 		}
-		Cache = {};
-		Cache.struct_size = sizeof(Cache);
+		Cache = {sizeof(Cache)};
 		if (!Expect(vs_interop_session_get_jit_cache_stats(Session, &Cache) == VS_INTEROP_STATUS_OK && Cache.compile_attempts == 0 && Cache.retained_payload_bytes == 0 && Cache.native_bytes == 0,
 		        "disabled cache retains no resources"))
 		{
@@ -2144,8 +2119,7 @@ namespace
 		}
 
 		Policy.reuse_session_code = 1;
-		Limits = {};
-		Limits.struct_size = sizeof(Limits);
+		Limits = {sizeof(Limits)};
 		Limits.max_native_bytes = 4u * 1024u * 1024u;
 		Limits.max_retained_payload_bytes = 1;
 		if (!Expect(vs_interop_session_set_jit_policy(Session, &Policy) == VS_INTEROP_STATUS_OK && vs_interop_session_set_jit_cache_limits(Session, &Limits) == VS_INTEROP_STATUS_OK && vs_interop_session_call_function(Session, View("next"), nullptr, 0, Return.Handle, &Result) == VS_INTEROP_STATUS_OK,
@@ -2153,8 +2127,7 @@ namespace
 		{
 			return false;
 		}
-		Cache = {};
-		Cache.struct_size = sizeof(Cache);
+		Cache = {sizeof(Cache)};
 		if (!Expect(vs_interop_session_get_jit_cache_stats(Session, &Cache) == VS_INTEROP_STATUS_OK && Cache.resource_limit_reached && Cache.retained_payload_bytes == 0 && Cache.native_bytes == 0,
 		        "session JIT cache resource-limit diagnostics"))
 		{
@@ -2270,15 +2243,13 @@ namespace
 			Prefix.struct_size = static_cast<std::uint32_t>(
 			    offsetof(vs_interop_jit_stats, native_leaf_executions));
 			const auto Before = Prefix;
-			if (!Expect(vs_interop_session_get_last_jit_stats(Session.get(), &Prefix) == VS_INTEROP_STATUS_OK &&
-							Prefix.struct_size == sizeof(Prefix) &&
-							std::memcmp(reinterpret_cast<const char *>(&Prefix) + Before.struct_size,
-								reinterpret_cast<const char *>(&Before) + Before.struct_size,
-								sizeof(Prefix) - Before.struct_size) == 0,
-					"bounded statistics output preserves all omitted execution counters"))
+			if (!Expect(vs_interop_session_get_last_jit_stats(Session.get(), &Prefix) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			                std::memcmp(&Prefix, &Before, sizeof(Prefix)) == 0,
+			        "short statistics output is rejected and preserved"))
 			{
 				return false;
 			}
+
 			const auto Preserved = Stats;
 			if (!Expect(vs_interop_session_get_last_jit_stats(nullptr, &Stats) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
 							std::memcmp(&Stats, &Preserved, sizeof(Stats)) == 0 &&
@@ -2722,54 +2693,18 @@ namespace
 		{
 			return false;
 		}
-		constexpr std::uint32_t LegacyJitStatsSize = static_cast<std::uint32_t>(
-		    offsetof(vs_interop_jit_stats, scalar_method_fast_path_mixed));
-		constexpr std::uint64_t MethodCanary = UINT64_C(0x13579BDF2468ACE0);
-		constexpr std::uint64_t FunctionCanary = UINT64_C(0x0FEDCBA987654321);
-		constexpr std::uint64_t DirectCanary = UINT64_C(0x55AA55AA33CC33CC);
-		constexpr std::uint64_t CostModelCanary = UINT64_C(0x1122334455667788);
-		constexpr std::uint64_t TypedLoopCanary = UINT64_C(0x8877665544332211);
-		vs_interop_jit_stats ZeroSizeJitStats{};
-		ZeroSizeJitStats.scalar_method_fast_path_mixed = MethodCanary;
-		ZeroSizeJitStats.scalar_function_fast_path_mixed = FunctionCanary;
-		ZeroSizeJitStats.direct_native_calls = DirectCanary;
-		ZeroSizeJitStats.cost_model_vm_fallbacks = CostModelCanary;
-		ZeroSizeJitStats.native_typed_loop_executions = TypedLoopCanary;
-		if (!Expect(vs_interop_session_get_last_jit_stats(Session, &ZeroSizeJitStats) == VS_INTEROP_STATUS_OK && ZeroSizeJitStats.struct_size == sizeof(vs_interop_jit_stats) && ZeroSizeJitStats.scalar_method_fast_path_mixed == MethodCanary && ZeroSizeJitStats.scalar_function_fast_path_mixed == FunctionCanary && ZeroSizeJitStats.direct_native_calls == DirectCanary && ZeroSizeJitStats.cost_model_vm_fallbacks == CostModelCanary && ZeroSizeJitStats.native_typed_loop_executions == TypedLoopCanary,
-		        "zero-size legacy JIT statistics query preserves appended storage"))
+		for (const uint32_t Size : {uint32_t{0}, uint32_t{offsetof(vs_interop_jit_stats, cost_model_vm_fallbacks)}, uint32_t{sizeof(JitStats) - 1}})
 		{
-			return false;
+			JitStats.struct_size = Size;
+			const auto Before = JitStats;
+			if (!Expect(vs_interop_session_get_last_jit_stats(Session, &JitStats) == VS_INTEROP_STATUS_INVALID_ARGUMENT &&
+			                std::memcmp(&JitStats, &Before, sizeof(JitStats)) == 0,
+			        "zero and short JIT statistics outputs are rejected and preserved"))
+			{
+				return false;
+			}
 		}
-		vs_interop_jit_stats LegacyJitStats{};
-		LegacyJitStats.struct_size = LegacyJitStatsSize;
-		LegacyJitStats.scalar_method_fast_path_mixed = MethodCanary;
-		LegacyJitStats.scalar_function_fast_path_mixed = FunctionCanary;
-		LegacyJitStats.direct_native_calls = DirectCanary;
-		LegacyJitStats.cost_model_vm_fallbacks = CostModelCanary;
-		LegacyJitStats.native_typed_loop_executions = TypedLoopCanary;
-		if (!Expect(vs_interop_session_get_last_jit_stats(Session, &LegacyJitStats) == VS_INTEROP_STATUS_OK && LegacyJitStats.struct_size == sizeof(vs_interop_jit_stats) && LegacyJitStats.scalar_method_fast_path_mixed == MethodCanary && LegacyJitStats.scalar_function_fast_path_mixed == FunctionCanary && LegacyJitStats.direct_native_calls == DirectCanary && LegacyJitStats.cost_model_vm_fallbacks == CostModelCanary && LegacyJitStats.native_typed_loop_executions == TypedLoopCanary,
-		        "legacy JIT statistics query preserves appended storage"))
-		{
-			return false;
-		}
-		constexpr std::uint32_t PreviousJitStatsSize = static_cast<std::uint32_t>(
-		    offsetof(vs_interop_jit_stats, cost_model_vm_fallbacks));
-		vs_interop_jit_stats PreviousJitStats{};
-		PreviousJitStats.struct_size = PreviousJitStatsSize;
-		PreviousJitStats.cost_model_vm_fallbacks = CostModelCanary;
-		PreviousJitStats.native_typed_loop_executions = TypedLoopCanary;
-		if (!Expect(vs_interop_session_get_last_jit_stats(Session, &PreviousJitStats) == VS_INTEROP_STATUS_OK && PreviousJitStats.struct_size == sizeof(vs_interop_jit_stats) && PreviousJitStats.cost_model_vm_fallbacks == CostModelCanary && PreviousJitStats.native_typed_loop_executions == TypedLoopCanary,
-		        "previous JIT statistics query preserves newly appended storage"))
-		{
-			return false;
-		}
-		vs_interop_jit_stats TooSmallJitStats{};
-		TooSmallJitStats.struct_size = LegacyJitStatsSize - 1;
-		if (!Expect(vs_interop_session_get_last_jit_stats(Session, &TooSmallJitStats) == VS_INTEROP_STATUS_INVALID_ARGUMENT,
-		        "undersized JIT statistics query is rejected"))
-		{
-			return false;
-		}
+
 		return Expect(vs_interop_session_destroy(Session) == VS_INTEROP_STATUS_OK,
 		    "binding session destruction");
 	}
@@ -3184,7 +3119,7 @@ int main()
 	{
 		return 1;
 	}
-	if (!TestAnnotationNamePolicies() || !TestConsole() || !TestConsoleFailureRecovery() || !TestConsoleOptionsPrefix() || !TestProcessDirectoryCapability() || !TestProtocolCallbackLifetime(false) || !TestProtocolCallbackLifetime(true) || !TestExecutableValueOwnership() || !TestContainers() || !TestIndependentContainerPromotion() || !TestEnumerationSourceRetirement() || !TestSessionJitCache() || !TestJitExecutionStatistics() || !TestBindingsAndHooks() || !TestInterceptedArrayForwarding() || !TestProceedPublicationFailureCleanup() || !TestPendingInitializationResultCleanup() || !TestHotReloadResetConfiguration() || !TestBytecodeCacheConfigurationOwnership() || !TestPackages() || !TestMacroPackages() || !TestSessionTeardownCallbacks() || !TestHostProtocolUserDataRetention())
+	if (!TestAnnotationNamePolicies() || !TestConsole() || !TestConsoleFailureRecovery() || !TestConsoleOptionsSize() || !TestProcessDirectoryCapability() || !TestProtocolCallbackLifetime(false) || !TestProtocolCallbackLifetime(true) || !TestExecutableValueOwnership() || !TestContainers() || !TestIndependentContainerPromotion() || !TestEnumerationSourceRetirement() || !TestSessionJitCache() || !TestJitExecutionStatistics() || !TestBindingsAndHooks() || !TestInterceptedArrayForwarding() || !TestProceedPublicationFailureCleanup() || !TestPendingInitializationResultCleanup() || !TestHotReloadResetConfiguration() || !TestBytecodeCacheConfigurationOwnership() || !TestPackages() || !TestMacroPackages() || !TestSessionTeardownCallbacks() || !TestHostProtocolUserDataRetention())
 	{
 		return 1;
 	}

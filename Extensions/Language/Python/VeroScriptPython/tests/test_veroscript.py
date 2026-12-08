@@ -1749,6 +1749,9 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 	def test_value_only_calls_report_explicit_script_exit(self) -> None:
 		source = """
         int Stop(int code) { exit(code); return 99; }
+        int ReturnZero(ref int value) { value = 91; return 0; }
+        int StopAfterWrite(ref int value, int code) { value = 91; exit(code); return 99; }
+        int FailAfterWrite(ref int value) { value = 91; assert(value == 0); return 99; }
         function(int)->int GetStop() { return Stop; }
         class Counter {
         public:
@@ -1762,6 +1765,20 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 				loaded = session.load_source(source, "python-call-exit.vs")
 				self.assertTrue(loaded.success, loaded.diagnostics)
 				instance = session.construct("Counter", 0, False)
+				mutable = veroscript.Value(7, "int32")
+				self.assertEqual(session.call("ReturnZero", mutable), 0)
+				self.assertEqual(mutable.value, 91)
+				mutable.value = 7
+				for code in (0, 13):
+					with self.assertRaises(veroscript.VeroScriptError) as raised:
+						session.call("StopAfterWrite", mutable, code)
+					self.assertTrue(raised.exception.result.exit_requested)
+					self.assertEqual(raised.exception.result.exit_code, code)
+					self.assertEqual(mutable.value, 7)
+				with self.assertRaises(veroscript.VeroScriptError) as raised:
+					session.call("FailAfterWrite", mutable)
+				self.assertFalse(raised.exception.result.exit_requested)
+				self.assertEqual(mutable.value, 7)
 				with session.retain_callable(session.call("GetStop")) as retained:
 					for code in (0, 13):
 						operations = (

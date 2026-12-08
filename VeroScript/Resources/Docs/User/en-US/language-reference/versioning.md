@@ -11,7 +11,7 @@ veroscript --version
 
 ## File-format compatibility
 
-The Core bytecode format follows the native version reported by `veroscript --version`. Interop and WebAssembly each have their own ABI version. Both use `0.1.1` for the current ABI. Bytecode loaders require an exact format version and magic match. Rebuild `.vsbc`, `.vsapp`, and `.vslib` files made with older development builds from source; compatibility with those binaries is not provided.
+The Core bytecode format has its own version. `veroscript --version` reports it alongside the native version. The Interop C ABI is `0.1.2` (`0x102`). WebAssembly uses its independent ABI `0.1.1`. Bytecode loaders require an exact format version and magic match. Rebuild `.vsbc`, `.vsapp`, and `.vslib` files made with older development builds from source; compatibility with those binaries is not provided.
 
 - `.vs` is source and should normally be rechecked by the matching compiler;
 - `.vsbc` is a bytecode cache and should not be treated as a cross-version distribution format;

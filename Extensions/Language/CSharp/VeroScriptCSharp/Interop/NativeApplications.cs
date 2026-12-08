@@ -10,7 +10,7 @@ internal static unsafe partial class NativeMethods
 	internal static extern VeroScriptStatus vs_interop_application_services_create(NativeStringView options, nint environment, nint* services, nint* error);
 	[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern void vs_interop_application_services_destroy(nint services);
-	[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+	[DllImport(LibraryName, EntryPoint = "vs_interop_session_load_application_abi102", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern VeroScriptStatus vs_interop_session_load_application(nint session, NativeStringView path, nint services, NativeRunResult* result);
 	[DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
 	internal static extern VeroScriptStatus vs_interop_application_read(NativeByteView bytes, NativeStringView signatures, nint services, nint* package, nint* error);

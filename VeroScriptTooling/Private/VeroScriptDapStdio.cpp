@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptDapStdio.h"
+#include "Internal/VeroScriptDapLocalLaunch.h"
 #include "Internal/VeroScriptToolingJson.h"
 #include "VeroScriptAnalysisControl.h"
 
@@ -139,11 +140,13 @@ namespace VeroScript::Tooling
 				std::istream& In,
 				std::ostream& Out,
 				FDapStdioRunOptions Options,
-				IVeroScriptLiveDebugDomain* LiveDomain)
+				IVeroScriptLiveDebugDomain* LiveDomain,
+				const Internal::FDapLocalLaunchPreparation* PrepareLocalLaunch = nullptr)
 				: In(In)
 				, Out(Out)
 				, Options(std::move(Options))
 				, LiveDomain(LiveDomain)
+				, PrepareLocalLaunch(PrepareLocalLaunch)
 				, Adapter(this->Options.Host)
 			{
 				Adapter.SetEventHandler(
@@ -1253,19 +1256,27 @@ namespace VeroScript::Tooling
 							return true;
 						}
 					}
-					// A rejected request must leave the loaded program's native indices
-					// and binding metadata intact. Commit only after validation, directly
-					// before the adapter clears and replaces the previous program.
-					if (!EffectiveLiveBindings)
-					{
-						BindingCatalog.Swap(PendingBindingCatalog);
-					}
-
-					GeneratedSources.clear();
-					GeneratedSourceBytes = 0;
 					FDapLaunchResult Result;
 					try
 					{
+						if (PrepareLocalLaunch && !bAttach && !Options.ModuleEnvironment &&
+							!EffectiveLiveBindings && LaunchArgs.Source.empty() && !LaunchArgs.Path.empty())
+						{
+							std::string Error;
+							const auto* Catalog = LaunchArgs.Bindings ? &PendingBindingCatalog : nullptr;
+							if (!(*PrepareLocalLaunch)(LaunchArgs, Catalog, Error))
+							{
+								WriteResponse(RequestSeq, Command, false, FJson::Object(), Error);
+								return true;
+							}
+						}
+						// Keep the previous catalog and sources intact if launch preparation fails.
+						if (!EffectiveLiveBindings)
+						{
+							BindingCatalog.Swap(PendingBindingCatalog);
+						}
+						GeneratedSources.clear();
+						GeneratedSourceBytes = 0;
 						Result = bAttach ? Adapter.Attach(LaunchArgs) : Adapter.Launch(LaunchArgs);
 					}
 					catch (const FAnalysisCancelled&)
@@ -1954,6 +1965,7 @@ namespace VeroScript::Tooling
 			std::size_t GeneratedSourceBytes = 0;
 			int NextGeneratedSourceReference = 1;
 			IVeroScriptLiveDebugDomain* LiveDomain = nullptr;
+			const Internal::FDapLocalLaunchPreparation* PrepareLocalLaunch = nullptr;
 			std::atomic<bool> bDomainAttachInProgress{false};
 			VeroScript::FHostBindingRegistry BindingCatalog;
 			int NextSeq = 1;
@@ -2009,5 +2021,12 @@ namespace VeroScript::Tooling
 	{
 		const Internal::FScopedProtocolStreamTies StreamTies(In, Out);
 		return FDapStdioSession(In, Out, Options, LiveDomain).Run(StopRequested);
+	}
+
+	int Internal::RunDapStdioWithLocalLaunchPreparation(std::istream& In, std::ostream& Out,
+		const FDapStdioRunOptions& Options, const FDapLocalLaunchPreparation& PrepareLocalLaunch)
+	{
+		const FScopedProtocolStreamTies StreamTies(In, Out);
+		return FDapStdioSession(In, Out, Options, nullptr, &PrepareLocalLaunch).Run(nullptr);
 	}
 }

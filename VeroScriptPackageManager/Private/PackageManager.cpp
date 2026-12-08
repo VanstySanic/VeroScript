@@ -136,6 +136,7 @@ namespace VeroScript::Packages
 				auto Id = F.at("id").get<std::string>();
 				if (Id == "veroscript.package-manager")
 				{
+					RequirePackageManagerCapability(F.at("version"));
 					continue;
 				}
 				auto I = O.Features.find(Id);
@@ -200,10 +201,6 @@ namespace VeroScript::Packages
 					RunHooks(C, "post-uninstall", Old, Plan.Inputs[*I], Plan.Secrets[*I], Root, L, View, W);
 				}
 			}
-		}
-		J EmptyLock()
-		{
-			return {{"packages", J::array()}};
 		}
 		struct FPublished
 		{
@@ -344,7 +341,7 @@ namespace VeroScript::Packages
 				Fail("distribution-metadata", "distribution must be a manifest object or filename");
 			}
 			J M = {{"format", "veroscript-package"},
-			    {"formatVersion", FormatVersion},
+			    {"formatVersion", PackageManifestFormatVersion},
 			    {"name", P["name"]},
 			    {"version", P["version"]},
 			    {"dependencies", P.value("dependencies", J::object())}};
@@ -463,7 +460,7 @@ namespace VeroScript::Packages
 				        State.value("environmentId", std::string{}) ||
 				    Receipt.value("format", std::string{}) !=
 				        (Kind == "package" ? "veroscript-package-receipt" : "veroscript-generated-receipt") ||
-				    Receipt.value("formatVersion", std::string{}) != FormatVersion)
+				    Receipt.value("formatVersion", std::string{}) != (Kind == "package" ? PackageReceiptFormatVersion : GeneratedReceiptFormatVersion))
 				{
 					return;
 				}
@@ -596,7 +593,7 @@ namespace VeroScript::Packages
 						auto Receipt = ReadRecord(ReceiptPath, W);
 						if (Receipt.value("format", std::string{}) !=
 						        (Kind == "package" ? "veroscript-package-receipt" : "veroscript-generated-receipt") ||
-						    Receipt.value("formatVersion", std::string{}) != FormatVersion ||
+						    Receipt.value("formatVersion", std::string{}) != (Kind == "package" ? PackageReceiptFormatVersion : GeneratedReceiptFormatVersion) ||
 						    Receipt.at("environmentId") != State.at("environmentId") ||
 						    Receipt.at("inventory") != R.at("inventory"))
 						{
@@ -711,7 +708,7 @@ namespace VeroScript::Packages
 						if (N.Name == Q.Arguments[0])
 						{
 							Result.Json = J{
-							    {"formatVersion", FormatVersion},
+							    {"formatVersion", PackageCommandFormatVersion},
 							    {"name", N.Name},
 							    {"version", N.Version},
 							    {"sourceId", N.SourceId},
@@ -777,7 +774,7 @@ namespace VeroScript::Packages
 				{
 					Pack(Root, Output, M, W);
 				}
-				Result.Json = J{{"formatVersion", FormatVersion},
+				Result.Json = J{{"formatVersion", PackageCommandFormatVersion},
 				    {"path", NativePathText(Output)},
 				    {"size", fs::file_size(Output)},
 				    {"sha256", HashFile(Output, W, O.Limits.MaxArchiveBytes)}}
@@ -795,7 +792,7 @@ namespace VeroScript::Packages
 				if (!fs::exists(U8Path(L.State)) && Q.Operation == EOperation::List)
 				{
 					Result.Json =
-					    J{{"formatVersion", FormatVersion}, {"root", L.Root}, {"packages", J::array()}}.dump(
+					    J{{"formatVersion", PackageCommandFormatVersion}, {"root", L.Root}, {"packages", J::array()}}.dump(
 					        2);
 					return true;
 				}
@@ -817,11 +814,37 @@ namespace VeroScript::Packages
 			{
 				Fail("arguments", "operation requires package names");
 			}
-			// Existing invalid requirements are rejected before creating any management
-			// files. The lock only serializes writers after argument validation.
-			FFileLock Guard(ManagementRoot(L) / "manager.lock", true, true, true, &W);
-			FFileLock StoreGuard(U8Path(L.Packages) / ".vero-store.lock", true, true, true, &W);
-			Recover(L, W);
+			const auto ManagerLock = ManagementRoot(L) / "manager.lock";
+			const auto StoreLock = U8Path(L.Packages) / ".vero-store.lock";
+			const auto JournalPath = U8Path(L.Management) / "transaction.json";
+			// An active writer always creates its lock before publishing a journal.
+			// Inspect an orphaned journal before creating a missing lock.
+			const bool FoundJournal = fs::exists(JournalPath);
+			if (!fs::exists(ManagerLock))
+			{
+				(void)LoadLock(L, W);
+				if (FoundJournal)
+				{
+					ValidateTransactionJournal(L, ReadRecord(JournalPath, W), W);
+				}
+			}
+			FFileLock Guard(ManagerLock, true, true, true, &W);
+			const bool NeedsRecovery = fs::exists(JournalPath);
+			const bool CreateStoreLock = !fs::exists(StoreLock);
+			if (NeedsRecovery || CreateStoreLock)
+			{
+				(void)LoadState(L, W);
+				(void)LoadLock(L, W);
+				if (NeedsRecovery && CreateStoreLock)
+				{
+					ValidateTransactionJournal(L, ReadRecord(JournalPath, W), W);
+				}
+			}
+			FFileLock StoreGuard(StoreLock, true, true, true, &W);
+			if (NeedsRecovery)
+			{
+				Recover(L, W);
+			}
 			auto Expected = CaptureManagementSnapshot(L, W);
 			auto LockedStore = L.Packages;
 			P = LoadRequirements(L, W,
@@ -839,9 +862,10 @@ namespace VeroScript::Packages
 				    "store-relocation",
 				    "relocating an existing package store requires explicit reinstallation into a new environment");
 			}
+			auto Previous = LoadLock(L, W);
 			auto Owner = StoreOwner(L, State, W);
 			auto Key = ProfileKey(L);
-			FPublished Published{Result, U8Path(L.Management) / "transaction.json"};
+			FPublished Published{Result, JournalPath};
 			if (Q.Operation == EOperation::Clean)
 			{
 				Result.Json = Clean(L, State, W).dump(2);
@@ -850,7 +874,6 @@ namespace VeroScript::Packages
 				Result.Generation = State.at("generation");
 				return true;
 			}
-			auto Previous = fs::exists(U8Path(L.Lockfile)) ? ReadRecord(U8Path(L.Lockfile), W) : EmptyLock();
 			J Profile = State["profiles"].value(Key, J{{"packages", J::object()}});
 			auto OldProject = P;
 			FGraph Old;
@@ -1294,7 +1317,7 @@ namespace VeroScript::Packages
 					Write(Staged / ".vero-lease", "");
 					Write(Staged / ".vero-receipt.json",
 					    J{{"format", "veroscript-package-receipt"},
-					        {"formatVersion", FormatVersion},
+					        {"formatVersion", PackageReceiptFormatVersion},
 					        {"environmentId", Owner},
 					        {"artifact", N.Artifact},
 					        {"manifestSha256", N.Artifact.at("manifestSha256")},
@@ -1330,7 +1353,7 @@ namespace VeroScript::Packages
 					}
 				}
 				Write(Source / ".vero-lease", "");
-				Write(Source / ".vero-receipt.json", J{{"format", "veroscript-generated-receipt"}, {"formatVersion", FormatVersion}, {"environmentId", Owner}, {"inventory", Files}}.dump());
+				Write(Source / ".vero-receipt.json", J{{"format", "veroscript-generated-receipt"}, {"formatVersion", GeneratedReceiptFormatVersion}, {"environmentId", Owner}, {"inventory", Files}}.dump());
 				auto GenRelative = fs::path("generated") / Key / InventoryHash(Files) / Name;
 				auto GenFinal = U8Path(L.Management) / GenRelative;
 				fs::create_directories(GenFinal.parent_path());
@@ -1381,7 +1404,7 @@ namespace VeroScript::Packages
 			State["environmentId"] = Owner;
 			State["packageRoot"] = PathReference(U8Path(L.Packages), U8Path(L.Root));
 			J Marker = {{"format", "veroscript-package-store"},
-			    {"formatVersion", FormatVersion},
+			    {"formatVersion", StoreOwnerFormatVersion},
 			    {"environmentId", Owner},
 			    {"management", PathReference(ManagementRoot(L), U8Path(L.Packages))}};
 			Stage = "commit";

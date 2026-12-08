@@ -3,9 +3,9 @@
 
 cmake_minimum_required(VERSION 3.25)
 project(VeroScriptApplicationConsumer LANGUAGES CXX)
-find_package(VeroScriptApplication 0.3.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageRuntime 0.3.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBuild 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptApplication 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageRuntime 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBuild 0.4.1 EXACT CONFIG REQUIRED)
 find_package(VeroScriptBytecodeVm CONFIG REQUIRED)
 
 add_executable(application-consumer main.cpp)

@@ -13,8 +13,8 @@ namespace VeroScript::NetworkBinding
 		using O = WebSocket::FCompressionOptions;
 		using I = WebSocket::FCompressionInfo;
 		FHostTypeId Compression, Info;
-		if (!ValueType<O>(S, "websocket::compression_options", Compression, Error) ||
-			!ValueType<I>(S, "websocket::compression_info", Info, Error) ||
+		if (!ValueType<O>(S, "VS::WebSocket::compression_options", Compression, Error) ||
+			!ValueType<I>(S, "VS::WebSocket::compression_info", Info, Error) ||
 			!Member(
 				S,
 				Api,
@@ -40,10 +40,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto&, auto& Out, auto& E)
 				{
-					return Make(S, "websocket::compression_options", O{}, Out, E);
+					return Make(S, "VS::WebSocket::compression_options", O{}, Out, E);
 				},
 				Error,
-				"websocket::compression_options",
+				"VS::WebSocket::compression_options",
 				{},
 				true) ||
 			!Member(
@@ -59,7 +59,7 @@ namespace VeroScript::NetworkBinding
 				},
 				Error,
 				"",
-				{"websocket::compression_options"},
+				{"VS::WebSocket::compression_options"},
 				false,
 				true) ||
 			!Member(
@@ -70,10 +70,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto& C, auto& Out, auto& E)
 				{
-					return Make(S, "websocket::compression_options", This<WebSocket::FOptions>(C).Compression, Out, E);
+					return Make(S, "VS::WebSocket::compression_options", This<WebSocket::FOptions>(C).Compression, Out, E);
 				},
 				Error,
-				"websocket::compression_options") ||
+				"VS::WebSocket::compression_options") ||
 			!Member(
 				S,
 				Connection,
@@ -83,13 +83,13 @@ namespace VeroScript::NetworkBinding
 				[&S](const auto& C, auto& Out, auto& E)
 				{
 					return Make(S,
-						"websocket::compression_info",
+						"VS::WebSocket::compression_info",
 						This<FHandle<WebSocket::FConnection>>(C).Value->CompressionInfo(),
 						Out,
 						E);
 				},
 				Error,
-				"websocket::compression_info"))
+				"VS::WebSocket::compression_info"))
 		{
 			return false;
 		}

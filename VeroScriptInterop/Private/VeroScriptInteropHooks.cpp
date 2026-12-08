@@ -314,7 +314,7 @@ extern "C"
 	    const vs_interop_intercept_context* context,
 	    vs_interop_resolved_method* out_target)
 	{
-		if (!context || !context->Native || !out_target || (out_target->struct_size != 0 && out_target->struct_size < sizeof(vs_interop_resolved_method)))
+		if (!context || !context->Native || !out_target || out_target->struct_size < sizeof(*out_target))
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}

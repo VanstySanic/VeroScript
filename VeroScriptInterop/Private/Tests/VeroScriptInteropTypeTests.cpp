@@ -231,7 +231,8 @@ namespace
 		{
 			// Reuse the borrowed return slot for intermediate script values. Its
 			// NativeContext identifies the executing generation and VM metadata.
-			if (vs_interop_call_context_invoke_function(Context, View("make_child"), nullptr, 0, Output) != VS_INTEROP_STATUS_OK)
+			vs_interop_nested_result Nested{sizeof(Nested)};
+			if (vs_interop_call_context_invoke_function(Context, View("make_child"), nullptr, 0, Output, &Nested) != VS_INTEROP_STATUS_OK)
 			{
 				return VS_INTEROP_CALLBACK_ERROR;
 			}
@@ -244,7 +245,7 @@ namespace
 			vs_interop_value* Arguments[] = {Output};
 			return vs_interop_call_context_invoke_function(Context,
 			           View(std::strcmp(Type, "Base") == 0 ? "read_base" : "read_interface"),
-			           Arguments, 1, Output) == VS_INTEROP_STATUS_OK
+			           Arguments, 1, Output, &Nested) == VS_INTEROP_STATUS_OK
 			    ? VS_INTEROP_CALLBACK_OK
 			    : VS_INTEROP_CALLBACK_ERROR;
 		};

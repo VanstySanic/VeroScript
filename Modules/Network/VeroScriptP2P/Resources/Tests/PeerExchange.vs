@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-void p2p_exchange_signals(p2p::peer source, p2p::peer destination)
+void p2p_exchange_signals(VS::P2P::peer source, VS::P2P::peer destination)
 {
 	for (int index = 0; index < 256; ++index)
 	{
-		p2p::signal message = source.next_signal();
+		VS::P2P::signal message = source.next_signal();
 		if (message == nullptr)
 		{
 			return;
@@ -16,14 +16,14 @@ void p2p_exchange_signals(p2p::peer source, p2p::peer destination)
 
 int p2p_round_trip(string first_backend, string second_backend)
 {
-	p2p::peer_options options = p2p::make_peer_options();
+	VS::P2P::peer_options options = VS::P2P::make_peer_options();
 	options.set_timeout_ms(5000);
-	p2p::peer first = p2p::create_peer(first_backend, options);
-	p2p::peer second = p2p::create_peer(second_backend, options);
-	p2p::channel outgoing = first.open_channel("sdk", "test/1", true, -1, -1);
+	VS::P2P::peer first = VS::P2P::create_peer(first_backend, options);
+	VS::P2P::peer second = VS::P2P::create_peer(second_backend, options);
+	VS::P2P::channel outgoing = first.open_channel("sdk", "test/1", true, -1, -1);
 	first.start_offer();
 
-	p2p::channel incoming = nullptr;
+	VS::P2P::channel incoming = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		p2p_exchange_signals(first, second);
@@ -42,8 +42,8 @@ int p2p_round_trip(string first_backend, string second_backend)
 	assert(incoming.label() == "sdk" && incoming.protocol() == "test/1");
 	assert(outgoing.send("text", false));
 	assert(incoming.send("a\0b", true));
-	p2p::message text = nullptr;
-	p2p::message binary = nullptr;
+	VS::P2P::message text = nullptr;
+	VS::P2P::message binary = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		if (text == nullptr)

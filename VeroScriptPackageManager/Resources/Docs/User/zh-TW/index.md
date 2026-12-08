@@ -46,7 +46,23 @@ veroscript uninstall example-math --path ./app
 
 `uninstall` 接受已宣告的根相依，移除對應相依宣告，並裁剪其他根不再需要的間接相依；仍被其他根使用的共用相依會保留。不能按名稱直接解除安裝僅作為間接相依存在的套件，應移除或調整依賴它的根。無參照的舊安裝世代可在活動租約釋放後另以 `clean` 回收。
 
+非鎖定安裝時，若登錄服務確認相依套件的版本清單不存在，或離線快取中缺少該清單，求解器可嘗試符合限制的其他候選項目。若最終無解，清單缺失的診斷會指出套件、來源與相依鏈。傳輸失敗或封存檔缺失仍是錯誤。`--locked` 要求符合所記錄的套件身分，所需資料無法使用時安裝會失敗。
+
 <a id="retarget-upgraded-core"></a>
+
+從舊套件格式升級時，建立新的專案目錄，例如 `./app-new`。複製原始碼、所需資源、`veroscript-project.json` 及既有的 `veroscript-build.json`。將 `veroscript.lock`、`.veroscript/` 與已產生的部署留在舊環境。更新複製後的專案設定中的舊版固定相依性及本機來源，選用符合新版 Runtime 目標與 Core 建置要求的 `0.2.1` 格式套件。 如果專案自訂了 `packageManager.directory`，請為新副本使用新的目錄。
+
+從父目錄使用新版 Runtime。如果 `PATH` 上有多個安裝，請在下列命令中使用新版執行檔的完整路徑。執行 `install` 前先檢查 `--version` 是否顯示預期版本。
+
+```sh
+veroscript --version
+veroscript install --path ./app-new
+veroscript verify --path ./app-new
+```
+
+首次安裝會建立新的鎖定檔和安裝狀態。若要散布部署快照，請以 `veroscript deploy --path ./app-new --output ./deployment-new` 將其重新產生至新的輸出目錄。
+
+下述命令適用於套件資料已採用現行格式、需要切換 Core 建置的環境。
 
 在相同作業系統、架構和環境中更換 Core 版本或建置後，使用新版 Runtime 執行 `veroscript install --path ./app`。安裝成功後會針對該 Core 重新驗證相依性並更新鎖定檔。相容封存檔可保留原雜湊並繼續使用。這項操作省略 `--locked`，因為該選項要求鎖定檔中的原目標。切換至其他目標時請使用個別的鎖定檔。
 

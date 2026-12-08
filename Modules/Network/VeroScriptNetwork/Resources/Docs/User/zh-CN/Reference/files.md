@@ -1,7 +1,7 @@
 # 文件流与原子输出
 
 C++ 公共入口为 `VeroScriptNetworkFiles.h`；
-脚本入口属于 `Network`。依赖、注册及驱动方式见 [模块说明](README.md)。
+脚本入口属于 `VS::Network`。依赖、注册及驱动方式见 [模块说明](README.md)。
 
 ## 文件执行器
 
@@ -46,7 +46,7 @@ context 额度覆盖池队列、任务块、管道及保留结果，不包含操
 
 ## 脚本入口
 
-`Network::create_file_executor(context)` 创建文件执行器，`make_file_read_options` / `make_file_write_options` 配置范围和输出。数量使用非负 `int64`，未知总数使用 `-1`。
+`VS::Network::create_file_executor(context)` 创建文件执行器，`make_file_read_options` / `make_file_write_options` 配置范围和输出。数量使用非负 `int64`，未知总数使用 `-1`。
 
 HTTP 文件上传、下载与续传见 [HTTP 文件传输](../../../../../../VeroScriptHttp/Resources/Docs/User/zh-CN/Reference/files.md)。
 

@@ -7,8 +7,8 @@ Core possède les programmes, valeurs, cadres logiques, opérations du langage, 
 ## Assemblage statique
 
 ```cmake
-find_package(VeroScript 0.3.1 CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```
 
@@ -56,14 +56,14 @@ cmake -S Modules/Execution/VeroScriptBytecodeVm -B <vm-build> -DCMAKE_PREFIX_PAT
 
 ## Contraintes d’exécution et de distribution
 
-EExecutionBackend::Vm/Mixed/Jit reste une politique distincte ; aucun JIT n’est choisi par défaut. Une VM absente ou insuffisante provoque une erreur, sans répéter la préparation des arguments ni masquer un repli. Limites, annulation, permissions et nettoyage borné partagé conservent la sémantique Core. Un nettoyage incomplet ou un état backend invalide impose une réinitialisation de Session. La version est 0.3.1 ; empreintes publiques, compilateur, STL, CRT, plateforme et dispositions doivent aussi correspondre. Windows utilise un /MD correspondant ; iOS/Web utilisent un assemblage statique. Les tests de bureau ne remplacent pas la validation des outils et appareils mobiles.
+EExecutionBackend::Vm/Mixed/Jit reste une politique distincte ; aucun JIT n’est choisi par défaut. Une VM absente ou insuffisante provoque une erreur, sans répéter la préparation des arguments ni masquer un repli. Limites, annulation, permissions et nettoyage borné partagé conservent la sémantique Core. Un nettoyage incomplet ou un état backend invalide impose une réinitialisation de Session. La version est 0.4.1 ; empreintes publiques, compilateur, STL, CRT, plateforme et dispositions doivent aussi correspondre. Windows utilise un /MD correspondant ; iOS/Web utilisent un assemblage statique. Les tests de bureau ne remplacent pas la validation des outils et appareils mobiles.
 
-La distribution indépendante fournit une archive portable ZIP/tar et un fichier installable `.vspkg` dont le manifeste se trouve à la racine. Installez ce dernier avec `veroscript install ./vs-bytecode-vm-0.3.1-<target>.vspkg --path=<project>`. L’installation enregistre le service `vm` et l’identifiant `vs-bytecode` sans modifier le choix d’un domaine existant. Une bibliothèque extraite peut aussi être sélectionnée par fichier ou répertoire.
+La distribution indépendante fournit une archive portable ZIP/tar et un fichier installable `.vspkg` dont le manifeste se trouve à la racine. Installez ce dernier avec `veroscript install ./vs-bytecode-vm-0.4.1-<target>.vspkg --path=<project>`. L’installation enregistre le service `vm` et l’identifiant `vs-bytecode` sans modifier le choix d’un domaine existant. Une bibliothèque extraite peut aussi être sélectionnée par fichier ou répertoire.
 
 ## Compilation sans VM
 
 ```cmake
-find_package(VeroScript 0.3.1 CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::VeroScript)
 ```
 

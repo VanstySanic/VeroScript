@@ -12,7 +12,7 @@ VM、mixed、JIT バックエンド、構造化診断、型付きコンテナー
 python -m pip install veroscript
 ```
 
-拡張にはネイティブ Interop ABI の完全一致が必要です。現在の値は `0x00000101` (0.1.1) で、不一致の場合は `veroscript` のインポート時に `ImportError` が発生します。Wheel 内のネイティブライブラリは一組として使用し、別リリースの Interop ライブラリに置き換えないでください。インポート成功後は `veroscript.ABI_VERSION` で ABI、`veroscript.RUNTIME_VERSION` でランタイムのバージョンを確認できます。
+拡張にはネイティブ Interop ABI の完全一致が必要です。現在の値は `0x00000102` (0.1.2) で、不一致の場合は `veroscript` のインポート時に `ImportError` が発生します。Wheel 内のネイティブライブラリは一組として使用し、別リリースの Interop ライブラリに置き換えないでください。インポート成功後は `veroscript.ABI_VERSION` で ABI、`veroscript.RUNTIME_VERSION` でランタイムのバージョンを確認できます。
 
 Wheel には Python 拡張、対応する Interop ライブラリ、カタログ、型情報、標準ライブラリが含まれます。ネイティブ拡張は CPython のマイナーバージョンとアーキテクチャに依存します。`py.typed` と `_veroscript.pyi` も含まれます。Python コールバックの例外は `CallbackError` に変換され、C ABI を越えて unwind しません。
 

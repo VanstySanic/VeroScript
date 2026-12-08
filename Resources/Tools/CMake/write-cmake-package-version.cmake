@@ -19,11 +19,15 @@ file(TO_CMAKE_PATH "${OUTPUT_FILE}" OUTPUT_FILE)
 # Match write_basic_package_version_file() from the normal CMake install path.
 # The pointer size is supplied because script mode has no configured language.
 set(CMAKE_SIZEOF_VOID_P "${PACKAGE_POINTER_SIZE}")
+set(_compatibility SameMajorVersion)
+if(PACKAGE_EXACT_VERSION)
+	set(_compatibility ExactVersion)
+endif()
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file(
-  "${OUTPUT_FILE}"
-  VERSION "${PACKAGE_SEMANTIC_VERSION}"
-  COMPATIBILITY SameMajorVersion)
+	"${OUTPUT_FILE}"
+	VERSION "${PACKAGE_SEMANTIC_VERSION}"
+	COMPATIBILITY "${_compatibility}")
 
 if(DEFINED PACKAGE_NATIVE_VERSION)
 	if(NOT PACKAGE_NATIVE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")

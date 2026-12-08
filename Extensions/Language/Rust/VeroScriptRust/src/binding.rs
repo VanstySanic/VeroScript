@@ -229,29 +229,31 @@ impl CallContext<'_> {
 		unsafe { ValueMut::borrow(raw) }
 	}
 
+	/// Invokes a script function. Explicit exit is reported by [`Error::exit_code`].
 	pub fn invoke(&mut self, name: &str, args: &mut [Value]) -> Result<Value> {
-		let args = argument_ptrs(args);
-		let mut output = Value::new()?;
-		check(
-			unsafe {
-				sys::vs_interop_call_context_invoke_function(
+		Self::invoke_nested(
+			args,
+			"invoke script function from native callback",
+			|args, output, result| unsafe {
+				sys::vs_interop_call_context_invoke_function_abi102(
 					self.as_raw(),
 					view(name),
-					slice_ptr(&args),
+					slice_ptr(args),
 					args.len() as u64,
-					output.as_raw_mut(),
+					output,
+					result,
 				)
 			},
-			"invoke script function from native callback",
-		)?;
-		Ok(output)
+		)
 	}
 
+	/// Invokes a callable argument with the same exit behavior as [`Self::invoke`].
 	pub fn invoke_argument(&mut self, index: u64, args: &mut [Value]) -> Result<Value> {
 		let raw = self.argument(index)?.as_raw();
 		self.invoke_callable(raw, args)
 	}
 
+	/// Invokes a callable value with the same exit behavior as [`Self::invoke`].
 	pub fn invoke_function_value(
 		&mut self,
 		function: ValueRef<'_>,
@@ -265,21 +267,44 @@ impl CallContext<'_> {
 		function: *const sys::vs_interop_value,
 		args: &mut [Value],
 	) -> Result<Value> {
-		let args = argument_ptrs(args);
-		let mut output = Value::new()?;
-		check(
-			unsafe {
-				sys::vs_interop_call_context_invoke_callable(
+		Self::invoke_nested(
+			args,
+			"invoke script callable from native callback",
+			|args, output, result| unsafe {
+				sys::vs_interop_call_context_invoke_callable_abi102(
 					self.as_raw(),
 					function,
-					slice_ptr(&args),
+					slice_ptr(args),
 					args.len() as u64,
-					output.as_raw_mut(),
+					output,
+					result,
 				)
 			},
-			"invoke script callable from native callback",
-		)?;
-		Ok(output)
+		)
+	}
+
+	fn invoke_nested(
+		args: &mut [Value],
+		action: &str,
+		invoke: impl FnOnce(
+			&[*mut sys::vs_interop_value],
+			*mut sys::vs_interop_value,
+			*mut sys::vs_interop_nested_result,
+		) -> sys::vs_interop_status,
+	) -> Result<Value> {
+		let args = argument_ptrs(args);
+		let mut output = Value::new()?;
+		let mut result = sys::vs_interop_nested_result {
+			struct_size: size_of::<sys::vs_interop_nested_result>() as u32,
+			outcome: sys::VS_INTEROP_NESTED_FAILED,
+			..Default::default()
+		};
+		check(invoke(&args, output.as_raw_mut(), &mut result), action)?;
+		match result.outcome {
+			sys::VS_INTEROP_NESTED_RETURNED => Ok(output),
+			sys::VS_INTEROP_NESTED_EXITED => Err(Error::script_exit(result.exit_code)),
+			_ => Err(Error::unexpected("invalid nested script invocation outcome")),
+		}
 	}
 }
 
@@ -302,7 +327,7 @@ impl Callable {
 		let mut output = Value::new()?;
 		session
 			.operation("invoke retained script callable", |_, result| unsafe {
-				sys::vs_interop_callable_invoke(
+				sys::vs_interop_callable_invoke_abi102(
 					self.raw.as_ptr(),
 					slice_ptr(&args),
 					args.len() as u64,

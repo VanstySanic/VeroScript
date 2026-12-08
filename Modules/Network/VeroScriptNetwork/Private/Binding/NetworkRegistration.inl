@@ -7,9 +7,9 @@ bool Register(FState& S, std::string& Error)
 {
 	using T = ENativeType;
 	FHostTypeId Api, Ctx, Op, Tcp, Listener, Udp;
-	if (!Type(S, "Network", Api, Error) || !Type(S, "Network::context", Ctx, Error) || !Type(S, "Network::operation", Op, Error) ||
-	    !Type(S, "Network::tcp_socket", Tcp, Error) || !Type(S, "Network::tcp_listener", Listener, Error) ||
-	    !Type(S, "Network::udp_socket", Udp, Error) || !OperationMembers(S, Op, Error, "Network::operation") ||
+	if (!Type(S, "VS::Network", Api, Error) || !Type(S, "VS::Network::context", Ctx, Error) || !Type(S, "VS::Network::operation", Op, Error) ||
+	    !Type(S, "VS::Network::tcp_socket", Tcp, Error) || !Type(S, "VS::Network::tcp_listener", Listener, Error) ||
+	    !Type(S, "VS::Network::udp_socket", Udp, Error) || !OperationMembers(S, Op, Error, "VS::Network::operation") ||
 	    !RegisterNetworkUrl(S, Api, Error) || !RegisterNetworkStreams(S, Api, Error) || !RegisterNetworkTls(S, Api, Error) ||
 	    !RegisterNetworkFiles(S, Api, Error) || !RegisterNetworkUpgrade(S, Error))
 	{
@@ -71,10 +71,10 @@ bool Register(FState& S, std::string& Error)
 			return false;
 		}
 		auto Services = MakeNetworkBindingService(S, Value, *C.ScriptInvoker, E);
-		return Services && Make(S, "Network::context", FContextValue{Value, std::move(Services)}, O, E);
+		return Services && Make(S, "VS::Network::context", FContextValue{Value, std::move(Services)}, O, E);
 	},
 	        Error,
-	        "Network::context",
+	        "VS::Network::context",
 	        {},
 	        true))
 	{
@@ -100,8 +100,8 @@ bool Register(FState& S, std::string& Error)
 			return false;
 		}
 		auto Services = MakeNetworkBindingService(S, Value, *C.ScriptInvoker, E);
-		return Services && Make(S, "Network::context", FContextValue{Value, std::move(Services)}, O, E);
-	}, Error, "Network::context", {}, true))
+		return Services && Make(S, "VS::Network::context", FContextValue{Value, std::move(Services)}, O, E);
+	}, Error, "VS::Network::context", {}, true))
 	{
 		return false;
 	}
@@ -193,7 +193,7 @@ bool Register(FState& S, std::string& Error)
 		{
 			return Start(
 			    S,
-			    "Network::operation",
+			    "VS::Network::operation",
 			    ContextArg(C),
 			    [&](auto& Context)
 			{
@@ -206,8 +206,8 @@ bool Register(FState& S, std::string& Error)
 			    E);
 		},
 		        Error,
-		        "Network::operation",
-		        {"Network::context", "", "", ""},
+		        "VS::Network::operation",
+		        {"VS::Network::context", "", "", ""},
 		        true))
 		{
 			return false;
@@ -237,7 +237,7 @@ bool Register(FState& S, std::string& Error)
 					E = Failure.Message;
 					return false;
 				}
-				return Make(S, "Network::udp_socket", FHandle<FUdpSocket>{Owner, Value}, O, E);
+				return Make(S, "VS::Network::udp_socket", FHandle<FUdpSocket>{Owner, Value}, O, E);
 			}
 			auto Value = FTcpListener::Listen(Context(Owner), String(C, 1), Port(Integer(C, 2)), Failure);
 			if (!Value)
@@ -245,11 +245,11 @@ bool Register(FState& S, std::string& Error)
 				E = Failure.Message;
 				return false;
 			}
-			return Make(S, "Network::tcp_listener", FHandle<FTcpListener>{Owner, Value}, O, E);
+			return Make(S, "VS::Network::tcp_listener", FHandle<FTcpListener>{Owner, Value}, O, E);
 		},
 		        Error,
-		        bUdp ? "Network::udp_socket" : "Network::tcp_listener",
-		        {"Network::context", "", ""},
+		        bUdp ? "VS::Network::udp_socket" : "VS::Network::tcp_listener",
+		        {"VS::Network::context", "", ""},
 		        true))
 		{
 			return false;
@@ -265,13 +265,13 @@ bool Register(FState& S, std::string& Error)
 	{
 		auto& Value = This<FOperationValue>(C);
 		return Make(S,
-		    "Network::tcp_socket",
+		    "VS::Network::tcp_socket",
 		    FHandle<FTcpSocket>{Value.Context, *Result<std::shared_ptr<FTcpSocket>>(Value)},
 		    O,
 		    E);
 	},
 	        Error,
-	        "Network::tcp_socket") ||
+	        "VS::Network::tcp_socket") ||
 	    !Member(
 	        S,
 	        Op,
@@ -416,7 +416,7 @@ bool Register(FState& S, std::string& Error)
 		auto& V = This<FHandle<FTcpListener>>(C);
 		return Start(
 		    S,
-		    "Network::operation",
+		    "VS::Network::operation",
 		    V.Context,
 		    [&](auto&)
 		{
@@ -426,7 +426,7 @@ bool Register(FState& S, std::string& Error)
 		    E);
 	},
 	           Error,
-	           "Network::operation",
+	           "VS::Network::operation",
 	           {},
 	           false,
 	           true) &&
@@ -441,7 +441,7 @@ bool Register(FState& S, std::string& Error)
 		auto& V = This<FHandle<FTcpSocket>>(C);
 		return Start(
 		    S,
-		    "Network::operation",
+		    "VS::Network::operation",
 		    V.Context,
 		    [&](auto&)
 		{
@@ -451,7 +451,7 @@ bool Register(FState& S, std::string& Error)
 		    E);
 	},
 	        Error,
-	        "Network::operation",
+	        "VS::Network::operation",
 	        {},
 	        false,
 	        true) &&
@@ -466,7 +466,7 @@ bool Register(FState& S, std::string& Error)
 		auto& V = This<FHandle<FTcpSocket>>(C);
 		return Start(
 		    S,
-		    "Network::operation",
+		    "VS::Network::operation",
 		    V.Context,
 		    [&](auto&)
 		{
@@ -476,7 +476,7 @@ bool Register(FState& S, std::string& Error)
 		    E);
 	},
 	        Error,
-	        "Network::operation",
+	        "VS::Network::operation",
 	        {},
 	        false,
 	        true) &&
@@ -507,7 +507,7 @@ bool Register(FState& S, std::string& Error)
 		auto& V = This<FHandle<FUdpSocket>>(C);
 		return Start(
 		    S,
-		    "Network::operation",
+		    "VS::Network::operation",
 		    V.Context,
 		    [&](auto&)
 		{
@@ -518,7 +518,7 @@ bool Register(FState& S, std::string& Error)
 		    E);
 	},
 	        Error,
-	        "Network::operation",
+	        "VS::Network::operation",
 	        {},
 	        false,
 	        true) &&
@@ -533,7 +533,7 @@ bool Register(FState& S, std::string& Error)
 		auto& V = This<FHandle<FUdpSocket>>(C);
 		return Start(
 		    S,
-		    "Network::operation",
+		    "VS::Network::operation",
 		    V.Context,
 		    [&](auto&)
 		{
@@ -543,7 +543,7 @@ bool Register(FState& S, std::string& Error)
 		    E);
 	},
 	        Error,
-	        "Network::operation",
+	        "VS::Network::operation",
 	        {},
 	        false,
 	        true);

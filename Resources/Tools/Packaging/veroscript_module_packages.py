@@ -9,8 +9,10 @@ import shutil
 import subprocess
 import tempfile
 
+from veroscript_package_format import package_manifest_format
 from veroscript_products import FEATURE_BACKEND_BUSINESSES, FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, verify_module_payload
-from veroscript_modules import binding_core_native_version, datachannel_runtime_path, dependency_names, feature_requirements, matches_feature_version, verify_backend_identity, required_notices
+from veroscript_modules import (binding_core_native_version, datachannel_runtime_path, dependency_names,
+	feature_requirements, matches_feature_version, verify_backend_identity, required_notices, verify_official_feature_core)
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime
 
 COMPAT_ABI = 'native-extension-compat'
@@ -85,6 +87,7 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 			from veroscript_tool_runner import output as tool_output, run as tool_run
 			descriptor = json.loads(tool_output(tool,*command[1:]))
 			context = descriptor['target']
+			verify_official_feature_core(metadata, context['core'])
 			if ((context['os'], context['arch']) != TARGETS[target]
 					or descriptor['id'] != MODULE_ENTRY_IDS[business]
 					or descriptor['componentVersion'] != versions[business]
@@ -108,7 +111,7 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 			native = {'id': descriptor['id'], 'path': library.relative_to(sdk).as_posix(), 'linkage': 'dynamic',
 					  'roles': descriptor['roles'], 'catalog': 'catalog/bindings.json',
 					  'componentVersion': descriptor['componentVersion'], 'libraries': references}
-			manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1',
+			manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
 						'name': name, 'version': versions[business], 'license': 'MIT', 'licenseFile': 'LICENSE',
 						'requires': {'core': context['core']},
 						'target': {key: context[key] for key in ('os', 'arch', 'environment', 'coreBuild')},
@@ -119,7 +122,6 @@ def create_installable_modules(repo, roots, destination, versions, target, tool)
 			dependency_versions = metadata['dependencies']
 			if requirements is not None:
 				manifest['requires']['core'] = requirements['core']
-				manifest['target'].pop('coreBuild')
 				native['coreBuild'] = descriptor['coreBuild']
 				dependency_versions = requirements['dependencies']
 				pins = {}
@@ -157,7 +159,7 @@ def verify_installable_entries(entries, business, package_version, target):
 		catalog = json.loads(entries[native['catalog']][0])
 	except (KeyError, ValueError, IndexError, TypeError) as error:
 		raise ValueError('Missing/invalid installable module metadata/catalog') from error
-	if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
+	if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != package_manifest_format()
 			or manifest.get('name') != MODULE_PACKAGE_NAMES[business] or manifest.get('version') != package_version
 			or (manifest['target'].get('os'), manifest['target'].get('arch')) != TARGETS[target]
 			or not manifest['target'].get('environment')
@@ -185,7 +187,7 @@ def verify_installable_entries(entries, business, package_version, target):
 				or 'native-extension' in abis or len(abis[COMPAT_ABI]) >= 768
 				or native.get('coreBuild') != metadata['bindingCoreBuild']
 				or manifest.get('requires', {}).get('core') != requirements['core']
-				or 'coreBuild' in manifest['target'] and not re.fullmatch('[0-9a-f]{64}', manifest['target']['coreBuild'])
+				or 'coreBuild' in manifest['target'] and manifest['target']['coreBuild'] != native['coreBuild']
 				or set(pins) != {MODULE_PACKAGE_NAMES[key] for key in metadata['dependencies']}
 				or any(not re.fullmatch('[0-9a-f]{64}', value) for value in pins.values())):
 			raise ValueError('Installable module compatibility ABI or native dependency identity mismatch')
@@ -331,23 +333,23 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 		runtime = ['struct PackageRecord { public: int count=7; };', 'int main(){'] if 'Json' in selected else ['int main(){']
 		analysis = ['int main(){']
 		if 'Json' in selected:
-			runtime += ['assert(json::parse("7").as_int64()==7);',
-						'PackageRecord record=PackageRecord();json::value encoded=json::converter<PackageRecord>::write(ref record);',
-						'PackageRecord copy=json::converter<PackageRecord>::read(encoded);assert(copy.count==7);']
-			analysis += ['json::value j=json::from_int(7);']
+			runtime += ['assert(VS::Json::parse("7").as_int64()==7);',
+						'PackageRecord record=PackageRecord();VS::Json::value encoded=VS::Json::converter<PackageRecord>::write(ref record);',
+						'PackageRecord copy=VS::Json::converter<PackageRecord>::read(encoded);assert(copy.count==7);']
+			analysis += ['VS::Json::value j=VS::Json::from_int(7);']
 		if 'Network' in selected and 'Boost' in selected:
-			runtime += ['Network::context c=Network::create_context(false);Network::operation n=Network::resolve(c,"localhost",80,5000);',
+			runtime += ['VS::Network::context c=VS::Network::create_context(false);VS::Network::operation n=VS::Network::resolve(c,"localhost",80,5000);',
 						'n.cancel();n.wait(10000);assert(n.done());',
-						'Network::context explicit_context=Network::create_context_with_backend("boost",true);explicit_context.shutdown();']
-			analysis += ['Network::context c=Network::create_context(true);']
+						'VS::Network::context explicit_context=VS::Network::create_context_with_backend("boost",true);explicit_context.shutdown();']
+			analysis += ['VS::Network::context c=VS::Network::create_context(true);']
 		if 'Http' in selected and 'Curl' in selected and 'Boost' in selected:
-			runtime += ['http::client client=http::create_client(c);http::request request=http::create_request("GET","http://127.0.0.1/");']
-			runtime += ['http::client_options selected_client=http::make_client_options();selected_client.set_backend("curl");',
-						'http::client explicit_client=http::create_client_with_options(c,selected_client);']
-			analysis += ['http::client client=http::create_client(c);']
+			runtime += ['VS::Http::client client=VS::Http::create_client(c);VS::Http::request request=VS::Http::create_request("GET","http://127.0.0.1/");']
+			runtime += ['VS::Http::client_options selected_client=VS::Http::make_client_options();selected_client.set_backend("curl");',
+						'VS::Http::client explicit_client=VS::Http::create_client_with_options(c,selected_client);']
+			analysis += ['VS::Http::client client=VS::Http::create_client(c);']
 		if 'WebSocket' in selected:
-			runtime += ['websocket::options options=websocket::make_options();']
-			analysis += ['websocket::options options=websocket::make_options();']
+			runtime += ['VS::WebSocket::options options=VS::WebSocket::make_options();']
+			analysis += ['VS::WebSocket::options options=VS::WebSocket::make_options();']
 		if 'Network' in selected and 'Boost' in selected:
 			runtime += ['c.shutdown();']
 		for name, source, suffix in (('run.vs', runtime, []), ('analysis.vs', analysis, ['--analysis'])):
@@ -428,9 +430,9 @@ def verify_cross_core_consumers(original_tool, new_tool, work, requirements, arc
 		return result.stdout
 	before = json.loads(run(original_tool, 'target'))
 	after = json.loads(run(new_tool, 'target'))
-	if (before['core'] == after['core'] or before['coreBuild'] == after['coreBuild']
-			or before['abis'][COMPAT_ABI] != after['abis'][COMPAT_ABI]):
-		raise ValueError('Cross-Core acceptance requires distinct compatible native Core builds')
+	if (any(before[field] != after[field] for field in ('os', 'arch', 'environment'))
+			or before['coreBuild'] == after['coreBuild']):
+		raise ValueError('Cross-Core acceptance requires distinct Core builds for the same target')
 	modules = {}
 	for path in archives:
 		with zipfile.ZipFile(path) as reader:
@@ -439,15 +441,22 @@ def verify_cross_core_consumers(original_tool, new_tool, work, requirements, arc
 		if manifest['entries']['native'][0]['coreBuild'] != before['coreBuild']:
 			raise ValueError(f'Unexpected original Core provenance: {path}')
 	verify_installable_runtime(modules, before)
-	verify_installable_runtime(modules, after)
 	lock = work / 'veroscript.lock'
 	state = work / '.veroscript/state.json'
 	old_lock = lock.read_bytes()
 	old_state = state.read_bytes()
+	install = ('command', 'install', '--offline', '--path=' + str(work), '--cache-dir=' + str(work / '.test-cache'))
+	if any(manifest['target'].get('coreBuild') for manifest, _ in modules.values()):
+		run(new_tool, *install, error='target-unavailable')
+		if lock.read_bytes() != old_lock or state.read_bytes() != old_state:
+			raise ValueError('Failed Core build comparison modified the original environment')
+		return
+	if before['core'] == after['core'] or before['abis'][COMPAT_ABI] != after['abis'][COMPAT_ABI]:
+		raise ValueError('Cross-Core reuse requires distinct versions with a matching compatibility ABI')
+	verify_installable_runtime(modules, after)
 	original_deployment = work / 'original-deployment'
 	run(original_tool, 'command', 'deploy', '--path=' + str(work), '--output=' + str(original_deployment))
 	run(new_tool, 'run', original_deployment, work / 'run.vs', error='deployment-target')
-	install = ('command', 'install', '--offline', '--path=' + str(work), '--cache-dir=' + str(work / '.test-cache'))
 	run(new_tool, *install, '--locked', error='locked-change')
 	if lock.read_bytes() != old_lock or state.read_bytes() != old_state:
 		raise ValueError('Failed lock upgrade modified the original environment')

@@ -7,14 +7,14 @@ application/decompressedbyte で制限、小圧縮入力でも迂回不可。超
 ## 例
 
 ```VeroScript
-websocket::compression_options compression = websocket::make_compression_options();
+VS::WebSocket::compression_options compression = VS::WebSocket::make_compression_options();
 compression.set_server_window_bits(12);
 compression.set_client_no_context_takeover(true);
-websocket::options options = websocket::make_options();
+VS::WebSocket::options options = VS::WebSocket::make_options();
 options.set_compression(true);
 options.set_compression_options(compression);
 // Query after a successful connection.
-websocket::compression_info actual = connection.compression();
+VS::WebSocket::compression_info actual = connection.compression();
 ```
 
 <!-- docs-navigation -->

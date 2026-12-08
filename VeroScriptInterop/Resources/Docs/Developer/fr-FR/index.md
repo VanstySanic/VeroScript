@@ -4,7 +4,7 @@
 
 ## Surface ABI
 
-Le header public définit les contextes opaques session/value/callable/call/buffer/package/interception/generic-host-type/sérialisation, les vues string/byte, status/enums, session options, source overlays, runtime configuration, JIT policy/statistics, native signatures, host-type descriptions, mutation events et visitor callbacks. La capability optionnelle de cache JIT session ajoute un policy switch append-only, des retained-resource limits et statistiques cumulées tout en gardant ABI 0.1.1 et le policy layout original de 32 bytes.
+Le header public définit les contextes opaques session/value/callable/call/buffer/package/interception/generic-host-type/sérialisation, les vues string/byte, status/enums, session options, source overlays, runtime configuration, JIT policy/statistics, native signatures, host-type descriptions, mutation events et visitor callbacks. Le cache JIT de session fournit un réglage de réutilisation, des limites de rétention et des statistiques cumulées.
 
 Les exports couvrent runtime/version/capability query, buffer, locale catalog, création/destruction de session, configuration, chargement source/file, exécution, values, calls, packages, host bindings, interceptors, mutation, reflection et serialization. Noms exportés, layout, calling convention, enum values et status meanings sont ABI, non prose.
 

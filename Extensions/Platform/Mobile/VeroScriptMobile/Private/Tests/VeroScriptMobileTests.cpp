@@ -93,6 +93,46 @@ int main()
 		}
 		Require(RejectedVm, "invalid explicit VM selection fell back to the product VM");
 		FRunner Runner(Options());
+		const auto OptedOut = Runner.Execute(
+		    "int main(){VS::P2P::peer_options options = VS::P2P::make_peer_options(); return 0;}",
+		    Resource("p2p-disabled.vs"));
+		Require(!OptedOut.bSuccess, "P2P bindings were available without opting in");
+		auto P2POptions = Options();
+		P2POptions.bEnableP2P = true;
+		#if defined(VEROSCRIPT_MOBILE_WITH_P2P)
+		const auto P2PSource = R"(
+import "a.vs";
+int main()
+{
+	assert(value() == 42);
+	VS::Network::url url = VS::Network::parse_url("https://localhost/");
+	assert(url.host() == "localhost");
+	VS::P2P::peer_options options = VS::P2P::make_peer_options();
+	VS::P2P::peer first = VS::P2P::create_peer("", options);
+	VS::P2P::peer second = VS::P2P::create_peer("datachannel", options);
+	first.close();
+	second.close();
+	return 0;
+}
+)";
+		FRunner P2PRunner(std::move(P2POptions));
+		for (const char* Label : {"p2p-first.vs", "p2p-second.vs"})
+		{
+			const auto Enabled = P2PRunner.Execute(P2PSource, Resource(Label));
+			Require(Enabled.bSuccess && Enabled.ExitCode == 0, Enabled.Diagnostics + Enabled.Error);
+		}
+		#else
+		bool RejectedP2P = false;
+		try
+		{
+			FRunner P2PRunner(std::move(P2POptions));
+		}
+		catch (const std::invalid_argument& Error)
+		{
+			RejectedP2P = Error.what() == TranslateMessage("mobile P2P support is not available in this build");
+		}
+		Require(RejectedP2P, "P2P opt-in accepted a build without the required modules");
+		#endif
 		const std::string UnicodeText = "\xE7\xA7\xBB\xE5\x8A\xA8 \xF0\x9F\x93\xA6";
 		auto Result = Runner.Execute("import \"a.vs\"; void main(){print(\"" + UnicodeText + "\");print(value());}", Resource("main.vs"));
 		Require(Result.bSuccess && Result.Output == UnicodeText + "\n42\n", Result.Diagnostics + Result.Error);

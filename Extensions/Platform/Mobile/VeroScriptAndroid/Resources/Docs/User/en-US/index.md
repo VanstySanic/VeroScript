@@ -2,6 +2,10 @@
 
 The experimental AAR targets `arm64-v8a` and `x86_64`, API 26+, with VM and NDK `c++_shared`. Add the supplied AAR to the app and keep compatible native dependencies. It includes `assets/veroscript/stdlib`, C ABI Prefab headers and license assets; put application scripts under `src/main/assets/scripts`. `scripts/helper.vs` maps to `/veroscript/scripts/helper.vs`. Create/run/close on a worker; keep the engine reference for `requestCancel()`. `executeAsset` reads the entry, or use `execute(source, absoluteLabel)`. Each execution has fresh state; concurrent execution fails. `close()` waits and is repeatable; do not call it synchronously from the engine’s own callback. UTF-8 byte arrays preserve NUL/supplementary characters; check `outputTruncated`.
 
+<a id="script-asset-labels"></a>
+
+The SDK standard library owns virtual labels under `/veroscript/stdlib/`. Choose a separate application asset root such as `scripts`. An asset at `assets/veroscript/scripts/helper.vs` maps to `/veroscript/scripts/helper.vs`. If distinct asset paths map to the same label, or an application asset attempts to use a reserved label, engine construction throws an `IOException` with the conflicting label and asset path information. When the application root overlaps the SDK asset tree, the SDK assets are read only once.
+
 Import the SDK’s [VeroScriptEngine](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Platform/Mobile/VeroScriptAndroid/src/main/java/com/vanstysanic/veroscript/android/VeroScriptEngine.java) type. The following method fragment runs on a worker and assumes an Android `context` is available.
 
 ```java

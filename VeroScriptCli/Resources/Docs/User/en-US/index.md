@@ -105,7 +105,7 @@ The CLI process exit code is the script's final result: the `int main` value is 
 
 A complete Runtime supplies its matching interpreter in `Vm/`; keep that directory when deploying the CLI. `--vm-backend=vs-bytecode` selects that shipped backend. Other bare IDs are resolved only in the explicitly selected installed environment when package support is enabled; installation alone does not select them. File/directory paths are resolved from the startup directory and must match the Runtime. `--vm-backend` selects the interpreter, while `--backend=vm|mixed|jit` selects execution policy and `--jit-backend` selects a JIT implementation. Compilation that executes script processors also needs the selected interpreter; ordinary checking without such processors does not execute the entry script.
 
-The standalone `veroscript-dap` and `veroscript-lsp` tools use the matching backend in `Vm/` alongside their executable. Use `--vm-backend=<file-or-directory>` for a compatible backend elsewhere, or `auto` or `vs-bytecode` for the supplied backend. Relative paths start at the tool's launch directory. DAP loads it when launching a debug target. LSP loads it when executing a script compile extension. Use `--vm-backend=none` to disable the backend. Ordinary LSP analysis remains available. Use `./none` for a file or directory with that name.
+The standalone `veroscript-dap` and `veroscript-lsp` tools supply a matching backend in `Vm/` alongside their executable. Use `--vm-backend=<file-or-directory>` for a compatible backend elsewhere, or `vs-bytecode` to select the supplied backend. With `auto`, a standalone local DAP launch can inherit the installed environment’s VM selection. Relative paths start at the tool's launch directory. DAP loads it when launching a debug target. LSP loads it when executing a script compile extension. Use `--vm-backend=none` to disable the backend. Ordinary LSP analysis remains available. Use `./none` for a file or directory with that name.
 
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
@@ -139,7 +139,7 @@ veroscript --debug --dap-port=4711 hello.vs
 veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 hello.vs
 ```
 
-`--dap-port` accepts a value from `1` to `65535`; `--dap-bind` selects the listening address, defaults to `127.0.0.1`, and requires `--debug --dap-port`. In debug mode, DAP `launch` or `attach` supplies the program and its arguments; a command-line script path pre-seeds the program, and any trailing command-line arguments become the default script arguments for that request. `veroscript-dap` is a thin alias for the same debug host. See [Debugging](../../../../../VeroScriptTooling/Resources/Docs/User/en-US/debugging.md) for the full protocol boundary.
+`--dap-port` accepts a value from `1` to `65535`; `--dap-bind` selects the listening address, defaults to `127.0.0.1`, and requires `--debug --dap-port`. In debug mode, DAP `launch` or `attach` supplies the program and its arguments; a command-line script path pre-seeds the program, and any trailing command-line arguments become the default script arguments for that request. Use the standalone `veroscript-dap` over standard input and output for a local file launch that loads installed project dependencies. See [Debugging](../../../../../VeroScriptTooling/Resources/Docs/User/en-US/debugging.md) for the full protocol boundary.
 
 ## Packages, AOT, and catalogs
 

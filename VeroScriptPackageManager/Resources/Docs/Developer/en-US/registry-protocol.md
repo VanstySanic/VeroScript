@@ -1,6 +1,6 @@
 # Registry protocol
 
-Registry archive validation must locate `veroscript-package.json` at the ZIP root. A project configuration cannot replace it. API routes, JSON format identifiers and format version `0.1.1` remain the same.
+Validate the `veroscript-package.json` manifest at the ZIP root against package format `0.2.1`. The registry API uses its own protocol version `0.1.1`.
 
 The client protocol is 0.1.1. Use a configured API base, HTTPS, UTF-8 JSON and matching sourceId. This describes the interface a registry must implement; it is not a hosted server.
 
@@ -32,9 +32,9 @@ The following changes are required in the registry backend:
 4. Persist the idempotency key and canonical request. The same key/request returns the original outcome; a changed request is rejected. Upload allocation follows the same rule. Preserve completed upload references for retry; never require the client to persist signed URLs or authorization headers. Upload allocation may renew expired signed transport URLs while retaining the same uploadId; repeating PUT with identical bytes must be safe.
 5. Return the complete published version, including stable IDs for old and new artifacts. A response containing only the added artifacts is insufficient. The client checks all previously observed identities and all requested artifacts, and permits only valid non-overlapping concurrent additions.
 6. The authoritative version GET returns 404 only for an absent version and returns the current full version after commit. Preflight and recovery use this origin directly with `Cache-Control: no-cache`, bypassing mirrors and installation metadata caches. If a commit response is lost, a complete matching GET confirms success; otherwise upload references and the exact commit request/key remain available for retry.
-7. Refresh ETags and CDN/mirror metadata after an append while preserving existing artifact download identities and bytes. Existing target-specific lockfiles remain valid. Withdrawal/blocking are separate mutable status operations, not permission to replace an artifact.
+7. Refresh ETags and CDN/mirror metadata after an append while preserving existing artifact download identities and bytes. Appending a target preserves existing target-specific lockfiles in the current lock format. Withdrawal/blocking are separate mutable status operations, not permission to replace an artifact.
 
-The protocol stays at `0.1.1`; core, Interop and JIT APIs are unchanged. The backend must implement these append semantics before the updated client can publish safely.
+Implement these append semantics before accepting publications from the updated client.
 
 Errors contain code/message/requestId and optional structured details. GET supports ETag/If-None-Match and bounded retry. Upload/commit POST must not use blind GET-style retries. Scope credentials to exact hosts/paths and isolate recovery records by logical source, API and artifact set. The server implements authorization, expiry, validation, indexing, storage, withdrawal/blocking, mirror synchronization and auditing.
 

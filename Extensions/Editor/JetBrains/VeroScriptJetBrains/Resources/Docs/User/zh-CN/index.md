@@ -4,6 +4,8 @@
 
 通过“设置 → 插件 → 从磁盘安装插件”安装 ZIP。IntelliJ IDEA 和 Rider 从 2026.1.2 到 2026.2 系列使用同一份 ZIP。IDE 需要提供 IntelliJ Platform LSP 支持。编辑、运行、检查及本地调试需要解压配套 Runtime，在“语言和框架 → VeroScript”选择其根目录，该目录直接包含 `veroscript`、`veroscript-lsp`、`veroscript-dap`、`stdlib/` 和 `localization/`。项目个人 Runtime 优先于应用默认值；两项都为空时通过 `PATH` 查找。基础着色无需 Runtime。替换工具后重启语言服务。
 
+自动发现会跳过 `PATH` 中的旧版或不完整安装，使用首个完整且版本匹配的 Runtime。显式选择的目录会保留。若版本不匹配，请打开 VeroScript 设置重新选择。
+
 更新或移动 Runtime 时，保留完整的解压目录，包括 `Vm/` 及配套原生库。
 工具提供默认 VM，无需额外配置 IDE。
 

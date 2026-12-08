@@ -49,6 +49,8 @@ metadata 鍵仍精確比對，反射保留原始碼拼寫。精確比對與忽�
 
 `VeroScriptCallContext` 回呼內的 `InvokeFunction`、`InvokeCallable` 可呼叫指令碼目標，不應改為重入工作階段操作；傳回的擁有值要釋放。借用參數與傳回檢視僅限目前回呼使用。泛型型別的複製、相等、雜湊及子類別協定透過處理站安裝，並由工作階段保留。
 
+巢狀指令碼呼叫 `exit(code)` 時，`InvokeFunction` 和 `InvokeCallable` 會擲出 `VeroScriptExitException`。`ExitCode` 保留確切的結束代碼，包括零。外層工作階段透過 `VeroScriptRunResult` 回報同一次結束。結束時，巢狀呼叫的 `ref` 引數槽會保留原值。
+
 `VeroScriptInterceptContext` 支援 `Unhandled`、`Proceed`、替換結果或 `Failed`。`RegisterExternalSerializer` 註冊外部持續性；序列化內容提供 `TypeName`、`MutationVersion`、`FieldCount`、`GetField`、`SetBytes`，還原序列化內容提供 `EncodedVersion`、`GetBytes`、`AddField`、`SetError`。須驗證位元組的型別、版本與來源；這些 API 不會驗證套件或原生程式庫的真實性。
 
 <!-- docs-navigation -->

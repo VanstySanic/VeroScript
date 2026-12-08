@@ -5,8 +5,9 @@ local path = assert(arg[1])
 local extension = assert(path:match("(%.[^./\\]+)$"))
 package.cpath = path:gsub("veroscript" .. extension:gsub("%.", "%%.") .. "$", "?" .. extension)
 local vs = require("veroscript")
-assert(vs._VERSION == "0.3.1")
-assert(vs.runtime_info().version:match("^0%.3%.1%f[%W]"))
+local expected_version = assert(os.getenv("VEROSCRIPT_LUA_TEST_VERSION"), "Expected VeroScript Lua test version")
+assert(vs._VERSION == expected_version)
+assert(vs.runtime_info().version:match("^%S+") == expected_version)
 
 local text = "雪\0🙂"
 local value <close> = vs.value(text)

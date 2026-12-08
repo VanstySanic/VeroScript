@@ -12,7 +12,7 @@ CMake 3.25 以上、C++17、対応する Interop SDK で [アドオン](../../..
 
 ## TypeScript
 
-[パッケージマニフェスト](../../../../Extensions/Language/TypeScript/package.json)は、ホスト、フロントエンド、変換、バインディング生成、AOT のエクスポートを個別に定義します。TypeScript への依存関係はソースツールで使います。ホスト用インポートは JavaScript SDK のバージョンと機能を検査します。[AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)は CMake 3.25 以上、C++17、Core SDK 0.3.1 以上を使ってホスト上でビルドします。AOT の実装は生成器の `Private` ディレクトリにあります。
+[パッケージマニフェスト](../../../../Extensions/Language/TypeScript/package.json)は、ホスト、フロントエンド、変換、バインディング生成、AOT のエクスポートを個別に定義します。TypeScript への依存関係はソースツールで使います。ホスト用インポートは JavaScript SDK のバージョンと機能を検査します。[AOT 生成器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)は CMake 3.25 以上、C++17、Core SDK 0.4.1 以上を使ってホスト上でビルドします。AOT の実装は生成器の `Private` ディレクトリにあります。
 
 <a id="lua"></a>
 

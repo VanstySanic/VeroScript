@@ -157,6 +157,10 @@ def verify_application_payload(archive, entries, prefix, role, identity, core_ve
 			for required in (header, config, directory + name + 'Targets.cmake',
 							 directory + name + 'ConfigVersion.cmake', *(library(lib) for lib in libraries)):
 				require(required)
+			if feature == 'packageRuntime':
+				from veroscript_package_format import SDK_HEADER, verify_package_contract_header
+				require(SDK_HEADER)
+				verify_package_contract_header(entries[prefix + SDK_HEADER][0])
 			notices = ({'application': ['licenses/application/' + name for name in
 				('json/LICENSE.MIT', 'miniz/LICENSE', 'sha256/LICENSE', 'sources.json')],
 				'packageRuntime': ['licenses/package-runtime/' + name for name in

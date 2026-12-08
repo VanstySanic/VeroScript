@@ -83,12 +83,12 @@ namespace VeroScript::Json::Binding
 	template <>
 	inline const char* TypeName<FScriptMappingOptions>()
 	{
-		return "json::mapping_options";
+		return "VS::Json::mapping_options";
 	}
 	template <>
 	inline const char* TypeName<FScriptMappingContext>()
 	{
-		return "json::mapping_context";
+		return "VS::Json::mapping_context";
 	}
 
 	static bool InvokeMapping(const FNativeCallContext& C, VeroScript::FValue& Out, std::string& Error)
@@ -152,15 +152,15 @@ namespace VeroScript::Json::Binding
 		FHostTypeId Options, Context;
 		if (!Type<FScriptMappingOptions>(S, Options, Error) || !HandleType<FScriptMappingContext>(S, Context, Error) ||
 			!Function<MakeContext>(
-				S, "json::mapping_context_create", T::HostObject, {}, Error, {}, {}, "json::mapping_context") ||
+				S, "mapping_context_create", T::HostObject, {}, Error, {}, {}, "VS::Json::mapping_context") ||
 			!Function<MakeContext>(S,
-				"json::mapping_context_create_with_options",
+				"mapping_context_create_with_options",
 				T::HostObject,
 				{T::HostObject},
 				Error,
-				{"json::mapping_options"},
+				{"VS::Json::mapping_options"},
 				{},
-				"json::mapping_context"))
+				"VS::Json::mapping_context"))
 		{
 			return false;
 		}
@@ -342,7 +342,7 @@ namespace VeroScript::Json::Binding
 				},
 				{},
 				{},
-				"json::error") ||
+				"VS::Json::error") ||
 			!Add("require",
 				T::Void,
 				{T::Bool},
@@ -475,7 +475,7 @@ namespace VeroScript::Json::Binding
 					Out = Found;
 					return true;
 				},
-				{"", "json::value"},
+				{"", "VS::Json::value"},
 				{0, NativeParamFlagRef}) ||
 			!Add("schema_define",
 				T::Void,
@@ -497,7 +497,7 @@ namespace VeroScript::Json::Binding
 					V.Objects.pop_back();
 					return true;
 				},
-				{"", "json::value"}) ||
+				{"", "VS::Json::value"}) ||
 			!Add(
 				"schema_finish",
 				T::HostObject,
@@ -535,9 +535,9 @@ namespace VeroScript::Json::Binding
 					}
 					return Wrap(*static_cast<FState*>(C.UserData), std::move(Root), Out, E);
 				},
-				{"json::value"},
+				{"VS::Json::value"},
 				{},
-				"json::value") ||
+				"VS::Json::value") ||
 			!Add("adopt",
 				T::Bool,
 				{T::HostObject},
@@ -546,7 +546,7 @@ namespace VeroScript::Json::Binding
 					Out = V.Adopt(Object<FError>(C, 0));
 					return true;
 				},
-				{"json::error"}) ||
+				{"VS::Json::error"}) ||
 			!Add("visit",
 				T::Bool,
 				{},
@@ -711,7 +711,7 @@ namespace VeroScript::Json::Binding
 						Out = true;
 						return true;
 					},
-					{"", "json::value"},
+					{"", "VS::Json::value"},
 					{0, NativeParamFlagRef}))
 			{
 				return false;
@@ -798,7 +798,7 @@ namespace VeroScript::Json::Binding
 						Out = true;
 						return true;
 					},
-					{"json::value", ""},
+					{"VS::Json::value", ""},
 					{0, NativeParamFlagRef}))
 			{
 				return false;

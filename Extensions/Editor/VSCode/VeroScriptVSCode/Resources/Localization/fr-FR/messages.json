@@ -12,6 +12,8 @@
   "Select a Runtime or open VeroScript output for details.": "Choisissez un Runtime ou consultez la sortie VeroScript.",
   "The configured language server requires a trusted workspace.": "Le serveur de langage configuré nécessite un espace de travail approuvé.",
   "Timed out initializing the language server at {0}.": "L’initialisation du serveur de langage {0} a dépassé le délai.",
+  "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.": "VS Code exige qu’un dossier soit ouvert pour démarrer un terminal dans {0}. Ouvrez le dossier du script, puis réessayez.",
+  "Open Script Folder": "Ouvrir le dossier du script",
   "Select Runtime": "Choisir le Runtime",
   "VeroScript: Attach to Host": "VeroScript : Attacher à un hôte",
   "Select Script": "Sélectionner un script",
@@ -43,5 +45,9 @@
   "Enter both the owner ID and the program ID supplied by the host.": "Saisissez les identifiants du propriétaire et du programme fournis par l’hôte.",
   "This host does not advertise the required VeroScript capability: {0}.": "L’hôte n’annonce pas la capacité VeroScript requise : {0}.",
   "This request does not match the selected VeroScript host debug target.": "Cette requête ne correspond pas à la cible de débogage VeroScript sélectionnée.",
-  "The host has not accepted the prepared program.": "L’hôte n’a pas accepté le programme préparé."
+  "The host has not accepted the prepared program.": "L’hôte n’a pas accepté le programme préparé.",
+  "No VeroScript Runtime for version {0} was found on PATH.": "Aucun Runtime VeroScript de version {0} n’a été trouvé dans PATH.",
+  "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "Le Runtime VeroScript situé dans {0} indique la version {1}. La version {2} est requise.",
+  "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "Impossible d’utiliser le Runtime VeroScript situé dans {0} (version {1}). La version {2} est requise. {3}",
+  "Unknown": "Inconnue"
 }

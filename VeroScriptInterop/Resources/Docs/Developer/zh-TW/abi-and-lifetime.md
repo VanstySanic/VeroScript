@@ -12,7 +12,7 @@
 
 ABI version、runtime semantic version、capability bit、execution backend、run mode、package kind、value kind、status code 是獨立 field。ABI query function 分別報告它們；binding 不得將 ABI value 當成 product version 顯示或比較。
 
-目前 `VS_INTEROP_ABI_VERSION` 為 `0x00000101`（0.1.1），編碼為 `(major << 16) | (minor << 8) | patch`：主版本占 16 位元，次版本與修補各占 8 位元。C# 與 CPython 配接器要求完全相等；能力位元以及依 `struct_size` 追加的尾端欄位不能免除該版本檢查。ABI 變更須獨立於各業務套件版本進行審查。
+目前 `VS_INTEROP_ABI_VERSION` 為 `0x00000102`（0.1.2），編碼為 `(major << 16) | (minor << 8) | patch`：主版本占 16 位元，次版本與修補各占 8 位元。C# 與 CPython 配接器要求完全相等；能力位元以及依 `struct_size` 追加的尾端欄位不能免除該版本檢查。ABI 變更須獨立於各業務套件版本進行審查。
 
 每個適用 operation 回傳 ABI status。last-error buffer 用於 operation-level failure；structured diagnostic 經由 session diagnostic API 讀取，僅在 presentation boundary format。
 
@@ -24,7 +24,7 @@ C header 會從 C/C++ compile/link，故 calling convention、struct layout、en
 
 ## 工作階段 JIT 快取擴充
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE` gate session cache limit/statistic export。此 extension 向 `vs_interop_jit_policy` append `reuse_session_code`。為 original 32-byte layout 編譯的 caller 仍 valid，預設取得 enabled reuse。current caller 傳送 full structure，能將該 byte 設成 zero。這在允許 explicit opt-out 時保留 ABI 0.1.1。
+傳入完整的目前 `vs_interop_jit_policy`。用 `reuse_session_code` 的 1 和 0 分別啟用及停用程式碼重用。
 
 程式碼重用適用於符合條件的普通 Run、EvalOnce 和函式呼叫，只保留編譯狀態，不保留 VM 全域變數或腳本物件。後端相容且繫結修訂號穩定時，持久工作階段也可重用編譯程式碼。變更攔截器或變更回呼會使保留程式碼失效。實際採用 VM 時略過此快取。受控執行可保留匹配的後端快取及治理身分，並共享累計編譯配額；編譯嘗試/快取項目策略預算為零表示對應計數不限額，原生程式碼及完整載荷上限仍有效。`vs_interop_session_set_jit_cache_limits` 使目前上下文失效；預設上限為 8 MiB/32 MiB，零表示禁止保留對應資源。受控 Mixed 預設走 VM；量測目標負載後可啟用 `enable_controlled_mixed`，明確 JIT 選擇獨立於此開關。檢查後端的 `VS_INTEROP_JIT_CAP_CONTROLLED_EXECUTION` 和實際執行統計 `controlled_native_executions`；不支援或優先 VM 的入口繼續保留治理檢查。
 
@@ -58,9 +58,7 @@ callable handle 有 explicit retain、validity、invoke、destroy operation。ow
 UTF-16 view 配置失敗傳回 `OUT_OF_MEMORY`，不修改輸出參數；重試保留全部碼元，
 後續讀取重用快取視圖。
 
-Console 回呼附加到 session-options 前綴，不改變 C ABI 版本；僅讀取 `struct_size`
-涵蓋的完整尾端欄位，舊 options 仍有效。query/control 描述終端操作，可選 write
-回呼接收不附加換行的原始 UTF-8 位元組，遵循既有回呼生命週期與 worker 執行緒規則。
+提供工作階段選項時，傳入完整的目前 `vs_interop_session_options`。query 和 control 回呼描述終端操作。選用的 write 回呼接收原始 UTF-8 位元組。既有回呼生命週期與工作執行緒規則適用。
 擴充測試在 session 最終解構時，從指令碼解構函式呼叫 native、interception 和 mutation
 callback。host callback data 必須存活至解構完成。
 
@@ -72,7 +70,7 @@ callback。host callback data 必須存活至解構完成。
 安裝後的原生註解 SDK 測試檢查凍結登錄表驗證、獨立 service retain/release、ApplyConfig
 保留服務、建立執行緒限制，以及處理器和釋放回呼中的設定重入。它產生並呼叫方法，
 驗證四種診斷級別與主要錯誤選擇，並確認清除服務會停用產生功能。原生建立函式需要
-配套 Core C++ SDK；新增五個 C 匯出保持 ABI 0.1.1 與原有診斷配置相容。
+配套 Core C++ SDK；新增五個 C 匯出保持 ABI 0.1.2 與原有診斷配置相容。
 
 測試也涵蓋 ApplyConfig 期間服務函式物件的複製與解構：拒絕設定重入，
 複製配置失敗傳回 `OUT_OF_MEMORY` 並保留已安裝服務，成功重試清除舊錯誤。

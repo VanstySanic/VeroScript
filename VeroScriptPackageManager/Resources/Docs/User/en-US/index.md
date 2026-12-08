@@ -46,7 +46,23 @@ Without `--upgrade`, installation prefers a still-valid locked version and reuse
 
 `uninstall` accepts declared root dependencies. It removes the root requirement and prunes dependencies no longer needed by the remaining roots, while preserving shared dependencies. Remove or update a dependent root instead of uninstalling an indirect-only dependency by name. Unreferenced installation generations can be reclaimed separately with `clean` once no active leases remain.
 
+When resolving an unlocked installation, the solver can try another candidate that satisfies the constraints if a dependency's package list is confirmed missing by its registry, or if the list is absent from the offline cache. If no solution remains, the missing-list diagnostic identifies the package, source and dependency chain. A transport failure or a missing archive is still an error. `--locked` requires the recorded package identity and fails if its required data is unavailable.
+
 <a id="retarget-upgraded-core"></a>
+
+To upgrade from an older package format, prepare a fresh project directory such as `./app-new`. Copy the source, required assets, `veroscript-project.json` and any `veroscript-build.json`. Keep `veroscript.lock`, `.veroscript/` and generated deployments in the old environment. In the copied project configuration, update old version pins and local sources to point to packages in format `0.2.1` that match the new Runtime’s target and Core build requirements. If the project sets a custom `packageManager.directory`, use a fresh directory for the new copy.
+
+From the parent directory, use the new Runtime. If multiple installations are on `PATH`, use the new executable’s full path in the commands below. Check that `--version` reports the intended version before running `install`.
+
+```sh
+veroscript --version
+veroscript install --path ./app-new
+veroscript verify --path ./app-new
+```
+
+The first install creates a new lockfile and installation state. If you distribute a deployment snapshot, regenerate it with `veroscript deploy --path ./app-new --output ./deployment-new`, using a new output directory.
+
+Use the following command to retarget an environment whose package data already uses the current formats.
 
 After changing the Core version or build on the same OS, architecture and environment, run `veroscript install --path ./app` using the new Runtime. A successful installation revalidates the dependencies and updates the lock for that Core. Compatible archives can be reused with their existing digests. Leave off `--locked` for this operation because it requires the original target. Use a separate lockfile for a different target.
 

@@ -3,6 +3,7 @@
 
 #include "PackageInternal.h"
 #include <algorithm>
+#include <optional>
 
 namespace VeroScript::Packages::Detail
 {
@@ -31,6 +32,29 @@ namespace VeroScript::Packages::Detail
 			J Spec;
 			std::string Parent;
 		};
+		std::vector<std::string> DependencyPath(const std::string& Name,
+		    const std::map<std::string, std::vector<Requirement>>& Needs)
+		{
+			std::map<std::string, std::string> Child{{Name, {}}};
+			std::vector<std::string> Pending{Name};
+			for (std::size_t I = 0; I < Pending.size(); ++I)
+			{
+				const auto Current = Pending[I];
+				for (const auto& R : Needs.at(Current))
+				{
+					if (R.Parent.empty())
+					{
+						std::vector<std::string> Path;
+						for (auto Item = Current; !Item.empty(); Item = Child.at(Item))
+							Path.push_back(Item);
+						return Path;
+					}
+					if (Child.emplace(R.Parent, Current).second)
+						Pending.push_back(R.Parent);
+				}
+			}
+			return {Name};
+		}
 		bool Sort(FGraph& G, std::vector<std::string>& Cycle, std::size_t MaxDepth)
 		{
 			std::map<std::string, unsigned> State;
@@ -97,6 +121,7 @@ namespace VeroScript::Packages::Detail
 			Locked[L.at("name")] = L;
 		}
 		FFailure Last("dependency-conflict", "no package version satisfies all dependency constraints");
+		std::optional<FFailure> Missing;
 		struct FDecision
 		{
 			std::string Name;
@@ -238,8 +263,19 @@ namespace VeroScript::Packages::Detail
 						Range += R.Spec.at("version").get<std::string>();
 					}
 					Combined["version"] = Range.empty() ? "*" : Range;
-					auto Candidates = Repository.Candidates(N.first, Combined,
-															Locked.count(N.first) ? Locked[N.first] : J{});
+					std::vector<FCandidate> Candidates;
+					try
+					{
+						Candidates = Repository.Candidates(N.first, Combined,
+						    Locked.count(N.first) ? Locked[N.first] : J{});
+					}
+					catch (const FMissingPackageList& Failure)
+					{
+						Missing = Failure;
+						Missing->Diagnostic.Package = N.first;
+						Missing->Diagnostic.DependencyChain = DependencyPath(N.first, Needs);
+						return -1;
+					}
 					Pending = {N.first, {}, 0};
 					for (auto& C : Candidates)
 					{
@@ -389,6 +425,7 @@ namespace VeroScript::Packages::Detail
 			}
 			if (!Advanced)
 			{
+				if (Missing) throw *Missing;
 				throw Last;
 			}
 		}

@@ -6,7 +6,7 @@
 #include <cmath>
 #include <limits>
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	namespace
 	{

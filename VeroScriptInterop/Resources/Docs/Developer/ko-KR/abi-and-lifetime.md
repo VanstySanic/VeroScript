@@ -12,7 +12,7 @@
 
 ABI version, runtime semantic version, capability bit, execution backend, run mode, package kind, value kind, status code는 별도 field입니다. ABI query function은 이를 따로 보고합니다. binding은 ABI value를 product version처럼 표시하거나 비교하면 안 됩니다.
 
-현재 `VS_INTEROP_ABI_VERSION`은 `0x00000101` (0.1.1)이며 `(major << 16) | (minor << 8) | patch`로 인코딩됩니다. 메이저에 16비트, 마이너와 패치에 각각 8비트를 사용합니다. C# 및 CPython 어댑터는 정확한 일치를 요구합니다. 기능 비트나 `struct_size`에 따른 구조체 끝의 필드 추가가 이 버전 검사를 면제하지는 않습니다. ABI 변경은 제품별 패키지 버전과 별도로 검토하십시오.
+현재 `VS_INTEROP_ABI_VERSION`은 `0x00000102` (0.1.2)이며 `(major << 16) | (minor << 8) | patch`로 인코딩됩니다. 메이저에 16비트, 마이너와 패치에 각각 8비트를 사용합니다. C# 및 CPython 어댑터는 정확한 일치를 요구합니다. 기능 비트나 `struct_size`에 따른 구조체 끝의 필드 추가가 이 버전 검사를 면제하지는 않습니다. ABI 변경은 제품별 패키지 버전과 별도로 검토하십시오.
 
 각 operation은 해당하는 ABI status를 반환합니다. last-error buffer는 operation-level failure용이며 structured diagnostic은 session diagnostic API로 읽고 presentation boundary에서만 format합니다.
 
@@ -24,7 +24,7 @@ C header는 C와 C++에서 compile/link되므로 calling convention, struct layo
 
 ## 세션 JIT 캐시 확장
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE`는 session cache limit/statistic export를 gate합니다. extension은 `vs_interop_jit_policy`에 `reuse_session_code`를 append합니다. original 32-byte layout용 caller는 계속 valid이고 reuse enabled를 default로 받습니다. current caller는 full structure를 보내고 해당 byte를 zero로 설정할 수 있습니다. 이는 explicit opt-out과 ABI 0.1.1을 함께 보존합니다.
+현재의 전체 `vs_interop_jit_policy`를 전달합니다. `reuse_session_code`를 1로 설정하면 코드 재사용이 활성화되고 0으로 설정하면 비활성화됩니다.
 
 재사용은 적격 일반 Run, EvalOnce 및 함수 호출에 적용되며 컴파일 상태만 보존하고 VM 전역이나 스크립트 객체는 보존하지 않습니다. 호환 백엔드와 안정적인 바인딩 리비전이 있으면 영속 세션에서도 재사용할 수 있습니다. 인터셉터 또는 변경 콜백을 바꾸면 보존 코드가 무효화됩니다. 유효 백엔드가 VM이면 이 캐시를 우회합니다. 제어형 실행은 호환 캐시와 제어 식별 정보를 보존하고 누적 컴파일 할당량을 공유할 수 있습니다. 컴파일 시도/캐시 항목 예산 0은 해당 카운터의 무제한을 뜻하며 보존 메모리 한도는 적용됩니다. `vs_interop_session_set_jit_cache_limits`는 현재 컨텍스트를 무효화합니다. 기본 한도는 8 MiB/32 MiB이고 0은 해당 리소스 보존을 금지합니다. 제어형 Mixed는 기본적으로 VM을 쓰며 측정 후 `enable_controlled_mixed`로 활성화합니다. 명시적 JIT 선택은 독립적입니다. 백엔드의 `VS_INTEROP_JIT_CAP_CONTROLLED_EXECUTION`과 실제 실행 통계 `controlled_native_executions`를 확인하고, 미지원 또는 VM 우선 진입점은 제어형 VM 경로를 유지합니다.
 
@@ -63,10 +63,7 @@ interception 및 mutation callback을 실행합니다. host callback data는 파
 UTF-16 view 할당 실패는 출력 인자를 바꾸지 않고 `OUT_OF_MEMORY`를 반환합니다.
 재시도는 모든 코드 단위를 보존하며 이후 읽기는 캐시된 view를 재사용합니다.
 
-Console callback은 C ABI version을 바꾸지 않고 session-options의 끝에 추가됩니다.
-완전한 후행 필드만 읽으며 이전 options도 유효합니다. query/control은 터미널 작업을
-설명하고 선택적 write callback은 줄바꿈을 추가하지 않은 원래 UTF-8 바이트를 받습니다.
-기존 callback lifetime 및 worker thread 규칙을 적용합니다.
+옵션을 전달할 때는 현재의 전체 `vs_interop_session_options`를 사용합니다. query와 control 콜백은 터미널 작업을 설명합니다. 선택적 write 콜백은 원래 UTF-8 바이트를 받습니다. 콜백 수명 및 작업자 스레드 규칙이 적용됩니다.
 
 매크로 회귀 테스트는 공개 C ABI로 객체형, 함수형, 가변 인자 매크로를 다시 내보내는
 라이브러리를 빌드, 분석, 가져오기 및 실행합니다. 디버그 정보 보존과 제거 모두에서
@@ -77,7 +74,7 @@ Console callback은 C ABI version을 바꾸지 않고 session-options의 끝에 
 서비스 보존, 생성 스레드 제한, 프로세서 및 해제 콜백의 설정 재진입을 확인합니다. 메서드를
 생성하고 호출하며 네 가지 진단 심각도, 주요 오류 선택 및 서비스 제거 후 생성 비활성화를
 검증합니다. 네이티브 생성 함수는 일치하는 Core C++ SDK가 필요합니다. 새 C 내보내기 다섯 개는
-ABI 0.1.1과 기존 진단 레이아웃을 유지합니다.
+ABI 0.1.2과 기존 진단 레이아웃을 유지합니다.
 
 테스트는 ApplyConfig 중 서비스 함수 객체의 복사와 소멸도 확인합니다.
 설정 재진입은 거부되며, 복사 중 할당 실패는 설치된 서비스를 유지하면서

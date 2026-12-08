@@ -12,6 +12,8 @@
   "Select a Runtime or open VeroScript output for details.": "Runtime을 선택하거나 VeroScript 출력을 확인하세요.",
   "The configured language server requires a trusted workspace.": "사용자 지정 언어 서버를 사용하려면 신뢰할 수 있는 작업 영역이 필요합니다.",
   "Timed out initializing the language server at {0}.": "언어 서버 {0} 초기화 시간이 초과되었습니다.",
+  "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.": "VS Code에서 {0}에 터미널을 시작하려면 폴더를 열어야 합니다. 스크립트 폴더를 열고 다시 시도하세요.",
+  "Open Script Folder": "스크립트 폴더 열기",
   "Select Runtime": "Runtime 선택",
   "VeroScript: Attach to Host": "VeroScript: 호스트에 연결",
   "Select Script": "스크립트 선택",
@@ -43,5 +45,9 @@
   "Enter both the owner ID and the program ID supplied by the host.": "호스트가 제공한 소유자 ID와 프로그램 ID를 모두 입력하세요.",
   "This host does not advertise the required VeroScript capability: {0}.": "호스트가 필요한 VeroScript 기능을 알리지 않았습니다: {0}.",
   "This request does not match the selected VeroScript host debug target.": "요청이 선택한 VeroScript 호스트 디버그 대상과 일치하지 않습니다.",
-  "The host has not accepted the prepared program.": "호스트가 준비된 프로그램을 수락하지 않았습니다."
+  "The host has not accepted the prepared program.": "호스트가 준비된 프로그램을 수락하지 않았습니다.",
+  "No VeroScript Runtime for version {0} was found on PATH.": "PATH에서 VeroScript Runtime 버전 {0}을 찾을 수 없습니다.",
+  "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "{0}에 있는 VeroScript Runtime의 버전은 {1}입니다. 버전 {2}가 필요합니다.",
+  "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "{0}에 있는 VeroScript Runtime(버전 {1})을 사용할 수 없습니다. 버전 {2}가 필요합니다. {3}",
+  "Unknown": "알 수 없음"
 }

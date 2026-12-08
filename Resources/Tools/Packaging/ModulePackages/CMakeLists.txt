@@ -21,7 +21,10 @@ execute_process(COMMAND "${Python3_EXECUTABLE}"
 	--repo-root "${VEROSCRIPT_MODULE_ROOT}" --output "${_packaging_contract}"
 	COMMAND_ERROR_IS_FATAL ANY)
 add_library(VeroScriptPackagingContract STATIC "${_packaging_contract}")
-set_target_properties(VeroScriptPackagingContract PROPERTIES INTERPROCEDURAL_OPTIMIZATION FALSE)
+# The packager reads native object sections directly from this archive.
+set_target_properties(VeroScriptPackagingContract PROPERTIES
+	INTERPROCEDURAL_OPTIMIZATION FALSE
+	INTERPROCEDURAL_OPTIMIZATION_RELEASE FALSE)
 target_link_libraries(VeroScriptPackagingContract PRIVATE VeroScript)
 vs_apply_cxx_defaults(VeroScriptPackagingContract)
 vs_set_solution_folder(VeroScriptPackagingContract "Tools")

@@ -64,6 +64,13 @@ def portable_artifacts(business, version):
 	return ()
 
 
+def typescript_target_downloads(version, target):
+	return {
+		'TypeScript': (*portable_artifacts('TypeScript', version), *host_artifacts('TypeScript', version, target)),
+		'JavaScript': host_artifacts('JavaScript', version, target),
+	}
+
+
 def language_support(filename, business, version):
 	if filename in portable_artifacts(business, version):
 		return tuple(sorted(NATIVE_TARGETS))
@@ -195,7 +202,10 @@ def verify_language_artifact(path, business, version, *, repo=None):
 		rooted(prefix)
 		if business == 'TypeScript':
 			license_file(prefix + 'LICENSE')
-			native(prefix + ('bin/VeroScriptTypeScriptAot.exe' if identity[0] == 'windows' else 'bin/VeroScriptTypeScriptAot'))
+			tool = prefix + ('bin/VeroScriptTypeScriptAot.exe' if identity[0] == 'windows' else 'bin/VeroScriptTypeScriptAot')
+			native(tool)
+			if identity[0] != 'windows' and not entries[tool][1] & 0o111:
+				raise ValueError('TypeScript AOT tool is not executable: ' + path.name)
 		elif business == 'Lua':
 			native(prefix + 'lib/lua/5.4/veroscript' + ('.dll' if identity[0] == 'windows' else '.so'))
 			native(interop_member(path.name, business, version))
@@ -228,14 +238,14 @@ def verify_language_inventory(business, version, filenames):
 		raise ValueError('Missing a qualified native host download for ' + business)
 
 
-def verify_bound_interop(package, business, version, collection):
+def verify_bound_interop(package, business, version, collection, *, interop_root=None):
 	"""Compare the bundled loader image with the same target's published SDK."""
 	from veroscript_release import open_archive_member, digest
 	member = interop_member(package.name, business, version)
 	if member is None:
 		return
 	target, = language_support(package.name, business, version)
-	base = collection / 'Interop' / target / version
+	base = interop_root if interop_root is not None else collection / 'Interop' / target / version
 	manifest = json.loads((base / 'release-manifest.json').read_text(encoding='utf-8'))
 	items = [item for item in manifest['artifacts'] if item['role'] == 'sdks']
 	if len(items) != 1 or manifest.get('target') != target or manifest.get('version') != version:

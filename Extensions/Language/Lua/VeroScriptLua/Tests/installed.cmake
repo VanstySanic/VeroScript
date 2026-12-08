@@ -23,6 +23,7 @@ foreach(_variable PATH LD_LIBRARY_PATH DYLD_LIBRARY_PATH DYLD_FALLBACK_LIBRARY_P
 endforeach()
 set(ENV{LUA_PATH} "${_tools}/?.lua")
 set(ENV{LUA_CPATH} "${_prefix}/${MODULE_DIRECTORY}/?${_module_suffix}")
+set(ENV{VEROSCRIPT_LUA_TEST_VERSION} "${EXPECTED_VERSION}")
 execute_process(
 	COMMAND "${INTERPRETER}" "${TEST_FILE}" "${_module}" "${BUNDLED_STDLIB}"
 	COMMAND_ERROR_IS_FATAL ANY
@@ -33,7 +34,7 @@ execute_process(
 	OUTPUT_VARIABLE _version OUTPUT_STRIP_TRAILING_WHITESPACE
 	COMMAND_ERROR_IS_FATAL ANY
 )
-if(NOT _version STREQUAL "0.3.1")
+if(NOT _version STREQUAL EXPECTED_VERSION)
 	message(FATAL_ERROR "Installed Lua tools version mismatch")
 endif()
 execute_process(

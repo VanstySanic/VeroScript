@@ -134,6 +134,10 @@ elseif(UNIX AND NOT CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
 		"    _ZN10VeroScript7Interop30CreateCompileProcessingServiceE*;\n")
 	string(APPEND _VeroScriptInterop_export_content
 		"    _ZN10VeroScript7Interop23CreateModuleEnvironmentE*;\n")
+	if(ANDROID AND VEROSCRIPT_MOBILE_ENABLE_P2P)
+		# The mobile adapter calls this private bridge without linking another Core.
+		string(APPEND _VeroScriptInterop_export_content "    vs_mobile_apply_p2p_config;\n")
+	endif()
 	string(APPEND _VeroScriptInterop_export_content "  local: *;\n};\n")
 	file(GENERATE OUTPUT "${_VeroScriptInterop_export_file}"
 		CONTENT "${_VeroScriptInterop_export_content}")
@@ -202,8 +206,12 @@ if(BUILD_TESTING)
 		REGEX "^[ \t]+VS_REQUIRE_SYMBOL\\(vs_interop_[A-Za-z0-9_]+\\);")
 	list(TRANSFORM _VeroScriptInterop_c_symbols REPLACE
 		".*VS_REQUIRE_SYMBOL\\((vs_interop_[A-Za-z0-9_]+)\\);.*" "\\1")
+	# C consumers use the source aliases; the exporter checks physical names above.
+	set(_VeroScriptInterop_source_symbols ${_VeroScriptInterop_header_symbols})
+	list(TRANSFORM _VeroScriptInterop_source_symbols REPLACE "_abi[0-9]+$" "")
+	list(SORT _VeroScriptInterop_source_symbols)
 	list(SORT _VeroScriptInterop_c_symbols)
-	if(NOT "${_VeroScriptInterop_c_symbols}" STREQUAL "${_VeroScriptInterop_header_symbols}")
+	if(NOT "${_VeroScriptInterop_c_symbols}" STREQUAL "${_VeroScriptInterop_source_symbols}")
 		message(FATAL_ERROR "The C11 header test must reference every public ABI function exactly once")
 	endif()
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

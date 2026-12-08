@@ -4,7 +4,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { AnalysisSettings, compileFields, CompileOptions, containsPath, readAnalysisSettings, readRuntimeSettings, readSettings, RuntimeSettings, Settings } from './configuration';
-import { Runtime, RuntimeResolver } from './runtime';
+import { Runtime, RuntimeResolutionError, RuntimeResolver } from './runtime';
 
 export interface SourceContext {
 	readonly uri: vscode.Uri;
@@ -77,8 +77,26 @@ export async function saveDocuments(context: SourceContext, options: CompileOpti
 	return !vscode.workspace.textDocuments.some(document => document.isDirty && participating(document, context, options));
 }
 
+function runtimeSelectionMessage({ candidate, requiredVersion }: RuntimeResolutionError): string {
+	if (!candidate) return vscode.l10n.t('No VeroScript Runtime for version {0} was found on PATH.', requiredVersion);
+	if (candidate.version !== undefined && candidate.detail === undefined) {
+		return vscode.l10n.t('The VeroScript Runtime at {0} reports version {1}. Version {2} is required.',
+			candidate.path, candidate.version, requiredVersion);
+	}
+	return vscode.l10n.t('Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}',
+		candidate.path, candidate.version ?? vscode.l10n.t('Unknown'), requiredVersion, candidate.detail ?? '');
+}
+
+export class RuntimeSelectionError extends Error {
+	constructor(failure: RuntimeResolutionError, readonly uri?: vscode.Uri) {
+		super(runtimeSelectionMessage(failure));
+	}
+}
+
 export class Services {
-	constructor(readonly output: vscode.LogOutputChannel) {}
+	constructor(readonly output: vscode.LogOutputChannel, requiredRuntimeVersion: string) {
+		this.resolver = new RuntimeResolver(requiredRuntimeVersion);
+	}
 
 	context(uri: vscode.Uri, file?: string): ResourceContext {
 		return resourceContext(uri, file);
@@ -105,14 +123,41 @@ export class Services {
 	}
 
 	async runtime(context: RuntimeContext): Promise<Runtime> {
-		return this.resolver.resolve(context.settings.runtimePath);
+		return this.resolveRuntime(context.settings.runtimePath, context.uri);
+	}
+
+	async resolveRuntime(root: string, uri?: vscode.Uri): Promise<Runtime> {
+		try {
+			return await this.resolver.resolve(root);
+		}
+		catch (error)
+		{
+			if (error instanceof RuntimeResolutionError) {
+				throw new RuntimeSelectionError(error, uri);
+			}
+			throw error;
+		}
+	}
+
+	reportRuntimeError(error: unknown): boolean {
+		if (!(error instanceof RuntimeSelectionError)) return false;
+		this.output.error(error.message);
+		const select = vscode.l10n.t('Select Runtime');
+		void vscode.window.showErrorMessage(vscode.l10n.t('VeroScript: {0}', error.message), select).then(choice => {
+			if (choice === select) {
+				return vscode.commands.executeCommand('veroscript.selectRuntime', error.uri);
+			}
+			return undefined;
+		});
+		return true;
 	}
 
 	report(error: unknown): void {
+		if (this.reportRuntimeError(error)) return;
 		const message = error instanceof Error ? error.message : String(error);
 		this.output.error(message);
 		void vscode.window.showErrorMessage(vscode.l10n.t('VeroScript: {0}', message));
 	}
 
-	readonly resolver = new RuntimeResolver();
+	readonly resolver: RuntimeResolver;
 }

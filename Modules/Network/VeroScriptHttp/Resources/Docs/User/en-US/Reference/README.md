@@ -2,7 +2,7 @@
 
 Shared frontend installation and backend-selection rules are specified in [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/en-US/index.md#backend-selection).
 
-`vs-http` depends on the matching `vs-network`, not WebSocket or JSON. Native registration ID is http, script namespace http, CMake target VeroScript::Http; optional Bindings supplies VeroScript::HttpBindings with the matching Core. Load network first, then http and declare visible dependencies. Native public headers expose no curl/Boost types.
+`vs-http` depends on the matching `vs-network`, not WebSocket or JSON. Native registration ID is http, script namespace `VS::Http`, CMake target VeroScript::Http; optional Bindings supplies VeroScript::HttpBindings with the matching Core. Load network first, then http and declare visible dependencies. Native public headers expose no curl/Boost types.
 
 The API supplies buffered/streaming clients and servers, routes, multipart, SSE and files. Script entry points include create_client, create_request, listen, create_response and typed operation result access. Strings preserve binary NUL. Options are value copies and are snapshotted on submission. Operation deadlines, creator-thread completion dispatch, retained-memory accounting and cancellation follow Network. HTTP status 4xx/5xx is not by itself a transport error.
 

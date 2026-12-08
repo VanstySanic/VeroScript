@@ -9,18 +9,18 @@ public:
 
 int main()
 {
-	Network::context context = Network::create_context(false);
-	http::server server = http::listen(context, "127.0.0.1", 0);
-	http::client client = http::create_client(context);
+	VS::Network::context context = VS::Network::create_context(false);
+	VS::Http::server server = VS::Http::listen(context, "127.0.0.1", 0);
+	VS::Http::client client = VS::Http::create_client(context);
 	CompletionCount count = CompletionCount();
-	http::operation incoming = server.accept(5000);
-	incoming.on_complete([count](http::operation completed) mutable -> void
+	VS::Http::operation incoming = server.accept(5000);
+	incoming.on_complete([count](VS::Http::operation completed) mutable -> void
 	{
 		assert(completed.error_code() == 0); completed.exchange().reply(200, "completion", 5000); count.value += 1;
 	});
-	http::request request = http::create_request("GET", "http://127.0.0.1:" + to_string(server.port()) + "/");
-	http::operation outgoing = client.send(request);
-	outgoing.on_complete([count](http::operation completed) mutable -> void
+	VS::Http::request request = VS::Http::create_request("GET", "http://127.0.0.1:" + to_string(server.port()) + "/");
+	VS::Http::operation outgoing = client.send(request);
+	outgoing.on_complete([count](VS::Http::operation completed) mutable -> void
 	{
 		assert(completed.error_code() == 0); assert(completed.response().status() == 200); assert(completed.response().body() == "completion"); count.value += 1;
 	});

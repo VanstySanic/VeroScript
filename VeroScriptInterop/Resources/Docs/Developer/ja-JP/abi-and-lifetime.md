@@ -12,7 +12,7 @@
 
 ABI version、runtime semantic version、capability bit、execution backend、run mode、package kind、value kind、status code は別 field です。ABI query function は個別に返します。binding が ABI value を product version のように表示または比較してはいけません。
 
-現在の `VS_INTEROP_ABI_VERSION` は `0x00000101` (0.1.1) で、`(major << 16) | (minor << 8) | patch` としてエンコードします。メジャーに 16 ビット、マイナーとパッチに各 8 ビットを使用します。C# と CPython のアダプターは完全一致を要求します。能力ビットや `struct_size` に従う末尾フィールドの追加は、このバージョン検査を省略する根拠にはなりません。ABI 変更は製品ごとのパッケージバージョンとは独立して審査してください。
+現在の `VS_INTEROP_ABI_VERSION` は `0x00000102` (0.1.2) で、`(major << 16) | (minor << 8) | patch` としてエンコードします。メジャーに 16 ビット、マイナーとパッチに各 8 ビットを使用します。C# と CPython のアダプターは完全一致を要求します。能力ビットや `struct_size` に従う末尾フィールドの追加は、このバージョン検査を省略する根拠にはなりません。ABI 変更は製品ごとのパッケージバージョンとは独立して審査してください。
 
 各 operation は該当時 ABI status を返します。last-error buffer は operation-level failure 用です。structured diagnostic は session diagnostic API で読み、presentation boundary でのみ format します。
 
@@ -24,7 +24,7 @@ C header は C と C++ の両方から compile/link されるため calling conv
 
 ## セッションの JIT キャッシュ拡張
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE` は session cache limit/statistic export を gate します。この extension は `vs_interop_jit_policy` に `reuse_session_code` を append します。original 32-byte layout 向け caller は valid のままで reuse enabled を default で受けます。current caller は full structure を送り byte を zero にできます。明示的 opt-out を許しつつ ABI 0.1.1 を保持します。
+現在の完全な `vs_interop_jit_policy` を渡します。`reuse_session_code` を 1 にするとコード再利用が有効になり、0 にすると無効になります。
 
 再利用は対応する通常の Run、EvalOnce、関数呼び出しに適用され、コンパイル状態を保持します。VM のグローバルやスクリプトオブジェクトは保持しません。永続セッションでも、互換バックエンドと安定したバインディングのリビジョンがあれば再利用できます。インターセプターや変更コールバックを変更すると保持コードは無効になります。実効バックエンドが VM の場合はこのキャッシュを使いません。制御付き実行は互換キャッシュと制御識別情報を保持し、累積コンパイル予算を共有できます。試行回数・キャッシュ項目予算がゼロなら計数は無制限ですが、保持メモリ上限は有効です。`vs_interop_session_set_jit_cache_limits` はコンテキストを無効化します。既定上限は 8 MiB/32 MiB、ゼロは該当リソースの保持を禁止します。制御付き Mixed は既定で VM を使い、測定後に `enable_controlled_mixed` で有効化します。明示的な JIT 選択は独立です。バックエンドの `VS_INTEROP_JIT_CAP_CONTROLLED_EXECUTION` と実行統計 `controlled_native_executions` を確認し、未対応または VM 優先の入口では制御付き VM 経路を維持します。
 
@@ -64,10 +64,7 @@ host の callback data は破棄完了まで生存させてください。
 UTF-16 view の割り当て失敗は出力引数を変更せず `OUT_OF_MEMORY` を返します。
 再試行ではすべてのコード単位を保持し、以後の読み取りはキャッシュを再利用します。
 
-Console callback は C ABI version を変更せず session-options の末尾に追加されます。
-完全な末尾フィールドだけを読み、旧 options も有効です。query/control は端末操作を
-記述し、任意の write callback は改行を追加せず元の UTF-8 バイトを受け取ります。
-既存の callback lifetime と worker thread の規則を適用します。
+オプションを指定する場合は、現在の完全な `vs_interop_session_options` を渡します。query と control は端末操作を記述します。任意の write コールバックは元の UTF-8 バイトを受け取ります。コールバックの有効期間とワーカースレッドの規則が適用されます。
 
 マクロの回帰テストは公開 C ABI で、オブジェクト形式・関数形式・可変引数マクロを
 再エクスポートするライブラリを構築、解析、インポートして実行します。デバッグ情報の
@@ -79,7 +76,7 @@ Console callback は C ABI version を変更せず session-options の末尾に�
 ApplyConfig での保持、作成スレッド制限、プロセッサーと解放コールバックからの設定再入を
 確認します。メソッドを生成して呼び出し、4 種類の診断重大度と主となるエラー、サービス
 消去後の生成無効化を検証します。ネイティブ作成関数には一致する Core C++ SDK が必要です。
-追加の 5 個の C エクスポートは ABI 0.1.1 と既存の診断レイアウトを保ちます。
+追加の 5 個の C エクスポートは ABI 0.1.2 と既存の診断レイアウトを保ちます。
 
 テストは ApplyConfig 中のサービス関数オブジェクトのコピーと破棄も検証します。
 設定の再入は拒否され、コピー時のメモリ確保失敗は `OUT_OF_MEMORY` を返し、

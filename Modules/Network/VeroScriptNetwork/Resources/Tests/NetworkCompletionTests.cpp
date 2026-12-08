@@ -93,17 +93,17 @@ static bool Called(const FNativeCallContext& C, FValue&, std::string&)
 	return true;
 }
 static const char* Model = R"VS(
-Network::context context=Network::create_context(true);
-Network::tcp_listener listener=nullptr;
-Network::operation pending=nullptr;
-Network::operation escaped=nullptr;
+VS::Network::context context=VS::Network::create_context(true);
+VS::Network::tcp_listener listener=nullptr;
+VS::Network::operation pending=nullptr;
+VS::Network::operation escaped=nullptr;
 class Watch {public:int tag=73;~Watch(){record_destroyed();}};
 void prepare(){
- listener=Network::listen(context,"127.0.0.1",0);
+ listener=VS::Network::listen(context,"127.0.0.1",0);
  pending=listener.accept(5000);
  Watch w=Watch();
- Network::context owner=context;
- pending.on_complete([w,owner](Network::operation completed)mutable->void{
+ VS::Network::context owner=context;
+ pending.on_complete([w,owner](VS::Network::operation completed)mutable->void{
   assert(w.tag==73 && completed.done());
   assert(completed.message_id()=="network.cancelled");
   escaped=completed;
@@ -114,8 +114,8 @@ void prepare(){
 void cancel(){pending.cancel();}
 int64 pump(){context.poll();return context.dispatch(64);}
 bool escaped_ok(){return escaped.done() && escaped.message_id()=="network.cancelled";}
-Network::context get_context(){return context;}
-Network::operation get_pending(){return pending;}
+VS::Network::context get_context(){return context;}
+VS::Network::operation get_pending(){return pending;}
 )VS";
 static void Run(
     const std::string& Path, EExecutionBackend Backend, const std::shared_ptr<const IJitBackendFactory>& Factory)
@@ -231,11 +231,11 @@ static void Run(
 	CHECK(!Session.IsLoaded());
 	const std::string FaultModel = std::string(Model) + R"VS(
 void prepare_fault(){
- Network::operation first=Network::resolve(context,"localhost",80,5000);
- Network::operation second=Network::resolve(context,"localhost",80,5000);
+ VS::Network::operation first=VS::Network::resolve(context,"localhost",80,5000);
+ VS::Network::operation second=VS::Network::resolve(context,"localhost",80,5000);
  first.cancel();second.cancel();
- first.on_complete([](Network::operation op)->void{record_called();});
- second.on_complete([](Network::operation op)->void{record_called();});
+ first.on_complete([](VS::Network::operation op)->void{record_called();});
+ second.on_complete([](VS::Network::operation op)->void{record_called();});
 }
 void check_fault(bool allocation){assert(check_dispatch_failure(allocation));}
 )VS";
@@ -252,19 +252,19 @@ void check_fault(bool allocation){assert(check_dispatch_failure(allocation));}
 	Session.Clear();
 	CHECK(!Session.IsLoaded());
 	const auto ClosureStatics = R"VS(
-Network::tcp_listener listener = nullptr;
-Network::operation pending = nullptr;
+VS::Network::tcp_listener listener = nullptr;
+VS::Network::operation pending = nullptr;
 function() -> int saved_counter = []() -> int => 0;
 int observed = 0;
-Network::context saved_context()
+VS::Network::context saved_context()
 {
-	static Network::context context = Network::create_context(true);
+	static VS::Network::context context = VS::Network::create_context(true);
 	return context;
 }
 void prepare_features()
 {
-	Network::context context = saved_context();
-	listener = Network::listen(context, "127.0.0.1", 0);
+	VS::Network::context context = saved_context();
+	listener = VS::Network::listen(context, "127.0.0.1", 0);
 	pending = listener.accept(5000);
 	int total = 40;
 	const int tag = 7;
@@ -274,7 +274,7 @@ void prepare_features()
 		return ++calls + ++count;
 	};
 	saved_counter = counter;
-	pending.on_complete([&target = total, next = counter, owner = context, tag](Network::operation completed) mutable -> void
+	pending.on_complete([&target = total, next = counter, owner = context, tag](VS::Network::operation completed) mutable -> void
 	{
 		assert(completed.done() && completed.message_id() == "network.cancelled");
 		assert(next() == 2 && next() == 4 && tag == 7 && !owner.closed());

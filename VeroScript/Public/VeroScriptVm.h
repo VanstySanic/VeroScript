@@ -110,6 +110,12 @@ namespace VeroScript
 		    std::string& OutError) override;
 		std::string GetCallingModulePath(std::size_t Depth) const override;
 		bool RetainForGeneration(const FValue&, FValueRoot&, std::string& Error) override;
+		bool TryGetRequestedExitCode(std::int32_t& OutCode) const noexcept override
+		{
+			if (!bExitRequested) return false;
+			OutCode = RequestedExitCode;
+			return true;
+		}
 		//~ End IScriptCallInvoker Interface
 
 		//~ Begin IMemoryCallServices Interface

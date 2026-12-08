@@ -2,7 +2,7 @@
 
 Les règles communes d’installation des interfaces et de sélection des fournisseurs sont définies dans [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/fr-FR/index.md#backend-selection).
 
-vs-http 0.1.1 exige vs-network correspondant, sans WebSocket/JSON. ID/namespace http, cible VeroScript::Http ; Bindings ajoute VeroScript::HttpBindings avec Core compatible. Chargez network avant http et déclarez les dépendances ; pas de types curl/Boost publics.
+`vs-http` exige vs-network correspondant, sans WebSocket/JSON. ID `http`, espace de noms script `VS::Http`, cible VeroScript::Http ; Bindings ajoute VeroScript::HttpBindings avec Core compatible. Chargez network avant http et déclarez les dépendances ; pas de types curl/Boost publics.
 
 Clients/serveurs tamponnés ou en flux, routes, multipart, SSE et fichiers utilisent create_client/create_request/listen/create_response et résultats typés. NUL conservé, options copiées puis figées à la soumission. Délais/dispatch propriétaire/durée de vie/quota suivent Network. 4xx/5xx ne signifie pas seul un échec de transport. Les setters remplacent les modes de corps incompatibles ; form active plus/espace explicitement, multipart conserve répétitions/octets. response_builder/reply_response pour réponse tamponnée, add_header/set_header pour ajout/remplacement. Reader/encodeur SSE n’ajoute pas de reconnexion. Le C++ COMPONENTS Json est facultatif.
 

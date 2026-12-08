@@ -247,7 +247,8 @@ internal static partial class Program
 		await File.WriteAllTextAsync(original, "written after commit");
 		await File.WriteAllTextAsync(journal, JsonSerializer.Serialize(new
 		{
-			SchemaVersion = 1, TransactionId = id, Operation = "uninstall", State = "committed",
+			SchemaVersion = InstallerConstants.TransactionJournalSchemaVersion, StageOwnershipVersion = 2,
+			TransactionId = id, Operation = "uninstall", State = "committed",
 			Entries = new[] { new
 			{
 				Destination = root, OriginalDestination = root, OriginalExisted = true,
@@ -315,7 +316,8 @@ internal static partial class Program
 		var journal = Path.Combine(destination, $".veroscript-transaction-{journalId}.json");
 		var recoveryJournal = JsonSerializer.Serialize(new
 		{
-			SchemaVersion = 1, TransactionId = journalId, Operation = "install", State = "prepared",
+			SchemaVersion = InstallerConstants.TransactionJournalSchemaVersion, StageOwnershipVersion = 2,
+			TransactionId = journalId, Operation = "install", State = "prepared",
 			Entries = new[] { new
 			{
 				Destination = recordRoot, OriginalDestination = recordRoot, OriginalExisted = true,

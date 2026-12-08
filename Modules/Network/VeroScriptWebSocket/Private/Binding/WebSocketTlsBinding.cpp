@@ -11,7 +11,7 @@ namespace VeroScript::NetworkBinding
 		using T = ENativeType;
 		using FServer = WebSocket::FServer;
 		using FOptions = WebSocket::FOptions;
-		const char* Name = "websocket::server";
+		const char* Name = "VS::WebSocket::server";
 		if (!Member(
 				S,
 				Api,
@@ -40,7 +40,7 @@ namespace VeroScript::NetworkBinding
 				},
 				Error,
 				Name,
-				{"Network::context", "", "", "Network::tls_options"},
+				{"VS::Network::context", "", "", "VS::Network::tls_options"},
 				true))
 		{
 			return false;
@@ -59,7 +59,7 @@ namespace VeroScript::NetworkBinding
 				Value.Operation = Options(Integer(C, 3));
 				return Start(
 					S,
-					"websocket::operation",
+					"VS::WebSocket::operation",
 					ContextArg(C),
 					[&](auto& Context)
 					{
@@ -69,8 +69,8 @@ namespace VeroScript::NetworkBinding
 					E);
 			},
 			Error,
-			"websocket::operation",
-			{"Network::context", "", "Network::tls_options", ""},
+			"VS::WebSocket::operation",
+			{"VS::Network::context", "", "VS::Network::tls_options", ""},
 			true);
 	}
 } // namespace VeroScript::NetworkBinding

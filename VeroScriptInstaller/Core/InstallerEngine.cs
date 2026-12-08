@@ -428,13 +428,18 @@ public sealed class InstallerEngine
 				return new(fullPath, InstallationProbeState.Invalid);
 			PathSafety.EnsureUnlinkedAncestors(fullPath);
 			var (state, recovery) = await InstallerTransaction.ProbeRootAsync(root, cancellationToken);
-			if (state is not InstallationProbeState.Missing)
+			if (state == InstallationProbeState.Busy)
 				return new(fullPath, state) { Recovery = recovery };
+			if (state == InstallationProbeState.RecoveryRequired)
+			{
+				await InstallerJson.CheckRecoveryRecordSchemaAsync(fullPath, cancellationToken);
+				return new(fullPath, state) { Recovery = recovery };
+			}
 			if (!File.Exists(fullPath))
 			{
 				return new(fullPath, InstallationProbeState.Missing);
 			}
-			var record = await InstallerJson.ReadAsync<InstallationRecord>(fullPath, cancellationToken);
+			var record = await InstallerJson.ReadInstallationRecordAsync(fullPath, cancellationToken);
 			ValidateRecord(record);
 			foreach (var component in record.Components)
 			{
@@ -445,6 +450,10 @@ public sealed class InstallerEngine
 			}
 			await ValidateRecordLocationAndSiblingsAsync(fullPath, record, cancellationToken);
 			return new(fullPath, InstallationProbeState.Installed, record);
+		}
+		catch (InvalidDataException error) when (InstallerErrors.GetCode(error) == InstallerError.UnsupportedDataSchema)
+		{
+			return new(fullPath, InstallationProbeState.UnsupportedDataSchema);
 		}
 		catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException
 			or ArgumentException or NotSupportedException)
@@ -466,7 +475,7 @@ public sealed class InstallerEngine
 	private static async Task<InstallationRecord> ReadValidatedRecordAsync(string fullPath, CancellationToken cancellationToken)
 	{
 		PathSafety.EnsureUnlinkedAncestors(fullPath);
-		var record = await InstallerJson.ReadAsync<InstallationRecord>(fullPath, cancellationToken);
+		var record = await InstallerJson.ReadInstallationRecordAsync(fullPath, cancellationToken);
 		ValidateRecord(record);
 		await ValidateRecordLocationAndSiblingsAsync(fullPath, record, cancellationToken);
 		return record;
@@ -484,6 +493,7 @@ public sealed class InstallerEngine
 			InstallationProbeState.Busy => throw new InvalidOperationException("Another installer is modifying this installation.")
 				.WithInstallerError(InstallerError.Busy),
 			InstallationProbeState.RecoveryRequired => throw InstallerTransaction.RecoveryRequiredException(),
+			InstallationProbeState.UnsupportedDataSchema => throw InstallerErrors.UnsupportedSchema("installation record or transaction journal"),
 			_ => throw new InvalidDataException("The VeroScript installation record is invalid."),
 		};
 	}
@@ -491,6 +501,8 @@ public sealed class InstallerEngine
 	/// <summary>Recovers the selected transaction and returns any backup paths retained by committed cleanup.</summary>
 	public Task<IReadOnlyList<string>> RecoverInstallationAsync(InstallationProbe selection, CancellationToken cancellationToken = default)
 	{
+		if (selection.State == InstallationProbeState.UnsupportedDataSchema)
+			throw InstallerErrors.UnsupportedSchema("installation record or transaction journal");
 		if (selection is not { State: InstallationProbeState.RecoveryRequired, Recovery: { } recovery })
 			throw new InvalidOperationException("Select the interrupted installation before recovering it.");
 		return InstallerTransaction.RecoverForRootsAsync([recovery.Root], _pathIntegration, cancellationToken, _fileAssociations, recovery);
@@ -768,7 +780,7 @@ public sealed class InstallerEngine
 			throw new IOException($"Refusing to replace a non-empty directory not managed by VeroScript: {destination}")
 				.WithInstallerError(InstallerError.DestinationConflict);
 		}
-		var record = await InstallerJson.ReadAsync<InstallationRecord>(marker, cancellationToken);
+		var record = await InstallerJson.ReadInstallationRecordAsync(marker, cancellationToken);
 		ValidateRecord(record);
 		if (!record.ProductId.Equals(incomingProductId, StringComparison.Ordinal))
 		{
@@ -1069,6 +1081,7 @@ public sealed class InstallerEngine
 	{
 		return new InstallationRecord
 		{
+			SchemaVersion = InstallerConstants.InstallRecordSchemaVersion,
 			InstallationId = installationId,
 			ProductId = manifest.ProductId,
 			ProductName = manifest.ProductName,
@@ -1274,7 +1287,7 @@ public sealed class InstallerEngine
 			var root = Path.GetFullPath(component.RootPath);
 			var siblingRecordPath = Path.Combine(root, InstallerConstants.InstallRecordFileName);
 			PathSafety.EnsureUnlinkedAncestors(siblingRecordPath);
-			var siblingRecord = await InstallerJson.ReadAsync<InstallationRecord>(siblingRecordPath, cancellationToken);
+			var siblingRecord = await InstallerJson.ReadInstallationRecordAsync(siblingRecordPath, cancellationToken);
 			ValidateRecord(siblingRecord);
 			if (!RecordsDescribeSameInstallation(record, siblingRecord))
 			{

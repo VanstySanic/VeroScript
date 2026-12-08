@@ -178,7 +178,7 @@ namespace VeroScript::Packages::Detail
 	J LockJson(const FGraph& G, const J& P, const FEnvironmentLayout& L, const J& Registries,
 			   bool Development)
 	{
-		J R = {{"format", "veroscript-lock"},	 {"formatVersion", FormatVersion},
+		J R = {{"format", "veroscript-lock"},	 {"formatVersion", PackageLockFormatVersion},
 			   {"target", TargetJson(L.Target)}, {"development", Development},
 			   {"sources", J::object()},		 {"packages", J::array()}};
 		for (auto I = Registries.begin(); I != Registries.end(); ++I)

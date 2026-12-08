@@ -27,7 +27,7 @@ python Resources/Tools/Packaging/verify-veroscript-release.py --release-director
 `--require-complete`는 대상의 필수 제품 집합을 확인하고 부분 제품을 거부합니다. 실행/장치, 그래픽, 설치 수명 주기, 서명이나 공증 검증을 실행하거나 인증하지 않습니다. `--check-source`는 검사기가 다루는 소스 소유 공개 페이로드를 현재 원본과 추가 비교하며 해당 소스에서 바이너리를 다시 빌드했다는 증거가 아닙니다. 이전의 유효한 새 형식 모음에 기록된 계약만 감사할 때 생략합니다. `--version`은 선택한 모든 제품 참조에 해당 실제 버전을 요구하며 모음 공통 버전이 아닙니다.
 
 ```powershell
-./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource -RequireSignedInstallers
+./Resources/Tools/Packaging/verify-veroscript-release.ps1 -ReleaseDirectory Release -Target win-x64 -RequireComplete -CheckSource
 ```
 
 ## 검증 증거 및 최종 확인

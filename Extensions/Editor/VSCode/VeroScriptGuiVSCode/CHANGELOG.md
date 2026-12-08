@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Use the Runtime verified by the matching VeroScript extension for GUI check, compile and preview tasks.
+- Include the VeroScript 0.4.1 built-in GUI metadata.
+
 ## 0.3.1
 
 - Make unsaved `.vswml` edits available to the language server for scripts in the same project.

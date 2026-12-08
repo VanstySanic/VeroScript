@@ -3,7 +3,7 @@
 
 #include "LuaInternal.h"
 
-namespace VeroScriptLua
+namespace VeroScript::Lua::Detail
 {
 	namespace
 	{
@@ -45,6 +45,7 @@ namespace VeroScriptLua
 			auto& Host = Activate(Op);
 			auto* Package = Pin<vs_interop_package>(Op, 2, PackageType);
 			vs_interop_run_result Result{};
+			Result.struct_size = sizeof(Result);
 			Check(Op, Function(Host.Native, Package, OptionalString(Op.Lua, 3), &Result), &Host);
 			PushResult(Op.Lua, Result);
 			return 1;
@@ -115,6 +116,7 @@ namespace VeroScriptLua
 		Options.host_metadata_count = Op.Metadata.size();
 
 		vs_interop_run_result Result{};
+		Result.struct_size = sizeof(Result);
 		Check(Op, vs_interop_session_build_package_file(Host.Native, Path, &Options, &Op.Buffer, &Result), &Host);
 		PushBytes(L, vs_interop_buffer_view(Op.Buffer));
 		return 1;
@@ -148,6 +150,7 @@ namespace VeroScriptLua
 		auto& Host = Activate(Op);
 		auto* Services = Pin<vs_interop_application_services>(Op, 3, ApplicationServicesType);
 		vs_interop_run_result Result{};
+		Result.struct_size = sizeof(Result);
 		Check(Op, vs_interop_session_load_application(Host.Native, String(Op.Lua, 2), Services, &Result), &Host);
 		PushResult(Op.Lua, Result);
 		return 1;

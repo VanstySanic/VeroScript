@@ -10,7 +10,8 @@ Module Program
 			Throw New ArgumentException("Expected VM backend, standard library, and optional JIT backend paths.")
 		End If
 
-		Require(VeroScriptRuntime.RuntimeVersion.StartsWith("0.3.1 ", StringComparison.Ordinal), "candidate Interop version")
+		Dim expectedVersion = GetType(Program).Assembly.GetName().Version.ToString(3)
+		Require(VeroScriptRuntime.RuntimeVersion.StartsWith(expectedVersion & " ", StringComparison.Ordinal), "candidate Interop version")
 		For Each backend In {VeroScriptExecutionBackend.Vm, VeroScriptExecutionBackend.Mixed, VeroScriptExecutionBackend.Jit}
 			If backend = VeroScriptExecutionBackend.Vm OrElse args.Length = 3 Then
 				TestSession(args, backend)
@@ -47,6 +48,22 @@ Module Program
 					Dim value = context.GetMutableArgument(0)
 					value.Set(value.GetInt32() + 7)
 				End Sub)
+			Dim nestedExitCode As Integer? = Nothing
+			session.RegisterFunction("invoke_script", VeroScriptNativeType.Int32,
+				{New VeroScriptNativeParameter(New VeroScriptNativeType(VeroScriptNativeTypeKind.Function, "fn(int)->int")),
+				 New VeroScriptNativeParameter(VeroScriptNativeType.Int32)},
+				Sub(context, result)
+					Using argument = context.GetArgument(1).Clone()
+						Try
+							Using value = context.InvokeCallable(context.GetArgument(0), argument)
+								result.Set(value.GetInt32())
+							End Using
+						Catch termination As VeroScriptExitException
+							nestedExitCode = termination.ExitCode
+							Throw
+						End Try
+					End Using
+				End Sub)
 
 			session.RegisterExternalSerializer("Counter", 3UI,
 				Sub(context) context.SetSerializedBytes(BitConverter.GetBytes(context.GetField(0UL).Value.GetInt32())),
@@ -61,6 +78,8 @@ Module Program
 "class Counter { public: int value = 31; };
 int twice(int value) { return value * 2; }
 int answer(int value) { int n = increment(value); write_back(ref n); return n; }
+int exit_now(int code) { exit(code); return 99; }
+int check_nested_exit(int code) { function(int)->int f = exit_now; return invoke_script(f, code); }
 string echo(string value) { return value; }
 int main() { print(""{}"", answer(17)); return 0; }"
 			Require(session.LoadSource(source, "vb-host.vs").Success, session.GetLastError())
@@ -74,6 +93,19 @@ int main() { print(""{}"", answer(17)); return 0; }"
 					Require(response.Result.Success AndAlso returned.GetString() = argument.GetString(), "UTF-8 value")
 				End Using
 			End Using
+
+			For Each code In {0, 13}
+				nestedExitCode = Nothing
+				Using argument As New VeroScriptValue(), result As New VeroScriptValue()
+					argument.Set(code)
+					result.Set(77)
+					Dim execution = session.CallFunction("check_nested_exit", {argument}, result)
+					Require(nestedExitCode.HasValue AndAlso nestedExitCode.Value = code, "nested callable exit code")
+					Require(execution.Success AndAlso execution.ExitRequested AndAlso execution.ExitCode = code,
+						"outer structured exit code")
+					Require(result.GetInt32() = 77, "nested exit preserves the return slot")
+				End Using
+			Next
 
 			VerifySerialization(session)
 			VerifyMemory(session)

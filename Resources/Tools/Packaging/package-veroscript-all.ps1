@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
@@ -575,6 +575,7 @@ function Write-CppSdkCMakePackage([string]$RuntimeRoot)
 	Invoke-Checked 'cmake' @(
 		"-DOUTPUT_FILE:FILEPATH=$((Join-Path $CMakeRoot 'VeroScriptCppConfigVersion.cmake').Replace('\', '/'))",
 		"-DPACKAGE_SEMANTIC_VERSION:STRING=$($Versions.Cpp)",
+		'-DPACKAGE_EXACT_VERSION:BOOL=ON',
 		'-DPACKAGE_POINTER_SIZE:STRING=8',
 		'-P', $CMakeVersionWriter)
 }

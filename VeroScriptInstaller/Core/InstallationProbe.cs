@@ -10,6 +10,7 @@ public enum InstallationProbeState
 	RecoveryRequired,
 	Busy,
 	Invalid,
+	UnsupportedDataSchema,
 }
 
 public sealed record InstallationProbe(

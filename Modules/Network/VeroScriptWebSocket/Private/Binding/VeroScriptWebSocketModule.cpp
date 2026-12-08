@@ -18,7 +18,7 @@ namespace VeroScript::WebSocket
 		{
 			static constexpr const char* Id = "websocket";
 			static constexpr const char* DiagnosticId = "websocket.binding";
-			static constexpr const char* OperationType = "websocket::operation";
+			static constexpr const char* OperationType = "VS::WebSocket::operation";
 			static constexpr auto RegisterTypes = &Register;
 		};
 	} // namespace

@@ -57,6 +57,13 @@ export interface RunResult {
 	diagnostics: Diagnostic[];
 }
 
+export interface VeroScriptError extends Error {
+	readonly name: 'VeroScriptError';
+	readonly status: number;
+	/** The exact script exit code for a value-returning call interrupted by exit(code). */
+	readonly exitCode?: number;
+}
+
 export interface PackageBuildOptions {
 	kind?: 'application' | 'library';
 	name?: string;
@@ -131,7 +138,9 @@ export class CallContext {
 	private constructor();
 	get receiver(): object | undefined;
 	getHostObject(value: Value): object;
+	/** Calls a script function. On exit(code), throws a VeroScriptError with exitCode and leaves ref arguments unchanged. */
 	call(name: string, ...args: Input[]): Value;
+	/** Invokes a script function value. Script exit follows {@link CallContext.call}. */
 	invoke(callable: Value, ...args: Input[]): Value;
 }
 
@@ -203,7 +212,7 @@ export class Session {
 	buildPackage(path: string, options?: PackageBuildOptions): RunResult & { bytes?: Uint8Array };
 	/**
 	 * Calls a script function. On exit(code), throws a VeroScriptError with the
-	 * exit code in the message. Host reference arguments retain their values.
+	 * exact exitCode. Host reference arguments retain their values.
 	 * {@link Session.run} exposes exitRequested and exitCode in its result.
 	 */
 	call(name: string, ...args: Input[]): Value;

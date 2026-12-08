@@ -11,10 +11,10 @@ FSchemaReportOptions は既定で収集し MaxIssues=MaxAnnotations=256。error 
 TryValidate/schema.validate は既定注釈設定、既存 MaxIssues/Limits／validate_with_limits は有効です。標準 verbose tree を称する形式ではなくモジュール固有の安定構造です。schema_report は annotation_count/annotation/annotations_truncated、schema_report_options は limits/max_issues/max_annotations/collect_annotations と setter。try_validate_schema_with_options(schema,value,options,ref report,ref error) は通常失敗で report を保持し、取消や wrapper を返せない失敗は native 実行の失敗です。
 
 ```VeroScript
-json::schema schema = json::compile_schema(json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
-json::schema_report_options options = json::schema_report_options();
+VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
+VS::Json::schema_report_options options = VS::Json::schema_report_options();
 options.set_max_annotations(16);
-json::schema_report report = schema.validate_with_options(json::from_int(3), options);
+VS::Json::schema_report report = schema.validate_with_options(VS::Json::from_int(3), options);
 print(report.annotation(0).get("value").as_string());
 ```
 

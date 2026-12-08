@@ -12,7 +12,7 @@
 
 ## TypeScript
 
-[套件資訊清單](../../../../Extensions/Language/TypeScript/package.json)分別登記宿主、前端、轉譯、繫結產生和 AOT 的匯出介面。清單中的 TypeScript 相依項目供原始碼工具使用。原生宿主入口會檢查 JavaScript SDK 版本和功能。使用 CMake 3.25 或更新版本、C++17 和 Core SDK 0.3.1 或更新版本，在宿主上建置 [AOT 產生器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)。AOT 原始碼位於產生器的 `Private` 目錄。
+[套件資訊清單](../../../../Extensions/Language/TypeScript/package.json)分別登記宿主、前端、轉譯、繫結產生和 AOT 的匯出介面。清單中的 TypeScript 相依項目供原始碼工具使用。原生宿主入口會檢查 JavaScript SDK 版本和功能。使用 CMake 3.25 或更新版本、C++17 和 Core SDK 0.4.1 或更新版本，在宿主上建置 [AOT 產生器](../../../../Extensions/Language/TypeScript/VeroScriptTypeScriptAot/CMakeLists.txt)。AOT 原始碼位於產生器的 `Private` 目錄。
 
 <a id="lua"></a>
 

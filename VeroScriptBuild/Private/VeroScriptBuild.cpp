@@ -576,7 +576,7 @@ namespace VeroScript::Build
 				{
 					continue;
 				}
-				for (auto I = fs::recursive_directory_iterator(SearchRoot); I != fs::recursive_directory_iterator(); ++I)
+				for (auto I = fs::recursive_directory_iterator(TreePath(SearchRoot)); I != fs::recursive_directory_iterator(); ++I)
 				{
 					if (Request.CheckCancelled)
 					{
@@ -589,9 +589,15 @@ namespace VeroScript::Build
 					}
 					else if (I->is_regular_file() && SourceExtensions.count(PathUtil::LexicalIdentityKey(NativePathText(Path.extension()))))
 					{
-						if (!P->Inputs.count(NativePathText(Path)))
+						#if defined(_WIN32)
+						// Keep the same input spelling as explicitly resolved paths.
+						const auto Input = PathUtil::FromUtf8(PathUtil::ToUtf8(Path));
+						#else
+						const auto& Input = Path;
+						#endif
+						if (!P->Inputs.count(NativePathText(Input)))
 						{
-							Snapshot(Path, P->Inputs, P->Request.Limits);
+							Snapshot(Input, P->Inputs, P->Request.Limits);
 						}
 					}
 				}

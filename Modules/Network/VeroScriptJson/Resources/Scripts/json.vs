@@ -3,54 +3,54 @@
 
 // Embedded declarations retain their normal compiler phase.
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int>
-	bool mapping_encode(const json::value & input, json::value & output, json::mapping_context context, JsonGuard guard = 0)
+	bool mapping_encode(const VS::Json::value & input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		output = input;
 		return context.visit();
 	}
 }
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int>
-	bool mapping_decode(json::value input, json::value & output, json::mapping_context context, JsonGuard guard = 0)
+	bool mapping_decode(VS::Json::value input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		output = input;
 		return context.visit();
 	}
 }
 // @json-declaration:types
-namespace json
+namespace VS::Json
 {
 	class converter<T>
 	{
 	public:
-		static bool encode(const T& input, json::value & output, json::mapping_context context)
+		static bool encode(const T& input, VS::Json::value & output, VS::Json::mapping_context context)
 		{
-			json::value candidate = json::value();
-			bool success = context.callback_result(veroscript_json_mapping::mapping_encode<int>(ref input, ref candidate, context));
+			VS::Json::value candidate = VS::Json::value();
+			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(ref input, ref candidate, context));
 			if (success)
 			{
 				output = candidate;
 			}
 			return success;
 		}
-		static bool decode(json::value input, T & output, json::mapping_context context)
+		static bool decode(VS::Json::value input, T & output, VS::Json::mapping_context context)
 		{
-			return context.callback_result(veroscript_json_mapping::mapping_decode<int>(input, ref output, context));
+			return context.callback_result(VS::Json::Internal::mapping_decode<int>(input, ref output, context));
 		}
-		static json::value schema_nested(json::mapping_context context)
+		static VS::Json::value schema_nested(VS::Json::mapping_context context)
 		{
-			return veroscript_json_mapping::mapping_schema<int>(type<T>(), context);
+			return VS::Json::Internal::mapping_schema<int>(type<T>(), context);
 		}
-		static bool try_write_with_options(const T& input, json::value & output, json::error & error, json::mapping_options options)
+		static bool try_write_with_options(const T& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			json::value candidate = json::value();
-			bool success = context.callback_result(veroscript_json_mapping::mapping_encode<int>(ref input, ref candidate, context));
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			VS::Json::value candidate = VS::Json::value();
+			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(ref input, ref candidate, context));
 			error = context.error();
 			if (success)
 			{
@@ -58,68 +58,68 @@ namespace json
 			}
 			return success;
 		}
-		static bool try_write(const T& input, json::value & output, json::error & error)
+		static bool try_write(const T& input, VS::Json::value & output, VS::Json::error & error)
 		{
-			return json::converter<T>::try_write_with_options(ref input, ref output, ref error, json::mapping_options());
+			return VS::Json::converter<T>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static json::value write_with_options(const T& input, json::mapping_options options)
+		static VS::Json::value write_with_options(const T& input, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			json::value output = json::value();
-			context.require(veroscript_json_mapping::mapping_encode<int>(ref input, ref output, context));
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			VS::Json::value output = VS::Json::value();
+			context.require(VS::Json::Internal::mapping_encode<int>(ref input, ref output, context));
 			return output;
 		}
-		static json::value write(const T& input)
+		static VS::Json::value write(const T& input)
 		{
-			return json::converter<T>::write_with_options(ref input, json::mapping_options());
+			return VS::Json::converter<T>::write_with_options(ref input, VS::Json::mapping_options());
 		}
-		static bool try_read_with_options(json::value input, T & output, json::error & error, json::mapping_options options)
+		static bool try_read_with_options(VS::Json::value input, T & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			bool success = context.callback_result(veroscript_json_mapping::mapping_decode<int>(input, ref output, context));
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			bool success = context.callback_result(VS::Json::Internal::mapping_decode<int>(input, ref output, context));
 			error = context.error();
 			return success;
 		}
-		static bool try_read(json::value input, T & output, json::error & error)
+		static bool try_read(VS::Json::value input, T & output, VS::Json::error & error)
 		{
-			return json::converter<T>::try_read_with_options(input, ref output, ref error, json::mapping_options());
+			return VS::Json::converter<T>::try_read_with_options(input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static T read_with_options(json::value input, json::mapping_options options)
+		static T read_with_options(VS::Json::value input, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			context.require(veroscript_json_mapping::mapping_validate<int>(type<T>(), input, context));
-			T result = veroscript_json_mapping::mapping_initial<int>(type<T>(), input, context);
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			context.require(VS::Json::Internal::mapping_validate<int>(type<T>(), input, context));
+			T result = VS::Json::Internal::mapping_initial<int>(type<T>(), input, context);
 			context.use_fresh(type<T>().qualified_name);
-			context.require(veroscript_json_mapping::mapping_decode<int>(input, ref result, context));
+			context.require(VS::Json::Internal::mapping_decode<int>(input, ref result, context));
 			return result;
 		}
-		static T read(json::value input)
+		static T read(VS::Json::value input)
 		{
-			return json::converter<T>::read_with_options(input, json::mapping_options());
+			return VS::Json::converter<T>::read_with_options(input, VS::Json::mapping_options());
 		}
-		static json::value schema_with_options(json::mapping_options options, bool input)
+		static VS::Json::value schema_with_options(VS::Json::mapping_options options, bool input)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			context.set_schema_input(input);
-			return context.schema_finish(veroscript_json_mapping::mapping_schema<int>(type<T>(), context));
+			return context.schema_finish(VS::Json::Internal::mapping_schema<int>(type<T>(), context));
 		}
-		static json::value schema()
+		static VS::Json::value schema()
 		{
-			return json::converter<T>::schema_with_options(json::mapping_options(), true);
+			return VS::Json::converter<T>::schema_with_options(VS::Json::mapping_options(), true);
 		}
 	};
 }
 // @json-declaration:types
-namespace json
+namespace VS::Json
 {
 	class custom_converter<T, Adapter>
 	{
 	private:
 		function(Adapter) -> void converter_signature;
 	public:
-		static bool encode(const T& input, json::value & output, json::mapping_context context)
+		static bool encode(const T& input, VS::Json::value & output, VS::Json::mapping_context context)
 		{
-			json::value candidate = json::value();
+			VS::Json::value candidate = VS::Json::value();
 			bool success = context.callback_result(Adapter::encode(ref input, ref candidate, context));
 			if (success)
 			{
@@ -127,7 +127,7 @@ namespace json
 			}
 			return success;
 		}
-		static bool decode(json::value input, T & output, json::mapping_context context)
+		static bool decode(VS::Json::value input, T & output, VS::Json::mapping_context context)
 		{
 			T candidate = Adapter::create(input, context);
 			bool success = context.callback_result(Adapter::decode(input, ref candidate, context));
@@ -137,14 +137,14 @@ namespace json
 			}
 			return success;
 		}
-		static json::value schema_nested(json::mapping_context context)
+		static VS::Json::value schema_nested(VS::Json::mapping_context context)
 		{
 			return Adapter::schema(context);
 		}
-		static bool try_write_with_options(const T& input, json::value & output, json::error & error, json::mapping_options options)
+		static bool try_write_with_options(const T& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			json::value candidate = json::value();
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			VS::Json::value candidate = VS::Json::value();
 			bool success = context.callback_result(Adapter::encode(ref input, ref candidate, context));
 			error = context.error();
 			if (success)
@@ -153,24 +153,24 @@ namespace json
 			}
 			return success;
 		}
-		static bool try_write(const T& input, json::value & output, json::error & error)
+		static bool try_write(const T& input, VS::Json::value & output, VS::Json::error & error)
 		{
-			return json::custom_converter<T, Adapter>::try_write_with_options(ref input, ref output, ref error, json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static json::value write_with_options(const T& input, json::mapping_options options)
+		static VS::Json::value write_with_options(const T& input, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
-			json::value output = json::value();
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
+			VS::Json::value output = VS::Json::value();
 			context.require(Adapter::encode(ref input, ref output, context));
 			return output;
 		}
-		static json::value write(const T& input)
+		static VS::Json::value write(const T& input)
 		{
-			return json::custom_converter<T, Adapter>::write_with_options(ref input, json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::write_with_options(ref input, VS::Json::mapping_options());
 		}
-		static bool try_read_with_options(json::value input, T & output, json::error & error, json::mapping_options options)
+		static bool try_read_with_options(VS::Json::value input, T & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			T candidate = Adapter::create(input, context);
 			bool success = context.callback_result(Adapter::decode(input, ref candidate, context));
 			error = context.error();
@@ -180,47 +180,47 @@ namespace json
 			}
 			return success;
 		}
-		static bool try_read(json::value input, T & output, json::error & error)
+		static bool try_read(VS::Json::value input, T & output, VS::Json::error & error)
 		{
-			return json::custom_converter<T, Adapter>::try_read_with_options(input, ref output, ref error, json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::try_read_with_options(input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static T read_with_options(json::value input, json::mapping_options options)
+		static T read_with_options(VS::Json::value input, VS::Json::mapping_options options)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			T holder = Adapter::create(input, context);
 			context.require(Adapter::decode(input, ref holder, context));
 			return holder;
 		}
-		static T read(json::value input)
+		static T read(VS::Json::value input)
 		{
-			return json::custom_converter<T, Adapter>::read_with_options(input, json::mapping_options());
+			return VS::Json::custom_converter<T, Adapter>::read_with_options(input, VS::Json::mapping_options());
 		}
-		static json::value schema_with_options(json::mapping_options options, bool input)
+		static VS::Json::value schema_with_options(VS::Json::mapping_options options, bool input)
 		{
-			json::mapping_context context = json::mapping_context_create_with_options(options);
+			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			context.set_schema_input(input);
 			return context.schema_finish(Adapter::schema(context));
 		}
-		static json::value schema()
+		static VS::Json::value schema()
 		{
-			return json::custom_converter<T, Adapter>::schema_with_options(json::mapping_options(), true);
+			return VS::Json::custom_converter<T, Adapter>::schema_with_options(VS::Json::mapping_options(), true);
 		}
 	};
 }
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int, T = int>
-	bool mapping_encode(const array<T>& input, json::value & output, json::mapping_context context, JsonGuard guard = 0)
+	bool mapping_encode(const array<T>& input, VS::Json::value & output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		if (!context.visit()) return false;
-		json::builder builder = json::array_builder();
+		VS::Json::builder builder = VS::Json::array_builder();
 		int64 index = 0;
 		for (T item : input)
 		{
 			if (!context.push(to_string(index))) return false;
-			json::value value = json::value();
-			bool success = veroscript_json_mapping::mapping_encode<int>(ref item, ref value, context);
+			VS::Json::value value = VS::Json::value();
+			bool success = VS::Json::Internal::mapping_encode<int>(ref item, ref value, context);
 			context.pop();
 			if (!success) return false;
 			builder.push(value);
@@ -231,10 +231,10 @@ namespace veroscript_json_mapping
 	}
 }
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int, T = int>
-	bool mapping_decode(json::value input, array<T>& output, json::mapping_context context, JsonGuard guard = 0)
+	bool mapping_decode(VS::Json::value input, array<T>& output, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
 		if (input.kind() != 4) return context.fail("Expected a JSON array");
 		if (!context.visit()) return false;
@@ -242,14 +242,14 @@ namespace veroscript_json_mapping
 		for (int64 index = 0; index < input.size(); index++)
 		{
 			if (!context.push(to_string(index))) return false;
-			if (!veroscript_json_mapping::mapping_validate<int>(type<T>(), input.at(index), context))
+			if (!VS::Json::Internal::mapping_validate<int>(type<T>(), input.at(index), context))
 			{
 				context.pop();
 				return false;
 			}
-			T holder = veroscript_json_mapping::mapping_initial<int>(type<T>(), input.at(index), context);
+			T holder = VS::Json::Internal::mapping_initial<int>(type<T>(), input.at(index), context);
 			context.use_fresh(type<T>().qualified_name);
-			bool success = veroscript_json_mapping::mapping_decode<int>(input.at(index), ref holder, context);
+			bool success = VS::Json::Internal::mapping_decode<int>(input.at(index), ref holder, context);
 			context.pop();
 			if (!success) return false;
 			result.push(holder);
@@ -259,23 +259,23 @@ namespace veroscript_json_mapping
 	}
 }
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int>
-	json::value mapping_schema(type<json::value> tag, json::mapping_context context, JsonGuard guard = 0)
+	VS::Json::value mapping_schema(type<VS::Json::value> tag, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
-		return json::object();
+		return VS::Json::object();
 	}
 }
 // @json-declaration:members
-namespace veroscript_json_mapping
+namespace VS::Json::Internal
 {
 	template<JsonGuard = int, T = int>
-	json::value mapping_schema(type<array<T>> tag, json::mapping_context context, JsonGuard guard = 0)
+	VS::Json::value mapping_schema(type<array<T>> tag, VS::Json::mapping_context context, JsonGuard guard = 0)
 	{
-		json::value schema = json::object();
-		schema.set("type", json::from_string("array"));
-		schema.set("items", veroscript_json_mapping::mapping_schema<int>(type<T>(), context));
+		VS::Json::value schema = VS::Json::object();
+		schema.set("type", VS::Json::from_string("array"));
+		schema.set("items", VS::Json::Internal::mapping_schema<int>(type<T>(), context));
 		return schema;
 	}
 }

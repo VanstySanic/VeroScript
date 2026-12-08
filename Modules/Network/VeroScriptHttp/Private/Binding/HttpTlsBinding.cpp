@@ -11,7 +11,7 @@ namespace VeroScript::NetworkBinding
 		using T = ENativeType;
 		using FServer = Http::FServer;
 		using FOptions = Http::FServerOptions;
-		const char* Name = "http::server";
+		const char* Name = "VS::Http::server";
 		if (!Member(
 				S,
 				Api,
@@ -40,7 +40,7 @@ namespace VeroScript::NetworkBinding
 				},
 				Error,
 				Name,
-				{"Network::context", "", "", "Network::tls_options"},
+				{"VS::Network::context", "", "", "VS::Network::tls_options"},
 				true))
 		{
 			return false;

@@ -37,6 +37,43 @@ namespace
 			throw std::runtime_error(Error);
 		}
 	}
+#if defined(_WIN32)
+	void CheckLongArtifactResourceBases()
+	{
+		const auto Directory = "C:/" + std::string(231, 'x') + '/';
+		const auto Markup = Directory + "hello.vswml";
+		const auto Entry = Markup + ".gui.vs";
+		const std::string StyleName = "\xE4\xB8\xBB\xE9\xA2\x98.vswcss";
+		const auto Style = Directory + StyleName;
+		Require(PathUtil::FromUtf8(Markup).root_name() != PathUtil::FromUtf8(Entry).root_name(),
+		    "GUI fixture must cross the Windows path spelling boundary");
+
+		auto Compilation = VeroScriptCompile::CompileSource("int main(){return 0;}", Entry);
+		Require(Compilation.bSuccess && Compilation.Module, Compilation.Error.Message);
+		// Use the same resource markers as markup generation without compiling the GUI framework.
+		Compilation.Module->StringPool.push_back("veroscript.gui.module:" + Markup);
+		Compilation.Module->StringPool.push_back("veroscript.gui.source:" + Style);
+		FPackageBuildOptions Package;
+		Package.PackageName = "gui.long-resources";
+		Package.PackageVersion = 1;
+		Package.bStripDebugInfo = true;
+		std::vector<std::uint8_t> Bytes;
+		std::string Error;
+		Require(BakeGuiApplication(Compilation, Package, Bytes, Error), Error);
+		FPackageData Baked;
+		Require(ReadPackage({Bytes.data(), Bytes.size()}, Baked, Error), Error);
+		const auto& Pool = Baked.Module->StringPool;
+		Require(std::find(Pool.begin(), Pool.end(), "veroscript.gui.baked:gui.long-resources@1/hello.vswml") != Pool.end() &&
+		        std::find(Pool.begin(), Pool.end(), "gui.long-resources@1/" + StyleName) != Pool.end(),
+		    "GUI resource markers must retain artifact-relative paths");
+		FGuiAssetOptions Assets;
+		Assets.Resources.push_back("D:/" + std::string(245, 'x') + "/outside.png");
+		Require(!BakeGuiApplication(Compilation, Package, Assets, Bytes, Error) &&
+		        Error == "gui.artifact.failure: gui.artifact.nonportable_resource_base",
+		    "GUI artifact accepted a resource on a different Windows volume");
+	}
+#endif
+
 	class FCommands final : public ICommandLineExtensionService
 	{
 	public:
@@ -213,6 +250,13 @@ int main(int Argc, char** Argv)
 		if (Argc == 2 && std::string_view(Argv[1]) == "--bake-sdk-fixture")
 		{
 			BakeInstalledRuntimeFixture();
+			return 0;
+		}
+#endif
+#if defined(_WIN32)
+		if (Argc == 2 && std::string_view(Argv[1]) == "--check-artifact-resource-bases")
+		{
+			CheckLongArtifactResourceBases();
 			return 0;
 		}
 #endif

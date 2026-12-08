@@ -10,7 +10,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Response;
-		if (!ValueType<Http::FResponse>(S, "http::response_builder", Response, Error))
+		if (!ValueType<Http::FResponse>(S, "VS::Http::response_builder", Response, Error))
 		{
 			return false;
 		}
@@ -31,10 +31,10 @@ namespace VeroScript::NetworkBinding
 					Http::FResponse Value;
 					Value.Status = static_cast<std::uint32_t>(Status);
 					Value.Body = Bytes(String(C, 1));
-					return Make(S, "http::response_builder", std::move(Value), Out, E);
+					return Make(S, "VS::Http::response_builder", std::move(Value), Out, E);
 				},
 				Error,
-				"http::response_builder",
+				"VS::Http::response_builder",
 				{},
 				true))
 		{
@@ -84,7 +84,7 @@ namespace VeroScript::NetworkBinding
 				auto& V = This<FHandle<Http::FExchange>>(C);
 				return Start(
 					S,
-					"http::operation",
+					"VS::Http::operation",
 					V.Context,
 					[&](auto&)
 					{
@@ -94,8 +94,8 @@ namespace VeroScript::NetworkBinding
 					E);
 			},
 			Error,
-			"http::operation",
-			{"http::response_builder", ""},
+			"VS::Http::operation",
+			{"VS::Http::response_builder", ""},
 			false,
 			true);
 	}

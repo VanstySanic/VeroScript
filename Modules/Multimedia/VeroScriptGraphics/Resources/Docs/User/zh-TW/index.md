@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics 透過 VS::Graphics 提供裝置、紋理、取樣器、索引幾何與 Renderer2D，公共原生契約不含 SDL/Core 型別。模組與原生服務契約統一使用版本 0.3.1；更新時一併重建宿主及提供者。
+Graphics 透過 VS::Graphics 提供裝置、紋理、取樣器、索引幾何與 Renderer2D，公共原生契約不含 SDL/Core 型別。模組與原生服務契約統一使用版本 0.4.1；更新時一併重建宿主及提供者。
 
 腳本中的資源、能力、尺寸查詢與已完成請求的結果讀取（`GetDevice`、`GetPixels`）標記為 const 方法，可從唯讀的傳值擷取呼叫。繪製、更新、請求輪詢或取消、關閉資源仍需要可寫接收物件。`GetError` 也會輪詢請求；這些主動操作應使用 `mutable` 或可寫參考擷取。
 
@@ -39,7 +39,7 @@ SDL 視窗表面要求 SDR_LINEAR 合成，使混合與清除維持線性色彩�
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptGraphics 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 

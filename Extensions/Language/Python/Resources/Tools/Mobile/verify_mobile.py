@@ -381,7 +381,7 @@ def verify_package(root: Path, evidence: list[Path] | None = None, *, require_de
 				   and report.get("variant") == record["variant"] and report.get("pythonVersion") == record["pythonVersion"]
 				   and report.get("productVersion") == record["productVersion"]
 				   and type(report.get("testCount")) is int and report.get("testCount") == 4
-				   and type(report.get("abiVersion")) is int and report.get("abiVersion") == 0x101]
+				   and type(report.get("abiVersion")) is int and report.get("abiVersion") == 0x102]
 		if require_devices and not matches:
 			raise ValueError(f"Missing matching device test evidence: {record['target']}")
 		if require_devices and platform == "android" and record["architecture"] == "arm64-v8a" and not {4096, 16384}.issubset({r.get("pageSize") for r in matches}):

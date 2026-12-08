@@ -46,7 +46,23 @@ Sans `--upgrade`, l’installation préfère une version verrouillée encore val
 
 `uninstall` accepte les dépendances racines déclarées. Il retire leur exigence et élague les dépendances devenues inutiles aux autres racines, en conservant les dépendances partagées. Retirez ou modifiez une racine dépendante au lieu de désinstaller directement une dépendance seulement transitive. `clean` peut récupérer séparément les générations non référencées après libération des baux actifs.
 
+Lors d’une installation sans verrouillage, le solveur peut essayer un autre candidat qui satisfait les contraintes si le registre confirme l’absence de la liste de versions d’une dépendance ou si cette liste manque dans le cache hors ligne. Si aucune solution ne subsiste, le diagnostic indique le paquet, sa source et la chaîne de dépendances. Un échec de transport ou une archive manquante reste une erreur. Avec `--locked`, l’identité enregistrée est exigée. L’installation échoue si les données nécessaires sont indisponibles.
+
 <a id="retarget-upgraded-core"></a>
+
+Pour migrer depuis un format de paquet antérieur, préparez un nouveau répertoire de projet, par exemple `./app-new`. Copiez les sources, les ressources nécessaires, `veroscript-project.json` et, s’il existe, `veroscript-build.json`. Conservez `veroscript.lock`, `.veroscript/` et les déploiements générés dans l’ancien environnement. Dans la configuration copiée, mettez à jour les versions épinglées et les sources locales pour sélectionner des paquets au format `0.2.1` compatibles avec la cible du nouveau Runtime et ses exigences de build Core. Si le projet définit un répertoire `packageManager.directory` personnalisé, utilisez un nouveau répertoire pour la copie.
+
+Depuis le répertoire parent, utilisez le nouveau Runtime. Si plusieurs installations figurent dans `PATH`, utilisez le chemin complet du nouvel exécutable dans les commandes suivantes. Vérifiez la version indiquée par `--version` avant de lancer `install`.
+
+```sh
+veroscript --version
+veroscript install --path ./app-new
+veroscript verify --path ./app-new
+```
+
+La première installation recrée le fichier de verrouillage et l’état d’installation. Si vous distribuez un instantané de déploiement, régénérez-le dans un nouveau répertoire avec `veroscript deploy --path ./app-new --output ./deployment-new`.
+
+Utilisez la commande suivante pour changer la cible d’un environnement dont les données utilisent déjà les formats actuels.
 
 Après avoir changé la version ou le build de Core sur le même système, la même architecture et dans le même environnement, exécutez `veroscript install --path ./app` avec le nouveau Runtime. Une installation réussie revalide les dépendances et met à jour le verrou pour ce Core. Les archives compatibles peuvent être réutilisées avec leurs empreintes existantes. Exécutez cette opération sans `--locked`, qui exige la cible d’origine. Utilisez un autre verrou pour une cible différente.
 

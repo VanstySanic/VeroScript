@@ -54,6 +54,8 @@ session.RegisterFunction(
 
 `VeroScriptCallContext` コールバック内の `InvokeFunction` と `InvokeCallable` は、セッション操作へ再入せずスクリプト対象を呼び出します。返された所有値は解放してください。借用引数と戻り値ビューは現在のコールバック内だけで有効です。ジェネリック型の複製、等価比較、ハッシュ、サブクラスのプロトコルはファクトリーから設定され、セッションが保持します。
 
+ネストされたスクリプトが `exit(code)` を呼ぶと、`InvokeFunction` と `InvokeCallable` は `VeroScriptExitException` を送出します。`ExitCode` にはゼロを含む正確な終了コードが入ります。外側のセッションは同じ終了を `VeroScriptRunResult` で報告します。ネストされた呼び出しの `ref` 引数スロットは変更されません。
+
 `VeroScriptInterceptContext` は `Unhandled`、`Proceed`、置換結果、`Failed` を扱います。`RegisterExternalSerializer` は外部永続化を登録します。シリアライズ側は `TypeName`、`MutationVersion`、`FieldCount`、`GetField`、`SetBytes`、復元側は `EncodedVersion`、`GetBytes`、`AddField`、`SetError` を提供します。バイト列の型、版、出所を確認してください。この API はパッケージやネイティブライブラリを認証しません。
 
 <!-- docs-navigation -->

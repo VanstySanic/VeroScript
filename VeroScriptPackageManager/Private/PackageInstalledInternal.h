@@ -27,6 +27,7 @@ namespace VeroScript::Packages::Detail
 	J NewProject(const std::string&);
 	J LoadRequirements(const FEnvironmentLayout&, const FWork&, bool AllowMissing);
 	J LoadState(const FEnvironmentLayout&, const FWork&);
+	J LoadLock(const FEnvironmentLayout&, const FWork&);
 	std::set<fs::path> TransactionDestinations(const FEnvironmentLayout&);
 	void ValidateTransactionJournal(const FEnvironmentLayout&, const J&, const FWork&);
 	// Call only after journal validation. Rejects foreign current bytes and reports

@@ -45,9 +45,9 @@ form-data 必须有单份 Content-Disposition、form-data 类型和 name 参数�
 
 ## 脚本接口
 
-`http::make_multipart_reader(context, content_type)` 或
+`VS::Http::make_multipart_reader(context, content_type)` 或
 `make_multipart_reader_with_options(context, content_type, options)` 返回共享 reader。
-`http::make_multipart_options()` 提供独立值选项及对应 getter/setter：
+`VS::Http::make_multipart_options()` 提供独立值选项及对应 getter/setter：
 max_parts、max_header_bytes、max_total_header_bytes、max_part_body_bytes、max_total_body_bytes、
 max_input_bytes、max_preamble_bytes、max_epilogue_bytes。
 

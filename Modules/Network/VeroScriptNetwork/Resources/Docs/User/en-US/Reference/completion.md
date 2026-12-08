@@ -2,7 +2,7 @@
 
 Script value captures follow Core's readonly binding rules. To call a mutating native method on a captured host value, use a `mutable` lambda or a reference capture of a writable binding. Initialization captures and local statics use ordinary Core semantics. A context kept in a local static still belongs to its program generation and closes when that generation retires.
 
-Network::operation, http::operation and websocket::operation accept one on_complete(fn(operation)->void), using delegates, lambdas or bound methods. Core generation roots retain functions/captures. Registering after completion still waits for explicit dispatch and never invokes inline. The callback receives an independently owned operation that can be retained.
+VS::Network::operation, VS::Http::operation and VS::WebSocket::operation accept one on_complete(fn(operation)->void), using delegates, lambdas or bound methods. Core generation roots retain functions/captures. Registering after completion still waits for explicit dispatch and never invokes inline. The callback receives an independently owned operation that can be retained.
 
 context.poll drives only HostDriven I/O; both modes need context.dispatch(max_callbacks) on the creating script thread. The count is completed records handled this batch, 0 runs none and the maximum is 1,048,576. A terminal operation is not proof its completion record is already queued. New records from callbacks wait for another batch; recursion on the same context fails. A callback error fails the current script call without changing network results or rerunning it; later script callbacks in that batch are skipped, including argument/allocation/native failures. Dispatch state resets for later batches. VM work/instruction/cancel/deadline limits remain cooperative and cannot interrupt arbitrary blocking C++ callbacks.
 
@@ -18,10 +18,10 @@ class CompletionFlag
 public:
 	bool done = false;
 };
-Network::context context = Network::create_context(false);
+VS::Network::context context = VS::Network::create_context(false);
 CompletionFlag flag = CompletionFlag();
-Network::operation operation = Network::resolve(context, "localhost", 80, 5000);
-operation.on_complete([flag](Network::operation completed) mutable -> void
+VS::Network::operation operation = VS::Network::resolve(context, "localhost", 80, 5000);
+operation.on_complete([flag](VS::Network::operation completed) mutable -> void
 {
 	assert(completed.done());
 	print(completed.message_id());

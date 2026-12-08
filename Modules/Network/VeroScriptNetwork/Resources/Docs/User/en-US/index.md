@@ -4,7 +4,7 @@ Install the frontend packages for the APIs you use and the selected native backe
 
 <a id="backend-selection"></a>
 
-In scripts, `Network::create_context_with_backend("boost", false)` selects the executor explicitly. HTTP client/server, SSE and WebSocket options use `set_backend` to override the environment default. An empty request inherits `services.<service>.backend`; if it is absent, `auto` tries enabled providers in backend-ID order. Explicit `auto` overrides a configured default; `none` or an explicitly empty configuration value disables the service. Missing required services fail clearly; runtime failures do not replay operations on another backend. `boost` and `curl` are provider IDs, not fixed defaults. C++ consumers supply typed service instances; these script-selection tokens do not replace the instance-matching contract of C++ options.
+In scripts, `VS::Network::create_context_with_backend("boost", false)` selects the executor explicitly. HTTP client/server, SSE and WebSocket options use `set_backend` to override the environment default. An empty request inherits `services.<service>.backend`; if it is absent, `auto` tries enabled providers in backend-ID order. Explicit `auto` overrides a configured default; `none` or an explicitly empty configuration value disables the service. Missing required services fail clearly; runtime failures do not replay operations on another backend. `boost` and `curl` are provider IDs, not fixed defaults. C++ consumers supply typed service instances; these script-selection tokens do not replace the instance-matching contract of C++ options.
 
 `vs-network` · `VeroScript::Network`
 

@@ -18,7 +18,7 @@ Install the published wheel with:
 python -m pip install veroscript
 ```
 
-The extension requires the native Interop ABI to match exactly: `0x00000101` (0.1.1). A mismatch raises `ImportError` when importing `veroscript`. Keep the wheel’s native libraries together; do not replace its Interop library with one from another release. After a successful import, `veroscript.ABI_VERSION` reports the ABI and `veroscript.RUNTIME_VERSION` reports the runtime version.
+The extension requires the native Interop ABI to match exactly: `0x00000102` (0.1.2). A mismatch raises `ImportError` when importing `veroscript`. Keep the wheel’s native libraries together; do not replace its Interop library with one from another release. After a successful import, `veroscript.ABI_VERSION` reports the ABI and `veroscript.RUNTIME_VERSION` reports the runtime version.
 
 The wheel contains the Python extension, the matched Interop library, runtime
 catalogs, type information, and standard-library files. The Python runtime is

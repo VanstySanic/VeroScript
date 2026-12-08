@@ -11,7 +11,7 @@
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptStb 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 

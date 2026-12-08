@@ -248,6 +248,11 @@ namespace VeroScript::Interop
 	const FValue* ReadValue(const ::vs_interop_value* Value,
 	    FSessionState* ExpectedOwner = nullptr);
 	void AssignValue(::vs_interop_value& Value, FValue Data, const ::vs_interop_value* Source = nullptr);
+	void PublishNestedCallValues(
+	    ::vs_interop_value* const* Arguments,
+	    const std::vector<FValue>& Values,
+	    ::vs_interop_value* OutReturn,
+	    const FValue& Return);
 	void ResetValue(::vs_interop_value& Value);
 	vs_interop_value_kind KindOf(const FValue& Value);
 

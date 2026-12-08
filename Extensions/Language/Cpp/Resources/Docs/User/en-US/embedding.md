@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -51,6 +51,8 @@ compilation/execution; a successful `int main` or `exit(n)` may still produce a
 non-zero `ExitCode`. `bExitRequested` is set only by an explicit `exit(n)`,
 including `exit(0)`; an ordinary `int main` return does not set it. Read `Error`
 and `Diagnostics` for failure details.
+
+When a native callback invokes script through `FNativeCallContext::ScriptInvoker`, check `TryGetRequestedExitCode` before using the result or continuing the callback. A successful invocation can request `exit(0)` or another exit code without producing a return value. Return from the callback and let the enclosing execution report the exit in `FRunResult`.
 
 ```cpp
 #include "VeroScriptBytecodeVmAssembly.h"

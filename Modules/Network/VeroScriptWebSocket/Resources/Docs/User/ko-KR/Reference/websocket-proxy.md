@@ -17,10 +17,10 @@ auto operation = WebSocket::FConnection::Connect(context, "wss://example.com/soc
 ```
 
 ```VeroScript
-websocket::options options=websocket::make_options();
+VS::WebSocket::options options=VS::WebSocket::make_options();
 options.set_proxy("http://127.0.0.1:8080", "");
 options.set_timeout(10000);
-websocket::operation opening=websocket::connect_with_options(context,"ws://example.com/socket",options);
+VS::WebSocket::operation opening=VS::WebSocket::connect_with_options(context,"ws://example.com/socket",options);
 ```
 
 <!-- docs-navigation -->

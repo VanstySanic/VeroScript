@@ -1431,7 +1431,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_create(
+    pub fn vs_interop_session_create_abi102(
         options: *const vs_interop_session_options,
         out_session: *mut *mut vs_interop_session,
     ) -> vs_interop_status;
@@ -1460,7 +1460,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_load_source(
+    pub fn vs_interop_session_load_source_abi102(
         session: *mut vs_interop_session,
         source: vs_interop_string_view,
         file_label: vs_interop_string_view,
@@ -1468,14 +1468,14 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_load_file(
+    pub fn vs_interop_session_load_file_abi102(
         session: *mut vs_interop_session,
         file_path: vs_interop_string_view,
         out_result: *mut vs_interop_run_result,
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_run(
+    pub fn vs_interop_session_run_abi102(
         session: *mut vs_interop_session,
         mode: vs_interop_run_mode,
         out_result: *mut vs_interop_run_result,
@@ -1507,7 +1507,7 @@ unsafe extern "C" {
     ) -> u8;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_reload(
+    pub fn vs_interop_session_reload_abi102(
         session: *mut vs_interop_session,
         out_result: *mut vs_interop_run_result,
     ) -> vs_interop_status;
@@ -1519,7 +1519,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_set_jit_policy(
+    pub fn vs_interop_session_set_jit_policy_abi102(
         session: *mut vs_interop_session,
         policy: *const vs_interop_jit_policy,
     ) -> vs_interop_status;
@@ -1531,19 +1531,19 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_jit_cache_limits(
+    pub fn vs_interop_session_get_jit_cache_limits_abi102(
         session: *const vs_interop_session,
         out_limits: *mut vs_interop_jit_cache_limits,
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_jit_cache_stats(
+    pub fn vs_interop_session_get_jit_cache_stats_abi102(
         session: *const vs_interop_session,
         out_stats: *mut vs_interop_jit_cache_stats,
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_last_jit_stats(
+    pub fn vs_interop_session_get_last_jit_stats_abi102(
         session: *const vs_interop_session,
         out_stats: *mut vs_interop_jit_stats,
     ) -> vs_interop_status;
@@ -1569,7 +1569,7 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_load_application(
+    pub fn vs_interop_session_load_application_abi102(
         session: *mut vs_interop_session,
         absolute_path: vs_interop_string_view,
         services: *const vs_interop_application_services,
@@ -1617,7 +1617,7 @@ unsafe extern "C" {
     ) -> vs_interop_byte_view;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_load_package(
+    pub fn vs_interop_session_load_package_abi102(
         session: *mut vs_interop_session,
         package: *mut vs_interop_package,
         logical_path: vs_interop_string_view,
@@ -1625,7 +1625,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_reload_package(
+    pub fn vs_interop_session_reload_package_abi102(
         session: *mut vs_interop_session,
         package: *mut vs_interop_package,
         logical_path: vs_interop_string_view,
@@ -1633,7 +1633,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_build_package_file(
+    pub fn vs_interop_session_build_package_file_abi102(
         session: *mut vs_interop_session,
         source_path: vs_interop_string_view,
         options: *const vs_interop_package_build_options,
@@ -1642,7 +1642,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_call_function(
+    pub fn vs_interop_session_call_function_abi102(
         session: *mut vs_interop_session,
         function_name: vs_interop_string_view,
         arguments: *const *mut vs_interop_value,
@@ -1652,7 +1652,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_call_method(
+    pub fn vs_interop_session_call_method_abi102(
         session: *mut vs_interop_session,
         object: *const vs_interop_value,
         method_name: vs_interop_string_view,
@@ -1663,7 +1663,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_call_method_bypassing_interceptor(
+    pub fn vs_interop_session_call_method_bypassing_interceptor_abi102(
         session: *mut vs_interop_session,
         object: *const vs_interop_value,
         method_name: vs_interop_string_view,
@@ -1691,7 +1691,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_construct_object(
+    pub fn vs_interop_session_construct_object_abi102(
         session: *mut vs_interop_session,
         type_name: vs_interop_string_view,
         arguments: *const *mut vs_interop_value,
@@ -1701,7 +1701,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_field(
+    pub fn vs_interop_session_get_field_abi102(
         session: *mut vs_interop_session,
         object: *const vs_interop_value,
         field_name: vs_interop_string_view,
@@ -1710,7 +1710,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_set_field(
+    pub fn vs_interop_session_set_field_abi102(
         session: *mut vs_interop_session,
         object: *const vs_interop_value,
         field_name: vs_interop_string_view,
@@ -1719,7 +1719,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_global(
+    pub fn vs_interop_session_get_global_abi102(
         session: *mut vs_interop_session,
         global_name: vs_interop_string_view,
         out_value: *mut vs_interop_value,
@@ -1727,7 +1727,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_set_global(
+    pub fn vs_interop_session_set_global_abi102(
         session: *mut vs_interop_session,
         global_name: vs_interop_string_view,
         value: *const vs_interop_value,
@@ -1840,7 +1840,7 @@ unsafe extern "C" {
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_apply_class_defaults(
+    pub fn vs_interop_session_apply_class_defaults_abi102(
         session: *mut vs_interop_session,
         object: *const vs_interop_value,
         out_result: *mut vs_interop_run_result,
@@ -1886,7 +1886,7 @@ unsafe extern "C" {
     ) -> u64;
 }
 unsafe extern "C" {
-    pub fn vs_interop_session_get_diagnostic(
+    pub fn vs_interop_session_get_diagnostic_abi102(
         session: *const vs_interop_session,
         index: u64,
         out_diagnostic: *mut vs_interop_diagnostic,
@@ -2458,7 +2458,7 @@ unsafe extern "C" {
     ) -> *const vs_interop_value;
 }
 unsafe extern "C" {
-    pub fn vs_interop_intercept_context_get_target(
+    pub fn vs_interop_intercept_context_get_target_abi102(
         context: *const vs_interop_intercept_context,
         out_target: *mut vs_interop_resolved_method,
     ) -> vs_interop_status;
@@ -2503,7 +2503,7 @@ unsafe extern "C" {
     pub fn vs_interop_callable_is_valid(callable: *const vs_interop_callable) -> u8;
 }
 unsafe extern "C" {
-    pub fn vs_interop_callable_invoke(
+    pub fn vs_interop_callable_invoke_abi102(
         callable: *mut vs_interop_callable,
         arguments: *const *mut vs_interop_value,
         argument_count: u64,
@@ -2546,21 +2546,31 @@ unsafe extern "C" {
         error: vs_interop_string_view,
     );
 }
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone)]
+pub struct vs_interop_nested_result {
+    pub struct_size: u32,
+    pub outcome: u32,
+    pub exit_code: i32,
+    pub reserved: u32,
+}
 unsafe extern "C" {
-    pub fn vs_interop_call_context_invoke_function(
+    pub fn vs_interop_call_context_invoke_function_abi102(
         context: *mut vs_interop_call_context,
         function_name: vs_interop_string_view,
         arguments: *const *mut vs_interop_value,
         argument_count: u64,
         out_return: *mut vs_interop_value,
+        out_result: *mut vs_interop_nested_result,
     ) -> vs_interop_status;
 }
 unsafe extern "C" {
-    pub fn vs_interop_call_context_invoke_callable(
+    pub fn vs_interop_call_context_invoke_callable_abi102(
         context: *mut vs_interop_call_context,
         function_value: *const vs_interop_value,
         arguments: *const *mut vs_interop_value,
         argument_count: u64,
         out_return: *mut vs_interop_value,
+        out_result: *mut vs_interop_nested_result,
     ) -> vs_interop_status;
 }

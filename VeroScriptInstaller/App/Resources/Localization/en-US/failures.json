@@ -12,7 +12,7 @@
   "FailureDestinationConflict": "The destination overlaps another location or contains conflicting files. Choose an empty directory, or move conflicting user files before retrying.",
   "FailureBusy": "Another installer is using this installation. Wait for it to finish and retry.",
   "FailureRecoveryRequired": "An installation transaction is pending. Select it on the location page and recover it before retrying.",
-  "FailureLegacyRecoveryUncertain": "An older installer left an unverified directory. The journal and staged files were kept. Check the files and backups before using the original installer.",
+  "FailureUnsupportedDataSchema": "The installation record or transaction journal uses an unsupported or missing format. Use the original installer or maintenance program, or choose a separate directory for a new installation.",
   "FailurePathRecoveryUncertain": "An interrupted change to the user PATH could not be confirmed. The journal and PATH were kept. Check the recorded values before retrying recovery.",
   "FailureLegacyPathRecoveryUncertain": "The old journal records an intended PATH change without confirming it was applied. PATH, the installation files and the journal were kept. Check the recorded entry before using the original installer.",
   "FailureRollbackContentsChanged": "Rollback could not verify that the published files are unchanged. The files and recovery journal were kept. Review any changes before retrying.",

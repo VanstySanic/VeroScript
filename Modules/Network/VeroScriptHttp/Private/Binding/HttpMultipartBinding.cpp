@@ -17,9 +17,9 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId OptionsType, ReaderType, EventType;
-		if (!ValueType<Http::FMultipartOptions>(S, "http::multipart_options", OptionsType, Error) ||
-			!Type(S, "http::multipart_reader", ReaderType, Error) ||
-			!Type(S, "http::multipart_event", EventType, Error))
+		if (!ValueType<Http::FMultipartOptions>(S, "VS::Http::multipart_options", OptionsType, Error) ||
+			!Type(S, "VS::Http::multipart_reader", ReaderType, Error) ||
+			!Type(S, "VS::Http::multipart_event", EventType, Error))
 		{
 			return false;
 		}
@@ -31,10 +31,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto&, auto& O, auto& E)
 				{
-					return Make(S, "http::multipart_options", Http::FMultipartOptions{}, O, E);
+					return Make(S, "VS::Http::multipart_options", Http::FMultipartOptions{}, O, E);
 				},
 				Error,
-				"http::multipart_options",
+				"VS::Http::multipart_options",
 				{},
 				true))
 		{
@@ -155,12 +155,12 @@ namespace VeroScript::NetworkBinding
 							return false;
 						}
 						return Make(
-							S, "http::multipart_reader", FMultipartValue{Owner, std::move(Reader), {}, {}}, O, E);
+							S, "VS::Http::multipart_reader", FMultipartValue{Owner, std::move(Reader), {}, {}}, O, E);
 					},
 					Error,
-					"http::multipart_reader",
-					WithOptions ? std::vector<std::string>{"Network::context", "", "http::multipart_options"}
-								: std::vector<std::string>{"Network::context", ""},
+					"VS::Http::multipart_reader",
+					WithOptions ? std::vector<std::string>{"VS::Network::context", "", "VS::Http::multipart_options"}
+								: std::vector<std::string>{"VS::Network::context", ""},
 					true))
 			{
 				return false;
@@ -252,10 +252,10 @@ namespace VeroScript::NetworkBinding
 						E = "Multipart reader has no current event";
 						return false;
 					}
-					return Make(S, "http::multipart_event", V.Event, O, E);
+					return Make(S, "VS::Http::multipart_event", V.Event, O, E);
 				},
 				Error,
-				"http::multipart_event") ||
+				"VS::Http::multipart_event") ||
 			!Member(
 				S,
 				EventType,

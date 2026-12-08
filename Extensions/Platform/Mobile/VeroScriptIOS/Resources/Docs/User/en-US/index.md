@@ -26,6 +26,8 @@ On iOS, create a program through `VSMAotProgram.programWithFactory:error:` and c
 
 <a id="ios-application-resources"></a>
 
+For a compiled application, use the matching desktop CLI to create the public `.vsapp` container. Bundle it with the app and pass its bytes as `NSData` to `executePackage:fileLabel:error:` on the worker queue. Use an absolute file label. See [Packages and distribution](../../../../../../../../VeroScriptCli/Resources/Docs/User/en-US/packages.md).
+
 Link the static `VeroScriptIOS.xcframework` with Foundation/libc++; its module also exposes `VeroScriptInterop.h` for C ABI consumers. Copy the standard library without flattening its directories. In the example, `stdlibURL` is the checked URL of that deployed directory and `cacheURL` is an existing, writable, app-owned directory. Call on a host worker queue. The engine copies configuration, including `sourceResources`; absolute virtual labels must match imports. Recreate the engine when resources change.
 
 ```objc

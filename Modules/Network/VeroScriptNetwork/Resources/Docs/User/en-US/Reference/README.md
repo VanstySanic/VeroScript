@@ -2,7 +2,7 @@
 
 Shared frontend installation and backend-selection rules are specified in [Network](../index.md#backend-selection).
 
-`vs-network` supplies contexts, operations, URLs, DNS, TCP/UDP, byte pipes, file execution and shared TLS; Http and WebSocket remain independent modules. Native registration ID is `network`, script namespace `Network`, CMake target `VeroScript::Network`. Bindings require the matching Core; a native SDK does not require Core. Http/WebSocket pin the matching Network package; for offline installation declare its local archive explicitly.
+`vs-network` supplies contexts, operations, URLs, DNS, TCP/UDP, byte pipes, file execution and shared TLS; Http and WebSocket remain independent modules. Native registration ID is `network`, script namespace `VS::Network`, CMake target `VeroScript::Network`. Bindings require the matching Core; a native SDK does not require Core. Http/WebSocket pin the matching Network package; for offline installation declare its local archive explicitly.
 
 FUrl::TryResolve follows RFC 3986 section 5 for authority-based network URLs. Only literal path dot segments normalize; repeated slashes, percent escapes and query/fragment dots remain. Empty query differs from absent query; an empty reference inherits the query and removes the old fragment. An authority with empty path becomes `/`; opaque URIs such as g:h are rejected. Failure preserves output. Percent coding is once per byte; form mode explicitly maps plus/space and strings preserve NUL.
 

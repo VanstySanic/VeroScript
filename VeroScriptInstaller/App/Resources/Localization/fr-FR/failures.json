@@ -12,7 +12,7 @@
   "FailureDestinationConflict": "La destination chevauche un autre emplacement ou contient des fichiers en conflit. Choisissez un dossier vide ou déplacez les fichiers utilisateur concernés.",
   "FailureBusy": "Un autre programme d’installation utilise cette installation. Attendez qu’il se termine, puis réessayez.",
   "FailureRecoveryRequired": "Une transaction est en attente. Sélectionnez-la sur la page de destination et récupérez-la avant de réessayer.",
-  "FailureLegacyRecoveryUncertain": "Une ancienne installation a laissé un dossier dont l’origine reste incertaine. Le journal et les fichiers préparés sont conservés. Vérifiez les fichiers et les sauvegardes avant d’utiliser l’installateur d’origine.",
+  "FailureUnsupportedDataSchema": "Le registre d’installation ou le journal de transaction utilise un format absent ou incompatible. Utilisez le programme d’installation ou de maintenance d’origine, ou choisissez un répertoire distinct pour une nouvelle installation.",
   "FailurePathRecoveryUncertain": "Impossible de confirmer une modification interrompue du PATH utilisateur. Le PATH et le journal sont conservés. Vérifiez les valeurs enregistrées avant de relancer la récupération.",
   "FailureLegacyPathRecoveryUncertain": "L’ancien journal indique une modification prévue du PATH sans confirmer son application. Le PATH, les fichiers et le journal sont conservés. Vérifiez l’entrée consignée avant d’utiliser l’installateur d’origine.",
   "FailureRollbackContentsChanged": "La restauration n’a pas pu vérifier que les fichiers publiés sont restés intacts. Les fichiers et le journal sont conservés. Vérifiez les modifications avant de réessayer.",

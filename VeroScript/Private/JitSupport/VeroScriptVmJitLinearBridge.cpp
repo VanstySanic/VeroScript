@@ -2791,6 +2791,10 @@ namespace VeroScript
 		}
 		std::string RootFailure;
 		const bool RootsCleaned = ValueScope.Previous || DrainNativeValueRoots(RootFailure);
+		if (bHasError || bHasPendingScriptException || bExitRequested)
+		{
+			return false;
+		}
 		if (!bCallbackOk)
 		{
 			return NativeFailure(std::move(NativeDiagnostic), std::move(OutError), NativeName);

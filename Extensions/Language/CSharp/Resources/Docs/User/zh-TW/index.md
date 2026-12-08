@@ -4,7 +4,7 @@ C# 原始碼產生、bundle 與 NativeAOT 邊界請參閱 [C# AOT](aot.md)。
 
 `VeroScriptCSharp` 是面向 .NET、支援 NativeAOT 的 VeroScript Interop C ABI 配接器，提供工作階段、值、回呼、宿主繫結、套件、反射、在地化和 JIT 統計。託管套件以 .NET 8 和 .NET 9 為目標；原生 `VeroScriptInterop` 是分開部署的受信任輸入，必須與處理程序架構相符。
 
-目前 Interop ABI 為 `0x00000101`（ABI 0.1.1）。託管配接器要求 ABI 版本完全一致。建立工作階段前可檢查 `VeroScriptRuntime.AbiVersion`；託管套件與原生 Interop 應來自匹配的發佈版本。
+目前 Interop ABI 為 `0x00000102`（ABI 0.1.2）。託管配接器要求 ABI 版本完全一致。建立工作階段前可檢查 `VeroScriptRuntime.AbiVersion`；託管套件與原生 Interop 應來自匹配的發佈版本。
 
 ```CSharp
 using System;

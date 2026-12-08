@@ -12,7 +12,7 @@ namespace VeroScript::Platform
 {
 	inline constexpr const char* ServiceId = "platform";
 	inline constexpr const char* ContractId = "veroscript.platform";
-	inline constexpr char ModuleVersion[] = "0.3.1";
+	inline constexpr char ModuleVersion[] = "0.4.1";
 	inline constexpr const char* ContractVersion = ModuleVersion;
 	inline constexpr std::int64_t MaxWaitMilliseconds = 50;
 	inline constexpr std::int64_t MaxRumbleMilliseconds = 65535;

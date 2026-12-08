@@ -2,6 +2,8 @@
 
 先安装 **VeroScript**，再安装 **VeroScript GUI**。本地主插件需要支持工具 API 1，应配套更新。GUI 插件负责 `.vswml`、`.vswcss`；`.vs`、LSP、DAP、Runtime 选择和编译设置由主插件负责。颜色跟随 VS Code 主题。
 
+GUI 任务使用同版本基础扩展验证的 Runtime。遇到 Runtime 错误时，可通过通知中的 **选择 Runtime** 选择配套安装。
+
 对使用 GUI API 的 `.vs` 文件，请在项目中安装并启用配套的 `vs-gui` 包。主插件的 Runtime 语言服务器会发现该包。需要为语言分析另行选择环境时，使用主插件的 `veroscript.lsp.environmentPath`。
 
 配套 Runtime 的语言服务器已在分析项目时，打开的 `.vswml` 缓冲区会用于分析导入它的 `.vs` 文件。标记编辑和结构提示仍由 VeroScript GUI 提供。原生 GUI 错误显示在标记文件的对应位置。原生结构诊断存在时，省略与其匹配的本地结构提示。

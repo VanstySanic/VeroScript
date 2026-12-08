@@ -11,6 +11,7 @@ pub struct Error {
 	pub status: u32,
 	pub message: String,
 	pub diagnostics: Vec<Diagnostic>,
+	exit_code: Option<i32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,22 @@ impl Error {
 			status,
 			message: message.into(),
 			diagnostics: Vec::new(),
+			exit_code: None,
+		}
+	}
+
+	/// Returns the exact code when the script exited before returning a value.
+	pub fn exit_code(&self) -> Option<i32> {
+		self.exit_code
+	}
+
+	pub(crate) fn script_exit(code: i32) -> Self {
+		Self {
+			exit_code: Some(code),
+			..Self::new(
+				sys::VS_INTEROP_STATUS_ENGINE_ERROR,
+				format!("script exited with code {code} before returning a value"),
+			)
 		}
 	}
 

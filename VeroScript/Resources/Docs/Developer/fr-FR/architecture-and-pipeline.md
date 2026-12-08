@@ -2,7 +2,7 @@
 
 [Backends VM remplaçables](vm-backends.md)
 
-L’identifiant du bytecode est fixe : `VSBC`. La version du format suit celle du produit, actuellement `0.3.1`. Régénérez les artefacts des anciennes versions de développement.
+Le bytecode utilise l’identifiant fixe `VSBC` et un format doté de sa propre version. Régénérez les artefacts des anciennes versions de développement avec les outils correspondants.
 
 Le cœur possède l’implémentation du langage : lexer, parser, AST, préprocesseur, compilateur, bytecode, VM, génération de code, JIT, modules, paquets, débogage, liaisons hôte, réflexion, sérialisation, concurrence, mutation et localisation.
 

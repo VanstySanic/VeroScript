@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Runtime、CoreSDK、Interop、Resources 直接归集合根；Cpp、CSharp、Pyth
 各业务、各目标允许独立版本；`ReleaseVersions.json` 提供默认配置，不是集合统一版本。公共分发也有自己的明确版本，平台更新不得静默覆盖仍被其他目标引用的公共内容。索引固定实际选择的版本及清单摘要，不隐式解析“最新”。NuGet、wheel、sdist、插件和二进制保留真实版本；禁止只改文件名或伪造平台标签。
 
 原生版本、业务版本、公共 ABI、构建身份及包格式版本分别记录。Cpp/Core、GUI 附加插件/基础插件及模块依赖按实际版本、ABI、构建身份或库摘要核对。已对外发布的同一包身份不得悄悄替换为不同内容；本地未发布候选的重建必须更新摘要并重做受影响验收，产品版本策略仍需明确。
+
+VeroScript 新的数据格式系列采用 `major.minor.patch` 时，补丁号从 `1` 开始。既有 ABI 和服务协议继续遵循各自的版本规则。
 
 同一生态包身份必须对应唯一内容，不能把同 ID/版本的不同 NuGet 或 sdist 放进多个平台目录，再依赖目录名区分。多目标差异使用生态本身的 TFM、RID、ABI 或平台标签表达；无法合并时须明确定义不同分发身份，不破坏既有包 ID 与版本契约。
 

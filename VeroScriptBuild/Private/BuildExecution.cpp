@@ -4,6 +4,7 @@
 #include "BuildInternal.h"
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptPackageContracts.h"
 #include "VeroScriptProgramPreparation.h"
 #include "VeroScriptExecutable.h"
 #include "VeroScriptVersion.h"
@@ -81,6 +82,13 @@ namespace VeroScript::Build
 		fs::path TargetRoot(const FBuildPlan::FImpl& P, const std::string& N)
 		{
 			return PathUtil::FromUtf8(NativePathText(PathUtil::FromUtf8(P.OutputRoot) / P.Request.Profile / P.PlatformId / N));
+		}
+		std::string RelativeBuildPath(const fs::path& Path, const fs::path& Root)
+		{
+			// A single Win32 extended prefix changes the lexical root name.
+			const auto Relative = PathUtil::ToUtf8(TreePath(Path).lexically_relative(TreePath(Root)));
+			Safe(Relative);
+			return Relative;
 		}
 		FArtifact Resolve(const J& V, const FBuildPlan::FImpl& P,
 		    const std::map<std::string, std::map<std::string, FArtifact>>& Produced,
@@ -398,7 +406,7 @@ namespace VeroScript::Build
 			{
 				const auto Rel = O.at("path").get<std::string>();
 				Safe(Rel);
-				const auto Path = Root / PathUtil::FromUtf8(Rel);
+				const auto Path = Absolute(Rel, Root);
 				if (O.at("sha256") != Fingerprint(Path, L))
 				{
 					Fail("output-modified", "previous output was modified outside this build", NativePathText(Path));
@@ -794,7 +802,8 @@ namespace VeroScript::Build
 					}
 					else if (A.Type == "directory" && Under(PathUtil::FromUtf8(Entry.Path), PathUtil::FromUtf8(A.Path)))
 					{
-						EntryName = PathUtil::ToUtf8(PathUtil::FromUtf8(F.at("to").get<std::string>()) / PathUtil::FromUtf8(Entry.Path).lexically_relative(PathUtil::FromUtf8(A.Path)));
+						const auto Relative = RelativeBuildPath(PathUtil::FromUtf8(Entry.Path), PathUtil::FromUtf8(A.Path));
+						EntryName = F.at("to").get_ref<const std::string&>() + "/" + Relative;
 					}
 				}
 				if (EntryName.empty())
@@ -1029,9 +1038,11 @@ namespace VeroScript::Build
 				{
 					Fail("component-type", "bundled component must be a directory", Field);
 				}
-				const auto ManifestPath = PathUtil::FromUtf8(Component.Path) / (Field == std::string("runtime") ? "veroscript-runtime.json" : "veroscript-deployment.json");
+				const bool Runtime = std::string_view(Field) == "runtime";
+				const auto ManifestPath = PathUtil::FromUtf8(Component.Path) / (Runtime ? "veroscript-runtime.json" : "veroscript-deployment.json");
 				const auto M = Parse(Read(ManifestPath, P.Request.Limits), P.Request.Limits);
-				if (M.value("formatVersion", "") != "0.1.1" || M.value("format", "") != (Field == std::string("runtime") ? "veroscript-runtime" : "veroscript-deployment"))
+				if (M.value("formatVersion", "") != (Runtime ? "0.1.1" : Packages::DeploymentFormatVersion) ||
+				    M.value("format", "") != (Runtime ? "veroscript-runtime" : "veroscript-deployment"))
 				{
 					Fail("component-format", "unsupported bundled component descriptor", NativePathText(ManifestPath));
 				}
@@ -1461,7 +1472,8 @@ namespace VeroScript::Build
 					for (const auto& O : P.Outputs.at(N))
 					{
 						auto A = O.second;
-						A.Path = NativePathText(Staging / PathUtil::FromUtf8(A.Path).lexically_relative(FinalRoot));
+						const auto Relative = RelativeBuildPath(PathUtil::FromUtf8(A.Path), FinalRoot);
+						A.Path = NativePathText(Absolute(Relative, Staging));
 						C.Outputs.emplace(O.first, A);
 						fs::create_directories(PathUtil::FromUtf8(A.Path).parent_path());
 					}
@@ -1498,15 +1510,15 @@ namespace VeroScript::Build
 				J Outputs = J::array();
 				for (const auto& O : P.Outputs.at(N))
 				{
-					const auto Relative = PathUtil::FromUtf8(O.second.Path).lexically_relative(FinalRoot);
-					const auto File = Staging / Relative;
+					const auto Relative = RelativeBuildPath(PathUtil::FromUtf8(O.second.Path), FinalRoot);
+					const auto File = Absolute(Relative, Staging);
 					Physical(File);
 					if ((O.second.Type == "directory") != fs::is_directory(File))
 					{
 						Fail("output-type", "provider output has the wrong file or directory type", NativePathText(File));
 					}
 					const auto Hash = Fingerprint(File, Limits);
-					Outputs.push_back({{"name", O.first}, {"path", PathUtil::ToUtf8(Relative)}, {"sha256", Hash}, {"kind", O.second.Kind}, {"type", O.second.Type}});
+					Outputs.push_back({{"name", O.first}, {"path", Relative}, {"sha256", Hash}, {"kind", O.second.Kind}, {"type", O.second.Type}});
 					auto A = O.second;
 					A.Identity = Hash;
 					A.Owner = Lease;

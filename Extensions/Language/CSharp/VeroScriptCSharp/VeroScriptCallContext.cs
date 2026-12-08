@@ -97,6 +97,8 @@ public sealed unsafe class VeroScriptCallContext
 		HasError = true;
 	}
 
+	/// <summary>Invokes a script function and returns its value.</summary>
+	/// <exception cref="VeroScriptExitException">The script requested exit.</exception>
 	public VeroScriptValue InvokeFunction(string name, params VeroScriptValue[] arguments)
 	{
 		_scope.ThrowIfUnavailable();
@@ -106,16 +108,17 @@ public sealed unsafe class VeroScriptCallContext
 			? stackalloc nint[arguments.Length]
 			: new nint[arguments.Length];
 		using var handlesLifetime = new NativeLifetime(ValueHandleMarshaller.Copy(arguments, handles, nameof(arguments),
-			"Arguments cannot contain null."));
+			"Arguments cannot contain null."), mayInvokeCallbacks: true);
 		var result = new VeroScriptValue();
 		try
 		{
+			var completion = NewNestedResult();
 			fixed (nint* data = handles)
 			{
-				VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_call_context_invoke_function(
-								_handle, functionName.View, data, (ulong)handles.Length, result.Handle), $"invoke nested function '{name}'");
+				VeroScriptStatus status = NativeMethods.vs_interop_call_context_invoke_function(
+					_handle, functionName.View, data, (ulong)handles.Length, result.Handle, &completion);
+				CheckReturned(status, completion, $"invoke nested function '{name}'");
 			}
-
 			return result;
 		}
 		catch
@@ -125,33 +128,54 @@ public sealed unsafe class VeroScriptCallContext
 		}
 	}
 
+	/// <summary>Invokes a script callable and returns its value.</summary>
+	/// <exception cref="VeroScriptExitException">The script requested exit.</exception>
 	public VeroScriptValue InvokeCallable(VeroScriptValue functionValue, params VeroScriptValue[] arguments)
 	{
-		using var nativeLifetime = new NativeLifetime(this, functionValue);
 		_scope.ThrowIfUnavailable();
 		ArgumentNullException.ThrowIfNull(functionValue);
 		ArgumentNullException.ThrowIfNull(arguments);
+		using var nativeLifetime = new NativeLifetime(this, functionValue);
 		Span<nint> handles = arguments.Length <= ValueHandleMarshaller.StackAllocationThreshold
 			? stackalloc nint[arguments.Length]
 			: new nint[arguments.Length];
 		using var handlesLifetime = new NativeLifetime(ValueHandleMarshaller.Copy(arguments, handles, nameof(arguments),
-			"Arguments cannot contain null."));
+			"Arguments cannot contain null."), mayInvokeCallbacks: true);
 		var result = new VeroScriptValue();
 		try
 		{
+			var completion = NewNestedResult();
 			fixed (nint* data = handles)
 			{
-				VeroScriptValue.ThrowIfFailed(NativeMethods.vs_interop_call_context_invoke_callable(
-								_handle, functionValue.Handle, data, (ulong)handles.Length, result.Handle),
-								"invoke nested callable");
+				VeroScriptStatus status = NativeMethods.vs_interop_call_context_invoke_callable(
+					_handle, functionValue.Handle, data, (ulong)handles.Length, result.Handle, &completion);
+				CheckReturned(status, completion, "invoke nested callable");
 			}
-
 			return result;
 		}
 		catch
 		{
 			result.Dispose();
 			throw;
+		}
+	}
+
+	private static NativeNestedResult NewNestedResult() => new()
+	{
+		StructSize = (uint)sizeof(NativeNestedResult),
+		Outcome = NativeNestedOutcome.Failed
+	};
+
+	private static void CheckReturned(VeroScriptStatus status, NativeNestedResult result, string operation)
+	{
+		VeroScriptValue.ThrowIfFailed(status, operation);
+		if (result.Outcome == NativeNestedOutcome.Exited)
+		{
+			throw new VeroScriptExitException(result.ExitCode);
+		}
+		if (result.Outcome != NativeNestedOutcome.Returned)
+		{
+			throw new VeroScriptException(VeroScriptStatus.InternalError, "Invalid nested VeroScript call outcome.");
 		}
 	}
 }

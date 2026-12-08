@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from veroscript_package_format import package_manifest_format
 from veroscript_jit import build_cache, cmake_enabled
 
 
@@ -113,7 +114,7 @@ def stage_backend(build: Path, destination: Path, package_tool: Path, config: st
 				 for index, path in enumerate(sorted(destination.iterdir()))
 				 if path.is_file() and path != library and path.suffix in {'.dll', '.so', '.dylib'}]
 	manifest = {
-		'format': 'veroscript-package', 'formatVersion': '0.1.1',
+		'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
 		'name': 'vs-bytecode-vm', 'version': descriptor['version'],
 		'description': 'Official VeroScript bytecode interpreter backend.',
 		'licenseFile': 'LICENSE',
@@ -145,7 +146,7 @@ def verify_installable_backend(entries, package_version: str, target: str) -> No
 		libraries = manifest['entries'].get('libraries', [])
 		expected_entry = {'service': 'vm', 'id': 'vs-bytecode', 'contract': 'vm', 'path': library,
 						  'libraries': [item['id'] for item in libraries]}
-		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
+		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != package_manifest_format()
 				or manifest.get('name') != 'vs-bytecode-vm' or manifest.get('version') != package_version
 				or (manifest['target'].get('os'), manifest['target'].get('arch')) != platform
 				or not manifest['target'].get('coreBuild') or not manifest['target'].get('environment')

@@ -200,6 +200,127 @@ int good() { return 42; }
 }
 
 #[test]
+fn nested_callback_distinguishes_return_exit_and_failure() -> Result<()> {
+	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+	enum Outcome {
+		Returned(i32),
+		Exited(i32),
+		Failed(u32),
+	}
+
+	let cases = [
+		("ReturnZero", Outcome::Returned(0)),
+		("ExitZero", Outcome::Exited(0)),
+		("ExitThirteen", Outcome::Exited(13)),
+		("FailNested", Outcome::Failed(sys::VS_INTEROP_STATUS_ENGINE_ERROR)),
+	];
+	let integer = NativeType::new(sys::VS_INTEROP_NATIVE_INT32);
+	let mut callable = NativeType::new(sys::VS_INTEROP_NATIVE_FUNCTION);
+	callable.name = "fn(ref int)->int".into();
+	let mut by_ref = Parameter::new("value", integer.clone());
+	by_ref.passing = Passing::Ref;
+	let params = [Parameter::new("target", callable), by_ref];
+
+	for route in ["named", "argument", "value"] {
+		for (name, expected) in cases {
+			let mut session = Session::new()?;
+			let observation = Arc::new(Mutex::new(None));
+			let captured = Arc::clone(&observation);
+			session.register_function("host_nested", &integer, &params, move |context, out| {
+				context.argument_mut(1)?.set(Scalar::I32(25))?;
+				let mut args = [Value::from_scalar(Scalar::I32(7))?];
+				let nested = match route {
+					"named" => context.invoke(name, &mut args),
+					"argument" => context.invoke_argument(0, &mut args),
+					_ => {
+						let function = context.argument(0)?.to_owned()?;
+						context.invoke_function_value(function.as_ref(), &mut args)
+					}
+				};
+				let outcome = match &nested {
+					Ok(value) => Outcome::Returned(value.as_ref().i32()?),
+					Err(error) => error
+						.exit_code()
+						.map_or(Outcome::Failed(error.status), Outcome::Exited),
+				};
+				let pending = if matches!(outcome, Outcome::Exited(_)) {
+					context
+						.invoke("MustNotRun", &mut [])
+						.err()
+						.and_then(|error| error.exit_code())
+				}
+				else
+				{
+					None
+				};
+				*captured.lock().unwrap() = Some((outcome, args[0].as_ref().i32()?, pending));
+				out.assign(nested?.as_ref())
+			})?;
+			session.load_source(
+				&format!(
+					r#"
+int ReturnZero(ref int value) {{ value = 91; return 0; }}
+int ExitZero(ref int value) {{ value = 91; exit(0); return 0; }}
+int ExitThirteen(ref int value) {{ value = 91; exit(13); return 0; }}
+int FailNested(ref int value) {{ value = 91; assert(value == 0); return 0; }}
+int MustNotRun() {{ exit(99); return 0; }}
+int Reuse() {{ return 42; }}
+int dispatch(ref int value) {{
+    function(ref int)->int f = {name};
+    return host_nested(f, ref value);
+}}
+int main() {{ int value = 17; int result = dispatch(ref value); return value == 25 ? result : 123; }}
+"#
+				),
+				"nested-completion.vs",
+			)?;
+
+			let expected_exit = match expected {
+				Outcome::Exited(code) => Some(code),
+				_ => None,
+			};
+			let returned = matches!(expected, Outcome::Returned(_));
+			let nested_observation = Some((expected, if returned { 91 } else { 7 }, expected_exit));
+			let run = session.run(RunMode::Script);
+			assert_eq!(*observation.lock().unwrap(), nested_observation, "{route}:{name}");
+			match expected {
+				Outcome::Returned(value) => {
+					let run = run?;
+					assert!(!run.exit_requested);
+					assert_eq!(run.exit_code, value);
+				}
+				Outcome::Exited(code) => {
+					let run = run?;
+					assert!(run.exit_requested);
+					assert_eq!(run.exit_code, code);
+				}
+				Outcome::Failed(status) => {
+					let error = run.unwrap_err();
+					assert_eq!(error.status, status);
+					assert_eq!(error.exit_code(), None);
+				}
+			}
+			*observation.lock().unwrap() = None;
+			let mut args = [Value::from_scalar(Scalar::I32(17))?];
+			let call = session.call("dispatch", &mut args);
+			assert_eq!(*observation.lock().unwrap(), nested_observation, "{route}:{name}");
+			match expected {
+				Outcome::Returned(value) => assert_eq!(call?.as_ref().i32()?, value),
+				Outcome::Exited(code) => assert_eq!(call.unwrap_err().exit_code(), Some(code)),
+				Outcome::Failed(status) => {
+					let error = call.unwrap_err();
+					assert_eq!(error.status, status);
+					assert_eq!(error.exit_code(), None);
+				}
+			}
+			assert_eq!(args[0].as_ref().i32()?, if returned { 25 } else { 17 });
+			assert_eq!(session.call("Reuse", &mut [])?.as_ref().i32()?, 42);
+		}
+	}
+	Ok(())
+}
+
+#[test]
 fn script_objects_and_retained_callable_lifetime() -> Result<()> {
 	let mut session = Session::new()?;
 	session.set_hot_reload(true)?;

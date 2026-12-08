@@ -4,7 +4,7 @@
 
 <a id="backend-selection"></a>
 
-スクリプトでは `Network::create_context_with_backend("boost", false)` で実行基盤を明示的に選択します。HTTP クライアント／サーバー、SSE、WebSocket のオプションは `set_backend` で環境の選択を上書きします。空の要求は `services.<service>.backend` を継承し、未設定なら `auto` が有効な候補をバックエンド ID 順に試します。明示的な `auto` は設定済みの選択を上書きし、`none` または設定に保存した空値はサービスを無効にします。必要なサービスがなければエラーになり、実行時エラーで別のバックエンドへ処理を再送しません。`boost` と `curl` は提供者 ID であり、固定の既定値ではありません。C++ では型付きサービスインスタンスを渡します。スクリプトの選択トークンは、C++ オプションのインスタンス照合契約を置き換えません。
+スクリプトでは `VS::Network::create_context_with_backend("boost", false)` で実行基盤を明示的に選択します。HTTP クライアント／サーバー、SSE、WebSocket のオプションは `set_backend` で環境の選択を上書きします。空の要求は `services.<service>.backend` を継承し、未設定なら `auto` が有効な候補をバックエンド ID 順に試します。明示的な `auto` は設定済みの選択を上書きし、`none` または設定に保存した空値はサービスを無効にします。必要なサービスがなければエラーになり、実行時エラーで別のバックエンドへ処理を再送しません。`boost` と `curl` は提供者 ID であり、固定の既定値ではありません。C++ では型付きサービスインスタンスを渡します。スクリプトの選択トークンは、C++ オプションのインスタンス照合契約を置き換えません。
 
 `vs-network` · `VeroScript::Network`
 

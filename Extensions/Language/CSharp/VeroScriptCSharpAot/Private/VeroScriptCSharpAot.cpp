@@ -38,7 +38,7 @@
 #include <unordered_set>
 
 #ifndef VEROSCRIPT_CSHARP_AOT_VERSION
-#define VEROSCRIPT_CSHARP_AOT_VERSION "0.3.1"
+#define VEROSCRIPT_CSHARP_AOT_VERSION "0.4.1"
 #endif
 
 namespace VeroScript

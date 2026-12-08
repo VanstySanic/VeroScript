@@ -36,15 +36,15 @@ bCompression 默认 false；打开后参与 permessage-deflate 协商。发送�
 
 ## 脚本入口
 
-    websocket::options options = websocket::make_options();
+    VS::WebSocket::options options = VS::WebSocket::make_options();
     options.set_receive_fragments(true);
     options.set_compression(true);
     options.set_limits(1048576, 2097152, 128);
     options.set_timeout(10000);
     options.set_idle_timeout(60000, true);
-    websocket::operation task = websocket::connect_with_options(context, "ws://127.0.0.1:8080/", options);
+    VS::WebSocket::operation task = VS::WebSocket::connect_with_options(context, "ws://127.0.0.1:8080/", options);
 
-同一选项类型支持 set_tls(Network::tls_options) 与 listen_with_options。选项按值复制，
+同一选项类型支持 set_tls(VS::Network::tls_options) 与 listen_with_options。选项按值复制，
 后续修改不改变已经提交的连接。现有 connect、listen 与 TLS 便利入口继续可用。
 
 连接提供 send_text_fragment(data, final, timeout_ms)、send_binary_fragment、

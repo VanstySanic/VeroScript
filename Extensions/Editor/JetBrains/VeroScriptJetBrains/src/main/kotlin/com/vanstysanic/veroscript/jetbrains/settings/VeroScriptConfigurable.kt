@@ -45,7 +45,8 @@ class VeroScriptConfigurable(private val project: Project) : SearchableConfigura
 			check.isEnabled = false
 			ApplicationManager.getApplication().executeOnPooledThread {
 				val result = runCatching {
-					RuntimeLayout.resolve(project, path).validate()
+					val selected = RuntimeLayout.resolve(project, path)
+					message("runtime.selected", selected.layout.home, selected.version)
 				}
 				ApplicationManager.getApplication().invokeLater({
 					if (!project.isDisposed) {

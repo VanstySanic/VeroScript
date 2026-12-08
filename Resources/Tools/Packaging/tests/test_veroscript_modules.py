@@ -3,8 +3,10 @@
 
 import json
 import copy
+import io
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,6 +15,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_veroscript_release as release_tests
 import test_veroscript_business_release as business_tests
+from veroscript_package_format import package_manifest_format
 from veroscript_modules import module_selection, verify_module_entries, backend_services, module_dependencies, required_notices
 from veroscript_products import FEATURE_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, MODULE_ENTRY_IDS, INSTALLER_BUSINESSES, business_route
 from veroscript_release import archive_entries
@@ -46,6 +49,35 @@ class ModuleReleaseVersionTests(unittest.TestCase):
 
 
 class CompatibleRuntimeTests(unittest.TestCase):
+	def test_official_core_binding_matches_source_version_target_abi_and_exact_build(self):
+		from veroscript_module_packages import COMPAT_ABI, verify_installable_runtime
+		from veroscript_modules import verify_official_feature_core
+		current, previous = '0.4.1', '0.3.1'
+		build = 'a' * 64
+		metadata = {'profile': 'native-script-sdk', 'dependencies': {}, 'bindingCoreVersion': '6.0.0',
+			'bindingCoreNativeVersion': current, 'bindingCoreBuild': build,
+			'requirements': {'core': current, 'dependencies': {}}}
+		verify_official_feature_core(metadata, current)
+		with self.assertRaisesRegex(ValueError, 'require exact Core'):
+			verify_official_feature_core({**metadata, 'requirements': {'core': '>=' + previous, 'dependencies': {}}}, current)
+		with self.assertRaisesRegex(ValueError, 'require exact Core'):
+			verify_official_feature_core({**metadata, 'requirements': None}, current)
+		target = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop',
+			'abis': {COMPAT_ABI: f'native-extension:compat:{"b" * 64}:fixture'}, 'coreBuild': build}
+		manifest = {'name': 'vs-json', 'version': current, 'requires': {'core': current}, 'target': target}
+		modules = {'vs-json': (manifest, 'c' * 64)}
+		host = {**target, 'core': current}
+		verify_installable_runtime(modules, host)
+		for incompatible in ({'core': previous}, {'coreBuild': 'd' * 64}, {'arch': 'arm64'}):
+			with self.subTest(incompatible=incompatible), self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+				verify_installable_runtime(modules, {**host, **incompatible})
+		old_target = {key: value for key, value in target.items() if key != 'coreBuild'}
+		old_target['abis'] = {COMPAT_ABI: f'native-extension:compat:{"e" * 64}:fixture'}
+		old_package = {**manifest, 'version': previous, 'requires': {'core': '>=0.2.1'}, 'target': old_target}
+		verify_installable_runtime({'vs-json': (old_package, 'f' * 64)}, {**old_target, 'core': previous})
+		with self.assertRaisesRegex(ValueError, 'incompatible.*Runtime'):
+			verify_installable_runtime({'vs-json': (old_package, 'f' * 64)}, host)
+
 	def test_runtime_bundle_checks_resource_and_exact_backend_requirements(self):
 		from veroscript_module_packages import NATIVE_DEPENDENCIES, verify_installable_runtime
 		target = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop'}
@@ -229,6 +261,47 @@ class ModuleReleaseTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'en-US/json.json'):
 			verify_module_entries(entries, 'Json', '1.0.0', 'linux-x64')
 
+	def test_source_release_audit_requires_the_bindings_core_version(self):
+		from veroscript_release import verify_release, write_manifest
+		repo = Path(__file__).resolve().parents[4]
+		entries = self.entries('Json')
+		native_version, sdk_version, build = '0.4.1', '6.0.0', 'a' * 64
+		metadata = json.loads(entries['veroscript-module.json'][0])
+		metadata.update(profile='native-script-sdk', bindingCoreVersion=sdk_version,
+			bindingCoreNativeVersion=native_version, bindingCoreBuild=build)
+		exports = 'lib/cmake/VeroScriptJson/VeroScriptJson'
+		entries[exports + 'Config.cmake'] = (f'find_dependency(VeroScript {sdk_version} EXACT CONFIG)\n'
+			f'if(NOT _veroscript_core_build STREQUAL "{build}")\nendif()\n'.encode(), 0o644)
+		entries[exports + 'BindingsTargets.cmake'] = (b'# Bindings targets fixture', 0o644)
+		entries['include/VeroScriptJson/VeroScriptJsonModule.h'] = (b'// Bindings fixture', 0o644)
+		entries['lib/veroscript/modules/libVeroScriptJsonModule.so'] = (release_tests.elf(), 0o755)
+		source = repo / 'Modules/Network/VeroScriptJson'
+		for origin, destination in (('Public', 'include/VeroScriptJson'),
+				('Resources/Localization', 'share/VeroScriptJson/Resources/Localization')):
+			root = source / origin
+			for asset in root.rglob('*'):
+				if asset.is_file():
+					entries[destination + '/' + asset.relative_to(root).as_posix()] = (asset.read_bytes(), 0o644)
+		candidate = self.fixture.repo / '.tmp' / 'official-core-pin'
+		archive = candidate / 'modules/vs-json-1.0.0-linux-x64.tar.gz'
+		archive.parent.mkdir(parents=True)
+		for requirement in (native_version, '>=0.2.1'):
+			metadata['requirements'] = {'core': requirement, 'dependencies': {}}
+			entries['veroscript-module.json'] = (json.dumps(metadata).encode(), 0o644)
+			with tarfile.open(archive, 'w:gz') as output:
+				for name, (data, mode) in entries.items():
+					member = tarfile.TarInfo(archive.name.removesuffix('.tar.gz') + '/' + name)
+					member.size, member.mode = len(data), mode
+					output.addfile(member, io.BytesIO(data))
+			write_manifest(candidate, native_version, 'linux-x64', build,
+				business_versions={'Json': '1.0.0'}, native_version=native_version)
+			verify_release(candidate, businesses={'Json'})
+			if requirement == native_version:
+				verify_release(candidate, repo, businesses={'Json'})
+			else:
+				with self.assertRaisesRegex(ValueError, 'require exact Core'):
+					verify_release(candidate, repo, businesses={'Json'})
+
 	def test_protocol_cannot_bundle_a_second_runtime(self):
 		entries = self.entries('Http')
 		entries['lib/veroscript/modules/libVeroScriptBoostRuntime.so'] = (release_tests.elf(), 0)
@@ -304,7 +377,7 @@ class ModuleReleaseTests(unittest.TestCase):
 		native = {'id': business.lower(), 'path': path, 'linkage': 'dynamic', 'componentVersion': '1.0.0',
 				  'roles': ['bindings', 'compiler'] if business == 'Json' else ['provider'] if business in {'Boost', 'Curl', 'DataChannel'} else ['bindings'],
 				  'catalog': 'catalog/bindings.json', 'libraries': []}
-		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1', 'name': name, 'version': '1.0.0',
+		manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(), 'name': name, 'version': '1.0.0',
 					'licenseFile': 'LICENSE', 'target': {'os': 'linux', 'arch': 'x64', 'environment': 'test',
 						'coreBuild': 'a' * 64, 'abis': {'native-extension': 'test'}},
 					'entries': {'native': [native], 'libraries': []}}
@@ -404,6 +477,9 @@ class ModuleReleaseTests(unittest.TestCase):
 			return result
 
 		verify_installable_entries(entries(manifest), 'Http', '1.0.0', 'linux-x64')
+		with self.assertRaisesRegex(ValueError, 'compatibility ABI or native dependency identity'):
+			verify_installable_entries(entries({**manifest, 'target': {**manifest['target'], 'coreBuild': 'd' * 64}}),
+				'Http', '1.0.0', 'linux-x64')
 		modified = copy.deepcopy(manifest)
 		modified['entries']['native'][0]['coreBuild'] = 'c' * 64
 		with self.assertRaisesRegex(ValueError, 'compatibility ABI or native dependency identity'):

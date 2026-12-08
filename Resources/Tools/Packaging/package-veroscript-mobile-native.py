@@ -19,17 +19,20 @@ from veroscript_release import safe_output, scratch_directory
 from veroscript_mobile_release import source_native_version
 from veroscript_mobile_native import SLICES, sdk_closure, parse_slice_paths, check_build, stage_native_sdk, qualify_sdk, verify_native_cmake_sdk, guard_build_input, validate_ndk
 from veroscript_modules import module_version_options
+from veroscript_mobile_p2p import P2P_PROFILE, openssl_matrix, openssl_settings
 
 
-def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, dependency_prefix=None, network_tls=False, versions=None):
+def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, dependency_prefix=None, network_tls=False,
+					versions=None, qa_p2p=False):
 	"""Pin every cache-sensitive profile option; never inherit desktop defaults."""
-	needed = set().union(*(sdk_closure(business) for business in selected))
+	needed = set().union(*(sdk_closure(business, qa_p2p=qa_p2p) for business in selected))
 	settings = {
 		'CMAKE_INSTALL_LIBDIR': 'lib', 'CMAKE_BUILD_TYPE': 'Release', 'CMAKE_POSITION_INDEPENDENT_CODE': 'ON',
 		'BUILD_TESTING': 'OFF', 'VS_ENABLE_IPO': 'OFF', 'VS_BUILD_VEROSCRIPT_EMBEDDED_ONLY': 'ON',
 		'CMAKE_INTERPROCEDURAL_OPTIMIZATION': 'OFF',
 		'VS_BUILD_VEROSCRIPT_PYTHON_ONLY': 'OFF', 'VS_BUILD_VEROSCRIPT_WEBASSEMBLY_ONLY': 'OFF',
 		'VEROSCRIPT_BUILD_MOBILE_ADAPTERS': 'OFF', 'VEROSCRIPT_BUILD_APPLICATION': 'OFF',
+		'VEROSCRIPT_MOBILE_ENABLE_P2P': 'OFF',
 		'VEROSCRIPT_BUILD_PACKAGE_MANAGER': 'OFF', 'VEROSCRIPT_BUILD_PACKAGE_RUNTIME': 'OFF',
 		'VEROSCRIPT_BUILD_BUILD_SYSTEM': 'OFF', 'VEROSCRIPT_ENABLE_ASMJIT': 'OFF',
 		'VEROSCRIPT_BUILD_ASMJIT_BACKEND': 'OFF', 'VEROSCRIPT_BUILD_VM_BACKEND': 'ON',
@@ -72,6 +75,10 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 	if dependency_prefix:
 		settings.update(CMAKE_PREFIX_PATH=str(dependency_prefix), CMAKE_FIND_ROOT_PATH=str(dependency_prefix),
 			CMAKE_FIND_ROOT_PATH_MODE_PACKAGE='ONLY')
+	if qa_p2p:
+		if dependency_prefix is None:
+			raise ValueError('Private mobile P2P requires a target OpenSSL dependency prefix')
+		settings.update(openssl_settings(dependency_prefix))
 	return ['-S', str(module_root(repo)), '-B', str(build), '-G', generator,
 		*['-D' + key + '=' + value for key, value in settings.items()]]
 
@@ -79,7 +86,9 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument('platform', choices=tuple(SLICES))
-	parser.add_argument('--business', choices=MOBILE_NATIVE_BUSINESSES, action='append')
+	parser.add_argument('--business', choices=(*MOBILE_NATIVE_BUSINESSES, 'DataChannel'), action='append')
+	parser.add_argument('--qa-p2p', action='store_true',
+		help='Build the private DataChannel CMake SDK with its Network and P2P dependencies')
 	parser.add_argument('--repo-root', type=Path, default=repository_root())
 	parser.add_argument('--out-root', type=Path, required=True, help='New directory containing one raw SDK directory per business')
 	parser.add_argument('--versions-file', type=Path)
@@ -90,7 +99,9 @@ def main():
 	parser.add_argument('--cmake', default='cmake')
 	parser.add_argument('--plan', action='store_true')
 	args = parser.parse_args()
-	selected = args.business or list(MOBILE_EMBEDDING_BUSINESSES)
+	selected = args.business or (['DataChannel'] if args.qa_p2p else list(MOBILE_EMBEDDING_BUSINESSES))
+	if (args.qa_p2p and selected != ['DataChannel']) or ('DataChannel' in selected and not args.qa_p2p):
+		parser.error('The private --qa-p2p profile selects only DataChannel')
 	if len(selected) != len(set(selected)):
 		parser.error('Select unique mobile native SDK businesses')
 	repo = module_root(args.repo_root.resolve())
@@ -108,8 +119,9 @@ def main():
 		parser.error('--ndk belongs to Android source builds')
 	if args.plan:
 		print(json.dumps({'previewOnly': True, 'platform': args.platform, 'businesses': selected,
-			'profile': 'C++ static embedding / module native-data SDK', 'slices': SLICES[args.platform],
-			'inputs': 'Complete recorded build matrix, or Android NDK r28c / macOS full Xcode. Curl / Boost TLS source builds require target OpenSSL SDK prefixes.',
+			'profile': P2P_PROFILE if args.qa_p2p else 'C++ static embedding / module native-data SDK', 'slices': SLICES[args.platform],
+			'inputs': ('Complete recorded build matrix with target OpenSSL, or Android NDK r28c / macOS full Xcode and per-slice OpenSSL prefixes.'
+				if args.qa_p2p else 'Complete recorded build matrix, or Android NDK r28c / macOS full Xcode. Curl / Boost TLS source builds require target OpenSSL SDK prefixes.'),
 			'outputs': {business: str(args.out_root / business) for business in selected}}, indent=2))
 		return
 	if config['nativeVersion'] != source_native_version(repo):
@@ -119,15 +131,19 @@ def main():
 	if not builds:
 		if args.platform == 'android' and (args.ndk is None or not (args.ndk / 'build/cmake/android.toolchain.cmake').is_file()):
 			parser.error('Android source builds require --ndk with the pinned NDK toolchain')
-		if ('Curl' in selected or args.network_tls) and not prefixes:
-			parser.error('Curl / Boost TLS source builds require complete --dependency-prefix target OpenSSL SDKs')
+		if ('Curl' in selected or args.network_tls or args.qa_p2p) and not prefixes:
+			parser.error('This source build requires complete --dependency-prefix target OpenSSL SDKs')
 	for path in [*builds.values(), *prefixes.values(), *([args.ndk] if args.ndk else [])]:
 		guard_build_input(path)
 	if args.ndk:
 		validate_ndk(args.ndk)
 	for name, build in builds.items():
-		check_build(repo, build, args.platform, name)
+		check_build(repo, build, args.platform, name, qa_p2p=args.qa_p2p)
+	if args.qa_p2p and not builds:
+		openssl = openssl_matrix(prefixes, args.platform)
 	output = safe_output(repo, repo / args.out_root, component=True)
+	if args.qa_p2p and not output.is_relative_to(repo / '.tmp'):
+		parser.error('Private P2P output must be under .tmp')
 	if output.exists():
 		parser.error('Choose a new raw mobile SDK output directory')
 	if any(output.is_relative_to(path.resolve()) or path.resolve().is_relative_to(output)
@@ -140,21 +156,25 @@ def main():
 			for name, build in builds.items():
 				subprocess.run([args.cmake, *build_arguments(repo, build, args.platform, name, selected,
 					ndk=args.ndk.resolve() if args.ndk else None, dependency_prefix=prefixes.get(name),
-					network_tls=args.network_tls, versions=config['businesses'])], check=True)
+					network_tls=args.network_tls, versions=config['businesses'], qa_p2p=args.qa_p2p)], check=True)
 				# Build the selected public targets; their CMake dependency graph owns
 				# bundled providers. No tests, CLI tools or mobile adapters are built.
-				targets = set().union(*(sdk_closure(business) for business in selected))
+				targets = set().union(*(sdk_closure(business, qa_p2p=args.qa_p2p) for business in selected))
 				targets = {'VeroScript' if b == 'CoreSDK' else 'VeroScriptBytecodeVm' if b == 'Vm' else 'VeroScript' + b for b in targets}
 				subprocess.run([args.cmake, '--build', str(build), '--config', 'Release', '--target', *sorted(targets)], check=True)
+			if args.qa_p2p and openssl != openssl_matrix(prefixes, args.platform):
+				raise ValueError('Mobile P2P OpenSSL inputs changed during the build')
 		staged = work / 'SDKs'
 		for business in selected:
-			stage_native_sdk(repo, staged / business, business, args.platform, builds, config['nativeVersion'])
+			stage_native_sdk(repo, staged / business, business, args.platform, builds, config['nativeVersion'],
+				qa_p2p=args.qa_p2p)
 			qualification = qualify_sdk(repo, staged / business, business, args.platform, builds, work / 'consumers')
 			metadata_path = staged / business / 'mobile-native-sdk.json'
 			metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
 			metadata['consumerValidation'] = qualification
 			metadata_path.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
-			verify_native_cmake_sdk(staged / business, business, args.platform, config['nativeVersion'], repo)
+			verify_native_cmake_sdk(staged / business, business, args.platform, config['nativeVersion'], repo,
+				qa_p2p=args.qa_p2p)
 		output.parent.mkdir(parents=True, exist_ok=True)
 		staged.rename(output)
 	print('Audited raw mobile CMake SDKs: ' + str(output) + '; device/application acceptance remains required')

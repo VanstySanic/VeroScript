@@ -730,8 +730,7 @@ namespace VeroScript::JavaScript
 		SessionStatus(Session, Status, Operation);
 		if (Data.exit_requested)
 		{
-			throw FStatusError(VS_INTEROP_STATUS_ENGINE_ERROR,
-					"Script requested exit with code " + std::to_string(Data.exit_code));
+			throw FStatusError::ScriptExit(Data.exit_code);
 		}
 	}
 

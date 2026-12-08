@@ -544,7 +544,7 @@ class MobileContracts(unittest.TestCase):
 		facade = ModuleType("veroscript")
 		facade.RUNTIME_VERSION = "0.1.1 (bytecode 0.1.1)"
 		facade.__version__ = "0.1.1"
-		facade.ABI_VERSION = 0x101
+		facade.ABI_VERSION = 0x102
 		facade.HOST_PLATFORM = "ios-arm64"
 		native = ModuleType("veroscript._veroscript")
 		native.MOBILE_BUILD_ID = "a" * 64
@@ -705,9 +705,15 @@ file(GENERATE OUTPUT "${{CMAKE_BINARY_DIR}}/contract.txt" CONTENT
 		for index, (item, page_size) in enumerate(((records[0], 4096), (records[0], 16384), (records[1], 4096))):
 			path = self.root / f"report-{index}.json"
 			path.write_text(json.dumps({**item, "schemaVersion": 1, "passed": True, "testCount": 4, "compilerNestingChecked": True,
-									   "abiVersion": 0x101, "pageSize": page_size}), encoding="utf-8")
+									   "abiVersion": 0x102, "pageSize": page_size}), encoding="utf-8")
 			reports.append(path)
 		verify_package(root, reports, require_devices=True)
+		old_abi = read_json(reports[0])
+		old_abi["abiVersion"] = 0x101
+		old_abi_path = self.root / "old-abi-proof.json"
+		old_abi_path.write_text(json.dumps(old_abi), encoding="utf-8")
+		with self.assertRaisesRegex(ValueError, "4 KB and 16 KB"):
+			verify_package(root, [old_abi_path, reports[1], reports[2]], require_devices=True)
 		legacy = read_json(reports[0])
 		del legacy["compilerNestingChecked"]
 		legacy_path = self.root / "legacy-proof.json"

@@ -26,7 +26,7 @@ Ces règles du chargeur fichier/répertoire concernent les chemins explicites, d
 
 C++ utilise `SetJitBackendPath` ; C utilise `vs_interop_session_set_jit_backend` et `vs_interop_session_get_jit_backend_info` ; C# utilise `SetJitBackend` et `GetJitBackendInfo` ; Python utilise `set_jit_backend` et `get_jit_backend_info`. Choisissez séparément la stratégie. Le module reste chargé tant que fabriques, instances, workers ou artefacts exécutables conservés en ont besoin.
 
-Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.3.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
+Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.4.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 

@@ -4,7 +4,7 @@
 
 FScriptError.MessageId/MessageArgs を host diagnostic service に渡せます。通常 JSON error の引数は原詳細と instance JSON Pointer（根は空）の2つ、json.mapping.declaration は詳細1つです。language／catalog 欠落時は基準英語へ fallback し、分類／path を変更しません。表示 metadata の割り当て失敗で元 error を上書きしません。
 
-例外を送出しない `json::error` も、同じ引数規則の `message_id`、`message`、`instance_pointer` を提供します。独立した C++ SDK は Core をリンクせず、グローバルな言語状態も持ちません。インストールした `share/VeroScriptJson/Resources/Localization` をホストのリソースリゾルバーへ登録し、他モジュールのカタログと統合する場合も `json.json` を保持してください。
+例外を送出しない `VS::Json::error` も、同じ引数規則の `message_id`、`message`、`instance_pointer` を提供します。独立した C++ SDK は Core をリンクせず、グローバルな言語状態も持ちません。インストールした `share/VeroScriptJson/Resources/Localization` をホストのリソースリゾルバーへ登録し、他モジュールのカタログと統合する場合も `json.json` を保持してください。
 
 <!-- docs-navigation -->
 

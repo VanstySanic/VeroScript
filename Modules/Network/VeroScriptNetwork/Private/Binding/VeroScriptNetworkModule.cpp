@@ -18,7 +18,7 @@ namespace VeroScript::Network
 		{
 			static constexpr const char* Id = "network";
 			static constexpr const char* DiagnosticId = "network.binding";
-			static constexpr const char* OperationType = "Network::operation";
+			static constexpr const char* OperationType = "VS::Network::operation";
 			static constexpr auto RegisterTypes = &Register;
 		};
 	} // namespace

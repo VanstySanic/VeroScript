@@ -3,8 +3,8 @@
 
 <Project>
 	<PropertyGroup>
-		<VersionPrefix>0.3.1</VersionPrefix>
-		<VeroScriptSdkVersion Condition="'$(VeroScriptSdkVersion)' == ''">0.3.1</VeroScriptSdkVersion>
+		<VersionPrefix>0.4.1</VersionPrefix>
+		<VeroScriptSdkVersion Condition="'$(VeroScriptSdkVersion)' == ''">0.4.1</VeroScriptSdkVersion>
 		<TargetFrameworks>net8.0;net9.0</TargetFrameworks>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>

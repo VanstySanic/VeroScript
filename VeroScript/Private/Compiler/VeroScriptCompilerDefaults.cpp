@@ -1333,7 +1333,7 @@ namespace VeroScript
 			else if (EffectiveFieldType == "float" || EffectiveFieldType == "double")
 			{
 				const bool bFloat32Target = EffectiveFieldType == "float";
-				const auto StoreFloating = [&](const double Value)
+				const auto StoreFloating = [&](const auto Value)
 				{
 					if (bFloat32Target)
 					{
@@ -1343,32 +1343,32 @@ namespace VeroScript
 					else
 					{
 						OutFieldDesc.DefaultValue.Kind = EConstantKind::F64;
-						OutFieldDesc.DefaultValue.F64 = Value;
+						OutFieldDesc.DefaultValue.F64 = static_cast<double>(Value);
 					}
 				};
 				if (OutFieldDesc.DefaultValue.Kind == EConstantKind::I32)
 				{
-					StoreFloating(static_cast<double>(OutFieldDesc.DefaultValue.I32));
+					StoreFloating(OutFieldDesc.DefaultValue.I32);
 					OutFieldDesc.DefaultValue.I32 = 0;
 				}
 				else if (OutFieldDesc.DefaultValue.Kind == EConstantKind::U32)
 				{
-					StoreFloating(static_cast<double>(OutFieldDesc.DefaultValue.U32));
+					StoreFloating(OutFieldDesc.DefaultValue.U32);
 					OutFieldDesc.DefaultValue.U32 = 0;
 				}
 				else if (OutFieldDesc.DefaultValue.Kind == EConstantKind::I64)
 				{
-					StoreFloating(static_cast<double>(OutFieldDesc.DefaultValue.I64));
+					StoreFloating(OutFieldDesc.DefaultValue.I64);
 					OutFieldDesc.DefaultValue.I64 = 0;
 				}
 				else if (OutFieldDesc.DefaultValue.Kind == EConstantKind::U64)
 				{
-					StoreFloating(static_cast<double>(OutFieldDesc.DefaultValue.U64));
+					StoreFloating(OutFieldDesc.DefaultValue.U64);
 					OutFieldDesc.DefaultValue.U64 = 0;
 				}
 				else if (OutFieldDesc.DefaultValue.Kind == EConstantKind::F32 && !bFloat32Target)
 				{
-					StoreFloating(static_cast<double>(OutFieldDesc.DefaultValue.F32));
+					StoreFloating(OutFieldDesc.DefaultValue.F32);
 					OutFieldDesc.DefaultValue.F32 = 0.0f;
 				}
 				else if (OutFieldDesc.DefaultValue.Kind == EConstantKind::F64 && bFloat32Target)

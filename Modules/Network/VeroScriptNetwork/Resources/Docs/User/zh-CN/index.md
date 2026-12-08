@@ -4,7 +4,7 @@
 
 <a id="backend-selection"></a>
 
-脚本用 `Network::create_context_with_backend("boost", false)` 显式选择执行基础。HTTP 客户端／服务端、SSE 和 WebSocket 选项用 `set_backend` 覆盖环境选择。空请求继承 `services.<service>.backend`；未配置时，`auto` 按后端 ID 顺序尝试已启用的提供者。显式 `auto` 覆盖配置默认值，`none` 或配置中明确保存的空值禁用服务。缺少必需服务会明确失败，运行错误不会在另一后端重放操作。`boost`、`curl` 是提供者 ID，不是固定默认值。C++ 消费者传入类型化服务实例；这些脚本选择值不替代 C++ 选项的实例匹配契约。
+脚本用 `VS::Network::create_context_with_backend("boost", false)` 显式选择执行基础。HTTP 客户端／服务端、SSE 和 WebSocket 选项用 `set_backend` 覆盖环境选择。空请求继承 `services.<service>.backend`；未配置时，`auto` 按后端 ID 顺序尝试已启用的提供者。显式 `auto` 覆盖配置默认值，`none` 或配置中明确保存的空值禁用服务。缺少必需服务会明确失败，运行错误不会在另一后端重放操作。`boost`、`curl` 是提供者 ID，不是固定默认值。C++ 消费者传入类型化服务实例；这些脚本选择值不替代 C++ 选项的实例匹配契约。
 
 `vs-network` · `VeroScript::Network`
 

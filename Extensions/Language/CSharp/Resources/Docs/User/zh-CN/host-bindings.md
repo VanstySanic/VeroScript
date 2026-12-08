@@ -49,6 +49,8 @@ metadata 键仍精确匹配，反射保留源代码拼写。精确匹配与忽�
 
 `VeroScriptCallContext` 回调内使用 `GetArgument` 读取只读参数，使用 `GetMutableArgument` 访问已声明的可变引用。将结果写入传入的借用返回值，主动失败使用 `context.SetError(...)`。`ArgumentCount`、`ProgramGeneration`、`GetHostThis<T>()` 提供调用信息。`InvokeFunction`、`InvokeCallable` 可在回调内调用脚本目标，不应改为重入会话操作；返回的拥有值要释放。`VeroScriptHostFunctionDefinition` 可补充参数名、文档、注解、类型参数与泛型宿主对象标志。泛型类型的克隆、相等、哈希和子类协议通过工厂安装，并由会话保留。
 
+嵌套脚本调用 `exit(code)` 时，`InvokeFunction` 和 `InvokeCallable` 会抛出 `VeroScriptExitException`。`ExitCode` 保留确切退出码，包括零。外层会话通过 `VeroScriptRunResult` 报告同一次退出。退出时，嵌套调用的 `ref` 参数槽保持原值。
+
 `VeroScriptInterceptContext` 支持 `Unhandled`、`Proceed`、替换结果或 `Failed`。`RegisterExternalSerializer` 注册外部持久化；序列化上下文提供 `TypeName`、`MutationVersion`、`FieldCount`、`GetField`、`SetBytes`，反序列化上下文提供 `EncodedVersion`、`GetBytes`、`AddField`、`SetError`。`EnumerateObjectReferences` 访问脚本和宿主引用，借用值在每次访问回调返回时失效；`RetainCallable` 创建拥有的函数或闭包引用。须验证字节的类型、版本与来源；这些 API 不认证包或原生库。
 
 <!-- docs-navigation -->

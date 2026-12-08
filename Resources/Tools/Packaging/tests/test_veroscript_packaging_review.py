@@ -356,8 +356,11 @@ Remove-VeroScriptAuxiliaryContent $Stage
 		return source, receipt
 
 	def test_application_and_package_runtime_require_their_joint_sdk_adapter(self):
+		from veroscript_package_format import SDK_HEADER
 		prefix = 'SDK/'
 		entries = {prefix + 'sdk-manifest.json': (b'{"packageRuntime":true,"buildSystem":true}', 0o644)}
+		header = Path(__file__).resolve().parents[4] / 'VeroScriptPackageManager/Public/VeroScriptPackageContracts.h'
+		entries[prefix + SDK_HEADER] = (header.read_bytes(), 0o644)
 		for feature, name, header, libraries in (
 			('application', 'VeroScriptApplication', 'Application/VeroScriptApplication.h', ('VeroScriptApplication', 'VeroScriptApplicationZip')),
 			('package-runtime', 'VeroScriptPackageRuntime', 'PackageManager/VeroScriptPackageManager.h', ('VeroScriptPackageRuntime', 'VeroScriptPackageZip')),
@@ -545,6 +548,18 @@ Remove-VeroScriptAuxiliaryContent $Stage
 		self.assertEqual(len(common['packages']), 6)
 		self.assertEqual(len(common['symbols']), 6)
 		self.assertFalse(plan['optionalArtifacts'])
+
+	def test_mobile_plan_lists_optional_module_symbols_in_the_public_symbols_directory(self):
+		from veroscript_release_plan import release_plan
+		config = {'businesses': {name: '0.1.1' for name in ALL_BUSINESSES}, 'nativeVersion': '0.1.1'}
+		plan = release_plan(self.root, config, ['android', 'ios'], ['Jit', 'Vm', 'Audio'])
+		self.assertEqual(set(plan['optionalArtifacts']), {
+			'Release/Modules/Execution/Jit/android/0.1.1/symbols/vs-asmjit-0.1.1-android-symbols.zip',
+			'Release/Modules/Execution/Vm/android/0.1.1/symbols/vs-bytecode-vm-0.1.1-android-symbols.zip',
+			'Release/Modules/Execution/Vm/ios/0.1.1/symbols/vs-bytecode-vm-0.1.1-ios-symbols.zip',
+			'Release/Modules/Multimedia/Audio/android/0.1.1/symbols/vs-audio-0.1.1-android-symbols.zip',
+			'Release/Modules/Multimedia/Audio/ios/0.1.1/symbols/vs-audio-0.1.1-ios-symbols.zip',
+		})
 
 	def test_module_descriptors_are_not_conflicting_python_distributions(self):
 		from veroscript_business_release import _collection_inventory

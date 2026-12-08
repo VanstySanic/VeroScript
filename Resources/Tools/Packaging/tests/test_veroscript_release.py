@@ -17,6 +17,7 @@ from unittest.mock import patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from veroscript_package_format import package_manifest_format
 from veroscript_release import (PACKAGES, PRODUCTS, WEBASSEMBLY_FILES, archive_entries, archive_member_digest, archive_tree, host_target, native_identity,
 							   publish, safe_output, scratch_directory, verify_release, write_manifest)
 from installer_fixtures import installer_apphost, installer_payload
@@ -244,7 +245,7 @@ class ReleaseContractTests(unittest.TestCase):
 				if category == "vm":
 					files.update({"libVeroScriptVmBytecode.so": elf(arch),
 								  "veroscript-package.json": json.dumps({"format": "veroscript-package",
-									  "formatVersion": "0.1.1", "name": "vs-bytecode-vm", "version": "1.0.0",
+									  "formatVersion": package_manifest_format(), "name": "vs-bytecode-vm", "version": "1.0.0",
 									  "entries": {"backends": [{"service": "vm", "id": "vs-bytecode",
 										  "contract": "vm", "path": "libVeroScriptVmBytecode.so"}]}}).encode()})
 				if category == 'modules':
@@ -386,7 +387,7 @@ class ReleaseContractTests(unittest.TestCase):
 
 	def test_installable_vm_uses_its_dedicated_backend_contract(self):
 		from veroscript_vm import verify_installable_backend
-		manifest = {'format': 'veroscript-package', 'formatVersion': '0.1.1',
+		manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
 					'name': 'vs-bytecode-vm', 'version': '0.1.1', 'licenseFile': 'LICENSE',
 					'target': {'os': 'linux', 'arch': 'x64', 'environment': 'desktop',
 							   'coreBuild': 'c' * 64, 'abis': {'vm': 'matching-contract'}},

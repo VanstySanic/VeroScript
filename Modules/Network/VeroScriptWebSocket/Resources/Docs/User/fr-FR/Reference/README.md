@@ -2,7 +2,7 @@
 
 Les règles communes d’installation des interfaces et de sélection des fournisseurs sont définies dans [Network](../../../../../../VeroScriptNetwork/Resources/Docs/User/fr-FR/index.md#backend-selection).
 
-`vs-websocket` dépend du `vs-network` correspondant. Son ID natif et son espace de noms script sont `websocket` ; la cible CMake est `VeroScript::WebSocket`. Les liaisons facultatives `VeroScript::WebSocketBindings` exigent le Core correspondant. Chargez Network avant WebSocket et déclarez les dépendances visibles. Http, curl et Json ne sont pas obligatoires ; la composition JSON utilise `COMPONENTS Json`.
+`vs-websocket` dépend du `vs-network` correspondant. Son ID natif est `websocket` et son espace de noms script est `VS::WebSocket` ; la cible CMake est `VeroScript::WebSocket`. Les liaisons facultatives `VeroScript::WebSocketBindings` exigent le Core correspondant. Chargez Network avant WebSocket et déclarez les dépendances visibles. Http, curl et Json ne sont pas obligatoires ; la composition JSON utilise `COMPONENTS Json`.
 
 `FConnection` fournit les clients/serveurs ws/wss, les messages texte/binaires, la compression facultative, Pong automatique et des files bornées. Les lectures natives continuent sans réception script en attente, afin de traiter Ping et fermeture. Les délais, la distribution des rappels, les quotas et les durées de vie suivent Network. Un résultat de type incorrect, inachevé ou en échec est refusé ; les options sont des instantanés de valeurs. Déployez BoostRuntime avec les fournisseurs et faites correspondre Core, build, plateforme et chaîne d’outils de tous les composants natifs.
 

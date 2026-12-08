@@ -12,6 +12,8 @@
   "Select a Runtime or open VeroScript output for details.": "請選擇 Runtime，或開啟 VeroScript 輸出查看詳情。",
   "The configured language server requires a trusted workspace.": "使用自訂語言伺服器需要受信任的工作區。",
   "Timed out initializing the language server at {0}.": "初始化語言伺服器 {0} 逾時。",
+  "VS Code requires an open folder to start a terminal in {0}. Open the script folder and try again.": "VS Code 要求先開啟資料夾，才能在 {0} 啟動終端機。請開啟指令碼所在資料夾後再試一次。",
+  "Open Script Folder": "開啟指令碼所在資料夾",
   "Select Runtime": "選擇 Runtime",
   "VeroScript: Attach to Host": "VeroScript: 附加至宿主",
   "Select Script": "選擇指令碼",
@@ -43,5 +45,9 @@
   "Enter both the owner ID and the program ID supplied by the host.": "請輸入宿主提供的擁有者 ID 和程式 ID。",
   "This host does not advertise the required VeroScript capability: {0}.": "宿主未宣告所需的 VeroScript 功能：{0}。",
   "This request does not match the selected VeroScript host debug target.": "此要求與選取的 VeroScript 宿主偵錯目標不符。",
-  "The host has not accepted the prepared program.": "宿主尚未接受預備程式。"
+  "The host has not accepted the prepared program.": "宿主尚未接受預備程式。",
+  "No VeroScript Runtime for version {0} was found on PATH.": "在 PATH 中找不到版本為 {0} 的 VeroScript Runtime。",
+  "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "{0} 處的 VeroScript Runtime 版本為 {1}。需要版本 {2}。",
+  "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "無法使用 {0} 處的 VeroScript Runtime（版本 {1}）。需要版本 {2}。{3}",
+  "Unknown": "未知"
 }

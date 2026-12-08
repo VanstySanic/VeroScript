@@ -1,6 +1,6 @@
 # ピアツーピアメッセージング
 
-Runtime とターゲットに対応した `vs-p2p` と `vs-datachannel` を同じプロジェクトにインストールします。依存関係には `vs-network` が含まれます。プロジェクトを指定する方法やオフラインでの手順は、[パッケージのインストール](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/ja-JP/index.md)を参照してください。ネイティブバインディングにより、そのプロジェクトのスクリプトで `p2p` を使えます。`p2p::create_peer("", options)` は `p2p` の[プロジェクトのサービス選択規則](../../../../../VeroScriptNetwork/Resources/Docs/User/ja-JP/index.md#backend-selection)に従います。既定のバックエンドが未設定なら、有効な互換バックエンドを自動選択します。[DataChannel バックエンド](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ja-JP/index.md)を明示するには `p2p::create_peer("datachannel", options)` を使います。
+Runtime とターゲットに対応した `vs-p2p` と `vs-datachannel` を同じプロジェクトにインストールします。依存関係には `vs-network` が含まれます。プロジェクトを指定する方法やオフラインでの手順は、[パッケージのインストール](../../../../../../../VeroScriptPackageManager/Resources/Docs/User/ja-JP/index.md)を参照してください。ネイティブバインディングにより、そのプロジェクトのスクリプトで `VS::P2P` を使えます。`VS::P2P::create_peer("", options)` は `p2p` の[プロジェクトのサービス選択規則](../../../../../VeroScriptNetwork/Resources/Docs/User/ja-JP/index.md#backend-selection)に従います。既定のバックエンドが未設定なら、有効な互換バックエンドを自動選択します。[DataChannel バックエンド](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ja-JP/index.md)を明示するには `VS::P2P::create_peer("datachannel", options)` を使います。
 
 オフラインでインストールする場合、対応する `vs-network`、`vs-p2p`、`vs-datachannel` の `.vspkg` ファイルのパスを、`p2p-packages.txt` に 1 行ずつ記載します。プロジェクトディレクトリで `veroscript install -r p2p-packages.txt --offline` を実行します。
 
@@ -14,11 +14,11 @@ Runtime とターゲットに対応した `vs-p2p` と `vs-datachannel` を同�
 次の同一プロセス内のループバック例をプロジェクトの `main.vs` として保存し、プロジェクト内で `veroscript main.vs` を実行します。メモリ内でシグナルを転送し、`"hello"` を受信すると終了コード 0 で終了します。プロセスを分ける場合は、メモリ内の転送をアプリケーションのシグナリング経路に置き換えてください。
 
 ```cpp
-void forward_signals(p2p::peer source, p2p::peer destination)
+void forward_signals(VS::P2P::peer source, VS::P2P::peer destination)
 {
 	for (int index = 0; index < 256; ++index)
 	{
-		p2p::signal message = source.next_signal();
+		VS::P2P::signal message = source.next_signal();
 		if (message == nullptr)
 		{
 			return;
@@ -29,14 +29,14 @@ void forward_signals(p2p::peer source, p2p::peer destination)
 
 int main()
 {
-	p2p::peer_options options = p2p::make_peer_options();
+	VS::P2P::peer_options options = VS::P2P::make_peer_options();
 	options.set_timeout_ms(5000);
-	p2p::peer first = p2p::create_peer("", options);
-	p2p::peer second = p2p::create_peer("datachannel", options);
-	p2p::channel outgoing = first.open_channel("demo", "", true, -1, -1);
+	VS::P2P::peer first = VS::P2P::create_peer("", options);
+	VS::P2P::peer second = VS::P2P::create_peer("datachannel", options);
+	VS::P2P::channel outgoing = first.open_channel("demo", "", true, -1, -1);
 	first.start_offer();
 
-	p2p::channel incoming = nullptr;
+	VS::P2P::channel incoming = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		forward_signals(first, second);
@@ -55,7 +55,7 @@ int main()
 
 	bool sent = outgoing.send("hello", false);
 	assert(sent);
-	p2p::message received = nullptr;
+	VS::P2P::message received = nullptr;
 	for (int attempt = 0; attempt < 5000; ++attempt)
 	{
 		received = incoming.receive();

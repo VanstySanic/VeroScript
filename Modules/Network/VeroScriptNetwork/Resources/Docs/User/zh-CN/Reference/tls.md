@@ -2,7 +2,7 @@
 
 通过 `TlsAvailable(context)` 查询所选上下文。HTTPS 服务端与 WSS 使用所选传输服务；curl HTTPS 使用独立的 TLS 实现。关闭 Boost 服务端 TLS 不会关闭 curl HTTPS。
 
-通过 `Network::TlsAvailable(context)` / `Network::tls_available()` 查询实际 TLS 能力。关闭 Network TLS 不关闭 curl 自身的 HTTPS。
+通过 `Network::TlsAvailable(context)` / `VS::Network::tls_available()` 查询实际 TLS 能力。关闭 Network TLS 不关闭 curl 自身的 HTTPS。
 
 ## 配置与调用
 
@@ -16,7 +16,7 @@
 - 客户端按 URL 主机校验对端，DNS 主机使用 SNI；IP 地址使用对应证书身份。
 - 握手受期限管理；关闭 context 会取消握手和后续 I/O。
 
-脚本 `Network::make_tls_options()` 返回值语义配置，提供 `set_trust_pem`、`use_system_trust`、
+脚本 `VS::Network::make_tls_options()` 返回值语义配置，提供 `set_trust_pem`、`use_system_trust`、
 `set_certificate_pem`、`set_private_key_pem` 和 `set_private_key_password`。
 HTTP 与 WebSocket 分别提供 `listen_tls(context, address, port, options)`；
 WebSocket 客户端另有 `connect_tls(context, url, options, timeout)`。

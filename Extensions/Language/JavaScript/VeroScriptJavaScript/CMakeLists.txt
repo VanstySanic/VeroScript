@@ -107,7 +107,7 @@ endif()
 set(_native_manifest "${CMAKE_CURRENT_BINARY_DIR}/package.json")
 file(WRITE "${_native_manifest}" "${_package_manifest}\n")
 
-set(_package_files "${_native_manifest}" index.cjs index.mjs index.d.ts index.d.cts binding-definition.cjs README.md)
+set(_package_files "${_native_manifest}" index.cjs index.mjs index.d.ts index.d.cts binding-definition.cjs)
 set(VEROSCRIPT_JAVASCRIPT_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/veroscript/javascript" CACHE STRING "Node.js package install directory")
 add_custom_target(VeroScriptJavaScriptPackage ALL
 	COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${_package_files} "${_package}/"

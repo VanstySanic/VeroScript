@@ -33,6 +33,11 @@
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.4.1</h3>
+		<ul>
+			<li>Skip incompatible Runtime installations during automatic discovery and report mismatched explicit selections.</li>
+			<li>Use the matching Runtime for language services, script execution and debugging.</li>
+		</ul>
 		<h3>0.3.1</h3>
 		<ul>
 			<li>Analyze scripts with installed project packages through the matching VeroScript 0.3.1 Runtime.</li>

@@ -34,5 +34,6 @@
   "Closing tag {0} does not match {1}.": "結束標籤 {0} 與 {1} 不相符。",
   "Only one root element is supported.": "只支援一個根元素。",
   "Markup nesting exceeds 256 levels.": "標記巢狀深度超過 256 層。",
-  "Unclosed tag: {0}.": "標籤未閉合：{0}。"
+  "Unclosed tag: {0}.": "標籤未閉合：{0}。",
+  "VeroScript GUI requires version {0} of the VeroScript extension. Version {1} is installed.": "VeroScript GUI 需要版本為 {0} 的 VeroScript 擴充功能。已安裝的版本為 {1}。"
 }

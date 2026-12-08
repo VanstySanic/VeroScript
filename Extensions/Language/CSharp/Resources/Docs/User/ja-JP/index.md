@@ -4,7 +4,7 @@ C# ソース生成、bundle、NativeAOT の境界については [C# AOT](aot.md
 
 `VeroScriptCSharp` は安定した VeroScript Interop C ABI を利用する NativeAOT 対応 .NET アダプターです。マネージドセッション、値、callback、ホストバインディング、パッケージ、リフレクション、ローカライズ、JIT 統計を提供します。マネージドパッケージは .NET 8 と .NET 9 を対象とし、ネイティブ `VeroScriptInterop` は別途配置してプロセスアーキテクチャを一致させます。
 
-現在の Interop ABI は `0x00000101`（ABI 0.1.1）です。マネージド アダプターは ABI バージョンの完全一致を要求します。セッションを作成する前に `VeroScriptRuntime.AbiVersion` を確認し、対応するリリースのマネージド パッケージとネイティブ Interop ライブラリを配置してください。
+現在の Interop ABI は `0x00000102`（ABI 0.1.2）です。マネージド アダプターは ABI バージョンの完全一致を要求します。セッションを作成する前に `VeroScriptRuntime.AbiVersion` を確認し、対応するリリースのマネージド パッケージとネイティブ Interop ライブラリを配置してください。
 
 ```CSharp
 using System;

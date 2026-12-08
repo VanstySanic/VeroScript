@@ -2,6 +2,8 @@
 
 先安裝 **VeroScript**，再安裝 **VeroScript GUI**。本機主擴充套件需要工具 API 1，請配套更新。GUI 擴充套件負責 `.vswml`、`.vswcss`；`.vs`、LSP、DAP、Runtime 選擇和編譯設定由主擴充套件負責。顏色跟隨 VS Code 主題。
 
+GUI 工作使用同版本基礎擴充功能驗證的 Runtime。遇到 Runtime 錯誤時，可透過通知中的 **選擇 Runtime** 選取配套安裝。
+
 對使用 GUI API 的 `.vs` 檔案，請在專案中安裝並啟用配套的 `vs-gui` 套件。主擴充套件的 Runtime 語言伺服器會探索該套件。需要為語言分析另行選擇環境時，使用 `veroscript.lsp.environmentPath`。
 
 配套 Runtime 的語言伺服器已在分析專案時，開啟的 `.vswml` 緩衝區會用於分析匯入它的 `.vs` 檔案。標記編輯與結構提示仍由 VeroScript GUI 提供。原生 GUI 錯誤顯示在標記檔案的對應位置。原生結構診斷存在時，省略與其相符的本機結構提示。

@@ -31,8 +31,8 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Details, Statistics, Head;
-		if (!Type(S, "http::transfer_details", Details, Error) ||
-			!Type(S, "http::transfer_statistics", Statistics, Error) || !Type(S, "http::response_head", Head, Error))
+		if (!Type(S, "VS::Http::transfer_details", Details, Error) ||
+			!Type(S, "VS::Http::transfer_statistics", Statistics, Error) || !Type(S, "VS::Http::response_head", Head, Error))
 		{
 			return false;
 		}
@@ -53,10 +53,10 @@ namespace VeroScript::NetworkBinding
 							E = "HTTP transfer details are unavailable for this response";
 							return false;
 						}
-						return Make(S, "http::transfer_details", FTraceValue{std::move(Value)}, Out, E);
+						return Make(S, "VS::Http::transfer_details", FTraceValue{std::move(Value)}, Out, E);
 					},
 					Error,
-					"http::transfer_details"))
+					"VS::Http::transfer_details"))
 			{
 				return false;
 			}
@@ -88,10 +88,10 @@ namespace VeroScript::NetworkBinding
 						throw std::range_error("HTTP response head index is out of range");
 					}
 					const auto* Value = &Owner->Responses[static_cast<std::size_t>(Index)];
-					return Make(S, "http::response_head", FHeadValue{std::move(Owner), Value}, Out, E);
+					return Make(S, "VS::Http::response_head", FHeadValue{std::move(Owner), Value}, Out, E);
 				},
 				Error,
-				"http::response_head") ||
+				"VS::Http::response_head") ||
 			!Member(
 				S,
 				Details,
@@ -100,10 +100,10 @@ namespace VeroScript::NetworkBinding
 				{},
 				[&S](const auto& C, auto& Out, auto& E)
 				{
-					return Make(S, "http::transfer_statistics", This<FTraceValue>(C), Out, E);
+					return Make(S, "VS::Http::transfer_statistics", This<FTraceValue>(C), Out, E);
 				},
 				Error,
-				"http::transfer_statistics") ||
+				"VS::Http::transfer_statistics") ||
 			!Member(
 				S,
 				Statistics,

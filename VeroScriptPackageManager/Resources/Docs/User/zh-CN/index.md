@@ -46,7 +46,23 @@ veroscript uninstall example-math --path ./app
 
 `uninstall` 接受已声明的根依赖，移除对应依赖声明，并裁剪其他根不再需要的间接依赖；仍被其他根使用的共享依赖会保留。不能按名称直接卸载仅作为间接依赖存在的包，应移除或调整依赖它的根。无引用的旧安装代次可在活动租约释放后另行通过 `clean` 回收。
 
+非锁定安装时，如果仓库确认某个依赖的包版本列表不存在，或离线缓存缺少该列表，求解器可以尝试满足约束的其他候选。如果最终无解，缺失列表的诊断会指明包、来源和依赖链。传输失败或缺少归档仍是错误。`--locked` 要求记录的包身份，所需数据不可用时安装失败。
+
 <a id="retarget-upgraded-core"></a>
+
+从旧包格式升级时，新建项目目录，例如 `./app-new`。复制源码、所需资源、`veroscript-project.json` 和已有的 `veroscript-build.json`。把 `veroscript.lock`、`.veroscript/` 和已生成的部署留在旧环境。更新复制后的项目配置中的旧版固定依赖和本地来源，选用符合新版 Runtime 目标及 Core 构建要求的 `0.2.1` 格式包。 如果项目自定义了 `packageManager.directory`，请为新副本使用新的目录。
+
+从父目录使用新版 Runtime。如果 `PATH` 上有多个安装，请在下列命令中使用新版可执行文件的完整路径。运行 `install` 前先检查 `--version` 是否报告预期版本。
+
+```sh
+veroscript --version
+veroscript install --path ./app-new
+veroscript verify --path ./app-new
+```
+
+首次安装会创建新的锁文件和安装状态。若要分发部署快照，使用 `veroscript deploy --path ./app-new --output ./deployment-new` 将其重新生成到新的输出目录。
+
+下述命令适用于包数据已采用当前格式、需要切换 Core 构建的环境。
 
 在同一操作系统、架构和环境中更换 Core 版本或构建后，使用新版 Runtime 执行 `veroscript install --path ./app`。安装成功后会为该 Core 重新验证依赖并更新锁文件。兼容归档可保留原摘要并继续使用。此操作省略 `--locked`，因为该选项要求锁中记录的原目标。换用其他目标时使用单独的锁文件。
 

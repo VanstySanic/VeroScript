@@ -46,16 +46,16 @@
 ## 脚本
 
 ```vs
-json::schema schema = json::compile_schema(json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
-json::schema_report_options options = json::schema_report_options();
+VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"title\":\"Count\",\"type\":\"integer\"}"));
+VS::Json::schema_report_options options = VS::Json::schema_report_options();
 options.set_max_annotations(16);
-json::schema_report report = schema.validate_with_options(json::from_int(3), options);
+VS::Json::schema_report report = schema.validate_with_options(VS::Json::from_int(3), options);
 print(report.annotation(0).get("value").as_string());
 ```
 
 `schema_report` 新增 `annotation_count/annotation/annotations_truncated`。
 `schema_report_options` 提供 `limits/max_issues/max_annotations/collect_annotations` 及各自 `set_*`。
-非抛错入口为 `json::try_validate_schema_with_options(schema, value, options, ref report, ref error)`。
+非抛错入口为 `VS::Json::try_validate_schema_with_options(schema, value, options, ref report, ref error)`。
 普通失败保留旧报告；执行取消和无法交付包装对象的失败使 native 调用失败。
 
 正式示例：[schema_annotations.vs](../../../../Examples/schema_annotations.vs)。

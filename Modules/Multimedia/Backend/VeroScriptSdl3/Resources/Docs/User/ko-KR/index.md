@@ -9,7 +9,7 @@ SDL3 백엔드는 SDL 3.4.18과 공급자 ID `sdl3`를 사용합니다. `platfor
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptSdl3 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -25,7 +25,7 @@ target_link_libraries(app PRIVATE VeroScript::Sdl3)
 
 [VeroScriptPlatform — 기반 구현 — 여러 입력 장치](../../../../../../VeroScriptPlatform/Resources/Docs/User/ko-KR/index.md#input-device-snapshots)을 참조하세요.
 
-연결 해제, 포커스 상실, 수명 주기 변경, 창 파괴 시 해당 상태를 지우고 원인 이벤트 전에 합성 해제/취소를 전달합니다. `ClearInputState(windowId)`는 지정 창, 0이면 전체를 지우며 해당 범위의 대기 중 정규화 입력을 제거하고 `InputStateReset`을 생성합니다. 호스트가 제출한 초기화는 후속 이벤트 순서를 보존합니다. 합성 전역 초기화는 알림 손실 후 재동기화에도 사용하므로 호출자는 캡처/눌림 상태를 지우고 다시 열거해야 합니다. 외부 서비스 상태는 호스트 입력별로 독립적입니다. SDL은 이벤트 처리/열거 시 250 ms 간격으로 터치 구성을 확인하며 키보드/마우스는 순서가 있는 연결 이벤트를 따릅니다. 전용 펜은 구현 범위 밖입니다. 버전은 유지하며 네이티브 호스트와 공급자를 함께 다시 빌드합니다.
+연결 해제, 포커스 상실, 수명 주기 변경, 창 파괴 시 해당 상태를 지우고 원인 이벤트 전에 합성 해제/취소를 전달합니다. `ClearInputState(windowId)`는 지정 창, 0이면 전체를 지우며 해당 범위의 대기 중 정규화 입력을 제거하고 `InputStateReset`을 생성합니다. 호스트가 제출한 초기화는 후속 이벤트 순서를 보존합니다. 합성 전역 초기화는 알림 손실 후 재동기화에도 사용하므로 호출자는 캡처/눌림 상태를 지우고 다시 열거해야 합니다. 외부 서비스 상태는 호스트 입력별로 독립적입니다. SDL은 이벤트 처리/열거 시 250 ms 간격으로 터치 구성을 확인하며 키보드/마우스는 순서가 있는 연결 이벤트를 따릅니다. 전용 펜은 구현 범위 밖입니다. 네이티브 호스트와 공급자를 함께 다시 빌드합니다.
 
 [VeroScriptPlatform — 기반 구현 — 여러 입력 장치](../../../../../../VeroScriptPlatform/Resources/Docs/User/ko-KR/index.md#input-device-snapshots)을 참조하세요.
 
@@ -65,7 +65,7 @@ CreateDevice와 CreateDeviceAsync는 기본 API 선택을 공유합니다. 네�
 
 ## 오디오
 
-오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.3.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
+오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.4.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
 
 스트림은 일시정지 상태로 시작하며 서로 독립적입니다. 녹음 초과 시 읽지 않은 데이터를 비우고 플래그를 유지합니다. 오디오 스레드는 스크립트 콜백을 실행하지 않습니다. 스트림을 닫고 소유 스레드에서 지연 해제를 마칩니다. 배포한 Linux SDK에는 ALSA/PulseAudio 같은 실제 드라이버가 필요합니다. 마이크 권한과 브라우저 사용자 동작은 호스트 책임이며 장치 가용성은 실제 대상에서 확인합니다.
 

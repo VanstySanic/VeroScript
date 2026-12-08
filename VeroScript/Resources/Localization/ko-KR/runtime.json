@@ -73,6 +73,7 @@
   "diag.expected_set": "set이 필요합니다",
   "diag.expects_string_path": "{0}에는 문자열 경로가 필요합니다.",
   "diag.failed_to_read_line_from_input": "입력에서 행을 읽지 못했습니다.",
+  "diag.task_spawn_during_initialization": "평가 명령 또는 작업 워커 초기화 중에는 작업을 시작할 수 없습니다",
   "diag.failed_to_spawn_task_thread": "작업 스레드를 생성하지 못했습니다.",
   "diag.field_initializer_produced_no_value": "필드 이니셜라이저가 값을 생성하지 않았습니다.",
   "diag.field_ref_requires_object": "필드 참조에는 객체가 필요합니다",

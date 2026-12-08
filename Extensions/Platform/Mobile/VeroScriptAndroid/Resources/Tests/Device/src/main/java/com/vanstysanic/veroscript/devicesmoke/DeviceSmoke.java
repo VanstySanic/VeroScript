@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import com.vanstysanic.veroscript.android.VeroScriptEngine;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -72,6 +73,29 @@ public final class DeviceSmoke extends Instrumentation {
 	private VeroScriptEngine selected(VeroScriptEngine.ExecutionBackend backend, String vm, String jit) throws Exception {
 		return new VeroScriptEngine(context.getAssets(), "scripts", null, 0, 5000, 256,
 				16L * 1024 * 1024, 32L * 1024 * 1024, backend, vm, jit, null, "");
+	}
+	private byte[] readAsset(String path) throws Exception {
+		try (InputStream input = context.getAssets().open(path)) {
+			ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+			byte[] buffer = new byte[8192];
+			for (int count; (count = input.read(buffer)) != -1;) bytes.write(buffer, 0, count);
+			return bytes.toByteArray();
+		}
+	}
+	private void p2pDirectExchangeAndRecreate() throws Exception {
+		String source = new String(readAsset("p2p/PeerExchange.vs"), StandardCharsets.UTF_8);
+		String program = source + "\nint main(){return p2p_round_trip(\"\", \"datachannel\");}\n";
+		String label = "/veroscript/p2p/DirectExchange.vs";
+		try (var disabled = engine()) {
+			require(!disabled.execute(program, label).success, "P2P bindings were enabled by default");
+		}
+		for (int run = 0; run < 2; ++run) {
+			try (var enabled = new VeroScriptEngine(context.getAssets(), "scripts", null, 0, 15000, 256,
+					16L * 1024 * 1024, 32L * 1024 * 1024, VeroScriptEngine.ExecutionBackend.VM, "", "", null, "", true)) {
+				var result = enabled.execute(program, label);
+				require(result.success && result.exitCode == 0, result.error + result.diagnostics + result.output);
+			}
+		}
 	}
 	private static void output(VeroScriptEngine.Result result, String expected) {
 		require(result.success && result.output.equals(expected),
@@ -148,6 +172,8 @@ public final class DeviceSmoke extends Instrumentation {
 			report.put("pageSize", nativePageSize());
 			report.put("identity", nativeIdentity());
 			report.put("withJit", BuildConfig.WITH_JIT);
+			report.put("withP2p", BuildConfig.WITH_P2P);
+			if (BuildConfig.WITH_P2P) check("p2pDirectExchangeAndRecreate", this::p2pDirectExchangeAndRecreate);
 			check("nativePrefabIdentity", () -> require(nativeIdentity().startsWith("android-"), nativeIdentity()));
 			check("assetsImportsUtf8Nul", () -> { try (VeroScriptEngine e = engine()) {
 				output(e.executeAsset("scripts/main.vs"), "移动 📦\n42\na\0b\n");
@@ -228,6 +254,16 @@ public final class DeviceSmoke extends Instrumentation {
 			check("invalidPackage", () -> { try (VeroScriptEngine e = engine()) {
 				require(!e.executePackage(new byte[]{1,2,3}, "/veroscript/scripts/bad.vsapp").success, "Invalid package accepted");
 			}});
+			if (BuildConfig.WITH_CLI_VSAPP) check("cliApplication", () -> {
+				try (VeroScriptEngine e = engine()) {
+					VeroScriptEngine.Result result = e.executePackage(readAsset("application.vsapp"), "/veroscript/scripts/application.vsapp");
+					output(result, "mobile application\n");
+					require(result.exitCode == 0, "Unexpected compiled application exit");
+					byte[] invalid = new byte[22];
+					invalid[0] = 'P'; invalid[1] = 'K'; invalid[2] = 3; invalid[3] = 4;
+					failure(e.executePackage(invalid, "/veroscript/scripts/bad.vsapp"), "archive-format");
+				}
+			});
 			check("missingExplicitVm", () -> {
 				boolean rejected = false;
 				try (VeroScriptEngine e = selected(VeroScriptEngine.ExecutionBackend.VM, new File(context.getFilesDir(), "missing-vm.so").getAbsolutePath(), "")) {

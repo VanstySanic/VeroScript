@@ -2,7 +2,7 @@
 
 选择与你的操作系统和架构匹配的包。Runtime 用于运行脚本，包含 CLI、LSP 与 DAP；SDK 产品用于将 VeroScript 接入宿主应用。安装器部署所选组件；便携包可解压到自行选择的目录。
 
-0.3.1 的 Windows 安装器及其内嵌维护程序未进行代码签名。
+为 VeroScript 0.4.1 准备的 Windows 安装器及其内嵌维护程序均未签名。
 
 ## 选择产品
 
@@ -47,16 +47,16 @@ Windows 包在原生程序及库旁附带匹配的 Visual C++ 运行库 DLL。�
 仅修复:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 仅卸载:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.3.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -69,6 +69,10 @@ Windows 新安装会出现在当前用户的“设置 → 应用 → 已安装�
 如果安装或卸载中断，请在安装位置页选中受影响的条目，点击“恢复安装”后再重试。
 不要手动删除 `.veroscript-transaction-*.json`、stage 或 backup 目录来绕过恢复。
 
+<a id="older-installations"></a>
+
+维护旧安装请使用原发行版的工具。执行修复还需要原来的产品包。若旧事务仍在等待恢复，请在另一个父目录下新装。新版安装器能够确认旧日志保护的路径与新位置无关时，也可在同一父目录下另选位置。
+
 <a id="retained-original-files"></a>
 
 操作完成或恢复后，若安装器保留了非托管的原始文件，向导会显示备份目录的绝对路径。可以按显示的路径找到原文件。
@@ -78,7 +82,7 @@ Windows 新安装会出现在当前用户的“设置 → 应用 → 已安装�
 将解压后的 SDK 根目录加入 `CMAKE_PREFIX_PATH`：
 
 ```cmake
-find_package(VeroScript 0.3.1 CONFIG REQUIRED)
+find_package(VeroScript 0.4.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -96,7 +100,7 @@ C++ SDK 是独立产品，但其静态库与 Core SDK 使用同一套公开 C++ 
 Core SDK 根目录和 C++ 产品的 `Runtime` 目录同时加入 `CMAKE_PREFIX_PATH`：
 
 ```cmake
-find_package(VeroScriptCpp 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -121,7 +125,7 @@ Core SDK 工具相对于 `bin` 自动发现包内的 `assets/stdlib` 和 `assets
 安装器提供英语、法语、日语、韩语、简体中文和繁体中文。可在窗口中选择语言，也可启动时传入 `--language`。初始语言跟随系统界面语言，无可匹配语言时使用英文。此设置只控制安装界面；脚本诊断请另用 CLI 的 `--lang` 或 SDK 语言 API。以下 Windows 示例的路径和版本请替换为实际下载文件：
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe' --language zh-CN
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe' --language zh-CN
 ```
 
 ## Linux/macOS 安装
@@ -133,8 +137,8 @@ Linux 解压匹配的 `linux-x64` 或 `linux-arm64` `.tar.gz` 安装器后运行
 仅修复:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -142,8 +146,8 @@ chmod +x "$installer"
 仅卸载:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.3.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.3.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -155,7 +159,7 @@ chmod +x "$installer"
 示例临时使用 UTF-8，确保 Windows PowerShell 5.1 正确显示声明中的字符，并在结束后恢复终端原来的编码。
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.3.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

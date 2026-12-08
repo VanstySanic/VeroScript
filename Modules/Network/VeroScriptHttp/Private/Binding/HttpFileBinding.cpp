@@ -16,9 +16,9 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId OptionsType, TaskType, ProgressType;
-		if (!ValueType<Http::FDownloadOptions>(S, "http::download_options", OptionsType, Error) ||
-			!Type(S, "http::download_operation", TaskType, Error) ||
-			!Type(S, "http::download_progress", ProgressType, Error))
+		if (!ValueType<Http::FDownloadOptions>(S, "VS::Http::download_options", OptionsType, Error) ||
+			!Type(S, "VS::Http::download_operation", TaskType, Error) ||
+			!Type(S, "VS::Http::download_progress", ProgressType, Error))
 		{
 			return false;
 		}
@@ -37,10 +37,10 @@ namespace VeroScript::NetworkBinding
 					Http::FDownloadOptions V;
 					V.File.Path = String(C, 0);
 					V.File.BaseDirectory = String(C, 1);
-					return Make(S, "http::download_options", std::move(V), O, E);
+					return Make(S, "VS::Http::download_options", std::move(V), O, E);
 				},
 				Error,
-				"http::download_options",
+				"VS::Http::download_options",
 				{},
 				true) ||
 			!Member(
@@ -56,7 +56,7 @@ namespace VeroScript::NetworkBinding
 				},
 				Error,
 				"",
-				{"Network::file_write_options"},
+				{"VS::Network::file_write_options"},
 				false,
 				true) ||
 			!Member(
@@ -142,7 +142,7 @@ namespace VeroScript::NetworkBinding
 				},
 				Error,
 				"",
-				{"Network::file_executor", "Network::file_read_options"},
+				{"VS::Network::file_executor", "VS::Network::file_read_options"},
 				false,
 				true) ||
 			!Member(
@@ -160,7 +160,7 @@ namespace VeroScript::NetworkBinding
 					}
 					return StartTask<Http::FDownloadOperation>(
 						S,
-						"http::download_operation",
+						"VS::Http::download_operation",
 						V.Context,
 						[&]
 						{
@@ -174,8 +174,8 @@ namespace VeroScript::NetworkBinding
 						E);
 				},
 				Error,
-				"http::download_operation",
-				{"Network::file_executor", "http::request", "http::download_options"},
+				"VS::Http::download_operation",
+				{"VS::Network::file_executor", "VS::Http::request", "VS::Http::download_options"},
 				false,
 				true) ||
 			!Member(
@@ -187,10 +187,10 @@ namespace VeroScript::NetworkBinding
 				[&S](const auto& C, auto& O, auto& E)
 				{
 					const auto& V = This<FHandle<Http::FDownloadOperation>>(C);
-					return Make(S, "http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
+					return Make(S, "VS::Http::operation", FOperationValue{V.Context, V.Value->Operation()}, O, E);
 				},
 				Error,
-				"http::operation") ||
+				"VS::Http::operation") ||
 			!Member(
 				S,
 				TaskType,
@@ -201,10 +201,10 @@ namespace VeroScript::NetworkBinding
 				{
 					const auto& V = This<FHandle<Http::FDownloadOperation>>(C);
 					return Make(
-						S, "http::download_progress", FDownloadProgressValue{V.Context, V.Value->Progress()}, O, E);
+						S, "VS::Http::download_progress", FDownloadProgressValue{V.Context, V.Value->Progress()}, O, E);
 				},
 				Error,
-				"http::download_progress") ||
+				"VS::Http::download_progress") ||
 			!Member(
 				S,
 				TaskType,
@@ -247,10 +247,10 @@ namespace VeroScript::NetworkBinding
 							E = "Download response head is not ready";
 							return false;
 						}
-						return Make(S, "http::response", FHttpResponseValue{std::move(Response)}, O, E);
+						return Make(S, "VS::Http::response", FHttpResponseValue{std::move(Response)}, O, E);
 					},
 					Error,
-					"http::response"))
+					"VS::Http::response"))
 			{
 				return false;
 			}
@@ -273,7 +273,7 @@ namespace VeroScript::NetworkBinding
 					return Service->MakeFileProgress(V.Value.File, O, E);
 				},
 				Error,
-				"Network::file_progress"))
+				"VS::Network::file_progress"))
 		{
 			return false;
 		}

@@ -9,7 +9,7 @@ Create services on the application main thread. Pump the shared native queue onc
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -23,7 +23,7 @@ Window coordinates follow the native platform. `ScaleX/ScaleY` convert window co
 
 Use `(InputDeviceKind,DeviceId)` as identity; pointer IDs are scoped to devices. Kind is `Unknown/Keyboard/Mouse/Touch/Joystick/Gamepad`. Zero IDs explicitly mean aggregate input; physical enumeration does not guarantee per-mouse native event identities. State comes from events consumed by this service; pump before querying. Snapshot modifier bits describe its own held modifier keys, without system lock state. Device changes use `InputDeviceAdded/Removed`; events expose `DeviceKind`, `DeviceName`, `AggregateDevice`, `Synthetic`.
 
-Disconnection, focus/lifecycle changes and window destruction clear affected keys/contacts, emitting synthetic releases/cancellations before the reason event. `ClearInputState(windowId)` clears a window, or all for zero, discards queued normalized input for that scope and emits `InputStateReset`. A host-submitted reset preserves subsequent event order. A synthetic global reset also signals notification loss: clear local captures/pressed state and re-enumerate. External services have independent host-fed state. The selected backend defines native discovery and supported device categories; consult its guide for physical event limitations. Versions remain unchanged; rebuild native hosts and providers together.
+Disconnection, focus/lifecycle changes and window destruction clear affected keys/contacts, emitting synthetic releases/cancellations before the reason event. `ClearInputState(windowId)` clears a window, or all for zero, discards queued normalized input for that scope and emits `InputStateReset`. A host-submitted reset preserves subsequent event order. A synthetic global reset also signals notification loss: clear local captures/pressed state and re-enumerate. External services have independent host-fed state. The selected backend defines native discovery and supported device categories; consult its guide for physical event limitations. Rebuild native hosts and providers together.
 
 When a nonzero device disconnects, held aggregate input of the same kind is conservatively released too: its physical origin cannot be identified. Other aggregate presses need subsequent input to be observed again. If release routing or key layout changes, synthetic release/cancel also clears the original press owner.
 

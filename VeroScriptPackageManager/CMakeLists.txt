@@ -107,7 +107,8 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageR
 install(TARGETS VeroScriptPackageRuntime VeroScriptPackageZip EXPORT VeroScriptPackageRuntimeTargets
 	ARCHIVE DESTINATION lib COMPONENT VeroScriptPackageRuntime)
 install(EXPORT VeroScriptPackageRuntimeTargets NAMESPACE VeroScript:: DESTINATION lib/cmake/VeroScriptPackageRuntime COMPONENT VeroScriptPackageRuntime)
-install(FILES Public/VeroScriptPackageManager.h Public/VeroScriptPackageCommandLine.h DESTINATION include/PackageManager COMPONENT VeroScriptPackageRuntime)
+install(FILES Public/VeroScriptPackageManager.h Public/VeroScriptPackageCommandLine.h Public/VeroScriptPackageContracts.h
+	DESTINATION include/PackageManager COMPONENT VeroScriptPackageRuntime)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptPackageRuntimeConfigVersion.cmake"
 	DESTINATION lib/cmake/VeroScriptPackageRuntime COMPONENT VeroScriptPackageRuntime)
 install(CODE "

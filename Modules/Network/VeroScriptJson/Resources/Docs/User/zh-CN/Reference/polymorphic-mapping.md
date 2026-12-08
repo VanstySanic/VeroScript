@@ -78,8 +78,8 @@ class AnimalJson
 };
 
 Animal source=Cat();
-json::value data=json::converter<Animal>::write(ref source);
-Animal copy=json::converter<Animal>::read(data);
+VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
+Animal copy=VS::Json::converter<Animal>::read(data);
 ```
 
 注解标记非模板表类，生成普通类型化的静态 create/encode/decode/schema 方法。
@@ -90,8 +90,8 @@ Animal copy=json::converter<Animal>::read(data);
 简写以表项名作为标签，扩展写法用 type/tag 支持 Unicode 或不适合作为标识符的标签。
 未闭合泛型、非法继承与不可访问类型继续接受普通编译检查。
 
-不能修改原始基类时，使用 json::custom_converter<Base,Table> 即可。
-需要其他字段通过 json::converter<Base> 自动采用该表时，为基类添加 JsonConverter/JsonFactory。
+不能修改原始基类时，使用 VS::Json::custom_converter<Base,Table> 即可。
+需要其他字段通过 VS::Json::converter<Base> 自动采用该表时，为基类添加 JsonConverter/JsonFactory。
 导出的基类、派生类和表可跨源模块或 .vslib 使用；启用 JSON 处理器构建的库保留生成方法。
 未启用该处理器的普通二进制库不会自动获得表方法，可在消费者声明自己的表。
 

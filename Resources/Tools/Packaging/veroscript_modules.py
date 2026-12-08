@@ -254,6 +254,15 @@ def binding_core_native_version(metadata):
 	return metadata.get('bindingCoreNativeVersion', metadata.get('bindingCoreVersion', ''))
 
 
+def verify_official_feature_core(metadata, native_version):
+	if metadata['profile'] != 'native-script-sdk':
+		return
+	requirements = feature_requirements(metadata)
+	if (requirements is None or requirements['core'] != native_version
+			or binding_core_native_version(metadata) != native_version):
+		raise ValueError('Official feature module Bindings require exact Core ' + native_version)
+
+
 def datachannel_runtime_path(target):
 	system = TARGETS[target][0]
 	prefix, suffix = {'windows': ('', '.dll'), 'macos': ('lib', '.dylib'), 'linux': ('lib', '.so')}[system]
@@ -424,7 +433,9 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 				'systemDependencies': ['CURL >= 8.13'] if business == 'Curl' and
 					not bundled_curl else []}
 	configured = build / f'veroscript-feature-{business}.json'
-	if bindings and configured.is_file():
+	if bindings:
+		if not configured.is_file():
+			raise ValueError('Missing configured Core contract for feature Bindings: ' + business)
 		actual = json.loads(configured.read_text(encoding='utf-8'))
 		if actual.get('version') != versions[business]:
 			raise ValueError('Configured feature module version differs from its release version: ' + business)
@@ -432,7 +443,8 @@ def stage_module(repo, build, destination, business, target, versions, *, bindin
 		metadata['bindingCoreNativeVersion'] = actual.get('coreNativeVersion', actual['coreVersion'])
 		metadata['bindingCoreBuild'] = actual.get('coreBuild')
 		metadata['requirements'] = actual['requirements']
-		feature_requirements(metadata)
+		from veroscript_release import source_native_version
+		verify_official_feature_core(metadata, source_native_version(repo))
 	if business != 'Json':
 		identity = build / ('veroscript-network-identity-' + config + '.txt')
 		metadata['networkImplementationId'] = digest(identity)

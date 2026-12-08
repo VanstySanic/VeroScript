@@ -2,6 +2,10 @@
 
 実験的 AAR の対象は `arm64-v8a` と `x86_64`、API 26 以上で、VM と NDK `c++_shared` を使います。AAR と互換なネイティブ依存をアプリへ追加します。`assets/veroscript/stdlib`、C ABI Prefab ヘッダー、ライセンスを含み、アプリのスクリプトは `src/main/assets/scripts` に置きます。`scripts/helper.vs` は `/veroscript/scripts/helper.vs` に対応します。生成・実行・終了はワーカーで行い、`requestCancel()` 用に engine を保持します。`executeAsset` または `execute(source, absoluteLabel)` を使います。毎回新規状態で並行実行は禁止です。`close()` は終了を待ち繰り返せますが自身のコールバックから同期呼び出ししません。UTF-8 バイト配列は NUL と補助文字を保持し、`outputTruncated` を検査します。
 
+<a id="script-asset-labels"></a>
+
+`/veroscript/stdlib/` 以下の仮想ラベルは SDK の標準ライブラリ用です。アプリのアセットには `scripts` などの独立したルートを選びます。`assets/veroscript/scripts/helper.vs` は `/veroscript/scripts/helper.vs` に対応します。異なるアセットパスが同じラベルを指す場合や、アプリのアセットが予約ラベルを使う場合は、エンジンの構築時に `IOException` が発生し、ラベルとアセットパスが示されます。アプリのルートと SDK のアセットツリーが重なる場合、SDK のアセットは一度だけ読み込みます。
+
 SDK の [VeroScriptEngine](https://github.com/VanstySanic/VeroScript/blob/main/Extensions/Platform/Mobile/VeroScriptAndroid/src/main/java/com/vanstysanic/veroscript/android/VeroScriptEngine.java) 型をインポートします。次のメソッド内の断片はワーカースレッドで実行し、Android の `context` が利用できることを前提とします。
 
 ```java

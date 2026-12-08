@@ -17,7 +17,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Form;
-		if (!ValueType<FScriptForm>(S, "http::form", Form, Error))
+		if (!ValueType<FScriptForm>(S, "VS::Http::form", Form, Error))
 		{
 			return false;
 		}
@@ -33,9 +33,9 @@ namespace VeroScript::NetworkBinding
 				std::vector<std::string> Names(Types.size());
 				if (bStream)
 				{
-					Names.back() = bPath ? "Network::file_executor" : "Network::readable_stream";
+					Names.back() = bPath ? "VS::Network::file_executor" : "VS::Network::readable_stream";
 					Types.push_back(bPath ? T::HostObject : T::Int64);
-					Names.push_back(bPath ? "Network::file_read_options" : "");
+					Names.push_back(bPath ? "VS::Network::file_read_options" : "");
 				}
 				if (!Member(
 						S,
@@ -130,10 +130,10 @@ namespace VeroScript::NetworkBinding
 				   {},
 				   [&S](const auto&, auto& O, auto& E)
 				   {
-					   return Make(S, "http::form", FScriptForm{}, O, E);
+					   return Make(S, "VS::Http::form", FScriptForm{}, O, E);
 				   },
 				   Error,
-				   "http::form",
+				   "VS::Http::form",
 				   {},
 				   true) &&
 			   Member(
@@ -206,7 +206,7 @@ namespace VeroScript::NetworkBinding
 				   },
 				   Error,
 				   "",
-				   {"http::form"},
+				   {"VS::Http::form"},
 				   false,
 				   true) &&
 			   Member(

@@ -18,7 +18,7 @@ namespace VeroScript::NetworkBinding
 		using T = ENativeType;
 		using O = Http::FSseClientOptions;
 		FHostTypeId OptionsType, Client;
-		if (!ValueType<O>(S, "http::sse_options", OptionsType, Error) || !Type(S, "http::sse_client", Client, Error))
+		if (!ValueType<O>(S, "VS::Http::sse_options", OptionsType, Error) || !Type(S, "VS::Http::sse_client", Client, Error))
 		{
 			return false;
 		}
@@ -30,10 +30,10 @@ namespace VeroScript::NetworkBinding
 		        {},
 		        [&S](const auto&, auto& Out, auto& E)
 		{
-			return Make(S, "http::sse_options", O{}, Out, E);
+			return Make(S, "VS::Http::sse_options", O{}, Out, E);
 		},
 		        Error,
-		        "http::sse_options",
+		        "VS::Http::sse_options",
 		        {},
 		        true))
 		{
@@ -76,12 +76,12 @@ namespace VeroScript::NetworkBinding
 					E = Failure.Message.empty() ? "Cannot create SSE client" : Failure.Message;
 					return false;
 				}
-				return Make(S, "http::sse_client", FSseClientValue{Owner, std::move(Value), {}}, Out, E);
+				return Make(S, "VS::Http::sse_client", FSseClientValue{Owner, std::move(Value), {}}, Out, E);
 			},
 			        Error,
-			        "http::sse_client",
-			        WithOptions ? std::vector<std::string>{"Network::context", "", "http::sse_options"}
-			                    : std::vector<std::string>{"Network::context", ""},
+			        "VS::Http::sse_client",
+			        WithOptions ? std::vector<std::string>{"VS::Network::context", "", "VS::Http::sse_options"}
+			                    : std::vector<std::string>{"VS::Network::context", ""},
 			        true))
 			{
 				return false;
@@ -100,7 +100,7 @@ namespace VeroScript::NetworkBinding
 		},
 		        Error,
 		        "",
-		        {"http::request"},
+		        {"VS::Http::request"},
 		        false,
 		        true) ||
 		    !Member(

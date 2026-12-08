@@ -196,6 +196,64 @@ int main(int Argc, char** Argv)
 		}
 	}
 	bool Ok = ValueIdentity();
+	Ok &= Run("single-rounding integer to float", R"VS(
+float cast_signed(int64 x) { return to_float(x); }
+float cast_unsigned(uint64 x) { return to_float(x); }
+float implicit_float(int64 x) { return x; }
+float add_float(float x, int64 y) { return x + y; }
+struct Defaults { float signed_value = 9007199791611905i64; float unsigned_value = 9223372586610589697u64; };
+void main() {
+    int64 signed_above = 9007199791611905i64;
+    uint64 unsigned_above = 9223372586610589697u64;
+    assert(cast_signed(signed_above - 2i64) == 9007199254740992.0f);
+    assert(cast_signed(signed_above - 1i64) == 9007199254740992.0f);
+    assert(cast_signed(signed_above) == 9007200328482816.0f);
+    assert(cast_signed(-signed_above) == -9007200328482816.0f);
+    assert(cast_unsigned(unsigned_above - 2u64) == 9223372036854775808.0f);
+    assert(cast_unsigned(unsigned_above - 1u64) == 9223372036854775808.0f);
+    assert(cast_unsigned(unsigned_above) == 9223373136366403584.0f);
+    float assigned = signed_above;
+    assert(assigned == 9007200328482816.0f);
+    assert(implicit_float(signed_above) == assigned);
+    assert(add_float(0.0f, signed_above) == assigned);
+    assert(0.0f + unsigned_above == 9223373136366403584.0f);
+    assert(max(0.0f, signed_above) == assigned);
+    assert(min(0.0f, -signed_above) == -assigned);
+    Defaults defaults = Defaults();
+    assert(defaults.signed_value == assigned);
+    assert(defaults.unsigned_value == 9223373136366403584.0f);
+})VS");
+	Ok &= Run("integer and float comparisons retain integer precision", R"VS(
+template <typename T> int relations(T integer, float single) {
+    int result = 0;
+    if (integer == single) result += 1;
+    if (integer != single) result += 2;
+    if (integer < single) result += 4;
+    if (integer <= single) result += 8;
+    if (integer > single) result += 16;
+    if (integer >= single) result += 32;
+    if (single == integer) result += 64;
+    if (single != integer) result += 128;
+    if (single < integer) result += 256;
+    if (single <= integer) result += 512;
+    if (single > integer) result += 1024;
+    if (single >= integer) result += 2048;
+    return result;
+}
+int fused_condition(float single) {
+    if (single < 16777217) return 1;
+    return 0;
+}
+float arithmetic(int integer, float single) { return integer - single; }
+void main() {
+    assert(relations<int>(16777217, 16777216.0f) == 946);
+    assert(relations<int>(-16777217, -16777216.0f) == 3214);
+    assert(relations<int>(16777216, 16777216.0f) == 2665);
+    assert(relations<uint32>(4294967295u, 4294967296.0f) == 3214);
+    assert(relations<int64>(9007199791611905i64, 9007199254740992.0f) == 946);
+    assert(fused_condition(16777216.0f) == 1);
+    assert(arithmetic(16777217, 16777216.0f) == 0.0f);
+})VS");
 	Ok &= Run("arithmetic and exact constructors", R"VS(
 import "rational.vs";
 void main() {

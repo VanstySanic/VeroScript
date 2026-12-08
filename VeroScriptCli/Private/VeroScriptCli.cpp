@@ -1389,12 +1389,8 @@ namespace VeroScript::Cli
 		std::map<std::string, std::string> ModuleBackends;
 		std::optional<std::map<std::string, std::string>> CliBackendOptions;
 		bool CliMetadataInspected = false;
-		bool DiscoverLegacyCli = false;
 		Packages::FPackageCommandLineSelection RequestedCliEntries;
 		std::vector<std::pair<int, int>> DeferredCliOptions;
-		const Packages::FActivatePackageCommandLine* ActivateCli = nullptr;
-		std::function<bool(const Packages::FActivatePackageCommandLine&)> ContinuePackageOptions;
-		std::optional<int> DiscoveryExitCode;
 		const auto ApplyDeferredCliOptions = [&]()
 		{
 			for (const auto& [Index, Expected] : DeferredCliOptions)
@@ -1558,7 +1554,7 @@ namespace VeroScript::Cli
 					std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
 					return false;
 				}
-				if ((DiscoverLegacyCli || !RequestedCliEntries.empty() || !ModuleBackends.empty()) &&
+				if ((!RequestedCliEntries.empty() || !ModuleBackends.empty()) &&
 				    !MatchesCliEnvironment(InstalledPackages))
 				{
 					std::cerr << "VeroScript: module options and script select different package environments; specify --path before module options\n";
@@ -1588,14 +1584,6 @@ namespace VeroScript::Cli
 						        .parent_path());
 					}
 					Options.CommandLineEntries = RequestedCliEntries;
-					Options.ContinueCommandLine = ContinuePackageOptions;
-					if (DiscoverLegacyCli)
-					{
-						for (const auto& Entry : CliMetadata)
-						{
-							if (!Entry.Declared) Options.CommandLineEntries->emplace(Entry.Package, Entry.Entry);
-						}
-					}
 					if (!Options.CommandLineEntries->empty())
 					{
 						Options.Services.push_back(Extensions.Binding());
@@ -1629,7 +1617,6 @@ namespace VeroScript::Cli
 					    InstalledPackages->BuildCoreEnvironment(Options, PackageModuleEnvironment, Error);
 					if (!BuiltEnvironment)
 					{
-						if (DiscoveryExitCode) return false;
 						std::cerr << "VeroScript packages [" << Error.Code << "] " << Error.Message << '\n';
 						return false;
 					}
@@ -1711,7 +1698,7 @@ namespace VeroScript::Cli
 			}
 			if ((EnvironmentPrepared
 			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
-			    || DiscoverLegacyCli || !DeferredCliOptions.empty() || !ModuleBackends.empty()
+			    || !DeferredCliOptions.empty() || !ModuleBackends.empty()
 			#endif
 			    ) && (Arg == "--path" || Arg.rfind("--path=", 0) == 0 || Arg == "--root" || Arg.rfind("--root=", 0) == 0 || Arg == "--stdlib-path" || Arg == "--binding-catalog" || Arg.rfind("--binding-catalog=", 0) == 0 || Arg == "--backend" || Arg.rfind("--backend=", 0) == 0 || Arg == "--jit-backend" || Arg.rfind("--jit-backend=", 0) == 0 || Arg == "--vm-backend" || Arg.rfind("--vm-backend=", 0) == 0))
 			{
@@ -1722,7 +1709,7 @@ namespace VeroScript::Cli
 			{
 				if (EnvironmentPrepared
 				#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
-				    || DiscoverLegacyCli || !DeferredCliOptions.empty()
+				    || !DeferredCliOptions.empty()
 				#endif
 				    )
 				{
@@ -1778,7 +1765,7 @@ namespace VeroScript::Cli
 				PrintUsage();
 			#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
 				if (!InspectCliMetadata(true)) return 2;
-				if (!ActivateCli && !DeferredCliOptions.empty() && !PrepareEnvironment(false, true)) return 2;
+				if (!DeferredCliOptions.empty() && !PrepareEnvironment(false, true)) return 2;
 				for (const auto& Entry : CliMetadata)
 				{
 					for (const auto& Command : Entry.Commands)
@@ -2360,11 +2347,6 @@ namespace VeroScript::Cli
 						}
 						if (const auto Option = CliBackendOptions->find(Name); Option != CliBackendOptions->end())
 						{
-							if (ActivateCli)
-							{
-								std::cerr << "VeroScript: backend options must precede legacy module options: " << Arg << '\n';
-								return 2;
-							}
 							if (Option->second == "vm" || Option->second == "jit")
 							{
 								std::cerr << "VeroScript: use --" << Option->second << "-backend for execution backends\n";
@@ -2408,34 +2390,10 @@ namespace VeroScript::Cli
 							std::cerr << "VeroScript: missing value for --" << Name << '\n';
 							return 2;
 						}
-					}
-					if (NeedsValue && ActivateCli)
-					{
-						(*ActivateCli)(Claimed);
-						Consumed = Extensions.ParseOption(Arg,
-						    ScriptArgIndex + 1 < argc ? std::string_view(argv[ScriptArgIndex + 1]) : std::string_view{},
-						    ScriptArgIndex + 1 < argc, ExtensionError);
-						const int Expected = *NeedsValue && Equal == Arg.npos ? 2 : 1;
-						if (Consumed >= 0 && Consumed != Expected)
-						{
-							std::cerr << "VeroScript: module option registration does not match manifest: " << Arg << '\n';
-							return 2;
-						}
-					}
-					else if (NeedsValue)
-					{
-						const int Count = *NeedsValue && Equal == Arg.npos ? 2 : 1;
+						const int Count = Separate ? 2 : 1;
 						DeferredCliOptions.emplace_back(ScriptArgIndex, Count);
 						ScriptArgIndex += Count;
 						continue;
-					}
-					else if (!ActivateCli && std::any_of(CliMetadata.begin(), CliMetadata.end(),
-					             [](const auto& Entry) { return !Entry.Declared; }))
-					{
-						// The legacy descriptors decide the width of this exact option.
-						// Resume at this token once they have registered.
-						DiscoverLegacyCli = true;
-						return {};
 					}
 				}
 			#endif
@@ -2471,38 +2429,6 @@ namespace VeroScript::Cli
 			    !std::filesystem::is_regular_file(Candidate / "veroscript-app.json", Error);
 		};
 		if (const auto Exit = ParseOptions()) return *Exit;
-	#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
-		if (DiscoverLegacyCli)
-		{
-			ContinuePackageOptions = [&](const auto& Activate)
-			{
-				ActivateCli = &Activate;
-				DiscoveryExitCode = ApplyDeferredCliOptions() ? ParseOptions() : std::optional<int>{2};
-				if (!DiscoveryExitCode && LooksLikeModuleCommand() && !Extensions.HasCommand(argv[ScriptArgIndex]))
-				{
-					const auto Claimed = SelectDeclaredCommand(argv[ScriptArgIndex]);
-					if (!Claimed.empty())
-					{
-						bCompileOnlyCommand = DeclaresCompileOnly(argv[ScriptArgIndex], Claimed);
-						Activate(Claimed);
-						if (!Extensions.HasCommand(argv[ScriptArgIndex]))
-						{
-							std::cerr << "VeroScript: module command registration does not match manifest: " << argv[ScriptArgIndex] << '\n';
-							DiscoveryExitCode = 2;
-						}
-					}
-				}
-				ActivateCli = nullptr;
-				return !DiscoveryExitCode.has_value();
-			};
-			const bool Prepared = PrepareEnvironment(false, false);
-			ActivateCli = nullptr;
-			ContinuePackageOptions = {};
-			if (DiscoveryExitCode) return *DiscoveryExitCode;
-			if (!Prepared) return 2;
-		}
-	#endif
-
 		const auto MakeExecutionConfig = [&]()
 		{
 			FEngineConfig Config;
@@ -2595,8 +2521,6 @@ namespace VeroScript::Cli
 					Declared = !Claimed.empty();
 					bCompileOnlyCommand = DeclaresCompileOnly(argv[ScriptArgIndex], Claimed);
 					RequestedCliEntries.insert(Claimed.begin(), Claimed.end());
-					DiscoverLegacyCli = !Declared && std::any_of(CliMetadata.begin(), CliMetadata.end(),
-					    [](const auto& Entry) { return !Entry.Declared; });
 				}
 			#endif
 				if (!PrepareEnvironment(false, false, Extensions.HasCommand(argv[ScriptArgIndex]))) return 2;

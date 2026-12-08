@@ -15,12 +15,12 @@ Limits accumulate across retries/redirects: MaxTotalBodyBytes is decoded deliver
 ## Examples
 
 ```VeroScript
-http::client_options options = http::make_client_options();
+VS::Http::client_options options = VS::Http::make_client_options();
 options.set_cookies(true);
 options.set_max_cookie_bytes(8192);
-http::client client = http::create_client_with_options(context, options);
+VS::Http::client client = VS::Http::create_client_with_options(context, options);
 
-http::retry_options retry = http::make_retry_options();
+VS::Http::retry_options retry = VS::Http::make_retry_options();
 retry.set_max_attempts(3);
 retry.set_allow_replay(true);
 retry.set_delay_ms(100);

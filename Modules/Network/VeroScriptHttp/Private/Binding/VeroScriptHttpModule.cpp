@@ -18,7 +18,7 @@ namespace VeroScript::Http
 		{
 			static constexpr const char* Id = "http";
 			static constexpr const char* DiagnosticId = "http.binding";
-			static constexpr const char* OperationType = "http::operation";
+			static constexpr const char* OperationType = "VS::Http::operation";
 			static constexpr auto RegisterTypes = &Register;
 		};
 	} // namespace

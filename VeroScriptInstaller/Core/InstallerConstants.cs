@@ -6,7 +6,8 @@ namespace VeroScriptInstaller.Core;
 public static class InstallerConstants
 {
 	public const int ManifestSchemaVersion = 1;
-	public const int InstallRecordSchemaVersion = 1;
+	public const int InstallRecordSchemaVersion = 2;
+	public const int TransactionJournalSchemaVersion = 2;
 	public const string ProductId = "dev.veroscript.runtime";
 	public const string SdkProductId = "dev.veroscript.sdk";
 	public const string RuntimeComponentId = "runtime";

@@ -9,7 +9,7 @@ namespace VeroScript::NetworkBinding
 	{
 		using T = ENativeType;
 		FHostTypeId Source;
-		if (!Type(S, "Network::upgrade_source", Source, Error))
+		if (!Type(S, "VS::Network::upgrade_source", Source, Error))
 		{
 			return false;
 		}

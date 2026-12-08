@@ -18,7 +18,9 @@ import { emitTypeScript } from 'veroscript-typescript/aot';
 
 const require = createRequire(import.meta.url);
 const tsc = require.resolve('typescript/bin/tsc');
-const cli = join(require.resolve('veroscript-typescript'), '../../Tools/cli.mjs');
+const packageDirectory = join(require.resolve('veroscript-typescript'), '../..');
+const cli = join(packageDirectory, 'Tools/cli.mjs');
+const expectedVersion = require(join(packageDirectory, 'package.json')).version;
 const vmBackend = process.env.VS_TS_VM;
 const jitBackend = process.env.VS_TS_JIT;
 const aot = process.env.VS_TS_AOT;
@@ -68,13 +70,13 @@ async function withSession(backend, body) {
 	}
 }
 
-test('installed ESM and CommonJS share the Node binding and report version 0.3.1', () => {
+test('installed ESM and CommonJS share the Node binding and package version', () => {
 	const sdk = require('veroscript-typescript');
 	assert.equal(sdk.Session, Session);
 	assert.equal(sdk.version, version);
-	assert.equal(version, '0.3.1');
-	assert.match(runtimeInfo().version, /^0\.3\.1\b/);
-	assert.equal(exec(process.execPath, [cli, '--version']).stdout.trim(), '0.3.1');
+	assert.equal(version, expectedVersion);
+	assert.equal(runtimeInfo().version.split(' ', 1)[0], expectedVersion);
+	assert.equal(exec(process.execPath, [cli, '--version']).stdout.trim(), expectedVersion);
 });
 
 test('strict TypeScript declarations are usable in ESM and CommonJS', async () => {
@@ -83,6 +85,14 @@ test('strict TypeScript declarations are usable in ESM and CommonJS', async () =
 			'const session = new Session({ backend: "vm", maxInstructions: 800n });',
 			'const f = bindScriptFunction(session, "sum", "int64", ["int64", "int"]);',
 			'const result: bigint = f(2n, 3);',
+			'session.registerFunction("Host.callBack", "int", [], (_, context) => {',
+			'  try { return context.call("entry"); }',
+			'  catch (error) {',
+			'    const exitCode: number | undefined = (error as import("veroscript-typescript").VeroScriptError).exitCode;',
+			'    if (exitCode !== undefined) throw error;',
+			'    return 0;',
+			'  }',
+			'});',
 			'registerHostFunction(session, "Host.eq", "bool", ["string", "string"], (a, b) => a === b);',
 			'const values: number[] = [];',
 			'registerHostFunction(session, "Host.push", "void", ["int"], n => { values.push(n); });',

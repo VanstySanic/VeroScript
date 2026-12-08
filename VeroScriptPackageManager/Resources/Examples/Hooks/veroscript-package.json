@@ -1,6 +1,6 @@
 {
   "format": "veroscript-package",
-  "formatVersion": "0.1.1",
+  "formatVersion": "0.2.1",
   "name": "example-hook",
   "version": "0.1.1",
   "resources": {

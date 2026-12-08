@@ -21,4 +21,6 @@ export interface VeroScriptToolchain {
 export interface VeroScriptToolsApi {
 	readonly apiVersion: 1;
 	getToolchain(uri: vscode.Uri, sourceFile?: vscode.Uri): Promise<VeroScriptToolchain>;
+	/** Presents a Runtime selection error for the original resource. Returns false for other errors. */
+	reportRuntimeError?(error: unknown): boolean;
 }

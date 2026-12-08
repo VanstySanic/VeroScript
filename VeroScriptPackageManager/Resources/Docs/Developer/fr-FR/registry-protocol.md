@@ -1,6 +1,6 @@
 # Protocole du registre
 
-Le registre doit lire `veroscript-package.json` à la racine du ZIP. Une configuration de projet ne peut pas le remplacer. Les routes API, identifiants de format JSON et version `0.1.1` restent identiques.
+Validez le manifeste `veroscript-package.json` à la racine du ZIP selon le format de paquet `0.2.1`. L’API du registre utilise son propre protocole `0.1.1`.
 
 Protocole client 0.1.1 : API configurée, HTTPS, JSON UTF-8 et sourceId concordant. Ce contrat décrit le serveur à implémenter, pas un service hébergé.
 
@@ -32,9 +32,9 @@ Modifications requises côté serveur :
 4. Persister clé d’idempotence et requête canonique. Même clé/requête : résultat d’origine ; requête modifiée : refus. Même règle pour l’allocation. Conserver les références d’envoi pour reprise, sans demander au client de persister URL signées ou secrets. Une allocation peut renouveler une URL signée expirée en conservant le même uploadId ; répéter PUT avec les mêmes octets doit être sûr.
 5. Retourner la version complète et les ID stables de tous les artefacts. Le client contrôle les identités observées et tous les artefacts demandés, tout en acceptant les ajouts concurrents valides et disjoints.
 6. Le GET d’origine ne renvoie 404 que si la version est absente et retourne l’état complet après validation. Précontrôle et reprise utilisent directement cette origine avec `Cache-Control: no-cache`, sans miroir ni cache d’installation. Une réponse perdue est confirmée par un GET correspondant ; sinon références et requête/clé exactes sont conservées pour reprise.
-7. Rafraîchir ETag et métadonnées CDN/miroirs, tout en conservant identités et octets des anciens téléchargements. Les verrous par cible restent valides. Retrait/blocage sont des états séparés, pas un remplacement d’artefact.
+7. Rafraîchir ETag et métadonnées CDN/miroirs, tout en conservant identités et octets des anciens téléchargements. L’ajout d’une cible préserve les fichiers de verrouillage par cible au format actuel. Retrait/blocage sont des états séparés, pas un remplacement d’artefact.
 
-Le protocole reste `0.1.1`, sans changement des API cœur, Interop ou JIT. Le serveur doit implémenter ces règles avant la publication réelle avec le client mis à jour.
+Implémentez ces règles d’ajout avant d’accepter les publications du client mis à jour.
 
 Erreurs : code/message/requestId et détails structurés facultatifs. GET utilise ETag/If-None-Match et des reprises bornées, jamais des reprises aveugles de POST upload/commit. Borner les secrets aux hôtes/chemins exacts ; isoler la récupération par source, API et artefacts. Le serveur gère autorisation, expiration, validation, indexation, stockage, retrait/blocage, miroirs et audit.
 

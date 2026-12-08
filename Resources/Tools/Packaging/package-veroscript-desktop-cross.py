@@ -227,7 +227,7 @@ class DesktopCrossRelease:
 		(directory/(product+'Config.cmake')).write_text(text,encoding='utf-8')
 		run(self.cmake,'-DOUTPUT_FILE:FILEPATH='+str(directory/(product+'ConfigVersion.cmake')),
 			'-DPACKAGE_SEMANTIC_VERSION:STRING='+self.versions[business],'-DPACKAGE_POINTER_SIZE:STRING='+str(self.pointer),
-			*(['-DPACKAGE_NATIVE_VERSION='+self.native_version] if not cpp else []),
+			*(['-DPACKAGE_EXACT_VERSION:BOOL=ON'] if cpp else ['-DPACKAGE_NATIVE_VERSION='+self.native_version]),
 			'-P',self.repo/'Resources/Tools/CMake/write-cmake-package-version.cmake')
 
 	def sign_windows_installer(self, executable, *, verify_only=False):

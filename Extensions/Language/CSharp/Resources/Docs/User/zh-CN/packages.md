@@ -29,7 +29,7 @@
 
 使用 `VeroScriptRuntime.Capabilities` 检查当前构建是否提供 JIT、包、反射、热重载、序列化和执行治理等能力。执行治理包括协作式指令/时间限制、取消和标准库能力策略。使用相互兼容的托管程序集、原生 Interop 库与目录。
 
-`VeroScriptRuntime.AbiVersion` 必须与适配器的 ABI `0x00000101`（0.1.1）完全一致。托管包、原生 Interop 库和运行时目录应来自匹配的发布版本。
+`VeroScriptRuntime.AbiVersion` 必须与适配器的 ABI `0x00000102`（0.1.2）完全一致。托管包、原生 Interop 库和运行时目录应来自匹配的发布版本。
 
 ## 模块所有权与签名
 

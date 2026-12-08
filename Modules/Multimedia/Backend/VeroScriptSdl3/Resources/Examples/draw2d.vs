@@ -4,9 +4,9 @@
 int main()
 {
 	VS::Platform::Service platform = VS::Platform::Service::Create("sdl3");
-	VS::Platform::Window window = platform.CreateWindow("VeroScript 2D", 800, 500, true);
 	VS::Graphics::Service graphics = VS::Graphics::Service::Create("sdl3");
 	VS::Graphics::Device device = graphics.CreateDevice("");
+	VS::Platform::Window window = platform.CreateWindowForGraphics("VeroScript 2D", 800, 500, true, device.GetDriver());
 	VS::Graphics::Surface surface = device.CreateSurface(window);
 	VS::Graphics::Renderer2D renderer = device.CreateRenderer2D();
 	// Each vertex contains X, Y, U, V and linear R, G, B, A components.

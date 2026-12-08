@@ -782,7 +782,7 @@ namespace VeroScript::Packages
 			auto D = Parse(Read(Descriptor, 4 << 20), {});
 			Keys(D, {"format", "formatVersion", "role", "root", "target"}, "component");
 			if (D.value("format", "") != "veroscript-component" ||
-				D.value("formatVersion", "") != FormatVersion)
+				D.value("formatVersion", "") != ComponentFormatVersion)
 			{
 				Fail("component-format", "invalid component deployment descriptor");
 			}

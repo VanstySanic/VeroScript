@@ -9,7 +9,7 @@ Créez les services sur le thread principal. Traitez la file native partagée un
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptPlatform 0.3.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -23,7 +23,7 @@ Les coordonnées de fenêtre suivent la plateforme native. `ScaleX/ScaleY` les c
 
 L’identité est `(InputDeviceKind,DeviceId)` ; chaque contact appartient à son périphérique. Types : `Unknown/Keyboard/Mouse/Touch/Joystick/Gamepad`. L’identifiant zéro désigne une entrée agrégée. Énumérer des souris physiques ne garantit pas des événements distincts par souris. L’état provient des événements consommés par ce service ; traiter la file avant de le lire. Les modificateurs de l’instantané reflètent ses propres touches observées, sans verrouillage système. Événements : `InputDeviceAdded/Removed`, avec `DeviceKind`, `DeviceName`, `AggregateDevice`, `Synthetic`.
 
-Déconnexion, perte de focus, cycle de vie et destruction de fenêtre effacent l’état concerné, avec relâchements/annulations synthétiques avant l’événement déclencheur. `ClearInputState(windowId)` efface une fenêtre, ou toutes pour zéro, retire les entrées normalisées en attente et produit `InputStateReset`. Un reset soumis par l’hôte conserve l’ordre des événements suivants. Un reset global synthétique peut signaler une perte de notifications : effacer captures/pressions locales et réénumérer. Les services externes ont des états indépendants alimentés par l’hôte. Le fournisseur choisi définit la découverte native et les catégories disponibles ; consulter son guide pour les limites des événements physiques. Versions inchangées ; reconstruire ensemble hôtes et fournisseurs natifs.
+Déconnexion, perte de focus, cycle de vie et destruction de fenêtre effacent l’état concerné, avec relâchements/annulations synthétiques avant l’événement déclencheur. `ClearInputState(windowId)` efface une fenêtre, ou toutes pour zéro, retire les entrées normalisées en attente et produit `InputStateReset`. Un reset soumis par l’hôte conserve l’ordre des événements suivants. Un reset global synthétique peut signaler une perte de notifications : effacer captures/pressions locales et réénumérer. Les services externes ont des états indépendants alimentés par l’hôte. Le fournisseur choisi définit la découverte native et les catégories disponibles ; consulter son guide pour les limites des événements physiques. Reconstruire ensemble hôtes et fournisseurs natifs.
 
 La déconnexion d’un périphérique non nul libère aussi, par précaution, les entrées agrégées du même type : leur origine physique est inconnue. Les autres pressions agrégées nécessitent un nouvel événement pour être observées. Un changement de routage ou de disposition du clavier produit également une libération/annulation synthétique du propriétaire initial.
 

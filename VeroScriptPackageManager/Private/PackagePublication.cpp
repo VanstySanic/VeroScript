@@ -85,9 +85,9 @@ namespace VeroScript::Packages::Detail
 					ValidateDistributionSignatures(A.at("signatures"), A.at("sha256"), A.at("size"), W);
 				}
 				Manifest(J{{"format", "veroscript-package"},
-				    {"formatVersion", FormatVersion},
+				    {"formatVersion", PackageManifestFormatVersion},
 				    {"name", "publication-validation"},
-				    {"version", "0.1.1"},
+				    {"version", "0.0.0"},
 				    {"target", Copy["target"]},
 				    {"requires", Copy["requires"]}});
 				for (const auto& Previous : Result)
@@ -106,7 +106,7 @@ namespace VeroScript::Packages::Detail
 		J VerifyVersion(const J& Result, const J& Expected, const FWork& W)
 		{
 			if (!Result.is_object() || Result.value("format", J{}) != "veroscript-registry-version" ||
-			    Result.value("formatVersion", J{}) != FormatVersion ||
+			    Result.value("formatVersion", J{}) != RegistryProtocolVersion ||
 			    Result.value("sourceId", J{}) != Expected.at("sourceId") || !Result.contains("artifacts") ||
 			    !Result["artifacts"].is_array() || Result["artifacts"].empty())
 			{
@@ -366,7 +366,7 @@ namespace VeroScript::Packages::Detail
 		{
 			Record = ReadRecord(RecordPath, W);
 			if (!Record.is_object() || Record.value("format", J{}) != "veroscript-publication-operation" ||
-			    Record.value("formatVersion", J{}) != FormatVersion ||
+			    Record.value("formatVersion", J{}) != PublicationRecordFormatVersion ||
 			    Record.value("mode", J{}) != "append" || Record.value("metadata", J{}) != Base ||
 			    !Record.contains("baseline") || !Record.contains("uploads") ||
 			    !Record["uploads"].is_array() || Record["uploads"].size() > Artifacts.size())
@@ -395,7 +395,7 @@ namespace VeroScript::Packages::Detail
 		{
 			std::random_device R;
 			Record = {{"format", "veroscript-publication-operation"},
-			    {"formatVersion", FormatVersion},
+			    {"formatVersion", PublicationRecordFormatVersion},
 			    {"mode", "append"},
 			    {"metadata", Base},
 			    {"idempotencyKey", Hash(std::to_string(R()) + std::to_string(R()) + Id(Base))},
@@ -452,7 +452,7 @@ namespace VeroScript::Packages::Detail
 			    {"format", "formatVersion", "sourceId", "uploadId", "method", "url", "headers", "expiresAt"},
 			    "upload");
 			if (Upload.value("format", "") != "veroscript-upload" ||
-			    Upload.value("formatVersion", "") != FormatVersion ||
+			    Upload.value("formatVersion", "") != RegistryProtocolVersion ||
 			    Upload.at("sourceId") != Source.at("id") || Upload.value("method", "") != "PUT")
 			{
 				Fail("upload-contract", "invalid registry upload response");

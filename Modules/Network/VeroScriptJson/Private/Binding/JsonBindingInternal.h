@@ -8,6 +8,7 @@
 #include "VeroScriptJsonModule.h"
 #include <algorithm>
 #include <functional>
+#include <string_view>
 #include <stdexcept>
 
 namespace VeroScript::Json::Binding
@@ -76,68 +77,68 @@ namespace VeroScript::Json::Binding
 	template <>
 	inline const char* TypeName<FJsonValue>()
 	{
-		return "json::value";
+		return "VS::Json::value";
 	}
 	template <>
 	inline const char* TypeName<FError>()
 	{
-		return "json::error";
+		return "VS::Json::error";
 	}
 	template <>
 	inline const char* TypeName<FDocument>()
 	{
-		return "json::document";
+		return "VS::Json::document";
 	}
 	template <>
 	inline const char* TypeName<FBuilder>()
 	{
-		return "json::builder";
+		return "VS::Json::builder";
 	}
 	template <>
 	inline const char* TypeName<FEvent>()
 	{
-		return "json::event";
+		return "VS::Json::event";
 	}
 
 	template <>
 	inline const char* TypeName<FPointer>()
 	{
-		return "json::pointer";
+		return "VS::Json::pointer";
 	}
 	template <>
 	inline const char* TypeName<FLimits>()
 	{
-		return "json::limits";
+		return "VS::Json::limits";
 	}
 	template <>
 	inline const char* TypeName<FParseOptions>()
 	{
-		return "json::parse_options";
+		return "VS::Json::parse_options";
 	}
 	template <>
 	inline const char* TypeName<FWriteOptions>()
 	{
-		return "json::write_options";
+		return "VS::Json::write_options";
 	}
 	template <>
 	inline const char* TypeName<FSchema>()
 	{
-		return "json::schema";
+		return "VS::Json::schema";
 	}
 	template <>
 	inline const char* TypeName<FSchemaReport>()
 	{
-		return "json::schema_report";
+		return "VS::Json::schema_report";
 	}
 	template <>
 	inline const char* TypeName<FSchemaOptions>()
 	{
-		return "json::schema_options";
+		return "VS::Json::schema_options";
 	}
 	template <>
 	inline const char* TypeName<FSchemaReportOptions>()
 	{
-		return "json::schema_report_options";
+		return "VS::Json::schema_report_options";
 	}
 
 	template <class T>
@@ -186,11 +187,11 @@ namespace VeroScript::Json::Binding
 	template <FNativeCallback Callback>
 	bool Function(FState& S, const char* Name, ENativeType Return, std::vector<ENativeType> Parameters,
 		std::string& Error, std::vector<std::string> ParameterNames = {}, std::vector<std::uint8_t> Flags = {},
-		const char* ReturnName = "json::value")
+		const char* ReturnName = "VS::Json::value")
 	{
 		FHostMemberDesc D;
 		D.Kind = EHostMemberKind::StaticMethod;
-		D.Name = std::string(Name).substr(6);
+		D.Name = Name;
 		D.ReturnType = Return;
 		D.ReturnHostTypeName = Return == ENativeType::HostObject ? ReturnName : "";
 		D.ParamTypes = std::move(Parameters);
@@ -203,7 +204,7 @@ namespace VeroScript::Json::Binding
 
 	template <FNativeCallback Callback>
 	bool Method(FState& S, FHostTypeId Id, const char* Name, ENativeType Return, std::vector<ENativeType> Parameters,
-		std::string& Error, bool bMutable = false, const char* ReturnName = "json::value",
+		std::string& Error, bool bMutable = false, const char* ReturnName = "VS::Json::value",
 		std::vector<std::string> ParameterNames = {}, std::vector<std::uint8_t> Flags = {})
 	{
 		FHostMemberDesc D;
@@ -213,7 +214,7 @@ namespace VeroScript::Json::Binding
 		D.ReturnHostTypeName = Return == ENativeType::HostObject ? ReturnName : "";
 		for (auto P : D.ParamTypes)
 		{
-			D.ParamHostTypeNames.push_back(P == ENativeType::HostObject ? "json::value" : "");
+			D.ParamHostTypeNames.push_back(P == ENativeType::HostObject ? "VS::Json::value" : "");
 		}
 		if (!ParameterNames.empty())
 		{
@@ -253,7 +254,8 @@ namespace VeroScript::Json::Binding
 		}
 		FHostMemberDesc C;
 		C.Kind = EHostMemberKind::Constructor;
-		C.Name = std::string(TypeName<T>()).substr(6);
+		const std::string_view QualifiedName = TypeName<T>();
+		C.Name = QualifiedName.substr(QualifiedName.rfind(':') + 1);
 		C.ReturnType = ENativeType::HostObject;
 		C.Callback = Construct<T, false>;
 		C.UserData = &S;

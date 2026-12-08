@@ -12,7 +12,7 @@ SDK 支援 VM、mixed 和 JIT 後端、結構化診斷、型別化純量與容�
 python -m pip install veroscript
 ```
 
-擴充要求原生 Interop ABI 完全相符：目前為 `0x00000101`（0.1.1）。不相符時，匯入 `veroscript` 會拋出 `ImportError`。請成套使用 wheel 隨附的原生函式庫，不要替換為其他發行版本的 Interop 函式庫。成功匯入後，`veroscript.ABI_VERSION` 表示 ABI，`veroscript.RUNTIME_VERSION` 表示執行時期版本。
+擴充要求原生 Interop ABI 完全相符：目前為 `0x00000102`（0.1.2）。不相符時，匯入 `veroscript` 會拋出 `ImportError`。請成套使用 wheel 隨附的原生函式庫，不要替換為其他發行版本的 Interop 函式庫。成功匯入後，`veroscript.ABI_VERSION` 表示 ABI，`veroscript.RUNTIME_VERSION` 表示執行時期版本。
 
 Wheel 包含 Python 擴充、相符的 Interop 函式庫、執行時期目錄、型別資訊與標準庫檔案。原生擴充與 CPython 小版本及處理器架構相關；`py.typed` 與 `_veroscript.pyi` 也會提供給靜態型別檢查器。
 

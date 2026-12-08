@@ -518,6 +518,18 @@ class MobileReleaseTests(unittest.TestCase):
 		self.assertFalse((current / 'symbols').exists())
 		verify_collection(self.output, 'android', REPO)
 
+	def test_ios_application_redistribution_notices_match_source(self):
+		native = self.root / 'ios application notices'
+		shutil.copytree(self.inputs['ios']['iOS'][0], native)
+		verify_native_sdk(native, 'ios', NATIVE_VERSION, REPO)
+		notice = native / 'licenses' / 'MINIZ-LICENSE.txt'
+		notice.write_bytes(b'stale notice')
+		with self.assertRaisesRegex(ValueError, 'Stale iOS application redistribution notice'):
+			verify_native_sdk(native, 'ios', NATIVE_VERSION, REPO)
+		notice.unlink()
+		with self.assertRaisesRegex(ValueError, 'Incomplete iOS application redistribution notices'):
+			verify_native_sdk(native, 'ios', NATIVE_VERSION)
+
 	def test_native_ios_sdk_rejects_a_missing_adapter_header(self):
 		native = self.root / 'incomplete ios'
 		shutil.copytree(self.inputs['ios']['iOS'][0], native)

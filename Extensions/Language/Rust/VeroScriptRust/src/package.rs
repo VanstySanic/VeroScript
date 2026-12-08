@@ -192,7 +192,7 @@ impl Drop for ApplicationServices {
 impl Session {
 	pub fn load_package(&mut self, package: &mut Package, logical_path: &str) -> Result<RunResult> {
 		self.operation("load compiled script package", |session, result| unsafe {
-			sys::vs_interop_session_load_package(
+			sys::vs_interop_session_load_package_abi102(
 				session,
 				package.as_raw(),
 				view(logical_path),
@@ -207,7 +207,7 @@ impl Session {
 		logical_path: &str,
 	) -> Result<RunResult> {
 		self.operation("reload compiled script package", |session, result| unsafe {
-			sys::vs_interop_session_reload_package(
+			sys::vs_interop_session_reload_package_abi102(
 				session,
 				package.as_raw(),
 				view(logical_path),
@@ -223,7 +223,7 @@ impl Session {
 	) -> Result<RunResult> {
 		let path = view(path_text(path.as_ref())?);
 		self.operation("load VeroScript application", |session, result| unsafe {
-			sys::vs_interop_session_load_application(session, path, services.0.as_ptr(), result)
+			sys::vs_interop_session_load_application_abi102(session, path, services.0.as_ptr(), result)
 		})
 	}
 
@@ -253,7 +253,7 @@ impl Session {
 		};
 		let mut raw = ptr::null_mut();
 		let result = self.operation("build compiled script package", |session, result| unsafe {
-			sys::vs_interop_session_build_package_file(session, path, &opts, &mut raw, result)
+			sys::vs_interop_session_build_package_file_abi102(session, path, &opts, &mut raw, result)
 		});
 		let buffer = unsafe { Buffer::from_raw(raw) };
 		result?;

@@ -6,7 +6,7 @@ C# 源码生成、bundle 和 NativeAOT 边界请参阅 [C# AOT](aot.md)。
 
 托管包面向 .NET 8 和 .NET 9。原生 `VeroScriptInterop` 是单独部署的受信任输入，必须与进程架构匹配。VeroScript 源代码和包不依赖 C# 或 .NET。
 
-当前 Interop ABI 为 `0x00000101`（ABI 0.1.1）。托管适配器要求 ABI 版本完全一致。创建会话前可检查 `VeroScriptRuntime.AbiVersion`；托管包与原生 Interop 应来自匹配的发布版本。
+当前 Interop ABI 为 `0x00000102`（ABI 0.1.2）。托管适配器要求 ABI 版本完全一致。创建会话前可检查 `VeroScriptRuntime.AbiVersion`；托管包与原生 Interop 应来自匹配的发布版本。
 
 ## 最小宿主
 

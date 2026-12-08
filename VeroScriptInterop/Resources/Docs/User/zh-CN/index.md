@@ -2,7 +2,7 @@
 
 ## JIT 统计兼容性
 
-对于 `vs_interop_session_get_last_jit_stats`，`struct_size` 为零表示旧版调用形式，仅写入原有统计字段前缀；当前调用方必须传递 `sizeof(vs_interop_jit_stats)` 才能接收追加计数器。`native_typed_loop_executions` 统计原生类型化循环内核的调用次数，包括报告源码可见运行时错误后结束的调用。它不是成功计数器。
+调用 `vs_interop_session_get_last_jit_stats` 前，将 `struct_size` 设为 `sizeof(vs_interop_jit_stats)`。零尺寸和短结构会被拒绝。 `native_typed_loop_executions` 统计原生类型化循环内核的调用次数，包括报告源码可见运行时错误后结束的调用。它不是成功计数器。
 
 `native_leaf_executions`、`native_cfg_executions`、`bridge_executions`、`linear_executions` 和 `vm_trampoline_executions` 统计普通可执行入口的实际进入次数，包括因错误或控制转移退出的调用。对应的 `*_entries` 字段统计编译产物。这些计数属于最近一次执行，命中热缓存时可以没有编译次数而仍有执行次数。`scalar_native_fast_path_calls` 仅统计宿主原生快路调用。直接调用和类型化循环调用属于嵌套事件，不应相加作为独立函数调用次数。
 
@@ -17,10 +17,10 @@ C API 提供聚合统计。可选的逐函数诊断快照、回退原因与计�
 SDK 提供的 `VeroScriptInterop.h` 公共头文件同时兼容 C11 和 C++17。当前 ABI 常量为：
 
 ```c
-#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000101)
+#define VS_INTEROP_ABI_VERSION UINT32_C(0x00000102)
 ```
 
-当前基线为 ABI 0.1.1。高 16 位编码主版本，中间 8 位编码次版本，低 8 位编码补丁版本；绑定要求 ABI 版本完全一致。结构化描述和输出结构以 `struct_size` 开头；兼容扩展通过在结构尾部追加字段完成。固定的字符串视图和键值对视图不带 `struct_size`，其布局由头文件固定。
+当前基线为 ABI 0.1.2。高 16 位编码主版本，中间 8 位编码次版本，低 8 位编码补丁版本；绑定要求 ABI 版本完全一致。结构化描述和输出结构以 `struct_size` 开头；兼容扩展通过在结构尾部追加字段完成。固定的字符串视图和键值对视图不带 `struct_size`，其布局由头文件固定。
 
 安装 SDK 后即可获得运行库、C11 头文件和 CMake 导入目标。适配器不需要依赖 VeroScript 的 C++ 头文件或 STL ABI。
 
@@ -231,7 +231,7 @@ C ABI 构建的库包在两种 `strip_debug_info` 设置下都保留公开宏。
 确定，使用方的宏定义不会重新选择导出分支；应用包不携带公开宏接口。
 字节码使用固定 `VSBC` 标识和独立格式版本，加载要求版本完全匹配；含
 `VRS\0` / `VRS\1` / `VRS\2` / `VRS\3` / `VRS\4` 的包和缓存须从源码重新构建。
-公开 C ABI 仍为 0.1.1。独立 JIT 后端也应使用当前核心重建；加载器会拒绝头文件
+公开 C ABI 仍为 0.1.2。独立 JIT 后端也应使用当前核心重建；加载器会拒绝头文件
 指纹或布局不兼容的模块。
 
 ## 类型和值
@@ -346,10 +346,7 @@ Interop 可以在内存中读取、校验、构建和执行 `.vsapp`/`.vslib`：
 `VS_INTEROP_CAP_JIT_BACKEND_SELECTION`。运行时没有隐式后端，因此全局结果不设置
 `VS_INTEROP_CAP_NATIVE_JIT` 或 `VS_INTEROP_CAP_NATIVE_TYPED_LOOPS`。应查询
 `vs_interop_session_get_jit_backend_info`，使用 `native_code`、
-`VS_INTEROP_JIT_CAP_NATIVE_CODE` 和 `VS_INTEROP_JIT_CAP_NATIVE_TYPED_LOOPS`
-判断当前会话所选后端的能力；不能通过平台字符串推断原生支持。ABI 0.1.1 追加到 `vs_interop_jit_stats` 的
-`cost_model_vm_fallbacks` 与 `native_typed_loop_executions` 只有调用方提供足够大的
-`struct_size` 才可见；旧调用方会安全保留原有前缀。
+根据选定后端的元数据判断能力。当前的 `vs_interop_jit_stats` 包含 `cost_model_vm_fallbacks` 和 `native_typed_loop_executions`。
 
 公共接口的兼容性规则是：不改变已有函数签名、枚举值和已发布结构布局；新增结构字段只能追加，并由 `struct_size` 控制可见范围。适配器应使用 `vs_interop_get_runtime_version` 和 `vs_interop_get_host_platform` 记录诊断信息，而不要硬编码平台布局。
 
@@ -357,7 +354,7 @@ Interop SDK 不规定 Python、C#、Rust、Unreal 或 AOT 的特定策略，也�
 
 ## ABI 的值种类
 
-ABI 0.1.1 包含 `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
+ABI 0.1.2 包含 `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
 `MULTI_SET` 和 `ORDERED_MULTI_SET` 值种类。使用
 `vs_interop_value_set_null` 与 `vs_interop_value_is_null` 表示 VeroScript
 的 `nullptr`；null 是独立的真实值，不是无效句柄。
@@ -411,7 +408,7 @@ ABI 0.1.1 包含 `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`�
 中的配置重入会被拒绝。原生代码和回调数据必须存活至所有句柄及附加会话都释放服务。
 句柄仅限本进程，不能序列化。
 
-现有诊断结构布局和 C ABI 0.1.1 保持兼容。通过
+现有诊断结构布局和 C ABI 0.1.2 保持兼容。通过
 `vs_interop_session_get_diagnostic_severity` 查询级别，
 `VS_INTEROP_DIAGNOSTIC_SEVERITY_` 前缀的 `ERROR`、`WARNING`、`INFORMATION`、`HINT`
 分别为 0、1、2、3。无效索引或错误线程查询不修改输出。成功编译也可以携带非错误

@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Record actual payload targets in `supportedTargets` and permitted consuming rele
 Businesses and targets may version independently. `ReleaseVersions.json` supplies defaults, not one collection product version. Shared distributions have explicit versions too; a platform update must not silently replace content still referenced elsewhere. Indices pin selected versions and manifest hashes, never an implicit latest version. NuGet, wheels, sdists, plugins and binaries retain real versions; renaming files or inventing platform tags is prohibited.
 
 Record native version, business version, public ABI, build identity and package-format version separately. Validate Cpp/Core, GUI add-on/base-plugin and module dependencies against actual versions, ABI, build identities or library hashes. Do not silently replace an externally published package identity with different bytes. Rebuilding an unpublished local candidate updates hashes and invalidates affected acceptance; its product-version policy must remain explicit.
+
+For a new VeroScript data-format series using `major.minor.patch`, start at patch `1`. Existing ABI and service protocols follow their own versioning rules.
 
 One ecosystem package identity must resolve to one payload. Do not place differing NuGets or sdists with the same ID/version in platform folders and rely on directory names to distinguish them. Express multi-target differences through ecosystem TFMs, RIDs, ABIs or platform tags; if merging is impossible, explicitly define distinct distribution identities without violating existing package ID/version contracts.
 

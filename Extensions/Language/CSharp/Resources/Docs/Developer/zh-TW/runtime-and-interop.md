@@ -10,7 +10,7 @@
 
 `VeroScriptRuntime` 公開 ABI 版本、語義執行時版本、宿主平臺、能力位、當前語言、可用語言 JSON 以及目錄載入/合併操作。`EnsureCompatible()` 是託管入口閘門。ABI 版本與產品語義版本是不同值，絕不能合併顯示。
 
-`EnsureCompatible()` 將完整 ABI 值與 `SupportedAbiVersion` 比較，目前為 `0x00000101`（0.1.1）。任何不相符均拋出 `NotSupportedException`；主版本相同或 ABI 數值更大都不足以通過檢查。ABI 變更時須同步 `NativeMethods.AbiVersion`、原生標頭檔、公開 API 契約與套件文件。
+`EnsureCompatible()` 將完整 ABI 值與 `SupportedAbiVersion` 比較，目前為 `0x00000102`（0.1.2）。任何不相符均拋出 `NotSupportedException`；主版本相同或 ABI 數值更大都不足以通過檢查。ABI 變更時須同步 `NativeMethods.AbiVersion`、原生標頭檔、公開 API 契約與套件文件。
 
 `LoadCatalogDirectory` 在驗證 `en-US` 基線後替換執行時目錄樹。`MergeCatalogDirectory` 將已驗證目錄加入當前目錄，並可顯式允許覆蓋現有 ID。宿主必須有意識地選擇替換或增補，不能靠複製 JSON 或硬編碼文化列表模擬合併。
 

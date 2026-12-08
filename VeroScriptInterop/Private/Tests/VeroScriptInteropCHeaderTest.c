@@ -13,7 +13,7 @@ _Static_assert((VS_INTEROP_SCRIPT_CAP_ALL
 	& VS_INTEROP_SCRIPT_CAP_PROCESS_DIRECTORY_CHANGE) != 0,
 	"all-capabilities mask omits process directory change");
 _Static_assert(offsetof(vs_interop_jit_policy, reuse_session_code) == 32,
-	"legacy JIT policy prefix changed");
+	"JIT cache reuse policy offset changed");
 _Static_assert(sizeof(vs_interop_jit_policy) == 40,
 	"current JIT policy layout changed");
 _Static_assert(offsetof(vs_interop_jit_policy, enable_controlled_mixed) == 33,
@@ -25,7 +25,7 @@ _Static_assert(sizeof(vs_interop_jit_cache_limits) == 24,
 _Static_assert(sizeof(vs_interop_jit_cache_stats) == 40,
 	"JIT cache statistics layout changed");
 _Static_assert(offsetof(vs_interop_jit_stats, cost_model_vm_fallbacks) == 328,
-	"previous JIT statistics prefix changed");
+	"JIT cost model statistic offset changed");
 _Static_assert(offsetof(vs_interop_jit_stats, native_typed_loop_executions) == 336,
 	"native typed-loop statistic offset changed");
 _Static_assert(sizeof(vs_interop_jit_stats) == 400,
@@ -43,6 +43,14 @@ _Static_assert(offsetof(vs_interop_annotation_desc, name_flags)
 	>= offsetof(vs_interop_annotation_desc, argument_count) + sizeof(uint64_t),
 	"annotation name policy must follow its argument list");
 
+_Static_assert(sizeof(vs_interop_nested_result) == 16
+	&& offsetof(vs_interop_nested_result, struct_size) == 0
+	&& offsetof(vs_interop_nested_result, outcome) == 4
+	&& offsetof(vs_interop_nested_result, exit_code) == 8
+	&& offsetof(vs_interop_nested_result, reserved) == 12,
+	"nested result layout changed");
+_Static_assert(VS_INTEROP_NESTED_RETURNED == 0 && VS_INTEROP_NESTED_EXITED == 1
+	&& VS_INTEROP_NESTED_FAILED == 2, "nested result discriminators changed");
 _Static_assert(sizeof(vs_interop_memory_limits) == 24, "memory limit layout");
 _Static_assert(sizeof(vs_interop_memory_stats) == 32, "memory stats layout");
 _Static_assert(sizeof(vs_interop_memory_lease_token) == 16, "memory token layout");
@@ -321,7 +329,7 @@ static int check_annotation_name_policies(void)
 	const vs_interop_string_view label_view = {label, sizeof(label) - 1};
 	vs_interop_session* session = NULL;
 	vs_interop_annotation_desc definition = {0};
-	vs_interop_run_result result = {0};
+	vs_interop_run_result result = {sizeof(result)};
 	int valid = 0;
 	if (vs_interop_session_create(NULL, &session) != VS_INTEROP_STATUS_OK) return 0;
 	definition.struct_size = (uint32_t)sizeof(definition);
@@ -346,7 +354,7 @@ int main(void)
 {
 	vs_interop_session_options options = {0};
 	vs_interop_config config = {0};
-	vs_interop_run_result result = {0};
+	vs_interop_run_result result = {sizeof(result)};
 	options.struct_size = (uint32_t)sizeof(options);
 	config.struct_size = (uint32_t)sizeof(config);
 	result.struct_size = (uint32_t)sizeof(result);

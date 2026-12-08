@@ -18,7 +18,7 @@ avec `VeroScriptRuntime.LoadCatalogDirectory` et
 
 Vérifiez `VeroScriptRuntime.Capabilities` avant d'utiliser JIT, packages, réflexion, reload, sérialisation ou gouvernance de l'exécution. Cette gouvernance couvre les limites coopératives d'instructions/de temps, l'annulation et la politique des capacités de la bibliothèque standard. Pour les performances, mesurez séparément démarrage, appels chauds, cache, conversion de valeurs et callbacks.
 
-`VeroScriptRuntime.AbiVersion` doit correspondre exactement à l'ABI de l'adaptateur `0x00000101` (0.1.1). Déployez le package managé, la bibliothèque native Interop et les catalogues depuis des versions correspondantes.
+`VeroScriptRuntime.AbiVersion` doit correspondre exactement à l'ABI de l'adaptateur `0x00000102` (0.1.2). Déployez le package managé, la bibliothèque native Interop et les catalogues depuis des versions correspondantes.
 
 ## Propriété du module et signature
 

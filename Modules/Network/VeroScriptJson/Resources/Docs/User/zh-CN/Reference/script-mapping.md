@@ -1,6 +1,6 @@
 # 脚本对象映射
 
-`json::converter<T>` 在活动 VM 中转换脚本值，生成输入或输出 JSON Schema。
+`VS::Json::converter<T>` 在活动 VM 中转换脚本值，生成输入或输出 JSON Schema。
 实现使用模块自己的编译处理器和普通脚本字段、构造器与函数调用。
 
 ## 宿主接入
@@ -31,9 +31,9 @@ public:
 int main()
 {
 	Record source = Record();
-	json::value document = json::converter<Record>::write(ref source);
-	Record result = json::converter<Record>::read(document);
-	json::schema shape = json::compile_schema(json::converter<Record>::schema());
+	VS::Json::value document = VS::Json::converter<Record>::write(ref source);
+	Record result = VS::Json::converter<Record>::read(document);
+	VS::Json::schema shape = VS::Json::compile_schema(VS::Json::converter<Record>::schema());
 	assert(result.id == 7 && shape.is_valid(document));
 	return 0;
 }
@@ -41,7 +41,7 @@ int main()
 
 `write` 的输入是 const ref，需要显式 `ref`。还提供 `write_with_options`、
 `read_with_options`、`try_write`、`try_read` 及其 `*_with_options` 形式。
-try 入口以 bool 报告普通转换失败，提交 `json::error`，保留调用方原有输出；成功时清空 error。
+try 入口以 bool 报告普通转换失败，提交 `VS::Json::error`，保留调用方原有输出；成功时清空 error。
 VM 已取消、超时或出现不可恢复执行错误时仍结束执行。
 
 ## 类型与字段
@@ -55,7 +55,7 @@ VM 已取消、超时或出现不可恢复执行错误时仍结束执行。
 | map/ordered_map，键为 string | JSON object |
 | 非字符串键 map、所有 multimap | 开启 `key_value_pairs` 后为 `[{"key":...,"value":...}]` |
 | struct/class | 公开实例字段；class 可以是 null |
-| json::value | 保留原有 JSON 值 |
+| VS::Json::value | 保留原有 JSON 值 |
 
 整数不经过 double。窄整数溢出、负数转无符号、非有限浮点均失败。
 哈希容器的输出顺序遵循容器自身合同；需要明确插入顺序时使用 ordered 容器。
@@ -78,7 +78,7 @@ VM 已取消、超时或出现不可恢复执行错误时仍结束执行。
 
 ## 选项、路径和构造
 
-`json::mapping_options()` 提供 `ignore_unknown`、`numeric_enums`、`key_value_pairs`、
+`VS::Json::mapping_options()` 提供 `ignore_unknown`、`numeric_enums`、`key_value_pairs`、
 `exact_floating` 和相应 `set_*`，以及 `set_limits(depth, nodes)`。
 深度范围为 1 至 256，节点数必须为正。配置按值复制，单次转换拥有独立上下文。
 
@@ -94,17 +94,17 @@ JSON 转换不恢复共享引用身份。
 脚本类型可用 `JsonConverter` 指定具有下列静态方法的适配器：
 
 ```cpp
-static bool encode(const Target& input, json::value& output, json::mapping_context context);
-static bool decode(json::value input, Target& output, json::mapping_context context);
-static json::value schema(json::mapping_context context);
+static bool encode(const Target& input, VS::Json::value& output, VS::Json::mapping_context context);
+static bool decode(VS::Json::value input, Target& output, VS::Json::mapping_context context);
+static VS::Json::value schema(VS::Json::mapping_context context);
 ```
 
-对特殊宿主类型也可显式使用 `json::custom_converter<Target, Adapter>`。
+对特殊宿主类型也可显式使用 `VS::Json::custom_converter<Target, Adapter>`。
 这个入口还要求 `Adapter::create(value, context) -> Target` 返回合法初始值。
 非默认构造的 struct 类型转换器同样需要工厂或 create；class 转换器可以从空句柄开始构造。
 
 适配器通过 `context.fail`、`fail_range` 或 `adopt(error)` 提交诊断；返回 false 而未提供诊断时生成 Callback 错误。
-可调用 `json::converter<Child>::encode/decode/schema_nested` 复用同一上下文，保持路径和预算。
+可调用 `VS::Json::converter<Child>::encode/decode/schema_nested` 复用同一上下文，保持路径和预算。
 自定义 Schema 必须描述实际转换，不能以空约束代替未知格式。
 
 ## Schema 和资格
@@ -120,7 +120,7 @@ static json::value schema(json::mapping_context context);
 ## 声明作用域
 
 自动映射面向模块或命名空间直接声明的类型。函数内的局部类型及类型内的嵌套类型不生成模块级辅助函数，
-避免泄露私有作用域标识或绕过访问规则；需要转换时，可在合法可见的作用域使用 `json::custom_converter<T, Adapter>`。
+避免泄露私有作用域标识或绕过访问规则；需要转换时，可在合法可见的作用域使用 `VS::Json::custom_converter<T, Adapter>`。
 这些类型上的 `JsonFactory` 或 `JsonConverter` 会报告自动映射的作用域限制。
 `JsonPolymorphic` 向表类自身生成静态方法，可使用没有类型/值模板参数的局部或嵌套 class；
 生成方法保持表类的所有权与可见性，基类和变体仍须满足各自的映射与访问规则。

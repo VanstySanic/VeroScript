@@ -226,8 +226,11 @@ class DomainHost {
 suite('VeroScript domain attachment', () => {
 	const resources: vscode.Disposable[] = [];
 	let output: vscode.LogOutputChannel;
+	let requiredRuntimeVersion: string;
 	suiteSetup(async () => {
-		await (await extensionUnderTest()).activate();
+		const extension = await extensionUnderTest();
+		requiredRuntimeVersion = extension.packageJSON.version;
+		await extension.activate();
 		output = vscode.window.createOutputChannel('VeroScript domain tests', { log: true });
 		resources.push(output);
 	});
@@ -238,7 +241,7 @@ suite('VeroScript domain attachment', () => {
 	});
 
 	test('normalizes domain configurations without Runtime, source files or execution settings', async () => {
-		const services = new Services(output);
+		const services = new Services(output, requiredRuntimeVersion);
 		services.runtime = async () => { throw new Error('Domain must not resolve Runtime'); };
 		const errors: unknown[] = [];
 		services.report = error => errors.push(error);
@@ -261,7 +264,7 @@ suite('VeroScript domain attachment', () => {
 	});
 
 	test('rejects unsupported host target settings before default launch or attach', async () => {
-		const services = new Services(output);
+		const services = new Services(output, requiredRuntimeVersion);
 		let runtimeLookups = 0;
 		services.runtime = async () => { ++runtimeLookups; throw new Error('Unexpected Runtime lookup'); };
 		const errors: unknown[] = [];
@@ -286,7 +289,7 @@ suite('VeroScript domain attachment', () => {
 	});
 
 	test('validates prepared program settings before using a file, Runtime or adapter', async () => {
-		const services = new Services(output);
+		const services = new Services(output, requiredRuntimeVersion);
 		let runtimeLookups = 0;
 		services.runtime = async () => { ++runtimeLookups; throw new Error('Unexpected Runtime lookup'); };
 		const errors: unknown[] = [];

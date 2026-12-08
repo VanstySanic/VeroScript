@@ -15,7 +15,7 @@
 #include "VeroScriptHotReloadInternal.h"
 #include "VeroScriptMethodKey.h"
 #include "VeroScriptModuleMeta.h"
-#include "VeroScriptRuntime.h"
+#include "VeroScriptNumericConversions.h"
 #include "VeroScriptStandardLibrary.h"
 #include "VeroScriptVmInternal.h"
 #include "VeroScriptVmArguments.h"
@@ -415,8 +415,8 @@ namespace VeroScript
 		}
 		if (std::holds_alternative<float>(Left) || std::holds_alternative<float>(Right))
 		{
-			const float L = static_cast<float>(Runtime::ToDouble(Left));
-			const float R = static_cast<float>(Runtime::ToDouble(Right));
+			const float L = Runtime::ToFloat(Left);
+			const float R = Runtime::ToFloat(Right);
 			if (Op == EOpcode::Div && R == 0.0f)
 			{
 				ReportErrorId("diag.division_by_zero", Location);

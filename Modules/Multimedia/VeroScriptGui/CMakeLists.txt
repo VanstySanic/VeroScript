@@ -321,6 +321,11 @@ if(BUILD_TESTING)
 			# Each group retains at most three independent cold compilations of the full library.
 			set_tests_properties("VeroScriptGuiToolsTests.${_vs_gui_tool_case}" PROPERTIES TIMEOUT 1200)
 		endforeach()
+		if(WIN32)
+			add_test(NAME VeroScriptGuiToolsTests.ArtifactResourceBases
+				COMMAND VeroScriptGuiToolsTests --check-artifact-resource-bases)
+			set_tests_properties(VeroScriptGuiToolsTests.ArtifactResourceBases PROPERTIES TIMEOUT 30)
+		endif()
 		set_tests_properties(VeroScriptGuiToolsTests.SourceDetection PROPERTIES TIMEOUT 30)
 		set_tests_properties(VeroScriptGuiToolsTests.BackendSelection PROPERTIES TIMEOUT 60)
 		add_executable(VeroScriptGuiMarkupGenerationTests Resources/Tests/MarkupGenerationTests.cpp)

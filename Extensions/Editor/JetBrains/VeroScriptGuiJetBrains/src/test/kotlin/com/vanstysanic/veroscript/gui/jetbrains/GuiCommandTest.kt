@@ -20,11 +20,22 @@ class GuiCommandTest {
 	@get:Rule val temporary = TemporaryFolder()
 	private fun resolve(options: GuiRunOptions, semantics: JsonObject = JsonObject()): GuiCommand {
 		val root = temporary.root.toPath()
-		return GuiCommand.resolve(options, root, root, RuntimeLayout(root.resolve("runtime")), semantics, "en-US")
+		return GuiCommand.resolve(options, root, root, semantics, "en-US")
 	}
 	private fun options(extension: String = "vswml") = GuiRunOptions().apply {
 		val source = temporary.newFile("entry 空格.$extension").toPath()
 		entry = GuiCommand.persist(source, temporary.root.toPath())
+	}
+
+	@Test fun argumentsUseTheSelectedRuntimeStdlibUnlessSemanticsOverrideIt() {
+		val runtime = RuntimeLayout(temporary.root.toPath().resolve("selected runtime"))
+		val options = options()
+		val defaults = resolve(options).arguments(runtime)
+		assertEquals(runtime.stdlib.toString(), defaults[defaults.indexOf("--stdlib-path") + 1])
+		val semantics = JsonObject().apply { addProperty("stdlibPath", "project-stdlib") }
+		val overridden = resolve(options, semantics).arguments(runtime)
+		assertEquals("project-stdlib", overridden[overridden.indexOf("--stdlib-path") + 1])
+		assertFalse(overridden.contains(runtime.stdlib.toString()))
 	}
 
 	@Test fun taskSelectionRetainsSharedTemplateSettingsAndClearsIncompatibleArguments() {
@@ -195,10 +206,10 @@ class GuiCommandTest {
 		Files.writeString(source, "<Widget/>")
 		val cwd = Files.createDirectory(moved.resolve("work"))
 		val options = GuiRunOptions().apply { entry = GuiCommand.persist(original.resolve("src/page.vswml"), original) }
-		val result = GuiCommand.resolve(options, moved, cwd, RuntimeLayout(moved), JsonObject(), "en-US")
+		val result = GuiCommand.resolve(options, moved, cwd, JsonObject(), "en-US")
 		assertEquals(source.toAbsolutePath().normalize(), result.entry)
 		options.entry = "../src/page.vswml"
-		assertEquals(result.entry, GuiCommand.resolve(options, moved, cwd, RuntimeLayout(moved), JsonObject(), "en-US").entry)
+		assertEquals(result.entry, GuiCommand.resolve(options, moved, cwd, JsonObject(), "en-US").entry)
 	}
 
 	@Test fun persistedEntriesPreserveNativeFilenameCharacters() {

@@ -12,9 +12,27 @@
 
 ABI version、runtime semantic version、capability bit、execution backend、run mode、package kind、value kind 和 status code 是不同 field。ABI query function 分别报告它们；binding 不得把 ABI value 当作 product version 显示或比较。
 
-当前 `VS_INTEROP_ABI_VERSION` 为 `0x00000101`（0.1.1），编码为 `(major << 16) | (minor << 8) | patch`：主版本占 16 位，次版本与补丁各占 8 位。C# 与 CPython 适配器要求完全相等；能力位以及按 `struct_size` 追加的尾部字段不能免除该版本检查。ABI 变更须独立于各业务包版本进行审查。
+当前 `VS_INTEROP_ABI_VERSION` 为 `0x00000102`（0.1.2），编码为 `(major << 16) | (minor << 8) | patch`：主版本占 16 位，次版本与补丁各占 8 位。C# 与 CPython 适配器要求完全相等；能力位以及按 `struct_size` 追加的尾部字段不能免除该版本检查。ABI 变更须独立于各业务包版本进行审查。
 
 每个适用 operation 返回 ABI status。last-error buffer 用于 operation-level failure；structured diagnostic 通过 session diagnostic API 读取，并且仅在 presentation boundary 格式化。
+
+
+### 宿主回调中的嵌套调用
+
+动态绑定先调用 `vs_interop_get_abi_version`，要求版本精确等于
+`0x00000102`。C 头保留源码调用名，并将变更入口映射到带
+`_abi102` 后缀的物理导出。动态导入使用[导出清单](../../../../Private/VeroScriptInterop.def)
+中的名称。带 `struct_size` 的参数使用当前完整结构。
+
+按名称或可调用对象执行的两个入口均在可选返回槽之后接收必填的
+`vs_interop_nested_result*`。调用方持有这 16 字节的结构，传入前将
+`struct_size` 设为 `sizeof(vs_interop_nested_result)`。
+
+- `OK + RETURNED` 发布返回值和可写 ref 槽的替换值。
+- `OK + EXITED` 保留返回槽和 ref 槽，交付实际退出码，包括 0。再次嵌套调用会报告同一次退出，且跳过新的脚本调用。宿主回调可以直接结束，无需填写回调返回槽。
+- 入口校验通过后发生的失败报告 `FAILED`，保留返回槽和 ref 槽。无效的入口参数还会保留结果结构。
+
+绑定层的仅返回值便捷接口需要传播退出控制流。外层 Session 结果仍报告实际退出码。
 
 ## 所有权
 
@@ -24,7 +42,7 @@ C header 从 C 与 C++ compile/link，因此 calling convention、struct layout�
 
 ## 会话 JIT 缓存扩展
 
-`VS_INTEROP_CAP_SESSION_JIT_CACHE` gate session cache limit/statistic export。此 extension 向 `vs_interop_jit_policy` append `reuse_session_code`。为 original 32-byte layout 编译的 caller 仍然 valid，默认得到 enabled reuse。current caller 发送 full structure，并可把该 byte 设为 zero。这在提供 explicit opt-out 的同时保留 ABI 0.1.1。
+传入完整的当前 `vs_interop_jit_policy`。用 `reuse_session_code` 的 1 和 0 分别启用和关闭代码复用。
 
 代码复用适用于满足条件的普通 Run、EvalOnce 和函数调用，只保留编译状态，不保留 VM 全局变量或脚本对象。后端兼容且绑定修订号稳定时，持久会话也可复用编译代码。变更拦截器或变更回调会使保留代码失效。实际采用 VM 时绕过此缓存。受控执行可以保留匹配的后端缓存及治理身份，并共享累计编译配额；编译尝试/缓存项策略预算为零表示对应计数不限额，原生代码及完整载荷上限仍然有效。`vs_interop_session_set_jit_cache_limits` 使当前上下文失效；默认上限为 8 MiB/32 MiB，零表示禁止保留对应资源。受控 Mixed 默认走 VM；测量目标负载后可启用 `enable_controlled_mixed`，显式 JIT 选择独立于此开关。检查后端的 `VS_INTEROP_JIT_CAP_CONTROLLED_EXECUTION` 和实际执行统计 `controlled_native_executions`；不支持或优先 VM 的入口继续保留治理检查。
 
@@ -58,9 +76,7 @@ callable handle 提供 explicit retain、validity、invoke、destroy operation�
 UTF-16 view 分配失败返回 `OUT_OF_MEMORY`，不修改输出参数；重试保留全部码元，
 后续读取复用缓存视图。
 
-Console 回调追加到 session-options 前缀，不改变 C ABI 版本；只读取 `struct_size`
-覆盖的完整尾部字段，旧 options 仍有效。query/control 描述终端操作，可选 write
-回调接收不追加换行的原始 UTF-8 字节，遵循现有回调生命周期和 worker 线程规则。
+提供会话选项时，传入完整的当前 `vs_interop_session_options`。query 和 control 回调描述终端操作。可选的 write 回调接收原始 UTF-8 字节。遵循现有的回调生命周期和工作线程规则。
 扩展测试在 session 最终析构时，从脚本析构函数调用 native、interception 和 mutation
 callback。host callback data 必须存活至析构完成。
 
@@ -71,7 +87,7 @@ callback。host callback data 必须存活至析构完成。
 安装后的原生注解 SDK 测试检查冻结注册表校验、独立 service retain/release、ApplyConfig
 保留服务、创建线程限制，以及处理器和释放回调中的配置重入。它生成并调用方法，
 验证四种诊断级别和主要错误选择，并确认清除服务会停用生成。原生创建函数需要配套
-Core C++ SDK；新增五个 C 导出保持 ABI 0.1.1 和原有诊断布局兼容。
+Core C++ SDK；新增五个 C 导出保持 ABI 0.1.2 和原有诊断布局兼容。
 
 测试还覆盖 ApplyConfig 期间服务函数对象的复制与销毁：拒绝配置重入，
 复制分配失败返回 `OUT_OF_MEMORY` 并保留已安装服务，成功重试清除旧错误。

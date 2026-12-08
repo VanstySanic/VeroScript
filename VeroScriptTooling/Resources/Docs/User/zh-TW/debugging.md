@@ -10,6 +10,14 @@ veroscript --debug script.vs
 
 此模式透過標準輸入輸出傳輸 DAP 訊息，適合由編輯器或其他偵錯用戶端啟動並管理。
 
+## 使用獨立配接器啟動本機專案
+
+<a id="standalone-local-launch"></a>
+
+以標準輸入輸出配接器執行 `veroscript-dap`，送出 `launch` 請求並在 `program` 指定本機檔案。啟用套件支援時，配接器從檔案所在目錄尋找專案，先載入已安裝的套件，再啟動程式。請先用 `veroscript install` 安裝專案相依套件。如果專案宣告了相依套件，但尚未建立安裝環境，啟動時會回報 `environment-uninstalled`。
+
+相對路徑依序以 `cwd`、`workspace` 和配接器程序的工作目錄為基準。省略 `--vm-backend` 或選用 `auto` 時，配接器可以繼承已安裝環境中的 VM 選擇。內嵌原始碼依照既有的原始碼啟動規則。TCP 和宿主 `attach` 仍使用各自的宿主設定。
+
 ## TCP 模式
 
 ```powershell
@@ -19,7 +27,7 @@ veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 script.vs
 
 `--dap-port` 啟動 TCP DAP 服務，連接埠範圍為 `1` 到 `65535`；`--dap-bind` 指定綁定位址，預設為 `127.0.0.1`。只在確實需要遠端或獨立客戶端連線時開放非回環位址。
 
-`veroscript-dap` 是同一偵錯宿主的薄封裝。 IDE 的 F6 啟動和附加偵錯也使用 DAP；偵錯會話斷開時，用戶端可以透過 `terminateDebuggee` 選擇是否結束偵錯處理程序。
+IDE 的 F6 啟動和附加偵錯也使用 DAP；偵錯會話斷開時，用戶端可以透過 `terminateDebuggee` 選擇是否結束被偵錯的程式。
 
 ## 會話生命週期與啟動參數
 

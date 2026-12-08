@@ -5,6 +5,8 @@ plugins { id("com.android.application") version "8.9.2" }
 
 val sdkAar = providers.gradleProperty("veroscriptAar").get()
 val jitAar = providers.gradleProperty("veroscriptJitAar").orNull
+val applicationAssets = providers.gradleProperty("veroscriptApplicationAssets").orNull
+val p2pAssets = providers.gradleProperty("veroscriptP2pAssets").orNull
 android {
 	namespace = "com.vanstysanic.veroscript.devicesmoke"
 	compileSdk = 35
@@ -17,8 +19,12 @@ android {
 		versionName = "1"
 		ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
 		buildConfigField("boolean", "WITH_JIT", (jitAar != null).toString())
+		buildConfigField("boolean", "WITH_CLI_VSAPP", (applicationAssets != null).toString())
+		buildConfigField("boolean", "WITH_P2P", (p2pAssets != null).toString())
 		externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
 	}
+	if (applicationAssets != null) sourceSets.getByName("main").assets.srcDir(applicationAssets)
+	if (p2pAssets != null) sourceSets.getByName("main").assets.srcDir(p2pAssets)
 	buildTypes {
 		getByName("release") {
 			isMinifyEnabled = true

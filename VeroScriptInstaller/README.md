@@ -15,6 +15,16 @@ Manifest-driven installer application and command-line tools for installation, u
 | zh-CN | [用户文档](Resources/Docs/User/zh-CN/index.md) | [开发文档](Resources/Docs/Developer/zh-CN/index.md) |
 | zh-TW | [使用者文件](Resources/Docs/User/zh-TW/index.md) | [開發文件](Resources/Docs/Developer/zh-TW/index.md) |
 
+## Installation maintenance formats
+
+VeroScript 0.4.1 writes installation record schema 2 and transaction journal
+schema 2 with stage ownership version 2. Each version is required when reading
+its file. Maintain earlier installations and recover their interrupted
+transactions with the installer or maintenance program from the original
+release. A sibling directory can host a new installation when the installer
+can establish that the older journal protects separate paths. If the journal's
+paths cannot be verified, choose a location outside the affected parent.
+
 ## License
 
 [MIT license](../LICENSE) · [Third-party notices](../Resources/Licenses/README.md)

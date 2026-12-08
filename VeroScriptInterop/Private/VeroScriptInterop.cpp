@@ -711,7 +711,7 @@ namespace VeroScript::Interop
 
 	bool IsValidRunResultOutput(const vs_interop_run_result* Result)
 	{
-		return !Result || Result->struct_size == 0 || Result->struct_size >= sizeof(vs_interop_run_result);
+		return !Result || Result->struct_size >= sizeof(vs_interop_run_result);
 	}
 
 	bool ConvertNativeType(
@@ -875,9 +875,7 @@ extern "C"
 		*out_session = nullptr;
 		try
 		{
-			// Console callbacks extend the same-ABI options prefix. Older callers
-			// still provide the original line callbacks and user data.
-			if (options && options->struct_size < offsetof(vs_interop_session_options, console_query_callback))
+			if (options && options->struct_size < sizeof(*options))
 			{
 				return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 			}
@@ -888,18 +886,9 @@ extern "C"
 				Handle->State->Host.PrintCallback = options->print_callback;
 				Handle->State->Host.DiagnosticCallback = options->diagnostic_callback;
 				Handle->State->Host.UserData = options->user_data;
-				if (options->struct_size >= offsetof(vs_interop_session_options, console_query_callback) + sizeof(options->console_query_callback))
-				{
-					Handle->State->Host.ConsoleQueryCallback = options->console_query_callback;
-				}
-				if (options->struct_size >= offsetof(vs_interop_session_options, console_control_callback) + sizeof(options->console_control_callback))
-				{
-					Handle->State->Host.ConsoleControlCallback = options->console_control_callback;
-				}
-				if (options->struct_size >= offsetof(vs_interop_session_options, console_write_callback) + sizeof(options->console_write_callback))
-				{
-					Handle->State->Host.ConsoleWriteCallback = options->console_write_callback;
-				}
+				Handle->State->Host.ConsoleQueryCallback = options->console_query_callback;
+				Handle->State->Host.ConsoleControlCallback = options->console_control_callback;
+				Handle->State->Host.ConsoleWriteCallback = options->console_write_callback;
 			}
 			*out_session = Handle.release();
 			return VS_INTEROP_STATUS_OK;
@@ -1409,7 +1398,7 @@ extern "C"
 	    const uint64_t index,
 	    vs_interop_diagnostic* out_diagnostic)
 	{
-		if (!session || !session->State || !out_diagnostic || (out_diagnostic->struct_size != 0 && out_diagnostic->struct_size < sizeof(vs_interop_diagnostic)))
+		if (!session || !session->State || !out_diagnostic || out_diagnostic->struct_size < sizeof(*out_diagnostic))
 		{
 			return VS_INTEROP_STATUS_INVALID_ARGUMENT;
 		}

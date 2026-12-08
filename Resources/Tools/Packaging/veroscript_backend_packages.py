@@ -5,6 +5,7 @@
 import json
 import re
 
+from veroscript_package_format import package_manifest_format
 from veroscript_products import verify_module_payload
 from veroscript_release import TARGETS, native_identity, verify_windows_runtime
 
@@ -20,7 +21,7 @@ def verify_backend_entries(entries, name, service, backend, version, target):
 		libraries = manifest['entries']['libraries']
 		expected = {'service': service, 'id': backend, 'contract': service, 'path': library,
 					'libraries': [item['id'] for item in libraries]}
-		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != '0.1.1'
+		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != package_manifest_format()
 				or manifest.get('name') != name or manifest.get('version') != version
 				or (context.get('os'), context.get('arch')) != (system, architecture)
 				or not context.get('environment') or not re.fullmatch('[0-9a-f]{64}', context.get('coreBuild', ''))

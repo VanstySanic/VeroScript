@@ -199,7 +199,7 @@ def main():
 			installed_project.mkdir()
 			shutil.copy2(library, package / library.name)
 			(package / "veroscript-package.json").write_text(json.dumps({
-				"format": "veroscript-package", "formatVersion": "0.1.1", "name": package_name,
+				"format": "veroscript-package", "formatVersion": "0.2.1", "name": package_name,
 				"version": "0.1.1", "target": identity,
 				"entries": {"backends": [{"service": "vm", "id": backend_id, "contract": "vm", "path": library.name}]},
 			}), encoding="utf-8")

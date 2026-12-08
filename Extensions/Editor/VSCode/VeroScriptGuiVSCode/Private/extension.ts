@@ -10,7 +10,7 @@ export function activate(context: vscode.ExtensionContext) {
 	const output = vscode.window.createOutputChannel('VeroScript GUI', { log: true });
 	const catalogs = new Catalogs(context, output);
 	const providers = new GuiProviders(catalogs, output);
-	const tasks = new GuiTasks(output);
+	const tasks = new GuiTasks(output, context.extension.packageJSON.version);
 	context.subscriptions.push(output, catalogs, providers, vscode.tasks.registerTaskProvider('veroscript-gui', tasks));
 	const command = (name: string, execute: (argument?: unknown) => unknown) => {
 		context.subscriptions.push(vscode.commands.registerCommand(`veroscriptGui.${name}`, async (argument?: unknown) => {

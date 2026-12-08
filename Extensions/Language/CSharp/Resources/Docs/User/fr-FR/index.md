@@ -5,7 +5,7 @@ déterministes et la publication NativeAOT.
 
 `VeroScriptCSharp` est l'adaptateur .NET compatible NativeAOT de l'ABI C Interop VeroScript. Il fournit sessions, valeurs, callbacks, bindings hôte, paquets, réflexion, localisation et statistiques JIT. Le package managé cible .NET 8 et .NET 9 ; `VeroScriptInterop` est une bibliothèque native séparée et doit correspondre à l'architecture du processus.
 
-L'ABI Interop actuelle est `0x00000101` (ABI 0.1.1). L'adaptateur managé exige une version ABI exactement identique. Vérifiez `VeroScriptRuntime.AbiVersion` avant de créer une session et déployez le package managé et la bibliothèque native depuis des versions correspondantes.
+L'ABI Interop actuelle est `0x00000102` (ABI 0.1.2). L'adaptateur managé exige une version ABI exactement identique. Vérifiez `VeroScriptRuntime.AbiVersion` avant de créer une session et déployez le package managé et la bibliothèque native depuis des versions correspondantes.
 
 ```CSharp
 using System;

@@ -9,7 +9,7 @@ ZIP 루트에 veroscript-package.json을 둡니다. 이름은 소문자/숫자�
 ```json
 {
 	"format": "veroscript-package",
-	"formatVersion": "0.1.1",
+	"formatVersion": "0.2.1",
 	"name": "demo-math",
 	"version": "0.1.1",
 	"entries": {
@@ -76,6 +76,8 @@ veroscript install example-math@0.1.1 --registry-api=https://your-host/api/v1
 
 ## 네이티브 항목과 CLI 패키지
 
+`compiler` 역할의 네이티브 항목은 `sourceExtensions` 및 `analysisImports`를 선언할 수 있습니다. `analysisSafe`를 `true`로 설정하려면 동적 링크와 선언된 소스 확장자가 필요합니다. `cli` 역할에서는 입력 프로그램을 실행하지 않고 컴파일하는 명령을 `commandLine.compileOnly`에 넣을 수 있습니다. 이 목록의 각 이름은 `commandLine.commands`에도 있어야 합니다.
+
 `entries.native`에는 `id`, `path`, `linkage`, `roles`가 필수입니다. `componentVersion`은 네이티브 설명자 버전을 검증하며 bindings/compiler 항목 분석에는 이 필드와 `catalog`가 모두 필요합니다. 지원 역할은 `bindings`, `compiler`, `provider`, `cli`이며 역할 집합이 질의한 라이브러리 설명자와 일치해야 합니다.
 
 OS, 아키텍처, 환경을 `target.os`, `target.arch`, `target.environment`에 지정합니다. `veroscript env --json`으로 대상 Runtime의 정보를 확인할 수 있습니다. 두 네이티브 확장 ABI 항목 중 하나를 선택합니다.
@@ -84,6 +86,8 @@ OS, 아키텍처, 환경을 `target.os`, `target.arch`, `target.environment`에 
 - 호환 동적 패키지는 `target.abis["native-extension-compat"]`과 `requires.core`의 구체적인 Core 버전 조건을 지정합니다. 각 네이티브 항목은 `linkage: "dynamic"`, `componentVersion`, `coreBuild`를 포함해야 합니다. 항목의 `coreBuild`는 라이브러리를 생성한 Core 빌드를 식별합니다. 사용할 호스트 빌드도 고정하려면 `target.coreBuild`를 설정합니다.
 
 `cli` 항목은 CLI 호스트 서비스에 명령과 옵션을 등록합니다. 선택 환경에 설치하고 활성화하면 라이브러리 선택 없이 등록 이름으로 바로 사용합니다. 비활성화한 패키지는 명령 탐색에 참여하지 않습니다. CLI 전용 항목은 분석 및 서비스 없는 호스트에서 건너뜁니다. bindings/compiler 복합 역할은 일반 분석 카탈로그와 컴포넌트 버전이 계속 필요합니다. 설치는 일반 불변 배포물과 로더 메타데이터를 검증합니다.
+
+`cli` 역할의 각 항목은 `entries.native[].commandLine`에 명령이나 옵션을 선언해야 합니다. `commands`에는 등록할 명령 이름을 넣습니다. `options`는 `--`를 뺀 긴 옵션 이름을 값 하나가 필요하면 `true`, 플래그이면 `false`에 연결합니다. CLI 입력이 없으면 `"commands": []` 또는 `"options": {}`를 명시하세요. 기본 도움말은 매니페스트를 읽습니다. 명령이나 옵션을 요청하면 선언한 항목이 활성화됩니다. 명령 이름만 입력하면 같은 이름의 파일보다 명령이 우선합니다. 파일을 선택하려면 `./name` 또는 `-- name`을 사용하세요.
 
 [명령 사용법](../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/index.md)
 
@@ -96,7 +100,7 @@ VeroScript 공식 설치 패키지 이름은 `vs-` 접두사를 사용합니다.
 JIT 및 스크립트를 지원하는 기반 모듈 배포물은 제품 디렉터리가 포함된 이식 가능한 ZIP/tar와 함께 설치 가능한 `.vspkg`를 제공합니다. 루트에 `veroscript-package.json`이 있는 아카이브만 설치할 수 있습니다. 기본 설치 대상은 현재 프로젝트입니다. `--path`는 상대 또는 절대 프로젝트 경로를 받으며 `--root`는 Runtime/SDK 환경을 선택합니다. `vs-asmjit`의 JIT 백엔드 ID는 `asmjit`입니다.
 
 ```text
-veroscript install ./vs-asmjit-0.3.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

@@ -18,10 +18,6 @@
 #include <memory>
 #include <string>
 
-#ifndef VEROSCRIPT_CSHARP_AOT_TEST_VERSION
-#define VEROSCRIPT_CSHARP_AOT_TEST_VERSION "0.3.1"
-#endif
-
 namespace
 {
 	bool Expect(const bool Condition, const char* Message)

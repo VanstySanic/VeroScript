@@ -44,11 +44,11 @@ Upgrade/Connection、版本 13、16 字节 key 和子协议协商。头限额为
 ## 脚本
 
 ```vs
-http::exchange exchange = incoming.exchange();
-Network::upgrade_source source = exchange.prepare_upgrade();
-websocket::options options = websocket::make_options();
+VS::Http::exchange exchange = incoming.exchange();
+VS::Network::upgrade_source source = exchange.prepare_upgrade();
+VS::WebSocket::options options = VS::WebSocket::make_options();
 options.set_timeout(10000);
-websocket::operation accepting = websocket::accept_upgrade(source, options);
+VS::WebSocket::operation accepting = VS::WebSocket::accept_upgrade(source, options);
 ```
 
 先加载 network，再加载 http/websocket，项目声明两种协议的依赖。

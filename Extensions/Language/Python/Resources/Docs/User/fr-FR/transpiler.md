@@ -19,6 +19,12 @@ code source. Il en va de même des comparaisons susceptibles d’appeler une mé
 de comparaison riche de Python et de celles entre un entier de 64 bits et une
 valeur flottante.
 
+<a id="print-and-right-shift"></a>
+
+Utilisez la fonction intégrée `print()` comme instruction avec des arguments positionnels. Les valeurs prises en charge sont les chaînes, les entiers de largeur fixe de type connu, les booléens, `None` et les littéraux flottants, avec ou sans signe. Les arguments sont évalués de gauche à droite, séparés par un espace et suivis d’un saut de ligne. `print()` seul écrit un saut de ligne. `print("{}", 42)` affiche `{} 42`. Les arguments nommés tels que `sep` et `end`, le dépaquetage, l’utilisation du résultat comme valeur et les types non pris en charge produisent un diagnostic indiquant l’emplacement dans le code source.
+
+Pour `>>` et `>>=`, la valeur et le nombre de positions doivent être des entiers de largeur fixe dont le type est connu statiquement, ou des booléens. Les valeurs étroites sont décalées sur 32 bits, les valeurs à 64 bits sur 64 bits. Si le nombre est positif ou nul et atteint ou dépasse cette largeur, le résultat est `-1` pour une valeur signée négative et `0` dans les autres cas. Un nombre négatif provoque un échec à l’exécution. Avec l’affectation composée, le récepteur ou la cible indexée et le nombre de positions sont évalués une seule fois chacun. Ces règles s’appliquent au Python transpilé. VeroScript natif conserve ses propres règles de décalage.
+
 `@dataclass` est refusé : les constructeurs, l'égalité et les autres comportements
 générés ne sont pas implémentés. Les arguments nommés de classe, dont `metaclass`,
 sont également refusés, car leur comportement à l'exécution n'est pas implémenté.

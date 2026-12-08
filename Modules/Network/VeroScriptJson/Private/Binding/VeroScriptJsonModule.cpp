@@ -92,7 +92,7 @@ namespace VeroScript::Json
 				{
 					if (!C.MutableArg(1) || !C.MutableArg(2))
 					{
-						Error = "json::try_parse requires ref outputs";
+						Error = "VS::Json::try_parse requires ref outputs";
 						return false;
 					}
 					if (E.Code == EError::Cancelled)
@@ -375,7 +375,8 @@ namespace VeroScript::Json
 		{
 			using T = ENativeType;
 			FHostTypeDesc Functions;
-			Functions.Name = "json";
+			// Preserve namespace lookup for script declarations under VS::Json::Internal.
+			Functions.Name = "VS.Json";
 			Functions.Kind = EHostTypeKind::Class;
 			if (!S.Host->RegisterType(std::move(Functions), S.Functions, Error))
 			{
@@ -385,13 +386,13 @@ namespace VeroScript::Json
 			return Type<FJsonValue>(S, V, Error) && Type<FError>(S, E, Error) && Type<FDocument>(S, D, Error) &&
 				   Type<FPointer>(S, P, Error) && RegisterValueQueries(S, V, Error) &&
 				   Function<Call<EAction::PointerCompile>>(S,
-					   "json::compile_pointer",
+					   "compile_pointer",
 					   T::HostObject,
 					   {T::String, T::Bool},
 					   Error,
 					   {},
 					   {},
-					   "json::pointer") &&
+					   "VS::Json::pointer") &&
 				   Method<Call<EAction::PointerResolve>>(S,
 					   P,
 					   "resolve",
@@ -399,55 +400,55 @@ namespace VeroScript::Json
 					   {T::HostObject},
 					   Error,
 					   false,
-					   "json::value",
-					   {"json::document"}) &&
+					   "VS::Json::value",
+					   {"VS::Json::document"}) &&
 				   RegisterOptions(S, Error) && RegisterReferences(S, P, D, Error) && RegisterStreams(S, Error) &&
 				   RegisterSchema(S, Error) && RegisterMappingContext(S, Error) && RegisterMappingProcessor(S, Error) &&
-				   Function<Call<EAction::Null>>(S, "json::from_null", T::HostObject, {}, Error) &&
-				   Function<Call<EAction::Parse>>(S, "json::parse", T::HostObject, {T::String}, Error) &&
+				   Function<Call<EAction::Null>>(S, "from_null", T::HostObject, {}, Error) &&
+				   Function<Call<EAction::Parse>>(S, "parse", T::HostObject, {T::String}, Error) &&
 				   Function<Call<EAction::Parse>>(S,
-					   "json::parse_with_options",
+					   "parse_with_options",
 					   T::HostObject,
 					   {T::String, T::HostObject},
 					   Error,
-					   {"", "json::parse_options"}) &&
+					   {"", "VS::Json::parse_options"}) &&
 				   Function<Call<EAction::TryParse>>(S,
-					   "json::try_parse",
+					   "try_parse",
 					   T::Bool,
 					   {T::String, T::HostObject, T::HostObject},
 					   Error,
-					   {"", "json::value", "json::error"},
+					   {"", "VS::Json::value", "VS::Json::error"},
 					   {0, NativeParamFlagRef, NativeParamFlagRef}) &&
 				   Function<Call<EAction::TryParse>>(S,
-					   "json::try_parse_with_options",
+					   "try_parse_with_options",
 					   T::Bool,
 					   {T::String, T::HostObject, T::HostObject, T::HostObject},
 					   Error,
-					   {"", "json::value", "json::error", "json::parse_options"},
+					   {"", "VS::Json::value", "VS::Json::error", "VS::Json::parse_options"},
 					   {0, NativeParamFlagRef, NativeParamFlagRef, 0}) &&
-				   Function<Call<EAction::Array>>(S, "json::array", T::HostObject, {}, Error) &&
-				   Function<Call<EAction::Object>>(S, "json::object", T::HostObject, {}, Error) &&
-				   Function<Call<EAction::FromInt>>(S, "json::from_int", T::HostObject, {T::Int64}, Error) &&
-				   Function<Call<EAction::FromBool>>(S, "json::from_bool", T::HostObject, {T::Bool}, Error) &&
-				   Function<Call<EAction::FromDouble>>(S, "json::from_double", T::HostObject, {T::Double}, Error) &&
-				   Function<Call<EAction::FromString>>(S, "json::from_string", T::HostObject, {T::String}, Error) &&
-				   Function<Call<EAction::FromNumber>>(S, "json::from_number", T::HostObject, {T::String}, Error) &&
+				   Function<Call<EAction::Array>>(S, "array", T::HostObject, {}, Error) &&
+				   Function<Call<EAction::Object>>(S, "object", T::HostObject, {}, Error) &&
+				   Function<Call<EAction::FromInt>>(S, "from_int", T::HostObject, {T::Int64}, Error) &&
+				   Function<Call<EAction::FromBool>>(S, "from_bool", T::HostObject, {T::Bool}, Error) &&
+				   Function<Call<EAction::FromDouble>>(S, "from_double", T::HostObject, {T::Double}, Error) &&
+				   Function<Call<EAction::FromString>>(S, "from_string", T::HostObject, {T::String}, Error) &&
+				   Function<Call<EAction::FromNumber>>(S, "from_number", T::HostObject, {T::String}, Error) &&
 				   Function<Call<EAction::Patch>>(S,
-					   "json::patch",
+					   "patch",
 					   T::HostObject,
 					   {T::HostObject, T::HostObject},
 					   Error,
-					   {"json::document", "json::value"},
+					   {"VS::Json::document", "VS::Json::value"},
 					   {},
-					   "json::document") &&
+					   "VS::Json::document") &&
 				   Function<Call<EAction::MergePatch>>(S,
-					   "json::merge_patch",
+					   "merge_patch",
 					   T::HostObject,
 					   {T::HostObject, T::HostObject},
 					   Error,
-					   {"json::value", "json::value"}) &&
+					   {"VS::Json::value", "VS::Json::value"}) &&
 				   Function<Call<EAction::Resolve>>(
-					   S, "json::resolve", T::HostObject, {T::HostObject, T::String}, Error, {"json::document", ""}) &&
+					   S, "resolve", T::HostObject, {T::HostObject, T::String}, Error, {"VS::Json::document", ""}) &&
 				   Method<Call<EAction::Write>>(S, V, "write", T::String, {}, Error) &&
 				   Method<Call<EAction::Write>>(S,
 					   V,
@@ -457,11 +458,11 @@ namespace VeroScript::Json
 					   Error,
 					   false,
 					   "",
-					   {"json::write_options"}) &&
+					   {"VS::Json::write_options"}) &&
 				   Method<Call<EAction::Kind>>(S, V, "kind", T::Int64, {}, Error) &&
 				   Method<Call<EAction::Size>>(S, V, "size", T::Int64, {}, Error) &&
 				   Method<Call<EAction::Int64>>(S, V, "as_int64", T::Int64, {}, Error) &&
-				   Function<Call<EAction::FromUInt>>(S, "json::from_uint", T::HostObject, {T::UInt64}, Error) &&
+				   Function<Call<EAction::FromUInt>>(S, "from_uint", T::HostObject, {T::UInt64}, Error) &&
 				   Method<Call<EAction::UInt64>>(S, V, "as_uint64", T::UInt64, {}, Error) &&
 				   Method<Call<EAction::Double>>(S, V, "as_double", T::Double, {}, Error) &&
 				   Method<Call<EAction::DoubleExact>>(S, V, "as_double_exact", T::Double, {}, Error) &&

@@ -98,7 +98,7 @@ CLI 的處理程序退出碼直接反映腳本的最終結果碼：`int main` �
 
 完整 Runtime 在 `Vm/` 提供相符直譯器，部署 CLI 時須保留此目錄。`--vm-backend=vs-bytecode` 選擇隨附版本。其他單純 ID 僅在啟用套件支援時，從明確選定的已安裝環境解析；安裝本身不會選取。檔案／目錄路徑相對啟動目錄解析，須與 Runtime 相容。`--vm-backend` 選擇直譯器，`--backend=vm|mixed|jit` 選擇執行原則，`--jit-backend` 選擇 JIT 實作。指令碼編譯處理器也需要 VM；不執行這類處理器的一般檢查不會執行入口程式。
 
-獨立的 `veroscript-dap` 與 `veroscript-lsp` 從各自執行檔旁的 `Vm/` 選擇配套後端。可用 `--vm-backend=<檔案或目錄>` 指定相容後端，或用 `auto`／`vs-bytecode` 選擇配套後端。相對路徑以工具的啟動目錄為準。DAP 在啟動偵錯目標時載入，LSP 在實際執行編譯指令碼擴充時載入。 `--vm-backend=none` 停用後端。一般 LSP 分析仍可使用。若後端檔案或目錄實際名為 `none`，請寫作 `./none`。
+獨立的 `veroscript-dap` 與 `veroscript-lsp` 在各自執行檔旁的 `Vm/` 提供配套後端。可用 `--vm-backend=<檔案或目錄>` 指定相容後端，或以 `vs-bytecode` 選擇配套後端。使用 `auto` 時，獨立 DAP 的本機啟動可以繼承已安裝環境中的 VM 選擇。相對路徑以工具的啟動目錄為準。DAP 在啟動偵錯目標時載入，LSP 在實際執行編譯指令碼擴充時載入。 `--vm-backend=none` 停用後端。一般 LSP 分析仍可使用。若後端檔案或目錄實際名為 `none`，請寫作 `./none`。
 
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
@@ -126,7 +126,7 @@ veroscript --debug --dap-port=4711 hello.vs
 veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 hello.vs
 ```
 
-`--dap-port` 的範圍為 `1`–`65535`；`--dap-bind` 指定監聽位址，預設值為 `127.0.0.1`，必須與 `--debug --dap-port` 一起使用。偵錯模式透過 DAP 的 `launch` 或 `attach` 傳遞程式和參數；命令列形式中的腳本路徑會預置程式，路徑後面的命令列參數則會成為該請求的預設腳本參數。 `veroscript-dap` 是同一偵錯主機的薄封裝。詳細規則請見[偵錯](../../../../../VeroScriptTooling/Resources/Docs/User/zh-TW/debugging.md)。
+`--dap-port` 的範圍為 `1`–`65535`；`--dap-bind` 指定監聽位址，預設值為 `127.0.0.1`，必須與 `--debug --dap-port` 一起使用。偵錯模式透過 DAP 的 `launch` 或 `attach` 傳遞程式和參數；命令列形式中的腳本路徑會預置程式，路徑後面的命令列參數則會成為該請求的預設腳本參數。 若要以已安裝的專案相依套件啟動本機檔案，請使用透過標準輸入輸出通訊的獨立 `veroscript-dap`。詳細規則請見[偵錯](../../../../../VeroScriptTooling/Resources/Docs/User/zh-TW/debugging.md)。
 
 ## 套件、AOT 與綁定目錄
 

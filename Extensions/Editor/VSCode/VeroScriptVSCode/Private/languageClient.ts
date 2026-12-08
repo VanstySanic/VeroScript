@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { CloseAction, ErrorAction, InitializeParams, LanguageClient, Middleware, State } from 'vscode-languageclient/node';
 import { containsPath, globLiteral, mergedCompileOptions, processEnvironment, timeoutFields, watchDirectories } from './configuration';
-import { AnalysisContext, locale, Services } from './context';
+import { AnalysisContext, locale, RuntimeSelectionError, Services } from './context';
 import { requireFile, Runtime } from './runtime';
 import { continueNamespaceCompletion, presentCompletion, presentHover } from './presentation';
 import { ModuleSources, supportsDynamicModuleSources } from './moduleSources';
@@ -464,6 +464,7 @@ export class LanguageServers {
 	}
 
 	private async reconcile(): Promise<void> {
+		this.runtimeErrors.clear();
 		const contexts = new Map<string, AnalysisContext>();
 		for (const document of vscode.workspace.textDocuments) {
 			if (document.languageId === 'veroscript' && document.uri.scheme === 'file' && !document.isClosed) {
@@ -563,6 +564,9 @@ export class LanguageServers {
 				if (entry) {
 					await this.stop(key, entry);
 				}
+				if (error instanceof RuntimeSelectionError) {
+					this.runtimeErrors.set(key, error.message);
+				}
 				this.services.output.error(`${key}: ${String(error)}`);
 			}
 		}
@@ -657,7 +661,7 @@ export class LanguageServers {
 		const custom = typeof configured === 'string' && configured;
 		this.status.text = entry?.client.state === State.Running ? (version ? `VeroScript ${version}` : 'VeroScript') : 'VeroScript $(warning)';
 		this.status.tooltip = entry ? `${State[entry.client.state]} — ${entry.runtime?.root ?? entry.command}`
-			: custom || vscode.l10n.t('Select a Runtime or open VeroScript output for details.');
+			: this.runtimeErrors.get(this.key(document.uri)) ?? (custom || vscode.l10n.t('Select a Runtime or open VeroScript output for details.'));
 		this.status.command = entry || custom ? 'veroscript.showOutput' : 'veroscript.selectRuntime';
 		this.status.show();
 	}
@@ -670,5 +674,6 @@ export class LanguageServers {
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private readonly listeners: vscode.Disposable[] = [];
 	private readonly entries = new Map<string, ClientEntry>();
+	private readonly runtimeErrors = new Map<string, string>();
 	private readonly moduleSources = new ModuleSources();
 }

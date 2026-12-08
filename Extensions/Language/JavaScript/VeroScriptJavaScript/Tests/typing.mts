@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-import { Session, Value, localization, runtimeInfo, type RunResult, type NativeType } from 'veroscript';
+import { Session, Value, localization, runtimeInfo, type RunResult, type NativeType, type VeroScriptError } from 'veroscript';
 import sdk = require('veroscript');
 import { parseSource, generateBindings, type BindingSpec } from 'veroscript/tools';
 
@@ -14,6 +14,19 @@ session.registerFunction('JS::double', 'int', [{ type: 'int', mode: 'ref' }], ([
 	const value = Number(input.value) * 2;
 	input.set(value);
 	return value;
+});
+session.registerFunction('JS::invoke', 'int', [{ kind: 'function' }], ([callable], context) => {
+	try {
+		const zero: Value = context.call('zero');
+		zero.dispose();
+		return context.invoke(callable);
+	}
+	catch (error)
+	{
+		const exitCode: number | undefined = (error as VeroScriptError).exitCode;
+		if (exitCode !== undefined) throw error;
+		return 0;
+	}
 });
 const result: RunResult = session.loadSource('int main() { return 0; }');
 const source: readonly string[] = result.diagnostics.flatMap(item => item.arguments);

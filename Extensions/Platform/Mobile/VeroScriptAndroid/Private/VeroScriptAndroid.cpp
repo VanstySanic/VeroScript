@@ -138,10 +138,10 @@ namespace
 	}
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_com_vanstysanic_veroscript_android_VeroScriptEngine_nativeCreate(
+extern "C" JNIEXPORT jlong JNICALL Java_com_vanstysanic_veroscript_android_VeroScriptEngine_nativeCreateWithOptions(
     JNIEnv* Env, jclass, jobjectArray Paths, jobjectArray Sources, jbyteArray CacheDirectory,
     jlong Instructions, jlong Timeout, jlong Depth, jlong MaxBuffer, jlong MaxRetained,
-    jint Backend, jbyteArray VmPath, jbyteArray JitPath, jlong Catalog, jbyteArray AotId)
+    jint Backend, jbyteArray VmPath, jbyteArray JitPath, jlong Catalog, jbyteArray AotId, jboolean EnableP2P)
 {
 	try
 	{
@@ -151,6 +151,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vanstysanic_veroscript_android_VeroS
 			throw std::invalid_argument("invalid mobile configuration");
 		}
 		FSessionOptions Options;
+		Options.bEnableP2P = EnableP2P == JNI_TRUE;
 		Options.StdlibDirectory = "/veroscript/stdlib";
 		Options.CacheDirectory = ReadBytes(Env, CacheDirectory);
 		Options.ExecutionBackend = static_cast<vs_interop_execution_backend>(Backend);

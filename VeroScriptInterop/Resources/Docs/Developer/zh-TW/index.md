@@ -4,7 +4,7 @@
 
 ## ABI 公開介面
 
-public header 定義 opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context、string/byte view、status/enum、session option、source overlay、runtime configuration、JIT policy/statistic、native signature、host-type description、mutation event、visitor callback。optional session JIT-cache capability 在保留 ABI 0.1.1/original 32-byte policy layout 時新增 append-only switch、retained-resource limit、cumulative cache-context statistic。
+public header 定義 opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context、string/byte view、status/enum、session option、source overlay、runtime configuration、JIT policy/statistic、native signature、host-type description、mutation event、visitor callback。 工作階段 JIT 快取能力提供程式碼重用開關、資源保留上限與快取累計統計。
 
 exported function 涵蓋 runtime/version/capability query、buffer、locale catalog、session create/destroy、configuration、source/file loading、execution、value、call、package、host binding、interceptor、mutation、reflection、serialization。exported name、layout、calling convention、enum value、status meaning 是 ABI，不是 prose。
 

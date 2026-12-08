@@ -1,6 +1,6 @@
 # JSON
 
-`vs-json` · `json` · `VeroScript::Json`
+`vs-json` · `VS::Json` · `VeroScript::Json`
 
 - [JSON reference](Reference/README.md)
 - [C++ mapping](Reference/native-mapping.md)

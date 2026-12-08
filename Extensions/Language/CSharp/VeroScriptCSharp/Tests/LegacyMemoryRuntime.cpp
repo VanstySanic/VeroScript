@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-// Omit memory, compile-capability and severity exports to model an earlier
-// runtime with ABI 0x00000101 while retaining its basic diagnostic contract.
+// Model a runtime using ABI 0x00000102 without the optional memory,
+// compile-capability or diagnostic-severity exports.
 #if defined(_WIN32)
 #define VS_LEGACY_EXPORT __declspec(dllexport)
 #define VS_LEGACY_CALL __cdecl
@@ -29,13 +29,13 @@ extern "C"
 {
 	VS_LEGACY_EXPORT std::uint32_t VS_LEGACY_CALL vs_interop_get_abi_version()
 	{
-		return 0x00000101;
+		return 0x00000102;
 	}
 	VS_LEGACY_EXPORT std::uint64_t VS_LEGACY_CALL vs_interop_get_capabilities()
 	{
 		return 0;
 	}
-	VS_LEGACY_EXPORT std::uint32_t VS_LEGACY_CALL vs_interop_session_create(const void*, void** Out)
+	VS_LEGACY_EXPORT std::uint32_t VS_LEGACY_CALL vs_interop_session_create_abi102(const void*, void** Out)
 	{
 		static int Session;
 		*Out = &Session;
@@ -49,7 +49,7 @@ extern "C"
 	{
 		return 1;
 	}
-	VS_LEGACY_EXPORT std::uint32_t VS_LEGACY_CALL vs_interop_session_get_diagnostic(
+	VS_LEGACY_EXPORT std::uint32_t VS_LEGACY_CALL vs_interop_session_get_diagnostic_abi102(
 		const void*, std::uint64_t Index, FLegacyDiagnostic* Out)
 	{
 		if (!Out || Index != 0 || Out->StructSize < sizeof(FLegacyDiagnostic))

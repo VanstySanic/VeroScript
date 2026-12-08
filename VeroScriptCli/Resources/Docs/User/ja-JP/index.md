@@ -102,7 +102,7 @@ CLI プロセスの終了コードはスクリプトの最終結果です。`int
 
 完全な Runtime は互換インタープリターを `Vm/` に含みます。CLI 配置時もこのディレクトリーを保持してください。`--vm-backend=vs-bytecode` は同梱版を選択します。他の単純 ID はパッケージ対応時に明示的に選んだインストール済み環境だけで解決し、インストールだけでは選択しません。ファイル／ディレクトリーは起動ディレクトリー基準で、Runtime との互換性が必要です。`--vm-backend` はインタープリター、`--backend=vm|mixed|jit` は実行方針、`--jit-backend` は JIT 実装を選択します。スクリプトによるコンパイル処理にも VM が必要です。その処理を実行しない通常の検査はエントリープログラムを実行しません。
 
-単体の `veroscript-dap` と `veroscript-lsp` は、それぞれの実行ファイルと同階層の `Vm/` にあるバックエンドを使用します。互換バックエンドには `--vm-backend=<ファイルまたはディレクトリー>` を指定します。同梱版は `auto` または `vs-bytecode` で指定できます。相対パスの基準はツールの起動ディレクトリーです。DAP はデバッグ対象の起動時、LSP はスクリプトによるコンパイル拡張の実行時に読み込みます。 `--vm-backend=none` はバックエンドを無効にします。通常の LSP 解析は引き続き利用できます。実際のファイルやディレクトリーの名前が `none` の場合は `./none` と指定してください。
+単体の `veroscript-dap` と `veroscript-lsp` は、それぞれの実行ファイルと同階層の `Vm/` に対応するバックエンドを備えています。互換バックエンドには `--vm-backend=<ファイルまたはディレクトリー>` を指定します。同梱版は `vs-bytecode` で指定できます。`auto` では、単体の DAP アダプターによるローカル起動時にインストール済み環境の VM 選択を引き継げます。相対パスの基準はツールの起動ディレクトリーです。DAP はデバッグ対象の起動時、LSP はスクリプトによるコンパイル拡張の実行時に読み込みます。 `--vm-backend=none` はバックエンドを無効にします。通常の LSP 解析は引き続き利用できます。実際のファイルやディレクトリーの名前が `none` の場合は `./none` と指定してください。
 
 ```sh
 veroscript --vm-backend=vs-bytecode script.vs
@@ -130,7 +130,7 @@ veroscript --debug --dap-port=4711 hello.vs
 veroscript --debug --dap-port=4711 --dap-bind=127.0.0.1 hello.vs
 ```
 
-`--dap-port` は `1` ～ `65535` を受け入れます。 `--dap-bind` はリスニング アドレスを選択します。デフォルトは `127.0.0.1` で、`--debug --dap-port` が必要です。デバッグ モードでは、DAP `launch` または `attach` がプログラムとその引数を提供します。コマンドライン スクリプト パスはプログラムを事前に設定し、その後ろに書いたコマンドライン引数はその request の default script argument になります。 `veroscript-dap` は、同じデバッグ ホストのシン エイリアスです。完全なプロトコル境界については、[デバッグ](../../../../../VeroScriptTooling/Resources/Docs/User/ja-JP/debugging.md) を参照してください。
+`--dap-port` は `1` ～ `65535` を受け入れます。 `--dap-bind` はリスニング アドレスを選択します。デフォルトは `127.0.0.1` で、`--debug --dap-port` が必要です。デバッグ モードでは、DAP `launch` または `attach` がプログラムとその引数を提供します。コマンドライン スクリプト パスはプログラムを事前に設定し、その後ろに書いたコマンドライン引数はその request の default script argument になります。 インストール済みのプロジェクト依存関係を使ってローカルファイルを起動する場合は、標準入出力で単体の `veroscript-dap` を使用します。完全なプロトコル境界については、[デバッグ](../../../../../VeroScriptTooling/Resources/Docs/User/ja-JP/debugging.md) を参照してください。
 
 ## パッケージ、AOT、カタログ
 

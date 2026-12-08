@@ -53,6 +53,182 @@ def finished() -> None:
 
 
 class PythonTranspilerTests(unittest.TestCase):
+	def run_python_and_vm(self, source: str) -> tuple[subprocess.CompletedProcess, subprocess.CompletedProcess]:
+		executable = os.environ.get("VEROSCRIPT_EXECUTABLE")
+		if not executable or not Path(executable).is_file():
+			self.skipTest("VEROSCRIPT_EXECUTABLE is not available")
+		with tempfile.TemporaryDirectory() as directory:
+			python = subprocess.run(
+				[sys.executable, "-X", "utf8", "-c", source + "\nmain()\n"],
+				capture_output=True, timeout=30,
+			)
+			result = transpile_source(source, "differential.py", TranspileOptions(veroscript_executable=executable))
+			self.assertTrue(result.succeeded, [item.format() for item in result.diagnostics])
+			path = Path(directory) / "generated.vs"
+			path.write_text(result.source, encoding="utf-8", newline="\n")
+			vm = subprocess.run([executable, "--backend=vm", str(path)], capture_output=True, timeout=30)
+			return python, vm
+
+	def test_print_preserves_python_output_bytes_and_argument_order(self) -> None:
+		source = """
+def mark(value: int) -> int:
+    print(value)
+    return value
+
+def main() -> None:
+    text: str = "温度 {} {0} {{ }} {"
+    print("single")
+    print("temperature", 42)
+    print("{}", 42)
+    print(text)
+    print(text, -7, True, False, None, 1.0, -0.0, 1e-15)
+    print("a\\0{}\\nb")
+    print("{}", mark(1), mark(2))
+    print("", "")
+    print()
+"""
+		python, vm = self.run_python_and_vm(source)
+		self.assertEqual(python.returncode, 0, python.stderr)
+		self.assertEqual(vm.returncode, 0, vm.stderr)
+		self.assertEqual(vm.stdout, python.stdout)
+
+	def test_print_reports_unsupported_calls_with_source_location(self) -> None:
+		for line, detail, column in (
+			('print("x", end="")', "keyword arguments", 5),
+			("print(*items)", "argument unpacking", 11),
+			("decimal: float = 1.0\n    print(decimal)", "requires a string, integer, bool", 11),
+			("value: int = print()", "result of print()", 18),
+		):
+			with self.subTest(line=line):
+				source = f"def main() -> None:\n    {line}\n"
+				result = transpile_source(source, "print-signature.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn(detail, diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("print-signature.py", 3 if "\n" in line else 2, column))
+
+	def test_right_shift_preserves_width_boundaries_and_evaluation_order(self) -> None:
+		source = """
+from __future__ import annotations
+
+class Item:
+    value: int = 10
+
+class State:
+    events: int = 0
+    item: Item
+    numbers: list[int]
+
+    def __init__(self) -> None:
+        self.item = Item()
+        numbers: list[int] = [10]
+        self.numbers = numbers
+
+    def left(self) -> int:
+        self.events = self.events * 10 + 1
+        return -3
+
+    def right(self, count: int) -> int:
+        self.events = self.events * 10 + 2
+        return count
+
+    def receiver(self) -> Item:
+        self.events = self.events * 10 + 1
+        return self.item
+
+    def sequence(self) -> list[int]:
+        self.events = self.events * 10 + 1
+        return self.numbers
+
+    def index(self) -> int:
+        self.events = self.events * 10 + 2
+        return -1
+
+    def update(self) -> int:
+        self.events = self.events * 10 + 3
+        self.item.value = 64
+        self.numbers[0] = 64
+        return 1
+
+def main() -> None:
+    state: State = State()
+    bits: int = 31
+    print(1 >> bits, -3 >> bits)
+    bits = 32
+    print(1 >> bits, state.left() >> state.right(bits), state.events)
+    narrow: int = -3
+    narrow >>= bits
+    print(narrow)
+    signed: Int64 = 1073741824
+    signed <<= 32
+    bits = 63
+    print(signed >> (bits - 1), -signed >> bits)
+    bits = 64
+    print(signed >> bits, -signed >> bits)
+    signed = -signed
+    signed >>= bits
+    print(signed)
+    wide_count: UInt64 = 1
+    wide_count <<= 63
+    bits = 63
+    print(wide_count >> bits, wide_count >> wide_count, -3 >> wide_count)
+    unsigned_word: UInt32 = 1
+    unsigned_word <<= 31
+    bits = 31
+    print(unsigned_word >> bits)
+    bits = 32
+    unsigned_word >>= bits
+    print(unsigned_word)
+    lookup: dict[int, Int64] = {1: signed}
+    bits = 64
+    lookup[1] >>= bits
+    print(lookup[1])
+    print(True >> False)
+    state.events = 0
+    state.receiver().value >>= state.update()
+    print(state.events, state.item.value)
+    state.numbers[0] = 10
+    state.events = 0
+    state.sequence()[state.index()] >>= state.update()
+    print(state.events, state.numbers[0])
+"""
+		python, vm = self.run_python_and_vm(source)
+		self.assertEqual(python.returncode, 0, python.stderr)
+		self.assertEqual(vm.returncode, 0, vm.stderr)
+		self.assertEqual(vm.stdout, python.stdout)
+
+	def test_negative_right_shift_counts_fail_during_execution(self) -> None:
+		for statement in ("print(value >> count)", "value >>= count"):
+			with self.subTest(statement=statement):
+				source = (
+					"def main() -> None:\n    value: int = 7\n    count: int = -1\n"
+					f"    print(9)\n    {statement}\n    print(10)\n"
+				)
+				python, vm = self.run_python_and_vm(source)
+				self.assertNotEqual(python.returncode, 0)
+				self.assertNotEqual(vm.returncode, 0)
+				self.assertIn(b"negative shift count", python.stderr)
+				self.assertIn(b"negative shift count", vm.stderr)
+				self.assertEqual(vm.stdout, python.stdout)
+
+	def test_right_shift_reports_non_integer_operands_with_source_location(self) -> None:
+		for statement, subject, column in (
+			("value: int = 1.0 >> 2", "value", 18),
+			("print(1 >> 2.0)", "count", 16),
+			("value: int = 1\n    value >>= 2.0", "count", 15),
+		):
+			with self.subTest(statement=statement):
+				source = f"def main() -> None:\n    {statement}\n"
+				result = transpile_source(source, "shift-types.py", TranspileOptions(validate_generated_source=False))
+				self.assertFalse(result.succeeded)
+				diagnostic, = result.diagnostics
+				self.assertEqual(diagnostic.code, "PYT2001")
+				self.assertIn(f"known fixed-width integer {subject}", diagnostic.message)
+				self.assertEqual((diagnostic.location.path, diagnostic.location.line, diagnostic.location.column),
+					("shift-types.py", 3 if "\n" in statement else 2, column))
+
 	def test_container_comparisons_report_source_locations(self) -> None:
 		cases = (
 			("a: list[int] = [1, 2]", "b: list[int] = [1, 2]", "a == b"),
@@ -300,7 +476,7 @@ class PythonTranspilerTests(unittest.TestCase):
 			self.assertTrue(result.succeeded, [item.format() for item in result.diagnostics])
 			self.assertNotIn('import "string.vs"', result.source)
 			self.assertIn("len(values)", result.source)
-			self.assertIn("print(3)", result.source)
+			self.assertIn('print("{}", 3)', result.source)
 			self.assertTrue(transpile_source(source, "string.py", TranspileOptions(validate_generated_source=False)).succeeded)
 
 	def test_string_length_rejects_unknown_types_and_dependency_shadowing(self) -> None:

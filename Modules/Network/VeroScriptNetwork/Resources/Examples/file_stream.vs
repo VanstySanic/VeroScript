@@ -5,23 +5,23 @@
 int main(string[] args)
 {
 	if (len(args) != 1) return 1;
-	Network::context context = Network::create_context(false);
-	Network::file_executor files = Network::create_file_executor(context);
+	VS::Network::context context = VS::Network::create_context(false);
+	VS::Network::file_executor files = VS::Network::create_file_executor(context);
 	string expected = "hello\0file";
-	Network::byte_pipe pipe = Network::create_byte_pipe(context, 64);
+	VS::Network::byte_pipe pipe = VS::Network::create_byte_pipe(context, 64);
 	if (pipe.writer().write(expected) != len(expected)) return 2;
 	pipe.writer().finish();
-	Network::file_write_options output = Network::make_file_write_options("veroscript-file-example.bin", args[0]);
+	VS::Network::file_write_options output = VS::Network::make_file_write_options("veroscript-file-example.bin", args[0]);
 	output.set_expected_length(len(expected));
 	output.set_commit_options(true, false, true);
-	Network::file_operation write = files.write(output, pipe.reader());
-	Network::operation written = write.operation();
+	VS::Network::file_operation write = files.write(output, pipe.reader());
+	VS::Network::operation written = write.operation();
 	if (written.wait(10000) != 0 || written.error_code() != 0 || write.progress().commit_state() != 2) return 3;
 
-	Network::file_read_options input = Network::make_file_read_options("veroscript-file-example.bin", args[0]);
+	VS::Network::file_read_options input = VS::Network::make_file_read_options("veroscript-file-example.bin", args[0]);
 	input.set_timeout(10000);
-	Network::file_operation read = files.read(input);
-	Network::readable_stream bytes = read.body();
+	VS::Network::file_operation read = files.read(input);
+	VS::Network::readable_stream bytes = read.body();
 	string actual = "";
 	for (int round = 0; round < 10000 && bytes.state() != 2 && bytes.state() != 3; ++round)
 	{

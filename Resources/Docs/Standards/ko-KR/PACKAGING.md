@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Runtime, CoreSDK, Interop, Resources는 루트, Cpp, CSharp, Python, WebAssembly
 제품과 대상은 독립 버전을 허용한다. `ReleaseVersions.json`은 기본값이며 모음 전체 제품 버전이 아니다. 공유 배포도 명시적 버전을 갖고 다른 대상이 참조하는 내용을 플랫폼 갱신으로 조용히 덮어쓰지 않는다. 인덱스는 선택 버전과 매니페스트 해시를 고정하며 최신 버전을 암묵적으로 선택하지 않는다. NuGet, wheel, sdist, 플러그인과 바이너리는 실제 버전을 유지하고 이름 변경·허위 태그를 금지한다.
 
 네이티브 버전, 제품 버전, 공개 ABI, 빌드 식별자와 형식 버전을 분리 기록한다. Cpp/Core, GUI 추가/기본 플러그인, 모듈 의존성을 실제 버전·ABI·식별자·라이브러리 해시로 검증한다. 외부 배포된 동일 패키지 식별자의 내용을 조용히 바꾸지 않는다. 미공개 로컬 후보 재빌드는 해시를 갱신하고 영향받은 검증을 무효화하며 제품 버전 정책도 명시한다.
+
+VeroScript의 새 데이터 형식 계열에 `major.minor.patch`를 쓰는 경우 패치 번호는 `1`부터 시작한다. 기존 ABI와 서비스 프로토콜에는 각각의 버전 관리 규칙을 적용한다.
 
 동일 생태계 패키지 식별자는 유일한 내용에 대응해야 한다. 같은 ID/버전의 서로 다른 NuGet·sdist를 여러 플랫폼 폴더에 두고 경로로 구분하지 않는다. 차이는 TFM, RID, ABI나 플랫폼 태그로 표현하며 합칠 수 없으면 기존 ID/버전 계약을 지키면서 다른 배포 식별자를 명시한다.
 

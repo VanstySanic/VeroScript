@@ -22,12 +22,12 @@ Release/
   Resources/any/<version>/Resources/
   Modules/
     Execution/{Jit,Vm}/<target>/<version>/
-    Network/{Json,Network,Http,WebSocket}/<target>/<version>/
-    Network/Backend/{Boost,Curl}/<target>/<version>/
+    Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
+    Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -73,6 +73,8 @@ Distinguer les cibles réelles dans `supportedTargets` des cibles consommatrices
 Produits et cibles peuvent avoir des versions indépendantes. `ReleaseVersions.json` fournit des valeurs par défaut, pas une version produit globale. Une distribution partagée a sa version explicite ; une mise à jour plateforme ne remplace pas silencieusement le contenu encore référencé ailleurs. Épingler versions et SHA-256 des manifestes, sans résolution implicite du dernier. NuGet, wheels, sdists, plugins et binaires conservent leurs vraies versions ; ne pas renommer ni falsifier les tags plateforme.
 
 Consigner séparément version native, version produit, ABI publique, identité de construction et format. Vérifier Cpp/Core, extension GUI/plugin de base et modules selon versions, ABI, identités ou empreintes réelles. Ne pas remplacer silencieusement les octets d’une identité déjà publiée extérieurement. Reconstruire un candidat local non publié met à jour les empreintes et invalide les validations affectées, avec politique de version explicite.
+
+Pour une nouvelle série de formats de données VeroScript versionnée selon `major.minor.patch`, utilisez `1` comme premier numéro de correctif. Les ABI et protocoles de service existants conservent leurs propres règles de versionnement.
 
 Une identité de paquet doit désigner un contenu unique. Ne pas placer des NuGet ou sdists différents avec mêmes ID/version dans plusieurs dossiers plateforme pour les distinguer par leur chemin. Employer TFM, RID, ABI ou tags de l’écosystème pour les variantes ; si la fusion est impossible, définir explicitement des identités distinctes en respectant les contrats ID/version existants.
 

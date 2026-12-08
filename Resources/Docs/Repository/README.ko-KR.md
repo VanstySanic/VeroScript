@@ -12,6 +12,8 @@ VeroScript는 애플리케이션에 내장할 수 있는 크로스 플랫폼 스
 
 ## 빠른 시작
 
+VeroScript는 아직 개발 초기 단계이며, 새 버전에는 이전 버전과 호환되지 않는 변경 사항이 포함될 수 있습니다. 업그레이드하기 전에 [릴리스 노트](../Releases/ko-KR/index.md)에서 호환성 변경 사항과 필요한 마이그레이션 절차를 확인하세요.
+
 1. [Runtime 다운로드](https://github.com/VanstySanic/VeroScript/releases) 페이지에서 운영 체제와 CPU 아키텍처에 맞는 패키지를 확인합니다. 맞는 패키지가 없으면 [소스 빌드 안내](../../../VeroScriptInstaller/Resources/Docs/Developer/ko-KR/build-and-bundle.md)를 참조하세요.
 2. [Runtime 설치 또는 압축 풀기](../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) 안내를 따라 `PATH`에서 `veroscript`를 실행할 수 있도록 설정합니다.
 3. [첫 스크립트 실행](../Tutorials/ko-KR/getting-started/01-first-script.md) 안내를 따라 터미널에서 `hello, VeroScript` 출력을 확인합니다.

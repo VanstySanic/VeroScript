@@ -17,7 +17,7 @@
 
 使用 `VeroScriptRuntime.Capabilities` 檢查 JIT、套件、反射、熱重載、序列化與執行治理能力。執行治理包括協作式指令/時間限制、取消和標準函式庫能力策略。效能應分開測量冷啟動、熱呼叫、快取、值轉換和宿主回呼。
 
-`VeroScriptRuntime.AbiVersion` 必須與配接器的 ABI `0x00000101`（0.1.1）完全一致。託管套件、原生 Interop 函式庫和執行階段目錄應來自匹配的發佈版本。
+`VeroScriptRuntime.AbiVersion` 必須與配接器的 ABI `0x00000102`（0.1.2）完全一致。託管套件、原生 Interop 函式庫和執行階段目錄應來自匹配的發佈版本。
 
 ## 模組所有權與簽章
 

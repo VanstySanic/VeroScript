@@ -71,6 +71,8 @@ namespace VeroScript::Mobile
 		std::shared_ptr<const FAotProgramCatalog> AotPrograms;
 		// Empty keeps the product's statically assembled VM. Otherwise an absolute native file/directory.
 		std::string VmBackendPath;
+		// Requires a host built with VEROSCRIPT_MOBILE_ENABLE_P2P.
+		bool bEnableP2P = false;
 	};
 
 	/**

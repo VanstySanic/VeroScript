@@ -4,7 +4,7 @@
 
 ## ABI の公開インターフェイス
 
-public header は opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context、string/byte view、status/enum、session option、source overlay、runtime configuration、JIT policy/statistic、native signature、host-type description、mutation event、visitor callback を定義します。optional session JIT-cache capability は ABI 0.1.1 と original 32-byte policy layout を維持しながら append-only switch、retained-resource limit、cumulative cache-context statistic を追加します。
+public header は opaque session/value/callable/call-context/buffer/package/interception/generic-host-type/serialization context、string/byte view、status/enum、session option、source overlay、runtime configuration、JIT policy/statistic、native signature、host-type description、mutation event、visitor callback を定義します。 セッション JIT キャッシュは、コード再利用の切り替え、保持リソース上限、累積統計を提供します。
 
 exported function は runtime/version/capability query、buffer、locale catalog、session create/destroy、configuration、source/file loading、execution、value、call、package、host binding、interceptor、mutation、reflection、serialization を扱います。exported name、layout、calling convention、enum value、status meaning は prose ではなく ABI です。
 

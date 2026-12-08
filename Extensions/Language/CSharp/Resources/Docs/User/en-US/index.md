@@ -10,7 +10,7 @@ The managed package targets applications using .NET 8 or .NET 9. The native
 match the process architecture. VeroScript source and packages do not depend
 on C# or .NET.
 
-The current Interop ABI is `0x00000101` (ABI 0.1.1). The managed adapter requires an exact ABI version match. Check `VeroScriptRuntime.AbiVersion` before creating a session and deploy the managed package and native Interop library from matching releases.
+The current Interop ABI is `0x00000102` (ABI 0.1.2). The managed adapter requires an exact ABI version match. Check `VeroScriptRuntime.AbiVersion` before creating a session and deploy the managed package and native Interop library from matching releases.
 
 ## Minimal host
 

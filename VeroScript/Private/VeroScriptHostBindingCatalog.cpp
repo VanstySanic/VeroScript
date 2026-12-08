@@ -419,6 +419,7 @@ namespace VeroScript
 
 			EKind Kind = EKind::Null;
 			bool BoolValue = false;
+			bool bIntegerToken = false;
 			double NumberValue = 0.0;
 			std::string StringValue;
 			std::vector<std::pair<std::string, FJsonValue>> ObjectValue;
@@ -872,6 +873,7 @@ namespace VeroScript
 					OutError = "invalid number";
 					return false;
 				}
+				const auto IntegerEnd = Pos;
 				if (Pos < Text.size() && Text[Pos] == '.')
 				{
 					++Pos;
@@ -912,6 +914,7 @@ namespace VeroScript
 					return false;
 				}
 				Out.Kind = FJsonValue::EKind::Number;
+				Out.bIntegerToken = Pos == IntegerEnd;
 				Out.NumberValue = Number;
 				return true;
 			}
@@ -954,13 +957,15 @@ namespace VeroScript
 		    const FJsonValue& Object,
 		    const char* Key,
 		    std::vector<ENativeType>& Out,
+		    const bool bRequired,
 		    std::string& OutError)
 		{
 			Out.clear();
 			const FJsonValue* Field = Object.Find(Key);
 			if (!Field)
 			{
-				return true;
+				if (bRequired) OutError = std::string("missing field: ") + Key;
+				return !bRequired;
 			}
 			if (Field->Kind != FJsonValue::EKind::Array)
 			{
@@ -1097,13 +1102,15 @@ namespace VeroScript
 		    const FJsonValue& Object,
 		    const char* Key,
 		    std::vector<std::string>& Out,
-		    std::string& OutError)
+		    std::string& OutError,
+		    const bool bRequired = false)
 		{
 			Out.clear();
 			const FJsonValue* Field = Object.Find(Key);
 			if (!Field)
 			{
-				return true;
+				if (bRequired) OutError = std::string("missing field: ") + Key;
+				return !bRequired;
 			}
 			if (Field->Kind != FJsonValue::EKind::Array)
 			{
@@ -1606,13 +1613,16 @@ namespace VeroScript
 			OutErrorMessage = "catalog root must be an object";
 			return false;
 		}
-		if (const FJsonValue* Version = Root.Find("version"))
+		const FJsonValue* Version = Root.Find("version");
+		if (!Version)
 		{
-			if (Version->Kind != FJsonValue::EKind::Number || Version->NumberValue != 1.0)
-			{
-				OutErrorMessage = "binding catalog version must be the integer 1";
-				return false;
-			}
+			OutErrorMessage = "missing binding catalog version (expected integer 1)";
+			return false;
+		}
+		if (Version->Kind != FJsonValue::EKind::Number || !Version->bIntegerToken || Version->NumberValue != 1.0)
+		{
+			OutErrorMessage = "binding catalog version must be the integer 1";
+			return false;
 		}
 
 		// Build transactionally. Append mode must resolve signatures against existing
@@ -1696,7 +1706,10 @@ namespace VeroScript
 				std::vector<std::string> TypeParams;
 				std::string TargetTypeName;
 				std::string Documentation;
-				if (!ReadStringField(AliasJson, "name", Name, true, OutErrorMessage) || !ReadStringArray(AliasJson, "typeParams", TypeParams, OutErrorMessage) || !ReadStringField(AliasJson, "targetTypeName", TargetTypeName, true, OutErrorMessage) || !ReadStringField(AliasJson, "documentation", Documentation, false, OutErrorMessage))
+				if (!ReadStringField(AliasJson, "name", Name, true, OutErrorMessage) ||
+				    !ReadStringArray(AliasJson, "typeParams", TypeParams, OutErrorMessage, true) ||
+				    !ReadStringField(AliasJson, "targetTypeName", TargetTypeName, true, OutErrorMessage) ||
+				    !ReadStringField(AliasJson, "documentation", Documentation, false, OutErrorMessage))
 				{
 					return false;
 				}
@@ -1822,7 +1835,7 @@ namespace VeroScript
 					Pending.TypeName = Name;
 					std::string KindMemberText;
 					std::string ReturnTypeText;
-					if (!ReadStringField(MemberJson, "kind", KindMemberText, true, OutErrorMessage) || !ReadStringField(MemberJson, "name", Pending.Member.Name, false, OutErrorMessage) || !ReadStringField(MemberJson, "documentation", Pending.Member.Documentation, false, OutErrorMessage) || !ReadStringArray(MemberJson, "paramNames", Pending.Member.ParamNames, OutErrorMessage) || !ReadStringArray(MemberJson, "paramDocumentation", Pending.Member.ParamDocumentation, OutErrorMessage) || !ReadStringField(MemberJson, "returnDocumentation", Pending.Member.ReturnDocumentation, false, OutErrorMessage) || !ReadAnnotationInstances(MemberJson, "annotations", Pending.Member.Annotations, OutErrorMessage) || !ReadParameterAnnotationInstances(MemberJson, "paramAnnotations", Pending.Member.ParamAnnotations, OutErrorMessage) || !ReadStringField(MemberJson, "returnType", ReturnTypeText, false, OutErrorMessage))
+					if (!ReadStringField(MemberJson, "kind", KindMemberText, true, OutErrorMessage))
 					{
 						return false;
 					}
@@ -1831,13 +1844,29 @@ namespace VeroScript
 						OutErrorMessage = "unknown member kind: " + KindMemberText;
 						return false;
 					}
-					if (!ReturnTypeText.empty() && !ParseNativeType(ReturnTypeText, Pending.Member.ReturnType))
+					const auto Kind = Pending.Member.Kind;
+					const bool bConstructor = Kind == EHostMemberKind::Constructor;
+					const bool bEnumMember = Kind == EHostMemberKind::EnumMember;
+					const bool bRequiresParams = bConstructor || Kind == EHostMemberKind::Method ||
+					    Kind == EHostMemberKind::StaticMethod || Kind == EHostMemberKind::PropertySetter;
+					if (!ReadStringField(MemberJson, "name", Pending.Member.Name, !bConstructor, OutErrorMessage) ||
+					    !ReadStringField(MemberJson, "returnType", ReturnTypeText, !bEnumMember, OutErrorMessage) ||
+					    !ReadStringField(MemberJson, "documentation", Pending.Member.Documentation, false, OutErrorMessage) ||
+					    !ReadStringArray(MemberJson, "paramNames", Pending.Member.ParamNames, OutErrorMessage) ||
+					    !ReadStringArray(MemberJson, "paramDocumentation", Pending.Member.ParamDocumentation, OutErrorMessage) ||
+					    !ReadStringField(MemberJson, "returnDocumentation", Pending.Member.ReturnDocumentation, false, OutErrorMessage) ||
+					    !ReadAnnotationInstances(MemberJson, "annotations", Pending.Member.Annotations, OutErrorMessage) ||
+					    !ReadParameterAnnotationInstances(MemberJson, "paramAnnotations", Pending.Member.ParamAnnotations, OutErrorMessage))
+					{
+						return false;
+					}
+					if (MemberJson.Find("returnType") && !ParseNativeType(ReturnTypeText, Pending.Member.ReturnType))
 					{
 						OutErrorMessage = "unknown return type: " + ReturnTypeText;
 						return false;
 					}
 					if (!ReadNativeTypeArray(
-					        MemberJson, "paramTypes", Pending.Member.ParamTypes, OutErrorMessage) ||
+					        MemberJson, "paramTypes", Pending.Member.ParamTypes, bRequiresParams, OutErrorMessage) ||
 					    !ReadStringField(
 					        MemberJson,
 					        "returnHostTypeName",
@@ -1950,6 +1979,11 @@ namespace VeroScript
 						Pending.Member.EnumValue =
 						    static_cast<std::int64_t>(EnumValue->NumberValue);
 					}
+					else if (bEnumMember)
+					{
+						OutErrorMessage = "enum member requires enumValueInt64 or enumValue";
+						return false;
+					}
 					const bool bNeedsStub =
 					    Pending.Member.Kind != EHostMemberKind::EnumMember && (Pending.Member.Kind == EHostMemberKind::Constructor || Pending.Member.Kind == EHostMemberKind::Method || Pending.Member.Kind == EHostMemberKind::StaticMethod || Pending.Member.Kind == EHostMemberKind::StaticConstant || Pending.Member.Kind == EHostMemberKind::PropertyGetter || Pending.Member.Kind == EHostMemberKind::PropertySetter || Pending.Member.Kind == EHostMemberKind::Field);
 					if (bNeedsStub)
@@ -2023,7 +2057,7 @@ namespace VeroScript
 				std::vector<FHostAnnotationInstance> DeclarationAnnotations;
 				std::vector<std::vector<FHostAnnotationInstance>> ParamAnnotations;
 				bool bGenericHostObjectCast = false;
-				if (!ReadStringField(FunctionJson, "name", Name, true, OutErrorMessage) || !ReadStringField(FunctionJson, "documentation", Documentation, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramNames", ParamNames, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramDocumentation", ParamDocumentation, OutErrorMessage) || !ReadStringField(FunctionJson, "returnDocumentation", ReturnDocumentation, false, OutErrorMessage) || !ReadStringField(FunctionJson, "returnType", ReturnTypeText, true, OutErrorMessage) || !ReadNativeTypeArray(FunctionJson, "paramTypes", ParamTypes, OutErrorMessage) || !ReadStringField(FunctionJson, "returnHostTypeName", ReturnHostTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramHostTypeNames", ParamHostTypeNames, OutErrorMessage) || !ReadStringField(FunctionJson, "returnElementTypeName", ReturnElementTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramElementTypeNames", ParamElementTypeNames, OutErrorMessage) || !ReadStringField(FunctionJson, "returnKeyTypeName", ReturnKeyTypeName, false, OutErrorMessage) || !ReadStringField(FunctionJson, "returnValueTypeName", ReturnValueTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramKeyTypeNames", ParamKeyTypeNames, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramValueTypeNames", ParamValueTypeNames, OutErrorMessage) || !ReadUInt8Array(FunctionJson, "paramFlags", ParamFlags, OutErrorMessage) || !ReadStringArray(FunctionJson, "typeParams", TypeParams, OutErrorMessage) || !ReadStringField(FunctionJson, "scriptReturnTypeName", ScriptReturnTypeName, false, OutErrorMessage) || !ReadOptionalBoolField(FunctionJson, "genericHostObjectCast", bGenericHostObjectCast, OutErrorMessage) || !ReadAnnotationInstances(FunctionJson, "annotations", DeclarationAnnotations, OutErrorMessage) || !ReadParameterAnnotationInstances(FunctionJson, "paramAnnotations", ParamAnnotations, OutErrorMessage))
+				if (!ReadStringField(FunctionJson, "name", Name, true, OutErrorMessage) || !ReadStringField(FunctionJson, "documentation", Documentation, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramNames", ParamNames, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramDocumentation", ParamDocumentation, OutErrorMessage) || !ReadStringField(FunctionJson, "returnDocumentation", ReturnDocumentation, false, OutErrorMessage) || !ReadStringField(FunctionJson, "returnType", ReturnTypeText, true, OutErrorMessage) || !ReadNativeTypeArray(FunctionJson, "paramTypes", ParamTypes, true, OutErrorMessage) || !ReadStringField(FunctionJson, "returnHostTypeName", ReturnHostTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramHostTypeNames", ParamHostTypeNames, OutErrorMessage) || !ReadStringField(FunctionJson, "returnElementTypeName", ReturnElementTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramElementTypeNames", ParamElementTypeNames, OutErrorMessage) || !ReadStringField(FunctionJson, "returnKeyTypeName", ReturnKeyTypeName, false, OutErrorMessage) || !ReadStringField(FunctionJson, "returnValueTypeName", ReturnValueTypeName, false, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramKeyTypeNames", ParamKeyTypeNames, OutErrorMessage) || !ReadStringArray(FunctionJson, "paramValueTypeNames", ParamValueTypeNames, OutErrorMessage) || !ReadUInt8Array(FunctionJson, "paramFlags", ParamFlags, OutErrorMessage) || !ReadStringArray(FunctionJson, "typeParams", TypeParams, OutErrorMessage) || !ReadStringField(FunctionJson, "scriptReturnTypeName", ScriptReturnTypeName, false, OutErrorMessage) || !ReadOptionalBoolField(FunctionJson, "genericHostObjectCast", bGenericHostObjectCast, OutErrorMessage) || !ReadAnnotationInstances(FunctionJson, "annotations", DeclarationAnnotations, OutErrorMessage) || !ReadParameterAnnotationInstances(FunctionJson, "paramAnnotations", ParamAnnotations, OutErrorMessage))
 				{
 					return false;
 				}

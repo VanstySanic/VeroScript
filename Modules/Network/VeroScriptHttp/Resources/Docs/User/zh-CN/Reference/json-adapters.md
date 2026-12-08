@@ -6,7 +6,7 @@
 ## HTTP 与 SSE
 
 ```cmake
-find_package(VeroScriptHttp 0.3.1 EXACT REQUIRED COMPONENTS Json)
+find_package(VeroScriptHttp 0.4.1 EXACT REQUIRED COMPONENTS Json)
 target_link_libraries(my_app PRIVATE VeroScript::HttpJson)
 ```
 

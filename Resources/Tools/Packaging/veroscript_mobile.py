@@ -11,6 +11,7 @@ import io
 import json
 import mmap
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -18,6 +19,45 @@ import tempfile
 import zipfile
 
 from veroscript_locale_registry import official_catalog_files
+from veroscript_paths import module_root
+from veroscript_mobile_p2p import P2P_BRIDGE
+
+
+APPLICATION_NOTICES = {'MINIZ-LICENSE.txt': 'VeroScriptApplication/ThirdParty/miniz/LICENSE',
+	'JSON-LICENSE.txt': 'VeroScriptApplication/ThirdParty/json/LICENSE.MIT',
+	'SHA256-LICENSE.txt': 'VeroScriptApplication/ThirdParty/sha256/LICENSE'}
+
+
+def interop_header_abi(data: bytes) -> str:
+	matches = re.findall(rb'(?m)^#define VS_INTEROP_ABI_VERSION UINT32_C\((0x[0-9a-fA-F]{8})\)[ \t\r]*$', data)
+	if len(matches) != 1:
+		raise ValueError('Missing or ambiguous Interop ABI constant in the public header')
+	return matches[0].decode('ascii').lower()
+
+
+def source_interop_abi(repo: Path | None = None) -> str:
+	return interop_header_abi((module_root(repo) / 'VeroScriptInterop/Public/VeroScriptInterop.h').read_bytes())
+
+
+def source_interop_exports(repo: Path | None = None) -> set[str]:
+	root = module_root(repo) / 'VeroScriptInterop'
+	header = (root / 'Public/VeroScriptInterop.h').read_text(encoding='utf-8-sig')
+	declarations = re.findall(r'(?m)^[ \t]*VS_INTEROP_API[^\n]*?\b(vs_interop_[A-Za-z0-9_]+)[ \t]*\(', header)
+	definition = (root / 'Private/VeroScriptInterop.def').read_text(encoding='utf-8-sig')
+	exports = re.findall(r'(?m)^[ \t]+(vs_interop_[A-Za-z0-9_]+)[ \t\r]*$', definition)
+	if not exports or len(exports) != len(set(exports)) or sorted(declarations) != sorted(exports):
+		raise ValueError('Interop export definitions differ from the public ABI declarations')
+	return set(exports)
+
+
+def verify_interop_exports(actual: set[str], required: set[str], label: str, *, qa_p2p: bool = False) -> None:
+	retired = {re.sub(r'_abi[0-9a-f]+$', '', name) for name in required} - required
+	missing, obsolete = required - actual, retired & actual
+	if missing or obsolete:
+		raise ValueError(f'Interop export signatures differ for {label}. Missing: {sorted(missing)}. Obsolete: {sorted(obsolete)}')
+	internal = {name for name in actual if name.startswith('vs_mobile_')}
+	if internal != ({P2P_BRIDGE} if qa_p2p else set()):
+		raise ValueError(f'Unexpected mobile P2P bridge exports for {label}: {sorted(internal)}')
 
 
 def checked(data: bytes, offset: int, size: int) -> bytes:
@@ -198,9 +238,21 @@ def strip_mobile_debug(path: Path, target: str, tool: str | Path | None = None) 
 		with tempfile.TemporaryDirectory(prefix='.veroscript-strip-', dir=path.parent) as directory:
 			output = Path(directory) / path.name
 			command = [str(tool)] if tool else ['xcrun', 'strip']
-			subprocess.run([*command, '-S', '-o', str(output), str(path)], check=True)
-			with output.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
-				verify_mobile_no_debug(data, target)
+			environment = dict(os.environ, ZERO_AR_DATE='1')
+			subprocess.run([*command, '-S', '-o', str(output), str(path)], check=True, env=environment)
+			try:
+				with output.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+					verify_mobile_no_debug(data, target)
+			except MobileDebugSymbols:
+				with output.open('rb') as stream:
+					if stream.read(8) != b'!<arch>\n':
+						raise
+				# Apple strip can leave DWARF in object files without ordinary symbols.
+				# Use the same conservative archive cleanup as macOS symbol staging.
+				from veroscript_native_symbols import _remove_macos_debug_only_members
+				_remove_macos_debug_only_members(output, environment)
+				with output.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+					verify_mobile_no_debug(data, target)
 			shutil.copymode(path, output)
 			os.replace(output, path)
 		return
@@ -211,7 +263,7 @@ def strip_mobile_debug(path: Path, target: str, tool: str | Path | None = None) 
 		verify_mobile_no_debug(data, target)
 
 
-def stage_android_aar(source: Path, destination: Path) -> None:
+def stage_android_aar(source: Path, destination: Path, *, extra_catalogs: dict[str, bytes] | None = None) -> None:
 	"""Keep Prefab and JNI on one stripped runtime, without changing build output."""
 	if source.resolve() == destination.resolve() or destination.exists():
 		raise ValueError("Choose a new staged Android AAR path")
@@ -226,6 +278,14 @@ def stage_android_aar(source: Path, destination: Path) -> None:
 			for name in names:
 				if name.startswith(("/", "\\")) or "\\" in name or ".." in name.split("/"):
 					raise ValueError("Unsafe AAR entry")
+			for name, data in (extra_catalogs or {}).items():
+				if not re.fullmatch(r'[a-z]{2}-[A-Z]{2}/[a-z0-9-]+\.json', name):
+					raise ValueError('Invalid Android localization path: ' + name)
+				route = 'assets/veroscript/localization/' + name
+				if route not in names:
+					output.writestr(route, data)
+				elif original.read(route) != data:
+					raise ValueError('Stale Android localization: ' + route)
 			for item in original.infolist():
 				parts = item.filename.split("/")
 				if item.filename.startswith("prefab/") and item.filename.endswith(".so"):
@@ -281,11 +341,21 @@ def verify_android_jit_aar(path: Path) -> dict:
 	return identities
 
 
-def mobile_catalog_files(repo: Path) -> dict[str, bytes]:
+def p2p_catalog_files(repo: Path) -> dict[str, bytes]:
+	return official_catalog_files(repo, ('Modules/Network/VeroScriptNetwork', 'Modules/Network/VeroScriptP2P'))
+
+
+def mobile_catalog_files(repo: Path, *, qa_p2p: bool = False) -> dict[str, bytes]:
 	"""The explicit mobile profile: Core, C++ session, Interop and adapter messages."""
 	modules = ("VeroScript", "Extensions/Language/Cpp/VeroScriptCpp", "VeroScriptInterop",
 			   "Extensions/Platform/Mobile/VeroScriptMobile")
-	return official_catalog_files(repo, modules)
+	catalogs = official_catalog_files(repo, modules)
+	if qa_p2p:
+		p2p = p2p_catalog_files(repo)
+		if {name.casefold() for name in catalogs} & {name.casefold() for name in p2p}:
+			raise ValueError('Conflicting mobile P2P localization file')
+		catalogs.update(p2p)
+	return catalogs
 
 
 def verify_android_aar(path: Path, stdlib_root: Path | None = None,

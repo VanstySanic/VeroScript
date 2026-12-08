@@ -143,3 +143,60 @@ local ok, err = pcall(function()
 end)
 os.remove(source_path)
 assert(ok, err)
+
+do
+	local nested <close> = vs.new(config)
+	local by_callable, target, expected_exit, expect_failure, checked
+	nested:register_function("host_nested", "int", { { type = "function", name = "fn(ref int)->int" } }, function(ctx, fn)
+		local input <close> = vs.value(7, "int32")
+		local ok, result
+		if by_callable then
+			ok, result = pcall(ctx.invoke, ctx, fn, input)
+		else
+			ok, result = pcall(ctx.call, ctx, target, input)
+		end
+		if expected_exit ~= nil then
+			assert(not ok and type(result) == "table" and result.exit_requested and result.exit_code == expected_exit)
+			assert(input:get() == 7)
+			local pending_ok, pending = pcall(ctx.call, ctx, "MustNotRun")
+			assert(not pending_ok and pending.exit_requested and pending.exit_code == expected_exit)
+			checked = true
+			if by_callable then error(result, 0) end
+			return 0
+		elseif expect_failure then
+			assert(not ok and type(result) == "string" and input:get() == 7)
+			checked = true
+			error(result, 0)
+		end
+		assert(ok and result == 0 and input:get() == 91)
+		checked = true
+		return result
+	end)
+	assert(nested:load_source([[
+		int ReturnZero(ref int value) { value = 91; return 0; }
+		int ExitZero(ref int value) { value = 91; exit(0); return 0; }
+		int ExitThirteen(ref int value) { value = 91; exit(13); return 0; }
+		int FailNested(ref int value) { value = 91; assert(value == 0); return 0; }
+		int MustNotRun() { exit(99); return 0; }
+		int HostReturn() { function(ref int)->int f = ReturnZero; return host_nested(f); }
+		int HostExitZero() { function(ref int)->int f = ExitZero; return host_nested(f); }
+		int HostExitThirteen() { function(ref int)->int f = ExitThirteen; return host_nested(f); }
+		int HostFail() { function(ref int)->int f = FailNested; return host_nested(f); }
+		int main() { return HostExitThirteen(); }
+	]], "lua-nested-exit.vs").success)
+	for _, mode in ipairs({ false, true }) do
+		by_callable = mode
+		target, expected_exit, expect_failure, checked = "ReturnZero", nil, false, false
+		assert(nested:call("HostReturn") == 0 and checked)
+		target, expected_exit, checked = "ExitZero", 0, false
+		check_exit(0, nested.call, nested, "HostExitZero")
+		assert(checked)
+		target, expected_exit, checked = "ExitThirteen", 13, false
+		local result = nested:run()
+		assert(result.success and result.exit_requested and result.exit_code == 13 and checked)
+		target, expected_exit, expect_failure, checked = "FailNested", nil, true, false
+		assert(not pcall(nested.call, nested, "HostFail") and checked)
+		target, expect_failure, checked = "ReturnZero", false, false
+		assert(nested:call("HostReturn") == 0 and checked)
+	end
+end

@@ -56,7 +56,17 @@ class PackageClientTests(unittest.TestCase):
 		identity = prefix + config + 'VeroScriptPackageManagerCoreBuild.cmake'
 		files[identity] = (f'set(VeroScriptPackageManager_CORE_BUILD_ID "{build_id}")'.encode(), 0)
 		files[prefix + 'sdk-manifest.json'] = (b'{"packageManager":true}', 0)
+		from veroscript_package_format import SDK_HEADER, package_manifest_format
+		header = Path(__file__).resolve().parents[4] / 'VeroScriptPackageManager/Public/VeroScriptPackageContracts.h'
+		files[prefix + SDK_HEADER] = (header.read_bytes(), 0)
 		verify_package_client_payload(files, prefix, 'core-sdk', core_version='2.3.4', build_id=build_id)
+		self.assertEqual(package_manifest_format(), '0.2.1')
+		for previous_format in (b'0.1.1', b'0.2.0'):
+			stale = header.read_bytes().replace(b'PackageManifestFormatVersion[] = "0.2.1"',
+				b'PackageManifestFormatVersion[] = "' + previous_format + b'"')
+			with self.assertRaisesRegex(ValueError, 'SDK package manifest contract'):
+				verify_package_client_payload({**files, prefix + SDK_HEADER: (stale, 0)}, prefix, 'core-sdk',
+					core_version='2.3.4', build_id=build_id)
 		curl_config = prefix + 'lib/cmake/CURL/CURLConfig.cmake'
 		files[curl_config] = (b'set(CURL_LIBRARIES_PRIVATE "/retired/openssl/lib/libssl.a")', 0)
 		with self.assertRaisesRegex(ValueError, 'Non-relocatable CURL'):
@@ -72,7 +82,7 @@ class PackageClientTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'declared package features'):
 			verify_package_client_payload(files, prefix, 'core-sdk', core_version='2.3.4', build_id=build_id)
 		files[descriptor_name] = removed
-		for name in ('lib/libVeroScriptPackageManager.a', 'licenses/package-manager/curl/COPYING'):
+		for name in ('lib/libVeroScriptPackageManager.a', 'licenses/package-manager/curl/COPYING', SDK_HEADER):
 			removed = files.pop(prefix + name)
 			with self.assertRaisesRegex(ValueError, 'Missing package-client payload'):
 				verify_package_client_payload(files, prefix, 'core-sdk', core_version='2.3.4', build_id=build_id)

@@ -9,15 +9,15 @@ Operation termine, ResponseHead immuable. Succès Response/File, Body vide, Body
 ## Exemples
 
 ```VeroScript
-Network::file_executor files = Network::create_file_executor(context);
-Network::file_read_options input = Network::make_file_read_options("payload.bin", absolute_base);
+VS::Network::file_executor files = VS::Network::create_file_executor(context);
+VS::Network::file_read_options input = VS::Network::make_file_read_options("payload.bin", absolute_base);
 input.set_range(0, -1);
-http::request request = http::create_request("POST", url);
+VS::Http::request request = VS::Http::create_request("POST", url);
 request.set_upload_file(files, input);
 
-http::download_options output = http::make_download_options("received.bin", absolute_base);
-http::download_operation task = client.download_file(files, get_request, output);
-http::operation operation = task.operation();
+VS::Http::download_options output = VS::Http::make_download_options("received.bin", absolute_base);
+VS::Http::download_operation task = client.download_file(files, get_request, output);
+VS::Http::operation operation = task.operation();
 ```
 
 <!-- docs-navigation -->

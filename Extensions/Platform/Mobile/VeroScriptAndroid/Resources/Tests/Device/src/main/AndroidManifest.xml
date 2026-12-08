@@ -3,6 +3,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<uses-permission android:name="android.permission.INTERNET" />
 	<application android:label="VeroScript device smoke" android:allowBackup="false" />
 	<instrumentation android:name=".DeviceSmoke" android:targetPackage="com.vanstysanic.veroscript.devicesmoke" android:functionalTest="true" />
 </manifest>

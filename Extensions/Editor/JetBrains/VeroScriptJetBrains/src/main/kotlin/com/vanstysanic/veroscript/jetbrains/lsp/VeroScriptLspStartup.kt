@@ -3,8 +3,6 @@
 
 package com.vanstysanic.veroscript.jetbrains.lsp
 
-import com.intellij.notification.NotificationGroupManager
-import com.intellij.notification.NotificationType
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -32,23 +30,17 @@ class VeroScriptLspStartup(private val project: Project) : Disposable {
 		if (!running.compareAndSet(0, ticket)) return
 		ApplicationManager.getApplication().executeOnPooledThread {
 			val result = runCatching {
-				val runtime = RuntimeLayout.resolve(project)
-				val version = runtime.validate()
+				val runtime = RuntimeLayout.resolve(project).layout
 				if (!project.isDisposed && epoch.get() + 1 == ticket) {
 					project.getService(VeroScriptDependencyWatcher::class.java).refresh(runtime)
 				}
-				runtime to version
+				runtime
 			}
 			ApplicationManager.getApplication().invokeLater {
 				running.compareAndSet(ticket, 0)
 				if (project.isDisposed || epoch.get() + 1 != ticket || !VeroScriptProjectSettings.get(project).state.enabled) return@invokeLater
-				result.fold({ (runtime, version) ->
+				result.fold({ runtime ->
 					readyRuntime = runtime
-					if (!version.startsWith("VeroScript 0.3.1 ")) {
-						NotificationGroupManager.getInstance().getNotificationGroup("VeroScript")
-							.createNotification("VeroScript", com.vanstysanic.veroscript.jetbrains.VeroScriptBundle.message("runtime.baseline", version.trim()),
-								NotificationType.WARNING).notify(project)
-					}
 					// The callback starter only collects descriptors during fileOpened.
 					LspServerManager.getInstance(project)
 						.ensureServerStarted(VeroScriptLspProvider::class.java, VeroScriptLspDescriptor(project, runtime))
