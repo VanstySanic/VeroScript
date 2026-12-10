@@ -37,7 +37,6 @@ int main()
 | `channel`, `task`, `concurrent::task_group`, `concurrent::mutex`, `concurrent::counting_semaphore` | 채널, 동시 작업, 뮤텍스 및 세마포어 유형 |
 | `pair` | `pair` |
 | `optional`, `weak` | 같은 이름의 선택적 유형과 약한 유형 |
-| `readonly` | 읽기 전용 값 래퍼 |
 | `shared`, `handle` | `handle` |
 | `delegate`, `multicast_delegate` | `delegate`, `multicast_delegate` |
 | `type`, `field_info`, `method_info` | 반사 정보 유형 |
@@ -48,11 +47,11 @@ int main()
 
 ## 변환 표기
 
-`std::readonly<T>`는 `readonly<T>`의 표준 네임스페이스 표기입니다. 변환 내장 함수는 전역으로 유지되므로 `std::` 접두사 없이 `cast<T>`, `try_cast<T>`, `const_cast<T>` 및 괄호 형식 `(T)expression`을 사용합니다. `std::cast<T>` 및 `std::try_cast<T>`와 같은 형식은 문서화된 별칭이 아닙니다. 동작과 실패 규칙은 [형식 변환](../language-reference/type-conversions.md)을 참조하세요.
+변환 내장 함수는 전역으로 유지되므로 `std::` 접두사 없이 `cast<T>`, `try_cast<T>`, `const_cast<T>` 및 괄호 형식 `(T)expression`을 사용합니다. `std::cast<T>` 및 `std::try_cast<T>`와 같은 형식은 문서화된 별칭이 아닙니다. 동작과 실패 규칙은 [형식 변환](../language-reference/type-conversions.md)을 참조하세요.
 
 ```VeroScript
-std::readonly<int> published = std::readonly<int>(41);
-double precise = cast<double>(published.get());
+const int published = 41;
+double precise = cast<double>(published);
 optional<int> narrowed = try_cast<int>(precise);
 ```
 

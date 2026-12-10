@@ -12,11 +12,13 @@ Use the `veroscript/tools` entry or `veroscript-js` for analysis, transpilation 
 
 The `veroscript-js transpile` command validates its output with the native SDK by default. Use `--no-check` for source conversion alone. `bindgen --catalog` also needs the native SDK.
 
+For mobile embedding on Android (API 26+, `arm64-v8a` / `x86_64`, 16 KiB page alignment) and iOS (15.1+, `arm64` device and `arm64` / `x86_64` simulator), use the shared `veroscript-react-native` (`VeroScriptJavaScriptMobile`) React Native 0.76+ Turbo Native Module (JSI) package with the Bytecode VM backend.
+
 <a id="typescript"></a>
 
 ## TypeScript
 
-Use Node.js 18.3 or later. Install the portable `veroscript-typescript` npm tarball. For embedding, also install the matching native `veroscript` tarball for the same release and host. The frontend, transpiler and binding-generator entries work independently of the addon. Use NodeNext module resolution for Node.js projects.
+Use Node.js 18.3 or later. Install the portable `veroscript-typescript` npm tarball. For desktop embedding, also install the matching native `veroscript` tarball for the same release and host. For Android and iOS mobile embedding, pair TypeScript declarations and tools with the shared `veroscript-react-native` package. The frontend, transpiler and binding-generator entries work independently of the native runtime. Use NodeNext module resolution for Node.js projects.
 
 `vs-typescript aot` takes a `.vs` input and a host `VeroScriptTypeScriptAot` executable passed with `--generator`. Use the matching TypeScript Tools archive when it is listed for your host.
 
@@ -28,6 +30,8 @@ The host declarations use TypeScript 5.0 syntax.
 
 Extract the Lua SDK archive for your host and use PUC Lua 5.4 with signed 64-bit integers and double-precision numbers. Add its `share/lua/5.4/?.lua` path to `LUA_PATH` and its native module pattern (such as `lib/lua/5.4/?.dll` or `lib/lua/5.4/?.so`) to `LUA_CPATH`, then load `require("veroscript")`. On Windows, use the SDK’s `bin/VeroScriptLuaInterpreter.exe` so the interpreter and module use the same Lua DLL.
 
+For Android (API 26+, `arm64-v8a` / `x86_64`) and iOS (15.0+, `arm64` device and `arm64` / `x86_64` simulator) mobile embedding, build `VeroScriptLua` statically with CMake (`-DVEROSCRIPT_LUA_STATIC=ON`, `-DVEROSCRIPT_LUA_SOURCE_DIR=<lua-5.4-src>`, and `-DCMAKE_PREFIX_PATH=<VeroScriptInteropMobileSDK>`), link `VeroScript::VeroScriptLua`, and register the module into each `lua_State*` via `luaL_requiref(L, "veroscript", luaopen_veroscript, 0)` or `veroscript_lua_register_module(L, stdlib_dir, localization_dir)`. On Android, link with `-Wl,-z,max-page-size=16384` for 16 KiB ELF page alignment.
+
 Run `lua "<sdk>/share/lua/5.4/vs-lua.lua"` with `check`, `transpile` or `bindgen` for Lua source. These tools use Lua 5.4. The CMake AOT helper additionally needs a matching VeroScript CLI, and native output requires a C++ compiler.
 
 <a id="rust"></a>
@@ -36,15 +40,23 @@ Run `lua "<sdk>/share/lua/5.4/vs-lua.lua"` with `check`, `transpile` or `bindgen
 
 Use Rust 1.85 or later. Extract the portable Cargo SDK and use `VeroScriptRust` as a path dependency. Add the matching native Interop SDK and set `VEROSCRIPT_INTEROP_LIB_DIR` to its library directory. An explicit `VEROSCRIPT_INTEROP_STATIC_ARCHIVE` selects a particular static archive. The individual `.crate` files use Cargo's registry archive format.
 
+For Android (`aarch64-linux-android` / `arm64-v8a`, `x86_64-linux-android` / `x86_64`, API 26+) and iOS (`aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`, iOS 15.0+) mobile embedding with the Bytecode VM backend, set `VEROSCRIPT_MOBILE_SDK_DIR` to the extracted mobile Interop SDK directory. `veroscript-sys` selects the matching slice and links the static closure (`VeroScriptInterop`, `VeroScriptCpp`, `VeroScriptBytecodeVm`, `VeroScript`) along with the target C++ runtime (`c++_shared` on Android, `c++` on iOS). On Android, package the matching `libc++_shared.so`, pass `-Wl,-z,max-page-size=16384`, and keep 16 KiB ELF/ZIP alignment. The Rust SDK includes a `MobileEmbedding` sample crate for Android and iOS.
+
 From the extracted Cargo workspace, run `cargo --config .cargo/config.toml install --offline --locked --path VeroScriptRustTools` to install `veroscript-rust`. It can inspect Rust source, generate bindings or transpile supported Rust source. The `aot` command also needs a host `--generator` and a deployment `--target`.
 
 <a id="visual-basic"></a>
 
 ## Visual Basic
 
-Add `VeroScript.VisualBasic` from the release NuGet packages, with the matching `VeroScript.CSharp` package available in the feed. The packaged desktop library targets .NET 8 and 9. Use the matching native Interop SDK. Set `VEROSCRIPT_INTEROP_LIBRARY` to its absolute library path if needed. The source embedding example accepts a compatible VM library as its first argument.
+Add `VeroScript.VisualBasic` from the release NuGet packages, with the matching unified `VeroScript.CSharp` package available in the feed. The packaged library targets both desktop (`.NET 8` and `.NET 9`) and mobile (`net10.0-android` for Android API 26+ `arm64-v8a` / `x86_64` and `net10.0-ios` for iOS 15.0+ `arm64` device and simulator) with Interop ABI `0x00000102`. On desktop, use the matching native Interop SDK and set `VEROSCRIPT_INTEROP_LIBRARY` to its absolute library path if needed. The source embedding example accepts a compatible VM library as its first argument.
 
 Install the `VeroScript.VisualBasicTools` NuGet package as a .NET tool to get `vs-vb`, with `analyze`, `bind`, `transpile` and `aot`. AOT needs the matching Runtime executable via `--runtime`. The generated project defaults to `net8.0`. Use `--target-framework` if the host projects require another compatible framework.
+
+<a id="java"></a>
+
+## Java
+
+Use JDK 17 or later (`--release 17`). Extract the desktop Java SDK archive for your host (`win-x64`, `win-x86`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`) and deploy the common JAR together with the matching native classifier JAR (or explicit native Interop `0x00000102` and Bytecode VM libraries). The companion `VeroScriptJavaTools` host archive provides the frontend, BindGen, transpiler, and AOT emitter. This desktop Java SDK is not a mobile distribution: for Android, use the dedicated [Android SDK](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/en-US/index.md); iOS has no JVM runtime. See the [Java SDK guide](../../../../../Extensions/Language/Java/Resources/Docs/User/en-US/index.md).
 
 <!-- docs-navigation -->
 

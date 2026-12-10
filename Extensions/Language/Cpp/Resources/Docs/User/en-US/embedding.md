@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```

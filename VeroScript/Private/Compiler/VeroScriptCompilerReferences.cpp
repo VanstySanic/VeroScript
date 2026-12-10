@@ -278,7 +278,7 @@ namespace VeroScript
 					{
 						continue;
 					}
-					OutIsConst = Field.bIsConst;
+					OutIsConst = Field.bIsConst || Runtime::HasTrailingConstQualifier(Field.TypeName);
 					if (OutIsMutable)
 					{
 						*OutIsMutable = Field.bIsMutable;
@@ -297,6 +297,18 @@ namespace VeroScript
 			FindGenericTypeMarker(OwnerLinkageName) != std::string::npos ? OwnerLinkageName : OwnerTypeName);
 		std::unordered_map<std::string, std::string> OwnerSubst;
 		TryBuildGenericOwnerSubst(OwnerLinkageName, OwnerSubst, {});
+		const auto ResolveFieldSlotConst = [&](const FFieldDecl& Field, const std::string& OwnerModule) -> bool
+		{
+			if (Field.bIsConst)
+			{
+				return true;
+			}
+			const std::string SubstType = OwnerSubst.empty()
+			    ? Field.TypeName
+			    : SubstituteTypeNameWith(Field.TypeName, OwnerSubst);
+			const std::string Qualified = QualifyTypeName(NormalizeTypeAlias(SubstType, OwnerModule), OwnerModule);
+			return NormalizeTypeQualifiers(Qualified, Field.bIsConst, OwnerModule).bSlotConst;
+		};
 		const auto FindInheritedField = [&](const std::string& BaseName, const std::string& DeclModule)
 		{
 			const std::string BaseLinkage = ResolveInheritanceBaseLinkage(
@@ -316,7 +328,7 @@ namespace VeroScript
 			{
 				if (Field.Name == FieldName)
 				{
-					OutIsConst = Field.bIsConst;
+					OutIsConst = ResolveFieldSlotConst(Field, StructDecl.ModulePath);
 					if (OutIsMutable)
 					{
 						*OutIsMutable = Field.bIsMutable;
@@ -347,7 +359,7 @@ namespace VeroScript
 			{
 				if (Field.Name == FieldName)
 				{
-					OutIsConst = Field.bIsConst;
+					OutIsConst = ResolveFieldSlotConst(Field, ClassDecl.ModulePath);
 					if (OutIsMutable)
 					{
 						*OutIsMutable = Field.bIsMutable;
@@ -381,7 +393,7 @@ namespace VeroScript
 				{
 					continue;
 				}
-				OutIsConst = Field.bIsConst;
+				OutIsConst = ResolveFieldSlotConst(Field, InterfaceDecl.ModulePath);
 				if (OutIsMutable)
 				{
 					*OutIsMutable = Field.bIsMutable;
@@ -405,7 +417,7 @@ namespace VeroScript
 			{
 				if (Field.Name == FieldName)
 				{
-					OutIsConst = Field.bIsConst;
+					OutIsConst = ResolveFieldSlotConst(Field, StructDecl.ModulePath);
 					if (OutIsMutable)
 					{
 						*OutIsMutable = Field.bIsMutable;
@@ -426,7 +438,7 @@ namespace VeroScript
 			{
 				if (Field.Name == FieldName)
 				{
-					OutIsConst = Field.bIsConst;
+					OutIsConst = ResolveFieldSlotConst(Field, ClassDecl.ModulePath);
 					if (OutIsMutable)
 					{
 						*OutIsMutable = Field.bIsMutable;
@@ -579,13 +591,23 @@ namespace VeroScript
 				{
 					return IsConstAssignTarget(*MemberAccess.Object);
 				}
+				const bool bObjectConst = Runtime::HasLeadingConstQualifier(OwnerTypeName);
+				const std::string UnconstOwner(Runtime::StripAllConstQualifiers(OwnerTypeName));
 				bool bFieldConst = false;
 				bool bFieldMutable = false;
 				const bool bKnownField = FindFieldIsConstOnOwnerType(
-					OwnerTypeName, MemberAccess.Member, bFieldConst, &bFieldMutable);
+					UnconstOwner, MemberAccess.Member, bFieldConst, &bFieldMutable);
 				if (bKnownField && bFieldMutable)
 				{
 					return false;
+				}
+				if (IsObjectHandleType(UnconstOwner, CurrentModulePath))
+				{
+					if (bObjectConst)
+					{
+						return true;
+					}
+					return bKnownField && bFieldConst;
 				}
 				if (IsConstAssignTarget(*MemberAccess.Object))
 				{
@@ -601,6 +623,27 @@ namespace VeroScript
 					return Runtime::IsConstReferenceTypeName(RawType);
 				}
 				const FIndexAccessExpr& IndexAccess = static_cast<const FIndexAccessExpr&>(Target);
+				std::string ContainerType;
+				if (TryResolveExprTypeName(*IndexAccess.Object, ContainerType))
+				{
+					std::string ElemType;
+					if (Runtime::ParseDynamicArrayElementType(ContainerType, ElemType) ||
+					    Runtime::ParseDequeElementType(ContainerType, ElemType))
+					{
+						if (Runtime::HasTrailingConstQualifier(ElemType))
+						{
+							return true;
+						}
+					}
+					std::string KeyType;
+					std::string ValType;
+					if ((Runtime::SplitMapType(ContainerType, KeyType, ValType) ||
+					        Runtime::SplitOrderedMapType(ContainerType, KeyType, ValType)) &&
+					    Runtime::HasTrailingConstQualifier(ValType))
+					{
+						return true;
+					}
+				}
 				return IsConstAssignTarget(*IndexAccess.Object);
 			}
 		case EExprKind::Call:
@@ -1400,7 +1443,8 @@ namespace VeroScript
 	bool VeroScriptCompiler::ValidateRefArgumentType(
 		const std::string& ParamTypeName,
 		const FExpr& Argument,
-		const FSourceLocation& Location)
+		const FSourceLocation& Location,
+		const bool bConstRefParam)
 	{
 		if (ParamTypeName.empty())
 		{
@@ -1412,9 +1456,15 @@ namespace VeroScript
 			ReportError("could not resolve ref argument type", Location);
 			return false;
 		}
-		const std::string QualifiedParam = CanonicalTypeNameForCoercion(ParamTypeName);
-		const std::string QualifiedArg = CanonicalTypeNameForCoercion(ArgTypeName);
-		if (QualifiedParam != QualifiedArg)
+		const std::string QualifiedParam(Runtime::StripTrailingConstQualifier(
+		    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ParamTypeName)))));
+		const std::string QualifiedArg(Runtime::StripTrailingConstQualifier(
+		    CanonicalTypeNameForCoercion(std::string(Runtime::StripTrailingConstQualifier(ArgTypeName)))));
+		const bool bAllowedConstObjectWidening =
+		    bConstRefParam &&
+		    Runtime::HasLeadingConstQualifier(QualifiedParam) &&
+		    Runtime::StripLeadingConstQualifier(QualifiedParam) == QualifiedArg;
+		if (QualifiedParam != QualifiedArg && !bAllowedConstObjectWidening)
 		{
 			ReportErrorId("diag.ref_argument_type_mismatch_expected_got", Location, {DisplayTypeName(ParamTypeName), DisplayTypeName(ArgTypeName)});
 			return false;
@@ -1448,7 +1498,9 @@ namespace VeroScript
 		{
 			return nullptr;
 		}
-		const FHostTypeDesc* const Type = ActiveBindings->FindType(OwnerTypeName);
+		const bool bEffectiveReceiverConst = bReceiverIsConst || Runtime::HasLeadingConstQualifier(OwnerTypeName);
+		const std::string UnconstOwner(Runtime::StripAllConstQualifiers(OwnerTypeName));
+		const FHostTypeDesc* const Type = ActiveBindings->FindType(UnconstOwner);
 		if (!Type)
 		{
 			return nullptr;
@@ -1460,7 +1512,7 @@ namespace VeroScript
 		for (const FHostMemberDesc& Candidate : Type->Members)
 		{
 			if (!Candidate.bOperator || Candidate.Name != OperatorName ||
-				(bReceiverIsConst && !Candidate.bConstMethod) ||
+				(bEffectiveReceiverConst && !Candidate.bConstMethod) ||
 				Candidate.ParamTypes.size() != ArgTypeNames.size())
 			{
 				continue;

@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++는 `SetJitBackendPath`, C는 `vs_interop_session_set_jit_backend`와 `vs_interop_session_get_jit_backend_info`, C#은 `SetJitBackend`와 `GetJitBackendInfo`, Python은 `set_jit_backend`와 `get_jit_backend_info`를 사용합니다. 실행 정책은 별도로 선택합니다. 팩터리, 인스턴스, 작업자나 보관 실행 산출물이 필요로 하는 동안 모듈을 유지합니다.
 
-공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.4.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
+공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.5.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -38,7 +38,7 @@ C++ 호스트에서는 실행 전에 `Diagnostics.MaxFunctions`를 양수로 설
 
 <a id="controlled-native-execution"></a>
 
-제한, 취소, 권한, 프레임과 값은 Core가 관리합니다. 미지원 함수는 진입 전에 VM으로 전환하고 실패 후 함수를 다시 실행하지 않습니다. 제어된 Mixed JIT는 `FJitPolicy::bEnableControlledMixed`로 명시적으로 켭니다(C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`). 첫 버전은 VM보다 느릴 수 있습니다. 명시적 Jit와는 별개입니다. `ControlledNativeExecutions`／`AotExecutions`는 실제 네이티브 진입 수입니다.
+제한, 취소, 권한, 프레임과 값은 Core가 관리합니다. 미지원 함수는 진입 전에 VM으로 전환하고 실패 후 함수를 다시 실행하지 않습니다. 제어된 Mixed JIT는 `FJitPolicy::bEnableControlledMixed`로 명시적으로 켭니다(C ABI `enable_controlled_mixed`, C# `EnableControlledMixed`, Python `enable_controlled_mixed`). 첫 버전은 VM보다 느릴 수 있습니다. 명시적 Jit와는 별개입니다. `ControlledNativeExecutions`/`AotExecutions`는 실제 네이티브 진입 수입니다.
 
 [실험적 모바일 임베딩 — 실행 제어를 적용한 네이티브 실행과 정적 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ko-KR/index.md#mobile-jit-selection)을 참조하세요.
 

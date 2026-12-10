@@ -42,7 +42,7 @@ PreparedProgram は宣言、操作、由来、依存指紋を保持します。M
 
 ## 注釈名の照合
 
-名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。`find_annotations` と `matches_name` には `@` が必要ですが、`has_annotation` では省略できます。未登録の注釈は大文字と小文字を区別します。
+名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。`has_annotation`、`find_annotations`、`matches_name` はいずれも先頭の `@` を省略できます。未登録の注釈は大文字と小文字を区別します。
 
 `FAnnotationDefinition::CaseSensitive`, `FHostBindingRegistry::RegisterAnnotation(..., false)`, JSON `caseSensitive`, C Interop `VS_INTEROP_ANNOTATION_NAME_IGNORE_CASE` (`name_flags`), C# `CaseSensitive`, Python `case_sensitive`. ASCII; ロケールに依存しません。重複する登録を拒否し、指紋、バイトコード、ライブラリ、ジェネリックで規則を保持します。
 

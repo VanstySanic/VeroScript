@@ -4532,17 +4532,19 @@ void foo(Inventory inv) {
 			    Source, Position, "<complete-new-container>");
 		};
 
-		constexpr const char* ReadonlySource = R"(
+		constexpr const char* HandleForwardSource = R"(
+class Payload { public: int Read() const { return 1; } };
 void main() {
-	readonly<int> value = 1;
+	handle<Payload> value = handle<Payload>(new Payload());
 	value.
 }
 )";
-		const FCompletionResult Readonly =
-		    CompleteMember(ReadonlySource, "value.");
+		const FCompletionResult HandleForward =
+		    CompleteMember(HandleForwardSource, "value.");
 		if (!Expect(
-		        Readonly.bSuccess && HasLabel(Readonly.Items, "get") && !HasLabel(Readonly.Items, "value"),
-		        "readonly completion should expose get but not its private storage"))
+		        HandleForward.bSuccess && HasLabel(HandleForward.Items, "get") &&
+		            HasLabel(HandleForward.Items, "value") && HasLabel(HandleForward.Items, "Read"),
+		        "handle<T> completion should expose wrapper get/value and forward payload methods"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -6117,7 +6119,7 @@ void main() {
 		const FCompletionResult Result = VeroScriptComplete::CompleteAtSource(
 		    StandardNamespaceSource, Position, "<complete-standard-namespace>");
 		if (!Expect(
-		        Result.bSuccess && HasLabel(Result.Items, "array") && HasLabel(Result.Items, "optional") && HasLabel(Result.Items, "readonly") && HasLabel(Result.Items, "print") && HasLabel(Result.Items, "chrono") && HasLabel(Result.Items, "io") && HasLabel(Result.Items, "filesystem") && HasLabel(Result.Items, "strings") && HasLabel(Result.Items, "concurrent") && HasLabel(Result.Items, "algorithm") && HasLabel(Result.Items, "numeric") && HasLabel(Result.Items, "random") && HasLabel(Result.Items, "environment"),
+		        Result.bSuccess && HasLabel(Result.Items, "array") && HasLabel(Result.Items, "optional") && !HasLabel(Result.Items, "readonly") && HasLabel(Result.Items, "handle") && HasLabel(Result.Items, "print") && HasLabel(Result.Items, "chrono") && HasLabel(Result.Items, "io") && HasLabel(Result.Items, "filesystem") && HasLabel(Result.Items, "strings") && HasLabel(Result.Items, "concurrent") && HasLabel(Result.Items, "algorithm") && HasLabel(Result.Items, "numeric") && HasLabel(Result.Items, "random") && HasLabel(Result.Items, "environment"),
 		        "standard namespace aliases should be available to tooling"))
 		{
 			return EXIT_FAILURE;

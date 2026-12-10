@@ -9,8 +9,8 @@ This overview connects the language, tools, host SDKs and maintenance guides by 
 | Deployment | Target configurations | Guide |
 | --- | --- | --- |
 | Desktop Runtime and SDKs | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [Installation and distribution](../../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md) |
-| Mobile embedding | Android, iOS (experimental adapters) | [Mobile SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/en-US/index.md) |
-| Browser and JavaScript hosts | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) |
+| Mobile embedding | Android and iOS native adapters, plus C#, Visual Basic, Python, JavaScript/TypeScript, Lua, and Rust mobile embedding (experimental) | [Mobile SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/en-US/index.md) |
+| Browser / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) |
 
 Choose a release package for your operating system and CPU architecture. Package availability and validation status vary by product and release; consult its platform notes for dependencies, available backends and deployment requirements.
 
@@ -31,10 +31,16 @@ Confirm the installed components and versions before choosing an execution backe
 | Host | User reference | Maintenance entry |
 | --- | --- | --- |
 | Native C++ | [C++ SDK](../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/index.md) | [C++ modules](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/en-US/index.md) |
-| C ABI or another language | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) | [ABI and lifetime](../../../../VeroScriptInterop/Resources/Docs/Developer/en-US/abi-and-lifetime.md) |
+| C ABI or custom host | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) | [ABI and lifetime](../../../../VeroScriptInterop/Resources/Docs/Developer/en-US/abi-and-lifetime.md) |
 | CPython | [Python SDK](../../../../Extensions/Language/Python/Resources/Docs/User/en-US/index.md) | [Python modules](../../../../Extensions/Language/Python/Resources/Docs/Developer/en-US/index.md) |
 | .NET / C# | [C# SDK](../../../../Extensions/Language/CSharp/Resources/Docs/User/en-US/index.md) | [C# modules](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/en-US/index.md) |
-| Browser or JavaScript | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) | [WebAssembly module](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/en-US/index.md) |
+| Desktop JVM / Java | [Java SDK](../../../../Extensions/Language/Java/Resources/Docs/User/en-US/index.md) | [Java module](../../../../Extensions/Language/Java/Resources/Docs/Developer/en-US/index.md) |
+| JavaScript / TypeScript (Node.js & React Native) | [Language adapters — JavaScript / TypeScript](../../User/en-US/toolchain/source-adapters.md#javascript) | [Adapter maintenance](../../Developer/en-US/source-adapters.md#javascript) |
+| Lua 5.4 (Desktop & Mobile) | [Language adapters — Lua](../../User/en-US/toolchain/source-adapters.md#lua) | [Adapter maintenance](../../Developer/en-US/source-adapters.md#lua) |
+| Rust (Desktop & Mobile) | [Language adapters — Rust](../../User/en-US/toolchain/source-adapters.md#rust) | [Adapter maintenance](../../Developer/en-US/source-adapters.md#rust) |
+| Visual Basic (.NET Desktop & Mobile) | [Language adapters — Visual Basic](../../User/en-US/toolchain/source-adapters.md#visual-basic) | [Adapter maintenance](../../Developer/en-US/source-adapters.md#visual-basic) |
+| Android & iOS (Native Mobile) | [Mobile SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/en-US/index.md) | [Mobile module](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/en-US/index.md) |
+| Browser / WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) | [WebAssembly module](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/en-US/index.md) |
 
 Consult the chosen SDK's contract for values, handles, callbacks, threading and disposal. Supported source subsets, AOT restrictions and target environments are defined by each module's documentation; a language name alone does not establish compatibility.
 

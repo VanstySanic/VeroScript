@@ -69,7 +69,6 @@ Use language-service status, the debug console and IDE logs to diagnose failures
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/en-US/debugging.md)
 
-
 ## Managed memory
 
 With matching current Runtime tools, `std::memory` completion, hover and semantic coloring come from LSP. In a paused debug session, expand a buffer or view in Variables or Watches to inspect `[byte_length]`, buffer `[object_id]` and available addresses. Inspection entries are read-only; addresses are temporary observations. The plugin does not provide arbitrary memory reads or writes. Variable references expire on resume; expand the current stop again.

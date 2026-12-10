@@ -51,6 +51,11 @@ Windows Runtime の一覧には、配置済みの MSVC 再頒布可能ライブ�
 
 パッケージの書き込み処理は `FServices::WriteModulePackage` で指定します。標準の Core ライブラリまたはアプリケーションイメージは、指定された一時 `OutputPath` にのみ書き込みます。指定された `Options` を使用し、追加入力を読む前にその絶対パスを `TrackInput` に渡します。コールバックの状態は `Owners` に保持します。Build はイメージを検証し、指定された Application サービスで一時アプリケーションを準備してから公開します。決定的な書き込みでビルドの記録を再利用するには `bModulePackageWriterDeterministic` を有効にし、書き込み処理とプロバイダー設定を表す安定した `Identity` を指定します。
 
+## デスクトップ外部依存のロック導入とアーカイブ資源の増分更新（0.5.1）
+
+- **外部依存の初回ロック導入（`bundle.environment`）**: デスクトップビルドで `bundle.environment = {"mode": "external", "provision": "locked"}` に対応し、読み取り専用リーススナップショット、排他プロビジョニングロック、オフライン／並行復旧、手動エクスポート、および `extensions.lockedProvisioning` 機能宣言をサポートします。
+- **アーカイブ資源の増分更新**: 検証済みコンパイル入力が変化していない場合、`files` 配下の純粋なアーカイブ資源は `program/entry.bin` を再コンパイルせずに `.vsapp` を更新し、二重用途ファイルや未検証の読み取りでは自動的にフルリビルドへフォールバックします。
+
 <!-- docs-navigation -->
 
 ---

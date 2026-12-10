@@ -1,6 +1,5 @@
 # VeroScript Python 技術文書
 
-
 この directory は maintainer と binding author 向けの source/binary contract です。Python/VeroScript syntax、API/module name、option、JSON key、diagnostic は source のままで、user tutorial ではありません。
 
 ## モジュールの責務
@@ -32,7 +31,6 @@ wheel/source distribution は matching extension/Interop/Python/type/stdlib/loca
 ## 仕様の基準となるソース
 
 Python source package、native adapter、frontend AST、generator/transpiler test、CMake、package metadata、distribution validator を根拠とし、subset/threading/artifact/layout/ABI mapping の変更と同時に更新します。
-
 
 [Android/iOS の Python](mobile.md)
 

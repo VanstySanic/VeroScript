@@ -5,7 +5,7 @@
 # script directly; the build event contains only its relative ASCII filename.
 function(veroscript_consumer_copy_runtime target)
 	set(_script "veroscript-runtime-${target}-$<CONFIG>.cmake")
-	set(_content "")
+	set(_content "file(LOCK [==[${CMAKE_CURRENT_BINARY_DIR}/.veroscript-runtime-copy.lock]==] GUARD PROCESS)\n")
 	foreach(_source IN LISTS ARGN)
 		string(APPEND _content
 			"file(COPY_FILE [==[${_source}]==] [==[$<TARGET_FILE_DIR:${target}>/$<PATH:GET_FILENAME,${_source}>]==] ONLY_IF_DIFFERENT)\n")

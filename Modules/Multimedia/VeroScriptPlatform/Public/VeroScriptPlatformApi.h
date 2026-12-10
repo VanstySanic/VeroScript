@@ -12,7 +12,7 @@ namespace VeroScript::Platform
 {
 	inline constexpr const char* ServiceId = "platform";
 	inline constexpr const char* ContractId = "veroscript.platform";
-	inline constexpr char ModuleVersion[] = "0.4.1";
+	inline constexpr char ModuleVersion[] = "0.5.1";
 	inline constexpr const char* ContractVersion = ModuleVersion;
 	inline constexpr std::int64_t MaxWaitMilliseconds = 50;
 	inline constexpr std::int64_t MaxRumbleMilliseconds = 65535;
@@ -51,7 +51,12 @@ namespace VeroScript::Platform
 		ControllerHat,
 		// Window-wide mouse boundary notifications; no physical device identity.
 		MouseEntered,
-		MouseLeft
+		MouseLeft,
+		// Desktop drag-and-drop notifications. Coordinates are valid only when bHasPosition is set.
+		DropPosition,
+		DropFiles,
+		DropText,
+		DropCancelled
 	};
 	enum class EInputDeviceKind : std::uint8_t
 	{
@@ -241,6 +246,50 @@ namespace VeroScript::Platform
 		Pointer
 	};
 
+	enum class EFileDialogKind : std::uint8_t
+	{
+		OpenFile,
+		SaveFile,
+		OpenFolder
+	};
+
+	enum class EFileDialogStatus : std::uint8_t
+	{
+		Success,
+		Cancelled,
+		Error,
+		Unavailable
+	};
+
+	struct FFileDialogFilter
+	{
+		std::string Name;
+		// Semicolon-separated extensions (e.g. "txt;md") or "*" for all files.
+		std::string Pattern;
+	};
+
+	struct FFileDialogOptions
+	{
+		EFileDialogKind Kind = EFileDialogKind::OpenFile;
+		std::string Title;
+		std::string DefaultLocation;
+		std::string AcceptLabel;
+		std::string CancelLabel;
+		std::vector<FFileDialogFilter> Filters;
+		bool bAllowMultiple = false;
+	};
+
+	struct FFileDialogResult
+	{
+		std::uint64_t RequestId = 0;
+		std::uint64_t WindowId = 0;
+		EFileDialogKind Kind = EFileDialogKind::OpenFile;
+		EFileDialogStatus Status = EFileDialogStatus::Error;
+		std::vector<std::string> Paths;
+		std::int32_t FilterIndex = -1;
+		std::string Error;
+	};
+
 	/** Native hosting only. HandleKind identifies the backend's handle ABI; no address enters scripts. */
 	struct FBorrowedWindowOptions
 	{
@@ -326,6 +375,10 @@ namespace VeroScript::Platform
 		// Connection metadata; zero counts permit incremental discovery in an external stream.
 		std::int32_t AxisCount = 0, ButtonCount = 0, HatCount = 0;
 		bool bRumble = false;
+		// Owned file paths for DropFiles in provider delivery order.
+		std::vector<std::string> Paths;
+		// True only when the provider confirmed logical window coordinates for the current drop batch.
+		bool bHasPosition = false;
 	};
 
 	struct FCapabilities
@@ -335,10 +388,12 @@ namespace VeroScript::Platform
 		bool bInputDevices = false, bInputState = false, bDeviceEvents = false;
 		bool bSystemCursor = false, bMouseCapture = false, bBorrowedWindows = false;
 		bool bControllers = false, bRumble = false;
+		bool bFileDrop = false, bFileDialogs = false;
 	};
 
 	bool ValidateWindowOptions(const FWindowOptions& Options, std::string& Error);
 	bool ValidateEvent(const FEvent& Event, std::string& Error);
+	bool ValidateFileDialogOptions(const FFileDialogOptions& Options, std::string& Error);
 	EInputDeviceKind GetInputDeviceKind(const FEvent& Event) noexcept;
 	bool IsController(EInputDeviceKind Kind) noexcept;
 	bool ValidateRumble(double LowFrequency, double HighFrequency, std::int64_t Milliseconds, std::string& Error);
@@ -394,5 +449,13 @@ namespace VeroScript::Platform
 		// feedback.
 		virtual bool Rumble(EInputDeviceKind Kind, std::uint64_t DeviceId, double LowFrequency, double HighFrequency,
 							std::int64_t Milliseconds, std::string& Error);
+		// Launches an asynchronous native file dialog parented to WindowId.
+		virtual bool ShowFileDialog(std::uint64_t WindowId, const FFileDialogOptions& Options,
+									std::uint64_t& RequestId, std::string& Error);
+		// Drains one completed native file dialog result on the owner thread.
+		virtual bool PollFileDialogResult(FFileDialogResult& Result, bool& bAvailable, std::string& Error);
+		// Invalidates pending script/host file dialog requests for WindowId (0 = all); late native callbacks only
+		// release native state.
+		virtual bool CancelFileDialogRequests(std::uint64_t WindowId, std::string& Error);
 	};
 }

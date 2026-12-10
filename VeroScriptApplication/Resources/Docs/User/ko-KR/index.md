@@ -12,7 +12,7 @@ C++에서는 `VeroScriptSession::LoadApplication` 또는 `CreateApplicationServi
 
 선택적 libsodium 어댑터는 XChaCha20-Poly1305 IETF와 Ed25519를 제공합니다. 외부 ZIP은 읽을 수 있는 상태로 유지됩니다. 신뢰 키와 독립 서명자 임계값은 소비자가 정하며 실패 시 평문으로 대체하지 않습니다. 디렉터리와 단일 실행 파일에는 콘텐츠 서명을 사용하고 OS 코드 서명은 별도 단계에서 수행합니다. 키 파일을 배포물에 포함하지 마세요.
 
-Runtime 위임은 한 번만 수행하며 인수, 출력, 종료 코드를 전달합니다. `VeroScriptSession::ReloadApplication`은 코드와 환경을 함께 변경하고 실패 시 복원합니다. Session 소유 스레드와 수명 규칙을 지키세요. 취소는 차단된 네이티브 콜백을 강제로 중단하지 않습니다. SDK는 `find_package(VeroScriptApplication 0.4.1 EXACT CONFIG REQUIRED)`로 사용합니다.
+Runtime 위임은 한 번만 수행하며 인수, 출력, 종료 코드를 전달합니다. `VeroScriptSession::ReloadApplication`은 코드와 환경을 함께 변경하고 실패 시 복원합니다. Session 소유 스레드와 수명 규칙을 지키세요. 취소는 차단된 네이티브 콜백을 강제로 중단하지 않습니다. SDK는 `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)`로 사용합니다.
 
 서명된 앱을 다시 구성할 때는 새 콘텐츠의 서명 정책을 명시해야 합니다.
 
@@ -30,7 +30,7 @@ XChaCha20-Poly1305 IETF는 컴파일 이미지, 라이브러리, 명시적으로
 
 ## 독립 Runtime 실행 백엔드 옵션
 
-호스트 옵션은 애플리케이션 경로 앞에, 앱 인수는 `--` 뒤에 둡니다. `--vm-backend`와 `--jit-backend`는 실행 서비스를 선택하며 platform/graphics/GUI/image/font/text-layout 제공자와 독립적입니다. `auto`, `none`, 호환 파일／디렉터리 또는 패키지 환경에 해석기가 있을 때 설치된 ID를 받습니다. 자동 VM은 동봉 제품 대체 VM을 사용할 수 있지만 명시적 비활성화는 덮어쓰지 않습니다. 다음 명령은 진입점을 호출하지 않고 검사／준비한 뒤 JIT를 비활성화하여 실행합니다. GUI 컨테이너에는 호환되는 GUI 지원 호스트와 제공자도 필요합니다.
+호스트 옵션은 애플리케이션 경로 앞에, 앱 인수는 `--` 뒤에 둡니다. `--vm-backend`와 `--jit-backend`는 실행 서비스를 선택하며 platform/graphics/GUI/image/font/text-layout 제공자와 독립적입니다. `auto`, `none`, 호환 파일/디렉터리 또는 패키지 환경에 해석기가 있을 때 설치된 ID를 받습니다. 자동 VM은 동봉 제품 대체 VM을 사용할 수 있지만 명시적 비활성화는 덮어쓰지 않습니다. 다음 명령은 진입점을 호출하지 않고 검사/준비한 뒤 JIT를 비활성화하여 실행합니다. GUI 컨테이너에는 호환되는 GUI 지원 호스트와 제공자도 필요합니다.
 
 ```sh
 veroscript-runtime --check --vm-backend auto --jit-backend none /absolute/application.vsapp
@@ -40,6 +40,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 애플리케이션 콘텐츠와 캐시 경로에는 실제 파일시스템 항목을 사용합니다. macOS에서는 root 소유 시스템 별칭 `/tmp`, `/var`, `/etc`가 각각 `/private/tmp`, `/private/var`, `/private/etc`로 해석될 때만 허용됩니다. 다른 심볼릭 링크와 특수 항목은 계속 거부하며 콘텐츠나 캐시 안의 링크를 허용하는 규칙은 아닙니다.
 
 애플리케이션 설명자의 `requirements.coreVersion`은 숫자로 된 `major.minor.patch` 문자열입니다. 스키마는 형식을 검사하며 로더는 설치된 Core와 정확히 일치할 것을 요구합니다. 기존 아카이브의 버전 필드를 바꾸지 말고 선택한 Core에 맞춰 다시 빌드합니다.
+
+`bundle.environment = {"mode": "external", "provision": "locked"}`로 빌드된 데스크톱 애플리케이션은 `VeroScriptApplication`을 통한 첫 실행 잠금 외부 의존성 프로비저닝을 지원합니다. 웜 실행에서는 프로비저닝 잠금 없이 읽기 전용 리스 스냅샷을 열고, 콜드 실행이나 복구 시에만 앱 전용 배타적 프로비저닝 잠금을 획득하여 잠긴 환경을 정확히 설치합니다.
 
 <!-- docs-navigation -->
 

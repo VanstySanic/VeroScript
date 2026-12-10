@@ -108,6 +108,81 @@ def requirements_tests(run, root, local, component_cli):
 	assert not json.loads((empty_project / 'veroscript.lock').read_text(encoding='utf-8'))['packages']
 
 
+def compiler_cache_tests(run, root, examples, stdlib):
+	area = root / 'CompilerCache'
+	shutil.copytree(examples / 'Compiler', area)
+	app = area / 'app'
+	run('install', '--offline', cwd=app)
+	cache_dir = root / 'compiler-vsbc-cache'
+	opts = ('--stdlib-path', stdlib, '--compiler-timeout', '15000',
+			'--bc-cache=on', '--bc-cache-dir', cache_dir)
+	# Cold run: compiles with script extension and writes .vsbc + .proof.
+	cold = run(*opts, 'main.vs', cwd=app, timeout=120)
+	assert '42' in cold.stdout, cold.stdout
+	vsbc_files = list(cache_dir.rglob('*.vsbc'))
+	proof_files = list(cache_dir.rglob('*.vsbc.proof'))
+	assert len(vsbc_files) == 1 and len(proof_files) == 1, (vsbc_files, proof_files)
+	vsbc = vsbc_files[0]
+	proof = proof_files[0]
+	cold_stat = vsbc.stat()
+	cold_bytes = vsbc.read_bytes()
+	# Warm second-process run: hits .vsbc cache without rewriting .vsbc.
+	warm = run(*opts, 'main.vs', cwd=app, timeout=120)
+	assert '42' in warm.stdout, warm.stdout
+	assert vsbc.stat().st_mtime_ns == cold_stat.st_mtime_ns and vsbc.read_bytes() == cold_bytes
+	# --bc-cache=off bypasses cache without touching cached file.
+	off = run('--stdlib-path', stdlib, '--compiler-timeout', '15000',
+			  '--bc-cache=off', '--bc-cache-dir', cache_dir, 'main.vs', cwd=app, timeout=120)
+	assert '42' in off.stdout, off.stdout
+	assert vsbc.stat().st_mtime_ns == cold_stat.st_mtime_ns
+	# Source edit + macro (-D) invalidation.
+	main_vs = app / 'main.vs'
+	main_vs.write_text(
+		'// SPDX-FileCopyrightText: VanstySanic\n'
+		'// SPDX-License-Identifier: MIT\n'
+		'@ aNsWeR class Answer {}\n'
+		'int main(){\n'
+		'#ifdef ADD_BONUS\n'
+		'\tprint("{}", Answer::value() + 1);\n'
+		'#else\n'
+		'\tprint("{}", Answer::value());\n'
+		'#endif\n'
+		'\treturn 0;\n'
+		'}\n', encoding='utf-8')
+	assert '42' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	assert '43' in run(*opts, '-DADD_BONUS', 'main.vs', cwd=app, timeout=120).stdout
+	assert '42' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	# Extension template edit + reinstall invalidation.
+	(area / 'extension/templates/value.txt').write_text('99', encoding='utf-8')
+	run('install', '--offline', cwd=app)
+	assert '99' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	after_tpl_mtime = vsbc.stat().st_mtime_ns
+	assert '99' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	assert vsbc.stat().st_mtime_ns == after_tpl_mtime
+	# Corrupt proof and truncated .vsbc recover transparently.
+	proof.write_text('corrupt-proof-header\n', encoding='utf-8')
+	assert '99' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	assert proof.read_text(encoding='utf-8').startswith('vs-env-proof-v1\n')
+	vsbc.write_bytes(b'VSBC')
+	assert '99' in run(*opts, 'main.vs', cwd=app, timeout=120).stdout
+	assert len(vsbc.read_bytes()) > 16
+	# Import shadowing invalidation across -I search roots inside the project.
+	inc_a = app / 'inc_a'
+	inc_b = app / 'inc_b'
+	inc_a.mkdir()
+	inc_b.mkdir()
+	(inc_b / 'helper.vs').write_text('export int delta(){return 1;}\n', encoding='utf-8')
+	main_vs.write_text(
+		'import "helper.vs";\n'
+		'@ aNsWeR class Answer {}\n'
+		'int main(){print("{}", Answer::value() + delta());return 0;}\n',
+		encoding='utf-8')
+	inc_opts = opts + ('-I', inc_a, '-I', inc_b)
+	assert '100' in run(*inc_opts, 'main.vs', cwd=app, timeout=120).stdout
+	(inc_a / 'helper.vs').write_text('export int delta(){return 10;}\n', encoding='utf-8')
+	assert '109' in run(*inc_opts, 'main.vs', cwd=app, timeout=120).stdout
+
+
 def manifest_name_tests(run, root):
 	source = root / '项目 package with spaces'
 	(source / 'scripts').mkdir(parents=True)
@@ -433,6 +508,7 @@ def main():
 		compiler_deployment=root/'compiler-deployment'
 		run('deploy',f'--output={compiler_deployment}',cwd=compiler_app)
 		assert not json.loads((compiler_deployment/'veroscript-deployment.json').read_text(encoding='utf-8'))['packages']
+		compiler_cache_tests(run, root, args.examples, stdlib)
 
 		run('pack',local/'library',project,f'--output={root / "library.zip"}')
 		manifest_name_tests(run, root)

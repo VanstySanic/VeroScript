@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Release/
 
 확장자만으로 판단하지 않고 용도와 매니페스트 역할로 분류한다. 생태계 패키지를 같은 내용의 ZIP으로 기계적으로 다시 포장하지 않는다. 추가 헤더·빌드 자원이 필요한 SDK는 완전한 아카이브를 유지할 수 있다. Unix 컨테이너는 실행 권한과 필수 라이브러리 링크를 보존한다. 설치 프로그램 다운로드 형식은 기본 한 종류이며 독립적 사용 목적이 있을 때만 원본과 압축본을 함께 제공한다. 배포 분류가 설치 경로를 자동 변경하지 않는다.
 
-Runtime, CoreSDK, Interop, Resources는 루트, Cpp, CSharp, Python, WebAssembly, 네 편집기 제품과 Android/iOS는 Extensions, 실행·네트워크·멀티미디어 모듈은 Modules에 속한다. 패키지 클라이언트는 Runtime/CoreSDK에 포함하고 별도 제품을 만들지 않는다. 등록은 신규 제품, 의존성, 역할, 대상 기능과 제외 사유를 다룬다. 완전성은 선택 대상과 배포 프로필에 따라 판단하고 모든 플랫폼에 모든 제품을 요구하지 않는다.
+Runtime, CoreSDK, Interop, Resources는 루트, Cpp, CSharp, Python, JavaScript, TypeScript, Lua, Rust, VisualBasic, Java, WebAssembly, 네 편집기 제품과 Android/iOS는 Extensions, 실행·네트워크·멀티미디어 모듈은 Modules에 속한다. 패키지 클라이언트는 Runtime/CoreSDK에 포함하고 별도 제품을 만들지 않는다. 등록은 신규 제품, 의존성, 역할, 대상 기능과 제외 사유를 다룬다. 완전성은 선택 대상과 배포 프로필에 따라 판단하고 모든 플랫폼에 모든 제품을 요구하지 않는다.
 
 집합 이름은 `archives`, `sdks`, `packages`, `installers`, `symbols`, `indexes`의 복수형으로 고정한다. Modules와 Extensions 아래 Execution, Network, Multimedia, Language, Editor, Platform, Backend는 소스 철자를 유지하고 제품 ID와 패키지 이름은 바꾸지 않는다.
 

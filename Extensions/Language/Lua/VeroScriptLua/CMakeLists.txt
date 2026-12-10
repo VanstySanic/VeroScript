@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-set(_veroscript_lua_version 0.4.1)
+set(_veroscript_lua_version 0.5.1)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(VeroScriptLua VERSION "${_veroscript_lua_version}" LANGUAGES C CXX)
 	include(CTest)
@@ -12,6 +12,11 @@ include(GNUInstallDirs)
 set(VEROSCRIPT_LUA_SOURCE_DIR "" CACHE PATH "Optional PUC Lua 5.4 src directory (bundles Lua on Windows)")
 set(VEROSCRIPT_LUA_EXECUTABLE "" CACHE FILEPATH "Lua 5.4 interpreter for tests")
 option(VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER "Build a local interpreter for installed SDK verification" OFF)
+set(_veroscript_lua_static_default OFF)
+if(ANDROID OR IOS)
+	set(_veroscript_lua_static_default ON)
+endif()
+option(VEROSCRIPT_LUA_STATIC "Build VeroScriptLua as a static module for mobile/embedded Lua hosts (luaL_requiref)" "${_veroscript_lua_static_default}")
 if(VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER AND NOT VEROSCRIPT_LUA_SOURCE_DIR)
 	message(FATAL_ERROR "VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER requires VEROSCRIPT_LUA_SOURCE_DIR")
 endif()
@@ -25,38 +30,59 @@ if(VEROSCRIPT_LUA_SOURCE_DIR)
 	if(NOT _lua_version MATCHES "[ \t]504$")
 		message(FATAL_ERROR "VeroScriptLua requires PUC Lua 5.4")
 	endif()
-	if(WIN32 OR (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING) OR VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER)
+	if(WIN32 OR VEROSCRIPT_LUA_STATIC OR (BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING) OR VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER)
 		file(GLOB _lua_sources CONFIGURE_DEPENDS "${_lua_include}/*.c")
 		list(REMOVE_ITEM _lua_sources "${_lua_include}/lua.c" "${_lua_include}/luac.c" "${_lua_include}/onelua.c")
 		set(_lua_runtime_type SHARED)
-		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER)
+		if(VEROSCRIPT_LUA_STATIC OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER))
 			set(_lua_runtime_type STATIC)
 		endif()
 		add_library(VeroScriptLuaRuntime ${_lua_runtime_type} ${_lua_sources})
-		target_include_directories(VeroScriptLuaRuntime PUBLIC "${_lua_include}")
-		set_target_properties(VeroScriptLuaRuntime PROPERTIES OUTPUT_NAME lua54)
+		target_include_directories(VeroScriptLuaRuntime PUBLIC
+			$<BUILD_INTERFACE:${_lua_include}>
+			$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/VeroScriptLua/lua54>)
+		set_target_properties(VeroScriptLuaRuntime PROPERTIES
+			OUTPUT_NAME lua54
+			POSITION_INDEPENDENT_CODE ON)
 		if(WIN32)
-			target_compile_definitions(VeroScriptLuaRuntime PUBLIC LUA_BUILD_AS_DLL)
+			if(_lua_runtime_type STREQUAL "SHARED")
+				target_compile_definitions(VeroScriptLuaRuntime PUBLIC LUA_BUILD_AS_DLL)
+			endif()
+			set(_lua_library VeroScriptLuaRuntime)
+		elseif(IOS)
+			target_compile_definitions(VeroScriptLuaRuntime PRIVATE LUA_USE_IOS)
+			set(_lua_library VeroScriptLuaRuntime)
+		elseif(ANDROID)
+			target_compile_definitions(VeroScriptLuaRuntime PRIVATE LUA_USE_POSIX)
+			target_link_libraries(VeroScriptLuaRuntime PRIVATE m)
 			set(_lua_library VeroScriptLuaRuntime)
 		elseif(APPLE)
 			target_compile_definitions(VeroScriptLuaRuntime PRIVATE LUA_USE_MACOSX)
+			if(VEROSCRIPT_LUA_STATIC)
+				set(_lua_library VeroScriptLuaRuntime)
+			endif()
 		elseif(UNIX)
 			target_compile_definitions(VeroScriptLuaRuntime PRIVATE LUA_USE_POSIX LUA_USE_DLOPEN)
 			target_link_libraries(VeroScriptLuaRuntime PRIVATE m ${CMAKE_DL_LIBS})
+			if(VEROSCRIPT_LUA_STATIC)
+				set(_lua_library VeroScriptLuaRuntime)
+			endif()
 		endif()
-		add_executable(VeroScriptLuaInterpreter "${_lua_include}/lua.c")
-		target_link_libraries(VeroScriptLuaInterpreter PRIVATE VeroScriptLuaRuntime)
-		if(_lua_runtime_type STREQUAL "STATIC")
-			set_target_properties(VeroScriptLuaInterpreter PROPERTIES ENABLE_EXPORTS ON)
-		endif()
-		if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
-			set(VEROSCRIPT_LUA_EXECUTABLE "$<TARGET_FILE:VeroScriptLuaInterpreter>")
+		if(NOT ANDROID AND NOT IOS AND (WIN32 OR VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER OR NOT CMAKE_CROSSCOMPILING))
+			add_executable(VeroScriptLuaInterpreter "${_lua_include}/lua.c")
+			target_link_libraries(VeroScriptLuaInterpreter PRIVATE VeroScriptLuaRuntime)
+			if(_lua_runtime_type STREQUAL "STATIC")
+				set_target_properties(VeroScriptLuaInterpreter PROPERTIES ENABLE_EXPORTS ON)
+			endif()
+			if(BUILD_TESTING)
+				set(VEROSCRIPT_LUA_EXECUTABLE "$<TARGET_FILE:VeroScriptLuaInterpreter>")
+			endif()
 		endif()
 	endif()
 else()
 	find_package(Lua 5.4 EXACT REQUIRED)
 	set(_lua_include "${LUA_INCLUDE_DIR}")
-	if(WIN32)
+	if(WIN32 OR VEROSCRIPT_LUA_STATIC)
 		set(_lua_library ${LUA_LIBRARIES})
 	endif()
 	if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND NOT VEROSCRIPT_LUA_EXECUTABLE)
@@ -75,43 +101,117 @@ else()
 	set(_interop_target VeroScript::VeroScriptInterop)
 endif()
 
-add_library(VeroScriptLua MODULE
-	Private/LuaCore.cpp
-	Private/LuaValues.cpp
-	Private/LuaSession.cpp
-	Private/LuaBindings.cpp
-	Private/LuaHostObjects.cpp
-	Private/LuaPackages.cpp
-	Private/LuaServices.cpp
-)
-target_compile_features(VeroScriptLua PRIVATE cxx_std_17)
-target_include_directories(VeroScriptLua PRIVATE "${_lua_include}")
-target_link_libraries(VeroScriptLua PRIVATE ${_interop_target} ${_lua_library})
-set_target_properties(VeroScriptLua PROPERTIES
-	PREFIX ""
-	OUTPUT_NAME veroscript
-	CXX_EXTENSIONS OFF
-	CXX_VISIBILITY_PRESET hidden
-	VISIBILITY_INLINES_HIDDEN ON
-)
-target_compile_definitions(VeroScriptLua PRIVATE VEROSCRIPT_LUA_VERSION="${_veroscript_lua_version}")
-if(WIN32)
-	target_sources(VeroScriptLua PRIVATE Private/VeroScriptLua.def)
-endif()
-if(MSVC)
-	target_compile_options(VeroScriptLua PRIVATE /W4 /permissive- /utf-8)
-else()
-	target_compile_options(VeroScriptLua PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-if(APPLE)
-	target_link_options(VeroScriptLua PRIVATE "LINKER:-undefined,dynamic_lookup")
-	set_target_properties(VeroScriptLua PROPERTIES SUFFIX ".so" INSTALL_RPATH "@loader_path")
-elseif(UNIX)
-	set_target_properties(VeroScriptLua PROPERTIES INSTALL_RPATH "$ORIGIN")
-endif()
-
 set(VEROSCRIPT_LUA_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/lua/5.4" CACHE STRING "Lua C module install directory")
-install(TARGETS VeroScriptLua LIBRARY DESTINATION "${VEROSCRIPT_LUA_INSTALL_DIR}" COMPONENT VeroScriptLua)
+if(VEROSCRIPT_LUA_STATIC)
+	add_library(VeroScriptLua STATIC
+		Private/LuaCore.cpp
+		Private/LuaValues.cpp
+		Private/LuaSession.cpp
+		Private/LuaBindings.cpp
+		Private/LuaHostObjects.cpp
+		Private/LuaPackages.cpp
+		Private/LuaServices.cpp
+	)
+	add_library(VeroScript::VeroScriptLua ALIAS VeroScriptLua)
+	target_compile_features(VeroScriptLua PRIVATE cxx_std_17)
+	target_include_directories(VeroScriptLua
+		PUBLIC
+			$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>
+			$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/VeroScriptLua>
+		PRIVATE
+			"${_lua_include}"
+	)
+	target_link_libraries(VeroScriptLua PUBLIC ${_interop_target} ${_lua_library})
+	set_target_properties(VeroScriptLua PROPERTIES
+		OUTPUT_NAME VeroScriptLua
+		POSITION_INDEPENDENT_CODE ON
+		CXX_EXTENSIONS OFF
+		CXX_VISIBILITY_PRESET hidden
+		VISIBILITY_INLINES_HIDDEN ON
+	)
+	target_compile_definitions(VeroScriptLua PRIVATE VEROSCRIPT_LUA_VERSION="${_veroscript_lua_version}")
+	if(MSVC)
+		target_compile_options(VeroScriptLua PRIVATE /W4 /permissive- /utf-8)
+	else()
+		target_compile_options(VeroScriptLua PRIVATE -Wall -Wextra -Wpedantic)
+	endif()
+
+	include(CMakePackageConfigHelpers)
+	install(TARGETS VeroScriptLua EXPORT VeroScriptLuaTargets
+		ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT VeroScriptLua)
+	if(TARGET VeroScriptLuaRuntime)
+		install(TARGETS VeroScriptLuaRuntime EXPORT VeroScriptLuaTargets
+			ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT VeroScriptLua)
+		install(FILES
+			"${_lua_include}/lua.h"
+			"${_lua_include}/luaconf.h"
+			"${_lua_include}/lualib.h"
+			"${_lua_include}/lauxlib.h"
+			"${_lua_include}/lua.hpp"
+			DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/VeroScriptLua/lua54"
+			COMPONENT VeroScriptLua)
+	endif()
+	install(FILES Public/VeroScriptLua.h
+		DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/VeroScriptLua"
+		COMPONENT VeroScriptLua)
+	install(EXPORT VeroScriptLuaTargets
+		NAMESPACE VeroScript::
+		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptLua"
+		COMPONENT VeroScriptLua)
+	configure_package_config_file(
+		"${CMAKE_CURRENT_SOURCE_DIR}/VeroScriptLuaConfig.cmake.in"
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptLuaConfig.cmake"
+		INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptLua"
+	)
+	write_basic_package_version_file(
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptLuaConfigVersion.cmake"
+		VERSION "${_veroscript_lua_version}"
+		COMPATIBILITY ExactVersion
+	)
+	install(FILES
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptLuaConfig.cmake"
+		"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptLuaConfigVersion.cmake"
+		DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptLua"
+		COMPONENT VeroScriptLua)
+else()
+	add_library(VeroScriptLua MODULE
+		Private/LuaCore.cpp
+		Private/LuaValues.cpp
+		Private/LuaSession.cpp
+		Private/LuaBindings.cpp
+		Private/LuaHostObjects.cpp
+		Private/LuaPackages.cpp
+		Private/LuaServices.cpp
+	)
+	target_compile_features(VeroScriptLua PRIVATE cxx_std_17)
+	target_include_directories(VeroScriptLua PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Public" "${_lua_include}")
+	target_link_libraries(VeroScriptLua PRIVATE ${_interop_target} ${_lua_library})
+	set_target_properties(VeroScriptLua PROPERTIES
+		PREFIX ""
+		OUTPUT_NAME veroscript
+		CXX_EXTENSIONS OFF
+		CXX_VISIBILITY_PRESET hidden
+		VISIBILITY_INLINES_HIDDEN ON
+	)
+	target_compile_definitions(VeroScriptLua PRIVATE VEROSCRIPT_LUA_VERSION="${_veroscript_lua_version}")
+	if(WIN32)
+		target_sources(VeroScriptLua PRIVATE Private/VeroScriptLua.def)
+	endif()
+	if(MSVC)
+		target_compile_options(VeroScriptLua PRIVATE /W4 /permissive- /utf-8)
+	else()
+		target_compile_options(VeroScriptLua PRIVATE -Wall -Wextra -Wpedantic)
+	endif()
+	if(APPLE)
+		target_link_options(VeroScriptLua PRIVATE "LINKER:-undefined,dynamic_lookup")
+		set_target_properties(VeroScriptLua PROPERTIES SUFFIX ".so" INSTALL_RPATH "@loader_path")
+	elseif(UNIX)
+		set_target_properties(VeroScriptLua PROPERTIES INSTALL_RPATH "$ORIGIN")
+	endif()
+
+	set(VEROSCRIPT_LUA_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/lua/5.4" CACHE STRING "Lua C module install directory")
+	install(TARGETS VeroScriptLua LIBRARY DESTINATION "${VEROSCRIPT_LUA_INSTALL_DIR}" COMPONENT VeroScriptLua)
+endif()
 
 set(_lua_installed_interpreter "")
 if(WIN32 AND VEROSCRIPT_LUA_SOURCE_DIR)
@@ -206,6 +306,14 @@ endif()
 set(VEROSCRIPT_LUA_TEST_CLI "" CACHE FILEPATH "Matched VeroScript CLI for the Lua AOT test")
 set(VEROSCRIPT_LUA_TEST_JIT "" CACHE FILEPATH "Optional matched JIT backend for Lua tests")
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+	set(VEROSCRIPT_LUA_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/lua/5.4" CACHE STRING "Lua C module install directory")
+if(VEROSCRIPT_LUA_STATIC)
+		add_executable(VeroScriptLuaStaticHostTest Tests/MobileStaticHostTest.cpp)
+		target_compile_features(VeroScriptLuaStaticHostTest PRIVATE cxx_std_17)
+		target_link_libraries(VeroScriptLuaStaticHostTest PRIVATE VeroScriptLua)
+		add_test(NAME VeroScriptLuaStaticHost COMMAND VeroScriptLuaStaticHostTest "${VEROSCRIPT_LUA_STDLIB}")
+		set_tests_properties(VeroScriptLuaStaticHost PROPERTIES TIMEOUT 45)
+	else()
 	function(vs_lua_test_environment name)
 		if(_interop_type STREQUAL "STATIC_LIBRARY")
 			return()
@@ -288,5 +396,6 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
 				"-DEXPORTS=${_lua_extensions}/VeroScriptLuaBindGen/Tests/exports.lua"
 				-P "${CMAKE_CURRENT_SOURCE_DIR}/Tests/installed.cmake")
 		set_tests_properties(VeroScriptLuaInstalled PROPERTIES TIMEOUT 45)
+	endif()
 	endif()
 endif()

@@ -1152,6 +1152,9 @@
                       "external"
                     ]
                   },
+                  "provision": {
+                    "const": "locked"
+                  },
                   "component": {
                     "oneOf": [
                       {
@@ -1295,7 +1298,8 @@
                   "directory",
                   "vsapp",
                   "zip",
-                  "single-file"
+                  "single-file",
+                  "macos-app"
                 ]
               },
               "output": {

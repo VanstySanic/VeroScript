@@ -2,8 +2,9 @@
 
 Find cross-product changes, compatibility guidance and links to the notes for individual products.
 
+- [VeroScript 0.5.1](0.5.1.md)
 - [VeroScript 0.4.1](0.4.1.md)
-- [VeroScript 0.3.1 (draft)](0.3.1.md)
+- [VeroScript 0.3.1](0.3.1.md)
 - [VeroScript 0.2.1](0.2.1.md)
 - [Core 0.2.1 release guide](core-0.2.1.md)
 

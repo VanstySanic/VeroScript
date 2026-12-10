@@ -16,4 +16,14 @@
 	<ItemGroup Condition="'$(VeroScriptSourceRoot)' != ''">
 		<ProjectReference Include="$(VeroScriptSourceRoot)/Extensions/Language/CSharp/VeroScriptCSharp/VeroScriptCSharp.csproj" />
 	</ItemGroup>
+	<Target Name="ValidateVeroScriptVisualBasicMobilePackage" BeforeTargets="GenerateNuspec">
+		<ItemGroup>
+			<_VeroScriptVbPackFramework Include="$(TargetFrameworks)" />
+			<_VeroScriptVbPackFramework Include="$(TargetFramework)" Condition="'$(TargetFrameworks)' == '' and '$(TargetFramework)' != ''" />
+			<_VeroScriptVbMissingDesktop Include="net8.0;net9.0" Condition="'$(VeroScriptIncludeMobile)' == 'true'" />
+			<_VeroScriptVbMissingDesktop Remove="$(TargetFrameworks)" />
+		</ItemGroup>
+		<Error Condition="'$(VeroScriptIncludeMobile)' == 'true' and ('@(_VeroScriptVbMissingDesktop)' != '' or !$([System.String]::Copy('$(TargetFrameworks)').Contains('-android')) or !$([System.String]::Copy('$(TargetFrameworks)').Contains('-ios')))"
+			Text="Mobile-enabled VeroScript.VisualBasic packages require net8.0, net9.0, net10.0-android and net10.0-ios." />
+	</Target>
 </Project>

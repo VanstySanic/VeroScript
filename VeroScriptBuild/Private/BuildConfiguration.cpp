@@ -87,7 +87,14 @@ namespace VeroScript::Build::Detail
 		}
 		void Component(const J& V, const std::string& Kind)
 		{
-			Keys(V, {"mode", "component", "artifact", "path", "requirements", "arguments", "protocol", "output"}, Kind);
+			if (Kind == "environment")
+			{
+				Keys(V, {"mode", "provision", "component", "artifact", "path", "requirements", "arguments", "protocol", "output"}, Kind);
+			}
+			else
+			{
+				Keys(V, {"mode", "component", "artifact", "path", "requirements", "arguments", "protocol", "output"}, Kind);
+			}
 			const auto Mode = V.at("mode").get<std::string>();
 			if (Kind == "launcher")
 			{
@@ -99,6 +106,18 @@ namespace VeroScript::Build::Detail
 			else if (Mode != "bundled" && Mode != "external")
 			{
 				Fail("component", "unsupported component mode");
+			}
+			const bool LockedProvision = Kind == "environment" && V.contains("provision");
+			if (LockedProvision)
+			{
+				if (!V.at("provision").is_string() || V.at("provision").get<std::string>() != "locked")
+				{
+					Fail("component-provision", "unsupported environment provision mode");
+				}
+				if (Mode != "external")
+				{
+					Fail("component-provision", "locked provisioning requires mode=external and is mutually exclusive with bundled environments");
+				}
 			}
 			if (V.contains("component"))
 			{
@@ -121,7 +140,14 @@ namespace VeroScript::Build::Detail
 				Fail("component-arguments", "launcher arguments are provided at application startup");
 			}
 			const auto Sources = static_cast<unsigned>(V.contains("component")) + static_cast<unsigned>(V.contains("artifact")) + static_cast<unsigned>(V.contains("path"));
-			if ((Mode == "bundled" && Sources != 1) || ((Mode == "none" || Mode == "external" || Mode == "generated") && Sources))
+			if (LockedProvision)
+			{
+				if (V.contains("component") || V.contains("artifact") || Sources > 1)
+				{
+					Fail("component-source", "locked external environment accepts at most a release project path");
+				}
+			}
+			else if ((Mode == "bundled" && Sources != 1) || ((Mode == "none" || Mode == "external" || Mode == "generated") && Sources))
 			{
 				Fail("component-source", "component mode has an invalid number of source references");
 			}
@@ -386,13 +412,23 @@ namespace VeroScript::Build::Detail
 					}
 				}
 				const auto Layout = T.value("layout", "vsapp");
-				if (Layout != "directory" && Layout != "vsapp" && Layout != "zip" && Layout != "single-file")
+				if (Layout != "directory" && Layout != "vsapp" && Layout != "zip" && Layout != "single-file" && Layout != "macos-app")
 				{
 					Fail("bundle-layout", "unsupported bundle layout");
 				}
-				if (Layout == "vsapp" && T.value("launcher", J::object()).value("mode", "none") != "none")
+				const auto LauncherMode = T.value("launcher", J::object()).value("mode", "none");
+				if (Layout == "vsapp" && LauncherMode != "none")
 				{
 					Fail("bundle-launcher", "a vsapp container cannot expose a native launcher");
+				}
+				if ((Layout == "single-file" || Layout == "macos-app") && LauncherMode == "none")
+				{
+					Fail("launcher-required", Layout + " output requires a launcher");
+				}
+				if (Layout == "macos-app" && T.contains("launcher") && T.at("launcher").contains("output") &&
+				    T.at("launcher").at("output").get<std::string>().find('/') != std::string::npos)
+				{
+					Fail("launcher-output", "macos-app launcher output must be a single executable filename");
 				}
 				if (!T.value("options", J::object()).empty())
 				{
@@ -467,7 +503,9 @@ namespace VeroScript::Build::Detail
 				{
 					Fail("output-extension", "output extension does not match target kind", Output);
 				}
-				if (K == "bundle" && ((T.value("layout", "vsapp") == "vsapp" && Ext != ".vsapp") || (T.value("layout", "vsapp") == "zip" && Ext != ".zip")))
+				if (K == "bundle" && ((T.value("layout", "vsapp") == "vsapp" && Ext != ".vsapp") ||
+				        (T.value("layout", "vsapp") == "zip" && Ext != ".zip") ||
+				        (T.value("layout", "vsapp") == "macos-app" && Ext != ".app")))
 				{
 					Fail("output-extension", "bundle extension does not match its layout", Output);
 				}
@@ -479,10 +517,11 @@ namespace VeroScript::Build::Detail
 				{
 					Fail("encryption-kind", "this target cannot be encrypted");
 				}
-				if (K == "bundle" && (T.value("layout", "vsapp") == "directory" || T.value("layout", "vsapp") == "single-file") &&
+				const auto BundleLayout = T.value("layout", "vsapp");
+				if (K == "bundle" && (BundleLayout == "directory" || BundleLayout == "single-file" || BundleLayout == "macos-app") &&
 				    !P.SigningKey.empty() && P.SignatureScope != "content")
 				{
-					Fail("signature-scope", "directory and single-file applications require content signatures; native executable signing is a separate platform step");
+					Fail("signature-scope", "directory, single-file and macos-app applications require content signatures; native executable signing is a separate platform step");
 				}
 			}
 		}

@@ -14,4 +14,7 @@ namespace VeroScript::Application
 		FDiagnostic&, const FLimits& = {});
 	bool ReadExecutableApplication(const std::string& AbsoluteExecutable,
 		std::vector<std::uint8_t>& ArchiveBytes, FDiagnostic&, const FLimits& = {});
+	// Static format/architecture check for cross-packaging launcher templates and existing launchers.
+	bool ValidateExecutableForTarget(const std::string& AbsoluteExecutable, std::string_view TargetJson,
+		bool RequireSingleFileCompatible, FDiagnostic&, const FLimits& = {});
 }

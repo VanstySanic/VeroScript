@@ -9,8 +9,8 @@
 | 部署方式 | 目標設定 | 指南 |
 | --- | --- | --- |
 | 桌面 Runtime 與 SDK | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [安裝與分發](../../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md) |
-| 行動裝置嵌入 | Android、iOS（實驗性適配器） | [行動裝置 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md) |
-| 瀏覽器與 JavaScript 宿主 | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) |
+| 行動裝置嵌入 | Android 與 iOS 原生配接器，以及 C#、Visual Basic、Python、JavaScript/TypeScript、Lua 和 Rust 行動裝置嵌入（實驗性） | [行動裝置 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md) |
+| 瀏覽器 / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) |
 
 請選擇符合目標作業系統與 CPU 架構的發行套件。套件提供範圍及驗收狀態隨產品與版本而異；相依性、可用後端與部署要求請查閱對應產品的平台說明。
 
@@ -31,10 +31,16 @@
 | 宿主 | 使用者參考 | 維護入口 |
 | --- | --- | --- |
 | 原生 C++ | [C++ SDK](../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/index.md) | [C++ 模組](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/zh-TW/index.md) |
-| C ABI 或其他語言 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) | [ABI 與生命週期](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-TW/abi-and-lifetime.md) |
+| C ABI 或自訂宿主 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) | [ABI 與生命週期](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-TW/abi-and-lifetime.md) |
 | CPython | [Python SDK](../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/index.md) | [Python 模組](../../../../Extensions/Language/Python/Resources/Docs/Developer/zh-TW/index.md) |
 | .NET / C# | [C# SDK](../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/index.md) | [C# 模組](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/zh-TW/index.md) |
-| 瀏覽器或 JavaScript | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) | [WebAssembly 模組](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-TW/index.md) |
+| 桌面 JVM / Java | [Java SDK](../../../../Extensions/Language/Java/Resources/Docs/User/zh-TW/index.md) | [Java 模組](../../../../Extensions/Language/Java/Resources/Docs/Developer/zh-TW/index.md) |
+| JavaScript / TypeScript（Node.js 與 React Native） | [語言配接模組 — JavaScript / TypeScript](../../User/zh-TW/toolchain/source-adapters.md#javascript) | [配接器維護](../../Developer/zh-TW/source-adapters.md#javascript) |
+| Lua 5.4（桌面與行動） | [語言配接模組 — Lua](../../User/zh-TW/toolchain/source-adapters.md#lua) | [配接器維護](../../Developer/zh-TW/source-adapters.md#lua) |
+| Rust（桌面與行動） | [語言配接模組 — Rust](../../User/zh-TW/toolchain/source-adapters.md#rust) | [配接器維護](../../Developer/zh-TW/source-adapters.md#rust) |
+| Visual Basic（.NET 桌面與行動） | [語言配接模組 — Visual Basic](../../User/zh-TW/toolchain/source-adapters.md#visual-basic) | [配接器維護](../../Developer/zh-TW/source-adapters.md#visual-basic) |
+| Android 與 iOS（原生行動） | [行動裝置 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md) | [行動裝置模組](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/zh-TW/index.md) |
+| 瀏覽器 / WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) | [WebAssembly 模組](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-TW/index.md) |
 
 值、控制代碼、回呼、執行緒及釋放規則應查閱所選 SDK 的契約。跨語言轉換工具支援的原始碼子集、AOT 限制及目標環境也以各模組說明為準，不能由語言名稱推斷相容範圍。
 

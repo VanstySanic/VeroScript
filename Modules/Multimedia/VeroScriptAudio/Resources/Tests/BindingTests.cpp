@@ -224,13 +224,23 @@ int main()
 	}
 	if (VeroScriptCompile::CompileSource(
 	        "int main(){VS::Audio::Service s=VS::Audio::Service::Create(\"memory\");"
-	        "auto change=[stream=s.OpenStream(VS::Audio::Direction::Playback,0u64,48000,1,4)]() -> void "
-	        "{stream.SetGain(0.5);};return 0;}",
+	        "const VS::Audio::Stream stream=s.OpenStream(VS::Audio::Direction::Playback,0u64,48000,1,4);"
+	        "auto change=[stream]() -> void {stream.SetGain(0.5);};return 0;}",
 	        "<read-only-audio-capture>", Options)
 	        .bSuccess)
 	{
-		std::cerr << "A read-only capture unexpectedly allowed stream mutation\n";
+		std::cerr << "A const stream handle unexpectedly allowed stream mutation\n";
 		return 7;
+	}
+	if (VeroScriptCompile::CompileSource(
+	        "int main(){VS::Audio::Service s=VS::Audio::Service::Create(\"memory\");"
+	        "auto change=[stream=s.OpenStream(VS::Audio::Direction::Playback,0u64,48000,1,4),s]() -> void "
+	        "{stream=s.OpenStream(VS::Audio::Direction::Playback,0u64,48000,1,4);};return 0;}",
+	        "<const-slot-audio-capture>", Options)
+	        .bSuccess)
+	{
+		std::cerr << "A non-mutable lambda capture unexpectedly allowed stream slot rebinding\n";
+		return 8;
 	}
 	std::cout << "Independent audio script bindings passed\n";
 	return 0;

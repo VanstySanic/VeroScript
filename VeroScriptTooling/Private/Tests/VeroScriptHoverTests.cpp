@@ -2636,8 +2636,8 @@ void main() {
 	}
 
 	{
-		const std::string Source = "class A{public:using Value=int;typedef Other=string;};void main(){A::Value value=7;A::Other text=\"ok\";}";
-		for (const auto& Needle : {"Value=int", "Other=string"})
+		const std::string Source = "class A{public:using Value=int;typedef string Other;};void main(){A::Value value=7;A::Other text=\"ok\";}";
+		for (const auto& Needle : {"Value=int", "Other;"})
 		{
 			FTextPosition Position;
 			if (!FindPosition(Source, Needle, Position)) return EXIT_FAILURE;

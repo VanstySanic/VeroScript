@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程序。宿主通常通过 `VeroScriptEngine`
 Core 不提供隐式解释器。以下示例使用独立分发的静态字节码 VM：查找两个 SDK 包、链接两个目标，并为每份引擎配置或 Session 显式装配。仅链接库不会自动选择后端。
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```

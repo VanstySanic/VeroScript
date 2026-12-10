@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiContext.h"
+#include "VeroScriptGuiSelection.h"
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -731,6 +732,275 @@ int main()
 		Worker.join();
 		Require(bWrongThreadRejected, "cross-thread mutation accepted");
 		Require(Context->Close(Error), Error);
+
+		// W18: Commands & shortcuts, context menus, form labels & TabIndex, modal Dialog initial focus/default/cancel,
+		// and shared virtualized multi-select model.
+		{
+			class FW18Backend final : public IBackendContext
+			{
+			public:
+				FCapabilities GetCapabilities() const noexcept override
+				{
+					FCapabilities Caps;
+					Caps.bLayout = true;
+					Caps.bRendering = true;
+					Caps.bExtendedControls = true;
+					return Caps;
+				}
+				bool Synchronize(const FViewport&, const std::vector<FBackendNode>& InNodes, std::string&) override
+				{
+					Nodes = InNodes;
+					return true;
+				}
+				bool Update(double, std::vector<FLayoutBox>& Layout, std::string&) override
+				{
+					Layout.clear();
+					double Y = 0;
+					for (const auto& Node : Nodes)
+					{
+						Layout.push_back({Node.Id, {0, Y, 100, 20}, {0, Y, 100, 20}, 100, 20, 0, 0});
+						Y += 20;
+					}
+					return true;
+				}
+				bool Render(bool& bPresented, std::string&) override
+				{
+					bPresented = true;
+					return true;
+				}
+				bool Close(std::string&) override
+				{
+					return true;
+				}
+				std::vector<FBackendNode> Nodes;
+			};
+
+			auto W18Ctx = FContext::Create(std::make_unique<FW18Backend>(), {200, 200, 1.0}, Error);
+			Require(W18Ctx != nullptr, Error);
+			auto W18Root = FWidget::Create();
+			auto Label = FWidget::Create();
+			auto FieldA = FWidget::Create();
+			auto FieldB = FWidget::Create();
+			auto FieldSkip = FWidget::Create();
+			auto ContextMenu = FWidget::Create();
+			Require(W18Root && Label && FieldA && FieldB && FieldSkip && ContextMenu, "w18 widget creation failed");
+			Require(FieldA->SetId("field-a", Error) && FieldB->SetId("field-b", Error), Error);
+			Require(FieldA->Set(EProperty::Focusable, true, Error) &&
+			        FieldB->Set(EProperty::Focusable, true, Error) &&
+			        FieldSkip->Set(EProperty::Focusable, true, Error), Error);
+			FControlOptions OptA, OptB, OptSkip, OptMenu;
+			OptA.TabIndex = 2;
+			OptB.TabIndex = 1;
+			OptSkip.TabIndex = -1;
+			OptMenu.Kind = EControlKind::Popup;
+			OptMenu.bOpen = false;
+			OptMenu.bModal = false;
+			Require(FieldA->SetControlOptions(OptA, Error) && FieldB->SetControlOptions(OptB, Error) &&
+			        FieldSkip->SetControlOptions(OptSkip, Error) && ContextMenu->SetControlOptions(OptMenu, Error),
+			    Error);
+			Require(Label->SetLabelTarget(FieldA, Error), Error);
+			Require(FieldA->SetContextMenu(ContextMenu, Error), Error);
+			Require(W18Root->AddChild(Label, Error) && W18Root->AddChild(FieldA, Error) &&
+			        W18Root->AddChild(FieldB, Error) && W18Root->AddChild(FieldSkip, Error) &&
+			        W18Root->AddChild(ContextMenu, Error), Error);
+			Require(W18Ctx->SetRoot(W18Root, Error) && W18Ctx->Update(0, Error), Error);
+
+			// 1. Local TabIndex ordering: FieldB (TabIndex 1) -> FieldA (TabIndex 2), skipping FieldSkip (TabIndex -1).
+			Platform::FEvent TabKey;
+			TabKey.Type = Platform::EEventType::KeyDown;
+			TabKey.WindowId = 1;
+			TabKey.Key = Platform::EKey::Tab;
+			bool bTabHandled = false;
+			Require(W18Ctx->ProcessEvent(TabKey, bTabHandled, Error) && W18Ctx->GetFocus() == FieldB,
+			    "Tab did not focus lowest non-negative TabIndex first");
+			Require(W18Ctx->ProcessEvent(TabKey, bTabHandled, Error) && W18Ctx->GetFocus() == FieldA,
+			    "Tab did not advance to second TabIndex");
+			Require(W18Ctx->ProcessEvent(TabKey, bTabHandled, Error) && W18Ctx->GetFocus() == FieldB,
+			    "Tab did not skip negative TabIndex and wrap");
+
+			// 2. Form label click transfers focus to LabelTarget.
+			Require(W18Ctx->SetFocus(FieldB, Error), Error);
+			Platform::FEvent LabelClick;
+			LabelClick.Type = Platform::EEventType::PointerDown;
+			LabelClick.WindowId = 1;
+			LabelClick.Button = 1;
+			LabelClick.X = 10;
+			LabelClick.Y = 25; // Label is 2nd node (Y=20..40)
+			bool bLabelHandled = false;
+			Require(W18Ctx->ProcessEvent(LabelClick, bLabelHandled, Error) && bLabelHandled &&
+			        W18Ctx->GetFocus() == FieldA,
+			    "clicking form label did not focus its target");
+
+			// 3. Commands & shortcuts: window scope (with no focus), focus scope override, repeat suppression,
+			// CanExecute disabled check, and shared ExecuteCommand.
+			int SaveCount = 0;
+			int ScopedSaveCount = 0;
+			bool bCanSave = true;
+			std::uint64_t WinCmdId = 0, ScopedCmdId = 0;
+			FCommandBinding WinSave;
+			WinSave.Command = "save";
+			WinSave.Shortcut.Key = Platform::EKey::S;
+			WinSave.Shortcut.bPrimaryModifier = true;
+			WinSave.CanExecute = [&]() { return bCanSave; };
+			WinSave.Execute = [&](std::string&) { ++SaveCount; return true; };
+			Require(W18Ctx->RegisterCommand(std::move(WinSave), WinCmdId, Error) && WinCmdId != 0, Error);
+
+			// Clear focus: window shortcut must still fire!
+			Require(W18Ctx->SetFocus(nullptr, Error), Error);
+			Platform::FEvent SaveKey;
+			SaveKey.Type = Platform::EEventType::KeyDown;
+			SaveKey.WindowId = 1;
+			SaveKey.Key = Platform::EKey::S;
+#if defined(__APPLE__)
+			SaveKey.Modifiers = 8;
+#else
+			SaveKey.Modifiers = 2;
+#endif
+			bool bCmdHandled = false;
+			Require(W18Ctx->ProcessEvent(SaveKey, bCmdHandled, Error) && bCmdHandled && SaveCount == 1,
+			    "window-scoped shortcut did not fire with no child focus");
+			// Repeat key must not re-fire when bAllowRepeat == false.
+			SaveKey.bRepeat = true;
+			bCmdHandled = false;
+			Require(W18Ctx->ProcessEvent(SaveKey, bCmdHandled, Error) && !bCmdHandled && SaveCount == 1,
+			    "shortcut fired on key repeat when bAllowRepeat was false");
+			SaveKey.bRepeat = false;
+			// Disabled command must not fire.
+			bCanSave = false;
+			Require(W18Ctx->ProcessEvent(SaveKey, bCmdHandled, Error) && !bCmdHandled && SaveCount == 1,
+			    "disabled command executed");
+			bCanSave = true;
+			// Focus-scoped binding overrides window binding when focused inside scope.
+			FCommandBinding FieldSave;
+			FieldSave.Command = "save";
+			FieldSave.Shortcut.Key = Platform::EKey::S;
+			FieldSave.Shortcut.bPrimaryModifier = true;
+			FieldSave.Scope = FieldA;
+			FieldSave.Execute = [&](std::string&) { ++ScopedSaveCount; return true; };
+			Require(W18Ctx->RegisterCommand(std::move(FieldSave), ScopedCmdId, Error), Error);
+			Require(W18Ctx->SetFocus(FieldA, Error), Error);
+			Require(W18Ctx->ProcessEvent(SaveKey, bCmdHandled, Error) && bCmdHandled &&
+			        ScopedSaveCount == 1 && SaveCount == 1,
+			    "focus-scoped command did not take precedence over window command");
+			Require(W18Ctx->ExecuteCommand("save", Error) && ScopedSaveCount == 2,
+			    "ExecuteCommand did not invoke active scoped command");
+
+			// 4. Context menu: right-click opens menu with target independent of focus, and removing target closes it.
+			Require(W18Ctx->SetFocus(FieldB, Error), Error);
+			Platform::FEvent RightClick;
+			RightClick.Type = Platform::EEventType::PointerDown;
+			RightClick.WindowId = 1;
+			RightClick.Button = 2;
+			RightClick.X = 10;
+			RightClick.Y = 45; // FieldA is 3rd node (Y=40..60)
+			bool bMenuHandled = false;
+			Require(W18Ctx->ProcessEvent(RightClick, bMenuHandled, Error) && bMenuHandled &&
+			        ContextMenu->GetControlOptions().bOpen && W18Ctx->GetContextMenuTarget() == FieldA,
+			    "right-click did not open attached context menu with independent target");
+			// Target removal closes context menu.
+			Require(W18Root->RemoveChild(FieldA, Error) && W18Ctx->Update(1, Error) &&
+			        !ContextMenu->GetControlOptions().bOpen && !W18Ctx->GetContextMenuTarget(),
+			    "removing context menu target did not close active context menu");
+
+			// 5. Modal Dialog: initial focus, DefaultAction (Enter), CancelAction (Escape), and modal blocking window commands.
+			auto Modal = FWidget::Create();
+			auto OkBtn = FWidget::Create();
+			auto CancelBtn = FWidget::Create();
+			auto ModalInput = FWidget::Create();
+			Require(Modal && OkBtn && CancelBtn && ModalInput, "modal widget creation failed");
+			FControlOptions ModalOpt, BtnOpt;
+			ModalOpt.Kind = EControlKind::Popup;
+			ModalOpt.bModal = true;
+			ModalOpt.bOpen = true;
+			BtnOpt.Kind = EControlKind::Button;
+			Require(Modal->SetControlOptions(ModalOpt, Error) && OkBtn->SetControlOptions(BtnOpt, Error) &&
+			        CancelBtn->SetControlOptions(BtnOpt, Error) &&
+			        ModalInput->Set(EProperty::Focusable, true, Error), Error);
+			int OkClicks = 0, CancelClicks = 0;
+			Require(OkBtn->SetControlCallback([&](const FControlChange& C, std::string&)
+			{
+				if (C.Action == EControlAction::Clicked) ++OkClicks;
+				return true;
+			}, Error), Error);
+			Require(CancelBtn->SetControlCallback([&](const FControlChange& C, std::string&)
+			{
+				if (C.Action == EControlAction::Clicked) ++CancelClicks;
+				return true;
+			}, Error), Error);
+			Require(Modal->AddChild(ModalInput, Error) && Modal->AddChild(OkBtn, Error) &&
+			        Modal->AddChild(CancelBtn, Error) && W18Root->AddChild(Modal, Error), Error);
+			Require(Modal->SetInitialFocus(ModalInput, Error) && Modal->SetDefaultAction(OkBtn, Error) &&
+			        Modal->SetCancelAction(CancelBtn, Error), Error);
+			Require(W18Ctx->Update(2, Error) && W18Ctx->GetFocus() == ModalInput,
+			    "modal did not apply InitialFocus on open");
+			// Window-scoped shortcut must be blocked while modal is active.
+			bCmdHandled = false;
+			Require(W18Ctx->ProcessEvent(SaveKey, bCmdHandled, Error) && !bCmdHandled && SaveCount == 1,
+			    "window-scoped shortcut bypassed active modal scope");
+			// ExecuteCommand must resolve modal-scoped commands even when no child inside the modal is focused.
+			int ModalApplyCount = 0;
+			std::uint64_t ModalCmdId = 0;
+			FCommandBinding ModalApply;
+			ModalApply.Command = "modal-apply";
+			ModalApply.Scope = Modal;
+			ModalApply.Execute = [&](std::string&) { ++ModalApplyCount; return true; };
+			Require(W18Ctx->RegisterCommand(std::move(ModalApply), ModalCmdId, Error) && ModalCmdId != 0, Error);
+			Require(W18Ctx->SetFocus(nullptr, Error), Error);
+			Require(W18Ctx->ExecuteCommand("modal-apply", Error) && ModalApplyCount == 1,
+			    "ExecuteCommand did not invoke modal-scoped command when modal had no focused child");
+			Require(W18Ctx->ExecuteCommand("save", Error) && SaveCount == 1,
+			    "ExecuteCommand invoked window-scoped command while modal was active");
+			Require(W18Ctx->SetFocus(ModalInput, Error), Error);
+			// Enter triggers DefaultAction once.
+			Platform::FEvent EnterKey;
+			EnterKey.Type = Platform::EEventType::KeyDown;
+			EnterKey.WindowId = 1;
+			EnterKey.Key = Platform::EKey::Enter;
+			bool bEnterHandled = false;
+			Require(W18Ctx->ProcessEvent(EnterKey, bEnterHandled, Error) && bEnterHandled && OkClicks == 1,
+			    "Enter did not invoke modal DefaultAction");
+			// Escape triggers CancelAction once.
+			Platform::FEvent EscKey;
+			EscKey.Type = Platform::EEventType::KeyDown;
+			EscKey.WindowId = 1;
+			EscKey.Key = Platform::EKey::Escape;
+			bool bEscHandled = false;
+			Require(W18Ctx->ProcessEvent(EscKey, bEscHandled, Error) && bEscHandled && CancelClicks == 1,
+			    "Escape did not invoke modal CancelAction");
+			Require(W18Ctx->Close(Error), Error);
+
+			// 6. Shared virtualized multi-select model (ListView/TableView/TreeView).
+			FMultiSelectionModel Sel;
+			const std::vector<std::string> Keys = {"k0", "k1", "k2", "k3", "k4", "k5"};
+			auto IsEnabled = [](const std::string& Key) { return Key != "k2"; };
+			Sel.SetMode(ESelectionMode::Single);
+			auto C1 = Sel.ComputeCandidate({"k1", false, false}, Keys, IsEnabled);
+			Require(C1.bChanged && C1.SelectedKeys == std::vector<std::string>{"k1"}, "single select failed");
+			Sel.Commit(C1.SelectedKeys, C1.FocusedKey, C1.AnchorKey);
+			// Multiple select: Shift range across off-screen keys skips disabled k2.
+			Sel.SetMode(ESelectionMode::Multiple);
+			auto C2 = Sel.ComputeCandidate({"k4", false, true}, Keys, IsEnabled);
+			Require(C2.bChanged && C2.SelectedKeys == std::vector<std::string>({"k1", "k3", "k4"}) &&
+			        C2.AnchorKey == "k1" && C2.FocusedKey == "k4",
+			    "Shift range did not follow logical order or skip disabled virtual item");
+			Sel.Commit(C2.SelectedKeys, C2.FocusedKey, C2.AnchorKey);
+			// Ctrl/Cmd toggle removes k3 and updates anchor/focus.
+			auto C3 = Sel.ComputeCandidate({"k3", true, false}, Keys, IsEnabled);
+			Require(C3.bChanged && C3.SelectedKeys == std::vector<std::string>({"k1", "k4"}) &&
+			        C3.AnchorKey == "k3" && C3.FocusedKey == "k3",
+			    "Ctrl/Cmd toggle failed");
+			Sel.Commit(C3.SelectedKeys, C3.FocusedKey, C3.AnchorKey);
+			// Reconcile after tree collapse / item removal invalidates stale anchor k3 and removed k4.
+			const std::vector<std::string> Collapsed = {"k0", "k1", "k5"};
+			auto C4 = Sel.Reconcile(Collapsed, IsEnabled);
+			Require(C4.bChanged && Sel.GetSelectedKeys() == std::vector<std::string>{"k1"} &&
+			        Sel.GetAnchorKey().empty(),
+			    "Reconcile did not clean collapsed/removed keys and stale anchor");
+			// Shift click with stale/empty anchor selects target cleanly as new anchor.
+			auto C5 = Sel.ComputeCandidate({"k5", false, true}, Collapsed, IsEnabled);
+			Require(C5.bChanged && C5.SelectedKeys == std::vector<std::string>{"k5"} && C5.AnchorKey == "k5",
+			    "stale anchor fallback failed");
+		}
 		std::cout << "GUI contracts passed\n";
 		return 0;
 	}

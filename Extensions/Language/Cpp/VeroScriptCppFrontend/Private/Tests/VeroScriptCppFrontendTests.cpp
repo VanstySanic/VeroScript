@@ -382,8 +382,8 @@ enum FixedBits : int { FixedUnsigned=1u, FixedCompare=(FixedUnsigned-2)>0 };
 		}
 		FTypeMapOptions MapOptions;
 		const FTypeMapResult Mapped = MapTypeToVeroScript(Type, MapOptions);
-		Ok &= Expect(Mapped.bSuccess && Mapped.VeroType == "array<array<readonly<int>>>",
-		    "nested const value type must map to a readonly container element");
+		Ok &= Expect(Mapped.bSuccess && Mapped.VeroType == "array<array<const int>>",
+		    "nested const value type must map to a const container element");
 	}
 
 	const FParseResult Templates = ParseSource(R"cpp(

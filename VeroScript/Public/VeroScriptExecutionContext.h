@@ -527,6 +527,25 @@ namespace VeroScript
 		mutable std::unordered_map<std::string, std::uint16_t> TypeIndexByName;
 		mutable std::string LastTypeIndexName;
 		mutable std::uint16_t LastTypeIndex = 0xFFFF;
+		// Generation-bound immutable snapshots for worker task spawning and
+		// leaf-name fallback lookup, avoiding O(program) copies and scans per task.
+		struct FSpawnLeafCandidate
+		{
+			std::uint16_t FunctionIndex = 0;
+			std::string OwnerModule;
+		};
+		mutable const FBytecodeModule* WorkerModuleSnapshotSource = nullptr;
+		mutable std::uint64_t WorkerModuleSnapshotGeneration = 0;
+		mutable std::weak_ptr<const void> WorkerModuleSnapshotOwner;
+		mutable std::shared_ptr<const FBytecodeModule> WorkerModuleSnapshot;
+		mutable const std::vector<FNativeFunction>* WorkerNativesSnapshotSource = nullptr;
+		mutable std::uint64_t WorkerNativesSnapshotGeneration = 0;
+		mutable std::uint64_t WorkerNativesSnapshotBindingsGeneration = 0;
+		mutable std::shared_ptr<const std::vector<FNativeFunction>> WorkerNativesSnapshot;
+		mutable const FBytecodeModule* SpawnNameIndexModule = nullptr;
+		mutable std::uint64_t SpawnNameIndexGeneration = 0;
+		mutable std::weak_ptr<const void> SpawnNameIndexOwner;
+		mutable std::unordered_map<std::string, std::vector<FSpawnLeafCandidate>> SpawnNameIndex;
 		// Use existing index padding so cold lifecycle state does not shift dispatch data.
 		bool bTeardownErrorActive = false;
 		// Bounded canonical-type compatibility memo, scoped to this VM and program
@@ -593,6 +612,7 @@ namespace VeroScript
 		bool bHasPendingScriptException = false;
 		std::uint32_t LanguageCopyDepth = 0;
 		std::vector<const void*> ActiveContainerCopyReads;
+		std::vector<std::weak_ptr<FOrderedMap>> DirtyOrderedMaps;
 		std::shared_ptr<FLanguageCopyPlan> LanguageCopyPlan;
 		FValue PendingScriptException = std::int32_t{0};
 		FSourceLocation PendingScriptExceptionLocation;

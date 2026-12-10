@@ -43,6 +43,182 @@ namespace VeroScript::Application
 		return false;
 	}
 
+	namespace
+	{
+		bool ReadLockedProvisioningInput(const FApplication& App, Packages::FLockedProvisioningInput& Input,
+		    std::string& Error, const Packages::FClientOptions& Options)
+		{
+			Input = {};
+			const auto Descriptor = nlohmann::json::parse(App.GetDescriptorJson());
+			if (!App.HasLockedProvisioning())
+			{
+				Error = "application does not declare locked external provisioning";
+				return false;
+			}
+			const auto ReadText = [&](const std::string& Path, std::uint64_t MaxBytes, std::string& Text)
+			{
+				FArtifactData Data;
+				FDiagnostic Diagnostic;
+				if (!App.ReadStored(Path, Data, Diagnostic, {MaxBytes, Options.CheckCancelled}))
+				{
+					Error = Diagnostic.Code + ": " + Diagnostic.Message;
+					return false;
+				}
+				Text.assign(Data.Bytes.begin(), Data.Bytes.end());
+				return true;
+			};
+			if (!ReadText("dependencies/veroscript-project.json", Options.Limits.MaxManifestBytes, Input.ProjectJson) ||
+			    !ReadText("dependencies/veroscript.lock", Options.Limits.MaxStateBytes, Input.LockJson))
+			{
+				return false;
+			}
+			Input.TargetJson = Descriptor.at("platform").dump();
+			Input.RequireCompileUsage = App.IsSourceEntry();
+			return true;
+		}
+	}
+
+	bool InspectLockedApplicationBackendOptions(const FApplication& App, bool& LockedProvisioned,
+	    std::map<std::string, std::string>& Out, std::string& Error)
+	{
+		Out.clear();
+		Error.clear();
+		LockedProvisioned = App.HasLockedProvisioning();
+		if (!LockedProvisioned) return true;
+		const Packages::FClientOptions Options;
+		Packages::FLockedProvisioningInput Input;
+		if (!ReadLockedProvisioningInput(App, Input, Error, Options)) return false;
+		Packages::FLockedProvisioningPlan Plan;
+		Packages::FDiagnostic Diagnostic;
+		if (!Packages::ValidateLockedProvisioning(Input, Plan, Diagnostic, Options))
+		{
+			Error = Diagnostic.Code + ": " + Diagnostic.Message;
+			return false;
+		}
+		Out = std::move(Plan.BackendOptions);
+		return true;
+	}
+
+	bool VerifyExternalEnvironmentForLockedApplication(const FApplication& App,
+	    const Packages::FInstalledEnvironment& Env, std::string& Error,
+	    const Packages::FClientOptions& Options)
+	{
+		Error.clear();
+		Packages::FLockedProvisioningInput Input;
+		if (!ReadLockedProvisioningInput(App, Input, Error, Options)) return false;
+		Packages::FDiagnostic Diagnostic;
+		if (!Packages::VerifyInstalledMatchesLockedProvisioning(Env, Input, Diagnostic, Options))
+		{
+			Error = Diagnostic.Code + ": " + Diagnostic.Message;
+			return false;
+		}
+		return true;
+	}
+
+	bool ComputeLockedEnvironmentDirectory(const FApplication& App, const std::string& DataRoot,
+	    std::string& OutDirectory, std::string& Error, const Packages::FClientOptions& Options)
+	{
+		OutDirectory.clear();
+		Error.clear();
+		if (DataRoot.empty())
+		{
+			Error = "locked provisioning requires an explicit writable application data root";
+			return false;
+		}
+		FDiagnostic PathDiag;
+		if (!CheckPhysicalPath(DataRoot, true, PathDiag))
+		{
+			Error = PathDiag.Code + ": " + PathDiag.Message;
+			return false;
+		}
+		Packages::FLockedProvisioningInput Input;
+		if (!ReadLockedProvisioningInput(App, Input, Error, Options)) return false;
+		Packages::FLockedProvisioningPlan Plan;
+		Packages::FDiagnostic Diagnostic;
+		if (!Packages::ValidateLockedProvisioning(Input, Plan, Diagnostic, Options))
+		{
+			Error = Diagnostic.Code + ": " + Diagnostic.Message;
+			return false;
+		}
+		nlohmann::json VendorIdentity = nlohmann::json::array();
+		for (const auto& Vendor : Plan.VendorFiles)
+		{
+			FArtifactData ArchiveData;
+			FDiagnostic ReadDiag;
+			const auto EntryPath = "dependencies/" + Vendor.RelativePath;
+			if (!App.ReadStored(EntryPath, ArchiveData, ReadDiag, {Options.Limits.MaxArchiveBytes, Options.CheckCancelled}))
+			{
+				Error = ReadDiag.Code + ": " + ReadDiag.Message;
+				return false;
+			}
+			const auto ActualSha = ContentSha256(ArchiveData.Bytes);
+			if (ActualSha != Vendor.Sha256)
+			{
+				Error = "locked-vendor-digest: shipped vendor archive differs from veroscript.lock: " + Vendor.RelativePath;
+				return false;
+			}
+			std::string SigSha;
+			if (ArchiveData.SignatureRecords)
+			{
+				SigSha = ContentSha256(*ArchiveData.SignatureRecords);
+			}
+			VendorIdentity.push_back({{"path", Vendor.RelativePath}, {"sha256", ActualSha}, {"sigSha256", SigSha}});
+		}
+		const auto AppDigest = ContentSha256(App.GetId()).substr(0, 16);
+		const auto EnvKey = ContentSha256(nlohmann::json{
+		    {"format", "veroscript-locked-env"},
+		    {"formatVersion", "0.1.1"},
+		    {"appId", App.GetId()},
+		    {"target", nlohmann::json::parse(Plan.TargetJson)},
+		    {"projectSha256", Plan.ProjectSha256},
+		    {"lockSha256", Plan.LockSha256},
+		    {"vendor", VendorIdentity}}.dump()).substr(0, 32);
+		const auto Dir = (PathUtil::FromUtf8(DataRoot) / AppDigest / EnvKey).lexically_normal();
+		OutDirectory = PathUtil::ToUtf8(Dir);
+		return true;
+	}
+
+	bool TryLoadWarmLockedEnvironment(const FApplication& App, const std::string& DataRoot,
+	    std::shared_ptr<const Packages::FInstalledEnvironment>& Out, bool& NeedsProvisioning,
+	    std::string& Error, const Packages::FClientOptions& Options)
+	{
+		Out.reset();
+		NeedsProvisioning = false;
+		Error.clear();
+		std::string EnvDir;
+		if (!ComputeLockedEnvironmentDirectory(App, DataRoot, EnvDir, Error, Options))
+		{
+			return false;
+		}
+		const auto DirPath = PathUtil::FromUtf8(EnvDir);
+		if (!std::filesystem::exists(DirPath) || !std::filesystem::exists(DirPath / ".veroscript" / "state.json"))
+		{
+			NeedsProvisioning = true;
+			return false;
+		}
+		Packages::FEnvironmentInput Input;
+		Input.Root = EnvDir;
+		Input.WorkingDirectory = EnvDir;
+		Packages::FDiagnostic Diagnostic;
+		std::shared_ptr<const Packages::FInstalledEnvironment> Loaded;
+		if (!Packages::FPackageManager().Load(Input, Loaded, Diagnostic, Options))
+		{
+			if (Diagnostic.Code == "environment-uninstalled" || Diagnostic.Code == "requirements-missing" ||
+			    Diagnostic.Code == "recovery-required")
+			{
+				NeedsProvisioning = true;
+			}
+			Error = Diagnostic.Code + ": " + Diagnostic.Message;
+			return false;
+		}
+		if (!VerifyExternalEnvironmentForLockedApplication(App, *Loaded, Error, Options))
+		{
+			return false;
+		}
+		Out = std::move(Loaded);
+		return true;
+	}
+
 	void ConfigurePackageApplicationServices(FApplicationServices& S,
 	    std::shared_ptr<const Packages::FInstalledEnvironment> External, Packages::FCoreEnvironmentOptions Base,
 	    std::function<void(std::vector<FNativeServiceProviderDesc>, std::shared_ptr<const FModuleEnvironment>,

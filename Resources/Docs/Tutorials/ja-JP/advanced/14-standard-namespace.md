@@ -88,16 +88,16 @@ int main()
 
 ## ステップ 5: 値の保護と変換を明示する
 
-現在の例では、`std::readonly<T>` エイリアスとグローバルな変換組み込みも組み合わせています。`std::` はすべての組み込みに付けるわけではないため、`cast<T>`、`try_cast<T>`、`const_cast<T>` は修飾なしで使用します。
+現在の例では、`const` バインディングとグローバルな変換組み込みも組み合わせています。`std::` はすべての組み込みに付けるわけではないため、`cast<T>`、`try_cast<T>`、`const_cast<T>` は修飾なしで使用します。
 
 ```VeroScript
-std::readonly<int> published_score = std::readonly<int>(selected.get());
+const int published_score = selected.get();
 double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
 // Use this deliberate const escape only when the underlying storage is known writable.
-const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
+const_cast<std::array<int>>(explicitly_unlocked).push(published_score);
 ```
 
 `cast<T>` は変換を要求し、`try_cast<T>` は呼び出し側が検査できる `optional<T>` を返します。`const_cast<T>` は値を変換したり実行時型チェックを行ったりせず、コンパイル時の const アクセスだけを解除するため、意図的かつ制御された用途に限定してください。完全な規則については、[型変換](../../../../../VeroScript/Resources/Docs/User/ja-JP/language-reference/type-conversions.md)を参照してください。
@@ -120,7 +120,7 @@ namespace Feature
 }
 ```
 
-ルートの宣言を意図する場合は `::Name` を使います。`std::readonly<T>` は `readonly<T>` ラッパーの標準名前空間表記でもあり、別の実行時型ではありません。
+ルートの宣言を意図する場合は `::Name` を使います。
 
 
 ## 演習

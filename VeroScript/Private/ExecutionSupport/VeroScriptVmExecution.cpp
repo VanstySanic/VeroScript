@@ -2498,6 +2498,37 @@ namespace VeroScript
 	    FHotReloadRollback* const InitializationRollback,
 	    const FInstanceMethodCall* const InstanceCall)
 	{
+		// Standalone VM runs without a matching JitProgramOwner must not retain
+		// worker module snapshots or spawn-name indexes across separate Execute calls
+		// in case a subsequent bare FBytecodeModule occupies the same memory address.
+		struct FStandaloneWorkerSnapshotGuard
+		{
+			VeroScriptVm& Self;
+			const FBytecodeModule* CurrentModule;
+			void ClearIfUnowned() const noexcept
+			{
+				if (!Self.JitProgramOwner || Self.JitProgramOwner.get() != CurrentModule)
+				{
+					Self.WorkerModuleSnapshot.reset();
+					Self.WorkerModuleSnapshotSource = nullptr;
+					Self.WorkerModuleSnapshotGeneration = 0;
+					Self.WorkerModuleSnapshotOwner.reset();
+					Self.WorkerNativesSnapshot.reset();
+					Self.WorkerNativesSnapshotSource = nullptr;
+					Self.WorkerNativesSnapshotGeneration = 0;
+					Self.WorkerNativesSnapshotBindingsGeneration = 0;
+					Self.SpawnNameIndex.clear();
+					Self.SpawnNameIndexModule = nullptr;
+					Self.SpawnNameIndexGeneration = 0;
+					Self.SpawnNameIndexOwner.reset();
+				}
+			}
+			~FStandaloneWorkerSnapshotGuard()
+			{
+				ClearIfUnowned();
+			}
+		} WorkerSnapshotGuard{*this, &Module};
+		WorkerSnapshotGuard.ClearIfUnowned();
 		if (!PrepareExecutionRequest(PersistentState)) return false;
 		if (InstanceCall)
 		{

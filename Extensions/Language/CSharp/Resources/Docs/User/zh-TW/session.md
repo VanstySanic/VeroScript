@@ -101,6 +101,8 @@ var reloaded = session.Reload();
 
 ## 獨立 VM 選擇
 
+<a id="vm-execution-domain"></a>
+
 標準 Interop 產品明確組裝位元組碼 VM。解譯器選擇獨立於 `ExecutionBackend` 與 JIT 選擇。
 在工作階段閒置的建立執行緒呼叫 `SetVmBackend(path)`，可選擇匹配的解譯器程式庫檔案或目錄；
 null 或空字串清除選擇，取代失敗保留原選擇。`GetVmBackendInfo()` 複製識別、版本、目標、

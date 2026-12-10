@@ -3,6 +3,8 @@
 本模块介绍如何从 C# 声明生成 VeroScript 契约、注册代码和 AOT bridge。
 同时请阅读 [C# SDK 文档](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-CN/index.md)。
 
+## 推荐路径
+
 - [01：生成 C# 绑定构件](01-csharp-source-tools.md)
 
 <!-- docs-navigation -->

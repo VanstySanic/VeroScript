@@ -434,6 +434,12 @@ if(BUILD_TESTING)
 	vs_set_solution_folder(VeroScriptM1Tests "Tests")
 	add_test(NAME VeroScriptM1Tests COMMAND VeroScriptM1Tests)
 
+	add_executable(VeroScriptLocalDefiniteAssignmentTests Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp)
+	target_link_libraries(VeroScriptLocalDefiniteAssignmentTests PRIVATE VeroScript)
+	vs_apply_cxx_defaults(VeroScriptLocalDefiniteAssignmentTests)
+	vs_set_solution_folder(VeroScriptLocalDefiniteAssignmentTests "Tests")
+	add_test(NAME VeroScriptLocalDefiniteAssignmentTests COMMAND VeroScriptLocalDefiniteAssignmentTests)
+
 	add_executable(VeroScriptExceptionTests Private/Tests/VeroScriptExceptionTests.cpp)
 	target_link_libraries(VeroScriptExceptionTests PRIVATE VeroScript)
 	target_include_directories(VeroScriptExceptionTests PRIVATE Private)

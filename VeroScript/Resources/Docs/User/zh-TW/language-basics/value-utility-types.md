@@ -159,6 +159,13 @@ for (auto& [key, value] : scores)
 
 指令碼物件開始解構時，其弱參考生命週期即結束：解構期間及之後，lock() 回傳空，expired() 回傳 true。在解構函式中讓 this 逸出也不會使物件復活，後續欄位存取與方法呼叫會被拒絕。宿主物件的弱參考繼續遵循宿主生命週期契約。
 
+## 0.5.1 所有權與 `const` 規則
+
+- `shared<T>` 與 `handle<T>` 僅支援明確建構（`shared<T>(value)` / `handle<T>(...)`）。
+- `get()` 回傳底層結構體的真實欄位參考，`handle<T>` 與 `shared<T>` 支援直接向內部結構體轉發方法呼叫。
+- 支援 `weak<C>` 向 `weak<const C>` 擴寬，禁止在 `const optional<T>` 與 `const weak<T>` 槽位上呼叫 `reset()`。
+- `readonly<T>` 已移除，請改用雙層 `const`（`const T` / `weak<const C>`）。
+
 <!-- docs-navigation -->
 
 ---

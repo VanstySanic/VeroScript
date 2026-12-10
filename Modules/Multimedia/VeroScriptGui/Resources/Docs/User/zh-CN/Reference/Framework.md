@@ -236,7 +236,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged／Submitted 只
 
 支持鼠标、触摸、Space／Enter、Tab／Shift+Tab，以及范围控件的方向键、Home／End、PageUp／PageDown。PreventDefault 阻止对应默认行为；样式增加 :checked／:read-only。ScrollView 支持滚轮、触摸拖动和键盘；ScrollX/Y 是请求偏移，GetActualScrollX/Y、GetScrollWidth/Height 是最近布局结果；裁剪、命中、绘制保持一致。ScrollTo 显式替换绑定；ScrollBar 可通过事件连接。
 
-文本编辑支持码点选区、剪贴板、撤销／重做、只读、占位文字和 IME 预编辑／提交。Select 使用逻辑码点位置，结束位置不包含在选区内；一个逻辑选区可以对应多个视觉区段。箭头导航、指针命中和 IME 光标定位共用实际显示行的布局；Backspace／Delete 保持逻辑删除顺序。撤销、焦点切换和重建保留选区的活动端点及光标在双向边界的位置归属。TextChanged 只发送提交文字，TextBox 的 Enter 发送 Submitted。每份文字最多 1 MiB UTF-8；每个撤销／重做历史最多 128 份、8 MiB。Application 接入平台服务，嵌入宿主提供 FTextInputServices；剪贴板失败回滚编辑。真实输入法、可访问性、完整字素导航及其他平台仍需分别验证或实现。
+文本编辑支持 Unicode 17.0.0 UAX #29 扩展字素簇（与 SheenBidi 3.0.0 对齐）导航与编辑、逻辑 UTF-8 码点 `Select(start,end)` 选区、剪贴板、撤销／重做、只读、占位文字和 IME 预编辑／提交。Select 使用逻辑码点位置，结束位置不包含在选区内；一个逻辑选区可以对应多个视觉区段。箭头导航、指针命中和 IME 光标定位共用实际显示行的布局；Backspace／Delete 保持逻辑删除顺序。撤销、焦点切换和重建保留选区的活动端点及光标在双向边界的位置归属。TextChanged 只发送提交文字，TextBox 的 Enter 发送 Submitted。每份文字最多 1 MiB UTF-8；每个撤销／重做历史最多 128 份、8 MiB。Application 接入平台服务，嵌入宿主提供 FTextInputServices；剪贴板失败回滚编辑。真实输入法、可访问性及其他平台仍需分别验证或实现。
 
 后端需声明并实现滚动／编辑能力。示例：[ML](../../../../Examples/Controls/main.vs)、[页面](../../../../Examples/Controls/page.vswml)、[样式](../../../../Examples/Controls/page.vswcss)、[代码](../../../../Examples/Controls/code.vs)。
 
@@ -331,7 +331,7 @@ Context.Post 在执行或丢弃前保留已投递的回调及其捕获值；捕�
 
 TextArea 保留逻辑 CR、LF、CRLF、NEL（U+0085）、行分隔符（U+2028）及段落分隔符（U+2029）；每个终止序列只显示一次硬换行，Backspace／Delete 将 CRLF 整体删除。码点选区与剪贴板仍统计、保留原始序列。单行控件过滤这些分隔符；Tab 保持原有过滤行为，占位文字的空白仅在显示时归一化，不改动文本值。
 
-光标使用 leading／trailing 归属区分方向边界的视觉位置。水平导航按段落基础方向跨越软折行，从相应的视觉边缘进入下一行，包括整行只有反向运行段的情况；此策略不承诺与所有系统编辑器一致。完整字素导航与连字内部精确光标仍是独立能力。
+光标使用 leading／trailing 归属区分方向边界的视觉位置。水平导航按 Unicode 17.0.0 UAX #29 扩展字素簇移动，并按段落基础方向跨越软折行、从相应的视觉边缘进入下一行，包括整行只有反向运行段的情况；此策略不承诺与所有系统编辑器一致。连字内部精确光标仍是独立能力。
 
 宿主文本输入服务回调可以查询 GUI 状态；回调返回前，Context 和已挂载控件的修改、服务替换及 Close 会被拒绝。
 
@@ -404,6 +404,14 @@ VS::Gui::Text label = VS::Gui::Text::Create().Text(caption);
 ## Context 回调限制
 
 替换主题、帧服务、指针服务或文本输入服务时，不应在其触发的回调中修改 Context 配置；同一 Context 的递归配置会被拒绝。通过 `Post` 将后续工作安排到所有者线程。
+
+## 桌面交互、多选与资源快照切换（0.5.1）
+
+- **桌面文件拖放与原生文件对话框**：Platform、SDL3 与 GUI 支持多文件桌面拖放（可选逻辑坐标、窗口级回退、模态作用域隔离及独立文本拖放），并提供异步关联父窗口的打开／保存／选择文件夹原生文件对话框。
+- **命令、快捷键、右键菜单与焦点顺序**：窗口内命令与快捷键遵循按键消费、活动 IME 组合与模态作用域；控件支持右键与键盘上下文菜单、表单标签（`LabelFor`／`SetLabelTarget`）、局部 `TabIndex` 顺序，以及模态 `Dialog` 初始焦点与默认／取消动作。
+- **虚拟化多选模型**：`ListView`、`TableView` 与 `TreeView` 共享虚拟化多选模型，行复用时保留逻辑键选中状态。
+- **Unicode 17.0.0 扩展字素簇编辑**：`TextBox` 与 `TextArea` 按 Unicode 17.0.0 UAX #29 扩展字素簇（与 SheenBidi 3.0.0 对齐）执行光标导航与编辑，同时保持 `Select(start, end)` 的逻辑码点区间语义。
+- **原子资源快照切换**：`FContext::SwitchResourceSnapshot` 原子校验并切换资源快照，失败时干净回滚。
 
 <!-- docs-navigation -->
 

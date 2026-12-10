@@ -32,6 +32,10 @@ veroscript macro_exports.vs
 veroscript --implicit-import macro_exports_facade.vs macro_implicit.vs
 veroscript alias_exports.vs
 veroscript alias_reexports.vs
+veroscript definite_assignment.vs
+veroscript generic_type_aliases.vs
+veroscript two_level_const.vs
+veroscript parameter_annotations.vs
 veroscript --check language_features.vs
 veroscript --backend=vm portable_basics.vs
 ```
@@ -83,13 +87,24 @@ The examples are grouped by purpose:
   The exception example covers
   typed and catch-all handlers, bare rethrow, and guaranteed `finally` cleanup.
 - Core language: `brace_initialization.vs`, `constructor_initializers.vs`,
-  `default_delete.vs`, `default_special_members.vs`, `friend_access.vs`, `generic_constraints.vs`,
+  `default_delete.vs`, `default_special_members.vs`, `definite_assignment.vs`,
+  `friend_access.vs`, `generic_constraints.vs`, `generic_type_aliases.vs`,
   `integer_aliases.vs`,
-  `numeric_primitives.vs`,
+  `numeric_primitives.vs`, `parameter_annotations.vs`,
   `pure_virtual_out_of_class.vs`, `template_prefix.vs`, `static_members.vs`,
+  `two_level_const.vs`,
   `operators.vs`, `ref_foreach.vs`, `reference_returns.vs`, `reflection.vs`,
   `reflection_executable.vs`,
-  and `language_features.vs`. `standard_namespace.vs` also demonstrates
+  and `language_features.vs`. `definite_assignment.vs` demonstrates deferred
+  local initialization across branches, constant-condition pruning, and struct
+  first-init vs copy-assignment; `generic_type_aliases.vs` demonstrates
+  `template<T> using` and `template<T> typedef Type Alias;` with defaults and
+  deduction; `two_level_const.vs` demonstrates `const C`, `C const`,
+  `const C const`, `const C const&`, `array<const C>`, `null`, explicit
+  `shared<T>`/`handle<T>` construction, `get()`, direct method forwarding,
+  `weak<const C>::lock()`, and `const_cast<T>`; `parameter_annotations.vs`
+  demonstrates enum member and callable parameter prefix annotations with
+  reflection. `standard_namespace.vs` also demonstrates
   explicit `cast<T>` and non-throwing `try_cast<T>` conversions.
   `reflection.vs` also demonstrates a `mutable` field and its reflected
   `is_mutable()` metadata.
@@ -134,7 +149,7 @@ The examples are grouped by purpose:
   `alias_exports.vs` imports `alias_exports_module.vs` directly and prints
   `alias exports: direct 42`; `alias_reexports.vs` imports the same declarations
   through `alias_exports_facade.vs` and prints `alias reexports: facade 42`.
-  The module exports `using Count = int` and `typedef Label = string` inside
+  The module exports `using Count = int` and `typedef string Label` inside
   `ExportedAliases`; its `InternalCount` alias stays private. The direct consumer
   declares its own `using namespace ExportedAliases`, while the facade consumer
   uses qualified names. A `using namespace` directive is local to its module and
@@ -185,8 +200,8 @@ an explicit engine.
 Source-library functions retain their
 normal imports (`standard_library_algorithms.vs` imports its three focused modules
 directly, while applications may import the aggregate `core.vs`).
-`standard_namespace.vs` also shows `readonly<T>` for
-portable const payloads and the deliberately explicit `const_cast<T>` escape.
+`standard_namespace.vs` also shows two-level `const` bindings and the
+deliberately explicit `const_cast<T>` outer-slot escape.
 
 ## Host permissions and platform use
 

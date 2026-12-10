@@ -192,7 +192,7 @@
   "diag.list_dir_expects_exactly_1_argument": "__list_dir は引数を 1 つだけ必要とします",
   "diag.list_dir_expects_string_path": "__list_dir には文字列パスが必要です",
   "diag.main_function_index_out_of_range": "メイン関数インデックスが範囲外です",
-  "diag.make_channel_removed_use_channel_t": "__make_channel が削除されました。 Channel<T>() を使用する",
+  "diag.make_channel_removed_use_channel_t": "__make_channel は削除されました。channel<T>() を使用してください",
   "diag.map_entry_ref_requires_map_or_ordered_map": "マップエントリ参照にはマップまたはordered_mapが必要です",
   "diag.map_key_must_be_int": "マップキーはintである必要があります",
   "diag.map_key_must_be_string": "マップキーは文字列である必要があります",

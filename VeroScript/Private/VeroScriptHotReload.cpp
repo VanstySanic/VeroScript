@@ -8,6 +8,7 @@
 
 #include "VeroScriptMethodKey.h"
 #include "VeroScriptRuntime.h"
+#include "VeroScriptVmInternal.h"
 
 #include <algorithm>
 #include <limits>
@@ -1815,6 +1816,8 @@ namespace VeroScript
 					}
 					else
 					{
+						VmDetail::CompactOrderedMap(Target);
+						VmDetail::CompactOrderedMap(Saved);
 						Target.IntKeyOrder.swap(Saved.IntKeyOrder);
 						Target.UIntKeyOrder.swap(Saved.UIntKeyOrder);
 						Target.Int64KeyOrder.swap(Saved.Int64KeyOrder);

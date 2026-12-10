@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+"""Automated consistency checks for the 6-layer VeroScript version and contract registry."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+import sys
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[1]
+REPO = TOOLS.parents[2]
+sys.path.insert(0, str(TOOLS))
+
+from veroscript_business_release import load_versions
+from veroscript_products import ALL_BUSINESSES, check_product_inventory
+
+
+class VersionContractsTests(unittest.TestCase):
+	def test_layer1_product_versions_aligned(self):
+		versions = load_versions(REPO)
+		native = versions['nativeVersion']
+		self.assertEqual(len(versions['businesses']), len(ALL_BUSINESSES))
+		self.assertEqual(set(versions['businesses'].values()), {native})
+		self.assertIn('Java', versions['businesses'])
+		self.assertEqual(check_product_inventory(REPO)['businesses'], len(ALL_BUSINESSES))
+
+		v_hdr = (REPO / 'VeroScript/Public/VeroScriptVersion.h').read_text(encoding='utf-8')
+		m_ver = re.search(r'VEROSCRIPT_VERSION\s*=\s*\{(\d+),\s*(\d+),\s*(\d+)\}', v_hdr)
+		self.assertIsNotNone(m_ver)
+		self.assertEqual('.'.join(m_ver.groups()), native)
+
+		gui_hdr = (REPO / 'Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h').read_text(encoding='utf-8')
+		m_gui = re.search(r'Version\[\]\s*=\s*"([^"]+)"', gui_hdr)
+		self.assertIsNotNone(m_gui)
+		self.assertEqual(m_gui.group(1), native)
+
+		pkg_hdr = (REPO / 'VeroScriptPackageManager/Public/VeroScriptPackageContracts.h').read_text(encoding='utf-8')
+		m_cap = re.search(r'PackageManagerCapabilityVersion\[\]\s*=\s*"([^"]+)"', pkg_hdr)
+		self.assertIsNotNone(m_cap)
+		self.assertEqual(m_cap.group(1), native)
+
+	def test_layer2_bytecode_magic_fixed_vsbc_and_version_separate(self):
+		bc_hdr = (REPO / 'VeroScript/Public/VeroScriptBytecode.h').read_text(encoding='utf-8')
+		m_magic = re.search(r'VEROSCRIPT_BC_MAGIC\s*=\s*(0x[0-9A-Fa-f]+)', bc_hdr)
+		self.assertIsNotNone(m_magic)
+		self.assertEqual(int(m_magic.group(1), 16), 0x43425356, 'VEROSCRIPT_BC_MAGIC must stay permanently fixed to "VSBC"')
+
+		v_hdr = (REPO / 'VeroScript/Public/VeroScriptVersion.h').read_text(encoding='utf-8')
+		m_bc = re.search(r'VEROSCRIPT_BC_VERSION\s*=\s*\{(\d+),\s*(\d+),\s*(\d+)\}', v_hdr)
+		self.assertIsNotNone(m_bc)
+		self.assertGreaterEqual(tuple(int(x) for x in m_bc.groups()), (0, 5, 1))
+
+		io_hdr = (REPO / 'VeroScript/Public/VeroScriptBytecodeIO.h').read_text(encoding='utf-8')
+		self.assertRegex(io_hdr, r'VEROSCRIPT_BYTECODE_LAYOUT\s*=\s*0x[0-9A-Fa-f]+ull')
+
+		for rel in (
+			'VeroScript/Public/VeroScriptBytecode.h',
+			'VeroScript/Public/VeroScriptVersion.h',
+			'VeroScript/Private/Tests/VeroScriptBytecodeIOTests.cpp',
+			'VeroScript/Private/Tests/VeroScriptPackageTests.cpp',
+			'VeroScriptInterop/Private/Tests/VeroScriptInteropExtendedTests.cpp',
+			'VeroScriptTooling/Private/Tests/VeroScriptLspStdioTests.cpp',
+		):
+			text = (REPO / rel).read_text(encoding='utf-8')
+			self.assertNotIn('VSB2', text, f'Stray VSB2 reference in {rel}')
+
+	def test_layer3_package_format_vspk_1_1(self):
+		pkg_hdr = (REPO / 'VeroScript/Public/VeroScriptPackage.h').read_text(encoding='utf-8')
+		self.assertIn('VEROSCRIPT_PACKAGE_MAGIC = 0x4B505356u', pkg_hdr)
+		self.assertIn('VEROSCRIPT_PACKAGE_FORMAT_MAJOR = 1;', pkg_hdr)
+		self.assertIn('VEROSCRIPT_PACKAGE_FORMAT_MINOR = 1;', pkg_hdr)
+
+	def test_layer4_c_interop_abi_parity(self):
+		hdr = (REPO / 'VeroScriptInterop/Public/VeroScriptInterop.h').read_text(encoding='utf-8')
+		m_abi = re.search(r'#define\s+VS_INTEROP_ABI_VERSION\s+UINT32_C\((0x[0-9A-Fa-f]+)\)', hdr)
+		self.assertIsNotNone(m_abi)
+		abi_hex = m_abi.group(1).lower()
+		self.assertEqual(abi_hex, '0x00000102')
+
+		java_rt = (REPO / 'Extensions/Language/Java/VeroScriptJava/src/main/java/org/veroscript/VeroScriptRuntime.java').read_text(encoding='utf-8')
+		self.assertIn(abi_hex, java_rt.lower())
+
+		def_lines = [
+			line.strip()
+			for line in (REPO / 'VeroScriptInterop/Private/VeroScriptInterop.def').read_text(encoding='utf-8').splitlines()
+			if line.strip().startswith('vs_interop_')
+		]
+		c_test = (REPO / 'VeroScriptInterop/Private/Tests/VeroScriptInteropCHeaderTest.c').read_text(encoding='utf-8')
+		self.assertTrue(len(def_lines) > 0)
+		for sym in def_lines:
+			self.assertIn(sym, hdr, f'Missing header declaration for {sym}')
+			base_sym = re.sub(r'_abi\d+$', '', sym)
+			self.assertTrue(sym in c_test or base_sym in c_test, f'Missing C header test parity for {sym}')
+
+	def test_layer5_core_auto_hash_contracts_present(self):
+		cmake = (REPO / 'VeroScript/CMakeLists.txt').read_text(encoding='utf-8')
+		for macro in (
+			'VEROSCRIPT_JIT_PUBLIC_ABI',
+			'VEROSCRIPT_CORE_IMPLEMENTATION_ID',
+			'VEROSCRIPT_NATIVE_EXTENSION_CONTRACT',
+		):
+			self.assertIn(macro, cmake)
+
+	def test_layer6_manifests_schemas_and_registry_docs(self):
+		contracts = (REPO / 'VeroScriptPackageManager/Public/VeroScriptPackageContracts.h').read_text(encoding='utf-8')
+		m_lock = re.search(r'PackageLockFormatVersion\[\]\s*=\s*"([^"]+)"', contracts)
+		self.assertIsNotNone(m_lock)
+
+		expected_schemas = {
+			'VeroScriptApplication/Resources/Schemas/veroscript-app.schema.json': '0.1.1',
+			'VeroScriptApplication/Resources/Schemas/veroscript-app.files.schema.json': '0.1.1',
+			'VeroScriptApplication/Resources/Schemas/veroscript-runtime.schema.json': '0.1.1',
+			'VeroScriptBuild/Resources/Schemas/veroscript-build.schema.json': '0.1.1',
+			'VeroScriptPackageManager/Resources/Schemas/veroscript-lock.schema.json': m_lock.group(1),
+		}
+		for rel, expected_ver in expected_schemas.items():
+			schema = json.loads((REPO / rel).read_text(encoding='utf-8'))
+			self.assertEqual(schema['properties']['formatVersion']['const'], expected_ver, f'Schema mismatch in {rel}')
+
+		cpp_cache = (REPO / 'Extensions/Language/Cpp/VeroScriptCpp/Private/VeroScriptEngineInternal.cpp').read_text(encoding='utf-8')
+		self.assertIn('vs-env-proof-v1', cpp_cache)
+
+		for locale in ('en-US', 'fr-FR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW'):
+			doc = REPO / f'Resources/Docs/Developer/{locale}/version-contracts.md'
+			self.assertTrue(doc.is_file(), f'Missing centralized contract doc for {locale}')
+			text = doc.read_text(encoding='utf-8')
+			self.assertIn('VSBC', text)
+			self.assertIn('0x00000102', text)
+			self.assertIn('1.1', text)
+
+
+if __name__ == '__main__':
+	unittest.main()

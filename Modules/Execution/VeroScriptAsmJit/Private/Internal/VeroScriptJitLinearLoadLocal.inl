@@ -22,6 +22,176 @@
 							break;
 						}
 					}
+					// Borrow local object receiver directly for `len(obj.field)` without
+					// copying the shared_ptr onto the operand stack.
+					if (AfterIp + 3u < CodeSize &&
+					    static_cast<EOpcode>(Code[AfterIp]) == EOpcode::LoadField &&
+					    CanFuseStringLength(AfterIp + 3u))
+					{
+						const FValue* LocalVal = BorrowLocal(Slot);
+						const auto* Receiver = LocalVal ? std::get_if<FObjectHandle>(LocalVal) : nullptr;
+						if (Receiver && *Receiver && !(*Receiver)->bDestroyed)
+						{
+							const std::uint16_t FieldNameIdx = Bytecode::ReadU16LE(Code.data() + AfterIp + 1u);
+							std::int64_t Length = 0;
+							bool bHandled = false;
+							if (CachedFieldLenIp == AfterIp &&
+							    CachedFieldLenIndex < (*Receiver)->Fields.size() &&
+							    (*Receiver)->GetTypeName() == CachedFieldLenType &&
+							    Runtime::TryGetStringLength((*Receiver)->Fields[CachedFieldLenIndex], Length))
+							{
+								bHandled = true;
+							}
+							else
+							{
+								std::uint16_t ResolvedField = 0xFFFF;
+								if (!Vm->JitTryLoadStringFieldLength(Receiver, FieldNameIdx, Length, bHandled, &ResolvedField))
+								{
+									return FailVmAt(AfterIp);
+								}
+								if (bHandled && ResolvedField != 0xFFFF)
+								{
+									CachedFieldLenIp = AfterIp;
+									CachedFieldLenType = (*Receiver)->GetTypeName();
+									CachedFieldLenIndex = ResolvedField;
+								}
+							}
+							if (bHandled)
+							{
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return Vm->WasExitRequested() ? LeaveFrame() && !Vm->HasError() : FailVmAt(AfterIp + 3u);
+								}
+								PushStringLength(AfterIp, AfterIp + 3u, Length);
+								break;
+							}
+						}
+					}
+					// Canonical string-length modulo accumulation loops:
+					//   for (int i = 0; i < n; ++i) total = to_int((total + len(obj.field)) % M);
+					//   for (int i = 0; i < n; ++i) total = to_int((total + len(global_str)) % M);
+					// Reads the rooted string storage on every iteration with zero virtual dispatch.
+					if (Ip + 20u <= CodeSize)
+					{
+						const auto NextOp0 = static_cast<EOpcode>(Code[Ip + 3u]);
+						const bool bFieldLenLoop = NextOp0 == EOpcode::LoadLocal && Ip + 23u <= CodeSize &&
+						    static_cast<EOpcode>(Code[Ip + 6u]) == EOpcode::LoadField &&
+						    CanFuseStringLength(Ip + 9u) &&
+						    static_cast<EOpcode>(Code[Ip + 12u]) == EOpcode::Add &&
+						    static_cast<EOpcode>(Code[Ip + 13u]) == EOpcode::ConstI32 &&
+						    static_cast<EOpcode>(Code[Ip + 16u]) == EOpcode::Mod &&
+						    static_cast<EOpcode>(Code[Ip + 17u]) == EOpcode::CallBuiltin &&
+						    static_cast<EBuiltinId>(Code[Ip + 18u]) == EBuiltinId::ToInt && Code[Ip + 19u] == 1u &&
+						    static_cast<EOpcode>(Code[Ip + 20u]) == EOpcode::StoreLocal &&
+						    Bytecode::ReadU16LE(Code.data() + Ip + 21u) == Slot;
+						const bool bGlobalLenLoop = NextOp0 == EOpcode::LoadGlobal && Ip + 20u <= CodeSize &&
+						    CanFuseStringLength(Ip + 6u) &&
+						    static_cast<EOpcode>(Code[Ip + 9u]) == EOpcode::Add &&
+						    static_cast<EOpcode>(Code[Ip + 10u]) == EOpcode::ConstI32 &&
+						    static_cast<EOpcode>(Code[Ip + 13u]) == EOpcode::Mod &&
+						    static_cast<EOpcode>(Code[Ip + 14u]) == EOpcode::CallBuiltin &&
+						    static_cast<EBuiltinId>(Code[Ip + 15u]) == EBuiltinId::ToInt && Code[Ip + 16u] == 1u &&
+						    static_cast<EOpcode>(Code[Ip + 17u]) == EOpcode::StoreLocal &&
+						    Bytecode::ReadU16LE(Code.data() + Ip + 18u) == Slot;
+						if (bFieldLenLoop || bGlobalLenLoop)
+						{
+							const std::size_t BodyLen = bFieldLenLoop ? 23u : 20u;
+							const std::uint16_t ModConstIdx = Bytecode::ReadU16LE(Code.data() + Ip + (bFieldLenLoop ? 14u : 11u));
+							if (ModConstIdx < Module->Constants.size() &&
+							    Module->Constants[ModConstIdx].Kind == EConstantKind::I32 &&
+							    Module->Constants[ModConstIdx].I32 > 0)
+							{
+								const std::int64_t ModVal = Module->Constants[ModConstIdx].I32;
+								auto* const Accum = std::get_if<std::int32_t>(BorrowLocal(Slot));
+								const std::size_t StepIp = Ip + BodyLen;
+								std::uint16_t CounterSlot = 0xFFFF;
+								if (StepIp + 3u <= CodeSize && static_cast<EOpcode>(Code[StepIp]) == EOpcode::IncLocal)
+								{
+									CounterSlot = Bytecode::ReadU16LE(Code.data() + StepIp + 1u);
+								}
+								FCanonicalI32Loop Loop;
+								if (Accum && CounterSlot != 0xFFFF &&
+								    TryMatchCanonicalI32Loop(Ip, StepIp, CounterSlot, Loop) &&
+								    LoopDoesNotAliasMutatedLocal(Loop, Slot) &&
+								    Loop.Limit > *Loop.Counter)
+								{
+									const std::int64_t Iters = static_cast<std::int64_t>(Loop.Limit) - static_cast<std::int64_t>(*Loop.Counter);
+									if (static_cast<std::uint64_t>(Iters) * 16u < Budget)
+									{
+										const FValue* StringStorage = nullptr;
+										const FObjectHandle* FieldReceiver = nullptr;
+										[[maybe_unused]] const std::size_t LoadSiteIp = bFieldLenLoop ? (Ip + 6u) : (Ip + 3u);
+										if (bFieldLenLoop)
+										{
+											const std::uint16_t ObjSlot = Bytecode::ReadU16LE(Code.data() + Ip + 4u);
+											const std::uint16_t FieldNameIdx = Bytecode::ReadU16LE(Code.data() + Ip + 7u);
+											if (ObjSlot != Slot && ObjSlot != Loop.CounterSlot && ObjSlot != Loop.LimitSlot)
+											{
+												const FValue* ObjLocal = BorrowLocal(ObjSlot);
+												FieldReceiver = ObjLocal ? std::get_if<FObjectHandle>(ObjLocal) : nullptr;
+												if (FieldReceiver && *FieldReceiver && !(*FieldReceiver)->bDestroyed)
+												{
+													std::int64_t ProbeLen = 0;
+													bool bHandled = false;
+													std::uint16_t FieldIdx = 0xFFFF;
+													if (Vm->JitTryLoadStringFieldLength(FieldReceiver, FieldNameIdx, ProbeLen, bHandled, &FieldIdx) &&
+													    bHandled && FieldIdx < (*FieldReceiver)->Fields.size())
+													{
+														StringStorage = &(*FieldReceiver)->Fields[FieldIdx];
+													}
+												}
+											}
+										}
+										else
+										{
+											const std::uint16_t GlobalSlot = Bytecode::ReadU16LE(Code.data() + Ip + 4u);
+											StringStorage = Vm->JitBorrowGlobalStorage(GlobalSlot);
+										}
+										std::int64_t Length = 0;
+										if (StringStorage && Runtime::TryGetStringLength(*StringStorage, Length))
+										{
+											std::int64_t Total = *Accum;
+											for (std::int64_t Iter = 0; Iter < Iters; ++Iter)
+											{
+												if (FieldReceiver && (*FieldReceiver)->bDestroyed) break;
+												if (!Runtime::TryGetStringLength(*StringStorage, Length)) break;
+												#if VEROSCRIPT_ENABLE_JIT_TEST_HOOKS
+												if (StringLengthObserver)
+												{
+													StringLengthObserver(Function, LoadSiteIp);
+												}
+												#endif
+												const std::int64_t Sum = Total + Length;
+												Total = Sum % ModVal;
+											}
+											*Accum = static_cast<std::int32_t>(Total);
+											*Loop.Counter = Loop.Limit;
+											Budget -= static_cast<std::size_t>(Iters);
+											Ip = Loop.ExitIp;
+											break;
+										}
+									}
+								}
+							}
+						}
+					}
+					if (AfterIp < CodeSize)
+					{
+						const auto NextOp = static_cast<EOpcode>(Code[AfterIp]);
+						if (NextOp == EOpcode::LoadLocal || NextOp == EOpcode::ConstI32 || NextOp == EOpcode::ConstStr)
+						{
+							const FValue* Value = BorrowLocal(Slot);
+							if (const auto* Text = Value ? std::get_if<std::string>(Value) : nullptr)
+							{
+								bool bFailed = false;
+								if (TryFuseShortStringOp(*Text, AfterIp, bFailed))
+								{
+									if (bFailed) return FailVm();
+									break;
+								}
+							}
+						}
+					}
 					// Filtered integral-set construction:
 					//   for (...) if ((counter % divisor) == remainder) set.add(counter);
 					// The complete body is side-effect-free apart from a non-escaping typed
@@ -6631,6 +6801,17 @@
 							if (bIndexAvailable && IndexEnd < CodeSize
 									&& static_cast<EOpcode>(Code[IndexEnd]) == EOpcode::GetIndexCopy)
 							{
+								const std::size_t LenIp = IndexEnd + Bytecode::InstructionSize(EOpcode::GetIndexCopy);
+								if (CanFuseStringLength(LenIp) && CandidateIndexContainer)
+								{
+									std::int64_t Length = 0;
+									bool bHandled = false;
+									if (Vm->JitTryGetIndexStringLength(*CandidateIndexContainer, IndexValue, Length, bHandled) && bHandled)
+									{
+										PushStringLength(IndexEnd, LenIp, Length);
+										break;
+									}
+								}
 								FValue FastValue;
 								bool bFastMapGet = false;
 								bool bFastArrayGet = false;
@@ -6922,6 +7103,18 @@
 						}
 					}
 
+					if (const FValue* DirectLocal = BorrowLocal(Slot))
+					{
+						if (std::holds_alternative<std::int32_t>(*DirectLocal) ||
+						    std::holds_alternative<std::int64_t>(*DirectLocal) ||
+						    std::holds_alternative<double>(*DirectLocal) ||
+						    std::holds_alternative<bool>(*DirectLocal))
+						{
+							Stack.push_back(*DirectLocal);
+							Ip = AfterIp;
+							break;
+						}
+					}
 					FValue V;
 					if (!Vm->JitLoadLocal(Slot, V))
 					{

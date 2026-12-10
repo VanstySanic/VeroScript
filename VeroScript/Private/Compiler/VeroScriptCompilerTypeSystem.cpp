@@ -245,8 +245,55 @@ namespace VeroScript
 		{
 			return true;
 		}
+		const std::string TargetSlotStripped(Runtime::StripTrailingConstQualifier(TargetTypeName));
+		const std::string SourceSlotStripped(Runtime::StripTrailingConstQualifier(SourceTypeName));
+		if (TargetSlotStripped != TargetTypeName || SourceSlotStripped != SourceTypeName)
+		{
+			return EmitValueCoercionBetweenTypes(
+			    Emitter, TargetSlotStripped, SourceSlotStripped, Location, bAllowExplicitConstructor, bSourceIsConst);
+		}
+		const bool bTargetObjConst = Runtime::HasLeadingConstQualifier(TargetTypeName);
+		const bool bSourceObjConst = Runtime::HasLeadingConstQualifier(SourceTypeName);
+		if (bSourceObjConst && !bTargetObjConst && IsObjectHandleType(TargetTypeName, CurrentModulePath))
+		{
+			ReportErrorId(
+			    "diag.cannot_convert_to",
+			    Location,
+			    {DisplayTypeName(SourceTypeName), DisplayTypeName(TargetTypeName)});
+			return false;
+		}
+		if (bTargetObjConst)
+		{
+			const std::string UnconstTarget(Runtime::StripLeadingConstQualifier(TargetTypeName));
+			const std::string UnconstSource(
+			    bSourceObjConst ? Runtime::StripLeadingConstQualifier(SourceTypeName) : std::string_view(SourceTypeName));
+			return EmitValueCoercionBetweenTypes(
+			    Emitter, UnconstTarget, UnconstSource, Location, bAllowExplicitConstructor, bSourceIsConst);
+		}
 		if (SourceTypeName == TargetTypeName)
 		{
+			return true;
+		}
+		if (IsWeakReadOnlyWidening(TargetTypeName, SourceTypeName))
+		{
+			std::string WeakTargetLinkage;
+			std::uint16_t WeakTargetIndex = 0;
+			if (!EnsureStructTypeResolved(TargetTypeName, WeakTargetLinkage, &WeakTargetIndex, Location))
+			{
+				return false;
+			}
+			const std::uint16_t SourceTemp = AllocateAssignTemp();
+			const std::uint16_t TargetTemp = AllocateAssignTemp();
+			const std::uint16_t SlotNameIndex = AddString("slot");
+			Emitter.EmitU16Operand(EOpcode::StoreLocal, SourceTemp);
+			Emitter.EmitU16Operand(EOpcode::NewObject, WeakTargetIndex);
+			Emitter.EmitU16Operand(EOpcode::StoreLocal, TargetTemp);
+			Emitter.EmitU16Operand(EOpcode::LoadLocal, TargetTemp);
+			Emitter.EmitU16Operand(EOpcode::LoadLocal, SourceTemp);
+			Emitter.EmitU16Operand(EOpcode::LoadField, SlotNameIndex);
+			Emitter.EmitU16Operand(EOpcode::StoreField, SlotNameIndex);
+			Emitter.Emit(EOpcode::Pop);
+			Emitter.EmitU16Operand(EOpcode::LoadLocal, TargetTemp);
 			return true;
 		}
 		if (TargetTypeName == "variant")
@@ -785,6 +832,27 @@ namespace VeroScript
 		{
 			return SourceTypeName == TargetTypeName;
 		}
+		// Strip outermost slot-level ` const` when checking by-value assignability.
+		const std::string TargetSlotStripped(Runtime::StripTrailingConstQualifier(TargetTypeName));
+		const std::string SourceSlotStripped(Runtime::StripTrailingConstQualifier(SourceTypeName));
+		if (TargetSlotStripped != TargetTypeName || SourceSlotStripped != SourceTypeName)
+		{
+			return CanAssignBetweenTypes(TargetSlotStripped, SourceSlotStripped, bAllowUserDefinedConversions);
+		}
+		const bool bTargetObjConst = Runtime::HasLeadingConstQualifier(TargetTypeName);
+		const bool bSourceObjConst = Runtime::HasLeadingConstQualifier(SourceTypeName);
+		if (bSourceObjConst && !bTargetObjConst && IsObjectHandleType(TargetTypeName, CurrentModulePath))
+		{
+			// Never allow removing object-level `const` (e.g. `const C` -> `C`).
+			return false;
+		}
+		if (bTargetObjConst)
+		{
+			const std::string UnconstTarget(Runtime::StripLeadingConstQualifier(TargetTypeName));
+			const std::string UnconstSource(
+			    bSourceObjConst ? Runtime::StripLeadingConstQualifier(SourceTypeName) : std::string_view(SourceTypeName));
+			return CanAssignBetweenTypes(UnconstTarget, UnconstSource, bAllowUserDefinedConversions);
+		}
 		if (SourceTypeName == TargetTypeName)
 		{
 			return true;
@@ -903,6 +971,10 @@ namespace VeroScript
 		const std::string QualifiedTarget = CanonicalTypeNameForCoercion(NormalizedTarget);
 		const std::string QualifiedSource = CanonicalTypeNameForCoercion(NormalizedSource);
 		if (QualifiedTarget == QualifiedSource)
+		{
+			return true;
+		}
+		if (IsWeakReadOnlyWidening(QualifiedTarget, QualifiedSource))
 		{
 			return true;
 		}
@@ -1508,6 +1580,162 @@ namespace VeroScript
 		return {};
 	}
 
+	bool VeroScriptCompiler::IsObjectHandleType(
+	    const std::string& UnqualifiedTypeName,
+	    const std::string& ReferenceModulePath) const
+	{
+		if (UnqualifiedTypeName.empty() || UnqualifiedTypeName == "void" || UnqualifiedTypeName == "auto" || UnqualifiedTypeName == "variant" || UnqualifiedTypeName == "nullptr" || Runtime::IsPrimitiveValueTypeName(UnqualifiedTypeName) || Runtime::IsFunctionTypeName(UnqualifiedTypeName) || Runtime::IsNativeArrayTypeName(UnqualifiedTypeName) || Runtime::IsDynamicArrayTypeName(UnqualifiedTypeName) || Runtime::IsCommonContainerTypeName(UnqualifiedTypeName) || Runtime::IsReferenceTypeName(UnqualifiedTypeName))
+		{
+			return false;
+		}
+		const std::string BaseGeneric = GenericTemplateBaseLinkage(UnqualifiedTypeName);
+		const std::string SimpleName = BaseGeneric.empty()
+		    ? UnqualifiedTypeName.substr(FindLinkageIdentityStart(UnqualifiedTypeName))
+		    : BaseGeneric.substr(FindLinkageIdentityStart(BaseGeneric));
+		const std::string HeadName = SimpleName.substr(0, SimpleName.find('<'));
+		// Builtin wrappers (`handle`/`shared`, `weak`, `optional`, `pair`, reflection infos)
+		// use value-wrapper outer const rules.
+		if (HeadName == "handle" || HeadName == "shared" || HeadName == "weak" || HeadName == "optional" || HeadName == "pair" || HeadName == "task" || HeadName == "channel")
+		{
+			return false;
+		}
+		if (IsEnumTypeName(UnqualifiedTypeName) || IsStructType(UnqualifiedTypeName))
+		{
+			return false;
+		}
+		if (IsInterfaceTypeName(UnqualifiedTypeName))
+		{
+			return true;
+		}
+		if (IsClassOrStructType(UnqualifiedTypeName))
+		{
+			return true;
+		}
+		if (ActiveBindings)
+		{
+			if (const FHostTypeDesc* Host = ActiveBindings->FindType(UnqualifiedTypeName))
+			{
+				return Host->Kind == EHostTypeKind::Class;
+			}
+		}
+		const std::string Linkage = ResolveTypeLinkageName(UnqualifiedTypeName, ReferenceModulePath);
+		if (!Linkage.empty() && Linkage != UnqualifiedTypeName)
+		{
+			if (IsStructType(Linkage) || IsEnumTypeName(Linkage))
+			{
+				return false;
+			}
+			if (IsInterfaceTypeName(Linkage) || IsClassOrStructType(Linkage))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool VeroScriptCompiler::IsBuiltinHandleTypeName(
+	    const std::string& TypeName,
+	    std::string* OutPayloadType) const
+	{
+		const std::string Unconst(Runtime::StripAllConstQualifiers(TypeName));
+		std::string Base = GenericTemplateBaseLinkage(Unconst);
+		std::vector<std::string> Args;
+		if (!Base.empty())
+		{
+			Args = DecodeGenericConcreteTypes(Unconst);
+		}
+		else if (!SplitUserGenericTypeApp(Unconst, Base, Args))
+		{
+			return false;
+		}
+		const std::string SimpleBase = Base.substr(FindLinkageIdentityStart(Base));
+		if ((SimpleBase != "handle" && SimpleBase != "shared") || Args.size() != 1)
+		{
+			return false;
+		}
+		bool bBuiltinExists = false;
+		for (const FClassDecl& Decl : BuiltinClassTemplates)
+		{
+			if (Decl.Name == "handle")
+			{
+				bBuiltinExists = true;
+				break;
+			}
+		}
+		if (!bBuiltinExists)
+		{
+			return false;
+		}
+		if (OutPayloadType)
+		{
+			*OutPayloadType = Args[0];
+		}
+		return true;
+	}
+
+	bool VeroScriptCompiler::IsWeakReadOnlyWidening(
+	    const std::string& TargetTypeName,
+	    const std::string& SourceTypeName) const
+	{
+		const auto ExtractWeakArg = [this](const std::string& Name, std::string& OutArg) -> bool
+		{
+			const std::string Unconst(Runtime::StripAllConstQualifiers(Name));
+			std::string Base = GenericTemplateBaseLinkage(Unconst);
+			std::vector<std::string> Args;
+			if (!Base.empty())
+			{
+				Args = DecodeGenericConcreteTypes(Unconst);
+			}
+			else if (!SplitUserGenericTypeApp(Unconst, Base, Args))
+			{
+				return false;
+			}
+			const std::string SimpleBase = Base.substr(FindLinkageIdentityStart(Base));
+			if (SimpleBase != "weak" || Args.size() != 1)
+			{
+				return false;
+			}
+			OutArg = Args[0];
+			return true;
+		};
+		std::string TargetArg;
+		std::string SourceArg;
+		if (!ExtractWeakArg(TargetTypeName, TargetArg) || !ExtractWeakArg(SourceTypeName, SourceArg))
+		{
+			return false;
+		}
+		if (!Runtime::HasLeadingConstQualifier(TargetArg) || Runtime::HasLeadingConstQualifier(SourceArg))
+		{
+			return false;
+		}
+		const std::string UnconstTarget(Runtime::StripLeadingConstQualifier(TargetArg));
+		return CanonicalTypeNameForCoercion(UnconstTarget) == CanonicalTypeNameForCoercion(SourceArg);
+	}
+
+	VeroScriptCompiler::FNormalizedTypeQualifiers VeroScriptCompiler::NormalizeTypeQualifiers(
+	    const std::string& TypeName,
+	    const bool bExtraSlotConst,
+	    const std::string& ReferenceModulePath) const
+	{
+		FNormalizedTypeQualifiers Out;
+		const bool bLeading = Runtime::HasLeadingConstQualifier(TypeName);
+		const bool bTrailing = Runtime::HasTrailingConstQualifier(TypeName);
+		const std::string Unqualified(Runtime::StripAllConstQualifiers(TypeName));
+		Out.BaseType = Unqualified;
+		Out.bIsObjectHandle = IsObjectHandleType(Unqualified, ReferenceModulePath);
+		if (Out.bIsObjectHandle)
+		{
+			Out.bObjectConst = bLeading;
+			Out.bSlotConst = bTrailing || bExtraSlotConst;
+		}
+		else
+		{
+			Out.bObjectConst = false;
+			Out.bSlotConst = bLeading || bTrailing || bExtraSlotConst;
+		}
+		return Out;
+	}
+
 	std::string VeroScriptCompiler::QualifyTypeName(
 	    const std::string& TypeName,
 	    const std::string& ReferenceModulePath) const
@@ -1516,20 +1744,55 @@ namespace VeroScript
 		{
 			return TypeName;
 		}
-		{
-			const std::string Expanded = ExpandUserTypeAlias(TypeName, ReferenceModulePath);
-			if (Expanded != TypeName)
-			{
-				return QualifyTypeName(Expanded, ReferenceModulePath);
-			}
-		}
 		if (TypeName.rfind("const ref ", 0) == 0)
 		{
-			return "const ref " + QualifyTypeName(TypeName.substr(10), ReferenceModulePath);
+			const std::string Inner = QualifyTypeName(TypeName.substr(10), ReferenceModulePath);
+			const auto Norm = NormalizeTypeQualifiers(Inner, true, ReferenceModulePath);
+			return "const ref " + Norm.ValueType();
 		}
 		if (TypeName.rfind("ref ", 0) == 0)
 		{
-			return "ref " + QualifyTypeName(TypeName.substr(4), ReferenceModulePath);
+			const std::string Inner = QualifyTypeName(TypeName.substr(4), ReferenceModulePath);
+			const auto Norm = NormalizeTypeQualifiers(Inner, false, ReferenceModulePath);
+			return (Norm.bSlotConst ? "const ref " : "ref ") + Norm.ValueType();
+		}
+		if (Runtime::HasLeadingConstQualifier(TypeName) || Runtime::HasTrailingConstQualifier(TypeName))
+		{
+			const bool bLeading = Runtime::HasLeadingConstQualifier(TypeName);
+			const bool bTrailing = Runtime::HasTrailingConstQualifier(TypeName);
+			const std::string InnerRaw(Runtime::StripAllConstQualifiers(TypeName));
+			const std::string QualifiedInner = QualifyTypeName(InnerRaw, ReferenceModulePath);
+			// Re-compose qualifiers after alias expansion (an alias may already carry const!).
+			const bool bCombinedLeading = bLeading || Runtime::HasLeadingConstQualifier(QualifiedInner);
+			const bool bCombinedTrailing = bTrailing || Runtime::HasTrailingConstQualifier(QualifiedInner);
+			const std::string BaseInner(Runtime::StripAllConstQualifiers(QualifiedInner));
+			if (BaseInner == "auto" || BaseInner == "void")
+			{
+				std::string Out = bCombinedLeading ? ("const " + BaseInner) : BaseInner;
+				if (bCombinedTrailing) Out += " const";
+				return Out;
+			}
+			const bool bIsHandle = IsObjectHandleType(BaseInner, ReferenceModulePath);
+			if (bIsHandle)
+			{
+				std::string Out = bCombinedLeading ? ("const " + BaseInner) : BaseInner;
+				if (bCombinedTrailing) Out += " const";
+				return Out;
+			}
+			// Value type: leading and trailing const normalize to trailing slot ` const`.
+			return (bCombinedLeading || bCombinedTrailing) ? (BaseInner + " const") : BaseInner;
+		}
+		{
+			const bool bHadErrorBefore = bHasError;
+			const std::string Expanded = ExpandUserTypeAlias(TypeName, ReferenceModulePath);
+			if ((!bHadErrorBefore && bHasError) || Expanded == TypeName)
+			{
+				// Do not re-enter QualifyTypeName if alias expansion reported a cycle/error.
+			}
+			else
+			{
+				return QualifyTypeName(Expanded, ReferenceModulePath);
+			}
 		}
 		if (Runtime::IsFunctionTypeName(TypeName))
 		{

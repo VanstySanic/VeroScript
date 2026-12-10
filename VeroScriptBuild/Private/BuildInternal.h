@@ -53,6 +53,7 @@ namespace VeroScript::Build::Detail
 	std::vector<J> ArtifactReferences(const J& Target);
 	std::set<std::string> References(const J&);
 	Application::FProtectionOptions Protection(const J&, bool Content);
+	std::string ResolveLauncherTemplate(const J& Platform, const FServices& Services);
 	void RunBuiltinStep(const std::string&, const FStepContext&, const FServices&, std::optional<FCompileInputSnapshot>&);
 }
 namespace VeroScript::Build
@@ -62,7 +63,7 @@ namespace VeroScript::Build
 		FBuildRequest Request;
 		FServices Services;
 		Detail::J Configuration, Targets, Platform;
-		std::string PlatformId, OutputRoot, Identity;
+		std::string PlatformId, OutputRoot, Identity, CompileEnvironmentKey;
 		std::vector<std::string> Order;
 		std::map<std::string, std::string> Inputs;
 		std::map<std::string, std::string> ProviderIdentities;

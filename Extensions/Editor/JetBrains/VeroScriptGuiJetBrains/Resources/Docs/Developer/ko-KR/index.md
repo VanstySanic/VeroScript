@@ -68,7 +68,7 @@ python -B Resources/Tools/check-static.py
 Windows에서는 `gradlew.bat`, POSIX에서는 필요시 `bash ./gradlew`를 사용합니다.
 `-PlocalIdePath=/absolute/path/to/Rider`로 설치된 SDK를 선택합니다. 명시적 루트 작업은
 모든 하위 프로젝트 테스트를 실수로 선택하는 일을 방지합니다. GUI 출력은 독립적인
-`VeroScriptGuiJetBrains-0.4.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
+`VeroScriptGuiJetBrains-0.5.1.zip`입니다. 통합 IDE 패키징은 GuiJetBrains를 독립 제품으로 등록하고,
 기본 플러그인도 빌드한 뒤 각 제품 버전에 맞춰 두 로컬 ZIP을 함께 검증합니다.
 독립 개발 빌드에는 위 명령을 계속 사용할 수 있습니다.
 

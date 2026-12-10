@@ -55,6 +55,7 @@ namespace VeroScript::Sdl3
 		std::vector<std::weak_ptr<FInputStore>> Inputs;
 		std::vector<std::weak_ptr<INativePump>> NativePumps;
 		std::atomic<std::uint64_t> PendingCallbacks{0};
+		std::uint32_t WakeEventType = 0;
 		bool bEventsInitialized = false, bVideoInitialized = false, bControllersInitialized = false,
 			 bAudioInitialized = false;
 

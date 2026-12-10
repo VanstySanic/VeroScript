@@ -728,11 +728,108 @@ namespace
 			    "writer failure, exception, cancellation or provider rejection did not preserve publication: " + Error.Code);
 		}
 	}
+	std::string MinimalPeBinary(std::uint16_t Machine, std::string_view Tag)
+	{
+		std::string Bytes(256, '\0');
+		Bytes[0] = 'M';
+		Bytes[1] = 'Z';
+		const std::uint32_t PeOffset = 64;
+		Bytes[60] = static_cast<char>(PeOffset & 0xffu);
+		Bytes[64] = 'P';
+		Bytes[65] = 'E';
+		Bytes[68] = static_cast<char>(Machine & 0xffu);
+		Bytes[69] = static_cast<char>((Machine >> 8) & 0xffu);
+		const std::uint16_t OptionalSize = 152;
+		Bytes[84] = static_cast<char>(OptionalSize & 0xffu);
+		Bytes[85] = static_cast<char>((OptionalSize >> 8) & 0xffu);
+		const bool Wide = (Machine == 0x8664 || Machine == 0xaa64);
+		const std::uint16_t Magic = Wide ? 0x20bu : 0x10bu;
+		Bytes[88] = static_cast<char>(Magic & 0xffu);
+		Bytes[89] = static_cast<char>((Magic >> 8) & 0xffu);
+		const std::size_t DirOffset = 88 + (Wide ? 112 : 96);
+		Bytes[DirOffset - 4] = 16; // NumberOfRvaAndSizes
+		for (std::size_t I = 0; I < Tag.size() && 240 + I < Bytes.size(); ++I)
+		{
+			Bytes[240 + I] = Tag[I];
+		}
+		return Bytes;
+	}
+	std::string MinimalElfBinary(bool Wide, std::uint16_t Machine, std::string_view Tag)
+	{
+		std::string Bytes(192, '\0');
+		Bytes[0] = 0x7f;
+		Bytes[1] = 'E';
+		Bytes[2] = 'L';
+		Bytes[3] = 'F';
+		Bytes[4] = Wide ? 2 : 1; // ELFCLASS
+		Bytes[5] = 1;            // ELFDATA2LSB
+		Bytes[6] = 1;            // EV_CURRENT
+		Bytes[16] = 3;           // ET_DYN
+		Bytes[18] = static_cast<char>(Machine & 0xffu);
+		Bytes[19] = static_cast<char>((Machine >> 8) & 0xffu);
+		Bytes[20] = 1; // EV_CURRENT
+		if (Wide)
+		{
+			Bytes[32] = 64; // e_phoff
+			Bytes[52] = 64; // e_ehsize
+			Bytes[54] = 56; // e_phentsize
+			Bytes[56] = 1;  // e_phnum
+		}
+		else
+		{
+			Bytes[28] = 52; // e_phoff
+			Bytes[40] = 52; // e_ehsize
+			Bytes[42] = 32; // e_phentsize
+			Bytes[44] = 1;  // e_phnum
+		}
+		for (std::size_t I = 0; I < Tag.size() && 160 + I < Bytes.size(); ++I)
+		{
+			Bytes[160 + I] = Tag[I];
+		}
+		return Bytes;
+	}
+	std::string MinimalMachOBinary(std::uint32_t CpuType, std::string_view Tag)
+	{
+		std::string Bytes(128, '\0');
+		const std::uint32_t Magic = 0xfeedfacfu;
+		for (unsigned I = 0; I < 4; ++I)
+		{
+			Bytes[I] = static_cast<char>((Magic >> (I * 8)) & 0xffu);
+			Bytes[4 + I] = static_cast<char>((CpuType >> (I * 8)) & 0xffu);
+		}
+		for (std::size_t I = 0; I < Tag.size() && 64 + I < Bytes.size(); ++I)
+		{
+			Bytes[64 + I] = Tag[I];
+		}
+		return Bytes;
+	}
+	std::string HostMinimalLauncher(std::string_view Tag)
+	{
+		const auto Host = J::parse(A::HostApplicationTargetJson());
+		const auto Os = Host.at("os").get<std::string>();
+		const auto Arch = Host.at("arch").get<std::string>();
+		if (Os == "windows")
+		{
+			const std::uint16_t Machine = Arch == "arm64" ? 0xaa64u : Arch == "x86" ? 0x014cu : 0x8664u;
+			return MinimalPeBinary(Machine, Tag);
+		}
+		if (Os == "linux")
+		{
+			const bool Wide = Arch != "x86" && Arch != "arm";
+			const std::uint16_t Machine = Arch == "arm64" ? 183u : Arch == "x86" ? 3u : Arch == "riscv64" ? 243u : 62u;
+			return MinimalElfBinary(Wide, Machine, Tag);
+		}
+		const std::uint32_t Cpu = Arch == "arm64" ? 0x0100000cu : 0x01000007u;
+		return MinimalMachOBinary(Cpu, Tag);
+	}
 	void LauncherInputs(const fs::path& Root)
 	{
 		Write(Root / "main.vs", "int main() { return 0; }");
-		Write(Root / "templates/first.bin", "first launcher");
-		Write(Root / "templates/second.bin", "second launcher");
+		const auto First = HostMinimalLauncher("first");
+		const auto Second = HostMinimalLauncher("second");
+		const auto Changed = HostMinimalLauncher("changed");
+		Write(Root / "templates/first.bin", First);
+		Write(Root / "templates/second.bin", Second);
 		const J C = {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"}, {"defaultTargets", {"bundle"}},
 		    {"targets", {{"application", {{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "launcher.inputs"}, {"options", {{"version", "0.1.1"}}}, {"output", "app.vsapp"}}}, {"bundle", {{"kind", "bundle"}, {"application", {{"target", "application"}, {"output", "main"}}}, {"layout", "directory"}, {"launcher", {{"mode", "generated"}, {"output", "entry.bin"}}}, {"output", "app"}}}}}};
 		Write(Root / "veroscript-build.json", C.dump());
@@ -758,13 +855,13 @@ namespace
 				Rebuilt = !T.Cached;
 				std::ifstream I(PathUtil::FromUtf8(T.Artifacts.front().Path) / "entry.bin", std::ios::binary);
 				const std::string Bytes{std::istreambuf_iterator<char>(I), std::istreambuf_iterator<char>()};
-				Check(Bytes == "second launcher", "changing launcher template reused a stale application bundle");
+				Check(Bytes == Second, "changing launcher template reused a stale application bundle");
 			}
 		}
 		Check(Rebuilt, "replacement launcher must invalidate bundle cache");
 		Result = {};
 		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "frozen launcher plan");
-		Write(Root / "templates/second.bin", "changed after planning");
+		Write(Root / "templates/second.bin", Changed);
 		Check(!B::FBuilder::Execute(*Plan, Result, E) && E.Code == "plan-stale", "launcher changes must invalidate a frozen plan");
 	}
 	void CrossTargetApplications(const fs::path& Root)
@@ -831,6 +928,314 @@ namespace
 		const auto App = A::FApplication::Open(Result.Targets.front().Artifacts.front().Path, Inspection, Error);
 		Check(App && J::parse(App->GetDescriptorJson()).at("platform") == Platform, "targeted bundle must not retain a portable platform declaration");
 	}
+	void CrossTargetLayoutsAndMacOsApp(const fs::path& Root)
+	{
+		Write(Root / "main.vs", "int main() { return 0; }");
+		Write(Root / "templates/linux-x86_64", MinimalElfBinary(true, 62, "lin64"));
+		Write(Root / "templates/windows-x86_64.exe", MinimalPeBinary(0x8664, "win64"));
+		Write(Root / "templates/macos-arm64", MinimalMachOBinary(0x0100000cu, "macarm"));
+		Write(Root / "templates/macos-x86_64", MinimalMachOBinary(0x01000007u, "macx64"));
+
+		auto LinuxTarget = J::parse(A::HostApplicationTargetJson());
+		LinuxTarget["os"] = "linux";
+		LinuxTarget["arch"] = "x86_64";
+		LinuxTarget["environment"] = "gnu";
+
+		auto WinTarget = LinuxTarget;
+		WinTarget["os"] = "windows";
+		WinTarget["arch"] = "x86_64";
+		WinTarget["environment"] = "msvc";
+
+		auto MacTarget = LinuxTarget;
+		MacTarget["os"] = "macos";
+		MacTarget["arch"] = "arm64";
+		MacTarget["environment"] = "darwin";
+		MacTarget["minimumVersions"] = {{"macos", "13.0"}};
+
+		B::FServices S;
+		S.Application = A::CreateApplicationServices();
+		S.LauncherTemplates["linux-x86_64"] = PathUtil::ToUtf8(Root / "templates/linux-x86_64");
+		S.LauncherTemplates["windows-x86_64"] = PathUtil::ToUtf8(Root / "templates/windows-x86_64.exe");
+		S.LauncherTemplates["macos-arm64"] = PathUtil::ToUtf8(Root / "templates/macos-arm64");
+
+		const auto RunForTarget = [&](const J& Platform, const std::string& Layout, const std::string& Output)
+		{
+			const J Config = {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", Platform},
+			    {"defaultTargets", {"bundle"}},
+			    {"targets", {
+			        {"app", {{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "cross.layout"}, {"options", {{"version", "1.2.3"}}}, {"output", "app.vsapp"}}},
+			        {"bundle", {{"kind", "bundle"}, {"application", {{"target", "app"}, {"output", "main"}}}, {"layout", Layout}, {"launcher", {{"mode", "generated"}}}, {"output", Output}}}
+			    }}};
+			Write(Root / "veroscript-build.json", Config.dump());
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Root);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			B::FBuildResult Result;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, ("cross layout plan " + Layout).c_str());
+			CheckBuild(B::FBuilder::Execute(*Plan, Result, E), E, ("cross layout execute " + Layout).c_str());
+			return Result;
+		};
+
+		// 1. Linux directory & single-file: target-derived output dir prefix "linux-x86_64-..." and no ".exe" default launcher extension.
+		{
+			const auto Res = RunForTarget(LinuxTarget, "directory", "LinuxApp");
+			const auto Dir = PathUtil::FromUtf8(Res.Targets.back().Artifacts.front().Path);
+			Check(PathUtil::ToUtf8(Dir).find("linux-x86_64-") != std::string::npos, "output directory must use target-derived platform id");
+			Check(fs::is_regular_file(Dir / "cross.layout"), "Linux default launcher must not have .exe suffix");
+			Check(!fs::exists(Dir / "cross.layout.exe"), "Linux default launcher must not emit .exe");
+		}
+		{
+			const auto Res = RunForTarget(LinuxTarget, "single-file", "LinuxSingle");
+			const auto Exe = PathUtil::FromUtf8(Res.Targets.back().Artifacts.front().Path);
+			std::vector<std::uint8_t> Payload;
+			A::FDiagnostic E;
+			Check(A::ReadExecutableApplication(PathUtil::ToUtf8(Exe), Payload, E), "ELF single-file payload must read back cleanly");
+		}
+
+		// 2. Windows directory: target-derived ".exe" default launcher extension.
+		{
+			const auto Res = RunForTarget(WinTarget, "directory", "WinApp");
+			const auto Dir = PathUtil::FromUtf8(Res.Targets.back().Artifacts.front().Path);
+			Check(PathUtil::ToUtf8(Dir).find("windows-x86_64-") != std::string::npos, "Windows output dir must use windows-x86_64 prefix");
+			Check(fs::is_regular_file(Dir / "cross.layout.exe"), "Windows default launcher must have .exe suffix");
+		}
+
+		// 3. macOS .app layout: Contents/Info.plist, Contents/MacOS/<id>, Contents/Resources/VeroScriptApp/.
+		{
+			const auto Res = RunForTarget(MacTarget, "macos-app", "CrossApp.app");
+			const auto AppDir = PathUtil::FromUtf8(Res.Targets.back().Artifacts.front().Path);
+			Check(PathUtil::ToUtf8(AppDir).find("macos-arm64-") != std::string::npos, "macOS output dir must use macos-arm64 prefix");
+			Check(fs::is_regular_file(AppDir / "Contents/Info.plist"), "macos-app must generate Contents/Info.plist");
+			Check(fs::is_regular_file(AppDir / "Contents/MacOS/cross.layout"), "macos-app must place launcher in Contents/MacOS/");
+			const auto InnerApp = AppDir / "Contents/Resources/VeroScriptApp";
+			Check(fs::is_regular_file(InnerApp / "veroscript-app.json"), "macos-app must place inner payload in Contents/Resources/VeroScriptApp/");
+			auto MacServices = A::CreateApplicationServices();
+			MacServices.ValidateTarget = [&](const std::string& Json, std::string&)
+			{
+				return J::parse(Json) == MacTarget;
+			};
+			A::FDiagnostic E;
+			const auto Opened = A::FApplication::Open(PathUtil::ToUtf8(InnerApp), MacServices, E);
+			Check(bool(Opened), "macos-app inner payload must open and verify inventory");
+			std::ifstream Plist(AppDir / "Contents/Info.plist");
+			const std::string PlistText{std::istreambuf_iterator<char>(Plist), std::istreambuf_iterator<char>()};
+			Check(PlistText.find("<string>cross.layout</string>") != std::string::npos &&
+			          PlistText.find("<string>13.0</string>") != std::string::npos,
+			    "Info.plist must contain bundle executable and minimum macOS version");
+		}
+
+		// 4. Negative checks: wrong arch template, macOS single-file, portable + native launcher.
+		{
+			auto BadServices = S;
+			BadServices.LauncherTemplates["macos-arm64"] = PathUtil::ToUtf8(Root / "templates/macos-x86_64");
+			const J Config = {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", MacTarget},
+			    {"defaultTargets", {"bundle"}},
+			    {"targets", {
+			        {"app", {{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "cross.layout"}, {"options", {{"version", "1.2.3"}}}, {"output", "app.vsapp"}}},
+			        {"bundle", {{"kind", "bundle"}, {"application", {{"target", "app"}, {"output", "main"}}}, {"layout", "macos-app"}, {"launcher", {{"mode", "generated"}}}, {"output", "Bad.app"}}}
+			    }}};
+			Write(Root / "veroscript-build.json", Config.dump());
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Root);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			Check(!B::FBuilder::Plan(Q, BadServices, Plan, E) && E.Code == "launcher-target", "wrong architecture Mach-O template must be rejected");
+		}
+		{
+			const J Config = {{"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", MacTarget},
+			    {"defaultTargets", {"bundle"}},
+			    {"targets", {
+			        {"app", {{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "cross.layout"}, {"options", {{"version", "1.2.3"}}}, {"output", "app.vsapp"}}},
+			        {"bundle", {{"kind", "bundle"}, {"application", {{"target", "app"}, {"output", "main"}}}, {"layout", "single-file"}, {"launcher", {{"mode", "generated"}}}, {"output", "MacSingle"}}}
+			    }}};
+			Write(Root / "veroscript-build.json", Config.dump());
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Root);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			Check(!B::FBuilder::Plan(Q, S, Plan, E) && E.Code == "executable-platform", "macOS single-file layout must be rejected");
+		}
+	}
+	void ArchiveOnlyResourceRefresh(const fs::path& Root)
+	{
+		Write(Root / "shared.vs", "export int shared_value() { return 41; }\n");
+		Write(Root / "main.vs", "import \"shared.vs\";\nint main() { return shared_value() + 1; }\n");
+		const std::string PngV1 = "\x89PNG\r\n\x1a\nV1-IMAGE-BYTES";
+		const std::string PngV2 = "\x89PNG\r\n\x1a\nV2-UPDATED-IMAGE-BYTES";
+		Write(Root / "assets/hero.png", PngV1);
+
+		const J Config = {
+		    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+		    {"defaultTargets", {"app"}},
+		    {"targets", {{"app", {
+		        {"kind", "application"},
+		        {"entry", "main.vs"},
+		        {"packageName", "w14.resource.refresh"},
+		        {"options", {{"version", "1.0.0"}}},
+		        {"files", J::array({
+		            J{{"from", "assets/hero.png"}, {"to", "resources/hero.png"}},
+		            J{{"from", "shared.vs"}, {"to", "resources/shared.vs"}}
+		        })},
+		        {"output", "app.vsapp"}
+		    }}}}};
+		Write(Root / "veroscript-build.json", Config.dump());
+
+		std::atomic<int> EmitCalls{0};
+		B::FServices S;
+		S.Application = A::CreateApplicationServices();
+		S.Identity = "w14-deterministic-writer";
+		S.bModulePackageWriterDeterministic = true;
+		S.WriteModulePackage = [&](const B::FModulePackageWriteContext& Ctx, B::FDiagnostic& Diag)
+		{
+			++EmitCalls;
+			std::vector<std::uint8_t> Bytes;
+			if (!BuildPackage(Ctx.Module, Ctx.Options, Bytes, Diag.Message)) return false;
+			std::ofstream Out(PathUtil::FromUtf8(Ctx.OutputPath), std::ios::binary | std::ios::trunc);
+			return bool(Out.write(reinterpret_cast<const char*>(Bytes.data()), static_cast<std::streamsize>(Bytes.size())));
+		};
+
+		B::FBuildRequest Q;
+		Q.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FDiagnostic E;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		B::FBuildResult ColdRes;
+		const auto T0 = std::chrono::steady_clock::now();
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "w14 cold plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, ColdRes, E), E, "w14 cold execute");
+		const auto ColdMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - T0).count();
+		const auto& ColdTarget = ColdRes.Targets.front();
+		Check(EmitCalls.load() == 1 && ColdTarget.ProgramEmitCount == 1 && !ColdTarget.ReusedProgramEntry &&
+		          !ColdTarget.ProgramEntrySha256.empty(),
+		    "cold build must emit program/entry.bin once");
+		const std::string ColdEntrySha = ColdTarget.ProgramEntrySha256;
+		ColdRes = {};
+
+		// 1. Archive-only image byte change: must reuse program/entry.bin with 0 re-emits and updated resource bytes.
+		Write(Root / "assets/hero.png", PngV2);
+		B::FBuildResult IncRes;
+		const auto T1 = std::chrono::steady_clock::now();
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "w14 resource-only plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, IncRes, E), E, "w14 resource-only execute");
+		const auto IncMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - T1).count();
+		const auto& IncTarget = IncRes.Targets.front();
+		Check(EmitCalls.load() == 1 && IncTarget.ProgramEmitCount == 0 && IncTarget.ReusedProgramEntry &&
+		          IncTarget.ProgramEntrySha256 == ColdEntrySha,
+		    "files-only image change must reuse program/entry.bin with zero re-emits and identical digest");
+		const std::string IncEntrySha = IncTarget.ProgramEntrySha256;
+		const std::string IncAppPath = IncTarget.Artifacts.front().Path;
+
+		// Independently open the incremental candidate and verify new image bytes + identical entry.bin vs clean build.
+		A::FDiagnostic AppErr;
+		{
+			const auto IncApp = A::FApplication::Open(IncAppPath, A::CreateApplicationServices(), AppErr);
+			Check(bool(IncApp), "incremental candidate must open and verify inventory");
+			FArtifactData HeroData, EntryData;
+			Check(IncApp->Read("resources/hero.png", HeroData, AppErr) &&
+			          std::string(HeroData.Bytes.begin(), HeroData.Bytes.end()) == PngV2,
+			    "independent candidate load must read updated hero.png bytes");
+			Check(IncApp->Read("program/entry.bin", EntryData, AppErr) &&
+			          A::ContentSha256(EntryData.Bytes) == ColdEntrySha,
+			    "reused program/entry.bin digest must match original");
+		}
+		IncRes = {};
+
+		// Paired clean build with V2 image into a separate output directory must produce identical program/entry.bin digest.
+		B::FBuildRequest CleanQ = Q;
+		CleanQ.OutputDirectory = PathUtil::ToUtf8(Root / "clean-dist");
+		B::FBuildResult CleanRes;
+		CheckBuild(B::FBuilder::Plan(CleanQ, S, Plan, E), E, "w14 paired clean plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, CleanRes, E), E, "w14 paired clean execute");
+		Check(CleanRes.Targets.front().ProgramEntrySha256 == IncEntrySha,
+		    "incremental candidate program/entry.bin digest must match paired clean build");
+		Check(EmitCalls.load() == 2, "paired clean build emits once");
+		CleanRes = {};
+
+		// 2. Dual-purpose file change (shared.vs is both imported by compile AND in archive files): must trigger full re-emit.
+		Write(Root / "shared.vs", "export int shared_value() { return 99; }\n");
+		B::FBuildResult DualRes;
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "w14 dual-purpose plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, DualRes, E), E, "w14 dual-purpose execute");
+		const auto& DualTarget = DualRes.Targets.front();
+		Check(EmitCalls.load() == 3 && DualTarget.ProgramEmitCount == 1 && !DualTarget.ReusedProgramEntry &&
+		          DualTarget.ProgramEntrySha256 != ColdEntrySha,
+		    "dual-purpose file change must invalidate program/entry.bin reuse and re-emit");
+		const auto DualApp = A::FApplication::Open(DualTarget.Artifacts.front().Path, A::CreateApplicationServices(), AppErr);
+		FArtifactData SharedData;
+		Check(DualApp && DualApp->Read("resources/shared.vs", SharedData, AppErr) &&
+		          std::string(SharedData.Bytes.begin(), SharedData.Bytes.end()).find("99") != std::string::npos,
+		    "dual-purpose update must update both compiled program and archive file");
+
+		std::cout << "W14 archive-only resource refresh: cold=" << ColdMs << "ms, incremental=" << IncMs
+		          << "ms, entrySha256=" << IncEntrySha.substr(0, 16) << "\n";
+	}
+	void CompileReuseSessionSharing(const fs::path& Root)
+	{
+		Write(Root / "helper.vs", "export int helper_value() { return 21; }\n");
+		Write(Root / "main.vs", "import \"helper.vs\";\nint main() { return helper_value() * 2; }\n");
+		const J Config = {
+		    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+		    {"defaultTargets", {"app"}},
+		    {"targets", {{"app", {
+		        {"kind", "application"},
+		        {"entry", "main.vs"},
+		        {"packageName", "w10.session.share"},
+		        {"options", {{"version", "1.0.0"}}},
+		        {"output", "app.vsapp"}
+		    }}}}};
+		Write(Root / "veroscript-build.json", Config.dump());
+
+		auto Session = std::make_shared<FCompileReuseSession>();
+		B::FServices S;
+		S.Application = A::CreateApplicationServices();
+		S.ReuseSession = Session;
+
+		B::FBuildRequest Q;
+		Q.ProjectRoot = PathUtil::ToUtf8(Root);
+		B::FDiagnostic E;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "w10 inspect plan");
+
+		// 1. InspectApplication populates the shared ReuseSession.
+		B::FApplicationInspectionResult Inspected;
+		CheckBuild(B::FBuilder::InspectApplication(*Plan, Inspected, E), E, "w10 inspect");
+		Check(Inspected.Route == B::EApplicationInspectionRoute::Declarations &&
+		          Inspected.Declarations.ReuseStatistics.PreparedPrograms == 1,
+		    "InspectApplication must populate the shared compile reuse session");
+
+		// 2. Final Execute with same bindings reuses PreparedProgram AND parsed modules from InspectApplication!
+		B::FBuildResult Built;
+		CheckBuild(B::FBuilder::Execute(*Plan, Built, E), E, "w10 execute reusing inspection");
+		const auto& TargetRes = Built.Targets.front();
+		Check(TargetRes.ReuseStatistics.ReusedPreparedPrograms == 1 &&
+		          TargetRes.ReuseStatistics.PreparedPrograms == 0 &&
+		          TargetRes.ReuseStatistics.ReusedParsedModules >= 2,
+		    "final build must reuse prepared program and parsed modules from InspectApplication");
+
+		// 3. Register a new host binding after inspection -> PreparedProgram safely re-prepares while parsed modules still reuse!
+		FHostBindingRegistry HostBindings;
+		std::string BindErr;
+		Check(HostBindings.RegisterNative("host_ping", ENativeType::Int, {ENativeType::Int},
+		          [](const FNativeCallContext&, FValue& OutReturn, std::string&) -> bool
+		{
+			OutReturn = std::int32_t(1);
+			return true;
+		}, nullptr, BindErr),
+		    "register host binding for W10 test");
+		auto S2 = S;
+		S2.Compile.Bindings = &HostBindings;
+		S2.Identity = "w10-with-host-bindings";
+		B::FBuildRequest Q2 = Q;
+		Q2.OutputDirectory = PathUtil::ToUtf8(Root / "dist-bound");
+		CheckBuild(B::FBuilder::Plan(Q2, S2, Plan, E), E, "w10 bound plan");
+		B::FBuildResult Built2;
+		CheckBuild(B::FBuilder::Execute(*Plan, Built2, E), E, "w10 bound execute");
+		const auto& TargetRes2 = Built2.Targets.front();
+		Check(TargetRes2.ReuseStatistics.PreparedPrograms == 1 &&
+		          TargetRes2.ReuseStatistics.ReusedPreparedPrograms == 0 &&
+		          TargetRes2.ReuseStatistics.ReusedParsedModules >= 2,
+		    "binding change must re-prepare declarations while still reusing parsed modules");
+	}
 }
 int main(int Count, char** Values)
 {
@@ -850,6 +1255,9 @@ int main(int Count, char** Values)
 		ModulePackageWriter(Root / "module-writer");
 		LauncherInputs(Root / "launcher-inputs");
 		CrossTargetApplications(Root / "cross-target");
+		CrossTargetLayoutsAndMacOsApp(Root / "cross-layouts");
+		ArchiveOnlyResourceRefresh(Root / "w14-resource-refresh");
+		CompileReuseSessionSharing(Root / "w10-reuse-session");
 		std::cout << "Build graph, references, source trees, cache and output ownership: passed\n";
 		return 0;
 	}

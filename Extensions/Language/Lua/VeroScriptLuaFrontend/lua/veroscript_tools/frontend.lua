@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: VanstySanic
 -- SPDX-License-Identifier: MIT
 
-local M = { version = "0.4.1" }
+local M = { version = "0.5.1" }
 
 local function fault(state, token, message)
 	error({ file = state.file, line = token.line, column = token.column, message = message }, 0)

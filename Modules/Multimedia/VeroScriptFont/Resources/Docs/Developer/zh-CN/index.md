@@ -6,7 +6,6 @@
 
 公共提供者边界、重建要求、验证与法律资源处理统一维护在[多媒体维护](../../../../../../../Resources/Docs/Developer/zh-CN/multimedia.md)。
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/zh-CN/index.md)

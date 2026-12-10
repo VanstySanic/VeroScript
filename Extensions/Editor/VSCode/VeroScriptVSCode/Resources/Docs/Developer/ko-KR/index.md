@@ -20,11 +20,9 @@ npm run package:contents
 
 데스크톱 Extension Host 테스트 모음은 하나씩 실행합니다. 여러 VS Code 테스트 창을 동시에 열면 완성 확인, 실행 취소 및 Enter 테스트에 필요한 편집기 포커스가 서로 바뀔 수 있습니다.
 
-네이티브 인수 테스트는 CLI 호출마다 180초를 허용하며 사용하지 않는 호스트 매크로를 넣지 않아 인수 전달을 전체 GUI 콜드 컴파일과 분리합니다. 매크로 구성은 전용 구성／프로토콜 테스트에서 다루며 실제 GUI 컴파일은 별도 인수 검증을 거칩니다. 이 테스트 예산은 LSP나 디버그 제한 시간을 바꾸지 않습니다. 실제 프로세스 인수를 비교하기 전에 JIT 테스트 경로를 정규화하세요.
+네이티브 인수 테스트는 CLI 호출마다 180초를 허용하며 사용하지 않는 호스트 매크로를 넣지 않아 인수 전달을 전체 GUI 콜드 컴파일과 분리합니다. 매크로 구성은 전용 구성/프로토콜 테스트에서 다루며 실제 GUI 컴파일은 별도 인수 검증을 거칩니다. 이 테스트 예산은 LSP나 디버그 제한 시간을 바꾸지 않습니다. 실제 프로세스 인수를 비교하기 전에 JIT 테스트 경로를 정규화하세요.
 
 [Standards](../../../../../../../../Resources/Docs/Standards/ko-KR/GENERAL.md)
-
-
 
 ## 호스트 통합 및 domain 프로토콜
 
@@ -62,7 +60,7 @@ SDK와 도메인 브리지를 통해 각 DAP 변수의 전체 `presentationHint`
 
 ## 동반 확장 도구 API
 
-`Public/api.d.ts`가 API 1을 정의합니다. `getToolchain(scopeUri, sourceFile?)`은 기본 확장과 같은 Runtime, 컴파일 옵션, 환경, 실행 백엔드ㆍ인수, 소스 범위를 확인합니다. scope URI는 설정, 선택적 소스는 파일 변수를 결정합니다. CLI 버전을 조회할 수 있으므로 명시적 실행 때만 사용하세요. `compileArguments`에는 명령ㆍ진입점ㆍ실행 백엔드가 없습니다. GUI 검사／컴파일은 JIT 모듈 없이 VM을 사용합니다. VSIX에 `Public` 선언을 포함하고 테스트의 `ready`／`snapshot`을 유지하세요. 일치하는 Runtime으로 실제 Extension Host와 설치된 VSIX에서 이 API를 검증하세요. 네이티브 GUI 실행에는 별도 검증이 필요합니다.
+`Public/api.d.ts`가 API 1을 정의합니다. `getToolchain(scopeUri, sourceFile?)`은 기본 확장과 같은 Runtime, 컴파일 옵션, 환경, 실행 백엔드ㆍ인수, 소스 범위를 확인합니다. scope URI는 설정, 선택적 소스는 파일 변수를 결정합니다. CLI 버전을 조회할 수 있으므로 명시적 실행 때만 사용하세요. `compileArguments`에는 명령ㆍ진입점ㆍ실행 백엔드가 없습니다. GUI 검사/컴파일은 JIT 모듈 없이 VM을 사용합니다. VSIX에 `Public` 선언을 포함하고 테스트의 `ready`/`snapshot`을 유지하세요. 일치하는 Runtime으로 실제 Extension Host와 설치된 VSIX에서 이 API를 검증하세요. 네이티브 GUI 실행에는 별도 검증이 필요합니다.
 
 인터프리터 구현은 별도의 BytecodeVm 모듈에 있습니다. 이동한 편집기 테스트 환경에서도 `Vm/`을 포함한 Runtime 전체를 유지합니다. 네이티브 LSP/DAP 시작 코드가 기본 팩터리를 제공하며, 편집기는 새 프로토콜 필드를 추가하거나 사용자 호스트의 팩터리를 추측하지 않습니다. SDK 회귀 테스트는 추론된 함수 캡처의 호버·완성·시그니처·정의, UTF-16 범위, 불완전한 편집 후 현재 수신 객체의 호버를 검증합니다.
 

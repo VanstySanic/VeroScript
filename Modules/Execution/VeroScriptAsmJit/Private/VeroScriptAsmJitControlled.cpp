@@ -292,7 +292,15 @@ namespace VeroScript::AsmJit
 				{
 					const auto Name = Bytecode::ReadU16LE(Function.Code.data() + Offset + 1u);
 					if (Name >= Module.StringPool.size()) return false;
-					const auto& Wanted = Module.StringPool[Name];
+					std::string_view Wanted(Module.StringPool[Name]);
+					if (Wanted.size() > 6 && Wanted.substr(0, 6) == "const ")
+					{
+						Wanted.remove_prefix(6);
+					}
+					if (Wanted.size() > 6 && Wanted.substr(Wanted.size() - 6) == " const")
+					{
+						Wanted.remove_suffix(6);
+					}
 					if (!IsPrimitiveType(Wanted))
 					{
 						bool Matched = false;
@@ -306,6 +314,35 @@ namespace VeroScript::AsmJit
 							}
 							Matched = Module.Types[Type].Kind == EScriptObjectKind::Class && AddType(static_cast<std::uint16_t>(Type));
 							break;
+						}
+						if (!Matched)
+						{
+							for (std::size_t InterfaceIndex = 0; InterfaceIndex < Module.Interfaces.size(); ++InterfaceIndex)
+							{
+								if (Remaining == 0) return false;
+								--Remaining;
+								if (Module.Interfaces[InterfaceIndex].Name != Wanted)
+								{
+									continue;
+								}
+								// Interface handles always reference class instances (never value-copied structs).
+								// Prove every concrete implementor type in the module as part of the closure.
+								Matched = true;
+								for (std::size_t Type = 0; Type < Module.Types.size(); ++Type)
+								{
+									if (Remaining == 0) return false;
+									--Remaining;
+									const auto& Impl = Module.Types[Type].ImplementedInterfaceIndices;
+									if (std::find(Impl.begin(), Impl.end(), static_cast<std::uint16_t>(InterfaceIndex)) != Impl.end())
+									{
+										if (Module.Types[Type].Kind != EScriptObjectKind::Class || !AddType(static_cast<std::uint16_t>(Type)))
+										{
+											return false;
+										}
+									}
+								}
+								break;
+							}
 						}
 						if (!Matched) return false;
 					}
@@ -723,13 +760,26 @@ namespace VeroScript::AsmJit
 		Artifact->FunctionIndex = Request.FunctionIndex;
 		Artifact->ExecutionKind = EJitExecutionKind::ControlledNative;
 		Artifact->GovernanceCapabilities = ControlledExecutionCapabilities | ExecutionObservationCapability;
-		// A short stateful leaf is cheaper to interpret when its caller is
-		// already in the VM. Root and governed calls retain native execution.
-		Artifact->bPreferVmForNestedExecution = Function.bUsesLocalStaticStorage && !HasLoop && Instructions->size() <= 32u;
+		// A short loop-free pure leaf is cheaper to interpret when its caller is
+		// already in the VM. Root calls, callers, and loops retain native execution.
+		const bool bPureShortScalarLeaf = !HasLoop && !ScalarLoop &&
+		    !Function.bUsesLocalStaticStorage && Instructions->size() <= 16u &&
+		    HasPrimitiveSignature(Function) && !BytecodeFunctionHasRefParams(Function) &&
+		    Function.Captures.empty() && Function.ExceptionRegions.empty() &&
+		    std::none_of(Instructions->begin(), Instructions->end(), [](const FCompiledInstruction& Inst)
+		    {
+			    return Inst.Opcode == EOpcode::Call || Inst.Opcode == EOpcode::CallMethod ||
+			        Inst.Opcode == EOpcode::CallBoundMethod || Inst.Opcode == EOpcode::CallBuiltin ||
+			        Inst.Opcode == EOpcode::CallNative || Inst.Opcode == EOpcode::CallIndirect;
+		    });
+		Artifact->bPreferVmForNestedExecution =
+		    (Function.bUsesLocalStaticStorage && !HasLoop && Instructions->size() <= 32u) || bPureShortScalarLeaf;
 		if (Artifact->bPreferVmForNestedExecution)
 		{
 			Artifact->FallbackReason = EJitFallbackReason::CostModel;
-			Response.Reason = "cost model: short local-static access in an interpreter caller";
+			Response.Reason = Function.bUsesLocalStaticStorage
+			    ? "cost model: short local-static access in an interpreter caller"
+			    : "cost model: short pure scalar leaf in an interpreter caller";
 		}
 		Artifact->RequiredServices = CompiledInstructionServiceCapability;
 		Artifact->Executable = std::move(Executable);

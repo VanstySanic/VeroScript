@@ -12,12 +12,30 @@
 namespace VeroScript::Tooling::Detail
 {
 	using FVirtualSourceMap = std::unordered_map<std::string, std::string>;
+
+	struct FVerifiedDiskFileStamp
+	{
+		VeroScriptModuleLoader::FLoadedFileStamp Stamp;
+		std::string ContentDigest;
+		bool bHasContentDigest = false;
+		bool bCaptureFailed = false;
+	};
+
+	std::vector<FVerifiedDiskFileStamp> CaptureVerifiedDiskFileStamps(
+		const std::vector<VeroScriptModuleLoader::FLoadedFileStamp>& Stamps,
+		const FModuleEnvironment* Environment = nullptr);
+
+	bool AreVerifiedDiskFileStampsCurrent(
+		const std::vector<FVerifiedDiskFileStamp>& Stamps,
+		const FModuleEnvironment* Environment = nullptr,
+		bool bSkipInvalidStamps = false);
+
 	// Keep source stamps and processor input proofs local to one background
 	// diagnostic compilation, including compilations that fail to load.
 	class FToolingCompileFileObservation
 	{
 	public:
-		using FStamps = std::vector<VeroScriptModuleLoader::FLoadedFileStamp>;
+		using FStamps = std::vector<FVerifiedDiskFileStamp>;
 
 		FToolingCompileFileObservation(FStamps& Output, bool& bChanged, std::shared_ptr<const void> Owner)
 		    : InputOwner(std::move(Owner)), Stamps(Output), bInputsChanged(bChanged),
@@ -26,9 +44,13 @@ namespace VeroScript::Tooling::Detail
 		FToolingCompileFileObservation(const FToolingCompileFileObservation&) = delete;
 		FToolingCompileFileObservation& operator=(const FToolingCompileFileObservation&) = delete;
 
-		static void Capture(const VeroScriptModuleLoader& Loader)
+		static bool IsActive()
 		{
-			if (Current) Current->Stamps = Loader.GetLoadedFileStamps();
+			return Current != nullptr;
+		}
+		static void Capture(const VeroScriptModuleLoader& Loader, const FModuleEnvironment* Environment = nullptr)
+		{
+			if (Current) Current->Stamps = CaptureVerifiedDiskFileStamps(Loader.GetLoadedFileStamps(), Environment);
 		}
 		static std::shared_ptr<const FCompileProcessorRegistry> ObserveProcessorReads(const FCompileProcessingOptions&);
 		static void VerifyProcessorReads(const FCompileProcessingOptions&);

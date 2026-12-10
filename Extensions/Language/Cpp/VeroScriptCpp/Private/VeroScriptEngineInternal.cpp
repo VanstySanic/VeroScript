@@ -3,8 +3,13 @@
 
 #include "VeroScriptEngineInternal.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptJitBuild.h"
 #include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptPath.h"
 #include "VeroScriptPlatform.h"
+#include <charconv>
+#include <fstream>
+#include <sstream>
 
 #include "VeroScriptAst.h"
 #include "VeroScriptBytecodeIO.h"
@@ -12,7 +17,6 @@
 #include "VeroScriptProgramPreparation.h"
 #include "VeroScriptEnvironment.h"
 #include "VeroScriptHostBinding.h"
-#include "VeroScriptJitBuild.h"
 #include "VeroScriptLocale.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptRuntime.h"
@@ -647,6 +651,262 @@ namespace VeroScript::EngineInternal
 		return Result;
 	}
 
+	namespace
+	{
+		std::uint64_t HashStringFnv1a(std::uint64_t Seed, std::string_view Text) noexcept
+		{
+			std::uint64_t H = Seed;
+			for (const unsigned char C : Text)
+			{
+				H ^= C;
+				H *= 1099511628211ull;
+			}
+			H ^= 0xffu;
+			H *= 1099511628211ull;
+			return H;
+		}
+
+		std::string FormatHex64(std::uint64_t Value)
+		{
+			static constexpr char Digits[] = "0123456789abcdef";
+			std::string Out(16, '0');
+			for (int I = 15; I >= 0; --I)
+			{
+				Out[static_cast<std::size_t>(I)] = Digits[Value & 0xfu];
+				Value >>= 4;
+			}
+			return Out;
+		}
+
+		std::string ComputeEnvironmentCacheKey(
+		    std::string_view FilePath,
+		    const FCompileOptions& O)
+		{
+			std::uint64_t H1 = 14695981039346656037ull;
+			std::uint64_t H2 = 0xcbf29ce484222325ull ^ 0x9e3779b97f4a7c15ull;
+			const auto Mix = [&](std::string_view S)
+			{
+				H1 = HashStringFnv1a(H1, S);
+				H2 = HashStringFnv1a(H2, S);
+			};
+			Mix("vs-env-vsbc-v1");
+			Mix(VEROSCRIPT_CORE_IMPLEMENTATION_ID);
+			std::error_code Ec;
+			const auto Canonical = std::filesystem::weakly_canonical(PathUtil::FromUtf8(FilePath), Ec);
+			Mix(Ec ? std::string(FilePath) : PathUtil::ToUtf8(Canonical));
+			if (O.ModuleEnvironment)
+			{
+				Mix(O.ModuleEnvironment->GetCompileFingerprint());
+			}
+			Mix(O.bAllowCircularImports ? "1" : "0");
+			Mix(O.bAllowProjectWideAccess ? "1" : "0");
+			Mix(O.bUseEnvironmentImplicitImports ? "1" : "0");
+			Mix(O.bEmitCoroutineBytecode ? "1" : "0");
+			Mix(std::to_string(O.ConstantEvaluationLimits.MaxWork));
+			Mix(std::to_string(O.ConstantEvaluationLimits.MaxCallDepth));
+			Mix(std::to_string(O.ConstantEvaluationLimits.MaxExpressionDepth));
+			Mix(std::to_string(O.ConstantEvaluationLimits.MaxMemoryBytes));
+			Mix(std::to_string(O.ConstantEvaluationLimits.MaxCacheBytes));
+			for (const auto V : O.ImportPaths) Mix(V);
+			Mix("|");
+			for (const auto V : O.ImplicitImportPaths) Mix(V);
+			Mix("|");
+			for (const auto V : O.StdlibSearchPaths) Mix(V);
+			Mix("|");
+			for (const auto V : O.Defines) Mix(V);
+			Mix("|");
+			for (const auto& M : O.PredefinedMacros)
+			{
+				Mix(M.Name);
+				Mix(M.Body);
+				Mix(M.bVariadic ? "1" : "0");
+				for (const auto& P : M.Parameters) Mix(P);
+			}
+			Mix("|");
+			if (O.CompileProcessing.Registry)
+			{
+				Mix(O.CompileProcessing.Registry->GetFingerprint());
+			}
+			Mix(O.CompileProcessing.ImplementationFingerprint);
+			Mix(std::to_string(O.CompileProcessing.MaxOperations));
+			Mix(std::to_string(O.CompileProcessing.MaxSourceBytes));
+			Mix(std::to_string(O.AnnotationProcessing.MaxOperations));
+			Mix(std::to_string(O.AnnotationProcessing.MaxSourceBytes));
+			Mix(std::to_string(O.AnnotationProcessing.MaxProcessorsPerAnnotation));
+			for (const auto& [K, V] : O.ScriptCompileExtensions.Configuration)
+			{
+				Mix(K);
+				Mix(V);
+			}
+			Mix("|");
+			Mix(O.ScriptCompileExtensions.BindingConfiguration);
+			Mix(O.ScriptCompileExtensions.VmBackendPath);
+			Mix(O.ScriptCompileExtensions.bDisableVmBackend ? "1" : "0");
+			for (const auto& R : O.ScriptCompileExtensions.Roots)
+			{
+				Mix(R.Path);
+				Mix(R.RegistrationEntry);
+			}
+			return FormatHex64(H1) + FormatHex64(H2);
+		}
+
+		std::uint64_t ComputeEnvironmentBytecodeFingerprint(
+		    std::string_view EnvKey,
+		    const FCompileInputSnapshot& Snapshot)
+		{
+			std::uint64_t H = 14695981039346656037ull;
+			H = HashStringFnv1a(H, EnvKey);
+			H = HashStringFnv1a(H, std::to_string(Snapshot.ModuleResolutionFingerprint));
+			for (const auto& File : Snapshot.Files)
+			{
+				H = HashStringFnv1a(H, File.PhysicalPath);
+				H = HashStringFnv1a(H, File.Sha256);
+				H = HashStringFnv1a(H, std::to_string(File.Size));
+			}
+			return H ? H : 1ull;
+		}
+
+		bool ReadEnvironmentProofFile(
+		    const std::string& ProofPath,
+		    std::string_view ExpectedEnvKey,
+		    FCompileInputSnapshot& OutSnapshot,
+		    std::uint64_t& OutBytecodeFp)
+		{
+			OutSnapshot = {};
+			OutBytecodeFp = 0;
+			std::error_code Ec;
+			const auto Path = PathUtil::FromUtf8(ProofPath);
+			const auto Size = std::filesystem::file_size(Path, Ec);
+			if (Ec || Size == 0 || Size > (4ull << 20))
+			{
+				return false;
+			}
+			std::ifstream In(Path, std::ios::binary);
+			if (!In) return false;
+			std::string Line;
+			if (!std::getline(In, Line) || Line != "vs-env-proof-v1") return false;
+			std::string EnvKey;
+			bool bHasRes = false, bHasFp = false;
+			while (std::getline(In, Line))
+			{
+				if (!Line.empty() && Line.back() == '\r') Line.pop_back();
+				if (Line.rfind("env=", 0) == 0)
+				{
+					EnvKey = Line.substr(4);
+				}
+				else if (Line.rfind("res=", 0) == 0)
+				{
+					const auto V = Line.substr(4);
+					const auto P = std::from_chars(V.data(), V.data() + V.size(), OutSnapshot.ModuleResolutionFingerprint);
+					if (P.ec != std::errc{} || P.ptr != V.data() + V.size()) return false;
+					bHasRes = true;
+				}
+				else if (Line.rfind("fp=", 0) == 0)
+				{
+					const auto V = Line.substr(3);
+					const auto P = std::from_chars(V.data(), V.data() + V.size(), OutBytecodeFp);
+					if (P.ec != std::errc{} || P.ptr != V.data() + V.size()) return false;
+					bHasFp = true;
+				}
+				else if (Line.rfind("f=", 0) == 0)
+				{
+					const auto Rest = std::string_view(Line).substr(2);
+					const auto Sp1 = Rest.find(' ');
+					if (Sp1 == std::string_view::npos) return false;
+					const auto Sp2 = Rest.find(' ', Sp1 + 1);
+					if (Sp2 == std::string_view::npos) return false;
+					FCompileFileInput File;
+					const auto SizeStr = Rest.substr(0, Sp1);
+					const auto P = std::from_chars(SizeStr.data(), SizeStr.data() + SizeStr.size(), File.Size);
+					if (P.ec != std::errc{} || P.ptr != SizeStr.data() + SizeStr.size()) return false;
+					File.Sha256 = std::string(Rest.substr(Sp1 + 1, Sp2 - Sp1 - 1));
+					File.PhysicalPath = std::string(Rest.substr(Sp2 + 1));
+					if (File.Sha256.size() != 64 || File.PhysicalPath.empty()) return false;
+					OutSnapshot.Files.push_back(std::move(File));
+				}
+				else if (Line.rfind("r=", 0) == 0)
+				{
+					const auto Rest = std::string_view(Line).substr(2);
+					const auto Tab = Rest.find('\t');
+					if (Tab == std::string_view::npos) return false;
+					FCompileInputResolution Res;
+					Res.RequestedPath = std::string(Rest.substr(0, Tab));
+					Res.PhysicalPath = std::string(Rest.substr(Tab + 1));
+					if (Res.RequestedPath.empty()) return false;
+					OutSnapshot.Resolutions.push_back(std::move(Res));
+				}
+				else
+				{
+					return false;
+				}
+			}
+			if (EnvKey != ExpectedEnvKey || !bHasRes || !bHasFp || OutSnapshot.Files.empty())
+			{
+				return false;
+			}
+			OutSnapshot.bComplete = true;
+			OutSnapshot.bCacheable = true;
+			return ComputeEnvironmentBytecodeFingerprint(ExpectedEnvKey, OutSnapshot) == OutBytecodeFp;
+		}
+
+		bool WriteEnvironmentProofFile(
+		    const std::string& ProofPath,
+		    std::string_view EnvKey,
+		    const FCompileInputSnapshot& Snapshot,
+		    std::uint64_t BytecodeFp)
+		{
+			std::ostringstream Out;
+			Out << "vs-env-proof-v1\n";
+			Out << "env=" << EnvKey << '\n';
+			Out << "res=" << Snapshot.ModuleResolutionFingerprint << '\n';
+			Out << "fp=" << BytecodeFp << '\n';
+			for (const auto& File : Snapshot.Files)
+			{
+				if (File.PhysicalPath.find('\n') != std::string::npos || File.PhysicalPath.find('\r') != std::string::npos)
+				{
+					return false;
+				}
+				Out << "f=" << File.Size << ' ' << File.Sha256 << ' ' << File.PhysicalPath << '\n';
+			}
+			for (const auto& Res : Snapshot.Resolutions)
+			{
+				if (Res.RequestedPath.find('\n') != std::string::npos || Res.RequestedPath.find('\t') != std::string::npos ||
+				    Res.PhysicalPath.find('\n') != std::string::npos || Res.PhysicalPath.find('\t') != std::string::npos)
+				{
+					return false;
+				}
+				Out << "r=" << Res.RequestedPath << '\t' << Res.PhysicalPath << '\n';
+			}
+			const auto Dest = PathUtil::FromUtf8(ProofPath);
+			std::error_code Ec;
+			std::filesystem::create_directories(Dest.parent_path(), Ec);
+			if (Ec) return false;
+			const auto Temp = PathUtil::MakeTemporarySiblingPath(Dest);
+			{
+				std::ofstream File(Temp, std::ios::binary | std::ios::trunc);
+				const auto Text = Out.str();
+				if (!File || !File.write(Text.data(), static_cast<std::streamsize>(Text.size())))
+				{
+					std::filesystem::remove(Temp, Ec);
+					return false;
+				}
+			}
+			std::filesystem::rename(Temp, Dest, Ec);
+			if (Ec)
+			{
+				std::filesystem::remove(Dest, Ec);
+				Ec.clear();
+				std::filesystem::rename(Temp, Dest, Ec);
+			}
+			if (Ec)
+			{
+				std::filesystem::remove(Temp, Ec);
+				return false;
+			}
+			return true;
+		}
+	}
+
 	FRunResult CompileFileToModule(const std::string_view FilePath,
 	    const std::vector<std::string_view>& ImportPaths,
 	    const bool bUseBytecodeCache, std::ostream& ErrorStream,
@@ -714,6 +974,66 @@ namespace VeroScript::EngineInternal
 			{
 				O.ScriptCompileExtensions = *ScriptExtensions;
 			}
+
+			// W9: Cross-process .vsbc startup cache for package-manager environments
+			// (script compile extensions with provable inputs and native packages).
+			const bool bEnvOwnedBindings = Environment && Environment->GetDescription().Bindings &&
+			    Bindings == Environment->GetDescription().Bindings.get();
+			const bool bNoCustomBindings = (!Natives || Natives->empty()) && !BindingCatalogAffectsCompilation(Bindings);
+			const bool bCacheEligible = Environment && bUseBytecodeCache && !bEmitCoroutineBytecode &&
+			    (!SourceOverlays || SourceOverlays->empty()) &&
+			    (bEnvOwnedBindings || bNoCustomBindings) &&
+			    O.CompileProcessing.bCacheable &&
+			    !O.CompileProcessing.PrepareSource &&
+			    !O.CompileProcessing.ReadDependency &&
+			    O.CompileProcessing.InitialDependencies.empty() &&
+			    !O.AnnotationProcessing.ReadDependency &&
+			    (!O.ScriptCompileExtensions.Bindings || O.ScriptCompileExtensions.bBindingsDeterministic);
+
+			std::string ResolvedCacheDirectory(BytecodeCacheDirectory);
+			if (bCacheEligible && ResolvedCacheDirectory.empty() && !GetHostPlatformInfo().bMobile)
+			{
+				if (const auto EnvCache = Environment::GetUtf8("VERO_CACHE_DIR");
+				    EnvCache && !EnvCache->empty())
+				{
+					ResolvedCacheDirectory = *EnvCache;
+				}
+				if (ResolvedCacheDirectory.empty())
+				{
+					ResolvedCacheDirectory = Runtime::GetUserCacheDirectory();
+				}
+			}
+			const bool bAllowEnvCache = bCacheEligible && (!GetHostPlatformInfo().bMobile || !ResolvedCacheDirectory.empty());
+			std::string CachePath, ProofPath, EnvKey;
+			if (bAllowEnvCache)
+			{
+				FRunResult CachePathFailure;
+				if (!ValidateFilePath(BytecodeCacheDirectory, ErrorStream, CachePathFailure))
+				{
+					OutModule.reset();
+					return CachePathFailure;
+				}
+				CachePath = VeroScriptBytecodeIO::GetCachePathForScript(FilePath, ResolvedCacheDirectory);
+				ProofPath = CachePath + ".proof";
+				EnvKey = ComputeEnvironmentCacheKey(FilePath, O);
+				FCompileInputSnapshot CachedSnapshot;
+				std::uint64_t CachedFp = 0;
+				if (ReadEnvironmentProofFile(ProofPath, EnvKey, CachedSnapshot, CachedFp) &&
+				    CachedSnapshot.AreInputsCurrent())
+				{
+					std::string CacheError;
+					OutModule = VeroScriptBytecodeIO::ReadFile(CachePath, CachedFp, CacheError);
+					if (OutModule)
+					{
+						FRunResult Hit;
+						Hit.bSuccess = true;
+						Hit.ExitCode = 0;
+						return Hit;
+					}
+				}
+				O.bTrackInputSnapshot = true;
+			}
+
 			auto C = VeroScriptCompile::CompileFile(FilePath, O);
 			FRunResult R;
 			R.bSuccess = C.bSuccess;
@@ -724,6 +1044,18 @@ namespace VeroScript::EngineInternal
 			for (const auto& D : R.Diagnostics)
 			{
 				WriteError(ErrorStream, D);
+			}
+			if (bAllowEnvCache && R.bSuccess && OutModule && C.InputSnapshot &&
+			    C.InputSnapshot->bComplete && C.InputSnapshot->bCacheable &&
+			    (!C.PreparedProgram || C.PreparedProgram->IsCacheable()) &&
+			    C.InputSnapshot->AreInputsCurrent())
+			{
+				const auto BytecodeFp = ComputeEnvironmentBytecodeFingerprint(EnvKey, *C.InputSnapshot);
+				std::string CacheWriteError;
+				if (VeroScriptBytecodeIO::WriteFile(CachePath, *OutModule, BytecodeFp, CacheWriteError))
+				{
+					(void)WriteEnvironmentProofFile(ProofPath, EnvKey, *C.InputSnapshot, BytecodeFp);
+				}
 			}
 			return R;
 		}

@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Release/
 
 分类由用途和清单角色决定，不能仅按扩展名猜测。生态包不再机械套一层相同内容的 ZIP；需要额外头文件或构建资源的 SDK 可保留成套归档。Unix 下载封装保留执行权限和必要的库链接；默认只保留安装器的一种下载形态，确有独立消费需求时才同时发布裸文件与压缩包。安装器内部的安装路径不随发行目录分类自动改变。
 
-Runtime、CoreSDK、Interop、Resources 直接归集合根；Cpp、CSharp、Python、WebAssembly、四个编辑器产品及 Android、iOS 归 Extensions；执行后端、网络及多媒体模块归 Modules。包管理客户端随 Runtime/CoreSDK 分发，不新增独立业务。业务注册必须覆盖新增产品、依赖、角色、目标能力和排除理由；完整性按所选目标和发行配置判定，不能要求每个平台包含全部业务。
+Runtime、CoreSDK、Interop、Resources 直接归集合根；Cpp、CSharp、Python、JavaScript、TypeScript、Lua、Rust、VisualBasic、Java、WebAssembly、四个编辑器产品及 Android、iOS 归 Extensions；执行后端、网络及多媒体模块归 Modules。包管理客户端随 Runtime/CoreSDK 分发，不新增独立业务。业务注册必须覆盖新增产品、依赖、角色、目标能力和排除理由；完整性按所选目标和发行配置判定，不能要求每个平台包含全部业务。
 
 目录名称固定：`archives`、`sdks`、`packages`、`installers`、`symbols`、`indexes` 均用复数。Modules、Extensions 及其 Execution、Network、Multimedia、Language、Editor、Platform、Backend 等业务分类沿用源码拼写，业务 ID 和包名保持稳定。
 

@@ -286,7 +286,9 @@ namespace VeroScript
 			FTemplateParameterList PrefixTemplateParameters = {});
 		bool ParseEnumDecl(bool bExported = false, FDeclMeta&& DeclMeta = {});
 		bool ParseImportDecl(bool bReExport = false);
-		bool ParseUsingDecl(bool bExported = false, FDeclMeta DeclMeta = {});
+		bool ParseUsingDecl(bool bExported = false, FDeclMeta DeclMeta = {},
+		    std::vector<std::string> PrefixTypeParams = {},
+		    FTemplateParameterList PrefixTemplateParameters = {});
 		bool ParseUsingNamespaceDecl();
 		bool ParseNamespaceDecl();
 		// Parses `template<T, U = int>` and validates the declaration parameters.
@@ -296,6 +298,12 @@ namespace VeroScript
 			FTemplateParameterList* OutParameters = nullptr);
 		bool ParseRemainingTemplateHeaders(const FTemplateParameterList& Prefix,
 			std::vector<FTemplateParameterList>& Headers);
+		void FinalizeParsedDeclQualifiers(
+			std::string& InOutTypeName,
+			bool& InOutSlotConst,
+			bool bLeadingConst,
+			bool bLeadingRef,
+			bool bConstexpr = false) const;
 		// Parses a type-parameter list after its opening `<`.
 		bool ParseTypeParameterList(
 			std::vector<std::string>& OutTypeParams,

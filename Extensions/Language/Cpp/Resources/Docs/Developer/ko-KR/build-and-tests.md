@@ -24,7 +24,7 @@ C++ package는 같은 release build에서 만든 Core library의 SHA-256 identit
 ## 메모리 통합 검증
 
 `VeroScriptCppMemoryIntegrationTests`는 Engine 제한, Session 연속 호출, 네이티브 서비스, 핫 리로드 후 동일성과 제한 초과 시 복구, 도메인 종료 전 정리, Session 소멸 후 임대 해제를 검증합니다.
-`CppMinimal/memory.cpp`는 설치된 Runtime 소비 프로그램입니다. 메모리 계약 변경 시 두 항목과 `VeroScriptMemoryTests`, Session／디버그／JIT 테스트, AOT 거부 테스트를 함께 실행합니다. 선택적 백엔드 인수는 실제 JIT 모듈을 검증합니다.[호스트 메모리 규칙](../../User/ko-KR/embedding.md)을 참고하세요.
+`CppMinimal/memory.cpp`는 설치된 Runtime 소비 프로그램입니다. 메모리 계약 변경 시 두 항목과 `VeroScriptMemoryTests`, Session/디버그/JIT 테스트, AOT 거부 테스트를 함께 실행합니다. 선택적 백엔드 인수는 실제 JIT 모듈을 검증합니다.[호스트 메모리 규칙](../../User/ko-KR/embedding.md)을 참고하세요.
 
 ## 정리 및 AOT 회귀 테스트
 
@@ -32,11 +32,11 @@ C++ package는 같은 release build에서 만든 Core library의 SHA-256 identit
 
 ## 모듈 매크로 통합 게이트
 
-`VeroScriptCppEngineIntegrationTests`는 호스트 초기 매크로, 소스 오버레이, 명시적／재내보내기／암시적 가시성, 소스 및 파일 캐시, 의존성 무효화, 핫 리로드, 의존성 실패 후 기존 프로그램 유지, 물리 위치 진단, 디버그 정보를 제거한 라이브러리 매크로를 검증합니다. `VeroScriptCppAotHelloTests`는 공개 가변 인자 매크로와 호출자 환경에서의 확장을 네이티브／VM으로 비교합니다. `CppMinimal/main.cpp`는 준비된 SDK 헤더를 통해 공개 매크로 메타데이터를 사용합니다. 모듈 전처리나 바이트코드 인터페이스가 바뀔 때 실행하세요.
+`VeroScriptCppEngineIntegrationTests`는 호스트 초기 매크로, 소스 오버레이, 명시적/재내보내기/암시적 가시성, 소스 및 파일 캐시, 의존성 무효화, 핫 리로드, 의존성 실패 후 기존 프로그램 유지, 물리 위치 진단, 디버그 정보를 제거한 라이브러리 매크로를 검증합니다. `VeroScriptCppAotHelloTests`는 공개 가변 인자 매크로와 호출자 환경에서의 확장을 네이티브/VM으로 비교합니다. `CppMinimal/main.cpp`는 준비된 SDK 헤더를 통해 공개 매크로 메타데이터를 사용합니다. 모듈 전처리나 바이트코드 인터페이스가 바뀔 때 실행하세요.
 
 ## 어노테이션 통합 검증
 
-`VeroScriptCppAnnotationTests`는 VM／Mixed／실제 JIT에서 Engine 검사 및 실행, Session 소스／파일 로드와 핫 리로드, 치명적이지 않은 진단, 의존성 캐시와 캐시 불가 처리기를 검증합니다. 소스／파일 로드, 독립 컴파일 및 리로드 중 콜백 재진입 거부와 취소 후 상태 보존 및 재사용도 확인합니다. `VeroScriptCppAotEmitTests`는 높인 생성 예산이 두 번째 기본 준비 단계에서 거부되지 않는지 검사합니다. 네이티브 `VeroScriptCppAotHelloTests`는 생성된 가상 메서드 본문, 다른 파일의 제네릭 본문과 선언／구현 스코프를 비교합니다. SDK 예제는 설치된 헤더, 처리기 등록 및 Session／AOT API를 검증합니다.
+`VeroScriptCppAnnotationTests`는 VM/Mixed/실제 JIT에서 Engine 검사 및 실행, Session 소스/파일 로드와 핫 리로드, 치명적이지 않은 진단, 의존성 캐시와 캐시 불가 처리기를 검증합니다. 소스/파일 로드, 독립 컴파일 및 리로드 중 콜백 재진입 거부와 취소 후 상태 보존 및 재사용도 확인합니다. `VeroScriptCppAotEmitTests`는 높인 생성 예산이 두 번째 기본 준비 단계에서 거부되지 않는지 검사합니다. 네이티브 `VeroScriptCppAotHelloTests`는 생성된 가상 메서드 본문, 다른 파일의 제네릭 본문과 선언/구현 스코프를 비교합니다. SDK 예제는 설치된 헤더, 처리기 등록 및 Session/AOT API를 검증합니다.
 
 ## 프로젝트 변환과 파일 트랜잭션
 
@@ -44,11 +44,11 @@ C++ package는 같은 release build에서 만든 Core library의 SHA-256 identit
 
 ## 호스트 터미널 통합 게이트
 
-`VeroScriptCppConsoleTests`는 VM／Mixed／실제 JIT에서 터미널 기능, 정확한 텍스트 출력과 `print` 묶음, 권한 거부, 호스트 콜백 실패, 실행 오류와 명령 한도 소진 후 스타일／커서 복원, Session 반복 호출 및 일반 출력 스트림을 검증합니다. `VeroScriptCppAotHelloTests`의 네이티브／VM 비교는 검증 실패 전 부작용을 포함하여 색상 및 커서 인수의 평가 순서를 확인합니다. 준비된 SDK의 `CppMinimal/main.cpp`는 공개 호스트 인터페이스와 실행 종료 시 복원을 검증합니다. 터미널 계약 변경 시 이 게이트를 실행해야 합니다.
+`VeroScriptCppConsoleTests`는 VM/Mixed/실제 JIT에서 터미널 기능, 정확한 텍스트 출력과 `print` 묶음, 권한 거부, 호스트 콜백 실패, 실행 오류와 명령 한도 소진 후 스타일/커서 복원, Session 반복 호출 및 일반 출력 스트림을 검증합니다. `VeroScriptCppAotHelloTests`의 네이티브/VM 비교는 검증 실패 전 부작용을 포함하여 색상 및 커서 인수의 평가 순서를 확인합니다. 준비된 SDK의 `CppMinimal/main.cpp`는 공개 호스트 인터페이스와 실행 종료 시 복원을 검증합니다. 터미널 계약 변경 시 이 게이트를 실행해야 합니다.
 
 네이티브 게이트는 명령줄 인수가 있는 진입점과 없는 진입점 모두에서 터미널 어댑터 실패, 표준 및 비표준 예외, 진단 스트림 실패 시 실패 코드를 반환하고 정리를 완료하는지도 확인합니다.
 
-작업 스레드 게이트는 터미널 가드 생성 중 표준／비표준 예외가 작업 실패로 처리되고, 터미널 복원이 완료된 뒤 작업 완료가 통지되는지도 확인합니다.
+작업 스레드 게이트는 터미널 가드 생성 중 표준/비표준 예외가 작업 실패로 처리되고, 터미널 복원이 완료된 뒤 작업 완료가 통지되는지도 확인합니다.
 
 ## AOT 평가 및 참조 검증
 

@@ -191,16 +191,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 Cet exemple modifie un champ de l’objet partagé. `const_cast<int>(view)` produit une valeur scalaire, pas une référence assignable ; `const_cast<int>(view) = 42` est donc invalide. La conversion ne transforme pas une copie scalaire en alias du stockage d’origine.
 
-L’opération retire uniquement la capacité d’accès const à la compilation. Elle ne convertit pas la valeur, ne change pas son type à l’exécution et n’effectue pas de cast vérifié. Réservez-la aux stockages volontairement modifiables, comme un wrapper `readonly<T>` contrôlé. L’appliquer à un stockage véritablement immuable annule la protection que `const` devait fournir.
+L’opération retire uniquement la capacité d’accès const à la compilation. Elle ne convertit pas la valeur, ne change pas son type à l’exécution et n’effectue pas de cast vérifié. Elle retire uniquement le `const` de l’emplacement externe (jamais le `const` d’objet sur `const C`) et ne convient que lorsqu’une valeur ou poignée est volontairement copiée vers un emplacement modifiable.
 
 Les formes suivantes sont rejetées :
 
@@ -240,6 +240,10 @@ Les types d’éléments de conteneur, de clés et de valeurs doivent satisfaire
 ## Conversions sur lesquelles ne pas se fier
 
 `nullptr` s’applique uniquement aux types de handles nullables. Les types de texte ne peuvent pas être échangés via une affectation ordinaire, et une valeur de structure ne peut pas être échangée avec un descripteur de classe simplement parce que leurs champs se ressemblent. Préférez les types de cibles explicites aux limites de liaison d’hôte et d’interface.
+
+## Limite de `const_cast<T>` (0.5.1)
+
+Dans 0.5.1, `readonly<T>` est supprimé et `const_cast<T>` ne retire que le `const` de l'emplacement externe (jamais le `const` interne de `const C`).
 
 <!-- docs-navigation -->
 

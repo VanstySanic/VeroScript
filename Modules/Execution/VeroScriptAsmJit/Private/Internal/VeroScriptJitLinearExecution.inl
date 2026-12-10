@@ -437,6 +437,240 @@
 				#endif
 				Ip = CallIp + BuiltinSize;
 			};
+			// Zero-copy short string query/slice fusion (plain linear execution):
+			// borrows a rooted local/global std::string without copying or entering
+			// a nested frame when followed by simple args + canonical builtin/wrapper.
+			const auto TryFuseShortStringOp = [&](const std::string& Text, const std::size_t StartIp, bool& bOutFailed) -> bool
+			{
+				bOutFailed = false;
+				if (StartIp >= CodeSize) return false;
+				constexpr std::size_t LoadSz = Bytecode::InstructionSize(EOpcode::LoadLocal);
+				constexpr std::size_t BuiltinSz = Bytecode::InstructionSize(EOpcode::CallBuiltin);
+				constexpr std::size_t CallSz = Bytecode::InstructionSize(EOpcode::Call);
+				if (CodeSize - StartIp < LoadSz) return false;
+				auto MatchWrapper = [&](const FBytecodeFunction& Callee, const std::uint8_t ExpectedParams, EBuiltinId& OutBuiltin, std::size_t& OutUnits) -> bool
+				{
+					const std::size_t BodySz = static_cast<std::size_t>(ExpectedParams) * LoadSz + BuiltinSz + Bytecode::InstructionSize(EOpcode::Return);
+					if (Callee.ParamCount != ExpectedParams || Callee.LocalCount != ExpectedParams ||
+					    Callee.bIsMethod || Callee.bReturnsVoid || Callee.bReturnsRef ||
+					    Callee.bDeleted || !Callee.UnavailableReason.empty() ||
+					    !Callee.Captures.empty() || !Callee.ExceptionRegions.empty() ||
+					    BytecodeFunctionHasRefParams(Callee) ||
+					    Callee.Code.size() < BodySz || Callee.Code.size() > BodySz + 4u)
+					{
+						return false;
+					}
+					const auto& Body = Callee.Code;
+					const std::size_t First = Body.size() - BodySz;
+					for (std::size_t Off = 0; Off < First; ++Off)
+					{
+						if (static_cast<EOpcode>(Body[Off]) != EOpcode::Nop) return false;
+					}
+					for (std::uint8_t P = 0; P < ExpectedParams; ++P)
+					{
+						const std::size_t LOff = First + static_cast<std::size_t>(P) * LoadSz;
+						if (static_cast<EOpcode>(Body[LOff]) != EOpcode::LoadLocal ||
+						    Bytecode::ReadU16LE(Body.data() + LOff + 1u) != P)
+						{
+							return false;
+						}
+					}
+					const std::size_t BOff = First + static_cast<std::size_t>(ExpectedParams) * LoadSz;
+					if (static_cast<EOpcode>(Body[BOff]) != EOpcode::CallBuiltin ||
+					    Body[BOff + 2u] != ExpectedParams ||
+					    static_cast<EOpcode>(Body.back()) != EOpcode::Return)
+					{
+						return false;
+					}
+					OutBuiltin = static_cast<EBuiltinId>(Body[BOff + 1u]);
+					OutUnits = static_cast<std::size_t>(ExpectedParams) + 2u;
+					return true;
+				};
+				auto ReadIntArg = [&](std::size_t& Cur, std::int64_t& OutVal, std::size_t& Units) -> bool
+				{
+					if (Cur >= CodeSize || CodeSize - Cur < LoadSz) return false;
+					const auto ArgOp = static_cast<EOpcode>(Code[Cur]);
+					const auto Idx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+					if (ArgOp == EOpcode::LoadLocal)
+					{
+						const FValue* V = BorrowLocal(Idx);
+						if (!V) return false;
+						if (const auto* I32 = std::get_if<std::int32_t>(V)) OutVal = *I32;
+						else if (const auto* I64 = std::get_if<std::int64_t>(V)) OutVal = *I64;
+						else return false;
+					}
+					else if (ArgOp == EOpcode::ConstI32)
+					{
+						if (Idx >= Module->Constants.size()) return false;
+						const auto& C = Module->Constants[Idx];
+						if (C.Kind == EConstantKind::I32) OutVal = C.I32;
+						else if (C.Kind == EConstantKind::I64) OutVal = C.I64;
+						else return false;
+					}
+					else
+					{
+						return false;
+					}
+					Cur += LoadSz;
+					++Units;
+					if (CodeSize - Cur >= BuiltinSz &&
+					    static_cast<EOpcode>(Code[Cur]) == EOpcode::CallBuiltin &&
+					    static_cast<EBuiltinId>(Code[Cur + 1u]) == EBuiltinId::ToInt64 &&
+					    Code[Cur + 2u] == 1u)
+					{
+						Cur += BuiltinSz;
+						++Units;
+					}
+					return true;
+				};
+				std::size_t Cur = StartIp;
+				std::size_t Units = 0;
+				const auto Arg1Op = static_cast<EOpcode>(Code[Cur]);
+				bool bStrArg1 = false;
+				const FValue* BorrowedArg1 = nullptr;
+				FValue OwnedArg1;
+				std::int64_t IntArg1 = 0;
+				if (Arg1Op == EOpcode::ConstStr)
+				{
+					const auto Idx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+					if (Idx >= Module->Constants.size()) return false;
+					const auto& C = Module->Constants[Idx];
+					if (C.Kind != EConstantKind::Str || C.StringIndex >= Module->StringPool.size()) return false;
+					OwnedArg1 = Module->StringPool[C.StringIndex];
+					bStrArg1 = true;
+					Cur += LoadSz;
+					++Units;
+				}
+				else if (Arg1Op == EOpcode::LoadLocal)
+				{
+					const auto Idx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+					const FValue* V = BorrowLocal(Idx);
+					if (!V) return false;
+					if (std::holds_alternative<std::string>(*V))
+					{
+						BorrowedArg1 = V;
+						bStrArg1 = true;
+						Cur += LoadSz;
+						++Units;
+					}
+					else if (!ReadIntArg(Cur, IntArg1, Units))
+					{
+						return false;
+					}
+				}
+				else if (Arg1Op == EOpcode::ConstI32)
+				{
+					if (!ReadIntArg(Cur, IntArg1, Units)) return false;
+				}
+				else
+				{
+					return false;
+				}
+				if (Cur >= CodeSize) return false;
+				EBuiltinId Builtin = EBuiltinId::Len;
+				bool bWrapper = false;
+				std::size_t End = Cur;
+				FValue OwnedArg2;
+				bool bHasArg2 = false;
+				if (bStrArg1)
+				{
+					if (CodeSize - Cur >= BuiltinSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::CallBuiltin && Code[Cur + 2u] == 2u)
+					{
+						Builtin = static_cast<EBuiltinId>(Code[Cur + 1u]);
+						End += BuiltinSz;
+						++Units;
+					}
+					else if (CodeSize - Cur >= CallSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::Call && Code[Cur + 3u] == 2u)
+					{
+						const auto FIdx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+						std::size_t WUnits = 0;
+						if (FIdx >= Module->Functions.size() || !MatchWrapper(Module->Functions[FIdx], 2u, Builtin, WUnits)) return false;
+						End += CallSz;
+						Units += 1u + WUnits;
+						bWrapper = true;
+					}
+					else
+					{
+						return false;
+					}
+					if (Builtin != EBuiltinId::Find && Builtin != EBuiltinId::StringLastFind &&
+					    Builtin != EBuiltinId::StringStartsWith && Builtin != EBuiltinId::StringEndsWith)
+					{
+						return false;
+					}
+				}
+				else if (CodeSize - Cur >= BuiltinSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::CallBuiltin &&
+				    static_cast<EBuiltinId>(Code[Cur + 1u]) == EBuiltinId::CharCode && Code[Cur + 2u] == 2u)
+				{
+					if (IntArg1 < 0 || static_cast<std::uint64_t>(IntArg1) >= Text.size()) return false;
+					Builtin = EBuiltinId::CharCode;
+					OwnedArg1 = IntArg1;
+					End += BuiltinSz;
+					++Units;
+				}
+				else if (CodeSize - Cur >= CallSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::Call && Code[Cur + 3u] == 2u)
+				{
+					const auto FIdx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+					std::size_t WUnits = 0;
+					if (FIdx >= Module->Functions.size() || !MatchWrapper(Module->Functions[FIdx], 2u, Builtin, WUnits) || Builtin != EBuiltinId::CharCode) return false;
+					if (IntArg1 < 0 || static_cast<std::uint64_t>(IntArg1) >= Text.size()) return false;
+					OwnedArg1 = IntArg1;
+					End += CallSz;
+					Units += 1u + WUnits;
+					bWrapper = true;
+				}
+				else
+				{
+					std::int64_t IntArg2 = 0;
+					if (!ReadIntArg(Cur, IntArg2, Units) || Cur >= CodeSize) return false;
+					if (CodeSize - Cur >= BuiltinSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::CallBuiltin &&
+					    static_cast<EBuiltinId>(Code[Cur + 1u]) == EBuiltinId::Substr && Code[Cur + 2u] == 3u)
+					{
+						Builtin = EBuiltinId::Substr;
+						End = Cur + BuiltinSz;
+						++Units;
+					}
+					else if (CodeSize - Cur >= CallSz && static_cast<EOpcode>(Code[Cur]) == EOpcode::Call && Code[Cur + 3u] == 3u)
+					{
+						const auto FIdx = Bytecode::ReadU16LE(Code.data() + Cur + 1u);
+						std::size_t WUnits = 0;
+						if (FIdx >= Module->Functions.size() || !MatchWrapper(Module->Functions[FIdx], 3u, Builtin, WUnits) || Builtin != EBuiltinId::Substr) return false;
+						End = Cur + CallSz;
+						Units += 1u + WUnits;
+						bWrapper = true;
+					}
+					else
+					{
+						return false;
+					}
+					if (IntArg1 < 0 || IntArg2 < 0 || static_cast<std::uint64_t>(IntArg1) > Text.size()) return false;
+					OwnedArg1 = IntArg1;
+					OwnedArg2 = IntArg2;
+					bHasArg2 = true;
+				}
+				if (Units > Budget || (bWrapper && (Vm->JitHasInstanceInterceptor() || Vm->JitGetRemainingCallDepth() == 0)))
+				{
+					return false;
+				}
+				FValue Result;
+				const FValue* const Arg1Ptr = BorrowedArg1 ? BorrowedArg1 : &OwnedArg1;
+				const FValue* const Arg2Ptr = bHasArg2 ? &OwnedArg2 : nullptr;
+				if (!Vm->JitInvokeBorrowedStringBuiltin(Builtin, Text, Arg1Ptr, Arg2Ptr, Result))
+				{
+					bOutFailed = true;
+					return true;
+				}
+				Budget -= Units;
+				Stack.push_back(std::move(Result));
+				Ip = End;
+				return true;
+			};
+			// Small per-frame inline caches for hot non-local string length reads.
+			std::size_t CachedFieldLenIp = static_cast<std::size_t>(-1);
+			std::string CachedFieldLenType;
+			std::uint16_t CachedFieldLenIndex = 0xFFFF;
+			std::uint16_t CachedGlobalLenSlot = 0xFFFF;
+			const FValue* CachedGlobalLenStorage = nullptr;
 			// Lazily memoized compile-invariant escape proofs for per-iteration
 			// object scalar replacement. -1 unknown, 0 escapes, 1 non-escaping.
 			std::vector<std::int8_t> AssignedObjectEscapeProof;
@@ -4957,9 +5191,22 @@
 					}
 				case EOpcode::StoreLocal:
 					{
+						const auto Slot = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						FValue V = std::move(Stack.back());
 						Stack.pop_back();
-						if (!Vm->JitStoreLocal(Bytecode::ReadU16LE(Code.data() + Ip + 1), std::move(V)))
+						if (FValue* Target = BorrowLocal(Slot))
+						{
+							if ((std::holds_alternative<std::int32_t>(*Target) || std::holds_alternative<std::int64_t>(*Target) ||
+							        std::holds_alternative<double>(*Target) || std::holds_alternative<bool>(*Target)) &&
+							    (std::holds_alternative<std::int32_t>(V) || std::holds_alternative<std::int64_t>(V) ||
+							        std::holds_alternative<double>(V) || std::holds_alternative<bool>(V)))
+							{
+								*Target = V;
+								Ip = AfterIp;
+								break;
+							}
+						}
+						if (!Vm->JitStoreLocal(Slot, std::move(V)))
 						{
 							return FailVm();
 						}
@@ -4972,6 +5219,25 @@
 						FValue V;
 						if (CanFuseStringLength(AfterIp))
 						{
+							std::int64_t CachedLen = 0;
+							if (CachedGlobalLenSlot == Slot && CachedGlobalLenStorage &&
+							    Runtime::TryGetStringLength(*CachedGlobalLenStorage, CachedLen))
+							{
+								PushStringLength(Ip, AfterIp, CachedLen);
+								break;
+							}
+							const FValue* GlobalStorage = Vm->JitBorrowGlobalStorage(Slot);
+							if (GlobalStorage && Runtime::TryGetStringLength(*GlobalStorage, CachedLen))
+							{
+								CachedGlobalLenSlot = Slot;
+								CachedGlobalLenStorage = GlobalStorage;
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return Vm->WasExitRequested() ? LeaveFrame() && !Vm->HasError() : FailVmAt(AfterIp);
+								}
+								PushStringLength(Ip, AfterIp, CachedLen);
+								break;
+							}
 							bool bIsLength = false;
 							if (!Vm->JitLoadGlobalForLength(Slot, V, bIsLength))
 							{
@@ -4987,9 +5253,36 @@
 								break;
 							}
 						}
-						else if (!Vm->JitLoadGlobal(Slot, V))
+						else
 						{
-							return FailVm();
+							if (AfterIp < CodeSize)
+							{
+								const auto NextOp = static_cast<EOpcode>(Code[AfterIp]);
+								if (NextOp == EOpcode::LoadLocal || NextOp == EOpcode::ConstI32 || NextOp == EOpcode::ConstStr)
+								{
+									const FValue* GlobalStorage = Vm->JitBorrowGlobalStorage(Slot);
+									if (!GlobalStorage && Vm->HasError())
+									{
+										return FailVm();
+									}
+									if (GlobalStorage)
+									{
+										if (const auto* Text = std::get_if<std::string>(GlobalStorage))
+										{
+											bool bFailed = false;
+											if (TryFuseShortStringOp(*Text, AfterIp, bFailed))
+											{
+												if (bFailed) return FailVm();
+												break;
+											}
+										}
+									}
+								}
+							}
+							if (!Vm->JitLoadGlobal(Slot, V))
+							{
+								return FailVm();
+							}
 						}
 						Stack.push_back(std::move(V));
 						Ip = AfterIp;
@@ -5011,6 +5304,20 @@
 					{
 						const auto S = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto Imm = Op == EOpcode::IncLocal ? 1 : Bytecode::ReadI32LE(Code.data() + Ip + 3);
+						if (FValue* Target = BorrowLocal(S))
+						{
+							if (auto* I32 = std::get_if<std::int32_t>(Target))
+							{
+								const std::int64_t Sum = static_cast<std::int64_t>(*I32) + static_cast<std::int64_t>(Imm);
+								if (Sum >= std::numeric_limits<std::int32_t>::min() &&
+								    Sum <= std::numeric_limits<std::int32_t>::max())
+								{
+									*I32 = static_cast<std::int32_t>(Sum);
+									Ip = AfterIp;
+									break;
+								}
+							}
+						}
 						if (!Vm->JitAddLocalImm(S, Imm))
 						{
 							return FailVm();
@@ -5039,6 +5346,91 @@
 						Stack.pop_back();
 						FValue Left = std::move(Stack.back());
 						Stack.pop_back();
+						// Fast inline checked int32/int64 arithmetic avoids virtual
+						// JitEvalArithmetic calls in mixed-width loops (e.g. total + len(s)).
+						const auto* L32 = std::get_if<std::int32_t>(&Left);
+						const auto* R32 = std::get_if<std::int32_t>(&Right);
+						const auto* L64 = std::get_if<std::int64_t>(&Left);
+						const auto* R64 = std::get_if<std::int64_t>(&Right);
+						if ((L32 || L64) && (R32 || R64))
+						{
+							const std::int64_t L = L64 ? *L64 : static_cast<std::int64_t>(*L32);
+							const std::int64_t R = R64 ? *R64 : static_cast<std::int64_t>(*R32);
+							const bool bWide = (L64 != nullptr) || (R64 != nullptr);
+							std::int64_t Out = 0;
+							bool bOk = false;
+							switch (Op)
+							{
+							case EOpcode::Add:
+								if (!((R > 0 && L > std::numeric_limits<std::int64_t>::max() - R) ||
+								      (R < 0 && L < std::numeric_limits<std::int64_t>::min() - R)))
+								{
+									Out = L + R;
+									bOk = true;
+								}
+								break;
+							case EOpcode::Sub:
+								if (!((R < 0 && L > std::numeric_limits<std::int64_t>::max() + R) ||
+								      (R > 0 && L < std::numeric_limits<std::int64_t>::min() + R)))
+								{
+									Out = L - R;
+									bOk = true;
+								}
+								break;
+							case EOpcode::Mul:
+								if (L == 0 || R == 0)
+								{
+									Out = 0;
+									bOk = true;
+								}
+								else if (!(L == std::numeric_limits<std::int64_t>::min() && R == -1) &&
+								         !(R == std::numeric_limits<std::int64_t>::min() && L == -1))
+								{
+									const std::int64_t Limit = (L > 0) == (R > 0)
+									    ? std::numeric_limits<std::int64_t>::max()
+									    : std::numeric_limits<std::int64_t>::min();
+									if ((R > 0 && ((L > 0 && L <= Limit / R) || (L < 0 && L >= Limit / R))) ||
+									    (R < 0 && ((L > 0 && L <= Limit / R) || (L < 0 && L >= Limit / R))))
+									{
+										Out = L * R;
+										bOk = true;
+									}
+								}
+								break;
+							case EOpcode::Div:
+								if (R != 0 && !(L == std::numeric_limits<std::int64_t>::min() && R == -1))
+								{
+									Out = L / R;
+									bOk = true;
+								}
+								break;
+							case EOpcode::Mod:
+								if (R != 0 && !(L == std::numeric_limits<std::int64_t>::min() && R == -1))
+								{
+									Out = L % R;
+									bOk = true;
+								}
+								break;
+							default:
+								break;
+							}
+							if (bOk)
+							{
+								if (bWide)
+								{
+									Stack.emplace_back(Out);
+									Ip = AfterIp;
+									break;
+								}
+								if (Out >= std::numeric_limits<std::int32_t>::min() &&
+								    Out <= std::numeric_limits<std::int32_t>::max())
+								{
+									Stack.emplace_back(static_cast<std::int32_t>(Out));
+									Ip = AfterIp;
+									break;
+								}
+							}
+						}
 						FValue Result;
 						Vm->JitSetActiveInstructionOffset(Ip);
 						if (!Vm->JitEvalArithmetic(Op, Left, Right, Result))
@@ -5080,6 +5472,26 @@
 						Stack.pop_back();
 						FValue Left = std::move(Stack.back());
 						Stack.pop_back();
+						if (const auto* L32 = std::get_if<std::int32_t>(&Left))
+						{
+							if (const auto* R32 = std::get_if<std::int32_t>(&Right))
+							{
+								bool Res = false;
+								switch (Op)
+								{
+								case EOpcode::Eq: Res = *L32 == *R32; break;
+								case EOpcode::Ne: Res = *L32 != *R32; break;
+								case EOpcode::Lt: Res = *L32 < *R32; break;
+								case EOpcode::Le: Res = *L32 <= *R32; break;
+								case EOpcode::Gt: Res = *L32 > *R32; break;
+								case EOpcode::Ge: Res = *L32 >= *R32; break;
+								default: break;
+								}
+								Stack.emplace_back(Res);
+								Ip = AfterIp;
+								break;
+							}
+						}
 						bool Result = false;
 						Vm->JitSetActiveInstructionOffset(Ip);
 						if (!Vm->JitCompare(Op, Left, Right, Result))
@@ -5127,6 +5539,8 @@
 					}
 				case EOpcode::Call:
 					{
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						const auto C = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto N = Code[Ip + 3];
 						FValue* A = nullptr;
@@ -5164,6 +5578,8 @@
 					}
 				case EOpcode::CallBoundMethod:
 					{
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						const auto C = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto N = Code[Ip + 3];
 						FValue* A = nullptr;
@@ -5318,18 +5734,37 @@
 						// directly to it still use the canonical dispatch.
 						if (CanFuseStringLength(AfterIp))
 						{
+							const auto* Receiver = std::get_if<FObjectHandle>(&Obj);
 							std::int64_t Length = 0;
 							bool bHandled = false;
-							if (!Vm->JitTryLoadStringFieldLength(std::get_if<FObjectHandle>(&Obj), Name, Length, bHandled))
+							if (Receiver && *Receiver && !(*Receiver)->bDestroyed &&
+							    CachedFieldLenIp == Ip &&
+							    CachedFieldLenIndex < (*Receiver)->Fields.size() &&
+							    (*Receiver)->GetTypeName() == CachedFieldLenType &&
+							    Runtime::TryGetStringLength((*Receiver)->Fields[CachedFieldLenIndex], Length))
 							{
-								(void)Vm->JitReleaseOwnedValue(Obj);
-								return FailVm();
+								bHandled = true;
+							}
+							else
+							{
+								std::uint16_t ResolvedField = 0xFFFF;
+								if (!Vm->JitTryLoadStringFieldLength(Receiver, Name, Length, bHandled, &ResolvedField))
+								{
+									(void)Vm->JitReleaseOwnedValue(Obj);
+									return FailVm();
+								}
+								if (bHandled && Receiver && *Receiver && ResolvedField != 0xFFFF)
+								{
+									CachedFieldLenIp = Ip;
+									CachedFieldLenType = (*Receiver)->GetTypeName();
+									CachedFieldLenIndex = ResolvedField;
+								}
 							}
 							if (bHandled)
 							{
 								// The length was read while the receiver was rooted.
-								// Release before producing the result, as the unfused load does.
-								if (!Vm->JitReleaseOwnedValue(Obj))
+								// Only invoke Core release when this was the final handle.
+								if (Receiver && *Receiver && (*Receiver).use_count() == 1 && !Vm->JitReleaseOwnedValue(Obj))
 								{
 									return FailVm();
 								}
@@ -5453,6 +5888,33 @@
 						Stack.pop_back();
 						FValue Container = std::move(Stack.back());
 						Stack.pop_back();
+						if (CanFuseStringLength(AfterIp))
+						{
+							std::int64_t Length = 0;
+							bool bHandled = false;
+							if (!Vm->JitTryGetIndexStringLength(Container, Index, Length, bHandled))
+							{
+								(void)Vm->JitReleaseOwnedValue(Index);
+								(void)Vm->JitReleaseOwnedValue(Container);
+								return FailVm();
+							}
+							if (bHandled)
+							{
+								const bool bIndexReleased = !std::holds_alternative<FObjectHandle>(Index)
+									|| Vm->JitReleaseOwnedValue(Index);
+								const bool bContainerReleased = Vm->JitReleaseOwnedValue(Container);
+								if (!bIndexReleased || !bContainerReleased)
+								{
+									return FailVm();
+								}
+								if (Vm->HasError() || Vm->HasPendingControlTransfer())
+								{
+									return Vm->WasExitRequested() ? LeaveFrame() && !Vm->HasError() : FailVmAt(AfterIp);
+								}
+								PushStringLength(Ip, AfterIp, Length);
+								break;
+							}
+						}
 						FValue ScalarMapValue;
 						bool bFastScalarMapGet = false;
 						if (!Vm->JitTryGetScalarMap(
@@ -5571,6 +6033,8 @@
 					}
 				case EOpcode::CallMethod:
 					{
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						const auto Name = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto N = Code[Ip + 3];
 						FValue* A = nullptr;
@@ -5632,6 +6096,8 @@
 					}
 				case EOpcode::CallNative:
 					{
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						const auto NativeIndex = Bytecode::ReadU16LE(Code.data() + Ip + 1);
 						const auto N = Code[Ip + 3];
 						FValue* A = nullptr;
@@ -5680,6 +6146,8 @@
 					}
 				case EOpcode::CallIndirect:
 					{
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						const auto N = Code[Ip + 1];
 						if (Stack.empty())
 						{
@@ -5731,6 +6199,24 @@
 					{
 						const auto B = static_cast<EBuiltinId>(Code[Ip + 1]);
 						const auto N = Code[Ip + 2];
+						if (B == EBuiltinId::ToInt && N == 1u && !Stack.empty())
+						{
+							if (const auto* I64 = std::get_if<std::int64_t>(&Stack.back());
+							    I64 && *I64 >= std::numeric_limits<std::int32_t>::min() &&
+							    *I64 <= std::numeric_limits<std::int32_t>::max())
+							{
+								Stack.back() = static_cast<std::int32_t>(*I64);
+								Ip = AfterIp;
+								break;
+							}
+							if (std::holds_alternative<std::int32_t>(Stack.back()))
+							{
+								Ip = AfterIp;
+								break;
+							}
+						}
+						CachedGlobalLenSlot = 0xFFFF;
+						CachedGlobalLenStorage = nullptr;
 						FValue* A = nullptr;
 						if (!CollectArgs(N, A))
 						{

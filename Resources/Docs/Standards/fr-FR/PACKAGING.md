@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Créer uniquement les catégories utilisées ; manifeste et sommes restent à la
 
 Classer selon l’usage et le rôle déclaré, pas seulement l’extension. Ne pas réemballer mécaniquement les paquets dans un ZIP équivalent ; conserver une archive SDK complète si elle apporte en-têtes ou ressources de construction. Les conteneurs Unix préservent permissions et liens de bibliothèques nécessaires. Choisir par défaut une seule forme de téléchargement de l’installateur ; conserver forme brute et compressée uniquement pour des usages distincts. Ces catégories ne changent pas automatiquement les chemins installés.
 
-Runtime, CoreSDK, Interop et Resources sont à la racine ; Cpp, CSharp, Python, WebAssembly, quatre produits d’éditeur et Android/iOS sont dans Extensions ; moteurs, réseau et multimédia sont dans Modules. Le client de paquets reste intégré à Runtime/CoreSDK, sans nouveau produit. Enregistrer produits, dépendances, rôles, capacités et motifs d’exclusion. La complétude dépend de la cible et du profil sélectionnés, pas de tous les produits sur chaque plateforme.
+Runtime, CoreSDK, Interop et Resources sont à la racine ; Cpp, CSharp, Python, JavaScript, TypeScript, Lua, Rust, VisualBasic, Java, WebAssembly, quatre produits d’éditeur et Android/iOS sont dans Extensions ; moteurs, réseau et multimédia sont dans Modules. Le client de paquets reste intégré à Runtime/CoreSDK, sans nouveau produit. Enregistrer produits, dépendances, rôles, capacités et motifs d’exclusion. La complétude dépend de la cible et du profil sélectionnés, pas de tous les produits sur chaque plateforme.
 
 Noms fixes au pluriel : `archives`, `sdks`, `packages`, `installers`, `symbols`, `indexes`. Conserver les catégories sources sous Modules et Extensions, dont Execution, Network, Multimedia, Language, Editor, Platform et Backend ; identifiants métier et noms de paquets restent stables.
 

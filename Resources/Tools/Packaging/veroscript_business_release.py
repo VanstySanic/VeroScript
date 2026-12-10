@@ -26,12 +26,12 @@ if __name__ == '__main__':
 
 from veroscript_release import TARGETS, RELEASE_TARGETS, MOBILE_TARGETS, digest, host_target, linked_path, safe_member, safe_output, scratch_directory, version
 
-from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES, MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES,
+from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, BUSINESSES, DESKTOP_BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES, MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES,
 								 INSTALLER_BUSINESSES, IDE_PRODUCTS, check_product_inventory, business_route, installer_filename, target_businesses,
 								 DISTRIBUTION_SCOPES, NATIVE_TARGETS, ARTIFACT_CATEGORIES, BUSINESS_ROUTES,
 								 MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES, SDK_MODULE_BUSINESSES, WINDOWS_WHEEL_TAGS)
 from veroscript_products import LANGUAGE_DISTRIBUTIONS
-from veroscript_language_distributions import (language_artifact, language_source, language_support,
+from veroscript_language_distributions import (interop_member, language_artifact, language_source, language_support,
 	verify_bound_interop, verify_language_artifact, verify_language_inventory)
 
 PREFIXES = {'VeroScriptRuntime': 'Runtime', 'VeroScriptSDK': 'CoreSDK', 'VeroScriptSymbols': 'CoreSDK',
@@ -93,6 +93,17 @@ def artifact_business(path: str) -> str:
 		if filename.startswith(prefix + '-'):
 			return PREFIXES[prefix]
 	raise ValueError(f'Unknown business artifact: {path}')
+
+
+def _is_shared_react_native_artifact(path: str) -> bool:
+	filename = Path(path).name
+	return filename.startswith('veroscript-react-native-') and filename.endswith('.tgz')
+
+
+def _artifact_matches_business(path: str, business: str) -> bool:
+	if _is_shared_react_native_artifact(path) and business in ('JavaScript', 'TypeScript'):
+		return True
+	return artifact_business(path) == business
 
 
 def distribution_identity(path: Path, *, entries: dict | None = None) -> tuple[str, str] | None:
@@ -333,7 +344,7 @@ def artifact_category(source: str, business: str) -> str:
 		return 'installers'
 	if source.startswith('symbols/') or name.endswith('.snupkg'):
 		return 'symbols'
-	if business in LANGUAGE_DISTRIBUTIONS and name.endswith(('.tgz', '.crate', '.nupkg')):
+	if business in LANGUAGE_DISTRIBUTIONS and name.endswith(('.tgz', '.crate', '.nupkg', '.jar', '.pom')):
 		return 'packages'
 	if name.endswith(('.vspkg', '.vsix', '.whl', '.nupkg', '.aar')) or business == 'Python' and name.startswith('veroscript-') or business in IDE_PRODUCTS:
 		return 'packages'
@@ -486,7 +497,7 @@ def read_business(root: Path, target: str) -> dict:
 		name, source = portable_path(item['path']), portable_path(item['sourcePath'])
 		category = artifact_category(source, business)
 		if (name != destination_name(source, business) or item.get('role') != category
-				or name in expected or name.casefold() in aliases or source in sources or artifact_business(source) != business
+				or name in expected or name.casefold() in aliases or source in sources or not _artifact_matches_business(source, business)
 				or artifact_scope(source, business, target if target not in ('any', 'wasm32') else 'native') != target):
 			raise ValueError('Invalid business artifact/role/scope: ' + name)
 		if category == 'installers' and Path(name).name != installer_filename(business, manifest['version'], target):
@@ -730,10 +741,12 @@ def _dependency_closure(root: Path, records: dict, overlay: dict | None = None) 
 				if native is not None and native != actual['nativeVersion']:
 					raise ValueError('Feature SDK requires a different native Core version')
 			visit(dependency, actual)
-		if manifest['business'] in ('JavaScript', 'Lua'):
+		if manifest['business'] in ('JavaScript', 'Lua', 'Java'):
 			business, release_version = manifest['business'], manifest['version']
 			for item in manifest['artifacts']:
 				package = leaf / item['path']
+				if interop_member(package.name, business, release_version) is None:
+					continue
 				scope, = language_support(package.name, business, release_version)
 				dependency = business_root(root, 'Interop', scope) / release_version
 				dependency = (overlay or {}).get(dependency, dependency)
@@ -925,7 +938,7 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 				businesses &= PORTABLE_BUSINESSES
 			if businesses:
 				with tempfile.TemporaryDirectory(prefix='veroscript-business-audit-', dir=scratch_directory(repo) if repo else None) as temporary:
-					stage = Path(temporary)
+					stage = Path(temporary).resolve()
 					materialize_businesses(root, index, stage, businesses=businesses)
 					module_dependencies = _installable_dependency_records(retained, target) if target in NATIVE_TARGETS else None
 					verify_release(stage, repo, businesses=businesses, partial_businesses={b for b in businesses if manifests[b].get('partial')},
@@ -1120,10 +1133,12 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 		stage = Path(temporary)
 		groups, replacements = {}, []
 		for item in identity['artifacts']:
-			business = artifact_business(item['path'])
-			if business in selected:
-				scope = artifact_scope(item['path'], business, target)
-				groups.setdefault((business, scope), []).append(item)
+			owners = (('JavaScript', 'TypeScript') if _is_shared_react_native_artifact(item['path'])
+				else (artifact_business(item['path']),))
+			for business in owners:
+				if business in selected:
+					scope = artifact_scope(item['path'], business, target)
+					groups.setdefault((business, scope), []).append(item)
 		if set(selected) != {business for business, scope in groups}:
 			raise ValueError('No candidate artifacts for selected business')
 		refs_by_business, hosts_by_business = {}, {}
@@ -1448,6 +1463,7 @@ def main():
 			config.update(sourceInventory=check_product_inventory(repo),
 				businessPaths={name: business_route(name) for name in ALL_BUSINESSES},
 				installerBusinesses=list(INSTALLER_BUSINESSES), ideBusinesses=list(IDE_BUSINESSES), nativeBusinesses=list(BUSINESSES),
+				desktopBusinesses=list(DESKTOP_BUSINESSES),
 				sdkModuleBusinesses=list(SDK_MODULE_BUSINESSES),
 				targetBusinesses={target: list(target_businesses(target, optional=True)) for target in RELEASE_TARGETS},
 				distributionScopes=list(DISTRIBUTION_SCOPES), artifactCategories=list(ARTIFACT_CATEGORIES),

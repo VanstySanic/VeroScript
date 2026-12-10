@@ -4,6 +4,7 @@
 #include "VeroScriptParser.h"
 
 #include "VeroScriptAst.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptDiagnostics.h"
 #include "VeroScriptLexer.h"
 #include "VeroScriptParserDetail.h"
@@ -54,6 +55,8 @@ namespace VeroScript
 	    const std::vector<std::string>& TypeParams,
 	    const std::vector<FFunctionParam>* Parameters)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		InitializeFragment(std::move(Namespace), TypeParams);
 		if (Parameters)
 		{
@@ -78,6 +81,8 @@ namespace VeroScript
 	bool VeroScriptParser::ParseFunctionFragment(std::string Namespace, std::vector<std::string> TypeParams,
 	    FFunctionDecl& Function, FTemplateParameterList Parameters)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		InitializeFragment(std::move(Namespace), TypeParams);
 		if (!ParseFunctionDecl(false, {}, std::move(TypeParams), {}, std::move(Parameters)) || HasError() || !IsAtEnd())
 		{
@@ -684,7 +689,8 @@ namespace VeroScript
 			}
 			break;
 		}
-		bIsConst = bIsConst || bConstexpr;
+		const bool bLeadingConst = bIsConst;
+		bIsConst = false;
 		if (bConstexpr && !bIsStatic)
 		{
 			ReportErrorAt(Location, "constexpr field requires explicit static");
@@ -700,14 +706,15 @@ namespace VeroScript
 			ReportErrorAt(Location, "static field cannot be mutable");
 			return false;
 		}
+		std::string TypeName = ParseTypeName();
+		if (bHasError)
+		{
+			return false;
+		}
+		FinalizeParsedDeclQualifiers(TypeName, bIsConst, bLeadingConst, false, bConstexpr);
 		if (bIsMutable && bIsConst)
 		{
 			ReportErrorAt(Location, "mutable field cannot be const");
-			return false;
-		}
-		const std::string TypeName = ParseTypeName();
-		if (bHasError)
-		{
 			return false;
 		}
 
@@ -900,13 +907,44 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					return false;
 				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
 					return false;
@@ -1246,13 +1284,44 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					return false;
 				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
 					return false;
@@ -1472,13 +1541,44 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					return false;
 				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
 					return false;
@@ -1583,7 +1683,7 @@ namespace VeroScript
 				ReportErrorAt(Peek(), "expected ';' after constructor declaration");
 				return false;
 			}
-			if (bDefaulted && (Constructor.Parameters.size() > 1 || !Constructor.BaseInits.empty() || !Constructor.FieldInits.empty() || (!Constructor.Parameters.empty() && (!Constructor.Parameters[0].bIsRef || !Constructor.Parameters[0].bIsConst || Constructor.Parameters[0].DefaultValue))))
+			if (bDefaulted && (Constructor.Parameters.size() > 1 || !Constructor.BaseInits.empty() || !Constructor.FieldInits.empty() || (!Constructor.Parameters.empty() && (!Constructor.Parameters[0].bIsRef || (!Constructor.Parameters[0].bIsConst && !Runtime::HasLeadingConstQualifier(Constructor.Parameters[0].TypeName)) || Constructor.Parameters[0].DefaultValue))))
 			{
 				ReportErrorAt(
 				    Previous(),

@@ -17,7 +17,7 @@ namespace VeroScript::Graphics
 {
 	inline constexpr const char* ServiceId = "graphics";
 	inline constexpr const char* ContractId = "veroscript.graphics";
-	inline constexpr char ModuleVersion[] = "0.4.1";
+	inline constexpr char ModuleVersion[] = "0.5.1";
 	inline constexpr const char* ContractVersion = ModuleVersion;
 	class IRenderer2D;
 	class IDevice;

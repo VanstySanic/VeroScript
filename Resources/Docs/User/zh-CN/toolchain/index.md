@@ -14,15 +14,15 @@ VeroScript 工具链涵盖脚本检查与运行、包构建、调试、AOT 生�
 - [WebAssembly/WASM SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-CN/index.md)：TypeScript/WebAssembly 运行时、虚拟文件、交互输入和浏览器边界。
 - [Python SDK](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-CN/index.md)：CPython 会话、值、宿主绑定、包、反射和本地化。
 - [C# SDK](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-CN/index.md)：.NET 会话、值所有权、宿主绑定、包、反射和本地化。
+- [Java SDK](../../../../../Extensions/Language/Java/Resources/Docs/User/zh-CN/index.md)：桌面 JVM（JDK 17+）JNI 会话、值、宿主绑定、包、反射及 Java 源码工具。
+- [语言适配模块](source-adapters.md)：JavaScript、TypeScript、Lua、Rust 和 Visual Basic 的桌面与移动端宿主适配器及源码工具。
 - [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/zh-CN/index.md)：跨语言会话、值描述符、宿主绑定、回调和线程规则。
+- 移动端嵌入：[Mobile](../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-CN/index.md)、[Android](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/zh-CN/index.md) 与 [iOS](../../../../../Extensions/Platform/Mobile/VeroScriptIOS/Resources/Docs/User/zh-CN/index.md) 原生嵌入会话和运行器。
+- 执行引擎：[字节码 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-CN/index.md) 与 [AsmJit](../../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/zh-CN/index.md) 运行时后端。
+- 包与应用：[Application](../../../../../VeroScriptApplication/Resources/Docs/User/zh-CN/index.md)、[Build](../../../../../VeroScriptBuild/Resources/Docs/User/zh-CN/index.md)、[PackageManager](../../../../../VeroScriptPackageManager/Resources/Docs/User/zh-CN/index.md) 与 [Installer](../../../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md)。
 - [诊断本地化](../../../../../VeroScript/Resources/Docs/User/zh-CN/localization.md)：动态目录、BCP 47 匹配、搜索顺序和 SDK 边界。
 
 工具链命令应与语言版本保持兼容。用 `veroscript --version` 检查已安装版本；诊断语言可通过 `--lang` 或 `VERO_LANG` 选择。
-
-[字节码 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-CN/index.md)
-
-
-[语言适配模块](source-adapters.md)
 
 <!-- docs-navigation -->
 

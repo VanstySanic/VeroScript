@@ -580,10 +580,14 @@
 							}
 						}
 
+						const FUserTypeInfo* const EffectiveTypeInfo = ResolveUserTypeForLookup(EffectiveType);
+						const bool bLeadingValueConst =
+						    Runtime::HasLeadingConstQualifier(Var.TypeName) && (!EffectiveTypeInfo || (!EffectiveTypeInfo->bIsClass && !EffectiveTypeInfo->bIsInterface));
+						const bool bSlotConst = Var.bIsConst || bLeadingValueConst;
 						auto ActivateLocal = [&]()
 						{
 							LocalTypes[Var.Name] = EffectiveType;
-							LocalConstness[Var.Name] = Var.bIsConst;
+							LocalConstness[Var.Name] = Var.bIsConst || Runtime::HasLeadingConstQualifier(Var.TypeName);
 							RetainedReferenceAliases.erase(Var.Name);
 							if (bRetainedAlias)
 							{
@@ -670,7 +674,7 @@
 						}
 						ActivateLocal();
 						Out << Pad;
-						if (Var.bIsConst)
+						if (bSlotConst)
 						{
 							Out << "const ";
 						}

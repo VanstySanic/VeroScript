@@ -2,9 +2,20 @@
 
 模組檔案：`random.vs`
 
+```VeroScript
+import "random.vs";
+
+array<unsigned int> engine = std::random::make_engine(123u);
+unsigned int bits = std::random::next_uint(engine);
+double unit = std::random::next_double(engine); // [0, 1)
+bool coin = std::random::next_bool(engine);
+```
+
 使用 `std::random::make_engine(seed)` 建立明確的獨立狀態，並將同一個
 `array<unsigned int>` 傳給後續 API。模組沒有程序級全域產生器，因此測試可重現；
 零種子會對映為固定的非零狀態。
+
+## API
 
 | API | 行為 |
 | --- | --- |

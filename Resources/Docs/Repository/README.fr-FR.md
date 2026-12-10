@@ -4,7 +4,7 @@
 
 [English](../../../README.md) · **Français** · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-VeroScript est un langage de script embarquable et multiplateforme. Il fournit un compilateur, une bibliothèque standard, une machine virtuelle indépendante pour le bytecode, un JIT natif facultatif et des outils en ligne de commande. Il propose une API d’intégration C++, une ABI de processus C11, des liaisons Python et C# ainsi qu’un SDK WebAssembly.
+VeroScript est un langage de script embarquable et multiplateforme. Il fournit un compilateur, une bibliothèque standard, une machine virtuelle indépendante pour le bytecode, un JIT natif facultatif et des outils en ligne de commande. Il propose une API d’intégration C++, une ABI de processus C11, des SDK Python, C# et Java pour ordinateur, des intégrations multilingues de bureau et mobiles ainsi qu’un SDK WebAssembly.
 
 [Site officiel](https://veroscript.org/) · [Code source](https://github.com/VanstySanic/VeroScript)
 
@@ -22,10 +22,10 @@ VeroScript est encore en début de développement. De nouvelles versions peuvent
 
 | Déploiement | Configurations cibles |
 | --- | --- |
-| Runtime et SDK pour ordinateur | Windows (x86, x64, ARM64), Linux (x64, ARM64), macOS (x64, ARM64) |
-| Intégration mobile | Adaptateurs Android et iOS expérimentaux |
+| Runtime et SDK principaux de bureau | Windows (x86, x64, ARM64), Linux (x64, ARM64), macOS (x64, ARM64) |
+| SDK et adaptateurs de langages hôtes | C++, C (Interop), Python, C#, Java (JVM de bureau), ainsi que [JavaScript, TypeScript, Lua, Rust et Visual Basic](../User/fr-FR/toolchain/source-adapters.md) |
+| Intégration mobile | Adaptateurs natifs Android et iOS, ainsi que l’intégration mobile C#, Visual Basic, Python, JavaScript/TypeScript (React Native), Lua et Rust (expérimental) |
 | Navigateurs et hôtes WebAssembly | SDK WebAssembly |
-| Intégrations linguistiques de bureau | [Téléchargements JavaScript, TypeScript, Lua, Rust et Visual Basic](../User/fr-FR/toolchain/source-adapters.md) |
 
 La disponibilité et le niveau de validation varient selon le produit et la version. Consultez les guides, les dépendances et les capacités des moteurs dans la [présentation du déploiement multiplateforme](../Overview/fr-FR/index.md#déploiement-multiplateforme).
 

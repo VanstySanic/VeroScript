@@ -16,7 +16,6 @@
 
 [Network](../../../../../VeroScriptNetwork/Resources/Docs/User/ko-KR/index.md)
 
-
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ko-KR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ko-KR/index.md)
 
 <!-- docs-navigation -->

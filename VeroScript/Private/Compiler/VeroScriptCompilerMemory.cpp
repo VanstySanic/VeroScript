@@ -159,6 +159,10 @@ namespace VeroScript
 				return Fail("diag.memory_arguments");
 			}
 			Type = CanonicalTypeNameForCoercion(std::string(Runtime::StripReferenceTypeName(Type)));
+			const std::string SlotStripped(Runtime::StripTrailingConstQualifier(Type));
+			const bool bArgObjConst = Runtime::HasLeadingConstQualifier(SlotStripped);
+			const std::string BareType(
+			    bArgObjConst ? Runtime::StripLeadingConstQualifier(SlotStripped) : std::string_view(SlotStripped));
 			bool Region = false, Writable = false, Integer = false;
 			std::string Coerce;
 			switch (Builtin)
@@ -166,14 +170,14 @@ namespace VeroScript
 			case EBuiltinId::MemoryObjectId:
 			case EBuiltinId::MemoryObjectAddress:
 				{
-					const auto* Host = ActiveBindings ? ActiveBindings->FindType(Type) : nullptr;
+					const auto* Host = ActiveBindings ? ActiveBindings->FindType(BareType) : nullptr;
 					HostClass = Host && Host->Kind == EHostTypeKind::Class;
 					const bool Object = Host ? Host->Kind == EHostTypeKind::Class
-					                         : (IsClassOrStructType(Type) && !IsStructType(Type)) ||
-					        IsInterfaceTypeName(Type);
-					if (!Object && !Runtime::IsFunctionTypeName(Type) &&
-					    !Runtime::IsDynamicArrayTypeName(Type) && !Runtime::IsCommonContainerTypeName(Type) &&
-					    Type.rfind("channel<", 0) != 0)
+					                         : (IsClassOrStructType(BareType) && !IsStructType(BareType)) ||
+					        IsInterfaceTypeName(BareType);
+					if (!Object && !Runtime::IsFunctionTypeName(BareType) &&
+					    !Runtime::IsDynamicArrayTypeName(BareType) && !Runtime::IsCommonContainerTypeName(BareType) &&
+					    BareType.rfind("channel<", 0) != 0)
 					{
 						return Fail("diag.memory_object_type");
 					}
@@ -188,7 +192,7 @@ namespace VeroScript
 				}
 			case EBuiltinId::MemoryFromArray:
 				{
-					if (Type != "array<uint8>" && Type != "array<unsigned char>")
+					if (BareType != "array<uint8>" && BareType != "array<unsigned char>")
 					{
 						return Fail("diag.memory_byte_array");
 					}
@@ -223,7 +227,7 @@ namespace VeroScript
 					{
 						Coerce = Scalar;
 					}
-					if (I == Expected && Type != "std.memory.byte_order")
+					if (I == Expected && BareType != "std.memory.byte_order")
 					{
 						return Fail("diag.memory_byte_order");
 					}
@@ -234,17 +238,17 @@ namespace VeroScript
 					break;
 				}
 			}
-			if (Region && (Type != "std.memory.buffer" && Type != "std.memory.view" && Type != "std.memory.readonly_view"))
+			if (Region && (BareType != "std.memory.buffer" && BareType != "std.memory.view" && BareType != "std.memory.readonly_view"))
 			{
 				return Fail("diag.memory_type");
 			}
-			if (Writable && (Type == "std.memory.readonly_view" || IsConstAssignTarget(*Args[I])))
+			if (Writable && (BareType == "std.memory.readonly_view" || bArgObjConst || IsConstAssignTarget(*Args[I])))
 			{
 				return Fail("diag.memory_readonly");
 			}
 			if (Integer)
 			{
-				if (!IsNumericTypeName(Type) || Type == "float" || Type == "double" || Type == "bool")
+				if (!IsNumericTypeName(BareType) || BareType == "float" || BareType == "double" || BareType == "bool")
 				{
 					return Fail("diag.memory_arguments");
 				}

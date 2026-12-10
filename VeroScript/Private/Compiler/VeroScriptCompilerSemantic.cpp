@@ -37,6 +37,15 @@ namespace VeroScript
 			OutConcrete = ArgType;
 			return !OutConcrete.empty();
 		}
+		if (Runtime::HasLeadingConstQualifier(ParamType))
+		{
+			const std::string UnconstParam(Runtime::StripLeadingConstQualifier(ParamType));
+			const std::string UnconstArg(
+			    Runtime::HasLeadingConstQualifier(ArgType)
+			        ? Runtime::StripLeadingConstQualifier(ArgType)
+			        : std::string_view(ArgType));
+			return TryMatchTypeParam(UnconstParam, UnconstArg, TypeParam, OutConcrete);
+		}
 
 		const auto MatchNested = [&](const std::string& NestedParam, const std::string& NestedArg)
 		{
@@ -575,7 +584,7 @@ namespace VeroScript
 	}
 
 	bool VeroScriptCompiler::ResolveMethodForCall(
-	    const std::string& OwnerTypeName,
+	    const std::string& RawOwnerTypeName,
 	    const std::string& MethodName,
 	    const std::vector<std::string>& ArgTypeNames,
 	    std::string& OutOwnerLinkageName,
@@ -584,7 +593,7 @@ namespace VeroScript
 	    const bool bAllowTypeMismatchCandidate,
 	    const bool bReportErrors,
 	    bool* OutAmbiguous,
-	    const bool bReceiverIsConst,
+	    const bool bRawReceiverIsConst,
 	    const std::vector<std::string>* ExplicitTemplateArguments, const std::string* ExpectedReturnType) const
 	{
 		OutMethod = nullptr;
@@ -597,6 +606,9 @@ namespace VeroScript
 		{
 			return false;
 		}
+		const bool bReceiverIsConst =
+		    bRawReceiverIsConst || Runtime::HasLeadingConstQualifier(RawOwnerTypeName);
+		const std::string OwnerTypeName(Runtime::StripAllConstQualifiers(RawOwnerTypeName));
 		const std::size_t ArgCount = ArgTypeNames.size();
 		std::string InstantiatedOwner = OwnerTypeName;
 		std::string OwnerLinkageName = ResolveTypeLinkageName(OwnerTypeName, CurrentModulePath);
@@ -1606,13 +1618,18 @@ namespace VeroScript
 		for (const auto& Param : Method.Parameters)
 		{
 			auto Type = QualifyMethodTypeName(Method, Param.TypeName, DeclModulePath, Subst);
+			const auto Norm = NormalizeTypeQualifiers(Type, Param.bIsConst, DeclModulePath);
 			if (Param.bIsVariadic)
 			{
-				Type += "...";
+				Type = Norm.CanonicalElementType() + "...";
 			}
 			else if (Param.bIsRef)
 			{
-				Type = (Param.bIsConst ? "const ref " : "ref ") + Type;
+				Type = (Norm.bSlotConst ? "const ref " : "ref ") + Norm.ValueType();
+			}
+			else
+			{
+				Type = Norm.ValueType();
 			}
 			Out.push_back(std::move(Type));
 		}
@@ -1633,13 +1650,18 @@ namespace VeroScript
 			        SubstituteTypeNameWith(Param.TypeName, Subst),
 			        DeclModulePath),
 			    DeclModulePath);
+			const auto Norm = NormalizeTypeQualifiers(TypeName, Param.bIsConst, DeclModulePath);
 			if (Param.bIsVariadic)
 			{
-				TypeName += "...";
+				TypeName = Norm.CanonicalElementType() + "...";
 			}
 			else if (Param.bIsRef)
 			{
-				TypeName = Param.bIsConst ? ("const ref " + TypeName) : ("ref " + TypeName);
+				TypeName = Norm.bSlotConst ? ("const ref " + Norm.ValueType()) : ("ref " + Norm.ValueType());
+			}
+			else
+			{
+				TypeName = Norm.ValueType();
 			}
 			Out.push_back(std::move(TypeName));
 		}

@@ -58,7 +58,7 @@ Document updates are applied in reception order. Semantic-token analysis runs on
 
 For projects with installed GUI analysis enabled, document diagnostics run in the background. Once a preparation has been validated, the server can reuse it when you switch between recently used documents to answer semantic tokens, go to definition, hover, completion and signature help. Changes to the document, its inputs or the package environment can invalidate the preparation and trigger a fresh analysis.
 
-After edits in large GUI projects, semantic highlighting requests may time out. You can retry once background analysis completes for the current document version. Work to meet the 5-second target is deferred beyond 0.3.1.
+VeroScript 0.5.1 reduces repeated preparation work through `FPreparedQuerySession` in-flight and completed preparation sharing, cross-file snapshot reuse, content-digest validation for disk dependencies, and cancellation-safe generated-declaration parsing. In large GUI projects, cold analysis or heavy edits can still exceed the default semantic-token budget; if a semantic highlighting request times out, retry once background analysis completes for the current document version.
 
 Closing and reopening the same URI starts a new document lifecycle: old semantic token result IDs are discarded even if the version number restarts. A delta request with an old ID receives full token data; use the newly returned `resultId` for subsequent requests.
 

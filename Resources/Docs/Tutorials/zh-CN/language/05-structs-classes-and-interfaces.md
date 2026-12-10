@@ -130,22 +130,23 @@ struct Label
 
 ### 可移植的只读载荷
 
-`readonly<T>` 把 `T` 保存为普通值，因此包装对象本身仍可复制或放入容器，但 `get()` 只暴露 `const T&`。构造 `readonly<Struct>` 会捕获该结构体的值；构造 `readonly<Class>` 则保留类句柄。
+0.5.1 已移除 `readonly<T>`，改用双层 `const` 限定：值类型使用 `const S` 保护槽位；类句柄中 `const C` 约束指向对象只读、`C const` 固定槽位、`const C const` 同时固定两者。
 
-仅当源表达式是 const，并且其规范运行时类型与 `T` 相同时，才应使用 `const_cast<T>(value)`。它不会执行转换或运行时类型检查，只会移除编译期的 const 访问能力。普通 `cast<T>` 会有意保留 const 访问能力。
+`const_cast<T>(value)` 仅在源表达式规范类型与 `T` 一致时移除最外层槽位的 `const`，不能移除 `const C` 的指向对象只读限定；普通 `cast<T>` 会刻意保留 `const` 访问限定。
 
-保留上面的 `Label` 声明，在本步骤使用以下 `main`。它先创建 `label`，再构造只读包装；第一项输出为 `source`。
+保留上面的 `Label` 声明，并在下一步中使用这个 `main`；第一行输出是 `source`。
 
 ```VeroScript
 int main()
 {
 	Label label = Label();
 	label.source = "source";
-	readonly<Label> published = readonly<Label>(label);
-	print(published.get().text());
+	const Label published = label;
+	print(published.text());
 
-	// Deliberate escape: mutate the payload stored by the wrapper.
-	const_cast<Label>(published.get()).cached = "recomputed";
+	// 有意移除外层槽位的 const 限定：
+	Label copy = const_cast<Label>(published);
+	copy.cached = "recomputed";
 	return 0;
 }
 ```

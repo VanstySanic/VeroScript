@@ -3,7 +3,8 @@
 
 #include "VeroScriptDocumentHighlight.h"
 
-#include "VeroScriptFindReferences.h"
+#include "Internal/VeroScriptReferences.h"
+#include "VeroScriptDiagnosticUtil.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptOverlayUtil.h"
 
@@ -11,19 +12,14 @@ namespace VeroScript::Tooling
 {
 	namespace
 	{
-		std::string NormalizePathKey(std::string Path)
-		{
-			return VeroScript::PathUtil::Normalize(std::move(Path));
-		}
-
 		bool SameDocumentPath(const std::string& Left, const std::string& Right)
 		{
 			return VeroScript::PathUtil::Equal(Left, Right);
 		}
 
-		FReferencesOptions ToReferencesOptions(const FDocumentHighlightOptions& Options)
+		Detail::FReferencesOptions ToEngineReferencesOptions(const FDocumentHighlightOptions& Options)
 		{
-			FReferencesOptions Out;
+			Detail::FReferencesOptions Out;
 			Out.ImportPaths = Options.ImportPaths;
 			Out.StdlibSearchPaths = Options.StdlibSearchPaths;
 			Out.ImplicitImportPaths = Options.ImplicitImportPaths;
@@ -31,39 +27,49 @@ namespace VeroScript::Tooling
 			Out.bAllowProjectWideAccess = Options.bAllowProjectWideAccess;
 			Out.Defines = Options.Defines;
 			Out.PredefinedMacros = Options.PredefinedMacros;
-			Out.SourceOverlays = Options.SourceOverlays;
+			Out.SourceOverlays = ToEngineOverlays(Options.SourceOverlays);
 			Out.Bindings = Options.Bindings;
 			Out.AnnotationProcessing = Options.AnnotationProcessing;
 			Out.CompileProcessing = Options.CompileProcessing;
 			Out.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 			Out.ModuleEnvironment = Options.ModuleEnvironment;
+			Out.bCurrentDocumentOnly = true;
 			return Out;
 		}
 
-		FDocumentHighlightResult FromReferences(
-			const FReferencesResult& References,
+		FDocumentHighlightResult FromEngineReferences(
+			const Detail::FReferencesResult& References,
 			const std::string_view FileLabel)
 		{
 			FDocumentHighlightResult Result;
 			Result.bSuccess = References.bSuccess;
-			Result.Diagnostics = References.Diagnostics;
-			Result.bHasToken = References.bHasToken;
-			Result.TokenText = References.TokenText;
 			if (!References.bSuccess)
 			{
+				AppendToolingDiagnostics(
+					Result.Diagnostics,
+					References.Error,
+					References.Diagnostics,
+					FileLabel,
+					"document highlight failed");
 				return Result;
 			}
 
+			Result.bHasToken = References.bHasToken;
+			Result.TokenText = References.TokenText;
 			const std::string CurrentFile(FileLabel);
 			Result.Highlights.reserve(References.References.size());
-			for (const FReferenceHit& Hit : References.References)
+			for (const Detail::FReferenceHit& Hit : References.References)
 			{
-				if (!SameDocumentPath(Hit.FileLabel, CurrentFile))
+				const std::string HitFile = Hit.FileLabel.empty() ? CurrentFile : Hit.FileLabel;
+				if (!SameDocumentPath(HitFile, CurrentFile))
 				{
 					continue;
 				}
 				FDocumentHighlight Highlight;
-				Highlight.Range = Hit.Range;
+				Highlight.Range.StartLine = Hit.Line;
+				Highlight.Range.StartColumn = Hit.StartColumn;
+				Highlight.Range.EndLine = Hit.Line;
+				Highlight.Range.EndColumn = Hit.EndColumn;
 				Highlight.Kind = Hit.bIsWrite
 					? EDocumentHighlightKind::Write
 					: (Hit.bIsDefinition
@@ -93,12 +99,12 @@ namespace VeroScript::Tooling
 			return HighlightsAtSource(Source, Position, FileLabel, Effective);
 		}
 
-		return FromReferences(
-			VeroScriptFindReferences::FindAtSource(
+		return FromEngineReferences(
+			Detail::VeroScriptReferences::FindAtSource(
 				Source,
-				Position,
+				Detail::FTextPosition{Position.Line, Position.Column},
 				FileLabel,
-				ToReferencesOptions(Options)),
+				ToEngineReferencesOptions(Options)),
 			FileLabel);
 	}
 
@@ -119,11 +125,11 @@ namespace VeroScript::Tooling
 			return HighlightsAtFile(FilePath, Position, Effective);
 		}
 
-		return FromReferences(
-			VeroScriptFindReferences::FindAtFile(
+		return FromEngineReferences(
+			Detail::VeroScriptReferences::FindAtFile(
 				FilePath,
-				Position,
-				ToReferencesOptions(Options)),
+				Detail::FTextPosition{Position.Line, Position.Column},
+				ToEngineReferencesOptions(Options)),
 			FilePath);
 	}
 }

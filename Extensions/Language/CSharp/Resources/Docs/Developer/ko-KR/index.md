@@ -44,7 +44,6 @@ binding은 documentation, annotation, type/parameter metadata, enum type, const/
 
 모바일 패키징도 같은 프로젝트와 패키지 이름을 사용합니다. `VeroScriptIncludeMobile=true`는 .NET 8/9 및 .NET 10 Android/iOS 대상과 검증된 네이티브 SDK를 포함합니다.
 
-
 [Android/iOS의 CSharp](mobile.md)
 
 <!-- docs-navigation -->

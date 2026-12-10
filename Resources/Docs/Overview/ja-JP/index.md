@@ -9,8 +9,8 @@
 | 展開先 | 対象構成 | ガイド |
 | --- | --- | --- |
 | デスクトップの Runtime と SDK | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [インストールと配布](../../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md) |
-| モバイル組み込み | Android、iOS（実験的なアダプター） | [モバイル SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ja-JP/index.md) |
-| ブラウザーと JavaScript ホスト | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) |
+| モバイル組み込み | Android・iOS ネイティブアダプターおよび C#、Visual Basic、Python、JavaScript/TypeScript、Lua、Rust のモバイル組み込み（実験的） | [モバイル SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ja-JP/index.md) |
+| ブラウザー / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) |
 
 OS と CPU アーキテクチャに合う配布パッケージを選んでください。パッケージの提供範囲と検証状況は製品・版によって異なります。依存関係、利用できるバックエンド、展開要件は各製品のプラットフォーム情報で確認してください。
 
@@ -31,10 +31,16 @@ OS と CPU アーキテクチャに合う配布パッケージを選んでくだ
 | ホスト | ユーザー向け参照 | 保守文書 |
 | --- | --- | --- |
 | ネイティブ C++ | [C++ SDK](../../../../Extensions/Language/Cpp/Resources/Docs/User/ja-JP/index.md) | [C++ モジュール](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ja-JP/index.md) |
-| C ABI または他の言語 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) | [ABI と寿命](../../../../VeroScriptInterop/Resources/Docs/Developer/ja-JP/abi-and-lifetime.md) |
+| C ABI またはカスタムホスト | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) | [ABI と寿命](../../../../VeroScriptInterop/Resources/Docs/Developer/ja-JP/abi-and-lifetime.md) |
 | CPython | [Python SDK](../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/index.md) | [Python モジュール](../../../../Extensions/Language/Python/Resources/Docs/Developer/ja-JP/index.md) |
 | .NET / C# | [C# SDK](../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/index.md) | [C# モジュール](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ja-JP/index.md) |
-| ブラウザーまたは JavaScript | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) | [WebAssembly モジュール](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ja-JP/index.md) |
+| デスクトップ JVM / Java | [Java SDK](../../../../Extensions/Language/Java/Resources/Docs/User/ja-JP/index.md) | [Java モジュール](../../../../Extensions/Language/Java/Resources/Docs/Developer/ja-JP/index.md) |
+| JavaScript / TypeScript（Node.js・React Native） | [言語アダプター — JavaScript / TypeScript](../../User/ja-JP/toolchain/source-adapters.md#javascript) | [アダプター保守](../../Developer/ja-JP/source-adapters.md#javascript) |
+| Lua 5.4（デスクトップ・モバイル） | [言語アダプター — Lua](../../User/ja-JP/toolchain/source-adapters.md#lua) | [アダプター保守](../../Developer/ja-JP/source-adapters.md#lua) |
+| Rust（デスクトップ・モバイル） | [言語アダプター — Rust](../../User/ja-JP/toolchain/source-adapters.md#rust) | [アダプター保守](../../Developer/ja-JP/source-adapters.md#rust) |
+| Visual Basic（.NET デスクトップ・モバイル） | [言語アダプター — Visual Basic](../../User/ja-JP/toolchain/source-adapters.md#visual-basic) | [アダプター保守](../../Developer/ja-JP/source-adapters.md#visual-basic) |
+| Android・iOS（ネイティブモバイル） | [モバイル SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ja-JP/index.md) | [モバイルモジュール](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/ja-JP/index.md) |
+| ブラウザー / WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) | [WebAssembly モジュール](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ja-JP/index.md) |
 
 値、ハンドル、コールバック、スレッド、解放の規則は選んだ SDK の契約を確認してください。受け付けるソースの部分集合、AOT の制限、対象環境も各モジュールの文書で定義します。言語名だけで互換性を判断しないでください。
 

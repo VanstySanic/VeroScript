@@ -42,7 +42,7 @@ Exemples : [processeurs natifs](../../../Examples/CompileProcessing/main.cpp), [
 
 ## Correspondance des noms
 
-Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` conserve la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. `find_annotations` et `matches_name` exigent `@` ; il reste facultatif pour `has_annotation`. Les annotations non enregistrées restent sensibles à la casse.
+Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` conserve la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. `has_annotation`, `find_annotations` et `matches_name` acceptent tous un `@` facultatif. Les annotations non enregistrées restent sensibles à la casse.
 
 `FAnnotationDefinition::CaseSensitive`, `FHostBindingRegistry::RegisterAnnotation(..., false)`, JSON `caseSensitive`, C Interop `VS_INTEROP_ANNOTATION_NAME_IGNORE_CASE` (`name_flags`), C# `CaseSensitive`, Python `case_sensitive`. ASCII; indépendant de la locale. Rejetez les inscriptions actives qui se recouvrent ; les empreintes, le bytecode, les bibliothèques et les génériques conservent cette règle.
 

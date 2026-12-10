@@ -110,6 +110,7 @@ namespace VeroScript
 				}
 				{
 					FConstructorDecl HandleCtor;
+					HandleCtor.bExplicit = true;
 					FFunctionParam Param;
 					Param.TypeName = "T";
 					Param.Name = "v";
@@ -120,6 +121,26 @@ namespace VeroScript
 					HandleCtor.FieldInits.push_back(std::move(Initializer));
 					HandleCtor.Body = std::make_unique<FBlockStmt>();
 					HandleDecl.Constructors.push_back(std::move(HandleCtor));
+				}
+				{
+					FMethodDecl GetMethod;
+					GetMethod.ReturnType = "ref T";
+					GetMethod.Name = "get";
+					GetMethod.bIsConst = false;
+					GetMethod.Body = std::make_unique<FBlockStmt>();
+					GetMethod.Body->Statements.push_back(std::make_unique<FReturnStmt>(
+					    std::make_unique<FIdentifierExpr>("value")));
+					HandleDecl.Methods.push_back(std::move(GetMethod));
+				}
+				{
+					FMethodDecl ConstGetMethod;
+					ConstGetMethod.ReturnType = "const ref T";
+					ConstGetMethod.Name = "get";
+					ConstGetMethod.bIsConst = true;
+					ConstGetMethod.Body = std::make_unique<FBlockStmt>();
+					ConstGetMethod.Body->Statements.push_back(std::make_unique<FReturnStmt>(
+					    std::make_unique<FIdentifierExpr>("value")));
+					HandleDecl.Methods.push_back(std::move(ConstGetMethod));
 				}
 				BuiltinClassTemplates.push_back(std::move(HandleDecl));
 			}
@@ -313,47 +334,6 @@ namespace VeroScript
 				OptionalDecl.Methods.push_back(std::move(Method));
 			}
 			BuiltinStructTemplates.push_back(std::move(OptionalDecl));
-		}
-		if (!HasUserTypeNamed("readonly"))
-		{
-			// `readonly<T>` is an assignable value wrapper whose payload can only be
-			// observed through a const reference. This deliberately differs from a
-			// const variable: wrappers remain usable as ordinary container elements,
-			// while mutation of the wrapped value requires an explicit const_cast<T>.
-			FStructDecl ReadonlyDecl;
-			ReadonlyDecl.Name = "readonly";
-			ReadonlyDecl.bExported = true;
-			ReadonlyDecl.TypeParams = {"T"};
-			FFieldDecl ValueField;
-			ValueField.TypeName = "T";
-			ValueField.Name = "value";
-			ValueField.Access = EMemberAccess::Private;
-			ValueField.bAllowUninitializedHostStruct = true;
-			ReadonlyDecl.Fields.push_back(std::move(ValueField));
-			{
-				FConstructorDecl Ctor;
-				FFunctionParam Param;
-				Param.TypeName = "T";
-				Param.Name = "v";
-				Ctor.Parameters.push_back(std::move(Param));
-				FFieldCtorInit Initializer;
-				Initializer.FieldName = "value";
-				Initializer.Args.push_back(std::make_unique<FIdentifierExpr>("v"));
-				Ctor.FieldInits.push_back(std::move(Initializer));
-				Ctor.Body = std::make_unique<FBlockStmt>();
-				ReadonlyDecl.Constructors.push_back(std::move(Ctor));
-			}
-			{
-				FMethodDecl Method;
-				Method.ReturnType = "const ref T";
-				Method.Name = "get";
-				Method.bIsConst = true;
-				Method.Body = std::make_unique<FBlockStmt>();
-				Method.Body->Statements.push_back(std::make_unique<FReturnStmt>(
-				    std::make_unique<FIdentifierExpr>("value")));
-				ReadonlyDecl.Methods.push_back(std::move(Method));
-			}
-			BuiltinStructTemplates.push_back(std::move(ReadonlyDecl));
 		}
 		const auto MakeReflectionCall = [](
 		                                    const char* BuiltinName,

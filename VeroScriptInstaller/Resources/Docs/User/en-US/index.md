@@ -2,7 +2,7 @@
 
 Choose the package for your operating system and architecture. The Runtime runs scripts and includes CLI, LSP and DAP; SDK products let you embed VeroScript in a host application. Installers install selected components. Portable archives can be extracted to a directory of your choice.
 
-The Windows installers and bundled maintenance executables prepared for VeroScript 0.4.1 are unsigned.
+The Windows installers and bundled maintenance executables prepared for VeroScript 0.5.1 are unsigned.
 
 ## Choose a product
 
@@ -45,16 +45,16 @@ Choose one operation below. Replace the sample installer and record paths with y
 Repair only:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.5.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 Uninstall only:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.5.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -77,7 +77,7 @@ If the installer keeps unmanaged original files after completing or recovering a
 Add the extracted SDK root to `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScript 0.4.1 CONFIG REQUIRED)
+find_package(VeroScript 0.5.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -94,7 +94,7 @@ When using the installed `VeroScriptPackageManager` CMake package from the Linux
 The C++ SDK is a separate product, but its static library and the Core SDK share one public C++ ABI. Add both the matching Core SDK root and the C++ product's `Runtime` directory to `CMAKE_PREFIX_PATH`:
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -119,7 +119,7 @@ Obtain the matching Resources distribution separately. Open `Resources/Docs/READ
 The installer provides English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese. Choose a language in the window, or pass `--language` at startup. It initially follows the system UI language and uses English when no supported language matches. This controls the installer UI; use CLI `--lang` or SDK language APIs separately for script diagnostics. In this Windows example, replace the installer path and version with your downloaded file:
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe' --language en-US
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe' --language en-US
 ```
 
 ## Linux/macOS installation
@@ -131,8 +131,8 @@ Choose one operation below. Replace the sample installer and record paths with y
 Repair only:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.5.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.5.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -140,8 +140,8 @@ chmod +x "$installer"
 Uninstall only:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.5.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.5.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -153,7 +153,7 @@ The project’s full [MIT license](../../../../../LICENSE) is included in this d
 The example temporarily uses UTF-8 so notice characters display correctly in Windows PowerShell 5.1, then restores the terminal’s original encoding.
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

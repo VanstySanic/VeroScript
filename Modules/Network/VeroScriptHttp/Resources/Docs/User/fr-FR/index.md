@@ -20,7 +20,6 @@ Les règles communes d’installation des interfaces et de sélection des fourni
 
 [Network](../../../../../VeroScriptNetwork/Resources/Docs/User/fr-FR/index.md)
 
-
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/fr-FR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/fr-FR/index.md)
 
 <!-- docs-navigation -->

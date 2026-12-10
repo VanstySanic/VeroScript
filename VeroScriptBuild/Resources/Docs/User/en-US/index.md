@@ -48,6 +48,11 @@ Call `FBuilder::InspectApplication` on a plan for a single compiled application 
 
 To provide a package writer, set `FServices::WriteModulePackage`. Write a standard Core library or application image only to the supplied staging `OutputPath`. Use the supplied `Options` and call `TrackInput` with an absolute path before reading another input. Keep callback state in `Owners`. Build verifies the image and prepares staged applications through the supplied Application services before publication. To allow receipt reuse for a deterministic writer, enable `bModulePackageWriterDeterministic` and give `Identity` a stable value covering the writer and provider configuration.
 
+## Desktop locked external provisioning & incremental resource refresh (0.5.1)
+
+- **Locked external provisioning (`bundle.environment`)**: Desktop builds support `bundle.environment = {"mode": "external", "provision": "locked"}` for first-run locked external dependency installation with read-only hot-path lease snapshots, exclusive provisioning locks, offline/concurrent recovery, manual export, and `extensions.lockedProvisioning` capability reporting.
+- **Incremental archive resource refresh**: Pure archive resource entries under `files` refresh `.vsapp` archives without recompiling `program/entry.bin` when verified compile inputs are unchanged, automatically falling back to full rebuild for dual-use or unverified reads.
+
 <!-- docs-navigation -->
 
 ---

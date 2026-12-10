@@ -97,19 +97,19 @@ auto values = array<int>{1, 2, 3};
 
 類型轉換是否允許取決於來源類型、目標類型和運算式上下文。對於宿主綁定和泛型介面，應盡量使用明確的類型，避免依賴隱式轉換。
 
-## 唯讀包裝器
+## 雙層 `const` 限定
 
-`readonly<T>` 是按值儲存 `T` 的標準包裝器。包裝器本身可以複製或放入容器，並透過 `const ref T get() const` 以唯讀方式公開內部值。
+自 0.5.1 起，`readonly<T>` 已移除，`const` 直接作用於型別與儲存槽位。對於值型別，`const S` 與 `S const` 等價；對於類別與介面控制代碼，`const C` 限制目標物件唯讀（槽位可重繫結），`C const` 固定槽位（目標物件可變），`const C const` 同時固定兩者：
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-它沒有隱式預設建構函式。對 struct 會儲存值副本；對 class 會儲存類別控制代碼，因此保留共享身分。如需了解刻意使用 `const_cast<T>` 逃逸的情況，請參閱[類型轉換](../language-reference/type-conversions.md)。
+雙層 `const` 規則與僅限外層槽位的 `const_cast<T>` 請參閱[變數](variables.md)與[型別轉換](../language-reference/type-conversions.md)。
 
-內建型別名稱 `optional`、`readonly`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info` 和 `enum_member_info` 均為保留名稱，腳本不能重新宣告。
+內建型別名稱 `optional`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info` 和 `enum_member_info` 為保留名稱，指令碼不可重新宣告。
 
 ## 編譯器提供的工具類型
 

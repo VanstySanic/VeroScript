@@ -122,6 +122,14 @@ namespace VeroScript::Gui
 					}
 					State.ModalOrder = ++NextModalOrder;
 				}
+				if (O.bModal)
+				{
+					const auto DesiredFocus = Node->InitialFocus.lock();
+					if (DesiredFocus && IsWithin(DesiredFocus, Node) && Eligible(DesiredFocus, false, true))
+					{
+						Focus = DesiredFocus;
+					}
+				}
 			}
 			else if (!O.bOpen && State.bOpen)
 			{
@@ -145,6 +153,37 @@ namespace VeroScript::Gui
 				++It;
 			}
 		}
+		if (bFloating)
+		{
+			const auto Menu = ActiveContextMenu.lock();
+			if (Menu && Menu->Control.Kind == EControlKind::Popup && Menu->Control.bOpen)
+			{
+				const auto Target = ContextMenuTarget.lock();
+				const auto Modal = GetModalRoot();
+				const bool bTargetInvalid = !Target || Target->bDisposed || !Target->IsMounted() ||
+				    (Modal && !IsWithin(Target, Modal));
+				if (bTargetInvalid)
+				{
+					ActiveContextMenu.reset();
+					ContextMenuTarget.reset();
+					Menu->Control.bOpen = false;
+					Menu->MarkDirty();
+					if (const auto Found = FloatingStates.find(Menu->Identity); Found != FloatingStates.end())
+					{
+						if (Found->second.bOpen)
+						{
+							RetireFloatingFocus(Menu->Identity, Found->second);
+							Found->second.bOpen = false;
+						}
+					}
+				}
+			}
+			else if (!Menu || !Menu->Control.bOpen)
+			{
+				ActiveContextMenu.reset();
+				ContextMenuTarget.reset();
+			}
+		}
 		return true;
 	}
 
@@ -164,12 +203,33 @@ namespace VeroScript::Gui
 				{
 					continue;
 				}
-				if (I.Type == EEventType::KeyDown ? Popup->Control.bDismissOnEscape : (Popup->Control.bDismissOnOutside && !IsWithin(Event.Target, Popup)))
+				if (I.Type == EEventType::KeyDown)
+				{
+					if (Popup->Control.bModal)
+					{
+						const auto CancelTarget = Popup->CancelAction.lock();
+						if (CancelTarget && IsWithin(CancelTarget, Popup) && Eligible(CancelTarget, false, false))
+						{
+							// Defer to modal CancelAction handler so the action runs once instead of raw dismiss.
+							break;
+						}
+					}
+					if (Popup->Control.bDismissOnEscape)
+					{
+						FControlChange Change;
+						Change.Action = EControlAction::OpenChanged;
+						Change.bChecked = false;
+						Change.Text = "escape";
+						bHandled = true;
+						return NotifyControl(Popup, Change, Error);
+					}
+				}
+				else if (Popup->Control.bDismissOnOutside && !IsWithin(Event.Target, Popup))
 				{
 					FControlChange Change;
 					Change.Action = EControlAction::OpenChanged;
 					Change.bChecked = false;
-					Change.Text = I.Type == EEventType::KeyDown ? "escape" : "outside";
+					Change.Text = "outside";
 					bHandled = true;
 					return NotifyControl(Popup, Change, Error);
 				}

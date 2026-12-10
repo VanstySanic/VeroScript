@@ -393,6 +393,46 @@ namespace VeroScript::Tooling
 					}
 				}
 				Mapped.Detail = Detail::FormatStandardSourceSpelling(Hit.Detail);
+				if (Hit.Kind == Detail::EDocumentSymbolKind::TypeAlias && !Mapped.Detail.empty())
+				{
+					bool bTypedefKeyword = false;
+					if (Hit.DefLine > 0 && !CurrentSource.empty() &&
+					    (Hit.FileLabel.empty() || VeroScript::PathUtil::Equal(Hit.FileLabel, std::string(FallbackFileLabel))))
+					{
+						std::uint32_t Line = 1;
+						std::size_t LineStart = 0;
+						for (std::size_t I = 0; I < CurrentSource.size() && Line < Hit.DefLine; ++I)
+						{
+							if (CurrentSource[I] == '\n')
+							{
+								++Line;
+								LineStart = I + 1;
+							}
+						}
+						if (Line == Hit.DefLine && LineStart < CurrentSource.size())
+						{
+							const std::size_t LineEnd = CurrentSource.find('\n', LineStart);
+							const std::string_view DeclLine = CurrentSource.substr(
+							    LineStart,
+							    LineEnd == std::string::npos ? CurrentSource.size() - LineStart : LineEnd - LineStart);
+							bTypedefKeyword = DeclLine.find("typedef") != std::string_view::npos;
+						}
+					}
+					const std::size_t LeafSep = Mapped.Name.find_last_of(".:");
+					const std::string SimpleAlias = LeafSep == std::string::npos
+					    ? Mapped.Name
+					    : Mapped.Name.substr(LeafSep + 1);
+					if (!Hit.TemplateHeader.empty())
+					{
+						Mapped.Detail = bTypedefKeyword
+						    ? Hit.TemplateHeader + " typedef " + Mapped.Detail + " " + SimpleAlias
+						    : Hit.TemplateHeader + " using " + SimpleAlias + " = " + Mapped.Detail;
+					}
+					else if (bTypedefKeyword)
+					{
+						Mapped.Detail = "typedef " + Mapped.Detail + " " + SimpleAlias;
+					}
+				}
 				Mapped.Documentation = Hit.Documentation.empty() && !Hit.bHasSourceDocumentation &&
 				        Options.CompileProcessing.CommentRetention != ECommentRetention::NoComments
 				    ? DocumentationForHit(Hit, CurrentSource, FallbackFileLabel, Options)

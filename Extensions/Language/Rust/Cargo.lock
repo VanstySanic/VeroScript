@@ -115,14 +115,14 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "veroscript"
-version = "0.4.1"
+version = "0.5.1"
 dependencies = [
  "veroscript-sys",
 ]
 
 [[package]]
 name = "veroscript-rust-tools"
-version = "0.4.1"
+version = "0.5.1"
 dependencies = [
  "prettyplease",
  "proc-macro2",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "veroscript-sys"
-version = "0.4.1"
+version = "0.5.1"
 
 [[package]]
 name = "zmij"

@@ -44,10 +44,18 @@ namespace VeroScript
 		if (bBuiltinWeak && ConcreteTypes.size() == 1)
 		{
 			const std::string& TargetType = ConcreteTypes[0];
+			if (Runtime::HasTrailingConstQualifier(TargetType))
+			{
+				ReportError(
+				    "weak<T> target cannot have an outer slot const qualifier; place 'const' on the outer weak value instead",
+				    Location);
+				return false;
+			}
+			const std::string UnconstTarget(Runtime::StripLeadingConstQualifier(TargetType));
 			const FHostTypeDesc* const HostType =
-			    ActiveBindings ? ActiveBindings->FindType(TargetType) : nullptr;
+			    ActiveBindings ? ActiveBindings->FindType(UnconstTarget) : nullptr;
 			const bool bScriptReference =
-			    (IsClassOrStructType(TargetType) && !IsStructType(TargetType)) || IsInterfaceTypeName(TargetType);
+			    (IsClassOrStructType(UnconstTarget) && !IsStructType(UnconstTarget)) || IsInterfaceTypeName(UnconstTarget);
 			const bool bHostReference =
 			    HostType && HostType->Kind == EHostTypeKind::Class;
 			if (!bScriptReference && !bHostReference)

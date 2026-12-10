@@ -78,6 +78,12 @@ auto text = "hello";
 
 Une variable `auto` doit être initialisée. Une fois déduite, elle reste une variable typée statiquement et ne peut pas se voir attribuer un type différent ultérieurement.
 
+## Affectation définie, `const` à deux niveaux et `null` (0.5.1)
+
+- **Affectation définie** : Les variables locales mutables explicitement typées peuvent être déclarées sans initialiseur puis affectées avant leur première lecture. L'analyse complète du graphe de flot de contrôle (CFG) rejette toute lecture sur un chemin non affecté et traite la première affectation complète d'un `struct` local comme une construction.
+- **`const` à deux niveaux** : Pour les handles (`class C`, `shared<T>`, `handle<T>`), `const C` rend l'objet cible immuable (emplacement réaffectable), `C const` rend l'emplacement non réaffectable (cible mutable) et `const C const` rend les deux immuables. `readonly<T>` est supprimé au profit de `const` à deux niveaux.
+- **Mot réservé `null`** : `null` est un littéral nul réservé équivalent à `nullptr` et ne peut plus servir d'identifiant.
+
 <!-- docs-navigation -->
 
 ---

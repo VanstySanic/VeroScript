@@ -314,6 +314,11 @@ namespace VeroScript
 	    const FSourceLocation& Location)
 	{
 		if (ElementTypeName == "variant") return ValidateVariantValue(Value);
+		if (Runtime::HasLeadingConstQualifier(ElementTypeName) || Runtime::HasTrailingConstQualifier(ElementTypeName))
+		{
+			return ValueMatchesElementType(
+			    Value, std::string(Runtime::StripAllConstQualifiers(ElementTypeName)), Location);
+		}
 		if (IsClosureReferenceCell(Value))
 		{
 			const FValue* const Visible = UnwrapClosureReferenceCell(&Value);
@@ -857,6 +862,7 @@ namespace VeroScript
 				}
 				return true;
 			};
+			VmDetail::CompactOrderedMap(**Handle);
 			if ((*Handle)->ObjectEntries && !ValidateOrder((*Handle)->ObjectKeyOrder, *(*Handle)->ObjectEntries))
 			{
 				return false;

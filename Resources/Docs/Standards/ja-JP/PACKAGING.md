@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Release/
 
 拡張子だけでなく用途と役割で分類する。既存のパッケージを機械的に同内容の ZIP へ包み直さない。追加ヘッダーやビルド資源が必要な SDK は一式のアーカイブを保持できる。Unix 形式は実行権限と必要なライブラリリンクを保つ。インストーラーの公開形式は原則一種類とし、独立した利用目的がある場合のみ裸ファイルと圧縮版を併存させる。配布分類はインストール先を自動変更しない。
 
-Runtime、CoreSDK、Interop、Resources はルート直下、Cpp、CSharp、Python、WebAssembly、四種のエディター製品と Android/iOS は Extensions、実行・ネットワーク・マルチメディアモジュールは Modules に属する。パッケージクライアントは Runtime/CoreSDK の一部で、別製品を追加しない。新製品、依存、役割、機能、除外理由を登録し、完全性は対象と配布プロファイルで判定する。全対象に全製品を要求しない。
+Runtime、CoreSDK、Interop、Resources はルート直下、Cpp、CSharp、Python、JavaScript、TypeScript、Lua、Rust、VisualBasic、Java、WebAssembly、四種のエディター製品と Android/iOS は Extensions、実行・ネットワーク・マルチメディアモジュールは Modules に属する。パッケージクライアントは Runtime/CoreSDK の一部で、別製品を追加しない。新製品、依存、役割、機能、除外理由を登録し、完全性は対象と配布プロファイルで判定する。全対象に全製品を要求しない。
 
 集合名は `archives`、`sdks`、`packages`、`installers`、`symbols`、`indexes` の複数形に固定する。Modules、Extensions 配下の Execution、Network、Multimedia、Language、Editor、Platform、Backend はソースの綴りを維持し、業務 ID とパッケージ名は変更しない。
 

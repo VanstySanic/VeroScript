@@ -30,7 +30,9 @@
 
 交互请求预算默认 2000 毫秒，语义着色预算默认 5000 毫秒。可通过 lspRequestTimeoutMs、lspAnalysisTimeoutMs 和索引/结果上限设置调整。lspTraceAnalysis 可以记录原生分析耗时。
 
-## 运行和检查
+## 运行与调试
+
+### 运行和检查
 
 插件命令会检查入口、所属根及已配置导入范围内打开的未保存 .vs 文档，提供“保存并继续”。取消或保存失败则中止。直接执行 tasks.json 任务遵循 VS Code 的 task.saveBeforeRun；选择 never 会按磁盘内容执行。
 
@@ -38,7 +40,7 @@
 
 插件启动 Runtime 进程时会清空继承的 VERO_PATH、VERO_STDLIB_PATH。请使用路径设置配置导入。env 不允许重新覆盖这两个变量。CLI 默认通过 VERO_LANG 跟随 VS Code 的诊断语言。
 
-## 调试
+### 调试
 
 F5 或 **调试文件** 使用原生 VM DAP。launch 支持 program、cwd、env、args、input、stopOnEntry、maxCallDepth 和共享编译选项。launch env 不继承 run.env。保存检查在 preLaunchTask 之前执行；准备期间文件再次变脏时会中止，避免使用旧磁盘内容。
 

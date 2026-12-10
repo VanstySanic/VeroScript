@@ -100,7 +100,7 @@ VeroScript 官方安裝分發包統一使用 `vs-` 前綴，例如 `vs-asmjit`�
 JIT 與支援腳本的基礎模組發行物，除含產品目錄的可攜 ZIP/tar 外，也提供可安裝的 `.vspkg`。只有根目錄含 `veroscript-package.json` 的封存檔才能安裝。預設安裝至目前專案；`--path` 接受相對或絕對專案路徑，`--root` 選擇 Runtime/SDK 環境。`vs-asmjit` 的 JIT 後端 ID 仍為 `asmjit`。
 
 ```text
-veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.5.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

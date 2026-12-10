@@ -130,7 +130,15 @@ namespace VeroScript::Application
 			for (const auto* Field : {"runtime", "environment"})
 			{
 				const auto& Component = D.at(Field);
-				Keys(Component, {"mode", "path", "requirements"}, Field);
+				const bool IsEnvironment = std::string_view(Field) == "environment";
+				if (IsEnvironment)
+				{
+					Keys(Component, {"mode", "path", "requirements", "provision"}, Field);
+				}
+				else
+				{
+					Keys(Component, {"mode", "path", "requirements"}, Field);
+				}
 				const auto Mode = Component.at("mode").get<std::string>();
 				if (Mode != "external" && Mode != "bundled")
 				{
@@ -139,10 +147,21 @@ namespace VeroScript::Application
 				if (Mode == "bundled")
 				{
 					Path(Component.at("path").get<std::string>());
+					if (Component.contains("provision"))
+					{
+						Fail("component-provision", "bundled environment cannot enable external locked provisioning", Field);
+					}
 				}
 				else if (Component.contains("path"))
 				{
 					Fail("component-path", "external components cannot contain a build-machine path", Field);
+				}
+				else if (Component.contains("provision"))
+				{
+					if (!Component.at("provision").is_string() || Component.at("provision").get<std::string>() != "locked")
+					{
+						Fail("component-provision", "unsupported environment provision mode", Field);
+					}
 				}
 			}
 			const auto& Requirements = D.at("requirements");
@@ -168,6 +187,10 @@ namespace VeroScript::Application
 				{
 					Fail(Error.Code, Error.Message, Error.Path);
 				}
+			}
+			else if (D.at("environment").value("provision", "") == "locked")
+			{
+				Fail("application-platform", "locked external provisioning requires an explicit target platform");
 			}
 			for (const auto& Resource : D.at("resources"))
 			{
@@ -645,6 +668,12 @@ namespace VeroScript::Application
 		return Impl->Descriptor.at("entry").at("kind") == "source";
 	}
 
+	bool FApplication::HasLockedProvisioning() const
+	{
+		const auto& Env = Impl->Descriptor.at("environment");
+		return Env.at("mode") == "external" && Env.value("provision", "") == "locked";
+	}
+
 	const std::vector<FContentEntry>& FApplication::GetEntries() const noexcept
 	{
 		return Impl->Entries;
@@ -724,6 +753,65 @@ namespace VeroScript::Application
 			return A.Path < B.Path;
 		});
 		return true;
+	}
+
+	bool FApplication::ExportDependencies(const std::string& OutputDirectory, FDiagnostic& Error) const
+	{
+		try
+		{
+			if (!HasLockedProvisioning())
+			{
+				Fail("dependencies-absent", "application does not declare locked external dependencies");
+			}
+			const auto Destination = PathUtil::FromUtf8(OutputDirectory);
+			Physical(Destination, true);
+			if (fs::exists(Destination))
+			{
+				if (!fs::is_directory(Destination))
+				{
+					Fail("export-destination", "dependencies export destination is not a directory", OutputDirectory);
+				}
+				if (!fs::is_empty(Destination))
+				{
+					Fail("export-destination", "dependencies export destination must be an empty directory", OutputDirectory);
+				}
+			}
+			std::vector<FContentFile> Selected;
+			constexpr std::string_view Prefix = "dependencies/";
+			for (const auto& Entry : Impl->Entries)
+			{
+				if (Entry.Path.rfind(Prefix, 0) != 0)
+				{
+					continue;
+				}
+				FArtifactData Data;
+				if (!ReadStored(Entry.Path, Data, Error, {Impl->Limits.MaxFileBytes, Impl->Limits.CheckCancelled}))
+				{
+					return false;
+				}
+				Selected.push_back({Entry.Path.substr(Prefix.size()), std::move(Data.Bytes), Entry.Executable});
+			}
+			if (Selected.empty())
+			{
+				Fail("dependencies-absent", "application has no dependencies payload");
+			}
+			if (!WriteContentTree(Selected, OutputDirectory, Error, Impl->Limits))
+			{
+				return false;
+			}
+			Error = {};
+			return true;
+		}
+		catch (const FFailure& E)
+		{
+			Error = E.Diagnostic;
+			return false;
+		}
+		catch (const std::exception& E)
+		{
+			Error = {"dependencies-export", E.what(), OutputDirectory, {}};
+			return false;
+		}
 	}
 
 	bool FApplication::Materialize(const std::string& Prefix, std::string& Root,
@@ -1373,6 +1461,7 @@ namespace VeroScript::Application
 				Fail("runtime-entry", "Runtime component executable is missing");
 			}
 			bool EntryPresent = false;
+			std::string EntryDigest;
 			std::set<std::string> Names;
 			if (!M.at("files").is_array() || M.at("files").size() > Impl->Limits.MaxFiles)
 			{
@@ -1395,11 +1484,29 @@ namespace VeroScript::Application
 				{
 					Fail("runtime-integrity", "Runtime file differs from its component inventory", Name);
 				}
-				EntryPresent = EntryPresent || Name == Rel;
+				if (Name == Rel)
+				{
+					EntryPresent = true;
+					EntryDigest = Digest;
+				}
 			}
 			if (!EntryPresent)
 			{
 				Fail("runtime-inventory", "Runtime executable is not listed");
+			}
+			if (Explicit.empty() && HasLockedProvisioning())
+			{
+				const auto& Ext = M.at("extensions");
+				if (!Ext.is_object() || !Ext.contains("lockedProvisioning") || !Ext.at("lockedProvisioning").is_object())
+				{
+					Fail("runtime-capability", "bundled Runtime does not declare lockedProvisioning capability");
+				}
+				const auto& LP = Ext.at("lockedProvisioning");
+				if (LP.value("formatVersion", "") != "0.1.1" || !LP.value("supported", false) ||
+				    LP.value("executableSha256", "") != EntryDigest)
+				{
+					Fail("runtime-capability", "bundled Runtime lockedProvisioning capability evidence is invalid or mismatched");
+				}
 			}
 			for (const auto& S : M.at("stdlib"))
 			{
@@ -1494,6 +1601,11 @@ namespace VeroScript::Application
 			    Impl->Hashes.at(DescriptorPath) != ContentSha256(DescriptorBytes))
 			{
 				Fail("application-integrity", "application descriptor or entry differs from its inventory");
+			}
+			if (Impl->Descriptor.at("environment").value("provision", "") == "locked" &&
+			    (!Impl->Hashes.count("dependencies/veroscript-project.json") || !Impl->Hashes.count("dependencies/veroscript.lock")))
+			{
+				Fail("dependencies-missing", "locked provisioning application is missing dependencies/veroscript-project.json or dependencies/veroscript.lock");
 			}
 			std::string Signatures;
 			for (const auto& Entry : Actual)
@@ -1652,6 +1764,11 @@ namespace VeroScript::Application
 			if (!Files.count(Entry))
 			{
 				Fail("entry-missing", "application entry is missing from content", Entry);
+			}
+			if (D.at("environment").value("provision", "") == "locked" &&
+			    (!Files.count("dependencies/veroscript-project.json") || !Files.count("dependencies/veroscript.lock")))
+			{
+				Fail("dependencies-missing", "locked provisioning application requires dependencies/veroscript-project.json and dependencies/veroscript.lock");
 			}
 			if (!Options.EncryptionKey.empty())
 			{

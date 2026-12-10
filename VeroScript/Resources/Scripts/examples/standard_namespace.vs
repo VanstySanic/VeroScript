@@ -11,7 +11,7 @@ void main()
 	std::array<int> values = {2, 3, 5};
 	std::map<string, int> scores = {"alpha": 7, "beta": 11};
 	std::optional<int> selected = std::optional<int>(scores["beta"]);
-	std::readonly<int> publishedScore = std::readonly<int>(selected.get());
+	const int publishedScore = selected.get();
 	// Explicit conversions either produce the requested value or, with
 	// try_cast, an optional value that can be queried without an error path.
 	double exactScore = cast<double>(scores["beta"]);
@@ -19,10 +19,10 @@ void main()
 
 	values.push(selected.value_or(0) + narrowed.value_or(0));
 	const std::array<int> explicitlyUnlocked = {13};
-	const_cast<std::array<int>>(explicitlyUnlocked).push(publishedScore.get());
+	const_cast<std::array<int>>(explicitlyUnlocked).push(publishedScore);
 	std::print("values: {}, {}, {}, {}", values[0], values[1], values[2], values[3]);
 	std::print(std::format("selected score: {}", selected.get()));
-	std::print("published score: {}", publishedScore.get());
+	std::print("published score: {}", publishedScore);
 	std::print("explicitly unlocked size: {}", std::len(explicitlyUnlocked));
 	std::print("larger score: {}", std::max(scores["alpha"], scores["beta"]));
 	std::print("square root: {}", std::sqrt(81.0));

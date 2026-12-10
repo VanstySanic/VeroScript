@@ -6,11 +6,14 @@
 #include "Processing/VeroScriptProcessingSession.h"
 #include <deque>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_set>
 namespace VeroScript
 {
 	namespace
 	{
 		thread_local std::deque<std::string>* CloneStrings = nullptr;
+		thread_local std::unordered_set<std::string_view>* CloneInternSet = nullptr;
 		thread_local std::size_t CloneDepth = 0;
 		struct FCloneDepthGuard
 		{
@@ -29,6 +32,27 @@ namespace VeroScript
 				--CloneDepth;
 			}
 		};
+		std::string_view InternCloneString(const std::string_view Value)
+		{
+			if (!CloneStrings || Value.empty())
+			{
+				return Value;
+			}
+			if (CloneInternSet)
+			{
+				if (const auto Found = CloneInternSet->find(Value); Found != CloneInternSet->end())
+				{
+					return *Found;
+				}
+			}
+			CloneStrings->emplace_back(Value);
+			const std::string_view Stored = CloneStrings->back();
+			if (CloneInternSet)
+			{
+				CloneInternSet->emplace(Stored);
+			}
+			return Stored;
+		}
 		FSourceLocation Copy(const FSourceLocation& V)
 		{
 			if (!CloneStrings)
@@ -36,8 +60,7 @@ namespace VeroScript
 				return V;
 			}
 
-			CloneStrings->emplace_back(V.FileLabel);
-			return {CloneStrings->back(), V.Line, V.Column};
+			return {InternCloneString(V.FileLabel), V.Line, V.Column};
 		}
 		FScopedTypeUse Copy(const FScopedTypeUse& V)
 		{
@@ -51,8 +74,7 @@ namespace VeroScript
 			R.Location = Copy(V.Location);
 			if (CloneStrings)
 			{
-				CloneStrings->emplace_back(V.Lexeme);
-				R.Lexeme = CloneStrings->back();
+				R.Lexeme = InternCloneString(V.Lexeme);
 			}
 			return R;
 		}
@@ -1071,6 +1093,9 @@ namespace VeroScript
 		FTypeAliasDecl Copy(const FTypeAliasDecl& S)
 		{
 			FTypeAliasDecl R;
+			R.TemplateParameters = S.TemplateParameters;
+			R.TypeParams = Copy(S.TypeParams);
+			R.TypeParamDefaults = Copy(S.TypeParamDefaults);
 			R.DeclarationContext = S.DeclarationContext;
 			R.Scope = S.Scope;
 			R.DeclMeta = S.DeclMeta;
@@ -1200,16 +1225,20 @@ namespace VeroScript
 		}
 
 		auto Strings = std::make_shared<std::deque<std::string>>();
+		std::unordered_set<std::string_view> InternSet;
 		struct FScope
 		{
 			~FScope()
 			{
 				CloneStrings = Previous;
+				CloneInternSet = PreviousIntern;
 			}
 
 			std::deque<std::string>* Previous;
-		} Scope{CloneStrings};
+			std::unordered_set<std::string_view>* PreviousIntern;
+		} Scope{CloneStrings, CloneInternSet};
 		CloneStrings = Strings.get();
+		CloneInternSet = &InternSet;
 		auto Result = std::make_unique<FProgram>(Copy(Program));
 		Result->LifetimeAnchors.push_back(std::move(Strings));
 		return Result;

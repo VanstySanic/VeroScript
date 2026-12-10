@@ -63,6 +63,17 @@ namespace VeroScript::Build
 		// Report additional inputs before reading them. Only OutputPath is writable.
 		const std::function<void(const std::string& AbsolutePath)>& TrackInput;
 	};
+	struct FLockedDependencyInput
+	{
+		std::string RelativePath;
+		std::string Sha256;
+		bool OptionalSignature = false;
+	};
+	struct FLockedDependencyValidation
+	{
+		std::vector<FLockedDependencyInput> VendorFiles;
+		std::string Identity;
+	};
 	struct FServices
 	{
 		FCompileOptions Compile;
@@ -79,14 +90,22 @@ namespace VeroScript::Build
 		    const std::string& Output, FDiagnostic&)>
 		    Deploy;
 		std::function<std::shared_ptr<const void>(const std::string& Directory, FDiagnostic&)> LeaseDeployment;
+		// Read-only validation of release project manifest and exact lock for external locked provisioning.
+		std::function<bool(const std::string& ProjectRoot, const std::string& TargetJson,
+		    bool SourceEntry, FLockedDependencyValidation&, FDiagnostic&)>
+		    ValidateLockedDependencies;
 		// Explicit compatible prebuilt bootstrap, never inferred from PATH.
 		std::string LauncherTemplate;
+		// Optional target-keyed launcher templates ("<os>-<arch>-<env>" or "<os>-<arch>").
+		std::map<std::string, std::string> LauncherTemplates;
 		bool AllowProcess = false, AllowScript = false;
 		std::function<void(const std::string& Target, const std::string& Text)> Log;
 		// Write a standard Core image. Build validates it before protection and publication.
 		// Keep callback state in Owners. Deterministic writers must supply a stable Identity.
 		std::function<bool(const FModulePackageWriteContext&, FDiagnostic&)> WriteModulePackage;
 		bool bModulePackageWriterDeterministic = false;
+		// Optional explicit in-process compile reuse session shared across InspectApplication and Execute.
+		std::shared_ptr<FCompileReuseSession> ReuseSession;
 	};
 	struct FBuildRequest
 	{
@@ -116,8 +135,12 @@ namespace VeroScript::Build
 	{
 		std::string Id;
 		bool Cached = false;
+		bool ReusedProgramEntry = false;
+		std::uint64_t ProgramEmitCount = 0;
+		std::string ProgramEntrySha256;
 		std::vector<FArtifact> Artifacts;
 		std::optional<FCompileInputSnapshot> InputSnapshot;
+		FCompileReuseStatistics ReuseStatistics;
 	};
 	struct FBuildResult
 	{

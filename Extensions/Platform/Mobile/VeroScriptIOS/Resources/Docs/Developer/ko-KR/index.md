@@ -12,7 +12,6 @@ iOS는 macOS/Xcode, 세 slice와 각 객체의 `LC_BUILD_VERSION`/CPU/최소 iOS
 
 [사용자 문서](../../User/ko-KR/index.md)
 
-
 ## 모바일 리소스와 언어
 
 공통 모바일 카탈로그 목록, 배포 경로와 명시적 로드 절차는 [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/ko-KR/index.md#mobile-localization)에서 관리합니다.

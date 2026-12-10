@@ -6,61 +6,169 @@
 
 本參考依目前的 Gui 原始碼編寫。使用已安裝的 SDK 時，請選擇符合該 SDK 的 GUI 服務契約與建置身分的提供者。
 
-## 編譯與建構
+## 指令碼編譯與控制項
 
-宿主先在目錄登記 RegisterScriptBindings，再於載入前呼叫 ConfigureGuiScriptEngine。已發布模組環境的權威目錄亦須包含相同 GUI 繫結。變更設定時複製環境，不原地修改已發布內容。
-
-宿主若透過多次獨立的 `VeroScriptSession::CallFunction` 保留 GUI 全域狀態，應在初始化前設定 `session.SetHotReloadEnabled(true)`。否則每次入口會建立新的模組全域狀態。同一指令碼入口內執行 `Application.Run/Tick` 已共享該入口狀態。
+編譯前註冊 GUI 原生繫結並呼叫 `ConfigureGuiScriptEngine`；框架函式庫由設定隱含匯入。原生 API 使用 `VeroScript::Gui`，指令碼使用 `VS::Gui`。
 
 支援 GUI 的 CLI 會在一般編譯或 `--check` 需要 GUI 功能時自動設定指令碼框架相依項，現有 GUI 程式不需新增開關。明確的 `gui-*` 工作和原生 `ConfigureGuiScriptEngine` 仍隱含匯入框架。
 
 一般變數、欄位或參數僅命名為 `Gui` 不會匯入框架。命名空間參照、GUI 註解，以及巨集和無法檢查的匯入仍依既有規則處理。
 
-@GuiWidget、@GuiProperty、@GuiMethod、@GuiEvent 共用可選的 Mark。GuiWidget 亦接受 Id，GuiProperty 的 Style 旗標允許 CSS 設定。註解名稱與選項不區分大小寫；值與 ML/CSS 名稱保持區分。原名與 Mark 都可使用。一般屬性只能設定值，只有 std::attribute<T> 能安裝 Getter 繫結。
+```cpp
+@GuiWidget(Mark="frame")
+export class Frame : public VS::Gui::Widget
+{
+public:
+	Frame()
+	{
+		part = VS::Gui::Widget::Create();
+		AddInternalChild(part);
+	}
+	@GuiMethod(Mark="advance")
+	void Advance()
+	{
+		SetAmount(GetAmount() + 1);
+	}
+private:
+	void OnAmountChanged()
+	{
+		part.SetGap(GetAmount());
+	}
 
-此 ASCII 不區分大小寫規則適用於 GUI 註記及其參數。Core 預設仍區分註記名稱大小寫，GUI 處理器識別選項名稱時忽略 ASCII 大小寫。反射的 `find_arguments(name)` 始終按儲存的參數拼寫精確查詢，GUI 註記也不例外。
+	@GuiProperty(Style, Mark="amount")
+	std::attribute<double> Amount = std::attribute<double>(2);
+	VS::Gui::Widget part;
+};
 
-Type::Create().Property(value)[{ children }] 建立的 Builder 可直接隱含轉換為元件，不需要最後的 Build。完成設定後再進行完整初始化。建構函式準備內部狀態，屬性變更掛鉤同步有效值至內部元素。GetX 讀取基礎值，動畫另外產生展示值。
+void main()
+{
+	Frame frame = Frame::Create().Amount(4)[{
+		VS::Gui::Widget::Create().Id("content")
+	}];
+}
+```
 
-初始化依子到父執行且每個實例成功一次；掛載依父到子，卸載依子到父。掛載掛鉤的狀態修改在配置前同步，配置掛鉤的修改於下次 `Update` 同步。配置通知失敗時，失敗及尚未執行的通知會於後續更新重試；配置未變時不重複已成功的通知。配置回呼可讀取完整的目前幾何，輸入及繪製則需要更新成功。
+GUI 為註記名稱註冊 ASCII 不區分大小寫的規則，其編譯處理器識別參數名稱時也忽略 ASCII 大小寫。Core 預設仍區分註記名稱大小寫。反射的 `find_arguments(name)` 始終按儲存的參數拼寫精確查詢，GUI 註記也不例外。Mark／Id 的值、ML 標籤／屬性及 CSS 識別字仍區分大小寫；宣告原名與選用 Mark 都可使用。ML 的 `id` 與 `class` 保持小寫。
 
-## ML 與 CSS
+Builder 保存獨立設定並快照複製子陣列；隱含轉換時建立新控制項、套用範本、套用呼叫端設定，再進行首次同步。建構函式可建立內部子節點，Getter 求值與變更掛鉤延後至設定完成。外部內容只替換外部子節點。
 
-.vswml 可使用任意元件作為頁面根，或用帶 template 的 component 定義型別。component 的 type/base/mark 產生真正 VS 型別，可與 VS/ML 交叉繼承及組合。一般頁面有獨立的私有狀態。import/script/style 由 Gui 處理，不直接等同 RML/RCSS。
-
-一般屬性是固定值；bind:gap="{ Count }" 安裝型別化 Getter；on:pointer-down="Increase" 或大括號陳述式區塊安裝事件。bind/on 是內建前綴，不需要 xmlns。內嵌指令碼使用頁面或元件本身，外部指令碼使用宣告的業務物件。可存取的外部成員允許原名或 context 修飾，區域變數保持詞彙範圍。運算式是 VS，不替一般欄位建立隱藏變更監視。
-
-自訂事件依精確參數、傳回型別與 delegate/multicast_delegate 種類處理。原生輸入使用擷取、目標、冒泡路由。停止傳播、立即停止與取消預設動作是三種不同操作。ML 回呼預設使用弱參照，明確使用 Core 強繫結時保留原有所有權。
-
-每項宣告有私有 id 範圍，使用處加入的子元素不會變成模板私有部件。elements.Require("part") 在宣告範圍查詢。相對資源依所屬 ML/CSS/VS 模組解析，不依行程目前目錄。 `elements.Find("part")` 找不到元件時回傳 `nullptr`；`elements.Require("part")` 則斷言查詢成功。
+每個宣告控制項型別有獨立的內部名稱作用域；`elements.Find`／`Require` 在該作用域查詢，不穿透巢狀元件。一般頁面擁有獨立的內部指令碼狀態，回傳標籤實際指定的根型別。`elements.Find("part")` 找不到元件時回傳 `nullptr`；`elements.Require("part")` 則斷言查詢成功。
 
 `AddInternalChildren(values)` 依輸入順序批次追加元件的內部子元件，適合一次建立多個內部元件時使用。`AddInternalChild` 追加一個，`PrependInternalChild` 將一個元件放到其他內部子元件之前。`SetChildren` 替換外部內容時保留內部子元件。請在屬性 getter 之外變更樹狀結構。
 
-VSWCSS 支援型別/Mark、*、class/id、複合、後代/子代、狀態與受限制的 var。未支援語法會產生診斷。優先順序為型別預設、主題、本地樣式、本地設定/繫結。Setter 替換 Getter，ClearX 不會恢復以前的 Getter。Style 不自動賦予自訂型別動畫映射。
+## 編譯式 ML 與 CSS
 
-## 執行與發行
+`page.vswml` 可匯入上方的 `Frame` 型別：
 
-Context 用於嵌入宿主，Application 組合 Platform/Graphics/Gui；同一事件來源只有一個泵送者。MakeRegisteredServiceFactories 使用契約相符的原生提供者並保持模組所有權。介面不關閉借用的裝置與繪製目標。 GUI 提供者回傳 `IBackendService`。
+```xml
+<Widget Layout="Vertical">
+    <import src="frame.vs" />
+    <style src="page.vswcss" />
+    <script><![CDATA[
+    public:
+        double Counter = 3;
+        @GuiMethod(Mark="read-amount")
+        double ReadAmount() const { return Counter; }
+        @GuiMethod void Increment() { Counter++; }
+    ]]></script>
+    <frame id="card" class="card"
+           bind:amount="read-amount"
+           on:pointer-down="Increment">
+        <Widget id="extra" Height="20px" />
+    </frame>
+</Widget>
+```
 
-Application 將提供者的清理例外轉換為錯誤，並保留未完成釋放的資源與事件泵使用權。顯式 Close 失敗後可重試；最終參照釋放時的清理失敗，透過所屬執行緒的 CollectRetired 重試。
+`page.vswcss`：
 
-SetLocalization 連接 Core i18n context；GetLocalizationSnapshot 回傳畫面更新開始時固定的快照，語言等變更下一輪生效。型別化訊息與參數由 Core 保存，Gui 不另行實作 ICU。
+```css
+:root { padding: 12px; gap: 8px; }
+.card { amount: 5; }
+.card:hover { background-color: #335577; }
+```
+
+繫結優先於樣式中的 `amount` 值；標籤內的子元素仍是一般外部內容。事件修改頁面狀態，後續 GUI 更新重新求值。`bind:` 與 `on:` 為內建前綴，不需宣告 `xmlns`。一般屬性只接收固定字面值；`Attribute` 屬性另支援命名 Getter 或 `{ 運算式 }`。
+
+命名處理方法使用 `GuiMethod`，自訂委派事件使用 `GuiEvent`。原生路由處理方法接受無參數、`Event`、相容的 sender，或 sender 加 `Event`；自訂事件維持宣告的回傳與參數型別。內嵌事件區塊使用 `{ 陳述式 }`，未知屬性及未支援的 CSS 會產生診斷。
+
+## 屬性、更新與生命週期
+
+屬性來源為型別預設、樣式、區域值／繫結，以及獨立的動畫展示層。`SetX` 替換區域繫結；`ClearX` 移除區域設定並回退至目前樣式／預設。無值的 optional Getter 回退至下層，例外使更新失敗。
+
+Getter 在安全同步輪次按修訂快取；輪次外讀取繫結的已提交值。遞迴讀取同一屬性或在 Getter 中修改 GUI 會失敗。自訂變更掛鉤於成功完成後才提交快取。
+
+初始化依子到父執行且每個實例成功一次；掛載依父到子，卸載依子到父。掛載掛鉤的狀態修改在配置前同步，配置掛鉤的修改於下次 `Update` 同步。配置通知失敗時，失敗及尚未執行的通知會於後續更新重試；配置未變時不重複已成功的通知。配置回呼可讀取完整的目前幾何，輸入及繪製則需要更新成功。
+
+`Context.Update` 接收單調遞增的累計秒數。`Post` 具執行緒安全性，已接收回呼與清理在擁有者執行緒以穩定批次執行；回呼中新投遞的工作留待後續更新。求值／生命週期中的結構變更須透過 `Post`。
+
+關閉開始後即使後端清理需重試亦拒絕新操作。最終參照在其他執行緒釋放時延遲回收，應在宿主結束前於建立執行緒呼叫 `Context`／`Application`／介接器的回收入口。
+
+`Application` 將提供者的清理例外轉換為錯誤，並保留未完成釋放的資源與事件泵使用權。顯式 `Close` 失敗後可重試；最終參照釋放時的清理失敗，透過所屬執行緒的 `CollectRetired` 重試。
+
+## 主題、動畫與本地化
+
+`Context.SetTheme` 接受型別化 CSS，`ClearTheme` 移除之。主題在每個宣告作用域內為最低樣式層，包含無局部樣式表的作用域。局部樣式與 Setter 值維持優先；無效樣式候選不會發布半輪結果。
+
+原生 `Animate`／`StopAnimation`／`GetPresentation` 與指令碼 `AnimateX`／`StopXAnimation`／`GetPresentedX` 支援 `Width`、`Height`、`Padding`、`Gap`、`Opacity`、`Background`。長度端點須共用非 `auto` 單位。`AnimationOptions` 提供 `Duration`、`Delay`、`MaxStep`、`Easing`、`HoldEnd`。動畫自下次取樣開始，脫離上下文時暫停；完成後恢復目前基礎值，除非設定 `HoldEnd`。`GetX` 仍讀取基礎屬性。
+
+`Context.SetLocalization` 連接 Core i18n context；`GetLocalizationSnapshot` 回傳畫面更新開始時固定的不可變快照。語言與提供者變更於下一幀生效。Core 訊息描述與型別化參數皆予保留，Gui 不解析 ICU 語法，也不將一般字串視為本地化鍵。
+
+## 工廠與資源
+
+先匯入 ML 資源，再載入其工廠：
+
+```cpp
+import "page.vswml";
+using namespace VS::Gui;
+
+void main()
+{
+	auto factory = VS::Gui::LoadFactory<VS::Gui::Widget>("page.vswml");
+	VS::Gui::Widget page = factory.Create();
+}
+```
+
+`LoadFactory` 於建構前驗證請求的根型別。頁面的無上下文、自動外部上下文、必須提供的上下文三種模式互斥；元件以自身為上下文。目前提供的上下文依準確靜態型別裝箱，傳入衍生控制項或物件前須先上轉型至宣告型別。
+
+宿主可透過 `FGuiCompilationConfiguration` 宣告必須提供的業務上下文及值 codec。字面值／樣式解析器是可見的一般 VS 函式，接收 `string` 並回傳宣告的值型別；不可變組態參與編譯身分。
+
+檔案系統參照相對於宣告的 ML／CSS／VS 模組。不透明的 Core 資源識別保留 provider／module／group／path 並使用 `ReadResource`，不會正規化為檔案路徑；缺失輸入亦納入 Core 相依帳本。
 
 `BakeGuiApplication` 產生保留 GUI 中繼資料的內部 Core 應用映像；直接使用映像的原生主機採用 `ReadPackage`、`RegisterGuiArtifactBindings` 與 Session 的 `LoadPackage`。`gui-compile` 命令再透過 Application 服務將映像包裝為標準 ZIP `.vsapp` 容器，由 `FApplication`／Session 的 `LoadApplication` 載入。容器編譯與載入需要 Application 支援；原始碼檢查與預覽不依賴此容器服務。
 
 `CompileGuiSource`／`CompileGuiFile` 使用完整編譯器，不執行使用者初始化器、不建立視窗或裝置。原生主機直接載入映像時，在 Session 的 `LoadPackage` 前呼叫 `RegisterGuiArtifactBindings`。資源清單保留移除原始碼／偵錯資訊後的呼叫者相對查詢；已烘焙的指令碼與樣式不需原始檔，外部資產仍需提供者。
 
-在已啟用 `vs-gui` 的專案中使用相符的 Runtime。可用的 GUI 命令為 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限，會拒絕此選項。
+舊有原生 `FMarkupProgram` API 仍可使用原生型別設定與選用的 `IMarkupScriptContext`。VS 型別匯出、Builder 生成及自訂屬性／事件 Schema 應使用完整編譯器路徑。
+
+## 後端、輸入與座標
+
+`Application` 分別接收 Platform、Graphics、Gui 工廠；已有視窗的宿主直接使用 `Context`，同一事件來源只有一個泵送者。`MakeRegisteredServiceFactories` 可從相符的 Core 原生提供者建立工廠；GUI 提供者回傳 `IBackendService`。
+
+RmlUi 提供者在後端或延遲清理仍存在時保留 Core 擁有的服務租約。載入宿主擁有 Core，後端資源不會關閉借用的裝置或繪製目標。
+
+`Visibility` 與 `HitTest` 分開管理。`Hidden` 保留配置並隱藏子樹，`Collapsed` 輸出空配置。輸入使用與繪製相同的已提交幾何與順序；路由固定祖先／監聽器快照，已中斷或釋放的監聽器會略過。事件控制方法只在派發期間有效，保留的事件保存輸入快照。
+
+原生座標採用 GUI 單位；`SetWindowMetrics` 依 density／`DisplayScale` 轉換視窗輸入，繪製使用 `DisplayScale`。像素尺寸或顯示縮放變更後須更新度量，不可假設像素密度等於介面縮放。
+
+Windows／Linux 驗證不保證 macOS、Android、iOS 或瀏覽器執行；各目標仍需各自的執行、繪製、字型／輸入與部署驗證。
+
+## 命令與宿主接入
+
+在已啟用 `vs-gui` 的專案中使用相符的 Runtime。可用的 GUI 命令為 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限。
 
 模組參數 `--platform-backend`、`--graphics-backend`、`--gui-backend` 位於命令或指令碼前，亦適用於一般 VS 應用程式。指令碼明確設定優先於本次呼叫／環境設定；空值表示繼承，`auto` 由工廠選擇可用提供者，`none` 停用服務。停用視窗、GUI 或啟用繪製時所需的圖形服務會報錯。原生宿主未為該服務提供預設選擇時，仍以 sdl3／sdl3／rmlui 作為一般回退。執行後端 `--backend` 繼續用於 VM／JIT。
 
-CreateCommandLineService 供宿主使用同一任務。借用命令描述期間保留 Owner。SetEngineOptions/SetRuntimeServices/RegisterBindings/ConfigureEngine/UseArtifact 共用此次設定。GuiToolsModule 只轉送宿主服務，不重複連結 Core；宿主已登記時直接共用。
+GUI 後端選項亦須位於會載入套件環境的選項之前；套件環境準備完成後，CLI 會拒絕後續的後端選擇。
 
-原生 `FMarkupProgram` API 仍可使用原生型別設定與選用的 `IMarkupScriptContext`。VS 型別匯出、Builder 生成及自訂屬性／事件應使用完整編譯器路徑。請參閱[框架範例](../../../../Examples/Framework/main.vs)。Windows/Linux 驗證不保證 macOS、Android、iOS 或瀏覽器執行。
+嵌入宿主使用 `CreateCommandLineService`，於借用命令描述釋放前保留登記的 Owner。`SetEngineOptions`／`SetRuntimeServices` 傳入本次呼叫輸入，`RegisterBindings`／`ConfigureEngine` 準備一般執行，`UseArtifact` 安裝烘焙資源清單。避免將擁有此登記的環境反向保存至其自身狀態。
 
-宿主可透過 `FGuiCompilationConfiguration` 宣告必須提供的業務上下文及值 codec。字面值／樣式解析器是可見的普通 VS 函式，接收 `string` 並回傳宣告的值型別；不可變組態參與編譯身分。
+選用的 `VeroScriptGuiToolsModule` 只轉送至宿主 CLI 與型別化 GUI 工作服務，不重複連結另一份 Core；靜態查詢為 `veroscript_gui_tools_query`。內建 GUI 命令的 CLI 已擁有該登記。
 
-共用原始碼範例：[main.vs](../../../../Examples/Framework/main.vs)、[page.vswml](../../../../Examples/Framework/page.vswml)、[page.vswcss](../../../../Examples/Framework/page.vswcss)。check/preview 亦接受已編譯的 GUI .vsapp。
+Schema 區分直接委派與原生路由定義、階段及預設動作。`Style` 不賦予動畫支援：六種原生展示對應具插值識別，自訂屬性預設無隱含插值或展示對應。
+
+後端選擇亦須位於載入套件環境的其他選項之前；宿主在發布環境前將其傳給套件提供者選擇。check／preview 亦接受已烘焙的 GUI `.vsapp` 與原始碼。遇到 `HasHostRegistration` 的介接器會沿用宿主命令登記。
+
+共用原始碼範例：[main.vs](../../../../Examples/Framework/main.vs)、[page.vswml](../../../../Examples/Framework/page.vswml)、[page.vswcss](../../../../Examples/Framework/page.vswcss)。
 
 ## 文字、字型、圖片與繪製
 
@@ -128,7 +236,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged／Submitted 回
 
 支援滑鼠、觸控、Space／Enter、Tab／Shift+Tab、方向鍵、Home／End、PageUp／PageDown；PreventDefault 阻止預設行為。樣式增加 :checked／:read-only。ScrollView 支援滾輪、觸控及鍵盤；ScrollX/Y 為請求偏移，GetActualScrollX/Y、GetScrollWidth/Height 為最近布局結果。
 
-編輯支援邏輯碼點選區、剪貼簿、撤銷／重做、唯讀、預留文字與 IME。Select 終點不含在選區；邏輯選區可對應多個視覺區段。箭頭、指標命中與 IME 光標共用顯示行布局，Backspace/Delete 保留邏輯刪除順序；復原、焦點切換及重建保留活動端點與雙向邊界光標歸屬。文字上限 1 MiB UTF-8，每個歷史最多 128 份／8 MiB。Application 接入平台，嵌入宿主提供 FTextInputServices；剪貼簿錯誤回復編輯。實體 IME、可存取性、完整字素導覽及其他平台仍須驗證或實作。範例：[ML](../../../../Examples/Controls/main.vs)、[頁面](../../../../Examples/Controls/page.vswml)、[樣式](../../../../Examples/Controls/page.vswcss)、[程式碼](../../../../Examples/Controls/code.vs)。
+編輯支援 Unicode 17.0.0 UAX #29 擴展字素簇（與 SheenBidi 3.0.0 對齊）導覽與編輯、邏輯碼點 `Select(start,end)` 選區、剪貼簿、撤銷／重做、唯讀、預留文字與 IME。Select 終點不含在選區；邏輯選區可對應多個視覺區段。箭頭、指標命中與 IME 光標共用顯示行布局，Backspace/Delete 保留邏輯刪除順序；復原、焦點切換及重建保留活動端點與雙向邊界光標歸屬。文字上限 1 MiB UTF-8，每個歷史最多 128 份／8 MiB。Application 接入平台，嵌入宿主提供 FTextInputServices；剪貼簿錯誤回復編輯。實體 IME、可存取性及其他平台仍須驗證或實作。範例：[ML](../../../../Examples/Controls/main.vs)、[頁面](../../../../Examples/Controls/page.vswml)、[樣式](../../../../Examples/Controls/page.vswcss)、[程式碼](../../../../Examples/Controls/code.vs)。
 
 Checked、Value、範圍／步長、ReadOnly 及捲動偏移由程式碼或 ML 設定，樣式僅設定外觀與方向。TextBox 移除未繫結單行文字的換行／定位字元，GetActualValue 讀取實際文字。
 
@@ -202,7 +310,7 @@ Context.Post 在執行或捨棄前保留已投遞的回呼及其擷取值；擷�
 
 TextArea 保留邏輯 CR、LF、CRLF、NEL（U+0085）、行分隔符（U+2028）及段落分隔符（U+2029）；每個序列只顯示一次硬換行，Backspace/Delete 將 CRLF 整體刪除。碼點選區與剪貼簿仍計算、保留原始序列。單行控制項過濾這些分隔符；Tab 保持既有過濾行為，預留文字空白僅在顯示時正規化，不改變文字值。
 
-光標以 leading/trailing 歸屬區分方向邊界的視覺位置。水平導覽依段落基礎方向跨越軟折行，從相應視覺邊緣進入下一行，也適用整行只有反向執行段的情況；不保證與所有系統編輯器相同。完整字素導覽與連字內部精確光標仍為獨立能力。
+光標以 leading/trailing 歸屬區分方向邊界的視覺位置。水平導覽依 Unicode 17.0.0 UAX #29 擴展字素簇移動，並按段落基礎方向跨越軟折行、從相應視覺邊緣進入下一行，也適用整行只有反向執行段的情況；不保證與所有系統編輯器相同。連字內部精確光標仍為獨立能力。
 
 宿主文字輸入服務回呼可以查詢 GUI 狀態；回呼返回前，Context 和已掛載控制項的修改、服務替換及 Close 會被拒絕。
 
@@ -271,6 +379,14 @@ Builder 用 OnXxx，實例用 AddXxx。組合元件的 SetChildren 指向使用�
 ## Context 回呼限制
 
 取代主題、框架服務、指標服務或文字輸入服務時，不應在其觸發的回呼中修改 Context 設定；同一 Context 的遞迴設定會被拒絕。透過 `Post` 將後續工作安排到擁有者執行緒。
+
+## 桌面互動、多選與資源快照切換（0.5.1）
+
+- **桌面檔案拖放與原生檔案對話框**：Platform、SDL3 與 GUI 支援多檔案桌面拖放（可選邏輯座標、視窗層級回退、模態作用域隔離及獨立文字拖放），並提供非同步關聯父視窗的開啟／儲存／選擇資料夾原生檔案對話框。
+- **命令、快速鍵、右鍵選單與焦點順序**：視窗內命令與快速鍵遵循按鍵消費、使用中 IME 組合與模態作用域；控制項支援右鍵與鍵盤快顯選單、表單標籤（`LabelFor`／`SetLabelTarget`）、局部 `TabIndex` 順序，以及模態 `Dialog` 初始焦點與預設／取消動作。
+- **虛擬化多選模型**：`ListView`、`TableView` 與 `TreeView` 共用虛擬化多選模型，行重複使用時保留邏輯鍵選取狀態。
+- **Unicode 17.0.0 擴展字素簇編輯**：`TextBox` 與 `TextArea` 依 Unicode 17.0.0 UAX #29 擴展字素簇（與 SheenBidi 3.0.0 對齊）執行游標導覽與編輯，同時維持 `Select(start, end)` 的邏輯碼點區間語意。
+- **原子資源快照切換**：`FContext::SwitchResourceSnapshot` 原子驗證並切換資源快照，失敗時乾淨回復。
 
 <!-- docs-navigation -->
 

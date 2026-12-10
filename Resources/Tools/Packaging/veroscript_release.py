@@ -485,13 +485,23 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		raise ValueError("Invalid target/build identity")
 	listed = {}
 	checked_directories = set()
+	darwin_aliases = {'/tmp': '/private/tmp', '/var': '/private/var', '/etc': '/private/etc'}
+	def _untrusted_link(candidate: Path) -> bool:
+		if not linked_path(candidate):
+			return False
+		if sys.platform == 'darwin' and candidate != root and candidate.as_posix() in darwin_aliases:
+			try:
+				return not (candidate.lstat().st_uid == 0 and candidate.resolve(strict=True) == Path(darwin_aliases[candidate.as_posix()]))
+			except OSError:
+				return True
+		return True
 	for item in manifest["artifacts"]:
 		name = safe_member(item["path"])
 		if name != item["path"] or name in listed or name in {"release-manifest.json", "checksums.txt"}:
 			raise ValueError(f"Invalid/duplicate manifest path: {name}")
 		path = root / name
 		parents = [parent for parent in path.parents if parent != root.parent and parent not in checked_directories]
-		if linked_path(path) or any(linked_path(parent) for parent in parents):
+		if _untrusted_link(path) or any(_untrusted_link(parent) for parent in parents):
 			raise ValueError(f"Linked release path: {path}")
 		checked_directories.update(parents)
 		if not path.is_file() or path.stat().st_size != item["size"] or digest(path).lower() != item["sha256"].lower():
@@ -874,6 +884,9 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 						if file.is_file() and file.suffix not in GENERATED:
 							if (file.name == 'VeroScriptApplicationPackages.h' and
 								prefix + 'lib/cmake/VeroScriptApplicationPackages/VeroScriptApplicationPackagesConfig.cmake' not in entries):
+								continue
+							if (file.name == 'VeroScriptApplicationPackageInstaller.h' and
+								prefix + 'lib/cmake/VeroScriptApplicationPackageInstaller/VeroScriptApplicationPackageInstallerConfig.cmake' not in entries):
 								continue
 							if dest == 'Runtime/include/Cpp' and file.name == CPP_HOST_HEADER and not has_cpp_host:
 								continue

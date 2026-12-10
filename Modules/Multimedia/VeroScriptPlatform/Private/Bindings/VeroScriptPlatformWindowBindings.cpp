@@ -65,14 +65,19 @@ namespace VeroScript::Platform::BindingDetail
 				return false;
 			}
 		}
-		const char* Capabilities[]{"SupportsSystemCursor", "SupportsMouseCapture", "SupportsBorrowedWindows"};
+		const char* Capabilities[]{"SupportsSystemCursor", "SupportsMouseCapture", "SupportsBorrowedWindows",
+								   "SupportsFileDrop", "SupportsFileDialogs"};
 		for (unsigned I = 0; I < std::size(Capabilities); ++I)
 		{
 			if (!AddConst(0, Capabilities[I], Method, ENativeType::Bool, {},
 					 [I](const FNativeCallContext& C, FValue& Out, std::string&)
 					 {
 						 const auto Caps = This<std::shared_ptr<IService>>(C)->GetCapabilities();
-						 Out = I == 0 ? Caps.bSystemCursor : I == 1 ? Caps.bMouseCapture : Caps.bBorrowedWindows;
+						 Out = I == 0 ? Caps.bSystemCursor
+							 : I == 1 ? Caps.bMouseCapture
+							 : I == 2 ? Caps.bBorrowedWindows
+							 : I == 3 ? Caps.bFileDrop
+									  : Caps.bFileDialogs;
 						 return true;
 					 }))
 			{

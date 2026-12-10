@@ -105,6 +105,8 @@ var reloaded = session.Reload();
 
 ## 独立した VM の選択
 
+<a id="vm-execution-domain"></a>
+
 標準 Interop 製品はバイトコード VM を明示的に組み込みます。VM の選択は
 `ExecutionBackend` や JIT の選択とは独立しています。待機中の作成スレッドで
 `SetVmBackend(path)` を呼び、互換ライブラリのファイルまたはディレクトリを選択します。

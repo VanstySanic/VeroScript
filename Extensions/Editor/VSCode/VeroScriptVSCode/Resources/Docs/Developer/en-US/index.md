@@ -24,8 +24,6 @@ Native argv tests allow 180 seconds per CLI call and avoid unused host macros, k
 
 [Standards](../../../../../../../../Resources/Docs/Standards/en-US/GENERAL.md)
 
-
-
 ## Host integration and domain protocol
 
 C++, UE and other hosts must provide a compatible TCP DAP endpoint and real bindings. The embedding example's RunDapTcp uses VeroScriptDapTcp::Run with Stdio.LiveBindings. The host owns binding lifetimes, execution threads and listener lifetime after disconnect. The plugin debugs the script VM; native code uses its corresponding debugger. Starting a new script session in a running host is supported; Domain attachment needs a host-prepared bridge; an already executing JIT VM cannot be taken over. Configure matching bindingCatalogPaths metadata for editing, and keep imports, macros and standard-library versions consistent with the host. Metadata does not register executable host callbacks in local Runtime. The command leaves compile options to the host; override them explicitly in launch.json when needed. Save host-only dependencies outside configured source/import scopes yourself. Connection addresses resolve on the extension host, including remote sessions.
@@ -67,7 +65,6 @@ Exact numeric types keep native names and textual values. Contextual TextMate te
 The interpreter implementation lives in the separate BytecodeVm module. Preserve the complete packaged Runtime, including `Vm/`, in relocated editor fixtures. Native LSP/DAP startup supplies its default factory; this editor does not add a new wire field or infer a custom host factory. SDK regression cases cover inferred function-capture hover/completion/signatures/definitions, UTF-16 ranges and live receiver hover after an incomplete edit.
 
 When relocating the native module fixture, also set `VEROSCRIPT_TEST_VM_BACKEND` to the absolute path of the matching native VM module in Runtime's `Vm/` directory. This overrides the fixture's build-time VM path; regular Runtime LSP/DAP programs retain their native default factory.
-
 
 Regenerate file icons with the [shared icon generator](../../../../../../../../Resources/Assets/icons/README.md#regeneration). Builds copy the [shared 256px product PNG](../../../../../../../../Resources/Assets/icons/veroscript-icon-256.png) into the extension display icon.
 

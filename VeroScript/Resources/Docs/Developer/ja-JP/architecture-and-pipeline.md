@@ -24,10 +24,6 @@ stdlib root または module resource を導入すると、loader は隣接 `loc
 
 `Public/` は supported header、`Private/` は compiler、parser、VM、JIT と internal data structure を含みます。public-header test は installed header が存在しない private file に依存しないことを保証します。外部 tooling と language adapter は public contract を使います。compiler AST または runtime internal が本当に必要な source-tree target は CMake で private include path を明示的に受け取り、SDK consumer ではなく review 対象の friend dependency として扱います。
 
-<a id="core-vm-ownership"></a>
-
-Core はプログラム、値、論理フレーム、言語操作、実行制御とディスパッチを所有します。完全なバイトコード解釈ループは Modules/Execution/VeroScriptBytecodeVm の VeroScriptBytecodeVm に属します。ID は vs-bytecode、パッケージ名は vs-bytecode-vm です。Core は VM/JIT を暗黙に選択しません。Runtime は Vm/ 内の公式動的ライブラリを明示的に構成し、Interop、Web、モバイルの静的製品も VM を明示的に注入します。 JIT: `Modules/Execution/VeroScriptAsmJit`; Core: `Private/JitSupport`.
-
 ## static declaration、generic、capture
 
 static field は module-owned global として登録され module initialization で初期化されます。static access は type receiver または評価済み object receiver を使えます。後者も backing global を読む前に side effect のため receiver を評価します。generic type instantiation は field type を substitute し、static storage を独立して登録します。
@@ -45,6 +41,12 @@ compiler は lambda capture と generic bound を AST に記録し、source loca
 ## 長さとインデックス
 
 コレクションの長さと線形インデックスは `int64` を使用します。ネイティブ格納は `size_t` を維持し、縮小変換前にスクリプトとプラットフォームの両方の範囲を検査します。C# コンテナには CLR の制限が適用されます。この意味論のバイトコード識別子は `0x43425356`（`VSBC`）です。32 ビット長を返す古いキャッシュはソースから再コンパイルしてください。C++ ホストと AOT 出力も更新済みヘッダーと標準ライブラリで再ビルドする必要があります。
+
+## バックエンドの選択
+
+<a id="core-vm-ownership"></a>
+
+Core はプログラム、値、論理フレーム、言語操作、ガバナンスおよびディスパッチを所有します。完全なバイトコードインタプリタは `Modules/Execution/VeroScriptBytecodeVm` の `VeroScriptBytecodeVm` に属し、バックエンド ID は `vs-bytecode`、パッケージ名は `vs-bytecode-vm` です。純粋な Core は VM も JIT も暗黙に選択しません。Runtime は `Vm/` 内の公式動的ライブラリを明示的に組み立て、Interop、Web、モバイルの静的製品は各自の VM を明示的に注入します。JIT は `Modules/Execution/VeroScriptAsmJit`、Core 側は `Private/JitSupport` にあります。
 
 ## 公開マクロ
 

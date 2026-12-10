@@ -166,7 +166,7 @@ Interop 현지화는 코어가 프로세스 전체의 단일 상태로 유지하
 | --- | --- |
 | `vs_interop_locale_set_language` | 표준 또는 정규화 가능한 BCP 47 태그에서 로드된 언어를 선택합니다. 성공하면 `VS_INTEROP_STATUS_OK`을 반환합니다. |
 | `vs_interop_locale_get_language` | `en-US` 또는 `zh-CN`와 같이 실제로 일치하는 표준 문화권 태그를 반환합니다. |
-| `vs_interop_locale_translate` | 로드된 catalog로 번역한 UTF-8을 모듈 소유 버퍼로 반환하고 알 수 없는 문장은 그대로 복사합니다. `vs_interop_buffer_destroy`로 해제합니다。 |
+| `vs_interop_locale_translate` | 로드된 catalog로 번역한 UTF-8을 모듈 소유 버퍼로 반환하고 알 수 없는 문장은 그대로 복사합니다. `vs_interop_buffer_destroy`로 해제합니다. |
 | `vs_interop_locale_get_available_languages` | 현재 로드된 표준 문화 태그를 포함하는 모듈 소유 UTF-8 JSON 버퍼를 반환합니다. |
 | `vs_interop_locale_load_catalog_directory` | 전체 프로세스 전반의 현지화 트리를 검증하고 대체합니다. |
 | `vs_interop_locale_merge_catalog_directory` | 나무를 검증하고 이를 활성 카탈로그에 병합합니다. `override_existing != 0`은 기존 메시지 ID를 대체합니다. |
@@ -444,7 +444,7 @@ SDK는 Python, C#, Rust, Unreal 또는 AOT 정책을 규정하지 않으며 해�
 
 ABI 0.1.2에는 `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
 `MULTI_SET`, `ORDERED_MULTI_SET` 값 종류가 추가되었습니다. VeroScript의
-`nullptr`에는 `vs_interop_value_set_null` 및 `vs_interop_value_is_null`을
+`null`에는 `vs_interop_value_set_null` 및 `vs_interop_value_is_null`을
 사용합니다. null은 잘못된 핸들이 아니라 독립적인 값 종류입니다.
 
 `vs_interop_value_create_sequence`는 `PRIORITY_QUEUE`를 지원합니다.
@@ -546,7 +546,7 @@ vs_interop_variant_get(box, output);
 
 `vs_interop_session_set_vm_backend` / `vs_interop_session_set_jit_backend`
 
-이 Session 설정자는 호환 파일／디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `{NULL, 0}`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
+이 Session 설정자는 호환 파일/디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `{NULL, 0}`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
 

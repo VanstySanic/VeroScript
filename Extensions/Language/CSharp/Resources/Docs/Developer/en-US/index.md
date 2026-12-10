@@ -130,7 +130,6 @@ threading, generated-code, or package-contract change.
 
 Mobile-enabled packing uses this same project and package identity: `VeroScriptIncludeMobile=true` includes desktop .NET 8/9 and both .NET 10 Android/iOS targets with the verified native SDK.
 
-
 [CSharp on Android and iOS](mobile.md)
 
 <!-- docs-navigation -->

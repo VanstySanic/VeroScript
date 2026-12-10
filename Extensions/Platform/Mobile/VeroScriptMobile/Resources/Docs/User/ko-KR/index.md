@@ -29,11 +29,11 @@ SDK는 등록된 언어 catalog를 제공하지만 자동 로드하지 않습니
 
 <a id="mobile-jit-selection"></a>
 
-모바일 기본값은 VM입니다. Android는 별도의 `vs-asmjit` AAR과 JIT 파일／디렉터리를 명시적으로 선택할 수 있습니다. 호환되는 `libc++_shared.so`는 하나만 포함합니다. 파일 경로로 JIT를 읽는 앱은 네이티브 라이브러리를 추출해야 합니다(앱에서 `jniLibs.useLegacyPackaging = true`). iOS 기기와 시뮬레이터는 동적 JIT를 금지합니다.
+모바일 기본값은 VM입니다. Android는 별도의 `vs-asmjit` AAR과 JIT 파일/디렉터리를 명시적으로 선택할 수 있습니다. 호환되는 `libc++_shared.so`는 하나만 포함합니다. 파일 경로로 JIT를 읽는 앱은 네이티브 라이브러리를 추출해야 합니다(앱에서 `jniLibs.useLegacyPackaging = true`). iOS 기기와 시뮬레이터는 동적 JIT를 금지합니다.
 
 <a id="mobile-core-aot"></a>
 
-`VeroScriptCppCoreAot.h`의 `CompileSourceToCoreAot`／`GenerateCoreAotSourceBundle`은 대상 C++, 정확히 일치하는 `.vsapp`／`.vsbc`, 범위 보고서 JSON을 만듭니다. 대상 SDK로 컴파일하고 Mixed를 선택해 해당 패키지를 실행합니다. 미지원 함수와 모듈／필드 초기화는 VM을 사용하며 엄격한 네이티브 모드에서는 거부합니다. Core 의미를 유지하는 경로이며 독립 소스 내보내기와 다릅니다.
+`VeroScriptCppCoreAot.h`의 `CompileSourceToCoreAot`/`GenerateCoreAotSourceBundle`은 대상 C++, 정확히 일치하는 `.vsapp`/`.vsbc`, 범위 보고서 JSON을 만듭니다. 대상 SDK로 컴파일하고 Mixed를 선택해 해당 패키지를 실행합니다. 미지원 함수와 모듈/필드 초기화는 VM을 사용하며 엄격한 네이티브 모드에서는 거부합니다. Core 의미를 유지하는 경로이며 독립 소스 내보내기와 다릅니다.
 
 플랫폼 API: [Android](../../../../../VeroScriptAndroid/Resources/Docs/User/ko-KR/index.md#android-native-selection) · [iOS](../../../../../VeroScriptIOS/Resources/Docs/User/ko-KR/index.md#ios-native-selection).
 
@@ -42,6 +42,15 @@ SDK는 등록된 언어 catalog를 제공하지만 자동 로드하지 않습니
 전체 모바일 SDK 패키지는 생성된 C++을 위한 `aot/include`를 제공합니다. 공개 Core 서비스 헤더와 일치하는 대상 빌드 ID를 Interop 헤더와 함께 포함 경로에 추가합니다. 헤더 묶음이므로 Interop 런타임은 하나만 링크합니다. AAR만 설치하면 일치하는 헤더 묶음을 별도로 받아야 합니다.
 
 VM 선택은 `ExecutionBackend` 및 JIT와 독립적입니다. `FSessionOptions.VmBackendPath`가 비어 있으면 제품에 명시적으로 구성된 정적 VM을 유지합니다. 값을 지정하면 네이티브 라이브러리 파일 또는 디렉터리의 절대 경로여야 하며 실패 시 대체하지 않습니다. Android 전체 생성자는 `vmBackendPath`, iOS는 `VSMConfiguration.vmBackendPath`를 제공하며 iOS 기본값은 정적 구성입니다.
+
+## 다국어 모바일 임베딩
+
+C++, Android, iOS 네이티브 호스트 외에도 다음 호스트 언어에서 모바일 임베딩을 지원합니다.
+
+- **C# / MAUI**: [Android 및 iOS용 C# / MAUI](../../../../../../../Language/CSharp/Resources/Docs/User/ko-KR/mobile.md)(`net10.0-android` 및 `net10.0-ios`용 `VeroScript.CSharp`).
+- **Python**: [Android 및 iOS용 Python](../../../../../../../Language/Python/Resources/Docs/User/ko-KR/mobile.md)(CPython 3.13/3.14 모바일 임베딩 SDK).
+- **JavaScript / TypeScript, Lua, Rust, Visual Basic**: [언어 어댑터](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md)(`veroscript-react-native` 기반 [JavaScript](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#typescript), 정적 CMake [Lua](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#lua), `veroscript-sys` [Rust](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#rust), `net10.0-android` / `net10.0-ios` [Visual Basic](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#visual-basic)).
+- **Java**: 데스크톱 Java SDK는 모바일 배포판이 아닙니다. Android에서는 [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/ko-KR/index.md)를 사용하며, iOS에는 JVM 런타임이 없습니다.
 
 <!-- docs-navigation -->
 

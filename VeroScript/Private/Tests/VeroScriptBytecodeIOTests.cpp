@@ -592,12 +592,12 @@ int main()
 		if (!Expect(Version == VeroScript::VEROSCRIPT_VERSION
 			&& CurrentBytes[0] == 'V' && CurrentBytes[1] == 'S' && CurrentBytes[2] == 'B'
 			&& CurrentBytes[3] == 'C' && bVersionBytesMatch,
-			"fixed VSBC identifier and product-aligned version header"))
+			"fixed VSBC identifier and independent bytecode version header"))
 		{
 			return EXIT_FAILURE;
 		}
 		for (const VeroScript::FSemanticVersion UnsupportedVersion : {
-				 VeroScript::FSemanticVersion{1, 0, 0}, VeroScript::FSemanticVersion{0, 1, 0}})
+				 VeroScript::FSemanticVersion{0, 4, 1}, VeroScript::FSemanticVersion{1, 0, 0}, VeroScript::FSemanticVersion{0, 1, 0}})
 		{
 			std::vector<std::uint8_t> UnsupportedBytes = CurrentBytes;
 			const std::uint16_t Parts[] = {

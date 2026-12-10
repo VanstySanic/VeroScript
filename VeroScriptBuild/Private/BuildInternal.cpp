@@ -252,4 +252,22 @@ namespace VeroScript::Build::Detail
 			#endif
 		}
 	}
+	std::string ResolveLauncherTemplate(const J& Platform, const FServices& Services)
+	{
+		if (Platform.is_object())
+		{
+			const auto Os = Platform.at("os").get<std::string>();
+			const auto Arch = Platform.at("arch").get<std::string>();
+			const auto Env = Platform.at("environment").get<std::string>();
+			for (const auto& Key : {Os + "-" + Arch + "-" + Env, Os + "-" + Arch})
+			{
+				const auto It = Services.LauncherTemplates.find(Key);
+				if (It != Services.LauncherTemplates.end() && !It->second.empty())
+				{
+					return It->second;
+				}
+			}
+		}
+		return Services.LauncherTemplate;
+	}
 }

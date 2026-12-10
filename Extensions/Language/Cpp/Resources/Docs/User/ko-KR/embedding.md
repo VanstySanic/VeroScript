@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -340,21 +340,21 @@ SDK `CppMinimal/memory.cpp` 예제와 Core
 
 `Defines`와 `PredefinedMacros`는 각 모듈을 독립적으로 초기화합니다. Engine과 Session은 코어 모듈 로더를 사용합니다. 명시적 import는 `#define_export` 매크로를 가져오고 `export import`는 이를 다시 내보냅니다. 일반 `#define`은 비공개이며 `ImplicitImportPaths`는 선언만 가져옵니다. `SourceOverlays`에도 같은 규칙이 적용됩니다. [전처리기 참조](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/language-basics/preprocessor.md)를 참고하세요.
 
-매크로 의존성을 수정한 뒤에는 파일 Session에서 `Reload()`를 호출하고 다시 실행하여 초기화를 완료하거나 `LoadSource()`로 수정한 소스를 로드하세요. 핫 리로드가 활성화되면 `Reload()`는 호환되는 전역 상태를 이관합니다. `LoadSource()`는 모듈을 교체하고 상태를 초기화합니다. 공개 매크로 인터페이스가 바이트코드 레이아웃을 바꾸므로 배포하는 `.vslib`／`.vsapp`를 현재 코어로 다시 빌드하고 네이티브 소비 프로그램도 일치하는 Core 및 C++ SDK로 다시 컴파일해야 합니다.
+매크로 의존성을 수정한 뒤에는 파일 Session에서 `Reload()`를 호출하고 다시 실행하여 초기화를 완료하거나 `LoadSource()`로 수정한 소스를 로드하세요. 핫 리로드가 활성화되면 `Reload()`는 호환되는 전역 상태를 이관합니다. `LoadSource()`는 모듈을 교체하고 상태를 초기화합니다. 공개 매크로 인터페이스가 바이트코드 레이아웃을 바꾸므로 배포하는 `.vslib`/`.vsapp`를 현재 코어로 다시 빌드하고 네이티브 소비 프로그램도 일치하는 Core 및 C++ SDK로 다시 컴파일해야 합니다.
 
 ## 컴파일 시점 어노테이션 처리
 
-Engine과 Session은 `FEngineConfig::AnnotationProcessing`으로 설정합니다. Session은 `SetAnnotationProcessing`／`GetAnnotationProcessing`도 제공합니다. 레지스트리에 `Freeze()`를 호출하고 이후에는 변경하지 마세요. 팩터리는 선언 준비 작업마다 독립적인 처리기를 생성합니다. 네이티브 라이브러리와 콜백이 캡처한 데이터의 수명을 유지해야 합니다. C++ AOT는 `FCodegenOptions::AnnotationProcessing`으로 `FCppCodegenBackend`를 설정합니다.
+Engine과 Session은 `FEngineConfig::AnnotationProcessing`으로 설정합니다. Session은 `SetAnnotationProcessing`/`GetAnnotationProcessing`도 제공합니다. 레지스트리에 `Freeze()`를 호출하고 이후에는 변경하지 마세요. 팩터리는 선언 준비 작업마다 독립적인 처리기를 생성합니다. 네이티브 라이브러리와 콜백이 캡처한 데이터의 수명을 유지해야 합니다. C++ AOT는 `FCodegenOptions::AnnotationProcessing`으로 `FCppCodegenBackend`를 설정합니다.
 
-처리기는 컴파일하는 스레드에서 동기적으로 실행됩니다. 준비 콜백에서 같은 Session을 실행하거나 변경하는 재진입 작업은 거부됩니다. 취소는 코어의 `FAnalysisCancelled` 예외로 전달됩니다. 취소나 컴파일 실패 시 현재 프로그램을 유지합니다. `FRunResult::Diagnostics`는 Warning／Information／Hint를 유지하며 오류 스트림에도 출력합니다. 치명적이지 않은 진단은 성공 결과를 실패로 바꾸지 않습니다. `RunSource`／`RunFile` 결과에는 컴파일과 실행 진단이 포함됩니다.
+처리기는 컴파일하는 스레드에서 동기적으로 실행됩니다. 준비 콜백에서 같은 Session을 실행하거나 변경하는 재진입 작업은 거부됩니다. 취소는 코어의 `FAnalysisCancelled` 예외로 전달됩니다. 취소나 컴파일 실패 시 현재 프로그램을 유지합니다. `FRunResult::Diagnostics`는 Warning/Information/Hint를 유지하며 오류 스트림에도 출력합니다. 치명적이지 않은 진단은 성공 결과를 실패로 바꾸지 않습니다. `RunSource`/`RunFile` 결과에는 컴파일과 실행 진단이 포함됩니다.
 
 생성 결과에 영향을 주는 외부 입력은 `ReadDependency`로 읽으세요. 캐시가 적중해도 선언 준비를 먼저 수행하며 처리기 식별 정보, 설정, 생성 내용과 의존성이 캐시 키에 포함됩니다. 재현할 수 없는 처리기는 `Cacheable=false`로 설정하세요. 사용자 지정 예산은 생성 선언을 포함한 라이브러리를 가져올 때도 적용됩니다. Core의 `VeroScriptAnnotationProcessing.h`, `VeroScriptProgramPreparation.h`와 빌드 가능한 SDK 예제 `CppMinimal/main.cpp`를 참고하세요.
 
 ## 호스트 터미널 연결
 
-`IEngineHost`는 `VeroScriptConsole.h`의 형식으로 `QueryConsole`／`ExecuteConsole`를 구현할 수 있습니다. 기본은 미지원입니다. `HasConsoleTextOutput`／`WriteConsoleText`는 줄바꿈 없는 정확한 출력, `FlushConsoleText`는 플러시를 제공합니다. `FStreamEngineHost`는 기반 스트림으로 전달합니다. 호스트는 작업 호출을 동기화하고 정리 완료까지 살아 있어야 합니다. VM은 종료 시 스타일과 커서 표시를 복원합니다. 터미널 상태는 공유되므로 작업 간 전체 출력 순서를 조정하세요.
+`IEngineHost`는 `VeroScriptConsole.h`의 형식으로 `QueryConsole`/`ExecuteConsole`를 구현할 수 있습니다. 기본은 미지원입니다. `HasConsoleTextOutput`/`WriteConsoleText`는 줄바꿈 없는 정확한 출력, `FlushConsoleText`는 플러시를 제공합니다. `FStreamEngineHost`는 기반 스트림으로 전달합니다. 호스트는 작업 호출을 동기화하고 정리 완료까지 살아 있어야 합니다. VM은 종료 시 스타일과 커서 표시를 복원합니다. 터미널 상태는 공유되므로 작업 간 전체 출력 순서를 조정하세요.
 
-터미널 인터페이스에 가상 메서드가 추가되었습니다. 업그레이드할 때 같은 빌드의 Core／C++ SDK로 호스트와 관련 네이티브 확장을 다시 컴파일해야 합니다. JIT를 사용하는 경우 해당 백엔드도 배포해야 합니다.
+터미널 인터페이스에 가상 메서드가 추가되었습니다. 업그레이드할 때 같은 빌드의 Core/C++ SDK로 호스트와 관련 네이티브 확장을 다시 컴파일해야 합니다. JIT를 사용하는 경우 해당 백엔드도 배포해야 합니다.
 
 ## 일반 컴파일 처리
 
@@ -437,7 +437,7 @@ Session의 SetNumericLimits/GetNumericLimits는 FNumericLimits를 설정합니�
 
 `VeroScriptSession::SetVmBackendPath` / `SetJitBackendPath`
 
-이 Session 설정자는 호환 파일／디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `""`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
+이 Session 설정자는 호환 파일/디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `""`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
 

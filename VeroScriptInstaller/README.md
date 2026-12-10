@@ -17,13 +17,14 @@ Manifest-driven installer application and command-line tools for installation, u
 
 ## Installation maintenance formats
 
-VeroScript 0.4.1 writes installation record schema 2 and transaction journal
-schema 2 with stage ownership version 2. Each version is required when reading
-its file. Maintain earlier installations and recover their interrupted
-transactions with the installer or maintenance program from the original
-release. A sibling directory can host a new installation when the installer
-can establish that the older journal protects separate paths. If the journal's
-paths cannot be verified, choose a location outside the affected parent.
+VeroScript 0.5.1 continues writing installation record schema 2 and transaction
+journal schema 2 with stage ownership version 2 (introduced in 0.4.1). Each
+version is required when reading its file. Maintain earlier installations and
+recover their interrupted transactions with the installer or maintenance program
+from the original release. A sibling directory can host a new installation when
+the installer can establish that the older journal protects separate paths. If
+the journal's paths cannot be verified, choose a location outside the affected
+parent.
 
 ## License
 

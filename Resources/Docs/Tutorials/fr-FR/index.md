@@ -53,7 +53,6 @@ Les blocs indiquent leur langage ou shell. Exécutez les commandes `powershell` 
 - [23 : Construire bibliothèque et application](toolchain/23-application-build.md)
 - [24 : Collections, navigation et dialogues](toolchain/24-gui-collections.md)
 
-
 ### Étape 5 : standardiser un projet
 
 - [14 : Utiliser l'espace de noms standard `std`](advanced/14-standard-namespace.md)

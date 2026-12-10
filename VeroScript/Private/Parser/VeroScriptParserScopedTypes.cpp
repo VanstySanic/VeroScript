@@ -98,6 +98,8 @@ namespace VeroScript
 	std::unique_ptr<FProgram> VeroScriptParser::ParseTypeFragment(const FTypeDeclarationScope &Owner,
 	    const FDeferredSyntax &DeclarationContext)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		RestoreDeclarationContext(DeclarationContext, false);
 		InitializeFragment(DeclarationContext.Namespace, DeclarationContext.TypeParameters);
 		FragmentOwnerScope = Owner;
@@ -135,6 +137,8 @@ namespace VeroScript
 	std::unique_ptr<FProgram> VeroScriptParser::ParseLocalTypeFragment(const FDeferredSyntax &Context,
 	    std::unique_ptr<FStmt> &Statement)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		RestoreDeclarationContext(Context, false);
 		InitializeFragment(Context.Namespace, Context.TypeParameters);
 		BlockScopes = {Context.ScopeId};
@@ -183,7 +187,46 @@ namespace VeroScript
 			ReportErrorAt(Peek(), "type declaration nested too deeply");
 			return false;
 		}
-		const auto NameIndex = Current + (Peek().Lexeme == "enum" && Current + 1 < Tokens.size() && Tokens[Current + 1].Lexeme == "class" ? 2 : 1);
+		std::size_t NameIndex = Current + (Peek().Lexeme == "enum" && Current + 1 < Tokens.size() && Tokens[Current + 1].Lexeme == "class" ? 2 : 1);
+		if (Peek().Lexeme == "typedef")
+		{
+			int AngleDepth = 0;
+			int ParenDepth = 0;
+			int BracketDepth = 0;
+			std::size_t SemiIndex = Current + 1;
+			bool bFoundSemi = false;
+			for (; SemiIndex < Tokens.size(); ++SemiIndex)
+			{
+				const auto& Tok = Tokens[SemiIndex];
+				if (Tok.Kind == ETokenKind::Symbol)
+				{
+					if (Tok.Lexeme == "<") ++AngleDepth;
+					else if (Tok.Lexeme == ">" && AngleDepth > 0) --AngleDepth;
+					else if (Tok.Lexeme == ">>" && AngleDepth > 0) AngleDepth = std::max(0, AngleDepth - 2);
+					else if (Tok.Lexeme == "(") ++ParenDepth;
+					else if (Tok.Lexeme == ")" && ParenDepth > 0) --ParenDepth;
+					else if (Tok.Lexeme == "[") ++BracketDepth;
+					else if (Tok.Lexeme == "]" && BracketDepth > 0) --BracketDepth;
+					else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == ";")
+					{
+						bFoundSemi = true;
+						break;
+					}
+					else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == "=")
+					{
+						break;
+					}
+				}
+			}
+			if (bFoundSemi && SemiIndex > Current + 2)
+			{
+				NameIndex = SemiIndex - 1;
+			}
+			else
+			{
+				NameIndex = Tokens.size();
+			}
+		}
 		if (NameIndex < Tokens.size() && (ActiveTypeParams.count(std::string(Tokens[NameIndex].Lexeme)) != 0 || ActiveValueParams.count(std::string(Tokens[NameIndex].Lexeme)) != 0))
 		{
 			ReportErrorAt(Tokens[NameIndex], "type declaration shadows an active generic parameter");
@@ -412,6 +455,42 @@ namespace VeroScript
 				    (NameIndex + 1 >= Tokens.size() || Tokens[NameIndex + 1].Lexeme != "="))
 				{
 					continue;
+				}
+				if (Tokens[Index].Lexeme == "typedef")
+				{
+					int AngleDepth = 0;
+					int ParenDepth = 0;
+					int BracketDepth = 0;
+					std::size_t SemiIndex = Index + 1;
+					bool bFoundSemi = false;
+					for (; SemiIndex < Tokens.size(); ++SemiIndex)
+					{
+						const auto& Tok = Tokens[SemiIndex];
+						if (Tok.Kind == ETokenKind::Symbol)
+						{
+							if (Tok.Lexeme == "<") ++AngleDepth;
+							else if (Tok.Lexeme == ">" && AngleDepth > 0) --AngleDepth;
+							else if (Tok.Lexeme == ">>" && AngleDepth > 0) AngleDepth = std::max(0, AngleDepth - 2);
+							else if (Tok.Lexeme == "(") ++ParenDepth;
+							else if (Tok.Lexeme == ")" && ParenDepth > 0) --ParenDepth;
+							else if (Tok.Lexeme == "[") ++BracketDepth;
+							else if (Tok.Lexeme == "]" && BracketDepth > 0) --BracketDepth;
+							else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == ";")
+							{
+								bFoundSemi = true;
+								break;
+							}
+							else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == "=")
+							{
+								break;
+							}
+						}
+					}
+					if (!bFoundSemi || SemiIndex <= Index + 2)
+					{
+						continue;
+					}
+					NameIndex = SemiIndex - 1;
 				}
 				if (Index > 0 && Tokens[Index - 1].Lexeme == "friend")
 				{

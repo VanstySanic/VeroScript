@@ -10,7 +10,7 @@ MAUI 资产是流。使用绝对的应用自有目录及资产打开器，在创
 using VeroScript;
 
 string root = await VeroScriptMobileResources.InstallAsync(
-	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.4.1"),
+	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.5.1"),
 	(name, _) => FileSystem.OpenAppPackageFileAsync(name));
 
 string output = await Task.Run(() =>

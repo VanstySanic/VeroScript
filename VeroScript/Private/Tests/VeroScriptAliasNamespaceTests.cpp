@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptTestEngine.h"
+#include "VeroScriptCompile.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptEngine.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptPackage.h"
 #include "VeroScriptParser.h"
 #include "VeroScriptStandardLibrary.h"
 #include "VeroScriptVm.h"
@@ -501,7 +503,7 @@ int main()
 	}
 
 	if (!RunSource(
-			"typedef IntAlias = int;\n"
+			"typedef int IntAlias;\n"
 			"void main()\n"
 			"{\n"
 			"	IntAlias x = 42;\n"
@@ -514,7 +516,7 @@ int main()
 	}
 
 	if (!RunSource(
-			"export typedef ExportedAlias = string;\n"
+			"export typedef string ExportedAlias;\n"
 			"void main()\n"
 			"{\n"
 			"	ExportedAlias s = \"hi\";\n"
@@ -532,7 +534,7 @@ int main()
 			"	using LocalInt = int;\n"
 			"	LocalInt a = 7;\n"
 			"	{\n"
-			"		typedef Shadowed = string;\n"
+			"		typedef string Shadowed;\n"
 			"		Shadowed s = \"ok\";\n"
 			"		print(s);\n"
 			"	}\n"
@@ -1111,7 +1113,7 @@ int main()
 			"void main()\n"
 			"{\n"
 			"	using A = int;\n"
-			"	typedef A = string;\n"
+			"	typedef string A;\n"
 			"	A x = 1;\n"
 			"}\n",
 			"duplicate local type alias",
@@ -1396,7 +1398,7 @@ void main(){print(Util::Util());}
 		const auto Root = TemporaryRoot / "deferred-imported-namespace-alias";
 		std::filesystem::create_directories(Root);
 		std::ofstream(Root / "library.vs")
-			<< "namespace Shared { export using Count=int; export typedef Label=string;"
+			<< "namespace Shared { export using Count=int; export typedef string Label;"
 			   "using Hidden=int; export Count add(Count a,Count b){return a+b;} }"
 			   "namespace PrivateSpace { using PrivateCount=int; }\n";
 		std::ofstream(Root / "facade.vs") << "export import \"library.vs\";\n";
@@ -1446,6 +1448,137 @@ void main(){print(Util::Util());}
 				"ambiguous type");
 			Check("import \"foreign-using.vs\";void main(){Count n=1;}",
 				false, "", "another module's using directive does not leak into fragments");
+		}
+	}
+
+	// W2: breaking typedef Type Alias; syntax, migration diagnostics, generic aliases,
+	// deduction, recursion detection, and isolated .vslib open-generic alias consumption.
+	{
+		if (!CompileFails(
+				"typedef OldAlias = int;\nvoid main() {}\n",
+				"legacy typedef Alias = Type migration diagnostic",
+				"typedef Type Alias"))
+		{
+			++Failures;
+		}
+		if (!CompileFails(
+				"void main() { typedef LocalOld = int; }\n",
+				"legacy local typedef Alias = Type migration diagnostic",
+				"typedef Type Alias"))
+		{
+			++Failures;
+		}
+		if (!CompileFails(
+				"using Bad<T> = array<T>;\nvoid main() {}\n",
+				"post-name generic params on using rejected",
+				"template<...>"))
+		{
+			++Failures;
+		}
+		if (!CompileFails(
+				"typedef int Bad<T>;\nvoid main() {}\n",
+				"post-name generic params on typedef rejected",
+				"template<...>"))
+		{
+			++Failures;
+		}
+		if (!RunSource(
+				"typedef fn(int) -> int Transform;\n"
+				"int inc(int x) { return x + 1; }\n"
+				"void main() { Transform f = inc; print(f(41)); }\n",
+				"42\n",
+				"typedef function type target"))
+		{
+			++Failures;
+		}
+		if (!RunSource(
+				"template<T, U> struct Duo { T first; U second; };\n"
+				"template<T> using IntPair = Duo<T, int>;\n"
+				"template<typename T> typedef Duo<int, T> RevIntPair;\n"
+				"template<T> typedef array<T> List;\n"
+				"template<T = int, U = string> using DefaultDuo = Duo<T, U>;\n"
+				"template<T> T readFirst(IntPair<T> p) { return p.first; }\n"
+				"void main()\n"
+				"{\n"
+				"	IntPair<string> a = Duo<string, int>();\n"
+				"	a.first = \"ok\";\n"
+				"	a.second = 7;\n"
+				"	RevIntPair<string> b = Duo<int, string>();\n"
+				"	b.first = 9;\n"
+				"	b.second = \"rev\";\n"
+				"	List<List<int>> nested = {{1, 2}, {3}};\n"
+				"	DefaultDuo<> def = Duo<int, string>();\n"
+				"	def.first = 5;\n"
+				"	def.second = \"def\";\n"
+				"	print(readFirst(a));\n"
+				"	print(a.second);\n"
+				"	print(b.first);\n"
+				"	print(b.second);\n"
+				"	print(nested[0][1]);\n"
+				"	print(def.first);\n"
+				"	print(def.second);\n"
+				"}\n",
+				"ok\n7\n9\nrev\n2\n5\ndef\n",
+				"W2 generic using/typedef, defaults, nested List<List<int>>, and deduction"))
+		{
+			++Failures;
+		}
+		if (!CompileFails(
+				"template<T> using Loop = Loop<array<T>>;\n"
+				"void main() { Loop<int> x; }\n",
+				"recursive generic alias with changing args diagnosed",
+				"recursive type alias"))
+		{
+			++Failures;
+		}
+		// Isolated alias-only .vslib consumption (normal and --strip-package-debug)
+		for (const bool StripDebug : {false, true})
+		{
+			for (const bool UseTypedef : {false, true})
+			{
+				const std::string LibSource = UseTypedef
+				    ? "export template<T> typedef array<T> List;\n"
+				    : "export template<T> using List = array<T>;\n";
+				auto LibCompiled = VeroScript::VeroScriptCompile::CompileSource(LibSource, "w2-alias-lib.vs");
+				if (!Expect(LibCompiled.bSuccess && LibCompiled.Module != nullptr, "W2 alias-only lib compile"))
+				{
+					std::cerr << LibCompiled.Error.Message << '\n';
+					++Failures;
+					continue;
+				}
+				VeroScript::FPackageBuildOptions PkgOpts;
+				PkgOpts.Kind = VeroScript::EPackageKind::Library;
+				PkgOpts.PackageName = std::string(UseTypedef ? "W2TypedefLib" : "W2UsingLib") + (StripDebug ? "Strip" : "");
+				PkgOpts.bStripDebugInfo = StripDebug;
+				std::vector<std::uint8_t> Bytes;
+				std::string PkgError;
+				if (!Expect(VeroScript::BuildPackage(*LibCompiled.Module, PkgOpts, Bytes, PkgError), "W2 build alias .vslib"))
+				{
+					std::cerr << PkgError << '\n';
+					++Failures;
+					continue;
+				}
+				const auto LibDir = TemporaryRoot / (PkgOpts.PackageName + "-dir");
+				std::filesystem::create_directories(LibDir);
+				const auto LibPath = LibDir / (PkgOpts.PackageName + ".vslib");
+				{
+					std::ofstream Out(LibPath, std::ios::binary);
+					Out.write(reinterpret_cast<const char*>(Bytes.data()),
+					    static_cast<std::streamsize>(Bytes.size()));
+				}
+				const auto MainPath = LibDir / "consumer.vs";
+				std::ofstream(MainPath, std::ios::trunc)
+				    << "import \"" << LibPath.generic_string() << "\";\n"
+				    << "void main() { List<int> xs = {10, 20, 30}; print(xs[1]); }\n";
+				std::ostringstream Out, Err;
+				const auto Res = VeroScript::Test::FEngine::RunFile(
+				    MainPath.generic_string(), Out, Err, {}, {}, false, nullptr, {}, {}, {}, VeroScript::EExecutionBackend::Vm);
+				if (!Expect(Res.bSuccess && Out.str() == "20\n", "W2 isolated .vslib alias-only consumer"))
+				{
+					std::cerr << Err.str() << Out.str() << '\n';
+					++Failures;
+				}
+			}
 		}
 	}
 

@@ -9,14 +9,22 @@
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptOverlayUtil.h"
 #include "VeroScriptPackagePath.h"
+#include "VeroScriptPreparedQuerySession.h"
 #include "VeroScriptProcessingSourceMap.h"
 #include <algorithm>
+#include <array>
+#include <fstream>
 #include <unordered_set>
 
 namespace VeroScript::Tooling::Detail
 {
 	namespace
 	{
+		bool ComputeDiskFileDigest(
+			const std::string& Path,
+			std::uintmax_t ExpectedSize,
+			std::string& OutDigest);
+
 		class FObservedCompileProcessor final : public ICompileProcessor
 		{
 		public:
@@ -123,7 +131,7 @@ namespace VeroScript::Tooling::Detail
 			ApplyPredefinedMacros(Loader, Options.PredefinedMacros);
 			ApplyHostTypeNames(Loader, Options.Bindings);
 			auto Program = FromFile ? Loader.LoadMainModule() : Loader.LoadSourceModule(Source, Path);
-			FToolingCompileFileObservation::Capture(Loader);
+			FToolingCompileFileObservation::Capture(Loader, Options.ModuleEnvironment.get());
 			FCompileResult Result;
 			const auto& LoadedPaths = Loader.GetLoadedModulePaths();
 			Result.LoadedModulePaths.assign(LoadedPaths.begin(), LoadedPaths.end());
@@ -231,9 +239,23 @@ namespace VeroScript::Tooling::Detail
 
 			// Use the same preparation entry point as VeroScriptCompile, including its
 			// legacy annotation adapter and the loader's general processing session.
+			// When a validated FPreparedQuerySession is active and no live processor read
+			// observation is required, share in-flight/completed preparation results while
+			// preserving full downstream compiler diagnostics.
 			const bool bHasLiveCompileTask = !!Program->ScriptCompileExtensionTask;
-			auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program),
-				Options.AnnotationProcessing, Natives, Options.Bindings);
+			const bool bCanSharePrepared = !FromFile && !Options.Natives &&
+				(!FToolingCompileFileObservation::IsActive() ||
+					(!Options.CompileProcessing.Registry && !Options.AnnotationProcessing.Registry &&
+						!bHasLiveCompileTask));
+			auto SharedPreparation = bCanSharePrepared
+				? FPreparedQueryScope::TryPrepare(
+					Program, Options.AnnotationProcessing, Options.CompileProcessing,
+					Options.Defines, Options.PredefinedMacros, Options.Bindings)
+				: std::nullopt;
+			auto Preparation = SharedPreparation
+				? std::move(*SharedPreparation)
+				: VeroScriptProgramPreparation::Prepare(std::move(Program),
+					Options.AnnotationProcessing, Natives, Options.Bindings);
 			if (!Preparation.Succeeded())
 			{
 				SetFailure(Result, std::move(Preparation.Diagnostics));
@@ -376,9 +398,12 @@ namespace VeroScript::Tooling::Detail
 			CheckAnalysisCancellation();
 			try
 			{
-				// Sample a provider-confirmed file before rereading it. The ordered
-				// worker can check this stamp again without reading or hashing bytes.
+				// Sample a provider-confirmed file before rereading it so the ordered
+				// worker can verify the raw disk bytes against this snapshot.
 				VeroScriptModuleLoader::FLoadedFileStamp Stamp;
+				std::string DiskDigest;
+				bool bHasDiskDigest = false;
+				bool bDiskCaptureFailed = false;
 				if (!Proof.PhysicalPath.empty())
 				{
 					const auto File = PathUtil::FromUtf8(Proof.PhysicalPath);
@@ -388,6 +413,12 @@ namespace VeroScript::Tooling::Detail
 					{
 						Stamp.Size = std::filesystem::file_size(File, Error);
 						Stamp.bValid = !Error;
+					}
+					if (Stamp.bValid)
+					{
+						Stamp.Path = Proof.PhysicalPath;
+						bHasDiskDigest = ComputeDiskFileDigest(Stamp.Path, Stamp.Size, DiskDigest);
+						bDiskCaptureFailed = !bHasDiskDigest;
 					}
 				}
 				std::string Content;
@@ -401,8 +432,8 @@ namespace VeroScript::Tooling::Detail
 				{
 					if (Stamp.bValid)
 					{
-						Stamp.Path = Proof.PhysicalPath;
-						Current->Stamps.push_back(std::move(Stamp));
+						Current->Stamps.push_back(FVerifiedDiskFileStamp{
+						    std::move(Stamp), std::move(DiskDigest), bHasDiskDigest, bDiskCaptureFailed});
 					}
 					continue;
 				}
@@ -430,5 +461,150 @@ namespace VeroScript::Tooling::Detail
 		FSourceColumnMaps* SourceColumns, FVirtualSourceMap* VirtualSources)
 	{
 		return Compile({}, FilePath, Options, true, SourceColumns, VirtualSources);
+	}
+
+	namespace
+	{
+		constexpr std::uintmax_t MaxVerifiedDiskFileBytes = 64u * 1024u * 1024u;
+
+		bool IsFrozenVirtualBinaryModule(
+			const std::string& Path,
+			const FModuleEnvironment* Environment)
+		{
+			if (!Environment || Path.rfind("veroscript-module:/", 0) != 0 ||
+			    Environment->GetDescription().ArtifactDecoder)
+			{
+				return false;
+			}
+			const auto* Module = Environment->FindSource(Path);
+			return Module && Module->Path == Path && Module->Binary;
+		}
+
+		bool ComputeDiskFileDigest(
+			const std::string& Path,
+			const std::uintmax_t ExpectedSize,
+			std::string& OutDigest)
+		{
+			if (ExpectedSize > MaxVerifiedDiskFileBytes)
+			{
+				return false;
+			}
+
+			std::ifstream Input(PathUtil::FromUtf8(Path), std::ios::binary);
+			if (!Input)
+			{
+				return false;
+			}
+
+			std::string Bytes;
+			Bytes.reserve(static_cast<std::size_t>(ExpectedSize));
+			std::array<char, 8192> Buffer{};
+			while (Input)
+			{
+				CheckAnalysisCancellation();
+				Input.read(Buffer.data(), Buffer.size());
+				const auto Count = static_cast<std::size_t>(Input.gcount());
+				if (Count > static_cast<std::size_t>(ExpectedSize) - Bytes.size())
+				{
+					return false;
+				}
+				Bytes.append(Buffer.data(), Count);
+			}
+			if (Input.bad() || Bytes.size() != static_cast<std::size_t>(ExpectedSize))
+			{
+				return false;
+			}
+
+			CheckAnalysisCancellation();
+			OutDigest = CompileInputs::InputDigest(Bytes);
+			return true;
+		}
+	}
+
+	std::vector<FVerifiedDiskFileStamp> CaptureVerifiedDiskFileStamps(
+		const std::vector<VeroScriptModuleLoader::FLoadedFileStamp>& Stamps,
+		const FModuleEnvironment* Environment)
+	{
+		std::vector<FVerifiedDiskFileStamp> Result;
+		Result.reserve(Stamps.size());
+		for (const auto& Stamp : Stamps)
+		{
+			CheckAnalysisCancellation();
+			FVerifiedDiskFileStamp Entry;
+			Entry.Stamp = Stamp;
+			if (IsFrozenVirtualBinaryModule(Stamp.Path, Environment))
+			{
+				Result.push_back(std::move(Entry));
+				continue;
+			}
+			if (!Stamp.bValid)
+			{
+				Result.push_back(std::move(Entry));
+				continue;
+			}
+			if (ComputeDiskFileDigest(Stamp.Path, Stamp.Size, Entry.ContentDigest))
+			{
+				Entry.bHasContentDigest = true;
+			}
+			else
+			{
+				// Reject snapshots whose disk dependency could not be fingerprinted
+				// cleanly at capture time (for example, concurrent resize/removal).
+				Entry.Stamp.bValid = false;
+				Entry.bCaptureFailed = true;
+			}
+			Result.push_back(std::move(Entry));
+		}
+		return Result;
+	}
+
+	bool AreVerifiedDiskFileStampsCurrent(
+		const std::vector<FVerifiedDiskFileStamp>& Stamps,
+		const FModuleEnvironment* Environment,
+		const bool bSkipInvalidStamps)
+	{
+		for (const auto& Entry : Stamps)
+		{
+			CheckAnalysisCancellation();
+			if (IsFrozenVirtualBinaryModule(Entry.Stamp.Path, Environment))
+			{
+				continue;
+			}
+			if (Entry.bCaptureFailed)
+			{
+				return false;
+			}
+			if (!Entry.Stamp.bValid)
+			{
+				if (bSkipInvalidStamps)
+				{
+					continue;
+				}
+				return false;
+			}
+			if (!Entry.bHasContentDigest)
+			{
+				return false;
+			}
+			std::error_code Error;
+			const auto Path = PathUtil::FromUtf8(Entry.Stamp.Path);
+			const auto Modified = std::filesystem::last_write_time(Path, Error);
+			if (Error || Modified != Entry.Stamp.Modified)
+			{
+				return false;
+			}
+			const auto Size = std::filesystem::file_size(Path, Error);
+			if (Error || Size != Entry.Stamp.Size)
+			{
+				return false;
+			}
+			std::string CurrentDigest;
+			if (!ComputeDiskFileDigest(Entry.Stamp.Path, Entry.Stamp.Size, CurrentDigest) ||
+			    CurrentDigest != Entry.ContentDigest)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 }

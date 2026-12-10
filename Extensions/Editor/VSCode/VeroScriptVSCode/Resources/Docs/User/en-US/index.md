@@ -54,10 +54,13 @@ The host endpoint must support live domain attachment; otherwise the connection 
 
 Pause, stepping, expression evaluation, conditional breakpoints and variable editing depend on the host’s supported features. Unsupported requests report an error. Ordinary breakpoints remain available. Stop/disconnect ends the debug connection; ask the host application to cancel script execution when needed.
 
-
 ## Optional JIT module
 
 Runtime and JIT backends are distributed separately. veroscript.run.jitBackendPath optionally pins a compatible library file or directory for normal runs. Leaving it empty omits the CLI path override and inherits module-environment selection: an unset backend choice defaults to auto. If JIT is disabled or no usable automatic candidate exists, mixed uses VM and forced jit fails before execution. A task jitBackendPath overrides the setting; empty clears it. Relative module paths use the owning workspace/source directory, independently of cwd, and support run path variables. Check, LSP and local VM debugging do not load this module; launch/attach reject jitBackendPath. A live domain uses its host’s backend selection. Native directory discovery and ABI checks apply; LSP/DAP jitCapability describes the core service contract, not an installed backend.
+
+## Memory types and debug inspection
+
+With a compatible Runtime, the native tools provide completion, hover and signature help for `std::memory` types and generic calls. The Variables view expands inspection children for buffers and views. These children are read-only and their references expire after resuming or stepping. Host memory metadata is forwarded unchanged; arbitrary memory read/write requests and a dedicated memory editor are not supported.
 
 ## Current language tools and module sources
 

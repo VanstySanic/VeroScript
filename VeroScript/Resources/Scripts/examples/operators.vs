@@ -12,20 +12,20 @@ public:
 		x = v;
 	}
 
-	Vec operator+(const Vec& other) const
+	Vec operator+(const Vec const& other) const
 	{
 		return Vec(x + other.x);
 	}
-	Vec & operator+=(const Vec& other)
+	Vec & operator+=(const Vec const& other)
 	{
 		x = x + other.x;
 		return this;
 	}
-	bool operator==(const Vec& other) const
+	bool operator==(const Vec const& other) const
 	{
 		return x == other.x;
 	}
-	bool operator<(const Vec& other) const
+	bool operator<(const Vec const& other) const
 	{
 		return x < other.x;
 	}
@@ -52,7 +52,7 @@ public:
 	int x;
 };
 
-Vec operator+(int n, const Vec& v)
+Vec operator+(int n, const Vec const& v)
 {
 	return Vec(n + v.x);
 }

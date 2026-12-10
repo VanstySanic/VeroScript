@@ -1402,6 +1402,60 @@ int main()
 		}
 	}
 
+	// W12 regression: a standalone VeroScriptVm reused across two distinct modules
+	// at the same memory address (ProgramOwner == nullptr) must not reuse stale
+	// WorkerModuleSnapshot or SpawnNameIndex entries from the previous module.
+	{
+		auto CompileOpts = VeroScript::Test::MakeCompileOptions();
+		const auto ModA = VeroScript::VeroScriptCompile::CompileSource(
+		    "import \"concurrent.vs\";\n"
+		    "export void worker_named(channel<int> out) { out.send(11); }\n"
+		    "int worker_call() { return 11; }\n"
+		    "void main() {\n"
+		    "    task<int> by_name = std::concurrent::spawn_task<int>(\"worker_named\");\n"
+		    "    task<int> by_call = std::concurrent::spawn_task<int>(worker_call);\n"
+		    "    print(\"{},{}\", by_name.await(), by_call.await());\n"
+		    "}\n",
+		    "<w12-reuse-a>", CompileOpts);
+		const auto ModB = VeroScript::VeroScriptCompile::CompileSource(
+		    "import \"concurrent.vs\";\n"
+		    "export void worker_named(channel<int> out) { out.send(29); }\n"
+		    "int worker_call() { return 29; }\n"
+		    "void main() {\n"
+		    "    task<int> by_name = std::concurrent::spawn_task<int>(\"worker_named\");\n"
+		    "    task<int> by_call = std::concurrent::spawn_task<int>(worker_call);\n"
+		    "    print(\"{},{}\", by_name.await(), by_call.await());\n"
+		    "}\n",
+		    "<w12-reuse-b>", CompileOpts);
+		if (!Expect(ModA.bSuccess && ModA.Module && ModB.bSuccess && ModB.Module,
+		        "w12 reused-address modules compile"))
+		{
+			return EXIT_FAILURE;
+		}
+		std::ostringstream Output;
+		std::ostringstream Errors;
+		VeroScript::VeroScriptVm Vm(Output, std::cin, Errors);
+		VeroScript::Test::Configure(Vm);
+		VeroScript::FBytecodeModule SameAddressModule = *ModA.Module;
+		const bool bFirstOk = Vm.Execute(SameAddressModule, VeroScript::ERunMode::Script);
+		if (!Expect(bFirstOk && Output.str().find("11,11") != std::string::npos,
+		        "w12 standalone VM first module spawns fresh workers"))
+		{
+			std::cerr << "first ok=" << bFirstOk << " out=" << Output.str() << " err=" << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+		Output.str("");
+		Output.clear();
+		SameAddressModule = *ModB.Module;
+		const bool bSecondOk = Vm.Execute(SameAddressModule, VeroScript::ERunMode::Script);
+		if (!Expect(bSecondOk && Output.str().find("29,29") != std::string::npos,
+		        "w12 standalone VM overwritten same-address module must not reuse stale worker snapshot"))
+		{
+			std::cerr << "second ok=" << bSecondOk << " out=" << Output.str() << " err=" << Vm.GetError().Message << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
 	std::cout << "VeroScriptConcurrentTests passed\n";
 	return EXIT_SUCCESS;
 }

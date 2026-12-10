@@ -142,6 +142,88 @@ namespace VeroScript::Build
 		{
 			return {B.begin(), B.end()};
 		}
+		std::string EscapeXml(std::string_view Value)
+		{
+			std::string Out;
+			Out.reserve(Value.size());
+			for (const char C : Value)
+			{
+				switch (C)
+				{
+				case '&':
+					{
+						Out += "&amp;";
+						break;
+					}
+				case '<':
+					{
+						Out += "&lt;";
+						break;
+					}
+				case '>':
+					{
+						Out += "&gt;";
+						break;
+					}
+				case '"':
+					{
+						Out += "&quot;";
+						break;
+					}
+				case '\'':
+					{
+						Out += "&apos;";
+						break;
+					}
+				default:
+					{
+						Out.push_back(C);
+						break;
+					}
+				}
+			}
+			return Out;
+		}
+		std::string MacOsInfoPlist(const J& Descriptor, const J& Platform, const std::string& ExecutableName)
+		{
+			const auto BundleId = Descriptor.at("id").get<std::string>();
+			const auto Version = Descriptor.at("version").get<std::string>();
+			std::string MinSystem = "11.0";
+			if (Platform.is_object() && Platform.contains("minimumVersions") && Platform.at("minimumVersions").is_object())
+			{
+				const auto& Mins = Platform.at("minimumVersions");
+				if (Mins.contains("macos") && Mins.at("macos").is_string() && !Mins.at("macos").get<std::string>().empty())
+				{
+					MinSystem = Mins.at("macos").get<std::string>();
+				}
+			}
+			return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+			       "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+			       "<plist version=\"1.0\">\n"
+			       "<dict>\n"
+			       "\t<key>CFBundleDevelopmentRegion</key>\n"
+			       "\t<string>en</string>\n"
+			       "\t<key>CFBundleDisplayName</key>\n"
+			       "\t<string>" + EscapeXml(BundleId) + "</string>\n"
+			       "\t<key>CFBundleExecutable</key>\n"
+			       "\t<string>" + EscapeXml(ExecutableName) + "</string>\n"
+			       "\t<key>CFBundleIdentifier</key>\n"
+			       "\t<string>" + EscapeXml(BundleId) + "</string>\n"
+			       "\t<key>CFBundleInfoDictionaryVersion</key>\n"
+			       "\t<string>6.0</string>\n"
+			       "\t<key>CFBundleName</key>\n"
+			       "\t<string>" + EscapeXml(BundleId) + "</string>\n"
+			       "\t<key>CFBundlePackageType</key>\n"
+			       "\t<string>APPL</string>\n"
+			       "\t<key>CFBundleShortVersionString</key>\n"
+			       "\t<string>" + EscapeXml(Version) + "</string>\n"
+			       "\t<key>CFBundleVersion</key>\n"
+			       "\t<string>" + EscapeXml(Version) + "</string>\n"
+			       "\t<key>LSMinimumSystemVersion</key>\n"
+			       "\t<string>" + EscapeXml(MinSystem) + "</string>\n"
+			       "</dict>\n"
+			       "</plist>\n";
+		}
 		void LauncherRuntime(const std::vector<Application::FContentFile>& Content, const std::string& Runtime,
 		    const fs::path& Launcher, const fs::path& Root, const FLimits& Limits)
 		{
@@ -529,6 +611,10 @@ namespace VeroScript::Build
 		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check, FCompile Invoke)
 		{
 			auto O = P.Services.Compile;
+			if (!O.ReuseSession && P.Services.ReuseSession)
+			{
+				O.ReuseSession = P.Services.ReuseSession;
+			}
 			const auto Settings = T.value("compile", J::object());
 			std::vector<std::string> Imports;
 			std::vector<std::string> Stdlib;
@@ -703,7 +789,8 @@ namespace VeroScript::Build
 
 		std::vector<std::uint8_t> WriteModulePackage(const FBytecodeModule& Module, const FPackageBuildOptions& Options,
 		    const std::string& Target, const fs::path& Stage, const FBuildPlan::FImpl& P,
-		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check)
+		    std::map<std::string, std::string>& Inputs, std::map<std::string, std::string>& WriterInputs,
+		    const std::function<void()>& Check)
 		{
 			const auto& Writer = P.Services.WriteModulePackage;
 			if (!Writer)
@@ -726,7 +813,9 @@ namespace VeroScript::Build
 				{
 					Fail("module-package-input", "writer inputs must be absolute paths outside staging", Input);
 				}
-				Snapshot(Path, Inputs, P.Request.Limits);
+				const auto Hash = Fingerprint(Path, P.Request.Limits);
+				RecordInput(Path, Hash, Inputs, P.Request.Limits);
+				RecordInput(Path, Hash, WriterInputs, P.Request.Limits);
 			};
 			FDiagnostic Diagnostic;
 			try
@@ -770,10 +859,161 @@ namespace VeroScript::Build
 			return std::move(Image.Bytes);
 		}
 
+		bool HasVerifiableProgramCompileInputs(const FServices& Services)
+		{
+			const auto& O = Services.Compile;
+			if (O.AnnotationProcessing.Registry ||
+			    O.CompileProcessing.PrepareSource || O.CompileProcessing.ReadDependency || O.AnnotationProcessing.ReadDependency ||
+			    !O.CompileProcessing.InitialDependencies.empty() ||
+			    !O.SourceOverlays.empty() || !O.CompileProcessing.bCacheable ||
+			    (Services.Identity.empty() && (O.Bindings || O.Natives || !O.CompileProcessing.AnnotationDefinitions.empty())))
+			{
+				return false;
+			}
+			if (Services.WriteModulePackage && (!Services.bModulePackageWriterDeterministic || Services.Identity.empty()))
+			{
+				return false;
+			}
+			if (!O.ModuleEnvironment) return true;
+			const auto& E = O.ModuleEnvironment->GetDescription();
+			return (!E.Bindings || !Services.Identity.empty()) &&
+			    !E.ArtifactReader && !E.ArtifactDecoder &&
+			    !E.CompileProcessing.PrepareSource && !E.CompileProcessing.ReadDependency &&
+			    E.CompileProcessing.InitialDependencies.empty() && E.CompileProcessing.bCacheable;
+		}
+
+		J ComputeProgramCompileTarget(const J& T)
+		{
+			J Stripped = T;
+			Stripped.erase("files");
+			Stripped.erase("protection");
+			return Stripped;
+		}
+
+		std::string ComputeProgramCompileKey(const J& T, const FBuildPlan::FImpl& P,
+		    const std::map<std::string, std::map<std::string, FArtifact>>& Produced)
+		{
+			const auto Stripped = ComputeProgramCompileTarget(T);
+			J Upstream = J::array();
+			for (const auto& D : References(Stripped))
+			{
+				for (const auto& O : Produced.at(D))
+				{
+					Upstream.push_back({D, O.first, O.second.Identity});
+				}
+			}
+			return Application::ContentSha256(J{{"compileEnv", P.CompileEnvironmentKey},
+			    {"target", Stripped}, {"upstream", Upstream}}
+			        .dump());
+		}
+
+		bool TryReuseProgramEntry(const J& T, const J& Previous, const fs::path& FinalRoot,
+		    const std::string& ProgramCompileKey, const FPackageBuildOptions& Options,
+		    const FBuildPlan::FImpl& P, std::map<std::string, std::string>& Inputs,
+		    std::map<std::string, std::string>& WriterInputs,
+		    const std::function<void()>& Check, std::vector<std::uint8_t>& Image,
+		    std::string& ProgramEntrySha, std::optional<FCompileInputSnapshot>& Snapshot)
+		{
+			if (!HasVerifiableProgramCompileInputs(P.Services) || Previous.is_null() ||
+			    !Previous.value("programInputsVerifiable", false) ||
+			    Previous.value("programCompileKey", "") != ProgramCompileKey ||
+			    !Previous.contains("compileInputs") || !Previous.contains("programEntrySha256") ||
+			    !Previous.at("programEntrySha256").is_string())
+			{
+				return false;
+			}
+			if (Previous.contains("writerInputs"))
+			{
+				if (!Previous.at("writerInputs").is_object())
+				{
+					return false;
+				}
+				for (auto I = Previous.at("writerInputs").begin(); I != Previous.at("writerInputs").end(); ++I)
+				{
+					Check();
+					const auto Path = PathUtil::FromUtf8(I.key());
+					if (!I.value().is_string() || !fs::exists(Path) ||
+					    Fingerprint(Path, P.Request.Limits) != I.value().get<std::string>())
+					{
+						return false;
+					}
+				}
+			}
+			auto Candidate = ReadSnapshot(Previous.at("compileInputs"), Previous.at("inputs"), P.Request.Limits, Check);
+			if (!Candidate || !Candidate->bComplete)
+			{
+				return false;
+			}
+			// Verify every physical file read during compilation still matches its canonical digest on disk.
+			// Dual-purpose files (read by compile AND listed in archive files) automatically invalidate here.
+			for (const auto& File : Candidate->Files)
+			{
+				Check();
+				const auto Path = PathUtil::FromUtf8(File.PhysicalPath);
+				if (!fs::exists(Path) || Fingerprint(Path, P.Request.Limits) != File.Sha256)
+				{
+					return false;
+				}
+			}
+			if (!ResolutionsCurrent(*Candidate, Check))
+			{
+				return false;
+			}
+			const auto ExpectedSha = Previous.at("programEntrySha256").get<std::string>();
+			const auto PreviousArchive = FinalRoot / PathUtil::FromUtf8(T.at("output").get<std::string>());
+			if (!fs::is_regular_file(PreviousArchive))
+			{
+				return false;
+			}
+			Application::FDiagnostic OpenError;
+			const auto PrevApp = Application::FApplication::Open(NativePathText(PreviousArchive),
+			    ApplicationServices(P), OpenError, P.Request.Limits.Content);
+			if (!PrevApp || PrevApp->IsSourceEntry())
+			{
+				return false;
+			}
+			FArtifactData EntryData;
+			if (!PrevApp->Read("program/entry.bin", EntryData, OpenError,
+			        {P.Request.Limits.Content.MaxFileBytes, Check}, "application-image"))
+			{
+				return false;
+			}
+			if (Application::ContentSha256(EntryData.Bytes) != ExpectedSha)
+			{
+				return false;
+			}
+			FPackageData Decoded;
+			std::string DecodeError;
+			if (!ReadPackage(FByteView(EntryData.Bytes), Decoded, DecodeError) ||
+			    Decoded.Kind != Options.Kind || Decoded.PackageName != Options.PackageName ||
+			    Decoded.PackageVersion != Options.PackageVersion)
+			{
+				return false;
+			}
+			for (const auto& File : Candidate->Files)
+			{
+				RecordInput(PathUtil::FromUtf8(File.PhysicalPath), File.Sha256, Inputs, P.Request.Limits);
+			}
+			if (Previous.contains("writerInputs"))
+			{
+				for (auto I = Previous.at("writerInputs").begin(); I != Previous.at("writerInputs").end(); ++I)
+				{
+					RecordInput(PathUtil::FromUtf8(I.key()), I.value().get<std::string>(), Inputs, P.Request.Limits);
+					RecordInput(PathUtil::FromUtf8(I.key()), I.value().get<std::string>(), WriterInputs, P.Request.Limits);
+				}
+			}
+			Image = std::move(EntryData.Bytes);
+			ProgramEntrySha = ExpectedSha;
+			Snapshot = std::move(Candidate);
+			return true;
+		}
+
 		void CompileTarget(const std::string& Target, const std::string& K, const J& T, const fs::path& Stage,
 		    const FBuildPlan::FImpl& P, const std::map<std::string, std::map<std::string, FArtifact>>& Produced,
-		    std::map<std::string, std::string>& Inputs, FTargetResult& Result, bool& Cacheable,
-		    const std::function<void()>& Check)
+		    std::map<std::string, std::string>& Inputs, std::map<std::string, std::string>& WriterInputs,
+		    FTargetResult& Result, bool& Cacheable,
+		    const J& Previous, const fs::path& FinalRoot, const std::string& ProgramCompileKey,
+		    bool& ProgramInputsVerifiable, const std::function<void()>& Check)
 		{
 			const auto Entry = Resolve(T.at("entry"), P, Produced, Inputs);
 			if (Entry.Type != "file")
@@ -922,23 +1162,43 @@ namespace VeroScript::Build
 				RemoveOwnedTree(Content, Stage);
 				return;
 			}
-			auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check, VeroScriptCompile::CompileFile);
-			if (!Compiled.bSuccess)
-			{
-				Check();
-				Fail("compile", Compiled.Error.Message,
-				    Compiled.Error.Location.FileLabel.empty() ? Entry.Path : Compiled.Error.Location.FileLabel);
-			}
-			Result.InputSnapshot = std::move(Compiled.InputSnapshot);
-			Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->bCacheable &&
-			    Compiled.CompileExtensionDependencies.empty();
 			FPackageBuildOptions Options;
 			Options.Kind = K == "library" ? EPackageKind::Library : EPackageKind::Application;
 			Options.PackageName = T.at("packageName");
 			const auto Version = T.value("packageVersion", "0");
 			std::from_chars(Version.data(), Version.data() + Version.size(), Options.PackageVersion);
 			Options.bStripDebugInfo = T.value("compile", J::object()).value("stripDebugInfo", false);
-			auto Image = WriteModulePackage(*Compiled.Module, Options, Target, Stage, P, Inputs, Check);
+
+			std::vector<std::uint8_t> Image;
+			if (K == "application" &&
+			    TryReuseProgramEntry(T, Previous, FinalRoot, ProgramCompileKey, Options, P, Inputs, WriterInputs, Check,
+			        Image, Result.ProgramEntrySha256, Result.InputSnapshot))
+			{
+				Result.ReusedProgramEntry = true;
+				Result.ProgramEmitCount = 0;
+				ProgramInputsVerifiable = true;
+				Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->bCacheable;
+			}
+			else
+			{
+				auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check, VeroScriptCompile::CompileFile);
+				if (!Compiled.bSuccess)
+				{
+					Check();
+					Fail("compile", Compiled.Error.Message,
+					    Compiled.Error.Location.FileLabel.empty() ? Entry.Path : Compiled.Error.Location.FileLabel);
+				}
+				Result.InputSnapshot = std::move(Compiled.InputSnapshot);
+				Result.ReuseStatistics = Compiled.ReuseStatistics;
+				Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->bCacheable &&
+				    Compiled.CompileExtensionDependencies.empty();
+				ProgramInputsVerifiable = K == "application" && HasVerifiableProgramCompileInputs(P.Services) &&
+				    Result.InputSnapshot && Result.InputSnapshot->bComplete;
+				Image = WriteModulePackage(*Compiled.Module, Options, Target, Stage, P, Inputs, WriterInputs, Check);
+				Result.ReusedProgramEntry = false;
+				Result.ProgramEmitCount = 1;
+				Result.ProgramEntrySha256 = Application::ContentSha256(Image);
+			}
 			if (K == "library")
 			{
 				Write(Output, Text(Image));
@@ -1006,6 +1266,14 @@ namespace VeroScript::Build
 				return F.Path == "veroscript-app.json" || F.Path == "veroscript-app.files.json" || F.Path == "veroscript-app.files.json.sig.json" || F.Path == ".vero-lease";
 			}),
 			    Content.end());
+			const auto FoldLower = [](std::string Value)
+			{
+				std::transform(Value.begin(), Value.end(), Value.begin(), [](unsigned char C)
+				{
+					return static_cast<char>(std::tolower(C));
+				});
+				return Value;
+			};
 			for (const auto* Field : {"runtime", "environment"})
 			{
 				if (!T.contains(Field))
@@ -1016,14 +1284,101 @@ namespace VeroScript::Build
 				const auto Old = Descriptor.at(Field).value("path", "");
 				if (!Old.empty())
 				{
+					const auto OldPrefix = FoldLower(Old + "/");
 					Content.erase(std::remove_if(Content.begin(), Content.end(), [&](const auto& F)
 					{
-						return F.Path.rfind(Old + "/", 0) == 0;
+						return FoldLower(F.Path).rfind(OldPrefix, 0) == 0;
+					}),
+					    Content.end());
+				}
+				if (std::string_view(Field) == "environment" && Descriptor.at(Field).value("provision", "") == "locked")
+				{
+					Content.erase(std::remove_if(Content.begin(), Content.end(), [&](const auto& F)
+					{
+						return FoldLower(F.Path).rfind("dependencies/", 0) == 0;
 					}),
 					    Content.end());
 				}
 				if (C.at("mode") == "external")
 				{
+					if (std::string_view(Field) == "environment" && C.value("provision", "") == "locked")
+					{
+						if (P.Platform == "portable" || !P.Platform.is_object())
+						{
+							Fail("component-target", "locked external provisioning requires an explicit target platform", Field);
+						}
+						if (!P.Services.ValidateLockedDependencies)
+						{
+							Fail("locked-provisioning-service", "locked dependency validation service is unavailable", Field);
+						}
+						for (const auto& Existing : Content)
+						{
+							const auto Lower = FoldLower(Existing.Path);
+							if (Lower == "dependencies" || Lower.rfind("dependencies/", 0) == 0)
+							{
+								Fail("reserved-content", "application content conflicts with reserved dependencies/ prefix", Existing.Path);
+							}
+						}
+						const auto ReleaseRootPath = C.contains("path")
+						    ? PathUtil::FromUtf8(Resolve(C.at("path"), P, Produced, Inputs).Path)
+						    : PathUtil::FromUtf8(P.Request.ProjectRoot);
+						Physical(ReleaseRootPath);
+						if (!fs::is_directory(ReleaseRootPath))
+						{
+							Fail("locked-project", "locked dependency project root is not a directory", NativePathText(ReleaseRootPath));
+						}
+						const auto ManifestFile = ReleaseRootPath / "veroscript-project.json";
+						const auto LockFile = ReleaseRootPath / "veroscript.lock";
+						Physical(ManifestFile);
+						Physical(LockFile);
+						if (!fs::is_regular_file(ManifestFile) || !fs::is_regular_file(LockFile))
+						{
+							Fail("locked-project", "locked provisioning requires veroscript-project.json and veroscript.lock");
+						}
+						Snapshot(ManifestFile, Inputs, P.Request.Limits);
+						Snapshot(LockFile, Inputs, P.Request.Limits);
+						FLockedDependencyValidation Validation;
+						FDiagnostic ValidationError;
+						const bool SourceEntry = Descriptor.at("entry").at("kind") == "source";
+						if (!P.Services.ValidateLockedDependencies(NativePathText(ReleaseRootPath), P.Platform.dump(), SourceEntry, Validation, ValidationError))
+						{
+							Fail(ValidationError.Code.empty() ? "locked-provisioning" : ValidationError.Code,
+							    ValidationError.Message.empty() ? "locked dependency validation failed" : ValidationError.Message,
+							    ValidationError.Path);
+						}
+						Content.push_back({"dependencies/veroscript-project.json", Data(Read(ManifestFile, P.Request.Limits)), false});
+						Content.push_back({"dependencies/veroscript.lock", Data(Read(LockFile, P.Request.Limits)), false});
+						for (const auto& Vendor : Validation.VendorFiles)
+						{
+							Safe(Vendor.RelativePath);
+							const auto VendorPath = ReleaseRootPath / PathUtil::FromUtf8(Vendor.RelativePath);
+							Physical(VendorPath);
+							if (!fs::is_regular_file(VendorPath) || !Under(VendorPath, ReleaseRootPath))
+							{
+								Fail("locked-vendor", "locked vendor archive must be a physical file within the release root", Vendor.RelativePath);
+							}
+							const auto VendorBytes = Data(Read(VendorPath, P.Request.Limits));
+							if (Application::ContentSha256(VendorBytes) != Vendor.Sha256)
+							{
+								Fail("locked-vendor-digest", "locked vendor archive digest differs from veroscript.lock", Vendor.RelativePath);
+							}
+							Snapshot(VendorPath, Inputs, P.Request.Limits);
+							Content.push_back({"dependencies/" + Vendor.RelativePath, VendorBytes, false});
+							const auto SidecarPath = PathUtil::FromUtf8(NativePathText(VendorPath) + ".sig.json");
+							if (fs::exists(SidecarPath))
+							{
+								Physical(SidecarPath);
+								if (!fs::is_regular_file(SidecarPath) || !Under(SidecarPath, ReleaseRootPath))
+								{
+									Fail("locked-vendor-signature", "locked vendor signature sidecar must be a physical file within the release root", Vendor.RelativePath + ".sig.json");
+								}
+								Snapshot(SidecarPath, Inputs, P.Request.Limits);
+								Content.push_back({"dependencies/" + Vendor.RelativePath + ".sig.json", Data(Read(SidecarPath, P.Request.Limits)), false});
+							}
+						}
+						Descriptor[Field] = {{"mode", "external"}, {"provision", "locked"}, {"requirements", C.value("requirements", Descriptor.at(Field).value("requirements", J::array()))}};
+						continue;
+					}
 					Descriptor[Field] = {{"mode", "external"}, {"requirements", C.value("requirements", Descriptor.at(Field).value("requirements", J::array()))}};
 					continue;
 				}
@@ -1109,6 +1464,46 @@ namespace VeroScript::Build
 				}
 				Descriptor[Field] = {{"mode", "bundled"}, {"path", Field}, {"requirements", Descriptor.at(Field).value("requirements", J::array())}};
 			}
+			if (Descriptor.at("runtime").at("mode") == "bundled" && Descriptor.at("environment").value("provision", "") == "locked")
+			{
+				const auto RuntimePrefix = Descriptor.at("runtime").at("path").get<std::string>() + "/";
+				const auto ManifestIt = std::find_if(Content.begin(), Content.end(), [&](const auto& F)
+				{
+					return F.Path == RuntimePrefix + "veroscript-runtime.json";
+				});
+				if (ManifestIt == Content.end())
+				{
+					Fail("runtime-capability", "bundled Runtime manifest is missing");
+				}
+				const auto RuntimeManifest = Parse(Text(ManifestIt->Bytes), P.Request.Limits);
+				const auto& Ext = RuntimeManifest.value("extensions", J::object());
+				if (!Ext.is_object() || !Ext.contains("lockedProvisioning") || !Ext.at("lockedProvisioning").is_object())
+				{
+					Fail("runtime-capability", "bundled Runtime must declare verified lockedProvisioning capability when environment.provision=locked");
+				}
+				const auto& LP = Ext.at("lockedProvisioning");
+				const auto ExecPath = RuntimePrefix + RuntimeManifest.at("executable").get<std::string>();
+				const auto ExecIt = std::find_if(Content.begin(), Content.end(), [&](const auto& F)
+				{
+					return F.Path == ExecPath;
+				});
+				if (ExecIt == Content.end() || LP.value("formatVersion", "") != "0.1.1" || !LP.value("supported", false) ||
+				    LP.value("executableSha256", "") != Application::ContentSha256(ExecIt->Bytes))
+				{
+					Fail("runtime-capability", "bundled Runtime lockedProvisioning capability evidence does not match runtime executable");
+				}
+			}
+			if (Descriptor.at("environment").value("provision", "") == "locked")
+			{
+				for (const auto& Mapping : T.value("files", J::array()))
+				{
+					const auto LowerTo = FoldLower(Mapping.at("to").get<std::string>());
+					if (LowerTo == "dependencies" || LowerTo.rfind("dependencies/", 0) == 0)
+					{
+						Fail("reserved-content", "file mapping conflicts with reserved dependencies/ prefix", Mapping.at("to").get<std::string>());
+					}
+				}
+			}
 			const auto ContentRoot = Stage / ".content";
 			Require(Application::WriteContentTree(Content, NativePathText(ContentRoot), E, P.Request.Limits.Content), E);
 			Files(T.value("files", J::array()), ContentRoot, P, Produced, Inputs);
@@ -1119,13 +1514,17 @@ namespace VeroScript::Build
 			std::string LauncherOutput;
 			if (Mode != "none")
 			{
+				if (!P.Platform.is_object())
+				{
+					Fail("bundle-target", "native launcher requires an explicit target platform");
+				}
 				if (Mode == "generated")
 				{
-					if (P.Services.LauncherTemplate.empty())
+					LauncherFile = ResolveLauncherTemplate(P.Platform, P.Services);
+					if (LauncherFile.empty())
 					{
-						Fail("launcher-provider", "no compatible launcher template was supplied");
+						Fail("launcher-provider", "no compatible launcher template was supplied for this target");
 					}
-					LauncherFile = P.Services.LauncherTemplate;
 					Snapshot(PathUtil::FromUtf8(LauncherFile), Inputs, P.Request.Limits);
 				}
 				else
@@ -1136,28 +1535,36 @@ namespace VeroScript::Build
 					}
 					LauncherFile = Resolve(Launcher.at("path"), P, Produced, Inputs).Path;
 				}
+				Require(Application::ValidateExecutableForTarget(LauncherFile, P.Platform.dump(),
+				            Layout == "single-file", E, P.Request.Limits.Content),
+				    E);
 				if (Layout == "directory" || Layout == "zip")
 				{
-					const auto Name = Launcher.value("output", Descriptor.at("id").get<std::string>() +
-					#if defined(_WIN32)
-					        ".exe"
-					#else
-					        ""
-					#endif
-					);
+					const bool TargetWindows = P.Platform.at("os") == "windows";
+					const auto Name = Launcher.value("output", Descriptor.at("id").get<std::string>() + (TargetWindows ? ".exe" : ""));
 					Safe(Name);
 					Copy(PathUtil::FromUtf8(LauncherFile), ContentRoot / PathUtil::FromUtf8(Name), P.Request.Limits);
 					LauncherOutput = Name;
 					// The bootstrap starts before its bundled Runtime can be located.
-					if (P.Platform.is_object() && P.Platform.at("os") == "windows")
+					if (TargetWindows)
 					{
 						LauncherRuntime(Content, Descriptor.at("runtime").value("path", ""), PathUtil::FromUtf8(Name), ContentRoot, P.Request.Limits);
 					}
 				}
+				else if (Layout == "macos-app")
+				{
+					const auto Name = Launcher.value("output", Descriptor.at("id").get<std::string>());
+					Safe(Name);
+					if (Name.find('/') != std::string::npos)
+					{
+						Fail("launcher-output", "macos-app launcher output must be a single executable filename");
+					}
+					LauncherOutput = Name;
+				}
 			}
-			else if (Layout == "single-file")
+			else if (Layout == "single-file" || Layout == "macos-app")
 			{
-				Fail("launcher-required", "single-file output requires a launcher");
+				Fail("launcher-required", Layout + " output requires a launcher");
 			}
 			auto Payload = Tree(ContentRoot, P.Request.Limits);
 			// Windows cannot represent Unix executable bits on a staging tree.
@@ -1215,6 +1622,26 @@ namespace VeroScript::Build
 				}
 				Require(Application::WriteContentTree(Sealed, NativePathText(Output), E, P.Request.Limits.Content), E);
 			}
+			else if (Layout == "macos-app")
+			{
+				if (Protection.SignatureScope == "artifact" && !Protection.SigningKey.empty())
+				{
+					Fail("signature-scope", "macos-app bundles require content signatures");
+				}
+				const auto Contents = Output / "Contents";
+				const auto MacOsDir = Contents / "MacOS";
+				const auto ResourcesApp = Contents / "Resources" / "VeroScriptApp";
+				fs::create_directories(MacOsDir);
+				fs::create_directories(ResourcesApp.parent_path());
+				Require(Application::WriteContentTree(Sealed, NativePathText(ResourcesApp), E, P.Request.Limits.Content), E);
+				const auto LauncherDest = MacOsDir / PathUtil::FromUtf8(LauncherOutput);
+				Copy(PathUtil::FromUtf8(LauncherFile), LauncherDest, P.Request.Limits);
+				#if !defined(_WIN32)
+				fs::permissions(LauncherDest, fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec |
+				    fs::perms::group_read | fs::perms::group_exec | fs::perms::others_read | fs::perms::others_exec);
+				#endif
+				Write(Contents / "Info.plist", MacOsInfoPlist(Descriptor, P.Platform, LauncherOutput));
+			}
 			else if (Layout == "single-file")
 			{
 				// The envelope service validates native format and supported signing layout.
@@ -1224,7 +1651,7 @@ namespace VeroScript::Build
 			{
 				Require(Application::WriteArchive(Sealed, NativePathText(Output), E, P.Request.Limits.Content), E);
 			}
-			if (Layout != "directory" && Protection.SignatureScope == "artifact")
+			if (Layout != "directory" && Layout != "macos-app" && Protection.SignatureScope == "artifact")
 			{
 				auto S = Protection;
 				S.EncryptionKey.clear();
@@ -1345,6 +1772,8 @@ namespace VeroScript::Build
 							Inputs.emplace(I.key(), I.value().get<std::string>());
 						}
 						R.Cached = true;
+						R.ProgramEmitCount = 0;
+						R.ProgramEntrySha256 = Previous.value("programEntrySha256", "");
 						for (const auto& O : Previous.at("outputs"))
 						{
 							const auto Name = O.at("name").get<std::string>();
@@ -1406,9 +1835,14 @@ namespace VeroScript::Build
 				{
 					P.Services.Log(N, "building " + K);
 				}
+				const bool CompiledApp = K == "application" && T.value("mode", "compiled") == "compiled";
+				const std::string ProgramCompileKey = CompiledApp ? ComputeProgramCompileKey(T, P, Produced) : std::string{};
+				bool ProgramInputsVerifiable = false;
+				std::map<std::string, std::string> WriterInputs;
 				if (K == "library" || K == "application")
 				{
-					CompileTarget(N, K, T, Staging, P, Produced, Inputs, R, Cacheable, Check);
+					CompileTarget(N, K, T, Staging, P, Produced, Inputs, WriterInputs, R, Cacheable, Previous, FinalRoot,
+					    ProgramCompileKey, ProgramInputsVerifiable, Check);
 				}
 				else if (K == "distribution")
 				{
@@ -1531,8 +1965,21 @@ namespace VeroScript::Build
 				}
 				J Receipt{{"format", "veroscript-build-output"}, {"formatVersion", "0.1.1"}, {"owner", Owner},
 				    {"step", StepKey}, {"cacheable", Cacheable}, {"inputs", Inputs}, {"outputs", Outputs}};
+				if (!R.ProgramEntrySha256.empty())
+				{
+					Receipt["programEntrySha256"] = R.ProgramEntrySha256;
+				}
+				if (CompiledApp && ProgramInputsVerifiable && !ProgramCompileKey.empty())
+				{
+					Receipt["programCompileKey"] = ProgramCompileKey;
+					Receipt["programInputsVerifiable"] = true;
+					if (!WriterInputs.empty())
+					{
+						Receipt["writerInputs"] = WriterInputs;
+					}
+				}
 				auto ReceiptText = Receipt.dump();
-				if (Cacheable && R.InputSnapshot)
+				if ((Cacheable || (CompiledApp && ProgramInputsVerifiable)) && R.InputSnapshot)
 				{
 					Receipt["compileInputs"] = EncodeSnapshot(*R.InputSnapshot);
 					auto WithSnapshot = Receipt.dump();
@@ -1544,6 +1991,7 @@ namespace VeroScript::Build
 					{
 						Receipt.erase("compileInputs");
 						Receipt["cacheable"] = false;
+						Receipt["programInputsVerifiable"] = false;
 						ReceiptText = Receipt.dump();
 					}
 				}

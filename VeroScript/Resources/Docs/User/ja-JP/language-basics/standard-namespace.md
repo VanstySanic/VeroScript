@@ -37,7 +37,6 @@ int main()
 | `channel`、`task`、`concurrent::task_group`、`concurrent::mutex`、`concurrent::counting_semaphore` |チャネル、同時タスク、mutex、セマフォの種類 |
 | `pair` | `pair` |
 | `optional`、`weak` |同じ名前のオプション型と弱い型 |
-| `readonly` | 読み取り専用の値ラッパー |
 | `shared`, `handle` | `handle` |
 | `delegate`、`multicast_delegate` | `delegate`、`multicast_delegate` |
 | `type`、`field_info`、`method_info` |反射情報の種類 |
@@ -48,11 +47,11 @@ int main()
 
 ## 変換の表記
 
-`std::readonly<T>` は `readonly<T>` の標準名前空間表記です。変換組み込みはグローバルのままなので、`std::` 接頭辞なしで `cast<T>`、`try_cast<T>`、`const_cast<T>`、および括弧付きの `(T)expression` を使用します。`std::cast<T>` や `std::try_cast<T>` のような形式は、文書化されたエイリアスではありません。動作と失敗規則については、[型変換](../language-reference/type-conversions.md)を参照してください。
+変換組み込みはグローバルのままなので、`std::` 接頭辞なしで `cast<T>`、`try_cast<T>`、`const_cast<T>`、および括弧付きの `(T)expression` を使用します。`std::cast<T>` や `std::try_cast<T>` のような形式は、文書化されたエイリアスではありません。動作と失敗規則については、[型変換](../language-reference/type-conversions.md)を参照してください。
 
 ```VeroScript
-std::readonly<int> published = std::readonly<int>(41);
-double precise = cast<double>(published.get());
+const int published = 41;
+double precise = cast<double>(published);
 optional<int> narrowed = try_cast<int>(precise);
 ```
 

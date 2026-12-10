@@ -13,5 +13,5 @@ namespace VeroScript::Packages
 	inline constexpr char ProjectFormatVersion[] = "0.1.1";
 	inline constexpr char DefaultProjectVersion[] = "0.1.1";
 	inline constexpr char RegistryProtocolVersion[] = "0.1.1";
-	inline constexpr char PackageManagerCapabilityVersion[] = "0.4.1";
+	inline constexpr char PackageManagerCapabilityVersion[] = "0.5.1";
 }

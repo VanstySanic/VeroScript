@@ -153,7 +153,7 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 			Member();
 		}
 		S << "public: static bool encode(const " << Base
-		  << "& input,VS::Json::value& output,VS::Json::mapping_context context){"
+		  << " const& input,VS::Json::value& output,VS::Json::mapping_context context){"
 			 "if(input==nullptr){if(!context.visit())return false;output=VS::Json::from_null();return true;}"
 			 "if(!context.visit())return false;string actual=context.runtime_type(input);int matches=0;";
 		for (const auto& Item : Cases)
@@ -163,8 +163,8 @@ void Polymorphic(const FCompileProcessingContext& C, const FAnnotationDeclaratio
 		S << "if(matches!=1)return context.fail(\"Unknown or ambiguous polymorphic runtime type\");";
 		for (const auto& Item : Cases)
 		{
-			S << "if(actual==type<" << Item.second << ">().qualified_name){" << Item.second << " typed=cast<"
-			  << Item.second
+			S << "if(actual==type<" << Item.second << ">().qualified_name){const " << Item.second
+			  << " typed=cast<const " << Item.second
 			  << ">(input);"
 				 "if(!context.push("
 			  << PKey

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "productVersion": "0.4.1",
+  "productVersion": "0.5.1",
   "generatedFrom": [
     "Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h",
     "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp",
@@ -1637,6 +1637,26 @@
     {
       "name": "MouseLeft",
       "mark": "mouse-left",
+      "type": "VS::Gui::Event"
+    },
+    {
+      "name": "DropPosition",
+      "mark": "drop-position",
+      "type": "VS::Gui::Event"
+    },
+    {
+      "name": "DropFiles",
+      "mark": "drop-files",
+      "type": "VS::Gui::Event"
+    },
+    {
+      "name": "DropText",
+      "mark": "drop-text",
+      "type": "VS::Gui::Event"
+    },
+    {
+      "name": "DropCancelled",
+      "mark": "drop-cancelled",
       "type": "VS::Gui::Event"
     }
   ]

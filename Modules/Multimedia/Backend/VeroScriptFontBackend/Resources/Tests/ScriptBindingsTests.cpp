@@ -111,7 +111,7 @@ VS::Font::Face MakeFace()
 }
 VS::Font::Face LoadCachedFace()
 {
-    static const VS::Font::Face cached = MakeFace();
+    static VS::Font::Face const cached = MakeFace();
     return cached;
 }
 function() -> int64 MakeValueReader()

@@ -19,6 +19,13 @@ GUI 安装包使用现有 `veroscript.gui.tools` 宿主服务，需要已接入 
 
 自动、显式选择及禁用的统一规则见 [服务后端选择](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/introduction.md#backend-selection).
 
+## 桌面交互、基础控件与 Unicode 17.0.0 断簇编辑（0.5.1）
+
+- **桌面文件拖放与异步原生文件对话框**：Platform / SDL3 / GUI 支持窗口级多文件拖放（含可选逻辑坐标、无坐标回退与模态范围控制）以及带父窗口的异步打开、保存与目录选择原生对话框。
+- **基础键盘、焦点与虚拟化多选**：新增窗口内命令与快捷键（区分实际按键消费、IME 与模态作用域）、右键与键盘上下文菜单、表单标签关联与局部 `TabIndex` 顺序、模态 `Dialog` 初始焦点及默认/取消动作，以及 `ListView`/`TableView`/`TreeView` 共用的虚拟化多选模型。
+- **Unicode 17.0.0 UAX #29 扩展字素簇编辑**：`TextBox` 与 `TextArea` 的删除与光标导航对齐 SheenBidi 3.0.0 所用的 Unicode 17.0.0 扩展字素簇边界，同时保留 `Select(start, end)` 的逻辑码点半开区间契约。
+- **GUI 资源快照原子切换**：`FContext::SwitchResourceSnapshot` 提供三阶段预校验与失败自动回滚。
+
 <!-- docs-navigation -->
 
 ---

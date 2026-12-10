@@ -2,8 +2,9 @@
 
 제품 전반의 변경 사항과 호환성 안내, 개별 제품의 릴리스 노트를 확인할 수 있습니다.
 
+- [VeroScript 0.5.1](0.5.1.md)
 - [VeroScript 0.4.1](0.4.1.md)
-- [VeroScript 0.3.1 (초안)](0.3.1.md)
+- [VeroScript 0.3.1](0.3.1.md)
 - [VeroScript 0.2.1](0.2.1.md)
 - [Core 0.2.1 릴리스 가이드](core-0.2.1.md)
 

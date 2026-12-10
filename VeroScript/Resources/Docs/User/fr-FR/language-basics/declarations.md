@@ -17,7 +17,7 @@ Scores scores = Scores();
 `typedef` est également pris en charge pour les alias de type :
 
 ```VeroScript
-typedef Names = array<string>;
+typedef array<string> Names;
 Names names = Names();
 ```
 
@@ -25,7 +25,7 @@ Un alias de type ne crée pas de nouveau type d'exécution. Un alias peut être 
 
 ## Exporter des alias
 
-Utilisez `export using` ou `export typedef` au niveau du module, y compris dans un espace de noms. Les deux formes utilisent `Alias = Type`. Un alias ordinaire reste privé au module ; un alias local reste local. Le module importateur peut qualifier un alias exporté par son espace de noms. `export import` transmet les alias exportés sans exposer les alias privés. `using namespace` ne modifie que la recherche dans son module ou sa portée ; `export using namespace` est rejeté.
+Utilisez `export using` ou `export typedef` au niveau du module, y compris dans un espace de noms. `export using` utilise la forme `Alias = Type`, tandis que `export typedef` utilise la forme `Type Alias`. Un alias ordinaire reste privé au module ; un alias local reste local. Le module importateur peut qualifier un alias exporté par son espace de noms. `export import` transmet les alias exportés sans exposer les alias privés. `using namespace` ne modifie que la recherche dans son module ou sa portée ; `export using namespace` est rejeté.
 
 Enregistrez ce fichier sous aliases.vs :
 
@@ -33,7 +33,7 @@ Enregistrez ce fichier sous aliases.vs :
 namespace Measures
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 	using InternalCount = int;
 }
 ```
@@ -89,6 +89,10 @@ struct Token
 L’appel d’un constructeur, d’une méthode, d’un opérateur ou d’une fonction supprimé produit un diagnostic de compilation. Les déclarations supprimées sont utiles pour rejeter les appels implicites indésirables ou les surcharges incorrectes ; ils ne créent pas de fonction d'exécution vide.
 
 `= default` et `= delete` font partie de la déclaration et ne peuvent pas être combinés avec un corps de fonction. Les fonctions virtuelles et les emplacements d'interface doivent toujours satisfaire aux règles d'héritage et d'implémentation.
+
+## Alias de type génériques (0.5.1)
+
+Depuis 0.5.1, `typedef` utilise la forme `typedef Type Alias;` (l'ancienne forme `typedef Alias = Type;` émet un diagnostic de migration). `using` et `typedef` prennent en charge les alias de type génériques au niveau module ou espace de noms (`template<typename T> using Boxed = shared<T>;` ou `template<typename T> typedef array<T> List;`), y compris les arguments par défaut, la déduction, la détection de récursion et l'export `.vslib`.
 
 <!-- docs-navigation -->
 

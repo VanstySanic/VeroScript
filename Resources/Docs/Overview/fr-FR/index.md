@@ -9,8 +9,8 @@ Cette vue d’ensemble relie le langage, les outils, les SDK hôtes et les guide
 | Déploiement | Configurations cibles | Guide |
 | --- | --- | --- |
 | Runtime et SDK de bureau | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [Installation et distribution](../../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md) |
-| Intégration mobile | Android, iOS (adaptateurs expérimentaux) | [SDK mobile](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md) |
-| Navigateurs et hôtes JavaScript | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) |
+| Intégration mobile | Adaptateurs natifs Android et iOS, ainsi que l’intégration mobile C#, Visual Basic, Python, JavaScript/TypeScript, Lua et Rust (expérimental) | [SDK mobile](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md) |
+| Navigateur / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) |
 
 Choisissez une distribution correspondant à votre système et à votre architecture. La disponibilité des paquets et leur état de validation dépendent du produit et de la version ; consultez leurs notes de plateforme pour les dépendances, moteurs disponibles et conditions de déploiement.
 
@@ -31,10 +31,16 @@ Vérifiez les composants installés et leurs versions avant de choisir le moteur
 | Hôte | Référence utilisateur | Entrée de maintenance |
 | --- | --- | --- |
 | C++ natif | [SDK C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/fr-FR/index.md) | [Modules C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/fr-FR/index.md) |
-| ABI C ou autre langage | [SDK Interop](../../../../VeroScriptInterop/Resources/Docs/User/fr-FR/index.md) | [ABI et durée de vie](../../../../VeroScriptInterop/Resources/Docs/Developer/fr-FR/abi-and-lifetime.md) |
+| ABI C ou hôte personnalisé | [SDK Interop](../../../../VeroScriptInterop/Resources/Docs/User/fr-FR/index.md) | [ABI et durée de vie](../../../../VeroScriptInterop/Resources/Docs/Developer/fr-FR/abi-and-lifetime.md) |
 | CPython | [SDK Python](../../../../Extensions/Language/Python/Resources/Docs/User/fr-FR/index.md) | [Modules Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/fr-FR/index.md) |
 | .NET / C# | [SDK C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/fr-FR/index.md) | [Modules C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/fr-FR/index.md) |
-| Navigateur ou JavaScript | [SDK WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) | [Module WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/fr-FR/index.md) |
+| JVM de bureau / Java | [SDK Java](../../../../Extensions/Language/Java/Resources/Docs/User/fr-FR/index.md) | [Module Java](../../../../Extensions/Language/Java/Resources/Docs/Developer/fr-FR/index.md) |
+| JavaScript / TypeScript (Node.js et React Native) | [Adaptateurs de langage — JavaScript / TypeScript](../../User/fr-FR/toolchain/source-adapters.md#javascript) | [Maintenance des adaptateurs](../../Developer/fr-FR/source-adapters.md#javascript) |
+| Lua 5.4 (Bureau et mobile) | [Adaptateurs de langage — Lua](../../User/fr-FR/toolchain/source-adapters.md#lua) | [Maintenance des adaptateurs](../../Developer/fr-FR/source-adapters.md#lua) |
+| Rust (Bureau et mobile) | [Adaptateurs de langage — Rust](../../User/fr-FR/toolchain/source-adapters.md#rust) | [Maintenance des adaptateurs](../../Developer/fr-FR/source-adapters.md#rust) |
+| Visual Basic (.NET bureau et mobile) | [Adaptateurs de langage — Visual Basic](../../User/fr-FR/toolchain/source-adapters.md#visual-basic) | [Maintenance des adaptateurs](../../Developer/fr-FR/source-adapters.md#visual-basic) |
+| Android et iOS (Mobile natif) | [SDK mobile](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md) | [Module mobile](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/fr-FR/index.md) |
+| Navigateur / WebAssembly | [SDK WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md) | [Module WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/fr-FR/index.md) |
 
 Consultez le contrat du SDK choisi pour les valeurs, handles, callbacks, threads et libérations. Chaque module définit les sous-ensembles de source acceptés, les restrictions AOT et les environnements cibles ; le nom d’un langage ne suffit pas à établir la compatibilité.
 

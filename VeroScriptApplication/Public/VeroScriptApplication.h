@@ -34,6 +34,7 @@ namespace VeroScript::Application
 		std::shared_ptr<const FProtection> Protection;
 		std::shared_ptr<const FModuleEnvironment> Environment;
 		std::string CacheRoot;
+		std::string DataRoot;
 		std::vector<std::string> StandardLibraryPaths;
 		bool AnalysisOnly = false;
 		std::function<bool(const std::string& TargetJson, std::string& Error)> ValidateTarget;
@@ -64,6 +65,7 @@ namespace VeroScript::Application
 	std::string HostApplicationTargetJson();
 	bool ValidateApplicationTarget(std::string_view TargetJson, FDiagnostic&, const FLimits& = {});
 	std::string DefaultApplicationCacheRoot();
+	std::string DefaultApplicationDataRoot();
 	FApplicationServices CreateApplicationServices();
 	// Strict, non-secret host options. Paths must already be absolute.
 	bool ConfigureApplicationServices(std::string_view OptionsJson, FApplicationServices&, FDiagnostic&);
@@ -87,6 +89,7 @@ namespace VeroScript::Application
 		std::string GetId() const;
 		std::string GetEntryPath() const;
 		bool IsSourceEntry() const;
+		bool HasLockedProvisioning() const;
 		const std::vector<FContentEntry>& GetEntries() const noexcept;
 		bool Read(const std::string& RelativePath, FArtifactData&, FDiagnostic&,
 			const FArtifactWork& = {}, const std::string& Kind = "resource") const;
@@ -94,6 +97,8 @@ namespace VeroScript::Application
 		bool ReadStored(const std::string& RelativePath, FArtifactData&, FDiagnostic&,
 			const FArtifactWork& = {}) const;
 		bool Export(std::vector<FContentFile>&, FDiagnostic&) const;
+		// Export integrity- and trust-verified dependencies/ payload for manual recovery.
+		bool ExportDependencies(const std::string& OutputDirectory, FDiagnostic&) const;
 		bool Materialize(const std::string& RelativeRoot, std::string& PhysicalRoot,
 			std::shared_ptr<const void>& Lease, FDiagnostic&) const;
 		bool Prepare(FPreparedApplication&, FDiagnostic&) const;

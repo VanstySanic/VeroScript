@@ -77,5 +77,11 @@ namespace VeroScript
 		virtual bool HasMutationObserver() const noexcept = 0;
 
 		virtual std::size_t GetRemainingCallDepth() const noexcept = 0;
+
+		virtual bool InvokeBorrowedStringBuiltin(EBuiltinId, const std::string&,
+		    const FValue*, const FValue*, FValue&) noexcept
+		{
+			return false;
+		}
 	};
 }

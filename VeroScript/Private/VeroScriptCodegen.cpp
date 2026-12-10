@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCodegen.h"
+#include "VeroScriptRuntime.h"
 #include "VeroScriptCompile.h"
 #include "VeroScriptCompiler.h"
 #include "VeroScriptModuleEnvironment.h"
@@ -322,11 +323,12 @@ namespace VeroScript
 						}
 						if constexpr (std::is_same_v<std::decay_t<decltype(Type)>, FStructDecl>)
 						{
-							if (Ctor.Parameters.size() != 1 || !Ctor.Parameters[0].bIsRef || !Ctor.Parameters[0].bIsConst)
+							if (Ctor.Parameters.size() != 1 || !Ctor.Parameters[0].bIsRef ||
+							    (!Ctor.Parameters[0].bIsConst && !Runtime::HasLeadingConstQualifier(Ctor.Parameters[0].TypeName)))
 							{
 								continue;
 							}
-							std::string Name = Ctor.Parameters[0].TypeName;
+							std::string Name(Runtime::StripAllConstQualifiers(Ctor.Parameters[0].TypeName));
 							std::unordered_set<std::string> Seen;
 							while (Seen.insert(Name).second)
 							{
@@ -339,7 +341,7 @@ namespace VeroScript
 								{
 									break;
 								}
-								Name = Alias->TypeName;
+								Name.assign(Runtime::StripAllConstQualifiers(Alias->TypeName));
 							}
 							if (Name == Type.Name || Name.compare(0, Type.Name.size() + 1, Type.Name + "<") == 0)
 							{

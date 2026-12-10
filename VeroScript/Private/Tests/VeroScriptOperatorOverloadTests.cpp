@@ -528,7 +528,7 @@ int main()
 
 	if (!Expect(Run(
 		"class Vec { public: int x; Vec(int n) { x = n; } }\n"
-		"int operator+(const Vec& a, Vec& b) { b.x += a.x; return b.x; }\n"
+		"int operator+(const Vec const& a, Vec& b) { b.x += a.x; return b.x; }\n"
 		"void main() { Vec a = Vec(3); Vec b = Vec(4); print(a + b); print(b.x); }\n",
 		Output, &Error), "free operator reference parameters")
 		|| !Expect(Output == "7\n7\n", "reference operator updates the original"))
@@ -1202,7 +1202,7 @@ Counter& operator--(Counter& c) { c.n -= 1; return c; }
 void main() { Counter c = Counter(); print((c++).n); print(c.n); --c; print(c.n); }
 )vs", "2\n3\n2\n"},
 		{"compound operator reference result and chaining", R"vs(
-class Box { public: int n = 1; Box& operator+=(const Box& rhs) { n += rhs.n; return this; } };
+class Box { public: int n = 1; Box& operator+=(const Box const& rhs) { n += rhs.n; return this; } };
 void main() { Box a = Box(); Box b = Box(); (a += b) += b; print(a.n); }
 )vs", "3\n"},
 		{"binary and unary reference-return assignment", R"vs(
@@ -1228,7 +1228,7 @@ void main() { receiver()[index()] += value(); print(order); print(box.n); }
 )vs", "123\n5\n"},
 		{"generic free operator references", R"vs(
 class Box<T> { public: T n; Box(T x) { n = x; } };
-int operator+<T>(const Box<T>& a, const Box<T>& b) { return a.n + b.n; }
+int operator+<T>(const Box<T> const& a, const Box<T> const& b) { return a.n + b.n; }
 void main() { Box<int> a = Box<int>(2); print(a + Box<int>(5)); }
 )vs", "7\n"},
 		{"const receiver call overload", R"vs(
@@ -1245,7 +1245,7 @@ void main() { Box a = Box(); Box b = Box(); a = 3; b = (a = 7).n; (a = 9).n++; p
 		{"free const reference preference", R"vs(
 class Box { public: int n = 3; };
 int operator+(Box& a, const int& b) { a.n += b; return 1; }
-int operator+(const Box& a, const int& b) { return 2; }
+int operator+(const Box const& a, const int& b) { return 2; }
 void main() { Box a = Box(); const Box b = Box(); print(a + 1); print(b + 1); print(Box() + 1); print(a.n); }
 )vs", "1\n2\n2\n4\n"},
 		{"const reference defaults on ordinary functions", R"vs(
@@ -1303,7 +1303,7 @@ class F { public:
 };
 class Box {};
 int operator()(Box& box, int& a, int b) { return 3; }
-int operator()(const Box& box, const int& a, const int& b) { return 4; }
+int operator()(const Box const& box, const int& a, const int& b) { return 4; }
 void main() { F f = F(); int a = 3; int b = 4; const int c = 5;
     print(f(a, b)); print(f(a, 5)); print(f(c, b)); Box box = Box(); print(box(a, b)); }
 )vs", "1\n1\n2\n3\n"},
@@ -1489,6 +1489,43 @@ int mutate() { v.n = 9; return 1; }
 int operator+(const V& a, int n) { return a.n; }
 void main() { print(v + mutate()); print(v.n); }
 )vs", "9\n9\n"},
+		{"two-level const handle operators", R"vs(
+class Vec { public: int x = 0;
+    Vec(int v) { x = v; }
+    Vec operator+(const Vec const& other) const { return Vec(x + other.x); }
+    Vec operator-() const { return Vec(-x); }
+    bool operator==(const Vec const& other) const { return x == other.x; }
+    bool operator<(const Vec const& other) const { return x < other.x; }
+    int operator()(int delta) const { return x + delta; }
+    bool operator bool() const { return x != 0; }
+};
+class Cell { public: int value = 0;
+    int& operator[](int index) { return value; }
+    const int& operator[](int index) const { return value; }
+};
+int readViaRef(const Cell const& cell) { return cell[0]; }
+void main() {
+    Cell cell = Cell();
+    cell[0] = 8;
+    const Cell view = cell;
+    const Cell const frozen = cell;
+    Cell const fixed = cell;
+    print(view[0]);
+    print(frozen[0]);
+    print(readViaRef(ref view));
+    fixed[0] = 12;
+    print(view[0]);
+    const Vec a = Vec(3);
+    const Vec const b = Vec(5);
+    print((a + b).x);
+    print((-a).x);
+    print(a != b);
+    print(b > a);
+    print(a(4));
+    bool ok = a;
+    print(ok);
+}
+)vs", "8\n8\n8\n12\n8\n-3\ntrue\ntrue\n7\ntrue\n"},
 	};
 	for (const auto& Test : ReferenceCases)
 	{
@@ -1533,7 +1570,7 @@ void main() { print(v + mutate()); print(v.n); }
 		{"crossed reference qualifications remain ambiguous", "class F { public: int operator()(int& x, const int& y) { return 1; } int operator()(const int& x, int& y) { return 2; } }; void main() { F f = F(); int x = 1; int y = 2; print(f(x, y)); }", nullptr},
 		{"crossed receiver and reference qualifications remain ambiguous", "class F { public: int operator()(int& x) const { return 1; } int operator()(const int& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
 		{"crossed receiver and numeric conversions remain ambiguous", "class F { public: int operator()(const int& x) const { return 1; } int operator()(const long& x) { return 2; } }; void main() { F f = F(); int x = 1; print(f(x)); }", nullptr},
-		{"crossed free reference and numeric conversions remain ambiguous", "class F {}; int operator+(F& f, const long& n) { return 1; } int operator+(const F& f, const int& n) { return 2; } void main() { F f = F(); int n = 3; print(f + n); }", nullptr},
+		{"crossed free reference and numeric conversions remain ambiguous", "class F {}; int operator+(F& f, const long& n) { return 1; } int operator+(const F const& f, const int& n) { return 2; } void main() { F f = F(); int n = 3; print(f + n); }", nullptr},
 		{"crossed interface receiver and reference conversions remain ambiguous", "interface I { int operator()(int& n) const { return 1; } int operator()(const int& n) { return 2; } }; class F : I {}; void main() { F f = F(); int n = 3; print(f(n)); }", nullptr},
 		{"crossed inherited generic interface references remain ambiguous", "interface Base<T> { int operator()(T& n) const { return 1; } }; interface Child<U> : Base<U> { int operator()(const U& n) { return 2; } }; class F : Child<int> {}; void main() { F f = F(); Child<int> i = f; int n = 3; print(i(n)); }", nullptr},
 		{"assignment to inherited const interface field", "interface I { const int n = 3; }; class F : I {}; void main() { F f = F(); f.n = 4; }", nullptr},
@@ -1544,6 +1581,10 @@ void main() { print(v + mutate()); print(v.n); }
 		{"void compound result cannot be used", "class F { public: void operator+=(int x) {} }; void main() { F f = F(); int x = (f += 1); }", nullptr},
 		{"free assignment operator", "class F {}; F operator=(F& a, const F& b) { return a; } void main() {}", nullptr},
 		{"deleted assignment operator", "class F { public: F& operator=(const int& b) = delete; }; void main() { F f = F(); f = 1; }", nullptr},
+		{"write through const handle index", "class Box { public: int n = 3; int& operator[](int i) { return n; } const int& operator[](int i) const { return n; } }; void main() { Box b = Box(); const Box view = b; view[0] = 5; }", nullptr},
+		{"nonconst unary on const handle", "class F { public: int operator-() { return 1; } }; void main() { const F f = F(); print(-f); }", nullptr},
+		{"nonconst compound on const handle", "class F { public: int x = 1; F& operator+=(int n) { x += n; return this; } }; void main() { const F f = F(); f += 1; }", nullptr},
+		{"nonconst conversion on const handle", "class F { public: bool operator bool() { return true; } }; void main() { const F f = F(); bool ok = f; }", nullptr},
 	};
 	for (const auto& Test : RejectedReferenceCases)
 	{

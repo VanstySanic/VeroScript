@@ -105,6 +105,10 @@ namespace VeroScript
 		{
 			bNeedsPackageTemplates = bNeedsPackageTemplates || IsSurfaceGeneric(Decl) || (Decl.bConstexpr && Decl.bExported && PackageSurfaceModules.count(Decl.ModulePath) != 0);
 		}
+		for (const FTypeAliasDecl& Decl : Program.TypeAliases)
+		{
+			bNeedsPackageTemplates = bNeedsPackageTemplates || IsSurfaceGeneric(Decl);
+		}
 		const auto HasConstants = [&](const auto& Declarations)
 		{
 			for (const auto& Declaration : Declarations)

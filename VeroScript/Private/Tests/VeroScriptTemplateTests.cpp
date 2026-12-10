@@ -513,7 +513,7 @@ void main(){Link<int> first=Link<int>();Link<int> second=Link<int>();second.valu
 		    "8\n20\n8\n");
 		Ok &= Run("namespace T{int read(){return 90;}}class Policy{public:static int read(){return 7;}};"
 		          "class Other{public:static int read(){return 11;}};"
-		          "template<typename T> int selected(){using A=T;typedef B=A;return A::read()+B::read();}"
+		          "template<typename T> int selected(){using A=T;typedef A B;return A::read()+B::read();}"
 		          "void main(){print(selected<Policy>());print(selected<Other>());print(selected<Policy>());}",
 		    "14\n22\n14\n");
 		Ok &= Run("namespace T{int value=90;int& alias(){return value;}}"

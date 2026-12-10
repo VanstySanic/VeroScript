@@ -661,6 +661,77 @@ int main()
 		}
 	}
 
+	// Empty BindAddress must default safely to loopback (127.0.0.1) rather than 0.0.0.0.
+	{
+		std::mutex Mu3;
+		std::condition_variable Cv3;
+		std::uint16_t LoopPort = 0;
+		bool bLoopReady = false;
+		int LoopExit = -1;
+		auto Control = std::make_shared<FDapTcpRunControl>();
+
+		std::thread LoopServer(
+			[&]()
+			{
+				FDapTcpRunOptions Opt;
+				Opt.BindAddress.clear();
+				Opt.Port = 0;
+				Opt.MaxSessions = 1;
+				Opt.bAnnounceListen = false;
+				Opt.Control = Control;
+				Opt.Stdio.VmBackendFactory = VeroScript::Test::VmFactory();
+				Opt.OnListening = [&](const std::uint16_t P)
+				{
+					{
+						std::lock_guard<std::mutex> Lock(Mu3);
+						LoopPort = P;
+						bLoopReady = true;
+					}
+					Cv3.notify_one();
+				};
+				LoopExit = VeroScriptDapTcp::Run(Opt);
+			});
+
+		{
+			std::unique_lock<std::mutex> Lock(Mu3);
+			if (!Cv3.wait_for(Lock, std::chrono::seconds(5), [&]
+			{
+				return bLoopReady;
+			}))
+			{
+				Control->RequestStop();
+				LoopServer.join();
+				return Fail("empty BindAddress TCP server not ready");
+			}
+		}
+
+		const FSocketHandle LoopClient = ConnectLocal(LoopPort);
+		if (!Expect(LoopClient != kInvalidSocket, "empty BindAddress accepts loopback connections"))
+		{
+			Control->RequestStop();
+			LoopServer.join();
+			return EXIT_FAILURE;
+		}
+		sockaddr_in LocalPeer{};
+		#if defined(_WIN32)
+		int PeerLen = static_cast<int>(sizeof(LocalPeer));
+		#else
+		socklen_t PeerLen = static_cast<socklen_t>(sizeof(LocalPeer));
+		#endif
+		const bool bGotPeer = ::getpeername(LoopClient, reinterpret_cast<sockaddr*>(&LocalPeer), &PeerLen) == 0;
+		const bool bIsLoopback = bGotPeer && LocalPeer.sin_addr.s_addr == htonl(INADDR_LOOPBACK);
+		(void)SendAll(LoopClient, Request(1, "initialize"));
+		(void)SendAll(LoopClient, Request(2, "disconnect", "{\"terminateDebuggee\":true}"));
+		std::string LoopOut;
+		(void)RecvUntil(LoopClient, LoopOut, "\"command\":\"disconnect\"", 5000);
+		CloseSocket(LoopClient);
+		LoopServer.join();
+		if (!Expect(bIsLoopback && LoopExit == 0, "empty BindAddress binds 127.0.0.1 and exits cleanly"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
+
 	if (!StopEndpointTests())
 	{
 		return EXIT_FAILURE;

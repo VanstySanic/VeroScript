@@ -12,7 +12,6 @@ iOS は macOS/Xcode、三 slice と全オブジェクトの `LC_BUILD_VERSION`/C
 
 [ユーザー文書](../../User/ja-JP/index.md)
 
-
 ## モバイルリソースと言語
 
 共通モバイルカタログの一覧、配備パス、明示ロードの手順は [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/ja-JP/index.md#mobile-localization) で管理します。

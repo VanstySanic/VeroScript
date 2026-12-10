@@ -10,7 +10,7 @@ import re
 import tomllib
 import xml.etree.ElementTree as ET
 
-from veroscript_products import LANGUAGE_DISTRIBUTIONS, NATIVE_TARGETS
+from veroscript_products import LANGUAGE_DISTRIBUTIONS, MOBILE_TARGETS, NATIVE_TARGETS, verify_functional_payload
 
 VISUAL_BASIC_IDS = ('VeroScript.VisualBasic', *(
 	'VeroScript.VisualBasic' + component for component in ('Frontend', 'BindGen', 'Transpiler', 'Aot', 'Tools')))
@@ -19,6 +19,12 @@ _NODE_TARGETS = {'windows': 'win32', 'linux': 'linux', 'macos': 'darwin'}
 _NODE_ARCHITECTURES = {'x86': 'ia32', 'x64': 'x64', 'arm64': 'arm64'}
 _INTEROP_NAMES = {'windows': 'VeroScriptInterop.dll', 'linux': 'libVeroScriptInterop.so',
 	'macos': 'libVeroScriptInterop.dylib'}
+_JAVA_JNI_NAMES = {'windows': 'VeroScriptJava.dll', 'linux': 'libVeroScriptJava.so',
+	'macos': 'libVeroScriptJava.dylib'}
+
+
+def _properties(data: bytes) -> dict[str, str]:
+	return dict(line.split('=', 1) for line in data.decode('utf-8').splitlines() if '=' in line)
 
 
 def language_artifact(filename):
@@ -30,12 +36,16 @@ def language_artifact(filename):
 			return 'JavaScript'
 	if filename.startswith('VeroScriptTypeScriptTools-'):
 		return 'TypeScript'
-	if filename.startswith('VeroScriptLuaSDK-'):
+	if filename.startswith(('VeroScriptLuaSDK-', 'VeroScriptLuaMobileSDK-')):
 		return 'Lua'
 	if filename.startswith('VeroScriptRustSDK-') or filename.endswith('.crate') and filename.startswith('veroscript-'):
 		return 'Rust'
 	if filename.startswith('VeroScript.VisualBasic') and filename.endswith(('.nupkg', '.snupkg')):
 		return 'VisualBasic'
+	if filename.startswith('veroscript-java-') and filename.endswith(('.jar', '.pom')):
+		return 'Java'
+	if filename.startswith('VeroScriptJavaTools-'):
+		return 'Java'
 	return None
 
 
@@ -51,6 +61,8 @@ def host_artifacts(business, version, target):
 		return (f'VeroScriptTypeScriptTools-{version}-{target}{suffix}',)
 	if business == 'Lua':
 		return (f'VeroScriptLuaSDK-{version}-{target}{suffix}',)
+	if business == 'Java':
+		return (f'veroscript-java-{version}-{target}.jar', f'VeroScriptJavaTools-{version}-{target}{suffix}')
 	return ()
 
 
@@ -61,6 +73,11 @@ def portable_artifacts(business, version):
 		return (f'VeroScriptRustSDK-{version}-any.zip', *(f'{name}-{version}.crate' for name in RUST_CRATES))
 	if business == 'VisualBasic':
 		return tuple(f'{name}.{version}.{suffix}' for name in VISUAL_BASIC_IDS for suffix in ('nupkg', 'snupkg'))
+	if business == 'Java':
+		return (
+			f'veroscript-java-{version}.jar', f'veroscript-java-{version}.pom',
+			f'veroscript-java-tools-{version}.jar', f'veroscript-java-tools-{version}.pom',
+		)
 	return ()
 
 
@@ -72,7 +89,15 @@ def typescript_target_downloads(version, target):
 
 
 def language_support(filename, business, version):
+	if business in ('JavaScript', 'TypeScript') and filename == f'veroscript-react-native-{version}.tgz':
+		return tuple(sorted(MOBILE_TARGETS))
+	if business == 'Lua':
+		for target in MOBILE_TARGETS:
+			if filename == f'VeroScriptLuaMobileSDK-{version}-{target}.zip':
+				return (target,)
 	if filename in portable_artifacts(business, version):
+		if business in ('Rust', 'VisualBasic'):
+			return tuple(sorted((*NATIVE_TARGETS, *MOBILE_TARGETS)))
 		return tuple(sorted(NATIVE_TARGETS))
 	for target in NATIVE_TARGETS:
 		if filename in host_artifacts(business, version, target):
@@ -81,7 +106,14 @@ def language_support(filename, business, version):
 
 
 def interop_member(filename, business, version):
-	if business not in ('JavaScript', 'Lua'):
+	if business not in ('JavaScript', 'Lua', 'Java'):
+		return None
+	if business == 'Java':
+		support = language_support(filename, business, version)
+		if len(support) == 1 and filename.endswith('.jar'):
+			target = support[0]
+			library = _INTEROP_NAMES[NATIVE_TARGETS[target][0]]
+			return f'org/veroscript/natives/{target}/{library}'
 		return None
 	target, = language_support(filename, business, version)
 	library = _INTEROP_NAMES[NATIVE_TARGETS[target][0]]
@@ -92,11 +124,42 @@ def interop_member(filename, business, version):
 
 def verify_language_artifact(path, business, version, *, repo=None):
 	from veroscript_release import archive_entries, native_identity
+	if business in ('JavaScript', 'TypeScript') and path.name == f'veroscript-react-native-{version}.tgz':
+		from veroscript_mobile_release import verify_react_native_mobile_package
+		verify_react_native_mobile_package(path, version)
+		return language_support(path.name, business, version)
 	if language_artifact(path.name) != business:
 		raise ValueError('Language artifact is in the wrong business: ' + path.name)
 	support = language_support(path.name, business, version)
 	target = support[0] if len(support) == 1 else None
-	identity = NATIVE_TARGETS[target] if target else None
+	identity = NATIVE_TARGETS.get(target) if target else None
+	if business == 'Lua' and target in MOBILE_TARGETS:
+		entries = archive_entries(path, max_entry_bytes=128 * 1024)
+		if not entries:
+			raise ValueError('Empty mobile Lua distribution: ' + path.name)
+		blocked = {'.git', '.tmp', '__pycache__', 'node_modules', '.pytest_cache', '.venv'}
+		if any(blocked.intersection(name.split('/')) for name in entries):
+			raise ValueError('Temporary content in mobile Lua distribution: ' + path.name)
+		verify_functional_payload(entries)
+		return support
+	if business == 'Java' and path.suffix == '.pom':
+		document = ET.fromstring(path.read_bytes())
+		def text(tag):
+			node = next((item for item in document if item.tag.split('}')[-1] == tag), None)
+			return node.text if node is not None else None
+		expected_artifact = 'veroscript-java-tools' if path.name.startswith('veroscript-java-tools-') else 'veroscript-java'
+		licenses = [node.text for node in document.iter() if node.tag.split('}')[-1] == 'name']
+		if text('groupId') != 'org.veroscript' or text('artifactId') != expected_artifact or text('version') != version or 'MIT' not in licenses:
+			raise ValueError('Invalid Java Maven POM metadata: ' + path.name)
+		if expected_artifact == 'veroscript-java-tools':
+			deps = [node for node in document.iter() if node.tag.split('}')[-1] == 'dependency']
+			if not any(
+				any(c.tag.split('}')[-1] == 'artifactId' and c.text == 'veroscript-java' for c in dep)
+				and any(c.tag.split('}')[-1] == 'version' and c.text == version for c in dep)
+				for dep in deps
+			):
+				raise ValueError('Java tools POM requires the exact matching veroscript-java version: ' + path.name)
+		return support
 	entries = archive_entries(path, max_entry_bytes=128 * 1024)
 	if not entries:
 		raise ValueError('Empty language distribution: ' + path.name)
@@ -189,6 +252,28 @@ def verify_language_artifact(path, business, version, *, repo=None):
 						if (node.get('id') or '').startswith('VeroScript.CSharp')}
 					if expected is not None and pins != {expected: f'[{version}]'}:
 						raise ValueError('Visual Basic NuGet requires the exact matching C# SDK')
+	elif business == 'Java' and path.suffix == '.jar':
+		license_file('META-INF/LICENSE')
+		if target is not None:
+			prefix = f'org/veroscript/natives/{target}/'
+			require(prefix + 'native.properties', prefix + 'manifest.txt')
+			meta = _properties(entries[prefix + 'native.properties'][0])
+			if meta.get('version') != version or meta.get('target') != target or meta.get('schemaVersion') != '1':
+				raise ValueError('Invalid Java native classifier metadata: ' + path.name)
+			native(prefix + _JAVA_JNI_NAMES[identity[0]])
+			native(interop_member(path.name, business, version))
+		elif path.name == f'veroscript-java-{version}.jar':
+			require('META-INF/veroscript/sdk.properties', 'META-INF/veroscript/build.properties',
+				'org/veroscript/VeroScriptRuntime.class', 'org/veroscript/assets/manifest.txt',
+				'org/veroscript/assets/stdlib/concurrent.vs', 'org/veroscript/assets/localization/en-US/runtime.json')
+			meta = _properties(entries['META-INF/veroscript/sdk.properties'][0])
+			if meta.get('version') != version or meta.get('schemaVersion') != '1' or meta.get('bridgeAbi') != '1':
+				raise ValueError('Invalid Java SDK JAR metadata: ' + path.name)
+		elif path.name == f'veroscript-java-tools-{version}.jar':
+			require('org/veroscript/tools/JavaTools.class', 'org/veroscript/frontend/JavaFrontend.class',
+				'org/veroscript/bindgen/JavaBindGen.class', 'org/veroscript/transpiler/JavaTranspiler.class')
+		else:
+			raise ValueError('Unknown Java JAR artifact: ' + path.name)
 	elif path.suffix == '.crate':
 		prefix = path.name.removesuffix('.crate') + '/'
 		rooted(prefix)
@@ -222,6 +307,12 @@ def verify_language_artifact(path, business, version, *, repo=None):
 				license_file(f'{prefix}{project}/LICENSE')
 			if not any(member.startswith(prefix + 'vendor/') for member in entries):
 				raise ValueError('The Rust SDK is missing its locked vendored dependencies')
+		elif business == 'Java':
+			license_file(prefix + 'LICENSE')
+			tool = prefix + ('bin/VeroScriptJavaAotGenerate.exe' if identity[0] == 'windows' else 'bin/VeroScriptJavaAotGenerate')
+			native(tool)
+			if identity[0] != 'windows' and not entries[tool][1] & 0o111:
+				raise ValueError('Java AOT tool is not executable: ' + path.name)
 		else:
 			raise ValueError('Unknown language distribution archive: ' + path.name)
 	return support
@@ -234,7 +325,7 @@ def verify_language_inventory(business, version, filenames):
 		language_support(name, business, version)
 	if business not in LANGUAGE_DISTRIBUTIONS or not portable.issubset(names):
 		raise ValueError('Missing ecosystem downloads for ' + business)
-	if business in ('JavaScript', 'Lua', 'TypeScript') and not names - portable:
+	if business in ('JavaScript', 'Lua', 'TypeScript', 'Java') and not names - portable:
 		raise ValueError('Missing a qualified native host download for ' + business)
 
 

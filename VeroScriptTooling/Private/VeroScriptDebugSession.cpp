@@ -5,11 +5,14 @@
 #include "Internal/VeroScriptToolingCompile.h"
 
 #include "VeroScriptCompile.h"
+#include "VeroScriptAst.h"
 #include "VeroScriptBytecode.h"
 #include "VeroScriptDebugger.h"
 #include "VeroScriptDiagnosticUtil.h"
 #include "VeroScriptEnvironment.h"
 #include "VeroScriptLocale.h"
+#include "VeroScriptProgramPreparation.h"
+#include "VeroScriptRuntime.h"
 #include "Internal/VeroScriptPreprocessorQuery.h"
 #include "VeroScriptOverlayUtil.h"
 #include "VeroScriptPath.h"
@@ -44,6 +47,7 @@ namespace VeroScript::Tooling
 			return (!VmBackendSelectionPath.empty() && VmBackendSelectionFactory.lock() == Factory && Key == VmBackendSelectionPath) || (!VmDomain->GetLibraryPath().empty() && Key == PathUtil::IdentityKey(VmDomain->GetLibraryPath()));
 		}
 		std::unique_ptr<VeroScript::FBytecodeModule> Module;
+		std::shared_ptr<const VeroScript::FPreparedProgram> PreparedProgram;
 		std::vector<FGeneratedDeclarationDocument> GeneratedDocuments;
 		Detail::FSourceColumnMaps SourceColumns;
 		Detail::FVirtualSourceMap VirtualSources;
@@ -611,6 +615,7 @@ namespace VeroScript::Tooling
 		State->PredefinedMacros = Options.PredefinedMacros;
 		auto CompileResult =
 		    Detail::CompileToolingSource(Source, FileLabel, CompileOptions, &State->SourceColumns, &State->VirtualSources);
+		State->PreparedProgram = CompileResult.PreparedProgram;
 		State->GeneratedDocuments = CompileResult.PreparedProgram
 		    ? CompileResult.PreparedProgram->GetGeneratedDocuments()
 		    : std::vector<FGeneratedDeclarationDocument>{};
@@ -707,6 +712,7 @@ namespace VeroScript::Tooling
 		VeroScript::BuildDefineMap(Options.Defines, State->InitialDefines, DefineError);
 		State->PredefinedMacros = Options.PredefinedMacros;
 		auto CompileResult = Detail::CompileToolingFile(FilePath, CompileOptions, &State->SourceColumns, &State->VirtualSources);
+		State->PreparedProgram = CompileResult.PreparedProgram;
 		State->GeneratedDocuments = CompileResult.PreparedProgram
 		    ? CompileResult.PreparedProgram->GetGeneratedDocuments()
 		    : std::vector<FGeneratedDeclarationDocument>{};
@@ -735,6 +741,7 @@ namespace VeroScript::Tooling
 	{
 		if (State->bRunning) return;
 		State->Module.reset();
+		State->PreparedProgram.reset();
 		State->GeneratedDocuments.clear();
 		State->SourceColumns.clear();
 		State->VirtualSources.clear();
@@ -1147,25 +1154,272 @@ namespace VeroScript::Tooling
 		return Frames;
 	}
 
+	namespace
+	{
+		struct FLocalConstPermissions
+		{
+			bool bFound = false;
+			bool bSlotReadOnly = false;
+			bool bTargetReadOnly = false;
+		};
+
+		bool IsDebugHandleLikeType(const VeroScript::FProgram& Program, std::string_view TypeName)
+		{
+			TypeName = VeroScript::Runtime::StripReferenceTypeName(TypeName);
+			TypeName = VeroScript::Runtime::StripAllConstQualifiers(TypeName);
+			while (!TypeName.empty() && (TypeName.front() == ' ' || TypeName.front() == '\t')) TypeName.remove_prefix(1);
+			while (!TypeName.empty() && (TypeName.back() == ' ' || TypeName.back() == '\t')) TypeName.remove_suffix(1);
+			const std::size_t Angle = TypeName.find('<');
+			const std::string_view Head = Angle == std::string_view::npos ? TypeName : TypeName.substr(0, Angle);
+			const std::size_t Sep = Head.find_last_of(".:");
+			const std::string_view Leaf = Sep == std::string_view::npos ? Head : Head.substr(Sep + 1);
+			if (Leaf == "handle" || Leaf == "shared" || Leaf == "weak")
+			{
+				return true;
+			}
+			for (const auto& ClassDecl : Program.Classes)
+			{
+				if (ClassDecl.Name == Head || ClassDecl.Scope.SimpleName == Leaf)
+				{
+					return true;
+				}
+			}
+			for (const auto& InterfaceDecl : Program.Interfaces)
+			{
+				if (InterfaceDecl.Name == Head || InterfaceDecl.Scope.SimpleName == Leaf)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		FLocalConstPermissions ComputeConstPermissions(
+		    const VeroScript::FProgram& Program,
+		    const std::string_view TypeName,
+		    const bool bIsConstFlag)
+		{
+			FLocalConstPermissions Result;
+			Result.bFound = true;
+			const bool bLeadingConst = VeroScript::Runtime::HasLeadingConstQualifier(TypeName);
+			const bool bTrailingConst = bIsConstFlag || VeroScript::Runtime::HasTrailingConstQualifier(TypeName);
+			if (IsDebugHandleLikeType(Program, TypeName))
+			{
+				Result.bSlotReadOnly = bTrailingConst;
+				Result.bTargetReadOnly = bLeadingConst;
+			}
+			else
+			{
+				Result.bSlotReadOnly = bLeadingConst || bTrailingConst;
+				Result.bTargetReadOnly = Result.bSlotReadOnly;
+			}
+			return Result;
+		}
+
+		void SearchBlockForLocalConst(
+		    const VeroScript::FProgram& Program,
+		    const VeroScript::FBlockStmt* Block,
+		    const std::string_view Name,
+		    const std::uint32_t FrameLine,
+		    FLocalConstPermissions& Out)
+		{
+			if (!Block) return;
+			for (const auto& Stmt : Block->Statements)
+			{
+				if (!Stmt) continue;
+				if (Stmt->Kind == VeroScript::EStmtKind::VarDecl)
+				{
+					const auto& Decl = static_cast<const VeroScript::FVarDeclStmt&>(*Stmt);
+					if (Decl.Name == Name && (FrameLine == 0 || Decl.Location.Line <= FrameLine))
+					{
+						Out = ComputeConstPermissions(Program, Decl.TypeName, Decl.bIsConst);
+					}
+				}
+				else if (Stmt->Kind == VeroScript::EStmtKind::Block)
+				{
+					SearchBlockForLocalConst(Program, static_cast<const VeroScript::FBlockStmt*>(Stmt.get()), Name, FrameLine, Out);
+				}
+				else if (Stmt->Kind == VeroScript::EStmtKind::If)
+				{
+					const auto& IfStmt = static_cast<const VeroScript::FIfStmt&>(*Stmt);
+					if (IfStmt.ThenBranch && IfStmt.ThenBranch->Kind == VeroScript::EStmtKind::Block)
+					{
+						SearchBlockForLocalConst(Program, static_cast<const VeroScript::FBlockStmt*>(IfStmt.ThenBranch.get()), Name, FrameLine, Out);
+					}
+					if (IfStmt.ElseBranch && IfStmt.ElseBranch->Kind == VeroScript::EStmtKind::Block)
+					{
+						SearchBlockForLocalConst(Program, static_cast<const VeroScript::FBlockStmt*>(IfStmt.ElseBranch.get()), Name, FrameLine, Out);
+					}
+				}
+				else if (Stmt->Kind == VeroScript::EStmtKind::While)
+				{
+					const auto& WhileStmt = static_cast<const VeroScript::FWhileStmt&>(*Stmt);
+					if (WhileStmt.Body && WhileStmt.Body->Kind == VeroScript::EStmtKind::Block)
+					{
+						SearchBlockForLocalConst(Program, static_cast<const VeroScript::FBlockStmt*>(WhileStmt.Body.get()), Name, FrameLine, Out);
+					}
+				}
+				else if (Stmt->Kind == VeroScript::EStmtKind::For)
+				{
+					const auto& ForStmt = static_cast<const VeroScript::FForStmt&>(*Stmt);
+					if (ForStmt.Init && ForStmt.Init->Kind == VeroScript::EStmtKind::VarDecl)
+					{
+						const auto& Decl = static_cast<const VeroScript::FVarDeclStmt&>(*ForStmt.Init);
+						if (Decl.Name == Name && (FrameLine == 0 || Decl.Location.Line <= FrameLine))
+						{
+							Out = ComputeConstPermissions(Program, Decl.TypeName, Decl.bIsConst);
+						}
+					}
+					if (ForStmt.Body && ForStmt.Body->Kind == VeroScript::EStmtKind::Block)
+					{
+						SearchBlockForLocalConst(Program, static_cast<const VeroScript::FBlockStmt*>(ForStmt.Body.get()), Name, FrameLine, Out);
+					}
+				}
+			}
+		}
+
+		std::string_view StripFrameFunctionSignature(std::string_view Name)
+		{
+			const std::size_t Suffix = Name.find_first_of("($#");
+			if (Suffix != std::string_view::npos)
+			{
+				Name = Name.substr(0, Suffix);
+			}
+			return Name;
+		}
+
+		bool FrameMatchesFreeFunction(std::string_view FrameFunctionName, std::string_view DeclName)
+		{
+			const std::string_view Base = StripFrameFunctionSignature(FrameFunctionName);
+			if (Base == DeclName) return true;
+			if (Base.size() > DeclName.size() &&
+			    Base.compare(Base.size() - DeclName.size(), DeclName.size(), DeclName) == 0)
+			{
+				const unsigned char Prev = static_cast<unsigned char>(Base[Base.size() - DeclName.size() - 1]);
+				if (!std::isalnum(Prev) && Prev != '_') return true;
+			}
+			return false;
+		}
+
+		bool FrameMatchesMethod(
+		    std::string_view FrameFunctionName,
+		    const std::string& OwnerName,
+		    const std::string& MethodName)
+		{
+			const std::string_view Base = StripFrameFunctionSignature(FrameFunctionName);
+			if (Base == MethodName) return true;
+			const std::string DotName = OwnerName + "." + MethodName;
+			const std::string ColonName = OwnerName + "::" + MethodName;
+			return FrameMatchesFreeFunction(Base, DotName) || FrameMatchesFreeFunction(Base, ColonName);
+		}
+
+		FLocalConstPermissions ResolveLocalConstPermissions(
+		    const VeroScript::FPreparedProgram* Prepared,
+		    const std::vector<VeroScript::FDebugStackFrame>& Frames,
+		    const std::size_t FrameIndex,
+		    const std::string_view Name)
+		{
+			FLocalConstPermissions Result;
+			if (!Prepared || FrameIndex >= Frames.size()) return Result;
+			const auto& Frame = Frames[FrameIndex];
+			const auto& Program = Prepared->GetProgram();
+			const auto CheckCallable = [&](const std::vector<VeroScript::FFunctionParam>& Params, const VeroScript::FBlockStmt* Body)
+			{
+				for (const auto& Param : Params)
+				{
+					if (Param.Name == Name)
+					{
+						Result = ComputeConstPermissions(Program, Param.TypeName, Param.bIsConst);
+					}
+				}
+				SearchBlockForLocalConst(Program, Body, Name, Frame.Line, Result);
+			};
+			for (const auto& Fn : Program.Functions)
+			{
+				if (FrameMatchesFreeFunction(Frame.FunctionName, Fn.Name))
+				{
+					CheckCallable(Fn.Parameters, Fn.Body.get());
+					if (Result.bFound) return Result;
+				}
+			}
+			for (const auto& ClassDecl : Program.Classes)
+			{
+				for (const auto& Method : ClassDecl.Methods)
+				{
+					if (FrameMatchesMethod(Frame.FunctionName, ClassDecl.Name, Method.Name))
+					{
+						CheckCallable(Method.Parameters, Method.Body.get());
+						if (Result.bFound) return Result;
+					}
+				}
+			}
+			for (const auto& StructDecl : Program.Structs)
+			{
+				for (const auto& Method : StructDecl.Methods)
+				{
+					if (FrameMatchesMethod(Frame.FunctionName, StructDecl.Name, Method.Name))
+					{
+						CheckCallable(Method.Parameters, Method.Body.get());
+						if (Result.bFound) return Result;
+					}
+				}
+			}
+			return Result;
+		}
+	}
+
 	std::vector<FDebugVariable> VeroScriptDebugSession::GetLocals(const std::size_t FrameIndex) const
 	{
-		return MapDebugVariables(State->Debugger.GetLocals(FrameIndex));
+		auto Variables = MapDebugVariables(State->Debugger.GetLocals(FrameIndex));
+		if (State->PreparedProgram)
+		{
+			const auto Frames = State->Debugger.GetStackTrace();
+			for (auto& Variable : Variables)
+			{
+				const auto Perms = ResolveLocalConstPermissions(
+				    State->PreparedProgram.get(), Frames, FrameIndex, Variable.Name);
+				if (Perms.bFound)
+				{
+					Variable.bReadOnly = Variable.bReadOnly || Perms.bSlotReadOnly;
+					Variable.bTargetReadOnly = Variable.bTargetReadOnly || Perms.bTargetReadOnly;
+				}
+			}
+		}
+		return Variables;
 	}
 
 	std::vector<FDebugVariable> VeroScriptDebugSession::GetChildren(
 	    const FDebugVariable& Variable) const
 	{
+		std::vector<FDebugVariable> Children;
 		if (Variable.EngineVariable)
 		{
-			return MapDebugVariables(State->Debugger.GetChildren(*Variable.EngineVariable));
+			Children = MapDebugVariables(State->Debugger.GetChildren(*Variable.EngineVariable));
 		}
-		VeroScript::FDebugVariable Fallback;
-		Fallback.Name = Variable.Name;
-		Fallback.Value = Variable.Value;
-		Fallback.RawValue = Variable.RawValue;
-		Fallback.bHasRawValue = Variable.bHasRawValue;
-		Fallback.bReadOnly = Variable.bReadOnly;
-		return MapDebugVariables(State->Debugger.GetChildren(Fallback));
+		else
+		{
+			VeroScript::FDebugVariable Fallback;
+			Fallback.Name = Variable.Name;
+			Fallback.Value = Variable.Value;
+			Fallback.RawValue = Variable.RawValue;
+			Fallback.bHasRawValue = Variable.bHasRawValue;
+			Fallback.bReadOnly = Variable.bTargetReadOnly || Variable.bReadOnly;
+			Children = MapDebugVariables(State->Debugger.GetChildren(Fallback));
+		}
+		if (Variable.bTargetReadOnly)
+		{
+			for (auto& Child : Children)
+			{
+				Child.bReadOnly = true;
+				Child.bTargetReadOnly = true;
+				if (Child.EngineVariable)
+				{
+					Child.EngineVariable->bReadOnly = true;
+					Child.EngineVariable->TargetKind = VeroScript::FDebugVariable::ETargetKind::None;
+				}
+			}
+		}
+		return Children;
 	}
 
 	FDebugEvaluateResult VeroScriptDebugSession::Evaluate(
@@ -1199,6 +1453,17 @@ namespace VeroScript::Tooling
 	    const std::size_t FrameIndex)
 	{
 		FDebugEvaluateResult Result;
+		if (State->PreparedProgram)
+		{
+			const auto Frames = State->Debugger.GetStackTrace();
+			const auto Perms = ResolveLocalConstPermissions(
+			    State->PreparedProgram.get(), Frames, FrameIndex, Name);
+			if (Perms.bFound && Perms.bSlotReadOnly)
+			{
+				Result.Error = "cannot rebind const local variable: " + std::string(Name);
+				return Result;
+			}
+		}
 		std::string Expanded;
 		if (!ExpandDebugExpression(
 		        ValueExpression,
@@ -1225,7 +1490,7 @@ namespace VeroScript::Tooling
 	    const std::size_t FrameIndex)
 	{
 		FDebugEvaluateResult Result;
-		if (!Variable.EngineVariable)
+		if (Variable.bReadOnly || !Variable.EngineVariable)
 		{
 			Result.Error = "variable is not an editable child";
 			return Result;

@@ -9,8 +9,6 @@ veroscript hello.vs
 veroscript --check reflection.vs
 ```
 
-[속성과 메서드 함수 값](standard-library/attribute.md)：`attribute_demo.vs`、`attribute_functions.vs`、`attribute_methods.vs`、`attribute_weak.vs`。
-
 ## 실행 백엔드, 리소스 및 권한
 
 설치된 모듈 환경이 있으면 `--jit-backend` 생략 시 JIT 설정을 상속하고 미설정 시 기본값은 `auto`입니다. 자동 선택으로 사용 가능한 백엔드가 없으면 기본 `mixed` 정책은 VM을 사용합니다. 호환 백엔드 파일이나 디렉터리를 수동으로 고정하는 예:
@@ -51,6 +49,7 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | `brace_initialization.vs` | 중괄호 초기화. |
 | `integer_aliases.vs` | 정수 별칭 및 명시적 유형. |
 | `numeric_primitives.vs` | 구별되는 `float`/`double`, 숫자 접미사, 정수부를 생략한 부동 소수점 리터럴 및 8/16/32/64비트 정수. |
+| `numerics.vs` | 임의 정밀도 `std::bigint`, 정확한 유리수 `std::rational`, `std::numeric::pow`/`divmod` 및 안전한 파싱. |
 | `pair_map.vs` | `pair`, 맵 항목 뷰, 구조 분해, 구조체 및 약한 참조 값의 첫 쓰기. |
 | `multimap.vs` | 다중 지도. |
 | `multiset.vs` | 다중 세트 및 중복 요소. |
@@ -63,8 +62,15 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | 예 | 주요 주제 |
 | --- | --- |
 | `operators.vs` | 연산자 참조 인수, 쓰기 가능/const 인덱스 참조, 대입 참조와 후위 연산 값 복사. |
+| `definite_assignment.vs` | 분기를 걸친 지연 지역 변수 초기화, 상수 조건 분기 및 구조체 최초 초기화 대 복사 대입. |
+| `generic_type_aliases.vs` | 기본 인수와 추론을 지원하는 제네릭 `template<T> using` 및 `template<T> typedef Type Alias;`. |
+| `two_level_const.vs` | 2단계 `const` 핸들, `null`, 명시적 `shared<T>`/`handle<T>`, `get()`, 메서드 포워딩, `weak<const C>::lock()` 및 `const_cast<T>`. |
+| `parameter_annotations.vs` | 열거형 멤버 및 호출 가능 매개변수 접두사 어노테이션과 리플렉션. |
 | `static_members.vs` | 정적 멤버 및 초기화. |
 | `default_delete.vs` | 특별 회원을 기본으로 지정하고 삭제했습니다. |
+| `default_special_members.vs` | 명시적으로 `= default` 지정된 생성자, 복사 생성, 복사 대입 및 옵트인 `==`/`!=` 동등 비교. |
+| `nested_types.vs` | 중첩 구조체, 제네릭 중첩 타입, 중첩 열거형, 타입 별칭 및 비공개 멤버 타입. |
+| `local_types.vs` | 함수 지역 및 블록 지역 타입, 외부 타입 매개변수 재사용, 섀도잉 및 `type<T>().is_local()`. |
 | `constructor_initializers.vs` | 생성자 초기화 목록, `const` 필드 및 초기화 순서. |
 | `friend_access.vs` | `friend` 액세스 규칙. |
 | `handle_struct.vs` | `shared<T>` / `handle<T>`의 구조체 공유 정체성, 복사 생성과 weak 만료. |
@@ -73,9 +79,9 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | `method_templates.vs` | 메서드 자체 매개변수와 callable 참조. |
 | `value_template_parameters.vs` | 검사된 값 매개변수, 열거형 정책과 고정 배열 길이. |
 | `constexpr.vs` | 컴파일 시간 스칼라 값, 순수 함수 및 일반 런타임 호출. |
-| `template_methods_main.vs` | 파일 간 템플릿 메서드 정의. |
+| `template_methods_main.vs` (`template_methods_decl.vs`, `template_methods_impl.vs` 포함) | 파일 간 템플릿 메서드 선언 및 정의. 보조 파일은 가져오기 전용입니다. |
 | `generic_constraints.vs` | 일반 제약 조건 및 `where`. |
-| `lambda.vs` | Lambda, 값／참조 초기화 캡처, 공유 mutable 카운터와 최초 도달 시 초기화되는 지역 static. |
+| `lambda.vs` | Lambda, 값/참조 초기화 캡처, 공유 mutable 카운터와 최초 도달 시 초기화되는 지역 static. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, 소문자 멤버, 캡처, 재바인딩 및 브로드캐스트 스냅샷. |
 | `delegate_functions.vs` | 명명된 함수 바인딩, 0~3개 인수; VM 및 C++/C#/Python AOT. |
 | `reflection.vs` | 유형, 필드, 메소드, 선언 메타데이터 및 `mutable` 필드 리플렉션. |
@@ -86,7 +92,7 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | 예 | 주요 주제 |
 | --- | --- |
 | `include_alias.vs` | 별칭을 포함/가져옵니다. |
-| `alias_exports.vs`, `alias_reexports.vs` | 파일 간 `export using` / `export typedef`, 네임스페이스 조회와 파사드 재내보내기. 함께 제공되는 모듈/파사드는 가져오기 전용입니다. |
+| `alias_exports.vs`, `alias_reexports.vs` (`alias_exports_module.vs`, `alias_exports_facade.vs` 포함) | 파일 간 `export using` / `export typedef`, 네임스페이스 조회와 파사드 재내보내기. 함께 제공되는 모듈/파사드 파일은 가져오기 전용입니다. |
 | `macro_scope.vs` 및 `macro_scope_module.vs` | 진입 스크립트로 일반 `#define`의 모듈 격리를 확인합니다. 두 번째 파일은 가져오기 전용입니다. |
 | `macro_exports.vs`, `macro_exports_module.vs`, `macro_exports_facade.vs` | 공개 객체·함수·가변 인자 매크로, 파사드 재내보내기와 격리. `macro_exports.vs`를 실행합니다. |
 | `macro_implicit.vs` | 소비자에 가져오기를 쓰지 않고 공개 매크로를 사용합니다. `veroscript --implicit-import macro_exports_facade.vs macro_implicit.vs`로 실행합니다. |
@@ -105,11 +111,16 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 | `formatting.vs` | `print`, `printf`, `format` 및 `formatf`. |
 | `path_helpers.vs` | 경로 표준 라이브러리. |
 | `standard_library_algorithms.vs` | 제네릭 알고리즘, 결정적 난수 범위 및 재현 가능한 셔플. |
-| `standard_namespace.vs` | 권장되는 `std::` 표기, `readonly` 값 및 명시적 변환. |
+| `standard_namespace.vs` | 권장되는 `std::` 표기, 2단계 `const` 바인딩 및 명시적 변환. |
 | `windows_path_text.vs` | 모든 플랫폼의 Windows 형식 경로 텍스트. 파일 시스템 접근 없음. |
 | `runtime_utilities.vs` | `range`, 현재 디렉토리 및 시간 유틸리티. |
 | `concurrent_demo.vs` | 채널, 함수·정적 메서드·람다를 사용하는 callable 작업과 협력적 취소. |
 | `script_tool.vs` | 스크립트 도구 인수, 환경 변수, 문자열, 어설션 및 종료 상태. |
+| `attribute_demo.vs`, `attribute_functions.vs`, `attribute_methods.vs`, `attribute_weak.vs` | [속성과 메서드 함수 값](standard-library/attribute.md): `std::attribute<T>`, 함수/메서드 바인딩 및 약한 참조. |
+| `console_demo.vs` | `std::console` 터미널 제어. |
+| `i18n_demo.vs` | [응용 프로그램 국제화 — std::i18n](standard-library/i18n.md) (`VeroScript/Resources/Examples/I18n/` 카탈로그 포함). |
+| `standard_library_foundation.vs` | [표준 라이브러리 기반](standard-library/foundation.md) 핵심 런타임 도우미와 규약. |
+| `variant.vs` | [variant — 동적 값 상자](standard-library/variant.md) 동적 값 컨테이너 (`veroscript variant.vs`). |
 
 ## 호스트 및 바인딩 구성 샘플
 
@@ -122,19 +133,6 @@ C# 모바일 가이드는 MAUI 예제를, Python 모바일 가이드는 임베�
 
 실행 방법과 전체 규칙은 [예제 디렉터리 안내](../../../Scripts/examples/README.md)를 참고하세요. 언어 규칙에는 [언어 참조](language-reference/index.md), 서명에는 [표준 라이브러리 참조](standard-library/index.md), 옵션에는 [CLI 참조](../../../../../VeroScriptCli/Resources/Docs/User/ko-KR/index.md)를 사용하세요.
 
-- `console_demo.vs`: `std::console` (터미널 제어).
-
-[응용 프로그램 국제화 — std::i18n](standard-library/i18n.md): `i18n_demo.vs` · `VeroScript/Resources/Examples/I18n/`.
-
-- [표준 라이브러리 기반](standard-library/foundation.md)：`standard_library_foundation.vs`
-
-## variant
-
-[variant — 동적 값 상자](standard-library/variant.md): `variant.vs`.
-
-```text
-veroscript variant.vs
-```
 <!-- docs-navigation -->
 
 ---

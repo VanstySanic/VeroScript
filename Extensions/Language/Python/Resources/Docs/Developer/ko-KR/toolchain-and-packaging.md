@@ -44,12 +44,12 @@ SDK와 설치 관리자의 네이티브 모듈은 주 빌드의 단일 CPython A
 
 <a id="python-package"></a>
 
-Python 그룹은 `Extensions/Language/Python/pyproject.toml`의 PEP 517 프로젝트를 관리합니다. 저장소 루트에서 아래 명령으로 로컬 wheel／소스 배포 후보를 만들고 검사합니다. 체크아웃 설치에는 `python -m pip install ./Extensions/Language/Python`을 사용합니다. 소스 배포는 네이티브 입력을 포함하지만 선택한 CPython 개발 파일과 네이티브 도구 체인은 여전히 필요합니다. `VEROSCRIPT_PYTHON_INSTALL_DIR`은 CMake 스테이징의 이동성을 위한 상대 설치 경로입니다. 설정된 wheel 행렬의 `cibuildwheel`은 저장소 루트에서 실행하며 빌드나 검증은 릴리스를 업로드하지 않습니다. 버전 메타데이터는 `VeroScriptVersion.h`에서 가져오며 로드한 런타임과 일치해야 합니다.
+Python 그룹은 `Extensions/Language/Python/pyproject.toml`의 PEP 517 프로젝트를 관리합니다. 저장소 루트에서 아래 명령으로 로컬 wheel/소스 배포 후보를 만들고 검사합니다. 체크아웃 설치에는 `python -m pip install ./Extensions/Language/Python`을 사용합니다. 소스 배포는 네이티브 입력을 포함하지만 선택한 CPython 개발 파일과 네이티브 도구 체인은 여전히 필요합니다. `VEROSCRIPT_PYTHON_INSTALL_DIR`은 CMake 스테이징의 이동성을 위한 상대 설치 경로입니다. 설정된 wheel 행렬의 `cibuildwheel`은 저장소 루트에서 실행하며 빌드나 검증은 릴리스를 업로드하지 않습니다. 버전 메타데이터는 `VeroScriptVersion.h`에서 가져오며 로드한 런타임과 일치해야 합니다.
 
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.4.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
 ```
 
 ## 배포 메타데이터 검증

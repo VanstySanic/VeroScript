@@ -1430,11 +1430,14 @@ namespace VeroScript
 
 	/**
 
-	 * `using` / `typedef Alias = Type;` (optional `export`).
+	 * `using Alias = Type;` / `typedef Type Alias;` (optional `export` / `template<...>`).
 
 	 */
 	struct FTypeAliasDecl
 	{
+		FTemplateParameterList TemplateParameters;
+		std::vector<std::string> TypeParams;
+		std::vector<std::string> TypeParamDefaults;
 		std::shared_ptr<const FDeferredSyntax> DeclarationContext;
 		FTypeDeclarationScope Scope;
 		std::string Name;

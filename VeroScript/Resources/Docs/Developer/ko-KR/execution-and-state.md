@@ -90,7 +90,7 @@ native 안전 지점에서 완료 루트를 정리하며 `DrainGeneration`은 �
 
 ## 형식 호환성 캐시 소유권
 
-`VeroScriptVm::IsActiveObjectTypeAssignableTo`는 정확한 정규 클래스／인터페이스 이름의 호환성을 모듈과 `ProgramGeneration`별로 캐시합니다. 각 실행 컨텍스트가 캐시를 소유하고 모듈／세대 변경 또는 4096개 항목 상한 도달 시 비웁니다. 소유한 불변 프로그램은 활성 호출 밖에서도 재사용할 수 있습니다. 빌린 프로그램은 실행 중에만 캐시하고 `BeginExecutionGovernance`에서 호출 사이에 비웁니다. 별칭과 비정규 이름은 권위 있는 메타데이터 해석을 유지합니다. JIT 호출, 값 복사, 호스트 조회를 최적화할 때도 이 소유권과 무효화 조건을 보존하세요.
+`VeroScriptVm::IsActiveObjectTypeAssignableTo`는 정확한 정규 클래스/인터페이스 이름의 호환성을 모듈과 `ProgramGeneration`별로 캐시합니다. 각 실행 컨텍스트가 캐시를 소유하고 모듈/세대 변경 또는 4096개 항목 상한 도달 시 비웁니다. 소유한 불변 프로그램은 활성 호출 밖에서도 재사용할 수 있습니다. 빌린 프로그램은 실행 중에만 캐시하고 `BeginExecutionGovernance`에서 호출 사이에 비웁니다. 별칭과 비정규 이름은 권위 있는 메타데이터 해석을 유지합니다. JIT 호출, 값 복사, 호스트 조회를 최적화할 때도 이 소유권과 무효화 조건을 보존하세요.
 
 <!-- docs-navigation -->
 

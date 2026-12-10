@@ -107,16 +107,27 @@ namespace VeroScript
 			return false;
 		}
 
+		const bool bLeftOwnerConst = Runtime::HasLeadingConstQualifier(LeftType);
+		const std::string LeftOwnerType(Runtime::StripAllConstQualifiers(LeftType));
+		const bool bLeftReceiverConst = IsObjectHandleType(LeftOwnerType, CurrentModulePath)
+			? bLeftOwnerConst
+			: (bLeftOwnerConst || IsConstAssignTarget(*Binary.Left));
+		const bool bRightOwnerConst = Runtime::HasLeadingConstQualifier(RightType);
+		const std::string RightOwnerType(Runtime::StripAllConstQualifiers(RightType));
+		const bool bRightReceiverConst = IsObjectHandleType(RightOwnerType, CurrentModulePath)
+			? bRightOwnerConst
+			: (bRightOwnerConst || IsConstAssignTarget(*Binary.Right));
+
 		const std::string LeftArgType = EncodeOperatorArgType(*Binary.Left);
 		const std::string RightArgType = EncodeOperatorArgType(*Binary.Right);
 		const auto EmitLeftMember = [&](const char* Name, const FMethodDecl& MethodDecl,
 			const std::string& OwnerLinkage, bool bNegate) -> bool
 		{
 			std::unordered_map<std::string, std::string> Subst;
-			const std::string& DeclOwner = OwnerLinkage.empty() ? LeftType : OwnerLinkage;
+			const std::string& DeclOwner = OwnerLinkage.empty() ? LeftOwnerType : OwnerLinkage;
 			TryBuildGenericOwnerSubst(DeclOwner, Subst, Location);
 			const auto Params = CanonicalMethodParamTypeNames(MethodDecl, ResolveOwnerModulePath(DeclOwner), Subst);
-			if (!CompileExpression(*Binary.Left) || !CompileOperatorArgument(Emitter, *Binary.Right, Params.front(), Location) || !EmitMemberOperatorCall(Emitter, LeftType, Name, MethodDecl, OwnerLinkage, 1, Location, true))
+			if (!CompileExpression(*Binary.Left) || !CompileOperatorArgument(Emitter, *Binary.Right, Params.front(), Location) || !EmitMemberOperatorCall(Emitter, LeftOwnerType, Name, MethodDecl, OwnerLinkage, 1, Location, true))
 			{
 				return false;
 			}
@@ -130,7 +141,7 @@ namespace VeroScript
 			const std::string& OwnerLinkage, bool bNegate) -> bool
 		{
 			std::unordered_map<std::string, std::string> Subst;
-			const std::string& DeclOwner = OwnerLinkage.empty() ? RightType : OwnerLinkage;
+			const std::string& DeclOwner = OwnerLinkage.empty() ? RightOwnerType : OwnerLinkage;
 			TryBuildGenericOwnerSubst(DeclOwner, Subst, Location);
 			const auto Params = CanonicalMethodParamTypeNames(MethodDecl, ResolveOwnerModulePath(DeclOwner), Subst);
 			const bool bRef = Runtime::IsReferenceTypeName(Params.front());
@@ -139,7 +150,7 @@ namespace VeroScript
 			Emitter.EmitU16Operand(bRef ? EOpcode::BindLocal : EOpcode::StoreLocal, Temp);
 			if (!CompileExpression(*Binary.Right)) return false;
 			Emitter.EmitU16Operand(bRef ? EOpcode::MakeLocalRef : EOpcode::LoadLocal, Temp);
-			if (!EmitMemberOperatorCall(Emitter, RightType, Name, MethodDecl, OwnerLinkage, 1, Location, true)) return false;
+			if (!EmitMemberOperatorCall(Emitter, RightOwnerType, Name, MethodDecl, OwnerLinkage, 1, Location, true)) return false;
 			if (bNegate)
 			{
 				Emitter.Emit(EOpcode::Not);
@@ -184,8 +195,8 @@ namespace VeroScript
 		bool bMemberAmbiguous = false;
 		std::uint16_t HostNativeIndex = static_cast<std::uint16_t>(-1);
 		if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-				LeftType, MethodName, {RightType}, bMemberAmbiguous, &HostNativeIndex,
-				IsConstAssignTarget(*Binary.Left)))
+				LeftOwnerType, MethodName, {RightType}, bMemberAmbiguous, &HostNativeIndex,
+				bLeftReceiverConst))
 		{
 			const std::string PreviousExpectedType = ExpressionExpectedType;
 			ExpressionExpectedType.clear();
@@ -194,16 +205,16 @@ namespace VeroScript
 			ExpressionExpectedType = PreviousExpectedType;
 			return bCompiled && EmitHostOperatorCall(
 				Emitter, *HostOperator, HostNativeIndex, {RightType}, Location,
-				IsConstAssignTarget(*Binary.Right));
+				bRightReceiverConst);
 		}
 		if (bMemberAmbiguous)
 		{
 			ReportErrorId("diag.ambiguous_overload_for_method", Location, {MethodName});
 			return false;
 		}
-		if (TypeSupportsOperatorOverload(LeftType)
+		if (TypeSupportsOperatorOverload(LeftOwnerType)
 			&& ResolveMethodForCall(
-				LeftType,
+				LeftOwnerType,
 				MethodName,
 				{RightArgType},
 				OwnerLinkage,
@@ -211,8 +222,8 @@ namespace VeroScript
 				Location,
 				false,
 				false,
-					&bMemberAmbiguous, IsConstAssignTarget(*Binary.Left))
-					&& MethodDecl)
+				&bMemberAmbiguous, bLeftReceiverConst)
+				&& MethodDecl)
 		{
 			return EmitLeftMember(MethodName, *MethodDecl, OwnerLinkage, false);
 		}
@@ -232,8 +243,8 @@ namespace VeroScript
 		bool bRightMemberAmbiguous = false;
 		std::uint16_t RightHostNativeIndex = static_cast<std::uint16_t>(-1);
 		if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-				RightType, MethodName, {LeftType}, bRightMemberAmbiguous,
-				&RightHostNativeIndex, IsConstAssignTarget(*Binary.Right)))
+				RightOwnerType, MethodName, {LeftType}, bRightMemberAmbiguous,
+				&RightHostNativeIndex, bRightReceiverConst))
 		{
 			const std::string PreviousExpectedType = ExpressionExpectedType;
 			ExpressionExpectedType.clear();
@@ -253,16 +264,16 @@ namespace VeroScript
 			Emitter.EmitU16Operand(EOpcode::LoadLocal, LeftTemp);
 			return EmitHostOperatorCall(
 				Emitter, *HostOperator, RightHostNativeIndex, {LeftType}, Location,
-				IsConstAssignTarget(*Binary.Left));
+				bLeftReceiverConst);
 		}
 		if (bRightMemberAmbiguous)
 		{
 			ReportErrorId("diag.ambiguous_overload_for_method", Location, {MethodName});
 			return false;
 		}
-		if (TypeSupportsOperatorOverload(RightType)
+		if (TypeSupportsOperatorOverload(RightOwnerType)
 			&& ResolveMethodForCall(
-				RightType,
+				RightOwnerType,
 				MethodName,
 				{LeftArgType},
 				RightOwnerLinkage,
@@ -270,8 +281,8 @@ namespace VeroScript
 				Location,
 				false,
 				false,
-					&bRightMemberAmbiguous, IsConstAssignTarget(*Binary.Right))
-					&& RightMethodDecl)
+				&bRightMemberAmbiguous, bRightReceiverConst)
+				&& RightMethodDecl)
 		{
 			return EmitRightMember(MethodName, *RightMethodDecl, RightOwnerLinkage, false);
 		}
@@ -319,9 +330,9 @@ namespace VeroScript
 			std::string EqOwnerLinkage;
 			const FMethodDecl* EqMethod = nullptr;
 			bool bEqAmbiguousMember = false;
-			if (TypeSupportsOperatorOverload(LeftType)
+			if (TypeSupportsOperatorOverload(LeftOwnerType)
 				&& ResolveMethodForCall(
-					LeftType,
+					LeftOwnerType,
 					EqName,
 					{RightArgType},
 					EqOwnerLinkage,
@@ -329,8 +340,8 @@ namespace VeroScript
 					Location,
 					false,
 					false,
-						&bEqAmbiguousMember, IsConstAssignTarget(*Binary.Left))
-						&& EqMethod)
+					&bEqAmbiguousMember, bLeftReceiverConst)
+					&& EqMethod)
 			{
 				return EmitLeftMember(EqName, *EqMethod, EqOwnerLinkage, true);
 			}
@@ -346,9 +357,9 @@ namespace VeroScript
 			std::string EqRightOwner;
 			const FMethodDecl* EqRightMethod = nullptr;
 			bool bEqRightAmbiguous = false;
-			if (TypeSupportsOperatorOverload(RightType)
+			if (TypeSupportsOperatorOverload(RightOwnerType)
 				&& ResolveMethodForCall(
-					RightType,
+					RightOwnerType,
 					EqName,
 					{LeftArgType},
 					EqRightOwner,
@@ -356,8 +367,8 @@ namespace VeroScript
 					Location,
 					false,
 					false,
-						&bEqRightAmbiguous, IsConstAssignTarget(*Binary.Right))
-						&& EqRightMethod)
+					&bEqRightAmbiguous, bRightReceiverConst)
+					&& EqRightMethod)
 			{
 				return EmitRightMember(EqName, *EqRightMethod, EqRightOwner, true);
 			}
@@ -406,9 +417,9 @@ namespace VeroScript
 				std::string MirrorOwner;
 				const FMethodDecl* MirrorMethod = nullptr;
 				bool bMirrorAmbiguous = false;
-				if (TypeSupportsOperatorOverload(RightType)
+				if (TypeSupportsOperatorOverload(RightOwnerType)
 					&& ResolveMethodForCall(
-						RightType,
+						RightOwnerType,
 						MirrorName,
 						{LeftArgType},
 						MirrorOwner,
@@ -416,8 +427,8 @@ namespace VeroScript
 						Location,
 						false,
 						false,
-							&bMirrorAmbiguous, IsConstAssignTarget(*Binary.Right))
-							&& MirrorMethod)
+						&bMirrorAmbiguous, bRightReceiverConst)
+						&& MirrorMethod)
 				{
 					return EmitRightMember(MirrorName, *MirrorMethod, MirrorOwner, false);
 				}
@@ -495,13 +506,19 @@ namespace VeroScript
 			return false;
 		}
 
+		const bool bOperandOwnerConst = Runtime::HasLeadingConstQualifier(OperandType);
+		const std::string OperandOwnerType(Runtime::StripAllConstQualifiers(OperandType));
+		const bool bOperandReceiverConst = IsObjectHandleType(OperandOwnerType, CurrentModulePath)
+			? bOperandOwnerConst
+			: (bOperandOwnerConst || IsConstAssignTarget(*Unary.Operand));
+
 		std::string OwnerLinkage;
 		const FMethodDecl* MethodDecl = nullptr;
 		bool bUnaryAmbiguous = false;
 		std::uint16_t HostNativeIndex = static_cast<std::uint16_t>(-1);
 		if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-				OperandType, MethodName, {}, bUnaryAmbiguous, &HostNativeIndex,
-				IsConstAssignTarget(*Unary.Operand)))
+				OperandOwnerType, MethodName, {}, bUnaryAmbiguous, &HostNativeIndex,
+				bOperandReceiverConst))
 		{
 			const std::string PreviousExpectedType = ExpressionExpectedType;
 			ExpressionExpectedType.clear();
@@ -515,17 +532,17 @@ namespace VeroScript
 			ReportErrorId("diag.ambiguous_overload_for_method", Location, {MethodName});
 			return false;
 		}
-		if (TypeSupportsOperatorOverload(OperandType)
+		if (TypeSupportsOperatorOverload(OperandOwnerType)
 			&& ResolveMethodForCall(
-				OperandType,
+				OperandOwnerType,
 				MethodName, {},
 				OwnerLinkage,
 				MethodDecl,
 				Location,
 				false,
 				false,
-					&bUnaryAmbiguous, IsConstAssignTarget(*Unary.Operand))
-					&& MethodDecl)
+				&bUnaryAmbiguous, bOperandReceiverConst)
+				&& MethodDecl)
 		{
 			const std::string PreviousExpectedType = ExpressionExpectedType;
 			ExpressionExpectedType.clear();
@@ -537,9 +554,9 @@ namespace VeroScript
 			}
 			return EmitMemberOperatorCall(
 				Emitter,
-				OperandType,
+				OperandOwnerType,
 				MethodName,
-					*MethodDecl,
+				*MethodDecl,
 				OwnerLinkage,
 				0,
 				Location);
@@ -592,7 +609,7 @@ namespace VeroScript
 
 	bool VeroScriptCompiler::EmitMemberOperatorCall(
 		FEmitter& Emitter,
-		const std::string& OwnerTypeName,
+		const std::string& RawOwnerTypeName,
 		const std::string& MethodName,
 		const FMethodDecl& MethodDecl,
 		const std::string& OwnerLinkage,
@@ -600,6 +617,7 @@ namespace VeroScript
 		const FSourceLocation& Location,
 		const bool bArgumentsCopied)
 	{
+		const std::string OwnerTypeName(Runtime::StripAllConstQualifiers(RawOwnerTypeName));
 		if (!ValidateMemberAccess(Location, OwnerTypeName, MethodName, true, ArgumentCount, &MethodDecl)) return false;
 		if (MethodDecl.bDeleted)
 		{
@@ -828,25 +846,28 @@ namespace VeroScript
 				// operator+ appear usable as operator+=.
 				return CanAssignBetweenTypes(LeftType, ResultType, false);
 			};
+		const bool bLeftOwnerConst = Runtime::HasLeadingConstQualifier(LeftType);
+		const std::string LeftOwnerType(Runtime::StripAllConstQualifiers(LeftType));
 		// -1 = soft miss (try next), 0 = hard failure, 1 = emitted.
 		const auto TryMember =
 			[&](const char* const MethodName, const bool bCompoundMethod) -> int
 			{
-				if (!MethodName || !TypeSupportsOperatorOverload(LeftType))
+				if (!MethodName || !TypeSupportsOperatorOverload(LeftOwnerType))
 				{
 					return -1;
 				}
 				bool bHostAmbiguous = false;
 				std::uint16_t HostNativeIndex = static_cast<std::uint16_t>(-1);
 				if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-							LeftType,
+							LeftOwnerType,
 							MethodName,
 						{RightType},
 							bHostAmbiguous,
-							&HostNativeIndex))
+							&HostNativeIndex,
+							bLeftOwnerConst))
 				{
 					const std::string ResultType =
-							HostOperatorReturnTypeName(*HostOperator, LeftType);
+							HostOperatorReturnTypeName(*HostOperator, LeftOwnerType);
 					if (!ResultUsableForStore(ResultType, bCompoundMethod)
 							|| (ResultType == "void" && !HostOperator->bMutableThis))
 					{
@@ -872,7 +893,7 @@ namespace VeroScript
 				const FMethodDecl* MethodDecl = nullptr;
 				bool bAmbiguous = false;
 				if (!ResolveMethodForCall(
-							LeftType,
+							LeftOwnerType,
 							MethodName,
 						{RightType},
 							OwnerLinkage,
@@ -880,8 +901,9 @@ namespace VeroScript
 							Location,
 							false,
 							false,
-								&bAmbiguous)
-								|| !MethodDecl)
+							&bAmbiguous,
+							bLeftOwnerConst)
+							|| !MethodDecl)
 				{
 					if (bAmbiguous)
 					{
@@ -891,7 +913,7 @@ namespace VeroScript
 					return HasError() ? 0 : -1;
 				}
 				std::unordered_map<std::string, std::string> OwnerSubst;
-				const std::string& DeclOwner = OwnerLinkage.empty() ? LeftType : OwnerLinkage;
+				const std::string& DeclOwner = OwnerLinkage.empty() ? LeftOwnerType : OwnerLinkage;
 				TryBuildGenericOwnerSubst(DeclOwner, OwnerSubst, Location);
 				const std::string DeclModule = ResolveOwnerModulePath(DeclOwner);
 				const std::string ReturnType = OwnerSubst.empty()
@@ -1108,20 +1130,27 @@ namespace VeroScript
 			return false;
 		}
 
+		const bool bTargetOwnerConst = Runtime::HasLeadingConstQualifier(TargetTypeName);
+		const std::string TargetOwnerType(Runtime::StripAllConstQualifiers(TargetTypeName));
+		const bool bTargetReceiverConst = IsObjectHandleType(TargetOwnerType, CurrentModulePath)
+			? bTargetOwnerConst
+			: (bTargetOwnerConst || IsConstAssignTarget(*Assign.Target));
+
 		std::string OwnerLinkage;
 		const FMethodDecl* MethodDecl = nullptr;
 		bool bMemberAmbiguous = false;
 		const bool bMemberOk = ResolveMethodForCall(
-			TargetTypeName,
+			TargetOwnerType,
 			MethodName,
-								   {},
+			{},
 			OwnerLinkage,
 			MethodDecl,
 			Location,
 			false,
 			false,
-				&bMemberAmbiguous)
-				&& MethodDecl;
+			&bMemberAmbiguous,
+			bTargetReceiverConst)
+			&& MethodDecl;
 		if (bMemberAmbiguous)
 		{
 			ReportErrorId("diag.ambiguous_overload_for_method", Location, {MethodName});
@@ -1507,14 +1536,19 @@ namespace VeroScript
 			bool& OutAmbiguous) -> bool
 		{
 			OutAmbiguous = false;
-			if (!TypeSupportsOperatorOverload(OwnerType))
+			const bool bOwnerObjectConst = Runtime::HasLeadingConstQualifier(OwnerType);
+			const std::string OwnerUnconst(Runtime::StripAllConstQualifiers(OwnerType));
+			if (!TypeSupportsOperatorOverload(OwnerUnconst))
 			{
 				return false;
 			}
+			const bool bOwnerReceiverConst = IsObjectHandleType(OwnerUnconst, CurrentModulePath)
+				? bOwnerObjectConst
+				: (bOwnerObjectConst || IsConstAssignTarget(OwnerExpression));
 			if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-					OwnerType, Name, {ArgType}, OutAmbiguous, nullptr, IsConstAssignTarget(OwnerExpression)))
+					OwnerUnconst, Name, {ArgType}, OutAmbiguous, nullptr, bOwnerReceiverConst))
 			{
-				OutTypeName = HostOperatorReturnTypeName(*HostOperator, OwnerType);
+				OutTypeName = HostOperatorReturnTypeName(*HostOperator, OwnerUnconst);
 				return true;
 			}
 			if (OutAmbiguous)
@@ -1524,7 +1558,7 @@ namespace VeroScript
 			std::string OwnerLinkage;
 			const FMethodDecl* MethodDecl = nullptr;
 			if (!ResolveMethodForCall(
-					OwnerType,
+					OwnerUnconst,
 					Name,
 					{EncodeOperatorArgType(ArgExpression)},
 					OwnerLinkage,
@@ -1532,14 +1566,14 @@ namespace VeroScript
 					Binary.Location,
 					false,
 					false,
-						&OutAmbiguous, IsConstAssignTarget(OwnerExpression))
-						|| !MethodDecl)
+					&OutAmbiguous, bOwnerReceiverConst)
+					|| !MethodDecl)
 			{
 				return false;
 			}
 			std::unordered_map<std::string, std::string> OwnerSubst;
 			FSourceLocation DummyLocation = {};
-			const std::string& DeclOwner = OwnerLinkage.empty() ? OwnerType : OwnerLinkage;
+			const std::string& DeclOwner = OwnerLinkage.empty() ? OwnerUnconst : OwnerLinkage;
 			TryBuildGenericOwnerSubst(DeclOwner, OwnerSubst, DummyLocation);
 			const std::string DeclModule = ResolveOwnerModulePath(DeclOwner);
 			const std::string ReturnType = OwnerSubst.empty()
@@ -1708,13 +1742,18 @@ namespace VeroScript
 		{
 			return false;
 		}
-		if (TypeSupportsOperatorOverload(OperandType))
+		const bool bOperandOwnerConst = Runtime::HasLeadingConstQualifier(OperandType);
+		const std::string OperandOwnerType(Runtime::StripAllConstQualifiers(OperandType));
+		const bool bOperandReceiverConst = IsObjectHandleType(OperandOwnerType, CurrentModulePath)
+			? bOperandOwnerConst
+			: (bOperandOwnerConst || IsConstAssignTarget(*Unary.Operand));
+		if (TypeSupportsOperatorOverload(OperandOwnerType))
 		{
 			bool bHostAmbiguous = false;
 			if (const FHostMemberDesc* const HostOperator = ResolveHostOperator(
-					OperandType, MethodName, {}, bHostAmbiguous, nullptr, IsConstAssignTarget(*Unary.Operand)))
+					OperandOwnerType, MethodName, {}, bHostAmbiguous, nullptr, bOperandReceiverConst))
 			{
-				OutTypeName = HostOperatorReturnTypeName(*HostOperator, OperandType);
+				OutTypeName = HostOperatorReturnTypeName(*HostOperator, OperandOwnerType);
 				return true;
 			}
 			if (bHostAmbiguous)
@@ -1725,7 +1764,7 @@ namespace VeroScript
 			const FMethodDecl* MethodDecl = nullptr;
 			bool bAmbiguous = false;
 			if (ResolveMethodForCall(
-					OperandType,
+					OperandOwnerType,
 					MethodName,
 					{},
 					OwnerLinkage,
@@ -1733,12 +1772,12 @@ namespace VeroScript
 					Unary.Location,
 					false,
 					false,
-						&bAmbiguous, IsConstAssignTarget(*Unary.Operand))
-						&& MethodDecl)
+					&bAmbiguous, bOperandReceiverConst)
+					&& MethodDecl)
 			{
 				std::unordered_map<std::string, std::string> OwnerSubst;
 				FSourceLocation DummyLocation = {};
-				const std::string& DeclOwner = OwnerLinkage.empty() ? OperandType : OwnerLinkage;
+				const std::string& DeclOwner = OwnerLinkage.empty() ? OperandOwnerType : OwnerLinkage;
 				TryBuildGenericOwnerSubst(DeclOwner, OwnerSubst, DummyLocation);
 				const std::string ReturnType = OwnerSubst.empty()
 					? MethodDecl->ReturnType

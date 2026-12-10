@@ -15,6 +15,13 @@ Gui owns widget trees, builders, attributes, events and ML/CSS. RmlUi is a separ
 
 Unified automatic, explicit and disabled selection rules are documented in [Service backend selection](../../../../../../../VeroScript/Resources/Docs/User/en-US/introduction.md#backend-selection).
 
+## Desktop interactions, base controls & Unicode 17.0.0 text editing (0.5.1)
+
+- **Desktop file drop & native file dialogs**: Platform, SDL3, and GUI support multi-file desktop drop (with optional logical coordinates, window-level fallback, modal scoping, and separate text drop) plus asynchronous parented Open/Save/Folder native file dialogs.
+- **Base keyboard & selection interactions**: Added in-window commands and shortcuts (respecting key consumption, IME, and modal scope), right-click/keyboard context menus, form labels (`LabelFor`/`SetLabelTarget`) and local `TabIndex` ordering, modal `Dialog` initial focus and default/cancel actions, and a shared virtualized multi-select model for `ListView`, `TableView`, and `TreeView`.
+- **Unicode 17.0.0 UAX #29 Extended Grapheme Cluster editing**: Text editing and cursor navigation in `TextBox` and `TextArea` operate on Unicode 17.0.0 extended grapheme clusters (aligned with SheenBidi 3.0.0) while preserving logical codepoint `Select(start, end)` intervals.
+- **Atomic resource snapshot switching**: `FContext::SwitchResourceSnapshot` validates and swaps resource snapshots atomically with rollback on failure.
+
 <!-- docs-navigation -->
 
 ---

@@ -1,6 +1,6 @@
 # VeroScriptPlatform — Fondations
 
-Platform définit les fenêtres, dimensions logiques／pixels, clavier, souris, tactile, texte UTF-8／IME et presse-papiers. Les contrats natifs ne dépendent ni de Core ni de SDL. Les adaptateurs de script facultatifs exposent `VS::Platform`.
+Platform définit les fenêtres, dimensions logiques/pixels, clavier, souris, tactile, texte UTF-8/IME et presse-papiers. Les contrats natifs ne dépendent ni de Core ni de SDL. Les adaptateurs de script facultatifs exposent `VS::Platform`.
 
 Les requêtes de capacités, de dimensions de fenêtre et d’état des entrées sont des méthodes const, utilisables dans une capture par valeur en lecture seule. La consommation d’événements, la remise à zéro des entrées et les changements de fenêtre nécessitent un récepteur modifiable ; utilisez `mutable` ou une capture par référence modifiable.
 
@@ -9,7 +9,7 @@ Créez les services sur le thread principal. Traitez la file native partagée un
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

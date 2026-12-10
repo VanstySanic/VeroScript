@@ -7,8 +7,8 @@ VeroScript は C++ ホストに埋め込むことができます。ホストは�
 Core は暗黙のインタープリタを提供しません。以下の例では別途配布される静的バイトコード VM を使用します。両方の SDK パッケージを検索して両方のターゲットにリンクし、エンジン設定または Session ごとに明示的に設定してください。リンクだけではバックエンドは選択されません。
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```

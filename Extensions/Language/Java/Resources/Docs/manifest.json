@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "module": "Extensions/Language/Java",
+  "user": [
+    {
+      "source": "User/{locale}/index.md",
+      "output": "{locale}/java/index.md"
+    }
+  ],
+  "developer": true
+}

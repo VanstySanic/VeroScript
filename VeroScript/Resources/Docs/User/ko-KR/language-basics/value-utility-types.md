@@ -159,6 +159,13 @@ for (auto& [key, value] : scores)
 
 스크립트 객체의 소멸이 시작되면 약한 참조 수명도 끝납니다. 소멸 중과 소멸 후 lock()은 null, expired()는 true를 반환합니다. 소멸자에서 this를 외부에 저장해도 객체가 되살아나지 않으며 이후 필드 및 메서드 접근은 거부됩니다. 호스트 객체는 기존 호스트 수명 계약을 따릅니다.
 
+## 0.5.1 소유권 및 `const` 규칙
+
+- `shared<T>`와 `handle<T>`는 명시적 생성(`shared<T>(value)` / `handle<T>(...)`)만 허용합니다.
+- `get()`은 래핑된 구조체에 대한 실제 참조를 반환하며, `handle<T>` / `shared<T>`는 메서드를 직접 전달합니다.
+- `weak<C>`에서 `weak<const C>`로의 확장이 지원되며, `const optional<T>` 및 `const weak<T>` 슬롯에서 `reset()`은 금지됩니다.
+- `readonly<T>`는 제거되었으며 2단계 `const`(`const T` / `weak<const C>`)로 대체됩니다.
+
 <!-- docs-navigation -->
 
 ---

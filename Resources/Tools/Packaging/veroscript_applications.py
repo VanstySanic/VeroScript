@@ -121,9 +121,25 @@ def stage_application_runtime(repo: Path, binaries: Path, root: Path,
 		records.append({"path": relative_file.as_posix(), "bytes": str(file.stat().st_size),
 						"sha256": digest, "mode": "0755" if relative_file == relative or bool(file.stat().st_mode & 0o100) else "0644"})
 	stdlib = [name for name in ("stdlib", "assets/stdlib") if (root / name).is_dir()]
+	extensions = {}
+	try:
+		cap_proc = subprocess.run([str(destination), "--runtime-capabilities"], capture_output=True, text=True, encoding="utf-8", timeout=15)
+		if cap_proc.returncode == 0 and cap_proc.stdout.strip():
+			caps = json.loads(cap_proc.stdout)
+			lp = caps.get("lockedProvisioning") if isinstance(caps, dict) else None
+			if isinstance(lp, dict) and lp.get("supported") is True:
+				with destination.open("rb") as stream:
+					exec_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+				extensions["lockedProvisioning"] = {
+					"formatVersion": lp.get("formatVersion", "0.1.1"),
+					"supported": True,
+					"executableSha256": exec_sha,
+				}
+	except Exception:
+		pass
 	descriptor = {"format": "veroscript-runtime", "formatVersion": "0.1.1", "applicationProtocol": "0.1.1",
 				  "target": target, "executable": relative.as_posix(), "stdlib": stdlib,
-				  "files": records, "extensions": {}}
+				  "files": records, "extensions": extensions}
 	(root / "veroscript-runtime.json").write_text(json.dumps(descriptor, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 	return True
 

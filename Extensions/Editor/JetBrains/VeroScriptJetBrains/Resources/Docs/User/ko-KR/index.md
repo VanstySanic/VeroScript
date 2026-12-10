@@ -69,7 +69,6 @@ attach/domain은 선택적 예상 ID를 받으며 로컬 Runtime/파일이 필�
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/ko-KR/debugging.md)
 
-
 ## 관리 메모리
 
 서로 일치하는 최신 Runtime 도구를 사용하면 LSP가 `std::memory` 완성, 호버 및 의미 색상을 제공합니다. 디버깅 일시 중지 중 변수 또는 감시에서 buffer나 view를 펼치면 `[byte_length]`, buffer의 `[object_id]` 및 사용 가능한 주소를 확인할 수 있습니다. 검사 항목은 읽기 전용이며 주소는 일시적인 관찰값입니다. 플러그인은 임의의 메모리 읽기나 쓰기를 제공하지 않습니다. 실행을 재개하면 변수 참조가 만료되므로 다음 중지 위치에서 다시 펼쳐야 합니다.

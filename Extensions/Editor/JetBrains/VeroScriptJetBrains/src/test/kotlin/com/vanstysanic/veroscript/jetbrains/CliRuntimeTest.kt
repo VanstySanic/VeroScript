@@ -26,7 +26,7 @@ class CliRuntimeTest {
 		val program = directory.resolve("main.vs")
 		try {
 			Files.writeString(aliases, "namespace Measures { export using Count = int64; " +
-				"export typedef Label = string; using Hidden = int; }\n")
+				"export typedef string Label; using Hidden = int; }\n")
 			Files.writeString(program, "import \"facade.vs\"; int main(){ Measures::Count count = 2147483648i64; " +
 				"Measures::Label label = \"aliases\"; print(count); print(label); return 0; }\n")
 			val build = ProcessBuilder(runtime.tool("").toString(), "--emit-package", library.toString(), aliases.toString())

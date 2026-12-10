@@ -15,6 +15,15 @@
 			return bOk;
 		}
 
+		bool InvokeBorrowedStringBuiltin(const EBuiltinId Builtin, const std::string& Text,
+			const FValue* const Arg1, const FValue* const Arg2, FValue& OutResult) noexcept override
+		{
+			return Guard([&]()
+			{
+				return Vm.EvalBorrowedStringBuiltin(Builtin, Text, Arg1, Arg2, OutResult);
+			});
+		}
+
 		bool InvokeNative(const std::uint16_t NativeIndex, const FValue* const Arguments,
 			const std::uint8_t ArgumentCount, FValue& OutResult) noexcept override
 		{

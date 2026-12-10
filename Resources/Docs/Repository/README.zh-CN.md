@@ -4,7 +4,7 @@
 
 [English](../../../README.md) · [Français](README.fr-FR.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · **简体中文** · [繁體中文](README.zh-TW.md)
 
-VeroScript 是一门跨平台、可嵌入的脚本语言，提供编译器、标准库、独立字节码虚拟机、可选的原生 JIT 及命令行工具。宿主可以使用 C++ 嵌入 API、C11 进程 ABI、Python 和 C# 绑定，以及 WebAssembly SDK。
+VeroScript 是一门跨平台、可嵌入的脚本语言，提供编译器、标准库、独立字节码虚拟机、可选的原生 JIT 及命令行工具。宿主可以使用 C++ 嵌入 API、C11 进程 ABI、Python、C# 与桌面 Java SDK、桌面及移动端多语言集成，以及 WebAssembly SDK。
 
 [官网](https://veroscript.org/) · [源码](https://github.com/VanstySanic/VeroScript)
 
@@ -22,10 +22,10 @@ VeroScript 仍处于早期开发阶段，新版本可能引入向后不兼容的
 
 | 部署方式 | 目标配置 |
 | --- | --- |
-| 桌面 Runtime 与 SDK | Windows（x86、x64、ARM64）、Linux（x64、ARM64）、macOS（x64、ARM64） |
-| 移动端嵌入 | Android 与 iOS 实验性适配器 |
+| 桌面 Runtime 与核心 SDK | Windows（x86、x64、ARM64）、Linux（x64、ARM64）、macOS（x64、ARM64） |
+| 宿主语言 SDK 与适配器 | C++、C（Interop）、Python、C#、Java（桌面 JVM），以及 [JavaScript、TypeScript、Lua、Rust 和 Visual Basic](../User/zh-CN/toolchain/source-adapters.md) |
+| 移动端嵌入 | Android 与 iOS 原生适配器，以及 C#、Visual Basic、Python、JavaScript/TypeScript（React Native）、Lua 和 Rust 移动端嵌入（实验性） |
 | 浏览器和 WebAssembly 宿主 | WebAssembly SDK |
-| 桌面语言集成 | [JavaScript、TypeScript、Lua、Rust 和 Visual Basic 下载](../User/zh-CN/toolchain/source-adapters.md) |
 
 包的提供范围与验收状态随产品和版本而异。对应指南、依赖和后端能力见[跨平台部署](../Overview/zh-CN/index.md#跨平台部署)。
 

@@ -47,8 +47,8 @@ namespace VeroScript
 
 	std::string VeroScriptParser::ParseReturnTypeName()
 	{
-		const bool bConst = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
-		if (bConst)
+		const bool bLeadingConst = Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
+		if (bLeadingConst)
 		{
 			Advance();
 		}
@@ -59,18 +59,20 @@ namespace VeroScript
 		{
 			return {};
 		}
+		bool bSlotConst = false;
+		FinalizeParsedDeclQualifiers(TypeName, bSlotConst, bLeadingConst, bCanonicalRef, false);
 		const bool bRef = bCanonicalRef || MatchSymbol("&");
 		if (bRef)
 		{
-			if (TypeName == "void")
+			if (TypeName == "void" || TypeName == "const void")
 			{
 				ReportErrorAt(Previous(), "void reference return type is invalid");
 				return {};
 			}
-			return bConst ? "const ref " + TypeName : "ref " + TypeName;
+			return bSlotConst ? "const ref " + TypeName : "ref " + TypeName;
 		}
-		// Top-level const on a by-value return has no observable script semantics,
-		// matching C++ call sites; retain const only when it qualifies a reference.
+		// Outermost slot const on a by-value return is stripped; leading object-level
+		// `const` (`const C`) is preserved and normalized by the compiler for value types.
 		return TypeName;
 	}
 
@@ -209,7 +211,7 @@ namespace VeroScript
 		// delegate<R[,A[,B]]> / multicast_delegate[[A[,B]]] (delegate.vs).
 		// Soft-listed so generic type apps parse even when soft injection is deferred.
 		// Soft-yield is by type-param arity only — non-generic `struct pair` can coexist.
-		return Name == "pair" || Name == "handle" || Name == "optional" || Name == "readonly" || Name == "type" || Name == "field_info" || Name == "method_info" || Name == "module_info" || Name == "function_info" || Name == "global_info" || Name == "enum_member_info" || Name == "source_node_info" || Name == "annotation_info" || Name == "annotation_argument_info" || Name == "comment_info" || Name == "annotation_definition_info" || Name == "weak" || Name == "delegate" || Name == "multicast_delegate";
+		return Name == "pair" || Name == "handle" || Name == "optional" || Name == "type" || Name == "field_info" || Name == "method_info" || Name == "module_info" || Name == "function_info" || Name == "global_info" || Name == "enum_member_info" || Name == "source_node_info" || Name == "annotation_info" || Name == "annotation_argument_info" || Name == "comment_info" || Name == "annotation_definition_info" || Name == "weak" || Name == "delegate" || Name == "multicast_delegate";
 	}
 
 	bool VeroScriptParser::IsInterfaceName(const std::string_view Name) const
@@ -536,7 +538,7 @@ namespace VeroScript
 			ReportErrorAt(Previous(), "parameter defaults are not allowed here");
 			return false;
 		}
-		if (Param.bIsRef && !Param.bIsConst)
+		if (Param.bIsRef && !Param.bIsConst && !Runtime::HasLeadingConstQualifier(Param.TypeName))
 		{
 			ReportErrorAt(Previous(), "mutable ref parameter cannot have a default value");
 			return false;
@@ -927,8 +929,10 @@ namespace VeroScript
 			}
 			if (bAtDeclaratorEnd && Context == EVariableInitializerContext::LocalValue)
 			{
-				ReportErrorId(Peek(), TypeName == "auto" ? "diag.auto_variable_requires_an_initializer"
-				                                       : "diag.local_variable_requires_an_initializer");
+				if (TypeName == "auto")
+				{
+					ReportErrorId(Peek(), "diag.auto_variable_requires_an_initializer");
+				}
 				return nullptr;
 			}
 			ReportErrorAt(Peek(), "expected '=' in variable declaration");

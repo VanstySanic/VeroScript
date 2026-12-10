@@ -3,6 +3,8 @@
 형식화된 Python 선언을 분석하고 호스트 Catalog를 만들며 VeroScript로 변환하는
 개발자를 위한 입구입니다. 전체 경계는 [Python SDK 문서](../../../../../Extensions/Language/Python/Resources/Docs/User/ko-KR/index.md)를 참조하십시오.
 
+## 권장 경로
+
 - [01: Python 소스 도구 파이프라인](01-python-source-tools.md)
 
 Python runtime SDK와 Python AOT backend는 서로 다른 실행 방식입니다.

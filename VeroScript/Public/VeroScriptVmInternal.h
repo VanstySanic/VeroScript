@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <string_view>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -73,6 +74,88 @@ namespace VeroScript::VmDetail
 				KeyOrder->pop_back();
 			}
 			throw;
+		}
+		return true;
+	}
+
+	// Lazily compact tombstone entries left by O(1) ordered_map.remove.
+	// Walks backwards so re-inserted keys retain their latest (tail) position.
+	template <typename TEntries, typename TOrder>
+	inline void CompactOrderedKeyOrder(const TEntries& Entries, TOrder& Order)
+	{
+		if (Order.size() == Entries.size())
+		{
+			return;
+		}
+		if (Entries.empty())
+		{
+			Order.clear();
+			if (Order.capacity() > 4096u)
+			{
+				Order.shrink_to_fit();
+			}
+			return;
+		}
+		std::unordered_set<const void*> SeenEntries;
+		SeenEntries.reserve(Entries.size());
+		TOrder Compacted;
+		Compacted.reserve(Entries.size());
+		for (std::size_t I = Order.size(); I-- > 0;)
+		{
+			const auto It = Entries.find(Order[I]);
+			if (It != Entries.end() && SeenEntries.insert(static_cast<const void*>(std::addressof(It->second))).second)
+			{
+				Compacted.push_back(std::move(Order[I]));
+			}
+		}
+		std::reverse(Compacted.begin(), Compacted.end());
+		Order.swap(Compacted);
+		if (Order.capacity() > std::max<std::size_t>(256u, Order.size() * 4u))
+		{
+			Order.shrink_to_fit();
+		}
+	}
+
+	inline void CompactOrderedMap(FOrderedMap& Map)
+	{
+		CompactOrderedKeyOrder(Map.IntEntries, Map.IntKeyOrder);
+		CompactOrderedKeyOrder(Map.UIntEntries, Map.UIntKeyOrder);
+		CompactOrderedKeyOrder(Map.Int64Entries, Map.Int64KeyOrder);
+		CompactOrderedKeyOrder(Map.UInt64Entries, Map.UInt64KeyOrder);
+		CompactOrderedKeyOrder(Map.StrEntries, Map.StrKeyOrder);
+		CompactOrderedKeyOrder(Map.WStrEntries, Map.WStrKeyOrder);
+		CompactOrderedKeyOrder(Map.EnumEntries, Map.EnumKeyOrder);
+	}
+
+	// O(1) amortized remove for value-keyed ordered_map buckets.
+	// Amortizes compaction at >=2x tombstones and clears immediately when empty.
+	template <typename TEntries, typename TOrder, typename TKey>
+	inline bool EraseOrderedValueKey(const FOrderedMapHandle& Handle,
+	    TEntries& Entries, TOrder& Order, const TKey& Key, FValue& OutRemoved,
+	    std::vector<std::weak_ptr<FOrderedMap>>& DirtyOrderedMaps)
+	{
+		const auto It = Entries.find(Key);
+		if (It == Entries.end())
+		{
+			return false;
+		}
+		OutRemoved = std::move(It->second);
+		Entries.erase(It);
+		if (Entries.empty())
+		{
+			Order.clear();
+			if (Order.capacity() > 4096u)
+			{
+				Order.shrink_to_fit();
+			}
+		}
+		else if (Order.size() >= 64u && Order.size() >= Entries.size() * 2u)
+		{
+			CompactOrderedKeyOrder(Entries, Order);
+		}
+		else if (Order.size() == Entries.size() + 1u)
+		{
+			DirtyOrderedMaps.push_back(Handle);
 		}
 		return true;
 	}

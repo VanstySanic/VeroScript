@@ -53,7 +53,6 @@
 - [23：建置程式庫與應用程式](toolchain/23-application-build.md)
 - [24：集合、導覽與對話方塊](toolchain/24-gui-collections.md)
 
-
 ### 第五階段：標準化項目
 
 - [14：使用 `std` 標準命名空間](advanced/14-standard-namespace.md)

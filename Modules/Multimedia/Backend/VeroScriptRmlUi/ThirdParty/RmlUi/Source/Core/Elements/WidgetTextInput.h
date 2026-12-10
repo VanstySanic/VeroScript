@@ -15,12 +15,20 @@ class TextInputHandler;
 class WidgetTextInputContext;
 struct TextSelectionState;
 
+struct GraphemeBoundaryCallbacks {
+	size_t (*next_boundary)(const char* utf8, size_t size, size_t offset) = nullptr;
+	size_t (*prev_boundary)(const char* utf8, size_t size, size_t offset) = nullptr;
+	bool (*is_boundary)(const char* utf8, size_t size, size_t offset) = nullptr;
+	size_t (*snap_boundary)(const char* utf8, size_t size, size_t offset, bool forward) = nullptr;
+};
+
 /**
     An abstract widget for editing and navigating around a text field.
  */
 
 class WidgetTextInput : public EventListener {
 public:
+	static void SetGraphemeBoundaryCallbacks(const GraphemeBoundaryCallbacks& callbacks);
 	WidgetTextInput(ElementFormControl* parent);
 	virtual ~WidgetTextInput();
 

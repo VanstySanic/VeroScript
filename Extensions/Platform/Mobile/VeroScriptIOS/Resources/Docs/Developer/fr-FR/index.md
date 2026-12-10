@@ -12,7 +12,6 @@ iOS exige macOS/Xcode, trois slices et vérification `LC_BUILD_VERSION`/CPU/iOS 
 
 [Documentation utilisateur](../../User/fr-FR/index.md)
 
-
 ## Ressources et localisation mobiles
 
 L’inventaire commun des catalogues mobiles, leurs chemins de déploiement et leur chargement explicite sont décrits dans [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/fr-FR/index.md#mobile-localization).

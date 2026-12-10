@@ -72,5 +72,4 @@ See [Editor integration maintenance](../../../../../../../../Resources/Docs/Deve
 
 Use the publisher declared in `package.json`; the GUI dependency must match the base extension identity. Ship the root README as the extension Details page, without links to excluded repository files. Only `extension/readme.md` is exempt from the functional package documentation filter. Marketplace publication requires access to that registered publisher and completed acceptance gates; a manifest change does not register the publisher.
 
-
 [en-US](../../User/en-US/index.md) · [Documentation](../../README.md)

@@ -19,6 +19,7 @@
 #include "../Internal/VeroScriptSignatureHelp.h"
 #include "../Internal/VeroScriptToolingCompile.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -84,6 +85,40 @@ namespace
 
 	private:
 		std::string Base;
+	};
+	class FGeneratedParseCancelProcessor final : public ICompileProcessor
+	{
+	public:
+		explicit FGeneratedParseCancelProcessor(std::shared_ptr<std::atomic<bool>> InGenerated)
+		    : Generated(std::move(InGenerated))
+		{
+		}
+
+		void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+		{
+			if (Context.Phase == ECompileProcessingPhase::ActiveSource)
+			{
+				if (Context.Source->Text.find("/*w5-cancel-shift*/") != std::string::npos)
+				{
+					Output.EditSource({Context.Source->Id, 0, 0, {}}, "// w5 generated shift\n\n");
+				}
+				return;
+			}
+			std::string Declaration =
+			    "/// Generated reader documentation.\n"
+			    "struct Generated{int Read(fn()->int callback=[]()->int{"
+			    "Palette::Shade shade=Palette::Shade();";
+			for (std::size_t I = 0; I < 32; ++I)
+			{
+				Declaration += "shade.value=19;";
+			}
+			Declaration += "return shade.value;}){return callback();}};";
+			Output.AddDeclaration({Context.ModuleId, "", "", Context.Snapshot}, std::move(Declaration));
+			Generated->store(true, std::memory_order_release);
+		}
+
+	private:
+		std::shared_ptr<std::atomic<bool>> Generated;
 	};
 	struct FTemporarySource
 	{
@@ -808,6 +843,197 @@ d.subscriptions=array<std::compiler::subscription>{s};reg.register_processor(d,c
 	{
 		std::cerr << MetadataCompile.Error.Message << '\n';
 		return EXIT_FAILURE;
+	}
+	{
+		// W5: Deterministic cancellation checkpoints during generated declaration parsing
+		// (qualified types, default-parameter lambdas, and ActiveSource line maps) across
+		// real Tooling requests (semantic tokens, outline, diagnostics, hover) and retry.
+		auto Generated = std::make_shared<std::atomic<bool>>(false);
+		auto CancelRegistry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "tooling.test.w5-generated-parse-cancel";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::ActiveSource) |
+		    CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Operations = CompileOperationMask(ECompileOperation::EditSource) |
+		    CompileOperationMask(ECompileOperation::AddDeclaration);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module, AnnotationAllTargets, "", "", {},
+		    CompilePhaseMask(ECompileProcessingPhase::ActiveSource) |
+		        CompilePhaseMask(ECompileProcessingPhase::Types)});
+		Desc.Factory = [Generated]
+		{
+			return std::make_unique<FGeneratedParseCancelProcessor>(Generated);
+		};
+		std::string CancelRegError;
+		if (!Expect(CancelRegistry->Register(std::move(Desc), CancelRegError),
+		        "register W5 generated parse cancellation processor"))
+		{
+			return EXIT_FAILURE;
+		}
+		CancelRegistry->Freeze();
+
+		const std::string ValidSource =
+		    "/*w5-cancel-shift*/\n"
+		    "struct Palette { struct Shade { int value; }; };\n"
+		    "void main() { Generated g = Generated(); g.Read(); }\n";
+		const std::string ErrorSource =
+		    "/*w5-cancel-shift*/\n"
+		    "struct Palette { struct Shade { int value; }; };\n"
+		    "void main() { Generated g = Generated(); print(unknown_symbol); }\n";
+		const std::string Path = "w5-generated-parse-cancel.vs";
+
+		FWorkspaceOptions CancelOptions;
+		CancelOptions.CompileProcessing.Registry = CancelRegistry;
+		VeroScriptWorkspace CancelWorkspace;
+		CancelWorkspace.SetOptions(CancelOptions);
+		CancelWorkspace.OpenDocument(Path, ValidSource);
+
+		// 1. SemanticTokensDocument cancellation at deterministic generated-parse checkpoints.
+		bool bSemanticCancelledInParser = false;
+		for (const std::size_t Checkpoint : {1, 2, 4, 8, 16, 32, 64, 128, 256})
+		{
+			Generated->store(false, std::memory_order_release);
+			std::size_t Checks = 0;
+			bool bRequested = false;
+			bool bExitedParser = false;
+			FSemanticTokensOptions SemOpts;
+			SemOpts.ShouldCancel = [&]()
+			{
+				bRequested = bRequested || (Generated->load(std::memory_order_acquire) && ++Checks == Checkpoint);
+				return bRequested;
+			};
+			SemOpts.RecordStage = [&](std::string_view Stage, double)
+			{
+				bExitedParser |= bRequested && Stage == "parse";
+			};
+			const auto Cancelled = CancelWorkspace.SemanticTokensDocument(Path, SemOpts);
+			if (Cancelled.bCancelled)
+			{
+				if (!Expect(!Cancelled.bSuccess && !Cancelled.Snapshot && Cancelled.Tokens.empty(),
+				        "W5 cancelled semantic tokens never publish partial tokens or cache incomplete snapshots"))
+				{
+					return EXIT_FAILURE;
+				}
+				if (bExitedParser)
+				{
+					bSemanticCancelledInParser = true;
+					break;
+				}
+			}
+		}
+		if (!Expect(bSemanticCancelledInParser,
+		        "W5 semantic tokens unwinds generated declaration parser at a deterministic checkpoint"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto RetriedSemantic = CancelWorkspace.SemanticTokensDocument(Path);
+		if (!Expect(RetriedSemantic.bSuccess && !RetriedSemantic.bCancelled && !RetriedSemantic.Tokens.empty() &&
+		            RetriedSemantic.Snapshot && Detail::IsSemanticQuerySnapshotCurrent(RetriedSemantic.Snapshot),
+		        "W5 retried semantic tokens succeed on the same workspace session after cancellation"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 2. AnalyzeDocument (diagnostics) cancellation during generated parse + retry with source-map check.
+		CancelWorkspace.UpdateDocument(Path, ErrorSource);
+		bool bAnalyzeCancelledInParser = false;
+		for (const std::size_t Checkpoint : {1, 2, 4, 8, 16, 32, 64, 128, 256})
+		{
+			Generated->store(false, std::memory_order_release);
+			std::size_t Checks = 0;
+			bool bRequested = false;
+			bool bExitedParser = false;
+			try
+			{
+				const FAnalysisControlScope Control(
+				    [&]()
+				    {
+					    bRequested = bRequested || (Generated->load(std::memory_order_acquire) && ++Checks == Checkpoint);
+					    return bRequested;
+				    },
+				    [&](std::string_view Stage, double)
+				    {
+					    bExitedParser |= bRequested && Stage == "parse";
+				    });
+				(void)CancelWorkspace.AnalyzeDocument(Path);
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				if (bExitedParser)
+				{
+					bAnalyzeCancelledInParser = true;
+					break;
+				}
+			}
+		}
+		if (!Expect(bAnalyzeCancelledInParser,
+		        "W5 diagnostics analysis unwinds generated declaration parser at a deterministic checkpoint"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto RetriedAnalyze = CancelWorkspace.AnalyzeDocument(Path);
+		if (!Expect(!RetriedAnalyze.bSuccess && !RetriedAnalyze.Diagnostics.empty() &&
+		            RetriedAnalyze.Diagnostics.front().Code == "diag.parameter_default_must_be_a_literal",
+		        "W5 retried diagnostics report expected generated semantic error cleanly after cancellation"))
+		{
+			return EXIT_FAILURE;
+		}
+
+		// 3. OutlineDocument and HoverDocument cancellation during generated parse + retry.
+		CancelWorkspace.UpdateDocument(Path, ValidSource);
+		bool bHoverCancelledInParser = false;
+		for (const std::size_t Checkpoint : {1, 2, 4, 8, 16, 32, 64, 128, 256})
+		{
+			Generated->store(false, std::memory_order_release);
+			std::size_t Checks = 0;
+			bool bRequested = false;
+			bool bExitedParser = false;
+			try
+			{
+				const FAnalysisControlScope Control(
+				    [&]()
+				    {
+					    bRequested = bRequested || (Generated->load(std::memory_order_acquire) && ++Checks == Checkpoint);
+					    return bRequested;
+				    },
+				    [&](std::string_view Stage, double)
+				    {
+					    bExitedParser |= bRequested && Stage == "parse";
+				    });
+				(void)CancelWorkspace.HoverDocument(Path, At(ValidSource, "g.Read", 3));
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				if (bExitedParser)
+				{
+					bHoverCancelledInParser = true;
+					break;
+				}
+			}
+		}
+		if (!Expect(bHoverCancelledInParser,
+		        "W5 hover query unwinds generated declaration parser at a deterministic checkpoint"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto RetriedOutline = CancelWorkspace.OutlineDocument(Path);
+		const bool bHasPalette = std::any_of(RetriedOutline.Symbols.begin(), RetriedOutline.Symbols.end(),
+		    [](const FOutlineSymbol& Symbol)
+		    {
+			    return Symbol.Name == "Palette" && Symbol.Range.StartLine == 2;
+		    });
+		if (!Expect(RetriedOutline.bSuccess && bHasPalette,
+		        "W5 retried outline preserves mapped physical line after cancellation"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto RetriedHover = CancelWorkspace.HoverDocument(Path, At(ValidSource, "Generated g", 2));
+		if (!Expect(RetriedHover.bSuccess &&
+		            RetriedHover.Contents.find("Generated reader documentation.") != std::string::npos,
+		        "W5 retried hover resolves generated declaration documentation after cancellation"))
+		{
+			return EXIT_FAILURE;
+		}
 	}
 	return EXIT_SUCCESS;
 }

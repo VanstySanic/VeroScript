@@ -26,7 +26,7 @@ These file/directory loader rules apply to explicit paths, separately from modul
 
 C++ uses `SetJitBackendPath`; C uses `vs_interop_session_set_jit_backend` and `vs_interop_session_get_jit_backend_info`; C# uses `SetJitBackend` and `GetJitBackendInfo`; Python uses `set_jit_backend` and `get_jit_backend_info`. Choose the execution policy separately. The module stays loaded while factories, instances, workers or retained executable artifacts need it.
 
-The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.4.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
+The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.5.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 

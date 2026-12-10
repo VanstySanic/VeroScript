@@ -790,12 +790,6 @@
 			{
 				Hit.DeclarationRange.End = VarDecl.Initializer->SourceRange.Begin;
 			}
-			else if (VarDecl.Initializer)
-			{
-				// Synthetic initializers without source bounds cannot delimit a
-				// declaration header reliably; retain the original AST location.
-				Hit.DeclarationRange = {};
-			}
 			Hit.Detail = VarDecl.bIsConst ? "const " : "";
 			std::string TypeName = VarDecl.TypeName;
 			if (TypeName == "auto" && VarDecl.Initializer)
@@ -2164,8 +2158,29 @@
 			const auto Header = std::string_view(Map->PreprocessedSource).substr(Range.Begin, Range.End - Range.Begin);
 			FQueryLexer Lexer(Header, Range.SourceId);
 			const auto& Tokens = Lexer.Tokenize();
+			std::size_t ScanEnd = Tokens.size();
+			{
+				unsigned Depth = 0;
+				for (std::size_t Index = 0; Index < Tokens.size(); ++Index)
+				{
+					const auto& Lex = Tokens[Index].Lexeme;
+					if (Lex == "(" || Lex == "[" || Lex == "{" || Lex == "<")
+					{
+						++Depth;
+					}
+					else if ((Lex == ")" || Lex == "]" || Lex == "}" || Lex == ">") && Depth > 0)
+					{
+						--Depth;
+					}
+					else if (Depth == 0 && Tokens[Index].Kind == ETokenKind::Symbol && Lex == "=")
+					{
+						ScanEnd = Index;
+						break;
+					}
+				}
+			}
 			unsigned Brackets = 0;
-			for (std::size_t Index = Tokens.size(); Index-- > 0;)
+			for (std::size_t Index = ScanEnd; Index-- > 0;)
 			{
 				const auto& Token = Tokens[Index];
 				if (Token.Lexeme == "]")

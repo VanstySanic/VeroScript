@@ -66,11 +66,11 @@ Core는 해석과 활성 상태 필터링이 끝난 불변 스냅샷을 받고 �
 
 ## 백엔드 선택과 환경 어댑터
 
-`VeroScriptBackendSelection.h`는 `ResolveBackendSelection`, `SelectServiceBackend`, `ResolveExecutionBackends`를 정의합니다. 요청을 생략하면 `SelectedBackends`를 상속하고 저장된 빈 값은 `none`을 뜻합니다. 명시적인 `auto`는 구성된 선택을 재정의합니다. 후보를 ID 순으로 정렬하고 빈 ID, 예약 ID, 중복 ID를 거부합니다. 자동 후보 재시도는 팩터리 생성／준비 실패에만 적용됩니다. 취소는 전파되며 실행 중인 작업을 재실행하지 않습니다.
+`VeroScriptBackendSelection.h`는 `ResolveBackendSelection`, `SelectServiceBackend`, `ResolveExecutionBackends`를 정의합니다. 요청을 생략하면 `SelectedBackends`를 상속하고 저장된 빈 값은 `none`을 뜻합니다. 명시적인 `auto`는 구성된 선택을 재정의합니다. 후보를 ID 순으로 정렬하고 빈 ID, 예약 ID, 중복 ID를 거부합니다. 자동 후보 재시도는 팩터리 생성/준비 실패에만 적용됩니다. 취소는 전파되며 실행 중인 작업을 재실행하지 않습니다.
 
 `FBackendSelectionResult`는 `Selected`, `Disabled`, `Unavailable`, `Failed`와 `BackendId`, 거부된 시도, 오류를 보존합니다. 선택적 자동 서비스가 없어도 환경 구성이 성공할 수 있으므로 성공 여부와 반환된 팩터리를 함께 확인합니다. `FInstalledEnvironment::GetBackendCandidates`는 메타데이터만 읽고 비활성 패키지를 제외합니다. `LoadJitBackend` / `LoadVmBackend`는 선택 결과를 선택적으로 반환하며 `BackendDiagnostics`는 사용할 수 없는 자동 제공자 모듈의 진단을 보존합니다.
 
-`FModuleEnvironmentDesc`는 `SelectedBackends`, `ServiceProviders`, `BackendDiagnostics`, `ExecutionBackends`를 전달합니다. 패키지 어댑터는 불변 해석 콜백과 `ExecutionBackends.Identity`를 제공하고 설치 스냅샷과 코드 소유권을 유지합니다. `AnalysisOnly`는 실행 해석기를 등록하지 않습니다. `FNativeServiceProviderDesc`는 선택 헤더에 선언되며 네이티브 도우미는 생성 전에 서비스／백엔드／계약／버전을 확인합니다. C, C++, C#, Python은 네이티브 Session 해석을 공유하며 별도 패키지 검색을 구현하지 않습니다.
+`FModuleEnvironmentDesc`는 `SelectedBackends`, `ServiceProviders`, `BackendDiagnostics`, `ExecutionBackends`를 전달합니다. 패키지 어댑터는 불변 해석 콜백과 `ExecutionBackends.Identity`를 제공하고 설치 스냅샷과 코드 소유권을 유지합니다. `AnalysisOnly`는 실행 해석기를 등록하지 않습니다. `FNativeServiceProviderDesc`는 선택 헤더에 선언되며 네이티브 도우미는 생성 전에 서비스/백엔드/계약/버전을 확인합니다. C, C++, C#, Python은 네이티브 Session 해석을 공유하며 별도 패키지 검색을 구현하지 않습니다.
 
 `ResolveExecutionBackends`는 확정 전에 출력 사본을 준비합니다. 명시적인 `VmBackendFactory` / `VmBackendPath`가 환경보다 우선하고 팩터리, 경로, 명시적 해제는 서로 배타적입니다. `FallbackVmBackendFactory` / `FallbackVmBackendPath`는 제품 조립 입력이며 자동 선택으로 사용할 VM이 없을 때만 적용됩니다. 명시적 선택 실패나 비활성화를 대체하지 않습니다. `bDisableJitBackend`는 환경 JIT 기본값을 차단합니다. Session은 제품 대체 VM을 보존하며 `SetFallbackVmBackendFactory`로 변경하고 실행 전 `SetVmBackendPath("auto")`로 복원할 수 있습니다. JIT를 포함한 실행 시작 시 VM 도메인이 고정되며 Clear/reload로 해제되지 않습니다. 팩터리, 인스턴스, 보존 코드가 살아 있는 동안 모듈과 환경 소유자를 유지합니다.
 

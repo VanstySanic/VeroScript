@@ -440,14 +440,46 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					ClearTypeParams();
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
 				if (bHasError)
 				{
 					ClearTypeParams();
 					return false;
 				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 				if (!ParseParamArraySuffix(Param.TypeName))
 				{
 					ClearTypeParams();
@@ -1028,10 +1060,45 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
-				if (bHasError || !ParseParamArraySuffix(Param.TypeName) || !MatchOptionalTrailingRefAmpersand(Param.bIsRef) || !ParseOptionalParamVariadic(Param, true))
+				if (bHasError)
+				{
+					return false;
+				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
+				if (!ParseParamArraySuffix(Param.TypeName) || !MatchOptionalTrailingRefAmpersand(Param.bIsRef) || !ParseOptionalParamVariadic(Param, true))
 				{
 					return false;
 				}
@@ -2475,6 +2542,10 @@ namespace VeroScript
 			// member name is never followed by '(' in enum bodies.
 			FDeclMeta MemberMeta;
 			TryParseAnnotations(MemberMeta);
+			if (bHasError)
+			{
+				return false;
+			}
 			if (!Match(ETokenKind::Identifier))
 			{
 				ReportErrorAt(Peek(), "expected enum member name");
@@ -2614,33 +2685,122 @@ namespace VeroScript
 		return true;
 	}
 
-	bool VeroScriptParser::ParseUsingDecl(const bool bExported, FDeclMeta DeclMeta)
+	bool VeroScriptParser::ParseUsingDecl(const bool bExported, FDeclMeta DeclMeta,
+	    std::vector<std::string> PrefixTypeParams, FTemplateParameterList PrefixTemplateParameters)
 	{
 		const FSourceLocation Location = Peek().Location;
 		if (!Match(ETokenKind::Keyword) || (Previous().Lexeme != "using" && Previous().Lexeme != "typedef"))
 		{
 			return false;
 		}
-		const char* const KeywordNoun = Previous().Lexeme == "typedef" ? "typedef" : "using";
+		const bool bIsTypedef = Previous().Lexeme == "typedef";
+		const char* const KeywordNoun = bIsTypedef ? "typedef" : "using";
 
-		if (!Match(ETokenKind::Identifier))
+		// Bring alias template parameters into scope while parsing the target type.
+		const auto SavedTypeParams = ActiveTypeParams;
+		const auto SavedValueParams = ActiveValueParams;
+		struct FTemplateParamScopeGuard
 		{
-			ReportErrorAt(Peek(), std::string("expected type alias name after ") + KeywordNoun);
-			return false;
+			std::unordered_set<std::string>& TypeParamsRef;
+			std::unordered_map<std::string, FTemplateParameter>& ValueParamsRef;
+			const std::unordered_set<std::string>& SavedTypes;
+			const std::unordered_map<std::string, FTemplateParameter>& SavedValues;
+			~FTemplateParamScopeGuard()
+			{
+				TypeParamsRef = SavedTypes;
+				ValueParamsRef = SavedValues;
+			}
+		} TemplateParamGuard{ActiveTypeParams, ActiveValueParams, SavedTypeParams, SavedValueParams};
+
+		std::vector<std::string> EffectiveTypeParams = PrefixTypeParams;
+		std::vector<std::string> EffectiveDefaults;
+		if (!PrefixTemplateParameters.IsEmpty())
+		{
+			EffectiveTypeParams.clear();
+			for (const auto& Param : PrefixTemplateParameters.GetParameters())
+			{
+				EffectiveTypeParams.push_back(Param.Name);
+				EffectiveDefaults.push_back(Param.Kind == ETemplateParameterKind::Type
+				        ? Param.DefaultTypeName
+				        : Param.DefaultSource);
+				if (Param.Kind == ETemplateParameterKind::Type)
+				{
+					ActiveTypeParams.insert(Param.Name);
+				}
+				else
+				{
+					ActiveValueParams[Param.Name] = Param;
+				}
+			}
 		}
-		const std::string AliasName = QualifyTypeDeclName(std::string(Previous().Lexeme));
-
-		if (!MatchSymbol("="))
+		else
 		{
-			ReportErrorAt(Peek(), std::string("expected '=' in ") + KeywordNoun + " declaration");
-			return false;
+			for (const std::string& Name : EffectiveTypeParams)
+			{
+				ActiveTypeParams.insert(Name);
+			}
 		}
 
-		const std::string TargetTypeName = ParseTypeName();
-		if (bHasError || TargetTypeName.empty())
+		std::string SimpleAliasName;
+		std::string TargetTypeName;
+		if (bIsTypedef)
 		{
-			ReportErrorAt(Peek(), std::string("expected type after '=' in ") + KeywordNoun + " declaration");
-			return false;
+			// Reject legacy `typedef Alias = Type;` with an explicit migration diagnostic.
+			if (Check(ETokenKind::Identifier) && Current + 1 < Tokens.size() &&
+			    Tokens[Current + 1].Kind == ETokenKind::Symbol && Tokens[Current + 1].Lexeme == "=")
+			{
+				ReportErrorAt(Peek(),
+				    "legacy 'typedef Alias = Type;' syntax is removed; use 'typedef Type Alias;' or 'using Alias = Type;'");
+				return false;
+			}
+			TargetTypeName = ParseTypeName();
+			if (bHasError || TargetTypeName.empty())
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected target type after typedef");
+				}
+				return false;
+			}
+			if (!Match(ETokenKind::Identifier))
+			{
+				ReportErrorAt(Peek(), "expected type alias name after target type in typedef declaration");
+				return false;
+			}
+			SimpleAliasName.assign(Previous().Lexeme);
+			if (CheckSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				return false;
+			}
+		}
+		else
+		{
+			if (!Match(ETokenKind::Identifier))
+			{
+				ReportErrorAt(Peek(), "expected type alias name after using");
+				return false;
+			}
+			SimpleAliasName.assign(Previous().Lexeme);
+			if (CheckSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				return false;
+			}
+			if (!MatchSymbol("="))
+			{
+				ReportErrorAt(Peek(), "expected '=' in using declaration");
+				return false;
+			}
+			TargetTypeName = ParseTypeName();
+			if (bHasError || TargetTypeName.empty())
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected type after '=' in using declaration");
+				}
+				return false;
+			}
 		}
 
 		if (!MatchSymbol(";"))
@@ -2649,13 +2809,17 @@ namespace VeroScript
 			return false;
 		}
 
+		const std::string AliasName = QualifyTypeDeclName(SimpleAliasName);
 		FTypeAliasDecl AliasDecl;
+		AliasDecl.TemplateParameters = std::move(PrefixTemplateParameters);
+		AliasDecl.TypeParams = std::move(EffectiveTypeParams);
+		AliasDecl.TypeParamDefaults = std::move(EffectiveDefaults);
 		AliasDecl.Name = AliasName;
 		AliasDecl.TypeName = TargetTypeName;
 		AliasDecl.ModulePath = std::string(FileLabel);
 		AliasDecl.bExported = bExported;
 		AliasDecl.Location = Location;
-		AliasDecl.Scope = MakeTypeScope(AliasName, 0);
+		AliasDecl.Scope = MakeTypeScope(AliasName, AliasDecl.TypeParams.size());
 		AliasDecl.DeclarationContext = CaptureDeclarationContext();
 		AliasDecl.Scope.Kind = "alias";
 		AliasDecl.Scope.bExported = bExported;
@@ -2913,9 +3077,10 @@ namespace VeroScript
 
 			if (Check(ETokenKind::Keyword) && (Peek().Lexeme == "using" || Peek().Lexeme == "typedef"))
 			{
-				if ((!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
+				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
+				if (bUsingNamespace && (!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
 				{
-					ReportErrorAt(Peek(), "template prefix is not supported on using/typedef declarations");
+					ReportErrorAt(Peek(), "template prefix is not supported on using namespace directives");
 					if (!RecoverAfterDeclarationError())
 					{
 						ActiveNamespacePrefix = PreviousPrefix;
@@ -2923,7 +3088,6 @@ namespace VeroScript
 					}
 					continue;
 				}
-				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
 				if (bUsingNamespace && !PendingDeclMeta.empty())
 				{
 					ReportErrorAt(Peek(), "annotations are not supported on using namespace directives");
@@ -2944,7 +3108,10 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported, std::move(PendingDeclMeta))))
+				if (!(bUsingNamespace
+				        ? ParseUsingNamespaceDecl()
+				        : ParseUsingDecl(bExported, std::move(PendingDeclMeta),
+				              std::move(PrefixTypeParams), std::move(PrefixTemplateParameters))))
 				{
 					if (!RecoverAfterDeclarationError())
 					{
@@ -3823,10 +3990,45 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				TryParseAnnotations(Param.DeclMeta);
+				if (bHasError)
+				{
+					if (bCollectMultipleErrors)
+					{
+						int Depth = 0;
+						while (!IsAtEnd())
+						{
+							if (CheckSymbol("(") || CheckSymbol("[") || CheckSymbol("{"))
+							{
+								++Depth;
+							}
+							else if (CheckSymbol(")") || CheckSymbol("]") || CheckSymbol("}"))
+							{
+								if (Depth == 0) break;
+								--Depth;
+							}
+							else if (Depth == 0 && CheckSymbol(","))
+							{
+								break;
+							}
+							Advance();
+						}
+						bHasError = false;
+						Error = {};
+						continue;
+					}
+					return false;
+				}
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				Param.TypeName = ParseTypeName();
-				if (bHasError || Param.TypeName.empty() || !ParseParamArraySuffix(Param.TypeName) || !MatchOptionalTrailingRefAmpersand(Param.bIsRef) || !ParseOptionalParamVariadic(Param, true))
+				if (bHasError || Param.TypeName.empty())
+				{
+					return false;
+				}
+				FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
+				if (!ParseParamArraySuffix(Param.TypeName) || !MatchOptionalTrailingRefAmpersand(Param.bIsRef) || !ParseOptionalParamVariadic(Param, true))
 				{
 					return false;
 				}
@@ -3887,27 +4089,71 @@ namespace VeroScript
 		{
 			return nullptr;
 		}
-		const char* const KeywordNoun = Previous().Lexeme == "typedef" ? "typedef" : "using";
-		if (!Match(ETokenKind::Identifier))
+		const bool bIsTypedef = Previous().Lexeme == "typedef";
+		const char* const KeywordNoun = bIsTypedef ? "typedef" : "using";
+		std::string AliasName;
+		std::string TargetTypeName;
+		if (bIsTypedef)
 		{
-			ReportErrorAt(Peek(), std::string("expected type alias name after ") + KeywordNoun);
-			return nullptr;
+			if (Check(ETokenKind::Identifier) && Current + 1 < Tokens.size() &&
+			    Tokens[Current + 1].Kind == ETokenKind::Symbol && Tokens[Current + 1].Lexeme == "=")
+			{
+				ReportErrorAt(Peek(),
+				    "legacy 'typedef Alias = Type;' syntax is removed; use 'typedef Type Alias;' or 'using Alias = Type;'");
+				return nullptr;
+			}
+			TargetTypeName = ParseTypeName();
+			if (bHasError || TargetTypeName.empty())
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected target type after typedef");
+				}
+				return nullptr;
+			}
+			if (!Match(ETokenKind::Identifier))
+			{
+				ReportErrorAt(Peek(), "expected type alias name after target type in typedef declaration");
+				return nullptr;
+			}
+			AliasName.assign(Previous().Lexeme);
+			if (CheckSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				return nullptr;
+			}
 		}
-		const std::string AliasName(Previous().Lexeme);
+		else
+		{
+			if (!Match(ETokenKind::Identifier))
+			{
+				ReportErrorAt(Peek(), "expected type alias name after using");
+				return nullptr;
+			}
+			AliasName.assign(Previous().Lexeme);
+			if (CheckSymbol("<"))
+			{
+				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				return nullptr;
+			}
+			if (!MatchSymbol("="))
+			{
+				ReportErrorAt(Peek(), "expected '=' in using declaration");
+				return nullptr;
+			}
+			TargetTypeName = ParseTypeName();
+			if (bHasError || TargetTypeName.empty())
+			{
+				if (!bHasError)
+				{
+					ReportErrorAt(Peek(), "expected type after '=' in using declaration");
+				}
+				return nullptr;
+			}
+		}
 		if (ActiveTypeParams.count(AliasName) != 0 || ActiveValueParams.count(AliasName) != 0)
 		{
 			ReportErrorAt(Previous(), "type declaration shadows an active generic parameter");
-			return nullptr;
-		}
-		if (!MatchSymbol("="))
-		{
-			ReportErrorAt(Peek(), std::string("expected '=' in ") + KeywordNoun + " declaration");
-			return nullptr;
-		}
-		const std::string TargetTypeName = ParseTypeName();
-		if (bHasError || TargetTypeName.empty())
-		{
-			ReportErrorAt(Peek(), std::string("expected type after '=' in ") + KeywordNoun + " declaration");
 			return nullptr;
 		}
 		if (!MatchSymbol(";"))

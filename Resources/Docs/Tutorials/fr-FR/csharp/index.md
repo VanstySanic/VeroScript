@@ -3,6 +3,8 @@
 Ce module montre comment transformer des déclarations C# en contrat VeroScript,
 code d'enregistrement et pont AOT. Consultez la [documentation du SDK C#](../../../../../Extensions/Language/CSharp/Resources/Docs/User/fr-FR/index.md).
 
+## Parcours recommandé
+
 - [01 : Générer les artefacts de liaison C#](01-csharp-source-tools.md)
 
 <!-- docs-navigation -->

@@ -5,6 +5,8 @@ Python typées, produire un catalogue hôte ou convertir du Python en VeroScript
 Consultez la [documentation du SDK Python](../../../../../Extensions/Language/Python/Resources/Docs/User/fr-FR/index.md)
 pour les limites complètes.
 
+## Parcours recommandé
+
 - [01 : Construire une chaîne d'outils Python](01-python-source-tools.md)
 
 Le SDK runtime Python et le backend Python AOT sont des choix d'exécution

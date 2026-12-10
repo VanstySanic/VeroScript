@@ -62,6 +62,11 @@ Windows Runtime 清单会保留已暂存的 MSVC 运行库及授权说明；携�
 
 通过 `FServices::WriteModulePackage` 提供包写入器。仅向给定的暂存 `OutputPath` 写入标准 Core 库或应用映像。使用传入的 `Options`，并在读取其他输入前把绝对路径传给 `TrackInput`。在 `Owners` 中保留回调状态。Build 校验映像，并在发布前通过传入的 Application 服务准备暂存应用。若要复用确定性写入器的构建回执，启用 `bModulePackageWriterDeterministic`，并设置涵盖写入器和提供者配置的稳定 `Identity`。
 
+## 桌面外置依赖首次锁定安装与归档资源增量刷新（0.5.1）
+
+- **外置依赖首次锁定安装（`bundle.environment`）**：桌面构建支持 `bundle.environment = {"mode": "external", "provision": "locked"}`，提供只读热路径租约快照、独占准备锁、离线与并发恢复、手动导出及 `extensions.lockedProvisioning` 能力声明。
+- **归档资源增量刷新**：当已验证编译输入未变化时，`files` 中的纯归档资源可直接复用 `program/entry.bin` 重新封存 `.vsapp`；双用途文件或未验证读取自动回退全量重编。
+
 <!-- docs-navigation -->
 
 ---

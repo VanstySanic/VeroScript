@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptRmlUi.h"
+#include "VeroScriptFontGrapheme.h"
+#include "Elements/WidgetTextInput.h"
 #include "Font/VeroScriptRmlUiFontBridge.h"
 #include "VeroScriptRmlUiContent.h"
 #include "VeroScriptRmlUiControls.h"
@@ -998,6 +1000,24 @@ namespace VeroScript::RmlUi
 							Error = "rmlui.initialization_failed";
 							return false;
 						}
+						Rml::GraphemeBoundaryCallbacks GraphemeCallbacks;
+						GraphemeCallbacks.next_boundary = [](const char *Utf8, size_t Size, size_t Offset) -> size_t
+						{
+							return Font::NextGraphemeBoundary(std::string_view(Utf8, Size), Offset);
+						};
+						GraphemeCallbacks.prev_boundary = [](const char *Utf8, size_t Size, size_t Offset) -> size_t
+						{
+							return Font::PrevGraphemeBoundary(std::string_view(Utf8, Size), Offset);
+						};
+						GraphemeCallbacks.is_boundary = [](const char *Utf8, size_t Size, size_t Offset) -> bool
+						{
+							return Font::IsGraphemeBoundary(std::string_view(Utf8, Size), Offset);
+						};
+						GraphemeCallbacks.snap_boundary = [](const char *Utf8, size_t Size, size_t Offset, bool bForward) -> size_t
+						{
+							return Font::SnapToGraphemeBoundary(std::string_view(Utf8, Size), Offset, bForward);
+						};
+						Rml::WidgetTextInput::SetGraphemeBoundaryCallbacks(GraphemeCallbacks);
 						Shared.Thread = Thread;
 					}
 					// Acquire before calling the selected font service so failure or an

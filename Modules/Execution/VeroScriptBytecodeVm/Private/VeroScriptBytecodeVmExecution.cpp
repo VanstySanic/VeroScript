@@ -305,6 +305,58 @@ namespace VeroScript
 		return ETextReadFusion::None;
 	}
 
+	template <bool bGoverned, bool bBatchArithmetic>
+#if defined(_MSC_VER)
+	__declspec(noinline)
+#if defined(_M_X64)
+	__declspec(code_seg(".vstext"))
+#endif
+#elif defined(__GNUC__)
+	__attribute__((noinline))
+#endif
+	FBytecodeVmExecution::ETextReadFusion FBytecodeVmExecution::TryFuseShortStringCall(
+	    const FValue& Value, FCallFrame& Frame,
+	    const std::vector<std::uint8_t>& Code, const bool AllowWrapper)
+	{
+		const auto* Text = std::get_if<std::string>(&Value);
+		if (!Text) return ETextReadFusion::None;
+		const auto StackSize = State.GetOperandStack().size();
+		const auto StackRoom = StackSize <= MaxOperandStackDepth ? MaxOperandStackDepth - StackSize : 0u;
+		VmStringLocals::FShortStringCallMatch Match;
+		if (!VmStringLocals::TryMatchShortStringCall(
+		        Value, *State.GetActiveModule(), Code, Frame.InstructionPointer,
+		        Frame.Locals, StackRoom, AllowWrapper, Match))
+		{
+			return ETextReadFusion::None;
+		}
+		if (Match.bWrapper && (State.GetInstanceCallInterceptor() || !State.CanEnterAdditionalCall()))
+		{
+			return ETextReadFusion::None;
+		}
+		if constexpr (bGoverned)
+		{
+			if (!CanFuseGovernedInstructions<bBatchArithmetic>(Match.ExtraInstructions))
+			{
+				return ETextReadFusion::None;
+			}
+		}
+		const FValue* const Arg1 = Match.BorrowedArg1 ? Match.BorrowedArg1 : &Match.OwnedArg1;
+		const FValue* const Arg2 = Match.ArgCount == 3u ? &Match.OwnedArg2 : nullptr;
+		FValue Result;
+		if (!Services.TryEvalBorrowedStringBuiltin(Match.Builtin, *Text, Arg1, Arg2, Result))
+		{
+			return ETextReadFusion::Failed;
+		}
+		Frame.InstructionPointer = Match.EndIp;
+		CompleteFusion(Frame, Match.bWrapper ? EOpcode::Call : EOpcode::CallBuiltin);
+		if constexpr (bGoverned)
+		{
+			Frame.LastInstructionOffset = State.GetActiveInstructionStart();
+		}
+		Push(std::move(Result));
+		return State.GetErrorFlag() ? ETextReadFusion::Failed : ETextReadFusion::Complete;
+	}
+
 #if defined(_MSC_VER)
 	__declspec(noinline)
 #if defined(_M_X64)

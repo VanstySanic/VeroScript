@@ -271,6 +271,7 @@
 				{
 					return false;
 				}
+				VmDetail::CompactOrderedMap(**OrderedMapHandle);
 				const auto AppendOrdered =
 					[&](const auto& Entries, const auto& KeyOrder) -> bool
 					{
@@ -624,16 +625,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->IntEntries.find(Key);
-					if (It == (*OrderedMapHandle)->IntEntries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->IntEntries, (*OrderedMapHandle)->IntKeyOrder,
+					        Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->IntEntries.erase(It);
-					auto& Order = (*OrderedMapHandle)->IntKeyOrder;
-					Order.erase(std::remove(Order.begin(), Order.end(), Key), Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -649,16 +648,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->UIntEntries.find(*Key);
-					if (It == (*OrderedMapHandle)->UIntEntries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->UIntEntries, (*OrderedMapHandle)->UIntKeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->UIntEntries.erase(It);
-					auto& Order = (*OrderedMapHandle)->UIntKeyOrder;
-					Order.erase(std::remove(Order.begin(), Order.end(), *Key), Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -674,16 +671,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->Int64Entries.find(*Key);
-					if (It == (*OrderedMapHandle)->Int64Entries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->Int64Entries, (*OrderedMapHandle)->Int64KeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->Int64Entries.erase(It);
-					auto& Order = (*OrderedMapHandle)->Int64KeyOrder;
-					Order.erase(std::remove(Order.begin(), Order.end(), *Key), Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -699,16 +694,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->UInt64Entries.find(*Key);
-					if (It == (*OrderedMapHandle)->UInt64Entries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->UInt64Entries, (*OrderedMapHandle)->UInt64KeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->UInt64Entries.erase(It);
-					auto& Order = (*OrderedMapHandle)->UInt64KeyOrder;
-					Order.erase(std::remove(Order.begin(), Order.end(), *Key), Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -724,18 +717,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->StrEntries.find(*Key);
-					if (It == (*OrderedMapHandle)->StrEntries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->StrEntries, (*OrderedMapHandle)->StrKeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->StrEntries.erase(It);
-					auto& Order = (*OrderedMapHandle)->StrKeyOrder;
-					Order.erase(
-						std::remove(Order.begin(), Order.end(), *Key),
-						Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -751,18 +740,14 @@
 						ReportError("ordered_map key type mismatch", SourceLocation);
 						return false;
 					}
-					auto It = (*OrderedMapHandle)->WStrEntries.find(*Key);
-					if (It == (*OrderedMapHandle)->WStrEntries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->WStrEntries, (*OrderedMapHandle)->WStrKeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->WStrEntries.erase(It);
-					auto& Order = (*OrderedMapHandle)->WStrKeyOrder;
-					Order.erase(
-						std::remove(Order.begin(), Order.end(), *Key),
-						Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -773,16 +758,14 @@
 				if (const auto* Key = std::get_if<FEnumValue>(&Arguments[0]);
 					Key && Key->TypeName == Runtime::EnumValueTypeName(*ActiveModule, (*OrderedMapHandle)->KeyTypeName))
 				{
-					auto It = (*OrderedMapHandle)->EnumEntries.find(*Key);
-					if (It == (*OrderedMapHandle)->EnumEntries.end())
+					FValue Removed;
+					if (!VmDetail::EraseOrderedValueKey(
+					        *OrderedMapHandle, (*OrderedMapHandle)->EnumEntries, (*OrderedMapHandle)->EnumKeyOrder,
+					        *Key, Removed, DirtyOrderedMaps))
 					{
 						Push(false);
 						return true;
 					}
-					FValue Removed = std::move(It->second);
-					(*OrderedMapHandle)->EnumEntries.erase(It);
-					auto& Order = (*OrderedMapHandle)->EnumKeyOrder;
-					Order.erase(std::remove(Order.begin(), Order.end(), *Key), Order.end());
 					if (!ReleaseValue(Removed, SourceLocation))
 					{
 						return false;
@@ -854,6 +837,7 @@
 				}
 				// Root completed elements for exception/cancellation cleanup.
 				Push(KeysArray);
+				VmDetail::CompactOrderedMap(**OrderedMapHandle);
 				if (VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName))
 				{
 					ReserveDynamicArrayStorage(*KeysArray, (*OrderedMapHandle)->IntKeyOrder.size());
@@ -984,6 +968,7 @@
 				}
 				// Root completed elements for exception/cancellation cleanup.
 				Push(ValuesArray);
+				VmDetail::CompactOrderedMap(**OrderedMapHandle);
 				if (VmDetail::IsSigned32KeyStorageType((*OrderedMapHandle)->KeyTypeName))
 				{
 					ReserveDynamicArrayStorage(*ValuesArray, (*OrderedMapHandle)->IntKeyOrder.size());
@@ -1197,6 +1182,7 @@
 				}
 				// Root completed elements for exception/cancellation cleanup.
 				Push(EntriesArray);
+				VmDetail::CompactOrderedMap(**OrderedMapHandle);
 				const auto PushEntry =
 					[&](FValue Key, FValue Value) -> bool
 					{

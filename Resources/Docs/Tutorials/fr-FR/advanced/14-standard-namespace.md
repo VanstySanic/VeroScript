@@ -88,16 +88,16 @@ Utilisez l’orthographe groupée `std` de manière cohérente dans le nouveau c
 
 ## Étape 5 : expliciter la protection des valeurs et les conversions
 
-L’exemple actuel combine également l’alias `std::readonly<T>` avec les intégrés de conversion globaux. `std::` ne préfixe pas chaque intégré : gardez `cast<T>`, `try_cast<T>` et `const_cast<T>` non qualifiés.
+L’exemple actuel combine également les liaisons `const` avec les intégrés de conversion globaux. `std::` ne préfixe pas chaque intégré : gardez `cast<T>`, `try_cast<T>` et `const_cast<T>` non qualifiés.
 
 ```VeroScript
-std::readonly<int> published_score = std::readonly<int>(selected.get());
+const int published_score = selected.get();
 double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
 // Use this deliberate const escape only when the underlying storage is known writable.
-const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
+const_cast<std::array<int>>(explicitly_unlocked).push(published_score);
 ```
 
 `cast<T>` impose la conversion, tandis que `try_cast<T>` renvoie un `optional<T>` que l’appelant peut inspecter. `const_cast<T>` ne convertit pas une valeur et n’effectue pas de vérification de type à l’exécution ; il supprime uniquement l’accès `const` à la compilation et doit donc rester contrôlé. Les règles complètes sont dans [Conversions de type](../../../../../VeroScript/Resources/Docs/User/fr-FR/language-reference/type-conversions.md).
@@ -120,7 +120,7 @@ namespace Feature
 }
 ```
 
-Utilisez `::Name` lorsque la déclaration racine est intentionnelle. `std::readonly<T>` est également la forme de l’espace de noms standard pour le wrapper `readonly<T>` ; il s’agit d’un alias source, pas d’un second type d’exécution.
+Utilisez `::Name` lorsque la déclaration racine est intentionnelle.
 
 
 ## Exercices

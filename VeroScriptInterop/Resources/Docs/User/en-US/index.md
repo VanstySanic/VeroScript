@@ -358,12 +358,12 @@ protocol. A missing map key returns success with `out_found == 0` and preserves
 the output value. Receiving from an open channel may block. Closing a channel
 wakes waiters.
 
-### Value kinds in ABI
+## Value kinds in ABI
 
 ABI 0.1.2 includes the `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`, `PRIORITY_QUEUE`,
 `MULTI_SET`, and `ORDERED_MULTI_SET` value kinds. Use
 `vs_interop_value_set_null` and `vs_interop_value_is_null` for script
-`nullptr`; null is a real value kind, not an invalid handle. Typed native calls
+`null`; null is a real value kind, not an invalid handle. Typed native calls
 may normalize a null host-object value to the declared nullable host reference.
 
 `vs_interop_value_create_sequence` accepts `PRIORITY_QUEUE` in addition to

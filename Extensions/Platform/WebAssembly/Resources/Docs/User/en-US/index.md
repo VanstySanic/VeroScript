@@ -318,7 +318,7 @@ Host regions and script sessions have separate quotas, initially 16 MiB per buff
 
 <a id="compiler-diagnostics"></a>
 
-The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and format version `0.4.1`. Rebuild packages and caches from older development builds.
+The embedded compiler prepares cross-file declarations and accepts structured annotations; unknown annotations remain metadata. The browser SDK does not register native annotation processors. Import `delegate.vs` for `std::delegate` and `std::multicast_delegate`, whose members use lowercase names. Diagnostics preserve `error`, `warning`, `info` and `hint`; successful results may contain non-error diagnostics. Source execution retains compilation diagnostics, while reusable programs expose them in the compile result. The bytecode uses the fixed `VSBC` identifier and format version `0.5.1`. Rebuild packages and caches from older development builds.
 
 ## Interactive ownership
 

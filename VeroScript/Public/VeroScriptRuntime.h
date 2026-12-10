@@ -264,6 +264,11 @@ namespace VeroScript
 		bool IsReferenceTypeName(std::string_view TypeName);
 		bool IsConstReferenceTypeName(std::string_view TypeName);
 		std::string_view StripReferenceTypeName(std::string_view TypeName);
+		bool HasLeadingConstQualifier(std::string_view TypeName);
+		bool HasTrailingConstQualifier(std::string_view TypeName);
+		std::string_view StripLeadingConstQualifier(std::string_view TypeName);
+		std::string_view StripTrailingConstQualifier(std::string_view TypeName);
+		std::string_view StripAllConstQualifiers(std::string_view TypeName);
 		bool IsCommonContainerTypeName(std::string_view TypeName);
 		bool ParseDynamicArrayElementType(std::string_view TypeName, std::string& OutElementType);
 		bool SplitMapType(

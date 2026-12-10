@@ -264,11 +264,20 @@ int main()
 		return 4;
 	}
 	if (VeroScriptCompile::CompileSource(
-			"int main(){auto reset=[service=VS::Platform::Service::CreateExternal(\"memory\")]() -> void "
-			"{service.ClearInputState(0u64);};return 0;}", "<read-only-platform-capture>", Options).bSuccess)
+			"int main(){const VS::Platform::Service service=VS::Platform::Service::CreateExternal(\"memory\");"
+			"auto reset=[service]() -> void {service.ClearInputState(0u64);};return 0;}",
+			"<read-only-platform-capture>", Options).bSuccess)
 	{
-		std::cerr << "A read-only capture unexpectedly allowed input state mutation\n";
+		std::cerr << "A const service handle unexpectedly allowed input state mutation\n";
 		return 5;
+	}
+	if (VeroScriptCompile::CompileSource(
+			"int main(){auto reset=[service=VS::Platform::Service::CreateExternal(\"memory\")]() -> void "
+			"{service=VS::Platform::Service::CreateExternal(\"memory\");};return 0;}",
+			"<const-slot-platform-capture>", Options).bSuccess)
+	{
+		std::cerr << "A non-mutable lambda capture unexpectedly allowed slot rebinding\n";
+		return 6;
 	}
 	std::cout << "Backend-independent Platform bindings passed\n";
 	return 0;

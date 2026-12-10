@@ -25,7 +25,7 @@ namespace VeroScript::Interop
 		    const bool TrackUnknown, const std::size_t Depth = 0)
 		{
 			if (Depth > 64) return true;
-			Type = TrimNativeTypeName(Runtime::StripReferenceTypeName(Type));
+			Type = TrimNativeTypeName(Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(Type)));
 			if (Runtime::IsPrimitiveValueTypeName(Type) || Type == "void") return false;
 			if (Type == "variant" || Type == "std::variant" || Type == "std.variant" || Runtime::IsFunctionTypeName(Type))
 			{

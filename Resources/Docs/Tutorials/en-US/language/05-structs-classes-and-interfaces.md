@@ -130,28 +130,23 @@ struct Label
 
 ### Portable read-only payloads
 
-`readonly<T>` stores a `T` as an ordinary value that can itself be copied or
-placed in containers, while `get()` exposes only `const T&`. Constructing a
-`readonly<Struct>` captures that struct value; constructing a
-`readonly<Class>` retains the class handle.
+Use two-level `const` qualifiers instead of a read-only wrapper (`readonly<T>` was removed in 0.5.1): `const S` protects a value-type slot, while for a class handle `const C` makes the pointed object read-only, `C const` fixes the slot, and `const C const` fixes both.
 
-Use `const_cast<T>(value)` only when the source expression is const and its
-canonical runtime type is the same as `T`. It removes the compile-time const access
-capability without performing a conversion or a runtime type check. Ordinary
-`cast<T>` deliberately preserves const access.
+Use `const_cast<T>(value)` only to strip outer slot `const` when the source expression has the same canonical type as `T`. It never removes object-level `const` from `const C`, and ordinary `cast<T>` deliberately preserves `const`.
 
-Keep the `Label` declaration above and use this `main` for the next step. It creates the `label` value before constructing the read-only wrapper; the first output is `source`.
+Keep the `Label` declaration above and use this `main` for the next step; the first output is `source`.
 
 ```VeroScript
 int main()
 {
 	Label label = Label();
 	label.source = "source";
-	readonly<Label> published = readonly<Label>(label);
-	print(published.get().text());
+	const Label published = label;
+	print(published.text());
 
-	// Deliberate escape: mutate the payload stored by the wrapper.
-	const_cast<Label>(published.get()).cached = "recomputed";
+	// Deliberate outer-slot escape on a const value slot:
+	Label copy = const_cast<Label>(published);
+	copy.cached = "recomputed";
 	return 0;
 }
 ```

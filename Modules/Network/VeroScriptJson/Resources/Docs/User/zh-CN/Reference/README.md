@@ -149,7 +149,7 @@ Json 不自行下载引用。内置 Draft 2020-12 元 Schema 和八种标准词�
 `try_compile_pointer_with_limits(text, uri_fragment, ref pointer, ref error, limits)` 检查当前编译额度。
 
 ```cmake
-find_package(VeroScriptJson 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

@@ -296,7 +296,12 @@ namespace VeroScript::Tooling
 
 		bool ParseIPv4(const std::string& Text, in_addr& Out)
 		{
-			if (Text.empty() || Text == "0.0.0.0")
+			if (Text.empty())
+			{
+				Out.s_addr = htonl(INADDR_LOOPBACK);
+				return true;
+			}
+			if (Text == "0.0.0.0")
 			{
 				Out.s_addr = htonl(INADDR_ANY);
 				return true;
@@ -429,10 +434,11 @@ namespace VeroScript::Tooling
 		const FSocketWait Wait{Control ? &Control->State->bStopRequested : nullptr,
 			bWakeReady ? Run.WakeReader.Handle : kInvalidSocket};
 
+		const std::string EffectiveBindAddress = Options.BindAddress.empty() ? std::string("127.0.0.1") : Options.BindAddress;
 		in_addr Address{};
-		if (!ParseIPv4(Options.BindAddress, Address))
+		if (!ParseIPv4(EffectiveBindAddress, Address))
 		{
-			std::cerr << "veroscript-dap-tcp: invalid bind address: " << Options.BindAddress << '\n';
+			std::cerr << "veroscript-dap-tcp: invalid bind address: " << EffectiveBindAddress << '\n';
 			return 1;
 		}
 
@@ -462,7 +468,7 @@ namespace VeroScript::Tooling
 		BindAddr.sin_addr = Address;
 		if (::bind(ListenSocket, reinterpret_cast<sockaddr*>(&BindAddr), sizeof(BindAddr)) != 0)
 		{
-			std::cerr << "veroscript-dap-tcp: bind(" << Options.BindAddress << ':' << Options.Port
+			std::cerr << "veroscript-dap-tcp: bind(" << EffectiveBindAddress << ':' << Options.Port
 				<< ") failed\n";
 			return 1;
 		}
@@ -493,7 +499,7 @@ namespace VeroScript::Tooling
 
 		if (Options.bAnnounceListen)
 		{
-			std::cerr << "veroscript-dap-tcp: listening on " << Options.BindAddress << ':'
+			std::cerr << "veroscript-dap-tcp: listening on " << EffectiveBindAddress << ':'
 				<< BoundPort
 				<< (Options.Stdio.LiveBindings ? " (live bindings)\n" : "\n");
 		}

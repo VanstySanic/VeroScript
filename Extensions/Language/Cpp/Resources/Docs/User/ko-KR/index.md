@@ -47,7 +47,7 @@ C++ 프런트엔드와 C++ BindGen/Transpiler의 자체 도움말, 인자 오류
 
 ## 모듈 환경과 백엔드
 
-전달한 모듈 환경에 실행 해석기가 있으면 Engine/Session은 자동 선택을 상속할 수 있습니다. 명시적 팩터리나 파일／디렉터리가 우선하며 원시 `VeroScriptVm`은 명시적으로 조립합니다. [백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection)을 참고하세요.
+전달한 모듈 환경에 실행 해석기가 있으면 Engine/Session은 자동 선택을 상속할 수 있습니다. 명시적 팩터리나 파일/디렉터리가 우선하며 원시 `VeroScriptVm`은 명시적으로 조립합니다. [백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection)을 참고하세요.
 
 <!-- docs-navigation -->
 

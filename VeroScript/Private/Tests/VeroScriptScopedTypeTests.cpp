@@ -738,10 +738,10 @@ int main(const int Argc, char **Argv)
 	    {"void main(){struct L{Later x;using Later=int;};L "
 	     "l=L();l.x=7;print(l.x);}",
 	        "7\n"},
-	    {"struct Value{int value=7;};struct Box{Alias item;typedef Alias=Value;};"
+	    {"struct Value{int value=7;};struct Box{Alias item;typedef Value Alias;};"
 	     "void main(){Box box=Box();print(box.item.value);}",
 	        "7\n"},
-	    {"struct Value{int value=7;};struct Box<T>{Alias item;typedef Alias=T;};"
+	    {"struct Value{int value=7;};struct Box<T>{Alias item;typedef T Alias;};"
 	     "void main(){Box<Value> box=Box<Value>();print(box.item.value);}",
 	        "7\n"},
 	    {"void main(){struct L{int get(){auto f=[]()->int{return 7;};return "
@@ -1014,7 +1014,7 @@ int main(const int Argc, char **Argv)
 	     "b=B<int>();print(b.read());}",
 	        nullptr, "does not satisfy"},
 	    {"void work<T>(T input){using T=int;}void main(){work<int>(7);}", nullptr, "generic parameter"},
-	    {"void work<T>(T input){typedef T=int;}void main(){work<int>(7);}", nullptr, "generic parameter"}};
+	    {"void work<T>(T input){typedef int T;}void main(){work<int>(7);}", nullptr, "generic parameter"}};
 	bool Passed = TestIncrementalParserTypeLookup();
 	Passed = TestCanonicalRuntimeLookup() && Passed;
 	Passed = TestTypeCompatibilityReuse() && Passed;

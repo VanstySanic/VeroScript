@@ -567,6 +567,20 @@ namespace VeroScript
 			});
 		}
 
+		const FValue* BorrowGlobalStorage(const std::uint16_t Slot) noexcept override
+		{
+			const FValue* Storage = nullptr;
+			if (!Guard([&]()
+			{
+				Storage = Vm.ResolveGlobalLoad(Slot);
+				return Storage != nullptr;
+			}))
+			{
+				return nullptr;
+			}
+			return Storage;
+		}
+
 		bool StoreGlobal(const std::uint16_t Slot, FValue Value) noexcept override
 		{
 			return Guard([&]()
@@ -1057,7 +1071,8 @@ namespace VeroScript
 		{
 			if (!Candidate || !(Candidate->bPreferVmForExecution ||
 								  (Candidate->bPreferVmForNestedExecution && !Frames.empty() &&
-									  Frames.back().JitRuntimeFrameIdentity == 0 && !HasExecutionGovernance())))
+									  Frames.back().JitRuntimeFrameIdentity == 0 &&
+									  (!HasExecutionGovernance() || Candidate->ExecutionKind == EJitExecutionKind::ControlledNative))))
 			{
 				return false;
 			}

@@ -313,13 +313,22 @@ int main()
 	VeroScript::Test::Configure(Options);
 	Options.Bindings = &Registry;
 	if (VeroScriptCompile::CompileSource(
-	        "int main(){auto change=[draw=VS::Graphics::DrawList2D::Create()]() -> void "
-	        "{draw.Clear();};return 0;}",
+	        "int main(){const VS::Graphics::DrawList2D draw=VS::Graphics::DrawList2D::Create();"
+	        "auto change=[draw]() -> void {draw.Clear();};return 0;}",
 	        "<read-only-graphics-capture>", Options)
 	        .bSuccess)
 	{
-		std::cerr << "A read-only capture unexpectedly allowed draw list mutation\n";
+		std::cerr << "A const draw list handle unexpectedly allowed draw list mutation\n";
 		return 11;
+	}
+	if (VeroScriptCompile::CompileSource(
+	        "int main(){auto change=[draw=VS::Graphics::DrawList2D::Create()]() -> void "
+	        "{draw=VS::Graphics::DrawList2D::Create();};return 0;}",
+	        "<const-slot-graphics-capture>", Options)
+	        .bSuccess)
+	{
+		std::cerr << "A non-mutable lambda capture unexpectedly allowed draw list slot rebinding\n";
+		return 12;
 	}
 	auto Compiled = VeroScriptCompile::CompileSource(bGpu ? GpuScript : PlatformScript, "<visual-test>", Options);
 	if (!Compiled.bSuccess)

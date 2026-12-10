@@ -17,7 +17,7 @@ import java.nio.file.attribute.PosixFilePermissions
 
 class RuntimeLayoutTest {
 	@get:Rule val temporary = TemporaryFolder()
-	private val version = "0.4.1"
+	private val version = "0.5.1"
 	private val windows = System.getProperty("os.name").startsWith("Windows", true)
 
 	@Test fun discoverySkipsOlderAndIncompleteCandidatesAndAcceptsQuotedUnicodeDirectories() {
@@ -50,8 +50,8 @@ class RuntimeLayoutTest {
 
 	@Test fun aPathWithoutAMatchReportsTheFirstVersionMismatch() {
 		val old = runtime("pinned", "0.2.1")
-		val differentPatch = runtime("other", "0.4.10")
-		val prerelease = runtime("preview", "0.4.1-beta")
+		val differentPatch = runtime("other", "0.5.10")
+		val prerelease = runtime("preview", "0.5.1-beta")
 		val failure = assertThrows(IllegalArgumentException::class.java) {
 			RuntimeLayout.select(null, listOf(old, differentPatch, prerelease).joinToString(File.pathSeparator), version, Files::readString)
 		}
@@ -83,7 +83,7 @@ class RuntimeLayoutTest {
 		val tools = if (complete) listOf("", "-lsp", "-dap") else listOf("")
 		for (tool in tools) {
 			val file = home.resolve("veroscript$tool" + if (windows) ".exe" else "")
-			Files.writeString(file, "VeroScript $version (bytecode 0.4.1) [fixture]\n")
+			Files.writeString(file, "VeroScript $version (bytecode 0.5.1) [fixture]\n")
 			if (!windows) Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"))
 		}
 		if (complete) {

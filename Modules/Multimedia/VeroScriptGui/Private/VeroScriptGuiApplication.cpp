@@ -345,6 +345,38 @@ namespace VeroScript::Gui
 		{
 			return Fail();
 		}
+		if (Result->PlatformService->GetCapabilities().bFileDialogs)
+		{
+			FFileDialogServices DialogServices;
+			const auto WeakPlatform = std::weak_ptr<Platform::IService>(Result->PlatformService);
+			DialogServices.Show = [WeakPlatform, WeakWindow](const Platform::FFileDialogOptions &DialogOptions,
+			    std::uint64_t &RequestId, std::string &Failure)
+			{
+				const auto Service = WeakPlatform.lock();
+				const auto NativeWindow = WeakWindow.lock();
+				if (!Service || !NativeWindow || !NativeWindow->IsOpen())
+				{
+					Failure = "gui.window_expired";
+					return false;
+				}
+				return Service->ShowFileDialog(NativeWindow->GetId(), DialogOptions, RequestId, Failure);
+			};
+			DialogServices.CancelAll = [WeakPlatform, WeakWindow](std::string &Failure)
+			{
+				const auto Service = WeakPlatform.lock();
+				const auto NativeWindow = WeakWindow.lock();
+				if (!Service || !NativeWindow)
+				{
+					Failure.clear();
+					return true;
+				}
+				return Service->CancelFileDialogRequests(NativeWindow->GetId(), Failure);
+			};
+			if (!Result->Context->SetFileDialogServices(std::move(DialogServices), Error))
+			{
+				return Fail();
+			}
+		}
 		return Result;
 	}
 
@@ -538,7 +570,9 @@ namespace VeroScript::Gui
 		    Event.Type == EEventType::Wheel || Event.Type == EEventType::KeyDown ||
 		    Event.Type == EEventType::KeyUp || Event.Type == EEventType::TextInput ||
 		    Event.Type == EEventType::TextEditing || Event.Type == EEventType::MouseEntered ||
-		    Event.Type == EEventType::MouseLeft;
+		    Event.Type == EEventType::MouseLeft || Event.Type == EEventType::DropPosition ||
+		    Event.Type == EEventType::DropFiles || Event.Type == EEventType::DropText ||
+		    Event.Type == EEventType::DropCancelled;
 		if (bInput && !bDrawable)
 		{
 			return true;
@@ -599,6 +633,24 @@ namespace VeroScript::Gui
 				break;
 			}
 			if (!Route(Event, Error))
+			{
+				return false;
+			}
+		}
+		while (IsOpen())
+		{
+			Platform::FFileDialogResult DialogResult;
+			bool bDialogAvailable = false;
+			if (!PlatformService->PollFileDialogResult(DialogResult, bDialogAvailable, Error))
+			{
+				return false;
+			}
+			if (!bDialogAvailable)
+			{
+				break;
+			}
+			if ((!DialogResult.WindowId || DialogResult.WindowId == Window->GetId()) &&
+			    !Context->CompleteFileDialog(DialogResult, Error))
 			{
 				return false;
 			}

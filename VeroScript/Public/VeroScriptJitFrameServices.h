@@ -96,5 +96,12 @@ namespace VeroScript
 			bIsLength = false;
 			return LoadGlobal(Slot, OutValue);
 		}
+
+		// Borrow resolved global storage with the same initialization and ref
+		// checks as LoadGlobal. Valid only until the next call or mutation.
+		virtual const FValue* BorrowGlobalStorage(std::uint16_t) noexcept
+		{
+			return nullptr;
+		}
 	};
 }

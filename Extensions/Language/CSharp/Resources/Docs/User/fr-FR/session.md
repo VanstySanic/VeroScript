@@ -114,6 +114,8 @@ Les sessions sont liées à leur thread créateur. Les callbacks script peuvent 
 
 ## Sélection indépendante de la VM
 
+<a id="vm-execution-domain"></a>
+
 Le produit Interop standard assemble explicitement la VM bytecode. Ce choix est
 indépendant de `ExecutionBackend` et du JIT. Sur le thread créateur inactif,
 `SetVmBackend(path)` sélectionne une bibliothèque compatible ou son répertoire ;

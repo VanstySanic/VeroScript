@@ -14,15 +14,15 @@ VeroScript 工具鏈涵蓋腳本檢查與執行、套件建置、除錯、AOT �
 - [WebAssembly/WASM SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md)
 - [Python SDK](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/index.md)
 - [C# SDK](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/index.md)
+- [Java SDK](../../../../../Extensions/Language/Java/Resources/Docs/User/zh-TW/index.md)：桌面 JVM（JDK 17+）JNI 工作階段、值、宿主繫結、套件、反射及 Java 原始碼工具。
+- [語言配接模組](source-adapters.md)：JavaScript、TypeScript、Lua、Rust 和 Visual Basic 的桌面與行動端宿主配接器及原始碼工具。
 - [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md)
+- 行動端嵌入：[Mobile](../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md)、[Android](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/zh-TW/index.md) 與 [iOS](../../../../../Extensions/Platform/Mobile/VeroScriptIOS/Resources/Docs/User/zh-TW/index.md) 原生嵌入工作階段和執行器。
+- 執行引擎：[位元組碼 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md) 與 [AsmJit](../../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/zh-TW/index.md) 執行階段後端。
+- 套件與應用程式：[Application](../../../../../VeroScriptApplication/Resources/Docs/User/zh-TW/index.md)、[Build](../../../../../VeroScriptBuild/Resources/Docs/User/zh-TW/index.md)、[PackageManager](../../../../../VeroScriptPackageManager/Resources/Docs/User/zh-TW/index.md) 與 [Installer](../../../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md)。
 - [診斷在地化](../../../../../VeroScript/Resources/Docs/User/zh-TW/localization.md)
 
 工具鏈命令應與語言版本保持相容。用 `veroscript --version` 檢查已安裝版本；診斷語言可透過 `--lang` 或 `VERO_LANG` 選擇。
-
-[位元組碼 VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md)
-
-
-[語言配接模組](source-adapters.md)
 
 <!-- docs-navigation -->
 

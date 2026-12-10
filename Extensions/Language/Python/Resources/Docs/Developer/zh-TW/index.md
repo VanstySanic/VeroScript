@@ -1,6 +1,5 @@
 # VeroScript Python 技術文件
 
-
 本目錄面向維護者和繫結作者，描述原始碼與二進位制契約，不是 Python 使用者教程。Python/VeroScript 語法、API 與模組名、選項、JSON 鍵和診斷均按原始碼原樣書寫。
 
 ## 模組歸屬
@@ -38,7 +37,6 @@ wheel/原始碼分發須攜帶匹配的原生擴充套件、Interop 庫、Python
 ## 依據
 
 以 Python 源包、原生介面卡、前端 AST、生成器/轉譯器測試、CMake、包後設資料和分發驗證工具為準。支援子集、執行緒規則、生成產物、包佈局或 ABI 對映變更時必須更新本頁。
-
 
 [Android/iOS 中使用 Python](mobile.md)
 

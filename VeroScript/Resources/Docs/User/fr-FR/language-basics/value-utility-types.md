@@ -159,6 +159,13 @@ Les alias de l’espace de noms standard sont `std::optional`, `std::weak`, `std
 
 Pour un objet script, le début de la destruction termine sa durée de vie faible : lock() renvoie null et expired() renvoie true pendant et après la destruction. Faire échapper this depuis le destructeur ne réactive pas l’objet ; les accès ultérieurs aux champs et méthodes sont refusés. Les objets hôtes conservent leur contrat de durée de vie.
 
+## Règles de propriété et `const` (0.5.1)
+
+- `shared<T>` et `handle<T>` exigent une construction explicite (`shared<T>(value)` / `handle<T>(...)`).
+- `get()` renvoie une vraie référence vers le `struct` encapsulé et `handle<T>` / `shared<T>` transfèrent directement les appels de méthodes.
+- `weak<C>` s'élargit vers `weak<const C>`, et `reset()` est interdit sur les emplacements `const optional<T>` et `const weak<T>`.
+- `readonly<T>` est supprimé ; utilisez `const` à deux niveaux (`const T` / `weak<const C>`).
+
 <!-- docs-navigation -->
 
 ---

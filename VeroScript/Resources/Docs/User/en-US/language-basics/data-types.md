@@ -91,19 +91,19 @@ auto values = array<int>{1, 2, 3};
 
 An `auto` declaration must have an initializer. Inference occurs at the declaration; the variable still has a definite static type afterward.
 
-## Read-only wrappers
+## Two-level `const` qualifiers
 
-`readonly<T>` is a standard value wrapper. It stores a `T` by value, can itself be copied or placed in a container, and exposes the stored value through `const ref T get() const`:
+`const` applies directly to types and storage slots (`readonly<T>` was removed in 0.5.1). For value types, `const S` and `S const` are equivalent. For class and interface handles, `const C` makes the target object read-only while allowing slot rebinding, `C const` fixes the slot while allowing object mutation, and `const C const` fixes both:
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-The wrapper has no implicit default value; construct it with a `T`. For a struct type, construction stores a struct value. For a class type, the stored value is the class handle, so the class object's shared identity is preserved. See [Type conversions](../language-reference/type-conversions.md) for the deliberate `const_cast<T>` escape.
+See [Variables](variables.md) and [Type conversions](../language-reference/type-conversions.md) for the two-level `const` rules and the `const_cast<T>` outer-slot escape.
 
-The built-in type names `optional`, `readonly`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info`, and `enum_member_info` are reserved and cannot be redeclared by a script.
+The built-in type names `optional`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info`, and `enum_member_info` are reserved and cannot be redeclared by a script.
 
 ## Compiler-provided utility types
 

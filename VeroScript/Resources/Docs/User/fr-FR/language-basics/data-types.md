@@ -97,19 +97,19 @@ Les types numériques compatibles peuvent être convertis selon les règles ling
 
 L'autorisation d'une conversion dépend du type source, du type cible et du contexte de l'expression. Les liaisons hôtes et les interfaces génériques doivent utiliser des types explicites au lieu de s'appuyer sur des conversions implicites lorsque cela est possible.
 
-## Wrappers en lecture seule
+## Qualificateurs `const` à deux niveaux
 
-`readonly<T>` est un wrapper de valeur : il stocke un `T`, peut être copié ou placé dans un conteneur, et expose la valeur via `const ref T get() const`.
+`const` s'applique directement aux types et aux emplacements de stockage (`readonly<T>` a été supprimé en 0.5.1). Pour les types valeur, `const S` et `S const` sont équivalents. Pour les poignées de classe et d'interface, `const C` rend l'objet cible en lecture seule tout en autorisant la réaffectation de l'emplacement, `C const` fixe l'emplacement tout en autorisant la modification de l'objet, et `const C const` fixe les deux :
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-Il n’a pas de constructeur par défaut implicite. Pour une structure, il stocke une copie de valeur ; pour une classe, il conserve le handle et donc l’identité partagée. Consultez [la référence des conversions](../language-reference/type-conversions.md) pour l’échappatoire délibérée `const_cast<T>`.
+Voir [Variables](variables.md) et [Conversions de types](../language-reference/type-conversions.md) pour les règles `const` à deux niveaux et l'échappement d'emplacement externe `const_cast<T>`.
 
-Les noms de types intégrés `optional`, `readonly`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info` et `enum_member_info` sont réservés et ne peuvent pas être redéclarés par un script.
+Les noms de types intégrés `optional`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info` et `enum_member_info` sont réservés et ne peuvent pas être redéclarés par un script.
 
 ## Types utilitaires fournis par le compilateur
 

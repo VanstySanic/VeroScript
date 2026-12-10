@@ -15,6 +15,13 @@ Gui fournit les arbres de widgets, les constructeurs, les attributs, les événe
 
 Les règles communes de sélection automatique, explicite et désactivée sont décrites dans [Sélection des backends de service](../../../../../../../VeroScript/Resources/Docs/User/fr-FR/introduction.md#backend-selection).
 
+## Interactions bureau, contrôles de base et édition Unicode 17.0.0 (0.5.1)
+
+- **Glisser-déposer de fichiers et boîtes de dialogue natives** : Platform, SDL3 et GUI prennent en charge le dépôt multi-fichiers (coordonnées logiques optionnelles, portée modale) et les boîtes de dialogue asynchrones Ouvrir/Enregistrer/Dossier.
+- **Interactions clavier et sélection** : Commandes et raccourcis de fenêtre, menus contextuels, étiquettes de formulaire et `TabIndex` local, focus initial et actions par défaut/annulation de `Dialog`, ainsi que la sélection multiple virtualisée pour `ListView`, `TableView` et `TreeView`.
+- **Édition par grappes de graphèmes Unicode 17.0.0 (UAX #29)** : L'édition et la navigation dans `TextBox`/`TextArea` suivent les frontières de graphèmes Unicode 17.0.0 (alignées sur SheenBidi 3.0.0).
+- **Basculement atomique des ressources** : `FContext::SwitchResourceSnapshot` valide et remplace les instantanés de ressources de manière atomique.
+
 <!-- docs-navigation -->
 
 ---

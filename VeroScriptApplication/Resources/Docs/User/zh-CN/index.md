@@ -24,7 +24,7 @@ C ABI 提供 `vs_interop_application_services_create/destroy`、`vs_interop_sess
 
 启动器至多委托一次，转发参数、输出和退出码；`--check` 不执行入口。单文件内容需在 Authenticode 签名前加入；其他平台封装由提供者负责。`VeroScriptSession::ReloadApplication` 同步暂存代码和内容环境，失败一起回滚；原生绑定目录改变时使用新的应用生命周期。取消不能强行中断阻塞的宿主回调。
 
-SDK 使用 `find_package(VeroScriptApplication 0.4.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
+SDK 使用 `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
 
 重新组装已签名应用时，必须显式指定新产物的签名策略。
 
@@ -48,6 +48,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 应用内容与缓存路径须使用真实文件系统条目。macOS 仅允许 root 所有、分别解析到 `/private/tmp`、`/private/var`、`/private/etc` 的系统别名 `/tmp`、`/var`、`/etc`。其他符号链接与特殊条目仍会被拒绝；这不允许应用内容或缓存内部出现链接。
 
 应用描述符中的 `requirements.coreVersion` 是数字组成的 `major.minor.patch` 字符串。Schema 只检查格式，应用加载器还要求该值与所用 Core 完全一致。应为目标 Core 重新构建应用，避免直接修改已有归档的版本字段。
+
+使用 `bundle.environment = {"mode": "external", "provision": "locked"}` 构建的桌面应用支持由 `VeroScriptApplication` 执行首次运行外置依赖锁定准备：热路径直接打开只读租约快照而无需获取准备锁；冷启动或恢复路径仅在应用私有独占准备锁保护下按锁定环境精确安装。
 
 <!-- docs-navigation -->
 

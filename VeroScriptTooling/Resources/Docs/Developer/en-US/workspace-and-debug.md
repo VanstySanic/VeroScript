@@ -149,6 +149,7 @@ corresponding `stdout` and `stderr` output events before the run terminates.
 DAP protocol identifiers, paths, and expression text remain unchanged by
 localization. For the user-facing LSP setup and configuration contract, see
 the [Language Server reference](../../User/en-US/lsp.md).
+
 ## Debug session contract
 
 Core has no implicit interpreter. Native hosts select a backend with
@@ -356,6 +357,10 @@ Before disconnecting a live domain, the adapter waits for dispatched pause/cance
 All bridge callbacks and stopped-VM inspection, evaluation, mutation and resume belong to the Session controlling thread. A stop callback must process requests there while paused. Only `RequestPause()` and the shared `FExecutionControl::RequestCancel()` are cross-thread controls. Borrowed program, binding, source-overlay and entry-name views expire when the callback returns. Copy needed metadata; source overlays are current configuration, not a frozen source snapshot. Publish source/binding revisions separately.
 
 See [Debugging an existing Session](../../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/session-debugging.md#debug-disconnect-lifetime).
+
+<a id="prepared-host-protocol"></a>
+
+## Debugging a host-prepared program
 
 An endpoint can opt in to a restricted `FDapStdioRunOptions::Host.Mode`.
 `LiveOnly` permits explicit `attachMode: "domain"`. `PreparedLaunch` accepts

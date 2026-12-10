@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error)의 첫 인수로 ITextLayoutSe
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptFont 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 

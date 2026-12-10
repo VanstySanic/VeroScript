@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error) 的首参必须显式提供 IT
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptFont 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 

@@ -51,6 +51,11 @@ Appelez `FBuilder::InspectApplication` pour un plan contenant une seule applicat
 
 Pour fournir un générateur de paquet, définissez `FServices::WriteModulePackage`. Écrivez une image Core standard de bibliothèque ou d’application uniquement dans le chemin temporaire `OutputPath`. Utilisez les `Options` fournies et appelez `TrackInput` avec un chemin absolu avant de lire une autre entrée. Conservez l’état du callback dans `Owners`. Build vérifie l’image et prépare les applications temporaires avec les services Application fournis avant publication. Pour réutiliser les reçus produits par un générateur déterministe, activez `bModulePackageWriterDeterministic` et fournissez une `Identity` stable qui couvre le générateur et la configuration des fournisseurs.
 
+## Provisionnement externe verrouillé et actualisation incrémentale des ressources (0.5.1)
+
+- **Provisionnement externe verrouillé (`bundle.environment`)** : Les builds de bureau prennent en charge `bundle.environment = {"mode": "external", "provision": "locked"}` pour l’installation verrouillée des dépendances externes au premier lancement, avec instantanés de bail en lecture seule sur le chemin chaud, verrous exclusifs de provisionnement, reprise hors ligne/concurrente, export manuel et déclaration de capacité `extensions.lockedProvisioning`.
+- **Actualisation incrémentale des ressources d'archive** : Les ressources d’archive pures sous `files` mettent à jour `.vsapp` sans recompiler `program/entry.bin` lorsque les entrées de compilation vérifiées sont inchangées, avec repli automatique vers une reconstruction complète pour les fichiers à double usage ou les lectures non vérifiées.
+
 <!-- docs-navigation -->
 
 ---

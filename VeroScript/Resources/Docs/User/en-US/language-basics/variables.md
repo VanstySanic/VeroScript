@@ -78,6 +78,12 @@ auto text = "hello";
 
 An `auto` variable must be initialized. Once inferred, it remains a statically typed variable and cannot be assigned a different type later.
 
+## Definite assignment, two-level `const`, and `null` (0.5.1)
+
+- **Definite assignment**: Explicitly typed mutable local variables may be declared without an initializer and assigned before first read. Full control-flow graph (CFG) analysis rejects reads along any path where the variable is not definitely assigned, and treats first complete assignment to a struct local as construction.
+- **Two-level `const`**: For reference-like handles (`class C`, `shared<T>`, `handle<T>`), `const C` makes the target object immutable (rebindable slot), `C const` makes the slot non-rebindable (mutable target), and `const C const` makes both immutable. `readonly<T>` has been removed in favor of two-level `const`.
+- **Reserved `null`**: `null` is a reserved null-handle literal equivalent to `nullptr` and can no longer be used as an identifier.
+
 <!-- docs-navigation -->
 
 ---

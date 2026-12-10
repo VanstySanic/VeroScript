@@ -536,6 +536,206 @@ def run(lsp, dap, destination):
 			assert len(catalog_patterns) == 1 and catalog_patterns[0]["pattern"] == "replacement.json", patterns
 			ids = [m["id"] for m in client.messages if m.get("method", "").startswith("client/")]
 			assert len(ids) == len(set(ids)), ids
+
+			# Unopened disk dependency modified with identical byte size and identical
+			# mtime (without didChangeWatchedFiles) must invalidate cached snapshots
+			# across definition, references, and rename.
+			dep_path = root / "same_stamp_dep.vs"
+			dep_v1 = "export int named() { return 1; }\n  \n"
+			dep_v2 = "  export int named() { return 1; }\n\n"
+			assert len(dep_v1.encode("utf-8")) == len(dep_v2.encode("utf-8"))
+			dep_path.write_text(dep_v1, encoding="utf-8")
+			dep_stat = dep_path.stat()
+			entry_source = 'import "same_stamp_dep.vs";\nint main() {\n\tint x = named();\n\tx = x + 1;\n\treturn x;\n}\n'
+			entry_uri = open_doc("same_stamp_entry", entry_source)
+			call_pos = point(entry_source, entry_source.index("named()"))
+			# Warm semantic snapshot cache.
+			warm_tokens = ask("same-stamp-warm-tokens", "textDocument/semanticTokens/full",
+				{"textDocument": {"uri": entry_uri}})
+			assert warm_tokens["data"], warm_tokens
+			# Document highlights reuse validated entry tree and report exact write/read/text kinds.
+			x_pos = point(entry_source, entry_source.index("x = named"))
+			highlights = ask("same-stamp-highlights", "textDocument/documentHighlight",
+				{"textDocument": {"uri": entry_uri}, "position": x_pos})
+			assert len(highlights) == 4, highlights
+			assert any(h.get("kind") == 3 for h in highlights), highlights
+			assert any(h.get("kind") == 2 for h in highlights), highlights
+			def_v1 = ask("same-stamp-def-v1", "textDocument/definition",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos})
+			assert len(def_v1) == 1 and def_v1[0]["uri"] == dep_path.as_uri(), def_v1
+			v1_def_col = def_v1[0]["range"]["start"]["character"]
+			refs_v1 = ask("same-stamp-refs-v1", "textDocument/references",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos,
+				 "context": {"includeDeclaration": True}})
+			dep_refs_v1 = [r for r in refs_v1 if r["uri"] == dep_path.as_uri()]
+			assert len(dep_refs_v1) == 1, refs_v1
+			v1_ref_col = dep_refs_v1[0]["range"]["start"]["character"]
+			rename_v1 = ask("same-stamp-rename-v1", "textDocument/rename",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos, "newName": "renamed"})
+			dep_edits_v1 = rename_v1["changes"].get(dep_path.as_uri(), [])
+			assert len(dep_edits_v1) == 1 and dep_edits_v1[0]["range"]["start"]["character"] == v1_ref_col, rename_v1
+
+			# Overwrite unopened dependency with same byte size and exact original mtime.
+			dep_path.write_text(dep_v2, encoding="utf-8")
+			os.utime(dep_path, ns=(dep_stat.st_atime_ns, dep_stat.st_mtime_ns))
+			assert dep_path.stat().st_size == dep_stat.st_size
+			assert dep_path.stat().st_mtime_ns == dep_stat.st_mtime_ns
+
+			def_v2 = ask("same-stamp-def-v2", "textDocument/definition",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos})
+			assert len(def_v2) == 1 and def_v2[0]["uri"] == dep_path.as_uri(), def_v2
+			assert def_v2[0]["range"]["start"]["character"] == v1_def_col + 2, (def_v1, def_v2)
+			refs_v2 = ask("same-stamp-refs-v2", "textDocument/references",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos,
+				 "context": {"includeDeclaration": True}})
+			dep_refs_v2 = [r for r in refs_v2 if r["uri"] == dep_path.as_uri()]
+			assert len(dep_refs_v2) == 1 and dep_refs_v2[0]["range"]["start"]["character"] == v1_ref_col + 2, (refs_v1, refs_v2)
+			rename_v2 = ask("same-stamp-rename-v2", "textDocument/rename",
+				{"textDocument": {"uri": entry_uri}, "position": call_pos, "newName": "renamed"})
+			dep_edits_v2 = rename_v2["changes"].get(dep_path.as_uri(), [])
+			assert len(dep_edits_v2) == 1 and dep_edits_v2[0]["range"]["start"]["character"] == v1_ref_col + 2, rename_v2
+
+			# Code actions outside type bodies skip override member completion while
+			# type bodies continue to offer inherited override/interface actions.
+			override_source = (
+				"class Base {\n\tpublic:\n\tvirtual int Value() { return 1; }\n};\n"
+				"class Derived : public Base {\n\tpublic:\n\t\n};\n"
+				"int main() {\n\treturn 0;\n}\n")
+			override_uri = open_doc("code_action_scope", override_source)
+			outside_pos = point(override_source, override_source.index("return 0;"))
+			outside_actions = ask("code-action-outside-type-body", "textDocument/codeAction",
+				{"textDocument": {"uri": override_uri},
+				 "range": {"start": outside_pos, "end": outside_pos},
+				 "context": {"diagnostics": [], "only": ["refactor.rewrite"]}})
+			assert outside_actions == [], outside_actions
+			inside_pos = point(override_source, override_source.index("\t\n};") + 1)
+			inside_actions = ask("code-action-inside-type-body", "textDocument/codeAction",
+				{"textDocument": {"uri": override_uri},
+				 "range": {"start": inside_pos, "end": inside_pos},
+				 "context": {"diagnostics": [], "only": ["refactor.rewrite"]}})
+			assert any("Value" in a.get("title", "") for a in inside_actions), inside_actions
+
+			# W1 definite-assignment LSP diagnostics: report at read site, clear on fix.
+			da_bad = (
+				"int Compute(bool flag) {\n"
+				"\tint value;\n"
+				"\tif (flag) { value = 1; }\n"
+				"\treturn value;\n"
+				"}\n")
+			da_uri = open_doc("w1_definite_assignment", da_bad)
+			_ = ask("w1-da-barrier-bad", "textDocument/documentSymbol", {"textDocument": {"uri": da_uri}})
+			da_bad_diags = [
+				m["params"]["diagnostics"]
+				for m in client.messages
+				if m.get("method") == "textDocument/publishDiagnostics"
+				and m["params"].get("uri") == da_uri
+			]
+			assert da_bad_diags and da_bad_diags[-1], da_bad_diags
+			assert any(d["range"]["start"]["line"] == 3 for d in da_bad_diags[-1]), da_bad_diags[-1]
+			da_good = da_bad.replace("if (flag) { value = 1; }", "if (flag) { value = 1; } else { value = 2; }")
+			documents[da_uri] = da_good
+			client.send("textDocument/didChange", {
+				"textDocument": {"uri": da_uri, "version": 2},
+				"contentChanges": [{"text": da_good}]})
+			_ = ask("w1-da-barrier-good", "textDocument/documentSymbol", {"textDocument": {"uri": da_uri}})
+			da_good_diags = [
+				m["params"]["diagnostics"]
+				for m in client.messages
+				if m.get("method") == "textDocument/publishDiagnostics"
+				and m["params"].get("uri") == da_uri
+			]
+			assert da_good_diags and da_good_diags[-1] == [], da_good_diags[-1]
+
+			# W6 Phase 2: unsaved-edit semantic refresh + cross-file reference/rename reuse
+			# with UTF-16 CJK & surrogate pair offsets across LSP requests.
+			utf16_dep_v1 = (
+				'/* 中文😀 */ export int helper(int count) {\n'
+				'\treturn count + 1;\n'
+				'}\n')
+			utf16_dep_uri = open_doc("utf16_dep", utf16_dep_v1)
+			utf16_entry_v1 = (
+				'import "utf16_dep.vs";\n'
+				'int main() {\n'
+				'\tstring label = "中文😀"; int r = helper(1);\n'
+				'\treturn r;\n'
+				'}\n')
+			utf16_entry_uri = open_doc("utf16_entry", utf16_entry_v1)
+			sem_full_v1 = ask("utf16-sem-full-v1", "textDocument/semanticTokens/full",
+				{"textDocument": {"uri": utf16_entry_uri}})
+			assert sem_full_v1["data"] and sem_full_v1.get("resultId"), sem_full_v1
+			# Apply unsaved edit adding extra surrogate pair before helper(1).
+			utf16_entry_v2 = utf16_entry_v1.replace('"中文😀"', '"中文😀🚀"')
+			documents[utf16_entry_uri] = utf16_entry_v2
+			client.send("textDocument/didChange", {
+				"textDocument": {"uri": utf16_entry_uri, "version": 2},
+				"contentChanges": [{"text": utf16_entry_v2}]})
+			sem_delta = ask("utf16-sem-delta-v2", "textDocument/semanticTokens/full/delta",
+				{"textDocument": {"uri": utf16_entry_uri}, "previousResultId": sem_full_v1["resultId"]})
+			assert "edits" in sem_delta or "data" in sem_delta, sem_delta
+			utf16_call_pos = point(utf16_entry_v2, utf16_entry_v2.index("helper(1)"))
+			utf16_def = ask("utf16-def-v2", "textDocument/definition",
+				{"textDocument": {"uri": utf16_entry_uri}, "position": utf16_call_pos})
+			assert len(utf16_def) == 1 and utf16_def[0]["uri"] == utf16_dep_uri, utf16_def
+			utf16_refs = ask("utf16-refs-v2", "textDocument/references",
+				{"textDocument": {"uri": utf16_entry_uri}, "position": utf16_call_pos,
+				 "context": {"includeDeclaration": True}})
+			assert any(r["uri"] == utf16_dep_uri for r in utf16_refs), utf16_refs
+			assert any(r["uri"] == utf16_entry_uri and r["range"]["start"] == utf16_call_pos for r in utf16_refs), utf16_refs
+			utf16_rename = ask("utf16-rename-v2", "textDocument/rename",
+				{"textDocument": {"uri": utf16_entry_uri}, "position": utf16_call_pos, "newName": "helper_renamed"})
+			assert utf16_dep_uri in utf16_rename["changes"] and utf16_entry_uri in utf16_rename["changes"], utf16_rename
+			utf16_sig_pos = point(utf16_entry_v2, utf16_entry_v2.index("helper(1)") + len("helper("))
+			utf16_sig = ask("utf16-sig-v2", "textDocument/signatureHelp",
+				{"textDocument": {"uri": utf16_entry_uri}, "position": utf16_sig_pos})
+			assert utf16_sig and utf16_sig.get("signatures"), utf16_sig
+			utf16_comp = ask("utf16-comp-v2", "textDocument/completion",
+				{"textDocument": {"uri": utf16_entry_uri}, "position": utf16_call_pos})
+			assert any(item["label"] == "helper" for item in utf16_comp["items"]), utf16_comp
+			utf16_outline = ask("utf16-outline-v2", "textDocument/documentSymbol",
+				{"textDocument": {"uri": utf16_entry_uri}})
+			assert {s["name"] for s in utf16_outline} == {"utf16_dep.vs", "main"}, utf16_outline
+
+			# W2 + W3 + W4 LSP coverage: generic type aliases (`typedef Type Alias;` & `using`),
+			# `null` literal, two-level `const` + `handle<T>` direct method forwarding, and
+			# enum member & parameter annotations.
+			w234_source = (
+				"class Counter { public: int count; int Read() const { return count; } };\n"
+				"template<typename T> typedef array<T> List;\n"
+				"template<typename T> using Box = handle<T>;\n"
+				"enum Mode { @Primary Fast = 1, Slow = 2 };\n"
+				"int Run(@Tag int x, Box<Counter> h) {\n"
+				"\tCounter empty = null;\n"
+				"\tList<int> items = List<int>();\n"
+				"\titems.push(x);\n"
+				"\treturn h.Read();\n"
+				"}\n")
+			w234_uri = open_doc("w234_sync", w234_source)
+			w234_outline = ask("w234-outline", "textDocument/documentSymbol",
+				{"textDocument": {"uri": w234_uri}})
+			list_sym = next(s for s in w234_outline if s["name"] == "List")
+			assert "template" in list_sym.get("detail", "") and "array<T>" in list_sym.get("detail", ""), list_sym
+			# Hover on generic typedef preserves `template<...>` and `typedef` keyword + order.
+			list_hover = ask("w234-typedef-hover", "textDocument/hover", {
+				"textDocument": {"uri": w234_uri},
+				"position": point(w234_source, w234_source.index("List<int> items") + 1)})
+			assert "template" in str(list_hover) and "typedef" in str(list_hover) and "array<T>" in str(list_hover), list_hover
+			# Direct method forwarding `h.Read()` on `Box<Counter>` (`handle<Counter>`) resolves to Counter::Read.
+			read_pos = point(w234_source, w234_source.index("h.Read()") + 2)
+			read_def = ask("w234-handle-forward-def", "textDocument/definition", {
+				"textDocument": {"uri": w234_uri}, "position": read_pos})
+			assert len(read_def) == 1 and read_def[0]["range"]["start"]["line"] == 0, read_def
+			read_hover = ask("w234-handle-forward-hover", "textDocument/hover", {
+				"textDocument": {"uri": w234_uri}, "position": read_pos})
+			assert "Read" in str(read_hover) and "int" in str(read_hover), read_hover
+			# Generic alias expansion member completion on `items.` offers `push`.
+			items_push_pos = point(w234_source, w234_source.index("items.push") + len("items."))
+			items_comp = ask("w234-generic-alias-member-comp", "textDocument/completion", {
+				"textDocument": {"uri": w234_uri}, "position": items_push_pos})
+			assert any(item["label"] == "push" for item in items_comp["items"]), items_comp
+			# Semantic tokens succeed with `null`, generic `typedef`, and enum/parameter annotations.
+			w234_tokens = ask("w234-semantic-tokens", "textDocument/semanticTokens/full",
+				{"textDocument": {"uri": w234_uri}})
+			assert w234_tokens["data"], w234_tokens
 		finally:
 			client.close()
 			save()

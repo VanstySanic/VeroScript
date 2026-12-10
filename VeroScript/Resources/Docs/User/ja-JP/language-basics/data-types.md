@@ -97,19 +97,19 @@ auto values = array<int>{1, 2, 3};
 
 変換が許可されるかどうかは、ソースの種類、ターゲットの種類、および式のコンテキストによって異なります。ホスト バインディングとジェネリック インターフェイスでは、可能な場合は暗黙的な変換に依存するのではなく、明示的な型を使用する必要があります。
 
-## 読み取り専用ラッパー
+## 二層 `const` 修飾子
 
-`readonly<T>` は `T` を値として保持する標準ラッパーです。ラッパー自体はコピーやコンテナーへの格納が可能で、`const ref T get() const` を通じて読み取り専用に公開されます。
+0.5.1 では `readonly<T>` が削除され、`const` を型およびストレージ スロットに直接適用します。値型では `const S` と `S const` は等価です。クラスおよびインターフェイス ハンドルでは、`const C` は対象オブジェクトを読み取り専用（スロット再束縛可）、`C const` はスロット固定（対象変更可）、`const C const` は両方固定になります。
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-暗黙のデフォルト コンストラクターはありません。struct では値をコピーして保持し、class ではクラス ハンドルを保持して共有 ID を維持します。意図的な `const_cast<T>` のエスケープについては、[型変換](../language-reference/type-conversions.md)を参照してください。
+二層 `const` の規則と外側スロット向けの `const_cast<T>` については、[変数](variables.md) および [型変換](../language-reference/type-conversions.md) を参照してください。
 
-組み込み型名 `optional`、`readonly`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info`、`enum_member_info` は予約されており、スクリプトで再宣言できません。
+組み込み型名 `optional`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info`、`enum_member_info` は予約されており、スクリプトで再宣言できません。
 
 ## コンパイラ提供のユーティリティ型
 

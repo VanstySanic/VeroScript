@@ -67,7 +67,10 @@ namespace VeroScript
 
 	std::string VeroScriptCompiler::CanonicalVariantTypeName(const std::string& TypeName) const
 	{
-		const auto Name = CanonicalTypeNameForCoercion(QualifyTypeName(NormalizeTypeAlias(TypeName), CurrentModulePath));
+		const std::string Name(Runtime::StripAllConstQualifiers(
+		    CanonicalTypeNameForCoercion(QualifyTypeName(
+		        NormalizeTypeAlias(std::string(Runtime::StripAllConstQualifiers(TypeName))),
+		        CurrentModulePath))));
 		const FEnumDecl* Selected = nullptr;
 		if (ActiveProgram)
 		{

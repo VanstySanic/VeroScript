@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 // Import-only module. Run alias_exports.vs or alias_reexports.vs.
-// Both using and typedef use the Alias = Type spelling.
+// using writes `using Alias = Type;`, typedef writes `typedef Type Alias;`.
 namespace ExportedAliases
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 
 	// This implementation alias remains private to this module.
 	using InternalCount = int;

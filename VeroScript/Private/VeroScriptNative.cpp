@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptNative.h"
+#include "VeroScriptVmInternal.h"
 #include "VeroScriptBytecode.h"
 #include "VeroScriptContainerOrigin.h"
 
@@ -985,6 +986,7 @@ namespace VeroScript
 				Out = Existing->second;
 				return true;
 			}
+			VmDetail::CompactOrderedMap(const_cast<FOrderedMap&>(Source));
 			auto Copy = std::make_shared<FOrderedMap>();
 			Context.OrderedMaps.emplace(&Source, Copy);
 			Copy->TypeName = Source.TypeName;

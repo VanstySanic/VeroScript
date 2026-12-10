@@ -96,7 +96,6 @@ namespace VeroScript::StandardLibrary
 			{"std.channel", "channel"},
 			{"std.pair", "pair"},
 			{"std.optional", "optional"},
-			{"std.readonly", "readonly"},
 			{"std.weak", "weak"},
 			{"std.handle", "handle"},
 			{"std.shared", "handle"},

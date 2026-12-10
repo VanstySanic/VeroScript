@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "BuildInternal.h"
+#include "VeroScriptExecutable.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptJitBuild.h"
 #include "VeroScriptVersion.h"
@@ -163,7 +164,14 @@ namespace VeroScript::Build
 			{
 				A.push_back({{"output", O.Output}, {"path", O.Path}, {"kind", O.Kind}, {"type", O.Type}, {"sha256", O.Identity}, {"signature", O.SignaturePath}});
 			}
-			T.push_back({{"id", R.Id}, {"cached", R.Cached}, {"artifacts", A}});
+			J TargetRecord{{"id", R.Id}, {"cached", R.Cached}, {"artifacts", A}};
+			if (R.ReusedProgramEntry || R.ProgramEmitCount || !R.ProgramEntrySha256.empty())
+			{
+				TargetRecord["reusedProgramEntry"] = R.ReusedProgramEntry;
+				TargetRecord["programEmitCount"] = R.ProgramEmitCount;
+				TargetRecord["programEntrySha256"] = R.ProgramEntrySha256;
+			}
+			T.push_back(std::move(TargetRecord));
 		}
 		for (const auto& E : Diagnostics)
 		{
@@ -251,7 +259,10 @@ namespace VeroScript::Build
 				Application::FDiagnostic TargetError;
 				Require(Application::ValidateApplicationTarget(P->Platform.dump(), TargetError, P->Request.Limits.Content), TargetError);
 			}
-			P->PlatformId = P->Platform == "portable" ? "portable" : std::string(GetHostPlatformString()) + "-" + Application::ContentSha256(P->Platform.dump()).substr(0, 12);
+			P->PlatformId = P->Platform == "portable"
+			    ? "portable"
+			    : P->Platform.at("os").get<std::string>() + "-" + P->Platform.at("arch").get<std::string>() + "-" +
+			          Application::ContentSha256(P->Platform.dump()).substr(0, 12);
 			const auto Output = Request.OutputDirectory.empty() ? Absolute(P->Configuration.value("outputDirectory", "dist"), Root) : PathUtil::FromUtf8(Request.OutputDirectory);
 			Physical(Output, true);
 			if (Under(Root, Output))
@@ -293,11 +304,17 @@ namespace VeroScript::Build
 				}
 				else
 				{
-					const auto Kind = K == "bundle" ? (T.value().value("layout", "vsapp") == "directory" ? "application-directory" : T.value().value("layout", "vsapp") == "vsapp" ? "application"
-					                                                                                                                                                               : "generic")
-					    : K == "deployment"         ? "environment"
-					                                : K;
-					Add("main", T.value().at("output"), K == "deployment" || (K == "bundle" && T.value().value("layout", "vsapp") == "directory") ? "directory" : "file", Kind);
+					const auto BundleLayout = T.value().value("layout", "vsapp");
+					const auto Kind = K == "bundle"
+					    ? (BundleLayout == "directory" ? "application-directory"
+					        : BundleLayout == "macos-app" ? "application-bundle"
+					        : BundleLayout == "vsapp" ? "application"
+					                                  : "generic")
+					    : K == "deployment" ? "environment"
+					                        : K;
+					Add("main", T.value().at("output"),
+					    K == "deployment" || (K == "bundle" && (BundleLayout == "directory" || BundleLayout == "macos-app")) ? "directory" : "file",
+					    Kind);
 					const auto Protection = Detail::Protection(T.value().value("protection", J::object()), K == "application" || K == "bundle");
 					if (!Protection.SigningKey.empty() && Protection.SignatureScope == "artifact")
 					{
@@ -409,19 +426,127 @@ namespace VeroScript::Build
 						}
 					}
 				}
-				if (K == "bundle" && T.value("launcher", J::object()).value("mode", "none") == "generated")
+				if (K == "bundle")
 				{
-					if (Services.LauncherTemplate.empty())
+					const auto Layout = T.value("layout", "vsapp");
+					const auto Launcher = T.value("launcher", J{{"mode", "none"}});
+					const auto LauncherMode = Launcher.at("mode").get<std::string>();
+					if (K == "bundle" && T.contains("environment") && T.at("environment").value("provision", "") == "locked")
 					{
-						Fail("launcher-provider", "no compatible launcher template was supplied");
+						if (!P->Platform.is_object())
+						{
+							Fail("bundle-target", "locked external provisioning requires an explicit target platform");
+						}
+						if (!Services.ValidateLockedDependencies)
+						{
+							Fail("locked-provisioning-service", "locked dependency validation service is unavailable");
+						}
+						const auto& Env = T.at("environment");
+						if (!Env.contains("path") || Env.at("path").is_string())
+						{
+							const auto ReleaseRoot = Env.contains("path") ? Absolute(Env.at("path").get<std::string>(), Root) : Root;
+							Physical(ReleaseRoot);
+							if (!fs::is_directory(ReleaseRoot))
+							{
+								Fail("locked-project", "locked dependency project root is not a directory", NativePathText(ReleaseRoot));
+							}
+							const auto ManifestFile = ReleaseRoot / "veroscript-project.json";
+							const auto LockFile = ReleaseRoot / "veroscript.lock";
+							Physical(ManifestFile);
+							Physical(LockFile);
+							if (!fs::is_regular_file(ManifestFile) || !fs::is_regular_file(LockFile))
+							{
+								Fail("locked-project", "locked provisioning requires veroscript-project.json and veroscript.lock");
+							}
+							Snapshot(ManifestFile, P->Inputs, P->Request.Limits);
+							Snapshot(LockFile, P->Inputs, P->Request.Limits);
+							bool SourceEntry = false;
+							if (T.at("application").is_object())
+							{
+								const auto AppTarget = T.at("application").at("target").get<std::string>();
+								if (P->Targets.contains(AppTarget) && P->Targets.at(AppTarget).value("kind", "") == "application")
+								{
+									SourceEntry = P->Targets.at(AppTarget).value("mode", "compiled") == "source";
+								}
+							}
+							FLockedDependencyValidation Validation;
+							FDiagnostic ValidationError;
+							if (!Services.ValidateLockedDependencies(NativePathText(ReleaseRoot), P->Platform.dump(), SourceEntry, Validation, ValidationError))
+							{
+								Fail(ValidationError.Code.empty() ? "locked-provisioning" : ValidationError.Code,
+								    ValidationError.Message.empty() ? "locked dependency validation failed" : ValidationError.Message,
+								    ValidationError.Path);
+							}
+							for (const auto& Vendor : Validation.VendorFiles)
+							{
+								Safe(Vendor.RelativePath);
+								const auto VendorPath = ReleaseRoot / PathUtil::FromUtf8(Vendor.RelativePath);
+								Physical(VendorPath);
+								if (!fs::is_regular_file(VendorPath) || !Under(VendorPath, ReleaseRoot))
+								{
+									Fail("locked-vendor", "locked vendor archive must be a physical file within the release root", Vendor.RelativePath);
+								}
+								if (Fingerprint(VendorPath, P->Request.Limits) != Vendor.Sha256)
+								{
+									Fail("locked-vendor-digest", "locked vendor archive digest differs from veroscript.lock", Vendor.RelativePath);
+								}
+								Snapshot(VendorPath, P->Inputs, P->Request.Limits);
+								const auto SidecarPath = PathUtil::FromUtf8(NativePathText(VendorPath) + ".sig.json");
+								if (fs::exists(SidecarPath))
+								{
+									Physical(SidecarPath);
+									if (!fs::is_regular_file(SidecarPath) || !Under(SidecarPath, ReleaseRoot))
+									{
+										Fail("locked-vendor-signature", "locked vendor signature sidecar must be a physical file within the release root", Vendor.RelativePath + ".sig.json");
+									}
+									Snapshot(SidecarPath, P->Inputs, P->Request.Limits);
+								}
+							}
+						}
 					}
-					const auto Launcher = PathUtil::FromUtf8(Services.LauncherTemplate);
-					Physical(Launcher);
-					if (!fs::is_regular_file(Launcher))
+					if (Layout == "macos-app" && (!P->Platform.is_object() || P->Platform.at("os") != "macos"))
 					{
-						Fail("launcher-provider", "launcher template must be a regular file", Services.LauncherTemplate);
+						Fail("bundle-layout", "macos-app layout requires a macOS target platform");
 					}
-					Snapshot(Launcher, P->Inputs, P->Request.Limits);
+					if (Layout == "single-file" && !P->Platform.is_object())
+					{
+						Fail("bundle-target", "single-file layout requires an explicit target platform");
+					}
+					if (Layout == "single-file" && P->Platform.is_object() && P->Platform.at("os") == "macos")
+					{
+						Fail("executable-platform", "single-file layout supports PE and ELF bootstraps; use macos-app, directory or zip for macOS");
+					}
+					if (LauncherMode != "none" && !P->Platform.is_object())
+					{
+						Fail("bundle-target", "native launcher requires an explicit target platform");
+					}
+					if (LauncherMode == "generated")
+					{
+						const auto TemplatePath = ResolveLauncherTemplate(P->Platform, Services);
+						if (TemplatePath.empty())
+						{
+							Fail("launcher-provider", "no compatible launcher template was supplied for this target");
+						}
+						const auto LauncherPath = PathUtil::FromUtf8(TemplatePath);
+						Physical(LauncherPath);
+						if (!fs::is_regular_file(LauncherPath))
+						{
+							Fail("launcher-provider", "launcher template must be a regular file", TemplatePath);
+						}
+						Application::FDiagnostic LauncherError;
+						Require(Application::ValidateExecutableForTarget(TemplatePath, P->Platform.dump(),
+						            Layout == "single-file", LauncherError, P->Request.Limits.Content),
+						    LauncherError);
+						Snapshot(LauncherPath, P->Inputs, P->Request.Limits);
+					}
+					else if (LauncherMode == "existing" && Launcher.at("path").is_string())
+					{
+						const auto LauncherPath = Absolute(Launcher.at("path").get<std::string>(), Root);
+						Application::FDiagnostic LauncherError;
+						Require(Application::ValidateExecutableForTarget(NativePathText(LauncherPath), P->Platform.dump(),
+						            Layout == "single-file", LauncherError, P->Request.Limits.Content),
+						    LauncherError);
+					}
 				}
 				if (K == "distribution" && !Services.Pack)
 				{
@@ -655,8 +780,17 @@ namespace VeroScript::Build
 			{
 				HostCompile["scriptRoots"].push_back({R.Path, R.RegistrationEntry});
 			}
+			// Compile-only environment key used to prove program/entry.bin equivalence across archive-only resource edits.
+			P->CompileEnvironmentKey = Application::ContentSha256(J{{"cacheRevision", 6}, {"profile", Request.Profile}, {"platform", P->Platform},
+			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},
+			    {"environment", Services.Identity}, {"core", VEROSCRIPT_CORE_IMPLEMENTATION_ID},
+			    {"compilePaths", {P->ImportPaths, P->StdlibPaths, P->Defines, P->ImplicitImports}},
+			    {"moduleEnvironment", Services.Compile.ModuleEnvironment ? Services.Compile.ModuleEnvironment->GetCompileFingerprint() : ""},
+			    {"circular", Services.Compile.bAllowCircularImports}, {"projectAccess", Services.Compile.bAllowProjectWideAccess},
+			    {"hostCompile", HostCompile}}
+			        .dump());
 			// Assembly rule changes must not reuse receipts from the previous pipeline.
-			P->Identity = Application::ContentSha256(J{{"cacheRevision", 4}, {"config", P->Configuration}, {"profile", Request.Profile}, {"platform", P->Platform},
+			P->Identity = Application::ContentSha256(J{{"cacheRevision", 6}, {"config", P->Configuration}, {"profile", Request.Profile}, {"platform", P->Platform},
 			    {"roots", {P->Request.ProjectRoot, P->Request.BuildFile, P->OutputRoot}}, {"order", P->Order},
 			    {"sourceScan", {ExcludedDirectories, SourceExtensions}},
 			    {"packageWriter", {bool(Services.WriteModulePackage), Services.bModulePackageWriterDeterministic}},

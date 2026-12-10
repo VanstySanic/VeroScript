@@ -4,7 +4,7 @@
 
 VeroScript is an embeddable scripting language. Choose a tutorial to learn a task, or a reference to look up syntax, public APIs, configuration and limits.
 
-Cross-platform deployment includes desktop Runtime and SDK packages for Windows, Linux and macOS, experimental Android/iOS embedding adapters, and a WebAssembly SDK for browsers and other JavaScript hosts. Choose the package for the target OS and CPU architecture; each module guide defines its dependencies and available backends.
+Cross-platform deployment includes desktop Runtime and Core SDK packages for Windows, Linux and macOS, host language SDKs and adapters (C++, C Interop, Python, C#, desktop Java, JavaScript, TypeScript, Lua, Rust and Visual Basic), experimental Android/iOS native and multi-language mobile embedding, and a WebAssembly SDK for browsers and WebAssembly hosts. Choose the package for the target OS and CPU architecture; each module guide defines its dependencies and available backends.
 
 ## Start reading
 
@@ -17,7 +17,7 @@ Examples in the example index are complete scripts. Short reference snippets may
 | Area | References |
 | --- | --- |
 | Language and tools | [VeroScript](../../../../VeroScript/Resources/Docs/User/en-US/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/User/en-US/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/User/en-US/index.md) |
-| Host SDKs | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/en-US/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/en-US/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) |
+| Host SDKs | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/en-US/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/en-US/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/en-US/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/en-US/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/User/en-US/index.md) · [Language adapters](toolchain/source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/en-US/index.md) |
 | Execution engines | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/en-US/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/en-US/index.md) |
 | Packages and applications | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/User/en-US/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/User/en-US/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/User/en-US/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/User/en-US/index.md) |
 | Editors | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/User/en-US/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/en-US/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/User/en-US/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/en-US/index.md) |

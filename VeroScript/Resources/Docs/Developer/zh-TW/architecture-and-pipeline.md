@@ -26,10 +26,6 @@
 
 `Public/` 包含受支援的標頭檔案。`Private/` 包含編譯器、parser、VM、JIT 和內部資料結構。公共標頭檔案測試確保已安裝標頭檔案不依賴缺失的私有檔案。外部 tooling 和 adapter 必須使用公共契約；原始碼樹內確實需要 compiler AST 或 runtime internal 的 target，必須由 CMake 明確授予 private include path，並視為經審查的 friend dependency，而不是 SDK consumer。
 
-<a id="core-vm-ownership"></a>
-
-Core 負責程式、值、邏輯框架、語言操作、執行控制與排程；完整位元組碼解譯迴圈屬於 `Modules/Execution/VeroScriptBytecodeVm` 的 `VeroScriptBytecodeVm`。後端 ID 是 `vs-bytecode`，套件名稱是 `vs-bytecode-vm`。純 Core 不隱式選擇 VM 或 JIT。Runtime 明確裝配 `Vm/` 下的官方動態庫；Interop、Web 與行動靜態產品明確注入 VM。 JIT: `Modules/Execution/VeroScriptAsmJit`; Core: `Private/JitSupport`.
-
 ## 靜態宣告、泛型與捕獲
 
 靜態欄位會註冊為模組擁有的全域性變數，並透過模組初始化完成初始化。靜態訪問可以使用型別 receiver 或已求值物件 receiver；後者在讀取後備全域性變數前，仍會為副作用求值 receiver。泛型型別例項化會替換欄位型別，並獨立註冊其靜態儲存。
@@ -47,6 +43,12 @@ Core 負責程式、值、邏輯框架、語言操作、執行控制與排程；
 ## 長度與索引
 
 集合長度和線性索引使用 `int64`。底層儲存保持 `size_t`，縮窄轉換前同時檢查腳本範圍和平台範圍。C# 容器仍受 CLR 限制。對應語義的位元組碼配置標識為 `0x43425356`（`VSBC`）。使用舊 32 位元長度語義的快取必須從原始碼重新編譯。C++ 宿主及 AOT 產物需使用更新後的標頭檔與標準函式庫重新建置。
+
+## 後端選擇
+
+<a id="core-vm-ownership"></a>
+
+Core 擁有程式、值、邏輯框架、語言運算、治理與派送。完整位元組碼直譯器位於 `Modules/Execution/VeroScriptBytecodeVm` 中的 `VeroScriptBytecodeVm`，其後端 ID 為 `vs-bytecode`，套件名稱為 `vs-bytecode-vm`。純 Core 不會隱含選擇 VM 或 JIT；Runtime 明確裝配 `Vm/` 中的官方動態程式庫，Interop、Web 與行動端靜態產物明確注入其 VM。JIT 位於 `Modules/Execution/VeroScriptAsmJit`，Core 側支援位於 `Private/JitSupport`。
 
 ## 公開巨集
 

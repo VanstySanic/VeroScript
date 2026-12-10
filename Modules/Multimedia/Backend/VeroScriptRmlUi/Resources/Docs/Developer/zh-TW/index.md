@@ -6,7 +6,6 @@
 
 公共提供者邊界、重建要求、驗證與法律資源處理統一維護在[多媒體維護](../../../../../../../../Resources/Docs/Developer/zh-TW/multimedia.md)。
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/zh-TW/index.md)

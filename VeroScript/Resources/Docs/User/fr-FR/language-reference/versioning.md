@@ -32,6 +32,10 @@ Utilisez la version du paquet SDK installé dans `find_package(VeroScript ...)`.
 
 Les liaisons d'hôte dépendent non seulement des noms de fonctions, mais également des types de paramètres, des types de retour, des types d'éléments de conteneur, des types de clé/valeur et de la durée de vie de l'objet hôte. Lorsque ces limites changent, mettez à jour ensemble le catalogue de liaisons, le code hôte et les appelants de script, puis répétez la vérification et la validation d'exécution.
 
+## Frontière de format d'artefact 0.5.1
+
+VeroScript 0.5.1 conserve l'en-tête fixe permanent `VSBC`, incrémente la version indépendante du bytecode à `0.5.1` et fait passer le format de paquet binaire de `1.0` à `1.1`. Les anciens artefacts 0.4.1 (`.vslib`, `.vsapp`) sont rejetés au chargement et doivent être reconstruits depuis les sources ; les anciens caches `.vsbc` s'invalident et se reconstruisent automatiquement.
+
 <!-- docs-navigation -->
 
 ---

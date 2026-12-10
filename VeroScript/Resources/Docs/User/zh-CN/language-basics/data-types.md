@@ -97,19 +97,19 @@ auto values = array<int>{1, 2, 3};
 
 类型转换是否允许取决于源类型、目标类型和表达式上下文。对于宿主绑定和泛型接口，应尽量使用明确的类型，避免依赖隐式转换。
 
-## 只读包装器
+## 双层 `const` 限定
 
-`readonly<T>` 是按值保存 `T` 的标准包装器。包装器本身可以复制或放入容器，并通过 `const ref T get() const` 只读暴露内部值。
+自 0.5.1 起，`readonly<T>` 已移除，`const` 直接作用于类型与存储槽位。对于值类型，`const S` 与 `S const` 等价；对于类与接口句柄，`const C` 约束目标对象只读（槽位可重绑），`C const` 固定槽位（目标对象可变），`const C const` 同时固定两者：
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-它没有隐式默认构造函数。对于 struct，它保存值副本；对于 class，它保存类句柄，因此保留共享身份。有关有意使用 `const_cast<T>` 逃逸的说明，请参见[类型转换](../language-reference/type-conversions.md)。
+双层 `const` 规则与仅限外层槽位的 `const_cast<T>` 见[变量](variables.md)与[类型转换](../language-reference/type-conversions.md)。
 
-内置类型名 `optional`、`readonly`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info` 和 `enum_member_info` 均为保留名称，脚本不能重新声明。
+内置类型名 `optional`、`weak`、`shared`、`type`、`field_info`、`method_info`、`module_info`、`function_info`、`global_info` 和 `enum_member_info` 为保留名称，脚本不可重新声明。
 
 ## 编译器提供的工具类型
 

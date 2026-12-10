@@ -35,6 +35,11 @@
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.5.1</h3>
+		<ul>
+			<li>Align GUI editing, catalog metadata and native tasks with VeroScript 0.5.1.</li>
+			<li>Include the 0.5.1 desktop file-drop routed events (<code>drop-position</code>, <code>drop-files</code>, <code>drop-text</code>, <code>drop-cancelled</code>) in the built-in GUI catalog.</li>
+		</ul>
 		<h3>0.4.1</h3>
 		<ul>
 			<li>Use the Runtime verified by the base VeroScript plugin for GUI check, compile and preview.</li>

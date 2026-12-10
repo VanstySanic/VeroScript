@@ -4,7 +4,7 @@
 
 **English** · [Français](Resources/Docs/Repository/README.fr-FR.md) · [日本語](Resources/Docs/Repository/README.ja-JP.md) · [한국어](Resources/Docs/Repository/README.ko-KR.md) · [简体中文](Resources/Docs/Repository/README.zh-CN.md) · [繁體中文](Resources/Docs/Repository/README.zh-TW.md)
 
-VeroScript is a cross-platform, embeddable scripting language with a compiler, standard library, independent bytecode VM, optional native JIT and command-line tools. It provides C++ embedding, a C11 process ABI, Python and C# bindings, and a WebAssembly SDK.
+VeroScript is a cross-platform, embeddable scripting language with a compiler, standard library, independent bytecode VM, optional native JIT, and command-line tools. It provides C++ embedding, a C11 process ABI, Python, C#, and desktop Java SDKs, multi-language desktop and mobile integrations, and a WebAssembly SDK.
 
 [Website](https://veroscript.org/) · [Source code](https://github.com/VanstySanic/VeroScript)
 
@@ -22,10 +22,10 @@ VeroScript is in early development. New releases may introduce breaking changes.
 
 | Deployment | Target configurations |
 | --- | --- |
-| Desktop Runtime and SDKs | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) |
-| Mobile embedding | Android and iOS adapters (experimental) |
+| Desktop Runtime and Core SDKs | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) |
+| Host language SDKs and adapters | C++, C (Interop), Python, C#, Java (desktop JVM), plus [JavaScript, TypeScript, Lua, Rust, and Visual Basic](Resources/Docs/User/en-US/toolchain/source-adapters.md) |
+| Mobile embedding | Android and iOS native adapters, plus C#, Visual Basic, Python, JavaScript/TypeScript (React Native), Lua, and Rust mobile embedding (experimental) |
 | Browsers and WebAssembly hosts | WebAssembly SDK |
-| Desktop language integrations | [JavaScript, TypeScript, Lua, Rust, and Visual Basic downloads](Resources/Docs/User/en-US/toolchain/source-adapters.md) |
 
 Package availability and validation status vary by product and release. See the [platform overview](Resources/Docs/Overview/en-US/index.md#cross-platform-deployment) for the corresponding guides, dependencies and backend capabilities.
 

@@ -26,7 +26,8 @@ namespace VeroScript::Gui
 		    bMatchAnchorWidth == B.bMatchAnchorWidth && Placement == B.Placement &&
 		    bSelected == B.bSelected && bExpandable == B.bExpandable && bExpanded == B.bExpanded &&
 		    bItemIndicator == B.bItemIndicator &&
-		    PropertyValuesEqual(SelectionColor, B.SelectionColor) && ModalOrder == B.ModalOrder;
+		    PropertyValuesEqual(SelectionColor, B.SelectionColor) && ModalOrder == B.ModalOrder &&
+		    TabIndex == B.TabIndex && LabelFor == B.LabelFor;
 	}
 	bool IsTextControl(EControlKind Kind) noexcept
 	{
@@ -84,7 +85,8 @@ namespace VeroScript::Gui
 		    (V.Kind == EControlKind::Splitter && (V.Minimum < 0 || V.Maximum > 1)) ||
 		    V.Placement > FControlOptions::EPlacement::Center ||
 		    !Graphics::ValidateColor(V.SelectionColor, Error) ||
-		    (V.bModal && V.Kind != EControlKind::Popup))
+		    (V.bModal && V.Kind != EControlKind::Popup) ||
+		    !ValidateGuiText(V.LabelFor) || V.LabelFor.size() > 1024)
 		{
 			Error = "gui.invalid_control_options";
 			return false;
@@ -550,5 +552,85 @@ namespace VeroScript::Gui
 		ControlKey = Platform::EKey::Unknown;
 		ControlPresses.clear();
 		ScrollGestures.clear();
+	}
+
+	bool FWidget::SetLabelTarget(std::shared_ptr<FWidget> Target, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		LabelTarget = std::move(Target);
+		Error.clear();
+		return true;
+	}
+
+	std::shared_ptr<FWidget> FWidget::GetLabelTarget() const
+	{
+		return Thread == std::this_thread::get_id() && !bDisposed ? LabelTarget.lock() : nullptr;
+	}
+
+	bool FWidget::SetInitialFocus(std::shared_ptr<FWidget> Target, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		InitialFocus = std::move(Target);
+		Error.clear();
+		return true;
+	}
+
+	std::shared_ptr<FWidget> FWidget::GetInitialFocus() const
+	{
+		return Thread == std::this_thread::get_id() && !bDisposed ? InitialFocus.lock() : nullptr;
+	}
+
+	bool FWidget::SetDefaultAction(std::shared_ptr<FWidget> Target, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		DefaultAction = std::move(Target);
+		Error.clear();
+		return true;
+	}
+
+	std::shared_ptr<FWidget> FWidget::GetDefaultAction() const
+	{
+		return Thread == std::this_thread::get_id() && !bDisposed ? DefaultAction.lock() : nullptr;
+	}
+
+	bool FWidget::SetCancelAction(std::shared_ptr<FWidget> Target, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		CancelAction = std::move(Target);
+		Error.clear();
+		return true;
+	}
+
+	std::shared_ptr<FWidget> FWidget::GetCancelAction() const
+	{
+		return Thread == std::this_thread::get_id() && !bDisposed ? CancelAction.lock() : nullptr;
+	}
+
+	bool FWidget::SetContextMenu(std::shared_ptr<FWidget> MenuPopup, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		ContextMenu = std::move(MenuPopup);
+		Error.clear();
+		return true;
+	}
+
+	std::shared_ptr<FWidget> FWidget::GetContextMenu() const
+	{
+		return Thread == std::this_thread::get_id() && !bDisposed ? ContextMenu.lock() : nullptr;
 	}
 } // namespace VeroScript::Gui

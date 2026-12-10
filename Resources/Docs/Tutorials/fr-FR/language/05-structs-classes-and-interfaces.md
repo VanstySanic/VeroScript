@@ -130,22 +130,23 @@ struct Label
 
 ### Valeurs portables en lecture seule
 
-`readonly<T>` stocke un `T` comme une valeur ordinaire qui peut être copiée ou placée dans des conteneurs, tandis que `get()` n'expose qu'un `const T&`. Construire un `readonly<Struct>` capture la valeur de la structure ; construire un `readonly<Class>` conserve la poignée de classe.
+Utilisez les qualificateurs `const` à deux niveaux (`readonly<T>` a été supprimé en 0.5.1) : `const S` protège l'emplacement d'un type valeur, tandis que pour une poignée de classe `const C` rend l'objet en lecture seule, `C const` fixe l'emplacement et `const C const` fixe les deux.
 
-N'utilisez `const_cast<T>(value)` que lorsque l'expression source est constante et que son type d'exécution canonique est identique à `T`. Il retire la capacité d'accès constante à la compilation sans effectuer de conversion ni de vérification du type à l'exécution. Un `cast<T>` ordinaire conserve volontairement l'accès constant.
+N'utilisez `const_cast<T>(value)` que pour retirer le `const` d'emplacement externe lorsque l'expression source a le même type canonique que `T`. Il ne retire jamais le `const` d'objet de `const C`, et `cast<T>` conserve volontairement `const`.
 
-Conservez la déclaration `Label` précédente et utilisez ce `main` pour cette étape. Il crée `label` avant le wrapper en lecture seule ; la première sortie est `source`.
+Conservez la déclaration `Label` ci-dessus et utilisez ce `main` pour l'étape suivante ; la première sortie est `source`.
 
 ```VeroScript
 int main()
 {
 	Label label = Label();
 	label.source = "source";
-	readonly<Label> published = readonly<Label>(label);
-	print(published.get().text());
+	const Label published = label;
+	print(published.text());
 
-	// Deliberate escape: mutate the payload stored by the wrapper.
-	const_cast<Label>(published.get()).cached = "recomputed";
+	// Échappement délibéré du const d'emplacement externe :
+	Label copy = const_cast<Label>(published);
+	copy.cached = "recomputed";
 	return 0;
 }
 ```

@@ -188,16 +188,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 This example changes a field of the shared class object. `const_cast<int>(view)` produces a scalar value, not an assignable reference, so `const_cast<int>(view) = 42` is invalid. The cast does not make a scalar copy into an alias of its original storage.
 
-The operation removes only the compile-time const access capability. It does not convert the value, change its runtime type, or perform a checked cast. It is appropriate only when the underlying storage is intentionally writable, such as a controlled `readonly<T>` wrapper. Applying it to genuinely immutable storage defeats the protection that `const` was intended to provide.
+The operation removes only the compile-time const access capability. It does not convert the value, change its runtime type, or perform a checked cast. It strips only outer slot `const` (never object-level `const` on `const C`) and is appropriate only when the underlying handle or value is intentionally copied into a mutable slot.
 
 The following forms are rejected:
 
@@ -237,6 +237,10 @@ Container element, key, and value types must satisfy the rules of their declarat
 ## Conversions not to rely on
 
 `nullptr` applies only to nullable handle types. Text types cannot be exchanged through ordinary assignment, and a struct value cannot be exchanged with a class handle merely because their fields look similar. Prefer explicit target types at host-binding and interface boundaries.
+
+## 0.5.1 `const_cast<T>` boundary
+
+In 0.5.1, `readonly<T>` has been removed and `const_cast<T>` only strips outer slot `const` (never inner pointee `const` on `const C`).
 
 <!-- docs-navigation -->
 

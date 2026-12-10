@@ -146,7 +146,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_vanstysanic_veroscript_android_VeroS
 	try
 	{
 		if (!Paths || !Sources || Env->GetArrayLength(Paths) != Env->GetArrayLength(Sources) ||
-		    Env->GetArrayLength(Paths) > 4096 || Instructions < 0 || Timeout < 0 || Depth <= 0)
+		    Env->GetArrayLength(Paths) > 4096 || Instructions < 0 || Timeout < 0 || Depth <= 0 ||
+		    MaxBuffer < 0 || MaxRetained < 0)
 		{
 			throw std::invalid_argument("invalid mobile configuration");
 		}

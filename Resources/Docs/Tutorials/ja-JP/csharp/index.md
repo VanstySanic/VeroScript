@@ -3,6 +3,8 @@
 C# 宣言から VeroScript 契約、登録コード、AOT bridge を生成するための入口です。
 [C# SDK ドキュメント](../../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/index.md) も参照してください。
 
+## 推奨パス
+
 - [01: C# binding artifact を生成する](01-csharp-source-tools.md)
 
 <!-- docs-navigation -->

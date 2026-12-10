@@ -8,6 +8,7 @@
 #include "VeroScriptEnumValueIdentity.h"
 #include "VeroScriptCompilerVariantInternal.h"
 #include "VeroScriptCompilerAnalysis.h"
+#include "VeroScriptLocalDefiniteAssignment.h"
 #include "VeroScriptBytecodeLinker.h"
 
 #include "VeroScriptAst.h"
@@ -273,7 +274,8 @@ namespace VeroScript
 					Emitter.Emit(EOpcode::Nop);
 				}
 				const std::string EffectiveTypeName = SubstituteTypeName(VarDecl.TypeName);
-				const bool bInferAuto = EffectiveTypeName == "auto";
+				const bool bLeadingConstAuto = EffectiveTypeName == "const auto";
+				const bool bInferAuto = EffectiveTypeName == "auto" || bLeadingConstAuto;
 				if (bInferAuto)
 				{
 					if (!VarDecl.Initializer)
@@ -288,8 +290,14 @@ namespace VeroScript
 				{
 					return false;
 				}
-				const std::string QualifiedTypeName = NormalizeTypeAlias(
-				    QualifyTypeName(EffectiveTypeName, CurrentModulePath));
+				const std::string RawQualifiedTypeName = bInferAuto
+				    ? EffectiveTypeName
+				    : NormalizeTypeAlias(QualifyTypeName(EffectiveTypeName, CurrentModulePath));
+				const auto NormalizedDecl = bInferAuto
+				    ? FNormalizedTypeQualifiers{EffectiveTypeName, false, false, VarDecl.bIsConst || VarDecl.bConstexpr}
+				    : NormalizeTypeQualifiers(RawQualifiedTypeName, VarDecl.bIsConst || VarDecl.bConstexpr, CurrentModulePath);
+				bool bEffectiveSlotConst = NormalizedDecl.bSlotConst;
+				const std::string QualifiedTypeName = bInferAuto ? EffectiveTypeName : NormalizedDecl.ValueType();
 				if (QualifiedTypeName.find('[') != std::string::npos)
 				{
 					Module->CompiledDeclarationTypes.push_back({SourceDeclaration.Name, SourceDeclaration.Location, QualifiedTypeName});
@@ -332,9 +340,16 @@ namespace VeroScript
 					{
 						StoredTypeName.assign(
 						    Runtime::StripReferenceTypeName(InitializerType));
+						if (bLeadingConstAuto)
+						{
+							const auto AutoNorm = NormalizeTypeQualifiers(
+							    "const " + StoredTypeName, VarDecl.bIsConst, CurrentModulePath);
+							StoredTypeName = AutoNorm.ValueType();
+							bEffectiveSlotConst = bEffectiveSlotConst || AutoNorm.bSlotConst;
+						}
 					}
 					StoredTypeName = CanonicalTypeNameForCoercion(StoredTypeName);
-					if (StoredTypeName.empty() || StoredTypeName == "auto" || StoredTypeName == "void" || !ValidateFieldTypeName(StoredTypeName, Statement.Location))
+					if (StoredTypeName.empty() || StoredTypeName == "auto" || StoredTypeName == "const auto" || StoredTypeName == "void" || !ValidateFieldTypeName(StoredTypeName, Statement.Location))
 					{
 						ReportError("invalid reference variable type", Statement.Location);
 						return false;
@@ -346,7 +361,7 @@ namespace VeroScript
 					    Runtime::IsReferenceTypeName(InitializerType);
 					const bool bAddressable =
 					    VarDecl.Initializer->Kind == EExprKind::Identifier || VarDecl.Initializer->Kind == EExprKind::MemberAccess || VarDecl.Initializer->Kind == EExprKind::IndexAccess || bReferenceReturningExpression;
-					if (!VarDecl.bIsConst)
+					if (!bEffectiveSlotConst)
 					{
 						if (!bAddressable)
 						{
@@ -395,7 +410,7 @@ namespace VeroScript
 					{
 						Scopes.back().LocalTypes.emplace(VarDecl.Name, StoredTypeName);
 						Scopes.back().LocalRefs.insert(VarDecl.Name);
-						if (VarDecl.bIsConst)
+						if (bEffectiveSlotConst)
 						{
 							Scopes.back().LocalConsts.insert(VarDecl.Name);
 						}
@@ -412,6 +427,7 @@ namespace VeroScript
 				{
 					return false;
 				}
+				bool bUninitializedLocal = false;
 				if (Runtime::IsNativeArrayTypeName(QualifiedTypeName))
 				{
 					if (VarDecl.Initializer)
@@ -570,8 +586,13 @@ namespace VeroScript
 				}
 				else
 				{
-					ReportError("variable must be initialized", Statement.Location);
-					return false;
+					if ((CurrentFunction == nullptr && Scopes.empty()) || bEffectiveSlotConst)
+					{
+						ReportError("variable must be initialized", Statement.Location);
+						return false;
+					}
+					bUninitializedLocal = true;
+					Emitter.Emit(EOpcode::ConstNull);
 				}
 				std::string StoredTypeName = NormalizeTypeAlias(QualifiedTypeName);
 				if (bInferAuto)
@@ -579,12 +600,19 @@ namespace VeroScript
 					TryResolveExprTypeName(*VarDecl.Initializer, StoredTypeName);
 					// Keep already-resolved export names; do not rebind to a local private.
 					StoredTypeName = CanonicalTypeNameForCoercion(StoredTypeName);
-					if (StoredTypeName.empty() || StoredTypeName == "auto" || StoredTypeName == "void")
+					if (StoredTypeName.empty() || StoredTypeName == "auto" || StoredTypeName == "const auto" || StoredTypeName == "void")
 					{
 						ReportErrorId(
 						    "diag.cannot_infer_type_for_auto_variable",
 						    Statement.Location);
 						return false;
+					}
+					if (bLeadingConstAuto)
+					{
+						const auto AutoNorm = NormalizeTypeQualifiers(
+						    "const " + StoredTypeName, VarDecl.bIsConst, CurrentModulePath);
+						StoredTypeName = AutoNorm.ValueType();
+						bEffectiveSlotConst = bEffectiveSlotConst || AutoNorm.bSlotConst;
 					}
 					if (!ValidateFieldTypeName(StoredTypeName, Statement.Location))
 					{
@@ -609,7 +637,7 @@ namespace VeroScript
 					    ? VarDecl.Name
 					    : GetSymbolLinkageName(VarDecl.ModulePath, VarDecl.bExported, VarDecl.Name);
 					GlobalVarTypes.emplace(GlobalName, StoredTypeName);
-					if (VarDecl.bIsConst)
+					if (bEffectiveSlotConst)
 					{
 						GlobalVarConsts.insert(GlobalName);
 					}
@@ -627,7 +655,7 @@ namespace VeroScript
 				else
 				{
 					FTemplateEvaluationResult TemplateConstant;
-					if (VarDecl.bIsConst && VarDecl.Initializer)
+					if (bEffectiveSlotConst && VarDecl.Initializer)
 					{
 						if (RequiredConstant)
 						{
@@ -653,7 +681,7 @@ namespace VeroScript
 					if (!Scopes.empty())
 					{
 						Scopes.back().LocalTypes.emplace(VarDecl.Name, StoredTypeName);
-						if (VarDecl.bIsConst)
+						if (bEffectiveSlotConst)
 						{
 							Scopes.back().LocalConsts.insert(VarDecl.Name);
 							if (TemplateConstant.Succeeded())
@@ -701,7 +729,23 @@ namespace VeroScript
 						Marker.ScopeDepth = static_cast<int>(Scopes.size());
 						LocalInitMarkers.push_back(std::move(Marker));
 					}
-					Emitter.EmitU16Operand(EOpcode::StoreLocal, Slot);
+					if (bUninitializedLocal)
+					{
+						Emitter.EmitU16Operand(EOpcode::BindLocal, Slot);
+						if (!Scopes.empty() && ActiveDefiniteAssignment &&
+							ActiveDefiniteAssignment->VariablesNeedingInitFlag.find(&SourceDeclaration) !=
+								ActiveDefiniteAssignment->VariablesNeedingInitFlag.end())
+						{
+							const std::uint16_t InitFlagSlot = AllocateAssignTemp();
+							Scopes.back().LocalInitFlagSlots.emplace(VarDecl.Name, InitFlagSlot);
+							Emitter.EmitU8Operand(EOpcode::ConstBool, 0);
+							Emitter.EmitU16Operand(EOpcode::BindLocal, InitFlagSlot);
+						}
+					}
+					else
+					{
+						Emitter.EmitU16Operand(EOpcode::StoreLocal, Slot);
+					}
 				}
 				return true;
 			}
@@ -2465,6 +2509,7 @@ namespace VeroScript
 		const std::string PreviousAccessFunctionLinkage = CurrentAccessFunctionLinkage;
 		const FSourceLocation PreviousEmitLocation = CurrentEmitLocation;
 		const auto PreviousTemplateBindings = ActiveTypeSubst;
+		std::shared_ptr<FDefiniteAssignmentResult> PreviousDefiniteAssignment = std::move(ActiveDefiniteAssignment);
 		for (const auto& Alias : SourceBody.DefinitionTemplateAliases)
 		{
 			const auto Value = PreviousTemplateBindings.find(Alias.second);
@@ -2476,6 +2521,7 @@ namespace VeroScript
 
 		const auto RestoreOuterFunctionState = [&]()
 		{
+			ActiveDefiniteAssignment = std::move(PreviousDefiniteAssignment);
 			ActiveTypeSubst = PreviousTemplateBindings;
 			Scopes = std::move(PreviousScopes);
 			LocalTypeAliasScopes = std::move(PreviousLocalTypeAliasScopes);
@@ -2535,20 +2581,26 @@ namespace VeroScript
 			ClosureParamTypes.reserve(Parameters.size());
 			for (const FFunctionParam& Parameter : Parameters)
 			{
-				std::string ParamType = QualifyTypeName(
+				const std::string RawParamType = QualifyTypeName(
 				    NormalizeTypeAlias(
 				        SubstituteTypeName(Parameter.TypeName),
 				        OwnerModulePath),
 				    OwnerModulePath);
+				const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, OwnerModulePath);
+				std::string ParamType;
 				if (Parameter.bIsVariadic)
 				{
-					ParamType = MakeDynamicArrayTypeName(ParamType);
+					ParamType = MakeDynamicArrayTypeName(Norm.CanonicalElementType());
 				}
-				if (Parameter.bIsRef)
+				else if (Parameter.bIsRef)
 				{
-					ParamType = Parameter.bIsConst
-					    ? "const ref " + ParamType
-					    : "ref " + ParamType;
+					ParamType = Norm.bSlotConst
+					    ? "const ref " + Norm.ValueType()
+					    : "ref " + Norm.ValueType();
+				}
+				else
+				{
+					ParamType = Norm.ValueType();
 				}
 				ClosureParamTypes.push_back(std::move(ParamType));
 			}
@@ -2579,8 +2631,12 @@ namespace VeroScript
 				std::uint8_t Flag = 0;
 				if (Parameter.bIsRef)
 				{
+					const std::string RawParamType = QualifyTypeName(
+					    NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
+					    OwnerModulePath);
+					const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, OwnerModulePath);
 					Flag |= BytecodeParamFlagRef;
-					if (Parameter.bIsConst)
+					if (Norm.bSlotConst)
 					{
 						Flag |= BytecodeParamFlagConstRef;
 					}
@@ -2624,8 +2680,12 @@ namespace VeroScript
 				std::uint8_t Flag = 0;
 				if (Parameter.bIsRef)
 				{
+					const std::string RawParamType = QualifyTypeName(
+					    NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
+					    OwnerModulePath);
+					const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, OwnerModulePath);
 					Flag |= BytecodeParamFlagRef;
-					if (Parameter.bIsConst)
+					if (Norm.bSlotConst)
 					{
 						Flag |= BytecodeParamFlagConstRef;
 					}
@@ -2790,16 +2850,16 @@ namespace VeroScript
 		{
 			for (const FFunctionParam& Parameter : Parameters)
 			{
-				std::string LocalType = QualifyTypeName(
+				const std::string RawLocalType = QualifyTypeName(
 				    NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
 				    OwnerModulePath);
-				if (Parameter.bIsVariadic)
-				{
-					LocalType = MakeDynamicArrayTypeName(LocalType);
-				}
+				const auto Norm = NormalizeTypeQualifiers(RawLocalType, Parameter.bIsConst, OwnerModulePath);
+				std::string LocalType = Parameter.bIsVariadic
+				    ? MakeDynamicArrayTypeName(Norm.CanonicalElementType())
+				    : Norm.ValueType();
 				const std::string& LocalName = SourceBody.DefinitionParameterNames.empty() ? Parameter.Name : SourceBody.DefinitionParameterNames[&Parameter - Parameters.data()];
 				Scopes.back().LocalTypes.emplace(LocalName, std::move(LocalType));
-				if (Parameter.bIsConst)
+				if (!Parameter.bIsVariadic && Norm.bSlotConst)
 				{
 					Scopes.back().LocalConsts.insert(LocalName);
 				}
@@ -2886,7 +2946,7 @@ namespace VeroScript
 			return true;
 		}
 		CurrentFunctionSourceBody = &Body;
-		if (!CompileBlock(Body))
+		if (!RunBlockDefiniteAssignment(Body) || !CompileBlock(Body))
 		{
 			RestoreOuterFunctionState();
 			return false;
@@ -3068,5 +3128,329 @@ namespace VeroScript
 			}
 		}
 		return false;
+	}
+
+	bool VeroScriptCompiler::RunBlockDefiniteAssignment(const FBlockStmt& Block)
+	{
+		const std::size_t InitialScopeCount = Scopes.size();
+		FDefiniteAssignmentCallbacks Callbacks;
+		Callbacks.IsDefaultInitializedLocal = [this](const FVarDeclStmt& Decl) -> bool
+		{
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType == "auto")
+			{
+				return true;
+			}
+			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+			return Runtime::IsNativeArrayTypeName(Qualified) ||
+				Runtime::IsDynamicArrayTypeName(Qualified) ||
+				Runtime::IsSetTypeName(Qualified) ||
+				Runtime::IsMultiSetTypeName(Qualified) ||
+				Runtime::IsOrderedMultiSetTypeName(Qualified) ||
+				Runtime::IsDequeTypeName(Qualified) ||
+				Runtime::IsQueueTypeName(Qualified) ||
+				Runtime::IsStackTypeName(Qualified) ||
+				Runtime::IsChannelTypeName(Qualified) ||
+				Runtime::IsMapTypeName(Qualified) ||
+				Runtime::IsOrderedMapTypeName(Qualified) ||
+				Qualified == "variant";
+		};
+		Callbacks.NeedsInitFlagType = [this](const FVarDeclStmt& Decl) -> bool
+		{
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType == "auto")
+			{
+				return false;
+			}
+			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+			return IsStructType(Qualified) || TypeSupportsOperatorOverload(Qualified);
+		};
+		Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
+		{
+			const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
+				Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+			if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
+			{
+				return std::nullopt;
+			}
+			return Value.Value.Bits != 0;
+		};
+		Callbacks.IsExhaustiveSwitch = [](const FSwitchStmt& SwitchStmt) -> bool
+		{
+			for (const FSwitchCase& Case : SwitchStmt.Cases)
+			{
+				if (Case.bIsDefault)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Callbacks.PushConstantScope = [this]()
+		{
+			Scopes.emplace_back();
+		};
+		Callbacks.PopConstantScope = [this, InitialScopeCount]()
+		{
+			if (Scopes.size() > InitialScopeCount)
+			{
+				Scopes.pop_back();
+			}
+		};
+		Callbacks.BindLocalShadow = [this](const std::string& Name)
+		{
+			if (!Scopes.empty() && !Name.empty())
+			{
+				Scopes.back().Locals[Name] = 0;
+				Scopes.back().TemplateConstants.erase(Name);
+			}
+		};
+		Callbacks.RegisterLocalConstant = [this](const FVarDeclStmt& Decl)
+		{
+			if (Scopes.empty() || !Decl.Initializer || !Decl.bIsConst || Decl.bIsRef)
+			{
+				return;
+			}
+			Scopes.back().Locals[Decl.Name] = 0;
+			FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
+				*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+			if (!Constant.Succeeded())
+			{
+				return;
+			}
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType != "auto")
+			{
+				FTemplateValueType ScalarType;
+				if (!ResolveTemplateValueType(EffectiveType, CurrentModulePath, ActiveTypeSubst, ScalarType))
+				{
+					return;
+				}
+				Constant = ConvertTemplateConstant(Constant.Value, ScalarType);
+				if (!Constant.Succeeded())
+				{
+					return;
+				}
+			}
+			Scopes.back().TemplateConstants[Decl.Name] = Constant.Value;
+		};
+
+		FDefiniteAssignmentResult Analysis = AnalyzeBlockDefiniteAssignment(Block, Callbacks);
+		Scopes.resize(InitialScopeCount);
+		if (Analysis.bHasError)
+		{
+			ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			return false;
+		}
+		ActiveDefiniteAssignment = std::make_shared<FDefiniteAssignmentResult>(std::move(Analysis));
+		return true;
+	}
+
+	bool VeroScriptCompiler::RunStatementDefiniteAssignment(const FStmt& Statement)
+	{
+		const std::size_t InitialScopeCount = Scopes.size();
+		FDefiniteAssignmentCallbacks Callbacks;
+		Callbacks.IsDefaultInitializedLocal = [this](const FVarDeclStmt& Decl) -> bool
+		{
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType == "auto")
+			{
+				return true;
+			}
+			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+			return Runtime::IsNativeArrayTypeName(Qualified) ||
+				Runtime::IsDynamicArrayTypeName(Qualified) ||
+				Runtime::IsSetTypeName(Qualified) ||
+				Runtime::IsMultiSetTypeName(Qualified) ||
+				Runtime::IsOrderedMultiSetTypeName(Qualified) ||
+				Runtime::IsDequeTypeName(Qualified) ||
+				Runtime::IsQueueTypeName(Qualified) ||
+				Runtime::IsStackTypeName(Qualified) ||
+				Runtime::IsChannelTypeName(Qualified) ||
+				Runtime::IsMapTypeName(Qualified) ||
+				Runtime::IsOrderedMapTypeName(Qualified) ||
+				Qualified == "variant";
+		};
+		Callbacks.NeedsInitFlagType = [this](const FVarDeclStmt& Decl) -> bool
+		{
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType == "auto")
+			{
+				return false;
+			}
+			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+			return IsStructType(Qualified) || TypeSupportsOperatorOverload(Qualified);
+		};
+		Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
+		{
+			const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
+				Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+			if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
+			{
+				return std::nullopt;
+			}
+			return Value.Value.Bits != 0;
+		};
+		Callbacks.IsExhaustiveSwitch = [](const FSwitchStmt& SwitchStmt) -> bool
+		{
+			for (const FSwitchCase& Case : SwitchStmt.Cases)
+			{
+				if (Case.bIsDefault)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+		Callbacks.PushConstantScope = [this]()
+		{
+			Scopes.emplace_back();
+		};
+		Callbacks.PopConstantScope = [this, InitialScopeCount]()
+		{
+			if (Scopes.size() > InitialScopeCount)
+			{
+				Scopes.pop_back();
+			}
+		};
+		Callbacks.BindLocalShadow = [this](const std::string& Name)
+		{
+			if (!Scopes.empty() && !Name.empty())
+			{
+				Scopes.back().Locals[Name] = 0;
+				Scopes.back().TemplateConstants.erase(Name);
+			}
+		};
+		Callbacks.RegisterLocalConstant = [this](const FVarDeclStmt& Decl)
+		{
+			if (Scopes.empty() || !Decl.Initializer || !Decl.bIsConst || Decl.bIsRef)
+			{
+				return;
+			}
+			Scopes.back().Locals[Decl.Name] = 0;
+			FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
+				*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+			if (!Constant.Succeeded())
+			{
+				return;
+			}
+			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+			if (EffectiveType != "auto")
+			{
+				FTemplateValueType ScalarType;
+				if (!ResolveTemplateValueType(EffectiveType, CurrentModulePath, ActiveTypeSubst, ScalarType))
+				{
+					return;
+				}
+				Constant = ConvertTemplateConstant(Constant.Value, ScalarType);
+				if (!Constant.Succeeded())
+				{
+					return;
+				}
+			}
+			Scopes.back().TemplateConstants[Decl.Name] = Constant.Value;
+		};
+
+		FDefiniteAssignmentResult Analysis = AnalyzeStatementDefiniteAssignment(Statement, Callbacks);
+		Scopes.resize(InitialScopeCount);
+		if (Analysis.bHasError)
+		{
+			ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			return false;
+		}
+		ActiveDefiniteAssignment = std::make_shared<FDefiniteAssignmentResult>(std::move(Analysis));
+		return true;
+	}
+
+	bool VeroScriptCompiler::ResolveLocalInitFlagSlot(const std::string& Name, std::uint16_t& OutSlot) const
+	{
+		for (auto It = Scopes.rbegin(); It != Scopes.rend(); ++It)
+		{
+			if (It->Locals.find(Name) != It->Locals.end())
+			{
+				const auto FlagIt = It->LocalInitFlagSlots.find(Name);
+				if (FlagIt != It->LocalInitFlagSlots.end())
+				{
+					OutSlot = FlagIt->second;
+					return true;
+				}
+				return false;
+			}
+		}
+		return false;
+	}
+
+	bool VeroScriptCompiler::IsFirstInitAssignment(const FAssignExpr& Assign) const
+	{
+		if (!ActiveDefiniteAssignment)
+		{
+			return false;
+		}
+		const auto It = ActiveDefiniteAssignment->AssignmentKinds.find(&Assign);
+		return It != ActiveDefiniteAssignment->AssignmentKinds.end() &&
+			It->second == ELocalAssignmentKind::FirstInit;
+	}
+
+	bool VeroScriptCompiler::IsConditionalInitAssignment(const FAssignExpr& Assign) const
+	{
+		if (!ActiveDefiniteAssignment)
+		{
+			return false;
+		}
+		const auto It = ActiveDefiniteAssignment->AssignmentKinds.find(&Assign);
+		return It != ActiveDefiniteAssignment->AssignmentKinds.end() &&
+			It->second == ELocalAssignmentKind::Conditional;
+	}
+
+	bool VeroScriptCompiler::CompileLocalFirstInit(
+		FEmitter& Emitter,
+		const FAssignExpr& Assign,
+		const std::uint16_t Slot,
+		const std::string& TargetTypeName,
+		const std::uint16_t* const InitFlagSlot,
+		const std::string* const ForcedResultType,
+		const FSourceLocation& Location)
+	{
+		if (!TargetTypeName.empty() && !ValidateDynamicArrayAssignment(TargetTypeName, *Assign.Value, Location))
+		{
+			return false;
+		}
+		const std::string PreviousExpectedType = ExpressionExpectedType;
+		if (!TargetTypeName.empty())
+		{
+			ExpressionExpectedType = TargetTypeName;
+		}
+		const bool bCompiled = CompileExpression(*Assign.Value);
+		const bool bCoerced = bCompiled && (TargetTypeName.empty() || EmitValueCoercionForTarget(Emitter, TargetTypeName, *Assign.Value, Location));
+		ExpressionExpectedType = PreviousExpectedType;
+		if (!bCompiled || !bCoerced)
+		{
+			return false;
+		}
+		if (TargetTypeName.empty() || (NeedsPassByValueCopy(TargetTypeName) && !CanTransferCoercedValue(*Assign.Value, TargetTypeName)))
+		{
+			EmitValueCopy(Emitter, TargetTypeName);
+		}
+		Emitter.EmitU16Operand(EOpcode::StoreLocal, Slot);
+		if (InitFlagSlot)
+		{
+			Emitter.EmitU8Operand(EOpcode::ConstBool, 1);
+			Emitter.EmitU16Operand(EOpcode::BindLocal, *InitFlagSlot);
+		}
+		if (ForcedResultType && *ForcedResultType == "void")
+		{
+			FBytecodeConstant Zero;
+			Zero.Kind = EConstantKind::I32;
+			Emitter.EmitU16Operand(EOpcode::ConstI32, AddConstant(Zero));
+		}
+		else if (ForcedResultType && Runtime::IsReferenceTypeName(*ForcedResultType))
+		{
+			Emitter.EmitU16Operand(EOpcode::MakeLocalRef, Slot);
+		}
+		else
+		{
+			Emitter.EmitU16Operand(EOpcode::LoadLocal, Slot);
+		}
+		return true;
 	}
 }

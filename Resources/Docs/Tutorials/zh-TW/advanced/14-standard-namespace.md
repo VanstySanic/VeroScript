@@ -87,16 +87,16 @@ int main()
 
 ## 第五步：明確值保護和轉換
 
-目前範例還把 `std::readonly<T>` 別名與全域轉換內建函式組合使用。`std::` 並不是所有內建函式的前綴，因此 `cast<T>`、`try_cast<T>` 和 `const_cast<T>` 應保持未限定寫法。
+目前範例還把 `const` 繫結與全域轉換內建函式組合使用。`std::` 並不是所有內建函式的前綴，因此 `cast<T>`、`try_cast<T>` 和 `const_cast<T>` 應保持未限定寫法。
 
 ```VeroScript
-std::readonly<int> published_score = std::readonly<int>(selected.get());
+const int published_score = selected.get();
 double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
 // Use this deliberate const escape only when the underlying storage is known writable.
-const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
+const_cast<std::array<int>>(explicitly_unlocked).push(published_score);
 ```
 
 `cast<T>` 要求執行轉換；`try_cast<T>` 返回可由呼叫端檢查的 `optional<T>`。`const_cast<T>` 不會轉換值，也不會執行執行階段類型檢查，只會移除編譯期的 const 存取能力，因此必須在明確且受控的情境中使用。完整規則請參閱[型別轉換](../../../../../VeroScript/Resources/Docs/User/zh-TW/language-reference/type-conversions.md)。
@@ -119,7 +119,7 @@ namespace Feature
 }
 ```
 
-需要明確引用根層級宣告時使用 `::Name`。`std::readonly<T>` 是 `readonly<T>` 包裝器的標準命名空間寫法，是原始碼別名，不是第二個執行階段型別。
+需要明確引用根層級宣告時使用 `::Name`。
 
 
 ## 練習

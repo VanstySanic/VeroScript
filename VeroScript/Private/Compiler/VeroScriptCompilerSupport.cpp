@@ -581,6 +581,10 @@ namespace VeroScript
 		} DepthRestore{ValidationDepth};
 		++ValidationDepth;
 		if (TypeName == "variant") return true;
+		if (Runtime::HasLeadingConstQualifier(TypeName) || Runtime::HasTrailingConstQualifier(TypeName))
+		{
+			return ValidateFieldTypeName(std::string(Runtime::StripAllConstQualifiers(TypeName)), Location);
+		}
 		{
 			const std::string Expanded = ExpandHostTypeAlias(TypeName);
 			if (Expanded != TypeName)

@@ -258,8 +258,12 @@ namespace VeroScript::Sdl3
 				// window is still valid, before SDL destroys its properties and platform handle.
 				Window->Claim->Release();
 			}
-			Window->Retirement->Native = nullptr;
-			Window->Retirement->Release();
+			std::lock_guard<std::mutex> Lock(Window->RetirementTransferMutex);
+			if (Window->Retirement)
+			{
+				Window->Retirement->Native = nullptr;
+				Window->Retirement->Release();
+			}
 		}
 		else if (Event->type == SDL_EVENT_WINDOW_MOUSE_ENTER)
 		{

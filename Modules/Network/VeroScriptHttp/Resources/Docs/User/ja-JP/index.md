@@ -20,7 +20,6 @@
 
 [Network](../../../../../VeroScriptNetwork/Resources/Docs/User/ja-JP/index.md)
 
-
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ja-JP/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ja-JP/index.md)
 
 <!-- docs-navigation -->

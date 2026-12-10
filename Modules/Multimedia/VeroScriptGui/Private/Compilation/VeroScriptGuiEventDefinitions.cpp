@@ -36,7 +36,11 @@ namespace VeroScript::Gui
 		    {Platform::EEventType::InputDeviceRemoved, "InputDeviceRemoved", "input-device-removed"},
 		    {Platform::EEventType::InputStateReset, "InputStateReset", "input-state-reset"},
 		    {Platform::EEventType::MouseEntered, "MouseEntered", "mouse-entered"},
-		    {Platform::EEventType::MouseLeft, "MouseLeft", "mouse-left"}};
+		    {Platform::EEventType::MouseLeft, "MouseLeft", "mouse-left"},
+		    {Platform::EEventType::DropPosition, "DropPosition", "drop-position"},
+		    {Platform::EEventType::DropFiles, "DropFiles", "drop-files"},
+		    {Platform::EEventType::DropText, "DropText", "drop-text"},
+		    {Platform::EEventType::DropCancelled, "DropCancelled", "drop-cancelled"}};
 		return Definitions;
 	}
 	const FEventDefinition* FindEventDefinition(std::string_view Name)

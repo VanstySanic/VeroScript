@@ -2,9 +2,20 @@
 
 モジュール: `random.vs`
 
+```VeroScript
+import "random.vs";
+
+array<unsigned int> engine = std::random::make_engine(123u);
+unsigned int bits = std::random::next_uint(engine);
+double unit = std::random::next_double(engine); // [0, 1)
+bool coin = std::random::next_bool(engine);
+```
+
 `std::random::make_engine(seed)` で独立した明示的状態を作り、同じ
 `array<unsigned int>` を後続の API に渡します。プロセス全体の生成器はないため、
 テストは再現可能です。ゼロ seed は固定された非ゼロ状態に変換されます。
+
+## API
 
 | API | 動作 |
 | --- | --- |

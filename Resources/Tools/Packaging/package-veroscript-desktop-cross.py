@@ -232,7 +232,7 @@ class DesktopCrossRelease:
 
 	def sign_windows_installer(self, executable, *, verify_only=False):
 		if os.name == 'nt':
-			command = [shutil.which('pwsh') or 'powershell.exe', '-NoProfile', '-File',
+			command = [shutil.which('pwsh') or 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
 				self.repo/'Resources/Tools/Packaging/sign-veroscript-installer.ps1', '-Path', executable]
 			if verify_only:
 				command.append('-VerifyOnly')

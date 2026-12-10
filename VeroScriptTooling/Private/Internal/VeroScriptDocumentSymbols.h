@@ -108,6 +108,9 @@ namespace VeroScript::Tooling::Detail
 		FTextRange DeclarationRange{0, 0, 0, 0};
 		// Keep member dispatch semantics independent of formatted signature prefixes.
 		bool bIsStatic = false;
+		// Optional formatted template header (`template<typename T, typename U = int>`)
+		// kept separate from raw Detail so type queries consume the unprefixed target type.
+		std::string TemplateHeader;
 	};
 
 	struct FDocumentSymbolOptions

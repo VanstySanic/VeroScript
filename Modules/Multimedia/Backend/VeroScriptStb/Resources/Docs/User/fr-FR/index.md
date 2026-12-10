@@ -11,7 +11,7 @@ Les appels concurrents utilisent sorties/erreurs séparées et une entrée incha
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptStb 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 

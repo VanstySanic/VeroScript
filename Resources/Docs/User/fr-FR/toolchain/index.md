@@ -14,15 +14,15 @@ La chaîne d'outils couvre la vérification et l'exécution, les paquets, le dé
 - [SDK WebAssembly/WASM](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/fr-FR/index.md)
 - [SDK Python](../../../../../Extensions/Language/Python/Resources/Docs/User/fr-FR/index.md)
 - [SDK C#](../../../../../Extensions/Language/CSharp/Resources/Docs/User/fr-FR/index.md)
+- [SDK Java](../../../../../Extensions/Language/Java/Resources/Docs/User/fr-FR/index.md) : session JNI pour JVM de bureau (JDK 17+), valeurs, bindings hôte, paquets, réflexion et outils sources Java.
+- [Adaptateurs de langage](source-adapters.md) : adaptateurs hôtes bureau et mobile et outils sources pour JavaScript, TypeScript, Lua, Rust et Visual Basic.
 - [SDK Interop](../../../../../VeroScriptInterop/Resources/Docs/User/fr-FR/index.md)
+- Intégration mobile : [Mobile](../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md), [Android](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/fr-FR/index.md) et [iOS](../../../../../Extensions/Platform/Mobile/VeroScriptIOS/Resources/Docs/User/fr-FR/index.md).
+- Moteurs d’exécution : [VM de bytecode](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/fr-FR/index.md) et [AsmJit](../../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/fr-FR/index.md).
+- Paquets et applications : [Application](../../../../../VeroScriptApplication/Resources/Docs/User/fr-FR/index.md), [Build](../../../../../VeroScriptBuild/Resources/Docs/User/fr-FR/index.md), [PackageManager](../../../../../VeroScriptPackageManager/Resources/Docs/User/fr-FR/index.md) et [Installer](../../../../../VeroScriptInstaller/Resources/Docs/User/fr-FR/index.md).
 - [Localisation des diagnostics](../../../../../VeroScript/Resources/Docs/User/fr-FR/localization.md)
 
 Gardez les commandes de la chaîne d’outils compatibles avec la version du langage. `veroscript --version` affiche la version installée ; `--lang` ou `VERO_LANG` sélectionne la langue des diagnostics.
-
-[VM de bytecode](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/fr-FR/index.md)
-
-
-[Adaptateurs de langage](source-adapters.md)
 
 <!-- docs-navigation -->
 

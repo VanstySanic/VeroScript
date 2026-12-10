@@ -24,6 +24,38 @@ namespace VeroScript
 {
 	struct FCompileExtensionManifest;
 	class FModuleEnvironment;
+
+	struct FCompileReuseStatistics
+	{
+		std::size_t PreprocessedModules = 0;
+		std::size_t ReusedPreprocessedModules = 0;
+		std::size_t ParsedModules = 0;
+		std::size_t ReusedParsedModules = 0;
+		std::size_t PreparedPrograms = 0;
+		std::size_t ReusedPreparedPrograms = 0;
+		std::size_t EmittedModules = 0;
+		std::size_t CacheEvictions = 0;
+	};
+
+	// Explicit, opt-in, bounded in-process reuse session shared across consecutive
+	// inspections and builds. Stateless calls (without a session) remain unchanged.
+	class FCompileReuseSession final
+	{
+	public:
+		explicit FCompileReuseSession(std::size_t MaxPreparedEntries = 32);
+		~FCompileReuseSession();
+		FCompileReuseSession(const FCompileReuseSession&) = delete;
+		FCompileReuseSession& operator=(const FCompileReuseSession&) = delete;
+
+		FCompileReuseStatistics GetStatistics() const;
+		void ResetStatistics();
+		void Clear();
+
+	private:
+		friend class VeroScriptCompile;
+		struct FImpl;
+		std::unique_ptr<FImpl> Impl;
+	};
 	struct FCompileOptions
 	{
 		std::vector<std::string_view> ImportPaths;
@@ -71,6 +103,8 @@ namespace VeroScript
 		bool bTrackInputSnapshot = false;
 		// A host emitting suspending code must supply a resumable execution driver.
 		bool bEmitCoroutineBytecode = false;
+		// Optional explicit in-process reuse session (preprocessing, AST, prepared declarations/types).
+		std::shared_ptr<FCompileReuseSession> ReuseSession;
 	};
 
 	struct FCompileResult
@@ -87,6 +121,7 @@ namespace VeroScript
 		std::vector<FScriptCompileExtensionRoot> CompileExtensionDependencies;
 		std::shared_ptr<const FCompileExtensionManifest> CompileExtensionManifest;
 		std::optional<FCompileInputSnapshot> InputSnapshot;
+		FCompileReuseStatistics ReuseStatistics;
 	};
 
 	enum class EDeclarationInspectionMode : std::uint8_t
@@ -107,6 +142,7 @@ namespace VeroScript
 		std::optional<FCompileInputSnapshot> InputSnapshot;
 		// Present only in FullCompile mode, using the same prepared declarations.
 		std::shared_ptr<const FBytecodeModule> CompiledModule;
+		FCompileReuseStatistics ReuseStatistics;
 
 		const std::vector<FAnnotationDeclarationView>& GetDeclarations() const noexcept;
 	};

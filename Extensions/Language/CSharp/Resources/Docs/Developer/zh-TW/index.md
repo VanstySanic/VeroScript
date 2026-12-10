@@ -49,7 +49,6 @@ Interop 控制代碼是不透明所有權物件。每個 lease、buffer、包、
 
 行動封裝仍使用同一專案與套件識別名稱：`VeroScriptIncludeMobile=true` 將桌面 .NET 8/9 與 .NET 10 Android/iOS 目標及已驗證的原生 SDK 一起封裝。
 
-
 [Android/iOS 中使用 CSharp](mobile.md)
 
 <!-- docs-navigation -->

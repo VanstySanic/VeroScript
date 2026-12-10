@@ -69,7 +69,7 @@ else
 	. (Join-Path $PSScriptRoot 'veroscript-vm.ps1')
 $ReleaseConfiguration = Get-VeroScriptReleaseConfiguration $RepoRoot $VersionsFile
 $Versions = $ReleaseConfiguration.businesses
-$KnownBusinesses = @($ReleaseConfiguration.targetBusinesses.$Runtime)
+$KnownBusinesses = @($ReleaseConfiguration.desktopBusinesses)
 if ($Businesses.Count -eq 0) { $Businesses = $KnownBusinesses }
 if (@($Businesses | Where-Object { $_ -cnotin $KnownBusinesses }).Count) { throw 'Unknown release business.' }
 if ($Version) {

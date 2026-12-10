@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptCompile.h"
+#include "VeroScriptAnalysisControl.h"
+#include "VeroScriptModuleAnalysis.h"
+#include "VeroScriptJitBuild.h"
 #include "ConstantEvaluation/VeroScriptConstantRequest.h"
 #include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
@@ -12,12 +15,78 @@
 #include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptPath.h"
 
+#include <list>
+#include <mutex>
 #include <unordered_set>
 #include <algorithm>
 #include <optional>
 
 namespace VeroScript
 {
+	namespace
+	{
+		struct FReuseSessionState
+		{
+			struct FCachedPrepared
+			{
+				std::string Key;
+				std::shared_ptr<const FPreparedProgram> Prepared;
+				std::vector<FScriptError> Diagnostics;
+				FCompileInputSnapshot InputSnapshot;
+			};
+
+			explicit FReuseSessionState(std::size_t InMaxPreparedEntries)
+			    : AnalysisSession(std::make_shared<FModuleAnalysisSession>()),
+			      MaxPreparedEntries(InMaxPreparedEntries ? InMaxPreparedEntries : 1)
+			{
+			}
+
+			std::shared_ptr<FModuleAnalysisSession> AnalysisSession;
+			std::size_t MaxPreparedEntries = 32;
+			mutable std::mutex Mutex;
+			std::list<FCachedPrepared> Lru;
+			std::unordered_map<std::string, std::list<FCachedPrepared>::iterator> Index;
+			FCompileReuseStatistics Stats;
+		};
+	}
+
+	struct FCompileReuseSession::FImpl
+	{
+		explicit FImpl(std::size_t InMaxPreparedEntries)
+		    : State(InMaxPreparedEntries)
+		{
+		}
+
+		FReuseSessionState State;
+	};
+
+	FCompileReuseSession::FCompileReuseSession(std::size_t MaxPreparedEntries)
+	    : Impl(std::make_unique<FImpl>(MaxPreparedEntries))
+	{
+	}
+
+	FCompileReuseSession::~FCompileReuseSession() = default;
+
+	FCompileReuseStatistics FCompileReuseSession::GetStatistics() const
+	{
+		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		return Impl->State.Stats;
+	}
+
+	void FCompileReuseSession::ResetStatistics()
+	{
+		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		Impl->State.Stats = {};
+	}
+
+	void FCompileReuseSession::Clear()
+	{
+		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		Impl->State.Lru.clear();
+		Impl->State.Index.clear();
+		Impl->State.AnalysisSession = std::make_shared<FModuleAnalysisSession>();
+	}
+
 	namespace
 	{
 		FCompileResult Fail(std::vector<FScriptError> Diagnostics)
@@ -128,12 +197,107 @@ namespace VeroScript
 			return Options.Natives;
 		}
 
+		std::string BuildPreparedCacheKey(
+		    const std::string& BaseFingerprint,
+		    const FCompileOptions& Options,
+		    const FConstantEvaluationLimits& EffectiveLimits,
+		    std::uint64_t ModuleResolutionFingerprint,
+		    const std::optional<FCompileInputSnapshot>& Snapshot)
+		{
+			std::string Key;
+			Key.reserve(BaseFingerprint.size() + 256);
+			Key += "vs-prep-v1|";
+			Key += VEROSCRIPT_CORE_IMPLEMENTATION_ID;
+			Key += '|';
+			Key += BaseFingerprint;
+			Key += "|res:";
+			Key += std::to_string(ModuleResolutionFingerprint);
+			Key += "|lim:";
+			Key += std::to_string(EffectiveLimits.MaxWork);
+			Key += ',';
+			Key += std::to_string(EffectiveLimits.MaxCallDepth);
+			Key += ',';
+			Key += std::to_string(EffectiveLimits.MaxExpressionDepth);
+			Key += ',';
+			Key += std::to_string(EffectiveLimits.MaxMemoryBytes);
+			Key += ',';
+			Key += std::to_string(EffectiveLimits.MaxCacheBytes);
+			Key += "|env:";
+			if (Options.ModuleEnvironment)
+			{
+				Key += Options.ModuleEnvironment->GetCompileFingerprint();
+			}
+			Key += "|proc:";
+			if (Options.CompileProcessing.Registry)
+			{
+				Key += Options.CompileProcessing.Registry->GetFingerprint();
+			}
+			Key += ':';
+			Key += Options.CompileProcessing.ImplementationFingerprint;
+			Key += ':';
+			Key += std::to_string(Options.CompileProcessing.MaxOperations);
+			Key += ',';
+			Key += std::to_string(Options.CompileProcessing.MaxSourceBytes);
+			Key += "|ann:";
+			Key += std::to_string(Options.AnnotationProcessing.MaxOperations);
+			Key += ',';
+			Key += std::to_string(Options.AnnotationProcessing.MaxSourceBytes);
+			Key += ',';
+			Key += std::to_string(Options.AnnotationProcessing.MaxProcessorsPerAnnotation);
+			Key += "|opts:";
+			Key += Options.bAllowCircularImports ? '1' : '0';
+			Key += Options.bAllowProjectWideAccess ? '1' : '0';
+			Key += Options.bBuildPreprocessLineMaps ? '1' : '0';
+			Key += Options.bEmitCoroutineBytecode ? '1' : '0';
+			Key += Options.bUseEnvironmentImplicitImports ? '1' : '0';
+			for (const auto V : Options.Defines)
+			{
+				Key += "|D:";
+				Key += V;
+			}
+			for (const auto& M : Options.PredefinedMacros)
+			{
+				Key += "|M:";
+				Key += M.Name;
+				Key += '=';
+				Key += M.Body;
+				Key += M.bVariadic ? ":1" : ":0";
+				for (const auto& P : M.Parameters)
+				{
+					Key += ',';
+					Key += P;
+				}
+			}
+			if (Snapshot)
+			{
+				for (const auto& File : Snapshot->Files)
+				{
+					Key += "|f:";
+					Key += File.PhysicalPath;
+					Key += '=';
+					Key += File.Sha256;
+				}
+				for (const auto& Res : Snapshot->Resolutions)
+				{
+					Key += "|r:";
+					Key += Res.RequestedPath;
+					Key += '=';
+					Key += Res.PhysicalPath;
+				}
+			}
+			return Key;
+		}
+
 		FCompileResult CompileProgram(
 		    std::unique_ptr<FProgram> Program,
-		    const FAnnotationProcessingOptions& Processing,
+		    const FCompileOptions& Options,
 		    const std::vector<FNativeFunction>* Natives,
 		    const IHostBindingCatalog* Bindings, const FConstantEvaluationLimits& Limits,
-		    const bool bInspect, const bool bEmitCoroutineBytecode)
+		    const bool bInspect, const bool bEmitCoroutineBytecode,
+		    std::uint64_t ModuleResolutionFingerprint,
+		    const std::optional<FCompileInputSnapshot>& PreSnapshot,
+		    FReuseSessionState* ReuseImpl,
+		    FCompileReuseStatistics& CallStats)
 		{
 			if (Natives)
 			{
@@ -160,15 +324,94 @@ namespace VeroScript
 					}
 				}
 			}
-			Program->ConstantEvaluationLimits = CurrentConstantEvaluationRequest() ? CurrentConstantEvaluationRequest()->Limits : Limits;
-			auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program), Processing, Natives, Bindings);
-			if (!Preparation.Succeeded()) return Fail(std::move(Preparation.Diagnostics));
+			const auto EffectiveLimits = CurrentConstantEvaluationRequest() ? CurrentConstantEvaluationRequest()->Limits : Limits;
+			Program->ConstantEvaluationLimits = EffectiveLimits;
+
+			std::shared_ptr<const FPreparedProgram> Prepared;
+			std::vector<FScriptError> PrepDiagnostics;
+			std::string CacheKey;
+			bool bCanCachePrepared = false;
+			if (ReuseImpl && PreSnapshot && PreSnapshot->bComplete &&
+			    !Program->bDeclarationsPrepared &&
+			    !Program->ScriptCompileExtensionTask &&
+			    !Options.AnnotationProcessing.Registry &&
+			    Options.SourceOverlays.empty() &&
+			    !Options.CompileProcessing.PrepareSource &&
+			    (!Options.CompileProcessing.ReadDependency || Options.ModuleEnvironment != nullptr) &&
+			    !Options.AnnotationProcessing.ReadDependency &&
+			    Options.CompileProcessing.InitialDependencies.empty() &&
+			    Options.CompileProcessing.bCacheable &&
+			    Options.ScriptCompileExtensions.Roots.empty() &&
+			    EffectiveLimits.MaxWork && EffectiveLimits.MaxCallDepth &&
+			    EffectiveLimits.MaxExpressionDepth && EffectiveLimits.MaxMemoryBytes)
+			{
+				std::string InputFp;
+				if (!VeroScriptProgramPreparation::TryGetCacheInputFingerprint(*Program, Options.AnnotationProcessing, InputFp, Natives, Bindings))
+				{
+					InputFp = "env-entry|" + Program->EntryModulePath + "|b:" +
+					    (Bindings ? std::to_string(Bindings->GetRevision()) : "0") +
+					    "|n:" + (Natives ? std::to_string(Natives->size()) : "0");
+				}
+				CacheKey = BuildPreparedCacheKey(InputFp, Options, EffectiveLimits, ModuleResolutionFingerprint, PreSnapshot);
+				bCanCachePrepared = true;
+				std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+				const auto It = ReuseImpl->Index.find(CacheKey);
+				if (It != ReuseImpl->Index.end())
+				{
+					const auto& Entry = *It->second;
+					if (Entry.Prepared && Entry.Prepared->IsCacheable() &&
+					    Entry.Prepared->MatchesHost(Natives, Bindings) &&
+					    Entry.Prepared->MatchesProcessing(Options.CompileProcessing, Bindings) &&
+					    Entry.Prepared->MatchesDependencies(Options.CompileProcessing) &&
+					    Entry.InputSnapshot.AreInputsCurrent())
+					{
+						Prepared = Entry.Prepared;
+						PrepDiagnostics = Entry.Diagnostics;
+						ReuseImpl->Lru.splice(ReuseImpl->Lru.begin(), ReuseImpl->Lru, It->second);
+						++CallStats.ReusedPreparedPrograms;
+					}
+					else
+					{
+						ReuseImpl->Lru.erase(It->second);
+						ReuseImpl->Index.erase(It);
+					}
+				}
+			}
+
+			if (!Prepared)
+			{
+				auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program), Options.AnnotationProcessing, Natives, Bindings);
+				++CallStats.PreparedPrograms;
+				if (!Preparation.Succeeded()) return Fail(std::move(Preparation.Diagnostics));
+				Prepared = std::move(Preparation.Prepared);
+				PrepDiagnostics = std::move(Preparation.Diagnostics);
+				const bool bCancelled = ActiveAnalysisControl && ActiveAnalysisControl->ShouldCancel && ActiveAnalysisControl->ShouldCancel();
+				if (ReuseImpl && bCanCachePrepared && Prepared && Prepared->IsCacheable() && !bCancelled)
+				{
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					const auto Existing = ReuseImpl->Index.find(CacheKey);
+					if (Existing != ReuseImpl->Index.end())
+					{
+						ReuseImpl->Lru.erase(Existing->second);
+						ReuseImpl->Index.erase(Existing);
+					}
+					while (ReuseImpl->Lru.size() >= ReuseImpl->MaxPreparedEntries)
+					{
+						ReuseImpl->Index.erase(ReuseImpl->Lru.back().Key);
+						ReuseImpl->Lru.pop_back();
+						++CallStats.CacheEvictions;
+					}
+					ReuseImpl->Lru.push_front({CacheKey, Prepared, PrepDiagnostics, *PreSnapshot});
+					ReuseImpl->Index.emplace(CacheKey, ReuseImpl->Lru.begin());
+				}
+			}
+
 			VeroScriptCompiler Compiler;
 			Compiler.SetEmitCoroutineBytecode(bEmitCoroutineBytecode);
 			std::unique_ptr<FBytecodeModule> Module;
 			const bool Success = bInspect
-			    ? Compiler.InspectPrepared(*Preparation.Prepared, Natives, Bindings)
-			    : bool(Module = Compiler.CompilePrepared(*Preparation.Prepared, Natives, Bindings));
+			    ? Compiler.InspectPrepared(*Prepared, Natives, Bindings)
+			    : bool(Module = Compiler.CompilePrepared(*Prepared, Natives, Bindings));
 			if (!Success || Compiler.HasError())
 			{
 				std::vector<FScriptError> Diagnostics = Compiler.GetDiagnostics();
@@ -176,18 +419,23 @@ namespace VeroScript
 				{
 					Diagnostics.push_back(Compiler.GetError());
 				}
-				Diagnostics.insert(Diagnostics.begin(), Preparation.Diagnostics.begin(), Preparation.Diagnostics.end());
+				Diagnostics.insert(Diagnostics.begin(), PrepDiagnostics.begin(), PrepDiagnostics.end());
 				return Fail(std::move(Diagnostics));
+			}
+			if (!bInspect && Module)
+			{
+				++CallStats.EmittedModules;
 			}
 			FCompileResult Result;
 			Result.bSuccess = true;
 			Result.Module = std::move(Module);
-			Result.PreparedProgram = std::move(Preparation.Prepared);
-			Result.Diagnostics = std::move(Preparation.Diagnostics);
+			Result.PreparedProgram = std::move(Prepared);
+			Result.Diagnostics = std::move(PrepDiagnostics);
 			return Result;
 		}
 		FCompileResult CompileInput(const std::optional<std::string_view> Source,
 		    const std::string_view Path, const FCompileOptions& Options, const bool bInspect,
+		    FReuseSessionState* ReuseImpl,
 		    const CompileInputs::FLibraryReadScope::FObserver* RecordLibrary = nullptr)
 		try
 		{
@@ -202,9 +450,19 @@ namespace VeroScript
 					E.Message = Failure;
 					return Fail(std::move(E));
 				}
-				return CompileInput(Source, Path, Effective, bInspect, RecordLibrary);
+				return CompileInput(Source, Path, Effective, bInspect, ReuseImpl, RecordLibrary);
 			}
-			CompileInputs::FTrackingScope Tracking(Options.bTrackInputSnapshot);
+			std::optional<FModuleAnalysisScope> AnalysisScope;
+			if (ReuseImpl)
+			{
+				std::shared_ptr<FModuleAnalysisSession> AnalysisSession;
+				{
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					AnalysisSession = ReuseImpl->AnalysisSession;
+				}
+				AnalysisScope.emplace(std::move(AnalysisSession));
+			}
+			CompileInputs::FTrackingScope Tracking(Options.bTrackInputSnapshot || ReuseImpl != nullptr);
 			auto* const Inputs = CompileInputs::FTrackingScope::Current();
 			if (Inputs)
 			{
@@ -269,14 +527,39 @@ namespace VeroScript
 			if (Loader.HasError() || !Program)
 			{
 				auto Result = FailFromLoader(Loader, Source ? "diag.failed_to_load_source_module" : "diag.failed_to_load_module");
-				if (Inputs == &Tracking)
+				if (Inputs == &Tracking && Options.bTrackInputSnapshot)
 				{
 					Result.InputSnapshot = Tracking.Finish(false, Loader.GetModuleResolutionFingerprint());
 				}
 				return Result;
 			}
-			auto Result = CompileProgram(std::move(Program), Options.AnnotationProcessing, ResolveNatives(Options),
-			    Options.Bindings, Options.ConstantEvaluationLimits, bInspect, Options.bEmitCoroutineBytecode);
+			FCompileReuseStatistics CallStats;
+			const auto& LoadStats = Loader.GetAnalysisStatistics();
+			CallStats.PreprocessedModules = LoadStats.PreprocessedModules;
+			CallStats.ReusedPreprocessedModules = LoadStats.ReusedPreprocessedModules;
+			CallStats.ParsedModules = LoadStats.ParsedModules;
+			CallStats.ReusedParsedModules = LoadStats.ReusedParsedModules;
+			std::optional<FCompileInputSnapshot> FinishedSnapshot;
+			if (Inputs == &Tracking)
+			{
+				FinishedSnapshot = Tracking.Finish(true, Loader.GetModuleResolutionFingerprint());
+			}
+			auto Result = CompileProgram(std::move(Program), Options, ResolveNatives(Options),
+			    Options.Bindings, Options.ConstantEvaluationLimits, bInspect, Options.bEmitCoroutineBytecode,
+			    Loader.GetModuleResolutionFingerprint(), FinishedSnapshot, ReuseImpl, CallStats);
+			Result.ReuseStatistics = CallStats;
+			if (ReuseImpl)
+			{
+				std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+				ReuseImpl->Stats.PreprocessedModules += CallStats.PreprocessedModules;
+				ReuseImpl->Stats.ReusedPreprocessedModules += CallStats.ReusedPreprocessedModules;
+				ReuseImpl->Stats.ParsedModules += CallStats.ParsedModules;
+				ReuseImpl->Stats.ReusedParsedModules += CallStats.ReusedParsedModules;
+				ReuseImpl->Stats.PreparedPrograms += CallStats.PreparedPrograms;
+				ReuseImpl->Stats.ReusedPreparedPrograms += CallStats.ReusedPreparedPrograms;
+				ReuseImpl->Stats.EmittedModules += CallStats.EmittedModules;
+				ReuseImpl->Stats.CacheEvictions += CallStats.CacheEvictions;
+			}
 			Result.LoadedModulePaths.assign(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
 			std::sort(Result.LoadedModulePaths.begin(), Result.LoadedModulePaths.end());
 			if (Options.bBuildPreprocessLineMaps)
@@ -289,9 +572,13 @@ namespace VeroScript
 					}
 				}
 			}
-			if (Inputs == &Tracking)
+			if (Options.bTrackInputSnapshot && FinishedSnapshot)
 			{
-				Result.InputSnapshot = Tracking.Finish(Result.bSuccess, Loader.GetModuleResolutionFingerprint());
+				if (!Result.bSuccess)
+				{
+					FinishedSnapshot->bCacheable = false;
+				}
+				Result.InputSnapshot = std::move(FinishedSnapshot);
 			}
 			if (Result.InputSnapshot && Result.PreparedProgram && !Result.PreparedProgram->IsCacheable())
 			{
@@ -312,19 +599,19 @@ namespace VeroScript
 	FCompileResult CompileInputs::CompileSourceWithLibraryReads(const std::string_view Source,
 	    const std::string_view Path, const FCompileOptions& Options, const FLibraryReadScope::FObserver& RecordLibrary)
 	{
-		return CompileInput(Source, Path, Options, false, &RecordLibrary);
+		return CompileInput(Source, Path, Options, false, nullptr, &RecordLibrary);
 	}
 
 	FCompileResult VeroScriptCompile::CompileSource(
 	    const std::string_view Source, const std::string_view FileLabel, const FCompileOptions& Options)
 	{
-		return CompileInput(Source, FileLabel, Options, false);
+		return CompileInput(Source, FileLabel, Options, false, Options.ReuseSession ? &Options.ReuseSession->Impl->State : nullptr);
 	}
 
 	FCompileResult VeroScriptCompile::CompileFile(
 	    const std::string_view FilePath, const FCompileOptions& Options)
 	{
-		return CompileInput(std::nullopt, FilePath, Options, false);
+		return CompileInput(std::nullopt, FilePath, Options, false, Options.ReuseSession ? &Options.ReuseSession->Impl->State : nullptr);
 	}
 
 	namespace
@@ -333,7 +620,8 @@ namespace VeroScript
 		{
 			return {Result.bSuccess, std::move(Result.Error), std::move(Result.Diagnostics),
 			    std::move(Result.PreparedProgram), std::move(Result.LoadedModulePaths),
-			    std::move(Result.PreprocessLineMaps), std::move(Result.InputSnapshot), std::move(Result.Module)};
+			    std::move(Result.PreprocessLineMaps), std::move(Result.InputSnapshot), std::move(Result.Module),
+			    Result.ReuseStatistics};
 		}
 	}
 
@@ -353,7 +641,8 @@ namespace VeroScript
 	    const std::string_view FilePath, const FCompileOptions& Options, const EDeclarationInspectionMode Mode)
 	{
 		return MakeDeclarationInspection(CompileInput(std::nullopt, FilePath, Options,
-		    Mode == EDeclarationInspectionMode::Declarations));
+		    Mode == EDeclarationInspectionMode::Declarations,
+		    Options.ReuseSession ? &Options.ReuseSession->Impl->State : nullptr));
 	}
 
 	FDeclarationInspectionResult VeroScriptCompile::InspectSource(
@@ -361,6 +650,7 @@ namespace VeroScript
 	    const EDeclarationInspectionMode Mode)
 	{
 		return MakeDeclarationInspection(CompileInput(Source, FileLabel, Options,
-		    Mode == EDeclarationInspectionMode::Declarations));
+		    Mode == EDeclarationInspectionMode::Declarations,
+		    Options.ReuseSession ? &Options.ReuseSession->Impl->State : nullptr));
 	}
 }

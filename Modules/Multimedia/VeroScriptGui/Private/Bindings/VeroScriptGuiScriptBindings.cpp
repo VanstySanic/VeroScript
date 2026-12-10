@@ -1029,7 +1029,29 @@ namespace VeroScript::Gui
 			    !InputProperty("Synthetic", ENativeType::Bool, [](const auto &I)
 			{
 				return I.bSynthetic;
-			}))
+			}) ||
+			    !InputProperty("HasPosition", ENativeType::Bool, [](const auto &I)
+			{
+				return I.bHasPosition;
+			}) ||
+			    !InputProperty("PathCount", ENativeType::Int64, [](const auto &I)
+			{
+				return static_cast<std::int64_t>(I.Paths.size());
+			}) ||
+			    !Member(Session, Bridge->Types[5], "GetPath", EHostMemberKind::Method, String,
+			        {FNativeTypeDesc::Scalar(ENativeType::Int64)},
+			        [](const auto &Call, auto &Out, auto &Failure)
+			{
+				const auto &Paths = (*static_cast<const std::shared_ptr<FScriptEvent> *>(Call.HostThis))->Input.Paths;
+				const auto Index = std::get<std::int64_t>(Call.Args[1]);
+				if (Index < 0 || static_cast<std::size_t>(Index) >= Paths.size())
+				{
+					Failure = "gui.invalid_index: drop path index out of range";
+					return false;
+				}
+				Out = Paths[static_cast<std::size_t>(Index)];
+				return true;
+			}, Error, true))
 			{
 				return false;
 			}

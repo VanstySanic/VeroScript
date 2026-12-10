@@ -101,7 +101,7 @@ User の相対リンクは User ビュー、Tutorials、登録済みの補助リ
 | 分野 | リファレンス |
 | --- | --- |
 | 言語とツール | [VeroScript](../../../../VeroScript/Resources/Docs/Developer/ja-JP/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/Developer/ja-JP/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/Developer/ja-JP/index.md) |
-| ホスト SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/ja-JP/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ja-JP/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/ja-JP/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ja-JP/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ja-JP/index.md) |
+| ホスト SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/ja-JP/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ja-JP/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/ja-JP/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ja-JP/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/Developer/ja-JP/index.md) · [言語アダプター](source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ja-JP/index.md) |
 | 実行エンジン | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/Developer/ja-JP/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/Developer/ja-JP/index.md) |
 | パッケージとアプリケーション | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/Developer/ja-JP/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/Developer/ja-JP/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/Developer/ja-JP/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/Developer/ja-JP/index.md) |
 | エディタ | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/ja-JP/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/ja-JP/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ja-JP/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ja-JP/index.md) |
@@ -119,7 +119,7 @@ All と User は現行文書だけを出版します。History ディレクト�
 
 モジュール直下の README は目的、関連モジュール、文書とライセンスへの入口を示します。Resources/Docs/README は集成出版で使う登録言語・読者別の選択ページです。詳細な利用方法は User、実装・ビルド・検証は Developer、手順付きの学習は Tutorials に置きます。言語ツールの子モジュールはグループの正本へリンクします。入口は簡潔に保ち、ファイル移動時は相対リンクを更新し、別の完全なマニュアルや検証記録を README で保守しません。
 
-[ソース提供の言語アダプターの保守](source-adapters.md)
+[ソース提供の言語アダプターの保守](source-adapters.md) · [バージョンと契約レジストリ](version-contracts.md)
 
 <!-- docs-navigation -->
 

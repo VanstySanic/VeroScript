@@ -43,6 +43,7 @@
 					Hit.bSoftBuiltin = Symbol.bSoftBuiltin;
 					Hit.bReadOnly = Symbol.bReadOnly;
 					Hit.SourceImplementation = Symbol.SourceImplementation;
+					Hit.TemplateHeader = Symbol.TemplateHeader;
 					OutHits.push_back(std::move(Hit));
 				}
 			};
@@ -1101,12 +1102,12 @@
 			if (Mode == EKeywordCompletionMode::Statement)
 			{
 				// Statement starts may also begin declarations or expressions.
-				return IsTypeNameKeyword(Lexeme) || Lexeme == "if" || Lexeme == "else" || Lexeme == "while" || Lexeme == "do" || Lexeme == "for" || Lexeme == "switch" || Lexeme == "case" || Lexeme == "default" || Lexeme == "return" || Lexeme == "break" || Lexeme == "continue" || Lexeme == "fallthrough" || Lexeme == "goto" || Lexeme == "new" || Lexeme == "this" || Lexeme == "static" || Lexeme == "using" || Lexeme == "typedef" || Lexeme == "true" || Lexeme == "false" || Lexeme == "nullptr";
+				return IsTypeNameKeyword(Lexeme) || Lexeme == "if" || Lexeme == "else" || Lexeme == "while" || Lexeme == "do" || Lexeme == "for" || Lexeme == "switch" || Lexeme == "case" || Lexeme == "default" || Lexeme == "return" || Lexeme == "break" || Lexeme == "continue" || Lexeme == "fallthrough" || Lexeme == "goto" || Lexeme == "new" || Lexeme == "this" || Lexeme == "static" || Lexeme == "using" || Lexeme == "typedef" || Lexeme == "true" || Lexeme == "false" || Lexeme == "nullptr" || Lexeme == "null";
 			}
 
 			// Expression: value / allocation keywords only.
 			// `in` stays on Statement (and for-init foreach after a binding name).
-			return Lexeme == "true" || Lexeme == "false" || Lexeme == "nullptr" || Lexeme == "this" || Lexeme == "new";
+			return Lexeme == "true" || Lexeme == "false" || Lexeme == "nullptr" || Lexeme == "null" || Lexeme == "this" || Lexeme == "new";
 		}
 
 		bool IsDeclaratorTypeKeyword(const std::string_view Lexeme)
@@ -1570,14 +1571,33 @@
 			const std::string_view Name = Tokens[TypeIndex].Lexeme;
 			for (std::size_t Index = 1; Index < TypeIndex; ++Index)
 			{
-				if (Tokens[Index].Kind != ETokenKind::Identifier || Tokens[Index].Lexeme != Name || Tokens[Index - 1].Kind != ETokenKind::Keyword)
+				if (Tokens[Index].Kind != ETokenKind::Identifier || Tokens[Index].Lexeme != Name)
 				{
 					continue;
 				}
-				const std::string_view Head = Tokens[Index - 1].Lexeme;
-				if (Head == "class" || Head == "struct" || Head == "interface" || Head == "enum" || Head == "using" || Head == "typedef")
+				if (Tokens[Index - 1].Kind == ETokenKind::Keyword)
 				{
-					return true;
+					const std::string_view Head = Tokens[Index - 1].Lexeme;
+					if (Head == "class" || Head == "struct" || Head == "interface" || Head == "enum" || Head == "using")
+					{
+						return true;
+					}
+				}
+				// `typedef TargetType Alias;` declares Alias immediately before `;`.
+				if (Index + 1 < TypeIndex && Tokens[Index + 1].Kind == ETokenKind::Symbol && Tokens[Index + 1].Lexeme == ";")
+				{
+					for (std::size_t Scan = Index; Scan-- > 0;)
+					{
+						if (Tokens[Scan].Kind == ETokenKind::Symbol &&
+						    (Tokens[Scan].Lexeme == ";" || Tokens[Scan].Lexeme == "{" || Tokens[Scan].Lexeme == "}"))
+						{
+							break;
+						}
+						if (Tokens[Scan].Kind == ETokenKind::Keyword && Tokens[Scan].Lexeme == "typedef")
+						{
+							return true;
+						}
+					}
 				}
 			}
 			return false;

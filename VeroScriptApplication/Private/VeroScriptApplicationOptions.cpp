@@ -13,12 +13,17 @@ namespace VeroScript::Application
 		try
 		{
 			const auto O = Parse(Text, {});
-			Keys(O, {"cacheRoot", "stdlibSearchPaths", "cryptoLibrary", "keyring", "requireSignature", "minimumSignatures", "requiredKeys", "policyIdentity"}, "applicationOptions");
+			Keys(O, {"cacheRoot", "dataRoot", "stdlibSearchPaths", "cryptoLibrary", "keyring", "requireSignature", "minimumSignatures", "requiredKeys", "policyIdentity"}, "applicationOptions");
 			auto Candidate = Services;
 			if (O.contains("cacheRoot"))
 			{
 				Candidate.CacheRoot = O.at("cacheRoot").get<std::string>();
 				Physical(PathUtil::FromUtf8(Candidate.CacheRoot), true);
+			}
+			if (O.contains("dataRoot"))
+			{
+				Candidate.DataRoot = O.at("dataRoot").get<std::string>();
+				Physical(PathUtil::FromUtf8(Candidate.DataRoot), true);
 			}
 			if (O.contains("stdlibSearchPaths"))
 			{

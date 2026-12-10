@@ -27,7 +27,9 @@
 						? "const " + ValueType + "&"
 						: ValueType + "&";
 				}
-				const std::string TypeName = ResolveAliasChain(SubstitutedTypeName);
+				const std::string UnqualifiedTypeName =
+				    std::string(Runtime::StripAllConstQualifiers(SubstitutedTypeName));
+				const std::string TypeName = ResolveAliasChain(UnqualifiedTypeName);
 				if (IsRuntimeSourceMetadataType(TypeName))
 				{
 					Fail("AOT: runtime source metadata requires the VeroScript runtime; use the VM backend");
@@ -1524,7 +1526,7 @@
 						if (const FVarDeclStmt* Global =
 								ResolveGlobalVariable(Name, &Expression.Location))
 						{
-							return Global->bIsConst;
+							return Global->bIsConst || Runtime::HasLeadingConstQualifier(Global->TypeName);
 						}
 						return false;
 					}
@@ -1543,7 +1545,7 @@
 							if (const FVarDeclStmt* Global = ResolveGlobalVariable(
 									NamespaceGlobalName, &Expression.Location))
 							{
-								return Global->bIsConst;
+								return Global->bIsConst || Runtime::HasLeadingConstQualifier(Global->TypeName);
 							}
 						}
 						const std::string ObjectType = InferExprType(*Member.Object);

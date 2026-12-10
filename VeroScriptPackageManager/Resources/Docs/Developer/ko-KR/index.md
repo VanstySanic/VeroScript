@@ -50,7 +50,7 @@ python Resources/Tools/Packaging/veroscript_docs.py check-collection
 
 ## 의존성 목록 서비스
 
-`FRequest.RequirementFiles`는 CLI `-r`／`--requirement`와 같은 설치 전용 서비스입니다. 최상위 상대 경로에는 `Environment.WorkingDirectory`가 필요하고 중첩 경로는 해당 파일을 기준으로 합니다. `Private/PackageRequirements.cpp`는 관리 파일 쓰기 전에 입력을 해석하고 `FLimits`／`FWork`로 UTF-8 읽기, 포함, 항목 수와 누적 메타데이터를 제한하며 커밋 전에 해시를 재확인합니다. 정규화한 의존성과 출처는 `veroscript-project.json`／`veroscript.lock`에 저장되므로 일반 잠금 프로젝트에는 원본 목록이 필요 없지만 명시적인 `-r` 재실행에는 목록과 로컬 아카이브가 필요합니다. 코어, 레지스트리 엔드포인트와 형식 버전은 바뀌지 않습니다. 라이브러리, CLI 및 설치 SDK 검증에 [목록 사용법](../../User/ko-KR/index.md)을 포함하세요.
+`FRequest.RequirementFiles`는 CLI `-r`/`--requirement`와 같은 설치 전용 서비스입니다. 최상위 상대 경로에는 `Environment.WorkingDirectory`가 필요하고 중첩 경로는 해당 파일을 기준으로 합니다. `Private/PackageRequirements.cpp`는 관리 파일 쓰기 전에 입력을 해석하고 `FLimits`/`FWork`로 UTF-8 읽기, 포함, 항목 수와 누적 메타데이터를 제한하며 커밋 전에 해시를 재확인합니다. 정규화한 의존성과 출처는 `veroscript-project.json`/`veroscript.lock`에 저장되므로 일반 잠금 프로젝트에는 원본 목록이 필요 없지만 명시적인 `-r` 재실행에는 목록과 로컬 아카이브가 필요합니다. 코어, 레지스트리 엔드포인트와 형식 버전은 바뀌지 않습니다. 라이브러리, CLI 및 설치 SDK 검증에 [목록 사용법](../../User/ko-KR/index.md)을 포함하세요.
 
 ## 환경 및 출력 무결성
 

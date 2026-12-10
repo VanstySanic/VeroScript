@@ -1882,10 +1882,24 @@
 				return {};
 			}
 
-			// Declaration annotations begin a logical line (after indentation). Without
-			// this guard, a broken expression such as `value = UCL|` could incorrectly
-			// offer UCLASS through the load-failed lexical fallback.
-			if (!HasOnlyIndentBeforeOffset(Source, AnnotationStartOffset))
+			// Declaration annotations begin a logical line (after indentation), or
+			// appear inline before parameter/enum-member declarations (`(`, `,`, `{`, `)`).
+			// Without this guard, a broken expression such as `value = UCL|` could
+			// incorrectly offer UCLASS through the load-failed lexical fallback.
+			bool bInlineAnnotationPrefix = false;
+			if (bAtSigil && AnnotationStartOffset > 0)
+			{
+				std::size_t Prev = AnnotationStartOffset;
+				while (Prev > 0 && (Source[Prev - 1] == ' ' || Source[Prev - 1] == '\t' || Source[Prev - 1] == '\r' || Source[Prev - 1] == '\n'))
+				{
+					--Prev;
+				}
+				if (Prev > 0 && (Source[Prev - 1] == '(' || Source[Prev - 1] == ',' || Source[Prev - 1] == '{' || Source[Prev - 1] == ')'))
+				{
+					bInlineAnnotationPrefix = true;
+				}
+			}
+			if (!HasOnlyIndentBeforeOffset(Source, AnnotationStartOffset) && !bInlineAnnotationPrefix)
 			{
 				return {};
 			}
@@ -2036,18 +2050,16 @@
 			return Result;
 		}
 
-		std::string FindOverrideOwnerType(
-		    const FProgram& Program,
+		bool FindOverrideOwnerHeaderToken(
+		    const std::vector<FToken>& Tokens,
 		    const std::string_view Source,
-		    const std::string_view FileLabel,
 		    const FTextPosition Position,
-		    const std::string_view Prefix)
+		    const std::string_view Prefix,
+		    std::size_t& OutDeclIndex)
 		{
-			FQueryLexer Lexer(Source, FileLabel);
-			const std::vector<FToken>& Tokens = Lexer.Tokenize();
 			if (ClassifyStructuralCompletionScope(Tokens, Position) != EStructuralCompletionScope::TypeBody)
 			{
-				return {};
+				return false;
 			}
 			std::vector<std::size_t> OpenBraces;
 			for (std::size_t Index = 0; Index < Tokens.size(); ++Index)
@@ -2067,7 +2079,7 @@
 			}
 			if (OpenBraces.empty())
 			{
-				return {};
+				return false;
 			}
 			const std::size_t Open = OpenBraces.back();
 			std::size_t HeaderStart = Open;
@@ -2091,7 +2103,7 @@
 			}
 			if (DeclIndex >= Open || Tokens[DeclIndex + 1].Kind != ETokenKind::Identifier)
 			{
-				return {};
+				return false;
 			}
 			// A method header, field initializer or nested block is not a legal
 			// insertion site. Only an optional identifier prefix may follow the
@@ -2145,13 +2157,13 @@
 				}
 				if (++SegmentTokens > 1 || Prefix.empty() || Tokens[Index].Kind != ETokenKind::Identifier || Tokens[Index].Lexeme.substr(0, Prefix.size()) != Prefix)
 				{
-					return {};
+					return false;
 				}
 			}
 			std::size_t CursorOffset = 0;
 			if (!FindSourceOffset(Source, Position.Line, Position.Column, CursorOffset))
 			{
-				return {};
+				return false;
 			}
 			while (CursorOffset < Source.size() && (Source[CursorOffset] == ' ' || Source[CursorOffset] == '\t'))
 			{
@@ -2160,6 +2172,24 @@
 			// Completing an existing method header must never insert a second
 			// declaration in front of its parameter list or body.
 			if (CursorOffset < Source.size() && (Source[CursorOffset] == '(' || Source[CursorOffset] == '{' || Source[CursorOffset] == ';' || Source[CursorOffset] == '='))
+			{
+				return false;
+			}
+			OutDeclIndex = DeclIndex;
+			return true;
+		}
+
+		std::string FindOverrideOwnerType(
+		    const FProgram& Program,
+		    const std::string_view Source,
+		    const std::string_view FileLabel,
+		    const FTextPosition Position,
+		    const std::string_view Prefix)
+		{
+			FQueryLexer Lexer(Source, FileLabel);
+			const std::vector<FToken>& Tokens = Lexer.Tokenize();
+			std::size_t DeclIndex = Tokens.size();
+			if (!FindOverrideOwnerHeaderToken(Tokens, Source, Position, Prefix, DeclIndex))
 			{
 				return {};
 			}

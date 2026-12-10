@@ -124,6 +124,16 @@ namespace VeroScript::Gui
 		bool Activate(std::string& Error);
 		bool FocusControl(std::string& Error);
 		bool SetTextSelection(std::int64_t Start, std::int64_t End, std::string& Error);
+		bool SetLabelTarget(std::shared_ptr<FWidget> Target, std::string& Error);
+		std::shared_ptr<FWidget> GetLabelTarget() const;
+		bool SetInitialFocus(std::shared_ptr<FWidget> Target, std::string& Error);
+		std::shared_ptr<FWidget> GetInitialFocus() const;
+		bool SetDefaultAction(std::shared_ptr<FWidget> Target, std::string& Error);
+		std::shared_ptr<FWidget> GetDefaultAction() const;
+		bool SetCancelAction(std::shared_ptr<FWidget> Target, std::string& Error);
+		std::shared_ptr<FWidget> GetCancelAction() const;
+		bool SetContextMenu(std::shared_ptr<FWidget> MenuPopup, std::string& Error);
+		std::shared_ptr<FWidget> GetContextMenu() const;
 
 	protected:
 		FWidget();
@@ -205,5 +215,10 @@ namespace VeroScript::Gui
 		bool bLayoutNotificationPending = false;
 		bool bChildrenNotificationPending = false, bChildrenNotificationQueued = false;
 		std::weak_ptr<FContext> ChildrenNotificationContext;
+		std::weak_ptr<FWidget> LabelTarget;
+		std::weak_ptr<FWidget> InitialFocus;
+		std::weak_ptr<FWidget> DefaultAction;
+		std::weak_ptr<FWidget> CancelAction;
+		std::weak_ptr<FWidget> ContextMenu;
 	};
 } // namespace VeroScript::Gui

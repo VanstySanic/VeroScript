@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` 和 `vs_interop_session_get_jit_backend_info`；C# 使用 `SetJitBackend` 和 `GetJitBackendInfo`；Python 使用 `set_jit_backend` 和 `get_jit_backend_info`。執行策略單獨設定。只要工廠、執行個體、工作執行緒或保留的可執行成品仍需要模組，模組就維持載入。
 
-官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.4.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
+官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.5.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
 
 <a id="jit-execution-diagnostics"></a>
 

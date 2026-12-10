@@ -31,7 +31,7 @@ transport, 타입, 스레드와 callback 오류에는 모듈의 전용 예외가
 
 `Session`은 import 경로, 호스트 바인딩, 입력, 진단과 수명을 관리합니다. 생성된 스레드에서 사용하고 `close()` 또는 컨텍스트 관리자로 종료하십시오.
 
-주요 구성은 `backend`（`Backend.VM`, `Backend.MIXED`, `Backend.JIT`）, `import_paths`, `implicit_import_paths`, `script_args`, `defines`, `stdlib_search_paths`, `source_overlays`, `bytecode_cache_directory`, `use_bytecode_cache`, `max_call_depth`, `max_instructions`, `timeout_milliseconds`, `enable_execution_control`, `capability_policy_enabled`, `allowed_script_capabilities`, `allow_circular_imports`, `allow_project_wide_access`, `hot_reload_enabled`, `print_callback`, `diagnostic_callback`입니다.
+주요 구성은 `backend`(`Backend.VM`, `Backend.MIXED`, `Backend.JIT`), `import_paths`, `implicit_import_paths`, `script_args`, `defines`, `stdlib_search_paths`, `source_overlays`, `bytecode_cache_directory`, `use_bytecode_cache`, `max_call_depth`, `max_instructions`, `timeout_milliseconds`, `enable_execution_control`, `capability_policy_enabled`, `allowed_script_capabilities`, `allow_circular_imports`, `allow_project_wide_access`, `hot_reload_enabled`, `print_callback`, `diagnostic_callback`입니다.
 
 `load_source`, `load_file`, `load_package`로 로드하고 `reload`, `reload_package`로 다시 로드합니다. `run`은 진입점을 실행하며 `call`, `construct`, `call_method`, `get_field`, `set_field`, `get_global`, `set_global`은 구조화된 접근을 제공합니다.
 
@@ -62,7 +62,6 @@ transport, 타입, 스레드와 callback 오류에는 모듈의 전용 예외가
 제어된 `Backend.MIXED`는 기본적으로 VM을 사용합니다. `session.set_jit_policy(JitPolicy(enable_controlled_mixed=True))`로 호환되는 제어된 네이티브 실행을 선택하며 명시적 `Backend.JIT`는 이 설정과 별개입니다. 지원하지 않는 진입점은 실행 전에 폴백하고 디버깅, 상태를 보존하는 초기화, 한도가 적용된 정리는 VM을 사용합니다.
 
 `set_input`은 입력을 설정하고 `set_hot_reload_enabled`는 핫 리로드를 제어합니다. 컨테이너는 스냅샷이므로 Python 목록이나 사전의 수정은 스크립트로 쓰기 반영되지 않습니다. 변경 가능한 세션을 스레드 사이에서 공유하지 마십시오.
-
 
 선택적으로 제공되는 함수나 메서드를 호출하기 전에 `has_function(name, argument_count)`와 `has_method(instance, name, argument_count)`로 존재 여부를 확인할 수 있습니다. 전역 변수 읽기와 쓰기에는 Core 실행 계약에 따라 `hot_reload_enabled=True`를 통한 상태 유지가 필요합니다.
 
@@ -101,7 +100,7 @@ with Session(backend=Backend.MIXED) as session:
 
 ## 호스트 터미널 연결
 
-`Session(console_query=..., console_control=..., console_write=...)`로 터미널 콜백을 설정합니다. 조회는 `ConsoleInfo`를 반환하며 크기 0은 미상입니다. 제어는 `ConsoleOperation`와 정수 두 개를 받습니다: ANSI 색상 0..15／기본 -1, 줄 모드 after/before/all=0/1/2, 0부터 시작하는 열／행, 표시 0/1. 동기 성공이면 `True`를 반환합니다. 텍스트 콜백은 줄바꿈 없는 정확한 문자열을 받고 `bool`을 반환합니다. 생략 시 기존 줄 출력 버퍼를 유지합니다. 종료 완료까지 콜백을 유지하고 작업 호출을 동기화하세요. 예외는 `CallbackError`로 전달합니다. 작업 간 전체 터미널 순서를 조정하세요.
+`Session(console_query=..., console_control=..., console_write=...)`로 터미널 콜백을 설정합니다. 조회는 `ConsoleInfo`를 반환하며 크기 0은 미상입니다. 제어는 `ConsoleOperation`와 정수 두 개를 받습니다: ANSI 색상 0..15/기본 -1, 줄 모드 after/before/all=0/1/2, 0부터 시작하는 열/행, 표시 0/1. 동기 성공이면 `True`를 반환합니다. 텍스트 콜백은 줄바꿈 없는 정확한 문자열을 받고 `bool`을 반환합니다. 생략 시 기존 줄 출력 버퍼를 유지합니다. 종료 완료까지 콜백을 유지하고 작업 호출을 동기화하세요. 예외는 `CallbackError`로 전달합니다. 작업 간 전체 터미널 순서를 조정하세요.
 
 ## 해석된 모듈 환경과 일반 컴파일 처리
 
@@ -124,7 +123,7 @@ with Session(backend=Backend.MIXED) as session:
 
 `Session.set_vm_backend` / `set_jit_backend`
 
-이 Session 설정자는 호환 파일／디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `None` / `""`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
+이 Session 설정자는 호환 파일/디렉터리 또는 전달된 환경에 해석기가 있는 경우 설치된 백엔드 ID를 받습니다. `auto`는 환경 후보를 요청하며 VM에서는 보존된 제품 대체 VM도 사용할 수 있습니다. `none`이나 네이티브 빈 문자열은 선택을 비활성화하고 `None` / `""`도 빈 요청이 됩니다. 새 세션에서 백엔드 설정을 생략하면 환경 선택을 허용하며 명시적 해제와 다릅니다. 기존 세션을 재구성할 때 VM 선택을 생략하면 실행 도메인을 보존합니다. 명시적 선택 실패는 이전 백엔드를 보존합니다. 생성 스레드의 유휴 상태에서 설정하고 VM 변경은 실행 전에 하세요. Clear/reload로도 도메인 고정이 해제되지 않습니다. JIT 선택은 VM/Mixed/JIT 실행 정책과 독립적입니다.
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
 

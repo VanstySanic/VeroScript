@@ -145,7 +145,7 @@ class VeroScriptLexer : LexerBase() {
 			"fallthrough", "goto", "try", "catch", "finally", "throw", "struct", "class", "interface", "enum",
 			"import", "export", "using", "typedef", "namespace", "friend", "new", "delete", "this", "const", "constexpr",
 			"ref", "static", "explicit", "public", "protected", "private", "virtual", "override", "final",
-			"where", "operator", "template", "in", "true", "false", "nullptr"
+			"where", "operator", "template", "in", "true", "false", "nullptr", "null"
 		)
 	}
 }

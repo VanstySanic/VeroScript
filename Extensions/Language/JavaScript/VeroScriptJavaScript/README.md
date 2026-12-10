@@ -6,7 +6,7 @@ process. The SDK includes its matching VeroScript Interop library, standard
 library, localization and JavaScript AOT compiler.
 
 ```sh
-npm install ./veroscript-0.4.1-win-x64.tgz
+npm install ./veroscript-0.5.1-win-x64.tgz
 ```
 
 ```js
@@ -32,3 +32,5 @@ when the script returns. A script `exit(code)` throws a `VeroScriptError` with
 Use `veroscript-js` or `veroscript/tools` for source analysis, transpilation,
 binding generation and AOT. Install TypeScript 5.9.x alongside the SDK for the
 source parser used by analysis, transpilation and binding generation.
+
+For React Native mobile embedding (Android and iOS), use the shared `veroscript-react-native` package in [`VeroScriptJavaScriptMobile`](../VeroScriptJavaScriptMobile/README.md).

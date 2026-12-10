@@ -1580,7 +1580,13 @@ namespace VeroScript
 						{
 							if (D.ModuleId == Source.ModulePath)
 							{
-								Initial->Documents.push_back(D);
+								FSourceDocument LeanDocument;
+								LeanDocument.Id = D.Id;
+								LeanDocument.ModuleId = D.ModuleId;
+								LeanDocument.LineOffsets = D.LineOffsets;
+								LeanDocument.Mappings = D.Mappings;
+								LeanDocument.Comments = D.Comments;
+								Initial->Documents.push_back(std::move(LeanDocument));
 							}
 						}
 

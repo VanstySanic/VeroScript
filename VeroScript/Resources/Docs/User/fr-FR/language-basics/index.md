@@ -11,15 +11,16 @@ Cette section décrit les règles de base du langage VeroScript par sujet. Chaqu
 - [L'espace de noms `std`](standard-namespace.md) : la liste complète des types intégrés, des fonctions d'exécution et des alias de compatibilité.
 - [Modules](modules.md) : importations, exportations, réexportations de modules et importations de paquets de bibliothèque.
 - [Préprocesseur](preprocessor.md) : macros, compilation conditionnelle, stringification, collage de jetons et inclusion de modules.
+- [Annotations et métadonnées source](annotations.md) : annotations préfixes sur les déclarations, membres d'énumération et paramètres, et métadonnées de réflexion.
 
 ## Valeurs et types
 
 - [Littéraux](literals.md) : entiers, valeurs à virgule flottante, chaînes, chaînes larges, booléens et valeurs nulles.
 - [Types de données](data-types.md) : types intégrés, entiers à largeur fixe, conteneurs et inférence de type.
 - [Types utilitaires de valeurs](value-utility-types.md) : optionnels, références faibles, handles de structures partagées et paires d’entrées de carte.
-- [Variables](variables.md) : déclarations, initialisation, affectation et variables déduites.
-- [Constantes](constants.md) : variables `const` et membres constants.
-- [Déclarations](declarations.md) : `using`, `typedef`, `= default` et `= delete`.
+- [Variables](variables.md) : déclarations, initialisation, affectation définitive, affectation et variables déduites.
+- [Constantes](constants.md) : variables `const`, handles `const` à deux niveaux et membres constants.
+- [Déclarations](declarations.md) : `using`, `typedef Type Alias;`, alias de types génériques, `= default` et `= delete`.
 - [Structs](structs.md) : types de valeurs, champs, méthodes, construction et sémantique de copie de structure.
 - [Classes](classes.md) : identité partagée, accès des membres, construction, héritage et méthodes virtuelles.
 - [Interfaces](interfaces.md) : contrats de méthode, implémentations par défaut, héritage d'interface et conversions.
@@ -41,8 +42,6 @@ Cette section décrit les règles de base du langage VeroScript par sujet. Chaqu
 - [Fonctions](functions.md) : déclarations, paramètres, valeurs de retour, valeurs par défaut et surcharges.
 - [Lambdas et valeurs de fonction](lambdas.md) : types de fonctions, expressions lambda, captures et paramètres de référence.
 - [Control Flow](control-flow.md) : conditions, boucles, `switch`, sauts et retours.
-
-[Annotations et métadonnées source](annotations.md)
 
 <!-- docs-navigation -->
 

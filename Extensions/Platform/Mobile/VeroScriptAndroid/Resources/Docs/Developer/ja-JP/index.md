@@ -12,7 +12,6 @@ Android は JDK 17、Gradle 8.11.1、AGP 8.9.2、SDK 35、NDK 28.2.13676358、CM
 
 [ユーザー文書](../../User/ja-JP/index.md)
 
-
 ## モバイルリソースと言語
 
 共通モバイルカタログの一覧、配備パス、明示ロードの手順は [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/ja-JP/index.md#mobile-localization) で管理します。

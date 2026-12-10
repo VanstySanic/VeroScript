@@ -53,7 +53,6 @@
 - [23: 라이브러리와 앱 빌드](toolchain/23-application-build.md)
 - [24: 컬렉션·탐색·대화 상자](toolchain/24-gui-collections.md)
 
-
 ### 5단계: 프로젝트 표준화
 
 - [14: `std` 표준 네임스페이스 사용](advanced/14-standard-namespace.md)

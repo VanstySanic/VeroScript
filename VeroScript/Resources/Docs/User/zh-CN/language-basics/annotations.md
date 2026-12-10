@@ -33,6 +33,10 @@ int main()
 
 名称默认区分大小写。扩展可以在注册前设置 `annotation_definition.case_sensitive = false`，让 `@GuiWidget`、`@guiWidget`、`@guiwidget` 和 `@GUIWIDGET` 解析为同一个定义。处理器订阅、`has_annotation`、`find_annotations` 和 `annotation_info.matches_name(name)` 共用定义中的规则。`name()` 和 `raw_text()` 保留源码拼写；`definition().name()` 返回注册名称，`definition().case_sensitive()` 返回匹配策略。参数名和元数据键仍区分大小写。`find_annotations` 和 `matches_name` 保留 `@` 前缀要求；`has_annotation` 仍允许省略 `@`。未注册的注解继续区分大小写。
 
+## 枚举成员与形参前置注解（0.5.1）
+
+注解同样适用于枚举成员（如 `@Display Ready`）以及自由函数、方法、接口、构造器、运算符和泛型声明的形参前置注解（`@Tag`、`@Tag()`、`@Tag(...)` 或 `Tag(...)`）。`has_annotation`、`find_annotations` 与 `annotation_info.matches_name(name)` 均接受可选的前导 `@` 前缀。
+
 <!-- docs-navigation -->
 
 ---

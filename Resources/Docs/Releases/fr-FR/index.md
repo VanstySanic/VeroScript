@@ -2,8 +2,9 @@
 
 Consultez les changements communs, les conseils de compatibilité et les notes propres à chaque produit.
 
+- [VeroScript 0.5.1](0.5.1.md)
 - [VeroScript 0.4.1](0.4.1.md)
-- [VeroScript 0.3.1 (brouillon)](0.3.1.md)
+- [VeroScript 0.3.1](0.3.1.md)
 - [VeroScript 0.2.1](0.2.1.md)
 - [Guide de la version Core 0.2.1](core-0.2.1.md)
 

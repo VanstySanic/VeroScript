@@ -926,7 +926,7 @@ namespace VeroScript::Tooling::Detail
 						});
 						if (Field != Type.Fields.end())
 						{
-							OutTypeName = Field->TypeName;
+							OutTypeName = std::string(Runtime::StripAllConstQualifiers(Field->TypeName));
 							return true;
 						}
 					}
@@ -2538,6 +2538,27 @@ namespace VeroScript::Tooling::Detail
 					    LexicalType.rfind(ReceiverType + "<", 0) == 0)
 					{
 						ReceiverType = std::move(LexicalType);
+					}
+				}
+				// W3: handle<T> / shared<T> forward method calls (other than wrapper `get`)
+				// directly to payload T for signature help.
+				if (CallSite.CalleeName != "get" && !ReceiverType.empty())
+				{
+					const std::string ResolvedReceiver = ResolveTypeAlias(Program, ReceiverType);
+					const std::size_t OpenAngle = ResolvedReceiver.find('<');
+					if (OpenAngle != std::string::npos && ResolvedReceiver.back() == '>' &&
+					    OpenAngle + 1 < ResolvedReceiver.size() - 1)
+					{
+						const std::string_view WrapperHead = std::string_view(ResolvedReceiver).substr(0, OpenAngle);
+						const std::size_t Sep = WrapperHead.find_last_of(".:");
+						const std::string_view Leaf = Sep == std::string_view::npos
+						    ? WrapperHead
+						    : WrapperHead.substr(Sep + 1);
+						if (Leaf == "handle" || Leaf == "shared")
+						{
+							ReceiverType = ResolvedReceiver.substr(OpenAngle + 1, ResolvedReceiver.size() - OpenAngle - 2);
+							NormalizeTypeQualification(ReceiverType);
+						}
 					}
 				}
 			}

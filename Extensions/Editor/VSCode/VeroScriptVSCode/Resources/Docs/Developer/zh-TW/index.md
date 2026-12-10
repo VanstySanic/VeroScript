@@ -24,8 +24,6 @@ npm run package:contents
 
 [Standards](../../../../../../../../Resources/Docs/Standards/zh-TW/GENERAL.md)
 
-
-
 ## 宿主整合與執行域協定
 
 C++、UE 或其他宿主必須提供相容 TCP DAP 端點與真實原生繫結。內嵌範例的 RunDapTcp 使用 Stdio.LiveBindings 啟動 VeroScriptDapTcp::Run。生命週期、執行緒及斷開後的監聽由宿主負責。外掛偵錯指令碼 VM；原生程式碼使用對應偵錯工具。執行域附加需要下述宿主預備的偵錯橋接；不能接管已進入 JIT 的 VM。編輯時透過 bindingCatalogPaths 設定符合的中繼資料，並使匯入、巨集及標準函式庫與宿主一致。中繼資料不會向本機 Runtime 註冊真實回呼。附加命令讓宿主決定編譯選項，需要覆寫時在 launch.json 明確設定。設定範圍之外的宿主相依來源請自行儲存。位址由擴充功能宿主解析，包括遠端環境。

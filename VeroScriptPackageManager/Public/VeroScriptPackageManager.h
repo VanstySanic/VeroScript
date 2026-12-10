@@ -393,6 +393,33 @@ namespace VeroScript::Packages
 	};
 	bool ValidateDistribution(std::string_view Json, std::string& CanonicalJson, FDiagnostic&,
 							  const FLimits& = {});
+	struct FLockedProvisioningInput
+	{
+		std::string ProjectJson;
+		std::string LockJson;
+		std::string TargetJson;
+		bool RequireCompileUsage = false;
+	};
+	struct FLockedVendorFile
+	{
+		std::string RelativePath;
+		std::string Sha256;
+		bool OptionalSignature = false;
+	};
+	struct FLockedProvisioningPlan
+	{
+		std::string TargetJson;
+		std::string RequirementsFingerprint;
+		std::string LockSha256;
+		std::string ProjectSha256;
+		std::vector<FLockedVendorFile> VendorFiles;
+		std::map<std::string, std::string> BackendOptions;
+	};
+	// Read-only validation of frozen release inputs for locked external provisioning.
+	bool ValidateLockedProvisioning(const FLockedProvisioningInput&, FLockedProvisioningPlan&,
+									FDiagnostic&, const FClientOptions& = {});
+	bool VerifyInstalledMatchesLockedProvisioning(const FInstalledEnvironment&, const FLockedProvisioningInput&,
+												  FDiagnostic&, const FClientOptions& = {});
 	bool VersionSatisfies(std::string_view Version, std::string_view Requirement, bool& Satisfies,
 						  FDiagnostic&);
 	bool IsPackageCommand(std::string_view);

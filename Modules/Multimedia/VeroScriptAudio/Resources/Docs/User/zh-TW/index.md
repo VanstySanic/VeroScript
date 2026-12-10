@@ -1,6 +1,6 @@
 # VeroScriptAudio — 音訊服務
 
-Audio 提供獨立原生契約及可選 `VS::Audio` 繫結。使用 `find_package(VeroScriptAudio 0.4.1 EXACT CONFIG REQUIRED)` 並連結 `VeroScript::Audio`，或使用 `VeroScriptVisual` 聚合套件的 `COMPONENTS Audio`。基本契約不依賴 SDL、Threads、Platform 或 Core。指令碼繫結需要匹配 Core 和主程式提供的服務工廠。硬體存取還須安裝所選提供者；SDL 的服務為 `audio/sdl3`，契約 `veroscript.audio`，版本 0.4.1。
+Audio 提供獨立原生契約及可選 `VS::Audio` 繫結。使用 `find_package(VeroScriptAudio 0.5.1 EXACT CONFIG REQUIRED)` 並連結 `VeroScript::Audio`，或使用 `VeroScriptVisual` 聚合套件的 `COMPONENTS Audio`。基本契約不依賴 SDL、Threads、Platform 或 Core。指令碼繫結需要匹配 Core 和主程式提供的服務工廠。硬體存取還須安裝所選提供者；SDL 的服務為 `audio/sdl3`，契約 `veroscript.audio`，版本 0.5.1。
 
 腳本中的能力、裝置、串流狀態與不可變緩衝區查詢標記為 const 方法，可從唯讀的傳值擷取呼叫。排入樣本、消費錄音資料、修改或關閉串流仍需要可寫接收物件；此類回呼應使用 `mutable` 或可寫參考擷取。
 

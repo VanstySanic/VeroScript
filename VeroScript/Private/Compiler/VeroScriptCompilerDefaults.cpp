@@ -967,9 +967,10 @@ namespace VeroScript
 		CurrentInitializerExpression = Field.DefaultValue.get();
 		CurrentInitializerField = &Field;
 
-		const std::string FieldTypeForDefault = !OutFieldDesc.TypeName.empty()
+		const std::string RawFieldTypeForDefault = !OutFieldDesc.TypeName.empty()
 		    ? OutFieldDesc.TypeName
 		    : SubstituteTypeName(Field.TypeName);
+		const std::string FieldTypeForDefault(Runtime::StripAllConstQualifiers(RawFieldTypeForDefault));
 
 		const std::uint16_t SavedNextLocalSlot = NextLocalSlot;
 		const std::uint32_t SavedNextAssignTempId = NextAssignTempId;

@@ -23,7 +23,9 @@ namespace VeroScript::Tooling
 			FOutlineSymbol Out;
 			Out.Kind = MapDocumentSymbolKind(In.Kind);
 			Out.Name = Detail::FormatOperatorDisplayName(In.Name);
-			Out.Detail = In.Detail;
+			Out.Detail = !In.TemplateHeader.empty() && In.Kind == Detail::EDocumentSymbolKind::TypeAlias
+			    ? In.TemplateHeader + " " + In.Detail
+			    : In.Detail;
 			Out.FileLabel = In.FileLabel;
 			Out.Range.StartLine = In.StartLine;
 			Out.Range.StartColumn = In.StartColumn;

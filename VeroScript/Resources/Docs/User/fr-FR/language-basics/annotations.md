@@ -31,7 +31,11 @@ Voir [Réflexion — Réflexion structurée](reflection.md#reflection-metadata-c
 
 ## Correspondance des noms
 
-Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` et `raw_text()` conservent la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. `find_annotations` et `matches_name` exigent `@` ; il reste facultatif pour `has_annotation`. Les annotations non enregistrées restent sensibles à la casse.
+Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` et `raw_text()` conservent la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. `has_annotation`, `find_annotations` et `matches_name` acceptent tous un `@` facultatif. Les annotations non enregistrées restent sensibles à la casse.
+
+## Annotations des membres d'énumération et paramètres (0.5.1)
+
+Les annotations s'appliquent également aux membres d'énumération (`@Display Ready`) et en préfixe des paramètres de fonctions libres, méthodes, interfaces, constructeurs, opérateurs et déclarations génériques (`@Tag`, `@Tag()`, `@Tag(...)` ou `Tag(...)`). `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` acceptent tous un préfixe `@` facultatif.
 
 <!-- docs-navigation -->
 

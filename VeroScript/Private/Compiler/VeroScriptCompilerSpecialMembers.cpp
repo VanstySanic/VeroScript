@@ -18,14 +18,14 @@ namespace VeroScript
 	bool VeroScriptCompiler::IsCopyConstructor(const FConstructorDecl& C,
 	    const std::string& Owner, const std::string& DeclModule) const
 	{
-		if (C.Parameters.size() != 1 || !C.Parameters[0].bIsRef || !C.Parameters[0].bIsConst || C.Parameters[0].bIsVariadic)
+		if (C.Parameters.size() != 1 || !C.Parameters[0].bIsRef || C.Parameters[0].bIsVariadic)
 		{
 			return false;
 		}
 		std::unordered_map<std::string, std::string> Subst;
 		TryBuildGenericOwnerSubst(Owner, Subst, C.Location);
 		const auto Types = CanonicalParamTypeNames(C.Parameters, DeclModule, Subst);
-		return Types.size() == 1 && Runtime::StripReferenceTypeName(Types[0]) == Owner;
+		return Types.size() == 1 && Runtime::IsConstReferenceTypeName(Types[0]) && Runtime::StripReferenceTypeName(Types[0]) == Owner;
 	}
 
 	bool VeroScriptCompiler::CompileDefaultedMethodBody(const std::vector<FFunctionParam>& Params,
@@ -36,7 +36,13 @@ namespace VeroScript
 		std::string Return;
 		Runtime::ParseFunctionType(CurrentFunction->ClosureTypeName, Types, Return);
 		const bool Assignment = Kind == ESpecialMemberKind::CopyAssignment;
-		if (Index >= Module->Types.size() || CurrentFunction->bIsStaticMethod || Types.size() != 1 || !Runtime::IsConstReferenceTypeName(Types[0]) || Runtime::StripReferenceTypeName(Types[0]) != Module->Types[Index].Name || Params[0].DefaultValue || Params[0].bIsVariadic || (Assignment && (CurrentFunction->bIsConstMethod || Module->Types[Index].Kind != EScriptObjectKind::Struct || Return != "ref " + Module->Types[Index].Name)) || (!Assignment && (Kind == ESpecialMemberKind::None || !CurrentFunction->bIsConstMethod || Return != "bool")))
+		const bool bValidConstParam =
+		    Types.size() == 1 &&
+		    Runtime::IsConstReferenceTypeName(Types[0]) &&
+		    (Runtime::StripReferenceTypeName(Types[0]) == Module->Types[Index].Name ||
+		        (Module->Types[Index].Kind == EScriptObjectKind::Class &&
+		            Runtime::StripReferenceTypeName(Types[0]) == "const " + Module->Types[Index].Name));
+		if (Index >= Module->Types.size() || CurrentFunction->bIsStaticMethod || !bValidConstParam || Params[0].DefaultValue || Params[0].bIsVariadic || (Assignment && (CurrentFunction->bIsConstMethod || Module->Types[Index].Kind != EScriptObjectKind::Struct || Return != "ref " + Module->Types[Index].Name)) || (!Assignment && (Kind == ESpecialMemberKind::None || !CurrentFunction->bIsConstMethod || Return != "bool")))
 		{
 			CurrentFunction->SpecialMemberKind = ESpecialMemberKind::None;
 			ReportError("invalid defaulted special member signature", Location);
@@ -198,14 +204,72 @@ namespace VeroScript
 		Emitter.EmitU16Operand(EOpcode::TakeLocal, TargetRefSlot);
 		const auto Done = Emitter.EmitI32Operand(EOpcode::Jmp, 0);
 		Emitter.PatchI32(Different, Emitter.CurrentOffset() - static_cast<std::int32_t>(Different + 4));
-		std::vector<std::size_t> Unused;
-		const auto PreviousOwner = CurrentOwnerTypeLinkage;
-		const auto PreviousAccess = CurrentAccessFunctionLinkage;
-		CurrentOwnerTypeLinkage = Linkage;
-		CurrentAccessFunctionLinkage = Linkage + "::@default";
-		const bool Ok = CompileMemberwiseFields(Emitter, Index, L, R, ESpecialMemberKind::CopyAssignment, Unused, Location);
-		CurrentOwnerTypeLinkage = PreviousOwner;
-		CurrentAccessFunctionLinkage = PreviousAccess;
+		bool Ok = false;
+		const auto CopyAssignName = MakeMethodFunctionName(Linkage, "@copy_assign", {"const ref " + Linkage});
+		const bool bCanCallCopyAssign = !CurrentFunction || CurrentFunction->Name != CopyAssignName;
+		if (bCanCallCopyAssign)
+		{
+			std::uint16_t CopyAssignIndex = FindFunctionIndex(CopyAssignName);
+			if (CopyAssignIndex == 0xFFFF)
+			{
+				FSourceLocation DeclLocation = Location;
+				for (const auto& F : Module->Functions)
+				{
+					if (F.bIsMethod && F.OwnerTypeIndex == Index)
+					{
+						DeclLocation = F.Location;
+						break;
+					}
+				}
+				if (!EnsureFunctionStub(CopyAssignName, "ref " + Linkage, 1, true, Index, false, DeclLocation))
+				{
+					return false;
+				}
+				CopyAssignIndex = FindFunctionIndex(CopyAssignName);
+				auto& CopyAssignFn = Module->Functions[CopyAssignIndex];
+				CopyAssignFn.Access = EMemberAccess::Public;
+				CopyAssignFn.bDefaulted = true;
+				CopyAssignFn.SpecialMemberKind = ESpecialMemberKind::CopyAssignment;
+				FFunctionParam Parameter;
+				Parameter.Name = "other";
+				Parameter.TypeName = Linkage;
+				Parameter.bIsRef = Parameter.bIsConst = true;
+				std::vector<FFunctionParam> Parameters;
+				Parameters.push_back(std::move(Parameter));
+				FBlockStmt Body;
+				const auto SavedSubst = ActiveTypeSubst;
+				ActiveTypeSubst.clear();
+				const bool bCompiledCopyAssign = CompileFunction(
+				    CopyAssignName, "ref " + Linkage, Parameters, Body, true,
+				    Index, ResolveOwnerModulePath(Linkage), DeclLocation);
+				ActiveTypeSubst = SavedSubst;
+				if (!bCompiledCopyAssign)
+				{
+					return false;
+				}
+			}
+			if (!Module->Functions[CopyAssignIndex].UnavailableReason.empty())
+			{
+				ReportError(Module->Functions[CopyAssignIndex].UnavailableReason, Location);
+				return false;
+			}
+			Emitter.EmitU16Operand(EOpcode::LoadLocal, LSlot);
+			Emitter.EmitU16Operand(EOpcode::MakeLocalRef, RSlot);
+			Emitter.EmitCallBoundMethod(CopyAssignIndex, 1);
+			Emitter.Emit(EOpcode::Pop);
+			Ok = true;
+		}
+		else
+		{
+			std::vector<std::size_t> Unused;
+			const auto PreviousOwner = CurrentOwnerTypeLinkage;
+			const auto PreviousAccess = CurrentAccessFunctionLinkage;
+			CurrentOwnerTypeLinkage = Linkage;
+			CurrentAccessFunctionLinkage = Linkage + "::@default";
+			Ok = CompileMemberwiseFields(Emitter, Index, L, R, ESpecialMemberKind::CopyAssignment, Unused, Location);
+			CurrentOwnerTypeLinkage = PreviousOwner;
+			CurrentAccessFunctionLinkage = PreviousAccess;
+		}
 		if (Ok)
 		{
 			Emitter.EmitU16Operand(EOpcode::LoadLocal, TargetRefSlot);
@@ -571,7 +635,9 @@ namespace VeroScript
 				Apply(ActiveProgram->Structs);
 				Apply(BuiltinStructTemplates);
 			}
-			if (!F.bIsStaticMethod && Params == std::vector<std::string>{"const ref " + Type.Name})
+			const bool bClassConstRefEq =
+			    Type.Kind == EScriptObjectKind::Class && Params == std::vector<std::string>{"const ref const " + Type.Name};
+			if (!F.bIsStaticMethod && (Params == std::vector<std::string>{"const ref " + Type.Name} || bClassConstRefEq))
 			{
 				if (Type.Kind == EScriptObjectKind::Struct && !F.bIsConstMethod && Return == "ref " + Type.Name && F.Name == MakeMethodFunctionName(Type.Name, "operator=", Params))
 				{
@@ -624,9 +690,11 @@ namespace VeroScript
 			}
 			while (Changed);
 		};
+		std::unordered_map<std::string, std::string> CompletedBodyCache;
 		const auto CopyFailure = [&](auto&& Self, std::string TypeName,
 		                             bool Direct, std::unordered_set<std::string>& Visiting,
-		                             const std::string& Context, const std::string& FunctionName) -> std::string
+		                             const std::string& Context, const std::string& FunctionName,
+		                             bool& bHitCycle) -> std::string
 		{
 			CheckAnalysisCancellation();
 			TypeName = CanonicalTypeNameForCoercion(TypeName);
@@ -634,12 +702,26 @@ namespace VeroScript
 			std::uint32_t Length = 0;
 			if (Runtime::ParseNativeArrayType(TypeName, Element, Length))
 			{
-				return Self(Self, Element, Direct, Visiting, Context, FunctionName);
+				return Self(Self, Element, Direct, Visiting, Context, FunctionName, bHitCycle);
 			}
 			std::uint16_t TypeIndex = 0xFFFF;
 			if (!ModuleMeta::FindTypeIndex(*Module, TypeName, TypeIndex)) return {};
 			const auto& Type = Module->Types[TypeIndex];
-			if (Type.Kind != EScriptObjectKind::Struct || !Visiting.insert(TypeName).second) return {};
+			if (Type.Kind != EScriptObjectKind::Struct) return {};
+			if (!Visiting.insert(TypeName).second)
+			{
+				bHitCycle = true;
+				return {};
+			}
+			struct FVisitingGuard
+			{
+				std::unordered_set<std::string>& Set;
+				const std::string& Key;
+				~FVisitingGuard()
+				{
+					Set.erase(Key);
+				}
+			} Guard{Visiting, TypeName};
 			const auto Ctor = Type.CopyConstructorIndex;
 			if (Ctor != 0xFFFF)
 			{
@@ -668,53 +750,81 @@ namespace VeroScript
 				if (!F.UnavailableReason.empty()) return F.UnavailableReason;
 				if (!F.bDefaulted)
 				{
-					Visiting.erase(TypeName);
 					return {};
 				}
 			}
+			if (const auto Cached = CompletedBodyCache.find(TypeName); Cached != CompletedBodyCache.end())
+			{
+				return Cached->second;
+			}
+			bool bSubtreeCycle = false;
+			std::string BodyFailure;
 			if (Type.BaseTypeIndices.empty() && !Type.HostBaseTypeName.empty() && ActiveBindings)
 			{
 				const auto* Host = ActiveBindings->FindType(Type.HostBaseTypeName);
 				std::uint16_t Native = 0;
 				if (Host && Host->Kind == EHostTypeKind::Struct && !Host->CloneCallback && !FindNative(MakeHostCloneNativeName(Type.HostBaseTypeName), Native))
 				{
-					return "host base lacks a value copy protocol: " + Type.HostBaseTypeName;
+					BodyFailure = "host base lacks a value copy protocol: " + Type.HostBaseTypeName;
 				}
 			}
-			for (const auto Base : Type.BaseTypeIndices)
+			if (BodyFailure.empty())
 			{
-				const auto Failure = Self(Self, Module->Types[Base].Name, true, Visiting, Type.Name, Type.Name + "::@copy");
-				if (!Failure.empty()) return Failure;
-			}
-			for (std::size_t I = Type.OwnFieldStartIndex; I < Type.Fields.size(); ++I)
-			{
-				const auto& Field = Type.Fields[I];
-				if (Runtime::IsReferenceTypeName(Field.DeclaredTypeName))
+				for (const auto Base : Type.BaseTypeIndices)
 				{
-					continue;
+					const auto Failure = Self(Self, Module->Types[Base].Name, true, Visiting, Type.Name, Type.Name + "::@copy", bSubtreeCycle);
+					if (!Failure.empty())
+					{
+						BodyFailure = Failure;
+						break;
+					}
 				}
-				const auto Failure = Self(Self, Field.TypeName, true, Visiting, Type.Name, Type.Name + "::@copy");
-				if (!Failure.empty()) return Type.Name + "." + Field.Name + ": " + Failure;
 			}
-			Visiting.erase(TypeName);
-			return {};
+			if (BodyFailure.empty())
+			{
+				for (std::size_t I = Type.OwnFieldStartIndex; I < Type.Fields.size(); ++I)
+				{
+					const auto& Field = Type.Fields[I];
+					if (Runtime::IsReferenceTypeName(Field.DeclaredTypeName))
+					{
+						continue;
+					}
+					const auto Failure = Self(Self, Field.TypeName, true, Visiting, Type.Name, Type.Name + "::@copy", bSubtreeCycle);
+					if (!Failure.empty())
+					{
+						BodyFailure = Type.Name + "." + Field.Name + ": " + Failure;
+						break;
+					}
+				}
+			}
+			if (!bSubtreeCycle)
+			{
+				CompletedBodyCache.emplace(TypeName, BodyFailure);
+			}
+			else
+			{
+				bHitCycle = true;
+			}
+			return BodyFailure;
 		};
 		for (auto& F : Module->Functions)
 		{
 			if (F.bDefaulted && F.SpecialMemberKind == ESpecialMemberKind::CopyConstructor)
 			{
 				std::unordered_set<std::string> Visiting;
+				bool bHitCycle = false;
 				F.UnavailableReason = CopyFailure(CopyFailure, Module->Types[F.OwnerTypeIndex].Name, true, Visiting,
-				    Module->Types[F.OwnerTypeIndex].Name, F.Name);
+				    Module->Types[F.OwnerTypeIndex].Name, F.Name, bHitCycle);
 			}
 		}
 		for (const auto& Requirement : CopyRequirements)
 		{
 			std::unordered_set<std::string> Visiting;
+			bool bHitCycle = false;
 			const auto& Access = Requirement.AccessFunction.empty() ? Requirement.FunctionName : Requirement.AccessFunction;
 			const auto Separator = FindMethodLinkageSeparator(Access);
 			const auto Context = Separator == std::string::npos ? std::string{} : Access.substr(0, Separator);
-			const auto Failure = CopyFailure(CopyFailure, Requirement.TypeName, Requirement.bAllowExplicit, Visiting, Context, Access);
+			const auto Failure = CopyFailure(CopyFailure, Requirement.TypeName, Requirement.bAllowExplicit, Visiting, Context, Access, bHitCycle);
 			if (Failure.empty())
 			{
 				continue;

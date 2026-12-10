@@ -87,6 +87,7 @@ endif()
 
 add_library(VeroScriptGui STATIC
 	Private/VeroScriptGuiControls.cpp Private/VeroScriptGuiAdditionalControls.cpp Private/VeroScriptGuiControlInput.cpp Private/VeroScriptGuiControlPaint.cpp
+	Private/VeroScriptGuiSelection.cpp
 	Private/VeroScriptGuiPointer.cpp
 	Private/VeroScriptGuiResources.cpp
 	Private/VeroScriptGuiPaint.cpp

@@ -74,10 +74,11 @@ namespace VeroScript
 	}
 
 	bool VeroScriptCompiler::FindFieldTypeOnOwnerType(
-	    const std::string& OwnerTypeName,
+	    const std::string& RawOwnerTypeName,
 	    const std::string& FieldName,
 	    std::string& OutFieldTypeName) const
 	{
+		const std::string OwnerTypeName(Runtime::StripAllConstQualifiers(RawOwnerTypeName));
 		auto TryHostField = [&](const std::string& HostTypeName) -> bool
 		{
 			if (!ActiveBindings || HostTypeName.empty())
@@ -722,7 +723,7 @@ namespace VeroScript
 
 	bool VeroScriptCompiler::ValidateMemberAccess(
 	    const FSourceLocation& Location,
-	    const std::string& OwnerTypeName,
+	    const std::string& RawOwnerTypeName,
 	    const std::string& MemberName,
 	    const bool bIsMethod,
 	    const std::size_t ArgCount,
@@ -732,6 +733,7 @@ namespace VeroScript
 		{
 			return true;
 		}
+		const std::string OwnerTypeName(Runtime::StripAllConstQualifiers(RawOwnerTypeName));
 		std::string OwnerLinkage = ResolveTypeLinkageName(OwnerTypeName, CurrentModulePath);
 		if (OwnerLinkage.empty())
 		{

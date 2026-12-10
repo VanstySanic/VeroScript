@@ -114,6 +114,8 @@ var reloaded = session.Reload();
 
 ## 独立 VM 选择
 
+<a id="vm-execution-domain"></a>
+
 标准 Interop 产品显式组装字节码 VM。解释器选择独立于 `ExecutionBackend` 和 JIT 选择。
 在会话空闲的创建线程调用 `SetVmBackend(path)`，可选择匹配的解释器库文件或目录；
 null 或空字符串清除选择，替换失败保留原选择。`GetVmBackendInfo()` 复制身份、版本、目标、

@@ -1250,6 +1250,9 @@ namespace VeroScript
 		    FValue& OutResult, const FSourceLocation& Location);
 
 		bool CallBuiltin(EBuiltinId Builtin, std::uint8_t ArgumentCount);
+		void FlushDirtyOrderedMaps();
+		bool EvalBorrowedStringBuiltin(EBuiltinId Builtin, const std::string& Text,
+		    const FValue* Arg1, const FValue* Arg2, FValue& OutResult);
 		bool CallSourceMetadataBuiltin(EBuiltinId Builtin, const FValue* Arguments, std::size_t Count);
 		void BindSourceMetadataDescriptor(FScriptObject&);
 		bool CallMemoryBuiltin(EBuiltinId Builtin, FValue* Arguments, std::uint8_t ArgumentCount);

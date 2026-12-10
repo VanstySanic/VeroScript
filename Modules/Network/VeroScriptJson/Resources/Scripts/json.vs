@@ -28,7 +28,7 @@ namespace VS::Json
 	class converter<T>
 	{
 	public:
-		static bool encode(const T& input, VS::Json::value & output, VS::Json::mapping_context context)
+		static bool encode(const T const& input, VS::Json::value & output, VS::Json::mapping_context context)
 		{
 			VS::Json::value candidate = VS::Json::value();
 			bool success = context.callback_result(VS::Json::Internal::mapping_encode<int>(ref input, ref candidate, context));
@@ -46,7 +46,7 @@ namespace VS::Json
 		{
 			return VS::Json::Internal::mapping_schema<int>(type<T>(), context);
 		}
-		static bool try_write_with_options(const T& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
+		static bool try_write_with_options(const T const& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value candidate = VS::Json::value();
@@ -58,18 +58,18 @@ namespace VS::Json
 			}
 			return success;
 		}
-		static bool try_write(const T& input, VS::Json::value & output, VS::Json::error & error)
+		static bool try_write(const T const& input, VS::Json::value & output, VS::Json::error & error)
 		{
 			return VS::Json::converter<T>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static VS::Json::value write_with_options(const T& input, VS::Json::mapping_options options)
+		static VS::Json::value write_with_options(const T const& input, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value output = VS::Json::value();
 			context.require(VS::Json::Internal::mapping_encode<int>(ref input, ref output, context));
 			return output;
 		}
-		static VS::Json::value write(const T& input)
+		static VS::Json::value write(const T const& input)
 		{
 			return VS::Json::converter<T>::write_with_options(ref input, VS::Json::mapping_options());
 		}
@@ -117,10 +117,11 @@ namespace VS::Json
 	private:
 		function(Adapter) -> void converter_signature;
 	public:
-		static bool encode(const T& input, VS::Json::value & output, VS::Json::mapping_context context)
+		static bool encode(const T const& input, VS::Json::value & output, VS::Json::mapping_context context)
 		{
 			VS::Json::value candidate = VS::Json::value();
-			bool success = context.callback_result(Adapter::encode(ref input, ref candidate, context));
+			const T adapter_input = input;
+			bool success = context.callback_result(Adapter::encode(ref adapter_input, ref candidate, context));
 			if (success)
 			{
 				output = candidate;
@@ -141,11 +142,12 @@ namespace VS::Json
 		{
 			return Adapter::schema(context);
 		}
-		static bool try_write_with_options(const T& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
+		static bool try_write_with_options(const T const& input, VS::Json::value & output, VS::Json::error & error, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value candidate = VS::Json::value();
-			bool success = context.callback_result(Adapter::encode(ref input, ref candidate, context));
+			const T adapter_input = input;
+			bool success = context.callback_result(Adapter::encode(ref adapter_input, ref candidate, context));
 			error = context.error();
 			if (success)
 			{
@@ -153,18 +155,19 @@ namespace VS::Json
 			}
 			return success;
 		}
-		static bool try_write(const T& input, VS::Json::value & output, VS::Json::error & error)
+		static bool try_write(const T const& input, VS::Json::value & output, VS::Json::error & error)
 		{
 			return VS::Json::custom_converter<T, Adapter>::try_write_with_options(ref input, ref output, ref error, VS::Json::mapping_options());
 		}
-		static VS::Json::value write_with_options(const T& input, VS::Json::mapping_options options)
+		static VS::Json::value write_with_options(const T const& input, VS::Json::mapping_options options)
 		{
 			VS::Json::mapping_context context = VS::Json::mapping_context_create_with_options(options);
 			VS::Json::value output = VS::Json::value();
-			context.require(Adapter::encode(ref input, ref output, context));
+			const T adapter_input = input;
+			context.require(Adapter::encode(ref adapter_input, ref output, context));
 			return output;
 		}
-		static VS::Json::value write(const T& input)
+		static VS::Json::value write(const T const& input)
 		{
 			return VS::Json::custom_converter<T, Adapter>::write_with_options(ref input, VS::Json::mapping_options());
 		}

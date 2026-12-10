@@ -501,12 +501,34 @@ namespace VeroScript::Tooling::Detail
 			const std::string_view CaretFileLabel,
 			const FReferencesOptions& Options,
 			const std::string& TokenText,
+			const FProgram* CaretProgram,
+			const VeroScript::FPreprocessLineMap* CaretLineMap,
+			const std::unordered_map<std::string, std::unique_ptr<FProgram>>& CandidatePrograms,
 			std::vector<FReferenceHit>& Hits)
 		{
 			std::unordered_map<std::string, VeroScript::FPreprocessLineMap> MapsByFile;
 			const auto LoadMap = [&](const std::string& Path) -> const VeroScript::FPreprocessLineMap*
 			{
+				if (CaretLineMap && SameDocumentPath(Path, std::string(CaretFileLabel)))
+				{
+					return CaretLineMap;
+				}
+				if (CaretProgram)
+				{
+					if (const auto* PreparedMap = ProgramPreprocessorLineMap(*CaretProgram, Path))
+					{
+						return PreparedMap;
+					}
+				}
 				const std::string Key = NormalizePathKey(Path);
+				if (const auto CandidateIt = CandidatePrograms.find(Key);
+					CandidateIt != CandidatePrograms.end() && CandidateIt->second)
+				{
+					if (const auto* CandidateMap = ProgramPreprocessorLineMap(*CandidateIt->second, Path))
+					{
+						return CandidateMap;
+					}
+				}
 				const auto Existing = MapsByFile.find(Key);
 				if (Existing != MapsByFile.end())
 				{
@@ -815,11 +837,19 @@ namespace VeroScript::Tooling::Detail
 		void EnsureImportedDefinitionsPhysical(
 			const std::string_view CaretFileLabel,
 			const FReferencesOptions& Options,
+			const FProgram* CaretProgram,
 			std::vector<FSymbolQueryHit>& Definitions)
 		{
 			std::unordered_map<std::string, VeroScript::FPreprocessLineMap> MapsByFile;
 			const auto LoadMap = [&](const std::string& Path) -> const VeroScript::FPreprocessLineMap*
 			{
+				if (CaretProgram)
+				{
+					if (const auto* PreparedMap = ProgramPreprocessorLineMap(*CaretProgram, Path))
+					{
+						return PreparedMap;
+					}
+				}
 				const std::string Key = NormalizePathKey(Path);
 				const auto Existing = MapsByFile.find(Key);
 				if (Existing != MapsByFile.end())
@@ -923,6 +953,7 @@ namespace VeroScript::Tooling::Detail
 			const std::vector<FSymbolQueryHit>& Definitions,
 			const FProgram* CaretProgram,
 			const FDocumentSymbolResult* CaretSymbols,
+			const VeroScript::FPreprocessLineMap* CaretLineMap,
 			std::vector<FReferenceHit>& Hits)
 		{
 			if (TokenText != "operator()" && TokenText != "operator[]")
@@ -998,9 +1029,26 @@ namespace VeroScript::Tooling::Detail
 				}
 				VeroScriptLexer Lexer(*Context.Source, *Context.FileLabel);
 				Context.Tokens = Lexer.Tokenize();
-				std::string PreprocessError;
-				const bool bMapped = BuildModulePreprocessorLineMap(
-					*Context.Source, *Context.FileLabel, Options, Context.LineMap, PreprocessError);
+				bool bMapped = false;
+				if (CaretLineMap && SameDocumentPath(Path, std::string(CaretFileLabel)))
+				{
+					Context.LineMap = *CaretLineMap;
+					bMapped = true;
+				}
+				else if (Context.Program)
+				{
+					if (const auto* PreparedMap = ProgramPreprocessorLineMap(*Context.Program, *Context.FileLabel))
+					{
+						Context.LineMap = *PreparedMap;
+						bMapped = true;
+					}
+				}
+				if (!bMapped)
+				{
+					std::string PreprocessError;
+					bMapped = BuildModulePreprocessorLineMap(
+						*Context.Source, *Context.FileLabel, Options, Context.LineMap, PreprocessError);
+				}
 				Context.bReady = !Lexer.HasError()
 					&& bMapped
 					&& Context.Symbols.bSuccess
@@ -1415,7 +1463,8 @@ namespace VeroScript::Tooling::Detail
 			const FProgram* Program,
 			const FReferencesOptions* Options = nullptr,
 			const std::string_view CandidateSource = {},
-			const bool bAllowUnparsedCandidate = false)
+			const bool bAllowUnparsedCandidate = false,
+			std::unordered_map<std::string, std::unique_ptr<FProgram>>* CandidatePrograms = nullptr)
 		{
 			if (SameDocumentPath(Path, CaretFileLabel))
 			{
@@ -1459,6 +1508,18 @@ namespace VeroScript::Tooling::Detail
 			// discarding it, while retaining the same visibility rules.
 			if (Options)
 			{
+				const std::string Key = NormalizePathKey(Path);
+				if (CandidatePrograms)
+				{
+					if (const auto Cached = CandidatePrograms->find(Key); Cached != CandidatePrograms->end())
+					{
+						if (Cached->second)
+						{
+							return ShouldScanDocument(Path, CaretFileLabel, Definitions, Cached->second.get());
+						}
+						return bAllowUnparsedCandidate;
+					}
+				}
 				VeroScriptModuleLoader Loader("", Options->ModuleEnvironment);
 				ApplyModuleLoadingOptions(Loader, *Options);
 				ApplyHostBindingsToLoader(Loader, Options->Bindings);
@@ -1476,7 +1537,16 @@ namespace VeroScript::Tooling::Detail
 
 				if (Candidate && !Loader.HasError())
 				{
-					return ShouldScanDocument(Path, CaretFileLabel, Definitions, Candidate.get());
+					const FProgram* CandidatePtr = Candidate.get();
+					if (CandidatePrograms)
+					{
+						(*CandidatePrograms)[Key] = std::move(Candidate);
+					}
+					return ShouldScanDocument(Path, CaretFileLabel, Definitions, CandidatePtr);
+				}
+				if (CandidatePrograms)
+				{
+					CandidatePrograms->emplace(Key, nullptr);
 				}
 				// Ordinary identifier hits are subsequently resolved with QueryAtSource,
 				// including its parse recovery and exact definition identity check. Let
@@ -1512,8 +1582,9 @@ namespace VeroScript::Tooling::Detail
 			QueryOptions.CompileProcessing = Options.CompileProcessing;
 			QueryOptions.ScriptCompileExtensions = Options.ScriptCompileExtensions;
 			QueryOptions.ModuleEnvironment = Options.ModuleEnvironment;
+			std::shared_ptr<const FSemanticQuerySnapshot> EntrySnapshot;
 			const FSymbolQueryResult Query =
-				VeroScriptSymbolQuery::QueryAtSource(Source, Position, FileLabel, QueryOptions);
+				VeroScriptSymbolQuery::QueryAtSource(Source, Position, FileLabel, QueryOptions, &EntrySnapshot);
 			if (!Query.bSuccess)
 			{
 				FReferencesResult Failed = Fail(Query.Error);
@@ -1533,9 +1604,22 @@ namespace VeroScript::Tooling::Detail
 				return Result;
 			}
 
-			// Re-load entry for import graph (visibility filter for open overlays).
-			std::unique_ptr<FProgram> Program;
-			FDocumentSymbolResult CaretSymbols;
+			// Reuse the validated entry semantic tree and source map when available
+			// (either from the request's active snapshot or the initial cursor query).
+			FSemanticQueryView EntryView;
+			const bool bActiveSemanticSnapshot =
+				TryGetSemanticQueryView(Source, FileLabel, Options.ModuleEnvironment, EntryView);
+			if (!bActiveSemanticSnapshot && EntrySnapshot)
+			{
+				(void)TryGetSemanticQueryView(*EntrySnapshot, EntryView);
+			}
+
+			std::unique_ptr<FProgram> OwnedProgram;
+			FDocumentSymbolResult OwnedCaretSymbols;
+			const FProgram* Program = EntryView.Program;
+			const FDocumentSymbolResult* CaretSymbols = EntryView.Symbols;
+			const VeroScript::FPreprocessLineMap* CaretLineMap = EntryView.LineMap;
+			if (!Program)
 			{
 				VeroScriptModuleLoader Loader("", Options.ModuleEnvironment);
 				ApplyModuleLoadingOptions(Loader, Options);
@@ -1546,13 +1630,13 @@ namespace VeroScript::Tooling::Detail
 				{
 					Loader.SetSourceOverlay(Overlay.Path, Overlay.Source);
 				}
-				Program = Loader.LoadSourceModule(Source, FileLabel);
-				if (Program)
+				OwnedProgram = Loader.LoadSourceModule(Source, FileLabel);
+				if (OwnedProgram)
 				{
-					Detail::PrepareQueryProgram(Program, Options);
+					Detail::PrepareQueryProgram(OwnedProgram, Options);
 				}
 
-				if (!Loader.HasError() && Program)
+				if (!Loader.HasError() && OwnedProgram)
 				{
 					FDocumentSymbolOptions SymbolOptions;
 					SymbolOptions.ImportPaths = Options.ImportPaths;
@@ -1567,17 +1651,20 @@ namespace VeroScript::Tooling::Detail
 					SymbolOptions.bIncludeImportedExports = true;
 					SymbolOptions.bIncludeSoftBuiltins = true;
 					ApplyHostBindingsToSymbolOptions(SymbolOptions, Options.Bindings);
-					CaretSymbols =
-						VeroScriptDocumentSymbols::CollectFromProgram(*Program, SymbolOptions);
+					OwnedCaretSymbols =
+						VeroScriptDocumentSymbols::CollectFromProgram(*OwnedProgram, SymbolOptions);
+					Program = OwnedProgram.get();
+					CaretSymbols = OwnedCaretSymbols.bSuccess ? &OwnedCaretSymbols : nullptr;
+					CaretLineMap = ProgramPreprocessorLineMap(*OwnedProgram, FileLabel);
 				}
 				else
 				{
-					Program.reset();
+					OwnedProgram.reset();
 				}
 			}
 
 			std::vector<FSymbolQueryHit> PhysicalDefinitions = Query.Definitions;
-			EnsureImportedDefinitionsPhysical(FileLabel, Options, PhysicalDefinitions);
+			EnsureImportedDefinitionsPhysical(FileLabel, Options, Program, PhysicalDefinitions);
 
 			// No definition at the caret → no reference set for ordinary identifiers.
 			// (Operators still scan lexically below; see FilterResolvedIdentifierHits.)
@@ -1596,11 +1683,12 @@ namespace VeroScript::Tooling::Detail
 
 			// Block/callable bindings cannot be referenced from another module.
 			// Projected definitions in another source retain the full scan.
-			const bool bFileLocal = Query.bLocalSymbol && std::all_of(
+			const bool bFileLocal = Options.bCurrentDocumentOnly || (Query.bLocalSymbol && std::all_of(
 				Query.Definitions.begin(), Query.Definitions.end(), [&](const FSymbolQueryHit& Definition)
 				{
 					return Definition.FileLabel.empty() || SameDocumentPath(Definition.FileLabel, CaretLabel);
-				});
+				}));
+			std::unordered_map<std::string, std::unique_ptr<FProgram>> CandidatePrograms;
 			for (const FSourceOverlay& Overlay : Options.SourceOverlays)
 			{
 				if (bFileLocal)
@@ -1618,8 +1706,8 @@ namespace VeroScript::Tooling::Detail
 				{
 					continue;
 				}
-				if (!ShouldScanDocument(Overlay.Path, CaretLabel, Query.Definitions, Program.get(),
-					&Options, Overlay.Source, !bOperatorToken))
+				if (!ShouldScanDocument(Overlay.Path, CaretLabel, Query.Definitions, Program,
+					&Options, Overlay.Source, !bOperatorToken, &CandidatePrograms))
 				{
 					continue;
 				}
@@ -1636,6 +1724,10 @@ namespace VeroScript::Tooling::Detail
 
 			for (const FSymbolQueryHit& Definition : Query.Definitions)
 			{
+				if (Options.bCurrentDocumentOnly)
+				{
+					break;
+				}
 				if (Definition.FileLabel.empty()
 					|| SameDocumentPath(Definition.FileLabel, CaretLabel))
 				{
@@ -1645,8 +1737,8 @@ namespace VeroScript::Tooling::Detail
 				for (const FSourceOverlay& Overlay : Options.SourceOverlays)
 				{
 					if (SameDocumentPath(Overlay.Path, Definition.FileLabel)
-						&& ShouldScanDocument(Overlay.Path, CaretLabel, Query.Definitions, Program.get(),
-							&Options, Overlay.Source))
+						&& ShouldScanDocument(Overlay.Path, CaretLabel, Query.Definitions, Program,
+							&Options, Overlay.Source, false, &CandidatePrograms))
 					{
 						bAlreadyScanned = true;
 						break;
@@ -1673,11 +1765,20 @@ namespace VeroScript::Tooling::Detail
 				}
 			}
 
+			std::optional<FSemanticQueryScope> EntryScope;
+			if (!bActiveSemanticSnapshot && EntrySnapshot)
+			{
+				EntryScope.emplace(EntrySnapshot);
+			}
+
 			FilterInactivePreprocessorHits(
 				Source,
 				FileLabel,
 				Options,
 				Result.TokenText,
+				Program,
+				CaretLineMap,
+				CandidatePrograms,
 				Result.References);
 			MarkDefinitions(Result.References, PhysicalDefinitions);
 			FilterResolvedOperatorCallHits(
@@ -1686,8 +1787,9 @@ namespace VeroScript::Tooling::Detail
 				Options,
 				Result.TokenText,
 				PhysicalDefinitions,
-				Program.get(),
-				CaretSymbols.bSuccess ? &CaretSymbols : nullptr,
+				Program,
+				CaretSymbols,
+				CaretLineMap,
 				Result.References);
 			FilterResolvedMulticastAssignHits(
 				Source,
@@ -1695,8 +1797,8 @@ namespace VeroScript::Tooling::Detail
 				Options,
 				Result.TokenText,
 				PhysicalDefinitions,
-				Program.get(),
-				CaretSymbols.bSuccess ? &CaretSymbols : nullptr,
+				Program,
+				CaretSymbols,
 				Result.References);
 			FilterResolvedIdentifierHits(
 				Source,

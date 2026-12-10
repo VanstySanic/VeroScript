@@ -9,8 +9,6 @@ veroscript hello.vs
 veroscript --check reflection.vs
 ```
 
-[Attributs et fonctions liées aux méthodes](standard-library/attribute.md)：`attribute_demo.vs`、`attribute_functions.vs`、`attribute_methods.vs`、`attribute_weak.vs`。
-
 ## Backend, ressources et autorisations
 
 Avec un environnement de modules installé, omettre `--jit-backend` hérite de son choix JIT ; sans choix configuré, la valeur par défaut est `auto`. Sans backend utilisable sélectionné automatiquement, la stratégie `mixed` utilise VM. Pour fixer manuellement un fichier ou répertoire de backend compatible :
@@ -51,6 +49,7 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | `brace_initialization.vs` | Initialisation du renfort. |
 | `integer_aliases.vs` | Alias entiers et types explicites. |
 | `numeric_primitives.vs` | `float`/`double` distincts, suffixes numériques, littéraux flottants avec partie entière omise et entiers 8/16/32/64 bits. |
+| `numerics.vs` | `std::bigint` à précision arbitraire, `std::rational` exact, `std::numeric::pow`/`divmod` et analyse sécurisée. |
 | `pair_map.vs` | `pair`, vues des entrées, décomposition et premières écritures de structures et de références faibles. |
 | `multimap.vs` | Multi-cartes. |
 | `multiset.vs` | Multi-ensembles et éléments en double. |
@@ -63,8 +62,15 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | Exemple | Thème principal |
 | --- | --- |
 | `operators.vs` | Paramètres par référence des opérateurs, références d'index modifiables/constantes, références d'affectation et copies postfixées. |
+| `definite_assignment.vs` | Initialisation locale différée sur les branches, élagage des conditions constantes et première initialisation de struct vs affectation par copie. |
+| `generic_type_aliases.vs` | Alias de type génériques `template<T> using` et `template<T> typedef Type Alias;` avec valeurs par défaut et déduction. |
+| `two_level_const.vs` | Poignées `const` à deux niveaux, `null`, `shared<T>`/`handle<T>` explicite, `get()`, transfert d'appel, `weak<const C>::lock()` et `const_cast<T>`. |
+| `parameter_annotations.vs` | Annotations préfixes de membres d'énumération et de paramètres avec réflexion. |
 | `static_members.vs` | Membres statiques et initialisation. |
 | `default_delete.vs` | Membres spéciaux par défaut et supprimés. |
+| `default_special_members.vs` | Constructeur, construction par copie, affectation par copie et égalité `==`/`!=` explicitement par défaut (`= default`). |
+| `nested_types.vs` | Structures imbriquées, types imbriqués génériques, énumérations imbriquées, alias de types et types membres privés. |
+| `local_types.vs` | Types locaux de fonction et de bloc, réutilisation de paramètres de type, masquage et `type<T>().is_local()`. |
 | `constructor_initializers.vs` | Listes d'initialisation de constructeur, champs `const` et ordre d'initialisation. |
 | `friend_access.vs` | Règles d'accès `friend`. |
 | `handle_struct.vs` | Identité partagée des structures avec `shared<T>` / `handle<T>`, construction par copie et expiration de `weak`. |
@@ -73,7 +79,7 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | `method_templates.vs` | Paramètres propres aux méthodes et références callable. |
 | `value_template_parameters.vs` | Valeurs contrôlées, politiques enum et dimensions fixes. |
 | `constexpr.vs` | Valeurs scalaires à la compilation, fonctions pures et appels à l’exécution. |
-| `template_methods_main.vs` | Définitions de méthodes entre fichiers. |
+| `template_methods_main.vs` (avec `template_methods_decl.vs`, `template_methods_impl.vs`) | Déclarations et définitions de méthodes modèles entre fichiers ; les fichiers compagnons servent uniquement à l'importation. |
 | `generic_constraints.vs` | Contraintes génériques et `where`. |
 | `lambda.vs` | Lambdas, captures initialisées par valeur/référence, compteurs mutable partagés et statiques locales initialisées au premier passage. |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`, membres en minuscules, captures, réassociation et instantanés de diffusion. |
@@ -86,7 +92,7 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | Exemple | Thème principal |
 | --- | --- |
 | `include_alias.vs` | Inclure/importer des alias. |
-| `alias_exports.vs`, `alias_reexports.vs` | `export using` / `export typedef` entre fichiers, recherche dans un espace de noms et réexport par façade ; les fichiers module/façade sont destinés à l’importation. |
+| `alias_exports.vs`, `alias_reexports.vs` (avec `alias_exports_module.vs`, `alias_exports_facade.vs`) | `export using` / `export typedef` entre fichiers, recherche dans un espace de noms et réexport par façade ; les fichiers module/façade compagnons sont destinés à l’importation. |
 | `macro_scope.vs` et `macro_scope_module.vs` | Exécutez le script principal pour vérifier que les `#define` ordinaires restent privés ; le second fichier sert uniquement aux imports. |
 | `macro_exports.vs`, `macro_exports_module.vs`, `macro_exports_facade.vs` | Macros publiques objet, fonction et variadiques, réexportation par façade et isolation ; exécutez `macro_exports.vs`. |
 | `macro_implicit.vs` | Macros publiques implicites sans import dans le consommateur ; lancez `veroscript --implicit-import macro_exports_facade.vs macro_implicit.vs`. |
@@ -105,11 +111,16 @@ Choisissez un sujet, lisez le commentaire du fichier et la référence associée
 | `formatting.vs` | `print`, `printf`, `format` et `formatf`. |
 | `path_helpers.vs` | Bibliothèque standard de chemin. |
 | `standard_library_algorithms.vs` | Algorithmes génériques, plages aléatoires déterministes et mélange reproductible. |
-| `standard_namespace.vs` | Noms `std::` recommandés, valeurs `readonly` et conversions explicites. |
+| `standard_namespace.vs` | Noms `std::` recommandés, liaisons `const` à deux niveaux et conversions explicites. |
 | `windows_path_text.vs` | Texte de chemin Windows sur toute plateforme ; aucun accès au système de fichiers. |
 | `runtime_utilities.vs` | `range`, le répertoire actuel et les utilitaires de temps. |
 | `concurrent_demo.vs` | Canaux, tâches callable avec fonctions, méthodes statiques et lambdas, et annulation coopérative. |
 | `script_tool.vs` | Arguments de l’outil de script, variables d’environnement, chaînes, assertions et état de sortie. |
+| `attribute_demo.vs`, `attribute_functions.vs`, `attribute_methods.vs`, `attribute_weak.vs` | [Attributs et fonctions liées aux méthodes](standard-library/attribute.md) : `std::attribute<T>`, liaisons de fonctions/méthodes et références faibles. |
+| `console_demo.vs` | Contrôle du terminal avec `std::console`. |
+| `i18n_demo.vs` | [Internationalisation des applications — std::i18n](standard-library/i18n.md) (avec catalogues dans `VeroScript/Resources/Examples/I18n/`). |
+| `standard_library_foundation.vs` | [Fondations de la bibliothèque standard](standard-library/foundation.md) : utilitaires et conventions de base du runtime. |
+| `variant.vs` | [variant — Boîte de valeur dynamique](standard-library/variant.md) : conteneurs de valeurs dynamiques (`veroscript variant.vs`). |
 
 ## Exemples de configuration d'hôte et de liaison
 
@@ -122,19 +133,6 @@ Transmettez le contenu de `workspace.analysis.sample.json` dans `initializationO
 
 Consultez les [notes du répertoire des exemples](../../../Scripts/examples/README.md) pour les conventions complètes. Utilisez la [référence du langage](language-reference/index.md) pour les règles de langage, la [référence de la bibliothèque standard](standard-library/index.md) pour les signatures et la [référence CLI](../../../../../VeroScriptCli/Resources/Docs/User/fr-FR/index.md) pour les options.
 
-- `console_demo.vs`: `std::console` (Contrôle du terminal).
-
-[Internationalisation des applications — std::i18n](standard-library/i18n.md): `i18n_demo.vs` · `VeroScript/Resources/Examples/I18n/`.
-
-- [Fondations de la bibliothèque standard](standard-library/foundation.md)：`standard_library_foundation.vs`
-
-## variant
-
-[variant — Boîte de valeur dynamique](standard-library/variant.md): `variant.vs`.
-
-```text
-veroscript variant.vs
-```
 <!-- docs-navigation -->
 
 ---

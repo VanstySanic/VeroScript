@@ -12,7 +12,6 @@ iOS 要求 macOS/Xcode、三个 slice，逐归档对象检查 `LC_BUILD_VERSION`
 
 [用户文档](../../User/zh-CN/index.md)
 
-
 ## 移动资源与本地化
 
 公共移动目录清单、部署路径和显式加载流程统一维护在 [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/zh-CN/index.md#mobile-localization)。

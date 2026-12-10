@@ -135,7 +135,7 @@ int main()
 int initializations = 0;
 VS::Image::Bitmap LoadCachedBitmap()
 {
-    static const VS::Image::Bitmap cached = MakeBitmap();
+    static VS::Image::Bitmap const cached = MakeBitmap();
     return cached;
 }
 VS::Image::Bitmap MakeBitmap()

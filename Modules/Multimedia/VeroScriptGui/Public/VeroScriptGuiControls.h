@@ -74,6 +74,10 @@ namespace VeroScript::Gui
 		Graphics::FColor SelectionColor{.08f, .22f, .45f, .85f};
 		/** Assigned by Context in backend snapshots; declaration order remains the non-modal default. */
 		std::uint64_t ModalOrder = 0;
+		/** Optional local Tab order: negative skips Tab cycling; non-negative sorts before default layout order. */
+		std::optional<std::int32_t> TabIndex;
+		/** Optional target widget Id for form label focus transfer within the same scope/tree. */
+		std::string LabelFor;
 	};
 
 	struct FControlChange

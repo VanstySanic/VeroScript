@@ -24,10 +24,6 @@ stdlib root 또는 module resource를 추가하면 loader는 인접 `localizatio
 
 `Public/`는 supported header를, `Private/`는 compiler, parser, VM, JIT, internal data structure를 포함합니다. public-header test는 installed header가 없는 private file에 의존하지 않음을 보장합니다. 외부 tooling/language adapter는 public contract를 사용합니다. compiler AST나 runtime internal이 실제로 필요한 source-tree target은 CMake에서 private include path를 명시적으로 받고 SDK consumer가 아닌 review 대상 friend dependency로 취급합니다.
 
-<a id="core-vm-ownership"></a>
-
-Core는 프로그램, 값, 논리 프레임, 언어 연산, 실행 제어와 디스패치를 소유합니다. 전체 바이트코드 해석 루프는 Modules/Execution/VeroScriptBytecodeVm의 VeroScriptBytecodeVm에 속합니다. 백엔드 ID는 vs-bytecode이고 패키지 이름은 vs-bytecode-vm입니다. Core는 VM이나 JIT를 암시적으로 선택하지 않습니다. Runtime은 Vm/의 공식 동적 라이브러리를 명시적으로 구성하며 Interop, Web 및 모바일 정적 제품도 VM을 명시적으로 주입합니다. JIT: `Modules/Execution/VeroScriptAsmJit`; Core: `Private/JitSupport`.
-
 ## 정적 선언, 제네릭과 캡처
 
 static field는 module-owned global로 등록되고 module initialization에서 초기화됩니다. static access는 type receiver나 평가된 object receiver를 사용할 수 있으며, 후자는 backing global을 읽기 전에 side effect를 위해 receiver를 계속 평가합니다. generic type instantiation은 field type을 substitute하고 static storage를 독립 등록합니다.
@@ -45,6 +41,12 @@ compiler는 lambda capture와 generic bound를 AST에 기록하고 source locati
 ## 길이와 인덱스
 
 컬렉션 길이와 선형 인덱스는 `int64`를 사용합니다. 기본 저장소는 `size_t`를 유지하며 축소 변환 전에 스크립트 및 플랫폼 범위를 모두 검사합니다. C# 컨테이너는 CLR 제한을 유지합니다. 해당 의미의 바이트코드 식별자는 `0x43425356`(`VSBC`)입니다. 32비트 길이를 반환하는 이전 캐시는 소스에서 다시 컴파일해야 합니다. C++ 호스트 및 AOT 출력도 갱신된 헤더와 표준 라이브러리로 다시 빌드해야 합니다.
+
+## 백엔드 선택
+
+<a id="core-vm-ownership"></a>
+
+Core는 프로그램, 값, 논리 프레임, 언어 연산, 거버넌스 및 디스패치를 소유합니다. 전체 바이트코드 인터프리터는 `Modules/Execution/VeroScriptBytecodeVm`의 `VeroScriptBytecodeVm`에 속하며, 백엔드 ID는 `vs-bytecode`, 패키지 이름은 `vs-bytecode-vm`입니다. 순수 Core는 VM이나 JIT를 암묵적으로 선택하지 않습니다. Runtime은 `Vm/`의 공식 동적 라이브러리를 명시적으로 조립하며, Interop, Web 및 모바일 정적 제품은 자체 VM을 명시적으로 주입합니다. JIT는 `Modules/Execution/VeroScriptAsmJit`에, Core 측은 `Private/JitSupport`에 있습니다.
 
 ## 공개 매크로
 
@@ -64,9 +66,9 @@ CLI 회귀는 두 라이브러리의 구체화와 디버그 정보를 제거한 
 
 ## 공통 템플릿 서비스
 
-`VeroScriptTemplate.h`는 순서 있는 Type/Value 스키마, 정확한 형식 상수, 제한된 순수 평가, 인수 인코딩 및 선언／인스턴스 스냅샷을 제공합니다. 컴파일러는 입력 AST를 변경하지 않고 구체화 결과를 소유합니다. 기본값은 선언 문맥에서 바인딩되며 인스턴스 식별에는 외부와 자체 인수가 포함됩니다. VM, JIT, Core AOT는 확정된 명령과 레이아웃을 사용합니다.
+`VeroScriptTemplate.h`는 순서 있는 Type/Value 스키마, 정확한 형식 상수, 제한된 순수 평가, 인수 인코딩 및 선언/인스턴스 스냅샷을 제공합니다. 컴파일러는 입력 AST를 변경하지 않고 구체화 결과를 소유합니다. 기본값은 선언 문맥에서 바인딩되며 인스턴스 식별에는 외부와 자체 인수가 포함됩니다. VM, JIT, Core AOT는 확정된 명령과 레이아웃을 사용합니다.
 
-`ModuleMeta::EnumerateTemplateDeclarations`는 본문 실행 없이 데이터를 소유하는 열린 선언을 반환합니다. 함수와 형식의 `TemplateInstance`는 자체／외부 인수를 구분합니다. 형식은 정규 이름, 값은 정확한 `@value:` 인코딩을 사용합니다. 접두사를 제거한 뒤 `DecodeTemplateArgument`로 해석하며 double을 거치지 않습니다. 스냅샷의 수명은 반환 객체와 같고 처리기 뷰는 콜백 중에만 유효합니다.
+`ModuleMeta::EnumerateTemplateDeclarations`는 본문 실행 없이 데이터를 소유하는 열린 선언을 반환합니다. 함수와 형식의 `TemplateInstance`는 자체/외부 인수를 구분합니다. 형식은 정규 이름, 값은 정확한 `@value:` 인코딩을 사용합니다. 접두사를 제거한 뒤 `DecodeTemplateArgument`로 해석하며 double을 거치지 않습니다. 스냅샷의 수명은 반환 객체와 같고 처리기 뷰는 콜백 중에만 유효합니다.
 
 네이티브 `TemplateParameters`와 스크립트 `declaration_info.template_parameters`는 종류, 기본값, 외부 플래그를 공유합니다. 라이브러리는 일반 공개 형식의 열린 메서드와 필요한 비공개 의존성을 보존합니다. 닫힌 앱 로드는 처리기를 실행하지 않습니다. 계약이 바뀌면 내부 레이아웃과 빌드 식별자도 바뀝니다. AST를 사용하는 모듈은 동일한 Core 빌드의 헤더와 라이브러리로 다시 빌드해야 합니다. 독립 소스 내보내기는 미지원 구문을 출력 전에 진단합니다.
 
@@ -82,15 +84,15 @@ FScriptObject의 호스트 기반은 GetHostBase()/SetHostBase()로 접근합니
 
 ## 필드 기본값과 정적 의존성 준비
 
-`RegisterStaticMethodDeclarations`는 일반 필드 배치 전에 호출 시그니처를 게시합니다. 닫힌 제네릭 struct/class/interface는 정적 저장소와 소유자 설명자, 메서드를 게시한 뒤 `CompileOwnFieldDefaults`로 인스턴스 기본값을 바인딩합니다. 네임스페이스, 접근, 형식／값 대입, 필드 메타데이터를 유지하고 테이블을 늘릴 수 있는 콜백 뒤에는 인덱스로 다시 조회합니다. 자기 형식 해석은 어휘 선언 ID를 사용하고 명시적 바깥 인수, 루트 지정, 값 바인딩을 보존합니다.
+`RegisterStaticMethodDeclarations`는 일반 필드 배치 전에 호출 시그니처를 게시합니다. 닫힌 제네릭 struct/class/interface는 정적 저장소와 소유자 설명자, 메서드를 게시한 뒤 `CompileOwnFieldDefaults`로 인스턴스 기본값을 바인딩합니다. 네임스페이스, 접근, 형식/값 대입, 필드 메타데이터를 유지하고 테이블을 늘릴 수 있는 콜백 뒤에는 인덱스로 다시 조회합니다. 자기 형식 해석은 어휘 선언 ID를 사용하고 명시적 바깥 인수, 루트 지정, 값 바인딩을 보존합니다.
 
 `FStaticInitializationDeferral`은 모듈 초기화 코드가 인스턴스 필드 버퍼에 들어가지 않게 합니다. `bStaticFieldInitializationStarted`는 초기 배치와 정적 초기화 단계를 나누고 `PendingGenericStaticFieldInits`는 필요할 때까지 소유자를 보류합니다. `FlushPendingGenericStaticFieldInitializers(RequiredType)`는 요청한 소유자만 제거하고 다른 순서를 유지합니다. 초기화 코드는 저장소 전역 변수마다 한 번 출력하며 각 필드 기본값에 삽입하거나 런타임 정적 읽기마다 다시 출력하지 않습니다.
 
-`Private/Compiler/VeroScriptStaticInitializationDependencies.cpp`는 분리된 초기화자 바이트코드에서 의존성을 준비합니다. `PrepareStaticInitializationDependencies`는 선택된 호출／생성자, 필드 기본값, 복사, 지역 소멸을 따라가며 callable 출처, 캡처, 참조 쓰기를 상태 리비전으로 추적합니다. 저장된 클로저, 보존된 할당, nullable 필드와 빈 컨테이너는 선언 형식만으로 실행／소멸 의존성을 추가해서는 안 됩니다. 알 수 없는 콜백 대상은 완전한 런타임 호출 그래프가 아니며 분석은 네이티브 부작용을 실행하지 않습니다.
+`Private/Compiler/VeroScriptStaticInitializationDependencies.cpp`는 분리된 초기화자 바이트코드에서 의존성을 준비합니다. `PrepareStaticInitializationDependencies`는 선택된 호출/생성자, 필드 기본값, 복사, 지역 소멸을 따라가며 callable 출처, 캡처, 참조 쓰기를 상태 리비전으로 추적합니다. 저장된 클로저, 보존된 할당, nullable 필드와 빈 컨테이너는 선언 형식만으로 실행/소멸 의존성을 추가해서는 안 됩니다. 알 수 없는 콜백 대상은 완전한 런타임 호출 그래프가 아니며 분석은 네이티브 부작용을 실행하지 않습니다.
 
-소비자 식을 임시 버퍼로 컴파일하고 의존성을 준비한 뒤 디버그 위치와 전역 초기화 범위를 맞춰 추가합니다. 필요한 제네릭 초기화는 단락 분기와 필드 버퍼 밖에 둡니다. 분석은 취소를 확인하고 재귀 준비 전 설명자를 복사하며 업무 실행 대신 활성／리비전 가드를 사용합니다. 무관한 초기화의 일반 순서를 보존하고 임의의 순환 해석을 보장하지 않습니다.
+소비자 식을 임시 버퍼로 컴파일하고 의존성을 준비한 뒤 디버그 위치와 전역 초기화 범위를 맞춰 추가합니다. 필요한 제네릭 초기화는 단락 분기와 필드 버퍼 밖에 둡니다. 분석은 취소를 확인하고 재귀 준비 전 설명자를 복사하며 업무 실행 대신 활성/리비전 가드를 사용합니다. 무관한 초기화의 일반 순서를 보존하고 임의의 순환 해석을 보장하지 않습니다.
 
-나중에 선언된 정적 메서드, 중첩 자기 형식, 별칭, const/ref 접근, 선택 생성자, callable／참조 쓰기, 복사／소멸 수명과 무관한 소유자를 검토합니다. Core VM, 선택 JIT, Core AOT를 따로 검증하며 독립 소스 내보내기는 별도 계약입니다. 시나리오는 `Private/Tests/VeroScriptStaticMemberTests.cpp`, 백엔드 차등 스위트와 C++ Core AOT 스위트에 있습니다. 존재만으로 성공 결과라고 간주하지 않습니다.
+나중에 선언된 정적 메서드, 중첩 자기 형식, 별칭, const/ref 접근, 선택 생성자, callable/참조 쓰기, 복사/소멸 수명과 무관한 소유자를 검토합니다. Core VM, 선택 JIT, Core AOT를 따로 검증하며 독립 소스 내보내기는 별도 계약입니다. 시나리오는 `Private/Tests/VeroScriptStaticMemberTests.cpp`, 백엔드 차등 스위트와 C++ Core AOT 스위트에 있습니다. 존재만으로 성공 결과라고 간주하지 않습니다.
 
 ## 십진 변환 구현
 

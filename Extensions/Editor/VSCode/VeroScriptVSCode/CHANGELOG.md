@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Align the extension, TextMate grammar and Runtime verification with VeroScript 0.5.1 (`typedef Type Alias;`, generic type aliases, two-level `const`, `null`, explicit `handle`/`shared` construction, and enum member/parameter annotations).
+- Benefit from Runtime 0.5.1 LSP/DAP improvements: disk-dependency content-digest validation, shared prepared queries, generated-declaration parse cancellation safety, and two-level `const` debugger write guards.
+
 ## 0.4.1
 
 - Skip incompatible Runtime installations during automatic discovery. Report a mismatched explicit selection without changing the setting.

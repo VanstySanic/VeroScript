@@ -9,7 +9,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RootNamespace>VeroScriptInstaller</RootNamespace>
 		<AssemblyName>VeroScriptInstaller</AssemblyName>
-		<Version>0.4.1</Version>
+		<Version>0.5.1</Version>
 		<IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
 		<SelfContained>true</SelfContained>
 		<PublishSingleFile>true</PublishSingleFile>

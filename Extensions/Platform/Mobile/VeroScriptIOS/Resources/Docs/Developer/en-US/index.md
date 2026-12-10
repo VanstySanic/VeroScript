@@ -12,7 +12,6 @@ iOS packaging requires macOS/Xcode, three slice builds and `LC_BUILD_VERSION`/CP
 
 [User documentation](../../User/en-US/index.md)
 
-
 ## Mobile resources and localization
 
 The shared mobile catalog inventory, deployment paths and explicit loading procedure are maintained in [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/en-US/index.md#mobile-localization).

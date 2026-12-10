@@ -31,7 +31,11 @@ int main()
 
 ## 註記名稱比對
 
-預設區分大小寫；設定 `annotation_definition.case_sensitive = false` 可讓 `@GuiWidget`、`@guiWidget` 和 `@GUIWIDGET` 使用同一定義。處理器、`has_annotation`、`find_annotations` 與 `annotation_info.matches_name(name)` 共用此規則。`name()` 和 `raw_text()` 保留原始拼寫，`definition().name()` 回傳註冊名，`definition().case_sensitive()` 回傳規則。參數和中繼資料鍵仍區分大小寫。`find_annotations` 和 `matches_name` 保留 `@` 前綴要求，`has_annotation` 可省略 `@`。未註冊的註記區分大小寫。
+預設區分大小寫；設定 `annotation_definition.case_sensitive = false` 可讓 `@GuiWidget`、`@guiWidget` 和 `@GUIWIDGET` 使用同一定義。處理器、`has_annotation`、`find_annotations` 與 `annotation_info.matches_name(name)` 共用此規則。`name()` 和 `raw_text()` 保留原始拼寫，`definition().name()` 回傳註冊名，`definition().case_sensitive()` 回傳規則。參數和中繼資料鍵仍區分大小寫。`has_annotation`、`find_annotations` 和 `matches_name` 皆可省略前導 `@`。未註冊的註記區分大小寫。
+
+## 列舉成員與參數前置註解（0.5.1）
+
+註解同樣適用於列舉成員（如 `@Display Ready`）以及自由函式、方法、介面、建構子、運算子與泛型宣告的參數前置註解（`@Tag`、`@Tag()`、`@Tag(...)` 或 `Tag(...)`）。`has_annotation`、`find_annotations` 與 `annotation_info.matches_name(name)` 皆接受可選的前導 `@` 前綴。
 
 <!-- docs-navigation -->
 

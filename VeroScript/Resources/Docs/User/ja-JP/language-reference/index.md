@@ -6,8 +6,7 @@
 - [オーバーロード解決](overload-resolution.md): 候補、引数の一致、参照マーカー、および曖昧さ。
 - [診断とエラー](diagnostics.md): コンパイル診断、実行時エラー、言語選択、およびチェック。
 - [バージョン管理と互換性](versioning.md): 言語バージョン、バイトコード、パッケージ、およびホスト バインディング境界。
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md): コンパイル時定数評価、純粋関数、および実行時呼び出し規則。
 
 <!-- docs-navigation -->
 

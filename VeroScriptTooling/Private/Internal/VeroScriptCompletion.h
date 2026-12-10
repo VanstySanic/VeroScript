@@ -88,6 +88,15 @@ namespace VeroScript::Tooling::Detail
 	class VeroScriptCompletion
 	{
 	public:
+		/**
+		 * Fast lexical check for whether Position can accept an empty-prefix
+		 * override or interface-implementation member declaration inside a type body.
+		 */
+		static bool CanOfferOverrideMemberAt(
+			std::string_view Source,
+			FTextPosition Position,
+			std::string_view FileLabel = "<source>");
+
 		static FCompletionResult CompleteAtSource(
 			std::string_view Source,
 			FTextPosition Position,

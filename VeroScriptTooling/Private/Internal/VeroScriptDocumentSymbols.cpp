@@ -4,6 +4,7 @@
 #include "VeroScriptPreparedQuery.h"
 
 #include "VeroScriptDocumentSymbols.h"
+#include "VeroScriptRuntime.h"
 #include "VeroScriptAnalysisControl.h"
 
 #include "VeroScriptAst.h"
@@ -1055,10 +1056,17 @@ namespace VeroScript::Tooling::Detail
 			FDocumentSymbol Symbol;
 			Symbol.Kind = EDocumentSymbolKind::Field;
 			Symbol.Name = Field.Name;
-			Symbol.bReadOnly = Field.bIsConst;
+			Symbol.bReadOnly = Field.bIsConst ||
+			    Runtime::HasLeadingConstQualifier(Field.TypeName) ||
+			    Runtime::HasTrailingConstQualifier(Field.TypeName);
 			Symbol.bIsStatic = Field.bIsStatic;
-			Symbol.Detail = Field.bConstexpr ? ("constexpr " + Field.TypeName) : Field.bIsConst ? ("const " + Field.TypeName)
-			                                                                                    : Field.TypeName;
+			Symbol.Detail = Field.bConstexpr
+			    ? ("constexpr " + Field.TypeName)
+			    : (Field.bIsConst
+			            ? (Runtime::HasLeadingConstQualifier(Field.TypeName)
+			                    ? (Field.TypeName + " const")
+			                    : ("const " + Field.TypeName))
+			            : Field.TypeName);
 			if (Field.bIsMutable)
 			{
 				Symbol.Detail = "mutable " + Symbol.Detail;
@@ -1177,9 +1185,64 @@ namespace VeroScript::Tooling::Detail
 				Symbol.OutlineName = Alias.Scope.SimpleName;
 				Symbol.Access = Alias.Scope.Access;
 				Symbol.Detail = Alias.TypeName;
+				if (!TemplateParameterNames(Alias).empty())
+				{
+					Symbol.TemplateHeader = "template" + FormatDeclaredTemplateParams(Alias);
+				}
 				ApplyDeclMetaDetail(Symbol, Alias.DeclMeta, Alias.Location.FileLabel);
 				Symbol.bExported = Alias.bExported;
-				ApplyLocation(Symbol, Alias.Location);
+				FSourceLocation AliasLocation = Alias.Location;
+				// In `typedef Type Alias;`, the parser's Location may anchor on `typedef`.
+				// Refine to the alias name token immediately before `;` when available.
+				const std::string& SimpleAliasName = Alias.Scope.SimpleName.empty() ? Alias.Name : Alias.Scope.SimpleName;
+				if (!SimpleAliasName.empty() && AliasLocation.Line > 0 && AliasLocation.Column > 0)
+				{
+					if (const auto* Map = ProgramPreprocessorLineMap(Program, AliasLocation.FileLabel))
+					{
+						std::uint32_t Line = 1;
+						std::size_t Pos = 0;
+						while (Pos < Map->PreprocessedSource.size() && Line < AliasLocation.Line)
+						{
+							if (Map->PreprocessedSource[Pos++] == '\n') ++Line;
+						}
+						const std::size_t Start = Pos + AliasLocation.Column - 1;
+						if (Line == AliasLocation.Line && Start < Map->PreprocessedSource.size() &&
+						    Map->PreprocessedSource.compare(Start, 7, "typedef") == 0)
+						{
+							const std::size_t Semi = Map->PreprocessedSource.find(';', Start);
+							if (Semi != std::string::npos && Semi > Start)
+							{
+								std::size_t NameEnd = Semi;
+								while (NameEnd > Start && std::isspace(static_cast<unsigned char>(Map->PreprocessedSource[NameEnd - 1])))
+								{
+									--NameEnd;
+								}
+								if (NameEnd >= Start + SimpleAliasName.size() &&
+								    Map->PreprocessedSource.compare(NameEnd - SimpleAliasName.size(), SimpleAliasName.size(), SimpleAliasName) == 0)
+								{
+									const std::size_t NamePos = NameEnd - SimpleAliasName.size();
+									std::uint32_t RefinedLine = AliasLocation.Line;
+									std::uint32_t RefinedCol = AliasLocation.Column;
+									for (std::size_t I = Start; I < NamePos; ++I)
+									{
+										if (Map->PreprocessedSource[I] == '\n')
+										{
+											++RefinedLine;
+											RefinedCol = 1;
+										}
+										else
+										{
+											++RefinedCol;
+										}
+									}
+									AliasLocation.Line = RefinedLine;
+									AliasLocation.Column = RefinedCol;
+								}
+							}
+						}
+					}
+				}
+				ApplyLocation(Symbol, AliasLocation);
 				OutSymbols.push_back(std::move(Symbol));
 			}
 

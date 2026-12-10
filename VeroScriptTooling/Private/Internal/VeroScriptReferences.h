@@ -45,6 +45,7 @@ namespace VeroScript::Tooling::Detail
 		VeroScript::FCompileProcessingOptions CompileProcessing;
 		VeroScript::FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		bool bCurrentDocumentOnly = false;
 	};
 
 	struct FReferencesResult

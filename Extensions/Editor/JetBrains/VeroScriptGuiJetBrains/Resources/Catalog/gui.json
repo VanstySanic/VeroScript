@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "sources": {
-    "Modules/Multimedia/VeroScriptGui/Private/Compilation/VeroScriptGuiEventDefinitions.cpp": "2535b7a56d1a151338fb31a6431878d26067000661563a8f3ce9d6bda79c6a67",
+    "Modules/Multimedia/VeroScriptGui/Private/Compilation/VeroScriptGuiEventDefinitions.cpp": "0b9d3593092eda8f5b0f3e712470c76d1b1407ac1f2c77ccf19dd506c39e578d",
     "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp": "ef1c5d97f459da81c7f4102f44d06e37ef5a4848b68f25bb91533bc4eb945676",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Binding.vs": "aa3e97b6cec7b4a8eb4c0bd1d820428ab8dc7a80a734c03b4e2c7a28386931d1",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Collections.vs": "2139509964ac4c92aa33c0ced5e3fbd08fda95ad47e296d83191394a0c175141",
@@ -125,6 +125,22 @@
     {
       "name": "MouseLeft",
       "mark": "mouse-left"
+    },
+    {
+      "name": "DropPosition",
+      "mark": "drop-position"
+    },
+    {
+      "name": "DropFiles",
+      "mark": "drop-files"
+    },
+    {
+      "name": "DropText",
+      "mark": "drop-text"
+    },
+    {
+      "name": "DropCancelled",
+      "mark": "drop-cancelled"
     }
   ],
   "types": [

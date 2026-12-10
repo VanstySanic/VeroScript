@@ -101,7 +101,7 @@ User의 상대 링크는 User 보기, Tutorials 또는 등록된 보조 리소�
 | 분야 | 참조 |
 | --- | --- |
 | 언어와 도구 | [VeroScript](../../../../VeroScript/Resources/Docs/Developer/ko-KR/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/Developer/ko-KR/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/Developer/ko-KR/index.md) |
-| 호스트 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/ko-KR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ko-KR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/ko-KR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ko-KR/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ko-KR/index.md) |
+| 호스트 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/ko-KR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ko-KR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/ko-KR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ko-KR/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/Developer/ko-KR/index.md) · [언어 어댑터](source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ko-KR/index.md) |
 | 실행 엔진 | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/Developer/ko-KR/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/Developer/ko-KR/index.md) |
 | 패키지와 애플리케이션 | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/Developer/ko-KR/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/Developer/ko-KR/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/Developer/ko-KR/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/Developer/ko-KR/index.md) |
 | 에디터 | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/ko-KR/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/ko-KR/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/ko-KR/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/ko-KR/index.md) |
@@ -119,7 +119,7 @@ All과 User는 현행 문서만 출판합니다. History 디렉터리, 이전 �
 
 모듈 루트 README는 목적, 관련 모듈, 문서와 라이선스의 진입점입니다. Resources/Docs/README는 통합 출판에서 사용하는 등록된 언어와 독자별 선택 페이지입니다. 상세 사용법은 User, 구현·빌드·검증은 Developer, 단계별 학습은 Tutorials에서 관리합니다. 언어 도구 하위 모듈은 그룹의 정본 안내에 연결합니다. 진입점은 간결하게 유지하고 파일 이동 시 상대 링크를 갱신하며 README에 별도 전체 설명서나 검증 기록을 유지하지 않습니다.
 
-[소스 언어 어댑터 유지 관리](source-adapters.md)
+[소스 언어 어댑터 유지 관리](source-adapters.md) · [버전 및 계약 레지스트리](version-contracts.md)
 
 <!-- docs-navigation -->
 

@@ -2,7 +2,7 @@
   "name": "veroscript",
   "displayName": "VeroScript",
   "description": "%extension.description%",
-  "version": "0.4.1",
+  "version": "0.5.1",
   "publisher": "VanstySanic",
   "license": "MIT",
   "icon": "./Resources/Assets/Icons/product.png",

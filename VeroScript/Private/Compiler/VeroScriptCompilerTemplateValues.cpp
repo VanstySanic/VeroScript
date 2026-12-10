@@ -963,7 +963,7 @@ namespace VeroScript
 				const auto Global = ResolveGlobalLinkageName(std::string(Name), ReferenceModule);
 				const auto Inspect = [&](const FVarDeclStmt &Variable)
 				{
-					if (!Variable.bIsConst || (!Variable.Initializer && !Variable.bPrecompiledPackage) || Variable.bIsRef ||
+					if ((!Variable.bIsConst && Variable.TypeName != "const auto") || (!Variable.Initializer && !Variable.bPrecompiledPackage) || Variable.bIsRef ||
 					    GetSymbolLinkageName(Variable.ModulePath, Variable.bExported, Variable.Name) != Global)
 					{
 						return false;
@@ -984,7 +984,7 @@ namespace VeroScript
 					}
 					if (!Variable.Initializer) return false;
 					Symbol.Expression = Variable.Initializer.get();
-					Symbol.DeclaredTypeName = Variable.TypeName == "auto" ? std::string{} : Variable.TypeName;
+					Symbol.DeclaredTypeName = (Variable.TypeName == "auto" || Variable.TypeName == "const auto") ? std::string{} : Variable.TypeName;
 					Symbol.DeclarationContext =
 					    ContextFor(Variable.ModulePath,
 					        Variable.Name.find_last_of('.') == std::string::npos

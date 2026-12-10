@@ -407,6 +407,13 @@ namespace VeroScript
 		// Optional diagnostic completion, after a VM frame's return cleanup.
 		// Backends call this only for nonzero Core-assigned frame tokens.
 		virtual void EndFunctionDiagnostic(std::uint64_t) noexcept {}
+		// Zero-copy short text query/slice on a borrowed string root.
+		// Preserves canonical bounds, UTF-8 byte offsets, stdlib limits and work metering.
+		virtual bool TryEvalBorrowedStringBuiltin(EBuiltinId, const std::string&,
+		    const FValue*, const FValue*, FValue&)
+		{
+			return false;
+		}
 	};
 
 	/** Immutable helpers and owner identity supplied by the actual Core. */

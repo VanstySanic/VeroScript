@@ -20,7 +20,7 @@ class LspRuntimeTest {
 		val home = System.getenv("VEROSCRIPT_TEST_RUNTIME")
 		assumeTrue("Set VEROSCRIPT_TEST_RUNTIME to run native protocol integration", !home.isNullOrBlank())
 		val runtime = Path.of(home)
-		val directory = Files.createTempDirectory("vero lsp 空格 ")
+		val directory = Files.createTempDirectory("vero lsp 空格 ").toRealPath()
 		val file = directory.resolve("测试.vs")
 		val closedFile = directory.resolve("关闭 😀.vs")
 		val text = "void main()\n{\n int64 value = 42;\n print(value);\n}\n"
@@ -224,7 +224,7 @@ class LspRuntimeTest {
 				}
 			}
 			val builtinSource = "using Count = int64;\n" +
-				"void sample(array<int8> values, map<string, int> table, priority_queue<int> queue, optional<int> selected, readonly<int> frozen) {}\n" +
+				"void sample(array<int8> values, map<string, int> table, priority_queue<int> queue, optional<int> selected, handle<int> boxed) {}\n" +
 				"void main() { Count value = 1; }\n"
 			changeSource(builtinSource)
 			fun builtinHover(offset: Int): String {
@@ -239,7 +239,7 @@ class LspRuntimeTest {
 				assertEquals("**builtin type** ` $name `\n\nBuilt-in VeroScript type.",
 					builtinHover(builtinSource.indexOf(name) + 1))
 			}
-			for (name in listOf("optional", "readonly")) {
+			for (name in listOf("optional", "handle")) {
 				val value = builtinHover(builtinSource.indexOf(name) + 1)
 				assertTrue(value, value.contains(name) && value.contains("Built-in symbol."))
 				assertFalse(value, value.contains("**builtin type**"))
@@ -251,7 +251,7 @@ class LspRuntimeTest {
 			val facade = directory.resolve("facade.vs")
 			try {
 				Files.writeString(aliases, "namespace Measures {\n export using Count = int64;\n" +
-					" export typedef Label = string;\n using Hidden = int;\n}\n")
+					" export typedef string Label;\n using Hidden = int;\n}\n")
 				Files.writeString(facade, "export import \"aliases.vs\";\n")
 				val imported = completeAtMarker("import \"facade.vs\";\nvoid main(){ Measures::| }", version++)
 				assertTrue(imported.toString(), imported.any { it.label == "Count" })

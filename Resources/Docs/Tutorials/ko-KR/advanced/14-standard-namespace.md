@@ -87,16 +87,16 @@ int main()
 
 ## 5단계: 값 보호 및 변환을 명시적으로 유지
 
-현재 예제는 `std::readonly<T>` 별칭과 전역 변환 내장 함수도 함께 사용합니다. `std::`를 모든 내장 함수 앞에 붙이지 않으므로 `cast<T>`, `try_cast<T>` 및 `const_cast<T>`는 정규화하지 않고 유지하세요.
+현재 예제는 `const` 바인딩과 전역 변환 내장 함수도 함께 사용합니다. `std::`를 모든 내장 함수 앞에 붙이지 않으므로 `cast<T>`, `try_cast<T>` 및 `const_cast<T>`는 정규화하지 않고 유지하세요.
 
 ```VeroScript
-std::readonly<int> published_score = std::readonly<int>(selected.get());
+const int published_score = selected.get();
 double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
 // Use this deliberate const escape only when the underlying storage is known writable.
-const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
+const_cast<std::array<int>>(explicitly_unlocked).push(published_score);
 ```
 
 `cast<T>`는 변환을 요구하고, `try_cast<T>`는 호출자가 검사할 수 있는 `optional<T>`을 반환합니다. `const_cast<T>`는 값을 변환하거나 런타임 유형 검사를 수행하지 않고 컴파일 시 const 액세스만 제거하므로 의도적이고 제어된 경우에만 사용해야 합니다. 전체 규칙은 [형식 변환](../../../../../VeroScript/Resources/Docs/User/ko-KR/language-reference/type-conversions.md)을 참조하세요.
@@ -119,7 +119,7 @@ namespace Feature
 }
 ```
 
-루트 선언을 의도할 때 `::Name`을 사용하세요. `std::readonly<T>`는 `readonly<T>` 래퍼의 표준 네임스페이스 표기이며 별도의 런타임 유형이 아닙니다.
+루트 선언을 의도할 때 `::Name`을 사용하세요.
 
 
 ## 연습

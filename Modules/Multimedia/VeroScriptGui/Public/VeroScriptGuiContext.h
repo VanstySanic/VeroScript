@@ -36,6 +36,34 @@ namespace VeroScript::Gui
 		Platform::EInputDeviceKind Kind = Platform::EInputDeviceKind::Mouse;
 		std::uint64_t DeviceId = 0, PointerId = 0;
 	};
+
+	struct FFileDialogServices
+	{
+		std::function<bool(const Platform::FFileDialogOptions& Options, std::uint64_t& RequestId, std::string& Error)>
+			Show;
+		std::function<bool(std::string& Error)> CancelAll;
+	};
+
+	struct FShortcut
+	{
+		Platform::EKey Key = Platform::EKey::Unknown;
+		// Platform modifier mask: Shift=1, Ctrl=2, Alt=4, Super=8.
+		std::uint32_t Modifiers = 0;
+		// Matches Ctrl on Windows/Linux and Super (Cmd) on macOS.
+		bool bPrimaryModifier = false;
+		bool bAllowRepeat = false;
+	};
+
+	struct FCommandBinding
+	{
+		std::string Command;
+		FShortcut Shortcut;
+		// Empty = window scope; non-empty = focus/subtree scope.
+		std::weak_ptr<FWidget> Scope;
+		std::function<bool()> CanExecute;
+		std::function<bool(std::string&)> Execute;
+		bool bHasScope = false;
+	};
 	/** Host-driven GUI context. It borrows platform/window/device ownership from its caller. */
 	class FContext : public std::enable_shared_from_this<FContext>
 	{
@@ -65,7 +93,28 @@ namespace VeroScript::Gui
 		 * Scope and source identity select one sheet. The next update applies the validated cascade. */
 		bool ReplaceStyleSheet(std::uint64_t Scope, std::string_view SourceIdentity,
 		    std::shared_ptr<const FStyleSheet> Replacement, std::string& Error);
+		struct FResourceSnapshotSwitch
+		{
+			struct FStyleReplacement
+			{
+				std::uint64_t Scope = 0;
+				std::string SourceIdentity;
+				std::shared_ptr<const FStyleSheet> Sheet;
+			};
+
+			FResourceReader Reader;
+			std::vector<std::string> RequiredResources;
+			std::function<bool(const std::string& Identity, const std::vector<std::uint8_t>& Bytes, std::string& Error)>
+				ValidateResource;
+			std::vector<FStyleReplacement> StyleReplacements;
+		};
+
 		bool SetResourceReader(FResourceReader Reader, std::string& Error);
+		FResourceReader GetResourceReader() const;
+		/** Pre-validates affected required resources and optional stylesheet replacements while
+		 * the mounted tree is read-only. Commits the new resource snapshot atomically only when
+		 * every check succeeds; on rejection, current and newly opened pages keep the prior snapshot. */
+		bool SwitchResourceSnapshot(FResourceSnapshotSwitch Candidate, std::string& Error);
 		bool LoadFont(const FFontFace& Font, std::string& Error);
 		bool SetFrameService(std::string Id, std::shared_ptr<IFrameService> Service, std::string& Error);
 		std::shared_ptr<IFrameService> GetFrameService(const std::string& Id, std::string& Error) const;
@@ -98,6 +147,17 @@ namespace VeroScript::Gui
 		bool SetPointerServices(FPointerServices Services, std::string &Error);
 		/** Host text-input callbacks may query GUI state; defer mutations until the callback returns. */
 		bool SetTextInputServices(FTextInputServices Services, std::string &Error);
+		bool SetFileDialogServices(FFileDialogServices Services, std::string &Error);
+		using FFileDialogCallback = std::function<void(const Platform::FFileDialogResult&)>;
+		bool ShowFileDialog(const Platform::FFileDialogOptions& Options, FFileDialogCallback Callback,
+							std::uint64_t& RequestId, std::string& Error);
+		bool CompleteFileDialog(const Platform::FFileDialogResult& Result, std::string& Error);
+		bool RegisterCommand(FCommandBinding Binding, std::uint64_t& RegistrationId, std::string& Error);
+		bool UnregisterCommand(std::uint64_t RegistrationId, std::string& Error);
+		bool ExecuteCommand(const std::string& Command, std::string& Error);
+		bool OpenContextMenu(const std::shared_ptr<FWidget>& MenuPopup, const std::shared_ptr<FWidget>& Target,
+							 std::optional<std::pair<double, double>> Position, std::string& Error);
+		std::shared_ptr<FWidget> GetContextMenuTarget() const;
 		/** Stops new work and detaches the tree. Retry Close if backend cleanup fails. */
 		bool Close(std::string& Error);
 		/** False once closing begins, including while backend cleanup awaits a retry. */
@@ -146,6 +206,9 @@ namespace VeroScript::Gui
 		void RefreshHover();
 		bool Dispatch(FEvent& Event, std::string& Error);
 		bool PerformControlAction(FEvent &Event, bool &bHandled, std::string &Error);
+		bool TryExecuteModalKeyAction(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
+		bool TryExecuteShortcut(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
+		bool TryOpenContextMenuFromInput(const FEvent& Event, bool& bHandled, std::string& Error);
 		bool NotifyControl(const std::shared_ptr<FWidget> &Widget, FControlChange Change, std::string &Error);
 		bool SetFocusTarget(std::shared_ptr<FWidget> Value, bool bReveal, std::string &Error);
 		bool RevealFocus(const std::shared_ptr<FWidget> &Widget, std::string &Error);
@@ -158,6 +221,7 @@ namespace VeroScript::Gui
 
 		std::thread::id Thread;
 		std::unique_ptr<IBackendContext> Backend;
+		FResourceReader ResourceReader;
 		std::shared_ptr<FWidget> Root;
 		FViewport Viewport;
 		std::shared_ptr<const FStyleSheet> Theme;
@@ -197,6 +261,13 @@ namespace VeroScript::Gui
 		bool bAppliedCursorVisible = true, bCursorApplied = false, bMouseCaptured = false;
 		bool bRefreshingPointerServices = false, bMouseInside = false;
 		FTextInputServices TextInputServices;
+		FFileDialogServices FileDialogServices;
+		std::map<std::uint64_t, FFileDialogCallback> PendingFileDialogs;
+		std::map<std::uint64_t, FCommandBinding> CommandBindings;
+		std::uint64_t NextCommandId = 1;
+		std::weak_ptr<FWidget> ActiveContextMenu;
+		std::weak_ptr<FWidget> ContextMenuTarget;
+		std::weak_ptr<FWidget> DropHovered;
 		bool bRefreshingTextServices = false;
 		bool bInputActive = true;
 		bool bHasModalControls = false;

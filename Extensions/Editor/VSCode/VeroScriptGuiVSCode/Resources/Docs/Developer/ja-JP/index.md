@@ -73,5 +73,4 @@ publisher は `package.json` の宣言に従い、GUI の依存は基本拡張�
 
 ビルド時に[共有 256px 製品 PNG](../../../../../../../../Resources/Assets/icons/veroscript-icon-256.png)を拡張機能の表示アイコンへコピーします。
 
-
 [ja-JP](../../User/ja-JP/index.md) · [Documentation](../../README.md)

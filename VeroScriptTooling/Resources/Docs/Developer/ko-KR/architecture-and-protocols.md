@@ -57,7 +57,7 @@ source position/range, document identity/version, cancellation/correlation/wire 
 
 ## Debug와 DAP boundary
 
-`VeroScriptDebugSession`은 compilation, breakpoint, step, VM inspection, evaluation, variable write, output, JIT/backend를 소유하며 `VeroScriptDapAdapter`는 DAP mapping만 하고 second engine/transport를 만들지 않습니다. `FDapLaunchArgs`는 source/path/overlay/binding/policy/stop/call depth/backend/args/roots/environment/cwd/stdin을 가지며 debug attach는 `Mixed`/`Jit` 요청에도 `Vm`을 사용합니다. `Initialize` 뒤 `ConfigurationDone`은 synchronous run, stopped callback만 debug call이 valid, `Disconnect`는 resume/clear, `initialized`는 response 뒤 transport가 emit하고 `VeroScriptDapAdapter::Initialize()`는 emit하지 않습니다。
+`VeroScriptDebugSession`은 compilation, breakpoint, step, VM inspection, evaluation, variable write, output, JIT/backend를 소유하며 `VeroScriptDapAdapter`는 DAP mapping만 하고 second engine/transport를 만들지 않습니다. `FDapLaunchArgs`는 source/path/overlay/binding/policy/stop/call depth/backend/args/roots/environment/cwd/stdin을 가지며 debug attach는 `Mixed`/`Jit` 요청에도 `Vm`을 사용합니다. `Initialize` 뒤 `ConfigurationDone`은 synchronous run, stopped callback만 debug call이 valid, `Disconnect`는 resume/clear, `initialized`는 response 뒤 transport가 emit하고 `VeroScriptDapAdapter::Initialize()`는 emit하지 않습니다.
 
 `VeroScriptDebugSession::BindBreakpoint`는 physical-line/preprocessor-map resolution을 소유하며 exact compiled source label만 등록합니다. invalid request 또는 eligible location이 없는 non-executable request는 localized display text를 포함한 unregistered result가 됩니다. adapter는 external DAP ID를 보존하고 actual bound line을 돌려주며, pre-launch breakpoint를 rebind한 뒤 `Breakpoint`/wire `breakpoint`의 `reason: "changed"` event를 publish합니다.
 

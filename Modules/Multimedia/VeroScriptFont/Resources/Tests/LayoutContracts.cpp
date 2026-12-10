@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
+#include "VeroScriptFontGrapheme.h"
 #include "VeroScriptFontLayout.h"
 #include <algorithm>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace
@@ -108,6 +111,95 @@ namespace
 		const std::vector<FShapedGlyph> Glyphs;
 		FFaceInfo Info;
 	};
+	void AppendUtf8(std::string &Out, std::uint32_t Cp)
+	{
+		if (Cp < 0x80u)
+		{
+			Out.push_back(static_cast<char>(Cp));
+		}
+		else if (Cp < 0x800u)
+		{
+			Out.push_back(static_cast<char>(0xC0u | (Cp >> 6)));
+			Out.push_back(static_cast<char>(0x80u | (Cp & 0x3Fu)));
+		}
+		else if (Cp < 0x10000u)
+		{
+			Out.push_back(static_cast<char>(0xE0u | (Cp >> 12)));
+			Out.push_back(static_cast<char>(0x80u | ((Cp >> 6) & 0x3Fu)));
+			Out.push_back(static_cast<char>(0x80u | (Cp & 0x3Fu)));
+		}
+		else
+		{
+			Out.push_back(static_cast<char>(0xF0u | (Cp >> 18)));
+			Out.push_back(static_cast<char>(0x80u | ((Cp >> 12) & 0x3Fu)));
+			Out.push_back(static_cast<char>(0x80u | ((Cp >> 6) & 0x3Fu)));
+			Out.push_back(static_cast<char>(0x80u | (Cp & 0x3Fu)));
+		}
+	}
+
+	void CheckUnicode17GraphemeBreakTest()
+	{
+		Require(std::string_view(kGraphemeUnicodeVersion) == "17.0.0", "grapheme Unicode version mismatch");
+		std::ifstream File(VEROSCRIPT_FONT_GRAPHEME_BREAK_TEST);
+		Require(File.is_open(), "failed to open Unicode 17.0.0 GraphemeBreakTest.txt");
+		std::string Line;
+		std::size_t Executed = 0;
+		while (std::getline(File, Line))
+		{
+			const auto Comment = Line.find('#');
+			if (Comment != std::string::npos)
+			{
+				Line.resize(Comment);
+			}
+			std::istringstream Stream(Line);
+			std::string Token;
+			std::string Text;
+			std::vector<std::size_t> Expected;
+			bool bHasTokens = false;
+			while (Stream >> Token)
+			{
+				bHasTokens = true;
+				if (Token == "\xC3\xB7") // ÷
+				{
+					Expected.push_back(Text.size());
+				}
+				else if (Token == "\xC3\x97") // ×
+				{
+					// No break here.
+				}
+				else
+				{
+					const auto Cp = static_cast<std::uint32_t>(std::stoul(Token, nullptr, 16));
+					AppendUtf8(Text, Cp);
+				}
+			}
+			if (!bHasTokens)
+			{
+				continue;
+			}
+			const auto Actual = FindGraphemeBoundaries(Text);
+			if (Actual != Expected)
+			{
+				throw std::runtime_error("Unicode 17.0.0 GraphemeBreakTest mismatch at case #" + std::to_string(Executed + 1));
+			}
+			// Verify forward/backward stepping matches FindGraphemeBoundaries identically.
+			std::size_t Offset = 0;
+			for (std::size_t Index = 1; Index < Expected.size(); ++Index)
+			{
+				Offset = NextGraphemeBoundary(Text, Offset);
+				Require(Offset == Expected[Index], "NextGraphemeBoundary mismatch");
+			}
+			Offset = Text.size();
+			for (std::size_t Index = Expected.size() - 1; Index > 0; --Index)
+			{
+				Offset = PrevGraphemeBoundary(Text, Offset);
+				Require(Offset == Expected[Index - 1], "PrevGraphemeBoundary mismatch");
+			}
+			++Executed;
+		}
+		Require(Executed >= 700, "expected >= 700 official Unicode 17.0.0 GraphemeBreakTest vectors");
+	}
+
 	void CheckClusterSpacing()
 	{
 		std::string Error;
@@ -232,6 +324,7 @@ int main()
 {
 	try
 	{
+		CheckUnicode17GraphemeBreakTest();
 		CheckClusterSpacing();
 		CheckInvisibleClusters();
 		std::string Error;

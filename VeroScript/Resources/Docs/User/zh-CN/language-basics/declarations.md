@@ -17,7 +17,7 @@ Scores scores = Scores();
 `typedef` 也可以用于类型别名：
 
 ```VeroScript
-typedef Names = array<string>;
+typedef array<string> Names;
 Names names = Names();
 ```
 
@@ -25,7 +25,7 @@ Names names = Names();
 
 ## 导出类型别名
 
-在模块作用域（包括命名空间内）使用 `export using` 或 `export typedef`。两者都采用 `Alias = Type` 写法。普通别名仅在所属模块内可见，局部别名仅在所属作用域内可见。导入方可以使用带命名空间限定的公开别名；`export import` 会再导出公开别名，不会公开私有别名。`using namespace` 只影响所属模块和作用域的名称查找，`export using namespace` 会被拒绝。
+在模块作用域（包括命名空间内）使用 `export using` 或 `export typedef`。`export using` 采用 `Alias = Type` 写法，`export typedef` 采用 `Type Alias` 写法。普通别名仅在所属模块内可见，局部别名仅在所属作用域内可见。导入方可以使用带命名空间限定的公开别名；`export import` 会再导出公开别名，不会公开私有别名。`using namespace` 只影响所属模块和作用域的名称查找，`export using namespace` 会被拒绝。
 
 保存为 aliases.vs：
 
@@ -33,7 +33,7 @@ Names names = Names();
 namespace Measures
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 	using InternalCount = int;
 }
 ```
@@ -89,6 +89,10 @@ struct Token
 调用被删除的构造函数、方法、运算符或函数会产生编译诊断。删除声明常用于阻止不希望支持的隐式调用或错误类型重载；它不会在运行时执行一个空函数。
 
 `= default` 和 `= delete` 是声明的一部分，不能与同一声明的函数体同时使用。虚函数或接口槽位仍必须满足继承和实现规则。
+
+## 泛型类型别名（0.5.1）
+
+自 0.5.1 起，`typedef` 统一使用 `typedef Type Alias;` 写法（旧写法 `typedef Alias = Type;` 会报告迁移诊断）。`using` 与 `typedef` 均支持模块级和命名空间级的泛型类型别名（如 `template<typename T> using Boxed = shared<T>;` 或 `template<typename T> typedef array<T> List;`），支持默认类型实参、实参推导、递归检测以及 `.vslib` 导出消费。
 
 <!-- docs-navigation -->
 

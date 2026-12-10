@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "LuaInternal.h"
+#include "VeroScriptLua.h"
 
 #include <charconv>
 #include <cstring>
@@ -301,5 +302,66 @@ extern "C" VS_LUA_EXPORT int luaopen_veroscript(lua_State* L)
 	PushField(L, "memory_address", VS_INTEROP_SCRIPT_CAP_MEMORY_ADDRESS);
 	PushField(L, "all", VS_INTEROP_SCRIPT_CAP_ALL);
 	lua_setfield(L, -2, "script_capabilities");
+	return 1;
+}
+
+namespace
+{
+	int NewWithDefaultStdlib(lua_State* L)
+	{
+		lua_pushvalue(L, lua_upvalueindex(1));
+		if (lua_gettop(L) == 1)
+		{
+			lua_pushnil(L);
+		}
+		else
+		{
+			lua_pushvalue(L, 1);
+		}
+		lua_pushvalue(L, lua_upvalueindex(2));
+		lua_call(L, 2, 1);
+		return 1;
+	}
+}
+
+extern "C" VS_LUA_EXPORT int veroscript_lua_register_module(
+	lua_State* L,
+	const char* stdlib_directory,
+	const char* localization_directory)
+{
+	luaL_checkversion(L);
+	luaL_requiref(L, "veroscript", luaopen_veroscript, 0);
+
+	if (localization_directory && localization_directory[0] != '\0')
+	{
+		lua_getfield(L, -1, "_merge_catalogs");
+		if (lua_isfunction(L, -1))
+		{
+			lua_pushstring(L, localization_directory);
+			lua_call(L, 1, 0);
+		}
+		else
+		{
+			lua_pop(L, 1);
+		}
+	}
+	lua_pushnil(L);
+	lua_setfield(L, -2, "_merge_catalogs");
+
+	if (stdlib_directory && stdlib_directory[0] != '\0')
+	{
+		lua_getfield(L, -1, "new");
+		if (lua_isfunction(L, -1))
+		{
+			lua_pushstring(L, stdlib_directory);
+			lua_pushcclosure(L, NewWithDefaultStdlib, 2);
+			lua_setfield(L, -2, "new");
+		}
+		else
+		{
+			lua_pop(L, 1);
+		}
+	}
+
 	return 1;
 }

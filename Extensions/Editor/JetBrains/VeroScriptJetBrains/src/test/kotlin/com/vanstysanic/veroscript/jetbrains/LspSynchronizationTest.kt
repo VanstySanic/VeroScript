@@ -46,6 +46,12 @@ class LspSynchronizationTest {
 				var source = prefix + suffix
 				Files.writeString(file, source)
 				server.textDocumentService.didOpen(DidOpenTextDocumentParams(TextDocumentItem(uri, "veroscript", version, source)))
+				val initialDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+				while (true) {
+					val report = reports.poll(maxOf(0, initialDeadline - System.nanoTime()), TimeUnit.NANOSECONDS)
+					assertNotNull("Missing initial diagnostics for version $version", report)
+					if (report.version == version) break
+				}
 				for (body in listOf("void t", "void t(", "void t()", "void t(){", "void t(){}", "void t()\n{\n}")) {
 					source = prefix + body + suffix
 					server.textDocumentService.didChange(DidChangeTextDocumentParams(VersionedTextDocumentIdentifier(uri, ++version),

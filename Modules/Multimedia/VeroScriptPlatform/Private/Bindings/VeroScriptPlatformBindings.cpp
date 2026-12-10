@@ -65,7 +65,11 @@ namespace VeroScript::Platform
 									"ControllerButtonUp",
 									"ControllerHat",
 									"MouseEntered",
-									"MouseLeft"};
+									"MouseLeft",
+									"DropPosition",
+									"DropFiles",
+									"DropText",
+									"DropCancelled"};
 		for (unsigned Index = 0; Index < std::size(EventNames); ++Index)
 		{
 			FHostMemberDesc Member;
@@ -498,7 +502,32 @@ namespace VeroScript::Platform
 						   {
 							   O = This<FEvent>(C).SelectionLength;
 							   return true;
-						   }))
+						   }) ||
+			!EventProperty("HasPosition", ENativeType::Bool,
+						   [](const FNativeCallContext& C, FValue& O, std::string&)
+						   {
+							   O = This<FEvent>(C).bHasPosition;
+							   return true;
+						   }) ||
+			!EventProperty("PathCount", ENativeType::Int64,
+						   [](const FNativeCallContext& C, FValue& O, std::string&)
+						   {
+							   O = static_cast<std::int64_t>(This<FEvent>(C).Paths.size());
+							   return true;
+						   }) ||
+			!AddConst(2, "GetPath", Method, ENativeType::String, {ENativeType::Int64},
+					  [](const FNativeCallContext& C, FValue& O, std::string& E)
+					  {
+						  const auto& Paths = This<FEvent>(C).Paths;
+						  const auto Index = std::get<std::int64_t>(C.Args[0]);
+						  if (Index < 0 || static_cast<std::size_t>(Index) >= Paths.size())
+						  {
+							  E = "platform.invalid_index: drop path index out of range";
+							  return false;
+						  }
+						  O = Paths[static_cast<std::size_t>(Index)];
+						  return true;
+					  }))
 		{
 			return false;
 		}

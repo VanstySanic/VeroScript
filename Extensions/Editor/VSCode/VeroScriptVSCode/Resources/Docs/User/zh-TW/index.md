@@ -48,7 +48,6 @@ program 模式的 attach 使用 program、host、port 連線至已接聽的 TCP 
 
 暫停、逐步執行、運算式求值、條件中斷點和變數修改取決於宿主支援的功能；不支援的請求會明確回報錯誤，一般中斷點仍可使用。停止／中斷連線會結束偵錯連線，需要取消腳本執行時，請透過宿主應用程式操作。
 
-
 ## 可選 JIT 模組
 
 Runtime 與 JIT 後端獨立分發。veroscript.run.jitBackendPath 為選填，用於在一般執行中固定相容的程式庫檔案或目錄。留空會省略 CLI 路徑覆寫，繼承模組環境的選擇；未設定後端時預設為 auto。停用 JIT 或沒有可用自動候選時，mixed 使用 VM，強制 jit 在執行前失敗。工作的 jitBackendPath 可覆寫設定，空字串清除繼承值。模組相對路徑以所屬工作區或原始檔目錄為基準，不受 cwd 影響，並支援執行路徑變數。檢查、LSP 和本機 VM 偵錯不載入此模組；launch/attach 拒絕 jitBackendPath。線上執行域由宿主選擇後端。目錄探索及 ABI 驗證由原生載入器負責；LSP/DAP 的 jitCapability 表示核心服務契約，並非已安裝的後端。

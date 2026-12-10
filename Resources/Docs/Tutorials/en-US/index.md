@@ -53,7 +53,6 @@ Code-block labels identify the language or shell. Run `powershell` commands in P
 - [23: Build a library and application](toolchain/23-application-build.md)
 - [24: Collections, navigation and dialogs](toolchain/24-gui-collections.md)
 
-
 ### Stage 5: standardize a project
 
 - [14: Use the `std` standard namespace](advanced/14-standard-namespace.md)

@@ -240,7 +240,7 @@ Mouse/touch activation requires a matching release inside the control. Captured 
 
 ScrollView supports wheel, touch panning and keyboard scrolling. ScrollX/ScrollY are requested logical offsets; GetActualScrollX/Y and GetScrollWidth/Height read the last completed geometry. ScrollTo replaces local bindings explicitly. Clipping, hit testing and rendering use the same scrolled geometry. ScrollBar can be connected through ValueChanged; automatic scrollbar composition is not imposed.
 
-Text editing uses the backend's real text editor, with selection, UTF-8 code-point offsets, clipboard, bounded undo/redo (128 snapshots, 8 MiB per history), single/multiline editing, read-only mode, placeholder and IME preedit/commit. TextChanged reports committed text; Submitted is sent for Enter in TextBox. Select(start,end) uses an exclusive end and logical code-point offsets, even when a selection covers several visual intervals. Arrow navigation, pointer hit-testing and IME caret placement use the same laid-out visual lines; Backspace/Delete retain logical deletion order. Undo, focus changes and rebuilding preserve the active selection endpoint and visual caret affinity. Each text value is limited to 1 MiB UTF-8. Application supplies its window/clipboard services; embedded Context hosts install FTextInputServices. Clipboard failures are reported and the edit is rolled back. Physical IME, accessibility, full grapheme navigation and additional target platforms require separate validation or implementation.
+Text editing uses the backend's real text editor, with selection, Unicode 17.0.0 UAX #29 extended grapheme cluster navigation/editing (aligned with SheenBidi 3.0.0), logical UTF-8 code-point `Select(start,end)` offsets, clipboard, bounded undo/redo (128 snapshots, 8 MiB per history), single/multiline editing, read-only mode, placeholder and IME preedit/commit. TextChanged reports committed text; Submitted is sent for Enter in TextBox. Select(start,end) uses an exclusive end and logical code-point offsets, even when a selection covers several visual intervals. Arrow navigation, pointer hit-testing and IME caret placement use the same laid-out visual lines; Backspace/Delete retain logical deletion order. Undo, focus changes and rebuilding preserve the active selection endpoint and visual caret affinity. Each text value is limited to 1 MiB UTF-8. Application supplies its window/clipboard services; embedded Context hosts install FTextInputServices. Clipboard failures are reported and the edit is rolled back. Physical IME, accessibility and additional target platforms require separate validation or implementation.
 
 Other backends must declare scrolling/text-editing capabilities and implement the corresponding contracts before accepting those controls.
 
@@ -339,7 +339,7 @@ Context.Post keeps posted callbacks and their captures alive through execution o
 
 TextArea retains logical CR, LF, CRLF, NEL (U+0085), line separator (U+2028) and paragraph separator (U+2029); each terminator creates one displayed hard break, and CRLF is consumed together by Backspace/Delete. Code-point selections and clipboard text still count/preserve the original sequence. Single-line controls remove these separators. Tabs retain their existing filtering behavior; placeholder whitespace is normalized for display without changing the value.
 
-Caret affinity distinguishes leading/trailing visual positions at directional boundaries. Horizontal navigation crosses soft lines in the paragraph's base direction and enters at the corresponding visual edge, including lines containing only an opposite-direction run. This policy does not promise identical behavior to every system editor. Full grapheme navigation and exact internal ligature carets remain separate capabilities.
+Caret affinity distinguishes leading/trailing visual positions at directional boundaries. Horizontal navigation moves by Unicode 17.0.0 UAX #29 extended grapheme clusters, crosses soft lines in the paragraph's base direction and enters at the corresponding visual edge, including lines containing only an opposite-direction run. This policy does not promise identical behavior to every system editor. Exact internal ligature carets remain a separate capability.
 
 Host text-input service callbacks may query GUI state. Context and mounted-widget mutations, service replacement and Close are rejected until the callback returns.
 
@@ -410,6 +410,14 @@ For `VS::Gui::Context("", width, height)` using the standard application-factory
 ## Context callback restrictions
 
 Keep Context configuration changes outside callbacks invoked while replacing themes, frame services, pointer services or text-input services. Recursive configuration of the same Context is rejected. Use `Post` to schedule later work on the owner thread.
+
+## Desktop interactions, multi-select and resource snapshots (0.5.1)
+
+- **Desktop file drop and native file dialogs**: Platform, SDL3 and GUI support multi-file desktop drop with optional logical coordinates, window-level fallback, modal scoping and separate text drop, alongside asynchronous parented Open/Save/Folder native file dialogs.
+- **Commands, shortcuts, context menus and focus order**: In-window commands and keyboard shortcuts respect key consumption, active IME composition and modal scope. Widgets support right-click and keyboard context menus, form labels (`LabelFor` / `SetLabelTarget`), local `TabIndex` ordering, and modal `Dialog` initial focus plus default/cancel actions.
+- **Virtualized multi-select**: `ListView`, `TableView` and `TreeView` share a virtualized multi-select model that preserves logical key selection across row recycling.
+- **Unicode 17.0.0 extended grapheme cluster editing**: `TextBox` and `TextArea` perform cursor navigation and editing on Unicode 17.0.0 UAX #29 extended grapheme clusters (aligned with SheenBidi 3.0.0) while keeping logical code-point `Select(start, end)` intervals.
+- **Atomic resource snapshot switching**: `FContext::SwitchResourceSnapshot` validates and swaps resource snapshots atomically, rolling back cleanly on failure.
 
 <!-- docs-navigation -->
 

@@ -321,30 +321,36 @@ namespace VeroScript
 		for (const FFunctionParam& Parameter : Parameters)
 		{
 			Function.LocalNames.push_back(Parameter.Name);
+			const std::string RawParamType = QualifyTypeName(
+			    NormalizeTypeAlias(
+			        SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
+			    OwnerModulePath);
+			const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, OwnerModulePath);
 			std::uint8_t Flags = 0;
 			if (Parameter.bIsRef)
 			{
 				Flags |= BytecodeParamFlagRef;
-				if (Parameter.bIsConst)
+				if (Norm.bSlotConst)
 				{
 					Flags |= BytecodeParamFlagConstRef;
 				}
 			}
 			Function.ParamFlags.push_back(Flags);
 
-			std::string ParamType = QualifyTypeName(
-			    NormalizeTypeAlias(
-			        SubstituteTypeName(Parameter.TypeName), OwnerModulePath),
-			    OwnerModulePath);
+			std::string ParamType;
 			if (Parameter.bIsVariadic)
 			{
-				ParamType = MakeDynamicArrayTypeName(ParamType);
+				ParamType = MakeDynamicArrayTypeName(Norm.CanonicalElementType());
 			}
-			if (Parameter.bIsRef)
+			else if (Parameter.bIsRef)
 			{
-				ParamType = Parameter.bIsConst
-				    ? "const ref " + ParamType
-				    : "ref " + ParamType;
+				ParamType = Norm.bSlotConst
+				    ? "const ref " + Norm.ValueType()
+				    : "ref " + Norm.ValueType();
+			}
+			else
+			{
+				ParamType = Norm.ValueType();
 			}
 			ParamTypes.push_back(std::move(ParamType));
 		}
@@ -636,9 +642,11 @@ namespace VeroScript
 		const std::string PreviousOwnerTypeLinkage = CurrentOwnerTypeLinkage;
 		const std::string PreviousAccessFunctionLinkage = CurrentAccessFunctionLinkage;
 		const FSourceLocation PreviousEmitLocation = CurrentEmitLocation;
+		std::shared_ptr<FDefiniteAssignmentResult> PreviousDefiniteAssignment = std::move(ActiveDefiniteAssignment);
 
 		const auto RestoreOuterFunctionState = [&]()
 		{
+			ActiveDefiniteAssignment = std::move(PreviousDefiniteAssignment);
 			Scopes = std::move(PreviousScopes);
 			LocalTypeAliasScopes = std::move(PreviousLocalTypeAliasScopes);
 			LoopStack = std::move(PreviousLoopStack);
@@ -750,12 +758,12 @@ namespace VeroScript
 		{
 			for (const FFunctionParam& Parameter : Constructor.Parameters)
 			{
-				Scopes.back().LocalTypes.emplace(
-				    Parameter.Name,
-				    QualifyTypeName(
-				        NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName)),
-				        CurrentModulePath));
-				if (Parameter.bIsConst)
+				const std::string RawParamType = QualifyTypeName(
+				    NormalizeTypeAlias(SubstituteTypeName(Parameter.TypeName)),
+				    CurrentModulePath);
+				const auto Norm = NormalizeTypeQualifiers(RawParamType, Parameter.bIsConst, CurrentModulePath);
+				Scopes.back().LocalTypes.emplace(Parameter.Name, Norm.ValueType());
+				if (Norm.bSlotConst)
 				{
 					Scopes.back().LocalConsts.insert(Parameter.Name);
 				}
@@ -1095,8 +1103,10 @@ namespace VeroScript
 			{
 				return Init.FieldName == Field.Name;
 			});
-			const std::string FieldType = QualifyTypeName(
+			const std::string RawFieldType = QualifyTypeName(
 			    NormalizeTypeAlias(SubstituteTypeName(Field.TypeName)), CurrentModulePath);
+			const std::string FieldType = NormalizeTypeQualifiers(
+			    RawFieldType, Field.bIsConst, CurrentModulePath).ValueType();
 			const std::string NormalizedFieldType = NormalizeTypeAlias(FieldType);
 			if (InitIt == Constructor.FieldInits.end())
 			{
@@ -1313,7 +1323,7 @@ namespace VeroScript
 		{
 			if (!EmitField(Field)) return FailConstructorCompilation();
 		}
-		if (!bInspectDeclarations && !CompileBlock(*Constructor.Body))
+		if (!bInspectDeclarations && (!RunBlockDefiniteAssignment(*Constructor.Body) || !CompileBlock(*Constructor.Body)))
 		{
 			return FailConstructorCompilation();
 		}

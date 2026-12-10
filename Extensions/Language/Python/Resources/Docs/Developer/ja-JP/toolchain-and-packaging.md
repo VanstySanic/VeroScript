@@ -49,7 +49,7 @@ Python グループは `Extensions/Language/Python/pyproject.toml` の PEP 517 �
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.4.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
 ```
 
 ## 配布メタデータの確認

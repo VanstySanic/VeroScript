@@ -6,7 +6,6 @@ Ce module maintient les contrats des polices, de la mise en forme et de la dispo
 
 Les frontières communes des fournisseurs, les reconstructions requises, les vérifications et les ressources légales sont décrites dans [Maintenance multimédia](../../../../../../../Resources/Docs/Developer/fr-FR/multimedia.md).
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/fr-FR/index.md)

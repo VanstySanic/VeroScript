@@ -49,7 +49,6 @@ Interop 句柄是不透明所有权对象。每个 lease、buffer、包、可调
 
 移动打包仍使用同一项目和包标识：`VeroScriptIncludeMobile=true` 将桌面 .NET 8/9 与 .NET 10 Android/iOS 目标及已验证的原生 SDK 一起打包。
 
-
 [Android/iOS 中使用 CSharp](mobile.md)
 
 <!-- docs-navigation -->

@@ -1006,6 +1006,93 @@ int main()
 		Send(Key);
 		Require(std::abs(InputArea.Y - RtlParagraphFirstY) < .01,
 		    "visual Right did not return from a Latin soft line to its RTL predecessor");
+		// W18: TextBox key consumption vs unconsumed shortcuts + Unicode 17.0.0 Extended Grapheme Cluster editing.
+		{
+			auto GBox = Make(EControlKind::TextBox);
+			Require(GBox->Set(EProperty::Focusable, true, Error) && Context->SetRoot(GBox, Error), Error);
+			Update();
+			Require(Context->SetFocus(GBox, Error), Error);
+
+			// Unconsumed shortcut (Ctrl+S) must NOT be swallowed by TextBox, allowing window command to fire.
+			int CommandSaves = 0;
+			std::uint64_t SaveRegId = 0;
+			FCommandBinding SaveCmd;
+			SaveCmd.Command = "save";
+			SaveCmd.Shortcut.Key = Platform::EKey::S;
+			SaveCmd.Shortcut.bPrimaryModifier = true;
+			SaveCmd.Execute = [&](std::string&) { ++CommandSaves; return true; };
+			Require(Context->RegisterCommand(std::move(SaveCmd), SaveRegId, Error), Error);
+
+			Platform::FEvent ShortcutEvent;
+			ShortcutEvent.Type = Platform::EEventType::KeyDown;
+			ShortcutEvent.WindowId = 1;
+			ShortcutEvent.Key = Platform::EKey::S;
+#if defined(__APPLE__)
+			ShortcutEvent.Modifiers = 8;
+#else
+			ShortcutEvent.Modifiers = 2;
+#endif
+			FEventResult ShortcutResult;
+			Require(Context->ProcessEvent(ShortcutEvent, ShortcutResult, Error) && ShortcutResult.bHandled &&
+			        CommandSaves == 1,
+			    "unconsumed Ctrl/Cmd+S shortcut was swallowed by focused TextBox");
+			Require(Context->UnregisterCommand(SaveRegId, Error), Error);
+
+			// Combining mark cluster: e + U+0301 -> single Backspace deletes entire cluster.
+			auto GOpt = GBox->GetControlOptions();
+			GOpt.Text = "e\xCC\x81x";
+			Require(GBox->SetControlOptions(GOpt, Error), Error);
+			Update();
+			Require(GBox->SetTextSelection(2, 2, Error), Error); // after e + combining acute (2 code points)
+			Key.Key = Platform::EKey::Backspace;
+			Key.Modifiers = 0;
+			Send(Key);
+			Require(GBox->GetControlOptions().Text == "x",
+			    "Backspace did not delete combining accent cluster as one grapheme: " + GBox->GetControlOptions().Text);
+
+			// Emoji ZWJ family (👨‍👩‍👧‍👦) + skin-tone modifier (👍🏽): single Backspace deletes each cluster cleanly.
+			GOpt = GBox->GetControlOptions();
+			GOpt.Text = "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6"
+			            "\xF0\x9F\x91\x8D\xF0\x9F\x8F\xBD";
+			Require(GBox->SetControlOptions(GOpt, Error), Error);
+			Update();
+			Require(GBox->SetTextSelection(9, 9, Error), Error); // 7 + 2 = 9 code points
+			Send(Key); // Backspace removes 👍🏽
+			Require(GBox->GetControlOptions().Text ==
+			        "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6",
+			    "Backspace split emoji skin-tone modifier cluster");
+			Send(Key); // Backspace removes 👨‍👩‍👧‍👦
+			Require(GBox->GetControlOptions().Text.empty(), "Backspace split emoji ZWJ family cluster");
+
+			// Regional indicator flags (🇺🇸🇨🇳): single Backspace removes 🇨🇳 without breaking 🇺🇸.
+			GOpt = GBox->GetControlOptions();
+			GOpt.Text = "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8\xF0\x9F\x87\xA8\xF0\x9F\x87\xB3";
+			Require(GBox->SetControlOptions(GOpt, Error), Error);
+			Update();
+			Require(GBox->SetTextSelection(4, 4, Error), Error);
+			Send(Key);
+			Require(GBox->GetControlOptions().Text == "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8",
+			    "Backspace split regional indicator flag pair");
+
+			// Indic conjunct (GB9c: Devanagari क + ् + ष = क्ष): single Backspace deletes entire conjunct.
+			GOpt = GBox->GetControlOptions();
+			GOpt.Text = "a\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7";
+			Require(GBox->SetControlOptions(GOpt, Error), Error);
+			Update();
+			Require(GBox->SetTextSelection(4, 4, Error), Error);
+			Send(Key);
+			Require(GBox->GetControlOptions().Text == "a", "Backspace split GB9c Indic conjunct cluster");
+
+			// Programmatic mid-cluster selection: next user Backspace cleanly removes enclosing cluster without orphan mark.
+			GOpt = GBox->GetControlOptions();
+			GOpt.Text = "e\xCC\x81z";
+			Require(GBox->SetControlOptions(GOpt, Error), Error);
+			Update();
+			Require(GBox->SetTextSelection(1, 1, Error), Error); // mid-cluster between 'e' and U+0301
+			Send(Key);
+			Require(GBox->GetControlOptions().Text == "z",
+			    "mid-cluster programmatic selection left an orphan combining mark: " + GBox->GetControlOptions().Text);
+		}
 		Require(Context->Close(Error) && !InputEnabled, "closing did not stop text input: " + Error);
 		CheckNestedClipboardEdits();
 		std::cout << "GUI controls: activation, focus, range, scroll, Unicode editing, clipboard, undo, IME and "

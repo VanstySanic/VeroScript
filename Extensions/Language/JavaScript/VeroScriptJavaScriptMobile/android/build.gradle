@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: VanstySanic
+// SPDX-License-Identifier: MIT
+
+apply plugin: "com.android.library"
+apply plugin: "com.facebook.react"
+
+def veroscriptInteropSdkDir = project.hasProperty("veroscriptInteropSdkDir")
+	? project.property("veroscriptInteropSdkDir").toString()
+	: System.getenv("VEROSCRIPT_MOBILE_SDK_DIR")
+
+android {
+	namespace "com.vanstysanic.veroscript.reactnative"
+	compileSdk 35
+
+	defaultConfig {
+		minSdk 26
+		ndk {
+			abiFilters "arm64-v8a", "x86_64"
+		}
+		externalNativeBuild {
+			cmake {
+				arguments "-DANDROID_STL=c++_shared",
+					"-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+					veroscriptInteropSdkDir ? "-DCMAKE_PREFIX_PATH=${veroscriptInteropSdkDir}" : ""
+				cppFlags "-std=c++17"
+			}
+		}
+	}
+
+	externalNativeBuild {
+		cmake {
+			path "CMakeLists.txt"
+			version "3.25.0"
+		}
+	}
+
+	packagingOptions {
+		jniLibs {
+			useLegacyPackaging = false
+		}
+	}
+}

@@ -567,6 +567,82 @@
 					{
 						// Keep string recognition after the existing primitive fast paths.
 						// Numeric loads must not pay for text lookahead on every iteration.
+						if constexpr (!bInstrumented)
+						{
+							if (std::holds_alternative<std::string>(Local) && Frame.InstructionPointer < ActiveCode.size())
+							{
+								const auto NextOp = static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]);
+								if (NextOp == EOpcode::LoadLocal || NextOp == EOpcode::ConstI32 || NextOp == EOpcode::ConstStr)
+								{
+									const auto Read = TryFuseShortStringCall<bGoverned, bBatchArithmetic>(
+									    Local, Frame, ActiveCode, !bGlobalInitializing);
+									if (Read != ETextReadFusion::None)
+									{
+										if (Read == ETextReadFusion::Failed) return false;
+										break;
+									}
+								}
+							}
+						}
+						if constexpr (!bInstrumented && bGoverned)
+						{
+							const std::size_t StackRoom = StateView.GetOperandStack().size() <= MaxOperandStackDepth
+							    ? MaxOperandStackDepth - StateView.GetOperandStack().size()
+							    : 0u;
+							if (StackRoom > 0u && Frame.InstructionPointer < ActiveCode.size())
+							{
+								const auto NextOp = static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]);
+								if (NextOp == EOpcode::CallBuiltin)
+								{
+									std::size_t CandidateNext = Frame.InstructionPointer;
+									std::int64_t Length = 0;
+									if (VmStringLocals::TryFuseLength(Local, ActiveCode, CandidateNext, Length) &&
+									    CanFuseGovernedInstructions<bBatchArithmetic>(1u))
+									{
+										Frame.InstructionPointer = CandidateNext;
+										CompleteFusion(Frame, EOpcode::CallBuiltin);
+										Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+										Push(Length);
+										break;
+									}
+								}
+								else if (NextOp == EOpcode::ConstStr || NextOp == EOpcode::LoadLocal)
+								{
+									std::uint16_t SourceIndex = 0;
+									const auto AppendKind = VmStringLocals::MatchSimpleAppend(
+									    Local, *StateView.GetActiveModule(), ActiveCode, Frame.InstructionPointer,
+									    Slot, Frame.Locals, StackRoom, SourceIndex);
+									if (AppendKind != VmStringLocals::ESimpleAppendKind::None &&
+									    CanFuseGovernedInstructions<bBatchArithmetic>(3u))
+									{
+										bool bAppended = false;
+										if (AppendKind == VmStringLocals::ESimpleAppendKind::Constant)
+										{
+											bAppended = Runtime::TryAppendStringConstant(
+											    Local, *StateView.GetActiveModule(),
+											    StateView.GetActiveModule()->Constants[SourceIndex]);
+										}
+										else if (auto* Text = std::get_if<std::string>(&Local))
+										{
+											Runtime::AppendString(*Text, std::get<std::string>(Frame.Locals[SourceIndex]));
+											bAppended = true;
+										}
+										else if (auto* WideText = std::get_if<std::u16string>(&Local))
+										{
+											Runtime::AppendString(*WideText, std::get<std::u16string>(Frame.Locals[SourceIndex]));
+											bAppended = true;
+										}
+										if (bAppended)
+										{
+											Frame.InstructionPointer += 7u;
+											CompleteFusion(Frame, EOpcode::StoreLocal);
+											Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+											break;
+										}
+									}
+								}
+							}
+						}
 						if constexpr (!bInstrumented && !bGoverned)
 						{
 							std::int64_t Length = 0;
@@ -643,28 +719,45 @@
 						ReportError("invalid ref binding", SourceLocation);
 						return false;
 					}
-					if constexpr (!bInstrumented && !bGoverned)
+					if constexpr (!bInstrumented)
 					{
-#if VEROSCRIPT_VM_ENHANCED_DISPATCH
-						if (std::holds_alternative<std::string>(*Resolved) && Frame.InstructionPointer < ActiveCode.size() &&
-						    (static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::LoadLocal ||
-						        static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::ConstI32))
+						if (std::holds_alternative<std::string>(*Resolved) && Frame.InstructionPointer < ActiveCode.size())
 						{
-							const auto Read = TryFuseTextRead<false>(*Resolved, Frame, ActiveCode, !bGlobalInitializing);
-							if (Read != ETextReadFusion::None)
+							const auto NextOp = static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]);
+							if (NextOp == EOpcode::LoadLocal || NextOp == EOpcode::ConstI32 || NextOp == EOpcode::ConstStr)
 							{
-								if (Read == ETextReadFusion::Failed) return false;
-								break;
+								const auto Read = TryFuseShortStringCall<bGoverned, bBatchArithmetic>(
+								    *Resolved, Frame, ActiveCode, !bGlobalInitializing);
+								if (Read != ETextReadFusion::None)
+								{
+									if (Read == ETextReadFusion::Failed) return false;
+									break;
+								}
 							}
 						}
-#else
-#endif
-						std::int64_t Length = 0;
-						if (StateView.GetOperandStack().size() < MaxOperandStackDepth && Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin && VmStringLocals::TryFuseLength(*Resolved, ActiveCode, Frame.InstructionPointer, Length))
+						if (StateView.GetOperandStack().size() < MaxOperandStackDepth && Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
 						{
-							CompleteFusion(Frame, EOpcode::CallBuiltin);
-							Push(Length);
-							break;
+							std::size_t CandidateNext = Frame.InstructionPointer;
+							std::int64_t Length = 0;
+							if (VmStringLocals::TryFuseLength(*Resolved, ActiveCode, CandidateNext, Length))
+							{
+								bool bCanCommit = true;
+								if constexpr (bGoverned)
+								{
+									bCanCommit = CanFuseGovernedInstructions<bBatchArithmetic>(1u);
+								}
+								if (bCanCommit)
+								{
+									Frame.InstructionPointer = CandidateNext;
+									CompleteFusion(Frame, EOpcode::CallBuiltin);
+									if constexpr (bGoverned)
+									{
+										Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+									}
+									Push(Length);
+									break;
+								}
+							}
 						}
 					}
 					Push(*Resolved);
@@ -1096,28 +1189,45 @@
 						ReportError("invalid ref binding", SourceLocation);
 						return false;
 					}
-					if constexpr (!bInstrumented && !bGoverned)
+					if constexpr (!bInstrumented)
 					{
-#if VEROSCRIPT_VM_ENHANCED_DISPATCH
-						if (std::holds_alternative<std::string>(*Resolved) && Frame.InstructionPointer < ActiveCode.size() &&
-						    (static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::LoadLocal ||
-						        static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::ConstI32))
+						if (std::holds_alternative<std::string>(*Resolved) && Frame.InstructionPointer < ActiveCode.size())
 						{
-							const auto Read = TryFuseTextRead<false>(*Resolved, Frame, ActiveCode, !bGlobalInitializing);
-							if (Read != ETextReadFusion::None)
+							const auto NextOp = static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]);
+							if (NextOp == EOpcode::LoadLocal || NextOp == EOpcode::ConstI32 || NextOp == EOpcode::ConstStr)
 							{
-								if (Read == ETextReadFusion::Failed) return false;
-								break;
+								const auto Read = TryFuseShortStringCall<bGoverned, bBatchArithmetic>(
+								    *Resolved, Frame, ActiveCode, !bGlobalInitializing);
+								if (Read != ETextReadFusion::None)
+								{
+									if (Read == ETextReadFusion::Failed) return false;
+									break;
+								}
 							}
 						}
-#else
-#endif
-						std::int64_t Length = 0;
-						if (StateView.GetOperandStack().size() < MaxOperandStackDepth && Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin && VmStringLocals::TryFuseLength(*Resolved, ActiveCode, Frame.InstructionPointer, Length))
+						if (StateView.GetOperandStack().size() < MaxOperandStackDepth && Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
 						{
-							CompleteFusion(Frame, EOpcode::CallBuiltin);
-							Push(Length);
-							break;
+							std::size_t CandidateNext = Frame.InstructionPointer;
+							std::int64_t Length = 0;
+							if (VmStringLocals::TryFuseLength(*Resolved, ActiveCode, CandidateNext, Length))
+							{
+								bool bCanCommit = true;
+								if constexpr (bGoverned)
+								{
+									bCanCommit = CanFuseGovernedInstructions<bBatchArithmetic>(1u);
+								}
+								if (bCanCommit)
+								{
+									Frame.InstructionPointer = CandidateNext;
+									CompleteFusion(Frame, EOpcode::CallBuiltin);
+									if constexpr (bGoverned)
+									{
+										Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+									}
+									Push(Length);
+									break;
+								}
+							}
 						}
 					}
 					Push(*Resolved);
@@ -1179,26 +1289,50 @@
 						Services.ReportErrorId("diag.unknown_field", SourceLocation, {FieldName});
 						return false;
 					}
-					if constexpr (!bInstrumented && !bGoverned)
+					if constexpr (!bInstrumented)
 					{
 						auto& Object = **ObjectHandle;
 						if (!Object.bDestroyed && FieldIndex < Object.Fields.size())
 						{
 							FValue& Field = Object.Fields[FieldIndex];
 							// A direct scalar field has neither a reference nor a mutation origin.
-							if (const auto* I32 = std::get_if<std::int32_t>(&Field))
+							if constexpr (!bGoverned)
 							{
-								Push(*I32);
-								break;
+								if (const auto* I32 = std::get_if<std::int32_t>(&Field))
+								{
+									Push(*I32);
+									break;
+								}
 							}
 							// The local handle owns the receiver throughout the fused text read.
 							if (Frame.InstructionPointer < ActiveCode.size() && static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
 							{
 								const auto* Storage = ResolveRefStorage(Field);
+								std::size_t CandidateNext = Frame.InstructionPointer;
 								std::int64_t Length = 0;
-								if (Storage && VmStringLocals::TryFuseLength(*Storage, ActiveCode, Frame.InstructionPointer, Length))
+								if (Storage && VmStringLocals::TryFuseLength(*Storage, ActiveCode, CandidateNext, Length))
 								{
-									CompleteFusion(Frame, EOpcode::CallBuiltin);
+									if constexpr (bGoverned)
+									{
+										// Release temporary receiver before charging the adjacent len builtin,
+										// matching the exact unfused LoadField -> CallBuiltin(Len) order.
+										if (ObjectHandle->use_count() == 1 && !Services.ReleaseValue(ObjectValue, SourceLocation))
+										{
+											return false;
+										}
+										if (!CheckExecutionStep<bBatchArithmetic>(ActiveFunction, Frame.InstructionPointer))
+										{
+											return false;
+										}
+										Frame.InstructionPointer = CandidateNext;
+										CompleteFusion(Frame, EOpcode::CallBuiltin);
+										Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+									}
+									else
+									{
+										Frame.InstructionPointer = CandidateNext;
+										CompleteFusion(Frame, EOpcode::CallBuiltin);
+									}
 									Push(Length);
 									break;
 								}
@@ -2983,6 +3117,35 @@
 							ReportError("invalid captured reference cell", SourceLocation);
 							return false;
 						}
+						if constexpr (!bInstrumented)
+						{
+							if (!std::holds_alternative<FObjectHandle>(IndexValue) &&
+							    Frame.InstructionPointer < ActiveCode.size() &&
+							    static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
+							{
+								std::size_t CandidateNext = Frame.InstructionPointer;
+								std::int64_t Length = 0;
+								if (VmStringLocals::TryFuseLength(*Visible, ActiveCode, CandidateNext, Length))
+								{
+									bool bCanCommit = true;
+									if constexpr (bGoverned)
+									{
+										bCanCommit = CanFuseGovernedInstructions<bBatchArithmetic>(1u);
+									}
+									if (bCanCommit)
+									{
+										Frame.InstructionPointer = CandidateNext;
+										CompleteFusion(Frame, EOpcode::CallBuiltin);
+										if constexpr (bGoverned)
+										{
+											Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+										}
+										Push(Length);
+										return !StateView.GetErrorFlag();
+									}
+								}
+							}
+						}
 						if (std::holds_alternative<FObjectHandle>(*Visible) || std::holds_alternative<FHostObjectHandle>(*Visible) || std::holds_alternative<FNativeArray>(*Visible))
 						{
 							FValue Copy;
@@ -3015,6 +3178,37 @@
 					{
 						if (Array.HasScalarElements())
 						{
+							if constexpr (!bInstrumented)
+							{
+								if (Frame.InstructionPointer < ActiveCode.size() &&
+								    static_cast<EOpcode>(ActiveCode[Frame.InstructionPointer]) == EOpcode::CallBuiltin)
+								{
+									if (const std::string* const Borrowed = Array.BorrowString(Index))
+									{
+										if (ActiveCode.size() - Frame.InstructionPointer >= 3u &&
+										    static_cast<EBuiltinId>(ActiveCode[Frame.InstructionPointer + 1u]) == EBuiltinId::Len &&
+										    ActiveCode[Frame.InstructionPointer + 2u] == 1u)
+										{
+											bool bCanCommit = true;
+											if constexpr (bGoverned)
+											{
+												bCanCommit = CanFuseGovernedInstructions<bBatchArithmetic>(1u);
+											}
+											if (bCanCommit)
+											{
+												Frame.InstructionPointer += 3u;
+												CompleteFusion(Frame, EOpcode::CallBuiltin);
+												if constexpr (bGoverned)
+												{
+													Frame.LastInstructionOffset = StateView.GetActiveInstructionStart();
+												}
+												Push(static_cast<std::int64_t>(Borrowed->size()));
+												return !StateView.GetErrorFlag();
+											}
+										}
+									}
+								}
+							}
 							FValue Element;
 							if (!Array.TryGetScalar(Index, Element))
 							{

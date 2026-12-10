@@ -44,7 +44,6 @@ Les fichiers de `VeroScriptCSharp/`, projets frontend/BindGen, en-tête Interop 
 
 La compilation mobile utilise le même projet et paquet : `VeroScriptIncludeMobile=true` inclut les cibles .NET 8/9 et .NET 10 Android/iOS avec le SDK natif vérifié.
 
-
 [CSharp sur Android et iOS](mobile.md)
 
 <!-- docs-navigation -->

@@ -1051,7 +1051,7 @@ child.on('exit', code => {
 
 	test('presents primitive and container builtins consistently while preserving source aliases and soft type help', async () => {
 		const uri = vscode.Uri.file(path.join(rootA, 'builtin type presentation.vs'));
-		const source = 'using Count = int64;\nvoid sample(array<int8> values, map<string, int> table, priority_queue<int> queue, optional<int> selected, readonly<int> frozen) {}\nvoid main() { Count value = 1; }\n';
+		const source = 'using Count = int64;\nvoid sample(array<int8> values, map<string, int> table, priority_queue<int> queue, optional<int> selected, handle<int> boxed) {}\nvoid main() { Count value = 1; }\n';
 		await fs.writeFile(uri.fsPath, source);
 		const document = await vscode.workspace.openTextDocument(uri);
 		await vscode.window.showTextDocument(document);
@@ -1063,7 +1063,7 @@ child.on('exit', code => {
 				const value = (hover![0]!.contents[0] as vscode.MarkdownString).value;
 				assert.equal(value, `**builtin type** \` ${name} \`\n\nBuilt-in VeroScript type.`, name);
 			}
-			for (const name of ['optional', 'readonly']) {
+			for (const name of ['optional', 'handle']) {
 				const hover = await eventually(() => vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, document.positionAt(source.indexOf(name) + 1)),
 					value => !!value?.length, 'soft type hover: ' + name);
 				const value = (hover![0]!.contents[0] as vscode.MarkdownString).value;

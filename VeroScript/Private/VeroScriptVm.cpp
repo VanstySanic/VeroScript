@@ -113,8 +113,36 @@ namespace VeroScript
 		PrepareBackendForExecution(Module, Preferred);
 	}
 
+	void VeroScriptVm::FlushDirtyOrderedMaps()
+	{
+		if (DirtyOrderedMaps.empty())
+		{
+			return;
+		}
+		std::vector<std::weak_ptr<FOrderedMap>> Pending;
+		Pending.swap(DirtyOrderedMaps);
+		for (const auto& WeakMap : Pending)
+		{
+			if (auto Map = WeakMap.lock())
+			{
+				VmDetail::CompactOrderedMap(*Map);
+			}
+		}
+	}
+
 	bool VeroScriptVm::Run()
 	{
+		struct FDirtyOrderedMapFlushGuard
+		{
+			VeroScriptVm& Self;
+			~FDirtyOrderedMapFlushGuard()
+			{
+				if (!Self.DirtyOrderedMaps.empty() && Self.Frames.size() <= Self.StopFrameDepth)
+				{
+					Self.FlushDirtyOrderedMaps();
+				}
+			}
+		} DirtyMapGuard{*this};
 		// A completed native/JIT/AOT call leaves no bytecode frame to dispatch.
 		if (Frames.size() <= StopFrameDepth) return !bExecutionStateInvalid && !bHasError;
 #if defined(__linux__) || defined(__APPLE__)

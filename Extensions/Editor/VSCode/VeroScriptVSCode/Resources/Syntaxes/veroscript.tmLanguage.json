@@ -57,7 +57,7 @@
     },
     {
       "name": "constant.language.veroscript",
-      "match": "\\b(?:true|false|nullptr)\\b"
+      "match": "\\b(?:true|false|nullptr|null)\\b"
     },
     {
       "name": "keyword.control.veroscript",
@@ -113,6 +113,10 @@
         },
         {
           "include": "#types"
+        },
+        {
+          "name": "keyword.control.veroscript",
+          "match": "\\bconst\\b"
         },
         {
           "name": "entity.name.type.veroscript",

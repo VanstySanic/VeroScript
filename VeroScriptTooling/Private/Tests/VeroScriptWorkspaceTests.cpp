@@ -2993,5 +2993,54 @@ public:
 		}
 		if (!Passed) return EXIT_FAILURE;
 	}
+	{
+		// W6 Phase 2: AnalyzeDocument shares FPreparedQuerySession with semantic
+		// queries on the same workspace version while preserving full compiler
+		// diagnostics (including W1 definite assignment).
+		VeroScriptWorkspace Workspace;
+		const std::string Path = "w6-shared-prepare-analyze.vs";
+		const std::string Source =
+		    "int Compute(bool flag) {\n"
+		    "\tint value;\n"
+		    "\tif (flag) { value = 7; }\n"
+		    "\treturn value;\n"
+		    "}\n";
+		Workspace.OpenDocument(Path, Source);
+		std::size_t Started = 0;
+		std::size_t Joined = 0;
+		{
+			VeroScript::FAnalysisControlScope Control(
+			    [] { return false; },
+			    [&](const std::string_view Stage, double)
+			    {
+				    Started += Stage == "prepare.query.started";
+				    Joined += Stage == "prepare.query.joined";
+			    });
+			const auto FirstAnalyze = Workspace.AnalyzeDocument(Path);
+			const auto SecondAnalyze = Workspace.AnalyzeDocument(Path);
+			if (!Expect(!FirstAnalyze.bSuccess && !FirstAnalyze.Diagnostics.empty() &&
+			            FirstAnalyze.Diagnostics.front().Range.StartLine == 4 &&
+			            !SecondAnalyze.bSuccess && !SecondAnalyze.Diagnostics.empty() &&
+			            SecondAnalyze.Diagnostics.front().Range.StartLine == 4 &&
+			            Started == 1 && Joined == 1,
+			        "AnalyzeDocument shares validated FPreparedQuerySession across repeated analyses and preserves W1 diagnostics"))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+		// Updating the document retires the old preparation session and clears the diagnostic.
+		Workspace.UpdateDocument(Path,
+		    "int Compute(bool flag) {\n"
+		    "\tint value;\n"
+		    "\tif (flag) { value = 7; } else { value = 9; }\n"
+		    "\treturn value;\n"
+		    "}\n");
+		const auto FixedAnalyze = Workspace.AnalyzeDocument(Path);
+		if (!Expect(FixedAnalyze.bSuccess && FixedAnalyze.Diagnostics.empty(),
+		        "updating the document invalidates shared preparation and clears fixed W1 diagnostic"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

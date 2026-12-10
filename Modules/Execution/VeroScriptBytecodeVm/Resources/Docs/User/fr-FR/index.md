@@ -16,8 +16,8 @@ veroscript --vm-backend=./custom-vm script.vs
 Dans une cible CMake existante nommée `app`, recherchez les deux SDK compatibles et liez les deux cibles. Configurez ensuite chaque VM brute avant exécution. Lier la bibliothèque ne suffit pas. Les hôtes C++ Session/Engine configurent `FEngineConfig` ou l’API explicite correspondante.
 
 ```cmake
-find_package(VeroScript 0.4.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScript VeroScript::VeroScriptBytecodeVm)
 ```

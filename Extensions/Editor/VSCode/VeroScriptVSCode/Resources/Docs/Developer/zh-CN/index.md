@@ -24,14 +24,11 @@ npm run package:contents
 
 [Standards](../../../../../../../../Resources/Docs/Standards/zh-CN/GENERAL.md)
 
-
-
-## 开发调试与验收
+### 开发调试与验收
 
 在本模块运行 `npm ci`、`npm run typecheck`、`npm run test:unit` 和 `npm run package`。VSIX 输出为 `out/veroscript-<version>.vsix`，其中版本取自 `package.json`。`npm run dev:setup` 创建开发调试文件并保留已有配置。`npm run watch` 监听源码和本地化。
 
 设置 VEROSCRIPT_TEST_RUNTIME 为解压后的 Runtime 绝对目录，再运行 npm run test:integration 可执行真实编辑器测试；追加 -- --packaged 可测试安装后的 VSIX。VEROSCRIPT_TEST_VSCODE_VERSION 可指定编辑器版本。下载和测试工作区默认位于仓库 .tmp/vscode-plugin；VEROSCRIPT_TEST_DIRECTORY 可将测试工作区和用户配置重定向到其他绝对目录，例如 WSL 中的 Linux 原生文件系统。结束相关进程后可以清理。
-
 
 ## 宿主集成与运行域协议
 

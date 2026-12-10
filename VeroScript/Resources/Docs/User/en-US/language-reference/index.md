@@ -6,8 +6,7 @@ This section collects cross-cutting language rules. See [Language Basics](../lan
 - [Overload resolution](overload-resolution.md): candidates, argument matching, reference markers, and ambiguity.
 - [Diagnostics and errors](diagnostics.md): compile diagnostics, runtime failures, language selection, and checking.
 - [Versioning and compatibility](versioning.md): language versions, bytecode, packages, and host-binding boundaries.
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md): compile-time constant evaluation, pure functions, and runtime call rules.
 
 <!-- docs-navigation -->
 

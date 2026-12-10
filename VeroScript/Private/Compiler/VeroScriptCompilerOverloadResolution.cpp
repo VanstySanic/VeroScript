@@ -3,6 +3,7 @@
 
 #include "VeroScriptCompiler.h"
 #include "VeroScriptCompilerDeclarationLookup.h"
+#include "VeroScriptCompilerTemplateBinding.h"
 #include "VeroScriptCompilerVariantInternal.h"
 #include "VeroScriptCompilerTemplateOrdering.h"
 
@@ -651,10 +652,23 @@ namespace VeroScript
 			{
 				return false;
 			}
-			const std::string ParamPattern = StripRefPrefix(
+			const std::string RawParamPattern = StripRefPrefix(
 			    bVariadicArgument
 			        ? Function.Parameters.back().TypeName
 			        : Function.Parameters[ArgumentIndex].TypeName);
+			std::string ParamPattern;
+			{
+				std::unordered_map<std::string, std::string> IdentityBindings = ActiveTypeSubst;
+				for (const std::string& ParamName : TemplateParameterNames(Function))
+				{
+					IdentityBindings[ParamName] = ParamName;
+				}
+				CompilerDetail::FTemplateBindingScope Scope(
+				    const_cast<VeroScriptCompiler*>(this)->ActiveTypeSubst, IdentityBindings);
+				ParamPattern = ExpandUserTypeAlias(
+				    RawParamPattern, Function.ModulePath.empty() ? CurrentModulePath : Function.ModulePath);
+				ParamPattern.assign(Runtime::StripTrailingConstQualifier(ParamPattern));
+			}
 			const std::string ArgType = CanonicalTypeNameForCoercion(
 			    StripRefPrefix(ArgTypeName));
 			for (std::size_t TypeIndex = 0; TypeIndex < TemplateParameterNames(Function).size(); ++TypeIndex)
@@ -1110,7 +1124,8 @@ namespace VeroScript
 
 	bool VeroScriptCompiler::TypeSupportsOperatorOverload(const std::string& TypeName) const
 	{
-		if (IsClassOrStructType(TypeName) || IsInterfaceTypeName(TypeName))
+		const std::string Unconst(Runtime::StripAllConstQualifiers(TypeName));
+		if (IsClassOrStructType(Unconst) || IsInterfaceTypeName(Unconst))
 		{
 			return true;
 		}
@@ -1118,7 +1133,7 @@ namespace VeroScript
 		{
 			return false;
 		}
-		const FHostTypeDesc* const HostType = ActiveBindings->FindType(TypeName);
+		const FHostTypeDesc* const HostType = ActiveBindings->FindType(Unconst);
 		return HostType && (HostType->Kind == EHostTypeKind::Struct || HostType->Kind == EHostTypeKind::Class);
 	}
 

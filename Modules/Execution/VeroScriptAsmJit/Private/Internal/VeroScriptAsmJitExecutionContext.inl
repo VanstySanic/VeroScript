@@ -635,7 +635,7 @@ namespace VeroScript::AsmJit
 	}
 
 	inline bool FExecutionContext::JitTryLoadStringFieldLength(const FObjectHandle* const Receiver,
-		const std::uint16_t NameIndex, std::int64_t& OutLength, bool& bOutHandled)
+		const std::uint16_t NameIndex, std::int64_t& OutLength, bool& bOutHandled, std::uint16_t* const OutFieldIndex)
 	{
 		bOutHandled = false;
 		if (!Receiver || !*Receiver || (*Receiver)->bDestroyed)
@@ -648,8 +648,124 @@ namespace VeroScript::AsmJit
 		{
 			return false;
 		}
+		if (OutFieldIndex)
+		{
+			*OutFieldIndex = FieldIndex;
+		}
 		bOutHandled = Storage && Runtime::TryGetStringLength(*Storage, OutLength);
 		return true;
+	}
+
+	inline bool FExecutionContext::JitTryGetIndexStringLength(const FValue& Container,
+		const FValue& Index, std::int64_t& OutLength, bool& bOutHandled)
+	{
+		bOutHandled = false;
+		if (const auto* Arr = std::get_if<FDynamicArrayHandle>(&Container); Arr && *Arr)
+		{
+			if (const auto* I32 = std::get_if<std::int32_t>(&Index); I32 && *I32 >= 0)
+			{
+				const auto Pos = static_cast<std::size_t>(*I32);
+				if (const std::string* const Borrowed = (*Arr)->BorrowString(Pos))
+				{
+					OutLength = static_cast<std::int64_t>(Borrowed->size());
+					bOutHandled = true;
+					return true;
+				}
+				if (!(*Arr)->HasScalarElements() && Pos < (*Arr)->Elements.size() &&
+				    Runtime::TryGetStringLength((*Arr)->Elements[Pos], OutLength))
+				{
+					bOutHandled = true;
+				}
+			}
+			return true;
+		}
+		if (const auto* Map = std::get_if<FMapHandle>(&Container); Map && *Map)
+		{
+			const auto& KeyType = (*Map)->KeyTypeName;
+			if (KeyType == "int" || KeyType == "int32")
+			{
+				if (const auto* Key = std::get_if<std::int32_t>(&Index))
+				{
+					const auto It = (*Map)->IntEntries.find(*Key);
+					if (It != (*Map)->IntEntries.end() && Runtime::TryGetStringLength(It->second, OutLength))
+					{
+						bOutHandled = true;
+					}
+				}
+			}
+			else if (KeyType == "int64")
+			{
+				if (const auto* Key = std::get_if<std::int64_t>(&Index))
+				{
+					const auto It = (*Map)->Int64Entries.find(*Key);
+					if (It != (*Map)->Int64Entries.end() && Runtime::TryGetStringLength(It->second, OutLength))
+					{
+						bOutHandled = true;
+					}
+				}
+			}
+			else if (KeyType == "string")
+			{
+				if (const auto* Key = std::get_if<std::string>(&Index))
+				{
+					const auto It = (*Map)->StrEntries.find(*Key);
+					if (It != (*Map)->StrEntries.end() && Runtime::TryGetStringLength(It->second, OutLength))
+					{
+						bOutHandled = true;
+					}
+				}
+			}
+			return true;
+		}
+		if (const auto* Ord = std::get_if<FOrderedMapHandle>(&Container); Ord && *Ord)
+		{
+			const auto& KeyType = (*Ord)->KeyTypeName;
+			if (KeyType == "int" || KeyType == "int32")
+			{
+				if (const auto* Key = std::get_if<std::int32_t>(&Index))
+				{
+					const auto It = (*Ord)->IntEntries.find(*Key);
+					if (It != (*Ord)->IntEntries.end() && Runtime::TryGetStringLength(It->second, OutLength))
+					{
+						bOutHandled = true;
+					}
+				}
+			}
+			else if (KeyType == "string")
+			{
+				if (const auto* Key = std::get_if<std::string>(&Index))
+				{
+					const auto It = (*Ord)->StrEntries.find(*Key);
+					if (It != (*Ord)->StrEntries.end() && Runtime::TryGetStringLength(It->second, OutLength))
+					{
+						bOutHandled = true;
+					}
+				}
+			}
+			return true;
+		}
+		return true;
+	}
+
+	inline bool FExecutionContext::JitInvokeBorrowedStringBuiltin(const EBuiltinId Builtin,
+		const std::string& Text, const FValue* const Arg1, const FValue* const Arg2, FValue& OutResult)
+	{
+		return Calls->InvokeBorrowedStringBuiltin(Builtin, Text, Arg1, Arg2, OutResult);
+	}
+
+	inline const FValue* FExecutionContext::JitBorrowGlobalStorage(const std::uint16_t Slot)
+	{
+		return Frames->BorrowGlobalStorage(Slot);
+	}
+
+	inline bool FExecutionContext::JitHasInstanceInterceptor() const
+	{
+		return Calls->HasInstanceInterceptor();
+	}
+
+	inline std::size_t FExecutionContext::JitGetRemainingCallDepth() const
+	{
+		return Calls->GetRemainingCallDepth();
 	}
 
 	inline bool FExecutionContext::JitStoreThisField(std::uint16_t NameIndex, FValue Value)

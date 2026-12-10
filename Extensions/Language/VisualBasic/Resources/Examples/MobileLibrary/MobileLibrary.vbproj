@@ -1,0 +1,34 @@
+<!-- SPDX-FileCopyrightText: VanstySanic -->
+<!-- SPDX-License-Identifier: MIT -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+		<AndroidGenerateResourceDesigner Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">false</AndroidGenerateResourceDesigner>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<DocumentationFile>MobileLibrary.xml</DocumentationFile>
+		<IsPackable>false</IsPackable>
+		<OptionExplicit>On</OptionExplicit>
+		<OptionStrict>On</OptionStrict>
+		<OptionInfer>On</OptionInfer>
+		<IsAotCompatible>true</IsAotCompatible>
+		<VeroScriptIncludeMobile>true</VeroScriptIncludeMobile>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(VeroScriptUsePackage)' == 'true'">
+		<PackageReference Include="VeroScript.VisualBasic" Version="[$(VeroScriptSdkVersion)]" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(VeroScriptUsePackage)' != 'true'">
+		<ProjectReference Include="../../../VeroScriptVisualBasic/VeroScriptVisualBasic.csproj" />
+	</ItemGroup>
+	<Target Name="ClearAndroidVbDocumentationFile" BeforeTargets="PrepareForBuild" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<PropertyGroup>
+			<DocumentationFile />
+			<_DocumentationFileProduced>false</_DocumentationFileProduced>
+		</PropertyGroup>
+		<ItemGroup>
+			<DocFileItem Remove="@(DocFileItem)" />
+		</ItemGroup>
+	</Target>
+</Project>

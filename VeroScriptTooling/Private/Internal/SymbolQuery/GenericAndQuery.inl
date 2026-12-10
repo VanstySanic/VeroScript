@@ -623,11 +623,30 @@
 						break;
 					}
 					const auto Kind = Tokens[Index - 1].Lexeme;
-					if (Kind == "class" || Kind == "struct" || Kind == "interface" || Kind == "enum" ||
-					    Kind == "using" || Kind == "typedef")
+					bool bIsTypeDeclName = Kind == "class" || Kind == "struct" || Kind == "interface" || Kind == "enum" ||
+					    Kind == "using";
+					std::size_t Begin = Index - 1;
+					if (!bIsTypeDeclName && Index + 1 < Tokens.size() &&
+					    Tokens[Index + 1].Kind == ETokenKind::Symbol && Tokens[Index + 1].Lexeme == ";")
 					{
-						auto Begin = Index - 1;
-						if (Begin > 0 && Tokens[Begin - 1].Lexeme == "enum")
+						for (std::size_t Scan = Index; Scan-- > 0;)
+						{
+							if (Tokens[Scan].Kind == ETokenKind::Symbol &&
+							    (Tokens[Scan].Lexeme == ";" || Tokens[Scan].Lexeme == "{" || Tokens[Scan].Lexeme == "}"))
+							{
+								break;
+							}
+							if (Tokens[Scan].Kind == ETokenKind::Keyword && Tokens[Scan].Lexeme == "typedef")
+							{
+								bIsTypeDeclName = true;
+								Begin = Index;
+								break;
+							}
+						}
+					}
+					if (bIsTypeDeclName)
+					{
+						if (Begin > 0 && Kind != "typedef" && Tokens[Begin - 1].Lexeme == "enum")
 						{
 							--Begin;
 						}

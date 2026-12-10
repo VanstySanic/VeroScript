@@ -159,6 +159,13 @@ for (auto& [key, value] : scores)
 
 脚本对象开始析构时，其弱引用生命周期即结束：析构期间及之后，lock() 返回空，expired() 返回 true。析构函数中让 this 逸出也不会使对象复活，后续字段访问和方法调用会被拒绝。宿主对象的弱引用继续遵循宿主生命周期契约。
 
+## 0.5.1 所有权与 `const` 规则
+
+- `shared<T>` 与 `handle<T>` 仅支持显式构造（`shared<T>(value)` / `handle<T>(...)`）。
+- `get()` 返回底层结构体的真实字段引用，`handle<T>` 与 `shared<T>` 支持直接向内部结构体转发方法调用。
+- 支持 `weak<C>` 向 `weak<const C>` 扩宽，禁止在 `const optional<T>` 与 `const weak<T>` 槽位上调用 `reset()`。
+- `readonly<T>` 已移除，请改用双层 `const`（`const T` / `weak<const C>`）。
+
 <!-- docs-navigation -->
 
 ---

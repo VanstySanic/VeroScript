@@ -15,7 +15,6 @@ Use JDK/JVM 21, Gradle 9.5.0, Kotlin 2.4.0 and IntelliJ Platform plugin 2.19.0. 
 
 [Standards](../../../../../../../../Resources/Docs/Standards/en-US/GENERAL.md)
 
-
 Native regressions cover `std::memory` namespace/member completion, source spelling, hover, diagnostics and unchanged semantic-token delta. DAP tests use the plugin's LSP4J transport to expand buffers/views and watches, reject inspection-field writes, and verify identity preservation with reference invalidation after stepping. Metadata numbers remain protocol strings; `variablesReference` is an opaque handle, not a memory address.
 
 For variables with child counts, request bounded DAP pages and end expansion on a short response. Without counts, fetch one complete snapshot and page it locally; a 100-item response alone is not evidence of paging support. Gate both asynchronous responses and cached-page callbacks on the current pause generation and node lifetime. Regression tests cover empty lists, 99/100/101/250 children, short responses, resumed snapshots and a real 100-element Runtime array.

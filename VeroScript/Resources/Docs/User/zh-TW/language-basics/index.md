@@ -11,15 +11,16 @@
 - [`std` 標準命名空間](standard-namespace.md)：內建類型、執行階段函式及其相容別名的完整清單。
 - [模組](modules.md)：模組匯入、匯出、重新匯出和函式庫套件匯入。
 - [預處理器](preprocessor.md)：巨集、條件編譯、字串化、標記拼接和模組包含。
+- [註記與原始碼中繼資料](annotations.md)：宣告、列舉成員與參數的前置註記以及反射原始碼中繼資料。
 
 ## 值和類型
 
 - [字面量](literals.md)：整數、浮點數、字串、寬字串、布林值和空值。
 - [資料型別](data-types.md)：內建型別、固定寬度整數、容器型別和型別推導。
 - [值工具類型](value-utility-types.md)：optional、weak、共享結構體控制代碼和映射項目 pair。
-- [變數](variables.md)：變數宣告、初始化、賦值、引用現有值。
-- [常數](constants.md)：`const` 變數與常數成員。
-- [型別與特殊宣告](declarations.md)：`using`、`typedef`、`= default` 與 `= delete`。
+- [變數](variables.md)：變數宣告、初始化、確定賦值、賦值與引用現有值。
+- [常數](constants.md)：`const` 變數、兩級 `const` 控制代碼與常數成員。
+- [型別與特殊宣告](declarations.md)：`using`、`typedef Type Alias;`、泛型型別別名、`= default` 與 `= delete`。
 - [結構體](structs.md)：值類型、欄位、方法、建構和結構體複製語意。
 - [類別](classes.md)：共享身分、成員存取、建構、繼承和虛擬方法。
 - [介面](interfaces.md)：方法契約、預設實作、介面繼承和型別轉換。
@@ -41,8 +42,6 @@
 - [函式](functions.md)：函式宣告、參數、傳回值、預設參數和重載。
 - [Lambda 和函式值](lambdas.md)：函式型別、Lambda 運算式、擷取與參考參數。
 - [控制流程](control-flow.md)：條件、循環、`switch`、跳躍與傳回。
-
-[註記與原始碼中繼資料](annotations.md)
 
 <!-- docs-navigation -->
 

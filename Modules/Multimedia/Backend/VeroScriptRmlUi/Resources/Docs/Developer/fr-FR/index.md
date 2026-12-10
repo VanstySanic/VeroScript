@@ -6,7 +6,6 @@ Ce module maintient l’adaptateur GUI de rendu, de disposition et de saisie et 
 
 Les frontières communes des fournisseurs, les reconstructions requises, les vérifications et les ressources légales sont décrites dans [Maintenance multimédia](../../../../../../../../Resources/Docs/Developer/fr-FR/multimedia.md).
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/fr-FR/index.md)

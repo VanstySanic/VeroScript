@@ -736,6 +736,118 @@ namespace
 		    "factory adopted an existing markup subtree");
 		Require(FMarkupProgram::Find(Existing, "part") == Part, "rejected subtree changed the original scope");
 	}
+
+	void CheckResourceSnapshotSwitchAndRollback()
+	{
+		std::string Error;
+		auto Context = FContext::Create(std::make_unique<FBackend>(), {200, 100, 1}, Error);
+		Require(bool(Context), Error);
+
+		// Helper to resolve relative URLs from stylesheet source identity.
+		FResourceResolver ResolveResource = [](const std::string& Requester, const std::string& Ref, std::string& Out, std::string&)
+		{
+			Out = "snap:" + Requester + "->" + Ref;
+			return true;
+		};
+
+		FMarkupDiagnostic Diag;
+		auto SheetV1 = FStyleSheet::Compile({"styles/theme.vswcss", ".hero { background-image: url(\"hero.png\"); gap: 8px; }"}, Diag, ResolveResource);
+		Require(bool(SheetV1), Diag.Message);
+
+		auto Root = FWidget::Create();
+		Require(Root->SetClasses({"hero"}, Error), Error);
+		Require(Root->AttachStyleSheet(77, SheetV1, Error), Error);
+		Require(Context->SetRoot(Root, Error), Error);
+
+		const std::vector<std::uint8_t> PngV1{0x89u, 'P', 'N', 'G', '\r', '\n', 0x1au, '\n', 'V', '1'};
+		const std::vector<std::uint8_t> PngV2{0x89u, 'P', 'N', 'G', '\r', '\n', 0x1au, '\n', 'V', '2'};
+		const std::vector<std::uint8_t> BadBytes{'N', 'O', 'T', '-', 'P', 'N', 'G'};
+		const std::string HeroId = "snap:styles/theme.vswcss->hero.png";
+
+		auto MakeReader = [&](std::vector<std::uint8_t> Payload) -> FResourceReader
+		{
+			return [HeroId, Payload = std::move(Payload)](const std::string& Id, std::vector<std::uint8_t>& Out, std::string& Err)
+			{
+				if (Id != HeroId)
+				{
+					Err = "gui.resource_not_found: " + Id;
+					return false;
+				}
+				Out = Payload;
+				return true;
+			};
+		};
+		auto ValidatePng = [](const std::string&, const std::vector<std::uint8_t>& Bytes, std::string& Err)
+		{
+			if (Bytes.size() < 8 || Bytes[0] != 0x89u || Bytes[1] != 'P' || Bytes[2] != 'N' || Bytes[3] != 'G')
+			{
+				Err = "gui.image_decode_failed: invalid PNG header";
+				return false;
+			}
+			return true;
+		};
+
+		Require(Context->SetResourceReader(MakeReader(PngV1), Error), Error);
+		Require(Context->Update(0, Error), Error);
+		{
+			// Current & newly opened pages both read V1.
+			std::vector<std::uint8_t> ReadBytes;
+			Require(Context->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV1, "initial snapshot must read V1");
+			Require(Number(Root) == 8, "initial stylesheet must apply gap=8px");
+		}
+
+		// 1. Valid candidate switch (V2 image + updated stylesheet V2): both current and newly opened pages see V2.
+		auto SheetV2 = FStyleSheet::Compile({"styles/theme.vswcss", ".hero { background-image: url(\"hero.png\"); gap: 12px; }"}, Diag, ResolveResource);
+		Require(bool(SheetV2), Diag.Message);
+		FContext::FResourceSnapshotSwitch SwitchV2;
+		SwitchV2.Reader = MakeReader(PngV2);
+		SwitchV2.RequiredResources = {HeroId};
+		SwitchV2.ValidateResource = ValidatePng;
+		SwitchV2.StyleReplacements = {{77, "styles/theme.vswcss", SheetV2}};
+		Require(Context->SwitchResourceSnapshot(std::move(SwitchV2), Error), Error);
+		Require(Context->Update(0.016, Error), Error);
+		{
+			std::vector<std::uint8_t> ReadBytes;
+			Require(Context->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV2,
+			    "committed switch must serve V2 to current and newly opened pages");
+			Require(Number(Root) == 12, "committed stylesheet replacement must apply to current page");
+		}
+
+		// 2. Rejected candidate (corrupt image decode failure): current & newly opened pages stay on V2!
+		auto SheetV3 = FStyleSheet::Compile({"styles/theme.vswcss", ".hero { background-image: url(\"hero.png\"); gap: 16px; }"}, Diag, ResolveResource);
+		Require(bool(SheetV3), Diag.Message);
+		FContext::FResourceSnapshotSwitch BadImageSwitch;
+		BadImageSwitch.Reader = MakeReader(BadBytes);
+		BadImageSwitch.RequiredResources = {HeroId};
+		BadImageSwitch.ValidateResource = ValidatePng;
+		BadImageSwitch.StyleReplacements = {{77, "styles/theme.vswcss", SheetV3}};
+		Require(!Context->SwitchResourceSnapshot(std::move(BadImageSwitch), Error) &&
+		        Error.find("image_decode_failed") != std::string::npos,
+		    "corrupt image decode must reject candidate switch");
+		Require(Context->Update(0.032, Error), Error);
+		{
+			std::vector<std::uint8_t> ReadBytes;
+			Require(Context->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV2,
+			    "rejected corrupt-image candidate must keep V2 snapshot");
+			Require(Number(Root) == 12, "rejected corrupt-image candidate must not mutate current page style");
+		}
+
+		// 3. Rejected candidate (invalid stylesheet scope/replacement): rollback keeps V2 snapshot intact!
+		FContext::FResourceSnapshotSwitch BadStyleSwitch;
+		BadStyleSwitch.Reader = MakeReader(PngV1);
+		BadStyleSwitch.RequiredResources = {HeroId};
+		BadStyleSwitch.ValidateResource = ValidatePng;
+		BadStyleSwitch.StyleReplacements = {{999, "styles/missing.vswcss", SheetV3}};
+		Require(!Context->SwitchResourceSnapshot(std::move(BadStyleSwitch), Error),
+		    "invalid style replacement must reject candidate switch");
+		{
+			std::vector<std::uint8_t> ReadBytes;
+			Require(Context->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV2,
+			    "rejected style candidate must keep V2 snapshot");
+		}
+
+		Require(Context->Close(Error), Error);
+	}
 } // namespace
 
 int main()
@@ -753,6 +865,7 @@ int main()
 		CheckFiles();
 		CheckImageReferences();
 		CheckNativeFactories();
+		CheckResourceSnapshotSwitchAndRollback();
 		CheckDescendantSelectors();
 		std::cout << "GUI markup, style, scope and input contracts passed\n";
 		return 0;

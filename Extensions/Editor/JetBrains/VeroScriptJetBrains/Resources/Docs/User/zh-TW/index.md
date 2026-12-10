@@ -68,7 +68,6 @@ attach/domain 可填預期執行域 ID，不需本機 Runtime 或目前檔案。
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/zh-TW/debugging.md)
 
-
 ## 受管理記憶體
 
 使用配套的目前 Runtime 工具時，`std::memory` 的補全、懸停與語意著色由 LSP 提供。暫停除錯後，在變數或監看中展開 buffer 或 view，可查看 `[byte_length]`、buffer 的 `[object_id]` 及可用位址。檢查項目唯讀，位址僅為暫時觀察值；外掛不提供任意記憶體讀寫。繼續執行後變數參照失效，需在新的暫停位置重新展開。

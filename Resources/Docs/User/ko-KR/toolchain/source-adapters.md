@@ -12,11 +12,13 @@ Node.js 18 이상을 사용합니다. Node.js 프로세스에 맞는 `veroscript
 
 `veroscript-js transpile`은 기본적으로 네이티브 SDK로 결과를 검증합니다. 소스 변환만 하려면 `--no-check`를 사용합니다. `bindgen --catalog`에도 네이티브 SDK가 필요합니다.
 
+Android(API 26+, `arm64-v8a` / `x86_64`, 16 KiB 페이지 정렬) 및 iOS(15.1+, `arm64` 기기 및 `arm64` / `x86_64` 시뮬레이터) 모바일 임베딩에는 Bytecode VM 백엔드를 사용하는 공용 React Native 0.76+ Turbo Native Module(JSI) 패키지 `veroscript-react-native`(`VeroScriptJavaScriptMobile`)를 사용합니다.
+
 <a id="typescript"></a>
 
 ## TypeScript
 
-Node.js 18.3 이상을 사용합니다. 이식 가능한 `veroscript-typescript` npm 아카이브를 설치합니다. 임베딩하려면 호스트에 맞는 같은 릴리스의 네이티브 `veroscript` 아카이브도 설치합니다. 프런트엔드, 트랜스파일러 및 바인딩 생성기 진입점은 애드온 없이 사용할 수 있습니다. Node.js 프로젝트는 `NodeNext` 모듈 해석을 사용합니다.
+Node.js 18.3 이상을 사용합니다. 이식 가능한 `veroscript-typescript` npm 아카이브를 설치합니다. 데스크톱 임베딩에는 호스트에 맞는 같은 릴리스의 네이티브 `veroscript` 아카이브도 설치합니다. Android 및 iOS 모바일 임베딩에서는 TypeScript 선언과 도구를 공용 `veroscript-react-native` 패키지와 함께 사용합니다. 프런트엔드, 트랜스파일러 및 바인딩 생성기 진입점은 네이티브 런타임 없이 사용할 수 있습니다. Node.js 프로젝트는 `NodeNext` 모듈 해석을 사용합니다.
 
 `vs-typescript aot`에 `.vs`를 입력하고 `--generator`로 호스트의 `VeroScriptTypeScriptAot` 실행 파일을 전달합니다. 해당 호스트용 TypeScript Tools 아카이브가 제공되면 이를 사용합니다.
 
@@ -28,6 +30,8 @@ Node.js 18.3 이상을 사용합니다. 이식 가능한 `veroscript-typescript`
 
 호스트용 Lua SDK 아카이브를 풀고 부호 있는 64비트 정수와 배정밀도 실수를 사용하는 PUC Lua 5.4를 사용합니다. `share/lua/5.4/?.lua`를 `LUA_PATH`에, `lib/lua/5.4/?.dll` 또는 `lib/lua/5.4/?.so` 같은 네이티브 모듈 패턴을 `LUA_CPATH`에 추가한 뒤 `require("veroscript")`로 로드합니다. Windows에서는 SDK의 `bin/VeroScriptLuaInterpreter.exe`를 사용해 인터프리터와 모듈이 같은 Lua DLL을 쓰도록 하세요.
 
+Android(API 26+, `arm64-v8a` / `x86_64`) 및 iOS(15.0+, `arm64` 기기 및 `arm64` / `x86_64` 시뮬레이터) 모바일 임베딩에서는 CMake로 `VeroScriptLua`를 정적 구성(`-DVEROSCRIPT_LUA_STATIC=ON`, `-DVEROSCRIPT_LUA_SOURCE_DIR=<lua-5.4-src>`, `-DCMAKE_PREFIX_PATH=<VeroScriptInteropMobileSDK>`)하고 `VeroScript::VeroScriptLua`를 링크한 뒤 각 `lua_State*`에 `luaL_requiref(L, "veroscript", luaopen_veroscript, 0)` 또는 `veroscript_lua_register_module(L, stdlib_dir, localization_dir)`로 모듈을 등록합니다. Android에서는 16 KiB ELF 페이지 정렬을 위해 `-Wl,-z,max-page-size=16384`를 지정해 링크하세요.
+
 Lua 소스를 처리하려면 `lua "<sdk>/share/lua/5.4/vs-lua.lua"`에 `check`, `transpile` 또는 `bindgen`을 전달합니다. 이 도구는 Lua 5.4를 사용합니다. CMake AOT 도우미는 호환 VeroScript CLI도 필요하며 네이티브 출력을 빌드하려면 C++ 컴파일러가 필요합니다.
 
 <a id="rust"></a>
@@ -36,15 +40,23 @@ Lua 소스를 처리하려면 `lua "<sdk>/share/lua/5.4/vs-lua.lua"`에 `check`,
 
 Rust 1.85 이상을 사용합니다. 이식 가능한 Cargo SDK를 풀고 `VeroScriptRust`를 경로 의존성으로 사용합니다. 대응하는 네이티브 Interop SDK를 준비하고 `VEROSCRIPT_INTEROP_LIB_DIR`로 라이브러리 디렉터리를 지정합니다. `VEROSCRIPT_INTEROP_STATIC_ARCHIVE`로 특정 정적 아카이브를 지정할 수 있습니다. 개별 `.crate` 파일은 Cargo 레지스트리 아카이브 형식입니다.
 
+Bytecode VM 백엔드 기반의 Android(`aarch64-linux-android` / `arm64-v8a`, `x86_64-linux-android` / `x86_64`, API 26+) 및 iOS(`aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`, iOS 15.0+) 모바일 임베딩에서는 압축을 푼 모바일 Interop SDK 디렉터리를 `VEROSCRIPT_MOBILE_SDK_DIR`에 설정합니다. `veroscript-sys`가 대응 슬라이스를 선택해 정적 링크 클로저(`VeroScriptInterop`, `VeroScriptCpp`, `VeroScriptBytecodeVm`, `VeroScript`)와 대상 C++ 런타임(Android는 `c++_shared`, iOS는 `c++`)을 링크합니다. Android에서는 일치하는 `libc++_shared.so`를 함께 패키징하고 `-Wl,-z,max-page-size=16384`를 전달해 16 KiB ELF/ZIP 정렬을 유지하세요. Rust SDK에는 Android/iOS용 `MobileEmbedding` 샘플 크레이트가 포함되어 있습니다.
+
 압축을 푼 Cargo 작업 공간에서 `cargo --config .cargo/config.toml install --offline --locked --path VeroScriptRustTools`를 실행하면 `veroscript-rust`가 설치됩니다. Rust 소스를 검사하고 바인딩을 생성하며 지원되는 Rust 소스를 트랜스파일합니다. `aot`에는 호스트의 `--generator`와 배포 `--target`도 필요합니다.
 
 <a id="visual-basic"></a>
 
 ## Visual Basic
 
-릴리스 NuGet 패키지에서 `VeroScript.VisualBasic`을 추가하고 대응하는 `VeroScript.CSharp` 패키지를 피드에 준비합니다. 데스크톱 라이브러리는 .NET 8과 9를 대상으로 합니다. 대응하는 네이티브 Interop SDK를 사용하고, 필요할 경우 `VEROSCRIPT_INTEROP_LIBRARY`에 라이브러리의 절대 경로를 지정합니다. 임베딩 예제는 호환 VM 라이브러리를 첫 번째 인수로 받습니다.
+릴리스 NuGet 패키지에서 `VeroScript.VisualBasic`을 추가하고 대응하는 통합 `VeroScript.CSharp` 패키지를 피드에 준비합니다. 패키징된 라이브러리는 Interop ABI `0x00000102`로 데스크톱(`.NET 8`, `.NET 9`)과 모바일(`net10.0-android`: Android API 26+ `arm64-v8a` / `x86_64`, `net10.0-ios`: iOS 15.0+ `arm64` 기기 및 시뮬레이터)을 모두 대상으로 합니다. 데스크톱에서는 대응하는 네이티브 Interop SDK를 사용하고 필요 시 `VEROSCRIPT_INTEROP_LIBRARY`에 라이브러리 절대 경로를 지정합니다. 임베딩 예제는 호환 VM 라이브러리를 첫 번째 인수로 받습니다.
 
 `VeroScript.VisualBasicTools` NuGet 패키지를 .NET 도구로 설치하면 `analyze`, `bind`, `transpile`, `aot`를 제공하는 `vs-vb`를 사용할 수 있습니다. AOT는 `--runtime`으로 대응하는 Runtime 실행 파일을 지정합니다. 생성 프로젝트의 기본은 `net8.0`입니다. 다른 호환 프레임워크가 필요한 경우 `--target-framework`를 설정합니다.
+
+<a id="java"></a>
+
+## Java
+
+JDK 17 이상(`--release 17`)을 사용하세요. 호스트용 데스크톱 Java SDK 아카이브(`win-x64`, `win-x86`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`)를 풀고 공용 JAR과 일치하는 네이티브 분류자 JAR(또는 명시적인 Interop `0x00000102` 및 Bytecode VM 라이브러리)을 함께 배포합니다. 함께 제공되는 `VeroScriptJavaTools` 호스트 아카이브에는 프런트엔드, BindGen, 트랜스파일러, AOT 이미터가 포함됩니다. 데스크톱 Java SDK는 모바일 배포판이 아니므로 Android에서는 전용 [Android SDK](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/ko-KR/index.md)를 사용하며 iOS에는 JVM 런타임이 없습니다. 자세한 내용은 [Java SDK 안내](../../../../../Extensions/Language/Java/Resources/Docs/User/ko-KR/index.md)를 참고하세요.
 
 <!-- docs-navigation -->
 

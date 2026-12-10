@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ は `SetJitBackendPath`、C は `vs_interop_session_set_jit_backend` と `vs_interop_session_get_jit_backend_info`、C# は `SetJitBackend` と `GetJitBackendInfo`、Python は `set_jit_backend` と `get_jit_backend_info` を使用します。実行ポリシーは別途指定します。ファクトリー、インスタンス、ワーカー、保持実行コードが必要とする間、モジュールはロードされたままです。
 
-公式パッケージ名と配布アーカイブの接頭辞は `vs-asmjit` です（例：`vs-asmjit-0.4.1-win-x64.zip`）。名前による選択で使うサービスのバックエンド ID は引き続き `asmjit` です。
+公式パッケージ名と配布アーカイブの接頭辞は `vs-asmjit` です（例：`vs-asmjit-0.5.1-win-x64.zip`）。名前による選択で使うサービスのバックエンド ID は引き続き `asmjit` です。
 
 <a id="jit-execution-diagnostics"></a>
 

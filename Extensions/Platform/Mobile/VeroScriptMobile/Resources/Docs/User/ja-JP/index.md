@@ -43,6 +43,15 @@ SDK は六言語 catalog を含みますが自動ロードしません。エン�
 
 VM の選択は `ExecutionBackend` と JIT から独立しています。`FSessionOptions.VmBackendPath` が空なら製品に明示的に組み込まれた静的 VM を保持します。指定時はネイティブライブラリのファイルまたはディレクトリの絶対パスが必要で、失敗時にフォールバックしません。Android の完全なコンストラクターは `vmBackendPath`、iOS は `VSMConfiguration.vmBackendPath` を提供し、iOS の既定は静的構成です。
 
+## マルチ言語モバイル組み込み
+
+C++、Android、iOS のネイティブホストに加え、以下のホスト言語でもモバイル組み込みを利用できます。
+
+- **C# / MAUI**: [Android および iOS 上の C# / MAUI](../../../../../../../Language/CSharp/Resources/Docs/User/ja-JP/mobile.md)（`net10.0-android` / `net10.0-ios` 向け `VeroScript.CSharp`）。
+- **Python**: [Android および iOS 上の Python](../../../../../../../Language/Python/Resources/Docs/User/ja-JP/mobile.md)（CPython 3.13/3.14 モバイル組み込み SDK）。
+- **JavaScript / TypeScript、Lua、Rust、Visual Basic**: [言語アダプター](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md)（`veroscript-react-native` による [JavaScript](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md#typescript)、静的 CMake の [Lua](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md#lua)、`veroscript-sys` の [Rust](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md#rust)、`net10.0-android` / `net10.0-ios` の [Visual Basic](../../../../../../../../Resources/Docs/User/ja-JP/toolchain/source-adapters.md#visual-basic)）。
+- **Java**: デスクトップ Java SDK はモバイル配布物ではありません。Android では [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/ja-JP/index.md) を使用してください。iOS には JVM ランタイムがありません。
+
 <!-- docs-navigation -->
 
 ---

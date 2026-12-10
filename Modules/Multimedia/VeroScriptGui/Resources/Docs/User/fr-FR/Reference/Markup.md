@@ -4,9 +4,7 @@
 
 Utilisez l’API publique `VeroScriptGuiMarkup.h` pour charger le balisage dans un arbre `FWidget` avec des propriétés typées et des événements routés, puis rattachez-le à un contexte existant. Texte, polices, images, dessin personnalisé et contrôles de base sont pris en charge. Le chargeur natif ne déclare que `Widget` par défaut ; utilisez la compilation VS avec Schema pour la bibliothèque de contrôles et ses propriétés/événements typés, ou fournissez explicitement des fabriques natives. Le format ne nécessite aucun moteur de mise en page ou de rendu particulier.
 
-## Chargement et syntaxe
-
-Lisez l’entrée avec `ReadMarkupFile`, définissez `FMarkupCompileOptions.Read`, puis appelez `FMarkupProgram::Compile` et `Create`. Passez la racine au `FContext` existant. `FMarkupDiagnostic::Format` décrit les erreurs. Les références `src` se résolvent relativement au fichier déclarant, indépendamment du répertoire de travail ; un `FMarkupReader` personnalisé peut employer des identités de modules ou de ressources opaques. `GetDependencies` expose les instantanés immuables des sources directement lues ; Core gère les imports VS transitifs. La compilation ne nécessite ni fenêtre ni GPU. Chaque `Create` produit des widgets et un état script indépendants. Les instances restent valides après la destruction du programme compilé. Rechargement et recompilation sont explicites ; aucune migration automatique d’état n’est fournie.
+## Chargement
 
 ```cpp
 #include "VeroScriptGuiMarkup.h"
@@ -45,31 +43,105 @@ bool LoadMarkupUi(const std::string& Entry,
 
 Rattachez la racine renvoyée à un `FContext` existant avec `SetRoot`, puis effectuez un `Update` réussi avant le rendu. La fonction de chargement ne crée ni fenêtre, ni périphérique, ni backend.
 
-Syntaxe XML sensible à la casse : UTF-8, une racine, attributs entre guillemets, commentaires, CDATA et entités XML/numériques. bind: et on: sont intégrés sans xmlns. Tout widget enregistré peut être racine et contenir plusieurs enfants.
+L’hôte choisit le chemin d’entrée. Les références `src` internes se résolvent relativement au fichier déclarant, indépendamment du répertoire de travail ; un `FMarkupReader` personnalisé peut employer des identités de modules ou de ressources opaques. `GetDependencies` expose les instantanés immuables des sources directement lues ; Core gère les imports VS transitifs. La compilation ne nécessite ni fenêtre ni GPU. Chaque `Create` produit des widgets et un état script indépendants. Les instances survivent au programme compilé. Rechargement et recompilation sont explicites ; aucune migration automatique d’état n’est fournie.
 
-La racine accepte plusieurs import/style et au plus un script. Les styles utilisent src ou du contenu intégré. Une racine ordinaire décrit une instance ; component exige type et un template, avec mark/base/id facultatifs. Le nom court du type et son mark sont utilisables comme balises. base accepte un composant ML importé ou une fabrique native ; les cycles sont rejetés.
+Les chemins de fichiers passés en chaînes sont en UTF-8. Lorsque des sources MSVC ou des macros générées contiennent des chemins non-ASCII, compilez ces sources avec `/utf-8`.
 
-Les propriétés acceptent leur nom original et leur Mark, sans double source pour la même propriété. id/class restent en minuscules en ML ; leurs valeurs sont sensibles à la casse. Chaque template possède un espace privé d'ID, de styles et de script. Find(componentRoot, id) y accède. Les enfants ajoutés au site d'utilisation conservent leur portée de déclaration. Les sous-arbres internes des fabriques natives sont privés aussi ; AddChild ultérieur n'enregistre pas automatiquement une portée ML.
+## Balisage et composants
 
-Un attribut ordinaire fixe une valeur. `bind:gap="{ Count + 1 }"` ou un nom de méthode installe un getter ; `on:pointer-down="{ Count = Count + 1; }"` ou un nom installe un gestionnaire. Les contrôles/propriétés/événements inconnus, le texte brut et les syntaxes non prises en charge produisent un diagnostic.
+- UTF-8, une seule racine, syntaxe XML sensible à la casse, attributs entre guillemets, commentaires, CDATA, cinq entités XML nommées et entités numériques. `bind:` et `on:` sont intégrés ; ne déclarez pas `xmlns`.
+- Tout widget enregistré peut être la racine d’instance ordinaire. Chaque widget peut contenir plusieurs enfants ; balises appariées et auto-fermantes sont équivalentes.
+- Directives racine : plusieurs `import`/`style`, au plus un `script`. Les imports `.vswml` doivent contenir des composants ; les imports `.vs` contiennent du script. Les styles acceptent `src` ou du contenu en ligne. Les directives imbriquées dans des widgets sont rejetées.
+- Les noms originaux de propriétés et leurs Marks fonctionnent, par exemple `Width`/`width`, `HitTest`/`hit-test` ; les doubles orthographes pour une même propriété sont rejetées. ML réserve `id` et `class` en minuscules ; leurs valeurs sont sensibles à la casse.
+- Les attributs ordinaires sont des littéraux fixes. `bind:gap="ReadGap"` ou `bind:gap="{ Count + 1 }"` installe un getter. `on:pointer-down="Increment"` ou `on:pointer-down="{ Count = Count + 1; }"` installe un gestionnaire. Le code entre accolades utilise des expressions/instructions VS normales.
 
-## Styles et scripts
+```xml
+<Widget id="root">
+    <import src="card.vswml" />
+    <style src="page.vswcss" />
+    <preview-card id="first"><Widget Height="20px" /></preview-card>
+    <PreviewCard id="second" />
+</Widget>
+```
 
-Sélecteurs : type/Mark, *, classe, ID, composés, descendant, >, listes ; états root, hover, active, focus, focus-within, disabled, checked, read-only. Priorité : défaut → thème → template → utilisation → valeur/getter local. Dans une portée : spécificité, puis ordre source. SetTheme, SetClasses et SetId affectent Update suivant. Set remplace le getter ; Clear révèle le style/défaut courant. Les erreurs ne deviennent pas des valeurs par défaut. La priorité des portées passe avant la spécificité entre portées. `FMarkupProgram::SetTheme` définit ou retire le thème du runtime des instances. Seules les propriétés autorisées pour les styles sont acceptées en CSS. Les propriétés de base exposent des getters ; les schémas GuiProperty distinguent les valeurs simples des propriétés Attribute liables sur les contrôles concrets.
+```xml
+<!-- card.vswml -->
+<component type="Demo::PreviewCard" mark="preview-card" base="Widget">
+	<template><Widget id="content" Height="40px" /></template>
+	<style>:root { padding: 8px; } #content { background-color: #4080c0; }</style>
+</component>
+```
 
-Longueurs : nombre, px/dp, %, auto ; padding : une à quatre longueurs positives ou nulles. Les couleurs sRGB sont converties en RGBA linéaire. Les variables héritent des valeurs calculées du parent et acceptent var/fallback ; cycles, absence et types incorrects sont diagnostiqués avec leur source. L'héritage des variables reste dans un même runtime ML ; la typographie hérite comme décrit ci-dessous, les autres propriétés ordinaires n'adoptent pas les règles HTML. !important, règles @, sélecteurs frères/attributs, animations CSS et RCSS arbitraire sont rejetés. Les états se mettent à jour dans Update ; transmettre annulations, perte de focus et réinitialisations Platform.
+`type` est le nom de type VS qualifié ; son nom court et le `mark` facultatif servent de balises. Un composant possède exactement un `template`. `base` peut désigner un composant ML importé ou une fabrique native enregistrée. Modèles et styles se déploient de la base vers le dérivé ; la récursion est rejetée. Il s’agit d’héritage de modèles au niveau frontal, et non du protocole complet d’export/héritage de classes VS/ML arbitraires.
 
-Le ML/CSS statique ne dépend que de Gui. Activer VEROSCRIPT_GUI_SCRIPTING=ON, lier VeroScript::GuiScript, configurer FMarkupScriptOptions.Engine et passer MakeMarkupScriptFactory à Create. Le SDK C++ Runtime/Core doit correspondre. Un script intégré déclare les membres de l'état par instance ; une page ordinaire peut utiliser `<script src="logic.vs" type="App::Logic" />`. L'arbre est complet avant la construction du script et l'installation des liaisons ; montage et première mise en page restent à effectuer. Une page reçoit son propre objet d’état. L’état d’un composant dérive de `VS::Gui::Widget` et représente sa racine native existante. Les constructeurs peuvent consulter les `elements` déjà initialisés, mais doivent attendre la première mise à jour pour le montage et la mise en page.
+Les modèles de composants disposent d’espaces privés d’ID, de styles et de script. Les pages voient la racine du composant, pas ses éléments internes. `FMarkupProgram::Find(componentRoot, "content")` interroge la portée du composant. Les enfants ajoutés au site d’utilisation conservent leur portée de déclaration. Les enfants internes existants des fabriques natives sont également privés. Un `AddChild` natif arbitraire après création n’ajoute pas automatiquement l’appartenance à une portée ML. Les ID dupliqués échouent, y compris lors de changements d’ID atomiques.
 
-Pour cette API native, l’hôte peut aussi fournir un `IMarkupScriptContext` comme troisième argument de `FMarkupProgram::Create`, à la place d’un bloc script. Ces deux sources de contexte ne se combinent pas ; un composant utilise son propre contexte.
+## Styles et propriétés
 
-Noms intégrés : self, context, elements ; événements : sender, event, arg0/arg1. Le contexte externe respecte les droits d'accès et le masquage local VS. elements.Find peut être nul, Require échoue si absent. Les méthodes nommées exigent @GuiMethod avec Mark facultatif ; les noms d’annotation GUI et leurs options ignorent la casse ASCII, mais les annotations Core restent sensibles à la casse par défaut. La réflexion `find_arguments(name)` exige toujours le nom exact enregistré ; les valeurs Mark restent sensibles à la casse. Gestionnaires routés void : sans argument, Event, Widget sender, ou les deux. Event conserve les données d'entrée et des références faibles ; les méthodes de propagation/action par défaut ne sont valides que pendant la distribution synchrone.
+```css
+:root { --space: 8px; layout: vertical; padding: 12px; gap: var(--space); }
+preview-card { height: 80px; background-color: #203040; }
+#first { padding: 10px 12px; }
+Widget > .accent { width: 50%; }
+preview-card:hover { background-color: #4080c0; }
+```
 
-attribute.vs, std::attribute.get/set et localisation/formatage Core s'utilisent par appels VS ordinaires ; Text et les contrôles de saisie sont disponibles. Les chaînes ML ne deviennent pas implicitement des clés de localisation ; lier le texte à des appels ordinaires de localisation/formatage Core. Les catalogues publiés ModuleEnvironment restent inchangés et sont composés avec Gui. Opérations sur le thread propriétaire ; appeler CollectMarkupScripts avant arrêt si la dernière référence a été libérée ailleurs.
+Sélecteurs : type original/Mark, `*`, `.class`, `#id`, composés, descendant, `>`, listes séparées par des virgules ; états : `:root`, `:hover`, `:active`, `:focus`, `:focus-within`, `:disabled`, `:checked`, `:read-only`. Les états se rafraîchissent dans `Update` après la distribution des entrées. Transférez les événements Platform normalisés d’annulation, de focus/cycle de vie et de réinitialisation ; une réinitialisation efface l’état GUI.
 
-Les fabriques natives doivent retourner des widgets neufs sur le thread propriétaire, descendants compris ; les nœuds déjà initialisés ou associés au ML sont rejetés. Les expressions/blocs de liaison réservent `self`, `context`, `elements`, `sender`, `event`, `arg0`, `arg1` : variables locales, paramètres lambda, variables foreach/catch et alias de type locaux ne peuvent pas les redéclarer.
+Priorité : défaut → thème → styles du modèle → styles d’utilisation → littéral/getter local. Dans une portée, on compare la spécificité ID, classe/état et type, puis l’ordre source. La priorité des portées passe avant la spécificité entre portées. `FMarkupProgram::SetTheme` définit/retire le thème du runtime des instances. `SetClasses`/`SetId` affectent la mise à jour suivante. Seules les propriétés autorisées pour les styles sont acceptées en CSS. Les propriétés de base exposent des getters ; le compilateur utilise les schémas `GuiProperty` pour distinguer les valeurs simples des propriétés `Attribute` liables sur les contrôles concrets.
 
-Les contrôles de base, collections, navigation et dialogues modaux sont disponibles. Le CLI avec GUI fournit `gui-check`, `gui-compile` et `gui-preview` ; consultez le [guide du framework](Framework.md) pour les commandes, les schémas et les fabriques typées. Utilisez les exemples de [compteur](../../../../Examples/Markup/counter.vswml), de [composant](../../../../Examples/Markup/card.vswml) et de [style partagé](../../../../Examples/Markup/layout.vswcss), fournis avec la documentation Resources intégrée. Ne supposez pas qu’une archive SDK fonctionnelle contient un dossier d’exemples.
+| Noms originaux | Marks CSS | CSS autorisé |
+| --- | --- | --- |
+| Width, Height, Padding, Gap | width, height, padding, gap | Oui |
+| Layout, Visibility, Opacity, Background | layout, visibility, opacity, background-color | Oui |
+| HitTest, Enabled, Focusable | hit-test, enabled, focusable | Non ; ML/configuration locale uniquement |
+
+Les longueurs acceptent nombres, `px`/`dp`, pourcentages et `auto`, selon la validation de la propriété. Padding accepte une à quatre longueurs en pixels positives ou nulles. Background accepte le RGB/RGBA hexadécimal, `rgb`/`rgba` et les couleurs nommées de base, convertissant le sRGB en RGBA linéaire natif. L’analyse ne modifie pas la locale du processus. Les propriétés personnalisées héritent des valeurs calculées du parent et prennent en charge `var(--name, fallback)` avec replis imbriqués. Variables manquantes, cycles et types résultants invalides indiquent leur position source. L’héritage des variables reste dans un même runtime ML ; la typographie hérite comme décrit ci-dessous, tandis que les autres propriétés ordinaires n’adoptent pas les règles d’héritage HTML.
+
+Sélecteurs non pris en charge, RCSS arbitraire, `!important`, règles `@` et animations CSS sont diagnostiqués. Contrôles/propriétés/événements inconnus et nœuds texte bruts sont des erreurs. `Set` remplace un getter local ; `Clear` supprime la source locale et révèle le style/défaut courant sans restaurer un ancien getter. Les erreurs de getter font échouer la mise à jour.
+
+## Scripts VS facultatifs
+
+Compilez avec `-DVEROSCRIPT_GUI_SCRIPTING=ON` et liez `VeroScript::GuiScript`. Il réutilise la cible `VeroScriptCpp` de l’hôte ou trouve le SDK C++ Runtime correspondant via `CMAKE_PREFIX_PATH`. Le balisage/les styles statiques ne nécessitent aucune dépendance Core. Configurez `FMarkupScriptOptions.Engine` comme pour une intégration VS ordinaire, puis passez `MakeMarkupScriptFactory(options)` à `Program->Create`.
+
+```xml
+<Widget>
+    <script><![CDATA[
+    public:
+        int64 Count = 0;
+        @GuiMethod(Mark = "increment")
+        void Increment()
+        {
+            Count = Count + 1;
+        }
+    ]]></script>
+    <Widget id="bar" Height="32px"
+            bind:width="{ VS::Gui::Length::Percent(20 + cast&lt;double&gt;(Count % 8) * 10) }"
+            on:pointer-down="increment" />
+</Widget>
+```
+
+Le script en ligne contient des membres de classe. Les pages reçoivent un objet d’état indépendant ; l’état d’un composant dérive de `VS::Gui::Widget` et référence sa racine native existante. L’arbre complet est construit avant la construction de l’état script puis l’installation des getters/événements. Les constructeurs peuvent consulter les `elements` initialisés, mais montage et mise en page ne sont pas encore terminés. Les liaisons se rafraîchissent à chaque `Update` selon les règles habituelles de cache, de dépendances et de lecture seule.
+
+Une page ordinaire peut utiliser `<script src="logic.vs" type="App::Logic" />`. Le `context` généré est une instance de cette classe. Les membres publics non qualifiés s’y résolvent, les variables locales les masquent normalement et les règles d’accès VS s’appliquent. Les expressions sans état fonctionnent sans bloc script. L’hôte peut fournir un `IMarkupScriptContext` comme troisième argument de `Create` à la place d’un bloc script ; les deux ne peuvent pas coexister. Les composants utilisent leur propre contexte.
+
+Les noms intégrés sont `self`, `context`, `elements` ; les gestionnaires reçoivent aussi `sender`, `event`, `arg0`/`arg1`. Le contexte en ligne est l’état courant ; le `this` d’un composant expose les méthodes de base `GetX`/`SetX`/`ClearX`. `elements.Find(id)` peut renvoyer nul ; `Require(id)` échoue s’il manque. Les vues retiennent les widgets faiblement. Les méthodes nommées exigent `@GuiMethod` ; nom original et Mark facultatif fonctionnent tous deux. Les noms d’annotation GUI et leurs options ignorent la casse ASCII ; les annotations Core restent sensibles à la casse par défaut, et `find_arguments(name)` compare exactement le nom enregistré. Les valeurs Mark restent sensibles à la casse. Les gestionnaires routés acceptent zéro argument, `Event`, `Widget` sender, ou sender plus `Event` ; les signatures incompatibles/ambiguës échouent. Les gestionnaires routés renvoient `void`. Les délégués `GuiEvent` personnalisés conservent leurs types déclarés via le compilateur.
+
+`Event` expose Target/CurrentTarget, X/Y/DeltaX/DeltaY/Pressure, Type/Key/ScanCode/Button/Modifiers/Buttons, PointerId/DeviceId/WindowId/TimestampNanoseconds, Text/SelectionStart/SelectionLength, Repeat/Synthetic. Les valeurs numériques suivent les contrats Platform. `StopPropagation`, `StopImmediatePropagation` et `PreventDefault` ne sont valides que pendant la distribution synchrone. Un événement conservé garde des données d’entrée et des références faibles, non une pile native empruntée.
+
+Les expressions ordinaires de la bibliothèque standard fonctionnent : après import d’`attribute.vs`, `{ Value.get() }` lit un `std::attribute<double>` et un événement peut appeler `Value.set(...)` pour la mise à jour suivante. Localisation et formatage utilisent les appels VS ordinaires et les services Core ; `Text` et les contrôles éditables sont disponibles ; aucune syntaxe implicite de clé de localisation ML n’existe.
+
+Les directives `import` ML utilisent le lecteur fourni ; `ReadMarkupFile` ne résout que des références relatives au système de fichiers. Pour importer une bibliothèque standard depuis ML, fournissez un lecteur adapté ou effectuez l’import Core normal dans un fichier VS externe.
+
+La configuration du moteur conserve les règles habituelles de durée de vie d’intégration. Les catalogues `ModuleEnvironment` existants sont composés avec Gui sans muter l’environnement publié ; les conflits sont des erreurs. Compilation, création, appels et destruction s’effectuent sur le thread propriétaire. Si un état script est libéré ailleurs, appelez `CollectMarkupScripts` sur son thread créateur avant d’arrêter l’hôte.
+
+Les fabriques natives doivent retourner des widgets neufs sur le thread propriétaire, descendants compris ; les nœuds déjà initialisés ou associés au ML sont rejetés. Les expressions/blocs de liaison réservent `self`, `context`, `elements`, `sender`, `event`, `arg0` et `arg1` : variables locales, paramètres lambda, variables foreach/catch et alias de type locaux ne peuvent pas les redéclarer.
+
+## Périmètre pris en charge
+
+Les schémas GuiWidget/GuiProperty/GuiEvent, builders, artefacts compilés, imports ML directs et aperçu CLI sont disponibles. Les contrôles de base, collections, navigation et dialogues modaux sont fournis. Les compagnons d’éditeur sont documentés séparément. La CLI avec GUI enregistre `gui-check`, `gui-compile` et `gui-preview` ; consultez le [guide du framework](Framework.md) pour les commandes et les fabriques typées. Les fonctionnalités non prises en charge ne basculent jamais silencieusement vers HTML/RML.
+
+Utilisez les exemples de [compteur](../../../../Examples/Markup/counter.vswml), de [composant](../../../../Examples/Markup/card.vswml) et de [style partagé](../../../../Examples/Markup/layout.vswcss). Ces exemples sont inclus dans la documentation Resources intégrée ; ne supposez pas qu’une archive SDK fonctionnelle contient un dossier d’exemples.
 
 ## Valider un candidat ou remplacer une feuille de style en C++
 

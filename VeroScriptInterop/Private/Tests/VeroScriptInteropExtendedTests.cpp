@@ -2478,10 +2478,10 @@ namespace
 		    "return element; }; element = 5; return values; } "
 		    "string ReadInput() { return std::io::read_line(); } "
 		    "int CallStructuredHost() { assert(structured_host(\"overload\")==42); return structured_host(0); } "
-		    "int ReadReadonly() { readonly<int> value = 41; return value.get(); } "
-		    "readonly<int> MakeReadonly(int value) { return value; } "
-		    "array<readonly<int>> WrapReadonly(int value) { "
-		    "array<readonly<int>> result = {readonly<int>(value)}; return result; } "
+		    "int ReadConst() { const int value = 41; return value; } "
+		    "const int MakeConst(int value) { return value; } "
+		    "array<const int> WrapConst(int value) { "
+		    "array<const int> result = {value}; return result; } "
 		    "void main() {}";
 		vs_interop_run_result Result{sizeof(Result)};
 		if (!Expect(vs_interop_session_load_source(
@@ -2555,10 +2555,10 @@ namespace
 		}
 		FValue ReadonlyReturn;
 		std::int32_t ReadonlyValue = 0;
-		if (!Expect(vs_interop_session_call_function(Session, View("ReadReadonly"),
+		if (!Expect(vs_interop_session_call_function(Session, View("ReadConst"),
 		                nullptr, 0, ReadonlyReturn.Handle, &Result) == VS_INTEROP_STATUS_OK &&
 		            vs_interop_value_get_int32(ReadonlyReturn.Handle, &ReadonlyValue) == VS_INTEROP_STATUS_OK && ReadonlyValue == 41,
-		        "readonly values should cross an Interop function call"))
+		        "const values should cross an Interop function call"))
 		{
 			return false;
 		}
@@ -2571,7 +2571,7 @@ namespace
 		const auto ReflectionBytes = CopyBuffer(Reflection);
 		vs_interop_buffer_destroy(Reflection);
 		const std::string ReflectionJson(ReflectionBytes.begin(), ReflectionBytes.end());
-		if (!Expect(ReflectionJson.find("Counter") != std::string::npos && ReflectionJson.find("StaticUtility") != std::string::npos && ReflectionJson.find("ReadInput") != std::string::npos && ReflectionJson.find("ReadReadonly") != std::string::npos && ReflectionJson.find("MakeReadonly") != std::string::npos && ReflectionJson.find("readonly<int>") != std::string::npos && ReflectionJson.find("array<readonly<int>>") != std::string::npos && ReflectionJson.find("\"globals\":[") != std::string::npos && ReflectionJson.find("SharedValue") != std::string::npos && ReflectionJson.find("\"modulePath\":") != std::string::npos && ReflectionJson.find("\"returnsRef\":") != std::string::npos && ReflectionJson.find("\"mutable\":true") != std::string::npos && ReflectionJson.find("\"static\":true") != std::string::npos && ReflectionJson.find("linkageName") != std::string::npos,
+		if (!Expect(ReflectionJson.find("Counter") != std::string::npos && ReflectionJson.find("StaticUtility") != std::string::npos && ReflectionJson.find("ReadInput") != std::string::npos && ReflectionJson.find("ReadConst") != std::string::npos && ReflectionJson.find("MakeConst") != std::string::npos && ReflectionJson.find("WrapConst") != std::string::npos && ReflectionJson.find("array<int const>") != std::string::npos && ReflectionJson.find("\"globals\":[") != std::string::npos && ReflectionJson.find("SharedValue") != std::string::npos && ReflectionJson.find("\"modulePath\":") != std::string::npos && ReflectionJson.find("\"returnsRef\":") != std::string::npos && ReflectionJson.find("\"mutable\":true") != std::string::npos && ReflectionJson.find("\"static\":true") != std::string::npos && ReflectionJson.find("linkageName") != std::string::npos,
 		        "reflection JSON completeness"))
 		{
 			std::cerr << ReflectionJson << '\n';

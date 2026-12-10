@@ -575,7 +575,7 @@ namespace VeroScript
 
 		const std::string_view Lexeme = Source.substr(TokenStart, Current - TokenStart);
 		ETokenKind Kind = ETokenKind::Identifier;
-		if (Lexeme == "nullptr")
+		if (Lexeme == "nullptr" || Lexeme == "null")
 		{
 			Kind = ETokenKind::NullptrLiteral;
 		}

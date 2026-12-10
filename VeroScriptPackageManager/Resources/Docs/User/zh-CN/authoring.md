@@ -102,7 +102,7 @@ VeroScript 官方安装分发包统一使用 `vs-` 前缀，例如 `vs-asmjit`�
 JIT 和启用脚本适配的 GUI／基础模块同时提供可安装 `.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。仅安装 `.vspkg`；普通发行 ZIP 不能通过改后缀变成安装包。安装默认使用当前项目，`--path` 支持相对或绝对项目路径，`--root` 选择 Runtime／SDK 环境。
 
 ```text
-veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.5.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

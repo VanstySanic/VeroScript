@@ -38,7 +38,7 @@ namespace VeroScript
 	inline constexpr std::string_view UninitializedPayloadMetaKey =
 		"__veroscript.uninitialized_payload";
 	inline constexpr std::uint32_t VEROSCRIPT_BC_MAGIC =
-		0x43425356; // Fixed "VSBC" identifier (little endian); format version is stored separately in the header.
+		0x43425356; // "VSBC" (little endian): permanently fixed magic; compatibility is gated by VEROSCRIPT_BC_VERSION.
 
 	/**
 	 * VM instruction opcode for stack operations, control flow, and calls.

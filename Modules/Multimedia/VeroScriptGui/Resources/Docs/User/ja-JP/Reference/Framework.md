@@ -6,61 +6,169 @@
 
 このリファレンスは現在の Gui ソースに対応しています。インストール済み SDK を使う場合は、その SDK の GUI 契約とビルドに合うプロバイダーを選んでください。
 
-## コンパイルと構築
+## スクリプトのコンパイル
 
-ホストはカタログに `RegisterScriptBindings` を登録し、読み込み前に `ConfigureGuiScriptEngine` を呼びます。公開済み環境では、その正規カタログにも同じ GUI バインディングが必要です。構成変更時は環境をコピーし、公開済み環境を直接変更しません。
-
-独立した `VeroScriptSession::CallFunction` 呼び出し間でグローバル状態を維持する場合は、初期化前に `session.SetHotReloadEnabled(true)` を設定します。無効な場合、各エントリーのモジュール変数は新規に作成されます。同じスクリプトエントリー内の `Application.Run/Tick` は既に状態を共有します。
+コンパイル前にネイティブ GUI バインディングを登録し、エンジンを設定します。フレームワークは暗黙にインポートされます。ネイティブ API `VeroScript::Gui` とスクリプト API `VS::Gui` は別個の API です。
 
 GUI 対応 CLI は、通常のコンパイルや `--check` で GUI が必要な場合にスクリプトフレームワークの依存関係を自動設定します。既存の GUI プログラムに新しいスイッチは不要です。明示的な `gui-*` タスクとネイティブの `ConfigureGuiScriptEngine` はフレームワークの暗黙インポートを維持します。
 
 変数、フィールド、引数の名前が `Gui` であるだけではフレームワークをインポートしません。名前空間参照、GUI 注釈、マクロ、検査できないインポートは従来の必要性判定または保守的な処理を維持します。
 
-`@GuiWidget`、`@GuiProperty`、`@GuiMethod`、`@GuiEvent` は省略可能な Mark を共有します。GuiWidget は Id、GuiProperty は Style フラグも受け付けます。注釈名とオプション名は大文字小文字を区別せず、値と ML/CSS の名前は区別します。元の名前と Mark の両方を使用できます。通常のプロパティは値だけを受け取り、`std::attribute<T>` のみが Getter バインディングを受け取ります。
+```cpp
+@GuiWidget(Mark="frame")
+export class Frame : public VS::Gui::Widget
+{
+public:
+	Frame()
+	{
+		part = VS::Gui::Widget::Create();
+		AddInternalChild(part);
+	}
+	@GuiMethod(Mark="advance")
+	void Advance()
+	{
+		SetAmount(GetAmount() + 1);
+	}
+private:
+	void OnAmountChanged()
+	{
+		part.SetGap(GetAmount());
+	}
 
-この ASCII の大文字小文字を区別しない規則は GUI 注釈とそのパラメーターに適用します。Core の注釈名は既定で大文字小文字を区別し、GUI 処理器はオプション名を ASCII の大文字小文字を区別せずに認識します。反射の `find_arguments(name)` は GUI 注釈でも保存された引数名の表記に完全一致で照合します。
+	@GuiProperty(Style, Mark="amount")
+	std::attribute<double> Amount = std::attribute<double>(2);
+	VS::Gui::Widget part;
+};
 
-`Type::Create().Property(value)[{ children }]` の Builder は最後の Build なしでウィジェットに暗黙変換されます。構成値の適用後に全体を初期化します。コンストラクターは内部状態を用意し、変更フックが有効値を内部要素へ同期します。GetX は基底値を読み、アニメーションは独立した表示値を生成します。
+void main()
+{
+	Frame frame = Frame::Create().Amount(4)[{
+		VS::Gui::Widget::Create().Id("content")
+	}];
+}
+```
 
-初期化は子から親へ、各インスタンスで成功時に一度だけ実行します。マウントは親から子、アンマウントは子から親の順です。マウントフックで変更した状態はレイアウト前に、レイアウトフックの変更は次の `Update` で同期します。失敗したレイアウト通知と未実行の通知は次の更新で再試行し、成功済みの通知はレイアウトが再び変わるまで繰り返しません。レイアウトコールバックは現在の全ジオメトリを参照でき、入力と描画には更新の成功が必要です。
+GUI は注釈名を ASCII の大文字小文字を区別しない規則で登録し、コンパイル処理器もパラメーター名を ASCII の大文字小文字を区別せずに認識します。Core の注釈名は既定で大文字小文字を区別します。反射の `find_arguments(name)` は GUI 注釈でも保存された引数名の表記に完全一致で照合します。Mark／Id の値、ML のタグ／属性、CSS 識別子は大文字小文字を区別します。元の宣言名と任意の Mark の両方を使用できます。ML の `id` と `class` は小文字です。
 
-## ML と CSS
+Builder は独立した構成を保持し、子配列のスナップショットを取ります。変換時に新しいウィジェットを作成し、テンプレート、呼び出し側の構成、初回同期の順に適用します。コンストラクターは内部の子を作成できます。Getter 評価と変更フックは構成完了まで遅延されます。外部コンテンツは外部の子だけを置き換えます。
 
-`.vswml` は任意のウィジェットをルートにするページ、または template を含む `<component type="Demo::Card" base="Base" mark="card">` です。コンポーネントは本物の VS 型を公開し、VS/ML の継承と合成を使用できます。通常のページは専用の非公開状態を持ちます。import/script/style は Gui が処理し、内容をそのまま RML/RCSS として解釈するわけではありません。
-
-通常の属性は固定値です。`bind:gap="{ Count }"` は型付き Getter、`on:pointer-down="Increase"` または波括弧の文ブロックはイベントを設定します。bind/on は組み込みで xmlns 宣言は不要です。内蔵スクリプトはページまたはコンポーネント自身を使用し、外部スクリプトは宣言されたコンテキストを使用します。アクセス可能な外部メンバーは無修飾または context 経由で参照でき、ローカル変数のスコープは維持されます。式は VS であり、通常のフィールドに暗黙の変更監視はありません。
-
-独自イベントは正確な引数型、戻り値、delegate/multicast_delegate の種別に従います。ネイティブ入力は捕捉・ターゲット・バブルのルーターを使用します。伝播停止、即時停止、既定処理の抑止は別の操作です。ML コールバックは弱参照であり、明示的な Core の強いバインディングは元の所有権を保持します。
-
-宣言ごとに非公開 id スコープがあります。使用側の子は内部テンプレートの要素にはなりません。`elements.Require("part")` は宣言スコープ内を検索します。リソースの相対パスは所有する ML/CSS/VS モジュールが基準で、現在ディレクトリではありません。 `elements.Find("part")` はウィジェットが見つからない場合に `nullptr` を返し、`elements.Require("part")` は検索の成功をアサートします。
+宣言するウィジェット型ごとに専用の内部名前スコープがあります。`elements.Find`／`Require` はそのスコープ内を解決します。ネストされたコンポーネントのスコープは非公開のままです。通常のページは独立した内部スクリプト状態を持ち、タグの実際のルート型を返します。`elements.Find("part")` はウィジェットが見つからない場合に `nullptr` を返し、`elements.Require("part")` は検索の成功をアサートします。
 
 `AddInternalChildren(values)` はコンポーネントの非公開の子を入力順に一括追加します。内部ウィジェットを複数作る場合に使います。`AddInternalChild` は 1 個を末尾に、`PrependInternalChild` は他の内部の子より前に追加します。`SetChildren` で利用側のコンテンツを置き換えても内部の子は維持されます。構造の変更はプロパティゲッターの外で行います。
 
-VSWCSS は型/Mark、*、class/id、複合、子孫・子、状態、制約付き var を扱います。未対応構文は診断します。優先順位は型の既定、テーマ、ローカルシート、ローカル設定/バインディングです。Setter は Getter を置き換え、ClearX は古い Getter を復元しません。Style だけで独自オブジェクトがアニメーション可能になることはありません。
+## コンパイル済み ML と CSS
 
-## 実行と配布
+`page.vswml` は上記の `Frame` 型をインポートできます：
 
-Context は組み込み UI 用、Application は Platform/Graphics/Gui のサービス組み立て用です。イベントポンプの所有者は一つです。MakeRegisteredServiceFactories は一致するネイティブ提供者を使い、コードの所有権を保持します。借用したデバイスや描画先はアダプターが閉じません。 GUI プロバイダーは `IBackendService` を返します。
+```xml
+<Widget Layout="Vertical">
+    <import src="frame.vs" />
+    <style src="page.vswcss" />
+    <script><![CDATA[
+    public:
+        double Counter = 3;
+        @GuiMethod(Mark="read-amount")
+        double ReadAmount() const { return Counter; }
+        @GuiMethod void Increment() { Counter++; }
+    ]]></script>
+    <frame id="card" class="card"
+           bind:amount="read-amount"
+           on:pointer-down="Increment">
+        <Widget id="extra" Height="20px" />
+    </frame>
+</Widget>
+```
 
-Application はプロバイダーのクリーンアップ例外をエラーに変換し、未解放のリソースとイベントポンプの使用権を保持します。Close は再試行できます。最終参照の解放時に失敗した場合は、所有スレッドの CollectRetired で再試行します。
+`page.vswcss`：
 
-SetLocalization は Core の i18n context を接続します。GetLocalizationSnapshot はフレーム開始時の固定スナップショットを返し、変更は次のフレームに反映されます。型付きメッセージと引数は Core が保持し、Gui は ICU を再実装しません。
+```css
+:root { padding: 12px; gap: 8px; }
+.card { amount: 5; }
+.card:hover { background-color: #335577; }
+```
+
+バインディングはスタイルの `amount` 値より優先されます。子要素は通常の外部コンテンツのままです。イベントはページ状態を変更し、その後の GUI 更新でバインディングを再評価します。`bind:` と `on:` は組み込み接頭辞であり、`xmlns` 宣言は不要です。通常のプロパティは固定リテラルのみ受け取り、`Attribute` プロパティは名前付き Getter または `{ 式 }` バインディングも受け取ります。
+
+名前付きハンドラーは `GuiMethod`、独自デリゲートイベントは `GuiEvent` を使用します。ネイティブルーティングハンドラーは引数なし、`Event`、互換性のある sender、または sender と `Event` を受け取ります。独自イベントは宣言された戻り値型と引数型を維持します。インラインイベントブロックは `{ 文 }` を使用し、不明な属性や未対応の CSS は診断されます。
+
+## プロパティ、更新とライフサイクル
+
+プロパティのソースは型の既定値、スタイル、ローカル値／バインディング、および独立したアニメーション表示層です。`SetX` はローカルバインディングを置き換え、`ClearX` はローカル構成を削除して現在のスタイル／既定値に戻します。値を持たない optional Getter は下位層へフォールバックし、例外は更新を失敗させます。
+
+Getter は安全な同期ラウンドで評価され、ラウンド／リビジョンごとにキャッシュされます。ラウンド外ではバインド済みプロパティは最後に確定した値を返します。同一プロパティの再帰参照や Getter 内での変更は失敗します。独自変更フックは成功完了後にのみキャッシュを確定します。
+
+初期化は子から親へ、各インスタンスで成功時に一度だけ実行します。マウントは親から子、アンマウントは子から親の順です。マウントフックで変更した状態はレイアウト前に、レイアウトフックの変更は次の `Update` で同期します。失敗したレイアウト通知と未実行の通知は次の更新で再試行し、成功済みの通知はレイアウトが再び変わるまで繰り返しません。レイアウトコールバックは現在の全ジオメトリを参照でき、入力と描画には更新の成功が必要です。
+
+`Context.Update` は単調増加する経過秒数を受け取ります。`Post` はスレッドセーフで、受理されたコールバックとそのクリーンアップは所有スレッド上で安定したバッチとして実行されます。コールバック内から投稿された処理は次の更新で実行されます。評価／ライフサイクル中の構造変更は `Post` 経由で行います。
+
+クローズ開始後はバックエンドのクリーンアップ再試行が必要な場合でも新規操作を拒否します。別スレッドで最終参照が解放された場合は遅延回収されるため、ホスト終了前に作成スレッドで `Context`/`Application`/アダプターの回収を呼び出してください。
+
+`Application` はプロバイダーのクリーンアップ例外をエラーに変換し、未解放のリソースとイベントポンプの使用権を保持します。明示的な `Close` は再試行できます。最終参照の解放時に失敗した場合は、所有スレッドの `CollectRetired` で再試行します。
+
+## テーマ、アニメーションとローカライズ
+
+`Context.SetTheme` は型付き CSS を設定し、`ClearTheme` は解除します。テーマはローカルスタイルシートの有無にかかわらず、各宣言スコープ内の最下位スタイル層になります。ローカルスタイルと Setter 値が優先されます。無効なスタイル候補は部分的なスタイルラウンドを公開しません。
+
+ネイティブの `Animate`/`StopAnimation`/`GetPresentation` およびスクリプトの `AnimateX`/`StopXAnimation`/`GetPresentedX` は `Width`、`Height`、`Padding`、`Gap`、`Opacity`、`Background` をサポートします。長さの端点は `auto` 以外の同じ単位を共有する必要があります。`AnimationOptions` は `Duration`、`Delay`、`MaxStep`、`Easing`、`HoldEnd` を提供します。時間は次のサンプルから開始し、切り離されたウィジェットは一時停止します。完了時は `HoldEnd` 指定がない限り現在の基底値を表示します。`GetX` は引き続き基底プロパティを返します。
+
+`Context.SetLocalization` は Core の i18n コンテキストを接続します。`GetLocalizationSnapshot` は GUI フレーム開始時に一度だけ取得された不変ビューを返します。言語やプロバイダーの変更は次のフレームに反映されます。Core のテキスト記述と型付き引数は維持され、Gui は ICU 構文を解析せず、通常文字列をローカライズキーとして扱いません。
+
+## ファクトリーとリソース
+
+ファクトリーを読み込む前に ML リソースをインポートします：
+
+```cpp
+import "page.vswml";
+using namespace VS::Gui;
+
+void main()
+{
+	auto factory = VS::Gui::LoadFactory<VS::Gui::Widget>("page.vswml");
+	VS::Gui::Widget page = factory.Create();
+}
+```
+
+`LoadFactory` は構築前に要求されたルート型を検証します。ページはコンテキストなし、自動外部コンテキスト、または必須の提供コンテキストのいずれかを持ち、併用できません。コンポーネントは自身をコンテキストとします。提供コンテキストは現在、正確な静的型でボックス化されるため、派生オブジェクトを渡す前に宣言型へアップキャストしてください。
+
+ホストは `FGuiCompilationConfiguration` で必須の業務コンテキストと値コーデックを宣言できます。リテラル／スタイルのパーサーは `string` を受け取り宣言した値型を返す、通常の可視 VS 関数です。不変のプロファイルはコンパイルの識別情報に含まれます。
+
+ファイルシステム参照は宣言元の ML/CSS/VS モジュール基準です。不透明な Core リソース識別子はプロバイダー／モジュール／グループ／パスを保持し、`ReadResource` を使用します。ファイルパスとして正規化されることはありません。欠落した入力も Core の依存関係台帳に記録されます。
 
 `BakeGuiApplication` は GUI メタデータを保持する内部 Core アプリイメージを生成します。ネイティブのイメージ利用側は `ReadPackage`、`RegisterGuiArtifactBindings`、Session の `LoadPackage` を使用します。`gui-compile` はさらに Application サービスで標準 ZIP `.vsapp` コンテナーに包み、`FApplication`/Session の `LoadApplication` で読み込みます。コンテナーの生成と読み込みには Application 対応が必要です。ソースの検査とプレビューはこのサービスがなくても利用できます。
 
 `CompileGuiSource`/`CompileGuiFile` は初期化子を実行せず、ウィンドウやデバイスを作らずに完全なコンパイルを行います。ネイティブでイメージを直接読み込む場合は、Session の `LoadPackage` より先に `RegisterGuiArtifactBindings` を呼びます。リソース一覧はソース／デバッグ情報の削除後も呼び出し元に相対的な検索を保持します。焼き込み済みのスクリプトとスタイルにソースは不要ですが、外部アセットにはプロバイダーが必要です。
 
-対応する Runtime を使い、プロジェクトで `vs-gui` を有効にします。利用できる GUI コマンドは `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`です。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限します。VS エントリーは自身で実行期間を管理し、このオプションを拒否します。
+従来のネイティブ `FMarkupProgram` API は、ネイティブプロファイルと任意の `IMarkupScriptContext` で引き続き使用できます。エクスポートされた VS コンポーネント型、生成 Builder、独自プロパティ／イベントの Schema にはコンパイラ経路を使用してください。
+
+## バックエンドと入力
+
+`Application` は Platform、Graphics、Gui の各ファクトリーを個別に受け取ります。既存ウィンドウを持つホストは `Context` を直接使用します。一つのイベントソースには一つのイベントポンプを対応させます。`MakeRegisteredServiceFactories` は一致する Core ネイティブプロバイダーからファクトリーを生成でき、GUI プロバイダーは `IBackendService` を返します。
+
+RmlUi プロバイダーは、バックエンドまたは遅延クリーンアップが存在する間、Core 所有のサービスリースを保持します。ロード元ホストが Core を所有します。バックエンドリソースが借用中のデバイスやターゲットを閉じることはありません。
+
+`Visibility` と `HitTest` は独立しています。`Hidden` はレイアウトを保持しつつサブツリーを非表示にし、`Collapsed` は空のレイアウトにします。入力は描画と同じ確定済みジオメトリと順序を使用します。ルーティングは祖先／リスナー経路のスナップショットを取り、切断または破棄されたリスナーをスキップします。イベント制御メソッドは配信中のみ有効で、保持されたイベントは入力スナップショットを保持します。
+
+ネイティブ座標は GUI 単位です。`SetWindowMetrics` はウィンドウ入力を密度／`DisplayScale` で変換し、描画は `DisplayScale` を使用します。ピクセルサイズまたは表示倍率の変化後はメトリクスを更新してください。密度と UI スケールが等しいと仮定しないでください。
+
+Windows/Linux の検証は macOS、Android、iOS、ブラウザーの実行を保証しません。各ターゲットには独自の実行、描画、フォント／入力、配布の検証が必要です。
+
+## CLI とホストタスク
+
+対応する Runtime を使い、プロジェクトで `vs-gui` を有効にします。利用できる GUI コマンドは `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]` です。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限し、VS エントリーは自身で実行期間を管理します。
 
 `--platform-backend`、`--graphics-backend`、`--gui-backend` はコマンド／スクリプトより前に指定し、通常の VS アプリにも適用されます。スクリプトの明示指定は呼び出し／環境の設定より優先されます。空値は継承、`auto` は利用可能な提供者の自動選択、`none` はサービスの無効化です。ウィンドウ、GUI、または描画時に必要な Graphics の無効化はエラーになります。そのサービスの既定選択がないネイティブホストでは sdl3／sdl3／rmlui を従来のフォールバックとして使用します。`--backend` は引き続き VM／JIT 用です。
 
-CreateCommandLineService は同じタスクを埋め込みホストへ提供します。借用記述子の使用中は Owner を保持します。SetEngineOptions、SetRuntimeServices、RegisterBindings、ConfigureEngine、UseArtifact が呼び出し単位の構成を共有します。GuiToolsModule はホストサービスへ転送するだけで Core を重複リンクせず、ホストが登録済みなら再利用します。
+GUI バックエンドオプションはパッケージ環境を読み込むオプションより前に配置してください。環境準備後のバックエンド選択は CLI によって拒否されます。
 
-ネイティブの `FMarkupProgram` API は、ネイティブプロファイルと任意の `IMarkupScriptContext` で引き続き使用できます。VS 型のエクスポート、Builder 生成、独自プロパティ／イベントには完全なコンパイラ経路を使用します。[フレームワークの例](../../../../Examples/Framework/main.vs)を参照してください。Windows/Linux の検証は macOS、Android、iOS、ブラウザーの実行を保証しません。
+埋め込みホストは `CreateCommandLineService` を使用し、借用記述子が解放されるまで登録 Owner を保持します。`SetEngineOptions`/`SetRuntimeServices` が呼び出し入力を供給し、`RegisterBindings`/`ConfigureEngine` が通常実行を準備し、`UseArtifact` が焼き込み済みリソースマニフェストを設定します。この登録を所有する環境を自身の状態へ循環保存しないでください。
 
-ホストは `FGuiCompilationConfiguration` で必須の業務コンテキストと値コーデックを宣言できます。リテラル／スタイルのパーサーは `string` を受け取り宣言した値型を返す、通常の可視 VS 関数です。不変のプロファイルはコンパイルの識別情報に含まれます。
+任意の `VeroScriptGuiToolsModule` はホスト CLI と型付き GUI タスクサービスへ転送するだけで、別の Core をリンクしません。静的エントリは `veroscript_gui_tools_query` です。組み込み GUI コマンドを持つ CLI は既にこの登録を所有しています。
 
-共通の例: [main.vs](../../../../Examples/Framework/main.vs)、[page.vswml](../../../../Examples/Framework/page.vswml)、[page.vswcss](../../../../Examples/Framework/page.vswcss)。check/preview はコンパイル済み GUI .vsapp も受け付けます。
+Schema は直接デリゲートとネイティブルーティング定義・フェーズ・既定動作を区別します。`Style` はアニメーション対応を意味しません。6 つのネイティブ表示マッピングが補間識別子を持つのに対し、独自プロパティには暗黙の補間や表示マッピングはありません。
+
+バックエンド指定はパッケージ環境を読み込むオプションより前にも必要です。ホストは環境公開前にプロバイダー選択へ渡します。check／preview はソースに加えて焼き込み済み GUI `.vsapp` も受け付けます。`HasHostRegistration` を検出したアダプターはホストのコマンド登録を再利用します。
+
+共通ソース例：[main.vs](../../../../Examples/Framework/main.vs)、[page.vswml](../../../../Examples/Framework/page.vswml)、[page.vswcss](../../../../Examples/Framework/page.vswcss)。
 
 ## テキスト、フォント、画像と描画
 
@@ -128,7 +236,7 @@ Clicked、CheckedChanged、ValueChanged、Scrolled、TextChanged/Submitted は�
 
 マウス、タッチ、Space/Enter、Tab/Shift+Tab、矢印、Home/End、PageUp/PageDown に対応します。PreventDefault は既定動作を抑止し、:checked/:read-only を追加します。ScrollView はホイール/タッチ/キーボードに対応し、ScrollX/Y は要求、GetActualScrollX/Y と GetScrollWidth/Height は最後のレイアウト結果です。
 
-論理コードポイント選択、クリップボード、Undo/Redo、読み取り専用、プレースホルダー、IME を扱います。Select の終端は含まず、一つの論理選択が複数の視覚区間に対応できます。矢印、ポインター判定、IME キャレットは同じ表示行の配置を使い、Backspace/Delete は論理順で削除します。復元、フォーカス変更、再構築でも選択のアクティブ端点とキャレットの向き境界の位置を保ちます。UTF-8 文字列は1 MiB、各履歴は128件/8 MiBです。Application は平台サービスを接続し、組み込みホストは FTextInputServices を提供します。クリップボード失敗時は編集を戻します。実機 IME、アクセシビリティ、完全な書記素移動、他平台は別途検証または実装が必要です。[ML](../../../../Examples/Controls/main.vs)、[ページ](../../../../Examples/Controls/page.vswml)、[スタイル](../../../../Examples/Controls/page.vswcss)、[コード](../../../../Examples/Controls/code.vs)。
+Unicode 17.0.0 UAX #29 拡張書記素クラスター（SheenBidi 3.0.0 準拠）単位のナビゲーション／編集、論理コードポイント `Select(start,end)` 選択、クリップボード、Undo/Redo、読み取り専用、プレースホルダー、IME を扱います。Select の終端は含まず、一つの論理選択が複数の視覚区間に対応できます。矢印、ポインター判定、IME キャレットは同じ表示行の配置を使い、Backspace/Delete は論理順で削除します。復元、フォーカス変更、再構築でも選択のアクティブ端点とキャレットの向き境界の位置を保ちます。UTF-8 文字列は 1 MiB、各履歴は 128 件/8 MiB です。Application はプラットフォームサービスを接続し、組み込みホストは FTextInputServices を提供します。クリップボード失敗時は編集を戻します。実機 IME、アクセシビリティ、他のプラットフォームは別途検証または実装が必要です。[ML](../../../../Examples/Controls/main.vs)、[ページ](../../../../Examples/Controls/page.vswml)、[スタイル](../../../../Examples/Controls/page.vswcss)、[コード](../../../../Examples/Controls/code.vs)。
 
 Checked、Value、範囲/ステップ、ReadOnly、スクロール位置はコード/MLで設定し、スタイルは外観と方向に使用します。TextBoxは未バインドの単行値から改行/タブを除き、GetActualValueで実際の文字列を取得します。
 
@@ -202,7 +310,7 @@ Context.Post はコールバックとキャプチャーを実行または破棄�
 
 TextArea は CR、LF、CRLF、NEL（U+0085）、行区切り（U+2028）、段落区切り（U+2029）を論理値に保持し、各終端列を一回の改行として表示します。Backspace/Delete は CRLF をまとめて削除します。選択のコードポイント数とクリップボードは元の列を保持します。単一行コントロールはこれらを除去します。タブの既存フィルターは維持し、プレースホルダーの空白は表示時だけ正規化します。
 
-方向境界の視覚位置は leading/trailing の帰属で区別します。水平移動は段落の基底方向に従って折り返し行をまたぎ、対応する視覚端に入ります。逆方向のランだけの行にも適用し、すべてのシステムエディターと同じ動作を保証しません。完全な書記素移動と連字内部の精密なキャレット位置は別の機能です。
+方向境界の視覚位置は leading/trailing の帰属で区別します。水平移動は Unicode 17.0.0 UAX #29 拡張書記素クラスター単位で行われ、段落の基底方向に従って折り返し行をまたぎ、対応する視覚端に入ります。逆方向のランだけの行にも適用し、すべてのシステムエディターと同じ動作を保証しません。連字内部の精密なキャレット位置は別の機能です。
 
 ホストのテキスト入力サービスのコールバックは GUI 状態を参照できます。コンテキストやマウントされたウィジェットの変更、サービスの置換、Close はコールバックが戻るまで拒否します。
 
@@ -271,6 +379,14 @@ Builder は OnXxx、インスタンスは AddXxx です。複合 widget の SetC
 ## Context コールバックの制限
 
 テーマ、フレームサービス、ポインターサービス、テキスト入力サービスの置換中に呼ばれるコールバックから Context の設定を変更しないでください。同じ Context の再帰的な設定は拒否されます。所有スレッドで後から行う処理には `Post` を使用してください。
+
+## デスクトップ操作、複数選択とリソーススナップショット（0.5.1）
+
+- **デスクトップファイルドロップとネイティブファイルダイアログ**：Platform、SDL3、GUI は複数ファイルのデスクトップドロップ（任意の論理座標、ウィンドウ単位フォールバック、モーダルスコープ、独立したテキストドロップ）と、親ウィンドウに紐づく非同期の開く／保存／フォルダー選択ネイティブダイアログに対応します。
+- **コマンド、ショートカット、コンテキストメニューとフォーカス順序**：ウィンドウ内コマンドとショートカットはキー消費、入力中の IME 変換、モーダルスコープを尊重します。右クリック／キーボードのコンテキストメニュー、フォームラベル（`LabelFor`／`SetLabelTarget`）、ローカル `TabIndex` 順序、モーダル `Dialog` の初期フォーカスおよび既定／キャンセル操作に対応します。
+- **仮想化複数選択**：`ListView`、`TableView`、`TreeView` は行リサイクル時も論理キー選択を維持する共通の仮想化複数選択モデルを備えます。
+- **Unicode 17.0.0 拡張書記素クラスター編集**：`TextBox` と `TextArea` は論理コードポイント範囲の `Select(start, end)` を維持したまま、Unicode 17.0.0 UAX #29 拡張書記素クラスター（SheenBidi 3.0.0 準拠）単位でカーソル移動と編集を行います。
+- **アトミックなリソーススナップショット切替**：`FContext::SwitchResourceSnapshot` はリソーススナップショットをアトミックに検証・切替し、失敗時は確実にロールバックします。
 
 <!-- docs-navigation -->
 

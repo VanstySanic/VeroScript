@@ -42,16 +42,15 @@ PreparedProgram은 선언, 작업, 출처와 의존성 지문을 보존합니다
 
 ## 애너테이션 이름 비교
 
-기본적으로 대소문자를 구분합니다. `annotation_definition.case_sensitive = false`를 설정하면 `@GuiWidget`, `@guiWidget`, `@GUIWIDGET`가 하나의 정의를 사용합니다. 처리기 구독, `has_annotation`, `find_annotations`, `annotation_info.matches_name(name)`가 같은 규칙을 사용합니다. `name()`은 원래 표기, `definition().name()`은 등록 이름, `definition().case_sensitive()`는 규칙을 반환합니다. 인수와 메타데이터 키는 계속 대소문자를 구분합니다. `find_annotations`와 `matches_name`에는 `@`가 필요하며 `has_annotation`에서는 생략할 수 있습니다. 등록되지 않은 이름은 대소문자를 구분합니다.
+기본적으로 대소문자를 구분합니다. `annotation_definition.case_sensitive = false`를 설정하면 `@GuiWidget`, `@guiWidget`, `@GUIWIDGET`가 하나의 정의를 사용합니다. 처리기 구독, `has_annotation`, `find_annotations`, `annotation_info.matches_name(name)`가 같은 규칙을 사용합니다. `name()`은 원래 표기, `definition().name()`은 등록 이름, `definition().case_sensitive()`는 규칙을 반환합니다. 인수와 메타데이터 키는 계속 대소문자를 구분합니다. `has_annotation`, `find_annotations`, `matches_name` 모두 선행 `@`를 생략할 수 있습니다. 등록되지 않은 이름은 대소문자를 구분합니다.
 
-`FAnnotationDefinition::CaseSensitive`, `FHostBindingRegistry::RegisterAnnotation(..., false)`, JSON `caseSensitive`, C Interop `VS_INTEROP_ANNOTATION_NAME_IGNORE_CASE` (`name_flags`), C# `CaseSensitive`, Python `case_sensitive`. ASCII; 로캘과 무관합니다. 겹치는 활성 등록을 거부하며 지문, 바이트코드, 라이브러리, 제네릭에 규칙을 유지합니다。
+`FAnnotationDefinition::CaseSensitive`, `FHostBindingRegistry::RegisterAnnotation(..., false)`, JSON `caseSensitive`, C Interop `VS_INTEROP_ANNOTATION_NAME_IGNORE_CASE` (`name_flags`), C# `CaseSensitive`, Python `case_sensitive`. ASCII; 로캘과 무관합니다. 겹치는 활성 등록을 거부하며 지문, 바이트코드, 라이브러리, 제네릭에 규칙을 유지합니다.
 
 ## 통합 책임
 
 `FCompileResult::PreparedProgram`은 공유 준비 결과입니다. C++ Session은 `SetCompileProcessing`을 공개하고 코드 생성 호스트는 `FCodegenOptions::CompileProcessing`을 전달하며 Tooling 분석 및 프로토콜 옵션도 같은 설정을 보유합니다. 네이티브 Interop 호스트는 `VeroScriptInteropCompileProcessing.h`의 `CreateCompileProcessingService`로 불투명 서비스를 만들 수 있습니다. 이 통합 지점은 이미 구현되어 있습니다.
 
 레지스트리와 네이티브 소유자를 명시적으로 제공합니다. 일반 CLI는 임의의 네이티브 프로세서 팩터리를 자동 발견하지 않습니다. 스크립트 확장과 명시적으로 선택한 네이티브 모듈은 설정된 로더 경로를 사용합니다. 준비된 프로그램의 프로세서를 다시 실행하거나 주석을 분석해 별도 선언을 만들면 안 됩니다. JIT는 처리 후의 업무 코드를 실행합니다. 플랫폼과 애플리케이션 검증은 별도로 수행해야 합니다.
-
 
 ## 범위 선언과 블록 생성
 

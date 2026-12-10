@@ -159,6 +159,13 @@ for (auto& [key, value] : scores)
 
 スクリプトオブジェクトの破棄開始時に弱参照の寿命も終了します。破棄中および破棄後の lock() は null、expired() は true を返します。デストラクターから this を外部に保存しても復活せず、その後のフィールドやメソッドへのアクセスは拒否されます。ホストオブジェクトには従来のホスト寿命契約が適用されます。
 
+## 0.5.1 の所有権と `const` 規則
+
+- `shared<T>` と `handle<T>` は明示的な構築（`shared<T>(value)` / `handle<T>(...)`）のみを受け付けます。
+- `get()` はラップされた構造体への実参照を返し、`handle<T>` / `shared<T>` は構造体メソッドを直接転送します。
+- `weak<C>` から `weak<const C>` への拡大変換に対応し、`const optional<T>` および `const weak<T>` スロットでの `reset()` は禁止されます。
+- `readonly<T>` は削除されました。2 層 `const`（`const T` / `weak<const C>`）を使用してください。
+
 <!-- docs-navigation -->
 
 ---

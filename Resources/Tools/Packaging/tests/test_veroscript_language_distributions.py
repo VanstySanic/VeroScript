@@ -9,11 +9,13 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_veroscript_release import CORE_BUILD_ID, elf
 from veroscript_business_release import artifact_business, artifact_scope, destination_name, publish_businesses, verify_collection
-from veroscript_language_distributions import host_artifacts, language_source, language_support, verify_language_artifact, verify_language_inventory
+from veroscript_language_distributions import (host_artifacts, interop_member, language_source, language_support,
+	portable_artifacts, verify_bound_interop, verify_language_artifact, verify_language_inventory)
 from veroscript_qualification import record_qualifications
 from veroscript_release import digest, write_manifest
 
@@ -27,6 +29,12 @@ class LanguageDistributionTests(unittest.TestCase):
 			('VeroScriptLuaSDK-0.3.1-macos-x64.tar.gz', 'Lua', 'sdks'),
 			('veroscript-0.3.1.crate', 'Rust', 'packages'),
 			('VeroScript.VisualBasic.0.3.1.snupkg', 'VisualBasic', 'symbols'),
+			('veroscript-java-0.4.1.jar', 'Java', 'packages'),
+			('veroscript-java-0.4.1.pom', 'Java', 'packages'),
+			('veroscript-java-tools-0.4.1.jar', 'Java', 'packages'),
+			('veroscript-java-tools-0.4.1.pom', 'Java', 'packages'),
+			('veroscript-java-0.4.1-linux-x64.jar', 'Java', 'packages'),
+			('VeroScriptJavaTools-0.4.1-linux-x64.tar.gz', 'Java', 'sdks'),
 		):
 			with self.subTest(name=name):
 				self.assertEqual(artifact_business(name), business)
@@ -68,6 +76,62 @@ class LanguageDistributionTests(unittest.TestCase):
 			write()
 			with self.assertRaisesRegex(ValueError, 'metadata'):
 				verify_language_artifact(package, 'TypeScript', '0.3.1')
+
+	def test_java_distribution_artifacts_inventory_and_metadata(self):
+		ver = '0.4.1'
+		portable = list(portable_artifacts('Java', ver))
+		host = list(host_artifacts('Java', ver, 'linux-x64'))
+		verify_language_inventory('Java', ver, [*portable, *host])
+		with self.assertRaisesRegex(ValueError, 'native host download'):
+			verify_language_inventory('Java', ver, portable)
+		with self.assertRaisesRegex(ValueError, 'ecosystem downloads'):
+			verify_language_inventory('Java', ver, host)
+		self.assertEqual(interop_member(f'veroscript-java-{ver}-linux-x64.jar', 'Java', ver),
+			'org/veroscript/natives/linux-x64/libVeroScriptInterop.so')
+		self.assertIsNone(interop_member(f'veroscript-java-{ver}.jar', 'Java', ver))
+		self.assertIsNone(interop_member(f'VeroScriptJavaTools-{ver}-linux-x64.tar.gz', 'Java', ver))
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			pom = root / f'veroscript-java-tools-{ver}.pom'
+			pom.write_text(
+				f'<?xml version="1.0" encoding="UTF-8"?>\n'
+				f'<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>org.veroscript</groupId>'
+				f'<artifactId>veroscript-java-tools</artifactId><version>{ver}</version>'
+				f'<licenses><license><name>MIT</name></license></licenses>'
+				f'<dependencies><dependency><groupId>org.veroscript</groupId><artifactId>veroscript-java</artifactId>'
+				f'<version>{ver}</version></dependency></dependencies></project>\n',
+				encoding='utf-8',
+			)
+			self.assertIn('linux-x64', verify_language_artifact(pom, 'Java', ver))
+			common = root / f'veroscript-java-{ver}.jar'
+			with zipfile.ZipFile(common, 'w') as jar:
+				jar.writestr('META-INF/LICENSE', b'MIT')
+				jar.writestr('META-INF/veroscript/sdk.properties', f'schemaVersion=1\nversion={ver}\nbridgeAbi=1\n')
+				jar.writestr('META-INF/veroscript/build.properties', f'version={ver}\n')
+				jar.writestr('org/veroscript/VeroScriptRuntime.class', b'class')
+				jar.writestr('org/veroscript/assets/manifest.txt', b'hash stdlib/concurrent.vs\n')
+				jar.writestr('org/veroscript/assets/stdlib/concurrent.vs', b'fixture')
+				jar.writestr('org/veroscript/assets/localization/en-US/runtime.json', b'{}')
+			self.assertIn('win-x64', verify_language_artifact(common, 'Java', ver))
+			native_jar = root / f'veroscript-java-{ver}-linux-x64.jar'
+			with zipfile.ZipFile(native_jar, 'w') as jar:
+				jar.writestr('META-INF/LICENSE', b'MIT')
+				jar.writestr('org/veroscript/natives/linux-x64/native.properties', f'schemaVersion=1\nversion={ver}\ntarget=linux-x64\n')
+				jar.writestr('org/veroscript/natives/linux-x64/manifest.txt', b'hash libVeroScriptInterop.so\n')
+				jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptJava.so', elf('x64'))
+				jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptInterop.so', elf('x64'))
+			self.assertEqual(verify_language_artifact(native_jar, 'Java', ver), ('linux-x64',))
+			tools_archive = root / f'VeroScriptJavaTools-{ver}-linux-x64.tar.gz'
+			stem = f'VeroScriptJavaTools-{ver}-linux-x64'
+			with tarfile.open(tools_archive, 'w:gz') as archive:
+				for member, data, mode in (
+					(f'{stem}/LICENSE', b'MIT', 0o644),
+					(f'{stem}/bin/VeroScriptJavaAotGenerate', elf('x64'), 0o755),
+				):
+					item = tarfile.TarInfo(member)
+					item.size, item.mode = len(data), mode
+					archive.addfile(item, io.BytesIO(data))
+			self.assertEqual(verify_language_artifact(tools_archive, 'Java', ver), ('linux-x64',))
 
 
 class LanguagePublicationTests(unittest.TestCase):
@@ -283,3 +347,21 @@ class LanguagePublicationTests(unittest.TestCase):
 			entry = self.entry(target)
 			self.assertEqual(entry['version'], next_version)
 			self.assertNotIn('qualification', entry)
+
+	def test_java_bound_interop_matches_published_interop_sdk(self):
+		self.publish_interop(self.version, self.x64)
+		jar_path = self.repo / '.tmp' / f'veroscript-java-{self.version}-{self.x64}.jar'
+		jar_path.parent.mkdir(parents=True, exist_ok=True)
+		def write_jar(interop_bytes):
+			with zipfile.ZipFile(jar_path, 'w') as jar:
+				jar.writestr('META-INF/LICENSE', self.license)
+				jar.writestr(f'org/veroscript/natives/{self.x64}/native.properties',
+					f'schemaVersion=1\nversion={self.version}\ntarget={self.x64}\n')
+				jar.writestr(f'org/veroscript/natives/{self.x64}/manifest.txt', b'hash libVeroScriptInterop.so\n')
+				jar.writestr(f'org/veroscript/natives/{self.x64}/libVeroScriptJava.so', elf('x64'))
+				jar.writestr(f'org/veroscript/natives/{self.x64}/libVeroScriptInterop.so', interop_bytes)
+		write_jar(elf('x64'))
+		verify_bound_interop(jar_path, 'Java', self.version, self.root)
+		write_jar(elf('x64') + b'mismatch')
+		with self.assertRaisesRegex(ValueError, 'matching published Interop SDK'):
+			verify_bound_interop(jar_path, 'Java', self.version, self.root)

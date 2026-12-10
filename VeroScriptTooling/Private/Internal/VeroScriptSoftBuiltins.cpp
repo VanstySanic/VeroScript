@@ -976,7 +976,7 @@ namespace VeroScript::Tooling::Detail
 				&& GenericArgs.size() == 1
 				&& (Leaf == "field_info" || Leaf == "method_info"
 					|| Leaf == "task" || Leaf == "task_group"
-					|| Leaf == "optional" || Leaf == "readonly" || Leaf == "weak" || Leaf == "type"
+					|| Leaf == "optional" || Leaf == "weak" || Leaf == "type"
 					|| Leaf == "handle" || Leaf == "shared"))
 			{
 				T = std::move(GenericArgs.front());
@@ -1076,6 +1076,8 @@ namespace VeroScript::Tooling::Detail
 			HandleSymbol.Children.push_back(MakeField("value", "T"));
 			HandleSymbol.Children.push_back(MakeCtor("handle", "()"));
 			HandleSymbol.Children.push_back(MakeCtor("handle", "(T v)"));
+			HandleSymbol.Children.push_back(MakeMethodSymbol("get", "T& ()"));
+			HandleSymbol.Children.push_back(MakeMethodSymbol("get", "const T& () const"));
 			MarkSoft(HandleSymbol);
 			OutSymbols.push_back(std::move(HandleSymbol));
 		}
@@ -1095,19 +1097,6 @@ namespace VeroScript::Tooling::Detail
 			Optional.Children.push_back(MakeMethodSymbol("reset", "void ()"));
 			MarkSoft(Optional);
 			OutSymbols.push_back(std::move(Optional));
-		}
-
-		if (!ProgramHasUserTypeArity(Program, "readonly", 1))
-		{
-			FDocumentSymbol Readonly;
-			Readonly.Kind = EDocumentSymbolKind::Struct;
-			Readonly.Name = "readonly<T>";
-			Readonly.Detail = "soft builtin read-only value wrapper";
-			Readonly.bExported = true;
-			Readonly.Children.push_back(MakeCtor("readonly", "(T value)"));
-			Readonly.Children.push_back(MakeMethodSymbol("get", "const T& () const"));
-			MarkSoft(Readonly);
-			OutSymbols.push_back(std::move(Readonly));
 		}
 
 		if (!ProgramHasUserTypeArity(Program, "module_info", 0))
@@ -2220,11 +2209,6 @@ namespace VeroScript::Tooling::Detail
 			AddMethod(OutMembersByLabel, "lock", Subst("T () const"), Prefix);
 			AddMethod(OutMembersByLabel, "expired", "bool () const", Prefix);
 			AddMethod(OutMembersByLabel, "reset", "void ()", Prefix);
-			return;
-		}
-		if (SoftHead == "readonly" && SoftArgs.size() == 1)
-		{
-			AddMethod(OutMembersByLabel, "get", Subst("const T& () const"), Prefix);
 			return;
 		}
 		if (SoftHead == "type" && SoftArgs.size() == 1)

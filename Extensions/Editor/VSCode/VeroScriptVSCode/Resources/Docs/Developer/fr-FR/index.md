@@ -24,8 +24,6 @@ Les tests natifs des arguments accordent 180 secondes par appel CLI et évitent 
 
 [Standards](../../../../../../../../Resources/Docs/Standards/fr-FR/GENERAL.md)
 
-
-
 ## Intégration hôte et protocole domain
 
 Les hôtes C++, UE ou autres doivent fournir TCP DAP et les vraies fonctions natives. RunDapTcp dans l’exemple d’intégration utilise VeroScriptDapTcp::Run et Stdio.LiveBindings. L’hôte gère les durées de vie, les threads et l’écoute après déconnexion. Le plugin débogue la VM du script ; le code natif utilise son propre débogueur. Le mode domain exige un pont préparé par l’hôte ; une VM déjà en JIT ne peut pas être reprise. Configurez bindingCatalogPaths pour l’édition et alignez imports, macros et bibliothèque standard ; les métadonnées ne chargent pas les callbacks natifs dans un Runtime local. La commande laisse les options de compilation à l’hôte ; les remplacements sont explicites dans launch.json. Enregistrez vous-même les dépendances privées hors des chemins configurés. L’adresse est résolue sur l’hôte de l’extension, y compris à distance.
@@ -67,7 +65,6 @@ Les types numériques exacts conservent leurs noms natifs et leurs valeurs textu
 L’interpréteur appartient au module BytecodeVm séparé. Les fixtures déplacées doivent conserver le Runtime complet, dont `Vm/`. Le démarrage LSP/DAP natif fournit sa fabrique par défaut ; l’éditeur n’ajoute aucun champ de protocole et ne déduit pas la fabrique d’un hôte personnalisé. Les régressions SDK couvrent survol, complétion, signatures et définitions des fonctions capturées, les plages UTF-16 et le survol du récepteur courant après une modification incomplète.
 
 Lors du déplacement de la fixture de modules natifs, définissez aussi `VEROSCRIPT_TEST_VM_BACKEND` avec le chemin absolu du module VM natif compatible dans le répertoire `Vm/` du Runtime. Ce réglage remplace le chemin VM enregistré à la compilation de la fixture ; les programmes LSP/DAP ordinaires du Runtime conservent leur fabrique native par défaut.
-
 
 Utiliser le publisher déclaré dans `package.json` ; la dépendance GUI doit correspondre à l’identité de l’extension principale. Inclure le README racine comme page Détails, sans liens vers les fichiers exclus du dépôt. Seul `extension/readme.md` fait exception au filtre documentaire du paquet fonctionnel. Publier sur Marketplace exige l’accès à ce publisher enregistré et la validation complète ; modifier le manifeste ne crée pas le publisher.
 

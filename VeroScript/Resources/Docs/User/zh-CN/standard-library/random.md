@@ -2,11 +2,22 @@
 
 模块文件：`random.vs`
 
+```VeroScript
+import "random.vs";
+
+array<unsigned int> engine = std::random::make_engine(123u);
+unsigned int bits = std::random::next_uint(engine);
+double unit = std::random::next_double(engine); // [0, 1)
+bool coin = std::random::next_bool(engine);
+```
+
 使用 `std::random::make_engine(seed)` 创建显式的独立状态，并把同一个
 `array<unsigned int>` 传给后续 API。模块没有进程级全局生成器，因此测试可复现；
 零种子会映射为固定的非零状态。
 状态数组是可传递的实现表示，但调用方不得直接改写元素；状态为零时
 `std::random::next_uint` 会报告错误，可用 `std::random::seed` 恢复。生成器不是密码学随机源。
+
+## API
 
 | API | 行为 |
 | --- | --- |

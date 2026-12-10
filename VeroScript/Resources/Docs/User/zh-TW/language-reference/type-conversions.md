@@ -176,16 +176,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 本例修改共享類別物件的欄位。`const_cast<int>(view)` 得到的是純量值，不是可賦值的參考，因此 `const_cast<int>(view) = 42` 是無效寫法。轉換不會將純量副本變為原儲存空間的別名。
 
-它只移除編譯期的 const 存取能力，不執行值轉換、執行階段型別變更或檢查型轉換。只應對明確允許修改的儲存（例如受控的 `readonly<T>` 包裝器）使用；應用於真正不可變的儲存會破壞 `const` 原本提供的保護。
+它只移除編譯期的 const 存取能力，不執行值轉換、執行階段型別變更或檢查型轉換。它僅移除最外層槽位的 `const`（不可移除 `const C` 的指向物件唯讀限定），僅應在需要明確取得可寫槽位複本時使用。
 
 以下形式會被拒絕：
 
@@ -225,6 +225,10 @@ IReadable readable = point;
 ## 不應依賴的轉換
 
 `nullptr` 只適用於可以為空的控制代碼類型；文字類型不能透過普通賦值互換；結構體值和類別控制代碼也不能因為欄位形狀相似而自動互換。宿主綁定和介面邊界應優先使用明確的目標類型。
+
+## 0.5.1 `const_cast<T>` 邊界
+
+在 0.5.1 中，`readonly<T>` 已移除，且 `const_cast<T>` 僅允許去除外層槽位的 `const`（不可去除 `const C` 的指向物件 `const`）。
 
 <!-- docs-navigation -->
 

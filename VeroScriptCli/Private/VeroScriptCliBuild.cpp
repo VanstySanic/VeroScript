@@ -146,7 +146,7 @@ namespace VeroScript::Cli
 					Services.AllowScript = true;
 					continue;
 				}
-				if (A != "--path" && A != "--build-file" && A != "--profile" && A != "--output-directory" && A != "--crypto-library" && A != "--keyring")
+				if (A != "--path" && A != "--build-file" && A != "--profile" && A != "--output-directory" && A != "--crypto-library" && A != "--keyring" && A != "--launcher-template")
 				{
 					throw std::runtime_error("unknown build option: " + A);
 				}
@@ -179,6 +179,10 @@ namespace VeroScript::Cli
 				else if (A == "--keyring")
 				{
 					Keyring = Absolute(V);
+				}
+				else if (A == "--launcher-template")
+				{
+					Services.LauncherTemplate = Absolute(V);
 				}
 			}
 			if (!ExplicitPath && !Request.BuildFile.empty())
@@ -282,6 +286,38 @@ namespace VeroScript::Cli
 				{
 					Error = {E.Code, E.Message, {}, E.Field, E.Stage};
 					return false;
+				}
+				return true;
+			};
+			Services.ValidateLockedDependencies = [](const std::string& ProjectRoot, const std::string& TargetJson,
+			                                          bool SourceEntry, Build::FLockedDependencyValidation& Out, Build::FDiagnostic& Error)
+			{
+				FArtifactData ProjectData, LockData;
+				std::string ReadError;
+				const auto Root = PathUtil::FromUtf8(ProjectRoot);
+				if (!ReadArtifactFile({PathUtil::ToUtf8(Root / "veroscript-project.json"), "generic", {}}, {4ull << 20, {}}, ProjectData, ReadError) ||
+				    !ReadArtifactFile({PathUtil::ToUtf8(Root / "veroscript.lock"), "generic", {}}, {256ull << 20, {}}, LockData, ReadError))
+				{
+					Error = {"locked-project", ReadError, {}, ProjectRoot, {}};
+					return false;
+				}
+				Packages::FLockedProvisioningInput Input;
+				Input.ProjectJson.assign(ProjectData.Bytes.begin(), ProjectData.Bytes.end());
+				Input.LockJson.assign(LockData.Bytes.begin(), LockData.Bytes.end());
+				Input.TargetJson = TargetJson;
+				Input.RequireCompileUsage = SourceEntry;
+				Packages::FLockedProvisioningPlan Plan;
+				Packages::FDiagnostic E;
+				if (!Packages::ValidateLockedProvisioning(Input, Plan, E))
+				{
+					Error = {E.Code, E.Message, {}, E.Field, E.Stage};
+					return false;
+				}
+				Out = {};
+				Out.Identity = Plan.LockSha256;
+				for (const auto& V : Plan.VendorFiles)
+				{
+					Out.VendorFiles.push_back({V.RelativePath, V.Sha256, V.OptionalSignature});
 				}
 				return true;
 			};

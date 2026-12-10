@@ -11,15 +11,16 @@
 - [`std` 네임스페이스](standard-namespace.md): 내장 유형, 런타임 함수 및 호환성 별칭의 전체 목록입니다.
 - [모듈](modules.md): 모듈 가져오기, 내보내기, 다시 내보내기 및 라이브러리 패키지 가져오기.
 - [전처리기](preprocessor.md): 매크로, 조건부 컴파일, 문자열화, 토큰 붙여넣기 및 모듈 포함.
+- [애너테이션과 소스 메타데이터](annotations.md): 선언, 열거형 멤버 및 매개변수의 접두 애너테이션과 리플렉션 메타데이터.
 
 ## 값 및 유형
 
 - [리터럴](literals.md): 정수, 부동 소수점 값, 문자열, 와이드 문자열, 부울 및 null 값.
 - [데이터 유형](data-types.md): 기본 제공 유형, 고정 너비 정수, 컨테이너 및 유형 유추.
 - [값 유틸리티 유형](value-utility-types.md): optional, weak, 공유 구조체 핸들 및 맵 항목 pair.
-- [변수](variables.md): 선언, 초기화, 할당 및 유추된 변수.
-- [상수](constants.md): `const` 변수 및 상수 멤버입니다.
-- [선언](declarations.md): `using`, `typedef`, `= default` 및 `= delete`.
+- [변수](variables.md): 선언, 초기화, 확정 대입(definite assignment), 할당 및 유추된 변수.
+- [상수](constants.md): `const` 변수, 2단계 `const` 핸들 및 상수 멤버.
+- [선언](declarations.md): `using`, `typedef Type Alias;`, 제네릭 타입 별칭, `= default` 및 `= delete`.
 - [구조체](structs.md): 값 유형, 필드, 메서드, 생성 및 구조체 복사 의미 체계.
 - [클래스](classes.md): 공유 ID, 멤버 액세스, 생성, 상속 및 가상 메서드.
 - [인터페이스](interfaces.md): 메서드 계약, 기본 구현, 인터페이스 상속 및 변환.
@@ -41,8 +42,6 @@
 - [함수](functions.md): 선언, 매개변수, 반환 값, 기본값 및 오버로드.
 - [람다 및 함수 값](lambdas.md): 함수 유형, 람다 식, 캡처 및 참조 매개변수.
 - [제어 흐름](control-flow.md): 조건, 루프, `switch`, 점프 및 반환.
-
-[애너테이션과 소스 메타데이터](annotations.md)
 
 <!-- docs-navigation -->
 

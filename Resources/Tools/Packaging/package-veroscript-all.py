@@ -592,6 +592,30 @@ class Release:
 		return modules
 
 
+def _extra_cmake_args(target: str, explicit: list[str], *, env: dict | None = None,
+					  openssl_prefixes: tuple[Path, ...] | None = None) -> list[str]:
+	"""Return extra CMake configure arguments, with macOS system-curl fallback when Homebrew OpenSSL is absent."""
+	extra = list(explicit)
+	if not target.startswith('macos'):
+		return extra
+	environment = os.environ if env is None else env
+	has_override = any(
+		arg.startswith(('-DVEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL', '-DOPENSSL_ROOT_DIR'))
+		for arg in extra
+	) or bool(environment.get('OPENSSL_ROOT_DIR'))
+	if has_override:
+		return extra
+	prefixes = openssl_prefixes if openssl_prefixes is not None else (
+		Path('/opt/homebrew/opt/openssl@3'),
+		Path('/opt/homebrew/opt/openssl'),
+		Path('/usr/local/opt/openssl@3'),
+		Path('/usr/local/opt/openssl'),
+	)
+	if not any(prefix.is_dir() for prefix in prefixes):
+		extra.append('-DVEROSCRIPT_PACKAGE_MANAGER_USE_SYSTEM_CURL=ON')
+	return extra
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--version", type=version, help='Explicit version override for selected businesses')
@@ -612,6 +636,7 @@ def main():
 	parser.add_argument('--core-sdk', type=Path, help='Installed Core SDK for a module-only release')
 	parser.add_argument('--cpp-sdk', type=Path, help='Matching C++ Runtime SDK prefix for module-only Gui releases')
 	parser.add_argument('--data-only', action='store_true', help='Omit script adapters from an SDK module-only release')
+	parser.add_argument('--cmake-arg', action='append', default=[], help='Additional CMake configure argument; repeat as needed')
 	args = parser.parse_args()
 	repo = args.repo_root.resolve()
 	args.release_versions = load_versions(repo, args.versions_file, args.version, args.business)
@@ -667,11 +692,12 @@ def main():
 		discover_interpreters(repo, target, args.python_executable)
 	os.environ.setdefault("DOTNET_ROLL_FORWARD", "Major")
 	if not args.skip_build:
+		extra_cmake_args = _extra_cmake_args(target, args.cmake_arg)
 		if not (build / "CMakeCache.txt").exists():
 			if args.build_directory and not args.configure_preset:
-				run("cmake", "-S", repo, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release")
+				run("cmake", "-S", repo, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *extra_cmake_args)
 			else:
-				run("cmake", "--preset", preset, "-S", repo, "-B", build, cwd=repo)
+				run("cmake", "--preset", preset, "-S", repo, "-B", build, *extra_cmake_args, cwd=repo)
 		settings = cache(build)
 		flags = settings.get("CMAKE_CXX_FLAGS_RELEASE", "-O3 -DNDEBUG")
 		if "-g" not in flags.split():
@@ -694,7 +720,7 @@ def main():
 			*[f'-D{key}:STRING={value}' for key, value in module_version_options(args.release_versions['businesses']).items()],
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON',
 			'-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON', '-DVEROSCRIPT_BUILD_PACKAGE_MANAGER=ON',
-			'-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON')
+			'-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON', *extra_cmake_args)
 		targets = list(BUILD_TARGETS)
 		if cmake_enabled(cache(build), CPP_HOST_OPTION):
 			targets.append('VeroScriptCppHost')

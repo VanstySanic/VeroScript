@@ -9,8 +9,6 @@ veroscript hello.vs
 veroscript --check reflection.vs
 ```
 
-[属性与方法函数值](standard-library/attribute.md)：`attribute_demo.vs`、`attribute_functions.vs`、`attribute_methods.vs`、`attribute_weak.vs`。
-
 ## 执行后端、资源与权限
 
 存在已安装模块环境时，省略 `--jit-backend` 会继承其 JIT 选择，未配置时默认为 `auto`。自动选择找不到可用后端时，默认的 `mixed` 策略使用 VM。以下示例手动固定兼容的后端文件或目录：
@@ -51,6 +49,7 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | `brace_initialization.vs` | 花括号初始化。 |
 | `integer_aliases.vs` | 整数别名和显式类型。 |
 | `numeric_primitives.vs` | 独立的 `float`/`double`、数字后缀、省略整数部分的浮点字面量，以及 8/16/32/64 位整数。 |
+| `numerics.vs` | 任意精度整数 `std::bigint`、精确有理数 `std::rational`、`std::numeric::pow`/`divmod` 及安全解析。 |
 | `pair_map.vs` | `pair`、映射条目视图、解构，以及结构体和弱引用值的首次写入。 |
 | `multimap.vs` | 多重映射。 |
 | `multiset.vs` | 多重集合和重复元素。 |
@@ -63,8 +62,15 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | 示例 | 主要内容 |
 | --- | --- |
 | `operators.vs` | 运算符引用参数、可写及 const 下标引用、赋值引用和后缀快照。 |
+| `definite_assignment.vs` | 跨分支延后局部初始化、编译期常量分支判定，以及结构体首次完整初始化与复制赋值对比。 |
+| `generic_type_aliases.vs` | 支持默认实参与推导的 `template<T> using` 与 `template<T> typedef Type Alias;` 泛型类型别名。 |
+| `two_level_const.vs` | 双层 `const` 句柄、`null`、显式 `shared<T>`/`handle<T>`、`get()`、方法转发、`weak<const C>::lock()` 与 `const_cast<T>`。 |
+| `parameter_annotations.vs` | 枚举成员与可调用参数前置注解及其反射查询。 |
 | `static_members.vs` | 静态成员和静态初始化。 |
 | `default_delete.vs` | 默认和删除的特殊成员函数。 |
+| `default_special_members.vs` | 显式 `= default` 构造、复制构造、复制赋值与可选启用的 `==`/`!=` 相等比较。 |
+| `nested_types.vs` | 嵌套结构体、泛型嵌套类型、嵌套枚举、类型别名和私有成员类型。 |
+| `local_types.vs` | 函数局部与块局部类型、复用外层类型参数、遮蔽与 `type<T>().is_local()`。 |
 | `constructor_initializers.vs` | 构造初始化列表、`const` 字段和初始化顺序。 |
 | `friend_access.vs` | `friend` 访问规则。 |
 | `handle_struct.vs` | `shared<T>` / `handle<T>` 的结构体共享身份、复制构造与 weak 失效。 |
@@ -73,7 +79,7 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | `method_templates.vs` | 方法自有参数及 callable 引用。 |
 | `value_template_parameters.vs` | 受检值参数、枚举策略及固定数组长度。 |
 | `constexpr.vs` | 编译期标量、纯函数及普通运行时调用。 |
-| `template_methods_main.vs` | 跨文件模板方法定义。 |
+| `template_methods_main.vs`（配套 `template_methods_decl.vs`、`template_methods_impl.vs`） | 跨文件模板方法声明与定义；配套文件仅供导入。 |
 | `generic_constraints.vs` | 泛型约束和 `where`。 |
 | `lambda.vs` | Lambda、值／引用初始化捕获、共享 mutable 计数器及首次到达初始化的局部 static。 |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`、小写成员、捕获、重绑与广播快照。 |
@@ -86,7 +92,7 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | 示例 | 主要内容 |
 | --- | --- |
 | `include_alias.vs` | include/import 别名。 |
-| `alias_exports.vs`, `alias_reexports.vs` | 跨文件 `export using`／`export typedef`、命名空间查找和门面转导出；配套模块与门面文件仅供导入。 |
+| `alias_exports.vs`, `alias_reexports.vs`（配套 `alias_exports_module.vs`、`alias_exports_facade.vs`） | 跨文件 `export using`／`export typedef`、命名空间查找和门面转导出；配套模块与门面文件仅供导入。 |
 | `macro_scope.vs` 与 `macro_scope_module.vs` | 运行入口脚本，验证普通 `#define` 的模块私有性；后者仅供导入。 |
 | `macro_exports.vs`, `macro_exports_module.vs`, `macro_exports_facade.vs` | 公开对象、函数、可变参数宏、门面转导出和私有隔离；运行 `macro_exports.vs`。 |
 | `macro_implicit.vs` | 无需在业务脚本中编写导入的公开宏；运行 `veroscript --implicit-import macro_exports_facade.vs macro_implicit.vs`。 |
@@ -105,11 +111,16 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 | `formatting.vs` | `print`、`printf`、`format` 和 `formatf`。 |
 | `path_helpers.vs` | 路径标准库。 |
 | `standard_library_algorithms.vs` | 泛型算法、确定性的随机范围和可复现的随机排列。 |
-| `standard_namespace.vs` | 推荐的 `std::` 写法、`readonly` 值和显式转换。 |
+| `standard_namespace.vs` | 推荐的 `std::` 写法、双层 `const` 绑定和显式转换。 |
 | `windows_path_text.vs` | 任意平台上的 Windows 风格路径文本；不访问文件系统。 |
 | `runtime_utilities.vs` | `range`、当前目录和时间工具。 |
 | `concurrent_demo.vs` | 通道、函数、静态方法与 Lambda 的 callable 任务，以及协作式取消。 |
 | `script_tool.vs` | 脚本工具参数、环境变量、字符串、断言和退出状态。 |
+| `attribute_demo.vs`, `attribute_functions.vs`, `attribute_methods.vs`, `attribute_weak.vs` | [属性与方法函数值](standard-library/attribute.md)：`std::attribute<T>`、函数与方法绑定及弱引用。 |
+| `console_demo.vs` | `std::console` 终端控制。 |
+| `i18n_demo.vs` | [应用国际化 — std::i18n](standard-library/i18n.md)（语言目录位于 `VeroScript/Resources/Examples/I18n/`）。 |
+| `standard_library_foundation.vs` | [标准库基础](standard-library/foundation.md) 核心运行时辅助工具与约定。 |
+| `variant.vs` | [variant — 动态值盒](standard-library/variant.md) 动态值容器（`veroscript variant.vs`）。 |
 
 ## 宿主和绑定配置样例
 
@@ -122,19 +133,6 @@ C# 移动指南提供 MAUI 示例，Python 移动指南提供嵌入式 CPython �
 
 完整运行约定见[样例目录说明](../../../Scripts/examples/README.md)。语言规则见[语言参考](language-reference/index.md)，标准库签名见[标准库参考](standard-library/index.md)，CLI 选项见[命令行工具](../../../../../VeroScriptCli/Resources/Docs/User/zh-CN/index.md)。
 
-- `console_demo.vs`: `std::console` (终端控制).
-
-[应用国际化 — std::i18n](standard-library/i18n.md): `i18n_demo.vs` · `VeroScript/Resources/Examples/I18n/`.
-
-- [标准库基础](standard-library/foundation.md)：`standard_library_foundation.vs`
-
-## variant
-
-[variant — 动态值盒](standard-library/variant.md): `variant.vs`.
-
-```text
-veroscript variant.vs
-```
 <!-- docs-navigation -->
 
 ---

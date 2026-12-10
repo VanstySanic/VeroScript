@@ -32,6 +32,11 @@ namespace VeroScript
 
 	void VeroScriptParser::ReportErrorAt(const FToken& Token, std::string Message)
 	{
+		if (Token.Kind == ETokenKind::NullptrLiteral && Token.Lexeme == "null" &&
+		    Message.find("expected ") != std::string::npos)
+		{
+			Message += " ('null' is a reserved literal; rename this identifier)";
+		}
 		ReportErrorAt(Token.Location, std::move(Message));
 	}
 

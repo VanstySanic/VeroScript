@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "VeroScriptBuiltins.h"
 #include "VeroScriptValue.h"
 
 #include <cstddef>
@@ -51,5 +52,47 @@ namespace VeroScript
 
 		bool TryFuseLength(const FValue &Value, const std::vector<std::uint8_t> &Code, std::size_t &Next,
 						   std::int64_t &OutLength) noexcept;
+
+		struct FShortStringCallMatch
+		{
+			EBuiltinId Builtin = EBuiltinId::Len;
+			std::size_t EndIp = 0;
+			std::uint64_t ExtraInstructions = 0;
+			bool bWrapper = false;
+			std::uint8_t ArgCount = 0;
+			const FValue* BorrowedArg1 = nullptr;
+			FValue OwnedArg1;
+			FValue OwnedArg2;
+		};
+
+		bool TryMatchShortStringCall(
+		    const FValue& Value,
+		    const FBytecodeModule& Module,
+		    const std::vector<std::uint8_t>& Code,
+		    std::size_t Next,
+		    const std::vector<FValue>& Locals,
+		    std::size_t StackRoom,
+		    bool AllowWrapper,
+		    FShortStringCallMatch& OutMatch) noexcept;
+
+		// Checks whether Code[Next..Next+7) is `ConstStr + Add + StoreLocal(Slot)` or
+		// `LoadLocal + Add + StoreLocal(Slot)` with matching string/wstring storage,
+		// without mutating Value yet (so governed mode can charge before committing).
+		enum class ESimpleAppendKind : std::uint8_t
+		{
+			None,
+			Constant,
+			Local,
+		};
+
+		ESimpleAppendKind MatchSimpleAppend(
+		    const FValue& Value,
+		    const FBytecodeModule& Module,
+		    const std::vector<std::uint8_t>& Code,
+		    std::size_t Next,
+		    std::uint16_t Slot,
+		    const std::vector<FValue>& Locals,
+		    std::size_t StackRoom,
+		    std::uint16_t& OutSourceIndex) noexcept;
 	} // namespace VmStringLocals
 } // namespace VeroScript

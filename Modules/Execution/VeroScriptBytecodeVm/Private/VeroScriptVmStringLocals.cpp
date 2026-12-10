@@ -641,4 +641,427 @@ namespace VeroScript::VmStringLocals
 		return CanTransferTextArgumentImpl<true>(V, F, N, R);
 	}
 
+	namespace
+	{
+		bool MatchForwardingWrapperBody(
+		    const FBytecodeFunction& Function,
+		    const std::uint8_t ExpectedParams,
+		    EBuiltinId& OutBuiltin,
+		    std::uint64_t& OutWrapperInstructions) noexcept
+		{
+			constexpr std::size_t LoadSize = Bytecode::InstructionSize(EOpcode::LoadLocal);
+			constexpr std::size_t BuiltinSize = Bytecode::InstructionSize(EOpcode::CallBuiltin);
+			constexpr std::size_t RetSize = Bytecode::InstructionSize(EOpcode::Return);
+			const std::size_t BodySize = static_cast<std::size_t>(ExpectedParams) * LoadSize + BuiltinSize + RetSize;
+			if (Function.ParamCount != ExpectedParams || Function.LocalCount != ExpectedParams ||
+			    Function.bIsMethod || Function.bReturnsVoid || Function.bReturnsRef ||
+			    Function.bDeleted || !Function.UnavailableReason.empty() ||
+			    !Function.Captures.empty() || !Function.ExceptionRegions.empty() ||
+			    BytecodeFunctionHasRefParams(Function) ||
+			    Function.Code.size() < BodySize || Function.Code.size() > BodySize + 4u)
+			{
+				return false;
+			}
+			const auto& Body = Function.Code;
+			const std::size_t First = Body.size() - BodySize;
+			std::uint64_t NonPauseNops = 0;
+			for (std::size_t Offset = 0; Offset < First; ++Offset)
+			{
+				if (static_cast<EOpcode>(Body[Offset]) != EOpcode::Nop) return false;
+				if (!std::binary_search(Function.PauseMarkerOffsets.begin(), Function.PauseMarkerOffsets.end(), Offset))
+				{
+					++NonPauseNops;
+				}
+			}
+			for (std::uint8_t Param = 0; Param < ExpectedParams; ++Param)
+			{
+				const std::size_t LoadOff = First + static_cast<std::size_t>(Param) * LoadSize;
+				if (static_cast<EOpcode>(Body[LoadOff]) != EOpcode::LoadLocal ||
+				    Bytecode::ReadU16LE(Body.data() + LoadOff + 1u) != Param)
+				{
+					return false;
+				}
+			}
+			const std::size_t BuiltinOff = First + static_cast<std::size_t>(ExpectedParams) * LoadSize;
+			if (static_cast<EOpcode>(Body[BuiltinOff]) != EOpcode::CallBuiltin ||
+			    Body[BuiltinOff + 2u] != ExpectedParams ||
+			    static_cast<EOpcode>(Body.back()) != EOpcode::Return)
+			{
+				return false;
+			}
+			OutBuiltin = static_cast<EBuiltinId>(Body[BuiltinOff + 1u]);
+			OutWrapperInstructions = NonPauseNops + static_cast<std::uint64_t>(ExpectedParams) + 2u;
+			return true;
+		}
+
+		bool ReadSimpleIntArg(
+		    const FBytecodeModule& Module,
+		    const std::vector<std::uint8_t>& Code,
+		    std::size_t& Cursor,
+		    const std::vector<FValue>& Locals,
+		    std::int64_t& OutValue,
+		    std::uint64_t& InOutExtra) noexcept
+		{
+			constexpr std::size_t LoadSize = Bytecode::InstructionSize(EOpcode::LoadLocal);
+			constexpr std::size_t BuiltinSize = Bytecode::InstructionSize(EOpcode::CallBuiltin);
+			if (Cursor >= Code.size() || Code.size() - Cursor < LoadSize) return false;
+			const auto Op = static_cast<EOpcode>(Code[Cursor]);
+			if (Op == EOpcode::LoadLocal)
+			{
+				const auto Index = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+				if (Index >= Locals.size()) return false;
+				if (const auto* I32 = std::get_if<std::int32_t>(&Locals[Index]))
+				{
+					OutValue = *I32;
+				}
+				else if (const auto* I64 = std::get_if<std::int64_t>(&Locals[Index]))
+				{
+					OutValue = *I64;
+				}
+				else
+				{
+					return false;
+				}
+			}
+			else if (Op == EOpcode::ConstI32)
+			{
+				const auto Index = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+				if (Index >= Module.Constants.size()) return false;
+				const auto& Constant = Module.Constants[Index];
+				if (Constant.Kind == EConstantKind::I32)
+				{
+					OutValue = Constant.I32;
+				}
+				else if (Constant.Kind == EConstantKind::I64)
+				{
+					OutValue = Constant.I64;
+				}
+				else
+				{
+					return false;
+				}
+			}
+			else
+			{
+				return false;
+			}
+			Cursor += LoadSize;
+			++InOutExtra;
+			// Handle common masked/bounded index expression: `idx & mask` or `idx % mod`.
+			if (Code.size() - Cursor >= LoadSize + 1u)
+			{
+				const auto RhsOp = static_cast<EOpcode>(Code[Cursor]);
+				const auto BinOp = static_cast<EOpcode>(Code[Cursor + LoadSize]);
+				if ((RhsOp == EOpcode::ConstI32 || RhsOp == EOpcode::LoadLocal) &&
+				    (BinOp == EOpcode::BitAnd || BinOp == EOpcode::Mod))
+				{
+					const auto RhsIndex = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+					bool bHasRhs = false;
+					std::int64_t RhsVal = 0;
+					if (RhsOp == EOpcode::ConstI32 && RhsIndex < Module.Constants.size())
+					{
+						const auto& Constant = Module.Constants[RhsIndex];
+						if (Constant.Kind == EConstantKind::I32) { RhsVal = Constant.I32; bHasRhs = true; }
+						else if (Constant.Kind == EConstantKind::I64) { RhsVal = Constant.I64; bHasRhs = true; }
+					}
+					else if (RhsOp == EOpcode::LoadLocal && RhsIndex < Locals.size())
+					{
+						if (const auto* I32 = std::get_if<std::int32_t>(&Locals[RhsIndex])) { RhsVal = *I32; bHasRhs = true; }
+						else if (const auto* I64 = std::get_if<std::int64_t>(&Locals[RhsIndex])) { RhsVal = *I64; bHasRhs = true; }
+					}
+					if (bHasRhs)
+					{
+						if (BinOp == EOpcode::BitAnd)
+						{
+							OutValue = OutValue & RhsVal;
+							Cursor += LoadSize + 1u;
+							InOutExtra += 2u;
+						}
+						else if (RhsVal != 0 && !(OutValue == std::numeric_limits<std::int64_t>::min() && RhsVal == -1))
+						{
+							OutValue = OutValue % RhsVal;
+							Cursor += LoadSize + 1u;
+							InOutExtra += 2u;
+						}
+					}
+				}
+			}
+			if (Code.size() - Cursor >= BuiltinSize &&
+			    static_cast<EOpcode>(Code[Cursor]) == EOpcode::CallBuiltin &&
+			    static_cast<EBuiltinId>(Code[Cursor + 1u]) == EBuiltinId::ToInt64 &&
+			    Code[Cursor + 2u] == 1u)
+			{
+				Cursor += BuiltinSize;
+				++InOutExtra;
+			}
+			return true;
+		}
+	} // namespace
+
+	bool TryMatchShortStringCall(
+	    const FValue& Value,
+	    const FBytecodeModule& Module,
+	    const std::vector<std::uint8_t>& Code,
+	    const std::size_t Next,
+	    const std::vector<FValue>& Locals,
+	    const std::size_t StackRoom,
+	    const bool AllowWrapper,
+	    FShortStringCallMatch& OutMatch) noexcept
+	{
+		const auto* Text = std::get_if<std::string>(&Value);
+		if (!Text || StackRoom < 2u || Next >= Code.size()) return false;
+		constexpr std::size_t LoadSize = Bytecode::InstructionSize(EOpcode::LoadLocal);
+		constexpr std::size_t BuiltinSize = Bytecode::InstructionSize(EOpcode::CallBuiltin);
+		constexpr std::size_t CallSize = Bytecode::InstructionSize(EOpcode::Call);
+		if (Code.size() - Next < LoadSize) return false;
+
+		std::size_t Cursor = Next;
+		std::uint64_t Extra = 0;
+		const auto FirstOp = static_cast<EOpcode>(Code[Cursor]);
+
+		// Branch A: 2-arg string query (arg1 is a local string or string constant).
+		bool bArg1IsString = false;
+		const FValue* BorrowedStrArg1 = nullptr;
+		std::uint32_t ConstStrPoolIdx = 0;
+		bool bHasConstStrArg1 = false;
+		std::int64_t IntArg1 = 0;
+
+		if (FirstOp == EOpcode::ConstStr)
+		{
+			const auto Index = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+			if (Index >= Module.Constants.size()) return false;
+			const auto& Constant = Module.Constants[Index];
+			if (Constant.Kind != EConstantKind::Str || Constant.StringIndex >= Module.StringPool.size()) return false;
+			bArg1IsString = true;
+			bHasConstStrArg1 = true;
+			ConstStrPoolIdx = Constant.StringIndex;
+			Cursor += LoadSize;
+			++Extra;
+		}
+		else if (FirstOp == EOpcode::LoadLocal)
+		{
+			const auto Index = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+			if (Index >= Locals.size()) return false;
+			if (std::holds_alternative<std::string>(Locals[Index]))
+			{
+				bArg1IsString = true;
+				BorrowedStrArg1 = &Locals[Index];
+				Cursor += LoadSize;
+				++Extra;
+			}
+			else if (!ReadSimpleIntArg(Module, Code, Cursor, Locals, IntArg1, Extra))
+			{
+				return false;
+			}
+		}
+		else if (FirstOp == EOpcode::ConstI32)
+		{
+			if (!ReadSimpleIntArg(Module, Code, Cursor, Locals, IntArg1, Extra)) return false;
+		}
+		else
+		{
+			return false;
+		}
+
+		if (Cursor >= Code.size()) return false;
+
+		if (bArg1IsString)
+		{
+			EBuiltinId Builtin = EBuiltinId::Len;
+			bool bWrapper = false;
+			std::size_t End = Cursor;
+			if (Code.size() - Cursor >= BuiltinSize &&
+			    static_cast<EOpcode>(Code[Cursor]) == EOpcode::CallBuiltin &&
+			    Code[Cursor + 2u] == 2u)
+			{
+				Builtin = static_cast<EBuiltinId>(Code[Cursor + 1u]);
+				End += BuiltinSize;
+				++Extra;
+			}
+			else if (AllowWrapper && Code.size() - Cursor >= CallSize &&
+			    static_cast<EOpcode>(Code[Cursor]) == EOpcode::Call &&
+			    Code[Cursor + 3u] == 2u)
+			{
+				const auto FunctionIndex = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+				if (FunctionIndex >= Module.Functions.size()) return false;
+				std::uint64_t WrapperUnits = 0;
+				if (!MatchForwardingWrapperBody(Module.Functions[FunctionIndex], 2u, Builtin, WrapperUnits)) return false;
+				End += CallSize;
+				Extra += 1u + WrapperUnits;
+				bWrapper = true;
+			}
+			else
+			{
+				return false;
+			}
+			if (Builtin != EBuiltinId::Find && Builtin != EBuiltinId::StringLastFind &&
+			    Builtin != EBuiltinId::StringStartsWith && Builtin != EBuiltinId::StringEndsWith)
+			{
+				return false;
+			}
+			OutMatch.Builtin = Builtin;
+			OutMatch.EndIp = End;
+			OutMatch.ExtraInstructions = Extra;
+			OutMatch.bWrapper = bWrapper;
+			OutMatch.ArgCount = 2u;
+			OutMatch.BorrowedArg1 = BorrowedStrArg1;
+			if (bHasConstStrArg1)
+			{
+				try
+				{
+					OutMatch.OwnedArg1 = Module.StringPool[ConstStrPoolIdx];
+				}
+				catch (...)
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Branch B: arg1 is int -> either 2-arg CharCode or 3-arg Substr.
+		if (Code.size() - Cursor >= BuiltinSize &&
+		    static_cast<EOpcode>(Code[Cursor]) == EOpcode::CallBuiltin &&
+		    static_cast<EBuiltinId>(Code[Cursor + 1u]) == EBuiltinId::CharCode &&
+		    Code[Cursor + 2u] == 2u)
+		{
+			if (IntArg1 < 0 || static_cast<std::uint64_t>(IntArg1) >= Text->size()) return false;
+			OutMatch.Builtin = EBuiltinId::CharCode;
+			OutMatch.EndIp = Cursor + BuiltinSize;
+			OutMatch.ExtraInstructions = Extra + 1u;
+			OutMatch.bWrapper = false;
+			OutMatch.ArgCount = 2u;
+			OutMatch.BorrowedArg1 = nullptr;
+			OutMatch.OwnedArg1 = IntArg1;
+			return true;
+		}
+		if (AllowWrapper && Code.size() - Cursor >= CallSize &&
+		    static_cast<EOpcode>(Code[Cursor]) == EOpcode::Call &&
+		    Code[Cursor + 3u] == 2u)
+		{
+			const auto FunctionIndex = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+			if (FunctionIndex < Module.Functions.size())
+			{
+				EBuiltinId Builtin = EBuiltinId::Len;
+				std::uint64_t WrapperUnits = 0;
+				if (MatchForwardingWrapperBody(Module.Functions[FunctionIndex], 2u, Builtin, WrapperUnits) &&
+				    Builtin == EBuiltinId::CharCode)
+				{
+					if (IntArg1 < 0 || static_cast<std::uint64_t>(IntArg1) >= Text->size()) return false;
+					OutMatch.Builtin = EBuiltinId::CharCode;
+					OutMatch.EndIp = Cursor + CallSize;
+					OutMatch.ExtraInstructions = Extra + 1u + WrapperUnits;
+					OutMatch.bWrapper = true;
+					OutMatch.ArgCount = 2u;
+					OutMatch.BorrowedArg1 = nullptr;
+					OutMatch.OwnedArg1 = IntArg1;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		// 3-arg Substr: requires StackRoom >= 3 and a second simple integer argument.
+		if (StackRoom < 3u) return false;
+		std::int64_t IntArg2 = 0;
+		if (!ReadSimpleIntArg(Module, Code, Cursor, Locals, IntArg2, Extra)) return false;
+		if (Cursor >= Code.size()) return false;
+
+		EBuiltinId Builtin = EBuiltinId::Len;
+		bool bWrapper = false;
+		std::size_t End = Cursor;
+		if (Code.size() - Cursor >= BuiltinSize &&
+		    static_cast<EOpcode>(Code[Cursor]) == EOpcode::CallBuiltin &&
+		    static_cast<EBuiltinId>(Code[Cursor + 1u]) == EBuiltinId::Substr &&
+		    Code[Cursor + 2u] == 3u)
+		{
+			Builtin = EBuiltinId::Substr;
+			End += BuiltinSize;
+			++Extra;
+		}
+		else if (AllowWrapper && Code.size() - Cursor >= CallSize &&
+		    static_cast<EOpcode>(Code[Cursor]) == EOpcode::Call &&
+		    Code[Cursor + 3u] == 3u)
+		{
+			const auto FunctionIndex = Bytecode::ReadU16LE(Code.data() + Cursor + 1u);
+			if (FunctionIndex >= Module.Functions.size()) return false;
+			std::uint64_t WrapperUnits = 0;
+			if (!MatchForwardingWrapperBody(Module.Functions[FunctionIndex], 3u, Builtin, WrapperUnits) ||
+			    Builtin != EBuiltinId::Substr)
+			{
+				return false;
+			}
+			End += CallSize;
+			Extra += 1u + WrapperUnits;
+			bWrapper = true;
+		}
+		else
+		{
+			return false;
+		}
+		// Out-of-range slice keeps canonical unfused error and call frame location.
+		if (IntArg1 < 0 || IntArg2 < 0 || static_cast<std::uint64_t>(IntArg1) > Text->size())
+		{
+			return false;
+		}
+		OutMatch.Builtin = EBuiltinId::Substr;
+		OutMatch.EndIp = End;
+		OutMatch.ExtraInstructions = Extra;
+		OutMatch.bWrapper = bWrapper;
+		OutMatch.ArgCount = 3u;
+		OutMatch.BorrowedArg1 = nullptr;
+		OutMatch.OwnedArg1 = IntArg1;
+		OutMatch.OwnedArg2 = IntArg2;
+		return true;
+	}
+
+	ESimpleAppendKind MatchSimpleAppend(
+	    const FValue& Value,
+	    const FBytecodeModule& Module,
+	    const std::vector<std::uint8_t>& Code,
+	    const std::size_t Next,
+	    const std::uint16_t Slot,
+	    const std::vector<FValue>& Locals,
+	    const std::size_t StackRoom,
+	    std::uint16_t& OutSourceIndex) noexcept
+	{
+		if (Next > Code.size() || Code.size() - Next < 7u || StackRoom < 2u ||
+		    static_cast<EOpcode>(Code[Next + 3u]) != EOpcode::Add ||
+		    static_cast<EOpcode>(Code[Next + 4u]) != EOpcode::StoreLocal ||
+		    Bytecode::ReadU16LE(Code.data() + Next + 5u) != Slot)
+		{
+			return ESimpleAppendKind::None;
+		}
+		const auto Op = static_cast<EOpcode>(Code[Next]);
+		const auto Index = Bytecode::ReadU16LE(Code.data() + Next + 1u);
+		if (Op == EOpcode::ConstStr)
+		{
+			if (Index >= Module.Constants.size()) return ESimpleAppendKind::None;
+			const auto& Constant = Module.Constants[Index];
+			const bool bMatchNarrow = std::holds_alternative<std::string>(Value) &&
+			    Constant.Kind == EConstantKind::Str && Constant.StringIndex < Module.StringPool.size();
+			const bool bMatchWide = std::holds_alternative<std::u16string>(Value) &&
+			    Constant.Kind == EConstantKind::WStr && Constant.StringIndex < Module.WStringPool.size();
+			if (bMatchNarrow || bMatchWide)
+			{
+				OutSourceIndex = Index;
+				return ESimpleAppendKind::Constant;
+			}
+			return ESimpleAppendKind::None;
+		}
+		if (Op == EOpcode::LoadLocal && Index < Locals.size())
+		{
+			const bool bMatchNarrow = std::holds_alternative<std::string>(Value) &&
+			    std::holds_alternative<std::string>(Locals[Index]);
+			const bool bMatchWide = std::holds_alternative<std::u16string>(Value) &&
+			    std::holds_alternative<std::u16string>(Locals[Index]);
+			if (bMatchNarrow || bMatchWide)
+			{
+				OutSourceIndex = Index;
+				return ESimpleAppendKind::Local;
+			}
+		}
+		return ESimpleAppendKind::None;
+	}
+
 } // namespace VeroScript::VmStringLocals

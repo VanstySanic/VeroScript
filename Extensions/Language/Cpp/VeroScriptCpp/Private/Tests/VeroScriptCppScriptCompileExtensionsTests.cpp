@@ -7,6 +7,7 @@
 #include "VeroScriptBytecodeIO.h"
 #include "VeroScriptEngine.h"
 #include "VeroScriptJitBackendLoader.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptSession.h"
 
@@ -274,6 +275,85 @@ namespace
 		S.SetExecutionControl(Next);
 		Require(S.CompileFile(Label, M).bSuccess, "explicit Session compile control remains independent during compilation");
 	}
+	void TestEnvironmentBytecodeCacheBudgets(const std::filesystem::path& Directory)
+	{
+		const auto Work = Directory / "env_cache_budgets";
+		const auto CacheDir = Work / "cache";
+		std::filesystem::create_directories(Work);
+		const auto ExtPath = Work / "ext.vs";
+		const auto MainPath = Work / "main.vs";
+		{
+			std::ofstream Ext(ExtPath, std::ios::binary);
+			Ext << "import \"compiler.vs\";\n"
+			    << "using callback = fn(std::compiler::context, std::compiler::output) -> void;\n"
+			    << "callback make_cb() { return [](std::compiler::context ctx, std::compiler::output out) -> void {\n"
+			    << "    out.add_declaration(ctx.member_scope(), \"public:static int answer(){return 42;}\");\n"
+			    << "}; }\n"
+			    << "export void register_extension(std::compiler::registration reg) {\n"
+			    << "    std::compiler::annotation_definition a = std::compiler::annotation_definition();\n"
+			    << "    a.name = \"@Gen\"; a.targets = array<std::compiler::target>{std::compiler::target::class_type};\n"
+			    << "    reg.register_annotation(a);\n"
+			    << "    std::compiler::subscription s = std::compiler::subscription();\n"
+			    << "    s.event = std::compiler::event::annotation; s.annotation_name = \"@Gen\";\n"
+			    << "    s.targets = array<std::compiler::target>{std::compiler::target::class_type};\n"
+			    << "    std::compiler::processor_definition p = std::compiler::processor_definition();\n"
+			    << "    p.id = \"w9.budget.test\"; p.version = \"1\";\n"
+			    << "    p.phases = array<std::compiler::phase>{std::compiler::phase::members};\n"
+			    << "    p.operations = array<std::compiler::operation>{std::compiler::operation::add_declaration};\n"
+			    << "    p.subscriptions = array<std::compiler::subscription>{s};\n"
+			    << "    reg.register_processor(p, make_cb);\n"
+			    << "}\n";
+			std::ofstream Main(MainPath, std::ios::binary);
+			Main << "@Gen class Holder {}\nint main() { return Holder::answer() == 42 ? 0 : 1; }\n";
+		}
+		FModuleEnvironmentDesc Desc;
+		Desc.EntryOwnerId = "test.w9.budgets";
+		Desc.Scopes.push_back({Desc.EntryOwnerId, {}, false});
+		Desc.Scopes.push_back({"test.w9.stdlib", {}, true});
+		Desc.SourceRoots.push_back({PathUtil::ToUtf8(Work), Desc.EntryOwnerId});
+		Desc.SourceRoots.push_back({VEROSCRIPT_CPP_STDLIB_DIR, "test.w9.stdlib"});
+		Desc.StdlibSearchPaths.push_back(VEROSCRIPT_CPP_STDLIB_DIR);
+		std::string EnvError;
+		const auto Env = FModuleEnvironment::Create(Desc, EnvError);
+		Require(Env != nullptr, "create W9 budget test environment: " + EnvError);
+		if (!Env) return;
+
+		std::ostringstream Out, Err;
+		FStreamEngineHost Host(Out, Err);
+		FEngineConfig Loose;
+		VeroScript::Test::Configure(Loose);
+		Loose.ModuleEnvironment = Env;
+		Loose.bUseBytecodeCache = true;
+		Loose.BytecodeCacheDirectory = PathUtil::ToUtf8(CacheDir);
+		Loose.StdlibSearchPaths = {VEROSCRIPT_CPP_STDLIB_DIR};
+		Loose.ScriptCompileExtensions.Roots = {{PathUtil::ToUtf8(ExtPath), "register_extension"}};
+		Loose.ScriptCompileExtensions.Configuration["amount"] = "10";
+		Loose.CompileProcessing.MaxOperations = 64;
+
+		// 1. Cold run compiles and writes .vsbc + .proof.
+		const auto R1 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
+		Require(R1.bSuccess, "W9 budget cold run succeeds: " + Err.str());
+		const std::string CachePath = VeroScriptBytecodeIO::GetCachePathForScript(
+		    PathUtil::ToUtf8(MainPath), PathUtil::ToUtf8(CacheDir));
+		const auto VsbcPath = PathUtil::FromUtf8(CachePath);
+		const auto ProofPath = PathUtil::FromUtf8(CachePath + ".proof");
+		Require(std::filesystem::is_regular_file(VsbcPath) && std::filesystem::is_regular_file(ProofPath),
+		    "W9 budget cold run writes .vsbc and .proof");
+		const auto ColdMtime = std::filesystem::last_write_time(VsbcPath);
+
+		// 2. Warm run with identical budgets hits cache without rewriting .vsbc.
+		const auto R2 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Loose);
+		Require(R2.bSuccess && std::filesystem::last_write_time(VsbcPath) == ColdMtime,
+		    "W9 budget warm run reuses .vsbc without rewriting");
+
+		// 3. Tightening CompileProcessing.MaxOperations to 0 must NOT hit the looser .vsbc.
+		auto Tight = Loose;
+		Tight.CompileProcessing.MaxOperations = 0;
+		Err.str("");
+		Err.clear();
+		const auto R3 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Tight);
+		Require(!R3.bSuccess, "W9 tightened CompileProcessing.MaxOperations must invalidate looser .vsbc cache");
+	}
 }
 int main(int Argc, char** Argv)
 {
@@ -292,6 +372,7 @@ int main(int Argc, char** Argv)
 	const auto Directory = std::filesystem::temp_directory_path() / ("vero_cpp_script_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 	std::filesystem::create_directories(Directory);
 	TestCompilerCallbacks(Directory);
+	TestEnvironmentBytecodeCacheBudgets(Directory);
 	for (const auto Backend : {VeroScript::EExecutionBackend::Vm, VeroScript::EExecutionBackend::Mixed, VeroScript::EExecutionBackend::Jit})
 	{
 		if (Backend == VeroScript::EExecutionBackend::Jit && !Factory)

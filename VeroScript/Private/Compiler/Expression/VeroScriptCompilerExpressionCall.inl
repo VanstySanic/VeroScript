@@ -132,7 +132,7 @@
 						if (bRefParam)
 						{
 							if (!ValidateRefArgumentType(
-							        ValueParamType, Argument, Expression.Location) ||
+							        ValueParamType, Argument, Expression.Location, bConstRefParam) ||
 							    !CompileRefArgument(
 							        Emitter,
 							        Argument,
@@ -542,7 +542,30 @@
 						return false;
 					}
 					SourceType = CanonicalTypeNameForCoercion(SourceType);
-					if (RuntimeTargetType == "variant")
+					const std::string UnqualifiedRuntimeTarget(
+					    Runtime::StripTrailingConstQualifier(RuntimeTargetType));
+					const std::string UnqualifiedSource(
+					    Runtime::StripTrailingConstQualifier(SourceType));
+					const bool bTargetObjConst =
+					    Runtime::HasLeadingConstQualifier(UnqualifiedRuntimeTarget);
+					const bool bSourceObjConst =
+					    Runtime::HasLeadingConstQualifier(UnqualifiedSource);
+					const std::string BareRuntimeTarget(
+					    bTargetObjConst ? Runtime::StripLeadingConstQualifier(UnqualifiedRuntimeTarget)
+					                    : std::string_view(UnqualifiedRuntimeTarget));
+					const std::string BareSource(
+					    bSourceObjConst ? Runtime::StripLeadingConstQualifier(UnqualifiedSource)
+					                    : std::string_view(UnqualifiedSource));
+					if (bSourceObjConst && !bTargetObjConst &&
+					    IsObjectHandleType(BareRuntimeTarget, CurrentModulePath))
+					{
+						ReportErrorId(
+						    "diag.cannot_convert_to",
+						    Expression.Location,
+						    {DisplayTypeName(SourceType), DisplayTypeName(TargetType)});
+						return false;
+					}
+					if (BareRuntimeTarget == "variant")
 					{
 						if (bTryCast)
 						{
@@ -551,9 +574,9 @@
 						}
 						return CompileExpression(Argument) && EmitValueCoercionForTarget(Emitter, "variant", Argument, Expression.Location);
 					}
-					if (SourceType == "variant")
+					if (BareSource == "variant")
 					{
-						if (Runtime::IsReferenceTypeName(TargetType) || TargetType == "void" || TargetType == "nullptr" || !ValidateFieldTypeName(TargetType, Expression.Location))
+						if (Runtime::IsReferenceTypeName(TargetType) || BareRuntimeTarget == "void" || BareRuntimeTarget == "nullptr" || !ValidateFieldTypeName(TargetType, Expression.Location))
 						{
 							if (!HasError())
 							{
@@ -567,18 +590,32 @@
 						if (!CompileExpression(Argument)) return false;
 						if (bTryCast)
 						{
-							Emitter.EmitU16U16Operands(EOpcode::TryCast, AddString(RuntimeTargetType), OptionalIndex);
+							Emitter.EmitU16U16Operands(EOpcode::TryCast, AddString(BareRuntimeTarget), OptionalIndex);
 						}
 						else
 						{
-							Emitter.EmitU16Operand(EOpcode::CheckedCast, AddString(RuntimeTargetType));
+							Emitter.EmitU16Operand(EOpcode::CheckedCast, AddString(BareRuntimeTarget));
 						}
 						return true;
 					}
-					if (SourceType == "void" || TargetType == "void")
+					if (BareSource == "void" || BareRuntimeTarget == "void")
 					{
 						ReportError("cast source and target must be value types", Expression.Location);
 						return false;
+					}
+					if (IsBuiltinHandleTypeName(BareRuntimeTarget) &&
+					    !IsBuiltinHandleTypeName(BareSource) &&
+					    BareSource != "nullptr")
+					{
+						ReportError(
+						    "implicit/cast wrapping into handle<T>/shared<T> is removed; construct explicitly with shared<T>(value) or handle<T>(value)",
+						    Expression.Location);
+						return false;
+					}
+					if (!bTryCast && IsWeakReadOnlyWidening(BareRuntimeTarget, BareSource))
+					{
+						return CompileExpression(Argument) &&
+						    EmitValueCoercionBetweenTypes(Emitter, RuntimeTargetType, SourceType, Expression.Location);
 					}
 
 					const auto IsScriptReference = [this](const std::string& TypeName)
@@ -591,18 +628,18 @@
 						    ActiveBindings ? ActiveBindings->FindType(TypeName) : nullptr;
 						return HostType && HostType->Kind == EHostTypeKind::Class;
 					};
-					const bool bSourceReference = IsScriptReference(SourceType) || IsHostReference(SourceType);
-					const bool bTargetReference = IsScriptReference(RuntimeTargetType) || IsHostReference(RuntimeTargetType);
-					const bool bNullSource = SourceType == "nullptr";
-					const bool bSourceEnum = IsScopedEnumTypeName(SourceType);
-					const bool bTargetEnum = IsScopedEnumTypeName(RuntimeTargetType);
-					const bool bStructToInterface = IsStructType(SourceType) && IsInterfaceTypeName(RuntimeTargetType) && IsSubtypeOf(SourceType, RuntimeTargetType);
-					const bool bInterfaceToStruct = IsInterfaceTypeName(SourceType) && IsStructType(RuntimeTargetType);
+					const bool bSourceReference = IsScriptReference(BareSource) || IsHostReference(BareSource);
+					const bool bTargetReference = IsScriptReference(BareRuntimeTarget) || IsHostReference(BareRuntimeTarget);
+					const bool bNullSource = BareSource == "nullptr";
+					const bool bSourceEnum = IsScopedEnumTypeName(BareSource);
+					const bool bTargetEnum = IsScopedEnumTypeName(BareRuntimeTarget);
+					const bool bStructToInterface = IsStructType(BareSource) && IsInterfaceTypeName(BareRuntimeTarget) && IsSubtypeOf(BareSource, BareRuntimeTarget);
+					const bool bInterfaceToStruct = IsInterfaceTypeName(BareSource) && IsStructType(BareRuntimeTarget);
 
 					if (bTryCast)
 					{
 						const bool bNumericCast =
-						    (Runtime::IsPrimitiveValueTypeName(SourceType) && Runtime::IsPrimitiveValueTypeName(RuntimeTargetType));
+						    (Runtime::IsPrimitiveValueTypeName(BareSource) && Runtime::IsPrimitiveValueTypeName(BareRuntimeTarget));
 						const bool bSupported = bNumericCast || bSourceEnum || bTargetEnum || (bSourceReference && bTargetReference) || bStructToInterface || bInterfaceToStruct || (bNullSource && bTargetReference);
 						if (!bSupported)
 						{
@@ -631,24 +668,24 @@
 						{
 							// Interface values retain class identity, but structs enter an
 							// interface as an independent value box.
-							if (!CanTransferCoercedValue(Argument, SourceType))
+							if (!CanTransferCoercedValue(Argument, BareSource))
 							{
-								EmitValueCopy(Emitter, SourceType);
+								EmitValueCopy(Emitter, BareSource);
 							}
 						}
 						Emitter.EmitU16U16Operands(
 						    EOpcode::TryCast,
-						    AddString(RuntimeTargetType),
+						    AddString(BareRuntimeTarget),
 						    OptionalTypeIndex);
 						return true;
 					}
 
-					if (IsStructType(RuntimeTargetType) && (SourceType == RuntimeTargetType || (!IsInterfaceTypeName(SourceType) && IsSubtypeOf(SourceType, RuntimeTargetType))))
+					if (IsStructType(BareRuntimeTarget) && (BareSource == BareRuntimeTarget || (!IsInterfaceTypeName(BareSource) && IsSubtypeOf(BareSource, BareRuntimeTarget))))
 					{
 						if (!CompileExpression(Argument)) return false;
-						if (!ExpressionYieldsUnaliasedByValue(Argument, RuntimeTargetType))
+						if (!ExpressionYieldsUnaliasedByValue(Argument, BareRuntimeTarget))
 						{
-							EmitValueCopy(Emitter, RuntimeTargetType, true);
+							EmitValueCopy(Emitter, BareRuntimeTarget, true);
 						}
 						return true;
 					}
@@ -657,11 +694,11 @@
 					// ordinary down-casts and interface cross-casts whose concrete object
 					// type is only known while executing.
 					const bool bSameReferenceDomain =
-					    (IsScriptReference(SourceType) && IsScriptReference(RuntimeTargetType)) || (IsHostReference(SourceType) && IsHostReference(RuntimeTargetType));
-					const bool bCheckedReferenceCast = bSameReferenceDomain && !IsSubtypeOf(SourceType, RuntimeTargetType);
+					    (IsScriptReference(BareSource) && IsScriptReference(BareRuntimeTarget)) || (IsHostReference(BareSource) && IsHostReference(BareRuntimeTarget));
+					const bool bCheckedReferenceCast = bSameReferenceDomain && !IsSubtypeOf(BareSource, BareRuntimeTarget);
 					if (bCheckedReferenceCast || bInterfaceToStruct || bSourceEnum || bTargetEnum)
 					{
-						const bool bValidEnumCast = !bSourceEnum || !bTargetEnum || SourceType == RuntimeTargetType;
+						const bool bValidEnumCast = !bSourceEnum || !bTargetEnum || BareSource == BareRuntimeTarget;
 						if (!bValidEnumCast)
 						{
 							ReportError(
@@ -673,20 +710,20 @@
 						{
 							return false;
 						}
-						Emitter.EmitU16Operand(EOpcode::CheckedCast, AddString(RuntimeTargetType));
+						Emitter.EmitU16Operand(EOpcode::CheckedCast, AddString(BareRuntimeTarget));
 						return true;
 					}
 
 					// cast<T>(value) is also the explicit construction context for T.
 					// Resolve this before ordinary assignment coercion so an `explicit`
 					// single-argument constructor is usable here but nowhere implicitly.
-					if (IsClassOrStructType(RuntimeTargetType) && SourceType != RuntimeTargetType)
+					if (IsClassOrStructType(BareRuntimeTarget) && BareSource != BareRuntimeTarget)
 					{
 						const FConstructorDecl* Constructor = nullptr;
 						std::string ConstructorKey;
 						bool bAmbiguous = false;
 						if (ResolveConstructorForCall(
-						        RuntimeTargetType,
+						        BareRuntimeTarget,
 						        {SourceType},
 						        Constructor,
 						        ConstructorKey,
@@ -698,14 +735,14 @@
 						    Constructor && Constructor->Parameters.size() == 1 && !Constructor->Parameters.front().bIsRef && !Constructor->Parameters.front().bIsVariadic)
 						{
 							const std::uint16_t ConstructorIndex = FindFunctionIndex(ConstructorKey);
-							const std::uint16_t TypeIndex = FindOrAddType(RuntimeTargetType);
-							if (ConstructorIndex == static_cast<std::uint16_t>(-1) || TypeIndex == static_cast<std::uint16_t>(-1) || !RequireConcreteType(RuntimeTargetType, Expression.Location))
+							const std::uint16_t TypeIndex = FindOrAddType(BareRuntimeTarget);
+							if (ConstructorIndex == static_cast<std::uint16_t>(-1) || TypeIndex == static_cast<std::uint16_t>(-1) || !RequireConcreteType(BareRuntimeTarget, Expression.Location))
 							{
 								return false;
 							}
 							std::unordered_map<std::string, std::string> OwnerSubst;
 							if (!TryBuildGenericOwnerSubst(
-							        RuntimeTargetType, OwnerSubst, Expression.Location))
+							        BareRuntimeTarget, OwnerSubst, Expression.Location))
 							{
 								return false;
 							}
@@ -870,7 +907,7 @@
 							if (bRefParam)
 							{
 								if (!ValidateRefArgumentType(
-								        ValueParamType, Argument, Expression.Location) ||
+								        ValueParamType, Argument, Expression.Location, bConstRefParam) ||
 								    !CompileRefArgument(
 								        Emitter,
 								        Argument,
@@ -2286,8 +2323,9 @@
 						}
 						if (bArgIsRef)
 						{
-							const bool bMutableRef = !FuncDecl->Parameters[ArgumentIndex].bIsConst;
-							if (!ValidateRefArgumentType(ParamType, Argument, Expression.Location))
+							const bool bMutableRef = !NormalizeTypeQualifiers(
+							    ParamType, FuncDecl->Parameters[ArgumentIndex].bIsConst, FuncDecl->ModulePath).bSlotConst;
+							if (!ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
 							{
 								return false;
 							}
@@ -2425,8 +2463,9 @@
 						}
 						if (bArgIsRef)
 						{
-							const bool bMutableRef = !(ArgumentIndex < FuncDecl->Parameters.size() && FuncDecl->Parameters[ArgumentIndex].bIsConst);
-							if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location))
+							const bool bMutableRef = !(ArgumentIndex < FuncDecl->Parameters.size() &&
+							    NormalizeTypeQualifiers(ParamType, FuncDecl->Parameters[ArgumentIndex].bIsConst, FuncDecl->ModulePath).bSlotConst);
+							if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
 							{
 								return false;
 							}
@@ -2628,9 +2667,12 @@
 									ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
 									return false;
 								}
+								const auto ParamNorm = NormalizeTypeQualifiers(
+								    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
+								    Parameter.bIsConst, CurrentModulePath);
 								const std::string BoundType = Parameter.bIsRef
-								    ? (Parameter.bIsConst ? "const ref " : "ref ") + ParamType
-								    : ParamType;
+								    ? (ParamNorm.bSlotConst ? "const ref " : "ref ") + ParamNorm.ValueType()
+								    : ParamNorm.ValueType();
 								const bool bCoerced = CompileOperatorArgument(Emitter, Argument, BoundType, Expression.Location);
 								ExpressionExpectedType = PreviousExpectedType;
 								if (!bCoerced) return false;
@@ -2776,9 +2818,12 @@
 									ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
 									return false;
 								}
+								const auto ParamNorm = NormalizeTypeQualifiers(
+								    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
+								    Parameter.bIsConst, CurrentModulePath);
 								const std::string BoundType = Parameter.bIsRef
-								    ? (Parameter.bIsConst ? "const ref " : "ref ") + ParamType
-								    : ParamType;
+								    ? (ParamNorm.bSlotConst ? "const ref " : "ref ") + ParamNorm.ValueType()
+								    : ParamNorm.ValueType();
 								const bool bCoerced = CompileOperatorArgument(Emitter, Argument, BoundType, Expression.Location);
 								ExpressionExpectedType = PreviousExpectedType;
 								if (!bCoerced) return false;
@@ -2937,9 +2982,12 @@
 								ReportError("constructor reference arguments require an explicit ref marker", Expression.Location);
 								return false;
 							}
+							const auto ParamNorm = NormalizeTypeQualifiers(
+							    QualifyTypeName(NormalizeTypeAlias(ParamType, CurrentModulePath), CurrentModulePath),
+							    Parameter.bIsConst, CurrentModulePath);
 							const std::string BoundType = Parameter.bIsRef
-							    ? (Parameter.bIsConst ? "const ref " : "ref ") + ParamType
-							    : ParamType;
+							    ? (ParamNorm.bSlotConst ? "const ref " : "ref ") + ParamNorm.ValueType()
+							    : ParamNorm.ValueType();
 							const bool bCoerced = CompileOperatorArgument(Emitter, Argument, BoundType, Expression.Location);
 							ExpressionExpectedType = PreviousExpectedType;
 							if (!bCoerced) return false;

@@ -288,6 +288,86 @@ def run(executable, destination):
 				assert [p["label"] for p in signature["signatures"][0]["parameters"]] == [expected_first, "bool enabled"], signature
 				assert signature["activeParameter"] == 1, signature
 
+			# W5 LSP cancellation safety: continuous edits, client cancel, close/reopen,
+			# same-version overlap, and interleaved docs with generated declarations & source maps.
+			cancel_v1 = (
+				"/*tooling-active-shift*/\n"
+				"@Builder record Card {public:string text;};\n"
+				"struct Palette { struct Shade { int value; }; };\n"
+				"int Read() { fn()->int cb = []()->int { Palette::Shade s = Palette::Shade(); return s.value; }; return cb(); }\n"
+				'void main(){CardBuilder builder=Card::Create();Card card=builder.Text("v1").Build();Read();}\n')
+			cancel_uri = open_doc("cancel-generated", cancel_v1)
+			peer_source = (
+				"@Builder record Card {public:string text;};\n"
+				'void main(){CardBuilder builder=Card::Create();Card card=builder.Text("peer").Build();}\n')
+			peer_uri = open_doc("cancel-peer", peer_source)
+
+			# Same-version overlapping semantic, outline, and hover requests.
+			sem_req = client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": cancel_uri}})
+			out_req = client.request("textDocument/documentSymbol", {"textDocument": {"uri": cancel_uri}})
+			hov_req = client.request("textDocument/hover", {
+				"textDocument": {"uri": cancel_uri},
+				"position": position(cancel_v1, "CardBuilder builder", 3)})
+			# Cancel the in-flight semantic request while peer and sibling requests proceed.
+			client.send("$/cancelRequest", {"id": sem_req[0]})
+			peer_out_req = client.request("textDocument/documentSymbol", {"textDocument": {"uri": peer_uri}})
+			sem_resp, _ = client.wait(sem_req)
+			# Either cancelled (null / -32800 / -32801) or completed with valid data.
+			if "error" in sem_resp:
+				assert sem_resp["error"]["code"] in (-32800, -32801), sem_resp
+			elif sem_resp["result"] is not None:
+				assert sem_resp["result"].get("data"), sem_resp
+			out_resp, _ = client.wait(out_req)
+			assert "error" not in out_resp and {s["name"] for s in out_resp["result"]} >= {"Card", "Palette", "Read", "main"}, out_resp
+			hov_resp, _ = client.wait(hov_req)
+			assert "error" not in hov_resp and "Generated builder documentation" in str(hov_resp["result"]), hov_resp
+			peer_out_resp, _ = client.wait(peer_out_req)
+			assert "error" not in peer_out_resp and {s["name"] for s in peer_out_resp["result"]} == {"Card", "main"}, peer_out_resp
+
+			# Continuous edits superseding in-flight semantic requests and diagnostics:
+			# intermediate versions contain a semantic error, final version is clean.
+			superseded = []
+			for edit_version in range(2, 5):
+				if edit_version < 4:
+					edited = cancel_v1.replace("Read();", f"unknown_v{edit_version}();")
+				else:
+					edited = cancel_v1.replace('"v1"', f'"v{edit_version}"')
+				documents[cancel_uri] = edited
+				client.send("textDocument/didChange", {
+					"textDocument": {"uri": cancel_uri, "version": edit_version},
+					"contentChanges": [{"text": edited}]})
+				superseded.append(client.request("textDocument/semanticTokens/full", {"textDocument": {"uri": cancel_uri}}))
+			for req in superseded[:-1]:
+				resp, _ = client.wait(req)
+				if "error" in resp:
+					assert resp["error"]["code"] in (-32800, -32801), resp
+			final_sem, _ = client.wait(superseded[-1])
+			assert "error" not in final_sem and final_sem["result"] and final_sem["result"].get("data"), final_sem
+			# Barrier request so background diagnostics for the final edit have been published.
+			_ = ask("cancel_edit_barrier", "textDocument/documentSymbol", {"textDocument": {"uri": cancel_uri}})
+			edit_diags = [entry["diagnostics"] for entry in client.diagnostics if entry["uri"] == cancel_uri]
+			assert edit_diags and edit_diags[-1] == [], edit_diags
+
+			# Close and reopen with updated content; close clears diagnostics and retried requests succeed cleanly.
+			diag_count_before_close = len(client.diagnostics)
+			client.send("textDocument/didClose", {"textDocument": {"uri": cancel_uri}})
+			documents.pop(cancel_uri, None)
+			_ = ask("cancel_close_barrier", "textDocument/documentSymbol", {"textDocument": {"uri": peer_uri}})
+			close_diags = [entry["diagnostics"] for entry in client.diagnostics[diag_count_before_close:] if entry["uri"] == cancel_uri]
+			assert close_diags and close_diags[-1] == [], close_diags
+			reopened = cancel_v1.replace('"v1"', '"reopened"')
+			documents[cancel_uri] = reopened
+			client.send("textDocument/didOpen", {"textDocument": {
+				"uri": cancel_uri, "languageId": "veroscript", "version": 1, "text": reopened}})
+			retried_sem = ask("cancel_reopen_semantic", "textDocument/semanticTokens/full",
+				{"textDocument": {"uri": cancel_uri}})
+			assert retried_sem["data"], retried_sem
+			retried_out = ask("cancel_reopen_outline", "textDocument/documentSymbol",
+				{"textDocument": {"uri": cancel_uri}})
+			assert {s["name"] for s in retried_out} >= {"Card", "Palette", "Read", "main"}, retried_out
+			reopen_diags = [entry["diagnostics"] for entry in client.diagnostics if entry["uri"] == cancel_uri]
+			assert reopen_diags and reopen_diags[-1] == [], reopen_diags
+
 		finally:
 			client.close()
 

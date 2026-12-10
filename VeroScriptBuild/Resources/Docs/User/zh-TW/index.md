@@ -51,6 +51,11 @@ Windows Runtime 清單會保留已暫存的 MSVC 執行階段程式庫及授權�
 
 透過 `FServices::WriteModulePackage` 提供套件寫入器。只向指定的暫存 `OutputPath` 寫入標準 Core 程式庫或應用程式映像。使用傳入的 `Options`，在讀取其他輸入前將絕對路徑傳給 `TrackInput`。在 `Owners` 中保留回呼狀態。Build 驗證映像，並在發行前透過傳入的 Application 服務準備暫存應用程式。若要重用確定性寫入器的建置收據，啟用 `bModulePackageWriterDeterministic`，並設定涵蓋寫入器和提供者組態的穩定 `Identity`。
 
+## 桌面外置相依首次鎖定安裝與封存資源增量重新整理（0.5.1）
+
+- **外置相依首次鎖定安裝（`bundle.environment`）**：桌面建置支援 `bundle.environment = {"mode": "external", "provision": "locked"}`，提供唯讀熱路徑租約快照、獨佔準備鎖、離線與並行復原、手動匯出及 `extensions.lockedProvisioning` 能力宣告。
+- **封存資源增量重新整理**：當已驗證編譯輸入未變更時，`files` 中的純封存資源可直接重用 `program/entry.bin` 重新封存 `.vsapp`；雙用途檔案或未驗證讀取會自動回退全量重編。
+
 <!-- docs-navigation -->
 
 ---

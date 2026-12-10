@@ -52,6 +52,94 @@
 						}
 					}
 				}
+				if (!Assign.bIsCompound && !Assign.bFromPrefixIncDec && !Assign.bFromPostfixIncDec &&
+					Assign.Target && Assign.Target->Kind == EExprKind::Identifier)
+				{
+					const std::string& LocalName =
+						static_cast<const FIdentifierExpr&>(*Assign.Target).Name;
+					std::uint16_t LocalSlot = 0;
+					if (ResolveLocal(LocalName, LocalSlot))
+					{
+						if (IsFirstInitAssignment(Assign))
+						{
+							if (IsConstAssignTarget(*Assign.Target))
+							{
+								ReportError("cannot assign to const", Expression.Location);
+								return false;
+							}
+							std::string LocalTypeName;
+							TryResolveExprTypeName(*Assign.Target, LocalTypeName);
+							std::uint16_t InitFlagSlot = 0;
+							const bool bHasInitFlag = ResolveLocalInitFlagSlot(LocalName, InitFlagSlot);
+							return CompileLocalFirstInit(
+								Emitter,
+								Assign,
+								LocalSlot,
+								LocalTypeName,
+								bHasInitFlag ? &InitFlagSlot : nullptr,
+								nullptr,
+								Expression.Location);
+						}
+						if (IsConditionalInitAssignment(Assign))
+						{
+							std::uint16_t InitFlagSlot = 0;
+							if (ResolveLocalInitFlagSlot(LocalName, InitFlagSlot))
+							{
+								if (IsConstAssignTarget(*Assign.Target))
+								{
+									ReportError("cannot assign to const", Expression.Location);
+									return false;
+								}
+								std::string LocalTypeName;
+								TryResolveExprTypeName(*Assign.Target, LocalTypeName);
+								std::string OverwriteResultType;
+								if (!TryResolveOverloadedAssignmentType(Assign, OverwriteResultType))
+								{
+									OverwriteResultType = LocalTypeName;
+								}
+								Emitter.EmitU16Operand(EOpcode::LoadLocal, InitFlagSlot);
+								const std::size_t FirstInitJump = Emitter.EmitI32Operand(EOpcode::JmpIfFalse, 0);
+								if (!TryCompileOverloadedAssignment(Emitter, Assign, Expression.Location))
+								{
+									if (HasError())
+									{
+										return false;
+									}
+									if (!CompileLocalFirstInit(
+										Emitter,
+										Assign,
+										LocalSlot,
+										LocalTypeName,
+										&InitFlagSlot,
+										&OverwriteResultType,
+										Expression.Location))
+									{
+										return false;
+									}
+								}
+								const std::size_t DoneJump = Emitter.EmitI32Operand(EOpcode::Jmp, 0);
+								Emitter.PatchI32(
+									FirstInitJump,
+									Emitter.CurrentOffset() - static_cast<std::int32_t>(FirstInitJump + 4));
+								if (!CompileLocalFirstInit(
+									Emitter,
+									Assign,
+									LocalSlot,
+									LocalTypeName,
+									&InitFlagSlot,
+									&OverwriteResultType,
+									Expression.Location))
+								{
+									return false;
+								}
+								Emitter.PatchI32(
+									DoneJump,
+									Emitter.CurrentOffset() - static_cast<std::int32_t>(DoneJump + 4));
+								return true;
+							}
+						}
+					}
+				}
 				if (TryCompileOverloadedAssignment(Emitter, Assign, Expression.Location)) return true;
 				if (HasError()) return false;
 				if (IsConstAssignTarget(*Assign.Target))

@@ -8,7 +8,7 @@ Core 管理语言操作、值、逻辑帧、执行治理、清理和分派契约
 
 动态入口为 `veroscript_vm_query`。工厂使用前检查产品 `CoreVersion`、描述符大小、`BuildVmModuleAbi()`、ID／版本及能力。产品编码为 major:8/minor:8/patch:16，与 C ABI 版本编码不同；生成的实现身份跟踪模块源码。即使版本号相同，公开头、编译器／STL／CRT、平台与布局也须匹配。
 
-`VS_VEROSCRIPT_VM_VERSION` 是独立 VM 产品的 CMake 缓存设置，使用数字 `major.minor.patch` 格式，默认 `0.4.1`。它提供生成的 `VEROSCRIPT_VM_VERSION`、工厂／模块版本描述及已安装 CMake 包版本。全量打包器传入已登记的 `Vm` 业务版本，并拒绝旧缓存或不匹配产物。该产品版本与 `CoreVersion`、服务 ABI、实现／公开头指纹分别维护；修改版本号不能使不兼容二进制变得可用。
+`VS_VEROSCRIPT_VM_VERSION` 是独立 VM 产品的 CMake 缓存设置，使用数字 `major.minor.patch` 格式，默认 `0.5.1`。它提供生成的 `VEROSCRIPT_VM_VERSION`、工厂／模块版本描述及已安装 CMake 包版本。全量打包器传入已登记的 `Vm` 业务版本，并拒绝旧缓存或不匹配产物。该产品版本与 `CoreVersion`、服务 ABI、实现／公开头指纹分别维护；修改版本号不能使不兼容二进制变得可用。
 
 独立 CMake 工程消费已安装的 `VeroScriptExecutionContract`，根集成还向测试提供实际 Core。`VeroScriptVmBackendStaticTests` 与可选 `VeroScriptVmBackendDynamicTests` 覆盖两种装配；`Resources/Tests/Contract.cpp` 和 `Package.py` 涉及契约及包消费。修改时核对能力、进入前回退、重入、治理、清理／reset、所有者寿命与安装消费者。iOS／Web 使用静态装配，桌面结果不能代替目标平台和设备验收。
 

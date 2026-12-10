@@ -53,7 +53,6 @@
 - [23：构建库和应用](toolchain/23-application-build.md)
 - [24：集合、导航和对话框](toolchain/24-gui-collections.md)
 
-
 ### 第五阶段：规范化项目
 
 - [14：使用 `std` 标准命名空间](advanced/14-standard-namespace.md)

@@ -3,6 +3,8 @@
 型付き Python の宣言を解析し、ホスト Catalog を作成し、VeroScript へ変換
 する開発者向けの入口です。完全な境界は [Python SDK ドキュメント](../../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/index.md) を参照してください。
 
+## 推奨パス
+
 - [01: Python ソースツールのパイプライン](01-python-source-tools.md)
 
 Python runtime SDK と Python AOT backend は別の実行方式です。

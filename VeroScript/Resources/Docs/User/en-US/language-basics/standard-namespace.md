@@ -37,7 +37,6 @@ The following table lists the public type aliases. The right-hand side is the ex
 | `channel`, `task`, `concurrent::task_group`, `concurrent::mutex`, `concurrent::counting_semaphore` | Channel, concurrent-task, mutex, and semaphore types |
 | `pair` | `pair` |
 | `optional`, `weak` | Same-named optional and weak types |
-| `readonly` | Read-only value wrapper |
 | `shared`, `handle` | `handle` |
 | `delegate`, `multicast_delegate` | `delegate`, `multicast_delegate` |
 | `type`, `field_info`, `method_info` | Reflection information types |
@@ -48,11 +47,11 @@ The aliases change only source spelling. Generic arguments are still checked usi
 
 ## Conversion spellings
 
-`std::readonly<T>` is the standard-namespace spelling of `readonly<T>`. The conversion built-ins remain global: use `cast<T>`, `try_cast<T>`, `const_cast<T>`, and parenthesized `(T)expression` without a `std::` prefix. Forms such as `std::cast<T>` and `std::try_cast<T>` are not documented aliases. See [Type conversions](../language-reference/type-conversions.md) for their behavior and failure rules.
+The conversion built-ins remain global: use `cast<T>`, `try_cast<T>`, `const_cast<T>`, and parenthesized `(T)expression` without a `std::` prefix. Forms such as `std::cast<T>` and `std::try_cast<T>` are not documented aliases. See [Type conversions](../language-reference/type-conversions.md) for their behavior and failure rules.
 
 ```VeroScript
-std::readonly<int> published = std::readonly<int>(41);
-double precise = cast<double>(published.get());
+const int published = 41;
+double precise = cast<double>(published);
 optional<int> narrowed = try_cast<int>(precise);
 ```
 

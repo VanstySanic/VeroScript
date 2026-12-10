@@ -213,7 +213,7 @@
 								++Index;
 							}
 							const std::string_view Word = Source.substr(Start, Index - Start + 1);
-							bAfterLiteral = (Word == "true" || Word == "false" || Word == "nullptr") && (Index + 1 == Source.size() || (!std::isalnum(static_cast<unsigned char>(Source[Index + 1])) && Source[Index + 1] != '_'));
+							bAfterLiteral = (Word == "true" || Word == "false" || Word == "nullptr" || Word == "null") && (Index + 1 == Source.size() || (!std::isalnum(static_cast<unsigned char>(Source[Index + 1])) && Source[Index + 1] != '_'));
 						}
 						break;
 					}

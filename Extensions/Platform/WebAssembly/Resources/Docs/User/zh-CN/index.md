@@ -236,7 +236,7 @@ C++ 的 `VeroScript::WebAssembly::FRuntime` 支持语言选择、源代码检查
 
 <a id="compiler-diagnostics"></a>
 
-内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和格式版本 `0.4.1`。旧开发构建生成的包与缓存应从源码重建。
+内置编译器会准备跨文件声明，并接受结构化注解；未知注解保留为元数据。浏览器 SDK 不注册原生注解处理器。导入 `delegate.vs` 后使用 `std::delegate` 和 `std::multicast_delegate`，其成员采用小写命名。诊断保留 `error`、`warning`、`info`、`hint` 级别；成功结果也可能包含非错误诊断。源码执行保留编译诊断，可复用程序则在编译结果中提供这些诊断。字节码使用固定 `VSBC` 标识和格式版本 `0.5.1`。旧开发构建生成的包与缓存应从源码重建。
 
 ## 交互输入所有权
 

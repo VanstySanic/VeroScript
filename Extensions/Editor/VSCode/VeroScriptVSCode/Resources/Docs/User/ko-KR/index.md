@@ -50,7 +50,6 @@ program 모드의 attach는 program, host, port를 사용하여 수신 대기 �
 
 일시 정지, 단계별 실행, 표현식 평가, 조건부 중단점 및 변수 편집은 호스트 지원 기능에 따라 달라집니다. 미지원 요청은 오류를 표시합니다. 일반 중단점은 계속 사용할 수 있습니다. 중지/연결 해제는 디버그 연결을 종료합니다. 스크립트 취소가 필요하면 호스트 앱에서 요청하세요.
 
-
 ## 선택적 JIT 모듈
 
 Runtime과 JIT 백엔드는 별도로 배포됩니다. veroscript.run.jitBackendPath로 일반 실행용 호환 라이브러리 파일 또는 디렉터리를 선택적으로 고정합니다. 비워 두면 CLI 경로 덮어쓰기를 생략하고 모듈 환경의 선택을 상속하며 백엔드 미설정 시 기본값은 auto입니다. JIT가 비활성화되었거나 사용 가능한 자동 후보가 없으면 mixed는 VM을 사용하고 강제 jit는 실행 전에 실패합니다. 작업의 jitBackendPath로 덮어쓸 수 있으며 빈 문자열은 상속 값을 지웁니다. 상대 경로는 소속 작업 영역 또는 소스 디렉터리를 기준으로 하며 cwd와 무관하고 실행 경로 변수를 지원합니다. 검사, LSP, 로컬 VM 디버깅에서는 로드하지 않으며 launch/attach는 jitBackendPath를 거부합니다. 라이브 도메인의 백엔드는 호스트가 선택합니다. 디렉터리 검색과 ABI 검증은 네이티브 로더가 담당합니다. LSP/DAP의 jitCapability는 설치된 백엔드가 아닌 코어 서비스 계약을 나타냅니다.
@@ -93,7 +92,7 @@ int 같은 기본 형식과 array 같은 기본 제공 컨테이너는 동일한
 
 ## GUI 동반 확장
 
-선택적인 [VeroScript GUI 확장](../../../../../VeroScriptGuiVSCode/Resources/Docs/User/ko-KR/index.md)은 `.vswml`／`.vswcss` 편집과 명시적 네이티브 검사ㆍ컴파일ㆍ미리 보기 작업을 제공합니다. 도구 API 1에 의존하므로 일치하는 로컬 버전을 함께 설치하세요. GUI Runtime과 공급자는 별도이며 `.vs`／LSP／DAP는 기본 확장이 담당합니다.
+선택적인 [VeroScript GUI 확장](../../../../../VeroScriptGuiVSCode/Resources/Docs/User/ko-KR/index.md)은 `.vswml`/`.vswcss` 편집과 명시적 네이티브 검사ㆍ컴파일ㆍ미리 보기 작업을 제공합니다. 도구 API 1에 의존하므로 일치하는 로컬 버전을 함께 설치하세요. GUI Runtime과 공급자는 별도이며 `.vs`/LSP/DAP는 기본 확장이 담당합니다.
 
 배포된 인터프리터 모듈 `Vm/`과 의존 파일을 포함해 압축 해제한 Runtime 전체를 유지하세요. CLI, LSP, DAP는 Runtime의 기본 VM 구성을 사용하며 `run.backend: "vm"`은 실행 정책을 선택합니다. 서로 맞는 Runtime 파일을 함께 이동하거나 업데이트한 뒤 언어 서버를 다시 시작하세요.
 

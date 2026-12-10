@@ -429,6 +429,10 @@ namespace VeroScript::Tooling
 		std::shared_ptr<::VeroScript::FDebugVariable> EngineVariable;
 		// Preserve the core debugger's immutable inspection status through adapters.
 		bool bReadOnly = false;
+		// True when the target object/value accessed through this handle is const
+		// (`const C` or `const C const`), independent of whether the slot itself
+		// (`bReadOnly`) can be rebound.
+		bool bTargetReadOnly = false;
 	};
 
 	struct FDebugEvaluateResult

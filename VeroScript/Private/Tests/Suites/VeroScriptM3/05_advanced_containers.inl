@@ -1400,56 +1400,151 @@
 	}
 
 	if (!ExpectOutput(
-			"struct ReadonlyCounter {\n"
-			"    int value = 1;\n"
-			"    void set_value(int v) { value = v; }\n"
-			"}\n"
-			"struct ReadonlyRequired {\n"
-			"    int value;\n"
-			"    ReadonlyRequired(int v) { value = v; }\n"
-			"}\n"
-			"class ReadonlyBox {\n"
+			"class Counter {\n"
 			"    public:\n"
-			"    int value = 1;\n"
-			"    int get_value() const { return value; }\n"
-			"    void set_value(int v) { value = v; }\n"
-			"    void force_value(int v) const { const_cast<ReadonlyBox>(this).set_value(v); }\n"
+			"    int value = 0;\n"
+			"    Counter(int v) { value = v; }\n"
+			"    void set(int v) { value = v; }\n"
+			"    int read() const { return value; }\n"
 			"}\n"
-			"const array<int> SharedLocked = {5};\n"
-			"const array<int>& shared_locked() { return SharedLocked; }\n"
 			"void main() {\n"
-			"    ReadonlyBox box = ReadonlyBox();\n"
-			"    readonly<ReadonlyBox> view = readonly<ReadonlyBox>(box);\n"
-			"    print(view.get().get_value());\n"
-			"    std::readonly<ReadonlyBox> std_view = std::readonly<ReadonlyBox>(box);\n"
-			"    print(std_view.get().get_value());\n"
-			"    readonly<int> implicit_value = 41;\n"
-			"    print(implicit_value.get());\n"
-			"    readonly<ReadonlyRequired> required = ReadonlyRequired(13);\n"
-			"    print(required.get().value);\n"
-			"    const array<readonly<int>> locked_values = {implicit_value};\n"
-			"    const_cast<array<readonly<int>>>(locked_values).push(readonly<int>(42));\n"
-			"    print(len(locked_values));\n"
-			"    const_cast<ReadonlyBox>(view.get()).set_value(7);\n"
-			"    print(view.get().get_value());\n"
-			"    box.force_value(9);\n"
-			"    print(view.get().get_value());\n"
-			"    array<readonly<ReadonlyBox>> views = {view};\n"
-			"    print(views[0].get().get_value());\n"
-			"    const array<int> locked = {1};\n"
-			"    const_cast<array<int>>(locked).push(2);\n"
-			"    print(len(locked));\n"
-			"    readonly<ReadonlyCounter> counter = readonly<ReadonlyCounter>(ReadonlyCounter());\n"
-			"    const_cast<ReadonlyCounter>(counter.get()).set_value(12);\n"
-			"    print(counter.get().value);\n"
-			"    const_cast<array<int>>(shared_locked()).push(6);\n"
-			"    print(len(SharedLocked));\n"
+			"    Counter owner = Counter(10);\n"
+			"    Counter const fixedSlot = owner;\n"
+			"    fixedSlot.set(11);\n"
+			"    Counter writableCopy = fixedSlot;\n"
+			"    const Counter view = writableCopy;\n"
+			"    const Counter const fixedView = view;\n"
+			"    assert(fixedView.read() == 11);\n"
+			"    shared<const Counter> box = shared<const Counter>(owner);\n"
+			"    const Counter& slot = box.get();\n"
+			"    slot = view;\n"
+			"    assert(box.read() == box.value.read());\n"
+			"    handle<const Counter> same = cast<handle<const Counter>>(box);\n"
+			"    assert(same == box);\n"
+			"    shared<const Counter> separate = shared<const Counter>(box.value);\n"
+			"    assert(separate != box);\n"
+			"    assert(separate.value == box.value);\n"
+			"    weak<Counter> original = owner;\n"
+			"    weak<const Counter> observation = original;\n"
+			"    const Counter locked = observation.lock();\n"
+			"    if (locked != null) {\n"
+			"        print(locked.read());\n"
+			"    }\n"
+			"    // Deferred initialization of mutable `const C` local slot (W1 + W3):\n"
+			"    const Counter deferred;\n"
+			"    deferred = owner;\n"
+			"    print(deferred.read());\n"
+			"    // Conversion temporary for `const C const&` does not follow subsequent source rebind:\n"
+			"    Counter rebound = Counter(30);\n"
+			"    const Counter const& snap = rebound;\n"
+			"    rebound = Counter(99);\n"
+			"    print(snap.read());\n"
+			"    // array<C const> allows push and object mutation:\n"
+			"    array<Counter const> fixedArr = {};\n"
+			"    fixedArr.push(owner);\n"
+			"    fixedArr[0].set(15);\n"
+			"    print(owner.read());\n"
+			"    // const_cast strips outer slot const only:\n"
+			"    const_cast<Counter>(fixedSlot).set(16);\n"
+			"    print(owner.read());\n"
+			"    const Counter sameView = const_cast<const Counter>(fixedView);\n"
+			"    print(sameView.read());\n"
+			"    // handle<T> forwarding evaluates receiver once across argument rebind:\n"
+			"    struct Acc { int n = 1; void add(int d) { n += d; } };\n"
+			"    shared<Acc> h = shared<Acc>(Acc());\n"
+			"    shared<Acc> alias = h;\n"
+			"    auto swapBox = [&]() -> int { h = shared<Acc>(Acc()); return 4; };\n"
+			"    h.add(swapBox());\n"
+			"    print(alias.value.n);\n"
+			"    print(h.value.n);\n"
+			"    // W3 const-preserving downcast, try_cast, and std::memory::object_id:\n"
+			"    class Base { public: int id = 7; };\n"
+			"    class Derived : public Base { public: int extra = 42; };\n"
+			"    const Base cbase = Derived();\n"
+			"    const Derived cdown = cast<const Derived>(cbase);\n"
+			"    optional<const Derived> ctry = try_cast<const Derived>(cbase);\n"
+			"    print(cdown.extra);\n"
+			"    print(ctry.has_value() ? ctry.value.extra : 0);\n"
+			"    print(std::memory::object_id(cbase) == std::memory::object_id(cdown) ? 1 : 0);\n"
+			"    variant cv = cbase;\n"
+			"    print(variant_is<Base>(cv) ? 1 : 0);\n"
 			"}\n",
 			VeroScript::ERunMode::Script,
-			"1\n1\n41\n13\n2\n7\n9\n9\n2\n12\n2\n",
-			"readonly wrapper and explicit const_cast"))
+			"11\n11\n30\n15\n16\n16\n5\n1\n42\n42\n1\n1\n",
+			"W3 two-level const, handle/shared get() & forwarding, weak, null, and const_cast"))
 	{
 		return EXIT_FAILURE;
+	}
+
+	// W3 negative matrix: removed readonly<T>, reserved null, alias safety, object-const widening,
+	// explicit-only handle/shared, operator forwarding rejection, weak target slot-const, const reset().
+	{
+		const char* const NegativeCases[] = {
+			"void main() { int null = 7; }\n",
+			"void main() { readonly<int> v = readonly<int>(1); }\n",
+			"class C { public: void set(int x) {} }; void main() { C o = C(); const C v = o; v.set(1); }\n",
+			"class C { public: void set(int x) {} }; void main() { C o = C(); C const f = o; f = C(); }\n",
+			"class C { public: int x = 1; }; void main() { C o = C(); const C& bad = o; }\n",
+			"class C { public: int x = 1; }; void main() { C o = C(); const C v = o; C const& bad = v; }\n",
+			"class C { public: int x = 1; }; void main() { C o = C(); const C v = o; C w = const_cast<C>(v); }\n",
+			"class B {}; class D : public B {}; void main() { const B b = D(); D d = cast<D>(b); }\n",
+			"class B {}; class D : public B {}; void main() { const B b = D(); optional<D> d = try_cast<D>(b); }\n",
+			"class C { public: void set(int x) {} }; void main() { shared<const C> b = shared<const C>(C()); b.set(1); }\n",
+			"void main() { shared<int> a = shared<int>(1); shared<int> b = shared<int>(2); int s = a + b; }\n",
+			"void main() { shared<int> a = 4; }\n",
+			"void main() { shared<int> a = cast<shared<int>>(4); }\n",
+			"class C { public: int x = 1; }; void main() { array<C const> a = {}; a.push(C()); a[0] = C(); }\n",
+			"class C { public: int x = 1; }; void main() { weak<C const> w; }\n",
+			"class C { public: int x = 1; }; void main() { weak<const shared<C>> w; }\n",
+			"class C { public: int x = 1; }; void main() { C o = C(); const weak<C> w = weak<C>(o); w.reset(); }\n",
+			"void main() { const optional<int> o = optional<int>(1); o.reset(); }\n",
+		};
+		for (std::size_t I = 0; I < sizeof(NegativeCases) / sizeof(NegativeCases[0]); ++I)
+		{
+			std::ostringstream Output;
+			std::ostringstream Errors;
+			const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+				NegativeCases[I],
+				"<w3-negative>",
+				Output,
+				Errors,
+				VeroScript::ERunMode::Script);
+			if (!Expect(!Result.bSuccess, ("W3 negative case #" + std::to_string(I) + " must be rejected").c_str()))
+			{
+				return EXIT_FAILURE;
+			}
+		}
+
+		// Verify dedicated migration diagnostics and const-receiver method diagnostics.
+		struct FDiagExpectation
+		{
+			const char* Label;
+			const char* Source;
+			const char* ExpectedSubstring;
+		};
+		const FDiagExpectation DiagExpectations[] = {
+			{"null reserved literal migration", "void main() { int null = 7; }\n", "reserved literal"},
+			{"readonly<T> migration", "void main() { readonly<int> v = readonly<int>(1); }\n", "readonly<T> was removed"},
+			{"std.readonly<T> migration", "void main() { std.readonly<int> v = 1; }\n", "readonly<T> was removed"},
+			{"const C in array<const C> mutating call", "class C { public: void set() {} }; void main() { array<const C> a = {C()}; a[0].set(); }\n", "const"},
+			{"const C in shared<const C> mutating call", "class C { public: void set() {} }; void main() { shared<const C> b = shared<const C>(C()); b.set(); }\n", "const"},
+		};
+		for (const FDiagExpectation& Case : DiagExpectations)
+		{
+			std::ostringstream Output;
+			std::ostringstream Errors;
+			const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+				Case.Source,
+				"<w3-diag>",
+				Output,
+				Errors,
+				VeroScript::ERunMode::Script);
+			if (!Expect(!Result.bSuccess && Errors.str().find(Case.ExpectedSubstring) != std::string::npos, Case.Label))
+			{
+				std::cerr << Case.Label << " got: " << Errors.str() << '\n';
+				return EXIT_FAILURE;
+			}
+		}
 	}
 
 	{
@@ -2200,7 +2295,7 @@
 			"    handle<int> constructed = construct_shared(6); assert(constructed.value == 6);\n"
 			"    SharedNode node = SharedNode(9); weak<SharedNode> node_observer = weak<SharedNode>(node);\n"
 			"    node = nullptr; assert(node_observer.expired());\n"
-			"    shared<SharedNode> implicit_owner = SharedNode(5);\n"
+			"    shared<SharedNode> implicit_owner = shared<SharedNode>(SharedNode(5));\n"
 			"    weak<SharedNode> payload_observer = weak<SharedNode>(implicit_owner.value);\n"
 			"    implicit_owner.value = nullptr; assert(payload_observer.expired());\n"
 			"    auto inferred_owner = shared(7); auto inferred_copy = handle(inferred_owner.value);\n"
@@ -2558,4 +2653,108 @@
 			"generic struct Box int and string"))
 	{
 		return EXIT_FAILURE;
+	}
+
+	// W13: ordered_map.remove O(1) amortized deletion, re-insertion at tail,
+	// repeated delete+reinsert hygiene, missing keys, and value destructors.
+	if (!ExpectOutput(
+			"int dtor_sum = 0;\n"
+			"class Tracked {\n"
+			"public:\n"
+			"    int id = 0;\n"
+			"    Tracked(int v) { id = v; }\n"
+			"    ~Tracked() { dtor_sum += id; }\n"
+			"}\n"
+			"void fill_tracked(ordered_map<string, Tracked> sm) {\n"
+			"    sm[\"a\"] = Tracked(10);\n"
+			"    sm[\"b\"] = Tracked(20);\n"
+			"    sm[\"c\"] = Tracked(30);\n"
+			"}\n"
+			"void main() {\n"
+			"    ordered_map<int, int> m = ordered_map<int, int>();\n"
+			"    for (int i = 0; i < 2048; ++i) { m[i] = i * 3; }\n"
+			"    assert(!m.remove(-1) && !m.remove(9999));\n"
+			"    int removed = 0;\n"
+			"    for (int i = 0; i < 1024; ++i) { if (m.remove(i)) { removed += 1; } }\n"
+			"    assert(removed == 1024 && len(m) == 1024);\n"
+			"    // Re-insert removed keys; they must move to the tail in new insert order.\n"
+			"    m[5] = 500;\n"
+			"    m[1] = 100;\n"
+			"    m[5] = 505;\n"
+			"    array<int> ks = m.keys();\n"
+			"    assert(len(ks) == 1026);\n"
+			"    assert(ks[0] == 1024 && ks[1023] == 2047 && ks[1024] == 5 && ks[1025] == 1);\n"
+			"    assert(m[5] == 505 && m[1] == 100);\n"
+			"    // Repeated delete + re-insert cycles exercise compaction and memory hygiene.\n"
+			"    for (int round = 0; round < 5; ++round) {\n"
+			"        for (int k = 1024; k < 1536; ++k) { assert(m.remove(k)); }\n"
+			"        for (int k = 1024; k < 1536; ++k) { m[k] = k + round; }\n"
+			"    }\n"
+			"    array<int> after_keys = m.keys();\n"
+			"    assert(len(after_keys) == 1026 && after_keys[0] == 1536 && after_keys[512] == 5 && after_keys[513] == 1 && after_keys[514] == 1024);\n"
+			"    // Drain completely in reverse order.\n"
+			"    for (int i = len(after_keys) - 1; i >= 0; --i) { assert(m.remove(after_keys[i])); }\n"
+			"    assert(len(m) == 0 && len(m.keys()) == 0);\n"
+			"    // String keys + value destructors fire on remove.\n"
+			"    ordered_map<string, Tracked> sm = ordered_map<string, Tracked>();\n"
+			"    fill_tracked(sm);\n"
+			"    assert(sm.remove(\"b\"));\n"
+			"    assert(dtor_sum == 20);\n"
+			"    sm[\"b\"] = Tracked(25);\n"
+			"    array<string> sks = sm.keys();\n"
+			"    assert(len(sks) == 3 && sks[0] == \"a\" && sks[1] == \"c\" && sks[2] == \"b\");\n"
+			"    print(\"w13-ordered-map-ok\");\n"
+			"}\n",
+			VeroScript::ERunMode::Script,
+			"w13-ordered-map-ok\n",
+			"W13 ordered_map.remove compaction, re-insert order, drain, and value destructors"))
+	{
+		return EXIT_FAILURE;
+	}
+
+	// W3 regressions (#58/#59/#60): member field read on `const C` / `const C&` / `const this`,
+	// and generic interface `const T` field default.
+	if (!ExpectOutput(
+			"class Box {\n"
+			"public:\n"
+			"    int value;\n"
+			"    Box(int v) { value = v; }\n"
+			"    int get_this() const { return this.value; }\n"
+			"}\n"
+			"interface HasConst<T> {\n"
+			"    const T value = 4;\n"
+			"}\n"
+			"class ImplConst : HasConst<int> {}\n"
+			"void use_factory(fn()->const Box& factory) {\n"
+			"    print(factory().value);\n"
+			"}\n"
+			"void main() {\n"
+			"    const Box view = Box(10);\n"
+			"    print(view.value);\n"
+			"    print(view.get_this());\n"
+			"    const Box owned = Box(42);\n"
+			"    use_factory([&owned]() -> const Box& { return owned; });\n"
+			"    ImplConst ic = ImplConst();\n"
+			"    print(ic.value);\n"
+			"}\n",
+			VeroScript::ERunMode::Script,
+			"10\n10\n42\n4\n",
+			"W3 regression: const C/const C&/const this field reads and generic interface const T default"))
+	{
+		return EXIT_FAILURE;
+	}
+	{
+		std::ostringstream Output;
+		std::ostringstream Errors;
+		const VeroScript::FRunResult Result = VeroScript::Test::FEngine::RunSource(
+			"class Box { public: int value; Box(int v) { value = v; } }\n"
+			"void main() { const Box view = Box(10); view.value = 20; }\n",
+			"<test>",
+			Output,
+			Errors,
+			VeroScript::ERunMode::Script);
+		if (!Expect(!Result.bSuccess, "W3 regression: const C field write remains rejected"))
+		{
+			return EXIT_FAILURE;
+		}
 	}

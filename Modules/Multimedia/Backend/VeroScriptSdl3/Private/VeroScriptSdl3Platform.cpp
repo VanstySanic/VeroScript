@@ -3,9 +3,11 @@
 
 #include "VeroScriptSdl3Platform.h"
 #include "VeroScriptSdl3Input.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
+#include <deque>
 #include <limits>
+#include <unordered_map>
 
 namespace VeroScript::Sdl3
 {
@@ -382,11 +384,176 @@ namespace VeroScript::Sdl3
 			return true;
 		}
 
+		struct FDialogManager;
+
+		struct FDialogRequestState
+		{
+			std::uint64_t RequestId = 0;
+			std::uint64_t WindowId = 0;
+			Platform::EFileDialogKind Kind = Platform::EFileDialogKind::OpenFile;
+			std::shared_ptr<FRuntime> Runtime;
+			std::shared_ptr<FWindowState> WindowState;
+			std::weak_ptr<FDialogManager> Manager;
+			std::vector<std::string> FilterNames;
+			std::vector<std::string> FilterPatterns;
+			std::vector<SDL_DialogFileFilter> NativeFilters;
+			std::string Title;
+			std::string DefaultLocation;
+			std::string AcceptLabel;
+			std::string CancelLabel;
+			std::atomic<bool> bInvalidated{false};
+			std::atomic<bool> bCompleted{false};
+		};
+
+		struct FDialogCallbackPayload
+		{
+			std::shared_ptr<FDialogRequestState> Request;
+		};
+
+		struct FDialogManager
+		{
+			std::mutex Mutex;
+			std::uint64_t NextRequestId = 1;
+			std::unordered_map<std::uint64_t, std::shared_ptr<FDialogRequestState>> ActiveRequests;
+			std::unordered_map<std::uint64_t, std::uint64_t> WindowActiveDialog;
+			std::deque<Platform::FFileDialogResult> Completed;
+			std::atomic<bool> bAlive{true};
+
+			void InvalidateWindow(std::uint64_t WindowId)
+			{
+				std::lock_guard<std::mutex> Lock(Mutex);
+				for (auto It = ActiveRequests.begin(); It != ActiveRequests.end();)
+				{
+					if (!WindowId || It->second->WindowId == WindowId)
+					{
+						It->second->bInvalidated.store(true);
+						if (auto WinIt = WindowActiveDialog.find(It->second->WindowId);
+						    WinIt != WindowActiveDialog.end() && WinIt->second == It->first)
+						{
+							WindowActiveDialog.erase(WinIt);
+						}
+						It = ActiveRequests.erase(It);
+					}
+					else
+					{
+						++It;
+					}
+				}
+				for (auto It = Completed.begin(); It != Completed.end();)
+				{
+					if (!WindowId || It->WindowId == WindowId)
+					{
+						It = Completed.erase(It);
+					}
+					else
+					{
+						++It;
+					}
+				}
+			}
+		};
+
+		void PushWakeEvent(const FRuntime& Runtime) noexcept
+		{
+			if (Runtime.WakeEventType)
+			{
+				SDL_Event Wake{};
+				Wake.type = Runtime.WakeEventType;
+				SDL_PushEvent(&Wake);
+			}
+		}
+
+		void SDLCALL OnNativeFileDialogCallback(void* UserData, const char* const* FileList, int Filter) noexcept
+		{
+			std::unique_ptr<FDialogCallbackPayload> Payload(static_cast<FDialogCallbackPayload*>(UserData));
+			if (!Payload || !Payload->Request)
+			{
+				return;
+			}
+			const auto Request = std::move(Payload->Request);
+			if (Request->bCompleted.exchange(true))
+			{
+				return;
+			}
+			Platform::FFileDialogResult Result;
+			Result.RequestId = Request->RequestId;
+			Result.WindowId = Request->WindowId;
+			Result.Kind = Request->Kind;
+			Result.FilterIndex = Filter;
+			try
+			{
+				if (FileList == nullptr)
+				{
+					Result.Status = Platform::EFileDialogStatus::Error;
+					const char* NativeError = SDL_GetError();
+					Result.Error = (NativeError && *NativeError)
+					    ? std::string("sdl3.file_dialog_failed: ") + NativeError
+					    : std::string("sdl3.file_dialog_failed: native file dialog failed");
+				}
+				else if (FileList[0] == nullptr)
+				{
+					Result.Status = Platform::EFileDialogStatus::Cancelled;
+				}
+				else
+				{
+					Result.Status = Platform::EFileDialogStatus::Success;
+					for (const char* const* Entry = FileList; *Entry != nullptr; ++Entry)
+					{
+						Result.Paths.emplace_back(*Entry);
+					}
+				}
+			}
+			catch (...)
+			{
+				Result.Status = Platform::EFileDialogStatus::Error;
+				Result.Paths.clear();
+				Result.Error = "sdl3.file_dialog_failed: out of memory copying dialog results";
+			}
+
+			if (const auto Manager = Request->Manager.lock())
+			{
+				std::lock_guard<std::mutex> Lock(Manager->Mutex);
+				const bool bStillTracked = Manager->ActiveRequests.erase(Request->RequestId) > 0;
+				if (const auto WinIt = Manager->WindowActiveDialog.find(Request->WindowId);
+				    WinIt != Manager->WindowActiveDialog.end() && WinIt->second == Request->RequestId)
+				{
+					Manager->WindowActiveDialog.erase(WinIt);
+				}
+				if (Manager->bAlive.load() && bStillTracked && !Request->bInvalidated.load() &&
+				    Request->WindowState && Request->WindowState->bOpen.load())
+				{
+					try
+					{
+						Manager->Completed.push_back(std::move(Result));
+					}
+					catch (...)
+					{
+						// Drop result on OOM rather than unwinding through SDL's C callback.
+					}
+				}
+			}
+
+			if (Request->WindowState)
+			{
+				Request->WindowState->OnDialogFinished();
+			}
+			if (Request->Runtime)
+			{
+				Request->Runtime->PendingCallbacks.fetch_sub(1);
+				PushWakeEvent(*Request->Runtime);
+			}
+		}
+
 		class FPlatformService final : public Platform::IService
 		{
 		public:
 			~FPlatformService() override
 			{
+				if (Dialogs)
+				{
+					Dialogs->bAlive.store(false);
+					Dialogs->InvalidateWindow(0);
+				}
 				Runtime->Retire(std::move(Lease));
 			}
 			//~ Begin Platform::IService Interface
@@ -408,6 +575,8 @@ namespace VeroScript::Sdl3
 				Result.bBorrowedWindows = true;
 				Result.bControllers = Mode == Platform::EEventPumpMode::External || VEROSCRIPT_SDL3_CONTROLLERS;
 				Result.bRumble = Mode == Platform::EEventPumpMode::Owned && VEROSCRIPT_SDL3_CONTROLLERS;
+				Result.bFileDrop = true;
+				Result.bFileDialogs = Driver && SDL_strcmp(Driver, "dummy") != 0 && SDL_strcmp(Driver, "offscreen") != 0;
 				return Result;
 			}
 
@@ -453,6 +622,17 @@ namespace VeroScript::Sdl3
 					return false;
 				}
 				Runtime->Drain();
+				for (auto It = ActiveDrops.begin(); It != ActiveDrops.end();)
+				{
+					if (It->first != 0 && !IsLiveWindow(It->first))
+					{
+						It = ActiveDrops.erase(It);
+					}
+					else
+					{
+						++It;
+					}
+				}
 				Platform::FEvent Event;
 				const auto Complete = [&]
 				{
@@ -525,6 +705,13 @@ namespace VeroScript::Sdl3
 				if (bAvailable || !Milliseconds)
 				{
 					return true;
+				}
+				{
+					std::lock_guard<std::mutex> Lock(Dialogs->Mutex);
+					if (!Dialogs->Completed.empty())
+					{
+						return true;
+					}
 				}
 				if (Mode == Platform::EEventPumpMode::External)
 				{
@@ -671,6 +858,159 @@ namespace VeroScript::Sdl3
 				Runtime->Drain();
 				return Input->Rumble(Kind, Id, Low, High, Milliseconds, Error);
 			}
+			bool ShowFileDialog(std::uint64_t WindowId, const Platform::FFileDialogOptions& Options,
+			    std::uint64_t& RequestId, std::string& Error) override
+			{
+				RequestId = 0;
+				if (!Runtime->CheckThread(Error) || !Platform::ValidateFileDialogOptions(Options, Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bFileDialogs)
+				{
+					Error = "platform.unsupported_file_dialog: native file dialogs are unavailable for the current video driver";
+					return false;
+				}
+				const auto WindowState = FindLiveWindow(WindowId);
+				if (!WindowId || !WindowState || !WindowState->Retirement || !WindowState->Retirement->Native)
+				{
+					Error = "platform.invalid_window: file dialog requires an open parent window";
+					return false;
+				}
+
+				auto Request = std::make_shared<FDialogRequestState>();
+				Request->WindowId = WindowId;
+				Request->Kind = Options.Kind;
+				Request->Runtime = Runtime;
+				Request->WindowState = WindowState;
+				Request->Manager = Dialogs;
+				Request->Title = Options.Title;
+				Request->DefaultLocation = Options.DefaultLocation;
+				Request->AcceptLabel = Options.AcceptLabel;
+				Request->CancelLabel = Options.CancelLabel;
+				if (Options.Kind != Platform::EFileDialogKind::OpenFolder && !Options.Filters.empty())
+				{
+					Request->FilterNames.reserve(Options.Filters.size());
+					Request->FilterPatterns.reserve(Options.Filters.size());
+					Request->NativeFilters.reserve(Options.Filters.size());
+					for (const auto& Filter : Options.Filters)
+					{
+						Request->FilterNames.push_back(Filter.Name);
+						Request->FilterPatterns.push_back(Filter.Pattern);
+					}
+					for (std::size_t Index = 0; Index < Request->FilterNames.size(); ++Index)
+					{
+						Request->NativeFilters.push_back(
+						    {Request->FilterNames[Index].c_str(), Request->FilterPatterns[Index].c_str()});
+					}
+				}
+
+				{
+					std::lock_guard<std::mutex> Lock(Dialogs->Mutex);
+					if (Dialogs->WindowActiveDialog.count(WindowId))
+					{
+						Error = "platform.file_dialog_busy: window already has an active file dialog request";
+						return false;
+					}
+					Request->RequestId = Dialogs->NextRequestId++;
+					Dialogs->ActiveRequests.emplace(Request->RequestId, Request);
+					Dialogs->WindowActiveDialog.emplace(WindowId, Request->RequestId);
+				}
+
+				// Register active dialog and callback lease before invoking SDL to safely handle synchronous error callbacks.
+				WindowState->ActiveDialogs.fetch_add(1);
+				Runtime->PendingCallbacks.fetch_add(1);
+				auto* CallbackPayload = new FDialogCallbackPayload{Request};
+
+				const SDL_PropertiesID Props = SDL_CreateProperties();
+				if (!Props)
+				{
+					delete CallbackPayload;
+					{
+						std::lock_guard<std::mutex> Lock(Dialogs->Mutex);
+						Dialogs->ActiveRequests.erase(Request->RequestId);
+						Dialogs->WindowActiveDialog.erase(WindowId);
+					}
+					WindowState->OnDialogFinished();
+					Runtime->PendingCallbacks.fetch_sub(1);
+					return SdlError("create file dialog properties", Error);
+				}
+
+				SDL_SetPointerProperty(Props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, WindowState->Retirement->Native);
+				if (!Request->NativeFilters.empty())
+				{
+					SDL_SetPointerProperty(Props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, Request->NativeFilters.data());
+					SDL_SetNumberProperty(Props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER,
+					    static_cast<Sint64>(Request->NativeFilters.size()));
+				}
+				if (!Request->DefaultLocation.empty())
+				{
+					SDL_SetStringProperty(Props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, Request->DefaultLocation.c_str());
+				}
+				if (Options.Kind != Platform::EFileDialogKind::SaveFile)
+				{
+					SDL_SetBooleanProperty(Props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, Options.bAllowMultiple);
+				}
+				if (!Request->Title.empty())
+				{
+					SDL_SetStringProperty(Props, SDL_PROP_FILE_DIALOG_TITLE_STRING, Request->Title.c_str());
+				}
+				if (!Request->AcceptLabel.empty())
+				{
+					SDL_SetStringProperty(Props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, Request->AcceptLabel.c_str());
+				}
+				if (!Request->CancelLabel.empty())
+				{
+					SDL_SetStringProperty(Props, SDL_PROP_FILE_DIALOG_CANCEL_STRING, Request->CancelLabel.c_str());
+				}
+
+				const SDL_FileDialogType NativeKind = Options.Kind == Platform::EFileDialogKind::SaveFile
+				    ? SDL_FILEDIALOG_SAVEFILE
+				    : Options.Kind == Platform::EFileDialogKind::OpenFolder ? SDL_FILEDIALOG_OPENFOLDER
+				                                                            : SDL_FILEDIALOG_OPENFILE;
+				RequestId = Request->RequestId;
+				SDL_ShowFileDialogWithProperties(NativeKind, OnNativeFileDialogCallback, CallbackPayload, Props);
+				SDL_DestroyProperties(Props);
+				Error.clear();
+				return true;
+			}
+			bool PollFileDialogResult(Platform::FFileDialogResult& Result, bool& bAvailable,
+			    std::string& Error) override
+			{
+				Result = {};
+				bAvailable = false;
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				std::lock_guard<std::mutex> Lock(Dialogs->Mutex);
+				while (!Dialogs->Completed.empty())
+				{
+					auto Candidate = std::move(Dialogs->Completed.front());
+					Dialogs->Completed.pop_front();
+					if (FindLiveWindow(Candidate.WindowId))
+					{
+						Result = std::move(Candidate);
+						bAvailable = true;
+						break;
+					}
+				}
+				Error.clear();
+				return true;
+			}
+			bool CancelFileDialogRequests(std::uint64_t WindowId, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				Dialogs->InvalidateWindow(WindowId);
+				Error.clear();
+				return true;
+			}
 			std::shared_ptr<Platform::IWindow> AttachWindow(const Platform::FBorrowedWindowOptions& Options,
 			    std::string& Error) override
 			{
@@ -711,7 +1051,8 @@ namespace VeroScript::Sdl3
 
 			FPlatformService(std::shared_ptr<FRuntime> InRuntime, Platform::EEventPumpMode InMode)
 			    : Runtime(std::move(InRuntime)), Lease(MakeServiceLease(Runtime)), Mode(InMode),
-			      Input(std::make_shared<FInputStore>(Runtime, InMode == Platform::EEventPumpMode::Owned))
+			      Input(std::make_shared<FInputStore>(Runtime, InMode == Platform::EEventPumpMode::Owned)),
+			      Dialogs(std::make_shared<FDialogManager>())
 			{
 			}
 
@@ -743,8 +1084,178 @@ namespace VeroScript::Sdl3
 			}
 
 		private:
+			struct FDropBatch
+			{
+				bool bActive = false;
+				bool bHasPosition = false;
+				double X = 0, Y = 0;
+				std::vector<std::string> Paths;
+				std::string Text;
+				bool bHasText = false;
+			};
+
+			bool ObserveDropNative(const SDL_Event& Native, std::string& Error)
+			{
+				std::uint64_t WindowId = 0;
+				if (Native.drop.windowID != 0)
+				{
+					const auto Entry = Runtime->Windows.find(Native.drop.windowID);
+					if (Entry == Runtime->Windows.end())
+					{
+						return true;
+					}
+					const auto Window = Entry->second.lock();
+					if (!Window || !Window->bOpen.load())
+					{
+						return true;
+					}
+					if (Native.common.timestamp && Native.common.timestamp < Window->CreatedNanoseconds)
+					{
+						return true;
+					}
+					WindowId = Window->Id;
+				}
+
+				switch (Native.type)
+				{
+				case SDL_EVENT_DROP_BEGIN:
+					{
+						auto& Batch = ActiveDrops[WindowId];
+						Batch = {};
+						Batch.bActive = true;
+						return true;
+					}
+				case SDL_EVENT_DROP_POSITION:
+					{
+						if (!WindowId)
+						{
+							return true;
+						}
+						auto& Batch = ActiveDrops[WindowId];
+						Batch.bActive = true;
+						if (std::isfinite(Native.drop.x) && std::isfinite(Native.drop.y))
+						{
+							Batch.bHasPosition = true;
+							Batch.X = Native.drop.x;
+							Batch.Y = Native.drop.y;
+							Platform::FEvent Event;
+							Event.Type = EEventType::DropPosition;
+							Event.WindowId = WindowId;
+							Event.TimestampNanoseconds = Native.common.timestamp;
+							Event.bHasPosition = true;
+							Event.X = Batch.X;
+							Event.Y = Batch.Y;
+							return Observe(std::move(Event), Error);
+						}
+						return true;
+					}
+				case SDL_EVENT_DROP_FILE:
+					{
+						auto& Batch = ActiveDrops[WindowId];
+						Batch.bActive = true;
+						if (Native.drop.data && *Native.drop.data)
+						{
+							Batch.Paths.emplace_back(Native.drop.data);
+						}
+						return true;
+					}
+				case SDL_EVENT_DROP_TEXT:
+					{
+						if (!WindowId)
+						{
+							return true;
+						}
+						auto& Batch = ActiveDrops[WindowId];
+						Batch.bActive = true;
+						if (Native.drop.data && *Native.drop.data)
+						{
+							if (Batch.bHasText)
+							{
+								Batch.Text.push_back('\n');
+							}
+							Batch.Text.append(Native.drop.data);
+							Batch.bHasText = true;
+						}
+						return true;
+					}
+				case SDL_EVENT_DROP_COMPLETE:
+					{
+						const auto Found = ActiveDrops.find(WindowId);
+						if (Found == ActiveDrops.end())
+						{
+							return true;
+						}
+						FDropBatch Batch = std::move(Found->second);
+						ActiveDrops.erase(Found);
+						bool bEmitted = false;
+						if (!Batch.Paths.empty())
+						{
+							Platform::FEvent Event;
+							Event.Type = EEventType::DropFiles;
+							Event.WindowId = WindowId;
+							Event.TimestampNanoseconds = Native.common.timestamp;
+							Event.Paths = std::move(Batch.Paths);
+							if (WindowId && Batch.bHasPosition)
+							{
+								Event.bHasPosition = true;
+								Event.X = Batch.X;
+								Event.Y = Batch.Y;
+							}
+							if (!Observe(std::move(Event), Error))
+							{
+								return false;
+							}
+							bEmitted = true;
+						}
+						if (WindowId && Batch.bHasText && !Batch.Text.empty())
+						{
+							Platform::FEvent Event;
+							Event.Type = EEventType::DropText;
+							Event.WindowId = WindowId;
+							Event.TimestampNanoseconds = Native.common.timestamp;
+							Event.Text = std::move(Batch.Text);
+							if (Batch.bHasPosition)
+							{
+								Event.bHasPosition = true;
+								Event.X = Batch.X;
+								Event.Y = Batch.Y;
+							}
+							if (!Observe(std::move(Event), Error))
+							{
+								return false;
+							}
+							bEmitted = true;
+						}
+						if (!bEmitted && WindowId && Batch.bActive)
+						{
+							Platform::FEvent Event;
+							Event.Type = EEventType::DropCancelled;
+							Event.WindowId = WindowId;
+							Event.TimestampNanoseconds = Native.common.timestamp;
+							if (!Observe(std::move(Event), Error))
+							{
+								return false;
+							}
+						}
+						return true;
+					}
+				default:
+					{
+						return true;
+					}
+				}
+			}
+
 			bool ObserveNative(const SDL_Event& Native, std::string& Error)
 			{
+				if (Runtime->WakeEventType && Native.type == Runtime->WakeEventType)
+				{
+					return true;
+				}
+				if (Native.type >= SDL_EVENT_DROP_FILE && Native.type <= SDL_EVENT_DROP_POSITION)
+				{
+					return ObserveDropNative(Native, Error);
+				}
 				bool Handled = false;
 				if (!Input->ObserveController(Native, Handled, Error))
 				{
@@ -781,27 +1292,34 @@ namespace VeroScript::Sdl3
 				}
 			}
 
-			bool IsLiveWindow(std::uint64_t Id) const
+			std::shared_ptr<FWindowState> FindLiveWindow(std::uint64_t Id) const
 			{
 				if (!Id)
 				{
-					return true;
+					return {};
 				}
 				for (const auto& Entry : Runtime->Windows)
 				{
 					const auto Window = Entry.second.lock();
 					if (Window && Window->bOpen.load() && Window->Id == Id)
 					{
-						return true;
+						return Window;
 					}
 				}
-				return false;
+				return {};
+			}
+
+			bool IsLiveWindow(std::uint64_t Id) const
+			{
+				return !Id || FindLiveWindow(Id) != nullptr;
 			}
 
 			std::shared_ptr<FRuntime> Runtime;
 			std::unique_ptr<FRetirement> Lease;
 			Platform::EEventPumpMode Mode;
 			std::shared_ptr<FInputStore> Input;
+			std::shared_ptr<FDialogManager> Dialogs;
+			std::unordered_map<std::uint64_t, FDropBatch> ActiveDrops;
 			bool bSystemCursorSupported = false;
 		};
 	}
@@ -888,10 +1406,54 @@ namespace VeroScript::Sdl3
 			return false;
 		}
 		ReleaseCapture();
-		Retirement->Release();
 		bOpen.store(false);
+		std::unique_ptr<FWindowRetirement> Immediate;
+		{
+			std::lock_guard<std::mutex> Lock(RetirementTransferMutex);
+			bCloseDeferred = true;
+			if (Retirement && Retirement->NativeId)
+			{
+				for (const auto& Weak : Runtime->Inputs)
+				{
+					if (const auto InputStore = Weak.lock())
+					{
+						InputStore->WindowClosed(Id);
+					}
+				}
+				Runtime->Windows.erase(Retirement->NativeId);
+				Retirement->NativeId = 0;
+			}
+			if (ActiveDialogs.load() == 0 && Retirement)
+			{
+				Immediate = std::move(Retirement);
+			}
+		}
+		if (Immediate)
+		{
+			Immediate->Release();
+		}
 		Error.clear();
 		return true;
+	}
+
+	void FWindowState::OnDialogFinished() noexcept
+	{
+		if (ActiveDialogs.fetch_sub(1) == 1)
+		{
+			std::unique_ptr<FWindowRetirement> Deferred;
+			{
+				std::lock_guard<std::mutex> Lock(RetirementTransferMutex);
+				if (bCloseDeferred && Retirement)
+				{
+					Deferred = std::move(Retirement);
+				}
+			}
+			if (Deferred)
+			{
+				Runtime->Defer(std::move(Deferred));
+				PushWakeEvent(*Runtime);
+			}
+		}
 	}
 
 	std::uint64_t FWindow::GetId() const noexcept

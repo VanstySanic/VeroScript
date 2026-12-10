@@ -232,11 +232,210 @@ namespace VeroScript::Application
 		{
 			Error = {"executable-write", E.what(), Output, {}};
 		}
-		if (!Archive.empty())
+			if (!Archive.empty())
 		{
 			std::error_code Ec;
 			fs::remove(Archive, Ec);
 		}
 		return false;
+	}
+
+	bool ValidateExecutableForTarget(const std::string& Path, std::string_view TargetJson,
+	    bool RequireSingleFileCompatible, FDiagnostic& Error, const FLimits& Limits)
+	{
+		try
+		{
+			Check(Limits);
+			const auto Target = Parse(TargetJson, Limits);
+			const auto Os = Target.at("os").get<std::string>();
+			const auto Arch = Target.at("arch").get<std::string>();
+			const auto File = PathUtil::FromUtf8(Path);
+			Physical(File);
+			if (!fs::is_regular_file(File))
+			{
+				Fail("launcher-target", "launcher executable must be a regular file", Path);
+			}
+			std::ifstream Input(File, std::ios::binary | std::ios::ate);
+			const auto End = Input ? Input.tellg() : std::streampos{-1};
+			if (End < 64)
+			{
+				Fail("launcher-target", "launcher executable is too small to be a valid native binary", Path);
+			}
+			const auto Size = static_cast<std::uint64_t>(End);
+			const auto ReadAt = [&](std::uint64_t Offset, std::size_t N)
+			{
+				if (Offset > Size || N > Size - Offset)
+				{
+					Fail("launcher-target", "launcher executable header is truncated", Path);
+				}
+				std::vector<std::uint8_t> B(N);
+				Input.clear();
+				Input.seekg(static_cast<std::streamoff>(Offset));
+				if (!Input.read(reinterpret_cast<char*>(B.data()), static_cast<std::streamsize>(N)))
+				{
+					Fail("launcher-target", "cannot read launcher executable header", Path);
+				}
+				return B;
+			};
+			const auto Header = ReadAt(0, 64);
+			const auto ReadBE = [](const std::uint8_t* P, unsigned N)
+			{
+				std::uint64_t V = 0;
+				for (unsigned I = 0; I < N; ++I)
+				{
+					V = (V << 8) | P[I];
+				}
+				return V;
+			};
+			const auto HasEmbeddedFooter = [&]()
+			{
+				if (Size < FooterSize) return false;
+				const auto Tail = ReadAt(Size - FooterSize, FooterSize);
+				return std::equal(Magic.begin(), Magic.end(), Tail.begin());
+			};
+			if (Os == "windows")
+			{
+				if (Header[0] != 'M' || Header[1] != 'Z')
+				{
+					Fail("launcher-target", "Windows target requires a PE launcher executable", Path);
+				}
+				const auto PE = Number(Header.data() + 60, 4);
+				const auto FileHeader = ReadAt(PE, 24);
+				if (std::memcmp(FileHeader.data(), "PE\0\0", 4) != 0)
+				{
+					Fail("launcher-target", "invalid PE launcher signature", Path);
+				}
+				const auto Machine = Number(FileHeader.data() + 4, 2);
+				bool ArchMatches = false;
+				if (Arch == "x86_64") ArchMatches = (Machine == 0x8664);
+				else if (Arch == "x86") ArchMatches = (Machine == 0x014c);
+				else if (Arch == "arm64") ArchMatches = (Machine == 0xaa64);
+				else if (Arch == "arm") ArchMatches = (Machine == 0x01c0 || Machine == 0x01c4);
+				else ArchMatches = true;
+				if (!ArchMatches)
+				{
+					Fail("launcher-target", "PE launcher architecture does not match target " + Arch, Path);
+				}
+				if (RequireSingleFileCompatible)
+				{
+					if (HasEmbeddedFooter())
+					{
+						Fail("executable-bootstrap", "an application executable cannot be reused as an empty bootstrap", Path);
+					}
+					(void)ContentEnd(Input, Size, true);
+				}
+			}
+			else if (Os == "linux")
+			{
+				if (Header[0] != 0x7f || Header[1] != 'E' || Header[2] != 'L' || Header[3] != 'F')
+				{
+					Fail("launcher-target", "Linux target requires an ELF launcher executable", Path);
+				}
+				if ((Header[4] != 1 && Header[4] != 2) || (Header[5] != 1 && Header[5] != 2) || Header[6] != 1)
+				{
+					Fail("launcher-target", "invalid ELF launcher header", Path);
+				}
+				const bool Wide = Header[4] == 2;
+				const bool Little = Header[5] == 1;
+				const auto Machine = Little ? Number(Header.data() + 18, 2) : ReadBE(Header.data() + 18, 2);
+				bool ArchMatches = false;
+				if (Arch == "x86_64") ArchMatches = Wide && (Machine == 62);
+				else if (Arch == "x86") ArchMatches = !Wide && (Machine == 3);
+				else if (Arch == "arm64") ArchMatches = Wide && (Machine == 183);
+				else if (Arch == "arm") ArchMatches = !Wide && (Machine == 40);
+				else if (Arch == "riscv64") ArchMatches = Wide && (Machine == 243);
+				else ArchMatches = true;
+				if (!ArchMatches)
+				{
+					Fail("launcher-target", "ELF launcher architecture does not match target " + Arch, Path);
+				}
+				if (RequireSingleFileCompatible)
+				{
+					if (HasEmbeddedFooter())
+					{
+						Fail("executable-bootstrap", "an application executable cannot be reused as an empty bootstrap", Path);
+					}
+					(void)ContentEnd(Input, Size, true);
+				}
+			}
+			else if (Os == "macos")
+			{
+				if (RequireSingleFileCompatible)
+				{
+					Fail("executable-platform", "this envelope provider supports PE and ELF bootstraps; use macos-app, directory or zip for macOS", Path);
+				}
+				const auto MagicLE = Number(Header.data(), 4);
+				const auto MagicBE = ReadBE(Header.data(), 4);
+				const auto ExpectedCpu = [&](std::uint64_t Cpu)
+				{
+					if (Arch == "x86_64") return Cpu == 0x01000007ull;
+					if (Arch == "arm64") return Cpu == 0x0100000cull;
+					if (Arch == "x86") return Cpu == 7ull;
+					if (Arch == "arm") return Cpu == 12ull;
+					return true;
+				};
+				if (MagicLE == 0xfeedfaceull || MagicLE == 0xfeedfacfull)
+				{
+					const auto Cpu = Number(Header.data() + 4, 4);
+					if (!ExpectedCpu(Cpu))
+					{
+						Fail("launcher-target", "Mach-O launcher architecture does not match target " + Arch, Path);
+					}
+				}
+				else if (MagicBE == 0xfeedfaceull || MagicBE == 0xfeedfacfull)
+				{
+					const auto Cpu = ReadBE(Header.data() + 4, 4);
+					if (!ExpectedCpu(Cpu))
+					{
+						Fail("launcher-target", "Mach-O launcher architecture does not match target " + Arch, Path);
+					}
+				}
+				else if (MagicBE == 0xcafebabeull || MagicBE == 0xcafebabfull)
+				{
+					const bool Fat64 = MagicBE == 0xcafebabfull;
+					const auto ArchCount = ReadBE(Header.data() + 4, 4);
+					if (ArchCount == 0 || ArchCount > 16)
+					{
+						Fail("launcher-target", "invalid Mach-O universal binary header", Path);
+					}
+					const std::size_t EntrySize = Fat64 ? 32u : 20u;
+					const auto Table = ReadAt(8, static_cast<std::size_t>(ArchCount) * EntrySize);
+					bool Matched = false;
+					for (std::uint64_t I = 0; I < ArchCount; ++I)
+					{
+						const auto Cpu = ReadBE(Table.data() + I * EntrySize, 4);
+						if (ExpectedCpu(Cpu))
+						{
+							Matched = true;
+							break;
+						}
+					}
+					if (!Matched)
+					{
+						Fail("launcher-target", "Mach-O universal launcher does not contain target " + Arch, Path);
+					}
+				}
+				else
+				{
+					Fail("launcher-target", "macOS target requires a Mach-O launcher executable", Path);
+				}
+			}
+			else
+			{
+				Fail("executable-platform", "unsupported native launcher target platform: " + Os, Path);
+			}
+			Error = {};
+			return true;
+		}
+		catch (const FFailure& E)
+		{
+			Error = E.Diagnostic;
+			return false;
+		}
+		catch (const std::exception& E)
+		{
+			Error = {"launcher-target", E.what(), Path, {}};
+			return false;
+		}
 	}
 }

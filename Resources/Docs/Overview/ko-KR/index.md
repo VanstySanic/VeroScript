@@ -9,8 +9,8 @@
 | 배포 환경 | 대상 구성 | 안내 |
 | --- | --- | --- |
 | 데스크톱 Runtime 및 SDK | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [설치 및 배포](../../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) |
-| 모바일 임베딩 | Android, iOS (실험 단계의 어댑터) | [모바일 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ko-KR/index.md) |
-| 브라우저 및 JavaScript 호스트 | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) |
+| 모바일 임베딩 | Android 및 iOS 네이티브 어댑터와 C#, Visual Basic, Python, JavaScript/TypeScript, Lua, Rust 모바일 임베딩(실험적) | [모바일 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ko-KR/index.md) |
+| 브라우저 / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) |
 
 운영체제와 CPU 아키텍처에 맞는 배포 패키지를 선택하세요. 패키지 제공 범위와 검증 상태는 제품 및 버전에 따라 다릅니다. 의존성, 사용 가능한 백엔드와 배포 요구 사항은 해당 제품의 플랫폼 안내에서 확인하세요.
 
@@ -31,10 +31,16 @@
 | 호스트 | 사용자 참조 | 유지보수 시작 문서 |
 | --- | --- | --- |
 | 네이티브 C++ | [C++ SDK](../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/index.md) | [C++ 모듈](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/ko-KR/index.md) |
-| C ABI 또는 다른 언어 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md) | [ABI와 수명](../../../../VeroScriptInterop/Resources/Docs/Developer/ko-KR/abi-and-lifetime.md) |
+| C ABI 또는 사용자 지정 호스트 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md) | [ABI와 수명](../../../../VeroScriptInterop/Resources/Docs/Developer/ko-KR/abi-and-lifetime.md) |
 | CPython | [Python SDK](../../../../Extensions/Language/Python/Resources/Docs/User/ko-KR/index.md) | [Python 모듈](../../../../Extensions/Language/Python/Resources/Docs/Developer/ko-KR/index.md) |
 | .NET / C# | [C# SDK](../../../../Extensions/Language/CSharp/Resources/Docs/User/ko-KR/index.md) | [C# 모듈](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/ko-KR/index.md) |
-| 브라우저 또는 JavaScript | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) | [WebAssembly 모듈](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ko-KR/index.md) |
+| 데스크톱 JVM / Java | [Java SDK](../../../../Extensions/Language/Java/Resources/Docs/User/ko-KR/index.md) | [Java 모듈](../../../../Extensions/Language/Java/Resources/Docs/Developer/ko-KR/index.md) |
+| JavaScript / TypeScript (Node.js 및 React Native) | [언어 어댑터 — JavaScript / TypeScript](../../User/ko-KR/toolchain/source-adapters.md#javascript) | [어댑터 유지보수](../../Developer/ko-KR/source-adapters.md#javascript) |
+| Lua 5.4 (데스크톱 및 모바일) | [언어 어댑터 — Lua](../../User/ko-KR/toolchain/source-adapters.md#lua) | [어댑터 유지보수](../../Developer/ko-KR/source-adapters.md#lua) |
+| Rust (데스크톱 및 모바일) | [언어 어댑터 — Rust](../../User/ko-KR/toolchain/source-adapters.md#rust) | [어댑터 유지보수](../../Developer/ko-KR/source-adapters.md#rust) |
+| Visual Basic (.NET 데스크톱 및 모바일) | [언어 어댑터 — Visual Basic](../../User/ko-KR/toolchain/source-adapters.md#visual-basic) | [어댑터 유지보수](../../Developer/ko-KR/source-adapters.md#visual-basic) |
+| Android 및 iOS (네이티브 모바일) | [모바일 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ko-KR/index.md) | [모바일 모듈](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/ko-KR/index.md) |
+| 브라우저 / WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) | [WebAssembly 모듈](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/ko-KR/index.md) |
 
 값, 핸들, 콜백, 스레드 및 해제 규칙은 선택한 SDK의 계약을 확인하세요. 지원하는 소스 부분집합, AOT 제한 및 대상 환경도 각 모듈 문서가 정의합니다. 언어 이름만으로 호환 범위를 판단하지 마세요.
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptParser.h"
+#include "VeroScriptAnalysisControl.h"
 #include "VeroScriptAst.h"
 #include <algorithm>
 #include <stdexcept>
@@ -28,6 +29,8 @@ namespace VeroScript
 	std::unique_ptr<FExpr> VeroScriptParser::ParseExpressionFragment(std::string Ns, const std::vector<std::string>& Params,
 	    std::string InitializerType, bool VariableInitializer)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		InitializeFragment(std::move(Ns), Params);
 		auto R = InitializerType.empty()
 		    ? ParseExpression()
@@ -42,6 +45,8 @@ namespace VeroScript
 	}
 	std::unique_ptr<FStmt> VeroScriptParser::ParseStatementFragment(std::string Ns, const std::vector<std::string>& Params)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		InitializeFragment(std::move(Ns), Params);
 		auto R = ParseStatement();
 		if (!IsAtEnd() && !HasError())
@@ -53,6 +58,8 @@ namespace VeroScript
 	}
 	std::string VeroScriptParser::ParseTypeFragment(std::string Ns, const std::vector<std::string>& Params)
 	{
+		FAnalysisStage Stage("parse");
+		CheckAnalysisCancellation();
 		InitializeFragment(std::move(Ns), Params);
 		struct FCanonicalTypeGuard
 		{

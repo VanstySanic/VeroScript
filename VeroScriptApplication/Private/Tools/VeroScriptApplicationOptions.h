@@ -35,12 +35,14 @@ namespace VeroScript::Application::Detail
 	inline bool ApplicationValueOption(std::string_view Name)
 	{
 		return Name == "--application-file" || Name == "--crypto-library" || Name == "--keyring" ||
-		    Name == "--runtime" || Name == "--path" || Name == "--application-cache" || Name == "--stdlib-path";
+		    Name == "--runtime" || Name == "--path" || Name == "--application-cache" ||
+		    Name == "--application-data-root" || Name == "--export-dependencies" || Name == "--stdlib-path";
 	}
 
 	inline bool ApplicationFlagOption(std::string_view Name)
 	{
-		return Name == "--check" || Name == "--require-signature" || Name == "--application-delegated";
+		return Name == "--check" || Name == "--require-signature" || Name == "--application-delegated" ||
+		    Name == "--offline" || Name == "--no-install";
 	}
 
 	struct FApplicationHostOption

@@ -1296,6 +1296,102 @@ namespace
 		           Retried.Prepared->GetGeneratedDocuments().front().Source.find("Palette::Shade") != std::string::npos,
 		    "retry regenerates the complete declaration and its source document" +
 		        (Retried.Diagnostics.empty() ? std::string{} : ": " + Retried.Diagnostics.front().Message));
+
+		// Also verify deterministic cancellation during generated source-map construction
+		// followed by clean retry and execution in the same analysis session.
+		struct FMappedGenerator : ICompileProcessor
+		{
+			explicit FMappedGenerator(bool& InGenerated) : Generated(InGenerated)
+			{
+			}
+
+			void Process(const FCompileProcessingContext& C, FCompileProcessingOutput& O) override
+			{
+				std::string Declaration =
+				    "struct MappedGenerated{int Read(fn()->int cb=[]()->int{Palette::Shade s=Palette::Shade();s.value=23;return s.value;}){return cb();}};";
+				FCompileGenerationOperation Op;
+				Op.Kind = ECompileOperation::AddDeclaration;
+				Op.Phase = ECompileProcessingPhase::Types;
+				Op.Scope = {C.ModuleId, "", "", C.Snapshot};
+				Op.Source = Declaration;
+				Op.Origin.Range.SourceId = C.ModuleId;
+				Op.Origin.GenerationId = "mapped-gen";
+				Op.SourceMappings.reserve(Declaration.size());
+				for (std::size_t I = 0; I < Declaration.size(); ++I)
+				{
+					Op.SourceMappings.push_back({I, I + 1, Op.Origin});
+				}
+				O.SubmitOperation(std::move(Op));
+				Generated = true;
+			}
+
+			bool& Generated;
+		};
+		bool MappedGenerated = false;
+		auto MappedRegistry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc MappedDesc;
+		MappedDesc.ProcessorId = "test.cancel-generated-sourcemap";
+		MappedDesc.Version = "1";
+		MappedDesc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		MappedDesc.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+		MappedDesc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		MappedDesc.Factory = [&MappedGenerated]() { return std::make_unique<FMappedGenerator>(MappedGenerated); };
+		if (!MappedRegistry->Register(std::move(MappedDesc), Error))
+		{
+			Expect(false, Error);
+			return;
+		}
+		MappedRegistry->Freeze();
+		FCompileProcessingOptions MappedProcessing;
+		MappedProcessing.Registry = MappedRegistry;
+		const auto LoadMapped = [&]()
+		{
+			VeroScriptModuleLoader Loader("generated-sourcemap-cancellation.vs");
+			Loader.SetCompileProcessing(MappedProcessing);
+			return Loader.LoadSourceModule(
+			    "struct Palette{struct Shade{int value;};};", "generated-sourcemap-cancellation.vs");
+		};
+		bool CancelledInSourceMap = false;
+		for (const std::size_t Checkpoint : {1, 2, 3, 4, 8})
+		{
+			auto Program = LoadMapped();
+			if (!Program)
+			{
+				Expect(false, "load generated source-map cancellation fixture");
+				return;
+			}
+			MappedGenerated = false;
+			std::size_t Checks = 0;
+			bool Requested = false, ExitedSourceMap = false;
+			try
+			{
+				const FAnalysisControlScope Control(
+				    [&]()
+				    {
+					    Requested = Requested || (MappedGenerated && ++Checks == Checkpoint);
+					    return Requested;
+				    },
+				    [&](std::string_view Stage, double)
+				    {
+					    ExitedSourceMap |= Requested && Stage == "prepare.source-map";
+				    });
+				(void)VeroScriptProgramPreparation::PrepareWithProcessing(std::move(Program), MappedProcessing);
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				if (ExitedSourceMap)
+				{
+					CancelledInSourceMap = true;
+					break;
+				}
+			}
+		}
+		Expect(CancelledInSourceMap, "cancellation unwinds generated source-map construction");
+		const auto RetriedMapped =
+		    VeroScriptProgramPreparation::PrepareWithProcessing(LoadMapped(), MappedProcessing);
+		Expect(RetriedMapped.Succeeded() && RetriedMapped.Prepared->GetGeneratedDocuments().size() == 1 &&
+		           RetriedMapped.Prepared->GetGeneratedDocuments().front().Source.find("MappedGenerated") != std::string::npos,
+		    "retry after source-map cancellation regenerates complete declaration and mappings");
 	}
 
 	void Run(const std::string& Source, FCompileProcessingOptions P, const std::string& Expected, bool Ledger = true)
@@ -2405,6 +2501,110 @@ int main()
 				std::filesystem::remove(Directory);
 			}
 		}
+	}
+	// W4: .vslib parameter metadata dedup + prefix parameter & enum member annotations
+	{
+		const std::string ProducerSource = R"(
+			export enum class Mode
+			{
+				Label(text="fast") Fast = 1,
+				@Label(text="quick") Quick = 1
+			};
+			export interface IProcessor
+			{
+				virtual int apply(@Range(min=0, max=100) int value) = 0;
+			};
+			export class Widget : public IProcessor
+			{
+			public:
+				Widget(@Tag(kind="ctor") int seed) { base = seed; }
+				int base = 0;
+				int apply(@Range(min=0, max=100) int value) override { return value + base; }
+				int overload(@Unit(name="one") int a) { return a; }
+				int overload(
+					@P(n=1) int a1, P(n=2) int a2, @P(n=3) int a3, int a4, int a5,
+					int a6, int a7, int a8, int a9, int a10, int a11, int a12,
+					@P(n=13) int a13)
+				{
+					return a1 + a13;
+				}
+				static int scale(@Flag() const int factor, fn(int)->int cb) { return cb(factor); }
+			};
+			export int set_volume(@Range(min=0, max=100) int percent, Unit(name="step") int step = 1)
+			{
+				return percent * step;
+			}
+		)";
+		auto BuiltProducer = VeroScriptCompile::CompileSource(ProducerSource, "w4-producer.vs");
+		Expect(BuiltProducer.bSuccess, "W4 producer compile: " + BuiltProducer.Error.Message);
+		if (BuiltProducer.bSuccess && BuiltProducer.Module)
+		{
+			for (const bool StripDebug : {false, true})
+			{
+				FPackageBuildOptions PkgOpts;
+				PkgOpts.Kind = EPackageKind::Library;
+				PkgOpts.PackageName = StripDebug ? "W4Stripped" : "W4Normal";
+				PkgOpts.bStripDebugInfo = StripDebug;
+				std::vector<std::uint8_t> PkgBytes;
+				std::string PkgError;
+				const bool BuiltPkg = BuildPackage(*BuiltProducer.Module, PkgOpts, PkgBytes, PkgError);
+				Expect(BuiltPkg, "W4 build package: " + PkgError);
+				if (BuiltPkg)
+				{
+					const auto Dir = std::filesystem::temp_directory_path() /
+					    ("vero-w4-lib-" + std::to_string(StripDebug ? 1 : 0) + "-" +
+					        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+					std::filesystem::create_directory(Dir);
+					const auto LibFile = Dir / (PkgOpts.PackageName + ".vslib");
+					{
+						std::ofstream Out(LibFile, std::ios::binary);
+						Out.write(reinterpret_cast<const char*>(PkgBytes.data()),
+						    static_cast<std::streamsize>(PkgBytes.size()));
+					}
+					const std::string ConsumerSource =
+					    "import \"" + LibFile.generic_string() + "\";\n"
+					    "void main() {\n"
+					    "    type<Widget> t = type<Widget>();\n"
+					    "    int c1 = -1; int c13 = -1; int cScale = -1;\n"
+					    "    string n1 = \"\"; string a1 = \"\"; string a13_0 = \"\"; string a13_1 = \"\"; string a13_12 = \"\";\n"
+					    "    for (int i = 0; i < t.method_count(); ++i) {\n"
+					    "        method_info<Widget> m(t.qualified_name, i);\n"
+					    "        if (m.name() == \"overload\" && m.parameter_count() == 1) {\n"
+					    "            c1 = m.declaration().parameter_count();\n"
+					    "            n1 = m.declaration().parameter(0).name();\n"
+					    "            a1 = m.declaration().parameter(0).annotation(0).name();\n"
+					    "        } else if (m.name() == \"overload\" && m.parameter_count() == 13) {\n"
+					    "            c13 = m.declaration().parameter_count();\n"
+					    "            a13_0 = m.declaration().parameter(0).annotation(0).name();\n"
+					    "            a13_1 = m.declaration().parameter(1).annotation(0).name();\n"
+					    "            a13_12 = m.declaration().parameter(12).annotation(0).name();\n"
+					    "        } else if (m.name() == \"scale\") {\n"
+					    "            cScale = m.declaration().parameter_count();\n"
+					    "        }\n"
+					    "    }\n"
+					    "    print(c1); print(c13); print(cScale);\n"
+					    "    print(n1); print(a1); print(a13_0); print(a13_1); print(a13_12);\n"
+					    "    print(set_volume(7, 3));\n"
+					    "}\n";
+					Run(ConsumerSource, {}, "1\n13\n2\na\n@Unit\n@P\nP\n@P\n21\n", false);
+					std::filesystem::remove(LibFile);
+					std::filesystem::remove(Dir);
+				}
+			}
+		}
+
+		// Negative W4 cases: trailing annotations, bare without parens, duplicate signature
+		const auto ExpectReject = [&](const std::string& Label, const std::string& BadSource)
+		{
+			auto Res = VeroScriptCompile::CompileSource(BadSource, "w4-negative.vs");
+			Expect(!Res.bSuccess, "W4 negative should reject: " + Label);
+		};
+		ExpectReject("trailing param annotation", "int f(int x @Bad) { return x; }");
+		ExpectReject("trailing param default annotation", "int f(int x = 1 @Bad) { return x; }");
+		ExpectReject("bare param annotation without parens", "int f(Range int x) { return x; }");
+		ExpectReject("trailing enum annotation", "enum E { A = 1 @Bad };");
+		ExpectReject("duplicate signature differing only in param annotations",
+		    "int dup(@A int x) { return x; } int dup(@B int x) { return x; }");
 	}
 	return Failures ? 1 : 0;
 }

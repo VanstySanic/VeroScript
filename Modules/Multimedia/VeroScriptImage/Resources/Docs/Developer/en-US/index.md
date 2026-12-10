@@ -6,7 +6,6 @@ This module owns decoded-image, validation and script-binding contracts. Its pub
 
 Shared provider boundaries, rebuild requirements, verification and legal-resource handling are maintained in [Multimedia maintenance](../../../../../../../Resources/Docs/Developer/en-US/multimedia.md).
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/en-US/index.md)

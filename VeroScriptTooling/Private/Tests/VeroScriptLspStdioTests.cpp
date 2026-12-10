@@ -790,7 +790,7 @@ int main()
 		    {"void main() { pair<int, string> p = pair<int, string>(); print(p.second); }\n", "second", "string"},
 		    {"void main() { std::pair<int, string> p = std::pair<int, string>(); print(p.first); }\n", "first", "int"},
 		    {"void main() { optional<int> h = optional<int>(1); print(h.get()); }\n", "get", "int () const"},
-		    {"void main() { std::readonly<int> h = std::readonly<int>(1); print(h.get()); }\n", "get", "const int& () const"},
+		    {"void main() { std::handle<int> h = std::handle<int>(1); print(h.get()); }\n", "get", "int& ()"},
 		    {"class handle<U> { public: U value; handle(U v) : value(v) {} };\n"
 		     "void main() { handle<int> h = handle<int>(1); print(h.value); }\n",
 		        "value", "int"},
@@ -828,12 +828,12 @@ int main()
 			unsigned ActiveParameter = 0;
 		};
 		const FGenericSignatureCase Cases[] = {
-		    {"readonly_signature",
-		        "void main(){ readonly<int> h=readonly<int>(1); print(h.get()); }\n",
-		        "h.get(", "readonly.get const int& () const", {}},
-		    {"readonly_ctor",
-		        "void main(){ readonly<int> h=readonly<int>(1); }\n",
-		        "readonly<int>(", "readonly(int value)", {"int value"}},
+		    {"optional_get_signature",
+		        "void main(){ optional<int> h=optional<int>(1); print(h.get()); }\n",
+		        "h.get(", "optional.get int () const", {}},
+		    {"handle_forward_signature",
+		        "class Box { public: int Read(int delta) const { return delta; } }; void main(){ handle<Box> h=handle<Box>(Box()); print(h.Read(1)); }\n",
+		        "h.Read(", "Box.Read int(int delta) const", {"int delta"}},
 		    {"optional_signature",
 		        "struct T { int x; }; void main(){ optional<array<T>> h=optional<array<T>>(); h.value_or(array<T>()); }\n",
 		        "h.value_or(", "optional.value_or array<T> (array<T> fallback) const", {"array<T> fallback"}},
@@ -865,11 +865,11 @@ int main()
 		        "struct Point {int x;}; void main(){ field_info<Point> f=field_info<Point>(\"Point\",0); Point p=Point(); f.get<fn(int,int)->string>(p); }\n",
 		        "f.get<fn(int,int)->string>(", "fn(int,int)->string get<fn(int,int)->string>(Point receiver) const", {"Point receiver"}},
 		    {"nested_constructor",
-		        "void main(){ readonly<array<int>> h=readonly<array<int>>(array<int>()); }\n",
-		        "readonly<array<int>>(", "readonly(array<int> value)", {"array<int> value"}, 0},
+		        "struct Wrap<T> { Wrap(T value) {} }; void main(){ Wrap<array<int>> h=Wrap<array<int>>(array<int>()); }\n",
+		        "Wrap<array<int>>(", "Wrap(array<int> value)", {"array<int> value"}, 0},
 		    {"nested_direct_constructor",
-		        "void main(){ readonly<array<int>> h(array<int>()); }\n",
-		        "h(", "readonly(array<int> value)", {"array<int> value"}, 0},
+		        "struct Wrap<T> { Wrap(T value) {} }; void main(){ Wrap<array<int>> h(array<int>()); }\n",
+		        "h(", "Wrap(array<int> value)", {"array<int> value"}, 0},
 		    {"nested_method",
 		        "struct Point{int x;}; void main(){field_info<Point> f=field_info<Point>(\"Point\",0); Point p=Point(); f.get<array<int>>(p); }\n",
 		        "f.get<array<int>>(", "array<int> get<array<int>>(Point receiver) const", {"Point receiver"}, 0},
@@ -2466,7 +2466,7 @@ int main()
 		Buffer.Append(Request(1, "initialize", "{\"locale\":\"zh-CN\"}"));
 		Buffer.Append(Notification("initialized"));
 		const std::string Document = "{\"textDocument\":{\"uri\":" + JsonQuote(InitializerUri);
-		const std::string Invalid = "void main() { int a; a = 3; }";
+		const std::string Invalid = "void main() { auto a; }";
 		Buffer.Append(Notification("textDocument/didOpen", Document +
 			",\"languageId\":\"veroscript\",\"version\":1,\"text\":" + JsonQuote(Invalid) + "}}"));
 		const auto CheckPublication = [&](const int Version, const std::string_view Expected,
@@ -2484,13 +2484,13 @@ int main()
 				",\"version\":" + std::to_string(Version) + "},\"contentChanges\":[{\"text\":" +
 				JsonQuote(Source) + "}]}"));
 		};
-		const std::string_view ValueId = "\"code\":\"diag.local_variable_requires_an_initializer\"";
-		const std::string_view ValueMessage = "局部变量必须在声明时初始化";
-		const std::string_view ValuePosition = "\"start\":{\"character\":19,\"line\":0}";
+		const std::string_view ValueId = "\"code\":\"diag.auto_variable_requires_an_initializer\"";
+		const std::string_view ValueMessage = "'auto' 变量需要初始化器";
+		const std::string_view ValuePosition = "\"start\":{\"character\":20,\"line\":0}";
 		bool bCorrect = CheckPublication(1, ValueId, ValueMessage, ValuePosition);
 		if (bCorrect)
 		{
-			Change(2, "void main() { int a = 0; a = 3; }");
+			Change(2, "void main() { auto a = 0; a = 3; }");
 			bCorrect = CheckPublication(2, "\"diagnostics\":[]");
 		}
 		if (bCorrect)
@@ -2503,6 +2503,17 @@ int main()
 			Change(4, "void main() { int& a; }");
 			bCorrect = CheckPublication(4, "\"code\":\"diag.compiler_reference_variable_requires_an_initializer\"",
 				"引用变量必须在声明时绑定到目标", "\"start\":{\"character\":20,\"line\":0}");
+		}
+		if (bCorrect)
+		{
+			// W1 definite assignment: reading an unassigned local reports at the read site and clears on fix.
+			Change(5, "void main() { int a; int b = a; }");
+			bCorrect = CheckPublication(5, "use of unassigned local variable 'a'", {}, "\"start\":{\"character\":29,\"line\":0}");
+		}
+		if (bCorrect)
+		{
+			Change(6, "void main() { int a; a = 3; int b = a; }");
+			bCorrect = CheckPublication(6, "\"diagnostics\":[]");
 		}
 		Buffer.Append(Request(2, "shutdown"));
 		Buffer.Append(Notification("exit"));

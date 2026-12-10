@@ -169,7 +169,7 @@ Régions hôtes et sessions de script ont des quotas séparés : initialement 16
 
 <a id="compiler-diagnostics"></a>
 
-Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version de format `0.4.1`. Reconstruisez les paquets et caches issus d’anciennes versions de développement.
+Le compilateur embarqué prépare les déclarations entre fichiers et accepte les annotations structurées ; les annotations inconnues restent des métadonnées. Le SDK navigateur ne registre pas de processeurs natifs d’annotations. Importez `delegate.vs` pour utiliser `std::delegate` et `std::multicast_delegate`, dont les membres sont nommés en minuscules. Les diagnostics conservent les niveaux `error`, `warning`, `info` et `hint` ; un résultat réussi peut contenir des diagnostics non bloquants. L’exécution du source conserve les diagnostics de compilation ; les programmes réutilisables les exposent dans le résultat de compilation. Le bytecode utilise l’identifiant fixe `VSBC` et la version de format `0.5.1`. Reconstruisez les paquets et caches issus d’anciennes versions de développement.
 
 ## Propriété de l’entrée interactive
 

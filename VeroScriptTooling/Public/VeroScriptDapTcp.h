@@ -52,7 +52,7 @@ namespace VeroScript::Tooling
 	 */
 	struct FDapTcpRunOptions
 	{
-		// Bind address (IPv4). Empty / "0.0.0.0" = all interfaces; prefer "127.0.0.1".
+		// Bind address (IPv4). Empty defaults to "127.0.0.1"; pass "0.0.0.0" explicitly for all interfaces.
 		std::string BindAddress = "127.0.0.1";
 		// TCP port. 0 = ephemeral (actual port reported via OnListening).
 		std::uint16_t Port = 4711;

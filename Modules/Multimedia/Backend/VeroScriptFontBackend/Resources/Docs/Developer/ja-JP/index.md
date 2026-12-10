@@ -6,7 +6,6 @@
 
 共通のプロバイダー境界、再ビルド要件、検証、法的リソースの扱いは [マルチメディアの保守](../../../../../../../../Resources/Docs/Developer/ja-JP/multimedia.md) で管理します。
 
-
 - [CMakeLists.txt](../../../../CMakeLists.txt)
 - [README](../../../../README.md)
 - [User](../../User/ja-JP/index.md)

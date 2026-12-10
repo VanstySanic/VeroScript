@@ -2,7 +2,7 @@
 
 <a id="graphics-service-contract"></a>
 
-Graphics exposes devices, textures, samplers, indexed geometry and Renderer2D through VS::Graphics. Public native contracts contain no SDL/Core types. The module and its native service contract both use version 0.4.1. Rebuild hosts and providers together.
+Graphics exposes devices, textures, samplers, indexed geometry and Renderer2D through VS::Graphics. Public native contracts contain no SDL/Core types. The module and its native service contract both use version 0.5.1. Rebuild hosts and providers together.
 
 Script resource, capability and size queries, plus completed-request results (`GetDevice` and `GetPixels`), are const methods and work with read-only value captures. Drawing, updates, request polling/cancellation and resource closure require a writable receiver. `GetError` also polls its request; use `mutable` or a writable reference capture for these active operations.
 
@@ -39,7 +39,7 @@ SDL window surfaces require SDR_LINEAR composition for consistent linear blendin
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptGraphics 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptGraphics 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Graphics)
 ```
 

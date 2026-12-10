@@ -64,7 +64,7 @@ python -B Resources/Tools/check-static.py
 
 Windows 使用 `gradlew.bat`；POSIX 可用 `bash ./gradlew`。透過
 `-PlocalIdePath=/absolute/path/to/Rider` 使用已安裝 SDK。明確的根任務路徑避免誤選所有子專案
-測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.4.1.zip`。倉庫綜合 IDE 打包已登記
+測試。GUI 輸出為獨立的 `VeroScriptGuiJetBrains-0.5.1.zip`。倉庫綜合 IDE 打包已登記
 GuiJetBrains；正式流程會建置基礎插件，並按各自版本聯合校驗兩個本機 ZIP。
 獨立開發建置仍可使用上述命令。
 

@@ -36,8 +36,7 @@ channel operation은 value handle contract를 사용하며 value를 borrowed cal
 
 generic host-type, call, interception, external serialization context pointer는 callback duration 동안 borrowed입니다. accessor, mutator, error setter, continuation/invocation function은 callback active 동안만 valid입니다. return 뒤 context pointer, argument/field/byte view를 retain하면 안 됩니다. callback exception/host failure는 return 전 context error channel로 변환합니다.
 
-callable handle에는 explicit retain, validity, invoke, destroy operation이 있습니다. owner-thread-only invocation과 weak-`this` capture는 독립 option이며 session을 generally thread-safe로 만들지 않습니다. callback 뒤 필요한 external serializer byte/reference visitor value는 copy합니다. 이 규칙은 C, C++, managed adapter에 동일하게 적용됩니다。
-
+callable handle에는 explicit retain, validity, invoke, destroy operation이 있습니다. owner-thread-only invocation과 weak-`this` capture는 독립 option이며 session을 generally thread-safe로 만들지 않습니다. callback 뒤 필요한 external serializer byte/reference visitor value는 copy합니다. 이 규칙은 C, C++, managed adapter에 동일하게 적용됩니다.
 
 <a id="localization-abi"></a>
 

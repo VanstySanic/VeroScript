@@ -37,7 +37,6 @@ int main()
 | `channel`、`task`、`concurrent::task_group`、`concurrent::mutex`、`concurrent::counting_semaphore` | 頻道、並發任務、互斥量和信號量類型 |
 | `pair` | `pair` |
 | `optional`、`weak` | 同名可選值與弱引用型別 |
-| `readonly` | 唯讀值包裝器 |
 | `shared`, `handle` | `handle` |
 | `delegate`、`multicast_delegate` | `delegate`、`multicast_delegate` |
 | `type`、`field_info`、`method_info` | 反射資訊類型 |
@@ -48,11 +47,11 @@ int main()
 
 ## 轉換寫法
 
-`std::readonly<T>` 是 `readonly<T>` 的標準命名空間寫法。轉換內建函式仍位於全域作用域，應在沒有 `std::` 前綴的情況下使用 `cast<T>`、`try_cast<T>`、`const_cast<T>` 以及帶括號的 `(T)expression`。`std::cast<T>` 和 `std::try_cast<T>` 等形式不是文件規定的別名。轉換行為和失敗規則請參閱[型別轉換](../language-reference/type-conversions.md)。
+轉換內建函式仍位於全域作用域，應在沒有 `std::` 前綴的情況下使用 `cast<T>`、`try_cast<T>`、`const_cast<T>` 以及帶括號的 `(T)expression`。`std::cast<T>` 和 `std::try_cast<T>` 等形式不是文件規定的別名。轉換行為和失敗規則請參閱[型別轉換](../language-reference/type-conversions.md)。
 
 ```VeroScript
-std::readonly<int> published = std::readonly<int>(41);
-double precise = cast<double>(published.get());
+const int published = 41;
+double precise = cast<double>(published);
 optional<int> narrowed = try_cast<int>(precise);
 ```
 

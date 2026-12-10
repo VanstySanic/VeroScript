@@ -12,7 +12,6 @@ Android builds require JDK 17, Gradle 8.11.1, AGP 8.9.2, SDK 35, NDK 28.2.136763
 
 [User documentation](../../User/en-US/index.md)
 
-
 ## Mobile resources and localization
 
 The shared mobile catalog inventory, deployment paths and explicit loading procedure are maintained in [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/en-US/index.md#mobile-localization).

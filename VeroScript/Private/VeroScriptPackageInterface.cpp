@@ -747,6 +747,10 @@ namespace VeroScript
 
 		for (const FTypeAliasDecl& Alias : Program.TypeAliases)
 		{
+			if (!TemplateParameterNames(Alias).empty())
+			{
+				continue;
+			}
 			if (IsVisibleExport(
 			        Alias.ModulePath, Alias.bExported, SurfaceModules))
 			{

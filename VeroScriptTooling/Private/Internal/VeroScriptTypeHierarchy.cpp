@@ -283,7 +283,7 @@ namespace VeroScript::Tooling::Detail
 			for (;;)
 			{
 				CheckAnalysisCancellation();
-				for (const auto Prefix : {std::string_view("const ref "), std::string_view("ref ")})
+				for (const auto Prefix : {std::string_view("const ref "), std::string_view("ref "), std::string_view("const ")})
 				{
 					if (CurrentType.rfind(Prefix, 0) == 0)
 					{
@@ -291,6 +291,12 @@ namespace VeroScript::Tooling::Detail
 						    std::string_view(CurrentType).substr(Prefix.size()), Depth + 1, Bindings, bResolveBindings);
 						return Inner.empty() ? std::string{} : std::string(Prefix) + Inner;
 					}
+				}
+				if (Runtime::HasTrailingConstQualifier(CurrentType))
+				{
+					const auto Inner = ResolveOverrideType(Program, CurrentOwner, CurrentModule,
+					    Runtime::StripTrailingConstQualifier(CurrentType), Depth + 1, Bindings, bResolveBindings);
+					return Inner.empty() ? std::string{} : Inner + " const";
 				}
 
 				std::vector<std::string> FunctionParameters;
@@ -1410,11 +1416,13 @@ namespace VeroScript::Tooling::Detail
 			}
 		}
 		const std::string Original(TypeName);
+		std::string_view Stripped = Runtime::StripReferenceTypeName(TypeName);
+		Stripped = Runtime::StripAllConstQualifiers(Stripped);
 		std::string Head;
 		std::vector<std::string> TypeArgs;
-		bool bHadArgs = SplitTypeApp(TypeName, Head, TypeArgs);
+		bool bHadArgs = SplitTypeApp(Stripped, Head, TypeArgs);
 		std::string Current = StripGenericArgs(Head);
-		bool bEverResolved = false;
+		bool bEverResolved = Stripped != TypeName;
 		for (int Depth = 0; Depth < 8; ++Depth)
 		{
 			// A canonical declaration identity cannot be replaced by a private
@@ -1440,9 +1448,45 @@ namespace VeroScript::Tooling::Detail
 				{
 					continue;
 				}
+				std::string ExpandedTarget = Alias.TypeName;
+				if (!Alias.TypeParams.empty())
+				{
+					if (TypeArgs.size() > Alias.TypeParams.size())
+					{
+						continue;
+					}
+					std::vector<std::string> EffectiveArgs = TypeArgs;
+					bool bDefaultsComplete = true;
+					for (std::size_t ParamIndex = EffectiveArgs.size(); ParamIndex < Alias.TypeParams.size(); ++ParamIndex)
+					{
+						if (ParamIndex >= Alias.TypeParamDefaults.size() || Alias.TypeParamDefaults[ParamIndex].empty())
+						{
+							bDefaultsComplete = false;
+							break;
+						}
+						std::string DefaultArg = Alias.TypeParamDefaults[ParamIndex];
+						if (!EffectiveArgs.empty())
+						{
+							std::vector<std::string> PriorParams(
+							    Alias.TypeParams.begin(),
+							    Alias.TypeParams.begin() + static_cast<std::ptrdiff_t>(EffectiveArgs.size()));
+							DefaultArg = SubstituteTypeParamsInText(DefaultArg, PriorParams, EffectiveArgs);
+						}
+						EffectiveArgs.push_back(std::move(DefaultArg));
+					}
+					if (!bDefaultsComplete)
+					{
+						continue;
+					}
+					ExpandedTarget = SubstituteTypeParamsInText(ExpandedTarget, Alias.TypeParams, EffectiveArgs);
+					TypeArgs.clear();
+					bHadArgs = false;
+				}
+				const std::string_view CleanTarget =
+				    Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(ExpandedTarget));
 				std::string AliasHead;
 				std::vector<std::string> AliasArgs;
-				if (SplitTypeApp(Alias.TypeName, AliasHead, AliasArgs))
+				if (SplitTypeApp(CleanTarget, AliasHead, AliasArgs))
 				{
 					// Alias expands to a type application — continue peeling its head.
 					Current = StripGenericArgs(AliasHead);
@@ -1451,7 +1495,7 @@ namespace VeroScript::Tooling::Detail
 				}
 				else
 				{
-					Current = StripGenericArgs(Alias.TypeName);
+					Current = StripGenericArgs(CleanTarget);
 				}
 				bResolved = true;
 				bEverResolved = true;
@@ -2300,6 +2344,33 @@ namespace VeroScript::Tooling::Detail
 			NamesHiddenByCloserType.insert(
 			    NamesDeclaredOnThisType.begin(), NamesDeclaredOnThisType.end());
 		}
+
+		// W3: handle<T> / shared<T> forward method calls directly to payload T
+		// (wrapper's own `value` and `get` take precedence and stay on the wrapper).
+		std::string WrapperHead;
+		std::vector<std::string> WrapperArgs;
+		if (SplitTypeApp(ResolvedRoot, WrapperHead, WrapperArgs) && WrapperArgs.size() == 1)
+		{
+			const std::string Leaf = TypeNameLeaf(WrapperHead);
+			if (Leaf == "handle" || Leaf == "shared")
+			{
+				std::unordered_map<std::string, FInheritedMemberCompletion> PayloadMembers;
+				AppendCompletionMembersAlongHierarchy(
+				    Program, Symbols, WrapperArgs.front(), Prefix, PayloadMembers,
+				    AccessContextType, CallableContext, bResolveValueTypes);
+				for (auto& [Key, Entry] : PayloadMembers)
+				{
+					if (Entry.Kind != EDocumentSymbolKind::Method || Entry.Label == "get")
+					{
+						continue;
+					}
+					if (!OutMembersByLabel.count(Key) && !OutMembersByLabel.count(Entry.Label))
+					{
+						OutMembersByLabel.emplace(Key, std::move(Entry));
+					}
+				}
+			}
+		}
 	}
 
 	bool CollectMemberHitsAlongHierarchy(
@@ -2351,6 +2422,35 @@ namespace VeroScript::Tooling::Detail
 			if (bFoundOnThisType)
 			{
 				return true;
+			}
+		}
+		// W3: direct method forwarding on handle<T> / shared<T> resolves to the
+		// payload's method when the wrapper itself does not declare the member.
+		const std::string ResolvedRoot = ResolveTypeAlias(Program, RootTypeName);
+		std::string WrapperHead;
+		std::vector<std::string> WrapperArgs;
+		if (SplitTypeApp(ResolvedRoot, WrapperHead, WrapperArgs) && WrapperArgs.size() == 1)
+		{
+			const std::string Leaf = TypeNameLeaf(WrapperHead);
+			if ((Leaf == "handle" || Leaf == "shared") && MemberName != "get" && MemberName != "value")
+			{
+				std::vector<FSymbolQueryHit> ForwardedHits;
+				if (CollectMemberHitsAlongHierarchy(Program, Symbols, WrapperArgs.front(), MemberName, ForwardedHits))
+				{
+					bool bAddedMethod = false;
+					for (auto& Hit : ForwardedHits)
+					{
+						if (Hit.Kind == EDocumentSymbolKind::Method)
+						{
+							OutHits.push_back(std::move(Hit));
+							bAddedMethod = true;
+						}
+					}
+					if (bAddedMethod)
+					{
+						return true;
+					}
+				}
 			}
 		}
 		return false;

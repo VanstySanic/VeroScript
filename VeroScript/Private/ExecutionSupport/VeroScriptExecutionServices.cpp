@@ -36,6 +36,14 @@ namespace VeroScript
 				throw FVmServiceException(std::current_exception());
 			}
 		}
+		bool TryEvalBorrowedStringBuiltin(const EBuiltinId Builtin, const std::string& Text,
+		    const FValue* const Arg1, const FValue* const Arg2, FValue& OutResult) override
+		{
+			return Invoke([&]()
+			{
+				return Vm.EvalBorrowedStringBuiltin(Builtin, Text, Arg1, Arg2, OutResult);
+			});
+		}
 		FVmExecutionView View()
 		{
 			return FVmExecutionView(static_cast<FExecutionContext&>(Vm), &PollCore, &Vm);

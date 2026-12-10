@@ -15,10 +15,12 @@ import sys
 import tempfile
 
 from veroscript_paths import module_root, repository_root
-from veroscript_products import MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBILE_SDK_MODULE_BUSINESSES, MODULE_BUSINESSES, target_businesses, mobile_coverage
+from veroscript_products import (MOBILE_LANGUAGE_BUSINESSES, MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES,
+	MOBILE_SDK_MODULE_BUSINESSES, MODULE_BUSINESSES, target_businesses, mobile_coverage)
 from veroscript_business_release import collection_root, load_versions, publish_businesses
 from veroscript_release import safe_output, scratch_directory
-from veroscript_mobile_release import load_tool, stage_mobile_candidate, guard_input, host_interpreters, MOBILE_PYTHON_VERSIONS, source_native_version
+from veroscript_mobile_release import (load_tool, mobile_language_contract, stage_mobile_candidate, guard_input,
+	host_interpreters, MOBILE_PYTHON_VERSIONS, source_native_version)
 
 
 def command(*arguments) -> None:
@@ -57,6 +59,18 @@ def validate_input_options(args, selected) -> None:
 		raise ValueError('Module symbol tools require --module-symbol-inputs')
 	if args.platform != 'android' and any(getattr(args, 'module_symbol_' + name, None) for name in ('objcopy', 'objdump')):
 		raise ValueError('ELF module symbol tools belong to Android')
+	if getattr(args, 'javascript_package', None) and 'JavaScript' not in selected:
+		raise ValueError('--javascript-package requires selecting the JavaScript business')
+	if getattr(args, 'typescript_package', None) and 'TypeScript' not in selected:
+		raise ValueError('--typescript-package requires selecting the TypeScript business')
+	if getattr(args, 'lua_sdk', None) and 'Lua' not in selected:
+		raise ValueError('--lua-sdk requires selecting the Lua business')
+	if getattr(args, 'rust_artifact', None) and 'Rust' not in selected:
+		raise ValueError('--rust-artifact requires selecting the Rust business')
+	if (getattr(args, 'visualbasic_package', None) or getattr(args, 'visualbasic_symbols', None)) and 'VisualBasic' not in selected:
+		raise ValueError('VisualBasic inputs require selecting the VisualBasic business')
+	if getattr(args, 'visualbasic_symbols', None) and not getattr(args, 'visualbasic_package', None):
+		raise ValueError('--visualbasic-symbols requires --visualbasic-package')
 
 
 def main() -> None:
@@ -77,6 +91,12 @@ def main() -> None:
 	parser.add_argument('--csharp-package', type=Path, help='Reuse the complete mobile-enabled VeroScript.CSharp NuGet')
 	parser.add_argument('--csharp-symbols', type=Path, help='Optional matching .snupkg for --csharp-package')
 	parser.add_argument('--csharp-native-root', type=Path, help='Verified combined Android/iOS native root for dotnet pack')
+	parser.add_argument('--javascript-package', type=Path, help='Shared React Native mobile npm archive veroscript-react-native-<version>.tgz for JavaScript')
+	parser.add_argument('--typescript-package', type=Path, help='Shared React Native mobile npm archive veroscript-react-native-<version>.tgz for TypeScript')
+	parser.add_argument('--lua-sdk', type=Path, help='Static PUC Lua 5.4 mobile SDK archive VeroScriptLuaMobileSDK-<version>-<target>.zip')
+	parser.add_argument('--rust-artifact', type=Path, action='append', default=[], help='Cross-target Rust SDK/crate archive; repeat for zip and all 3 .crate files')
+	parser.add_argument('--visualbasic-package', type=Path, help='Cross-target VeroScript.VisualBasic.<version>.nupkg')
+	parser.add_argument('--visualbasic-symbols', type=Path, help='Optional matching VeroScript.VisualBasic.<version>.snupkg')
 	parser.add_argument('--python-sdk-directory', type=Path, action='append', default=[], help='Reuse one complete CPython minor deployment; repeat for 3.13 and 3.14')
 	parser.add_argument('--python-target-sdk', type=Path, action='append', default=[], help='Target CPython SDK descriptors for all selected slices; repeat')
 	parser.add_argument('--partial-python', action='store_true', help='Allow an explicitly partial CPython minor matrix; fails --require-complete')
@@ -127,8 +147,19 @@ def main() -> None:
 			'nativeCMake': '--native-cmake-sdk, complete --native-build-directory matrices, or --native-ndk / macOS Xcode source builds. Curl and TLS-enabled Boost need target OpenSSL dependency prefixes.',
 			'CSharp': '--csharp-package, or --csharp-native-root with .NET 10 Android/iOS workloads on macOS.',
 			'Python': 'Repeated --python-sdk-directory or --python-target-sdk; complete 3.13/3.14 platform slice matrices.',
+			'JavaScript': 'Shared React Native mobile npm package veroscript-react-native-<version>.tgz built against mobile VeroScriptInterop.',
+			'TypeScript': 'Shared React Native mobile npm package veroscript-react-native-<version>.tgz (desktop TS tools remain separate).',
+			'Lua': 'Static PUC Lua 5.4 mobile CMake SDK VeroScriptLuaMobileSDK-<version>-<target>.zip.',
+			'Rust': 'Cross-target Cargo SDK VeroScriptRustSDK-<version>-any.zip + .crate archives linked against mobile VeroScriptInterop.',
+			'VisualBasic': 'Cross-target VeroScript.VisualBasic.<version>.nupkg (net8.0/net9.0/net10.0-android/net10.0-ios) pinning same-version VeroScript.CSharp.',
 			'moduleSymbols': '--module-symbol-directory for sealed owned symbols, or --module-symbol-inputs for exact original/final native mappings and recorded/explicit target tools. Debugless original inputs emit no empty symbol archive.',
 		}
+		language_selected = [b for b in selected if b in MOBILE_LANGUAGE_BUSINESSES]
+		if language_selected:
+			plan['mobileLanguageContracts'] = {
+				business: mobile_language_contract(business, args.platform, config['businesses'][business])
+				for business in language_selected
+			}
 		plan['mobileCoverage'] = mobile_coverage(args.platform)
 		print(json.dumps(plan, ensure_ascii=False, indent=2))
 		return
@@ -139,6 +170,16 @@ def main() -> None:
 		parser.error('CSharp requires --csharp-package or --csharp-native-root')
 	if 'Python' in selected and not (args.python_sdk_directory or args.python_target_sdk):
 		parser.error('Python requires --python-sdk-directory or --python-target-sdk')
+	if 'JavaScript' in selected and not args.javascript_package:
+		parser.error('JavaScript requires --javascript-package')
+	if 'TypeScript' in selected and not args.typescript_package:
+		parser.error('TypeScript requires --typescript-package')
+	if 'Lua' in selected and not args.lua_sdk:
+		parser.error('Lua requires --lua-sdk')
+	if 'Rust' in selected and not args.rust_artifact:
+		parser.error('Rust requires --rust-artifact')
+	if 'VisualBasic' in selected and not args.visualbasic_package:
+		parser.error('VisualBasic requires --visualbasic-package')
 	if args.csharp_native_root and platform.system() != 'Darwin':
 		parser.error('Building the complete mobile-enabled C# NuGet requires macOS and both .NET mobile workloads')
 	native_selected = [business for business in selected if business in MOBILE_NATIVE_BUSINESSES]
@@ -157,7 +198,9 @@ def main() -> None:
 		validate_ndk(args.native_ndk)
 	for path in [args.native_sdk, args.native_cmake_sdk, args.module_symbol_inputs, args.module_symbol_directory,
 		args.module_symbol_objcopy, args.module_symbol_objdump, args.module_symbol_strip,
-		args.csharp_package, args.csharp_symbols, args.csharp_native_root, args.jit_aar, *args.python_sdk_directory, *args.python_target_sdk]:
+		args.csharp_package, args.csharp_symbols, args.csharp_native_root, args.jit_aar,
+		args.javascript_package, args.typescript_package, args.lua_sdk, *args.rust_artifact,
+		args.visualbasic_package, args.visualbasic_symbols, *args.python_sdk_directory, *args.python_target_sdk]:
 		if path is not None:
 			guard_input(path.absolute())
 			if not path.exists():
@@ -272,6 +315,18 @@ def main() -> None:
 					command(*arguments)
 					deployments.append(deployment)
 			inputs['Python'] = deployments
+		if 'JavaScript' in selected:
+			inputs['JavaScript'] = [args.javascript_package]
+		if 'TypeScript' in selected:
+			inputs['TypeScript'] = [args.typescript_package]
+		if 'Lua' in selected:
+			inputs['Lua'] = [args.lua_sdk]
+		if 'Rust' in selected:
+			inputs['Rust'] = list(args.rust_artifact)
+		if 'VisualBasic' in selected:
+			inputs['VisualBasic'] = [args.visualbasic_package]
+			if args.visualbasic_symbols is not None:
+				inputs['VisualBasic'].append(args.visualbasic_symbols)
 		candidate = work / 'candidate'
 		stage_mobile_candidate(repo, candidate, config, args.platform, inputs, partial_python=args.partial_python,
 			module_symbol_directory=args.module_symbol_directory, module_symbol_inputs=module_symbol_inputs,

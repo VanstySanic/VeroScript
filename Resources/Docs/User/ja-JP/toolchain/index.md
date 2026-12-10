@@ -14,15 +14,15 @@ VeroScript のツールチェーンは、検査と実行、パッケージ、デ
 - [WebAssembly/WASM SDK](../../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md)
 - [Python SDK](../../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/index.md)
 - [C# SDK](../../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/index.md)
+- [Java SDK](../../../../../Extensions/Language/Java/Resources/Docs/User/ja-JP/index.md)：デスクトップ JVM（JDK 17+）JNI セッション、値、ホストバインディング、パッケージ、リフレクション、Java ソースツール。
+- [言語アダプター](source-adapters.md)：JavaScript、TypeScript、Lua、Rust、Visual Basic 向けのデスクトップ・モバイルホスト連携とソースツール。
 - [Interop SDK](../../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md)
+- モバイル組み込み：[Mobile](../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ja-JP/index.md)、[Android](../../../../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/User/ja-JP/index.md)、[iOS](../../../../../Extensions/Platform/Mobile/VeroScriptIOS/Resources/Docs/User/ja-JP/index.md)。
+- 実行エンジン：[バイトコード VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md) と [AsmJit](../../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/ja-JP/index.md)。
+- パッケージとアプリケーション：[Application](../../../../../VeroScriptApplication/Resources/Docs/User/ja-JP/index.md)、[Build](../../../../../VeroScriptBuild/Resources/Docs/User/ja-JP/index.md)、[PackageManager](../../../../../VeroScriptPackageManager/Resources/Docs/User/ja-JP/index.md)、[Installer](../../../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md)。
 - [診断のローカライズ](../../../../../VeroScript/Resources/Docs/User/ja-JP/localization.md)
 
 ツールチェーンのコマンドは言語バージョンと互換性のあるものを使用してください。`veroscript --version` でインストール済みバージョンを確認できます。診断言語は `--lang` または `VERO_LANG` で選択します。
-
-[バイトコード VM](../../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md)
-
-
-[言語アダプター](source-adapters.md)
 
 <!-- docs-navigation -->
 

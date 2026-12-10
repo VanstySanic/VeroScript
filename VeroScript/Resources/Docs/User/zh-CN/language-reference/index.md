@@ -6,8 +6,7 @@
 - [重载解析](overload-resolution.md)：候选函数、参数匹配、引用标记和歧义。
 - [诊断与错误](diagnostics.md)：编译诊断、运行时错误、语言环境和检查流程。
 - [版本与兼容性](versioning.md)：语言版本、字节码、包和宿主绑定的兼容边界。
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md)：编译期常量求值、纯函数与运行时调用规则。
 
 <!-- docs-navigation -->
 

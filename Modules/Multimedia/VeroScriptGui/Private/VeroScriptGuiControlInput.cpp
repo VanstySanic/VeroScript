@@ -129,14 +129,44 @@ namespace VeroScript::Gui
 				bHandled = true;
 				return true;
 			}
-			std::vector<std::shared_ptr<FWidget>> Candidates;
+			struct FTabCandidate
+			{
+				std::shared_ptr<FWidget> Widget;
+				std::optional<std::int32_t> TabIndex;
+				std::size_t Order = 0;
+			};
+			std::vector<FTabCandidate> Ordered;
 			const auto Modal = GetModalRoot();
+			std::size_t OrderIndex = 0;
 			for (const auto &Item : LayoutNodes)
 			{
 				if (auto Candidate = Item.lock(); Candidate != Modal && Eligible(Candidate, false, true))
 				{
-					Candidates.push_back(std::move(Candidate));
+					const auto TabIdx = Candidate->Control.TabIndex;
+					if (TabIdx.has_value() && *TabIdx < 0)
+					{
+						continue;
+					}
+					Ordered.push_back({std::move(Candidate), TabIdx, OrderIndex++});
 				}
+			}
+			std::stable_sort(Ordered.begin(), Ordered.end(), [](const FTabCandidate &A, const FTabCandidate &B)
+			{
+				if (A.TabIndex.has_value() != B.TabIndex.has_value())
+				{
+					return A.TabIndex.has_value();
+				}
+				if (A.TabIndex.has_value() && *A.TabIndex != *B.TabIndex)
+				{
+					return *A.TabIndex < *B.TabIndex;
+				}
+				return A.Order < B.Order;
+			});
+			std::vector<std::shared_ptr<FWidget>> Candidates;
+			Candidates.reserve(Ordered.size());
+			for (auto &Entry : Ordered)
+			{
+				Candidates.push_back(std::move(Entry.Widget));
 			}
 			if (Candidates.empty())
 			{
@@ -149,6 +179,32 @@ namespace VeroScript::Gui
 			Index = (Index + ((I.Modifiers & 1) ? Count - 1 : 1)) % Count;
 			bHandled = true;
 			return SetFocus(Candidates[static_cast<std::size_t>(Index)], Error);
+		}
+		if (I.Type == EEventType::PointerDown && (I.PointerKind == Platform::EPointerKind::Touch || I.Button == 1) &&
+		    Event.Target)
+		{
+			for (auto Label = Event.Target; Label; Label = Label->Parent.lock())
+			{
+				std::shared_ptr<FWidget> Target = Label->LabelTarget.lock();
+				if (!Target && !Label->Control.LabelFor.empty() && Root)
+				{
+					std::string Ignored;
+					Target = Root->FindInScope(Label->Control.LabelFor, Label->NameScope, Ignored);
+				}
+				if (Target)
+				{
+					if (Eligible(Target, false, true))
+					{
+						bHandled = true;
+						return SetFocus(Target, Error);
+					}
+					break;
+				}
+				if (Label->Control.Kind != EControlKind::None)
+				{
+					break;
+				}
+			}
 		}
 		const bool bContinuesPointerPress = I.Type == EEventType::PointerUp ||
 		    I.Type == EEventType::PointerMove || I.Type == EEventType::PointerCancelled;
@@ -467,7 +523,10 @@ namespace VeroScript::Gui
 			{
 				return false;
 			}
-			bHandled = true;
+			bHandled = Result.bHandled || Result.bChanged || Result.bSubmitted ||
+			    I.Type == EEventType::TextInput || I.Type == EEventType::TextEditing ||
+			    I.Type == EEventType::PointerDown || I.Type == EEventType::PointerUp ||
+			    I.Type == EEventType::PointerMove || I.Type == EEventType::PointerCancelled;
 			if (Result.bSubmitted)
 			{
 				if (O.Kind == EControlKind::NumberBox)

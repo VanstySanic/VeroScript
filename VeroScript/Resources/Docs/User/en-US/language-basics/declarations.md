@@ -17,7 +17,7 @@ Scores scores = Scores();
 `typedef` is also supported for type aliases:
 
 ```VeroScript
-typedef Names = array<string>;
+typedef array<string> Names;
 Names names = Names();
 ```
 
@@ -25,7 +25,7 @@ A type alias does not create a new runtime type. An alias can be declared at mod
 
 ## Exporting aliases
 
-Use `export using` or `export typedef` at module scope, including inside a namespace. Both use the `Alias = Type` spelling. An ordinary alias remains private to its module; a local alias remains local. Importers can use an exported alias with its namespace qualification. `export import` forwards exported aliases without exposing private aliases. `using namespace` affects lookup only in its containing module/scope; `export using namespace` is rejected.
+Use `export using` or `export typedef` at module scope, including inside a namespace. `export using` uses the `Alias = Type` spelling, while `export typedef` uses the `Type Alias` spelling. An ordinary alias remains private to its module; a local alias remains local. Importers can use an exported alias with its namespace qualification. `export import` forwards exported aliases without exposing private aliases. `using namespace` affects lookup only in its containing module/scope; `export using namespace` is rejected.
 
 Save this as aliases.vs:
 
@@ -33,7 +33,7 @@ Save this as aliases.vs:
 namespace Measures
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 	using InternalCount = int;
 }
 ```
@@ -89,6 +89,10 @@ struct Token
 Calling a deleted constructor, method, operator, or function produces a compile diagnostic. Deleted declarations are useful for rejecting unwanted implicit calls or incorrect overloads; they do not create an empty runtime function.
 
 `= default` and `= delete` are part of the declaration and cannot be combined with a function body. Virtual functions and interface slots must still satisfy the inheritance and implementation rules.
+
+## Generic type aliases (0.5.1)
+
+Starting in 0.5.1, `typedef` uses the C-style `typedef Type Alias;` spelling (legacy `typedef Alias = Type;` reports a migration diagnostic). Both `using` and `typedef` support module- and namespace-level generic type aliases (`template<typename T> using Boxed = shared<T>;` or `template<typename T> typedef array<T> List;`), including default type arguments, argument deduction, recursion checking, and `.vslib` export.
 
 <!-- docs-navigation -->
 

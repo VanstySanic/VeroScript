@@ -1,6 +1,5 @@
 # VeroScript Python 技术文档
 
-
 本目录面向维护者和绑定作者，描述源码与二进制契约，不是 Python 用户教程。Python/VeroScript 语法、API 与模块名、选项、JSON 键和诊断均按源码原样书写。
 
 ## 模块归属
@@ -38,7 +37,6 @@ wheel/源码分发须携带匹配的原生扩展、Interop 库、Python 源、�
 ## 依据
 
 以 Python 源包、原生适配器、前端 AST、生成器/转译器测试、CMake、包元数据和分发验证工具为准。支持子集、线程规则、生成产物、包布局或 ABI 映射变更时必须更新本页。
-
 
 [Android/iOS 中使用 Python](mobile.md)
 

@@ -3,6 +3,8 @@
 
 #include "PackageInstalledInternal.h"
 #include "PackageOperation.h"
+#include "PackageSources.h"
+#include <algorithm>
 
 namespace VeroScript::Packages::Detail
 {
@@ -235,6 +237,212 @@ namespace VeroScript::Packages
 			E.Code = "environment-load";
 			E.Message = X.what();
 			Out.reset();
+			return false;
+		}
+	}
+
+	namespace
+	{
+		bool UrlHasUserinfo(std::string_view Url)
+		{
+			const auto SchemeEnd = Url.find("://");
+			if (SchemeEnd == std::string_view::npos) return false;
+			const auto AuthorityStart = SchemeEnd + 3;
+			const auto AuthorityEnd = Url.find_first_of("/?#", AuthorityStart);
+			const auto Authority = Url.substr(AuthorityStart,
+			    AuthorityEnd == std::string_view::npos ? Url.size() - AuthorityStart : AuthorityEnd - AuthorityStart);
+			return Authority.find('@') != std::string_view::npos;
+		}
+		void RejectCredentialsInJson(const J& Node, std::string_view Field)
+		{
+			if (Node.is_string())
+			{
+				const auto& S = Node.get_ref<const std::string&>();
+				if (UrlHasUserinfo(S))
+				{
+					Fail("locked-credentials", "locked provisioning inputs must not embed URL credentials", std::string(Field));
+				}
+				return;
+			}
+			if (Node.is_object())
+			{
+				for (auto I = Node.begin(); I != Node.end(); ++I)
+				{
+					const auto& Key = I.key();
+					if (Key == "token" || Key == "password" || Key == "secret" || Key == "authorization" ||
+					    Key == "credentials" || Key == "credential")
+					{
+						Fail("locked-credentials", "locked provisioning inputs must not contain credentials", Key);
+					}
+					RejectCredentialsInJson(I.value(), Key);
+				}
+			}
+			else if (Node.is_array())
+			{
+				for (const auto& Item : Node)
+				{
+					RejectCredentialsInJson(Item, Field);
+				}
+			}
+		}
+	}
+
+	bool ValidateLockedProvisioning(const FLockedProvisioningInput& Input, FLockedProvisioningPlan& Plan,
+	    FDiagnostic& E, const FClientOptions& O)
+	{
+		Plan = {};
+		E = {};
+		try
+		{
+			FWork W{O};
+			W.Check();
+			const auto P = Project(Parse(Input.ProjectJson, O.Limits));
+			const auto Lock = Parse(Input.LockJson, O.Limits);
+			if (!Lock.is_object() || Lock.value("format", J{}) != "veroscript-lock" ||
+			    Lock.value("formatVersion", J{}) != PackageLockFormatVersion)
+			{
+				Fail("lock-format", "expected veroscript-lock " + std::string(PackageLockFormatVersion));
+			}
+			const auto Settings = P.value("packageManager", J::object());
+			if (Settings.contains("directory"))
+			{
+				Fail("locked-store-override", "locked provisioning project must not override packageManager.directory");
+			}
+			RejectCredentialsInJson(P, "project");
+			RejectCredentialsInJson(Lock.value("sources", J::object()), "sources");
+
+			const auto Target = ReadTarget(Lock.at("target"));
+			if (!Input.TargetJson.empty())
+			{
+				const auto ExpectedTarget = Parse(Input.TargetJson, O.Limits);
+				if (Lock.at("target") != ExpectedTarget)
+				{
+					Fail("locked-target", "lockfile target does not match the application target");
+				}
+			}
+			FEnvironmentLayout SyntheticLayout;
+			SyntheticLayout.Target = Target;
+			auto EffectiveProject = P;
+			EffectiveProject["_lockedSources"] = Lock.at("sources");
+			const auto Registries = RegistrySettings(EffectiveProject, O);
+			const auto Fingerprint = RequirementsFingerprint(P, SyntheticLayout, Registries,
+			    Lock.value("development", false), Lock.at("packages"));
+			if (Lock.at("requirementsFingerprint") != Fingerprint)
+			{
+				Fail("lock-stale", "locked provisioning project requirements differ from veroscript.lock");
+			}
+			const auto Graph = GraphFromLock(Lock, P, W, true);
+			std::set<std::string> SeenVendor;
+			for (const auto& Pair : Graph.Nodes)
+			{
+				W.Check();
+				const auto& Name = Pair.first;
+				const auto& Candidate = Pair.second;
+				const auto Kind = Candidate.Source.at("kind").get<std::string>();
+				if (Kind == "directory")
+				{
+					Fail("locked-local-directory", "locked provisioning does not allow local source directories", Name);
+				}
+				if (Kind == "archive" || Kind == "file")
+				{
+					const auto Location = Candidate.Source.at("location").get<std::string>();
+					if (Location.empty() || Location.front() == '/' || Location.front() == '\\' ||
+					    Location.find(':') != std::string::npos || Location.find('\\') != std::string::npos)
+					{
+						Fail("locked-vendor-path", "locked local archive must use a portable relative path", Location);
+					}
+					CheckPath(Location);
+					if (SeenVendor.insert(Location).second)
+					{
+						Plan.VendorFiles.push_back({Location, Candidate.Artifact.at("sha256").get<std::string>(),
+						    !Candidate.Artifact.contains("signatures")});
+					}
+				}
+				else if (Kind == "url" || Kind == "registry")
+				{
+					if (Candidate.Source.contains("location"))
+					{
+						RejectCredentialsInJson(Candidate.Source.at("location"), "source.location");
+					}
+				}
+				if (Graph.Active.count(Name))
+				{
+					const auto& Usage = Graph.Usage.at(Name);
+					if (Input.RequireCompileUsage || Usage.count("runtime"))
+					{
+						AddBackendOptions(Candidate.Manifest, Plan.BackendOptions);
+					}
+				}
+			}
+			std::sort(Plan.VendorFiles.begin(), Plan.VendorFiles.end(), [](const auto& A, const auto& B)
+			{
+				return A.RelativePath < B.RelativePath;
+			});
+			Plan.TargetJson = Lock.at("target").dump();
+			Plan.RequirementsFingerprint = Fingerprint;
+			Plan.LockSha256 = Id(Lock);
+			Plan.ProjectSha256 = Id(P);
+			return true;
+		}
+		catch (const FFailure& X)
+		{
+			E = X.Diagnostic;
+			Plan = {};
+			return false;
+		}
+		catch (const std::exception& X)
+		{
+			E.Code = "locked-provisioning";
+			E.Message = X.what();
+			Plan = {};
+			return false;
+		}
+	}
+
+	bool VerifyInstalledMatchesLockedProvisioning(const FInstalledEnvironment& Env,
+	    const FLockedProvisioningInput& Input, FDiagnostic& E, const FClientOptions& O)
+	{
+		E = {};
+		FLockedProvisioningPlan Plan;
+		if (!ValidateLockedProvisioning(Input, Plan, E, O))
+		{
+			return false;
+		}
+		try
+		{
+			FWork W{O};
+			W.Check();
+			const auto& Layout = Env.GetLayout();
+			if (TargetJson(Layout.Target) != Parse(Plan.TargetJson, O.Limits))
+			{
+				Fail("locked-mismatch", "installed environment target differs from the application lock; run veroscript install --path <dir> --locked");
+			}
+			const auto InstalledProject = Project(ReadRecord(U8Path(Layout.Requirements), W));
+			const auto InstalledLock = LoadLock(Layout, W);
+			if (Id(InstalledProject) != Plan.ProjectSha256 || Id(InstalledLock) != Plan.LockSha256)
+			{
+				Fail("locked-mismatch", "installed environment manifest or lock differs from the application dependencies; run veroscript install --path <dir> --locked");
+			}
+			std::map<std::string, std::string> InstalledBackends;
+			if (!Env.GetBackendOptions(InstalledBackends, E, !Input.RequireCompileUsage))
+			{
+				return false;
+			}
+			if (InstalledBackends != Plan.BackendOptions)
+			{
+				Fail("locked-backend-mismatch", "installed environment backend declarations differ from the pre-checked lock");
+			}
+			return true;
+		}
+		catch (const FFailure& X)
+		{
+			E = X.Diagnostic;
+			return false;
+		}
+		catch (const std::exception& X)
+		{
+			E.Code = "locked-mismatch";
+			E.Message = X.what();
 			return false;
 		}
 	}

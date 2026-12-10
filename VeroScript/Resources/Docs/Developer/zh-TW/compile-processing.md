@@ -42,7 +42,7 @@ PreparedProgram 保存宣告、操作、來源及依賴指紋。以 MatchesHost�
 
 ## 註記名稱比對
 
-預設區分大小寫；設定 `annotation_definition.case_sensitive = false` 可讓 `@GuiWidget`、`@guiWidget` 和 `@GUIWIDGET` 使用同一定義。處理器、`has_annotation`、`find_annotations` 與 `annotation_info.matches_name(name)` 共用此規則。`name()` 保留原始拼寫，`definition().name()` 回傳註冊名，`definition().case_sensitive()` 回傳規則。參數和中繼資料鍵仍區分大小寫。`find_annotations` 和 `matches_name` 保留 `@` 前綴要求，`has_annotation` 可省略 `@`。未註冊的註記區分大小寫。
+預設區分大小寫；設定 `annotation_definition.case_sensitive = false` 可讓 `@GuiWidget`、`@guiWidget` 和 `@GUIWIDGET` 使用同一定義。處理器、`has_annotation`、`find_annotations` 與 `annotation_info.matches_name(name)` 共用此規則。`name()` 保留原始拼寫，`definition().name()` 回傳註冊名，`definition().case_sensitive()` 回傳規則。參數和中繼資料鍵仍區分大小寫。`has_annotation`、`find_annotations` 和 `matches_name` 皆可省略前導 `@`。未註冊的註記區分大小寫。
 
 `FAnnotationDefinition::CaseSensitive`, `FHostBindingRegistry::RegisterAnnotation(..., false)`, JSON `caseSensitive`, C Interop `VS_INTEROP_ANNOTATION_NAME_IGNORE_CASE` (`name_flags`), C# `CaseSensitive`, Python `case_sensitive`. ASCII; 不依賴地區設定。拒絕活動名稱衝突；快取、位元碼、程式庫及泛型保留同一策略。
 

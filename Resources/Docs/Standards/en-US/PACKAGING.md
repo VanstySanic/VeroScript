@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Create only needed categories in a business version directory. Its manifest and 
 
 Classify by purpose and manifest role, not extension alone. Do not mechanically wrap ecosystem packages in another equivalent ZIP; an SDK needing extra headers or build resources may retain its complete archive. Unix containers preserve executable permissions and required library links. Default to one installer download representation; retain both bare and compressed forms only for distinct consumers. Distribution categories do not automatically change installed payload paths.
 
-Runtime, CoreSDK, Interop and Resources belong directly to the root. Cpp, CSharp, Python, WebAssembly, four editor products and Android/iOS belong to Extensions; execution, network and multimedia modules belong to Modules. The package client remains part of Runtime/CoreSDK, without a new business. Registration must account for new products, dependencies, roles, capabilities and exclusion reasons. Completeness follows the selected target and release profile, not every registered business on every platform.
+Runtime, CoreSDK, Interop and Resources belong directly to the root. Cpp, CSharp, Python, JavaScript, TypeScript, Lua, Rust, VisualBasic, Java, WebAssembly, four editor products and Android/iOS belong to Extensions; execution, network and multimedia modules belong to Modules. The package client remains part of Runtime/CoreSDK, without a new business. Registration must account for new products, dependencies, roles, capabilities and exclusion reasons. Completeness follows the selected target and release profile, not every registered business on every platform.
 
 Directory spellings are fixed plurals: `archives`, `sdks`, `packages`, `installers`, `symbols`, `indexes`. Preserve source category spellings under Modules and Extensions, including Execution, Network, Multimedia, Language, Editor, Platform and Backend; keep business IDs and package names stable.
 

@@ -117,10 +117,34 @@ namespace VeroScript::Application
 		return {};
 		#endif
 	}
+	std::string DefaultApplicationDataRoot()
+	{
+		#if defined(_WIN32)
+		PWSTR Directory = nullptr;
+		if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &Directory))) return {};
+		const auto Root = std::filesystem::path(Directory);
+		CoTaskMemFree(Directory);
+		return PathUtil::ToUtf8((Root / L"VeroScript" / L"Applications" / L"Environments"));
+		#else
+		const char* Xdg = std::getenv("XDG_DATA_HOME");
+		if (Xdg && PathUtil::FromUtf8(Xdg).is_absolute()) return PathUtil::ToUtf8((PathUtil::FromUtf8(Xdg) / "VeroScript/Applications/Environments"));
+		const char* UserHome = std::getenv("HOME");
+		if (UserHome && PathUtil::FromUtf8(UserHome).is_absolute())
+		{
+			#if defined(__APPLE__)
+			return PathUtil::ToUtf8((PathUtil::FromUtf8(UserHome) / "Library/Application Support/VeroScript/Applications/Environments"));
+			#else
+			return PathUtil::ToUtf8((PathUtil::FromUtf8(UserHome) / ".local/share/VeroScript/Applications/Environments"));
+			#endif
+		}
+		return {};
+		#endif
+	}
 	FApplicationServices CreateApplicationServices()
 	{
 		FApplicationServices S;
 		S.CacheRoot = DefaultApplicationCacheRoot();
+		S.DataRoot = DefaultApplicationDataRoot();
 		const auto ExecutableDirectory = PathUtil::FromUtf8(PathUtil::ExecutableDirectory());
 		for (const auto& Root : {ExecutableDirectory / "stdlib", ExecutableDirectory / "../assets/stdlib"})
 		{

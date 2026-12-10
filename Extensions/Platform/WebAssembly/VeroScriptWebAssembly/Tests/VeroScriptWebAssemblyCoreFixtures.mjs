@@ -10,7 +10,7 @@ using namespace Shared;
 int main() { Count value = add(20, 22); Label label = "direct"; assert(label == "direct"); return value; }`,
 		files: [{
 			path: "alias-library.vs",
-			source: `namespace Shared { export using Count = int; export typedef Label = string; export Count add(Count a, Count b) { return a + b; } }`,
+			source: `namespace Shared { export using Count = int; export typedef string Label; export Count add(Count a, Count b) { return a + b; } }`,
 		}],
 	},
 	{
@@ -20,7 +20,7 @@ using namespace Shared;
 int main() { Count value = 42; Label label = "facade"; assert(label == "facade"); return value; }`,
 		files: [
 			{ path: "alias-facade.vs", source: 'export import "alias-library.vs";' },
-			{ path: "alias-library.vs", source: "namespace Shared { export using Count = int; export typedef Label = string; }" },
+			{ path: "alias-library.vs", source: "namespace Shared { export using Count = int; export typedef string Label; }" },
 		],
 	},
 	{

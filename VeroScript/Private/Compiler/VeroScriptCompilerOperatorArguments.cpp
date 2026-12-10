@@ -40,15 +40,19 @@ namespace VeroScript
 			}
 			const bool bLeftRef = Runtime::IsReferenceTypeName(Left[Index]);
 			const bool bRightRef = Runtime::IsReferenceTypeName(Right[Index]);
+			const std::string_view LeftUnconstBase =
+			    Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(Left[Index]));
+			const std::string_view RightUnconstBase =
+			    Runtime::StripAllConstQualifiers(Runtime::StripReferenceTypeName(Right[Index]));
 			const bool bOperatorArgument = Arguments[Index].rfind("lvalue ", 0) == 0 || Arguments[Index].rfind("const lvalue ", 0) == 0 || Arguments[Index].rfind("rvalue ", 0) == 0;
-			if (bOperatorArgument && bLeftRef != bRightRef && Runtime::StripReferenceTypeName(Left[Index]) == Runtime::StripReferenceTypeName(Right[Index]))
+			if (bOperatorArgument && bLeftRef != bRightRef && LeftUnconstBase == RightUnconstBase)
 			{
 				// An indistinguishable value/reference conversion on this operand
 				// must not cancel a better reference binding on another operand.
 				continue;
 			}
 			// Equal conversion ranks can still differ in reference qualification.
-			if (Arguments[Index].rfind("lvalue ", 0) == 0 && bLeftRef && bRightRef && Runtime::StripReferenceTypeName(Left[Index]) == Runtime::StripReferenceTypeName(Right[Index]) && Runtime::IsConstReferenceTypeName(Left[Index]) != Runtime::IsConstReferenceTypeName(Right[Index]))
+			if (Arguments[Index].rfind("lvalue ", 0) == 0 && bLeftRef && bRightRef && LeftUnconstBase == RightUnconstBase && Runtime::IsConstReferenceTypeName(Left[Index]) != Runtime::IsConstReferenceTypeName(Right[Index]))
 			{
 				if (Runtime::IsConstReferenceTypeName(Left[Index])) return false;
 				bBetter = true;
@@ -151,6 +155,11 @@ namespace VeroScript
 		Out = {};
 		OutAmbiguous = false;
 		if (!TryResolveExprTypeName(Receiver, Out.OwnerType)) return false;
+		const bool bOwnerObjectConst = Runtime::HasLeadingConstQualifier(Out.OwnerType);
+		Out.OwnerType.assign(Runtime::StripAllConstQualifiers(Out.OwnerType));
+		const bool bReceiverIsConst = IsObjectHandleType(Out.OwnerType, CurrentModulePath)
+		    ? bOwnerObjectConst
+		    : (bOwnerObjectConst || IsConstAssignTarget(Receiver));
 		std::vector<std::string> Types;
 		for (const FExpr* Arg : Arguments)
 		{
@@ -158,7 +167,7 @@ namespace VeroScript
 		}
 		std::unordered_map<std::string, std::string> Subst;
 		std::string DeclModule;
-		if (TypeSupportsOperatorOverload(Out.OwnerType) && ResolveMethodForCall(Out.OwnerType, Name, Types, Out.OwnerLinkage, Out.Method, Receiver.Location, false, false, &OutAmbiguous, IsConstAssignTarget(Receiver)))
+		if (TypeSupportsOperatorOverload(Out.OwnerType) && ResolveMethodForCall(Out.OwnerType, Name, Types, Out.OwnerLinkage, Out.Method, Receiver.Location, false, false, &OutAmbiguous, bReceiverIsConst))
 		{
 			const std::string& DeclOwner = Out.OwnerLinkage.empty() ? Out.OwnerType : Out.OwnerLinkage;
 			TryBuildGenericOwnerSubst(DeclOwner, Subst, Receiver.Location);
@@ -381,6 +390,7 @@ namespace VeroScript
 	    std::string& OutTypeName) const
 	{
 		if (!Assign.Target || !Assign.Value) return false;
+		if (IsFirstInitAssignment(Assign)) return false;
 		std::string Type;
 		if (!TryResolveExprTypeName(*Assign.Target, Type) || !TypeSupportsOperatorOverload(Type)) return false;
 		if (!Assign.bIsCompound && Assign.Target->Kind == EExprKind::IndexAccess)

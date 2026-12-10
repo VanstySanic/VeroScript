@@ -88,16 +88,16 @@ Use the grouped `std` spelling consistently. Standard-library modules export res
 
 ## Step 5: keep value protection and conversions explicit
 
-The current example also combines the `std::readonly<T>` alias with the global conversion built-ins. `std::` does not prefix every built-in: keep `cast<T>`, `try_cast<T>`, and `const_cast<T>` unqualified.
+The current example also combines `const` bindings with the global conversion built-ins. `std::` does not prefix every built-in: keep `cast<T>`, `try_cast<T>`, and `const_cast<T>` unqualified.
 
 ```VeroScript
-std::readonly<int> published_score = std::readonly<int>(selected.get());
+const int published_score = selected.get();
 double exact_score = cast<double>(scores[1]);
 std::optional<int> narrowed = try_cast<int>(exact_score);
 
 const std::array<int> explicitly_unlocked = {13};
 // Use this deliberate const escape only when the underlying storage is known writable.
-const_cast<std::array<int>>(explicitly_unlocked).push(published_score.get());
+const_cast<std::array<int>>(explicitly_unlocked).push(published_score);
 ```
 
 `cast<T>` requires the conversion, while `try_cast<T>` returns an `optional<T>` that the caller can inspect. `const_cast<T>` does not convert a value or perform a runtime type check; it only removes compile-time const access and therefore requires a deliberate, controlled use. The complete rules are in [Type conversions](../../../../../VeroScript/Resources/Docs/User/en-US/language-reference/type-conversions.md).
@@ -120,7 +120,7 @@ namespace Feature
 }
 ```
 
-Use `::Name` when the root declaration is intentional. `std::readonly<T>` is also the standard-namespace spelling of the `readonly<T>` wrapper; it is a source alias, not a second runtime type.
+Use `::Name` when the root declaration is intentional.
 
 
 ## Exercises

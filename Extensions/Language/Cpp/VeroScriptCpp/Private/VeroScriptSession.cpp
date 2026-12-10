@@ -2027,10 +2027,11 @@ namespace VeroScript
 		const FSessionCallbackGuard CompileGuard(bCompiling);
 		const FSessionCallbackGuard CallbackGuard(bRunning);
 		const auto ScriptOptions = MakeScriptCompileExtensionOptions();
+		const bool bHasCustomHostBindings = !Bindings.GetNativeFunctions().empty() || !Bindings.GetTypes().empty() ||
+		    !Bindings.GetTypeAliases().empty() || !Bindings.GetGenericTypeTemplates().empty();
 		return EngineInternal::CompileFileToModule(
 		    InFilePath, ImportViews,
-		    bUseBytecodeCache && EffectiveBindings().GetNativeFunctions().empty() && EffectiveBindings().GetTypes().empty() &&
-		        !bHotReloadEnabled,
+		    bUseBytecodeCache && !bHasCustomHostBindings && !bHotReloadEnabled,
 		    Bridge.ErrorStream(), OutModule, &EffectiveBindings().GetNativeFunctions(), &SourceOverlays,
 		    &DefineViews, &PredefinedMacros, BytecodeCacheDirectory, &StdlibViews, &EffectiveBindings(),
 		    &ImplicitImportViews, bAllowCircularImports, bAllowProjectWideAccess, &AnnotationProcessing,

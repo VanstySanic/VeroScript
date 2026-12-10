@@ -27,7 +27,7 @@ Release/
     Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
     Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
   Extensions/
-    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic}/<target>/<version>/
+    Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
     Editor/JetBrains/{JetBrains,GuiJetBrains}/<target>/<version>/
     Platform/Mobile/{Android,iOS}/<target>/<version>/
@@ -50,7 +50,7 @@ Release/
 
 依用途與資訊清單角色分類，不只看副檔名。生態包不機械套入相同內容的 ZIP；需要額外標頭或建置資源的 SDK 可保留完整歸檔。Unix 封裝保留執行權限與必要程式庫連結；預設僅保留安裝程式的一種下載形式，有獨立使用需求才同時發佈裸檔與壓縮包。發行分類不自動改變安裝負載路徑。
 
-Runtime、CoreSDK、Interop、Resources 直接歸根目錄；Cpp、CSharp、Python、WebAssembly、四種編輯器產品及 Android/iOS 歸 Extensions；執行、網路與多媒體模組歸 Modules。套件用戶端仍屬 Runtime/CoreSDK，不新增業務。登錄必須涵蓋新產品、相依性、角色、目標能力及排除理由；完整性依所選目標與發行設定判定，不要求每個平台包含全部業務。
+Runtime、CoreSDK、Interop、Resources 直接歸根目錄；Cpp、CSharp、Python、JavaScript、TypeScript、Lua、Rust、VisualBasic、Java、WebAssembly、四種編輯器產品及 Android/iOS 歸 Extensions；執行、網路與多媒體模組歸 Modules。套件用戶端仍屬 Runtime/CoreSDK，不新增業務。登錄必須涵蓋新產品、相依性、角色、目標能力及排除理由；完整性依所選目標與發行設定判定，不要求每個平台包含全部業務。
 
 目錄拼寫固定：`archives`、`sdks`、`packages`、`installers`、`symbols`、`indexes` 均用複數。Modules、Extensions 及 Execution、Network、Multimedia、Language、Editor、Platform、Backend 等業務分類沿用原始碼拼寫，業務 ID 與包名維持穩定。
 

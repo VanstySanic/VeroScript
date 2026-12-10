@@ -6,8 +6,7 @@
 - [重載解析](overload-resolution.md)：候選函式、參數匹配、引用標記和歧義。
 - [診斷與錯誤](diagnostics.md)：編譯診斷、執行階段錯誤、語言環境與檢查流程。
 - [版本與相容性](versioning.md)：語言版本、位元組碼、套件和宿主綁定的相容邊界。
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md)：編譯期常數求值、純函式與執行階段呼叫規則。
 
 <!-- docs-navigation -->
 

@@ -1,6 +1,6 @@
 # VeroScriptPlatform — 기반 구현
 
-Platform은 창, 논리／픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍스트／IME 및 클립보드 계약을 제공합니다. 네이티브 계약은 Core나 SDL에 의존하지 않으며 선택적 스크립트 어댑터가 `VS::Platform`을 제공합니다.
+Platform은 창, 논리/픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍스트/IME 및 클립보드 계약을 제공합니다. 네이티브 계약은 Core나 SDL에 의존하지 않으며 선택적 스크립트 어댑터가 `VS::Platform`을 제공합니다.
 
 스크립트의 기능 확인, 창 크기 및 입력 스냅샷 조회 메서드는 const이므로 읽기 전용 값 캡처에서도 호출할 수 있습니다. 이벤트 소비, 입력 상태 초기화 및 창 변경에는 쓰기 가능한 수신 객체가 필요하므로 해당 콜백에서는 `mutable` 또는 쓰기 가능한 참조 캡처를 사용하세요.
 
@@ -9,7 +9,7 @@ Platform은 창, 논리／픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptPlatform 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 

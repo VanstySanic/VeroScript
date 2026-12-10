@@ -11,15 +11,16 @@
 - [`std` 名前空間](standard-namespace.md): 組み込み型、ランタイム関数、および互換性エイリアスの完全なリスト。
 - [モジュール](modules.md): モジュールのインポート、エクスポート、再エクスポート、およびライブラリ パッケージのインポート。
 - [プリプロセッサ](preprocessor.md): マクロ、条件付きコンパイル、文字列化、トークンの貼り付け、およびモジュールのインクルード。
+- [注釈とソースメタデータ](annotations.md): 宣言・列挙子・パラメーターの前置注釈およびリフレクション用ソースメタデータ。
 
 ## 値と型
 
 - [リテラル](literals.md): 整数、浮動小数点値、文字列、ワイド文字列、ブール値、および null 値。
 - [データ型](data-types.md): 組み込み型、固定幅整数、コンテナ、および型推論。
 - [値ユーティリティ型](value-utility-types.md): optional、weak、共有構造体ハンドル、およびマップ エントリの pair。
-- [変数](variables.md): 宣言、初期化、割り当て、および推論された変数。
-- [定数](constants.md): `const` 変数および定数メンバー。
-- [宣言](declarations.md): `using`、`typedef`、`= default`、および `= delete`。
+- [変数](variables.md): 宣言、初期化、確実な代入（definite assignment）、代入、および型推論された変数。
+- [定数](constants.md): `const` 変数、2 段階 `const` ハンドル、および定数メンバー。
+- [宣言](declarations.md): `using`、`typedef Type Alias;`、ジェネリック型エイリアス、`= default`、および `= delete`。
 - [構造体](structs.md): 値の型、フィールド、メソッド、構築、および構造体コピーのセマンティクス。
 - [クラス](classes.md): 共有 ID、メンバー アクセス、構築、継承、および仮想メソッド。
 - [インターフェイス](interfaces.md): メソッド コントラクト、デフォルト実装、インターフェイスの継承、および変換。
@@ -41,8 +42,6 @@
 - [関数](functions.md): 宣言、パラメータ、戻り値、デフォルト、およびオーバーロード。
 - [ラムダと関数の値](lambdas.md): 関数タイプ、ラムダ式、キャプチャ、および参照パラメータ。
 - [制御フロー](control-flow.md): 条件、ループ、`switch`、ジャンプ、およびリターン。
-
-[注釈とソースメタデータ](annotations.md)
 
 <!-- docs-navigation -->
 

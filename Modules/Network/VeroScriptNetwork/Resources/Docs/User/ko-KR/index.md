@@ -4,7 +4,7 @@
 
 <a id="backend-selection"></a>
 
-스크립트에서는 `VS::Network::create_context_with_backend("boost", false)`로 실행 기반을 명시적으로 선택합니다. HTTP 클라이언트／서버, SSE, WebSocket 옵션의 `set_backend`는 환경 선택을 재정의합니다. 빈 요청은 `services.<service>.backend`를 상속하며 설정이 없으면 `auto`가 활성 후보를 백엔드 ID 순으로 시도합니다. 명시적인 `auto`는 구성된 선택을 재정의하고, `none`이나 구성에 명시적으로 저장한 빈 값은 서비스를 비활성화합니다. 필수 서비스가 없으면 오류가 발생하며 실행 중 오류로 다른 백엔드에서 작업을 재실행하지 않습니다. `boost`와 `curl`은 제공자 ID이며 고정 기본값이 아닙니다. C++ 소비자는 형식화된 서비스 인스턴스를 전달합니다. 스크립트 선택 토큰은 C++ 옵션의 인스턴스 일치 계약을 대체하지 않습니다.
+스크립트에서는 `VS::Network::create_context_with_backend("boost", false)`로 실행 기반을 명시적으로 선택합니다. HTTP 클라이언트/서버, SSE, WebSocket 옵션의 `set_backend`는 환경 선택을 재정의합니다. 빈 요청은 `services.<service>.backend`를 상속하며 설정이 없으면 `auto`가 활성 후보를 백엔드 ID 순으로 시도합니다. 명시적인 `auto`는 구성된 선택을 재정의하고, `none`이나 구성에 명시적으로 저장한 빈 값은 서비스를 비활성화합니다. 필수 서비스가 없으면 오류가 발생하며 실행 중 오류로 다른 백엔드에서 작업을 재실행하지 않습니다. `boost`와 `curl`은 제공자 ID이며 고정 기본값이 아닙니다. C++ 소비자는 형식화된 서비스 인스턴스를 전달합니다. 스크립트 선택 토큰은 C++ 옵션의 인스턴스 일치 계약을 대체하지 않습니다.
 
 `vs-network` · `VeroScript::Network`
 

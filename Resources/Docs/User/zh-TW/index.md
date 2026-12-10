@@ -4,7 +4,7 @@
 
 VeroScript 是面向嵌入式情境的指令碼語言。依步驟學習工作，請選擇教學；查詢語法、公開 API、設定和限制，請選擇參考文件。
 
-跨平台部署包括 Windows、Linux、macOS 桌面 Runtime 與 SDK、實驗性的 Android/iOS 嵌入適配器，以及面向瀏覽器和其他 JavaScript 宿主的 WebAssembly SDK。請選擇符合目標作業系統與 CPU 架構的套件；各模組指南說明其相依性與可用後端。
+跨平台部署包括 Windows、Linux、macOS 桌面 Runtime 與核心 SDK、各宿主語言 SDK 與配接器（C++、C Interop、Python、C#、桌面 Java、JavaScript、TypeScript、Lua、Rust 和 Visual Basic）、實驗性的 Android/iOS 原生及多語言行動裝置嵌入，以及面向瀏覽器和 WebAssembly 宿主的 WebAssembly SDK。請選擇符合目標作業系統與 CPU 架構的套件；各模組指南說明其相依性與可用後端。
 
 ## 開始閱讀
 
@@ -17,7 +17,7 @@ VeroScript 是面向嵌入式情境的指令碼語言。依步驟學習工作，
 | 類別 | 參考文件 |
 | --- | --- |
 | 語言與工具 | [VeroScript](../../../../VeroScript/Resources/Docs/User/zh-TW/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/User/zh-TW/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/User/zh-TW/index.md) |
-| 宿主 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) |
+| 宿主 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/zh-TW/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-TW/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/User/zh-TW/index.md) · [語言配接模組](toolchain/source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-TW/index.md) |
 | 執行引擎 | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/zh-TW/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/zh-TW/index.md) |
 | 套件與應用程式 | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/User/zh-TW/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/User/zh-TW/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/User/zh-TW/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/User/zh-TW/index.md) |
 | 編輯器 | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/User/zh-TW/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/zh-TW/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/User/zh-TW/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/zh-TW/index.md) |

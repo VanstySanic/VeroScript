@@ -1377,6 +1377,82 @@ namespace VeroScript::Runtime
 		return TypeName;
 	}
 
+	bool HasLeadingConstQualifier(const std::string_view TypeName)
+	{
+		return TypeName.rfind("const ", 0) == 0 && TypeName.rfind("const ref ", 0) != 0;
+	}
+
+	bool HasTrailingConstQualifier(const std::string_view TypeName)
+	{
+		if (TypeName.size() <= 6 || TypeName.compare(TypeName.size() - 6, 6, " const") != 0)
+		{
+			return false;
+		}
+		// Mangled generic names use length-prefixed `#<len>:<payload>` segments;
+		// a `" const"` inside `<payload>` belongs to the template argument, not the outer type.
+		const std::size_t HashPos = TypeName.find('#');
+		if (HashPos != std::string_view::npos)
+		{
+			std::size_t Cursor = HashPos + 1;
+			while (Cursor < TypeName.size())
+			{
+				if (TypeName[Cursor] == ' ')
+				{
+					return TypeName.substr(Cursor) == " const";
+				}
+				std::size_t Len = 0;
+				bool bHasDigits = false;
+				while (Cursor < TypeName.size() && TypeName[Cursor] >= '0' && TypeName[Cursor] <= '9')
+				{
+					bHasDigits = true;
+					Len = Len * 10 + static_cast<std::size_t>(TypeName[Cursor] - '0');
+					++Cursor;
+				}
+				if (!bHasDigits || Cursor >= TypeName.size() || TypeName[Cursor] != ':')
+				{
+					break;
+				}
+				++Cursor;
+				if (Len > TypeName.size() - Cursor)
+				{
+					return false;
+				}
+				Cursor += Len;
+				if (Cursor < TypeName.size() && TypeName[Cursor] == ',')
+				{
+					++Cursor;
+				}
+			}
+			return false;
+		}
+		return true;
+	}
+
+	std::string_view StripLeadingConstQualifier(const std::string_view TypeName)
+	{
+		if (HasLeadingConstQualifier(TypeName))
+		{
+			return TypeName.substr(6);
+		}
+		return TypeName;
+	}
+
+	std::string_view StripTrailingConstQualifier(const std::string_view TypeName)
+	{
+		if (HasTrailingConstQualifier(TypeName))
+		{
+			return TypeName.substr(0, TypeName.size() - 6);
+		}
+		return TypeName;
+	}
+
+	std::string_view StripAllConstQualifiers(std::string_view TypeName)
+	{
+		TypeName = StripLeadingConstQualifier(TypeName);
+		TypeName = StripTrailingConstQualifier(TypeName);
+		return TypeName;
+	}
+
 	bool IsCommonContainerTypeName(const std::string_view TypeName)
 	{
 		return IsMapTypeName(TypeName) || IsSetTypeName(TypeName) || IsMultiSetTypeName(TypeName) || IsOrderedMultiSetTypeName(TypeName) || IsQueueTypeName(TypeName) || IsStackTypeName(TypeName) || IsOrderedMapTypeName(TypeName) || IsDequeTypeName(TypeName);

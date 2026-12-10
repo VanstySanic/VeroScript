@@ -6,8 +6,7 @@ Cette section rassemble les règles linguistiques transversales. Voir [Bases du 
 - [Résolution de surcharge](overload-resolution.md) : candidats, correspondance d'arguments, marqueurs de référence et ambiguïté.
 - [Diagnostics et erreurs](diagnostics.md) : diagnostics de compilation, échecs d'exécution, sélection de la langue et vérification.
 - [Gestion de versions et compatibilité](versioning.md) : versions linguistiques, bytecode, paquets et limites de liaison d'hôte.
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md) : évaluation constante à la compilation, fonctions pures et règles d'appel à l'exécution.
 
 <!-- docs-navigation -->
 

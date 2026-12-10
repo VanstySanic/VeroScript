@@ -2,9 +2,20 @@
 
 모듈 파일: `random.vs`
 
+```VeroScript
+import "random.vs";
+
+array<unsigned int> engine = std::random::make_engine(123u);
+unsigned int bits = std::random::next_uint(engine);
+double unit = std::random::next_double(engine); // [0, 1)
+bool coin = std::random::next_bool(engine);
+```
+
 `std::random::make_engine(seed)`로 명시적인 독립 상태를 만들고 같은
 `array<unsigned int>`를 이후 API에 전달합니다. 프로세스 전역 생성기가 없으므로
 테스트를 재현할 수 있으며 0 seed는 고정된 0이 아닌 상태로 바뀝니다.
+
+## API
 
 | API | 동작 |
 | --- | --- |

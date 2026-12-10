@@ -91,6 +91,12 @@ namespace VeroScript
 
 		ArgBase = CanonicalTypeNameForCoercion(NormalizeTypeAlias(ArgBase));
 		ParamBase = CanonicalTypeNameForCoercion(NormalizeTypeAlias(ParamBase));
+		// Strip outer slot const for by-value comparisons (it is not part of by-value ABI).
+		if (!bParamIsRef)
+		{
+			ArgBase.assign(Runtime::StripTrailingConstQualifier(ArgBase));
+			ParamBase.assign(Runtime::StripTrailingConstQualifier(ParamBase));
+		}
 		if (ArgBase == ParamBase)
 		{
 			if (bArgIsRef && !bArgIsConstRef && bParamIsConstRef)
@@ -105,9 +111,48 @@ namespace VeroScript
 			return true;
 		}
 		if (bParamIsRef && !bParamIsConstRef) return false;
+		const bool bArgObjConst = Runtime::HasLeadingConstQualifier(ArgBase);
+		const bool bParamObjConst = Runtime::HasLeadingConstQualifier(ParamBase);
+		if (bArgObjConst && !bParamObjConst)
+		{
+			// Never allow removing object-level `const` (`const C` -> `C`).
+			if (!bParamIsRef && ParamBase == "variant")
+			{
+				OutScoreContribution = 1;
+				return true;
+			}
+			return false;
+		}
+		if (bParamObjConst)
+		{
+			const std::string UnconstParam(Runtime::StripLeadingConstQualifier(ParamBase));
+			const std::string UnconstArg(
+			    bArgObjConst ? Runtime::StripLeadingConstQualifier(ArgBase) : std::string_view(ArgBase));
+			if (UnconstArg == UnconstParam)
+			{
+				// Exact match (16) is preferred over adding object-level `const` (15).
+				OutScoreContribution = 15;
+				return true;
+			}
+			if (IsSubtypeOf(UnconstArg, UnconstParam))
+			{
+				OutScoreContribution = bArgObjConst ? 12 : 11;
+				return true;
+			}
+			if (!bParamIsRef && UnconstArg == "nullptr" && IsObjectHandleType(UnconstParam, CurrentModulePath))
+			{
+				OutScoreContribution = 12;
+				return true;
+			}
+		}
 		if (IsSubtypeOf(ArgBase, ParamBase))
 		{
 			OutScoreContribution = 12;
+			return true;
+		}
+		if (!bParamIsRef && IsWeakReadOnlyWidening(ParamBase, ArgBase))
+		{
+			OutScoreContribution = 14;
 			return true;
 		}
 		// References must bind existing storage. Numeric and user-defined
@@ -301,6 +346,16 @@ namespace VeroScript
 		if (Subst.empty())
 		{
 			return TypeName;
+		}
+		if (Runtime::HasLeadingConstQualifier(TypeName))
+		{
+			return "const " + SubstituteTypeNameWith(
+			    std::string(Runtime::StripLeadingConstQualifier(TypeName)), Subst);
+		}
+		if (Runtime::HasTrailingConstQualifier(TypeName))
+		{
+			return SubstituteTypeNameWith(
+			    std::string(Runtime::StripTrailingConstQualifier(TypeName)), Subst) + " const";
 		}
 		const auto Exact = Subst.find(TypeName);
 		if (Exact != Subst.end())

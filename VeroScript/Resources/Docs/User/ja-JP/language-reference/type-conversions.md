@@ -184,16 +184,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 この例では、共有されるクラスオブジェクトのフィールドを変更しています。`const_cast<int>(view)` は代入可能な参照ではなくスカラー値を生成するため、`const_cast<int>(view) = 42` は無効です。スカラー値のコピーが元のストレージへの別名になるわけではありません。
 
-この操作はコンパイル時の const アクセス能力だけを除去します。値を変換したり、実行時型を変更したり、検査付きキャストを行ったりしません。制御された `readonly<T>` ラッパーなど、意図的に書き換え可能なストレージに限って使用してください。真に不変なストレージに適用すると、`const` が提供する保護を無効にします。
+この操作はコンパイル時の const アクセス能力だけを除去します。値を変換したり、実行時型を変更したり、検査付きキャストを行ったりしません。外側スロットの `const` のみを除去し（`const C` の対象オブジェクト側 `const` は除去不可）、意図的に可変スロットへ値やハンドルを受け取る場面に限定して使用してください。
 
 次の形式は拒否されます。
 
@@ -233,6 +233,10 @@ IReadable readable = point;
 ## 依存しない変換
 
 `nullptr` は、NULL 許容ハンドル型にのみ適用されます。テキスト型は通常の代入では交換できません。また、フィールドが似ているという理由だけで構造体の値をクラス ハンドルと交換することもできません。ホスト バインディングおよびインターフェイス境界での明示的なターゲット タイプを優先します。
+
+## 0.5.1 の `const_cast<T>` 境界
+
+0.5.1 では `readonly<T>` が削除され、`const_cast<T>` は外側スロットの `const` のみを除去できます（`const C` の対象側 `const` は除去できません）。
 
 <!-- docs-navigation -->
 

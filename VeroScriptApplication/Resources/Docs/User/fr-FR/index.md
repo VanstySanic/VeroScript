@@ -12,7 +12,7 @@ L’inventaire vérifie taille, SHA-256 et permissions de chaque fichier. Les ch
 
 L’adaptateur libsodium facultatif fournit XChaCha20-Poly1305 IETF et Ed25519 ; le ZIP externe reste lisible. Le consommateur définit les clés fiables et le seuil de signataires indépendants. Un échec ne provoque aucun repli en clair. Les répertoires et exécutables autonomes utilisent une signature du contenu ; la signature native reste une étape distincte. Ne distribuez jamais les fichiers de clés.
 
-La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.4.1 EXACT CONFIG REQUIRED)`.
+La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)`.
 
 La recomposition d’une application signée exige une politique de signature explicite pour le nouveau contenu.
 
@@ -40,6 +40,8 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 Les chemins de contenu applicatif et de cache doivent utiliser des entrées physiques. Sur macOS, les alias système appartenant à root `/tmp`, `/var` et `/etc` sont acceptés seulement vers `/private/tmp`, `/private/var` et `/private/etc` respectivement. Les autres liens symboliques et entrées spéciales restent refusés ; cela n’autorise pas les liens dans le contenu ou le cache.
 
 Dans le descripteur d’application, `requirements.coreVersion` est une chaîne numérique `major.minor.patch`. Le schéma vérifie sa forme. Le chargeur exige une correspondance exacte avec le Core installé. Reconstruisez l’application pour le Core choisi sans modifier la version dans une archive existante.
+
+Les applications de bureau construites avec `bundle.environment = {"mode": "external", "provision": "locked"}` prennent en charge le provisionnement verrouillé de dépendances externes au premier lancement via `VeroScriptApplication` : les lancements à chaud ouvrent un instantané de bail en lecture seule sans verrou de provisionnement, tandis que les démarrages à froid ou de reprise acquièrent un verrou exclusif privé à l’application pour installer exactement l’environnement verrouillé.
 
 <!-- docs-navigation -->
 

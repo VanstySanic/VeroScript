@@ -46,15 +46,15 @@ int main()
 
 | API | |
 | --- | --- |
-| `supports_color()`, `supports_cursor()`, `supports_clear()`, `is_output_terminal()` | 색상, 커서, 화면／줄 지우기 및 출력 터미널 기능을 각각 조회합니다. |
-| `set_color(string foreground, string background)`, `reset_style()` | 전경／배경색 설정과 스타일 초기화. |
+| `supports_color()`, `supports_cursor()`, `supports_clear()`, `is_output_terminal()` | 색상, 커서, 화면/줄 지우기 및 출력 터미널 기능을 각각 조회합니다. |
+| `set_color(string foreground, string background)`, `reset_style()` | 전경/배경색 설정과 스타일 초기화. |
 | `clear_line(string mode)` | 커서 뒤, 앞 또는 줄 전체를 지웁니다. 현재 위치를 포함하며 커서는 유지합니다. |
-| `move_cursor(int column, int row)`, `set_cursor_visible(bool visible)` | 0부터 시작하는 열／행으로 이동, 커서 표시／숨김. |
-| `width()`, `height()` | 표시 창의 열／행 수. 알 수 없으면 0. |
+| `move_cursor(int column, int row)`, `set_cursor_visible(bool visible)` | 0부터 시작하는 열/행으로 이동, 커서 표시/숨김. |
+| `width()`, `height()` | 표시 창의 열/행 수. 알 수 없으면 0. |
 
 제어 함수는 `bool`을 반환하며 지원하지 않거나 실패하면 `false`입니다. 리디렉션 출력에는 제어 코드를 자동으로 쓰지 않으며 입력의 대화형 여부와 무관합니다. `clear()`는 표시 화면만 지우고 원점으로 이동합니다. 기록은 지우지 않습니다. 좌표는 `0..32766` 정수이며 알려진 창 밖이면 `false`입니다. 잘못된 형식, 색상 이름 및 줄 모드는 오류입니다. 변경에는 콘솔 출력 권한이 필요합니다. 색상은 `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, `bright_` 변형 및 `default`입니다.
 
-종료, 오류 및 취소 시 스타일과 커서 표시를 가능한 한 복원합니다. POSIX／사용자 호스트는 기본 스타일과 표시 상태로, Windows VM 및 세 AOT는 기존 네이티브 상태로 복원합니다. 임베디드 호스트는 기본적으로 제어를 제공하지 않습니다. C++、C ABI、C#、Python 조회／제어 콜백과 줄바꿈 없는 텍스트 콜백을 제공할 수 있으며 작업 스레드 동기화는 호스트 책임입니다. 모바일／브라우저는 일반 텍스트를 유지합니다. 예제: `console_demo.vs`.
+종료, 오류 및 취소 시 스타일과 커서 표시를 가능한 한 복원합니다. POSIX/사용자 호스트는 기본 스타일과 표시 상태로, Windows VM 및 세 AOT는 기존 네이티브 상태로 복원합니다. 임베디드 호스트는 기본적으로 제어를 제공하지 않습니다. C++, C ABI, C#, Python 조회/제어 콜백과 줄바꿈 없는 텍스트 콜백을 제공할 수 있으며 작업 스레드 동기화는 호스트 책임입니다. 모바일/브라우저는 일반 텍스트를 유지합니다. 예제: `console_demo.vs`.
 
 ```VeroScript
 if (std::console::supports_color())

@@ -4,7 +4,7 @@
 
 [English](../../../README.md) · [Français](README.fr-FR.md) · [日本語](README.ja-JP.md) · **한국어** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
-VeroScript는 애플리케이션에 내장할 수 있는 크로스 플랫폼 스크립트 언어입니다. 컴파일러, 표준 라이브러리, 독립적인 바이트코드 VM, 선택적 네이티브 JIT, 명령줄 도구를 제공합니다. C++ 임베딩 API, C11 프로세스 ABI, Python 및 C# 바인딩, WebAssembly SDK를 사용할 수 있습니다.
+VeroScript는 애플리케이션에 내장할 수 있는 크로스 플랫폼 스크립트 언어입니다. 컴파일러, 표준 라이브러리, 독립적인 바이트코드 VM, 선택적 네이티브 JIT, 명령줄 도구를 제공합니다. C++ 임베딩 API, C11 프로세스 ABI, Python·C#·데스크톱 Java SDK, 데스크톱 및 모바일 다국어 통합, WebAssembly SDK를 사용할 수 있습니다.
 
 [공식 웹사이트](https://veroscript.org/) · [소스 코드](https://github.com/VanstySanic/VeroScript)
 
@@ -22,10 +22,10 @@ VeroScript는 아직 개발 초기 단계이며, 새 버전에는 이전 버전�
 
 | 배포 방식 | 대상 구성 |
 | --- | --- |
-| 데스크톱 Runtime 및 SDK | Windows(x86, x64, ARM64), Linux(x64, ARM64), macOS(x64, ARM64) |
-| 모바일 임베딩 | Android 및 iOS용 실험적 어댑터 |
+| 데스크톱 Runtime 및 코어 SDK | Windows(x86, x64, ARM64), Linux(x64, ARM64), macOS(x64, ARM64) |
+| 호스트 언어 SDK 및 어댑터 | C++, C(Interop), Python, C#, Java(데스크톱 JVM) 및 [JavaScript, TypeScript, Lua, Rust, Visual Basic](../User/ko-KR/toolchain/source-adapters.md) |
+| 모바일 임베딩 | Android 및 iOS 네이티브 어댑터와 C#, Visual Basic, Python, JavaScript/TypeScript(React Native), Lua, Rust 모바일 임베딩(실험적) |
 | 브라우저 및 WebAssembly 호스트 | WebAssembly SDK |
-| 데스크톱 언어 통합 | [JavaScript, TypeScript, Lua, Rust 및 Visual Basic 다운로드](../User/ko-KR/toolchain/source-adapters.md) |
 
 제공되는 패키지와 검증 상태는 제품과 버전에 따라 달라집니다. 관련 가이드, 종속성, 백엔드 기능은 [크로스 플랫폼 배포 개요](../Overview/ko-KR/index.md#크로스-플랫폼-배포)를 참조하세요.
 

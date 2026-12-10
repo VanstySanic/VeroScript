@@ -1,6 +1,5 @@
 # Documentation technique VeroScript Python
 
-
 Ce répertoire documente les contrats source/binaire pour mainteneurs et auteurs de binding, non un tutoriel utilisateur. Syntaxes, API/modules, options, clés JSON et diagnostics restent exactement ceux des sources.
 
 ## Propriété des modules
@@ -34,7 +33,6 @@ Wheel et distribution source portent extension native, Interop, sources Python, 
 ## Source de vérité
 
 Sources Python, code adaptateur natif, AST frontend, tests générateur/transpiler, CMake, métadonnées package et outils de validation de distribution font foi. Tout changement de sous-ensemble supporté, règle de thread, artefact généré, layout de package ou mapping ABI met à jour cette documentation.
-
 
 [Python sur Android et iOS](mobile.md)
 

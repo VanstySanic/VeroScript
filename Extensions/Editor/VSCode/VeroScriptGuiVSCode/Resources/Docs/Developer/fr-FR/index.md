@@ -73,5 +73,4 @@ Utiliser le publisher déclaré dans `package.json` ; la dépendance GUI doit co
 
 La construction copie le [PNG produit partagé de 256 px](../../../../../../../../Resources/Assets/icons/veroscript-icon-256.png) comme icône de l’extension.
 
-
 [fr-FR](../../User/fr-FR/index.md) · [Documentation](../../README.md)

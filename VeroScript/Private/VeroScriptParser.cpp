@@ -1962,11 +1962,54 @@ namespace VeroScript
 			{
 				continue;
 			}
-			if (Tokens[TypeTokenIndex + 1].Kind != ETokenKind::Identifier)
+			std::size_t NameTokenIndex = TypeTokenIndex + 1;
+			if (Tokens[TypeTokenIndex].Lexeme == "enum" && NameTokenIndex < Tokens.size() &&
+			    Tokens[NameTokenIndex].Kind == ETokenKind::Keyword && Tokens[NameTokenIndex].Lexeme == "class")
+			{
+				++NameTokenIndex;
+			}
+			else if (Tokens[TypeTokenIndex].Lexeme == "typedef")
+			{
+				// `typedef <TargetType> <AliasName>;` — locate the trailing identifier before ';'.
+				int AngleDepth = 0;
+				int ParenDepth = 0;
+				int BracketDepth = 0;
+				std::size_t SemiIndex = TypeTokenIndex + 1;
+				bool bFoundSemi = false;
+				for (; SemiIndex < Tokens.size(); ++SemiIndex)
+				{
+					const auto& Tok = Tokens[SemiIndex];
+					if (Tok.Kind == ETokenKind::Symbol)
+					{
+						if (Tok.Lexeme == "<") ++AngleDepth;
+						else if (Tok.Lexeme == ">" && AngleDepth > 0) --AngleDepth;
+						else if (Tok.Lexeme == ">>" && AngleDepth > 0) AngleDepth = std::max(0, AngleDepth - 2);
+						else if (Tok.Lexeme == "(") ++ParenDepth;
+						else if (Tok.Lexeme == ")" && ParenDepth > 0) --ParenDepth;
+						else if (Tok.Lexeme == "[") ++BracketDepth;
+						else if (Tok.Lexeme == "]" && BracketDepth > 0) --BracketDepth;
+						else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == ";")
+						{
+							bFoundSemi = true;
+							break;
+						}
+						else if (AngleDepth == 0 && ParenDepth == 0 && BracketDepth == 0 && Tok.Lexeme == "=")
+						{
+							break;
+						}
+					}
+				}
+				if (!bFoundSemi || SemiIndex <= TypeTokenIndex + 2)
+				{
+					continue;
+				}
+				NameTokenIndex = SemiIndex - 1;
+			}
+			if (NameTokenIndex >= Tokens.size() || Tokens[NameTokenIndex].Kind != ETokenKind::Identifier)
 			{
 				continue;
 			}
-			std::string TypeName(Tokens[TypeTokenIndex + 1].Lexeme);
+			std::string TypeName(Tokens[NameTokenIndex].Lexeme);
 			if (!NamespaceStack.empty())
 			{
 				std::string Qualified;
@@ -2227,16 +2270,16 @@ namespace VeroScript
 
 			if (Check(ETokenKind::Keyword) && (Peek().Lexeme == "using" || Peek().Lexeme == "typedef"))
 			{
-				if ((!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
+				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
+				if (bUsingNamespace && (!PrefixTypeParams.empty() || !PrefixTemplateParameters.IsEmpty()))
 				{
-					ReportErrorAt(Peek(), "template prefix is not supported on using/typedef declarations");
+					ReportErrorAt(Peek(), "template prefix is not supported on using namespace directives");
 					if (!RecoverAfterDeclarationError())
 					{
 						return nullptr;
 					}
 					continue;
 				}
-				const bool bUsingNamespace = Peek().Lexeme == "using" && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Keyword && Tokens[Current + 1].Lexeme == "namespace";
 				if (bUsingNamespace && !PendingDeclMeta.empty())
 				{
 					ReportErrorAt(Peek(), "annotations are not supported on using namespace directives");
@@ -2255,7 +2298,10 @@ namespace VeroScript
 					}
 					continue;
 				}
-				if (!(bUsingNamespace ? ParseUsingNamespaceDecl() : ParseUsingDecl(bExported, std::move(PendingDeclMeta))))
+				if (!(bUsingNamespace
+				        ? ParseUsingNamespaceDecl()
+				        : ParseUsingDecl(bExported, std::move(PendingDeclMeta),
+				              std::move(PrefixTypeParams), std::move(PrefixTemplateParameters))))
 				{
 					if (!RecoverAfterDeclarationError())
 					{
@@ -2691,6 +2737,21 @@ namespace VeroScript
 		{
 			return true;
 		}
+		if (Token.Kind == ETokenKind::Identifier && Token.Lexeme == "readonly" &&
+		    NextToken.Kind == ETokenKind::Symbol && NextToken.Lexeme == "<" &&
+		    !(BindingStore && BindingStore->IsRuntimeName("readonly", LocalTypeAliasScopes, RuntimeBindingScopes, 0)))
+		{
+			return true;
+		}
+		if (Token.Kind == ETokenKind::Identifier && Token.Lexeme == "std" &&
+		    Index + 3 < Tokens.size() &&
+		    Tokens[Index + 1].Kind == ETokenKind::Symbol &&
+		    (Tokens[Index + 1].Lexeme == "." || Tokens[Index + 1].Lexeme == "::") &&
+		    Tokens[Index + 2].Kind == ETokenKind::Identifier && Tokens[Index + 2].Lexeme == "readonly" &&
+		    Tokens[Index + 3].Kind == ETokenKind::Symbol && Tokens[Index + 3].Lexeme == "<")
+		{
+			return true;
+		}
 		std::string QualifiedTypeName;
 		std::size_t EndIndex = Index;
 		if (TryBuildQualifiedTypeName(Index, QualifiedTypeName, EndIndex))
@@ -2893,6 +2954,7 @@ namespace VeroScript
 	    std::unique_ptr<FLambdaExpr> Lambda,
 	    const FSourceLocation& Location)
 	{
+		CheckAnalysisCancellation();
 		if (!Lambda)
 		{
 			return nullptr;
@@ -2904,13 +2966,15 @@ namespace VeroScript
 			{
 				const auto ParameterBegin = Current;
 				FFunctionParam Param;
-				Param.bIsConst = MatchOptionalConst();
-				Param.bIsRef = MatchOptionalRef();
+				const bool bLeadingConst = MatchOptionalConst();
+				const bool bLeadingRef = MatchOptionalRef();
+				Param.bIsRef = bLeadingRef;
 				// Context-typed lambda: bare `x` (ident then `,`/`)`) omits the type.
 				const bool bBareName =
 				    Check(ETokenKind::Identifier) && Current + 1 < Tokens.size() && Tokens[Current + 1].Kind == ETokenKind::Symbol && (Tokens[Current + 1].Lexeme == "," || Tokens[Current + 1].Lexeme == ")");
 				if (bBareName)
 				{
+					Param.bIsConst = bLeadingConst;
 					Param.TypeName.clear();
 					MatchName();
 					Param.Name.assign(Previous().Lexeme);
@@ -2922,6 +2986,7 @@ namespace VeroScript
 					{
 						return nullptr;
 					}
+					FinalizeParsedDeclQualifiers(Param.TypeName, Param.bIsConst, bLeadingConst, bLeadingRef, false);
 					if (!ParseParamArraySuffix(Param.TypeName))
 					{
 						return nullptr;
@@ -3431,6 +3496,7 @@ namespace VeroScript
 
 	std::string VeroScriptParser::ParseTypeName()
 	{
+		CheckAnalysisCancellation();
 		const auto TypeBegin = Current;
 		++TypeNameParseDepth;
 		struct FDepthGuard
@@ -3457,6 +3523,21 @@ namespace VeroScript
 			return {};
 		}
 
+		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "const")
+		{
+			Advance();
+			std::string Inner = ParseTypeName();
+			if (bHasError || Inner.empty())
+			{
+				return {};
+			}
+			if (!Runtime::HasLeadingConstQualifier(Inner))
+			{
+				Inner.insert(0, "const ");
+			}
+			return Inner;
+		}
+
 		if (Check(ETokenKind::Keyword) && (Peek().Lexeme == "fn" || Peek().Lexeme == "function"))
 		{
 			const std::string FunctionKeyword(Peek().Lexeme);
@@ -3471,25 +3552,23 @@ namespace VeroScript
 			{
 				do
 				{
-					const bool bParamConst = MatchOptionalConst();
-					bool bParamRef = MatchOptionalRef();
+					const bool bLeadingConst = MatchOptionalConst();
+					const bool bLeadingRef = MatchOptionalRef();
+					bool bParamRef = bLeadingRef;
 					std::string ParamType = ParseTypeName();
 					if (bHasError || ParamType.empty())
 					{
 						return {};
 					}
+					bool bSlotConst = false;
+					FinalizeParsedDeclQualifiers(ParamType, bSlotConst, bLeadingConst, bLeadingRef, false);
 					if (!MatchOptionalTrailingRefAmpersand(bParamRef))
 					{
 						return {};
 					}
-					if (bParamConst && !bParamRef)
-					{
-						ReportErrorAt(Peek(), "const function parameter type requires ref");
-						return {};
-					}
 					if (bParamRef)
 					{
-						ParamType = bParamConst
+						ParamType = bSlotConst
 						    ? "const ref " + ParamType
 						    : "ref " + ParamType;
 					}
@@ -3873,6 +3952,12 @@ namespace VeroScript
 			const std::string_view LookupTypeName = TypeName.rfind("::", 0) == 0
 			    ? std::string_view(TypeName).substr(2)
 			    : std::string_view(TypeName);
+			if ((LookupTypeName == "readonly" || LookupTypeName == "std.readonly") && CheckSymbol("<"))
+			{
+				ReportErrorAt(Previous(),
+				    "readonly<T> was removed in VeroScript 0.5.1; use 'const C', 'const S', or 'weak<const C>' instead");
+				return {};
+			}
 			if (!bDeclarationOutline && !IsUserTypeName(LookupTypeName) && ActiveTypeParams.find(TypeName) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(TypeName) && !ParserDetail::IsContainerTypeKeyword(TypeName))
 			{
 				ReportErrorAt(Previous(), "expected type name");
@@ -4109,14 +4194,16 @@ namespace VeroScript
 				}
 				else
 				{
-					Clause.bIsConst = MatchOptionalConst();
-					Clause.bIsRef = MatchOptionalRef();
+					const bool bLeadingConst = MatchOptionalConst();
+					const bool bLeadingRef = MatchOptionalRef();
+					Clause.bIsRef = bLeadingRef;
 					Clause.TypeName = ParseTypeName();
 					if (Clause.TypeName.empty())
 					{
 						ReportErrorAt(Peek(), "expected exception type in catch handler");
 						return nullptr;
 					}
+					FinalizeParsedDeclQualifiers(Clause.TypeName, Clause.bIsConst, bLeadingConst, bLeadingRef, false);
 					if (!MatchOptionalTrailingRefAmpersand(Clause.bIsRef))
 					{
 						return nullptr;
@@ -4406,13 +4493,16 @@ namespace VeroScript
 					ReportErrorAt(Peek(), "expected ',' in map destructure binding");
 					return nullptr;
 				}
-				const bool bValueConst = MatchOptionalConst();
-				bool bValueRef = MatchOptionalRef();
+				const bool bValueLeadingConst = MatchOptionalConst();
+				const bool bValueLeadingRef = MatchOptionalRef();
+				bool bValueRef = bValueLeadingRef;
 				std::string ValueType = ParseTypeName();
 				if (bHasError)
 				{
 					return nullptr;
 				}
+				bool bValueConst = false;
+				FinalizeParsedDeclQualifiers(ValueType, bValueConst, bValueLeadingConst, bValueLeadingRef, false);
 				if (!MatchOptionalTrailingRefAmpersand(bValueRef))
 				{
 					return nullptr;
@@ -4564,10 +4654,16 @@ namespace VeroScript
 					const std::size_t Checkpoint = Current;
 					const int PendingCheckpoint = PendingGenericCloseCount;
 					bool bConstexpr = false;
-					const bool bIsConst = MatchConstexprSpecifiers(bConstexpr) || bStaticConstPrefix;
+					const bool bLeadingSpecConst = MatchConstexprSpecifiers(bConstexpr) || bStaticConstPrefix;
 					bConstexpr = bConstexpr || bStaticConstexprPrefix;
-					bool bIsRef = MatchOptionalRef();
+					const bool bLeadingRef = MatchOptionalRef();
+					bool bIsRef = bLeadingRef;
 					std::string TypeName = ParseTypeName();
+					bool bIsConst = false;
+					if (!bHasError)
+					{
+						FinalizeParsedDeclQualifiers(TypeName, bIsConst, bLeadingSpecConst, bLeadingRef, bConstexpr);
+					}
 					if (bHasError)
 					{
 						const bool bAllowSoftFallback =
@@ -4644,7 +4740,7 @@ namespace VeroScript
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+						            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
 						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 						AddRuntimeBinding(Name);
 						if (bHasError)
@@ -4706,7 +4802,7 @@ namespace VeroScript
 								std::unique_ptr<FExpr> NextInitializer =
 								    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 								            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-								            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+								            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
 								                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 								AddRuntimeBinding(DeclarationName);
 								if (bHasError)
@@ -4976,7 +5072,7 @@ namespace VeroScript
 			const bool bLeadingConst =
 			    Check(ETokenKind::Keyword) && Peek().Lexeme == "const";
 			const bool bUserTypeExpression =
-			    !bLeadingConst && Check(ETokenKind::Identifier) && IsUserTypeName(Peek().Lexeme) && !LooksLikeTypedVarDecl() && !ParserDetail::IsNameToken(PeekNext()) && !(PeekNext().Kind == ETokenKind::Symbol && PeekNext().Lexeme == "<");
+			    !bLeadingConst && Check(ETokenKind::Identifier) && IsUserTypeName(Peek().Lexeme) && !LooksLikeTypedVarDecl() && !ParserDetail::IsNameToken(PeekNext()) && !(PeekNext().Kind == ETokenKind::Symbol && PeekNext().Lexeme == "<") && !(PeekNext().Kind == ETokenKind::Keyword && PeekNext().Lexeme == "const");
 			if (!bUserTypeExpression)
 			{
 				const bool bSoftContainerType =
@@ -4993,9 +5089,15 @@ namespace VeroScript
 					const std::size_t Checkpoint = Current;
 					const int PendingCheckpoint = PendingGenericCloseCount;
 					bool bConstexpr = false;
-					const bool bIsConst = MatchConstexprSpecifiers(bConstexpr);
-					bool bIsRef = MatchOptionalRef();
+					const bool bLeadingSpecConst = MatchConstexprSpecifiers(bConstexpr);
+					const bool bLeadingRef = MatchOptionalRef();
+					bool bIsRef = bLeadingRef;
 					std::string TypeName = ParseTypeName();
+					bool bIsConst = false;
+					if (!bHasError)
+					{
+						FinalizeParsedDeclQualifiers(TypeName, bIsConst, bLeadingSpecConst, bLeadingRef, bConstexpr);
+					}
 					if (bHasError)
 					{
 						const bool bAllowSoftFallback =
@@ -5015,6 +5117,11 @@ namespace VeroScript
 					}
 					else if (!MatchName())
 					{
+						if (Check(ETokenKind::NullptrLiteral) && Peek().Lexeme == "null")
+						{
+							ReportErrorAt(Peek(), "expected identifier");
+							return nullptr;
+						}
 						// Not `Type Name` — may be a constructor call / type expression (`N.C()`).
 						Current = Checkpoint;
 						PendingGenericCloseCount = PendingCheckpoint;
@@ -5033,7 +5140,7 @@ namespace VeroScript
 						std::unique_ptr<FExpr> Initializer =
 						    (bConstexpr && !(CheckSymbol("=") || CheckSymbol("(") || CheckSymbol("{"))
 						            ? (ReportErrorAt(Peek(), "constexpr variable requires an initializer"), std::unique_ptr<FExpr>{})
-						            : ParseTypedVarInitializer(TypeName, Runtime::IsNativeArrayTypeName(TypeName),
+						            : ParseTypedVarInitializer(std::string(Runtime::StripLeadingConstQualifier(TypeName)), Runtime::IsNativeArrayTypeName(TypeName),
 						                  bIsRef ? EVariableInitializerContext::LocalReference : EVariableInitializerContext::LocalValue));
 						AddRuntimeBinding(Name);
 						if (bHasError)
@@ -5661,7 +5768,72 @@ namespace VeroScript
 		{
 			return {};
 		}
+		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "const")
+		{
+			Advance();
+			if (!Runtime::HasTrailingConstQualifier(TypeName))
+			{
+				TypeName += " const";
+			}
+		}
 		return TypeName;
+	}
+
+	void VeroScriptParser::FinalizeParsedDeclQualifiers(
+	    std::string& InOutTypeName,
+	    bool& InOutSlotConst,
+	    const bool bLeadingConst,
+	    const bool bLeadingRef,
+	    const bool bConstexpr) const
+	{
+		bool bTrailingConst = false;
+		if (Runtime::HasTrailingConstQualifier(InOutTypeName))
+		{
+			InOutTypeName.erase(InOutTypeName.size() - 6);
+			bTrailingConst = true;
+		}
+		if (bConstexpr)
+		{
+			if (Runtime::HasLeadingConstQualifier(InOutTypeName))
+			{
+				InOutTypeName.erase(0, 6);
+			}
+			InOutSlotConst = true;
+			return;
+		}
+		if (bLeadingRef)
+		{
+			InOutSlotConst = bLeadingConst || bTrailingConst;
+			return;
+		}
+		const bool bHasLeading = bLeadingConst || Runtime::HasLeadingConstQualifier(InOutTypeName);
+		const std::string_view Base = Runtime::StripLeadingConstQualifier(InOutTypeName);
+		const bool bKnownValueType =
+		    Runtime::IsPrimitiveValueTypeName(Base) ||
+		    Runtime::IsDynamicArrayTypeName(Base) ||
+		    Runtime::IsCommonContainerTypeName(Base) ||
+		    Runtime::IsNativeArrayTypeName(Base) ||
+		    Runtime::IsFunctionTypeName(Base) ||
+		    Base == "variant" ||
+		    Base.rfind("handle<", 0) == 0 ||
+		    Base.rfind("shared<", 0) == 0 ||
+		    Base.rfind("weak<", 0) == 0 ||
+		    Base.rfind("optional<", 0) == 0 ||
+		    Base.rfind("pair<", 0) == 0;
+		if (bKnownValueType)
+		{
+			if (Runtime::HasLeadingConstQualifier(InOutTypeName))
+			{
+				InOutTypeName.erase(0, 6);
+			}
+			InOutSlotConst = bHasLeading || bTrailingConst;
+			return;
+		}
+		if (bLeadingConst && !Runtime::HasLeadingConstQualifier(InOutTypeName))
+		{
+			InOutTypeName.insert(0, "const ");
+		}
+		InOutSlotConst = bTrailingConst;
 	}
 
 	bool VeroScriptParser::EnterExpressionNesting(const FSourceLocation& Location)

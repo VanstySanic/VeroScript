@@ -16,7 +16,7 @@ namespace VeroScript
 {
 	inline constexpr std::uint32_t VEROSCRIPT_PACKAGE_MAGIC = 0x4B505356u; // "VSPK"
 	inline constexpr std::uint16_t VEROSCRIPT_PACKAGE_FORMAT_MAJOR = 1;
-	inline constexpr std::uint16_t VEROSCRIPT_PACKAGE_FORMAT_MINOR = 0;
+	inline constexpr std::uint16_t VEROSCRIPT_PACKAGE_FORMAT_MINOR = 1;
 	inline constexpr std::uint64_t VEROSCRIPT_PACKAGE_MAX_BYTES =
 		640ull * 1024ull * 1024ull;
 

@@ -12,7 +12,6 @@ Android는 JDK 17, Gradle 8.11.1, AGP 8.9.2, SDK 35, NDK 28.2.13676358, CMake 3.
 
 [사용자 문서](../../User/ko-KR/index.md)
 
-
 ## 모바일 리소스와 언어
 
 공통 모바일 카탈로그 목록, 배포 경로와 명시적 로드 절차는 [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/ko-KR/index.md#mobile-localization)에서 관리합니다.

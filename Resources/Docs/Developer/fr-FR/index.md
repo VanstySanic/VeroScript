@@ -101,7 +101,7 @@ Les liens relatifs dans User doivent rester dans la vue User, les Tutorials ou l
 | Domaine | Références |
 | --- | --- |
 | Langage et outils | [VeroScript](../../../../VeroScript/Resources/Docs/Developer/fr-FR/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/Developer/fr-FR/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/Developer/fr-FR/index.md) |
-| SDK hôtes | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/fr-FR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/fr-FR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/fr-FR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/fr-FR/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/fr-FR/index.md) |
+| SDK hôtes | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/fr-FR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/fr-FR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/fr-FR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/fr-FR/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/Developer/fr-FR/index.md) · [Adaptateurs de langage](source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/fr-FR/index.md) |
 | Moteurs d’exécution | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/Developer/fr-FR/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/Developer/fr-FR/index.md) |
 | Paquets et applications | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/Developer/fr-FR/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/Developer/fr-FR/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/Developer/fr-FR/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/Developer/fr-FR/index.md) |
 | Éditeurs | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/fr-FR/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/fr-FR/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/fr-FR/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/fr-FR/index.md) |
@@ -119,7 +119,7 @@ All et User publient uniquement la documentation actuelle. Les répertoires Hist
 
 Le README à la racine d’un module présente son rôle, les modules liés, les guides et les licences. Resources/Docs/README est le sélecteur de langue et de public utilisé par la publication intégrée. L’utilisation détaillée appartient à User, l’implémentation, la construction et la vérification à Developer, les leçons à Tutorials. Les sous-modules des outils de langage renvoient aux guides du groupe. Gardez ces entrées concises et corrigez leurs liens relatifs lors des déplacements ; un README ne doit pas devenir un second manuel ou compte rendu de validation.
 
-[Maintenance des adaptateurs de langage fournis en source](source-adapters.md)
+[Maintenance des adaptateurs de langage fournis en source](source-adapters.md) · [Registre des versions et contrats](version-contracts.md)
 
 <!-- docs-navigation -->
 

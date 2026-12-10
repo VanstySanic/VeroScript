@@ -37,7 +37,6 @@ Le tableau suivant répertorie les alias de type public. Le côté droit est l�
 | `channel`, `task`, `concurrent::task_group`, `concurrent::mutex`, `concurrent::counting_semaphore` | Types de canaux, de tâches simultanées, de mutex et de sémaphores |
 | `pair` | `pair` |
 | `optional`, `weak` | Types facultatifs et faibles du même nom |
-| `readonly` | Wrapper de valeur en lecture seule |
 | `shared`, `handle` | `handle` |
 | `delegate`, `multicast_delegate` | `delegate`, `multicast_delegate` |
 | `type`, `field_info`, `method_info` | Types d'informations de réflexion |
@@ -48,11 +47,11 @@ Les alias modifient uniquement l’orthographe source. Les arguments générique
 
 ## Écritures des conversions
 
-`std::readonly<T>` est l’écriture dans l’espace de noms standard de `readonly<T>`. Les intégrés de conversion restent globaux : utilisez `cast<T>`, `try_cast<T>`, `const_cast<T>` et `(T)expression` entre parenthèses sans préfixe `std::`. Des formes telles que `std::cast<T>` et `std::try_cast<T>` ne sont pas des alias documentés. Consultez [Conversions de type](../language-reference/type-conversions.md) pour le comportement et les règles d’échec.
+Les intégrés de conversion restent globaux : utilisez `cast<T>`, `try_cast<T>`, `const_cast<T>` et `(T)expression` entre parenthèses sans préfixe `std::`. Des formes telles que `std::cast<T>` et `std::try_cast<T>` ne sont pas des alias documentés. Consultez [Conversions de type](../language-reference/type-conversions.md) pour le comportement et les règles d’échec.
 
 ```VeroScript
-std::readonly<int> published = std::readonly<int>(41);
-double precise = cast<double>(published.get());
+const int published = 41;
+double precise = cast<double>(published);
 optional<int> narrowed = try_cast<int>(precise);
 ```
 

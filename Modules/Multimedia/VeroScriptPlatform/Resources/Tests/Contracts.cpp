@@ -66,6 +66,107 @@ int main()
 	{
 		return 6;
 	}
+	{
+		Platform::FEvent Drop;
+		Drop.Type = Platform::EEventType::DropPosition;
+		Drop.WindowId = 1;
+		Drop.bHasPosition = true;
+		Drop.X = 12.5;
+		Drop.Y = 24.0;
+		if (!Platform::ValidateEvent(Drop, Error))
+		{
+			return 73;
+		}
+		Drop.bHasPosition = false;
+		if (Platform::ValidateEvent(Drop, Error))
+		{
+			return 74;
+		}
+
+		Platform::FEvent Files;
+		Files.Type = Platform::EEventType::DropFiles;
+		Files.WindowId = 1;
+		Files.Paths = {"a.txt", "b.txt"};
+		if (!Platform::ValidateEvent(Files, Error))
+		{
+			return 75;
+		}
+		Files.WindowId = 0;
+		Files.bHasPosition = false;
+		if (!Platform::ValidateEvent(Files, Error))
+		{
+			return 76;
+		}
+		Files.bHasPosition = true;
+		if (Platform::ValidateEvent(Files, Error))
+		{
+			return 77;
+		}
+		Files.WindowId = 1;
+		Files.Paths.clear();
+		if (Platform::ValidateEvent(Files, Error))
+		{
+			return 78;
+		}
+		Files.Paths = {std::string("a\0b", 3)};
+		if (Platform::ValidateEvent(Files, Error))
+		{
+			return 79;
+		}
+
+		Platform::FEvent TextDrop;
+		TextDrop.Type = Platform::EEventType::DropText;
+		TextDrop.WindowId = 1;
+		TextDrop.Text = "hello";
+		if (!Platform::ValidateEvent(TextDrop, Error))
+		{
+			return 80;
+		}
+		TextDrop.Text.clear();
+		if (Platform::ValidateEvent(TextDrop, Error))
+		{
+			return 81;
+		}
+
+		Platform::FEvent Cancelled;
+		Cancelled.Type = Platform::EEventType::DropCancelled;
+		Cancelled.WindowId = 1;
+		if (!Platform::ValidateEvent(Cancelled, Error))
+		{
+			return 82;
+		}
+		Cancelled.bHasPosition = true;
+		if (Platform::ValidateEvent(Cancelled, Error))
+		{
+			return 83;
+		}
+
+		Platform::FFileDialogOptions DialogOptions;
+		DialogOptions.Kind = Platform::EFileDialogKind::OpenFile;
+		DialogOptions.Title = "Open";
+		DialogOptions.Filters = {{"Text", "txt;md"}, {"All", "*"}};
+		DialogOptions.bAllowMultiple = true;
+		if (!Platform::ValidateFileDialogOptions(DialogOptions, Error))
+		{
+			return 84;
+		}
+		DialogOptions.Kind = Platform::EFileDialogKind::SaveFile;
+		if (Platform::ValidateFileDialogOptions(DialogOptions, Error))
+		{
+			return 85;
+		}
+		DialogOptions.bAllowMultiple = false;
+		DialogOptions.Filters = {{"Bad", "txt;;md"}};
+		if (Platform::ValidateFileDialogOptions(DialogOptions, Error))
+		{
+			return 86;
+		}
+		DialogOptions.Filters = {{"BadChar", "txt;*"}};
+		if (Platform::ValidateFileDialogOptions(DialogOptions, Error))
+		{
+			return 87;
+		}
+	}
 	#if VS_TEST_GRAPHICS
 	Graphics::FTextureOptions Texture;
 	std::uint64_t Bytes = 42;

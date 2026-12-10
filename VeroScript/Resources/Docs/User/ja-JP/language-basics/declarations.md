@@ -17,7 +17,7 @@ Scores scores = Scores();
 `typedef` は型エイリアスでもサポートされています。
 
 ```VeroScript
-typedef Names = array<string>;
+typedef array<string> Names;
 Names names = Names();
 ```
 
@@ -25,7 +25,7 @@ Names names = Names();
 
 ## エイリアスのエクスポート
 
-モジュールスコープでは、名前空間内も含めて `export using` または `export typedef` を使えます。どちらも `Alias = Type` の形式です。通常のエイリアスはモジュール内に、ローカルエイリアスはそのスコープ内に限定されます。インポート側では名前空間で修飾した公開エイリアスを使えます。`export import` は公開エイリアスを再公開し、非公開のものは公開しません。`using namespace` は自身のモジュールとスコープの名前検索にのみ影響し、`export using namespace` は拒否されます。
+モジュールスコープでは、名前空間内も含めて `export using` または `export typedef` を使えます。`export using` は `Alias = Type`、`export typedef` は `Type Alias` の形式です。通常のエイリアスはモジュール内に、ローカルエイリアスはそのスコープ内に限定されます。インポート側では名前空間で修飾した公開エイリアスを使えます。`export import` は公開エイリアスを再公開し、非公開のものは公開しません。`using namespace` は自身のモジュールとスコープの名前検索にのみ影響し、`export using namespace` は拒否されます。
 
 次のファイルを aliases.vs として保存します。
 
@@ -33,7 +33,7 @@ Names names = Names();
 namespace Measures
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 	using InternalCount = int;
 }
 ```
@@ -89,6 +89,10 @@ struct Token
 削除されたコンストラクター、メソッド、演算子、または関数を呼び出すと、コンパイル診断が生成されます。削除された宣言は、不要な暗黙的な呼び出しや不正なオーバーロードを拒否するのに役立ちます。空のランタイム関数は作成されません。
 
 `= default` および `= delete` は宣言の一部であり、関数本体と組み合わせることはできません。仮想機能とインターフェイス スロットは、継承と実装のルールを満たしている必要があります。
+
+## ジェネリック型エイリアス（0.5.1）
+
+0.5.1 以降、`typedef` は `typedef Type Alias;` 構文を使用します（旧 `typedef Alias = Type;` は移行診断を報告します）。`using` と `typedef` の両方でモジュールおよび名前空間レベルのジェネリック型エイリアス（`template<typename T> using Boxed = shared<T>;` や `template<typename T> typedef array<T> List;`）、既定型引数、型推論、再帰検出、および `.vslib` エクスポートをサポートします。
 
 <!-- docs-navigation -->
 

@@ -4,7 +4,7 @@
 
 VeroScript는 임베딩을 위한 스크립트 언어입니다. 작업을 순서대로 배우려면 튜토리얼을, 문법과 공개 API, 설정, 제한을 확인하려면 참조 문서를 선택하세요.
 
-크로스 플랫폼 배포는 Windows, Linux, macOS용 데스크톱 Runtime 및 SDK, 실험 단계의 Android/iOS 임베딩 어댑터, 브라우저와 기타 JavaScript 호스트용 WebAssembly SDK를 제공합니다. 대상 OS와 CPU 아키텍처에 맞는 패키지를 선택하고, 의존성과 사용 가능한 백엔드는 각 모듈 가이드에서 확인하세요.
+크로스 플랫폼 배포는 Windows, Linux, macOS용 데스크톱 Runtime 및 코어 SDK, 호스트 언어 SDK 및 어댑터(C++, C Interop, Python, C#, 데스크톱 Java, JavaScript, TypeScript, Lua, Rust, Visual Basic), 실험 단계의 Android/iOS 네이티브 및 다국어 모바일 임베딩, 브라우저와 WebAssembly 호스트용 WebAssembly SDK를 제공합니다. 대상 OS와 CPU 아키텍처에 맞는 패키지를 선택하고, 의존성과 사용 가능한 백엔드는 각 모듈 가이드에서 확인하세요.
 
 ## 읽기 시작
 
@@ -17,7 +17,7 @@ VeroScript는 임베딩을 위한 스크립트 언어입니다. 작업을 순서
 | 분야 | 참조 |
 | --- | --- |
 | 언어와 도구 | [VeroScript](../../../../VeroScript/Resources/Docs/User/ko-KR/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/User/ko-KR/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/User/ko-KR/index.md) |
-| 호스트 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/ko-KR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/ko-KR/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) |
+| 호스트 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/ko-KR/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/ko-KR/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/ko-KR/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/ko-KR/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/User/ko-KR/index.md) · [언어 어댑터](toolchain/source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ko-KR/index.md) |
 | 실행 엔진 | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ko-KR/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/ko-KR/index.md) |
 | 패키지와 애플리케이션 | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/User/ko-KR/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/User/ko-KR/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/User/ko-KR/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/User/ko-KR/index.md) |
 | 에디터 | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/User/ko-KR/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/ko-KR/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/User/ko-KR/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/ko-KR/index.md) |

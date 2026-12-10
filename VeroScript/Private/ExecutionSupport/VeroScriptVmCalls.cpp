@@ -251,6 +251,10 @@ namespace VeroScript
 	    const FSourceLocation& Location,
 	    IScriptConstructionReceiver* const ConstructionReceiver)
 	{
+		if (!DirtyOrderedMaps.empty())
+		{
+			FlushDirtyOrderedMaps();
+		}
 		FMemoryPollScope MemoryPollScope(*this);
 		VmDetail::FArgumentBuffer StackArgs(ArgumentCount <= 8u ? ArgumentCount : 0u);
 		std::vector<FValue> HeapArgs;

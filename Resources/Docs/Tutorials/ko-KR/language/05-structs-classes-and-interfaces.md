@@ -130,22 +130,23 @@ struct Label
 
 ### 이식 가능한 읽기 전용 페이로드
 
-`readonly<T>`는 `T`를 일반 값으로 저장하므로 래퍼 자체를 복사하거나 컨테이너에 넣을 수 있지만, `get()`은 `const T&`만 노출합니다. `readonly<Struct>`를 생성하면 구조체 값을 캡처하고, `readonly<Class>`를 생성하면 클래스 핸들을 유지합니다.
+0.5.1에서는 `readonly<T>`가 제거되었으며 2단계 `const` 한정자를 사용합니다. 값 형식에서는 `const S`가 슬롯을 보호하며, 클래스 핸들에서는 `const C`가 대상 객체를 읽기 전용으로 만들고 `C const`가 슬롯을 고정하며 `const C const`가 둘 다 고정합니다.
 
-`const_cast<T>(value)`는 원본 표현식이 const이고 정규 런타임 유형이 `T`와 같을 때만 사용하세요. 변환이나 런타임 유형 검사 없이 컴파일 시간의 const 접근 능력만 제거합니다. 일반 `cast<T>`는 의도적으로 const 접근을 유지합니다.
+`const_cast<T>(value)`는 원본 식의 정규 형식이 `T`와 같을 때 바깥쪽 슬롯의 `const`만 제거합니다. `const C`의 대상 객체 `const`는 제거할 수 없으며, 일반 `cast<T>`는 의도적으로 `const`를 유지합니다.
 
-위의 `Label` 선언을 유지하고 이 단계에는 다음 `main`을 사용합니다. 읽기 전용 wrapper 전에 `label`을 생성하며 첫 출력은 `source`입니다.
+위의 `Label` 선언을 유지하고 다음 단계에 이 `main`을 사용하세요. 첫 번째 출력은 `source`입니다.
 
 ```VeroScript
 int main()
 {
 	Label label = Label();
 	label.source = "source";
-	readonly<Label> published = readonly<Label>(label);
-	print(published.get().text());
+	const Label published = label;
+	print(published.text());
 
-	// Deliberate escape: mutate the payload stored by the wrapper.
-	const_cast<Label>(published.get()).cached = "recomputed";
+	// 바깥쪽 슬롯의 const만 의도적으로 제거합니다.
+	Label copy = const_cast<Label>(published);
+	copy.cached = "recomputed";
 	return 0;
 }
 ```

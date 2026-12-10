@@ -10,9 +10,9 @@ Gui는 widget/property/event, 범위/Schema, ML/CSS와 수명주기를 소유합
 
 스크립트 회귀는 독립 시나리오로 등록합니다. `ctest --test-dir BUILD -R VeroScriptGuiScriptTests --parallel 4 --output-on-failure`로 전체를 실행합니다. VeroScriptGuiScriptTests 직접 실행은 기본적으로 전체를 실행하며 시나리오 이름 하나도 받습니다. 기존 검증을 유지하고 테스트 제한 시간은 앱 실행 기한을 변경하지 않습니다.
 
-코어는 비용, 참조 또는 finally 의미를 보존하기 위해 getter를 VM에 남길 수 있습니다. JitSynchronization은 NativeLeafExecutions／NativeCfgExecutions, 디스패치, Linear／Bridge／VM trampoline 진입과 폴백을 구분하며 Session을 재사용하는 연속 호출에서 지원되는 네이티브 진입과 호출별 카운터도 검증합니다. ScalarNativeFastPathCalls는 호스트 스칼라 호출이며 모든 스크립트 네이티브 실행을 뜻하지 않습니다. 중첩 카운터를 독립 호출로 합산하지 마세요. 상세 진단은 기본적으로 꺼져 있습니다. 별도 진단 실행에서만 FJitPolicy.Diagnostics를 설정하고 GetLastJitDiagnostics()를 읽으며 처리량 측정에서는 끈 상태를 유지합니다.
+코어는 비용, 참조 또는 finally 의미를 보존하기 위해 getter를 VM에 남길 수 있습니다. JitSynchronization은 NativeLeafExecutions/NativeCfgExecutions, 디스패치, Linear/Bridge/VM trampoline 진입과 폴백을 구분하며 Session을 재사용하는 연속 호출에서 지원되는 네이티브 진입과 호출별 카운터도 검증합니다. ScalarNativeFastPathCalls는 호스트 스칼라 호출이며 모든 스크립트 네이티브 실행을 뜻하지 않습니다. 중첩 카운터를 독립 호출로 합산하지 마세요. 상세 진단은 기본적으로 꺼져 있습니다. 별도 진단 실행에서만 FJitPolicy.Diagnostics를 설정하고 GetLastJitDiagnostics()를 읽으며 처리량 측정에서는 끈 상태를 유지합니다.
 
-`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 별도 서비스를 선택합니다. 빈 필드는 `FApplicationFactories.DefaultBackend` 또는 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하고, `auto`는 후보 선택, `none`은 선택 서비스 비활성화를 뜻합니다. 네이티브 호스트가 해당 서비스의 기본 선택을 제공하지 않을 때만 `FApplication::Create`가 관례적 대체 값 `font-backend`를 사용합니다. `FApplicationFactories.Font` / `TextLayout` 또는 네이티브 `Fonts` / `TextLayouts` 인스턴스를 전달합니다. 동시에 살아 있는 RmlUi 컨텍스트는 불변 인스턴스를 공유하고 등록 팩터리는 약한 캐시를 사용합니다. 구성 변경 전에 컨텍스트를 닫으세요. `FTextLayout::Create`는 선택한 서비스를 첫 인수로 받고 단락 캐시에 인스턴스 ID를 포함합니다. 같은 Gui 구현으로 공급자와 소비자를 빌드하세요. GUI의 `ContractVersion`은 선택한 빌드의 Gui `Version`을 사용합니다. Font 계약 `0.1.2`와 `text-layout` 계약 `0.1.0`은 별도로 정의됩니다. 정적 검토는 실행 검증을 대신하지 않습니다.
+`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 별도 서비스를 선택합니다. 빈 필드는 `FApplicationFactories.DefaultBackend` 또는 호스트/CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하고, `auto`는 후보 선택, `none`은 선택 서비스 비활성화를 뜻합니다. 네이티브 호스트가 해당 서비스의 기본 선택을 제공하지 않을 때만 `FApplication::Create`가 관례적 대체 값 `font-backend`를 사용합니다. `FApplicationFactories.Font` / `TextLayout` 또는 네이티브 `Fonts` / `TextLayouts` 인스턴스를 전달합니다. 동시에 살아 있는 RmlUi 컨텍스트는 불변 인스턴스를 공유하고 등록 팩터리는 약한 캐시를 사용합니다. 구성 변경 전에 컨텍스트를 닫으세요. `FTextLayout::Create`는 선택한 서비스를 첫 인수로 받고 단락 캐시에 인스턴스 ID를 포함합니다. 같은 Gui 구현으로 공급자와 소비자를 빌드하세요. GUI의 `ContractVersion`은 선택한 빌드의 Gui `Version`을 사용합니다. Font 계약 `0.1.2`와 `text-layout` 계약 `0.1.0`은 별도로 정의됩니다. 정적 검토는 실행 검증을 대신하지 않습니다.
 
 ## 회귀 및 수명주기 세부 사항
 
@@ -84,7 +84,7 @@ ML 캡처 초기화 식은 바깥 스코프에서 다시 작성하며 캡처 별
 
 구현 보조 형식과 스크립트 디스패치 진입점은 `VS::Gui::Internal`을 사용합니다. `NativeAttributeCache<T>`와 `NativeValueAttributeCache<T>`는 애플리케이션 API가 아닌 프레임워크 내부 구현입니다. `Vsgui`로 시작하는 멤버는 이름 충돌을 피하기 위한 생성 코드 및 상속 훅의 예약 이름으로 유지합니다.
 
-가져오기 감지는 네임스페이스／주석 사용과 단순히 `Gui`로 이름 붙인 변수, 필드, 매개변수를 구분합니다. 감지를 바꾸면 처리기 구성 ID도 갱신하세요. 네이티브 바인딩, 생성 호출, 두 편집기 추출기를 정규화된 `VS::Gui::Internal` 이름과 맞춥니다. `FContext`는 형상 변경 시 `bLayoutNotificationPending`을 설정하고 콜백 전에 전체 형상을 게시하며 성공적으로 전달한 뒤에만 플래그를 지웁니다. 실패하거나 전달하지 못한 알림은 유지하고 성공한 알림은 새 변경 없이는 반복하지 않습니다. 마운트 훅 변경은 레이아웃 전에, 레이아웃 훅 변경은 다음 `Update`에서 동기화합니다. 입력／렌더링에는 성공한 업데이트가 필요합니다. 실패와 재시도, 형제 알림 전달, 콜백에서 보는 형상을 각각 검증하세요.
+가져오기 감지는 네임스페이스/주석 사용과 단순히 `Gui`로 이름 붙인 변수, 필드, 매개변수를 구분합니다. 감지를 바꾸면 처리기 구성 ID도 갱신하세요. 네이티브 바인딩, 생성 호출, 두 편집기 추출기를 정규화된 `VS::Gui::Internal` 이름과 맞춥니다. `FContext`는 형상 변경 시 `bLayoutNotificationPending`을 설정하고 콜백 전에 전체 형상을 게시하며 성공적으로 전달한 뒤에만 플래그를 지웁니다. 실패하거나 전달하지 못한 알림은 유지하고 성공한 알림은 새 변경 없이는 반복하지 않습니다. 마운트 훅 변경은 레이아웃 전에, 레이아웃 훅 변경은 다음 `Update`에서 동기화합니다. 입력/렌더링에는 성공한 업데이트가 필요합니다. 실패와 재시도, 형제 알림 전달, 콜백에서 보는 형상을 각각 검증하세요.
 
 ## 동기화 구현
 
@@ -96,7 +96,7 @@ ML 캡처 초기화 식은 바깥 스코프에서 다시 작성하며 캡처 별
 
 ## Context 대체 값과 Runtime 옵션 전달
 
-`Private/Bindings/VeroScriptGuiRuntimeBindings.cpp`의 표준 `__NativeContext` 생성자 브리지는 인수를 생략하면 `FScriptServices.DefaultBackend("gui")`를 조회한 뒤 해석된 `Application.DefaultBackend("gui")`를 조회합니다. `Factories.Gui` 호출 전에 빈 결과를 다시 확인하고 그때만 `rmlui`를 사용합니다. 명시적 ID/auto/none은 유지합니다. `FScriptServices.CreateContext`는 이 분기를 우회하며 호스트가 담당합니다. `VeroScriptRuntimeMain.cpp`에서 VM/JIT는 실행 구성과 패키지 `SelectedBackends`에 유지하고 GUI 명령 어댑터에 전달하는 값에서는 `vm`과 `jit`를 제외합니다. 콜백 생략, 빈 결과, 환경 우선순위, 명시적 선택, VM/JIT 옵션을 사용하는 GUI 컨테이너 검사／실행을 각각 확인하세요.
+`Private/Bindings/VeroScriptGuiRuntimeBindings.cpp`의 표준 `__NativeContext` 생성자 브리지는 인수를 생략하면 `FScriptServices.DefaultBackend("gui")`를 조회한 뒤 해석된 `Application.DefaultBackend("gui")`를 조회합니다. `Factories.Gui` 호출 전에 빈 결과를 다시 확인하고 그때만 `rmlui`를 사용합니다. 명시적 ID/auto/none은 유지합니다. `FScriptServices.CreateContext`는 이 분기를 우회하며 호스트가 담당합니다. `VeroScriptRuntimeMain.cpp`에서 VM/JIT는 실행 구성과 패키지 `SelectedBackends`에 유지하고 GUI 명령 어댑터에 전달하는 값에서는 `vm`과 `jit`를 제외합니다. 콜백 생략, 빈 결과, 환경 우선순위, 명시적 선택, VM/JIT 옵션을 사용하는 GUI 컨테이너 검사/실행을 각각 확인하세요.
 
 ## 장면 재사용과 동기화 경계
 

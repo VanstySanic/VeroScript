@@ -173,6 +173,9 @@
             "bundled"
           ]
         },
+        "provision": {
+          "const": "locked"
+        },
         "path": {
           "type": "string",
           "minLength": 1,

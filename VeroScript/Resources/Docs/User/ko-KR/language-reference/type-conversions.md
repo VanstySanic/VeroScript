@@ -183,16 +183,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 이 예제는 공유 클래스 객체의 필드를 변경합니다. `const_cast<int>(view)`는 대입 가능한 참조가 아니라 스칼라 값을 생성하므로 `const_cast<int>(view) = 42`는 유효하지 않습니다. 캐스트는 스칼라 복사본을 원래 저장소의 별칭으로 바꾸지 않습니다.
 
-이 연산은 컴파일 시점의 const 접근 권한만 제거합니다. 값을 변환하거나 런타임 형식을 변경하거나 검사된 캐스트를 수행하지 않습니다. 제어된 `readonly<T>` 래퍼와 같이 의도적으로 수정 가능한 저장소에서만 사용하세요. 실제로 변경할 수 없는 저장소에 적용하면 `const`가 제공하려던 보호를 무력화합니다.
+이 연산은 컴파일 시점의 const 접근 권한만 제거합니다. 값을 변환하거나 런타임 형식을 변경하거나 검사된 캐스트를 수행하지 않습니다. 바깥쪽 슬롯의 `const`만 제거하며(`const C`의 대상 객체 `const`는 제거 불가), 의도적으로 가변 슬롯으로 값이나 핸들을 복사할 때만 사용하세요.
 
 다음 형식은 거부됩니다.
 
@@ -232,6 +232,10 @@ IReadable readable = point;
 ## 의존하지 말아야 할 전환
 
 `nullptr`은 nullable 핸들 유형에만 적용됩니다. 텍스트 유형은 일반 할당을 통해 교환할 수 없으며 구조체 값은 필드가 유사해 보인다는 이유만으로 클래스 핸들과 교환할 수 없습니다. 호스트 바인딩 및 인터페이스 경계에서 명시적인 대상 유형을 선호합니다.
+
+## 0.5.1 `const_cast<T>` 경계
+
+0.5.1에서는 `readonly<T>`가 제거되었으며 `const_cast<T>`는 바깥쪽 슬롯 `const`만 제거할 수 있습니다(`const C`의 대상 `const`는 제거 불가).
 
 <!-- docs-navigation -->
 

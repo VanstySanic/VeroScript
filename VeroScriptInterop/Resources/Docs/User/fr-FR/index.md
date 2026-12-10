@@ -471,7 +471,7 @@ au niveau des champs, consultez [Liaisons d'hôte](../../../../../Extensions/Lan
 L'ABI 0.1.2 inclut les kinds `NULL`, `MULTI_MAP`, `ORDERED_MULTI_MAP`,
 `PRIORITY_QUEUE`, `MULTI_SET` et `ORDERED_MULTI_SET`. Utilisez
 `vs_interop_value_set_null` et `vs_interop_value_is_null` pour représenter
-`nullptr` de VeroScript ; null est une vraie valeur, et non un handle invalide.
+`null` de VeroScript ; null est une vraie valeur, et non un handle invalide.
 
 `vs_interop_value_create_sequence` accepte aussi `PRIORITY_QUEUE`.
 `vs_interop_value_create_map_kind` crée les maps ordinaires et multi-maps ; une

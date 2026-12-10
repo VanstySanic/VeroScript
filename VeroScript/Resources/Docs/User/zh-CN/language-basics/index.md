@@ -11,15 +11,16 @@
 - [`std` 标准命名空间](standard-namespace.md)：内置类型、运行时函数及其兼容别名的完整列表。
 - [模块](modules.md)：模块导入、导出、重新导出和库包导入。
 - [预处理器](preprocessor.md)：宏、条件编译、字符串化、标记拼接和模块包含。
+- [注解与源码元数据](annotations.md)：声明、枚举成员与参数的前置注解以及反射源码元数据。
 
 ## 值和类型
 
 - [字面量](literals.md)：整数、浮点数、字符串、宽字符串、布尔值和空值。
 - [数据类型](data-types.md)：内置类型、固定宽度整数、容器类型和类型推导。
 - [值工具类型](value-utility-types.md)：optional、weak、共享结构体句柄和映射条目 pair。
-- [变量](variables.md)：变量声明、初始化、赋值和引用现有值。
-- [常量](constants.md)：`const` 变量和常量成员。
-- [类型别名与特殊声明](declarations.md)：`using`、`typedef`、`= default` 和 `= delete`。
+- [变量](variables.md)：变量声明、初始化、确定赋值、赋值和引用现有值。
+- [常量](constants.md)：`const` 变量、两级 `const` 句柄和常量成员。
+- [类型别名与特殊声明](declarations.md)：`using`、`typedef Type Alias;`、泛型类型别名、`= default` 和 `= delete`。
 - [结构体](structs.md)：值类型、字段、方法、构造和结构体复制语义。
 - [类](classes.md)：共享身份、成员访问、构造、继承和虚方法。
 - [接口](interfaces.md)：方法契约、默认实现、接口继承和类型转换。
@@ -41,8 +42,6 @@
 - [函数](functions.md)：函数声明、参数、返回值、默认参数和重载。
 - [Lambda 和函数值](lambdas.md)：函数类型、Lambda 表达式、捕获和引用参数。
 - [控制流](control-flow.md)：条件、循环、`switch`、跳转和返回。
-
-[注解与源码元数据](annotations.md)
 
 <!-- docs-navigation -->
 

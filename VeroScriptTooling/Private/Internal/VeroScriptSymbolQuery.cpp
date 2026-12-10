@@ -76,7 +76,7 @@ namespace VeroScript::Tooling::Detail
 		std::unique_ptr<FProgram> Program;
 		FDocumentSymbolResult Symbols;
 		FPreprocessLineMap LineMap;
-		std::vector<VeroScriptModuleLoader::FLoadedFileStamp> DiskStamps;
+		std::vector<FVerifiedDiskFileStamp> DiskStamps;
 		bool bAllowInteractiveReuse = true;
 		FAnnotationProcessingOptions AnnotationProcessing;
 		FCompileProcessingOptions CompileProcessing;
@@ -217,32 +217,25 @@ namespace VeroScript::Tooling::Detail
 			}
 		}
 		const auto* Environment = Snapshot->Program ? Snapshot->Program->ModuleEnvironment.get() : nullptr;
-		for (const auto& Stamp : Snapshot->DiskStamps)
+		try
 		{
-			if (Environment && Stamp.Path.rfind("veroscript-module:/", 0) == 0 &&
-			    !Environment->GetDescription().ArtifactDecoder)
-			{
-				// The program owns the environment that supplied and froze these bytes.
-				// In this branch the loader never consults an artifact reader or disk.
-				const auto* Module = Environment->FindSource(Stamp.Path);
-				if (Module && Module->Path == Stamp.Path && Module->Binary) continue;
-			}
-			if (!Stamp.bValid)
+			if (!AreVerifiedDiskFileStampsCurrent(Snapshot->DiskStamps, Environment))
 			{
 				return false;
 			}
-			std::error_code Error;
-			const auto Path = PathUtil::FromUtf8(Stamp.Path);
-			const auto Modified = std::filesystem::last_write_time(Path, Error);
-			if (Error || Modified != Stamp.Modified)
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			if (ActiveAnalysisControl)
 			{
-				return false;
+				throw;
 			}
-			const auto Size = std::filesystem::file_size(Path, Error);
-			if (Error || Size != Stamp.Size)
-			{
-				return false;
-			}
+
+			return false;
+		}
+		catch (...)
+		{
+			return false;
 		}
 		return true;
 	}
@@ -311,6 +304,28 @@ namespace VeroScript::Tooling::Detail
 	    const std::shared_ptr<const FModuleEnvironment>& Environment)
 	{
 		return HasMatchingSemanticSnapshot(Source, FileLabel, Environment) ? ActiveSemanticSnapshot->Program.get() : nullptr;
+	}
+
+	bool TryGetSemanticQueryView(std::string_view Source, std::string_view FileLabel,
+	    const std::shared_ptr<const FModuleEnvironment>& Environment, FSemanticQueryView& OutView)
+	{
+		if (!HasMatchingSemanticSnapshot(Source, FileLabel, Environment))
+		{
+			return false;
+		}
+		return TryGetSemanticQueryView(*ActiveSemanticSnapshot, OutView);
+	}
+
+	bool TryGetSemanticQueryView(const FSemanticQuerySnapshot& Snapshot, FSemanticQueryView& OutView)
+	{
+		if (!Snapshot.Program || !Snapshot.Symbols.bSuccess)
+		{
+			return false;
+		}
+		OutView.Program = Snapshot.Program.get();
+		OutView.Symbols = &Snapshot.Symbols;
+		OutView.LineMap = &Snapshot.LineMap;
+		return true;
 	}
 
 	const FProgram* FindDocumentOutlineProgram(const VeroScriptWorkspace& Workspace,
@@ -701,7 +716,8 @@ namespace VeroScript::Tooling::Detail
 				auto Snapshot = std::make_shared<FSemanticQuerySnapshot>();
 				Snapshot->Source = OriginalSource;
 				Snapshot->FileLabel = FileLabel;
-				Snapshot->DiskStamps = Loader->GetLoadedFileStamps();
+				Snapshot->DiskStamps = CaptureVerifiedDiskFileStamps(
+				    Loader->GetLoadedFileStamps(), Program->ModuleEnvironment.get());
 				if (const auto* Map = ProgramPreprocessorLineMap(*Program, FileLabel))
 				{
 					Snapshot->LineMap = *Map;
@@ -1137,7 +1153,9 @@ namespace VeroScript::Tooling::Detail
 		Options.Bindings = StandardBindings.get();
 
 		auto Snapshot = std::make_shared<FSemanticQuerySnapshot>();
-		Snapshot->DiskStamps = Observed ? Observed->FileStamps() : Loader->GetLoadedFileStamps();
+		Snapshot->DiskStamps = Observed
+		    ? Observed->FileStamps()
+		    : CaptureVerifiedDiskFileStamps(Loader->GetLoadedFileStamps(), Program->ModuleEnvironment.get());
 		if (Observed) Snapshot->AnalysisOwner = Observed->Owner();
 		FDocumentSymbolResult SymbolsResult;
 		{
@@ -1550,6 +1568,16 @@ namespace VeroScript::Tooling::Detail
 	    const FTextPosition Position)
 	{
 		return ResolveImplicitThisOwnerName(Program, Position);
+	}
+
+	bool VeroScriptCompletion::CanOfferOverrideMemberAt(const std::string_view Source,
+	    const FTextPosition Position, const std::string_view FileLabel)
+	{
+		FQueryLexicalSnapshot LexicalSnapshot(Source, FileLabel);
+		FQueryLexer Lexer(Source, FileLabel);
+		const std::vector<FToken>& Tokens = Lexer.Tokenize();
+		std::size_t DeclIndex = Tokens.size();
+		return FindOverrideOwnerHeaderToken(Tokens, Source, Position, {}, DeclIndex);
 	}
 
 	FCompletionResult VeroScriptCompletion::CompleteAtSource(const std::string_view Source,

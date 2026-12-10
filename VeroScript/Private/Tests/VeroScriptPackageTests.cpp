@@ -998,15 +998,15 @@ int main()
 		    "const array<int> SharedLocked = {5};\n"
 		    "const array<int>& shared_locked() { return SharedLocked; }\n"
 		    "void main() {\n"
-		    "    readonly<Counter> counter = Counter();\n"
-		    "    const_cast<Counter>(counter.get()).set_value(12);\n"
+		    "    const Counter counter = Counter();\n"
+		    "    const_cast<Counter>(counter).set_value(12);\n"
 		    "    const_cast<array<int>>(shared_locked()).push(6);\n"
-		    "    print(counter.get().value);\n"
+		    "    print(counter.value);\n"
 		    "    print(len(SharedLocked));\n"
 		    "}\n");
 		if (!Expect(
 		        static_cast<bool>(ReadonlyModule),
-		        "readonly package fixture should compile"))
+		        "const value and const_cast package fixture should compile"))
 		{
 			return EXIT_FAILURE;
 		}
@@ -1021,12 +1021,60 @@ int main()
 			Session.SetExecutionBackend(Backend);
 			if (!Expect(
 			        ReadBuiltPackage(*ReadonlyModule, 1, ReadonlyPackage) && Session.LoadPackage(ReadonlyPackage, "Readonly.vsapp").bSuccess && Session.Run().bSuccess,
-			        "readonly package should deserialize and run") ||
+			        "const_cast package should deserialize and run") ||
 			    !Expect(
 			        Host.Output == "12\n2\n",
-			        "readonly package produced wrong output"))
+			        "const_cast package produced wrong output"))
 			{
 				std::cerr << Host.Errors;
+				return EXIT_FAILURE;
+			}
+		}
+		// W3 contract boundary: reject 0.4.1 package format minor 0, 0.4.1 bytecode version with fixed VSBC magic, and bad magic.
+		{
+			std::vector<std::uint8_t> LegacyPkg = First;
+			LegacyPkg[6] = 0;
+			LegacyPkg[7] = 0;
+			FPackageData LegacyParsed;
+			std::string LegacyErr;
+			if (!Expect(!ReadPackage(FByteView(LegacyPkg), LegacyParsed, LegacyErr) &&
+			            LegacyErr.find("package format version mismatch") != std::string::npos,
+			        "W3 package reader must reject legacy 0.4.1 format minor 0"))
+			{
+				std::cerr << LegacyErr << '\n';
+				return EXIT_FAILURE;
+			}
+			std::vector<std::uint8_t> BcBytes;
+			std::string BcErr;
+			if (!Expect(VeroScriptBytecodeIO::SerializeBytecode(*ReadonlyModule, 0, BcBytes, BcErr), "serialize bytecode for W3 version check"))
+			{
+				std::cerr << BcErr << '\n';
+				return EXIT_FAILURE;
+			}
+			// Keep permanently fixed "VSBC" magic and patch bytecode version back to 0.4.1.
+			std::vector<std::uint8_t> LegacyVerBc = BcBytes;
+			LegacyVerBc[4] = 0;
+			LegacyVerBc[5] = 0;
+			LegacyVerBc[6] = 4;
+			LegacyVerBc[7] = 0;
+			LegacyVerBc[8] = 1;
+			LegacyVerBc[9] = 0;
+			BcErr.clear();
+			auto LegacyVerParsed = VeroScriptBytecodeIO::DeserializeBytecode(FByteView(LegacyVerBc), std::nullopt, BcErr);
+			if (!Expect(LegacyVerParsed == nullptr && BcErr.find("version mismatch") != std::string::npos,
+			        "W3 bytecode reader must reject legacy 0.4.1 bytecode version with fixed VSBC magic"))
+			{
+				std::cerr << BcErr << '\n';
+				return EXIT_FAILURE;
+			}
+			// Corrupt magic ("VSBX") must also be rejected.
+			BcBytes[3] = 'X';
+			BcErr.clear();
+			auto BadMagicBc = VeroScriptBytecodeIO::DeserializeBytecode(FByteView(BcBytes), std::nullopt, BcErr);
+			if (!Expect(BadMagicBc == nullptr && BcErr.find("magic") != std::string::npos,
+			        "W3 bytecode reader must reject invalid bytecode magic"))
+			{
+				std::cerr << BcErr << '\n';
 				return EXIT_FAILURE;
 			}
 		}

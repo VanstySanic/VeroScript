@@ -3,6 +3,8 @@
 本模块面向需要分析类型化 Python 声明、生成宿主绑定目录或将 Python 转换为
 VeroScript 的开发者。完整边界请参阅 [Python SDK 文档](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-CN/index.md)。
 
+## 推荐路径
+
 - [01：构建 Python 源工具流水线](01-python-source-tools.md)
 
 Python 运行时 SDK 与 Python AOT 是不同的执行方案。

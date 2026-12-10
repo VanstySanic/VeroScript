@@ -31,7 +31,11 @@ int main()
 
 ## 注釈名の照合
 
-名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` と `raw_text()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。`find_annotations` と `matches_name` には `@` が必要ですが、`has_annotation` では省略できます。未登録の注釈は大文字と小文字を区別します。
+名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` と `raw_text()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。`has_annotation`、`find_annotations`、`matches_name` はいずれも先頭の `@` を省略できます。未登録の注釈は大文字と小文字を区別します。
+
+## 列挙子および仮引数アノテーション（0.5.1）
+
+アノテーションは列挙子（`@Display Ready`）や、自由関数・メソッド・インターフェース・コンストラクター・演算子・ジェネリック宣言の仮引数前置アノテーション（`@Tag`、`@Tag()`、`@Tag(...)`、`Tag(...)`）にも付与できます。`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はいずれも先頭の `@` プレフィックスを省略可能です。
 
 <!-- docs-navigation -->
 

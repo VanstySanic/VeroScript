@@ -26,10 +26,6 @@
 
 `Public/` 包含受支持的头文件。`Private/` 包含编译器、parser、VM、JIT 和内部数据结构。公共头文件测试确保已安装头文件不依赖缺失的私有文件。外部工具链和适配器必须使用公共契约；源码树内确实需要 compiler AST 或 runtime 内部结构的目标，必须由 CMake 显式授予私有 include 路径，并作为经审查的 friend 依赖，而不是 SDK 消费者。
 
-<a id="core-vm-ownership"></a>
-
-Core 提供程序、值、逻辑帧、语言操作、执行控制和调度；完整字节码解释循环属于独立模块 `VeroScriptBytecodeVm`（`Modules/Execution/VeroScriptBytecodeVm`）。后端 ID 为 `vs-bytecode`，安装包名为 `vs-bytecode-vm`。纯 Core 不隐式选择 VM 或 JIT。普通 Runtime 显式装配 `Vm/` 下的官方动态库；Interop、Web 和移动静态组合由产品层显式装配。 JIT: `Modules/Execution/VeroScriptAsmJit`; Core: `Private/JitSupport`.
-
 ## 静态声明、泛型与捕获
 
 静态字段会注册为模块拥有的全局变量，并通过模块初始化完成初始化。静态访问可以使用类型 receiver 或已求值对象 receiver；后者在读取后备全局变量前，仍会为副作用求值 receiver。泛型类型实例化会替换字段类型，并独立注册其静态存储。
@@ -47,6 +43,12 @@ Core 提供程序、值、逻辑帧、语言操作、执行控制和调度；完
 ## 长度与索引
 
 集合长度和线性索引使用 `int64`。底层存储保持 `size_t`，缩窄转换前同时检查脚本范围和平台范围。C# 容器仍受 CLR 限制。对应语义的字节码布局标识为 `0x43425356`（`VSBC`）。使用旧 32 位长度语义的字节码缓存必须从源码重新编译。C++ 宿主和 AOT 生成产物需使用更新后的头文件及标准库重新构建。
+
+## 后端选择
+
+<a id="core-vm-ownership"></a>
+
+Core 拥有程序、值、逻辑帧、语言运算、治理与分派。完整字节码解释器位于 `Modules/Execution/VeroScriptBytecodeVm` 中的 `VeroScriptBytecodeVm`，其后端 ID 为 `vs-bytecode`，包名为 `vs-bytecode-vm`。纯 Core 不会隐式选择 VM 或 JIT；Runtime 显式装配 `Vm/` 中的官方动态库，Interop、Web 和移动端静态产物显式注入其 VM。JIT 位于 `Modules/Execution/VeroScriptAsmJit`，Core 侧支持位于 `Private/JitSupport`。
 
 ## 公开宏
 

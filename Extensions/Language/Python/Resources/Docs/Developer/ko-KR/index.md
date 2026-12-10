@@ -1,6 +1,5 @@
 # VeroScript Python 기술 문서
 
-
 이 directory는 maintainer와 binding author를 위한 source/binary contract 문서이며 Python user tutorial이 아닙니다. Python/VeroScript syntax, API·module name, command option, JSON key, diagnostic은 source 표기를 그대로 유지합니다.
 
 ## 모듈 소유권
@@ -46,7 +45,6 @@ Frontend project mode는 input별 AST artifact와 project manifest를 emit합니
 ## 명세의 기준 소스
 
 Python source package, native adapter code, frontend AST, generator/transpiler test, CMake file, package metadata, distribution validation tool이 source of truth입니다. supported subset, threading rule, generated artifact, package layout, ABI mapping 변경과 이 문서를 함께 갱신합니다.
-
 
 [Android/iOS의 Python](mobile.md)
 

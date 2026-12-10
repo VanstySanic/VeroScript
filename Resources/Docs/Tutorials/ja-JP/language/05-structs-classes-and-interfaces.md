@@ -130,22 +130,23 @@ struct Label
 
 ### 移植可能な読み取り専用ペイロード
 
-`readonly<T>` は `T` を通常の値として保持するため、ラッパー自体をコピーしたりコンテナーに格納したりできますが、`get()` が公開するのは `const T&` だけです。`readonly<Struct>` は構造体の値を取り込み、`readonly<Class>` はクラス ハンドルを保持します。
+0.5.1 では `readonly<T>` が削除され、二層 `const` 修飾子を使用します。値型では `const S` がスロットを保護し、クラス ハンドルでは `const C` が対象オブジェクトを読み取り専用にし、`C const` がスロットを固定し、`const C const` が両方を固定します。
 
-`const_cast<T>(value)` は、元の式が const で、正規化された実行時型が `T` と同じ場合にのみ使用してください。変換や実行時型チェックは行わず、コンパイル時の const アクセス能力だけを取り除きます。通常の `cast<T>` は意図的に const アクセスを維持します。
+`const_cast<T>(value)` は、ソース式と正規型が一致する場合に外側スロットの `const` のみを除去します。`const C` の対象オブジェクト側 `const` は除去できず、通常の `cast<T>` も意図的に `const` を保持します。
 
-前の `Label` 宣言を残し、この手順では以下の `main` を使います。読取専用 wrapper の前に `label` を作成し、最初に `source` を表示します。
+上の `Label` 宣言をそのまま使い、次の手順ではこの `main` を使用します。最初の出力は `source` です。
 
 ```VeroScript
 int main()
 {
 	Label label = Label();
 	label.source = "source";
-	readonly<Label> published = readonly<Label>(label);
-	print(published.get().text());
+	const Label published = label;
+	print(published.text());
 
-	// Deliberate escape: mutate the payload stored by the wrapper.
-	const_cast<Label>(published.get()).cached = "recomputed";
+	// 外側スロットの const のみを意図的に除去します。
+	Label copy = const_cast<Label>(published);
+	copy.cached = "recomputed";
 	return 0;
 }
 ```

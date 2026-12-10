@@ -15,6 +15,13 @@ Gui 負責控制項樹、建構器、屬性、事件與 ML/CSS；RmlUi 是獨立
 
 自動、明確選擇及停用的統一規則請參閱 [服務後端選擇](../../../../../../../VeroScript/Resources/Docs/User/zh-TW/introduction.md#backend-selection).
 
+## 桌面互動、基礎控制項與 Unicode 17.0.0 字素簇編輯（0.5.1）
+
+- **桌面檔案拖放與非同步原生檔案對話方塊**：Platform / SDL3 / GUI 支援視窗層級多檔案拖放（含可選邏輯座標、無座標回退與模態範圍控制）以及帶父視窗的非同步開啟、儲存與目錄選擇原生對話方塊。
+- **基礎鍵盤、焦點與虛擬化多選**：新增視窗內命令與快速鍵（區分實際按鍵消費、IME 與模態作用域）、右鍵與鍵盤右鍵選單、表單標籤關聯與局部 `TabIndex` 順序、模態 `Dialog` 初始焦點及預設／取消動作，以及 `ListView`/`TableView`/`TreeView` 共用的虛擬化多選模型。
+- **Unicode 17.0.0 UAX #29 擴充字素簇編輯**：`TextBox` 與 `TextArea` 的刪除與游標導覽對齊 SheenBidi 3.0.0 所用的 Unicode 17.0.0 擴充字素簇邊界，同時保留 `Select(start, end)` 的邏輯碼點半開區間契約。
+- **GUI 資源快照原子切換**：`FContext::SwitchResourceSnapshot` 提供三階段預驗證與失敗自動回復。
+
 <!-- docs-navigation -->
 
 ---

@@ -452,7 +452,7 @@ SDK は Python、C#、Rust、Unreal、または AOT のポリシーを規定せ�
 
 ABI 0.1.2 には `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
 `MULTI_SET`、`ORDERED_MULTI_SET` の値種別が追加されました。
-VeroScript の `nullptr` には `vs_interop_value_set_null` と
+VeroScript の `null` には `vs_interop_value_set_null` と
 `vs_interop_value_is_null` を使用します。null は無効なハンドルではなく、
 独立した値です。
 

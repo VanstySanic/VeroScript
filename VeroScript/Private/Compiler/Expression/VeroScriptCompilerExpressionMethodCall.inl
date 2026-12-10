@@ -75,7 +75,15 @@
 						return *Writeback;
 					}
 				}
-				const bool bReceiverIsConst = IsConstAssignTarget(*MethodCall.Object);
+				const bool bOwnerObjectConst = bOwnerTypeKnown && Runtime::HasLeadingConstQualifier(OwnerTypeName);
+				if (bOwnerTypeKnown)
+				{
+					OwnerTypeName.assign(Runtime::StripAllConstQualifiers(OwnerTypeName));
+				}
+				const bool bOwnerIsObjectHandle = bOwnerTypeKnown && IsObjectHandleType(OwnerTypeName, CurrentModulePath);
+				const bool bReceiverIsConst = bOwnerIsObjectHandle
+				    ? bOwnerObjectConst
+				    : IsConstAssignTarget(*MethodCall.Object);
 				if (bOwnerTypeKnown && !bStaticTypeReceiver)
 				{
 					std::string DescriptorBase = GenericTemplateBaseLinkage(
@@ -480,6 +488,10 @@
 				}
 				std::string DynamicArrayElementType;
 				const bool bDynamicArrayPush = bOwnerTypeKnown && MethodCall.Method == "push" && Runtime::ParseDynamicArrayElementType(OwnerTypeName, DynamicArrayElementType);
+				if (bDynamicArrayPush)
+				{
+					DynamicArrayElementType.assign(Runtime::StripTrailingConstQualifier(DynamicArrayElementType));
+				}
 				const bool bDynamicArrayClear = bOwnerTypeKnown && MethodCall.Method == "clear" && Runtime::IsDynamicArrayTypeName(OwnerTypeName);
 				const bool bDynamicArrayRemove = bOwnerTypeKnown && MethodCall.Method == "remove" && Runtime::IsDynamicArrayTypeName(OwnerTypeName);
 				const bool bDynamicArrayRemoveAt = bOwnerTypeKnown && MethodCall.Method == "remove_at" && Runtime::IsDynamicArrayTypeName(OwnerTypeName);
@@ -627,6 +639,7 @@
 					const auto FindBuiltinMethod =
 					    [&](const auto& Declarations) -> const FMethodDecl*
 					{
+						const FMethodDecl* NonConstFallback = nullptr;
 						for (const auto& Decl : Declarations)
 						{
 							if (Decl.Name != BuiltinBase)
@@ -637,11 +650,18 @@
 							{
 								if (Method.Name == MethodCall.Method && ParamsAcceptArgCount(Method.Parameters, MethodArguments.size()))
 								{
-									return &Method;
+									if (!bReceiverIsConst || Method.bIsConst || Method.bIsStatic)
+									{
+										return &Method;
+									}
+									if (!NonConstFallback)
+									{
+										NonConstFallback = &Method;
+									}
 								}
 							}
 						}
-						return nullptr;
+						return NonConstFallback;
 					};
 					MethodDecl = FindBuiltinMethod(BuiltinStructTemplates);
 					if (!MethodDecl)
@@ -650,6 +670,14 @@
 					}
 					if (MethodDecl)
 					{
+						if (bReceiverIsConst && !MethodDecl->bIsConst && !MethodDecl->bIsStatic)
+						{
+							ReportErrorId(
+							    "diag.cannot_call_mutating_method_on_const",
+							    Expression.Location,
+							    {MethodCall.Method});
+							return false;
+						}
 						ResolvedMethodOwner = OwnerTypeName;
 					}
 				}
@@ -683,6 +711,36 @@
 						bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
 						return CompileExpression(ExtensionCall);
 					}
+					// Builtin handle<T>/shared<T> direct method forwarding: `h.method(args)` forwards to
+					// `h.value.method(args)` for non-wrapper members (never forwarding `get` or nested wrappers).
+					if (MethodCall.Method != "get")
+					{
+						std::string PayloadType;
+						if (IsBuiltinHandleTypeName(OwnerTypeName, &PayloadType) && !IsBuiltinHandleTypeName(PayloadType))
+						{
+							auto& MutableMethodCall = const_cast<FMethodCallExpr&>(MethodCall);
+							auto ValueAccess = std::make_unique<FMemberAccessExpr>(std::move(MutableMethodCall.Object), "value");
+							ValueAccess->Location = Expression.Location;
+							FMemberAccessExpr* const RawValueAccess = ValueAccess.get();
+							FMethodCallExpr Forwarded(std::move(ValueAccess), MethodCall.Method, {});
+							Forwarded.Location = Expression.Location;
+							Forwarded.TypeArgs = MethodCall.TypeArgs;
+							Forwarded.bExplicitTemplateArguments = MethodCall.bExplicitTemplateArguments;
+							Forwarded.BorrowArgumentsFrom(MethodArguments);
+							// Declared AFTER Forwarded so ~FRestoreObjectGuard runs BEFORE ~FMethodCallExpr.
+							struct FRestoreObjectGuard
+							{
+								std::unique_ptr<FExpr>& Target;
+								FMemberAccessExpr* Holder;
+								~FRestoreObjectGuard()
+								{
+									Target = std::move(Holder->Object);
+								}
+							} RestoreGuard{MutableMethodCall.Object, RawValueAccess};
+							bPreserveNextReferenceResult = bCurrentExpressionPreservesReference;
+							return CompileExpression(Forwarded);
+						}
+					}
 				}
 				if (MethodDecl && !EnsureMethodSpecialization(*MethodDecl, ResolvedMethodOwner.empty() ? OwnerTypeName : ResolvedMethodOwner, Expression.Location))
 				{
@@ -690,6 +748,31 @@
 				}
 				if (bOwnerTypeKnown && !MethodDecl && !bKnownContainerMethod)
 				{
+					if (bReceiverIsConst && !bStaticTypeReceiver)
+					{
+						std::string NonConstOwner;
+						const FMethodDecl* NonConstMethod = nullptr;
+						if (ResolveMethodForCall(
+						        OwnerTypeName,
+						        MethodCall.Method,
+						        ArgTypeNames,
+						        NonConstOwner,
+						        NonConstMethod,
+						        Expression.Location,
+						        true,
+						        false,
+						        nullptr,
+						        false,
+						        (MethodCall.bExplicitTemplateArguments || !MethodCall.TypeArgs.empty()) ? &MethodCall.TypeArgs : nullptr) &&
+						    NonConstMethod && !NonConstMethod->bIsConst && !NonConstMethod->bIsStatic)
+						{
+							ReportErrorId(
+							    "diag.cannot_call_mutating_method_on_const",
+							    Expression.Location,
+							    {MethodCall.Method});
+							return false;
+						}
+					}
 					ReportError("unknown method: " + MethodCall.Method, Expression.Location);
 					return false;
 				}
@@ -809,8 +892,9 @@
 					}
 					if (bArgIsRef)
 					{
-						const bool bMutableRef = !(MethodDecl && ArgumentIndex < MethodDecl->Parameters.size() && MethodDecl->Parameters[ArgumentIndex].bIsConst);
-						if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location))
+						const bool bMutableRef = !(MethodDecl && ArgumentIndex < MethodDecl->Parameters.size() &&
+						    NormalizeTypeQualifiers(ParamType, MethodDecl->Parameters[ArgumentIndex].bIsConst, CurrentModulePath).bSlotConst);
+						if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, Expression.Location, !bMutableRef))
 						{
 							return false;
 						}

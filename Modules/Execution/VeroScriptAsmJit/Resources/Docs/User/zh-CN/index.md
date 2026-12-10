@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` 和 `vs_interop_session_get_jit_backend_info`；C# 使用 `SetJitBackend` 和 `GetJitBackendInfo`；Python 使用 `set_jit_backend` 和 `get_jit_backend_info`。执行策略单独设置。只要工厂、实例、工作线程或保留的可执行产物仍需要模块，模块就保持加载。
 
-官方包名和发布归档前缀统一为 `vs-asmjit`（例如 `vs-asmjit-0.4.1-win-x64.zip`）。按名称选择时使用的服务后端 ID 仍为 `asmjit`。
+官方包名和发布归档前缀统一为 `vs-asmjit`（例如 `vs-asmjit-0.5.1-win-x64.zip`）。按名称选择时使用的服务后端 ID 仍为 `asmjit`。
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -42,7 +42,7 @@ C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` �
 
 参阅[实验性移动嵌入 — 受控原生执行与静态 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-CN/index.md#mobile-jit-selection)。
 
-发行同时生成 `vs-asmjit-0.4.1-<平台>.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。`.vspkg` 使用标准 ZIP、根包清单和真实 JIT ABI，由现有包管理器校验、安装及缓存。示例：`veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject`，随后 `veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs`。手动解压便携包后按库文件或目录指定后端的方式保持不变。
+发行同时生成 `vs-asmjit-0.5.1-<平台>.vspkg` 与带顶层产品目录的便携 ZIP／tar.gz。`.vspkg` 使用标准 ZIP、根包清单和真实 JIT ABI，由现有包管理器校验、安装及缓存。示例：`veroscript install ./vs-asmjit-0.5.1-win-x64.vspkg --path ./MyProject`，随后 `veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs`。手动解压便携包后按库文件或目录指定后端的方式保持不变。
 
 自动、显式选择及禁用的统一规则见 [服务后端选择](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/introduction.md#backend-selection).
 

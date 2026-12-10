@@ -450,7 +450,14 @@ namespace VeroScript::AsmJit
 
 		bool JitLoadThisField(std::uint16_t NameIndex, FValue& OutValue);
 		bool JitTryLoadStringFieldLength(const FObjectHandle* Receiver, std::uint16_t NameIndex,
+			std::int64_t& OutLength, bool& bOutHandled, std::uint16_t* OutFieldIndex = nullptr);
+		bool JitTryGetIndexStringLength(const FValue& Container, const FValue& Index,
 			std::int64_t& OutLength, bool& bOutHandled);
+		bool JitInvokeBorrowedStringBuiltin(EBuiltinId Builtin, const std::string& Text,
+			const FValue* Arg1, const FValue* Arg2, FValue& OutResult);
+		const FValue* JitBorrowGlobalStorage(std::uint16_t Slot);
+		bool JitHasInstanceInterceptor() const;
+		std::size_t JitGetRemainingCallDepth() const;
 
 		bool JitStoreThisField(std::uint16_t NameIndex, FValue Value);
 

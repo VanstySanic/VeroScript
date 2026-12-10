@@ -43,6 +43,15 @@ The complete mobile SDK package provides `aot/include` for compiling generated C
 
 VM selection is independent of `ExecutionBackend` and JIT. Empty `FSessionOptions.VmBackendPath` keeps the explicitly assembled static VM; a nonempty value must name an absolute native library file/directory, and failure never falls back. The full Android constructor accepts `vmBackendPath`; iOS exposes `VSMConfiguration.vmBackendPath` and retains static assembly by default.
 
+## Multi-language mobile embedding
+
+In addition to C++, Android, and iOS native hosts, mobile embedding is available for other host languages:
+
+- **C# / MAUI**: [C# / MAUI on Android and iOS](../../../../../../../Language/CSharp/Resources/Docs/User/en-US/mobile.md) (`VeroScript.CSharp` on `net10.0-android` and `net10.0-ios`).
+- **Python**: [Python on Android and iOS](../../../../../../../Language/Python/Resources/Docs/User/en-US/mobile.md) (CPython 3.13/3.14 mobile embedding SDK).
+- **JavaScript / TypeScript, Lua, Rust, and Visual Basic**: [Language adapters](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md) ([JavaScript](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#typescript) via `veroscript-react-native`, [Lua](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#lua) static CMake, [Rust](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#rust) `veroscript-sys`, and [Visual Basic](../../../../../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#visual-basic) `net10.0-android` / `net10.0-ios`).
+- **Java**: The desktop Java SDK is not a mobile distribution. For Android, use [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/en-US/index.md); iOS has no JVM runtime.
+
 <!-- docs-navigation -->
 
 ---

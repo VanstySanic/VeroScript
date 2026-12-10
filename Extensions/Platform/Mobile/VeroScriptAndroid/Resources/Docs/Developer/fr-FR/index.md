@@ -12,7 +12,6 @@ Android exige JDK 17, Gradle 8.11.1, AGP 8.9.2, SDK 35, NDK 28.2.13676358, CMake
 
 [Documentation utilisateur](../../User/fr-FR/index.md)
 
-
 ## Ressources et localisation mobiles
 
 L’inventaire commun des catalogues mobiles, leurs chemins de déploiement et leur chargement explicite sont décrits dans [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/fr-FR/index.md#mobile-localization).

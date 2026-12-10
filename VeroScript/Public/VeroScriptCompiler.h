@@ -120,6 +120,16 @@ namespace VeroScript
 		bool bConstantEvaluationLimitsExplicit = false;
 		mutable std::shared_ptr<FConstantEvaluationState> ConstantEvaluationState;
 		std::shared_ptr<struct FConstantBranchState> ConstantBranchState;
+		std::shared_ptr<struct FDefiniteAssignmentResult> ActiveDefiniteAssignment;
+		bool RunBlockDefiniteAssignment(const FBlockStmt& Block);
+		bool RunStatementDefiniteAssignment(const FStmt& Statement);
+		bool ResolveLocalInitFlagSlot(const std::string& Name, std::uint16_t& OutSlot) const;
+		bool IsFirstInitAssignment(const FAssignExpr& Assign) const;
+		bool IsConditionalInitAssignment(const FAssignExpr& Assign) const;
+		bool CompileLocalFirstInit(FEmitter& Emitter, const FAssignExpr& Assign,
+			std::uint16_t Slot, const std::string& TargetTypeName,
+			const std::uint16_t* InitFlagSlot, const std::string* ForcedResultType,
+			const FSourceLocation& Location);
 		bool ValidateConstexprFunction(const std::string&, const std::vector<FFunctionParam>&, const FBlockStmt&, const std::string&);
 		bool LowerConstantBranches(const FBlockStmt&, std::unique_ptr<FBlockStmt>&,
 		    const std::vector<FFunctionParam>* Parameters = nullptr);
@@ -158,6 +168,7 @@ namespace VeroScript
 			std::unordered_map<std::string, FLocalConstantInitializer> ConstantInitializers;
 			std::unordered_set<std::string> LocalRefs;
 			std::unordered_map<std::string, FMapEntryViewBinding> LocalMapEntryViews;
+			std::unordered_map<std::string, std::uint16_t> LocalInitFlagSlots;
 		};
 
 		struct FLocalStaticConstantBinding
@@ -211,9 +222,15 @@ namespace VeroScript
 		 */
 		struct FUserTypeAlias
 		{
+			std::string Name;
 			std::string TargetTypeName;
 			std::string ModulePath;
+			std::string Namespace;
 			std::vector<std::string> EnclosingParameterNames;
+			FTemplateParameterList TemplateParameters;
+			std::vector<std::string> TypeParams;
+			std::vector<std::string> TypeParamDefaults;
+			FSourceLocation Location = {};
 			bool bExported = false;
 		};
 
@@ -937,7 +954,8 @@ namespace VeroScript
 		bool ValidateRefArgumentType(
 		    const std::string& ParamTypeName,
 		    const struct FExpr& Argument,
-		    const FSourceLocation& Location);
+		    const FSourceLocation& Location,
+		    bool bConstRefParam = false);
 
 		const FExpr& UnwrapRefOperand(const struct FExpr& Expression) const;
 
@@ -1513,6 +1531,36 @@ namespace VeroScript
 
 		// Rewrite user type leaves inside container / T[N] names to linkage names so the VM
 		// does not confuse an exported T with a private same-named type from another module.
+		struct FNormalizedTypeQualifiers
+		{
+			std::string BaseType;
+			bool bIsObjectHandle = false;
+			bool bObjectConst = false;
+			bool bSlotConst = false;
+
+			std::string ValueType() const
+			{
+				return bObjectConst ? ("const " + BaseType) : BaseType;
+			}
+
+			std::string CanonicalElementType() const
+			{
+				return bSlotConst ? (ValueType() + " const") : ValueType();
+			}
+		};
+		bool IsObjectHandleType(
+		    const std::string& UnqualifiedTypeName,
+		    const std::string& ReferenceModulePath) const;
+		bool IsBuiltinHandleTypeName(
+		    const std::string& TypeName,
+		    std::string* OutPayloadType = nullptr) const;
+		bool IsWeakReadOnlyWidening(
+		    const std::string& TargetTypeName,
+		    const std::string& SourceTypeName) const;
+		FNormalizedTypeQualifiers NormalizeTypeQualifiers(
+		    const std::string& TypeName,
+		    bool bExtraSlotConst,
+		    const std::string& ReferenceModulePath) const;
 		std::string QualifyTypeName(
 		    const std::string& TypeName,
 		    const std::string& ReferenceModulePath) const;

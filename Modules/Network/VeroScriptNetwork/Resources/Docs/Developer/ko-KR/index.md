@@ -4,9 +4,9 @@ Network는 불투명 컨텍스트, 작업, 할당량과 공통 스트림/파일 
 
 패키지 관리자는 등록된 공급자와 프로젝트 서비스 설정을 모듈 환경에 게시합니다. Network, HTTP, WebSocket 및 P2P는 실행 중인 환경에서 백엔드를 찾습니다. 수동으로 등록하는 호스트도 같은 방식으로 공급자를 게시하거나 `FBackendCatalog::Binding()`으로 우선 적용할 카탈로그를 제공할 수 있습니다. 카탈로그를 직접 제공할 때는 모든 공급자를 등록한 뒤 `Update`를 호출합니다. 이 바인딩은 소비자만 사용할 수 있습니다. 계약, 기반 구현 또는 일치하는 Core 식별자가 바뀌면 관련 바이너리를 다시 빌드합니다.
 
-`Public` · `Internal` （버전이 명시된 공급자 확장 계약） · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
+`Public` · `Internal` (버전이 명시된 공급자 확장 계약) · `Private` · `Resources/Docs` · `Resources/Examples` · `Resources/Localization` · `Resources/Tests` · `Resources/Tools/CMake`
 
-`VeroScriptNetwork/Internal` → `VeroScript::NetworkProvider` （불투명 context/operation, 할당량, 스트림 및 업그레이드 계약）。
+`VeroScriptNetwork/Internal` → `VeroScript::NetworkProvider` (불투명 context/operation, 할당량, 스트림 및 업그레이드 계약).
 
 `Modules/Network/Backend/VeroScriptBoost/Private/Runtime` → `VeroScriptBoostRuntime`; `Modules/Network/Backend/VeroScriptCurl/Private` → HTTP 클라이언트. 공통 프런트엔드/공급자 빌드 도우미는 `VeroScriptNetwork/Resources/Tools/CMake`에 속합니다. Network, Http, WebSocket의 패키지 구성 템플릿은 각 모듈의 `Resources/Tools/CMake`에 두고 범주 루트는 CMake 대상만 조합합니다.
 

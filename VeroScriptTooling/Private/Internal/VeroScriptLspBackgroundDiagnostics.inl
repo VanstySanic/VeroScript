@@ -70,9 +70,19 @@
 				if (!BackgroundDiagnosticSnapshot || BackgroundSnapshotRevision != Revision ||
 				    BackgroundSnapshotProject != Job->Project)
 				{
-					BackgroundDiagnosticSnapshot = MakeAnalysisWorkspaceSnapshot();
+					std::shared_ptr<const FSemanticWorkspaceSnapshot> SharedSnapshot;
+					if (QueuedSnapshotRevision == Revision && QueuedSnapshotProject == Job->Project)
+					{
+						SharedSnapshot = QueuedSnapshot.lock();
+					}
+					BackgroundDiagnosticSnapshot = SharedSnapshot
+					    ? std::move(SharedSnapshot)
+					    : MakeAnalysisWorkspaceSnapshot();
 					BackgroundSnapshotRevision = Revision;
 					BackgroundSnapshotProject = Job->Project;
+					QueuedSnapshot = BackgroundDiagnosticSnapshot;
+					QueuedSnapshotRevision = Revision;
+					QueuedSnapshotProject = Job->Project;
 				}
 				Job->Snapshot = BackgroundDiagnosticSnapshot;
 				if (!BackgroundDiagnosticWorker)
@@ -171,17 +181,18 @@
 				IncomingCondition.notify_all();
 			}
 
-			static bool BackgroundDiagnosticFilesCurrent(const Detail::FToolingCompileFileObservation::FStamps& Stamps)
+			static bool BackgroundDiagnosticFilesCurrent(
+			    const Detail::FToolingCompileFileObservation::FStamps& Stamps,
+			    const FModuleEnvironment* Environment)
 			{
-				for (const auto& Stamp : Stamps)
+				try
 				{
-					if (!Stamp.bValid) continue;
-					const auto File = PathUtil::FromUtf8(Stamp.Path);
-					std::error_code Error;
-					if (std::filesystem::last_write_time(File, Error) != Stamp.Modified || Error ||
-					    std::filesystem::file_size(File, Error) != Stamp.Size || Error) return false;
+					return Detail::AreVerifiedDiskFileStampsCurrent(Stamps, Environment, true);
 				}
-				return true;
+				catch (...)
+				{
+					return false;
+				}
 			}
 
 			void CompleteBackgroundDiagnostic(const FBackgroundDiagnosticJob& Job)
@@ -199,7 +210,8 @@
 
 				if (Job.Cancelled.load(std::memory_order_relaxed) || Job.Configuration != SemanticConfiguration.load() ||
 				    Job.Version != Job.DocumentRevision->load() || Job.bProcessorInputsChanged ||
-				    (Job.Result && (!BackgroundDiagnosticFilesCurrent(Job.FileStamps) ||
+				    (Job.Result && (!BackgroundDiagnosticFilesCurrent(Job.FileStamps,
+				        Job.Snapshot ? Job.Snapshot->Workspace.GetOptions().ModuleEnvironment.get() : nullptr) ||
 				        !PhysicalDraftsCurrent(Job.Snapshot->ImportDrafts, Job.Result->LoadedModulePaths, Job.Result->Diagnostics))))
 				{
 					QueueBackgroundDiagnostics(Job.Path);

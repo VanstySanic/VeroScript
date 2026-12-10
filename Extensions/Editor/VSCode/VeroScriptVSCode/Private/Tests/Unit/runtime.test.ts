@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { RuntimeResolutionError, RuntimeResolver } from '../../runtime';
 
-const requiredVersion = '0.4.1';
+const requiredVersion = '0.5.1';
 const olderVersion = '0.2.1';
 const cli = process.platform === 'win32' ? 'veroscript.exe' : 'veroscript';
 
@@ -58,13 +58,13 @@ async function fixture(context: TestContext) {
 
 test('automatic discovery skips old and unusable installations in PATH order', async context => {
 	const { directory, resolver, create, probes } = await fixture(context);
-	const old = await create('old', 'VeroScript 0.2.1 (bytecode 0.4.1)', false);
+	const old = await create('old', 'VeroScript 0.2.1 (bytecode 0.5.1)', false);
 	const alias = path.join(directory, 'old alias');
 	await fs.symlink(old, alias, process.platform === 'win32' ? 'junction' : 'dir');
 	const failed = await create('unrunnable', new Error('loader error'));
-	const incomplete = await create('incomplete', 'VeroScript 0.4.1', false);
-	const first = await create('current 中文', 'VeroScript 0.4.1 (bytecode 0.7.0) [win-x64]');
-	const second = await create('second', 'VeroScript 0.4.1');
+	const incomplete = await create('incomplete', 'VeroScript 0.5.1', false);
+	const first = await create('current 中文', 'VeroScript 0.5.1 (bytecode 0.7.0) [win-x64]');
+	const second = await create('second', 'VeroScript 0.5.1');
 	process.env.PATH = [directory, '', '"' + old + '"', alias, failed, incomplete, first, second].join(path.delimiter);
 
 	const runtime = await resolver.resolve('');
@@ -79,9 +79,9 @@ test('automatic discovery skips old and unusable installations in PATH order', a
 
 test('explicit old and incomplete Runtime roots reject without falling back', async context => {
 	const { resolver, create, probes } = await fixture(context);
-	const old = await create('old', 'VeroScript 0.2.1 (bytecode 0.4.1)', false);
-	const incomplete = await create('incomplete', 'VeroScript 0.4.1', false);
-	const current = await create('current', 'VeroScript 0.4.1');
+	const old = await create('old', 'VeroScript 0.2.1 (bytecode 0.5.1)', false);
+	const incomplete = await create('incomplete', 'VeroScript 0.5.1', false);
+	const current = await create('current', 'VeroScript 0.5.1');
 	process.env.PATH = current;
 
 	await assert.rejects(resolver.resolve(old), error => {
@@ -102,9 +102,9 @@ test('explicit old and incomplete Runtime roots reject without falling back', as
 
 test('when automatic selection fails it reports a known version ahead of a failed probe', async context => {
 	const { directory, resolver, create } = await fixture(context);
-	const foreign = await create('foreign', 'foreign executable 0.4.1');
+	const foreign = await create('foreign', 'foreign executable 0.5.1');
 	const old = await create('old', 'VeroScript 0.2.1');
-	const prerelease = await create('prerelease', 'VeroScript 0.4.1-beta.1');
+	const prerelease = await create('prerelease', 'VeroScript 0.5.1-beta.1');
 	process.env.PATH = [foreign, old, prerelease].join(path.delimiter);
 	await assert.rejects(resolver.resolve(''), error => {
 		assert.ok(error instanceof RuntimeResolutionError);
@@ -118,7 +118,7 @@ test('when automatic selection fails it reports a known version ahead of a faile
 		assert.ok(error instanceof RuntimeResolutionError);
 		assert.equal(error.candidate?.path, path.join(foreign, cli));
 		assert.equal(error.candidate?.version, undefined);
-		assert.equal(error.candidate?.detail, 'foreign executable 0.4.1');
+		assert.equal(error.candidate?.detail, 'foreign executable 0.5.1');
 		return true;
 	});
 
@@ -138,7 +138,7 @@ test('revalidates a replaced CLI or companion and supports clearing cached probe
 	await assert.rejects(resolver.resolve(root), RuntimeResolutionError);
 	assert.deepEqual(probes, [root]);
 
-	banners.set(root, 'VeroScript 0.4.1');
+	banners.set(root, 'VeroScript 0.5.1');
 	await fs.appendFile(path.join(root, cli), 'replacement');
 	const first = await resolver.resolve(root);
 	assert.strictEqual(await resolver.resolve(root), first);

@@ -213,6 +213,10 @@ namespace VeroScript
 
 	std::string VeroScriptParser::ParseTemplateArgumentName()
 	{
+		if (Check(ETokenKind::Keyword) && Peek().Lexeme == "const")
+		{
+			return ParseTypeName();
+		}
 		if (CheckSymbol("::") && CheckTypeNameAt(Current + 1))
 		{
 			return ParseTypeName();

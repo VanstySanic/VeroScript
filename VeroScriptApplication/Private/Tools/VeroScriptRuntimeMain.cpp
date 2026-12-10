@@ -10,7 +10,9 @@
 #include "VeroScriptPath.h"
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptBytecodeVmAssembly.h"
-#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+#if defined(VEROSCRIPT_APPLICATION_PACKAGE_INSTALLER)
+#include "VeroScriptApplicationPackageInstaller.h"
+#elif defined(VEROSCRIPT_APPLICATION_PACKAGES)
 #include "VeroScriptApplicationPackages.h"
 #endif
 #include <filesystem>
@@ -108,6 +110,12 @@ namespace
 			File = PathUtil::ToUtf8(P.parent_path());
 			return FApplication::Open(File, Services, Error);
 		}
+		const auto BundleApp = P.parent_path().parent_path() / "Resources" / "VeroScriptApp";
+		if (P.parent_path().filename() == "MacOS" && fs::exists(BundleApp / "veroscript-app.json"))
+		{
+			File = PathUtil::ToUtf8(BundleApp);
+			return FApplication::Open(File, Services, Error);
+		}
 		#endif
 		return {};
 	}
@@ -137,7 +145,7 @@ namespace
 			const auto Option = "--" + Name;
 			const auto Canonical = Application::Detail::BackendOptionService(Option, {});
 			if (Application::Detail::ApplicationValueOption(Option) || Application::Detail::ApplicationFlagOption(Option) ||
-			    Option == "--component-info" || ((Canonical == "vm" || Canonical == "jit") && Canonical != Role))
+			    Option == "--component-info" || Option == "--runtime-capabilities" || ((Canonical == "vm" || Canonical == "jit") && Canonical != Role))
 			{
 				throw std::runtime_error("module backend option conflicts with " + Option);
 			}
@@ -170,6 +178,13 @@ namespace
 			throw std::runtime_error(Failure);
 		if (!Bundled)
 		{
+			bool LockedProvisioned = false;
+			if (!InspectLockedApplicationBackendOptions(*App, LockedProvisioned, Metadata.Options, Failure))
+				throw std::runtime_error(Failure);
+			if (LockedProvisioned)
+			{
+				return Metadata;
+			}
 			Packages::FRunEnvironmentRequest Request;
 			Request.Executable = Executable;
 			Request.StartupDirectory = PathUtil::ToUtf8(fs::current_path());
@@ -204,6 +219,15 @@ namespace
 			if (Args.size() == 2 && Args[1] == "--component-info")
 			{
 				std::cout << HostApplicationTargetJson() << '\n';
+				return 0;
+			}
+			if (Args.size() == 2 && Args[1] == "--runtime-capabilities")
+			{
+				#if defined(VEROSCRIPT_APPLICATION_PACKAGE_INSTALLER)
+				std::cout << "{\"lockedProvisioning\":{\"formatVersion\":\"0.1.1\",\"supported\":true}}\n";
+				#else
+				std::cout << "{\"lockedProvisioning\":{\"formatVersion\":\"0.1.1\",\"supported\":false}}\n";
+				#endif
 				return 0;
 			}
 			const auto Executable = SelfPath();
@@ -268,7 +292,12 @@ namespace
 			if (!Services.Protection) Services.Protection = ApplicationProtection(Crypto, Keyring, RequireSignature);
 			if (const auto Cache = Arguments.Get("--application-cache"); !Cache.empty())
 				Services.CacheRoot = AbsolutePath(Cache);
+			if (const auto DataRoot = Arguments.Get("--application-data-root"); !DataRoot.empty())
+				Services.DataRoot = AbsolutePath(DataRoot);
+			const auto ExportDependenciesDir = AbsolutePath(Arguments.Get("--export-dependencies"));
 			const bool Check = !Arguments.Get("--check").empty();
+			const bool Offline = !Arguments.Get("--offline").empty();
+			const bool NoInstall = !Arguments.Get("--no-install").empty();
 			bool Delegated = false, VmExplicit = false;
 			std::map<std::string, std::string> Backends;
 			std::string JitPath, VmPath;
@@ -328,6 +357,7 @@ namespace
 			#endif
 			Services.AnalysisOnly = Check;
 			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+			auto ExternalSlot = std::make_shared<std::shared_ptr<const Packages::FInstalledEnvironment>>(Installed);
 			Packages::FCoreEnvironmentOptions Options;
 			Options.SelectedBackends = Backends;
 			ConfigurePackageApplicationServices(Services, Installed, Options);
@@ -338,12 +368,18 @@ namespace
 			}
 			#endif
 			FDiagnostic E;
-			const auto App = OpenApplication(File, Services, E);
+			auto App = OpenApplication(File, Services, E);
 			if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
 			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
 			if (!ProbedApplicationIdentity.empty() && ProbedApplicationIdentity != App->GetIdentity())
 				throw std::runtime_error("application changed while resolving backend options");
 			#endif
+			if (!ExportDependenciesDir.empty())
+			{
+				if (!App->ExportDependencies(ExportDependenciesDir, E))
+					throw std::runtime_error(E.Code + ": " + E.Message);
+				return 0;
+			}
 			std::string RuntimeExe;
 			std::shared_ptr<const void> RuntimeLease;
 			#if defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
@@ -367,6 +403,18 @@ namespace
 			if (Check)
 			{
 				Process.Arguments.push_back("--check");
+			}
+			if (Offline)
+			{
+				Process.Arguments.push_back("--offline");
+			}
+			if (NoInstall)
+			{
+				Process.Arguments.push_back("--no-install");
+			}
+			if (!Services.DataRoot.empty())
+			{
+				Process.Arguments.insert(Process.Arguments.end(), {"--application-data-root", Services.DataRoot});
 			}
 			if (!Crypto.empty())
 			{
@@ -433,6 +481,79 @@ namespace
 			#else
 			(void)Delegated;
 			(void)Runtime;
+			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
+			if (App->HasLockedProvisioning())
+			{
+				Packages::FClientOptions PackageOptions;
+				PackageOptions.Offline = Offline;
+				PackageOptions.ArtifactDecoder = Services.Protection;
+				PackageOptions.VmBackendPath = VmPath;
+				if (!Environment.empty())
+				{
+					std::string VerifyError;
+					if (!Installed || !VerifyExternalEnvironmentForLockedApplication(*App, *Installed, VerifyError, PackageOptions))
+					{
+						throw std::runtime_error(VerifyError.empty()
+						    ? "external environment does not match locked application; run veroscript install --path <dir> --locked"
+						    : VerifyError);
+					}
+				}
+				else if (Check)
+				{
+					bool NeedsProvisioning = false;
+					std::string WarmError;
+					if (!TryLoadWarmLockedEnvironment(*App, Services.DataRoot, Installed, NeedsProvisioning, WarmError, PackageOptions))
+					{
+						if (NeedsProvisioning)
+						{
+							throw std::runtime_error("locked-check-unprovisioned: locked application environment is not installed (--check is read-only and will not install or download)");
+						}
+						throw std::runtime_error(WarmError);
+					}
+					ConfigurePackageApplicationServices(Services, Installed, Options);
+					App = OpenApplication(File, Services, E);
+					if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+				}
+				else
+				{
+					#if defined(VEROSCRIPT_APPLICATION_PACKAGE_INSTALLER)
+					FLockedProvisioningPolicy Policy;
+					Policy.DataRoot = Services.DataRoot;
+					Policy.AllowInstall = !NoInstall;
+					Policy.PackageOptions = PackageOptions;
+					FLockedProvisioningResult Provisioned;
+					std::string ProvisionError;
+					if (!ProvisionOrLoadLockedApplicationEnvironment(*App, Policy, Provisioned, ProvisionError))
+					{
+						throw std::runtime_error(ProvisionError);
+					}
+					Installed = Provisioned.Environment;
+					#else
+					bool NeedsProvisioning = false;
+					std::string WarmError;
+					if (!TryLoadWarmLockedEnvironment(*App, Services.DataRoot, Installed, NeedsProvisioning, WarmError, PackageOptions))
+					{
+						if (NeedsProvisioning)
+						{
+							throw std::runtime_error("locked-installer-unavailable: this pure-consumer Runtime cannot provision locked dependencies; export dependencies and run veroscript install --path <dir> --locked, then pass --path <dir>");
+						}
+						throw std::runtime_error(WarmError);
+					}
+					#endif
+					ConfigurePackageApplicationServices(Services, Installed, Options);
+					App = OpenApplication(File, Services, E);
+					if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+				}
+			}
+			(void)ExternalSlot;
+			#else
+			(void)Offline;
+			(void)NoInstall;
+			if (App->HasLockedProvisioning())
+			{
+				throw std::runtime_error("this host has no package runtime adapter for locked provisioning");
+			}
+			#endif
 			FStreamEngineHost Host(std::cout, std::cerr);
 			VeroScriptSession Session(Host);
 			FEngineConfig Config;

@@ -55,12 +55,13 @@ class FollowupTests(unittest.TestCase):
 					self.assertIn(route, str(error.exception))
 
 	def test_inventory_registers_the_desktop_language_distributions(self):
-		languages = ('JavaScript', 'Lua', 'Rust', 'TypeScript', 'VisualBasic')
+		languages = ('Java', 'JavaScript', 'Lua', 'Rust', 'TypeScript', 'VisualBasic')
 		for name in languages:
 			(self.root / 'Extensions/Language' / name).mkdir(parents=True)
 		with patch('veroscript_paths.module_root', return_value=self.root):
 			self.assertEqual(check_product_inventory(self.root),
 				{'businesses': len(ALL_BUSINESSES), 'moduleSources': 20, 'editorSources': 4})
+		self.assertEqual(len(ALL_BUSINESSES), 40)
 		for name in languages:
 			with self.subTest(name=name):
 				self.assertEqual(business_route(name), 'Extensions/Language/' + name)

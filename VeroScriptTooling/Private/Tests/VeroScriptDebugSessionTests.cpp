@@ -1287,5 +1287,100 @@ int main()
 		    Passed;
 		if (!Passed) return EXIT_FAILURE;
 	}
+	{
+		// W3: Two-level const write protection in DAP debug variable editing:
+		// - `const Box` allows rebinding the slot but rejects mutating target fields.
+		// - `Box const` rejects rebinding the slot but allows mutating target fields.
+		// - `const Box const` rejects both rebinding the slot and mutating target fields.
+		using namespace VeroScript::Tooling;
+		VeroScriptDebugSession Session;
+		VeroScript::Test::Configure(Session);
+		const auto Loaded = Session.LoadSource(
+		    "class Box { public: int value; Box(int v) { value = v; } };\n"
+		    "void main() {\n"
+		    "\tint count = 1;\n"
+		    "\tconst int fixed_count = 2;\n"
+		    "\tconst Box view = Box(10);\n"
+		    "\tBox const pinned = Box(20);\n"
+		    "\tconst Box const frozen = Box(30);\n"
+		    "\tprint(count + fixed_count + view.value + pinned.value + frozen.value);\n"
+		    "}\n",
+		    "w3-two-level-const-debug.vs");
+		if (!Expect(Loaded.bSuccess, "load W3 two-level const debug session"))
+		{
+			for (const auto& D : Loaded.Diagnostics) std::cerr << D.Message << '\n';
+			return EXIT_FAILURE;
+		}
+		Session.SetBreakpoint("w3-two-level-const-debug.vs", 8);
+		bool bChecked = false;
+		bool bCorrect = true;
+		Session.SetStopHandler([&](VeroScriptDebugSession& Active, EDebugStopReason)
+		{
+			const auto Locals = Active.GetLocals();
+			const auto FindLocal = [&](std::string_view Name) -> const FDebugVariable*
+			{
+				for (const auto& Var : Locals)
+				{
+					if (Var.Name == Name) return &Var;
+				}
+				return nullptr;
+			};
+			const auto* Count = FindLocal("count");
+			const auto* FixedCount = FindLocal("fixed_count");
+			const auto* View = FindLocal("view");
+			const auto* Pinned = FindLocal("pinned");
+			const auto* Frozen = FindLocal("frozen");
+			if (!Count || !FixedCount || !View || !Pinned || !Frozen)
+			{
+				bCorrect = false;
+				Active.SetRunMode(EDebugRunMode::Continue);
+				return;
+			}
+			// 0. Value types: mutable int allows SetLocal; const int rejects SetLocal.
+			bCorrect &= !Count->bReadOnly && Active.SetLocal("count", "5").bOk;
+			const auto FixedSet = Active.SetLocal("fixed_count", "9");
+			bCorrect &= FixedCount->bReadOnly && !FixedSet.bOk &&
+			    FixedSet.Error.find("cannot rebind const") != std::string::npos;
+
+			// 1. `const Box`: slot rebindable (not blocked by const guard), target fields read-only.
+			bCorrect &= !View->bReadOnly && View->bTargetReadOnly;
+			const auto ViewFields = Active.GetChildren(*View);
+			bCorrect &= !ViewFields.empty() && ViewFields.front().bReadOnly &&
+			    !Active.SetChild(ViewFields.front(), "11").bOk;
+			const auto ViewRebind = Active.SetLocal("view", "null");
+			bCorrect &= ViewRebind.Error.find("cannot rebind const") == std::string::npos;
+
+			// 2. `Box const`: slot read-only (rejected by const guard), target fields writable.
+			bCorrect &= Pinned->bReadOnly && !Pinned->bTargetReadOnly;
+			const auto PinnedRebind = Active.SetLocal("pinned", "null");
+			bCorrect &= !PinnedRebind.bOk &&
+			    PinnedRebind.Error.find("cannot rebind const") != std::string::npos;
+			const auto PinnedFields = Active.GetChildren(*Pinned);
+			bCorrect &= !PinnedFields.empty() && !PinnedFields.front().bReadOnly &&
+			    Active.SetChild(PinnedFields.front(), "25").bOk;
+
+			// 3. `const Box const`: both slot and target fields read-only.
+			bCorrect &= Frozen->bReadOnly && Frozen->bTargetReadOnly;
+			const auto FrozenRebind = Active.SetLocal("frozen", "null");
+			bCorrect &= !FrozenRebind.bOk &&
+			    FrozenRebind.Error.find("cannot rebind const") != std::string::npos;
+			const auto FrozenFields = Active.GetChildren(*Frozen);
+			bCorrect &= !FrozenFields.empty() && FrozenFields.front().bReadOnly &&
+			    !Active.SetChild(FrozenFields.front(), "35").bOk;
+
+			bChecked = true;
+			Active.SetRunMode(EDebugRunMode::Continue);
+		});
+		const auto RunResult = Session.Run();
+		// count mutated to 5, fixed_count unchanged (2), view.value unchanged (10),
+		// pinned.value mutated to 25, frozen.value unchanged (30) -> 72.
+		if (!Expect(RunResult.bSuccess && bChecked && bCorrect && RunResult.Output == "72\n",
+		        "W3 two-level const enforces slot vs target object write protection in debugger"))
+		{
+			std::cerr << "ok=" << RunResult.bSuccess << " checked=" << bChecked
+			          << " correct=" << bCorrect << " out=" << RunResult.Output << '\n';
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

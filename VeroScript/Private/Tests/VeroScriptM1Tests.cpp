@@ -374,24 +374,24 @@ int main()
 	{
 		return EXIT_FAILURE;
 	}
-	if (!ExpectCompileFailureAt(
-			"void main() { int a; a = 3; }", "local variable requires an initializer at its declaration", 20,
-			"assignment does not replace a declaration initializer", "diag.local_variable_requires_an_initializer")
-		|| !ExpectCompileFailureAt(
-			"void fill(int& p) { p = 1; } void main() { int a; fill(&a); }", "local variable requires an initializer at its declaration", 49,
-			"passing a variable by reference still requires initialization", "diag.local_variable_requires_an_initializer")
+	if (!ExpectCompileFailureContaining(
+			"void main() { int a; int b = a; }", "use of unassigned local variable 'a'",
+			"reading an unassigned local variable is diagnosed")
+		|| !ExpectCompileFailureContaining(
+			"void fill(int& p) { p = 1; } void main() { int a; fill(&a); }", "use of unassigned local variable 'a'",
+			"passing an unassigned variable by reference is diagnosed")
 		|| !ExpectCompileFailureAt(
 			"void main() { int& a; }", "reference variable requires an initializer that binds it to a target", 21,
 			"local reference requires a binding", "diag.compiler_reference_variable_requires_an_initializer")
-		|| !ExpectCompileFailureAt(
-			"void main() { for (int a; false;) {} }", "local variable requires an initializer at its declaration", 25,
-			"for-init variable requires an initializer", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureContaining(
+			"void main() { for (int a; a < 3;) {} }", "use of unassigned local variable 'a'",
+			"reading an unassigned for-init variable is diagnosed")
 		|| !ExpectCompileFailureAt(
 			"void main() { for (ref int a; false;) {} }", "reference variable requires an initializer that binds it to a target", 29,
 			"for-init reference requires a binding", "diag.compiler_reference_variable_requires_an_initializer")
-		|| !ExpectCompileFailureAt(
-			"void main() { int first = 1, second; }", "local variable requires an initializer at its declaration", 36,
-			"each declaration in a group requires its own initializer", "diag.local_variable_requires_an_initializer")
+		|| !ExpectCompileFailureContaining(
+			"void main() { int first = 1, second; int third = second; }", "use of unassigned local variable 'second'",
+			"reading an unassigned variable in a declaration group is diagnosed")
 		|| !ExpectCompileFailureAt(
 			"void main() { int value = 1; int& first = value, second; }", "reference variable requires an initializer that binds it to a target", 56,
 			"each reference in a group requires its own binding", "diag.compiler_reference_variable_requires_an_initializer")

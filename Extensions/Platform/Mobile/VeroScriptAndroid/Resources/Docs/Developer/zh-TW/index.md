@@ -12,7 +12,6 @@ Android 要求 JDK 17、Gradle 8.11.1、AGP 8.9.2、SDK 35、NDK 28.2.13676358 �
 
 [使用者文件](../../User/zh-TW/index.md)
 
-
 ## 行動資源與本地化
 
 公共行動目錄清單、部署路徑和明確載入流程統一維護在 [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/zh-TW/index.md#mobile-localization)。

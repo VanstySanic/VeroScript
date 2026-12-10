@@ -249,6 +249,11 @@ namespace VeroScript::Sdl3
 			return {};
 		}
 		Runtime->bEventsInitialized = true;
+		const std::uint32_t WakeType = SDL_RegisterEvents(1);
+		if (WakeType != static_cast<std::uint32_t>(-1))
+		{
+			Runtime->WakeEventType = WakeType;
+		}
 		SharedRuntime = Runtime;
 		SharedOwnerThread = Runtime->OwnerThread;
 		Error.clear();

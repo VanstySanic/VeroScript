@@ -1032,7 +1032,7 @@ namespace VeroScript
 				if (bArgIsRef)
 				{
 					const bool bMutableRef = !(ArgumentIndex < BaseMethod->Parameters.size() && BaseMethod->Parameters[ArgumentIndex].bIsConst);
-					if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, MethodCall.Location))
+					if (!ParamType.empty() && !ValidateRefArgumentType(ParamType, Argument, MethodCall.Location, !bMutableRef))
 					{
 						return false;
 					}
@@ -2914,9 +2914,12 @@ namespace VeroScript
 			const std::string DeclaredType = SubstituteTypeName(Field.TypeName);
 			FieldDesc.DeclaredTypeName = QualifyTypeName(
 			    DeclaredType, OwnerModulePath);
-			FieldDesc.TypeName = QualifyTypeName(
+			const std::string RawFieldType = QualifyTypeName(
 			    NormalizeTypeAlias(FieldDesc.DeclaredTypeName, OwnerModulePath),
 			    OwnerModulePath);
+			const auto FieldNorm = NormalizeTypeQualifiers(RawFieldType, Field.bIsConst, OwnerModulePath);
+			FieldDesc.DeclaredTypeName.assign(Runtime::StripTrailingConstQualifier(FieldDesc.DeclaredTypeName));
+			FieldDesc.TypeName = FieldNorm.ValueType();
 			if (!Field.DefaultValue && !Field.bAllowUninitializedHostStruct && ActiveBindings)
 			{
 				const auto RequireHostStructInit = [&](const std::string& HostTypeName) -> bool
@@ -2953,7 +2956,7 @@ namespace VeroScript
 			CurrentOwnerTypeLinkage = OwnTypeName;
 			CurrentAccessFunctionLinkage = OwnTypeName + "::@initializer";
 			FieldDesc.bIsMutable = Field.bIsMutable;
-			FieldDesc.bIsConst = Field.bIsConst;
+			FieldDesc.bIsConst = FieldNorm.bSlotConst;
 			FieldDesc.bConstexpr = Field.bConstexpr;
 			FieldDesc.Access = Field.Access;
 			const bool FieldCompiled = !bCompileFieldDefaults || CompileFieldDefault(Field, FieldDesc);

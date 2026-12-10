@@ -5193,7 +5193,7 @@ namespace VeroScript::CppFrontend
 							Result.VeroType.push_back(',');
 						}
 						Result.VeroType += Type.TemplateArguments[Index].bConst
-						    ? "readonly<" + Argument.VeroType + ">"
+						    ? "const " + Argument.VeroType
 						    : Argument.VeroType;
 					}
 					Result.VeroType.push_back('>');
@@ -5297,7 +5297,7 @@ namespace VeroScript::CppFrontend
 				}
 				if (Type.TemplateArguments[Index].bConst)
 				{
-					Value += "readonly<" + Argument.VeroType + ">";
+					Value += "const " + Argument.VeroType;
 				}
 				else
 				{

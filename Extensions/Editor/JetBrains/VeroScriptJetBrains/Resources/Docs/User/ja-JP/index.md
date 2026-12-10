@@ -69,7 +69,6 @@ attach/domain は任意の期待 ID を指定でき、ローカル Runtime/フ�
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/ja-JP/debugging.md)
 
-
 ## 管理対象メモリ
 
 対応する最新の Runtime ツールを使用すると、`std::memory` の補完、ホバー、セマンティック着色は LSP が提供します。デバッグの一時停止中に変数またはウォッチの buffer や view を展開すると、`[byte_length]`、buffer の `[object_id]`、利用可能なアドレスを確認できます。検査項目は読み取り専用で、アドレスは一時的な観測値です。プラグインは任意のメモリ読み書きを提供しません。実行を再開すると変数参照は失効するため、次の停止位置で再度展開してください。

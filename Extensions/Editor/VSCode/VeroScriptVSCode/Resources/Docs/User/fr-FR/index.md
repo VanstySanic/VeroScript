@@ -50,7 +50,6 @@ Le point hôte doit prendre en charge l’attachement à un domaine actif ; sino
 
 Pause, pas à pas, évaluation, points conditionnels et modification des variables dépendent des fonctions de l’hôte. Une requête non prise en charge signale une erreur. Les points ordinaires restent disponibles. Arrêter/déconnecter termine la connexion de débogage ; demandez à l’application hôte d’annuler le script si nécessaire.
 
-
 ## Module JIT optionnel
 
 Runtime et les backends JIT sont distribués séparément. veroscript.run.jitBackendPath permet de fixer un fichier de bibliothèque ou répertoire compatible pour l’exécution normale. Vide, il omet le chemin CLI et hérite du choix de l’environnement de modules : sans choix configuré, la valeur par défaut est auto. Si JIT est désactivé ou sans candidat automatique utilisable, mixed utilise VM et jit forcé échoue avant l’exécution. Une tâche peut remplacer jitBackendPath ; une chaîne vide efface la sélection héritée. Les chemins relatifs partent de l’espace de travail ou du dossier source, indépendamment de cwd, et acceptent les variables de chemin d’exécution. Vérification, LSP et débogage VM local ne chargent pas ce module ; launch/attach refusent jitBackendPath. Un domaine utilise le choix de son hôte. Le chargeur natif gère les répertoires et l’ABI ; jitCapability de LSP/DAP décrit le contrat du cœur, pas un moteur installé.

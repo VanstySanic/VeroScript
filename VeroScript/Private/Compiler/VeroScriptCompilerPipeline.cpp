@@ -201,6 +201,7 @@ namespace VeroScript
 		NamespaceLookup.reset();
 		ActiveImportIndex = &ImportIndex;
 		ConstantBranchState = std::make_shared<FConstantBranchState>(Program);
+		ActiveDefiniteAssignment.reset();
 		IndexSourceDeclarations(Program);
 		RegisteredTypeIndices.clear();
 		IndexedTypeModule = nullptr;

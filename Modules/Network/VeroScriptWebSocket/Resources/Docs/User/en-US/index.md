@@ -16,7 +16,6 @@ Shared frontend installation and backend-selection rules are specified in [Netwo
 
 [Network](../../../../../VeroScriptNetwork/Resources/Docs/User/en-US/index.md)
 
-
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/en-US/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/en-US/index.md)
 
 <!-- docs-navigation -->

@@ -49,6 +49,12 @@ namespace VeroScript
 #endif
 		ETextReadFusion TryFuseTextRead(FValue& Value, FCallFrame& Frame,
 		    const std::vector<std::uint8_t>& Code, bool AllowWrapper);
+		template <bool bGoverned, bool bBatchArithmetic>
+#if defined(_MSC_VER) && defined(_M_X64)
+		__declspec(code_seg(".vstext"))
+#endif
+		ETextReadFusion TryFuseShortStringCall(const FValue& Value, FCallFrame& Frame,
+		    const std::vector<std::uint8_t>& Code, bool AllowWrapper);
 #if defined(_MSC_VER) && defined(_M_X64)
 		__declspec(code_seg(".vstext"))
 #endif
@@ -63,6 +69,32 @@ namespace VeroScript
 		std::uint16_t FindFieldIndex(FCallFrame& Frame, std::uint16_t TypeIndex, std::uint16_t NameIndex) const;
 		// Keep diagnostic string construction outside the dispatch function.
 		void ReportError(const char* Message, const FSourceLocation& Location = {});
+		template <bool bBatchArithmetic>
+		bool CanFuseGovernedInstructions(std::uint64_t ExtraUnits)
+		{
+			if (State.GetExecutionCleanup() || State.GetResetRequiredFlag())
+			{
+				return false;
+			}
+			if constexpr (!bBatchArithmetic)
+			{
+				if (State.HasExternalExecutionCheck())
+				{
+					return false;
+				}
+				const auto& Control = State.GetExecutionControl();
+				if (Control && Control->IsCancellationRequested())
+				{
+					return false;
+				}
+				const auto Deadline = std::min(State.GetExecutionGovernance().Deadline, State.GetExternalExecutionDeadline());
+				if (Deadline != std::chrono::steady_clock::time_point::max() && std::chrono::steady_clock::now() >= Deadline)
+				{
+					return false;
+				}
+			}
+			return State.GetExecutionGovernance().Charge(ExtraUnits, State.GetExecutionLimits().MaxInstructions);
+		}
 		template <bool bBatchArithmetic>
 		bool CheckExecutionStep(const FBytecodeFunction* Function, std::size_t Offset)
 		{

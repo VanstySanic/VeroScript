@@ -20,12 +20,13 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
 from veroscript_paths import module_root
-from veroscript_products import (MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES,
+from veroscript_products import (MOBILE_LANGUAGE_BUSINESSES, MOBILE_PRODUCTS, MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES,
 	MODULE_BUSINESSES, target_businesses, verify_functional_payload)
 from veroscript_release import (archive_entries, archive_tree, digest, linked_path,
 	MOBILE_TARGETS, safe_member, scratch_directory, source_native_version, version, write_manifest)
@@ -560,6 +561,154 @@ def verify_python_sdk(root: Path, target: str, native_version: str, repo: Path |
 	return minor
 
 
+def verify_android_zip_alignment(path: Path, *, min_sdk: int = 26) -> dict:
+	"""Verify 16 KiB ELF LOAD alignment and 16 KiB ZIP data-offset alignment for uncompressed .so files."""
+	raw = path.read_bytes()
+	identities = {}
+	with zipfile.ZipFile(path) as archive:
+		for info in archive.infolist():
+			if info.is_dir() or not info.filename.endswith('.so'):
+				continue
+			parts = info.filename.split('/')
+			if len(parts) != 3 or parts[0] not in {'lib', 'jni'} or parts[1] not in {'arm64-v8a', 'x86_64'}:
+				continue
+			abi = parts[1]
+			data = archive.read(info)
+			identity = verify_android_elf(data, abi, min_sdk=min_sdk)
+			aligned = None
+			if info.compress_type == zipfile.ZIP_STORED:
+				offset = info.header_offset
+				if offset + 30 > len(raw) or raw[offset:offset + 4] != b'PK\x03\x04':
+					raise ValueError(f'Invalid ZIP local file header for {info.filename}')
+				fname_len, extra_len = struct.unpack_from('<HH', raw, offset + 26)
+				data_offset = offset + 30 + fname_len + extra_len
+				if data_offset % 16384 != 0:
+					raise ValueError(
+						f'Uncompressed Android native library {info.filename} is not 16 KiB aligned '
+						f'(data offset {data_offset}, remainder {data_offset % 16384})'
+					)
+				aligned = data_offset
+			identities[info.filename] = {**identity, 'zipStoredDataOffset': aligned}
+	if not identities:
+		raise ValueError(f'No Android native libraries found in {path.name}')
+	return identities
+
+
+def verify_visualbasic_mobile_package(path: Path, release_version: str, *, csharp_version: str | None = None) -> tuple[str, ...]:
+	"""Audit cross-target VeroScript.VisualBasic NuGet for desktop + net10.0-android/ios."""
+	expected_csharp = csharp_version or release_version
+	if path.name != f'VeroScript.VisualBasic.{release_version}.nupkg':
+		raise ValueError('Visual Basic mobile NuGet filename/version mismatch')
+	with tempfile.TemporaryDirectory(prefix='vero-vb-mobile-audit-') as temporary:
+		root = Path(temporary)
+		extract_archive(path, root)
+		assemblies = list((root / 'lib').glob('*/VeroScriptVisualBasic.dll'))
+		frameworks = [p.parent.name for p in assemblies]
+		if not csharp_frameworks(frameworks) or not all(managed_assembly(p.read_bytes()) for p in assemblies):
+			raise ValueError('Visual Basic mobile NuGet requires complete net8.0, net9.0, Android and iOS managed assemblies')
+		nuspecs = list(root.glob('*.nuspec'))
+		if len(nuspecs) != 1:
+			raise ValueError('Missing Visual Basic mobile NuGet metadata')
+		document = ET.fromstring(nuspecs[0].read_bytes())
+		groups = [node for node in document.iter() if node.tag.split('}')[-1] == 'group']
+		group_frameworks = {group.get('targetFramework', '') for group in groups}
+		if group_frameworks != set(frameworks):
+			raise ValueError('Visual Basic mobile NuGet dependency groups disagree with packaged assemblies')
+		for group in groups:
+			pins = {node.get('id'): node.get('version') for node in group if node.get('id') == 'VeroScript.CSharp'}
+			if pins != {'VeroScript.CSharp': f'[{expected_csharp}]'}:
+				raise ValueError(f'Visual Basic mobile NuGet must pin same-version VeroScript.CSharp [{expected_csharp}]')
+		if not (root / 'LICENSE').is_file():
+			raise ValueError('Missing Visual Basic mobile NuGet LICENSE')
+		return tuple(sorted(frameworks))
+
+
+def verify_react_native_mobile_package(path: Path, release_version: str) -> dict:
+	"""Audit the single shared JavaScript/TypeScript React Native mobile npm artifact."""
+	if path.name != f'veroscript-react-native-{release_version}.tgz':
+		raise ValueError('React Native mobile npm filename/version mismatch')
+	required_members = (
+		'package/package.json',
+		'package/LICENSE',
+		'package/src/NativeVeroScript.ts',
+		'package/src/index.ts',
+		'package/cpp/VeroScriptMobileBridge.h',
+		'package/cpp/VeroScriptMobileBridge.cpp',
+		'package/android/CMakeLists.txt',
+		'package/android/build.gradle',
+		'package/VeroScriptReactNative.podspec',
+		'package/ios/VeroScriptReactNative.mm',
+	)
+	with tarfile.open(path, 'r:gz') as archive:
+		members = {m.name: m for m in archive.getmembers() if m.isfile()}
+		for name in required_members:
+			if name not in members or members[name].size == 0:
+				raise ValueError(f'Missing required React Native mobile package member: {name}')
+		pkg = json.loads(archive.extractfile(members['package/package.json']).read().decode('utf-8'))
+	if pkg.get('name') != 'veroscript-react-native' or pkg.get('version') != release_version or pkg.get('license') != 'MIT':
+		raise ValueError('Invalid React Native mobile npm package metadata')
+	mobile = pkg.get('veroscriptMobile', {})
+	if (mobile.get('host') != 'react-native'
+			or mobile.get('executionBackend') != 'vm'
+			or mobile.get('minimumAndroidApi') != 26
+			or set(mobile.get('sharedLanguages', ())) != {'JavaScript', 'TypeScript'}):
+		raise ValueError('Invalid veroscriptMobile contract in React Native package.json')
+	return mobile
+
+
+def mobile_language_contract(business: str, target: str, release_version: str) -> dict:
+	"""Describe the mobile distribution contract for each of the 5 language businesses."""
+	if business in {'JavaScript', 'TypeScript'}:
+		return {
+			'business': business,
+			'target': target,
+			'artifact': f'veroscript-react-native-{release_version}.tgz',
+			'sharedWith': 'TypeScript' if business == 'JavaScript' else 'JavaScript',
+			'host': 'react-native',
+			'minimumAndroidApi': 26,
+			'minimumIosVersion': '15.1',
+			'executionBackend': 'vm',
+			'desktopToolsSeparate': business == 'TypeScript',
+		}
+	if business == 'Lua':
+		return {
+			'business': business,
+			'target': target,
+			'artifact': f'VeroScriptLuaMobileSDK-{release_version}-{target}.zip',
+			'host': 'puc-lua-5.4-static',
+			'minimumAndroidApi': 26,
+			'minimumIosVersion': '15.0',
+			'executionBackend': 'vm',
+		}
+	if business == 'Rust':
+		return {
+			'business': business,
+			'target': target,
+			'artifacts': [
+				f'VeroScriptRustSDK-{release_version}-any.zip',
+				f'veroscript-{release_version}.crate',
+				f'veroscript-sys-{release_version}.crate',
+				f'veroscript-rust-tools-{release_version}.crate',
+			],
+			'mobileNativeDependency': f'VeroScriptInteropMobileSDK-{release_version}-{target}.zip',
+			'minimumAndroidApi': 26,
+			'minimumIosVersion': '15.0',
+			'executionBackend': 'vm',
+		}
+	if business == 'VisualBasic':
+		return {
+			'business': business,
+			'target': target,
+			'artifact': f'VeroScript.VisualBasic.{release_version}.nupkg',
+			'optionalSymbols': f'VeroScript.VisualBasic.{release_version}.snupkg',
+			'mobileNativeDependency': f'VeroScript.CSharp.{release_version}.nupkg',
+			'minimumAndroidApi': 26,
+			'minimumIosVersion': '15.0',
+			'executionBackend': 'vm',
+		}
+	raise ValueError('Not a mobile language business: ' + business)
+
+
 def artifact_names(business: str, target: str, release_version: str) -> list[str]:
 	if target not in MOBILE_TARGETS or business not in target_businesses(target, optional=True):
 		raise ValueError('Unsupported mobile artifact business/target')
@@ -569,6 +718,19 @@ def artifact_names(business: str, target: str, release_version: str) -> list[str
 		return [f'VeroScript.CSharp.{release_version}.nupkg']
 	if business == 'Jit' and target == 'android':
 		return [f'vs-asmjit-{release_version}-android.aar']
+	if business in {'JavaScript', 'TypeScript'}:
+		return [f'veroscript-react-native-{release_version}.tgz']
+	if business == 'Lua':
+		return [f'VeroScriptLuaMobileSDK-{release_version}-{target}.zip']
+	if business == 'Rust':
+		return [
+			f'VeroScriptRustSDK-{release_version}-any.zip',
+			f'veroscript-{release_version}.crate',
+			f'veroscript-sys-{release_version}.crate',
+			f'veroscript-rust-tools-{release_version}.crate',
+		]
+	if business == 'VisualBasic':
+		return [f'VeroScript.VisualBasic.{release_version}.nupkg']
 	return [f'VeroScriptPythonMobile-{release_version}-{target}-cp{minor.replace(".", "")}.zip' for minor in MOBILE_PYTHON_VERSIONS]
 
 
@@ -577,6 +739,8 @@ def optional_artifact_names(business: str, target: str, release_version: str) ->
 	if business in MODULE_BUSINESSES:
 		from veroscript_module_symbols import symbol_archive_name
 		return [symbol_archive_name(business, release_version, target)]
+	if business == 'VisualBasic':
+		return [f'VeroScript.VisualBasic.{release_version}.snupkg']
 	if business != 'CSharp':
 		return []
 	from veroscript_csharp_packages import PACKAGE_IDS
@@ -620,6 +784,15 @@ def artifact_build_id(items) -> str:
 	return values[0] if len(values) == 1 else hashlib.sha256(''.join(values).encode()).hexdigest()
 
 
+def _mobile_artifact_businesses(path: str, selected) -> tuple[str, ...]:
+	from veroscript_business_release import artifact_business
+	name = Path(path).name
+	if name.startswith('veroscript-react-native-') and name.endswith('.tgz'):
+		owners = tuple(business for business in ('JavaScript', 'TypeScript') if business in selected)
+		return owners or ('JavaScript',)
+	return (artifact_business(path),)
+
+
 def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, businesses=None, partial_businesses=None) -> dict:
 	from veroscript_business_release import artifact_business
 	target = manifest['target']
@@ -652,14 +825,15 @@ def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, busi
 			raise ValueError('Mobile native version does not match the source release')
 	groups = {business: [] for business in selected}
 	for item in manifest['artifacts']:
-		business = artifact_business(item['path'])
-		if business not in groups:
+		owners = _mobile_artifact_businesses(item['path'], groups)
+		if not owners or any(owner not in groups for owner in owners):
 			raise ValueError('Unexpected mobile release artifact owner')
 		name = Path(item['path']).name
-		symbol = business in MODULE_BUSINESSES and name in optional_artifact_names(business, target, versions[business])
-		if item['path'] != ('symbols/' if symbol else 'mobile/') + name:
-			raise ValueError('Unexpected mobile release artifact route')
-		groups[business].append(item)
+		for business in owners:
+			symbol = business in MODULE_BUSINESSES and name in optional_artifact_names(business, target, versions[business])
+			if item['path'] != ('symbols/' if symbol else 'mobile/') + name:
+				raise ValueError('Unexpected mobile release artifact route')
+			groups[business].append(item)
 	for business, items in groups.items():
 		v = versions[business]
 		native_version = native_versions[business]
@@ -683,6 +857,34 @@ def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, busi
 						raise ValueError('C# companion package identity/version mismatch')
 					verify_functional_payload(checked_zip_entries(path, max_entry_bytes=4096))
 					artifact_support(path, item['path'], 'CSharp', 'any')
+			continue
+		if business in {'JavaScript', 'TypeScript'}:
+			for item in items:
+				verify_react_native_mobile_package(root / item['path'], v)
+			continue
+		if business == 'VisualBasic':
+			package = root / 'mobile' / next(iter(expected))
+			verify_visualbasic_mobile_package(package, v, csharp_version=versions.get('CSharp'))
+			for item in items:
+				if Path(item['path']).name == f'VeroScript.VisualBasic.{v}.snupkg':
+					entries = checked_zip_entries(root / item['path'], max_entry_bytes=4096)
+					if not any(name.endswith('.pdb') for name in entries):
+						raise ValueError('Missing Visual Basic mobile NuGet debug symbols')
+			continue
+		if business == 'Lua':
+			for item in items:
+				verify_functional_payload(checked_zip_entries(root / item['path']))
+			continue
+		if business == 'Rust':
+			for item in items:
+				path = root / item['path']
+				if path.suffix == '.zip':
+					verify_functional_payload(checked_zip_entries(path))
+				else:
+					with tarfile.open(path, 'r:gz') as archive:
+						members = {m.name: m for m in archive.getmembers() if m.isfile()}
+						if not any(name.endswith('/Cargo.toml') and member.size > 0 for name, member in members.items()):
+							raise ValueError(f'Missing Cargo.toml in mobile Rust crate: {path.name}')
 			continue
 		for item in items:
 			path = root / item['path']
@@ -772,6 +974,21 @@ def stage_mobile_candidate(repo: Path, stage: Path, config: dict, target: str, i
 					output.parent.mkdir(parents=True, exist_ok=True)
 					shutil.copy2(source, output)
 				continue
+			if business in MOBILE_LANGUAGE_BUSINESSES:
+				required = set(artifact_names(business, target, v))
+				allowed = required | set(optional_artifact_names(business, target, v))
+				names = [path.name for path in paths]
+				if not required.issubset(names) or not set(names).issubset(allowed) or len(names) != len(set(names)):
+					raise ValueError(f'Expected correctly versioned mobile {business} artifacts')
+				for source in paths:
+					output = stage / 'mobile' / source.name
+					output.parent.mkdir(parents=True, exist_ok=True)
+					if output.exists():
+						if digest(output) != digest(source):
+							raise ValueError(f'Conflicting shared mobile artifact input: {source.name}')
+					else:
+						shutil.copy2(source, output)
+				continue
 			if business in SDK_PREFIXES and len(paths) != 1:
 				raise ValueError('Expected exactly one native mobile SDK')
 			for source in paths:
@@ -829,8 +1046,7 @@ def stage_mobile_candidate(repo: Path, stage: Path, config: dict, target: str, i
 		from veroscript_module_symbols import assemble_module_symbol_inputs
 		symbol_result = assemble_module_symbol_inputs(repo, stage, config['businesses'], target, module_symbol_inputs, tools=module_symbol_tools)
 	items = [{'path': p.relative_to(stage).as_posix(), 'sha256': digest(p)} for p in sorted(stage.rglob('*')) if p.is_file()]
-	from veroscript_business_release import artifact_business
-	ids = {business: artifact_build_id([item for item in items if artifact_business(item['path']) == business]) for business in inputs}
+	ids = {business: artifact_build_id([item for item in items if business in _mobile_artifact_businesses(item['path'], inputs)]) for business in inputs}
 	write_manifest(stage, config['nativeVersion'], target, artifact_build_id(items), business_versions=config['businesses'], native_version=config['nativeVersion'])
 	path = stage / 'release-manifest.json'
 	manifest = json.loads(path.read_text(encoding='utf-8'))

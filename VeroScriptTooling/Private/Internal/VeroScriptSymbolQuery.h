@@ -30,10 +30,19 @@ namespace VeroScript::Tooling
 namespace VeroScript::Tooling::Detail
 {
 	struct FSemanticQuerySnapshot;
+	struct FSemanticQueryView
+	{
+		const FProgram* Program = nullptr;
+		const FDocumentSymbolResult* Symbols = nullptr;
+		const FPreprocessLineMap* LineMap = nullptr;
+	};
 	bool IsSemanticQuerySnapshotCurrent(const std::shared_ptr<const FSemanticQuerySnapshot>& Snapshot);
 	bool IsSemanticQuerySnapshotCacheable(const std::shared_ptr<const FSemanticQuerySnapshot>& Snapshot);
 	const FProgram* FindSemanticQueryProgram(std::string_view Source, std::string_view FileLabel,
 	    const std::shared_ptr<const FModuleEnvironment>& Environment);
+	bool TryGetSemanticQueryView(std::string_view Source, std::string_view FileLabel,
+	    const std::shared_ptr<const FModuleEnvironment>& Environment, FSemanticQueryView& OutView);
+	bool TryGetSemanticQueryView(const FSemanticQuerySnapshot& Snapshot, FSemanticQueryView& OutView);
 	const FProgram* FindDocumentOutlineProgram(const VeroScriptWorkspace& Workspace,
 	    std::string_view Source, std::string_view FileLabel);
 	/**
@@ -78,6 +87,9 @@ namespace VeroScript::Tooling::Detail
 		// The parsed declaration header bounds the local's name token. Statement
 		// Location may refer to `const`/`static`/the type rather than that name.
 		FSourceRange DeclarationRange;
+		// Formatted template header (`template<...>`) for generic type aliases,
+		// kept separate from raw target Detail used by type resolution.
+		std::string TemplateHeader;
 	};
 
 	// One protocol request observes only the accepted program used for its hits.

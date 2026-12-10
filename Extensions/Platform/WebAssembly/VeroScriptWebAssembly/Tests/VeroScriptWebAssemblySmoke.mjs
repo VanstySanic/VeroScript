@@ -1235,8 +1235,8 @@ int main()
 {
     (void)touch();
     const Token token(38);
-    readonly<int> published = token.bump();
-    double exact = (double)published.get();
+    const int published = token.bump();
+    double exact = (double)published;
     optional<int> restored = try_cast<int>(exact);
     if (!restored.has_value() || DiscardCalls != 1) return -1;
     Token converted = (Token)restored.get();

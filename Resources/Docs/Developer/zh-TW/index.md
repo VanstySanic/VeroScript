@@ -101,7 +101,7 @@ User 中的相對連結應落在 User 檢視、Tutorials 或已登記的配套�
 | 類別 | 參考文件 |
 | --- | --- |
 | 語言與工具 | [VeroScript](../../../../VeroScript/Resources/Docs/Developer/zh-TW/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/Developer/zh-TW/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/Developer/zh-TW/index.md) |
-| 宿主 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-TW/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/zh-TW/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/zh-TW/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/zh-TW/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-TW/index.md) |
+| 宿主 SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-TW/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/zh-TW/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/Developer/zh-TW/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/zh-TW/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/Developer/zh-TW/index.md) · [語言配接模組](source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-TW/index.md) |
 | 執行引擎 | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/Developer/zh-TW/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/Developer/zh-TW/index.md) |
 | 套件與應用程式 | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/Developer/zh-TW/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/Developer/zh-TW/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/Developer/zh-TW/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/Developer/zh-TW/index.md) |
 | 編輯器 | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/Developer/zh-TW/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/Developer/zh-TW/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/Developer/zh-TW/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/Developer/zh-TW/index.md) |
@@ -119,7 +119,7 @@ All 和 User 均只出版現行文件。History 目錄、舊計畫和驗收快�
 
 模組根 README 介紹用途、關聯模組、文件和授權入口；Resources/Docs/README 負責語言切換及讀者導覽，也是整合出版使用的入口。完整使用說明歸 User，架構、建置和驗證歸 Developer，分步驟教學歸 Tutorials。語言工具子模組連結到所屬工具組的文件正本。入口保持簡短，檔案移動時同步相對連結，不在 README 維護另一份完整手冊或驗收記錄。
 
-[原始碼語言配接模組維護](source-adapters.md)
+[原始碼語言配接模組維護](source-adapters.md) · [版本與契約規範](version-contracts.md)
 
 <!-- docs-navigation -->
 

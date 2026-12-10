@@ -56,7 +56,60 @@ namespace VeroScript::Platform
 			Error = "platform.invalid_controller: invalid identity, control, value or layout";
 			return false;
 		}
-		if (Event.Type <= EEventType::None || Event.Type > EEventType::MouseLeft ||
+		const bool bDrop = Event.Type >= EEventType::DropPosition && Event.Type <= EEventType::DropCancelled;
+		if (bDrop)
+		{
+			if (Event.DeviceKind != EInputDeviceKind::Unknown || Event.DeviceId || Event.PointerId ||
+				!std::isfinite(Event.X) || !std::isfinite(Event.Y))
+			{
+				Error = "platform.invalid_event: invalid drop metadata or coordinates";
+				return false;
+			}
+			if (Event.Type == EEventType::DropPosition)
+			{
+				if (!Event.WindowId || !Event.bHasPosition || !Event.Paths.empty() || !Event.Text.empty())
+				{
+					Error = "platform.invalid_event: drop position requires a target window and confirmed coordinates";
+					return false;
+				}
+			}
+			else if (Event.Type == EEventType::DropFiles)
+			{
+				if (Event.Paths.empty() || (!Event.WindowId && Event.bHasPosition) || !Event.Text.empty())
+				{
+					Error = "platform.invalid_event: drop files requires non-empty paths";
+					return false;
+				}
+				for (const auto& Path : Event.Paths)
+				{
+					if (Path.empty() || Path.find('\0') != std::string::npos)
+					{
+						Error = "platform.invalid_event: drop file path is empty or contains NUL";
+						return false;
+					}
+				}
+			}
+			else if (Event.Type == EEventType::DropText)
+			{
+				if (!Event.WindowId || Event.Text.empty() || Event.Text.find('\0') != std::string::npos ||
+					!Event.Paths.empty())
+				{
+					Error = "platform.invalid_event: drop text requires a target window and non-empty text";
+					return false;
+				}
+			}
+			else if (Event.Type == EEventType::DropCancelled)
+			{
+				if (!Event.WindowId || Event.bHasPosition || !Event.Paths.empty() || !Event.Text.empty())
+				{
+					Error = "platform.invalid_event: drop cancel requires a target window and empty payload";
+					return false;
+				}
+			}
+			Error.clear();
+			return true;
+		}
+		if (Event.Type <= EEventType::None || Event.Type > EEventType::DropCancelled ||
 			((Event.Type == EEventType::MouseEntered || Event.Type == EEventType::MouseLeft) &&
 			 (!Event.WindowId || Event.DeviceId || Event.PointerId || Kind != EInputDeviceKind::Mouse ||
 			  Event.PointerKind != EPointerKind::Mouse)) ||
@@ -70,6 +123,7 @@ namespace VeroScript::Platform
 			((Event.Type == EEventType::PointerDown || Event.Type == EEventType::PointerUp) &&
 			 Kind == EInputDeviceKind::Mouse && (Event.Button < 1 || Event.Button > 32)) ||
 			Event.ScanCode < 0 || Event.ScanCode > 65535 || Event.DeviceName.find('\0') != std::string::npos ||
+			!Event.Paths.empty() || Event.bHasPosition ||
 			(Event.PointerKind != EPointerKind::Mouse && Event.PointerKind != EPointerKind::Touch) ||
 			!std::isfinite(Event.X) || !std::isfinite(Event.Y) || !std::isfinite(Event.DeltaX) ||
 			!std::isfinite(Event.DeltaY) || !std::isfinite(Event.Pressure) || Event.Pressure < 0 ||
@@ -80,6 +134,70 @@ namespace VeroScript::Platform
 		{
 			Error = "platform.invalid_event: invalid type, coordinates, pressure, or selection";
 			return false;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool ValidateFileDialogOptions(const FFileDialogOptions& Options, std::string& Error)
+	{
+		if (Options.Kind > EFileDialogKind::OpenFolder)
+		{
+			Error = "platform.invalid_file_dialog: unknown file dialog kind";
+			return false;
+		}
+		if (Options.Title.find('\0') != std::string::npos ||
+			Options.DefaultLocation.find('\0') != std::string::npos ||
+			Options.AcceptLabel.find('\0') != std::string::npos ||
+			Options.CancelLabel.find('\0') != std::string::npos)
+		{
+			Error = "platform.invalid_file_dialog: option text contains NUL";
+			return false;
+		}
+		if (Options.Kind == EFileDialogKind::SaveFile && Options.bAllowMultiple)
+		{
+			Error = "platform.invalid_file_dialog: save dialog does not allow multiple selection";
+			return false;
+		}
+		for (const auto& Filter : Options.Filters)
+		{
+			if (Filter.Name.empty() || Filter.Pattern.empty() ||
+				Filter.Name.find('\0') != std::string::npos ||
+				Filter.Pattern.find('\0') != std::string::npos)
+			{
+				Error = "platform.invalid_file_dialog: filter name and pattern must be non-empty without NUL";
+				return false;
+			}
+			if (Filter.Pattern != "*")
+			{
+				std::size_t Start = 0;
+				while (Start <= Filter.Pattern.size())
+				{
+					const auto Sep = Filter.Pattern.find(';', Start);
+					const auto End = Sep == std::string::npos ? Filter.Pattern.size() : Sep;
+					if (End == Start)
+					{
+						Error = "platform.invalid_file_dialog: filter pattern contains an empty extension";
+						return false;
+					}
+					for (std::size_t Index = Start; Index < End; ++Index)
+					{
+						const unsigned char Ch = static_cast<unsigned char>(Filter.Pattern[Index]);
+						const bool bValid = (Ch >= '0' && Ch <= '9') || (Ch >= 'A' && Ch <= 'Z') ||
+							(Ch >= 'a' && Ch <= 'z') || Ch == '_' || Ch == '-' || Ch == '.';
+						if (!bValid)
+						{
+							Error = "platform.invalid_file_dialog: filter pattern contains an invalid character";
+							return false;
+						}
+					}
+					if (Sep == std::string::npos)
+					{
+						break;
+					}
+					Start = Sep + 1;
+				}
+			}
 		}
 		Error.clear();
 		return true;
@@ -185,6 +303,26 @@ namespace VeroScript::Platform
 	{
 		Error = "platform.unsupported_rumble: controller feedback is unavailable";
 		return false;
+	}
+
+	bool IService::ShowFileDialog(std::uint64_t, const FFileDialogOptions&, std::uint64_t&, std::string& Error)
+	{
+		Error = "platform.unsupported_file_dialog: native file dialogs are unavailable";
+		return false;
+	}
+
+	bool IService::PollFileDialogResult(FFileDialogResult& Result, bool& bAvailable, std::string& Error)
+	{
+		Result = {};
+		bAvailable = false;
+		Error.clear();
+		return true;
+	}
+
+	bool IService::CancelFileDialogRequests(std::uint64_t, std::string& Error)
+	{
+		Error.clear();
+		return true;
 	}
 
 }

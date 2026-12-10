@@ -186,6 +186,125 @@ def windows_long_paths(args, root):
 	assert windows_path_width(materialized.parent) < 248 <= windows_path_width(imported)
 
 
+def locked_provisioning_and_matrix(args, root, component):
+	"""Verify all 4 Runtime x Dependency combos and first-run locked provisioning via CLI/Runtime/Launcher."""
+	pkg_src = root / "locked-pkg-src"
+	pkg_src.mkdir()
+	(pkg_src / "math_mod.vs").write_text("export int locked_answer() { return 42; }\n", encoding="utf-8")
+	(pkg_src / "veroscript-package.json").write_text(json.dumps({
+		"format": "veroscript-package",
+		"formatVersion": "0.2.1",
+		"name": "cli-locked-math",
+		"version": "1.0.0",
+		"entries": {"modules": {"cli-locked-math": "math_mod.vs"}},
+	}), encoding="utf-8")
+	proj = root / "locked-cli-project"
+	(proj / "vendor").mkdir(parents=True)
+	archive = proj / "vendor" / "cli-locked-math.vspkg"
+	run(args.cli, "pack", pkg_src, "--output", archive, cwd=root)
+	(proj / "veroscript-project.json").write_text(json.dumps({
+		"format": "veroscript-project",
+		"formatVersion": "0.1.1",
+		"name": "locked-cli-app",
+		"version": "1.0.0",
+	}), encoding="utf-8")
+	run(args.cli, "install", "--path", proj, "--offline", "vendor/cli-locked-math.vspkg", cwd=proj)
+	(proj / "main.vs").write_text(
+		'import "cli-locked-math";\n'
+		'int main(string[] args) { assert(locked_answer() == 42); print("locked=42"); for (int64 i = 0; i < len(args); ++i) print("a=" + args[i]); return 17; }\n',
+		encoding="utf-8")
+	suffix = ".exe" if sys.platform == "win32" else ""
+	app_ref = {"target": "app", "output": "main"}
+	dep_ref = {"target": "deploy", "output": "main"}
+	build_cfg = {
+		"format": "veroscript-build",
+		"formatVersion": "0.1.1",
+		"platform": "host",
+		"defaultTargets": ["ext_ext_locked", "bundled_ext_locked", "bundled_bundled", "ext_bundled"],
+		"targets": {
+			"app": {"kind": "application", "entry": "main.vs", "packageName": "cli.locked.app",
+					"options": {"version": "1.0.0"}, "output": "app.vsapp"},
+			"deploy": {"kind": "deployment", "usage": ["runtime"], "output": "env"},
+			# 1. External Runtime + External Locked Dependencies (.vsapp)
+			"ext_ext_locked": {"kind": "bundle", "application": app_ref,
+							   "runtime": {"mode": "external"},
+							   "environment": {"mode": "external", "provision": "locked"},
+							   "layout": "vsapp", "output": "ext-ext-locked.vsapp"},
+			# 2. Bundled Runtime + External Locked Dependencies (directory + generated launcher)
+			"bundled_ext_locked": {"kind": "bundle", "application": app_ref,
+								   "runtime": {"mode": "bundled", "component": str(component)},
+								   "environment": {"mode": "external", "provision": "locked"},
+								   "launcher": {"mode": "generated", "output": "locked-launcher" + suffix},
+								   "layout": "directory", "output": "BundledExtLocked"},
+			# 3. Bundled Runtime + Bundled Dependencies (directory + generated launcher)
+			"bundled_bundled": {"kind": "bundle", "application": app_ref,
+								"runtime": {"mode": "bundled", "component": str(component)},
+								"environment": {"mode": "bundled", "artifact": dep_ref},
+								"launcher": {"mode": "generated", "output": "bb-launcher" + suffix},
+								"layout": "directory", "output": "BundledBundled"},
+			# 4. External Runtime + Bundled Dependencies (.vsapp)
+			"ext_bundled": {"kind": "bundle", "application": app_ref,
+							"runtime": {"mode": "external"},
+							"environment": {"mode": "bundled", "artifact": dep_ref},
+							"layout": "vsapp", "output": "ext-bundled.vsapp"},
+		},
+	}
+	(proj / "veroscript-build.json").write_text(json.dumps(build_cfg), encoding="utf-8")
+	built = artifacts(run(args.cli, "build", "--path", proj, "--json", cwd=root))
+	stdlib = component / "stdlib"
+	cache = root / "matrix-cache"
+	data_root = root / "matrix-data-root"
+
+	# Verify Bundled+Bundled and External+Bundled work completely offline with zero data_root writes.
+	out_bb = run(built["bundled_bundled"]["main"] / ("bb-launcher" + suffix),
+				 "--application-cache", cache, "--", "hello", cwd=root, expected=17)
+	assert out_bb.splitlines() == ["locked=42", "a=hello"], out_bb
+	out_eb = run(args.runtime, "--stdlib-path", stdlib, "--application-cache", cache,
+				 built["ext_bundled"]["main"], "--", "world", cwd=root, expected=17)
+	assert out_eb.splitlines() == ["locked=42", "a=world"], out_eb
+
+	# Verify read-only --check and --no-install NEVER write to data_root on unprovisioned locked app.
+	ext_locked = built["ext_ext_locked"]["main"]
+	run(args.runtime, "--check", "--offline", "--application-data-root", data_root,
+		"--stdlib-path", stdlib, ext_locked, cwd=root, expected=2)
+	assert not data_root.exists(), "--check must never write to data_root"
+	run(args.runtime, "--no-install", "--offline", "--application-data-root", data_root,
+		"--stdlib-path", stdlib, ext_locked, cwd=root, expected=2)
+	assert not data_root.exists(), "--no-install must never write to data_root"
+
+	# Cold offline launch via bundled launcher + bundled Runtime (with verified lockedProvisioning capability).
+	alt_cwd = root / "alt cwd"
+	alt_cwd.mkdir()
+	launcher_dir = built["bundled_ext_locked"]["main"]
+	relocated_dir = root / "搬移 launcher dir"
+	shutil.copytree(launcher_dir, relocated_dir)
+	out_cold = run(relocated_dir / ("locked-launcher" + suffix), "--offline",
+				   "--application-cache", cache, "--application-data-root", data_root,
+				   "--", "arg1", "中文", cwd=alt_cwd, expected=17)
+	assert out_cold.splitlines() == ["locked=42", "a=arg1", "a=中文"], out_cold
+
+	# Warm launch via external Runtime on relocated .vsapp reuses the exact same provisioned environment.
+	relocated_vsapp = root / "搬移容器" / "moved.vsapp"
+	relocated_vsapp.parent.mkdir(parents=True)
+	shutil.copy2(ext_locked, relocated_vsapp)
+	out_warm = run(args.runtime, "--offline", "--no-install", "--application-data-root", data_root,
+				   "--stdlib-path", stdlib, relocated_vsapp, "--", "warm", cwd=alt_cwd, expected=17)
+	assert out_warm.splitlines() == ["locked=42", "a=warm"], out_warm
+
+	# Read-only --check succeeds once provisioned!
+	run(args.runtime, "--check", "--offline", "--application-data-root", data_root,
+		"--stdlib-path", stdlib, relocated_vsapp, cwd=alt_cwd, expected=0)
+
+	# Manual recovery: --export-dependencies -> veroscript install --locked --offline -> --path <dir>.
+	exported = root / "manual-recovery-dir"
+	run(args.runtime, "--export-dependencies", exported, relocated_vsapp, cwd=root, expected=0)
+	assert (exported / "veroscript-project.json").is_file() and (exported / "veroscript.lock").is_file()
+	run(args.cli, "install", "--path", exported, "--locked", "--offline", cwd=root)
+	out_manual = run(args.runtime, "--path", exported, "--stdlib-path", stdlib,
+					 relocated_vsapp, "--", "manual", cwd=alt_cwd, expected=17)
+	assert out_manual.splitlines() == ["locked=42", "a=manual"], out_manual
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("--cli", required=True, type=Path)
@@ -479,6 +598,7 @@ export int answer() {
 		resource.write_bytes(b"tampered resource")
 		build_resource(expected=2)
 		assert hashlib.sha256(repacked.read_bytes()).hexdigest() == release_digest
+	locked_provisioning_and_matrix(args, root, component)
 	owned = root.resolve()
 	if owned.parent != args.work or not owned.name.startswith("应用 build-"):
 		raise AssertionError("test cleanup escaped its exclusively created directory")

@@ -9,7 +9,7 @@
 		<LangVersion>12.0</LangVersion>
 		<RootNamespace>VeroScript.CSharpBindGen</RootNamespace>
 		<AssemblyName>VeroScriptCSharpBindGen</AssemblyName>
-		<VersionPrefix>0.4.1</VersionPrefix>
+		<VersionPrefix>0.5.1</VersionPrefix>
 		<PackageId>VeroScript.CSharpBindGen</PackageId>
 		<Title>VeroScript C# Binding Generator</Title>
 		<Description>Generates VeroScript binding catalog metadata from C# declarations.</Description>

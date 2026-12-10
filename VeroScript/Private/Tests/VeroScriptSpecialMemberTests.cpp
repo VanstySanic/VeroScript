@@ -1174,9 +1174,9 @@ struct S{int value=0;S(int x){value=x;}S(const S& source)=default;S& operator=(c
 void main(){S source=S(7);handle<S> boxed=handle<S>(source);print(boxed.value.value);}
 )",
 	    "7\n");
-	Ok &= Run("readonly payload initialization does not require default construction or assignment", R"(
+	Ok &= Run("const handle payload initialization does not require default construction or assignment", R"(
 struct S{int value;S()=delete;S(int x){value=x;}S(const S& source)=default;S& operator=(const S& source)=delete;};
-void main(){S source=S(7);readonly<S> frozen=readonly<S>(source);print(frozen.get().value);}
+void main(){S source=S(7);handle<S const> frozen=handle<S const>(source);print(frozen.get().value);}
 )",
 	    "7\n");
 	Ok &= Run("empty optional payloads are never constructed or destroyed", R"(
@@ -1495,7 +1495,7 @@ void main(){R a=R();R b=R();a=b;}
 	Ok &= Reject("invalid default equality", "struct R{bool operator==(const R& o)=default;};void main(){}");
 	Ok &= Reject("invalid default copy", "struct R{R(int x)=default;};void main(){}");
 	Ok &= Run("class value equality", R"(
-class R {public:int x=1;bool operator==(const R& o) const=default;};
+class R {public:int x=1;bool operator==(const R const& o) const=default;};
 void main(){R a=R();R b=R();print("{}",a==b);b.x=2;print("{}",a==b);}
 )",
 	    "true\nfalse\n");
@@ -1917,5 +1917,28 @@ void main(){Item item=Item();item=nullptr;print(escaped.value);}
 Item escaped=nullptr;class Item{public:int value=9;~Item(){escaped=this;}};
 void main(){Item item=Item();item=nullptr;escaped.value=42;}
 )", "", 0, false, "destroyed");
+	{
+		std::ostringstream NestedSource;
+		NestedSource << "struct L0 { int v = 0; };\n";
+		for (int Depth = 1; Depth <= 20; ++Depth)
+		{
+			NestedSource << "struct L" << Depth << " { L" << (Depth - 1) << " a; L" << (Depth - 1) << " b; };\n";
+		}
+		NestedSource << "void main() { L2 x = L2(); x.a.a.v = 7; x.b.b.v = 9; L2 y = L2(); y = x; x.a.a.v = 1; print(y.a.a.v); print(y.b.b.v); }\n";
+		Ok &= Run("deep nested struct memberwise assignment converges without exponential blowup",
+		    NestedSource.str().c_str(), "7\n9\n");
+
+		std::ostringstream CopyCheckSource;
+		CopyCheckSource << "struct C0 { int v = 0; C0(const C0& o) = default; C0& operator=(const C0& o) { v = o.v; return this; } };\n";
+		for (int Depth = 1; Depth <= 20; ++Depth)
+		{
+			CopyCheckSource << "struct C" << Depth << " { C" << (Depth - 1) << " a; C" << (Depth - 1)
+			                << " b; C" << Depth << "(const C" << Depth << "& o) = default; C" << Depth
+			                << "& operator=(const C" << Depth << "& o) { a = o.a; b = o.b; return this; } };\n";
+		}
+		CopyCheckSource << "void main() { print(42); }\n";
+		Ok &= Run("deep defaulted copy constructor availability converges without exponential blowup",
+		    CopyCheckSource.str().c_str(), "42\n");
+	}
 	return Ok ? 0 : 1;
 }

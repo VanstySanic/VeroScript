@@ -29,17 +29,21 @@ namespace VeroScript::Sdl3
 		bool Close(std::string& Error);
 		bool ApplyCursor(std::string& Error) const;
 		bool ReleaseCapture() noexcept;
+		void OnDialogFinished() noexcept;
 
 		std::shared_ptr<FRuntime> Runtime;
 		std::unique_ptr<FWindowRetirement> Retirement;
+		std::mutex RetirementTransferMutex;
 		std::uint64_t Id;
 		std::uint64_t CreatedNanoseconds = 0;
 		std::uint32_t Claims = 0;
 		std::uint32_t OpenGlContextClaims = 0;
 		// Non-owning, owner-thread registration. The claim retains this window until Release unregisters it.
 		FRetirement* Claim = nullptr;
+		std::atomic<std::uint32_t> ActiveDialogs{0};
 		std::atomic<bool> bOpen{false};
 		std::atomic<bool> bCaptured{false};
+		bool bCloseDeferred = false;
 		bool bCursorVisible = true, bCursorConfigured = false;
 		Platform::ECursor CursorShape = Platform::ECursor::Default;
 	};

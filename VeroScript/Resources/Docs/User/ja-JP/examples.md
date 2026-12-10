@@ -9,8 +9,6 @@ veroscript hello.vs
 veroscript --check reflection.vs
 ```
 
-[属性とメソッド関数値](standard-library/attribute.md)：`attribute_demo.vs`、`attribute_functions.vs`、`attribute_methods.vs`、`attribute_weak.vs`。
-
 ## 実行バックエンド、リソースと権限
 
 インストール済みモジュール環境がある場合、`--jit-backend` の省略時はその JIT 設定を継承し、未設定なら `auto` が既定です。自動選択で利用可能なバックエンドがない場合、既定の `mixed` は VM を使用します。互換バックエンドのファイルやディレクトリに手動で固定する例：
@@ -51,6 +49,7 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 | `brace_initialization.vs` |ブレースの初期化。 |
 | `integer_aliases.vs` |整数のエイリアスと明示的な型。 |
 | `numeric_primitives.vs` |異なる `float`/`double`、数値サフィックス、整数部を省略した浮動小数点リテラル、および 8/16/32/64 ビット整数。 |
+| `numerics.vs` | 任意精度整数 `std::bigint`、厳密な有理数 `std::rational`、`std::numeric::pow`/`divmod`、および安全なパース。 |
 | `pair_map.vs` | `pair`、マップのエントリビュー、分解、および構造体値と弱参照値の初回書き込み。 |
 | `multimap.vs` |マルチマップ。 |
 | `multiset.vs` |複数のセットと重複した要素。 |
@@ -63,8 +62,15 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 |例 |メイントピック |
 | --- | --- |
 | `operators.vs` | 演算子の参照引数、書き込み可能／const の添字参照、代入参照と後置演算の値コピー。 |
+| `definite_assignment.vs` | 分岐をまたぐ遅延ローカル初期化、定数条件の判定、構造体の初回初期化とコピー代入の対比。 |
+| `generic_type_aliases.vs` | 既定引数と型推論を備えた `template<T> using` および `template<T> typedef Type Alias;`。 |
+| `two_level_const.vs` | 二層 `const` ハンドル、`null`、明示的な `shared<T>`/`handle<T>`、`get()`、メソッド転送、`weak<const C>::lock()`、`const_cast<T>`。 |
+| `parameter_annotations.vs` | 列挙メンバーおよび関数・メソッド引数の前置アノテーションとリフレクション。 |
 | `static_members.vs` |静的メンバーと初期化。 |
 | `default_delete.vs` |デフォルト化および削除された特別メンバー。 |
+| `default_special_members.vs` | 明示的に `= default` 指定したコンストラクター、コピー構築、コピー代入、およびオプトインの `==`/`!=` 等価比較。 |
+| `nested_types.vs` | ネストされた構造体、ジェネリックなネスト型、ネストされた列挙型、型エイリアス、および非公開メンバー型。 |
+| `local_types.vs` | 関数ローカル・ブロックローカル型、外側の型パラメーターの再利用、シャドーイング、`type<T>().is_local()`。 |
 | `constructor_initializers.vs` | コンストラクター初期化リスト、`const` フィールド、初期化順序。 |
 | `friend_access.vs` | `friend` アクセス ルール。 |
 | `handle_struct.vs` | `shared<T>` / `handle<T>` の構造体共有識別、コピー構築と weak の失効。 |
@@ -73,7 +79,7 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 | `method_templates.vs` | 独自のメソッドパラメーターと callable 参照。 |
 | `value_template_parameters.vs` | 検査付き値パラメーター、列挙型方針、固定配列長。 |
 | `constexpr.vs` | コンパイル時スカラー値、純粋関数、通常の実行時呼び出し。 |
-| `template_methods_main.vs` | ファイル間のメソッドテンプレート定義。 |
+| `template_methods_main.vs`（`template_methods_decl.vs`, `template_methods_impl.vs` を伴う） | ファイル間のメソッドテンプレート宣言と定義。付属ファイルはインポート専用です。 |
 | `generic_constraints.vs` |一般的な制約と `where`。 |
 | `lambda.vs` | Lambda、値／参照の初期化キャプチャ、共有 mutable カウンターと初回到達時のローカル static。 |
 | `delegates.vs` | `std::delegate` / `std::multicast_delegate`、小文字メンバー、キャプチャ、再バインド、ブロードキャストのスナップショット。 |
@@ -86,7 +92,7 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 |例 |メイントピック |
 | --- | --- |
 | `include_alias.vs` |エイリアスを含める/インポートします。 |
-| `alias_exports.vs`, `alias_reexports.vs` | ファイル間の `export using` / `export typedef`、名前空間の検索とファサード経由の再公開。対応するモジュール／ファサードはインポート専用です。 |
+| `alias_exports.vs`, `alias_reexports.vs`（`alias_exports_module.vs`, `alias_exports_facade.vs` を伴う） | ファイル間の `export using` / `export typedef`、名前空間の検索とファサード経由の再公開。付属するモジュール／ファサードはインポート専用です。 |
 | `macro_scope.vs` と `macro_scope_module.vs` | 入口スクリプトで通常の `#define` がモジュール内に限定されることを確認します。後者はインポート専用です。 |
 | `macro_exports.vs`, `macro_exports_module.vs`, `macro_exports_facade.vs` | 公開オブジェクト・関数・可変引数マクロ、ファサードの再エクスポートと隔離。`macro_exports.vs` を実行します。 |
 | `macro_implicit.vs` | 利用側にインポートを書かず公開マクロを使います。`veroscript --implicit-import macro_exports_facade.vs macro_implicit.vs` で実行します。 |
@@ -105,11 +111,16 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 | `formatting.vs` | `print`、`printf`、`format`、および `formatf`。 |
 | `path_helpers.vs` |パスの標準ライブラリ。 |
 | `standard_library_algorithms.vs` |ジェネリック アルゴリズム、決定論的な乱数範囲、再現可能なシャッフル。 |
-| `standard_namespace.vs` |推奨される `std::` 表記、`readonly` 値、明示的な変換。 |
+| `standard_namespace.vs` | 推奨される `std::` 表記、二層 `const` バインディング、明示的な変換。 |
 | `windows_path_text.vs` | 任意のプラットフォームでの Windows 形式のパス文字列。ファイルシステムへのアクセスなし。 |
 | `runtime_utilities.vs` | `range`、現在のディレクトリ、および時間ユーティリティ。 |
 | `concurrent_demo.vs` | チャネル、関数・静的メソッド・ラムダによる callable タスク、および協調的なキャンセル。 |
 | `script_tool.vs` | スクリプト ツールの引数、環境変数、文字列、アサーション、および終了ステータス。 |
+| `attribute_demo.vs`, `attribute_functions.vs`, `attribute_methods.vs`, `attribute_weak.vs` | [属性とメソッド関数値](standard-library/attribute.md)：`std::attribute<T>`、関数・メソッド束縛、および弱参照。 |
+| `console_demo.vs` | `std::console` による端末制御。 |
+| `i18n_demo.vs` | [アプリケーションの国際化 — std::i18n](standard-library/i18n.md)（カタログは `VeroScript/Resources/Examples/I18n/`）。 |
+| `standard_library_foundation.vs` | [標準ライブラリ基盤](standard-library/foundation.md) の基本ランタイムヘルパーと規約。 |
+| `variant.vs` | [variant — 動的な値ボックス](standard-library/variant.md) の動的値コンテナ（`veroscript variant.vs`）。 |
 
 ## ホストとバインディングの構成サンプル
 
@@ -122,19 +133,6 @@ C# モバイルガイドには MAUI サンプル、Python モバイルガイド�
 
 実行方法と規則の詳細は[サンプルディレクトリの説明](../../../Scripts/examples/README.md)を参照してください。言語ルールには [言語リファレンス](language-reference/index.md)、署名には [標準ライブラリ リファレンス](standard-library/index.md)、オプションには [CLI リファレンス](../../../../../VeroScriptCli/Resources/Docs/User/ja-JP/index.md) を使用します。
 
-- `console_demo.vs`: `std::console` (端末制御).
-
-[アプリケーションの国際化 — std::i18n](standard-library/i18n.md): `i18n_demo.vs` · `VeroScript/Resources/Examples/I18n/`.
-
-- [標準ライブラリ基盤](standard-library/foundation.md)：`standard_library_foundation.vs`
-
-## variant
-
-[variant — 動的な値ボックス](standard-library/variant.md): `variant.vs`.
-
-```text
-veroscript variant.vs
-```
 <!-- docs-navigation -->
 
 ---

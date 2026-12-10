@@ -32,6 +32,10 @@ Use the installed SDK package version in `find_package(VeroScript ...)`. Precomp
 
 Host bindings depend not only on function names but also on parameter types, return types, container-element types, key/value types, and host-object lifetime. When these boundaries change, update the binding catalog, host code, and script callers together, then repeat checking and runtime validation.
 
+## 0.5.1 artifact format boundary
+
+VeroScript 0.5.1 keeps the permanently fixed `VSBC` bytecode magic, increments the independent bytecode version to `0.5.1`, and upgrades the binary package format from `1.0` to `1.1`. Older 0.4.1 `.vslib` and `.vsapp` artifacts are rejected at load time and must be rebuilt from source; stale 0.4.1 `.vsbc` caches automatically invalidate and rebuild.
+
 <!-- docs-navigation -->
 
 ---

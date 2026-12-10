@@ -48,11 +48,10 @@
 - [Python ソースツール](python/index.md)
 - [C# ソースツール](csharp/index.md)
 - [Tooling ワークフロー: editor と debugger を接続する](toolchain/17-tooling-workflow.md)
-- [19：モバイルアプリでスクリプトを実行する](toolchain/19-mobile-embedding.md)
+- [19: モバイルアプリでスクリプトを実行する](toolchain/19-mobile-embedding.md)
 - [21: ローカルパッケージを導入する](toolchain/21-package-manager.md)
 - [23: ライブラリーとアプリケーションをビルドする](toolchain/23-application-build.md)
 - [24: コレクション・ナビゲーション・ダイアログ](toolchain/24-gui-collections.md)
-
 
 ### ステージ 5: プロジェクトを標準化する
 

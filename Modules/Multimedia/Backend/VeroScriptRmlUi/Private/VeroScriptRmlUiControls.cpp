@@ -337,6 +337,7 @@ namespace VeroScript::RmlUi
 		}
 		if (I.Type == EEventType::TextEditing)
 		{
+			Result.bHandled = true;
 			if (I.Text.empty())
 			{
 				CancelComposition(E);
@@ -377,12 +378,14 @@ namespace VeroScript::RmlUi
 			{
 				CancelComposition(E);
 			}
+			Result.bHandled = true;
 			return true;
 		}
 		if (I.Type == EEventType::KeyDown && I.Key == EKey::Enter && E.Options.Kind != Gui::EControlKind::TextArea)
 		{
 			Result.Text = E.Element->GetValue();
 			Result.bSubmitted = true;
+			Result.bHandled = true;
 			return true;
 		}
 		FSnapshot UndoBase = Before;
@@ -394,8 +397,10 @@ namespace VeroScript::RmlUi
 		const bool bUndo = I.Type == EEventType::KeyDown && bCommand && I.Key == EKey::Z && !(I.Modifiers & 1);
 		const bool bRedo =
 		    I.Type == EEventType::KeyDown && bCommand && (I.Key == EKey::Y || (I.Key == EKey::Z && (I.Modifiers & 1)));
+		bool bNativeConsumed = false;
 		if (bUndo || bRedo)
 		{
+			bNativeConsumed = true;
 			auto &Source = bUndo ? E.Undo : E.Redo;
 			auto &Destination = bUndo ? E.Redo : E.Undo;
 			if (!Source.empty())
@@ -412,15 +417,24 @@ namespace VeroScript::RmlUi
 			case EEventType::KeyDown:
 				{
 					Context.ProcessKeyDown(Key(I.Key), Modifiers(I.Modifiers));
+					const bool bTextNavigationOrEditKey =
+					    I.Key == EKey::Backspace || I.Key == EKey::Delete ||
+					    I.Key == EKey::Left || I.Key == EKey::Right ||
+					    I.Key == EKey::Up || I.Key == EKey::Down ||
+					    I.Key == EKey::Home || I.Key == EKey::End ||
+					    (I.Key == EKey::Enter && E.Options.Kind == Gui::EControlKind::TextArea) ||
+					    (bCommand && (I.Key == EKey::A || I.Key == EKey::C || I.Key == EKey::X || I.Key == EKey::V));
+					bNativeConsumed = bTextNavigationOrEditKey;
 					break;
 				}
 			case EEventType::KeyUp:
 				{
-					Context.ProcessKeyUp(Key(I.Key), Modifiers(I.Modifiers));
+					bNativeConsumed = !Context.ProcessKeyUp(Key(I.Key), Modifiers(I.Modifiers));
 					break;
 				}
 			case EEventType::TextInput:
 				{
+					bNativeConsumed = true;
 					Context.ProcessTextInput(E.Options.Kind != Gui::EControlKind::TextArea ? SingleLine(I.Text)
 					                                                                       : I.Text);
 					break;
@@ -471,6 +485,7 @@ namespace VeroScript::RmlUi
 		Result.SelectionStart = After.Start;
 		Result.SelectionEnd = After.End;
 		Result.bChanged = After.Text != UndoBase.Text;
+		Result.bHandled = bNativeConsumed || Result.bChanged || After.Start != Before.Start || After.End != Before.End;
 		if (Result.bChanged && !bUndo && !bRedo)
 		{
 			Remember(E.Undo, std::move(UndoBase));

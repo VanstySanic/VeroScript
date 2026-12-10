@@ -9,9 +9,9 @@ Linux에서 구성하기 전에 [PackageManager의 사전 요구 사항](../../.
 ```cmake
 cmake_minimum_required(VERSION 3.25)
 project(PackageManagerEmbed LANGUAGES CXX)
-find_package(VeroScript 0.4.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptPackageManager 0.4.1 EXACT CONFIG REQUIRED)
-find_package(VeroScriptBytecodeVm 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScript 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPackageManager 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
 add_executable(package-manager-embed main.cpp)
 target_link_libraries(package-manager-embed PRIVATE
 	VeroScript::VeroScriptPackageManager VeroScript::VeroScriptBytecodeVm)
@@ -83,7 +83,7 @@ int main(int argc, char** argv)
 
 Combine(base, overlay)는 명시적이며 다운로드, 잠금 변경, 프로세서 실행을 하지 않습니다. 게시 전에 BaseBindings/BaseProcessors를 병합하고 PrepareBindings로 필요한 구체적 네이티브 제네릭을 준비합니다. 이후 다른 Session 전용 레지스트리를 추가하지 마세요. 환경을 바꾸기 전 Clear하거나 Session을 새로 만드세요.
 
-`entries.native`는 `id/path/linkage/roles`를 선언하며 분석에는 `catalog`와 `componentVersion`도 필요합니다. `AnalysisOnly`는 대상 팩터리를 실행하지 않습니다. 정적 모듈에는 호스트의 `StaticExtensions` 조회와 일관된 `ContentIdentity`가 필요합니다. 객체, 콜백, 제공자는 소유자를 유지합니다. 네이티브／GUI 서비스는 신뢰하는 호스트 통합으로 취급합니다.
+`entries.native`는 `id/path/linkage/roles`를 선언하며 분석에는 `catalog`와 `componentVersion`도 필요합니다. `AnalysisOnly`는 대상 팩터리를 실행하지 않습니다. 정적 모듈에는 호스트의 `StaticExtensions` 조회와 일관된 `ContentIdentity`가 필요합니다. 객체, 콜백, 제공자는 소유자를 유지합니다. 네이티브/GUI 서비스는 신뢰하는 호스트 통합으로 취급합니다.
 
 LoadDeployment는 SDK/캐시/네트워크 없이 검증한 오프라인 폐쇄를 읽습니다. entries.compiler 소스 컴파일에는 컴파일 환경이 필요하며 RuntimeOnly는 프로세서를 등록하지 않지만 생성된 이식 바이트코드를 실행할 수 있습니다. 리로드는 새 스냅샷으로 유휴 소비자를 전환하며 실행 중인 Session은 수정하지 않습니다.
 

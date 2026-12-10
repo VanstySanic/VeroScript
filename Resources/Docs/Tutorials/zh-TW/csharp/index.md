@@ -3,6 +3,8 @@
 本模組介紹如何從 C# 宣告產生 VeroScript 契約、註冊程式碼和 AOT bridge。
 同時請閱讀 [C# SDK 文件](../../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-TW/index.md)。
 
+## 建議路徑
+
 - [01：產生 C# 繫結構件](01-csharp-source-tools.md)
 
 <!-- docs-navigation -->

@@ -3,6 +3,8 @@
 C# 선언에서 VeroScript 계약, 등록 코드와 AOT bridge를 생성하는 입구입니다.
 [C# SDK 문서](../../../../../Extensions/Language/CSharp/Resources/Docs/User/ko-KR/index.md)도 참조하십시오.
 
+## 권장 경로
+
 - [01: C# binding artifact 생성하기](01-csharp-source-tools.md)
 
 <!-- docs-navigation -->

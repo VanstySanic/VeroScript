@@ -3,6 +3,8 @@
 本模組面向需要分析型別化 Python 宣告、產生宿主繫結目錄，或將 Python 轉換
 為 VeroScript 的開發者。完整邊界請參閱 [Python SDK 文件](../../../../../Extensions/Language/Python/Resources/Docs/User/zh-TW/index.md)。
 
+## 建議路徑
+
 - [01：建立 Python 原始碼工具流程](01-python-source-tools.md)
 
 Python 執行時期 SDK 與 Python AOT 是不同的執行方案。

@@ -5,6 +5,7 @@
 #include "../VeroScriptAstTraversal.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptBytecode.h"
 #include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptSourceMetadataIO.h"
 #include "VeroScriptDeclarationRangeIndex.h"
@@ -31,6 +32,8 @@ namespace VeroScript
 		void MapGeneratedDocument(FSourceDocument& Document, const FCompileGenerationOperation& Operation,
 		    std::size_t Prefix)
 		{
+			FAnalysisStage Stage("prepare.source-map");
+			CheckAnalysisCancellation();
 			auto Coarse = Operation.Origin;
 			if (Coarse.GenerationId.empty())
 			{
@@ -47,8 +50,13 @@ namespace VeroScript
 			{
 				Document.Mappings.push_back({0, Prefix, Coarse});
 			}
-			for (const auto& Mapping : Operation.SourceMappings)
+			for (std::size_t MappingIndex = 0; MappingIndex < Operation.SourceMappings.size(); ++MappingIndex)
 			{
+				if ((MappingIndex & 127u) == 0u)
+				{
+					CheckAnalysisCancellation();
+				}
+				const auto& Mapping = Operation.SourceMappings[MappingIndex];
 				if (Mapping.Begin < Previous || Mapping.Begin >= Mapping.End ||
 				    Mapping.Origin.Range.Begin > Mapping.Origin.Range.End || !Boundary(Mapping.Begin) ||
 				    !Boundary(Mapping.End) ||
@@ -71,6 +79,10 @@ namespace VeroScript
 			Document.LineOffsets = {0};
 			for (std::size_t I = 0; I < Document.Text.size(); ++I)
 			{
+				if ((I & 1023u) == 0u)
+				{
+					CheckAnalysisCancellation();
+				}
 				if (Document.Text[I] == '\n')
 				{
 					Document.LineOffsets.push_back(I + 1);
@@ -443,6 +455,7 @@ namespace VeroScript
 				if (R[I].Parameters)
 				{
 					const auto Owner = R[I].View.Id, Module = R[I].View.ModulePath;
+					const bool bFromPackage = R[I].View.bFromPackage;
 					for (auto& Q : *R[I].Parameters)
 					{
 						FDecl D;
@@ -455,6 +468,7 @@ namespace VeroScript
 						D.View.TypeName = Q.TypeName;
 						D.View.Target = EAnnotationTarget::Parameter;
 						D.View.Metadata = Q.DeclMeta;
+						D.View.bFromPackage = bFromPackage;
 						D.View.Location = Q.DeclMeta.SourceRange.Position.Begin;
 						if (D.View.Location.FileLabel.empty())
 						{
@@ -1500,8 +1514,10 @@ namespace VeroScript
 				MapGeneratedDocument(D, O, FragmentOffset);
 				P.CompileProcessingSession->Metadata->Documents.push_back(std::move(D));
 			}
+			CheckAnalysisCancellation();
 			VeroScriptLexer Lexer(*Text, *Label);
 			auto Tokens = Lexer.Tokenize();
+			CheckAnalysisCancellation();
 			if (Lexer.HasError())
 			{
 				FScriptError E;
@@ -3517,8 +3533,27 @@ namespace VeroScript
 				Meta.Nodes[I->second] = std::move(N);
 			}
 		};
+		const auto IsOwnedByPrecompiledPackage = [&](const std::string& NodeId) -> bool
+		{
+			for (const auto& Precompiled : P.PrecompiledPackageModules)
+			{
+				if (Precompiled && Precompiled->SourceMetadata &&
+				    Precompiled->SourceMetadata->FindNode(NodeId) != nullptr)
+				{
+					return true;
+				}
+			}
+			return false;
+		};
 		for (auto& D : Decls)
 		{
+			if (D.View.bFromPackage &&
+			    (NodeIndices.find(D.View.Id) != NodeIndices.end() || IsOwnedByPrecompiledPackage(D.View.Id)))
+			{
+				// Preserve the producer's restored metadata node verbatim so stripped
+				// package interfaces never overwrite producer names or duplicate IDs.
+				continue;
+			}
 			FSourceNodeMetadata N;
 			N.Id = D.View.Id;
 			N.OwnerId = D.View.OwnerId.empty() ? "module:" + D.View.ModulePath : D.View.OwnerId;
@@ -3715,27 +3750,77 @@ namespace VeroScript
 			V.Documentation = N.DeclMeta.Documentation;
 			InsertNode(std::move(V));
 		};
-		WalkProgram(
-		    P,
-		    [&](FExpr& E)
+		const bool bHasActiveProcessors =
+		    P.CompileProcessingSession->Options.Registry &&
+		    !P.CompileProcessingSession->Options.Registry->GetProcessors().empty();
+		bool bHasPackageReplayOperations = !P.CompileProcessingSession->Operations.empty();
+		if (!bHasPackageReplayOperations)
 		{
-			Node(E, "expression:" + std::to_string(static_cast<unsigned>(E.Kind)));
-		},
-		    [&](FStmt& S)
-		{
-			if (S.Kind != EStmtKind::VarDecl || Declarations.find(&S) == Declarations.end())
+			for (const auto& Module : P.PackageSourceModules)
 			{
-				Node(S, "statement:" + std::to_string(static_cast<unsigned>(S.Kind)));
+				if (Module.bFromPackage &&
+				    (!Module.GeneratedOperations.empty() || !Module.CompileGeneratedOperations.empty()))
+				{
+					bHasPackageReplayOperations = true;
+					break;
+				}
 			}
-		},
-		    &Parents,
-		    [&](const void* Root, const void* Declaration)
+		}
+		bool bHasAnyDocumentComments = false;
+		for (const auto& Doc : Meta.Documents)
 		{
-			if (const auto D = Declarations.find(Declaration); D != Declarations.end())
+			if (!Doc.Comments.empty())
 			{
-				RootOwners.emplace(Root, D->second);
+				bHasAnyDocumentComments = true;
+				break;
 			}
-		});
+		}
+		const bool bCollectAllSyntaxNodes =
+		    bHasActiveProcessors || bHasPackageReplayOperations || bHasAnyDocumentComments;
+		if (bCollectAllSyntaxNodes)
+		{
+			WalkProgram(
+			    P,
+			    [&](FExpr& E)
+			{
+				Node(E, "expression:" + std::to_string(static_cast<unsigned>(E.Kind)));
+			},
+			    [&](FStmt& S)
+			{
+				if (S.Kind != EStmtKind::VarDecl || Declarations.find(&S) == Declarations.end())
+				{
+					Node(S, "statement:" + std::to_string(static_cast<unsigned>(S.Kind)));
+				}
+			},
+			    &Parents,
+			    [&](const void* Root, const void* Declaration)
+			{
+				if (const auto D = Declarations.find(Declaration); D != Declarations.end())
+				{
+					RootOwners.emplace(Root, D->second);
+				}
+			});
+		}
+		else
+		{
+			WalkProgram(
+			    P,
+			    [&](FExpr& E)
+			{
+				if (!E.DeclMeta.Annotations.empty() || !E.DeclMeta.Comments.empty() || !E.DeclMeta.Documentation.empty())
+				{
+					Node(E, "expression:" + std::to_string(static_cast<unsigned>(E.Kind)));
+				}
+			},
+			    [&](FStmt& S)
+			{
+				if ((S.Kind != EStmtKind::VarDecl || Declarations.find(&S) == Declarations.end()) &&
+				    (!S.DeclMeta.Annotations.empty() || !S.DeclMeta.Comments.empty() || !S.DeclMeta.Documentation.empty()))
+				{
+					Node(S, "statement:" + std::to_string(static_cast<unsigned>(S.Kind)));
+				}
+			});
+		}
 		struct FCommentCandidates
 		{
 			std::vector<FDecl*> Declarations;
@@ -4290,40 +4375,178 @@ namespace VeroScript
 		{
 			return Module.bFromPackage;
 		});
+		std::vector<const FSourceNodeMetadata*> ProducerNodes;
+		if (HasPackageDeclarations)
+		{
+			for (const auto& N : S.Metadata->Nodes)
+			{
+				ProducerNodes.push_back(&N);
+			}
+			for (const auto& Precompiled : P.PrecompiledPackageModules)
+			{
+				if (!Precompiled || !Precompiled->SourceMetadata)
+				{
+					continue;
+				}
+				for (const auto& N : Precompiled->SourceMetadata->Nodes)
+				{
+					ProducerNodes.push_back(&N);
+				}
+			}
+		}
+		const auto FindProducerParams = [&](const std::string& ParentId) -> std::vector<const FSourceNodeMetadata*>
+		{
+			std::vector<const FSourceNodeMetadata*> Params;
+			std::unordered_set<std::string_view> SeenIds;
+			for (const auto* N : ProducerNodes)
+			{
+				if (N->Kind == "declaration" &&
+				    N->Target == static_cast<std::uint32_t>(EAnnotationTarget::Parameter) &&
+				    (N->OwnerId == ParentId || N->ParentId == ParentId) &&
+				    SeenIds.insert(N->Id).second)
+				{
+					Params.push_back(N);
+				}
+			}
+			return Params;
+		};
+		const auto MatchesCallableSignature = [&](const FDecl& D, const FSourceNodeMetadata& Candidate) -> bool
+		{
+			if (!D.Parameters)
+			{
+				return true;
+			}
+			const auto ProducerParams = FindProducerParams(Candidate.Id);
+			if (ProducerParams.size() != D.Parameters->size())
+			{
+				return false;
+			}
+			for (std::size_t I = 0; I < D.Parameters->size(); ++I)
+			{
+				const std::string ExpectedId = Candidate.Id + ":parameter:" + std::to_string(I);
+				const FSourceNodeMetadata* ParamNode = nullptr;
+				for (const auto* PNode : ProducerParams)
+				{
+					if (PNode->Id == ExpectedId)
+					{
+						ParamNode = PNode;
+						break;
+					}
+				}
+				if (!ParamNode)
+				{
+					ParamNode = ProducerParams[I];
+				}
+				if (!ParamNode->TypeName.empty() && !(*D.Parameters)[I].TypeName.empty() &&
+				    ParamNode->TypeName != (*D.Parameters)[I].TypeName)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
 		for (int Pass = 0; HasPackageDeclarations && Pass < 3; ++Pass)
 		{
 			auto Decls = Collect(P);
 			for (auto& D : Decls)
 			{
-				if (D.View.bFromPackage)
+				if (!D.View.bFromPackage || D.View.Target == EAnnotationTarget::Parameter)
 				{
-					const FSourceNodeMetadata* Match = nullptr;
-					for (const auto& N : S.Metadata->Nodes)
+					continue;
+				}
+				std::vector<const FSourceNodeMetadata*> Candidates;
+				std::unordered_set<std::string_view> SeenCandidateIds;
+				for (const auto* N : ProducerNodes)
+				{
+					if (N->Kind == "declaration" && N->ModuleId == D.View.ModulePath &&
+					    N->Name == D.View.Name && N->Target == static_cast<std::uint32_t>(D.View.Target) &&
+					    (D.View.OwnerId.empty() ? N->OwnerId == "module:" + D.View.ModulePath
+					                            : N->OwnerId == D.View.OwnerId) &&
+					    SeenCandidateIds.insert(N->Id).second)
 					{
-						if (N.Kind == "declaration" && N.ModuleId == D.View.ModulePath &&
-						    N.Name == D.View.Name && N.Target == static_cast<std::uint32_t>(D.View.Target) &&
-						    (D.View.OwnerId.empty() ? N.OwnerId == "module:" + D.View.ModulePath
-						                            : N.OwnerId == D.View.OwnerId))
+						Candidates.push_back(N);
+					}
+				}
+				const FSourceNodeMetadata* Match = nullptr;
+				if (Candidates.size() == 1)
+				{
+					Match = Candidates.front();
+				}
+				else if (Candidates.size() > 1 && D.Parameters)
+				{
+					for (const auto* Candidate : Candidates)
+					{
+						if (MatchesCallableSignature(D, *Candidate))
 						{
 							if (Match)
 							{
 								Match = nullptr;
 								break;
 							}
-							Match = &N;
+							Match = Candidate;
 						}
 					}
-
-					if (Match)
+					if (!Match)
 					{
-						FCompileMetadata M;
-						M.Annotations = Match->Annotations;
-						M.Comments = Match->Comments;
-						ApplyMetadata(*D.Meta, M);
-						D.Meta->StableId = Match->Id;
-						D.Meta->SourceRange = Match->Range;
-						D.Meta->CommentRetention = Match->CommentRetention;
-						D.Meta->Documentation = Match->Documentation;
+						// Fallback when type spellings differ slightly (e.g., alias vs canonical):
+						// disambiguate by exact parameter arity if unique.
+						for (const auto* Candidate : Candidates)
+						{
+							if (FindProducerParams(Candidate->Id).size() == D.Parameters->size())
+							{
+								if (Match)
+								{
+									Match = nullptr;
+									break;
+								}
+								Match = Candidate;
+							}
+						}
+					}
+				}
+
+				if (Match)
+				{
+					FCompileMetadata M;
+					M.Annotations = Match->Annotations;
+					M.Comments = Match->Comments;
+					ApplyMetadata(*D.Meta, M);
+					D.Meta->StableId = Match->Id;
+					D.Meta->SourceRange = Match->Range;
+					D.Meta->CommentRetention = Match->CommentRetention;
+					D.Meta->Documentation = Match->Documentation;
+					if (D.Parameters && !D.Parameters->empty())
+					{
+						const auto ProducerParams = FindProducerParams(Match->Id);
+						for (std::size_t I = 0; I < D.Parameters->size(); ++I)
+						{
+							const std::string ExpectedId = Match->Id + ":parameter:" + std::to_string(I);
+							const FSourceNodeMetadata* ParamMatch = nullptr;
+							for (const auto* PNode : ProducerParams)
+							{
+								if (PNode->Id == ExpectedId)
+								{
+									ParamMatch = PNode;
+									break;
+								}
+							}
+							if (!ParamMatch && I < ProducerParams.size())
+							{
+								ParamMatch = ProducerParams[I];
+							}
+							if (ParamMatch)
+							{
+								auto& Q = (*D.Parameters)[I];
+								FCompileMetadata PM;
+								PM.Annotations = ParamMatch->Annotations;
+								PM.Comments = ParamMatch->Comments;
+								ApplyMetadata(Q.DeclMeta, PM);
+								Q.DeclMeta.StableId = ParamMatch->Id;
+								Q.DeclMeta.SourceRange = ParamMatch->Range;
+								Q.DeclMeta.CommentRetention = ParamMatch->CommentRetention;
+								Q.DeclMeta.Documentation = ParamMatch->Documentation;
+							}
+						}
 					}
 				}
 			}
@@ -4473,9 +4696,15 @@ namespace VeroScript
 
 		// Trim the shared source collection first: reassociation must not restore
 		// comments that the producer or current compilation explicitly removed.
+		bool bAnyMetadataTrimmed = false;
 		for (auto& D : S->Metadata->Documents)
 		{
+			const std::size_t Before = D.Comments.size();
 			TrimComments(D.Comments, PolicyFor(D.ModuleId));
+			if (D.Comments.size() != Before)
+			{
+				bAnyMetadataTrimmed = true;
+			}
 		}
 
 		const FSourceDocumentIndex Documents(*S->Metadata);
@@ -4485,14 +4714,30 @@ namespace VeroScript
 			const auto Policy = Documents.FindDocument(D.Meta->SourceRange.SourceId)
 			    ? PolicyFor(D.View.ModulePath)
 			    : ECommentRetention::Unavailable;
-			D.Meta->CommentRetention = Policy;
+			if (D.Meta->CommentRetention != Policy)
+			{
+				D.Meta->CommentRetention = Policy;
+				bAnyMetadataTrimmed = true;
+			}
+			const std::size_t BeforeComments = D.Meta->Comments.size();
 			TrimComments(D.Meta->Comments, Policy);
+			if (D.Meta->Comments.size() != BeforeComments)
+			{
+				bAnyMetadataTrimmed = true;
+			}
 			if (Policy == ECommentRetention::NoComments || Policy == ECommentRetention::Unavailable)
 			{
-				D.Meta->Documentation.clear();
+				if (!D.Meta->Documentation.empty())
+				{
+					D.Meta->Documentation.clear();
+					bAnyMetadataTrimmed = true;
+				}
 			}
 		}
-		CollectProgramSourceMetadata(P);
+		if (bAnyMetadataTrimmed || !S->Operations.empty() || !Documentation.empty())
+		{
+			CollectProgramSourceMetadata(P);
+		}
 		for (auto& D : Declarations)
 		{
 			if (D.Meta->CommentRetention == ECommentRetention::Documentation)
@@ -4508,18 +4753,32 @@ namespace VeroScript
 		for (auto& D : S->Metadata->Documents)
 		{
 			D.Text.clear();
+			D.Text.shrink_to_fit();
 		}
 
 		for (auto& Module : P.PackageSourceModules)
 		{
 			if (!Module.bFromPackage && Module.InitialSourceMetadata)
 			{
-				auto Initial = std::make_shared<FSourceMetadataSnapshot>(*Module.InitialSourceMetadata);
-				for (auto& Document : Initial->Documents)
+				bool bAnyTextPresent = false;
+				for (const auto& Document : Module.InitialSourceMetadata->Documents)
 				{
-					Document.Text.clear();
+					if (!Document.Text.empty())
+					{
+						bAnyTextPresent = true;
+						break;
+					}
 				}
-				Module.InitialSourceMetadata = std::move(Initial);
+				if (bAnyTextPresent)
+				{
+					auto Initial = std::make_shared<FSourceMetadataSnapshot>(*Module.InitialSourceMetadata);
+					for (auto& Document : Initial->Documents)
+					{
+						Document.Text.clear();
+						Document.Text.shrink_to_fit();
+					}
+					Module.InitialSourceMetadata = std::move(Initial);
+				}
 			}
 		}
 

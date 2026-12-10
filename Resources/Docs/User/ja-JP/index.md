@@ -4,7 +4,7 @@
 
 VeroScript は組み込み向けのスクリプト言語です。作業を順に学ぶにはチュートリアルを、構文、公開 API、設定、制限を調べるにはリファレンスを選んでください。
 
-クロスプラットフォーム展開では Windows、Linux、macOS 向けのデスクトップ Runtime と SDK、実験段階の Android/iOS 組み込みアダプター、ブラウザーやその他の JavaScript ホスト向けの WebAssembly SDK を提供します。対象の OS と CPU アーキテクチャに合うパッケージを選び、依存関係と利用できるバックエンドは各モジュールのガイドで確認してください。
+クロスプラットフォーム展開では Windows、Linux、macOS 向けのデスクトップ Runtime とコア SDK、ホスト言語 SDK・アダプター（C++、C Interop、Python、C#、デスクトップ Java、JavaScript、TypeScript、Lua、Rust、Visual Basic）、実験段階の Android/iOS ネイティブおよび多言語モバイル組み込み、ブラウザーと WebAssembly ホスト向けの WebAssembly SDK を提供します。対象の OS と CPU アーキテクチャに合うパッケージを選び、依存関係と利用できるバックエンドは各モジュールのガイドで確認してください。
 
 ## 読み始める
 
@@ -17,7 +17,7 @@ VeroScript は組み込み向けのスクリプト言語です。作業を順に
 | 分野 | リファレンス |
 | --- | --- |
 | 言語とツール | [VeroScript](../../../../VeroScript/Resources/Docs/User/ja-JP/index.md) · [CLI](../../../../VeroScriptCli/Resources/Docs/User/ja-JP/index.md) · [Tooling](../../../../VeroScriptTooling/Resources/Docs/User/ja-JP/index.md) |
-| ホスト SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/ja-JP/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/index.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) |
+| ホスト SDK | [Interop](../../../../VeroScriptInterop/Resources/Docs/User/ja-JP/index.md) · [C++](../../../../Extensions/Language/Cpp/Resources/Docs/User/ja-JP/index.md) · [Python](../../../../Extensions/Language/Python/Resources/Docs/User/ja-JP/index.md) · [C#](../../../../Extensions/Language/CSharp/Resources/Docs/User/ja-JP/index.md) · [Java](../../../../Extensions/Language/Java/Resources/Docs/User/ja-JP/index.md) · [言語アダプター](toolchain/source-adapters.md) · [WebAssembly](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/ja-JP/index.md) |
 | 実行エンジン | [Bytecode VM](../../../../Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/User/ja-JP/index.md) · [AsmJit](../../../../Modules/Execution/VeroScriptAsmJit/Resources/Docs/User/ja-JP/index.md) |
 | パッケージとアプリケーション | [PackageManager](../../../../VeroScriptPackageManager/Resources/Docs/User/ja-JP/index.md) · [Application](../../../../VeroScriptApplication/Resources/Docs/User/ja-JP/index.md) · [Build](../../../../VeroScriptBuild/Resources/Docs/User/ja-JP/index.md) · [Installer](../../../../VeroScriptInstaller/Resources/Docs/User/ja-JP/index.md) |
 | エディタ | [VS Code](../../../../Extensions/Editor/VSCode/VeroScriptVSCode/Resources/Docs/User/ja-JP/index.md) · [VS Code GUI](../../../../Extensions/Editor/VSCode/VeroScriptGuiVSCode/Resources/Docs/User/ja-JP/index.md) · [JetBrains](../../../../Extensions/Editor/JetBrains/VeroScriptJetBrains/Resources/Docs/User/ja-JP/index.md) · [JetBrains GUI](../../../../Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/Resources/Docs/User/ja-JP/index.md) |

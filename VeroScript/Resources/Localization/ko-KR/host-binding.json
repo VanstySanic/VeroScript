@@ -50,7 +50,7 @@
   "diag.hostbinding_param_flags_size_mismatch": "기본 ParamFlags 크기는 ParamTypes: {0}과 일치해야 합니다.",
   "diag.hostbinding_param_flags_unknown_bits": "기본 ParamFlags에 지원되지 않는 비트가 포함되어 있습니다: {0}",
   "diag.hostbinding_param_flags_const_ref_requires_ref": "기본 const-ref ParamFlags에는 참조 비트가 필요합니다: {0}",
-  "diag.hostbinding_param_flags_ref_requires_container": "기본 ref/const-ref ParamFlags는 배열/맵/설정 매개변수에만 허용됩니다: {0}",
+  "diag.hostbinding_param_flags_ref_requires_container": "네이티브 ref/const-ref ParamFlags는 Array/Map/Set 매개변수에만 허용됩니다: {0}",
   "diag.hostbinding_param_flags_ref_requires_non_void": "기본 ref/const-ref ParamFlags에는 void가 아닌 매개변수가 필요합니다: {0}",
   "diag.hostbinding_enum_requires_type_name": "기본 열거형 매개 변수 및 반환에는 강력한 열거형 유형 이름({0})이 필요합니다.",
   "diag.invalid_native_parameter_flags": "기본 함수에 잘못된 ParamFlags 메타데이터가 있습니다: {0}",

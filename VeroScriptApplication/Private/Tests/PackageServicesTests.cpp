@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
-#include "VeroScriptApplicationPackages.h"
+#include "VeroScriptApplicationPackageInstaller.h"
 #include "VeroScriptPath.h"
 #if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
 #include "VeroScriptBuild.h"
@@ -10,12 +10,14 @@
 #include <sstream>
 #endif
 #include "json/json.hpp"
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 namespace
 {
@@ -112,6 +114,297 @@ namespace
 		    Vm.Execute(*Prepared.Package->Module, ERunMode::Script) && Vm.GetProcessExitCode() == 37,
 		    "host-written application did not execute its installed native binding: " + Failure);
 	}
+	void TestLockedProvisioning(const fs::path& Work, const fs::path& PackedArchive, const fs::path& VendorSourceDir)
+	{
+		const auto ReleaseProject = Work / "locked-release";
+		fs::create_directories(ReleaseProject / "vendor");
+		fs::copy_file(PackedArchive, ReleaseProject / "vendor" / "provider.vspkg");
+		Write(ReleaseProject / "veroscript-project.json", J{
+		    {"format", "veroscript-project"}, {"formatVersion", "0.1.1"},
+		    {"name", "locked-release-app"}, {"version", "0.1.1"},
+		    {"services", {{"test", {{"backend", "fixture"}}}}}});
+		// Install using relative vendor/provider.vspkg to produce a portable exact lock.
+		Packages::FRequest InstallReq;
+		InstallReq.Environment.Root = PathUtil::ToUtf8(ReleaseProject);
+		InstallReq.Environment.WorkingDirectory = PathUtil::ToUtf8(ReleaseProject);
+		InstallReq.Environment.CacheDirectory = PathUtil::ToUtf8(Work / "locked-cache");
+		InstallReq.Arguments = {"vendor/provider.vspkg"};
+		InstallReq.Options.Offline = true;
+		Packages::FPackageManager Manager;
+		Packages::FResult InstallRes;
+		Packages::FDiagnostic PkgDiag;
+		Require(Manager.Execute(InstallReq, InstallRes, PkgDiag) && InstallRes.Environment,
+		    "install relative vendor archive for locked provisioning: " + PkgDiag.Message);
+
+		// 1. ValidateLockedProvisioning negative checks: store override, credentials, host directory source.
+		{
+			std::ifstream ProjIn(ReleaseProject / "veroscript-project.json", std::ios::binary);
+			const std::string ProjText{std::istreambuf_iterator<char>(ProjIn), std::istreambuf_iterator<char>()};
+			std::ifstream LockIn(ReleaseProject / "veroscript.lock", std::ios::binary);
+			const std::string LockText{std::istreambuf_iterator<char>(LockIn), std::istreambuf_iterator<char>()};
+
+			Packages::FLockedProvisioningPlan Plan;
+			auto BadProj = J::parse(ProjText);
+			BadProj["packageManager"] = {{"directory", "custom-store"}};
+			Require(!Packages::ValidateLockedProvisioning({BadProj.dump(), LockText, HostApplicationTargetJson(), false}, Plan, PkgDiag) &&
+			        PkgDiag.Code == "locked-store-override",
+			    "locked provisioning must reject packageManager.directory override");
+
+			auto CredLock = J::parse(LockText);
+			CredLock["sources"]["official"] = {{"id", "official"}, {"api", "https://user:pass@example.invalid/api"}};
+			Require(!Packages::ValidateLockedProvisioning({ProjText, CredLock.dump(), HostApplicationTargetJson(), false}, Plan, PkgDiag) &&
+			        PkgDiag.Code == "locked-credentials",
+			    "locked provisioning must reject embedded URL credentials");
+
+			// Host directory source lock must be rejected.
+			const auto DirProject = Work / "locked-dir-source";
+			Write(DirProject / "veroscript-project.json", J{
+			    {"format", "veroscript-project"}, {"formatVersion", "0.1.1"},
+			    {"name", "locked-dir-test"}, {"version", "0.1.1"}});
+			Packages::FRequest DirReq;
+			DirReq.Environment.Root = PathUtil::ToUtf8(DirProject);
+			DirReq.Environment.WorkingDirectory = PathUtil::ToUtf8(DirProject);
+			DirReq.Environment.CacheDirectory = PathUtil::ToUtf8(Work / "locked-cache");
+			DirReq.Arguments = {PathUtil::ToUtf8(VendorSourceDir)};
+			DirReq.Options.Offline = true;
+			Packages::FResult DirRes;
+			Require(Manager.Execute(DirReq, DirRes, PkgDiag), "install directory source: " + PkgDiag.Message);
+			std::ifstream DpIn(DirProject / "veroscript-project.json", std::ios::binary);
+			const std::string DpText{std::istreambuf_iterator<char>(DpIn), std::istreambuf_iterator<char>()};
+			std::ifstream DlIn(DirProject / "veroscript.lock", std::ios::binary);
+			const std::string DlText{std::istreambuf_iterator<char>(DlIn), std::istreambuf_iterator<char>()};
+			Require(!Packages::ValidateLockedProvisioning({DpText, DlText, HostApplicationTargetJson(), false}, Plan, PkgDiag) &&
+			        PkgDiag.Code == "locked-local-directory",
+			    "locked provisioning must reject local source directories");
+		}
+
+		// 2. Build locked-provisioned .vsapp bundle and test mode switching & reserved path conflict.
+		{
+			std::ofstream Source(ReleaseProject / "main.vs", std::ios::binary);
+			Source << "int main() { return native_fixture_number(); }";
+			Require(bool(Source), "write locked app source");
+		}
+		const J BuildConfig = {
+		    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+		    {"defaultTargets", {"locked-bundle"}},
+		    {"targets", {
+		        {"app", {{"kind", "application"}, {"entry", "main.vs"}, {"packageName", "test.locked-app"},
+		                 {"options", {{"version", "1.0.0"}}}, {"output", "app.vsapp"}}},
+		        {"locked-bundle", {{"kind", "bundle"}, {"application", {{"target", "app"}, {"output", "main"}}},
+		                           {"environment", {{"mode", "external"}, {"provision", "locked"}}},
+		                           {"layout", "vsapp"}, {"output", "locked.vsapp"}}},
+		        {"plain-rebundle", {{"kind", "bundle"}, {"application", {{"target", "locked-bundle"}, {"output", "main"}}},
+		                            {"environment", {{"mode", "external"}}},
+		                            {"layout", "vsapp"}, {"output", "plain.vsapp"}}}
+		    }}};
+		Write(ReleaseProject / "veroscript-build.json", BuildConfig);
+
+		Build::FBuildRequest BuildReq;
+		BuildReq.ProjectRoot = PathUtil::ToUtf8(ReleaseProject);
+		Build::FServices BuildServices;
+		BuildServices.Application = CreateApplicationServices();
+		Packages::FCoreEnvironmentOptions CoreOpts;
+		CoreOpts.EntryRoot = BuildReq.ProjectRoot;
+		Require(InstallRes.Environment->BuildCoreEnvironment(CoreOpts, BuildServices.Compile.ModuleEnvironment, PkgDiag), PkgDiag.Message);
+		BuildServices.Identity = InstallRes.Environment->GetFingerprint();
+		BuildServices.ValidateLockedDependencies = [](const std::string& ProjectRoot, const std::string& TargetJson,
+		                                               bool SourceEntry, Build::FLockedDependencyValidation& Out, Build::FDiagnostic& Error)
+		{
+			FArtifactData ProjData, LockData;
+			std::string ReadErr;
+			const auto Root = PathUtil::FromUtf8(ProjectRoot);
+			if (!ReadArtifactFile({PathUtil::ToUtf8(Root / "veroscript-project.json"), "generic", {}}, {4ull << 20, {}}, ProjData, ReadErr) ||
+			    !ReadArtifactFile({PathUtil::ToUtf8(Root / "veroscript.lock"), "generic", {}}, {256ull << 20, {}}, LockData, ReadErr))
+			{
+				Error = {"locked-project", ReadErr, {}, ProjectRoot, {}};
+				return false;
+			}
+			Packages::FLockedProvisioningInput Input;
+			Input.ProjectJson.assign(ProjData.Bytes.begin(), ProjData.Bytes.end());
+			Input.LockJson.assign(LockData.Bytes.begin(), LockData.Bytes.end());
+			Input.TargetJson = TargetJson;
+			Input.RequireCompileUsage = SourceEntry;
+			Packages::FLockedProvisioningPlan Plan;
+			Packages::FDiagnostic E;
+			if (!Packages::ValidateLockedProvisioning(Input, Plan, E))
+			{
+				Error = {E.Code, E.Message, {}, E.Field, E.Stage};
+				return false;
+			}
+			Out = {};
+			Out.Identity = Plan.LockSha256;
+			for (const auto& V : Plan.VendorFiles)
+			{
+				Out.VendorFiles.push_back({V.RelativePath, V.Sha256, V.OptionalSignature});
+			}
+			return true;
+		};
+
+		std::shared_ptr<const Build::FBuildPlan> Plan;
+		Build::FBuildResult BuildResult;
+		Build::FDiagnostic BuildErr;
+		BuildReq.Targets = {"locked-bundle", "plain-rebundle"};
+		Require(Build::FBuilder::Plan(BuildReq, BuildServices, Plan, BuildErr), "plan locked bundle: " + BuildErr.Message);
+		Require(Build::FBuilder::Execute(*Plan, BuildResult, BuildErr), "execute locked bundle: " + BuildErr.Message);
+
+		std::string LockedAppPath, PlainAppPath;
+		for (const auto& T : BuildResult.Targets)
+		{
+			if (T.Id == "locked-bundle") LockedAppPath = T.Artifacts.front().Path;
+			if (T.Id == "plain-rebundle") PlainAppPath = T.Artifacts.front().Path;
+		}
+		Require(!LockedAppPath.empty() && !PlainAppPath.empty(), "expected locked and rebundled app outputs");
+
+		// Verify plain-rebundle stripped dependencies/.
+		FDiagnostic AppDiag;
+		const auto PlainApp = FApplication::Open(PlainAppPath, CreateApplicationServices(), AppDiag);
+		Require(bool(PlainApp) && !PlainApp->HasLockedProvisioning(), "rebundled plain external app must not have locked provisioning");
+		for (const auto& E : PlainApp->GetEntries())
+		{
+			Require(E.Path.rfind("dependencies/", 0) != 0, "mode switch must strip old dependencies/ payload");
+		}
+
+		// Verify reserved path conflict is rejected.
+		{
+			std::ofstream Dummy(ReleaseProject / "dummy.txt", std::ios::binary);
+			Dummy << "conflict";
+		}
+		auto ConflictConfig = BuildConfig;
+		ConflictConfig["targets"]["locked-bundle"]["files"] = J::array({J{{"from", "dummy.txt"}, {"to", "Dependencies/conflict.txt"}}});
+		Write(ReleaseProject / "veroscript-build.json", ConflictConfig);
+		BuildReq.Targets = {"locked-bundle"};
+		Require(Build::FBuilder::Plan(BuildReq, BuildServices, Plan, BuildErr), "conflict plan");
+		Require(!Build::FBuilder::Execute(*Plan, BuildResult, BuildErr) && BuildErr.Code == "reserved-content",
+		    "case-folded Dependencies/ file mapping must be rejected");
+
+		// 3. Open locked app, inspect backend options read-only, verify AllowInstall=false, cold launch, warm launch, relocation.
+		const auto LockedApp = FApplication::Open(LockedAppPath, CreateApplicationServices(), AppDiag);
+		Require(bool(LockedApp) && LockedApp->HasLockedProvisioning(), "open locked application: " + AppDiag.Message);
+		bool IsLocked = false;
+		std::map<std::string, std::string> LockedAliases;
+		std::string Err;
+		Require(InspectLockedApplicationBackendOptions(*LockedApp, IsLocked, LockedAliases, Err) &&
+		        IsLocked && LockedAliases == std::map<std::string, std::string>{{"select-fixture", "test"}, {"test-backend", "test"}},
+		    "read-only locked alias inspection must return declared backend options: " + Err);
+
+		const auto DataRoot = Work / "app-data-root";
+		FLockedProvisioningPolicy Policy;
+		Policy.DataRoot = PathUtil::ToUtf8(DataRoot);
+		Policy.AllowInstall = false;
+		Policy.PackageOptions.Offline = true;
+		FLockedProvisioningResult ProvRes;
+		Require(!ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, ProvRes, Err) &&
+		        Err.find("locked-install-disabled") != std::string::npos && !fs::exists(DataRoot),
+		    "AllowInstall=false must fail without writing to data root");
+
+		// Cold launch (offline, from bundled vendor/ archive).
+		Policy.AllowInstall = true;
+		Require(ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, ProvRes, Err) &&
+		        ProvRes.InstalledNow && bool(ProvRes.Environment),
+		    "cold offline locked provisioning must succeed: " + Err);
+		const auto FirstEnvDir = ProvRes.EnvironmentDirectory;
+
+		// Warm launch (strictly read-only).
+		FLockedProvisioningResult WarmRes;
+		Require(ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, WarmRes, Err) &&
+		        !WarmRes.InstalledNow && WarmRes.EnvironmentDirectory == FirstEnvDir && bool(WarmRes.Environment),
+		    "warm locked load must reuse committed snapshot without reinstalling: " + Err);
+
+		// Execute the locked application using the provisioned environment.
+		{
+			auto RunServices = CreateApplicationServices();
+			ConfigurePackageApplicationServices(RunServices, WarmRes.Environment);
+			const auto RunApp = FApplication::Open(LockedAppPath, RunServices, AppDiag);
+			Require(bool(RunApp), "re-open locked app with provisioned env: " + AppDiag.Message);
+			FPreparedApplication Prepared;
+			Require(RunApp->Prepare(Prepared, AppDiag), "prepare locked app: " + AppDiag.Message);
+			std::ostringstream Output;
+			VeroScriptVm Vm(Output);
+			BytecodeVm::Configure(Vm);
+			std::string Failure;
+			Require(Vm.SetModuleEnvironment(Prepared.Environment, Failure) &&
+			        Vm.Execute(*Prepared.Package->Module, ERunMode::Script) && Vm.GetProcessExitCode() == 37,
+			    "locked provisioned app execution failed: " + Failure);
+		}
+
+		// Relocation: copy .vsapp to a new Unicode path and confirm same environment directory & warm load.
+		const auto RelocatedPath = Work / PathUtil::FromUtf8("搬移目录 with spaces") / "relocated.vsapp";
+		fs::create_directories(RelocatedPath.parent_path());
+		fs::copy_file(PathUtil::FromUtf8(LockedAppPath), RelocatedPath);
+		const auto RelocatedApp = FApplication::Open(PathUtil::ToUtf8(RelocatedPath), CreateApplicationServices(), AppDiag);
+		Require(bool(RelocatedApp), "open relocated locked app: " + AppDiag.Message);
+		FLockedProvisioningResult RelocRes;
+		Require(ProvisionOrLoadLockedApplicationEnvironment(*RelocatedApp, Policy, RelocRes, Err) &&
+		        !RelocRes.InstalledNow && RelocRes.EnvironmentDirectory == FirstEnvDir,
+		    "relocated locked app must reuse the exact same private environment directory");
+
+		// 4. Concurrent cold launch across two threads on a fresh data root.
+		{
+			const auto ConcurrentRoot = Work / "concurrent-data-root";
+			FLockedProvisioningPolicy ConcPolicy = Policy;
+			ConcPolicy.DataRoot = PathUtil::ToUtf8(ConcurrentRoot);
+			std::atomic<int> InstalledCount{0};
+			std::atomic<int> SuccessCount{0};
+			std::string Err1, Err2;
+			auto Worker = [&](std::string& OutErr)
+			{
+				FLockedProvisioningResult Res;
+				if (ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, ConcPolicy, Res, OutErr) && Res.Environment)
+				{
+					++SuccessCount;
+					if (Res.InstalledNow) ++InstalledCount;
+				}
+			};
+			std::thread T1(Worker, std::ref(Err1));
+			std::thread T2(Worker, std::ref(Err2));
+			T1.join();
+			T2.join();
+			Require(SuccessCount == 2 && InstalledCount == 1,
+			    "concurrent cold launch must succeed for both and install exactly once (" + Err1 + " / " + Err2 + ")");
+		}
+
+		// 5. Interrupt recovery: simulate an uncommitted transaction.json in private env dir and recover cleanly.
+		{
+			WarmRes = {};
+			ProvRes = {};
+			RelocRes = {};
+			Packages::FEnvironmentInput RecInput;
+			RecInput.Root = FirstEnvDir;
+			RecInput.WorkingDirectory = FirstEnvDir;
+			Packages::FEnvironmentLayout RecLayout;
+			Require(Packages::ResolveEnvironment(RecInput, RecLayout, PkgDiag), "resolve env layout: " + PkgDiag.Message);
+			const auto JournalPath = PathUtil::FromUtf8(RecLayout.Management) / "transaction.json";
+			Write(JournalPath, J{
+			    {"format", "veroscript-package-transaction"}, {"formatVersion", "0.2.1"},
+			    {"management", RecLayout.Management}, {"phase", "applying"}, {"writes", J::array()}});
+			FLockedProvisioningResult RecRes;
+			const bool Recovered = ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, RecRes, Err);
+			Require(Recovered && RecRes.InstalledNow && bool(RecRes.Environment),
+			    "interrupted transaction recovery must succeed: " + Err);
+		}
+
+		// 6. ExportDependencies manual recovery + explicit --path verification (matching & mismatched).
+		{
+			const auto ExportDir = Work / "exported-deps";
+			Require(LockedApp->ExportDependencies(PathUtil::ToUtf8(ExportDir), AppDiag),
+			    "ExportDependencies must succeed: " + AppDiag.Message);
+			Require(fs::is_regular_file(ExportDir / "veroscript-project.json") &&
+			        fs::is_regular_file(ExportDir / "veroscript.lock") &&
+			        fs::is_regular_file(ExportDir / "vendor" / "provider.vspkg"),
+			    "ExportDependencies must preserve relative layout");
+			Packages::FRequest ManualReq;
+			ManualReq.Environment.Root = PathUtil::ToUtf8(ExportDir);
+			ManualReq.Environment.WorkingDirectory = PathUtil::ToUtf8(ExportDir);
+			ManualReq.Environment.CacheDirectory = PathUtil::ToUtf8(Work / "manual-cache");
+			ManualReq.Options.Locked = true;
+			ManualReq.Options.Offline = true;
+			Packages::FResult ManualRes;
+			Require(Manager.Execute(ManualReq, ManualRes, PkgDiag) && ManualRes.Environment,
+			    "manual locked offline install of exported dependencies must succeed: " + PkgDiag.Message);
+			Require(VerifyExternalEnvironmentForLockedApplication(*LockedApp, *ManualRes.Environment, Err),
+			    "explicit matching environment must pass VerifyExternalEnvironmentForLockedApplication: " + Err);
+		}
+	}
 	#endif
 }
 
@@ -155,6 +448,7 @@ int main(int Count, char** Args)
 		    "the installed environment must expose native service options before provider registration");
 		#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
 		BuildProviderApplication(Project, Installed.Environment);
+		TestLockedProvisioning(Work, Work / "provider.vspkg", Vendor);
 		#endif
 		const auto Check = [&](bool Bundled, Packages::FCoreEnvironmentOptions Options,
 		                       const std::string& ServicesJson, const std::string& Expected)

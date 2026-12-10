@@ -104,6 +104,14 @@ test('TextMate grammar follows native keywords and contains strings and comments
 	assert.ok(closed.ruleStack.equals(grammar.tokenizeLine('', INITIAL).ruleStack));
 	const language = JSON.parse(await fs.readFile('Resources/Language/language-configuration.json', 'utf8')) as { autoClosingPairs: { open: string }[] };
 	assert.ok(!language.autoClosingPairs.some(pair => pair.open === '<'));
+	const nullLiteral = scopes('handle<const Item> item = null;');
+	assert.ok(nullLiteral.some(token => token.value === 'null' && token.scopes.includes('constant.language')));
+	assert.ok(nullLiteral.some(token => token.value === 'const' && token.scopes.includes('keyword.control')));
+	assert.ok(nullLiteral.some(token => token.value === 'Item' && token.scopes.includes('entity.name.type')));
+	const typedefAlias = scopes('template<typename T> typedef array<T> List;');
+	assert.ok(typedefAlias.some(token => token.value === 'template' && token.scopes.includes('keyword.control')));
+	assert.ok(typedefAlias.some(token => token.value === 'typedef' && token.scopes.includes('keyword.control')));
+	assert.ok(typedefAlias.some(token => token.value === 'array' && token.scopes.includes('storage.type')));
 	const native = await fs.readFile('../../../../VeroScript/Private/VeroScriptLexer.cpp', 'utf8');
 	const words = [...native.split('Keywords[] = {')[1]!.split('};')[0]!.matchAll(/"(\w+)"/g)].map(match => match[1]!);
 	for (const word of words) {

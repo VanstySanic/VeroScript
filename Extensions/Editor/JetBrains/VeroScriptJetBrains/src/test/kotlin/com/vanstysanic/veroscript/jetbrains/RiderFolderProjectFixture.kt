@@ -19,7 +19,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 internal fun withRiderFolderProject(prefix: String, test: (Project, Path) -> Unit) {
-	val directory = Files.createTempDirectory(prefix)
+	val directory = Files.createTempDirectory(prefix).toRealPath()
 	try {
 		val descriptor = object : LightProjectDescriptor() {
 			override fun generateProjectPath() = directory.resolve("light_temp.ipr")

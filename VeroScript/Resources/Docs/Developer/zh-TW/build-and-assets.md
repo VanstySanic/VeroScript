@@ -28,7 +28,7 @@
 
 Json 和 Network 系列的指令碼繫結使用 `vs_select_source_core`。Image、Font、Stb、FontBackend、Gui 和 RmlUi 整合 Core 時也會使用此輔助函式。未明確指定需求時，它以 `VeroScriptVersion.h` 宣告的原生版本為最低需求。它先檢查已匯入或已定義的 Core 目標。沒有 Core 目標時，會依 SDK 記錄的原生版本尋找已安裝的 SDK。
 
-從原始碼建置 Json、Network、Http、WebSocket、P2P、Boost、Curl 和 DataChannel 繫結時，若 `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` 未設定或為空，預設要求與 `VeroScriptVersion.h` 宣告的原生 Core 版本完全相符（目前原始碼為 `0.4.1`）。個別開發建置可覆寫這項約束。模組名稱使用大寫，例如 `VEROSCRIPT_JSON_CORE_REQUIREMENT`，可指定精確版本 `0.4.1`、最低版本 `>=0.4.1` 或範圍 `>=0.4.1 <0.5.0`。範圍不含上限。清除快取值或設為空值即可恢復預設的完全比對。所選 Core 目標須提供原生契約及實作身分。
+從原始碼建置 Json、Network、Http、WebSocket、P2P、Boost、Curl 和 DataChannel 繫結時，若 `VEROSCRIPT_<MODULE>_CORE_REQUIREMENT` 未設定或為空，預設要求與 `VeroScriptVersion.h` 宣告的原生 Core 版本完全相符（目前原始碼為 `0.5.1`）。個別開發建置可覆寫這項約束。模組名稱使用大寫，例如 `VEROSCRIPT_JSON_CORE_REQUIREMENT`，可指定精確版本 `0.5.1`、最低版本 `>=0.5.1` 或範圍 `>=0.5.1 <0.6.0`。範圍不含上限。清除快取值或設為空值即可恢復預設的完全比對。所選 Core 目標須提供原生契約及實作身分。
 
 安裝後的 Bindings 匯出會固定所選 Core SDK 的產品版本。Json 和 Network 系列的匯出也會檢查 Core 實作身分。GUI 指令碼功能也使用以該 Core 建置的 C++ Runtime SDK，並記錄該 SDK 本身的產品版本。相容動態套件的執行階段重用會另外檢查其 `requires.core`、目標 ABI 和相依性。官方可安裝擴充套件會在 `requires.core` 指定精確的發行 Core 版本，並以 `target.coreBuild` 固定對應的建置身分。
 

@@ -57,7 +57,7 @@ targets; selected provider headers install under the SDK's `Backend/` include
 directory. This boundary is separate from the ordinary consumer API and private
 implementation. Installed public SDK headers expose no Boost, curl or OpenSSL types.
 
-`Extensions/Language/` groups C++, C# and Python integrations and the JavaScript, TypeScript, Lua, Rust and Visual Basic source adapters. See [adapter build entry points](Developer/en-US/source-adapters.md).
+`Extensions/Language/` groups C++, C#, Python, and Java integrations and the JavaScript, TypeScript, Lua, Rust and Visual Basic source adapters. See [adapter build entry points](Developer/en-US/source-adapters.md).
 `Extensions/Platform/` groups Mobile and WebAssembly integrations. `Extensions/Editor/` groups VS Code and JetBrains integrations. `Modules/` groups
 optional feature modules and independent execution engines. BytecodeVm and AsmJit
 live under `Modules/Execution/`; each owns its third-party dependencies, if any.
@@ -92,6 +92,11 @@ public resource contracts contain no third-party library types.
 | `Extensions/Language/CSharp/VeroScriptCSharpFrontend/` | Shared semantic C# declaration front end for C# build-time tools. |
 | `Extensions/Language/CSharp/VeroScriptCSharpTranspiler/` | Strict C# subset to validated VeroScript source transpiler and CLI. |
 | `Extensions/Language/CSharp/VeroScriptCSharpBindGen/` | C# Binding Catalog, CLI, and NativeAOT-friendly registration generator. |
+| `Extensions/Language/Java/VeroScriptJava/` | Desktop Java (JDK 17+, `--release 17`) JNI runtime bridge over the stable Interop C ABI (`0x00000102`). |
+| `Extensions/Language/Java/VeroScriptJavaFrontend/` | Shared semantic Java declaration frontend for Java build-time tools. |
+| `Extensions/Language/Java/VeroScriptJavaBindGen/` | Java Binding Catalog and JNI registration generator. |
+| `Extensions/Language/Java/VeroScriptJavaTranspiler/` | Strict Java subset to validated VeroScript source transpiler. |
+| `Extensions/Language/Java/VeroScriptJavaAot/` | Optional standalone desktop Java AOT emitter; depends directly on the core. |
 | `VeroScriptPackageManager/` | Optional package client: immutable installations, dependency solving, scoped resources, native contracts, registry transport and offline deployment. |
 | `VeroScriptApplication/` | Application archives, protection, local runtime and launcher services. Owns its JSON, ZIP and hashing dependencies. |
 | `VeroScriptBuild/` | Configurable build targets, dependency planning and artifact production. Owns its JSON dependency. |
@@ -113,6 +118,12 @@ VeroScript
 |- VeroScriptCSharpAot
 |- VeroScriptCSharpFrontend -- VeroScriptCSharpTranspiler
 |                         `-- VeroScriptCSharpBindGen
+|- VeroScriptJavaAot
+|- VeroScriptJavaFrontend -- VeroScriptJavaBindGen
+|                       `-- VeroScriptJavaTranspiler
+|- VeroScriptPackageManager
+|- VeroScriptApplication
+|- VeroScriptBuild
 `- VeroScriptTooling
 
 VeroScriptCli combines the core, C++ session, AOT, tooling and optional package-management modules.
@@ -126,12 +137,21 @@ host layer and the independent Android and iOS adapters.
 | Path | Responsibility |
 |------|----------------|
 | `Extensions/Language/Python/VeroScriptPython/` | CPython 3.11–3.15 API over `VeroScriptInterop`, including execution, packages, hot reload, typed values, callbacks, containers, reflection, retained closures, persistence, and Python-backed host classes. |
+| `Extensions/Language/CSharp/VeroScriptCSharp/` | NativeAOT-compatible .NET 8/9 API over `VeroScriptInterop`, including host bindings, packages, containers, callbacks, and serialization. |
+| `Extensions/Language/Java/VeroScriptJava/` | Desktop Java (JDK 17+, `--release 17`) JNI bridge over `VeroScriptInterop`. |
+| `Extensions/Language/JavaScript/VeroScriptJavaScript/` | Node-API 8 desktop JavaScript addon and source tooling over `VeroScriptInterop`. |
+| `Extensions/Language/JavaScript/VeroScriptJavaScriptMobile/` | React Native TurboModule/JSI mobile embedding adapter (`veroscript-react-native`) for Android and iOS. |
+| `Extensions/Language/TypeScript/` | TypeScript 5.x host API, frontend, transpiler, binding generator, and AOT tooling. |
+| `Extensions/Language/Lua/` | PUC Lua 5.4 desktop and mobile C API adapter, source tooling, and AOT CMake helper over `VeroScriptInterop`. |
+| `Extensions/Language/Rust/` | Cargo workspace (`VeroScriptRust`, `veroscript-sys`, `VeroScriptRustTools`, `VeroScriptRustAot`) for desktop and mobile embedding over `VeroScriptInterop`. |
+| `Extensions/Language/VisualBasic/` | Visual Basic .NET desktop (`net8.0`/`net9.0`) and mobile (`net10.0-android`/`net10.0-ios`) host adapter and `vs-vb` tooling. |
 | `Extensions/Platform/Mobile/VeroScriptMobile/` | Embedded VM sessions and runners over the public C ABI; explicit resource and thread ownership. |
 | `Extensions/Platform/Mobile/VeroScriptAndroid/` | Android Java/JNI AAR and Prefab integration. |
 | `Extensions/Platform/Mobile/VeroScriptIOS/` | Objective-C/Objective-C++ static XCFramework integration. |
 | `Extensions/Editor/VSCode/VeroScriptVSCode/` | VS Code editor, tasks and DAP client. |
+| `Extensions/Editor/VSCode/VeroScriptGuiVSCode/` | VS Code GUI visual editor, markup preview, and style tooling. |
 | `Extensions/Editor/JetBrains/VeroScriptJetBrains/` | Rider Kotlin/JVM editor, run configurations and DAP client. |
-| `Extensions/Language/CSharp/VeroScriptCSharp/` | NativeAOT-compatible .NET 8/9 API over `VeroScriptInterop`, including host bindings, packages, containers, callbacks, and serialization. |
+| `Extensions/Editor/JetBrains/VeroScriptGuiJetBrains/` | JetBrains GUI visual editor, markup preview, and style tooling. |
 
 Language adapters depend only on the stable C ABI and must not include C++
 implementation headers or reproduce compiler/runtime behavior.
@@ -253,6 +273,9 @@ Detailed publishing and integration procedures belong to their guide originals:
 | C++ tools and SDK | [Build and tests](../../Extensions/Language/Cpp/Resources/Docs/Developer/en-US/build-and-tests.md) |
 | Python tools and packages | [Toolchain and packaging](../../Extensions/Language/Python/Resources/Docs/Developer/en-US/toolchain-and-packaging.md#python-package) |
 | C# tools and packages | [Toolchain and packaging](../../Extensions/Language/CSharp/Resources/Docs/Developer/en-US/toolchain-and-packaging.md) |
+| Java desktop SDK and tools | [Maintaining VeroScript Java](../../Extensions/Language/Java/Resources/Docs/Developer/en-US/index.md) |
+| Source language adapters (JS / TS / Lua / Rust / VB) | [Maintaining source language adapters](Developer/en-US/source-adapters.md) |
+| Mobile (Android / iOS) | [Mobile](../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/en-US/index.md) · [Android](../../Extensions/Platform/Mobile/VeroScriptAndroid/Resources/Docs/Developer/en-US/index.md) · [iOS](../../Extensions/Platform/Mobile/VeroScriptIOS/Resources/Docs/Developer/en-US/index.md) |
 | WebAssembly | [Build and artifacts](../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/en-US/build-and-artifacts.md) |
 | Editors | [Shared editor maintenance](Developer/en-US/editors.md) |
 | Multimedia providers | [Shared maintenance](Developer/en-US/multimedia.md) |

@@ -20,7 +20,7 @@ file(READ Resources/Assets/Fonts/LatoLatin-Regular.ttf VEROSCRIPT_DEFAULT_FONT_B
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," VEROSCRIPT_DEFAULT_FONT_BYTES "${VEROSCRIPT_DEFAULT_FONT_BYTES}")
 configure_file(Resources/Tools/CMake/VeroScriptFontDefaultFont.h.in "${CMAKE_CURRENT_BINARY_DIR}/Generated/VeroScriptFontDefaultFont.h" @ONLY)
 add_library(VeroScriptFont STATIC Private/VeroScriptFont.cpp Private/VeroScriptFontLayout.cpp
-	Private/VeroScriptFontDefaultFont.cpp)
+	Private/VeroScriptFontGrapheme.cpp Private/VeroScriptFontDefaultFont.cpp)
 add_library(VeroScript::Font ALIAS VeroScriptFont)
 target_link_libraries(VeroScriptFont PRIVATE Threads::Threads)
 target_include_directories(VeroScriptFont PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>"
@@ -50,6 +50,8 @@ if(BUILD_TESTING)
 	set_tests_properties(VeroScriptFontContractTests PROPERTIES TIMEOUT 30)
 	add_executable(VeroScriptFontLayoutContractTests Resources/Tests/LayoutContracts.cpp)
 	target_link_libraries(VeroScriptFontLayoutContractTests PRIVATE VeroScriptFont)
+	target_compile_definitions(VeroScriptFontLayoutContractTests PRIVATE
+		VEROSCRIPT_FONT_GRAPHEME_BREAK_TEST="${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tests/GraphemeBreakTest.txt")
 	vs_apply_cxx_defaults(VeroScriptFontLayoutContractTests)
 	add_test(NAME VeroScriptFontLayoutContractTests COMMAND VeroScriptFontLayoutContractTests)
 	set_tests_properties(VeroScriptFontLayoutContractTests PROPERTIES TIMEOUT 30)

@@ -10,7 +10,7 @@ MAUI 資產是串流。使用絕對的應用程式自有目錄及資產開啟器
 using VeroScript;
 
 string root = await VeroScriptMobileResources.InstallAsync(
-	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.4.1"),
+	Path.Combine(FileSystem.AppDataDirectory, "veroscript-0.5.1"),
 	(name, _) => FileSystem.OpenAppPackageFileAsync(name));
 
 string output = await Task.Run(() =>

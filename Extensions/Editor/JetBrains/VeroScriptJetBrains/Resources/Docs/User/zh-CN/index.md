@@ -68,7 +68,6 @@ attach/domain 可填写预期运行域 ID，无需本地 Runtime 或当前文件
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/zh-CN/debugging.md)
 
-
 ## 受管理内存
 
 使用配套的当前 Runtime 工具时，`std::memory` 的补全、悬停与语义着色由 LSP 提供。暂停调试后，在变量或监视中展开 buffer 或 view，可查看 `[byte_length]`、buffer 的 `[object_id]` 及可用地址。检查项只读，地址仅为临时观察值；插件不提供任意内存读写。继续执行后变量引用失效，需要在新的暂停位置重新展开。

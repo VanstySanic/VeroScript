@@ -37,6 +37,10 @@ namespace
 		bool bWindow = false, bBackend = false, bSurface = false, bDevice = false, bFailBackend = false;
 		Platform::ECursor Cursor = Platform::ECursor::Default;
 		bool bPointerSupport = false, bCursorVisible = true, bMouseCaptured = false;
+		bool bFileDialogs = false, bDialogActive = false, bExtendedControls = false;
+		std::uint64_t NextDialogId = 1;
+		std::uint64_t DialogCancelCount = 0;
+		std::deque<Platform::FFileDialogResult> DialogResults;
 		std::string ThrowOnCleanup;
 		bool bUnknownException = false;
 		void CheckCleanup(const std::string &Stage) const
@@ -140,6 +144,8 @@ namespace
 			Value.bOwnsEventPump = true;
 			Value.bSystemCursor = State->bPointerSupport;
 			Value.bMouseCapture = State->bPointerSupport;
+			Value.bFileDrop = true;
+			Value.bFileDialogs = State->bFileDialogs;
 			return Value;
 		}
 		std::shared_ptr<Platform::IWindow> CreateWindow(const Platform::FWindowOptions &, std::string &) override
@@ -177,6 +183,54 @@ namespace
 		bool CollectRetired(std::string &) override
 		{
 			State->CheckCleanup("platform");
+			return true;
+		}
+		bool ShowFileDialog(std::uint64_t WindowId, const Platform::FFileDialogOptions &Options,
+		    std::uint64_t &RequestId, std::string &Error) override
+		{
+			if (!State->bFileDialogs)
+			{
+				Error = "platform.unsupported_file_dialog";
+				return false;
+			}
+			if (!Platform::ValidateFileDialogOptions(Options, Error))
+			{
+				return false;
+			}
+			if (!WindowId || !State->bWindow)
+			{
+				Error = "platform.invalid_window";
+				return false;
+			}
+			if (State->bDialogActive)
+			{
+				Error = "platform.file_dialog_busy";
+				return false;
+			}
+			State->bDialogActive = true;
+			RequestId = State->NextDialogId++;
+			Error.clear();
+			return true;
+		}
+		bool PollFileDialogResult(Platform::FFileDialogResult &Result, bool &bAvailable,
+		    std::string &Error) override
+		{
+			bAvailable = !State->DialogResults.empty();
+			if (bAvailable)
+			{
+				Result = std::move(State->DialogResults.front());
+				State->DialogResults.pop_front();
+				State->bDialogActive = false;
+			}
+			Error.clear();
+			return true;
+		}
+		bool CancelFileDialogRequests(std::uint64_t, std::string &Error) override
+		{
+			++State->DialogCancelCount;
+			State->bDialogActive = false;
+			State->DialogResults.clear();
+			Error.clear();
 			return true;
 		}
 		std::shared_ptr<FState> State;
@@ -306,7 +360,11 @@ namespace
 		}
 		FCapabilities GetCapabilities() const noexcept override
 		{
-			return {true, true};
+			FCapabilities Caps;
+			Caps.bLayout = true;
+			Caps.bRendering = true;
+			Caps.bExtendedControls = State->bExtendedControls;
+			return Caps;
 		}
 		bool Synchronize(const FViewport &, const std::vector<FBackendNode> &InNodes, std::string &) override
 		{
@@ -924,6 +982,216 @@ void main()
 		Require(State->Waits.size() >= 3, "script Run frame hook bypassed the event-wait loop");
 	}
 	#endif
+	void CheckDesktopDropAndFileDialogs()
+	{
+		auto State = std::make_shared<FState>();
+		State->bFileDialogs = false;
+		State->bExtendedControls = true;
+		auto Platform = std::make_shared<FPlatform>(State);
+		auto Settings = Options();
+		Settings.Window.Width = 100;
+		Settings.Window.Height = 100;
+		std::string Error;
+		auto App = FApplication::Create(Settings, Factories(State, Platform), Error);
+		Require(App != nullptr, Error);
+
+		auto Root = FWidget::Create();
+		auto DropZone = FWidget::Create();
+		Require(Root && DropZone, "failed to create drop test widgets");
+		Require(Root->SetId("root", Error) && DropZone->SetId("drop-zone", Error), Error);
+		Require(Root->AddChild(DropZone, Error), Error);
+		Require(App->SetRoot(Root, Error), Error);
+
+		std::vector<std::string> Log;
+		Root->Subscribe(Platform::EEventType::DropFiles, false, [&](FEvent &Event)
+		{
+			Log.push_back("root-files:" + std::to_string(Event.Input.Paths.size()) + ":" +
+			    (Event.Input.bHasPosition ? "pos" : "nopos"));
+		}, Error);
+		DropZone->Subscribe(Platform::EEventType::DropFiles, false, [&](FEvent &Event)
+		{
+			Log.push_back("zone-files:" + Event.Input.Paths[0]);
+			Event.StopPropagation();
+		}, Error);
+		Root->Subscribe(Platform::EEventType::DropText, false, [&](FEvent &Event)
+		{
+			Log.push_back("root-text:" + Event.Input.Text);
+		}, Error);
+		DropZone->Subscribe(Platform::EEventType::DropCancelled, false, [&](FEvent &)
+		{
+			Log.push_back("zone-cancelled");
+		}, Error);
+		Root->Subscribe(Platform::EEventType::DropCancelled, false, [&](FEvent &)
+		{
+			Log.push_back("root-cancelled");
+		}, Error);
+
+		Require(App->Tick(Error), Error);
+
+		// Batch 1: with coords.
+		Platform::FEvent Pos;
+		Pos.Type = Platform::EEventType::DropPosition;
+		Pos.WindowId = 1;
+		Pos.bHasPosition = true;
+		Pos.X = 10;
+		Pos.Y = 10;
+		State->Events.push_back(Pos);
+
+		Platform::FEvent Files1;
+		Files1.Type = Platform::EEventType::DropFiles;
+		Files1.WindowId = 1;
+		Files1.bHasPosition = true;
+		Files1.X = 10;
+		Files1.Y = 10;
+		Files1.Paths = {"first.txt", "second.txt"};
+		State->Events.push_back(Files1);
+
+		// Batch 2: without coords -> must deliver to root window-level entry, never reusing batch 1 coords.
+		Platform::FEvent Files2;
+		Files2.Type = Platform::EEventType::DropFiles;
+		Files2.WindowId = 1;
+		Files2.bHasPosition = false;
+		Files2.Paths = {"third.txt"};
+		State->Events.push_back(Files2);
+
+		// Foreign window drop must be ignored.
+		Platform::FEvent Foreign = Files2;
+		Foreign.WindowId = 99;
+		State->Events.push_back(Foreign);
+
+		// Text drop is distinct from file drop.
+		Platform::FEvent TextDrop;
+		TextDrop.Type = Platform::EEventType::DropText;
+		TextDrop.WindowId = 1;
+		TextDrop.Text = "dragged-text";
+		State->Events.push_back(TextDrop);
+
+		// Position hover followed by cancel notifies both hovered target (if hit) and bubbles to root.
+		State->Events.push_back(Pos);
+		Platform::FEvent CancelDrop;
+		CancelDrop.Type = Platform::EEventType::DropCancelled;
+		CancelDrop.WindowId = 1;
+		State->Events.push_back(CancelDrop);
+
+		Require(App->Tick(Error), Error);
+		Require(Log.size() >= 4 && (Log[0] == "root-files:2:pos" || Log[0] == "zone-files:first.txt"),
+		    "unexpected drop batch 1 routing");
+		Require(Log[1] == "root-files:1:nopos", "no-position drop did not use window-level root entry");
+		Require(Log[2] == "root-text:dragged-text", "text drop was not delivered as distinct DropText");
+		Require(Log.back() == "root-cancelled", "drop cancellation did not notify cleanup");
+
+		// Modal scope blocks positioned drop outside modal and routes no-position drop to modal root.
+		auto Modal = FWidget::Create();
+		Require(Modal && Modal->SetId("modal", Error), Error);
+		FControlOptions ModalControl;
+		ModalControl.Kind = EControlKind::Popup;
+		ModalControl.bOpen = true;
+		ModalControl.bModal = true;
+		Require(Modal->SetControlOptions(ModalControl, Error) && Root->AddChild(Modal, Error), Error);
+		int ModalDrops = 0;
+		Modal->Subscribe(Platform::EEventType::DropFiles, false, [&](FEvent &Event)
+		{
+			++ModalDrops;
+			Event.StopPropagation();
+		}, Error);
+		Require(App->Tick(Error), Error);
+		const auto LogBeforeModal = Log.size();
+		State->Events.push_back(Files2); // no-position -> routes to Modal
+		Require(App->Tick(Error), Error);
+		Require(ModalDrops == 1 && Log.size() == LogBeforeModal,
+		    "no-position drop while modal is open did not respect modal scope");
+
+		// File dialog unavailable when capability is false.
+		Platform::EFileDialogStatus ObservedStatus = Platform::EFileDialogStatus::Error;
+		std::uint64_t RequestId = 999;
+		Platform::FFileDialogOptions DialogOptions;
+		DialogOptions.Kind = Platform::EFileDialogKind::OpenFile;
+		Require(App->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &Res) { ObservedStatus = Res.Status; }, RequestId, Error),
+		    Error);
+		Require(ObservedStatus == Platform::EFileDialogStatus::Unavailable && RequestId == 0,
+		    "unavailable file dialog did not report Unavailable status");
+		Require(App->Close(Error), Error);
+
+		// Test with bFileDialogs = true: success, busy duplicate, cancel, error, reopen, and close invalidation.
+		auto DialogState = std::make_shared<FState>();
+		DialogState->bFileDialogs = true;
+		auto DialogPlatform = std::make_shared<FPlatform>(DialogState);
+		auto DialogApp = FApplication::Create(Settings, Factories(DialogState, DialogPlatform), Error);
+		Require(DialogApp != nullptr, Error);
+		auto DialogRoot = FWidget::Create();
+		Require(DialogRoot && DialogRoot->SetId("dialog-root", Error) && DialogApp->SetRoot(DialogRoot, Error), Error);
+		Require(DialogApp->Tick(Error), Error);
+
+		std::vector<Platform::FFileDialogResult> Results;
+		std::uint64_t Req1 = 0;
+		DialogOptions.Kind = Platform::EFileDialogKind::OpenFile;
+		DialogOptions.bAllowMultiple = true;
+		Require(DialogApp->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &Res) { Results.push_back(Res); }, Req1, Error),
+		    Error);
+		Require(Req1 == 1, "expected first dialog request id 1");
+
+		std::uint64_t DupReq = 0;
+		Require(!DialogApp->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &) {}, DupReq, Error) &&
+		        Error.find("busy") != std::string::npos,
+		    "duplicate active file dialog was not rejected as busy");
+
+		Platform::FFileDialogResult Res1;
+		Res1.RequestId = Req1;
+		Res1.WindowId = 1;
+		Res1.Kind = Platform::EFileDialogKind::OpenFile;
+		Res1.Status = Platform::EFileDialogStatus::Success;
+		Res1.Paths = {"C:/alpha.txt", "C:/beta.txt"};
+		DialogState->DialogResults.push_back(Res1);
+		Require(DialogApp->Tick(Error), Error);
+		Require(Results.size() == 1 && Results[0].Status == Platform::EFileDialogStatus::Success &&
+		        Results[0].Paths.size() == 2 && Results[0].Paths[0] == "C:/alpha.txt",
+		    "file dialog success result was not delivered once in order");
+
+		std::uint64_t Req2 = 0;
+		DialogOptions.Kind = Platform::EFileDialogKind::OpenFolder;
+		DialogOptions.bAllowMultiple = false;
+		Require(DialogApp->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &Res) { Results.push_back(Res); }, Req2, Error),
+		    Error);
+		Platform::FFileDialogResult Res2;
+		Res2.RequestId = Req2;
+		Res2.WindowId = 1;
+		Res2.Kind = Platform::EFileDialogKind::OpenFolder;
+		Res2.Status = Platform::EFileDialogStatus::Cancelled;
+		DialogState->DialogResults.push_back(Res2);
+		Require(DialogApp->Tick(Error), Error);
+		Require(Results.size() == 2 && Results[1].Status == Platform::EFileDialogStatus::Cancelled,
+		    "reopened file dialog cancel result failed");
+
+		std::uint64_t ReqErr = 0;
+		DialogOptions.Kind = Platform::EFileDialogKind::SaveFile;
+		Require(DialogApp->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &Res) { Results.push_back(Res); }, ReqErr, Error),
+		    Error);
+		Platform::FFileDialogResult ResErr;
+		ResErr.RequestId = ReqErr;
+		ResErr.WindowId = 1;
+		ResErr.Kind = Platform::EFileDialogKind::SaveFile;
+		ResErr.Status = Platform::EFileDialogStatus::Error;
+		ResErr.Error = "sdl3.file_dialog_failed: synthetic";
+		DialogState->DialogResults.push_back(ResErr);
+		Require(DialogApp->Tick(Error), Error);
+		Require(Results.size() == 3 && Results[2].Status == Platform::EFileDialogStatus::Error &&
+		        Results[2].Error == "sdl3.file_dialog_failed: synthetic",
+		    "file dialog error status was not delivered");
+
+		std::uint64_t Req3 = 0;
+		bool bLateInvoked = false;
+		Require(DialogApp->GetContext()->ShowFileDialog(DialogOptions,
+		            [&](const Platform::FFileDialogResult &) { bLateInvoked = true; }, Req3, Error),
+		    Error);
+		Require(DialogApp->Close(Error), Error);
+		Require(DialogState->DialogCancelCount >= 1 && !bLateInvoked,
+		    "closing application did not cancel pending file dialog requests");
+	}
 } // namespace
 
 int main()
@@ -938,6 +1206,7 @@ int main()
 		CheckCleanupExceptions();
 		CheckRun();
 		CheckFramePacing();
+		CheckDesktopDropAndFileDialogs();
 		#if VEROSCRIPT_GUI_SCRIPTING_TESTS
 		CheckOptionalRegisteredResources();
 		CheckScriptApplication();

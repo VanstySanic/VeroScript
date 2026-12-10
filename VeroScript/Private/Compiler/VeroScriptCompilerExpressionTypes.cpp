@@ -167,12 +167,19 @@ namespace VeroScript
 				{
 					// Keep linkage name so private types are not rebound to an exported same-name type.
 					OutTypeName = Module->Types[CurrentFunction->OwnerTypeIndex].Name;
+					if (!OutTypeName.empty() && CurrentFunction->bIsConstMethod &&
+					    IsObjectHandleType(OutTypeName, CurrentModulePath))
+					{
+						OutTypeName = "const " + OutTypeName;
+					}
 					return !OutTypeName.empty();
 				}
 				// Interface default methods: OwnerTypeIndex is 0xFFFF; type `this` as the interface.
 				if (!CurrentInterfaceOwnerLinkage.empty())
 				{
-					OutTypeName = CurrentInterfaceOwnerLinkage;
+					OutTypeName = CurrentFunction->bIsConstMethod
+					    ? "const " + CurrentInterfaceOwnerLinkage
+					    : CurrentInterfaceOwnerLinkage;
 					return true;
 				}
 				return false;
@@ -484,11 +491,13 @@ namespace VeroScript
 				{
 					return false;
 				}
+				OwnerTypeName.assign(Runtime::StripAllConstQualifiers(OwnerTypeName));
 				if (!FindFieldTypeOnOwnerType(OwnerTypeName, MemberAccess.Member, OutTypeName))
 				{
 					return false;
 				}
 				OutTypeName = NormalizeTypeAlias(OutTypeName);
+				OutTypeName.assign(Runtime::StripTrailingConstQualifier(OutTypeName));
 				return true;
 			}
 		case EExprKind::IndexAccess:
@@ -1640,6 +1649,7 @@ namespace VeroScript
 				{
 					return false;
 				}
+				OwnerTypeName.assign(Runtime::StripAllConstQualifiers(OwnerTypeName));
 				if (MethodCall.TypeArgs.size() == 1)
 				{
 					const std::string DescriptorBase = GenericTemplateBaseLinkage(
@@ -1990,6 +2000,33 @@ namespace VeroScript
 					ExtensionCall.bImplicitReceiverRefBinding = bBindReceiverByRef;
 					return TryResolveExprRawTypeName(ExtensionCall, OutTypeName);
 				}
+				if (MethodCall.Method != "get")
+				{
+					std::string PayloadType;
+					if (IsBuiltinHandleTypeName(OwnerTypeName, &PayloadType) && !IsBuiltinHandleTypeName(PayloadType))
+					{
+						auto& MutableMethodCall = const_cast<FMethodCallExpr&>(MethodCall);
+						auto ValueAccess = std::make_unique<FMemberAccessExpr>(std::move(MutableMethodCall.Object), "value");
+						ValueAccess->Location = Expression.Location;
+						FMemberAccessExpr* const RawValueAccess = ValueAccess.get();
+						FMethodCallExpr Forwarded(std::move(ValueAccess), MethodCall.Method, {});
+						Forwarded.Location = Expression.Location;
+						Forwarded.TypeArgs = MethodCall.TypeArgs;
+						Forwarded.bExplicitTemplateArguments = MethodCall.bExplicitTemplateArguments;
+						Forwarded.BorrowArgumentsFrom(MethodArguments);
+						// Declared AFTER Forwarded so ~FRestoreObjectGuard runs BEFORE ~FMethodCallExpr.
+						struct FRestoreObjectGuard
+						{
+							std::unique_ptr<FExpr>& Target;
+							FMemberAccessExpr* Holder;
+							~FRestoreObjectGuard()
+							{
+								Target = std::move(Holder->Object);
+							}
+						} RestoreGuard{MutableMethodCall.Object, RawValueAccess};
+						return TryResolveExprRawTypeName(Forwarded, OutTypeName);
+					}
+				}
 				return false;
 			}
 		case EExprKind::Unary:
@@ -2298,6 +2335,16 @@ namespace VeroScript
 				{
 					if (ThenType != ElseType)
 					{
+						if (CanAssignBetweenTypes(ThenType, ElseType, false))
+						{
+							OutTypeName = ThenType;
+							return true;
+						}
+						if (CanAssignBetweenTypes(ElseType, ThenType, false))
+						{
+							OutTypeName = ElseType;
+							return true;
+						}
 						return false;
 					}
 					OutTypeName = ThenType;

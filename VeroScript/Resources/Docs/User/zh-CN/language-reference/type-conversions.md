@@ -176,16 +176,16 @@ public:
 
 int main()
 {
-	readonly<Counter> stored = Counter();
-	const_cast<Counter>(stored.get()).value = 42;
-	print(stored.get().value);
+	Counter const fixedSlot = Counter();
+	const_cast<Counter>(fixedSlot).value = 42;
+	print(fixedSlot.value);
 	return 0;
 }
 ```
 
 本例修改共享类对象的字段。`const_cast<int>(view)` 得到的是标量值，不是可赋值的引用，因此 `const_cast<int>(view) = 42` 是无效写法。转换不会将标量副本变为原存储的别名。
 
-它只移除编译期的 const 访问能力，不执行值转换、运行时类型改变或检查型转换。只应对明确允许修改的存储（例如受控的 `readonly<T>` 包装器）使用；应用于真正不可变的存储会破坏 `const` 原本提供的保护。
+它只移除编译期的 const 访问能力，不执行值转换、运行时类型改变或检查型转换。它仅移除最外层槽位的 `const`（不能移除 `const C` 的指向对象只读限定），仅应在需要显式取得可写槽位副本时使用。
 
 以下形式会被拒绝：
 
@@ -225,6 +225,10 @@ IReadable readable = point;
 ## 不应依赖的转换
 
 `nullptr` 只适用于可以为空的句柄类型；文本类型不能通过普通赋值互换；结构体值和类句柄也不能因为字段形状相似而自动互换。宿主绑定和接口边界应优先使用明确的目标类型。
+
+## 0.5.1 `const_cast<T>` 边界
+
+在 0.5.1 中，`readonly<T>` 已移除，且 `const_cast<T>` 仅允许去除外层槽位的 `const`（不可去除 `const C` 的指向对象 `const`）。
 
 <!-- docs-navigation -->
 

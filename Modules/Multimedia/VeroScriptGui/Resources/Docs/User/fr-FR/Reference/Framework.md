@@ -6,63 +6,169 @@ Les API natives utilisent `VeroScript::Gui`, les scripts `VS::Gui`. Le framework
 
 Cette référence suit le code source actuel de Gui. Si vous utilisez un SDK installé, choisissez des fournisseurs compatibles avec le contrat GUI et la compilation de ce SDK.
 
-## Compilation et construction
+## Compilation de scripts
 
-L’hôte enregistre `RegisterScriptBindings` sur son catalogue puis appelle `ConfigureGuiScriptEngine` avant de charger les sources. Dans un environnement publié, le catalogue faisant autorité doit également contenir les liaisons GUI. Le module copie les environnements modifiés sans les muter.
+Enregistrez les liaisons GUI natives et configurez le moteur avant la compilation. Le framework est importé implicitement. Les API natives `VeroScript::Gui` et script `VS::Gui` sont distinctes.
 
-Pour conserver les variables globales entre des appels indépendants à `VeroScriptSession::CallFunction`, activez `session.SetHotReloadEnabled(true)` avant l’initialisation. Sans cet état persistant, chaque entrée reçoit de nouvelles variables globales. `Application.Run/Tick` dans une même entrée partage déjà son état.
-
-Une CLI avec GUI configure automatiquement les dépendances du framework lorsque la compilation ordinaire ou `--check` utilise ses fonctions. Les programmes GUI existants ne demandent aucun nouveau commutateur. Les tâches `gui-*` et l’appel natif `ConfigureGuiScriptEngine` conservent l’import implicite du framework.
+Une CLI avec GUI configure automatiquement les dépendances du framework lorsque la compilation ordinaire ou `--check` utilise ses fonctions. Les programmes GUI existants ne demandent aucun nouveau commutateur. Les tâches explicites `gui-*` et l’appel natif `ConfigureGuiScriptEngine` conservent l’import implicite du framework.
 
 Le seul nom `Gui` pour une variable, un champ ou un paramètre ne provoque pas l’import du framework. Les références d’espace de noms, annotations GUI, macros et imports non inspectables conservent leurs règles de nécessité ou de traitement conservateur.
 
-`@GuiWidget`, `@GuiProperty`, `@GuiMethod` et `@GuiEvent` partagent l’option facultative `Mark`. `GuiWidget` accepte aussi `Id`; `GuiProperty(Style)` autorise une valeur CSS. Les noms et options d’annotation sont insensibles à la casse; leurs valeurs et les noms ML/CSS restent sensibles. Le nom original et le Mark fonctionnent tous deux. Un champ ordinaire accepte une valeur; seul un `std::attribute<T>` accepte une liaison.
+```cpp
+@GuiWidget(Mark="frame")
+export class Frame : public VS::Gui::Widget
+{
+public:
+	Frame()
+	{
+		part = VS::Gui::Widget::Create();
+		AddInternalChild(part);
+	}
+	@GuiMethod(Mark="advance")
+	void Advance()
+	{
+		SetAmount(GetAmount() + 1);
+	}
+private:
+	void OnAmountChanged()
+	{
+		part.SetGap(GetAmount());
+	}
 
-Cette comparaison ASCII insensible à la casse concerne les annotations GUI et leurs paramètres. Les noms d’annotation Core sont sensibles à la casse par défaut ; le processeur GUI reconnaît ses options sans distinction de casse ASCII. La réflexion `find_arguments(name)` compare toujours exactement le nom enregistré du paramètre, y compris pour une annotation GUI.
+	@GuiProperty(Style, Mark="amount")
+	std::attribute<double> Amount = std::attribute<double>(2);
+	VS::Gui::Widget part;
+};
 
-`Type::Create().Property(value)[{ children }]` produit un Builder convertible implicitement en widget, sans Build final. Les propriétés sont appliquées avant l’initialisation complète. Le constructeur prépare l’état interne; les hooks de synchronisation propagent les valeurs aux parties internes. GetX lit la valeur de base; l’animation possède une couche de présentation distincte.
+void main()
+{
+	Frame frame = Frame::Create().Amount(4)[{
+		VS::Gui::Widget::Create().Id("content")
+	}];
+}
+```
 
-L’initialisation réussit une fois par instance, des enfants vers les parents ; le montage suit les parents puis les enfants, et le démontage l’ordre inverse. Les changements d’état des hooks de montage sont synchronisés avant la mise en page ; ceux des hooks de mise en page le sont au prochain `Update`. Les notifications de mise en page échouées ou non exécutées restent en attente pour une mise à jour ultérieure ; celles déjà réussies ne se répètent pas sans nouveau changement. Les rappels voient toute la géométrie actuelle ; les entrées et le rendu exigent une mise à jour réussie.
+GUI enregistre les noms d’annotations avec comparaison ASCII insensible à la casse ; son processeur de compilation reconnaît aussi les noms de paramètres sans distinction de casse ASCII. Les noms d’annotation Core restent sensibles à la casse par défaut. La réflexion `find_arguments(name)` compare toujours exactement le nom enregistré du paramètre, y compris pour une annotation GUI. Les valeurs Mark/Id, les balises/attributs ML et les identifiants CSS restent sensibles à la casse. Les noms originaux de déclaration et les valeurs Mark facultatives fonctionnent tous deux. En ML, `id` et `class` restent en minuscules.
 
-## ML et CSS
+Les builders conservent des configurations indépendantes et capturent un instantané des tableaux d’enfants. La conversion crée un widget neuf, applique son modèle, puis la configuration de l’appelant, puis la synchronisation initiale. Les constructeurs peuvent créer des enfants internes. L’évaluation des getters et les hooks de changement sont différés jusqu’à la fin de la configuration. Le contenu externe remplace uniquement les enfants externes.
 
-Un fichier `.vswml` a une racine widget, ou un `<component type="Demo::Card" base="Base" mark="card">` contenant un `<template>`. Un composant exporte un véritable type VS et peut hériter d’un type VS ou ML. Une page ordinaire possède son état privé. Les directives import/script/style sont traitées par Gui; leur contenu ne devient pas automatiquement du RML/RCSS.
-
-Les attributs ordinaires sont fixes. `bind:gap="{ Count }"` installe un Getter typé; `on:pointer-down="Increase"` ou un bloc entre accolades installe un événement. Les préfixes bind/on sont intégrés et n’exigent pas de déclaration xmlns. Un script intégré utilise l’instance de page/composant; un script externe utilise le contexte déclaré. Les membres externes accessibles peuvent être non qualifiés ou préfixés par context; les variables locales conservent leur portée. Les expressions sont du VS, sans observateur de champs ordinaire implicite.
-
-Les événements personnalisés suivent leur signature exacte, leur retour et leur nature delegate/multicast_delegate. Les événements natifs utilisent le routeur capture/cible/bulle. StopPropagation, StopImmediatePropagation et PreventDefault restent distincts. Les rappels ML sont faibles; les liaisons fortes explicites du Core conservent leur sémantique.
-
-Chaque déclaration possède une portée d’id privée. Les enfants ajoutés à l’utilisation ne deviennent pas des parties privées du composant. `elements.Require("part")` retrouve une partie dans la portée de la déclaration. Les ressources sont relatives au module ML/CSS/VS propriétaire, jamais au répertoire courant. `elements.Find("part")` rend `nullptr` si aucun widget n’est trouvé ; `elements.Require("part")` exige le succès de la recherche par une assertion.
+Chaque type de widget déclarant possède sa propre portée interne de noms. `elements.Find` / `Require` résolvent dans cette portée. Les portées des composants imbriqués restent privées. Les pages ordinaires possèdent un état de script interne distinct et renvoient le type racine réel de la balise. `elements.Find("part")` rend `nullptr` si aucun widget n’est trouvé ; `elements.Require("part")` exige le succès de la recherche par une assertion.
 
 `AddInternalChildren(values)` ajoute en un lot les enfants internes du composant, dans l’ordre fourni. Utilisez-la pour créer plusieurs widgets internes. `AddInternalChild` ajoute un enfant à la fin et `PrependInternalChild` en place un avant les autres enfants internes. `SetChildren` remplace le contenu déclaré et conserve les enfants internes. Modifiez la structure en dehors des getters de propriétés.
 
-VSWCSS prend en charge types/Mark, *, class/id, combinaisons, descendants/enfants, états et variables bornées `var(...)`. Les syntaxes non prises en charge produisent un diagnostic. L’ordre est défaut/type, thème, feuille locale, puis configuration locale/liaison. Un Setter remplace la liaison; ClearX ne restaure pas un ancien Getter. Style n’accorde pas automatiquement une animation aux objets personnalisés.
+## ML et CSS compilés
 
-## Exécution, outils et déploiement
+`page.vswml` peut importer le type `Frame` ci-dessus :
 
-Context pilote une interface intégrée; Application assemble Platform, Graphics et Gui avec un seul responsable de la pompe d’événements. `MakeRegisteredServiceFactories` utilise les fournisseurs natifs correspondants et conserve leurs propriétaires. Les ressources empruntées ne sont pas fermées par l’adaptateur. Le fournisseur GUI renvoie `IBackendService`.
+```xml
+<Widget Layout="Vertical">
+    <import src="frame.vs" />
+    <style src="page.vswcss" />
+    <script><![CDATA[
+    public:
+        double Counter = 3;
+        @GuiMethod(Mark="read-amount")
+        double ReadAmount() const { return Counter; }
+        @GuiMethod void Increment() { Counter++; }
+    ]]></script>
+    <frame id="card" class="card"
+           bind:amount="read-amount"
+           on:pointer-down="Increment">
+        <Widget id="extra" Height="20px" />
+    </frame>
+</Widget>
+```
 
-Application convertit les exceptions de nettoyage des fournisseurs en erreurs et conserve les ressources restantes ainsi que le bail de la pompe d’événements. Close peut être réessayé; après la libération de la dernière référence, CollectRetired réessaie sur le thread propriétaire.
+`page.vswcss` :
 
-`SetLocalization` associe le contexte i18n du Core. `GetLocalizationSnapshot` renvoie l’instantané fixé pour la frame; les changements apparaissent à la frame suivante. Les descriptions de messages et les arguments restent typés; Gui ne réimplémente pas ICU.
+```css
+:root { padding: 12px; gap: 8px; }
+.card { amount: 5; }
+.card:hover { background-color: #335577; }
+```
+
+La liaison prime sur la valeur `amount` du style. Les éléments enfants restent du contenu normal. L’événement modifie l’état de la page ; une mise à jour GUI ultérieure réévalue la liaison. `bind:` et `on:` sont des préfixes intégrés sans déclaration `xmlns`. Les propriétés ordinaires n’acceptent que des littéraux fixes ; les propriétés `Attribute` acceptent aussi des getters nommés ou des liaisons `{ expression }`.
+
+Les gestionnaires nommés utilisent `GuiMethod` ; les événements délégués personnalisés utilisent `GuiEvent`. Les gestionnaires routés natifs acceptent zéro argument, `Event`, un expéditeur compatible, ou expéditeur plus `Event`. Les événements personnalisés conservent leurs types de retour et de paramètres déclarés. Les blocs d’événements en ligne utilisent `{ statements }` ; les attributs inconnus et le CSS non pris en charge sont diagnostiqués.
+
+## Propriétés, mises à jour et cycle de vie
+
+Les sources sont les valeurs par défaut du type, les styles, les valeurs/liaisons locales et une présentation d’animation indépendante. `SetX` remplace une liaison locale ; `ClearX` retire la configuration locale et révèle le style ou la valeur par défaut courant. Un getter optionnel sans valeur laisse la priorité au niveau inférieur ; les exceptions font échouer la mise à jour.
+
+Les getters sont évalués lors de cycles de synchronisation sûrs et mis en cache par cycle/révision. En dehors de ces cycles, les propriétés liées renvoient la dernière valeur validée. La récursion sur la même propriété et la mutation depuis un getter échouent. Les hooks personnalisés ne valident leur cache qu’après une exécution réussie.
+
+L’initialisation s’exécute des enfants vers les parents et réussit une fois par instance ; le montage suit les parents puis les enfants ; le démontage suit l’ordre inverse. Les changements d’état des hooks de montage sont synchronisés avant la mise en page ; ceux des hooks de mise en page le sont au prochain `Update`. Les notifications de mise en page échouées ou non exécutées restent en attente pour une mise à jour ultérieure ; celles déjà réussies ne se répètent pas sans nouveau changement. Les rappels de mise en page peuvent lire toute la géométrie actuelle, tandis que les entrées et le rendu exigent une mise à jour réussie.
+
+`Context.Update` reçoit des secondes écoulées strictement croissantes. `Post` est sûr entre threads ; les rappels acceptés et leur nettoyage s’exécutent sur le thread propriétaire, par lots stables. Le travail posté par un rappel s’exécute lors d’une mise à jour ultérieure. Les modifications structurelles pendant l’évaluation ou le cycle de vie doivent passer par `Post`.
+
+La fermeture rejette les nouvelles opérations même si le nettoyage du backend exige un nouvel essai. Les dernières références libérées sur un autre thread sont différées ; appelez la collecte sur `Context`/`Application`/adaptateur depuis le thread créateur avant l’arrêt de l’hôte.
+
+`Application` convertit les exceptions de nettoyage des fournisseurs en erreurs et conserve les ressources restantes ainsi que le bail de la pompe d’événements. Un `Close` explicite peut être réessayé ; après la libération de la dernière référence, un nettoyage échoué est réessayé via `CollectRetired` sur le thread propriétaire.
+
+## Thèmes, animations et localisation
+
+`Context.SetTheme` accepte du CSS typé ; `ClearTheme` le retire. Les thèmes forment la couche de style la plus basse dans chaque portée de déclaration, y compris sans feuille locale. Les styles locaux et les valeurs de setter conservent la priorité. Les candidats de style invalides ne publient pas de cycle partiel.
+
+Les API natives `Animate`/`StopAnimation`/`GetPresentation` et script `AnimateX`/`StopXAnimation`/`GetPresentedX` prennent en charge `Width`, `Height`, `Padding`, `Gap`, `Opacity` et `Background`. Les bornes de longueur doivent partager une unité autre que `auto`. `AnimationOptions` fournit `Duration`, `Delay`, `MaxStep`, `Easing` et `HoldEnd`. Le temps démarre au prochain échantillon ; les widgets détachés se mettent en pause. La fin révèle la valeur de base courante sauf si `HoldEnd` est activé. `GetX` continue de renvoyer la propriété de base.
+
+`Context.SetLocalization` rattache un contexte i18n du Core. `GetLocalizationSnapshot` renvoie la vue immuable capturée une fois au début de la frame GUI. Les changements de langue ou de fournisseur deviennent visibles à la frame suivante. Les descriptions de messages et les arguments typés du Core sont conservés ; Gui n’analyse pas la syntaxe ICU et ne traite pas les chaînes ordinaires comme des clés de localisation.
+
+## Fabriques et ressources
+
+Importez une ressource ML avant de charger sa fabrique :
+
+```cpp
+import "page.vswml";
+using namespace VS::Gui;
+
+void main()
+{
+	auto factory = VS::Gui::LoadFactory<VS::Gui::Widget>("page.vswml");
+	VS::Gui::Widget page = factory.Create();
+}
+```
+
+`LoadFactory` valide le type racine demandé avant la construction. Une page n’a pas de contexte, possède un contexte externe automatique, ou exige un contexte fourni. Ces modes ne se combinent pas. Les composants s’utilisent eux-mêmes comme contexte. Les contextes fournis sont actuellement encapsulés selon leur type statique exact ; effectuez un transtypage vers le type déclaré avant de passer un objet dérivé.
+
+Un hôte peut déclarer les contextes métier requis et les codecs de valeurs dans `FGuiCompilationConfiguration`. Les analyseurs de littéraux et de styles sont des fonctions VS visibles ordinaires recevant `string` et renvoyant le type de valeur déclaré ; le profil immuable participe à l’identité de compilation.
+
+Les références du système de fichiers sont relatives au module ML/CSS/VS déclarant. Les identités de ressources opaques du Core conservent fournisseur/module/groupe/chemin et utilisent `ReadResource`. Elles ne sont jamais normalisées comme chemins de fichiers. Les entrées manquantes participent au registre de dépendances du Core.
 
 `BakeGuiApplication` produit une image applicative Core interne avec ses métadonnées GUI. Les consommateurs natifs de cette image utilisent `ReadPackage`, `RegisterGuiArtifactBindings` et `LoadPackage` de Session. La commande `gui-compile` utilise en plus Application pour l’envelopper dans un conteneur ZIP `.vsapp` standard, chargé via `FApplication`/`LoadApplication`. Compiler ou charger ce conteneur exige Application ; la vérification et l’aperçu des sources restent disponibles sans ce service.
 
 `CompileGuiSource`/`CompileGuiFile` utilisent le compilateur complet sans exécuter les initialiseurs ni créer de fenêtres/périphériques. Pour charger directement une image native, appelez `RegisterGuiArtifactBindings` avant `LoadPackage` de Session. Le manifeste conserve la résolution relative à l’appelant après suppression des sources/informations de débogage ; scripts et styles compilés n’exigent plus leurs sources, mais les ressources externes nécessitent toujours leurs fournisseurs.
 
-Utilisez le Runtime correspondant dans un projet où `vs-gui` est activé. Les commandes GUI disponibles sont `gui-check INPUT`, `gui-compile INPUT --output app.vsapp` et `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`. La vérification et la compilation n’exécutent pas les initialisations et ne créent pas de services UI. `--frames N` borne seulement la boucle de prévisualisation ML générée ; les entrées VS contrôlent leur durée de vie et rejettent cette option.
+L’API native `FMarkupProgram` reste disponible avec des profils natifs et un `IMarkupScriptContext` facultatif. Utilisez le compilateur complet pour les types de composants VS exportés, les builders générés et les schémas de propriétés/événements personnalisés.
+
+## Backends et entrées
+
+`Application` accepte séparément des fabriques Platform, Graphics et Gui. Un hôte disposant déjà de fenêtres utilise `Context` directement. Une source d’événements n’a qu’une seule pompe. `MakeRegisteredServiceFactories` crée ces fabriques à partir des fournisseurs natifs Core correspondants ; le fournisseur GUI renvoie `IBackendService`.
+
+Le fournisseur RmlUi conserve son bail de service géré par Core tant qu’un backend ou un nettoyage différé existe. L’hôte chargeur possède Core. Les ressources du backend ne ferment jamais le périphérique ou la cible empruntés.
+
+`Visibility` et `HitTest` sont indépendants. `Hidden` conserve la disposition et masque son sous-arbre ; `Collapsed` produit une disposition vide. L’entrée utilise la même géométrie et le même ordre validés que le rendu. Le routage capture le chemin ancêtres/écouteurs ; les écouteurs déconnectés ou détruits sont ignorés. Les méthodes de contrôle d’événement ne sont valides que pendant la distribution ; les événements conservés gardent des instantanés d’entrée.
+
+Les coordonnées natives utilisent les unités GUI. `SetWindowMetrics` convertit les entrées fenêtre selon densité/`DisplayScale` ; le dessin utilise `DisplayScale`. Mettez à jour les métriques après tout changement de taille en pixels ou d’échelle d’affichage. Ne supposez pas que la densité égale l’échelle d’interface.
+
+Les validations Windows/Linux ne certifient pas macOS, Android, iOS ou les navigateurs. Ces cibles nécessitent leurs propres vérifications d’exécution, de rendu, de polices/entrées et de déploiement.
+
+## CLI et tâches hôtes
+
+Utilisez le Runtime correspondant dans un projet où `vs-gui` est activé. Les commandes GUI disponibles sont `gui-check INPUT`, `gui-compile INPUT --output app.vsapp` et `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`. La vérification et la compilation n’exécutent pas les initialisations et ne créent pas de services UI. Une borne de frames `--frames N` n’est disponible que pour la boucle de prévisualisation ML générée ; les entrées VS contrôlent leur propre durée de vie.
 
 `--platform-backend`, `--graphics-backend` et `--gui-backend` précèdent la commande ou le script et concernent aussi les applications VS ordinaires. Un choix explicite du script prime sur la configuration de l’appel ou de l’environnement. Une valeur vide hérite du choix ; `auto` demande à la fabrique de choisir un fournisseur disponible ; `none` désactive le service. Désactiver la plateforme, le GUI ou Graphics lorsque le rendu est actif produit une erreur. Sans choix par défaut pour ce service, un hôte natif conserve les replis habituels sdl3/sdl3/rmlui. `--backend` reste réservé à la VM et au JIT.
 
-`CreateCommandLineService` expose les mêmes tâches à l’hôte. Conserver l’Owner tant que les descripteurs empruntés sont utilisés. Les hooks SetEngineOptions/SetRuntimeServices/RegisterBindings/ConfigureEngine/UseArtifact partagent la configuration de l’invocation. VeroScriptGuiToolsModule transfère les appels aux services de l’hôte sans incorporer un second Core; une inscription déjà assurée par l’hôte est réutilisée.
+Placez les options de backend GUI avant les options qui chargent l’environnement de paquets ; la CLI rejette une sélection tardive une fois cet environnement préparé.
 
-L’API native `FMarkupProgram` reste disponible avec des profils natifs et un `IMarkupScriptContext` facultatif. Les types VS exportés, les Builders générés et les propriétés/événements personnalisés utilisent le compilateur complet. Voir [l’exemple du framework](../../../../Examples/Framework/main.vs).
+Les hôtes embarqués utilisent `CreateCommandLineService` en conservant l’Owner de l’enregistrement tant que les descripteurs empruntés existent. `SetEngineOptions`/`SetRuntimeServices` fournissent les entrées d’invocation ; `RegisterBindings`/`ConfigureEngine` préparent l’exécution ordinaire, et `UseArtifact` installe le manifeste des ressources compilées. Évitez de stocker un environnement propriétaire de cet enregistrement dans son propre état.
 
-Un hôte peut déclarer les contextes métier requis et les codecs de valeurs dans `FGuiCompilationConfiguration`. Les analyseurs de littéraux et de styles sont des fonctions VS visibles ordinaires recevant `string` et renvoyant le type de valeur déclaré ; le profil immuable participe à l’identité de compilation.
+Le module facultatif `VeroScriptGuiToolsModule` transfère uniquement vers la CLI hôte et les services typés de tâches GUI ; il ne lie jamais un second Core. Son point d’entrée statique est `veroscript_gui_tools_query`. Une CLI dotée de commandes GUI intégrées possède déjà cet enregistrement.
 
-Les validations Windows/Linux ne certifient pas macOS, Android, iOS ou les navigateurs. Les capacités, les plateformes et les modes réellement vérifiés doivent être annoncés séparément.
+Le schéma distingue les délégués directs des définitions routées natives, phases et actions par défaut. `Style` n’accorde pas automatiquement le support d’animation : les six mappages de présentation natifs portent des identités d’interpolation, tandis que les propriétés personnalisées n’ont ni interpolation ni mappage implicites.
 
-Exemple partagé : [main.vs](../../../../Examples/Framework/main.vs), [page.vswml](../../../../Examples/Framework/page.vswml), [page.vswcss](../../../../Examples/Framework/page.vswcss). Les tâches check/preview acceptent aussi une application GUI .vsapp déjà compilée.
+Les choix de backend doivent aussi précéder les options chargeant l’environnement de paquets. L’hôte les transmet à la sélection des fournisseurs avant publication. Check et preview acceptent les `.vsapp` GUI compilés comme les sources. Un adaptateur rencontrant `HasHostRegistration` réutilise l’enregistrement de commandes de l’hôte.
+
+Exemple partagé : [main.vs](../../../../Examples/Framework/main.vs), [page.vswml](../../../../Examples/Framework/page.vswml), [page.vswcss](../../../../Examples/Framework/page.vswcss).
 
 ## Texte, polices, images et dessin
 
@@ -130,11 +236,11 @@ Clicked, CheckedChanged, ValueChanged, Scrolled et TextChanged/Submitted signale
 
 Souris, tactile, Space/Enter, Tab/Shift+Tab, flèches, Home/End et PageUp/PageDown sont pris en charge. PreventDefault bloque l’action par défaut ; :checked/:read-only complètent les styles. ScrollView accepte molette/tactile/clavier. ScrollX/Y sont des demandes, GetActualScrollX/Y et GetScrollWidth/Height lisent la dernière géométrie.
 
-Sélection en points de code logiques, presse-papiers, annuler/rétablir, lecture seule, texte indicatif et IME sont disponibles. La fin de Select est exclusive ; une plage logique peut couvrir plusieurs intervalles visuels. Flèches, pointage et caret IME utilisent les mêmes lignes affichées ; Backspace/Delete conservent l’ordre logique. L’extrémité active et l’affinité du caret sont préservées lors des restaurations, changements de focus et reconstructions. Limites : texte UTF-8 de1 Mio, chaque historique de128 instantanés/8 Mio. Application raccorde la plateforme ; les hôtes intégrés fournissent FTextInputServices. Un échec du presse-papiers restaure l’édition. IME physique, accessibilité, navigation complète par graphèmes et autres plateformes demandent une validation ou implémentation distincte. [ML](../../../../Examples/Controls/main.vs), [page](../../../../Examples/Controls/page.vswml), [styles](../../../../Examples/Controls/page.vswcss), [code](../../../../Examples/Controls/code.vs).
+Navigation et édition par grappes de graphèmes étendues Unicode 17.0.0 UAX #29 (alignées sur SheenBidi 3.0.0), sélection en points de code logiques `Select(start,end)`, presse-papiers, annuler/rétablir, lecture seule, texte indicatif et IME sont disponibles. La fin de Select est exclusive ; une plage logique peut couvrir plusieurs intervalles visuels. Flèches, pointage et caret IME utilisent les mêmes lignes affichées ; Backspace/Delete conservent l’ordre logique. L’extrémité active et l’affinité du caret sont préservées lors des restaurations, changements de focus et reconstructions. Limites : texte UTF-8 de 1 Mio, chaque historique de 128 instantanés/8 Mio. Application raccorde la plateforme ; les hôtes intégrés fournissent FTextInputServices. Un échec du presse-papiers restaure l’édition. IME physique, accessibilité et autres plateformes demandent une validation ou implémentation distincte. [ML](../../../../Examples/Controls/main.vs), [page](../../../../Examples/Controls/page.vswml), [styles](../../../../Examples/Controls/page.vswcss), [code](../../../../Examples/Controls/code.vs).
 
 Checked, Value, bornes/pas, ReadOnly et défilement se règlent en code/ML ; les styles règlent l’apparence et l’orientation. TextBox retire les sauts de ligne/tabulations des valeurs non liées ; GetActualValue lit le texte effectif.
 
-Les bornes restent accessibles si Step ne divise pas l’intervalle. Le glissement tactile de Slider／ScrollBar prévaut sur le défilement des ancêtres. Select utilise les indices de points de code du texte validé ; une sélection sans focus est conservée jusqu’au focus, et une sélection valide annule la préédition. Remplacer le texte ou changer le type d’éditeur efface annuler／rétablir, même pendant une reconstruction de l’arbre. La bibliothèque complète augmente le coût de compilation des sources ; utilisez gui-compile pour éviter cette compilation au démarrage.
+Les bornes restent accessibles si Step ne divise pas l’intervalle. Le glissement tactile de Slider/ScrollBar prévaut sur le défilement des ancêtres. Select utilise les indices de points de code du texte validé ; une sélection sans focus est conservée jusqu’au focus, et une sélection valide annule la préédition. Remplacer le texte ou changer le type d’éditeur efface annuler/rétablir, même pendant une reconstruction de l’arbre. La bibliothèque complète augmente le coût de compilation des sources ; utilisez gui-compile pour éviter cette compilation au démarrage.
 
 ScrollWidth/Height excluent Padding : soustraire la taille de la zone de contenu donne la plage de défilement réelle du backend. Pour une interface scriptée intégrée, entrez une seule fois dans la session par image et appelez Context.Update ou Application.Tick/Run depuis cette fonction script. FScriptServices.Invoke sert de repli pour chaque rappel hôte et ajoute un coût d’entrée de session. Un Context purement natif n’utilise pas ce pont script.
 
@@ -204,7 +310,7 @@ Context.Post conserve les rappels et leurs captures jusqu’à leur exécution o
 
 TextArea conserve CR, LF, CRLF, NEL (U+0085), LS (U+2028) et PS (U+2029) dans la valeur logique. Chaque séquence produit un seul saut de ligne ; Backspace/Delete suppriment CRLF ensemble. Les sélections et le presse-papiers comptent et préservent la séquence originale. Les contrôles sur une seule ligne filtrent ces séparateurs. Les tabulations gardent leur filtrage existant ; les espaces du texte indicatif sont normalisés uniquement pour l’affichage.
 
-L’affinité leading/trailing distingue les positions visuelles aux frontières de direction. Le déplacement horizontal franchit les lignes repliées selon la direction de base du paragraphe et rejoint le bord visuel correspondant, même pour une ligne composée uniquement d’un segment de direction opposée. Cette politique ne garantit pas le même comportement que tous les éditeurs système. La navigation complète par graphèmes et les carets précis dans les ligatures restent distincts.
+L’affinité leading/trailing distingue les positions visuelles aux frontières de direction. Le déplacement horizontal s’effectue par grappes de graphèmes étendues Unicode 17.0.0 UAX #29, franchit les lignes repliées selon la direction de base du paragraphe et rejoint le bord visuel correspondant, même pour une ligne composée uniquement d’un segment de direction opposée. Cette politique ne garantit pas le même comportement que tous les éditeurs système. Les carets précis dans les ligatures restent distincts.
 
 Les callbacks de saisie de texte de l’hôte peuvent consulter l’état GUI. Les mutations du contexte ou des widgets montés, le remplacement des services et Close sont refusés jusqu’au retour du callback.
 
@@ -273,6 +379,14 @@ Avec le pont standard des fabriques d’application, `VS::Gui::Context("", width
 ## Restrictions des callbacks du Context
 
 Effectuez les changements de configuration du Context hors des callbacks invoqués pendant le remplacement des thèmes, services d’image, de pointeur ou de saisie. La configuration récursive du même Context est refusée. Utilisez `Post` pour planifier le travail ultérieur sur le thread propriétaire.
+
+## Interactions bureau, sélection multiple et instantanés de ressources (0.5.1)
+
+- **Glisser-déposer de fichiers et boîtes de dialogue natives** : Platform, SDL3 et GUI prennent en charge le dépôt multi-fichiers depuis le bureau (coordonnées logiques facultatives, repli au niveau fenêtre, portée modale et dépôt de texte distinct), ainsi que les boîtes de dialogue natives asynchrones Ouvrir/Enregistrer/Dossier rattachées à une fenêtre parente.
+- **Commandes, raccourcis, menus contextuels et ordre de focus** : Les commandes et raccourcis intra-fenêtre respectent la consommation des touches, la composition IME active et la portée modale. Les widgets prennent en charge les menus contextuels au clic droit et au clavier, les étiquettes de formulaire (`LabelFor` / `SetLabelTarget`), l’ordre local `TabIndex`, ainsi que le focus initial et les actions par défaut/annulation d’un `Dialog` modal.
+- **Sélection multiple virtualisée** : `ListView`, `TableView` et `TreeView` partagent un modèle de sélection multiple virtualisée qui préserve la sélection par clés logiques lors du recyclage des lignes.
+- **Édition par grappes de graphèmes étendues Unicode 17.0.0** : `TextBox` et `TextArea` effectuent la navigation du curseur et l’édition sur les grappes de graphèmes étendues Unicode 17.0.0 UAX #29 (alignées sur SheenBidi 3.0.0) tout en conservant les intervalles logiques en points de code de `Select(start, end)`.
+- **Basculement atomique d’instantanés de ressources** : `FContext::SwitchResourceSnapshot` valide et échange les instantanés de ressources de manière atomique, avec annulation propre en cas d’échec.
 
 <!-- docs-navigation -->
 

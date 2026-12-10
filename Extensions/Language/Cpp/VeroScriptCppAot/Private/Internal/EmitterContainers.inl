@@ -814,6 +814,7 @@
 
 			std::string ResolveAliasChain(std::string TypeName) const
 			{
+				TypeName = std::string(Runtime::StripAllConstQualifiers(TypeName));
 				const bool bGlobalQualified = TypeName.rfind("::", 0) == 0;
 				if (bGlobalQualified)
 				{
@@ -832,7 +833,7 @@
 					{
 						break;
 					}
-					TypeName = It->second;
+					TypeName = std::string(Runtime::StripAllConstQualifiers(It->second));
 				}
 				return TypeName;
 			}

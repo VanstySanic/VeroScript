@@ -1,6 +1,5 @@
 # VeroScript Python technical documentation
 
-
 This directory documents the Python language group for maintainers and binding
 authors. It describes source and binary contracts; it is not a Python user
 tutorial. Python syntax, VeroScript syntax, API names, module names, command
@@ -95,7 +94,6 @@ Use the Python source packages, native adapter code, frontend AST, generator and
 transpiler tests, CMake files, package metadata, and distribution validation
 tools as the source of truth. Update this document whenever a supported subset,
 threading rule, generated artifact, package layout, or ABI mapping changes.
-
 
 [Python on Android and iOS](mobile.md)
 

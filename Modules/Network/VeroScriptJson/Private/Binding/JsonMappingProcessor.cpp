@@ -619,7 +619,7 @@ namespace VeroScript::Json::Binding
 			Emit(C,
 			    Out,
 			    "namespace VS::Json::Internal {template<" + Parameters + "> bool mapping_encode(const " + Type +
-			        "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
+			        " const& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
 			        "VS::Json::Internal::mapping_encode_" +
 			        Suffix + "<int>(ref input,ref output,context);}}");
 			Emit(C,
@@ -1288,9 +1288,9 @@ namespace VeroScript::Json::Binding
 				    Out,
 				    "namespace VS::Json::Internal {template<" + Parameters +
 				        "> export bool mapping_encode(const " + ThisType +
-				        "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){return "
-				        "context.callback_result(" +
-				        Adapter + "::encode(ref input,ref output,context));}}");
+				        " const& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){const " +
+				        ThisType + " adapter_input=input;return context.callback_result(" +
+				        Adapter + "::encode(ref adapter_input,ref output,context));}}");
 				const auto* Factory = Annotation(D.Metadata, "JsonFactory");
 				const auto Initial =
 				    Factory                                ? Lookup(C, D, Callable(Argument(*Factory, "type"))) + "::create(input,context)"
@@ -1327,7 +1327,7 @@ namespace VeroScript::Json::Binding
 			}
 			Source << "namespace VS::Json::Internal {template<" << Parameters
 			       << "> export bool mapping_encode(const " << ThisType
-			       << "& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){";
+			       << " const& input,VS::Json::value& output,VS::Json::mapping_context context,JsonGuard guard=0){";
 			if (D.Target == EAnnotationTarget::Class)
 			{
 				Source << "if(input==nullptr){output=VS::Json::from_null();return context.visit();}";
@@ -1348,6 +1348,11 @@ namespace VeroScript::Json::Binding
 				{
 					Source << "auto property=" << Operand << "();";
 					Operand = "property";
+				}
+				if (!F.Converter.empty())
+				{
+					Source << "const " << F.TypeName << " adapter_input=" << Operand << ';';
+					Operand = "adapter_input";
 				}
 				Source << "success=context.callback_result("
 				       << (F.Converter.empty() ? "VS::Json::Internal::mapping_encode<int>"

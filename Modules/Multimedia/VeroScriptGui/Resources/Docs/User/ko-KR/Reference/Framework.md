@@ -6,61 +6,169 @@
 
 이 레퍼런스는 현재 Gui 소스를 기준으로 합니다. 설치된 SDK를 사용하는 경우 해당 SDK의 GUI 계약과 빌드에 맞는 공급자를 선택하세요.
 
-## 컴파일과 구성
+## 스크립트 컴파일
 
-호스트는 카탈로그에 RegisterScriptBindings를 등록하고 소스 로드 전에 ConfigureGuiScriptEngine을 호출합니다. 게시된 환경에서는 권한 있는 카탈로그에도 동일한 GUI 바인딩이 필요합니다. 구성 변경 시 환경을 복사하며 게시된 환경을 직접 수정하지 않습니다.
-
-독립적인 `VeroScriptSession::CallFunction` 호출 사이에 전역 상태를 유지하려면 초기화 전에 `session.SetHotReloadEnabled(true)`를 설정합니다. 그렇지 않으면 각 진입에서 모듈 전역 변수가 새로 만들어집니다. 같은 스크립트 진입 안의 `Application.Run/Tick`은 이미 상태를 공유합니다.
+컴파일 전에 네이티브 GUI 바인딩을 등록하고 엔진을 구성합니다. 프레임워크는 암시적으로 가져옵니다. 네이티브 `VeroScript::Gui`와 스크립트 `VS::Gui`는 별도 API입니다.
 
 GUI 지원 CLI는 일반 컴파일 또는 `--check`에서 GUI가 필요할 때 스크립트 프레임워크 의존성을 자동 구성합니다. 기존 GUI 프로그램에 추가 스위치는 필요하지 않습니다. 명시적인 `gui-*` 작업과 네이티브 `ConfigureGuiScriptEngine`은 프레임워크의 암시적 가져오기를 유지합니다.
 
 일반 변수, 필드 또는 매개변수 이름이 `Gui`라는 이유만으로 프레임워크를 가져오지 않습니다. 네임스페이스 참조, GUI 주석, 매크로 및 검사할 수 없는 가져오기는 기존의 필요성 판단과 보수적인 처리를 유지합니다.
 
-@GuiWidget, @GuiProperty, @GuiMethod, @GuiEvent는 선택적인 Mark를 공통으로 사용합니다. GuiWidget은 Id, GuiProperty는 Style 플래그도 허용합니다. 주석 이름과 옵션은 대소문자를 구분하지 않지만 값과 ML/CSS 이름은 구분합니다. 원래 이름과 Mark를 모두 사용할 수 있습니다. 일반 속성은 값만 받고 std::attribute<T>만 Getter 바인딩을 받습니다.
+```cpp
+@GuiWidget(Mark="frame")
+export class Frame : public VS::Gui::Widget
+{
+public:
+	Frame()
+	{
+		part = VS::Gui::Widget::Create();
+		AddInternalChild(part);
+	}
+	@GuiMethod(Mark="advance")
+	void Advance()
+	{
+		SetAmount(GetAmount() + 1);
+	}
+private:
+	void OnAmountChanged()
+	{
+		part.SetGap(GetAmount());
+	}
 
-이 ASCII 대소문자 무시 규칙은 GUI 주석과 그 매개변수에 적용됩니다. Core 주석 이름은 기본적으로 대소문자를 구분하며 GUI 처리기는 옵션 이름을 ASCII 대소문자 구분 없이 인식합니다. 리플렉션의 `find_arguments(name)`은 GUI 주석에서도 저장된 인수 이름의 표기와 정확하게 일치해야 합니다.
+	@GuiProperty(Style, Mark="amount")
+	std::attribute<double> Amount = std::attribute<double>(2);
+	VS::Gui::Widget part;
+};
 
-Type::Create().Property(value)[{ children }]의 Builder는 마지막 Build 없이 위젯으로 암시적 변환됩니다. 구성을 적용한 후 전체를 초기화합니다. 생성자는 내부 상태를 준비하고 변경 훅이 유효 값을 내부 요소에 동기화합니다. GetX는 기본 유효 값을 읽고 애니메이션은 별도의 표시 값을 생성합니다.
+void main()
+{
+	Frame frame = Frame::Create().Amount(4)[{
+		VS::Gui::Widget::Create().Id("content")
+	}];
+}
+```
 
-초기화는 자식에서 부모 순서로 인스턴스마다 성공 시 한 번 수행합니다. 마운트는 부모에서 자식, 해제는 자식에서 부모 순서입니다. 마운트 훅의 상태 변경은 레이아웃 전에, 레이아웃 훅의 변경은 다음 `Update`에서 동기화합니다. 실패했거나 아직 실행하지 않은 레이아웃 알림은 이후 업데이트에서 재시도하며, 성공한 알림은 레이아웃이 다시 바뀌기 전에는 반복하지 않습니다. 레이아웃 콜백은 현재 전체 지오메트리를 읽을 수 있고 입력과 렌더링에는 업데이트 성공이 필요합니다.
+GUI는 ASCII 대소문자를 구분하지 않는 규칙으로 주석 이름을 등록하며, 컴파일 처리기도 ASCII 대소문자 구분 없이 매개변수 이름을 인식합니다. Core 주석 이름은 기본적으로 대소문자를 구분합니다. 리플렉션의 `find_arguments(name)`은 GUI 주석에서도 저장된 인수 이름의 표기와 정확하게 일치해야 합니다. Mark/Id 값, ML 태그/속성, CSS 식별자는 대소문자를 구분합니다. 원래 선언 이름과 선택적 Mark 값을 모두 사용할 수 있습니다. ML의 `id`와 `class`는 소문자입니다.
 
-## ML과 CSS
+빌더는 독립적인 구성을 보관하고 자식 배열의 스냅샷을 저장합니다. 변환 시 새 위젯을 만들고 템플릿, 호출자 구성, 초기 동기화 순으로 적용합니다. 생성자는 내부 자식을 만들 수 있습니다. Getter 평가와 변경 훅은 구성이 끝날 때까지 지연됩니다. 외부 콘텐츠는 외부 자식만 교체합니다.
 
-.vswml은 임의 위젯을 루트로 하는 페이지 또는 template을 포함한 component입니다. component의 type/base/mark가 실제 VS 형식을 정의하며 VS/ML 상속과 합성을 지원합니다. 일반 페이지에는 독립적인 비공개 상태가 있습니다. import/script/style은 Gui가 처리하며 내용을 그대로 RML/RCSS로 해석하지 않습니다.
-
-일반 속성은 고정 값입니다. bind:gap="{ Count }"는 형식화된 Getter를, on:pointer-down="Increase" 또는 중괄호 문장 블록은 이벤트를 설치합니다. bind/on은 기본 제공 접두사이므로 xmlns가 필요 없습니다. 내부 스크립트는 페이지나 컴포넌트 자체를, 외부 스크립트는 선언된 컨텍스트를 사용합니다. 접근 가능한 외부 멤버는 이름 또는 context를 통해 참조하고 지역 변수 범위는 유지됩니다. 표현식은 VS이며 일반 필드의 암시적 변경 감시는 없습니다.
-
-사용자 이벤트는 정확한 매개 변수, 반환 형식과 delegate/multicast_delegate 종류를 따릅니다. 네이티브 입력은 캡처/대상/버블 라우터를 사용합니다. 전파 중지, 즉시 중지, 기본 동작 취소는 별개입니다. ML 콜백은 약한 참조를 사용하며 명시적인 Core 강한 바인딩은 원래 소유권을 유지합니다.
-
-각 선언에는 비공개 id 범위가 있습니다. 사용 위치의 자식은 내부 템플릿의 비공개 요소가 되지 않습니다. elements.Require("part")는 선언 범위를 조회합니다. 리소스 상대 경로는 소유 ML/CSS/VS 모듈을 기준으로 하며 현재 작업 디렉터리를 사용하지 않습니다. `elements.Find("part")`는 위젯을 찾지 못하면 `nullptr`를 반환하며 `elements.Require("part")`는 조회 성공을 단언합니다.
+선언하는 위젯 형식마다 자체 내부 이름 범위가 있습니다. `elements.Find`/`Require`는 그 범위 안에서 해석합니다. 중첩된 컴포넌트 범위는 비공개로 유지됩니다. 일반 페이지는 별도의 내부 스크립트 상태를 소유하며 태그의 실제 루트 형식을 반환합니다. `elements.Find("part")`는 위젯을 찾지 못하면 `nullptr`를 반환하며 `elements.Require("part")`는 조회 성공을 단언합니다.
 
 `AddInternalChildren(values)`는 컴포넌트의 비공개 자식을 입력 순서대로 한 번에 추가합니다. 내부 위젯이 여러 개일 때 사용합니다. `AddInternalChild`는 하나를 끝에 추가하고 `PrependInternalChild`는 다른 내부 자식 앞에 배치합니다. `SetChildren`으로 작성한 콘텐츠를 교체해도 내부 자식은 유지됩니다. 구조 변경은 속성 getter 밖에서 수행합니다.
 
-VSWCSS는 형식/Mark, *, class/id, 복합 선택자, 후손/자식, 상태와 제한된 var를 지원합니다. 지원하지 않는 구문은 진단합니다. 우선순위는 형식 기본값, 테마, 로컬 시트, 로컬 구성/바인딩입니다. Setter는 Getter를 교체하며 ClearX는 이전 Getter를 복원하지 않습니다. Style만으로 사용자 형식에 애니메이션 매핑을 부여하지 않습니다.
+## 컴파일된 ML과 CSS
 
-## 실행과 배포
+`page.vswml`은 위의 `Frame` 형식을 가져올 수 있습니다.
 
-Context는 호스트에 삽입된 UI를 구동하고 Application은 Platform/Graphics/Gui 서비스를 구성합니다. 이벤트 펌프의 소유자는 하나입니다. MakeRegisteredServiceFactories는 일치하는 네이티브 제공자를 사용하고 코드 소유권을 유지합니다. 어댑터는 빌린 장치나 렌더 대상을 닫지 않습니다. GUI 공급자는 `IBackendService`를 반환합니다.
+```xml
+<Widget Layout="Vertical">
+    <import src="frame.vs" />
+    <style src="page.vswcss" />
+    <script><![CDATA[
+    public:
+        double Counter = 3;
+        @GuiMethod(Mark="read-amount")
+        double ReadAmount() const { return Counter; }
+        @GuiMethod void Increment() { Counter++; }
+    ]]></script>
+    <frame id="card" class="card"
+           bind:amount="read-amount"
+           on:pointer-down="Increment">
+        <Widget id="extra" Height="20px" />
+    </frame>
+</Widget>
+```
 
-Application은 제공자의 정리 예외를 오류로 변환하고 남은 자원과 이벤트 펌프 사용권을 유지합니다. Close는 재시도할 수 있으며, 마지막 참조를 해제할 때 정리가 실패하면 소유 스레드에서 CollectRetired로 재시도합니다.
+`page.vswcss`:
 
-SetLocalization은 Core i18n context를 연결합니다. GetLocalizationSnapshot은 프레임 시작 시 고정된 스냅샷을 반환하며 변경은 다음 프레임에 반영됩니다. 형식화된 메시지와 인수는 Core가 유지하며 Gui가 ICU를 다시 구현하지 않습니다.
+```css
+:root { padding: 12px; gap: 8px; }
+.card { amount: 5; }
+.card:hover { background-color: #335577; }
+```
+
+바인딩이 스타일의 `amount` 값보다 우선합니다. 자식 요소는 일반 외부 콘텐츠로 유지됩니다. 이벤트가 페이지 상태를 바꾸면 이후 GUI 업데이트에서 바인딩을 다시 평가합니다. `bind:`와 `on:`은 `xmlns` 선언 없이 내장된 접두사입니다. 일반 속성은 고정 리터럴만 받고, `Attribute` 속성은 이름 있는 Getter나 `{ 식 }` 바인딩도 받습니다.
+
+이름 있는 처리기는 `GuiMethod`, 사용자 정의 대리자 이벤트는 `GuiEvent`를 사용합니다. 네이티브 라우팅 처리기는 인수 없음, `Event`, 호환되는 sender, 또는 sender와 `Event`를 받습니다. 사용자 정의 이벤트는 선언된 반환 형식과 매개변수 형식을 유지합니다. 인라인 이벤트 블록은 `{ 문장 }`을 사용하며 알 수 없는 속성과 지원하지 않는 CSS는 진단합니다.
+
+## 속성, 업데이트 및 수명 주기
+
+속성 소스는 형식 기본값, 스타일, 로컬 값/바인딩, 그리고 독립적인 애니메이션 표시 계층입니다. `SetX`는 로컬 바인딩을 교체하고 `ClearX`는 로컬 구성을 제거해 현재 스타일/기본값을 드러냅니다. 값이 없는 optional Getter는 하위 계층으로 넘어가며 예외는 업데이트를 실패시킵니다.
+
+Getter는 안전한 동기화 라운드에서 평가되고 라운드/리비전별로 캐시됩니다. 라운드 밖에서는 바인딩된 속성이 마지막으로 확정된 값을 반환합니다. 같은 속성의 재귀 호출과 Getter 안에서의 상태 변경은 실패합니다. 사용자 정의 변경 훅은 성공적으로 끝난 뒤에만 캐시를 확정합니다.
+
+초기화는 자식에서 부모 순서로 인스턴스마다 성공 시 한 번 수행합니다. 마운트는 부모에서 자식, 해제는 자식에서 부모 순서입니다. 마운트 훅의 상태 변경은 레이아웃 전에, 레이아웃 훅의 변경은 다음 `Update`에서 동기화합니다. 실패했거나 아직 실행하지 않은 레이아웃 알림은 이후 업데이트에서 재시도하며, 성공한 알림은 레이아웃이 다시 바뀌기 전에는 반복하지 않습니다. 레이아웃 콜백은 현재 전체 지오메트리를 읽을 수 있고 입력과 렌더링에는 업데이트 성공이 필요합니다.
+
+`Context.Update`는 단조 증가하는 경과 초를 받습니다. `Post`는 스레드 안전하며 접수된 콜백과 정리는 소유 스레드에서 안정된 배치로 실행합니다. 콜백 안에서 게시한 작업은 다음 업데이트에 실행합니다. 평가/수명 주기 중 구조 변경은 `Post`로 예약해야 합니다.
+
+닫기가 시작되면 백엔드 정리 재시도가 필요하더라도 새 작업을 거부합니다. 다른 스레드에서 마지막 참조를 해제하면 지연 회수되므로 호스트 종료 전에 생성 스레드에서 `Context`/`Application`/어댑터 회수를 호출하세요.
+
+`Application`은 공급자의 정리 예외를 오류로 변환하고 남은 자원과 이벤트 펌프 사용권을 유지합니다. 명시적 `Close`는 재시도할 수 있으며, 마지막 참조를 해제할 때 정리가 실패하면 소유 스레드에서 `CollectRetired`로 재시도합니다.
+
+## 테마, 애니메이션 및 현지화
+
+`Context.SetTheme`은 형식화된 CSS를 받고 `ClearTheme`은 이를 제거합니다. 테마는 로컬 스타일시트가 없는 범위를 포함해 각 선언 범위에서 가장 낮은 스타일 계층입니다. 로컬 스타일과 Setter 값이 우선합니다. 잘못된 스타일 후보는 부분 스타일 라운드를 게시하지 않습니다.
+
+네이티브 `Animate`/`StopAnimation`/`GetPresentation`과 스크립트 `AnimateX`/`StopXAnimation`/`GetPresentedX`는 `Width`, `Height`, `Padding`, `Gap`, `Opacity`, `Background`를 지원합니다. 길이 끝점은 `auto`가 아닌 같은 단위를 공유해야 합니다. `AnimationOptions`는 `Duration`, `Delay`, `MaxStep`, `Easing`, `HoldEnd`를 제공합니다. 시간은 다음 샘플부터 시작하고 분리된 위젯은 일시 정지합니다. 완료 후에는 `HoldEnd`가 설정되지 않은 한 현재 기본값을 표시합니다. `GetX`는 계속 기본 속성을 반환합니다.
+
+`Context.SetLocalization`은 Core i18n 컨텍스트를 연결합니다. `GetLocalizationSnapshot`은 GUI 프레임 시작 시 한 번 캡처한 불변 뷰를 반환합니다. 언어/공급자 변경은 다음 프레임부터 보입니다. Core 텍스트 설명과 형식화된 인수는 유지되며 Gui는 ICU 구문을 파싱하거나 일반 문자열을 현지화 키로 취급하지 않습니다.
+
+## 팩터리와 리소스
+
+팩터리를 로드하기 전에 ML 리소스를 가져옵니다.
+
+```cpp
+import "page.vswml";
+using namespace VS::Gui;
+
+void main()
+{
+	auto factory = VS::Gui::LoadFactory<VS::Gui::Widget>("page.vswml");
+	VS::Gui::Widget page = factory.Create();
+}
+```
+
+`LoadFactory`는 생성 전에 요청한 루트 형식을 검증합니다. 페이지는 컨텍스트 없음, 자동 외부 컨텍스트, 필수 제공 컨텍스트 중 하나를 가지며 조합할 수 없습니다. 컴포넌트는 자신을 컨텍스트로 사용합니다. 제공 컨텍스트는 현재 정확한 정적 형식으로 박싱되므로 파생 객체를 넘기기 전에 선언 형식으로 업캐스트하세요.
+
+호스트는 `FGuiCompilationConfiguration`에서 필수 업무 컨텍스트와 값 코덱을 선언할 수 있습니다. 리터럴/스타일 파서는 `string`을 받아 선언된 값 형식을 반환하는 일반 공개 범위의 VS 함수입니다. 불변 프로필은 컴파일 식별 정보에 포함됩니다.
+
+파일 시스템 참조는 선언한 ML/CSS/VS 모듈 기준입니다. 불투명한 Core 리소스 식별자는 공급자/모듈/그룹/경로를 유지하며 `ReadResource`를 사용합니다. 파일 시스템 경로로 정규화하지 않습니다. 누락된 입력은 Core 의존성 원장에 기록됩니다.
 
 `BakeGuiApplication`은 GUI 메타데이터가 포함된 내부 Core 앱 이미지를 생성합니다. 네이티브 이미지 소비자는 `ReadPackage`, `RegisterGuiArtifactBindings`, Session의 `LoadPackage`를 사용합니다. `gui-compile` 명령은 Application 서비스로 이를 표준 ZIP `.vsapp` 컨테이너에 넣으며, 이 컨테이너는 `FApplication`/Session의 `LoadApplication`으로 읽습니다. 컨테이너 생성과 로드에는 Application 지원이 필요합니다. 소스 검사와 미리 보기는 이 서비스 없이도 사용할 수 있습니다.
 
 `CompileGuiSource`/`CompileGuiFile`은 초기화자를 실행하거나 창/장치를 만들지 않고 전체 컴파일을 수행합니다. 네이티브에서 이미지를 직접 로드할 때는 Session `LoadPackage` 전에 `RegisterGuiArtifactBindings`를 호출하세요. 리소스 목록은 소스/디버그 정보 제거 후에도 호출자 기준 상대 검색을 유지합니다. 구운 스크립트와 스타일은 소스가 필요 없지만 외부 자산에는 공급자가 필요합니다.
 
-`vs-gui`가 활성화된 프로젝트에서 일치하는 Runtime을 사용합니다. 사용할 수 있는 GUI 명령은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`입니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한합니다. VS 진입점은 자체 실행 수명을 관리하며 이 옵션을 거부합니다.
+기존 네이티브 `FMarkupProgram` API는 네이티브 프로필과 선택적 `IMarkupScriptContext`로 계속 지원됩니다. 내보낸 VS 컴포넌트 형식, 생성된 빌더, 사용자 정의 속성/이벤트 Schema에는 컴파일러 경로를 사용하세요.
 
-`--platform-backend`, `--graphics-backend`, `--gui-backend`는 명령이나 스크립트 앞에 지정하며 일반 VS 애플리케이션에도 적용됩니다. 스크립트의 명시적 설정이 호출／환경 설정보다 우선합니다. 빈 값은 상속, `auto`는 사용 가능한 공급자 선택, `none`은 서비스 비활성화를 뜻합니다. 창, GUI 또는 렌더링에 필요한 Graphics를 비활성화하면 오류입니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 sdl3／sdl3／rmlui를 기존 대체값으로 사용합니다. `--backend`는 계속 VM／JIT 용도입니다.
+## 백엔드와 입력
 
-CreateCommandLineService는 같은 작업을 호스트에 제공합니다. 빌린 설명자를 사용하는 동안 Owner를 유지합니다. SetEngineOptions/SetRuntimeServices/RegisterBindings/ConfigureEngine/UseArtifact는 호출 구성을 공유합니다. GuiToolsModule은 호스트 서비스로 전달하며 Core를 중복 링크하지 않고, 호스트가 이미 등록했다면 재사용합니다.
+`Application`은 Platform, Graphics, Gui 팩터리를 각각 받습니다. 이미 창을 가진 호스트는 `Context`를 직접 사용합니다. 하나의 이벤트 소스에는 하나의 펌프만 둡니다. `MakeRegisteredServiceFactories`는 일치하는 Core 네이티브 공급자에서 팩터리를 만들며 GUI 공급자는 `IBackendService`를 반환합니다.
 
-네이티브 `FMarkupProgram` API는 네이티브 프로필과 선택적 `IMarkupScriptContext`로 계속 사용할 수 있습니다. VS 형식 내보내기, Builder 생성 및 사용자 정의 속성/이벤트에는 전체 컴파일 경로를 사용합니다. [프레임워크 예제](../../../../Examples/Framework/main.vs)를 참고하세요. Windows/Linux 검증은 macOS, Android, iOS 또는 브라우저 실행을 보증하지 않습니다.
+RmlUi 공급자는 백엔드나 지연 정리가 존재하는 동안 Core 소유 서비스 사용권을 유지합니다. 로드한 호스트가 Core를 소유합니다. 백엔드 리소스는 빌린 장치나 대상을 닫지 않습니다.
 
-호스트는 `FGuiCompilationConfiguration`에서 필수 업무 컨텍스트와 값 코덱을 선언할 수 있습니다. 리터럴/스타일 파서는 `string`을 받아 선언된 값 형식을 반환하는 일반 공개 범위의 VS 함수입니다. 불변 프로필은 컴파일 식별 정보에 포함됩니다.
+`Visibility`와 `HitTest`는 독립적입니다. `Hidden`은 레이아웃을 유지하고 하위 트리를 숨기며 `Collapsed`는 빈 레이아웃을 만듭니다. 입력은 렌더링과 같은 확정 지오메트리와 순서를 사용합니다. 라우팅은 조상/리스너 경로를 스냅샷하고 연결 해제되었거나 폐기된 리스너는 건너뜁니다. 이벤트 제어 메서드는 전달 중에만 유효하며 보관된 이벤트는 입력 스냅샷을 유지합니다.
 
-공통 예제: [main.vs](../../../../Examples/Framework/main.vs), [page.vswml](../../../../Examples/Framework/page.vswml), [page.vswcss](../../../../Examples/Framework/page.vswcss). check/preview는 컴파일된 GUI .vsapp도 받습니다.
+네이티브 좌표는 GUI 단위입니다. `SetWindowMetrics`는 창 입력을 밀도/`DisplayScale`로 변환하고 그리기는 `DisplayScale`을 사용합니다. 픽셀 크기나 표시 배율이 바뀌면 메트릭을 갱신하세요. 밀도와 UI 배율이 같다고 가정하지 마세요.
+
+Windows/Linux 검증은 macOS, Android, iOS 또는 브라우저 실행을 보증하지 않습니다. 각 대상은 자체 런타임, 렌더링, 글꼴/입력 및 배포 검증이 필요합니다.
+
+## CLI와 호스트 작업
+
+`vs-gui`가 활성화된 프로젝트에서 일치하는 Runtime을 사용합니다. 사용할 수 있는 GUI 명령은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`입니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한하며 VS 진입점은 자체 수명을 제어합니다.
+
+`--platform-backend`, `--graphics-backend`, `--gui-backend`는 명령이나 스크립트 앞에 지정하며 일반 VS 애플리케이션에도 적용됩니다. 스크립트의 명시적 설정이 호출/환경 설정보다 우선합니다. 빈 값은 상속, `auto`는 사용 가능한 공급자 선택, `none`은 서비스 비활성화를 뜻합니다. 창, GUI 또는 렌더링에 필요한 Graphics를 비활성화하면 오류입니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 sdl3/sdl3/rmlui를 기존 대체값으로 사용합니다. `--backend`는 계속 VM/JIT 용도입니다.
+
+GUI 백엔드 옵션은 패키지 환경을 로드하는 옵션보다 앞에 배치하세요. 환경이 준비된 뒤의 백엔드 선택은 CLI가 거부합니다.
+
+임베딩 호스트는 `CreateCommandLineService`를 사용하며 빌린 설명자가 없어질 때까지 등록 Owner를 유지합니다. `SetEngineOptions`/`SetRuntimeServices`가 호출 입력을 제공하고 `RegisterBindings`/`ConfigureEngine`이 일반 실행을 준비하며 `UseArtifact`가 구운 리소스 매니페스트를 설치합니다. 이 등록을 소유한 환경을 자체 상태에 순환 저장하지 마세요.
+
+선택적 `VeroScriptGuiToolsModule`은 호스트 CLI와 형식화된 GUI 작업 서비스로 전달만 하며 다른 Core를 링크하지 않습니다. 정적 진입점은 `veroscript_gui_tools_query`입니다. 내장 GUI 명령이 있는 CLI는 이미 이 등록을 소유합니다.
+
+Schema는 직접 대리자와 네이티브 라우팅 정의·단계·기본 동작을 구분합니다. `Style`은 애니메이션 지원을 부여하지 않으며, 여섯 가지 네이티브 표시 매핑만 보간 식별자를 가지고 사용자 정의 속성에는 암시적 보간이나 표시 매핑이 없습니다.
+
+백엔드 선택은 패키지 환경을 로드하는 옵션보다 앞에도 와야 합니다. 호스트는 환경을 게시하기 전에 패키지 공급자 선택으로 전달합니다. check/preview는 소스뿐만 아니라 구운 GUI `.vsapp` 입력도 받습니다. `HasHostRegistration`을 만난 어댑터는 호스트의 명령 등록을 재사용합니다.
+
+공통 소스 예제: [main.vs](../../../../Examples/Framework/main.vs), [page.vswml](../../../../Examples/Framework/page.vswml), [page.vswcss](../../../../Examples/Framework/page.vswcss).
 
 ## 텍스트, 글꼴, 이미지 및 그리기
 
@@ -116,7 +224,7 @@ VS::Gui::Widget title = VS::Gui::Widget::Create().Text("Hello, VeroScript!").Fon
 
 VeroScriptImage와 VeroScriptFont는 공통 리소스 인터페이스입니다. VeroScriptStb는 `image/stb`를, VeroScriptFontBackend는 `font/font-backend`와 별도의 `text-layout/font-backend` 서비스를 제공합니다. 네이티브 GUI 호스트는 `FBackendOptions.Images` / `Fonts` / `TextLayouts`로 이미지와 글꼴 서비스를 주입합니다. 선택한 Font 및 텍스트 레이아웃 계약을 지원하는 호스트와 SDK를 사용하고 필요한 서비스·백엔드 패키지와 라이선스를 함께 설치하세요.
 
-`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 서비스를 독립적으로 선택합니다. 빈 값은 호스트／CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하며, `auto`는 공급자 선택을 위임하고 `none`은 해당 선택적 서비스를 비활성화합니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 `font-backend`를 대체값으로 사용합니다. 네이티브 호스트는 `FApplicationFactories.Font`/`TextLayout` 또는 `Fonts`/`TextLayouts`를 제공합니다. 설치된 Gui 빌드에 맞는 공급자를 사용하세요. 이 소스의 Font 및 `text-layout` 서비스 계약은 각각 `0.1.2`와 `0.1.0`입니다. 컨텍스트가 있는 동안 서비스를 유지하고 공유 설정 교체 전에 모든 컨텍스트를 닫으세요. 선택한 서비스를 `FTextLayout::Create`의 첫 인수로 전달합니다.
+`ApplicationOptions.FontBackend`와 `TextLayoutBackend`는 서비스를 독립적으로 선택합니다. 빈 값은 호스트/CLI 선택(`--font-backend`, `--text-layout-backend`)을 상속하며, `auto`는 공급자 선택을 위임하고 `none`은 해당 선택적 서비스를 비활성화합니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 `font-backend`를 대체값으로 사용합니다. 네이티브 호스트는 `FApplicationFactories.Font`/`TextLayout` 또는 `Fonts`/`TextLayouts`를 제공합니다. 설치된 Gui 빌드에 맞는 공급자를 사용하세요. 이 소스의 Font 및 `text-layout` 서비스 계약은 각각 `0.1.2`와 `0.1.0`입니다. 컨텍스트가 있는 동안 서비스를 유지하고 공유 설정 교체 전에 모든 컨텍스트를 닫으세요. 선택한 서비스를 `FTextLayout::Create`의 첫 인수로 전달합니다.
 
 ## 기본 컨트롤
 
@@ -128,11 +236,11 @@ Clicked, CheckedChanged, ValueChanged, Scrolled, TextChanged/Submitted는 사용
 
 마우스, 터치, Space/Enter, Tab/Shift+Tab, 방향키, Home/End, PageUp/PageDown을 지원합니다. PreventDefault는 기본 동작을 막으며 :checked/:read-only 스타일을 추가합니다. ScrollView는 휠/터치/키보드를 지원합니다. ScrollX/Y는 요청 값, GetActualScrollX/Y와 GetScrollWidth/Height는 마지막 레이아웃 결과입니다.
 
-논리 코드 포인트 선택, 클립보드, 실행 취소/다시 실행, 읽기 전용, 자리 표시자와 IME를 지원합니다. Select 끝 위치는 제외하며 논리 선택은 여러 시각 구간에 대응할 수 있습니다. 화살표·포인터 판정·IME 커서는 같은 표시 줄 배치를 사용하고 Backspace/Delete는 논리 순서로 삭제합니다. 복원·포커스 변경·트리 재구성에서도 선택의 활성 끝과 방향 경계 커서 위치를 보존합니다. UTF-8 텍스트는1 MiB, 각 기록은128개/8 MiB입니다. Application은 플랫폼을 연결하고 내장 호스트는 FTextInputServices를 제공합니다. 클립보드 오류는 편집을 복원합니다. 실제 IME, 접근성, 완전한 문자소 탐색과 추가 플랫폼은 별도 검증 또는 구현이 필요합니다. [ML](../../../../Examples/Controls/main.vs), [페이지](../../../../Examples/Controls/page.vswml), [스타일](../../../../Examples/Controls/page.vswcss), [코드](../../../../Examples/Controls/code.vs).
+Unicode 17.0.0 UAX #29 확장 문자소 클러스터(SheenBidi 3.0.0 기준) 단위 탐색/편집, 논리 코드 포인트 `Select(start,end)` 선택, 클립보드, 실행 취소/다시 실행, 읽기 전용, 자리 표시자와 IME를 지원합니다. Select 끝 위치는 제외하며 논리 선택은 여러 시각 구간에 대응할 수 있습니다. 화살표·포인터 판정·IME 커서는 같은 표시 줄 배치를 사용하고 Backspace/Delete는 논리 순서로 삭제합니다. 복원·포커스 변경·트리 재구성에서도 선택의 활성 끝과 방향 경계 커서 위치를 보존합니다. UTF-8 텍스트는 1 MiB, 각 기록은 128개/8 MiB입니다. Application은 플랫폼을 연결하고 내장 호스트는 FTextInputServices를 제공합니다. 클립보드 오류는 편집을 복원합니다. 실제 IME, 접근성과 추가 플랫폼은 별도 검증 또는 구현이 필요합니다. [ML](../../../../Examples/Controls/main.vs), [페이지](../../../../Examples/Controls/page.vswml), [스타일](../../../../Examples/Controls/page.vswcss), [코드](../../../../Examples/Controls/code.vs).
 
 Checked, Value, 범위/단계, ReadOnly와 스크롤 위치는 코드/ML로 설정하고 스타일은 외관과 방향에 사용합니다. TextBox는 바인딩하지 않은 단일 행의 줄바꿈/탭을 제거하며 GetActualValue가 실제 텍스트를 반환합니다.
 
-Step으로 범위가 나누어지지 않아도 최솟값과 최댓값에 도달할 수 있습니다. Slider／ScrollBar의 터치 드래그는 상위 스크롤보다 우선합니다. Select는 확정된 문자열의 코드 포인트 인덱스를 사용하며, 포커스가 없으면 선택 영역을 저장했다가 복원합니다. 유효한 선택은 조합 중인 입력을 취소합니다. 문자열 교체 또는 편집기 종류 변경은 트리 재구성 중에도 실행 취소／다시 실행 기록을 초기화합니다. 전체 컨트롤 라이브러리는 소스 컴파일 비용을 늘리므로 배포 시 gui-compile 베이킹으로 시작 시 소스 컴파일을 피할 수 있습니다.
+Step으로 범위가 나누어지지 않아도 최솟값과 최댓값에 도달할 수 있습니다. Slider/ScrollBar의 터치 드래그는 상위 스크롤보다 우선합니다. Select는 확정된 문자열의 코드 포인트 인덱스를 사용하며, 포커스가 없으면 선택 영역을 저장했다가 복원합니다. 유효한 선택은 조합 중인 입력을 취소합니다. 문자열 교체 또는 편집기 종류 변경은 트리 재구성 중에도 실행 취소/다시 실행 기록을 초기화합니다. 전체 컨트롤 라이브러리는 소스 컴파일 비용을 늘리므로 배포 시 gui-compile 베이킹으로 시작 시 소스 컴파일을 피할 수 있습니다.
 
 ScrollWidth/Height는 Padding을 제외한 콘텐츠 범위이며 콘텐츠 뷰포트 크기를 빼면 백엔드의 실제 스크롤 범위와 일치합니다. 임베디드 스크립트 UI는 프레임당 한 번 세션에 진입하여 그 스크립트 함수에서 Context.Update 또는 Application.Tick/Run을 호출하세요. FScriptServices.Invoke는 개별 호스트 콜백의 대체 경로로, 세션 진입 비용이 추가됩니다. 순수 네이티브 Context는 이 스크립트 브리지를 사용하지 않습니다.
 
@@ -202,7 +310,7 @@ Context.Post는 실행 또는 폐기까지 콜백과 캡처를 유지합니다. 
 
 TextArea는 논리 값의 CR, LF, CRLF, NEL(U+0085), 줄 구분자(U+2028), 문단 구분자(U+2029)를 보존하며 각 종료 시퀀스를 한 번의 줄바꿈으로 표시합니다. Backspace/Delete는 CRLF를 함께 삭제합니다. 코드 포인트 선택과 클립보드는 원래 시퀀스를 계산하고 보존합니다. 한 줄 컨트롤은 이 구분자를 제거합니다. 탭의 기존 필터링은 유지하고 자리 표시자의 공백은 표시할 때만 정규화합니다.
 
-방향 경계의 시각 위치는 leading/trailing 귀속으로 구분합니다. 가로 탐색은 문단 기본 방향에 따라 줄바꿈을 넘어 해당 시각 가장자리로 진입하며 반대 방향 구간만 있는 줄에도 적용합니다. 모든 시스템 편집기와 같은 동작을 보장하지는 않습니다. 완전한 문자소 탐색과 합자 내부의 정밀 커서는 별도 기능입니다.
+방향 경계의 시각 위치는 leading/trailing 귀속으로 구분합니다. 가로 탐색은 Unicode 17.0.0 UAX #29 확장 문자소 클러스터 단위로 이동하며 문단 기본 방향에 따라 줄바꿈을 넘어 해당 시각 가장자리로 진입하고 반대 방향 구간만 있는 줄에도 적용됩니다. 모든 시스템 편집기와 같은 동작을 보장하지는 않습니다. 합자 내부의 정밀 커서는 별도 기능입니다.
 
 호스트 텍스트 입력 서비스 콜백에서는 GUI 상태를 조회할 수 있습니다. 컨텍스트와 마운트된 위젯 변경, 서비스 교체 및 Close는 콜백이 반환할 때까지 거부합니다.
 
@@ -264,13 +372,21 @@ Builder는 OnXxx, 인스턴스는 AddXxx입니다. 복합 위젯 SetChildren은 
 
 ## Context 백엔드 기본값
 
-표준 애플리케이션 팩터리 브리지를 사용하는 `VS::Gui::Context("", width, height)`에서는 생성자에 명시한 백엔드가 우선하고, 생략하면 호출 선택을 사용한 뒤 애플리케이션／환경 팩터리 기본값을 사용합니다. 두 계층 모두 지정하지 않으면 `rmlui`로 대체합니다. 호스트 선택 콜백이 빈 문자열을 반환하면 해당 계층에서 미지정이며 서비스 비활성화가 아닙니다. 명시적 `auto`나 `none`은 `rmlui`로 바꾸지 않습니다. 환경 구성에 명시적으로 저장한 빈 값은 공통 규칙에 따라 `none`으로 정규화됩니다. 사용자 호스트 Context 팩터리는 자체 백엔드 이름 처리를 담당합니다.
+표준 애플리케이션 팩터리 브리지를 사용하는 `VS::Gui::Context("", width, height)`에서는 생성자에 명시한 백엔드가 우선하고, 생략하면 호출 선택을 사용한 뒤 애플리케이션/환경 팩터리 기본값을 사용합니다. 두 계층 모두 지정하지 않으면 `rmlui`로 대체합니다. 호스트 선택 콜백이 빈 문자열을 반환하면 해당 계층에서 미지정이며 서비스 비활성화가 아닙니다. 명시적 `auto`나 `none`은 `rmlui`로 바꾸지 않습니다. 환경 구성에 명시적으로 저장한 빈 값은 공통 규칙에 따라 `none`으로 정규화됩니다. 사용자 호스트 Context 팩터리는 자체 백엔드 이름 처리를 담당합니다.
 
 <a id="context-callback-reentrancy"></a>
 
 ## Context 콜백 제한
 
 테마, 프레임 서비스, 포인터 서비스 또는 텍스트 입력 서비스를 교체하는 동안 호출되는 콜백에서는 Context 구성을 변경하지 마세요. 같은 Context를 재귀적으로 구성하면 거부됩니다. 소유 스레드에서 나중에 수행할 작업은 `Post`로 예약하세요.
+
+## 데스크톱 상호작용, 다중 선택 및 리소스 스냅샷 (0.5.1)
+
+- **데스크톱 파일 드롭 및 네이티브 파일 대화 상자**: Platform, SDL3 및 GUI는 다중 파일 데스크톱 드롭(선택적 논리 좌표, 창 수준 대체, 모달 범위 격리 및 별도 텍스트 드롭)과 부모 창에 연결된 비동기 열기/저장/폴더 선택 네이티브 파일 대화 상자를 지원합니다.
+- **명령, 단축키, 컨텍스트 메뉴 및 포커스 순서**: 창 내 명령과 키보드 단축키는 키 소비, 활성 IME 조합 및 모달 범위를 준수합니다. 위젯은 우클릭/키보드 컨텍스트 메뉴, 폼 레이블(`LabelFor`/`SetLabelTarget`), 로컬 `TabIndex` 순서, 모달 `Dialog` 초기 포커스 및 기본/취소 동작을 지원합니다.
+- **가상화 다중 선택**: `ListView`, `TableView` 및 `TreeView`는 행 재사용 중에도 논리 키 선택 상태를 유지하는 공유 가상화 다중 선택 모델을 제공합니다.
+- **Unicode 17.0.0 확장 문자소 클러스터 편집**: `TextBox`와 `TextArea`는 논리 코드 포인트 범위의 `Select(start, end)`를 유지하면서 Unicode 17.0.0 UAX #29 확장 문자소 클러스터(SheenBidi 3.0.0 기준) 단위로 커서 탐색과 편집을 수행합니다.
+- **원자적 리소스 스냅샷 전환**: `FContext::SwitchResourceSnapshot`은 리소스 스냅샷을 원자적으로 검증하고 교체하며 실패 시 안전하게 롤백합니다.
 
 <!-- docs-navigation -->
 

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "veroscript-mobile-example"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[workspace]
+
+[dependencies]
+veroscript = { path = "../../../VeroScriptRust" }

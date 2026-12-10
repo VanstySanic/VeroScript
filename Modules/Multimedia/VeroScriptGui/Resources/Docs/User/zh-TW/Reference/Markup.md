@@ -4,9 +4,7 @@
 
 使用 `VeroScriptGuiMarkup.h` 中的公開 API，將標記載入為帶型別化屬性及路由事件的 `FWidget` 樹，再交給既有的 `FContext`。支援文字、字型、圖片、自訂繪製和基本控制項。原生載入器預設只登記 `Widget`；使用帶 Schema 的 VS 編譯路徑可取得內建控制項及其型別化屬性／事件，也可明確提供原生型別工廠。標記格式不要求特定的配置或圖形後端。
 
-## 載入
-
-使用 `ReadMarkupFile` 取得入口，設定 `FMarkupCompileOptions.Read`，再呼叫 `FMarkupProgram::Compile`、`Create`，將根節點交給既有 `FContext`。錯誤使用 `FMarkupDiagnostic::Format`。內部 `src` 相對於宣告檔案解析，不受工作目錄影響；自訂 `FMarkupReader` 可使用不透明的模組／資源識別。`GetDependencies` 提供直接讀取來源的不可變快照，遞迴 VS 匯入由 Core 管理。編譯不需視窗或 GPU；每次 `Create` 都有獨立節點與腳本狀態，執行個體可在已編譯程式釋放後繼續存活。重新載入與編譯須明確要求，不提供自動狀態移轉。
+## 載入與相依
 
 ```cpp
 #include "VeroScriptGuiMarkup.h"
@@ -45,33 +43,105 @@ bool LoadMarkupUi(const std::string& Entry,
 
 用 `SetRoot` 將回傳的根節點掛接到既有 `FContext`，並在 `Update` 成功後繪製。載入函式本身不建立視窗、裝置或後端。
 
-## 語法與作用域
+入口路徑由宿主提供；內部 `src` 相對參照以宣告檔案為基準，不受工作目錄影響；自訂 `FMarkupReader` 可改用不透明的模組／資源識別。`GetDependencies` 公開前端直接讀取來源的不可變快照，遞移 VS 匯入仍由 Core 管理。編譯不需視窗或 GPU；每次 `Create` 產生獨立的控制項與指令碼狀態，執行個體可在已編譯程式釋放後繼續存活。重新載入與編譯須明確執行，不提供自動熱更新或狀態移轉。
 
-UTF-8、單根、區分大小寫的 XML 風格語法，支援引號屬性、註解、CDATA 及 XML／數字實體。bind: 和 on: 內建，不宣告 xmlns。任意已登記控制項可作根，所有 Widget 都可有子節點。
+以字串傳遞的檔案系統路徑為 UTF-8；當 MSVC 原始碼或產生巨集包含非 ASCII 路徑時，請以 `/utf-8` 編譯這些原始碼。
 
-根可含多個 import／style 和至多一個 script；style 使用 src 或內嵌內容。普通根是執行個體；component 必須有 type 和一個 template，可指定 mark、base、id。type 的短名和 mark 都可作標籤；base 支援已匯入 ML 模板／原生工廠，禁止遞迴。
+## 標記與元件
 
-屬性原名／Mark 都可用；相同屬性的重複來源報錯。ML 的 id／class 使用小寫，值區分大小寫。模板有私有 ID、樣式、腳本作用域，Find(componentRoot, id) 查詢內部；使用處追加子節點保留其宣告作用域。原生工廠內部樹同樣私有；之後任意 AddChild 不會自動登記 ML 作用域。
+- UTF-8、單根、區分大小寫的 XML 風格語法，支援引號屬性、註解、CDATA、五種 XML 命名實體及數字實體。`bind:` 和 `on:` 內建，請勿宣告 `xmlns`。
+- 任意已登記控制項皆可作為一般執行個體根。所有控制項皆可有複數子節點，成對與自閉合標籤等價。
+- 根指令：可含多個 `import`／`style` 與至多一個 `script`。`.vswml` 匯入必須包含元件，`.vs` 匯入包含指令碼。`style` 接受 `src` 或內嵌內容。巢狀於控制項內的指令會被拒絕。
+- 屬性原名與 Mark 都可用，例如 `Width`／`width`、`HitTest`／`hit-test`；同一屬性不可重複指定。ML 保留小寫 `id` 與 `class`，其值區分大小寫。
+- 一般屬性為固定字面值。`bind:gap="ReadGap"` 或 `bind:gap="{ Count + 1 }"` 安裝 getter；`on:pointer-down="Increment"` 或 `on:pointer-down="{ Count = Count + 1; }"` 安裝處理器。大括號內為一般 VS 運算式／陳述式。
 
-普通屬性設定固定值；`bind:gap="{ Count + 1 }"` 或命名方法安裝 getter，`on:pointer-down="{ Count = Count + 1; }"` 或命名方法安裝處理器。未知控制項／屬性／事件、原始文字及不支援語法會診斷。
+```xml
+<Widget id="root">
+    <import src="card.vswml" />
+    <style src="page.vswcss" />
+    <preview-card id="first"><Widget Height="20px" /></preview-card>
+    <PreviewCard id="second" />
+</Widget>
+```
 
-## 樣式與腳本
+```xml
+<!-- card.vswml -->
+<component type="Demo::PreviewCard" mark="preview-card" base="Widget">
+	<template><Widget id="content" Height="40px" /></template>
+	<style>:root { padding: 8px; } #content { background-color: #4080c0; }</style>
+</component>
+```
 
-選擇器支援型別／Mark、*、class、id、複合、後代、>、逗號，以及 root／hover／active／focus／focus-within／disabled／checked／read-only 狀態。優先序是預設→主題→模板→使用處→局部固定值／getter；同作用域按特異度和來源順序。SetTheme、SetClasses、SetId 影響後續 Update。Set 取代 getter，Clear 恢復目前樣式／預設；錯誤不靜默降級。 作用域優先序先於跨作用域的特異度比較。`FMarkupProgram::SetTheme` 設定或移除執行個體執行階段的主題。CSS 只接受允許樣式設定的屬性；基底屬性提供 getter 繫結，具體控制項的 GuiProperty 結構描述則區分一般值與可繫結的 Attribute 屬性。
+`type` 為完整限定 VS 型別名，其短名與選用 `mark` 都可作標籤。元件恰好有一個 `template`。`base` 可指向已匯入的 ML 元件或已登記的原生工廠；範本與樣式自基底向衍生展開，禁止遞迴範本／繼承。這是前端範本繼承，並非任意 VS／ML 類別間完整的匯出／繼承協定。
 
-長度支援數字、px／dp、百分比、auto；padding 支援一到四個非負像素值。色彩由 sRGB 轉線性 RGBA。自訂變數繼承父節點已計算值，支援 var 和 fallback，循環／缺失／型別錯誤保留來源。變數繼承限同一 ML 執行環境，字型與文字屬性依下文規則繼承，其他普通屬性不採 HTML 繼承。不接受 !important、@ 規則、兄弟／屬性選擇器、CSS 動畫及任意 RCSS。狀態於 Update 更新，主機須轉送 Platform 取消、失焦及重設事件。
+元件範本有私有的 ID、樣式與指令碼作用域；頁面僅可見元件根節點，不可見其內部。`FMarkupProgram::Find(componentRoot, "content")` 查詢元件作用域。使用處追加的子節點保留其宣告作用域。原生工廠既有的內部子樹同樣私有；建立後的任意原生 `AddChild` 不會自動加入 ML 作用域。重複 ID（包含原子 ID 變更）皆會失敗。
 
-靜態 ML／CSS 僅需 Gui。啟用 `VEROSCRIPT_GUI_SCRIPTING=ON`、連結 `VeroScript::GuiScript`，配置 FMarkupScriptOptions.Engine，再將 MakeMarkupScriptFactory 傳入 Create。需要相同版本 C++ Runtime SDK／Core。內嵌 script 是每個執行個體的類別成員；一般頁面也可用 `<script src="logic.vs" type="App::Logic" />`。完整樹建立後才建構腳本，再安裝繫結；此時未完成掛載及首次佈局。 頁面取得獨立狀態物件；元件狀態繼承 `VS::Gui::Widget`，並參照既有原生元件根節點。建構函式可查詢已初始化的 `elements`，但掛載及配置尚未完成。
+## 樣式與屬性
 
-此原生 API 也可由宿主在 `FMarkupProgram::Create` 的第三個引數傳入 `IMarkupScriptContext`，取代 script 區塊。兩種上下文來源不能並存；元件使用自身的上下文。
+```css
+:root { --space: 8px; layout: vertical; padding: 12px; gap: var(--space); }
+preview-card { height: 80px; background-color: #203040; }
+#first { padding: 10px 12px; }
+Widget > .accent { width: 50%; }
+preview-card:hover { background-color: #4080c0; }
+```
 
-內建 self／context／elements，事件另有 sender／event／arg0／arg1。外部 context 保持正常 VS 存取權限和區域變數遮蔽。elements.Find 可空，Require 缺失報錯。命名方法需 @GuiMethod，可選 Mark；GUI 註解名及其選項名忽略 ASCII 大小寫；Core 註解名預設仍區分大小寫。反射 `find_arguments(name)` 始終按已儲存的參數名精確比對，Mark 值也區分大小寫。路由方法支援無參數、Event、Widget sender 或兩者，回傳 void。Event 保留輸入快照及弱控制項參照；三種傳播／預設動作控制只在同步派發期間有效。
+選擇器：原名／Mark、`*`、`.class`、`#id`、複合、後代、`>`、逗號列表；狀態：`:root`、`:hover`、`:active`、`:focus`、`:focus-within`、`:disabled`、`:checked`、`:read-only`。狀態於輸入派發後的 `Update` 更新。宿主須轉送規範化的 Platform 取消、焦點／生命週期與重設事件；輸入重設會清除 GUI 狀態。
 
-標準庫 attribute.vs、std::attribute.get／set 及 Core 本地化／格式化可透過正常 VS 呼叫使用；Text 和可編輯控制項均已提供；不會將 ML 字串隱含解釋為本地化 Key，應將文字繫結至正常的 Core 本地化／格式化呼叫。已發佈 ModuleEnvironment 綁定目錄不會被修改，Gui 以合併目錄接入。操作在所屬執行緒；若最後狀態參照於其他執行緒釋放，關閉前呼叫 CollectMarkupScripts。
+優先序：預設 → 主題 → 範本樣式 → 使用處樣式 → 區域字面值／getter。同作用域內依 ID、class／狀態、型別特異度排序，其次依來源順序。作用域優先序先於跨作用域特異度。`FMarkupProgram::SetTheme` 設定／移除執行個體執行階段的主題；`SetClasses`／`SetId` 影響下次更新。CSS 僅接受允許樣式設定的屬性。基底屬性提供 getter 繫結；編譯器依據 `GuiProperty` 結構描述區分具體控制項的一般值與可繫結 `Attribute` 屬性。
 
-原生工廠必須傳回在所有者執行緒新建的控制項及子節點；已初始化或已歸屬 ML 執行個體的節點會被拒絕。綁定運算式／程式區塊保留 `self`、`context`、`elements`、`sender`、`event`、`arg0`、`arg1`；區域變數、lambda 參數、foreach／catch 變數及區域型別別名不能重新宣告這些名稱。
+| 屬性原名 | CSS Mark | 允許 CSS |
+| --- | --- | --- |
+| Width, Height, Padding, Gap | width, height, padding, gap | 是 |
+| Layout, Visibility, Opacity, Background | layout, visibility, opacity, background-color | 是 |
+| HitTest, Enabled, Focusable | hit-test, enabled, focusable | 否，僅 ML／區域設定 |
 
-已提供基本、集合、導覽控制項及模態對話框。啟用 GUI 的 CLI 提供 `gui-check`、`gui-compile` 與 `gui-preview`；完整命令、結構描述及型別化工廠見[框架指南](Framework.md)。[計數器標記](../../../../Examples/Markup/counter.vswml)、[元件標記](../../../../Examples/Markup/card.vswml)和[共用樣式](../../../../Examples/Markup/layout.vswcss)隨 Resources 整合文件分發，不應假定功能 SDK 歸檔內含有範例目錄。
+長度接受數字、`px`／`dp`、百分比與 `auto`，依屬性驗證為準。Padding 接受一至四個非負像素長度。Background 接受十六進位 RGB／RGBA、`rgb`／`rgba` 與基本命名色，將 sRGB 轉為原生線性 RGBA。剖析不改變行程 locale。自訂屬性繼承父節點已計算值，支援具巢狀回退的 `var(--name, fallback)`；缺失變數、循環與無效結果型別會回報來源位置。變數繼承限於同一 ML 執行階段；字型與文字依下文規則繼承，其他一般屬性不採用 HTML 繼承規則。
+
+不支援的選擇器、任意 RCSS、`!important`、`@` 規則及 CSS 動畫會產生診斷。未知控制項／屬性／事件與原始文字節點皆為錯誤。`Set` 取代區域 getter；`Clear` 移除區域來源並顯示目前樣式／預設，不還原舊 getter。getter 錯誤會使更新失敗。
+
+## 選用的 VS 指令碼
+
+以 `-DVEROSCRIPT_GUI_SCRIPTING=ON` 建置並連結 `VeroScript::GuiScript`。它沿用宿主的 `VeroScriptCpp` 目標，或透過 `CMAKE_PREFIX_PATH` 尋找相符的 C++ Runtime SDK。靜態標記／樣式不需 Core 相依。如一般 VS 嵌入一樣設定 `FMarkupScriptOptions.Engine`，再將 `MakeMarkupScriptFactory(options)` 傳入 `Program->Create`。
+
+```xml
+<Widget>
+    <script><![CDATA[
+    public:
+        int64 Count = 0;
+        @GuiMethod(Mark = "increment")
+        void Increment()
+        {
+            Count = Count + 1;
+        }
+    ]]></script>
+    <Widget id="bar" Height="32px"
+            bind:width="{ VS::Gui::Length::Percent(20 + cast&lt;double&gt;(Count % 8) * 10) }"
+            on:pointer-down="increment" />
+</Widget>
+```
+
+內嵌指令碼包含類別成員。頁面取得獨立狀態物件；元件狀態繼承 `VS::Gui::Widget` 並參照既有原生元件根節點。完整樹建立後建構指令碼狀態，再安裝 getter／事件。建構函式可查詢已初始化的 `elements`，但掛載與配置尚未完成。繫結依 Gui 一般快取／相依／唯讀規則於每次 `Update` 更新。
+
+一般頁面亦可改用 `<script src="logic.vs" type="App::Logic" />`。產生的 `context` 為該類別執行個體，未限定公開成員解析至此，區域變數正常遮蔽且保留 VS 存取規則。無狀態運算式不需 script 區塊。宿主可於 `Create` 第三引數傳入 `IMarkupScriptContext` 取代 script 區塊；兩者不能並存。元件使用自身上下文。
+
+內建名稱為 `self`、`context`、`elements`；事件處理器另接收 `sender`、`event`、`arg0`／`arg1`。內嵌 `context` 為目前狀態；元件 `this` 公開基底 `GetX`／`SetX`／`ClearX` 方法。`elements.Find(id)` 可回傳 null，`Require(id)` 缺失時失敗；檢視以弱參照持有控制項。命名 getter／處理器需 `@GuiMethod`，原名與選用 Mark 皆可用。GUI 註解名與選項名忽略 ASCII 大小寫；Core 註解名預設區分大小寫，反射 `find_arguments(name)` 仍以儲存拼寫精確比對，Mark 值亦區分大小寫。路由處理器接受無參數、`Event`、`Widget` sender，或 sender 加 `Event`，回傳 `void`；自訂 `GuiEvent` 委派透過編譯路徑保留宣告的參數與回傳型別。
+
+`Event` 公開 Target／CurrentTarget、X／Y／DeltaX／DeltaY／Pressure、Type／Key／ScanCode／Button／Modifiers／Buttons、PointerId／DeviceId／WindowId／TimestampNanoseconds、Text／SelectionStart／SelectionLength、Repeat／Synthetic，數值遵循 Platform 契約。`StopPropagation`、`StopImmediatePropagation` 與 `PreventDefault` 僅在同步派發期間有效；保留的事件僅存輸入快照與弱控制項參照。
+
+一般標準函式庫運算式皆可用：匯入 `attribute.vs` 後 `{ Value.get() }` 讀取 `std::attribute<double>`，事件中可呼叫 `Value.set(...)` 於下次更新生效。本地化／格式化使用一般 VS 呼叫與宿主 Core 服務；不隱含將 ML 字串解讀為本地化鍵。
+
+ML `import` 指令使用提供的 reader；`ReadMarkupFile` 僅解析檔案系統相對參照。欲於 ML 匯入標準函式庫，請提供可解析它的 reader，或在外部 VS 檔案內執行一般 Core import。
+
+引擎設定保留一般嵌入生命週期約定。既有 `ModuleEnvironment` 目錄與 Gui 繫結合併而不原地修改已發布環境；衝突會報錯。編譯、建立、呼叫與銷毀皆於擁有者執行緒執行；若指令碼狀態最終於其他執行緒釋放，關閉宿主前請在建立執行緒呼叫 `CollectMarkupScripts`。
+
+原生工廠必須在擁有者執行緒傳回新建控制項（含所有子節點）；已初始化或已歸屬 ML 的節點會被拒絕。繫結運算式／區塊保留 `self`、`context`、`elements`、`sender`、`event`、`arg0`、`arg1`，區域變數、lambda 參數、foreach／catch 變數與區域型別別名不可重新宣告。
+
+## 支援範圍
+
+GuiWidget／GuiProperty／GuiEvent 結構描述、Builder、烘焙產物、直接 ML 匯入與 CLI 預覽皆已提供。已提供基本、集合、導覽控制項及模態對話框；選用編輯器配套由獨立指南說明。啟用 GUI 的 CLI 登記 `gui-check`、`gui-compile` 與 `gui-preview`；命令與型別化工廠見[框架指南](Framework.md)。不支援的功能不會靜默降級為 HTML／RML。
+
+可使用[計數器標記](../../../../Examples/Markup/counter.vswml)、[元件標記](../../../../Examples/Markup/card.vswml)與[共用樣式](../../../../Examples/Markup/layout.vswcss)作為輸入。這些範例隨 Resources 整合文件分發，不應假定功能 SDK 歸檔內含有範例目錄。
 
 ## 在 C++ 中驗證候選頁面或替換樣式表
 

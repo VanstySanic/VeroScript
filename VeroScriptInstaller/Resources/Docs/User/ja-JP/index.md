@@ -2,7 +2,7 @@
 
 OS とアーキテクチャに合うパッケージを選択してください。Runtime はスクリプト実行用で、CLI、LSP、DAP を含みます。SDK はホストアプリケーションへの組み込み用です。インストーラーは選択したコンポーネントを配置します。ポータブルアーカイブは任意のディレクトリへ展開できます。
 
-VeroScript 0.4.1 向けの Windows インストーラーと同梱のメンテナンスプログラムは未署名です。
+VeroScript 0.5.1 向けの Windows インストーラーと同梱のメンテナンスプログラムは未署名です。
 
 ## 製品を選ぶ
 
@@ -45,16 +45,16 @@ Windows パッケージでは、対応する Visual C++ ランタイム DLL を�
 修復のみ:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.5.1\.veroscript-install.json'
 & $installer --repair-record $record
 ```
 
 アンインストールのみ:
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
-$record = 'D:\Apps\VeroScript\Runtime\0.4.1\.veroscript-install.json'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
+$record = 'D:\Apps\VeroScript\Runtime\0.5.1\.veroscript-install.json'
 & $installer --uninstall-record $record
 ```
 
@@ -75,7 +75,7 @@ Windows では、新しいインストールが現在のユーザーの「設定
 展開した Core SDK ルートを `CMAKE_PREFIX_PATH` に追加します。
 
 ```cmake
-find_package(VeroScript 0.4.1 CONFIG REQUIRED)
+find_package(VeroScript 0.5.1 CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScript)
 ```
 
@@ -88,7 +88,7 @@ Linux 向け Core SDK に含まれるインストール済みの CMake パッケ
  C++ SDK は一致する Core SDK と `Runtime` ディレクトリを必要とします。
 
 ```cmake
-find_package(VeroScriptCpp 0.4.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED)
 target_link_libraries(my_host PRIVATE VeroScript::VeroScriptCpp)
 ```
 
@@ -113,7 +113,7 @@ Core SDK のツールは `bin` を基準に `assets/stdlib` と `assets/localiza
 インストーラーは英語、フランス語、日本語、韓国語、簡体字中国語、繁体字中国語を提供します。ウィンドウで選択するか、起動時に `--language` を指定してください。初期値はシステムの UI 言語に従い、一致する言語がない場合は英語になります。この設定はインストーラーの表示用です。スクリプト診断には CLI の `--lang` または SDK の言語 API を別途使います。次の Windows 例では保存先とバージョンをダウンロードしたファイルに合わせてください。
 
 ```powershell
-& 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe' --language ja-JP
+& 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe' --language ja-JP
 ```
 
 ## Linux/macOS でのインストール
@@ -125,8 +125,8 @@ Linux では対応する `linux-x64` または `linux-arm64` の `.tar.gz` イ�
 修復のみ:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.5.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.5.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --repair-record "$record"
 ```
@@ -134,8 +134,8 @@ chmod +x "$installer"
 アンインストールのみ:
 
 ```bash
-installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.4.1-linux-x64"
-record="$HOME/Apps/VeroScript/Runtime/0.4.1/.veroscript-install.json"
+installer="$HOME/Downloads/VeroScriptRuntimeInstaller-0.5.1-linux-x64"
+record="$HOME/Apps/VeroScript/Runtime/0.5.1/.veroscript-install.json"
 chmod +x "$installer"
 "$installer" --uninstall-record "$record"
 ```
@@ -147,7 +147,7 @@ chmod +x "$installer"
 この例は Windows PowerShell 5.1 で通知の文字を正しく表示するため、一時的に UTF-8 を使用し、終了後に元の端末エンコードを復元します。
 
 ```powershell
-$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.4.1-win-x64.exe'
+$installer = 'D:\Downloads\VeroScriptRuntimeInstaller-0.5.1-win-x64.exe'
 $noticeEncoding = [Console]::OutputEncoding
 try {
 	[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)

@@ -735,10 +735,31 @@ namespace VeroScript
 	    const std::string& ReferenceModulePath,
 	    const int Depth) const
 	{
-		if (TypeName.empty() || Depth > 32)
+		if (TypeName.empty())
 		{
 			return TypeName;
 		}
+		CheckAnalysisCancellation();
+		static thread_local int GlobalExpandDepth = 0;
+		static thread_local bool bExpansionCycleFailed = false;
+		if (GlobalExpandDepth == 0)
+		{
+			bExpansionCycleFailed = false;
+		}
+		if (Depth > 32 || GlobalExpandDepth > 64)
+		{
+			bExpansionCycleFailed = true;
+			ReportError("recursive type alias expansion limit exceeded: " + TypeName, CurrentEmitLocation);
+			return TypeName;
+		}
+		struct FExpandDepthGuard
+		{
+			int& Counter;
+			FExpandDepthGuard(int& InCounter) : Counter(InCounter) { ++Counter; }
+			~FExpandDepthGuard() { --Counter; }
+		} DepthGuard(GlobalExpandDepth);
+		static thread_local std::unordered_set<const FUserTypeAlias*> ActiveGenericAliasStack;
+
 		const bool bGlobalQualified = TypeName.rfind("::", 0) == 0;
 		const std::string LookupName = bGlobalQualified ? TypeName.substr(2) : TypeName;
 		if (!bGlobalQualified)
@@ -755,44 +776,236 @@ namespace VeroScript
 				}
 			}
 		}
-		const FUserTypeAlias* Alias =
-		    FindUserTypeAlias(LookupName, ReferenceModulePath);
+
+		const FUserTypeAlias* Alias = FindUserTypeAlias(LookupName, ReferenceModulePath);
 		std::vector<std::string> Arguments;
+		bool bHasGenericArgs = false;
+		if (Alias && (!Alias->TemplateParameters.IsEmpty() || !Alias->TypeParams.empty()))
+		{
+			// Generic alias requires `<...>` argument list (even `Alias<>` for all defaults).
+			Alias = nullptr;
+		}
 		if (!Alias)
 		{
 			std::string Base;
 			if (SplitUserGenericTypeApp(LookupName, Base, Arguments))
 			{
+				bHasGenericArgs = true;
+			}
+			else if (LookupName.size() > 2 && LookupName.compare(LookupName.size() - 2, 2, "<>") == 0)
+			{
+				Base = LookupName.substr(0, LookupName.size() - 2);
+				Arguments.clear();
+				bHasGenericArgs = true;
+			}
+			if (bHasGenericArgs)
+			{
 				Alias = FindUserTypeAlias(Base, ReferenceModulePath);
-				if (Alias && (Alias->EnclosingParameterNames.empty() || Alias->EnclosingParameterNames.size() != Arguments.size()))
+				if (Alias)
 				{
-					Alias = nullptr;
+					const bool bIsGenericAlias = !Alias->TemplateParameters.IsEmpty() || !Alias->TypeParams.empty();
+					if (!bIsGenericAlias &&
+					    (Alias->EnclosingParameterNames.empty() || Alias->EnclosingParameterNames.size() != Arguments.size()))
+					{
+						Alias = nullptr;
+					}
 				}
 			}
 		}
 		if (!Alias)
 		{
+			// Recursively expand any nested user type aliases inside container or generic type arguments
+			// (e.g., `List<List<int>>` or `array<IntPair<string>>`).
+			std::string OuterBase;
+			std::vector<std::string> OuterArgs;
+			if (SplitUserGenericTypeApp(LookupName, OuterBase, OuterArgs) && !OuterArgs.empty())
+			{
+				bool bChanged = false;
+				for (std::string& Arg : OuterArgs)
+				{
+					const std::string ExpandedArg = ExpandUserTypeAlias(Arg, ReferenceModulePath, Depth + 1);
+					if (ExpandedArg != Arg)
+					{
+						Arg = ExpandedArg;
+						bChanged = true;
+					}
+				}
+				if (bChanged)
+				{
+					std::string Rebuilt = (bGlobalQualified ? "::" : "") + OuterBase + "<";
+					for (std::size_t I = 0; I < OuterArgs.size(); ++I)
+					{
+						if (I != 0) Rebuilt += ",";
+						Rebuilt += OuterArgs[I];
+					}
+					Rebuilt += ">";
+					return Rebuilt;
+				}
+			}
 			return TypeName;
 		}
+
+		if (ActiveTypeSubst.find(LookupName) != ActiveTypeSubst.end())
+		{
+			return TypeName;
+		}
+		const bool bIsGenericAlias = !Alias->TemplateParameters.IsEmpty() || !Alias->TypeParams.empty();
+		if (bIsGenericAlias)
+		{
+			// First expand any nested aliases inside the caller's explicit arguments in caller scope,
+			// before pushing `Alias` onto `ActiveGenericAliasStack` so nested uses like `List<List<int>>`
+			// do not false-positive as recursive aliases.
+			for (std::string& Arg : Arguments)
+			{
+				Arg = ExpandUserTypeAlias(Arg, ReferenceModulePath, Depth + 1);
+			}
+		}
+
+		if (!ActiveGenericAliasStack.insert(Alias).second)
+		{
+			bExpansionCycleFailed = true;
+			ReportError("recursive type alias detected: " + Alias->Name, Alias->Location);
+			return TypeName;
+		}
+		struct FAliasRecursionGuard
+		{
+			const FUserTypeAlias* Key;
+			~FAliasRecursionGuard()
+			{
+				ActiveGenericAliasStack.erase(Key);
+			}
+		} RecursionGuard{Alias};
+
 		std::string TargetTypeName = Alias->TargetTypeName;
-		if (!Arguments.empty())
+		if (bIsGenericAlias)
+		{
+			std::vector<std::string> ParamNames;
+			if (!Alias->TemplateParameters.IsEmpty())
+			{
+				for (const auto& P : Alias->TemplateParameters.GetParameters())
+				{
+					ParamNames.push_back(P.Name);
+				}
+			}
+			else
+			{
+				ParamNames = Alias->TypeParams;
+			}
+			if (Arguments.size() > ParamNames.size())
+			{
+				ReportError("too many template arguments for type alias '" + Alias->Name + "'", CurrentEmitLocation);
+				return TypeName;
+			}
+
+			// Detect whether any explicit argument is an unresolved outer template parameter
+			// (e.g., during generic function deduction `template<T> T read(IntPair<T> v)`).
+			bool bHasDependentArg = false;
+			for (const std::string& Arg : Arguments)
+			{
+				const auto SubstIt = ActiveTypeSubst.find(Arg);
+				if ((SubstIt == ActiveTypeSubst.end() || SubstIt->second == Arg) &&
+				    !Runtime::IsPrimitiveValueTypeName(Arg) && Arg != "void" &&
+				    Arg.find('<') == std::string::npos && Arg.find('.') == std::string::npos &&
+				    Arg.find("::") == std::string::npos && Arg.find('[') == std::string::npos &&
+				    Arg.find('(') == std::string::npos &&
+				    ResolveTypeLinkageNameExact(Arg, ReferenceModulePath).empty() &&
+				    !IsEnumTypeName(Arg) &&
+				    FindUserTypeAlias(Arg, ReferenceModulePath) == nullptr &&
+				    !(ActiveBindings && ActiveBindings->FindType(Arg)))
+				{
+					bHasDependentArg = true;
+					break;
+				}
+			}
+
+			std::vector<std::string> BoundArgs = Arguments;
+			if (!bHasDependentArg && !Alias->TemplateParameters.IsEmpty())
+			{
+				const std::string SavedModule = CurrentModulePath;
+				const_cast<VeroScriptCompiler*>(this)->CurrentModulePath = ReferenceModulePath;
+				const bool bCompleted = CompleteTemplateArguments(
+				    Alias->TemplateParameters, Alias->ModulePath, BoundArgs, CurrentEmitLocation, false, nullptr, false);
+				const_cast<VeroScriptCompiler*>(this)->CurrentModulePath = SavedModule;
+				if (!bCompleted)
+				{
+					// Fallback to lexical parameter-default completion if a value/type arg is dependent.
+					bHasDependentArg = true;
+				}
+			}
+			if (bHasDependentArg || Alias->TemplateParameters.IsEmpty())
+			{
+				BoundArgs = Arguments;
+				BoundArgs.resize(ParamNames.size());
+				for (std::size_t I = Arguments.size(); I < ParamNames.size(); ++I)
+				{
+					std::string DefaultVal;
+					if (!Alias->TemplateParameters.IsEmpty())
+					{
+						const auto& P = Alias->TemplateParameters.GetParameters()[I];
+						if (!P.HasDefault())
+						{
+							ReportError("missing template argument for type alias '" + Alias->Name + "'", CurrentEmitLocation);
+							return TypeName;
+						}
+						DefaultVal = P.Kind == ETemplateParameterKind::Type ? P.DefaultTypeName : P.DefaultSource;
+					}
+					else if (I < Alias->TypeParamDefaults.size() && !Alias->TypeParamDefaults[I].empty())
+					{
+						DefaultVal = Alias->TypeParamDefaults[I];
+					}
+					else
+					{
+						ReportError("missing template argument for type alias '" + Alias->Name + "'", CurrentEmitLocation);
+						return TypeName;
+					}
+					// Defaults can reference earlier bound parameters.
+					if (I > 0)
+					{
+						std::vector<std::string> PriorNames(ParamNames.begin(), ParamNames.begin() + static_cast<std::ptrdiff_t>(I));
+						std::vector<std::string> PriorArgs(BoundArgs.begin(), BoundArgs.begin() + static_cast<std::ptrdiff_t>(I));
+						DefaultVal = SubstituteScopedTypeParameters(DefaultVal, PriorNames, PriorArgs);
+					}
+					BoundArgs[I] = std::move(DefaultVal);
+				}
+			}
+
+			// Decode `@value:` encoded value args back to integer/literal spellings for target substitution
+			// when substituting into fixed-array dimensions like `T items[N]` or template value args.
+			for (std::size_t I = 0; I < BoundArgs.size() && I < ParamNames.size(); ++I)
+			{
+				if (BoundArgs[I].rfind("@value:", 0) == 0)
+				{
+					FTemplateArgument Decoded;
+					if (DecodeTemplateArgument(std::string_view(BoundArgs[I]).substr(7), Decoded) &&
+					    Decoded.Kind == ETemplateParameterKind::Value)
+					{
+						BoundArgs[I] = FormatTemplateArgument(Decoded);
+					}
+				}
+			}
+			TargetTypeName = SubstituteScopedTypeParameters(TargetTypeName, ParamNames, BoundArgs);
+		}
+		else if (!Arguments.empty())
 		{
 			TargetTypeName = SubstituteScopedTypeParameters(TargetTypeName, Alias->EnclosingParameterNames, Arguments);
 		}
+
 		if (bGlobalQualified && TargetTypeName.rfind("::", 0) != 0 && TargetTypeName.find('.') == std::string::npos && TargetTypeName.find("::") == std::string::npos && !Runtime::IsCommonContainerTypeName(TargetTypeName) && !Runtime::IsFunctionTypeName(TargetTypeName))
 		{
-			// The target of a root-selected alias is resolved in that alias's root
-			// declaration scope. Keep a bare user-type target anchored while the
-			// recursive expansion proceeds; otherwise `::Alias` inside namespace N
-			// could accidentally become N.Target.
 			const bool bLooksLikeUserType =
-			    FindUserTypeAlias(TargetTypeName, ReferenceModulePath) != nullptr || !ResolveTypeLinkageNameExact(TargetTypeName, ReferenceModulePath).empty() || IsEnumTypeName(TargetTypeName) || TargetTypeName.find('<') != std::string::npos;
+			    FindUserTypeAlias(TargetTypeName, Alias->ModulePath) != nullptr || !ResolveTypeLinkageNameExact(TargetTypeName, Alias->ModulePath).empty() || IsEnumTypeName(TargetTypeName) || TargetTypeName.find('<') != std::string::npos;
 			if (bLooksLikeUserType)
 			{
 				TargetTypeName.insert(0, "::");
 			}
 		}
-		return ExpandUserTypeAlias(TargetTypeName, ReferenceModulePath, Depth + 1);
+		const std::string NextRefModule = Alias->ModulePath.empty() ? ReferenceModulePath : Alias->ModulePath;
+		std::string ExpandedTarget = ExpandUserTypeAlias(TargetTypeName, NextRefModule, Depth + 1);
+		if (bExpansionCycleFailed)
+		{
+			return TypeName;
+		}
+		return ExpandedTarget;
 	}
 
 	std::string VeroScriptCompiler::ExpandHostTypeAlias(
@@ -826,6 +1039,22 @@ namespace VeroScript
 			    ? "const ref "
 			    : "ref ";
 			return Prefix + NormalizeTypeAlias(std::string(Runtime::StripReferenceTypeName(TypeName)), ReferenceModulePath);
+		}
+		if (Runtime::HasLeadingConstQualifier(TypeName) || Runtime::HasTrailingConstQualifier(TypeName))
+		{
+			const bool bLeading = Runtime::HasLeadingConstQualifier(TypeName);
+			const bool bTrailing = Runtime::HasTrailingConstQualifier(TypeName);
+			std::string Inner = NormalizeTypeAlias(std::string(Runtime::StripAllConstQualifiers(TypeName)), ReferenceModulePath);
+			const bool bCombinedLeading = bLeading || Runtime::HasLeadingConstQualifier(Inner);
+			const bool bCombinedTrailing = bTrailing || Runtime::HasTrailingConstQualifier(Inner);
+			std::string Base(Runtime::StripAllConstQualifiers(Inner));
+			if (IsObjectHandleType(Base, ReferenceModulePath))
+			{
+				std::string Out = bCombinedLeading ? ("const " + Base) : Base;
+				if (bCombinedTrailing) Out += " const";
+				return Out;
+			}
+			return (bCombinedLeading || bCombinedTrailing) ? (Base + " const") : Base;
 		}
 		// Reserved primitive spellings cannot name user/host aliases or enums.
 		// Preserve their canonical ABI aliases, including the referenced spelling.
@@ -1880,6 +2109,7 @@ namespace VeroScript
 		CurrentOwnerTypeLinkage = InitializerOwner;
 		CurrentAccessFunctionLinkage.clear();
 		FBytecodeFunction* const SavedFunction = CurrentFunction;
+		std::shared_ptr<FDefiniteAssignmentResult> SavedDefiniteAssignment = std::move(ActiveDefiniteAssignment);
 		std::vector<FScope> SavedScopes = std::move(Scopes);
 		std::vector<FLoopContext> SavedLoopStack = std::move(LoopStack);
 		std::unordered_map<std::string, FLabelInfo> SavedLabelTable = std::move(LabelTable);
@@ -2169,6 +2399,7 @@ namespace VeroScript
 		}
 
 		CurrentFunction = SavedFunction;
+		ActiveDefiniteAssignment = std::move(SavedDefiniteAssignment);
 		Scopes = std::move(SavedScopes);
 		LoopStack = std::move(SavedLoopStack);
 		LabelTable = std::move(SavedLabelTable);

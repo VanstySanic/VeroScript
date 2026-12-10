@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.21)
 project(ScriptCompileExtensions LANGUAGES CXX)
-find_package(VeroScript 0.4.1 CONFIG REQUIRED)
+find_package(VeroScript 0.5.1 CONFIG REQUIRED)
 find_package(VeroScriptBytecodeVm CONFIG REQUIRED)
 
 add_executable(ScriptCompileExtensions main.cpp)

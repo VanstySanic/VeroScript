@@ -159,6 +159,13 @@ The standard-namespace aliases are `std::optional`, `std::weak`, `std::shared`, 
 
 For script objects, destruction starts the end of the weak-reference lifetime: lock() returns null and expired() returns true during or after destruction. Escaping this from a destructor does not revive the object; subsequent field and method access is rejected. Host-object weak references keep their host lifetime contract.
 
+## 0.5.1 ownership and `const` rules
+
+- `shared<T>` and `handle<T>` require explicit construction (`shared<T>(value)` / `handle<T>(...)`).
+- `get()` returns a real reference to the wrapped struct value, and `handle<T>` / `shared<T>` forward method calls directly to the wrapped struct.
+- `weak<C>` widens to `weak<const C>`, and `reset()` is disallowed on `const optional<T>` and `const weak<T>` slots.
+- `readonly<T>` has been removed; use two-level `const` (`const T` / `weak<const C>`).
+
 <!-- docs-navigation -->
 
 ---

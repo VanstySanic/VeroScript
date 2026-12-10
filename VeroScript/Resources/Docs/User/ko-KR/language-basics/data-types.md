@@ -97,19 +97,19 @@ auto values = array<int>{1, 2, 3};
 
 변환 허용 여부는 소스 유형, 대상 유형 및 표현식 컨텍스트에 따라 다릅니다. 호스트 바인딩과 일반 인터페이스는 가능한 경우 암시적 변환에 의존하는 대신 명시적 형식을 사용해야 합니다.
 
-## 읽기 전용 래퍼
+## 2단계 `const` 한정자
 
-`readonly<T>`는 `T`를 값으로 저장하는 표준 래퍼입니다. 래퍼 자체는 복사하거나 컨테이너에 넣을 수 있고, `const ref T get() const`를 통해 읽기 전용으로 노출됩니다.
+0.5.1에서는 `readonly<T>`가 제거되었으며 `const`가 형식과 저장소 슬롯에 직접 적용됩니다. 값 형식에서는 `const S`와 `S const`가 동일합니다. 클래스 및 인터페이스 핸들에서는 `const C`가 대상 객체를 읽기 전용(슬롯 재바인딩 가능), `C const`가 슬롯 고정(대상 변경 가능), `const C const`가 둘 다 고정으로 동작합니다.
 
 ```VeroScript
-readonly<int> count = readonly<int>(41);
-const ref int view = count.get();
+const int count = 41;
+const int& view = count;
 print(view);
 ```
 
-암시적 기본 생성자는 없습니다. struct는 값을 복사해 저장하고 class는 클래스 핸들을 저장하므로 공유 ID가 유지됩니다. 의도적인 `const_cast<T>` 탈출에 대해서는 [형식 변환](../language-reference/type-conversions.md)을 참조하세요.
+2단계 `const` 규칙과 바깥쪽 슬롯용 `const_cast<T>`에 대한 자세한 내용은 [변수](variables.md)와 [형식 변환](../language-reference/type-conversions.md)을 참조하세요.
 
-내장 형식 이름인 `optional`, `readonly`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info`, `enum_member_info`은 예약되어 있으며 스크립트에서 다시 선언할 수 없습니다.
+내장 형식 이름 `optional`, `weak`, `shared`, `type`, `field_info`, `method_info`, `module_info`, `function_info`, `global_info`, `enum_member_info`는 예약되어 있으며 스크립트에서 다시 선언할 수 없습니다.
 
 ## 컴파일러 제공 유틸리티 유형
 

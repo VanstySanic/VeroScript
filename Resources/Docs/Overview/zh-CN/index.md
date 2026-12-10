@@ -9,8 +9,8 @@
 | 部署方式 | 目标配置 | 指南 |
 | --- | --- | --- |
 | 桌面 Runtime 与 SDK | Windows (x86, x64, ARM64); Linux (x64, ARM64); macOS (x64, ARM64) | [安装与分发](../../../../VeroScriptInstaller/Resources/Docs/User/zh-CN/index.md) |
-| 移动嵌入 | Android、iOS（实验性适配器） | [移动 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-CN/index.md) |
-| 浏览器和 JavaScript 宿主 | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-CN/index.md) |
+| 移动嵌入 | Android 与 iOS 原生适配器，以及 C#、Visual Basic、Python、JavaScript/TypeScript、Lua 和 Rust 移动端嵌入（实验性） | [移动 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-CN/index.md) |
+| 浏览器 / WebAssembly | WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-CN/index.md) |
 
 请选择匹配操作系统与 CPU 架构的发行包。包的提供范围和验收状态随产品与版本而异；依赖、可用后端和部署要求请查阅对应产品的平台说明。
 
@@ -31,10 +31,16 @@
 | 宿主 | 用户参考 | 维护入口 |
 | --- | --- | --- |
 | 原生 C++ | [C++ SDK](../../../../Extensions/Language/Cpp/Resources/Docs/User/zh-CN/index.md) | [C++ 模块](../../../../Extensions/Language/Cpp/Resources/Docs/Developer/zh-CN/index.md) |
-| C ABI 或其他语言 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/zh-CN/index.md) | [ABI 与生命周期](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-CN/abi-and-lifetime.md) |
+| C ABI 或自定义宿主 | [Interop SDK](../../../../VeroScriptInterop/Resources/Docs/User/zh-CN/index.md) | [ABI 与生命周期](../../../../VeroScriptInterop/Resources/Docs/Developer/zh-CN/abi-and-lifetime.md) |
 | CPython | [Python SDK](../../../../Extensions/Language/Python/Resources/Docs/User/zh-CN/index.md) | [Python 模块](../../../../Extensions/Language/Python/Resources/Docs/Developer/zh-CN/index.md) |
 | .NET / C# | [C# SDK](../../../../Extensions/Language/CSharp/Resources/Docs/User/zh-CN/index.md) | [C# 模块](../../../../Extensions/Language/CSharp/Resources/Docs/Developer/zh-CN/index.md) |
-| 浏览器或 JavaScript | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-CN/index.md) | [WebAssembly 模块](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-CN/index.md) |
+| 桌面 JVM / Java | [Java SDK](../../../../Extensions/Language/Java/Resources/Docs/User/zh-CN/index.md) | [Java 模块](../../../../Extensions/Language/Java/Resources/Docs/Developer/zh-CN/index.md) |
+| JavaScript / TypeScript（Node.js 与 React Native） | [语言适配模块 — JavaScript / TypeScript](../../User/zh-CN/toolchain/source-adapters.md#javascript) | [适配器维护](../../Developer/zh-CN/source-adapters.md#javascript) |
+| Lua 5.4（桌面与移动） | [语言适配模块 — Lua](../../User/zh-CN/toolchain/source-adapters.md#lua) | [适配器维护](../../Developer/zh-CN/source-adapters.md#lua) |
+| Rust（桌面与移动） | [语言适配模块 — Rust](../../User/zh-CN/toolchain/source-adapters.md#rust) | [适配器维护](../../Developer/zh-CN/source-adapters.md#rust) |
+| Visual Basic（.NET 桌面与移动） | [语言适配模块 — Visual Basic](../../User/zh-CN/toolchain/source-adapters.md#visual-basic) | [适配器维护](../../Developer/zh-CN/source-adapters.md#visual-basic) |
+| Android 与 iOS（原生移动） | [移动 SDK](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-CN/index.md) | [移动模块](../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/Developer/zh-CN/index.md) |
+| 浏览器 / WebAssembly | [WebAssembly SDK](../../../../Extensions/Platform/WebAssembly/Resources/Docs/User/zh-CN/index.md) | [WebAssembly 模块](../../../../Extensions/Platform/WebAssembly/Resources/Docs/Developer/zh-CN/index.md) |
 
 值、句柄、回调、线程及释放规则应查阅所选 SDK 的契约。跨语言转换工具支持的源码子集、AOT 限制及目标环境也以各模块说明为准，不能由语言名称推断兼容范围。
 

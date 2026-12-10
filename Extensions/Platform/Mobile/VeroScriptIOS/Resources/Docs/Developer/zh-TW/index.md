@@ -12,7 +12,6 @@ iOS 要求 macOS/Xcode、三個 slice，逐封存物件檢查 `LC_BUILD_VERSION`
 
 [使用者文件](../../User/zh-TW/index.md)
 
-
 ## 行動資源與本地化
 
 公共行動目錄清單、部署路徑和明確載入流程統一維護在 [Mobile](../../../../../VeroScriptMobile/Resources/Docs/Developer/zh-TW/index.md#mobile-localization)。

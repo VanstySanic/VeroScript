@@ -281,7 +281,7 @@ namespace Util {
 }
 
 using Pack = Util.Pack;
-typedef IntAlias = int;
+typedef int IntAlias;
 
 void take(int... values) {}
 )";
@@ -570,7 +570,7 @@ void main() {
 	{
 		constexpr const char* LocalTypedef = R"(
 void main() {
-	typedef Num = int;
+	typedef int Num;
 	Num n = 1;
 }
 )";

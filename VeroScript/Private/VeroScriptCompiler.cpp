@@ -730,9 +730,18 @@ namespace VeroScript
 				return nullptr;
 			}
 			FUserTypeAlias Info;
+			Info.Name = AliasDecl.Name;
 			Info.TargetTypeName = AliasDecl.TypeName;
 			Info.ModulePath = AliasDecl.ModulePath;
+			if (const std::size_t Dot = AliasDecl.Name.rfind('.'); Dot != std::string::npos)
+			{
+				Info.Namespace = AliasDecl.Name.substr(0, Dot);
+			}
 			Info.EnclosingParameterNames = EnclosingTemplateParameterNames(AliasDecl.Scope);
+			Info.TemplateParameters = AliasDecl.TemplateParameters;
+			Info.TypeParams = AliasDecl.TypeParams;
+			Info.TypeParamDefaults = AliasDecl.TypeParamDefaults;
+			Info.Location = AliasDecl.Location;
 			Info.bExported = AliasDecl.bExported;
 			UserTypeAliases.emplace(AliasDecl.Name, std::move(Info));
 		}
@@ -2519,7 +2528,17 @@ namespace VeroScript
 				continue;
 			}
 			const std::size_t InitBeginOffset = Module->InitCode.size();
-			if (!CompileStatement(*Statement))
+			const bool bCheckTopLevelDefiniteAssignment =
+				Statement->Kind != EStmtKind::VarDecl &&
+				Statement->Kind != EStmtKind::VarDeclGroup &&
+				Statement->Kind != EStmtKind::TypeAlias;
+			const bool bStatementCompiled = (!bCheckTopLevelDefiniteAssignment || RunStatementDefiniteAssignment(*Statement)) &&
+				CompileStatement(*Statement);
+			if (bCheckTopLevelDefiniteAssignment)
+			{
+				ActiveDefiniteAssignment.reset();
+			}
+			if (!bStatementCompiled)
 			{
 				if (!RecoverAfterCompileUnitError())
 				{

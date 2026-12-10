@@ -71,7 +71,6 @@ Consultez état LSP, console debug et journaux IDE. Installez ensemble les outil
 
 [DAP](../../../../../../../../VeroScriptTooling/Resources/Docs/User/fr-FR/debugging.md)
 
-
 ## Mémoire gérée
 
 Avec les outils Runtime actuels correspondants, LSP fournit la complétion, le survol et la coloration sémantique de `std::memory`. Pendant une pause du débogueur, développez un buffer ou une vue dans les variables ou expressions surveillées pour consulter `[byte_length]`, `[object_id]` du buffer et les adresses disponibles. Ces informations sont en lecture seule et les adresses sont temporaires. Le plugin ne fournit pas de lecture ou écriture arbitraire de mémoire. Les références expirent à la reprise ; développez de nouveau les valeurs lors de la pause suivante.

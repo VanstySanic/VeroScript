@@ -73,5 +73,4 @@ node Resources/Tools/test.mjs --packaged --skip-build
 
 构建时将[共享 256px 产品 PNG](../../../../../../../../Resources/Assets/icons/veroscript-icon-256.png)复制为扩展展示图标。
 
-
 [zh-CN](../../User/zh-CN/index.md) · [Documentation](../../README.md)

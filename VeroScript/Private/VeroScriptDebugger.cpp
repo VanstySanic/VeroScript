@@ -1923,6 +1923,7 @@ namespace VeroScript
 			{
 				return Children;
 			}
+			VmDetail::CompactOrderedMap(**OrderedMap);
 			if ((*OrderedMap)->KeyTypeName == "string")
 			{
 				for (const std::string& Key : (*OrderedMap)->StrKeyOrder)

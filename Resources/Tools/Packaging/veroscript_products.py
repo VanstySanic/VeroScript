@@ -67,7 +67,7 @@ IDE_PRODUCTS = {
 IDE_BUSINESSES = tuple(IDE_PRODUCTS)
 DESKTOP_BUSINESSES = (*BUSINESSES, *IDE_BUSINESSES)
 # Ecosystem packages are collected separately from the desktop CMake installer set.
-LANGUAGE_DISTRIBUTIONS = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'VisualBasic')
+LANGUAGE_DISTRIBUTIONS = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'VisualBasic', 'Java')
 MOBILE_PRODUCTS = {'android': 'Android', 'ios': 'iOS'}
 MOBILE_SOURCE_DIRECTORIES = {'Android': 'Extensions/Platform/Mobile/VeroScriptAndroid',
 	'iOS': 'Extensions/Platform/Mobile/VeroScriptIOS'}
@@ -80,14 +80,15 @@ MOBILE_SDK_MODULE_BUSINESSES = tuple(name for name in SDK_MODULE_BUSINESSES if n
 MOBILE_NATIVE_BUSINESSES = (*MOBILE_EMBEDDING_BUSINESSES, *MOBILE_SDK_MODULE_BUSINESSES)
 MOBILE_NATIVE_PREFIXES = {name: 'VeroScript' + name + 'MobileSDK' for name in MOBILE_NATIVE_BUSINESSES}
 MOBILE_NATIVE_PREFIXES['CoreSDK'] = 'VeroScriptCoreMobileSDK'
+MOBILE_LANGUAGE_BUSINESSES = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'VisualBasic')
 MOBILE_EXCLUSIONS = {
 	'Runtime': 'The desktop CLI/launcher is replaced by an application embedding the native platform SDK.',
 	'Resources': 'Authored documentation/assets have no mobile executable ABI; use the Resources distribution.',
 	'P2P': 'The P2P SDK is currently distributed for desktop targets.',
 	'DataChannel': 'The bundled DataChannel provider is currently distributed for desktop targets.',
 	'WebAssembly': 'The WebAssembly SDK targets a WebAssembly host, not the Android/iOS native ABI.',
+	'Java': 'Desktop Java SDK targets desktop JVMs; Android uses VeroScriptAndroid and iOS has no JVM runtime.',
 	**{name: 'Editor plugins run in desktop VS Code/JetBrains hosts.' for name in IDE_BUSINESSES},
-	**{name: 'This language distribution targets desktop hosts.' for name in LANGUAGE_DISTRIBUTIONS},
 }
 EXTENSION_BUSINESSES = ('Cpp', 'CSharp', 'Python', 'WebAssembly', *LANGUAGE_DISTRIBUTIONS, *IDE_BUSINESSES, *MOBILE_BUSINESSES)
 # Product packages carry functionality and legal notices; authored guides and
@@ -130,7 +131,9 @@ def target_businesses(target: str, *, optional: bool = False) -> tuple[str, ...]
 	"""Universal mobile SDKs have a different completeness contract to desktop."""
 	if target in MOBILE_PRODUCTS:
 		return (MOBILE_PRODUCTS[target], *MOBILE_EMBEDDING_BUSINESSES, 'CSharp', 'Python',
-			*(MOBILE_SDK_MODULE_BUSINESSES if optional else ()), *(('Jit',) if optional and target == 'android' else ()))
+			*(MOBILE_SDK_MODULE_BUSINESSES if optional else ()),
+			*(MOBILE_LANGUAGE_BUSINESSES if optional else ()),
+			*(('Jit',) if optional and target == 'android' else ()))
 	if target in NATIVE_TARGETS:
 		return (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS) if optional else DESKTOP_BUSINESSES
 	raise ValueError(f'Unknown release target: {target}')
@@ -147,7 +150,7 @@ def mobile_coverage(target: str) -> dict:
 		excluded['Jit'] = 'Native AsmJit machine-code backend is unavailable on iOS; use VM/static AOT.'
 	if set(ALL_BUSINESSES) != supported | set(excluded) or supported & set(excluded):
 		raise ValueError('Every release product must have an explicit mobile distribution policy')
-	return {name: {'status': 'default' if name in default else 'optional-native-sdk' if name in supported else 'excluded',
+	return {name: {'status': 'default' if name in default else 'optional-language-sdk' if name in MOBILE_LANGUAGE_BUSINESSES else 'optional-native-sdk' if name in supported else 'excluded',
 		**({'reason': excluded[name]} if name in excluded else {})} for name in ALL_BUSINESSES}
 
 

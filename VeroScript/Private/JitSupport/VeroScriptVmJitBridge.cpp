@@ -355,62 +355,36 @@ namespace VeroScript
 			}
 			return false;
 		}
-		// These queries consume owned text without retaining it. Avoid copying both
-		// inputs through the operand stack, while sharing the canonical limits,
-		// search algorithm and work meter with ordinary builtin dispatch.
-		if (ArgumentCount == 2u && Arguments && !Debugger && !HasExecutionGovernance() &&
-			!bMutationObserverPresent && !bInstanceCallInterceptorPresent &&
+		// These queries and slices consume owned text without retaining it. Avoid
+		// copying inputs through the operand stack, while sharing the canonical
+		// limits, search/slice algorithm and work meter with ordinary builtin dispatch.
+		if (Arguments && !Debugger && !bMutationObserverPresent && !bInstanceCallInterceptorPresent &&
 			!bHasError && !bHasPendingScriptException && !bExitRequested &&
-			OperandStack.size() <= MaxOperandStackDepth && MaxOperandStackDepth - OperandStack.size() >= 2u &&
-			(Builtin == EBuiltinId::Find || Builtin == EBuiltinId::StringLastFind ||
-				Builtin == EBuiltinId::StringStartsWith || Builtin == EBuiltinId::StringEndsWith))
+			OperandStack.size() <= MaxOperandStackDepth && MaxOperandStackDepth - OperandStack.size() >= ArgumentCount &&
+			((ArgumentCount == 2u &&
+				(Builtin == EBuiltinId::Find || Builtin == EBuiltinId::StringLastFind ||
+				    Builtin == EBuiltinId::StringStartsWith || Builtin == EBuiltinId::StringEndsWith ||
+				    Builtin == EBuiltinId::CharCode)) ||
+				(ArgumentCount == 3u && Builtin == EBuiltinId::Substr)))
 		{
-			const auto* Text = std::get_if<std::string>(&Arguments[0]);
-			const auto* Part = std::get_if<std::string>(&Arguments[1]);
-			if (Text && Part)
+			if (const auto* Text = std::get_if<std::string>(&Arguments[0]))
 			{
-				const StandardLibrary::FServiceContext Context{StandardLibraryLimits, GetMemoryWork()};
-				StandardLibrary::FServiceResult Result;
-				std::int64_t Position = 0;
-				bool Matches = false;
-				switch (Builtin)
+				const FValue* const Arg1 = &Arguments[1];
+				const FValue* const Arg2 = ArgumentCount == 3u ? &Arguments[2] : nullptr;
+				const bool bTypesMatch = Builtin == EBuiltinId::Substr
+				    ? (Runtime::IsIntegerValue(*Arg1) && Runtime::IsIntegerValue(*Arg2))
+				    : (Builtin == EBuiltinId::CharCode
+				        ? Runtime::IsIntegerValue(*Arg1)
+				        : std::holds_alternative<std::string>(*Arg1));
+				if (bTypesMatch)
 				{
-				case EBuiltinId::Find:
+					if (!EvalBorrowedStringBuiltin(Builtin, *Text, Arg1, Arg2, OutResult))
 					{
-						Result = StandardLibrary::FirstFind(*Text, *Part, Position, Context);
-						break;
+						return false;
 					}
-				case EBuiltinId::StringLastFind:
-					{
-						Result = StandardLibrary::LastFind(*Text, *Part, Position, Context);
-						break;
-					}
-				case EBuiltinId::StringStartsWith:
-					{
-						Result = StandardLibrary::StartsWith(*Text, *Part, Matches, Context);
-						break;
-					}
-				case EBuiltinId::StringEndsWith:
-					{
-						Result = StandardLibrary::EndsWith(*Text, *Part, Matches, Context);
-						break;
-					}
-				default:
-					{
-						break;
-					}
+					bOutHasResult = true;
+					return true;
 				}
-				if (!ReportStandardLibraryResult(Result)) return false;
-				if (Builtin == EBuiltinId::Find || Builtin == EBuiltinId::StringLastFind)
-				{
-					OutResult = Position;
-				}
-				else
-				{
-					OutResult = Matches;
-				}
-				bOutHasResult = true;
-				return true;
 			}
 		}
 		const std::size_t StackBefore = OperandStack.size();

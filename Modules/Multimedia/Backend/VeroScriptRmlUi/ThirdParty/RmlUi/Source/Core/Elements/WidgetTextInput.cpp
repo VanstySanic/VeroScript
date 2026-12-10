@@ -25,6 +25,21 @@
 
 namespace Rml {
 
+namespace {
+	GraphemeBoundaryCallbacks s_grapheme_callbacks;
+
+	bool HasGraphemeCallbacks()
+	{
+		return s_grapheme_callbacks.next_boundary && s_grapheme_callbacks.prev_boundary &&
+			s_grapheme_callbacks.is_boundary && s_grapheme_callbacks.snap_boundary;
+	}
+} // namespace
+
+void WidgetTextInput::SetGraphemeBoundaryCallbacks(const GraphemeBoundaryCallbacks& callbacks)
+{
+	s_grapheme_callbacks = callbacks;
+}
+
 static constexpr float CURSOR_BLINK_TIME = 0.7f;          // [s]
 static constexpr float OVERFLOW_TOLERANCE = 0.5f;         // [px]
 static constexpr float COMPOSITION_UNDERLINE_WIDTH = 2.f; // [px]
@@ -801,7 +816,28 @@ bool WidgetTextInput::AddCharacters(String string)
 	SanitizeValue(string);
 
 	if (selection_length > 0)
+	{
+		if (HasGraphemeCallbacks())
+		{
+			const String& display_value = GetValue();
+			const size_t snapped_begin = s_grapheme_callbacks.snap_boundary(
+				display_value.data(), display_value.size(), (size_t)Math::Clamp(selection_begin_index, 0, (int)display_value.size()), false);
+			const size_t snapped_end = s_grapheme_callbacks.snap_boundary(
+				display_value.data(), display_value.size(), (size_t)Math::Clamp(selection_begin_index + selection_length, 0, (int)display_value.size()), true);
+			selection_begin_index = (int)snapped_begin;
+			selection_length = (int)(snapped_end - snapped_begin);
+		}
 		DeleteSelection();
+	}
+	else if (HasGraphemeCallbacks())
+	{
+		const String& display_value = GetValue();
+		const size_t clamped = (size_t)Math::Clamp(absolute_cursor_index, 0, (int)display_value.size());
+		if (!s_grapheme_callbacks.is_boundary(display_value.data(), display_value.size(), clamped))
+		{
+			absolute_cursor_index = (int)s_grapheme_callbacks.snap_boundary(display_value.data(), display_value.size(), clamped, true);
+		}
+	}
 
 	if (max_length >= 0)
 		ClampValue(string, Math::Max(max_length - GetLength(), 0));
@@ -829,24 +865,59 @@ bool WidgetTextInput::DeleteCharacters(CursorMovement direction)
 	bool out_of_bounds = false;
 	// We set a selection of characters according to direction, and then delete it.
 	// If we already have a selection, we delete that first.
+	const String& value = GetValue();
 	if (selection_length <= 0)
 	{
-		const String& value = GetValue();
-		const bool crlf_before = direction == CursorMovement::Left && absolute_cursor_index >= 2 && absolute_cursor_index <= (int)value.size() &&
-			value[absolute_cursor_index - 2] == '\r' && value[absolute_cursor_index - 1] == '\n';
-		const bool crlf_after = direction == CursorMovement::Right && absolute_cursor_index >= 0 && absolute_cursor_index < (int)value.size() - 1 &&
-			value[absolute_cursor_index] == '\r' && value[absolute_cursor_index + 1] == '\n';
-		if (crlf_before || crlf_after)
+		if (HasGraphemeCallbacks())
 		{
-			selection_anchor_index = absolute_cursor_index;
-			absolute_cursor_index += crlf_before ? -2 : 2;
-			UpdateSelection(true);
+			const size_t clamped = (size_t)Math::Clamp(absolute_cursor_index, 0, (int)value.size());
+			if (!s_grapheme_callbacks.is_boundary(value.data(), value.size(), clamped))
+			{
+				// Caret was programmatically placed inside a grapheme cluster; delete the enclosing cluster cleanly.
+				selection_anchor_index = (int)s_grapheme_callbacks.snap_boundary(value.data(), value.size(), clamped, false);
+				absolute_cursor_index = (int)s_grapheme_callbacks.snap_boundary(value.data(), value.size(), clamped, true);
+				UpdateSelection(true);
+			}
+			else if (direction == CursorMovement::Left && clamped > 0)
+			{
+				selection_anchor_index = (int)clamped;
+				absolute_cursor_index = (int)s_grapheme_callbacks.prev_boundary(value.data(), value.size(), clamped);
+				UpdateSelection(true);
+			}
+			else if (direction == CursorMovement::Right && clamped < value.size())
+			{
+				selection_anchor_index = (int)clamped;
+				absolute_cursor_index = (int)s_grapheme_callbacks.next_boundary(value.data(), value.size(), clamped);
+				UpdateSelection(true);
+			}
 		}
 		else
 		{
-			// Backspace and Delete operate on logical text, independently of visual arrow navigation.
-			MoveCursorHorizontal(direction, true, out_of_bounds, false);
+			const bool crlf_before = direction == CursorMovement::Left && absolute_cursor_index >= 2 && absolute_cursor_index <= (int)value.size() &&
+				value[absolute_cursor_index - 2] == '\r' && value[absolute_cursor_index - 1] == '\n';
+			const bool crlf_after = direction == CursorMovement::Right && absolute_cursor_index >= 0 && absolute_cursor_index < (int)value.size() - 1 &&
+				value[absolute_cursor_index] == '\r' && value[absolute_cursor_index + 1] == '\n';
+			if (crlf_before || crlf_after)
+			{
+				selection_anchor_index = absolute_cursor_index;
+				absolute_cursor_index += crlf_before ? -2 : 2;
+				UpdateSelection(true);
+			}
+			else
+			{
+				// Backspace and Delete operate on logical text, independently of visual arrow navigation.
+				MoveCursorHorizontal(direction, true, out_of_bounds, false);
+			}
 		}
+	}
+	else if (HasGraphemeCallbacks())
+	{
+		const size_t snapped_begin = s_grapheme_callbacks.snap_boundary(
+			value.data(), value.size(), (size_t)Math::Clamp(selection_begin_index, 0, (int)value.size()), false);
+		const size_t snapped_end = s_grapheme_callbacks.snap_boundary(
+			value.data(), value.size(), (size_t)Math::Clamp(selection_begin_index + selection_length, 0, (int)value.size()), true);
+		selection_begin_index = (int)snapped_begin;
+		selection_length = (int)(snapped_end - snapped_begin);
 	}
 
 	if (selection_length > 0)
@@ -1024,7 +1095,18 @@ bool WidgetTextInput::MoveCursorHorizontal(CursorMovement movement, bool select,
 					visual_index = next_index;
 					stepped = true;
 					if (!word)
+					{
+						if (HasGraphemeCallbacks())
+						{
+							const int candidate_offset = lines[visual_line].value_offset + lines[visual_line].layout.carets[visual_index].byte_offset;
+							if (candidate_offset > 0 && candidate_offset < (int)value.size() &&
+								!s_grapheme_callbacks.is_boundary(value.data(), value.size(), (size_t)candidate_offset))
+							{
+								continue;
+							}
+						}
 						break;
+					}
 				}
 			}
 		}
@@ -1066,6 +1148,9 @@ bool WidgetTextInput::MoveCursorHorizontal(CursorMovement movement, bool select,
 	case CursorMovement::Left:
 		if (!select && selection_length > 0)
 			absolute_cursor_index = selection_begin_index;
+		else if (HasGraphemeCallbacks())
+			absolute_cursor_index = (int)s_grapheme_callbacks.prev_boundary(
+				value.data(), value.size(), (size_t)Math::Clamp(absolute_cursor_index, 0, (int)value.size()));
 		else
 			absolute_cursor_index -= 1;
 		break;
@@ -1073,6 +1158,9 @@ bool WidgetTextInput::MoveCursorHorizontal(CursorMovement movement, bool select,
 		seek_forward = true;
 		if (!select && selection_length > 0)
 			absolute_cursor_index = selection_begin_index + selection_length;
+		else if (HasGraphemeCallbacks())
+			absolute_cursor_index = (int)s_grapheme_callbacks.next_boundary(
+				value.data(), value.size(), (size_t)Math::Clamp(absolute_cursor_index, 0, (int)value.size()));
 		else
 			absolute_cursor_index += 1;
 		break;

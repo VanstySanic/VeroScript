@@ -82,7 +82,7 @@ namespace
 		    !Write(Alternate / "dep.vs", AlternateSource) ||
 		    !Write(Main, "import \"dep.vs\";\n"
 		        "/// A wide value\n@Hint using Slot = int64;\n"
-		        "namespace Lexical { @Hint typedef Value = int; }\n"
+		        "namespace Lexical { @Hint typedef int Value; }\n"
 		        "int elements[Extent()];\n"
 		        "Slot declared(Lexical::Value count=2){ return undefined_value+count; }\n"))
 		{
@@ -886,6 +886,111 @@ namespace
 		}
 		return true;
 	}
+
+	bool TestCompileReuseSession()
+	{
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-w10-reuse-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		const auto SearchFirst = Root / "first";
+		const auto SearchSecond = Root / "second";
+		std::filesystem::create_directories(SearchFirst);
+		std::filesystem::create_directories(SearchSecond);
+		struct FRemoveFixture
+		{
+			const std::filesystem::path& Path;
+			~FRemoveFixture()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Path, Error);
+			}
+		} Cleanup{Root};
+		const auto Write = [](const std::filesystem::path& Path, std::string_view Source)
+		{
+			std::ofstream File(Path, std::ios::binary | std::ios::trunc);
+			File << Source;
+			return bool(File);
+		};
+		const auto Main = Root / "main.vs";
+		const auto Indep = Root / "indep.vs";
+		const auto Dep = SearchSecond / "dep.vs";
+		if (!Write(Dep, "export constexpr int Compute() { return 10; }\nexport int Pick(int x) { return x + Compute(); }\n") ||
+		    !Write(Indep, "export struct Box { public: int v = 7; };\nexport int IndepVal() { Box b = Box(); return b.v; }\n") ||
+		    !Write(Main, "import \"indep.vs\";\nimport \"dep.vs\";\nint main() { return Pick(5) + IndepVal(); }\n"))
+		{
+			return false;
+		}
+
+		const auto RunVm = [](const FBytecodeModule& Module, int& ExitCode)
+		{
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Module, ERunMode::Script)) return false;
+			ExitCode = Vm.GetProcessExitCode();
+			return true;
+		};
+
+		const auto Session = std::make_shared<FCompileReuseSession>(2);
+		const std::string FirstStr = PathUtil::ToUtf8(SearchFirst);
+		const std::string SecondStr = PathUtil::ToUtf8(SearchSecond);
+		const std::string MainStr = PathUtil::ToUtf8(Main);
+
+		auto MakeOpts = [&]()
+		{
+			auto Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.ImportPaths = {FirstStr, SecondStr};
+			Opts.ReuseSession = Session;
+			Opts.bTrackInputSnapshot = true;
+			return Opts;
+		};
+
+		// 1. Cold compile populates syntax + prepared caches.
+		auto R1 = VeroScriptCompile::CompileFile(MainStr, MakeOpts());
+		int Code = 0;
+		if (!Expect(R1.bSuccess && R1.Module && RunVm(*R1.Module, Code) && Code == 22, "w10 cold compile")) return false;
+		if (!Expect(R1.ReuseStatistics.PreparedPrograms == 1 && R1.ReuseStatistics.ReusedPreparedPrograms == 0 &&
+		        R1.ReuseStatistics.ParsedModules >= 3, "w10 cold stats"))
+			return false;
+
+		// 2. Unchanged re-compile hits both module syntax and prepared program caches.
+		auto R2 = VeroScriptCompile::CompileFile(MainStr, MakeOpts());
+		if (!Expect(R2.bSuccess && R2.Module && RunVm(*R2.Module, Code) && Code == 22, "w10 warm compile")) return false;
+		if (!Expect(R2.ReuseStatistics.PreparedPrograms == 0 && R2.ReuseStatistics.ReusedPreparedPrograms == 1 &&
+		        R2.ReuseStatistics.ReusedParsedModules >= 3, "w10 warm stats must reuse prepared program and parsed modules"))
+			return false;
+
+		// 3. Body-only edit in dep.vs: independent indep.vs reuses parsed AST while dependent modules re-prepare.
+		if (!Write(Dep, "export constexpr int Compute() { return 20; }\nexport int Pick(int x) { return x + Compute(); }\n")) return false;
+		auto R3 = VeroScriptCompile::CompileFile(MainStr, MakeOpts());
+		if (!Expect(R3.bSuccess && R3.Module && RunVm(*R3.Module, Code) && Code == 32, "w10 body edit")) return false;
+		if (!Expect(R3.ReuseStatistics.PreparedPrograms == 1 && R3.ReuseStatistics.ReusedPreparedPrograms == 0 &&
+		        R3.ReuseStatistics.ReusedParsedModules >= 1,
+		        "w10 body edit must reuse unchanged independent module"))
+			return false;
+
+		// 4. Same-size, same-mtime edit must invalidate via content SHA-256.
+		const auto SavedTime = std::filesystem::last_write_time(Dep);
+		if (!Write(Dep, "export constexpr int Compute() { return 30; }\nexport int Pick(int x) { return x + Compute(); }\n")) return false;
+		std::filesystem::last_write_time(Dep, SavedTime);
+		auto R4 = VeroScriptCompile::CompileFile(MainStr, MakeOpts());
+		if (!Expect(R4.bSuccess && R4.Module && RunVm(*R4.Module, Code) && Code == 42, "w10 same-size same-mtime edit")) return false;
+
+		// 5. Missing import candidate shadowing: creating dep.vs in higher-priority SearchFirst must invalidate!
+		if (!Write(SearchFirst / "dep.vs", "export constexpr int Compute() { return 50; }\nexport int Pick(int x) { return x + Compute(); }\n")) return false;
+		auto R5 = VeroScriptCompile::CompileFile(MainStr, MakeOpts());
+		if (!Expect(R5.bSuccess && R5.Module && RunVm(*R5.Module, Code) && Code == 62, "w10 missing candidate shadowing")) return false;
+
+		// 6. Constant-eval budget tightening must invalidate cached entry from looser budget.
+		auto TightOpts = MakeOpts();
+		TightOpts.ConstantEvaluationLimits.MaxWork = 1;
+		auto R6 = VeroScriptCompile::CompileFile(MainStr, TightOpts);
+		if (!Expect(R6.ReuseStatistics.ReusedPreparedPrograms == 0, "w10 budget tightening must not reuse looser cache entry")) return false;
+
+		// 7. Capacity eviction check.
+		if (!Expect(Session->GetStatistics().CacheEvictions >= 1, "w10 bounded session must record cache evictions")) return false;
+
+		return true;
+	}
 }
 
 int main()
@@ -905,6 +1010,7 @@ int main()
 	Success = TestParserLookupSnapshotInvalidation() && Success;
 	Success = TestImportVisibilityReuse() && Success;
 	Success = TestRuntimeTypeScopeReuse() && Success;
+	Success = TestCompileReuseSession() && Success;
 	if (!Success)
 	{
 		return EXIT_FAILURE;

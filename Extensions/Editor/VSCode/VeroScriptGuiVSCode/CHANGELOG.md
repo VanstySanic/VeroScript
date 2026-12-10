@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Align the companion extension and bundled GUI metadata with VeroScript 0.5.1.
+- Include the 0.5.1 desktop file-drop routed events (`drop-position`, `drop-files`, `drop-text`, `drop-cancelled`) in the built-in GUI schema.
+
 ## 0.4.1
 
 - Use the Runtime verified by the matching VeroScript extension for GUI check, compile and preview tasks.

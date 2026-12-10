@@ -1,6 +1,6 @@
 # VeroScriptAudio — 오디오 서비스
 
-Audio는 독립적인 네이티브 계약과 선택적 `VS::Audio` 바인딩을 제공합니다. `find_package(VeroScriptAudio 0.4.1 EXACT CONFIG REQUIRED)`와 `VeroScript::Audio` 또는 통합 `VeroScriptVisual` 패키지의 `COMPONENTS Audio`를 사용합니다. 기본 계약에는 SDL, Threads, Platform, Core가 필요하지 않습니다. 스크립트 바인딩에는 일치하는 Core와 호스트가 공급한 서비스 팩터리가 필요합니다. 하드웨어용 공급자를 설치해야 하며 SDL은 `audio/sdl3`, 계약 `veroscript.audio`, 버전 0.4.1을 사용합니다.
+Audio는 독립적인 네이티브 계약과 선택적 `VS::Audio` 바인딩을 제공합니다. `find_package(VeroScriptAudio 0.5.1 EXACT CONFIG REQUIRED)`와 `VeroScript::Audio` 또는 통합 `VeroScriptVisual` 패키지의 `COMPONENTS Audio`를 사용합니다. 기본 계약에는 SDL, Threads, Platform, Core가 필요하지 않습니다. 스크립트 바인딩에는 일치하는 Core와 호스트가 공급한 서비스 팩터리가 필요합니다. 하드웨어용 공급자를 설치해야 하며 SDL은 `audio/sdl3`, 계약 `veroscript.audio`, 버전 0.5.1을 사용합니다.
 
 스크립트의 기능, 장치, 스트림 상태 및 불변 버퍼 조회 메서드는 const이므로 읽기 전용 값 캡처에서도 호출할 수 있습니다. 샘플 추가, 녹음 데이터 소비, 스트림 변경 및 닫기에는 쓰기 가능한 수신 객체가 필요하므로 해당 콜백에서는 `mutable` 또는 쓰기 가능한 참조 캡처를 사용하세요.
 

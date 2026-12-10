@@ -357,7 +357,7 @@ Interop SDK 不规定 Python、C#、Rust、Unreal 或 AOT 的特定策略，也�
 ABI 0.1.2 包含 `NULL`、`MULTI_MAP`、`ORDERED_MULTI_MAP`、`PRIORITY_QUEUE`、
 `MULTI_SET` 和 `ORDERED_MULTI_SET` 值种类。使用
 `vs_interop_value_set_null` 与 `vs_interop_value_is_null` 表示 VeroScript
-的 `nullptr`；null 是独立的真实值，不是无效句柄。
+的 `null`；null 是独立的真实值，不是无效句柄。
 
 `vs_interop_value_create_sequence` 支持 `PRIORITY_QUEUE`。
 `vs_interop_value_create_map_kind` 可创建普通映射和多重映射；多重映射保留

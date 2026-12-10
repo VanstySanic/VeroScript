@@ -10,6 +10,7 @@
     "$module/Extensions/Language/Cpp/Resources/Docs/manifest.json",
     "$module/Extensions/Language/Python/Resources/Docs/manifest.json",
     "$module/Extensions/Language/CSharp/Resources/Docs/manifest.json",
+    "$module/Extensions/Language/Java/Resources/Docs/manifest.json",
     "$module/Extensions/Platform/WebAssembly/Resources/Docs/manifest.json",
     "$module/Modules/Execution/VeroScriptAsmJit/Resources/Docs/manifest.json",
     "$module/Modules/Network/VeroScriptJson/Resources/Docs/manifest.json",

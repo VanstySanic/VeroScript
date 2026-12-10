@@ -100,7 +100,7 @@ Les ID natifs utilisent lettres ASCII minuscules et chiffres, séparés par des 
 Les distributions JIT et les modules de base avec scripts fournissent des fichiers `.vspkg` installables à côté des archives portables ZIP/tar contenant un dossier de produit. Seule une archive avec `veroscript-package.json` à sa racine est installable. L’installation cible le projet courant par défaut ; `--path` accepte un chemin de projet relatif ou absolu et `--root` sélectionne un environnement Runtime/SDK. L’identifiant de backend JIT de `vs-asmjit` reste `asmjit`.
 
 ```text
-veroscript install ./vs-asmjit-0.4.1-win-x64.vspkg --path ./MyProject
+veroscript install ./vs-asmjit-0.5.1-win-x64.vspkg --path ./MyProject
 veroscript --path ./MyProject --jit-backend asmjit --backend jit ./MyProject/main.vs
 ```
 

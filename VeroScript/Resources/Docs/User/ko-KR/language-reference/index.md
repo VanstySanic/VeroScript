@@ -6,8 +6,7 @@
 - [오버로드 해결](overload-resolution.md): 후보, 인수 일치, 참조 표시 및 모호성.
 - [진단 및 오류](diagnostics.md): 진단, 런타임 오류, 언어 선택 및 확인을 컴파일합니다.
 - [버전 관리 및 호환성](versioning.md): 언어 버전, 바이트코드, 패키지 및 호스트 바인딩 경계.
-
-- [constexpr](constexpr.md)
+- [constexpr](constexpr.md): 컴파일 타임 상수 평가, 순수 함수 및 런타임 호출 규칙.
 
 <!-- docs-navigation -->
 

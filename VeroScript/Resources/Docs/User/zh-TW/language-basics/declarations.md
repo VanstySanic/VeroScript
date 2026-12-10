@@ -17,7 +17,7 @@ Scores scores = Scores();
 `typedef` 也可以用於型別別名：
 
 ```VeroScript
-typedef Names = array<string>;
+typedef array<string> Names;
 Names names = Names();
 ```
 
@@ -25,7 +25,7 @@ Names names = Names();
 
 ## 匯出型別別名
 
-在模組作用域（包括命名空間內）使用 `export using` 或 `export typedef`。兩者都採用 `Alias = Type` 寫法。一般別名僅在所屬模組內可見，區域別名僅在所屬作用域內可見。匯入端可以使用帶命名空間限定的公開別名；`export import` 會重新匯出公開別名，不會公開私有別名。`using namespace` 只影響所屬模組與作用域的名稱查找，`export using namespace` 會被拒絕。
+在模組作用域（包括命名空間內）使用 `export using` 或 `export typedef`。`export using` 採用 `Alias = Type` 寫法，`export typedef` 採用 `Type Alias` 寫法。一般別名僅在所屬模組內可見，區域別名僅在所屬作用域內可見。匯入端可以使用帶命名空間限定的公開別名；`export import` 會重新匯出公開別名，不會公開私有別名。`using namespace` 只影響所屬模組與作用域的名稱查找，`export using namespace` 會被拒絕。
 
 儲存為 aliases.vs：
 
@@ -33,7 +33,7 @@ Names names = Names();
 namespace Measures
 {
 	export using Count = int;
-	export typedef Label = string;
+	export typedef string Label;
 	using InternalCount = int;
 }
 ```
@@ -89,6 +89,10 @@ struct Token
 呼叫被刪除的建構函式、方法、運算子或函式會產生編譯診斷。刪除宣告常用於阻止不希望支援的隱式呼叫或錯誤類型重載；它不會在執行階段執行一個空函式。
 
 `= default` 和 `= delete` 是宣告的一部分，不能與相同宣告的函式體同時使用。虛函式或介面槽位仍必須滿足繼承和實作規則。
+
+## 泛型型別別名（0.5.1）
+
+自 0.5.1 起，`typedef` 統一採用 `typedef Type Alias;` 寫法（舊寫法 `typedef Alias = Type;` 會報告遷移診斷）。`using` 與 `typedef` 皆支援模組層級與命名空間層級的泛型型別別名（如 `template<typename T> using Boxed = shared<T>;` 或 `template<typename T> typedef array<T> List;`），支援預設型別引數、引數推導、遞迴偵測與 `.vslib` 匯出消費。
 
 <!-- docs-navigation -->
 

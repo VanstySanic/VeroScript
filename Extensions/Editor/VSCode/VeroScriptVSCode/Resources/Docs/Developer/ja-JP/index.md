@@ -24,8 +24,6 @@ npm run package:contents
 
 [Standards](../../../../../../../../Resources/Docs/Standards/ja-JP/GENERAL.md)
 
-
-
 ## ホスト統合と domain プロトコル
 
 C++、UE などのホストは互換 TCP DAP と実際のネイティブバインディングを提供する必要があります。埋め込み例の RunDapTcp は Stdio.LiveBindings と VeroScriptDapTcp::Run を使用します。寿命、実行スレッド、切断後の待ち受けはホストが管理します。プラグインはスクリプト VM をデバッグし、ネイティブコードは対応するデバッガーを使用します。domain モードはホストが準備したブリッジを必要とし、実行中の JIT VM は引き継げません。編集用 bindingCatalogPaths、インポート、マクロ、標準ライブラリをホストに合わせてください。メタデータはローカル Runtime に実際のコールバックを登録しません。接続コマンドはコンパイル設定をホストに任せ、上書きは launch.json で明示します。設定範囲外のホスト依存ソースは自分で保存してください。アドレスはリモート環境を含む拡張ホスト側で解決されます。

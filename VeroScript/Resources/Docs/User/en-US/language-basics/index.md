@@ -11,15 +11,16 @@ This section describes VeroScript's basic language rules by topic. Each page cov
 - [The `std` namespace](standard-namespace.md): the complete list of built-in types, runtime functions, and compatibility aliases.
 - [Modules](modules.md): module imports, exports, re-exports, and library-package imports.
 - [Preprocessor](preprocessor.md): macros, conditional compilation, stringification, token pasting, and module inclusion.
+- [Annotations and source metadata](annotations.md): prefix annotations on declarations, enum members, and parameters, plus reflection metadata.
 
 ## Values and types
 
 - [Literals](literals.md): integers, floating-point values, strings, wide strings, booleans, and null values.
 - [Data Types](data-types.md): built-in types, fixed-width integers, containers, and type inference.
 - [Value utility types](value-utility-types.md): optional values, weak references, shared struct handles, and map-entry pairs.
-- [Variables](variables.md): declarations, initialization, assignment, and inferred variables.
-- [Constants](constants.md): `const` variables and constant members.
-- [Declarations](declarations.md): `using`, `typedef`, `= default`, and `= delete`.
+- [Variables](variables.md): declarations, initialization, definite assignment, assignment, and inferred variables.
+- [Constants](constants.md): `const` variables, two-level `const` handles, and constant members.
+- [Declarations](declarations.md): `using`, `typedef Type Alias;`, generic type aliases, `= default`, and `= delete`.
 - [Structs](structs.md): value types, fields, methods, construction, and struct copy semantics.
 - [Classes](classes.md): shared identity, member access, construction, inheritance, and virtual methods.
 - [Interfaces](interfaces.md): method contracts, default implementations, interface inheritance, and conversions.
@@ -41,8 +42,6 @@ This section describes VeroScript's basic language rules by topic. Each page cov
 - [Functions](functions.md): declarations, parameters, return values, defaults, and overloads.
 - [Lambdas and Function Values](lambdas.md): function types, lambda expressions, captures, and reference parameters.
 - [Control Flow](control-flow.md): conditions, loops, `switch`, jumps, and returns.
-
-[Annotations and source metadata](annotations.md)
 
 <!-- docs-navigation -->
 

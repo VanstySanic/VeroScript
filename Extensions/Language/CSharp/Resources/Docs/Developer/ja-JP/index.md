@@ -44,7 +44,6 @@ host binding は documentation、annotation、type parameter、parameter metadat
 
 モバイル対応パッケージも同じプロジェクトとパッケージ名を使用します。`VeroScriptIncludeMobile=true` により .NET 8/9 と .NET 10 Android/iOS のターゲット、および検証済みネイティブ SDK を含めます。
 
-
 [Android/iOS の CSharp](mobile.md)
 
 <!-- docs-navigation -->
