@@ -418,6 +418,51 @@ class FoundationReleaseTests(unittest.TestCase):
 			fixture.publish(candidate, ['Platform'])
 		self.assertEqual(index.read_bytes(), before)
 
+	def test_clean_functional_payload_allows_internal_framework_dir_symlinks_only(self):
+		from veroscript_products import clean_functional_payload
+		with tempfile.TemporaryDirectory() as temporary:
+			base = Path(temporary)
+			stage = base / 'stage'
+			outside = base / 'outside'
+			outside.mkdir()
+			version_a = stage / 'lib/Chromium Embedded Framework.framework/Versions/A'
+			(version_a / 'Resources').mkdir(parents=True)
+			(version_a / 'Resources/icudtl.dat').write_bytes(b'icu')
+			(stage / 'docs').mkdir()
+			(stage / 'docs/guide.md').write_text('remove me', encoding='utf-8')
+			framework = stage / 'lib/Chromium Embedded Framework.framework'
+			try:
+				(framework / 'Versions/Current').symlink_to('A', target_is_directory=True)
+				(framework / 'Resources').symlink_to('Versions/Current/Resources', target_is_directory=True)
+			except OSError as error:
+				# Exercise the exact helper logic when Windows symlink privilege is unavailable.
+				from unittest.mock import patch
+				from veroscript_products import _is_internal_framework_dir_symlink
+				internal = framework / 'Versions/Current'
+				internal.mkdir()
+				escaping = framework / 'Escaping'
+				escaping.mkdir()
+				plain = stage / 'linked-dir'
+				plain.mkdir()
+				with patch.object(Path, 'is_symlink', lambda self: self in {internal, escaping, plain}):
+					with patch.object(Path, 'resolve', lambda self, strict=False:
+						version_a.resolve() if self == internal else outside.resolve() if self == escaping else self.absolute()):
+						self.assertTrue(_is_internal_framework_dir_symlink(internal, stage.resolve()))
+						self.assertFalse(_is_internal_framework_dir_symlink(escaping, stage.resolve()))
+						self.assertFalse(_is_internal_framework_dir_symlink(plain, stage.resolve()))
+				return
+			clean_functional_payload(stage)
+			self.assertTrue((framework / 'Versions/Current').is_symlink())
+			self.assertTrue((framework / 'Resources').is_symlink())
+			self.assertFalse((stage / 'docs').exists())
+			(framework / 'Escaping').symlink_to(outside, target_is_directory=True)
+			with self.assertRaisesRegex(ValueError, 'Linked directory in packaging stage'):
+				clean_functional_payload(stage)
+			(framework / 'Escaping').unlink()
+			(stage / 'linked-dir').symlink_to(version_a, target_is_directory=True)
+			with self.assertRaisesRegex(ValueError, 'Linked directory in packaging stage'):
+				clean_functional_payload(stage)
+
 
 if __name__ == '__main__':
 	unittest.main()

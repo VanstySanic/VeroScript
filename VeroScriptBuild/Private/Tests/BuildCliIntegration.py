@@ -436,7 +436,8 @@ export int answer() {
 	assert output.splitlines() == ["native application", "arg=positional", "arg=--fixture-backend=missing"], output
 	if sys.platform == "win32":
 		def capture(executable, *tokens):
-			return subprocess.run([str(executable), *map(str, tokens)], cwd=root, capture_output=True, timeout=120)
+			env = {**os.environ, "VERO_LANG": "en-US"}
+			return subprocess.run([str(executable), *map(str, tokens)], cwd=root, env=env, capture_output=True, timeout=120)
 
 		direct = capture(args.runtime, "--application-file", app, *host, "--", *tail)
 		forwarded = capture(launcher, *host, "--", *tail)

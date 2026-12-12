@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "productVersion": "0.5.1",
+  "productVersion": "0.6.1",
   "generatedFrom": [
     "Modules/Multimedia/VeroScriptGui/Public/VeroScriptGuiVersion.h",
     "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp",
@@ -397,6 +397,75 @@
       "events": []
     },
     {
+      "name": "VS::Gui::ImagePreview",
+      "mark": "image-preview",
+      "bases": [
+        "VS::Gui::Image"
+      ],
+      "properties": [
+        {
+          "name": "GestureEnabled",
+          "mark": "gesture-enabled",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "MinScale",
+          "mark": "min-scale",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "MaxScale",
+          "mark": "max-scale",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "ZoomScale",
+          "mark": "zoom-scale",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "RotationDegrees",
+          "mark": "rotation-degrees",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "PanX",
+          "mark": "pan-x",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "PanY",
+          "mark": "pan-y",
+          "type": "double",
+          "bindable": true,
+          "style": false
+        }
+      ],
+      "events": [
+        {
+          "name": "GestureChanged",
+          "mark": "gesture-changed",
+          "type": "std::multicast_delegate<VS::Gui::ImagePreview, double, double>"
+        }
+      ]
+    },
+    {
       "name": "VS::Gui::Border",
       "mark": "border",
       "bases": [
@@ -473,12 +542,39 @@
             "true",
             "false"
           ]
+        },
+        {
+          "name": "Indeterminate",
+          "mark": "indeterminate",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "ThreeState",
+          "mark": "three-state",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
         }
       ],
       "events": [
         {
           "name": "CheckedChanged",
           "mark": "checked-changed",
+          "type": "std::multicast_delegate<VS::Gui::CheckBox, bool>"
+        },
+        {
+          "name": "IndeterminateChanged",
+          "mark": "indeterminate-changed",
           "type": "std::multicast_delegate<VS::Gui::CheckBox, bool>"
         }
       ]
@@ -540,6 +636,17 @@
           "type": "bool",
           "bindable": true,
           "style": true,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Indeterminate",
+          "mark": "indeterminate",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
           "values": [
             "true",
             "false"
@@ -768,6 +875,27 @@
           "name": "Columns",
           "mark": "columns",
           "type": "int64",
+          "bindable": true,
+          "style": true
+        },
+        {
+          "name": "ColumnTracks",
+          "mark": "column-tracks",
+          "type": "string",
+          "bindable": true,
+          "style": true
+        },
+        {
+          "name": "RowTracks",
+          "mark": "row-tracks",
+          "type": "string",
+          "bindable": true,
+          "style": true
+        },
+        {
+          "name": "Breakpoints",
+          "mark": "breakpoints",
+          "type": "string",
           "bindable": true,
           "style": true
         }
@@ -1097,6 +1225,17 @@
           ]
         },
         {
+          "name": "OpenOnFocus",
+          "mark": "open-on-focus",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
           "name": "Delay",
           "mark": "delay",
           "type": "double",
@@ -1105,6 +1244,82 @@
         }
       ],
       "events": []
+    },
+    {
+      "name": "VS::Gui::FormField",
+      "mark": "form-field",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [
+        {
+          "name": "Label",
+          "mark": "label",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "DraftValue",
+          "mark": "draft-value",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Dirty",
+          "mark": "dirty",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "name": "Committed",
+          "mark": "committed",
+          "type": "std::multicast_delegate<VS::Gui::FormField, string>"
+        },
+        {
+          "name": "ValidationChanged",
+          "mark": "validation-changed",
+          "type": "std::multicast_delegate<VS::Gui::FormField, bool, string>"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled",
+          "type": "std::multicast_delegate<VS::Gui::FormField>"
+        }
+      ]
     },
     {
       "name": "VS::Gui::CollectionItem",
@@ -1141,6 +1356,20 @@
           "type": "string",
           "bindable": true,
           "style": false
+        },
+        {
+          "name": "SelectionMode",
+          "mark": "selection-mode",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "SelectedKeys",
+          "mark": "selected-keys",
+          "type": "array<string>",
+          "bindable": true,
+          "style": false
         }
       ],
       "events": []
@@ -1166,6 +1395,11 @@
           "name": "SelectionChanged",
           "mark": "selection-changed",
           "type": "std::multicast_delegate<VS::Gui::ListView, string>"
+        },
+        {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed",
+          "type": "std::multicast_delegate<VS::Gui::ListView, array<string>>"
         },
         {
           "name": "ItemActivated",
@@ -1215,9 +1449,19 @@
           "type": "std::multicast_delegate<VS::Gui::TreeView, string>"
         },
         {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed",
+          "type": "std::multicast_delegate<VS::Gui::TreeView, array<string>>"
+        },
+        {
           "name": "ItemActivated",
           "mark": "item-activated",
           "type": "std::multicast_delegate<VS::Gui::TreeView, string>"
+        },
+        {
+          "name": "NodeExpandedChanged",
+          "mark": "node-expanded-changed",
+          "type": "std::multicast_delegate<VS::Gui::TreeView, string, bool>"
         }
       ]
     },
@@ -1260,6 +1504,71 @@
             "true",
             "false"
           ]
+        },
+        {
+          "name": "Resizable",
+          "mark": "resizable",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Reorderable",
+          "mark": "reorderable",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Editable",
+          "mark": "editable",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Pinned",
+          "mark": "pinned",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "MinWidth",
+          "mark": "min-width",
+          "type": "double",
+          "bindable": true,
+          "style": true
+        },
+        {
+          "name": "MaxWidth",
+          "mark": "max-width",
+          "type": "double",
+          "bindable": true,
+          "style": true
+        },
+        {
+          "name": "SortType",
+          "mark": "sort-type",
+          "type": "string",
+          "bindable": true,
+          "style": false
         }
       ],
       "events": []
@@ -1269,6 +1578,15 @@
       "mark": "table-row",
       "bases": [
         "VS::Gui::CollectionItem"
+      ],
+      "properties": [],
+      "events": []
+    },
+    {
+      "name": "VS::Gui::TableGroupHeader",
+      "mark": "table-group-header",
+      "bases": [
+        "VS::Gui::Button"
       ],
       "properties": [],
       "events": []
@@ -1299,6 +1617,11 @@
           "type": "std::multicast_delegate<VS::Gui::TableView, string>"
         },
         {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed",
+          "type": "std::multicast_delegate<VS::Gui::TableView, array<string>>"
+        },
+        {
           "name": "ItemActivated",
           "mark": "item-activated",
           "type": "std::multicast_delegate<VS::Gui::TableView, string>"
@@ -1312,6 +1635,36 @@
           "name": "Sorted",
           "mark": "sorted",
           "type": "std::multicast_delegate<VS::Gui::TableView, string, bool>"
+        },
+        {
+          "name": "ColumnResized",
+          "mark": "column-resized",
+          "type": "std::multicast_delegate<VS::Gui::TableView, string, double>"
+        },
+        {
+          "name": "ColumnsReordered",
+          "mark": "columns-reordered",
+          "type": "std::multicast_delegate<VS::Gui::TableView, array<string>>"
+        },
+        {
+          "name": "CellEditStarted",
+          "mark": "cell-edit-started",
+          "type": "std::multicast_delegate<VS::Gui::TableView, string, string>"
+        },
+        {
+          "name": "CellEditCommitted",
+          "mark": "cell-edit-committed",
+          "type": "std::multicast_delegate<VS::Gui::TableView, TableCellEditEvent>"
+        },
+        {
+          "name": "CellEditCancelled",
+          "mark": "cell-edit-cancelled",
+          "type": "std::multicast_delegate<VS::Gui::TableView, string, string>"
+        },
+        {
+          "name": "CellEditValidationFailed",
+          "mark": "cell-edit-validation-failed",
+          "type": "std::multicast_delegate<VS::Gui::TableView, TableCellEditEvent>"
         }
       ]
     },
@@ -1353,6 +1706,38 @@
           "type": "double",
           "bindable": true,
           "style": true
+        },
+        {
+          "name": "Searchable",
+          "mark": "searchable",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "SearchPlaceholder",
+          "mark": "search-placeholder",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "EmptyText",
+          "mark": "empty-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "SearchText",
+          "mark": "search-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
         }
       ],
       "events": [
@@ -1365,6 +1750,11 @@
           "name": "OpenChanged",
           "mark": "open-changed",
           "type": "std::multicast_delegate<VS::Gui::ComboBox, bool>"
+        },
+        {
+          "name": "SearchChanged",
+          "mark": "search-changed",
+          "type": "std::multicast_delegate<VS::Gui::ComboBox, string>"
         }
       ]
     },
@@ -1412,6 +1802,255 @@
           "name": "SelectionChanged",
           "mark": "selection-changed",
           "type": "std::multicast_delegate<VS::Gui::TabView, string>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::DatePicker",
+      "mark": "date-picker",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        }
+      ],
+      "events": [
+        {
+          "name": "DateChanged",
+          "mark": "date-changed",
+          "type": "std::multicast_delegate<VS::Gui::DatePicker, string>"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled",
+          "type": "std::multicast_delegate<VS::Gui::DatePicker>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::TimePicker",
+      "mark": "time-picker",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "ShowSeconds",
+          "mark": "show-seconds",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        }
+      ],
+      "events": [
+        {
+          "name": "TimeChanged",
+          "mark": "time-changed",
+          "type": "std::multicast_delegate<VS::Gui::TimePicker, string>"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled",
+          "type": "std::multicast_delegate<VS::Gui::TimePicker>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::ColorPicker",
+      "mark": "color-picker",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "Color",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "Hex",
+          "mark": "hex",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "ShowAlpha",
+          "mark": "show-alpha",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        }
+      ],
+      "events": [
+        {
+          "name": "ColorChanged",
+          "mark": "color-changed",
+          "type": "std::multicast_delegate<VS::Gui::ColorPicker, Color>"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled",
+          "type": "std::multicast_delegate<VS::Gui::ColorPicker>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::RichText",
+      "mark": "rich-text",
+      "bases": [
+        "VS::Gui::Wrap"
+      ],
+      "properties": [],
+      "events": [
+        {
+          "name": "LinkActivated",
+          "mark": "link-activated",
+          "type": "std::multicast_delegate<VS::Gui::RichText, string>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::ToolBar",
+      "mark": "tool-bar",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [],
+      "events": [
+        {
+          "name": "ActionTriggered",
+          "mark": "action-triggered",
+          "type": "std::multicast_delegate<VS::Gui::ToolBar, string>"
+        }
+      ]
+    },
+    {
+      "name": "VS::Gui::StatusBar",
+      "mark": "status-bar",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [],
+      "events": []
+    },
+    {
+      "name": "VS::Gui::DockPanel",
+      "mark": "dock-panel",
+      "bases": [
+        "VS::Gui::TabItem"
+      ],
+      "properties": [
+        {
+          "name": "Region",
+          "mark": "region",
+          "type": "string",
+          "bindable": true,
+          "style": false
+        },
+        {
+          "name": "Closable",
+          "mark": "closable",
+          "type": "bool",
+          "bindable": true,
+          "style": false,
+          "values": [
+            "true",
+            "false"
+          ]
+        }
+      ],
+      "events": []
+    },
+    {
+      "name": "VS::Gui::DockWorkspace",
+      "mark": "dock-workspace",
+      "bases": [
+        "VS::Gui::Stack"
+      ],
+      "properties": [],
+      "events": [
+        {
+          "name": "LayoutChanged",
+          "mark": "layout-changed",
+          "type": "std::multicast_delegate<VS::Gui::DockWorkspace>"
         }
       ]
     },
@@ -1657,6 +2296,11 @@
     {
       "name": "DropCancelled",
       "mark": "drop-cancelled",
+      "type": "VS::Gui::Event"
+    },
+    {
+      "name": "PinchGesture",
+      "mark": "pinch-gesture",
       "type": "VS::Gui::Event"
     }
   ]

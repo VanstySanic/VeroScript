@@ -4,6 +4,9 @@
 #include "VeroScriptTestVm.h"
 #include "VeroScriptTestJitCapabilities.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptAnalysisControl.h"
+#include "VeroScriptModuleEnvironment.h"
+#include "VeroScriptPath.h"
 #include "VeroScriptAst.h"
 #include "VeroScriptJitBackendLoader.h"
 #include "VeroScriptLexer.h"
@@ -19,7 +22,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -2530,6 +2537,200 @@ int main(int Argc, char** Argv)
 		        "d.bind([delta](int x)->int{return (x+delta)*x;});try{print(d.execute(46341));}"
 		        "finally{print(37);}}",
 		    "37\n", Factory, true);
+
+		// CORE-08 Multi-module Cold vs Warm Edit-Matrix Benchmark & Capacity Verification
+		{
+			const auto Root = std::filesystem::temp_directory_path() /
+			    ("vero-core08-matrix-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+			std::filesystem::create_directories(Root);
+			struct FRemoveDir
+			{
+				const std::filesystem::path& Dir;
+				~FRemoveDir()
+				{
+					std::error_code Ec;
+					std::filesystem::remove_all(Dir, Ec);
+				}
+			} Cleanup{Root};
+			const auto WriteFile = [](const std::filesystem::path& P, std::string_view Content)
+			{
+				std::ofstream F(P, std::ios::binary | std::ios::trunc);
+				F << Content;
+				return bool(F);
+			};
+			const auto Entry = Root / "entry.vs";
+			const auto ModA = Root / "mod_a.vs";
+			const auto ModB = Root / "mod_b.vs";
+			const auto ModC = Root / "mod_c.vs";
+			const auto ResFile = Root / "cfg.txt";
+
+			std::string ModABody;
+			for (int i = 0; i < 20; ++i)
+			{
+				ModABody += "export int fn_a" + std::to_string(i) + "(int x) { return x + " + std::to_string(i + 1) + "; }\n";
+			}
+			std::string ModBBody = "export class Worker {\npublic:\n    int bias = 5;\n";
+			for (int i = 0; i < 16; ++i)
+			{
+				ModBBody += "    int step" + std::to_string(i) + "(int v) { return v + bias + " + std::to_string(i) + "; }\n";
+			}
+			ModBBody += "    int edited(int v) { return v + 1; }\n};\n";
+			std::string ModCBody = "export int extra_c(int x) { return x * 2; }\n";
+			std::string EntryBase =
+			    "import \"mod_a.vs\";\n"
+			    "import \"mod_b.vs\";\n"
+			    "int main() { Worker w = Worker(); return fn_a0(1) + w.step0(2) + w.edited(3); }\n";
+
+			Require(WriteFile(ModA, ModABody) && WriteFile(ModB, ModBBody) &&
+			        WriteFile(ModC, ModCBody) && WriteFile(Entry, EntryBase) &&
+			        WriteFile(ResFile, "v1\n"), "write edit-matrix fixture");
+
+			struct FResReader final : ICompileProcessor
+			{
+				void Process(const FCompileProcessingContext& Ctx, FCompileProcessingOutput&) override
+				{
+					std::string Bytes;
+					(void)Ctx.ReadDependency("cfg.txt", Bytes);
+				}
+			};
+			auto Processors = std::make_shared<FCompileProcessorRegistry>();
+			FCompileProcessorDesc PDesc;
+			PDesc.ProcessorId = "core08.matrix.res";
+			PDesc.Version = "1";
+			PDesc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+			PDesc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+			PDesc.Factory = []() { return std::make_unique<FResReader>(); };
+			std::string RegErr;
+			Require(Processors->Register(std::move(PDesc), RegErr), "register matrix processor");
+			Processors->Freeze();
+
+			FModuleEnvironmentDesc EnvDesc;
+			EnvDesc.Scopes.push_back({"matrix", {}, false});
+			EnvDesc.EntryOwnerId = "matrix";
+			EnvDesc.SourceRoots.push_back({PathUtil::ToUtf8(Root), "matrix"});
+			EnvDesc.CompileProcessing.Registry = Processors;
+			auto Env = FModuleEnvironment::Create(std::move(EnvDesc), RegErr);
+			Require(static_cast<bool>(Env), "create matrix environment");
+
+			auto Session = std::make_shared<FCompileReuseSession>(16);
+			const std::string EntryStr = PathUtil::ToUtf8(Entry);
+			const std::string RootStr = PathUtil::ToUtf8(Root);
+			auto MakeOpts = [&](bool bWarm)
+			{
+				auto O = VeroScript::Test::MakeCompileOptions();
+				O.ImportPaths = {RootStr};
+				O.ModuleEnvironment = Env;
+				O.bTrackInputSnapshot = true;
+				if (bWarm) O.ReuseSession = Session;
+				return O;
+			};
+
+			auto Percentile = [](std::vector<double> Samples, double P)
+			{
+				std::sort(Samples.begin(), Samples.end());
+				if (Samples.empty()) return 0.0;
+				const std::size_t Idx = std::min(Samples.size() - 1,
+				    static_cast<std::size_t>(P * static_cast<double>(Samples.size() - 1)));
+				return Samples[Idx];
+			};
+
+			auto Measure = [&](const char* Label, const std::function<void(int)>& ApplyEdit, bool bExpectSuccess = true)
+			{
+				constexpr int N = 5;
+				std::vector<double> ColdMs, WarmMs;
+				FCompileReuseStatistics LastWarmStats{};
+				for (int i = 0; i < N; ++i)
+				{
+					ApplyEdit(i);
+					const auto T0 = std::chrono::steady_clock::now();
+					const auto ColdRes = VeroScriptCompile::CompileFile(EntryStr, MakeOpts(false));
+					const auto T1 = std::chrono::steady_clock::now();
+					ColdMs.push_back(std::chrono::duration<double, std::milli>(T1 - T0).count());
+					Require(ColdRes.bSuccess == bExpectSuccess, std::string("matrix cold ") + Label);
+
+					const auto T2 = std::chrono::steady_clock::now();
+					const auto WarmRes = VeroScriptCompile::CompileFile(EntryStr, MakeOpts(true));
+					const auto T3 = std::chrono::steady_clock::now();
+					WarmMs.push_back(std::chrono::duration<double, std::milli>(T3 - T2).count());
+					Require(WarmRes.bSuccess == bExpectSuccess, std::string("matrix warm ") + Label);
+					LastWarmStats = WarmRes.ReuseStatistics;
+				}
+				std::cout << "[CORE-08 matrix] " << Label
+				          << " | cold P50=" << std::fixed << std::setprecision(2) << Percentile(ColdMs, 0.5)
+				          << "ms P95=" << Percentile(ColdMs, 0.95)
+				          << "ms | warm P50=" << Percentile(WarmMs, 0.5)
+				          << "ms P95=" << Percentile(WarmMs, 0.95)
+				          << "ms | parsed=" << LastWarmStats.ParsedModules
+				          << " reused_ast=" << LastWarmStats.ReusedParsedModules
+				          << " prep=" << LastWarmStats.PreparedPrograms
+				          << " reused_prep=" << LastWarmStats.ReusedPreparedPrograms
+				          << " emit_fn=" << LastWarmStats.EmittedFunctions
+				          << " reused_fn=" << LastWarmStats.ReusedFunctions
+				          << " reloc=" << LastWarmStats.RelocatedIndices
+				          << " fb_q=" << LastWarmStats.FallbackQuery
+				          << " fb_t=" << LastWarmStats.FallbackTypeOrLayout
+				          << " mem=" << LastWarmStats.CacheMemoryBytes
+				          << " peak=" << LastWarmStats.PeakCacheMemoryBytes << "\n";
+			};
+
+			// Prime warm session
+			Require(VeroScriptCompile::CompileFile(EntryStr, MakeOpts(true)).bSuccess, "prime matrix");
+			Measure("noop_repeat", [&](int) {});
+			Measure("method_body_edit", [&](int i)
+			{
+				std::string B = ModBBody;
+				const auto Pos = B.find("return v + 1;");
+				B.replace(Pos, 13, "return v + " + std::to_string(10 + i) + ";");
+				Require(WriteFile(ModB, B), "write method body edit");
+			});
+			Measure("signature_edit", [&](int i)
+			{
+				std::string B = ModBBody;
+				const auto Pos = B.find("int edited(int v)");
+				B.replace(Pos, 17, "int edited(int v, int d=" + std::to_string(i + 1) + ")");
+				Require(WriteFile(ModB, B), "write signature edit");
+			});
+			Measure("type_member_add", [&](int i)
+			{
+				std::string B = ModBBody;
+				const auto Pos = B.find("int edited");
+				B.insert(Pos, "    int extra_m" + std::to_string(i) + "() { return " + std::to_string(i) + "; }\n");
+				Require(WriteFile(ModB, B), "write member add");
+			});
+			Measure("imported_file_edit", [&](int i)
+			{
+				Require(WriteFile(ModA, ModABody + "export int added_a() { return " + std::to_string(i) + "; }\n"), "write mod_a edit");
+			});
+			Measure("indep_import_toggle", [&](int i)
+			{
+				const std::string Prefix = (i % 2 == 0) ? "import \"mod_c.vs\";\n" : "";
+				Require(WriteFile(Entry, Prefix + EntryBase), "write indep import");
+			});
+			Measure("dep_import_toggle", [&](int i)
+			{
+				if (i % 2 == 0)
+				{
+					Require(WriteFile(Entry, "import \"mod_a.vs\";\nimport \"mod_b.vs\";\nimport \"mod_c.vs\";\nint main() { Worker w = Worker(); return fn_a0(1) + w.step0(2) + extra_c(3); }\n"), "write dep import");
+				}
+				else
+				{
+					Require(WriteFile(Entry, EntryBase), "restore entry");
+				}
+			});
+			Measure("processor_resource_edit", [&](int i)
+			{
+				Require(WriteFile(ResFile, "v" + std::to_string(i + 2) + "\n"), "write res");
+			});
+			// Failure recovery + Clear() recovery
+			Require(WriteFile(Entry, "import \"mod_a.vs\";\nint main() { return broken_ident; }\n"), "write broken");
+			Require(!VeroScriptCompile::CompileFile(EntryStr, MakeOpts(true)).bSuccess, "broken fails");
+			Require(WriteFile(Entry, EntryBase), "restore after error");
+			const auto Recovered = VeroScriptCompile::CompileFile(EntryStr, MakeOpts(true));
+			Require(Recovered.bSuccess && Recovered.ReuseStatistics.ReusedFunctions >= 1, "recover after error reuses prior snapshot");
+			Session->Clear();
+			const auto PostClear = VeroScriptCompile::CompileFile(EntryStr, MakeOpts(true));
+			Require(PostClear.bSuccess && PostClear.ReuseStatistics.PreparedPrograms == 1, "recover cleanly after Clear()");
+		}
 		std::cout << "performance semantics regression passed\n";
 		return 0;
 	}

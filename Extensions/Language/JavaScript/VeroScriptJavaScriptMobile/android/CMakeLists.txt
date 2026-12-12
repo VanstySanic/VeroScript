@@ -11,6 +11,7 @@ option(VEROSCRIPT_RN_BUILD_SHARED "Build the Android shared TurboModule bridge l
 if(VEROSCRIPT_RN_BUILD_SHARED)
 	add_library(veroscript_react_native SHARED
 		../cpp/VeroScriptMobileBridge.cpp
+		../cpp/VeroScriptReactNativeTurboModule.cpp
 	)
 	if(ANDROID)
 		target_link_options(veroscript_react_native PRIVATE "-Wl,-z,max-page-size=16384")
@@ -18,6 +19,7 @@ if(VEROSCRIPT_RN_BUILD_SHARED)
 else()
 	add_library(veroscript_react_native STATIC
 		../cpp/VeroScriptMobileBridge.cpp
+		../cpp/VeroScriptReactNativeTurboModule.cpp
 	)
 endif()
 

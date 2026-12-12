@@ -410,5 +410,71 @@ void main() {}
 			return EXIT_FAILURE;
 		}
 	}
+	{
+		// TOOL-04: MaxWorkspaceFiles counts ONLY admitted closed disk files,
+		// never open buffers or explicit overlays, preserving overlay > open > disk
+		// priority and path deduplication across roots.
+		const auto Root = std::filesystem::temp_directory_path()
+			/ ("vero-tool04-quota-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(Root);
+		const auto DiskA = Root / "disk_a.vs";
+		const auto DiskB = Root / "disk_b.vs";
+		{
+			std::ofstream FileA(DiskA, std::ios::binary);
+			FileA << "void DiskOnlyA() {}\n";
+			std::ofstream FileB(DiskB, std::ios::binary);
+			FileB << "void DiskOnlyB() {}\n";
+		}
+		const std::string RootPath = VeroScript::PathUtil::ToUtf8(Root);
+		const std::string DiskAPath = VeroScript::PathUtil::ToUtf8(DiskA);
+		const std::string DiskBPath = VeroScript::PathUtil::ToUtf8(DiskB);
+
+		VeroScriptWorkspace Workspace;
+		Workspace.OpenDocument("open_unrelated_1.vs", "void OpenUnrelated1() {}\n");
+		Workspace.OpenDocument("open_unrelated_2.vs", "void OpenUnrelated2() {}\n");
+
+		FWorkspaceSymbolsOptions Options;
+		Options.ScriptCompileExtensions.VmBackendFactory = VeroScript::Test::VmFactory();
+		Options.bIncludeSoftBuiltins = false;
+		Options.MaxWorkspaceFiles = 1;
+		Options.WorkspaceRoots = {RootPath, RootPath};
+
+		const auto QuotaOne = VeroScriptWorkspaceSymbols::CollectFromWorkspace(Workspace, Options);
+		const bool bHasA1 = HasSymbol(QuotaOne.Symbols, "DiskOnlyA", DiskAPath);
+		const bool bHasB1 = HasSymbol(QuotaOne.Symbols, "DiskOnlyB", DiskBPath);
+		if (!Expect(QuotaOne.bSuccess
+			&& HasSymbol(QuotaOne.Symbols, "OpenUnrelated1", "open_unrelated_1.vs")
+			&& HasSymbol(QuotaOne.Symbols, "OpenUnrelated2", "open_unrelated_2.vs")
+			&& (bHasA1 != bHasB1),
+			"TOOL-04: open buffers do not consume MaxWorkspaceFiles=1 closed-disk quota"))
+		{
+			std::error_code Error;
+			std::filesystem::remove_all(Root, Error);
+			return EXIT_FAILURE;
+		}
+
+		// Open disk_a.vs AND supply an explicit overlay for disk_a.vs:
+		// overlay must beat open and disk, disk_a must appear once, and disk_b must
+		// still be admitted under MaxWorkspaceFiles=1!
+		Workspace.OpenDocument(DiskAPath, "void FromOpenBufferA() {}\n");
+		Options.SourceOverlays.push_back(FDocumentOverlay{DiskAPath, "void FromExplicitOverlayA() {}\n"});
+		const auto PriorityResult = VeroScriptWorkspaceSymbols::CollectFromWorkspace(Workspace, Options);
+		std::size_t OverlayCount = 0;
+		for (const auto& Symbol : PriorityResult.Symbols)
+		{
+			if (Symbol.Name == "FromExplicitOverlayA") ++OverlayCount;
+		}
+		std::error_code Error;
+		std::filesystem::remove_all(Root, Error);
+		if (!Expect(PriorityResult.bSuccess
+			&& OverlayCount == 1u
+			&& !HasSymbol(PriorityResult.Symbols, "FromOpenBufferA", DiskAPath)
+			&& !HasSymbol(PriorityResult.Symbols, "DiskOnlyA", DiskAPath)
+			&& HasSymbol(PriorityResult.Symbols, "DiskOnlyB", DiskBPath),
+			"TOOL-04: overlay > open > disk priority, deduplication, and closed-file quota preserved"))
+		{
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

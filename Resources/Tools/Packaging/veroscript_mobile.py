@@ -27,6 +27,27 @@ APPLICATION_NOTICES = {'MINIZ-LICENSE.txt': 'VeroScriptApplication/ThirdParty/mi
 	'JSON-LICENSE.txt': 'VeroScriptApplication/ThirdParty/json/LICENSE.MIT',
 	'SHA256-LICENSE.txt': 'VeroScriptApplication/ThirdParty/sha256/LICENSE'}
 
+# Single authoritative mobile CPython minor matrix shared across packaging and
+# Extensions/Language/Python/Resources/Tools/Mobile/*. Adding a new minor
+# here automatically propagates to SDK inspection, packaging, and audit.
+MOBILE_PYTHON_VERSIONS = ('3.13', '3.14', '3.15')
+
+
+def mobile_python_version_tuples(versions: tuple[str, ...] = MOBILE_PYTHON_VERSIONS) -> tuple[tuple[int, int], ...]:
+	return tuple((int(major), int(minor)) for major, minor in (value.split('.', 1) for value in versions))
+
+
+def mobile_python_tags(versions: tuple[str, ...] = MOBILE_PYTHON_VERSIONS) -> tuple[str, ...]:
+	return tuple('cp' + value.replace('.', '') for value in versions)
+
+
+def mobile_python_minor_pattern(versions: tuple[str, ...] = MOBILE_PYTHON_VERSIONS) -> str:
+	return '(?:' + '|'.join(re.escape(value.split('.', 1)[1]) for value in versions) + ')'
+
+
+def mobile_python_tag_pattern(versions: tuple[str, ...] = MOBILE_PYTHON_VERSIONS) -> str:
+	return '(?:' + '|'.join(re.escape(tag) for tag in mobile_python_tags(versions)) + ')'
+
 
 def interop_header_abi(data: bytes) -> str:
 	matches = re.findall(rb'(?m)^#define VS_INTEROP_ABI_VERSION UINT32_C\((0x[0-9a-fA-F]{8})\)[ \t\r]*$', data)

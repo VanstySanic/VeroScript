@@ -62,5 +62,13 @@
   "dap.host_domain_refused_attach": "host debug domain refused attach",
   "dap.host_domain_conditional_breakpoints_unsupported": "host debug domain does not support conditional breakpoints",
   "dap.host_domain_bind_failed": "host debug domain could not bind pending breakpoints",
-  "dap.host_domain_activation_failed": "host debug domain activation failed"
+  "dap.host_domain_activation_failed": "host debug domain activation failed",
+  "dap.evaluate_requires_stopped_frame": "evaluate requires a stopped frame",
+  "dap.unknown_or_expired_frame_id": "unknown or expired frameId",
+  "dap.set_variable_requires_stopped_frame": "setVariable requires a stopped frame",
+  "dap.unknown_variables_reference": "unknown variablesReference",
+  "dap.unknown_container_child": "unknown container child",
+  "dap.debug_session_is_running": "debug session is running",
+  "dap.cannot_rebind_const_local": "cannot rebind const local variable: {0}",
+  "dap.variable_not_editable_child": "variable is not an editable child"
 }

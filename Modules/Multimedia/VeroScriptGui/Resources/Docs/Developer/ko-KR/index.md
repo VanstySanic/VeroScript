@@ -128,6 +128,14 @@ GUI `CompilerOptions`는 선택한 VM을 컴파일 확장으로 전달합니다.
 
 설치된 SDK와 마크업 프로세서 설명자는 `Public/VeroScriptGuiVersion.h`의 버전을 사용합니다. CMake는 설정한 버전이 이 헤더와 일치하는지 확인합니다. `VS_VEROSCRIPT_GUI_VERSION`을 지정하면 해당 값을 사용하며 기본값은 `ReleaseVersions.json`의 Gui 항목입니다. 새 Gui 버전을 준비할 때 공개 헤더와 버전 등록 정보를 함께 변경하세요.
 
+## 0.6.1 트랜잭션, 라우팅, 선택 및 확장 불변식
+
+- **원자적 스냅샷 및 외부 CSS 핫 리로드 (`GUI-01`, `GUI-27`)**: `FContext::SwitchResourceSnapshot`과 `FContext::SwitchResourceSnapshotAtomic`은 마운트된 트리를 읽기 전용으로 유지한 상태에서 모든 필수 리소스와 스타일시트 후보를 사전 검증하며, 실패 시 모든 컨텍스트를 깔끔하게 롤백합니다. 외부 `.vswcss`는 스크립트 재컴파일 없이 핫 리로드할 수 있습니다.
+- **명령 수명, 파일 대화상자 및 서비스 팩터리 (`GUI-02..04`)**: 만료된 약한 `Scope`는 창 전역 스코프로 퇴화하지 않습니다. 파일 대화상자 완료는 공급자 세대, 창 ID, 종류, `RequestId`를 검증합니다. `MakeRegisteredServiceFactories`는 `ServiceConfiguration`/`ServiceResources`를 전달하고 `ReadResource` 우선순위를 유지합니다.
+- **가상화 다중 선택, DnD, 접근성 및 확장 (`GUI-07`, `GUI-22..29`, `PLAT-05`)**: `FMultiSelectionModel`은 `ListView`/`TableView`/`TreeView`에서 논리 키 선택을 유지하면서 `SelectedKey` 호환성을 보존합니다. `FInWindowDragDropSession`과 `FCrossWindowPanelMigrator`는 소유 스레드 불변식을 강제합니다. `FAccessibilitySnapshot`은 비밀번호 값을 마스킹하며 `FWin32UiaBridge`의 기반이 됩니다. `FGuiExtensionHostBridge`(`GuiExtensionBridgeAbiVersion = 1`)와 `FExternalTextureSurface`는 동적 `vs-gui-*` 패키지 간에 위젯 ID 할당, 유한 큐, 마운트 세대 폐기, `SetWakeupCallback`을 공유합니다. 회귀 검증은 `VeroScriptGuiTests`, `VeroScriptGuiMarkupTests`, `VeroScriptGuiScriptTests` 및 `VeroScriptRmlUi*` 스위트로 수행하세요.
+
+- **선택적 GUI 확장 패키지 (`vs-gui-media`, `vs-gui-cef`, `vs-gui-webview`)**: `ReleaseVersions.json`에 `GuiMedia`, `GuiCEF`, `GuiWebView`로 등록되며 `VEROSCRIPT_BUILD_GUI_MEDIA`, `VEROSCRIPT_BUILD_GUI_CEF`, `VEROSCRIPT_BUILD_GUI_WEBVIEW`(기본값 `OFF`)로 빌드합니다. 각 확장은 `FGuiExtensionHostBridge`(`GuiExtensionBridgeAbiVersion = 1`)와 `FExternalTextureSurface`에 연결되어 `VeroScriptGui`가 GStreamer/CEF/OS WebView SDK에 직접 결합되지 않도록 분리합니다.
+
 <!-- docs-navigation -->
 
 ---

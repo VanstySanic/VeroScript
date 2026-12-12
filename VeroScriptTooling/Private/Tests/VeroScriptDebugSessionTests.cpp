@@ -6,6 +6,7 @@
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptEnvironment.h"
+#include "VeroScriptLocale.h"
 
 #include <cstdlib>
 #include <algorithm>
@@ -1336,11 +1337,16 @@ int main()
 				Active.SetRunMode(EDebugRunMode::Continue);
 				return;
 			}
+			const auto ExpectedConstRebindError = [](const std::string& LocalName)
+			{
+				return VeroScript::Locale::FormatDiagnosticMessage(
+				    "dap.cannot_rebind_const_local", {LocalName}, "cannot rebind const local variable: {0}");
+			};
 			// 0. Value types: mutable int allows SetLocal; const int rejects SetLocal.
 			bCorrect &= !Count->bReadOnly && Active.SetLocal("count", "5").bOk;
 			const auto FixedSet = Active.SetLocal("fixed_count", "9");
 			bCorrect &= FixedCount->bReadOnly && !FixedSet.bOk &&
-			    FixedSet.Error.find("cannot rebind const") != std::string::npos;
+			    FixedSet.Error == ExpectedConstRebindError("fixed_count");
 
 			// 1. `const Box`: slot rebindable (not blocked by const guard), target fields read-only.
 			bCorrect &= !View->bReadOnly && View->bTargetReadOnly;
@@ -1348,13 +1354,13 @@ int main()
 			bCorrect &= !ViewFields.empty() && ViewFields.front().bReadOnly &&
 			    !Active.SetChild(ViewFields.front(), "11").bOk;
 			const auto ViewRebind = Active.SetLocal("view", "null");
-			bCorrect &= ViewRebind.Error.find("cannot rebind const") == std::string::npos;
+			bCorrect &= ViewRebind.Error != ExpectedConstRebindError("view");
 
 			// 2. `Box const`: slot read-only (rejected by const guard), target fields writable.
 			bCorrect &= Pinned->bReadOnly && !Pinned->bTargetReadOnly;
 			const auto PinnedRebind = Active.SetLocal("pinned", "null");
 			bCorrect &= !PinnedRebind.bOk &&
-			    PinnedRebind.Error.find("cannot rebind const") != std::string::npos;
+			    PinnedRebind.Error == ExpectedConstRebindError("pinned");
 			const auto PinnedFields = Active.GetChildren(*Pinned);
 			bCorrect &= !PinnedFields.empty() && !PinnedFields.front().bReadOnly &&
 			    Active.SetChild(PinnedFields.front(), "25").bOk;
@@ -1363,7 +1369,7 @@ int main()
 			bCorrect &= Frozen->bReadOnly && Frozen->bTargetReadOnly;
 			const auto FrozenRebind = Active.SetLocal("frozen", "null");
 			bCorrect &= !FrozenRebind.bOk &&
-			    FrozenRebind.Error.find("cannot rebind const") != std::string::npos;
+			    FrozenRebind.Error == ExpectedConstRebindError("frozen");
 			const auto FrozenFields = Active.GetChildren(*Frozen);
 			bCorrect &= !FrozenFields.empty() && FrozenFields.front().bReadOnly &&
 			    !Active.SetChild(FrozenFields.front(), "35").bOk;

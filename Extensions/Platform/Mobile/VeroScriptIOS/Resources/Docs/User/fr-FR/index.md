@@ -51,6 +51,11 @@ static VSMExecutionResult* RunExample(NSURL* stdlibURL, NSURL* cacheURL, NSError
 
 Pour cette source, le succès donne `success == YES`, le code de sortie 0 et les octets `0x34 0x32 0x0A` dans `outputUTF8`. Un résultat nil indique un échec API : consultez la NSError demandée. Un résultat non nil avec `success == NO` contient les diagnostics/erreurs du script. Conservez NSData pour préserver NUL ou une fin UTF-8 tronquée. Ces résultats attendus ne remplacent pas la validation de l’application.
 
+## SDK mobiles optionnels P2P, DataChannel et GUI
+
+- **P2P et DataChannel (`MOBILE-01`)** : Le SDK mobile iOS optionnel fournit un XCFramework statique 3 tranches (appareil `arm64`, simulateur `arm64` et `x86_64`) compatible avec `VeroScriptIOS` et la Bytecode VM.
+- **Mobile GUI / RmlUi / SDL3 (`MOBILE-03`)** : Les applications GUI iOS intègrent les tranches natives RmlUi/SDL3 via la cible hôte `VeroScriptIOSGuiApp`. La compilation croisée, le simulateur iOS et l'appareil physique sont suivis séparément (`MOBILE-02`).
+
 <!-- docs-navigation -->
 
 ---

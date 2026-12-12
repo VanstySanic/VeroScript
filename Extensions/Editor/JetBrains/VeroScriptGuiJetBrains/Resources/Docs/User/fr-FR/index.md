@@ -13,10 +13,13 @@ styles ainsi que les suggestions intégrées restent disponibles sans Runtime.
 
 ## Éditer le balisage et les styles
 
-Les suggestions intégrées comprennent `ListView`, `TreeView`, `TableView`,
-`ComboBox`, `TabView`, `Menu` et `Dialog`, leurs propriétés héritées de sélection
-et de popup, événements et styles. Configurez les données et la virtualisation
-via l’API de script GUI. Utilisez une version compatible de `vs-gui` qui fournit ces contrôles.
+Les suggestions intégrées couvrent les 53 contrôles GUI intégrés — dont `ListView`,
+`TreeView`, `TableView`, `TableGroupHeader`, `ComboBox`, `TabView`, `Menu`,
+`Dialog`, `ImagePreview`, `FormField`, `DatePicker`, `TimePicker`, `ColorPicker`,
+`RichText`, `ToolBar`, `StatusBar`, `DockPanel` et `DockWorkspace` — ainsi que
+leurs propriétés héritées de sélection et de popup, événements et styles.
+Configurez les données et la virtualisation via l’API de script GUI. Utilisez
+une version compatible de `vs-gui` qui fournit ces contrôles.
 
 `.vswml` utilise le balisage GUI natif et `.vswcss` son langage de styles. Il ne
 s’agit ni de HTML ni de CSS complet. `bind:` et `on:` ne nécessitent pas de
@@ -96,8 +99,10 @@ Créez une configuration **VeroScript GUI** dans le sélecteur d’exécution. L
 `.vswml` proposent une configuration contextuelle de prévisualisation. Les `.vs`
 ordinaires conservent l’exécution et le débogage du plugin de base. Les tâches
 GUI proposent Exécuter, sans lancement DAP avec GUI. Pour un domaine préparé
-par l’hôte, suivez la procédure d’attachement du plugin de base. La
-prévisualisation est explicite, sans concepteur intégré ni rechargement automatique.
+par l’hôte, suivez la procédure d’attachement du plugin de base. La prévisualisation est explicite et il n’existe pas de concepteur intégré ;
+le Runtime compatible prend en charge les instantanés d’inspecteur en lecture
+seule `gui-preview --inspect` ainsi que le rechargement à chaud des feuilles
+`.vswcss` externes sans recompilation de script.
 
 ## Détails de configuration
 

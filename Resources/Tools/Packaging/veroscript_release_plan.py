@@ -11,13 +11,14 @@ from veroscript_paths import repository_root
 from veroscript_language_distributions import host_artifacts, language_source, portable_artifacts
 from veroscript_products import (
 	ALL_BUSINESSES, IDE_PRODUCTS, INSTALLABLE_PACKAGE_NAMES, LANGUAGE_DISTRIBUTIONS, INSTALLER_BUSINESSES,
-	MODULE_BUSINESSES, business_route, check_product_inventory, installer_filename, target_businesses, mobile_coverage,
+	MODULE_BUSINESSES, business_route, check_product_inventory, installable_archive, installer_filename,
+	target_businesses, mobile_coverage,
 )
 from veroscript_business_release import load_versions, PREFIXES
-from veroscript_release import PACKAGES, RELEASE_TARGETS, MOBILE_TARGETS, version
+from veroscript_release import ALL_PACKAGES, RELEASE_TARGETS, MOBILE_TARGETS, version
 
 
-def release_plan(repo, config, targets, businesses=None):
+def release_plan(repo, config, targets, businesses=None, include_optional=False):
 	from veroscript_business_release import destination_name, artifact_scope, COLLECTION_SCHEMA, INDEX_SCHEMA, BUSINESS_SCHEMA
 	selected = businesses or list(ALL_BUSINESSES)
 	if (not selected or len(set(selected)) != len(selected) or not set(selected).issubset(ALL_BUSINESSES)
@@ -54,16 +55,9 @@ def release_plan(repo, config, targets, businesses=None):
 		planned.add(business)
 	for target in targets:
 		for business in selected:
-			if business not in target_businesses(target, optional=businesses is not None or business in LANGUAGE_DISTRIBUTIONS):
+			if business not in target_businesses(target, optional=include_optional or businesses is not None or business in LANGUAGE_DISTRIBUTIONS):
 				continue
 			v = version(config['businesses'][business])
-			if business in LANGUAGE_DISTRIBUTIONS:
-				for filename in portable_artifacts(business, v):
-					add(business, target, language_source(business, filename))
-				for filename in host_artifacts(business, v, target):
-					add(business, target, language_source(business, filename), True)
-				planned.add(business)
-				continue
 			if target in MOBILE_TARGETS:
 				from veroscript_mobile_release import artifact_names, optional_artifact_names
 				for filename in artifact_names(business, target, v):
@@ -72,13 +66,20 @@ def release_plan(repo, config, targets, businesses=None):
 					directory = 'symbols/' if business in MODULE_BUSINESSES else 'mobile/'
 					add(business, target, directory + filename, True)
 				continue
+			if business in LANGUAGE_DISTRIBUTIONS:
+				for filename in portable_artifacts(business, v):
+					add(business, target, language_source(business, filename))
+				for filename in host_artifacts(business, v, target):
+					add(business, target, language_source(business, filename), True)
+				planned.add(business)
+				continue
 			suffix = '.zip' if target.startswith('win-') else '.tar.gz'
-			for category, names in PACKAGES.items():
+			for category, names in ALL_PACKAGES.items():
 				for prefix in names:
 					if PREFIXES[prefix] == business:
 						add(business, target, f'{category}/{prefix}-{v}-{target}{suffix}')
 			if business in INSTALLABLE_PACKAGE_NAMES:
-				add(business, target, f'modules/{INSTALLABLE_PACKAGE_NAMES[business]}-{v}-{target}.vspkg')
+				add(business, target, installable_archive(business, v, target))
 			if business in IDE_PRODUCTS:
 				product = IDE_PRODUCTS[business]
 				add(business, target, 'ide/' + product['artifact'] + '-' + v + ('.vsix' if product['family'] == 'vscode' else '.zip'))
@@ -120,12 +121,14 @@ def main():
 	parser.add_argument('--version')
 	parser.add_argument('--business', choices=ALL_BUSINESSES, action='append')
 	parser.add_argument('--target', choices=tuple(RELEASE_TARGETS), action='append')
+	parser.add_argument('--include-optional', action='store_true',
+		help='Include optional businesses supported by the selected targets')
 	args = parser.parse_args()
 	repo = args.repo_root.resolve()
 	check_product_inventory(repo)
 	config = load_versions(repo, args.versions_file, args.version, args.business)
 	targets = args.target or list(RELEASE_TARGETS)
-	print(json.dumps(release_plan(repo, config, targets, args.business), ensure_ascii=False, indent=2))
+	print(json.dumps(release_plan(repo, config, targets, args.business, include_optional=args.include_optional), ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':

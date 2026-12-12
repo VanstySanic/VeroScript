@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "語義分析已停止",
   "lsp.host_bindings_current": "VeroScript 宿主繫結目錄已更新",
   "lsp.host_bindings_last_snapshot": "VeroScript 宿主繫結目錄無法使用；繼續使用上次有效快照。{0}",
-  "lsp.host_bindings_unavailable": "VeroScript 宿主繫結目錄無法使用；尚未載入宿主繫結。{0}"
+  "lsp.host_bindings_unavailable": "VeroScript 宿主繫結目錄無法使用；尚未載入宿主繫結。{0}",
+  "lsp.project_package_analysis_timeout": "專案套件分析超出準備時間預算。"
 }

@@ -705,9 +705,24 @@ file(GENERATE OUTPUT "${{CMAKE_BINARY_DIR}}/contract.txt" CONTENT
 		for index, (item, page_size) in enumerate(((records[0], 4096), (records[0], 16384), (records[1], 4096))):
 			path = self.root / f"report-{index}.json"
 			path.write_text(json.dumps({**item, "schemaVersion": 1, "passed": True, "testCount": 4, "compilerNestingChecked": True,
-									   "abiVersion": 0x102, "pageSize": page_size}), encoding="utf-8")
+									   "executionEnvironment": "device", "abiVersion": 0x102, "pageSize": page_size}), encoding="utf-8")
 			reports.append(path)
 		verify_package(root, reports, require_devices=True)
+		emulator_reports = []
+		for index, path in enumerate(reports):
+			data = read_json(path)
+			data["executionEnvironment"] = "emulator"
+			emulator_path = self.root / f"emulator-report-{index}.json"
+			emulator_path.write_text(json.dumps(data), encoding="utf-8")
+			emulator_reports.append(emulator_path)
+		with self.assertRaisesRegex(ValueError, "Emulator/simulator"):
+			verify_package(root, emulator_reports, require_devices=True)
+		missing_env = read_json(reports[0])
+		del missing_env["executionEnvironment"]
+		missing_env_path = self.root / "missing-env-proof.json"
+		missing_env_path.write_text(json.dumps(missing_env), encoding="utf-8")
+		with self.assertRaisesRegex(ValueError, "4 KB and 16 KB"):
+			verify_package(root, [missing_env_path, reports[1], reports[2]], require_devices=True)
 		old_abi = read_json(reports[0])
 		old_abi["abiVersion"] = 0x101
 		old_abi_path = self.root / "old-abi-proof.json"
@@ -799,6 +814,55 @@ file(GENERATE OUTPUT "${{CMAKE_BINARY_DIR}}/contract.txt" CONTENT
 			cached = ModuleType("veroscript._veroscript")
 			sys.modules["veroscript._veroscript"] = cached
 			self.assertIs(loader.load_native(), cached)
+
+	def test_cpython_315_sdk_package_and_negative_gates(self) -> None:
+		descriptors = []
+		for arch in ("arm64-v8a", "x86_64"):
+			root = self.root / ("cp315-" + arch)
+			include = root / "include"
+			include.mkdir(parents=True)
+			(include / "Python.h").write_text("", encoding="utf-8")
+			(include / "pyconfig.h").write_text("", encoding="utf-8")
+			(include / "patchlevel.h").write_text(
+				"#define PY_MAJOR_VERSION 3\n#define PY_MINOR_VERSION 15\n#define PY_MICRO_VERSION 3\n",
+				encoding="utf-8",
+			)
+			(root / "libpython3.15.so").write_bytes(elf(arch, dependency="libpython3.15.so"))
+			(root / "_sysconfigdata.py").write_text(
+				"build_time_vars = {'VERSION':'3.15', 'EXT_SUFFIX':'.cpython-315-android.so', 'Py_DEBUG':0, 'Py_GIL_DISABLED':0}\n",
+				encoding="utf-8",
+			)
+			descriptor = root / "sdk.json"
+			descriptor.write_text(json.dumps({
+				"schemaVersion": 1, "platform": "android", "architecture": arch, "minimumVersion": "26",
+				"includeDirectory": "include", "library": "libpython3.15.so", "sysconfigData": "_sysconfigdata.py",
+			}), encoding="utf-8")
+			descriptors.append(descriptor)
+		matrix = select_matrix(descriptors, "android")
+		self.assertEqual({item["target"] for item in matrix}, {"android-device-arm64-v8a-cp315", "android-device-x86_64-cp315"})
+		self.assertEqual({item["pythonVersion"] for item in matrix}, {"3.15.3"})
+		# Reject incomplete slice matrix.
+		with self.assertRaisesRegex(ValueError, "each slice"):
+			select_matrix(descriptors[:1], "android")
+		# Reject free-threaded CPython 3.15 build.
+		ft_root = descriptors[0].parent
+		(ft_root / "_sysconfigdata.py").write_text(
+			"build_time_vars = {'VERSION':'3.15', 'EXT_SUFFIX':'.cpython-315-android.so', 'Py_DEBUG':0, 'Py_GIL_DISABLED':1}\n",
+			encoding="utf-8",
+		)
+		with self.assertRaisesRegex(ValueError, "free-threaded"):
+			inspect_sdk(descriptors[0])
+		# Reject unsupported minor (3.16).
+		(ft_root / "_sysconfigdata.py").write_text(
+			"build_time_vars = {'VERSION':'3.16', 'EXT_SUFFIX':'.cpython-316-android.so', 'Py_DEBUG':0, 'Py_GIL_DISABLED':0}\n",
+			encoding="utf-8",
+		)
+		(ft_root / "include/patchlevel.h").write_text(
+			"#define PY_MAJOR_VERSION 3\n#define PY_MINOR_VERSION 16\n#define PY_MICRO_VERSION 0\n",
+			encoding="utf-8",
+		)
+		with self.assertRaisesRegex(ValueError, "Mobile extensions require CPython"):
+			inspect_sdk(descriptors[0])
 
 
 if __name__ == "__main__":

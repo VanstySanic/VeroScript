@@ -15,12 +15,14 @@ Gui はウィジェットツリー、ビルダー、属性、イベント、ML/C
 
 自動選択・明示選択・無効化の共通規則は次を参照してください： [サービスのバックエンド選択](../../../../../../../VeroScript/Resources/Docs/User/ja-JP/introduction.md#backend-selection).
 
-## デスクトップ操作・基本コントロール・Unicode 17.0.0 テキスト編集（0.5.1）
+## デスクトップ操作・コントロール・マルチウィンドウ・拡張性（0.6.1）
 
-- **ファイルドロップとネイティブファイルダイアログ**: Platform / SDL3 / GUI で複数ファイルドロップ（任意の論理座標、モーダル範囲制御）と非同期ネイティブファイル選択／保存／フォルダー選択ダイアログに対応しました。
-- **基本キーボード操作と複数選択**: ウィンドウ内コマンド／ショートカット、コンテキストメニュー、フォームラベルと局所 `TabIndex`、モーダル `Dialog` の初期フォーカスと既定／キャンセルアクション、`ListView`/`TableView`/`TreeView` の仮想化複数選択モデルを追加しました。
-- **Unicode 17.0.0 UAX #29 拡張書記素クラスター編集**: `TextBox`/`TextArea` の編集とカーソル移動を SheenBidi 3.0.0 と整合する Unicode 17.0.0 拡張書記素クラスター境界に対応させました。
-- **リソーススナップショットのアトミック切替**: `FContext::SwitchResourceSnapshot` により検証付きのアトミック切替と失敗時ロールバックをサポートします。
+- **ファイルドロップ・非同期ファイルダイアログ・デスクトップサービス**: Platform / SDL3 / GUI で複数ファイル `DropFiles`（任意の論理座標、ウィンドウフォールバック、モーダル範囲制御、テキストドロップ分離）、プロバイダー世代・ウィンドウ・種別・`requestId` ルーティング付きの非同期ネイティブファイルダイアログ（`Context::ShowFileDialog`, `FileDialogOptions`, `FileDialogResult`）、および `Context` のデスクトップサービス連携（型付きクリップボード、ウィンドウ状態、表示スケール、システムテーマ、モーション軽減／ハイコントラスト、ファイルを開く／表示／印刷、トレイ、ネイティブメニューバー、通知、外部ファイルドラッグ）に対応しました。
+- **コマンド・フォーカス・コントロール・検証済み複数選択**: ウィンドウ内コマンド／ショートカット（キー消費・IME・失効弱スコープ・モーダル範囲を尊重）、右クリック／キーボードコンテキストメニュー、`label-for`、局所 `tab-index`、モーダル `initial-focus`/`default-action`/`cancel-action`、`ListView`/`TableView`/`TreeView` で検証済みの仮想化複数選択（`SelectionMode`, `SelectedKeys`, `SelectedKeysChanged`、単一選択 `SelectedKey` 互換維持）、アニメーション `OnComplete`（`Completed`/`Cancelled`/`Replaced`）、3 状態 `CheckBox`、不確定 `ProgressBar`、検索可能 `ComboBox`、`FormField`、キーボードフォーカス `ToolTip`（`OpenOnFocus`）、`ResolveDescription`。
+- **テーブル・仮想化・レスポンシブグリッド・ジェスチャー・ワークベンチ**: `TableView` の列リサイズ／並び替え／インライン編集／型付きソート・フィルター・グループ化および固定列、可変高仮想行、`TreeView` 仮想化（`SetVirtualTree`）、宣言的 ML `bind:items`/`item-template`/`row-height`/`overscan`、レスポンシブ `Grid`（`FGridTrack`, `FGridBreakpoint`, `ColumnSpan`/`RowSpan`）、2D `Transform` アニメーションと逆変換ヒットテスト、`ImagePreview` タッチピンチ／回転（`PinchGesture`）、宣言的 VSWCSS `transition`、`DatePicker`/`TimePicker`/`ColorPicker`/`RichText`、`ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`（`SerializeLayout`/`RestoreLayout`）。
+- **マルチウィンドウ・DnD・アクセシビリティ・ツール・外部 CSS・拡張**: マルチウィンドウ `Gui::FApplication`、ウィンドウ内ポインター／キーボード DnD（`FInWindowDragDropSession`）とウィンドウ間パネル移行（`FCrossWindowPanelMigrator`）、アクセシビリティ意味スナップショット（`CaptureAccessibilitySnapshot`）と Win64 UIA ブリッジ（`FWin32UiaBridge`）、`gui-preview --inspect` と JetBrains GUI 同期、決定論的記録／再生（`FGuiRecorder`/`FGuiReplayer`）、スクリプト再コンパイル不要の外部 `.vswcss` ホットリロードとアトミック切替（`SwitchResourceSnapshot` / `SwitchResourceSnapshotAtomic`）、動的 `vs-gui-*` 拡張ブリッジ（`VeroScriptGuiExtensionBridge.h`）、共有外部テクスチャ描画（`FExternalTextureSurface`, `FPaintContext::DrawTexture`）と `FContext::SetWakeupCallback`、および Unicode 17.0.0 UAX #29 O(1) 書記素編集。
+
+- **オプションの GUI 拡張モジュール（`vs-gui-media`、`vs-gui-cef`、`vs-gui-webview`）**: 動的 `vs-gui-*` 拡張ブリッジ経由で独立導入でき（CMake 既定 `OFF`、基本 GUI ビルドへ影響しません）、`vs-gui-media`（`VeroScriptGuiMedia`、`VeroScriptMedia` + `VeroScriptMediaGStreamer` 連携）はメディア再生ウィジェットを、`vs-gui-cef`（`VeroScriptGuiCEF`、`VeroScriptCEF` 連携）は共有外部テクスチャ描画・JS ブリッジ付きオフスクリーン Chromium を、`vs-gui-webview`（`VeroScriptGuiWebView`、`VeroScriptWebView` + `VeroScriptWebViewBackend` 連携）はネイティブ OS WebView（Windows WebView2 / macOS WKWebView / Linux WebKitGTK）を提供します。
 
 <!-- docs-navigation -->
 

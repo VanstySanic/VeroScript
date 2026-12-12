@@ -13,10 +13,13 @@ suggestions work without a Runtime.
 
 ## Edit markup and styles
 
-Built-in suggestions include `ListView`, `TreeView`, `TableView`, `ComboBox`,
-`TabView`, `Menu` and `Dialog`, with inherited selection/popup properties, custom
-events and style properties. Configure item data and virtualization through the
-GUI script API. Use a compatible version of `vs-gui` that provides these controls.
+Built-in suggestions cover all 53 built-in GUI controls—including `ListView`,
+`TreeView`, `TableView`, `TableGroupHeader`, `ComboBox`, `TabView`, `Menu`,
+`Dialog`, `ImagePreview`, `FormField`, `DatePicker`, `TimePicker`, `ColorPicker`,
+`RichText`, `ToolBar`, `StatusBar`, `DockPanel`, and `DockWorkspace`—with
+inherited selection/popup properties, custom events and style properties.
+Configure item data and virtualization through the GUI script API. Use a
+compatible version of `vs-gui` that provides these controls.
 
 `.vswml` uses native GUI syntax; `.vswcss` is the GUI style language. These are
 not HTML or unrestricted CSS. `bind:` and `on:` need no `xmlns` declaration.
@@ -93,7 +96,9 @@ The run selector can create a **VeroScript GUI** configuration. Context-produced
 configurations are offered for `.vswml`; ordinary `.vs` Run/Debug stays with the
 base plugin. GUI tasks currently provide **Run**, not a GUI-aware DAP launch.
 For a host-prepared debug domain, use the base plugin's documented attach flow.
-Preview is explicit; there is no editor-embedded designer or automatic reload.
+Preview is explicit and there is no editor-embedded designer; the matching
+Runtime supports `gui-preview --inspect` read-only inspector snapshots and
+external `.vswcss` hot reload without script recompilation.
 
 ## Configuration details
 

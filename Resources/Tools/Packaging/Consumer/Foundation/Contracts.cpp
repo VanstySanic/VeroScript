@@ -32,6 +32,30 @@
 #if VS_TEST_RMLUI
 #include "VeroScriptRmlUi.h"
 #endif
+#if VS_TEST_MEDIA
+#include "VeroScriptMedia.h"
+#endif
+#if VS_TEST_MEDIAGSTREAMER
+#include "VeroScriptMediaGStreamer.h"
+#endif
+#if VS_TEST_CEF
+#include "VeroScriptCef.h"
+#endif
+#if VS_TEST_WEBVIEW
+#include "VeroScriptWebView.h"
+#endif
+#if VS_TEST_WEBVIEWBACKEND
+#include "VeroScriptWebViewBackend.h"
+#endif
+#if VS_TEST_GUIMEDIA
+#include "VeroScriptGuiMedia.h"
+#endif
+#if VS_TEST_GUICEF
+#include "VeroScriptGuiCef.h"
+#endif
+#if VS_TEST_GUIWEBVIEW
+#include "VeroScriptGuiWebView.h"
+#endif
 #include <iostream>
 #include <string>
 
@@ -142,6 +166,60 @@ int main()
 	if (!VeroScript::Sdl3::CollectRetired(Error))
 	{
 		return 6;
+	}
+	#endif
+	#if VS_TEST_MEDIA
+	VeroScript::Media::FSessionOptions MediaOptions;
+	if (!VeroScript::Media::ValidateSessionOptions(MediaOptions, Error))
+	{
+		std::cerr << Error;
+		return 20;
+	}
+	#endif
+	#if VS_TEST_MEDIAGSTREAMER
+	auto GstDiagnostics = VeroScript::Media::GStreamer::ProbeRuntime();
+	(void)GstDiagnostics;
+	#endif
+	#if VS_TEST_CEF
+	VeroScript::Cef::FSessionOptions CefOptions;
+	if (!VeroScript::Cef::ValidateSessionOptions(CefOptions, Error))
+	{
+		std::cerr << Error;
+		return 21;
+	}
+	#endif
+	#if VS_TEST_WEBVIEW
+	VeroScript::WebView::FBounds WebViewBounds{0, 0, 100, 100, 1.0f};
+	if (!VeroScript::WebView::ValidateBounds(WebViewBounds, Error))
+	{
+		std::cerr << Error;
+		return 22;
+	}
+	#endif
+	#if VS_TEST_WEBVIEWBACKEND
+	auto WebViewDiagnostics = VeroScript::WebView::Backend::ProbeNativeRuntime();
+	(void)WebViewDiagnostics;
+	#endif
+	#if VS_TEST_GUIMEDIA
+	auto MediaRect = VeroScript::Gui::MediaExt::FMediaPlayerWidget::ComputeVideoRect(
+		{0, 0, 100, 100}, 16, 9, VeroScript::Gui::MediaExt::EAspectRatioMode::Contain);
+	if (MediaRect.Width <= 0)
+	{
+		return 23;
+	}
+	#endif
+	#if VS_TEST_GUICEF
+	VeroScript::Gui::CefExt::FCefViewOptions GuiCefOptions;
+	if (std::string(VeroScript::Gui::CefExt::PackageName) != "vs-gui-cef" || GuiCefOptions.InitialWidth <= 0)
+	{
+		return 24;
+	}
+	#endif
+	#if VS_TEST_GUIWEBVIEW
+	VeroScript::Gui::WebViewExt::FWebViewWidgetOptions GuiWebViewOptions;
+	if (std::string(VeroScript::Gui::WebViewExt::PackageName) != "vs-gui-webview" || !GuiWebViewOptions.bVisible)
+	{
+		return 25;
 	}
 	#endif
 	return 0;

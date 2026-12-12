@@ -19,12 +19,14 @@ GUI 安装包使用现有 `veroscript.gui.tools` 宿主服务，需要已接入 
 
 自动、显式选择及禁用的统一规则见 [服务后端选择](../../../../../../../VeroScript/Resources/Docs/User/zh-CN/introduction.md#backend-selection).
 
-## 桌面交互、基础控件与 Unicode 17.0.0 断簇编辑（0.5.1）
+## 桌面交互、控件体系、多窗口与扩展能力（0.6.1）
 
-- **桌面文件拖放与异步原生文件对话框**：Platform / SDL3 / GUI 支持窗口级多文件拖放（含可选逻辑坐标、无坐标回退与模态范围控制）以及带父窗口的异步打开、保存与目录选择原生对话框。
-- **基础键盘、焦点与虚拟化多选**：新增窗口内命令与快捷键（区分实际按键消费、IME 与模态作用域）、右键与键盘上下文菜单、表单标签关联与局部 `TabIndex` 顺序、模态 `Dialog` 初始焦点及默认/取消动作，以及 `ListView`/`TableView`/`TreeView` 共用的虚拟化多选模型。
-- **Unicode 17.0.0 UAX #29 扩展字素簇编辑**：`TextBox` 与 `TextArea` 的删除与光标导航对齐 SheenBidi 3.0.0 所用的 Unicode 17.0.0 扩展字素簇边界，同时保留 `Select(start, end)` 的逻辑码点半开区间契约。
-- **GUI 资源快照原子切换**：`FContext::SwitchResourceSnapshot` 提供三阶段预校验与失败自动回滚。
+- **桌面文件拖放、异步文件对话框与平台服务**：Platform / SDL3 / GUI 支持多文件 `DropFiles`（含可选逻辑坐标、窗口级回退、模态范围控制与独立文本拖放）、带提供者代次/窗口/类型/`requestId` 路由的异步打开/保存/目录原生对话框（`Context::ShowFileDialog`、`FileDialogOptions`、`FileDialogResult`），以及 `Context` 桌面平台服务接线（类型化剪贴板、窗口状态、显示缩放、系统主题、减少动态效果/高对比度、打开/定位/打印本地文件、系统托盘、原生菜单栏、桌面通知与文件拖出）。
+- **命令、焦点、控件与已验证多选**：窗口内命令与快捷键（尊重按键消费、IME、过期弱作用域与模态作用域）、右键与键盘上下文菜单、`label-for`、局部 `tab-index`、模态 `initial-focus`/`default-action`/`cancel-action`、`ListView`/`TableView`/`TreeView` 已验证虚拟化多选（`SelectionMode`、`SelectedKeys`、`SelectedKeysChanged`，兼容单选 `SelectedKey`）、动画 `OnComplete`（`Completed`/`Cancelled`/`Replaced`）、三态 `CheckBox`、不确定态 `ProgressBar`、可搜索 `ComboBox`、`FormField`、键盘焦点 `ToolTip`（`OpenOnFocus`）与 `ResolveDescription`。
+- **表格、虚拟化、响应式网格、手势与工作台控件**：`TableView` 列宽调整/重排/单元格行内编辑/类型化排序筛选分组及固定列；不定高虚拟行、`TreeView` 虚拟化（`SetVirtualTree`）与声明式 ML `bind:items`/`item-template`/`row-height`/`overscan`；响应式表单 `Grid`（`FGridTrack`、`FGridBreakpoint`、`ColumnSpan`/`RowSpan`）；2D `Transform` 动画与逆变换命中测试、`ImagePreview` 触控捏合/双指旋转（`PinchGesture`）及声明式 VSWCSS `transition`；`DatePicker`、`TimePicker`、`ColorPicker`、`RichText`、`ToolBar`、`StatusBar`、`DockPanel` 与 `DockWorkspace`（`SerializeLayout`/`RestoreLayout`）。
+- **多窗口、拖放、无障碍、工具链、外置 CSS 与扩展**：多窗口 `Gui::FApplication`、窗内指针/键盘拖放（`FInWindowDragDropSession`）与跨窗口面板迁移（`FCrossWindowPanelMigrator`）、无障碍语义快照（`CaptureAccessibilitySnapshot`）与 Win64 UIA 桥接（`FWin32UiaBridge`）、`gui-preview --inspect` 与 JetBrains GUI 同步、确定性回归录制/回放（`FGuiRecorder`/`FGuiReplayer`）、零脚本重编的外置 `.vswcss` 热重载与多 Context 原子切换（`SwitchResourceSnapshot` / `SwitchResourceSnapshotAtomic`）、动态 `vs-gui-*` 扩展桥接（`VeroScriptGuiExtensionBridge.h`）、共享外部纹理绘制（`FExternalTextureSurface`、`FPaintContext::DrawTexture`）与 `FContext::SetWakeupCallback`，以及 Unicode 17.0.0 UAX #29 O(1) 字素簇编辑。
+
+- **可选 GUI 独立扩展模块（`vs-gui-media`、`vs-gui-cef`、`vs-gui-webview`）**：基于动态 `vs-gui-*` 扩展桥独立安装（CMake 默认 `OFF`，不影响基础 GUI 构建）：`vs-gui-media`（`VeroScriptGuiMedia`，依托 `VeroScriptMedia` + `VeroScriptMediaGStreamer`）提供媒体播放控件；`vs-gui-cef`（`VeroScriptGuiCEF`，依托 `VeroScriptCEF`）提供离屏 Chromium 共享外部纹理绘制与 JS 桥接；`vs-gui-webview`（`VeroScriptGuiWebView`，依托 `VeroScriptWebView` + `VeroScriptWebViewBackend`）提供系统原生网页视图（Windows WebView2、macOS WKWebView、Linux WebKitGTK）。
 
 <!-- docs-navigation -->
 

@@ -190,7 +190,7 @@ public abstract class AbstractHost
 		}
 	}
 	const std::string RunCommand = Quote(DotNet) + " run --project " + Quote(Project)
-		+ " --configuration Release > " + Quote(Output);
+		+ " --configuration Release -p:NuGetAudit=false > " + Quote(Output);
 	if (!Run(RunCommand, "compile and run generated managed binding application"))
 	{
 		return EXIT_FAILURE;
@@ -206,7 +206,7 @@ public abstract class AbstractHost
 	#if VEROSCRIPT_CSHARP_AOT_TEST_NATIVE
 	const std::string PublishCommand = Quote(DotNet) + " publish " + Quote(Project)
 		+ " --configuration Release --runtime " VEROSCRIPT_CSHARP_AOT_RID
-		+ " --self-contained true -p:PublishAot=true --output " + Quote(Publish)
+		+ " --self-contained true -p:PublishAot=true -p:NuGetAudit=false --output " + Quote(Publish)
 		+ " --nologo";
 	if (!Run(PublishCommand, "publish managed binding application with NativeAOT"))
 	{

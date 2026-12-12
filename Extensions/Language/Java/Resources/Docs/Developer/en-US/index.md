@@ -22,7 +22,7 @@
 
 ## Packaging & Release Inventory
 
-- `Java` is registered in `LANGUAGE_DISTRIBUTIONS` (40th official business) and `MOBILE_EXCLUSIONS` in `Resources/Tools/Packaging/veroscript_products.py`.
+- `Java` is registered in `LANGUAGE_DISTRIBUTIONS` (within the 48 registered businesses) and `MOBILE_EXCLUSIONS` in `Resources/Tools/Packaging/veroscript_products.py`.
 - Stage desktop SDK and `VeroScriptJavaTools` archives via `Extensions/Language/Java/Resources/Tools/Packaging/package_java.py` and verify bound Interop metadata with `verify_bound_interop`.
 
 ---

@@ -144,7 +144,7 @@ for (auto& [key, value] : scores)
 
 ## 名前と互換性
 
-`optional`、`readonly`、`weak`、およびリフレクション情報型は、厳密に予約された組み込み型名です。スクリプトで再宣言することはできません。
+`optional`、`weak`、`shared`、およびリフレクション情報型は厳密に予約された組み込み型名であり、スクリプトで再宣言できません。`readonly` は `readonly<T>` 削除後の移行診断を出力するためだけに予約されています。
 
 `pair<T, U>` と `handle<T>` はソフトなジェネリック組み込みです。コンパイラは、同じ名前かつ同じジェネリック引数数のユーザー宣言がない場合に限り、2 型引数の `pair` と 1 型引数の `handle` を提供します。非ジェネリックの `pair` や `handle`、または別の引数数の宣言は、対応するソフトなジェネリック型と共存できます。
 
@@ -159,12 +159,13 @@ for (auto& [key, value] : scores)
 
 スクリプトオブジェクトの破棄開始時に弱参照の寿命も終了します。破棄中および破棄後の lock() は null、expired() は true を返します。デストラクターから this を外部に保存しても復活せず、その後のフィールドやメソッドへのアクセスは拒否されます。ホストオブジェクトには従来のホスト寿命契約が適用されます。
 
-## 0.5.1 の所有権と `const` 規則
+## 所有権と `const` 規則
 
 - `shared<T>` と `handle<T>` は明示的な構築（`shared<T>(value)` / `handle<T>(...)`）のみを受け付けます。
 - `get()` はラップされた構造体への実参照を返し、`handle<T>` / `shared<T>` は構造体メソッドを直接転送します。
+- ラッパー値の外側 `const`（`const shared<C>`、`const optional<T>`、`const weak<T>`）はラッパースロット自体を固定（再束縛や `reset()` を禁止）し、内側 `const`（`shared<const C>`、`weak<const C>`）はそのラッパー経由での対象変更を禁止します。
 - `weak<C>` から `weak<const C>` への拡大変換に対応し、`const optional<T>` および `const weak<T>` スロットでの `reset()` は禁止されます。
-- `readonly<T>` は削除されました。2 層 `const`（`const T` / `weak<const C>`）を使用してください。
+- `readonly<T>` は削除されました。2 層 `const`（`const C`、`C const`、`const C const`、`shared<const C>`、`weak<const C>`）を使用してください。
 
 <!-- docs-navigation -->
 

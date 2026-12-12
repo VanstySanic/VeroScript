@@ -34,6 +34,11 @@ Android 透過完整 `VeroScriptEngine` 建構函式的最後兩個引數 `maxBu
 
 Android 接受 `ExecutionBackend`、`jitBackendPath`、應用程式建立的 `AotPrograms` 目錄和 `aotProgramId`；產生應用程式使用 `executePackage`，原生引導使用 `VeroScriptAndroid.h`。目錄保留程式，產生入口程式碼須保持靜態連結，ID 不能攜帶函式位址。
 
+## 可選 P2P、DataChannel 與行動端 GUI SDK
+
+- **P2P 與 DataChannel（`MOBILE-01`）**：可選 Android P2P/DataChannel 行動 SDK 提供與基礎 Android SDK 及 Bytecode VM 相符的 2-ABI（`arm64-v8a` / `x86_64`）16 KiB 頁對齊原生切片。
+- **行動端 GUI / RmlUi / SDL3 應用程式（`MOBILE-03`）**：Android GUI 應用程式將 RmlUi/SDL3 行動原生切片與 Android `SDLActivity` Java 宿主原始碼（`org.libsdl.app`）組合封裝為 16 KiB 頁對齊 APK。交叉建置、模擬器執行與真機執行證據分開登記（`MOBILE-02`）。
+
 <!-- docs-navigation -->
 
 ---

@@ -11,7 +11,7 @@ A service supports concurrent calls with separate outputs/errors and immutable i
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 
@@ -19,6 +19,10 @@ The native SDK is usable without Core. Script bindings and native providers are 
 
 - [Image](../../../../../../VeroScriptImage/Resources/Docs/User/en-US/index.md) · [Font](../../../../../../VeroScriptFont/Resources/Docs/User/en-US/index.md)
 - [GUI](../../../../../../VeroScriptGui/Resources/Docs/User/en-US/index.md)
+
+## Bounded animated GIF decoding (0.6.1)
+
+`DecodeAnimated` decodes multi-frame GIF images into `Image::FDecodedAnimatedImage` (straight-alpha sRGB RGBA8 frames with per-frame millisecond delays and loop count) while enforcing `FAnimatedDecodeOptions` (`MaxFrames`, `MaxTotalBytes`, and `FrameOptions`). Single-frame `Decode` continues to return the first GIF frame.
 
 <!-- docs-navigation -->
 

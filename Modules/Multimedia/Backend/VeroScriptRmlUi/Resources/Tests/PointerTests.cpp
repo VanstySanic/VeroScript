@@ -348,6 +348,95 @@ int main()
 		        std::get<ECursor>(Value) == ECursor::None,
 		    "CSS cursor property");
 		Require(Layout->Close(Error), "close markup cursor context");
+
+		// GUI-16: RmlUi Form Grid (fixed/auto/fr tracks, column/row span, responsive breakpoints).
+		{
+			auto GridCtx = FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(), Error), {600, 400, 1}, Error);
+			auto Grid = FWidget::Create();
+			FControlOptions GridOpt;
+			GridOpt.Kind = EControlKind::Grid;
+			Require(ParseGridBreakpoints("0:1fr; 500:140px 1fr; 800:120px 1fr 2fr", GridOpt.ResponsiveBreakpoints, Error), Error);
+			Require(Grid->SetControlOptions(GridOpt, Error) &&
+			        Grid->Set(EProperty::Width, FLength{ELengthUnit::Percent, 100}, Error) &&
+			        Grid->Set(EProperty::Gap, 10.0, Error), Error);
+			auto Label = FWidget::Create();
+			auto Field = FWidget::Create();
+			auto FullRow = FWidget::Create();
+			FControlOptions SpanOpt;
+			SpanOpt.ColumnSpan = 2;
+			Require(Label->Set(EProperty::Height, FLength{ELengthUnit::Pixel, 30}, Error) &&
+			        Field->Set(EProperty::Height, FLength{ELengthUnit::Pixel, 30}, Error) &&
+			        FullRow->Set(EProperty::Height, FLength{ELengthUnit::Pixel, 30}, Error) &&
+			        FullRow->SetControlOptions(SpanOpt, Error) &&
+			        Grid->SetChildren({Label, Field, FullRow}, Error) &&
+			        GridCtx->SetRoot(Grid, Error) && GridCtx->Update(0.0, Error), Error);
+			FLayoutBox LBox, FBox, SBox;
+			Require(Label->GetLayout(LBox, Error) && Field->GetLayout(FBox, Error) && FullRow->GetLayout(SBox, Error), Error);
+			// At 600px viewport -> "140px 1fr" with 10px gap -> Label=140px, Field=450px, FullRow spans both (600px).
+			Require(std::abs(LBox.Border.Width - 140.0) < 2.0 && std::abs(FBox.Border.Width - 450.0) < 2.0 &&
+			        std::abs(SBox.Border.Width - 600.0) < 2.0 && SBox.Border.Y > LBox.Border.Y + 25.0,
+			    "GUI-16 form grid 600px layout mismatch");
+
+			// Narrow viewport (360px) -> "1fr" single column reflow.
+			Require(GridCtx->SetViewport({360, 400, 1}, Error) && GridCtx->Update(0.016, Error) &&
+			        Label->GetLayout(LBox, Error) && Field->GetLayout(FBox, Error), Error);
+			Require(std::abs(LBox.Border.Width - 360.0) < 2.0 && FBox.Border.Y > LBox.Border.Y + 25.0,
+			    "GUI-16 narrow breakpoint single-column reflow failed");
+
+			// Wide viewport (920px) -> "120px 1fr 2fr" with 10px gaps -> remaining=780 -> 1fr=260, 2fr=520.
+			Require(GridCtx->SetViewport({920, 400, 1}, Error) && GridCtx->Update(0.032, Error) &&
+			        Label->GetLayout(LBox, Error) && Field->GetLayout(FBox, Error), Error);
+			Require(std::abs(LBox.Border.Width - 120.0) < 2.0 && std::abs(FBox.Border.Width - 260.0) < 2.0,
+			    "GUI-16 wide breakpoint 3-track layout mismatch");
+			Require(GridCtx->Close(Error), Error);
+		}
+
+		// GUI-17: RmlUi inverse-transformed pointer hit-testing (translate + scale + rotate + parent/child + clip).
+		{
+			auto HitCtx = FContext::Create(RmlUi::CreateBackend(GuiTestResourceOptions(), Error), {400, 400, 1}, Error);
+			auto HitRoot = FWidget::Create();
+			auto Parent = FWidget::Create();
+			auto Target = FWidget::Create();
+			FControlOptions BtnOpt;
+			BtnOpt.Kind = EControlKind::Button;
+			int Clicks = 0;
+			Require(Parent->Set(EProperty::Width, FLength{ELengthUnit::Pixel, 200}, Error) &&
+			        Parent->Set(EProperty::Height, FLength{ELengthUnit::Pixel, 200}, Error) &&
+			        Parent->Set(EProperty::Transform, std::string("translate(50px, 40px)"), Error) &&
+			        Target->SetControlOptions(BtnOpt, Error) &&
+			        Target->Set(EProperty::Width, FLength{ELengthUnit::Pixel, 80}, Error) &&
+			        Target->Set(EProperty::Height, FLength{ELengthUnit::Pixel, 40}, Error) &&
+			        Target->Set(EProperty::Transform, std::string("translate(60px, 20px) scale(2, 2)"), Error) &&
+			        Target->SetControlCallback([&](const FControlChange &Change, std::string &)
+			{
+				if (Change.Action == EControlAction::Clicked) ++Clicks;
+				return true;
+			}, Error) &&
+			        Parent->AddChild(Target, Error) && HitRoot->AddChild(Parent, Error) &&
+			        HitCtx->SetRoot(HitRoot, Error) && HitCtx->Update(0.0, Error), Error);
+
+			auto ClickAt = [&](double Px, double Py)
+			{
+				Platform::FEvent Ev;
+				Ev.WindowId = 1;
+				Ev.PointerKind = Platform::EPointerKind::Mouse;
+				Ev.Button = 1;
+				Ev.X = Px;
+				Ev.Y = Py;
+				bool bHandled = false;
+				Ev.Type = Platform::EEventType::PointerDown;
+				Require(HitCtx->ProcessEvent(Ev, bHandled, Error), Error);
+				Ev.Type = Platform::EEventType::PointerUp;
+				Require(HitCtx->ProcessEvent(Ev, bHandled, Error), Error);
+			};
+			// Original untransformed rect was (0,0)-(80,40); shifted by parent (50,40) + child (60,20) = center at (150, 80),
+			// scaled 2x around center (40,20) -> covers roughly [70..230] x [40..120].
+			ClickAt(150.0, 80.0);
+			Require(Clicks == 1, "GUI-17 inverse-transformed hit-test missed transformed button");
+			ClickAt(10.0, 10.0);
+			Require(Clicks == 1, "GUI-17 untransformed origin falsely hit transformed button");
+			Require(HitCtx->Close(Error), Error);
+		}
 		Require(!FMarkupProgram::Compile({"invalid.vswml", "<Widget Cursor=\"unknown-cursor\" />"}, {}, Diagnostic),
 		    "invalid cursor is rejected");
 		std::cout << "GUI cursor, capture and window-boundary checks passed\n";

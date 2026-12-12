@@ -31,11 +31,16 @@ int main()
 
 ## 애너테이션 이름 비교
 
-기본적으로 대소문자를 구분합니다. `annotation_definition.case_sensitive = false`를 설정하면 `@GuiWidget`, `@guiWidget`, `@GUIWIDGET`가 하나의 정의를 사용합니다. 처리기 구독, `has_annotation`, `find_annotations`, `annotation_info.matches_name(name)`가 같은 규칙을 사용합니다. `name()`과 `raw_text()`는 원래 표기, `definition().name()`은 등록 이름, `definition().case_sensitive()`는 규칙을 반환합니다. 인수와 메타데이터 키는 계속 대소문자를 구분합니다. `has_annotation`, `find_annotations`, `matches_name` 모두 선행 `@`를 생략할 수 있습니다. 등록되지 않은 이름은 대소문자를 구분합니다.
+기본적으로 대소문자를 구분합니다. `annotation_definition.case_sensitive = false`를 설정하면 `@GuiWidget`, `@guiWidget`, `@GUIWIDGET`가 하나의 정의를 사용합니다. 처리기 구독, `has_annotation`, `find_annotations`, `annotation_info.matches_name(name)`가 같은 규칙을 사용합니다. `name()`과 `raw_text()`는 원래 표기, `definition().name()`은 등록 이름, `definition().case_sensitive()`는 규칙을 반환합니다. 인수와 메타데이터 키는 계속 대소문자를 구분합니다. 등록되지 않은 애너테이션은 대소문자를 구분합니다.
 
-## 열거형 멤버 및 매개변수 어노테이션 (0.5.1)
+선행 `@` 접두사 규칙은 조회 메서드에 따라 다릅니다.
 
-어노테이션은 열거형 멤버(`@Display Ready`)와 자유 함수, 메서드, 인터페이스, 생성자, 연산자 및 제네릭 선언의 매개변수 접두 어노테이션(`@Tag`, `@Tag()`, `@Tag(...)`, `Tag(...)`)에도 부착할 수 있습니다. `has_annotation`, `find_annotations`, `annotation_info.matches_name(name)` 모두 선행 `@` 접두사를 선택적으로 허용합니다.
+- `has_annotation(name)`은 선행 `@`를 생략할 수 있습니다(예: `has_annotation("@GuiWidget")`과 `has_annotation("GuiWidget")` 모두 `@GuiWidget`에 일치).
+- `find_annotations(name)`과 `annotation_info.matches_name(name)`은 저장된 `@` 접두사 형태와 일치해야 합니다. `@`가 포함된 `@GuiWidget`에 대해 `case_sensitive = false`일 때 `find_annotations("@guiwidget")`과 `matches_name("@gUIwIDGET")`은 일치하지만 `find_annotations("guiwidget")`은 빈 배열을 반환합니다. `@` 없이 등록된 매크로 스타일 애너테이션(`guimeta(...)` 등)은 `@` 없이 비교합니다.
+
+## 열거형 멤버 및 매개변수 애너테이션
+
+애너테이션은 열거형 멤버(`@Display Ready`)와 자유 함수, 메서드, 인터페이스, 생성자, 연산자 및 제네릭 선언의 매개변수 접두 애너테이션(`@Tag`, `@Tag()`, `@Tag(...)`, `Tag(...)`)에도 부착할 수 있습니다.
 
 <!-- docs-navigation -->
 

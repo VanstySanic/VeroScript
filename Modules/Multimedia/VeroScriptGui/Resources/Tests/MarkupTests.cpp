@@ -54,10 +54,19 @@ namespace
 			}
 			return true;
 		}
+		bool SetResourceReader(FResourceReader Reader, std::string& Error) override
+		{
+			if (OnSetResourceReader)
+			{
+				return OnSetResourceReader(std::move(Reader), Error);
+			}
+			return true;
+		}
 		//~ End IBackendContext Interface
 
 		std::vector<FBackendNode> Nodes;
 		std::function<void()> OnClose;
+		std::function<bool(FResourceReader, std::string&)> OnSetResourceReader;
 	};
 
 	std::shared_ptr<FWidget> Compile(const std::string& Text, FMarkupCompileOptions Options = {})
@@ -847,6 +856,146 @@ namespace
 		}
 
 		Require(Context->Close(Error), Error);
+
+		// 4. GUI-01: Whole-batch variable migration across two stylesheets in the same scope,
+		//    ML runtime style slot rollback, and backend SetResourceReader rejection/exception + retry.
+		{
+			auto Backend = std::make_unique<FBackend>();
+			auto* RawBackend = Backend.get();
+			auto Ctx = FContext::Create(std::move(Backend), {200, 100, 1}, Error);
+			Require(bool(Ctx), Error);
+
+			FMarkupCompileOptions MlOpts;
+			MlOpts.Read = [](const std::string&, const std::string& Ref, FMarkupSource& Out, std::string&)
+			{
+				if (Ref == "ml-vars.vswcss")
+				{
+					Out = {"ml-vars.vswcss", ":root { --ml-gap: 10px; }"};
+					return true;
+				}
+				if (Ref == "ml-card.vswcss")
+				{
+					Out = {"ml-card.vswcss", ".card { gap: var(--ml-gap); }"};
+					return true;
+				}
+				return false;
+			};
+			FMarkupDiagnostic MlDiag;
+			auto Program = FMarkupProgram::Compile(
+			    {"ml-page.vswml", R"ML(<Widget id="ml-root" class="card"><style src="ml-vars.vswcss"/><style src="ml-card.vswcss"/></Widget>)ML"},
+			    MlOpts, MlDiag);
+			Require(bool(Program), MlDiag.Format());
+			const std::uint64_t ScopeBeforeCreate = FWidget::AllocateNameScope();
+			auto MlRoot = Program->Create({}, MlDiag);
+			Require(bool(MlRoot), MlDiag.Format());
+			const std::uint64_t MlScopeId = ScopeBeforeCreate + 1;
+
+			auto SceneRoot = FWidget::Create();
+			auto DirectChild = FWidget::Create();
+			auto DirectV1 = FStyleSheet::Compile({"direct.vswcss", ".direct { gap: 4px; }"}, Diag);
+			Require(bool(DirectV1), Diag.Message);
+			Require(DirectChild->SetClasses({"direct"}, Error) && DirectChild->AttachStyleSheet(88, DirectV1, Error) &&
+			        SceneRoot->AddChild(MlRoot, Error) && SceneRoot->AddChild(DirectChild, Error) &&
+			        Ctx->SetRoot(SceneRoot, Error), Error);
+			Require(Ctx->SetResourceReader(MakeReader(PngV1), Error), Error);
+			Require(Ctx->Update(0, Error), Error);
+			Require(Number(MlRoot) == 10 && Number(DirectChild) == 4, "initial ML + direct styles failed");
+
+			auto MlVarsMigrated = FStyleSheet::Compile({"ml-vars.vswcss", ":root { }"}, Diag);
+			auto MlCardMigrated = FStyleSheet::Compile({"ml-card.vswcss", ".card { --ml-gap: 18px; gap: var(--ml-gap); }"}, Diag);
+			auto DirectV2 = FStyleSheet::Compile({"direct.vswcss", ".direct { gap: 14px; }"}, Diag);
+			Require(MlVarsMigrated && MlCardMigrated && DirectV2, "failed to compile migrated sheets");
+
+			// 4b. Backend rejects SetResourceReader: must leave ML + direct slots & reader unchanged.
+			RawBackend->OnSetResourceReader = [](FResourceReader, std::string& Err)
+			{
+				Err = "rmlui.resources_already_in_use";
+				return false;
+			};
+			FContext::FResourceSnapshotSwitch RejectedByBackend;
+			RejectedByBackend.Reader = MakeReader(PngV2);
+			RejectedByBackend.RequiredResources = {HeroId};
+			RejectedByBackend.ValidateResource = ValidatePng;
+			RejectedByBackend.StyleReplacements = {
+			    {MlScopeId, "ml-vars.vswcss", MlVarsMigrated},
+			    {MlScopeId, "ml-card.vswcss", MlCardMigrated},
+			    {88, "direct.vswcss", DirectV2},
+			};
+			Require(!Ctx->SwitchResourceSnapshot(std::move(RejectedByBackend), Error) &&
+			        Error == "rmlui.resources_already_in_use",
+			    "backend rejection did not surface original error: " + Error);
+			Require(Ctx->Update(0.016, Error), Error);
+			{
+				std::vector<std::uint8_t> ReadBytes;
+				Require(Ctx->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV1,
+				    "backend rejection mutated active resource reader");
+				Require(Number(MlRoot) == 10 && Number(DirectChild) == 4,
+				    "backend rejection leaked ML or direct style changes");
+			}
+
+			// 4c. Backend throws during SetResourceReader: must cleanly roll back with gui.backend_exception.
+			RawBackend->OnSetResourceReader = [](FResourceReader, std::string&) -> bool
+			{
+				throw std::runtime_error("injected reader exception");
+			};
+			FContext::FResourceSnapshotSwitch ThrownByBackend;
+			ThrownByBackend.Reader = MakeReader(PngV2);
+			ThrownByBackend.RequiredResources = {HeroId};
+			ThrownByBackend.ValidateResource = ValidatePng;
+			ThrownByBackend.StyleReplacements = {
+			    {MlScopeId, "ml-vars.vswcss", MlVarsMigrated},
+			    {MlScopeId, "ml-card.vswcss", MlCardMigrated},
+			    {88, "direct.vswcss", DirectV2},
+			};
+			Require(!Ctx->SwitchResourceSnapshot(std::move(ThrownByBackend), Error) &&
+			        Error.find("gui.backend_exception") != std::string::npos,
+			    "backend exception was not caught cleanly: " + Error);
+			Require(Ctx->Update(0.032, Error), Error);
+			{
+				std::vector<std::uint8_t> ReadBytes;
+				Require(Ctx->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV1,
+				    "backend exception mutated active resource reader");
+				Require(Number(MlRoot) == 10 && Number(DirectChild) == 4,
+				    "backend exception leaked ML or direct style changes");
+			}
+
+			// 4d. Second-sheet cascade failure in ML batch: must roll back first sheet too.
+			auto MlCardBroken = FStyleSheet::Compile({"ml-card.vswcss", ".card { gap: var(--does-not-exist); }"}, Diag);
+			Require(bool(MlCardBroken), Diag.Message);
+			RawBackend->OnSetResourceReader = nullptr;
+			FContext::FResourceSnapshotSwitch BrokenSecondSheet;
+			BrokenSecondSheet.Reader = MakeReader(PngV2);
+			BrokenSecondSheet.StyleReplacements = {
+			    {MlScopeId, "ml-vars.vswcss", MlVarsMigrated},
+			    {MlScopeId, "ml-card.vswcss", MlCardBroken},
+			};
+			Require(!Ctx->SwitchResourceSnapshot(std::move(BrokenSecondSheet), Error),
+			    "broken second sheet in ML batch was not rejected");
+			Require(Ctx->Update(0.048, Error), Error);
+			Require(Number(MlRoot) == 10 && Number(DirectChild) == 4,
+			    "failed second ML sheet leaked first sheet mutation");
+
+			// 4e. Retry with valid migrated batch after backend allows SetResourceReader: must succeed atomically!
+			FContext::FResourceSnapshotSwitch RetrySuccess;
+			RetrySuccess.Reader = MakeReader(PngV2);
+			RetrySuccess.RequiredResources = {HeroId};
+			RetrySuccess.ValidateResource = ValidatePng;
+			RetrySuccess.StyleReplacements = {
+			    {MlScopeId, "ml-vars.vswcss", MlVarsMigrated},
+			    {MlScopeId, "ml-card.vswcss", MlCardMigrated},
+			    {88, "direct.vswcss", DirectV2},
+			};
+			Require(Ctx->SwitchResourceSnapshot(std::move(RetrySuccess), Error), Error);
+			Require(Ctx->Update(0.064, Error), Error);
+			{
+				std::vector<std::uint8_t> ReadBytes;
+				Require(Ctx->GetResourceReader()(HeroId, ReadBytes, Error) && ReadBytes == PngV2,
+				    "retry switch did not commit V2 reader");
+				Require(Number(MlRoot) == 18 && Number(DirectChild) == 14,
+				    "atomic variable migration + direct sheet commit did not apply");
+			}
+			Require(Ctx->Close(Error), Error);
+		}
 	}
 } // namespace
 

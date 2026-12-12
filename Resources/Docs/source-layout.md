@@ -67,8 +67,8 @@ Font services with Stb and FontBackend (FreeType + HarfBuzz) providers, and Gui 
 RmlUi adapter. They are enabled explicitly. The Gui SDK also has a standalone
 entry in `Modules/Multimedia/VeroScriptGui`; its README and implementation guide
 cover native/script bindings, markup, styles and implemented controls.
-`Modules/Multimedia/` contains Platform, Graphics, Audio, Image, Font and Gui.
-`Modules/Multimedia/Backend/` contains Sdl3, Stb, FontBackend and RmlUi.
+`Modules/Multimedia/` contains Platform, Graphics, Audio, Image, Font, Gui, and the optional default-OFF Media, CEF, WebView, GuiMedia, GuiCEF and GuiWebView extension modules.
+`Modules/Multimedia/Backend/` contains Sdl3, Stb, FontBackend, RmlUi, and the optional default-OFF MediaGStreamer and WebViewBackend providers.
 Resources and third-party sources belong to each concrete module;
 public resource contracts contain no third-party library types.
 

@@ -12,6 +12,46 @@ import platform
 import sys
 
 
+MIN_TEST_COUNT = 4
+
+
+def _android_build_properties() -> dict[str, str]:
+	properties: dict[str, str] = {}
+	for path in (Path("/system/build.prop"), Path("/vendor/build.prop"), Path("/odm/build.prop")):
+		try:
+			text = path.read_text(encoding="utf-8", errors="ignore")
+		except OSError:
+			continue
+		for line in text.splitlines():
+			stripped = line.strip()
+			if not stripped or stripped.startswith("#") or "=" not in stripped:
+				continue
+			key, value = stripped.split("=", 1)
+			properties.setdefault(key.strip(), value.strip())
+	return properties
+
+
+def detect_execution_environment(target_platform: str, variant: str) -> str:
+	"""Distinguish physical devices from emulators/simulators for acceptance evidence."""
+	if target_platform == "ios":
+		return "simulator" if variant == "simulator" else "device"
+	if target_platform != "android":
+		return "unknown"
+	props = _android_build_properties()
+	emulator_tokens = ("goldfish", "ranchu", "generic", "sdk_gphone", "emulator", "vbox86", "cuttlefish")
+	if props.get("ro.kernel.qemu") == "1" or props.get("ro.boot.qemu") == "1":
+		return "emulator"
+	for key in ("ro.hardware", "ro.product.model", "ro.product.device", "ro.build.fingerprint",
+				"ro.build.characteristics", "ro.product.brand", "ro.product.manufacturer"):
+		value = props.get(key, "").lower()
+		if any(token in value for token in emulator_tokens):
+			return "emulator"
+	override = os.environ.get("VEROSCRIPT_MOBILE_EXECUTION_ENVIRONMENT", "").strip().lower()
+	if override in {"emulator", "simulator"}:
+		return override
+	return "device"
+
+
 def require(condition: object, message: str) -> None:
 	# Acceptance must remain effective when the application starts Python with -O.
 	if not condition:
@@ -129,6 +169,7 @@ def run(report_path: str | Path) -> dict:
 	report = {"schemaVersion": 1, "passed": True, "testCount": tests, "compilerNestingChecked": True,
 			  "buildId": native.MOBILE_BUILD_ID,
 			  "platform": sys.platform, "architecture": architecture, "variant": variant,
+			  "executionEnvironment": detect_execution_environment(sys.platform, variant),
 			  "pythonVersion": platform.python_version(), "abiVersion": veroscript.ABI_VERSION,
 			  "productVersion": veroscript.__version__,
 			  "pageSize": os.sysconf("SC_PAGESIZE") if sys.platform == "android" else None}

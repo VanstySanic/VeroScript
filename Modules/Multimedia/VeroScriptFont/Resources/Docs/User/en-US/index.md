@@ -11,7 +11,7 @@ Pass an explicit ITextLayoutService as the first argument to FTextLayout::Create
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -24,7 +24,12 @@ ShapeLine applies letter spacing once at the last glyph of each visible cluster;
 
 <a id="font-layout-boundaries"></a>
 
-Automatic paragraph direction uses its first strong character; explicit left-to-right/right-to-left fixes the base direction. Line visual runs follow UAX #9 L1/L2 after wrapping. `FTextLine` exposes visual-order glyphs, logical byte-cluster ranges and caret stops; a direction boundary can have two caret positions selected by affinity. Invisible format-only clusters retain logical caret endpoints without glyphs or spacing. Keep clipboard text and offsets logical. Precise ligature-internal carets, complete grapheme navigation, wrapping and alignment remain host responsibilities.
+Automatic paragraph direction uses its first strong character; explicit left-to-right/right-to-left fixes the base direction. Line visual runs follow UAX #9 L1/L2 after wrapping. `FTextLine` exposes visual-order glyphs, logical byte-cluster ranges and caret stops; a direction boundary can have two caret positions selected by affinity. Invisible format-only clusters retain logical caret endpoints without glyphs or spacing. Keep clipboard text and offsets logical. While `VeroScriptFontGrapheme.h` provides O(1) UAX #29 grapheme boundary queries (`FONT-01`), precise ligature-internal carets, wrapping and alignment remain host responsibilities.
+
+## Local O(1) grapheme boundaries & Unicode 17.0.0 notices (0.6.1)
+
+- **O(1) local UAX #29 grapheme queries (`FONT-01`)**: `VeroScriptFontGrapheme.h` exposes `kGraphemeUnicodeVersion` (`"17.0.0"`), `FindGraphemeBoundaries`, `IsGraphemeBoundary`, `NextGraphemeBoundary`, `PrevGraphemeBoundary`, and `SnapToGraphemeBoundary` using local backward/forward context windows so single cursor/edit queries stay O(1) on large texts (up to 1 MiB). For repeated queries against a fixed UTF-8 snapshot, `FGraphemeBoundaryIndex` precomputes boundaries for O(log N) lookups.
+- **Unicode 17.0.0 copyright & license notices (`REL-02`)**: Source archives and binary Font SDK archives containing the generated Unicode 17.0.0 grapheme tables include the full Unicode copyright and license notice.
 
 <!-- docs-navigation -->
 

@@ -43,7 +43,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 Attach the returned root to an existing `FContext` with `SetRoot`, and complete a successful `Update` before rendering. The loading function itself creates no window, device or backend.
 
-The host chooses the entry path. Internal `src` references resolve relative to the declaring file, independently of the working directory. A custom `FMarkupReader` may use opaque module/resource identities instead. `GetDependencies` exposes immutable source snapshots read by the frontend; transitive VS imports remain Core's responsibility. Compilation needs no window/GPU. Each `Create` produces independent widgets and script state. Instances outlive the compiled Program. Reloading/recompilation is explicit; no automatic hot reload or state migration is provided.
+The host chooses the entry path. Internal `src` references resolve relative to the declaring file, independently of the working directory. A custom `FMarkupReader` may use opaque module/resource identities instead. `GetDependencies` exposes immutable source snapshots read by the frontend; transitive VS imports remain Core's responsibility. Compilation needs no window/GPU. Each `Create` produces independent widgets and script state. Instances outlive the compiled Program. Reloading/recompilation via `FMarkupProgram::Create` is explicit and provides no automatic hot reload or state migration; for external `.vswcss` hot reload across contexts without recompiling scripts, use `FContext::SwitchResourceSnapshotAtomic`.
 
 Filesystem paths passed as strings are UTF-8. When MSVC sources or generated macro definitions contain non-ASCII paths, compile those sources with `/utf-8`.
 
@@ -98,7 +98,7 @@ Precedence: default → theme → template styles → usage styles → local lit
 
 Lengths accept numbers, `px`/`dp`, percentages and `auto`, subject to the property's validation. Padding accepts one to four nonnegative pixel lengths. Background accepts hexadecimal RGB/RGBA, `rgb`/`rgba` and basic named colors, converting encoded sRGB into native linear RGBA. Parsing does not change the process locale. Custom properties inherit their parent's computed values and support `var(--name, fallback)` with nested fallback. Missing variables, cycles and invalid resulting types report source locations. Variable inheritance is within one ML runtime; separately created trees do not implicitly share variables. Typography inherits as described below; other ordinary properties do not acquire HTML inheritance rules.
 
-Unsupported selectors, arbitrary RCSS, `!important`, `@` rules, CSS animations are diagnosed. Unknown controls/properties/events and raw text nodes are errors. `Set` replaces a local getter; `Clear` removes the local source, exposing the current style/default without restoring an old getter. Getter errors fail the update.
+Unsupported selectors, arbitrary RCSS, `!important`, `@` rules, and `@keyframes`/keyframe CSS animations are diagnosed (declarative VSWCSS `transition` is supported in 0.6.1). Unknown controls/properties/events and raw text nodes are errors. `Set` replaces a local getter; `Clear` removes the local source, exposing the current style/default without restoring an old getter. Getter errors fail the update.
 
 ## Optional VS scripts
 
@@ -180,6 +180,12 @@ See [GUI framework contracts — Text, fonts, images and drawing](Framework.md#c
 See [GUI framework contracts — Text, fonts, images and drawing](Framework.md#native-resource-services).
 
 Cursor: `VS::Gui::Cursor`; ML `Cursor="pointer"`; CSS `cursor: pointer`. It inherits and supports Attribute bindings. `Auto` selects control behavior, `None` hides the cursor. See [Framework](Framework.md) for pointer services and window-boundary notifications.
+
+## Declarative collections, transitions and external CSS hot reload (0.6.1)
+
+- **Declarative virtualized collections**: `ListView`, `TableView`, and `TreeView` support declarative ML collection attributes `bind:items`, `item-template`, `row-height`, and `overscan`, alongside multi-select attributes (`selection-mode`, `selected-keys`, `on:selected-keys-changed`).
+- **Focus, labels and modal attributes**: Widgets accept `label-for`, local `tab-index`, and modal `initial-focus`, `default-action`, and `cancel-action`. `Grid` accepts `column-tracks`, `row-tracks`, and `breakpoints` in ML and VSWCSS.
+- **Declarative VSWCSS transitions and external CSS hot reload**: VSWCSS supports `transition` (`FStyleTransition`) for animatable presentation properties (including 2D `transform`). External `.vswcss` stylesheets referenced by `<style src="..." />` can be recompiled and swapped across one or more contexts via `FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic` without recompiling scripts.
 
 <!-- docs-navigation -->
 

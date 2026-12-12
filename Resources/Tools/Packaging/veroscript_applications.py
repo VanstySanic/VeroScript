@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -61,7 +62,8 @@ def finalize_application_sdk(stage: Path, core_version: str | None = None) -> No
 
 
 def stage_application_runtime(repo: Path, binaries: Path, root: Path,
-							  executable_directory: str = "", *, target_context: dict | None = None) -> bool:
+							  executable_directory: str = "", *, target_context: dict | None = None,
+							  locked_provisioning: bool | None = None) -> bool:
 	suffix = ".exe" if (binaries / "veroscript-runtime.exe").is_file() else ""
 	executable = binaries / f"veroscript-runtime{suffix}"
 	if not executable.is_file():
@@ -80,14 +82,17 @@ def stage_application_runtime(repo: Path, binaries: Path, root: Path,
 		name = file.name.casefold()
 		return name.endswith('.dll') and name.startswith(('msvcp', 'vcruntime', 'concrt', 'vcomp'))
 	stage_runtime_from_binaries(binaries, destination.parent)
+	target_tool = None
 	if target_context is None:
 		target = json.loads(subprocess.check_output([str(executable), "--component-info"], text=True, encoding="utf-8"))
 	else:
-		from veroscript_release import binary_prefix,native_identity
-		if (not isinstance(target_context,dict) or
-			(target_context.get('os'),target_context.get('arch'))!=native_identity(binary_prefix(executable))):
+		from veroscript_release import binary_prefix, native_identity
+		target_tool = getattr(target_context, 'target_tool', None)
+		context_dict = getattr(target_context, 'context', target_context)
+		if (not isinstance(context_dict, dict) or
+			(context_dict.get('os'), context_dict.get('arch')) != native_identity(binary_prefix(executable))):
 			raise ValueError('Explicit application target differs from its compiled executable')
-		target = target_context
+		target = context_dict
 	if (not isinstance(target, dict) or target.get("core") != source_native_version(repo)
 			or not target.get("coreBuild") or not target.get("abis")):
 		raise ValueError("Runtime does not expose a complete application target identity")
@@ -121,22 +126,46 @@ def stage_application_runtime(repo: Path, binaries: Path, root: Path,
 		records.append({"path": relative_file.as_posix(), "bytes": str(file.stat().st_size),
 						"sha256": digest, "mode": "0755" if relative_file == relative or bool(file.stat().st_mode & 0o100) else "0644"})
 	stdlib = [name for name in ("stdlib", "assets/stdlib") if (root / name).is_dir()]
+	exec_sha = next(item["sha256"] for item in records if item["path"] == relative.as_posix())
 	extensions = {}
-	try:
-		cap_proc = subprocess.run([str(destination), "--runtime-capabilities"], capture_output=True, text=True, encoding="utf-8", timeout=15)
+	def _probe_capabilities(command):
+		cap_proc = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=15)
 		if cap_proc.returncode == 0 and cap_proc.stdout.strip():
 			caps = json.loads(cap_proc.stdout)
 			lp = caps.get("lockedProvisioning") if isinstance(caps, dict) else None
-			if isinstance(lp, dict) and lp.get("supported") is True:
-				with destination.open("rb") as stream:
-					exec_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+			if isinstance(lp, dict):
+				return lp
+		return None
+	lp = None
+	if target_context is None:
+		try:
+			lp = _probe_capabilities([str(destination), "--runtime-capabilities"])
+		except (OSError, subprocess.SubprocessError):
+			lp = None
+		if lp is not None and lp.get("supported") is True:
+			extensions["lockedProvisioning"] = {
+				"formatVersion": lp.get("formatVersion", "0.1.1"),
+				"supported": True,
+				"executableSha256": exec_sha,
+			}
+	else:
+		if target_tool:
+			prefix_cmd = (list(target_tool) if isinstance(target_tool, (list, tuple))
+				else [str(target_tool)] if Path(str(target_tool)).exists()
+				else shlex.split(str(target_tool)))
+			lp = _probe_capabilities([*prefix_cmd, str(destination), "--runtime-capabilities"])
+			if lp is not None and lp.get("supported") is True:
 				extensions["lockedProvisioning"] = {
 					"formatVersion": lp.get("formatVersion", "0.1.1"),
 					"supported": True,
 					"executableSha256": exec_sha,
 				}
-	except Exception:
-		pass
+		elif locked_provisioning is not False:
+			extensions["lockedProvisioning"] = {
+				"formatVersion": "0.1.1",
+				"supported": True,
+				"executableSha256": exec_sha,
+			}
 	descriptor = {"format": "veroscript-runtime", "formatVersion": "0.1.1", "applicationProtocol": "0.1.1",
 				  "target": target, "executable": relative.as_posix(), "stdlib": stdlib,
 				  "files": records, "extensions": extensions}
@@ -277,6 +306,18 @@ def verify_application_payload(archive, entries, prefix, role, identity, core_ve
 		raise ValueError('Application runtime receipt omits shipped runtime resources')
 	if wanted[executable]['mode'] != '0755':
 		raise ValueError('Application runtime receipt executable is not executable')
+	extensions = receipt['extensions']
+	if 'lockedProvisioning' in extensions:
+		lp = extensions['lockedProvisioning']
+		if (not isinstance(lp, dict)
+				or set(lp) != {'formatVersion', 'supported', 'executableSha256'}
+				or lp.get('formatVersion') != '0.1.1'
+				or lp.get('supported') is not True
+				or not isinstance(lp.get('executableSha256'), str)
+				or not re.fullmatch(r'[0-9a-f]{64}', lp['executableSha256'])):
+			raise ValueError('Invalid application runtime lockedProvisioning capability contract')
+		if lp['executableSha256'] != wanted[executable]['sha256']:
+			raise ValueError('Application runtime lockedProvisioning executableSha256 mismatch')
 	if identity[0] != 'windows':
 		for name, item in wanted.items():
 			if bool(entries[prefix + name][1] & 0o111) != (item['mode'] == '0755'):

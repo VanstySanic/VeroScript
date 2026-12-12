@@ -8,6 +8,7 @@
 #include "VeroScriptDiagnostics.h"
 #include "VeroScriptLexer.h"
 #include "VeroScriptParserDetail.h"
+#include "VeroScriptParserLookup.h"
 #include "VeroScriptRuntime.h"
 #include "VeroScriptModuleVisibility.h"
 #include "VeroScriptNamespaceLookup.h"
@@ -119,6 +120,18 @@ namespace VeroScript
 		ActiveTypeParams.insert(TypeParams.begin(), TypeParams.end());
 		if (!ExternalTypeProgram) return;
 		const auto Anchor = ResolveProgramLookupLocation(ExternalTypeProgram, Tokens.front().Location);
+		if (LookupProof && LookupProof->bComplete && !LookupProof->bQueriedExternalUsingNamespaces)
+		{
+			LookupProof->bQueriedExternalUsingNamespaces = true;
+			for (const auto& D : ExternalTypeProgram->UsingNamespaces)
+			{
+				if (D.ModulePath == FileLabel)
+				{
+					LookupProof->ExternalUsingNamespaces.push_back(D.ScopeNamespace + '\x1F' + D.NamespaceName + '\x1F' +
+					    std::to_string(D.Location.Line) + ':' + std::to_string(D.Location.Column));
+				}
+			}
+		}
 		for (const auto& D : ExternalTypeProgram->UsingNamespaces)
 		{
 			if (D.ModulePath == FileLabel &&
@@ -410,7 +423,7 @@ namespace VeroScript
 		{
 			Resolved.assign(StandardType);
 		}
-		else if (HostTypeNames.find(HostBuilt) != HostTypeNames.end())
+		else if (HasHostTypeName(HostBuilt))
 		{
 			Resolved = std::move(HostBuilt);
 		}
@@ -460,7 +473,7 @@ namespace VeroScript
 				HostCandidate.replace(Dot, 1, "::");
 				Dot += 2;
 			}
-			return HostTypeNames.find(HostCandidate) != HostTypeNames.end()
+			return HasHostTypeName(HostCandidate)
 			    ? HostCandidate
 			    : std::string{};
 		};
@@ -635,7 +648,23 @@ namespace VeroScript
 		const auto& LookupProgram = bFragmentForwardLookup && ExternalTypeProgram
 		    ? *ExternalTypeProgram
 		    : *Program;
-		return NamespaceLookup->Contains(LookupProgram, Name, ReferenceModulePath, nullptr, &VisibleModulePaths);
+		const bool bExists = NamespaceLookup->Contains(LookupProgram, Name, ReferenceModulePath, nullptr, &VisibleModulePaths);
+		if (LookupProof && LookupProof->bComplete)
+		{
+			const std::string Key = ReferenceModulePath + '\x1F' + Name;
+			if (LookupProof->NamespaceQueries.find(Key) == LookupProof->NamespaceQueries.end())
+			{
+				if (LookupProof->TotalQueries() >= FLookupProof::MaxQueries)
+				{
+					LookupProof->bComplete = false;
+				}
+				else
+				{
+					LookupProof->NamespaceQueries.emplace(Key, bExists);
+				}
+			}
+		}
+		return bExists;
 	}
 
 	std::vector<std::string> VeroScriptParser::ResolveUsingNamespaceTargets(
@@ -1164,6 +1193,11 @@ namespace VeroScript
 		{
 			return false;
 		}
+		RecordHostSignatureQueries(Method.ReturnType);
+		for (const auto& Param : Method.Parameters)
+		{
+			RecordHostSignatureQueries(Param.TypeName);
+		}
 		ParserDetail::PreserveDeclaredHostSignature(
 		    Method.DeclMeta, Method.ReturnType, Method.Parameters, HostTypeNames);
 
@@ -1491,6 +1525,11 @@ namespace VeroScript
 		if (!Method.Body)
 		{
 			return false;
+		}
+		RecordHostSignatureQueries(Method.ReturnType);
+		for (const auto& Param : Method.Parameters)
+		{
+			RecordHostSignatureQueries(Param.TypeName);
 		}
 		ParserDetail::PreserveDeclaredHostSignature(
 		    Method.DeclMeta, Method.ReturnType, Method.Parameters, HostTypeNames);
@@ -2000,7 +2039,7 @@ namespace VeroScript
 				OutInterfaceTypeNames.push_back(std::move(InterfaceTypeName));
 				continue;
 			}
-			if (IsStructOrClassName(Name) || HostTypeNames.find(Name) != HostTypeNames.end())
+			if (IsStructOrClassName(Name) || HasHostTypeName(Name))
 			{
 				if (!OutBaseTypeNames.empty() && !bAllowMultipleClassBases)
 				{
@@ -2012,7 +2051,7 @@ namespace VeroScript
 				std::string BaseTypeName = Name;
 				if (MatchSymbol("<"))
 				{
-					if (HostTypeNames.find(Name) != HostTypeNames.end() && !IsStructOrClassName(Name))
+					if (HasHostTypeName(Name) && !IsStructOrClassName(Name))
 					{
 						ReportErrorAt(
 						    Previous(),

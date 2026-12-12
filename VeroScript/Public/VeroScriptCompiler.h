@@ -76,6 +76,18 @@ namespace VeroScript
 		{
 			bEmitCoroutineBytecode = Enabled;
 		}
+		void SetMaxParallelCompileThreads(std::size_t Threads)
+		{
+			MaxParallelCompileThreads = Threads;
+		}
+		std::size_t GetParallelCompiledFunctions() const
+		{
+			return ParallelCompiledFunctions;
+		}
+		std::size_t GetSkippedLazyFunctionBodies() const
+		{
+			return SkippedLazyFunctionBodies;
+		}
 		// Canonical declaration types, including aliases and using directives.
 		// Standalone emitters must reject runtime-only types even in unused signatures.
 		void SetCollectRuntimeMemoryTypes(bool bEnabled)
@@ -98,6 +110,13 @@ namespace VeroScript
 		bool bInspectDeclarations = false;
 		bool bEmitCoroutineBytecode = false;
 		bool bEmittedCoroutineBytecode = false;
+		std::size_t MaxParallelCompileThreads = 0;
+		std::size_t ParallelCompiledFunctions = 0;
+		std::size_t SkippedLazyFunctionBodies = 0;
+		std::unordered_map<const FBlockStmt*, std::pair<std::uint64_t, std::uint64_t>> PrecomputedFunctionProofs;
+		struct FSymbolProofIndex;
+		mutable std::shared_ptr<const FSymbolProofIndex> SymbolProofIndex;
+		void EnsureSymbolProofIndex() const;
 		class FEmitter;
 		bool ResolveAwaitType(const FCallExpr&, std::string& ResultType) const;
 		bool CompileSuspension(const FCallExpr&, FEmitter&, bool bYield);
@@ -160,6 +179,7 @@ namespace VeroScript
 			};
 
 			std::unordered_map<std::string, std::uint16_t> Locals;
+			std::unordered_map<std::uint16_t, std::uint32_t> LocalStartOffsets;
 			std::unordered_map<std::string, std::string> StaticLocals;
 			std::unordered_map<std::string, std::string> LocalTypes;
 			std::unordered_map<std::string, std::string> EnumConstants;
@@ -1584,6 +1604,48 @@ namespace VeroScript
 		std::string EncodeRefCallArgType(const FExpr& Operand, std::string BaseType) const;
 
 		std::string DisplayTypeName(std::string TypeName);
+
+		// CORE-07 / CORE-08: relocatable function emission replay
+		std::uint64_t ComputeTypeLayoutFingerprint(std::uint16_t TypeIndex) const;
+		std::uint64_t ComputeEmissionHostFingerprint() const;
+		std::uint64_t ComputeFunctionSymbolProofDigest(
+		    const FBlockStmt& Body,
+		    const std::string& OwnerModulePath,
+		    const std::string& OwnerTypeName) const;
+		bool TryReplayCachedFunction(
+		    std::uint16_t FunctionIndex,
+		    const std::string& Name,
+		    const std::string& OwnerModulePath,
+		    const std::string& OwnerTypeName,
+		    std::uint16_t OwnerTypeIndex,
+		    const FSourceLocation& Location,
+		    const FBlockStmt& Body,
+		    std::uint64_t BodySemanticHash,
+		    std::uint64_t HostFingerprint,
+		    std::uint64_t SymbolProofDigest,
+		    bool bIsMethod,
+		    bool bIsVirtual,
+		    bool bIsConstMethod,
+		    bool bConstexpr,
+		    bool bAllowImplicitZeroReturn);
+		void CaptureRelocatableFunctionRecord(
+		    std::uint16_t FunctionIndex,
+		    const std::string& OwnerModulePath,
+		    const std::string& OwnerTypeName,
+		    std::uint16_t OwnerTypeIndex,
+		    const FSourceLocation& Location,
+		    std::uint64_t BodySemanticHash,
+		    std::uint64_t HostFingerprint,
+		    std::uint64_t SymbolProofDigest,
+		    bool bIsMethod,
+		    bool bIsVirtual,
+		    bool bIsConstMethod,
+		    bool bConstexpr,
+		    bool bAllowImplicitZeroReturn,
+		    std::size_t FunctionsBefore,
+		    std::size_t GlobalsBefore,
+		    std::size_t ConstantsBefore,
+		    std::uint64_t ConstexprWorkConsumed);
 
 		std::string SubstituteTypeName(const std::string& TypeName) const;
 

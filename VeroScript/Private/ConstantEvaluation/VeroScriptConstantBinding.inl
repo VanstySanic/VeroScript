@@ -140,10 +140,15 @@
 						const auto Count = LocalEnvironment ? (std::min)(LocalEnvironment->ScopeCount, Scopes.size()) : Scopes.size();
 						for (std::size_t I = Count; I-- > 0;)
 						{
-							if (Scopes[I].StaticLocals.count(FreeCall->Callee))
+							if (const auto Static = Scopes[I].StaticLocals.find(FreeCall->Callee);
+							    Static != Scopes[I].StaticLocals.end())
 							{
-								Result.Reason = "indirect calls are not constexpr";
-								return Result;
+								const auto StaticGlobal = Compiler.Module->GlobalSlots.find(Static->second);
+								if (!LocalEnvironment || (StaticGlobal != Compiler.Module->GlobalSlots.end() && StaticGlobal->second < LocalEnvironment->GlobalSlotBound))
+								{
+									Result.Reason = "indirect calls are not constexpr";
+									return Result;
+								}
 							}
 							if (const auto Slot = Scopes[I].Locals.find(FreeCall->Callee); Slot != Scopes[I].Locals.end() && (!LocalEnvironment || Slot->second < LocalEnvironment->SlotBound))
 							{

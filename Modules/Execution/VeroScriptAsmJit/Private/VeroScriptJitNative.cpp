@@ -1668,9 +1668,11 @@ namespace VeroScript::AsmJit::JitNative
 			A.push(x86::rbp);
 			A.push(x86::rdi);
 			A.push(x86::rsi);
-			// 32-byte helper shadow space and one stack argument slot. 40 preserves
-			// 16-byte call alignment after the eight GPR pushes above.
-			constexpr std::int32_t KernelStackBytes = 40;
+			// 32-byte helper shadow space, one stack argument slot, one 8-byte cached
+			// array element pointer slot, and 8-byte padding. 56 preserves 16-byte
+			// call alignment after the eight GPR pushes above.
+			constexpr std::int32_t KernelStackBytes = 56;
+			constexpr std::int32_t CachedArrayElemPtrOffset = 40;
 			A.sub(x86::rsp, KernelStackBytes);
 			A.mov(x86::r15, x86::rcx);
 			A.mov(x86::rbx, x86::qword_ptr(x86::r15,
@@ -1764,12 +1766,26 @@ namespace VeroScript::AsmJit::JitNative
 					Value.r32());
 			};
 
+			std::vector<std::uint16_t> StackSlotSource(Plan.MaxStackDepth + 8u, 0xFFFFu);
+			const auto SetStackSlotSource = [&](const std::size_t Depth, const std::uint16_t Slot)
+			{
+				if (Depth < StackSlotSource.size())
+				{
+					StackSlotSource[Depth] = Slot;
+				}
+			};
+			const auto GetStackSlotSource = [&](const std::size_t Depth) -> std::uint16_t
+			{
+				return Depth < StackSlotSource.size() ? StackSlotSource[Depth] : static_cast<std::uint16_t>(0xFFFFu);
+			};
+
 			std::size_t NativeStackDepth = 0;
 			const auto PushRax = [&]()
 			{
 				A.mov(x86::qword_ptr(x86::r12,
 					static_cast<std::int32_t>(NativeStackDepth * 8u)),
 					x86::rax);
+				SetStackSlotSource(NativeStackDepth, 0xFFFFu);
 				++NativeStackDepth;
 			};
 			const auto PopRax = [&]()
@@ -1892,11 +1908,56 @@ namespace VeroScript::AsmJit::JitNative
 				A.bind(Complete);
 			};
 
+			std::vector<bool> IsBranchTarget(Plan.Instructions.size(), false);
+			if (!IsBranchTarget.empty())
+			{
+				IsBranchTarget[0] = true;
+			}
+			for (std::size_t Idx = 0; Idx < Plan.Instructions.size(); ++Idx)
+			{
+				const FTypedLoopInstruction& Inst = Plan.Instructions[Idx];
+				if (Inst.BranchInstruction < IsBranchTarget.size())
+				{
+					IsBranchTarget[Inst.BranchInstruction] = true;
+				}
+				if (Inst.NextInstruction < IsBranchTarget.size() && Inst.NextInstruction != Idx + 1u)
+				{
+					IsBranchTarget[Inst.NextInstruction] = true;
+				}
+			}
+			std::uint16_t CachedArraySlot = 0xFFFFu;
+			std::uint16_t CachedIndexSlot = 0xFFFFu;
+			const auto InvalidateArrayElemCache = [&]()
+			{
+				CachedArraySlot = 0xFFFFu;
+				CachedIndexSlot = 0xFFFFu;
+			};
+			const auto InvalidateArrayElemCacheForLocal = [&](const std::uint16_t WrittenSlot)
+			{
+				if (WrittenSlot == CachedArraySlot || WrittenSlot == CachedIndexSlot)
+				{
+					InvalidateArrayElemCache();
+				}
+				for (std::uint16_t& Slot : StackSlotSource)
+				{
+					if (Slot == WrittenSlot)
+					{
+						Slot = 0xFFFFu;
+					}
+				}
+			};
+
 			for (std::size_t Index = 0; Index < Plan.Instructions.size(); ++Index)
 			{
 				const FTypedLoopInstruction& Instruction = Plan.Instructions[Index];
 				A.bind(At[Index]);
+				if (IsBranchTarget[Index])
+				{
+					InvalidateArrayElemCache();
+					std::fill(StackSlotSource.begin(), StackSlotSource.end(), static_cast<std::uint16_t>(0xFFFFu));
+				}
 				NativeStackDepth = Instruction.EntryStackDepth;
+				const auto RecordGenericPush = [&]() {};
 				switch (Instruction.Opcode)
 				{
 				case EOpcode::Nop:
@@ -1925,10 +1986,12 @@ namespace VeroScript::AsmJit::JitNative
 					{
 						LoadLocalQword(Instruction.Operand0, x86::rax);
 						PushRax();
+						SetStackSlotSource(NativeStackDepth - 1u, Instruction.Operand0);
 						break;
 					}
 				case EOpcode::StoreLocal:
 					{
+						InvalidateArrayElemCacheForLocal(Instruction.Operand0);
 						if (Instruction.bTextConcatStore || Instruction.TextFormatInstruction != 0xFFFFu)
 						{
 							A.mov(x86::r8, x86::qword_ptr(x86::r12, static_cast<std::int32_t>((NativeStackDepth - 1u) * 8u)));
@@ -1978,6 +2041,7 @@ namespace VeroScript::AsmJit::JitNative
 				case EOpcode::IncLocal:
 				case EOpcode::AddLocalImm:
 					{
+						InvalidateArrayElemCacheForLocal(Instruction.Operand0);
 						const Label Unsigned = A.new_label();
 						const Label Store = A.new_label();
 						JumpIfInstructionU32(Index, Unsigned);
@@ -1997,6 +2061,7 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::AddLocalLocal:
 					{
+						InvalidateArrayElemCacheForLocal(Instruction.Operand0);
 						if (Instruction.bTextAdd)
 						{
 							LoadLocalQword(Instruction.Operand0, x86::r8);
@@ -2384,9 +2449,13 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::Dup:
 					{
+						const std::uint16_t DupSource = NativeStackDepth >= 1u
+							? GetStackSlotSource(NativeStackDepth - 1u)
+							: static_cast<std::uint16_t>(0xFFFFu);
 						A.mov(x86::rax, x86::qword_ptr(x86::r12,
 							static_cast<std::int32_t>((NativeStackDepth - 1u) * 8u)));
 						PushRax();
+						SetStackSlotSource(NativeStackDepth - 1u, DupSource);
 						break;
 					}
 				case EOpcode::Pop:
@@ -2396,6 +2465,7 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::CallBuiltin:
 					{
+						InvalidateArrayElemCache();
 						if (Instruction.bTextIdentity || Instruction.TextFormatInstruction != 0xFFFFu)
 						{
 							break;
@@ -2476,11 +2546,49 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::GetIndexCopy:
 					{
+						const std::uint16_t IndexSlot = NativeStackDepth >= 1u
+							? GetStackSlotSource(NativeStackDepth - 1u)
+							: static_cast<std::uint16_t>(0xFFFFu);
+						const std::uint16_t ArraySlot = NativeStackDepth >= 2u
+							? GetStackSlotSource(NativeStackDepth - 2u)
+							: static_cast<std::uint16_t>(0xFFFFu);
+						const bool bCacheHit = ArraySlot != 0xFFFFu && IndexSlot != 0xFFFFu
+							&& ArraySlot == CachedArraySlot && IndexSlot == CachedIndexSlot;
+						const bool bCanCache = !bCacheHit && ArraySlot != 0xFFFFu && IndexSlot != 0xFFFFu;
 						PopRax();
 						A.mov(x86::r8, x86::rax);
 						PopRax();
 						A.mov(x86::rdx, x86::rax);
 						const std::size_t IndexResultDepth = NativeStackDepth;
+						if (bCacheHit)
+						{
+							const Label UseHelper = A.new_label();
+							const Label Finish = A.new_label();
+							A.mov(x86::rcx, x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset));
+							A.test(x86::rcx, x86::rcx);
+							A.jz(UseHelper);
+							A.mov(x86::eax, x86::dword_ptr(x86::rcx));
+							A.inc(x86::r13);
+							NativeStackDepth = IndexResultDepth;
+							PushRax();
+							RecordGenericPush();
+							A.jmp(Finish);
+							A.bind(UseHelper);
+							A.mov(x86::rcx, x86::r15);
+							A.mov(x86::r9d, Instruction.BytecodeOffset);
+							A.mov(x86::rax, reinterpret_cast<std::uint64_t>(
+								&TypedLoopNativeGetIndexI32));
+							A.call(x86::rax);
+							A.test(x86::eax, x86::eax);
+							A.jnz(Epilogue);
+							A.mov(x86::rax, x86::qword_ptr(x86::r15,
+								static_cast<std::int32_t>(offsetof(FTypedLoopNativeContext, Scratch))));
+							NativeStackDepth = IndexResultDepth;
+							PushRax();
+							RecordGenericPush();
+							A.bind(Finish);
+							break;
+						}
 						const Label UseHelper = A.new_label();
 						const Label ArrayString = A.new_label();
 						const Label ArrayObject = A.new_label();
@@ -2525,10 +2633,20 @@ namespace VeroScript::AsmJit::JitNative
 						A.mov(x86::rax, x86::qword_ptr(x86::rdx,
 							static_cast<std::int32_t>(offsetof(
 								FTypedLoopNativeBinding, NativeData))));
-						A.mov(x86::eax, x86::dword_ptr(x86::rax, x86::r11, 2));
+						if (bCanCache)
+						{
+							A.lea(x86::rcx, x86::dword_ptr(x86::rax, x86::r11, 2));
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), x86::rcx);
+							A.mov(x86::eax, x86::dword_ptr(x86::rcx));
+						}
+						else
+						{
+							A.mov(x86::eax, x86::dword_ptr(x86::rax, x86::r11, 2));
+						}
 						A.inc(x86::r13);
 						NativeStackDepth = IndexResultDepth;
 						PushRax();
+						RecordGenericPush();
 						const Label Finish = A.new_label();
 						A.jmp(Finish);
 						A.bind(ArrayString);
@@ -2538,6 +2656,10 @@ namespace VeroScript::AsmJit::JitNative
 						A.movsxd(x86::r11, x86::r8d);
 						A.cmp(x86::r11, x86::r10);
 						A.jae(UseHelper);
+						if (bCanCache)
+						{
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), 0);
+						}
 						A.mov(x86::rax, x86::qword_ptr(x86::rdx,
 							static_cast<std::int32_t>(offsetof(
 								FTypedLoopNativeBinding, NativeData))));
@@ -2549,6 +2671,7 @@ namespace VeroScript::AsmJit::JitNative
 						A.inc(x86::r13);
 						NativeStackDepth = IndexResultDepth;
 						PushRax();
+						RecordGenericPush();
 						A.jmp(Finish);
 						A.bind(ArrayObject);
 						{
@@ -2566,6 +2689,10 @@ namespace VeroScript::AsmJit::JitNative
 								FTypedLoopNativeBinding, NativeSize))));
 						A.cmp(x86::r11, x86::r10);
 						A.jae(UseHelper);
+						if (bCanCache)
+						{
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), 0);
+						}
 						A.imul(x86::r11, x86::r11,
 							static_cast<std::uint32_t>(sizeof(FTypedLoopNativeObjectView)));
 						A.mov(x86::rax, x86::qword_ptr(x86::rdx,
@@ -2576,8 +2703,13 @@ namespace VeroScript::AsmJit::JitNative
 						A.inc(x86::r13);
 						NativeStackDepth = IndexResultDepth;
 						PushRax();
+						RecordGenericPush();
 						A.jmp(Finish);
 						A.bind(UseHelper);
+						if (bCanCache)
+						{
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), 0);
+						}
 						A.mov(x86::rcx, x86::r15);
 						A.mov(x86::r9d, Instruction.BytecodeOffset);
 						A.mov(x86::rax, reinterpret_cast<std::uint64_t>(
@@ -2589,11 +2721,26 @@ namespace VeroScript::AsmJit::JitNative
 							static_cast<std::int32_t>(offsetof(FTypedLoopNativeContext, Scratch))));
 						NativeStackDepth = IndexResultDepth;
 						PushRax();
+						RecordGenericPush();
 						A.bind(Finish);
+						if (bCanCache)
+						{
+							CachedArraySlot = ArraySlot;
+							CachedIndexSlot = IndexSlot;
+						}
 						break;
 					}
 				case EOpcode::SetIndex:
 					{
+						const std::uint16_t IndexSlot = NativeStackDepth >= 2u
+							? GetStackSlotSource(NativeStackDepth - 2u)
+							: static_cast<std::uint16_t>(0xFFFFu);
+						const std::uint16_t ArraySlot = NativeStackDepth >= 3u
+							? GetStackSlotSource(NativeStackDepth - 3u)
+							: static_cast<std::uint16_t>(0xFFFFu);
+						const bool bCacheHit = ArraySlot != 0xFFFFu && IndexSlot != 0xFFFFu
+							&& ArraySlot == CachedArraySlot && IndexSlot == CachedIndexSlot;
+						const bool bCanCache = !bCacheHit && ArraySlot != 0xFFFFu && IndexSlot != 0xFFFFu;
 						PopRax();
 						A.mov(x86::r9d, x86::eax);
 						PopRax();
@@ -2601,6 +2748,37 @@ namespace VeroScript::AsmJit::JitNative
 						PopRax();
 						A.mov(x86::rdx, x86::rax);
 						const std::size_t SetIndexResultDepth = NativeStackDepth;
+						if (bCacheHit)
+						{
+							const Label UseHelper = A.new_label();
+							const Label Complete = A.new_label();
+							A.mov(x86::rcx, x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset));
+							A.test(x86::rcx, x86::rcx);
+							A.jz(UseHelper);
+							A.mov(x86::dword_ptr(x86::rcx), x86::r9d);
+							A.inc(x86::r14);
+							A.mov(x86::rax, x86::rdx);
+							NativeStackDepth = SetIndexResultDepth;
+							PushRax();
+							SetStackSlotSource(NativeStackDepth - 1u, ArraySlot);
+							A.jmp(Complete);
+							A.bind(UseHelper);
+							A.mov(x86::rcx, x86::r15);
+							A.mov(x86::eax, Instruction.BytecodeOffset);
+							A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
+							A.mov(x86::rax, reinterpret_cast<std::uint64_t>(
+								&TypedLoopNativeSetIndexI32));
+							A.call(x86::rax);
+							A.test(x86::eax, x86::eax);
+							A.jnz(Epilogue);
+							A.mov(x86::rax, x86::qword_ptr(x86::r15,
+								static_cast<std::int32_t>(offsetof(FTypedLoopNativeContext, Scratch))));
+							NativeStackDepth = SetIndexResultDepth;
+							PushRax();
+							RecordGenericPush();
+							A.bind(Complete);
+							break;
+						}
 						const Label UseHelper = A.new_label();
 						const Label DirectArray = A.new_label();
 						const Label Complete = A.new_label();
@@ -2633,13 +2811,27 @@ namespace VeroScript::AsmJit::JitNative
 						A.mov(x86::rax, x86::qword_ptr(x86::rdx,
 							static_cast<std::int32_t>(offsetof(
 								FTypedLoopNativeBinding, NativeData))));
-						A.mov(x86::dword_ptr(x86::rax, x86::r11, 2), x86::r9d);
+						if (bCanCache)
+						{
+							A.lea(x86::rcx, x86::dword_ptr(x86::rax, x86::r11, 2));
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), x86::rcx);
+							A.mov(x86::dword_ptr(x86::rcx), x86::r9d);
+						}
+						else
+						{
+							A.mov(x86::dword_ptr(x86::rax, x86::r11, 2), x86::r9d);
+						}
 						A.inc(x86::r14);
 						A.mov(x86::rax, x86::rdx);
 						NativeStackDepth = SetIndexResultDepth;
 						PushRax();
+						SetStackSlotSource(NativeStackDepth - 1u, ArraySlot);
 						A.jmp(Complete);
 						A.bind(UseHelper);
+						if (bCanCache)
+						{
+							A.mov(x86::qword_ptr(x86::rsp, CachedArrayElemPtrOffset), 0);
+						}
 						A.mov(x86::rcx, x86::r15);
 						A.mov(x86::eax, Instruction.BytecodeOffset);
 						A.mov(x86::qword_ptr(x86::rsp, 32), x86::rax);
@@ -2652,12 +2844,23 @@ namespace VeroScript::AsmJit::JitNative
 							static_cast<std::int32_t>(offsetof(FTypedLoopNativeContext, Scratch))));
 						NativeStackDepth = SetIndexResultDepth;
 						PushRax();
+						RecordGenericPush();
 						A.bind(Complete);
+						if (bCanCache)
+						{
+							CachedArraySlot = ArraySlot;
+							CachedIndexSlot = IndexSlot;
+						}
+						else
+						{
+							InvalidateArrayElemCache();
+						}
 						break;
 					}
 				case EOpcode::CallMethod:
 				case EOpcode::CallBoundMethod:
 					{
+						InvalidateArrayElemCache();
 						if (Instruction.FieldMethodIndex != 0xFFFFu)
 						{
 							if (Instruction.ArgumentCount == 1u)
@@ -2885,11 +3088,13 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::Jmp:
 					{
+						InvalidateArrayElemCache();
 						BranchTo(Instruction);
 						continue;
 					}
 				case EOpcode::JmpIfFalse:
 					{
+						InvalidateArrayElemCache();
 						PopRax();
 						A.test(x86::eax, x86::eax);
 						const Label Fallthrough = A.new_label();
@@ -2900,6 +3105,7 @@ namespace VeroScript::AsmJit::JitNative
 					}
 				case EOpcode::JmpIfLocalGeImm:
 					{
+						InvalidateArrayElemCache();
 						const Label Fallthrough = A.new_label();
 						const Label Unsigned = A.new_label();
 						JumpIfInstructionU32(Index, Unsigned);

@@ -49,5 +49,19 @@
   "No VeroScript Runtime for version {0} was found on PATH.": "Aucun Runtime VeroScript de version {0} n’a été trouvé dans PATH.",
   "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "Le Runtime VeroScript situé dans {0} indique la version {1}. La version {2} est requise.",
   "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "Impossible d’utiliser le Runtime VeroScript situé dans {0} (version {1}). La version {2} est requise. {3}",
-  "Unknown": "Inconnue"
+  "Unknown": "Inconnue",
+  "{0}: expected a string without NUL.": "{0} : chaîne sans caractère NUL attendue.",
+  "{0}: expected an array of strings.": "{0} : tableau de chaînes attendu.",
+  "{0}: expected a boolean.": "{0} : valeur booléenne attendue.",
+  "Unresolved variable: {0}": "Variable non résolue : {0}",
+  "A path must not be empty.": "Un chemin ne doit pas être vide.",
+  "env: expected an object of strings.": "env : objet de chaînes attendu.",
+  "Invalid environment variable name.": "Nom de variable d’environnement invalide.",
+  "Use VeroScript path settings instead of {0}.": "Utilisez les paramètres de chemin VeroScript au lieu de {0}.",
+  "predefinedMacros: expected an array.": "predefinedMacros : tableau attendu.",
+  "Invalid predefined macro.": "Macro prédéfinie invalide.",
+  "Invalid or duplicate predefined macro: {0}": "Macro prédéfinie invalide ou en double : {0}",
+  "backend: expected vm, mixed or jit.": "backend : vm, mixed ou jit attendu.",
+  "workspaceFolder requires an owning workspace folder.": "workspaceFolder nécessite un dossier d’espace de travail propriétaire.",
+  "{0}: expected an integer in {1}..{2}.": "{0} : entier compris entre {1} et {2} attendu."
 }

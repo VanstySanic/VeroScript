@@ -260,6 +260,60 @@ int main()
 		Send(EEventType::PointerUp);
 		Require(BackgroundClicks == 0, "new modal prevents background click before its first layout");
 		Update();
+
+		// GUI-06 + GUI-12 in real RmlUi: Modal InitialFocus/DefaultAction/CancelAction + focus ToolTip.
+		{
+			auto Dialog = Make(EControlKind::Popup, 220, 140);
+			auto FirstBtn = Make(EControlKind::Button, 80, 28);
+			auto Preferred = Make(EControlKind::Button, 80, 28);
+			auto CancelBtn = Make(EControlKind::Button, 80, 28);
+			auto Tip = Make(EControlKind::ToolTip, 120, 24);
+			auto TipOpt = Tip->GetControlOptions();
+			TipOpt.bAutoOpen = true;
+			TipOpt.bOpenOnFocus = true;
+			auto DlgOpt = Dialog->GetControlOptions();
+			DlgOpt.bModal = true;
+			DlgOpt.bDismissOnEscape = true;
+			DlgOpt.Placement = FControlOptions::EPlacement::Center;
+			int DefaultClicks = 0, CancelClicks = 0;
+			Require(Dialog->SetControlOptions(DlgOpt, Error) && Tip->SetControlOptions(TipOpt, Error) &&
+			        Tip->Set(EProperty::Text, std::string("Confirm action"), Error) &&
+			        Tip->Set(EProperty::HitTest, EHitTestMode::None, Error) &&
+			        Preferred->AddChild(Tip, Error) &&
+			        Preferred->SetControlCallback([&](const FControlChange&, std::string&) { ++DefaultClicks; return true; }, Error) &&
+			        CancelBtn->SetControlCallback([&](const FControlChange&, std::string&) { ++CancelClicks; return Dialog->SetFloatingOpen(false, Error); }, Error) &&
+			        Dialog->SetChildren({FirstBtn, Preferred, CancelBtn}, Error) &&
+			        Dialog->SetInitialFocus(Preferred, Error) &&
+			        Dialog->SetDefaultAction(Preferred, Error) &&
+			        Dialog->SetCancelAction(CancelBtn, Error) &&
+			        Root->SetChildren({Background, Dialog}, Error), Error.c_str());
+			Update();
+			Require(Context->SetFocus(Background, Error) && Dialog->SetFloatingOpen(true, Error), Error.c_str());
+			Update();
+			Require(Context->GetFocus() == Preferred, "RmlUi modal did not focus InitialFocus via SetFloatingOpen");
+			Update();
+			Require(Tip->GetControlOptions().bOpen && Preferred->ResolveDescription() == "Confirm action",
+			    "RmlUi focus ToolTip did not open on modal InitialFocus");
+			// First Escape dismisses the open focus ToolTip while keeping the dialog open and focus on Preferred.
+			Platform::FEvent Esc;
+			Esc.WindowId = 1;
+			Esc.Type = EEventType::KeyDown;
+			Esc.Key = Platform::EKey::Escape;
+			bool bEscHandled = false;
+			Require(Context->ProcessEvent(Esc, bEscHandled, Error) && bEscHandled &&
+			        !Tip->GetControlOptions().bOpen && Dialog->GetControlOptions().bOpen &&
+			        Context->GetFocus() == Preferred && CancelClicks == 0,
+			    "first Escape did not dismiss focus ToolTip without closing modal");
+			Update();
+			// Second Escape cancels the modal via CancelAction (takes priority over raw dismiss) and restores focus.
+			bEscHandled = false;
+			Require(Context->ProcessEvent(Esc, bEscHandled, Error) && bEscHandled && CancelClicks == 1 &&
+			        !Dialog->GetControlOptions().bOpen,
+			    "RmlUi modal Escape did not fire CancelAction once");
+			Update();
+			Require(Context->GetFocus() == Background && !Tip->GetControlOptions().bOpen,
+			    "closing modal did not restore focus or close focus ToolTip");
+		}
 		Require(Context->Close(Error), "close");
 		std::cout << "Modal focus, stacking, dismissal, suppression and popup placement passed\n";
 		return 0;

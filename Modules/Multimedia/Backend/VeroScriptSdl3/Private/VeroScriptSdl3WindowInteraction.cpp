@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptSdl3Platform.h"
+#if defined(_WIN32)
+#include "VeroScriptSdl3Win32.h"
+#endif
+#include <cmath>
 
 namespace VeroScript::Sdl3
 {
@@ -211,6 +215,159 @@ namespace VeroScript::Sdl3
 	bool FWindow::HasMouseCapture() const noexcept
 	{
 		return State->bCaptured.load();
+	}
+
+	bool FWindow::GetWindowState(Platform::EWindowState& Result, std::string& Error) const
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+		const SDL_WindowFlags Flags = SDL_GetWindowFlags(State->Retirement->Native);
+		if (Flags & SDL_WINDOW_FULLSCREEN)
+		{
+			Result = Platform::EWindowState::Fullscreen;
+		}
+		else if (Flags & SDL_WINDOW_MINIMIZED)
+		{
+			Result = Platform::EWindowState::Minimized;
+		}
+		else if (Flags & SDL_WINDOW_MAXIMIZED)
+		{
+			Result = Platform::EWindowState::Maximized;
+		}
+		else
+		{
+			Result = Platform::EWindowState::Normal;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool FWindow::Maximize(std::string& Error)
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+		if (!SDL_MaximizeWindow(State->Retirement->Native))
+		{
+			return SdlError("maximize window", Error);
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool FWindow::Restore(std::string& Error)
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+		if (!SDL_RestoreWindow(State->Retirement->Native))
+		{
+			return SdlError("restore window", Error);
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool FWindow::SetFullscreen(bool bFullscreen, std::string& Error)
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+		if (!SDL_SetWindowFullscreen(State->Retirement->Native, bFullscreen))
+		{
+			return SdlError("set window fullscreen", Error);
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool FWindow::GetDisplayScale(double& Scale, std::string& Error) const
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+		const double Value = SDL_GetWindowDisplayScale(State->Retirement->Native);
+		if (!std::isfinite(Value) || Value <= 0)
+		{
+			return SdlError("query display scale", Error);
+		}
+		Scale = Value;
+		Error.clear();
+		return true;
+	}
+
+	bool FWindow::SetMenuBar(const std::vector<Platform::FMenuItem>& Items, std::string& Error)
+	{
+		if (!State->Check(Error) || !Platform::ValidateMenuItems(Items, Error))
+		{
+			return false;
+		}
+#if defined(_WIN32)
+		const auto* Driver = SDL_GetCurrentVideoDriver();
+		if (!Driver || SDL_strcmp(Driver, "windows") != 0)
+		{
+			Error = "platform.unsupported_menu_bar: native menu bar requires windows video driver";
+			return false;
+		}
+		// Tear down any prior menu bar before installing the new one.
+		DestroyWin32MenuBar(State->Retirement->MenuBar);
+		if (Items.empty())
+		{
+			Error.clear();
+			return true;
+		}
+		auto Queue = State->MenuQueue;
+		auto Runtime = State->Runtime;
+		auto MenuBar = CreateWin32MenuBar(
+			State->Retirement->Native, State->Id, Items,
+			[Queue = std::move(Queue), Runtime = std::move(Runtime)](std::uint64_t WindowId, const std::string& ItemId)
+			{
+				if (Queue && Queue->bAlive.load())
+				{
+					std::lock_guard<std::mutex> Lock(Queue->Mutex);
+					if (Queue->bAlive.load())
+					{
+						Queue->Activations.push_back({WindowId, ItemId});
+					}
+				}
+				if (Runtime && Runtime->WakeEventType)
+				{
+					SDL_Event Wake{};
+					Wake.type = Runtime->WakeEventType;
+					SDL_PushEvent(&Wake);
+				}
+			},
+			Error);
+		if (!MenuBar)
+		{
+			return false;
+		}
+		State->Retirement->MenuBar = std::move(MenuBar);
+		Error.clear();
+		return true;
+#else
+		Error = "platform.unsupported_menu_bar: native menu bar is unavailable on this platform";
+		return false;
+#endif
+	}
+
+	bool FWindow::ClearMenuBar(std::string& Error)
+	{
+		if (!State->Check(Error))
+		{
+			return false;
+		}
+#if defined(_WIN32)
+		DestroyWin32MenuBar(State->Retirement->MenuBar);
+#endif
+		Error.clear();
+		return true;
 	}
 
 	bool SDLCALL WatchWindowLifecycle(void* UserData, SDL_Event* Event) noexcept

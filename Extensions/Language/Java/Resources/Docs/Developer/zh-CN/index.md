@@ -22,7 +22,7 @@
 
 ## 打包与发行登记
 
-- `Java` 在 `Resources/Tools/Packaging/veroscript_products.py` 中登记于 `LANGUAGE_DISTRIBUTIONS`（全仓第 40 项正式业务）与 `MOBILE_EXCLUSIONS`。
+- `Java` 在 `Resources/Tools/Packaging/veroscript_products.py` 中登记于 `LANGUAGE_DISTRIBUTIONS`（全仓 48 项登记业务之一）与 `MOBILE_EXCLUSIONS`。
 - 通过 `Extensions/Language/Java/Resources/Tools/Packaging/package_java.py` 生成桌面 SDK 与 `VeroScriptJavaTools` 归档，并通过 `verify_bound_interop` 核验绑定的 Interop 元数据。
 
 ---

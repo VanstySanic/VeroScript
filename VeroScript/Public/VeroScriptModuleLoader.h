@@ -58,6 +58,14 @@ namespace VeroScript
 		{
 			bAllowProjectWideAccess = bAllow;
 		}
+		void SetMaxParallelCompileThreads(std::size_t Threads)
+		{
+			MaxParallelCompileThreads = Threads;
+		}
+		std::size_t GetParallelCompiledModules() const
+		{
+			return ParallelCompiledModules;
+		}
 		// Prepend a stdlib search root before built-in executable/cwd/source paths.
 		void AddStdlibSearchRoot(std::string Path);
 		// CLI/embed `-D` macros (`NAME` or `NAME=value`) for preprocess.
@@ -141,7 +149,12 @@ namespace VeroScript
 
 	private:
 		struct FPreparedModule;
+		struct FPreParsedModule;
 		struct FAnalysisLoad;
+
+		void PreParseIndependentLeafModules();
+		void PreParseReadyImportSiblings(const std::vector<FImportDecl>& PendingImports);
+		bool LexDeferredPreparedModules();
 
 		void ResetLoadState();
 		void BeginModuleAnalysis();
@@ -272,6 +285,10 @@ namespace VeroScript
 		bool bImplicitMacroInterfacesReady = false;
 		bool bAllowCircularImports = true;
 		bool bAllowProjectWideAccess = false;
+		std::size_t MaxParallelCompileThreads = 0;
+		std::size_t ParallelCompiledModules = 0;
+		std::unordered_map<std::string, std::shared_ptr<FPreParsedModule>> PreParsedModules;
+		std::vector<std::string> DeferredLexIdentities;
 		bool bHasError = false;
 		FScriptError Error;
 		std::vector<FScriptError> Diagnostics;

@@ -1,6 +1,6 @@
 # Littéraux
 
-Un littéral est une valeur écrite directement dans le code source. VeroScript prend en charge les littéraux entiers, à virgule flottante, caractère, chaîne, chaîne large, booléen et `nullptr`.
+Un littéral est une valeur écrite directement dans le code source. VeroScript prend en charge les littéraux entiers, à virgule flottante, caractère, chaîne, chaîne brute, chaîne large, booléen et nul (`null` / `nullptr`).
 
 ## Littéraux entiers
 
@@ -80,7 +80,7 @@ string quoted = "say \"hello\"";
 
 Un échappement inconnu ou incomplet est une erreur de compilation. Les échappements Unicode refusent les substituts et les valeurs supérieures à `U+10FFFF`. `string` est une séquence d'octets avec longueur : les textes source et API utilisent UTF-8, mais `\0` et `\xNN` peuvent produire un NUL incorporé ou des octets arbitraires. Une valeur `string` n'est donc pas forcément un UTF-8 valide. `wstring` est une séquence d'unités UTF-16 avec longueur. Une conversion UTF-8/UTF-16 explicite signale une entrée invalide sans la remplacer silencieusement.
 
-Les littéraux de chaîne ne peuvent pas s'étendre sur les lignes source. `string` et `wstring` sont de types différents et ne peuvent pas être mélangés directement ; utilisez une conversion explicite si nécessaire.
+Les littéraux de chaîne ordinaire (`"..."`) et large (`L"..."`) ne peuvent pas s'étendre sur plusieurs lignes source. Les chaînes UTF-8 brutes (`r"..."`) conservent les barres obliques inverses et les sauts de ligne sans échappement et peuvent s'étendre sur plusieurs lignes (fermées au premier `"` suivant, sans délimiteur personnalisé ni forme large) ; voir [Syntaxe de base](basic-syntax.md). `string` et `wstring` sont de types différents et ne peuvent pas être mélangés directement ; utilisez une conversion explicite si nécessaire.
 
 Les initialisations entre accolades des tableaux, maps, sets et types explicites peuvent contenir une virgule finale, par exemple `{1, 2,}` ou `{'A': 1,}`. Une initialisation vide reste `{}`. Une virgule initiale, une double virgule ou une virgule finale dans les arguments d'une fonction est refusée.
 
@@ -93,7 +93,7 @@ bool enabled = true;
 bool finished = false;
 ```
 
-`nullptr` représente un handle d’objet nul ou une valeur d’exécution nulle. Il est couramment utilisé avec des objets de classe et des valeurs d'exécution nullables :
+`null` et `nullptr` sont deux mots-clés réservés synonymes représentant un handle d’objet nul ou une valeur d’exécution nulle. Tout code plus ancien utilisant `null` comme identifiant doit le renommer. Ils sont couramment utilisés avec des objets de classe et des valeurs d'exécution nullables :
 
 ```VeroScript
 class Node

@@ -10,7 +10,7 @@ VeroScriptJson.h 提供連結 VeroScript::Json 的獨立 C++17 資料 API，不�
 
 FReader::Feed 傳回消費位元組數，須保留並重交未消費尾段，逐個讀取 EventReady，標記最後區塊後處理至 Done。非最終 `1` 接 `2 ` 形成數字 `12`。Visit 同步派發；false 在目前事件後暫停且不重送，例外進入 Failed，須 reset。visitor/work 僅於本次呼叫借用。FWriter::Write 以 bAccepted 表示接收，接收後只能 Resume，不重交事件。`0 + NeedOutput` 是正常背壓，`0 + Progress` 為錯誤。Finish 可暫停且完成後可重複呼叫；串流保留順序，排序輸出用 DOM TryWrite。
 
-VS::Json::limits/parse_options/write_options 按值複製，修改取回的 limits 後以 set_limits 提交。限制包含 input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units 及 setter，數量為非負 int64，提高 depth 也不能超過 256。duplicate_keys 為 0 Reject、1 KeepFirst、2 KeepLast、3 ReportAll（僅 reader/SAX）。另有 allow_leading_bom、pretty/sort_keys/indent（0–16）。入口為 parse_with_options、try_parse_with_options、write_with_options、make_reader_with_options、make_writer_with_options。
+VS::Json::limits/parse_options/write_options 按值複製，修改取回的 limits 後以 set_limits 提交。限制包含 input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units 及 setter，數量為非負 int64，提高 depth 也不能超過 256。duplicate_keys 為 0 Reject、1 KeepFirst、2 KeepLast、3 ReportAll（ReportAll 僅限 reader/SAX，KeepFirst/KeepLast 僅限 DOM，串流 FReader 會在第一個事件前拒絕，且 TokenBytes 涵蓋數字的首位字元，JSON-01）。另有 allow_leading_bom、pretty/sort_keys/indent（0–16）。入口為 parse_with_options、try_parse_with_options、write_with_options、make_reader_with_options、make_writer_with_options。
 
 非擲錯函式包含 try_parse、try_write、try_write_with_options、try_number、`try_from_string`、`try_from_double`、try_compile_pointer、try_as_int64/uint64/double/double_exact/bool/string、try_resolve、try_patch、try_merge_patch。結果參考在最後的 error 參考之前，選項變體依公開宣告。一般資料錯誤傳回 false、保留結果並提交 VS::Json::error；取消或無法交付包裝物件仍使 native 呼叫失敗。錯誤存取為 code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation。
 
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

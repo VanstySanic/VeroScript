@@ -48,7 +48,7 @@ VM 選擇獨立於 `ExecutionBackend` 與 JIT。`FSessionOptions.VmBackendPath` 
 除 C++、Android 與 iOS 原生宿主外，行動端嵌入亦支援以下宿主語言：
 
 - **C# / MAUI**：[Android 與 iOS 上的 C# / MAUI](../../../../../../../Language/CSharp/Resources/Docs/User/zh-TW/mobile.md)（面向 `net10.0-android` 與 `net10.0-ios` 的 `VeroScript.CSharp`）。
-- **Python**：[Android 與 iOS 上的 Python](../../../../../../../Language/Python/Resources/Docs/User/zh-TW/mobile.md)（CPython 3.13/3.14 行動端嵌入 SDK）。
+- **Python**：[Android 與 iOS 上的 Python](../../../../../../../Language/Python/Resources/Docs/User/zh-TW/mobile.md)（CPython 3.13/3.14/3.15 行動端嵌入 SDK）。
 - **JavaScript / TypeScript、Lua、Rust 與 Visual Basic**：[語言配接模組](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md)（基於 `veroscript-react-native` 的 [JavaScript](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md#typescript)、靜態 CMake 的 [Lua](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md#lua)、`veroscript-sys` 的 [Rust](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md#rust) 與 `net10.0-android` / `net10.0-ios` 的 [Visual Basic](../../../../../../../../Resources/Docs/User/zh-TW/toolchain/source-adapters.md#visual-basic)）。
 - **Java**：桌面 Java SDK 不屬於行動端發行物；Android 請使用 [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/zh-TW/index.md)，iOS 無 JVM 執行環境。
 

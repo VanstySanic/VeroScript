@@ -67,7 +67,7 @@ namespace VeroScript::NetworkBinding
 				}
 				auto Options = WithOptions ? Object<O>(C, 2) : O{};
 				Options.Request.Url = String(C, 1);
-				Options.Service = HttpClientBackend(S, C, Options.BackendId, E);
+				Options.Service = HttpClientBackend(S, C, Options.BackendId, E, &Options.BackendId);
 				if (!Options.Service) return false;
 				Network::FError Failure;
 				auto Value = Http::FSseClient::Connect(Context(Owner), std::move(Options), Failure);

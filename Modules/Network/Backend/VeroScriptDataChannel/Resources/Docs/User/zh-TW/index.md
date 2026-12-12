@@ -16,7 +16,7 @@
 
 連線建立後呼叫 `path()`。傳回值 `1` 代表直連（包含利用 STUN 找到的直連），`2` 代表中繼，`0` 代表路徑未知。連線復原和傳送容量管理請參閱 [P2P 指南](../../../../../../VeroScriptP2P/Resources/Docs/User/zh-TW/index.md)。
 
-P2P 和 DataChannel 是桌面平台的套件。原生模組與 SDK 整合測試已在 Windows x64、WoW64 下的 Windows x86、WSL 中的 AlmaLinux 9.6 x64，以及 macOS x64（Intel）實際執行。Windows x64 和 x86 的候選套件也通過了安裝、CLI 與 LSP 檢查。Windows ARM64 已通過交叉建置、SDK 連結及封存檢查。Windows ARM64、Apple Silicon 和其餘桌面架構的裝置執行仍待驗證。STUN 與 TURN 測試使用本機服務，透過網際網路 NAT 的部署尚未驗證。 這些結果僅適用於實際測試過的建置。
+P2P 和 DataChannel 預設作為桌面平台套件發布，0.6.1 另提供可選的 Android 與 iOS 行動 SDK（見下文）。原生模組與 SDK 整合測試已在 Windows x64、WoW64 下的 Windows x86、WSL 中的 AlmaLinux 9.6 x64，以及 macOS x64（Intel）實際執行。Windows x64 和 x86 的候選套件也通過了安裝、CLI 與 LSP 檢查。Windows ARM64 已通過交叉建置、SDK 連結及封存檢查。Windows ARM64、Apple Silicon 和其餘桌面架構的裝置執行仍待驗證。STUN 與 TURN 測試使用本機服務，透過網際網路 NAT 的部署尚未驗證。 這些結果僅適用於實際測試過的建置。
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 CMake 目標會帶入 P2P SDK 相依項目。部署時，請確保處理程序可載入已安裝的 DataChannel 共用程式庫及其執行階段相依項目。只有宿主也要載入指令碼繫結時，才需使用相關的繫結元件。
+
+## 行動端可選 SDK 支援（0.6.1）
+
+DataChannel 現亦提供正式的 Android 與 iOS 可選行動 SDK（`MOBILE-01`，在基礎行動 SDK 中預設關閉），包含 Android 16 KiB 頁對齊 ABI 與 iOS 實機/模擬器切片。
 
 <!-- docs-navigation -->
 

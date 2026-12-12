@@ -65,12 +65,14 @@ The Python group owns the PEP 517 project in `Extensions/Language/Python/pyproje
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## Distribution metadata audits
 
 The wheel and source distribution `Requires-Python` bounds must match the entire declared matrix, currently `>=3.11,<3.16`. Every supplied artifact is checked even during partial publication. Windows extension suffixes must match `win32`, `win_amd64` or `win_arm64` and the selected CPython ABI. A macOS wheel’s minimum-version tag must cover the minimum OS required by both its extension and bundled Interop library. Cross assembly preserves the configured compiler, toolchain, generator platform and deployment settings and checks target CPython headers before compiling the extension.
+
+Desktop and cross-built wheels also embed `veroscript/interop-identity.json` (or `.dist-info/veroscript-interop.json`, `REL-05`) recording `schemaVersion`, `abiVersion`, `nativeVersion`, `target`, and `interopSha256`. Release verification checks that the bundled Interop binary's exported ABI, native version, target, and SHA-256 digest exactly match this metadata.
 
 <!-- docs-navigation -->
 

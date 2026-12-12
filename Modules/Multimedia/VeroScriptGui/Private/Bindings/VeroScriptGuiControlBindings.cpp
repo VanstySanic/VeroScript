@@ -4,6 +4,7 @@
 #include "VeroScriptGuiContext.h"
 #include "VeroScriptGuiScriptInternal.h"
 #include <string_view>
+#include <unordered_set>
 
 namespace VeroScript::Gui::ScriptBindings
 {
@@ -21,6 +22,45 @@ namespace VeroScript::Gui::ScriptBindings
 			const int Order = std::get<std::string>(Call.Args[0]).compare(std::get<std::string>(Call.Args[1]));
 			Out = std::int32_t(Order < 0 ? -1 : Order > 0 ? 1
 			                                              : 0);
+			return true;
+		}, Error, true) ||
+		    !Member(Registry, Bridge->Types[0], "ContainsTextIgnoreCase", EHostMemberKind::StaticMethod, Bool,
+		        {String, String},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			const auto &Haystack = std::get<std::string>(Call.Args[0]);
+			const auto &Needle = std::get<std::string>(Call.Args[1]);
+			if (Needle.empty())
+			{
+				Out = true;
+				return true;
+			}
+			auto Lower = [](unsigned char C) -> unsigned char
+			{
+				return (C >= 'A' && C <= 'Z') ? static_cast<unsigned char>(C + ('a' - 'A')) : C;
+			};
+			const auto It = std::search(Haystack.begin(), Haystack.end(), Needle.begin(), Needle.end(),
+			    [&](char A, char B)
+			{
+				return Lower(static_cast<unsigned char>(A)) == Lower(static_cast<unsigned char>(B));
+			});
+			Out = (It != Haystack.end());
+			return true;
+		}, Error, true) ||
+		    !Member(Registry, Bridge->Types[0], "CharAt", EHostMemberKind::StaticMethod, String,
+		        {String, FNativeTypeDesc::Scalar(ENativeType::Int64)},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			const auto &Text = std::get<std::string>(Call.Args[0]);
+			const auto Index = std::get<std::int64_t>(Call.Args[1]);
+			if (Index < 0 || static_cast<std::size_t>(Index) >= Text.size())
+			{
+				Out = std::string();
+			}
+			else
+			{
+				Out = std::string(1, Text[static_cast<std::size_t>(Index)]);
+			}
 			return true;
 		}, Error, true))
 		{
@@ -318,7 +358,7 @@ namespace VeroScript::Gui::ScriptBindings
 		{
 			return false;
 		}
-		for (const auto *Name : {"GetControlChecked", "GetControlOpen"})
+		for (const auto *Name : {"GetControlChecked", "GetControlOpen", "GetControlIndeterminate"})
 		{
 			if (!Member(
 			        Registry, Bridge->Types[0], Name, EHostMemberKind::Method, Bool, {},
@@ -331,13 +371,104 @@ namespace VeroScript::Gui::ScriptBindings
 					return false;
 				}
 				const auto &Options = Widget->GetControlOptions();
-				Out = Name == "GetControlChecked" ? Options.bChecked : Options.bOpen;
+				Out = Name == "GetControlChecked" ? Options.bChecked
+				    : Name == "GetControlOpen"    ? Options.bOpen
+				                                  : Options.bIndeterminate;
 				return true;
 			},
 			        Error, true))
 			{
 				return false;
 			}
+		}
+		if (!Member(
+		        Registry, Bridge->Types[0], "SetControlTriState", EHostMemberKind::Method, Void, {Bool, Bool},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			Options.bThreeState = std::get<bool>(Call.Args[1]);
+			Options.bIndeterminate = std::get<bool>(Call.Args[2]);
+			return Widget->SetControlOptions(std::move(Options), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "SetToolTipOpenOnFocus", EHostMemberKind::Method, Void, {Bool},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			Options.bOpenOnFocus = std::get<bool>(Call.Args[1]);
+			return Widget->SetControlOptions(std::move(Options), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetToolTipOpenOnFocus", EHostMemberKind::Method, Bool, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->GetControlOptions().bOpenOnFocus;
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "SetDescription", EHostMemberKind::Method, Void, {String},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			return Widget->SetDescription(std::get<std::string>(Call.Args[1]), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetDescription", EHostMemberKind::Method, String, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->GetDescription();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "ResolveDescription", EHostMemberKind::Method, String, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->ResolveDescription();
+			return true;
+		},
+		        Error, true))
+		{
+			return false;
 		}
 		for (const auto *Name : {"Activate", "FocusControl"})
 		{
@@ -394,6 +525,392 @@ namespace VeroScript::Gui::ScriptBindings
 			return false;
 		}
 		const auto Int64 = FNativeTypeDesc::Scalar(ENativeType::Int64);
+		const auto NativeWidget = FNativeTypeDesc::Host(TypeNames[0]);
+		if (!Member(
+		        Registry, Bridge->Types[0], "SetTabIndex", EHostMemberKind::Method, Void, {Bool, Int},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			if (std::get<bool>(Call.Args[1]))
+			{
+				Options.TabIndex = std::get<std::int32_t>(Call.Args[2]);
+			}
+			else
+			{
+				Options.TabIndex.reset();
+			}
+			return Widget->SetControlOptions(std::move(Options), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "HasTabIndex", EHostMemberKind::Method, Bool, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->GetControlOptions().TabIndex.has_value();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetTabIndex", EHostMemberKind::Method, Int, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->GetControlOptions().TabIndex.value_or(0);
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "SetLabelFor", EHostMemberKind::Method, Void, {String},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			Options.LabelFor = std::get<std::string>(Call.Args[1]);
+			return Widget->SetControlOptions(std::move(Options), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetLabelFor", EHostMemberKind::Method, String, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Out = Widget->GetControlOptions().LabelFor;
+			return true;
+		},
+		        Error, true))
+		{
+			return false;
+		}
+		for (const auto *RefName : {"LabelTarget", "InitialFocus", "DefaultAction", "CancelAction", "ContextMenu"})
+		{
+			const std::string Name(RefName);
+			if (!Member(
+			        Registry, Bridge->Types[0], "Set" + Name, EHostMemberKind::Method, Void, {NativeWidget},
+			        [Name](const auto &Call, auto &, auto &Failure)
+			{
+				const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+				if (!Widget)
+				{
+					Failure = "gui.widget_expired";
+					return false;
+				}
+				const auto &Handle = std::get<FHostObjectHandle>(Call.Args[1]);
+				auto Target = Handle ? Payload<FWidgetView>(Call.Args[1]).lock() : nullptr;
+				if (Name == "LabelTarget") return Widget->SetLabelTarget(std::move(Target), Failure);
+				if (Name == "InitialFocus") return Widget->SetInitialFocus(std::move(Target), Failure);
+				if (Name == "DefaultAction") return Widget->SetDefaultAction(std::move(Target), Failure);
+				if (Name == "CancelAction") return Widget->SetCancelAction(std::move(Target), Failure);
+				return Widget->SetContextMenu(std::move(Target), Failure);
+			},
+			        Error) ||
+			    !Member(
+			        Registry, Bridge->Types[0], "Get" + Name, EHostMemberKind::Method, NativeWidget, {},
+			        [Bridge, Name](const auto &Call, auto &Out, auto &Failure)
+			{
+				const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+				if (!Widget || Widget->IsDisposed())
+				{
+					Failure = "gui.widget_expired";
+					return false;
+				}
+				std::shared_ptr<FWidget> Target;
+				if (Name == "LabelTarget") Target = Widget->GetLabelTarget();
+				else if (Name == "InitialFocus") Target = Widget->GetInitialFocus();
+				else if (Name == "DefaultAction") Target = Widget->GetDefaultAction();
+				else if (Name == "CancelAction") Target = Widget->GetCancelAction();
+				else Target = Widget->GetContextMenu();
+				Out = Target ? Make(Bridge, 0, std::weak_ptr<FWidget>(Target)) : FValue(FHostObjectHandle{});
+				return true;
+			},
+			        Error, true))
+			{
+				return false;
+			}
+		}
+		const auto StringArray = FNativeTypeDesc::ArrayOf("string");
+		const auto ReadStrings = [](const FValue &Value)
+		{
+			std::vector<std::string> Result;
+			const auto &Array = std::get<FDynamicArrayHandle>(Value);
+			if (Array)
+			{
+				Result.reserve(Array->Elements.size());
+				for (const auto &Element : Array->Elements)
+				{
+					Result.push_back(std::get<std::string>(Element));
+				}
+			}
+			return Result;
+		};
+		if (!Member(
+		        Registry, Bridge->Types[0], "SetSelectionMode", EHostMemberKind::Method, Void, {Int},
+		        [Bridge](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Mode = std::get<std::int32_t>(Call.Args[1]);
+			if (Mode < 0 || Mode > static_cast<int>(ESelectionMode::Multiple))
+			{
+				Failure = "gui.invalid_selection_mode";
+				return false;
+			}
+			Bridge->Runtime().MultiSelections[Widget->GetIdentity()].SetMode(static_cast<ESelectionMode>(Mode));
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetSelectionMode", EHostMemberKind::Method, Int, {},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found == Bridge->Runtime().MultiSelections.end()
+			    ? static_cast<std::int32_t>(ESelectionMode::Single)
+			    : static_cast<std::int32_t>(Found->second.GetMode());
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "CommitSelection", EHostMemberKind::Method, Void,
+		        {StringArray, String, String},
+		        [Bridge, ReadStrings](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			Bridge->Runtime().MultiSelections[Widget->GetIdentity()].Commit(ReadStrings(Call.Args[1]),
+			    std::get<std::string>(Call.Args[2]), std::get<std::string>(Call.Args[3]));
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetSelectedKeyCount", EHostMemberKind::Method, Int64, {},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found == Bridge->Runtime().MultiSelections.end()
+			    ? std::int64_t(0)
+			    : static_cast<std::int64_t>(Found->second.GetSelectedKeys().size());
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetSelectedKeyAt", EHostMemberKind::Method, String, {Int64},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			const auto Index = std::get<std::int64_t>(Call.Args[1]);
+			if (Found == Bridge->Runtime().MultiSelections.end() || Index < 0 ||
+			    static_cast<std::size_t>(Index) >= Found->second.GetSelectedKeys().size())
+			{
+				Failure = "gui.invalid_index";
+				return false;
+			}
+			Out = Found->second.GetSelectedKeys()[static_cast<std::size_t>(Index)];
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetPrimarySelectedKey", EHostMemberKind::Method, String, {},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found == Bridge->Runtime().MultiSelections.end() ? std::string()
+			                                                       : Found->second.GetPrimarySelectedKey();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetFocusedSelectionKey", EHostMemberKind::Method, String, {},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found == Bridge->Runtime().MultiSelections.end() ? std::string() : Found->second.GetFocusedKey();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetAnchorSelectionKey", EHostMemberKind::Method, String, {},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found == Bridge->Runtime().MultiSelections.end() ? std::string() : Found->second.GetAnchorKey();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "IsKeySelected", EHostMemberKind::Method, Bool, {String},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Found = Bridge->Runtime().MultiSelections.find(Widget->GetIdentity());
+			Out = Found != Bridge->Runtime().MultiSelections.end() &&
+			    Found->second.IsSelected(std::get<std::string>(Call.Args[1]));
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "ReconcileSelection", EHostMemberKind::Method, Bool,
+		        {StringArray, StringArray},
+		        [Bridge, ReadStrings](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			const auto Logical = ReadStrings(Call.Args[1]);
+			const auto Blocked = ReadStrings(Call.Args[2]);
+			std::unordered_set<std::string> BlockedSet(Blocked.begin(), Blocked.end());
+			auto &Runtime = Bridge->Runtime();
+			Runtime.LastSelectionCandidate = Runtime.MultiSelections[Widget->GetIdentity()].Reconcile(
+			    Logical, [&](const std::string &Key) { return BlockedSet.count(Key) == 0; });
+			Out = Runtime.LastSelectionCandidate.bChanged;
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "ComputeSelectionCandidate", EHostMemberKind::Method, Bool,
+		        {String, Bool, Bool, StringArray, StringArray},
+		        [Bridge, ReadStrings](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget || Widget->IsDisposed())
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			FSelectionIntent Intent;
+			Intent.TargetKey = std::get<std::string>(Call.Args[1]);
+			Intent.bToggle = std::get<bool>(Call.Args[2]);
+			Intent.bRange = std::get<bool>(Call.Args[3]);
+			const auto Logical = ReadStrings(Call.Args[4]);
+			const auto Blocked = ReadStrings(Call.Args[5]);
+			std::unordered_set<std::string> BlockedSet(Blocked.begin(), Blocked.end());
+			auto &Runtime = Bridge->Runtime();
+			Runtime.LastSelectionCandidate = Runtime.MultiSelections[Widget->GetIdentity()].ComputeCandidate(
+			    Intent, Logical, [&](const std::string &Key) { return BlockedSet.count(Key) == 0; });
+			Out = Runtime.LastSelectionCandidate.bChanged;
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetCandidateKeyCount", EHostMemberKind::Method, Int64, {},
+		        [Bridge](const auto &, auto &Out, auto &)
+		{
+			Out = static_cast<std::int64_t>(Bridge->Runtime().LastSelectionCandidate.SelectedKeys.size());
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetCandidateKeyAt", EHostMemberKind::Method, String, {Int64},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto &Keys = Bridge->Runtime().LastSelectionCandidate.SelectedKeys;
+			const auto Index = std::get<std::int64_t>(Call.Args[1]);
+			if (Index < 0 || static_cast<std::size_t>(Index) >= Keys.size())
+			{
+				Failure = "gui.invalid_index";
+				return false;
+			}
+			Out = Keys[static_cast<std::size_t>(Index)];
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetCandidateFocusedKey", EHostMemberKind::Method, String, {},
+		        [Bridge](const auto &, auto &Out, auto &)
+		{
+			Out = Bridge->Runtime().LastSelectionCandidate.FocusedKey;
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "GetCandidateAnchorKey", EHostMemberKind::Method, String, {},
+		        [Bridge](const auto &, auto &Out, auto &)
+		{
+			Out = Bridge->Runtime().LastSelectionCandidate.AnchorKey;
+			return true;
+		},
+		        Error, true))
+		{
+			return false;
+		}
 		if (!Member(
 		        Registry, Bridge->Types[0], "SetTextSelection", EHostMemberKind::Method, Void, {Int64, Int64},
 		        [](const auto &Call, auto &, auto &Failure)
@@ -406,6 +923,55 @@ namespace VeroScript::Gui::ScriptBindings
 			}
 			return Widget->SetTextSelection(std::get<std::int64_t>(Call.Args[1]),
 			    std::get<std::int64_t>(Call.Args[2]), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "ConfigureGridTracks", EHostMemberKind::Method, Void,
+		        {String, String, String},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			const auto &ColSpec = std::get<std::string>(Call.Args[1]);
+			const auto &RowSpec = std::get<std::string>(Call.Args[2]);
+			const auto &BpSpec = std::get<std::string>(Call.Args[3]);
+			Options.ColumnTracks.clear();
+			Options.RowTracks.clear();
+			Options.ResponsiveBreakpoints.clear();
+			if (!ColSpec.empty() && !ParseGridTracks(ColSpec, Options.ColumnTracks, Failure))
+			{
+				return false;
+			}
+			if (!RowSpec.empty() && !ParseGridTracks(RowSpec, Options.RowTracks, Failure))
+			{
+				return false;
+			}
+			if (!BpSpec.empty() && !ParseGridBreakpoints(BpSpec, Options.ResponsiveBreakpoints, Failure))
+			{
+				return false;
+			}
+			return Widget->SetControlOptions(std::move(Options), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[0], "SetGridSpan", EHostMemberKind::Method, Void, {Int64, Int64},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+			if (!Widget)
+			{
+				Failure = "gui.widget_expired";
+				return false;
+			}
+			auto Options = Widget->GetControlOptions();
+			Options.ColumnSpan = std::get<std::int64_t>(Call.Args[1]);
+			Options.RowSpan = std::get<std::int64_t>(Call.Args[2]);
+			return Widget->SetControlOptions(std::move(Options), Failure);
 		},
 		        Error))
 		{

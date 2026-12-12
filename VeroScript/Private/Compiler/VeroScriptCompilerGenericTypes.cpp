@@ -676,6 +676,7 @@ namespace VeroScript
 			ReportErrorId("diag.internal_error_generic_function_type_arity_mismatch", Location);
 			return false;
 		}
+		const FNativeTypeArgumentScope NativeArguments(*this, ConcreteTypes, Function.ModulePath);
 		if (!CheckGenericFunctionBounds(Function, ConcreteTypes, Location))
 		{
 			return false;

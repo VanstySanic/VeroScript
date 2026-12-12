@@ -113,6 +113,94 @@ namespace VeroScript::Sdl3
 			{
 				return Lease(*Registration, Service->AttachWindow(O, E), E);
 			}
+			bool ShowFileDialog(std::uint64_t WindowId, const Platform::FFileDialogOptions& O,
+			                    std::uint64_t& RequestId, std::string& E) override
+			{
+				return Service->ShowFileDialog(WindowId, O, RequestId, E);
+			}
+			bool PollFileDialogResult(Platform::FFileDialogResult& Result, bool& bAvailable, std::string& E) override
+			{
+				return Service->PollFileDialogResult(Result, bAvailable, E);
+			}
+			bool CancelFileDialogRequests(std::uint64_t WindowId, std::string& E) override
+			{
+				return Service->CancelFileDialogRequests(WindowId, E);
+			}
+			bool HasClipboardFormat(Platform::EClipboardFormat Format, bool& bAvailable, std::string& E) override
+			{
+				return Service->HasClipboardFormat(Format, bAvailable, E);
+			}
+			bool SetClipboardPng(const std::vector<std::uint8_t>& PngBytes, std::string& E) override
+			{
+				return Service->SetClipboardPng(PngBytes, E);
+			}
+			bool GetClipboardPng(std::vector<std::uint8_t>& PngBytes, std::string& E) override
+			{
+				return Service->GetClipboardPng(PngBytes, E);
+			}
+			bool SetClipboardFiles(const std::vector<std::string>& Paths, std::string& E) override
+			{
+				return Service->SetClipboardFiles(Paths, E);
+			}
+			bool GetClipboardFiles(std::vector<std::string>& Paths, std::string& E) override
+			{
+				return Service->GetClipboardFiles(Paths, E);
+			}
+			bool GetSystemTheme(Platform::ESystemTheme& Result, std::string& E) const override
+			{
+				return Service->GetSystemTheme(Result, E);
+			}
+			bool GetAccessibilityPreferences(Platform::FAccessibilityPreferences& Result, std::string& E) const override
+			{
+				return Service->GetAccessibilityPreferences(Result, E);
+			}
+			bool OpenLocalFile(const std::string& Path, std::string& E) override
+			{
+				return Service->OpenLocalFile(Path, E);
+			}
+			bool RevealLocalFile(const std::string& Path, std::string& E) override
+			{
+				return Service->RevealLocalFile(Path, E);
+			}
+			bool GetSupportedPrintFormats(std::vector<std::string>& Extensions, std::string& E) const override
+			{
+				return Service->GetSupportedPrintFormats(Extensions, E);
+			}
+			bool PrintFile(const std::string& Path, const Platform::FPrintOptions& O, Platform::FPrintResult& R,
+			               std::string& E) override
+			{
+				return Service->PrintFile(Path, O, R, E);
+			}
+			std::shared_ptr<Platform::ITrayIcon> CreateTrayIcon(const Platform::FTrayOptions& O, std::string& E) override
+			{
+				return Lease(*Registration, Service->CreateTrayIcon(O, E), E);
+			}
+			bool PollTrayActivation(Platform::FTrayActivation& Result, bool& bAvailable, std::string& E) override
+			{
+				return Service->PollTrayActivation(Result, bAvailable, E);
+			}
+			bool PollMenuActivation(Platform::FMenuActivation& Result, bool& bAvailable, std::string& E) override
+			{
+				return Service->PollMenuActivation(Result, bAvailable, E);
+			}
+			bool ShowNotification(const Platform::FNotificationOptions& O, std::uint64_t& Id, std::string& E) override
+			{
+				return Service->ShowNotification(O, Id, E);
+			}
+			bool DismissNotification(std::uint64_t Id, std::string& E) override
+			{
+				return Service->DismissNotification(Id, E);
+			}
+			bool PollNotificationActivation(Platform::FNotificationActivation& Result, bool& bAvailable,
+			                                std::string& E) override
+			{
+				return Service->PollNotificationActivation(Result, bAvailable, E);
+			}
+			bool StartFileDragOut(std::uint64_t WindowId, const std::vector<std::string>& Paths,
+			                      std::uint32_t AllowedEffects, Platform::FFileDragOutResult& R, std::string& E) override
+			{
+				return Service->StartFileDragOut(WindowId, Paths, AllowedEffects, R, E);
+			}
 			//~ End Platform::IService Interface
 
 			FPlatformProvider(std::shared_ptr<Platform::IService> InService, FRegistration* InRegistration)

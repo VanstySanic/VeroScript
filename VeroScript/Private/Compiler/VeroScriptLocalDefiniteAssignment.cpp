@@ -18,7 +18,6 @@ namespace VeroScript
 	namespace
 	{
 		constexpr std::size_t InvalidLocalId = static_cast<std::size_t>(-1);
-		constexpr std::size_t MaxFixedPointIterations = 64;
 
 		struct FVarState
 		{
@@ -158,14 +157,43 @@ namespace VeroScript
 				FFlowState ContinueState;
 			};
 
+			struct FThrowState
+			{
+				FFlowState Unknown;
+				std::unordered_map<std::string, FFlowState> Typed;
+
+				static FThrowState Empty(const std::size_t Count)
+				{
+					FThrowState State;
+					State.Unknown = FFlowState::Unreachable(Count);
+					return State;
+				}
+
+				bool AnyReachable() const noexcept
+				{
+					if (Unknown.bReachable)
+					{
+						return true;
+					}
+					for (const auto& [TypeName, Flow] : Typed)
+					{
+						if (Flow.bReachable)
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+			};
+
 			struct FTryFrame
 			{
-				FFlowState ThrowState;
+				FThrowState Throws;
 				FFlowState ReturnState;
-				bool bInterceptBreakContinue = false;
+				bool bHasFinally = false;
 				std::size_t LoopDepth = 0;
-				FFlowState InterceptedBreakState;
-				FFlowState InterceptedContinueState;
+				std::unordered_map<std::size_t, FFlowState> InterceptedBreaks;
+				std::unordered_map<std::size_t, FFlowState> InterceptedContinues;
 			};
 
 			bool IsTrackedUninitializedDecl(const FVarDeclStmt& Decl) const
@@ -336,13 +364,14 @@ namespace VeroScript
 			void RunFixedPoint(FRunFn&& RunPass)
 			{
 				bEmitDiagnostics = false;
-				for (std::size_t Iteration = 0; Iteration < MaxFixedPointIterations; ++Iteration)
+				for (;;)
 				{
 					CheckAnalysisCancellation();
 					bLabelsChanged = false;
 					ScopeStack.clear();
 					LoopFrames.clear();
 					TryFrames.clear();
+					CatchTypeStack.clear();
 					RunPass();
 					if (!bLabelsChanged)
 					{
@@ -357,6 +386,7 @@ namespace VeroScript
 				ScopeStack.clear();
 				LoopFrames.clear();
 				TryFrames.clear();
+				CatchTypeStack.clear();
 				RunPass();
 			}
 
@@ -413,18 +443,118 @@ namespace VeroScript
 					return;
 				}
 				Result.bHasError = true;
-				Result.Error.Message =
-					"use of unassigned local variable '" + TrackedDecls[LocalId]->Name + "'";
-				Result.Error.Location = Location;
+				FillDiagnostic(
+					Result.Error,
+					"diag.use_of_unassigned_local_variable",
+					Location,
+					{TrackedDecls[LocalId]->Name});
 			}
 
-			void RecordPotentialThrow(const FFlowState& State)
+			void MergeFlowIntoMap(std::unordered_map<std::size_t, FFlowState>& Map, const std::size_t Key, const FFlowState& Incoming)
+			{
+				if (!Incoming.bReachable)
+				{
+					return;
+				}
+				auto It = Map.find(Key);
+				if (It == Map.end())
+				{
+					Map.emplace(Key, Incoming);
+				}
+				else
+				{
+					MergeInto(It->second, Incoming);
+				}
+			}
+
+			void MergeTypedThrow(FThrowState& Target, const std::string& TypeName, const FFlowState& Incoming)
+			{
+				if (!Incoming.bReachable)
+				{
+					return;
+				}
+				if (TypeName.empty())
+				{
+					MergeInto(Target.Unknown, Incoming);
+					return;
+				}
+				auto It = Target.Typed.find(TypeName);
+				if (It == Target.Typed.end())
+				{
+					Target.Typed.emplace(TypeName, Incoming);
+				}
+				else
+				{
+					MergeInto(It->second, Incoming);
+				}
+			}
+
+			void MergeThrowState(FThrowState& Target, const FThrowState& Incoming)
+			{
+				MergeInto(Target.Unknown, Incoming.Unknown);
+				for (const auto& [TypeName, Flow] : Incoming.Typed)
+				{
+					MergeTypedThrow(Target, TypeName, Flow);
+				}
+			}
+
+			void RecordPotentialThrow(const FFlowState& State, const std::string& TypeName = {})
 			{
 				if (!State.bReachable || TryFrames.empty())
 				{
 					return;
 				}
-				MergeInto(TryFrames.back().ThrowState, State);
+				MergeTypedThrow(TryFrames.back().Throws, TypeName, State);
+			}
+
+			void RouteReturn(const FFlowState& State)
+			{
+				if (!State.bReachable)
+				{
+					return;
+				}
+				for (auto It = TryFrames.rbegin(); It != TryFrames.rend(); ++It)
+				{
+					if (It->bHasFinally)
+					{
+						MergeInto(It->ReturnState, State);
+						return;
+					}
+				}
+			}
+
+			void RouteBreak(const std::size_t TargetLoopIndex, const FFlowState& State)
+			{
+				if (!State.bReachable || TargetLoopIndex >= LoopFrames.size())
+				{
+					return;
+				}
+				for (auto It = TryFrames.rbegin(); It != TryFrames.rend(); ++It)
+				{
+					if (It->bHasFinally && TargetLoopIndex < It->LoopDepth)
+					{
+						MergeFlowIntoMap(It->InterceptedBreaks, TargetLoopIndex, State);
+						return;
+					}
+				}
+				MergeInto(LoopFrames[TargetLoopIndex].BreakState, State);
+			}
+
+			void RouteContinue(const std::size_t TargetLoopIndex, const FFlowState& State)
+			{
+				if (!State.bReachable || TargetLoopIndex >= LoopFrames.size())
+				{
+					return;
+				}
+				for (auto It = TryFrames.rbegin(); It != TryFrames.rend(); ++It)
+				{
+					if (It->bHasFinally && TargetLoopIndex < It->LoopDepth)
+					{
+						MergeFlowIntoMap(It->InterceptedContinues, TargetLoopIndex, State);
+						return;
+					}
+				}
+				MergeInto(LoopFrames[TargetLoopIndex].ContinueState, State);
 			}
 
 			bool CanExpressionThrow(const FExpr& Expression) const
@@ -444,12 +574,21 @@ namespace VeroScript
 				case EExprKind::Unary:
 					{
 						const auto& Unary = static_cast<const FUnaryExpr&>(Expression);
+						if (!Callbacks.CanUnaryThrow || Callbacks.CanUnaryThrow(Expression))
+						{
+							return true;
+						}
 						return Unary.Operand && CanExpressionThrow(*Unary.Operand);
 					}
 				case EExprKind::Binary:
 					{
 						const auto& Binary = static_cast<const FBinaryExpr&>(Expression);
 						if (Binary.Op == EBinaryOp::Divide || Binary.Op == EBinaryOp::Modulo)
+						{
+							return true;
+						}
+						if (Binary.Op != EBinaryOp::LogicalAnd && Binary.Op != EBinaryOp::LogicalOr &&
+							(!Callbacks.CanBinaryThrow || Callbacks.CanBinaryThrow(Expression)))
 						{
 							return true;
 						}
@@ -1039,6 +1178,10 @@ namespace VeroScript
 						{
 							State = VisitExpr(*Unary.Operand, State);
 						}
+						if (!Callbacks.CanUnaryThrow || Callbacks.CanUnaryThrow(Expression))
+						{
+							RecordPotentialThrow(State);
+						}
 						return State;
 					}
 				case EExprKind::Binary:
@@ -1057,7 +1200,8 @@ namespace VeroScript
 						{
 							State = VisitExpr(*Binary.Right, State);
 						}
-						if (Binary.Op == EBinaryOp::Divide || Binary.Op == EBinaryOp::Modulo)
+						if (Binary.Op == EBinaryOp::Divide || Binary.Op == EBinaryOp::Modulo ||
+							!Callbacks.CanBinaryThrow || Callbacks.CanBinaryThrow(Expression))
 						{
 							RecordPotentialThrow(State);
 						}
@@ -1367,6 +1511,10 @@ namespace VeroScript
 								{
 									Callbacks.BindLocalShadow(Decl.Name);
 								}
+								if (Callbacks.BindLocalType)
+								{
+									Callbacks.BindLocalType(Decl.Name, Decl.TypeName);
+								}
 							}
 							if (State.bReachable)
 							{
@@ -1377,6 +1525,19 @@ namespace VeroScript
 						else
 						{
 							BindShadowName(Decl.Name);
+							if (Callbacks.BindLocalType)
+							{
+								std::string ResolvedType = Decl.TypeName;
+								if ((ResolvedType == "auto" || ResolvedType == "const auto") &&
+									Decl.Initializer && Callbacks.TryResolveThrowType)
+								{
+									ResolvedType = Callbacks.TryResolveThrowType(*Decl.Initializer);
+								}
+								if (!ResolvedType.empty())
+								{
+									Callbacks.BindLocalType(Decl.Name, ResolvedType);
+								}
+							}
 							if (Decl.bIsConst && Decl.Initializer && Callbacks.RegisterLocalConstant)
 							{
 								Callbacks.RegisterLocalConstant(Decl);
@@ -1395,23 +1556,31 @@ namespace VeroScript
 						{
 							State = VisitExpr(*ReturnStmt.Value, State);
 						}
-						if (State.bReachable)
-						{
-							for (FTryFrame& Frame : TryFrames)
-							{
-								MergeInto(Frame.ReturnState, State);
-							}
-						}
+						RouteReturn(State);
 						return FFlowState::Unreachable(TrackedDecls.size());
 					}
 				case EStmtKind::Throw:
 					{
 						const auto& ThrowStmt = static_cast<const FThrowStmt&>(Statement);
+						std::string ThrowType;
 						if (ThrowStmt.Value)
 						{
 							State = VisitExpr(*ThrowStmt.Value, State);
+							if (Callbacks.TryResolveThrowType)
+							{
+								ThrowType = Callbacks.TryResolveThrowType(*ThrowStmt.Value);
+							}
 						}
-						RecordPotentialThrow(State);
+						else if (!CatchTypeStack.empty())
+						{
+							const std::string& ActiveCatchType = CatchTypeStack.back();
+							if (!ActiveCatchType.empty() && Callbacks.IsExactValueCatchType &&
+								Callbacks.IsExactValueCatchType(ActiveCatchType))
+							{
+								ThrowType = ActiveCatchType;
+							}
+						}
+						RecordPotentialThrow(State, ThrowType);
 						return FFlowState::Unreachable(TrackedDecls.size());
 					}
 				case EStmtKind::If:
@@ -1445,7 +1614,7 @@ namespace VeroScript
 						FFlowState ExitState = FFlowState::Unreachable(TrackedDecls.size());
 						const bool bSavedEmit = bEmitDiagnostics;
 						bEmitDiagnostics = false;
-						for (std::size_t Iteration = 0; Iteration < MaxFixedPointIterations; ++Iteration)
+						for (;;)
 						{
 							CheckAnalysisCancellation();
 							const FBoolFlowState Cond = WhileStmt.Condition
@@ -1490,7 +1659,7 @@ namespace VeroScript
 						FFlowState ExitState = FFlowState::Unreachable(TrackedDecls.size());
 						const bool bSavedEmit = bEmitDiagnostics;
 						bEmitDiagnostics = false;
-						for (std::size_t Iteration = 0; Iteration < MaxFixedPointIterations; ++Iteration)
+						for (;;)
 						{
 							CheckAnalysisCancellation();
 							LoopFrames.push_back({false, FFlowState::Unreachable(TrackedDecls.size()), FFlowState::Unreachable(TrackedDecls.size())});
@@ -1547,7 +1716,7 @@ namespace VeroScript
 						FFlowState ExitState = FFlowState::Unreachable(TrackedDecls.size());
 						const bool bSavedEmit = bEmitDiagnostics;
 						bEmitDiagnostics = false;
-						for (std::size_t Iteration = 0; Iteration < MaxFixedPointIterations; ++Iteration)
+						for (;;)
 						{
 							CheckAnalysisCancellation();
 							const FBoolFlowState Cond = ForStmt.Condition
@@ -1625,7 +1794,7 @@ namespace VeroScript
 						FFlowState ExitState = State;
 						const bool bSavedEmit = bEmitDiagnostics;
 						bEmitDiagnostics = false;
-						for (std::size_t Iteration = 0; Iteration < MaxFixedPointIterations; ++Iteration)
+						for (;;)
 						{
 							CheckAnalysisCancellation();
 							LoopFrames.push_back({false, FFlowState::Unreachable(TrackedDecls.size()), FFlowState::Unreachable(TrackedDecls.size())});
@@ -1715,15 +1884,7 @@ namespace VeroScript
 					{
 						if (State.bReachable && !LoopFrames.empty())
 						{
-							if (!TryFrames.empty() && TryFrames.back().bInterceptBreakContinue &&
-								LoopFrames.size() <= TryFrames.back().LoopDepth)
-							{
-								MergeInto(TryFrames.back().InterceptedBreakState, State);
-							}
-							else
-							{
-								MergeInto(LoopFrames.back().BreakState, State);
-							}
+							RouteBreak(LoopFrames.size() - 1, State);
 						}
 						return FFlowState::Unreachable(TrackedDecls.size());
 					}
@@ -1742,15 +1903,7 @@ namespace VeroScript
 							}
 							if (TargetIndex < LoopFrames.size())
 							{
-								if (!TryFrames.empty() && TryFrames.back().bInterceptBreakContinue &&
-									TargetIndex < TryFrames.back().LoopDepth)
-								{
-									MergeInto(TryFrames.back().InterceptedContinueState, State);
-								}
-								else
-								{
-									MergeInto(LoopFrames[TargetIndex].ContinueState, State);
-								}
+								RouteContinue(TargetIndex, State);
 							}
 						}
 						return FFlowState::Unreachable(TrackedDecls.size());
@@ -1791,137 +1944,194 @@ namespace VeroScript
 						const auto& TryStmt = static_cast<const FTryStmt&>(Statement);
 						const bool bHasFinally = TryStmt.FinallyBlock != nullptr;
 						FTryFrame Frame;
-						Frame.ThrowState = FFlowState::Unreachable(TrackedDecls.size());
+						Frame.Throws = FThrowState::Empty(TrackedDecls.size());
 						Frame.ReturnState = FFlowState::Unreachable(TrackedDecls.size());
-						Frame.bInterceptBreakContinue = bHasFinally;
+						Frame.bHasFinally = bHasFinally;
 						Frame.LoopDepth = LoopFrames.size();
-						Frame.InterceptedBreakState = FFlowState::Unreachable(TrackedDecls.size());
-						Frame.InterceptedContinueState = FFlowState::Unreachable(TrackedDecls.size());
 						TryFrames.push_back(std::move(Frame));
 
 						const FFlowState TryNormalOut = TryStmt.TryBlock
 							? VisitBlock(*TryStmt.TryBlock, State, true)
 							: State;
-						const FFlowState TryThrowState = TryFrames.back().ThrowState;
-						const FFlowState TryReturnState = TryFrames.back().ReturnState;
-						const FFlowState TryBreakState = TryFrames.back().InterceptedBreakState;
-						const FFlowState TryContinueState = TryFrames.back().InterceptedContinueState;
+						FThrowState RemainingThrows = std::move(TryFrames.back().Throws);
+						FFlowState AllReturnState = std::move(TryFrames.back().ReturnState);
+						std::unordered_map<std::size_t, FFlowState> AllBreaks = std::move(TryFrames.back().InterceptedBreaks);
+						std::unordered_map<std::size_t, FFlowState> AllContinues = std::move(TryFrames.back().InterceptedContinues);
 						TryFrames.pop_back();
 
 						// Exceptions thrown inside catch clauses propagate to enclosing try
 						// frames (and still pass through this try's finally block).
-						FTryFrame CatchFrame;
-						CatchFrame.ThrowState = FFlowState::Unreachable(TrackedDecls.size());
-						CatchFrame.ReturnState = TryReturnState;
-						CatchFrame.bInterceptBreakContinue = bHasFinally;
-						CatchFrame.LoopDepth = LoopFrames.size();
-						CatchFrame.InterceptedBreakState = TryBreakState;
-						CatchFrame.InterceptedContinueState = TryContinueState;
 						if (bHasFinally)
 						{
+							FTryFrame CatchFrame;
+							CatchFrame.Throws = FThrowState::Empty(TrackedDecls.size());
+							CatchFrame.ReturnState = std::move(AllReturnState);
+							CatchFrame.bHasFinally = true;
+							CatchFrame.LoopDepth = LoopFrames.size();
+							CatchFrame.InterceptedBreaks = std::move(AllBreaks);
+							CatchFrame.InterceptedContinues = std::move(AllContinues);
 							TryFrames.push_back(std::move(CatchFrame));
 						}
 
 						FFlowState NormalAfterCatch = TryNormalOut;
-						bool bHasCatchAll = false;
 						for (const FCatchClause& Clause : TryStmt.Catches)
 						{
+							FFlowState CatchIn = FFlowState::Unreachable(TrackedDecls.size());
+							std::string ResolvedCatchType;
 							if (Clause.bCatchAll)
 							{
-								bHasCatchAll = true;
+								MergeInto(CatchIn, RemainingThrows.Unknown);
+								for (const auto& [TypeName, Flow] : RemainingThrows.Typed)
+								{
+									MergeInto(CatchIn, Flow);
+								}
+								RemainingThrows = FThrowState::Empty(TrackedDecls.size());
 							}
+							else
+							{
+								ResolvedCatchType = Callbacks.ResolveCatchType
+									? Callbacks.ResolveCatchType(Clause.TypeName)
+									: Clause.TypeName;
+								// Unknown throw types may match any catch clause and may also
+								// remain uncaught for subsequent clauses.
+								MergeInto(CatchIn, RemainingThrows.Unknown);
+								std::vector<std::string> ConsumedTypes;
+								for (const auto& [ThrowType, Flow] : RemainingThrows.Typed)
+								{
+									const ECatchTypeMatch Match = Callbacks.ClassifyCatchMatch
+										? Callbacks.ClassifyCatchMatch(ThrowType, ResolvedCatchType)
+										: ECatchTypeMatch::Maybe;
+									if (Match == ECatchTypeMatch::Always)
+									{
+										MergeInto(CatchIn, Flow);
+										ConsumedTypes.push_back(ThrowType);
+									}
+									else if (Match == ECatchTypeMatch::Maybe)
+									{
+										MergeInto(CatchIn, Flow);
+									}
+								}
+								for (const std::string& Consumed : ConsumedTypes)
+								{
+									RemainingThrows.Typed.erase(Consumed);
+								}
+							}
+
 							PushScope();
 							if (!Clause.Name.empty())
 							{
 								BindShadowName(Clause.Name);
+								if (Callbacks.BindLocalType && !ResolvedCatchType.empty())
+								{
+									Callbacks.BindLocalType(Clause.Name, ResolvedCatchType);
+								}
 							}
+							CatchTypeStack.push_back(ResolvedCatchType);
 							const FFlowState CatchOut = Clause.Body
-								? VisitBlock(*Clause.Body, TryThrowState, false)
-								: TryThrowState;
+								? VisitBlock(*Clause.Body, CatchIn, false)
+								: CatchIn;
+							CatchTypeStack.pop_back();
 							PopScope();
 							MergeInto(NormalAfterCatch, CatchOut);
 						}
 
-						FFlowState UncaughtThrow = bHasCatchAll
-							? FFlowState::Unreachable(TrackedDecls.size())
-							: TryThrowState;
-						FFlowState AllReturnState = TryReturnState;
-						FFlowState AllBreakState = TryBreakState;
-						FFlowState AllContinueState = TryContinueState;
+						FThrowState UncaughtThrows = std::move(RemainingThrows);
 						if (bHasFinally)
 						{
-							MergeInto(UncaughtThrow, TryFrames.back().ThrowState);
-							AllReturnState = TryFrames.back().ReturnState;
-							AllBreakState = TryFrames.back().InterceptedBreakState;
-							AllContinueState = TryFrames.back().InterceptedContinueState;
+							MergeThrowState(UncaughtThrows, TryFrames.back().Throws);
+							AllReturnState = std::move(TryFrames.back().ReturnState);
+							AllBreaks = std::move(TryFrames.back().InterceptedBreaks);
+							AllContinues = std::move(TryFrames.back().InterceptedContinues);
 							TryFrames.pop_back();
 						}
 
 						if (!bHasFinally)
 						{
-							if (UncaughtThrow.bReachable)
+							if (UncaughtThrows.Unknown.bReachable)
 							{
-								RecordPotentialThrow(UncaughtThrow);
+								RecordPotentialThrow(UncaughtThrows.Unknown);
+							}
+							for (const auto& [ThrowType, Flow] : UncaughtThrows.Typed)
+							{
+								RecordPotentialThrow(Flow, ThrowType);
 							}
 							return NormalAfterCatch;
 						}
 
 						// Validate reads inside finally against all paths that can enter it.
-						FFlowState FinallyAnyIn = JoinStates(NormalAfterCatch, UncaughtThrow);
+						FFlowState FinallyAnyIn = NormalAfterCatch;
+						MergeInto(FinallyAnyIn, UncaughtThrows.Unknown);
+						for (const auto& [ThrowType, Flow] : UncaughtThrows.Typed)
+						{
+							MergeInto(FinallyAnyIn, Flow);
+						}
 						MergeInto(FinallyAnyIn, AllReturnState);
-						MergeInto(FinallyAnyIn, AllBreakState);
-						MergeInto(FinallyAnyIn, AllContinueState);
-						(void)VisitBlock(*TryStmt.FinallyBlock, FinallyAnyIn, true);
+						for (const auto& [LoopIdx, Flow] : AllBreaks)
+						{
+							MergeInto(FinallyAnyIn, Flow);
+						}
+						for (const auto& [LoopIdx, Flow] : AllContinues)
+						{
+							MergeInto(FinallyAnyIn, Flow);
+						}
 
-						// Propagate assignments performed by finally onto each exit path.
+						// Deduplicate identical finally input states to avoid exponential blowup
+						// on deeply nested try/finally blocks.
+						std::vector<std::pair<FFlowState, FFlowState>> FinallyMemo;
+						if (FinallyAnyIn.bReachable)
+						{
+							const FFlowState AnyOut = VisitBlock(*TryStmt.FinallyBlock, FinallyAnyIn, true);
+							FinallyMemo.emplace_back(FinallyAnyIn, AnyOut);
+						}
+
 						const bool bSavedEmit = bEmitDiagnostics;
 						bEmitDiagnostics = false;
-						const FFlowState NormalAfterFinally =
-							VisitBlock(*TryStmt.FinallyBlock, NormalAfterCatch, true);
-						if (UncaughtThrow.bReachable)
+						auto RunFinallyFor = [&](const FFlowState& Input) -> FFlowState
 						{
-							const FFlowState ThrowAfterFinally =
-								VisitBlock(*TryStmt.FinallyBlock, UncaughtThrow, true);
-							RecordPotentialThrow(ThrowAfterFinally);
+							if (!Input.bReachable)
+							{
+								return Input;
+							}
+							for (const auto& [CachedIn, CachedOut] : FinallyMemo)
+							{
+								if (CachedIn == Input)
+								{
+									return CachedOut;
+								}
+							}
+							const FFlowState Out = VisitBlock(*TryStmt.FinallyBlock, Input, true);
+							FinallyMemo.emplace_back(Input, Out);
+							return Out;
+						};
+
+						const FFlowState NormalAfterFinally = RunFinallyFor(NormalAfterCatch);
+						if (UncaughtThrows.Unknown.bReachable)
+						{
+							RecordPotentialThrow(RunFinallyFor(UncaughtThrows.Unknown));
 						}
-						if (AllBreakState.bReachable && !LoopFrames.empty())
+						for (const auto& [ThrowType, Flow] : UncaughtThrows.Typed)
 						{
-							const FFlowState BreakAfterFinally =
-								VisitBlock(*TryStmt.FinallyBlock, AllBreakState, true);
-							if (!TryFrames.empty() && TryFrames.back().bInterceptBreakContinue &&
-								LoopFrames.size() <= TryFrames.back().LoopDepth)
+							if (Flow.bReachable)
 							{
-								MergeInto(TryFrames.back().InterceptedBreakState, BreakAfterFinally);
-							}
-							else
-							{
-								MergeInto(LoopFrames.back().BreakState, BreakAfterFinally);
+								RecordPotentialThrow(RunFinallyFor(Flow), ThrowType);
 							}
 						}
-						if (AllContinueState.bReachable)
+						if (AllReturnState.bReachable)
 						{
-							const FFlowState ContinueAfterFinally =
-								VisitBlock(*TryStmt.FinallyBlock, AllContinueState, true);
-							std::size_t TargetIndex = LoopFrames.size();
-							for (std::size_t Index = LoopFrames.size(); Index > 0; --Index)
+							RouteReturn(RunFinallyFor(AllReturnState));
+						}
+						for (const auto& [LoopIdx, Flow] : AllBreaks)
+						{
+							if (Flow.bReachable)
 							{
-								if (!LoopFrames[Index - 1].bSwitch)
-								{
-									TargetIndex = Index - 1;
-									break;
-								}
+								RouteBreak(LoopIdx, RunFinallyFor(Flow));
 							}
-							if (TargetIndex < LoopFrames.size())
+						}
+						for (const auto& [LoopIdx, Flow] : AllContinues)
+						{
+							if (Flow.bReachable)
 							{
-								if (!TryFrames.empty() && TryFrames.back().bInterceptBreakContinue &&
-									TargetIndex < TryFrames.back().LoopDepth)
-								{
-									MergeInto(TryFrames.back().InterceptedContinueState, ContinueAfterFinally);
-								}
-								else
-								{
-									MergeInto(LoopFrames[TargetIndex].ContinueState, ContinueAfterFinally);
-								}
+								RouteContinue(LoopIdx, RunFinallyFor(Flow));
 							}
 						}
 						bEmitDiagnostics = bSavedEmit;
@@ -1941,6 +2151,7 @@ namespace VeroScript
 			std::vector<FScopeEntry> ScopeStack;
 			std::vector<FLoopFrame> LoopFrames;
 			std::vector<FTryFrame> TryFrames;
+			std::vector<std::string> CatchTypeStack;
 			std::unordered_map<std::string, FFlowState> LabelStates;
 			bool bLabelsChanged = false;
 			bool bEmitDiagnostics = false;

@@ -51,6 +51,11 @@ static VSMExecutionResult* RunExample(NSURL* stdlibURL, NSURL* cacheURL, NSError
 
 此源码成功时 `success == YES`、退出码为 0，`outputUTF8` 字节为 `0x34 0x32 0x0A`。返回 nil 表示 API 失败，应检查所请求的 NSError；非 nil 且 `success == NO` 时检查脚本诊断／错误信息。需要保留 NUL 或截断的 UTF-8 尾部时保持 NSData 形式。以上是预期行为，不代替应用验收。
 
+## 可选 P2P、DataChannel 与移动端 GUI SDK
+
+- **P2P 与 DataChannel（`MOBILE-01`）**：可选 iOS P2P/DataChannel 移动 SDK 提供与 `VeroScriptIOS` 及 Bytecode VM 配套的 3 切片静态 XCFramework（`arm64` 真机、`arm64` / `x86_64` 模拟器）。
+- **移动端 GUI / RmlUi / SDL3 应用（`MOBILE-03`）**：iOS GUI 应用通过 `VeroScriptIOSGuiApp` 宿主目标集成 RmlUi/SDL3 移动切片。交叉构建、iOS 模拟器运行与真机运行证据分开登记（`MOBILE-02`）。
+
 <!-- docs-navigation -->
 
 ---

@@ -116,6 +116,8 @@ VeroScript 文件在标签页和资源管理器中提供简洁的 V 图标，适
 
 请整体保留解压后的 Runtime，包括随包提供的 `Vm/` 解释器模块及其依赖。CLI、LSP、DAP 使用 Runtime 装配的默认 VM；`run.backend: "vm"` 选择的是执行策略。迁移或更新时一起处理匹配的 Runtime 文件，然后重启语言服务器。
 
+运行、检查与调试命令会在路径变量展开后检测入口脚本保存状态，不受编辑器当前 `languageId` 限制（`TOOL-05`）。
+
 <!-- docs-navigation -->
 
 ---

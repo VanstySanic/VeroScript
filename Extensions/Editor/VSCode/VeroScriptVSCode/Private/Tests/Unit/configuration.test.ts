@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { backend, cliArguments, compileArguments, compileOptions, containsPath, environment, expand, macros, mergedCompileOptions, processEnvironment, readAnalysisSettings, readRuntimeSettings, readSettings, resolvePath, timeoutFields, watchDirectories } from '../../configuration';
+import { backend, cliArguments, compileArguments, compileOptions, ConfigurationError, configurationErrorTemplates, containsPath, environment, expand, formatConfigurationError, formatTemplate, macros, mergedCompileOptions, processEnvironment, readAnalysisSettings, readRuntimeSettings, readSettings, resolvePath, timeoutFields, watchDirectories } from '../../configuration';
 import { RuntimeResolver } from '../../runtime';
 
 const requiredRuntimeVersion = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
@@ -198,5 +198,58 @@ test('real Runtime loads an explicit independent JIT file and directory', {
 			}, (error, stdout, stderr) => error ? reject(new Error(stderr || error.message)) : resolve(stdout));
 		});
 		assert.equal(output.trim(), '42');
+	}
+});
+
+test('L10N-02 configuration validation errors localize across all 6 VS Code locales and preserve labels/values', () => {
+	const cases: readonly { label: string; trigger: () => unknown; expectedCode: keyof typeof configurationErrorTemplates; preserved: readonly string[] }[] = [
+		{ label: 'expectedStringWithoutNul', trigger: () => readRuntimeSettings({ get: <T>(k: string, f: T) => (k === 'runtimePath' ? 'bad\0path' : f) as T }, base), expectedCode: 'expectedStringWithoutNul', preserved: ['runtimePath', 'NUL'] },
+		{ label: 'expectedStringArray', trigger: () => compileOptions({ importPaths: 'not-an-array' }, base), expectedCode: 'expectedStringArray', preserved: ['importPaths'] },
+		{ label: 'expectedBoolean', trigger: () => compileOptions({ allowCircularImports: 'yes' }, base), expectedCode: 'expectedBoolean', preserved: ['allowCircularImports'] },
+		{ label: 'unresolvedVariable', trigger: () => expand('${command:unknown}', base), expectedCode: 'unresolvedVariable', preserved: ['command:unknown'] },
+		{ label: 'emptyPath', trigger: () => resolvePath('', base), expectedCode: 'emptyPath', preserved: [] },
+		{ label: 'expectedEnvObject', trigger: () => environment([]), expectedCode: 'expectedEnvObject', preserved: ['env'] },
+		{ label: 'invalidEnvName', trigger: () => environment({ 'A=B': '1' }), expectedCode: 'invalidEnvName', preserved: [] },
+		{ label: 'reservedEnvVariable', trigger: () => environment({ VERO_PATH: 'x' }), expectedCode: 'reservedEnvVariable', preserved: ['VERO_PATH'] },
+		{ label: 'expectedMacroArray', trigger: () => macros('bad'), expectedCode: 'expectedMacroArray', preserved: ['predefinedMacros'] },
+		{ label: 'invalidMacro', trigger: () => macros([null]), expectedCode: 'invalidMacro', preserved: [] },
+		{ label: 'invalidOrDuplicateMacro', trigger: () => macros([{ name: 'DUP', body: '' }, { name: 'DUP', body: '' }]), expectedCode: 'invalidOrDuplicateMacro', preserved: ['DUP'] },
+		{ label: 'invalidBackend', trigger: () => backend('auto'), expectedCode: 'invalidBackend', preserved: ['backend', 'vm', 'mixed', 'jit'] },
+		{ label: 'workspaceFolderRequired', trigger: () => readAnalysisSettings({ get: <T>(k: string, f: T) => (k === 'lsp.environmentPath' ? '${workspaceFolder}/env' : f) as T }, base, false), expectedCode: 'workspaceFolderRequired', preserved: ['workspaceFolder'] },
+		{ label: 'expectedIntegerInRange', trigger: () => readAnalysisSettings({ get: <T>(k: string, f: T) => (k === 'lspRequestTimeoutMs' ? 49 : f) as T }, base), expectedCode: 'expectedIntegerInRange', preserved: ['lspRequestTimeoutMs', '50', '30000'] }
+	];
+
+	const locales = ['en-US', 'fr-FR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW'] as const;
+	const catalogs = new Map<string, Record<string, string>>(locales.map(locale => [
+		locale,
+		JSON.parse(readFileSync(path.join('Resources/Localization', locale, 'messages.json'), 'utf8')) as Record<string, string>
+	]));
+	const enCatalog = catalogs.get('en-US')!;
+
+	for (const testCase of cases) {
+		let caught: unknown;
+		try {
+			testCase.trigger();
+		}
+		catch (error) {
+			caught = error;
+		}
+		assert.ok(caught instanceof ConfigurationError, `${testCase.label}: expected ConfigurationError`);
+		assert.equal(caught.code, testCase.expectedCode, `${testCase.label}: code mismatch`);
+		const template = configurationErrorTemplates[caught.code];
+		const enFormatted = formatConfigurationError(caught, (key, ...args) => formatTemplate(enCatalog[key]!, args));
+		assert.equal(caught.message, enFormatted, `${testCase.label}: en-US message mismatch`);
+		for (const locale of locales) {
+			const catalog = catalogs.get(locale)!;
+			const localizedTemplate = catalog[template];
+			assert.ok(localizedTemplate, `${locale}: missing template '${template}'`);
+			const formatted = formatConfigurationError(caught, (key, ...args) => formatTemplate(catalog[key]!, args));
+			if (locale !== 'en-US') {
+				assert.notEqual(formatted, enFormatted, `${testCase.label} [${locale}]: must differ from English`);
+			}
+			for (const token of testCase.preserved) {
+				assert.ok(formatted.includes(token), `${testCase.label} [${locale}]: missing preserved token '${token}' in '${formatted}'`);
+			}
+		}
 	}
 });

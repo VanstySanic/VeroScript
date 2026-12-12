@@ -3915,7 +3915,7 @@ namespace VeroScript
 			{
 				TypeName.assign(StandardType);
 			}
-			else if (HostTypeNames.find(HostQualifiedTypeName) != HostTypeNames.end())
+			else if (HasHostTypeName(HostQualifiedTypeName))
 			{
 				TypeName = std::move(HostQualifiedTypeName);
 			}
@@ -3954,8 +3954,7 @@ namespace VeroScript
 			    : std::string_view(TypeName);
 			if ((LookupTypeName == "readonly" || LookupTypeName == "std.readonly") && CheckSymbol("<"))
 			{
-				ReportErrorAt(Previous(),
-				    "readonly<T> was removed in VeroScript 0.5.1; use 'const C', 'const S', or 'weak<const C>' instead");
+				ReportErrorId(Previous(), "diag.parser_readonly_type_removed");
 				return {};
 			}
 			if (!bDeclarationOutline && !IsUserTypeName(LookupTypeName) && ActiveTypeParams.find(TypeName) == ActiveTypeParams.end() && !ParserDetail::IsTypeKeyword(TypeName) && !ParserDetail::IsContainerTypeKeyword(TypeName))

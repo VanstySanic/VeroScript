@@ -3,6 +3,7 @@
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../../Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
 vs_read_native_version(VS_VEROSCRIPT_NATIVE_VERSION)
+vs_read_product_version(RmlUi _vs_rmlui_sdk_version)
 
 if(NOT TARGET VeroScriptGui)
 	message(FATAL_ERROR "Add VeroScriptGui before VeroScriptRmlUi, or configure VeroScriptGui as the standalone project.")
@@ -64,6 +65,9 @@ install(FILES ThirdParty/RmlUi/Include/RmlUi/Core/Containers/LICENSE.txt
 install(FILES ThirdParty/RmlUi/Source/Debugger/LICENSE.txt
 	DESTINATION licenses/RmlUi RENAME LICENSE.Debugger.txt COMPONENT VeroScriptRmlUi)
 install(FILES Resources/Licenses/NOTICES.md DESTINATION licenses/RmlUi COMPONENT VeroScriptRmlUi)
+install(FILES "${_vs_gui_source}/../VeroScriptFont/Resources/Licenses/LICENSE.Unicode-3.0.txt"
+	"${_vs_gui_source}/../VeroScriptFont/Resources/Licenses/NOTICE.Unicode-17.0.0.txt"
+	DESTINATION licenses/Unicode COMPONENT VeroScriptRmlUi)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS README.md)
 file(READ README.md _vs_rmlui_readme)
 string(REPLACE "(Resources/Licenses/NOTICES.md)" "(../../licenses/RmlUi/NOTICES.md)" _vs_rmlui_readme "${_vs_rmlui_readme}")
@@ -86,7 +90,8 @@ if(VEROSCRIPT_RMLUI_NATIVE_EXTENSION)
 	else()
 		add_library(VeroScriptRmlUiModule SHARED Private/VeroScriptRmlUiModule.cpp)
 	endif()
-	target_compile_definitions(VeroScriptRmlUiModule PRIVATE VEROSCRIPT_RMLUI_MODULE_EXPORTS=1)
+	target_compile_definitions(VeroScriptRmlUiModule PRIVATE VEROSCRIPT_RMLUI_MODULE_EXPORTS=1
+		VEROSCRIPT_RMLUI_MODULE_VERSION="${_vs_rmlui_sdk_version}")
 	set_target_properties(VeroScriptRmlUiModule PROPERTIES EXPORT_NAME RmlUiModule POSITION_INDEPENDENT_CODE ON)
 	target_include_directories(VeroScriptRmlUiModule PRIVATE "$<TARGET_PROPERTY:${_vs_rml_core},INTERFACE_INCLUDE_DIRECTORIES>")
 	# Headers describe the matched ABI. Core is provided only by the loading host.
@@ -259,7 +264,6 @@ endif()
 
 install(EXPORT VeroScriptRmlUiTargets NAMESPACE VeroScript::
 	DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptRmlUi" COMPONENT VeroScriptRmlUi)
-vs_read_product_version(RmlUi _vs_rmlui_sdk_version)
 vs_prepare_sdk_version_check(VeroScriptRmlUi "${_vs_rmlui_sdk_version}")
 configure_package_config_file(Resources/Tools/CMake/VeroScriptRmlUiConfig.cmake.in
 	"${CMAKE_CURRENT_BINARY_DIR}/VeroScriptRmlUiConfig.cmake"

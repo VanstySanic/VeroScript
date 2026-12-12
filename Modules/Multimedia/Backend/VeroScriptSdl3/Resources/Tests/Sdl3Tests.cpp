@@ -170,6 +170,249 @@ namespace
 			}
 		}
 		Check(bSawKey, "uppercase native hint preserves logical key identity");
+
+		// PLAT-01: Typed clipboard (UTF-8 text, PNG bytes, file paths)
+		if (Capabilities.bClipboardPng)
+		{
+			const std::vector<std::uint8_t> FakePng{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
+			Check(Platform->SetClipboardPng(FakePng, Error), "PLAT-01 set PNG clipboard", Error);
+			bool bHasPng = false;
+			Check(Platform->HasClipboardFormat(Platform::EClipboardFormat::PngImage, bHasPng, Error) && bHasPng,
+				  "PLAT-01 has PNG clipboard format", Error);
+			std::vector<std::uint8_t> ReadPng;
+			Check(Platform->GetClipboardPng(ReadPng, Error) && ReadPng == FakePng,
+				  "PLAT-01 round-trip PNG clipboard bytes", Error);
+			Check(!Platform->SetClipboardPng({1, 2, 3, 4}, Error), "PLAT-01 reject non-PNG signature");
+		}
+		if (Capabilities.bClipboardFiles)
+		{
+			const std::vector<std::string> TestPaths{"C:\\veroscript_test_a.txt", "C:\\veroscript_test_b.txt"};
+			Check(Platform->SetClipboardFiles(TestPaths, Error), "PLAT-01 set file list clipboard", Error);
+			bool bHasFiles = false;
+			Check(Platform->HasClipboardFormat(Platform::EClipboardFormat::FilePaths, bHasFiles, Error) && bHasFiles,
+				  "PLAT-01 has file list clipboard format", Error);
+			std::vector<std::string> ReadPaths;
+			Check(Platform->GetClipboardFiles(ReadPaths, Error) && ReadPaths == TestPaths,
+				  "PLAT-01 round-trip file list clipboard", Error);
+			Check(!Platform->SetClipboardFiles({}, Error), "PLAT-01 reject empty file list");
+		}
+
+		// PLAT-02: Window state & DPI scaling
+		{
+			Platform::EWindowState State = Platform::EWindowState::Fullscreen;
+			Check(Window->GetWindowState(State, Error) && State == Platform::EWindowState::Normal,
+				  "PLAT-02 initial normal window state", Error);
+			double Scale = 0.0;
+			Check(Window->GetDisplayScale(Scale, Error) && std::isfinite(Scale) && Scale > 0.0,
+				  "PLAT-02 per-window display scale query", Error);
+			for (auto NativeType : {SDL_EVENT_WINDOW_MAXIMIZED, SDL_EVENT_WINDOW_ENTER_FULLSCREEN,
+									SDL_EVENT_WINDOW_LEAVE_FULLSCREEN})
+			{
+				SDL_Event StateNative{};
+				StateNative.type = NativeType;
+				StateNative.window.windowID = NativeId;
+				Check(SDL_PushEvent(&StateNative), "PLAT-02 inject window state event");
+				const auto ExpectedType = NativeType == SDL_EVENT_WINDOW_MAXIMIZED
+					? Platform::EEventType::Maximized
+					: NativeType == SDL_EVENT_WINDOW_ENTER_FULLSCREEN ? Platform::EEventType::EnterFullscreen
+																	  : Platform::EEventType::LeaveFullscreen;
+				bool bSawState = false;
+				for (unsigned Index = 0; Index < 100; ++Index)
+				{
+					Check(Platform->PollEvent(Event, bAvailable, Error), "PLAT-02 poll window state", Error);
+					if (bAvailable && Event.Type == ExpectedType && Event.WindowId == Window->GetId())
+					{
+						bSawState = true;
+						break;
+					}
+				}
+				Check(bSawState, "PLAT-02 window state event translation");
+			}
+		}
+
+		// PLAT-04: System theme & accessibility preferences
+		{
+			Platform::ESystemTheme Theme = Platform::ESystemTheme::Unknown;
+			Check(Platform->GetSystemTheme(Theme, Error), "PLAT-04 query system theme", Error);
+			SDL_Event ThemeNative{};
+			ThemeNative.type = SDL_EVENT_SYSTEM_THEME_CHANGED;
+			Check(SDL_PushEvent(&ThemeNative), "PLAT-04 inject system theme changed event");
+			bool bSawTheme = false;
+			for (unsigned Index = 0; Index < 100; ++Index)
+			{
+				Check(Platform->PollEvent(Event, bAvailable, Error), "PLAT-04 poll theme changed", Error);
+				if (bAvailable && Event.Type == Platform::EEventType::ThemeChanged && Event.WindowId == 0)
+				{
+					bSawTheme = true;
+					break;
+				}
+			}
+			Check(bSawTheme, "PLAT-04 system theme changed event translation");
+			if (Capabilities.bAccessibilityPreferences)
+			{
+				Platform::FAccessibilityPreferences Prefs;
+				Check(Platform->GetAccessibilityPreferences(Prefs, Error), "PLAT-04 query accessibility preferences",
+					  Error);
+			}
+		}
+
+		// PLAT-06: Local file open/reveal validation
+		{
+			Check(!Platform->OpenLocalFile("", Error), "PLAT-06 reject empty open path");
+			Check(!Platform->OpenLocalFile("Z:/nonexistent_veroscript_061_file.txt", Error),
+				  "PLAT-06 reject nonexistent open path");
+			Check(!Platform->RevealLocalFile("", Error), "PLAT-06 reject empty reveal path");
+			Check(!Platform->RevealLocalFile("Z:/nonexistent_veroscript_061_file.txt", Error),
+				  "PLAT-06 reject nonexistent reveal path");
+		}
+
+		// PLAT-07: Print-existing-file capability & unsupported contract on non-Cocoa
+		{
+			std::vector<std::string> PrintFormats;
+			Check(Platform->GetSupportedPrintFormats(PrintFormats, Error), "PLAT-07 query print formats", Error);
+			if (!Capabilities.bPrintFile)
+			{
+				Platform::FPrintResult PrintResult;
+				Platform::FPrintOptions PrintOpts;
+				Check(!Platform->PrintFile("sample.pdf", PrintOpts, PrintResult, Error) &&
+						  PrintResult.Status == Platform::EPrintStatus::Unavailable,
+					  "PLAT-07 report unavailable when print provider absent");
+			}
+		}
+
+		// PLAT-08: Win64 SDL_tray lifecycle
+		if (Capabilities.bSystemTray)
+		{
+			Platform::FTrayOptions TrayOpts;
+			TrayOpts.Tooltip = "VeroScript Tray Test";
+			TrayOpts.IconWidth = 2;
+			TrayOpts.IconHeight = 2;
+			TrayOpts.IconRgba.assign(16, 255);
+			TrayOpts.MenuItems = {
+				{"open", "Open", true, false, false, false, {}},
+				{"", "", true, false, false, true, {}},
+				{"check", "Enabled", true, true, true, false, {}},
+				{"sub", "More", true, false, false, false, {{"quit", "Quit", true, false, false, false, {}}}}};
+			auto Tray = Platform->CreateTrayIcon(TrayOpts, Error);
+			Check(static_cast<bool>(Tray) && Tray->IsOpen() && Tray->GetId() != 0, "PLAT-08 create SDL tray icon",
+				  Error);
+			if (Tray)
+			{
+				Check(Tray->SetTooltip("Updated Tooltip", Error), "PLAT-08 update tray tooltip", Error);
+				Check(Tray->SetIcon(1, 1, {0, 255, 0, 255}, Error), "PLAT-08 update tray icon", Error);
+				Check(Tray->SetMenu({{"only", "Only Item"}}, Error), "PLAT-08 update tray menu", Error);
+				Platform::FTrayActivation TrayAct;
+				bool bTrayAvail = true;
+				Check(Platform->PollTrayActivation(TrayAct, bTrayAvail, Error) && !bTrayAvail,
+					  "PLAT-08 poll empty tray activation", Error);
+				Check(Tray->Close(Error) && Tray->Close(Error) && !Tray->IsOpen(), "PLAT-08 idempotent tray close",
+					  Error);
+				Check(!Tray->SetTooltip("After Close", Error), "PLAT-08 reject post-close tray mutation");
+			}
+		}
+
+		// PLAT-09: Win64 native system menu bar lifecycle
+		if (Capabilities.bNativeMenuBar)
+		{
+			std::vector<Platform::FMenuItem> MenuBar = {
+				{"file", "File", "", true, false, false, false,
+				 {{"new", "New", "Ctrl+N", true, false, false, false, {}},
+				  {"", "", "", true, false, false, true, {}},
+				  {"toggle", "Word Wrap", "", true, true, true, false, {}},
+				  {"disabled", "Disabled", "", false, false, false, false, {}}}}};
+			Check(Window->SetMenuBar(MenuBar, Error), "PLAT-09 attach Win32 native menu bar", Error);
+			Platform::FMenuActivation MenuAct;
+			bool bMenuAvail = true;
+			Check(Platform->PollMenuActivation(MenuAct, bMenuAvail, Error) && !bMenuAvail,
+				  "PLAT-09 poll empty menu activation", Error);
+			Check(Window->ClearMenuBar(Error), "PLAT-09 clear Win32 native menu bar", Error);
+		}
+
+		// PLAT-10: Win64 desktop notifications lifecycle
+		if (Capabilities.bNotifications)
+		{
+			Platform::FNotificationOptions BadNotify;
+			std::uint64_t NotifyId = 99;
+			Check(!Platform->ShowNotification(BadNotify, NotifyId, Error) && NotifyId == 0,
+				  "PLAT-10 reject empty notification title");
+			Platform::FNotificationOptions Notify;
+			Notify.WindowId = Window->GetId();
+			Notify.Title = "VeroScript Test";
+			Notify.Body = "Notification body";
+			Notify.Actions = {{"open", "Open"}};
+			if (Platform->ShowNotification(Notify, NotifyId, Error))
+			{
+				Check(NotifyId != 0, "PLAT-10 valid notification ID returned", Error);
+				Check(Platform->DismissNotification(NotifyId, Error), "PLAT-10 dismiss Win32 notification", Error);
+			}
+			else
+			{
+				Check(NotifyId == 0 && Error.find("platform.notification_unavailable:") == 0,
+					  "PLAT-10 clean unavailable error when Windows Shell tray is absent", Error);
+			}
+			Platform::FNotificationActivation NotifyAct;
+			bool bNotifyAvail = true;
+			Check(Platform->PollNotificationActivation(NotifyAct, bNotifyAvail, Error) && !bNotifyAvail,
+				  "PLAT-10 poll empty notification activation", Error);
+		}
+
+		// PLAT-11: Win64 OLE DoDragDrop validation
+		if (Capabilities.bFileDragOut)
+		{
+			Platform::FFileDragOutResult DragResult;
+			Check(!Platform->StartFileDragOut(Window->GetId(), {},
+											  static_cast<std::uint32_t>(Platform::EFileDragEffect::Copy), DragResult,
+											  Error),
+				  "PLAT-11 reject empty drag-out paths");
+			Check(!Platform->StartFileDragOut(Window->GetId(), {"Z:/nonexistent_veroscript_drag.txt"},
+											  static_cast<std::uint32_t>(Platform::EFileDragEffect::Copy), DragResult,
+											  Error),
+				  "PLAT-11 reject nonexistent drag-out file");
+			Check(!Platform->StartFileDragOut(Window->GetId(), {"Z:/nonexistent_veroscript_drag.txt"}, 0, DragResult,
+											  Error),
+				  "PLAT-11 reject zero allowed drag effects");
+		}
+
+		// PLAT-12: Native trackpad pinch gesture translation
+		{
+			SDL_Event PinchBegin{};
+			PinchBegin.type = SDL_EVENT_PINCH_BEGIN;
+			PinchBegin.pinch.windowID = NativeId;
+			PinchBegin.pinch.scale = 1.0f;
+			SDL_Event PinchUpdate{};
+			PinchUpdate.type = SDL_EVENT_PINCH_UPDATE;
+			PinchUpdate.pinch.windowID = NativeId;
+			PinchUpdate.pinch.scale = 1.35f;
+			SDL_Event PinchEnd{};
+			PinchEnd.type = SDL_EVENT_PINCH_END;
+			PinchEnd.pinch.windowID = NativeId;
+			PinchEnd.pinch.scale = 1.0f;
+			Check(SDL_PushEvent(&PinchBegin) && SDL_PushEvent(&PinchUpdate) && SDL_PushEvent(&PinchEnd),
+				  "PLAT-12 inject pinch gesture sequence");
+			int PinchSeen = 0;
+			for (unsigned Index = 0; Index < 100 && PinchSeen < 3; ++Index)
+			{
+				Check(Platform->PollEvent(Event, bAvailable, Error), "PLAT-12 poll pinch gesture", Error);
+				if (bAvailable && Event.Type == Platform::EEventType::PinchGesture &&
+					Event.WindowId == Window->GetId())
+				{
+					if (PinchSeen == 0 && Event.GesturePhase == Platform::EGesturePhase::Begin)
+					{
+						++PinchSeen;
+					}
+					else if (PinchSeen == 1 && Event.GesturePhase == Platform::EGesturePhase::Update &&
+							 std::abs(Event.GestureScale - 1.35) < 0.01)
+					{
+						++PinchSeen;
+					}
+					else if (PinchSeen == 2 && Event.GesturePhase == Platform::EGesturePhase::End)
+					{
+						++PinchSeen;
+					}
+				}
+			}
+			Check(PinchSeen == 3, "PLAT-12 pinch begin/update/end sequence translated");
+		}
 		#if !VS_TEST_GPU
 		Check(!Sdl3::CreateGraphics({}, Error) && Error.find("graphics.unsupported:") == 0,
 			  "disabled GPU reports unsupported");

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "package": "vs-gui-media",
+  "moduleVersion": "0.6.1",
+  "entryPoint": "GuiMedia/VeroScriptGuiMedia.vs",
+  "widgets": [
+    {
+      "name": "MediaPlayer",
+      "namespace": "VS::Gui::Media",
+      "extensionWidget": "MediaPlayer",
+      "properties": [
+        { "name": "Source", "type": "string" },
+        { "name": "Playing", "type": "bool" },
+        { "name": "ShowControls", "type": "bool" },
+        { "name": "AspectRatio", "type": "VS::Gui::Media::AspectRatioMode" },
+        { "name": "PositionNanoseconds", "type": "int64", "readOnly": true },
+        { "name": "DurationNanoseconds", "type": "int64", "readOnly": true },
+        { "name": "ProviderId", "type": "string", "readOnly": true },
+        { "name": "Diagnostic", "type": "string", "readOnly": true }
+      ]
+    }
+  ]
+}

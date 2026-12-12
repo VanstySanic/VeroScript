@@ -91,10 +91,19 @@ int main(int Argc, char **Argv)
 				continue;
 			}
 			std::cout << "GUI preview: compiling and rendering " << Page.first << std::endl;
-			const int Result = Preview.Run(Context, {PathUtil::ToUtf8(Page.second), "--frames", "3"}, Preview.UserData);
+			std::ostringstream CapturedOut;
+			FCommandLineContext InspectContext = Context;
+			InspectContext.Output = &CapturedOut;
+			const int Result = Preview.Run(InspectContext, {PathUtil::ToUtf8(Page.second), "--frames", "3", "--inspect"}, Preview.UserData);
 			if (Result != 0)
 			{
 				throw std::runtime_error(Page.first + " preview failed: " + std::to_string(Result));
+			}
+			const std::string SnapshotJson = CapturedOut.str();
+			if (SnapshotJson.find("\"viewport\"") == std::string::npos ||
+			    SnapshotJson.find("\"nodes\"") == std::string::npos)
+			{
+				throw std::runtime_error(Page.first + " preview --inspect did not emit inspector snapshot JSON");
 			}
 		}
 		std::cout << "ML/CSS compile, native provider assembly, three rendered frames and close passed\n";

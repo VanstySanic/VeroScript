@@ -1,0 +1,8 @@
+Third-Party Notice: WebKitGTK / GTK+ 3
+
+VeroScriptWebViewBackend optionally integrates with system-provided WebKitGTK
+(webkit2gtk-4.1) and GTK+ 3 (gtk+-3.0) libraries on Linux via pkg-config.
+
+WebKitGTK and GTK+ 3 are licensed under the GNU Lesser General Public License
+(LGPL-2.1-or-later) and BSD-style licenses. Refer to your Linux distribution's
+installed package notices for full license texts.

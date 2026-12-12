@@ -26,7 +26,7 @@ These file/directory loader rules apply to explicit paths, separately from modul
 
 C++ uses `SetJitBackendPath`; C uses `vs_interop_session_set_jit_backend` and `vs_interop_session_get_jit_backend_info`; C# uses `SetJitBackend` and `GetJitBackendInfo`; Python uses `set_jit_backend` and `get_jit_backend_info`. Choose the execution policy separately. The module stays loaded while factories, instances, workers or retained executable artifacts need it.
 
-The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.5.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
+The official package name and release archive prefix are `vs-asmjit` (for example `vs-asmjit-0.6.1-win-x64.zip`). The service backend ID used for name-based selection remains `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -43,6 +43,10 @@ Execution limits, cancellation, permissions, frames and values remain Core-owned
 See [Experimental mobile embedding — Controlled native execution and static AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/en-US/index.md#mobile-jit-selection).
 
 Unified automatic, explicit and disabled selection rules are documented in [Service backend selection](../../../../../../../VeroScript/Resources/Docs/User/en-US/introduction.md#backend-selection).
+
+## 0.6.1 AsmJit hotspot optimizations (`JIT-01`)
+
+On AsmJit-enabled targets, 0.6.1 extends the dynamic polymorphic dispatch fast path to local scalar arguments (`int`, `uint`, `int64`, `uint64`, `float`, `double`), introduces a runtime-type-indexed direct transform method cache (`FDirectI32TransformMethodCache`), and optimizes indirect array read-modify-write (RMW) sequences sharing the same index to eliminate redundant bounds/type checks and modulo reductions. These optimizations apply strictly to the AsmJit backend while preserving 100% VM, Mixed, and JIT semantic parity.
 
 <!-- docs-navigation -->
 

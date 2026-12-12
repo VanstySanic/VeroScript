@@ -314,7 +314,7 @@
   "diag.len_expects_string_wstring_or_array": "len attend une chaîne, une chaîne wstring ou un tableau",
   "diag.local_variable_requires_an_initializer": "Une variable locale doit être initialisée à sa déclaration",
   "diag.local_slot_overflow": "débordement d'emplacement local",
-  "diag.logical_not_requires_bool_operand": "logique ne nécessite pas d'opérande booléen",
+  "diag.logical_not_requires_bool_operand": "l'opérateur logique non (!) nécessite un opérande bool",
   "diag.logical_operators_require_bool_operands": "les opérateurs logiques nécessitent des opérandes booléens",
   "diag.main_parameter_must_be_string": "le paramètre main doit être string[]",
   "diag.map_constructor_expects_no_arguments": "le constructeur map n'attend aucun argument",
@@ -809,5 +809,13 @@
   "diag.lambda_capture_value_type": "Une capture lambda exige un type de valeur : {0}",
   "diag.lambda_capture_not_transferable": "La capture de tâche ne peut être transférée : {0}",
   "diag.local_static_requires_value": "static exige une variable locale sans référence",
-  "diag.local_static_self_initialization": "Une statique locale ne peut accéder à elle-même avant la fin de son initialisation : {0}"
+  "diag.local_static_self_initialization": "Une statique locale ne peut accéder à elle-même avant la fin de son initialisation : {0}",
+  "diag.use_of_unassigned_local_variable": "utilisation de la variable locale non assignée '{0}'",
+  "diag.parser_legacy_typedef_syntax_removed": "l'ancienne syntaxe 'typedef Alias = Type;' a été supprimée ; utilisez 'typedef Type Alias;' ou 'using Alias = Type;'",
+  "diag.parser_expected_target_type_after_typedef": "type cible attendu après typedef",
+  "diag.parser_expected_type_alias_name_after_target_type_in_typedef": "nom d'alias de type attendu après le type cible dans la déclaration typedef",
+  "diag.parser_generic_parameters_for_type_alias_require_template_header": "les paramètres génériques d'un alias de type doivent figurer dans un en-tête 'template<...>' en début de déclaration",
+  "diag.parser_readonly_type_removed": "readonly<T> a été supprimé dans VeroScript 0.5.1 ; utilisez 'const C', 'const S' ou 'weak<const C>' à la place",
+  "diag.compiler_explicit_handle_construction_required": "l'encapsulation implicite ou par transtypage vers handle<T>/shared<T> a été supprimée ; construisez explicitement avec shared<T>(value) ou handle<T>(value)",
+  "diag.compiler_value_type_method_binding_requires_handle": "la liaison de méthode de type valeur nécessite shared<T> ou handle<T>"
 }

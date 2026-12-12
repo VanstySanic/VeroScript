@@ -30,6 +30,15 @@ Un échec avant la validation durable entraîne un retour à l’état antérieu
 
 Laissez en place les journaux de transaction, les répertoires de préparation et les sauvegardes pendant une opération active ou en attente de récupération. Relancez la même opération avec l’enregistrement ou la racine d’origine. Si la récupération échoue à nouveau, conservez ces fichiers et examinez l’erreur signalée pour le système de fichiers ou `PATH` avant de réessayer.
 
+## Sécurité des profils shell Unix (`INSTALL-01`)
+
+Sous Linux et macOS, les mises à jour de `PATH` dans les profils shell appliquent les contrats suivants :
+
+- **Verrouillage sur chemin réel canonique** : les chemins de profil sont résolus à travers les liens symboliques (par exemple `/var` -> `/private/var` sous macOS) avant la prise du verrou et l’écriture, afin d’éviter les verrous disjoints ou les échappements par lien symbolique.
+- **Persistance des journaux** : les diagnostics de modification et de récupération des profils sont enregistrés de manière persistante dans les journaux de l’installateur.
+- **Fusion des modifications externes** : les mises à jour relisent et fusionnent les éditions effectuées hors du bloc géré par l’installateur au lieu d’écraser les personnalisations utilisateur.
+- **Restauration à la désinstallation malgré un changement de `$SHELL`** : la désinstallation restaure le chemin exact du profil consigné à l’installation plutôt que de se fier uniquement à la valeur actuelle de `$SHELL`, en ne retirant que le bloc `PATH` géré.
+
 ## Couverture de régression
 
 Les tests couvrent l’installation, la mise à jour, le déplacement, le retrait d’un composant facultatif, la réparation et la désinstallation. Ils vérifient la conservation des fichiers de l’utilisateur et la gestion des entrées `PATH`. Les cas de récupération couvrent la réconciliation des journaux entre plusieurs répertoires parents, les journaux terminaux résiduels, le chargement de l’enregistrement avant l’ouverture de l’interface graphique et une nouvelle tentative de déplacement à partir de la racine d’origine. Suivez la [procédure de validation de publication](release-validation.md) pour vérifier le candidat, consigner les résultats et distinguer les tests du moteur des essais manuels de l’interface graphique.

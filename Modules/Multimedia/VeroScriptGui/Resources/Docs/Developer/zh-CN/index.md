@@ -130,6 +130,14 @@ GUI 的 `CompilerOptions` 向脚本编译扩展传递所选 VM；仅在没有显
 
 已安装的 SDK 和标记处理器描述符采用 `Public/VeroScriptGuiVersion.h` 中的版本。CMake 校验配置版本是否与头文件一致。显式设置时采用 `VS_VEROSCRIPT_GUI_VERSION`，默认采用 `ReleaseVersions.json` 中的 Gui 登记版本。准备新的 Gui 版本时，请同时更新公开头文件和版本登记表。
 
+## 0.6.1 事务、路由、多选与扩展不变量
+
+- **原子快照与外置 CSS 热重载（`GUI-01`、`GUI-27`）**：`FContext::SwitchResourceSnapshot` 与 `FContext::SwitchResourceSnapshotAtomic` 在已挂载树保持只读期间预校验所有必需资源与样式表候选，任何校验或提交失败均对全部上下文干净回滚，实现外置 `.vswcss` 零脚本重编热重载。
+- **命令生命周期、文件对话框与服务工厂（`GUI-02..04`）**：过期的弱命令 `Scope` 绝不退化为窗口全局作用域；文件对话框完成结果校验提供者代次、窗口 ID、对话框类型与 `RequestId`；`MakeRegisteredServiceFactories` 透传 `ServiceConfiguration`/`ServiceResources` 并遵守 `ReadResource` 优先级。
+- **虚拟化多选、拖放、无障碍与扩展桥接（`GUI-07`、`GUI-22..29`、`PLAT-05`）**：`FMultiSelectionModel` 在 `ListView`/`TableView`/`TreeView` 复用期间维护逻辑键集合并保持单选 `SelectedKey` 兼容；`FInWindowDragDropSession` 与 `FCrossWindowPanelMigrator` 强制所有者线程不变量；`FAccessibilitySnapshot` 对密码框值做脱敏并支撑 `FWin32UiaBridge`；`FGuiExtensionHostBridge`（`GuiExtensionBridgeAbiVersion = 1`）与 `FExternalTextureSurface` 在动态 `vs-gui-*` 扩展包间共享控件 ID 分配、有界帧队列、挂载代次迟到帧丢弃与 `SetWakeupCallback`。回归请运行 `VeroScriptGuiTests`、`VeroScriptGuiMarkupTests`、`VeroScriptGuiScriptTests` 及 `VeroScriptRmlUi*` 套件。
+
+- **可选 GUI 扩展包（`vs-gui-media`、`vs-gui-cef`、`vs-gui-webview`）**：已在 `ReleaseVersions.json` 登记为 `GuiMedia`、`GuiCEF`、`GuiWebView`，通过 `VEROSCRIPT_BUILD_GUI_MEDIA`、`VEROSCRIPT_BUILD_GUI_CEF`、`VEROSCRIPT_BUILD_GUI_WEBVIEW`（默认 `OFF`）按需构建。三者均通过 `FGuiExtensionHostBridge`（`GuiExtensionBridgeAbiVersion = 1`）与 `FExternalTextureSurface` 接入，避免 `VeroScriptGui` 直接耦合 GStreamer、CEF 或平台 WebView SDK。
+
 <!-- docs-navigation -->
 
 ---

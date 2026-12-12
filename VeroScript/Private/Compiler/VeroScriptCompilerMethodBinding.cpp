@@ -52,7 +52,7 @@ namespace VeroScript
 		};
 		std::string TargetType;
 		if (!TryResolveExprTypeName(*Call.GetArguments()[0], TargetType)) return false;
-		TargetType = Concrete(TargetType);
+		TargetType = Concrete(std::string(Runtime::StripAllConstQualifiers(TargetType)));
 		if (bWeak)
 		{
 			std::string Base;
@@ -81,7 +81,7 @@ namespace VeroScript
 
 		if (Call.TypeArgs.size() == 2)
 		{
-			OutReceiver = Concrete(Call.TypeArgs[1]);
+			OutReceiver = Concrete(std::string(Runtime::StripAllConstQualifiers(Call.TypeArgs[1])));
 		}
 
 		const std::string ValueType = Concrete(Call.TypeArgs.front());
@@ -102,7 +102,7 @@ namespace VeroScript
 		const bool bWrapped = GenericTemplateBaseLinkage(OutReceiver) == "handle";
 		if (!bWrapped && (IsStructType(OutReceiver) || (Host && Host->Kind != EHostTypeKind::Class)))
 		{
-			ReportError("value-type method binding requires shared<T> or handle<T>", Call.Location);
+			ReportErrorId("diag.compiler_value_type_method_binding_requires_handle", Call.Location);
 			return false;
 		}
 		OutType = bAttribute ? Concrete("attribute<" + ValueType + ">") : OutFunctionType;
@@ -150,7 +150,14 @@ namespace VeroScript
 
 		const bool bWeak = Declaration->Name == "__std_make_weak_attribute_by_name";
 		const bool bAttribute = Declaration->Name != "__std_bind_method";
-		const bool bConst = !bWeak && IsConstAssignTarget(*Call.GetArguments()[0]);
+		std::string RawTargetType;
+		const bool bTargetHasLeadingConst = TryResolveExprTypeName(*Call.GetArguments()[0], RawTargetType) &&
+		    Runtime::HasLeadingConstQualifier(RawTargetType);
+		const bool bExplicitConstReceiver = Call.TypeArgs.size() == 2 &&
+		    Runtime::HasLeadingConstQualifier(Call.TypeArgs[1]);
+		const bool bTargetIsObjectHandle = IsObjectHandleType(ReceiverType, CurrentModulePath);
+		const bool bConst = !bWeak && (bExplicitConstReceiver ||
+		    (bTargetIsObjectHandle ? bTargetHasLeadingConst : IsConstAssignTarget(*Call.GetArguments()[0])));
 		const bool bWrapped = GenericTemplateBaseLinkage(ReceiverType) == "handle";
 		std::string MethodReceiverType = ReceiverType;
 		if (bWrapped)
@@ -243,7 +250,9 @@ namespace VeroScript
 
 			return Slot;
 		};
-		std::string TargetType = ReceiverType;
+		std::string TargetType = (!bWeak && bConst && bTargetIsObjectHandle)
+		    ? ("const " + ReceiverType)
+		    : ReceiverType;
 		if (bWeak)
 		{
 			TargetType = "weak<" + ReceiverType + ">";

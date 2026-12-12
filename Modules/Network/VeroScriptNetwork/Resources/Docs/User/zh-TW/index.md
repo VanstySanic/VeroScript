@@ -17,6 +17,10 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-TW/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-TW/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/zh-TW/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/zh-TW/index.md)
 
+## 腳本 `"auto"` 後端解析（0.6.1）
+
+當腳本 HTTP 用戶端/伺服器、SSE 或 WebSocket 呼叫使用 `set_backend("auto")` 時，選擇器在原生建構前會將解析成功的實際提供者 descriptor ID 寫入本次呼叫的選項副本（`NET-01`），避免因透傳字面 `"auto"` 觸發後端不符錯誤，同時保留明確 ID 匹配與 `"none"` 停用語意。
+
 <!-- docs-navigation -->
 
 ---

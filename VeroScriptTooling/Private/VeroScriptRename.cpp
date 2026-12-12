@@ -3,6 +3,7 @@
 
 #include "VeroScriptRename.h"
 
+#include "VeroScriptAnalyzer.h"
 #include "Internal/VeroScriptOperatorLex.h"
 #include "Internal/VeroScriptDocumentSymbols.h"
 #include "Internal/VeroScriptReferences.h"
@@ -22,8 +23,10 @@
 
 #include <algorithm>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace VeroScript::Tooling
@@ -338,14 +341,512 @@ namespace VeroScript::Tooling
 			return true;
 		}
 
-		FRenameResult Refuse(const std::string& Reason, const std::string& OldName = {})
+		FRenameResult Refuse(
+			const std::string& Reason,
+			const std::string& OldName = {},
+			std::vector<FDiagnostic> Diagnostics = {})
 		{
 			FRenameResult Result;
 			Result.bSuccess = true;
 			Result.bCanRename = false;
 			Result.Reason = Reason;
 			Result.OldName = OldName;
+			Result.Diagnostics = std::move(Diagnostics);
 			return Result;
+		}
+
+		FAnalyzeOptions ToAnalyzeOptions(const FRenameOptions& Options)
+		{
+			FAnalyzeOptions Out;
+			Out.ImportPaths = Options.ImportPaths;
+			Out.StdlibSearchPaths = Options.StdlibSearchPaths;
+			Out.ImplicitImportPaths = Options.ImplicitImportPaths;
+			Out.bAllowCircularImports = Options.bAllowCircularImports;
+			Out.bAllowProjectWideAccess = Options.bAllowProjectWideAccess;
+			Out.Defines = Options.Defines;
+			Out.PredefinedMacros = Options.PredefinedMacros;
+			Out.SourceOverlays = Options.SourceOverlays;
+			Out.Bindings = Options.Bindings;
+			Out.AnnotationProcessing = Options.AnnotationProcessing;
+			Out.CompileProcessing = Options.CompileProcessing;
+			Out.ScriptCompileExtensions = Options.ScriptCompileExtensions;
+			Out.ModuleEnvironment = Options.ModuleEnvironment;
+			return Out;
+		}
+
+		std::string FormatConflictLocation(
+			const std::string_view FileLabel,
+			const std::uint32_t Line,
+			const std::uint32_t Column)
+		{
+			std::string Out(FileLabel.empty() ? "<source>" : FileLabel);
+			Out += ':';
+			Out += std::to_string(Line);
+			Out += ':';
+			Out += std::to_string(Column);
+			return Out;
+		}
+
+		FDiagnostic MakeConflictDiagnostic(
+			const std::string_view FileLabel,
+			const std::uint32_t Line,
+			const std::uint32_t Column,
+			const std::uint32_t EndColumn,
+			const std::string& Message)
+		{
+			FDiagnostic Diag;
+			Diag.Severity = EDiagnosticSeverity::Error;
+			Diag.FileLabel = std::string(FileLabel);
+			Diag.Range.StartLine = Line;
+			Diag.Range.StartColumn = Column;
+			Diag.Range.EndLine = Line;
+			Diag.Range.EndColumn = EndColumn > Column ? EndColumn : Column + 1u;
+			Diag.Message = Message;
+			return Diag;
+		}
+
+		bool LineColumnToOffset(
+			const std::string_view Text,
+			const std::uint32_t TargetLine,
+			const std::uint32_t TargetColumn,
+			std::size_t& OutOffset)
+		{
+			if (TargetLine == 0 || TargetColumn == 0)
+			{
+				return false;
+			}
+			std::uint32_t Line = 1;
+			std::uint32_t Column = 1;
+			for (std::size_t Index = 0; Index < Text.size(); ++Index)
+			{
+				if (Line == TargetLine && Column == TargetColumn)
+				{
+					OutOffset = Index;
+					return true;
+				}
+				if (Text[Index] == '\n')
+				{
+					if (Line == TargetLine)
+					{
+						return false;
+					}
+					++Line;
+					Column = 1;
+				}
+				else
+				{
+					++Column;
+				}
+			}
+			if (Line == TargetLine && Column == TargetColumn)
+			{
+				OutOffset = Text.size();
+				return true;
+			}
+			return false;
+		}
+
+		struct FAffectedRenameFile
+		{
+			std::string Key;
+			std::string FileLabel;
+			std::string OriginalSource;
+			std::string PostSource;
+			std::vector<FTextEdit> AscendingEdits;
+		};
+
+		std::uint32_t MapColumnToPost(
+			const std::unordered_map<std::string, FAffectedRenameFile>& FilesByKey,
+			const std::string& FileLabel,
+			const std::uint32_t Line,
+			const std::uint32_t Column)
+		{
+			const std::string Key = PathUtil::IdentityKey(NormalizePathKey(FileLabel));
+			const auto It = FilesByKey.find(Key);
+			if (It == FilesByKey.end())
+			{
+				return Column;
+			}
+			std::int64_t Delta = 0;
+			for (const FTextEdit& Edit : It->second.AscendingEdits)
+			{
+				if (Edit.Range.StartLine != Line)
+				{
+					continue;
+				}
+				if (Edit.Range.StartColumn < Column)
+				{
+					Delta += static_cast<std::int64_t>(Edit.NewText.size())
+						- static_cast<std::int64_t>(Edit.Range.EndColumn - Edit.Range.StartColumn);
+				}
+			}
+			const std::int64_t Mapped = static_cast<std::int64_t>(Column) + Delta;
+			return Mapped > 0 ? static_cast<std::uint32_t>(Mapped) : 1u;
+		}
+
+		bool SameMappedDefinition(
+			const Detail::FSymbolQueryHit& PreDef,
+			const Detail::FSymbolQueryHit& PostDef,
+			const std::unordered_map<std::string, FAffectedRenameFile>& FilesByKey)
+		{
+			if (PreDef.Kind != PostDef.Kind
+				|| Detail::StripGenericArgs(PreDef.Name) != Detail::StripGenericArgs(PostDef.Name)
+				|| PreDef.DefLine != PostDef.DefLine)
+			{
+				return false;
+			}
+			if (!PreDef.FileLabel.empty() && !PostDef.FileLabel.empty()
+				&& !SameDocumentPath(PreDef.FileLabel, PostDef.FileLabel))
+			{
+				return false;
+			}
+			const std::uint32_t ExpectedCol = PreDef.FileLabel.empty()
+				? PreDef.DefColumn
+				: MapColumnToPost(FilesByKey, PreDef.FileLabel, PreDef.DefLine, PreDef.DefColumn);
+			return PostDef.DefColumn == ExpectedCol;
+		}
+
+		std::string ReplaceAllOccurrences(
+			std::string Text,
+			const std::string_view From,
+			const std::string_view To)
+		{
+			if (From.empty() || From == To)
+			{
+				return Text;
+			}
+			std::size_t Pos = 0;
+			while ((Pos = Text.find(From, Pos)) != std::string::npos)
+			{
+				Text.replace(Pos, From.size(), To);
+				Pos += To.size();
+			}
+			return Text;
+		}
+
+		Detail::FSymbolQueryOptions ToQueryOptions(const FRenameOptions& Options);
+
+		bool ValidatePostRenameBindingsAndConflicts(
+			const std::string_view EntrySource,
+			const std::string_view EntryFileLabel,
+			const FRenameOptions& Options,
+			const Detail::FSymbolQueryHit& Target,
+			const std::string& OldName,
+			const std::string_view NewName,
+			const std::vector<FTextEdit>& Edits,
+			Detail::FSourceQuerySession& PreQueries,
+			FRenameResult& OutFailure)
+		{
+			std::unordered_map<std::string, FAffectedRenameFile> FilesByKey;
+			std::vector<std::string> FileOrder;
+			for (const FTextEdit& Edit : Edits)
+			{
+				const std::string Key = PathUtil::IdentityKey(NormalizePathKey(Edit.FileLabel));
+				auto [It, bInserted] = FilesByKey.try_emplace(Key);
+				if (bInserted)
+				{
+					It->second.Key = Key;
+					It->second.FileLabel = Edit.FileLabel;
+					if (!TryGetSourceForPath(
+						Edit.FileLabel, EntrySource, EntryFileLabel, Options, It->second.OriginalSource))
+					{
+						OutFailure = Refuse("cannot read target file for rename validation", OldName);
+						return false;
+					}
+					FileOrder.push_back(Key);
+				}
+				It->second.AscendingEdits.push_back(Edit);
+			}
+
+			for (const std::string& Key : FileOrder)
+			{
+				FAffectedRenameFile& File = FilesByKey[Key];
+				std::sort(
+					File.AscendingEdits.begin(),
+					File.AscendingEdits.end(),
+					[](const FTextEdit& Left, const FTextEdit& Right)
+					{
+						if (Left.Range.StartLine != Right.Range.StartLine)
+						{
+							return Left.Range.StartLine < Right.Range.StartLine;
+						}
+						return Left.Range.StartColumn < Right.Range.StartColumn;
+					});
+
+				File.PostSource = File.OriginalSource;
+				for (auto It = File.AscendingEdits.rbegin(); It != File.AscendingEdits.rend(); ++It)
+				{
+					std::size_t StartOffset = 0;
+					std::size_t EndOffset = 0;
+					if (!LineColumnToOffset(File.PostSource, It->Range.StartLine, It->Range.StartColumn, StartOffset)
+						|| !LineColumnToOffset(File.PostSource, It->Range.EndLine, It->Range.EndColumn, EndOffset)
+						|| EndOffset < StartOffset)
+					{
+						OutFailure = Refuse("rename edit range is out of bounds", OldName);
+						return false;
+					}
+					File.PostSource.replace(StartOffset, EndOffset - StartOffset, It->NewText);
+				}
+			}
+
+			FRenameOptions PostOptions = Options;
+			for (const std::string& Key : FileOrder)
+			{
+				const FAffectedRenameFile& File = FilesByKey[Key];
+				bool bUpdated = false;
+				for (FDocumentOverlay& Overlay : PostOptions.SourceOverlays)
+				{
+					if (SameDocumentPath(Overlay.Path, File.FileLabel))
+					{
+						Overlay.Source = File.PostSource;
+						bUpdated = true;
+					}
+				}
+				if (!bUpdated)
+				{
+					PostOptions.SourceOverlays.push_back(FDocumentOverlay{File.FileLabel, File.PostSource});
+				}
+			}
+
+			// 1. Validate that applying the rename introduces no new semantic/compilation errors.
+			const FAnalyzeOptions PostAnalyzeOptions = ToAnalyzeOptions(PostOptions);
+			std::optional<FAnalyzeOptions> PreAnalyzeOptions;
+			for (const std::string& Key : FileOrder)
+			{
+				const FAffectedRenameFile& File = FilesByKey[Key];
+				const FAnalyzeResult PostAnalyze = VeroScriptAnalyzer::AnalyzeSource(
+					File.PostSource, File.FileLabel, PostAnalyzeOptions);
+				if (PostAnalyze.bSuccess)
+				{
+					continue;
+				}
+				if (!PreAnalyzeOptions)
+				{
+					PreAnalyzeOptions = ToAnalyzeOptions(Options);
+				}
+				const FAnalyzeResult PreAnalyze = VeroScriptAnalyzer::AnalyzeSource(
+					File.OriginalSource, File.FileLabel, *PreAnalyzeOptions);
+
+				std::unordered_set<std::string> PreErrorKeys;
+				std::size_t PreErrorCount = 0;
+				for (const FDiagnostic& Diag : PreAnalyze.Diagnostics)
+				{
+					if (Diag.Severity != EDiagnosticSeverity::Error)
+					{
+						continue;
+					}
+					++PreErrorCount;
+					const std::string Prefix = PathUtil::IdentityKey(NormalizePathKey(Diag.FileLabel))
+						+ '#' + std::to_string(Diag.Range.StartLine) + '#';
+					PreErrorKeys.insert(Prefix + Diag.Message);
+					PreErrorKeys.insert(Prefix + ReplaceAllOccurrences(Diag.Message, OldName, NewName));
+				}
+
+				const FDiagnostic* ConflictDiag = nullptr;
+				std::size_t PostErrorCount = 0;
+				for (const FDiagnostic& Diag : PostAnalyze.Diagnostics)
+				{
+					if (Diag.Severity != EDiagnosticSeverity::Error)
+					{
+						continue;
+					}
+					++PostErrorCount;
+					const std::string DiagKey = PathUtil::IdentityKey(NormalizePathKey(Diag.FileLabel))
+						+ '#' + std::to_string(Diag.Range.StartLine)
+						+ '#' + Diag.Message;
+					if (!ConflictDiag && (PreAnalyze.bSuccess || !PreErrorKeys.count(DiagKey)))
+					{
+						ConflictDiag = &Diag;
+					}
+				}
+
+				if (PreAnalyze.bSuccess || ConflictDiag || PostErrorCount > PreErrorCount)
+				{
+					const FDiagnostic& Chosen = ConflictDiag
+						? *ConflictDiag
+						: (!PostAnalyze.Diagnostics.empty()
+							? PostAnalyze.Diagnostics.front()
+							: MakeConflictDiagnostic(File.FileLabel, 1, 1, 2, "rename introduces a compilation error"));
+					const std::string Reason = "rename conflict at "
+						+ FormatConflictLocation(Chosen.FileLabel, Chosen.Range.StartLine, Chosen.Range.StartColumn)
+						+ ": " + Chosen.Message;
+					OutFailure = Refuse(Reason, OldName, {Chosen});
+					return false;
+				}
+			}
+
+			// 2. Validate that every edited occurrence still resolves to the renamed target declaration.
+			Detail::FSymbolQueryHit ExpectedTarget = Target;
+			const std::string StrippedTargetName = Detail::StripGenericArgs(ExpectedTarget.Name);
+			if (StrippedTargetName == OldName)
+			{
+				ExpectedTarget.Name.replace(0, OldName.size(), NewName);
+			}
+			else if (StrippedTargetName.size() > OldName.size() + 2
+				&& StrippedTargetName.compare(
+					StrippedTargetName.size() - OldName.size(), OldName.size(), OldName) == 0
+				&& StrippedTargetName.compare(
+					StrippedTargetName.size() - OldName.size() - 2, 2, "::") == 0)
+			{
+				ExpectedTarget.Name.replace(
+					StrippedTargetName.size() - OldName.size(), OldName.size(), NewName);
+			}
+			else if (StrippedTargetName.size() > OldName.size() + 1
+				&& StrippedTargetName.compare(
+					StrippedTargetName.size() - OldName.size(), OldName.size(), OldName) == 0
+				&& StrippedTargetName[StrippedTargetName.size() - OldName.size() - 1] == '.')
+			{
+				ExpectedTarget.Name.replace(
+					StrippedTargetName.size() - OldName.size(), OldName.size(), NewName);
+			}
+			else
+			{
+				ExpectedTarget.Name = std::string(NewName);
+			}
+			if (!ExpectedTarget.FileLabel.empty())
+			{
+				ExpectedTarget.DefColumn = MapColumnToPost(
+					FilesByKey, ExpectedTarget.FileLabel, ExpectedTarget.DefLine, ExpectedTarget.DefColumn);
+			}
+
+			const bool bCallableTarget = Target.Kind == Detail::EDocumentSymbolKind::Function
+				|| Target.Kind == Detail::EDocumentSymbolKind::Method;
+			const bool bTypeTarget = IsTypeSymbolKind(Target.Kind);
+			const Detail::FSymbolQueryOptions PostQueryOptions = ToQueryOptions(PostOptions);
+			Detail::FSourceQuerySession PostQueries(PostQueryOptions);
+
+			for (const std::string& Key : FileOrder)
+			{
+				const FAffectedRenameFile& File = FilesByKey[Key];
+				for (const FTextEdit& Edit : File.AscendingEdits)
+				{
+					const std::uint32_t PostCol = MapColumnToPost(
+						FilesByKey, File.FileLabel, Edit.Range.StartLine, Edit.Range.StartColumn);
+					const Detail::FSymbolQueryResult PostQuery = PostQueries.QueryAtSource(
+						File.PostSource,
+						Detail::FTextPosition{Edit.Range.StartLine, PostCol},
+						File.FileLabel);
+
+					const bool bMatchesExpected =
+						ResolvesToTarget(PostQuery, ExpectedTarget)
+						|| IsConstructorOfTypeTarget(PostQuery, ExpectedTarget, NewName)
+						|| IsDestructorNameOfTypeTarget(PostQuery, ExpectedTarget, NewName);
+					if (!bMatchesExpected)
+					{
+						const std::string Msg = "renamed occurrence would bind to a different declaration or become invalid";
+						const std::string Reason = "rename conflict at "
+							+ FormatConflictLocation(File.FileLabel, Edit.Range.StartLine, Edit.Range.StartColumn)
+							+ ": " + Msg;
+						OutFailure = Refuse(
+							Reason,
+							OldName,
+							{MakeConflictDiagnostic(
+								File.FileLabel,
+								Edit.Range.StartLine,
+								Edit.Range.StartColumn,
+								Edit.Range.EndColumn,
+								Msg)});
+						return false;
+					}
+					if (!bCallableTarget && !bTypeTarget && PostQuery.Definitions.size() > 1)
+					{
+						for (const Detail::FSymbolQueryHit& Hit : PostQuery.Definitions)
+						{
+							if (!SameDefinition(Hit, ExpectedTarget))
+							{
+								const std::string Msg = "renamed occurrence would become ambiguous with an existing declaration";
+								const std::string Reason = "rename conflict at "
+									+ FormatConflictLocation(File.FileLabel, Edit.Range.StartLine, Edit.Range.StartColumn)
+									+ ": " + Msg;
+								OutFailure = Refuse(
+									Reason,
+									OldName,
+									{MakeConflictDiagnostic(
+										File.FileLabel,
+										Edit.Range.StartLine,
+										Edit.Range.StartColumn,
+										Edit.Range.EndColumn,
+										Msg)});
+								return false;
+							}
+						}
+					}
+				}
+			}
+
+			// 3. Validate that pre-existing unedited occurrences of NewName keep their original bindings
+			//    (detecting reverse shadowing / capture and overload hijacking).
+			for (const std::string& Key : FileOrder)
+			{
+				const FAffectedRenameFile& File = FilesByKey[Key];
+				VeroScript::VeroScriptLexer Lexer(File.OriginalSource, File.FileLabel);
+				const std::vector<VeroScript::FToken>& Tokens = Lexer.Tokenize();
+				for (const VeroScript::FToken& Token : Tokens)
+				{
+					if (Token.Kind != VeroScript::ETokenKind::Identifier || Token.Lexeme != NewName)
+					{
+						continue;
+					}
+					const std::uint32_t Line = Token.Location.Line;
+					const std::uint32_t Col = Token.Location.Column;
+					const Detail::FSymbolQueryResult PreHit = PreQueries.QueryAtSource(
+						File.OriginalSource, Detail::FTextPosition{Line, Col}, File.FileLabel);
+					if (!PreHit.bSuccess || !PreHit.bHasToken || PreHit.Definitions.empty())
+					{
+						continue;
+					}
+					const std::uint32_t PostCol = MapColumnToPost(FilesByKey, File.FileLabel, Line, Col);
+					const Detail::FSymbolQueryResult PostHit = PostQueries.QueryAtSource(
+						File.PostSource, Detail::FTextPosition{Line, PostCol}, File.FileLabel);
+
+					bool bAllPrePreserved = PostHit.bSuccess && PostHit.bHasToken && !PostHit.Definitions.empty();
+					if (bAllPrePreserved)
+					{
+						for (const Detail::FSymbolQueryHit& PreDef : PreHit.Definitions)
+						{
+							bool bFound = false;
+							for (const Detail::FSymbolQueryHit& PostDef : PostHit.Definitions)
+							{
+								if (SameMappedDefinition(PreDef, PostDef, FilesByKey))
+								{
+									bFound = true;
+									break;
+								}
+							}
+							if (!bFound)
+							{
+								bAllPrePreserved = false;
+								break;
+							}
+						}
+					}
+
+					const bool bCapturedByTarget = !bCallableTarget
+						&& !ResolvesToTarget(PreHit, Target)
+						&& ResolvesToTarget(PostHit, ExpectedTarget);
+
+					if (!bAllPrePreserved || bCapturedByTarget)
+					{
+						const std::string Msg = "existing reference to '" + std::string(NewName)
+							+ "' would be shadowed or rebound by this rename";
+						const std::string Reason = "rename conflict at "
+							+ FormatConflictLocation(File.FileLabel, Line, Col)
+							+ ": " + Msg;
+						OutFailure = Refuse(
+							Reason,
+							OldName,
+							{MakeConflictDiagnostic(
+								File.FileLabel,
+								Line,
+								Col,
+								Col + static_cast<std::uint32_t>(NewName.size()),
+								Msg)});
+						return false;
+					}
+				}
+			}
+
+			return true;
 		}
 
 		Detail::FSymbolQueryOptions ToQueryOptions(const FRenameOptions& Options)
@@ -695,6 +1196,21 @@ namespace VeroScript::Tooling
 		if (Result.Edits.empty())
 		{
 			return Refuse("no editable occurrences resolve to the same definition", Query.TokenText);
+		}
+
+		FRenameResult ValidationFailure;
+		if (!ValidatePostRenameBindingsAndConflicts(
+			Source,
+			FileLabel,
+			Options,
+			Target,
+			Query.TokenText,
+			NewName,
+			Result.Edits,
+			Queries,
+			ValidationFailure))
+		{
+			return ValidationFailure;
 		}
 
 		// Apply from bottom of each file so earlier offsets stay valid.

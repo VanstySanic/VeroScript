@@ -31,7 +31,9 @@ from veroscript_native_symbols import LinuxNativeSymbols, MacNativeSymbols
 from veroscript_jit import stage_backend, pack_backend as pack_jit_backend, cmake_enabled
 from veroscript_cpp_host import CPP_HOST_OPTION, stage_cpp_runtime, verify_cpp_host_consumer
 from veroscript_vm import stage_runtime as stage_vm_runtime, stage_sdk as stage_vm_sdk, stage_backend as stage_vm_backend, pack_backend as pack_vm_backend
-from veroscript_products import ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, clean_functional_payload, FEATURE_MODULE_BUSINESSES, SDK_MODULE_BUSINESSES, MODULE_PACKAGE_NAMES
+from veroscript_products import (ALL_SDK_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME,
+	FEATURE_MODULE_BUSINESSES, MEDIA_BROWSER_BUSINESSES, MODULE_PACKAGE_NAMES, SDK_MODULE_BUSINESSES,
+	SELECTABLE_DESKTOP_BUSINESSES, clean_functional_payload)
 from veroscript_installer import (EXTERNAL_PAYLOAD_NAME, installer_bundle_property,
 								 linux_installer_publish_can_retry, linux_uses_external_installer_payload,
 								 package_unix_installer)
@@ -479,16 +481,19 @@ class Release:
 		self.archive("vm", BYTECODE_VM_PACKAGE_NAME, vm_backend)
 		pack_vm_backend(vm_backend, self.root / 'vm' / f'{BYTECODE_VM_PACKAGE_NAME}-{self.versions["Vm"]}-{self.target}.vspkg',
 						self.bin / 'VeroScriptModulePackageTool')
-		builds = {business: self.build for business in SDK_MODULE_BUSINESSES}
+		from veroscript_foundation import expand_optional_media_browser_businesses
+		from veroscript_products import DESKTOP_BUSINESSES
+		selected = self.args.business or DESKTOP_BUSINESSES
+		selected_optional_modules = expand_optional_media_browser_businesses(selected)
+		staged_modules = [*SDK_MODULE_BUSINESSES, *selected_optional_modules]
+		builds = {business: self.build for business in staged_modules}
 		from veroscript_module_symbols import assemble_module_symbols
 		self.module_symbol_status.update(assemble_module_symbols(self.repo, {b: self.build for b in ('Jit', 'Vm')},
 			self.root, self.versions, self.target, ['Jit', 'Vm']))
-		self.module_build_ids = assemble_modules(self.repo, builds, self.root, self.versions, self.target, SDK_MODULE_BUSINESSES, core_sdk=sdk, cpp_sdk=self.work / "cpp-runtime", symbol_status=self.module_symbol_status)
-		verify_consumers(self.repo, self.root, builds, list(SDK_MODULE_BUSINESSES), self.target, sdk, jobs=self.args.jobs, cpp_sdk=self.work / "cpp-runtime")
-		from veroscript_products import DESKTOP_BUSINESSES
-		selected = self.args.business or DESKTOP_BUSINESSES
+		self.module_build_ids = assemble_modules(self.repo, builds, self.root, self.versions, self.target, staged_modules, core_sdk=sdk, cpp_sdk=self.work / "cpp-runtime", symbol_status=self.module_symbol_status)
+		verify_consumers(self.repo, self.root, builds, list(staged_modules), self.target, sdk, jobs=self.args.jobs, cpp_sdk=self.work / "cpp-runtime")
 		from veroscript_module_packages import verify_installable_consumers
-		gui_project = verify_installable_consumers(self.repo, self.root, builds, list(SDK_MODULE_BUSINESSES), self.target,
+		gui_project = verify_installable_consumers(self.repo, self.root, builds, list(staged_modules), self.target,
 			gui_fixture_root=self.work / 'ide-gui-fixture' if 'GuiVSCode' in selected else None)
 		copy_tree(module_root(self.repo) / "Resources/Assets", self.root / "Resources/Assets")
 		copy_tree(docs, self.root / "Resources/Docs")
@@ -521,14 +526,16 @@ class Release:
 					   business_versions=self.versions, native_version=self.args.release_versions['nativeVersion'])
 		path = self.root / 'release-manifest.json'
 		manifest = json.loads(path.read_text(encoding='utf-8'))
-		manifest['selectedBusinesses'] = list(BUSINESSES) + list(self.ide_build_ids)
+		from veroscript_foundation import expand_optional_media_browser_businesses
+		optional_modules = expand_optional_media_browser_businesses(getattr(self.args, 'business', None))
+		manifest['selectedBusinesses'] = list(BUSINESSES) + list(optional_modules) + list(self.ide_build_ids)
 		manifest['businessBuildIds'] = {**self.ide_build_ids, **self.module_build_ids}
 		from veroscript_module_symbols import portable_symbol_status
 		manifest['moduleSymbolStatus'] = portable_symbol_status(self.module_symbol_status)
 		if self.ide_dependencies:
 			manifest['ideDependencies'] = self.ide_dependencies
 		manifest['functionalPayloadBusinesses'] = manifest['selectedBusinesses']
-		manifest['installableModuleBusinesses'] = ['Jit', 'Vm', *SDK_MODULE_BUSINESSES]
+		manifest['installableModuleBusinesses'] = ['Jit', 'Vm', *SDK_MODULE_BUSINESSES, *optional_modules]
 		if not python_selected:
 			manifest['partialBusinesses'] = ['Python']
 		path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
@@ -621,7 +628,10 @@ def main():
 	parser.add_argument("--version", type=version, help='Explicit version override for selected businesses')
 	parser.add_argument('--versions-file', type=Path)
 	from veroscript_products import DESKTOP_BUSINESSES
-	parser.add_argument('--business', action='append', choices=DESKTOP_BUSINESSES)
+	parser.add_argument('--business', action='append', choices=SELECTABLE_DESKTOP_BUSINESSES)
+	parser.add_argument('--gstreamer-root', type=Path, help='Optional GStreamer SDK root for MediaGStreamer')
+	parser.add_argument('--cef-root', type=Path, help='Optional CEF binary distribution root for CEF/GuiCEF')
+	parser.add_argument('--webview2-root', type=Path, help='Optional WebView2 NuGet root for WebViewBackend')
 	parser.add_argument("--target", choices=tuple(k for k in TARGETS if not k.startswith("win-")))
 	parser.add_argument("--configure-preset")
 	parser.add_argument("--build-preset", help="Compatibility option; must reference the selected configure preset")
@@ -640,11 +650,12 @@ def main():
 	args = parser.parse_args()
 	repo = args.repo_root.resolve()
 	args.release_versions = load_versions(repo, args.versions_file, args.version, args.business)
-	if args.business and set(args.business).issubset(SDK_MODULE_BUSINESSES):
+	if args.business and set(args.business).issubset(ALL_SDK_MODULE_BUSINESSES):
 		command = [sys.executable, Path(__file__).with_name('package-veroscript-modules.py'), '--repo-root', repo]
 		if args.build_directory is None and args.configure_preset:
 			command += ['--build-directory', repo / 'build' / args.configure_preset]
-		for key in ('build_directory', 'versions_file', 'version', 'target', 'out_root', 'core_sdk', 'cpp_sdk'):
+		for key in ('build_directory', 'versions_file', 'version', 'target', 'out_root', 'core_sdk', 'cpp_sdk',
+					'gstreamer_root', 'cef_root', 'webview2_root'):
 			if getattr(args, key) is not None:
 				command += ['--' + key.replace('_', '-'), getattr(args, key)]
 		for business in args.business:
@@ -692,7 +703,17 @@ def main():
 		discover_interpreters(repo, target, args.python_executable)
 	os.environ.setdefault("DOTNET_ROLL_FORWARD", "Major")
 	if not args.skip_build:
-		extra_cmake_args = _extra_cmake_args(target, args.cmake_arg)
+		from veroscript_foundation import (MEDIA_BROWSER_BUILD_OPTIONS,
+											expand_optional_media_browser_businesses,
+											foundation_extra_targets)
+		selected_optional_modules = expand_optional_media_browser_businesses(args.business)
+		optional_cmake_args = [f'-D{MEDIA_BROWSER_BUILD_OPTIONS[b]}=ON' for b in selected_optional_modules]
+		for flag_value, cache_key in ((args.gstreamer_root, 'VEROSCRIPT_GSTREAMER_ROOT'),
+									  (args.cef_root, 'VEROSCRIPT_CEF_ROOT'),
+									  (args.webview2_root, 'VEROSCRIPT_WEBVIEW2_ROOT')):
+			if flag_value is not None:
+				optional_cmake_args.append(f'-D{cache_key}:PATH={flag_value.resolve()}')
+		extra_cmake_args = _extra_cmake_args(target, [*args.cmake_arg, *optional_cmake_args])
 		if not (build / "CMakeCache.txt").exists():
 			if args.build_directory and not args.configure_preset:
 				run("cmake", "-S", repo, "-B", build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *extra_cmake_args)
@@ -717,11 +738,14 @@ def main():
 			f'-DVS_VEROSCRIPT_CSHARP_VERSION={args.release_versions["businesses"]["CSharp"]}',
 			f'-DVS_VEROSCRIPT_ASMJIT_VERSION={args.release_versions["businesses"]["Jit"]}',
 			f'-DVS_VEROSCRIPT_VM_VERSION={args.release_versions["businesses"]["Vm"]}',
-			*[f'-D{key}:STRING={value}' for key, value in module_version_options(args.release_versions['businesses']).items()],
+			*[f'-D{key}:STRING={value}' for key, value in module_version_options(args.release_versions['businesses'], [*SDK_MODULE_BUSINESSES, *selected_optional_modules]).items()],
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON',
 			'-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON', '-DVEROSCRIPT_BUILD_PACKAGE_MANAGER=ON',
 			'-DVEROSCRIPT_BUILD_PACKAGE_RUNTIME=ON', *extra_cmake_args)
 		targets = list(BUILD_TARGETS)
+		for business in selected_optional_modules:
+			targets.append('VeroScript' + business)
+			targets.extend('VeroScript' + extra for extra in foundation_extra_targets(business))
 		if cmake_enabled(cache(build), CPP_HOST_OPTION):
 			targets.append('VeroScriptCppHost')
 		run("cmake", "--build", build, "--config", "Release", "--parallel", args.jobs, "--target", *targets)
@@ -747,7 +771,12 @@ def main():
 	try:
 		release = Release(args, repo, directory, build, target)
 		release.assemble()
-		publish_businesses(repo, release.root, output, args.business or list(DESKTOP_BUSINESSES))
+		from veroscript_foundation import expand_optional_media_browser_businesses
+		publish_selected = (
+			list(dict.fromkeys([*args.business, *expand_optional_media_browser_businesses(args.business)]))
+			if args.business else list(DESKTOP_BUSINESSES)
+		)
+		publish_businesses(repo, release.root, output, publish_selected)
 		succeeded = True
 	finally:
 		if succeeded or not args.keep_failed_stage:

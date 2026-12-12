@@ -62,5 +62,13 @@
   "dap.host_domain_refused_attach": "ホストのデバッグドメインがアタッチを拒否しました",
   "dap.host_domain_conditional_breakpoints_unsupported": "ホストのデバッグドメインは条件付きブレークポイントに対応していません",
   "dap.host_domain_bind_failed": "ホストのデバッグドメインで保留中のブレークポイントをバインドできませんでした",
-  "dap.host_domain_activation_failed": "ホストのデバッグドメインを有効にできませんでした"
+  "dap.host_domain_activation_failed": "ホストのデバッグドメインを有効にできませんでした",
+  "dap.evaluate_requires_stopped_frame": "evaluate には停止中のフレームが必要です",
+  "dap.unknown_or_expired_frame_id": "不明または期限切れの frameId です",
+  "dap.set_variable_requires_stopped_frame": "setVariable には停止中のフレームが必要です",
+  "dap.unknown_variables_reference": "不明な variablesReference です",
+  "dap.unknown_container_child": "不明なコンテナの子要素です",
+  "dap.debug_session_is_running": "デバッグセッションは実行中です",
+  "dap.cannot_rebind_const_local": "const ローカル変数を再バインドできません: {0}",
+  "dap.variable_not_editable_child": "この変数は編集可能な子要素ではありません"
 }

@@ -62,5 +62,13 @@
   "dap.host_domain_refused_attach": "le domaine de débogage hôte a refusé l’attachement",
   "dap.host_domain_conditional_breakpoints_unsupported": "le domaine de débogage hôte ne prend pas en charge les points d’arrêt conditionnels",
   "dap.host_domain_bind_failed": "le domaine de débogage hôte n’a pas pu lier les points d’arrêt en attente",
-  "dap.host_domain_activation_failed": "échec de l’activation du domaine de débogage hôte"
+  "dap.host_domain_activation_failed": "échec de l’activation du domaine de débogage hôte",
+  "dap.evaluate_requires_stopped_frame": "evaluate nécessite une trame arrêtée",
+  "dap.unknown_or_expired_frame_id": "frameId inconnu ou expiré",
+  "dap.set_variable_requires_stopped_frame": "setVariable nécessite une trame arrêtée",
+  "dap.unknown_variables_reference": "variablesReference inconnu",
+  "dap.unknown_container_child": "enfant de conteneur inconnu",
+  "dap.debug_session_is_running": "la session de débogage est en cours d’exécution",
+  "dap.cannot_rebind_const_local": "impossible de réaffecter la variable locale const : {0}",
+  "dap.variable_not_editable_child": "la variable n’est pas un enfant modifiable"
 }

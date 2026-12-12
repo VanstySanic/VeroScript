@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "Semantic analysis stopped",
   "lsp.host_bindings_current": "VeroScript host binding catalog is current",
   "lsp.host_bindings_last_snapshot": "VeroScript host binding catalog is unavailable; using the last valid snapshot. {0}",
-  "lsp.host_bindings_unavailable": "VeroScript host binding catalog is unavailable; no host bindings are loaded. {0}"
+  "lsp.host_bindings_unavailable": "VeroScript host binding catalog is unavailable; no host bindings are loaded. {0}",
+  "lsp.project_package_analysis_timeout": "Project package analysis exceeded its preparation budget."
 }

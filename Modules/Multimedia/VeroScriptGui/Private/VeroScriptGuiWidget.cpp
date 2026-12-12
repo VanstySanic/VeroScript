@@ -491,6 +491,8 @@ namespace VeroScript::Gui
 			Cell.Style.reset();
 			Cell.CompiledStyle.reset();
 			Cell.Animation.reset();
+			Cell.AnimationPlayId = 0;
+			Cell.AnimationCallback = {};
 			Cell.Presentation.reset();
 		}
 		for (const auto& Listener : Listeners)
@@ -667,8 +669,21 @@ namespace VeroScript::Gui
 		{
 			return false;
 		}
+		static std::atomic<std::uint64_t> NextPlayId{1};
 		auto& Cell = Properties[static_cast<std::size_t>(Property)];
+		if (Cell.Animation && Cell.AnimationCallback)
+		{
+			if (const auto Owner = Context.lock())
+			{
+				Owner->QueueAnimationEvent(weak_from_this(), MountGeneration,
+				    FAnimationEvent{Property, Cell.AnimationPlayId, EAnimationOutcome::Replaced},
+				    std::move(Cell.AnimationCallback));
+			}
+			Cell.AnimationCallback = {};
+		}
 		Cell.Animation = std::move(Track);
+		Cell.AnimationPlayId = NextPlayId.fetch_add(1, std::memory_order_relaxed);
+		Cell.AnimationCallback = Options.OnComplete;
 		Cell.Presentation = std::move(From);
 		bResolvedPropertiesDirty = true;
 		MarkDirty();
@@ -686,10 +701,32 @@ namespace VeroScript::Gui
 			return false;
 		}
 		auto& Cell = Properties[static_cast<std::size_t>(Property)];
+		if (Cell.Animation && Cell.AnimationCallback)
+		{
+			if (const auto Owner = Context.lock())
+			{
+				Owner->QueueAnimationEvent(weak_from_this(), MountGeneration,
+				    FAnimationEvent{Property, Cell.AnimationPlayId, EAnimationOutcome::Cancelled},
+				    std::move(Cell.AnimationCallback));
+			}
+			Cell.AnimationCallback = {};
+		}
 		Cell.Animation.reset();
+		Cell.AnimationPlayId = 0;
+		Cell.AnimationCallback = {};
 		Cell.Presentation.reset();
 		bResolvedPropertiesDirty = true;
 		MarkDirty();
+		return true;
+	}
+
+	bool FWidget::SetTransitionCallback(FAnimationCallback Callback, std::string& Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		TransitionCallback = std::move(Callback);
 		return true;
 	}
 
@@ -1039,6 +1076,8 @@ namespace VeroScript::Gui
 		{
 			return false;
 		}
+		const bool bWasCommitted = Cell.bCommitted;
+		const FPropertyValue PreviousValue = Cell.Value;
 		const bool bChanged = !Cell.bCommitted || !PropertyValuesEqual(Cell.Value, *Candidate);
 		Cell.bNotify = Cell.bNotify || bChanged;
 		bResolvedPropertiesDirty = bResolvedPropertiesDirty || bChanged;
@@ -1046,6 +1085,60 @@ namespace VeroScript::Gui
 		Cell.bCommitted = true;
 		Cell.EvaluatedRevision = Cell.Revision;
 		Cell.Round = InRound;
+		if (bWasCommitted && bChanged && bTransitionBaselineReady && !StyleTransitions.empty())
+		{
+			const auto Found = std::find_if(StyleTransitions.begin(), StyleTransitions.end(),
+			    [Property](const FStyleTransition& Item) { return Item.Property == Property; });
+			if (Found != StyleTransitions.end() && (!Cell.Animation || Cell.Animation->IsImplicitTransition()))
+			{
+				static std::atomic<std::uint64_t> NextTransitionPlayId{1000000};
+				const auto Owner = Context.lock();
+				if (Found->Duration <= 0.0)
+				{
+					if (Cell.Animation && Cell.Animation->IsImplicitTransition())
+					{
+						if (Cell.AnimationCallback && Owner)
+						{
+							Owner->QueueAnimationEvent(weak_from_this(), MountGeneration,
+							    FAnimationEvent{Property, Cell.AnimationPlayId, EAnimationOutcome::Cancelled},
+							    std::move(Cell.AnimationCallback));
+						}
+						Cell.Animation.reset();
+						Cell.AnimationPlayId = 0;
+						Cell.AnimationCallback = {};
+						Cell.Presentation.reset();
+						bResolvedPropertiesDirty = true;
+					}
+				}
+				else
+				{
+					FPropertyValue From = Cell.Presentation.value_or(PreviousValue);
+					FAnimationOptions Opts;
+					Opts.Duration = Found->Duration;
+					Opts.Delay = Found->Delay;
+					Opts.Easing = Found->Easing;
+					Opts.bHoldEnd = false;
+					Opts.OnComplete = TransitionCallback;
+					std::string TrackError;
+					if (auto Track = FAnimationTrack::Create(Property, From, Cell.Value, Opts, TrackError))
+					{
+						Track->SetImplicitTransition(true);
+						if (Cell.Animation && Cell.AnimationCallback && Owner)
+						{
+							Owner->QueueAnimationEvent(weak_from_this(), MountGeneration,
+							    FAnimationEvent{Property, Cell.AnimationPlayId, EAnimationOutcome::Replaced},
+							    std::move(Cell.AnimationCallback));
+							Cell.AnimationCallback = {};
+						}
+						Cell.Animation = std::move(*Track);
+						Cell.AnimationPlayId = NextTransitionPlayId.fetch_add(1, std::memory_order_relaxed);
+						Cell.AnimationCallback = TransitionCallback;
+						Cell.Presentation = std::move(From);
+						bResolvedPropertiesDirty = true;
+					}
+				}
+			}
+		}
 		return true;
 	}
 
@@ -1205,8 +1298,25 @@ namespace VeroScript::Gui
 		}
 		Context.reset();
 		bHasLayout = false;
+		bTransitionBaselineReady = false;
 		Error = std::move(FirstError);
 		return Error.empty();
+	}
+
+	bool FWidget::SetSourceLocation(std::string Location, std::string& Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		SourceLocation = std::move(Location);
+		Error.clear();
+		return true;
+	}
+
+	const std::string& FWidget::GetSourceLocation() const noexcept
+	{
+		return SourceLocation;
 	}
 
 	bool FWidget::NotifyLifecycle(EWidgetLifecycle Stage, std::string& Error)

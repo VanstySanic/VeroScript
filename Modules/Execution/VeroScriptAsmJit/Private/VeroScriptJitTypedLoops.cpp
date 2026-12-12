@@ -453,29 +453,64 @@ namespace VeroScript::AsmJit::JitLinear
 			const FPositiveI32Reducer DeltaModulo(D.DeltaModulus);
 			const FPositiveI32Reducer ElementModulo(D.ElementModulus);
 			const FPositiveI32Reducer TotalModulo(D.TotalModulus);
+			const std::uint32_t SecondaryMod = static_cast<std::uint32_t>(D.SecondaryIndexModulus);
+			const std::uint32_t ElementMod = static_cast<std::uint32_t>(D.ElementModulus);
+			const std::uint32_t TotalMod = static_cast<std::uint32_t>(D.TotalModulus);
+			const std::uint64_t MaxDeltaU =
+			    static_cast<std::uint64_t>(D.DeltaModulus - 1) + static_cast<std::uint64_t>(D.DeltaAddend);
+			const bool bElementSubMod = MaxDeltaU <= ElementMod;
+			const bool bTotalSubMod =
+			    static_cast<std::uint64_t>(ElementMod) + static_cast<std::uint64_t>(D.PositionModulus) <= TotalMod;
+			std::uint32_t CounterIndex = CounterModulo.Mod(static_cast<std::uint32_t>(Counter));
 			FFastStateIndirectResult Result;
 			while (Counter < Limit)
 			{
 				const std::uint32_t StateSum = static_cast<std::uint32_t>(State) * static_cast<std::uint32_t>(D.CursorMultiplier) + static_cast<std::uint32_t>(D.CursorIncrement);
 				State = static_cast<std::int32_t>(StateModulo.Mod(StateSum));
-				const std::uint32_t CounterIndex = CounterModulo.Mod(
-				    static_cast<std::uint32_t>(Counter));
 				const std::uint32_t PositionSum = static_cast<std::uint32_t>(State) + CounterIndex * static_cast<std::uint32_t>(D.PositionMultiplier);
 				Result.Position = static_cast<std::int32_t>(PositionModulo.Mod(PositionSum));
 				Result.Index = Order[static_cast<std::size_t>(Result.Position)];
 				const std::uint32_t DeltaBase = DeltaDivisor.Div(
 				    static_cast<std::uint32_t>(State));
-				Result.Delta = static_cast<std::int32_t>(
-				    DeltaModulo.Mod(DeltaBase) + static_cast<std::uint32_t>(D.DeltaAddend));
+				const std::uint32_t DeltaU =
+				    DeltaModulo.Mod(DeltaBase) + static_cast<std::uint32_t>(D.DeltaAddend);
+				Result.Delta = static_cast<std::int32_t>(DeltaU);
 				std::int32_t& Element = Values[static_cast<std::size_t>(Result.Index)];
-				Result.Stored = static_cast<std::int32_t>(ElementModulo.Mod(
-				    static_cast<std::uint32_t>(Element) + static_cast<std::uint32_t>(Result.Delta)));
+				std::uint32_t ElementSum = static_cast<std::uint32_t>(Element) + DeltaU;
+				if (bElementSubMod)
+				{
+					if (ElementSum >= ElementMod)
+					{
+						ElementSum -= ElementMod;
+					}
+				}
+				else
+				{
+					ElementSum = ElementModulo.Mod(ElementSum);
+				}
+				Result.Stored = static_cast<std::int32_t>(ElementSum);
 				Element = Result.Stored;
 				const std::uint32_t PositionContribution =
 				    static_cast<std::uint32_t>(Result.Position & D.PositionMask);
-				Total = static_cast<std::int32_t>(TotalModulo.Mod(
-				    static_cast<std::uint32_t>(Total) + static_cast<std::uint32_t>(Result.Stored) + PositionContribution));
+				std::uint32_t TotalSum =
+				    static_cast<std::uint32_t>(Total) + ElementSum + PositionContribution;
+				if (bTotalSubMod)
+				{
+					if (TotalSum >= TotalMod)
+					{
+						TotalSum -= TotalMod;
+					}
+				}
+				else
+				{
+					TotalSum = TotalModulo.Mod(TotalSum);
+				}
+				Total = static_cast<std::int32_t>(TotalSum);
 				++Counter;
+				if (++CounterIndex == SecondaryMod)
+				{
+					CounterIndex = 0u;
+				}
 				++Result.Completed;
 			}
 			Result.Counter = Counter;

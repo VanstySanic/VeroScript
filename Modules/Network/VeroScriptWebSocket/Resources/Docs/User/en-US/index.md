@@ -18,6 +18,8 @@ Shared frontend installation and backend-selection rules are specified in [Netwo
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/en-US/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/en-US/index.md)
 
+In 0.6.1 (`NET-01`), script WebSocket client, upgrade, and reconnect calls using `set_backend("auto")` resolve `"auto"` to the selected provider's actual descriptor ID on the per-call options copy while preserving explicit ID matching and `"none"` disable semantics.
+
 <!-- docs-navigation -->
 
 ---

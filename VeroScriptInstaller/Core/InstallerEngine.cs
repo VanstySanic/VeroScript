@@ -152,6 +152,10 @@ public sealed class InstallerEngine
 			.Where(record => record.PathAdded)
 			.Select(record => record.PathEntry)
 			.FirstOrDefault(entry => !string.IsNullOrWhiteSpace(entry));
+		var existingPathProfile = existingRecords
+			.Where(record => record.PathAdded)
+			.Select(record => record.PathProfilePath)
+			.FirstOrDefault(profile => !string.IsNullOrWhiteSpace(profile));
 
 		var prepared = new List<PreparedComponent>();
 		var preparedRemovals = new List<PreparedComponent>();
@@ -163,6 +167,7 @@ public sealed class InstallerEngine
 		string? removedPathEntry = null;
 		var pathOwned = false;
 		string? pathEntry = null;
+		string? pathProfilePath = null;
 		var installationId = Guid.NewGuid().ToString("D");
 		var previousEntry = InstalledApplications.Entry(existingRecords.SingleOrDefault());
 		var maintenanceSource = options.MaintenanceSource ?? (previousEntry is null ? null
@@ -224,7 +229,8 @@ public sealed class InstallerEngine
 								.WithInstallerError(InstallerError.DestinationConflict);
 						}
 					}
-				}, options.AddToUserPath || existingPathEntry is not null ? _pathIntegration : null);
+				}, options.AddToUserPath || existingPathEntry is not null ? _pathIntegration : null,
+				existingPathProfile);
 
 			for (var index = 0; index < selected.Count; ++index)
 			{
@@ -292,6 +298,26 @@ public sealed class InstallerEngine
 					pathOwned = pathEntry is not null;
 				}
 			}
+			else if (_pathIntegration is UnixShellPathIntegration unixPath)
+			{
+				if (configuredPath is not null || existingPathEntry is not null)
+				{
+					var targetProfileHint = configuredPath is null
+						? existingPathProfile
+						: (existingPathEntry is not null && existingPathProfile is not null && PathsEqual(configuredPath, existingPathEntry)
+							? existingPathProfile
+							: null);
+					var plan = await unixPath.PrepareChangeUnlockedAsync(
+						configuredPath, existingPathEntry, targetProfileHint, cancellationToken);
+					if (plan.Change is not null)
+					{
+						await transaction.ApplyUnixPathAsync(unixPath, plan.Change, cancellationToken);
+					}
+					pathEntry = plan.OwnedEntry;
+					pathOwned = pathEntry is not null;
+					pathProfilePath = pathOwned ? plan.TargetProfilePath : null;
+				}
+			}
 			else
 			{
 				if (configuredPath is not null)
@@ -322,7 +348,8 @@ public sealed class InstallerEngine
 				installationId,
 				selected,
 				pathOwned,
-				pathEntry);
+				pathEntry,
+				pathProfilePath);
 			var associationPlan = FileAssociationRegistration.Prepare(_fileAssociations, options.FileAssociations,
 				selected.SingleOrDefault(item => item.Component.Id == InstallerConstants.RuntimeComponentId)?.Destination,
 				existingRecords.SingleOrDefault()?.FileAssociations);
@@ -594,7 +621,8 @@ public sealed class InstallerEngine
 				"uninstall",
 				prepared.Select(component => ToTransactionComponent(component, removeIfEmpty: true)).ToArray(),
 				cancellationToken, () => RevalidateSelectedInstallationAsync(fullRecordPath, record, cancellationToken),
-				record.PathAdded ? _pathIntegration : null);
+				record.PathAdded ? _pathIntegration : null,
+				record.PathProfilePath);
 			for (var index = 0; index < record.Components.Count; ++index)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -613,6 +641,15 @@ public sealed class InstallerEngine
 				{
 					var change = windowsPath.Prepare(null, record.PathEntry, out _);
 					if (change is not null) await transaction.ApplyWindowsPathAsync(windowsPath, change, cancellationToken);
+				}
+				else if (_pathIntegration is UnixShellPathIntegration unixPath)
+				{
+					var plan = await unixPath.PrepareChangeUnlockedAsync(
+						null, record.PathEntry, record.PathProfilePath, cancellationToken);
+					if (plan.Change is not null)
+					{
+						await transaction.ApplyUnixPathAsync(unixPath, plan.Change, cancellationToken);
+					}
 				}
 				else if (await _pathIntegration.ContainsUserPathAsync(record.PathEntry, cancellationToken))
 				{
@@ -1077,7 +1114,8 @@ public sealed class InstallerEngine
 		string installationId,
 		IReadOnlyList<SelectedComponent> selected,
 		bool pathOwned,
-		string? pathEntry)
+		string? pathEntry,
+		string? pathProfilePath = null)
 	{
 		return new InstallationRecord
 		{
@@ -1094,6 +1132,7 @@ public sealed class InstallerEngine
 			PathAdded = pathOwned,
 			PathEntry = pathOwned ? pathEntry : null,
 			PathComponentId = pathOwned ? manifest.PathIntegration?.ComponentId : null,
+			PathProfilePath = pathOwned ? pathProfilePath : null,
 			Components = selected.Select(item => new InstalledComponentRecord
 			{
 				Id = item.Component.Id,

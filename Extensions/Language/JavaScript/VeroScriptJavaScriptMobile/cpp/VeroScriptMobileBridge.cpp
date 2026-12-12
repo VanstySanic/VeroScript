@@ -39,6 +39,7 @@ namespace VeroScript::Mobile::Js
 			if (Name == "float") return VS_INTEROP_NATIVE_FLOAT;
 			if (Name == "double") return VS_INTEROP_NATIVE_DOUBLE;
 			if (Name == "string") return VS_INTEROP_NATIVE_STRING;
+			if (Name == "bytes" || Name == "array<uint8>") return VS_INTEROP_NATIVE_ARRAY;
 			return VS_INTEROP_NATIVE_VARIANT;
 		}
 
@@ -119,9 +120,38 @@ namespace VeroScript::Mobile::Js
 					OutError = "Invalid Base64 byte payload";
 					return false;
 				}
-				Status = vs_interop_value_set_string(
+				std::vector<vs_interop_value*> Elements;
+				Elements.reserve(Bytes.size());
+				auto CleanupElements = [&]()
+				{
+					for (auto* Elem : Elements)
+					{
+						vs_interop_value_destroy(Elem);
+					}
+				};
+				for (uint8_t Byte : Bytes)
+				{
+					vs_interop_value* Elem = nullptr;
+					if (vs_interop_value_create(&Elem) != VS_INTEROP_STATUS_OK ||
+						vs_interop_value_set_uint8(Elem, Byte) != VS_INTEROP_STATUS_OK)
+					{
+						if (Elem)
+						{
+							vs_interop_value_destroy(Elem);
+						}
+						CleanupElements();
+						OutError = "Failed to allocate byte element for VeroScript Interop array<uint8>";
+						return false;
+					}
+					Elements.push_back(Elem);
+				}
+				const std::vector<const vs_interop_value*> ConstElements(Elements.begin(), Elements.end());
+				Status = vs_interop_value_create_array(
 					Dest,
-					{ reinterpret_cast<const char*>(Bytes.data()), Bytes.size() });
+					{ "uint8", 5 },
+					ConstElements.empty() ? nullptr : ConstElements.data(),
+					ConstElements.size());
+				CleanupElements();
 				break;
 			}
 			}
@@ -244,6 +274,64 @@ namespace VeroScript::Mobile::Js
 				}
 				break;
 			}
+			case VS_INTEROP_VALUE_ARRAY:
+			case VS_INTEROP_VALUE_NATIVE_ARRAY:
+			{
+				vs_interop_string_view TypeView{};
+				std::string TypeName;
+				if (vs_interop_value_get_type_name(Source, &TypeView) == VS_INTEROP_STATUS_OK)
+				{
+					TypeName = FromView(TypeView);
+				}
+				const bool bIsByteArray = (TypeName == "array<uint8>" || TypeName == "uint8[]" ||
+					TypeName == "array<unsigned char>" || TypeName == "unsigned char[]");
+				uint64_t Count = 0;
+				if (vs_interop_value_sequence_count(Source, &Count) == VS_INTEROP_STATUS_OK)
+				{
+					if (Count == 0 && bIsByteArray)
+					{
+						OutValue.Kind = EValueKind::Bytes;
+						OutValue.TextValue.clear();
+						return true;
+					}
+					std::vector<uint8_t> Bytes;
+					Bytes.reserve(static_cast<size_t>(Count));
+					bool bAllUint8 = bIsByteArray || Count > 0;
+					vs_interop_value* Elem = nullptr;
+					if (vs_interop_value_create(&Elem) == VS_INTEROP_STATUS_OK && Elem)
+					{
+						for (uint64_t Index = 0; Index < Count; ++Index)
+						{
+							if (vs_interop_value_sequence_get(Source, Index, Elem) != VS_INTEROP_STATUS_OK ||
+								vs_interop_value_get_kind(Elem) != VS_INTEROP_VALUE_UINT8)
+							{
+								bAllUint8 = false;
+								break;
+							}
+							uint8_t Byte = 0;
+							if (vs_interop_value_get_uint8(Elem, &Byte) != VS_INTEROP_STATUS_OK)
+							{
+								bAllUint8 = false;
+								break;
+							}
+							Bytes.push_back(Byte);
+						}
+						vs_interop_value_destroy(Elem);
+					}
+					else
+					{
+						bAllUint8 = false;
+					}
+					if (bAllUint8)
+					{
+						OutValue.Kind = EValueKind::Bytes;
+						OutValue.TextValue = FMobileBridge::EncodeBase64(Bytes.data(), Bytes.size());
+						return true;
+					}
+				}
+				OutValue.Kind = EValueKind::Undefined;
+				return true;
+			}
 			default:
 			{
 				OutValue.Kind = EValueKind::Undefined;
@@ -313,17 +401,21 @@ namespace VeroScript::Mobile::Js
 	{
 		~FSessionRecord()
 		{
-			if (Native)
+			if (Native && OwnerThread == std::this_thread::get_id())
 			{
-				vs_interop_session_destroy(Native);
-				Native = nullptr;
+				if (vs_interop_session_destroy(Native) == VS_INTEROP_STATUS_OK)
+				{
+					Native = nullptr;
+				}
 			}
 		}
 
 		std::mutex StateMutex;
+		std::condition_variable CancelCv;
 		vs_interop_session* Native = nullptr;
 		std::thread::id OwnerThread = std::this_thread::get_id();
 		uint32_t ActiveCalls = 0;
+		uint32_t PendingCancels = 0;
 		bool DestroyRequested = false;
 		std::mutex OutputMutex;
 		std::vector<std::string> OutputLines;
@@ -347,20 +439,28 @@ namespace VeroScript::Mobile::Js
 			}
 			vs_interop_session* ToDestroy = nullptr;
 			{
-				const std::lock_guard<std::mutex> Lock(Session->StateMutex);
+				std::unique_lock<std::mutex> Lock(Session->StateMutex);
 				if (Session->ActiveCalls > 0)
 				{
 					--Session->ActiveCalls;
 				}
 				if (Session->ActiveCalls == 0 && Session->DestroyRequested && Session->Native)
 				{
-					ToDestroy = Session->Native;
-					Session->Native = nullptr;
+					Session->CancelCv.wait(Lock, [&]() { return Session->PendingCancels == 0; });
+					if (Session->Native && Session->OwnerThread == std::this_thread::get_id())
+					{
+						ToDestroy = Session->Native;
+						Session->Native = nullptr;
+					}
 				}
 			}
 			if (ToDestroy)
 			{
-				vs_interop_session_destroy(ToDestroy);
+				if (vs_interop_session_destroy(ToDestroy) == VS_INTEROP_STATUS_WRONG_THREAD)
+				{
+					const std::lock_guard<std::mutex> Lock(Session->StateMutex);
+					Session->Native = ToDestroy;
+				}
 			}
 		}
 
@@ -654,6 +754,7 @@ namespace VeroScript::Mobile::Js
 
 	uint64_t FMobileBridge::CreateSession(const FSessionConfig& Config, std::string& OutError)
 	{
+		ReapPendingDestroysOnCurrentThread();
 		if (vs_interop_get_abi_version() != VS_INTEROP_ABI_VERSION)
 		{
 			OutError = "VeroScript Interop ABI mismatch";
@@ -723,6 +824,7 @@ namespace VeroScript::Mobile::Js
 	std::shared_ptr<FMobileBridge::FSessionRecord> FMobileBridge::AcquireSessionOnOwnerThread(
 		uint64_t SessionId, bool bEnterActiveCall, std::string& OutError)
 	{
+		ReapPendingDestroysOnCurrentThread();
 		std::shared_ptr<FSessionRecord> Record;
 		{
 			const std::lock_guard<std::mutex> Lock(Mutex);
@@ -759,6 +861,7 @@ namespace VeroScript::Mobile::Js
 
 	bool FMobileBridge::DestroySession(uint64_t SessionId, std::string& OutError)
 	{
+		ReapPendingDestroysOnCurrentThread();
 		std::shared_ptr<FSessionRecord> Owned;
 		{
 			const std::lock_guard<std::mutex> Lock(Mutex);
@@ -798,6 +901,92 @@ namespace VeroScript::Mobile::Js
 		return true;
 	}
 
+	void FMobileBridge::ReapPendingDestroysOnCurrentThread()
+	{
+		const auto CurrentThread = std::this_thread::get_id();
+		std::vector<std::shared_ptr<FSessionRecord>> Ready;
+		{
+			const std::lock_guard<std::mutex> Lock(Mutex);
+			auto It = PendingOwnerDestroys.begin();
+			while (It != PendingOwnerDestroys.end())
+			{
+				auto& Rec = *It;
+				if (!Rec)
+				{
+					It = PendingOwnerDestroys.erase(It);
+					continue;
+				}
+				bool bDone = false;
+				bool bCanReap = false;
+				{
+					const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+					if (!Rec->Native)
+					{
+						bDone = true;
+					}
+					else if (Rec->OwnerThread == CurrentThread && Rec->ActiveCalls == 0 && Rec->PendingCancels == 0)
+					{
+						bCanReap = true;
+					}
+				}
+				if (bDone)
+				{
+					It = PendingOwnerDestroys.erase(It);
+				}
+				else if (bCanReap)
+				{
+					Ready.push_back(std::move(Rec));
+					It = PendingOwnerDestroys.erase(It);
+				}
+				else
+				{
+					++It;
+				}
+			}
+		}
+		std::vector<std::shared_ptr<FSessionRecord>> Retry;
+		for (auto& Rec : Ready)
+		{
+			vs_interop_session* ToDestroy = nullptr;
+			{
+				const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+				if (Rec->Native && Rec->OwnerThread == CurrentThread && Rec->ActiveCalls == 0 && Rec->PendingCancels == 0)
+				{
+					ToDestroy = Rec->Native;
+					Rec->Native = nullptr;
+				}
+			}
+			if (ToDestroy)
+			{
+				if (vs_interop_session_destroy(ToDestroy) == VS_INTEROP_STATUS_WRONG_THREAD)
+				{
+					const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+					Rec->Native = ToDestroy;
+					Retry.push_back(std::move(Rec));
+				}
+			}
+		}
+		if (!Retry.empty())
+		{
+			const std::lock_guard<std::mutex> Lock(Mutex);
+			PendingOwnerDestroys.insert(
+				PendingOwnerDestroys.end(),
+				std::make_move_iterator(Retry.begin()),
+				std::make_move_iterator(Retry.end()));
+		}
+	}
+
+	void FMobileBridge::DrainPendingDestroys()
+	{
+		ReapPendingDestroysOnCurrentThread();
+	}
+
+	size_t FMobileBridge::PendingDestroyCount() const
+	{
+		const std::lock_guard<std::mutex> Lock(Mutex);
+		return PendingOwnerDestroys.size();
+	}
+
 	void FMobileBridge::DestroyAllSessions()
 	{
 		std::unordered_map<uint64_t, std::shared_ptr<FSessionRecord>> Snapshot;
@@ -805,37 +994,80 @@ namespace VeroScript::Mobile::Js
 			const std::lock_guard<std::mutex> Lock(Mutex);
 			Snapshot.swap(Sessions);
 		}
+		const auto CurrentThread = std::this_thread::get_id();
+		std::vector<std::shared_ptr<FSessionRecord>> Deferred;
 		for (auto& Entry : Snapshot)
 		{
-			if (!Entry.second)
+			auto& Rec = Entry.second;
+			if (!Rec)
 			{
 				continue;
 			}
 			vs_interop_session* ToDestroy = nullptr;
 			vs_interop_session* ToCancel = nullptr;
+			bool bDeferToOwner = false;
 			{
-				const std::lock_guard<std::mutex> StateLock(Entry.second->StateMutex);
-				Entry.second->DestroyRequested = true;
-				if (Entry.second->ActiveCalls == 0 && Entry.second->Native)
+				const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+				Rec->DestroyRequested = true;
+				if (!Rec->Native)
 				{
-					ToDestroy = Entry.second->Native;
-					Entry.second->Native = nullptr;
+					continue;
 				}
-				else if (Entry.second->Native)
+				if (Rec->ActiveCalls == 0)
 				{
-					// Defer vs_interop_session_destroy to FActiveCallGuard when the active call exits.
-					ToCancel = Entry.second->Native;
+					if (Rec->OwnerThread == CurrentThread && Rec->PendingCancels == 0)
+					{
+						ToDestroy = Rec->Native;
+						Rec->Native = nullptr;
+					}
+					else
+					{
+						bDeferToOwner = true;
+					}
+				}
+				else
+				{
+					// Pin Native with PendingCancels so FActiveCallGuard cannot destroy it mid-cancel.
+					ToCancel = Rec->Native;
+					++Rec->PendingCancels;
 				}
 			}
 			if (ToCancel)
 			{
 				vs_interop_session_request_cancel(ToCancel);
+				const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+				if (Rec->PendingCancels > 0)
+				{
+					--Rec->PendingCancels;
+				}
+				if (Rec->PendingCancels == 0)
+				{
+					Rec->CancelCv.notify_all();
+				}
 			}
 			if (ToDestroy)
 			{
-				vs_interop_session_destroy(ToDestroy);
+				if (vs_interop_session_destroy(ToDestroy) == VS_INTEROP_STATUS_WRONG_THREAD)
+				{
+					const std::lock_guard<std::mutex> StateLock(Rec->StateMutex);
+					Rec->Native = ToDestroy;
+					bDeferToOwner = true;
+				}
+			}
+			if (bDeferToOwner)
+			{
+				Deferred.push_back(std::move(Rec));
 			}
 		}
+		if (!Deferred.empty())
+		{
+			const std::lock_guard<std::mutex> Lock(Mutex);
+			PendingOwnerDestroys.insert(
+				PendingOwnerDestroys.end(),
+				std::make_move_iterator(Deferred.begin()),
+				std::make_move_iterator(Deferred.end()));
+		}
+		ReapPendingDestroysOnCurrentThread();
 	}
 
 	bool FMobileBridge::LoadSource(uint64_t SessionId, const std::string& Source, const std::string& FileLabel,

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptApplicationPackageInstaller.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptPath.h"
+#include "VeroScriptProcess.h"
 #if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
 #include "VeroScriptBuild.h"
 #include "VeroScriptBytecodeVmAssembly.h"
@@ -114,7 +116,8 @@ namespace
 		    Vm.Execute(*Prepared.Package->Module, ERunMode::Script) && Vm.GetProcessExitCode() == 37,
 		    "host-written application did not execute its installed native binding: " + Failure);
 	}
-	void TestLockedProvisioning(const fs::path& Work, const fs::path& PackedArchive, const fs::path& VendorSourceDir)
+	void TestLockedProvisioning(const fs::path& Work, const fs::path& PackedArchive, const fs::path& VendorSourceDir,
+	    const fs::path& BinDir)
 	{
 		const auto ReleaseProject = Work / "locked-release";
 		fs::create_directories(ReleaseProject / "vendor");
@@ -297,6 +300,27 @@ namespace
 		        Err.find("locked-install-disabled") != std::string::npos && !fs::exists(DataRoot),
 		    "AllowInstall=false must fail without writing to data root");
 
+		// L10N-02: Verify real Application presentation translates in non-en-US locales while preserving machine codes and CLI flags.
+		{
+			Locale::InitializeFromEnvironment();
+			(void)Locale::TrySetLanguageFromTag("en-US");
+			std::string EnErr;
+			Require(!ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, ProvRes, EnErr) &&
+			        EnErr.find("locked-install-disabled: ") == 0,
+			    "L10N-02 en-US locked-install-disabled must include machine code prefix");
+			for (const char* Culture : {"fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+			{
+				Require(Locale::TrySetLanguageFromTag(Culture), std::string("L10N-02 select locale ") + Culture);
+				std::string LocErr;
+				Require(!ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, ProvRes, LocErr) &&
+				        LocErr.find("locked-install-disabled: ") == 0 &&
+				        LocErr != EnErr &&
+				        LocErr.find("veroscript install --path <dir> --locked") != std::string::npos,
+				    std::string("L10N-02 locked-install-disabled must localize for ") + Culture + ": " + LocErr);
+			}
+			(void)Locale::TrySetLanguageFromTag("en-US");
+		}
+
 		// Cold launch (offline, from bundled vendor/ archive).
 		Policy.AllowInstall = true;
 		Require(ProvisionOrLoadLockedApplicationEnvironment(*LockedApp, Policy, ProvRes, Err) &&
@@ -403,6 +427,148 @@ namespace
 			    "manual locked offline install of exported dependencies must succeed: " + PkgDiag.Message);
 			Require(VerifyExternalEnvironmentForLockedApplication(*LockedApp, *ManualRes.Environment, Err),
 			    "explicit matching environment must pass VerifyExternalEnvironmentForLockedApplication: " + Err);
+
+			// 7. APP-01: Runtime handoff identity binding + main CLI full lock-contract enforcement.
+			#if defined(_WIN32)
+			const auto RuntimeExe = BinDir / "veroscript-runtime.exe";
+			const auto CliExe = BinDir / "veroscript.exe";
+			#else
+			const auto RuntimeExe = BinDir / "veroscript-runtime";
+			const auto CliExe = BinDir / "veroscript";
+			#endif
+			const auto RunTool = [&](const fs::path& Exe, std::vector<std::string> ToolArgs, std::string& OutText) -> int
+			{
+				FProcessRequest Proc;
+				Proc.Executable = PathUtil::ToUtf8(Exe);
+				Proc.WorkingDirectory = PathUtil::ToUtf8(Work);
+				Proc.Arguments = std::move(ToolArgs);
+				Proc.InheritEnvironment = true;
+				Proc.TimeoutMilliseconds = 30000;
+				Proc.Output = [&](std::string_view Chunk, bool)
+				{
+					OutText.append(Chunk.data(), Chunk.size());
+				};
+				int ExitCode = -1;
+				FDiagnostic ProcDiag;
+				Require(RunProcess(Proc, ExitCode, ProcDiag),
+				    "failed to run " + Proc.Executable + ": " + ProcDiag.Message);
+				return ExitCode;
+			};
+
+			// Build an explicit environment that contains the same referenced dependency
+			// (PackedArchive) plus an extra package, so referenced deps match while full lock differs.
+			const auto ExtraVendor = Work / "extra-vendor";
+			fs::copy(VendorSourceDir, ExtraVendor, fs::copy_options::recursive);
+			{
+				std::ifstream In(ExtraVendor / "veroscript-package.json", std::ios::binary);
+				J ExtraManifest = J::parse(In);
+				ExtraManifest["name"] = "extra-unused-pkg";
+				ExtraManifest["entries"].erase("backends");
+				ExtraManifest["entries"].erase("backendOptions");
+				ExtraManifest["entries"]["native"][0]["id"] = "extra-native-fixture";
+				ExtraManifest["entries"]["native"][0]["roles"] = J::array({"bindings"});
+				Write(ExtraVendor / "veroscript-package.json", ExtraManifest);
+			}
+			Packages::FRequest ExtraPack;
+			ExtraPack.Operation = Packages::EOperation::Pack;
+			ExtraPack.Environment.Root = PathUtil::ToUtf8(ExtraVendor);
+			ExtraPack.OutputPath = PathUtil::ToUtf8(Work / "extra.vspkg");
+			Packages::FResult ExtraPacked;
+			Require(Manager.Execute(ExtraPack, ExtraPacked, PkgDiag), "pack extra-unused-pkg: " + PkgDiag.Message);
+
+			const auto MismatchedEnvDir = Work / "mismatched-lock-env";
+			Write(MismatchedEnvDir / "veroscript-project.json", J{
+			    {"format", "veroscript-project"},
+			    {"formatVersion", "0.1.1"},
+			    {"name", "mismatched-lock-env"},
+			    {"version", "0.1.1"},
+			    {"services", {{"test", {{"backend", "fixture"}}}}}});
+			Packages::FRequest MismatchReq;
+			MismatchReq.Environment.Root = PathUtil::ToUtf8(MismatchedEnvDir);
+			MismatchReq.Environment.CacheDirectory = PathUtil::ToUtf8(Work / "mismatch-cache");
+			MismatchReq.Options.Offline = true;
+			MismatchReq.Arguments = {PathUtil::ToUtf8(PackedArchive), PathUtil::ToUtf8(Work / "extra.vspkg")};
+			Packages::FResult MismatchRes;
+			Require(Manager.Execute(MismatchReq, MismatchRes, PkgDiag) && MismatchRes.Environment,
+			    "install mismatched-lock-env: " + PkgDiag.Message);
+
+			if (fs::is_regular_file(RuntimeExe))
+			{
+				// 7a. Cold --check on Runtime must fail read-only without creating data root.
+				const auto ColdCheckData = Work / "cold-check-data";
+				std::string ColdOut;
+				const int ColdCode = RunTool(RuntimeExe,
+				    {"--check", "--offline", "--application-data-root", PathUtil::ToUtf8(ColdCheckData), LockedAppPath},
+				    ColdOut);
+				Require(ColdCode != 0 && ColdOut.find("locked-check-unprovisioned") != std::string::npos
+				    && !fs::exists(ColdCheckData),
+				    "APP-01: Runtime cold --check must fail read-only: " + ColdOut);
+
+				// 7b. Delegated handoff with mismatched expected identity must fail.
+				std::string BadHandoffOut;
+				const int BadHandoffCode = RunTool(RuntimeExe,
+				    {"--application-file", LockedAppPath, "--application-delegated",
+				     "--application-expected-identity", "0000000000000000000000000000000000000000000000000000000000000000",
+				     "--path", PathUtil::ToUtf8(ExportDir), "--check"},
+				    BadHandoffOut);
+				Require(BadHandoffCode != 0
+				    && BadHandoffOut.find("application-identity-changed") != std::string::npos,
+				    "APP-01: Runtime delegated handoff must reject identity mismatch: " + BadHandoffOut);
+
+				// 7c. Delegated handoff with matching expected identity and matching --path must succeed (exit 37).
+				std::string GoodHandoffOut;
+				const int GoodHandoffCode = RunTool(RuntimeExe,
+				    {"--application-file", LockedAppPath, "--application-delegated",
+				     "--application-expected-identity", LockedApp->GetIdentity(),
+				     "--path", PathUtil::ToUtf8(ExportDir)},
+				    GoodHandoffOut);
+				Require(GoodHandoffCode == 37,
+				    "APP-01: Runtime delegated handoff with matching identity must return 37 (got "
+				    + std::to_string(GoodHandoffCode) + "): " + GoodHandoffOut);
+
+				// 7d. Runtime run and --check with mismatched full lock must fail.
+				std::string RuntimeMismatchOut;
+				const int RuntimeMismatchCode = RunTool(RuntimeExe,
+				    {"--path", PathUtil::ToUtf8(MismatchedEnvDir), LockedAppPath},
+				    RuntimeMismatchOut);
+				Require(RuntimeMismatchCode != 0 && RuntimeMismatchCode != 37,
+				    "APP-01: Runtime run must reject mismatched full lock: " + RuntimeMismatchOut);
+				std::string RuntimeMismatchCheckOut;
+				const int RuntimeMismatchCheckCode = RunTool(RuntimeExe,
+				    {"--path", PathUtil::ToUtf8(MismatchedEnvDir), "--check", LockedAppPath},
+				    RuntimeMismatchCheckOut);
+				Require(RuntimeMismatchCheckCode != 0,
+				    "APP-01: Runtime --check must reject mismatched full lock: " + RuntimeMismatchCheckOut);
+			}
+
+			if (fs::is_regular_file(CliExe))
+			{
+				// 7e. Main CLI --check without --path must reject locked app and direct to veroscript-runtime.
+				std::string CliNoPathOut;
+				const int CliNoPathCode = RunTool(CliExe, {"--check", LockedAppPath}, CliNoPathOut);
+				Require(CliNoPathCode != 0 && CliNoPathOut.find("veroscript-runtime") != std::string::npos,
+				    "APP-01: main CLI without --path must guide to veroscript-runtime: " + CliNoPathOut);
+
+				// 7f. Main CLI run with matching explicit --path must succeed (exit 37).
+				std::string CliMatchOut;
+				const int CliMatchCode = RunTool(CliExe,
+				    {"--path", PathUtil::ToUtf8(ExportDir), LockedAppPath}, CliMatchOut);
+				Require(CliMatchCode == 37,
+				    "APP-01: main CLI run with matching explicit --path must return 37 (got "
+				    + std::to_string(CliMatchCode) + "): " + CliMatchOut);
+
+				// 7g. Main CLI run and --check with mismatched full lock (same referenced dep) must fail!
+				std::string CliMismatchOut;
+				const int CliMismatchCode = RunTool(CliExe,
+				    {"--path", PathUtil::ToUtf8(MismatchedEnvDir), LockedAppPath}, CliMismatchOut);
+				Require(CliMismatchCode != 0 && CliMismatchCode != 37,
+				    "APP-01: main CLI run must enforce full lock contract: " + CliMismatchOut);
+				std::string CliMismatchCheckOut;
+				const int CliMismatchCheckCode = RunTool(CliExe,
+				    {"--path", PathUtil::ToUtf8(MismatchedEnvDir), "--check", LockedAppPath}, CliMismatchCheckOut);
+				Require(CliMismatchCheckCode != 0,
+				    "APP-01: main CLI --check must enforce full lock contract: " + CliMismatchCheckOut);
+			}
 		}
 	}
 	#endif
@@ -448,7 +614,8 @@ int main(int Count, char** Args)
 		    "the installed environment must expose native service options before provider registration");
 		#if defined(VEROSCRIPT_TEST_PACKAGE_BUILD)
 		BuildProviderApplication(Project, Installed.Environment);
-		TestLockedProvisioning(Work, Work / "provider.vspkg", Vendor);
+		TestLockedProvisioning(Work, Work / "provider.vspkg", Vendor,
+		    fs::absolute(PathUtil::FromUtf8(Args[0])).parent_path());
 		#endif
 		const auto Check = [&](bool Bundled, Packages::FCoreEnvironmentOptions Options,
 		                       const std::string& ServicesJson, const std::string& Expected)

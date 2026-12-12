@@ -43,7 +43,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 用 `SetRoot` 將回傳的根節點掛接到既有 `FContext`，並在 `Update` 成功後繪製。載入函式本身不建立視窗、裝置或後端。
 
-入口路徑由宿主提供；內部 `src` 相對參照以宣告檔案為基準，不受工作目錄影響；自訂 `FMarkupReader` 可改用不透明的模組／資源識別。`GetDependencies` 公開前端直接讀取來源的不可變快照，遞移 VS 匯入仍由 Core 管理。編譯不需視窗或 GPU；每次 `Create` 產生獨立的控制項與指令碼狀態，執行個體可在已編譯程式釋放後繼續存活。重新載入與編譯須明確執行，不提供自動熱更新或狀態移轉。
+入口路徑由宿主提供；內部 `src` 相對參照以宣告檔案為基準，不受工作目錄影響；自訂 `FMarkupReader` 可改用不透明的模組／資源識別。`GetDependencies` 公開前端直接讀取來源的不可變快照，遞移 VS 匯入仍由 Core 管理。編譯不需視窗或 GPU；每次 `Create` 產生獨立的控制項與指令碼狀態，執行個體可在已編譯程式釋放後繼續存活。透過 `FMarkupProgram::Create` 重新載入與編譯須明確執行，不提供自動熱更新或狀態移轉；如需在不重編指令碼的情況下對外部 `.vswcss` 執行熱更新，請使用 `FContext::SwitchResourceSnapshotAtomic`。
 
 以字串傳遞的檔案系統路徑為 UTF-8；當 MSVC 原始碼或產生巨集包含非 ASCII 路徑時，請以 `/utf-8` 編譯這些原始碼。
 
@@ -98,7 +98,7 @@ preview-card:hover { background-color: #4080c0; }
 
 長度接受數字、`px`／`dp`、百分比與 `auto`，依屬性驗證為準。Padding 接受一至四個非負像素長度。Background 接受十六進位 RGB／RGBA、`rgb`／`rgba` 與基本命名色，將 sRGB 轉為原生線性 RGBA。剖析不改變行程 locale。自訂屬性繼承父節點已計算值，支援具巢狀回退的 `var(--name, fallback)`；缺失變數、循環與無效結果型別會回報來源位置。變數繼承限於同一 ML 執行階段；字型與文字依下文規則繼承，其他一般屬性不採用 HTML 繼承規則。
 
-不支援的選擇器、任意 RCSS、`!important`、`@` 規則及 CSS 動畫會產生診斷。未知控制項／屬性／事件與原始文字節點皆為錯誤。`Set` 取代區域 getter；`Clear` 移除區域來源並顯示目前樣式／預設，不還原舊 getter。getter 錯誤會使更新失敗。
+不支援的選擇器、任意 RCSS、`!important`、`@` 規則及 `@keyframes` 關鍵影格 CSS 動畫會產生診斷（0.6.1 已支援宣告式 VSWCSS `transition`）。未知控制項／屬性／事件與原始文字節點皆為錯誤。`Set` 取代區域 getter；`Clear` 移除區域來源並顯示目前樣式／預設，不還原舊 getter。getter 錯誤會使更新失敗。
 
 ## 選用的 VS 指令碼
 
@@ -190,6 +190,12 @@ Cursor：`VS::Gui::Cursor`；ML 使用 `Cursor="pointer"`，CSS 使用 `cursor: 
 	gap: var(--space, 4px);
 }
 ```
+
+## 宣告式集合、轉場與外置 CSS 熱重載（0.6.1）
+
+- **宣告式虛擬化集合**：`ListView`、`TableView` 與 `TreeView` 支援宣告式 ML 集合屬性 `bind:items`、`item-template`、`row-height` 與 `overscan`，以及多選屬性（`selection-mode`、`selected-keys`、`on:selected-keys-changed`）。
+- **焦點、標籤與模態屬性**：控制項支援 `label-for`、局部 `tab-index`，以及模態 `initial-focus`、`default-action`、`cancel-action`。`Grid` 在 ML 與 VSWCSS 中支援 `column-tracks`、`row-tracks` 與 `breakpoints`。
+- **宣告式 VSWCSS 轉場與外置 CSS 熱重載**：VSWCSS 支援針對可動畫呈現屬性（含 2D `transform`）的 `transition`（`FStyleTransition`）。由 `<style src="..." />` 引用的獨立外置 `.vswcss` 可透過 `FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic` 在單一或多個 Context 上原子熱重載，無須重新編譯腳本。
 
 <!-- docs-navigation -->
 

@@ -1,6 +1,6 @@
 # Android/iOS의 Python
 
-대상 CPython 마이너 버전과 일치하는 임베딩 SDK를 사용하세요. Android는 GIL을 사용하는 CPython 3.13/3.14 release, arm64-v8a/x86_64 및 API 26+를 지원합니다. iOS는 같은 Python 버전, iOS 15+, 기기 arm64와 시뮬레이터 arm64/x86_64입니다. 데스크톱 wheel로 대체할 수 없습니다. 앱이 CPython과 의존 라이브러리를 제공합니다. 실험적 통합이므로 배포 전에 시뮬레이터/에뮬레이터와 기기에서 검증하세요.
+대상 CPython 마이너 버전과 일치하는 임베딩 SDK를 사용하세요. Android는 GIL을 사용하는 CPython 3.13/3.14/3.15 release, arm64-v8a/x86_64 및 API 26+를 지원합니다. iOS도 동일한 통합 3.13/3.14/3.15 매트릭스, iOS 15+, 기기 arm64와 시뮬레이터 arm64/x86_64를 지원합니다(`MOBILE-04`). 데스크톱 wheel로 대체할 수 없습니다. 앱이 CPython과 의존 라이브러리를 제공합니다. 크로스 빌드 검증, 시뮬레이터/에뮬레이터 실행, 실기기 실행 근거는 각각 별도로 기록됩니다(`MOBILE-02`/`MOBILE-04`). 실험적 통합이므로 배포 전에 대상 환경에서 검증하세요.
 
 Android에는 일치하는 slice의 `jniLibs/<abi>/`와 대상 CPython 라이브러리를 배포합니다. 네이티브 의존성 사이에서 하나의 호환 `libc++_shared.so`를 사용하세요. `stdlib/`, `localization/`, `py.typed`를 포함한 `python/veroscript/`를 앱 소유 디렉터리에 풀어 둡니다. 첫 import 전에 `VEROSCRIPT_ANDROID_NATIVE_LIB_DIR`를 설치된 앱의 절대 `ApplicationInfo.nativeLibraryDir`로 설정하고 `veroscript/`의 상위 디렉터리를 `sys.path`에 추가합니다. JNI 라이브러리는 추출해야 합니다(`useLegacyPackaging = true`). APK asset 이름은 실제 라이브러리 경로가 아닙니다.
 

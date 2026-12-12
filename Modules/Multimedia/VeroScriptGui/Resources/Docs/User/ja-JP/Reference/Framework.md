@@ -154,7 +154,7 @@ Windows/Linux の検証は macOS、Android、iOS、ブラウザーの実行を�
 
 ## CLI とホストタスク
 
-対応する Runtime を使い、プロジェクトで `vs-gui` を有効にします。利用できる GUI コマンドは `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]` です。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限し、VS エントリーは自身で実行期間を管理します。
+対応する Runtime を使い、プロジェクトで `vs-gui` を有効にします。利用できる GUI コマンドは `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [--inspect] [-- SCRIPT_ARGS]` です。検査とコンパイルは初期化処理を実行せず、UI サービスも作成しません。`--frames N` は自動生成された ML プレビューループだけを制限し、VS エントリーは自身で実行期間を管理します。
 
 `--platform-backend`、`--graphics-backend`、`--gui-backend` はコマンド／スクリプトより前に指定し、通常の VS アプリにも適用されます。スクリプトの明示指定は呼び出し／環境の設定より優先されます。空値は継承、`auto` は利用可能な提供者の自動選択、`none` はサービスの無効化です。ウィンドウ、GUI、または描画時に必要な Graphics の無効化はエラーになります。そのサービスの既定選択がないネイティブホストでは sdl3／sdl3／rmlui を従来のフォールバックとして使用します。`--backend` は引き続き VM／JIT 用です。
 
@@ -248,7 +248,7 @@ ScrollWidth/Height は Padding を除くコンテンツ範囲です。コンテ�
 
 ## 追加のレイアウト、入力、フローティング要素
 
-Grid は Columns（int64、1–4096）の等幅列と Gap を使い、行高は最大の子に従います。Collapsed はセルを占有せず、子の幅は Grid が決定します。トラックやセル結合はありません。Wrap は横方向に折り返し、縦方向には Layout=Vertical と制限された Height を使います。Splitter は通常の子を最大二つ保持し、浮動要素は除外します。Value は DividerSize を除いた最初の領域の割合です。Minimum/Maximum は [0,1]、Step は既定 0.01、DividerSize は 6。Vertical で上下分割に切り替えます。ドラッグとキー操作は ValueChanged(Splitter,double) を通知し、ReadOnly は変更を禁止します。
+Grid は Columns（int64、1–4096）の等幅列と Gap を使い、行高は最大の子に従います。Collapsed はセルを占有せず、子の幅は Grid が決定します。等幅列（`Columns`）に加え、0.6.1 ではレスポンシブなトラックとスパン（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`breakpoints`、`ColumnSpan`/`RowSpan`）に対応します。Wrap は横方向に折り返し、縦方向には Layout=Vertical と制限された Height を使います。Splitter は通常の子を最大二つ保持し、浮動要素は除外します。Value は DividerSize を除いた最初の領域の割合です。Minimum/Maximum は [0,1]、Step は既定 0.01、DividerSize は 6。Vertical で上下分割に切り替えます。ドラッグとキー操作は ValueChanged(Splitter,double) を通知し、ReadOnly は変更を禁止します。
 
 RadioGroup.SelectedKey が最も近いグループ内で一意かつ空でない RadioButton.Key を選択します。入れ子のグループは独立し、不一致なら未選択です。RadioButton は IsChecked/Select/Focus と Selected(RadioButton)、グループは SelectionChanged(RadioGroup,string) を提供します。矢印は循環移動、Space/Enter とポインターは選択です。束縛は Getter を保持して候補を通知し、プログラム設定はユーザーイベントを発生させません。
 
@@ -360,13 +360,13 @@ Menu/MenuItem は入れ子、Command、Checkable/Checked、Invoked、Invoke/Open
 
 Popup の既定は非モーダルです。Placement=below/right/center、MatchAnchorWidth、DismissOnEscape と GetDismissReason（escape/outside/空文字）を追加します。Dialog は Modal=true、中央、DismissOnOutside=false。Show/Close(result)、Closed(Dialog,string) を既存ループで使用し、背景入力と Tab フォーカスを制限して以前の有効フォーカスを戻します。Open の束縛元は保持し、次の同期で候補をモデルに戻します。
 
-Builder は OnXxx、インスタンスは AddXxx です。複合 widget の SetChildren は利用者コンテンツへ挿入します。GetChildren/親は実際のツリー、GetContentChildren はコンテンツ子を返します。構造変更は getter/更新の外、または Context.Post を使います。Grid は等幅のまま、独立列幅は TableColumn です。[例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml)、[CSS](../../../../Examples/CompositeControls/page.vswcss)。
+Builder は OnXxx、インスタンスは AddXxx です。複合 widget の SetChildren は利用者コンテンツへ挿入します。GetChildren/親は実際のツリー、GetContentChildren はコンテンツ子を返します。構造変更は getter/更新の外、または Context.Post を使います。Grid は既定で `Columns` による等幅列を使い、0.6.1 のレスポンシブトラック・スパン（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`ColumnSpan`/`RowSpan`）に対応します。独立テーブル列幅は TableColumn です。[例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml)、[CSS](../../../../Examples/CompositeControls/page.vswcss)。
 
 `MenuItem.IsActuallyChecked()` は入力候補のチェック状態を返します。連続操作は候補を反転し、次の同期で束縛された Checked モデルに戻ります。Closed は OpenChanged コールバック前の結果を保持し、コールバック中の再表示でもその終了結果は変わりません。
 
 データリストと表は固定行高の自動仮想化に対応します。`ListView.SetVirtualItems(labels,rowHeight=28,overscan=2)` と `TableView.SetVirtualRows(rows,rowHeight=28,overscan=2)` は表示範囲の行だけを生成・再利用します。`SetVirtualItemText(index,text)` と `SetCellText(key,column,text)` は画面外のデータも更新します。独自の行は `SetVirtualSource(keys,rowHeight,factory,overscan=2)` を使用します。factory は `(string key, CollectionItem recycled)` を受け取り、同じ行または未接続の新しい行を返します。表では TableRow が必要です。以前のキーの状態はリセットしてください。`RefreshVirtualItems()` は可視行を再バインドし、`SetVirtualOrder(keys)` は全キーの順序を変更します。組み込みデータ表は安定した文字列ソートを維持します。独自ソースは ColumnClicked を処理して順序を提供します。
 
-`GetItemCount()` は論理行数です。`GetItems()`、`GetRealizedItemCount()`、`FindItem()` は実体化した行のみを対象にします。選択キーは保持され、`ScrollToItem(key)` で画面外の行を表示できます。フォーカス・押下・ポインターキャプチャを持つ行は保持されます。実体化は Context.Update の安全な遅延処理段階で実行し、レイアウト中に検出した変更は次回更新で処理します。行は固定の border-box 高さで内容をクリップし、padding は高さに収まる必要があります。キーは空でなく一意、overscan は 0..256、総行高は 16,777,216 論理ピクセル以内です。factory や getter 内でソースの交換・並べ替えはできません。factory の例外は伝播し、後続更新で再試行できます。返した行の所有権はビューへ移ります。従来の子ウィジェット、SetItems、SetRows のライフサイクルは変わりません。可変行高とツリーの仮想化は対象外です。
+`GetItemCount()` は論理行数です。`GetItems()`、`GetRealizedItemCount()`、`FindItem()` は実体化した行のみを対象にします。選択キーは保持され、`ScrollToItem(key)` で画面外の行を表示できます。フォーカス・押下・ポインターキャプチャを持つ行は保持されます。実体化は Context.Update の安全な遅延処理段階で実行し、レイアウト中に検出した変更は次回更新で処理します。行は固定の border-box 高さで内容をクリップし、padding は高さに収まる必要があります。キーは空でなく一意、overscan は 0..256、総行高は 16,777,216 論理ピクセル以内です。factory や getter 内でソースの交換・並べ替えはできません。factory の例外は伝播し、後続更新で再試行できます。返した行の所有権はビューへ移ります。従来の子ウィジェット、SetItems、SetRows のライフサイクルは変わりません。可変行高と `TreeView` 仮想化（`SetVirtualTree`）にも対応しました。
 
 初回レイアウト前の ScrollToItem は実際の表示領域が判明してから補正します。その後に明示したスクロール位置を優先します。
 
@@ -380,13 +380,19 @@ Builder は OnXxx、インスタンスは AddXxx です。複合 widget の SetC
 
 テーマ、フレームサービス、ポインターサービス、テキスト入力サービスの置換中に呼ばれるコールバックから Context の設定を変更しないでください。同じ Context の再帰的な設定は拒否されます。所有スレッドで後から行う処理には `Post` を使用してください。
 
-## デスクトップ操作、複数選択とリソーススナップショット（0.5.1）
+## デスクトップ操作・コントロール・マルチウィンドウ・拡張性（0.6.1）
 
-- **デスクトップファイルドロップとネイティブファイルダイアログ**：Platform、SDL3、GUI は複数ファイルのデスクトップドロップ（任意の論理座標、ウィンドウ単位フォールバック、モーダルスコープ、独立したテキストドロップ）と、親ウィンドウに紐づく非同期の開く／保存／フォルダー選択ネイティブダイアログに対応します。
-- **コマンド、ショートカット、コンテキストメニューとフォーカス順序**：ウィンドウ内コマンドとショートカットはキー消費、入力中の IME 変換、モーダルスコープを尊重します。右クリック／キーボードのコンテキストメニュー、フォームラベル（`LabelFor`／`SetLabelTarget`）、ローカル `TabIndex` 順序、モーダル `Dialog` の初期フォーカスおよび既定／キャンセル操作に対応します。
-- **仮想化複数選択**：`ListView`、`TableView`、`TreeView` は行リサイクル時も論理キー選択を維持する共通の仮想化複数選択モデルを備えます。
-- **Unicode 17.0.0 拡張書記素クラスター編集**：`TextBox` と `TextArea` は論理コードポイント範囲の `Select(start, end)` を維持したまま、Unicode 17.0.0 UAX #29 拡張書記素クラスター（SheenBidi 3.0.0 準拠）単位でカーソル移動と編集を行います。
-- **アトミックなリソーススナップショット切替**：`FContext::SwitchResourceSnapshot` はリソーススナップショットをアトミックに検証・切替し、失敗時は確実にロールバックします。
+- **公開エントリーポイント・リソーススナップショット・プラットフォームサービス（`GUI-01..06`, `PLAT-01..12`）**:
+  - **C++ / ホスト**: `FContext::SwitchResourceSnapshot` と `FContext::SwitchResourceSnapshotAtomic` は必須リソースとスタイルシート置換を事前検証したうえでアトミックに適用し（失敗時は完全ロールバック）、スクリプト再コンパイル不要の外部 `.vswcss` ホットリロード（`GUI-27`）を実現します。`FContext::SetFileDialogServices` はプロバイダー世代・ウィンドウ ID・種別・`RequestId` で非同期ダイアログをルーティングします。`MakeRegisteredServiceFactories` は `ServiceConfiguration`/`ServiceResources` を転送し `ReadResource` 優先順を遵守します。`FContext::RegisterCommand` はコマンドコールバック寿命を管理し、失効した弱 `Scope` がウィンドウ全体スコープに退化しないことを保証します。
+  - **スクリプト（`VS::Gui`）**: `Context::ShowFileDialog(FileDialogOptions, callback)` は `FileDialogResult` を返し、ウィジェットは複数ファイル `DropFiles` を受け取れます。`Context` は `RegisterCommand` / `UnregisterCommand` / `ExecuteCommand` / `OpenContextMenu` / `GetContextMenuTarget` およびデスクトップサービス API（`HasClipboardFormat`, `SetClipboardFiles`/`GetClipboardFiles`, `GetWindowState`, `MaximizeWindow`, `RestoreWindow`, `SetWindowFullscreen`, `GetDisplayScale`, `GetSystemTheme`, `IsReducedMotionEnabled`/`IsHighContrastEnabled`, `OpenLocalFile`, `RevealLocalFile`, `GetSupportedPrintFormats`, `PrintFile`, `ShowNotification`, `DismissNotification`, `StartFileDragOut`, `CaptureInspectorSnapshotJson`）を公開します。
+- **検証済み複数選択・フォーカス・アニメーション・フォームコントロール（`GUI-07..12`）**:
+  - `ListView`、`TableView`、`TreeView` のすべてが `FMultiSelectionModel` ベースの仮想化複数選択（`SelectionMode`, `SelectedKeys`, `GetActualSelectedKeys()`, `SelectedKeysChanged`）を提供し、単一選択 `SelectedKey` の互換性を維持します。
+  - `label-for`（`LabelFor`）、局所 `tab-index`（`TabIndex`）、モーダル `initial-focus`/`default-action`/`cancel-action`、`ResolveDescription`、キーボードフォーカス `ToolTip`（`OpenOnFocus`）、3 状態 `CheckBox`（`ThreeState`, `Indeterminate`, `IndeterminateChanged`）、不確定 `ProgressBar`、検索可能 `ComboBox`（`Searchable`）、`FormField`、アニメーション `OnComplete`（`Completed`/`Cancelled`/`Replaced`）に対応します。
+- **テーブル・仮想化・レスポンシブグリッド・ジェスチャー・ワークベンチ（`GUI-13..21`）**:
+  - `TableView` は列リサイズ／並び替え、インライン編集（`Editable`, `TableCellEditEvent`）、型付きソート、フィルター（`SetFilterText`, `SetRowFilter`, `ClearFilter`, `GetFilteredRowCount`）、グループ化（`GroupBy`, `TableGroupHeader`）、固定列（`Pinned`, `PinColumn`, `IsColumnPinned`, `GetPinnedColumns`）を追加しました。
+  - 可変行高仮想化、`TreeView` 仮想化（`SetVirtualTree`, `VirtualTreeNode`, `VirtualTreeData`）、宣言的 ML（`bind:items`, `item-template`, `row-height`, `overscan`）、レスポンシブ `Grid`（`FGridTrack`, `FGridBreakpoint`, `ColumnSpan`/`RowSpan`）、逆変換ヒットテスト付き 2D `FTransform2D` アニメーション、`ImagePreview` の `PinchGesture`、宣言的 VSWCSS `transition`（`FStyleTransition`）、`DatePicker`/`TimePicker`/`ColorPicker`/`RichText`（`TextSpan`）、`ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`（`SerializeLayout`/`RestoreLayout`）。
+- **マルチウィンドウ・DnD・アクセシビリティ・ツール・画像・拡張（`GUI-22..29`, `PLAT-03/05`, `IMG-01/02`）**:
+  - マルチウィンドウ `Gui::FApplication`（`CreateWindow`, `CloseWindow`, `GetContext(windowId)`, `GetWindowCount`, `CreateTrayIcon`）、`FInWindowDragDropSession`、`FCrossWindowPanelMigrator`、`CaptureAccessibilitySnapshot`/`PerformAccessibilityAction` と Win64 UIA ブリッジ（`FWin32UiaBridge`、非 Windows では `gui.uia_unavailable`）、`gui-preview --inspect`（`FInspectorSnapshot`）、`FGuiRecorder`/`FGuiReplayer`、動的 `vs-gui-*` 拡張ブリッジ（`VeroScriptGuiExtensionBridge.h`）、共有外部テクスチャ描画（`FExternalTextureSurface`, `FPaintContext::DrawTexture`）、`FContext::SetWakeupCallback`、ホスト静的 SVG（`IMG-01`）、アニメーション GIF 再生クロック（`FAnimatedImagePlayer`, `IMG-02`）、および Unicode 17.0.0 UAX #29 O(1) 書記素編集（`FONT-01`）。
 
 <!-- docs-navigation -->
 

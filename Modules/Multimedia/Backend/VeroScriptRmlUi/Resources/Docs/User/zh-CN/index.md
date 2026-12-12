@@ -30,6 +30,11 @@ RmlUi 支持嵌套／反向遮罩、图层捕获、透明度、亮度、对比�
 
 字体图集为 1024 × 1024 像素，字形及效果连同打包边距都必须容纳其中。失败报告 `rmlui.font_atlas_failed`，并保留待重建状态，使重试也报告失败而不是静默漏字。存活的 RmlUi 上下文共享字体注册表，必须使用相同的字体与文本布局服务实例；仅后端 ID 相同并不足够。所有上下文关闭后才可选用其他实例。通过 `RmlUi::FOptions` 或 GUI 后端选项注入资源，不要在上下文存活期间替换。
 
+## 0.6.1 渲染、图像与许可更新
+
+- **外部纹理与图像格式（`GUI-29`、`IMG-01/02`）**：RmlUi 支持渲染通过 `FPaintContext::DrawTexture` 提交的外部 `Graphics::ITexture` 网格，消费宿主通过 `FImageDecoder` 解码的静态 SVG RGBA8 图像，并结合 `FAnimatedImagePlayer` 空闲门控时钟驱动多帧动画 GIF 显示。
+- **2D 变换、检查器与许可通知（`GUI-17`、`GUI-25`、`REL-02`）**：2D `Transform` 动画参与逆变换命中测试；`gui-preview --inspect` 支持采集只读布局/焦点/样式快照；RmlUi SDK 与 `vs-rmlui` 包随内嵌字素表一并交付完整的 Unicode 17.0.0 版权与许可通知。
+
 <!-- docs-navigation -->
 
 ---

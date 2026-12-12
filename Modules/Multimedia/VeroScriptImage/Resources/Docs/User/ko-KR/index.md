@@ -9,7 +9,7 @@
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptImage 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 
@@ -17,6 +17,11 @@ target_link_libraries(app PRIVATE VeroScript::Image)
 
 - [Image](index.md) · [Font](../../../../../VeroScriptFont/Resources/Docs/User/ko-KR/index.md)
 - [GUI](../../../../../VeroScriptGui/Resources/Docs/User/ko-KR/index.md)
+
+## 호스트 정적 SVG 디코딩 및 유한 애니메이션 이미지 (0.6.1)
+
+- **호스트 정적 SVG RGBA8 디코딩 (`IMG-01`)**: 호스트는 GUI/RmlUi의 `DecodeImage` 경로에 `FImageDecoder` 콜백을 제공하여 `FDecodeOptions` 한도 내에서 정적 SVG를 스트레이트 알파 sRGB RGBA8로 래스터화할 수 있습니다. 빈 오류와 함께 `false`를 반환하면 인식되지 않은 형식을 기본 `IService` 디코더로 위임합니다.
+- **유한 다중 프레임 애니메이션 디코딩 (`IMG-02`)**: `IService::DecodeAnimated`는 애니메이션 이미지를 `FDecodedAnimatedImage`(`Width`, `Height`, `LoopCount`, `bAnimated`, RGBA8 + `DelayMilliseconds`가 포함된 `Frames`)로 디코딩하며, `Image::ValidateAnimated`가 `FAnimatedDecodeOptions`(`FrameOptions`, `MaxFrames = 1024`, `MaxTotalBytes = 128 MiB`)로 검증합니다. 실패 시 출력이 보존되며 GUI는 `Gui::FAnimatedImagePlayer`로 재생합니다.
 
 <!-- docs-navigation -->
 

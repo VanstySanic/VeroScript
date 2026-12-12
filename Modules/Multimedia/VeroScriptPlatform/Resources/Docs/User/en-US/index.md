@@ -9,7 +9,7 @@ Create services on the application main thread. Pump the shared native queue onc
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -58,6 +58,13 @@ Check `SupportsControllers()` and each device’s feedback capabilities. Physica
 <a id="window-and-events"></a>
 
 Native hosts include `VeroScriptPlatformApi.h`: `IService` owns window/event operations, `IWindow` exposes window state, and `FInputDevice` / `FInputState` represent input snapshots. IDs are opaque identities, not native addresses. A close request is an event; the host decides when to close. `PollEvent` separates operation success from event availability and resets an empty result to `None`. `WaitEvent` accepts 0..50 milliseconds; external-pump hosts own waiting and supply events through `SubmitEvent`. Text/IME strings are owned UTF-8, while IME selection offsets count Unicode characters. `ScanCode` is a keyboard-page USB HID usage, or zero if unmapped. Mouse button codes are 1=left, 2=middle, 3=right, 4=back, 5=forward; the button mask uses bit N-1. Text-input areas use native window coordinates; their cursor offset is horizontal from X.
+
+## Desktop platform services (0.6.1)
+
+- **Typed clipboard (`PLAT-01`)**: `EClipboardFormat` (`Text`, `PngImage`, `FilePaths`) supports UTF-8 text, PNG images, and file-path lists (`CF_HDROP` on Windows) alongside format availability queries.
+- **Window state, mixed-DPI & multi-window (`PLAT-02`, `PLAT-03`)**: `EWindowState` (`Normal`, `Minimized`, `Maximized`, `Fullscreen`), maximize/restore/fullscreen transitions, mixed-DPI `DisplayScale` tracking, and multi-window event/dialog routing.
+- **System theme & accessibility preferences (`PLAT-04`, `PLAT-05`)**: `ESystemTheme` (`Unknown`, `Light`, `Dark`) and `FAccessibilityPreferences` (`bHighContrast`, `bReducedMotion`) with live change reporting; desktop accessibility snapshots bridge to Win64 UI Automation (`FWin32UiaBridge`).
+- **Local files, printing, tray, native menus, notifications, drag-out & gestures (`PLAT-06..12`)**: `OpenLocalFile` / `RevealLocalFile`, optional `PrintFile` (`FPrintOptions`, `FPrintResult`, `EPrintStatus`), system tray (`FTrayOptions`, `FTrayMenuItem`, `FTrayActivation`), native window menu bar (`FMenuItem`, `FMenuActivation`), desktop notifications (`FNotificationOptions`, `FNotificationActivation`), outbound native file drag-out (`EFileDragEffect`, `FFileDragOutResult`), and trackpad pinch gestures (`PinchGesture`). Availability is capability-gated per OS and provider.
 
 <!-- docs-navigation -->
 

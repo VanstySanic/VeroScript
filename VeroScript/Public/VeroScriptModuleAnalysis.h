@@ -16,6 +16,10 @@ namespace VeroScript
 		std::size_t ReusedParsedModules = 0;
 		std::size_t PreprocessedModules = 0;
 		std::size_t ReusedPreprocessedModules = 0;
+		std::size_t ParsedDeferredFragments = 0;
+		std::size_t ReusedDeferredFragments = 0;
+		std::size_t CacheMemoryBytes = 0;
+		std::size_t PeakCacheMemoryBytes = 0;
 	};
 
 	// Bounded, shareable cache of module syntax artifacts. Each load still owns
@@ -30,6 +34,7 @@ namespace VeroScript
 
 	private:
 		friend class VeroScriptModuleLoader;
+		friend struct FModuleAnalysisInternalAccess;
 		struct FImpl;
 		std::unique_ptr<FImpl> Impl;
 	};
@@ -46,6 +51,7 @@ namespace VeroScript
 
 	private:
 		friend class VeroScriptModuleLoader;
+		friend struct FModuleAnalysisInternalAccess;
 		static thread_local const FModuleAnalysisScope* Current;
 		std::shared_ptr<FModuleAnalysisSession> Session;
 		const FModuleAnalysisScope* Previous;

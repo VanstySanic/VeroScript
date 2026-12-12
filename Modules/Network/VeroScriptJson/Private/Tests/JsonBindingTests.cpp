@@ -170,6 +170,25 @@ int main()
 	options.set_limits(limits);
 	reader = VS::Json::make_reader_with_options(options);
 	if (reader.visit("{\"x\":1,\"x\":2}", true, continue_event) != 13 || reader.state() != 2) return 49;
+	VS::Json::parse_options dom_only_first = VS::Json::parse_options();
+	dom_only_first.set_duplicate_keys(1);
+	VS::Json::reader reject_stream_first = VS::Json::make_reader_with_options(dom_only_first);
+	if (reject_stream_first.feed("{\"k\":1,\"k\":2}", true) != 0 || reject_stream_first.state() != 3 || reject_stream_first.error().code() == 0) return 57;
+	VS::Json::parse_options dom_only_last = VS::Json::parse_options();
+	dom_only_last.set_duplicate_keys(2);
+	VS::Json::reader reject_stream_last = VS::Json::make_reader_with_options(dom_only_last);
+	if (reject_stream_last.visit("{\"k\":1,\"k\":2}", true, continue_event) != 0 || reject_stream_last.state() != 3 || reject_stream_last.error().code() == 0) return 58;
+	if (VS::Json::parse_with_options("{\"k\":1,\"\\u006b\":2}", dom_only_first).get("k").as_int64() != 1) return 59;
+	if (VS::Json::parse_with_options("{\"k\":1,\"\\u006b\":2}", dom_only_last).get("k").as_int64() != 2) return 60;
+	VS::Json::limits zero_token_limits = VS::Json::limits();
+	zero_token_limits.set_token_bytes(0);
+	VS::Json::parse_options zero_token_opts = VS::Json::parse_options();
+	zero_token_opts.set_limits(zero_token_limits);
+	VS::Json::value zero_val = VS::Json::from_int(7);
+	VS::Json::error zero_err = VS::Json::error();
+	if (VS::Json::try_parse_with_options("0", ref zero_val, ref zero_err, zero_token_opts) || zero_err.code() == 0 || zero_val.as_int64() != 7) return 61;
+	VS::Json::reader zero_reader = VS::Json::make_reader_with_options(zero_token_opts);
+	if (zero_reader.feed("0", true) != 0 || zero_reader.state() != 3 || zero_reader.error().code() == 0) return 62;
 	output_options = VS::Json::write_options();
 	output_options.set_pretty(true);
 	output_options.set_indent(1);
@@ -179,6 +198,9 @@ int main()
 	writer.write(VS::Json::make_event(1, "", false));
 	writer.finish();
 	if (writer.take() != "[\n null\n]") return 50;
+)"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+R"(
 	VS::Json::schema schema = VS::Json::compile_schema(VS::Json::parse("{\"type\":\"integer\",\"maximum\":9007199254740992}"));
 	if (!schema.compiled() || !schema.is_valid(VS::Json::from_int(1)) || schema.is_valid(VS::Json::from_number("9007199254740993.0"))) return 51;
 	VS::Json::schema_report report = schema.validate(VS::Json::from_string("bad"));
@@ -194,6 +216,9 @@ int main()
 	resources.set("https://example.test/types.json", VS::Json::parse("{\"type\":\"boolean\"}"));
 	schema = VS::Json::compile_schema_with_options(VS::Json::parse("{\"$ref\":\"types.json\"}"), schema_options, resources);
 	if (!schema.is_valid(VS::Json::from_bool(true)) || schema.is_valid(VS::Json::from_int(1))) return 56;
+)"
+#endif
+R"(
 	return 0;
 }
 )";
@@ -276,6 +301,17 @@ class PrivateFactory {public:static PkgNeeds create(VS::Json::value input,VS::Js
 			}
 		}
 		PackagedSource = Source;
+#if !VEROSCRIPT_JSON_HAS_SCHEMA
+		{
+			const std::string SchemaLine =
+				"VS::Json::schema schema=VS::Json::compile_schema(VS::Json::converter<ImportedRecord>::schema());assert(schema.is_valid(data));";
+			const auto Pos = PackagedSource.find(SchemaLine);
+			if (Pos != PackagedSource.npos)
+			{
+				PackagedSource.replace(Pos, SchemaLine.size(), "assert(VS::Json::converter<ImportedRecord>::schema().kind()==5);");
+			}
+		}
+#endif
 		const auto ReturnAt = PackagedSource.find("return 0;");
 		if (ReturnAt == PackagedSource.npos)
 		{
@@ -286,12 +322,19 @@ class PrivateFactory {public:static PkgNeeds create(VS::Json::value input,VS::Js
  PkgValueBox<string,7,true> value_box=VS::Json::converter<PkgValueBox<string,7,true>>::read(VS::Json::parse("{\"payload\":\"library\"}"));
  assert(value_box.payload=="library" && value_box.count==7 && value_box.enabled);
  VS::Json::value value_box_data=VS::Json::converter<PkgValueBox<string,7,true>>::write(ref value_box);
- VS::Json::schema value_box_schema=VS::Json::compile_schema(VS::Json::converter<PkgValueBox<string,7,true>>::schema());
- assert(value_box_schema.is_valid(value_box_data) && value_box_data.get("count").as_int64()==7);
+ assert(VS::Json::converter<PkgValueBox<string,7,true>>::schema().kind()==5 && value_box_data.get("count").as_int64()==7);
  PkgLexical::Item nested=PkgLexical::Item();assert(nested.value==17);
  PkgScope::Record scoped=VS::Json::converter<PkgScope::Record>::read(VS::Json::parse("{\"count\":33,\"role\":\"Write\"}"));assert(scoped.count==33 && scoped.role==PkgScope::Role::Write);
+ assert(VS::Json::converter<PkgScope::Record>::schema().kind()==5);
+)"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+R"(
+ VS::Json::schema value_box_schema=VS::Json::compile_schema(VS::Json::converter<PkgValueBox<string,7,true>>::schema());
+ assert(value_box_schema.is_valid(value_box_data));
  VS::Json::schema scoped_schema=VS::Json::compile_schema(VS::Json::converter<PkgScope::Record>::schema());assert(scoped_schema.is_valid(VS::Json::converter<PkgScope::Record>::write(ref scoped)));
-)";
+)"
+#endif
+;
 		if (!Plain)
 		{
 			Checks +=
@@ -301,8 +344,14 @@ ImportedBase polymorphic=ImportedChild();
 VS::Json::value envelope=VS::Json::converter<ImportedBase>::write(ref polymorphic);
 ImportedBase restored=VS::Json::converter<ImportedBase>::read(envelope);
 assert(restored.marker==12 && envelope.get("kind").as_string()=="child");
+assert(VS::Json::converter<ImportedBase>::schema().kind()==5);
+)"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+R"(
 VS::Json::schema table_schema=VS::Json::compile_schema(VS::Json::converter<ImportedBase>::schema());assert(table_schema.is_valid(envelope));
-)";
+)"
+#endif
+;
 		}
 		PackagedSource.insert(ReturnAt, Checks);
 
@@ -530,9 +579,36 @@ int main()
 		{R"(int main(){VS::Json::parse("{");return 0;})", "json.syntax"},
 		{R"(struct Item{public:int count=0;};int main(){VS::Json::converter<Item>::read(VS::Json::parse("{\"count\":\"bad\"}"));return 0;})",
 			"json.type"},
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 		{R"(int main(){VS::Json::compile_schema(VS::Json::parse("{\"type\":3}"));return 0;})", "json.schema"},
+#endif
 		{R"(int main(){VS::Json::mapping_options options=VS::Json::mapping_options();options.set_limits(0,1);return 0;})",
 			"json.binding"}};
+#if !VEROSCRIPT_JSON_HAS_SCHEMA
+	// When VEROSCRIPT_JSON_BUILD_SCHEMA=OFF, compile_schema must be rejected at compile time
+	// while converter<T>::schema() continues to produce a JSON schema document.
+	{
+		const auto MissingSchemaApi = R"(int main(){VS::Json::compile_schema(VS::Json::object());return 0;})";
+		if (!Run(Json::QueryModule, {}, MissingSchemaApi, false, {}, false, false, "compile_schema"))
+		{
+			std::cerr << "Expected compile_schema to fail compilation when VEROSCRIPT_JSON_BUILD_SCHEMA=OFF\n";
+			return 1;
+		}
+		const auto MappingSchemaOnly = R"(
+struct LiteItem { public: int id = 1; string name = "ok"; };
+int main() {
+	VS::Json::value doc = VS::Json::converter<LiteItem>::schema();
+	assert(doc.kind() == 5 && doc.get("$schema").kind() == 3);
+	return 0;
+}
+)";
+		if (!Run(Json::QueryModule, {}, MappingSchemaOnly, false))
+		{
+			std::cerr << "Expected converter<T>::schema() to work when VEROSCRIPT_JSON_BUILD_SCHEMA=OFF\n";
+			return 1;
+		}
+	}
+#endif
 	for (const auto& Test : Diagnostics)
 	{
 		if (!Run(Json::QueryModule, {}, Test.first, true, {}, false, false, {}, Test.second) ||
@@ -572,6 +648,12 @@ int main()
 		{
 			std::ifstream Input(File, std::ios::binary);
 			std::string Example{std::istreambuf_iterator<char>(Input), std::istreambuf_iterator<char>()};
+#if !VEROSCRIPT_JSON_HAS_SCHEMA
+			if (Example.find("compile_schema") != std::string::npos)
+			{
+				continue;
+			}
+#endif
 			if (Example.empty() || !Run(Json::QueryModule, {}, Example, false, PathUtil::ToUtf8(File)) ||
 				(std::string_view(Argv[1]) != "--static-only" &&
 					!Run(nullptr,
@@ -603,6 +685,12 @@ int main()
 			}
 			std::ifstream Input(Path, std::ios::binary);
 			std::string Source{std::istreambuf_iterator<char>(Input), std::istreambuf_iterator<char>()};
+#if !VEROSCRIPT_JSON_HAS_SCHEMA
+			if (Source.find("compile_schema") != std::string::npos)
+			{
+				continue;
+			}
+#endif
 			const auto Label = PathUtil::ToUtf8(std::filesystem::absolute(Path));
 			if (Source.empty() || !Run(Json::QueryModule, {}, Source, false, Label) ||
 				(std::string_view(Argv[1]) != "--static-only" &&

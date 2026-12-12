@@ -22,7 +22,7 @@
 
 ## パッケージングとリリース登録
 
-- `Java` は `Resources/Tools/Packaging/veroscript_products.py` の `LANGUAGE_DISTRIBUTIONS`（40 番目の公式プロダクト）および `MOBILE_EXCLUSIONS` に登録されています。
+- `Java` は `Resources/Tools/Packaging/veroscript_products.py` の `LANGUAGE_DISTRIBUTIONS`（全 48 登録プロダクトの一部）および `MOBILE_EXCLUSIONS` に登録されています。
 - `Extensions/Language/Java/Resources/Tools/Packaging/package_java.py` でデスクトップ SDK と `VeroScriptJavaTools` アーカイブを生成し、`verify_bound_interop` でバインド済み Interop メタデータを検証します。
 
 ---

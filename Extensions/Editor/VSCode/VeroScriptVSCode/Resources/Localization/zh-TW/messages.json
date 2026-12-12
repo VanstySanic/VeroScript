@@ -49,5 +49,19 @@
   "No VeroScript Runtime for version {0} was found on PATH.": "在 PATH 中找不到版本為 {0} 的 VeroScript Runtime。",
   "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "{0} 處的 VeroScript Runtime 版本為 {1}。需要版本 {2}。",
   "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "無法使用 {0} 處的 VeroScript Runtime（版本 {1}）。需要版本 {2}。{3}",
-  "Unknown": "未知"
+  "Unknown": "未知",
+  "{0}: expected a string without NUL.": "{0}：需要不包含 NUL 字元的字串。",
+  "{0}: expected an array of strings.": "{0}：需要字串陣列。",
+  "{0}: expected a boolean.": "{0}：需要布林值。",
+  "Unresolved variable: {0}": "未解析的變數：{0}",
+  "A path must not be empty.": "路徑不能為空。",
+  "env: expected an object of strings.": "env：需要字串物件。",
+  "Invalid environment variable name.": "無效的環境變數名稱。",
+  "Use VeroScript path settings instead of {0}.": "請使用 VeroScript 路徑設定，不要使用 {0}。",
+  "predefinedMacros: expected an array.": "predefinedMacros：需要陣列。",
+  "Invalid predefined macro.": "無效的預先定義巨集。",
+  "Invalid or duplicate predefined macro: {0}": "無效或重複的預先定義巨集：{0}",
+  "backend: expected vm, mixed or jit.": "backend：需要 vm、mixed 或 jit。",
+  "workspaceFolder requires an owning workspace folder.": "workspaceFolder 需要所屬工作區資料夾。",
+  "{0}: expected an integer in {1}..{2}.": "{0}：需要 {1}..{2} 範圍內的整數。"
 }

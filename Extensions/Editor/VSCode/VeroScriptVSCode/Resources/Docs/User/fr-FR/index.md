@@ -96,6 +96,8 @@ L’[extension VeroScript GUI](../../../../../VeroScriptGuiVSCode/Resources/Docs
 
 Conservez le Runtime extrait au complet, y compris le module interpréteur `Vm/` et ses dépendances. CLI, LSP et DAP utilisent la VM assemblée par défaut du Runtime ; `run.backend: "vm"` sélectionne une politique d’exécution. Déplacez ou mettez à jour ensemble les fichiers correspondants, puis redémarrez le serveur de langage.
 
+Les commandes d'exécution, de vérification et de débogage détectent et proposent d'enregistrer les scripts d'entrée modifiés après expansion des variables de chemin, indépendamment du `languageId` courant de l'éditeur (`TOOL-05`).
+
 <!-- docs-navigation -->
 
 ---

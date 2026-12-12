@@ -144,7 +144,7 @@ for (auto& [key, value] : scores)
 
 ## 命名和相容性
 
-`optional`、`readonly`、`weak` 以及反射資訊類型是嚴格保留的內建類型名稱，腳本不能重新宣告。
+`optional`、`weak`、`shared` 以及反射資訊類型是嚴格保留的內建類型名稱，腳本不能重新宣告。`readonly` 僅保留用於在移除 `readonly<T>` 後輸出遷移診斷。
 
 `pair<T, U>` 和 `handle<T>` 是軟泛型內建類型。只有在不存在同名且泛型參數數量相同的使用者宣告時，編譯器才會提供雙參數的 `pair` 和單參數的 `handle`。非泛型的 `pair` 或 `handle`，以及參數數量不同的宣告，可以與對應的軟泛型形式共存。
 
@@ -159,12 +159,13 @@ for (auto& [key, value] : scores)
 
 指令碼物件開始解構時，其弱參考生命週期即結束：解構期間及之後，lock() 回傳空，expired() 回傳 true。在解構函式中讓 this 逸出也不會使物件復活，後續欄位存取與方法呼叫會被拒絕。宿主物件的弱參考繼續遵循宿主生命週期契約。
 
-## 0.5.1 所有權與 `const` 規則
+## 所有權與 `const` 規則
 
 - `shared<T>` 與 `handle<T>` 僅支援明確建構（`shared<T>(value)` / `handle<T>(...)`）。
 - `get()` 回傳底層結構體的真實欄位參考，`handle<T>` 與 `shared<T>` 支援直接向內部結構體轉發方法呼叫。
+- 包裝值外層 `const`（`const shared<C>`、`const optional<T>`、`const weak<T>`）鎖定包裝槽位本身（禁止重繫結或呼叫 `reset()`），內層 `const`（`shared<const C>`、`weak<const C>`）使目標載荷透過該包裝唯讀。
 - 支援 `weak<C>` 向 `weak<const C>` 擴寬，禁止在 `const optional<T>` 與 `const weak<T>` 槽位上呼叫 `reset()`。
-- `readonly<T>` 已移除，請改用雙層 `const`（`const T` / `weak<const C>`）。
+- `readonly<T>` 已移除，請改用雙層 `const`（`const C`、`C const`、`const C const`、`shared<const C>`、`weak<const C>`）。
 
 <!-- docs-navigation -->
 

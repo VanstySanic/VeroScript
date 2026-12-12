@@ -109,6 +109,13 @@ print(method.parameter_is_const(0));
 
 `set<V>` 不允许写入字段自身声明为 `const` 的成员，即使接收对象可写；接收对象为 `const` 时，仅 `mutable` 字段可写。`get<V>` 可以读取这些字段。
 
+```VeroScript
+field.set<int>(counter, 10);
+int before = field.get<int>(counter);
+int after = add.invoke<int>(counter, 5);
+int doubled = twice.invoke_static<int>(21);
+```
+
 公开的脚本实例字段，以及声明在脚本类或接口中的公开方法可以执行。抽象接口方法会解析到接收对象的具体实现；有方法体的公开接口方法和公开静态接口方法也受支持。实例方法保留虚分派，结构体字段写入会作用于原对象。无效、伪造、过期、来自其他程序或不可访问的描述符会在运行时失败。私有/受保护成员、宿主成员、静态字段、构造/析构、删除的方法仍可查询，但不能通过这些接口执行。C++、Python 和 C# AOT 目前在编译期拒绝可执行反射。不提供旧开发构建字节码包的兼容支持，请使用当前编译器从源码重建。完整用法见 [可执行反射样例](../../../../Scripts/examples/reflection_executable.vs)。
 
 `invoke` 与 `invoke_static` 支持引用参数和引用返回值。引用实参必须显式写成 `&value` 或 `ref value`；传入的类型必须精确匹配，可写引用不能绑定只读存储。返回引用时显式使用 `invoke<int&>(receiver, ...)` 或 `invoke<const int&>(receiver, ...)`，静态调用同理。返回值保留别名和只读属性；普通值读取会取出引用的值。引用存储沿用普通调用的受管理引用单元，不复制实参来模拟写回。全部参数校验通过后才进入方法；进入后发生异常时，已产生的修改遵循普通调用规则。

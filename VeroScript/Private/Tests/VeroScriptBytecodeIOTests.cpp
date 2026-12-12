@@ -589,7 +589,7 @@ int main()
 			bVersionBytesMatch &= CurrentBytes[4 + Index * 2] == static_cast<std::uint8_t>(Parts[Index])
 				&& CurrentBytes[5 + Index * 2] == static_cast<std::uint8_t>(Parts[Index] >> 8);
 		}
-		if (!Expect(Version == VeroScript::VEROSCRIPT_VERSION
+		if (!Expect(Version == VeroScript::FSemanticVersion{0, 5, 1}
 			&& CurrentBytes[0] == 'V' && CurrentBytes[1] == 'S' && CurrentBytes[2] == 'B'
 			&& CurrentBytes[3] == 'C' && bVersionBytesMatch,
 			"fixed VSBC identifier and independent bytecode version header"))

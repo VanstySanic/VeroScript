@@ -1,6 +1,6 @@
 # Literals
 
-A literal is a value written directly in source code. VeroScript supports integer, floating-point, character, string, wide-string, boolean, and `nullptr` literals.
+A literal is a value written directly in source code. VeroScript supports integer, floating-point, character, string, raw string, wide-string, boolean, and null (`null` / `nullptr`) literals.
 
 ## Integer literals
 
@@ -80,7 +80,7 @@ string quoted = "say \"hello\"";
 
 Unknown or incomplete escapes are compile errors. Unicode escapes reject surrogate values and values above `U+10FFFF`. A `string` is a length-aware byte sequence: source text and text APIs use UTF-8, but `\0` and `\xNN` can create embedded NUL or arbitrary bytes, so a runtime `string` is not guaranteed to be valid UTF-8. A `wstring` is a length-aware UTF-16 code-unit sequence. Explicit UTF-8/UTF-16 conversion reports invalid input instead of silently replacing it.
 
-String literals cannot span source lines. `string` and `wstring` are different types and cannot be mixed directly; use an explicit conversion when needed.
+Ordinary string (`"..."`) and wide-string (`L"..."`) literals cannot span source lines. Raw UTF-8 strings (`r"..."`) preserve backslashes and line breaks without escape processing and may span multiple source lines (closing at the first following `"` with no custom delimiters or wide raw form); see [Basic syntax](basic-syntax.md). `string` and `wstring` are different types and cannot be mixed directly; use an explicit conversion when needed.
 
 Array, map, set, and explicit typed brace initializers may have one trailing comma, for example `{1, 2,}` or `{'A': 1,}`. Empty initializers remain `{}`. A leading comma, a doubled comma, or a trailing comma in function arguments is not accepted.
 
@@ -93,7 +93,7 @@ bool enabled = true;
 bool finished = false;
 ```
 
-`nullptr` represents a null object handle or null runtime value. It is commonly used with class objects and nullable runtime values:
+Both `null` and `nullptr` are reserved keywords representing the same null object handle or null runtime value. Any older source that used `null` as an identifier must rename it. They are commonly used with class objects and nullable runtime values:
 
 ```VeroScript
 class Node

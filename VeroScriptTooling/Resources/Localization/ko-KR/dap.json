@@ -62,5 +62,13 @@
   "dap.host_domain_refused_attach": "호스트 디버그 도메인이 연결을 거부했습니다",
   "dap.host_domain_conditional_breakpoints_unsupported": "호스트 디버그 도메인이 조건부 중단점을 지원하지 않습니다",
   "dap.host_domain_bind_failed": "호스트 디버그 도메인이 대기 중인 중단점을 바인딩하지 못했습니다",
-  "dap.host_domain_activation_failed": "호스트 디버그 도메인을 활성화하지 못했습니다"
+  "dap.host_domain_activation_failed": "호스트 디버그 도메인을 활성화하지 못했습니다",
+  "dap.evaluate_requires_stopped_frame": "evaluate에는 중지된 프레임이 필요합니다",
+  "dap.unknown_or_expired_frame_id": "알 수 없거나 만료된 frameId입니다",
+  "dap.set_variable_requires_stopped_frame": "setVariable에는 중지된 프레임이 필요합니다",
+  "dap.unknown_variables_reference": "알 수 없는 variablesReference입니다",
+  "dap.unknown_container_child": "알 수 없는 컨테이너 하위 항목입니다",
+  "dap.debug_session_is_running": "디버그 세션이 실행 중입니다",
+  "dap.cannot_rebind_const_local": "const 지역 변수를 다시 바인딩할 수 없습니다: {0}",
+  "dap.variable_not_editable_child": "변수가 편집 가능한 하위 항목이 아닙니다"
 }

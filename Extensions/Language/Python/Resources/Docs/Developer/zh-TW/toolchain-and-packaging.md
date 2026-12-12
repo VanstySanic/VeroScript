@@ -51,12 +51,14 @@ Python 工具組維護 `Extensions/Language/Python/pyproject.toml` 中的 PEP 51
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## 發行中繼資料核驗
 
 wheel 及原始碼發行套件的 `Requires-Python` 上下界須符合完整宣告矩陣，目前為 `>=3.11,<3.16`。部分發佈亦會驗證每份已提供的產物。Windows 擴充模組副檔名須符合 `win32`、`win_amd64` 或 `win_arm64` 及所選 CPython ABI。macOS wheel 的最低版本標籤須滿足擴充模組及隨附 Interop 程式庫各自要求的最低 OS 版本。跨目標組包保留已設定的編譯器、工具鏈、產生器平台及部署設定，並在編譯擴充模組前核對目標 CPython 標頭。
+
+桌面與交叉建置的 wheel 亦會嵌入 `veroscript/interop-identity.json`（或 `.dist-info/veroscript-interop.json`，`REL-05`），記錄 `schemaVersion`、`abiVersion`、`nativeVersion`、`target` 與 `interopSha256`。發佈驗證會核對隨附 Interop 二進位檔的匯出 ABI、原生版本、目標平台及 SHA-256 摘要是否與該中繼資料完全相符。
 
 <!-- docs-navigation -->
 

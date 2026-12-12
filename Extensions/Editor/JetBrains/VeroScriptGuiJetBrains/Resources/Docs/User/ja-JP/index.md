@@ -13,10 +13,13 @@
 
 ## マークアップとスタイル
 
-組み込み候補には `ListView`、`TreeView`、`TableView`、`ComboBox`、`TabView`、`Menu`、
-`Dialog` と、継承された選択/ポップアップのプロパティ、独自イベント、スタイルプロパティを含みます。
-データ項目や仮想化は GUI スクリプト API で設定します。これらのコントロールを提供する
-互換性のあるバージョンの `vs-gui` を使用してください。
+組み込み候補は 53 種すべての組み込み GUI コントロール（`ListView`、`TreeView`、
+`TableView`、`TableGroupHeader`、`ComboBox`、`TabView`、`Menu`、`Dialog`、
+`ImagePreview`、`FormField`、`DatePicker`、`TimePicker`、`ColorPicker`、`RichText`、
+`ToolBar`、`StatusBar`、`DockPanel`、`DockWorkspace` など）と、継承された選択/ポップアップの
+プロパティ、独自イベント、スタイルプロパティを含みます。データ項目や仮想化は
+GUI スクリプト API で設定します。これらのコントロールを提供する互換性のあるバージョンの
+`vs-gui` を使用してください。
 
 `.vswml` はネイティブ GUI マークアップ、`.vswcss` は GUI スタイル言語です。
 HTML や完全な CSS ではありません。`bind:` と `on:` に `xmlns` は不要です。
@@ -86,7 +89,9 @@ VM を含む対応バージョンの Runtime 一式を使用し、プロジェ�
 実行構成に **VeroScript GUI** を追加できます。`.vswml` はコンテキストからプレビュー構成を作成可能です。
 通常の `.vs` の実行とデバッグは基本プラグインが担当します。GUI タスクは「実行」のみで、
 GUI 対応 DAP 起動は提供しません。ホストが用意したデバッグドメインには基本プラグインの手順でアタッチできます。
-プレビューは明示操作です。埋め込みデザイナーや自動再読み込みはありません。
+プレビューは明示操作であり埋め込みデザイナーはありませんが、対応する Runtime は
+読み取り専用インスペクタースナップショット用の `gui-preview --inspect` と、
+スクリプト再コンパイル不要の外部 `.vswcss` ホットリロードに対応しています。
 
 ## 構成
 

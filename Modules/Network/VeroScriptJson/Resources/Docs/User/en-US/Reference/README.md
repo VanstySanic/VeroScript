@@ -10,7 +10,7 @@ Use `FBuilder` for bulk containers instead of repeated snapshot copies. Copies s
 
 `FReader::Feed` reports consumed bytes; retain and resubmit the suffix. Read each EventReady event, mark the final chunk and continue to Done. A nonfinal `1` followed by `2 ` is the number `12`. `Visit` dispatches synchronously; false pauses after the current event without repeating it, exceptions enter Failed until reset. Visitor/work contexts are borrowed for the call only. `FWriter::Write` reports `bAccepted`; once accepted, call Resume rather than resubmit. `0 + NeedOutput` is backpressure; `0 + Progress` is an error. Finish may pause and is repeatable after completion. Streaming preserves input order; use DOM TryWrite for sorted keys.
 
-Script options are value copies: `VS::Json::limits`, `parse_options`, `write_options`; update a returned limits copy with `set_limits`. Limits expose `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units` and setters. Counts are nonnegative `int64`; a higher depth does not bypass 256. Duplicate policies are 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll; ReportAll is reader/SAX only. Parsing supports `allow_leading_bom`; writing supports `pretty/sort_keys/indent` (0–16). Use `parse_with_options`, `try_parse_with_options`, `write_with_options`, `make_reader_with_options`, `make_writer_with_options`.
+Script options are value copies: `VS::Json::limits`, `parse_options`, `write_options`; update a returned limits copy with `set_limits`. Limits expose `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units` and setters. Counts are nonnegative `int64`; a higher depth does not bypass 256. Duplicate policies are 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll; ReportAll is reader/SAX only, while KeepFirst/KeepLast are DOM-only and rejected by streaming FReader before the first event, and TokenBytes covers the first digit of numbers (JSON-01). Parsing supports `allow_leading_bom`; writing supports `pretty/sort_keys/indent` (0–16). Use `parse_with_options`, `try_parse_with_options`, `write_with_options`, `make_reader_with_options`, `make_writer_with_options`.
 
 Nonthrowing functions include `try_parse`, `try_write`, `try_write_with_options`, `try_number`, `try_from_string`, `try_from_double`, `try_compile_pointer`, `try_as_int64/uint64/double/double_exact/bool/string`, `try_resolve`, `try_patch`, `try_merge_patch`. Result references precede the final error reference; options variants follow the documented public declarations. Ordinary data errors return false, preserve results and publish `VS::Json::error`; cancellation or inability to deliver wrappers still fails the native call. Error accessors are `code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation`.
 
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

@@ -721,6 +721,19 @@ namespace VeroScript
 		std::vector<std::uint8_t> Code;
 		// Parallel to local slots; empty or shorter than LocalCount -> unnamed.
 		std::vector<std::string> LocalNames;
+		// Per-local PC scope ranges and two-level const metadata (populated during compilation).
+		struct FLocalDebugInfo
+		{
+			std::uint16_t Slot = 0;
+			std::uint32_t StartOffset = 0;
+			// Exclusive bytecode end offset; 0 means open until end of function.
+			std::uint32_t EndOffset = 0;
+			std::string Name;
+			std::string TypeName;
+			bool bSlotConst = false;
+			bool bTargetConst = false;
+		};
+		std::vector<FLocalDebugInfo> LocalDebugInfos;
 		// Sparse: DebugLines[ip] valid when Line != 0. Size may be <= Code.size().
 		std::vector<FDebugLine> DebugLines;
 		// Sorted instruction offsets; execution cost metadata survives debug stripping.

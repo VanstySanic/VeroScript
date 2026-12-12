@@ -13,12 +13,12 @@ from veroscript_release import scratch_directory
 
 
 def verify_consumers(repo, candidate, builds, selected, target, core_sdk=None, *, bindings=True, jobs=2, cpp_sdk=None):
-	from veroscript_products import FOUNDATION_BUSINESSES
-	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
+	from veroscript_products import ALL_FOUNDATION_BUSINESSES
+	foundation = [name for name in selected if name in ALL_FOUNDATION_BUSINESSES]
 	if foundation:
 		from veroscript_foundation_consumers import verify_foundation_consumers
 		verify_foundation_consumers(repo, candidate, builds, foundation, target, core_sdk, bindings=bindings, jobs=jobs, cpp_sdk=cpp_sdk)
-		selected = [name for name in selected if name not in FOUNDATION_BUSINESSES]
+		selected = [name for name in selected if name not in ALL_FOUNDATION_BUSINESSES]
 		if not selected:
 			return
 	with tempfile.TemporaryDirectory(prefix='veroscript-installed-模块 SDK-', dir=scratch_directory(repo)) as temporary:

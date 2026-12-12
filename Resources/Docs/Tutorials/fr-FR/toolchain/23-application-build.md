@@ -28,6 +28,28 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 - [package/veroscript-package.json](../../../../../VeroScriptBuild/Resources/Examples/hello/package/veroscript-package.json)
 - [package/scripts/library.vs](../../../../../VeroScriptBuild/Resources/Examples/hello/package/scripts/library.vs)
 
+## Flux des dépendances externes verrouillées
+
+Pour empaqueter une application bureau dont les dépendances s'installent au premier lancement depuis un manifeste verrouillé :
+
+1. Utilisez une cible concrète non portable (`"platform": "host"`) dans `veroscript-build.json`, placez `veroscript-project.json` et `veroscript.lock` à la racine du projet et ajoutez une cible bundle avec `"environment": {"mode": "external", "provision": "locked"}`.
+2. Construisez le bundle (`veroscript build --path /absolute/project`).
+3. Vérifiez le comportement en lecture seule avant le premier lancement (`--check` et `--no-install` quittent avec un code non nul sans créer `--application-data-root`), puis lancez à froid, à chaud et testez l'export manuel :
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+
+# Export manuel pour Runtime consommateur :
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
+
+Résultat attendu : le premier `--check` échoue sans créer `/absolute/data-root` ; le lancement à froid installe l'environnement verrouillé exact ; le lancement à chaud et le second `--check` réussissent sans réinstaller ; `--export-dependencies` exporte `veroscript-project.json` et `veroscript.lock`.
+
 <!-- docs-navigation -->
 
 ---

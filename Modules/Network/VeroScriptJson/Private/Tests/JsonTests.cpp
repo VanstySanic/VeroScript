@@ -377,6 +377,83 @@ static void StreamTests()
 	FParseOptions InvalidPolicy;
 	InvalidPolicy.DuplicateKeys = static_cast<EDuplicateKeys>(255);
 	CHECK(!TryParse("null", Preserved, E, InvalidPolicy) && E.Code == EError::State);
+
+	// JSON-01: Streaming reader rejects DOM-only duplicate-key policies before the first event,
+	// while DOM preserves KeepFirst/KeepLast on decoded (including escaped) keys.
+	for (const auto Policy : {EDuplicateKeys::KeepFirst, EDuplicateKeys::KeepLast})
+	{
+		FParseOptions StreamPolicy;
+		StreamPolicy.DuplicateKeys = Policy;
+		FReader PolicyReader(StreamPolicy);
+		FEvent FirstEvent;
+		FError PolicyError;
+		const auto FeedRes = PolicyReader.Feed(R"({"k":1,"k":2})", true, FirstEvent, PolicyError);
+		CHECK(FeedRes.State == EReadState::Failed && FeedRes.Consumed == 0 && PolicyError.Code == EError::State);
+		const auto SecondRes = PolicyReader.Feed("null", true, FirstEvent, PolicyError);
+		CHECK(SecondRes.State == EReadState::Failed && PolicyError.Code == EError::State);
+
+		FReader VisitReader(StreamPolicy);
+		int EventsSeen = 0;
+		const auto VisitRes = VisitReader.Visit(
+			R"({"k":1,"k":2})",
+			true,
+			[&](const FEvent&)
+			{
+				++EventsSeen;
+				return true;
+			},
+			PolicyError);
+		CHECK(VisitRes.State == EReadState::Failed && VisitRes.Consumed == 0 && EventsSeen == 0 &&
+			  PolicyError.Code == EError::State);
+
+		for (const std::string_view Input : {std::string_view(R"({"k":1,"k":2})"), std::string_view(R"({"k":1,"\u006b":2})")})
+		{
+			FJsonValue DomValue, Item;
+			std::int64_t Number = -1;
+			CHECK(TryParse(Input, DomValue, PolicyError, StreamPolicy));
+			CHECK(DomValue.TryGet("k", Item, PolicyError) && Item.TryInt64(Number, PolicyError));
+			CHECK(Number == (Policy == EDuplicateKeys::KeepFirst ? 1 : 2));
+		}
+	}
+	{
+		FParseOptions RejectPolicy;
+		RejectPolicy.DuplicateKeys = EDuplicateKeys::Reject;
+		FJsonValue Sentinel(std::int64_t{99});
+		FError RejectError;
+		CHECK(!TryParse(R"({"k":1,"\u006b":2})", Sentinel, RejectError, RejectPolicy) &&
+			  RejectError.Code == EError::DuplicateKey);
+		std::int64_t CheckVal = 0;
+		CHECK(Sentinel.TryInt64(CheckVal, RejectError) && CheckVal == 99);
+	}
+	// JSON-01: TokenBytes budget applies to the first byte of numbers (whole and chunked).
+	{
+		FParseOptions ZeroToken;
+		ZeroToken.Limits.TokenBytes = 0;
+		FJsonValue Sentinel(std::int64_t{77});
+		FError LimitError;
+		CHECK(!TryParse("0", Sentinel, LimitError, ZeroToken) && LimitError.Code == EError::Limit);
+		std::int64_t CheckVal = 0;
+		CHECK(Sentinel.TryInt64(CheckVal, LimitError) && CheckVal == 77);
+
+		FReader ZeroReader(ZeroToken);
+		FEvent Ev;
+		const auto ZeroFeed = ZeroReader.Feed("0", true, Ev, LimitError);
+		CHECK(ZeroFeed.State == EReadState::Failed && LimitError.Code == EError::Limit);
+
+		FParseOptions OneToken;
+		OneToken.Limits.TokenBytes = 1;
+		FJsonValue ParsedOne;
+		CHECK(TryParse("0", ParsedOne, LimitError, OneToken));
+		CHECK(ParsedOne.TryInt64(CheckVal, LimitError) && CheckVal == 0);
+		CHECK(!TryParse("10", Sentinel, LimitError, OneToken) && LimitError.Code == EError::Limit);
+
+		// Chunked 1-byte limit: "0" succeeds, "1" + "0" fails on second byte.
+		FReader ChunkReader(OneToken);
+		auto R1 = ChunkReader.Feed("1", false, Ev, LimitError);
+		CHECK(R1.State == EReadState::NeedInput && R1.Consumed == 1);
+		auto R2 = ChunkReader.Feed("0", true, Ev, LimitError);
+		CHECK(R2.State == EReadState::Failed && LimitError.Code == EError::Limit);
+	}
 }
 
 int main()

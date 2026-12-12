@@ -2,7 +2,7 @@
 
 データ層は DOM／text／stream を所有します。Schema は記録された patch 付き jsoncons 1.10.0 と独立 QuickJS-ng 0.17.0 regex／Unicode を使い、JavaScript runtime は含めません。厳密な数値 adapter を維持します。C++ 変換は Core 非依存、script 変換は module processor が所有します。単純 struct module は縮小 support、それ以外の import、generic、継承、注釈、実行 member、複雑な初期値は完全 support を使用し、宣言順、scope、closed type identity を保持します。
 
-module CMake を使います。root は VEROSCRIPT_BUILD_JSON、static／dynamic bind は VEROSCRIPT_JSON_BUILD_BINDINGS で制御します。対応する installed Core SDK があれば Core を再構築せず bind を構築できます。native は VeroScript::Json、COMPONENTS Bindings は VeroScript::JsonBindings です。Bindings install component は data と license に追加するもので、dynamic module は lib/veroscript/modules に配置します。登録 identity は製品 version だけで決めません。
+module CMake を使います。root は VEROSCRIPT_BUILD_JSON、static／dynamic bind は VEROSCRIPT_JSON_BUILD_BINDINGS、JSON Schema 検証機能は VEROSCRIPT_JSON_BUILD_SCHEMA（既定 ON）で制御し、VeroScript::Json に VEROSCRIPT_JSON_HAS_SCHEMA=1/0 を公開します（JSON-02）。対応する installed Core SDK があれば Core を再構築せず bind を構築できます。native は VeroScript::Json、COMPONENTS Bindings は VeroScript::JsonBindings です。Bindings install component は data と license に追加するもので、dynamic module は lib/veroscript/modules に配置します。登録 identity は製品 version だけで決めません。
 
 [ネットワーク: ソースの所属 — ビルドとネイティブモジュール登録](../../../../../VeroScriptNetwork/Resources/Docs/Developer/ja-JP/index.md#network-execution-assembly) を参照してください。
 

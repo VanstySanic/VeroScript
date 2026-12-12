@@ -36,7 +36,7 @@ from veroscript_mobile_release import (
 	verify_react_native_mobile_package,
 	verify_visualbasic_mobile_package,
 )
-from test_veroscript_mobile import elf
+from test_veroscript_mobile import elf, macho
 
 
 def _minimal_managed_pe() -> bytes:
@@ -78,6 +78,38 @@ def _write_aligned_apk(path: Path, entries: dict[str, bytes], *, align_stored: i
 				archive.writestr(info, payload, compress_type=zipfile.ZIP_STORED)
 			else:
 				archive.writestr(info, payload, compress_type=zipfile.ZIP_DEFLATED)
+
+
+def _minimal_ar(member_name: str, payload: bytes) -> bytes:
+	"""Construct a valid GNU ar archive with one relocatable object member."""
+	header = (
+		f'{member_name}/'.ljust(16)[:16].encode('ascii')
+		+ b'0'.ljust(12)
+		+ b'0'.ljust(6)
+		+ b'0'.ljust(6)
+		+ b'100644'.ljust(8)
+		+ str(len(payload)).ljust(10).encode('ascii')
+		+ b'`\n'
+	)
+	pad = b'\n' if len(payload) & 1 else b''
+	return b'!<arch>\n' + header + payload + pad
+
+
+def _relocatable_object(target: str, *, abi: str = 'arm64-v8a', arch: str = 'arm64', simulator: bool = False) -> bytes:
+	if target == 'android':
+		machine = {'arm64-v8a': 183, 'x86_64': 62}[abi]
+		data = bytearray(64)
+		data[:7] = b'\x7fELF\x02\x01\x01'
+		struct.pack_into('<HHI', data, 16, 1, machine, 1)
+		return bytes(data)
+	cpu = {'arm64': 0x0100000c, 'x64': 0x01000007}[arch]
+	return macho(cpu=cpu, platform=7 if simulator else 2, minimum=15 << 16, sdk=18 << 16)
+
+
+def _add_tar_bytes(archive: tarfile.TarFile, name: str, data: bytes) -> None:
+	info = tarfile.TarInfo(name)
+	info.size = len(data)
+	archive.addfile(info, io.BytesIO(data))
 
 
 class MobileFiveLanguageTests(unittest.TestCase):
@@ -195,9 +227,27 @@ class MobileFiveLanguageTests(unittest.TestCase):
 			):
 				archive.add(pkg_dir / rel, arcname='package/' + rel)
 			archive.add(REPO / 'LICENSE', arcname='package/LICENSE')
+			_add_tar_bytes(archive, 'package/dist/index.cjs', b'module.exports = {};\n')
+			_add_tar_bytes(archive, 'package/dist/index.mjs', b'export default {};\n')
+			_add_tar_bytes(archive, 'package/dist/index.d.ts', b'export declare const version: string;\n')
 		meta = verify_react_native_mobile_package(tgz, pkg_version)
 		self.assertEqual(meta['host'], 'react-native')
 		self.assertEqual(set(meta['sharedLanguages']), {'JavaScript', 'TypeScript'})
+
+		# Reject RN package missing dist/index.{cjs,mjs,d.ts}
+		hollow_tgz = self.root / f'hollow-rn' / f'veroscript-react-native-{pkg_version}.tgz'
+		hollow_tgz.parent.mkdir()
+		with tarfile.open(hollow_tgz, 'w:gz') as archive:
+			for rel in (
+				'package.json', 'src/NativeVeroScript.ts', 'src/index.ts',
+				'cpp/VeroScriptMobileBridge.h', 'cpp/VeroScriptMobileBridge.cpp',
+				'android/CMakeLists.txt', 'android/build.gradle',
+				'VeroScriptReactNative.podspec', 'ios/VeroScriptReactNative.mm',
+			):
+				archive.add(pkg_dir / rel, arcname='package/' + rel)
+			archive.add(REPO / 'LICENSE', arcname='package/LICENSE')
+		with self.assertRaisesRegex(ValueError, 'dist/index.cjs'):
+			verify_react_native_mobile_package(hollow_tgz, pkg_version)
 
 	def _build_mobile_language_fixtures(self, directory: Path, target: str, release_version: str) -> dict:
 		"""Build minimal valid producer archives for all 5 mobile language businesses."""
@@ -223,30 +273,42 @@ class MobileFiveLanguageTests(unittest.TestCase):
 			):
 				archive.add(pkg_dir / rel, arcname='package/' + rel)
 			archive.add(REPO / 'LICENSE', arcname='package/LICENSE')
+			_add_tar_bytes(archive, 'package/dist/index.cjs', b'module.exports = {};\n')
+			_add_tar_bytes(archive, 'package/dist/index.mjs', b'export default {};\n')
+			_add_tar_bytes(archive, 'package/dist/index.d.ts', b'export declare const version: string;\n')
 
+		license_text = (REPO / 'LICENSE').read_text(encoding='utf-8-sig')
 		lua_zip = directory / f'VeroScriptLuaMobileSDK-{release_version}-{target}.zip'
 		with zipfile.ZipFile(lua_zip, 'w') as archive:
-			archive.writestr(f'VeroScriptLuaMobileSDK-{release_version}-{target}/LICENSE', 'MIT\n')
-			archive.writestr(f'VeroScriptLuaMobileSDK-{release_version}-{target}/lib/libVeroScriptLuaMobile.a', b'!<arch>\n')
-			archive.writestr(f'VeroScriptLuaMobileSDK-{release_version}-{target}/include/veroscript_lua_mobile.h', 'int vs_lua_mobile(void);\n')
+			prefix = f'VeroScriptLuaMobileSDK-{release_version}-{target}/'
+			archive.writestr(prefix + 'LICENSE', license_text)
+			archive.writestr(prefix + 'lib/libVeroScriptLua.a', _minimal_ar('lua_bridge.o', _relocatable_object(target)))
+			archive.writestr(prefix + 'include/VeroScriptLua.h', '#pragma once\nint vs_lua_open(void);\n')
+			archive.writestr(prefix + 'lib/cmake/VeroScriptLua/VeroScriptLuaConfig.cmake', 'include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptLuaTargets.cmake")\n')
+			archive.writestr(prefix + 'lib/cmake/VeroScriptLua/VeroScriptLuaTargets.cmake', 'add_library(VeroScript::Lua STATIC IMPORTED)\n')
 
 		rust_zip = directory / f'VeroScriptRustSDK-{release_version}-any.zip'
 		with zipfile.ZipFile(rust_zip, 'w') as archive:
-			archive.writestr(f'VeroScriptRustSDK-{release_version}-any/LICENSE', 'MIT\n')
-			archive.writestr(f'VeroScriptRustSDK-{release_version}-any/Cargo.toml', '[workspace]\nmembers = ["veroscript"]\n')
-			archive.writestr(f'VeroScriptRustSDK-{release_version}-any/veroscript/src/lib.rs', 'pub fn answer() -> i32 { 42 }\n')
+			prefix = f'VeroScriptRustSDK-{release_version}-any/'
+			archive.writestr(prefix + 'Cargo.toml', '[workspace]\nmembers = ["VeroScriptRust", "VeroScriptRustSys", "VeroScriptRustTools"]\n')
+			archive.writestr(prefix + 'Cargo.lock', 'version = 3\n')
+			archive.writestr(prefix + '.cargo/config.toml', '[source.crates-io]\nreplace-with = "vendored-sources"\n')
+			archive.writestr(prefix + 'vendor/placeholder/Cargo.toml', '[package]\nname = "placeholder"\nversion = "0.1.0"\n')
+			for proj in ('VeroScriptRust', 'VeroScriptRustSys', 'VeroScriptRustTools'):
+				archive.writestr(f'{prefix}{proj}/Cargo.toml', f'[package]\nname = "{proj}"\nversion = "{release_version}"\n')
+				archive.writestr(f'{prefix}{proj}/LICENSE', license_text)
 		rust_crates = []
 		for crate_name in ('veroscript', 'veroscript-sys', 'veroscript-rust-tools'):
 			crate = directory / f'{crate_name}-{release_version}.crate'
 			with tarfile.open(crate, 'w:gz') as archive:
-				cargo_toml = f'[package]\nname = "{crate_name}"\nversion = "{release_version}"\nlicense = "MIT"\n'.encode('utf-8')
-				info = tarfile.TarInfo(f'{crate_name}-{release_version}/Cargo.toml')
-				info.size = len(cargo_toml)
-				archive.addfile(info, io.BytesIO(cargo_toml))
-				lib_rs = b'pub fn ok() -> bool { true }\n'
-				info_lib = tarfile.TarInfo(f'{crate_name}-{release_version}/src/lib.rs')
-				info_lib.size = len(lib_rs)
-				archive.addfile(info_lib, io.BytesIO(lib_rs))
+				_add_tar_bytes(archive, f'{crate_name}-{release_version}/Cargo.toml',
+					f'[package]\nname = "{crate_name}"\nversion = "{release_version}"\nlicense = "MIT"\n'.encode('utf-8'))
+				_add_tar_bytes(archive, f'{crate_name}-{release_version}/LICENSE', license_text.encode('utf-8'))
+				_add_tar_bytes(archive, f'{crate_name}-{release_version}/src/lib.rs', b'pub fn ok() -> bool { true }\n')
+				if crate_name == 'veroscript-sys':
+					_add_tar_bytes(archive, f'{crate_name}-{release_version}/build.rs', b'fn main() {}\n')
+				if crate_name == 'veroscript-rust-tools':
+					_add_tar_bytes(archive, f'{crate_name}-{release_version}/src/main.rs', b'fn main() {}\n')
 			rust_crates.append(crate)
 
 		managed = _minimal_managed_pe()
@@ -259,13 +321,14 @@ class MobileFiveLanguageTests(unittest.TestCase):
 		vb_nupkg = directory / f'VeroScript.VisualBasic.{release_version}.nupkg'
 		with zipfile.ZipFile(vb_nupkg, 'w') as archive:
 			archive.writestr('VeroScript.VisualBasic.nuspec', nuspec)
-			archive.writestr('LICENSE', 'MIT\n')
+			archive.writestr('LICENSE', license_text)
 			for fw in frameworks:
 				archive.writestr(f'lib/{fw}/VeroScriptVisualBasic.dll', managed)
 		vb_snupkg = directory / f'VeroScript.VisualBasic.{release_version}.snupkg'
 		with zipfile.ZipFile(vb_snupkg, 'w') as archive:
 			archive.writestr('VeroScript.VisualBasic.nuspec', nuspec)
-			archive.writestr('lib/net8.0/VeroScriptVisualBasic.pdb', b'BSJB')
+			for fw in frameworks:
+				archive.writestr(f'lib/{fw}/VeroScriptVisualBasic.pdb', b'BSJB')
 
 		return {
 			'react_native': tgz,
@@ -316,6 +379,240 @@ class MobileFiveLanguageTests(unittest.TestCase):
 			finally:
 				if candidate.exists():
 					shutil.rmtree(candidate)
+
+	def test_rel01_release_plan_aligns_mobile_languages(self):
+		from veroscript_business_release import load_versions
+		from veroscript_release_plan import release_plan
+		config = load_versions(REPO)
+		for target in ('android', 'ios'):
+			plan = release_plan(REPO, config, [target], list(MOBILE_LANGUAGE_BUSINESSES))
+			for lang in MOBILE_LANGUAGE_BUSINESSES:
+				self.assertIn(lang, plan['indexSelections'][target], f'Missing {lang} in {target} indexSelections')
+			js_dir = plan['directories']['Release']['Extensions']['Language']['JavaScript'][target][config['businesses']['JavaScript']]['packages']
+			ts_dir = plan['directories']['Release']['Extensions']['Language']['TypeScript'][target][config['businesses']['TypeScript']]['packages']
+			self.assertIn(f"veroscript-react-native-{config['businesses']['JavaScript']}.tgz", js_dir)
+			self.assertIn(f"veroscript-react-native-{config['businesses']['TypeScript']}.tgz", ts_dir)
+			lua_dir = plan['directories']['Release']['Extensions']['Language']['Lua'][target][config['businesses']['Lua']]['sdks']
+			self.assertIn(f"VeroScriptLuaMobileSDK-{config['businesses']['Lua']}-{target}.zip", lua_dir)
+
+	def test_react_native_verifier_checks_nested_exports_minimum_ios_and_functional_payload(self):
+		pkg_dir = REPO / 'Extensions/Language/JavaScript/VeroScriptJavaScriptMobile'
+		base_pkg = json.loads((pkg_dir / 'package.json').read_text(encoding='utf-8'))
+		pkg_version = base_pkg['version']
+
+		def build_rn(dest: Path, pkg_data: dict, *, extra_files: dict[str, bytes] | None = None, skip_dist: set[str] = frozenset()):
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			with tarfile.open(dest, 'w:gz') as archive:
+				_add_tar_bytes(archive, 'package/package.json', (json.dumps(pkg_data, indent=2) + '\n').encode('utf-8'))
+				for rel in (
+					'src/NativeVeroScript.ts', 'src/index.ts',
+					'cpp/VeroScriptMobileBridge.h', 'cpp/VeroScriptMobileBridge.cpp',
+					'android/CMakeLists.txt', 'android/build.gradle',
+					'VeroScriptReactNative.podspec', 'ios/VeroScriptReactNative.mm',
+				):
+					archive.add(pkg_dir / rel, arcname='package/' + rel)
+				archive.add(REPO / 'LICENSE', arcname='package/LICENSE')
+				for name, content in (
+					('package/dist/index.cjs', b'module.exports = {};\n'),
+					('package/dist/index.mjs', b'export default {};\n'),
+					('package/dist/index.d.ts', b'export declare const version: string;\n'),
+				):
+					if name not in skip_dist:
+						_add_tar_bytes(archive, name, content)
+				for name, content in (extra_files or {}).items():
+					_add_tar_bytes(archive, name, content)
+
+		# Missing nested conditional export target must be rejected.
+		nested_missing_pkg = json.loads(json.dumps(base_pkg))
+		nested_missing_pkg['exports']['.']['import']['default'] = './dist/missing.mjs'
+		nested_tgz = self.root / 'rn-nested' / f'veroscript-react-native-{pkg_version}.tgz'
+		build_rn(nested_tgz, nested_missing_pkg)
+		with self.assertRaisesRegex(ValueError, 'exports\\.import\\.default'):
+			verify_react_native_mobile_package(nested_tgz, pkg_version)
+
+		# Missing minimumIosVersion must be rejected.
+		no_ios_pkg = json.loads(json.dumps(base_pkg))
+		no_ios_pkg['veroscriptMobile'].pop('minimumIosVersion', None)
+		no_ios_tgz = self.root / 'rn-no-ios' / f'veroscript-react-native-{pkg_version}.tgz'
+		build_rn(no_ios_tgz, no_ios_pkg)
+		with self.assertRaisesRegex(ValueError, 'veroscriptMobile'):
+			verify_react_native_mobile_package(no_ios_tgz, pkg_version)
+
+		# Auxiliary non-functional content (e.g. README.md) must be rejected by verify_functional_payload.
+		readme_tgz = self.root / 'rn-readme' / f'veroscript-react-native-{pkg_version}.tgz'
+		build_rn(readme_tgz, base_pkg, extra_files={'package/README.md': b'# readme\n'})
+		with self.assertRaisesRegex(ValueError, 'Non-functional content'):
+			verify_react_native_mobile_package(readme_tgz, pkg_version)
+
+		# Path-traversal tar entry must be rejected by archive_entries().
+		escape_tgz = self.root / 'rn-escape' / f'veroscript-react-native-{pkg_version}.tgz'
+		build_rn(escape_tgz, base_pkg, extra_files={'../escape.txt': b'bad'})
+		with self.assertRaisesRegex(ValueError, 'Unsafe|Invalid'):
+			verify_react_native_mobile_package(escape_tgz, pkg_version)
+
+	def test_rel01_lua_mobile_producer_plan_and_hollow_archive_rejection(self):
+		from veroscript_mobile_release import verify_lua_mobile_sdk
+		entry = TOOLS / 'package-veroscript-mobile-native.py'
+		for target in ('android', 'ios'):
+			result = subprocess.run(
+				[sys.executable, '-B', str(entry), target, '--business', 'Lua', '--out-root', str(self.root / 'lua-out'), '--plan'],
+				capture_output=True, text=True,
+			)
+			self.assertNotEqual(result.returncode, 0, 'package-veroscript-mobile-native.py must not accept broken Lua option')
+		hollow = self.root / 'VeroScriptLuaMobileSDK-0.5.1-android.zip'
+		with zipfile.ZipFile(hollow, 'w') as archive:
+			archive.writestr('VeroScriptLuaMobileSDK-0.5.1-android/LICENSE', 'MIT\n')
+			archive.writestr('VeroScriptLuaMobileSDK-0.5.1-android/lib/libVeroScriptLuaMobile.a', b'!<arch>\n')
+			archive.writestr('VeroScriptLuaMobileSDK-0.5.1-android/include/veroscript_lua_mobile.h', 'int x;\n')
+		with self.assertRaisesRegex(ValueError, 'VeroScriptLua.h'):
+			verify_lua_mobile_sdk(hollow, 'android', '0.5.1')
+
+	def test_rel04_lua_mobile_sdk_rejects_desktop_objects_debug_symbols_and_handles_large_archives(self):
+		from veroscript_mobile_release import verify_lua_mobile_sdk
+
+		def write_lua_sdk(dest: Path, target: str, version: str, lib_map: dict[str, bytes]) -> Path:
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			prefix = f'VeroScriptLuaMobileSDK-{version}-{target}/'
+			with zipfile.ZipFile(dest, 'w') as archive:
+				archive.writestr(prefix + 'LICENSE', 'MIT\n')
+				archive.writestr(prefix + 'include/VeroScriptLua/VeroScriptLua.h', '#pragma once\nint vs_lua_open(void);\n')
+				archive.writestr(prefix + 'lib/cmake/VeroScriptLua/VeroScriptLuaConfig.cmake', '# config\n')
+				archive.writestr(prefix + 'lib/cmake/VeroScriptLua/VeroScriptLuaTargets.cmake', '# targets\n')
+				for rel, data in lib_map.items():
+					archive.writestr(prefix + rel, data)
+			return dest
+
+		# Valid multi-slice Android and iOS SDKs pass.
+		android_ok = write_lua_sdk(self.root / 'lua-ok' / 'VeroScriptLuaMobileSDK-0.6.1-android.zip', 'android', '0.6.1', {
+			'slices/android-arm64-v8a/lib/libVeroScriptLua.a': _minimal_ar('lua.o', _relocatable_object('android', abi='arm64-v8a')),
+			'slices/android-x86_64/lib/libVeroScriptLua.a': _minimal_ar('lua.o', _relocatable_object('android', abi='x86_64')),
+		})
+		self.assertEqual(verify_lua_mobile_sdk(android_ok, 'android', '0.6.1')['objects'], 2)
+
+		ios_ok = write_lua_sdk(self.root / 'lua-ok' / 'VeroScriptLuaMobileSDK-0.6.1-ios.zip', 'ios', '0.6.1', {
+			'slices/ios-arm64/lib/libVeroScriptLua.a': _minimal_ar('lua.o', _relocatable_object('ios', arch='arm64', simulator=False)),
+			'slices/ios-simulator-arm64/lib/libVeroScriptLua.a': _minimal_ar('lua.o', _relocatable_object('ios', arch='arm64', simulator=True)),
+			'slices/ios-simulator-x64/lib/libVeroScriptLua.a': _minimal_ar('lua.o', _relocatable_object('ios', arch='x64', simulator=True)),
+		})
+		self.assertEqual(verify_lua_mobile_sdk(ios_ok, 'ios', '0.6.1')['objects'], 3)
+
+		# Desktop macOS Mach-O object (platform=1) in iOS Lua mobile SDK must be rejected!
+		desktop_macos = macho(cpu=0x0100000c, platform=1, minimum=11 << 16, sdk=14 << 16)
+		ios_bad = write_lua_sdk(self.root / 'lua-bad-macos' / 'VeroScriptLuaMobileSDK-0.6.1-ios.zip', 'ios', '0.6.1', {
+			'slices/ios-arm64/lib/libVeroScriptLua.a': _minimal_ar('lua.o', desktop_macos),
+		})
+		with self.assertRaisesRegex(ValueError, 'Apple platform'):
+			verify_lua_mobile_sdk(ios_bad, 'ios', '0.6.1')
+
+		# Desktop Linux x86_64 ELF object in Android arm64-v8a slice must be rejected!
+		desktop_linux_x64 = _relocatable_object('android', abi='x86_64')
+		android_bad = write_lua_sdk(self.root / 'lua-bad-linux' / 'VeroScriptLuaMobileSDK-0.6.1-android.zip', 'android', '0.6.1', {
+			'slices/android-arm64-v8a/lib/libVeroScriptLua.a': _minimal_ar('lua.o', desktop_linux_x64),
+		})
+		with self.assertRaisesRegex(ValueError, 'wrong-ABI|host'):
+			verify_lua_mobile_sdk(android_bad, 'android', '0.6.1')
+
+		# Android relocatable object with .debug_info section must be rejected!
+		debug_obj = bytearray(512)
+		debug_obj[:7] = b'\x7fELF\x02\x01\x01'
+		struct.pack_into('<HHI', debug_obj, 16, 1, 183, 1)
+		strings = b'\0.shstrtab\0.debug_info\0'
+		debug_obj[64:64 + len(strings)] = strings
+		struct.pack_into('<Q', debug_obj, 40, 256)
+		struct.pack_into('<HHH', debug_obj, 58, 64, 3, 1)
+		struct.pack_into('<IIQQQQIIQQ', debug_obj, 320, 1, 3, 0, 0, 64, len(strings), 0, 0, 1, 0)
+		struct.pack_into('<IIQQQQIIQQ', debug_obj, 384, 11, 1, 0, 0, 128, 16, 0, 0, 1, 0)
+		android_debug = write_lua_sdk(self.root / 'lua-debug' / 'VeroScriptLuaMobileSDK-0.6.1-android.zip', 'android', '0.6.1', {
+			'slices/android-arm64-v8a/lib/libVeroScriptLua.a': _minimal_ar('lua.o', bytes(debug_obj)),
+		})
+		with self.assertRaisesRegex(ValueError, 'debug symbols'):
+			verify_lua_mobile_sdk(android_debug, 'android', '0.6.1')
+
+		# Static archive > 4 MiB must NOT be truncated during verification!
+		large_obj = _relocatable_object('android', abi='arm64-v8a') + b'\0' * (4 * 1024 * 1024 + 64)
+		android_large = write_lua_sdk(self.root / 'lua-large' / 'VeroScriptLuaMobileSDK-0.6.1-android.zip', 'android', '0.6.1', {
+			'slices/android-arm64-v8a/lib/libVeroScriptLua.a': _minimal_ar('lua.o', large_obj),
+		})
+		self.assertEqual(verify_lua_mobile_sdk(android_large, 'android', '0.6.1')['objects'], 1)
+
+	def test_rel01_rust_crate_rejects_missing_sources_and_vb_scope_detection(self):
+		from veroscript_language_distributions import verify_language_artifact, visualbasic_package_targets
+		from veroscript_products import NATIVE_TARGETS
+		license_text = (REPO / 'LICENSE').read_text(encoding='utf-8-sig')
+		hollow_crate = self.root / 'veroscript-sys-0.5.1.crate'
+		with tarfile.open(hollow_crate, 'w:gz') as archive:
+			_add_tar_bytes(archive, 'veroscript-sys-0.5.1/Cargo.toml',
+				b'[package]\nname = "veroscript-sys"\nversion = "0.5.1"\nlicense = "MIT"\n')
+			_add_tar_bytes(archive, 'veroscript-sys-0.5.1/LICENSE', license_text.encode('utf-8'))
+		with self.assertRaisesRegex(ValueError, 'src/lib.rs'):
+			verify_language_artifact(hollow_crate, 'Rust', '0.5.1', repo=REPO)
+
+		managed = _minimal_managed_pe()
+		desktop_vb = self.root / 'desktop-vb' / 'VeroScript.VisualBasic.0.5.1.nupkg'
+		desktop_vb.parent.mkdir()
+		groups = ''.join(f'<group targetFramework="{fw}"><dependency id="VeroScript.CSharp" version="[0.5.1]" /></group>' for fw in ('net8.0', 'net9.0'))
+		with zipfile.ZipFile(desktop_vb, 'w') as archive:
+			archive.writestr('VeroScript.VisualBasic.nuspec', f'<package><metadata><id>VeroScript.VisualBasic</id><version>0.5.1</version><dependencies>{groups}</dependencies></metadata></package>')
+			archive.writestr('LICENSE', license_text)
+			for fw in ('net8.0', 'net9.0'):
+				archive.writestr(f'lib/{fw}/VeroScriptVisualBasic.dll', managed)
+		self.assertEqual(set(verify_language_artifact(desktop_vb, 'VisualBasic', '0.5.1', repo=REPO)), set(NATIVE_TARGETS))
+		self.assertNotIn('android', visualbasic_package_targets(desktop_vb))
+		self.assertNotIn('ios', visualbasic_package_targets(desktop_vb))
+
+		four_tfm_vb = self.root / 'mobile-vb' / 'VeroScript.VisualBasic.0.5.1.nupkg'
+		four_tfm_vb.parent.mkdir()
+		fws4 = ('net8.0', 'net9.0', 'net10.0-android36.0', 'net10.0-ios26.0')
+		groups4 = ''.join(f'<group targetFramework="{fw}"><dependency id="VeroScript.CSharp" version="[0.5.1]" /></group>' for fw in fws4)
+		with zipfile.ZipFile(four_tfm_vb, 'w') as archive:
+			archive.writestr('VeroScript.VisualBasic.nuspec', f'<package><metadata><id>VeroScript.VisualBasic</id><version>0.5.1</version><dependencies>{groups4}</dependencies></metadata></package>')
+			archive.writestr('LICENSE', license_text)
+			for fw in fws4:
+				archive.writestr(f'lib/{fw}/VeroScriptVisualBasic.dll', managed)
+		support4 = set(verify_language_artifact(four_tfm_vb, 'VisualBasic', '0.5.1', repo=REPO))
+		self.assertEqual(support4, set(NATIVE_TARGETS) | {'android', 'ios'})
+
+	def test_rel01_central_collection_publishes_and_verifies_android_and_ios_languages(self):
+		from veroscript_business_release import publish_businesses, verify_collection
+		versions = json.loads((TOOLS / 'ReleaseVersions.json').read_text(encoding='utf-8'))
+		release_version = versions['businesses']['JavaScript']
+		entry = TOOLS / 'package-veroscript-mobile-release.py'
+		collection = REPO / '.tmp' / f'test-rel01-collection-{os.getpid()}'
+		if collection.exists():
+			shutil.rmtree(collection)
+		self.addCleanup(lambda: shutil.rmtree(collection, ignore_errors=True))
+		shared_fixtures = self._build_mobile_language_fixtures(self.root / 'central-shared', 'android', release_version)
+		for target in ('android', 'ios'):
+			fixtures = shared_fixtures if target == 'android' else {
+				**shared_fixtures,
+				'lua': self._build_mobile_language_fixtures(self.root / ('central-' + target), target, release_version)['lua'],
+			}
+			candidate = REPO / '.tmp' / f'test-rel01-central-{target}-{os.getpid()}'
+			if candidate.exists():
+				shutil.rmtree(candidate)
+			try:
+				cmd = [
+					sys.executable, str(entry), target, '--repo-root', str(REPO),
+					'--candidate-directory', str(candidate.relative_to(REPO)),
+					'--business', 'JavaScript', '--business', 'TypeScript', '--business', 'Lua',
+					'--business', 'Rust', '--business', 'VisualBasic',
+					'--javascript-package', str(fixtures['react_native']),
+					'--typescript-package', str(fixtures['react_native']),
+					'--lua-sdk', str(fixtures['lua']),
+					'--visualbasic-package', str(fixtures['vb_nupkg']),
+					'--visualbasic-symbols', str(fixtures['vb_snupkg']),
+				]
+				for rust_item in fixtures['rust']:
+					cmd += ['--rust-artifact', str(rust_item)]
+				result = subprocess.run(cmd, capture_output=True, text=True)
+				self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+				publish_businesses(REPO, candidate, collection, list(MOBILE_LANGUAGE_BUSINESSES))
+			finally:
+				if candidate.exists():
+					shutil.rmtree(candidate)
+		for target in ('android', 'ios'):
+			index = verify_collection(collection, target, REPO)
+			self.assertEqual(set(index['businesses']), set(MOBILE_LANGUAGE_BUSINESSES))
 
 	def test_mobile_language_cli_rejects_unselected_business_options(self):
 		entry = TOOLS / 'package-veroscript-mobile-release.py'

@@ -14,6 +14,7 @@
 #include "VeroScriptPath.h"
 #include "Parser/VeroScriptParserBindings.h"
 #include "Parser/VeroScriptParserLookup.h"
+#include "VeroScriptModuleAnalysisInternal.h"
 #include "TypeSupport/VeroScriptTypeMemberBinding.h"
 #include <algorithm>
 #include <functional>
@@ -2829,11 +2830,19 @@ namespace VeroScript
 			}
 			if (!Ops.empty())
 			{
-				CollectProgramSourceMetadata(P);
+				Session->bMetadataDirty = true;
 			}
-			if (Phase == ECompileProcessingPhase::Bodies && ApplyFragmentMetadata(P))
+			if (Phase == ECompileProcessingPhase::Bodies)
 			{
-				CollectProgramSourceMetadata(P);
+				if (Session->bMetadataDirty)
+				{
+					CollectProgramSourceMetadata(P);
+				}
+				if (ApplyFragmentMetadata(P))
+				{
+					Session->bMetadataDirty = true;
+					CollectProgramSourceMetadata(P);
+				}
 			}
 			return true;
 		}
@@ -2885,6 +2894,15 @@ namespace VeroScript
 			if (Name.empty() || Name == "auto" || Name == "void") return;
 			// Internal names were already bound by the originating parser and are not source tokens.
 			if (Name.find('$') != std::string::npos || Name.find('\x1F') != std::string::npos) return;
+			// CORE-06: canonical primitive type names need no re-lex/re-parse.
+			if (Name == "bool" || Name == "char" || Name == "int" || Name == "int8" || Name == "int16" ||
+			    Name == "int32" || Name == "int64" || Name == "uint8" || Name == "uint16" || Name == "uint32" ||
+			    Name == "uint64" || Name == "float" || Name == "double" || Name == "string" || Name == "wstring" ||
+			    Name == "variant")
+			{
+				++S->ReusedOutlinePrimitives;
+				return;
+			}
 			S->Check();
 			VeroScriptLexer L(Name, Location.FileLabel);
 			L.SetInitialPosition(Location.Line, Location.Column);
@@ -3001,11 +3019,40 @@ namespace VeroScript
 		bool OK = true;
 		std::vector<std::unique_ptr<FProgram>> Fragments;
 		FParserLookupContext ParserLookups(P, B);
-		auto Parse = [&](const FDeferredSyntax& D, bool Body)
+		const bool bHasReuseSession = ModuleAnalysisInternal::HasActiveSession();
+		auto Parse = [&](const std::shared_ptr<const FDeferredSyntax>& DAnchor, bool Body)
 		{
+			const FDeferredSyntax& D = *DAnchor;
 			if (P.CompileProcessingSession)
 			{
 				P.CompileProcessingSession->Check();
+			}
+
+			ModuleAnalysisInternal::FDeferredFragmentRequest ReuseReq;
+			if (bHasReuseSession)
+			{
+				ReuseReq.Deferred = &D;
+				ReuseReq.Program = &P;
+				ReuseReq.HostNames = &ParserLookups.GetHostNames();
+				ReuseReq.ImportIndex = &ParserLookups.GetImportIndex();
+				ReuseReq.bBody = Body;
+				ReuseReq.bOutlineOnly = OutlineOnly;
+				std::unique_ptr<FExpr> ReusedE;
+				std::unique_ptr<FBlockStmt> ReusedS;
+				std::vector<std::shared_ptr<const void>> ReusedAnchors;
+				const bool bHit = Body
+				    ? ModuleAnalysisInternal::TryReuseDeferredBody(ReuseReq, ReusedS, ReusedAnchors)
+				    : ModuleAnalysisInternal::TryReuseDeferredExpr(ReuseReq, ReusedE, ReusedAnchors);
+				if (bHit)
+				{
+					FAnalysisStage ReusedStage("prepare.deferred.reused");
+					for (auto& Anchor : ReusedAnchors)
+					{
+						P.LifetimeAnchors.push_back(std::move(Anchor));
+					}
+					ModuleAnalysisInternal::RecordDeferredFragmentReused();
+					return std::make_pair(std::move(ReusedE), std::move(ReusedS));
+				}
 			}
 
 			VeroScriptLexer L(D.Source, D.Range.SourceId);
@@ -3018,6 +3065,10 @@ namespace VeroScript
 			Parser.RestoreDeclarationContext(D, Body);
 			Parser.SetSourceText(
 			    D.Source, D.Range.Position.Begin.Line, D.Range.Position.Begin.Column, D.Range.Begin);
+			if (bHasReuseSession)
+			{
+				Parser.EnableLookupProofRecording();
+			}
 			std::unique_ptr<FExpr> E;
 			std::unique_ptr<FBlockStmt> S;
 			if (!L.HasError())
@@ -3037,6 +3088,7 @@ namespace VeroScript
 				S->DefinitionModulePath = D.ModulePath;
 				S->DefinitionNamespace = D.Namespace;
 			}
+			auto FragmentDecls = Parser.TakeFragmentDeclarations();
 			if (L.HasError() || Parser.HasError() || (Body ? !S : !E))
 			{
 				FScriptError Error = Parser.GetError();
@@ -3047,7 +3099,30 @@ namespace VeroScript
 				Diagnostics.push_back(std::move(Error));
 				OK = false;
 			}
-			Fragments.push_back(Parser.TakeFragmentDeclarations());
+			else if (bHasReuseSession)
+			{
+				ModuleAnalysisInternal::RecordDeferredFragmentParsed();
+				const bool bNoFragmentDecls = !FragmentDecls ||
+				    (FragmentDecls->Structs.empty() && FragmentDecls->Classes.empty() &&
+				        FragmentDecls->Interfaces.empty() && FragmentDecls->Enums.empty() &&
+				        FragmentDecls->TypeAliases.empty() && FragmentDecls->Functions.empty() &&
+				        FragmentDecls->Namespaces.empty() && FragmentDecls->TopLevelStatements.empty() &&
+				        FragmentDecls->ScopedTypeUses.empty() && FragmentDecls->GeneratedBlockTypes.empty());
+				if (bNoFragmentDecls)
+				{
+					std::vector<std::shared_ptr<const void>> Anchors;
+					Anchors.push_back(DAnchor);
+					if (Body && S)
+					{
+						ModuleAnalysisInternal::StoreDeferredBody(ReuseReq, *S, Parser.GetLookupProof(), std::move(Anchors));
+					}
+					else if (!Body && E)
+					{
+						ModuleAnalysisInternal::StoreDeferredExpr(ReuseReq, *E, Parser.GetLookupProof(), std::move(Anchors));
+					}
+				}
+			}
+			Fragments.push_back(std::move(FragmentDecls));
 			return std::make_pair(std::move(E), std::move(S));
 		};
 		// Replacement preserves object addresses used by AST traversal by moving the parsed payload into the placeholder.
@@ -3058,7 +3133,7 @@ namespace VeroScript
 			{
 				auto D = Ptr->DeferredSyntax;
 				P.LifetimeAnchors.push_back(D);
-				auto R = Parse(*D, true);
+				auto R = Parse(D, true);
 				if (R.second)
 				{
 					R.second->SourceRange = D->Range;
@@ -3073,7 +3148,7 @@ namespace VeroScript
 			{
 				auto D = Ptr->DeferredSyntax;
 				P.LifetimeAnchors.push_back(D);
-				auto R = Parse(*D, false);
+				auto R = Parse(D, false);
 				if (R.first)
 				{
 					R.first->SourceRange = D->Range;
@@ -3261,11 +3336,17 @@ namespace VeroScript
 					}
 				}
 			};
+			bool bAnyFragments = false;
 			for (auto& Fragment : Fragments)
 			{
 				if (!Fragment)
 				{
 					continue;
+				}
+				if (!Fragment->Classes.empty() || !Fragment->Structs.empty() || !Fragment->Interfaces.empty() ||
+				    !Fragment->Enums.empty() || !Fragment->TypeAliases.empty() || !Fragment->ScopedTypeUses.empty())
+				{
+					bAnyFragments = true;
 				}
 				Merge(P.Classes, Fragment->Classes);
 				Merge(P.Structs, Fragment->Structs);
@@ -3275,9 +3356,17 @@ namespace VeroScript
 				P.ScopedTypeUses.insert(P.ScopedTypeUses.end(),
 				    Fragment->ScopedTypeUses.begin(), Fragment->ScopedTypeUses.end());
 			}
-			CollectProgramSourceMetadata(P);
+			if (bAnyFragments && P.CompileProcessingSession)
+			{
+				P.CompileProcessingSession->bMetadataDirty = true;
+			}
+			if (P.CompileProcessingSession && P.CompileProcessingSession->bMetadataDirty)
+			{
+				CollectProgramSourceMetadata(P);
+			}
 			if (ApplyFragmentMetadata(P))
 			{
+				if (P.CompileProcessingSession) P.CompileProcessingSession->bMetadataDirty = true;
 				CollectProgramSourceMetadata(P);
 			}
 		}
@@ -3288,7 +3377,16 @@ namespace VeroScript
 		FAnalysisStage Stage("prepare.source-metadata");
 		FSourceOffsetIndex Offsets;
 		if (!P.CompileProcessingSession) return;
-		auto& Meta = *P.CompileProcessingSession->Metadata;
+		auto& Session = *P.CompileProcessingSession;
+		auto& Meta = *Session.Metadata;
+		if (Session.bMetadataCollected && !Session.bMetadataDirty)
+		{
+			Session.ReusedMetadataGroups += std::max<std::size_t>(1, Meta.Documents.size());
+			return;
+		}
+		Session.RebuiltMetadataGroups += std::max<std::size_t>(1, Meta.Documents.size());
+		Session.bMetadataCollected = true;
+		Session.bMetadataDirty = false;
 		for (auto& D : Meta.Documents)
 		{
 			if (D.LineOffsets.empty())

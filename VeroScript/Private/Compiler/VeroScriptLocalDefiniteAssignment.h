@@ -28,6 +28,13 @@ namespace VeroScript
 		Conditional,
 	};
 
+	enum class ECatchTypeMatch : std::uint8_t
+	{
+		Never,
+		Maybe,
+		Always,
+	};
+
 	struct FDefiniteAssignmentResult
 	{
 		std::unordered_map<const FAssignExpr*, ELocalAssignmentKind> AssignmentKinds;
@@ -45,8 +52,15 @@ namespace VeroScript
 		std::function<void()> PushConstantScope;
 		std::function<void()> PopConstantScope;
 		std::function<void(const std::string&)> BindLocalShadow;
+		std::function<void(const std::string&, const std::string&)> BindLocalType;
 		std::function<void(const FVarDeclStmt&)> RegisterLocalConstant;
 		std::function<bool(const std::string&)> IsOuterBoundLocal;
+		std::function<bool(const FExpr&)> CanUnaryThrow;
+		std::function<bool(const FExpr&)> CanBinaryThrow;
+		std::function<std::string(const FExpr&)> TryResolveThrowType;
+		std::function<std::string(const std::string&)> ResolveCatchType;
+		std::function<ECatchTypeMatch(const std::string&, const std::string&)> ClassifyCatchMatch;
+		std::function<bool(const std::string&)> IsExactValueCatchType;
 	};
 
 	FDefiniteAssignmentResult AnalyzeBlockDefiniteAssignment(

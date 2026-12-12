@@ -31,11 +31,16 @@ Voir [Réflexion — Réflexion structurée](reflection.md#reflection-metadata-c
 
 ## Correspondance des noms
 
-Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` et `raw_text()` conservent la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. `has_annotation`, `find_annotations` et `matches_name` acceptent tous un `@` facultatif. Les annotations non enregistrées restent sensibles à la casse.
+Les noms sont sensibles à la casse par défaut. Avec `annotation_definition.case_sensitive = false`, `@GuiWidget`, `@guiWidget` et `@GUIWIDGET` désignent une seule définition. Les abonnements, `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` suivent cette règle. `name()` et `raw_text()` conservent la graphie source ; `definition().name()` donne le nom enregistré et `definition().case_sensitive()` la règle. Les arguments et clés restent sensibles à la casse. Les annotations non enregistrées restent sensibles à la casse.
 
-## Annotations des membres d'énumération et paramètres (0.5.1)
+Les règles du préfixe `@` diffèrent selon la méthode de requête :
 
-Les annotations s'appliquent également aux membres d'énumération (`@Display Ready`) et en préfixe des paramètres de fonctions libres, méthodes, interfaces, constructeurs, opérateurs et déclarations génériques (`@Tag`, `@Tag()`, `@Tag(...)` ou `Tag(...)`). `has_annotation`, `find_annotations` et `annotation_info.matches_name(name)` acceptent tous un préfixe `@` facultatif.
+- `has_annotation(name)` accepte un préfixe `@` facultatif (par exemple `has_annotation("@GuiWidget")` et `has_annotation("GuiWidget")` correspondent toutes deux à `@GuiWidget`).
+- `find_annotations(name)` et `annotation_info.matches_name(name)` exigent la même forme de préfixe `@` que le nom stocké : pour `@GuiWidget` (stocké avec `@`), `find_annotations("@guiwidget")` et `matches_name("@gUIwIDGET")` correspondent lorsque `case_sensitive = false`, tandis que `find_annotations("guiwidget")` retourne un tableau vide. Les annotations de style macro enregistrées sans `@` (comme `guimeta(...)`) se recherchent sans `@`.
+
+## Annotations des membres d'énumération et paramètres
+
+Les annotations s'appliquent également aux membres d'énumération (`@Display Ready`) et en préfixe des paramètres de fonctions libres, méthodes, interfaces, constructeurs, opérateurs et déclarations génériques (`@Tag`, `@Tag()`, `@Tag(...)` ou `Tag(...)`).
 
 <!-- docs-navigation -->
 

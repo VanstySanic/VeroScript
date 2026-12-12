@@ -185,6 +185,15 @@ namespace VS::Gui
 			{
 				root.VsguiInvoke(command);
 			}
+			string boundCommand = GetCommand();
+			if (boundCommand != "" && !IsDisposed() && IsMounted())
+			{
+				VS::Gui::__NativeContext nativeContext = this.__GetNativeHandle().GetContext();
+				if (nativeContext != nullptr)
+				{
+					nativeContext.ExecuteCommand(boundCommand);
+				}
+			}
 		}
 		void VsguiSynchronizeControl() override
 		{

@@ -62,7 +62,10 @@ namespace VeroScript
 		}
 		if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 		{
-			Inputs->Read(Request.Path, {reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()});
+			const auto Purpose = Request.Kind == "resource"
+			    ? ECompileInputPurpose::Resource
+			    : ECompileInputPurpose::LibraryArtifact;
+			Inputs->Read(Request.Path, {reinterpret_cast<const char*>(Data.Bytes.data()), Data.Bytes.size()}, Purpose);
 		}
 		return true;
 	}

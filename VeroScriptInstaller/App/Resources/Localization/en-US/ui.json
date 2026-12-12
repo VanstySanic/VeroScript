@@ -1,7 +1,6 @@
 {
   "Title": "VeroScript Setup",
   "Heading": "Install VeroScript",
-  "UpdateHeading": "Update VeroScript",
   "Subtitle": "Choose the components and installation locations.",
   "Language": "Language",
   "Runtime": "VeroScript runtime and command-line tools",
@@ -18,11 +17,7 @@
   "Repair": "Repair",
   "Cancel": "Cancel",
   "SelectComponent": "Select at least one component.",
-  "SdkTitle": "VeroScript SDK Setup",
-  "SdkHeading": "Install the VeroScript SDK",
-  "SdkUpdateHeading": "Update the VeroScript SDK",
   "SdkSubtitle": "Choose the developer components to install.",
-  "SdkComponents": "Developer components",
   "SdkDescription": "Components are installed into separate folders under one versioned SDK root.",
   "SdkCore": "Core SDK",
   "SdkCoreDescription": "Core language and Tooling headers/libraries, CMake integration, CLI and development assets. Language integrations and examples are separate modules.",
@@ -33,7 +28,5 @@
   "Docs": "Documentation",
   "DocsDescription": "VeroScript docs and markdown references for developers.",
   "Symbols": "Debug symbols",
-  "SymbolsDescription": "PDB files for diagnosing native and managed crashes and stack traces.",
-  "SdkInstallRoot": "SDK installation root",
-  "SdkInstallRootDescription": "Each SDK product installs its selected modules under an independent versioned root."
+  "SymbolsDescription": "PDB files for diagnosing native and managed crashes and stack traces."
 }

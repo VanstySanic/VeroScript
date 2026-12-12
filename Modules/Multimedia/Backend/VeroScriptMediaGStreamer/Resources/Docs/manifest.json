@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "module": "Modules/Multimedia/Backend/VeroScriptMediaGStreamer",
+  "user": [
+    {
+      "source": "User/{locale}/index.md",
+      "output": "{locale}/visual/media-gstreamer.md"
+    }
+  ],
+  "developer": true
+}

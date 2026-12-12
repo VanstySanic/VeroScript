@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error) 的首参必须显式提供 IT
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -24,7 +24,12 @@ ShapeLine 在每个可见簇的最后一个 glyph 上应用一次字间距，返
 
 <a id="font-layout-boundaries"></a>
 
-自动段落方向使用首个强方向字符，显式左右方向则固定基方向；换行后的视觉运行遵循 UAX #9 L1/L2。`FTextLine` 返回视觉顺序字形、逻辑字节簇范围与光标停靠点；方向边界可以有两个光标位置，由 affinity 选择。仅含不可见格式控制的簇保留逻辑光标端点，不产生字形或字间距。剪贴板文本和偏移保持逻辑顺序。精确连字内部光标、完整字素导航、换行与对齐仍由宿主负责。
+自动段落方向使用首个强方向字符，显式左右方向则固定基方向；换行后的视觉运行遵循 UAX #9 L1/L2。`FTextLine` 返回视觉顺序字形、逻辑字节簇范围与光标停靠点；方向边界可以有两个光标位置，由 affinity 选择。仅含不可见格式控制的簇保留逻辑光标端点，不产生字形或字间距。剪贴板文本和偏移保持逻辑顺序。虽然 `VeroScriptFontGrapheme.h` 提供 O(1) UAX #29 字素边界查询（`FONT-01`），但精确连字内部光标、换行与对齐仍由宿主负责。
+
+## O(1) 局部字素边界与 Unicode 17.0.0 许可通知（0.6.1）
+
+- **O(1) 局部 UAX #29 字素簇查询（`FONT-01`）**：`VeroScriptFontGrapheme.h` 提供 `kGraphemeUnicodeVersion`（`"17.0.0"`）、`FindGraphemeBoundaries`、`IsGraphemeBoundary`、`NextGraphemeBoundary`、`PrevGraphemeBoundary` 与 `SnapToGraphemeBoundary`，通过局部上下文窗口使大文本（最大 1 MiB）上的单次光标与编辑边界判定保持 O(1) 开销；针对固定 UTF-8 快照的重复查询可使用 `FGraphemeBoundaryIndex` 预计算索引进行 O(log N) 查询。
+- **Unicode 17.0.0 版权与许可通知（`REL-02`）**：包含生成版 Unicode 17.0.0 字素表的源码包与 Font 二进制 SDK 归档均随包交付完整的 Unicode 版权与许可通知正文。
 
 <!-- docs-navigation -->
 

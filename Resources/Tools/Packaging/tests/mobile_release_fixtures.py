@@ -12,7 +12,7 @@ import zipfile
 
 from test_veroscript_mobile import aar_entries, ar, macho, elf, package_mobile
 from veroscript_business_release import load_versions
-from veroscript_mobile import source_interop_abi, source_interop_exports
+from veroscript_mobile import MOBILE_PYTHON_VERSIONS, source_interop_abi, source_interop_exports
 from veroscript_mobile_release import csharp_tool, load_tool, APPLICATION_NOTICES
 
 REPO = Path(__file__).resolve().parents[4]
@@ -213,7 +213,7 @@ def create_inputs(root: Path):
 	deployments = {}
 	for platform in ('android', 'ios'):
 		deployments[platform] = []
-		for minor in ('3.13', '3.14'):
+		for minor in MOBILE_PYTHON_VERSIONS:
 			stage = root / ('python-' + platform + '-' + minor)
 			stage.mkdir()
 			records = []

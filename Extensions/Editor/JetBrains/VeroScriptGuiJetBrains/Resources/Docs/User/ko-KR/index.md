@@ -12,9 +12,12 @@ Runtime이 없어도 로컬 마크업과 스타일의 구문 강조 및 내장 �
 
 ## 마크업과 스타일 편집
 
-내장 제안에는 `ListView`, `TreeView`, `TableView`, `ComboBox`, `TabView`, `Menu`, `Dialog`와
-상속된 선택/팝업 속성, 사용자 지정 이벤트 및 스타일 속성이 포함됩니다.
-데이터 항목과 가상화는 GUI 스크립트 API로 설정합니다. 해당 컨트롤을 제공하는 호환 버전의 `vs-gui`를 사용하세요.
+내장 제안에는 `ListView`, `TreeView`, `TableView`, `TableGroupHeader`, `ComboBox`,
+`TabView`, `Menu`, `Dialog`, `ImagePreview`, `FormField`, `DatePicker`, `TimePicker`,
+`ColorPicker`, `RichText`, `ToolBar`, `StatusBar`, `DockPanel`, `DockWorkspace`를 포함한
+53개 내장 GUI 컨트롤 전체와 상속된 선택/팝업 속성, 사용자 지정 이벤트 및 스타일 속성이
+포함됩니다. 데이터 항목과 가상화는 GUI 스크립트 API로 설정합니다. 해당 컨트롤을 제공하는
+호환 버전의 `vs-gui`를 사용하세요.
 
 `.vswml`은 네이티브 GUI 마크업이고 `.vswcss`는 GUI 스타일 언어입니다. HTML이나 전체 CSS가 아닙니다.
 `bind:`와 `on:`에 `xmlns` 선언은 필요하지 않습니다. 내장 위젯, 상속 속성, 게터 바인딩,
@@ -81,7 +84,9 @@ JIT 공급자가 필요하지 않습니다.
 실행 구성에서 **VeroScript GUI**를 추가할 수 있습니다. `.vswml`은 컨텍스트에서 미리 보기 구성을 생성합니다.
 일반 `.vs` 실행과 디버깅은 기본 플러그인에 속합니다. GUI 작업은 실행만 지원하며 GUI 전용 DAP 시작 기능은 없습니다.
 호스트에서 준비한 디버그 도메인에는 기본 플러그인의 연결 절차를 사용하세요.
-미리 보기는 명시적 작업입니다. 내장 시각적 디자이너나 자동 다시 불러오기는 없습니다.
+미리 보기는 명시적 작업이며 내장 시각적 디자이너는 없지만, 호환되는 Runtime은 읽기 전용
+인스펙터 스냅샷을 위한 `gui-preview --inspect`와 스크립트 재컴파일 없는 외부 `.vswcss`
+핫 리로드를 지원합니다.
 
 ## 구성 세부 사항
 

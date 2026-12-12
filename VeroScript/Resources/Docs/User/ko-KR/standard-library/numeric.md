@@ -2,6 +2,15 @@
 
 모듈 파일: `numeric.vs`
 
+```VeroScript
+import "numeric.vs";
+
+array<int> values = {2, 3, 5};
+int with_initial = std::numeric::accumulate(values, 10);
+int total = std::numeric::sum(values);
+double mean = std::numeric::average(values);
+```
+
 `std::numeric::accumulate(values, initial)`은 명시적 초기값을 사용하므로 빈 배열도 지원합니다. `sum`과 `average`는 비어 있지 않은 배열이 필요하며 빈 입력은 어설션 실패를 일으킵니다. `average`는 각 요소를 `double`로 변환합니다.
 `average`는 누적 평균을 사용해 유한한 값의 중간 합계가 넘치는 문제를 피합니다. 결과에는 부동소수점 반올림이 적용됩니다.
 
@@ -31,6 +40,8 @@ std::rational r = std::rational(1, 3) + std::rational(1, 6);
 assert(r.to_string() == "1/2");
 assert(r.to_decimal(4) == "0.5000");
 ```
+
+완전한 실행 예제는 [numerics.vs](../../../../Scripts/examples/numerics.vs)를 참조하세요.
 
 <!-- docs-navigation -->
 

@@ -11,7 +11,7 @@
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 
@@ -19,6 +19,10 @@ target_link_libraries(app PRIVATE VeroScript::Stb)
 
 - [Image](../../../../../../VeroScriptImage/Resources/Docs/User/zh-CN/index.md) · [Font](../../../../../../VeroScriptFont/Resources/Docs/User/zh-CN/index.md)
 - [GUI](../../../../../../VeroScriptGui/Resources/Docs/User/zh-CN/index.md)
+
+## 有界动画 GIF 解码（0.6.1）
+
+`DecodeAnimated` 在强制执行 `FAnimatedDecodeOptions`（`MaxFrames`、`MaxTotalBytes` 与 `FrameOptions`）的前提下，将多帧 GIF 解码为 `Image::FDecodedAnimatedImage`（直通 Alpha sRGB RGBA8 帧、逐帧毫秒延迟与循环次数）。单帧 `Decode` 继续返回 GIF 首帧。
 
 <!-- docs-navigation -->
 

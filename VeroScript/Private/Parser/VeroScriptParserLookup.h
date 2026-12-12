@@ -45,6 +45,36 @@ namespace VeroScript
 		std::unordered_set<std::string> Interfaces;
 	};
 
+	struct VeroScriptParser::FLookupProof
+	{
+		static constexpr std::size_t MaxQueries = 4096;
+		bool bComplete = true;
+		std::unordered_map<std::string, bool> HostTypeQueries;
+		std::unordered_map<std::string, bool> ExternalForwardTypeQueries;
+		std::unordered_map<std::string, bool> ExternalForwardInterfaceQueries;
+		std::unordered_map<std::string, bool> NamespaceQueries;
+		std::unordered_map<std::string, std::vector<std::string>> ExternalTypeNameQueries;
+		std::unordered_map<std::string, std::vector<std::string>> ExternalNestedTypeQueries;
+		bool bQueriedExternalUsingNamespaces = false;
+		std::vector<std::string> ExternalUsingNamespaces;
+
+		std::size_t TotalQueries() const noexcept
+		{
+			return HostTypeQueries.size() + ExternalForwardTypeQueries.size() +
+			    ExternalForwardInterfaceQueries.size() + NamespaceQueries.size() +
+			    ExternalTypeNameQueries.size() + ExternalNestedTypeQueries.size();
+		}
+	};
+
+	bool VerifyParserLookupProof(
+	    const VeroScriptParser::FLookupProof& Proof,
+	    const FProgram* ExternalProgram,
+	    const std::string& CurrentModulePath,
+	    const std::unordered_set<std::string>& VisibleModulePaths,
+	    const std::unordered_set<std::string>& HostTypeNames,
+	    bool bFragmentForwardLookup,
+	    const ModuleVisibility::FImportIndex* ImportIndex = nullptr);
+
 	// One deferred-resolution stage owns this cache after imports are resolved.
 	// A new stage takes a fresh snapshot of the import graph.
 	class FParserLookupContext
@@ -52,6 +82,8 @@ namespace VeroScript
 	public:
 		FParserLookupContext(const FProgram& Program, const IHostBindingCatalog* Bindings);
 		void Attach(VeroScriptParser& Parser);
+		const std::unordered_set<std::string>& GetHostNames() const noexcept { return HostNames; }
+		const ModuleVisibility::FImportIndex& GetImportIndex() const noexcept { return ImportIndex; }
 
 	private:
 		const FProgram& Program;

@@ -41,6 +41,8 @@ assert(r.to_string() == "1/2");
 assert(r.to_decimal(4) == "0.5000");
 ```
 
+See the complete runnable example in [numerics.vs](../../../../Scripts/examples/numerics.vs).
+
 <!-- docs-navigation -->
 
 ---

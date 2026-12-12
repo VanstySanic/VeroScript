@@ -46,9 +46,10 @@ def main():
 			for name, arguments in (("source", [source]), ("package", [seed])):
 				executed = run("healthy_run_" + name, executable, arguments)
 				assert executed.returncode == 0 and executed.stdout == "executed\n", records[-1]
+			missing_vm = root / "missing-vm-backend"
 			for name, arguments in (
-				("check", ["--check", source]),
-				("export", ["--emit-package", root / "rejected.vsapp", source]),
+				("check", ["--vm-backend", missing_vm, "--check", source]),
+				("export", ["--vm-backend", missing_vm, "--emit-package", root / "rejected.vsapp", source]),
 				("run_source", [source]),
 				("run_package", [seed]),
 			):

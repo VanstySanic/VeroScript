@@ -14,6 +14,14 @@ Source-tree maintainer index. The localized [shared maintenance guide](Developer
 | Stb | [Modules/Multimedia/Backend/VeroScriptStb](../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/README.md) | Image decoder implementation |
 | FontBackend | [Modules/Multimedia/Backend/VeroScriptFontBackend](../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/README.md) | Font shaping, rasterization and text-layout implementations |
 | RmlUi | [Modules/Multimedia/Backend/VeroScriptRmlUi](../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/README.md) | GUI rendering, layout and input implementation |
+| Media | [Modules/Multimedia/VeroScriptMedia](../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/README.md) | Optional default-OFF audio/video playback, decoder and frame-sink service contracts |
+| MediaGStreamer | [Modules/Multimedia/Backend/VeroScriptMediaGStreamer](../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/README.md) | Optional default-OFF GStreamer playback backend provider for `VeroScriptMedia` |
+| CEF | [Modules/Multimedia/VeroScriptCEF](../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/README.md) | Optional default-OFF Chromium Embedded Framework offscreen browser service |
+| WebView | [Modules/Multimedia/VeroScriptWebView](../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/README.md) | Optional default-OFF native system WebView service contracts |
+| WebViewBackend | [Modules/Multimedia/Backend/VeroScriptWebViewBackend](../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/README.md) | Optional default-OFF platform WebView provider (WebView2, WKWebView, WebKitGTK) |
+| GuiMedia | [Modules/Multimedia/VeroScriptGuiMedia](../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/README.md) | Optional default-OFF dynamic `vs-gui-media` extension (`MediaPlayer` widget) |
+| GuiCEF | [Modules/Multimedia/VeroScriptGuiCEF](../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/README.md) | Optional default-OFF dynamic `vs-gui-cef` extension (`CefView` widget) |
+| GuiWebView | [Modules/Multimedia/VeroScriptGuiWebView](../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/README.md) | Optional default-OFF dynamic `vs-gui-webview` extension (`WebView` widget) |
 
 Classification directories organize concrete modules. Keep documentation, localization, examples, tests, build helpers and third-party inputs with their concrete owner. Repository-wide CMake and publication coordination remain under `Resources/Tools`.
 

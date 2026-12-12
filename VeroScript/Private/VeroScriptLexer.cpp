@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <cstring>
+#include <unordered_set>
 
 namespace VeroScript
 {
@@ -135,16 +136,19 @@ namespace VeroScript
 
 	bool IsLanguageKeyword(const std::string_view Lexeme)
 	{
-		std::size_t Count = 0;
-		const char* const* Keywords = GetLanguageKeywords(Count);
-		for (std::size_t Index = 0; Index < Count; ++Index)
+		static const std::unordered_set<std::string_view> KeywordSet = []()
 		{
-			if (Lexeme == Keywords[Index])
+			std::size_t Count = 0;
+			const char* const* Keywords = GetLanguageKeywords(Count);
+			std::unordered_set<std::string_view> Set;
+			Set.reserve(Count * 2u);
+			for (std::size_t Index = 0; Index < Count; ++Index)
 			{
-				return true;
+				Set.emplace(Keywords[Index]);
 			}
-		}
-		return false;
+			return Set;
+		}();
+		return KeywordSet.find(Lexeme) != KeywordSet.end();
 	}
 
 	bool IsTypeKeyword(const std::string_view Lexeme)

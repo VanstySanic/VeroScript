@@ -31,7 +31,7 @@ La disponibilité et le niveau de validation varient selon le produit et la vers
 
 ## Documentation
 
-[Vue d’ensemble](../Overview/fr-FR/index.md) · [Guide utilisateur](../User/fr-FR/index.md) · [Tutoriels](../Tutorials/fr-FR/index.md) · [Exemples](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guide de développement](../Developer/fr-FR/index.md) · [Index de la documentation](../README.md) · [Notes de version](../Releases/fr-FR/index.md)
+[Vue d’ensemble](../Overview/fr-FR/index.md) · [Guide utilisateur](../User/fr-FR/index.md) · [Tutoriels](../Tutorials/fr-FR/index.md) · [Exemples](../../../VeroScript/Resources/Scripts/examples/README.md) · [Guide de développement](../Developer/fr-FR/index.md) · [Index de la documentation](../README.md) · [Notes de version](../Releases/fr-FR/index.md) · [VeroScript 0.6.1](../Releases/fr-FR/0.6.1.md)
 
 ## Dépôt
 

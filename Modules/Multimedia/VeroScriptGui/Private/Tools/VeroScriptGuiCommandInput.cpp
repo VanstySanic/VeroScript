@@ -24,6 +24,16 @@ namespace VeroScript::Gui::CommandLine
 			{
 				const auto Equal = Item.find('=');
 				const auto Name = Item.substr(0, Equal);
+				if (Name == "--inspect" && Task == ETask::Preview && Equal == std::string::npos)
+				{
+					if (!Seen.insert(Name).second)
+					{
+						Error = "unknown or repeated GUI task option: " + Name;
+						return false;
+					}
+					Result.bInspect = true;
+					continue;
+				}
 				if ((Name != "--asset" && !Seen.insert(Name).second) ||
 				    (((Name != "--output" && Name != "--name" && Name != "--asset") || Task != ETask::Compile) &&
 				        (Name != "--frames" || Task != ETask::Preview)))
@@ -136,6 +146,10 @@ namespace VeroScript::Gui::CommandLine
 		Result += Arguments.Frames > 0 ? "for(int64 frame=0;frame<" + std::to_string(Arguments.Frames) +
 		        "i64 && app.IsOpen();frame++){app.Tick();}"
 		                               : "app.Run();";
+		if (Arguments.bInspect)
+		{
+			Result += "if(app.IsOpen()){print(app.GetContext().CaptureInspectorSnapshotJson());}";
+		}
 		return Result + "}finally{app.Close();}}";
 	}
 }

@@ -11,9 +11,11 @@
 
 ## 編輯標記與樣式
 
-內建補全包括 `ListView`、`TreeView`、`TableView`、`ComboBox`、`TabView`、`Menu` 和 `Dialog`，
-以及繼承的選取/彈出屬性、自訂事件與樣式屬性。資料項目與虛擬化透過 GUI 指令碼 API 設定。
-請使用提供這些控制項的相容版本 `vs-gui`。
+內建補全涵蓋全部 53 個內建 GUI 控制項——包括 `ListView`、`TreeView`、`TableView`、
+`TableGroupHeader`、`ComboBox`、`TabView`、`Menu`、`Dialog`、`ImagePreview`、
+`FormField`、`DatePicker`、`TimePicker`、`ColorPicker`、`RichText`、`ToolBar`、
+`StatusBar`、`DockPanel` 和 `DockWorkspace`——以及繼承的選取/彈出屬性、自訂事件與樣式屬性。
+資料項目與虛擬化透過 GUI 指令碼 API 設定。請使用提供這些控制項的相容版本 `vs-gui`。
 
 `.vswml` 使用原生 GUI 標記語法，`.vswcss` 使用 GUI 樣式語言，不等同於 HTML 或完整 CSS。
 `bind:`、`on:` 不需要宣告 `xmlns`。補全包括內建控件、繼承屬性、取值綁定、事件、樣式屬性
@@ -77,7 +79,7 @@ GUI API 的語意解析與偵錯仍以所設定的原生 LSP/DAP 及宿主支援
 
 可在執行組態中新增 **VeroScript GUI**。`.vswml` 支援從上下文建立預覽組態；普通 `.vs` 的
 執行與偵錯繼續由基礎插件提供。GUI 任務目前僅支援「執行」，沒有 GUI 專用 DAP 啟動適配。
-宿主已準備偵錯域時，可按基礎插件說明附加。預覽需要明確執行，沒有內嵌設計器或自動熱重載。
+宿主已準備偵錯域時，可按基礎插件說明附加。預覽需要明確執行且沒有內嵌設計器；配套 Runtime 支援供唯讀檢視快照使用的 `gui-preview --inspect` 以及無須重編譯指令碼的外部 `.vswcss` 樣式熱重載。
 
 ## 設定細節
 

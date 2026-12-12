@@ -190,18 +190,19 @@ namespace VeroScript::Tooling
 			std::vector<FDocumentOverlay>& Documents,
 			std::unordered_map<std::string, std::size_t>& DocumentIndices)
 		{
-			if (Options.WorkspaceRoots.empty() || Documents.size() >= Options.MaxWorkspaceFiles)
+			if (Options.WorkspaceRoots.empty() || Options.MaxWorkspaceFiles == 0)
 			{
 				return !IsCancelled(Options);
 			}
 
+			std::size_t AdmittedClosedDiskFiles = 0;
 			for (const std::string_view RootView : Options.WorkspaceRoots)
 			{
 				if (IsCancelled(Options))
 				{
 					return false;
 				}
-				if (Documents.size() >= Options.MaxWorkspaceFiles)
+				if (AdmittedClosedDiskFiles >= Options.MaxWorkspaceFiles)
 				{
 					break;
 				}
@@ -221,7 +222,7 @@ namespace VeroScript::Tooling
 					std::filesystem::directory_options::skip_permission_denied,
 					Error);
 				const std::filesystem::recursive_directory_iterator End;
-				while (!Error && Iterator != End && Documents.size() < Options.MaxWorkspaceFiles)
+				while (!Error && Iterator != End && AdmittedClosedDiskFiles < Options.MaxWorkspaceFiles)
 				{
 					if (IsCancelled(Options))
 					{
@@ -262,6 +263,7 @@ namespace VeroScript::Tooling
 									{
 										AddOrReplaceDocument(Documents, DocumentIndices,
 											FDocumentOverlay{Path, std::move(Source)});
+										++AdmittedClosedDiskFiles;
 									}
 								}
 							}

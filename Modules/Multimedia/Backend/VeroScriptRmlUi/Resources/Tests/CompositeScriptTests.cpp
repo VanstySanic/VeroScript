@@ -381,6 +381,110 @@ int main(int Count, char** Arguments)
 		Call("VerifyMarkup");
 		Draw();
 		Call("CloseMarkup");
+
+		// Wave 2 GUI-05..12 end-to-end script + RmlUi verification (VM & JIT).
+		Call("PrepareWave2FileDialogsAndDrop");
+		{
+			std::uint64_t NextDialogId = 1;
+			FFileDialogServices DialogSvcs;
+			DialogSvcs.ProviderGeneration = 42;
+			DialogSvcs.Show = [&](const Platform::FFileDialogOptions& Opts, std::uint64_t& ReqId, std::string&)
+			{
+				Require(Opts.Kind == Platform::EFileDialogKind::OpenFile && Opts.bAllowMultiple,
+				    "GUI-05 script options not forwarded to native provider");
+				ReqId = NextDialogId++;
+				return true;
+			};
+			DialogSvcs.CancelAll = [](std::string&) { return true; };
+			Require(Context->SetFileDialogServices(DialogSvcs, Error), Error);
+			Call("LaunchWave2FileDialog");
+			Platform::FFileDialogResult Res;
+			Res.RequestId = 1;
+			Res.ProviderGeneration = 42;
+			Res.Kind = Platform::EFileDialogKind::OpenFile;
+			Res.Status = Platform::EFileDialogStatus::Success;
+			Res.Paths = {"C:/docs/\xe6\xb5\x8b\xe8\xaf\x95_\xce\xb1\xce\xb2\xce\xb3.txt", "C:/docs/second.md"};
+			Require(Context->CompleteFileDialog(Res, Error), Error);
+
+			Platform::FEvent DropEv;
+			DropEv.Type = Platform::EEventType::DropFiles;
+			DropEv.WindowId = 1;
+			DropEv.bHasPosition = true;
+			DropEv.X = 50;
+			DropEv.Y = 50;
+			DropEv.Paths = {"C:/drop/file1.txt"};
+			FEventResult DropResult;
+			Require(Context->ProcessEvent(DropEv, DropResult, Error), Error);
+			Call("VerifyWave2FileDialogAndDropResult");
+		}
+		Call("VerifyWave2CommandsAndControls");
+
+		// Wave 2B GUI-13..21 end-to-end script (VM & JIT) + RmlUi pointer/touch verification.
+		Call("PrepareWave2BPointerAndGestures");
+		{
+			// GUI-13: Pointer-drag right edge of first TableColumn to resize (distinguished from sort click).
+			auto Col = Find("w2b-col-name");
+			Require(Col && Col->GetLayout(Box, Error), "missing w2b-col-name layout");
+			Platform::FEvent Drag;
+			Drag.WindowId = 1;
+			Drag.PointerKind = Platform::EPointerKind::Mouse;
+			Drag.Button = 1;
+			Drag.Type = Platform::EEventType::PointerDown;
+			Drag.X = Box.Border.X + Box.Border.Width - 3.0;
+			Drag.Y = Box.Border.Y + Box.Border.Height * 0.5;
+			FEventResult DragRes;
+			Require(Context->ProcessEvent(Drag, DragRes, Error), Error);
+			Drag.Type = Platform::EEventType::PointerMove;
+			Drag.X += 40.0;
+			Require(Context->ProcessEvent(Drag, DragRes, Error), Error);
+			Drag.Type = Platform::EEventType::PointerUp;
+			Require(Context->ProcessEvent(Drag, DragRes, Error), Error);
+
+			// GUI-18: Two-finger touch pinch zoom + rotate + rapid convergence + lift + trackpad PinchGesture.
+			auto Preview = Find("w2b-preview");
+			Require(Preview && Preview->GetLayout(Box, Error), "missing w2b-preview layout");
+			const double Cx = Box.Border.X + Box.Border.Width * 0.5;
+			const double Cy = Box.Border.Y + Box.Border.Height * 0.5;
+			auto SendTouch = [&](Platform::EEventType Type, std::uint64_t Pid, double Tx, double Ty)
+			{
+				Platform::FEvent Ev;
+				Ev.WindowId = 1;
+				Ev.PointerKind = Platform::EPointerKind::Touch;
+				Ev.PointerId = Pid;
+				Ev.Button = 1;
+				Ev.Type = Type;
+				Ev.X = Tx;
+				Ev.Y = Ty;
+				FEventResult Res;
+				Require(Context->ProcessEvent(Ev, Res, Error), Error);
+			};
+			SendTouch(Platform::EEventType::PointerDown, 101, Cx - 30.0, Cy);
+			SendTouch(Platform::EEventType::PointerDown, 102, Cx + 30.0, Cy);
+			// Spread fingers (2x distance) AND rotate 45 degrees.
+			SendTouch(Platform::EEventType::PointerMove, 101, Cx - 42.4, Cy - 42.4);
+			SendTouch(Platform::EEventType::PointerMove, 102, Cx + 42.4, Cy + 42.4);
+			// Lift both fingers cleanly.
+			SendTouch(Platform::EEventType::PointerUp, 102, Cx + 42.4, Cy + 42.4);
+			SendTouch(Platform::EEventType::PointerUp, 101, Cx - 42.4, Cy - 42.4);
+
+			// Native trackpad PinchGesture.
+			Platform::FEvent Pinch;
+			Pinch.WindowId = 1;
+			Pinch.Type = Platform::EEventType::PinchGesture;
+			Pinch.bHasPosition = true;
+			Pinch.X = Cx;
+			Pinch.Y = Cy;
+			Pinch.GesturePhase = Platform::EGesturePhase::Begin;
+			Pinch.GestureScale = 1.1;
+			FEventResult PinchRes;
+			Require(Context->ProcessEvent(Pinch, PinchRes, Error), Error);
+			Pinch.GesturePhase = Platform::EGesturePhase::End;
+			Pinch.GestureScale = 1.0;
+			Require(Context->ProcessEvent(Pinch, PinchRes, Error), Error);
+
+			Call("VerifyWave2BPointerAndGesturesResult");
+		}
+		Call("VerifyWave2BAdvancedGui");
 		std::cout << "Composite widgets, candidates, ownership, native input and ML/CSS passed\n";
 		return 0;
 	}

@@ -28,6 +28,28 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 - [package/veroscript-package.json](../../../../../VeroScriptBuild/Resources/Examples/hello/package/veroscript-package.json)
 - [package/scripts/library.vs](../../../../../VeroScriptBuild/Resources/Examples/hello/package/scripts/library.vs)
 
+## 잠금 외부 의존성 워크플로
+
+잠긴 매니페스트로부터 첫 실행 시 외부 의존성을 설치하는 데스크톱 앱을 패키징하려면:
+
+1. `veroscript-build.json`에 비 portable 구체 대상(`"platform": "host"`)을 지정하고 프로젝트 루트에 `veroscript-project.json`과 `veroscript.lock`을 둔 뒤 `"environment": {"mode": "external", "provision": "locked"}` 번들 대상을 추가합니다.
+2. 번들을 빌드합니다(`veroscript build --path /absolute/project`).
+3. 첫 실행 전 읽기 전용 검증(`--check`와 `--no-install`은 `--application-data-root`를 생성하지 않고 0이 아닌 코드로 종료), 콜드 실행, 웜 실행, 순수 소비 Runtime용 수동 내보내기를 차례로 확인합니다.
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+
+# 순수 소비 Runtime 수동 내보내기:
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
+
+예상 결과: 첫 `--check`는 `/absolute/data-root`를 만들지 않고 실패하며, 콜드 실행이 정확한 잠금 환경을 설치한 뒤 웜 실행과 두 번째 `--check`가 재설치 없이 성공합니다. `--export-dependencies`는 `veroscript-project.json`과 `veroscript.lock`을 내보냅니다.
+
 <!-- docs-navigation -->
 
 ---

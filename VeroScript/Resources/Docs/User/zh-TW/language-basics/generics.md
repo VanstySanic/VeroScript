@@ -123,7 +123,7 @@ public:
 
 `identity<int>`、`box.echo<string>` 及靜態方法參照可建立 callable；明確的 fn 目標簽章可協助推導。動態字串名稱不會自動具現化開放方法樣板。類別外定義依各層 owner 與方法分組書寫 template 前綴，按位置映射，禁止重複預設項。
 
-參見 `method_templates.vs`、`value_template_parameters.vs`、`template_methods_main.vs`。使用 Core VM／Mixed／JIT 或 Core AOT；獨立原始碼匯出器在輸出前診斷不支援的樣板能力。編譯庫保留開放宣告，消費端可在無原始碼時使用新引數；反射查詢不會自動產生方法實例。
+參見 [method_templates.vs](../../../../Scripts/examples/method_templates.vs)、[value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs)、[template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs)。使用 Core VM／Mixed／JIT 或 Core AOT；獨立原始碼匯出器在輸出前診斷不支援的樣板能力。編譯庫保留開放宣告，消費端可在無原始碼時使用新引數；反射查詢不會自動產生方法實例。
 
 <!-- docs-navigation -->
 

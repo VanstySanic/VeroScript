@@ -1,0 +1,8 @@
+Third-Party Notice: Microsoft Edge WebView2 SDK
+
+VeroScriptWebViewBackend optionally integrates with the external Microsoft Edge
+WebView2 SDK (Microsoft.Web.WebView2 NuGet package) on Windows when supplied at
+configure/build time via VEROSCRIPT_WEBVIEW2_ROOT.
+
+The WebView2 SDK and WebView2LoaderStatic.lib are subject to the Microsoft
+WebView2 SDK License Terms included in the Microsoft.Web.WebView2 package.

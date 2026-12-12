@@ -1092,6 +1092,29 @@ int main()
 			Send(Key);
 			Require(GBox->GetControlOptions().Text == "z",
 			    "mid-cluster programmatic selection left an orphan combining mark: " + GBox->GetControlOptions().Text);
+
+			// FONT-01: Long-text tail cursor/Backspace/Delete editing in real RmlUi TextBox must remain fast and accurate.
+			{
+				GOpt = GBox->GetControlOptions();
+				const std::string Prefix(65536u, 'a');
+				const std::string Family =
+				    "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6";
+				GOpt.Text = Prefix + "e\xCC\x81" + Family + "z";
+				Require(GBox->SetControlOptions(GOpt, Error), Error);
+				Update();
+				// Total code points: 65536 + 2 (e + U+0301) + 7 (family ZWJ) + 1 (z) = 65546.
+				Require(GBox->SetTextSelection(65546, 65546, Error), Error);
+				Key.Key = Platform::EKey::Left;
+				Key.Modifiers = 0;
+				Send(Key); // before 'z'
+				Send(Key); // before family ZWJ
+				Key.Key = Platform::EKey::Delete;
+				Send(Key); // deletes entire family ZWJ cluster
+				Key.Key = Platform::EKey::Backspace;
+				Send(Key); // deletes entire e + U+0301 cluster
+				Require(GBox->GetControlOptions().Text == Prefix + "z",
+				    "long-text RmlUi tail Left/Delete/Backspace corrupted Unicode clusters");
+			}
 		}
 		Require(Context->Close(Error) && !InputEnabled, "closing did not stop text input: " + Error);
 		CheckNestedClipboardEdits();

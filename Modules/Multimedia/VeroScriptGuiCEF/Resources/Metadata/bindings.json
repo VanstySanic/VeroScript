@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "package": "vs-gui-cef",
+  "moduleVersion": "0.6.1",
+  "entryPoint": "GuiCEF/VeroScriptGuiCEF.vs",
+  "widgets": [
+    {
+      "name": "CefView",
+      "namespace": "VS::Gui::Cef",
+      "extensionWidget": "CefView",
+      "properties": [
+        { "name": "Url", "type": "string" },
+        { "name": "Hidden", "type": "bool" },
+        { "name": "FrameRate", "type": "int32" },
+        { "name": "PremultipliedAlpha", "type": "bool" },
+        { "name": "Diagnostic", "type": "string", "readOnly": true }
+      ]
+    }
+  ]
+}

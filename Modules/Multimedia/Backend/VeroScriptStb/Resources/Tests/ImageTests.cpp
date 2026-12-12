@@ -360,6 +360,187 @@ namespace
 			Call.get();
 		}
 	}
+
+	// Builds a minimal uncompressed LZW sub-block stream for a small GIF frame (min code size 3 => 8-color palette).
+	void AppendGifLzw(FBytes &Out, const std::vector<std::uint8_t> &Indices)
+	{
+		// Min LZW code size = 3 (clear=8, eoi=9, codes are 4 bits each while < 16 entries).
+		// To keep codes strictly 4 bits without growing table size, emit a clear code before every pixel.
+		Out.push_back(3);
+		std::vector<std::uint8_t> Codes;
+		Codes.push_back(8); // Clear
+		for (std::uint8_t Idx : Indices)
+		{
+			Codes.push_back(Idx);
+			Codes.push_back(8); // Clear keeps code width at 4 bits
+		}
+		Codes.push_back(9); // EOI
+
+		FBytes Packed;
+		std::uint32_t BitBuf = 0;
+		int BitCount = 0;
+		for (std::uint8_t Code : Codes)
+		{
+			BitBuf |= (static_cast<std::uint32_t>(Code) << BitCount);
+			BitCount += 4;
+			while (BitCount >= 8)
+			{
+				Packed.push_back(static_cast<std::uint8_t>(BitBuf & 0xFF));
+				BitBuf >>= 8;
+				BitCount -= 8;
+			}
+		}
+		if (BitCount > 0)
+		{
+			Packed.push_back(static_cast<std::uint8_t>(BitBuf & 0xFF));
+		}
+		Out.push_back(static_cast<std::uint8_t>(Packed.size()));
+		Out.insert(Out.end(), Packed.begin(), Packed.end());
+		Out.push_back(0); // Block terminator
+	}
+
+	void AppendGifGce(FBytes &Out, std::uint8_t Disposal, std::uint16_t DelayCentis, bool bHasTransp,
+	    std::uint8_t TranspIndex)
+	{
+		const std::uint8_t Flags = static_cast<std::uint8_t>(((Disposal & 7) << 2) | (bHasTransp ? 1 : 0));
+		Out.insert(Out.end(), {0x21, 0xF9, 4, Flags, static_cast<std::uint8_t>(DelayCentis & 0xFF),
+		                          static_cast<std::uint8_t>((DelayCentis >> 8) & 0xFF), TranspIndex, 0});
+	}
+
+	void AppendGifImage(FBytes &Out, std::uint16_t X, std::uint16_t Y, std::uint16_t W, std::uint16_t H,
+	    const std::vector<std::uint8_t> &Indices)
+	{
+		Out.push_back(0x2C);
+		Out.push_back(static_cast<std::uint8_t>(X & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>((X >> 8) & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>(Y & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>((Y >> 8) & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>(W & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>((W >> 8) & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>(H & 0xFF));
+		Out.push_back(static_cast<std::uint8_t>((H >> 8) & 0xFF));
+		Out.push_back(0); // Use global color table, non-interlaced
+		AppendGifLzw(Out, Indices);
+	}
+
+	FBytes MakeAnimatedTestGif(std::uint16_t LoopCount = 0)
+	{
+		// 2x2 canvas, 8-entry global color table (0x82 -> GCT flag + size 2 => 8 colors):
+		// 0=Red, 1=Green, 2=Blue, 3=White, 4=Yellow, 5=Cyan, 6=Magenta, 7=Black
+		FBytes Gif{'G', 'I', 'F', '8', '9', 'a', 2, 0, 2, 0, 0x82, 0, 0,
+		    255, 0, 0,       // 0: Red
+		    0, 255, 0,       // 1: Green
+		    0, 0, 255,       // 2: Blue
+		    255, 255, 255,   // 3: White
+		    255, 255, 0,     // 4: Yellow
+		    0, 255, 255,     // 5: Cyan
+		    255, 0, 255,     // 6: Magenta
+		    0, 0, 0};        // 7: Black
+		// NETSCAPE2.0 loop extension
+		Gif.insert(Gif.end(), {0x21, 0xFF, 11, 'N', 'E', 'T', 'S', 'C', 'A', 'P', 'E', '2', '.', '0',
+		                          3, 1, static_cast<std::uint8_t>(LoopCount & 0xFF),
+		                          static_cast<std::uint8_t>((LoopCount >> 8) & 0xFF), 0});
+		// Frame 0: full 2x2 [R, G, B, W], disposal=1 (do not dispose), delay=50ms
+		AppendGifGce(Gif, 1, 5, false, 0);
+		AppendGifImage(Gif, 0, 0, 2, 2, {0, 1, 2, 3});
+		// Frame 1: partial (0,0,1,1) Yellow, disposal=3 (restore to previous), delay=100ms
+		AppendGifGce(Gif, 3, 10, false, 0);
+		AppendGifImage(Gif, 0, 0, 1, 1, {4});
+		// Frame 2: partial (1,0,1,1) Cyan, disposal=2 (restore to background), delay=70ms
+		// Frame 1's disposal=3 must restore (0,0) back to Red!
+		AppendGifGce(Gif, 2, 7, false, 0);
+		AppendGifImage(Gif, 1, 0, 1, 1, {5});
+		// Frame 3: partial (1,0,1,1) Transparent (index 7), disposal=0, delay=40ms
+		// Frame 2's disposal=2 must have cleared (1,0) to transparent {0,0,0,0}!
+		AppendGifGce(Gif, 0, 4, true, 7);
+		AppendGifImage(Gif, 1, 0, 1, 1, {7});
+		Gif.push_back(0x3B);
+		return Gif;
+	}
+
+	void CheckAnimatedGifDecode(const std::shared_ptr<VeroScript::Image::IService> &Service)
+	{
+		using namespace VeroScript::Image;
+		const FBytes Gif = MakeAnimatedTestGif(0);
+		FDecodedAnimatedImage Anim;
+		std::string Error;
+		if (!Service->DecodeAnimated(Gif, Anim, Error) || !Error.empty())
+		{
+			throw std::runtime_error("IMG-02 animated GIF decode failed: " + Error);
+		}
+		if (!ValidateAnimated(Anim, Error) || Anim.Width != 2 || Anim.Height != 2 || !Anim.bAnimated ||
+		    Anim.LoopCount != 0 || Anim.Frames.size() != 4)
+		{
+			throw std::runtime_error("IMG-02 animated GIF metadata mismatch: " + Error);
+		}
+		const std::array<std::uint32_t, 4> ExpectedDelays{50, 100, 70, 40};
+		for (std::size_t I = 0; I < 4; ++I)
+		{
+			if (Anim.Frames[I].DelayMilliseconds != ExpectedDelays[I])
+			{
+				throw std::runtime_error("IMG-02 frame delay mismatch at frame " + std::to_string(I));
+			}
+		}
+		const FBytes ExpectedF0{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+		const FBytes ExpectedF1{255, 255, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+		const FBytes ExpectedF2{255, 0, 0, 255, 0, 255, 255, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+		const FBytes ExpectedF3{255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255};
+		if (Anim.Frames[0].Rgba != ExpectedF0 || Anim.Frames[1].Rgba != ExpectedF1 ||
+		    Anim.Frames[2].Rgba != ExpectedF2 || Anim.Frames[3].Rgba != ExpectedF3)
+		{
+			throw std::runtime_error("IMG-02 GIF disposal composition mismatch");
+		}
+		// Finite loop count metadata check
+		FDecodedAnimatedImage FiniteLoop;
+		if (!Service->DecodeAnimated(MakeAnimatedTestGif(3), FiniteLoop, Error) || FiniteLoop.LoopCount != 3)
+		{
+			throw std::runtime_error("IMG-02 finite GIF loop count mismatch");
+		}
+		// Legacy first-frame Decode() remains compatible
+		FDecodedImage FirstFrame;
+		if (!Service->Decode(Gif, FirstFrame, Error) || FirstFrame.Width != 2 || FirstFrame.Height != 2 ||
+		    FirstFrame.Rgba != ExpectedF0)
+		{
+			throw std::runtime_error("IMG-02 legacy first-frame GIF decode mismatch");
+		}
+		// Frame-count budget rejection preserves previous output
+		FAnimatedDecodeOptions FrameLimit;
+		FrameLimit.MaxFrames = 2;
+		if (Service->DecodeAnimated(Gif, Anim, Error, FrameLimit) || Error != "image.frame_limit_exceeded" ||
+		    Anim.Frames.size() != 4)
+		{
+			throw std::runtime_error("IMG-02 MaxFrames budget not enforced or output not preserved: " + Error);
+		}
+		// Total decoded bytes budget rejection preserves previous output
+		FAnimatedDecodeOptions MemLimit;
+		MemLimit.MaxTotalBytes = 32; // Only 2 frames of 16 bytes fit
+		if (Service->DecodeAnimated(Gif, Anim, Error, MemLimit) || Error != "image.memory_limit_exceeded" ||
+		    Anim.Frames.size() != 4)
+		{
+			throw std::runtime_error("IMG-02 MaxTotalBytes budget not enforced or output not preserved: " + Error);
+		}
+		// Per-frame pixel budget rejection
+		FAnimatedDecodeOptions PixelLimit;
+		PixelLimit.FrameOptions.MaxPixels = 2;
+		if (Service->DecodeAnimated(Gif, Anim, Error, PixelLimit) || Error.empty() || Anim.Frames.size() != 4)
+		{
+			throw std::runtime_error("IMG-02 per-frame pixel budget not enforced");
+		}
+		// Truncated GIF rejection
+		FBytes Truncated = Gif;
+		Truncated.pop_back(); // Remove 0x3B trailer
+		if (Service->DecodeAnimated(Truncated, Anim, Error) || Error.empty() || Anim.Frames.size() != 4)
+		{
+			throw std::runtime_error("IMG-02 truncated GIF was accepted");
+		}
+		// Non-GIF single-frame fallback via DecodeAnimated
+		FDecodedAnimatedImage SingleBmp;
+		if (!Service->DecodeAnimated(TopDownBmp(), SingleBmp, Error) || SingleBmp.bAnimated ||
+		    SingleBmp.Frames.size() != 1 || SingleBmp.Width != 2 || SingleBmp.Height != 2)
+		{
+			throw std::runtime_error("IMG-02 non-GIF DecodeAnimated fallback failed: " + Error);
+		}
+	}
 } // namespace
 
 int main()
@@ -372,6 +553,7 @@ int main()
 		CheckPnmMaximum(Service);
 		CheckTgaPayload(Service);
 		CheckTgaOrigins(Service);
+		CheckAnimatedGifDecode(Service);
 		const auto Cgbi = CgbiPng();
 		FDecodedImage Straight;
 		if (!Service->Decode(Cgbi, Straight, Error) || Straight.Width != 1 || Straight.Height != 1 ||

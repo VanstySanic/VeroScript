@@ -17,6 +17,7 @@ namespace VeroScript::Gui::CommandLine
 	{
 		std::string Input, Output, Name = "gui-app";
 		std::int64_t Frames = 0;
+		bool bInspect = false;
 		std::vector<std::string> Script, Assets;
 	};
 

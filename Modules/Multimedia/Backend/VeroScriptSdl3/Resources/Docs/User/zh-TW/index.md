@@ -9,7 +9,7 @@ SDL3 後端使用 SDL 3.4.18，提供者 ID 為 `sdl3`。它提供 `platform/sdl
 ## 使用已安裝的原生 SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice 與 CreateDeviceAsync 共用預設 API 選擇；原生組建僅啟�
 
 ## 音訊
 
-包含音訊能力時，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.5.1）。`CreateAudio` 僅初始化音訊，並共用既有 SDL 執行階段。`VS::Audio` 提供播放／錄音串流、裝置快照及可合併的拓撲變更、有界 PCM 佇列、音量與暫停控制。原生串流負責取樣率／聲道轉換；公共 Audio 模組可無裝置解碼未壓縮 PCM／浮點 RIFF/WAVE。
+包含音訊能力時，SDL 提供 `audio/sdl3`（`veroscript.audio`，0.6.1）。`CreateAudio` 僅初始化音訊，並共用既有 SDL 執行階段。`VS::Audio` 提供播放／錄音串流、裝置快照及可合併的拓撲變更、有界 PCM 佇列、音量與暫停控制。原生串流負責取樣率／聲道轉換；公共 Audio 模組可無裝置解碼未壓縮 PCM／浮點 RIFF/WAVE。
 
 串流初始暫停並彼此獨立。錄音溢位會清空未讀資料並保留旗標，音訊執行緒不執行指令碼回呼。關閉串流後在擁有者執行緒完成回收。部署的 Linux SDK 須包含 ALSA／PulseAudio 等實際驅動；麥克風權限和瀏覽器使用者手勢由主程式處理，裝置能力須在實際目標確認。
 
@@ -76,6 +76,12 @@ CreateDevice 與 CreateDeviceAsync 共用預設 API 選擇；原生組建僅啟�
 <a id="uikit-device-recovery"></a>
 
 iOS／iPadOS／tvOS 的 `opengles` 裝置回報 `bDeviceRecovery == false`，腳本對應 `SupportsDeviceRecovery()`。視窗只允許保留一個 EAGL 上下文，不應在舊裝置仍存活時透過 RecoverDevice／RecoverDeviceAsync 準備替換。先關閉並釋放舊表面、資源和裝置，在擁有者執行緒排空延遲回收，再建立新裝置並重新上傳資產。其他驅動程式按各自裝置能力處理；Android EGL 的替換規則不能視為 UIKit 支援復原。
+
+## 桌面能力與 Android 宿主整合（0.6.1）
+
+- **剪貼簿、視窗、主題與檔案（`PLAT-01..04`、`PLAT-06/07`）**：實作型別化剪貼簿（UTF-8 文字、PNG 影像、Windows `CF_HDROP` 檔案清單）、視窗最大化/還原/全螢幕與混合 DPI `DisplayScale` 追蹤、多視窗事件/對話方塊路由、系統主題與減少動態效果/高對比偵測、`OpenLocalFile`/`RevealLocalFile`，以及可選 `PrintFile`（含 macOS Cocoa PDF `NSPrintOperation`）。
+- **Win64 系統匣、原生選單列、桌面通知與 OLE 拖出（`PLAT-08..11`）**：在 Win64 上提供 `SDL_tray` 系統匣、Win32 原生視窗選單列、桌面通知以及 OLE `DoDragDrop` 對外檔案拖出。
+- **Cocoa 觸控板捏合與 Android SDL3 宿主（`PLAT-12`、`MOBILE-03`）**：將 macOS Cocoa 觸控板捏合手勢轉換為 `PinchGesture` 事件；Android GUI 應用程式直接使用 SDL3 隨附 Java `SDLActivity` 宿主原始碼。
 
 <!-- docs-navigation -->
 

@@ -24,7 +24,7 @@ virtual default 메서드의 override는 상속 멤버 재정의로 분류됩니
 묶고 detail에 signature를 한 줄씩 표시합니다. LSP는 생성 후보를 명시적 text edit로 보내며,
 snippet을 지원하지 않는 client에는 일반 메서드 텍스트를 보냅니다.
 
-C++ 쿼리 API의 위치는 1부터 시작합니다. 열린 문서가 디스크 파일보다 우선합니다. `FWorkspaceOptions`는 import 경로, 표준 라이브러리 검색 루트, 정의, 사전 정의 매크로, 암시적 import, 프로젝트 전체 접근과 호스트 바인딩 메타데이터를 제공합니다.
+C++ 쿼리 API의 위치는 1부터 시작합니다. 열린 문서가 디스크 파일보다 우선합니다. `FWorkspaceOptions`는 import 경로, 표준 라이브러리 검색 루트, 정의, 사전 정의 매크로, 암시적 import, 프로젝트 전체 접근과 호스트 바인딩 메타데이터를 제공합니다. `FAnalyzeOptions`와 `FWorkspaceOptions` 모두 로컬 `VSIC v1` 디스크 증분 캐시를 활성화하는 `IncrementalCacheDirectory`와 병렬 컴파일 스레드 수를 제어하는 `MaxParallelCompileThreads`(`0`은 기본 멀티코어 정책, `1`은 단일 스레드)를 함께 제공합니다.
 
 네이티브 호스트는 쿼리·워크스페이스 옵션, `FLspStdioRunOptions`, `FDapStdioRunOptions`/`FDapLaunchArgs`에 `AnnotationProcessing`을 제공할 수 있습니다. 컴파일과 같은 고정 프로세서 레지스트리를 사용하세요. LSP 팩터리와 의존성 판독기는 프로토콜 및 분석 작업자의 동시 호출에 안전해야 합니다. 재사용 전에 의존성 내용과 존재 여부를 확인하며 `Cacheable=false` 프로세서 결과는 정상 반환하되 캐시하지 않습니다.
 

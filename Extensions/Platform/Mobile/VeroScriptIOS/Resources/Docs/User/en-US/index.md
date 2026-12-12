@@ -51,6 +51,11 @@ static VSMExecutionResult* RunExample(NSURL* stdlibURL, NSURL* cacheURL, NSError
 
 For this source, a successful result has `success == YES`, exit code 0 and `outputUTF8` bytes `0x34 0x32 0x0A`. A nil result is an API failure: inspect the NSError when requested. A non-nil result with `success == NO` carries script diagnostics/error information. Keep output as NSData when preserving NUL or a truncated UTF-8 suffix matters. These examples describe expected behavior and do not replace application acceptance.
 
+## Optional P2P, DataChannel, and Mobile GUI SDKs
+
+- **P2P & DataChannel (`MOBILE-01`)**: The optional iOS P2P/DataChannel mobile SDK ships a 3-slice static XCFramework (`arm64` device, `arm64` simulator, `x86_64` simulator) compatible with `VeroScriptIOS` and the Bytecode VM.
+- **Mobile GUI / RmlUi / SDL3 App (`MOBILE-03`)**: iOS GUI apps integrate the RmlUi/SDL3 mobile slices via the `VeroScriptIOSGuiApp` host target. Cross-build validation, iOS Simulator execution, and physical-device execution are tracked separately (`MOBILE-02`).
+
 <!-- docs-navigation -->
 
 ---

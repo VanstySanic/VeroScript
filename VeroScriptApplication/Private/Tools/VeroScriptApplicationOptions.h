@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "VeroScriptLocale.h"
+
 #include <algorithm>
 #include <map>
 #include <stdexcept>
@@ -34,7 +36,8 @@ namespace VeroScript::Application::Detail
 
 	inline bool ApplicationValueOption(std::string_view Name)
 	{
-		return Name == "--application-file" || Name == "--crypto-library" || Name == "--keyring" ||
+		return Name == "--application-file" || Name == "--application-expected-identity" ||
+		    Name == "--crypto-library" || Name == "--keyring" ||
 		    Name == "--runtime" || Name == "--path" || Name == "--application-cache" ||
 		    Name == "--application-data-root" || Name == "--export-dependencies" || Name == "--stdlib-path";
 	}
@@ -116,7 +119,8 @@ namespace VeroScript::Application::Detail
 				{
 					Result.ScriptStart = I;
 					if (!Bootstrap && Result.File.empty())
-						Result.Error = "unknown application option: " + std::string(Token);
+						Result.Error = Locale::FormatDiagnosticMessage(
+						    "app.unknown_option", {std::string(Token)}, "unknown application option: {0}");
 					break;
 				}
 			}
@@ -127,7 +131,8 @@ namespace VeroScript::Application::Detail
 			if (Value.empty())
 			{
 				Result.ScriptStart = I;
-				Result.Error = "missing value for " + std::string(Name);
+				Result.Error = Locale::FormatDiagnosticMessage(
+				    "app.missing_option_value", {std::string(Name)}, "missing value for {0}");
 				break;
 			}
 			if (Equal == Token.npos) ++I;

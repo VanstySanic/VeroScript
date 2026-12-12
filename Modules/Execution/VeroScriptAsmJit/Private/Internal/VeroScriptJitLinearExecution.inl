@@ -230,8 +230,10 @@
 			{
 				std::weak_ptr<FScriptObject> Lifetime;
 				FScriptObject* Object = nullptr;
+				std::uint64_t JitCacheEpoch = 0;
 				std::uint32_t CallSiteOffset = 0xFFFFFFFFu;
 				std::uint16_t ReceiverSlot = 0xFFFF;
+				std::uint16_t TypeIndex = 0xFFFF;
 				std::uint16_t FunctionIndex = 0xFFFF;
 				std::int32_t Addend = 0;
 				std::int32_t Modulus = 0;
@@ -1034,6 +1036,14 @@
 				{
 					return true;
 				}
+				const std::uint64_t CurrentEpoch = Vm->GetJitCacheEpoch();
+				const std::uint64_t CurrentGeneration = Vm->GetProgramGeneration();
+				const std::uint16_t CurrentTypeIndex =
+					CurrentObject->RuntimeTypeModule == Module
+					&& CurrentObject->RuntimeTypeGeneration == CurrentGeneration
+					&& CurrentObject->RuntimeTypeIndex < Module->Types.size()
+					? CurrentObject->RuntimeTypeIndex
+					: static_cast<std::uint16_t>(0xFFFF);
 				constexpr std::size_t WaysPerSet = 4;
 				const std::size_t SetIndex = MethodCacheSetIndex(CallIp);
 				const std::size_t SetBase = SetIndex * WaysPerSet;
@@ -1042,11 +1052,14 @@
 				{
 					FDirectI32TransformMethodCache& Candidate =
 						DirectI32TransformMethodCache[SetBase + Way];
-					if (Candidate.CallSiteOffset == CallIp
+					if (Candidate.bResolved
+						&& Candidate.JitCacheEpoch == CurrentEpoch
+						&& Candidate.CallSiteOffset == CallIp
 						&& Candidate.ReceiverSlot == ReceiverSlot
-						&& Candidate.Object == CurrentObject
-						&& HasSameObjectLifetime(Candidate.Lifetime, *ReceiverHandle)
-						&& Candidate.bResolved)
+						&& ((CurrentTypeIndex != 0xFFFF
+								&& Candidate.TypeIndex == CurrentTypeIndex)
+							|| (Candidate.Object == CurrentObject
+								&& HasSameObjectLifetime(Candidate.Lifetime, *ReceiverHandle))))
 					{
 						Cached = &Candidate;
 						break;
@@ -1059,8 +1072,10 @@
 							& (WaysPerSet - 1u);
 					Cached = &DirectI32TransformMethodCache[SetBase + Way];
 					*Cached = {};
+					Cached->JitCacheEpoch = CurrentEpoch;
 					Cached->CallSiteOffset = static_cast<std::uint32_t>(CallIp);
 					Cached->ReceiverSlot = ReceiverSlot;
+					Cached->TypeIndex = CurrentTypeIndex;
 					bool bBorrowed = false;
 					const bool bBorrowOk = BoundFunctionIndex != 0xFFFF
 						? Vm->JitBorrowDirectI32BoundTransformMethod(
@@ -1085,13 +1100,15 @@
 						Cached->bSupported = false;
 					}
 				}
-				if (Cached->Object != CurrentObject
-					|| !HasSameObjectLifetime(Cached->Lifetime, *ReceiverHandle)
-					|| !Cached->bSupported
+				if (!Cached->bSupported
+					|| (CurrentTypeIndex == 0xFFFF
+						&& (Cached->Object != CurrentObject
+							|| !HasSameObjectLifetime(Cached->Lifetime, *ReceiverHandle)))
 					|| Vm->JitRequiresCoreVirtualDispatch(*CurrentObject, Cached->FunctionIndex))
 				{
 					return true;
 				}
+				Cached->Object = CurrentObject;
 				std::int32_t Sum = 0;
 				if (!Runtime::CheckedAdd(*RawArgument, Cached->Addend, Sum))
 				{
@@ -5405,7 +5422,9 @@
 								}
 								break;
 							case EOpcode::Mod:
-								if (R != 0 && !(L == std::numeric_limits<std::int64_t>::min() && R == -1))
+								if (R != 0 &&
+								    !(bWide && L == std::numeric_limits<std::int64_t>::min() && R == -1) &&
+								    !(!bWide && L == std::numeric_limits<std::int32_t>::min() && R == -1))
 								{
 									Out = L % R;
 									bOk = true;

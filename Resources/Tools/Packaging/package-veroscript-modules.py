@@ -13,7 +13,8 @@ import subprocess
 import tempfile
 
 from veroscript_paths import repository_root
-from veroscript_products import FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES, SDK_MODULE_BUSINESSES
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_SDK_MODULE_BUSINESSES,
+	FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES, MEDIA_BROWSER_BUSINESSES, SDK_MODULE_BUSINESSES)
 from veroscript_business_release import collection_root, load_versions, publish_businesses, verify_collection
 from veroscript_release import host_target, safe_output, scratch_directory, verify_release, write_manifest
 from veroscript_modules import assemble_modules, build_cache, enabled, module_selection, module_version_options
@@ -28,7 +29,10 @@ def main():
 	parser.add_argument('--foundation-build-directory', type=Path)
 	parser.add_argument('--boost-build-directory', type=Path)
 	parser.add_argument('--curl-build-directory', type=Path)
-	parser.add_argument('--business', action='append', choices=SDK_MODULE_BUSINESSES)
+	parser.add_argument('--business', action='append', choices=ALL_SDK_MODULE_BUSINESSES)
+	parser.add_argument('--gstreamer-root', type=Path, help='Optional GStreamer SDK root for MediaGStreamer')
+	parser.add_argument('--cef-root', type=Path, help='Optional CEF binary distribution root for CEF/GuiCEF')
+	parser.add_argument('--webview2-root', type=Path, help='Optional WebView2 NuGet root for WebViewBackend')
 	parser.add_argument('--versions-file', type=Path)
 	parser.add_argument('--version')
 	parser.add_argument('--target')
@@ -53,8 +57,8 @@ def main():
 	requested = args.business or list(FEATURE_MODULE_BUSINESSES)
 	selected = module_selection(requested)
 	builds = {}
-	for business in set(selected) | (set(FOUNDATION_BUSINESSES) if set(selected).intersection(FOUNDATION_BUSINESSES) else set()) | (set(("Network", "Http", "WebSocket")) if "Boost" in selected else set()):
-		build = (args.foundation_build_directory if business in FOUNDATION_BUSINESSES else
+	for business in set(selected) | (set(ALL_FOUNDATION_BUSINESSES) if set(selected).intersection(ALL_FOUNDATION_BUSINESSES) else set()) | (set(("Network", "Http", "WebSocket")) if "Boost" in selected else set()):
+		build = (args.foundation_build_directory if business in ALL_FOUNDATION_BUSINESSES else
 				 args.json_build_directory if business == 'Json' else
 				 (args.boost_build_directory or args.network_build_directory) if business == 'Boost' else
 				 (args.curl_build_directory or args.network_build_directory) if business == 'Curl' else (args.network_build_directory or args.boost_build_directory or args.curl_build_directory))
@@ -63,10 +67,10 @@ def main():
 			raise ValueError('Provide --build-directory or the corresponding module build directory')
 		builds[business] = (repo / build).resolve()
 	selected = module_selection(selected, builds)
-	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
+	foundation = [name for name in selected if name in ALL_FOUNDATION_BUSINESSES]
 	if foundation:
 		from veroscript_foundation import foundation_selection
-		selected = module_selection([*[name for name in selected if name not in FOUNDATION_BUSINESSES],
+		selected = module_selection([*[name for name in selected if name not in ALL_FOUNDATION_BUSINESSES],
 			*foundation_selection(foundation, builds, not args.data_only, target)])
 	versions = load_versions(repo, args.versions_file, args.version, requested)
 	output = (safe_output(repo, repo / args.candidate_directory, component=True) if args.candidate_directory else
@@ -82,7 +86,8 @@ def main():
 				or output.is_relative_to(gui_fixture_root)):
 			parser.error('--gui-acceptance-fixture requires a new directory separate from the candidate')
 	builds = {name: builds[name] for name in selected}
-	default_versions = module_version_options(load_versions(repo)['businesses'])
+	default_versions = module_version_options(load_versions(repo)['businesses'], ALL_SDK_MODULE_BUSINESSES)
+	from veroscript_foundation import MEDIA_BROWSER_BUILD_OPTIONS, foundation_extra_targets, foundation_script_targets
 	for build in dict.fromkeys(builds.values()):
 		settings = build_cache(build)
 		cmake = settings.get('CMAKE_COMMAND', 'cmake')
@@ -90,18 +95,31 @@ def main():
 			owned = [business for business in selected if builds[business] == build]
 			dependencies = set(module_selection(owned, builds))
 			if foundation:
-				dependencies.update(foundation_selection([name for name in owned if name in FOUNDATION_BUSINESSES],
+				dependencies.update(foundation_selection([name for name in owned if name in ALL_FOUNDATION_BUSINESSES],
 					builds, not args.data_only, target))
 			build_versions = module_version_options(versions['businesses'], dependencies)
-			if any(settings.get(key, default_versions[key]) != value for key, value in build_versions.items()):
+			extra_defines = []
+			for business in dependencies:
+				option = MEDIA_BROWSER_BUILD_OPTIONS.get(business)
+				if option and not enabled(settings.get(option, 'OFF')):
+					extra_defines.append(f'-D{option}=ON')
+			for flag_value, cache_key in ((args.gstreamer_root, 'VEROSCRIPT_GSTREAMER_ROOT'),
+										  (args.cef_root, 'VEROSCRIPT_CEF_ROOT'),
+										  (args.webview2_root, 'VEROSCRIPT_WEBVIEW2_ROOT')):
+				if flag_value is not None:
+					resolved_root = str(flag_value.resolve())
+					if settings.get(cache_key) != resolved_root:
+						extra_defines.append(f'-D{cache_key}:PATH={resolved_root}')
+			if extra_defines or any(settings.get(key, default_versions[key]) != value for key, value in build_versions.items()):
 				subprocess.run([cmake, '-S', settings['CMAKE_HOME_DIRECTORY'], '-B', str(build),
-					*[f'-D{key}:STRING={value}' for key, value in build_versions.items()]], check=True)
+					*[f'-D{key}:STRING={value}' for key, value in build_versions.items()],
+					*extra_defines], check=True)
 			targets = []
 			for business in owned:
-				if business in FOUNDATION_BUSINESSES:
+				if business in ALL_FOUNDATION_BUSINESSES:
 					targets += ['VeroScript' + business]
+					targets += ['VeroScript' + name for name in foundation_extra_targets(business)]
 					if not args.data_only:
-						from veroscript_foundation import foundation_script_targets
 						targets += ['VeroScript' + name for name in foundation_script_targets(business)]
 				else:
 					targets += ['VeroScript' + business + ('' if args.data_only else 'Module')]

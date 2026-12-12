@@ -14,7 +14,8 @@ import tempfile
 import tarfile
 import zipfile
 
-from veroscript_products import (FEATURE_BACKEND_BUSINESSES, FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES,
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_SDK_MODULE_BUSINESSES,
+	FEATURE_BACKEND_BUSINESSES, FEATURE_MODULE_BUSINESSES, FOUNDATION_BUSINESSES,
 	MODULE_PACKAGE_NAMES, MODULE_SOURCE_DIRECTORIES, SDK_MODULE_BUSINESSES, clean_functional_payload, verify_module_payload)
 from veroscript_release import TARGETS, binary_prefix, digest, native_identity, verify_windows_runtime
 from veroscript_locale_registry import load_locale_registry
@@ -23,14 +24,14 @@ from veroscript_cmake_exports import normalize_curl_exports, verify_curl_export_
 
 
 def module_version_options(versions, selected=SDK_MODULE_BUSINESSES):
-	return {f'VS_VEROSCRIPT_{business.upper()}_VERSION': versions[business] for business in SDK_MODULE_BUSINESSES
+	return {f'VS_VEROSCRIPT_{business.upper()}_VERSION': versions[business] for business in ALL_SDK_MODULE_BUSINESSES
 		if business in selected}
 
 
 def assemble_modules(repo, builds, destination, versions, target, selected, *, bindings=True, core_sdk=None, package_tool=None, cpp_sdk=None, symbol_status=None):
 	from veroscript_release import archive_tree, scratch_directory
 	identities = {}
-	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
+	foundation = [name for name in selected if name in ALL_FOUNDATION_BUSINESSES]
 	if foundation:
 		from veroscript_foundation import assemble_foundation
 		identities.update(assemble_foundation(repo, builds, destination, versions, target, foundation,
@@ -38,7 +39,7 @@ def assemble_modules(repo, builds, destination, versions, target, selected, *, b
 	with tempfile.TemporaryDirectory(prefix='veroscript-module-stage-', dir=scratch_directory(repo)) as temporary:
 		roots = {}
 		for business in module_selection(selected, builds):
-			if business in FOUNDATION_BUSINESSES:
+			if business in ALL_FOUNDATION_BUSINESSES:
 				continue
 			name = MODULE_PACKAGE_NAMES[business] + '-' + versions[business] + '-' + target
 			package = Path(temporary) / name
@@ -113,7 +114,7 @@ def feature_binding_contract(content, business):
 def module_selection(businesses, builds=None):
 	"""Contract packages are independent; providers declare their actual service dependencies."""
 	selected = set(businesses)
-	if not selected or not selected.issubset(SDK_MODULE_BUSINESSES):
+	if not selected or not selected.issubset(ALL_SDK_MODULE_BUSINESSES):
 		raise ValueError('Select a registered SDK module business')
 	if selected.intersection({'Http', 'WebSocket', 'P2P', 'Boost', 'Curl', 'DataChannel'}):
 		selected.add('Network')
@@ -127,7 +128,7 @@ def module_selection(businesses, builds=None):
 			selected.add('Http')
 		if enabled(flags.get('VEROSCRIPT_BOOST_HAS_WEBSOCKET', 'OFF')):
 			selected.add('WebSocket')
-	return [name for name in SDK_MODULE_BUSINESSES if name in selected]
+	return [name for name in ALL_SDK_MODULE_BUSINESSES if name in selected]
 
 
 def build_cache(build: Path):
@@ -271,7 +272,7 @@ def datachannel_runtime_path(target):
 
 def verify_module_entries(entries, business, package_version, target, repo=None, *, file_digests=None):
 	"""Validate independent package contents, including native target and notices."""
-	if business in FOUNDATION_BUSINESSES:
+	if business in ALL_FOUNDATION_BUSINESSES:
 		from veroscript_foundation import verify_foundation_entries
 		return verify_foundation_entries(entries, business, package_version, target, repo, file_digests=file_digests)
 	if business not in FEATURE_MODULE_BUSINESSES:

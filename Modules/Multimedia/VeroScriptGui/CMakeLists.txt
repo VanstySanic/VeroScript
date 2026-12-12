@@ -93,6 +93,15 @@ add_library(VeroScriptGui STATIC
 	Private/VeroScriptGuiPaint.cpp
 	Private/VeroScriptGuiAnimation.cpp
 	Private/VeroScriptGuiApplication.cpp
+	Private/VeroScriptGuiDragDrop.cpp
+	Private/VeroScriptGuiPanelMigration.cpp
+	Private/VeroScriptGuiAccessibility.cpp
+	Private/VeroScriptGuiUiaBridge.cpp
+	Private/VeroScriptGuiInspector.cpp
+	Private/VeroScriptGuiReplay.cpp
+	Private/VeroScriptGuiAnimatedImage.cpp
+	Private/VeroScriptGuiExtensionBridge.cpp
+	Private/VeroScriptGuiExternalTexture.cpp
 	Private/VeroScriptGuiStyle.cpp
 	Private/VeroScriptGuiTypes.cpp Private/VeroScriptGuiBackend.cpp Private/VeroScriptGuiEvent.cpp
 	Private/Compilation/VeroScriptGuiEventDefinitions.cpp
@@ -103,6 +112,11 @@ add_library(VeroScriptGui STATIC
 add_library(VeroScript::Gui ALIAS VeroScriptGui)
 vs_use_shared_private_headers(VeroScriptGui)
 target_link_libraries(VeroScriptGui PUBLIC VeroScript::Platform VeroScript::Graphics VeroScript::Image VeroScript::Font Threads::Threads)
+if(WIN32)
+	target_link_libraries(VeroScriptGui PRIVATE uiautomationcore oleaut32)
+elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+	target_link_libraries(VeroScriptGui PRIVATE ${CMAKE_DL_LIBS})
+endif()
 target_include_directories(VeroScriptGui PUBLIC
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>" "$<INSTALL_INTERFACE:include/VeroScriptVisual>")
 target_compile_features(VeroScriptGui PUBLIC cxx_std_17)
@@ -414,6 +428,22 @@ if(BUILD_TESTING)
 	vs_apply_cxx_defaults(VeroScriptGuiLifecycleTests)
 	add_test(NAME VeroScriptGuiLifecycleTests COMMAND VeroScriptGuiLifecycleTests)
 	set_tests_properties(VeroScriptGuiLifecycleTests PROPERTIES TIMEOUT 30)
+	add_executable(VeroScriptGuiSysTests Resources/Tests/GuiSysTests.cpp)
+	target_link_libraries(VeroScriptGuiSysTests PRIVATE VeroScriptGui)
+	if(WIN32)
+		target_link_libraries(VeroScriptGuiSysTests PRIVATE uiautomationcore oleaut32)
+	endif()
+	vs_apply_cxx_defaults(VeroScriptGuiSysTests)
+	if(NOT CMAKE_SYSTEM_NAME MATCHES "^(iOS|Emscripten)$")
+		add_library(VeroScriptGuiSampleExtension SHARED Resources/Tests/SampleGuiExtension.cpp)
+		target_link_libraries(VeroScriptGuiSampleExtension PRIVATE VeroScriptGui)
+		vs_apply_cxx_defaults(VeroScriptGuiSampleExtension)
+		add_dependencies(VeroScriptGuiSysTests VeroScriptGuiSampleExtension)
+		add_test(NAME VeroScriptGuiSysTests COMMAND VeroScriptGuiSysTests "$<TARGET_FILE:VeroScriptGuiSampleExtension>")
+	else()
+		add_test(NAME VeroScriptGuiSysTests COMMAND VeroScriptGuiSysTests)
+	endif()
+	set_tests_properties(VeroScriptGuiSysTests PROPERTIES TIMEOUT 60)
 endif()
 
 if(VEROSCRIPT_GUI_STANDALONE)

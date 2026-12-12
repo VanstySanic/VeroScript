@@ -4,12 +4,16 @@
 #include "VeroScriptCompile.h"
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptModuleAnalysis.h"
+#include "VeroScriptModuleAnalysisInternal.h"
 #include "VeroScriptJitBuild.h"
 #include "ConstantEvaluation/VeroScriptConstantRequest.h"
 #include "ModuleSupport/VeroScriptCompileInputTracking.h"
+#include "Processing/VeroScriptProcessingSession.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptCompiler.h"
+#include "Compiler/VeroScriptDiskIncrementalCache.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 #include "VeroScriptDiagnostics.h"
 #include "VeroScriptModuleLoader.h"
 #include "VeroScriptModuleEnvironment.h"
@@ -37,15 +41,19 @@ namespace VeroScript
 
 			explicit FReuseSessionState(std::size_t InMaxPreparedEntries)
 			    : AnalysisSession(std::make_shared<FModuleAnalysisSession>()),
+			      EmissionCache(std::make_shared<FCompileEmissionCache>()),
 			      MaxPreparedEntries(InMaxPreparedEntries ? InMaxPreparedEntries : 1)
 			{
 			}
 
 			std::shared_ptr<FModuleAnalysisSession> AnalysisSession;
+			std::shared_ptr<FCompileEmissionCache> EmissionCache;
+			std::string LoadedDiskCacheDir;
 			std::size_t MaxPreparedEntries = 32;
 			mutable std::mutex Mutex;
-			std::list<FCachedPrepared> Lru;
-			std::unordered_map<std::string, std::list<FCachedPrepared>::iterator> Index;
+			std::uint64_t Generation = 0;
+			std::list<std::shared_ptr<const FCachedPrepared>> Lru;
+			std::unordered_map<std::string, std::list<std::shared_ptr<const FCachedPrepared>>::iterator> Index;
 			FCompileReuseStatistics Stats;
 		};
 	}
@@ -82,9 +90,15 @@ namespace VeroScript
 	void FCompileReuseSession::Clear()
 	{
 		std::lock_guard<std::mutex> Lock(Impl->State.Mutex);
+		++Impl->State.Generation;
 		Impl->State.Lru.clear();
 		Impl->State.Index.clear();
 		Impl->State.AnalysisSession = std::make_shared<FModuleAnalysisSession>();
+		Impl->State.LoadedDiskCacheDir.clear();
+		if (Impl->State.EmissionCache)
+		{
+			Impl->State.EmissionCache->Clear();
+		}
 	}
 
 	namespace
@@ -296,7 +310,9 @@ namespace VeroScript
 		    const bool bInspect, const bool bEmitCoroutineBytecode,
 		    std::uint64_t ModuleResolutionFingerprint,
 		    const std::optional<FCompileInputSnapshot>& PreSnapshot,
+		    CompileInputs::FTrackingScope* ActiveTracking,
 		    FReuseSessionState* ReuseImpl,
+		    const std::vector<std::string>& LoadedModulePaths,
 		    FCompileReuseStatistics& CallStats)
 		{
 			if (Natives)
@@ -331,6 +347,7 @@ namespace VeroScript
 			std::vector<FScriptError> PrepDiagnostics;
 			std::string CacheKey;
 			bool bCanCachePrepared = false;
+			std::uint64_t PrepareGeneration = 0;
 			if (ReuseImpl && PreSnapshot && PreSnapshot->bComplete &&
 			    !Program->bDeclarationsPrepared &&
 			    !Program->ScriptCompileExtensionTask &&
@@ -354,64 +371,208 @@ namespace VeroScript
 				}
 				CacheKey = BuildPreparedCacheKey(InputFp, Options, EffectiveLimits, ModuleResolutionFingerprint, PreSnapshot);
 				bCanCachePrepared = true;
-				std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
-				const auto It = ReuseImpl->Index.find(CacheKey);
-				if (It != ReuseImpl->Index.end())
+				std::shared_ptr<const FReuseSessionState::FCachedPrepared> Candidate;
 				{
-					const auto& Entry = *It->second;
-					if (Entry.Prepared && Entry.Prepared->IsCacheable() &&
-					    Entry.Prepared->MatchesHost(Natives, Bindings) &&
-					    Entry.Prepared->MatchesProcessing(Options.CompileProcessing, Bindings) &&
-					    Entry.Prepared->MatchesDependencies(Options.CompileProcessing) &&
-					    Entry.InputSnapshot.AreInputsCurrent())
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					PrepareGeneration = ReuseImpl->Generation;
+					const auto It = ReuseImpl->Index.find(CacheKey);
+					if (It != ReuseImpl->Index.end())
 					{
-						Prepared = Entry.Prepared;
-						PrepDiagnostics = Entry.Diagnostics;
-						ReuseImpl->Lru.splice(ReuseImpl->Lru.begin(), ReuseImpl->Lru, It->second);
-						++CallStats.ReusedPreparedPrograms;
+						Candidate = *It->second;
 					}
-					else
+				}
+				if (Candidate)
+				{
+					bool bCandidateValid = false;
 					{
-						ReuseImpl->Lru.erase(It->second);
-						ReuseImpl->Index.erase(It);
+						CompileInputs::FTrackingSuspendScope SuspendTracking;
+						bCandidateValid = Candidate->Prepared && Candidate->Prepared->IsCacheable() &&
+						    Candidate->Prepared->MatchesHost(Natives, Bindings) &&
+						    Candidate->Prepared->MatchesProcessing(Options.CompileProcessing, Bindings) &&
+						    Candidate->Prepared->MatchesDependencies(Options.CompileProcessing) &&
+						    Candidate->InputSnapshot.HasGenerationPhaseProof() &&
+						    Candidate->InputSnapshot.AreInputsCurrent();
+					}
+					bool bAcceptedHit = false;
+					{
+						std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+						if (ReuseImpl->Generation == PrepareGeneration)
+						{
+							const auto It = ReuseImpl->Index.find(CacheKey);
+							if (It != ReuseImpl->Index.end() && *It->second == Candidate)
+							{
+								if (bCandidateValid)
+								{
+									Prepared = Candidate->Prepared;
+									PrepDiagnostics = Candidate->Diagnostics;
+									ReuseImpl->Lru.splice(ReuseImpl->Lru.begin(), ReuseImpl->Lru, It->second);
+									++CallStats.ReusedPreparedPrograms;
+									bAcceptedHit = true;
+								}
+								else
+								{
+									ReuseImpl->Lru.erase(It->second);
+									ReuseImpl->Index.erase(It);
+								}
+							}
+						}
+						else
+						{
+							PrepareGeneration = ReuseImpl->Generation;
+						}
+					}
+					if (bAcceptedHit && ActiveTracking)
+					{
+						ActiveTracking->Merge(Candidate->InputSnapshot);
 					}
 				}
 			}
 
 			if (!Prepared)
 			{
+				auto ProcSession = Program->CompileProcessingSession;
 				auto Preparation = VeroScriptProgramPreparation::Prepare(std::move(Program), Options.AnnotationProcessing, Natives, Bindings);
 				++CallStats.PreparedPrograms;
+				if (ProcSession)
+				{
+					CallStats.RebuiltMetadataGroups += ProcSession->RebuiltMetadataGroups;
+					CallStats.ReusedMetadataGroups += ProcSession->ReusedMetadataGroups;
+					CallStats.ReusedOutlinePrimitives += ProcSession->ReusedOutlinePrimitives;
+					CallStats.ReusedProcessorPhases += ProcSession->ReusedProcessorPhases;
+				}
 				if (!Preparation.Succeeded()) return Fail(std::move(Preparation.Diagnostics));
 				Prepared = std::move(Preparation.Prepared);
 				PrepDiagnostics = std::move(Preparation.Diagnostics);
 				const bool bCancelled = ActiveAnalysisControl && ActiveAnalysisControl->ShouldCancel && ActiveAnalysisControl->ShouldCancel();
-				if (ReuseImpl && bCanCachePrepared && Prepared && Prepared->IsCacheable() && !bCancelled)
+				if (ReuseImpl && bCanCachePrepared && Prepared && Prepared->IsCacheable() && !bCancelled && ActiveTracking)
 				{
-					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
-					const auto Existing = ReuseImpl->Index.find(CacheKey);
-					if (Existing != ReuseImpl->Index.end())
+					auto FullSnapshot = ActiveTracking->SnapshotView(true, ModuleResolutionFingerprint, true);
+					if (FullSnapshot.HasGenerationPhaseProof())
 					{
-						ReuseImpl->Lru.erase(Existing->second);
-						ReuseImpl->Index.erase(Existing);
+						auto CachedEntry = std::make_shared<FReuseSessionState::FCachedPrepared>(
+						    FReuseSessionState::FCachedPrepared{CacheKey, Prepared, PrepDiagnostics, std::move(FullSnapshot)});
+						std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+						if (ReuseImpl->Generation == PrepareGeneration)
+						{
+							const auto Existing = ReuseImpl->Index.find(CacheKey);
+							if (Existing != ReuseImpl->Index.end())
+							{
+								ReuseImpl->Lru.erase(Existing->second);
+								ReuseImpl->Index.erase(Existing);
+							}
+							while (ReuseImpl->Lru.size() >= ReuseImpl->MaxPreparedEntries)
+							{
+								ReuseImpl->Index.erase(ReuseImpl->Lru.back()->Key);
+								ReuseImpl->Lru.pop_back();
+								++CallStats.CacheEvictions;
+							}
+							ReuseImpl->Lru.push_front(std::move(CachedEntry));
+							ReuseImpl->Index.emplace(CacheKey, ReuseImpl->Lru.begin());
+						}
 					}
-					while (ReuseImpl->Lru.size() >= ReuseImpl->MaxPreparedEntries)
-					{
-						ReuseImpl->Index.erase(ReuseImpl->Lru.back().Key);
-						ReuseImpl->Lru.pop_back();
-						++CallStats.CacheEvictions;
-					}
-					ReuseImpl->Lru.push_front({CacheKey, Prepared, PrepDiagnostics, *PreSnapshot});
-					ReuseImpl->Index.emplace(CacheKey, ReuseImpl->Lru.begin());
 				}
 			}
 
 			VeroScriptCompiler Compiler;
 			Compiler.SetEmitCoroutineBytecode(bEmitCoroutineBytecode);
+			Compiler.SetMaxParallelCompileThreads(Options.MaxParallelCompileThreads);
 			std::unique_ptr<FBytecodeModule> Module;
+			std::optional<FCompileEmissionScope> EmissionScope;
+			std::uint64_t EmitGeneration = 0;
+			const bool bDiskCacheEligible = !bInspect &&
+			    !Options.IncrementalCacheDirectory.empty() &&
+			    Options.CompileProcessing.bCacheable &&
+			    Prepared && Prepared->IsCacheable() &&
+			    PrepDiagnostics.empty();
+			std::shared_ptr<FCompileEmissionCache> ActiveEmissionCache;
+			bool bShouldLoadFromDisk = false;
+			if (!bInspect && ReuseImpl)
+			{
+				std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+				EmitGeneration = ReuseImpl->Generation;
+				ActiveEmissionCache = ReuseImpl->EmissionCache;
+				if (bDiskCacheEligible && ReuseImpl->LoadedDiskCacheDir != Options.IncrementalCacheDirectory)
+				{
+					bShouldLoadFromDisk = true;
+				}
+			}
+			else if (bDiskCacheEligible)
+			{
+				ActiveEmissionCache = std::make_shared<FCompileEmissionCache>();
+				bShouldLoadFromDisk = true;
+			}
+			if (bDiskCacheEligible && ActiveEmissionCache && bShouldLoadFromDisk)
+			{
+				DiskIncrementalCache::FDiskCacheStats DiskLoadStats;
+				DiskIncrementalCache::LoadModulesIntoCache(
+				    Options.IncrementalCacheDirectory,
+				    LoadedModulePaths,
+				    *ActiveEmissionCache,
+				    Options.MaxParallelCompileThreads,
+				    DiskLoadStats);
+				CallStats.DiskCacheHits += DiskLoadStats.Hits;
+				CallStats.DiskCacheMisses += DiskLoadStats.Misses;
+				CallStats.DiskCacheInvalidations += DiskLoadStats.Invalidations;
+				if (ReuseImpl)
+				{
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					if (ReuseImpl->Generation == EmitGeneration)
+					{
+						ReuseImpl->LoadedDiskCacheDir = Options.IncrementalCacheDirectory;
+					}
+				}
+			}
+			if (ActiveEmissionCache)
+			{
+				EmissionScope.emplace(ActiveEmissionCache);
+			}
 			const bool Success = bInspect
 			    ? Compiler.InspectPrepared(*Prepared, Natives, Bindings)
 			    : bool(Module = Compiler.CompilePrepared(*Prepared, Natives, Bindings));
+			CallStats.ParallelCompiledFunctions += Compiler.GetParallelCompiledFunctions();
+			CallStats.SkippedLazyFunctionBodies += Compiler.GetSkippedLazyFunctionBodies();
+			if (EmissionScope)
+			{
+				CallStats.EmittedFunctions += EmissionScope->Stats.EmittedFunctions;
+				CallStats.ReusedFunctions += EmissionScope->Stats.ReusedFunctions;
+				CallStats.RelocatedIndices += EmissionScope->Stats.RelocatedIndices;
+				CallStats.ReplayedSideEffects += EmissionScope->Stats.ReplayedSideEffects;
+				CallStats.FallbackQuery += EmissionScope->Stats.FallbackQuery;
+				CallStats.FallbackTypeOrLayout += EmissionScope->Stats.FallbackTypeOrLayout;
+				CallStats.FallbackPool += EmissionScope->Stats.FallbackPool;
+				CallStats.FallbackSideEffect += EmissionScope->Stats.FallbackSideEffect;
+				CallStats.FallbackRollback += EmissionScope->Stats.FallbackRollback;
+				const bool bCancelled = ActiveAnalysisControl && ActiveAnalysisControl->ShouldCancel && ActiveAnalysisControl->ShouldCancel();
+				if (Success && !Compiler.HasError() && !bCancelled && !EmissionScope->PendingRecords.empty())
+				{
+					auto PendingForDisk = bDiskCacheEligible && Compiler.GetDiagnostics().empty() && PrepDiagnostics.empty()
+					    ? EmissionScope->PendingRecords
+					    : std::vector<std::shared_ptr<const FRelocatableFunctionRecord>>{};
+					if (ReuseImpl)
+					{
+						std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+						if (ReuseImpl->Generation == EmitGeneration && ReuseImpl->EmissionCache)
+						{
+							ReuseImpl->EmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
+						}
+					}
+					else if (ActiveEmissionCache)
+					{
+						ActiveEmissionCache->CommitBatch(std::move(EmissionScope->PendingRecords));
+					}
+					if (!PendingForDisk.empty() && ActiveEmissionCache)
+					{
+						DiskIncrementalCache::FDiskCacheStats DiskSaveStats;
+						DiskIncrementalCache::SaveRecordsToDisk(
+						    Options.IncrementalCacheDirectory,
+						    PendingForDisk,
+						    *ActiveEmissionCache,
+						    Options.IncrementalCacheMaxBytes,
+						    DiskSaveStats);
+						CallStats.DiskCacheWrites += DiskSaveStats.Writes;
+					}
+				}
+			}
 			if (!Success || Compiler.HasError())
 			{
 				std::vector<FScriptError> Diagnostics = Compiler.GetDiagnostics();
@@ -512,6 +673,7 @@ namespace VeroScript
 			}
 			Loader.SetAllowCircularImports(Options.bAllowCircularImports);
 			Loader.SetAllowProjectWideAccess(Options.bAllowProjectWideAccess);
+			Loader.SetMaxParallelCompileThreads(Options.MaxParallelCompileThreads);
 			ApplyOverlays(Loader, Options);
 			ApplyDefines(Loader, Options);
 			ApplyHostTypeNames(Loader, Options.Bindings);
@@ -529,7 +691,7 @@ namespace VeroScript
 				auto Result = FailFromLoader(Loader, Source ? "diag.failed_to_load_source_module" : "diag.failed_to_load_module");
 				if (Inputs == &Tracking && Options.bTrackInputSnapshot)
 				{
-					Result.InputSnapshot = Tracking.Finish(false, Loader.GetModuleResolutionFingerprint());
+					Result.InputSnapshot = Tracking.Finish(false, Loader.GetModuleResolutionFingerprint(), false);
 				}
 				return Result;
 			}
@@ -539,14 +701,42 @@ namespace VeroScript
 			CallStats.ReusedPreprocessedModules = LoadStats.ReusedPreprocessedModules;
 			CallStats.ParsedModules = LoadStats.ParsedModules;
 			CallStats.ReusedParsedModules = LoadStats.ReusedParsedModules;
-			std::optional<FCompileInputSnapshot> FinishedSnapshot;
+			CallStats.ParallelCompiledModules = Loader.GetParallelCompiledModules();
+			std::vector<std::string> LoadedPathsList(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
+			std::sort(LoadedPathsList.begin(), LoadedPathsList.end());
+			std::optional<FCompileInputSnapshot> PreSnapshot;
 			if (Inputs == &Tracking)
 			{
-				FinishedSnapshot = Tracking.Finish(true, Loader.GetModuleResolutionFingerprint());
+				PreSnapshot = Tracking.SnapshotView(true, Loader.GetModuleResolutionFingerprint(), false);
 			}
 			auto Result = CompileProgram(std::move(Program), Options, ResolveNatives(Options),
 			    Options.Bindings, Options.ConstantEvaluationLimits, bInspect, Options.bEmitCoroutineBytecode,
-			    Loader.GetModuleResolutionFingerprint(), FinishedSnapshot, ReuseImpl, CallStats);
+			    Loader.GetModuleResolutionFingerprint(), PreSnapshot,
+			    Inputs == &Tracking ? &Tracking : nullptr, ReuseImpl, LoadedPathsList, CallStats);
+			std::optional<FCompileInputSnapshot> FinishedSnapshot;
+			if (Inputs == &Tracking)
+			{
+				FinishedSnapshot = Tracking.Finish(Result.bSuccess, Loader.GetModuleResolutionFingerprint(), true);
+			}
+			if (ReuseImpl)
+			{
+				const auto DefStats = ModuleAnalysisInternal::ConsumeActiveDeferredStats();
+				CallStats.ParsedDeferredFragments += DefStats.ParsedFragments;
+				CallStats.ReusedDeferredFragments += DefStats.ReusedFragments;
+				std::size_t CurMem = 0, PeakMem = 0;
+				ModuleAnalysisInternal::GetActiveSessionMemory(CurMem, PeakMem);
+				std::size_t EmitCur = 0, EmitPeak = 0;
+				{
+					std::lock_guard<std::mutex> Lock(ReuseImpl->Mutex);
+					if (ReuseImpl->EmissionCache)
+					{
+						EmitCur = ReuseImpl->EmissionCache->GetMemoryBytes();
+						EmitPeak = ReuseImpl->EmissionCache->GetPeakMemoryBytes();
+					}
+				}
+				CallStats.CacheMemoryBytes = CurMem + EmitCur;
+				CallStats.PeakCacheMemoryBytes = PeakMem + EmitPeak;
+			}
 			Result.ReuseStatistics = CallStats;
 			if (ReuseImpl)
 			{
@@ -559,6 +749,33 @@ namespace VeroScript
 				ReuseImpl->Stats.ReusedPreparedPrograms += CallStats.ReusedPreparedPrograms;
 				ReuseImpl->Stats.EmittedModules += CallStats.EmittedModules;
 				ReuseImpl->Stats.CacheEvictions += CallStats.CacheEvictions;
+				ReuseImpl->Stats.ParsedDeferredFragments += CallStats.ParsedDeferredFragments;
+				ReuseImpl->Stats.ReusedDeferredFragments += CallStats.ReusedDeferredFragments;
+				ReuseImpl->Stats.RebuiltMetadataGroups += CallStats.RebuiltMetadataGroups;
+				ReuseImpl->Stats.ReusedMetadataGroups += CallStats.ReusedMetadataGroups;
+				ReuseImpl->Stats.ReusedOutlinePrimitives += CallStats.ReusedOutlinePrimitives;
+				ReuseImpl->Stats.ReusedProcessorPhases += CallStats.ReusedProcessorPhases;
+				ReuseImpl->Stats.EmittedFunctions += CallStats.EmittedFunctions;
+				ReuseImpl->Stats.ReusedFunctions += CallStats.ReusedFunctions;
+				ReuseImpl->Stats.RelocatedIndices += CallStats.RelocatedIndices;
+				ReuseImpl->Stats.ReplayedSideEffects += CallStats.ReplayedSideEffects;
+				ReuseImpl->Stats.FallbackQuery += CallStats.FallbackQuery;
+				ReuseImpl->Stats.FallbackTypeOrLayout += CallStats.FallbackTypeOrLayout;
+				ReuseImpl->Stats.FallbackPool += CallStats.FallbackPool;
+				ReuseImpl->Stats.FallbackSideEffect += CallStats.FallbackSideEffect;
+				ReuseImpl->Stats.FallbackRollback += CallStats.FallbackRollback;
+				ReuseImpl->Stats.ParallelCompiledModules += CallStats.ParallelCompiledModules;
+				ReuseImpl->Stats.ParallelCompiledFunctions += CallStats.ParallelCompiledFunctions;
+				ReuseImpl->Stats.DiskCacheHits += CallStats.DiskCacheHits;
+				ReuseImpl->Stats.DiskCacheMisses += CallStats.DiskCacheMisses;
+				ReuseImpl->Stats.DiskCacheWrites += CallStats.DiskCacheWrites;
+				ReuseImpl->Stats.DiskCacheInvalidations += CallStats.DiskCacheInvalidations;
+				ReuseImpl->Stats.SkippedLazyFunctionBodies += CallStats.SkippedLazyFunctionBodies;
+				ReuseImpl->Stats.CacheMemoryBytes = CallStats.CacheMemoryBytes;
+				if (CallStats.PeakCacheMemoryBytes > ReuseImpl->Stats.PeakCacheMemoryBytes)
+				{
+					ReuseImpl->Stats.PeakCacheMemoryBytes = CallStats.PeakCacheMemoryBytes;
+				}
 			}
 			Result.LoadedModulePaths.assign(Loader.GetLoadedModulePaths().begin(), Loader.GetLoadedModulePaths().end());
 			std::sort(Result.LoadedModulePaths.begin(), Result.LoadedModulePaths.end());

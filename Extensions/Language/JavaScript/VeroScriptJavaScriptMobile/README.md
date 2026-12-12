@@ -11,6 +11,12 @@ Both JavaScript and TypeScript mobile consumers resolve to this single verified 
 - **Thread Ownership & Reentrancy**: Each `MobileSession` is bound to its creating JS runtime thread. Direct re-entry on `MobileSession` during a synchronous host callback is rejected; nested script calls must use `MobileCallContext.call()`. Cross-thread notifications use `PostAsyncEvent` / `drainAsyncEvents()`.
 - **Clean Teardown**: `MobileSession.close()` and `destroyAllSessions()` (wired to React Native bridge invalidation/reload) release all native sessions and callbacks cleanly.
 
+## Build & Native Wiring (`SDK-01`)
+
+- **JS/TS Package Build**: Run `npm run build` (invoking `scripts/build.mjs`, also executed automatically during `prepack`) to emit the packaged TGZ exports `dist/index.cjs`, `dist/index.mjs`, and `dist/index.d.ts` alongside the `src/` React Native entry points.
+- **Android**: `android/build.gradle` and `android/CMakeLists.txt` build the C++17 TurboModule library (`veroscript_react_native`) linked against `VeroScript::VeroScriptInterop` with 16 KiB ELF page alignment (`-Wl,-z,max-page-size=16384`), registered into React Native via `VeroScriptReactNativePackage`.
+- **iOS**: `VeroScriptReactNative.podspec` compiles the C++17 bridge (`cpp/`) and Objective-C++ TurboModule wrapper (`ios/VeroScriptReactNative.mm`) with `VS_INTEROP_STATIC=1`, linking `VeroScriptInterop.xcframework` (or `-lVeroScriptInterop`) from `VEROSCRIPT_MOBILE_SDK_DIR`.
+
 ## Documentation
 
 - [JavaScript adapter](../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#javascript) · [TypeScript adapter](../../../../Resources/Docs/User/en-US/toolchain/source-adapters.md#typescript)

@@ -5,10 +5,13 @@
 
 #include "VeroScriptGuiWidget.h"
 #include "VeroScriptGuiPointer.h"
+#include "VeroScriptGuiAccessibility.h"
+#include "VeroScriptGuiInspector.h"
 #include <map>
 #include <atomic>
 #include <mutex>
 #include <string_view>
+#include <tuple>
 
 namespace VeroScript::Gui
 {
@@ -42,6 +45,14 @@ namespace VeroScript::Gui
 		std::function<bool(const Platform::FFileDialogOptions& Options, std::uint64_t& RequestId, std::string& Error)>
 			Show;
 		std::function<bool(std::string& Error)> CancelAll;
+		std::uint64_t ProviderGeneration = 0;
+	};
+
+	/** Borrowed platform & window services for desktop capabilities (PLAT-01/02/04/06..11). */
+	struct FDesktopServices
+	{
+		std::weak_ptr<Platform::IService> Platform;
+		std::weak_ptr<Platform::IWindow> Window;
 	};
 
 	struct FShortcut
@@ -107,6 +118,7 @@ namespace VeroScript::Gui
 			std::function<bool(const std::string& Identity, const std::vector<std::uint8_t>& Bytes, std::string& Error)>
 				ValidateResource;
 			std::vector<FStyleReplacement> StyleReplacements;
+			bool bInvalidateCachedResources = false;
 		};
 
 		bool SetResourceReader(FResourceReader Reader, std::string& Error);
@@ -115,6 +127,11 @@ namespace VeroScript::Gui
 		 * the mounted tree is read-only. Commits the new resource snapshot atomically only when
 		 * every check succeeds; on rejection, current and newly opened pages keep the prior snapshot. */
 		bool SwitchResourceSnapshot(FResourceSnapshotSwitch Candidate, std::string& Error);
+		/** Atomic multi-Context resource/stylesheet snapshot switch (GUI-27). Pre-validates ALL
+		 * contexts before committing any; if any context fails validation or commit, all contexts
+		 * retain or roll back to their prior snapshot cleanly. */
+		static bool SwitchResourceSnapshotAtomic(const std::vector<std::shared_ptr<FContext>>& Contexts,
+		                                         FResourceSnapshotSwitch Candidate, std::string& Error);
 		bool LoadFont(const FFontFace& Font, std::string& Error);
 		bool SetFrameService(std::string Id, std::shared_ptr<IFrameService> Service, std::string& Error);
 		std::shared_ptr<IFrameService> GetFrameService(const std::string& Id, std::string& Error) const;
@@ -129,6 +146,10 @@ namespace VeroScript::Gui
 		/** Thread-safe invalidation, for example on resource completion or exposure.
 		 * A host that sleeps on an external event loop must also wake that loop. */
 		void RequestFrame() noexcept;
+		/** Optional thread-safe wakeup callback invoked by RequestFrame() to wake a sleeping host loop (GUI-29). */
+		bool SetWakeupCallback(std::function<void()> Callback, std::string& Error);
+		std::uint64_t GetWindowId() const noexcept;
+		const FViewport& GetViewport() const noexcept;
 		bool Update(double ElapsedSeconds, std::string& Error);
 		bool Render(bool& bPresented, std::string& Error);
 		bool ProcessEvent(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
@@ -148,10 +169,57 @@ namespace VeroScript::Gui
 		/** Host text-input callbacks may query GUI state; defer mutations until the callback returns. */
 		bool SetTextInputServices(FTextInputServices Services, std::string &Error);
 		bool SetFileDialogServices(FFileDialogServices Services, std::string &Error);
+		std::uint64_t GetFileDialogProviderGeneration() const noexcept;
 		using FFileDialogCallback = std::function<void(const Platform::FFileDialogResult&)>;
 		bool ShowFileDialog(const Platform::FFileDialogOptions& Options, FFileDialogCallback Callback,
 							std::uint64_t& RequestId, std::string& Error);
 		bool CompleteFileDialog(const Platform::FFileDialogResult& Result, std::string& Error);
+		// Desktop platform services wiring (PLAT-01/02/04/06..11).
+		bool SetDesktopServices(FDesktopServices Services, std::string& Error);
+		bool HasClipboardFormat(Platform::EClipboardFormat Format, bool& bAvailable, std::string& Error) const;
+		bool SetClipboardPng(const std::vector<std::uint8_t>& PngBytes, std::string& Error);
+		bool GetClipboardPng(std::vector<std::uint8_t>& PngBytes, std::string& Error) const;
+		bool SetClipboardFiles(const std::vector<std::string>& Paths, std::string& Error);
+		bool GetClipboardFiles(std::vector<std::string>& Paths, std::string& Error) const;
+		bool GetWindowState(Platform::EWindowState& Result, std::string& Error) const;
+		bool MaximizeWindow(std::string& Error);
+		bool RestoreWindow(std::string& Error);
+		bool SetWindowFullscreen(bool bFullscreen, std::string& Error);
+		bool GetDisplayScale(double& Scale, std::string& Error) const;
+		bool GetSystemTheme(Platform::ESystemTheme& Result, std::string& Error) const;
+		bool SetSystemThemeOverride(std::optional<Platform::ESystemTheme> Override, std::string& Error);
+		bool GetAccessibilityPreferences(Platform::FAccessibilityPreferences& Result, std::string& Error) const;
+		bool SetAccessibilityPreferencesOverride(std::optional<Platform::FAccessibilityPreferences> Override,
+		                                         std::string& Error);
+		bool IsReducedMotionEnabled() const noexcept;
+		bool IsHighContrastEnabled() const noexcept;
+		bool OpenLocalFile(const std::string& Path, std::string& Error);
+		bool RevealLocalFile(const std::string& Path, std::string& Error);
+		bool GetSupportedPrintFormats(std::vector<std::string>& Extensions, std::string& Error) const;
+		bool PrintFile(const std::string& Path, const Platform::FPrintOptions& Options, Platform::FPrintResult& Result,
+		               std::string& Error);
+		using FTrayCallback = std::function<void(const Platform::FTrayActivation&)>;
+		bool CreateTrayIcon(const Platform::FTrayOptions& Options, FTrayCallback Callback,
+		                    std::shared_ptr<Platform::ITrayIcon>& OutTray, std::string& Error);
+		bool DispatchTrayActivation(const Platform::FTrayActivation& Activation, std::string& Error);
+		using FMenuCallback = std::function<void(const Platform::FMenuActivation&)>;
+		bool SetNativeMenuBar(const std::vector<Platform::FMenuItem>& Items, FMenuCallback Callback,
+		                      std::string& Error);
+		bool ClearNativeMenuBar(std::string& Error);
+		bool DispatchMenuActivation(const Platform::FMenuActivation& Activation, std::string& Error);
+		using FNotificationCallback = std::function<void(const Platform::FNotificationActivation&)>;
+		bool ShowNotification(const Platform::FNotificationOptions& Options, FNotificationCallback Callback,
+		                      std::uint64_t& NotificationId, std::string& Error);
+		bool DismissNotification(std::uint64_t NotificationId, std::string& Error);
+		bool DispatchNotificationActivation(const Platform::FNotificationActivation& Activation, std::string& Error);
+		bool StartFileDragOut(const std::vector<std::string>& Paths, std::uint32_t AllowedEffects,
+		                      Platform::FFileDragOutResult& Result, std::string& Error);
+		// GUI-24: Accessibility semantics snapshot & action execution on owner thread.
+		bool CaptureAccessibilitySnapshot(FAccessibilitySnapshot& OutSnapshot, std::string& Error) const;
+		bool PerformAccessibilityAction(std::uint64_t WidgetId, std::uint64_t ExpectedMountGeneration,
+		                                EAccessibilityAction Action, const std::string& TextValue, std::string& Error);
+		// GUI-25: Read-only inspector snapshot on owner thread.
+		bool CaptureInspectorSnapshot(FInspectorSnapshot& OutSnapshot, std::string& Error) const;
 		bool RegisterCommand(FCommandBinding Binding, std::uint64_t& RegistrationId, std::string& Error);
 		bool UnregisterCommand(std::uint64_t RegistrationId, std::string& Error);
 		bool ExecuteCommand(const std::string& Command, std::string& Error);
@@ -173,6 +241,7 @@ namespace VeroScript::Gui
 			std::weak_ptr<FWidget> PreviousFocus;
 			double HoverSince = 0;
 			bool bHovered = false, bOpen = false;
+			bool bFocusActive = false, bFocusDismissed = false;
 			std::uint64_t ModalOrder = 0;
 		};
 		struct FControlPress
@@ -187,6 +256,16 @@ namespace VeroScript::Gui
 			bool bPanning = false;
 		};
 
+		struct FPendingAnimationEvent
+		{
+			std::weak_ptr<FWidget> Widget;
+			std::uint64_t MountGeneration = 0;
+			FAnimationEvent Event;
+			FAnimationCallback Callback;
+		};
+		void QueueAnimationEvent(std::weak_ptr<FWidget> Widget, std::uint64_t MountGeneration,
+		    FAnimationEvent Event, FAnimationCallback Callback);
+		bool FlushAnimationEvents(std::string& Error);
 		bool PrepareAdditionalControls(const std::vector<std::shared_ptr<FWidget>> &Nodes, double Time, bool bFloating,
 									   std::string &Error);
 		bool PerformAdditionalControlAction(FEvent &Event, bool &bHandled, std::string &Error);
@@ -194,6 +273,14 @@ namespace VeroScript::Gui
 		void RetireFloatingFocus(std::uint64_t Id, const FFloatingState& State);
 		bool CommitNumber(const std::shared_ptr<FWidget> &Widget, bool bSubmit, std::string &Error);
 		bool SelectRadio(const std::shared_ptr<FWidget> &Widget, std::string &Error);
+		struct FStyleSheetSlot
+		{
+			std::shared_ptr<const FStyleSheet>* Attached = nullptr;
+			std::shared_ptr<const FStyleSheetData>* Scoped = nullptr;
+			FMarkupRuntime* Markup = nullptr;
+		};
+		bool FindStyleSheetSlot(const std::vector<std::shared_ptr<FWidget>>& Widgets, std::uint64_t Scope,
+		    std::string_view SourceIdentity, FStyleSheetSlot& Slot, std::string& Error) const;
 		FContext(std::unique_ptr<IBackendContext> Backend, const FViewport& Viewport);
 		bool Check(std::string& Error) const;
 		void CaptureFrameActivity(const std::vector<std::shared_ptr<FWidget>>& Nodes);
@@ -207,6 +294,8 @@ namespace VeroScript::Gui
 		bool Dispatch(FEvent& Event, std::string& Error);
 		bool PerformControlAction(FEvent &Event, bool &bHandled, std::string &Error);
 		bool TryExecuteModalKeyAction(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
+		bool DispatchCommand(const std::function<bool(const FCommandBinding&)>& Matches, bool bForShortcut,
+		    bool& bHandled, std::string& Error);
 		bool TryExecuteShortcut(const Platform::FEvent& Input, bool& bHandled, std::string& Error);
 		bool TryOpenContextMenuFromInput(const FEvent& Event, bool& bHandled, std::string& Error);
 		bool NotifyControl(const std::shared_ptr<FWidget> &Widget, FControlChange Change, std::string &Error);
@@ -261,9 +350,25 @@ namespace VeroScript::Gui
 		bool bAppliedCursorVisible = true, bCursorApplied = false, bMouseCaptured = false;
 		bool bRefreshingPointerServices = false, bMouseInside = false;
 		FTextInputServices TextInputServices;
+		struct FFileDialogRequestKey
+		{
+			std::uint64_t ProviderGeneration = 0;
+			std::uint64_t WindowId = 0;
+			Platform::EFileDialogKind Kind = Platform::EFileDialogKind::OpenFile;
+			std::uint64_t RequestId = 0;
+			bool operator<(const FFileDialogRequestKey& Other) const noexcept
+			{
+				return std::tie(ProviderGeneration, WindowId, Kind, RequestId) <
+				    std::tie(Other.ProviderGeneration, Other.WindowId, Other.Kind, Other.RequestId);
+			}
+		};
 		FFileDialogServices FileDialogServices;
-		std::map<std::uint64_t, FFileDialogCallback> PendingFileDialogs;
-		std::map<std::uint64_t, FCommandBinding> CommandBindings;
+		std::uint64_t FileDialogProviderGeneration = 0;
+		std::uint64_t NextFileDialogProviderGeneration = 1;
+		bool bRequireFileDialogProviderGeneration = false;
+		std::map<FFileDialogRequestKey, FFileDialogCallback> PendingFileDialogs;
+		std::vector<FPendingAnimationEvent> PendingAnimationEvents;
+		std::map<std::uint64_t, std::shared_ptr<FCommandBinding>> CommandBindings;
 		std::uint64_t NextCommandId = 1;
 		std::weak_ptr<FWidget> ActiveContextMenu;
 		std::weak_ptr<FWidget> ContextMenuTarget;
@@ -273,5 +378,15 @@ namespace VeroScript::Gui
 		bool bHasModalControls = false;
 		std::uint64_t NextModalOrder = 0;
 		std::uint64_t TextFocus = 0;
+		std::mutex WakeupMutex;
+		std::function<void()> WakeupCallback;
+		FDesktopServices DesktopServices;
+		Platform::ESystemTheme CachedSystemTheme = Platform::ESystemTheme::Unknown;
+		std::optional<Platform::ESystemTheme> SystemThemeOverride;
+		Platform::FAccessibilityPreferences CachedAccessibilityPreferences;
+		std::optional<Platform::FAccessibilityPreferences> AccessibilityPreferencesOverride;
+		std::map<std::uint64_t, FTrayCallback> TrayCallbacks;
+		FMenuCallback MenuCallback;
+		std::map<std::uint64_t, FNotificationCallback> NotificationCallbacks;
 	};
 } // namespace VeroScript::Gui

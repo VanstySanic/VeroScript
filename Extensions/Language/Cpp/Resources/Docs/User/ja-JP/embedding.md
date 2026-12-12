@@ -7,8 +7,8 @@ VeroScript は C++ ホストに埋め込むことができます。ホストは�
 Core は暗黙のインタープリタを提供しません。以下の例では別途配布される静的バイトコード VM を使用します。両方の SDK パッケージを検索して両方のターゲットにリンクし、エンジン設定または Session ごとに明示的に設定してください。リンクだけではバックエンドは選択されません。
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -496,6 +496,11 @@ Core、C++ 埋め込み、Application は `PathUtil::FromUtf8` / `ToUtf8` によ
 `ObserveContainerField(object, field, error)` は、所有者が生存している間、共有コンテナの別名を経由した変更をそのフィールドの変更として報告します。アイドル状態の Session の所有スレッドで呼び出します。共有コンテナを監視するフィールドは一度に 1 つです。固定長配列は値の意味論を維持します。
 
 `RemapHostKeyIdentity(current, replacement, error)` は永続コンテナに保存したホストキーを再索引します。プログラムをロード済みで、コルーチンの実行やロールバックが保留されていないアイドル状態の Session が必要です。検証中に両方のキーの内容を変えないでください。古いオブジェクトへの通常の参照には影響しません。 登録型とキープロトコルが同じ置き換え先を使います。キーが衝突した場合は変更が反映される前に拒否されます。
+
+## バイトコードキャッシュキー（`CPP-01`）とインクリメンタルコンパイル設定
+
+- **ファイルバイトコードキャッシュ（`vs-env-vsbc-v2`）**: C++ SDK のキャッシュキー（`vs-env-vsbc-v2`）は有効なコンパイルポリシー全体（定義、事前定義マクロ、インポート／stdlib ルート、循環インポート・プロジェクトアクセス設定、有効な拡張）をすべて含みます。警告が発生したコンパイルではキャッシュヒットを使わずソースから再コンパイルして警告を保持します（`CPP-01`）。
+- **インクリメンタル再利用と並列コンパイル（`FCompileReuseSession` / `FCompileOptions`）**: `FCompileOptions` は既定値付きの `MaxParallelCompileThreads`、`IncrementalCacheDirectory`、`IncrementalCacheMaxBytes`（既定 64 MiB）を末尾にのみ追加し、集約初期化と C Interop ABI `0x102` を維持します。`VSIC v1` 不一致・破損・`Cacheable = false` プロセッサ・警告・書き込み不可時は無音でメモリ内コンパイルへフォールバックします。
 
 <!-- docs-navigation -->
 

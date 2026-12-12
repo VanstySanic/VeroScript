@@ -75,6 +75,59 @@ class QualificationTests(unittest.TestCase):
 			with self.assertRaises(ValueError):
 				bind_qualification(self.record,self.refs)
 
+	def test_rel03_rejects_not_applicable_on_executable_targets(self):
+		from veroscript_qualification import update_index_qualifications
+		na_record = {'checks': {
+			'build': {'status': 'passed', 'reason': 'Cross-built'},
+			'target-runtime': {'status': 'not-applicable', 'reason': 'Cross-built without device'},
+		}}
+		for target, business in (('win-arm64', 'Runtime'), ('linux-arm64', 'Runtime'), ('ios', 'iOS'), ('android', 'Android')):
+			refs = [{'manifest': f'{business}/{target}/0.5.1/release-manifest.json', 'sha256': 'a' * 64, 'version': '0.5.1'}]
+			bound = bind_qualification(na_record, refs, target=target)
+			with self.assertRaisesRegex(ValueError, 'use not-run'):
+				verify_qualification(bound, refs, target=target, business=business)
+			with self.assertRaisesRegex(ValueError, 'use not-run'):
+				target_qualification({business: {'manifests': refs, 'qualification': bound}}, True, target=target)
+			index = {'target': target, 'businesses': {business: {'version': '0.5.1', 'manifests': refs}}}
+			with self.assertRaisesRegex(ValueError, 'use not-run'):
+				update_index_qualifications(index, {}, updates={business: na_record})
+
+	def test_rel03_allows_not_run_on_executable_and_not_applicable_on_resources_or_any(self):
+		na_record = {'checks': {
+			'build': {'status': 'passed', 'reason': 'Docs staged'},
+			'target-runtime': {'status': 'not-applicable', 'reason': 'No executable target payload'},
+		}}
+		res_refs = [{'manifest': 'Resources/any/0.5.1/release-manifest.json', 'sha256': 'a' * 64, 'version': '0.5.1'}]
+		bound_res = bind_qualification(na_record, res_refs, target='win-arm64')
+		self.assertEqual(verify_qualification(bound_res, res_refs, target='win-arm64', business='Resources'), 'passed')
+		self.assertEqual(target_qualification({'Resources': {'manifests': res_refs, 'qualification': bound_res}}, True, target='win-arm64'),
+			{'qualificationStatus': 'passed', 'qualified': True})
+		any_refs = [{'manifest': 'Extensions/Language/Rust/any/0.5.1/release-manifest.json', 'sha256': 'a' * 64, 'version': '0.5.1'}]
+		bound_any = bind_qualification(na_record, any_refs, target='any')
+		self.assertEqual(verify_qualification(bound_any, any_refs, target='any', business='Rust'), 'passed')
+
+		not_run_refs = [{'manifest': 'Runtime/win-arm64/0.5.1/release-manifest.json', 'sha256': 'a' * 64, 'version': '0.5.1'}]
+		bound_nr = bind_qualification(self.record, not_run_refs, target='win-arm64')
+		self.assertEqual(target_qualification({'Runtime': {'manifests': not_run_refs, 'qualification': bound_nr}}, True, target='win-arm64'),
+			{'qualificationStatus': 'not-run', 'qualified': False})
+
+	def test_rel03_locked_target_businesses_includes_optional_and_rejects_unsupported(self):
+		from veroscript_products import locked_target_businesses
+		win_default = locked_target_businesses('win-x64')
+		self.assertNotIn('Java', win_default)
+		win_locked = locked_target_businesses('win-x64', extra_businesses=('Java', 'Rust'))
+		self.assertIn('Java', win_locked)
+		self.assertIn('Rust', win_locked)
+		win_all = locked_target_businesses('win-x64', include_optional=True)
+		self.assertIn('TypeScript', win_all)
+		android_locked = locked_target_businesses('android', extra_businesses=('Gui', 'RmlUi', 'Lua'))
+		self.assertIn('Gui', android_locked)
+		self.assertIn('Lua', android_locked)
+		with self.assertRaisesRegex(ValueError, 'not supported'):
+			locked_target_businesses('ios', extra_businesses=('Jit',))
+		with self.assertRaisesRegex(ValueError, 'not supported'):
+			locked_target_businesses('android', extra_businesses=('Java',))
+
 
 if __name__=='__main__':
 	unittest.main()

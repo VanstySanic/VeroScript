@@ -1150,6 +1150,133 @@ int main()
 			return EXIT_FAILURE;
 		}
 	}
+	// TOOL-02 Core Prerequisite: exact function identity, PC-scoped local slots, and two-level const metadata.
+	{
+		auto Tool02Module = CompileSource(
+		    "class Box { public: int v = 1; };\n"
+		    "void overloaded(int x) {\n"
+		    "    {\n"
+		    "        const int x = 10;\n"
+		    "        print(x);\n"
+		    "    }\n"
+		    "    print(x);\n"
+		    "}\n"
+		    "void overloaded(const string x) {\n"
+		    "    print(x);\n"
+		    "}\n"
+		    "void checkConstHandles() {\n"
+		    "    const Box a = Box();\n"
+		    "    Box const b = Box();\n"
+		    "    const Box const c = Box();\n"
+		    "    Box other = Box();\n"
+		    "    other.v = 99;\n"
+		    "    print(a.v + b.v + c.v);\n"
+		    "}\n"
+		    "void main() {\n"
+		    "    overloaded(5);\n"
+		    "    overloaded(\"hi\");\n"
+		    "    checkConstHandles();\n"
+		    "}\n");
+		if (!Expect(static_cast<bool>(Tool02Module), "TOOL-02 core metadata compile"))
+		{
+			return EXIT_FAILURE;
+		}
+		std::ostringstream Out, Err;
+		VeroScript::VeroScriptVm Vm(Out, std::cin, Err);
+		VeroScript::Test::Configure(Vm);
+		VeroScript::VeroScriptDebugger Dbg;
+		Dbg.SetBreakpoint("debug.vs", 5);
+		Dbg.SetBreakpoint("debug.vs", 7);
+		Dbg.SetBreakpoint("debug.vs", 10);
+		Dbg.SetBreakpoint("debug.vs", 18);
+		bool bCheckedInner = false;
+		bool bCheckedOuter = false;
+		bool bCheckedStrOverload = false;
+		bool bCheckedConstHandles = false;
+		std::uint32_t IntOverloadFnIdx = static_cast<std::uint32_t>(-1);
+		std::uint32_t StrOverloadFnIdx = static_cast<std::uint32_t>(-1);
+		bool bAllOk = true;
+		Dbg.SetStopCallback([&](VeroScript::VeroScriptDebugger& Active, VeroScript::EDebugStopReason)
+		{
+			const auto Frames = Active.GetStackTrace();
+			if (Frames.empty())
+			{
+				bAllOk = false;
+				Active.SetRunMode(VeroScript::EDebugRunMode::Continue);
+				return;
+			}
+			const auto& Top = Frames.front();
+			bAllOk &= Top.bHasLocalDebugMetadata && Top.FunctionIndex != static_cast<std::uint32_t>(-1) && !Top.Signature.empty();
+			const auto Locals = Active.GetLocals(0);
+			auto FindLocal = [&](const std::string& Name) -> const VeroScript::FDebugVariable*
+			{
+				for (const auto& V : Locals)
+				{
+					if (V.Name == Name) return &V;
+				}
+				return nullptr;
+			};
+			if (Top.Line == 5)
+			{
+				IntOverloadFnIdx = Top.FunctionIndex;
+				const auto* X = FindLocal("x");
+				bAllOk &= X && X->bHasMutabilityMetadata && X->Value == "10" && X->bReadOnly && X->bTargetReadOnly;
+				bAllOk &= !Active.SetLocal("x", "77", 0).bOk;
+				bCheckedInner = true;
+			}
+			else if (Top.Line == 7)
+			{
+				const auto* X = FindLocal("x");
+				bAllOk &= X && X->bHasMutabilityMetadata && X->Value == "5" && !X->bReadOnly && !X->bTargetReadOnly;
+				bAllOk &= Active.SetLocal("x", "42", 0).bOk;
+				bCheckedOuter = true;
+			}
+			else if (Top.Line == 10)
+			{
+				StrOverloadFnIdx = Top.FunctionIndex;
+				const auto* X = FindLocal("x");
+				bAllOk &= X && X->bHasMutabilityMetadata && X->bReadOnly;
+				bAllOk &= !Active.SetLocal("x", "\"mut\"", 0).bOk;
+				bCheckedStrOverload = true;
+			}
+			else if (Top.Line == 18)
+			{
+				const auto* A = FindLocal("a");
+				const auto* B = FindLocal("b");
+				const auto* C = FindLocal("c");
+				bAllOk &= A && A->bHasMutabilityMetadata && !A->bReadOnly && A->bTargetReadOnly;
+				bAllOk &= B && B->bHasMutabilityMetadata && B->bReadOnly && !B->bTargetReadOnly;
+				bAllOk &= C && C->bHasMutabilityMetadata && C->bReadOnly && C->bTargetReadOnly;
+				if (A && B && C)
+				{
+					// const Box a: slot rebindable, target fields read-only.
+					const auto AChildren = Active.GetChildren(*A);
+					bAllOk &= !AChildren.empty() && AChildren[0].bReadOnly && !Active.SetChild(AChildren[0], "8").bOk;
+					bAllOk &= Active.SetLocal("a", "other", 0).bOk;
+					// Box const b: slot NOT rebindable, target fields mutable.
+					bAllOk &= !Active.SetLocal("b", "other", 0).bOk;
+					const auto BChildren = Active.GetChildren(*B);
+					bAllOk &= !BChildren.empty() && !BChildren[0].bReadOnly && Active.SetChild(BChildren[0], "10").bOk;
+					// const Box const c: both slot and target read-only.
+					bAllOk &= !Active.SetLocal("c", "other", 0).bOk;
+					const auto CChildren = Active.GetChildren(*C);
+					bAllOk &= !CChildren.empty() && CChildren[0].bReadOnly && !Active.SetChild(CChildren[0], "8").bOk;
+				}
+				bCheckedConstHandles = true;
+			}
+			Active.SetRunMode(VeroScript::EDebugRunMode::Continue);
+		});
+		Vm.SetDebugger(&Dbg);
+		if (!Expect(Vm.Execute(*Tool02Module, VeroScript::ERunMode::Script) &&
+		            bAllOk && bCheckedInner && bCheckedOuter && bCheckedStrOverload && bCheckedConstHandles &&
+		            IntOverloadFnIdx != StrOverloadFnIdx && Out.str() == "10\n42\nhi\n110\n",
+		        "TOOL-02 core exact function identity, PC-scoped slots, and two-level const metadata"))
+		{
+			std::cerr << "out=[" << Out.str() << "] err=[" << Err.str() << "]\n";
+			return EXIT_FAILURE;
+		}
+	}
+
 	std::cout << "VeroScriptDebuggerTests passed\n";
 	return EXIT_SUCCESS;
 }

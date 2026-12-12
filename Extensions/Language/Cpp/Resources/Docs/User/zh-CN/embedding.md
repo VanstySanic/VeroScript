@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程序。宿主通常通过 `VeroScriptEngine`
 Core 不提供隐式解释器。以下示例使用独立分发的静态字节码 VM：查找两个 SDK 包、链接两个目标，并为每份引擎配置或 Session 显式装配。仅链接库不会自动选择后端。
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -441,6 +441,11 @@ Core、C++ 嵌入层和 Application 源码通过 `PathUtil::FromUtf8` / `ToUtf8`
 `ObserveContainerField(object, field, error)` 在字段所有者存活期间，把经共享容器别名发生的修改报告为该字段的修改。须在空闲 Session 的所有者线程调用。同一个共享容器只能由一个字段观察。固定数组仍采用值语义。
 
 `RemapHostKeyIdentity(current, replacement, error)` 为持久容器里已存的宿主键重建索引。Session 须已加载程序且处于空闲，没有活跃协程或待回滚状态。验证期间保持两个键的内容不变。指向旧对象的普通引用不受影响。 替换键须使用相同的注册类型和键协议。若发生键冲突，变更会在生效前被拒绝。
+
+## 字节码缓存键（`CPP-01`）与增量编译选项
+
+- **文件字节码缓存（`vs-env-vsbc-v2`）**：C++ SDK 文件缓存键（`vs-env-vsbc-v2`）纳入完整的有效编译策略（宏定义、预定义宏、导入与 stdlib 根、循环导入/项目访问策略及已激活编译扩展）；当编译产生警告时自动回退源码编译，确保告警不会在缓存复用中静默丢失（`CPP-01`）。
+- **增量复用与并行编译（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 仅在结构体末尾追加带默认值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 与 `IncrementalCacheMaxBytes`（默认 64 MiB），保持聚合初始化与 C Interop ABI `0x102` 不变。任何 `VSIC v1` 缓存不匹配、损坏、`Cacheable = false` 处理器、告警或不可写目录均静默降级为内存编译。
 
 <!-- docs-navigation -->
 

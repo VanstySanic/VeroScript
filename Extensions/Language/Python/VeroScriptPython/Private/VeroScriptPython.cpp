@@ -13,8 +13,8 @@
 #if defined(Py_DEBUG) || defined(Py_GIL_DISABLED) || defined(Py_TRACE_REFS)
 #error VeroScript Python requires standard CPython target headers with the GIL enabled.
 #endif
-#if defined(VEROSCRIPT_PYTHON_MOBILE_BUILD) && (PY_VERSION_HEX < 0x030D0000 || PY_VERSION_HEX >= 0x030F0000)
-#error Mobile VeroScript requires CPython 3.13 or 3.14 target headers.
+#if defined(VEROSCRIPT_PYTHON_MOBILE_BUILD) && (PY_VERSION_HEX < 0x030D0000 || PY_VERSION_HEX >= 0x03100000)
+#error Mobile VeroScript requires CPython 3.13, 3.14, or 3.15 target headers.
 #endif
 #ifndef VEROSCRIPT_PYTHON_BUILD_ID
 #define VEROSCRIPT_PYTHON_BUILD_ID ""

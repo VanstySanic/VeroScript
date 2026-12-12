@@ -3,30 +3,55 @@
 
 #import <Foundation/Foundation.h>
 #include "../cpp/VeroScriptMobileBridge.h"
+#include "../cpp/VeroScriptReactNativeTurboModule.h"
+
+#if __has_include(<React/RCTBridgeModule.h>)
+#import <React/RCTBridgeModule.h>
+#import <React/RCTInvalidating.h>
+#define VEROSCRIPT_RN_HAS_RCT_BRIDGE 1
+#else
+#define VEROSCRIPT_RN_HAS_RCT_BRIDGE 0
+#endif
 
 #if __has_include(<ReactCommon/RCTTurboModule.h>)
 #import <ReactCommon/RCTTurboModule.h>
+#define VEROSCRIPT_RN_HAS_RCT_TURBO 1
+#else
+#define VEROSCRIPT_RN_HAS_RCT_TURBO 0
 #endif
 
 /**
  * iOS native registration anchor for VeroScriptReactNative pure C++ TurboModule.
- * Ensures all live VeroScript sessions are torn down on React Native reload / bridge invalidation.
+ * Registers "VeroScriptReactNative" with React Native and ensures all live VeroScript
+ * sessions are torn down on React Native reload / bridge invalidation.
  */
-@interface VeroScriptReactNativeBridgeHost : NSObject
+@interface VeroScriptReactNative : NSObject
+#if VEROSCRIPT_RN_HAS_RCT_BRIDGE
+	<RCTBridgeModule, RCTInvalidating>
+#endif
 @property (nonatomic, assign, readonly) VeroScript::Mobile::Js::FMobileBridge* bridge;
 - (void)invalidate;
 @end
 
-@implementation VeroScriptReactNativeBridgeHost
+@implementation VeroScriptReactNative
 {
-	std::unique_ptr<VeroScript::Mobile::Js::FMobileBridge> _bridge;
+	std::shared_ptr<VeroScript::Mobile::Js::FMobileBridge> _bridge;
 }
+
+#if VEROSCRIPT_RN_HAS_RCT_BRIDGE
+RCT_EXPORT_MODULE(VeroScriptReactNative)
+
++ (BOOL)requiresMainQueueSetup
+{
+	return NO;
+}
+#endif
 
 - (instancetype)init
 {
 	if ((self = [super init]))
 	{
-		_bridge = std::make_unique<VeroScript::Mobile::Js::FMobileBridge>();
+		_bridge = VeroScript::Mobile::Js::GetOrCreateSharedBridge();
 	}
 	return self;
 }
@@ -49,4 +74,10 @@
 	[self invalidate];
 }
 
+@end
+
+@interface VeroScriptReactNativeBridgeHost : VeroScriptReactNative
+@end
+
+@implementation VeroScriptReactNativeBridgeHost
 @end

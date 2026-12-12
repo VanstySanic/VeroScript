@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Align the extension and Runtime verification with VeroScript 0.6.1 (`TOOL-05`, `L10N-02`, and synchronized release tooling).
+- Support Runtime 0.6.1 language services, diagnostics, and debugging against the updated 0.6.1 Runtime and CLI toolchain.
+
 ## 0.5.1
 
 - Align the extension, TextMate grammar and Runtime verification with VeroScript 0.5.1 (`typedef Type Alias;`, generic type aliases, two-level `const`, `null`, explicit `handle`/`shared` construction, and enum member/parameter annotations).

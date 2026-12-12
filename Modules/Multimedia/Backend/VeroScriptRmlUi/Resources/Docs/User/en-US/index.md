@@ -30,6 +30,11 @@ Loaded resource identities are immutable. Missing or invalid images produce upda
 
 Font atlas textures are 1024 × 1024 pixels; glyphs/effects must fit including packing padding. Failure reports `rmlui.font_atlas_failed` and remains dirty so retries also report it rather than silently dropping text. Live RmlUi contexts share the font registry and must use the same font and text-layout service instances; equal backend IDs alone are insufficient. Different instances can be selected after all contexts close. Supply these resources through `RmlUi::FOptions` or the GUI backend options; do not replace them while contexts are alive.
 
+## 0.6.1 rendering, image & licensing updates
+
+- **External textures & image formats (`GUI-29`, `IMG-01/02`)**: RmlUi renders caller/extension-owned `Graphics::ITexture` meshes submitted through `FPaintContext::DrawTexture`, consumes host-decoded static SVG RGBA8 images via `FImageDecoder`, and drives multi-frame animated GIF display with `FAnimatedImagePlayer` idle-gated playback.
+- **2D transforms, inspection & notices (`GUI-17`, `GUI-25`, `REL-02`)**: 2D transform animations participate in inverse hit-testing; `gui-preview --inspect` captures read-only layout/focus/style snapshots; RmlUi SDK and `vs-rmlui` archives ship the full Unicode 17.0.0 copyright and license notice accompanying the embedded grapheme tables.
+
 <!-- docs-navigation -->
 
 ---

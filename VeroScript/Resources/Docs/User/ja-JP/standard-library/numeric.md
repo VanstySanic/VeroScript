@@ -2,6 +2,15 @@
 
 モジュール: `numeric.vs`
 
+```VeroScript
+import "numeric.vs";
+
+array<int> values = {2, 3, 5};
+int with_initial = std::numeric::accumulate(values, 10);
+int total = std::numeric::sum(values);
+double mean = std::numeric::average(values);
+```
+
 `std::numeric::accumulate(values, initial)` は明示的な初期値を受け取り、空の配列にも対応します。`sum` と `average` は空でない配列を必要とし、空入力ではアサーションになります。`average` は各要素を `double` に変換します。
 `average` は逐次平均を使用し、有限値の中間合計によるオーバーフローを避けます。結果には浮動小数点の丸めが適用されます。
 
@@ -31,6 +40,8 @@ std::rational r = std::rational(1, 3) + std::rational(1, 6);
 assert(r.to_string() == "1/2");
 assert(r.to_decimal(4) == "0.5000");
 ```
+
+完全な実行可能サンプルは [numerics.vs](../../../../Scripts/examples/numerics.vs) を参照してください。
 
 <!-- docs-navigation -->
 

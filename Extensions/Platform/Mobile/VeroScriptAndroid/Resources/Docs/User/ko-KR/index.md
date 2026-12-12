@@ -34,6 +34,11 @@ Android는 전체 `VeroScriptEngine` 생성자의 마지막 `maxBufferBytes` / `
 
 Android는 `ExecutionBackend`, `jitBackendPath`, 애플리케이션이 만든 `AotPrograms` 카탈로그와 `aotProgramId`를 받습니다. 생성한 애플리케이션은 `executePackage`, 네이티브 초기화는 `VeroScriptAndroid.h`를 사용합니다. 카탈로그는 프로그램을 보유하며 생성 진입 코드는 정적으로 링크된 상태여야 합니다. ID에 함수 주소를 넣지 마세요.
 
+## 선택적 P2P, DataChannel 및 모바일 GUI SDK
+
+- **P2P 및 DataChannel (`MOBILE-01`)**: 선택적 Android P2P/DataChannel 모바일 SDK는 기본 Android SDK 및 Bytecode VM과 호환되는 2-ABI(`arm64-v8a` / `x86_64`) 16 KiB 정렬 네이티브 슬라이스를 제공합니다.
+- **모바일 GUI / RmlUi / SDL3 앱 (`MOBILE-03`)**: Android GUI 앱은 RmlUi/SDL3 모바일 네이티브 슬라이스와 Android `SDLActivity` Java 호스트 소스(`org.libsdl.app`)를 16 KiB 정렬 APK로 통합합니다. 크로스 빌드, 에뮬레이터 실행 및 실기기 실행 근거는 별도로 기록됩니다(`MOBILE-02`).
+
 <!-- docs-navigation -->
 
 ---

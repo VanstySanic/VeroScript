@@ -48,7 +48,7 @@ Le choix de la VM est indépendant de `ExecutionBackend` et du JIT. `FSessionOpt
 En plus des hôtes natifs C++, Android et iOS, l’intégration mobile est disponible pour d’autres langages hôtes :
 
 - **C# / MAUI** : [C# / MAUI sur Android et iOS](../../../../../../../Language/CSharp/Resources/Docs/User/fr-FR/mobile.md) (`VeroScript.CSharp` sur `net10.0-android` et `net10.0-ios`).
-- **Python** : [Python sur Android et iOS](../../../../../../../Language/Python/Resources/Docs/User/fr-FR/mobile.md) (SDK d’intégration mobile CPython 3.13/3.14).
+- **Python** : [Python sur Android et iOS](../../../../../../../Language/Python/Resources/Docs/User/fr-FR/mobile.md) (SDK d’intégration mobile CPython 3.13/3.14/3.15).
 - **JavaScript / TypeScript, Lua, Rust et Visual Basic** : [Adaptateurs de langage](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md) ([JavaScript](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md#typescript) via `veroscript-react-native`, [Lua](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md#lua) statique CMake, [Rust](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md#rust) `veroscript-sys` et [Visual Basic](../../../../../../../../Resources/Docs/User/fr-FR/toolchain/source-adapters.md#visual-basic) `net10.0-android` / `net10.0-ios`).
 - **Java** : Le SDK Java de bureau n’est pas une distribution mobile. Sur Android, utilisez [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/fr-FR/index.md) ; iOS ne dispose pas de JVM.
 

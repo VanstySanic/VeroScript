@@ -102,21 +102,23 @@ class LanguageDistributionTests(unittest.TestCase):
 				f'<version>{ver}</version></dependency></dependencies></project>\n',
 				encoding='utf-8',
 			)
-			self.assertIn('linux-x64', verify_language_artifact(pom, 'Java', ver))
+			self.assertEqual(verify_language_artifact(pom, 'Java', ver), ())
 			common = root / f'veroscript-java-{ver}.jar'
+			common_props = f'schemaVersion=1\nversion={ver}\nsourceIdentity=src-abc\ninteropAbi=0x00000102\nbridgeAbi=1\njniContract=1\n'
 			with zipfile.ZipFile(common, 'w') as jar:
 				jar.writestr('META-INF/LICENSE', b'MIT')
-				jar.writestr('META-INF/veroscript/sdk.properties', f'schemaVersion=1\nversion={ver}\nbridgeAbi=1\n')
-				jar.writestr('META-INF/veroscript/build.properties', f'version={ver}\n')
+				jar.writestr('META-INF/veroscript/sdk.properties', common_props)
+				jar.writestr('META-INF/veroscript/build.properties', f'version={ver}\njniContract=1\n')
 				jar.writestr('org/veroscript/VeroScriptRuntime.class', b'class')
 				jar.writestr('org/veroscript/assets/manifest.txt', b'hash stdlib/concurrent.vs\n')
 				jar.writestr('org/veroscript/assets/stdlib/concurrent.vs', b'fixture')
 				jar.writestr('org/veroscript/assets/localization/en-US/runtime.json', b'{}')
-			self.assertIn('win-x64', verify_language_artifact(common, 'Java', ver))
+			self.assertEqual(verify_language_artifact(common, 'Java', ver), ())
 			native_jar = root / f'veroscript-java-{ver}-linux-x64.jar'
 			with zipfile.ZipFile(native_jar, 'w') as jar:
 				jar.writestr('META-INF/LICENSE', b'MIT')
-				jar.writestr('org/veroscript/natives/linux-x64/native.properties', f'schemaVersion=1\nversion={ver}\ntarget=linux-x64\n')
+				jar.writestr('org/veroscript/natives/linux-x64/native.properties',
+					common_props + 'target=linux-x64\n')
 				jar.writestr('org/veroscript/natives/linux-x64/manifest.txt', b'hash libVeroScriptInterop.so\n')
 				jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptJava.so', elf('x64'))
 				jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptInterop.so', elf('x64'))
@@ -132,6 +134,141 @@ class LanguageDistributionTests(unittest.TestCase):
 					item.size, item.mode = len(data), mode
 					archive.addfile(item, io.BytesIO(data))
 			self.assertEqual(verify_language_artifact(tools_archive, 'Java', ver), ('linux-x64',))
+			from veroscript_language_distributions import verify_java_bundle
+			self.assertEqual(verify_java_bundle([common, native_jar, tools_archive], ver), ('linux-x64',))
+
+	def test_rel06_java_rejects_mismatched_metadata_missing_aot_and_unclassified_targets(self):
+		from veroscript_language_distributions import verify_java_bundle
+		ver = '0.5.1'
+		portable = list(portable_artifacts('Java', ver))
+		# Missing AOT tool archive for linux-x64 classifier must be rejected.
+		with self.assertRaisesRegex(ValueError, 'native AOT tool archive'):
+			verify_language_inventory('Java', ver, [*portable, f'veroscript-java-{ver}-linux-x64.jar'])
+		# Orphan AOT tool archive without JNI classifier must be rejected.
+		with self.assertRaisesRegex(ValueError, 'native host download'):
+			verify_language_inventory('Java', ver, [*portable, f'VeroScriptJavaTools-{ver}-linux-x64.tar.gz'])
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			common_props = f'schemaVersion=1\nversion={ver}\nsourceIdentity=src-good\ninteropAbi=0x00000102\nbridgeAbi=1\njniContract=1\n'
+			common = root / f'veroscript-java-{ver}.jar'
+			with zipfile.ZipFile(common, 'w') as jar:
+				jar.writestr('META-INF/LICENSE', b'MIT')
+				jar.writestr('META-INF/veroscript/sdk.properties', common_props)
+				jar.writestr('META-INF/veroscript/build.properties', f'version={ver}\njniContract=1\n')
+				jar.writestr('org/veroscript/VeroScriptRuntime.class', b'class')
+				jar.writestr('org/veroscript/assets/manifest.txt', b'hash stdlib/concurrent.vs\n')
+				jar.writestr('org/veroscript/assets/stdlib/concurrent.vs', b'fixture')
+				jar.writestr('org/veroscript/assets/localization/en-US/runtime.json', b'{}')
+			tools = root / f'VeroScriptJavaTools-{ver}-linux-x64.tar.gz'
+			with tarfile.open(tools, 'w:gz') as archive:
+				for member, data, mode in ((f'VeroScriptJavaTools-{ver}-linux-x64/LICENSE', b'MIT', 0o644),
+						(f'VeroScriptJavaTools-{ver}-linux-x64/bin/VeroScriptJavaAotGenerate', elf('x64'), 0o755)):
+					item = tarfile.TarInfo(member)
+					item.size, item.mode = len(data), mode
+					archive.addfile(item, io.BytesIO(data))
+			for bad_key, bad_val in (
+				('sourceIdentity', 'src-other'),
+				('interopAbi', '0x00000101'),
+				('bridgeAbi', '2'),
+				('jniContract', '99'),
+			):
+				with self.subTest(mismatched=bad_key):
+					bad_props = common_props.replace(
+						f'{bad_key}={dict(line.split("=", 1) for line in common_props.splitlines())[bad_key]}',
+						f'{bad_key}={bad_val}',
+					)
+					native_jar = root / f'veroscript-java-{ver}-linux-x64.jar'
+					with zipfile.ZipFile(native_jar, 'w') as jar:
+						jar.writestr('META-INF/LICENSE', b'MIT')
+						jar.writestr('org/veroscript/natives/linux-x64/native.properties', bad_props + 'target=linux-x64\n')
+						jar.writestr('org/veroscript/natives/linux-x64/manifest.txt', b'hash libVeroScriptInterop.so\n')
+						jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptJava.so', elf('x64'))
+						jar.writestr('org/veroscript/natives/linux-x64/libVeroScriptInterop.so', elf('x64'))
+					with self.assertRaisesRegex(ValueError, bad_key):
+						verify_java_bundle([common, native_jar, tools], ver)
+
+	def test_rel04_desktop_language_verifier_rejects_ios_macho_and_android_elf(self):
+		from test_veroscript_mobile import elf as android_elf, macho as ios_macho
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			# iOS device and simulator arm64 Mach-O must NOT pass as macos-arm64 TypeScript AOT tool.
+			for plat in (2, 7):
+				bad_tool = root / f'VeroScriptTypeScriptTools-0.5.1-macos-arm64.tar.gz'
+				stem = 'VeroScriptTypeScriptTools-0.5.1-macos-arm64'
+				with tarfile.open(bad_tool, 'w:gz') as archive:
+					for member, data, mode in (
+						(f'{stem}/LICENSE', b'MIT', 0o644),
+						(f'{stem}/bin/VeroScriptTypeScriptAot', ios_macho(platform=plat), 0o755),
+					):
+						item = tarfile.TarInfo(member)
+						item.size, item.mode = len(data), mode
+						archive.addfile(item, io.BytesIO(data))
+				with self.assertRaisesRegex(ValueError, 'different host'):
+					verify_language_artifact(bad_tool, 'TypeScript', '0.5.1')
+			# Android arm64 ELF (with PT_NOTE Android ident) must NOT pass as linux-arm64 TypeScript AOT tool.
+			bad_linux = root / 'VeroScriptTypeScriptTools-0.5.1-linux-arm64.tar.gz'
+			stem = 'VeroScriptTypeScriptTools-0.5.1-linux-arm64'
+			with tarfile.open(bad_linux, 'w:gz') as archive:
+				for member, data, mode in (
+					(f'{stem}/LICENSE', b'MIT', 0o644),
+					(f'{stem}/bin/VeroScriptTypeScriptAot', android_elf(machine=183), 0o755),
+				):
+					item = tarfile.TarInfo(member)
+					item.size, item.mode = len(data), mode
+					archive.addfile(item, io.BytesIO(data))
+			with self.assertRaisesRegex(ValueError, 'different host'):
+				verify_language_artifact(bad_linux, 'TypeScript', '0.5.1')
+
+	def test_visualbasic_mobile_tfm_regex_accepts_integer_and_three_part_versions(self):
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			nupkg = root / 'VeroScript.VisualBasic.0.6.1.nupkg'
+			frameworks = ('net8.0', 'net9.0', 'net10.0-android35', 'net10.0-ios18.0.1')
+			groups = ''.join(
+				f'<group targetFramework="{fw}"><dependency id="VeroScript.CSharp" version="[0.6.1]" /></group>'
+				for fw in frameworks
+			)
+			nuspec = f'<package><metadata><id>VeroScript.VisualBasic</id><version>0.6.1</version><dependencies>{groups}</dependencies></metadata></package>'
+			with zipfile.ZipFile(nupkg, 'w') as archive:
+				archive.writestr('VeroScript.VisualBasic.nuspec', nuspec)
+				archive.writestr('LICENSE', 'MIT\n')
+				for fw in frameworks:
+					archive.writestr(f'lib/{fw}/VeroScriptVisualBasic.dll', b'MZ')
+			support = set(verify_language_artifact(nupkg, 'VisualBasic', '0.6.1'))
+			self.assertIn('android', support)
+			self.assertIn('ios', support)
+
+	def test_package_java_rejects_missing_aot_tool_directory_or_binary(self):
+		import importlib.util
+		from unittest.mock import patch
+		repo = Path(__file__).resolve().parents[4]
+		spec = importlib.util.spec_from_file_location(
+			'package_java', repo / 'Extensions/Language/Java/Resources/Tools/Packaging/package_java.py',
+		)
+		pkg_java = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(pkg_java)
+		with tempfile.TemporaryDirectory() as temporary:
+			root = Path(temporary)
+			build = root / 'build'
+			build.mkdir()
+			ver = '0.6.1'
+
+			def fake_install(cmd, check):
+				prefix = Path(cmd[cmd.index('--prefix') + 1])
+				if cmd[cmd.index('--component') + 1] != 'VeroScriptJava':
+					return
+				java_dir = prefix / 'java'
+				(java_dir / 'native').mkdir(parents=True, exist_ok=True)
+				with zipfile.ZipFile(java_dir / f'veroscript-java-{ver}.jar', 'w') as jar:
+					jar.writestr('META-INF/veroscript/build.properties', f'version={ver}\nsourceIdentity=abc\njniContract=1\n')
+				with zipfile.ZipFile(java_dir / f'veroscript-java-tools-{ver}.jar', 'w') as jar:
+					jar.writestr('org/veroscript/tools/JavaTools.class', b'class')
+				(java_dir / 'native/libVeroScriptJava.so').write_bytes(elf('x64'))
+				(java_dir / 'native/libVeroScriptInterop.so').write_bytes(elf('x64'))
+
+			with patch.object(pkg_java.subprocess, 'run', side_effect=fake_install):
+				with self.assertRaisesRegex(ValueError, 'VeroScriptJavaAotGenerate'):
+					pkg_java.package(build, root / 'out', 'linux-x64', 'Release', 'cmake', ver)
 
 
 class LanguagePublicationTests(unittest.TestCase):

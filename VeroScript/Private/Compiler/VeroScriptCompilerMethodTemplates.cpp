@@ -199,6 +199,13 @@ namespace VeroScript
 		{
 			OwnerIndex = static_cast<std::uint16_t>(-1);
 		}
+		std::vector<std::string> BoundConcreteTypes;
+		BoundConcreteTypes.reserve(Instance.Bindings.size());
+		for (const auto& Entry : Instance.Bindings)
+		{
+			BoundConcreteTypes.push_back(Entry.second);
+		}
+		const FNativeTypeArgumentScope NativeArguments(*this, BoundConcreteTypes, Instance.ModulePath);
 		const auto PreviousBindings = ActiveTypeSubst;
 		const auto PreviousInterface = CurrentInterfaceOwnerLinkage;
 		ActiveTypeSubst = Instance.Bindings;

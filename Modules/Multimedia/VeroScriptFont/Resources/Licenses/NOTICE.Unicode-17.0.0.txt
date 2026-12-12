@@ -1,0 +1,19 @@
+Unicode Character Database (UCD) 17.0.0 Notice
+
+VeroScriptFont embeds a generated grapheme-cluster property table derived from
+Unicode 17.0.0 UCD data files:
+- GraphemeBreakProperty.txt
+- emoji-data.txt
+- DerivedCoreProperties.txt
+
+The source tree also includes the Unicode 17.0.0 UCD test corpus:
+- Modules/Multimedia/VeroScriptFont/Resources/Tests/GraphemeBreakTest.txt
+
+Copyright © 1991-2026 Unicode, Inc. All rights reserved.
+Distributed under the Unicode License v3 (SPDX-License-Identifier: Unicode-3.0).
+See LICENSE.Unicode-3.0.txt in this directory for the full license text.
+
+Any binary archive that statically links VeroScriptFont (including the Font SDK,
+RmlUi SDK, and vs-rmlui installable module package) redistributes the derived
+Unicode 17.0.0 grapheme data table and must preserve this notice and
+LICENSE.Unicode-3.0.txt.

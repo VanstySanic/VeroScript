@@ -18,6 +18,8 @@ Les règles communes d’installation des interfaces et de sélection des fourni
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/fr-FR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/fr-FR/index.md)
 
+En 0.6.1 (`NET-01`), les appels de script WebSocket (client, mise à niveau et reconnexion) utilisant `set_backend("auto")` résolvent `"auto"` vers l’identifiant réel du descripteur du fournisseur sélectionné dans la copie des options de l’appel, tout en conservant la correspondance d’ID explicite et la désactivation `"none"`.
+
 <!-- docs-navigation -->
 
 ---

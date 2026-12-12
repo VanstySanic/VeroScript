@@ -1,8 +1,8 @@
-# 注釈とソースメタデータ
+# アノテーションとソースメタデータ
 
-宣言の前に @Name または @Name(arguments) を置きます。読み込んだ拡張が動作を定義するまでは、注釈は説明用の情報です。値を保持する `std::attribute<T>` とは別の機能です。
+宣言の前に @Name または @Name(arguments) を置きます。読み込んだ拡張が動作を定義するまでは、アノテーションは説明用の情報です。値を保持する `std::attribute<T>` とは別の機能です。
 
-引数はフラグ、スカラーの種類、名前付き値、入れ子のグループを、重複した名前を含めて記述順に保持します。任意の実行式ではありません。重複を保持するには添字で列挙します。find_annotations は登録された照合規則に従い、find_arguments は引数名との完全一致で検索し、注釈名には @ が含まれます。
+引数はフラグ、スカラーの種類、名前付き値、入れ子のグループを、重複した名前を含めて記述順に保持します。任意の実行式ではありません。重複を保持するには添字で列挙します。find_annotations は登録された照合規則に従い、find_arguments は引数名との完全一致で検索し、アノテーション名には @ が含まれます。
 
 ```VeroScript
 /// Example metadata.
@@ -29,13 +29,18 @@ int main()
 
 [リフレクション](reflection.md) · [コメント](comments.md) · [std::compiler](../standard-library/compiler.md)
 
-## 注釈名の照合
+## アノテーション名の照合
 
-名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` と `raw_text()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。`has_annotation`、`find_annotations`、`matches_name` はいずれも先頭の `@` を省略できます。未登録の注釈は大文字と小文字を区別します。
+名前は既定で大文字と小文字を区別します。`annotation_definition.case_sensitive = false` を設定すると `@GuiWidget`、`@guiWidget`、`@GUIWIDGET` が同じ定義を参照します。処理器の購読、`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はこの規則に従います。`name()` と `raw_text()` は元の表記、`definition().name()` は登録名、`definition().case_sensitive()` は照合規則を返します。引数名とメタデータのキーは区別を維持します。未登録のアノテーションは大文字と小文字を区別します。
 
-## 列挙子および仮引数アノテーション（0.5.1）
+先頭の `@` プレフィックスの扱いはメソッドによって異なります。
 
-アノテーションは列挙子（`@Display Ready`）や、自由関数・メソッド・インターフェース・コンストラクター・演算子・ジェネリック宣言の仮引数前置アノテーション（`@Tag`、`@Tag()`、`@Tag(...)`、`Tag(...)`）にも付与できます。`has_annotation`、`find_annotations`、`annotation_info.matches_name(name)` はいずれも先頭の `@` プレフィックスを省略可能です。
+- `has_annotation(name)` は先頭の `@` を省略できます（例: `has_annotation("@GuiWidget")` と `has_annotation("GuiWidget")` の両方が `@GuiWidget` に一致します）。
+- `find_annotations(name)` と `annotation_info.matches_name(name)` は保存されている `@` プレフィックスの有無と一致させる必要があります。`@` 付きで保存された `@GuiWidget` に対して、`case_sensitive = false` の場合 `find_annotations("@guiwidget")` や `matches_name("@gUIwIDGET")` は一致しますが、`find_annotations("guiwidget")` は空配列を返します。`@` なしで登録されたマクロ形式アノテーション（`guimeta(...)` など）は `@` なしで照合します。
+
+## 列挙子および仮引数アノテーション
+
+アノテーションは列挙子（`@Display Ready`）や、自由関数・メソッド・インターフェース・コンストラクター・演算子・ジェネリック宣言の仮引数前置アノテーション（`@Tag`、`@Tag()`、`@Tag(...)`、`Tag(...)`）にも付与できます。
 
 <!-- docs-navigation -->
 

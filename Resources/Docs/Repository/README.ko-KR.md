@@ -31,7 +31,7 @@ VeroScript는 아직 개발 초기 단계이며, 새 버전에는 이전 버전�
 
 ## 문서
 
-[통합 개요](../Overview/ko-KR/index.md) · [사용자 안내](../User/ko-KR/index.md) · [튜토리얼](../Tutorials/ko-KR/index.md) · [예제](../../../VeroScript/Resources/Scripts/examples/README.md) · [개발자 안내](../Developer/ko-KR/index.md) · [문서 색인](../README.md) · [릴리스 노트](../Releases/ko-KR/index.md)
+[통합 개요](../Overview/ko-KR/index.md) · [사용자 안내](../User/ko-KR/index.md) · [튜토리얼](../Tutorials/ko-KR/index.md) · [예제](../../../VeroScript/Resources/Scripts/examples/README.md) · [개발자 안내](../Developer/ko-KR/index.md) · [문서 색인](../README.md) · [릴리스 노트](../Releases/ko-KR/index.md) · [VeroScript 0.6.1](../Releases/ko-KR/0.6.1.md)
 
 ## 저장소
 

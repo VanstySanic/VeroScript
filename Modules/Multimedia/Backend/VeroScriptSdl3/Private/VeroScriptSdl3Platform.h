@@ -4,9 +4,20 @@
 #pragma once
 
 #include "VeroScriptSdl3Runtime.h"
+#include <deque>
+#include <functional>
 
 namespace VeroScript::Sdl3
 {
+	class FWin32MenuBar;
+
+	struct FMenuActivationQueue
+	{
+		std::mutex Mutex;
+		std::deque<Platform::FMenuActivation> Activations;
+		std::atomic<bool> bAlive{true};
+	};
+
 	SDL_Window* CreateNativeWindow(const Platform::FWindowOptions&, SDL_WindowFlags, std::string&);
 	struct FWindowRetirement final : FRetirement
 	{
@@ -15,6 +26,7 @@ namespace VeroScript::Sdl3
 		std::uint64_t WindowId = 0;
 		SDL_WindowID NativeId = 0;
 		SDL_Cursor* Cursor = nullptr;
+		std::shared_ptr<FWin32MenuBar> MenuBar;
 		std::shared_ptr<const void> HostOwner;
 		bool bBorrowed = false;
 		bool bCaptureRequested = false;
@@ -32,6 +44,7 @@ namespace VeroScript::Sdl3
 		void OnDialogFinished() noexcept;
 
 		std::shared_ptr<FRuntime> Runtime;
+		std::shared_ptr<FMenuActivationQueue> MenuQueue;
 		std::unique_ptr<FWindowRetirement> Retirement;
 		std::mutex RetirementTransferMutex;
 		std::uint64_t Id;
@@ -66,6 +79,13 @@ namespace VeroScript::Sdl3
 		bool SetCursor(Platform::ECursor Cursor, bool bVisible, std::string& Error) override;
 		bool SetMouseCapture(bool bEnabled, std::string& Error) override;
 		bool HasMouseCapture() const noexcept override;
+		bool GetWindowState(Platform::EWindowState& Result, std::string& Error) const override;
+		bool Maximize(std::string& Error) override;
+		bool Restore(std::string& Error) override;
+		bool SetFullscreen(bool bFullscreen, std::string& Error) override;
+		bool GetDisplayScale(double& Scale, std::string& Error) const override;
+		bool SetMenuBar(const std::vector<Platform::FMenuItem>& Items, std::string& Error) override;
+		bool ClearMenuBar(std::string& Error) override;
 		//~ End Platform::IWindow Interface
 
 		explicit FWindow(std::shared_ptr<FWindowState> State);

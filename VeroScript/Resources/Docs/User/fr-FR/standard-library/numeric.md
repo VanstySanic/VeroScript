@@ -2,6 +2,15 @@
 
 Fichier du module : `numeric.vs`
 
+```VeroScript
+import "numeric.vs";
+
+array<int> values = {2, 3, 5};
+int with_initial = std::numeric::accumulate(values, 10);
+int total = std::numeric::sum(values);
+double mean = std::numeric::average(values);
+```
+
 `std::numeric::accumulate(values, initial)` accepte une valeur initiale explicite et fonctionne avec un tableau vide. `sum` et `average` nécessitent un tableau non vide et déclenchent une assertion sinon. `average` convertit chaque élément en `double`.
 `average` utilise une moyenne progressive pour éviter le débordement d’une somme intermédiaire de valeurs finies ; le résultat reste soumis à l’arrondi flottant.
 
@@ -31,6 +40,8 @@ std::rational r = std::rational(1, 3) + std::rational(1, 6);
 assert(r.to_string() == "1/2");
 assert(r.to_decimal(4) == "0.5000");
 ```
+
+Consultez l'exemple complet exécutable dans [numerics.vs](../../../../Scripts/examples/numerics.vs).
 
 <!-- docs-navigation -->
 

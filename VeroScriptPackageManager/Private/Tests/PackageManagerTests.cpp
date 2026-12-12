@@ -12,6 +12,7 @@
 #include "VeroScriptNativeExtension.h"
 #include "VeroScriptNativeExtensionLoader.h"
 #include "VeroScriptPackage.h"
+#include "VeroScriptPackageContracts.h"
 #include "VeroScriptPackageManager.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptVm.h"
@@ -547,7 +548,8 @@ namespace
 		}
 
 		Distribution["version"] = "1.0.0";
-		Distribution["requires"]["features"] = J::array({J{{"id", "veroscript.package-manager"}, {"version", "=0.5.1"}}});
+		Distribution["requires"]["features"] = J::array({J{{"id", "veroscript.package-manager"},
+		    {"version", std::string("=") + PackageManagerCapabilityVersion}}});
 		const auto Artifacts = Root / "contracts-registry";
 		Registry->Add(Artifacts, Distribution);
 		Distribution["version"] = "2.0.0";
@@ -575,7 +577,7 @@ namespace
 		const auto Online = SelectProject("contracts-online");
 		Request.Arguments = {"capability-lib"};
 		const bool Installed = Manager.Execute(Request, Result, Error) && SelectedCompatible();
-		Expect(Installed, "online install selects the package matching capability 0.5.1");
+		Expect(Installed, std::string("online install selects the package matching capability ") + PackageManagerCapabilityVersion);
 		if (Installed)
 		{
 			const auto Lock = Online / "veroscript.lock";

@@ -10,9 +10,9 @@ GUI 任务使用同版本基础扩展验证的 Runtime。遇到 Runtime 错误�
 
 编辑支持控件、属性、`bind:`／`on:`、枚举值和资源路径提示，悬停、大纲、折叠、匹配标签高亮和六／八位十六进制颜色编辑。原名及 Mark 别名区分大小写，`bind:`／`on:` 不需要声明 `xmlns`。VSWCSS 使用原生 GUI 支持的子集。结构提示为信息级别，最终正确性由原生编译器判定。内嵌脚本提供语法着色，不提供独立 GUI LSP 或表达式语义分析。
 
-内建提示已覆盖 ListView/ListItem、TreeView/TreeItem、TableView/TableColumn/TableRow、ComboBox、TabView/TabItem、Menu/MenuItem 和 Dialog，包括继承的属性与事件。SelectionColor / selection-color 支持标记颜色编辑，Popup Placement 提供 below、right、center 候选。运行时请使用来自兼容构建的 GUI 提供者、脚本库和原生组件。参见[GUI 框架](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/zh-CN/Reference/Framework.md)。
+内建提示覆盖全部 53 个内置 GUI 控件——包括 `ListView`/`ListItem`、`TreeView`/`TreeItem`、`TableView`/`TableColumn`/`TableRow`/`TableGroupHeader`、`ComboBox`、`TabView`/`TabItem`、`Menu`/`MenuItem`、`Dialog`、`ImagePreview`、`FormField`、`DatePicker`、`TimePicker`、`ColorPicker`、`RichText`、`ToolBar`、`StatusBar`、`DockPanel` 和 `DockWorkspace`——以及继承的属性与事件。SelectionColor / selection-color 支持标记颜色编辑，Popup Placement 提供 below、right、center 候选。运行时请使用来自兼容构建的 GUI 提供者、脚本库和原生组件。参见[GUI 框架](../../../../../../../../Modules/Multimedia/VeroScriptGui/Resources/Docs/User/zh-CN/Reference/Framework.md)。
 
-使用 **VeroScript GUI：检查 GUI、编译 GUI 应用、预览 GUI、选择 GUI 入口、显示 GUI 输出** 命令。预览启动原生应用。通过主插件的 `veroscript.runtimePath` 选择启用了 GUI 和 GUI 脚本的匹配 Runtime，并准备应用需要的原生提供者。单纯编辑不会启动原生进程。
+使用 **VeroScript GUI：检查 GUI、编译 GUI 应用、预览 GUI、选择 GUI 入口、显示 GUI 输出** 命令。预览启动原生应用；配套 Runtime 支持用于只读检视快照的 `gui-preview --inspect` 以及无需重编译脚本的外部 `.vswcss` 样式热重载。通过主插件的 `veroscript.runtimePath` 选择启用了 GUI 和 GUI 脚本的匹配 Runtime，并准备应用需要的原生提供者。单纯编辑不会启动原生进程。
 
 显式 GUI 命令在冷启动时可能编译完整框架，耗时可超过一分钟。任务异步运行，可按需使用 VS Code 的任务控制停止。
 

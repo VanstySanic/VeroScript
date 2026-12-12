@@ -125,7 +125,7 @@ public:
 
 `identity<int>`, `box.echo<string>`, static 메서드 참조는 callable을 만듭니다. 명시적 fn 대상 시그니처도 추론을 돕습니다. 동적 문자열 이름은 열린 메서드 템플릿을 자동 구체화하지 않습니다. 클래스 외부 정의는 각 owner와 메서드에 template 헤더를 사용하고 위치로 대응하며 기본값을 반복하지 않습니다.
 
-`method_templates.vs`, `value_template_parameters.vs`, `template_methods_main.vs`를 참조하세요. Core VM/Mixed/JIT 또는 Core AOT를 사용합니다. 독립 소스 내보내기는 지원하지 않는 템플릿을 출력 전에 진단합니다. 컴파일된 라이브러리는 원본 소스 없이 새로운 인수를 쓸 수 있도록 열린 선언을 보존합니다. 리플렉션 조회만으로 실행 본문을 만들지 않습니다.
+[method_templates.vs](../../../../Scripts/examples/method_templates.vs), [value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs), [template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs)를 참조하세요. Core VM/Mixed/JIT 또는 Core AOT를 사용합니다. 독립 소스 내보내기는 지원하지 않는 템플릿을 출력 전에 진단합니다. 컴파일된 라이브러리는 원본 소스 없이 새로운 인수를 쓸 수 있도록 열린 선언을 보존합니다. 리플렉션 조회만으로 실행 본문을 만들지 않습니다.
 
 <!-- docs-navigation -->
 

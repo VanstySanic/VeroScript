@@ -142,6 +142,28 @@ int main()
 條件為真時會繼續執行且不產生輸出。條件為假時會報告執行階段錯誤並停止目前執行；它不是腳本
 例外，因此不能由 `catch (...)` 處理。
 
+## 第 7 步：先宣告後賦值（確定賦值）
+
+明確型別的可變區域變數可以省略初始化運算式，只要在首次讀取之前每條控制流程路徑都為其賦值即可：
+
+```VeroScript
+int select_grade(int total)
+{
+	int tier;
+	if (total >= 15)
+	{
+		tier = 1;
+	}
+	else
+	{
+		tier = 2;
+	}
+	return tier; // 合法：兩條分支皆為 tier 賦值
+}
+```
+
+若任一分支未給 `tier` 賦值便讀取（例如省略 `else` 後直接回傳 `tier`），編譯階段會報確定賦值錯誤。`const`、`auto` 與參考區域變數在宣告時仍必須初始化。常數分支與結構體首次賦值建構的完整範例見 [`examples/definite_assignment.vs`](../../../../../VeroScript/Resources/Scripts/examples/definite_assignment.vs)。
+
 ## 你已經用到的控制流概念
 
 - `if`：根據條件選擇一條路徑。

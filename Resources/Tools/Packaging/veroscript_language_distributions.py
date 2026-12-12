@@ -21,6 +21,7 @@ _INTEROP_NAMES = {'windows': 'VeroScriptInterop.dll', 'linux': 'libVeroScriptInt
 	'macos': 'libVeroScriptInterop.dylib'}
 _JAVA_JNI_NAMES = {'windows': 'VeroScriptJava.dll', 'linux': 'libVeroScriptJava.so',
 	'macos': 'libVeroScriptJava.dylib'}
+JAVA_SHARED_METADATA_KEYS = ('schemaVersion', 'version', 'sourceIdentity', 'interopAbi', 'bridgeAbi', 'jniContract')
 
 
 def _properties(data: bytes) -> dict[str, str]:
@@ -96,6 +97,8 @@ def language_support(filename, business, version):
 			if filename == f'VeroScriptLuaMobileSDK-{version}-{target}.zip':
 				return (target,)
 	if filename in portable_artifacts(business, version):
+		if business == 'Java':
+			return ()
 		if business in ('Rust', 'VisualBasic'):
 			return tuple(sorted((*NATIVE_TARGETS, *MOBILE_TARGETS)))
 		return tuple(sorted(NATIVE_TARGETS))
@@ -105,8 +108,37 @@ def language_support(filename, business, version):
 	raise ValueError('Invalid language distribution filename/version: ' + filename)
 
 
+def visualbasic_package_targets(path: Path, entries: dict | None = None) -> tuple[str, ...]:
+	"""Derive supported desktop/mobile targets strictly from the package's actual TFMs."""
+	from veroscript_release import archive_entries
+	if entries is None:
+		entries = archive_entries(path, max_entry_bytes=128 * 1024)
+	nuspecs = [data for name, (data, _) in entries.items() if name.endswith('.nuspec') and '/' not in name]
+	if len(nuspecs) != 1:
+		raise ValueError('Expected exactly one Visual Basic NuGet metadata document: ' + path.name)
+	meta = ET.fromstring(nuspecs[0])
+	values = {node.tag.split('}')[-1]: node.text for node in meta.iter()}
+	if (values.get('id') or '').endswith('.VisualBasicTools'):
+		return tuple(sorted(NATIVE_TARGETS))
+	frameworks = {name.split('/')[1] for name in entries if name.startswith('lib/') and len(name.split('/')) > 2}
+	if not frameworks:
+		frameworks = {node.get('targetFramework', '') for node in meta.iter()
+			if node.tag.split('}')[-1] == 'group' and node.get('targetFramework')}
+	targets = set(NATIVE_TARGETS) if any('android' not in fw and 'ios' not in fw for fw in frameworks) else set()
+	for mobile in ('android', 'ios'):
+		if any(mobile in fw for fw in frameworks):
+			targets.add(mobile)
+	if not targets:
+		raise ValueError('Visual Basic NuGet package has no declared supported framework: ' + path.name)
+	return tuple(sorted(targets))
+
+
 def interop_member(filename, business, version):
 	if business not in ('JavaScript', 'Lua', 'Java'):
+		return None
+	if business == 'JavaScript' and filename == f'veroscript-react-native-{version}.tgz':
+		return None
+	if business == 'Lua' and filename.startswith('VeroScriptLuaMobileSDK-'):
 		return None
 	if business == 'Java':
 		support = language_support(filename, business, version)
@@ -116,6 +148,8 @@ def interop_member(filename, business, version):
 			return f'org/veroscript/natives/{target}/{library}'
 		return None
 	target, = language_support(filename, business, version)
+	if target not in NATIVE_TARGETS:
+		return None
 	library = _INTEROP_NAMES[NATIVE_TARGETS[target][0]]
 	if business == 'JavaScript':
 		return f'package/{library}'
@@ -134,13 +168,8 @@ def verify_language_artifact(path, business, version, *, repo=None):
 	target = support[0] if len(support) == 1 else None
 	identity = NATIVE_TARGETS.get(target) if target else None
 	if business == 'Lua' and target in MOBILE_TARGETS:
-		entries = archive_entries(path, max_entry_bytes=128 * 1024)
-		if not entries:
-			raise ValueError('Empty mobile Lua distribution: ' + path.name)
-		blocked = {'.git', '.tmp', '__pycache__', 'node_modules', '.pytest_cache', '.venv'}
-		if any(blocked.intersection(name.split('/')) for name in entries):
-			raise ValueError('Temporary content in mobile Lua distribution: ' + path.name)
-		verify_functional_payload(entries)
+		from veroscript_mobile_release import verify_lua_mobile_sdk
+		verify_lua_mobile_sdk(path, target, version)
 		return support
 	if business == 'Java' and path.suffix == '.pom':
 		document = ET.fromstring(path.read_bytes())
@@ -241,8 +270,18 @@ def verify_language_artifact(path, business, version, *, repo=None):
 					'VeroScript.VisualBasicFrontend': 'VeroScript.CSharpFrontend',
 					'VeroScript.VisualBasicBindGen': 'VeroScript.CSharpBindGen'}.get(values['id'])
 				groups = [node for node in meta.iter() if node.tag.split('}')[-1] == 'group']
-				frameworks = {'net8.0', 'net9.0'}
-				if {group.get('targetFramework') for group in groups} != frameworks or len(groups) != len(frameworks):
+				group_frameworks = [group.get('targetFramework') for group in groups]
+				if len(group_frameworks) != len(set(group_frameworks)):
+					raise ValueError('Duplicate Visual Basic NuGet framework metadata')
+				actual_frameworks = set(group_frameworks)
+				desktop_frameworks = {'net8.0', 'net9.0'}
+				extra_frameworks = actual_frameworks - desktop_frameworks
+				android_frameworks = {fw for fw in extra_frameworks if isinstance(fw, str) and re.fullmatch(r'net10\.0-android(?:\d+(?:\.\d+)*)?', fw)}
+				ios_frameworks = {fw for fw in extra_frameworks if isinstance(fw, str) and re.fullmatch(r'net10\.0-ios(?:\d+(?:\.\d+)*)?', fw)}
+				valid_mobile_combo = (values['id'] == 'VeroScript.VisualBasic'
+					and len(android_frameworks) == 1 and len(ios_frameworks) == 1
+					and extra_frameworks == (android_frameworks | ios_frameworks))
+				if not desktop_frameworks.issubset(actual_frameworks) or (extra_frameworks and not valid_mobile_combo):
 					raise ValueError('Missing Visual Basic NuGet framework metadata')
 				for group in groups:
 					framework = group.get('targetFramework')
@@ -252,13 +291,16 @@ def verify_language_artifact(path, business, version, *, repo=None):
 						if (node.get('id') or '').startswith('VeroScript.CSharp')}
 					if expected is not None and pins != {expected: f'[{version}]'}:
 						raise ValueError('Visual Basic NuGet requires the exact matching C# SDK')
+		return visualbasic_package_targets(path, entries)
 	elif business == 'Java' and path.suffix == '.jar':
 		license_file('META-INF/LICENSE')
 		if target is not None:
 			prefix = f'org/veroscript/natives/{target}/'
 			require(prefix + 'native.properties', prefix + 'manifest.txt')
 			meta = _properties(entries[prefix + 'native.properties'][0])
-			if meta.get('version') != version or meta.get('target') != target or meta.get('schemaVersion') != '1':
+			if (meta.get('version') != version or meta.get('target') != target or meta.get('schemaVersion') != '1'
+					or meta.get('bridgeAbi') != '1'
+					or any(not (meta.get(key) or '').strip() for key in ('sourceIdentity', 'interopAbi', 'jniContract'))):
 				raise ValueError('Invalid Java native classifier metadata: ' + path.name)
 			native(prefix + _JAVA_JNI_NAMES[identity[0]])
 			native(interop_member(path.name, business, version))
@@ -267,7 +309,8 @@ def verify_language_artifact(path, business, version, *, repo=None):
 				'org/veroscript/VeroScriptRuntime.class', 'org/veroscript/assets/manifest.txt',
 				'org/veroscript/assets/stdlib/concurrent.vs', 'org/veroscript/assets/localization/en-US/runtime.json')
 			meta = _properties(entries['META-INF/veroscript/sdk.properties'][0])
-			if meta.get('version') != version or meta.get('schemaVersion') != '1' or meta.get('bridgeAbi') != '1':
+			if (meta.get('version') != version or meta.get('schemaVersion') != '1' or meta.get('bridgeAbi') != '1'
+					or any(not (meta.get(key) or '').strip() for key in ('sourceIdentity', 'interopAbi', 'jniContract'))):
 				raise ValueError('Invalid Java SDK JAR metadata: ' + path.name)
 		elif path.name == f'veroscript-java-tools-{version}.jar':
 			require('org/veroscript/tools/JavaTools.class', 'org/veroscript/frontend/JavaFrontend.class',
@@ -282,6 +325,16 @@ def verify_language_artifact(path, business, version, *, repo=None):
 		package = tomllib.loads(entries[prefix + 'Cargo.toml'][0].decode('utf-8'))['package']
 		if path.name != f"{package['name']}-{package['version']}.crate" or package.get('license') != 'MIT':
 			raise ValueError('Invalid Cargo package ecosystem metadata')
+		crate_name = package['name']
+		required_sources = {
+			'veroscript': ('src/lib.rs',),
+			'veroscript-sys': ('src/lib.rs', 'build.rs'),
+			'veroscript-rust-tools': ('src/lib.rs', 'src/main.rs'),
+		}.get(crate_name)
+		if required_sources is not None:
+			require(*(prefix + member for member in required_sources))
+		elif not any(name.startswith(prefix + 'src/') and name.endswith('.rs') and entries[name][0] for name in entries):
+			raise ValueError('Rust crate is missing source files: ' + path.name)
 	else:
 		prefix = path.name.removesuffix('.tar.gz').removesuffix('.zip') + '/'
 		rooted(prefix)
@@ -318,14 +371,75 @@ def verify_language_artifact(path, business, version, *, repo=None):
 	return support
 
 
-def verify_language_inventory(business, version, filenames):
+def verify_java_bundle(paths, version) -> tuple[str, ...]:
+	"""Validate Java common + JNI classifier metadata consistency and matching native AOT tool archives."""
+	from veroscript_release import archive_entries
+	by_name = {Path(path).name: Path(path) for path in paths}
+	common_name = f'veroscript-java-{version}.jar'
+	if common_name not in by_name:
+		raise ValueError('Missing Java common SDK JAR: ' + common_name)
+	common_entries = archive_entries(by_name[common_name], max_entry_bytes=128 * 1024)
+	if 'META-INF/veroscript/sdk.properties' not in common_entries:
+		raise ValueError('Missing Java common sdk.properties: ' + common_name)
+	common_meta = _properties(common_entries['META-INF/veroscript/sdk.properties'][0])
+	classifier_targets = set()
+	aot_targets = set()
+	for target in NATIVE_TARGETS:
+		jar_name = f'veroscript-java-{version}-{target}.jar'
+		suffix = '.zip' if target.startswith('win-') else '.tar.gz'
+		aot_name = f'VeroScriptJavaTools-{version}-{target}{suffix}'
+		if jar_name in by_name:
+			classifier_targets.add(target)
+			entries = archive_entries(by_name[jar_name], max_entry_bytes=128 * 1024)
+			prop_path = f'org/veroscript/natives/{target}/native.properties'
+			if prop_path not in entries:
+				raise ValueError('Missing Java native classifier metadata: ' + jar_name)
+			native_meta = _properties(entries[prop_path][0])
+			for key in JAVA_SHARED_METADATA_KEYS:
+				expected = (common_meta.get(key) or '').strip()
+				actual = (native_meta.get(key) or '').strip()
+				if not expected or actual != expected:
+					raise ValueError(f'Java common and {target} classifier JARs disagree on {key}')
+		if aot_name in by_name:
+			aot_targets.add(target)
+	if not classifier_targets:
+		raise ValueError('Missing a qualified native host download for Java')
+	if classifier_targets != aot_targets:
+		missing_aot = sorted(classifier_targets - aot_targets)
+		missing_jni = sorted(aot_targets - classifier_targets)
+		raise ValueError(
+			f'Java native JNI classifiers and AOT tool archives must match per target '
+			f'(missing AOT: {missing_aot}, missing JNI: {missing_jni})'
+		)
+	return tuple(sorted(classifier_targets))
+
+
+def verify_language_inventory(business, version, filenames, *, scope='any'):
 	names = set(filenames)
+	if business not in LANGUAGE_DISTRIBUTIONS:
+		raise ValueError('Missing ecosystem downloads for ' + business)
+	if scope in MOBILE_TARGETS:
+		from veroscript_mobile_release import artifact_names, optional_artifact_names
+		expected = set(artifact_names(business, scope, version))
+		allowed = expected | set(optional_artifact_names(business, scope, version))
+		if not expected.issubset(names) or not names.issubset(allowed):
+			raise ValueError(f'Invalid mobile ecosystem downloads for {business} ({scope})')
+		return
 	portable = set(portable_artifacts(business, version))
 	for name in names:
 		language_support(name, business, version)
-	if business not in LANGUAGE_DISTRIBUTIONS or not portable.issubset(names):
+	if not portable.issubset(names):
 		raise ValueError('Missing ecosystem downloads for ' + business)
-	if business in ('JavaScript', 'Lua', 'TypeScript', 'Java') and not names - portable:
+	if business == 'Java':
+		classifier_targets = {t for t in NATIVE_TARGETS if f'veroscript-java-{version}-{t}.jar' in names}
+		aot_targets = {t for t in NATIVE_TARGETS
+			if f'VeroScriptJavaTools-{version}-{t}{".zip" if t.startswith("win-") else ".tar.gz"}' in names}
+		if not classifier_targets:
+			raise ValueError('Missing a qualified native host download for Java')
+		if classifier_targets != aot_targets:
+			raise ValueError('Java requires both native JNI classifier JAR and native AOT tool archive for each target')
+		return
+	if business in ('JavaScript', 'Lua', 'TypeScript') and not names - portable:
 		raise ValueError('Missing a qualified native host download for ' + business)
 
 

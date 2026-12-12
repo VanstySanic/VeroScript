@@ -5,6 +5,7 @@
 
 #include "VeroScriptInterop.h"
 
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -137,6 +138,8 @@ namespace VeroScript::Mobile::Js
 		uint64_t CreateSession(const FSessionConfig& Config, std::string& OutError);
 		bool DestroySession(uint64_t SessionId, std::string& OutError);
 		void DestroyAllSessions();
+		void DrainPendingDestroys();
+		size_t PendingDestroyCount() const;
 
 		bool LoadSource(uint64_t SessionId, const std::string& Source, const std::string& FileLabel,
 			FRunResult& OutResult, std::string& OutError);
@@ -158,9 +161,11 @@ namespace VeroScript::Mobile::Js
 
 		std::shared_ptr<FSessionRecord> AcquireSessionOnOwnerThread(
 			uint64_t SessionId, bool bEnterActiveCall, std::string& OutError);
+		void ReapPendingDestroysOnCurrentThread();
 
-		std::mutex Mutex;
+		mutable std::mutex Mutex;
 		uint64_t NextSessionId = 1;
 		std::unordered_map<uint64_t, std::shared_ptr<FSessionRecord>> Sessions;
+		std::vector<std::shared_ptr<FSessionRecord>> PendingOwnerDestroys;
 	};
 }

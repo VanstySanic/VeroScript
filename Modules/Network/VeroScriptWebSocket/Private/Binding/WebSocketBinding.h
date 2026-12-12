@@ -12,7 +12,7 @@ namespace VeroScript::NetworkBinding
 	{
 		Options.Service = BackendService<WebSocket::Backend::IService>(S, C,
 		    Server ? WebSocket::Backend::ServerServiceId : WebSocket::Backend::ClientServiceId,
-		    Options.BackendId, WebSocket::Backend::ContractId, Error);
+		    Options.BackendId, WebSocket::Backend::ContractId, Error, "0.1.1", &Options.BackendId);
 		if (!Options.Service)
 		{
 			throw std::runtime_error(Error);

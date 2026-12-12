@@ -18,6 +18,8 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ko-KR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ko-KR/index.md)
 
+0.6.1(`NET-01`)에서는 `set_backend("auto")`를 사용하는 스크립트 WebSocket 클라이언트/업그레이드/재연결 호출이 호출별 옵션 사본에서 `"auto"`를 선택된 공급자의 실제 디스크립터 ID로 해석하며, 명시적 ID 일치 검사와 `"none"` 비활성화 의미는 유지됩니다.
+
 <!-- docs-navigation -->
 
 ---

@@ -34,6 +34,11 @@ See [Experimental mobile embedding — Controlled native execution and static AO
 
 Android accepts `ExecutionBackend`, `jitBackendPath`, an application-created `AotPrograms` catalog and `aotProgramId`; use `executePackage` for generated applications. Native bootstrap uses `VeroScriptAndroid.h`. Catalogs retain their programs; generated entry code must remain statically linked, and IDs never contain function addresses.
 
+## Optional P2P, DataChannel, and Mobile GUI SDKs
+
+- **P2P & DataChannel (`MOBILE-01`)**: The optional Android P2P/DataChannel mobile SDK ships 2-ABI (`arm64-v8a` / `x86_64`) 16 KiB aligned native slices compatible with the base Android SDK and Bytecode VM.
+- **Mobile GUI / RmlUi / SDL3 App (`MOBILE-03`)**: Android GUI applications combine the RmlUi/SDL3 mobile native slices with the Android `SDLActivity` Java host sources (`org.libsdl.app`) in a 16 KiB page-aligned APK. Cross-build validation, emulator execution, and physical-device execution are tracked separately (`MOBILE-02`).
+
 <!-- docs-navigation -->
 
 ---

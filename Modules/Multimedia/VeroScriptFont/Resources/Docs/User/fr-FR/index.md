@@ -11,7 +11,7 @@ Passez explicitement ITextLayoutService en premier argument de FTextLayout::Crea
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -24,7 +24,12 @@ ShapeLine applique l’espacement une fois sur le dernier glyphe de chaque clust
 
 <a id="font-layout-boundaries"></a>
 
-La direction automatique suit le premier caractère fort du paragraphe ; un sens explicite fixe sa base. Les segments visuels suivent UAX #9 L1/L2 après retour à la ligne. `FTextLine` expose glyphes visuels, plages d’octets logiques et positions de curseur ; une frontière de direction peut avoir deux positions choisies par affinité. Les groupes invisibles de contrôle gardent leurs extrémités logiques sans glyphe ni espacement. Conservez texte du presse-papiers et offsets dans l’ordre logique. Les curseurs internes aux ligatures, la navigation complète par graphèmes, les retours et l’alignement restent à la charge de l’hôte.
+La direction automatique suit le premier caractère fort du paragraphe ; un sens explicite fixe sa base. Les segments visuels suivent UAX #9 L1/L2 après retour à la ligne. `FTextLine` expose glyphes visuels, plages d’octets logiques et positions de curseur ; une frontière de direction peut avoir deux positions choisies par affinité. Les groupes invisibles de contrôle gardent leurs extrémités logiques sans glyphe ni espacement. Conservez texte du presse-papiers et offsets dans l’ordre logique. Bien que `VeroScriptFontGrapheme.h` fournisse des requêtes O(1) de frontières de graphèmes UAX #29 (`FONT-01`), les curseurs internes aux ligatures, les retours à la ligne et l’alignement restent à la charge de l’hôte.
+
+## Frontières de graphèmes O(1) locales et notices Unicode 17.0.0 (0.6.1)
+
+- **Requêtes de graphèmes UAX #29 locales en O(1) (`FONT-01`)** : `VeroScriptFontGrapheme.h` expose `kGraphemeUnicodeVersion` (`"17.0.0"`), `FindGraphemeBoundaries`, `IsGraphemeBoundary`, `NextGraphemeBoundary`, `PrevGraphemeBoundary` et `SnapToGraphemeBoundary` avec fenêtres locales en O(1) sur de grands textes (jusqu’à 1 Mio). Pour des requêtes répétées sur un instantané UTF-8 fixe, `FGraphemeBoundaryIndex` fournit un index précalculé en O(log N).
+- **Notices de droit d’auteur et licence Unicode 17.0.0 (`REL-02`)** : Les archives sources et le SDK binaire Font contenant les tables de graphèmes Unicode 17.0.0 incluent la notice complète de droit d’auteur et de licence Unicode.
 
 <!-- docs-navigation -->
 

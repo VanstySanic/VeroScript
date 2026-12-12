@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from veroscript_paths import module_root, repository_root, module_route, source_route
 from veroscript_release import RELEASE_TARGETS, host_target, verify_release, version
-from veroscript_products import target_businesses, DISTRIBUTION_SCOPES
+from veroscript_products import ALL_BUSINESSES, DISTRIBUTION_SCOPES, locked_target_businesses, target_businesses
 from veroscript_business_release import verify_collection, require_business_layout
 
 def main():
@@ -16,6 +16,9 @@ def main():
 	parser.add_argument('--target', choices=DISTRIBUTION_SCOPES, help='Release target or shared distribution scope')
 	parser.add_argument("--repo-root", type=Path, default=repository_root())
 	parser.add_argument('--require-complete', action='store_true', help='Require every business supported by the selected target, with no partial products')
+	parser.add_argument('--require-business', choices=ALL_BUSINESSES, action='append', default=[], help='Lock an additional required optional business for this target')
+	parser.add_argument('--require-all-optional', action='store_true', help='Require all optional businesses supported by the selected target')
+	parser.add_argument('--require-qualified', action='store_true', help='Require passing target runtime qualification')
 	parser.add_argument('--check-source', action='store_true', help='Compare packaged public assets with the current repository')
 	parser.add_argument('--version', type=version, help='Require this actual version for each selected business')
 	args = parser.parse_args()
@@ -23,7 +26,10 @@ def main():
 	root = (args.release_directory or module_root(args.repo_root) / 'Release').resolve()
 	if (root / 'release-index.json').is_file():
 		index = verify_collection(root, target, args.repo_root.resolve() if args.check_source else None,
-								  require_complete=args.require_complete)
+								  require_complete=args.require_complete,
+								  required_businesses=args.require_business or None,
+								  include_optional=args.require_all_optional,
+								  require_qualified=args.require_qualified)
 		if args.version and any(ref['version'] != args.version for entry in index['businesses'].values() for ref in entry['manifests']):
 			raise ValueError('Requested version does not match an indexed business version')
 		print(f"Business release verified: {len(index['businesses'])} businesses, {target}")
@@ -44,8 +50,38 @@ def main():
 	if args.target and RELEASE_TARGETS[args.target] != (identity.get('platform'), identity.get('architecture')):
 		raise ValueError('Requested target does not match the release manifest')
 	partial = set(identity.get('partialBusinesses', []))
-	if args.require_complete and (not set(target_businesses(identity.get('target', target))).issubset(selected or ()) or partial):
-		raise ValueError('Incomplete publication: all release businesses are required without partial products')
+	candidate_target = identity.get('target', target)
+	selected_set = set(selected or ())
+	if args.require_complete or args.require_all_optional or args.require_business:
+		if args.require_all_optional or args.require_business:
+			required = locked_target_businesses(candidate_target, include_optional=args.require_all_optional,
+				extra_businesses=args.require_business)
+		else:
+			required = target_businesses(candidate_target)
+		missing = sorted(set(required) - selected_set)
+		if missing or partial:
+			raise ValueError(f'Incomplete publication: missing businesses for {candidate_target}: {", ".join(missing)}' if missing
+				else 'Incomplete publication: all release businesses are required without partial products')
+	if args.require_qualified:
+		from veroscript_qualification import bind_qualification, requires_target_runtime
+		required_for_qual = (locked_target_businesses(candidate_target, include_optional=args.require_all_optional,
+			extra_businesses=args.require_business) if (args.require_all_optional or args.require_business)
+			else target_businesses(candidate_target))
+		if not set(required_for_qual).issubset(selected_set) or partial:
+			raise ValueError(f'Unqualified candidate for {candidate_target}: incomplete or partial business selection')
+		qualifications = identity.get('businessQualifications')
+		if not isinstance(qualifications, dict):
+			raise ValueError(f'Unqualified candidate for {candidate_target}: missing businessQualifications')
+		for business in required_for_qual:
+			record = qualifications.get(business)
+			if record is None:
+				raise ValueError(f'Unqualified candidate for {candidate_target}: missing qualification for {business}')
+			bound = bind_qualification(record, [], target=candidate_target)
+			if (requires_target_runtime(business, candidate_target)
+					and bound['checks']['target-runtime']['status'] == 'not-applicable'):
+				raise ValueError(f'Unqualified candidate for {candidate_target}: {business} target-runtime cannot be not-applicable')
+			if bound['status'] != 'passed':
+				raise ValueError(f'Unqualified candidate for {candidate_target}: {business} qualification status is {bound["status"]}')
 	if partial and (not selected or not partial.issubset(selected)):
 		raise ValueError('Partial businesses must belong to the release selection')
 	manifest = verify_release(root, args.repo_root.resolve() if args.check_source else None,

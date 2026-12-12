@@ -11,7 +11,7 @@
 ## SDK と統合
 
 ```cmake
-find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 
@@ -19,6 +19,10 @@ target_link_libraries(app PRIVATE VeroScript::Stb)
 
 - [Image](../../../../../../VeroScriptImage/Resources/Docs/User/ja-JP/index.md) · [Font](../../../../../../VeroScriptFont/Resources/Docs/User/ja-JP/index.md)
 - [GUI](../../../../../../VeroScriptGui/Resources/Docs/User/ja-JP/index.md)
+
+## 有界アニメーション GIF デコード（0.6.1）
+
+`DecodeAnimated` は `FAnimatedDecodeOptions`（`MaxFrames`, `MaxTotalBytes`, `FrameOptions`）を適用しながら複数フレーム GIF を `Image::FDecodedAnimatedImage`（フレームごとのミリ秒遅延・ループ回数付きストレートアルファ sRGB RGBA8）へデコードします。単一フレームの `Decode` は引き続き先頭フレームを返します。
 
 <!-- docs-navigation -->
 

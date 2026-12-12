@@ -16,18 +16,21 @@ namespace VeroScript::Gui
 
 	bool FControlOptions::operator==(const FControlOptions &B) const noexcept
 	{
-		return Kind == B.Kind && bChecked == B.bChecked && bVertical == B.bVertical && bReadOnly == B.bReadOnly &&
+		return Kind == B.Kind && bChecked == B.bChecked && bIndeterminate == B.bIndeterminate &&
+		    bThreeState == B.bThreeState && bVertical == B.bVertical && bReadOnly == B.bReadOnly &&
 		    Value == B.Value && Minimum == B.Minimum && Maximum == B.Maximum && Step == B.Step &&
 		    ScrollX == B.ScrollX && ScrollY == B.ScrollY && PageSize == B.PageSize && Text == B.Text &&
-		    Placeholder == B.Placeholder && Columns == B.Columns && DividerSize == B.DividerSize &&
+		    Placeholder == B.Placeholder && Columns == B.Columns && ColumnTracks == B.ColumnTracks &&
+		    RowTracks == B.RowTracks && ResponsiveBreakpoints == B.ResponsiveBreakpoints &&
+		    ColumnSpan == B.ColumnSpan && RowSpan == B.RowSpan && DividerSize == B.DividerSize &&
 		    ChoiceKey == B.ChoiceKey && bOpen == B.bOpen && bDismissOnOutside == B.bDismissOnOutside &&
-		    bAutoOpen == B.bAutoOpen && OffsetX == B.OffsetX && OffsetY == B.OffsetY && Delay == B.Delay &&
+		    bAutoOpen == B.bAutoOpen && bOpenOnFocus == B.bOpenOnFocus && OffsetX == B.OffsetX && OffsetY == B.OffsetY && Delay == B.Delay &&
 		    bModal == B.bModal && bDismissOnEscape == B.bDismissOnEscape &&
 		    bMatchAnchorWidth == B.bMatchAnchorWidth && Placement == B.Placement &&
 		    bSelected == B.bSelected && bExpandable == B.bExpandable && bExpanded == B.bExpanded &&
 		    bItemIndicator == B.bItemIndicator &&
 		    PropertyValuesEqual(SelectionColor, B.SelectionColor) && ModalOrder == B.ModalOrder &&
-		    TabIndex == B.TabIndex && LabelFor == B.LabelFor;
+		    TabIndex == B.TabIndex && LabelFor == B.LabelFor && Description == B.Description;
 	}
 	bool IsTextControl(EControlKind Kind) noexcept
 	{
@@ -70,9 +73,160 @@ namespace VeroScript::Gui
 		const auto Result = FloatFormattingDetail::ToCharsGeneral(Buffer, Buffer + sizeof(Buffer), Value);
 		return std::string(Buffer, Result.ptr);
 	}
+	bool ParseGridTracks(std::string_view Spec, std::vector<FGridTrack> &Out, std::string &Error)
+	{
+		Error.clear();
+		Out.clear();
+		std::size_t Pos = 0;
+		while (Pos < Spec.size())
+		{
+			while (Pos < Spec.size() && (Spec[Pos] == ' ' || Spec[Pos] == '\t' || Spec[Pos] == '\n' || Spec[Pos] == '\r' || Spec[Pos] == ','))
+			{
+				++Pos;
+			}
+			if (Pos >= Spec.size())
+			{
+				break;
+			}
+			const std::size_t Begin = Pos;
+			while (Pos < Spec.size() && Spec[Pos] != ' ' && Spec[Pos] != '\t' && Spec[Pos] != '\n' && Spec[Pos] != '\r' && Spec[Pos] != ',')
+			{
+				++Pos;
+			}
+			const std::string_view Token = Spec.substr(Begin, Pos - Begin);
+			if (Token == "auto")
+			{
+				Out.push_back({EGridTrackUnit::Auto, 0.0});
+				continue;
+			}
+			if (Token.size() > 2 && Token.substr(Token.size() - 2) == "fr")
+			{
+				double Val = 0.0;
+				const auto NumStr = Token.substr(0, Token.size() - 2);
+				const auto Parsed = FloatParsingDetail::FromCharsDecimal(NumStr, Val);
+				if (Parsed.ec != std::errc() || Parsed.ptr != NumStr.data() + NumStr.size() || !std::isfinite(Val) || Val <= 0.0 || Val > 10000.0)
+				{
+					Error = "gui.invalid_grid_track: " + std::string(Token);
+					Out.clear();
+					return false;
+				}
+				Out.push_back({EGridTrackUnit::Fractional, Val});
+				continue;
+			}
+			std::string_view NumStr = Token;
+			if (Token.size() > 2 && Token.substr(Token.size() - 2) == "px")
+			{
+				NumStr = Token.substr(0, Token.size() - 2);
+			}
+			double Val = 0.0;
+			const auto Parsed = FloatParsingDetail::FromCharsDecimal(NumStr, Val);
+			if (Parsed.ec != std::errc() || Parsed.ptr != NumStr.data() + NumStr.size() || !std::isfinite(Val) || Val < 0.0 || Val > 16777216.0)
+			{
+				Error = "gui.invalid_grid_track: " + std::string(Token);
+				Out.clear();
+				return false;
+			}
+			Out.push_back({EGridTrackUnit::Pixel, Val});
+		}
+		if (Out.size() > 4096)
+		{
+			Error = "gui.invalid_grid_track: too many tracks";
+			Out.clear();
+			return false;
+		}
+		return true;
+	}
+
+	bool ParseGridBreakpoints(std::string_view Spec, std::vector<FGridBreakpoint> &Out, std::string &Error)
+	{
+		Error.clear();
+		Out.clear();
+		std::size_t Pos = 0;
+		while (Pos < Spec.size())
+		{
+			const std::size_t Semi = Spec.find(';', Pos);
+			const std::string_view Entry = Semi == std::string_view::npos ? Spec.substr(Pos) : Spec.substr(Pos, Semi - Pos);
+			Pos = Semi == std::string_view::npos ? Spec.size() : Semi + 1;
+			std::size_t Start = 0, End = Entry.size();
+			while (Start < End && (Entry[Start] == ' ' || Entry[Start] == '\t' || Entry[Start] == '\n' || Entry[Start] == '\r')) ++Start;
+			while (End > Start && (Entry[End - 1] == ' ' || Entry[End - 1] == '\t' || Entry[End - 1] == '\n' || Entry[End - 1] == '\r')) --End;
+			if (Start == End) continue;
+			const std::string_view Trimmed = Entry.substr(Start, End - Start);
+			const std::size_t Colon = Trimmed.find(':');
+			if (Colon == std::string_view::npos)
+			{
+				Error = "gui.invalid_grid_breakpoint: expected minWidth:tracks";
+				Out.clear();
+				return false;
+			}
+			std::string_view WidthToken = Trimmed.substr(0, Colon);
+			while (!WidthToken.empty() && (WidthToken.back() == ' ' || WidthToken.back() == '\t')) WidthToken.remove_suffix(1);
+			if (WidthToken.size() > 2 && WidthToken.substr(WidthToken.size() - 2) == "px")
+			{
+				WidthToken.remove_suffix(2);
+			}
+			double MinW = 0.0;
+			const auto ParsedW = FloatParsingDetail::FromCharsDecimal(WidthToken, MinW);
+			if (ParsedW.ec != std::errc() || ParsedW.ptr != WidthToken.data() + WidthToken.size() || !std::isfinite(MinW) || MinW < 0.0 || MinW > 16777216.0)
+			{
+				Error = "gui.invalid_grid_breakpoint: invalid minWidth";
+				Out.clear();
+				return false;
+			}
+			std::string_view Rest = Trimmed.substr(Colon + 1);
+			while (!Rest.empty() && (Rest.front() == ' ' || Rest.front() == '\t')) Rest.remove_prefix(1);
+			FGridBreakpoint Bp;
+			Bp.MinWidth = MinW;
+			std::int64_t ColCount = 0;
+			const auto ParsedCols = std::from_chars(Rest.data(), Rest.data() + Rest.size(), ColCount);
+			if (ParsedCols.ec == std::errc() && ParsedCols.ptr == Rest.data() + Rest.size() && ColCount >= 1 && ColCount <= 4096)
+			{
+				Bp.Columns = ColCount;
+			}
+			else
+			{
+				if (!ParseGridTracks(Rest, Bp.ColumnTracks, Error) || Bp.ColumnTracks.empty())
+				{
+					if (Error.empty()) Error = "gui.invalid_grid_breakpoint: empty tracks";
+					Out.clear();
+					return false;
+				}
+			}
+			Out.push_back(std::move(Bp));
+		}
+		std::sort(Out.begin(), Out.end(), [](const FGridBreakpoint &A, const FGridBreakpoint &B) { return A.MinWidth < B.MinWidth; });
+		return true;
+	}
+
 	bool ValidateControlOptions(const FControlOptions &V, std::string &Error)
 	{
 		Error.clear();
+		const auto ValidTrack = [](const FGridTrack &T)
+		{
+			if (T.Unit > EGridTrackUnit::Fractional || !std::isfinite(T.Value)) return false;
+			if (T.Unit == EGridTrackUnit::Fractional) return T.Value > 0.0 && T.Value <= 10000.0;
+			if (T.Unit == EGridTrackUnit::Pixel) return T.Value >= 0.0 && T.Value <= 16777216.0;
+			return true;
+		};
+		if (V.ColumnSpan < 1 || V.ColumnSpan > 64 || V.RowSpan < 1 || V.RowSpan > 64 ||
+		    V.ColumnTracks.size() > 4096 || V.RowTracks.size() > 4096 || V.ResponsiveBreakpoints.size() > 64 ||
+		    !std::all_of(V.ColumnTracks.begin(), V.ColumnTracks.end(), ValidTrack) ||
+		    !std::all_of(V.RowTracks.begin(), V.RowTracks.end(), ValidTrack))
+		{
+			Error = "gui.invalid_control_options";
+			return false;
+		}
+		for (const auto &Bp : V.ResponsiveBreakpoints)
+		{
+			if (!std::isfinite(Bp.MinWidth) || Bp.MinWidth < 0.0 || Bp.MinWidth > 16777216.0 ||
+			    Bp.Columns < 0 || Bp.Columns > 4096 || Bp.ColumnTracks.size() > 4096 ||
+			    (Bp.Columns == 0 && Bp.ColumnTracks.empty()) ||
+			    !std::all_of(Bp.ColumnTracks.begin(), Bp.ColumnTracks.end(), ValidTrack))
+			{
+				Error = "gui.invalid_control_options";
+				return false;
+			}
+		}
 		if (V.Kind > EControlKind::ToolTip || !std::isfinite(V.Minimum) || !std::isfinite(V.Maximum) ||
 		    !std::isfinite(V.Maximum - V.Minimum) || V.Maximum < V.Minimum || !std::isfinite(V.Value) ||
 		    !std::isfinite(V.Step) || V.Step < 0 || !std::isfinite(V.PageSize) || V.PageSize < 0 ||
@@ -86,7 +240,9 @@ namespace VeroScript::Gui
 		    V.Placement > FControlOptions::EPlacement::Center ||
 		    !Graphics::ValidateColor(V.SelectionColor, Error) ||
 		    (V.bModal && V.Kind != EControlKind::Popup) ||
-		    !ValidateGuiText(V.LabelFor) || V.LabelFor.size() > 1024)
+		    (V.Kind == EControlKind::ToggleSwitch && (V.bIndeterminate || V.bThreeState)) ||
+		    !ValidateGuiText(V.LabelFor) || V.LabelFor.size() > 1024 ||
+		    !ValidateGuiText(V.Description) || V.Description.size() > 4096)
 		{
 			Error = "gui.invalid_control_options";
 			return false;
@@ -232,6 +388,73 @@ namespace VeroScript::Gui
 		return Control;
 	}
 
+	bool FWidget::SetDescription(std::string Value, std::string &Error)
+	{
+		if (!Check(Error, true))
+		{
+			return false;
+		}
+		auto Options = Control;
+		Options.Description = std::move(Value);
+		return SetControlOptions(std::move(Options), Error);
+	}
+
+	const std::string &FWidget::GetDescription() const noexcept
+	{
+		return Control.Description;
+	}
+
+	std::string FWidget::ResolveDescription() const
+	{
+		if (!Control.Description.empty())
+		{
+			return Control.Description;
+		}
+		auto ExtractText = [](const auto &Self, const std::shared_ptr<FWidget> &Node) -> std::string
+		{
+			if (!Node || Node->bDisposed)
+			{
+				return {};
+			}
+			const auto &TextCell = Node->Properties[static_cast<std::size_t>(EProperty::Text)];
+			if (const auto *Local = TextCell.Local ? std::get_if<std::string>(&*TextCell.Local) : nullptr;
+			    Local && !Local->empty())
+			{
+				return *Local;
+			}
+			if (const auto *Committed = std::get_if<std::string>(&TextCell.Value);
+			    TextCell.bCommitted && Committed && !Committed->empty())
+			{
+				return *Committed;
+			}
+			for (const auto &Child : Node->Children)
+			{
+				auto Nested = Self(Self, Child);
+				if (!Nested.empty())
+				{
+					return Nested;
+				}
+			}
+			return {};
+		};
+		for (const auto &Child : Children)
+		{
+			if (Child && !Child->bDisposed && Child->Control.Kind == EControlKind::ToolTip)
+			{
+				if (!Child->Control.Description.empty())
+				{
+					return Child->Control.Description;
+				}
+				auto Text = ExtractText(ExtractText, Child);
+				if (!Text.empty())
+				{
+					return Text;
+				}
+			}
+		}
+		return {};
+	}
+
 	bool FWidget::SetControlCallback(FControlCallback Callback, std::string &Error)
 	{
 		if (!Check(Error, true))
@@ -259,10 +482,38 @@ namespace VeroScript::Gui
 		{
 			return Owner->SelectRadio(shared_from_this(), Error);
 		}
-		if (Control.Kind == EControlKind::CheckBox || Control.Kind == EControlKind::ToggleSwitch)
+		if (Control.Kind == EControlKind::CheckBox)
+		{
+			Change.Action = EControlAction::CheckedChanged;
+			if (Control.bThreeState)
+			{
+				if (!Control.bChecked && !Control.bIndeterminate)
+				{
+					Change.bChecked = true;
+					Change.bIndeterminate = false;
+				}
+				else if (Control.bChecked && !Control.bIndeterminate)
+				{
+					Change.bChecked = false;
+					Change.bIndeterminate = true;
+				}
+				else
+				{
+					Change.bChecked = false;
+					Change.bIndeterminate = false;
+				}
+			}
+			else
+			{
+				Change.bChecked = Control.bIndeterminate ? true : !Control.bChecked;
+				Change.bIndeterminate = false;
+			}
+		}
+		else if (Control.Kind == EControlKind::ToggleSwitch)
 		{
 			Change.Action = EControlAction::CheckedChanged;
 			Change.bChecked = !Control.bChecked;
+			Change.bIndeterminate = false;
 		}
 		else if (Control.Kind != EControlKind::Button)
 		{
@@ -358,6 +609,10 @@ namespace VeroScript::Gui
 		case EControlAction::CheckedChanged:
 			{
 				O.bChecked = Change.bChecked;
+				if (O.Kind == EControlKind::CheckBox)
+				{
+					O.bIndeterminate = Change.bIndeterminate;
+				}
 				break;
 			}
 		case EControlAction::ValueChanged:

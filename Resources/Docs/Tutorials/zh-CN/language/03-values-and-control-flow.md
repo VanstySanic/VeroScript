@@ -142,6 +142,28 @@ int main()
 条件为真时继续执行且不产生输出。条件为假时报告运行时错误并停止当前执行；它不是脚本异常，
 因此不能由 `catch (...)` 处理。
 
+## 第 7 步：先声明后赋值（确定赋值）
+
+显式类型的可变局部变量可以不写初始化表达式，只要在首次读取之前每条控制流路径都为其赋值即可：
+
+```VeroScript
+int select_grade(int total)
+{
+	int tier;
+	if (total >= 15)
+	{
+		tier = 1;
+	}
+	else
+	{
+		tier = 2;
+	}
+	return tier; // 合法：两条分支均为 tier 赋值
+}
+```
+
+如果存在任一分支未给 `tier` 赋值就读取（例如省略 `else` 后直接返回 `tier`），编译阶段会报确定赋值错误。`const`、`auto` 和引用局部变量在声明时仍必须初始化。常量分支与结构体首次赋值构造的完整示例见 [`examples/definite_assignment.vs`](../../../../../VeroScript/Resources/Scripts/examples/definite_assignment.vs)。
+
 ## 你已经用到的控制流概念
 
 - `if`：根据条件选择一条路径。

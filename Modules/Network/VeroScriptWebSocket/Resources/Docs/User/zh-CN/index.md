@@ -18,6 +18,8 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/zh-CN/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/zh-CN/index.md)
 
+在 0.6.1（`NET-01`）中，使用 `set_backend("auto")` 的脚本 WebSocket 客户端、升级与重连调用会在本次调用的选项副本中将 `"auto"` 解析为所选提供者的真实 descriptor ID，同时保留显式 ID 匹配与 `"none"` 禁用语义。
+
 <!-- docs-navigation -->
 
 ---

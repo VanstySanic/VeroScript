@@ -12,10 +12,11 @@ namespace VeroScript::Platform
 {
 	inline constexpr const char* ServiceId = "platform";
 	inline constexpr const char* ContractId = "veroscript.platform";
-	inline constexpr char ModuleVersion[] = "0.5.1";
+	inline constexpr char ModuleVersion[] = "0.6.1";
 	inline constexpr const char* ContractVersion = ModuleVersion;
 	inline constexpr std::int64_t MaxWaitMilliseconds = 50;
 	inline constexpr std::int64_t MaxRumbleMilliseconds = 65535;
+	inline constexpr std::size_t MaxClipboardBytes = 64 * 1024 * 1024;
 
 	enum class EEventType : std::int32_t
 	{
@@ -56,7 +57,15 @@ namespace VeroScript::Platform
 		DropPosition,
 		DropFiles,
 		DropText,
-		DropCancelled
+		DropCancelled,
+		// Window state transitions (PLAT-02).
+		Maximized,
+		EnterFullscreen,
+		LeaveFullscreen,
+		// System theme change notification (PLAT-04, WindowId == 0).
+		ThemeChanged,
+		// Native trackpad pinch / magnify gesture (PLAT-12).
+		PinchGesture
 	};
 	enum class EInputDeviceKind : std::uint8_t
 	{
@@ -283,11 +292,174 @@ namespace VeroScript::Platform
 	{
 		std::uint64_t RequestId = 0;
 		std::uint64_t WindowId = 0;
+		std::uint64_t ProviderGeneration = 0;
 		EFileDialogKind Kind = EFileDialogKind::OpenFile;
 		EFileDialogStatus Status = EFileDialogStatus::Error;
 		std::vector<std::string> Paths;
 		std::int32_t FilterIndex = -1;
 		std::string Error;
+	};
+
+	// Typed clipboard formats (PLAT-01).
+	enum class EClipboardFormat : std::uint8_t
+	{
+		Text,
+		PngImage,
+		FilePaths
+	};
+
+	// Window state queries (PLAT-02).
+	enum class EWindowState : std::uint8_t
+	{
+		Normal,
+		Minimized,
+		Maximized,
+		Fullscreen
+	};
+
+	// System theme and accessibility preferences (PLAT-04).
+	enum class ESystemTheme : std::uint8_t
+	{
+		Unknown,
+		Light,
+		Dark
+	};
+
+	struct FAccessibilityPreferences
+	{
+		bool bHighContrast = false;
+		bool bReducedMotion = false;
+	};
+
+	// Optional print-existing-file contract (PLAT-07).
+	enum class EPrintStatus : std::uint8_t
+	{
+		Submitted,
+		Cancelled,
+		UnsupportedFormat,
+		FileUnreadable,
+		Unavailable,
+		Failed
+	};
+
+	struct FPrintOptions
+	{
+		std::uint64_t WindowId = 0;
+		std::string JobName;
+		std::int32_t Copies = 1;
+		bool bShowDialog = true;
+		bool bLandscape = false;
+	};
+
+	struct FPrintResult
+	{
+		EPrintStatus Status = EPrintStatus::Unavailable;
+		std::string Error;
+	};
+
+	// System tray contract (PLAT-08).
+	struct FTrayMenuItem
+	{
+		std::string Id;
+		std::string Label;
+		bool bEnabled = true;
+		bool bChecked = false;
+		bool bCheckable = false;
+		bool bSeparator = false;
+		std::vector<FTrayMenuItem> Children;
+	};
+
+	struct FTrayOptions
+	{
+		std::string Tooltip;
+		// Optional tightly packed RGBA8 icon pixels (IconWidth * IconHeight * 4 bytes).
+		std::int32_t IconWidth = 0;
+		std::int32_t IconHeight = 0;
+		std::vector<std::uint8_t> IconRgba;
+		std::vector<FTrayMenuItem> MenuItems;
+	};
+
+	struct FTrayActivation
+	{
+		std::uint64_t TrayId = 0;
+		std::string ItemId;
+		bool bIconClicked = false;
+	};
+
+	// Native window menu bar contract (PLAT-09).
+	struct FMenuItem
+	{
+		std::string Id;
+		std::string Label;
+		std::string Accelerator;
+		bool bEnabled = true;
+		bool bChecked = false;
+		bool bCheckable = false;
+		bool bSeparator = false;
+		std::vector<FMenuItem> Children;
+	};
+
+	struct FMenuActivation
+	{
+		std::uint64_t WindowId = 0;
+		std::string ItemId;
+	};
+
+	// Desktop notifications contract (PLAT-10).
+	struct FNotificationAction
+	{
+		std::string Id;
+		std::string Label;
+	};
+
+	struct FNotificationOptions
+	{
+		std::uint64_t WindowId = 0;
+		std::string Title;
+		std::string Body;
+		std::vector<FNotificationAction> Actions;
+	};
+
+	enum class ENotificationActivationKind : std::uint8_t
+	{
+		Clicked,
+		Action,
+		Dismissed
+	};
+
+	struct FNotificationActivation
+	{
+		std::uint64_t NotificationId = 0;
+		std::uint64_t WindowId = 0;
+		ENotificationActivationKind Kind = ENotificationActivationKind::Clicked;
+		std::string ActionId;
+	};
+
+	// Outbound native file drag-out contract (PLAT-11).
+	enum class EFileDragEffect : std::uint32_t
+	{
+		None = 0,
+		Copy = 1,
+		Move = 2,
+		Link = 4
+	};
+
+	struct FFileDragOutResult
+	{
+		bool bCompleted = false;
+		bool bCancelled = false;
+		EFileDragEffect Effect = EFileDragEffect::None;
+		std::string Error;
+	};
+
+	// Native trackpad gesture phase (PLAT-12).
+	enum class EGesturePhase : std::uint8_t
+	{
+		None,
+		Begin,
+		Update,
+		End,
+		Cancel
 	};
 
 	/** Native hosting only. HandleKind identifies the backend's handle ABI; no address enters scripts. */
@@ -379,6 +551,11 @@ namespace VeroScript::Platform
 		std::vector<std::string> Paths;
 		// True only when the provider confirmed logical window coordinates for the current drop batch.
 		bool bHasPosition = false;
+		// System theme payload for ThemeChanged events (PLAT-04).
+		ESystemTheme SystemTheme = ESystemTheme::Unknown;
+		// Native trackpad gesture payload for PinchGesture events (PLAT-12).
+		EGesturePhase GesturePhase = EGesturePhase::None;
+		double GestureScale = 1.0;
 	};
 
 	struct FCapabilities
@@ -389,15 +566,44 @@ namespace VeroScript::Platform
 		bool bSystemCursor = false, bMouseCapture = false, bBorrowedWindows = false;
 		bool bControllers = false, bRumble = false;
 		bool bFileDrop = false, bFileDialogs = false;
+		bool bClipboardPng = false, bClipboardFiles = false;
+		bool bWindowState = false;
+		bool bSystemTheme = false, bAccessibilityPreferences = false;
+		bool bOpenLocalFile = false, bRevealLocalFile = false;
+		bool bPrintFile = false;
+		bool bSystemTray = false;
+		bool bNativeMenuBar = false;
+		bool bNotifications = false;
+		bool bFileDragOut = false;
+		bool bTrackpadPinch = false;
 	};
 
 	bool ValidateWindowOptions(const FWindowOptions& Options, std::string& Error);
 	bool ValidateEvent(const FEvent& Event, std::string& Error);
 	bool ValidateFileDialogOptions(const FFileDialogOptions& Options, std::string& Error);
+	bool ValidateLocalFilePath(const std::string& Path, std::string& Error);
+	bool ValidatePrintOptions(const std::string& Path, const FPrintOptions& Options, std::string& Error);
+	bool ValidateTrayOptions(const FTrayOptions& Options, std::string& Error);
+	bool ValidateMenuItems(const std::vector<FMenuItem>& Items, std::string& Error);
+	bool ValidateNotificationOptions(const FNotificationOptions& Options, std::string& Error);
 	EInputDeviceKind GetInputDeviceKind(const FEvent& Event) noexcept;
 	bool IsController(EInputDeviceKind Kind) noexcept;
 	bool ValidateRumble(double LowFrequency, double HighFrequency, std::int64_t Milliseconds, std::string& Error);
 	bool ValidateWait(std::int64_t Milliseconds, std::string& Error);
+
+	/** Owner-thread system tray icon handle (PLAT-08). Close is explicit and idempotent. */
+	class ITrayIcon
+	{
+	public:
+		virtual ~ITrayIcon() = default;
+		virtual std::uint64_t GetId() const noexcept = 0;
+		virtual bool IsOpen() const noexcept = 0;
+		virtual bool SetTooltip(const std::string& Tooltip, std::string& Error) = 0;
+		virtual bool SetIcon(std::int32_t Width, std::int32_t Height, const std::vector<std::uint8_t>& Rgba,
+							 std::string& Error) = 0;
+		virtual bool SetMenu(const std::vector<FTrayMenuItem>& Items, std::string& Error) = 0;
+		virtual bool Close(std::string& Error) = 0;
+	};
 
 	/** Methods are owner-thread operations. Close is explicit and idempotent. */
 	class IWindow
@@ -420,6 +626,15 @@ namespace VeroScript::Platform
 		virtual bool SetCursor(ECursor Cursor, bool bVisible, std::string& Error);
 		virtual bool SetMouseCapture(bool bEnabled, std::string& Error);
 		virtual bool HasMouseCapture() const noexcept;
+		// Window state & DPI scaling (PLAT-02).
+		virtual bool GetWindowState(EWindowState& Result, std::string& Error) const;
+		virtual bool Maximize(std::string& Error);
+		virtual bool Restore(std::string& Error);
+		virtual bool SetFullscreen(bool bFullscreen, std::string& Error);
+		virtual bool GetDisplayScale(double& Scale, std::string& Error) const;
+		// Native menu bar (PLAT-09).
+		virtual bool SetMenuBar(const std::vector<FMenuItem>& Items, std::string& Error);
+		virtual bool ClearMenuBar(std::string& Error);
 	};
 
 	class IService
@@ -457,5 +672,34 @@ namespace VeroScript::Platform
 		// Invalidates pending script/host file dialog requests for WindowId (0 = all); late native callbacks only
 		// release native state.
 		virtual bool CancelFileDialogRequests(std::uint64_t WindowId, std::string& Error);
+		// Typed clipboard formats (PLAT-01).
+		virtual bool HasClipboardFormat(EClipboardFormat Format, bool& bAvailable, std::string& Error);
+		virtual bool SetClipboardPng(const std::vector<std::uint8_t>& PngBytes, std::string& Error);
+		virtual bool GetClipboardPng(std::vector<std::uint8_t>& PngBytes, std::string& Error);
+		virtual bool SetClipboardFiles(const std::vector<std::string>& Paths, std::string& Error);
+		virtual bool GetClipboardFiles(std::vector<std::string>& Paths, std::string& Error);
+		// System theme and accessibility preferences (PLAT-04).
+		virtual bool GetSystemTheme(ESystemTheme& Result, std::string& Error) const;
+		virtual bool GetAccessibilityPreferences(FAccessibilityPreferences& Result, std::string& Error) const;
+		// Local file default-app open and file-manager reveal (PLAT-06).
+		virtual bool OpenLocalFile(const std::string& Path, std::string& Error);
+		virtual bool RevealLocalFile(const std::string& Path, std::string& Error);
+		// Optional print-existing-file service (PLAT-07).
+		virtual bool GetSupportedPrintFormats(std::vector<std::string>& Extensions, std::string& Error) const;
+		virtual bool PrintFile(const std::string& Path, const FPrintOptions& Options, FPrintResult& Result,
+							   std::string& Error);
+		// System tray (PLAT-08).
+		virtual std::shared_ptr<ITrayIcon> CreateTrayIcon(const FTrayOptions& Options, std::string& Error);
+		virtual bool PollTrayActivation(FTrayActivation& Result, bool& bAvailable, std::string& Error);
+		// Native menu bar activation polling (PLAT-09).
+		virtual bool PollMenuActivation(FMenuActivation& Result, bool& bAvailable, std::string& Error);
+		// Desktop notifications (PLAT-10).
+		virtual bool ShowNotification(const FNotificationOptions& Options, std::uint64_t& NotificationId,
+									  std::string& Error);
+		virtual bool DismissNotification(std::uint64_t NotificationId, std::string& Error);
+		virtual bool PollNotificationActivation(FNotificationActivation& Result, bool& bAvailable, std::string& Error);
+		// Outbound native file drag-out (PLAT-11).
+		virtual bool StartFileDragOut(std::uint64_t WindowId, const std::vector<std::string>& Paths,
+									  std::uint32_t AllowedEffects, FFileDragOutResult& Result, std::string& Error);
 	};
 }

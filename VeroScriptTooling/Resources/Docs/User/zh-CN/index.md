@@ -23,7 +23,7 @@
 同名重载会合并为一个条目，并在详情中逐行列出签名。LSP 会将生成候选作为明确的文本编辑发送；
 客户端不支持 snippet 时会收到普通方法文本。
 
-C++ 查询 API 返回的源码位置从 1 开始。已打开文档的覆盖内容优先于磁盘文件，因此工作区查询可看到尚未保存的导入内容。`FWorkspaceOptions` 提供导入路径、标准库搜索根目录、定义、预定义宏、隐式导入、项目级访问及可选的宿主绑定元数据。
+C++ 查询 API 返回的源码位置从 1 开始。已打开文档的覆盖内容优先于磁盘文件，因此工作区查询可看到尚未保存的导入内容。`FWorkspaceOptions` 提供导入路径、标准库搜索根目录、定义、预定义宏、隐式导入、项目级访问及可选的宿主绑定元数据。`FAnalyzeOptions` 与 `FWorkspaceOptions` 还共同提供 `IncrementalCacheDirectory`（用于启用本地 `VSIC v1` 磁盘增量缓存）和 `MaxParallelCompileThreads`（`0` 使用默认受控多核策略，`1` 强制单线程编译）。
 
 原生嵌入宿主可在工作区／查询选项、`FLspStdioRunOptions` 及 `FDapStdioRunOptions`／`FDapLaunchArgs` 中提供 `AnnotationProcessing`，并使用与编译相同的冻结处理器注册表。LSP 工厂及依赖读取器须能安全处理协议与分析工作线程的并发调用。复用前会检查已记录的依赖内容及存在状态；`Cacheable=false` 的处理器结果正常返回，但不进入缓存。
 

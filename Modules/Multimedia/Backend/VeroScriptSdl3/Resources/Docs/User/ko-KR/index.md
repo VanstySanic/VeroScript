@@ -9,7 +9,7 @@ SDL3 백엔드는 SDL 3.4.18과 공급자 ID `sdl3`를 사용합니다. `platfor
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptSdl3 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice와 CreateDeviceAsync는 기본 API 선택을 공유합니다. 네�
 
 ## 오디오
 
-오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.5.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
+오디오 기능이 포함된 SDL 공급자는 `audio/sdl3`(`veroscript.audio`, 0.6.1)를 제공합니다. `CreateAudio`는 공유 SDL 런타임에서 오디오만 초기화합니다. `VS::Audio`는 재생/녹음 스트림, 장치 스냅샷과 병합 가능한 연결 변경, 크기가 제한된 PCM 큐, 음량/일시정지를 제공합니다. SDL이 샘플 레이트와 채널을 변환하고 공용 Audio 모듈은 장치 없이 비압축 PCM/부동소수점 RIFF/WAVE를 디코딩합니다.
 
 스트림은 일시정지 상태로 시작하며 서로 독립적입니다. 녹음 초과 시 읽지 않은 데이터를 비우고 플래그를 유지합니다. 오디오 스레드는 스크립트 콜백을 실행하지 않습니다. 스트림을 닫고 소유 스레드에서 지연 해제를 마칩니다. 배포한 Linux SDK에는 ALSA/PulseAudio 같은 실제 드라이버가 필요합니다. 마이크 권한과 브라우저 사용자 동작은 호스트 책임이며 장치 가용성은 실제 대상에서 확인합니다.
 
@@ -76,6 +76,12 @@ CreateDevice와 CreateDeviceAsync는 기본 API 선택을 공유합니다. 네�
 <a id="uikit-device-recovery"></a>
 
 iOS/iPadOS/tvOS의 `opengles` 장치는 `bDeviceRecovery == false`(스크립트의 `SupportsDeviceRecovery()`)를 보고합니다. 창이 EAGL 컨텍스트 하나만 보유하므로 이전 장치를 유지한 채 RecoverDevice/RecoverDeviceAsync로 교체를 준비하지 마세요. 이전 표면·리소스·장치를 닫고 참조를 해제한 뒤 소유 스레드의 지연 해제를 완료하고 새 장치를 생성하여 자산을 다시 업로드합니다. 다른 드라이버는 자체 장치 기능을 가지며 Android EGL 교체 규칙이 UIKit 복구 지원을 뜻하지 않습니다.
+
+## 데스크톱 기능 및 Android 호스트 통합 (0.6.1)
+
+- **클립보드, 창, 테마 및 파일 (`PLAT-01..04`, `PLAT-06/07`)**: 형식 지정 클립보드(UTF-8 텍스트, PNG, Windows `CF_HDROP`), 최대화/복원/전체 화면 및 혼합 DPI `DisplayScale`, 다중 창 이벤트/대화상자 라우팅, 시스템 테마 및 모션 감소/고대비 감지, `OpenLocalFile`/`RevealLocalFile`, 선택적 `PrintFile`(macOS Cocoa PDF `NSPrintOperation` 포함)을 구현합니다.
+- **Win64 트레이, 네이티브 메뉴 바, 알림 및 OLE 드래그 (`PLAT-08..11`)**: Win64에서 `SDL_tray` 시스템 트레이, Win32 네이티브 창 메뉴 바, 데스크톱 알림, OLE `DoDragDrop` 외부 파일 드래그를 제공합니다.
+- **Cocoa 트랙패드 핀치 및 Android SDL3 호스트 (`PLAT-12`, `MOBILE-03`)**: macOS Cocoa 트랙패드 핀치 제스처를 `PinchGesture` 이벤트로 변환합니다. Android GUI 앱은 SDL3의 Java `SDLActivity` 호스트 소스를 사용합니다.
 
 <!-- docs-navigation -->
 

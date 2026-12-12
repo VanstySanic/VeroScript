@@ -93,6 +93,7 @@ namespace VeroScript::Gui
 		bool Clear(EProperty Property, std::string& Error);
 		bool Animate(EProperty Property, FPropertyValue To, const FAnimationOptions& Options, std::string& Error);
 		bool StopAnimation(EProperty Property, std::string& Error);
+		bool SetTransitionCallback(FAnimationCallback Callback, std::string& Error);
 		bool GetPresentation(EProperty Property, FPropertyValue& Value, std::string& Error);
 		bool SetStyle(EProperty Property, std::optional<FPropertyValue> Value, std::string& Error);
 		bool SetStyleType(std::uint64_t Scope, std::string Type, std::string Mark, std::string& Error);
@@ -134,6 +135,13 @@ namespace VeroScript::Gui
 		std::shared_ptr<FWidget> GetCancelAction() const;
 		bool SetContextMenu(std::shared_ptr<FWidget> MenuPopup, std::string& Error);
 		std::shared_ptr<FWidget> GetContextMenu() const;
+		bool SetDescription(std::string Value, std::string& Error);
+		const std::string& GetDescription() const noexcept;
+		/** Shared semantic description lookup (explicit Description or associated ToolTip text, even when closed). */
+		std::string ResolveDescription() const;
+		/** Optional source location metadata (e.g. "page.vswml:12:5") for GUI-25 inspector/preview. */
+		bool SetSourceLocation(std::string Location, std::string& Error);
+		const std::string& GetSourceLocation() const noexcept;
 
 	protected:
 		FWidget();
@@ -149,6 +157,8 @@ namespace VeroScript::Gui
 			std::optional<FPropertyValue> Local, Style, CompiledStyle;
 			FPropertyGetter Getter;
 			std::optional<FAnimationTrack> Animation;
+			std::uint64_t AnimationPlayId = 0;
+			FAnimationCallback AnimationCallback;
 			std::optional<FPropertyValue> Presentation;
 			FPropertyValue Value = false;
 			std::uint64_t Revision = 1, EvaluatedRevision = 0, Round = 0;
@@ -199,6 +209,9 @@ namespace VeroScript::Gui
 		std::map<std::uint64_t, std::vector<std::shared_ptr<const FStyleSheet>>> StyleSheets;
 		std::map<std::string, FStyleProperty> StyleProfile;
 		std::map<std::string, FStyleValue> StyleValues;
+		std::vector<FStyleTransition> StyleTransitions;
+		FAnimationCallback TransitionCallback;
+		bool bTransitionBaselineReady = false;
 		std::uint64_t SynchronizationToken = 0;
 		std::uint64_t MutationToken = 1, StyleMutationToken = 1;
 		std::uint64_t NameScope = 0;
@@ -220,5 +233,6 @@ namespace VeroScript::Gui
 		std::weak_ptr<FWidget> DefaultAction;
 		std::weak_ptr<FWidget> CancelAction;
 		std::weak_ptr<FWidget> ContextMenu;
+		std::string SourceLocation;
 	};
 } // namespace VeroScript::Gui

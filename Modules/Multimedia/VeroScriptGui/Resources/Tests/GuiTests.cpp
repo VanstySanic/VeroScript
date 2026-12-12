@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiContext.h"
+#include "VeroScriptGuiMarkup.h"
 #include "VeroScriptGuiSelection.h"
+#include <algorithm>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -24,17 +26,26 @@ namespace
 		}
 	}
 
-	class FBackend final : public VeroScript::Gui::IBackendContext
+	class FBackend final : public VeroScript::Gui::IBackendContext, public VeroScript::Gui::IFrameActivity
 	{
 	public:
+		bool HasPendingFrameWork() const noexcept override
+		{
+			return false;
+		}
 		//~ Begin VeroScript::Gui::IBackendContext Interface
 		VeroScript::Gui::FCapabilities GetCapabilities() const noexcept override
 		{
 			return Capabilities;
 		}
 		bool Synchronize(const VeroScript::Gui::FViewport&, const std::vector<VeroScript::Gui::FBackendNode>& Value,
-		    std::string&) override
+		    std::string& Error) override
 		{
+			if (bFailSync)
+			{
+				Error = "test.sync_failed";
+				return false;
+			}
 			Nodes = Value;
 			return true;
 		}
@@ -54,8 +65,14 @@ namespace
 			}
 			return true;
 		}
-		bool Render(bool& bPresented, std::string&) override
+		bool Render(bool& bPresented, std::string& Error) override
 		{
+			if (bFailRender)
+			{
+				bPresented = false;
+				Error = "test.render_failed";
+				return false;
+			}
 			bPresented = false;
 			return true;
 		}
@@ -68,6 +85,8 @@ namespace
 		std::function<void(std::vector<VeroScript::Gui::FLayoutBox>&)> OnLayout;
 		std::vector<VeroScript::Gui::FBackendNode> Nodes;
 		bool bInvalidLayout = false;
+		bool bFailSync = false;
+		bool bFailRender = false;
 	};
 
 	void CheckResolvedOutputs()
@@ -1000,6 +1019,555 @@ int main()
 			auto C5 = Sel.ComputeCandidate({"k5", false, true}, Collapsed, IsEnabled);
 			Require(C5.bChanged && C5.SelectedKeys == std::vector<std::string>{"k5"} && C5.AnchorKey == "k5",
 			    "stale anchor fallback failed");
+		}
+		// GUI-02: Command callback lifecycle & expired weak scope safety (both ExecuteCommand and shortcut paths).
+		{
+			auto CmdCtx = FContext::Create(std::make_unique<FBackend>(), {200, 100, 1}, Error);
+			auto CmdRoot = FWidget::Create();
+			auto CmdFocus = FWidget::Create();
+			Require(CmdRoot && CmdFocus && CmdFocus->Set(EProperty::Focusable, true, Error) &&
+			        CmdRoot->AddChild(CmdFocus, Error) && CmdCtx->SetRoot(CmdRoot, Error) &&
+			        CmdCtx->Update(0, Error) && CmdCtx->SetFocus(CmdFocus, Error), Error);
+
+			// 1. Expired weak scope at registration time MUST NOT degenerate into a window-global command.
+			std::weak_ptr<FWidget> ExpiredWeak;
+			{
+				auto Ephemeral = FWidget::Create();
+				ExpiredWeak = Ephemeral;
+			}
+			Require(ExpiredWeak.expired(), "expected expired weak_ptr");
+			int ExpiredCalls = 0;
+			std::uint64_t ExpiredId = 0;
+			FCommandBinding ExpiredBinding;
+			ExpiredBinding.Command = "expired-only";
+			ExpiredBinding.Shortcut = {Platform::EKey::K, 0, true, false};
+			ExpiredBinding.Scope = ExpiredWeak;
+			ExpiredBinding.Execute = [&](std::string&) { ++ExpiredCalls; return true; };
+			Require(CmdCtx->RegisterCommand(std::move(ExpiredBinding), ExpiredId, Error) && ExpiredId != 0, Error);
+			Require(CmdCtx->ExecuteCommand("expired-only", Error) && ExpiredCalls == 0,
+			    "expired weak scope degenerated into window-global ExecuteCommand");
+			Platform::FEvent KeyK;
+			KeyK.Type = Platform::EEventType::KeyDown;
+			KeyK.WindowId = 1;
+			KeyK.Key = Platform::EKey::K;
+#if defined(__APPLE__)
+			KeyK.Modifiers = 8u;
+#else
+			KeyK.Modifiers = 2u;
+#endif
+			bool bHandledK = false;
+			Require(CmdCtx->ProcessEvent(KeyK, bHandledK, Error) && !bHandledK && ExpiredCalls == 0,
+			    "expired weak scope degenerated into window-global shortcut");
+
+			// 2. Self-unregister in CanExecute returning true (must NOT execute) + fallback to next candidate;
+			//    also tests unregistering next candidate and re-registering same-name command (must NOT run in same dispatch).
+			for (const bool bUseShortcut : {false, true})
+			{
+				int C1Exec = 0, C2Can = 0, C2Exec = 0, C3Exec = 0, NewExec = 0;
+				std::uint64_t Id1 = 0, Id2 = 0, Id3 = 0, IdNew = 0;
+				FShortcut Sc = {Platform::EKey::J, 0, true, false};
+
+				FCommandBinding B1;
+				B1.Command = "reenter-true";
+				if (bUseShortcut) B1.Shortcut = Sc;
+				B1.CanExecute = [&]()
+				{
+					std::string Err;
+					(void)CmdCtx->UnregisterCommand(Id1, Err);
+					(void)CmdCtx->UnregisterCommand(Id2, Err);
+					FCommandBinding Replacement;
+					Replacement.Command = "reenter-true";
+					if (bUseShortcut) Replacement.Shortcut = Sc;
+					Replacement.Execute = [&](std::string&) { ++NewExec; return true; };
+					(void)CmdCtx->RegisterCommand(std::move(Replacement), IdNew, Err);
+					return true; // self-unregistered then returned true!
+				};
+				B1.Execute = [&](std::string&) { ++C1Exec; return true; };
+
+				FCommandBinding B2;
+				B2.Command = "reenter-true";
+				if (bUseShortcut) B2.Shortcut = Sc;
+				B2.CanExecute = [&]() { ++C2Can; return true; };
+				B2.Execute = [&](std::string&) { ++C2Exec; return true; };
+
+				FCommandBinding B3;
+				B3.Command = "reenter-true";
+				if (bUseShortcut) B3.Shortcut = Sc;
+				B3.Execute = [&](std::string&) { ++C3Exec; return true; };
+
+				Require(CmdCtx->RegisterCommand(std::move(B1), Id1, Error) &&
+				        CmdCtx->RegisterCommand(std::move(B2), Id2, Error) &&
+				        CmdCtx->RegisterCommand(std::move(B3), Id3, Error), Error);
+
+				if (bUseShortcut)
+				{
+					Platform::FEvent KeyJ = KeyK;
+					KeyJ.Key = Platform::EKey::J;
+					bool bHandledJ = false;
+					Require(CmdCtx->ProcessEvent(KeyJ, bHandledJ, Error) && bHandledJ, Error);
+				}
+				else
+				{
+					Require(CmdCtx->ExecuteCommand("reenter-true", Error), Error);
+				}
+				Require(C1Exec == 0 && C2Can == 0 && C2Exec == 0 && NewExec == 0 && C3Exec == 1,
+				    "command dispatch used self-unregistered, deleted-next, or newly-registered binding");
+				Require(CmdCtx->UnregisterCommand(Id3, Error) && CmdCtx->UnregisterCommand(IdNew, Error), Error);
+			}
+
+			// 3. Self-unregister in CanExecute returning false + mutable capture state preservation.
+			{
+				int FallbackCalls = 0;
+				std::uint64_t SelfFalseId = 0, MutableId = 0;
+				FCommandBinding SelfFalse;
+				SelfFalse.Command = "self-false";
+				SelfFalse.CanExecute = [&]()
+				{
+					std::string Err;
+					(void)CmdCtx->UnregisterCommand(SelfFalseId, Err);
+					return false;
+				};
+				SelfFalse.Execute = [&](std::string&) { return false; };
+
+				auto ObservedCount = std::make_shared<int>(0);
+				FCommandBinding MutableCmd;
+				MutableCmd.Command = "self-false";
+				MutableCmd.Execute = [Count = 0, ObservedCount, &FallbackCalls](std::string&) mutable
+				{
+					++Count;
+					*ObservedCount = Count;
+					++FallbackCalls;
+					return true;
+				};
+				Require(CmdCtx->RegisterCommand(std::move(SelfFalse), SelfFalseId, Error) &&
+				        CmdCtx->RegisterCommand(std::move(MutableCmd), MutableId, Error), Error);
+				Require(CmdCtx->ExecuteCommand("self-false", Error) && FallbackCalls == 1 && *ObservedCount == 1,
+				    "self-unregister returning false failed to fall through");
+				Require(CmdCtx->ExecuteCommand("self-false", Error) && FallbackCalls == 2 && *ObservedCount == 2,
+				    "mutable lambda capture state was not preserved across command invocations");
+				Require(CmdCtx->UnregisterCommand(MutableId, Error), Error);
+			}
+
+			// 4. Shortcut dispatch guard rejects Close(); direct ExecuteCommand allows Close() safely.
+			{
+				bool bShortcutCloseRejected = false;
+				std::uint64_t CloseScId = 0;
+				FCommandBinding CloseSc;
+				CloseSc.Command = "close-sc";
+				CloseSc.Shortcut = {Platform::EKey::L, 0, true, false};
+				CloseSc.Execute = [&](std::string&)
+				{
+					std::string CloseErr;
+					bShortcutCloseRejected = !CmdCtx->Close(CloseErr) && CloseErr == "gui.reentrant_operation";
+					return true;
+				};
+				Require(CmdCtx->RegisterCommand(std::move(CloseSc), CloseScId, Error), Error);
+				Platform::FEvent KeyL = KeyK;
+				KeyL.Key = Platform::EKey::L;
+				bool bHandledL = false;
+				Require(CmdCtx->ProcessEvent(KeyL, bHandledL, Error) && bHandledL && bShortcutCloseRejected &&
+				        CmdCtx->IsOpen(),
+				    "shortcut dispatch did not guard against re-entrant Close");
+
+				int AfterCloseExec = 0;
+				std::uint64_t DirectCloseId = 0;
+				FCommandBinding DirectClose;
+				DirectClose.Command = "close-direct";
+				DirectClose.CanExecute = [&]()
+				{
+					std::string CloseErr;
+					Require(CmdCtx->Close(CloseErr), CloseErr);
+					return true;
+				};
+				DirectClose.Execute = [&](std::string&) { ++AfterCloseExec; return true; };
+				Require(CmdCtx->RegisterCommand(std::move(DirectClose), DirectCloseId, Error), Error);
+				Require(CmdCtx->ExecuteCommand("close-direct", Error) && !CmdCtx->IsOpen() && AfterCloseExec == 0,
+				    "closing Context inside ExecuteCommand CanExecute did not safely abort Execute");
+			}
+		}
+
+		// GUI-08: Animation completion, cancellation, replacement, retry, mount-generation, and idle recovery.
+		{
+			auto AnimBackend = std::make_unique<FBackend>();
+			auto* RawBackend = AnimBackend.get();
+			auto AnimCtx = FContext::Create(std::move(AnimBackend), {300, 200, 1}, Error);
+			Require(AnimCtx && AnimCtx->SetIdleFrameReuseEnabled(true, Error), Error);
+			auto AnimRoot = FWidget::Create();
+			auto Box = FWidget::Create();
+			Require(Box->Set(EProperty::Opacity, 1.0, Error) && AnimRoot->AddChild(Box, Error) &&
+			        AnimCtx->SetRoot(AnimRoot, Error) && AnimCtx->Update(0.0, Error), Error);
+
+			std::vector<FAnimationEvent> Events;
+			FAnimationOptions Opt;
+			Opt.Duration = 0.25;
+			Opt.Delay = 0.125;
+			Opt.MaxStep = 0.25;
+			Opt.bHoldEnd = true;
+			Opt.OnComplete = [&](const FAnimationEvent& Ev, std::string&)
+			{
+				Events.push_back(Ev);
+				return true;
+			};
+			Require(Box->Animate(EProperty::Opacity, 0.2, Opt, Error), Error);
+			Require(AnimCtx->Update(0.0, Error) && Events.empty(), "animation completed too early");
+			// Long step clamped to MaxStep (0.25 -> age 0.25 < 0.375).
+			Require(AnimCtx->Update(1.0, Error) && Events.empty(), "MaxStep clamp failed");
+			// Next step reaches 0.375 -> natural completion.
+			Require(AnimCtx->Update(1.25, Error) && Events.size() == 1 &&
+			        Events[0].Outcome == EAnimationOutcome::Completed && Events[0].Property == EProperty::Opacity &&
+			        Events[0].PlayId > 0,
+			    "natural animation completion callback failed");
+			// HoldEnd preserves presented value 0.2 and context recovers to idle.
+			FPropertyValue Presented;
+			Require(Box->GetPresentation(EProperty::Opacity, Presented, Error) &&
+			        std::abs(std::get<double>(Presented) - 0.2) < 1e-6,
+			    "HoldEnd did not preserve presented endpoint");
+			Require(!AnimCtx->NeedsUpdate(), "context did not recover to idle after animation completion");
+			// Render failure + retry must not re-fire completion callback.
+			RawBackend->bFailRender = true;
+			bool bPresented = false;
+			Require(!AnimCtx->Render(bPresented, Error), "expected injected render failure");
+			RawBackend->bFailRender = false;
+			Require(AnimCtx->Render(bPresented, Error) && Events.size() == 1,
+			    "render retry re-fired animation completion callback");
+
+			// Stop when no track is active must not fire any callback.
+			Require(Box->StopAnimation(EProperty::Opacity, Error) && AnimCtx->Update(1.3, Error) && Events.size() == 1,
+			    "StopAnimation with no active track fired unexpected callback");
+
+			// Replacement + failed retarget preserving original track.
+			Events.clear();
+			Opt.Delay = 0.0;
+			Opt.Duration = 0.5;
+			Opt.MaxStep = 0.5;
+			Opt.bHoldEnd = false;
+			Require(Box->Animate(EProperty::Opacity, 0.5, Opt, Error), Error);
+			const auto FirstPlayId = [&]()
+			{
+				// Invalid retarget (negative duration) must fail and preserve the original track.
+				FAnimationOptions BadOpt = Opt;
+				BadOpt.Duration = -1.0;
+				Require(!Box->Animate(EProperty::Opacity, 0.9, BadOpt, Error), "invalid retarget succeeded");
+				Require(AnimCtx->Update(1.4, Error) && Events.empty(), "failed retarget cancelled original track");
+				// Valid retarget replaces the track.
+				Require(Box->Animate(EProperty::Opacity, 0.8, Opt, Error), Error);
+				// Inject Synchronize failure: Replaced event must be retained for retry!
+				RawBackend->bFailSync = true;
+				Require(!AnimCtx->Update(1.5, Error) && Events.empty(),
+				    "failed sync delivered animation callback prematurely");
+				RawBackend->bFailSync = false;
+				Require(AnimCtx->Update(1.5, Error) && Events.size() == 1 &&
+				        Events[0].Outcome == EAnimationOutcome::Replaced,
+				    "retry after sync failure did not deliver retained Replaced callback");
+				return Events[0].PlayId;
+			}();
+			// Explicit StopAnimation delivers Cancelled once for the second play instance.
+			Require(Box->StopAnimation(EProperty::Opacity, Error) && AnimCtx->Update(1.6, Error) &&
+			        Events.size() == 2 && Events[1].Outcome == EAnimationOutcome::Cancelled &&
+			        Events[1].PlayId != FirstPlayId,
+			    "StopAnimation did not deliver Cancelled with distinct PlayId");
+
+			// Unmount/remount invalidates stale pending animation callback.
+			Events.clear();
+			Require(Box->Animate(EProperty::Opacity, 0.3, Opt, Error), Error);
+			Require(Box->StopAnimation(EProperty::Opacity, Error), Error);
+			Require(AnimRoot->RemoveChild(Box, Error) && AnimRoot->AddChild(Box, Error), Error);
+			Require(AnimCtx->Update(1.7, Error) && Events.empty(),
+			    "unmount/remount did not discard stale animation callback");
+			Require(AnimCtx->Close(Error), Error);
+		}
+
+		// GUI-10: Tri-state CheckBox, ToggleSwitch 2-state guard, and indeterminate ProgressBar idle driving.
+		{
+			auto CtrlCtx = FContext::Create(std::make_unique<FBackend>(), {300, 200, 1}, Error);
+			Require(CtrlCtx && CtrlCtx->SetIdleFrameReuseEnabled(true, Error), Error);
+			auto CtrlRoot = FWidget::Create();
+			auto Check = FWidget::Create();
+			auto Toggle = FWidget::Create();
+			auto Progress = FWidget::Create();
+			FControlOptions CheckOpt;
+			CheckOpt.Kind = EControlKind::CheckBox;
+			CheckOpt.bThreeState = true;
+			FControlOptions ToggleOpt;
+			ToggleOpt.Kind = EControlKind::ToggleSwitch;
+			ToggleOpt.bIndeterminate = true;
+			Require(!Toggle->SetControlOptions(ToggleOpt, Error), "ToggleSwitch must reject indeterminate state");
+			ToggleOpt.bIndeterminate = false;
+			FControlOptions ProgOpt;
+			ProgOpt.Kind = EControlKind::ProgressBar;
+			ProgOpt.bIndeterminate = true;
+			Require(Check->SetControlOptions(CheckOpt, Error) && Toggle->SetControlOptions(ToggleOpt, Error) &&
+			        Progress->SetControlOptions(ProgOpt, Error) &&
+			        CtrlRoot->SetChildren({Check, Toggle, Progress}, Error) &&
+			        CtrlCtx->SetRoot(CtrlRoot, Error) && CtrlCtx->Update(0.0, Error), Error);
+
+			// Three-state cycling: Unchecked -> Checked -> Indeterminate -> Unchecked.
+			Require(Check->Activate(Error) && Check->GetControlOptions().bChecked &&
+			        !Check->GetControlOptions().bIndeterminate, "3-state step 1 failed");
+			Require(Check->Activate(Error) && !Check->GetControlOptions().bChecked &&
+			        Check->GetControlOptions().bIndeterminate, "3-state step 2 failed");
+			Require(Check->Activate(Error) && !Check->GetControlOptions().bChecked &&
+			        !Check->GetControlOptions().bIndeterminate, "3-state step 3 failed");
+
+			// Indeterminate ProgressBar keeps frame driving active while visible, stops when determinate/hidden/unmounted.
+			Require(CtrlCtx->Update(0.1, Error) && CtrlCtx->NeedsUpdate(),
+			    "indeterminate ProgressBar did not keep frame driving active");
+			Require(Progress->Set(EProperty::Visibility, EVisibility::Hidden, Error) &&
+			        CtrlCtx->Update(0.2, Error) && !CtrlCtx->NeedsUpdate(),
+			    "hidden indeterminate ProgressBar did not stop frame driving");
+			Require(Progress->Set(EProperty::Visibility, EVisibility::Visible, Error) &&
+			        CtrlCtx->Update(0.3, Error) && CtrlCtx->NeedsUpdate(),
+			    "visible indeterminate ProgressBar did not resume frame driving");
+			ProgOpt.bIndeterminate = false;
+			ProgOpt.Value = 0.5;
+			Require(Progress->SetControlOptions(ProgOpt, Error) &&
+			        CtrlCtx->Update(0.4, Error) && !CtrlCtx->NeedsUpdate(),
+			    "determinate ProgressBar did not stop frame driving");
+			Require(CtrlCtx->Close(Error), Error);
+		}
+
+		// GUI-12: Keyboard-focus ToolTip triggering/dismissal and shared ResolveDescription semantics.
+		{
+			auto TipBackend = std::make_unique<FBackend>();
+			TipBackend->Capabilities.bExtendedControls = true;
+			auto TipCtx = FContext::Create(std::move(TipBackend), {300, 200, 1}, Error);
+			auto TipRoot = FWidget::Create();
+			auto Anchor = FWidget::Create();
+			auto Other = FWidget::Create();
+			auto Tip = FWidget::Create();
+			FControlOptions BtnOpt;
+			BtnOpt.Kind = EControlKind::Button;
+			FControlOptions TipOpt;
+			TipOpt.Kind = EControlKind::ToolTip;
+			TipOpt.bAutoOpen = true;
+			TipOpt.bOpenOnFocus = false;
+			Require(Anchor->SetControlOptions(BtnOpt, Error) && Anchor->Set(EProperty::Focusable, true, Error) &&
+			        Other->SetControlOptions(BtnOpt, Error) && Other->Set(EProperty::Focusable, true, Error) &&
+			        Tip->SetControlOptions(TipOpt, Error) && Tip->Set(EProperty::Text, std::string("Save document"), Error) &&
+			        Tip->Set(EProperty::HitTest, EHitTestMode::None, Error) &&
+			        Anchor->AddChild(Tip, Error) && TipRoot->SetChildren({Anchor, Other}, Error) &&
+			        TipCtx->SetRoot(TipRoot, Error) && TipCtx->Update(0.0, Error), Error);
+
+			// ResolveDescription returns ToolTip text even when ToolTip is closed.
+			Require(!Tip->GetControlOptions().bOpen && Anchor->ResolveDescription() == "Save document",
+			    "ResolveDescription failed to read closed ToolTip text");
+			// Explicit Description overrides ToolTip fallback.
+			Require(Anchor->SetDescription("Custom accessible description", Error) &&
+			        Anchor->ResolveDescription() == "Custom accessible description",
+			    "explicit Description did not override ToolTip fallback");
+			Require(Anchor->SetDescription("", Error) && Anchor->ResolveDescription() == "Save document",
+			    "clearing explicit Description did not restore ToolTip fallback");
+
+			// Default bOpenOnFocus=false does not open on focus.
+			Require(TipCtx->SetFocus(Anchor, Error) && TipCtx->Update(0.1, Error) && !Tip->GetControlOptions().bOpen,
+			    "default ToolTip opened on focus when bOpenOnFocus was false");
+
+			// Enable bOpenOnFocus=true -> opens on focus, keeps focus on anchor.
+			TipOpt.bOpenOnFocus = true;
+			Require(Tip->SetControlOptions(TipOpt, Error) && TipCtx->Update(0.2, Error) &&
+			        Tip->GetControlOptions().bOpen && TipCtx->GetFocus() == Anchor,
+			    "focus-triggered ToolTip did not open or stole focus");
+
+			// Escape dismisses focus-triggered ToolTip without stealing focus from Anchor.
+			Platform::FEvent Esc;
+			Esc.WindowId = 1;
+			Esc.Type = Platform::EEventType::KeyDown;
+			Esc.Key = Platform::EKey::Escape;
+			bool bEscHandled = false;
+			Require(TipCtx->ProcessEvent(Esc, bEscHandled, Error) && bEscHandled && TipCtx->Update(0.3, Error) &&
+			        !Tip->GetControlOptions().bOpen && TipCtx->GetFocus() == Anchor,
+			    "Escape did not dismiss focus-triggered ToolTip cleanly");
+
+			// Moving focus away and back re-triggers the ToolTip.
+			Require(TipCtx->SetFocus(Other, Error) && TipCtx->Update(0.4, Error) && !Tip->GetControlOptions().bOpen, Error);
+			Require(TipCtx->SetFocus(Anchor, Error) && TipCtx->Update(0.5, Error) && Tip->GetControlOptions().bOpen,
+			    "refocusing anchor did not re-open focus-triggered ToolTip");
+			Require(TipCtx->Close(Error), Error);
+		}
+
+		// GUI-16: Grid track & breakpoint parser + validation contracts.
+		{
+			std::vector<FGridTrack> Tracks;
+			Require(ParseGridTracks("140px auto 1fr 2fr", Tracks, Error) && Tracks.size() == 4 &&
+			        Tracks[0].Unit == EGridTrackUnit::Pixel && Tracks[0].Value == 140.0 &&
+			        Tracks[1].Unit == EGridTrackUnit::Auto &&
+			        Tracks[2].Unit == EGridTrackUnit::Fractional && Tracks[2].Value == 1.0 &&
+			        Tracks[3].Unit == EGridTrackUnit::Fractional && Tracks[3].Value == 2.0,
+			    "ParseGridTracks failed: " + Error);
+			Require(!ParseGridTracks("0fr", Tracks, Error), "zero fractional track should be rejected");
+			std::vector<FGridBreakpoint> Bps;
+			Require(ParseGridBreakpoints("800:140px 1fr 1fr; 0:1fr; 480:2", Bps, Error) && Bps.size() == 3 &&
+			        Bps[0].MinWidth == 0.0 && Bps[1].MinWidth == 480.0 && Bps[1].Columns == 2 &&
+			        Bps[2].MinWidth == 800.0 && Bps[2].ColumnTracks.size() == 3,
+			    "ParseGridBreakpoints failed: " + Error);
+			FControlOptions GridOpt;
+			GridOpt.Kind = EControlKind::Grid;
+			GridOpt.ColumnTracks = Tracks;
+			GridOpt.ResponsiveBreakpoints = Bps;
+			GridOpt.ColumnSpan = 2;
+			GridOpt.RowSpan = 2;
+			Require(ValidateControlOptions(GridOpt, Error), "valid grid options rejected: " + Error);
+			GridOpt.ColumnSpan = 0;
+			Require(!ValidateControlOptions(GridOpt, Error), "zero column span should be rejected");
+		}
+
+		// GUI-17: 2D transform parsing, interpolation, animation track & GUI-08 callbacks.
+		{
+			FTransform2D Parsed;
+			Require(ParseTransform2D("translate(20px, -10px) rotate(90deg) scale(2, 0.5)", Parsed, Error) &&
+			        std::abs(Parsed.TranslateX - 20.0) < 1e-6 && std::abs(Parsed.TranslateY + 10.0) < 1e-6 &&
+			        std::abs(Parsed.RotateDegrees - 90.0) < 1e-6 &&
+			        std::abs(Parsed.ScaleX - 2.0) < 1e-6 && std::abs(Parsed.ScaleY - 0.5) < 1e-6,
+			    "ParseTransform2D failed: " + Error);
+			Require(ParseTransform2D("rotate(3.14159265358979323846rad)", Parsed, Error) &&
+			        std::abs(Parsed.RotateDegrees - 180.0) < 1e-4,
+			    "ParseTransform2D rad conversion failed");
+			Require(!ParseTransform2D("skewX(15deg)", Parsed, Error), "unsupported transform function should fail");
+
+			FPropertyValue Mid;
+			Require(InterpolateProperty(std::string("translate(0px, 0px) rotate(0deg) scale(1, 1)"),
+			            std::string("translate(100px, 50px) rotate(90deg) scale(3, 2)"), 0.5, Mid, Error),
+			    "Transform interpolation failed: " + Error);
+			Require(ParseTransform2D(std::get<std::string>(Mid), Parsed, Error) &&
+			        std::abs(Parsed.TranslateX - 50.0) < 1e-5 && std::abs(Parsed.TranslateY - 25.0) < 1e-5 &&
+			        std::abs(Parsed.RotateDegrees - 45.0) < 1e-5 &&
+			        std::abs(Parsed.ScaleX - 2.0) < 1e-5 && std::abs(Parsed.ScaleY - 1.5) < 1e-5,
+			    "Transform midpoint values incorrect");
+
+			auto AnimCtx = FContext::Create(std::make_unique<FBackend>(), {200, 200, 1}, Error);
+			auto AnimRoot = FWidget::Create();
+			Require(AnimCtx->SetRoot(AnimRoot, Error) && AnimCtx->Update(0.0, Error), Error);
+			std::vector<EAnimationOutcome> Outcomes;
+			FAnimationOptions Opts;
+			Opts.Duration = 0.4;
+			Opts.bHoldEnd = true;
+			Opts.OnComplete = [&](const FAnimationEvent& Ev, std::string&)
+			{
+				Outcomes.push_back(Ev.Outcome);
+				return true;
+			};
+			Require(AnimRoot->Animate(EProperty::Transform, std::string("translate(80px, 0px) scale(2, 2)"), Opts, Error), Error);
+			Require(AnimCtx->Update(0.0, Error) && AnimCtx->Update(0.2, Error), Error);
+			FPropertyValue Pres;
+			Require(AnimRoot->GetPresentation(EProperty::Transform, Pres, Error) &&
+			        ParseTransform2D(std::get<std::string>(Pres), Parsed, Error) &&
+			        std::abs(Parsed.TranslateX - 40.0) < 1e-3 && std::abs(Parsed.ScaleX - 1.5) < 1e-3,
+			    "Transform animation mid-sample mismatch");
+			// Mid-flight reversal emits Replaced on first track, then Completed on second track.
+			Require(AnimRoot->Animate(EProperty::Transform, std::string("translate(0px, 0px) scale(1, 1)"), Opts, Error), Error);
+			Require(AnimCtx->Update(0.2, Error) && Outcomes.size() == 1 && Outcomes[0] == EAnimationOutcome::Replaced,
+			    "Transform animation reversal did not emit Replaced");
+			Require(AnimCtx->Update(0.45, Error) && AnimCtx->Update(0.65, Error) &&
+			        Outcomes.size() == 2 && Outcomes[1] == EAnimationOutcome::Completed,
+			    "Transform animation reversal did not emit Completed");
+			Require(AnimCtx->Close(Error), Error);
+		}
+
+		// GUI-18: PinchGesture routing through FContext::ProcessEvent.
+		{
+			auto PinchCtx = FContext::Create(std::make_unique<FBackend>(), {200, 200, 1}, Error);
+			auto PinchRoot = FWidget::Create();
+			int PinchEvents = 0;
+			double LastScale = 0.0;
+			auto Sub = PinchRoot->Subscribe(Platform::EEventType::PinchGesture, false, [&](FEvent& Ev)
+			{
+				++PinchEvents;
+				LastScale = Ev.Input.GestureScale;
+				Ev.PreventDefault();
+			}, Error);
+			Require(Sub.IsConnected() && PinchCtx->SetRoot(PinchRoot, Error) && PinchCtx->Update(0.0, Error), Error);
+			Platform::FEvent Pinch;
+			Pinch.Type = Platform::EEventType::PinchGesture;
+			Pinch.WindowId = 1;
+			Pinch.bHasPosition = true;
+			Pinch.X = 50;
+			Pinch.Y = 50;
+			Pinch.GesturePhase = Platform::EGesturePhase::Update;
+			Pinch.GestureScale = 1.25;
+			FEventResult PinchRes;
+			Require(PinchCtx->ProcessEvent(Pinch, PinchRes, Error) && PinchEvents == 1 &&
+			        std::abs(LastScale - 1.25) < 1e-6 && PinchRes.bDefaultPrevented,
+			    "PinchGesture was not routed to hit target");
+			Require(PinchCtx->Close(Error), Error);
+		}
+
+		// GUI-19: Declarative VSWCSS transitions (opacity & background-color, zero duration, reversal, explicit precedence, diagnostics).
+		{
+			FMarkupDiagnostic BadDiag;
+			auto BadSheet = FStyleSheet::Compile({"bad-trans.vswcss", ".box {\n  transition: width 0.2s linear;\n}"}, BadDiag);
+			Require(!BadSheet && BadDiag.Message.find("gui.invalid_transition_property") != std::string::npos &&
+			        BadDiag.Location.Line == 2,
+			    "Invalid VSWCSS transition property did not report line 2 diagnostic: " + BadDiag.Format());
+
+			FMarkupDiagnostic GoodDiag;
+			auto Sheet = FStyleSheet::Compile(
+			    {"trans.vswcss",
+			        ".box { opacity: 1; background-color: #204060FF; transition: opacity 0.4s linear, background-color 0.4s ease-out; }\n"
+			        ".box.dim { opacity: 0.2; background-color: #802020FF; }\n"
+			        ".box.instant { opacity: 0.9; transition: opacity 0s linear; }\n"},
+			    GoodDiag);
+			Require(Sheet != nullptr, "Valid VSWCSS transition sheet failed: " + GoodDiag.Format());
+
+			auto TrCtx = FContext::Create(std::make_unique<FBackend>(), {200, 200, 1}, Error);
+			auto TrRoot = FWidget::Create();
+			const auto Scope = FWidget::AllocateNameScope();
+			Require(TrRoot->SetClass("box", true, Error) &&
+			        TrRoot->AttachStyleSheet(Scope, Sheet, Error) &&
+			        TrCtx->SetRoot(TrRoot, Error), Error);
+			std::vector<FAnimationEvent> TrEvents;
+			Require(TrRoot->SetTransitionCallback([&](const FAnimationEvent& Ev, std::string&)
+			{
+				TrEvents.push_back(Ev);
+				return true;
+			}, Error), Error);
+
+			// Initial mount must NOT trigger transitions.
+			Require(TrCtx->Update(0.0, Error) && TrEvents.empty(), "Initial mount triggered unexpected transition");
+			FPropertyValue PresOp, PresBg;
+			Require(TrRoot->GetPresentation(EProperty::Opacity, PresOp, Error) &&
+			        std::abs(std::get<double>(PresOp) - 1.0) < 1e-6, "Initial opacity mismatch");
+
+			// Same-value recalculation must NOT trigger transitions.
+			Require(TrRoot->Invalidate(Error) && TrCtx->Update(0.1, Error) && TrEvents.empty(),
+			    "Same-value recalculation triggered unexpected transition");
+
+			// Class toggle triggers opacity + background-color transitions.
+			Require(TrRoot->SetClass("dim", true, Error) && TrCtx->Update(0.1, Error) && TrCtx->Update(0.3, Error), Error);
+			Require(TrRoot->GetPresentation(EProperty::Opacity, PresOp, Error) &&
+			        std::get<double>(PresOp) > 0.4 && std::get<double>(PresOp) < 0.8,
+			    "Opacity transition did not interpolate at midpoint");
+			Require(TrRoot->GetPresentation(EProperty::Background, PresBg, Error) &&
+			        std::get<Graphics::FColor>(PresBg).R > 0.1f,
+			    "Background transition did not interpolate at midpoint");
+
+			// Rapid reversal emits Replaced and transitions back toward 1.0 from current presentation.
+			Require(TrRoot->SetClass("dim", false, Error) && TrCtx->Update(0.3, Error), Error);
+			Require(std::any_of(TrEvents.begin(), TrEvents.end(),
+			        [](const FAnimationEvent& Ev) { return Ev.Property == EProperty::Opacity && Ev.Outcome == EAnimationOutcome::Replaced; }),
+			    "Rapid transition reversal did not emit Replaced");
+			Require(TrCtx->Update(0.55, Error) && TrCtx->Update(0.8, Error), Error);
+			Require(std::any_of(TrEvents.begin(), TrEvents.end(),
+			        [](const FAnimationEvent& Ev) { return Ev.Property == EProperty::Opacity && Ev.Outcome == EAnimationOutcome::Completed; }),
+			    "Reversed transition did not emit Completed");
+
+			// Zero-duration transition snaps immediately without keeping an active track.
+			Require(TrRoot->SetClass("instant", true, Error) && TrCtx->Update(0.9, Error), Error);
+			Require(TrRoot->GetPresentation(EProperty::Opacity, PresOp, Error) &&
+			        std::abs(std::get<double>(PresOp) - 0.9) < 1e-6,
+			    "Zero-duration transition did not snap immediately");
+
+			// Explicit script Animate takes precedence over VSWCSS transition.
+			FAnimationOptions ExplicitOpts;
+			ExplicitOpts.Duration = 0.5;
+			ExplicitOpts.bHoldEnd = true;
+			Require(TrRoot->SetClass("instant", false, Error) && TrCtx->Update(1.0, Error) &&
+			        TrRoot->Animate(EProperty::Opacity, 0.1, ExplicitOpts, Error) &&
+			        TrCtx->Update(1.0, Error) && TrRoot->SetClass("dim", true, Error) &&
+			        TrCtx->Update(1.25, Error), Error);
+			Require(TrRoot->GetPresentation(EProperty::Opacity, PresOp, Error) &&
+			        std::get<double>(PresOp) < 0.65,
+			    "Style recalculation overrode active explicit script animation");
+			Require(TrCtx->Close(Error), Error);
 		}
 		std::cout << "GUI contracts passed\n";
 		return 0;

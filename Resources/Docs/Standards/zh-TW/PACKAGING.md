@@ -24,8 +24,8 @@ Release/
     Execution/{Jit,Vm}/<target>/<version>/
     Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
     Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
-    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
-    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
+    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui,Media,CEF,WebView,GuiMedia,GuiCEF,GuiWebView}/<target>/<version>/
+    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi,MediaGStreamer,WebViewBackend}/<target>/<version>/
   Extensions/
     Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
@@ -56,11 +56,11 @@ Runtime、CoreSDK、Interop、Resources 直接歸根目錄；Cpp、CSharp、Pyth
 
 ## 目標範圍與共用產物
 
-原生分發依作業系統與架構區分，例如 `win-x64`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。其他已登錄架構也須聲明實際支援的設定，登錄不等於整套發行已可用。`android` 為多 ABI 分發；`ios` 包含真機與模擬器，iPadOS 共用同一 SDK；WebAssembly SDK 使用 `wasm32`，原生安裝程式仍歸宿主目標。
+原生分發依作業系統與架構區分，例如 `win-x64`、`win-x86`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。其他已登錄架構也須聲明實際支援的設定，登錄不等於整套發行已可用。`android` 為多 ABI 分發；`ios` 包含真機與模擬器，iPadOS 共用同一 SDK；WebAssembly SDK 使用 `wasm32`，原生安裝程式仍歸宿主目標。
 
 `any` 是不依單一原生目標拆分的共用分發位置，可收錄平台中立檔案或涵蓋多目標的同一生態包，但必須正確聲明 `supportedTargets`、ABI、TFM、執行期相依性及限制。它不代表所有平台皆受支援；Android 多 ABI AAR 與 iOS XCFramework 仍歸各自平台。
 
-每個業務與版本的共用分發僅存一份，以資訊清單參照重用。現有四種編輯器外掛、平台中立 Resources、清理後的 Python sdist，以及涵蓋 Android/iOS 的同一 C# NuGet 採共用位置。JS/WASM SDK 統一產生後重用，不將原生安裝程式標成通用包。混合業務可同時擁有 `any` 與原生目標目錄，例如 Python sdist 放在 `any`，wheel 依實際平台與 ABI 分發。
+每個業務與版本的共用分發僅存一份，以資訊清單參照重用。現有四種編輯器外掛、平台中立 Resources、清理後的 Python sdist、桌面語言生態分發（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`、`Java`），以及涵蓋 Android/iOS 的同一 C# NuGet 採 `any` 共用位置；除 `Rust` 外的行動端語言分發使用各自的作業系統行動範圍（`android` 或 `ios`）。JS/WASM SDK 統一產生後重用，不將原生安裝程式標成通用包。混合業務可同時擁有 `any` 與原生目標目錄，例如 Python sdist 放在 `any`，wheel 依實際平台與 ABI 分發。
 
 只有業務、版本、用途、支援範圍、相依性及 ABI 契約一致，且最終摘要相同時才合併；同名或相同副檔名不足以去重。依明確產生契約先形成規範位元組，再產生資訊清單、簽章與摘要。自有文字採 UTF-8/LF，保留必要 BOM 及 batch 例外；二進位、簽章檔、第三方原文與位元組敏感夾具不得機械改寫。正式分發不依賴跨目錄符號或硬連結來實現共用參照。
 
@@ -122,7 +122,7 @@ Android 主 SDK 整合核心/Interop、共用 Mobile 適配、JNI、AAR、標準
 
 `Modules/<category-route>/<business>/<android|ios>/<version>/sdks/` 是可選原生 CMake 開發分發，不是另一套主 SDK，也不是桌面 `.vspkg`。保留必要標頭、CMake 匯出及聲明的相依閉包，區分內含與外部相依性，避免同一應用衝突或重複連結；不能因主 AAR 存在而刪除須獨立提供的 C++ API 或模組開發支援。
 
-完整移動發行涵蓋平台適配、CoreSDK、Cpp、Interop、Vm、CSharp、Python 及所選可選模組。一般應用只消費主 SDK 與必要模組，無須下載全部開發分發。Android 目前含 arm64-v8a/x86_64；iOS 含 device-arm64、simulator-arm64、simulator-x86_64。逐切片驗證真實二進位與消費者連結；同 CPU 不代表同作業系統或真機/模擬器 ABI。iOS 明確排除不可用的原生 JIT，不以更名假裝支援。
+完整移動發行涵蓋平台適配、CoreSDK、Cpp、Interop、Vm、CSharp、Python 及所選可選模組或行動端語言分發（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`，其中非 Rust 行動端語言套件使用各自的 `android`/`ios` 範圍）。一般應用只消費主 SDK 與必要模組，無須下載全部開發分發。Android 目前含 arm64-v8a/x86_64；iOS 含 device-arm64、simulator-arm64、simulator-x86_64。逐切片驗證真實二進位與消費者連結；同 CPU 不代表同作業系統或真機/模擬器 ABI。iOS 明確排除不可用的原生 JIT，不以更名假裝支援。
 
 C# 按實際 TFM、原生程式庫與資源選擇，Python 按目前聲明的 CPython 矩陣及移動切片選擇。配對 .NET、Xcode、NDK 及目標相依性，分別記錄 SDK 編譯版本與最低執行系統。
 

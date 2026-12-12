@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(VeroScriptWebView @_vs_webview_backend_webview_version@ EXACT CONFIG)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptWebViewBackendTargets.cmake")
+
+if(TARGET VeroScript::WebViewBackend)
+	if(WIN32 AND @_vs_webview2_has_sdk@)
+		set(_vs_wv2_arch "x64")
+		if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^(ARM64|arm64)$" OR
+		   CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64)$" OR
+		   CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+			set(_vs_wv2_arch "arm64")
+		elseif(CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+		       CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^(X86|x86|Win32|i[3-6]86)$" OR
+		       CMAKE_GENERATOR_PLATFORM MATCHES "^(Win32|x86)$")
+			set(_vs_wv2_arch "x86")
+		endif()
+		set(_vs_wv2_roots "")
+		if(DEFINED VEROSCRIPT_WEBVIEW2_ROOT AND NOT VEROSCRIPT_WEBVIEW2_ROOT STREQUAL "")
+			list(APPEND _vs_wv2_roots "${VEROSCRIPT_WEBVIEW2_ROOT}")
+		endif()
+		if(DEFINED ENV{VEROSCRIPT_WEBVIEW2_ROOT} AND NOT "$ENV{VEROSCRIPT_WEBVIEW2_ROOT}" STREQUAL "")
+			list(APPEND _vs_wv2_roots "$ENV{VEROSCRIPT_WEBVIEW2_ROOT}")
+		endif()
+		set(_vs_wv2_lib "")
+		foreach(_root IN LISTS _vs_wv2_roots)
+			if(EXISTS "${_root}/build/native/${_vs_wv2_arch}/WebView2LoaderStatic.lib")
+				set(_vs_wv2_lib "${_root}/build/native/${_vs_wv2_arch}/WebView2LoaderStatic.lib")
+				break()
+			endif()
+		endforeach()
+		if(_vs_wv2_lib)
+			set_property(TARGET VeroScript::WebViewBackend APPEND PROPERTY INTERFACE_LINK_LIBRARIES "${_vs_wv2_lib}")
+		else()
+			set(VeroScriptWebViewBackend_FOUND FALSE)
+			set(VeroScriptWebViewBackend_NOT_FOUND_MESSAGE
+				"VeroScriptWebViewBackend was built with the WebView2 SDK, but WebView2LoaderStatic.lib (${_vs_wv2_arch}) was not found. Set VEROSCRIPT_WEBVIEW2_ROOT.")
+			return()
+		endif()
+		unset(_vs_wv2_arch)
+		unset(_vs_wv2_roots)
+		unset(_vs_wv2_lib)
+	elseif(UNIX AND NOT APPLE AND @_vs_webkitgtk_has_sdk@)
+		find_package(PkgConfig QUIET)
+		if(PkgConfig_FOUND)
+			pkg_check_modules(_vs_wv_consumer_webkitgtk QUIET webkit2gtk-4.1 gtk+-3.0)
+		endif()
+		if(_vs_wv_consumer_webkitgtk_FOUND)
+			set_property(TARGET VeroScript::WebViewBackend APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${_vs_wv_consumer_webkitgtk_LINK_LIBRARIES})
+		else()
+			set(VeroScriptWebViewBackend_FOUND FALSE)
+			set(VeroScriptWebViewBackend_NOT_FOUND_MESSAGE
+				"VeroScriptWebViewBackend was built with WebKitGTK, but webkit2gtk-4.1 / gtk+-3.0 were not found via pkg-config.")
+			return()
+		endif()
+	endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptWebViewBackendRelease.cmake" OPTIONAL)
+if(DEFINED VeroScriptWebViewBackend_FOUND AND NOT VeroScriptWebViewBackend_FOUND)
+	return()
+endif()
+check_required_components(VeroScriptWebViewBackend)

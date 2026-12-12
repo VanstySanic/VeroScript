@@ -1,6 +1,6 @@
 {
 	"name": "veroscript-react-native",
-	"version": "0.5.1",
+	"version": "0.6.1",
 	"type": "module",
 	"description": "React Native pure C++ Turbo Native Module (JSI) bindings for VeroScript on Android and iOS",
 	"license": "MIT",
@@ -24,9 +24,15 @@
 			}
 		}
 	},
+	"scripts": {
+		"build": "node scripts/build.mjs",
+		"prepack": "npm run build",
+		"test": "node --test tests/mobile-bridge.test.mjs"
+	},
 	"files": [
 		"src/",
 		"dist/",
+		"scripts/",
 		"cpp/",
 		"android/",
 		"ios/",

@@ -22,7 +22,10 @@ import tarfile
 import time
 import uuid
 import zipfile
-from veroscript_products import ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, ALL_BUSINESSES, business_route, INSTALLER_BUSINESSES, MODULE_BUSINESSES, verify_module_payload, verify_functional_payload
+from veroscript_products import (ALL_BUSINESSES, ALL_FOUNDATION_PACKAGE_NAMES, ASMJIT_PACKAGE_NAME,
+	BYTECODE_VM_PACKAGE_NAME, FOUNDATION_PACKAGE_NAMES, INSTALLER_BUSINESSES, MEDIA_BROWSER_BUSINESSES,
+	MEDIA_BROWSER_PACKAGE_NAMES, MODULE_BUSINESSES, MODULE_PACKAGE_NAMES, business_route,
+	verify_functional_payload, verify_module_payload)
 from veroscript_products import FEATURE_MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES, installable_archive, installer_filename
 
 # Keep native build/host gates separate from multi-ABI mobile distributions.
@@ -33,6 +36,7 @@ PACKAGES = {"runtime": ("VeroScriptRuntime",), "sdk": ("VeroScriptSDK",),
 			"languages": ("VeroScriptCpp", "VeroScriptCSharp", "VeroScriptPython"),
 			"symbols": ("VeroScriptSymbols",), "jit": (ASMJIT_PACKAGE_NAME,), "vm": (BYTECODE_VM_PACKAGE_NAME,),
 			"modules": (*MODULE_PACKAGE_NAMES.values(), *FOUNDATION_PACKAGE_NAMES.values())}
+ALL_PACKAGES = {**PACKAGES, "modules": (*PACKAGES["modules"], *MEDIA_BROWSER_PACKAGE_NAMES.values())}
 FORBIDDEN = {".veroscript", ".verocache", "__pycache__", ".pytest_cache"}
 GENERATED = {".pyc", ".pyo", ".vsbc", ".vsc"}
 WEBASSEMBLY_FILES = ("veroscript-engine.mjs", "veroscript-engine.wasm", "veroscript-engine.d.mts",
@@ -43,9 +47,12 @@ WINDOWS_NATIVE_NAMES = {"veroscript.exe", "veroscript-lsp.exe", "veroscript-dap.
 						"veroscriptcppbindgen.exe", "veroscriptcpptranspiler.exe", "veroscriptcpphost.dll", "veroscriptjitasmjit.dll",
 						"veroscriptvmbytecode.dll", "veroscriptjsonmodule.dll", "veroscriptnetworkmodule.dll", "veroscripthttpmodule.dll",
 						"veroscriptboostmodule.dll", "veroscriptcurlmodule.dll", "veroscriptboostruntime.dll",
-						"veroscriptwebsocketmodule.dll", "veroscriptnetworkruntime.dll", "veroscriptsdl3.dll",
-						"veroscriptguitoolsmodule.dll", "veroscriptrmluimodule.dll",
-						"veroscriptstbmodule.dll", "veroscriptfontbackendmodule.dll"}
+						"veroscriptwebsocketmodule.dll", "veroscriptnetworkruntime.dll",
+						"veroscriptp2pmodule.dll", "veroscriptdatachannel.dll", "veroscriptdatachannelmodule.dll",
+						"veroscriptsdl3.dll", "veroscriptguitoolsmodule.dll", "veroscriptrmluimodule.dll",
+						"veroscriptstbmodule.dll", "veroscriptfontbackendmodule.dll",
+						"veroscriptcefhelper.exe", "veroscriptguimediamodule.dll", "veroscriptguicefmodule.dll",
+						"veroscriptguiwebviewmodule.dll"}
 WINDOWS_RUNTIME_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 
 
@@ -94,7 +101,7 @@ def core_public_abi(headers: Path) -> str:
 
 def binary_prefix(path: Path) -> bytes:
 	with path.open("rb") as stream:
-		return stream.read(4096)
+		return stream.read(65536)
 
 
 def version(value: str) -> str:
@@ -300,20 +307,116 @@ def archive_tree(source: Path, output: Path) -> None:
 							shutil.copyfileobj(contents, member, length=1024 * 1024)
 
 
+_ANDROID_DYNAMIC_LIBRARIES = frozenset({
+	"libandroid.so", "liblog.so", "libc++_shared.so", "libvndksupport.so",
+})
+
+
+def _elf_has_android_note(data: bytes, offset: int, size: int, endian: str) -> bool:
+	if offset < 0 or size < 12 or offset + size > len(data):
+		return False
+	cursor, end = offset, offset + size
+	while cursor + 12 <= end:
+		name_size, desc_size, note_type = struct.unpack_from(endian + "III", data, cursor)
+		cursor += 12
+		name_aligned = (name_size + 3) & ~3
+		desc_aligned = (desc_size + 3) & ~3
+		if cursor + name_aligned > end:
+			break
+		name = data[cursor:cursor + name_size]
+		cursor += name_aligned
+		if cursor + desc_size > end:
+			break
+		if name.rstrip(b"\0") == b"Android" and note_type == 1 and desc_size >= 4:
+			return True
+		cursor += desc_aligned
+	return False
+
+
+def _elf_platform(data: bytes, endian: str) -> str:
+	if len(data) < 64:
+		return "linux"
+	phoff, shoff = struct.unpack_from(endian + "QQ", data, 32)
+	phentsize, phnum, shentsize, shnum = struct.unpack_from(endian + "HHHH", data, 54)
+	if phentsize == 56 and phnum > 0 and phoff + phnum * 56 <= len(data):
+		for index in range(phnum):
+			kind, _flags, file_offset, _vaddr, _paddr, file_size, _memsz, _align = struct.unpack_from(
+				endian + "IIQQQQQQ", data, phoff + index * 56)
+			if kind == 3 and file_size > 0 and file_offset + file_size <= len(data):  # PT_INTERP
+				interp = data[file_offset:file_offset + file_size].split(b"\0", 1)[0].decode("utf-8", errors="ignore")
+				if interp.startswith("/system/bin/linker"):
+					return "android"
+			elif kind == 4 and _elf_has_android_note(data, file_offset, file_size, endian):  # PT_NOTE
+				return "android"
+	if shentsize == 64 and shnum > 0 and shoff + shnum * 64 <= len(data):
+		sections = [struct.unpack_from(endian + "IIQQQQIIQQ", data, shoff + i * 64) for i in range(shnum)]
+		for sec in sections:
+			sh_type, sh_offset, sh_size, sh_link, sh_entsize = sec[1], sec[4], sec[5], sec[6], sec[9]
+			if sh_type == 7 and _elf_has_android_note(data, sh_offset, sh_size, endian):  # SHT_NOTE
+				return "android"
+			if sh_type == 6 and sh_entsize == 16 and 0 <= sh_link < len(sections) and sh_offset + sh_size <= len(data):  # SHT_DYNAMIC
+				str_sec = sections[sh_link]
+				if str_sec[1] == 3 and str_sec[4] + str_sec[5] <= len(data):
+					strtab = data[str_sec[4]:str_sec[4] + str_sec[5]]
+					for pos in range(sh_offset, sh_offset + sh_size, 16):
+						tag, val = struct.unpack_from(endian + "qQ", data, pos)
+						if tag == 1 and 0 <= val < len(strtab):  # DT_NEEDED
+							needed = strtab[val:].split(b"\0", 1)[0].decode("utf-8", errors="ignore")
+							if needed in _ANDROID_DYNAMIC_LIBRARIES:
+								return "android"
+	return "linux"
+
+
+def _macho_platform(data: bytes, endian: str) -> str:
+	if len(data) < 32:
+		return "macos"
+	ncmds, sizeofcmds = struct.unpack_from(endian + "II", data, 16)
+	if ncmds == 0:
+		return "macos"
+	limit = min(len(data), 32 + sizeofcmds)
+	cursor = 32
+	platforms = set()
+	build_platforms = {1: "macos", 2: "ios", 3: "tvos", 4: "watchos", 6: "maccatalyst", 7: "ios-simulator"}
+	for _ in range(ncmds):
+		if cursor + 8 > limit:
+			break
+		cmd, cmdsize = struct.unpack_from(endian + "II", data, cursor)
+		if cmdsize < 8 or cmdsize % 4 or cursor + cmdsize > 32 + sizeofcmds:
+			raise ValueError("Invalid Mach-O load command")
+		if cursor + cmdsize > limit:
+			break
+		if cmd == 0x32 and cmdsize >= 24:  # LC_BUILD_VERSION
+			plat = struct.unpack_from(endian + "I", data, cursor + 8)[0]
+			platforms.add(build_platforms.get(plat, f"apple-{plat}"))
+		elif cmd == 0x24 and cmdsize >= 16:  # LC_VERSION_MIN_MACOSX
+			platforms.add("macos")
+		elif cmd == 0x25 and cmdsize >= 16:  # LC_VERSION_MIN_IPHONEOS
+			platforms.add("ios")
+		elif cmd == 0x2f and cmdsize >= 16:  # LC_VERSION_MIN_TVOS
+			platforms.add("tvos")
+		elif cmd == 0x30 and cmdsize >= 16:  # LC_VERSION_MIN_WATCHOS
+			platforms.add("watchos")
+		cursor += cmdsize
+	if len(platforms) > 1:
+		raise ValueError("Ambiguous Mach-O platform load commands")
+	return next(iter(platforms), "macos")
+
+
 def native_identity(data: bytes) -> tuple[str, str]:
 	if data[:4] == b"\x7fELF" and len(data) >= 20:
 		endian = "<" if data[5] == 1 else ">"
 		machine = struct.unpack_from(endian + "H", data, 18)[0]
 		arch = {62: "x64", 183: "arm64"}.get(machine)
 		if arch and data[4] == 2:
-			return "linux", arch
+			return _elf_platform(data, endian), arch
 	if len(data) >= 8:
 		magic = data[:4]
 		if magic in {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf"}:
-			cpu = struct.unpack_from(("<" if magic[0] == 0xcf else ">") + "I", data, 4)[0]
+			endian = "<" if magic[0] == 0xcf else ">"
+			cpu = struct.unpack_from(endian + "I", data, 4)[0]
 			arch = {0x01000007: "x64", 0x0100000c: "arm64"}.get(cpu)
 			if arch:
-				return "macos", arch
+				return _macho_platform(data, endian), arch
 	if data[:2] == b"MZ" and len(data) >= 64:
 		offset = struct.unpack_from("<I", data, 60)[0]
 		if len(data) >= offset + 6 and data[offset:offset+4] == b"PE\0\0":
@@ -550,7 +653,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if not installable or selected != {'Runtime', *installable} or partial_businesses:
 			raise ValueError('Runtime-only audit requires a portable Runtime and selected installable module packages')
 	expected_files = {f"{category}/{name}-{versions[PREFIXES[name]]}-{target}{extension}"
-					  for category, names in PACKAGES.items() for name in names
+					  for category, names in ALL_PACKAGES.items() for name in names
 					  if PREFIXES[name] in selected and (not runtime_only or category == 'runtime')}
 	expected_files.update(installable_archive(b, versions[b], target) for b in installable)
 	from veroscript_module_symbols import MODULES, symbol_archive_name, verify_module_symbols
@@ -581,8 +684,11 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 		if business not in selected or name != language_source(business, Path(name).name):
 			raise ValueError('Unexpected language download in release candidate: ' + name)
 	for business in selected.intersection(LANGUAGE_DISTRIBUTIONS):
-		verify_language_inventory(business, versions[business],
-			(Path(name).name for name, owner in language_downloads.items() if owner == business))
+		business_files = [root / name for name, owner in language_downloads.items() if owner == business]
+		verify_language_inventory(business, versions[business], (path.name for path in business_files))
+		if business == 'Java':
+			from veroscript_language_distributions import verify_java_bundle
+			verify_java_bundle(business_files, versions[business])
 	expected_files.update(language_downloads)
 	distributions = {name for name in actual_products if name not in language_downloads and Path(name).name.startswith(('veroscript-', 'VeroScript.CSharp'))}
 	csharp_package_hashes = {Path(name).name: listed[name]['sha256'].lower() for name in distributions
@@ -607,6 +713,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 	installable_metadata = {}
 	installable_modules = {}
 	runtime_target = None
+	interop_sha256 = None
 	entry_limit = 1024 * 1024
 	for name in actual_products:
 		path = root / name
@@ -660,7 +767,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			elif business == 'Jit':
 				from veroscript_jit import verify_installable_backend
 				verify_installable_backend(entries, versions[business], target)
-			elif business in FOUNDATION_PACKAGE_NAMES:
+			elif business in ALL_FOUNDATION_PACKAGE_NAMES:
 				from veroscript_foundation_packages import verify_installable_foundation
 				metadata = verify_installable_foundation(entries, business, versions[business], target)
 				recorded = manifest.get('businessBuildIds', {}).get(business)
@@ -679,6 +786,10 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			raise ValueError(f"Archive root mismatch: {name}")
 		if name.startswith('interop/'):
 			from veroscript_cmake_exports import sdk_package_version
+			interop_library = ('bin/VeroScriptInterop.dll' if identity[0] == 'windows'
+				else 'lib/libVeroScriptInterop.' + ('so' if identity[0] == 'linux' else 'dylib'))
+			if prefix + interop_library in entries:
+				interop_sha256 = archive_member_digest(path, prefix + interop_library)
 			for filename, variable in (('VeroScriptInteropConfig.cmake', 'VeroScriptInterop_VERSION'),
 					('VeroScriptInteropConfigVersion.cmake', 'PACKAGE_VERSION')):
 				entry = entries.get(prefix + 'lib/cmake/VeroScriptInterop/' + filename)
@@ -787,7 +898,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			from veroscript_modules import verify_module_entries
 			business = artifact_business(name)
 			file_digests = None
-			if business in FOUNDATION_PACKAGE_NAMES:
+			if business in ALL_FOUNDATION_PACKAGE_NAMES:
 				from veroscript_foundation import archive_digests
 				file_digests = {key[len(prefix):]: value for key, value in archive_digests(path).items()}
 			feature_metadata[business] = verify_module_entries({key[len(prefix):]: value for key, value in entries.items()},
@@ -795,7 +906,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			if repo and business in FEATURE_MODULE_BUSINESSES:
 				from veroscript_modules import verify_official_feature_core
 				verify_official_feature_core(feature_metadata[business], native_versions[business])
-			if business in FOUNDATION_PACKAGE_NAMES:
+			if business in ALL_FOUNDATION_PACKAGE_NAMES:
 				recorded = manifest.get('businessBuildIds', {}).get(business)
 				if recorded and recorded != feature_metadata[business]['payloadId']:
 					raise ValueError('Foundation/business payload identity mismatch: ' + business)
@@ -933,7 +1044,7 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			if (dependency in feature_metadata and feature_metadata[dependency]['version'] != dependency_version
 					and not allow_historical_module_dependencies):
 				raise ValueError('Module dependency versions differ: ' + business + '/' + dependency)
-	for business in FOUNDATION_PACKAGE_NAMES:
+	for business in ALL_FOUNDATION_PACKAGE_NAMES:
 		metadata = feature_metadata.get(business)
 		if not metadata:
 			continue
@@ -961,8 +1072,30 @@ def verify_release(root: Path, repo: Path | None = None, *, businesses: set[str]
 			wheel_versions = declared
 		if wheel_versions:
 			from veroscript_python_wheels import verify_matrix
-			verify_matrix([root / name for name in distributions], repo, target, versions['Python'], tuple(wheel_versions),
-				require_complete='Python' not in (partial_businesses or set()))
+			wheel_paths = [root / name for name in distributions]
+			has_interop_identity = False
+			sdk_copied_interop = False
+			has_interop_build_id = False
+			for wheel in wheel_paths:
+				if wheel.suffix != '.whl':
+					continue
+				wheel_entries = archive_entries(wheel, max_entry_bytes=4096)
+				for member, (data, _) in wheel_entries.items():
+					if member == 'veroscript/interop-identity.json' or member.endswith('.dist-info/veroscript-interop.json'):
+						has_interop_identity = True
+						try:
+							if isinstance(json.loads(data.decode('utf-8-sig')).get('buildId'), str):
+								has_interop_build_id = True
+						except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+							pass
+					elif member.endswith('.dist-info/WHEEL') and b'Generator: VeroScript target SDK builder' in data:
+						sdk_copied_interop = True
+			verify_matrix(wheel_paths, repo, target, versions['Python'], tuple(wheel_versions),
+				require_complete='Python' not in (partial_businesses or set()),
+				expected_native_version=manifest.get('nativeVersion'),
+				expected_interop_sha256=interop_sha256 if (has_interop_identity and sdk_copied_interop) else None,
+				expected_build_id=manifest.get('businessBuildIds', {}).get('Interop') if has_interop_build_id else None,
+				require_interop_identity=has_interop_identity)
 	if repo and 'Resources' in selected and 'Resources' not in (partial_businesses or set()):
 		document_mappings = {}
 		expected_resources = {}

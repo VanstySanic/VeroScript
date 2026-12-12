@@ -144,7 +144,7 @@ for (auto& [key, value] : scores)
 
 ## 名称和兼容性
 
-`optional`、`readonly`、`weak` 以及反射信息类型是严格保留的内置类型名，脚本不能重新声明。
+`optional`、`weak`、`shared` 以及反射信息类型是严格保留的内置类型名，脚本不能重新声明。`readonly` 仅保留用于在移除 `readonly<T>` 后输出迁移诊断。
 
 `pair<T, U>` 和 `handle<T>` 是软泛型内置类型。只有在不存在同名且泛型参数数量相同的用户声明时，编译器才会提供双参数的 `pair` 和单参数的 `handle`。非泛型的 `pair` 或 `handle`，以及参数数量不同的声明，可以与对应的软泛型形式共存。
 
@@ -159,12 +159,13 @@ for (auto& [key, value] : scores)
 
 脚本对象开始析构时，其弱引用生命周期即结束：析构期间及之后，lock() 返回空，expired() 返回 true。析构函数中让 this 逸出也不会使对象复活，后续字段访问和方法调用会被拒绝。宿主对象的弱引用继续遵循宿主生命周期契约。
 
-## 0.5.1 所有权与 `const` 规则
+## 所有权与 `const` 规则
 
 - `shared<T>` 与 `handle<T>` 仅支持显式构造（`shared<T>(value)` / `handle<T>(...)`）。
 - `get()` 返回底层结构体的真实字段引用，`handle<T>` 与 `shared<T>` 支持直接向内部结构体转发方法调用。
+- 包装值外层 `const`（`const shared<C>`、`const optional<T>`、`const weak<T>`）锁定包装槽位本身（禁止重绑或调用 `reset()`），内层 `const`（`shared<const C>`、`weak<const C>`）使目标载荷通过该包装只读。
 - 支持 `weak<C>` 向 `weak<const C>` 扩宽，禁止在 `const optional<T>` 与 `const weak<T>` 槽位上调用 `reset()`。
-- `readonly<T>` 已移除，请改用双层 `const`（`const T` / `weak<const C>`）。
+- `readonly<T>` 已移除，请改用双层 `const`（`const C`、`C const`、`const C const`、`shared<const C>`、`weak<const C>`）。
 
 <!-- docs-navigation -->
 

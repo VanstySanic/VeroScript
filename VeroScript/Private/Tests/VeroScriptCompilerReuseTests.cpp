@@ -6,8 +6,13 @@
 #include "VeroScriptAnalysisControl.h"
 #include "VeroScriptBytecodeIO.h"
 #include "VeroScriptCompile.h"
+#include "VeroScriptCompileProcessing.h"
 #include "VeroScriptCompiler.h"
+#include "Compiler/VeroScriptDiskIncrementalCache.h"
+#include "Compiler/VeroScriptEmissionCache.h"
+#include "VeroScriptHostBindingCatalog.h"
 #include "VeroScriptLexer.h"
+#include "VeroScriptModuleEnvironment.h"
 #include "VeroScriptParser.h"
 #include "VeroScriptRuntime.h"
 #include "Parser/VeroScriptParserLookup.h"
@@ -19,6 +24,7 @@
 #include "ModuleSupport/VeroScriptCompileInputTracking.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -991,6 +997,1076 @@ namespace
 
 		return true;
 	}
+
+	bool TestCore03GenerationPhaseInputProofAndCore04LockFreeCancel()
+	{
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-core0304-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(Root);
+		struct FRemoveFixture
+		{
+			const std::filesystem::path& Path;
+			~FRemoveFixture()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Path, Error);
+			}
+		} Cleanup{Root};
+
+		const auto SourceFile = Root / "source.vs";
+		const std::array<std::string, 3> PhaseFiles = {
+		    "types-settings.txt", "members-settings.txt", "bodies-settings.txt"
+		};
+		const auto WriteText = [](const std::filesystem::path& Path, std::string_view Text)
+		{
+			std::ofstream File(Path, std::ios::binary | std::ios::trunc);
+			File << Text;
+			return bool(File);
+		};
+		if (!WriteText(SourceFile, "int main() { return 42; }\n")) return false;
+		for (const auto& Name : PhaseFiles)
+		{
+			if (!WriteText(Root / Name, "original\n")) return false;
+		}
+
+		struct FPhaseReader final : ICompileProcessor
+		{
+			const std::array<std::string, 3>* Files = nullptr;
+			int* Calls = nullptr;
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput&) override
+			{
+				std::size_t Index = 0;
+				switch (Context.Phase)
+				{
+				case ECompileProcessingPhase::Types: Index = 0; break;
+				case ECompileProcessingPhase::Members: Index = 1; break;
+				case ECompileProcessingPhase::Bodies: Index = 2; break;
+				default: return;
+				}
+				std::string Bytes;
+				if (Context.ReadDependency(Files->at(Index), Bytes))
+				{
+					++(*Calls);
+				}
+			}
+		};
+
+		int ProcessorReads = 0;
+		auto Processors = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "core03.phase-deps";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types) |
+		    CompilePhaseMask(ECompileProcessingPhase::Members) |
+		    CompilePhaseMask(ECompileProcessingPhase::Bodies);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = [&]()
+		{
+			auto Instance = std::make_unique<FPhaseReader>();
+			Instance->Files = &PhaseFiles;
+			Instance->Calls = &ProcessorReads;
+			return Instance;
+		};
+		std::string RegError;
+		if (!Expect(Processors->Register(std::move(Desc), RegError), "register CORE-03 phase processor")) return false;
+		Processors->Freeze();
+
+		FModuleEnvironmentDesc EnvDesc;
+		EnvDesc.Scopes.push_back({"review", {}, false});
+		EnvDesc.EntryOwnerId = "review";
+		EnvDesc.SourceRoots.push_back({PathUtil::ToUtf8(Root), "review"});
+		EnvDesc.CompileProcessing.Registry = Processors;
+		auto Env = FModuleEnvironment::Create(std::move(EnvDesc), RegError);
+		if (!Expect(static_cast<bool>(Env), "create CORE-03 module environment")) return false;
+
+		auto Session = std::make_shared<FCompileReuseSession>(4);
+		auto MakeOpts = [&]()
+		{
+			auto Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.bTrackInputSnapshot = true;
+			Opts.ModuleEnvironment = Env;
+			Opts.ReuseSession = Session;
+			return Opts;
+		};
+
+		// 1. Cold CompileFile records source.vs + all 3 generation phase dependencies with accurate purposes.
+		const auto Cold = VeroScriptCompile::CompileFile(PathUtil::ToUtf8(SourceFile), MakeOpts());
+		if (!Expect(Cold.bSuccess && Cold.InputSnapshot && ProcessorReads == 3, "CORE-03 cold compile ran all 3 phases"))
+		{
+			return false;
+		}
+		const auto& ColdSnap = *Cold.InputSnapshot;
+		if (!Expect(ColdSnap.HasGenerationPhaseProof() && ColdSnap.AreInputsCurrent() && ColdSnap.Files.size() == 4,
+		        "CORE-03 snapshot must include source.vs plus Types/Members/Bodies dependencies"))
+		{
+			return false;
+		}
+		bool bSawScriptPurpose = false;
+		int DepPurposeCount = 0;
+		for (const auto& F : ColdSnap.Files)
+		{
+			const auto Leaf = PathUtil::FromUtf8(F.PhysicalPath).filename().string();
+			if (Leaf == "source.vs" && (F.PurposeMask & CompileInputPurposeMask(ECompileInputPurpose::ScriptSource)) != 0)
+			{
+				bSawScriptPurpose = true;
+			}
+			else if ((F.PurposeMask & CompileInputPurposeMask(ECompileInputPurpose::ProcessorDependency)) != 0)
+			{
+				++DepPurposeCount;
+			}
+		}
+		if (!Expect(bSawScriptPurpose && DepPurposeCount == 3, "CORE-03 read purposes must classify script vs processor dependencies"))
+		{
+			return false;
+		}
+
+		// 2. Modifying ANY of Types / Members / Bodies files must invalidate AreInputsCurrent().
+		for (const auto& Name : PhaseFiles)
+		{
+			if (!WriteText(Root / Name, "changed\n")) return false;
+			const bool bCurrent = ColdSnap.AreInputsCurrent();
+			if (!WriteText(Root / Name, "original\n")) return false;
+			if (!Expect(!bCurrent, "CORE-03 modifying phase file must invalidate InputSnapshot")) return false;
+		}
+
+		// 3. Reject incomplete / legacy proof.
+		{
+			FCompileInputSnapshot Legacy = ColdSnap;
+			Legacy.ProofVersion = 1;
+			if (!Expect(!Legacy.AreInputsCurrent() && !Legacy.HasGenerationPhaseProof(), "CORE-03 reject legacy ProofVersion")) return false;
+			FCompileInputSnapshot PreGen = ColdSnap;
+			PreGen.bIncludesGenerationPhases = false;
+			if (!Expect(!PreGen.AreInputsCurrent() && !PreGen.HasGenerationPhaseProof(), "CORE-03 reject pre-generation proof")) return false;
+		}
+
+		// 4. CORE-04: Warm Prepared hit with ShouldCancel reading Session->GetStatistics() must NOT deadlock/abort,
+		//    and must merge generation-phase dependencies into the returned InputSnapshot.
+		{
+			int CallbackHits = 0;
+			FAnalysisControlScope ControlScope([&]() -> bool
+			{
+				++CallbackHits;
+				const auto Stats = Session->GetStatistics();
+				(void)Stats;
+				return false;
+			});
+			const auto Warm = VeroScriptCompile::CompileFile(PathUtil::ToUtf8(SourceFile), MakeOpts());
+			if (!Expect(Warm.bSuccess && Warm.ReuseStatistics.ReusedPreparedPrograms == 1 && CallbackHits > 0,
+			        "CORE-04 warm hit with ShouldCancel calling GetStatistics() must succeed without deadlock"))
+			{
+				return false;
+			}
+			if (!Expect(Warm.InputSnapshot && Warm.InputSnapshot->Files.size() == 4 && Warm.InputSnapshot->AreInputsCurrent(),
+			        "CORE-03 warm Prepared hit must merge generation-phase dependencies into InputSnapshot"))
+			{
+				return false;
+			}
+		}
+
+		// 5. CORE-04: Clear() during Prepared validation invalidates pre-Clear candidate generation.
+		{
+			bool bClearedOnce = false;
+			FAnalysisControlScope ControlScope([&]() -> bool
+			{
+				if (!bClearedOnce)
+				{
+					bClearedOnce = true;
+					Session->Clear();
+				}
+				return false;
+			});
+			const auto AfterClear = VeroScriptCompile::CompileFile(PathUtil::ToUtf8(SourceFile), MakeOpts());
+			if (!Expect(AfterClear.bSuccess && bClearedOnce && AfterClear.ReuseStatistics.ReusedPreparedPrograms == 0 &&
+			        AfterClear.ReuseStatistics.PreparedPrograms == 1,
+			        "CORE-04 Clear() during validation must reject stale generation and re-prepare cleanly"))
+			{
+				return false;
+			}
+		}
+
+		// 6. CORE-04: Cancellation during Prepared validation unwinds cleanly and allows subsequent warm retry.
+		{
+			bool bCaughtCancel = false;
+			try
+			{
+				FAnalysisControlScope ControlScope([]() -> bool { return true; });
+				(void)VeroScriptCompile::CompileFile(PathUtil::ToUtf8(SourceFile), MakeOpts());
+			}
+			catch (const FAnalysisCancelled&)
+			{
+				bCaughtCancel = true;
+			}
+			if (!Expect(bCaughtCancel, "CORE-04 ShouldCancel=true must throw FAnalysisCancelled cleanly")) return false;
+			const auto Retry = VeroScriptCompile::CompileFile(PathUtil::ToUtf8(SourceFile), MakeOpts());
+			if (!Expect(Retry.bSuccess && Retry.ReuseStatistics.ReusedPreparedPrograms == 1,
+			        "CORE-04 retry after cancellation must recover and hit Prepared cache"))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool TestCore05StageSnapshotsAndHostAliasProofs()
+	{
+		struct FNoopTypesProcessor final : ICompileProcessor
+		{
+			void Process(const FCompileProcessingContext&, FCompileProcessingOutput&) override {}
+		};
+		auto Processors = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "core05.noop-types";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = []() { return std::make_unique<FNoopTypesProcessor>(); };
+		std::string RegError;
+		if (!Expect(Processors->Register(std::move(Desc), RegError), "CORE-05 register noop Types processor")) return false;
+		Processors->Freeze();
+
+		FHostBindingRegistry BaseBindings;
+		if (!Expect(BaseBindings.RegisterTypeAlias("CatalogAlias", {}, "int", RegError), "CORE-05 register CatalogAlias")) return false;
+
+		const std::string Source =
+		    "int Keep() { return 7; }\n"
+		    "int main() { CatalogAlias value = 2; return Keep() + value; }\n";
+		auto Session = std::make_shared<FCompileReuseSession>(8);
+		auto MakeOpts = [&](const IHostBindingCatalog* Bindings, bool bUseSession)
+		{
+			auto Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.Bindings = Bindings;
+			Opts.CompileProcessing.Registry = Processors;
+			if (bUseSession) Opts.ReuseSession = Session;
+			return Opts;
+		};
+		const auto RunExit = [](const FBytecodeModule& Mod, const IHostBindingCatalog* Bindings, int& OutCode)
+		{
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			if (Bindings) Vm.SetMemoryHostBindings(Bindings);
+			if (!Vm.Execute(Mod, ERunMode::Script, {}, Bindings ? &Bindings->GetNativeFunctions() : nullptr)) return false;
+			OutCode = Vm.GetProcessExitCode();
+			return true;
+		};
+
+		// 1. InspectSource followed by CompileSource with identical host bindings reuses syntax + deferred fragments.
+		const auto Inspected = VeroScriptCompile::InspectSource(Source, "core05.vs", MakeOpts(&BaseBindings, true));
+		if (!Expect(Inspected.bSuccess && Inspected.PreparedProgram, "CORE-05 InspectSource succeeds")) return false;
+
+		const auto CompiledSame = VeroScriptCompile::CompileSource(Source, "core05.vs", MakeOpts(&BaseBindings, true));
+		int Code = 0;
+		if (!Expect(CompiledSame.bSuccess && CompiledSame.Module && RunExit(*CompiledSame.Module, &BaseBindings, Code) && Code == 9,
+		        "CORE-05 CompileSource with same bindings returns 9"))
+			return false;
+		if (!Expect(CompiledSame.ReuseStatistics.ReusedParsedModules >= 1 &&
+		        CompiledSame.ReuseStatistics.ReusedDeferredFragments >= 1,
+		        "CORE-05 Inspect->Compile reuses stage syntax and deferred fragments"))
+			return false;
+
+		// 2. Adding an unrelated host alias still achieves provable syntax hit via lookup proofs!
+		FHostBindingRegistry ExtendedBindings;
+		if (!Expect(ExtendedBindings.RegisterTypeAlias("CatalogAlias", {}, "int", RegError) &&
+		        ExtendedBindings.RegisterTypeAlias("UnusedHostAlias", {}, "int64", RegError),
+		        "CORE-05 register extended bindings"))
+			return false;
+		const auto CompiledExtra = VeroScriptCompile::CompileSource(Source, "core05.vs", MakeOpts(&ExtendedBindings, true));
+		if (!Expect(CompiledExtra.bSuccess && CompiledExtra.Module && RunExit(*CompiledExtra.Module, &ExtendedBindings, Code) && Code == 9,
+		        "CORE-05 CompileSource with unrelated extra alias returns 9"))
+			return false;
+		if (!Expect(CompiledExtra.ReuseStatistics.ReusedParsedModules >= 1,
+		        "CORE-05 unrelated host alias addition must still reuse syntax via lookup proof"))
+			return false;
+
+		// 3. Removing referenced CatalogAlias invalidates lookup proof and matches cold diagnostic & location.
+		FHostBindingRegistry MissingBindings;
+		const auto WarmMissing = VeroScriptCompile::CompileSource(Source, "core05.vs", MakeOpts(&MissingBindings, true));
+		const auto ColdMissing = VeroScriptCompile::CompileSource(Source, "core05.vs", MakeOpts(&MissingBindings, false));
+		if (!Expect(!WarmMissing.bSuccess && !ColdMissing.bSuccess &&
+		        WarmMissing.Error.MessageId == ColdMissing.Error.MessageId &&
+		        WarmMissing.Error.Location.Line == ColdMissing.Error.Location.Line &&
+		        WarmMissing.Error.Location.Column == ColdMissing.Error.Location.Column,
+		        "CORE-05 removing referenced alias invalidates proof and matches cold diagnostic/location"))
+			return false;
+
+		return true;
+	}
+
+	bool TestCore06IncrementalMetadataAndPrimitives()
+	{
+		struct FReadOnlyMultiPhase final : ICompileProcessor
+		{
+			int SeenTypes = 0;
+			int SeenMembers = 0;
+			void Process(const FCompileProcessingContext& Ctx, FCompileProcessingOutput&) override
+			{
+				if (Ctx.Phase == ECompileProcessingPhase::Types) ++SeenTypes;
+				if (Ctx.Phase == ECompileProcessingPhase::Members) ++SeenMembers;
+			}
+		};
+		auto Processors = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "core06.readonly";
+		Desc.Version = "1";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types) | CompilePhaseMask(ECompileProcessingPhase::Members);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module});
+		Desc.Factory = []() { return std::make_unique<FReadOnlyMultiPhase>(); };
+		std::string RegError;
+		if (!Expect(Processors->Register(std::move(Desc), RegError), "CORE-06 register readonly processor")) return false;
+		Processors->Freeze();
+
+		const std::string Source =
+		    "struct Point { public: int x = 1; float y = 2.0f; string label = \"p\"; };\n"
+		    "int Compute(int a, double b, bool c) { return c ? a + cast<int>(b) : a; }\n"
+		    "int main() { Point p = Point(); return Compute(p.x, 3.0, true); }\n";
+		auto Session = std::make_shared<FCompileReuseSession>(4);
+		auto Opts = VeroScript::Test::MakeCompileOptions();
+		Opts.CompileProcessing.Registry = Processors;
+		Opts.ReuseSession = Session;
+		const auto Res = VeroScriptCompile::CompileSource(Source, "core06.vs", Opts);
+		if (!Expect(Res.bSuccess && Res.Module, "CORE-06 compile succeeds")) return false;
+		if (!Expect(Res.ReuseStatistics.ReusedMetadataGroups >= 1 &&
+		        Res.ReuseStatistics.ReusedOutlinePrimitives >= 3,
+		        "CORE-06 reuses unchanged metadata groups across phases and fast-paths canonical primitives"))
+			return false;
+		return true;
+	}
+
+	bool TestCore07ModuleBoundaryRelocationAndRollback()
+	{
+		const auto Root = std::filesystem::temp_directory_path() /
+		    ("vero-core07-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(Root);
+		struct FRemoveFixture
+		{
+			const std::filesystem::path& Path;
+			~FRemoveFixture()
+			{
+				std::error_code Error;
+				std::filesystem::remove_all(Path, Error);
+			}
+		} Cleanup{Root};
+		const auto Write = [](const std::filesystem::path& Path, std::string_view Source)
+		{
+			std::ofstream File(Path, std::ios::binary | std::ios::trunc);
+			File << Source;
+			return bool(File);
+		};
+		const auto MainPath = Root / "main.vs";
+		const auto ExtraPath = Root / "extra.vs";
+		const auto HelperPath = Root / "helper.vs";
+		if (!Write(ExtraPath, "export int Extra() { return 9; }\n") ||
+		    !Write(HelperPath,
+		        "int Offset = 17;\n"
+		        "int Local(int value) { return value + Offset; }\n"
+		        "export int Read(int value) { return Local(value); }\n") ||
+		    !Write(MainPath,
+		        "import \"extra.vs\";\n"
+		        "import \"helper.vs\";\n"
+		        "int main() { return Read(8); }\n"))
+		{
+			return false;
+		}
+
+		const auto RunExit = [](const FBytecodeModule& Mod, int& OutCode)
+		{
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Mod, ERunMode::Script)) return false;
+			OutCode = Vm.GetProcessExitCode();
+			return true;
+		};
+
+		auto Session = std::make_shared<FCompileReuseSession>(8);
+		const std::string RootStr = PathUtil::ToUtf8(Root);
+		const std::string MainStr = PathUtil::ToUtf8(MainPath);
+		auto MakeOpts = [&](bool bUseSession)
+		{
+			auto Opts = VeroScript::Test::MakeCompileOptions();
+			Opts.ImportPaths = {RootStr};
+			Opts.bTrackInputSnapshot = true;
+			if (bUseSession) Opts.ReuseSession = Session;
+			return Opts;
+		};
+
+		// 1. Initial compile populates emission cache.
+		const auto R1 = VeroScriptCompile::CompileFile(MainStr, MakeOpts(true));
+		int Code = 0;
+		if (!Expect(R1.bSuccess && R1.Module && RunExit(*R1.Module, Code) && Code == 25,
+		        "CORE-07 initial compile returns 25"))
+			return false;
+		std::uint16_t HelperReadIdx1 = 0xFFFF;
+		std::uint16_t HelperOffsetSlot1 = 0xFFFF;
+		for (const auto& [FnName, Idx] : R1.Module->FunctionIndices)
+		{
+			if (FnName.find("Read") != std::string::npos) HelperReadIdx1 = Idx;
+		}
+		for (const auto& [GName, Slot] : R1.Module->GlobalSlots)
+		{
+			if (GName.find("Offset") != std::string::npos) HelperOffsetSlot1 = Slot;
+		}
+
+		// 2. Mutate extra.vs to shift function and global slots and change Extra's return type.
+		if (!Write(ExtraPath,
+		        "int Padding = 100;\n"
+		        "export int UsePadding() { return Padding; }\n"
+		        "export float Extra() { return 9.0f; }\n"))
+		{
+			return false;
+		}
+		const auto R2 = VeroScriptCompile::CompileFile(MainStr, MakeOpts(true));
+		const auto Cold2 = VeroScriptCompile::CompileFile(MainStr, MakeOpts(false));
+		if (!Expect(R2.bSuccess && R2.Module && Cold2.bSuccess && Cold2.Module &&
+		        RunExit(*R2.Module, Code) && Code == 25,
+		        "CORE-07 shifted warm compile returns 25"))
+			return false;
+		std::uint16_t HelperReadIdx2 = 0xFFFF;
+		std::uint16_t HelperOffsetSlot2 = 0xFFFF;
+		for (const auto& [FnName, Idx] : R2.Module->FunctionIndices)
+		{
+			if (FnName.find("Read") != std::string::npos) HelperReadIdx2 = Idx;
+		}
+		for (const auto& [GName, Slot] : R2.Module->GlobalSlots)
+		{
+			if (GName.find("Offset") != std::string::npos) HelperOffsetSlot2 = Slot;
+		}
+		if (!Expect(HelperReadIdx2 != HelperReadIdx1 && HelperOffsetSlot2 != HelperOffsetSlot1,
+		        "CORE-07 fixture must actually shift helper.vs function and global indices"))
+			return false;
+		if (!Expect(R2.ReuseStatistics.ReusedFunctions >= 2 && R2.ReuseStatistics.RelocatedIndices >= 1,
+		        "CORE-07 helper.vs must reuse and relocate emitted functions across shifted slots"))
+			return false;
+		std::vector<std::uint8_t> WarmBytes, ColdBytes;
+		std::string SerErr;
+		if (!Expect(VeroScriptBytecodeIO::SerializeBytecode(*R2.Module, 777, WarmBytes, SerErr) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*Cold2.Module, 777, ColdBytes, SerErr) &&
+		        WarmBytes == ColdBytes,
+		        "CORE-07 relocated warm bytecode must be byte-identical to cold compile"))
+			return false;
+
+		// 3. Simulated mid-batch relocation failure must roll back atomically and still match cold bytes!
+		if (!Write(ExtraPath,
+		        "int Padding = 100;\n"
+		        "int Padding2 = 200;\n"
+		        "export int UsePadding() { return Padding + Padding2; }\n"
+		        "export float Extra() { return 9.0f; }\n"))
+		{
+			return false;
+		}
+		FCompileResult RolledBack;
+		{
+			FCompileEmissionFaultScope Fault(1);
+			RolledBack = VeroScriptCompile::CompileFile(MainStr, MakeOpts(true));
+		}
+		const auto Cold3 = VeroScriptCompile::CompileFile(MainStr, MakeOpts(false));
+		if (!Expect(RolledBack.bSuccess && RolledBack.Module && Cold3.bSuccess && Cold3.Module &&
+		        RolledBack.ReuseStatistics.FallbackRollback >= 1 &&
+		        RunExit(*RolledBack.Module, Code) && Code == 25,
+		        "CORE-07 atomic rollback falls back cleanly to normal emit"))
+			return false;
+		WarmBytes.clear();
+		ColdBytes.clear();
+		if (!Expect(VeroScriptBytecodeIO::SerializeBytecode(*RolledBack.Module, 778, WarmBytes, SerErr) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*Cold3.Module, 778, ColdBytes, SerErr) &&
+		        WarmBytes == ColdBytes,
+		        "CORE-07 rolled-back module must be byte-identical to cold compile"))
+			return false;
+
+		return true;
+	}
+
+	bool TestCore08FineGrainedInvalidationPoolsAndSideEffects()
+	{
+		const auto RunExit = [](const FBytecodeModule& Mod, int& OutCode)
+		{
+			std::ostringstream Out;
+			VeroScriptVm Vm(Out);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Mod, ERunMode::Script)) return false;
+			OutCode = Vm.GetProcessExitCode();
+			return true;
+		};
+		auto Session = std::make_shared<FCompileReuseSession>(8);
+		auto MakeOpts = [&](bool bUseSession)
+		{
+			auto Opts = VeroScript::Test::MakeCompileOptions();
+			if (bUseSession) Opts.ReuseSession = Session;
+			return Opts;
+		};
+
+		// 1. Same-module method-body edit reuses unchanged method while re-emitting edited method.
+		const std::string SrcV1 =
+		    "int Pick(double x) { return cast<int>(x) + 1; }\n"
+		    "class Calc {\n"
+		    "public:\n"
+		    "    int base = 3;\n"
+		    "    int Keep(int x) {\n"
+		    "        const int k = 5;\n"
+		    "        static int s = 10;\n"
+		    "        string narrow = \"abc\";\n"
+		    "        wstring wide = L\"wxyz\";\n"
+		    "        auto fn_add = [k](int v) -> int { return v + k; };\n"
+		    "        return fn_add(x) + base + s + Pick(1.0) + len(narrow) + len(wide);\n"
+		    "    }\n"
+		    "    int Edited(int x) { return x + 1; }\n"
+		    "};\n"
+		    "int main() { Calc c = Calc(); return c.Keep(2) + c.Edited(4); }\n";
+		const auto R1 = VeroScriptCompile::CompileSource(SrcV1, "core08.vs", MakeOpts(true));
+		int Code = 0;
+		if (!Expect(R1.bSuccess && R1.Module && RunExit(*R1.Module, Code) && Code == 34,
+		        "CORE-08 initial compile with strings/wstrings/closure/local-static returns 34"))
+			return false;
+
+		// Edit ONLY Edited()'s body and add a new string in Edited() to shift pools!
+		const std::string SrcV2 =
+		    "int Pick(double x) { return cast<int>(x) + 1; }\n"
+		    "class Calc {\n"
+		    "public:\n"
+		    "    int base = 3;\n"
+		    "    int Keep(int x) {\n"
+		    "        const int k = 5;\n"
+		    "        static int s = 10;\n"
+		    "        string narrow = \"abc\";\n"
+		    "        wstring wide = L\"wxyz\";\n"
+		    "        auto fn_add = [k](int v) -> int { return v + k; };\n"
+		    "        return fn_add(x) + base + s + Pick(1.0) + len(narrow) + len(wide);\n"
+		    "    }\n"
+		    "    int Edited(int x) { string tag = \"shifted\"; return x + 100 + len(tag); }\n"
+		    "};\n"
+		    "int main() { Calc c = Calc(); return c.Keep(2) + c.Edited(4); }\n";
+		const auto R2 = VeroScriptCompile::CompileSource(SrcV2, "core08.vs", MakeOpts(true));
+		const auto Cold2 = VeroScriptCompile::CompileSource(SrcV2, "core08.vs", MakeOpts(false));
+		if (!Expect(R2.bSuccess && R2.Module && Cold2.bSuccess && Cold2.Module &&
+		        RunExit(*R2.Module, Code) && Code == 140,
+		        "CORE-08 method-body edit returns 140"))
+			return false;
+		if (!Expect(R2.ReuseStatistics.ReusedFunctions >= 1 &&
+		        R2.ReuseStatistics.EmittedFunctions >= 1 &&
+		        R2.ReuseStatistics.ReplayedSideEffects >= 2,
+		        "CORE-08 method-body edit replays unchanged Keep (with closure + local static) and re-emits Edited"))
+			return false;
+
+		// Verify FLocalDebugInfo survived replay on Keep!
+		bool bFoundConstK = false;
+		for (const auto& Fn : R2.Module->Functions)
+		{
+			if (Fn.Name.find("Keep") != std::string::npos)
+			{
+				for (const auto& Dbg : Fn.LocalDebugInfos)
+				{
+					if (Dbg.Name == "k" && Dbg.bSlotConst) bFoundConstK = true;
+				}
+			}
+		}
+		if (!Expect(bFoundConstK, "CORE-08 replayed Keep preserves FLocalDebugInfo two-level const metadata")) return false;
+
+		// 2. Adding a better overload for Pick(int) invalidates Keep via FallbackQuery!
+		const std::string SrcV3 =
+		    "int Pick(double x) { return cast<int>(x) + 1; }\n"
+		    "int Pick(int x) { return x + 50; }\n"
+		    "class Calc {\n"
+		    "public:\n"
+		    "    int base = 3;\n"
+		    "    int Keep(int x) {\n"
+		    "        const int k = 5;\n"
+		    "        static int s = 10;\n"
+		    "        string narrow = \"abc\";\n"
+		    "        wstring wide = L\"wxyz\";\n"
+		    "        auto fn_add = [k](int v) -> int { return v + k; };\n"
+		    "        return fn_add(x) + base + s + Pick(1) + len(narrow) + len(wide);\n"
+		    "    }\n"
+		    "    int Edited(int x) { string tag = \"shifted\"; return x + 100 + len(tag); }\n"
+		    "};\n"
+		    "int main() { Calc c = Calc(); return c.Keep(2) + c.Edited(4); }\n";
+		const auto R3 = VeroScriptCompile::CompileSource(SrcV3, "core08.vs", MakeOpts(true));
+		if (!Expect(R3.bSuccess && R3.Module && RunExit(*R3.Module, Code) && Code == 189 &&
+		        R3.ReuseStatistics.FallbackQuery >= 1,
+		        "CORE-08 adding better overload invalidates Keep via FallbackQuery and returns 189"))
+			return false;
+
+		// 3. Changing field layout on Calc invalidates methods via FallbackTypeOrLayout!
+		const std::string SrcV4 =
+		    "int Pick(double x) { return cast<int>(x) + 1; }\n"
+		    "int Pick(int x) { return x + 50; }\n"
+		    "class Calc {\n"
+		    "public:\n"
+		    "    int extra_field = 1;\n"
+		    "    int base = 3;\n"
+		    "    int Keep(int x) {\n"
+		    "        const int k = 5;\n"
+		    "        static int s = 10;\n"
+		    "        string narrow = \"abc\";\n"
+		    "        wstring wide = L\"wxyz\";\n"
+		    "        auto fn_add = [k](int v) -> int { return v + k; };\n"
+		    "        return fn_add(x) + base + s + Pick(1) + len(narrow) + len(wide);\n"
+		    "    }\n"
+		    "    int Edited(int x) { string tag = \"shifted\"; return x + 100 + len(tag); }\n"
+		    "};\n"
+		    "int main() { Calc c = Calc(); return c.Keep(2) + c.Edited(4); }\n";
+		const auto R4 = VeroScriptCompile::CompileSource(SrcV4, "core08.vs", MakeOpts(true));
+		if (!Expect(R4.bSuccess && R4.Module && RunExit(*R4.Module, Code) && Code == 189 &&
+		        R4.ReuseStatistics.CacheMemoryBytes > 0 && R4.ReuseStatistics.PeakCacheMemoryBytes >= R4.ReuseStatistics.CacheMemoryBytes,
+		        "CORE-08 field layout change invalidates cleanly and tracks cache memory telemetry"))
+			return false;
+
+		return true;
+	}
+
+	bool TestCore09ParallelCompileAndArenaDeterminism()
+	{
+		const auto Dir = std::filesystem::temp_directory_path() / "vs_core09_parallel_test";
+		std::error_code Ec;
+		std::filesystem::remove_all(Dir, Ec);
+		std::filesystem::create_directories(Dir, Ec);
+
+		const auto WriteFile = [&](const std::string& Name, const std::string& Text)
+		{
+			std::ofstream Out(Dir / Name, std::ios::binary | std::ios::trunc);
+			Out << Text;
+		};
+
+		// 12 independent leaf modules + 2 mid-level modules + entry.vs.
+		std::string EntrySrc;
+		for (int I = 0; I < 12; ++I)
+		{
+			const std::string ModName = "leaf_" + std::to_string(I) + ".vs";
+			WriteFile(ModName,
+			    "export class Leaf" + std::to_string(I) + " {\n"
+			    "public:\n"
+			    "    int base = " + std::to_string(I + 1) + ";\n"
+			    "    int Compute(int x) {\n"
+			    "        static int bias = " + std::to_string(I * 2) + ";\n"
+			    "        string tag = \"leaf_" + std::to_string(I) + "\";\n"
+			    "        return base + x + bias + len(tag);\n"
+			    "    }\n"
+			    "};\n"
+			    "export int LeafFn" + std::to_string(I) + "(int v) {\n"
+			    "    Leaf" + std::to_string(I) + " o = Leaf" + std::to_string(I) + "();\n"
+			    "    return o.Compute(v);\n"
+			    "}\n");
+		}
+		WriteFile("mid_a.vs",
+		    "import \"leaf_0.vs\";\nimport \"leaf_1.vs\";\nimport \"leaf_2.vs\";\n"
+		    "export int MidA(int x) { return LeafFn0(x) + LeafFn1(x) + LeafFn2(x); }\n");
+		WriteFile("mid_b.vs",
+		    "import \"leaf_3.vs\";\nimport \"leaf_4.vs\";\nimport \"leaf_5.vs\";\n"
+		    "export int MidB(int x) { return LeafFn3(x) + LeafFn4(x) + LeafFn5(x); }\n");
+
+		EntrySrc =
+		    "import \"mid_a.vs\";\nimport \"mid_b.vs\";\n"
+		    "import \"leaf_6.vs\";\nimport \"leaf_7.vs\";\nimport \"leaf_8.vs\";\n"
+		    "import \"leaf_9.vs\";\nimport \"leaf_10.vs\";\nimport \"leaf_11.vs\";\n"
+		    "int main() {\n"
+		    "    return MidA(1) + MidB(2) + LeafFn6(1) + LeafFn7(1) + LeafFn8(1) + LeafFn9(1) + LeafFn10(1) + LeafFn11(1);\n"
+		    "}\n";
+		WriteFile("entry.vs", EntrySrc);
+
+		const std::string EntryPath = PathUtil::ToUtf8(Dir / "entry.vs");
+		const std::string DirPath = PathUtil::ToUtf8(Dir);
+
+		FCompileOptions SingleOpts;
+		SingleOpts.ImportPaths = {DirPath};
+		SingleOpts.MaxParallelCompileThreads = 1;
+		const auto SingleRes = VeroScriptCompile::CompileFile(EntryPath, SingleOpts);
+		if (!Expect(SingleRes.bSuccess && SingleRes.Module, "CORE-09 single-thread compile succeeds")) return false;
+		if (!Expect(SingleRes.ReuseStatistics.ParallelCompiledModules == 0 &&
+		        SingleRes.ReuseStatistics.ParallelCompiledFunctions == 0,
+		        "CORE-09 single-thread path does zero parallel dispatch"))
+			return false;
+
+		FCompileOptions ParallelOpts;
+		ParallelOpts.ImportPaths = {DirPath};
+		ParallelOpts.MaxParallelCompileThreads = 4;
+		const auto ParallelRes = VeroScriptCompile::CompileFile(EntryPath, ParallelOpts);
+		if (!Expect(ParallelRes.bSuccess && ParallelRes.Module, "CORE-09 multi-core compile succeeds")) return false;
+		if (!Expect(ParallelRes.ReuseStatistics.ParallelCompiledModules >= 12 &&
+		        ParallelRes.ReuseStatistics.ParallelCompiledFunctions >= 12,
+		        "CORE-09 multi-core compile uses parallel module parsing and function optimization"))
+			return false;
+
+		std::vector<std::uint8_t> SingleBytes, ParallelBytes;
+		std::string Err1, Err2;
+		if (!Expect(VeroScriptBytecodeIO::SerializeBytecode(*SingleRes.Module, 901, SingleBytes, Err1) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*ParallelRes.Module, 901, ParallelBytes, Err2) &&
+		        SingleBytes == ParallelBytes,
+		        "CORE-09 single-thread vs multi-core serialized bytecode is 100% byte-for-byte identical"))
+			return false;
+
+		int Code1 = 0, Code2 = 0;
+		const auto RunExit = [](const FBytecodeModule& Mod, int& Out) -> bool
+		{
+			std::ostringstream Stream;
+			VeroScriptVm Vm(Stream);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Mod, ERunMode::Script)) return false;
+			Out = Vm.GetProcessExitCode();
+			return true;
+		};
+		if (!Expect(RunExit(*SingleRes.Module, Code1) && RunExit(*ParallelRes.Module, Code2) && Code1 == Code2,
+		        "CORE-09 single-thread and multi-core bytecode produce identical execution result"))
+			return false;
+
+		// Diagnostic ordering determinism between threads=1 and threads=4.
+		WriteFile("bad_a.vs", "export int BadA() { int x = ; return 1; }\n");
+		WriteFile("bad_b.vs", "export int BadB() { return @@@; }\n");
+		WriteFile("bad_entry.vs", "import \"bad_a.vs\";\nimport \"bad_b.vs\";\nint main() { return BadA() + BadB(); }\n");
+		const std::string BadPath = PathUtil::ToUtf8(Dir / "bad_entry.vs");
+		const auto BadSingle = VeroScriptCompile::CompileFile(BadPath, SingleOpts);
+		const auto BadParallel = VeroScriptCompile::CompileFile(BadPath, ParallelOpts);
+		bool bSameDiagnostics = !BadSingle.bSuccess && !BadParallel.bSuccess &&
+		    BadSingle.Diagnostics.size() == BadParallel.Diagnostics.size();
+		for (std::size_t I = 0; bSameDiagnostics && I < BadSingle.Diagnostics.size(); ++I)
+		{
+			if (BadSingle.Diagnostics[I].Message != BadParallel.Diagnostics[I].Message ||
+			    BadSingle.Diagnostics[I].Location.Line != BadParallel.Diagnostics[I].Location.Line ||
+			    BadSingle.Diagnostics[I].Location.Column != BadParallel.Diagnostics[I].Location.Column)
+			{
+				bSameDiagnostics = false;
+			}
+		}
+		if (!Expect(bSameDiagnostics, "CORE-09 single-thread vs multi-core diagnostics are 100% deterministic"))
+			return false;
+
+		// Concurrent ShouldCancel race test under multi-core compilation.
+		std::atomic<int> PollCount{0};
+		bool bCaughtCancel = false;
+		try
+		{
+			FAnalysisControlScope CancelScope([&PollCount]() -> bool
+			{
+				return PollCount.fetch_add(1, std::memory_order_relaxed) >= 4;
+			});
+			(void)VeroScriptCompile::CompileFile(EntryPath, ParallelOpts);
+		}
+		catch (const FAnalysisCancelled&)
+		{
+			bCaughtCancel = true;
+		}
+		if (!Expect(bCaughtCancel, "CORE-09 concurrent ShouldCancel throws FAnalysisCancelled cleanly without races"))
+			return false;
+
+		// Subsequent compile after cancel succeeds cleanly.
+		const auto AfterCancel = VeroScriptCompile::CompileFile(EntryPath, ParallelOpts);
+		if (!Expect(AfterCancel.bSuccess && AfterCancel.Module, "CORE-09 compile after concurrent cancel succeeds cleanly"))
+			return false;
+
+		std::filesystem::remove_all(Dir, Ec);
+		return true;
+	}
+
+	bool TestCore10FineGrainedCrossModuleDependencyGraph()
+	{
+		const auto Dir = std::filesystem::temp_directory_path() / "vs_core10_depgraph_test";
+		std::error_code Ec;
+		std::filesystem::remove_all(Dir, Ec);
+		std::filesystem::create_directories(Dir, Ec);
+
+		const auto WriteFile = [&](const std::string& Name, const std::string& Text)
+		{
+			std::ofstream Out(Dir / Name, std::ios::binary | std::ios::trunc);
+			Out << Text;
+		};
+		const auto RunExit = [](const FBytecodeModule& Mod, int& Out) -> bool
+		{
+			std::ostringstream Stream;
+			VeroScriptVm Vm(Stream);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Mod, ERunMode::Script)) return false;
+			Out = Vm.GetProcessExitCode();
+			return true;
+		};
+
+		WriteFile("widget.vs",
+		    "@Tag(Version=\"v1\")\n"
+		    "export class Widget {\n"
+		    "public:\n"
+		    "    int base = 10;\n"
+		    "    int HotMethod(int x = 5) { return base + x; }\n"
+		    "    int ColdMethod(int a) { return a * 2; }\n"
+		    "};\n");
+		WriteFile("consumer.vs",
+		    "import \"widget.vs\";\n"
+		    "export int UseHot() { Widget w = Widget(); return w.HotMethod(); }\n"
+		    "export int PureHelper(int k) { return k + 7; }\n");
+		WriteFile("entry.vs",
+		    "import \"consumer.vs\";\n"
+		    "int main() { return UseHot() + PureHelper(3); }\n");
+
+		const std::string DirPath = PathUtil::ToUtf8(Dir);
+		const std::string EntryPath = PathUtil::ToUtf8(Dir / "entry.vs");
+		auto Session = std::make_shared<FCompileReuseSession>(32);
+
+		FCompileOptions Opts;
+		Opts.ImportPaths = {DirPath};
+		Opts.ReuseSession = Session;
+		Opts.MaxParallelCompileThreads = 2;
+
+		const auto R1 = VeroScriptCompile::CompileFile(EntryPath, Opts);
+		int Code = 0;
+		if (!R1.bSuccess) std::cerr << "CORE-10 R1 err: " << R1.Error.Message << "\n";
+		if (!Expect(R1.bSuccess && R1.Module && RunExit(*R1.Module, Code) && Code == 25,
+		        "CORE-10 baseline compile returns 25"))
+			return false;
+
+		// 1. Cold-member signature edit on Widget: downstream UseHot/PureHelper/main MUST NOT recompile!
+		WriteFile("widget.vs",
+		    "@Tag(Version=\"v1\")\n"
+		    "export class Widget {\n"
+		    "public:\n"
+		    "    int base = 10;\n"
+		    "    int HotMethod(int x = 5) { return base + x; }\n"
+		    "    double ColdMethod(int a, string label) { return cast<double>(a + len(label)); }\n"
+		    "};\n");
+		const auto R2 = VeroScriptCompile::CompileFile(EntryPath, Opts);
+		if (!Expect(R2.bSuccess && R2.Module && RunExit(*R2.Module, Code) && Code == 25,
+		        "CORE-10 cold-member signature edit still returns 25"))
+			return false;
+		if (!Expect(R2.ReuseStatistics.ReusedFunctions >= 4 && R2.ReuseStatistics.FallbackQuery == 0 &&
+		        R2.ReuseStatistics.FallbackTypeOrLayout == 0,
+		        "CORE-10 cold-member signature edit re-emits ONLY ColdMethod and reuses all downstream functions"))
+			return false;
+
+		// Cold vs warm bytecode must be byte-for-byte identical.
+		FCompileOptions ColdOpts;
+		ColdOpts.ImportPaths = {DirPath};
+		const auto R2Cold = VeroScriptCompile::CompileFile(EntryPath, ColdOpts);
+		std::vector<std::uint8_t> WarmBytes, ColdBytes;
+		std::string Err1, Err2;
+		if (!Expect(R2Cold.bSuccess && R2Cold.Module &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*R2.Module, 1001, WarmBytes, Err1) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*R2Cold.Module, 1001, ColdBytes, Err2) &&
+		        WarmBytes == ColdBytes,
+		        "CORE-10 cold-member edit produces byte-for-byte identical bytecode to cold compile"))
+			return false;
+
+		// 2. Referenced default argument edit on HotMethod MUST invalidate UseHot!
+		WriteFile("widget.vs",
+		    "@Tag(Version=\"v1\")\n"
+		    "export class Widget {\n"
+		    "public:\n"
+		    "    int base = 10;\n"
+		    "    int HotMethod(int x = 9) { return base + x; }\n"
+		    "    double ColdMethod(int a, string label) { return cast<double>(a + len(label)); }\n"
+		    "};\n");
+		const auto R3 = VeroScriptCompile::CompileFile(EntryPath, Opts);
+		if (!Expect(R3.bSuccess && R3.Module && RunExit(*R3.Module, Code) && Code == 29 &&
+		        R3.ReuseStatistics.FallbackQuery >= 1,
+		        "CORE-10 referenced default argument change invalidates UseHot and returns 29"))
+			return false;
+
+		// 3. Layout-affecting field addition on Widget MUST invalidate layout-dependent functions!
+		WriteFile("widget.vs",
+		    "@Tag(Version=\"v1\")\n"
+		    "export class Widget {\n"
+		    "public:\n"
+		    "    int pad = 1;\n"
+		    "    int base = 10;\n"
+		    "    int HotMethod(int x = 9) { return base + x; }\n"
+		    "    double ColdMethod(int a, string label) { return cast<double>(a + len(label)); }\n"
+		    "};\n");
+		const auto R4 = VeroScriptCompile::CompileFile(EntryPath, Opts);
+		if (!Expect(R4.bSuccess && R4.Module && RunExit(*R4.Module, Code) && Code == 29 &&
+		        R4.ReuseStatistics.FallbackTypeOrLayout >= 1,
+		        "CORE-10 layout-affecting field edit triggers FallbackTypeOrLayout"))
+			return false;
+
+		// 4. Annotation metadata edit on Widget MUST invalidate functions referencing Widget!
+		WriteFile("widget.vs",
+		    "@Tag(Version=\"v2\")\n"
+		    "export class Widget {\n"
+		    "public:\n"
+		    "    int pad = 1;\n"
+		    "    int base = 10;\n"
+		    "    int HotMethod(int x = 9) { return base + x; }\n"
+		    "    double ColdMethod(int a, string label) { return cast<double>(a + len(label)); }\n"
+		    "};\n");
+		const auto R5 = VeroScriptCompile::CompileFile(EntryPath, Opts);
+		if (!Expect(R5.bSuccess && R5.Module && RunExit(*R5.Module, Code) && Code == 29 &&
+		        R5.ReuseStatistics.FallbackQuery >= 1,
+		        "CORE-10 annotation metadata edit invalidates functions referencing Widget"))
+			return false;
+
+		std::filesystem::remove_all(Dir, Ec);
+		return true;
+	}
+
+	bool TestCore11DiskPersistentIncrementalCache()
+	{
+		const auto Dir = std::filesystem::temp_directory_path() / "vs_core11_diskcache_test";
+		const auto CacheDir = Dir / "disk_cache";
+		std::error_code Ec;
+		std::filesystem::remove_all(Dir, Ec);
+		std::filesystem::create_directories(Dir, Ec);
+
+		const auto WriteFile = [&](const std::string& Name, const std::string& Text)
+		{
+			std::ofstream Out(Dir / Name, std::ios::binary | std::ios::trunc);
+			Out << Text;
+		};
+		const auto RunExit = [](const FBytecodeModule& Mod, int& Out) -> bool
+		{
+			std::ostringstream Stream;
+			VeroScriptVm Vm(Stream);
+			VeroScript::Test::Configure(Vm);
+			if (!Vm.Execute(Mod, ERunMode::Script)) return false;
+			Out = Vm.GetProcessExitCode();
+			return true;
+		};
+
+		WriteFile("mod_a.vs",
+		    "export int Alpha(int x) { return x + 10; }\n"
+		    "export int AlphaStable(int x) { return x * 3; }\n");
+		WriteFile("mod_b.vs",
+		    "export int Beta(int x) { return x + 20; }\n");
+		WriteFile("entry.vs",
+		    "import \"mod_a.vs\";\nimport \"mod_b.vs\";\n"
+		    "int main() { return Alpha(1) + AlphaStable(2) + Beta(3); }\n");
+
+		const std::string DirPath = PathUtil::ToUtf8(Dir);
+		const std::string EntryPath = PathUtil::ToUtf8(Dir / "entry.vs");
+		const std::string CachePath = PathUtil::ToUtf8(CacheDir);
+
+		// 1. Cold compile populates disk cache (no ReuseSession).
+		FCompileOptions ColdDiskOpts;
+		ColdDiskOpts.ImportPaths = {DirPath};
+		ColdDiskOpts.IncrementalCacheDirectory = CachePath;
+		const auto R1 = VeroScriptCompile::CompileFile(EntryPath, ColdDiskOpts);
+		int Code = 0;
+		if (!Expect(R1.bSuccess && R1.Module && RunExit(*R1.Module, Code) && Code == 40 &&
+		        R1.ReuseStatistics.DiskCacheWrites >= 3,
+		        "CORE-11 initial compile writes per-module .vsic cache files to disk"))
+			return false;
+
+		// 2. Simulate process restart (brand-new compile with NO prior ReuseSession) after editing Alpha body.
+		WriteFile("mod_a.vs",
+		    "export int Alpha(int x) { return x + 15; }\n"
+		    "export int AlphaStable(int x) { return x * 3; }\n");
+		FCompileOptions RestartOpts;
+		RestartOpts.ImportPaths = {DirPath};
+		RestartOpts.IncrementalCacheDirectory = CachePath;
+		RestartOpts.ReuseSession = std::make_shared<FCompileReuseSession>(16); // brand-new empty session!
+		const auto R2 = VeroScriptCompile::CompileFile(EntryPath, RestartOpts);
+		if (!Expect(R2.bSuccess && R2.Module && RunExit(*R2.Module, Code) && Code == 45 &&
+		        R2.ReuseStatistics.DiskCacheHits >= 3 &&
+		        R2.ReuseStatistics.ReusedFunctions >= 3 &&
+		        R2.ReuseStatistics.FallbackQuery == 1,
+		        "CORE-11 fresh session after restart hits disk cache and replays unchanged functions"))
+			return false;
+
+		// Byte-for-byte identical to a clean cold compile with no disk cache.
+		FCompileOptions CleanColdOpts;
+		CleanColdOpts.ImportPaths = {DirPath};
+		const auto R2Clean = VeroScriptCompile::CompileFile(EntryPath, CleanColdOpts);
+		std::vector<std::uint8_t> DiskBytes, CleanBytes;
+		std::string Err1, Err2;
+		if (!Expect(R2Clean.bSuccess && R2Clean.Module &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*R2.Module, 1101, DiskBytes, Err1) &&
+		        VeroScriptBytecodeIO::SerializeBytecode(*R2Clean.Module, 1101, CleanBytes, Err2) &&
+		        DiskBytes == CleanBytes,
+		        "CORE-11 disk-replayed bytecode is 100% byte-for-byte identical to clean cold compile"))
+			return false;
+
+		// 3. Corrupt cache file -> automatic safe invalidation & fallback rebuild.
+		const auto ModBCacheFile = CacheDir / DiskIncrementalCache::MakeModuleCacheFileName(PathUtil::ToUtf8(Dir / "mod_b.vs"));
+		{
+			std::ofstream Corrupt(ModBCacheFile, std::ios::binary | std::ios::trunc);
+			Corrupt << "VSIC\x01\x00\x00\x00corrupted_payload";
+		}
+		const auto R3 = VeroScriptCompile::CompileFile(EntryPath, ColdDiskOpts);
+		if (!Expect(R3.bSuccess && R3.Module && RunExit(*R3.Module, Code) && Code == 45 &&
+		        R3.ReuseStatistics.DiskCacheInvalidations >= 1,
+		        "CORE-11 corrupt disk cache file safely invalidates and falls back to rebuild"))
+			return false;
+
+		// 4. Version mismatch in cache header -> automatic safe invalidation & fallback rebuild.
+		{
+			std::fstream Patch(ModBCacheFile, std::ios::binary | std::ios::in | std::ios::out);
+			if (Patch.is_open())
+			{
+				Patch.seekp(4);
+				const std::uint32_t BadVer = 9999;
+				Patch.write(reinterpret_cast<const char*>(&BadVer), sizeof(BadVer));
+			}
+		}
+		const auto R4 = VeroScriptCompile::CompileFile(EntryPath, ColdDiskOpts);
+		if (!Expect(R4.bSuccess && R4.Module && RunExit(*R4.Module, Code) && Code == 45 &&
+		        R4.ReuseStatistics.DiskCacheInvalidations >= 1,
+		        "CORE-11 version mismatch in disk cache safely invalidates and falls back to rebuild"))
+			return false;
+
+		// 5. Cacheable=false processor option bypasses disk cache completely.
+		FCompileOptions UncacheableOpts = ColdDiskOpts;
+		UncacheableOpts.CompileProcessing.bCacheable = false;
+		const auto R5 = VeroScriptCompile::CompileFile(EntryPath, UncacheableOpts);
+		if (!Expect(R5.bSuccess && R5.Module &&
+		        R5.ReuseStatistics.DiskCacheHits == 0 && R5.ReuseStatistics.DiskCacheWrites == 0,
+		        "CORE-11 Cacheable=false bypasses disk cache safely"))
+			return false;
+
+		// 6. Read-only / unwritable cache directory (blocked by a regular file) silently falls back to in-memory compile!
+		WriteFile("blocker_file", "not a directory");
+		FCompileOptions UnwritableOpts;
+		UnwritableOpts.ImportPaths = {DirPath};
+		UnwritableOpts.IncrementalCacheDirectory = PathUtil::ToUtf8(Dir / "blocker_file" / "subcache");
+		const auto R6 = VeroScriptCompile::CompileFile(EntryPath, UnwritableOpts);
+		if (!Expect(R6.bSuccess && R6.Module && RunExit(*R6.Module, Code) && Code == 45 &&
+		        R6.ReuseStatistics.DiskCacheWrites == 0,
+		        "CORE-11 unwritable/read-only cache path silently falls back without failing compilation"))
+			return false;
+
+		std::filesystem::remove_all(Dir, Ec);
+		return true;
+	}
+
+	bool TestCore12LazyDeclarationInspection()
+	{
+		const auto Dir = std::filesystem::temp_directory_path() / "vs_core12_lazy_test";
+		std::error_code Ec;
+		std::filesystem::remove_all(Dir, Ec);
+		std::filesystem::create_directories(Dir, Ec);
+
+		const auto WriteFile = [&](const std::string& Name, const std::string& Text)
+		{
+			std::ofstream Out(Dir / Name, std::ios::binary | std::ios::trunc);
+			Out << Text;
+		};
+
+		WriteFile("lib.vs",
+		    "export constexpr int ConstVal() { return 42; }\n"
+		    "export int HeavyBody(int x) {\n"
+		    "    int uninitialized;\n"
+		    "    return uninitialized + x;\n"
+		    "}\n"
+		    "export int AnotherBody(int x) { return x * 2; }\n");
+		WriteFile("entry.vs",
+		    "import \"lib.vs\";\n"
+		    "int main() { return ConstVal() + AnotherBody(3); }\n");
+
+		const std::string DirPath = PathUtil::ToUtf8(Dir);
+		const std::string EntryPath = PathUtil::ToUtf8(Dir / "entry.vs");
+
+		FCompileOptions Opts;
+		Opts.ImportPaths = {DirPath};
+
+		// 1. Declarations mode skips ordinary function bodies while keeping constexpr & declaration views.
+		const auto DeclRes = VeroScriptCompile::InspectFile(EntryPath, Opts, EDeclarationInspectionMode::Declarations);
+		if (!Expect(DeclRes.bSuccess && DeclRes.PreparedProgram &&
+		        DeclRes.ReuseStatistics.SkippedLazyFunctionBodies >= 3,
+		        "CORE-12 Declarations mode lazily skips ordinary function bodies while succeeding"))
+			return false;
+
+		// 2. FullCompile mode NEVER skips function bodies and MUST report definite-assignment error in HeavyBody!
+		const auto FullRes = VeroScriptCompile::InspectFile(EntryPath, Opts, EDeclarationInspectionMode::FullCompile);
+		if (!Expect(!FullRes.bSuccess && FullRes.ReuseStatistics.SkippedLazyFunctionBodies == 0 &&
+		        !FullRes.Diagnostics.empty(),
+		        "CORE-12 FullCompile mode never skips static/definite-assignment diagnostics"))
+			return false;
+
+		std::filesystem::remove_all(Dir, Ec);
+		return true;
+	}
 }
 
 int main()
@@ -1011,6 +2087,15 @@ int main()
 	Success = TestImportVisibilityReuse() && Success;
 	Success = TestRuntimeTypeScopeReuse() && Success;
 	Success = TestCompileReuseSession() && Success;
+	Success = TestCore03GenerationPhaseInputProofAndCore04LockFreeCancel() && Success;
+	Success = TestCore05StageSnapshotsAndHostAliasProofs() && Success;
+	Success = TestCore06IncrementalMetadataAndPrimitives() && Success;
+	Success = TestCore07ModuleBoundaryRelocationAndRollback() && Success;
+	Success = TestCore08FineGrainedInvalidationPoolsAndSideEffects() && Success;
+	Success = TestCore09ParallelCompileAndArenaDeterminism() && Success;
+	Success = TestCore10FineGrainedCrossModuleDependencyGraph() && Success;
+	Success = TestCore11DiskPersistentIncrementalCache() && Success;
+	Success = TestCore12LazyDeclarationInspection() && Success;
 	if (!Success)
 	{
 		return EXIT_FAILURE;

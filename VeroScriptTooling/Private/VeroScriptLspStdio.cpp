@@ -47,6 +47,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -224,12 +225,14 @@ namespace VeroScript::Tooling
 			bool bShutdownReceived = false;
 			bool bClientSupportsCompletionSnippets = false;
 			bool bClientSupportsDiagnosticRelatedInformation = false;
+			bool bClientSupportsDocumentChanges = false;
 			bool bClientSupportsWatchedFilesDynamicRegistration = false;
 			bool bClientSupportsRelativeWatchPatterns = false;
 			bool bWorkspaceWatcherRegistered = false;
 			std::vector<std::string> RegisteredBindingCatalogPaths;
 			std::string RegisteredWatcherId;
 			std::uint64_t NextWatcherRequestId = 0;
+			std::uint64_t NextDocumentOpenGeneration = 1;
 			std::mutex IncomingMutex;
 			std::condition_variable IncomingCondition;
 			// Parse errors share the ordered protocol worker and its output stream.
@@ -242,6 +245,8 @@ namespace VeroScript::Tooling
 			// Last accepted LSP version per open document. Stale/out-of-order changes
 			// are ignored so delayed IDE work cannot roll an overlay backwards.
 			std::map<std::string, std::int64_t> DocumentVersions;
+			// Monotonic open generation per URI to detect close+reopen at the same version.
+			std::map<std::string, std::uint64_t> DocumentOpenGenerations;
 			// Request lifecycle is protected because the input thread may receive
 			// $/cancelRequest while the worker is analysing an earlier request.
 			std::set<std::string> PendingRequestIds;

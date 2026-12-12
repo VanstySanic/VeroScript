@@ -12,7 +12,7 @@ L’inventaire vérifie taille, SHA-256 et permissions de chaque fichier. Les ch
 
 L’adaptateur libsodium facultatif fournit XChaCha20-Poly1305 IETF et Ed25519 ; le ZIP externe reste lisible. Le consommateur définit les clés fiables et le seuil de signataires indépendants. Un échec ne provoque aucun repli en clair. Les répertoires et exécutables autonomes utilisent une signature du contenu ; la signature native reste une étape distincte. Ne distribuez jamais les fichiers de clés.
 
-La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)`.
+La délégation au Runtime a lieu au plus une fois et transmet arguments, sorties et code de retour. `VeroScriptSession::ReloadApplication` remplace code et environnement ensemble, avec restauration en cas d’échec. Respectez le thread propriétaire et les durées de vie ; l’annulation ne peut interrompre un rappel natif bloquant. SDK : `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)`.
 
 La recomposition d’une application signée exige une politique de signature explicite pour le nouveau contenu.
 
@@ -42,6 +42,25 @@ Les chemins de contenu applicatif et de cache doivent utiliser des entrées phys
 Dans le descripteur d’application, `requirements.coreVersion` est une chaîne numérique `major.minor.patch`. Le schéma vérifie sa forme. Le chargeur exige une correspondance exacte avec le Core installé. Reconstruisez l’application pour le Core choisi sans modifier la version dans une archive existante.
 
 Les applications de bureau construites avec `bundle.environment = {"mode": "external", "provision": "locked"}` prennent en charge le provisionnement verrouillé de dépendances externes au premier lancement via `VeroScriptApplication` : les lancements à chaud ouvrent un instantané de bail en lecture seule sans verrou de provisionnement, tandis que les démarrages à froid ou de reprise acquièrent un verrou exclusif privé à l’application pour installer exactement l’environnement verrouillé.
+
+## Flux des dépendances externes verrouillées
+
+Les applications construites avec `bundle.environment = {"mode": "external", "provision": "locked"}` lient leur identité de verrouillage à travers l'ouverture, la préparation, la réouverture et le passage du lanceur vers le Runtime (`APP-01`).
+
+- `--check` et `--no-install` sont strictement en lecture seule et n'écrivent jamais dans `--application-data-root` ; tant que l'environnement n'est pas préparé, ils quittent avec un code non nul sans créer le dossier.
+- Le premier lancement installe l'environnement verrouillé exact dans `--application-data-root` (ajoutez `--offline` lorsque les archives sont fournies). Les lancements suivants réutilisent l'instantané en lecture seule et `--check` renvoie `0`.
+- Un Runtime purement consommateur sans capacité d'installation peut exporter les fichiers verrouillés et les installer manuellement :
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+
+# Export manuel et installation verrouillée pour Runtime consommateur :
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
 
 <!-- docs-navigation -->
 

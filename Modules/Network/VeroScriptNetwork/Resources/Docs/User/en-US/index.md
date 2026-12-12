@@ -17,6 +17,10 @@ In scripts, `VS::Network::create_context_with_backend("boost", false)` selects t
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/en-US/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/en-US/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/en-US/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/en-US/index.md)
 
+## Script `"auto"` backend resolution (0.6.1)
+
+When script HTTP client/server, SSE, or WebSocket calls request `set_backend("auto")`, the resolved provider's actual descriptor ID is written onto the per-call options copy before native construction (`NET-01`), preventing literal `"auto"` backend-mismatch errors while preserving explicit backend-ID matching and `"none"` disable semantics.
+
 <!-- docs-navigation -->
 
 ---

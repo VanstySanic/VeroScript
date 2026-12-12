@@ -51,6 +51,15 @@ an operation is active or awaiting recovery. Reopen the same product operation
 using the original record/root. If recovery still fails, retain those files and
 inspect the reported filesystem/PATH error before retrying.
 
+## Unix shell-profile safety (`INSTALL-01`)
+
+On Linux and macOS, shell-profile PATH updates enforce the following transaction contracts:
+
+- **Canonical real-path locking**: Profile paths are canonicalized across symlinks (for example `/var` -> `/private/var` on macOS) before acquiring the per-profile lock and writing, preventing split locks or symlink escapes.
+- **Persistent operation logs**: Profile mutation and recovery diagnostics are flushed to persistent installer logs rather than remaining only in transient console output.
+- **External-edit preservation**: Updates re-read and merge external edits made outside the installer's managed block instead of overwriting user customizations.
+- **Uninstall restoration across `$SHELL` changes**: Uninstall locates and restores the exact profile path recorded at install time rather than relying solely on the current `$SHELL`, removing only the installer-owned PATH block even if the user switched shells.
+
 ## Regression coverage
 
 The test suite covers installation, update, relocation, optional-component

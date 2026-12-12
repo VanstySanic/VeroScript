@@ -17,6 +17,10 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ja-JP/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ja-JP/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/ja-JP/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ja-JP/index.md)
 
+## スクリプトの `"auto"` バックエンド解決（0.6.1）
+
+スクリプトの HTTP クライアント／サーバー、SSE、WebSocket 呼び出しで `set_backend("auto")` を指定すると、ネイティブ構築前に解決されたプロバイダーの実際の記述子 ID がその呼び出し用オプションコピーへ書き込まれます（`NET-01`）。これにより文字列 `"auto"` による不一致エラーを防ぎつつ、明示的 ID の一致判定と `"none"` 無効化を維持します。
+
 <!-- docs-navigation -->
 
 ---

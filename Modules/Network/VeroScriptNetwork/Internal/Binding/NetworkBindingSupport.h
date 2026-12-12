@@ -78,34 +78,69 @@ namespace VeroScript::NetworkBinding
 		std::vector<std::unique_ptr<FCall>> Calls;
 	};
 
+	template <class T, class = void>
+	struct THasGetBackendId : std::false_type
+	{
+	};
+	template <class T>
+	struct THasGetBackendId<T, std::void_t<decltype(std::declval<const T&>().GetBackendId())>> : std::true_type
+	{
+	};
+
 	template <class T>
 	std::shared_ptr<T> BackendService(FState& State, const FNativeCallContext& Call,
 		std::string_view Service, std::string_view Backend,
-		std::string_view Contract, std::string& Error, std::string_view ContractVersion = "0.1.1")
+		std::string_view Contract, std::string& Error, std::string_view ContractVersion = "0.1.1",
+		std::string* ResolvedBackendId = nullptr)
 	{
+		const bool bAuto = Backend == AutomaticBackend;
+		std::string SelectedId;
+		std::shared_ptr<T> Resolved;
 		if (State.Backends)
 		{
 			auto Value = State.Backends->Resolve(Service, Backend, Contract, ContractVersion, Error);
 			if (!Value) return {};
 			auto* Pointer = static_cast<T*>(Value.get());
-			return std::shared_ptr<T>(std::move(Value), Pointer);
+			Resolved = std::shared_ptr<T>(std::move(Value), Pointer);
+			if (bAuto)
+			{
+				if constexpr (THasGetBackendId<T>::value)
+				{
+					if (const char* Id = Resolved->GetBackendId(); Id && *Id)
+					{
+						SelectedId = Id;
+					}
+				}
+			}
 		}
-		const auto* Environment = Call.ScriptInvoker ? Call.ScriptInvoker->GetNativeServiceEnvironment() : nullptr;
-		if (!Environment)
+		else
 		{
-			Error = "network.backend_catalog_unavailable: the embedding host must provide its registered backend catalog";
-			return {};
+			const auto* Environment = Call.ScriptInvoker ? Call.ScriptInvoker->GetNativeServiceEnvironment() : nullptr;
+			if (!Environment)
+			{
+				Error = "network.backend_catalog_unavailable: the embedding host must provide its registered backend catalog";
+				return {};
+			}
+			std::string Choice;
+			FBackendSelectionResult Selection;
+			auto Value = Environment->ResolveSharedNativeService(Service, Backend, Contract, ContractVersion, Choice, Selection, Error);
+			if (!Value)
+			{
+				Error = Network::BackendResolutionError(Service, Choice, Selection);
+				return {};
+			}
+			auto* Pointer = static_cast<T*>(Value->Get());
+			Resolved = std::shared_ptr<T>(std::move(Value), Pointer);
+			if (bAuto)
+			{
+				SelectedId = Selection.BackendId;
+			}
 		}
-		std::string Choice;
-		FBackendSelectionResult Selection;
-		auto Value = Environment->ResolveSharedNativeService(Service, Backend, Contract, ContractVersion, Choice, Selection, Error);
-		if (!Value)
+		if (ResolvedBackendId && bAuto && !SelectedId.empty())
 		{
-			Error = Network::BackendResolutionError(Service, Choice, Selection);
-			return {};
+			*ResolvedBackendId = std::move(SelectedId);
 		}
-		auto* Pointer = static_cast<T*>(Value->Get());
-		return std::shared_ptr<T>(std::move(Value), Pointer);
+		return Resolved;
 	}
 
 	inline FNativeCallContext Explicit(FNativeCallContext C)

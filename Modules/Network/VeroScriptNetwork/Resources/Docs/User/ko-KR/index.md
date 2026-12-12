@@ -17,6 +17,10 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ko-KR/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ko-KR/index.md) · [P2P](../../../../../VeroScriptP2P/Resources/Docs/User/ko-KR/index.md) · [DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ko-KR/index.md)
 
+## 스크립트 `"auto"` 백엔드 해석 (0.6.1)
+
+스크립트 HTTP 클라이언트/서버, SSE, WebSocket 호출에서 `set_backend("auto")`를 요청하면 네이티브 생성 전에 해석된 공급자의 실제 디스크립터 ID가 해당 호출 옵션 사본에 기록됩니다(`NET-01`). 이를 통해 리터럴 `"auto"` 불일치 오류를 방지하면서도 명시적 ID 일치 검사와 `"none"` 비활성화 의미를 유지합니다.
+
 <!-- docs-navigation -->
 
 ---

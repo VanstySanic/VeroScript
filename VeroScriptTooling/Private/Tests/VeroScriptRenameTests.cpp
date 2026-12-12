@@ -792,5 +792,130 @@ void main() { std::chrono::now(); }
 			if (!Expect(Compiled.bSuccess, "renamed mixed template remains usable")) return EXIT_FAILURE;
 		}
 	}
+
+	// TOOL-01: Post-rename semantic binding and conflict validation.
+	{
+		// 1. Same-scope duplicate declaration (evidence/tooling/rename.json).
+		constexpr const char* DuplicateLocal =
+			"void main(){ int first=1; int second=2; print(first+second); }";
+		FTextPosition Position;
+		if (!Expect(FindPosition(DuplicateLocal, "first=1", Position), "locate first in duplicate local test"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto DupResult = VeroScriptRename::PrepareAtSource(
+			DuplicateLocal, Position, "second", "<tool01-dup-local>");
+		if (!Expect(DupResult.bSuccess && !DupResult.bCanRename && DupResult.Edits.empty()
+			&& DupResult.Reason.find("conflict") != std::string::npos,
+			"TOOL-01: same-scope duplicate declaration rename must be refused with conflict diagnostic"))
+		{
+			std::cerr << "dup canRename=" << DupResult.bCanRename << " reason=" << DupResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 2. Shadowing direction A: renaming outer variable to inner local's name captures edited use.
+		constexpr const char* ShadowOuterToInner = R"(
+int outerVal = 10;
+void main() {
+	int innerVal = 1;
+	print(outerVal + innerVal);
+}
+)";
+		if (!Expect(FindPosition(ShadowOuterToInner, "outerVal = 10", Position), "locate outerVal"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto ShadowAResult = VeroScriptRename::PrepareAtSource(
+			ShadowOuterToInner, Position, "innerVal", "<tool01-shadow-a>");
+		if (!Expect(ShadowAResult.bSuccess && !ShadowAResult.bCanRename && ShadowAResult.Edits.empty(),
+			"TOOL-01: renaming outer symbol to inner local name that shadows an edited use must be refused"))
+		{
+			std::cerr << "shadowA canRename=" << ShadowAResult.bCanRename << " reason=" << ShadowAResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 3. Shadowing direction B: renaming inner local to outer global's name captures unedited use.
+		constexpr const char* ShadowInnerToOuter = R"(
+int globalVal = 10;
+void main() {
+	int localVal = 1;
+	print(localVal + globalVal);
+}
+)";
+		if (!Expect(FindPosition(ShadowInnerToOuter, "localVal = 1", Position), "locate localVal"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto ShadowBResult = VeroScriptRename::PrepareAtSource(
+			ShadowInnerToOuter, Position, "globalVal", "<tool01-shadow-b>");
+		if (!Expect(ShadowBResult.bSuccess && !ShadowBResult.bCanRename && ShadowBResult.Edits.empty(),
+			"TOOL-01: renaming inner local to outer global name that captures an unedited use must be refused"))
+		{
+			std::cerr << "shadowB canRename=" << ShadowBResult.bCanRename << " reason=" << ShadowBResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 4. Overload conflict: renaming foo(int) to bar when bar(int) already exists.
+		constexpr const char* OverloadConflict = R"(
+void foo(int x) {}
+void bar(int x) {}
+void main() { foo(1); bar(2); }
+)";
+		if (!Expect(FindPosition(OverloadConflict, "foo(int", Position), "locate foo(int)"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto OverloadConflictResult = VeroScriptRename::PrepareAtSource(
+			OverloadConflict, Position, "bar", "<tool01-overload-conflict>");
+		if (!Expect(OverloadConflictResult.bSuccess && !OverloadConflictResult.bCanRename
+			&& OverloadConflictResult.Edits.empty(),
+			"TOOL-01: duplicate-signature overload rename must be refused"))
+		{
+			std::cerr << "overloadConflict canRename=" << OverloadConflictResult.bCanRename
+				<< " reason=" << OverloadConflictResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 5. Legal overload: renaming foo(int) to bar when only bar(string) exists.
+		constexpr const char* LegalOverload = R"(
+void foo(int x) {}
+void bar(string s) {}
+void main() { foo(1); bar("ok"); }
+)";
+		if (!Expect(FindPosition(LegalOverload, "foo(int", Position), "locate legal overload foo(int)"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto LegalOverloadResult = VeroScriptRename::PrepareAtSource(
+			LegalOverload, Position, "bar", "<tool01-legal-overload>");
+		if (!Expect(LegalOverloadResult.bSuccess && LegalOverloadResult.bCanRename
+			&& LegalOverloadResult.Edits.size() == 2,
+			"TOOL-01: legal non-conflicting overload rename must be allowed"))
+		{
+			std::cerr << "legalOverload canRename=" << LegalOverloadResult.bCanRename
+				<< " reason=" << LegalOverloadResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+
+		// 6. Independent same-name locals in separate functions remain allowed.
+		constexpr const char* IndependentLocals = R"(
+void f() { int alpha = 1; print(alpha); }
+void g() { int beta = 2; print(beta); }
+)";
+		if (!Expect(FindPosition(IndependentLocals, "alpha = 1", Position), "locate alpha"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto IndependentResult = VeroScriptRename::PrepareAtSource(
+			IndependentLocals, Position, "beta", "<tool01-independent>");
+		if (!Expect(IndependentResult.bSuccess && IndependentResult.bCanRename
+			&& IndependentResult.Edits.size() == 2,
+			"TOOL-01: independent same-name symbol in unrelated scope must be allowed"))
+		{
+			std::cerr << "independent canRename=" << IndependentResult.bCanRename
+				<< " reason=" << IndependentResult.Reason << '\n';
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

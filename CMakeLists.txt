@@ -21,6 +21,17 @@ if(WIN32 AND NOT CMAKE_RC_COMPILER_LOADED)
 		enable_language(RC)
 	endif()
 endif()
+# Enable OBJC/OBJCXX at top-level scope on Apple so subdirectories containing
+# .mm sources (SDL3 Cocoa, WebViewBackend WKWebView, CEF, iOS) never reclassify
+# sibling directories after the fact without CMAKE_OBJCXX_COMPILE_OBJECT.
+if(APPLE)
+	if(NOT CMAKE_OBJC_COMPILER_LOADED)
+		enable_language(OBJC)
+	endif()
+	if(NOT CMAKE_OBJCXX_COMPILER_LOADED)
+		enable_language(OBJCXX)
+	endif()
+endif()
 
 # A single opt-in build gate keeps Core, backend and host ABI consumers aligned.
 # Dependencies are collected after all module CMakeLists have been processed.

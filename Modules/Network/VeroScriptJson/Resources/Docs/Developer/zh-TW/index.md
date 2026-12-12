@@ -2,7 +2,7 @@
 
 資料層負責 DOM、文字與串流。Schema 使用記錄修補的 jsoncons 1.10.0 及獨立 QuickJS-ng 0.17.0 正規表示式/Unicode 庫，不含 JavaScript 執行期。維持精確數值配接。C++ 對映不依 Core；腳本對映歸模組處理器。簡單結構體模組使用縮減支援，含匯入、泛型、繼承、註解、可執行成員或複雜預設值時使用完整支援。維持宣告順序、所屬範圍和封閉型別身分。
 
-使用模組 CMake 入口。根整合由 VEROSCRIPT_BUILD_JSON 控制，靜態登記/動態擴充由 VEROSCRIPT_JSON_BUILD_BINDINGS 控制。匹配的已安裝 Core SDK 可獨立建置繫結而不重編 Core。原生目標為 VeroScript::Json，COMPONENTS Bindings 提供 VeroScript::JsonBindings；Bindings 安裝元件須配合資料層和授權。動態模組位於 lib/veroscript/modules。登記須使用實際實作身分，不可只看產品版本。
+使用模組 CMake 入口。根整合由 VEROSCRIPT_BUILD_JSON 控制，靜態登記/動態擴充由 VEROSCRIPT_JSON_BUILD_BINDINGS 控制，JSON Schema 驗證支援由 VEROSCRIPT_JSON_BUILD_SCHEMA（預設 ON）控制並在 VeroScript::Json 上匯出 VEROSCRIPT_JSON_HAS_SCHEMA=1/0（JSON-02）。匹配的已安裝 Core SDK 可獨立建置繫結而不重編 Core。原生目標為 VeroScript::Json，COMPONENTS Bindings 提供 VeroScript::JsonBindings；Bindings 安裝元件須配合資料層和授權。動態模組位於 lib/veroscript/modules。登記須使用實際實作身分，不可只看產品版本。
 
 請參閱[網路基礎: 原始碼職責 — 原始碼建置與原生模組註冊](../../../../../VeroScriptNetwork/Resources/Docs/Developer/zh-TW/index.md#network-execution-assembly)。
 

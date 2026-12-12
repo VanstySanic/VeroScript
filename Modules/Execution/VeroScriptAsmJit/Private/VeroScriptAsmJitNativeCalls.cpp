@@ -863,6 +863,67 @@ namespace VeroScript::AsmJit
 		return !HasError();
 	}
 
+	bool FExecutionContext::JitBorrowDirectScalarMethod(
+	    const std::uint16_t Slot,
+	    const std::uint16_t MethodNameIndex,
+	    const std::uint8_t ArgumentCount,
+	    const std::uint32_t CallSiteOffset,
+	    FDirectScalarMethodInfo& OutInfo,
+	    bool& OutHandled)
+	{
+		OutInfo = {};
+		OutHandled = false;
+		if (!JitCanUseDirectScalarMethod() || Frame.Identity == 0 || Slot >= CurrentLocalCount() || !ActiveModule || !JitCache)
+		{
+			return true;
+		}
+		auto* const Handle = std::get_if<FObjectHandle>(JitBorrowDirectLinearLocal(Slot));
+		if (!Handle || !*Handle)
+		{
+			return true;
+		}
+		std::uint16_t FunctionIndex = 0xFFFF;
+		if (!ResolveScriptObjectMethod(
+		        *Handle, MethodNameIndex, ArgumentCount, CallSiteOffset, FunctionIndex))
+		{
+			return false;
+		}
+		if (FunctionIndex >= ActiveModule->Functions.size())
+		{
+			return true;
+		}
+		if (JitRequiresCoreVirtualDispatch(**Handle, FunctionIndex))
+		{
+			return true;
+		}
+		const FBytecodeFunction& Function = ActiveModule->Functions[FunctionIndex];
+		if (Function.bDeleted)
+		{
+			return true;
+		}
+		const FJitFunctionEntry* Entry = JitCache->TryGet(FunctionIndex);
+		if (!Entry)
+		{
+			(void)Services.PrepareFunction(FunctionIndex, false);
+			if (HasError())
+			{
+				return false;
+			}
+			Entry = JitCache->TryGet(FunctionIndex);
+		}
+		if (!Entry || Entry->Kind != EJitEntryKind::NativeCfg || Entry->bRequiresThisObject || Entry->ScalarParameterCount != ArgumentCount || Entry->ScalarReturnKind == EJitScalarValueKind::None || (Entry->DirectScalarKind == EJitDirectScalarKind::None && !Entry->bDirectI32AddModulo))
+		{
+			return true;
+		}
+		OutInfo.FunctionIndex = FunctionIndex;
+		OutInfo.DirectKind = Entry->DirectScalarKind;
+		OutInfo.ReturnKind = Entry->ScalarReturnKind;
+		OutInfo.Opcode = Entry->DirectScalarOpcode;
+		OutInfo.bDirectI32AddModulo = Entry->bDirectI32AddModulo;
+		OutHandled = true;
+		return true;
+	}
+
 	bool FExecutionContext::JitBorrowDirectI32TransformMethod(
 	    const std::uint16_t Slot,
 	    const std::uint16_t MethodNameIndex,
@@ -1636,10 +1697,11 @@ namespace VeroScript::AsmJit
 					break;
 				}
 			}
-			if (!bPortableArgumentsValid)
+			if (!bPortableArgumentsValid || Status != 0)
 			{
-				// Preserve the authoritative NativeCfg fallback for malformed or
-				// externally supplied values that do not match the cached signature.
+				// Preserve the authoritative NativeCfg/VM fallback for malformed values
+				// and runtime failures (e.g., integer overflow / divide-by-zero) so the
+				// callee frame and exact diagnostic line/column match the VM.
 				return true;
 			}
 			OutHandled = true;
@@ -1660,12 +1722,6 @@ namespace VeroScript::AsmJit
 			else
 			{
 				++Stats.ScalarMethodFastPathI32;
-			}
-			if (Status != 0)
-			{
-				++Stats.Failures;
-				(void)JitHandleKernelFailure(Status);
-				return false;
 			}
 			if (Entry->DirectScalarKind == EJitDirectScalarKind::NullaryU32 || Entry->DirectScalarKind == EJitDirectScalarKind::UnaryU32 || Entry->DirectScalarKind == EJitDirectScalarKind::UnaryU32RightImm || Entry->DirectScalarKind == EJitDirectScalarKind::BinaryU32)
 			{

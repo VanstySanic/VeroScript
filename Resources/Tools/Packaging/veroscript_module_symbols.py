@@ -16,8 +16,9 @@ import tarfile
 import tempfile
 import zipfile
 
-from veroscript_products import (INSTALLABLE_PACKAGE_NAMES, FOUNDATION_BUSINESSES,
-    FOUNDATION_MODULE_DIRECTORIES, FEATURE_MODULE_BUSINESSES)
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_FOUNDATION_MODULE_DIRECTORIES,
+    INSTALLABLE_PACKAGE_NAMES, FOUNDATION_BUSINESSES, FOUNDATION_MODULE_DIRECTORIES, FEATURE_MODULE_BUSINESSES,
+    SDK_MODULE_BUSINESSES)
 from veroscript_release import archive_entries, archive_member_digest, archive_tree, digest, scratch_directory, safe_member
 
 MODULES = tuple(INSTALLABLE_PACKAGE_NAMES)
@@ -39,7 +40,7 @@ def _roots(repo):
 	return {'Jit': repo/'Modules/Execution/VeroScriptAsmJit',
 	        'Vm': repo/'Modules/Execution/VeroScriptBytecodeVm',
 	        **{k: repo/v for k,v in MODULE_SOURCES.items()},
-	        **{k: repo/v for k,v in FOUNDATION_MODULE_DIRECTORIES.items()}}
+	        **{k: repo/v for k,v in ALL_FOUNDATION_MODULE_DIRECTORIES.items()}}
 
 def _archive_inventory(path):
 	from veroscript_foundation import archive_digests
@@ -122,10 +123,11 @@ def desktop_inputs(repo, builds, destination, target, selected, config='Release'
 		owner = roots[business].resolve()
 		expected = set()
 		foundation = build/('veroscript-foundation-'+config+'.json')
-		if business in FOUNDATION_BUSINESSES and foundation.is_file():
-			from veroscript_foundation import foundation_script_targets
+		if business in ALL_FOUNDATION_BUSINESSES and foundation.is_file():
+			from veroscript_foundation import foundation_extra_targets, foundation_script_targets
 			info = json.loads(foundation.read_text())
-			expected = {Path(info[k]).resolve() for k in [business,*foundation_script_targets(business)] if k in info and Path(info[k]).is_file()}
+			expected = {Path(info[k]).resolve() for k in [business, *foundation_script_targets(business), *foundation_extra_targets(business)]
+						if k in info and Path(info[k]).is_file()}
 		found_expected = set()
 		by_id={item['id']:item for item in model}
 		eligible=set()
@@ -698,7 +700,7 @@ def main():
 	else:
 		if not a.build_directory:
 			p.error('--build-directory or --inputs is required')
-		selected=a.business or list(MODULES)
+		selected=a.business or ['Jit', 'Vm', *SDK_MODULE_BUSINESSES]
 		result=assemble_module_symbols(a.repo_root,{b:a.build_directory for b in selected},a.candidate,versions,a.target,selected)
 	if status is not None:
 		status.parent.mkdir(parents=True,exist_ok=True)

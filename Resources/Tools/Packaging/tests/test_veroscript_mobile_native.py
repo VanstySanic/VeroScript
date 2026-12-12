@@ -121,8 +121,13 @@ class NativeMobileStageTests(unittest.TestCase):
 			for path in (REPO / MODULE_SOURCE_DIRECTORIES[component] / 'Public').rglob('*.h'):
 				write('include/' + component + '/' + path.name, path.read_bytes())
 			for notice in MODULE_NOTICES.get(component, ()):
-				source = P2P_SDK_NOTICES[notice.removeprefix('licenses/VeroScriptDataChannel/')] if component == 'DataChannel' else None
-				write(notice, (REPO / source).read_bytes() if source else b'Synthetic redistribution notice\n')
+				if component == 'DataChannel':
+					source = P2P_SDK_NOTICES[notice.removeprefix('licenses/VeroScriptDataChannel/')]
+					write(notice, (REPO / source).read_bytes())
+				elif notice.startswith('licenses/Unicode/'):
+					write(notice, (REPO / 'Modules/Multimedia/VeroScriptFont/Resources/Licenses' / Path(notice).name).read_bytes())
+				else:
+					write(notice, b'Synthetic redistribution notice\n')
 			config('VeroScript' + component, BUSINESS_VERSIONS[component])
 		return run
 
@@ -149,7 +154,7 @@ class NativeMobileStageTests(unittest.TestCase):
 					stage_native_sdk(REPO, sdk, 'DataChannel', target, builds, NATIVE_VERSION, qa_p2p=True)
 				self.seal_qualification(sdk, target)
 				verify_native_cmake_sdk(sdk, 'DataChannel', target, NATIVE_VERSION, REPO, qa_p2p=True)
-				with self.assertRaisesRegex(ValueError, 'Unsupported mobile native SDK'):
+				with self.assertRaisesRegex(ValueError, 'Private mobile P2P CMake SDK cannot be used as a release input'):
 					verify_native_cmake_sdk(sdk, 'DataChannel', target, NATIVE_VERSION, REPO)
 				metadata = json.loads((sdk / 'mobile-native-sdk.json').read_bytes())
 				self.assertEqual(metadata['bundledBusinesses'], list(P2P_MODULES))
@@ -207,6 +212,24 @@ class NativeMobileStageTests(unittest.TestCase):
 		with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer('android', wrong_sdl_kind=True)):
 			with self.assertRaisesRegex(ValueError, 'service library: Sdl3'):
 				stage_native_sdk(REPO, self.root / 'bad-sdl', 'Sdl3', 'android', self.builds('android'), NATIVE_VERSION)
+
+	def test_android_sdl3_sdk_stages_and_verifies_versioned_java_host(self):
+		sdk = self.root / 'android-sdl3-host'
+		with patch('veroscript_mobile_native.subprocess.run', side_effect=self.installer('android')):
+			stage_native_sdk(REPO, sdk, 'Sdl3', 'android', self.builds('android'), NATIVE_VERSION)
+		self.seal_qualification(sdk, 'android')
+		verify_native_cmake_sdk(sdk, 'Sdl3', 'android', NATIVE_VERSION, REPO)
+		metadata = json.loads((sdk / 'mobile-native-sdk.json').read_text(encoding='utf-8'))
+		self.assertEqual(metadata['androidSdlHost']['hostActivity'], 'org.libsdl.app.SDLActivity')
+		self.assertEqual(metadata['androidSdlHost']['nativeEntryPoint'], 'SDL_main')
+		self.assertTrue((sdk / 'android/java/org/libsdl/app/SDLActivity.java').is_file())
+		# Tampering with a Java host source must fail verification even if re-hashed in mobile-native-sdk.json.
+		java_path = sdk / 'android/java/org/libsdl/app/SDLActivity.java'
+		java_path.write_text('// tampered\n', encoding='utf-8')
+		metadata['files']['android/java/org/libsdl/app/SDLActivity.java'] = hashlib.sha256(java_path.read_bytes()).hexdigest()
+		(sdk / 'mobile-native-sdk.json').write_text(json.dumps(metadata), encoding='utf-8')
+		with self.assertRaisesRegex(ValueError, 'Java host'):
+			verify_native_cmake_sdk(sdk, 'Sdl3', 'android', NATIVE_VERSION, REPO)
 
 	def test_curl_private_dependencies_normalize_before_inventory_and_reject_resealed_paths(self):
 		for target in SLICES:

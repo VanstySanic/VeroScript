@@ -406,6 +406,10 @@ Reuse requires matching document content/version, configuration and dependencies
 
 On Darwin, `Private/Internal/VeroScriptLspThread.h` creates the protocol and semantic workers with 8 MiB pthread stacks. Other platforms use `std::thread`. Preserve join/ownership behavior; the larger worker stack does not increase parser or analysis limits. JSON floating output uses the shared private formatting helper described in [Core decimal conversion](../../../../../VeroScript/Resources/Docs/Developer/en-US/architecture-and-pipeline.md#floating-formatting-support).
 
+## Prepared query sharing and incremental reuse
+
+`FPreparedQuerySession` coordinates in-flight and completed preparation sharing, cross-file snapshot reuse, lock-free prepared validation (`CORE-04`), and cancellation-safe generated-declaration parsing across LSP workers. Before reusing any cached program or token snapshot, disk dependencies are verified by both metadata and content digest so equal-size, equal-mtime rewrites invalidate dependent results. When an incremental cache directory is configured (`CORE-11`), `FCompileReuseSession` reuses member-level proofs (`FSymbolProofIndex`, `CompileInputProofVersion = 2`) and `VSIC v1` module shards while falling back silently to in-memory compilation on mismatch, corruption, warnings, `Cacheable = false` processors, or unwritable directories.
+
 <!-- docs-navigation -->
 
 ---

@@ -48,6 +48,17 @@ sources may require access to the repository.
 - [sheenbidi/SheenBidi.version.json](../../Modules/Multimedia/Backend/VeroScriptFontBackend/ThirdParty/SheenBidi.version.json)
 - [sheenbidi/LICENSE.Unicode-3.0.txt](../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Licenses/LICENSE.Unicode-3.0.txt)
 - [sheenbidi/NOTICE.SheenBidi.txt](../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Licenses/NOTICE.SheenBidi.txt)
+- [unicode/LICENSE.Unicode-3.0.txt](https://github.com/VanstySanic/VeroScript/blob/main/Modules/Multimedia/VeroScriptFont/Resources/Licenses/LICENSE.Unicode-3.0.txt)
+- [unicode/NOTICE.Unicode-17.0.0.txt](https://github.com/VanstySanic/VeroScript/blob/main/Modules/Multimedia/VeroScriptFont/Resources/Licenses/NOTICE.Unicode-17.0.0.txt)
 - [fonts/LICENSE.Lato.txt](../../Modules/Multimedia/VeroScriptFont/Resources/Assets/Fonts/LICENSE.txt)
+
+## Optional media and web-view backends
+
+When optional 0.6.1 media or embedded web-view backends are enabled and linked or redistributed with an application, retain the notices and license obligations of the selected backend runtime:
+
+- **GStreamer** (`Modules/Multimedia/Backend/VeroScriptMediaGStreamer`, optional): LGPL-2.1-or-later (with plugin-specific licenses as distributed by the target system or bundle).
+- **Chromium Embedded Framework (CEF)** (`Modules/Multimedia/VeroScriptCEF`, optional): BSD-3-Clause plus bundled Chromium third-party notices.
+- **Microsoft Edge WebView2 SDK** (`Modules/Multimedia/Backend/VeroScriptWebViewBackend`, optional Windows backend): Microsoft Edge WebView2 SDK license terms.
+- **WebKitGTK** (`Modules/Multimedia/Backend/VeroScriptWebViewBackend`, optional Linux backend): LGPL-2.1-or-later and BSD-2-Clause notices as distributed by the target system.
 
 Product versions and service contract versions are distinct. Original upstream license text is retained unchanged. The RmlUi source manifest records local text-layout integration patches.

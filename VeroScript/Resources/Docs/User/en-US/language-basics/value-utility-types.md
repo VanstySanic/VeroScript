@@ -144,7 +144,7 @@ Do not treat a `pair` returned by `entries()` as a reference to the original map
 
 ## Naming and compatibility
 
-`optional`, `readonly`, `weak`, `shared`, and the reflection information types are hard-reserved built-in type names. A script cannot redeclare them.
+`optional`, `weak`, `shared`, and the reflection information types are hard-reserved built-in type names; a script cannot redeclare them. `readonly` also remains reserved solely to emit a migration diagnostic after `readonly<T>` was removed.
 
 `pair<T, U>` and `handle<T>` are soft generic built-ins. The compiler supplies `pair` with two type parameters and `handle` with one type parameter only when a user declaration with the same name and generic arity is not present. A non-generic `pair` or `handle`, or a declaration with another arity, can coexist with the corresponding soft generic form.
 
@@ -159,12 +159,13 @@ The standard-namespace aliases are `std::optional`, `std::weak`, `std::shared`, 
 
 For script objects, destruction starts the end of the weak-reference lifetime: lock() returns null and expired() returns true during or after destruction. Escaping this from a destructor does not revive the object; subsequent field and method access is rejected. Host-object weak references keep their host lifetime contract.
 
-## 0.5.1 ownership and `const` rules
+## Ownership and `const` rules
 
 - `shared<T>` and `handle<T>` require explicit construction (`shared<T>(value)` / `handle<T>(...)`).
 - `get()` returns a real reference to the wrapped struct value, and `handle<T>` / `shared<T>` forward method calls directly to the wrapped struct.
+- Outer `const` on a wrapper value (`const shared<C>`, `const optional<T>`, `const weak<T>`) locks the wrapper slot itself (preventing rebinding or `reset()`), whereas inner `const` (`shared<const C>`, `weak<const C>`) makes the target payload read-only through that wrapper.
 - `weak<C>` widens to `weak<const C>`, and `reset()` is disallowed on `const optional<T>` and `const weak<T>` slots.
-- `readonly<T>` has been removed; use two-level `const` (`const T` / `weak<const C>`).
+- `readonly<T>` has been removed; use two-level `const` (`const C`, `C const`, `const C const`, `shared<const C>`, `weak<const C>`).
 
 <!-- docs-navigation -->
 

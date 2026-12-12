@@ -15,7 +15,7 @@
   "diag.memory_interrupted": "記憶體操作已中斷",
   "diag.memory_lease_token": "記憶體租借權杖無效或屬於其他執行階段",
   "diag.memory_limit": "超出緩衝區記憶體預算",
-  "diag.memory_native_limit": "包含標準記憶體繫結後，宿主原生函數表超出容量",
+  "diag.memory_native_limit": "包含標準記憶體繫結後，宿主原生函式表超出容量",
   "diag.memory_numeric_type": "記憶體編解碼需要固定寬度數值型別",
   "diag.memory_object_type": "此值沒有參考物件身分",
   "diag.memory_out_of_memory": "無法配置記憶體緩衝區或中繼資料",

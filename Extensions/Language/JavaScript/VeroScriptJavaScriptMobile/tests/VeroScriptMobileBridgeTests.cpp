@@ -241,6 +241,88 @@ namespace
 			Require(!Bridge.Run(Sid, "script", After, Err), "session rejected after same-thread deferred destroy");
 		}
 	}
+	void TestBytesVsStringRoundTripAndNonOwnerBatchClose()
+	{
+		// 1. Distinguish bytes (empty, NUL/high bytes) vs string (including Base64-like text) without coercion.
+		{
+			FMobileBridge Bridge;
+			FSessionConfig Config;
+			std::string Err;
+			const uint64_t Sid = Bridge.CreateSession(Config, Err);
+			Require(Sid != 0, "create bytes/string session");
+
+			FRunResult Res;
+			Require(Bridge.LoadSource(
+				Sid,
+				"array<uint8> echo_bytes(array<uint8> b) { return b; }\n"
+				"string echo_string(string s) { return s; }\n"
+				"int exit_13() { exit(13); return 0; }\n"
+				"int main() { return 0; }\n",
+				"bytes_vs_string.vs",
+				Res,
+				Err) && Res.Success, ("load bytes_vs_string.vs: " + Err).c_str());
+			Require(Bridge.Run(Sid, "script", Res, Err) && Res.Success, "run bytes_vs_string.vs");
+
+			// Empty bytes roundtrip
+			FEncodedValue EmptyBytes;
+			EmptyBytes.Kind = EValueKind::Bytes;
+			EmptyBytes.TextValue = "";
+			FEncodedValue Out;
+			Require(Bridge.CallFunction(Sid, "echo_bytes", { EmptyBytes }, Out, nullptr, nullptr, Err), "echo empty bytes");
+			Require(Out.Kind == EValueKind::Bytes && Out.TextValue.empty(), "empty bytes stays Kind=Bytes");
+
+			// Binary payload with NUL and high bytes roundtrip
+			const std::vector<uint8_t> Binary = { 0x00, 0x01, 0x7F, 0x80, 0xFE, 0xFF, 0x00, 0x42 };
+			FEncodedValue BinArg;
+			BinArg.Kind = EValueKind::Bytes;
+			BinArg.TextValue = FMobileBridge::EncodeBase64(Binary.data(), Binary.size());
+			Require(Bridge.CallFunction(Sid, "echo_bytes", { BinArg }, Out, nullptr, nullptr, Err), "echo binary bytes");
+			Require(Out.Kind == EValueKind::Bytes, "binary bytes stays Kind=Bytes");
+			std::vector<uint8_t> Decoded;
+			Require(FMobileBridge::DecodeBase64(Out.TextValue, Decoded) && Decoded == Binary, "binary bytes exact match");
+
+			// Plain string that looks like Base64 stays Kind=String (never coerced to Bytes)
+			FEncodedValue Base64Text;
+			Base64Text.Kind = EValueKind::String;
+			Base64Text.TextValue = "AAECfw==";
+			Require(Bridge.CallFunction(Sid, "echo_string", { Base64Text }, Out, nullptr, nullptr, Err), "echo base64-like string");
+			Require(Out.Kind == EValueKind::String && Out.TextValue == "AAECfw==", "base64-like string stays Kind=String");
+
+			// Script exit(13) reports ExitRequested=true and ExitCode=13
+			int32_t ExitCode = 0;
+			bool ExitRequested = false;
+			Require(!Bridge.CallFunction(Sid, "exit_13", {}, Out, &ExitCode, &ExitRequested, Err), "exit(13) signals exit");
+			Require(ExitRequested && ExitCode == 13, "exit(13) reports ExitRequested=true ExitCode=13");
+
+			Require(Bridge.DestroySession(Sid, Err), "destroy bytes/string session");
+		}
+
+		// 2. Non-owner thread DestroyAllSessions() on an idle session defers destruction to owner thread
+		//    instead of leaking on VS_INTEROP_STATUS_WRONG_THREAD.
+		{
+			FMobileBridge Bridge;
+			FSessionConfig Config;
+			std::string Err;
+			const uint64_t Sid = Bridge.CreateSession(Config, Err);
+			Require(Sid != 0, "create non-owner batch close session");
+
+			std::thread OffThread([&]()
+			{
+				Bridge.DestroyAllSessions();
+			});
+			OffThread.join();
+
+			// Handle must be queued for owner-thread destruction, not dropped!
+			Require(Bridge.PendingDestroyCount() == 1, "idle session queued for owner-thread destroy");
+
+			// Owner thread drains pending destroys cleanly.
+			Bridge.DrainPendingDestroys();
+			Require(Bridge.PendingDestroyCount() == 0, "owner thread drained pending destroy");
+
+			FRunResult After;
+			Require(!Bridge.Run(Sid, "script", After, Err), "session rejected after deferred owner-thread destroy");
+		}
+	}
 }
 
 int main()
@@ -248,6 +330,7 @@ int main()
 	TestBase64Validation();
 	TestInt32Uint32Bounds();
 	TestDestroyAllSessionsDuringActiveCallbackAndConcurrency();
+	TestBytesVsStringRoundTripAndNonOwnerBatchClose();
 	std::cout << "PASS [VeroScriptMobileBridgeTests]: Base64, Int32/Uint32 bounds, and concurrent/reentrant DestroyAllSessions passed.\n";
 	return 0;
 }

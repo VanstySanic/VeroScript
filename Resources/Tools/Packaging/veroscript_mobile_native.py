@@ -67,12 +67,14 @@ MODULE_NOTICES = {
 	'Curl': ('licenses/VeroScriptCurl/curl/COPYING',),
 	'Sdl3': ('licenses/SDL3/LICENSE.txt', 'licenses/SDL3/SDL3.version.json', 'licenses/SDL3/NOTICES.md'),
 	'Stb': ('licenses/stb/LICENSE', 'licenses/stb/stb.version.json'),
-	'Font': ('licenses/Fonts/LICENSE.Lato.txt',),
+	'Font': ('licenses/Fonts/LICENSE.Lato.txt', 'licenses/Unicode/LICENSE.Unicode-3.0.txt',
+		'licenses/Unicode/NOTICE.Unicode-17.0.0.txt'),
 	'FontBackend': ('licenses/FreeType/FTL.TXT', 'licenses/FreeType/LICENSE.TXT', 'licenses/FreeType/FreeType.version.json',
 		'licenses/HarfBuzz/COPYING', 'licenses/HarfBuzz/HarfBuzz.version.json',
 		'licenses/SheenBidi/LICENSE.Apache-2.0.txt', 'licenses/SheenBidi/LICENSE.Unicode-3.0.txt', 'licenses/SheenBidi/NOTICE.SheenBidi.txt'),
 	'RmlUi': ('licenses/RmlUi/LICENSE.txt', 'licenses/RmlUi/RmlUi.version.json', 'licenses/RmlUi/NOTICES.md',
-		'licenses/RmlUi/LICENSE.Containers.txt', 'licenses/RmlUi/LICENSE.Debugger.txt'),
+		'licenses/RmlUi/LICENSE.Containers.txt', 'licenses/RmlUi/LICENSE.Debugger.txt',
+		'licenses/Unicode/LICENSE.Unicode-3.0.txt', 'licenses/Unicode/NOTICE.Unicode-17.0.0.txt'),
 	'DataChannel': tuple('licenses/VeroScriptDataChannel/' + name for name in P2P_SDK_NOTICES),
 }
 
@@ -568,6 +570,35 @@ def sdk_capabilities(bundled, settings: dict) -> dict:
 	return capabilities
 
 
+SDL3_ANDROID_JAVA_SOURCE = 'Modules/Multimedia/Backend/VeroScriptSdl3/ThirdParty/SDL3/android-project/app/src/main/java/org/libsdl/app'
+SDL3_VERSION_FILE = 'Modules/Multimedia/Backend/VeroScriptSdl3/ThirdParty/SDL3.version.json'
+SDL3_ANDROID_JAVA_ROOT = 'android/java/org/libsdl/app'
+SDL3_ANDROID_HOST_MANIFEST = 'android/sdl-host.json'
+
+
+def sdl3_android_java_sources(repo: Path) -> tuple[str, dict[str, bytes]]:
+	root = module_root(repo)
+	java_dir = root / SDL3_ANDROID_JAVA_SOURCE
+	if not java_dir.is_dir():
+		raise ValueError('Missing SDL3 Android Java host source directory')
+	files = {}
+	for path in sorted(java_dir.glob('*.java')):
+		if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
+			raise ValueError('Linked SDL3 Android Java host source: ' + path.name)
+		data = path.read_bytes()
+		if not data:
+			raise ValueError('Empty SDL3 Android Java host source: ' + path.name)
+		files[SDL3_ANDROID_JAVA_ROOT + '/' + path.name] = data
+	for required in ('SDL.java', 'SDLActivity.java'):
+		if SDL3_ANDROID_JAVA_ROOT + '/' + required not in files:
+			raise ValueError('Missing required SDL3 Android Java host source: ' + required)
+	version_info = json.loads((root / SDL3_VERSION_FILE).read_text(encoding='utf-8-sig'))
+	sdl_version = str(version_info.get('version', '')).strip()
+	if not sdl_version:
+		raise ValueError('Missing SDL3 version metadata for Android Java host')
+	return sdl_version, files
+
+
 def embedding_resources(repo: Path, business: str) -> dict[str, bytes]:
 	catalog_owners = {'CoreSDK', 'Cpp', 'Interop'}
 	if business not in catalog_owners:
@@ -606,7 +637,7 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 	for name, build in builds.items():
 		settings = check_build(repo, build, target, name, qa_p2p=True) if qa_p2p else check_build(repo, build, target, name)
 		closure = sdk_closure(business, settings, qa_p2p=qa_p2p)
-		if qa_p2p:
+		if qa_p2p or ('DataChannel' in closure and settings.get('OPENSSL_ROOT_DIR')):
 			if not settings.get('OPENSSL_ROOT_DIR'):
 				raise ValueError('Missing recorded OpenSSL prefix for ' + name)
 			prefixes[name] = guard_build_input(Path(settings['OPENSSL_ROOT_DIR']))
@@ -680,19 +711,47 @@ def stage_native_sdk(repo: Path, output: Path, business: str, target: str, build
 		path = output / 'assets' / route
 		path.parent.mkdir(parents=True, exist_ok=True)
 		path.write_bytes(data)
+	sdl_android_host = None
+	if target == 'android' and 'Sdl3' in closures:
+		sdl_version, java_sources = sdl3_android_java_sources(repo)
+		java_digests = {}
+		for route, data in java_sources.items():
+			path = output / route
+			path.parent.mkdir(parents=True, exist_ok=True)
+			path.write_bytes(data)
+			java_digests[route] = hashlib.sha256(data).hexdigest()
+		sdl_android_host = {
+			'schemaVersion': 1,
+			'sdlVersion': sdl_version,
+			'hostActivity': 'org.libsdl.app.SDLActivity',
+			'nativeEntryPoint': 'SDL_main',
+			'javaSourceDirectory': 'android/java',
+			'files': java_digests,
+		}
+		(output / SDL3_ANDROID_HOST_MANIFEST).write_text(json.dumps(sdl_android_host, indent=2) + '\n', encoding='utf-8')
 	metadata = {'schemaVersion': 1, 'product': 'VeroScript Mobile Native SDK', 'business': business,
 		'target': target, 'nativeVersion': native_version, 'profile': 'embedding-static-sdk' if business in MOBILE_EMBEDDING_BUSINESSES else 'native-data-sdk',
 		'bundledBusinesses': list(closures), 'packages': sorted(packages or ()), 'slices': records, 'sourceHeaders': headers,
 		'capabilities': capabilities, 'bundledNativeVersions': component_versions,
-		'externalDependencies': ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'Curl' in closures or 'Boost' in closures and capabilities['VEROSCRIPT_NETWORK_TLS'] else [],
+		'externalDependencies': ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'DataChannel' in closures or 'Curl' in closures or 'Boost' in closures and capabilities['VEROSCRIPT_NETWORK_TLS'] else [],
 		'minimumApi': 26 if target == 'android' else None, 'minimumOS': '15.0' if target == 'ios' else None,
 		'toolchain': 'android-ndk-28.2.13676358' if target == 'android' else 'xcode-ios',
 		'targetAcceptance': 'required', 'files': payload_files(output)}
 	if business in MOBILE_EMBEDDING_BUSINESSES:
 		from veroscript_mobile_release import load_tool
 		metadata['coreContract'] = load_tool('Resources/Tools/Packaging/package-veroscript-mobile.py', repo).aot_source_contract(repo)
+	if sdl_android_host is not None:
+		metadata['androidSdlHost'] = {
+			'manifest': SDL3_ANDROID_HOST_MANIFEST,
+			'javaSourceDirectory': sdl_android_host['javaSourceDirectory'],
+			'hostActivity': sdl_android_host['hostActivity'],
+			'nativeEntryPoint': sdl_android_host['nativeEntryPoint'],
+			'sdlVersion': sdl_android_host['sdlVersion'],
+		}
 	if qa_p2p:
 		metadata.update(qaProfile=P2P_PROFILE, openssl=openssl_matrix(prefixes, target))
+	elif 'DataChannel' in closures and prefixes:
+		metadata['openssl'] = openssl_matrix(prefixes, target)
 	(output / 'mobile-native-sdk.json').write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
 	verify_native_cmake_sdk(output, business, target, native_version, repo, require_consumer=False, qa_p2p=qa_p2p)
 
@@ -707,11 +766,22 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		if metadata.get('qaProfile') != P2P_PROFILE:
 			raise ValueError('Missing private mobile P2P native SDK profile')
 		verify_openssl_matrix(metadata.get('openssl'), target)
-	elif {'qaProfile', 'openssl'} & metadata.keys():
+	elif 'qaProfile' in metadata:
 		raise ValueError('Private mobile P2P CMake SDK cannot be used as a release input')
+	elif 'openssl' in metadata:
+		if business != 'DataChannel':
+			raise ValueError('Private mobile P2P CMake SDK cannot be used as a release input')
+		verify_openssl_matrix(metadata.get('openssl'), target)
 	if contains_cpp_host(metadata['files']):
 		raise ValueError('Desktop C++ shared host payload in a mobile SDK')
-	allowed_roots = {'mobile-native-sdk.json', 'LICENSE', 'slices', 'lib'} | ({'assets'} if business in {'CoreSDK', 'Cpp', 'Interop'} else set())
+	bundled = metadata.get('bundledBusinesses')
+	if (not isinstance(bundled, list) or len(bundled) != len(set(bundled)) or business not in bundled
+			or any(name not in MOBILE_NATIVE_BUSINESSES and not (qa_p2p and name in P2P_MODULES) for name in bundled)
+			or business in MOBILE_EMBEDDING_BUSINESSES and tuple(bundled) != sdk_closure(business)):
+		raise ValueError('Invalid mobile native SDK dependency closure')
+	allowed_roots = ({'mobile-native-sdk.json', 'LICENSE', 'slices', 'lib'}
+		| ({'assets'} if business in {'CoreSDK', 'Cpp', 'Interop'} else set())
+		| ({'android'} if target == 'android' and 'Sdl3' in bundled else set()))
 	if {path.name for path in root.iterdir()} != allowed_roots or not (root / 'LICENSE').read_bytes():
 		raise ValueError('Unexpected or incomplete mobile native SDK payload')
 	expected = {'product': 'VeroScript Mobile Native SDK', 'business': business, 'target': target, 'nativeVersion': native_version,
@@ -726,11 +796,6 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 		raise ValueError('Incomplete mobile native SDK ABI/device/simulator matrix')
 	if {path.name for path in (root / 'slices').iterdir()} != set(SLICES[target]):
 		raise ValueError('Unexpected mobile SDK slice directory')
-	bundled = metadata.get('bundledBusinesses')
-	if (not isinstance(bundled, list) or len(bundled) != len(set(bundled)) or business not in bundled
-			or any(name not in MOBILE_NATIVE_BUSINESSES and not (qa_p2p and name in P2P_MODULES) for name in bundled)
-			or business in MOBILE_EMBEDDING_BUSINESSES and tuple(bundled) != sdk_closure(business)):
-		raise ValueError('Invalid mobile native SDK dependency closure')
 	component_versions = metadata.get('bundledNativeVersions')
 	if not isinstance(component_versions, dict) or set(component_versions) != set(bundled):
 		raise ValueError('Mobile SDK bundled native component versions disagree')
@@ -742,7 +807,7 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 	if tuple(bundled) != sdk_closure(business, {key: 'ON' if value else 'OFF' for key, value in flags.items()},
 			qa_p2p=qa_p2p):
 		raise ValueError('Mobile SDK is missing native service dependencies')
-	external = ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'Curl' in bundled or 'Boost' in bundled and flags['VEROSCRIPT_NETWORK_TLS'] else []
+	external = ['OpenSSL >= 3.0 target SDK/runtime'] if qa_p2p or 'DataChannel' in bundled or 'Curl' in bundled or 'Boost' in bundled and flags['VEROSCRIPT_NETWORK_TLS'] else []
 	if metadata.get('externalDependencies') != external:
 		raise ValueError('Mobile SDK external dependency contract mismatch')
 	contract = metadata.get('coreContract', {})
@@ -773,11 +838,11 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 				expected_libraries.add('lib/libc++_shared.so')
 			if set(declared) != expected_libraries:
 				raise ValueError('Private mobile P2P SDK must carry only its static provider closure')
-			if repo:
-				for notice, source in P2P_SDK_NOTICES.items():
-					path = prefix / 'licenses/VeroScriptDataChannel' / notice
-					if not path.is_file() or path.read_bytes() != (module_root(repo) / source).read_bytes():
-						raise ValueError('Missing or stale mobile DataChannel redistribution notice: ' + notice)
+		if (qa_p2p or 'DataChannel' in bundled) and repo:
+			for notice, source in P2P_SDK_NOTICES.items():
+				path = prefix / 'licenses/VeroScriptDataChannel' / notice
+				if not path.is_file() or path.read_bytes() != (module_root(repo) / source).read_bytes():
+					raise ValueError('Missing or stale mobile DataChannel redistribution notice: ' + notice)
 		for component in bundled:
 			if not required_service_libraries(component, target).issubset(declared):
 				raise ValueError('Missing bundled mobile SDK native service library: ' + component)
@@ -797,6 +862,13 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 			for notice in MODULE_NOTICES.get(component, ()):
 				if not (prefix / notice).is_file() or not (prefix / notice).read_bytes():
 					raise ValueError('Missing mobile native SDK redistribution notice: ' + notice)
+		if 'Font' in bundled or 'RmlUi' in bundled:
+			from veroscript_foundation import UNICODE_DATA_NOTICES, verify_unicode_notices
+			unicode_entries = {
+				notice: ((prefix / notice).read_bytes() if (prefix / notice).is_file() else b'', 0)
+				for notice in UNICODE_DATA_NOTICES
+			}
+			verify_unicode_notices(unicode_entries, label=f'{business} {target}/{name}')
 		if 'Boost' in bundled and flags['VEROSCRIPT_NETWORK_TLS'] and not (prefix / 'licenses/VeroScriptBoost/openssl/OpenSSL-LICENSE.txt').is_file():
 			raise ValueError('Missing mobile Boost OpenSSL notice')
 		if target == 'android' and any(not (prefix / filename).is_file() or not (prefix / filename).read_bytes() for filename in ('NOTICE', 'NOTICE.toolchain')):
@@ -866,6 +938,44 @@ def verify_native_cmake_sdk(root: Path, business: str, target: str, native_versi
 			raise ValueError('Incomplete or stale mobile embedding resources')
 	if business in {'CoreSDK', 'Cpp', 'Interop'} and not (root / 'assets/stdlib/core.vs').is_file():
 		raise ValueError('Missing mobile embedding standard library')
+	if target == 'android' and 'Sdl3' in bundled:
+		host_manifest_path = root / SDL3_ANDROID_HOST_MANIFEST
+		if not host_manifest_path.is_file():
+			raise ValueError('Missing Android SDL3 Java host manifest')
+		host_manifest = json.loads(host_manifest_path.read_text(encoding='utf-8-sig'))
+		if (host_manifest.get('schemaVersion') != 1
+				or host_manifest.get('hostActivity') != 'org.libsdl.app.SDLActivity'
+				or host_manifest.get('nativeEntryPoint') != 'SDL_main'
+				or host_manifest.get('javaSourceDirectory') != 'android/java'
+				or not isinstance(host_manifest.get('sdlVersion'), str) or not host_manifest['sdlVersion']
+				or not isinstance(host_manifest.get('files'), dict) or not host_manifest['files']):
+			raise ValueError('Invalid Android SDL3 Java host manifest')
+		if metadata.get('androidSdlHost') != {
+			'manifest': SDL3_ANDROID_HOST_MANIFEST,
+			'javaSourceDirectory': 'android/java',
+			'hostActivity': 'org.libsdl.app.SDLActivity',
+			'nativeEntryPoint': 'SDL_main',
+			'sdlVersion': host_manifest['sdlVersion'],
+		}:
+			raise ValueError('Android SDL3 host metadata mismatch')
+		actual_java = {}
+		for path in sorted((root / 'android').rglob('*')):
+			if path.is_file():
+				rel = path.relative_to(root).as_posix()
+				if rel != SDL3_ANDROID_HOST_MANIFEST:
+					actual_java[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
+		if actual_java != host_manifest['files']:
+			raise ValueError('Android SDL3 Java host files disagree with manifest')
+		for required in ('SDL.java', 'SDLActivity.java'):
+			if SDL3_ANDROID_JAVA_ROOT + '/' + required not in actual_java:
+				raise ValueError('Missing required Android SDL3 Java host file: ' + required)
+		if repo:
+			expected_sdl_version, expected_java = sdl3_android_java_sources(repo)
+			if host_manifest['sdlVersion'] != expected_sdl_version:
+				raise ValueError('Stale Android SDL3 Java host version')
+			expected_digests = {route: hashlib.sha256(data).hexdigest() for route, data in expected_java.items()}
+			if actual_java != expected_digests:
+				raise ValueError('Stale Android SDL3 Java host sources')
 	# Extra binaries cannot be authorized by adding them to the file inventory.
 	for path in root.rglob('*'):
 		if path.is_file() and not path.relative_to(root).as_posix().startswith('slices/'):

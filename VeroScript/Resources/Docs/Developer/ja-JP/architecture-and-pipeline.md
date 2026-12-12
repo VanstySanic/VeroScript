@@ -106,6 +106,24 @@ Core のバインディングカタログ JSON と Tooling の LSP/DAP JSON も�
 
 `Shared/Private/VeroScriptFloatFormatting.h` はパッケージのマクロ直列化、アプリケーション i18n、Tooling JSON、Json、GUI 数値コントロールに `ToCharsDecimal` と `ToCharsGeneral` を提供します。利用可能なら浮動小数点の `std::to_chars` を使い、互換経路は C 数値ロケールと元の float/double 幅で往復変換可能な表記を選び、呼び出し元の errno と丸め状態を復元します。公開 SDK API ではなく実装専用です。Core／対象 AOT、Json バインディング、GUI コンパイルのフィンガープリントとソース配布に含め、charconv とは別に互換経路を検証してください。
 
+## 確定代入 CFG と 2 層 `const`
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp` は明示型・遅延初期化の可変ローカル変数に対して完全な CFG 解析を行います。オーバーロード演算子の例外エッジ、宣言順の型付き `catch`、入れ子の `try`/`finally` 初期化経路、後方 `goto` チェーンをモデル化します。遅延構造体ローカル変数への初回完全代入はコンストラクションとして低下され、以降は代入演算子を使用します。回帰テストは `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp` にあります。
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp` は裸のクラス／インターフェースハンドル（`const C`、`C const`、`const C const`）とラッパー値型（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）を明確に区別します。`readonly<T>` は移行診断のためにのみ `Private/VeroScriptParser.cpp` で予約されています。
+
+## インクリメンタル再利用・並列コンパイル・`VSIC v1` ディスクキャッシュ
+
+- **3 段階証明とメンバー粒度依存グラフ（`CORE-03..10`）**: `FCompileReuseSession` は `Types` / `Members` / `Bodies`（`CompileInputProofVersion = 2`）と `FSymbolProofIndex` を追跡し、メモリレイアウトに影響するメンバーと未参照の非仮想メソッドを分離したうえで、`BytecodeRemap::RemapCode` により再配置可能関数を再生します。
+- **末尾追記専用の `FCompileOptions` フィールド**: `MaxParallelCompileThreads`、`IncrementalCacheDirectory`、`IncrementalCacheMaxBytes`（既定 64 MiB）は既定値付きで末尾にのみ追加され、集約初期化と C Interop ABI `0x102` を維持します。
+- **制御付きマルチコア並列コンパイル（`CORE-09`）**: `FCompileThreadArena` と `ResolveEffectiveCompileThreads`（既定 `<= min(75% cores, 8)`、`<= 1` または WASM はオーバーヘッドゼロの単一スレッド経路）により、独立ソースの字句／構文解析、証明事前計算、関数単位最適化を並列化し、100% 決定論的なバイトコードと診断順序を保証します。
+- **永続ディスクキャッシュ（`CORE-11`）**: モジュール単位のシャード `mod_<sha256_24>.vsic`（`Magic="VSIC"`、`FormatVersion=1`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID`、SHA-256 ペイロードダイジェスト、生ポインタなしの `FRelocatableFunctionRecord`、一時ファイル原子的リネーム書き込み、更新時刻ベースの上限退避）は、契約不一致・破損・`Cacheable=false` プロセッサ・警告発生・書き込み不可ディレクトリ時に無音でメモリ内コンパイルへフォールバックします。凍結済み `VSBC`、`.vsapp`/`.vslib`、C Interop ABI `0x102` は変更しません。
+- **`Declarations` モードの遅延関数本体（`CORE-12`）**: `EDeclarationInspectionMode::Declarations` でのみ不要な関数本体発コードを省略し、`FullCompile` の診断完全性を損ないません。
+
+## AsmJit ホットパス境界（`JIT-01`）
+
+`Modules/Execution/VeroScriptAsmJit` を有効にしたターゲットのみ対象です。スカラー引数（`int`/`uint`/`int64`/`uint64`/`float`/`double`）付き動的ポリモーフィックディスパッチ高速経路、実行時型インデックス付き `FDirectI32TransformMethodCache`、および同一添字の関節配列アクセスにおける重複境界／型／剰余検査の除去を行い、オブジェクト確保・例外・ガバナンス・ホットリロードの意味論を維持します。
+
 <!-- docs-navigation -->
 
 ---

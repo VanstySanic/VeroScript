@@ -10,7 +10,7 @@ JSON의 여섯 값 종류는 불변 공유 스냅샷으로 원래 숫자 텍스�
 
 FReader::Feed는 소비한 바이트 수를 반환합니다. 남은 접미부를 유지하여 재전달하고 EventReady를 하나씩 읽으며 마지막 청크를 표시해 Done까지 처리합니다. 비최종 `1` 뒤의 `2 `는 숫자 `12`입니다. Visit는 동기 호출이며 false이면 현재 이벤트 뒤에 멈추고 반복 전달하지 않습니다. 예외는 reset 전까지 Failed입니다. visitor/work 컨텍스트는 해당 호출 동안만 빌립니다. FWriter::Write의 bAccepted가 참이면 이벤트를 재전달하지 말고 Resume합니다. `0 + NeedOutput`은 정상 역압력, `0 + Progress`는 오류입니다. Finish는 중단될 수 있고 완료 후 반복 호출할 수 있습니다. 스트리밍은 순서를 유지하며 정렬 출력은 DOM TryWrite를 사용합니다.
 
-VS::Json::limits/parse_options/write_options는 값 복사입니다. 반환된 limits를 수정한 뒤 set_limits로 적용합니다. input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units와 setter를 제공합니다. 수량은 음이 아닌 int64이며 depth를 높여도 256을 넘지 못합니다. duplicate_keys는 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll(reader/SAX 전용)입니다. allow_leading_bom, pretty/sort_keys/indent(0–16)도 설정합니다. parse_with_options, try_parse_with_options, write_with_options, make_reader_with_options, make_writer_with_options를 사용합니다.
+VS::Json::limits/parse_options/write_options는 값 복사입니다. 반환된 limits를 수정한 뒤 set_limits로 적용합니다. input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units와 setter를 제공합니다. 수량은 음이 아닌 int64이며 depth를 높여도 256을 넘지 못합니다. duplicate_keys는 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll입니다(ReportAll은 reader/SAX 전용이며, KeepFirst/KeepLast는 DOM 전용으로 스트리밍 FReader는 첫 이벤트 전에 이를 거부하고 TokenBytes는 숫자의 첫 자릿수에도 적용됩니다, JSON-01). allow_leading_bom, pretty/sort_keys/indent(0–16)도 설정합니다. parse_with_options, try_parse_with_options, write_with_options, make_reader_with_options, make_writer_with_options를 사용합니다.
 
 비예외 함수는 try_parse, try_write, try_write_with_options, try_number, `try_from_string`, `try_from_double`, try_compile_pointer, try_as_int64/uint64/double/double_exact/bool/string, try_resolve, try_patch, try_merge_patch입니다. 결과 참조는 마지막 오류 참조 앞에 오며 옵션 변형은 공개 선언을 따릅니다. 일반 데이터 실패는 false와 VS::Json::error를 반환하고 출력을 보존합니다. 취소나 wrapper 전달 실패는 네이티브 호출을 실패시킵니다. 오류 접근자는 code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation입니다.
 
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

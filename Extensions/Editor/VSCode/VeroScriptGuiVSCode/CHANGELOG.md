@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- Align the companion extension and bundled built-in GUI schema with VeroScript 0.6.1 (`GUI-01..29`, `TOOL-05`, `L10N-02`).
+- Add all 11 new 0.6.1 built-in GUI controls (`ColorPicker`, `DatePicker`, `DockPanel`, `DockWorkspace`, `FormField`, `ImagePreview`, `RichText`, `StatusBar`, `TableGroupHeader`, `TimePicker`, `ToolBar`) to `builtin.json` (53 controls total).
+- Support Runtime 0.6.1 GUI preview workflows including `gui-preview --inspect` and external `.vswcss` hot reload.
+
 ## 0.5.1
 
 - Align the companion extension and bundled GUI metadata with VeroScript 0.5.1.

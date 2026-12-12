@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error)의 첫 인수로 ITextLayoutSe
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -24,7 +24,12 @@ ShapeLine은 보이는 각 클러스터의 마지막 글리프에서 자간을 �
 
 <a id="font-layout-boundaries"></a>
 
-자동 문단 방향은 첫 강한 문자를 사용하고 명시적 좌/우 방향은 기준 방향을 고정합니다. 줄바꿈 뒤 시각 run은 UAX #9 L1/L2를 따릅니다. `FTextLine`은 시각 순서 글리프, 논리 바이트 클러스터 범위와 캐럿을 반환하며 방향 경계의 두 위치는 affinity로 고릅니다. 보이지 않는 형식 제어만 있는 클러스터는 글리프나 간격 없이 논리 캐럿 끝점을 유지합니다. 클립보드 텍스트와 오프셋은 논리 순서를 유지하세요. 합자 내부의 정밀 캐럿, 완전한 자소 탐색, 줄바꿈과 정렬은 호스트 책임입니다.
+자동 문단 방향은 첫 강한 문자를 사용하고 명시적 좌/우 방향은 기준 방향을 고정합니다. 줄바꿈 뒤 시각 run은 UAX #9 L1/L2를 따릅니다. `FTextLine`은 시각 순서 글리프, 논리 바이트 클러스터 범위와 캐럿을 반환하며 방향 경계의 두 위치는 affinity로 고릅니다. 보이지 않는 형식 제어만 있는 클러스터는 글리프나 간격 없이 논리 캐럿 끝점을 유지합니다. 클립보드 텍스트와 오프셋은 논리 순서를 유지하세요. `VeroScriptFontGrapheme.h`가 O(1) UAX #29 자소 경계 조회를 제공하는 반면(`FONT-01`), 합자 내부의 정밀 캐럿, 줄바꿈과 정렬은 여전히 호스트 책임입니다.
+
+## 로컬 O(1) 자소 경계 및 Unicode 17.0.0 고지 (0.6.1)
+
+- **O(1) 로컬 UAX #29 자소 질의 (`FONT-01`)**: `VeroScriptFontGrapheme.h`는 `kGraphemeUnicodeVersion`(`"17.0.0"`), `FindGraphemeBoundaries`, `IsGraphemeBoundary`, `NextGraphemeBoundary`, `PrevGraphemeBoundary`, `SnapToGraphemeBoundary`를 제공하며, 로컬 문맥 탐색으로 대용량 텍스트(최대 1 MiB)에서도 단일 커서/편집 경계 질의를 O(1)로 처리합니다. 고정 UTF-8 스냅샷에 대한 반복 질의에는 O(log N) 조회를 지원하는 `FGraphemeBoundaryIndex`를 사용할 수 있습니다.
+- **Unicode 17.0.0 저작권 및 라이선스 고지 (`REL-02`)**: 생성된 Unicode 17.0.0 자소 테이블을 포함하는 소스 아카이브와 바이너리 Font SDK에는 전체 Unicode 저작권 및 라이선스 고지가 포함됩니다.
 
 <!-- docs-navigation -->
 

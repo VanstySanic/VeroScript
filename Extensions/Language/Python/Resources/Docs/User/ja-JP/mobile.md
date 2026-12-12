@@ -1,6 +1,6 @@
 # Android/iOS の Python
 
-対象 CPython のマイナーバージョンに一致する組み込み SDK を使用します。Android は GIL 有効の CPython 3.13/3.14 リリースビルド、arm64-v8a/x86_64、API 26 以上です。iOS は同じ Python バージョン、iOS 15 以上、実機 arm64 とシミュレーター arm64/x86_64 です。デスクトップ wheel では代用できません。CPython と依存ライブラリはアプリが用意します。統合は実験段階です。配備前にシミュレーター／エミュレーターと実機で検証してください。
+対象 CPython のマイナーバージョンに一致する組み込み SDK を使用します。Android は GIL 有効の CPython 3.13/3.14/3.15 リリースビルド、arm64-v8a/x86_64、API 26 以上です。iOS も統一された 3.13/3.14/3.15 マトリクス、iOS 15 以上、実機 arm64 とシミュレーター arm64/x86_64 に対応します（`MOBILE-04`）。デスクトップ wheel では代用できません。CPython と依存ライブラリはアプリが用意します。クロスビルド検証、シミュレーター／エミュレーター実行、実機実行の証跡は個別に記録されます（`MOBILE-02`/`MOBILE-04`）。統合は実験段階であり、配備前に実環境で検証してください。
 
 Android は対応 slice の `jniLibs/<abi>/` と対象 CPython ライブラリを配置します。ネイティブ依存間で互換性のある一つの `libc++_shared.so` を使います。`stdlib/`、`localization/`、`py.typed` を含む `python/veroscript/` をアプリ所有ディレクトリに展開します。最初の import 前に `VEROSCRIPT_ANDROID_NATIVE_LIB_DIR` をインストール済みアプリの絶対パス `ApplicationInfo.nativeLibraryDir` に設定し、`veroscript/` の親を `sys.path` に追加します。JNI ライブラリの展開には `useLegacyPackaging = true` が必要です。APK asset 名はライブラリの実パスではありません。
 

@@ -18,7 +18,7 @@ import zipfile
 
 from veroscript_package_format import package_manifest_format
 from veroscript_module_packages import NATIVE_DEPENDENCIES, shared_files
-from veroscript_products import FOUNDATION_PACKAGE_NAMES, verify_module_payload
+from veroscript_products import ALL_FOUNDATION_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, verify_module_payload
 from veroscript_release import TARGETS, digest, native_identity, scratch_directory, verify_windows_runtime, version as release_version
 
 PROVIDERS = {'Gui': 'VeroScriptGuiToolsModule', 'Sdl3': 'VeroScriptSdl3',
@@ -73,7 +73,7 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 	if (context['os'], context['arch']) != TARGETS[target]:
 		raise ValueError('Foundation package tool target mismatch')
 	archives = {}
-	for business in FOUNDATION_PACKAGE_NAMES:
+	for business in ALL_FOUNDATION_PACKAGE_NAMES:
 		if business not in roots:
 			continue
 		sdk = roots[business]
@@ -89,13 +89,33 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 					shutil.copytree(sdk / directory, stage / directory)
 			for name in ('LICENSE', 'veroscript-module.json'):
 				shutil.copy2(sdk / name, stage / name)
+			if business == 'CEF':
+				helper_name = 'VeroScriptCefHelper.exe' if target.startswith('win-') else 'VeroScriptCefHelper'
+				helper = sdk / 'bin' / helper_name
+				if helper.is_file():
+					(stage / 'bin').mkdir(parents=True, exist_ok=True)
+					shutil.copy2(helper, stage / 'bin' / helper_name)
+				bin_dir = sdk / 'bin'
+				if bin_dir.is_dir():
+					for resource in sorted(bin_dir.iterdir()):
+						if resource.is_file() and resource.suffix.lower() in {'.bin', '.pak', '.dat'}:
+							(stage / 'bin').mkdir(parents=True, exist_ok=True)
+							shutil.copy2(resource, stage / 'bin' / resource.name)
+					if (bin_dir / 'locales').is_dir():
+						shutil.copytree(bin_dir / 'locales', stage / 'bin/locales', dirs_exist_ok=True)
+				if (sdk / 'locales').is_dir():
+					shutil.copytree(sdk / 'locales', stage / 'locales', dirs_exist_ok=True)
+				cef_framework = sdk / 'lib' / 'Chromium Embedded Framework.framework'
+				if cef_framework.is_dir():
+					shutil.copytree(cef_framework, stage / 'lib' / 'Chromium Embedded Framework.framework',
+									symlinks=True, dirs_exist_ok=True)
 			entries = {'libraries': []}
 			native = None
 			if business in PROVIDERS:
 				library = native_path(business, target)
 				catalog = stage / 'catalog/bindings.json'
 				catalog.parent.mkdir()
-				descriptor = json.loads(tool_output(tool,'describe',sdk/library,FOUNDATION_PACKAGE_NAMES[business],digest(sdk/library),catalog))
+				descriptor = json.loads(tool_output(tool,'describe',sdk/library,ALL_FOUNDATION_PACKAGE_NAMES[business],digest(sdk/library),catalog))
 				if (descriptor['id'] != ENTRY_IDS[business] or descriptor['componentVersion'] != versions[business]
 						or descriptor['target'] != context or descriptor['coreBuild'] != context['coreBuild']
 						or descriptor['abi'] != context['abis']['native-extension']
@@ -121,16 +141,16 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 				entries['libraries'].append({'id': f'runtime-{index}', 'path': relative, 'linkage': 'dynamic'})
 			if native:
 				native['libraries'] = [item['id'] for item in entries['libraries']]
-			dependencies = {FOUNDATION_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
-							for key, value in metadata['dependencies'].items() if key in FOUNDATION_PACKAGE_NAMES}
+			dependencies = {ALL_FOUNDATION_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
+							for key, value in metadata['dependencies'].items() if key in ALL_FOUNDATION_PACKAGE_NAMES}
 			pins = {}
 			for key, selected_version in metadata['dependencies'].items():
-				if key not in FOUNDATION_PACKAGE_NAMES:
+				if key not in ALL_FOUNDATION_PACKAGE_NAMES:
 					continue
 				selected = archives.get(key)
 				if selected is None or selected[:2] != (selected_version, metadata['dependencyBuildIds'][key]):
 					raise ValueError(f'Foundation runtime dependency build mismatch: {business}/{key}')
-				pins[FOUNDATION_PACKAGE_NAMES[key]] = selected[2]
+				pins[ALL_FOUNDATION_PACKAGE_NAMES[key]] = selected[2]
 			resources = {}
 			resource_root = stage / 'share' / ('VeroScript' + business) / 'Resources'
 			if resource_root.is_dir():
@@ -138,7 +158,7 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 					if group.is_dir():
 						resources[group.name.lower()] = group.relative_to(stage).as_posix()
 			manifest = {'format': 'veroscript-package', 'formatVersion': package_manifest_format(),
-						'name': FOUNDATION_PACKAGE_NAMES[business], 'version': versions[business],
+						'name': ALL_FOUNDATION_PACKAGE_NAMES[business], 'version': versions[business],
 						'description': 'VeroScript ' + business + ' runtime resources and optional native providers.',
 						'licenseFile': 'LICENSE',
 						'target': {key: context[key] for key in ('os', 'arch', 'environment')},
@@ -152,7 +172,7 @@ def create_installable_foundation(repo, roots, destination, versions, target, to
 				manifest['extensions'] = {NATIVE_DEPENDENCIES: pins}
 			(stage / 'veroscript-package.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
 			verify_module_payload(p.relative_to(stage).as_posix() for p in stage.rglob('*') if p.is_file())
-			archive = destination / 'modules' / f'{FOUNDATION_PACKAGE_NAMES[business]}-{versions[business]}-{target}.vspkg'
+			archive = destination / 'modules' / f'{ALL_FOUNDATION_PACKAGE_NAMES[business]}-{versions[business]}-{target}.vspkg'
 			tool_run(tool,'command','pack',stage,'--output='+str(archive))
 			archives[business] = (versions[business], metadata['payloadId'], digest(archive))
 
@@ -165,15 +185,15 @@ def verify_installable_foundation(entries, business, version, target):
 		manifest = json.loads(entries['veroscript-package.json'][0])
 		metadata = json.loads(entries['veroscript-module.json'][0])
 		if (manifest.get('format') != 'veroscript-package' or manifest.get('formatVersion') != package_manifest_format()
-				or manifest.get('name') != FOUNDATION_PACKAGE_NAMES[business] or manifest.get('version') != version
+				or manifest.get('name') != ALL_FOUNDATION_PACKAGE_NAMES[business] or manifest.get('version') != version
 				or (manifest['target'].get('os'), manifest['target'].get('arch')) != TARGETS[target]
 				or not manifest['target'].get('environment')
 				or metadata.get('business') != business or metadata.get('version') != version or metadata.get('target') != target
 				or metadata.get('name') != manifest['name'] or not re.fullmatch('[0-9a-f]{64}', metadata.get('payloadId', ''))
 				or manifest.get('licenseFile') != 'LICENSE' or not entries['LICENSE'][0]):
 			raise ValueError('Installable foundation identity mismatch')
-		expected = {FOUNDATION_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
-					for key, value in metadata['dependencies'].items() if key in FOUNDATION_PACKAGE_NAMES}
+		expected = {ALL_FOUNDATION_PACKAGE_NAMES[key]: {'version': value, 'usage': ['runtime', 'compile']}
+					for key, value in metadata['dependencies'].items() if key in ALL_FOUNDATION_PACKAGE_NAMES}
 		if manifest.get('dependencies') != expected:
 			raise ValueError('Installable foundation dependencies mismatch')
 		libraries = manifest['entries']['libraries']
@@ -214,6 +234,20 @@ def verify_installable_foundation(entries, business, version, target):
 		for key in metadata.get('payloadFiles', {}):
 			if key.startswith('licenses/') and not entries.get(key, (b'', 0))[0]:
 				raise ValueError('Missing installable foundation license: ' + key)
+		if business in {'Font', 'RmlUi'}:
+			from veroscript_foundation import verify_unicode_notices
+			verify_unicode_notices(entries, label=f'{ALL_FOUNDATION_PACKAGE_NAMES[business]} package')
+		if business == 'CEF':
+			helper_path = 'bin/VeroScriptCefHelper.exe' if target.startswith('win-') else 'bin/VeroScriptCefHelper'
+			has_cef_sdk_runtime = any(
+				Path(path).name in {'libcef.dll', 'libcef.so'}
+				or path.startswith('lib/Chromium Embedded Framework.framework/')
+				for path in entries
+			)
+			if helper_path in entries and not entries[helper_path][0]:
+				raise ValueError('Empty CEF helper executable in installable package')
+			if has_cef_sdk_runtime and not entries.get(helper_path, (b'', 0))[0]:
+				raise ValueError('Installable CEF package with CEF runtime requires ' + helper_path)
 		if target.startswith('win-') and (business in PROVIDERS or libraries):
 			verify_windows_runtime(entries, TARGETS[target])
 		return metadata
@@ -221,39 +255,54 @@ def verify_installable_foundation(entries, business, version, target):
 		raise ValueError('Missing/invalid installable foundation metadata') from error
 
 
+def _prepare_foundation_project(candidate, selected, destination, tool):
+	from veroscript_business_release import artifact_business
+	work = Path(destination)
+	work.mkdir(parents=True, exist_ok=True)
+	project = work / 'project'
+	project.mkdir()
+	requirements = {'format': 'veroscript-project', 'formatVersion': '0.1.1', 'name': 'foundation-consumer',
+					'version': '0.1.1', 'dependencies': {}, 'services': {}}
+	for business in selected:
+		matches = [path for path in (candidate / 'modules').glob('*.vspkg') if artifact_business(path.name) == business]
+		if len(matches) != 1:
+			raise ValueError('Missing/ambiguous installable foundation package: ' + business)
+		local = work / matches[0].name
+		shutil.copy2(matches[0], local)
+		with zipfile.ZipFile(local) as reader:
+			manifest = json.loads(reader.read('veroscript-package.json'))
+		requirements['dependencies'][manifest['name']] = {'version': manifest['version'],
+			'archive': '../' + local.name, 'sha256': digest(local)}
+		for backend in manifest['entries'].get('backends', []):
+			requirements['services'][backend['service']] = {'backend': backend['id']}
+	configuration = project / 'veroscript-project.json'
+	configuration.write_text(json.dumps(requirements), encoding='utf-8')
+	cache = work / 'cache'
+	def command(*arguments):
+		subprocess.run([str(tool), 'command', *map(str, arguments), '--path=' + str(project),
+						'--cache-dir=' + str(cache)], check=True, timeout=120)
+	command('install', '--offline')
+	return work, project, requirements, configuration, command
+
+
 def verify_installable_foundation_consumers(repo, candidate, builds, selected, target, supplied_tool=None,
 											fixture_root=None):
 	from veroscript_module_packages import package_tool
-	from veroscript_business_release import artifact_business
 	tool = package_tool(builds, supplied_tool)
-	scope = (nullcontext(fixture_root) if fixture_root else
-			 tempfile.TemporaryDirectory(prefix='veroscript-gui-installed-空间 ', dir=scratch_directory(repo)))
-	with scope as temporary:
-		work = Path(temporary)
-		work.mkdir(parents=True, exist_ok=True)
-		project = work / 'project'
-		project.mkdir()
-		requirements = {'format': 'veroscript-project', 'formatVersion': '0.1.1', 'name': 'foundation-consumer',
-						'version': '0.1.1', 'dependencies': {}, 'services': {}}
-		for business in selected:
-			matches = [path for path in (candidate / 'modules').glob('*.vspkg') if artifact_business(path.name) == business]
-			if len(matches) != 1:
-				raise ValueError('Missing/ambiguous installable foundation package: ' + business)
-			local = work / matches[0].name
-			shutil.copy2(matches[0], local)
-			with zipfile.ZipFile(local) as reader:
-				manifest = json.loads(reader.read('veroscript-package.json'))
-			requirements['dependencies'][manifest['name']] = {'version': manifest['version'],
-				'archive': '../' + local.name, 'sha256': digest(local)}
-			for backend in manifest['entries'].get('backends', []):
-				requirements['services'][backend['service']] = {'backend': backend['id']}
-		configuration = project / 'veroscript-project.json'
-		configuration.write_text(json.dumps(requirements), encoding='utf-8')
-		cache = work / 'cache'
-		def command(*arguments):
-			subprocess.run([str(tool), 'command', *map(str, arguments), '--path=' + str(project),
-							'--cache-dir=' + str(cache)], check=True, timeout=120)
-		command('install', '--offline')
+	with tempfile.TemporaryDirectory(prefix='veroscript-gui-installed-空间 ', dir=scratch_directory(repo)) as temporary:
+		work, project, requirements, configuration, command = _prepare_foundation_project(
+			candidate, selected, temporary, tool)
+		for ext_business in ('GuiMedia', 'GuiCEF', 'GuiWebView'):
+			if ext_business in selected:
+				ext_pkg = ALL_FOUNDATION_PACKAGE_NAMES[ext_business]
+				lib_name = (f'VeroScript{ext_business}Module.dll' if target.startswith('win-') else
+							f'libVeroScript{ext_business}Module.' + ('dylib' if target.startswith('macos-') else 'so'))
+				installed_libs = [p for p in (project / '.veroscript').rglob(lib_name) if p.is_file()]
+				if not installed_libs:
+					raise ValueError(f'Installed {ext_pkg} package is missing {lib_name}')
+				ext_resources = [p for p in (project / '.veroscript').rglob(f'VeroScript{ext_business}/Resources') if p.is_dir()]
+				if not ext_resources:
+					raise ValueError(f'Installed {ext_pkg} package is missing runtime resources')
 		command('verify')
 		# Recreate a missing environment from its exact lock and explicit local
 		# archives without registry access. No process retains the old environment.
@@ -313,11 +362,23 @@ def verify_installable_foundation_consumers(repo, candidate, builds, selected, t
 				failed = subprocess.run([*common, '--gui-backend=rmlui', str(source)], capture_output=True, timeout=120)
 				if failed.returncode == 0:
 					raise ValueError('Uninstalled GUI provider remains selectable')
-				if fixture_root:
-					# Restore the original source declarations and providers for IDE tests.
-					configuration.write_text(json.dumps(requirements), encoding='utf-8')
-					command('install', '--offline')
+		for ext_business in ('GuiMedia', 'GuiCEF', 'GuiWebView'):
+			if ext_business in selected:
+				ext_pkg = ALL_FOUNDATION_PACKAGE_NAMES[ext_business]
+				lib_name = (f'VeroScript{ext_business}Module.dll' if target.startswith('win-') else
+							f'libVeroScript{ext_business}Module.' + ('dylib' if target.startswith('macos-') else 'so'))
+				installed_libs = [p for p in (project / '.veroscript').rglob(lib_name) if p.is_file()]
+				if not installed_libs:
+					raise ValueError(f'Installed {ext_pkg} package is missing {lib_name}')
+				ext_resources = [p for p in (project / '.veroscript').rglob(f'VeroScript{ext_business}/Resources') if p.is_dir()]
+				if not ext_resources:
+					raise ValueError(f'Installed {ext_pkg} package is missing runtime resources')
 		command('verify')
 		print('Foundation .vspkg install, offline lock restore, provider creation, GUI use and analysis passed')
-		if fixture_root:
-			return project
+	if fixture_root:
+		# Keep the IDE acceptance fixture lean with core foundation packages so LSP
+		# project preparation does not hash hundreds of megabytes of optional CEF/GStreamer payloads.
+		core_foundation = [business for business in selected if business in FOUNDATION_PACKAGE_NAMES]
+		_, ide_project, _, _, ide_command = _prepare_foundation_project(candidate, core_foundation, fixture_root, tool)
+		ide_command('verify')
+		return ide_project

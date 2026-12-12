@@ -109,6 +109,13 @@ print(method.parameter_is_const(0));
 
 `set<V>` 不允許寫入欄位本身宣告為 `const` 的成員，即使接收物件可寫；接收物件為 `const` 時，只有 `mutable` 欄位可寫。`get<V>` 仍可讀取這些欄位。
 
+```VeroScript
+field.set<int>(counter, 10);
+int before = field.get<int>(counter);
+int after = add.invoke<int>(counter, 5);
+int doubled = twice.invoke_static<int>(21);
+```
+
 公開的腳本實例欄位，以及宣告於腳本類別或介面中的公開方法可以執行。抽象介面方法會解析至接收物件的具體實作；具有方法本體的公開介面方法與公開靜態介面方法也受支援。實例方法保留虛擬分派，結構體欄位寫入會修改原物件。無效、偽造、過期、來自其他程式或不可存取的描述子會在執行階段失敗。私有/受保護成員、宿主成員、靜態欄位、建構/解構函式、刪除的方法仍可查詢，但不能透過這些介面執行。C++、Python 與 C# AOT 目前會在編譯階段拒絕可執行反射。不提供舊開發版本位元組碼套件的相容支援，請使用目前編譯器從原始碼重建。完整用法見 [可執行反射範例](../../../../Scripts/examples/reflection_executable.vs)。
 
 `invoke` 與 `invoke_static` 支援參照參數與參照回傳。參照實參須明確寫為 `&value` 或 `ref value`；型別須完全相符，可寫參照不能綁定唯讀儲存。參照回傳使用 `invoke<int&>(receiver, ...)` 或 `invoke<const int&>(receiver, ...)`，靜態呼叫亦同。回傳值保留別名及唯讀屬性；一般值讀取會取得參照的值。儲存沿用一般呼叫的受管理參照單元，不複製實參來模擬寫回。全部參數通過檢查後才進入方法；進入後發生例外時，已完成的修改遵循一般呼叫規則。

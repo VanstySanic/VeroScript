@@ -1,20 +1,20 @@
 {
   "schemaVersion": 2,
   "sources": {
-    "Modules/Multimedia/VeroScriptGui/Private/Compilation/VeroScriptGuiEventDefinitions.cpp": "0b9d3593092eda8f5b0f3e712470c76d1b1407ac1f2c77ccf19dd506c39e578d",
-    "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp": "ef1c5d97f459da81c7f4102f44d06e37ef5a4848b68f25bb91533bc4eb945676",
+    "Modules/Multimedia/VeroScriptGui/Private/Compilation/VeroScriptGuiEventDefinitions.cpp": "9169cfc7c269dcb5e16924eaf9fe272197c9693df184a02f4c9b5d3ed61128a6",
+    "Modules/Multimedia/VeroScriptGui/Private/VeroScriptGuiTypes.cpp": "0e94b5ef6c37e805fccb563dce34b9df24ca940168e17e8117b0b8913473e202",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Binding.vs": "aa3e97b6cec7b4a8eb4c0bd1d820428ab8dc7a80a734c03b4e2c7a28386931d1",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Collections.vs": "2139509964ac4c92aa33c0ced5e3fbd08fda95ad47e296d83191394a0c175141",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Collections.vs": "278cd5ab1b1c756e0a0e6531db3aa1925f6ce9c3d8317cc1f9661396627a7541",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/CompositeSupport.vs": "8c000b493113e99e40ba43b75ce3b3b070c31cbc7098cf0fadb4d1309164020e",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Controls.vs": "f4ada9df534fa70778903e1c4e2c38be2b060efc91b35c3fb7257da5fd4bbc00",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Controls.vs": "04222d9cdb3ee58fdd90217eefde61f95c2639dbc32b59e771599d0661c72d60",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Dialogs.vs": "e448b4bfdcd1bacff9ccfa0e6190c608cde251c9c600be63f1c6497b189e1670",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Menus.vs": "827d094d7d1f8834e3157b04dadaf05bc04cbb553c2cbf043a93f19444c2291e",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Navigation.vs": "e56c444a0023e54f883471c332e5e7a1ca4f804a7d84caa0a9cad9ca1bac2a07",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Menus.vs": "bec1365c179069a91665961a74c9f5d0ed7346a857f04ecf9732ebf8c96ced64",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Navigation.vs": "db18004c9b19a8af361c717f0b71f669325790e2b7915c9117351b85ae5dc004",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Resources.vs": "71d2d3d61175489d8e575152ab3998072bfb76dcfa4efa96dbdbd88e9d463385",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Runtime.vs": "b87a04bf81c98581af45fc40efbb315817066b2052a469d8715778d29f334ace",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Table.vs": "71d5fc6bf9d055b81559fd405443e2f6c2040d727973004cd3b5c15661383f09",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Virtualization.vs": "b49d651b566d41dec79456c04f1d987fada338183e710397b7070b451dee1a88",
-    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Widget.vs": "b1b0ca723ff1eaec24f8597479b1ddcfa09c1b65fb3c608c5eb8c77a01cc8dbc",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Runtime.vs": "4fc376552c10047307a5ea26f02e20a4756f23a02f76e3d675cf63b0ef6791f2",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Table.vs": "f4bb3c0bd08d600b3df8c104780ed3daa0ab719016b2c2530d32f472a19d9fd7",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Virtualization.vs": "bbda82dd31a08827b4fd78aba884677a4a8e0ae2085f235519f2fe336fad8526",
+    "Modules/Multimedia/VeroScriptGui/Resources/Scripts/Gui/Widget.vs": "4226382532bd4928f0222de74590fb271975371ba3a949367a3a24ce4d995e1d",
     "Modules/Multimedia/VeroScriptGui/Resources/Scripts/VeroScriptGui.vs": "9aa3b5caa6a4ecb42b2ce41d7d3fe710062e1671452c56fd76b191f2b510f1e9"
   },
   "routedEvents": [
@@ -141,6 +141,10 @@
     {
       "name": "DropCancelled",
       "mark": "drop-cancelled"
+    },
+    {
+      "name": "PinchGesture",
+      "mark": "pinch-gesture"
     }
   ],
   "types": [
@@ -440,6 +444,20 @@
           "type": "string",
           "style": false,
           "bindable": true
+        },
+        {
+          "name": "SelectionMode",
+          "mark": "selection-mode",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "SelectedKeys",
+          "mark": "selected-keys",
+          "type": "array<string>",
+          "style": false,
+          "bindable": true
         }
       ],
       "events": []
@@ -462,6 +480,10 @@
         {
           "name": "SelectionChanged",
           "mark": "selection-changed"
+        },
+        {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed"
         },
         {
           "name": "ItemActivated",
@@ -502,8 +524,16 @@
           "mark": "selection-changed"
         },
         {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed"
+        },
+        {
           "name": "ItemActivated",
           "mark": "item-activated"
+        },
+        {
+          "name": "NodeExpandedChanged",
+          "mark": "node-expanded-changed"
         }
       ]
     },
@@ -530,6 +560,69 @@
       "base": "Widget",
       "properties": [],
       "events": []
+    },
+    {
+      "name": "ImagePreview",
+      "mark": "image-preview",
+      "qualifiedName": "VS::Gui::ImagePreview",
+      "base": "Image",
+      "properties": [
+        {
+          "name": "GestureEnabled",
+          "mark": "gesture-enabled",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "MinScale",
+          "mark": "min-scale",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "MaxScale",
+          "mark": "max-scale",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ZoomScale",
+          "mark": "zoom-scale",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "RotationDegrees",
+          "mark": "rotation-degrees",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "PanX",
+          "mark": "pan-x",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "PanY",
+          "mark": "pan-y",
+          "type": "double",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": [
+        {
+          "name": "GestureChanged",
+          "mark": "gesture-changed"
+        }
+      ]
     },
     {
       "name": "Border",
@@ -596,12 +689,30 @@
           "type": "bool",
           "style": false,
           "bindable": true
+        },
+        {
+          "name": "Indeterminate",
+          "mark": "indeterminate",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ThreeState",
+          "mark": "three-state",
+          "type": "bool",
+          "style": false,
+          "bindable": true
         }
       ],
       "events": [
         {
           "name": "CheckedChanged",
           "mark": "checked-changed"
+        },
+        {
+          "name": "IndeterminateChanged",
+          "mark": "indeterminate-changed"
         }
       ]
     },
@@ -659,6 +770,13 @@
           "mark": "vertical",
           "type": "bool",
           "style": true,
+          "bindable": true
+        },
+        {
+          "name": "Indeterminate",
+          "mark": "indeterminate",
+          "type": "bool",
+          "style": false,
           "bindable": true
         }
       ],
@@ -861,6 +979,27 @@
           "name": "Columns",
           "mark": "columns",
           "type": "int64",
+          "style": true,
+          "bindable": true
+        },
+        {
+          "name": "ColumnTracks",
+          "mark": "column-tracks",
+          "type": "string",
+          "style": true,
+          "bindable": true
+        },
+        {
+          "name": "RowTracks",
+          "mark": "row-tracks",
+          "type": "string",
+          "style": true,
+          "bindable": true
+        },
+        {
+          "name": "Breakpoints",
+          "mark": "breakpoints",
+          "type": "string",
           "style": true,
           "bindable": true
         }
@@ -1132,6 +1271,13 @@
           "bindable": true
         },
         {
+          "name": "OpenOnFocus",
+          "mark": "open-on-focus",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
           "name": "Delay",
           "mark": "delay",
           "type": "double",
@@ -1140,6 +1286,70 @@
         }
       ],
       "events": []
+    },
+    {
+      "name": "FormField",
+      "mark": "form-field",
+      "qualifiedName": "VS::Gui::FormField",
+      "base": "Stack",
+      "properties": [
+        {
+          "name": "Label",
+          "mark": "label",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "DraftValue",
+          "mark": "draft-value",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Dirty",
+          "mark": "dirty",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": [
+        {
+          "name": "Committed",
+          "mark": "committed"
+        },
+        {
+          "name": "ValidationChanged",
+          "mark": "validation-changed"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled"
+        }
+      ]
     },
     {
       "name": "Dialog",
@@ -1246,6 +1456,34 @@
           "type": "double",
           "style": true,
           "bindable": true
+        },
+        {
+          "name": "Searchable",
+          "mark": "searchable",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "SearchPlaceholder",
+          "mark": "search-placeholder",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "EmptyText",
+          "mark": "empty-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "SearchText",
+          "mark": "search-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
         }
       ],
       "events": [
@@ -1256,6 +1494,10 @@
         {
           "name": "OpenChanged",
           "mark": "open-changed"
+        },
+        {
+          "name": "SearchChanged",
+          "mark": "search-changed"
         }
       ]
     },
@@ -1304,6 +1546,214 @@
       ]
     },
     {
+      "name": "DatePicker",
+      "mark": "date-picker",
+      "qualifiedName": "VS::Gui::DatePicker",
+      "base": "Stack",
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": [
+        {
+          "name": "DateChanged",
+          "mark": "date-changed"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled"
+        }
+      ]
+    },
+    {
+      "name": "TimePicker",
+      "mark": "time-picker",
+      "qualifiedName": "VS::Gui::TimePicker",
+      "base": "Stack",
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ShowSeconds",
+          "mark": "show-seconds",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": [
+        {
+          "name": "TimeChanged",
+          "mark": "time-changed"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled"
+        }
+      ]
+    },
+    {
+      "name": "ColorPicker",
+      "mark": "color-picker",
+      "qualifiedName": "VS::Gui::ColorPicker",
+      "base": "Stack",
+      "properties": [
+        {
+          "name": "Value",
+          "mark": "value",
+          "type": "Color",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Hex",
+          "mark": "hex",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ShowAlpha",
+          "mark": "show-alpha",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Valid",
+          "mark": "valid",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "ErrorText",
+          "mark": "error-text",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": [
+        {
+          "name": "ColorChanged",
+          "mark": "color-changed"
+        },
+        {
+          "name": "Cancelled",
+          "mark": "cancelled"
+        }
+      ]
+    },
+    {
+      "name": "RichText",
+      "mark": "rich-text",
+      "qualifiedName": "VS::Gui::RichText",
+      "base": "Wrap",
+      "properties": [],
+      "events": [
+        {
+          "name": "LinkActivated",
+          "mark": "link-activated"
+        }
+      ]
+    },
+    {
+      "name": "ToolBar",
+      "mark": "tool-bar",
+      "qualifiedName": "VS::Gui::ToolBar",
+      "base": "Stack",
+      "properties": [],
+      "events": [
+        {
+          "name": "ActionTriggered",
+          "mark": "action-triggered"
+        }
+      ]
+    },
+    {
+      "name": "StatusBar",
+      "mark": "status-bar",
+      "qualifiedName": "VS::Gui::StatusBar",
+      "base": "Stack",
+      "properties": [],
+      "events": []
+    },
+    {
+      "name": "DockPanel",
+      "mark": "dock-panel",
+      "qualifiedName": "VS::Gui::DockPanel",
+      "base": "TabItem",
+      "properties": [
+        {
+          "name": "Region",
+          "mark": "region",
+          "type": "string",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Closable",
+          "mark": "closable",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        }
+      ],
+      "events": []
+    },
+    {
+      "name": "DockWorkspace",
+      "mark": "dock-workspace",
+      "qualifiedName": "VS::Gui::DockWorkspace",
+      "base": "Stack",
+      "properties": [],
+      "events": [
+        {
+          "name": "LayoutChanged",
+          "mark": "layout-changed"
+        }
+      ]
+    },
+    {
       "name": "TableColumn",
       "mark": "table-column",
       "qualifiedName": "VS::Gui::TableColumn",
@@ -1329,6 +1779,55 @@
           "type": "bool",
           "style": false,
           "bindable": true
+        },
+        {
+          "name": "Resizable",
+          "mark": "resizable",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Reorderable",
+          "mark": "reorderable",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Editable",
+          "mark": "editable",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "Pinned",
+          "mark": "pinned",
+          "type": "bool",
+          "style": false,
+          "bindable": true
+        },
+        {
+          "name": "MinWidth",
+          "mark": "min-width",
+          "type": "double",
+          "style": true,
+          "bindable": true
+        },
+        {
+          "name": "MaxWidth",
+          "mark": "max-width",
+          "type": "double",
+          "style": true,
+          "bindable": true
+        },
+        {
+          "name": "SortType",
+          "mark": "sort-type",
+          "type": "string",
+          "style": false,
+          "bindable": true
         }
       ],
       "events": []
@@ -1338,6 +1837,14 @@
       "mark": "table-row",
       "qualifiedName": "VS::Gui::TableRow",
       "base": "CollectionItem",
+      "properties": [],
+      "events": []
+    },
+    {
+      "name": "TableGroupHeader",
+      "mark": "table-group-header",
+      "qualifiedName": "VS::Gui::TableGroupHeader",
+      "base": "Button",
       "properties": [],
       "events": []
     },
@@ -1361,6 +1868,10 @@
           "mark": "selection-changed"
         },
         {
+          "name": "SelectedKeysChanged",
+          "mark": "selected-keys-changed"
+        },
+        {
           "name": "ItemActivated",
           "mark": "item-activated"
         },
@@ -1371,6 +1882,30 @@
         {
           "name": "Sorted",
           "mark": "sorted"
+        },
+        {
+          "name": "ColumnResized",
+          "mark": "column-resized"
+        },
+        {
+          "name": "ColumnsReordered",
+          "mark": "columns-reordered"
+        },
+        {
+          "name": "CellEditStarted",
+          "mark": "cell-edit-started"
+        },
+        {
+          "name": "CellEditCommitted",
+          "mark": "cell-edit-committed"
+        },
+        {
+          "name": "CellEditCancelled",
+          "mark": "cell-edit-cancelled"
+        },
+        {
+          "name": "CellEditValidationFailed",
+          "mark": "cell-edit-validation-failed"
         }
       ]
     }

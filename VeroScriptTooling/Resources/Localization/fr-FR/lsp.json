@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "L’analyse sémantique a été arrêtée",
   "lsp.host_bindings_current": "Le catalogue de liaisons de l’hôte VeroScript est à jour",
   "lsp.host_bindings_last_snapshot": "Le catalogue de liaisons de l’hôte VeroScript est indisponible ; le dernier instantané valide est utilisé. {0}",
-  "lsp.host_bindings_unavailable": "Le catalogue de liaisons de l’hôte VeroScript est indisponible ; aucune liaison de l’hôte n’est chargée. {0}"
+  "lsp.host_bindings_unavailable": "Le catalogue de liaisons de l’hôte VeroScript est indisponible ; aucune liaison de l’hôte n’est chargée. {0}",
+  "lsp.project_package_analysis_timeout": "L’analyse des paquets du projet a dépassé son budget de préparation."
 }

@@ -34,6 +34,11 @@ Android は完全な `VeroScriptEngine` コンストラクターの末尾 `maxBu
 
 Android は `ExecutionBackend`、`jitBackendPath`、アプリケーションが作成する `AotPrograms` カタログ、`aotProgramId` を受け付けます。生成アプリケーションには `executePackage` を使い、ネイティブ初期化には `VeroScriptAndroid.h` を使います。カタログはプログラムを保持し、生成エントリーコードは静的リンクを維持します。ID に関数アドレスを入れてはいけません。
 
+## オプション P2P・DataChannel およびモバイル GUI SDK
+
+- **P2P / DataChannel（`MOBILE-01`）**: オプションの Android 向け P2P / DataChannel モバイル SDK は、基本 Android SDK および Bytecode VM と互換性のある 2-ABI（`arm64-v8a` / `x86_64`）・16 KiB ページ整列スライスを提供します。
+- **モバイル GUI / RmlUi / SDL3 アプリ（`MOBILE-03`）**: Android GUI アプリは RmlUi/SDL3 モバイルネイティブスライスと Android `SDLActivity` Java ホストソース（`org.libsdl.app`）を 16 KiB 整列 APK に組み込みます。クロスビルド、エミュレーター実行、実機実行の証跡は個別に記録されます（`MOBILE-02`）。
+
 <!-- docs-navigation -->
 
 ---

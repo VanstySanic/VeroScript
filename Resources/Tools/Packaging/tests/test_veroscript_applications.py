@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from veroscript_applications import stage_application_sdk, stage_application_runtime, finalize_application_sdk
+from veroscript_applications import stage_application_sdk, stage_application_runtime, finalize_application_sdk, verify_application_payload
 from veroscript_vm import stage_runtime_from_binaries
 
 class ApplicationPackagingTests(unittest.TestCase):
@@ -94,6 +94,57 @@ class ApplicationPackagingTests(unittest.TestCase):
 			(stage/'lib/VeroScript.lib').write_bytes(b'published stripped core')
 			finalize_application_sdk(stage)
 			self.assertIn(hashlib.sha256(b'published stripped core').hexdigest(),(config/'VeroScriptApplicationCoreBuild.cmake').read_text())
+
+	def test_cross_arch_stage_and_verify_locked_provisioning(self):
+		import struct, zipfile
+		elf_arm64 = b'\x7fELF\x02\x01\x01' + b'\x00' * 9 + struct.pack('<HH', 2, 183) + b'\x00' * 44
+		with tempfile.TemporaryDirectory() as tmp:
+			root = Path(tmp)
+			repo = root / 'repo'
+			header = repo / 'VeroScript/Public/VeroScriptVersion.h'
+			header.parent.mkdir(parents=True)
+			header.write_text('inline constexpr FSemanticVersion VEROSCRIPT_VERSION = {0, 6, 1};\n')
+			for name in ('miniz/LICENSE', 'json/LICENSE.MIT', 'sha256/LICENSE'):
+				f = repo / 'VeroScriptApplication/ThirdParty' / name
+				f.parent.mkdir(parents=True, exist_ok=True)
+				f.write_text('license')
+			binaries, stage = root / 'bin', root / 'runtime'
+			binaries.mkdir()
+			stage.mkdir()
+			(binaries / 'veroscript-runtime').write_bytes(elf_arm64)
+			(binaries / 'veroscript-launcher').write_bytes(elf_arm64)
+			(binaries / 'Vm').mkdir()
+			(binaries / 'Vm/libVeroScriptVmBytecode.so').write_bytes(elf_arm64)
+			(stage / 'stdlib').mkdir()
+			(stage / 'stdlib/core.vs').write_text('export int f() { return 1; }')
+			(stage / 'LICENSE').write_text('MIT')
+			context = {
+				'core': '0.6.1', 'coreBuild': 'a' * 64, 'os': 'linux', 'arch': 'arm64',
+				'environment': 'gnu', 'abis': {'vm': '1'}, 'minimumVersions': {}, 'capabilities': [],
+			}
+			self.assertTrue(stage_application_runtime(repo, binaries, stage, target_context=context))
+			receipt = json.loads((stage / 'veroscript-runtime.json').read_text(encoding='utf-8'))
+			lp = receipt['extensions']['lockedProvisioning']
+			self.assertEqual(lp['formatVersion'], '0.1.1')
+			self.assertTrue(lp['supported'])
+			self.assertEqual(lp['executableSha256'], hashlib.sha256(elf_arm64).hexdigest())
+			archive = root / 'VeroScriptRuntime-0.6.1-linux-arm64.zip'
+			prefix = 'VeroScriptRuntime-0.6.1-linux-arm64/'
+			with zipfile.ZipFile(archive, 'w') as zf:
+				for path in sorted(stage.rglob('*')):
+					if path.is_file():
+						info = zipfile.ZipInfo(prefix + path.relative_to(stage).as_posix())
+						mode = 0o100755 if path.name in ('veroscript-runtime', 'veroscript-launcher') else 0o100644
+						info.external_attr = mode << 16
+						zf.writestr(info, path.read_bytes())
+			from veroscript_release import archive_entries
+			entries = archive_entries(archive)
+			verify_application_payload(archive, entries, prefix, 'runtime', ('linux', 'arm64'), '0.6.1', 'a' * 64, '0.6.1')
+			bad_receipt = json.loads(json.dumps(receipt))
+			bad_receipt['extensions']['lockedProvisioning']['executableSha256'] = '0' * 64
+			entries[prefix + 'veroscript-runtime.json'] = (json.dumps(bad_receipt).encode('utf-8'), 0o644)
+			with self.assertRaisesRegex(ValueError, 'executableSha256 mismatch'):
+				verify_application_payload(archive, entries, prefix, 'runtime', ('linux', 'arm64'), '0.6.1', 'a' * 64, '0.6.1')
 
 class VmRuntimePackagingTests(unittest.TestCase):
 	def test_runtime_staging_is_independent_of_optional_application_and_idempotent(self):

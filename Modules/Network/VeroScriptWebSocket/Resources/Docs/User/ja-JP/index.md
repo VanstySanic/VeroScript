@@ -18,6 +18,8 @@
 
 [Boost](../../../../../Backend/VeroScriptBoost/Resources/Docs/User/ja-JP/index.md) · [Curl](../../../../../Backend/VeroScriptCurl/Resources/Docs/User/ja-JP/index.md)
 
+0.6.1（`NET-01`）では、`set_backend("auto")` を指定したスクリプトの WebSocket クライアント／アップグレード／再接続呼び出しが、呼び出し用オプションコピー上で `"auto"` を選択済みプロバイダーの実際の記述子 ID へ解決します。明示 ID の一致判定と `"none"` 無効化は従来どおりです。
+
 <!-- docs-navigation -->
 
 ---

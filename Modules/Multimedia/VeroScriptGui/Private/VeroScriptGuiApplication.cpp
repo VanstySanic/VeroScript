@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiApplication.h"
+#include <algorithm>
 #include <exception>
 #include <mutex>
 #include <set>
@@ -109,7 +110,7 @@ namespace VeroScript::Gui
 			Error = "gui.invalid_application_options";
 			return {};
 		}
-		auto Result = std::shared_ptr<FApplication>(new FApplication(Options),
+		auto Result = std::shared_ptr<FApplication>(new FApplication(Options, Factories),
 		    [](FApplication *Value)
 		{
 			std::unique_ptr<FApplication> Owned(Value);
@@ -151,11 +152,6 @@ namespace VeroScript::Gui
 			}
 			Result->bOwnsPumpLease = true;
 		}
-		Result->Window = Result->PlatformService->CreateWindow(Options.Window, Error);
-		if (!Result->Window)
-		{
-			return Fail();
-		}
 		if (Options.bRendering)
 		{
 			Result->GraphicsService = Factories.Graphics(Options.GraphicsBackend, Error);
@@ -168,19 +164,11 @@ namespace VeroScript::Gui
 			{
 				return Fail();
 			}
-			Result->Surface = Result->Device->CreateSurface(Result->Window, Error);
-			if (!Result->Surface)
-			{
-				return Fail();
-			}
 		}
-		FBackendOptions BackendOptions;
-		BackendOptions.Device = Result->Device;
-		BackendOptions.Surface = Result->Surface;
 		if (Factories.Image && Options.ImageBackend != "none")
 		{
-			BackendOptions.Images = Factories.Image(Options.ImageBackend, Error);
-			if (!BackendOptions.Images && (!Error.empty() || (bImageConfigured && Options.ImageBackend != "auto")))
+			Result->ImageService = Factories.Image(Options.ImageBackend, Error);
+			if (!Result->ImageService && (!Error.empty() || (bImageConfigured && Options.ImageBackend != "auto")))
 			{
 				if (Error.empty())
 				{
@@ -191,8 +179,8 @@ namespace VeroScript::Gui
 		}
 		if (Factories.Font && Options.FontBackend != "none")
 		{
-			BackendOptions.Fonts = Factories.Font(Options.FontBackend, Error);
-			if (!BackendOptions.Fonts)
+			Result->FontService = Factories.Font(Options.FontBackend, Error);
+			if (!Result->FontService)
 			{
 				if (Error.empty())
 				{
@@ -208,8 +196,8 @@ namespace VeroScript::Gui
 		}
 		if (Factories.TextLayout && Options.TextLayoutBackend != "none")
 		{
-			BackendOptions.TextLayouts = Factories.TextLayout(Options.TextLayoutBackend, Error);
-			if (!BackendOptions.TextLayouts)
+			Result->TextLayoutService = Factories.TextLayout(Options.TextLayoutBackend, Error);
+			if (!Result->TextLayoutService)
 			{
 				if (Error.empty())
 				{
@@ -223,25 +211,80 @@ namespace VeroScript::Gui
 			Error = "gui.provider_unavailable: text-layout/" + Options.TextLayoutBackend;
 			return Fail();
 		}
+
+		if (!Result->AttachWindowEntry(Options.Window, Result->PrimaryWindowId, Error))
+		{
+			return Fail();
+		}
+		return Result;
+	}
+
+	bool FApplication::AttachWindowEntry(const Platform::FWindowOptions &WindowOptions, std::uint64_t &OutWindowId,
+	    std::string &Error)
+	{
+		OutWindowId = 0;
+		auto Window = PlatformService->CreateWindow(WindowOptions, Error);
+		if (!Window)
+		{
+			return false;
+		}
+		const std::uint64_t WindowId = Window->GetId();
+		if (Windows.count(WindowId))
+		{
+			std::string Ignored;
+			try
+			{
+				Window->Close(Ignored);
+			}
+			catch (...)
+			{
+			}
+			Error = "gui.duplicate_window_id";
+			return false;
+		}
+		FWindowEntry Entry;
+		Entry.Id = WindowId;
+		Entry.bSuspended = !WindowOptions.bVisible;
+		Entry.Window = std::move(Window);
+		auto [Iter, bInserted] = Windows.emplace(WindowId, std::move(Entry));
+		WindowOrder.push_back(WindowId);
+		auto &Stored = Iter->second;
+		if (Options.bRendering)
+		{
+			Stored.Surface = Device->CreateSurface(Stored.Window, Error);
+			if (!Stored.Surface)
+			{
+				return false;
+			}
+		}
+		FBackendOptions BackendOptions;
+		BackendOptions.Device = Device;
+		BackendOptions.Surface = Stored.Surface;
+		BackendOptions.Images = ImageService;
+		BackendOptions.Fonts = FontService;
+		BackendOptions.TextLayouts = TextLayoutService;
 		auto Backend = Factories.Gui(Options.GuiBackend, BackendOptions, Error);
 		if (!Backend || (Options.bRendering && !Backend->GetCapabilities().bRendering))
 		{
-			return Fail();
+			return false;
 		}
-		// A minimized initial window keeps a valid provisional viewport until it has drawable metrics.
-		const FViewport Viewport{Options.Window.Width, Options.Window.Height, 1};
-		Result->Context = FContext::Create(std::move(Backend), Viewport, Error);
-		if (!Result->Context || !Result->RefreshMetrics(Error))
+		const FViewport Viewport{WindowOptions.Width, WindowOptions.Height, 1};
+		Stored.Context = FContext::Create(std::move(Backend), Viewport, Error);
+		if (!Stored.Context || !RefreshMetrics(Stored, Error))
 		{
-			return Fail();
+			return false;
 		}
+
+		const auto Caps = PlatformService->GetCapabilities();
+		const auto WeakPlatform = std::weak_ptr<Platform::IService>(PlatformService);
+		const auto WeakWindow = std::weak_ptr<Platform::IWindow>(Stored.Window);
+
 		FTextInputServices TextServices;
-		if (Result->PlatformService->GetCapabilities().bClipboard)
+		if (Caps.bClipboard)
 		{
-			const auto Weak = std::weak_ptr<Platform::IService>(Result->PlatformService);
-			TextServices.ReadClipboard = [Weak](std::string &Text, std::string &Failure)
+			TextServices.ReadClipboard = [WeakPlatform](std::string &Text, std::string &Failure)
 			{
-				const auto Service = Weak.lock();
+				const auto Service = WeakPlatform.lock();
 				if (!Service)
 				{
 					Failure = "gui.platform_expired";
@@ -249,9 +292,9 @@ namespace VeroScript::Gui
 				}
 				return Service->GetClipboardText(Text, Failure);
 			};
-			TextServices.WriteClipboard = [Weak](const std::string &Text, std::string &Failure)
+			TextServices.WriteClipboard = [WeakPlatform](const std::string &Text, std::string &Failure)
 			{
-				const auto Service = Weak.lock();
+				const auto Service = WeakPlatform.lock();
 				if (!Service)
 				{
 					Failure = "gui.platform_expired";
@@ -260,13 +303,12 @@ namespace VeroScript::Gui
 				return Service->SetClipboardText(Text, Failure);
 			};
 		}
-		if (Result->PlatformService->GetCapabilities().bTextInput)
+		if (Caps.bTextInput)
 		{
-			const auto Weak = std::weak_ptr<Platform::IWindow>(Result->Window);
 			TextServices.SetInputArea =
-			    [Weak](bool Enabled, const FRect &Rect, std::int64_t Cursor, std::string &Failure)
+			    [WeakWindow](bool Enabled, const FRect &Rect, std::int64_t Cursor, std::string &Failure)
 			{
-				const auto Window = Weak.lock();
+				const auto Window = WeakWindow.lock();
 				if (!Window || !Window->IsOpen())
 				{
 					if (!Enabled)
@@ -299,13 +341,12 @@ namespace VeroScript::Gui
 				    static_cast<std::int64_t>(Cursor * X), Failure);
 			};
 		}
-		if (!Result->Context->SetTextInputServices(std::move(TextServices), Error))
+		if (!Stored.Context->SetTextInputServices(std::move(TextServices), Error))
 		{
-			return Fail();
+			return false;
 		}
 		FPointerServices PointerServices;
-		const auto WeakWindow = std::weak_ptr<Platform::IWindow>(Result->Window);
-		if (Result->PlatformService->GetCapabilities().bSystemCursor)
+		if (Caps.bSystemCursor)
 		{
 			PointerServices.SetCursor = [WeakWindow](Platform::ECursor Shape, bool bVisible, std::string &Failure)
 			{
@@ -323,7 +364,7 @@ namespace VeroScript::Gui
 				return Window->SetCursor(Shape, bVisible, Failure);
 			};
 		}
-		if (Result->PlatformService->GetCapabilities().bMouseCapture)
+		if (Caps.bMouseCapture)
 		{
 			PointerServices.SetMouseCapture = [WeakWindow](bool bEnabled, std::string &Failure)
 			{
@@ -341,14 +382,13 @@ namespace VeroScript::Gui
 				return Window->SetMouseCapture(bEnabled, Failure);
 			};
 		}
-		if (!Result->Context->SetPointerServices(std::move(PointerServices), Error))
+		if (!Stored.Context->SetPointerServices(std::move(PointerServices), Error))
 		{
-			return Fail();
+			return false;
 		}
-		if (Result->PlatformService->GetCapabilities().bFileDialogs)
+		if (Caps.bFileDialogs)
 		{
 			FFileDialogServices DialogServices;
-			const auto WeakPlatform = std::weak_ptr<Platform::IService>(Result->PlatformService);
 			DialogServices.Show = [WeakPlatform, WeakWindow](const Platform::FFileDialogOptions &DialogOptions,
 			    std::uint64_t &RequestId, std::string &Failure)
 			{
@@ -372,12 +412,143 @@ namespace VeroScript::Gui
 				}
 				return Service->CancelFileDialogRequests(NativeWindow->GetId(), Failure);
 			};
-			if (!Result->Context->SetFileDialogServices(std::move(DialogServices), Error))
+			if (!Stored.Context->SetFileDialogServices(std::move(DialogServices), Error))
 			{
-				return Fail();
+				return false;
 			}
 		}
-		return Result;
+		FDesktopServices DesktopServices;
+		DesktopServices.Platform = WeakPlatform;
+		DesktopServices.Window = WeakWindow;
+		if (!Stored.Context->SetDesktopServices(std::move(DesktopServices), Error))
+		{
+			return false;
+		}
+		OutWindowId = WindowId;
+		return true;
+	}
+
+	bool FApplication::CreateWindow(const Platform::FWindowOptions &WindowOptions,
+	    std::shared_ptr<FContext> &OutContext, std::shared_ptr<Platform::IWindow> &OutWindow, std::string &Error)
+	{
+		const auto KeepAlive = weak_from_this().lock();
+		OutContext.reset();
+		OutWindow.reset();
+		if (!Check(Error) || !Platform::ValidateWindowOptions(WindowOptions, Error))
+		{
+			return false;
+		}
+		std::uint64_t WindowId = 0;
+		if (!AttachWindowEntry(WindowOptions, WindowId, Error))
+		{
+			// Clean up any partial entry added to Windows during AttachWindowEntry.
+			if (!WindowOrder.empty() && Windows.size() > 1)
+			{
+				const std::uint64_t CandidateId = WindowOrder.back();
+				if (const auto Found = Windows.find(CandidateId); Found != Windows.end() && !Found->second.Context)
+				{
+					std::string Ignored;
+					CloseWindowEntry(CandidateId, Ignored);
+				}
+			}
+			return false;
+		}
+		const auto Found = Windows.find(WindowId);
+		if (Found == Windows.end())
+		{
+			Error = "gui.window_creation_failed";
+			return false;
+		}
+		OutContext = Found->second.Context;
+		OutWindow = Found->second.Window;
+		if (!PrimaryWindowId)
+		{
+			PrimaryWindowId = WindowId;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool FApplication::CloseWindowEntry(std::uint64_t WindowId, std::string &Error)
+	try
+	{
+		Error.clear();
+		const auto Found = Windows.find(WindowId);
+		if (Found == Windows.end())
+		{
+			return true;
+		}
+		if (Windows.size() == 1)
+		{
+			return CloseOwned(Error);
+		}
+		auto &Entry = Found->second;
+		if (PlatformService && PlatformService->GetCapabilities().bFileDialogs)
+		{
+			std::string Ignored;
+			PlatformService->CancelFileDialogRequests(WindowId, Ignored);
+		}
+		if (Entry.Context)
+		{
+			if (!Entry.Context->Close(Error))
+			{
+				return false;
+			}
+			Entry.Context.reset();
+		}
+		if (Entry.Surface)
+		{
+			if (Device && !Device->WaitIdle(Error))
+			{
+				return false;
+			}
+			if (!Entry.Surface->Close(Error))
+			{
+				return false;
+			}
+			Entry.Surface.reset();
+		}
+		if (Entry.Window)
+		{
+			if (!Entry.Window->Close(Error))
+			{
+				return false;
+			}
+			Entry.Window.reset();
+		}
+		Windows.erase(Found);
+		WindowOrder.erase(std::remove(WindowOrder.begin(), WindowOrder.end(), WindowId), WindowOrder.end());
+		if (PrimaryWindowId == WindowId)
+		{
+			PrimaryWindowId = WindowOrder.empty() ? 0 : WindowOrder.front();
+		}
+		return true;
+	}
+	catch (const std::exception &Exception)
+	{
+		Error = std::string("gui.application_close_exception: ") + Exception.what();
+		return false;
+	}
+	catch (...)
+	{
+		Error = "gui.application_close_exception";
+		return false;
+	}
+
+	bool FApplication::CloseWindow(std::uint64_t WindowId, std::string &Error)
+	{
+		const auto KeepAlive = weak_from_this().lock();
+		if (Thread != std::this_thread::get_id())
+		{
+			Error = "gui.wrong_thread";
+			return false;
+		}
+		if (bInFrame)
+		{
+			Error = "gui.reentrant_operation";
+			return false;
+		}
+		return CloseWindowEntry(WindowId, Error);
 	}
 
 	bool FApplication::CollectRetired(std::string &Error)
@@ -421,17 +592,116 @@ namespace VeroScript::Gui
 	bool FApplication::SetRoot(std::shared_ptr<FWidget> Root, std::string &Error)
 	{
 		const auto KeepAlive = weak_from_this().lock();
-		return Check(Error) && Context->SetRoot(std::move(Root), Error);
+		if (!Check(Error))
+		{
+			return false;
+		}
+		const auto Context = GetContext();
+		return Context && Context->SetRoot(std::move(Root), Error);
 	}
 
 	std::shared_ptr<FContext> FApplication::GetContext() const
 	{
-		return Thread == std::this_thread::get_id() ? Context : nullptr;
+		if (Thread != std::this_thread::get_id()) return nullptr;
+		const auto Found = Windows.find(PrimaryWindowId);
+		if (Found != Windows.end())
+		{
+			return Found->second.Context;
+		}
+		return Windows.empty() ? nullptr : Windows.begin()->second.Context;
 	}
 
 	std::shared_ptr<Platform::IWindow> FApplication::GetWindow() const
 	{
-		return Thread == std::this_thread::get_id() ? Window : nullptr;
+		if (Thread != std::this_thread::get_id()) return nullptr;
+		const auto Found = Windows.find(PrimaryWindowId);
+		if (Found != Windows.end())
+		{
+			return Found->second.Window;
+		}
+		return Windows.empty() ? nullptr : Windows.begin()->second.Window;
+	}
+
+	std::shared_ptr<FContext> FApplication::GetContext(std::uint64_t WindowId) const
+	{
+		if (Thread != std::this_thread::get_id()) return nullptr;
+		const auto Found = Windows.find(WindowId);
+		return Found == Windows.end() ? nullptr : Found->second.Context;
+	}
+
+	std::shared_ptr<Platform::IWindow> FApplication::GetWindow(std::uint64_t WindowId) const
+	{
+		if (Thread != std::this_thread::get_id()) return nullptr;
+		const auto Found = Windows.find(WindowId);
+		return Found == Windows.end() ? nullptr : Found->second.Window;
+	}
+
+	std::vector<std::shared_ptr<FContext>> FApplication::GetContexts() const
+	{
+		std::vector<std::shared_ptr<FContext>> Result;
+		if (Thread != std::this_thread::get_id()) return Result;
+		Result.reserve(WindowOrder.size());
+		for (const auto Id : WindowOrder)
+		{
+			if (const auto Found = Windows.find(Id); Found != Windows.end() && Found->second.Context)
+			{
+				Result.push_back(Found->second.Context);
+			}
+		}
+		return Result;
+	}
+
+	std::vector<std::shared_ptr<Platform::IWindow>> FApplication::GetWindows() const
+	{
+		std::vector<std::shared_ptr<Platform::IWindow>> Result;
+		if (Thread != std::this_thread::get_id()) return Result;
+		Result.reserve(WindowOrder.size());
+		for (const auto Id : WindowOrder)
+		{
+			if (const auto Found = Windows.find(Id); Found != Windows.end() && Found->second.Window)
+			{
+				Result.push_back(Found->second.Window);
+			}
+		}
+		return Result;
+	}
+
+	std::size_t FApplication::GetWindowCount() const noexcept
+	{
+		return Thread == std::this_thread::get_id() ? Windows.size() : 0;
+	}
+
+	std::shared_ptr<Platform::IService> FApplication::GetPlatformService() const
+	{
+		return Thread == std::this_thread::get_id() ? PlatformService : nullptr;
+	}
+
+	bool FApplication::CreateTrayIcon(const Platform::FTrayOptions &TrayOptions, FContext::FTrayCallback Callback,
+	    std::shared_ptr<Platform::ITrayIcon> &OutTray, std::string &Error)
+	{
+		OutTray.reset();
+		if (!Check(Error) || !Platform::ValidateTrayOptions(TrayOptions, Error))
+		{
+			return false;
+		}
+		if (!PlatformService || !PlatformService->GetCapabilities().bSystemTray)
+		{
+			Error = "gui.service_unavailable: system_tray";
+			return false;
+		}
+		auto Tray = PlatformService->CreateTrayIcon(TrayOptions, Error);
+		if (!Tray)
+		{
+			if (Error.empty()) Error = "gui.tray_creation_failed";
+			return false;
+		}
+		if (Callback)
+		{
+			TrayCallbacks[Tray->GetId()] = std::move(Callback);
+		}
+		OutTray = std::move(Tray);
+		Error.clear();
+		return true;
 	}
 
 	bool FApplication::Tick(std::string &Error, const FBeforeUpdate &BeforeUpdate)
@@ -446,6 +716,18 @@ namespace VeroScript::Gui
 			return false;
 		}
 		return TickFrame(nullptr, Error, BeforeUpdate);
+	}
+
+	bool FApplication::AnyContextNeedsFrame() const noexcept
+	{
+		for (const auto &[Id, Entry] : Windows)
+		{
+			if (Entry.Context && Entry.Context->NeedsFrame())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool FApplication::Run(std::string &Error, const FBeforeUpdate &BeforeUpdate)
@@ -473,7 +755,9 @@ namespace VeroScript::Gui
 			// Frame work already consumes the event-wait budget; do not add a full delay after rendering.
 			const auto Spent =
 			    std::chrono::duration_cast<std::chrono::milliseconds>(FClock::now() - FrameStarted).count();
-			const auto Wait = Spent >= Options.WaitMilliseconds ? 0 : Options.WaitMilliseconds - Spent;
+			const auto Wait = (Spent >= Options.WaitMilliseconds || AnyContextNeedsFrame())
+			    ? 0
+			    : Options.WaitMilliseconds - Spent;
 			Platform::FEvent Event;
 			bool bAvailable = false;
 			if (!PlatformService->WaitEvent(Wait, Event, bAvailable, Error))
@@ -512,13 +796,24 @@ namespace VeroScript::Gui
 
 	bool FApplication::IsOpen() const noexcept
 	{
-		return Thread == std::this_thread::get_id() && Window && Window->IsOpen() && Context && Context->IsOpen();
+		if (Thread != std::this_thread::get_id() || Windows.empty())
+		{
+			return false;
+		}
+		for (const auto &[Id, Entry] : Windows)
+		{
+			if (Entry.Window && Entry.Window->IsOpen() && Entry.Context && Entry.Context->IsOpen())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
-	FApplication::FApplication(FApplicationOptions InOptions)
-	    : Thread(std::this_thread::get_id()), Options(std::move(InOptions)), Started(std::chrono::steady_clock::now())
+	FApplication::FApplication(FApplicationOptions InOptions, FApplicationFactories InFactories)
+	    : Thread(std::this_thread::get_id()), Options(std::move(InOptions)), Factories(std::move(InFactories)),
+	      Started(std::chrono::steady_clock::now())
 	{
-		bSuspended = !Options.Window.bVisible;
 	}
 
 	bool FApplication::Check(std::string &Error) const
@@ -535,21 +830,44 @@ namespace VeroScript::Gui
 		return Error.empty();
 	}
 
-	bool FApplication::RefreshMetrics(std::string &Error)
+	bool FApplication::RefreshMetrics(FWindowEntry &Entry, std::string &Error)
 	{
+		if (!Entry.Window || !Entry.Window->IsOpen() || !Entry.Context || !Entry.Context->IsOpen())
+		{
+			Entry.bDrawable = false;
+			return true;
+		}
 		Platform::FWindowMetrics Metrics;
-		if (!Window->GetMetrics(Metrics, Error))
+		if (!Entry.Window->GetMetrics(Metrics, Error))
 		{
 			return false;
 		}
-		bDrawable =
-		    !bSuspended && Metrics.Width > 0 && Metrics.Height > 0 && Metrics.PixelWidth > 0 && Metrics.PixelHeight > 0;
-		return !bDrawable || Context->SetWindowMetrics(Window->GetId(), Metrics, Error);
+		Entry.bDrawable = !Entry.bSuspended && Metrics.Width > 0 && Metrics.Height > 0 && Metrics.PixelWidth > 0 &&
+		    Metrics.PixelHeight > 0;
+		return !Entry.bDrawable || Entry.Context->SetWindowMetrics(Entry.Window->GetId(), Metrics, Error);
 	}
 
-	bool FApplication::Route(const Platform::FEvent &Event, std::string &Error)
+	bool FApplication::RefreshAllMetrics(std::string &Error)
 	{
-		if (Event.WindowId && Event.WindowId != Window->GetId())
+		const auto Order = WindowOrder;
+		for (const auto Id : Order)
+		{
+			if (const auto Found = Windows.find(Id); Found != Windows.end())
+			{
+				if (!RefreshMetrics(Found->second, Error))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	bool FApplication::RouteToEntry(FWindowEntry &Entry, const Platform::FEvent &Event, bool &bDefaultPrevented,
+	    std::string &Error)
+	{
+		bDefaultPrevented = false;
+		if (!Entry.Window || !Entry.Window->IsOpen() || !Entry.Context || !Entry.Context->IsOpen())
 		{
 			return true;
 		}
@@ -557,13 +875,13 @@ namespace VeroScript::Gui
 		if (Event.Type == EEventType::Hidden || Event.Type == EEventType::Minimized ||
 		    Event.Type == EEventType::Background)
 		{
-			bSuspended = true;
-			bDrawable = false;
+			Entry.bSuspended = true;
+			Entry.bDrawable = false;
 		}
 		else if (Event.Type == EEventType::Shown || Event.Type == EEventType::Restored ||
 		    Event.Type == EEventType::Foreground)
 		{
-			bSuspended = false;
+			Entry.bSuspended = false;
 		}
 		const bool bInput = Event.Type == EEventType::PointerMove || Event.Type == EEventType::PointerDown ||
 		    Event.Type == EEventType::PointerUp || Event.Type == EEventType::PointerCancelled ||
@@ -572,20 +890,93 @@ namespace VeroScript::Gui
 		    Event.Type == EEventType::TextEditing || Event.Type == EEventType::MouseEntered ||
 		    Event.Type == EEventType::MouseLeft || Event.Type == EEventType::DropPosition ||
 		    Event.Type == EEventType::DropFiles || Event.Type == EEventType::DropText ||
-		    Event.Type == EEventType::DropCancelled;
-		if (bInput && !bDrawable)
+		    Event.Type == EEventType::DropCancelled || Event.Type == EEventType::PinchGesture;
+		if (bInput && !Entry.bDrawable)
 		{
 			return true;
 		}
 		FEventResult Result;
-		if (!Context->ProcessEvent(Event, Result, Error))
+		if (!Entry.Context->ProcessEvent(Event, Result, Error))
 		{
 			return false;
 		}
-		if (!Result.bDefaultPrevented &&
-		    (Event.Type == Platform::EEventType::CloseRequested || Event.Type == Platform::EEventType::Quit))
+		bDefaultPrevented = Result.bDefaultPrevented;
+		return true;
+	}
+
+	bool FApplication::Route(const Platform::FEvent &Event, std::string &Error)
+	{
+		using Platform::EEventType;
+		if (Event.Type == EEventType::Quit)
 		{
-			return CloseOwned(Error);
+			bool bAnyPrevented = false;
+			const auto Order = WindowOrder;
+			for (const auto Id : Order)
+			{
+				if (const auto Found = Windows.find(Id); Found != Windows.end())
+				{
+					bool bPrevented = false;
+					if (!RouteToEntry(Found->second, Event, bPrevented, Error))
+					{
+						return false;
+					}
+					bAnyPrevented = bAnyPrevented || bPrevented;
+				}
+			}
+			if (!bAnyPrevented)
+			{
+				return CloseOwned(Error);
+			}
+			return true;
+		}
+		if (Event.Type == EEventType::ThemeChanged ||
+		    (Event.WindowId == 0 && (Event.Type == EEventType::Background || Event.Type == EEventType::Foreground)))
+		{
+			const auto Order = WindowOrder;
+			for (const auto Id : Order)
+			{
+				if (const auto Found = Windows.find(Id); Found != Windows.end())
+				{
+					bool bIgnored = false;
+					if (!RouteToEntry(Found->second, Event, bIgnored, Error))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		if (Event.WindowId != 0)
+		{
+			const auto Found = Windows.find(Event.WindowId);
+			if (Found == Windows.end())
+			{
+				// Late event for an already-closed or unknown window; ignore safely.
+				return true;
+			}
+			bool bPrevented = false;
+			if (!RouteToEntry(Found->second, Event, bPrevented, Error))
+			{
+				return false;
+			}
+			if (!bPrevented && Event.Type == EEventType::CloseRequested)
+			{
+				return CloseWindowEntry(Event.WindowId, Error);
+			}
+			return true;
+		}
+		// Global event (WindowId == 0): route to primary window.
+		if (const auto Found = Windows.find(PrimaryWindowId); Found != Windows.end())
+		{
+			bool bPrevented = false;
+			if (!RouteToEntry(Found->second, Event, bPrevented, Error))
+			{
+				return false;
+			}
+			if (!bPrevented && Event.Type == EEventType::CloseRequested)
+			{
+				return CloseWindowEntry(PrimaryWindowId, Error);
+			}
 		}
 		return true;
 	}
@@ -602,18 +993,38 @@ namespace VeroScript::Gui
 			return false;
 		}
 		FFlag Guard(bInFrame);
-		if (!RefreshMetrics(Error))
+		if (!RefreshAllMetrics(Error))
 		{
 			return false;
 		}
-		if (const auto Root = Context->GetRoot(); Root && bDrawable)
+		// Ensure initial layout for any drawable window whose root has not yet been laid out.
 		{
-			FLayoutBox Layout;
-			std::string Unused;
-			if (!Root->GetLayout(Layout, Unused) &&
-			    ((BeforeUpdate && !BeforeUpdate(Error)) || !Context->Update(Elapsed(), Error)))
+			bool bCalledBeforeUpdate = false;
+			const auto Order = WindowOrder;
+			for (const auto Id : Order)
 			{
-				return false;
+				const auto Found = Windows.find(Id);
+				if (Found == Windows.end() || !Found->second.bDrawable || !Found->second.Context) continue;
+				if (const auto Root = Found->second.Context->GetRoot())
+				{
+					FLayoutBox Layout;
+					std::string Unused;
+					if (!Root->GetLayout(Layout, Unused))
+					{
+						if (!bCalledBeforeUpdate && BeforeUpdate)
+						{
+							bCalledBeforeUpdate = true;
+							if (!BeforeUpdate(Error))
+							{
+								return false;
+							}
+						}
+						if (!Found->second.Context->Update(Elapsed(), Error))
+						{
+							return false;
+						}
+					}
+				}
 			}
 		}
 		if (First && !Route(*First, Error))
@@ -637,6 +1048,7 @@ namespace VeroScript::Gui
 				return false;
 			}
 		}
+		// Centralized multi-window file-dialog result pump (PLAT-03).
 		while (IsOpen())
 		{
 			Platform::FFileDialogResult DialogResult;
@@ -649,31 +1061,157 @@ namespace VeroScript::Gui
 			{
 				break;
 			}
-			if ((!DialogResult.WindowId || DialogResult.WindowId == Window->GetId()) &&
-			    !Context->CompleteFileDialog(DialogResult, Error))
+			std::shared_ptr<FContext> TargetContext;
+			if (DialogResult.WindowId != 0)
 			{
-				return false;
+				if (const auto Found = Windows.find(DialogResult.WindowId); Found != Windows.end())
+				{
+					TargetContext = Found->second.Context;
+				}
+			}
+			else if (Windows.size() == 1)
+			{
+				TargetContext = Windows.begin()->second.Context;
+			}
+			if (TargetContext && TargetContext->IsOpen())
+			{
+				if (!DialogResult.ProviderGeneration)
+				{
+					DialogResult.ProviderGeneration = TargetContext->GetFileDialogProviderGeneration();
+				}
+				if (!TargetContext->CompleteFileDialog(DialogResult, Error))
+				{
+					return false;
+				}
+			}
+		}
+		if (!IsOpen() || !PlatformService)
+		{
+			return true;
+		}
+		// Centralized tray, native menu, and notification activation pumps (PLAT-08/09/10).
+		const auto Caps = PlatformService->GetCapabilities();
+		if (Caps.bSystemTray)
+		{
+			while (IsOpen())
+			{
+				Platform::FTrayActivation Activation;
+				bool bAvailable = false;
+				if (!PlatformService->PollTrayActivation(Activation, bAvailable, Error))
+				{
+					return false;
+				}
+				if (!bAvailable) break;
+				if (const auto Found = TrayCallbacks.find(Activation.TrayId);
+				    Found != TrayCallbacks.end() && Found->second)
+				{
+					const auto Callback = Found->second;
+					try
+					{
+						Callback(Activation);
+					}
+					catch (const std::exception &Exception)
+					{
+						Error = std::string("gui.callback_exception: ") + Exception.what();
+						return false;
+					}
+					catch (...)
+					{
+						Error = "gui.callback_exception";
+						return false;
+					}
+				}
+				else if (const auto Primary = GetContext(); Primary && Primary->IsOpen())
+				{
+					if (!Primary->DispatchTrayActivation(Activation, Error))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		if (Caps.bNativeMenuBar)
+		{
+			while (IsOpen())
+			{
+				Platform::FMenuActivation Activation;
+				bool bAvailable = false;
+				if (!PlatformService->PollMenuActivation(Activation, bAvailable, Error))
+				{
+					return false;
+				}
+				if (!bAvailable) break;
+				auto Target = Activation.WindowId ? GetContext(Activation.WindowId) : GetContext();
+				if (Target && Target->IsOpen() && !Target->DispatchMenuActivation(Activation, Error))
+				{
+					return false;
+				}
+			}
+		}
+		if (Caps.bNotifications)
+		{
+			while (IsOpen())
+			{
+				Platform::FNotificationActivation Activation;
+				bool bAvailable = false;
+				if (!PlatformService->PollNotificationActivation(Activation, bAvailable, Error))
+				{
+					return false;
+				}
+				if (!bAvailable) break;
+				auto Target = Activation.WindowId ? GetContext(Activation.WindowId) : GetContext();
+				if (Target && Target->IsOpen() && !Target->DispatchNotificationActivation(Activation, Error))
+				{
+					return false;
+				}
 			}
 		}
 		if (!IsOpen())
 		{
 			return true;
 		}
-		if (!RefreshMetrics(Error) || !PlatformService->CollectRetired(Error))
+		if (!RefreshAllMetrics(Error) || !PlatformService->CollectRetired(Error))
 		{
 			return false;
 		}
-		if (!bDrawable)
+		bool bAnyDrawable = false;
+		for (const auto &[Id, Entry] : Windows)
+		{
+			if (Entry.bDrawable)
+			{
+				bAnyDrawable = true;
+				break;
+			}
+		}
+		if (!bAnyDrawable)
 		{
 			return true;
 		}
-		if ((BeforeUpdate && !BeforeUpdate(Error)) ||
-		    ((!Context->IsOpen() || Context->NeedsUpdate()) && !Context->Update(Elapsed(), Error)))
+		if (BeforeUpdate && !BeforeUpdate(Error))
 		{
 			return false;
 		}
-		bool bPresented = false;
-		return !Options.bRendering || !Context->NeedsFrame() || Context->Render(bPresented, Error);
+		const auto Order = WindowOrder;
+		const double Now = Elapsed();
+		for (const auto Id : Order)
+		{
+			const auto Found = Windows.find(Id);
+			if (Found == Windows.end() || !Found->second.bDrawable || !Found->second.Context)
+			{
+				continue;
+			}
+			auto Context = Found->second.Context;
+			if ((!Context->IsOpen() || Context->NeedsUpdate()) && !Context->Update(Now, Error))
+			{
+				return false;
+			}
+			bool bPresented = false;
+			if (Options.bRendering && Context->NeedsFrame() && !Context->Render(bPresented, Error))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	bool FApplication::CloseOwned(std::string &Error)
@@ -685,25 +1223,32 @@ namespace VeroScript::Gui
 			Error = "gui.wrong_thread";
 			return false;
 		}
-		if (Context)
+		TrayCallbacks.clear();
+		for (auto &[Id, Entry] : Windows)
 		{
-			if (!Context->Close(Error))
+			if (Entry.Context)
 			{
-				return false;
+				if (!Entry.Context->Close(Error))
+				{
+					return false;
+				}
+				Entry.Context.reset();
 			}
-			Context.reset();
 		}
 		if (Device && !Device->WaitIdle(Error))
 		{
 			return false;
 		}
-		if (Surface)
+		for (auto &[Id, Entry] : Windows)
 		{
-			if (!Surface->Close(Error))
+			if (Entry.Surface)
 			{
-				return false;
+				if (!Entry.Surface->Close(Error))
+				{
+					return false;
+				}
+				Entry.Surface.reset();
 			}
-			Surface.reset();
 		}
 		if (Device)
 		{
@@ -713,14 +1258,23 @@ namespace VeroScript::Gui
 			}
 			Device.reset();
 		}
-		if (Window)
+		for (auto &[Id, Entry] : Windows)
 		{
-			if (!Window->Close(Error))
+			if (Entry.Window)
 			{
-				return false;
+				if (!Entry.Window->Close(Error))
+				{
+					return false;
+				}
+				Entry.Window.reset();
 			}
-			Window.reset();
 		}
+		Windows.clear();
+		WindowOrder.clear();
+		PrimaryWindowId = 0;
+		ImageService.reset();
+		FontService.reset();
+		TextLayoutService.reset();
 		GraphicsService.reset();
 		if (PlatformService && !PlatformService->CollectRetired(Error))
 		{

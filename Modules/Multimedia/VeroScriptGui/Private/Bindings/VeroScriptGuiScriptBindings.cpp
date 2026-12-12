@@ -154,6 +154,7 @@ namespace VeroScript::Gui
 			    (Kind == EHostMemberKind::Method && (Name.compare(0, 3, "Get") == 0 || Name.compare(0, 2, "Is") == 0));
 			Desc.ReturnType = Return.Type;
 			Desc.ReturnHostTypeName = Return.HostTypeName;
+			Desc.ReturnElementTypeName = Return.ElementTypeName;
 			for (const auto &Parameter : Parameters)
 			{
 				Desc.ParamTypes.push_back(Parameter.Type);
@@ -698,7 +699,8 @@ namespace VeroScript::Gui
 				const auto &Definition = GetPropertyDefinition(Property);
 				const auto Type = PropertyType(Property);
 				if (Property == EProperty::Width || Property == EProperty::Height || Property == EProperty::Padding ||
-				    Property == EProperty::Gap || Property == EProperty::Opacity || Property == EProperty::Background)
+				    Property == EProperty::Gap || Property == EProperty::Opacity || Property == EProperty::Background ||
+				    Property == EProperty::Transform)
 				{
 					if (!Member(
 					        Session, Bridge->Types[0], "Animate" + std::string(Definition.Name),
@@ -722,6 +724,91 @@ namespace VeroScript::Gui
 						Options.bHoldEnd = std::get<bool>(Call.Args[6]);
 						return Widget &&
 						    Widget->Animate(Property, FromScript(Property, Call.Args[1]), Options, Error);
+					},
+					        Error) ||
+					    !Member(
+					        Session, Bridge->Types[0], "Animate" + std::string(Definition.Name) + "WithCallback",
+					        EHostMemberKind::Method, Void,
+					        {Type, Double, Double, Double, FNativeTypeDesc::Scalar(ENativeType::Int),
+					            FNativeTypeDesc::Scalar(ENativeType::Bool),
+					            FNativeTypeDesc::Function("fn(string,int64,int)->void")},
+					        [Bridge, Property](const auto &Call, auto &, auto &Error)
+					{
+						FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+						const auto Widget = static_cast<const FWidgetView *>(Call.HostThis)->lock();
+						if (!Widget)
+						{
+							Error = "gui.widget_expired";
+							return false;
+						}
+						const auto Easing = std::get<std::int32_t>(Call.Args[5]);
+						if (Easing < 0 || Easing > static_cast<int>(EEasing::EaseInOut))
+						{
+							Error = "gui.invalid_animation_options";
+							return false;
+						}
+						FAnimationOptions Options;
+						Options.Duration = std::get<double>(Call.Args[2]);
+						Options.Delay = std::get<double>(Call.Args[3]);
+						Options.MaxStep = std::get<double>(Call.Args[4]);
+						Options.Easing = static_cast<EEasing>(Easing);
+						Options.bHoldEnd = std::get<bool>(Call.Args[6]);
+						if (std::get<FFunctionHandle>(Call.Args[7]))
+						{
+							if (!Call.ScriptInvoker)
+							{
+								Error = "gui.script_invoker_missing";
+								return false;
+							}
+							const std::weak_ptr<const void> Program = Call.ScriptInvoker->GetProgramOwner();
+							const auto Generation = Call.ScriptInvoker->GetProgramGeneration();
+							auto CallbackRoot = std::make_shared<FValueRoot>();
+							if (!Call.ScriptInvoker->RetainForGeneration(Call.Args[7], *CallbackRoot, Error))
+							{
+								return false;
+							}
+							Options.OnComplete = [Owner = std::weak_ptr<FBridge>(Bridge), Program, Generation,
+							                         CallbackRoot = std::move(CallbackRoot)](
+							                         const FAnimationEvent &Event, std::string &Failure) -> bool
+							{
+								const auto LockedBridge = Owner.lock();
+								if (!LockedBridge)
+								{
+									Failure.clear();
+									return true;
+								}
+								if (!CheckScriptProgram(*LockedBridge, Program, Generation, Failure))
+								{
+									Failure.clear();
+									return true;
+								}
+								const auto *Value = LockedBridge->ReadRoot(*CallbackRoot);
+								if (!Value)
+								{
+									Failure.clear();
+									return true;
+								}
+								const std::string PropName(GetPropertyDefinition(Event.Property).Name);
+								FValue Ignored;
+								if (LockedBridge->Runtime().Invoker)
+								{
+									std::vector<FValue> Args{PropName, static_cast<std::int64_t>(Event.PlayId),
+									    static_cast<std::int32_t>(Event.Outcome)};
+									return LockedBridge->Runtime().Invoker->InvokeCallable(
+									    std::get<FFunctionHandle>(*Value), Args, Ignored, Failure);
+								}
+								if (LockedBridge->Services.Invoke)
+								{
+									std::vector<FValue> Args{*Value, PropName, static_cast<std::int64_t>(Event.PlayId),
+									    static_cast<std::int32_t>(Event.Outcome)};
+									return LockedBridge->Services.Invoke("VS.Gui.Internal.DispatchAnimationEvent", Args,
+									    Ignored, Failure);
+								}
+								Failure = "gui.script_execution_bridge_unavailable";
+								return false;
+							};
+						}
+						return Widget->Animate(Property, FromScript(Property, Call.Args[1]), Options, Error);
 					},
 					        Error) ||
 					    !Member(
@@ -1033,6 +1120,14 @@ namespace VeroScript::Gui
 			    !InputProperty("HasPosition", ENativeType::Bool, [](const auto &I)
 			{
 				return I.bHasPosition;
+			}) ||
+			    !InputProperty("GesturePhase", ENativeType::Int, [](const auto &I)
+			{
+				return static_cast<std::int32_t>(I.GesturePhase);
+			}) ||
+			    !InputProperty("GestureScale", ENativeType::Double, [](const auto &I)
+			{
+				return I.GestureScale;
 			}) ||
 			    !InputProperty("PathCount", ENativeType::Int64, [](const auto &I)
 			{

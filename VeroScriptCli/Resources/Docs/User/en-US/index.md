@@ -227,6 +227,17 @@ veroscript --cli-module ./my-cli-module.dll --my-option=value my-command arg
 veroscript --cli-module ./my-cli-module.dll my-command --help
 ```
 
+## Parallel compilation and disk incremental cache (`CORE-09`, `CORE-11`)
+
+These flags apply to `--check` on non-package source files:
+
+- `--compile-threads <n>`: Controls multi-core compilation parallelism (defaults to `<= min(75% cores, 8)`; values `<= 1` or WebAssembly take the zero-overhead single-thread path). Single-threaded and multi-threaded runs produce deterministic, byte-identical bytecode and diagnostic ordering.
+- `--incremental-cache <dir>`: Enables the local `VSIC v1` disk incremental cache (`mod_<sha256_24>.vsic`, default 64 MiB mtime-evicted quota, atomic temp-rename writes) for cross-process reuse such as `veroscript --check --incremental-cache <dir> main.vs`. Contract/version mismatch, shard corruption, `Cacheable = false` processors, compilation warnings, or unwritable directories automatically invalidate or silently fall back to in-memory compilation without altering `VSBC`, `.vsapp`/`.vslib`, or C Interop ABI `0x102`.
+
+```sh
+veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs
+```
+
 <!-- docs-navigation -->
 
 ---

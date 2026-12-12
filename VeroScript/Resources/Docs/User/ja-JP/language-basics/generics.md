@@ -125,7 +125,7 @@ public:
 
 `identity<int>`、`box.echo<string>`、static メソッド参照から callable を作れます。明示的な fn 型も推論に使えます。動的な文字列名は開いたメソッドテンプレートを自動で具体化しません。クラス外定義は owner とメソッドごとの template ヘッダーで位置対応を指定し、既定値を繰り返せません。
 
-`method_templates.vs`、`value_template_parameters.vs`、`template_methods_main.vs` を参照してください。Core VM/Mixed/JIT または Core AOT を使用します。独立したソース出力は未対応機能を出力前に診断します。コンパイル済みライブラリは新しい引数のために開いた宣言を保持し、元ソースを必要としません。リフレクションの照会だけでは実行本体を生成しません。
+[method_templates.vs](../../../../Scripts/examples/method_templates.vs)、[value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs)、[template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs) を参照してください。Core VM/Mixed/JIT または Core AOT を使用します。独立したソース出力は未対応機能を出力前に診断します。コンパイル済みライブラリは新しい引数のために開いた宣言を保持し、元ソースを必要としません。リフレクションの照会だけでは実行本体を生成しません。
 
 <!-- docs-navigation -->
 

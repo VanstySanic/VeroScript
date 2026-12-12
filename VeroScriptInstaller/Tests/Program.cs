@@ -83,6 +83,9 @@ internal static partial class Program
 			("upgrade-rejects-new-payload-user-file-conflicts", UpgradeRejectsUserFileConflictAsync),
 			("windows-commit-retries-transient-locks", WindowsCommitRetriesTransientLocksAsync),
 			("unix-path-block-supports-multiple-installs", UnixPathBlockSupportsMultipleInstallsAsync),
+			("unix-profile-serializes-across-different-install-roots", UnixProfileSerializesAcrossDifferentInstallRootsAsync),
+			("unix-profile-external-edit-merge-and-corrupt-block-reject", UnixProfileExternalEditMergeAndCorruptBlockRejectAsync),
+			("unix-profile-shell-change-uninstall-and-crash-recovery", UnixProfileShellChangeUninstallAndCrashRecoveryAsync),
 			("windows-path-edit-preserves-existing-text", WindowsPathEditPreservesExistingTextAsync),
 			("embedded-bundle-round-trips-and-verifies", EmbeddedBundleRoundTripsAsync),
 			("single-file-content-is-bound-to-installer", SingleFileContentIsBoundAsync),
@@ -2435,6 +2438,244 @@ internal static partial class Program
 			var afterUndo = await File.ReadAllTextAsync(profile);
 			Expect(afterUndo.Contains("# concurrent user edit", StringComparison.Ordinal), "PATH rollback overwrote a concurrent shell-profile edit.");
 			Expect(!afterUndo.Contains(first, StringComparison.Ordinal) && afterUndo.Contains(second, StringComparison.Ordinal), "PATH rollback removed the wrong managed entry.");
+		}
+		finally
+		{
+			if (Directory.Exists(root))
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+	}
+
+	private static async Task UnixProfileSerializesAcrossDifferentInstallRootsAsync()
+	{
+		var root = Path.Combine(Path.GetTempPath(), $"veroscript-installer-unix-lock-{Guid.NewGuid():N}");
+		var parentA = Path.Combine(root, "parent-a");
+		var parentB = Path.Combine(root, "parent-b");
+		var profile = Path.Combine(root, "shared-profile");
+		Directory.CreateDirectory(parentA);
+		Directory.CreateDirectory(parentB);
+		try
+		{
+			await File.WriteAllTextAsync(profile, "# user header\n");
+			var integrationA = new UnixShellPathIntegration(profile);
+			var integrationB = new UnixShellPathIntegration(profile);
+
+			// Two transactions in different parent install roots targeting the same resolved profile must serialize.
+			var txIdA = Guid.NewGuid().ToString("N");
+			var txIdB = Guid.NewGuid().ToString("N");
+			var compA = new InstallerTransactionComponent(
+				Path.Combine(parentA, "app-a"),
+				Path.Combine(parentA, "app-a"),
+				Path.Combine(parentA, $".app-a.veroscript-stage-{txIdA}"),
+				Path.Combine(parentA, $".app-a.veroscript-backup-{txIdA}"),
+				OriginalExisted: false,
+				RemoveDestinationIfEmpty: false);
+			var compB = new InstallerTransactionComponent(
+				Path.Combine(parentB, "app-b"),
+				Path.Combine(parentB, "app-b"),
+				Path.Combine(parentB, $".app-b.veroscript-stage-{txIdB}"),
+				Path.Combine(parentB, $".app-b.veroscript-backup-{txIdB}"),
+				OriginalExisted: false,
+				RemoveDestinationIfEmpty: false);
+
+			await using (var txA = await InstallerTransaction.BeginAsync(
+				txIdA, "install", [compA], CancellationToken.None, pathIntegration: integrationA))
+			{
+				await ExpectThrowsAsync<InvalidOperationException>(
+					() => InstallerTransaction.BeginAsync(
+						txIdB, "install", [compB], CancellationToken.None, pathIntegration: integrationB),
+					InstallerError.Busy);
+				await txA.TryRollbackAsync(integrationA, new MemoryAssociationRegistry());
+			}
+
+			// Interleaved concurrent add/remove operations through UnixShellPathIntegration must not lose updates.
+			var entries = Enumerable.Range(0, 6)
+				.Select(i => Path.Combine(root, $"bin-{i}"))
+				.ToArray();
+			await Task.WhenAll(entries.Select(entry => integrationA.AddToUserPathAsync(entry)));
+			await Task.WhenAll(
+				integrationB.RemoveFromUserPathAsync(entries[1]),
+				integrationA.AddToUserPathAsync(Path.Combine(root, "bin-extra")),
+				integrationB.RemoveFromUserPathAsync(entries[3]));
+			var finalText = await File.ReadAllTextAsync(profile);
+			Expect(finalText.Contains("# user header", StringComparison.Ordinal), "User header was lost during concurrent Unix profile updates.");
+			Expect(finalText.Contains(entries[0], StringComparison.Ordinal)
+				&& !finalText.Contains(entries[1], StringComparison.Ordinal)
+				&& finalText.Contains(entries[2], StringComparison.Ordinal)
+				&& !finalText.Contains(entries[3], StringComparison.Ordinal)
+				&& finalText.Contains(entries[4], StringComparison.Ordinal)
+				&& finalText.Contains(entries[5], StringComparison.Ordinal)
+				&& finalText.Contains(Path.Combine(root, "bin-extra"), StringComparison.Ordinal),
+				"Interleaved concurrent Unix profile add/remove lost updates.");
+
+			// Symlink alias resolution: if symlinks are allowed, both alias and target share the same real lock path.
+			var linkPath = Path.Combine(root, "profile-symlink");
+			bool linkCreated = false;
+			try
+			{
+				File.CreateSymbolicLink(linkPath, profile);
+				linkCreated = true;
+			}
+			catch (Exception) when (OperatingSystem.IsWindows())
+			{
+				Console.WriteLine("SKIP unix-profile symlink alias check: Windows requires symbolic-link permission.");
+			}
+			if (linkCreated)
+			{
+				var linkIntegration = new UnixShellPathIntegration(linkPath);
+				Expect(string.Equals(
+					integrationA.GetProfileLockPath(),
+					linkIntegration.GetProfileLockPath(),
+					OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal),
+					"Symlink alias and real profile must resolve to the same lock path.");
+			}
+		}
+		finally
+		{
+			if (Directory.Exists(root))
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+	}
+
+	private static async Task UnixProfileExternalEditMergeAndCorruptBlockRejectAsync()
+	{
+		var root = Path.Combine(Path.GetTempPath(), $"veroscript-installer-unix-merge-{Guid.NewGuid():N}");
+		var profile = Path.Combine(root, ".bashrc");
+		Directory.CreateDirectory(root);
+		try
+		{
+			var existingEntry = Path.Combine(root, "existing-runtime");
+			var newEntry = Path.Combine(root, "new-runtime");
+			var integration = new UnixShellPathIntegration(profile);
+			await File.WriteAllTextAsync(profile, "export FOO=1\n");
+			await integration.AddToUserPathAsync(existingEntry);
+
+			// Prepare change, then simulate external user edit BEFORE ApplyChangeUnlockedAsync.
+			var plan = await integration.PrepareChangeUnlockedAsync(newEntry, null, null);
+			Expect(plan.Change is not null, "Expected UnixPathChange for new entry.");
+			await File.AppendAllTextAsync(profile, "export USER_LATE_EDIT=42\n");
+			_ = await integration.ApplyChangeUnlockedAsync(plan.Change!);
+			var merged = await File.ReadAllTextAsync(profile);
+			Expect(merged.Contains("export FOO=1", StringComparison.Ordinal)
+				&& merged.Contains("export USER_LATE_EDIT=42", StringComparison.Ordinal)
+				&& merged.Contains(existingEntry, StringComparison.Ordinal)
+				&& merged.Contains(newEntry, StringComparison.Ordinal),
+				"External user edit before commit was not merged cleanly.");
+
+			// Corrupt managed block before ApplyChangeUnlockedAsync must fail explicitly without overwriting.
+			var thirdEntry = Path.Combine(root, "third-runtime");
+			var plan2 = await integration.PrepareChangeUnlockedAsync(thirdEntry, null, null);
+			Expect(plan2.Change is not null, "Expected UnixPathChange for third entry.");
+			var corrupted = "export FOO=1\n# >>> VeroScript PATH >>>\nexport PATH='/x':\"$PATH\"\n";
+			await File.WriteAllTextAsync(profile, corrupted);
+			await ExpectThrowsAsync<InvalidDataException>(() => integration.ApplyChangeUnlockedAsync(plan2.Change!));
+			Expect(await File.ReadAllTextAsync(profile) == corrupted, "Corrupted profile was overwritten instead of preserved.");
+		}
+		finally
+		{
+			if (Directory.Exists(root))
+			{
+				Directory.Delete(root, recursive: true);
+			}
+		}
+	}
+
+	private static async Task UnixProfileShellChangeUninstallAndCrashRecoveryAsync()
+	{
+		var root = Path.Combine(Path.GetTempPath(), $"veroscript-installer-unix-shell-{Guid.NewGuid():N}");
+		var fakeHome = Path.Combine(root, "home");
+		Directory.CreateDirectory(fakeHome);
+		try
+		{
+			var currentShell = "/bin/bash";
+			var integration = new UnixShellPathIntegration(
+				profilePathOverride: null,
+				shellResolver: () => currentShell,
+				homeResolver: () => fakeHome);
+
+			var bashProfile = integration.ResolveRealProfilePath();
+			var preExistingEntry = Path.Combine(root, "preexisting-bin");
+			var otherInstallEntry = Path.Combine(root, "other-bin");
+			var ownedEntry = Path.Combine(root, "owned-bin");
+
+			// Seed bash profile with non-managed content + pre-existing & other entries.
+			await File.WriteAllTextAsync(bashProfile, "# keep me\n");
+			await integration.AddToUserPathAsync(preExistingEntry);
+			await integration.AddToUserPathAsync(otherInstallEntry);
+
+			// 1. Simulate install under bash, then switch $SHELL to zsh, then uninstall using recorded PathProfilePath.
+			await WithBundleAsync(async context =>
+			{
+				var dest = Path.Combine(root, "inst-runtime");
+				var engine = new InstallerEngine(integration);
+				var installed = await engine.InstallAsync(CreateRuntimeOptions(context, dest, addToPath: true));
+				var record = await InstallerJson.ReadInstallationRecordAsync(installed.InstallRecordPaths[0], CancellationToken.None);
+				Expect(record.PathAdded && string.Equals(record.PathProfilePath, bashProfile, StringComparison.Ordinal),
+					"Install record did not capture resolved Unix target profile path.");
+				Expect((await File.ReadAllTextAsync(bashProfile)).Contains(record.PathEntry!, StringComparison.Ordinal),
+					"Installed entry missing from bash profile.");
+
+				// Switch shell to zsh BEFORE uninstall!
+				currentShell = "/bin/zsh";
+				var zshProfile = integration.ResolveRealProfilePath();
+				Expect(!string.Equals(zshProfile, bashProfile, StringComparison.Ordinal),
+					"Switching SHELL from bash to zsh must resolve a different default profile.");
+
+				await engine.UninstallAsync(installed.InstallRecordPaths[0]);
+				var afterUninstall = await File.ReadAllTextAsync(bashProfile);
+				Expect(!afterUninstall.Contains(record.PathEntry!, StringComparison.Ordinal),
+					"Uninstall after $SHELL change did not remove entry from recorded bash profile.");
+				Expect(afterUninstall.Contains(preExistingEntry, StringComparison.Ordinal)
+					&& afterUninstall.Contains(otherInstallEntry, StringComparison.Ordinal)
+					&& afterUninstall.Contains("# keep me", StringComparison.Ordinal),
+					"Uninstall disturbed other entries or non-managed content.");
+				Expect(!File.Exists(zshProfile), "Uninstall touched the new $SHELL profile instead of the recorded one.");
+			});
+
+			// 2. Crash recovery: interrupted AFTER journal intent BEFORE write, and AFTER write BEFORE Applied=true.
+			currentShell = "/bin/bash";
+			var preWritePlan = await integration.PrepareChangeUnlockedAsync(ownedEntry, null, bashProfile);
+			Expect(preWritePlan.Change is not null && !preWritePlan.Change.AddEntryExistedBefore,
+				"Expected unowned new entry plan.");
+			// Switch shell before recovery to verify recovery uses recorded TargetProfilePath.
+			currentShell = "/bin/zsh";
+			// Case A: crashed before writing (Applied == false, file unchanged) -> Undo is idempotent no-op.
+			await integration.UndoChangeUnlockedAsync(preWritePlan.Change!);
+			await integration.UndoChangeUnlockedAsync(preWritePlan.Change!);
+			var afterCaseA = await File.ReadAllTextAsync(bashProfile);
+			Expect(!afterCaseA.Contains(ownedEntry, StringComparison.Ordinal)
+				&& afterCaseA.Contains(preExistingEntry, StringComparison.Ordinal)
+				&& afterCaseA.Contains(otherInstallEntry, StringComparison.Ordinal),
+				"Pre-write crash recovery corrupted profile.");
+
+			// Case B: wrote to profile, crashed before recording Applied=true -> Undo removes ownedEntry idempotently.
+			_ = await integration.ApplyChangeUnlockedAsync(preWritePlan.Change!);
+			Expect((await File.ReadAllTextAsync(bashProfile)).Contains(ownedEntry, StringComparison.Ordinal),
+				"ApplyChangeUnlockedAsync did not write ownedEntry.");
+			await integration.UndoChangeUnlockedAsync(preWritePlan.Change!);
+			await integration.UndoChangeUnlockedAsync(preWritePlan.Change!);
+			var afterCaseB = await File.ReadAllTextAsync(bashProfile);
+			Expect(!afterCaseB.Contains(ownedEntry, StringComparison.Ordinal)
+				&& afterCaseB.Contains(preExistingEntry, StringComparison.Ordinal)
+				&& afterCaseB.Contains(otherInstallEntry, StringComparison.Ordinal)
+				&& afterCaseB.Contains("# keep me", StringComparison.Ordinal),
+				"Post-write crash recovery failed to restore profile cleanly and idempotently.");
+
+			// Case C: pre-existing non-owned entry is NEVER removed by Undo even if mentioned in a change.
+			var preExistingChange = new UnixPathChange
+			{
+				TargetProfilePath = bashProfile,
+				AddEntry = preExistingEntry,
+				AddEntryExistedBefore = true,
+				Applied = true,
+			};
+			await integration.UndoChangeUnlockedAsync(preExistingChange);
+			Expect((await File.ReadAllTextAsync(bashProfile)).Contains(preExistingEntry, StringComparison.Ordinal),
+				"Undo removed a pre-existing non-owned PATH entry.");
 		}
 		finally
 		{

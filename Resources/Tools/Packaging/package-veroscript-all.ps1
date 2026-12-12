@@ -11,6 +11,9 @@ param(
 	[string]$BuildDirectory = '',
 	[string]$CoreSdk = '',
 	[string]$CppSdk = '',
+	[string]$GStreamerRoot = '',
+	[string]$CefRoot = '',
+	[string]$WebView2Root = '',
 	[switch]$DataOnly,
 	[string]$ConfigurePreset = '',
 	[ValidateSet('Release')]
@@ -70,8 +73,9 @@ else
 $ReleaseConfiguration = Get-VeroScriptReleaseConfiguration $RepoRoot $VersionsFile
 $Versions = $ReleaseConfiguration.businesses
 $KnownBusinesses = @($ReleaseConfiguration.desktopBusinesses)
+$SelectableBusinesses = @($KnownBusinesses) + @($ReleaseConfiguration.mediaBrowserBusinesses)
 if ($Businesses.Count -eq 0) { $Businesses = $KnownBusinesses }
-if (@($Businesses | Where-Object { $_ -cnotin $KnownBusinesses }).Count) { throw 'Unknown release business.' }
+if (@($Businesses | Where-Object { $_ -cnotin $SelectableBusinesses }).Count) { throw 'Unknown release business.' }
 if ($Version) {
 	foreach ($Business in $Businesses) {
 		$Versions.$Business = $Version
@@ -81,7 +85,24 @@ if (@($Businesses | Select-Object -Unique).Count -ne $Businesses.Count) {
 	throw 'Duplicate release businesses.'
 }
 $NativeVersion = $ReleaseConfiguration.nativeVersion
-if (@($Businesses | Where-Object { $_ -notin $ReleaseConfiguration.sdkModuleBusinesses }).Count -eq 0) {
+$OptionalMediaDependencies = @{
+	MediaGStreamer = @('Media')
+	WebViewBackend = @('WebView')
+	GuiMedia = @('Media')
+	GuiCEF = @('CEF')
+	GuiWebView = @('WebView')
+}
+$ExpandedOptionalSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+foreach ($Business in $Businesses) {
+	if ($Business -in $ReleaseConfiguration.mediaBrowserBusinesses) {
+		$null = $ExpandedOptionalSet.Add($Business)
+		if ($OptionalMediaDependencies.ContainsKey($Business)) {
+			foreach ($Dep in $OptionalMediaDependencies[$Business]) { $null = $ExpandedOptionalSet.Add($Dep) }
+		}
+	}
+}
+$SelectedOptionalModules = @($ReleaseConfiguration.mediaBrowserBusinesses | Where-Object { $ExpandedOptionalSet.Contains($_) })
+if (@($Businesses | Where-Object { $_ -notin $ReleaseConfiguration.allSdkModuleBusinesses }).Count -eq 0) {
 	$ModuleArguments = @((Join-Path $PSScriptRoot 'package-veroscript-modules.py'), '--repo-root', $RepoRoot, '--target', $Runtime)
 	foreach ($Business in $Businesses) { $ModuleArguments += @('--business', $Business) }
 	if ($BuildDirectory) { $ModuleArguments += @('--build-directory', $BuildDirectory) }
@@ -94,6 +115,9 @@ if (@($Businesses | Where-Object { $_ -notin $ReleaseConfiguration.sdkModuleBusi
 	if ($OutRoot) { $ModuleArguments += @('--out-root', $OutRoot) }
 	if ($CoreSdk) { $ModuleArguments += @('--core-sdk', $CoreSdk) }
 	if ($CppSdk) { $ModuleArguments += @('--cpp-sdk', $CppSdk) }
+	if ($GStreamerRoot) { $ModuleArguments += @('--gstreamer-root', $GStreamerRoot) }
+	if ($CefRoot) { $ModuleArguments += @('--cef-root', $CefRoot) }
+	if ($WebView2Root) { $ModuleArguments += @('--webview2-root', $WebView2Root) }
 	if ($SkipBuild) { $ModuleArguments += '--skip-build' }
 	if ($DataOnly) { $ModuleArguments += '--data-only' }
 	& python @ModuleArguments
@@ -742,9 +766,28 @@ try {
 			Write-Host "Configuring native release build: $ConfigurePreset" -ForegroundColor Cyan
 			Invoke-Checked 'cmake' @('--preset', $ConfigurePreset, '-S', $RepoRoot, '-B', $BuildRoot)
 		}
-		$ModuleVersionArguments = foreach ($Business in $ReleaseConfiguration.sdkModuleBusinesses) {
+		$StagedModuleBusinesses = @($ReleaseConfiguration.sdkModuleBusinesses)
+		if ($SelectedOptionalModules.Count -gt 0) { $StagedModuleBusinesses += $SelectedOptionalModules }
+		$ModuleVersionArguments = foreach ($Business in $StagedModuleBusinesses) {
 			"-DVS_VEROSCRIPT_$($Business.ToUpperInvariant())_VERSION:STRING=$($Versions.$Business)"
 		}
+		$OptionalMediaBuildMap = @{
+			Media = 'VEROSCRIPT_BUILD_MEDIA'
+			MediaGStreamer = 'VEROSCRIPT_BUILD_MEDIA_GSTREAMER'
+			CEF = 'VEROSCRIPT_BUILD_CEF'
+			WebView = 'VEROSCRIPT_BUILD_WEBVIEW'
+			WebViewBackend = 'VEROSCRIPT_BUILD_WEBVIEW_BACKEND'
+			GuiMedia = 'VEROSCRIPT_BUILD_GUI_MEDIA'
+			GuiCEF = 'VEROSCRIPT_BUILD_GUI_CEF'
+			GuiWebView = 'VEROSCRIPT_BUILD_GUI_WEBVIEW'
+		}
+		$OptionalModuleArguments = @()
+		foreach ($Business in $SelectedOptionalModules) {
+			$OptionalModuleArguments += "-D$($OptionalMediaBuildMap[$Business])=ON"
+		}
+		if ($GStreamerRoot) { $OptionalModuleArguments += "-DVEROSCRIPT_GSTREAMER_ROOT:PATH=$GStreamerRoot" }
+		if ($CefRoot) { $OptionalModuleArguments += "-DVEROSCRIPT_CEF_ROOT:PATH=$CefRoot" }
+		if ($WebView2Root) { $OptionalModuleArguments += "-DVEROSCRIPT_WEBVIEW2_ROOT:PATH=$WebView2Root" }
 		Invoke-Checked 'cmake' (@('-S', $RepoRoot, '-B', $BuildRoot, "-DVS_VEROSCRIPT_CSHARP_VERSION=$($Versions.CSharp)", "-DVS_VEROSCRIPT_ASMJIT_VERSION=$($Versions.Jit)", "-DVS_VEROSCRIPT_VM_VERSION=$($Versions.Vm)",
 			"-DVS_VEROSCRIPT_CORESDK_VERSION=$($Versions.CoreSDK)", "-DVS_VEROSCRIPT_CPP_VERSION=$($Versions.Cpp)",
 			'-DVEROSCRIPT_BUILD_VM_BACKEND=ON', '-DVEROSCRIPT_BUILD_APPLICATION=ON', '-DVEROSCRIPT_BUILD_BUILD_SYSTEM=ON',
@@ -757,7 +800,7 @@ try {
 			'-DVEROSCRIPT_BUILD_GUI=ON', '-DVEROSCRIPT_GUI_SCRIPTING=ON', '-DVEROSCRIPT_GUI_BUILD_RMLUI=ON',
 			'-DVEROSCRIPT_BUILD_STB=ON', '-DVEROSCRIPT_BUILD_FONT_BACKEND=ON', '-DVEROSCRIPT_RMLUI_NATIVE_EXTENSION=ON',
 			'-DVEROSCRIPT_STB_NATIVE_EXTENSION=ON', '-DVEROSCRIPT_FONT_BACKEND_NATIVE_EXTENSION=ON',
-			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON') + $ModuleVersionArguments)
+			'-DVEROSCRIPT_SDL3_GPU=ON', '-DVEROSCRIPT_SDL3_AUDIO=ON', '-DVEROSCRIPT_SDL3_CONTROLLERS=ON') + $ModuleVersionArguments + $OptionalModuleArguments)
 		$NativeBuildArguments = @('--build', $BuildRoot, '--config', $Config, '--target',
 			'VeroScriptCli', 'VeroScriptDap', 'VeroScriptLsp', 'VeroScriptCpp', 'VeroScriptRuntime', 'VeroScriptLauncher',
 			'VeroScriptBytecodeVm',
@@ -773,6 +816,11 @@ try {
 			'VeroScriptImageBindings', 'VeroScriptFontBindings', 'VeroScriptStbModule', 'VeroScriptFontBackendModule',
 			'VeroScriptGuiScript', 'VeroScriptGuiToolsModule', 'VeroScriptRmlUiModule',
 			'VeroScriptPythonTranspiler', 'VeroScriptTooling', 'VeroScriptInterop', 'VeroScriptWebAssembly')
+		foreach ($Business in $SelectedOptionalModules) {
+			$NativeBuildArguments += ('VeroScript' + $Business)
+			if ($Business -in @('GuiMedia', 'GuiCEF', 'GuiWebView')) { $NativeBuildArguments += ('VeroScript' + $Business + 'Module') }
+			if ($Business -eq 'CEF') { $NativeBuildArguments += 'VeroScriptCefHelper' }
+		}
 		if ((Get-RequiredCMakeBool 'VEROSCRIPT_BUILD_CPP_HOST_LIBRARY') -eq 1) {
 			$NativeBuildArguments += 'VeroScriptCppHost'
 		}
@@ -1121,6 +1169,9 @@ try {
 	foreach ($Business in $ReleaseConfiguration.sdkModuleBusinesses) {
 		$FeatureArguments += @('--business', $Business)
 	}
+	foreach ($Business in $SelectedOptionalModules) {
+		$FeatureArguments += @('--business', $Business)
+	}
 	$GuiIdeFixtureRoot = $null
 	if ('GuiVSCode' -in $IdeBusinesses) {
 		$GuiIdeFixtureRoot = Join-Path $WorkRoot 'ide-gui-fixture'
@@ -1193,9 +1244,13 @@ try {
 		Invoke-VeroScriptPythonWheels $WheelArguments
 	}
 	$ModuleSymbolStatusFile = Join-Path $WorkRoot 'module-symbol-status.json'
-	Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'veroscript_module_symbols.py'), '--repo-root', $RepoRoot,
+	$ModuleSymbolArguments = @((Join-Path $PSScriptRoot 'veroscript_module_symbols.py'), '--repo-root', $RepoRoot,
 		'--build-directory', $BuildRoot, '--candidate', $ReleaseRoot, '--target', $Runtime,
 		'--status-output', $ModuleSymbolStatusFile)
+	foreach ($Business in (@('Jit', 'Vm') + @($ReleaseConfiguration.sdkModuleBusinesses) + @($SelectedOptionalModules))) {
+		$ModuleSymbolArguments += @('--business', $Business)
+	}
+	Invoke-Checked 'python' $ModuleSymbolArguments
 	$ModuleSymbolStatus = Get-Content -LiteralPath $ModuleSymbolStatusFile -Raw -Encoding UTF8 | ConvertFrom-Json
 	# Checksums and machine-readable release manifest cover distributable files only.
 	foreach ($Installer in @(Get-ChildItem -LiteralPath (Join-Path $ReleaseRoot 'installer') -File -Filter '*.exe')) {
@@ -1226,6 +1281,7 @@ try {
 	}
 	foreach ($Business in $FeatureBuildIds.Keys) { $IdeBuildIds[$Business] = $FeatureBuildIds[$Business] }
 	$StagedNativeBusinesses = @($ReleaseConfiguration.nativeBusinesses)
+	if ($SelectedOptionalModules.Count -gt 0) { $StagedNativeBusinesses += $SelectedOptionalModules }
 	$Manifest = [ordered]@{ schemaVersion = 2; product = 'VeroScript Release Candidate'; version = $Versions.CoreSDK; businessVersions = $Versions; nativeVersion = $NativeVersion; selectedBusinesses = $StagedNativeBusinesses + $IdeBusinesses; buildId = $CoreBuildId; businessBuildIds = $IdeBuildIds; platform = 'windows'; architecture = $Architecture; target = $Runtime; jit = $JitIdentity; artifacts = $Artifacts }
 	$Manifest.functionalPayloadBusinesses = @($Manifest.selectedBusinesses)
 	$Manifest.moduleSymbolStatus = $ModuleSymbolStatus
@@ -1241,7 +1297,8 @@ try {
 		-RequireSignedInstallers:$RequireSignedInstallers -SigningCertificateThumbprint $SigningCertificateThumbprint
 
 	$PublicationArguments = @('publish', '--repo-root', $RepoRoot, '--candidate', $ReleaseRoot, '--release-directory', $OutputRoot)
-	foreach ($Business in $Businesses) {
+	$PublicationBusinesses = @($Businesses) + @($SelectedOptionalModules | Where-Object { $_ -notin $Businesses })
+	foreach ($Business in $PublicationBusinesses) {
 		$PublicationArguments += @('--business', $Business)
 	}
 	Invoke-VeroScriptBusinessRelease $PublicationArguments

@@ -24,6 +24,14 @@ Core バインディングをソースからビルドする手順は、[Core SDK
 | VeroScriptStb | [ユーザー](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/Developer/ja-JP/index.md) |
 | VeroScriptFontBackend | [ユーザー](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/Developer/ja-JP/index.md) |
 | VeroScriptRmlUi | [ユーザー](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptMedia | [ユーザー](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptMediaGStreamer | [ユーザー](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptCEF | [ユーザー](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptWebView | [ユーザー](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptWebViewBackend | [ユーザー](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptGuiMedia | [ユーザー](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptGuiCEF | [ユーザー](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/Developer/ja-JP/index.md) |
+| VeroScriptGuiWebView | [ユーザー](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/User/ja-JP/index.md) | [開発者](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/Developer/ja-JP/index.md) |
 
 GUI／foundation の集約コンポーネント install は CMake 3.25+ の `block(SCOPE_FOR VARIABLES ...)` を使います。入れ子のコンポーネント選択を復元し、`CMAKE_INSTALL_MANIFEST_FILES` と `CMAKE_ABSOLUTE_DESTINATION_FILES` を伝播して、Gui／RmlUi／リソースの依存 install とファイル一覧を維持します。インストール済み SDK の利用側と最終配布フィルターは別に検証してください。
 

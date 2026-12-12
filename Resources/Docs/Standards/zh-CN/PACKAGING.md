@@ -24,8 +24,8 @@ Release/
     Execution/{Jit,Vm}/<target>/<version>/
     Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
     Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
-    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
-    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
+    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui,Media,CEF,WebView,GuiMedia,GuiCEF,GuiWebView}/<target>/<version>/
+    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi,MediaGStreamer,WebViewBackend}/<target>/<version>/
   Extensions/
     Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
@@ -56,11 +56,11 @@ Runtime、CoreSDK、Interop、Resources 直接归集合根；Cpp、CSharp、Pyth
 
 ## 目标范围与公共产物
 
-原生产物按操作系统和架构区分，例如 `win-x64`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。已登记的其他架构仍须声明实际支持的发行配置，不能从注册项推断整套发行已可用。`android` 是多 ABI 分发；`ios` 包括真机与模拟器，iPadOS 使用同一 SDK；WebAssembly SDK 使用 `wasm32`，其宿主安装器仍归宿主目标。
+原生产物按操作系统和架构区分，例如 `win-x64`、`win-x86`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。已登记的其他架构仍须声明实际支持的发行配置，不能从注册项推断整套发行已可用。`android` 是多 ABI 分发；`ios` 包括真机与模拟器，iPadOS 使用同一 SDK；WebAssembly SDK 使用 `wasm32`，其宿主安装器仍归宿主目标。
 
 `any` 表示不按单一原生目标拆分的公共分发位置。纯平台中立文件和同时覆盖多个目标的同一生态包均可使用，但必须准确声明 `supportedTargets`、ABI、TFM、运行依赖和限制。`any` 不代表任意平台均受支持；Android 多 ABI AAR 和 iOS XCFramework 仍归各自平台。
 
-公共分发在每个业务和版本下仅存一份，各目标通过清单引用复用。四种现有编辑器插件、平台中立 Resources、清理后的 Python sdist，以及覆盖 Android/iOS 的同一 C# NuGet 应采用公共位置。WebAssembly 的 JS/WASM SDK 统一生成后复用；不得把原生安装器一并标成通用包。混合业务可同时拥有 `any` 与原生目标目录；例如 Python 的 sdist 在 `any`，wheel 按实际平台和 ABI 分发。
+公共分发在每个业务和版本下仅存一份，各目标通过清单引用复用。四种现有编辑器插件、平台中立 Resources、清理后的 Python sdist、桌面语言生态分发（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`、`Java`），以及覆盖 Android/iOS 的同一 C# NuGet 采用 `any` 公共位置；除 `Rust` 外的移动端语言分发使用各自的操作系统移动范围（`android` 或 `ios`）。WebAssembly 的 JS/WASM SDK 统一生成后复用；不得把原生安装器一并标成通用包。混合业务可同时拥有 `any` 与原生目标目录；例如 Python 的 sdist 在 `any`，wheel 按实际平台和 ABI 分发。
 
 只在业务、版本、用途、支持范围、依赖与 ABI 契约一致，且最终文件摘要一致时合并重复产物。同名或文件扩展名相同不构成去重依据。公共文件先按明确的生成契约形成唯一规范字节，再生成清单、签名及摘要；自有文本采用 UTF-8/LF，保留必要 BOM 和 batch 例外。二进制、签名文件、第三方原文及字节敏感夹具不得机械改写。正式分发不依赖跨目录符号链接或硬链接来完成公共包引用。
 
@@ -122,7 +122,7 @@ Android 主 SDK 整合核心/Interop、Mobile 公共适配、JNI、AAR、标准�
 
 `Modules/<category-route>/<business>/<android|ios>/<version>/sdks/` 是该模块的可选原生 CMake 开发分发，不是另一套 Android/iOS 主 SDK，也不等于桌面 `.vspkg`。保留必要头文件、CMake 导出及已声明的依赖闭包，分别记录内置与外部依赖，避免同一应用内冲突或重复链接。不能因主 AAR 存在就删去需要独立提供的 C++ API 或模块开发支持。
 
-完整移动发行必须覆盖平台适配、CoreSDK、Cpp、Interop、Vm、CSharp、Python 及所选可选模块的契约。普通应用消费主 SDK 和实际需要的模块，无须下载全部开发分发。Android 当前包含 arm64-v8a/x86_64；iOS 包含 device-arm64、simulator-arm64、simulator-x86_64。逐切片验证真实二进制和消费者链接；相同 CPU 不代表相同操作系统或真机/模拟器 ABI。iOS 排除不可用的原生 JIT，不以改名模拟支持。
+完整移动发行必须覆盖平台适配、CoreSDK、Cpp、Interop、Vm、CSharp、Python 及所选可选模块或移动端语言分发（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`，其中非 Rust 移动端语言包使用各自的 `android`/`ios` 范围）的契约。普通应用消费主 SDK 和实际需要的模块，无须下载全部开发分发。Android 当前包含 arm64-v8a/x86_64；iOS 包含 device-arm64、simulator-arm64、simulator-x86_64。逐切片验证真实二进制和消费者链接；相同 CPU 不代表相同操作系统或真机/模拟器 ABI。iOS 排除不可用的原生 JIT，不以改名模拟支持。
 
 C# 多目标包按 TFM、原生库和资源实际选择；Python 按当前声明的 CPython 矩阵及移动切片选择。使用匹配的 .NET、Xcode、NDK 和目标依赖；SDK 编译版本与最低可运行系统版本分别记录。
 

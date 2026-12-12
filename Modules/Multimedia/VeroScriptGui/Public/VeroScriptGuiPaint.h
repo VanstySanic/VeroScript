@@ -14,6 +14,8 @@ namespace VeroScript::Gui
 		std::vector<Graphics::FVertex2D> Vertices;
 		std::vector<std::uint32_t> Indices;
 		std::string Image;
+		// Optional host/extension-owned Graphics texture (GUI-29). Mutually exclusive with Image.
+		std::shared_ptr<Graphics::ITexture> ExternalTexture;
 		bool bClip = false;
 		FRect Clip;
 	};
@@ -27,6 +29,9 @@ namespace VeroScript::Gui
 		bool DrawLine(double X1, double Y1, double X2, double Y2, double Thickness, const Graphics::FColor& Color,
 					  std::string& Error);
 		bool DrawImage(const FRect& Rect, std::string Image, const Graphics::FColor& Tint, std::string& Error);
+		/** Draws an external Graphics::ITexture owned by the caller/extension (GUI-29). */
+		bool DrawTexture(const FRect& Rect, std::shared_ptr<Graphics::ITexture> Texture, const Graphics::FColor& Tint,
+		                 std::string& Error);
 		bool DrawMesh(std::vector<Graphics::FVertex2D> Vertices, std::vector<std::uint32_t> Indices, std::string Image,
 					  std::string& Error);
 		bool SetTransform(const Graphics::FTransform2D& Transform, std::string& Error);

@@ -64,6 +64,37 @@ namespace VeroScript::Gui
 		    {{X, Y, 0, 0, Color}, {X + W, Y, 1, 0, Color}, {X + W, Y + H, 1, 1, Color}, {X, Y + H, 0, 1, Color}},
 		    {0, 1, 2, 0, 2, 3}, std::move(Image), Error);
 	}
+	bool FPaintContext::DrawTexture(const FRect& R, std::shared_ptr<Graphics::ITexture> Texture,
+	    const Graphics::FColor& Color, std::string& Error)
+	{
+		if (!Check(Error))
+		{
+			return false;
+		}
+		if (!Texture || !Texture->IsOpen())
+		{
+			Error = "gui.invalid_paint_texture";
+			return false;
+		}
+		if (!ValidRect(R) || !Graphics::ValidateColor(Color, Error))
+		{
+			if (Error.empty())
+			{
+				Error = "gui.invalid_paint_rect";
+			}
+			return false;
+		}
+		const auto X = static_cast<float>(R.X), Y = static_cast<float>(R.Y), W = static_cast<float>(R.Width),
+		           H = static_cast<float>(R.Height);
+		if (!DrawMesh(
+		        {{X, Y, 0, 0, Color}, {X + W, Y, 1, 0, Color}, {X + W, Y + H, 1, 1, Color}, {X, Y + H, 0, 1, Color}},
+		        {0, 1, 2, 0, 2, 3}, {}, Error))
+		{
+			return false;
+		}
+		Meshes.back().ExternalTexture = std::move(Texture);
+		return true;
+	}
 	bool FPaintContext::DrawMesh(std::vector<Graphics::FVertex2D> Vertices, std::vector<std::uint32_t> Indices,
 	    std::string Image, std::string& Error)
 	{
@@ -194,7 +225,7 @@ namespace VeroScript::Gui
 		{
 			const auto& A = Left[I];
 			const auto& B = Right[I];
-			if (A.Image != B.Image || A.bClip != B.bClip || A.Clip.X != B.Clip.X || A.Clip.Y != B.Clip.Y ||
+			if (A.Image != B.Image || A.ExternalTexture != B.ExternalTexture || A.bClip != B.bClip || A.Clip.X != B.Clip.X || A.Clip.Y != B.Clip.Y ||
 			    A.Clip.Width != B.Clip.Width || A.Clip.Height != B.Clip.Height || A.Indices != B.Indices ||
 			    A.Vertices.size() != B.Vertices.size())
 			{

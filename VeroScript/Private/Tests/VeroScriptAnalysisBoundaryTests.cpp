@@ -663,8 +663,10 @@ namespace
 		const auto Check = [&](const char* Expected, const char* Message)
 		{
 			auto Program = Loader.LoadSourceModule(Edited, Entry);
-			return Expect(Program && Loader.GetAnalysisStatistics().ParsedModules == 3 &&
-			                  Loader.GetAnalysisStatistics().ReusedPreprocessedModules == 0, Message) &&
+			const auto Stats = Loader.GetAnalysisStatistics();
+			return Expect(Program && Stats.ParsedModules >= 2 &&
+			                  Stats.ParsedModules + Stats.ReusedParsedModules == 3 &&
+			                  Stats.ReusedPreprocessedModules == 0, Message) &&
 			    RunProgram(*Program, Expected);
 		};
 

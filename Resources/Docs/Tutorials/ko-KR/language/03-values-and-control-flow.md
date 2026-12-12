@@ -145,6 +145,28 @@ int main()
 조건이 참이면 출력 없이 계속합니다. 조건이 거짓이면 런타임 오류를 보고하고 현재 실행을
 중지합니다. 이는 스크립트 예외가 아니므로 `catch (...)`로 처리할 수 없습니다.
 
+## 7단계: 선언 후 대입(확정 대입)
+
+명시적 타입의 가변 지역 변수는 첫 읽기 전에 모든 제어 흐름 경로에서 값이 대입된다면 초기값 없이 선언할 수 있습니다.
+
+```VeroScript
+int select_grade(int total)
+{
+	int tier;
+	if (total >= 15)
+	{
+		tier = 1;
+	}
+	else
+	{
+		tier = 2;
+	}
+	return tier; // 유효: 두 분기 모두 tier에 대입
+}
+```
+
+어느 한 분기라도 `tier`를 대입하지 않은 채 읽으면(예: `else`를 생략하고 `tier`를 반환) 확정 대입 오류로 컴파일이 실패합니다. `const`, `auto`, 참조 지역 변수는 여전히 선언 시 초기값이 필요합니다. 상수 분기와 구조체 첫 대입 생성 예제는 [`examples/definite_assignment.vs`](../../../../../VeroScript/Resources/Scripts/examples/definite_assignment.vs)를 참고하세요.
+
 ## 사용한 제어 흐름 개념
 
 - `if`은 조건에 따라 경로를 선택합니다.

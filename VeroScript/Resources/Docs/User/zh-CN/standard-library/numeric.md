@@ -2,6 +2,15 @@
 
 模块文件：`numeric.vs`
 
+```VeroScript
+import "numeric.vs";
+
+array<int> values = {2, 3, 5};
+int with_initial = std::numeric::accumulate(values, 10);
+int total = std::numeric::sum(values);
+double mean = std::numeric::average(values);
+```
+
 `std::numeric::accumulate(values, initial)` 支持显式初值与空数组。`sum` 和 `average` 要求非空数组；空输入会触发断言。`average` 会把元素转换为 `double`，这些 API 应用于数值元素类型。
 `average` 使用递推均值，避免有限数值因中间求和溢出而得到无穷大；浮点结果仍受舍入精度限制。
 
@@ -31,6 +40,8 @@ std::rational r = std::rational(1, 3) + std::rational(1, 6);
 assert(r.to_string() == "1/2");
 assert(r.to_decimal(4) == "0.5000");
 ```
+
+完整可运行示例见 [numerics.vs](../../../../Scripts/examples/numerics.vs)。
 
 <!-- docs-navigation -->
 

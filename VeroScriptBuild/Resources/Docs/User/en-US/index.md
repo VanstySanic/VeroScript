@@ -48,10 +48,31 @@ Call `FBuilder::InspectApplication` on a plan for a single compiled application 
 
 To provide a package writer, set `FServices::WriteModulePackage`. Write a standard Core library or application image only to the supplied staging `OutputPath`. Use the supplied `Options` and call `TrackInput` with an absolute path before reading another input. Keep callback state in `Owners`. Build verifies the image and prepares staged applications through the supplied Application services before publication. To allow receipt reuse for a deterministic writer, enable `bModulePackageWriterDeterministic` and give `Identity` a stable value covering the writer and provider configuration.
 
-## Desktop locked external provisioning & incremental resource refresh (0.5.1)
+## Desktop locked external provisioning & incremental resource refresh
 
-- **Locked external provisioning (`bundle.environment`)**: Desktop builds support `bundle.environment = {"mode": "external", "provision": "locked"}` for first-run locked external dependency installation with read-only hot-path lease snapshots, exclusive provisioning locks, offline/concurrent recovery, manual export, and `extensions.lockedProvisioning` capability reporting.
-- **Incremental archive resource refresh**: Pure archive resource entries under `files` refresh `.vsapp` archives without recompiling `program/entry.bin` when verified compile inputs are unchanged, automatically falling back to full rebuild for dual-use or unverified reads.
+- **Locked external provisioning (`bundle.environment`)**: Desktop builds support `"environment": {"mode": "external", "provision": "locked"}` on a concrete non-portable target (for example `"platform": "host"`). The project root must contain `veroscript-project.json` and `veroscript.lock`, and any vendored dependency archives referenced for offline installs are digest-verified during build:
+
+```json
+{
+	"format": "veroscript-build",
+	"formatVersion": "0.1.1",
+	"platform": "host",
+	"defaultTargets": ["ext_locked"],
+	"targets": {
+		"app": { "kind": "application", "entry": "main.vs", "packageName": "demo.locked.app", "output": "app.vsapp" },
+		"ext_locked": {
+			"kind": "bundle",
+			"application": { "target": "app", "output": "main" },
+			"runtime": { "mode": "external" },
+			"environment": { "mode": "external", "provision": "locked" },
+			"layout": "vsapp",
+			"output": "ext-locked.vsapp"
+		}
+	}
+}
+```
+
+- **Incremental archive resource refresh (`BUILD-01`)**: Pure archive resource entries under `files` refresh `.vsapp` archives without recompiling `program/entry.bin` only when the full three-phase compile input proof (`CompileInputProofVersion = 2`) is unchanged and no `Cacheable = false` compile processor was active. Dual-use files, unverified reads, or non-cacheable processors automatically fall back to a full rebuild.
 
 <!-- docs-navigation -->
 

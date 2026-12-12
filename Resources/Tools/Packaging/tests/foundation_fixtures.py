@@ -48,8 +48,12 @@ def foundation_files(business, versions, target, native, license_text):
 		meta['dependencyBuildIds'][dependency] = dependency_meta['payloadId']
 	if business == 'Stb':
 		files.update({'licenses/stb/LICENSE': b'license', 'licenses/stb/stb.version.json': b'{}'})
+	unicode_license = b'UNICODE LICENSE V3\nCopyright (c) 1991-2026 Unicode, Inc.\n'
+	unicode_notice = b'Unicode 17.0.0 UCD Notice (Unicode-3.0)\n'
 	if business == 'Font':
-		files.update({'licenses/Fonts/LICENSE.Lato.txt': b'font license'})
+		files.update({'licenses/Fonts/LICENSE.Lato.txt': b'font license',
+					  'licenses/Unicode/LICENSE.Unicode-3.0.txt': unicode_license,
+					  'licenses/Unicode/NOTICE.Unicode-17.0.0.txt': unicode_notice})
 	if business == 'FontBackend':
 		files.update({'licenses/FreeType/FTL.TXT': b'license', 'licenses/FreeType/LICENSE.TXT': b'license',
 					  'licenses/FreeType/FreeType.version.json': b'{}', 'licenses/HarfBuzz/COPYING': b'license',
@@ -64,7 +68,10 @@ def foundation_files(business, versions, target, native, license_text):
 	if business == 'RmlUi':
 		files.update({'licenses/RmlUi/LICENSE.txt': b'license', 'licenses/RmlUi/RmlUi.version.json': b'{}',
 					  'licenses/RmlUi/NOTICES.md': b'notices', 'licenses/RmlUi/LICENSE.Containers.txt': b'license',
-					  'licenses/RmlUi/LICENSE.Debugger.txt': b'license', 'lib/librmlui.a': b'ar',
+					  'licenses/RmlUi/LICENSE.Debugger.txt': b'license',
+					  'licenses/Unicode/LICENSE.Unicode-3.0.txt': unicode_license,
+					  'licenses/Unicode/NOTICE.Unicode-17.0.0.txt': unicode_notice,
+					  'lib/librmlui.a': b'ar',
 					  'lib/cmake/RmlUi/RmlUiConfig.cmake': b'config', 'lib/cmake/RmlUi/RmlUiTargets.cmake': b'targets'})
 	meta['payloadFiles'] = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
 	meta['payloadId'] = payload_id(meta)

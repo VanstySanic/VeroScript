@@ -2161,5 +2161,151 @@ int main()
 			return EXIT_FAILURE;
 		}
 	}
+	{
+		// TOOL-02: Overload disambiguation, exited-block scoping, and two-level const rules in DAP.
+		VeroScriptDapAdapter Adapter;
+		Adapter.Initialize();
+		FDapLaunchArgs Launch;
+		Launch.VmBackendFactory = VeroScript::Test::VmFactory();
+		Launch.FileLabel = "tool02-const-scope.vs";
+		Launch.Source =
+		    "class Box { public: int val = 1; mutable int mut = 2; };\n"          // line 1
+		    "int pick(int x) {\n"                                                 // line 2
+		    "    return x;\n"                                                     // line 3 (BP1: mutable x)
+		    "}\n"                                                                 // line 4
+		    "int pick(const int x, int tag) {\n"                                  // line 5
+		    "    int total = x + tag;\n"                                          // line 6 (BP2: const x)
+		    "    return total;\n"                                                 // line 7
+		    "}\n"                                                                 // line 8
+		    "void main() {\n"                                                     // line 9
+		    "    int r1 = pick(10);\n"                                            // line 10
+		    "    int r2 = pick(20, 1);\n"                                         // line 11
+		    "    { const int blk = 1; }\n"                                        // line 12
+		    "    int blk = 2;\n"                                                  // line 13
+		    "    int r3 = blk;\n"                                                 // line 14 (BP3: mutable blk after exited const blk)
+		    "    { int blk2 = 3; }\n"                                             // line 15
+		    "    const int blk2 = 4;\n"                                           // line 16
+		    "    int r4 = blk2;\n"                                                // line 17 (BP4: const blk2 after exited mutable blk2)
+		    "    Box other = Box(); other.val = 99;\n"                            // line 18
+		    "    const Box a = Box();\n"                                          // line 19
+		    "    Box const b = Box();\n"                                          // line 20
+		    "    const Box const c = Box();\n"                                    // line 21
+		    "    print(r1 + r2 + r3 + r4 + a.val + a.mut + b.val + c.val);\n"     // line 22 (BP5: two-level const)
+		    "}\n";                                                                // line 23
+
+		bool bStop1Ok = false, bStop2Ok = false, bStop3Ok = false, bStop4Ok = false, bStop5Ok = false;
+		int StopCount = 0;
+		Adapter.SetEventHandler([&](const FDapEvent& Event)
+		{
+			if (Event.Kind != EDapEventKind::Stopped) return;
+			++StopCount;
+			const auto Stack = Adapter.StackTrace();
+			if (!Stack.bSuccess || Stack.StackFrames.empty())
+			{
+				Adapter.Continue();
+				return;
+			}
+			const auto& Top = Stack.StackFrames.front();
+			const auto Scopes = Adapter.Scopes(Top.Id);
+			if (!Scopes.bSuccess || Scopes.Scopes.empty())
+			{
+				Adapter.Continue();
+				return;
+			}
+			const int LocalsRef = Scopes.Scopes.front().VariablesReference;
+			const auto FindVar = [](const FDapVariablesResult& Page, std::string_view Name) -> const FDapVariable*
+			{
+				for (const auto& V : Page.Variables)
+				{
+					if (V.Name == Name) return &V;
+				}
+				return nullptr;
+			};
+
+			if (Top.Line == 3)
+			{
+				const auto Vars = Adapter.Variables(LocalsRef);
+				const auto* X = FindVar(Vars, "x");
+				const auto Set = Adapter.SetVariable(LocalsRef, "x", "77");
+				bStop1Ok = X && !X->bReadOnly && Set.bSuccess && Set.Value == "77";
+			}
+			else if (Top.Line == 6)
+			{
+				const auto Vars = Adapter.Variables(LocalsRef);
+				const auto* X = FindVar(Vars, "x");
+				const auto Set = Adapter.SetVariable(LocalsRef, "x", "88");
+				bStop2Ok = X && X->bReadOnly && !Set.bSuccess;
+			}
+			else if (Top.Line == 14)
+			{
+				const auto Vars = Adapter.Variables(LocalsRef);
+				const auto* Blk = FindVar(Vars, "blk");
+				const auto Set = Adapter.SetVariable(LocalsRef, "blk", "55");
+				bStop3Ok = Blk && !Blk->bReadOnly && Set.bSuccess && Set.Value == "55";
+			}
+			else if (Top.Line == 17)
+			{
+				const auto Vars = Adapter.Variables(LocalsRef);
+				const auto* Blk2 = FindVar(Vars, "blk2");
+				const auto Set = Adapter.SetVariable(LocalsRef, "blk2", "66");
+				bStop4Ok = Blk2 && Blk2->bReadOnly && !Set.bSuccess;
+			}
+			else if (Top.Line == 22)
+			{
+				const auto Vars = Adapter.Variables(LocalsRef);
+				const auto* A = FindVar(Vars, "a");
+				const auto* B = FindVar(Vars, "b");
+				const auto* C = FindVar(Vars, "c");
+				bool bOk = A && !A->bReadOnly && A->VariablesReference != 0 &&
+				           B && B->bReadOnly && B->VariablesReference != 0 &&
+				           C && C->bReadOnly && C->VariablesReference != 0;
+				if (bOk)
+				{
+					// const Box a: target field `val` is read-only, `mutable` field `mut` is writable.
+					bOk &= !Adapter.SetVariable(A->VariablesReference, "val", "10").bSuccess;
+					bOk &= Adapter.SetVariable(A->VariablesReference, "mut", "20").bSuccess;
+					// Re-fetch references after mutation cleared child pages.
+					const auto Vars2 = Adapter.Variables(LocalsRef);
+					const auto* B2 = FindVar(Vars2, "b");
+					// Box const b: slot is read-only, target field `val` is writable.
+					bOk &= !Adapter.SetVariable(LocalsRef, "b", "other").bSuccess;
+					bOk &= B2 && B2->VariablesReference != 0 &&
+					       Adapter.SetVariable(B2->VariablesReference, "val", "33").bSuccess;
+					// const Box const c: both slot and target field `val` are read-only.
+					const auto Vars3 = Adapter.Variables(LocalsRef);
+					const auto* C3 = FindVar(Vars3, "c");
+					bOk &= !Adapter.SetVariable(LocalsRef, "c", "other").bSuccess;
+					bOk &= C3 && C3->VariablesReference != 0 &&
+					       !Adapter.SetVariable(C3->VariablesReference, "val", "44").bSuccess;
+					// const Box a: legal handle rebind to `other` (val=99), and rebound page keeps target read-only!
+					const auto Rebind = Adapter.SetVariable(LocalsRef, "a", "other");
+					bOk &= Rebind.bSuccess && Rebind.VariablesReference != 0;
+					if (Rebind.bSuccess && Rebind.VariablesReference != 0)
+					{
+						bOk &= !Adapter.SetVariable(Rebind.VariablesReference, "val", "123").bSuccess;
+					}
+				}
+				bStop5Ok = bOk;
+			}
+			Adapter.Continue();
+		});
+		if (!Expect(Adapter.Launch(Launch).bSuccess &&
+		            Adapter.SetBreakpoints(Launch.FileLabel, {{3, {}}, {6, {}}, {14, {}}, {17, {}}, {22, {}}}).bSuccess,
+		        "TOOL-02 launch and set breakpoints"))
+		{
+			return EXIT_FAILURE;
+		}
+		const auto Run = Adapter.ConfigurationDone();
+		// Expected sum: r1(77) + r2(21) + r3(55) + r4(4) + a.val(99) + a.mut(2) + b.val(33) + c.val(1) = 292
+		if (!Expect(Run.bSuccess && StopCount == 5 && bStop1Ok && bStop2Ok && bStop3Ok && bStop4Ok && bStop5Ok &&
+		            Run.Output == "292\n",
+		        "TOOL-02 overload, exited-block, and two-level const DAP setVariable rules"))
+		{
+			std::cerr << "TOOL-02 state: run=" << Run.bSuccess << " stops=" << StopCount
+			          << " s1=" << bStop1Ok << " s2=" << bStop2Ok << " s3=" << bStop3Ok
+			          << " s4=" << bStop4Ok << " s5=" << bStop5Ok << " out=[" << Run.Output << "]\n";
+			return EXIT_FAILURE;
+		}
+	}
 	return EXIT_SUCCESS;
 }

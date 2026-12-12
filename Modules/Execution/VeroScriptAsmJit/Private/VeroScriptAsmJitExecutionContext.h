@@ -337,6 +337,32 @@ namespace VeroScript::AsmJit
 		bool JitCommitDirectScalarMethod(const EJitScalarValueKind Kind,
 			const std::size_t Count = 1);
 
+		struct FDirectScalarMethodInfo
+		{
+			std::uint16_t FunctionIndex = 0xFFFF;
+			EJitDirectScalarKind DirectKind = EJitDirectScalarKind::None;
+			EJitScalarValueKind ReturnKind = EJitScalarValueKind::None;
+			EOpcode Opcode = EOpcode::Nop;
+			bool bDirectI32AddModulo = false;
+		};
+
+		bool JitBorrowDirectScalarMethod(std::uint16_t Slot,
+			std::uint16_t MethodNameIndex,
+			std::uint8_t ArgumentCount,
+			std::uint32_t CallSiteOffset,
+			FDirectScalarMethodInfo& OutInfo,
+			bool& OutHandled);
+
+		std::uint64_t GetJitCacheEpoch() const noexcept
+		{
+			return JitCacheEpoch;
+		}
+
+		std::uint64_t GetProgramGeneration() const noexcept
+		{
+			return ProgramGeneration;
+		}
+
 		bool JitBorrowDirectI32TransformMethod(std::uint16_t Slot,
 			std::uint16_t MethodNameIndex,
 			std::uint32_t CallSiteOffset,

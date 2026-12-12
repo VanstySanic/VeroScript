@@ -483,6 +483,621 @@ namespace VeroScript::Gui::ScriptBindings
 			return false;
 		}
 		if (!Member(
+		        Registry, Bridge->Types[6], "ShowFileDialog", EHostMemberKind::Method, Int64,
+		        {FNativeTypeDesc::Scalar(ENativeType::Int), String, String, String, String,
+		            FNativeTypeDesc::ArrayOf("string"), FNativeTypeDesc::ArrayOf("string"), Bool,
+		            FNativeTypeDesc::Function("fn(int64,int,int,int,string,int64)->void")},
+		        [Bridge](const auto &Call, auto &Out, auto &Error)
+		{
+			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			if (!Call.ScriptInvoker)
+			{
+				Error = "gui.script_invoker_missing";
+				return false;
+			}
+			const auto KindValue = std::get<std::int32_t>(Call.Args[1]);
+			if (KindValue < 0 || KindValue > static_cast<int>(Platform::EFileDialogKind::OpenFolder))
+			{
+				Error = "gui.invalid_file_dialog_options";
+				return false;
+			}
+			const auto &FilterNames = std::get<FDynamicArrayHandle>(Call.Args[6]);
+			const auto &FilterPatterns = std::get<FDynamicArrayHandle>(Call.Args[7]);
+			if (!FilterNames || !FilterPatterns || FilterNames->Elements.size() != FilterPatterns->Elements.size())
+			{
+				Error = "gui.invalid_file_dialog_options";
+				return false;
+			}
+			Platform::FFileDialogOptions Options;
+			Options.Kind = static_cast<Platform::EFileDialogKind>(KindValue);
+			Options.Title = std::get<std::string>(Call.Args[2]);
+			Options.DefaultLocation = std::get<std::string>(Call.Args[3]);
+			Options.AcceptLabel = std::get<std::string>(Call.Args[4]);
+			Options.CancelLabel = std::get<std::string>(Call.Args[5]);
+			Options.bAllowMultiple = std::get<bool>(Call.Args[8]);
+			Options.Filters.reserve(FilterNames->Elements.size());
+			for (std::size_t Index = 0; Index < FilterNames->Elements.size(); ++Index)
+			{
+				Platform::FFileDialogFilter Filter;
+				Filter.Name = std::get<std::string>(FilterNames->Elements[Index]);
+				Filter.Pattern = std::get<std::string>(FilterPatterns->Elements[Index]);
+				Options.Filters.push_back(std::move(Filter));
+			}
+			const std::weak_ptr<const void> Program = Call.ScriptInvoker->GetProgramOwner();
+			const auto Generation = Call.ScriptInvoker->GetProgramGeneration();
+			auto CallbackRoot = std::make_shared<FValueRoot>();
+			if (!Call.ScriptInvoker->RetainForGeneration(Call.Args[9], *CallbackRoot, Error))
+			{
+				return false;
+			}
+			std::uint64_t RequestId = 0;
+			const bool bOk = static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->ShowFileDialog(
+			        Options,
+			        [Owner = std::weak_ptr<FBridge>(Bridge), Program, Generation,
+			            CallbackRoot = std::move(CallbackRoot)](const Platform::FFileDialogResult &Result)
+			{
+				const auto LockedBridge = Owner.lock();
+				if (!LockedBridge)
+				{
+					return;
+				}
+				std::string Failure;
+				if (!CheckScriptProgram(*LockedBridge, Program, Generation, Failure))
+				{
+					return;
+				}
+				const auto *Value = LockedBridge->ReadRoot(*CallbackRoot);
+				if (!Value)
+				{
+					return;
+				}
+				auto &Runtime = LockedBridge->Runtime();
+				struct FPathsScope
+				{
+					const std::vector<std::string> *&Slot;
+					const std::vector<std::string> *Previous;
+					FPathsScope(const std::vector<std::string> *&InSlot, const std::vector<std::string> *Current)
+					    : Slot(InSlot), Previous(InSlot)
+					{
+						Slot = Current;
+					}
+					~FPathsScope()
+					{
+						Slot = Previous;
+					}
+				} PathsGuard(Runtime.ActiveFileDialogPaths, &Result.Paths);
+				FValue Ignored;
+				bool bInvoked = false;
+				if (Runtime.Invoker)
+				{
+					std::vector<FValue> Args{static_cast<std::int64_t>(Result.RequestId),
+					    static_cast<std::int32_t>(Result.Kind), static_cast<std::int32_t>(Result.Status),
+					    Result.FilterIndex, Result.Error, static_cast<std::int64_t>(Result.Paths.size())};
+					bInvoked = Runtime.Invoker->InvokeCallable(std::get<FFunctionHandle>(*Value), Args, Ignored,
+					    Failure);
+				}
+				else if (LockedBridge->Services.Invoke)
+				{
+					std::vector<FValue> Args{*Value, static_cast<std::int64_t>(Result.RequestId),
+					    static_cast<std::int32_t>(Result.Kind), static_cast<std::int32_t>(Result.Status),
+					    Result.FilterIndex, Result.Error, static_cast<std::int64_t>(Result.Paths.size())};
+					bInvoked = LockedBridge->Services.Invoke("VS.Gui.Internal.DispatchFileDialog", Args, Ignored,
+					    Failure);
+				}
+				else
+				{
+					Failure = "gui.script_execution_bridge_unavailable";
+				}
+				if (!bInvoked)
+				{
+					throw std::runtime_error(Failure.empty() ? "gui.file_dialog_callback_failed" : Failure);
+				}
+			},
+			        RequestId, Error);
+			if (!bOk)
+			{
+				return false;
+			}
+			Out = static_cast<std::int64_t>(RequestId);
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetFileDialogResultPath", EHostMemberKind::Method, String, {Int64},
+		        [Bridge](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto *Paths = Bridge->Runtime().ActiveFileDialogPaths;
+			const auto Index = std::get<std::int64_t>(Call.Args[1]);
+			if (!Paths || Index < 0 || static_cast<std::size_t>(Index) >= Paths->size())
+			{
+				Failure = "gui.invalid_index: file dialog path index out of range";
+				return false;
+			}
+			Out = (*Paths)[static_cast<std::size_t>(Index)];
+			return true;
+		},
+		        Error, true))
+		{
+			return false;
+		}
+		if (!Member(
+		        Registry, Bridge->Types[6], "RegisterCommand", EHostMemberKind::Method, Int64,
+		        {String, FNativeTypeDesc::Scalar(ENativeType::Int), FNativeTypeDesc::Scalar(ENativeType::Unsigned),
+		            Bool, Bool, NativeWidget, FNativeTypeDesc::Function("fn()->bool"),
+		            FNativeTypeDesc::Function("fn()->void")},
+		        [Bridge](const auto &Call, auto &Out, auto &Error)
+		{
+			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			if (!Call.ScriptInvoker)
+			{
+				Error = "gui.script_invoker_missing";
+				return false;
+			}
+			const auto &ExecuteFn = std::get<FFunctionHandle>(Call.Args[8]);
+			if (!ExecuteFn)
+			{
+				Error = "gui.invalid_command";
+				return false;
+			}
+			const std::weak_ptr<const void> Program = Call.ScriptInvoker->GetProgramOwner();
+			const auto Generation = Call.ScriptInvoker->GetProgramGeneration();
+			auto ExecuteRoot = std::make_shared<FValueRoot>();
+			if (!Call.ScriptInvoker->RetainForGeneration(Call.Args[8], *ExecuteRoot, Error))
+			{
+				return false;
+			}
+			std::shared_ptr<FValueRoot> CanExecuteRoot;
+			if (std::get<FFunctionHandle>(Call.Args[7]))
+			{
+				CanExecuteRoot = std::make_shared<FValueRoot>();
+				if (!Call.ScriptInvoker->RetainForGeneration(Call.Args[7], *CanExecuteRoot, Error))
+				{
+					return false;
+				}
+			}
+			FCommandBinding Binding;
+			Binding.Command = std::get<std::string>(Call.Args[1]);
+			Binding.Shortcut.Key = static_cast<Platform::EKey>(std::get<std::int32_t>(Call.Args[2]));
+			Binding.Shortcut.Modifiers = std::get<std::uint32_t>(Call.Args[3]);
+			Binding.Shortcut.bPrimaryModifier = std::get<bool>(Call.Args[4]);
+			Binding.Shortcut.bAllowRepeat = std::get<bool>(Call.Args[5]);
+			if (const auto &ScopeHandle = std::get<FHostObjectHandle>(Call.Args[6]))
+			{
+				Binding.Scope = Payload<FWidgetView>(Call.Args[6]).lock();
+				Binding.bHasScope = true;
+			}
+			if (CanExecuteRoot)
+			{
+				Binding.CanExecute = [Owner = std::weak_ptr<FBridge>(Bridge), Program, Generation,
+				                         CanExecuteRoot = std::move(CanExecuteRoot)]() -> bool
+				{
+					const auto LockedBridge = Owner.lock();
+					if (!LockedBridge)
+					{
+						return false;
+					}
+					std::string Failure;
+					if (!CheckScriptProgram(*LockedBridge, Program, Generation, Failure))
+					{
+						return false;
+					}
+					const auto *Value = LockedBridge->ReadRoot(*CanExecuteRoot);
+					if (!Value)
+					{
+						return false;
+					}
+					FValue Result;
+					bool bInvoked = false;
+					if (LockedBridge->Runtime().Invoker)
+					{
+						std::vector<FValue> Args;
+						bInvoked = LockedBridge->Runtime().Invoker->InvokeCallable(
+						    std::get<FFunctionHandle>(*Value), Args, Result, Failure);
+					}
+					else if (LockedBridge->Services.Invoke)
+					{
+						std::vector<FValue> Args{*Value};
+						bInvoked = LockedBridge->Services.Invoke("VS.Gui.Internal.DispatchCommandCanExecute", Args,
+						    Result, Failure);
+					}
+					if (!bInvoked)
+					{
+						throw std::runtime_error(Failure.empty() ? "gui.command_callback_failed" : Failure);
+					}
+					return std::holds_alternative<bool>(Result) && std::get<bool>(Result);
+				};
+			}
+			Binding.Execute = [Owner = std::weak_ptr<FBridge>(Bridge), Program, Generation,
+			                      ExecuteRoot = std::move(ExecuteRoot)](std::string &Failure) -> bool
+			{
+				const auto LockedBridge = Owner.lock();
+				if (!LockedBridge)
+				{
+					Failure.clear();
+					return true;
+				}
+				if (!CheckScriptProgram(*LockedBridge, Program, Generation, Failure))
+				{
+					Failure.clear();
+					return true;
+				}
+				const auto *Value = LockedBridge->ReadRoot(*ExecuteRoot);
+				if (!Value)
+				{
+					Failure.clear();
+					return true;
+				}
+				FValue Ignored;
+				if (LockedBridge->Runtime().Invoker)
+				{
+					std::vector<FValue> Args;
+					return LockedBridge->Runtime().Invoker->InvokeCallable(std::get<FFunctionHandle>(*Value), Args,
+					    Ignored, Failure);
+				}
+				if (LockedBridge->Services.Invoke)
+				{
+					std::vector<FValue> Args{*Value};
+					return LockedBridge->Services.Invoke("VS.Gui.Internal.DispatchCommandExecute", Args, Ignored,
+					    Failure);
+				}
+				Failure = "gui.script_execution_bridge_unavailable";
+				return false;
+			};
+			std::uint64_t RegistrationId = 0;
+			if (!static_cast<const FContextView *>(Call.HostThis)
+			        ->Context->RegisterCommand(std::move(Binding), RegistrationId, Error))
+			{
+				return false;
+			}
+			Out = static_cast<std::int64_t>(RegistrationId);
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "UnregisterCommand", EHostMemberKind::Method, Void, {Int64},
+		        [](const auto &Call, auto &, auto &Error)
+		{
+			const auto Id = std::get<std::int64_t>(Call.Args[1]);
+			if (Id < 0)
+			{
+				Error = "gui.invalid_command";
+				return false;
+			}
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->UnregisterCommand(static_cast<std::uint64_t>(Id), Error);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "ExecuteCommand", EHostMemberKind::Method, Void, {String},
+		        [Bridge](const auto &Call, auto &, auto &Error)
+		{
+			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->ExecuteCommand(std::get<std::string>(Call.Args[1]), Error);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "OpenContextMenu", EHostMemberKind::Method, Void,
+		        {NativeWidget, NativeWidget, Bool, Double, Double},
+		        [Bridge](const auto &Call, auto &, auto &Error)
+		{
+			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			const auto &MenuHandle = std::get<FHostObjectHandle>(Call.Args[1]);
+			const auto &TargetHandle = std::get<FHostObjectHandle>(Call.Args[2]);
+			const auto Menu = MenuHandle ? Payload<FWidgetView>(Call.Args[1]).lock() : nullptr;
+			const auto Target = TargetHandle ? Payload<FWidgetView>(Call.Args[2]).lock() : nullptr;
+			std::optional<std::pair<double, double>> Position;
+			if (std::get<bool>(Call.Args[3]))
+			{
+				Position = std::make_pair(std::get<double>(Call.Args[4]), std::get<double>(Call.Args[5]));
+			}
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->OpenContextMenu(Menu, Target, Position, Error);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetContextMenuTarget", EHostMemberKind::Method, NativeWidget, {},
+		        [Bridge](const auto &Call, auto &Out, auto &)
+		{
+			const auto Target = static_cast<const FContextView *>(Call.HostThis)->Context->GetContextMenuTarget();
+			Out = Target ? Make(Bridge, 0, std::weak_ptr<FWidget>(Target)) : FValue(FHostObjectHandle{});
+			return true;
+		},
+		        Error))
+		{
+			return false;
+		}
+		const auto Int = FNativeTypeDesc::Scalar(ENativeType::Int);
+		const auto StringArray = FNativeTypeDesc::ArrayOf("string");
+		if (!Member(
+		        Registry, Bridge->Types[6], "GetWindowId", EHostMemberKind::Method, Int64, {},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			Out = static_cast<std::int64_t>(static_cast<const FContextView *>(Call.HostThis)->Context->GetWindowId());
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetWindowState", EHostMemberKind::Method, Int, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			Platform::EWindowState State = Platform::EWindowState::Normal;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->GetWindowState(State, Failure))
+			{
+				return false;
+			}
+			Out = static_cast<std::int32_t>(State);
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "MaximizeWindow", EHostMemberKind::Method, Void, {},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)->Context->MaximizeWindow(Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "RestoreWindow", EHostMemberKind::Method, Void, {},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)->Context->RestoreWindow(Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "SetWindowFullscreen", EHostMemberKind::Method, Void, {Bool},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->SetWindowFullscreen(std::get<bool>(Call.Args[1]), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetDisplayScale", EHostMemberKind::Method, Double, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			double Scale = 1.0;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->GetDisplayScale(Scale, Failure))
+			{
+				return false;
+			}
+			Out = Scale;
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetSystemTheme", EHostMemberKind::Method, Int, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			Platform::ESystemTheme Theme = Platform::ESystemTheme::Unknown;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->GetSystemTheme(Theme, Failure))
+			{
+				return false;
+			}
+			Out = static_cast<std::int32_t>(Theme);
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "IsReducedMotionEnabled", EHostMemberKind::Method, Bool, {},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			Out = static_cast<const FContextView *>(Call.HostThis)->Context->IsReducedMotionEnabled();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "IsHighContrastEnabled", EHostMemberKind::Method, Bool, {},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			Out = static_cast<const FContextView *>(Call.HostThis)->Context->IsHighContrastEnabled();
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "SetAccessibilityPreferencesOverride", EHostMemberKind::Method, Void,
+		        {Bool, Bool},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			Platform::FAccessibilityPreferences Prefs;
+			Prefs.bHighContrast = std::get<bool>(Call.Args[1]);
+			Prefs.bReducedMotion = std::get<bool>(Call.Args[2]);
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->SetAccessibilityPreferencesOverride(Prefs, Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "ClearAccessibilityPreferencesOverride", EHostMemberKind::Method, Void, {},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->SetAccessibilityPreferencesOverride(std::nullopt, Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "HasClipboardFormat", EHostMemberKind::Method, Bool, {Int},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto Raw = std::get<std::int32_t>(Call.Args[1]);
+			if (Raw < 0 || Raw > static_cast<std::int32_t>(Platform::EClipboardFormat::FilePaths))
+			{
+				Failure = "gui.invalid_clipboard_format";
+				return false;
+			}
+			bool bAvailable = false;
+			if (!static_cast<const FContextView *>(Call.HostThis)
+			        ->Context->HasClipboardFormat(static_cast<Platform::EClipboardFormat>(Raw), bAvailable, Failure))
+			{
+				return false;
+			}
+			Out = bAvailable;
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "SetClipboardFiles", EHostMemberKind::Method, Void, {StringArray},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto &Handle = std::get<FDynamicArrayHandle>(Call.Args[1]);
+			std::vector<std::string> Paths;
+			if (Handle)
+			{
+				Paths.reserve(Handle->Elements.size());
+				for (const auto &Elem : Handle->Elements)
+				{
+					Paths.push_back(std::get<std::string>(Elem));
+				}
+			}
+			return static_cast<const FContextView *>(Call.HostThis)->Context->SetClipboardFiles(Paths, Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetClipboardFiles", EHostMemberKind::Method, StringArray, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			std::vector<std::string> Paths;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->GetClipboardFiles(Paths, Failure))
+			{
+				return false;
+			}
+			auto Arr = std::make_shared<FDynamicArray>();
+			Arr->TypeName = "array<string>";
+			for (auto &Path : Paths)
+			{
+				Arr->Elements.emplace_back(std::move(Path));
+			}
+			Out = std::move(Arr);
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "OpenLocalFile", EHostMemberKind::Method, Void, {String},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->OpenLocalFile(std::get<std::string>(Call.Args[1]), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "RevealLocalFile", EHostMemberKind::Method, Void, {String},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->RevealLocalFile(std::get<std::string>(Call.Args[1]), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "GetSupportedPrintFormats", EHostMemberKind::Method, StringArray, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			std::vector<std::string> Formats;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->GetSupportedPrintFormats(Formats, Failure))
+			{
+				return false;
+			}
+			auto Arr = std::make_shared<FDynamicArray>();
+			Arr->TypeName = "array<string>";
+			for (auto &Fmt : Formats)
+			{
+				Arr->Elements.emplace_back(std::move(Fmt));
+			}
+			Out = std::move(Arr);
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "PrintFile", EHostMemberKind::Method, Int, {String, String, Int, Bool, Bool},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			Platform::FPrintOptions PrintOptions;
+			PrintOptions.JobName = std::get<std::string>(Call.Args[2]);
+			PrintOptions.Copies = std::get<std::int32_t>(Call.Args[3]);
+			PrintOptions.bShowDialog = std::get<bool>(Call.Args[4]);
+			PrintOptions.bLandscape = std::get<bool>(Call.Args[5]);
+			Platform::FPrintResult PrintResult;
+			if (!static_cast<const FContextView *>(Call.HostThis)
+			        ->Context->PrintFile(std::get<std::string>(Call.Args[1]), PrintOptions, PrintResult, Failure))
+			{
+				return false;
+			}
+			Out = static_cast<std::int32_t>(PrintResult.Status);
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "ShowNotification", EHostMemberKind::Method, Int64, {String, String},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			Platform::FNotificationOptions NotifyOptions;
+			NotifyOptions.Title = std::get<std::string>(Call.Args[1]);
+			NotifyOptions.Body = std::get<std::string>(Call.Args[2]);
+			std::uint64_t Id = 0;
+			if (!static_cast<const FContextView *>(Call.HostThis)
+			        ->Context->ShowNotification(NotifyOptions, {}, Id, Failure))
+			{
+				return false;
+			}
+			Out = static_cast<std::int64_t>(Id);
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "DismissNotification", EHostMemberKind::Method, Void, {Int64},
+		        [](const auto &Call, auto &, auto &Failure)
+		{
+			const auto Id = std::get<std::int64_t>(Call.Args[1]);
+			if (Id < 0)
+			{
+				Failure = "gui.invalid_notification_id";
+				return false;
+			}
+			return static_cast<const FContextView *>(Call.HostThis)
+			    ->Context->DismissNotification(static_cast<std::uint64_t>(Id), Failure);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "StartFileDragOut", EHostMemberKind::Method, Int, {StringArray, Int},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			const auto &Handle = std::get<FDynamicArrayHandle>(Call.Args[1]);
+			std::vector<std::string> Paths;
+			if (Handle)
+			{
+				Paths.reserve(Handle->Elements.size());
+				for (const auto &Elem : Handle->Elements)
+				{
+					Paths.push_back(std::get<std::string>(Elem));
+				}
+			}
+			Platform::FFileDragOutResult DragResult;
+			if (!static_cast<const FContextView *>(Call.HostThis)
+			        ->Context->StartFileDragOut(Paths, static_cast<std::uint32_t>(std::get<std::int32_t>(Call.Args[2])),
+			            DragResult, Failure))
+			{
+				return false;
+			}
+			Out = static_cast<std::int32_t>(DragResult.Effect);
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[6], "CaptureInspectorSnapshotJson", EHostMemberKind::Method, String, {},
+		        [](const auto &Call, auto &Out, auto &Failure)
+		{
+			FInspectorSnapshot Snapshot;
+			if (!static_cast<const FContextView *>(Call.HostThis)->Context->CaptureInspectorSnapshot(Snapshot, Failure))
+			{
+				return false;
+			}
+			Out = Snapshot.ToJson();
+			return true;
+		},
+		        Error, true))
+		{
+			return false;
+		}
+		if (!Member(
 		        Registry, Bridge->Types[7], "__NativeApplication", EHostMemberKind::Constructor, NativeApplication,
 		        {String, Int64, Int64, String, String, String, Bool, Int64, String, String, String},
 		        [Bridge](const auto &Call, auto &Out, auto &Error)
@@ -558,6 +1173,77 @@ namespace VeroScript::Gui::ScriptBindings
 			{
 				Error = "gui.application_closed";
 				return false;
+			}
+			if (!AttachBindingUpdates(Bridge, Context, Error)) return false;
+			Out = Make(Bridge, 6, FContextView{std::move(Context), Application});
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[7], "CreateWindow", EHostMemberKind::Method, NativeContext, {String, Int64, Int64},
+		        [Bridge](const auto &Call, auto &Out, auto &Error)
+		{
+			FInvokerScope Guard(*Bridge, Call.ScriptInvoker);
+			const auto Services = ActiveScriptServices(*Bridge, Call.ScriptInvoker, true);
+			const auto &Application = *static_cast<const std::shared_ptr<FApplication> *>(Call.HostThis);
+			Platform::FWindowOptions WindowOptions;
+			WindowOptions.Title = std::get<std::string>(Call.Args[1]);
+			WindowOptions.Width = std::get<std::int64_t>(Call.Args[2]);
+			WindowOptions.Height = std::get<std::int64_t>(Call.Args[3]);
+			std::shared_ptr<FContext> Context;
+			std::shared_ptr<Platform::IWindow> Window;
+			if (!Application->CreateWindow(WindowOptions, Context, Window, Error))
+			{
+				return false;
+			}
+			if (Services.ReadResource && !Context->SetResourceReader(Services.ReadResource, Error))
+			{
+				return false;
+			}
+			if (!AttachBindingUpdates(Bridge, Context, Error)) return false;
+			Out = Make(Bridge, 6, FContextView{std::move(Context), Application});
+			return true;
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[7], "CloseWindow", EHostMemberKind::Method, Void, {Int64},
+		        [](const auto &Call, auto &, auto &Error)
+		{
+			const auto Id = std::get<std::int64_t>(Call.Args[1]);
+			if (Id < 0)
+			{
+				Error = "gui.invalid_window_id";
+				return false;
+			}
+			const auto &Application = *static_cast<const std::shared_ptr<FApplication> *>(Call.HostThis);
+			return Application->CloseWindow(static_cast<std::uint64_t>(Id), Error);
+		},
+		        Error) ||
+		    !Member(
+		        Registry, Bridge->Types[7], "GetWindowCount", EHostMemberKind::Method, Int64, {},
+		        [](const auto &Call, auto &Out, auto &)
+		{
+			const auto &Application = *static_cast<const std::shared_ptr<FApplication> *>(Call.HostThis);
+			Out = static_cast<std::int64_t>(Application->GetWindowCount());
+			return true;
+		},
+		        Error, true) ||
+		    !Member(
+		        Registry, Bridge->Types[7], "GetContextByWindowId", EHostMemberKind::Method, NativeContext, {Int64},
+		        [Bridge](const auto &Call, auto &Out, auto &Error)
+		{
+			const auto Id = std::get<std::int64_t>(Call.Args[1]);
+			if (Id < 0)
+			{
+				Error = "gui.invalid_window_id";
+				return false;
+			}
+			const auto &Application = *static_cast<const std::shared_ptr<FApplication> *>(Call.HostThis);
+			auto Context = Application->GetContext(static_cast<std::uint64_t>(Id));
+			if (!Context)
+			{
+				Out = FValue(FHostObjectHandle{});
+				return true;
 			}
 			if (!AttachBindingUpdates(Bridge, Context, Error)) return false;
 			Out = Make(Bridge, 6, FContextView{std::move(Context), Application});

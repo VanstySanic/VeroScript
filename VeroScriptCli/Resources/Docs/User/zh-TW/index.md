@@ -218,6 +218,17 @@ veroscript --cli-module ./my-cli-module.dll --my-option=value my-command arg
 veroscript --cli-module ./my-cli-module.dll my-command --help
 ```
 
+## 平行編譯與磁碟增量快取（`CORE-09`、`CORE-11`）
+
+以下選項適用於對非套件原始檔執行 `--check` 檢查：
+
+- `--compile-threads <n>`：控制多核心平行編譯執行緒上限（預設 `<= min(75% cores, 8)`，`<= 1` 或 WebAssembly 零開銷直走單執行緒路徑）。單執行緒與多執行緒產生的位元組碼與診斷順序保持 100% 決定性等價。
+- `--incremental-cache <dir>`：啟用本機 `VSIC v1` 磁碟增量快取（`mod_<sha256_24>.vsic`，預設 64 MiB 依 mtime 淘汰，暫存檔原子重新命名寫入），供跨行程增量檢查或編譯使用（如 `veroscript --check --incremental-cache <dir> main.vs`）。遇契約／版本不符、分片損毀、`Cacheable = false` 處理器、編譯警告或不可寫目錄時自動失效或靜默降級為記憶體編譯，不改變 `VSBC`、`.vsapp`/`.vslib` 或 C Interop ABI `0x102`。
+
+```sh
+veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs
+```
+
 <!-- docs-navigation -->
 
 ---

@@ -144,7 +144,7 @@ for (auto& [key, value] : scores)
 
 ## 이름과 호환성
 
-`optional`, `readonly`, `weak` 및 리플렉션 정보 유형은 엄격하게 예약된 내장 유형 이름입니다. 스크립트에서 다시 선언할 수 없습니다.
+`optional`, `weak`, `shared` 및 리플렉션 정보 유형은 엄격하게 예약된 내장 유형 이름이며 스크립트에서 다시 선언할 수 없습니다. `readonly`는 `readonly<T>` 제거 이후 마이그레이션 진단을 출력하기 위해서만 예약되어 있습니다.
 
 `pair<T, U>`와 `handle<T>`는 소프트 제네릭 내장 유형입니다. 컴파일러는 같은 이름과 같은 제네릭 인수 개수의 사용자 선언이 없을 때만 두 개의 형식 매개 변수를 가진 `pair`와 하나를 가진 `handle`을 제공합니다. 제네릭이 아닌 `pair` 또는 `handle`, 혹은 다른 개수의 선언은 해당 소프트 제네릭 형식과 공존할 수 있습니다.
 
@@ -159,12 +159,13 @@ for (auto& [key, value] : scores)
 
 스크립트 객체의 소멸이 시작되면 약한 참조 수명도 끝납니다. 소멸 중과 소멸 후 lock()은 null, expired()는 true를 반환합니다. 소멸자에서 this를 외부에 저장해도 객체가 되살아나지 않으며 이후 필드 및 메서드 접근은 거부됩니다. 호스트 객체는 기존 호스트 수명 계약을 따릅니다.
 
-## 0.5.1 소유권 및 `const` 규칙
+## 소유권 및 `const` 규칙
 
 - `shared<T>`와 `handle<T>`는 명시적 생성(`shared<T>(value)` / `handle<T>(...)`)만 허용합니다.
 - `get()`은 래핑된 구조체에 대한 실제 참조를 반환하며, `handle<T>` / `shared<T>`는 메서드를 직접 전달합니다.
+- 래퍼 값 바깥쪽 `const`(`const shared<C>`, `const optional<T>`, `const weak<T>`)는 래퍼 슬롯 자체를 고정(재바인딩 및 `reset()` 금지)하며, 안쪽 `const`(`shared<const C>`, `weak<const C>`)는 해당 래퍼를 통한 대상 수정을 금지합니다.
 - `weak<C>`에서 `weak<const C>`로의 확장이 지원되며, `const optional<T>` 및 `const weak<T>` 슬롯에서 `reset()`은 금지됩니다.
-- `readonly<T>`는 제거되었으며 2단계 `const`(`const T` / `weak<const C>`)로 대체됩니다.
+- `readonly<T>`는 제거되었으며 2단계 `const`(`const C`, `C const`, `const C const`, `shared<const C>`, `weak<const C>`)로 대체됩니다.
 
 <!-- docs-navigation -->
 

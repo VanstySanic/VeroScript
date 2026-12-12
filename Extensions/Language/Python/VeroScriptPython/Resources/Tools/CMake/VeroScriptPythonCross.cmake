@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 # Host interpreter discovery is deliberately separate from target SDK artifacts.
-find_package(Python3 3.13...<3.15 REQUIRED COMPONENTS Interpreter)
+find_package(Python3 3.13...<3.16 REQUIRED COMPONENTS Interpreter)
 set(VEROSCRIPT_PYTHON_TARGET_SDK "" CACHE FILEPATH "Target CPython SDK JSON descriptor")
 if(NOT VEROSCRIPT_PYTHON_TARGET_SDK)
 	message(FATAL_ERROR "Mobile Python requires VEROSCRIPT_PYTHON_TARGET_SDK; desktop headers cannot be used")

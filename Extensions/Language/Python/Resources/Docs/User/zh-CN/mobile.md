@@ -1,6 +1,6 @@
 # Android/iOS 中使用 Python
 
-使用与目标 CPython 次版本匹配的移动嵌入 SDK。Android 支持带 GIL 的 CPython 3.13/3.14 release、arm64-v8a/x86_64、API 26+；iOS 支持相同 Python 版本、iOS 15+、arm64 真机及 arm64/x86_64 模拟器。桌面 wheel 不能替代移动 SDK。应用负责提供 CPython 及其依赖。这些接入仍处于实验阶段，投入应用前须在模拟器／模拟环境及真机验证。
+使用与目标 CPython 次版本匹配的移动嵌入 SDK。Android 支持带 GIL 的 CPython 3.13/3.14/3.15 release、arm64-v8a/x86_64、API 26+；iOS 沿用同一 `3.13/3.14/3.15` 版本矩阵、iOS 15+、arm64 真机及 arm64/x86_64 模拟器（`MOBILE-04`）。桌面 wheel 不能替代移动 SDK，应用负责提供 CPython 及其依赖。交叉构建/打包校验、模拟器/仿真器运行与真机运行证据分开登记（`MOBILE-02`/`MOBILE-04`）；这些接入仍处于实验阶段，投入应用前须在目标模拟器与真机完成验证。
 
 Android 部署对应 slice 的 `jniLibs/<abi>/` 和目标 CPython 库，各原生依赖使用一个兼容的 `libc++_shared.so`。把 `python/veroscript/` 连同 `stdlib/`、`localization/`、`py.typed` 解包到应用自有目录。首次 import 前，将 `VEROSCRIPT_ANDROID_NATIVE_LIB_DIR` 设为已安装应用的绝对 `ApplicationInfo.nativeLibraryDir`，并把包含 `veroscript/` 的目录加入 `sys.path`。应用必须配置 JNI 库提取（`useLegacyPackaging = true`）；APK asset 名称不是原生库的文件路径。
 

@@ -24,7 +24,7 @@ C ABI 提供 `vs_interop_application_services_create/destroy`、`vs_interop_sess
 
 启动器至多委托一次，转发参数、输出和退出码；`--check` 不执行入口。单文件内容需在 Authenticode 签名前加入；其他平台封装由提供者负责。`VeroScriptSession::ReloadApplication` 同步暂存代码和内容环境，失败一起回滚；原生绑定目录改变时使用新的应用生命周期。取消不能强行中断阻塞的宿主回调。
 
-SDK 使用 `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
+SDK 使用 `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` 并链接 `VeroScript::VeroScriptApplication`；Build、PackageRuntime 和环境适配器分别导出。真实目标包含 Core 构建身份、OS、CPU、环境和 ABI，不能只按文件后缀判断平台。
 
 重新组装已签名应用时，必须显式指定新产物的签名策略。
 
@@ -50,6 +50,25 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 应用描述符中的 `requirements.coreVersion` 是数字组成的 `major.minor.patch` 字符串。Schema 只检查格式，应用加载器还要求该值与所用 Core 完全一致。应为目标 Core 重新构建应用，避免直接修改已有归档的版本字段。
 
 使用 `bundle.environment = {"mode": "external", "provision": "locked"}` 构建的桌面应用支持由 `VeroScriptApplication` 执行首次运行外置依赖锁定准备：热路径直接打开只读租约快照而无需获取准备锁；冷启动或恢复路径仅在应用私有独占准备锁保护下按锁定环境精确安装。
+
+## 外置锁定依赖运行与导出流程
+
+使用 `bundle.environment = {"mode": "external", "provision": "locked"}` 构建的桌面应用会在 open、prepare、reopen 以及引导器到 Runtime 移交全过程中严格绑定锁身份（`APP-01`）。
+
+- `--check` 与 `--no-install` 均为只读模式，绝不向 `--application-data-root` 写入内容；环境尚未准备时会直接返回非 0 且不创建数据根。
+- 首次冷启动会在可写的 `--application-data-root` 中按锁文件精确安装环境（随包离线归档可加 `--offline`）；后续暖启动直接复用只读租约快照，此时 `--check` 返回 `0`。
+- 不含安装能力的纯消费 Runtime 可通过导出依赖后手动锁定安装再运行：
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+
+# 纯消费 Runtime 手动导出与锁定安装：
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
 
 <!-- docs-navigation -->
 

@@ -201,7 +201,8 @@ namespace VeroScript
 		    std::vector<FBytecodeGlobalInitRange>* InitRanges,
 		    const std::vector<std::string>* LocalNames,
 		    std::vector<std::uint32_t>& PauseMarkers,
-		    std::vector<FBytecodePackageInitSegment>* Segments = nullptr)
+		    std::vector<FBytecodePackageInitSegment>* Segments = nullptr,
+		    std::vector<FBytecodeFunction::FLocalDebugInfo>* LocalDebugInfos = nullptr)
 		{
 			const std::size_t OldSize = Code.size();
 			if (OldSize == 0)
@@ -548,6 +549,21 @@ namespace VeroScript
 				}
 			}
 
+			if (LocalDebugInfos)
+			{
+				for (auto& LocalInfo : *LocalDebugInfos)
+				{
+					if (LocalInfo.StartOffset <= OldSize)
+					{
+						LocalInfo.StartOffset = OldToNew[LocalInfo.StartOffset];
+					}
+					if (LocalInfo.EndOffset <= OldSize)
+					{
+						LocalInfo.EndOffset = OldToNew[LocalInfo.EndOffset];
+					}
+				}
+			}
+
 			RemapInstructionMetadata(PauseMarkers, Segments, OldToNew);
 			Code = std::move(NewCode);
 			DebugLines = std::move(NewDebugLines);
@@ -567,7 +583,8 @@ namespace VeroScript
 		    std::vector<FDebugLine>& DebugLines,
 		    std::vector<FBytecodeGlobalInitRange>* InitRanges,
 		    std::vector<std::uint32_t>& PauseMarkers,
-		    std::vector<FBytecodePackageInitSegment>* Segments = nullptr)
+		    std::vector<FBytecodePackageInitSegment>* Segments = nullptr,
+		    std::vector<FBytecodeFunction::FLocalDebugInfo>* LocalDebugInfos = nullptr)
 		{
 			const std::size_t OldSize = Code.size();
 			if (OldSize == 0)
@@ -850,6 +867,21 @@ namespace VeroScript
 				}
 			}
 
+			if (LocalDebugInfos)
+			{
+				for (auto& LocalInfo : *LocalDebugInfos)
+				{
+					if (LocalInfo.StartOffset <= OldSize)
+					{
+						LocalInfo.StartOffset = OldToNew[LocalInfo.StartOffset];
+					}
+					if (LocalInfo.EndOffset <= OldSize)
+					{
+						LocalInfo.EndOffset = OldToNew[LocalInfo.EndOffset];
+					}
+				}
+			}
+
 			RemapInstructionMetadata(PauseMarkers, Segments, OldToNew);
 			Code = std::move(NewCode);
 			DebugLines = std::move(NewDebugLines);
@@ -873,7 +905,8 @@ namespace VeroScript
 		    Function.Code,
 		    Function.DebugLines,
 		    Ranges.empty() ? nullptr : &Ranges,
-		    &Function.LocalNames, Function.PauseMarkerOffsets);
+		    &Function.LocalNames, Function.PauseMarkerOffsets, nullptr,
+		    Function.LocalDebugInfos.empty() ? nullptr : &Function.LocalDebugInfos);
 		for (std::size_t Index = 0; Index < Function.LocalStaticInitializers.size(); ++Index)
 		{
 			auto& Initializer = Function.LocalStaticInitializers[Index];
@@ -915,7 +948,8 @@ namespace VeroScript
 					Ranges.push_back({Initializer.GlobalSlot, Initializer.BeginOffset, Initializer.ScopeEndOffset});
 				}
 				PeepholeInlineTrivialCalls(*Module, Function.Code, Function.DebugLines,
-				    Ranges.empty() ? nullptr : &Ranges, Function.PauseMarkerOffsets);
+				    Ranges.empty() ? nullptr : &Ranges, Function.PauseMarkerOffsets, nullptr,
+				    Function.LocalDebugInfos.empty() ? nullptr : &Function.LocalDebugInfos);
 				for (std::size_t Index = 0; Index < Function.LocalStaticInitializers.size(); ++Index)
 				{
 					auto& Initializer = Function.LocalStaticInitializers[Index];

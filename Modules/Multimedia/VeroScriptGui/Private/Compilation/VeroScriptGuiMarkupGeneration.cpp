@@ -822,6 +822,15 @@ namespace VeroScript::Gui
 			std::size_t Next = 0;
 			bool Failed = false;
 			std::set<std::string> Ids;
+			std::map<std::string, std::string> IdVariables;
+			struct FPendingScopeRef
+			{
+				std::string SourceVariable;
+				std::string Attribute;
+				std::string TargetId;
+				FMarkupLocation Location;
+			};
+			std::vector<FPendingScopeRef> PendingRefs;
 			const auto Fail = [&](const FMarkupLocation& Where, const std::string& Message)
 			{
 				Failed = true;
@@ -902,6 +911,30 @@ namespace VeroScript::Gui
 			const auto BindContext =
 			    bExternal ? "auto context=GetBindingContext();assert(context!=nullptr,\"GUI binding context is null\");"
 			              : std::string{};
+			const auto DerivesFrom = [&](const FGuiTypeSchema& Candidate, const std::string& TargetName)
+			{
+				std::set<std::string> Seen;
+				std::function<bool(const FGuiTypeSchema&)> Walk = [&](const FGuiTypeSchema& Current)
+				{
+					if (!Seen.insert(Current.CanonicalName).second)
+					{
+						return false;
+					}
+					if (GuiSourceType(Current.Name) == TargetName || Current.CanonicalName == TargetName)
+					{
+						return true;
+					}
+					for (const auto& Base : Current.Bases)
+					{
+						if (const auto* Parent = Schema->FindType(Base); Parent && Walk(*Parent))
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+				return Walk(Candidate);
+			};
 			std::function<void(const FMarkupElement&, const FGuiTypeSchema&, const std::string&)> Configure;
 			Configure = [&](const FMarkupElement& Element, const FGuiTypeSchema& Type, const std::string& Variable)
 			{
@@ -910,11 +943,29 @@ namespace VeroScript::Gui
 				    GuiQuote(Type.Name.substr(Separator == std::string::npos ? 0 : Separator + 1)) + ',' +
 				    GuiQuote(Type.Mark) + ");";
 				std::set<std::string> Properties, Events;
+				const FMarkupAttribute* ItemsBindAttr = nullptr;
+				const FMarkupAttribute* ItemTemplateAttr = nullptr;
+				const FMarkupAttribute* RowHeightAttr = nullptr;
+				const FMarkupAttribute* OverscanAttr = nullptr;
+				for (const auto& Attribute : Element.Attributes)
+				{
+					if (Attribute.Name == "bind:items") ItemsBindAttr = &Attribute;
+					else if (Attribute.Name == "item-template") ItemTemplateAttr = &Attribute;
+					else if (Attribute.Name == "row-height") RowHeightAttr = &Attribute;
+					else if (Attribute.Name == "overscan") OverscanAttr = &Attribute;
+				}
+				const bool bHasCollectionData = ItemsBindAttr || ItemTemplateAttr || RowHeightAttr || OverscanAttr;
 				for (const auto& Attribute : Element.Attributes)
 				{
 					if (Context.CheckCancelled)
 					{
 						Context.CheckCancelled();
+					}
+					if (bHasCollectionData &&
+					    (Attribute.Name == "bind:items" || Attribute.Name == "item-template" ||
+					        Attribute.Name == "row-height" || Attribute.Name == "overscan"))
+					{
+						continue;
 					}
 					if (Attribute.Name == "id")
 					{
@@ -922,12 +973,70 @@ namespace VeroScript::Gui
 						{
 							Fail(Attribute.Location, "gui.duplicate_scope_id: " + Attribute.Value);
 						}
+						if (!Attribute.Value.empty())
+						{
+							IdVariables[Attribute.Value] = Variable;
+						}
 						Code += Variable + ".SetId(" + GuiQuote(Attribute.Value) + ");";
 						continue;
 					}
 					if (Attribute.Name == "class")
 					{
 						Code += Variable + ".SetClasses(" + GuiQuote(Attribute.Value) + ");";
+						continue;
+					}
+					if (Attribute.Name == "description")
+					{
+						Code += Variable + ".SetDescription(" + GuiQuote(Attribute.Value) + ");";
+						continue;
+					}
+					if (Attribute.Name == "tab-index")
+					{
+						std::int32_t TabIdx = 0;
+						const auto Parsed = std::from_chars(
+						    Attribute.Value.data(), Attribute.Value.data() + Attribute.Value.size(), TabIdx);
+						if (Parsed.ec != std::errc{} || Parsed.ptr != Attribute.Value.data() + Attribute.Value.size())
+						{
+							Fail(Attribute.Location, "gui.invalid_tab_index: " + Attribute.Value);
+						}
+						else
+						{
+							Code += Variable + ".SetTabIndex(" + std::to_string(TabIdx) + ");";
+						}
+						continue;
+					}
+					if (Attribute.Name == "column-span" || Attribute.Name == "row-span")
+					{
+						std::int64_t SpanVal = 0;
+						const auto Parsed = std::from_chars(
+						    Attribute.Value.data(), Attribute.Value.data() + Attribute.Value.size(), SpanVal);
+						if (Parsed.ec != std::errc{} || Parsed.ptr != Attribute.Value.data() + Attribute.Value.size() ||
+						    SpanVal < 1 || SpanVal > 64)
+						{
+							Fail(Attribute.Location, "gui.invalid_grid_span: " + Attribute.Value);
+						}
+						else if (Attribute.Name == "column-span")
+						{
+							Code += Variable + ".SetGridSpan(" + std::to_string(SpanVal) + "i64, 1i64);";
+						}
+						else
+						{
+							Code += Variable + ".SetGridSpan(1i64, " + std::to_string(SpanVal) + "i64);";
+						}
+						continue;
+					}
+					if (Attribute.Name == "label-for" || Attribute.Name == "context-menu" ||
+					    Attribute.Name == "initial-focus" || Attribute.Name == "default-action" ||
+					    Attribute.Name == "cancel-action")
+					{
+						if (Attribute.Value.empty())
+						{
+							Fail(Attribute.Location, "gui.invalid_scope_reference: " + Attribute.Name + " requires a non-empty id");
+						}
+						else
+						{
+							PendingRefs.push_back({Variable, Attribute.Name, Attribute.Value, Attribute.Location});
+						}
 						continue;
 					}
 					const auto Colon = Attribute.Name.find(':');
@@ -1226,6 +1335,155 @@ namespace VeroScript::Gui
 					    ">();}return context." + Entry + "(self);});" + Variable + ".Set" + Property->Name +
 					    "(binding" + Index + ");";
 				}
+				if (bHasCollectionData)
+				{
+					const auto& PrimaryAttr = ItemsBindAttr ? *ItemsBindAttr
+					    : ItemTemplateAttr                  ? *ItemTemplateAttr
+					    : RowHeightAttr                     ? *RowHeightAttr
+					                                        : *OverscanAttr;
+					if (!DerivesFrom(Type, "VS::Gui::Internal::SelectionView"))
+					{
+						Fail(PrimaryAttr.Location, "gui.collection_data_requires_selection_view");
+					}
+					else
+					{
+						const FGuiTypeSchema* TemplateType = nullptr;
+						if (ItemTemplateAttr)
+						{
+							std::string TemplateErr;
+							TemplateType = Schema->FindWidget(TrimMarkup(ItemTemplateAttr->Value), TemplateErr);
+							if (!TemplateType || !DerivesFrom(*TemplateType, "VS::Gui::CollectionItem"))
+							{
+								Fail(ItemTemplateAttr->Location,
+								    "gui.invalid_item_template: " + ItemTemplateAttr->Value);
+								TemplateType = nullptr;
+							}
+						}
+						double RowHeightVal = 28.0;
+						if (RowHeightAttr)
+						{
+							const auto Parsed = FloatParsingDetail::FromCharsDecimal(RowHeightAttr->Value, RowHeightVal);
+							if (Parsed.ec != std::errc{} ||
+							    Parsed.ptr != RowHeightAttr->Value.data() + RowHeightAttr->Value.size() ||
+							    !std::isfinite(RowHeightVal) || RowHeightVal <= 0.0 || RowHeightVal > 16777216.0)
+							{
+								Fail(RowHeightAttr->Location, "gui.invalid_row_height: " + RowHeightAttr->Value);
+							}
+						}
+						std::int64_t OverscanVal = 2;
+						if (OverscanAttr)
+						{
+							const auto Parsed = std::from_chars(OverscanAttr->Value.data(),
+							    OverscanAttr->Value.data() + OverscanAttr->Value.size(), OverscanVal);
+							if (Parsed.ec != std::errc{} ||
+							    Parsed.ptr != OverscanAttr->Value.data() + OverscanAttr->Value.size() ||
+							    OverscanVal < 0 || OverscanVal > 256)
+							{
+								Fail(OverscanAttr->Location, "gui.invalid_overscan: " + OverscanAttr->Value);
+							}
+						}
+						if (ItemsBindAttr)
+						{
+							for (const auto& Child : Element.Children)
+							{
+								std::string ChildErr;
+								const auto* ChildType = Schema->FindWidget(Child.Name, ChildErr);
+								if (!ChildType || !DerivesFrom(*ChildType, "VS::Gui::TableColumn"))
+								{
+									Fail(Child.Location, "gui.collection_items_conflicts_with_children");
+									break;
+								}
+							}
+							bRetainPageState = true;
+							bSynchronizePageState = true;
+							auto Text = TrimMarkup(ItemsBindAttr->Value);
+							const bool bExpr = IsMarkupExpression(Text);
+							if (bExpr)
+							{
+								Text = TrimMarkup(std::string_view(Text).substr(1, Text.size() - 2));
+							}
+							std::vector<FMarkupTextSpan> ExprSpans;
+							const auto OriginalText = Text;
+							if (bExpr)
+							{
+								FMarkupExpression Expression;
+								Expression.Text = Text;
+								Expression.Location = ItemsBindAttr->ValueLocation;
+								Expression.bCode = true;
+								std::string RewriteErr, Rewritten;
+								if (RewriteMarkupExpression(
+								        Expression, bExternal, ContextMembers, Rewritten, RewriteErr, &ExprSpans))
+								{
+									Text = std::move(Rewritten);
+								}
+								else if (RewriteErr.rfind("gui.", 0) == 0)
+								{
+									Fail(ItemsBindAttr->ValueLocation, RewriteErr);
+								}
+								else
+								{
+									ExprSpans = {{0, Text.size(), 0}};
+								}
+							}
+							else
+							{
+								const auto* Getter = Method(Text,
+								    [&](const FGuiMethodSchema& Candidate)
+								{
+									return Candidate.Parameters.empty() &&
+									    GuiSourceType(Candidate.ReturnType) == "array<string>";
+								});
+								if (!Getter)
+								{
+									Fail(ItemsBindAttr->Location, "gui.getter_method_required: " + Text);
+								}
+								else
+								{
+									Text = BindingPrefix + Getter->Name + "()";
+								}
+							}
+							const auto Index = std::to_string(Next++);
+							const auto Entry = "VsguiMarkupItems" + Index;
+							const auto EntryPrefix = "public: array<string> " + Entry + '(' +
+							    GuiSourceType(Type.Name) + " self){auto elements=" + Elements + ";" + BindContext +
+							    "return ";
+							std::vector<FSourceDocument::FMapping> Mapping;
+							if (bExpr)
+							{
+								const auto InputOffset = ItemsBindAttr->Value.find(OriginalText);
+								for (const auto& Span : ExprSpans)
+								{
+									auto Part = CopiedMappings(Input, EntryPrefix.size() + Span.Begin,
+									    InputOffset + Span.SourceBegin, Span.End - Span.Begin,
+									    ItemsBindAttr->ValueSpans);
+									Mapping.insert(Mapping.end(), std::make_move_iterator(Part.begin()),
+									    std::make_move_iterator(Part.end()));
+								}
+							}
+							GuiSubmitMembers(Context, Output, Owner->DeclarationId, EntryPrefix + Text + ";}",
+							    Position(ItemsBindAttr->Location), Mapping);
+							std::ostringstream RowHeightStream;
+							RowHeightStream.precision(17);
+							RowHeightStream << RowHeightVal;
+							const std::string TemplateCpp = TemplateType ? GuiSourceType(TemplateType->Name) : "VS::Gui::ListItem";
+							const std::string RowFactory = TemplateType
+							    ? "[](string key,VS::Gui::CollectionItem previous)->VS::Gui::CollectionItem{" +
+							        TemplateCpp + " row=nullptr;if(previous!=nullptr){row=cast<" + TemplateCpp +
+							        ">(previous);}else{row=" + TemplateCpp + "::Create();}row.SetKey(key);return row;}"
+							    : "[](string key,VS::Gui::CollectionItem previous)->VS::Gui::CollectionItem{"
+							      "VS::Gui::ListItem row=nullptr;if(previous!=nullptr){row=cast<VS::Gui::ListItem>(previous);}"
+							      "else{row=VS::Gui::ListItem::Create();}row.SetKey(key);row.SetText(key);return row;}";
+							Code += "weak<" + GuiSourceType(Input.Name) + "> state" + Index + "=weak<" +
+							    GuiSourceType(Input.Name) + ">(this);weak<" + GuiSourceType(Type.Name) + "> target" +
+							    Index + "=weak<" + GuiSourceType(Type.Name) + ">(" + Variable + ");" + Variable +
+							    ".BindVirtualData([state" + Index + ",target" + Index +
+							    "]()->array<string>{auto context=state" + Index + ".lock();auto self=target" + Index +
+							    ".lock();if(context==nullptr||self==nullptr){return array<string>();}return context." +
+							    Entry + "(self);}," + RowHeightStream.str() + "," + std::to_string(OverscanVal) +
+							    "i64," + RowFactory + ");";
+						}
+					}
+				}
 			};
 			std::function<std::string(const FMarkupElement&)> Node;
 			Node = [&](const FMarkupElement& Element) -> std::string
@@ -1302,6 +1560,36 @@ namespace VeroScript::Gui
 				}
 			}
 			Code += Root + (Input.Unit.bComponent ? ".AddInternalChildren(content);" : ".SetChildren(content);");
+			for (const auto& Ref : PendingRefs)
+			{
+				const auto Found = IdVariables.find(Ref.TargetId);
+				if (Found == IdVariables.end())
+				{
+					Fail(Ref.Location, "gui.unknown_scope_reference: " + Ref.Attribute + " references unknown id: " + Ref.TargetId);
+					continue;
+				}
+				if (Ref.Attribute == "label-for")
+				{
+					Code += Ref.SourceVariable + ".SetLabelFor(" + GuiQuote(Ref.TargetId) + ");";
+					Code += Ref.SourceVariable + ".SetLabelTarget(" + Found->second + ");";
+				}
+				else if (Ref.Attribute == "context-menu")
+				{
+					Code += Ref.SourceVariable + ".SetContextMenu(" + Found->second + ");";
+				}
+				else if (Ref.Attribute == "initial-focus")
+				{
+					Code += Ref.SourceVariable + ".SetInitialFocus(" + Found->second + ");";
+				}
+				else if (Ref.Attribute == "default-action")
+				{
+					Code += Ref.SourceVariable + ".SetDefaultAction(" + Found->second + ");";
+				}
+				else if (Ref.Attribute == "cancel-action")
+				{
+					Code += Ref.SourceVariable + ".SetCancelAction(" + Found->second + ");";
+				}
+			}
 			for (const auto& Sheet : Input.Unit.Styles)
 			{
 				Code += Root + ".__GetNativeHandle().AttachStyleSheet(" + Scope + ',' +

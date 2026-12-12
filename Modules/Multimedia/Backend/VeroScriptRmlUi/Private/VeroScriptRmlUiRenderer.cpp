@@ -109,12 +109,25 @@ namespace VeroScript::RmlUi
 		if (Texture)
 		{
 			const auto TextureIt = Textures.find(Texture);
-			if (TextureIt == Textures.end())
+			if (TextureIt != Textures.end())
 			{
-				Fail("rmlui.unknown_texture");
-				return;
+				Image = TextureIt->second;
 			}
-			Image = TextureIt->second;
+			else
+			{
+				const auto BorrowedIt = BorrowedTextures.find(Texture);
+				if (BorrowedIt == BorrowedTextures.end())
+				{
+					Fail("rmlui.unknown_texture");
+					return;
+				}
+				if (!BorrowedIt->second || !BorrowedIt->second->IsOpen())
+				{
+					Fail("rmlui.external_texture_closed");
+					return;
+				}
+				Image = BorrowedIt->second;
+			}
 		}
 		auto Matrix = Transform;
 		for (std::size_t Row = 0; Row < 4; ++Row)
@@ -249,6 +262,11 @@ namespace VeroScript::RmlUi
 
 	void FRenderer::ReleaseTexture(Rml::TextureHandle Texture)
 	{
+		AnimatedTextures.erase(Texture);
+		if (BorrowedTextures.erase(Texture))
+		{
+			return;
+		}
 		if (MetadataTextures.erase(Texture))
 		{
 			return;
@@ -747,6 +765,8 @@ namespace VeroScript::RmlUi
 		GeometrySources.clear();
 		Filters.clear();
 		FilterTextures.clear();
+		AnimatedTextures.clear();
+		BorrowedTextures.clear();
 		MetadataTextures.clear();
 		if (!Composition.Close(Error))
 		{
@@ -804,6 +824,73 @@ namespace VeroScript::RmlUi
 			return false;
 		}
 		Options.ReadResource = std::move(Reader);
+		return true;
+	}
+
+	bool FRenderer::SwitchResourceReader(Gui::FResourceReader Reader, bool bInvalidateCachedResources, std::string& Error)
+	{
+		if (!bInvalidateCachedResources)
+		{
+			return SetResourceReader(std::move(Reader), Error);
+		}
+		Error.clear();
+		Options.ReadResource = std::move(Reader);
+		ResourceFailures.clear();
+		return true;
+	}
+
+	bool FRenderer::HasPendingAnimatedImages() const noexcept
+	{
+		for (const auto& [Handle, Player] : AnimatedTextures)
+		{
+			if (Player.NeedsFrameAdvance())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool FRenderer::UpdateAnimatedTextures(double ElapsedSeconds, bool& bAnyChanged, std::string& Error)
+	{
+		Error.clear();
+		bAnyChanged = false;
+		for (auto& [Handle, Player] : AnimatedTextures)
+		{
+			bool bChanged = false;
+			if (!Player.Advance(ElapsedSeconds, bChanged, Error))
+			{
+				return false;
+			}
+			if (!bChanged)
+			{
+				continue;
+			}
+			bAnyChanged = true;
+			if (!CanRender() || !Options.Device)
+			{
+				continue;
+			}
+			const auto TexIt = Textures.find(Handle);
+			const auto* Frame = Player.GetCurrentFrame();
+			if (TexIt == Textures.end() || !TexIt->second || !Frame)
+			{
+				continue;
+			}
+			std::vector<std::uint8_t> Premul = Frame->Rgba;
+			for (std::size_t I = 0; I + 3 < Premul.size(); I += 4)
+			{
+				for (std::size_t C = 0; C < 3; ++C)
+				{
+					Premul[I + C] =
+					    static_cast<std::uint8_t>((static_cast<unsigned>(Premul[I + C]) * Premul[I + 3] + 127) / 255);
+				}
+			}
+			if (!Options.Device->UpdateTexture(TexIt->second, 0, 0, Player.GetWidth(), Player.GetHeight(), Premul, Error))
+			{
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -875,6 +962,41 @@ namespace VeroScript::RmlUi
 			return 0;
 		}
 		bool Decoded = false;
+		std::optional<Image::FDecodedAnimatedImage> AnimatedDecoded;
+		const auto TryDecodeWithService = [&]() -> bool
+		{
+			if (!Options.Images)
+			{
+				Failure = "rmlui.image_service_required";
+				return false;
+			}
+			const bool bLooksGif = Bytes.size() >= 6 && Bytes[0] == 'G' && Bytes[1] == 'I' && Bytes[2] == 'F' && Bytes[3] == '8';
+			if (bLooksGif)
+			{
+				Image::FDecodedAnimatedImage Anim;
+				if (Options.Images->DecodeAnimated(Bytes, Anim, Failure) && !Anim.Frames.empty())
+				{
+					W = Anim.Width;
+					H = Anim.Height;
+					Pixels = Anim.Frames.front().Rgba;
+					if (Anim.bAnimated && Anim.Frames.size() > 1)
+					{
+						AnimatedDecoded = std::move(Anim);
+					}
+					return true;
+				}
+				return false;
+			}
+			Gui::FDecodedImage DecodedImage;
+			if (!Options.Images->Decode(Bytes, DecodedImage, Failure))
+			{
+				return false;
+			}
+			W = DecodedImage.Width;
+			H = DecodedImage.Height;
+			Pixels = std::move(DecodedImage.Rgba);
+			return true;
+		};
 		if (Options.DecodeImage)
 		{
 			Gui::FDecodedImage Result;
@@ -884,30 +1006,20 @@ namespace VeroScript::RmlUi
 			Pixels = std::move(Result.Rgba);
 			if (!Decoded && Failure.empty())
 			{
-				Gui::FDecodedImage DecodedImage;
-				if (!Options.Images)
+				Decoded = TryDecodeWithService();
+				if (!Decoded && !Options.Images)
 				{
-					Failure = "rmlui.image_service_required";
 					return 0;
 				}
-				Decoded = Options.Images->Decode(Bytes, DecodedImage, Failure);
-				W = DecodedImage.Width;
-				H = DecodedImage.Height;
-				Pixels = std::move(DecodedImage.Rgba);
 			}
 		}
 		else
 		{
-			Gui::FDecodedImage DecodedImage;
-			if (!Options.Images)
+			Decoded = TryDecodeWithService();
+			if (!Decoded && !Options.Images)
 			{
-				Failure = "rmlui.image_service_required";
 				return 0;
 			}
-			Decoded = Options.Images->Decode(Bytes, DecodedImage, Failure);
-			W = DecodedImage.Width;
-			H = DecodedImage.Height;
-			Pixels = std::move(DecodedImage.Rgba);
 		}
 		if (!Decoded || W < 1 || H < 1 || W > 16384 || H > 16384 ||
 		    static_cast<std::uint64_t>(W) * H > 16 * 1024 * 1024 ||
@@ -923,6 +1035,15 @@ namespace VeroScript::RmlUi
 		{
 			const auto Handle = NextHandle++;
 			MetadataTextures.insert(Handle);
+			if (AnimatedDecoded)
+			{
+				Gui::FAnimatedImagePlayer Player;
+				std::string AnimErr;
+				if (Player.Load(std::move(*AnimatedDecoded), {}, AnimErr))
+				{
+					AnimatedTextures.emplace(Handle, std::move(Player));
+				}
+			}
 			Dimensions = {W, H};
 			return Handle;
 		}
@@ -937,6 +1058,15 @@ namespace VeroScript::RmlUi
 		const auto Handle = GenerateTexture({Pixels.data(), Pixels.size()}, {W, H});
 		if (Handle)
 		{
+			if (AnimatedDecoded)
+			{
+				Gui::FAnimatedImagePlayer Player;
+				std::string AnimErr;
+				if (Player.Load(std::move(*AnimatedDecoded), {}, AnimErr))
+				{
+					AnimatedTextures.emplace(Handle, std::move(Player));
+				}
+			}
 			Dimensions = {W, H};
 		}
 		return Handle;

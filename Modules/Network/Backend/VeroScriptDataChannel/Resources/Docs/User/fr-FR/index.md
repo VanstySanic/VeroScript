@@ -16,7 +16,7 @@ Le fournisseur accepte un serveur STUN et deux serveurs TURN au plus. TURN sur T
 
 Interrogez `path()` après établissement de la connexion. La valeur `1` indique un chemin direct, y compris un chemin découvert avec STUN. La valeur `2` indique un chemin relayé et `0` un chemin inconnu. Le [guide P2P](../../../../../../VeroScriptP2P/Resources/Docs/User/fr-FR/index.md) décrit le rétablissement de la connexion et la gestion de la capacité d’envoi.
 
-P2P et DataChannel sont des paquets pour ordinateurs de bureau. Les tests des modules natifs et des programmes utilisant le SDK ont été exécutés sous Windows x64, Windows x86 via WoW64, AlmaLinux 9.6 x64 sous WSL et macOS x64 (Intel). Les paquets candidats Windows x64 et x86 ont aussi passé les tests d’installation, de CLI et de LSP. Pour Windows ARM64, la compilation croisée, l’édition de liens avec le SDK et la vérification de son archive ont réussi. Les essais d’exécution sur Windows ARM64, sur Apple Silicon et sur les autres architectures de bureau restent à faire. Les tests STUN et TURN ont utilisé des services locaux. Le déploiement derrière un NAT sur Internet reste à vérifier. Ces résultats s’appliquent aux builds effectivement testés.
+P2P et DataChannel sont distribués comme paquets de bureau, avec des SDK mobiles optionnels pour Android et iOS disponibles en 0.6.1 (voir ci-dessous). Les tests des modules natifs et des programmes utilisant le SDK ont été exécutés sous Windows x64, Windows x86 via WoW64, AlmaLinux 9.6 x64 sous WSL et macOS x64 (Intel). Les paquets candidats Windows x64 et x86 ont aussi passé les tests d’installation, de CLI et de LSP. Pour Windows ARM64, la compilation croisée, l’édition de liens avec le SDK et la vérification de son archive ont réussi. Les essais d’exécution sur Windows ARM64, sur Apple Silicon et sur les autres architectures de bureau restent à faire. Les tests STUN et TURN ont utilisé des services locaux. Le déploiement derrière un NAT sur Internet reste à vérifier. Ces résultats s’appliquent aux builds effectivement testés.
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 La cible CMake fournit la dépendance au SDK P2P. Au déploiement, rendez la bibliothèque partagée DataChannel et ses dépendances d’exécution accessibles au processus. Les composants de liaison script ne sont requis que si l’hôte charge également ces liaisons.
+
+## Disponibilité du SDK mobile optionnel (0.6.1)
+
+DataChannel est également disponible en tant que SDK mobile optionnel pour Android et iOS (`MOBILE-01`, désactivé par défaut dans les SDK mobiles de base), incluant les ABI Android 16 Kio et les tranches appareil/simulateur iOS.
 
 <!-- docs-navigation -->
 

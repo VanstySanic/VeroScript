@@ -45,7 +45,8 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		string transactionId,
 		string operation,
 		IReadOnlyList<InstallerTransactionComponent> components,
-		CancellationToken cancellationToken, Func<Task>? validateUnderLock = null, IPathIntegration? pathIntegration = null)
+		CancellationToken cancellationToken, Func<Task>? validateUnderLock = null, IPathIntegration? pathIntegration = null,
+		string? unixProfileHint = null)
 	{
 		if (!Guid.TryParseExact(transactionId, "N", out _)
 			|| operation is not ("install" or "uninstall")
@@ -73,7 +74,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		};
 		Validate(journal);
 		var journalPaths = GetJournalPaths(journal);
-		var lockPaths = GetLockPaths(journal, pathIntegration);
+		var lockPaths = GetLockPaths(journal, pathIntegration, unixProfileHint);
 		var lockStreams = AcquireLocks(lockPaths);
 		try
 		{
@@ -125,6 +126,21 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		FileAssociationRegistration.ValidateChange(change);
 		Journal.FileAssociations = change;
 		await SaveAsync(cancellationToken);
+	}
+
+	internal async Task ApplyUnixPathAsync(
+		UnixShellPathIntegration integration,
+		UnixPathChange change,
+		CancellationToken cancellationToken)
+	{
+		change.Validate();
+		Journal.UnixPath = change;
+		await SaveAsync(cancellationToken);
+		cancellationToken.ThrowIfCancellationRequested();
+		var appliedSha = await integration.ApplyChangeUnlockedAsync(change, cancellationToken);
+		change.Applied = true;
+		change.AppliedSha256 = appliedSha;
+		await SaveAsync(CancellationToken.None);
 	}
 
 	internal async Task ApplyWindowsPathAsync(WindowsPathIntegration integration, WindowsPathChange change,
@@ -793,6 +809,20 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		{
 			if (journal.WindowsPath is { } change && journal.WindowsPathApplied == true) windowsPath.Undo(change);
 		}
+		else if (pathIntegration is UnixShellPathIntegration unixPath)
+		{
+			if (journal.UnixPath is { } unixChange)
+			{
+				await unixPath.UndoChangeUnlockedAsync(unixChange, CancellationToken.None);
+			}
+			else if (journal.RemovedPathEntry is not null || journal.AddedPathEntry is not null)
+			{
+				// Legacy journal without recorded target profile or pre-write ownership:
+				// retain the shell profile untouched and report the uncertain ownership.
+				throw new IOException(
+					"Cannot safely recover legacy Unix PATH transaction without a recorded target shell profile; the shell profile was left unchanged.");
+			}
+		}
 		else
 		{
 			if (journal.RemovedPathEntry is not null)
@@ -1048,10 +1078,33 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		.Select(parent => Path.Combine(parent, $".veroscript-transaction-{journal.TransactionId}.json"))
 		.ToArray();
 
-	private static IEnumerable<string> GetLockPaths(TransactionJournal journal, IPathIntegration? pathIntegration)
+	private static IEnumerable<string> GetLockPaths(
+		TransactionJournal journal,
+		IPathIntegration? pathIntegration,
+		string? unixProfileHint = null)
 	{
 		if (OperatingSystem.IsWindows() && pathIntegration is WindowsPathIntegration windowsPath)
 			yield return windowsPath.LockPath;
+		else if (pathIntegration is UnixShellPathIntegration unixPath)
+		{
+			var locks = new HashSet<string>(TransactionPathComparer);
+			if (journal.UnixPath?.TargetProfilePath is { Length: > 0 } recordedProfile)
+			{
+				locks.Add(unixPath.GetProfileLockPath(recordedProfile));
+			}
+			if (!string.IsNullOrWhiteSpace(unixProfileHint))
+			{
+				locks.Add(unixPath.GetProfileLockPath(unixProfileHint));
+			}
+			if (locks.Count == 0)
+			{
+				locks.Add(unixPath.GetProfileLockPath());
+			}
+			foreach (var profileLock in locks.OrderBy(p => p, TransactionPathComparer))
+			{
+				yield return profileLock;
+			}
+		}
 		foreach (var journalPath in GetJournalPaths(journal))
 			yield return Path.Combine(Path.GetDirectoryName(journalPath)!, ".veroscript-installer.lock");
 	}
@@ -1133,6 +1186,7 @@ internal sealed partial class InstallerTransaction : IAsyncDisposable
 		public string? RemovedPathEntry { get; set; }
 		public WindowsPathChange? WindowsPath { get; set; }
 		public bool? WindowsPathApplied { get; set; }
+		public UnixPathChange? UnixPath { get; set; }
 		public int[]? RollbackCleanupStages { get; set; }
 		public FileAssociationChange? FileAssociations { get; set; }
 		public InstalledApplicationChange? InstalledApplication { get; set; }

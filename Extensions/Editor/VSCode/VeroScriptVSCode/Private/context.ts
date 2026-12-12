@@ -3,7 +3,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { AnalysisSettings, compileFields, CompileOptions, containsPath, readAnalysisSettings, readRuntimeSettings, readSettings, RuntimeSettings, Settings } from './configuration';
+import { AnalysisSettings, compileFields, CompileOptions, ConfigurationError, containsPath, readAnalysisSettings, readRuntimeSettings, readSettings, RuntimeSettings, Settings } from './configuration';
 import { Runtime, RuntimeResolutionError, RuntimeResolver } from './runtime';
 
 export interface SourceContext {
@@ -58,12 +58,26 @@ export function locale(): string {
 	}
 }
 
+function isSameLocalFile(left: string, right: string): boolean {
+	const resolvedLeft = path.resolve(left);
+	const resolvedRight = path.resolve(right);
+	return process.platform === 'win32'
+		? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
+		: resolvedLeft === resolvedRight;
+}
+
 export function participating(document: vscode.TextDocument, context: SourceContext, options: CompileOptions): boolean {
-	if (document.uri.scheme !== 'file' || document.languageId !== 'veroscript') return false;
+	if (document.uri.scheme !== 'file') return false;
 	const file = document.uri.fsPath;
-	return file === context.uri.fsPath || containsPath(context.base, file)
+	if (context.uri.scheme === 'file'
+		&& path.extname(context.uri.fsPath).toLowerCase() === '.vs'
+		&& isSameLocalFile(file, context.uri.fsPath)) {
+		return true;
+	}
+	if (document.languageId !== 'veroscript') return false;
+	return isSameLocalFile(file, context.uri.fsPath) || containsPath(context.base, file)
 		|| [...options.importPaths, ...options.stdlibSearchPaths].some(directory => containsPath(directory, file))
-		|| options.implicitImportPaths.some(imported => path.relative(imported, file) === '');
+		|| options.implicitImportPaths.some(imported => isSameLocalFile(imported, file));
 }
 
 export async function saveDocuments(context: SourceContext, options: CompileOptions): Promise<boolean> {
@@ -91,6 +105,46 @@ export class RuntimeSelectionError extends Error {
 	constructor(failure: RuntimeResolutionError, readonly uri?: vscode.Uri) {
 		super(runtimeSelectionMessage(failure));
 	}
+}
+
+function localizeConfigurationError(error: ConfigurationError): string {
+	switch (error.code) {
+		case 'expectedStringWithoutNul':
+			return vscode.l10n.t('{0}: expected a string without NUL.', error.args[0] ?? '');
+		case 'expectedStringArray':
+			return vscode.l10n.t('{0}: expected an array of strings.', error.args[0] ?? '');
+		case 'expectedBoolean':
+			return vscode.l10n.t('{0}: expected a boolean.', error.args[0] ?? '');
+		case 'unresolvedVariable':
+			return vscode.l10n.t('Unresolved variable: {0}', error.args[0] ?? '');
+		case 'emptyPath':
+			return vscode.l10n.t('A path must not be empty.');
+		case 'expectedEnvObject':
+			return vscode.l10n.t('env: expected an object of strings.');
+		case 'invalidEnvName':
+			return vscode.l10n.t('Invalid environment variable name.');
+		case 'reservedEnvVariable':
+			return vscode.l10n.t('Use VeroScript path settings instead of {0}.', error.args[0] ?? '');
+		case 'expectedMacroArray':
+			return vscode.l10n.t('predefinedMacros: expected an array.');
+		case 'invalidMacro':
+			return vscode.l10n.t('Invalid predefined macro.');
+		case 'invalidOrDuplicateMacro':
+			return vscode.l10n.t('Invalid or duplicate predefined macro: {0}', error.args[0] ?? '');
+		case 'invalidBackend':
+			return vscode.l10n.t('backend: expected vm, mixed or jit.');
+		case 'workspaceFolderRequired':
+			return vscode.l10n.t('workspaceFolder requires an owning workspace folder.');
+		case 'expectedIntegerInRange':
+			return vscode.l10n.t('{0}: expected an integer in {1}..{2}.', error.args[0] ?? '', error.args[1] ?? '', error.args[2] ?? '');
+	}
+}
+
+export function localizeUserError(error: unknown): string {
+	if (error instanceof ConfigurationError) {
+		return localizeConfigurationError(error);
+	}
+	return error instanceof Error ? error.message : String(error);
 }
 
 export class Services {
@@ -154,7 +208,7 @@ export class Services {
 
 	report(error: unknown): void {
 		if (this.reportRuntimeError(error)) return;
-		const message = error instanceof Error ? error.message : String(error);
+		const message = localizeUserError(error);
 		this.output.error(message);
 		void vscode.window.showErrorMessage(vscode.l10n.t('VeroScript: {0}', message));
 	}

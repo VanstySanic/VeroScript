@@ -86,26 +86,41 @@ namespace VeroScript::Gui
 						}
 						if (Declaration.Name.compare(0, 2, "--") != 0)
 						{
-							EProperty Property;
-							FPropertyValue Parsed;
-							std::string Error;
-							const bool Known = FindMarkupProperty(Declaration.Name, Property, true, Error);
-							if (!Known && bValidateProperties)
+							if (Declaration.Name == "transition")
 							{
-								return MarkupFail(Diagnostic, Declaration.Location, Error);
-							}
-							if (Known && Declaration.Value.find("var(") == std::string::npos)
-							{
-								if (ParseMarkupProperty(Declaration.Name, Declaration.Value, Property, Parsed, true, Error))
+								if (Declaration.Value.find("var(") == std::string::npos)
 								{
-									if (Property != EProperty::BackgroundImage && Property != EProperty::MaskImage)
+									std::vector<FStyleTransition> ParsedTransitions;
+									std::string Error;
+									if (!ParseStyleTransitions(Declaration.Value, ParsedTransitions, Error))
 									{
-										Declaration.Literal = std::make_pair(Property, std::move(Parsed));
+										return MarkupFail(Diagnostic, Declaration.Location, Error);
 									}
 								}
-								else if (bValidateProperties)
+							}
+							else
+							{
+								EProperty Property;
+								FPropertyValue Parsed;
+								std::string Error;
+								const bool Known = FindMarkupProperty(Declaration.Name, Property, true, Error);
+								if (!Known && bValidateProperties)
 								{
 									return MarkupFail(Diagnostic, Declaration.Location, Error);
+								}
+								if (Known && Declaration.Value.find("var(") == std::string::npos)
+								{
+									if (ParseMarkupProperty(Declaration.Name, Declaration.Value, Property, Parsed, true, Error))
+									{
+										if (Property != EProperty::BackgroundImage && Property != EProperty::MaskImage)
+										{
+											Declaration.Literal = std::make_pair(Property, std::move(Parsed));
+										}
+									}
+									else if (bValidateProperties)
+									{
+										return MarkupFail(Diagnostic, Declaration.Location, Error);
+									}
 								}
 							}
 						}

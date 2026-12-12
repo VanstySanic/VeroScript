@@ -4,7 +4,7 @@
 
 本页面向使用 `Extensions/Language/Python/Resources/Tools/Mobile` 构建与发布 Python 移动包的维护者。必须显式提供目标 CPython SDK；宿主解释器与桌面／macOS 二进制不能替代目标资源。在新目录构建，校验完整文件清单，并收集目标平台验收证据后再发布稳定版本。
 
-Python：宿主 CPython 与目标 major/minor 相同，使用 CMake 3.25+、Android NDK/Ninja 或 macOS/完整 Xcode。目标为带 GIL 的 CPython 3.13/3.14 release，每个 minor 独立打包，所有 slice 的完整版本相同；拒绝 debug/free-threaded。SDK 描述符的相对路径必须留在自身目录，字段为 `schemaVersion`、`platform`、`architecture`、`variant`、`minimumVersion`、`includeDirectory`、`library`、`sysconfigData`。检查器读取目标头文件，通过 AST 读取字面量 `build_time_vars`，不执行目标解释器；检查平台、架构、最低 OS、Python ABI 及 iOS install name。Android 必须有 arm64-v8a/x86_64（API 26），iOS 必须有 arm64 真机与 arm64/x86_64 模拟器（15.0）。
+Python：宿主 CPython 与目标 major/minor 相同，使用 CMake 3.25+、Android NDK/Ninja 或 macOS/完整 Xcode。目标为带 GIL 的 CPython 3.13/3.14/3.15 release，每个 minor 独立打包，所有 slice 的完整版本相同；拒绝 debug/free-threaded。SDK 描述符的相对路径必须留在自身目录，字段为 `schemaVersion`、`platform`、`architecture`、`variant`、`minimumVersion`、`includeDirectory`、`library`、`sysconfigData`。检查器读取目标头文件，通过 AST 读取字面量 `build_time_vars`，不执行目标解释器；检查平台、架构、最低 OS、Python ABI 及 iOS install name。Android 必须有 arm64-v8a/x86_64（API 26），iOS 必须有 arm64 真机与 arm64/x86_64 模拟器（15.0）。
 
 Python 包提供扩展、facade 和资源，应用提供 CPython 及依赖。Android 使用提取后的 JNI 路径，iOS 使用签名的动态 Python 扩展 framework 和 `.fwork`/`.origin`；这与静态 C ABI XCFramework、被禁用的原生 JIT 分别处理。每个 slice 生成新的 build nonce／native identity，`python-mobile.json` 记录全部文件摘要、版本、平台／ABI、SDK 指纹及待验收状态。
 

@@ -290,8 +290,8 @@ def verify_installable_runtime(modules, context, *, check_all=False, resolved_de
 
 def verify_installable_consumers(repo, candidate, builds, selected, target, supplied_tool=None, *, reuse_tool=None,
 								gui_fixture_root=None):
-	from veroscript_products import FOUNDATION_BUSINESSES
-	foundation = [name for name in selected if name in FOUNDATION_BUSINESSES]
+	from veroscript_products import ALL_FOUNDATION_BUSINESSES
+	foundation = [name for name in selected if name in ALL_FOUNDATION_BUSINESSES]
 	if gui_fixture_root and not {'Gui', 'RmlUi'}.issubset(foundation):
 		raise ValueError('GuiVSCode acceptance requires installable Gui and RmlUi packages from the same candidate')
 	gui_project = None
@@ -299,7 +299,7 @@ def verify_installable_consumers(repo, candidate, builds, selected, target, supp
 		from veroscript_foundation_packages import verify_installable_foundation_consumers
 		gui_project = verify_installable_foundation_consumers(repo, candidate, builds, foundation, target, supplied_tool,
 															 fixture_root=gui_fixture_root)
-		selected = [name for name in selected if name not in FOUNDATION_BUSINESSES]
+		selected = [name for name in selected if name not in ALL_FOUNDATION_BUSINESSES]
 		if not selected:
 			return gui_project
 	tool = package_tool(builds, supplied_tool)

@@ -469,6 +469,9 @@ namespace VeroScript::Tooling
 				Variable.RawValue = Engine.RawValue;
 				Variable.bHasRawValue = Engine.bHasRawValue;
 				Variable.bReadOnly = Engine.bReadOnly;
+				Variable.bTargetReadOnly = Engine.bTargetReadOnly;
+				Variable.bHasMutabilityMetadata = Engine.bHasMutabilityMetadata;
+				Variable.DeclaredTypeName = Engine.DeclaredTypeName;
 				Variable.Memory = Engine.Memory;
 				Variable.EngineVariable =
 				    std::make_shared<VeroScript::FDebugVariable>(Engine);
@@ -499,7 +502,8 @@ namespace VeroScript::Tooling
 	{
 		if (State->bRunning)
 		{
-			Error = "debug session is running";
+			Error = Locale::FormatDiagnosticMessage(
+			    "dap.debug_session_is_running", {}, "debug session is running");
 			return false;
 		}
 		std::ostringstream Output;
@@ -517,7 +521,8 @@ namespace VeroScript::Tooling
 	{
 		if (State->bRunning)
 		{
-			Error = "debug session is running";
+			Error = Locale::FormatDiagnosticMessage(
+			    "dap.debug_session_is_running", {}, "debug session is running");
 			return false;
 		}
 		// Path may borrow Error; SetVmExecutionDomain clears that buffer.
@@ -1144,6 +1149,10 @@ namespace VeroScript::Tooling
 			Mapped.FileLabel = Frame.FileLabel;
 			Mapped.Line = Frame.Line;
 			Mapped.Column = Frame.Column;
+			Mapped.ModulePath = Frame.ModulePath;
+			Mapped.Signature = Frame.Signature;
+			Mapped.FunctionIndex = Frame.FunctionIndex;
+			Mapped.bHasLocalDebugMetadata = Frame.bHasLocalDebugMetadata;
 			MapStackPosition(
 			    State->LineMapsByFile,
 			    Frame.FileLabel,
@@ -1374,14 +1383,23 @@ namespace VeroScript::Tooling
 		if (State->PreparedProgram)
 		{
 			const auto Frames = State->Debugger.GetStackTrace();
-			for (auto& Variable : Variables)
+			const bool bFrameHasDebugMetadata =
+			    FrameIndex < Frames.size() && Frames[FrameIndex].bHasLocalDebugMetadata;
+			if (!bFrameHasDebugMetadata)
 			{
-				const auto Perms = ResolveLocalConstPermissions(
-				    State->PreparedProgram.get(), Frames, FrameIndex, Variable.Name);
-				if (Perms.bFound)
+				for (auto& Variable : Variables)
 				{
-					Variable.bReadOnly = Variable.bReadOnly || Perms.bSlotReadOnly;
-					Variable.bTargetReadOnly = Variable.bTargetReadOnly || Perms.bTargetReadOnly;
+					if (Variable.bHasMutabilityMetadata)
+					{
+						continue;
+					}
+					const auto Perms = ResolveLocalConstPermissions(
+					    State->PreparedProgram.get(), Frames, FrameIndex, Variable.Name);
+					if (Perms.bFound)
+					{
+						Variable.bReadOnly = Variable.bReadOnly || Perms.bSlotReadOnly;
+						Variable.bTargetReadOnly = Variable.bTargetReadOnly || Perms.bTargetReadOnly;
+					}
 				}
 			}
 		}
@@ -1392,6 +1410,8 @@ namespace VeroScript::Tooling
 	    const FDebugVariable& Variable) const
 	{
 		std::vector<FDebugVariable> Children;
+		const bool bHasEngineMutability =
+		    Variable.EngineVariable && Variable.EngineVariable->bHasMutabilityMetadata;
 		if (Variable.EngineVariable)
 		{
 			Children = MapDebugVariables(State->Debugger.GetChildren(*Variable.EngineVariable));
@@ -1403,10 +1423,13 @@ namespace VeroScript::Tooling
 			Fallback.Value = Variable.Value;
 			Fallback.RawValue = Variable.RawValue;
 			Fallback.bHasRawValue = Variable.bHasRawValue;
-			Fallback.bReadOnly = Variable.bTargetReadOnly || Variable.bReadOnly;
+			Fallback.bReadOnly = Variable.bReadOnly;
+			Fallback.bTargetReadOnly = Variable.bTargetReadOnly;
+			Fallback.bHasMutabilityMetadata = Variable.bHasMutabilityMetadata;
+			Fallback.DeclaredTypeName = Variable.DeclaredTypeName;
 			Children = MapDebugVariables(State->Debugger.GetChildren(Fallback));
 		}
-		if (Variable.bTargetReadOnly)
+		if (!bHasEngineMutability && Variable.bTargetReadOnly)
 		{
 			for (auto& Child : Children)
 			{
@@ -1415,6 +1438,7 @@ namespace VeroScript::Tooling
 				if (Child.EngineVariable)
 				{
 					Child.EngineVariable->bReadOnly = true;
+					Child.EngineVariable->bTargetReadOnly = true;
 					Child.EngineVariable->TargetKind = VeroScript::FDebugVariable::ETargetKind::None;
 				}
 			}
@@ -1453,15 +1477,35 @@ namespace VeroScript::Tooling
 	    const std::size_t FrameIndex)
 	{
 		FDebugEvaluateResult Result;
-		if (State->PreparedProgram)
+		bool bCheckedByEngineMetadata = false;
+		const auto EngineLocals = State->Debugger.GetLocals(FrameIndex);
+		for (const auto& Local : EngineLocals)
+		{
+			if (Local.Name == Name && Local.bHasMutabilityMetadata)
+			{
+				bCheckedByEngineMetadata = true;
+				if (Local.bReadOnly)
+				{
+					Result.Error = Locale::FormatDiagnosticMessage(
+					    "dap.cannot_rebind_const_local", {std::string(Name)}, "cannot rebind const local variable: {0}");
+					return Result;
+				}
+				break;
+			}
+		}
+		if (!bCheckedByEngineMetadata && State->PreparedProgram)
 		{
 			const auto Frames = State->Debugger.GetStackTrace();
-			const auto Perms = ResolveLocalConstPermissions(
-			    State->PreparedProgram.get(), Frames, FrameIndex, Name);
-			if (Perms.bFound && Perms.bSlotReadOnly)
+			if (FrameIndex < Frames.size() && !Frames[FrameIndex].bHasLocalDebugMetadata)
 			{
-				Result.Error = "cannot rebind const local variable: " + std::string(Name);
-				return Result;
+				const auto Perms = ResolveLocalConstPermissions(
+				    State->PreparedProgram.get(), Frames, FrameIndex, Name);
+				if (Perms.bFound && Perms.bSlotReadOnly)
+				{
+					Result.Error = Locale::FormatDiagnosticMessage(
+					    "dap.cannot_rebind_const_local", {std::string(Name)}, "cannot rebind const local variable: {0}");
+					return Result;
+				}
 			}
 		}
 		std::string Expanded;
@@ -1492,7 +1536,8 @@ namespace VeroScript::Tooling
 		FDebugEvaluateResult Result;
 		if (Variable.bReadOnly || !Variable.EngineVariable)
 		{
-			Result.Error = "variable is not an editable child";
+			Result.Error = Locale::FormatDiagnosticMessage(
+			    "dap.variable_not_editable_child", {}, "variable is not an editable child");
 			return Result;
 		}
 		std::string Expanded;

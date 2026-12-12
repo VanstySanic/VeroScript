@@ -814,10 +814,17 @@ class BusinessReleaseTests(unittest.TestCase):
 		script = self.repo / '.tmp/component.ps1'
 		script.write_text('''param([string]$Version, [string]$OutRoot)
 $ErrorActionPreference = 'Stop'
-$Package = Join-Path $OutRoot ("VeroScriptDocs-" + $Version)
-New-Item -ItemType Directory -Path (Join-Path $Package 'docs') -Force | Out-Null
-[IO.File]::WriteAllText((Join-Path $Package 'docs/index.md'), '# Documentation')
-Compress-Archive -LiteralPath $Package -DestinationPath (Join-Path $OutRoot ("VeroScriptDocs-" + $Version + '.zip'))
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+New-Item -ItemType Directory -Path $OutRoot -Force | Out-Null
+$ArchivePath = Join-Path $OutRoot ("VeroScriptDocs-" + $Version + '.zip')
+$Archive = [System.IO.Compression.ZipFile]::Open($ArchivePath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+	$Entry = $Archive.CreateEntry("VeroScriptDocs-$Version/docs/index.md")
+	$Writer = New-Object System.IO.StreamWriter($Entry.Open(), [System.Text.Encoding]::UTF8)
+	try { $Writer.Write('# Documentation') } finally { $Writer.Dispose() }
+} finally {
+	$Archive.Dispose()
+}
 ''')
 		helper = Path(__file__).resolve().parents[1] / 'veroscript-output.ps1'
 		quote = lambda path: "'" + str(path).replace("'", "''") + "'"

@@ -7,8 +7,8 @@ VeroScript 可以嵌入 C++ 宿主程式。宿主通常透過 `VeroScriptEngine`
 Core 不提供隱含的直譯器。以下範例使用獨立分發的靜態位元組碼 VM：尋找兩個 SDK 套件、連結兩個目標，並為每份引擎設定或 Session 明確裝配。僅連結程式庫不會自動選擇後端。
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -441,6 +441,11 @@ Core、C++ 嵌入層和 Application 原始碼透過 `PathUtil::FromUtf8` / `ToUt
 `ObserveContainerField(object, field, error)` 在欄位擁有者存活期間，將透過共用容器別名的修改報告為該欄位的修改。須在閒置 Session 的擁有者執行緒呼叫。同一個共用容器只能由一個欄位觀察。固定陣列維持值語意。
 
 `RemapHostKeyIdentity(current, replacement, error)` 為持久容器中已儲存的宿主鍵重建索引。Session 須已載入程式且處於閒置，沒有作用中的協程或待回復狀態。驗證期間維持兩個鍵的內容不變。指向舊物件的一般參照不受影響。 替換鍵須使用相同的註冊型別與鍵通訊協定。若發生鍵衝突，變更會在生效前遭拒絕。
+
+## 位元組碼快取鍵（`CPP-01`）與增量編譯選項
+
+- **檔案位元組碼快取（`vs-env-vsbc-v2`）**：C++ SDK 檔案快取鍵（`vs-env-vsbc-v2`）納入完整的有效編譯策略（巨集定義、預定義巨集、匯入與 stdlib 根目錄、循環匯入／專案存取策略及已啟用編譯擴充）；當編譯產生警告時自動回退原始碼編譯，確保警告不會在快取重用中靜默遺失（`CPP-01`）。
+- **增量重用與平行編譯（`FCompileReuseSession` / `FCompileOptions`）**：`FCompileOptions` 僅於結構體尾端追加帶預設值的 `MaxParallelCompileThreads`、`IncrementalCacheDirectory` 與 `IncrementalCacheMaxBytes`（預設 64 MiB），維持聚合初始化與 C Interop ABI `0x102` 不變。任何 `VSIC v1` 快取不符、損毀、`Cacheable = false` 處理器、警告或不可寫目錄均靜默降級為記憶體編譯。
 
 <!-- docs-navigation -->
 

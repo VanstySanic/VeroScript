@@ -158,6 +158,12 @@
 					if (const FJson* const WorkspaceCapabilities =
 					        ClientCapabilities->Find("workspace"))
 					{
+						if (const FJson* const WorkspaceEdit =
+						        WorkspaceCapabilities->Find("workspaceEdit"))
+						{
+							bClientSupportsDocumentChanges =
+							    WorkspaceEdit->GetBool("documentChanges", false);
+						}
 						if (const FJson* const WatchedFiles =
 						        WorkspaceCapabilities->Find("didChangeWatchedFiles"))
 						{
@@ -317,6 +323,7 @@
 				// A repeated didOpen starts a new document lifetime; do not carry a
 				// stable snapshot from a previous lifetime of the same URI.
 				SemanticTokenSnapshots.erase(Key);
+				DocumentOpenGenerations[Uri] = NextDocumentOpenGeneration++;
 				DocumentVersions[Uri] =
 				    TextDocument->GetInt("version", 0);
 				QueueDependentDiagnostics(Uri, Path);
@@ -432,6 +439,7 @@
 				CurrentWorkspace().CloseDocument(Path);
 				SetPhysicalDraft(Uri, nullptr);
 				DocumentVersions.erase(Uri);
+				DocumentOpenGenerations.erase(Uri);
 				SemanticTokenSnapshots.erase(DocumentKey(Path));
 				if (!ActiveProject || Uri.rfind("veroscript-module:", 0) != 0)
 				{

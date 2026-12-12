@@ -28,6 +28,28 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 - [package/veroscript-package.json](../../../../../VeroScriptBuild/Resources/Examples/hello/package/veroscript-package.json)
 - [package/scripts/library.vs](../../../../../VeroScriptBuild/Resources/Examples/hello/package/scripts/library.vs)
 
+## 外置鎖定相依桌面端實作
+
+將相依改為首次執行時依鎖檔安裝的步驟如下：
+
+1. 在 `veroscript-build.json` 中使用非 `portable` 的具體桌面目標（`"platform": "host"`），專案根目錄保留 `veroscript-project.json` 與 `veroscript.lock`，並設定 `"environment": {"mode": "external", "provision": "locked"}` 的 `bundle` 目標。
+2. 建置應用程式包（`veroscript build --path /absolute/project`）。
+3. 依序驗證首次執行前的唯讀檢查（`--check` 與 `--no-install` 不建立 `--application-data-root` 並回傳非 0）、首次冷啟動、暖啟動，以及純消費 Runtime 手動匯出安裝：
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+
+# 純消費 Runtime 手動匯出與離線鎖定安裝：
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
+
+預期結果：首次 `--check` 退出非 0 且不寫入 `/absolute/data-root`；冷啟動完成鎖定環境安裝並正常輸出；暖啟動與第二次 `--check` 重用既有環境直接回傳成功；`--export-dependencies` 匯出 `veroscript-project.json` 與 `veroscript.lock` 供離線安裝。
+
 <!-- docs-navigation -->
 
 ---

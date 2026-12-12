@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptJson.h"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 #include "VeroScriptJsonSchema.h"
+#endif
 #include "VeroScriptJsonMapping.h"
 #include <cstdlib>
 #include <iostream>
@@ -289,6 +291,7 @@ int main()
 			Check(Success || Error.Code == EError::Allocation);
 		}
 		Check(Encoded && Decoded && Generated);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 		FJsonValue SchemaSource;
 		Check(TryParse(R"({"type":"string","pattern":"^\\p{Letter}+$"})", SchemaSource, Error));
 		FSchema OriginalSchema;
@@ -364,6 +367,7 @@ int main()
 			FFailureScope Scope(0);
 			DeepSchema = {};
 		}
+#endif
 		PolymorphicFailures();
 		std::cout << "JSON allocation failure tests passed\n";
 		return 0;

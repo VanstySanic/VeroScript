@@ -242,8 +242,10 @@ namespace VeroScript::Gui::ScriptBindings
 						return false;
 					}
 					const auto Callback = *Function;
+					const double ActionNumber =
+					    Change.Action == EControlAction::CheckedChanged ? (Change.bIndeterminate ? 1.0 : 0.0) : Change.Value;
 					std::vector<FValue> Values{static_cast<std::int32_t>(Change.Action), Change.bChecked,
-					    Change.Value, Change.Text, Change.X, Change.Y};
+					    ActionNumber, Change.Text, Change.X, Change.Y};
 					FValue Handled;
 					bool Success;
 					if (State->Runtime().Invoker)

@@ -31,13 +31,12 @@ from veroscript_products import (MOBILE_LANGUAGE_BUSINESSES, MOBILE_PRODUCTS, MO
 from veroscript_release import (archive_entries, archive_tree, digest, linked_path,
 	MOBILE_TARGETS, safe_member, scratch_directory, source_native_version, version, write_manifest)
 from veroscript_release import business_native_versions as mobile_native_versions
-from veroscript_mobile import (APPLICATION_NOTICES, mobile_catalog_files, verify_android_aar,
+from veroscript_mobile import (APPLICATION_NOTICES, MOBILE_PYTHON_VERSIONS, mobile_catalog_files, verify_android_aar,
 	interop_header_abi, source_interop_abi, source_interop_exports, verify_android_elf, verify_android_jit_aar,
-	verify_interop_exports, verify_ios_archive)
+	verify_interop_exports, verify_ios_archive, verify_ios_object, verify_mobile_no_debug)
 from veroscript_mobile_p2p import (P2P_ANDROID_JNI, P2P_IOS_LINK_SYMBOLS, P2P_MODULES, P2P_NOTICES, P2P_PROFILE,
 	verify_openssl_matrix)
 
-MOBILE_PYTHON_VERSIONS = ('3.13', '3.14')
 SDK_PREFIXES = {'Android': 'VeroScriptAndroidSDK', 'iOS': 'VeroScriptIOSSDK', **MOBILE_NATIVE_PREFIXES}
 
 
@@ -630,6 +629,9 @@ def verify_react_native_mobile_package(path: Path, release_version: str) -> dict
 	required_members = (
 		'package/package.json',
 		'package/LICENSE',
+		'package/dist/index.cjs',
+		'package/dist/index.mjs',
+		'package/dist/index.d.ts',
 		'package/src/NativeVeroScript.ts',
 		'package/src/index.ts',
 		'package/cpp/VeroScriptMobileBridge.h',
@@ -639,21 +641,100 @@ def verify_react_native_mobile_package(path: Path, release_version: str) -> dict
 		'package/VeroScriptReactNative.podspec',
 		'package/ios/VeroScriptReactNative.mm',
 	)
-	with tarfile.open(path, 'r:gz') as archive:
-		members = {m.name: m for m in archive.getmembers() if m.isfile()}
-		for name in required_members:
-			if name not in members or members[name].size == 0:
-				raise ValueError(f'Missing required React Native mobile package member: {name}')
-		pkg = json.loads(archive.extractfile(members['package/package.json']).read().decode('utf-8'))
+	entries = archive_entries(path, max_entry_bytes=128 * 1024)
+	if not entries:
+		raise ValueError('Empty React Native mobile npm package: ' + path.name)
+	verify_functional_payload(entries)
+	for name in required_members:
+		if name not in entries or not entries[name][0]:
+			raise ValueError(f'Missing required React Native mobile package member: {name}')
+	pkg = json.loads(entries['package/package.json'][0].decode('utf-8'))
 	if pkg.get('name') != 'veroscript-react-native' or pkg.get('version') != release_version or pkg.get('license') != 'MIT':
 		raise ValueError('Invalid React Native mobile npm package metadata')
+	for field in ('main', 'module', 'types'):
+		target_entry = pkg.get(field)
+		if isinstance(target_entry, str) and target_entry.strip():
+			member_name = 'package/' + target_entry.removeprefix('./')
+			if member_name not in entries or not entries[member_name][0]:
+				raise ValueError(f'Missing React Native package.json {field} entry: {member_name}')
+
+	def _check_export_targets(node, label: str) -> None:
+		if isinstance(node, str) and node.strip():
+			member_name = 'package/' + node.removeprefix('./')
+			if member_name not in entries or not entries[member_name][0]:
+				raise ValueError(f'Missing React Native package.json {label} entry: {member_name}')
+		elif isinstance(node, dict):
+			for cond, target_entry in node.items():
+				_check_export_targets(target_entry, f'{label}.{cond}')
+
+	exports = pkg.get('exports', {})
+	if isinstance(exports, dict) and '.' in exports:
+		_check_export_targets(exports['.'], 'exports')
 	mobile = pkg.get('veroscriptMobile', {})
+	min_ios = mobile.get('minimumIosVersion')
 	if (mobile.get('host') != 'react-native'
 			or mobile.get('executionBackend') != 'vm'
 			or mobile.get('minimumAndroidApi') != 26
+			or not isinstance(min_ios, str) or not re.fullmatch(r'\d+(?:\.\d+)+', min_ios)
 			or set(mobile.get('sharedLanguages', ())) != {'JavaScript', 'TypeScript'}):
 		raise ValueError('Invalid veroscriptMobile contract in React Native package.json')
 	return mobile
+
+
+def verify_lua_mobile_sdk(path: Path, target: str, release_version: str) -> dict:
+	"""Audit a static PUC Lua 5.4 mobile SDK archive (real objects, headers, and CMake exports)."""
+	from veroscript_mobile_native import ar_objects, verify_android_archive
+	if target not in MOBILE_TARGETS or path.name != f'VeroScriptLuaMobileSDK-{release_version}-{target}.zip':
+		raise ValueError('Invalid mobile Lua SDK filename/target: ' + path.name)
+	entries = archive_entries(path, max_entry_bytes=4 * 1024 * 1024)
+	if not entries:
+		raise ValueError('Empty mobile Lua SDK archive: ' + path.name)
+	blocked = {'.git', '.tmp', '__pycache__', 'node_modules', '.pytest_cache', '.venv'}
+	if any(blocked.intersection(name.split('/')) for name in entries):
+		raise ValueError('Temporary content in mobile Lua SDK archive: ' + path.name)
+	verify_functional_payload(entries)
+	prefix = path.stem + '/'
+	if any(not name.startswith(prefix) for name in entries):
+		raise ValueError('Unexpected mobile Lua SDK archive root: ' + path.name)
+	rel_entries = {name[len(prefix):]: data for name, (data, _) in entries.items()}
+	if not rel_entries.get('LICENSE', b'').strip():
+		raise ValueError('Missing mobile Lua SDK LICENSE: ' + path.name)
+	headers = [name for name in rel_entries if name.startswith('include/') and Path(name).name == 'VeroScriptLua.h' and rel_entries[name].strip()]
+	if not headers:
+		raise ValueError('Missing public VeroScriptLua.h header in mobile Lua SDK: ' + path.name)
+	config_files = [name for name in rel_entries if name.endswith('cmake/VeroScriptLua/VeroScriptLuaConfig.cmake') and rel_entries[name].strip()]
+	target_files = [name for name in rel_entries if name.endswith('cmake/VeroScriptLua/VeroScriptLuaTargets.cmake') and rel_entries[name].strip()]
+	if not config_files or not target_files:
+		raise ValueError('Missing CMake export configuration in mobile Lua SDK: ' + path.name)
+	archives = [name for name in rel_entries if name.endswith('.a') and '/lib/' in ('/' + name)]
+	if not archives:
+		raise ValueError('Missing static library archive in mobile Lua SDK: ' + path.name)
+	object_count = 0
+	with zipfile.ZipFile(path) as archive:
+		for archive_name in archives:
+			# Read full static archive bytes directly from the ZIP (never truncate at 4 MiB).
+			data = archive.read(prefix + archive_name)
+			verify_mobile_no_debug(data, target)
+			parts = set(archive_name.split('/'))
+			if target == 'android':
+				if 'android-x86_64' in parts or 'x86_64' in parts:
+					abi = 'x86_64'
+				elif 'android-arm64-v8a' in parts or 'arm64-v8a' in parts:
+					abi = 'arm64-v8a'
+				else:
+					abi = 'arm64-v8a'
+				object_count += verify_android_archive(data, abi)
+			else:
+				if 'ios-sim-arm64' in parts or 'ios-simulator-arm64' in parts:
+					arch, is_simulator = 'arm64', True
+				elif 'ios-sim-x86_64' in parts or 'ios-simulator-x64' in parts or 'ios-simulator-x86_64' in parts:
+					arch, is_simulator = 'x64', True
+				else:
+					arch, is_simulator = 'arm64', False
+				for obj in ar_objects(data):
+					verify_ios_object(obj, arch, is_simulator)
+					object_count += 1
+	return {'target': target, 'headers': sorted(headers), 'cmakeConfigs': sorted(config_files), 'archives': sorted(archives), 'objects': object_count}
 
 
 def mobile_language_contract(business: str, target: str, release_version: str) -> dict:
@@ -873,18 +954,12 @@ def verify_mobile_release(root: Path, manifest: dict, repo: Path | None, *, busi
 			continue
 		if business == 'Lua':
 			for item in items:
-				verify_functional_payload(checked_zip_entries(root / item['path']))
+				verify_lua_mobile_sdk(root / item['path'], target, v)
 			continue
 		if business == 'Rust':
+			from veroscript_language_distributions import verify_language_artifact
 			for item in items:
-				path = root / item['path']
-				if path.suffix == '.zip':
-					verify_functional_payload(checked_zip_entries(path))
-				else:
-					with tarfile.open(path, 'r:gz') as archive:
-						members = {m.name: m for m in archive.getmembers() if m.isfile()}
-						if not any(name.endswith('/Cargo.toml') and member.size > 0 for name, member in members.items()):
-							raise ValueError(f'Missing Cargo.toml in mobile Rust crate: {path.name}')
+				verify_language_artifact(root / item['path'], 'Rust', v, repo=repo)
 			continue
 		for item in items:
 			path = root / item['path']

@@ -11,7 +11,7 @@
 ## SDK 및 통합
 
 ```cmake
-find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 
@@ -19,6 +19,10 @@ target_link_libraries(app PRIVATE VeroScript::Stb)
 
 - [Image](../../../../../../VeroScriptImage/Resources/Docs/User/ko-KR/index.md) · [Font](../../../../../../VeroScriptFont/Resources/Docs/User/ko-KR/index.md)
 - [GUI](../../../../../../VeroScriptGui/Resources/Docs/User/ko-KR/index.md)
+
+## 유한 애니메이션 GIF 디코딩 (0.6.1)
+
+`DecodeAnimated`는 `FAnimatedDecodeOptions`(`MaxFrames`, `MaxTotalBytes`, `FrameOptions`) 한도를 적용하여 다중 프레임 GIF를 `Image::FDecodedAnimatedImage`(프레임별 밀리초 지연 및 반복 횟수를 포함한 스트레이트 알파 sRGB RGBA8)로 디코딩합니다. 단일 프레임 `Decode`는 계속 첫 번째 GIF 프레임을 반환합니다.
 
 <!-- docs-navigation -->
 

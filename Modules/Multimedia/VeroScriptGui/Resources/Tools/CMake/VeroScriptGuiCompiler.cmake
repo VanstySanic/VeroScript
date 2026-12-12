@@ -40,6 +40,7 @@ function(vs_generate_gui_library_header gui_root output)
 		Private/Compilation/VeroScriptGuiMarkupParser.cpp Private/Compilation/VeroScriptGuiMarkupCompiler.cpp
 		Private/Compilation/VeroScriptGuiMarkupInternal.cpp Private/Compilation/VeroScriptGuiMarkupInternal.h
 		Private/Compilation/VeroScriptGuiStyleSheet.cpp Public/VeroScriptGuiMarkup.h
+		Private/VeroScriptGuiAnimation.cpp Public/VeroScriptGuiAnimation.h
 		Private/VeroScriptGuiStyle.cpp Private/VeroScriptGuiTypes.cpp Public/VeroScriptGuiTypes.h
 		Private/VeroScriptGuiEvent.cpp Private/Compilation/VeroScriptGuiEventDefinitions.cpp Public/VeroScriptGuiEvent.h
 		Private/VeroScriptGuiPointer.cpp Public/VeroScriptGuiPointer.h
@@ -91,6 +92,7 @@ function(vs_create_gui_project_analysis_library)
 		"${_gui}/Private/Compilation/VeroScriptGuiSource.cpp"
 		"${_gui}/Private/Compilation/VeroScriptGuiSourceImports.cpp"
 		"${_gui}/Private/Compilation/VeroScriptGuiStyleSheet.cpp"
+		"${_gui}/Private/VeroScriptGuiAnimation.cpp"
 		"${_gui}/Private/Bindings/VeroScriptGuiScriptLibrary.cpp"
 		"${_gui}/Private/VeroScriptGuiTypes.cpp"
 		"${_multimedia}/VeroScriptGraphics/Private/VeroScriptGraphicsColor.cpp")

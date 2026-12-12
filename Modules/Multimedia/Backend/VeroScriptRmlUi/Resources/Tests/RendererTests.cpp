@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptGuiContext.h"
+#include "VeroScriptGuiMarkup.h"
 #include "VeroScriptGuiTestResources.h"
 #include "VeroScriptRmlUiRenderer.h"
 #include <RmlUi/Core.h>
@@ -1346,6 +1347,186 @@ int main()
 		CheckLinearGradientVertices();
 		CheckSubmissionRecovery();
 		CheckGeometryUploadRecovery();
+
+		// GUI-01: Real RmlUi SwitchResourceSnapshot — succeeds when no textures are loaded,
+		// and rolls back styles + reader atomically when RmlUi rejects with rmlui.resources_already_in_use.
+		{
+			auto SnapDevice = std::make_shared<FDevice>();
+			auto SnapTarget = SnapDevice->CreateTexture({100, 100}, Error);
+			RmlUi::FOptions SnapOpts;
+			SnapOpts.Device = SnapDevice;
+			SnapOpts.Texture = SnapTarget;
+			auto SnapBackend = RmlUi::CreateBackend(VeroScript::GuiTestResourceOptions(SnapOpts), Error);
+			Require(SnapBackend != nullptr, Error);
+			auto SnapCtx = Gui::FContext::Create(std::move(SnapBackend), {100, 100, 1}, Error);
+			Require(SnapCtx != nullptr, Error);
+
+			Gui::FMarkupDiagnostic Diag;
+			auto Sheet1 = Gui::FStyleSheet::Compile({"rml-snap.vswcss", ".box { gap: 8px; }"}, Diag);
+			auto Sheet2 = Gui::FStyleSheet::Compile({"rml-snap.vswcss", ".box { gap: 16px; }"}, Diag);
+			auto Sheet3 = Gui::FStyleSheet::Compile({"rml-snap.vswcss", ".box { gap: 24px; }"}, Diag);
+			Require(Sheet1 && Sheet2 && Sheet3, Diag.Message);
+
+			auto SnapRoot = Gui::FWidget::Create();
+			Require(SnapRoot->SetClasses({"box"}, Error) && SnapRoot->AttachStyleSheet(55, Sheet1, Error) &&
+			        SnapCtx->SetRoot(SnapRoot, Error), Error);
+
+			// Valid 1x1 RGBA PNG (67 bytes).
+			static const std::vector<std::uint8_t> Png1x1 = {
+			    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+			    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+			    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
+			    0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+			    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82};
+			int ActiveReaderTag = 0;
+			auto MakeSnapReader = [&ActiveReaderTag](int Tag) -> Gui::FResourceReader
+			{
+				return [&ActiveReaderTag, Tag](const std::string &, std::vector<std::uint8_t> &Bytes, std::string &)
+				{
+					ActiveReaderTag = Tag;
+					Bytes = Png1x1;
+					return true;
+				};
+			};
+			Require(SnapCtx->SetResourceReader(MakeSnapReader(1), Error) && SnapCtx->Update(0, Error), Error);
+
+			// 1. Switch succeeds when no textures are in use.
+			Gui::FContext::FResourceSnapshotSwitch Sw2;
+			Sw2.Reader = MakeSnapReader(2);
+			Sw2.StyleReplacements = {{55, "rml-snap.vswcss", Sheet2}};
+			Require(SnapCtx->SwitchResourceSnapshot(std::move(Sw2), Error) && SnapCtx->Update(0.016, Error), Error);
+			Gui::FPropertyValue GapVal;
+			Require(SnapRoot->Get(Gui::EProperty::Gap, GapVal, Error) && std::get<double>(GapVal) == 16.0,
+			    "real RmlUi SwitchResourceSnapshot did not apply Sheet2");
+
+			// 2. Load an image texture so RmlUi Textures is non-empty.
+			Require(SnapRoot->Set(Gui::EProperty::Image, std::string("icon.png"), Error) &&
+			        SnapCtx->Update(0.032, Error) && SnapCtx->Render(bPresented, Error), Error);
+
+			// 3. Switch must be rejected with rmlui.resources_already_in_use and keep Sheet2 + reader 2 intact!
+			Gui::FContext::FResourceSnapshotSwitch Sw3;
+			Sw3.Reader = MakeSnapReader(3);
+			Sw3.StyleReplacements = {{55, "rml-snap.vswcss", Sheet3}};
+			Require(!SnapCtx->SwitchResourceSnapshot(std::move(Sw3), Error) &&
+			        Error == "rmlui.resources_already_in_use",
+			    "real RmlUi did not reject resource reader swap while texture is live: " + Error);
+			Require(SnapCtx->Update(0.048, Error) && SnapCtx->Render(bPresented, Error), Error);
+			Require(SnapRoot->Get(Gui::EProperty::Gap, GapVal, Error) && std::get<double>(GapVal) == 16.0,
+			    "rejected RmlUi SwitchResourceSnapshot leaked Sheet3 into live widget");
+			std::vector<std::uint8_t> ReadBytes;
+			ActiveReaderTag = 0;
+			Require(SnapCtx->GetResourceReader()("icon.png", ReadBytes, Error) && ActiveReaderTag == 2,
+			    "rejected RmlUi SwitchResourceSnapshot mutated active resource reader");
+
+			// 4. GUI-27: SwitchResourceSnapshot with bInvalidateCachedResources=true succeeds even when textures exist!
+			Gui::FContext::FResourceSnapshotSwitch SwHot;
+			SwHot.Reader = MakeSnapReader(3);
+			SwHot.StyleReplacements = {{55, "rml-snap.vswcss", Sheet3}};
+			SwHot.bInvalidateCachedResources = true;
+			Require(SnapCtx->SwitchResourceSnapshot(std::move(SwHot), Error) && SnapCtx->Update(0.064, Error) &&
+			        SnapCtx->Render(bPresented, Error), Error);
+			Require(SnapRoot->Get(Gui::EProperty::Gap, GapVal, Error) && std::get<double>(GapVal) == 24.0,
+			    "GUI-27 RmlUi hot-reload snapshot did not apply Sheet3");
+
+			Require(SnapCtx->Close(Error), Error);
+		}
+
+		// IMG-01 (Host-provided static SVG via DecodeImage), IMG-02 (RmlUi animated GIF clock),
+		// and GUI-29 (RmlUi external Graphics::ITexture painting via FPaintContext::DrawTexture).
+		{
+			auto ImgDevice = std::make_shared<FDevice>();
+			auto ImgTarget = ImgDevice->CreateTexture({100, 100}, Error);
+			RmlUi::FOptions ImgOpts;
+			ImgOpts.Device = ImgDevice;
+			ImgOpts.Texture = ImgTarget;
+			int SvgDecodeCalls = 0;
+			ImgOpts.ReadResource = [](const std::string &Id, std::vector<std::uint8_t> &Bytes, std::string &Err)
+			{
+				if (Id == "valid.svg")
+				{
+					const char *Xml = "<svg width='2' height='2'/>";
+					Bytes.assign(Xml, Xml + std::strlen(Xml));
+					return true;
+				}
+				if (Id == "bad.svg")
+				{
+					const char *Xml = "<svg broken";
+					Bytes.assign(Xml, Xml + std::strlen(Xml));
+					return true;
+				}
+				if (Id == "anim.gif")
+				{
+					// Minimal valid 2-frame 1x1 animated GIF89a (red frame 0, blue frame 1, 50ms each, infinite loop).
+					static const std::uint8_t GifBytes[] = {
+					    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+					    0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF,
+					    0x21, 0xFF, 0x0B, 0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
+					    0x03, 0x01, 0x00, 0x00, 0x00,
+					    0x21, 0xF9, 0x04, 0x04, 0x05, 0x00, 0x00, 0x00,
+					    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+					    0x02, 0x02, 0x44, 0x01, 0x00,
+					    0x21, 0xF9, 0x04, 0x04, 0x05, 0x00, 0x00, 0x00,
+					    0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,
+					    0x02, 0x02, 0x4C, 0x01, 0x00,
+					    0x3B
+					};
+					Bytes.assign(std::begin(GifBytes), std::end(GifBytes));
+					return true;
+				}
+				Err = "test.not_found";
+				return false;
+			};
+			ImgOpts.DecodeImage = [&SvgDecodeCalls](const std::string &Src, const std::vector<std::uint8_t> &Bytes,
+			                                        Gui::FDecodedImage &Out, std::string &Err) -> bool
+			{
+				if (Src.size() >= 4 && Src.substr(Src.size() - 4) == ".svg")
+				{
+					++SvgDecodeCalls;
+					if (Bytes.size() < 15 || Bytes.back() != '>')
+					{
+						Err = "svg.invalid_markup";
+						return false;
+					}
+					Out.Width = 2;
+					Out.Height = 2;
+					// Non-premultiplied RGBA8 (R=200, G=100, B=50, A=128)
+					Out.Rgba = {200, 100, 50, 128, 200, 100, 50, 128, 200, 100, 50, 128, 200, 100, 50, 128};
+					return true;
+				}
+				Err.clear();
+				return false; // delegate non-SVG to Image/Stb service
+			};
+			auto ImgBackend = RmlUi::CreateBackend(VeroScript::GuiTestResourceOptions(ImgOpts), Error);
+			Require(ImgBackend != nullptr, Error);
+			auto ImgCtx = Gui::FContext::Create(std::move(ImgBackend), {100, 100, 1}, Error);
+			Require(ImgCtx != nullptr, Error);
+
+			// IMG-01: Valid static SVG via DecodeImage
+			auto ImgRoot = Gui::FWidget::Create();
+			Require(ImgRoot->Set(Gui::EProperty::Image, std::string("valid.svg"), Error) &&
+			        ImgCtx->SetRoot(ImgRoot, Error) && ImgCtx->Update(0.0, Error) &&
+			        ImgCtx->Render(bPresented, Error), Error);
+			Require(SvgDecodeCalls >= 1, "IMG-01 DecodeImage was not called for valid.svg");
+
+			// IMG-02: Animated GIF texture decoded via DecodeAnimated & clock advances texture updates!
+			Require(ImgRoot->Set(Gui::EProperty::Image, std::string("anim.gif"), Error) &&
+			        ImgCtx->Update(0.01, Error) && ImgCtx->Render(bPresented, Error), Error);
+			Require(ImgCtx->Update(0.02, Error) && ImgCtx->Update(0.10, Error) && ImgCtx->Render(bPresented, Error), Error);
+
+			// GUI-29: External Graphics::ITexture painted via FPaintContext::DrawTexture (not closed by RmlUi!)
+			auto ExtTex = ImgDevice->CreateTexture({16, 16}, Error);
+			Require(ExtTex != nullptr && ExtTex->IsOpen(), Error);
+			Require(ImgRoot->Set(Gui::EProperty::Image, std::string(), Error), Error);
+			Require(ImgRoot->SetPaintCallback(
+			    [ExtTex](Gui::FPaintContext &Canvas, std::string &Err)
+			    {
+				    return Canvas.DrawTexture({0, 0, 50, 50}, ExtTex, {1, 1, 1, 1}, Err);
+			    }, Error), Error);
+			Require(ImgCtx->Update(0.12, Error) && ImgCtx->Render(bPresented, Error), Error);
+			Require(ImgCtx->Close(Error), Error);
+			Require(ExtTex->IsOpen(), "GUI-29 RmlUi must NOT close caller-owned external texture");
+			Require(ExtTex->Close(Error), Error);
+		}
 		std::cout << "RmlUi graphics adapter contracts passed\n";
 		return 0;
 	}

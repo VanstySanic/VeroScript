@@ -9,7 +9,7 @@ Platform 提供窗口、逻辑／像素尺寸、键盘、鼠标、触摸、UTF-8
 ## 使用已安装的原生 SDK
 
 ```cmake
-find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -58,6 +58,13 @@ target_link_libraries(app PRIVATE VeroScript::Platform)
 <a id="window-and-events"></a>
 
 原生宿主包含 `VeroScriptPlatformApi.h`：`IService` 管理窗口和事件，`IWindow` 提供窗口状态，`FInputDevice`／`FInputState` 表示输入快照。ID 是不透明身份，不是原生地址。关闭请求只是事件，实际关闭由宿主决定。`PollEvent` 区分操作成功与事件是否可用，空读将结果重置为 `None`；`WaitEvent` 接受 0..50 毫秒。外部泵模式由宿主等待并通过 `SubmitEvent` 提交事件。文本／IME 使用自有 UTF-8 字符串，IME 选择偏移按 Unicode 字符计数。`ScanCode` 是键盘页 USB HID usage，未映射时为零。鼠标按钮 1=左、2=中、3=右、4=后退、5=前进，掩码使用第 N-1 位。文本输入区域使用原生窗口坐标，光标参数是相对 X 的水平偏移。
+
+## 桌面平台服务（0.6.1）
+
+- **类型化剪贴板（`PLAT-01`）**：`EClipboardFormat`（`Text`、`PngImage`、`FilePaths`）支持 UTF-8 文本、PNG 图像与文件路径列表（Windows 下为 `CF_HDROP`）及格式可用性查询。
+- **窗口状态、混合 DPI 与多窗口（`PLAT-02`、`PLAT-03`）**：支持 `EWindowState`（`Normal`、`Minimized`、`Maximized`、`Fullscreen`）、最大化/还原/全屏切换、混合 DPI `DisplayScale` 追踪与多窗口事件/对话框路由。
+- **系统主题与无障碍偏好（`PLAT-04`、`PLAT-05`）**：支持 `ESystemTheme`（`Unknown`、`Light`、`Dark`）与 `FAccessibilityPreferences`（`bHighContrast`、`bReducedMotion`）；Win64 上可将 GUI 无障碍语义快照桥接至 UI Automation（`FWin32UiaBridge`）。
+- **本地文件、打印、托盘、原生菜单、通知、文件拖出与手势（`PLAT-06..12`）**：提供 `OpenLocalFile`/`RevealLocalFile`、可选 `PrintFile`（`FPrintOptions`、`FPrintResult`、`EPrintStatus`）、系统托盘（`FTrayOptions`、`FTrayActivation`）、原生窗口菜单栏（`FMenuItem`、`FMenuActivation`）、桌面通知（`FNotificationOptions`、`FNotificationActivation`）、对外原生文件拖出（`EFileDragEffect`、`FFileDragOutResult`）以及触控板捏合手势（`PinchGesture`）。实际可用性受操作系统与提供者能力声明约束。
 
 <!-- docs-navigation -->
 

@@ -6,6 +6,7 @@
 #include "VeroScriptExecutable.h"
 #include "VeroScriptProcess.h"
 #include "VeroScriptHost.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptPath.h"
 #include "VeroScriptJitBackendLoader.h"
@@ -76,7 +77,9 @@ namespace
 	{
 		if (Crypto.empty() && Keyring.empty() && !RequireSignature) return {};
 		if (Crypto.empty() || Keyring.empty())
-			throw std::runtime_error("protection requires an explicit crypto library and trusted keyring");
+			throw std::runtime_error(Locale::FormatDiagnosticMessage(
+			    "app.protection_requires_crypto_and_keyring", {},
+			    "protection requires an explicit crypto library and trusted keyring"));
 		FDiagnostic Error;
 		auto Provider = LoadSodiumCrypto(AbsolutePath(Crypto), Error);
 		if (!Provider) throw std::runtime_error(Error.Message);
@@ -299,6 +302,7 @@ namespace
 			const bool Offline = !Arguments.Get("--offline").empty();
 			const bool NoInstall = !Arguments.Get("--no-install").empty();
 			bool Delegated = false, VmExplicit = false;
+			std::string ExpectedApplicationIdentity;
 			std::map<std::string, std::string> Backends;
 			std::string JitPath, VmPath;
 			#if VEROSCRIPT_RUNTIME_HAS_VM && !defined(VEROSCRIPT_APPLICATION_BOOTSTRAP)
@@ -311,6 +315,11 @@ namespace
 				{
 					if (Delegated) throw std::runtime_error("duplicate delegation marker");
 					Delegated = true;
+				}
+				else if (Option.Name == "--application-expected-identity")
+				{
+					if (!ExpectedApplicationIdentity.empty()) throw std::runtime_error("duplicate expected application identity");
+					ExpectedApplicationIdentity = std::string(Option.Value);
 				}
 				else if (Option.Name == "--stdlib-path")
 					Services.StandardLibraryPaths.push_back(AbsolutePath(Option.Value));
@@ -370,10 +379,13 @@ namespace
 			FDiagnostic E;
 			auto App = OpenApplication(File, Services, E);
 			if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+			if (!ExpectedApplicationIdentity.empty() && App->GetIdentity() != ExpectedApplicationIdentity)
+				throw std::runtime_error("application-identity-changed: application changed during runtime handoff; retry the launch");
 			#if defined(VEROSCRIPT_APPLICATION_PACKAGES)
 			if (!ProbedApplicationIdentity.empty() && ProbedApplicationIdentity != App->GetIdentity())
 				throw std::runtime_error("application changed while resolving backend options");
 			#endif
+			const std::string OpenedApplicationIdentity = App->GetIdentity();
 			if (!ExportDependenciesDir.empty())
 			{
 				if (!App->ExportDependencies(ExportDependenciesDir, E))
@@ -399,7 +411,8 @@ namespace
 			FProcessRequest Process;
 			Process.Executable = RuntimeExe;
 			Process.WorkingDirectory = PathUtil::ToUtf8(fs::current_path());
-			Process.Arguments = {"--application-file", File, "--application-delegated"};
+			Process.Arguments = {"--application-file", File, "--application-delegated",
+			    "--application-expected-identity", OpenedApplicationIdentity};
 			if (Check)
 			{
 				Process.Arguments.push_back("--check");
@@ -494,7 +507,9 @@ namespace
 					if (!Installed || !VerifyExternalEnvironmentForLockedApplication(*App, *Installed, VerifyError, PackageOptions))
 					{
 						throw std::runtime_error(VerifyError.empty()
-						    ? "external environment does not match locked application; run veroscript install --path <dir> --locked"
+						    ? Locale::FormatDiagnosticMessage(
+						          "app.external_environment_mismatch", {},
+						          "external environment does not match locked application; run veroscript install --path <dir> --locked")
 						    : VerifyError);
 					}
 				}
@@ -506,13 +521,19 @@ namespace
 					{
 						if (NeedsProvisioning)
 						{
-							throw std::runtime_error("locked-check-unprovisioned: locked application environment is not installed (--check is read-only and will not install or download)");
+							throw std::runtime_error("locked-check-unprovisioned: " + Locale::FormatDiagnosticMessage(
+							    "app.locked_check_unprovisioned", {},
+							    "locked application environment is not installed (--check is read-only and will not install or download)"));
 						}
 						throw std::runtime_error(WarmError);
 					}
 					ConfigurePackageApplicationServices(Services, Installed, Options);
 					App = OpenApplication(File, Services, E);
 					if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+					if (App->GetIdentity() != OpenedApplicationIdentity)
+						throw std::runtime_error("application-identity-changed: " + Locale::FormatDiagnosticMessage(
+						    "app.identity_changed_during_provisioning", {},
+						    "application changed while preparing locked environment; retry the launch"));
 				}
 				else
 				{
@@ -535,7 +556,9 @@ namespace
 					{
 						if (NeedsProvisioning)
 						{
-							throw std::runtime_error("locked-installer-unavailable: this pure-consumer Runtime cannot provision locked dependencies; export dependencies and run veroscript install --path <dir> --locked, then pass --path <dir>");
+							throw std::runtime_error("locked-installer-unavailable: " + Locale::FormatDiagnosticMessage(
+							    "app.locked_installer_unavailable", {},
+							    "this pure-consumer Runtime cannot provision locked dependencies; export dependencies and run veroscript install --path <dir> --locked, then pass --path <dir>"));
 						}
 						throw std::runtime_error(WarmError);
 					}
@@ -543,6 +566,10 @@ namespace
 					ConfigurePackageApplicationServices(Services, Installed, Options);
 					App = OpenApplication(File, Services, E);
 					if (!App) throw std::runtime_error(E.Code + ": " + E.Message);
+					if (App->GetIdentity() != OpenedApplicationIdentity)
+						throw std::runtime_error("application-identity-changed: " + Locale::FormatDiagnosticMessage(
+						    "app.identity_changed_during_provisioning", {},
+						    "application changed while preparing locked environment; retry the launch"));
 				}
 			}
 			(void)ExternalSlot;
@@ -551,7 +578,9 @@ namespace
 			(void)NoInstall;
 			if (App->HasLockedProvisioning())
 			{
-				throw std::runtime_error("this host has no package runtime adapter for locked provisioning");
+				throw std::runtime_error(Locale::FormatDiagnosticMessage(
+				    "app.no_package_runtime_adapter", {},
+				    "this host has no package runtime adapter for locked provisioning"));
 			}
 			#endif
 			FStreamEngineHost Host(std::cout, std::cerr);
@@ -600,7 +629,9 @@ namespace
 				const auto Environment = Session.GetModuleEnvironment();
 				if (!Environment || (std::string_view(Role) == "vm" ? !Environment->GetDescription().ExecutionBackends.Vm : !Environment->GetDescription().ExecutionBackends.Jit))
 				{
-					throw std::runtime_error("backend ID requires an available package environment: " + Found->second);
+					throw std::runtime_error(Locale::FormatDiagnosticMessage(
+					    "app.backend_id_requires_package_environment", {Found->second},
+					    "backend ID requires an available package environment: " + Found->second));
 				}
 				std::string Error;
 				if (!(std::string_view(Role) == "vm" ? Session.SetVmBackendPath(Found->second, Error)
@@ -624,7 +655,9 @@ namespace
 					return Provider.ServiceId == Role && (Choice == AutomaticBackend || Provider.BackendId == Choice);
 				}))
 				{
-					throw std::runtime_error("application backend is unavailable: " + Role + "=" + Choice);
+					throw std::runtime_error(Locale::FormatDiagnosticMessage(
+					    "app.backend_unavailable", {Role, Choice},
+					    "application backend is unavailable: " + Role + "=" + Choice));
 				}
 			}
 			return Check ? 0 : Session.Run().ExitCode;

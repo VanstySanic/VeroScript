@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "의미 분석이 중지되었습니다",
   "lsp.host_bindings_current": "VeroScript 호스트 바인딩 카탈로그가 최신 상태입니다",
   "lsp.host_bindings_last_snapshot": "VeroScript 호스트 바인딩 카탈로그를 사용할 수 없어 마지막 유효 스냅샷을 사용합니다. {0}",
-  "lsp.host_bindings_unavailable": "VeroScript 호스트 바인딩 카탈로그를 사용할 수 없으며 호스트 바인딩이 로드되지 않았습니다. {0}"
+  "lsp.host_bindings_unavailable": "VeroScript 호스트 바인딩 카탈로그를 사용할 수 없으며 호스트 바인딩이 로드되지 않았습니다. {0}",
+  "lsp.project_package_analysis_timeout": "프로젝트 패키지 분석이 준비 제한 시간을 초과했습니다."
 }

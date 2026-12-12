@@ -758,6 +758,241 @@ void main()
 			auto Executed = Runtime.Run();
 			Require(Executed.bSuccess, "source-free GUI artifact failed: " + Executed.Error.Message);
 		}
+		if (Selected("Runtime"))
+		{
+			// GUI-06 & GUI-12 ML scope-ref attributes (tab-index, label-for, context-menu, initial-focus,
+			// default-action, cancel-action, description) + compile-time diagnostic on invalid reference.
+			FEngineConfig MlConfig;
+			VeroScript::Test::Configure(MlConfig);
+			MlConfig.StdlibSearchPaths.push_back(VEROSCRIPT_GUI_STDLIB);
+			const auto MlDir = std::filesystem::absolute("__gui_markup_wave2__");
+			const auto PagePath = PathUtil::ToUtf8(MlDir / "wave2.vswml");
+			const auto BadRefPath = PathUtil::ToUtf8(MlDir / "badref.vswml");
+			const auto MainPath = PathUtil::ToUtf8(MlDir / "main.vs");
+			std::map<std::string, std::string> MlSources;
+			MlSources[PagePath] = R"ml(<stack>
+    <text id="lbl" text="Name" label-for="name-box" />
+    <text-box id="name-box" tab-index="0" description="User display name" context-menu="ctx-menu" />
+    <popup id="ctx-menu"><button id="ctx-act" text="Copy" /></popup>
+    <dialog id="dlg" initial-focus="ok-btn" default-action="ok-btn" cancel-action="cancel-btn">
+        <button id="ok-btn" text="OK" tab-index="1" />
+        <button id="cancel-btn" text="Cancel" tab-index="2" />
+    </dialog>
+</stack>)ml";
+			MlSources[MainPath] = R"vs(
+import "wave2.vswml";
+void main()
+{
+    VS::Gui::Context ctx = VS::Gui::Context("test", 400, 300);
+    VS::Gui::Widget root = ctx.LoadWidget("wave2.vswml");
+    ctx.SetRoot(root);
+    ctx.Update(0);
+    VS::Gui::Widget lbl = root.Find("lbl");
+    VS::Gui::Widget box = root.Find("name-box");
+    VS::Gui::Widget menu = root.Find("ctx-menu");
+    VS::Gui::Widget dlg = root.Find("dlg");
+    VS::Gui::Widget ok = root.Find("ok-btn");
+    VS::Gui::Widget cancel = root.Find("cancel-btn");
+    assert(lbl.GetLabelFor() == "name-box" && lbl.GetLabelTarget() == box, "ML label-for failed");
+    assert(box.HasTabIndex() && box.GetTabIndex() == 0, "ML tab-index failed");
+    assert(box.ResolveDescription() == "User display name", "ML description failed");
+    assert(box.GetContextMenu() == menu, "ML context-menu failed");
+    assert(dlg.GetInitialFocus() == ok && dlg.GetDefaultAction() == ok && dlg.GetCancelAction() == cancel,
+        "ML modal initial-focus/default-action/cancel-action failed");
+    ctx.Close();
+}
+)vs";
+			MlSources[BadRefPath] = R"ml(<stack><text id="lbl" label-for="does-not-exist" /></stack>)ml";
+			FGuiCompilationConfiguration MlGuiCfg;
+			FScriptServices MlSvcs;
+			MlSvcs.CreateContext = [](const auto&, const auto& Viewport, auto& Failure)
+			{
+				struct FExtendedBackend final : public IBackendContext
+				{
+					FCapabilities GetCapabilities() const noexcept override
+					{
+						FCapabilities Caps;
+						Caps.bLayout = true;
+						Caps.bExtendedControls = true;
+						Caps.bTextEditing = true;
+						return Caps;
+					}
+					bool Synchronize(const FViewport&, const std::vector<FBackendNode>& Value, std::string&) override
+					{
+						Nodes = Value;
+						return true;
+					}
+					bool Update(double, std::vector<FLayoutBox>& Layout, std::string&) override
+					{
+						for (const auto& Node : Nodes)
+						{
+							Layout.push_back({Node.Id, {0, 0, 100, 100}, {0, 0, 100, 100}});
+						}
+						return true;
+					}
+					bool Render(bool& bPresented, std::string&) override
+					{
+						bPresented = false;
+						return true;
+					}
+					bool Close(std::string&) override { return true; }
+					std::vector<FBackendNode> Nodes;
+				};
+				return FContext::Create(std::make_unique<FExtendedBackend>(), Viewport, Failure);
+			};
+			VeroScriptSession MlSession(Host);
+			VeroScript::Test::Configure(MlSession);
+			Require(RegisterScriptBindings(MlSession.GetBindingRegistry(), std::move(MlSvcs), Error) &&
+			        ConfigureGuiScriptEngine(MlConfig, Error), Error);
+			MlConfig.CompileProcessing.ReadDependency = [MlSources](auto Name, auto& Source)
+			{
+				const auto Found = MlSources.find(std::string(Name));
+				if (Found == MlSources.end())
+				{
+					return false;
+				}
+				Source = Found->second;
+				return true;
+			};
+			for (const auto& Entry : MlSources)
+			{
+				MlConfig.SourceOverlays.push_back({Entry.first, Entry.second});
+			}
+			MlSession.ApplyConfig(MlConfig);
+			const auto GoodLoad = MlSession.LoadSource(MlSources[MainPath], MainPath);
+			Require(GoodLoad.bSuccess, "Wave2 ML compile failed: " + GoodLoad.Error.Message);
+			const auto GoodRun = MlSession.Run();
+			Require(GoodRun.bSuccess, "Wave2 ML runtime failed: " + GoodRun.Error.Message);
+
+			const auto BadLoad = MlSession.LoadSource("import \"badref.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badmain.vs"));
+			Require(!BadLoad.bSuccess && BadLoad.Error.Message.find("gui.unknown_scope_reference") != std::string::npos,
+			    "Wave2 ML invalid scope reference did not produce gui.unknown_scope_reference: " + BadLoad.Error.Message);
+
+			// GUI-15: Declarative ML collection data entry using component templates & virtual row factories.
+			const auto RowCardPath = PathUtil::ToUtf8(MlDir / "RowCard.vswml");
+			const auto ListPagePath = PathUtil::ToUtf8(MlDir / "ListPage.vswml");
+			const auto ListMainPath = PathUtil::ToUtf8(MlDir / "listmain.vs");
+			const auto BadTemplatePath = PathUtil::ToUtf8(MlDir / "badtemplate.vswml");
+			const auto BadNonCollectionPath = PathUtil::ToUtf8(MlDir / "badnoncoll.vswml");
+			const auto BadRowHeightPath = PathUtil::ToUtf8(MlDir / "badheight.vswml");
+			const auto BadChildrenMixPath = PathUtil::ToUtf8(MlDir / "badmix.vswml");
+
+			MlSources[RowCardPath] = R"ml(
+<component type="App::RowCard" base="VS::Gui::CollectionItem" mark="row-card">
+  <script>
+    public:
+    string FormatLabel() const { return "Row:" + GetKey(); }
+  </script>
+  <template>
+    <text id="lbl" bind:text="{FormatLabel()}" />
+  </template>
+</component>
+)ml";
+			MlSources[ListPagePath] = R"ml(
+<stack>
+  <import src="RowCard.vswml" />
+  <script>
+    public:
+    array&lt;string&gt; GetItems() const {
+      array&lt;string&gt; out = array&lt;string&gt;();
+      for (int64 i = 0; i &lt; 20; i++) out.push("k" + to_string(i));
+      return out;
+    }
+  </script>
+  <list-view id="vlist" height="90px" bind:items="{GetItems()}" item-template="row-card" row-height="30" overscan="1" />
+</stack>
+)ml";
+			MlSources[ListMainPath] = R"vs(
+import "ListPage.vswml";
+void main() {
+    auto ctx = VS::Gui::Context("test", 400, 200);
+    auto page = VS::Gui::LoadFactory<VS::Gui::Widget>("ListPage.vswml").Create();
+    ctx.SetRoot(page);
+    ctx.Update(0.0);
+    ctx.Update(0.016);
+    auto list = cast<VS::Gui::ListView>(page.GetChild(0));
+    assert(list.IsVirtualized(), "GUI-15 ML list should be virtualized");
+    int64 realized = list.GetRealizedRowCount();
+    assert(realized > 0 && realized < 20, "GUI-15 ML list should realize only visible+overscan rows");
+    list.Select("k1");
+    assert(list.GetActualSelectedKey() == "k1", "GUI-15 ML list selection failed");
+    ctx.Close();
+}
+)vs";
+			MlSources[BadTemplatePath] = R"ml(<stack><list-view bind:items="{array&lt;string&gt;()}" item-template="text" /></stack>)ml";
+			MlSources[BadNonCollectionPath] = R"ml(<stack bind:items="{array&lt;string&gt;()}" />)ml";
+			MlSources[BadRowHeightPath] = R"ml(<stack><list-view bind:items="{array&lt;string&gt;()}" row-height="-10" /></stack>)ml";
+			MlSources[BadChildrenMixPath] = R"ml(<stack><list-view bind:items="{array&lt;string&gt;()}"><list-item text="x" /></list-view></stack>)ml";
+
+			FEngineConfig CollCfg;
+			FScriptServices CollSvcs;
+			CollSvcs.CreateContext = [](const auto&, const auto& Viewport, auto& Failure)
+			{
+				struct FScrollBackend final : public IBackendContext
+				{
+					FCapabilities GetCapabilities() const noexcept override
+					{
+						FCapabilities Caps;
+						Caps.bLayout = true;
+						Caps.bScrolling = true;
+						Caps.bExtendedControls = true;
+						Caps.bTextEditing = true;
+						return Caps;
+					}
+					bool Synchronize(const FViewport&, const std::vector<FBackendNode>& Value, std::string&) override
+					{
+						Nodes = Value;
+						return true;
+					}
+					bool Update(double, std::vector<FLayoutBox>& Layout, std::string&) override
+					{
+						for (const auto& Node : Nodes)
+						{
+							const double H = Node.Properties.Height.Unit == ELengthUnit::Pixel ? Node.Properties.Height.Value : 90.0;
+							Layout.push_back({Node.Id, {0, 0, 400, H}, {0, 0, 400, H}});
+						}
+						return true;
+					}
+					bool Render(bool& bPresented, std::string&) override { bPresented = false; return true; }
+					bool Close(std::string&) override { return true; }
+					std::vector<FBackendNode> Nodes;
+				};
+				return FContext::Create(std::make_unique<FScrollBackend>(), Viewport, Failure);
+			};
+			VeroScriptSession CollSession(Host);
+			VeroScript::Test::Configure(CollSession);
+			Require(RegisterScriptBindings(CollSession.GetBindingRegistry(), std::move(CollSvcs), Error) &&
+			        ConfigureGuiScriptEngine(CollCfg, Error), Error);
+			CollCfg.CompileProcessing.ReadDependency = [MlSources](auto Name, auto& Source)
+			{
+				const auto Found = MlSources.find(std::string(Name));
+				if (Found == MlSources.end()) return false;
+				Source = Found->second;
+				return true;
+			};
+			for (const auto& Entry : MlSources)
+			{
+				CollCfg.SourceOverlays.push_back({Entry.first, Entry.second});
+			}
+			CollSession.ApplyConfig(CollCfg);
+			const auto ListLoad = CollSession.LoadSource(MlSources[ListMainPath], ListMainPath);
+			Require(ListLoad.bSuccess, "GUI-15 ML compile failed: " + ListLoad.Error.Message);
+			const auto ListRun = CollSession.Run();
+			Require(ListRun.bSuccess, "GUI-15 ML runtime failed: " + ListRun.Error.Message);
+
+			const auto BadTplLoad = CollSession.LoadSource("import \"badtemplate.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badtpl.vs"));
+			Require(!BadTplLoad.bSuccess && BadTplLoad.Error.Message.find("gui.invalid_item_template") != std::string::npos,
+			    "GUI-15 invalid item-template diagnostic missing: " + BadTplLoad.Error.Message);
+			const auto BadNcLoad = CollSession.LoadSource("import \"badnoncoll.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badnc.vs"));
+			Require(!BadNcLoad.bSuccess && BadNcLoad.Error.Message.find("gui.collection_data_requires_selection_view") != std::string::npos,
+			    "GUI-15 non-collection diagnostic missing: " + BadNcLoad.Error.Message);
+			const auto BadRhLoad = CollSession.LoadSource("import \"badheight.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badrh.vs"));
+			Require(!BadRhLoad.bSuccess && BadRhLoad.Error.Message.find("gui.invalid_row_height") != std::string::npos,
+			    "GUI-15 invalid row-height diagnostic missing: " + BadRhLoad.Error.Message);
+			const auto BadMixLoad = CollSession.LoadSource("import \"badmix.vswml\"; void main() {}", PathUtil::ToUtf8(MlDir / "badmix.vs"));
+			Require(!BadMixLoad.bSuccess && BadMixLoad.Error.Message.find("gui.collection_items_conflicts_with_children") != std::string::npos,
+			    "GUI-15 conflicting children diagnostic missing: " + BadMixLoad.Error.Message);
+		}
 		std::cout << "GUI ML imports, script inheritance and generated bindings passed\n";
 		return 0;
 	}

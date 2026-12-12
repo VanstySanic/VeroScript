@@ -1061,7 +1061,7 @@ namespace VeroScript::ScriptExtensions
 		}
 		if (auto* Tracked = CompileInputs::FTrackingScope::Current())
 		{
-			Tracked->Read(Path, Source);
+			Tracked->Read(Path, Source, ECompileInputPurpose::CompileExtension);
 		}
 
 		return true;

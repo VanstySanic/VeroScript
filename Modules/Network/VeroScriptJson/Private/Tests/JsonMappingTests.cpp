@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptJsonMapping.h"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 #include "VeroScriptJsonSchema.h"
+#endif
 #include <iostream>
 #include <stdexcept>
 
@@ -100,6 +102,8 @@ static void RoundTrip(const T& V, J::FMappingRegistry& Registry, J::FMappingOpti
 }
 static void CheckSchema(const J::FJsonValue& Schema, const J::FJsonValue& Value, bool Expected)
 {
+	CHECK(Schema.Kind() == J::EKind::Object);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 	J::FError E;
 	J::FSchema Compiled;
 	bool Valid;
@@ -108,6 +112,10 @@ static void CheckSchema(const J::FJsonValue& Schema, const J::FJsonValue& Value,
 		throw std::runtime_error(E.Message + " " + Write(Schema));
 	}
 	CHECK(Compiled.TryIsValid(Value, Valid, E) && Valid == Expected);
+#else
+	(void)Value;
+	(void)Expected;
+#endif
 }
 static void NestedDecodedOwnerTests()
 {

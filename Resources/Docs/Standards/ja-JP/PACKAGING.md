@@ -24,8 +24,8 @@ Release/
     Execution/{Jit,Vm}/<target>/<version>/
     Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
     Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
-    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
-    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
+    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui,Media,CEF,WebView,GuiMedia,GuiCEF,GuiWebView}/<target>/<version>/
+    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi,MediaGStreamer,WebViewBackend}/<target>/<version>/
   Extensions/
     Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
@@ -56,11 +56,11 @@ Runtime、CoreSDK、Interop、Resources はルート直下、Cpp、CSharp、Pyth
 
 ## 対象範囲と共有成果物
 
-ネイティブ配布は OS と CPU で分ける。例は `win-x64`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。他の登録済み CPU も対応プロファイルを明示し、登録だけで完全配布可能とはしない。`android` は複数 ABI、`ios` は実機とシミュレーターを含み iPadOS も同じ SDK を使う。WebAssembly SDK は `wasm32`、そのネイティブインストーラーはホスト対象に置く。
+ネイティブ配布は OS と CPU で分ける。例は `win-x64`、`win-x86`、`win-arm64`、`linux-x64`、`linux-arm64`、`macos-x64`、`macos-arm64`。他の登録済み CPU も対応プロファイルを明示し、登録だけで完全配布可能とはしない。`android` は複数 ABI、`ios` は実機とシミュレーターを含み iPadOS も同じ SDK を使う。WebAssembly SDK は `wasm32`、そのネイティブインストーラーはホスト対象に置く。
 
 `any` は単一ネイティブ対象に分割しない共有配布の場所で、プラットフォーム中立ファイルや複数対象を含む同一パッケージに使用できる。ただし `supportedTargets`、ABI、TFM、実行依存、制約を正確に宣言する。全プラットフォーム対応を意味せず、Android AAR と iOS XCFramework は各プラットフォームの範囲を保つ。
 
-共有配布は製品・版ごとに一つだけ保存し、マニフェスト参照で再利用する。現行四種のエディタープラグイン、中立 Resources、清掃済み Python sdist、同一 Android/iOS C# NuGet は共有位置を使う。JS/WASM SDK は一つの正規成果物を生成し、ネイティブインストーラーを通用版としない。混在製品は `any` とネイティブディレクトリを持てる。Python sdist は `any`、wheel は実際のプラットフォーム/ABI に従う。
+共有配布は製品・版ごとに一つだけ保存し、マニフェスト参照で再利用する。現行四種のエディタープラグイン、中立 Resources、清掃済み Python sdist、デスクトップ言語エコシステム配布（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`、`Java`）、同一 Android/iOS C# NuGet は共有位置 `any` を使い、`Rust` 以外のモバイル言語配布は OS ごとのモバイル範囲（`android` または `ios`）を使う。JS/WASM SDK は一つの正規成果物を生成し、ネイティブインストーラーを通用版としない。混在製品は `any` とネイティブディレクトリを持てる。Python sdist は `any`、wheel は実際のプラットフォーム/ABI に従う。
 
 製品、版、用途、対応範囲、依存、ABI が一致し、最終ハッシュも同じ場合のみ統合する。同名や同拡張子だけでは不十分。明示した生成契約に従い正規バイトを確定してからマニフェスト、署名、ハッシュを生成する。自有テキストは UTF-8/LF と必要な BOM・batch 例外を保つ。バイナリ、署名、第三者原文、バイト依存の入力を機械変換しない。正式配布の共有参照はディレクトリ間のシンボリック/ハードリンクに依存しない。
 
@@ -122,7 +122,7 @@ Android 主 SDK は Core/Interop、共通 Mobile 層、JNI、AAR、標準ライ�
 
 `Modules/<category-route>/<business>/<android|ios>/<version>/sdks/` は任意のネイティブ CMake 開発配布で、別の主 SDK やデスクトップ `.vspkg` ではない。必要なヘッダー、CMake 出力、宣言済み依存閉包を保ち、同梱/外部依存を区別し、競合や二重リンクを避ける。主 AAR の存在を理由に独立提供が必要な C++ API やモジュール開発機能を削除しない。
 
-完全なモバイル配布はプラットフォーム適応、CoreSDK、Cpp、Interop、Vm、CSharp、Python と選択モジュールの契約を満たす。通常アプリは主 SDK と必要モジュールを使い、全開発キットをダウンロードする必要はない。Android は現在 arm64-v8a/x86_64、iOS は device-arm64、simulator-arm64、simulator-x86_64 を含む。実バイナリと利用者リンクを各スライスで検証し、同 CPU を同 OS/実機・シミュレーター ABI と扱わない。iOS で利用不可のネイティブ JIT は明示除外し、改名で対応を装わない。
+完全なモバイル配布はプラットフォーム適応、CoreSDK、Cpp、Interop、Vm、CSharp、Python と選択モジュールまたはモバイル言語配布（`JavaScript`、`TypeScript`、`Lua`、`Rust`、`VisualBasic`。Rust 以外のモバイル言語パッケージは OS ごとの `android`/`ios` 範囲）の契約を満たす。通常アプリは主 SDK と必要モジュールを使い、全開発キットをダウンロードする必要はない。Android は現在 arm64-v8a/x86_64、iOS は device-arm64、simulator-arm64、simulator-x86_64 を含む。実バイナリと利用者リンクを各スライスで検証し、同 CPU を同 OS/実機・シミュレーター ABI と扱わない。iOS で利用不可のネイティブ JIT は明示除外し、改名で対応を装わない。
 
 C# は実 TFM、ネイティブライブラリ、資源で、Python は宣言済み CPython 行列とスライスで選択する。.NET、Xcode、NDK、対象依存を適合させ、SDK コンパイル版と最低実行 OS は分けて記録する。
 

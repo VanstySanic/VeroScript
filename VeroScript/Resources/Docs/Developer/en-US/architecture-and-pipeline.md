@@ -141,6 +141,24 @@ Core binding-catalog JSON and Tooling LSP/DAP JSON also use this conversion. `vs
 
 `Shared/Private/VeroScriptFloatFormatting.h` supplies `ToCharsDecimal` and `ToCharsGeneral` to package macro serialization, application i18n, Tooling JSON, Json and GUI numeric controls. Use the floating `std::to_chars` overload when available; the compatibility path uses a C numeric locale, preserves the original float/double width for round-trip selection, and restores caller errno and rounding state. This is private implementation support, not a public SDK API. Include it in Core/target-AOT, Json binding and GUI compilation fingerprints and source distributions; validate the fallback separately from standard-library charconv.
 
+## Definite assignment CFG and two-level `const`
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp` runs full control-flow graph (CFG) analysis for explicitly typed deferred mutable locals. The CFG models overloaded operator throw edges, declaration-order typed `catch` handlers, nested `try`/`finally` initialization paths, and backward `goto` chains. First complete assignment to a deferred struct local lowers as construction; subsequent assignments use assignment operators. Regressions live in `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp`.
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp` separates bare class/interface handle target vs slot `const` (`const C`, `C const`, `const C const`) from wrapper value types (`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`), where outer `const` locks the wrapper slot and inner `const` qualifies the payload. `readonly<T>` is retained in `Private/VeroScriptParser.cpp` solely to emit a migration diagnostic.
+
+## Incremental reuse, parallel compilation, and `VSIC v1` disk cache
+
+- **Three-phase proof and member-level dependency graph (`CORE-03..10`)**: `FCompileReuseSession` tracks `Types`, `Members`, and `Bodies` (`CompileInputProofVersion = 2`) alongside `FSymbolProofIndex`, which separates layout-affecting members from unreferenced non-virtual methods, tracks cross-module overloads, default arguments, and reflection annotations, and replays relocatable module-boundary functions via `BytecodeRemap::RemapCode`.
+- **Append-only `FCompileOptions` tail fields**: `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, and `IncrementalCacheMaxBytes` (default 64 MiB) are appended strictly at the tail of `FCompileOptions` with defaults, preserving aggregate initialization and C Interop ABI `0x102`.
+- **Controlled parallel compilation (`CORE-09`)**: `FCompileThreadArena` and `ResolveEffectiveCompileThreads` (default `<= min(75% cores, 8)`; `<= 1` or WebAssembly uses the zero-overhead single-thread path) parallelize independent multi-file lexing/parsing, proof precomputation, and per-function bytecode optimization while preserving 100% deterministic bytecode and diagnostic ordering.
+- **Persistent disk cache (`CORE-11`)**: Per-module shards `mod_<sha256_24>.vsic` (`Magic="VSIC"`, `FormatVersion=1`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, SHA-256 payload digest, pointer-free `FRelocatableFunctionRecord`, atomic temp-rename writes, mtime eviction) fall back silently to in-memory compilation on contract/version mismatch, corruption, `Cacheable=false` processors, warnings, or unwritable directories. It does not alter frozen `VSBC` bytecode, `.vsapp`/`.vslib`, or C Interop ABI `0x102`.
+- **Lazy bodies in `Declarations` mode (`CORE-12`)**: `EDeclarationInspectionMode::Declarations` skips non-essential function-body emission without reducing `FullCompile` static or definite-assignment diagnostics.
+
+## AsmJit hot-path boundaries (`JIT-01`)
+
+Applies only on targets built with `Modules/Execution/VeroScriptAsmJit`. Expands scalar-argument (`int`/`uint`/`int64`/`uint64`/`float`/`double`) dynamic polymorphic dispatch fast paths, introduces runtime-type-indexed `FDirectI32TransformMethodCache`, and eliminates redundant bounds/type checks and modulo reductions on repeated indirect array accesses using the same index, while preserving full allocation, exception, governance, and hot-reload semantics.
+
 <!-- docs-navigation -->
 
 ---

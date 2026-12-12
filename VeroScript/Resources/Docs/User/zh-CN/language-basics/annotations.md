@@ -31,11 +31,16 @@ int main()
 
 ## 注解名称匹配
 
-名称默认区分大小写。扩展可以在注册前设置 `annotation_definition.case_sensitive = false`，让 `@GuiWidget`、`@guiWidget`、`@guiwidget` 和 `@GUIWIDGET` 解析为同一个定义。处理器订阅、`has_annotation`、`find_annotations` 和 `annotation_info.matches_name(name)` 共用定义中的规则。`name()` 和 `raw_text()` 保留源码拼写；`definition().name()` 返回注册名称，`definition().case_sensitive()` 返回匹配策略。参数名和元数据键仍区分大小写。`find_annotations` 和 `matches_name` 保留 `@` 前缀要求；`has_annotation` 仍允许省略 `@`。未注册的注解继续区分大小写。
+名称默认区分大小写。扩展可以在注册前设置 `annotation_definition.case_sensitive = false`，让 `@GuiWidget`、`@guiWidget`、`@guiwidget` 和 `@GUIWIDGET` 解析为同一个定义。处理器订阅、`has_annotation`、`find_annotations` 和 `annotation_info.matches_name(name)` 共用定义中的规则。`name()` 和 `raw_text()` 保留源码拼写；`definition().name()` 返回注册名称，`definition().case_sensitive()` 返回匹配策略。参数名和元数据键仍区分大小写。未注册的注解继续区分大小写。
 
-## 枚举成员与形参前置注解（0.5.1）
+前导 `@` 前缀边界因查询方法而异：
 
-注解同样适用于枚举成员（如 `@Display Ready`）以及自由函数、方法、接口、构造器、运算符和泛型声明的形参前置注解（`@Tag`、`@Tag()`、`@Tag(...)` 或 `Tag(...)`）。`has_annotation`、`find_annotations` 与 `annotation_info.matches_name(name)` 均接受可选的前导 `@` 前缀。
+- `has_annotation(name)` 允许省略前导 `@`（例如 `has_annotation("@GuiWidget")` 与 `has_annotation("GuiWidget")` 均可匹配 `@GuiWidget`）。
+- `find_annotations(name)` 与 `annotation_info.matches_name(name)` 要求与所保存注解名的 `@` 前缀形式保持一致：对于以 `@` 保存的 `@GuiWidget`，在 `case_sensitive = false` 下 `find_annotations("@guiwidget")` 与 `matches_name("@gUIwIDGET")` 匹配成功，而 `find_annotations("guiwidget")` 返回空数组。未带 `@` 注册的宏风格注解（如 `guimeta(...)`）则按无 `@` 形式匹配。
+
+## 枚举成员与形参前置注解
+
+注解同样适用于枚举成员（如 `@Display Ready`）以及自由函数、方法、接口、构造器、运算符和泛型声明的形参前置注解（`@Tag`、`@Tag()`、`@Tag(...)` 或 `Tag(...)`）。
 
 <!-- docs-navigation -->
 

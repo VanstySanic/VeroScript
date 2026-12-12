@@ -26,8 +26,12 @@ if __name__ == '__main__':
 
 from veroscript_release import TARGETS, RELEASE_TARGETS, MOBILE_TARGETS, digest, host_target, linked_path, safe_member, safe_output, scratch_directory, version
 
-from veroscript_products import (FEATURE_MODULE_BUSINESSES, ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, BUSINESSES, DESKTOP_BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES, MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES,
-								 INSTALLER_BUSINESSES, IDE_PRODUCTS, check_product_inventory, business_route, installer_filename, target_businesses,
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_SDK_MODULE_BUSINESSES, FEATURE_MODULE_BUSINESSES,
+								 ASMJIT_PACKAGE_NAME, BYTECODE_VM_PACKAGE_NAME, MODULE_PACKAGE_NAMES, FOUNDATION_PACKAGE_NAMES,
+								 FOUNDATION_BUSINESSES, MEDIA_BROWSER_BUSINESSES, MEDIA_BROWSER_PACKAGE_NAMES, BUSINESSES,
+								 DESKTOP_BUSINESSES, SELECTABLE_DESKTOP_BUSINESSES, IDE_BUSINESSES, ALL_BUSINESSES,
+								 MODULE_BUSINESSES, INSTALLABLE_PACKAGE_NAMES, INSTALLER_BUSINESSES, IDE_PRODUCTS,
+								 check_product_inventory, business_route, installer_filename, target_businesses,
 								 DISTRIBUTION_SCOPES, NATIVE_TARGETS, ARTIFACT_CATEGORIES, BUSINESS_ROUTES,
 								 MOBILE_NATIVE_BUSINESSES, MOBILE_NATIVE_PREFIXES, SDK_MODULE_BUSINESSES, WINDOWS_WHEEL_TAGS)
 from veroscript_products import LANGUAGE_DISTRIBUTIONS
@@ -38,7 +42,7 @@ PREFIXES = {'VeroScriptRuntime': 'Runtime', 'VeroScriptSDK': 'CoreSDK', 'VeroScr
 			'VeroScriptInteropSDK': 'Interop', 'VeroScriptCpp': 'Cpp', 'VeroScriptCSharp': 'CSharp',
 			'VeroScriptPython': 'Python', 'VeroScriptWebAssemblySDK': 'WebAssembly', ASMJIT_PACKAGE_NAME: 'Jit', BYTECODE_VM_PACKAGE_NAME: 'Vm',
 			**{info['artifact']: business for business, info in IDE_PRODUCTS.items()},
-			**{name: business for business, name in {**MODULE_PACKAGE_NAMES, **FOUNDATION_PACKAGE_NAMES}.items()},}
+			**{name: business for business, name in {**MODULE_PACKAGE_NAMES, **FOUNDATION_PACKAGE_NAMES, **MEDIA_BROWSER_PACKAGE_NAMES}.items()},}
 PREFIXES.update({'VeroScriptAndroidSDK': 'Android', 'VeroScriptIOSSDK': 'iOS', 'VeroScriptPythonMobile': 'Python'})
 PREFIXES.update({prefix: business for business, prefix in MOBILE_NATIVE_PREFIXES.items()})
 
@@ -175,7 +179,7 @@ def manifest_name(target: str) -> str:
 
 def foundation_dependency_closure(manifests, read_dependency):
 	"""Validate and retain indirect pins when a backend uses a historical SDK."""
-	pending = [manifest for manifest in manifests if manifest['business'] in FOUNDATION_BUSINESSES]
+	pending = [manifest for manifest in manifests if manifest['business'] in ALL_FOUNDATION_BUSINESSES]
 	found = {}
 	while pending:
 		manifest = pending.pop()
@@ -187,7 +191,7 @@ def foundation_dependency_closure(manifests, read_dependency):
 			owned = read_dependency(dependency, pin['version'])
 			if owned['business'] != dependency or owned['buildId'] != pin['buildId']:
 				raise ValueError('Foundation dependency build mismatch: ' + manifest['business'] + '/' + dependency)
-			if dependency in FOUNDATION_BUSINESSES:
+			if dependency in ALL_FOUNDATION_BUSINESSES:
 				pending.append(owned)
 			else:
 				found[(dependency, owned['version'], owned['buildId'])] = owned
@@ -365,7 +369,9 @@ def canonical_source(source: str, business: str) -> str:
 
 
 def audit_source(item: dict, business: str, target: str) -> str:
-	if target in MOBILE_TARGETS and business == 'CSharp' and item['path'].endswith(('.nupkg', '.snupkg')):
+	from veroscript_products import MOBILE_LANGUAGE_BUSINESSES
+	if target in MOBILE_TARGETS and (business == 'CSharp' and item['path'].endswith(('.nupkg', '.snupkg'))
+			or business in MOBILE_LANGUAGE_BUSINESSES):
 		return 'mobile/' + Path(item['path']).name
 	return item['sourcePath']
 
@@ -373,6 +379,8 @@ def audit_source(item: dict, business: str, target: str) -> str:
 def artifact_scope(source: str, business: str, target: str) -> str:
 	name = Path(source).name
 	if business in LANGUAGE_DISTRIBUTIONS:
+		if target in MOBILE_TARGETS and business != 'Rust':
+			return target
 		return 'any'
 	if business == 'Resources' or business in IDE_PRODUCTS or business == 'CSharp' and name.endswith(('.nupkg', '.snupkg')):
 		return 'any'
@@ -386,7 +394,19 @@ def artifact_scope(source: str, business: str, target: str) -> str:
 
 def artifact_support(path: Path, source: str, business: str, scope: str, *, product_version=None) -> tuple[list[str], list[str]]:
 	if business in LANGUAGE_DISTRIBUTIONS:
+		if business == 'VisualBasic':
+			from veroscript_language_distributions import visualbasic_package_targets
+			targets = list(visualbasic_package_targets(path))
+			if scope in MOBILE_TARGETS:
+				if scope not in targets:
+					raise ValueError(f'Visual Basic mobile package does not support {scope}: {path.name}')
+				return [scope], [scope]
+			return targets, targets
 		targets = list(language_support(path.name, business, product_version))
+		if scope in MOBILE_TARGETS:
+			if scope not in targets:
+				raise ValueError(f'Mobile language package does not support {scope}: {path.name}')
+			return [scope], [scope]
 		return targets, targets
 	if scope not in ('any', 'wasm32'):
 		return [scope], [scope]
@@ -515,14 +535,14 @@ def read_business(root: Path, target: str) -> dict:
 		if business in ('CSharp', 'Python') and (name.endswith(('.whl', '.nupkg', '.snupkg')) or Path(name).name.startswith('veroscript-')):
 			if distribution_identity(path) != (business, manifest['version']):
 				raise ValueError('Ecosystem metadata/business version mismatch')
-		if category != 'symbols' and business in (*FEATURE_MODULE_BUSINESSES, *FOUNDATION_BUSINESSES) and target not in MOBILE_TARGETS:
+		if category != 'symbols' and business in (*FEATURE_MODULE_BUSINESSES, *ALL_FOUNDATION_BUSINESSES) and target not in MOBILE_TARGETS:
 			from veroscript_modules import read_module_metadata
 			metadata = read_module_metadata(path)
 			pins = {key: pin['version'] for key, pin in manifest.get('dependencies', {}).items()
-				if business in FOUNDATION_BUSINESSES or key != 'CoreSDK'}
+				if business in ALL_FOUNDATION_BUSINESSES or key != 'CoreSDK'}
 			if metadata['dependencies'] != pins or manifest.get('modulePackagePolicyVersion') == 1 and metadata['payloadId'] != manifest['buildId']:
 				raise ValueError('Module package/business dependency identity mismatch')
-			if business in FOUNDATION_BUSINESSES and (metadata['payloadId'] != manifest['buildId'] or metadata['dependencyBuildIds'] != {key: pin['buildId'] for key, pin in manifest.get('dependencies', {}).items()}):
+			if business in ALL_FOUNDATION_BUSINESSES and (metadata['payloadId'] != manifest['buildId'] or metadata['dependencyBuildIds'] != {key: pin['buildId'] for key, pin in manifest.get('dependencies', {}).items()}):
 				raise ValueError('Foundation package/business build mismatch')
 			if business in FEATURE_MODULE_BUSINESSES and business != 'Json' and metadata.get('networkImplementationId') != manifest.get('networkImplementationId'):
 				raise ValueError('Module Network foundation identity mismatch')
@@ -548,7 +568,10 @@ def read_business(root: Path, target: str) -> dict:
 	if binding_build is not None and manifest.get('dependencies', {}).get('CoreSDK', {}).get('version') != binding_version:
 		raise ValueError('Feature SDK lacks its exact CoreSDK dependency')
 	if business in LANGUAGE_DISTRIBUTIONS:
-		verify_language_inventory(business, manifest['version'], (Path(source).name for source in sources))
+		verify_language_inventory(business, manifest['version'], (Path(source).name for source in sources), scope=target)
+		if business == 'Java':
+			from veroscript_language_distributions import verify_java_bundle
+			verify_java_bundle([root / item['path'] for item in manifest['artifacts']], manifest['version'])
 	actual_support, actual_consumers = set(), set()
 	for item in manifest['artifacts']:
 		supported, consumers = artifact_support(root / item['path'], item['sourcePath'], business, target,
@@ -873,6 +896,8 @@ def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=N
 				continue
 			output = stage / portable_path(source)
 			if output.exists():
+				if _is_shared_react_native_artifact(source) and digest(output) == item['sha256'].lower():
+					continue
 				raise ValueError('Duplicate composed candidate path')
 			output.parent.mkdir(parents=True, exist_ok=True)
 			shutil.copy2(Path(item['_leaf']) / item['path'], output)
@@ -898,7 +923,8 @@ def materialize_businesses(root: Path, index: dict, stage: Path, *, businesses=N
 
 
 @verification_operation
-def verify_collection(root: Path, target: str, repo: Path | None = None, *, require_complete: bool = False) -> dict:
+def verify_collection(root: Path, target: str, repo: Path | None = None, *, require_complete: bool = False,
+					  required_businesses=None, include_optional: bool = False, require_qualified: bool = False) -> dict:
 	metadata, indexes = _read_indexes(root)
 	if target not in indexes:
 		raise ValueError('Target has no published index: ' + target)
@@ -913,11 +939,23 @@ def verify_collection(root: Path, target: str, repo: Path | None = None, *, requ
 				raise ValueError('Target completeness differs from its actual business inventory: ' + scope)
 	retained = _dependency_closure(root, records)
 	manifests = composed_businesses(root, index)
-	if require_complete:
-		if target not in RELEASE_TARGETS or not set(target_businesses(target)).issubset(manifests):
+	if require_complete or include_optional or required_businesses:
+		if target not in RELEASE_TARGETS:
 			raise ValueError('Incomplete publication: missing businesses for the selected target')
+		if include_optional or required_businesses:
+			from veroscript_products import locked_target_businesses
+			expected_businesses = locked_target_businesses(target, include_optional=include_optional,
+				extra_businesses=required_businesses or ())
+		else:
+			expected_businesses = target_businesses(target)
+		missing_locked = sorted(set(expected_businesses) - set(manifests))
+		if missing_locked:
+			raise ValueError(f'Incomplete publication: missing businesses for {target}: {", ".join(missing_locked)}')
 		if any(m.get('partial') for m in manifests.values()):
 			raise ValueError('Incomplete publication: partial businesses')
+	if require_qualified:
+		if not index.get('qualified'):
+			raise ValueError(f'Unqualified publication for {target}: {index.get("qualificationStatus")}')
 	if target in RELEASE_TARGETS and manifests:
 		from veroscript_release import verify_release
 		# The lock protects artifact references throughout a multi-target publication.
@@ -1036,10 +1074,10 @@ def _business_metadata(identity: dict, business: str, scope: str, artifacts: lis
 		manifest['dependencies'] = {'CoreSDK': {'version': versions['CoreSDK'], 'buildId': identity['buildId']}}
 	if IDE_PRODUCTS.get(business, {}).get('base'):
 		manifest['dependencies'] = identity['ideDependencies'][business]
-	if business in (*FEATURE_MODULE_BUSINESSES, *FOUNDATION_BUSINESSES) and scope not in MOBILE_TARGETS:
+	if business in (*FEATURE_MODULE_BUSINESSES, *ALL_FOUNDATION_BUSINESSES) and scope not in MOBILE_TARGETS:
 		from veroscript_modules import read_module_metadata
 		metadata = read_module_metadata(root / artifacts[0]['path'])
-		if business in FOUNDATION_BUSINESSES:
+		if business in ALL_FOUNDATION_BUSINESSES:
 			manifest['buildId'] = metadata['payloadId']
 			manifest['dependencies'] = {name: {'version': v, 'buildId': metadata['dependencyBuildIds'][name]} for name, v in metadata['dependencies'].items()}
 		else:
@@ -1166,6 +1204,9 @@ def _publish_locked(repo: Path, candidate: Path, root: Path, selected: list[str]
 				# retaining the already verified expected digest for the copy audit.
 				artifacts.append({**item, 'sha256': item['sha256'].lower(), 'path': name,
 					'sourcePath': source, 'role': artifact_category(source, business), 'mode': mode})
+			if business == 'Java':
+				from veroscript_language_distributions import verify_java_bundle
+				verify_java_bundle([prepared / item['path'] for item in artifacts], v)
 			manifest = _business_metadata(identity, business, scope, artifacts, repo, prepared, root,
 				publishing=publishing)
 			manifest.update(supportedTargets=sorted(support), consumerTargets=sorted(consumer_targets))
@@ -1347,7 +1388,7 @@ def publish_component(repo: Path, source: Path, root: Path, business: str, relea
 						  'Resources': 'Resources', **dict.fromkeys(IDE_BUSINESSES, 'ide'),
 						  'Json': 'modules', 'Network': 'modules', 'Http': 'modules', 'WebSocket': 'modules', 'Boost': 'modules', 'Curl': 'modules',
 						  'P2P': 'modules', 'DataChannel': 'modules',
-						  **{business: 'modules' for business in FOUNDATION_BUSINESSES}}
+						  **{business: 'modules' for business in ALL_FOUNDATION_BUSINESSES}}
 			retained_sources = {item['path']: item['sourcePath'] for item in old['artifacts']} if old else {}
 			found = 0
 			component_files = [*source.iterdir(), *((source / 'symbols').iterdir() if (source / 'symbols').is_dir() else [])]
@@ -1443,6 +1484,12 @@ def main():
 	parser.add_argument('--runtime-only', action='store_true',
 		help='Materialize the portable Runtime and the requested .vspkg archives without their SDKs')
 	parser.add_argument('--require-complete', action='store_true')
+	parser.add_argument('--require-business', choices=ALL_BUSINESSES, action='append', default=[],
+		help='Lock an additional required optional business for this target')
+	parser.add_argument('--require-all-optional', action='store_true',
+		help='Require all optional businesses supported by the selected target')
+	parser.add_argument('--require-qualified', action='store_true',
+		help='Require passing target runtime qualification')
 	parser.add_argument('--check-source', action='store_true')
 	args = parser.parse_args()
 	if args.shared_consumer and args.command != 'publish':
@@ -1453,8 +1500,8 @@ def main():
 		parser.error('--dry-run requires prune')
 	if args.runtime_only and (args.command != 'materialize' or not args.business):
 		parser.error('--runtime-only requires materialize and at least one module --business')
-	if (args.require_complete or args.check_source) and args.command != 'verify':
-		parser.error('--require-complete/--check-source require verify')
+	if (args.require_complete or args.require_business or args.require_all_optional or args.require_qualified or args.check_source) and args.command != 'verify':
+		parser.error('--require-complete/--require-business/--require-all-optional/--require-qualified/--check-source require verify')
 	repo = args.repo_root.resolve()
 	root = args.release_directory or module_root(repo) / 'Release'
 	if args.command in ('versions', 'configuration'):
@@ -1464,7 +1511,10 @@ def main():
 				businessPaths={name: business_route(name) for name in ALL_BUSINESSES},
 				installerBusinesses=list(INSTALLER_BUSINESSES), ideBusinesses=list(IDE_BUSINESSES), nativeBusinesses=list(BUSINESSES),
 				desktopBusinesses=list(DESKTOP_BUSINESSES),
+				selectableDesktopBusinesses=list(SELECTABLE_DESKTOP_BUSINESSES),
+				mediaBrowserBusinesses=list(MEDIA_BROWSER_BUSINESSES),
 				sdkModuleBusinesses=list(SDK_MODULE_BUSINESSES),
+				allSdkModuleBusinesses=list(ALL_SDK_MODULE_BUSINESSES),
 				targetBusinesses={target: list(target_businesses(target, optional=True)) for target in RELEASE_TARGETS},
 				distributionScopes=list(DISTRIBUTION_SCOPES), artifactCategories=list(ARTIFACT_CATEGORIES),
 				collectionSchemaVersion=COLLECTION_SCHEMA, targetIndexSchemaVersion=INDEX_SCHEMA, businessManifestSchemaVersion=BUSINESS_SCHEMA)
@@ -1506,7 +1556,11 @@ def main():
 					shutil.copy2(file, output)
 				publish_component(repo, stage, root, business, v, target)
 	else:
-		index = verify_collection(root, args.target, repo if args.check_source else None, require_complete=args.require_complete)
+		index = verify_collection(root, args.target, repo if args.check_source else None,
+			require_complete=args.require_complete,
+			required_businesses=args.require_business or None,
+			include_optional=args.require_all_optional,
+			require_qualified=args.require_qualified)
 		if args.command == 'materialize':
 			if not args.candidate or args.target not in RELEASE_TARGETS:
 				parser.error('materialize requires --candidate and a native/mobile --target')

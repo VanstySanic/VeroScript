@@ -466,6 +466,20 @@ namespace VeroScript
 			FDebugStackFrame Out;
 			Out.FunctionName = Frame.Function ? Frame.Function->Name : "<init>";
 			Out.InstructionPointer = Frame.InstructionPointer;
+			if (Frame.Function)
+			{
+				Out.ModulePath = Frame.Function->ModulePath;
+				Out.Signature = Frame.Function->ClosureTypeName;
+				Out.bHasLocalDebugMetadata = !Frame.Function->LocalDebugInfos.empty();
+				for (std::size_t FnIndex = 0; FnIndex < Module.Functions.size(); ++FnIndex)
+				{
+					if (&Module.Functions[FnIndex] == Frame.Function)
+					{
+						Out.FunctionIndex = static_cast<std::uint32_t>(FnIndex);
+						break;
+					}
+				}
+			}
 			const FSourceLocation Location = ResolveLocation(
 			    Module,
 			    Frame.Function,
@@ -476,6 +490,98 @@ namespace VeroScript
 			Frames.push_back(std::move(Out));
 		}
 		return Frames;
+	}
+
+	namespace
+	{
+		bool IsLocalDebugInfoInScope(
+		    const FBytecodeFunction::FLocalDebugInfo& Info,
+		    const std::size_t InstructionPointer) noexcept
+		{
+			if (InstructionPointer < Info.StartOffset)
+			{
+				return false;
+			}
+			return Info.EndOffset == 0 || InstructionPointer < Info.EndOffset;
+		}
+
+		// Resolves the innermost in-scope local slot matching Name at InstructionPointer.
+		bool ResolveInScopeLocalByName(
+		    const FBytecodeFunction& Function,
+		    const std::size_t InstructionPointer,
+		    const std::string_view Name,
+		    std::size_t& OutSlot,
+		    const FBytecodeFunction::FLocalDebugInfo*& OutInfo)
+		{
+			OutInfo = nullptr;
+			if (!Function.LocalDebugInfos.empty())
+			{
+				const FBytecodeFunction::FLocalDebugInfo* Best = nullptr;
+				for (const auto& Info : Function.LocalDebugInfos)
+				{
+					if (Info.Name != Name || !IsLocalDebugInfoInScope(Info, InstructionPointer))
+					{
+						continue;
+					}
+					if (!Best || Info.StartOffset > Best->StartOffset ||
+					    (Info.StartOffset == Best->StartOffset && Info.EndOffset < Best->EndOffset) ||
+					    (Info.StartOffset == Best->StartOffset && Info.EndOffset == Best->EndOffset && Info.Slot > Best->Slot))
+					{
+						Best = &Info;
+					}
+				}
+				if (!Best)
+				{
+					return false;
+				}
+				OutSlot = Best->Slot;
+				OutInfo = Best;
+				return true;
+			}
+			for (std::size_t Index = 0; Index < Function.LocalNames.size(); ++Index)
+			{
+				if (Function.LocalNames[Index] == Name)
+				{
+					OutSlot = Index;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		std::vector<const FBytecodeFunction::FLocalDebugInfo*> CollectActiveInScopeLocals(
+		    const FBytecodeFunction& Function,
+		    const std::size_t InstructionPointer)
+		{
+			std::unordered_map<std::string, const FBytecodeFunction::FLocalDebugInfo*> ByName;
+			for (const auto& Info : Function.LocalDebugInfos)
+			{
+				if (Info.Name.empty() || !IsLocalDebugInfoInScope(Info, InstructionPointer))
+				{
+					continue;
+				}
+				auto It = ByName.find(Info.Name);
+				if (It == ByName.end() ||
+				    Info.StartOffset > It->second->StartOffset ||
+				    (Info.StartOffset == It->second->StartOffset && Info.EndOffset < It->second->EndOffset) ||
+				    (Info.StartOffset == It->second->StartOffset && Info.EndOffset == It->second->EndOffset && Info.Slot > It->second->Slot))
+				{
+					ByName[Info.Name] = &Info;
+				}
+			}
+			std::vector<const FBytecodeFunction::FLocalDebugInfo*> Active;
+			Active.reserve(ByName.size());
+			for (const auto& [Name, Info] : ByName)
+			{
+				Active.push_back(Info);
+			}
+			std::sort(Active.begin(), Active.end(),
+			    [](const auto* Left, const auto* Right)
+			{
+				return Left->Slot < Right->Slot;
+			});
+			return Active;
+		}
 	}
 
 	std::vector<FDebugVariable> VeroScriptDebugger::GetLocals(const std::size_t FrameIndex) const
@@ -496,27 +602,64 @@ namespace VeroScript
 		{
 			return Variables;
 		}
-		for (std::size_t Slot = 0; Slot < Frame.Locals->size(); ++Slot)
+		if (Frame.Function && !Frame.Function->LocalDebugInfos.empty())
 		{
-			if (!Frame.Function || Slot >= Frame.Function->LocalNames.size() || !IsDebugExpressionIdentifier(Frame.Function->LocalNames[Slot]))
+			const auto ActiveLocals = CollectActiveInScopeLocals(*Frame.Function, Frame.InstructionPointer);
+			for (const auto* Info : ActiveLocals)
 			{
-				continue;
+				const std::size_t Slot = Info->Slot;
+				if (Slot >= Frame.Locals->size() || !IsDebugExpressionIdentifier(Info->Name))
+				{
+					continue;
+				}
+				FDebugVariable Variable;
+				Variable.Name = Info->Name;
+				Variable.DeclaredTypeName = Info->TypeName;
+				Variable.bHasMutabilityMetadata = true;
+				Variable.bReadOnly = Info->bSlotConst;
+				Variable.bTargetReadOnly = Info->bTargetConst;
+				if (Slot >= Frame.Function->ParamCount && Slot - Frame.Function->ParamCount < Frame.Function->Captures.size())
+				{
+					if (!Frame.Function->Captures[Slot - Frame.Function->ParamCount].bWritable)
+					{
+						Variable.bReadOnly = true;
+					}
+				}
+				const FValue& VisibleValue = VisibleDebugValue((*Frame.Locals)[Slot]);
+				Variable.Value = Runtime::ValueToString(VisibleValue);
+				Variable.RawValue = VisibleValue;
+				Variable.bHasRawValue = true;
+				Variable.RootFrameIndex = InternalIndex;
+				Variable.RootLocalSlot = Slot;
+				Variable.Memory =
+				    AttachedVm->DebugInspectMemory(VisibleValue, const_cast<FValue*>(&(*Frame.Locals)[Slot]));
+				Variables.push_back(std::move(Variable));
 			}
-			FDebugVariable Variable;
-			Variable.Name = Frame.Function->LocalNames[Slot];
-			if (Slot >= Frame.Function->ParamCount && Slot - Frame.Function->ParamCount < Frame.Function->Captures.size())
+		}
+		else
+		{
+			for (std::size_t Slot = 0; Slot < Frame.Locals->size(); ++Slot)
 			{
-				Variable.bReadOnly = !Frame.Function->Captures[Slot - Frame.Function->ParamCount].bWritable;
+				if (!Frame.Function || Slot >= Frame.Function->LocalNames.size() || !IsDebugExpressionIdentifier(Frame.Function->LocalNames[Slot]))
+				{
+					continue;
+				}
+				FDebugVariable Variable;
+				Variable.Name = Frame.Function->LocalNames[Slot];
+				if (Slot >= Frame.Function->ParamCount && Slot - Frame.Function->ParamCount < Frame.Function->Captures.size())
+				{
+					Variable.bReadOnly = !Frame.Function->Captures[Slot - Frame.Function->ParamCount].bWritable;
+				}
+				const FValue& VisibleValue = VisibleDebugValue((*Frame.Locals)[Slot]);
+				Variable.Value = Runtime::ValueToString(VisibleValue);
+				Variable.RawValue = VisibleValue;
+				Variable.bHasRawValue = true;
+				Variable.RootFrameIndex = InternalIndex;
+				Variable.RootLocalSlot = Slot;
+				Variable.Memory =
+				    AttachedVm->DebugInspectMemory(VisibleValue, const_cast<FValue*>(&(*Frame.Locals)[Slot]));
+				Variables.push_back(std::move(Variable));
 			}
-			const FValue& VisibleValue = VisibleDebugValue((*Frame.Locals)[Slot]);
-			Variable.Value = Runtime::ValueToString(VisibleValue);
-			Variable.RawValue = VisibleValue;
-			Variable.bHasRawValue = true;
-			Variable.RootFrameIndex = InternalIndex;
-			Variable.RootLocalSlot = Slot;
-			Variable.Memory =
-			    AttachedVm->DebugInspectMemory(VisibleValue, const_cast<FValue*>(&(*Frame.Locals)[Slot]));
-			Variables.push_back(std::move(Variable));
 		}
 		for (const auto& Static : AttachedVm->DebugGetLocalStatics(InternalIndex))
 		{
@@ -543,12 +686,40 @@ namespace VeroScript
 	    const FDebugVariable& Variable) const
 	{
 		auto Children = GetChildrenImpl(Variable);
-		if (Variable.bReadOnly)
+		const bool bTargetReadOnly = Variable.bHasMutabilityMetadata
+		    ? Variable.bTargetReadOnly
+		    : Variable.bReadOnly;
+		if (bTargetReadOnly)
 		{
+			const FBytecodeTypeDesc* OwnerType = nullptr;
+			if (Variable.bHasRawValue)
+			{
+				if (const auto* const Object = std::get_if<FObjectHandle>(&Variable.RawValue);
+				    Object && *Object && AttachedVm && AttachedVm->DebugGetModule())
+				{
+					for (const FBytecodeTypeDesc& Candidate : AttachedVm->DebugGetModule()->Types)
+					{
+						if (Candidate.Name == (*Object)->GetTypeName())
+						{
+							OwnerType = &Candidate;
+							break;
+						}
+					}
+				}
+			}
 			for (auto& Child : Children)
 			{
-				Child.bReadOnly = true;
-				Child.TargetKind = FDebugVariable::ETargetKind::None;
+				const bool bMutableField = OwnerType &&
+				    Child.TargetKind == FDebugVariable::ETargetKind::ObjectField &&
+				    Child.TargetIndex < OwnerType->Fields.size() &&
+				    OwnerType->Fields[Child.TargetIndex].bIsMutable &&
+				    !OwnerType->Fields[Child.TargetIndex].bIsConst;
+				if (!bMutableField)
+				{
+					Child.bReadOnly = true;
+					Child.bTargetReadOnly = true;
+					Child.TargetKind = FDebugVariable::ETargetKind::None;
+				}
 			}
 		}
 		return Children;
@@ -710,18 +881,61 @@ namespace VeroScript
 		}
 
 		std::size_t Slot = Frame.Locals->size();
-		for (std::size_t Index = 0; Index < Frame.Function->LocalNames.size(); ++Index)
-		{
-			if (Frame.Function->LocalNames[Index] == Name)
-			{
-				Slot = Index;
-				break;
-			}
-		}
-		if (Slot >= Frame.Locals->size())
+		const FBytecodeFunction::FLocalDebugInfo* ActiveInfo = nullptr;
+		if (!ResolveInScopeLocalByName(*Frame.Function, Frame.InstructionPointer, Name, Slot, ActiveInfo) ||
+		    Slot >= Frame.Locals->size())
 		{
 			Result.Error = "unknown local: " + std::string(Name);
 			return Result;
+		}
+		if (ActiveInfo && ActiveInfo->bSlotConst)
+		{
+			Result.Error = "cannot rebind const local: " + std::string(Name);
+			return Result;
+		}
+		if (Slot >= Frame.Function->ParamCount &&
+		    Slot - Frame.Function->ParamCount < Frame.Function->Captures.size() &&
+		    !Frame.Function->Captures[Slot - Frame.Function->ParamCount].bWritable)
+		{
+			Result.Error = "cannot assign to read-only capture: " + std::string(Name);
+			return Result;
+		}
+
+		// Direct rebinding for class/interface handle locals (e.g. `const C` slot rebinding
+		// to another compatible handle local), since FObjectHandle cannot be marshaled
+		// through the standalone expression evaluator.
+		const FValue& CurrentTargetValue = VisibleDebugValue((*Frame.Locals)[Slot]);
+		if (const auto* const TargetHandle = std::get_if<FObjectHandle>(&CurrentTargetValue))
+		{
+			std::string_view Trimmed = ValueExpression;
+			while (!Trimmed.empty() && std::isspace(static_cast<unsigned char>(Trimmed.front()))) Trimmed.remove_prefix(1);
+			while (!Trimmed.empty() && std::isspace(static_cast<unsigned char>(Trimmed.back()))) Trimmed.remove_suffix(1);
+			std::size_t SourceSlot = Frame.Locals->size();
+			const FBytecodeFunction::FLocalDebugInfo* SourceInfo = nullptr;
+			if (IsDebugExpressionIdentifier(Trimmed) &&
+			    ResolveInScopeLocalByName(*Frame.Function, Frame.InstructionPointer, Trimmed, SourceSlot, SourceInfo) &&
+			    SourceSlot < Frame.Locals->size())
+			{
+				const FValue& SourceValue = VisibleDebugValue((*Frame.Locals)[SourceSlot]);
+				if (const auto* const SourceHandle = std::get_if<FObjectHandle>(&SourceValue))
+				{
+					const bool bTypeCompatible = !*SourceHandle || !*TargetHandle ||
+					    (*SourceHandle)->GetTypeName() == (*TargetHandle)->GetTypeName();
+					if (bTypeCompatible)
+					{
+						if (!AttachedVm->DebugSetLocal(InternalIndex, Slot, SourceValue))
+						{
+							Result.Error = "failed to write local";
+							return Result;
+						}
+						Result.bOk = true;
+						Result.Value = Runtime::ValueToString(SourceValue);
+						Result.RawValue = SourceValue;
+						Result.bHasRawValue = true;
+						return Result;
+					}
+				}
+			}
 		}
 
 		// Single evaluate typed as the target local (avoids silent cross-type writes).
@@ -1494,12 +1708,29 @@ namespace VeroScript
 				    Type && Index < Type->Fields.size() && !Type->Fields[Index].Name.empty()
 				    ? Type->Fields[Index].Name
 				    : "field_" + std::to_string(Index);
-				Children.push_back(MakeMutableDebugVariable(
+				FDebugVariable FieldVar = MakeMutableDebugVariable(
 				    Name,
 				    (*Object)->Fields[Index],
 				    Value,
 				    FDebugVariable::ETargetKind::ObjectField,
-				    Index));
+				    Index);
+				if (Type && Index < Type->Fields.size())
+				{
+					const auto& FieldDesc = Type->Fields[Index];
+					FieldVar.DeclaredTypeName = FieldDesc.DeclaredTypeName.empty() ? FieldDesc.TypeName : FieldDesc.DeclaredTypeName;
+					FieldVar.bHasMutabilityMetadata = true;
+					if (FieldDesc.bIsConst)
+					{
+						FieldVar.bReadOnly = true;
+						FieldVar.TargetKind = FDebugVariable::ETargetKind::None;
+					}
+					if (Runtime::HasLeadingConstQualifier(FieldDesc.TypeName) ||
+					    (FieldDesc.bIsConst && !std::holds_alternative<FObjectHandle>((*Object)->Fields[Index])))
+					{
+						FieldVar.bTargetReadOnly = true;
+					}
+				}
+				Children.push_back(std::move(FieldVar));
 			}
 			if ((*Object)->GetHostBase())
 			{

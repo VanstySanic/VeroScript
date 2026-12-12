@@ -1,0 +1,10 @@
+Third-Party Notice: Chromium Embedded Framework (CEF)
+
+VeroScriptCEF optionally integrates with the external Chromium Embedded
+Framework (CEF) binary distribution (https://bitbucket.org/chromiumembedded/cef)
+when supplied at configure/build time via VEROSCRIPT_CEF_ROOT.
+
+CEF is licensed under the BSD 3-Clause License, and bundles Chromium and its
+third-party components under their respective open-source licenses. Users
+distributing applications with CEF runtime binaries must include the CEF
+LICENSE.txt and Chromium credits/notices from their chosen CEF distribution.

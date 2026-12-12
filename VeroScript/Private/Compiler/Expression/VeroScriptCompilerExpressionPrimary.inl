@@ -222,7 +222,7 @@
 				{
 					if (!CanAssignBetweenTypes("bool", OperandType))
 					{
-						ReportError("logical not requires bool operand", Expression.Location);
+						ReportErrorId("diag.logical_not_requires_bool_operand", Expression.Location);
 						return false;
 					}
 				}

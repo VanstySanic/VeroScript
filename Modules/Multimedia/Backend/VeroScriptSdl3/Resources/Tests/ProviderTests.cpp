@@ -105,6 +105,72 @@ int main(int Count, char** Args)
 				std::cerr << "Provider did not forward controller feedback: " << Error;
 				return 25;
 			}
+			// GUI-03: Dynamic FPlatformProvider must forward ShowFileDialog, PollFileDialogResult, CancelFileDialogRequests.
+			{
+				Platform::FFileDialogResult PolledDialog;
+				bool bDialogAvailable = true;
+				if (!Service->PollFileDialogResult(PolledDialog, bDialogAvailable, Error) || bDialogAvailable)
+				{
+					std::cerr << "Provider did not forward PollFileDialogResult: " << Error << '\n';
+					return 29;
+				}
+				if (!Service->CancelFileDialogRequests(0, Error))
+				{
+					std::cerr << "Provider did not forward CancelFileDialogRequests: " << Error << '\n';
+					return 30;
+				}
+				Platform::FFileDialogOptions DialogOptions;
+				DialogOptions.Kind = Platform::EFileDialogKind::OpenFile;
+				std::uint64_t DialogReqId = 123;
+				if (Service->ShowFileDialog(0, DialogOptions, DialogReqId, Error) ||
+					(Error.find("platform.invalid_window") != 0 &&
+					 Error.find("native file dialogs are unavailable for the current video driver") == std::string::npos))
+				{
+					std::cerr << "Provider did not forward ShowFileDialog to SDL implementation: " << Error << '\n';
+					return 31;
+				}
+			}
+			// PLAT-01/04/07/08/09/10: Dynamic FPlatformProvider forwards new desktop service methods.
+			{
+				Platform::ESystemTheme Theme = Platform::ESystemTheme::Unknown;
+				bool bHasText = false;
+				std::vector<std::string> PrintFormats;
+				Platform::FTrayActivation TrayAct;
+				Platform::FMenuActivation MenuAct;
+				Platform::FNotificationActivation NotifyAct;
+				bool bAvail = true;
+				if (!Service->GetSystemTheme(Theme, Error) ||
+					!Service->HasClipboardFormat(Platform::EClipboardFormat::Text, bHasText, Error) ||
+					!Service->GetSupportedPrintFormats(PrintFormats, Error) ||
+					!Service->PollTrayActivation(TrayAct, bAvail, Error) || bAvail ||
+					!Service->PollMenuActivation(MenuAct, bAvail, Error) || bAvail ||
+					!Service->PollNotificationActivation(NotifyAct, bAvail, Error) || bAvail)
+				{
+					std::cerr << "Provider did not forward 0.6.1 platform service methods: " << Error << '\n';
+					return 34;
+				}
+			}
+			// GUI-04: SDL3 provider honors pump-mode=external configuration.
+			{
+				FNativeServiceCreateContext ExternalCtx;
+				ExternalCtx.Environment = Environment;
+				ExternalCtx.Configuration["pump-mode"] = "external";
+				auto ExternalInstance = CreateNativeService(Provider, ExternalCtx, Error);
+				if (!ExternalInstance)
+				{
+					std::cerr << "Failed to create SDL3 platform provider with pump-mode=external: " << Error << '\n';
+					return 32;
+				}
+				auto* ExternalService = static_cast<Platform::IService*>(ExternalInstance->Get());
+				Platform::FEvent UnusedEvent;
+				bool bUnusedAvailable = false;
+				if (ExternalService->WaitEvent(1, UnusedEvent, bUnusedAvailable, Error) ||
+					Error.find("external") == std::string::npos)
+				{
+					std::cerr << "SDL3 external pump-mode did not reject owned-only WaitEvent: " << Error << '\n';
+					return 33;
+				}
+			}
 			break;
 		}
 		if (!PlatformInstance)

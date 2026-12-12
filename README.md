@@ -31,7 +31,7 @@ Package availability and validation status vary by product and release. See the 
 
 ## Documentation
 
-[Overview](Resources/Docs/Overview/en-US/index.md) · [User guide](Resources/Docs/User/en-US/index.md) · [Tutorials](Resources/Docs/Tutorials/en-US/index.md) · [Examples](VeroScript/Resources/Scripts/examples/README.md) · [Developer guide](Resources/Docs/Developer/en-US/index.md) · [Documentation index](Resources/Docs/README.md) · [Release notes](Resources/Docs/Releases/en-US/index.md)
+[Overview](Resources/Docs/Overview/en-US/index.md) · [User guide](Resources/Docs/User/en-US/index.md) · [Tutorials](Resources/Docs/Tutorials/en-US/index.md) · [Examples](VeroScript/Resources/Scripts/examples/README.md) · [Developer guide](Resources/Docs/Developer/en-US/index.md) · [Documentation index](Resources/Docs/README.md) · [Release notes](Resources/Docs/Releases/en-US/index.md) · [VeroScript 0.6.1](Resources/Docs/Releases/en-US/0.6.1.md)
 
 ## Repository
 

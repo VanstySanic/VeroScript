@@ -146,35 +146,37 @@ def package(build: Path, output: Path, target: str, config: str, cmake: str, ver
 				native_files['META-INF/licenses/' + path.relative_to(native_root / 'licenses').as_posix()] = path.read_bytes()
 		jar(stage / f'java/veroscript-java-{version}-{target}.jar', native_files)
 		tools_root = stage / 'java/tools'
-		if tools_root.is_dir():
-			tools_stem = f'VeroScriptJavaTools-{version}-{target}'
-			tools_members: dict[str, tuple[bytes, int]] = {f'{tools_stem}/LICENSE': (license_text, 0o644)}
-			for path in sorted(tools_root.rglob('*')):
-				if not path.is_file():
-					continue
-				relative = path.relative_to(tools_root).as_posix()
-				if relative.startswith('licenses/'):
-					tools_members[f'{tools_stem}/{relative}'] = (path.read_bytes(), 0o644)
-				else:
-					mode = 0o755 if path.name in {'VeroScriptJavaAotGenerate', 'VeroScriptJavaAotGenerate.exe'} else 0o644
-					tools_members[f'{tools_stem}/bin/{relative}'] = (path.read_bytes(), mode)
-			if target.startswith('win-'):
-				tools_archive = stage / f'java/{tools_stem}.zip'
-				with zipfile.ZipFile(tools_archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-					for name, (data, mode) in sorted(tools_members.items()):
-						info = zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
-						info.compress_type = zipfile.ZIP_DEFLATED
-						info.external_attr = (0o100000 | mode) << 16
-						archive.writestr(info, data)
+		expected_tool = 'VeroScriptJavaAotGenerate.exe' if target.startswith('win-') else 'VeroScriptJavaAotGenerate'
+		if not tools_root.is_dir() or not (tools_root / expected_tool).is_file():
+			raise ValueError(f'Missing required Java AOT tool {expected_tool} in {tools_root}')
+		tools_stem = f'VeroScriptJavaTools-{version}-{target}'
+		tools_members: dict[str, tuple[bytes, int]] = {f'{tools_stem}/LICENSE': (license_text, 0o644)}
+		for path in sorted(tools_root.rglob('*')):
+			if not path.is_file():
+				continue
+			relative = path.relative_to(tools_root).as_posix()
+			if relative.startswith('licenses/'):
+				tools_members[f'{tools_stem}/{relative}'] = (path.read_bytes(), 0o644)
 			else:
-				tools_archive = stage / f'java/{tools_stem}.tar.gz'
-				with tarfile.open(tools_archive, 'w:gz', compresslevel=9) as archive:
-					for name, (data, mode) in sorted(tools_members.items()):
-						info = tarfile.TarInfo(name)
-						info.size = len(data)
-						info.mode = mode
-						info.mtime = 946684800
-						archive.addfile(info, io.BytesIO(data))
+				mode = 0o755 if path.name in {'VeroScriptJavaAotGenerate', 'VeroScriptJavaAotGenerate.exe'} else 0o644
+				tools_members[f'{tools_stem}/bin/{relative}'] = (path.read_bytes(), mode)
+		if target.startswith('win-'):
+			tools_archive = stage / f'java/{tools_stem}.zip'
+			with zipfile.ZipFile(tools_archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+				for name, (data, mode) in sorted(tools_members.items()):
+					info = zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
+					info.compress_type = zipfile.ZIP_DEFLATED
+					info.external_attr = (0o100000 | mode) << 16
+					archive.writestr(info, data)
+		else:
+			tools_archive = stage / f'java/{tools_stem}.tar.gz'
+			with tarfile.open(tools_archive, 'w:gz', compresslevel=9) as archive:
+				for name, (data, mode) in sorted(tools_members.items()):
+					info = tarfile.TarInfo(name)
+					info.size = len(data)
+					info.mode = mode
+					info.mtime = 946684800
+					archive.addfile(info, io.BytesIO(data))
 		# Maven files stay local; publishing is a separate, explicit operation.
 		for name, artifact, description in (
 			('java', 'veroscript-java', 'VeroScript Java runtime SDK'),

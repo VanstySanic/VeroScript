@@ -6,22 +6,27 @@ if(VEROSCRIPT_JSON_BUILD_BINDINGS AND TARGET VeroScript)
 		"${CMAKE_CURRENT_SOURCE_DIR}/Private/*.h" "${CMAKE_CURRENT_SOURCE_DIR}/Private/Binding/*.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Dom/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Private/Text/*.cpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Private/PointerPatch/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Private/Internal/*.cpp"
-		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Schema/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/jsoncons/include/*.hpp"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Mapping/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Public/*.inl"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Private/Binding/*.inl"
-		"${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/quickjs-regexp/*" "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/patches/*"
-		"${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/idna/*.h"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tools/CMake/*.cmake" "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Tools/CMake/*.in")
+	if(VEROSCRIPT_JSON_BUILD_SCHEMA)
+		file(GLOB_RECURSE _json_schema_identity_inputs CONFIGURE_DEPENDS
+			"${CMAKE_CURRENT_SOURCE_DIR}/Private/Schema/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/jsoncons/include/*.hpp"
+			"${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/quickjs-regexp/*" "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/patches/*"
+			"${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/idna/*.h")
+		list(APPEND _json_identity_inputs ${_json_schema_identity_inputs}
+			"${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/sources.json")
+	endif()
 	get_filename_component(_vs_json_float_header "${CMAKE_CURRENT_SOURCE_DIR}/../../../Shared/Private/VeroScriptFloatParsing.h" ABSOLUTE)
 	get_filename_component(_vs_json_format_header "${CMAKE_CURRENT_SOURCE_DIR}/../../../Shared/Private/VeroScriptFloatFormatting.h" ABSOLUTE)
-	list(APPEND _json_identity_inputs "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/sources.json"
+	list(APPEND _json_identity_inputs
 		"${_vs_json_float_header}"
 		"${_vs_json_format_header}"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/json.vs"
 		"${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/json-containers.vs")
 	list(SORT _json_identity_inputs)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_json_identity_inputs})
-	set(_json_identity "VeroScriptJson:${VeroScriptJson_VERSION}:${CMAKE_SYSTEM_NAME}:${CMAKE_SYSTEM_PROCESSOR}:${CMAKE_CXX_COMPILER_ID}:${CMAKE_CXX_COMPILER_VERSION}:${CMAKE_BUILD_TYPE}:${CMAKE_CXX_FLAGS}:${CMAKE_CXX_FLAGS_RELEASE}:${CMAKE_MSVC_RUNTIME_LIBRARY}")
+	set(_json_identity "VeroScriptJson:${VeroScriptJson_VERSION}:schema=${VEROSCRIPT_JSON_BUILD_SCHEMA}:${CMAKE_SYSTEM_NAME}:${CMAKE_SYSTEM_PROCESSOR}:${CMAKE_CXX_COMPILER_ID}:${CMAKE_CXX_COMPILER_VERSION}:${CMAKE_BUILD_TYPE}:${CMAKE_CXX_FLAGS}:${CMAKE_CXX_FLAGS_RELEASE}:${CMAKE_MSVC_RUNTIME_LIBRARY}")
 	foreach(_input IN LISTS _json_identity_inputs)
 		file(READ "${_input}" _text)
 		string(REPLACE "\r\n" "\n" _text "${_text}")
@@ -34,10 +39,18 @@ if(VEROSCRIPT_JSON_BUILD_BINDINGS AND TARGET VeroScript)
 	file(READ "${CMAKE_CURRENT_SOURCE_DIR}/Resources/Scripts/json-containers.vs" _json_containers_script)
 	string(APPEND VEROSCRIPT_JSON_MAPPING_SCRIPT "\n${_json_containers_script}")
 	configure_file(Resources/Tools/CMake/VeroScriptJsonMappingScript.h.in Generated/VeroScriptJsonMappingScript.h @ONLY)
-	add_library(VeroScriptJsonBindings STATIC Private/Binding/VeroScriptJsonModule.cpp
-		Private/Binding/JsonStreamBinding.cpp Private/Binding/JsonBuilderBinding.cpp Private/Binding/JsonOptionBinding.cpp
-		Private/Binding/JsonSchemaBinding.cpp Private/Binding/JsonScriptMapping.cpp Private/Binding/JsonMappingProcessor.cpp
+	set(_json_binding_sources
+		Private/Binding/VeroScriptJsonModule.cpp
+		Private/Binding/JsonStreamBinding.cpp
+		Private/Binding/JsonBuilderBinding.cpp
+		Private/Binding/JsonOptionBinding.cpp
+		Private/Binding/JsonScriptMapping.cpp
+		Private/Binding/JsonMappingProcessor.cpp
 		Private/Binding/JsonValueBinding.cpp)
+	if(VEROSCRIPT_JSON_BUILD_SCHEMA)
+		list(APPEND _json_binding_sources Private/Binding/JsonSchemaBinding.cpp)
+	endif()
+	add_library(VeroScriptJsonBindings STATIC ${_json_binding_sources})
 	vs_feature_bindings(VeroScriptJsonBindings Json)
 	vs_use_shared_private_headers(VeroScriptJsonBindings)
 	target_link_libraries(VeroScriptJsonBindings PUBLIC VeroScriptJson)

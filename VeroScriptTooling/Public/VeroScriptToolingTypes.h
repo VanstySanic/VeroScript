@@ -168,6 +168,9 @@ namespace VeroScript::Tooling
 		VeroScript::FCompileProcessingOptions CompileProcessing;
 		VeroScript::FScriptCompileExtensionsOptions ScriptCompileExtensions;
 		std::shared_ptr<const VeroScript::FModuleEnvironment> ModuleEnvironment;
+		// CORE-09 / CORE-11: opt-in disk incremental cache and parallel compile thread cap.
+		std::string IncrementalCacheDirectory;
+		std::size_t MaxParallelCompileThreads = 0;
 	};
 
 	/**
@@ -214,6 +217,9 @@ namespace VeroScript::Tooling
 		// LSP can open independent buffers through two paths to one physical file.
 		// Import resolution continues to use the Core's physical identity.
 		bool bDistinguishDocumentAliases = false;
+		// CORE-09 / CORE-11: opt-in disk incremental cache and parallel compile thread cap.
+		std::string IncrementalCacheDirectory;
+		std::size_t MaxParallelCompileThreads = 0;
 	};
 
 	struct FOutlineSymbol
@@ -417,6 +423,11 @@ namespace VeroScript::Tooling
 		std::string FileLabel;
 		std::uint32_t Line = 1;
 		std::uint32_t Column = 1;
+		// Exact compiled function identity for overload and module disambiguation.
+		std::string ModulePath;
+		std::string Signature;
+		std::uint32_t FunctionIndex = static_cast<std::uint32_t>(-1);
+		bool bHasLocalDebugMetadata = false;
 	};
 
 	struct FDebugVariable
@@ -433,6 +444,8 @@ namespace VeroScript::Tooling
 		// (`const C` or `const C const`), independent of whether the slot itself
 		// (`bReadOnly`) can be rebound.
 		bool bTargetReadOnly = false;
+		bool bHasMutabilityMetadata = false;
+		std::string DeclaredTypeName;
 	};
 
 	struct FDebugEvaluateResult

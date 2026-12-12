@@ -51,10 +51,31 @@ Appelez `FBuilder::InspectApplication` pour un plan contenant une seule applicat
 
 Pour fournir un générateur de paquet, définissez `FServices::WriteModulePackage`. Écrivez une image Core standard de bibliothèque ou d’application uniquement dans le chemin temporaire `OutputPath`. Utilisez les `Options` fournies et appelez `TrackInput` avec un chemin absolu avant de lire une autre entrée. Conservez l’état du callback dans `Owners`. Build vérifie l’image et prépare les applications temporaires avec les services Application fournis avant publication. Pour réutiliser les reçus produits par un générateur déterministe, activez `bModulePackageWriterDeterministic` et fournissez une `Identity` stable qui couvre le générateur et la configuration des fournisseurs.
 
-## Provisionnement externe verrouillé et actualisation incrémentale des ressources (0.5.1)
+## Provisionnement externe verrouillé et actualisation incrémentale des ressources
 
-- **Provisionnement externe verrouillé (`bundle.environment`)** : Les builds de bureau prennent en charge `bundle.environment = {"mode": "external", "provision": "locked"}` pour l’installation verrouillée des dépendances externes au premier lancement, avec instantanés de bail en lecture seule sur le chemin chaud, verrous exclusifs de provisionnement, reprise hors ligne/concurrente, export manuel et déclaration de capacité `extensions.lockedProvisioning`.
-- **Actualisation incrémentale des ressources d'archive** : Les ressources d’archive pures sous `files` mettent à jour `.vsapp` sans recompiler `program/entry.bin` lorsque les entrées de compilation vérifiées sont inchangées, avec repli automatique vers une reconstruction complète pour les fichiers à double usage ou les lectures non vérifiées.
+- **Provisionnement externe verrouillé (`bundle.environment`)** : Les builds bureau prennent en charge `"environment": {"mode": "external", "provision": "locked"}` sur une cible concrète non portable (par exemple `"platform": "host"`). La racine du projet doit contenir `veroscript-project.json` et `veroscript.lock`, et les archives vendored référencées hors ligne sont vérifiées par condensat :
+
+```json
+{
+	"format": "veroscript-build",
+	"formatVersion": "0.1.1",
+	"platform": "host",
+	"defaultTargets": ["ext_locked"],
+	"targets": {
+		"app": { "kind": "application", "entry": "main.vs", "packageName": "demo.locked.app", "output": "app.vsapp" },
+		"ext_locked": {
+			"kind": "bundle",
+			"application": { "target": "app", "output": "main" },
+			"runtime": { "mode": "external" },
+			"environment": { "mode": "external", "provision": "locked" },
+			"layout": "vsapp",
+			"output": "ext-locked.vsapp"
+		}
+	}
+}
+```
+
+- **Actualisation incrémentale des ressources (`BUILD-01`)** : Les ressources d’archive pures sous `files` mettent à jour `.vsapp` sans recompiler `program/entry.bin` uniquement lorsque la preuve complète en trois phases (`CompileInputProofVersion = 2`) est inchangée et qu’aucun processeur `Cacheable = false` n’est actif ; sinon une reconstruction complète s’exécute automatiquement.
 
 <!-- docs-navigation -->
 

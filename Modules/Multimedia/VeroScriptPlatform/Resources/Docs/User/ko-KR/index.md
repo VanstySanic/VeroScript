@@ -9,7 +9,7 @@ Platform은 창, 논리/픽셀 크기, 키보드, 마우스, 터치, UTF-8 텍�
 ## 설치한 네이티브 SDK 사용
 
 ```cmake
-find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -58,6 +58,13 @@ FWindowOptions.GraphicsApi 또는 Service.CreateWindowForGraphics(title,width,he
 <a id="window-and-events"></a>
 
 네이티브 호스트는 `VeroScriptPlatformApi.h`를 사용합니다. `IService`는 창/이벤트, `IWindow`는 창 상태, `FInputDevice` / `FInputState`는 입력 스냅샷을 나타냅니다. ID는 불투명 식별자이며 네이티브 주소가 아닙니다. 닫기 요청은 이벤트이고 실제 닫기 시점은 호스트가 정합니다. `PollEvent`는 성공과 이벤트 유무를 분리하며 빈 결과를 `None`으로 초기화합니다. `WaitEvent`는 0..50 밀리초를 받으며 외부 펌프에서는 호스트가 대기하고 `SubmitEvent`로 전달합니다. 텍스트/IME는 소유된 UTF-8 문자열이지만 IME 선택 오프셋은 Unicode 문자 수입니다. `ScanCode`는 키보드 페이지 USB HID usage이며 매핑이 없으면 0입니다. 마우스 버튼은 1=왼쪽, 2=가운데, 3=오른쪽, 4=뒤로, 5=앞으로이고 마스크는 N-1 비트입니다. 입력 영역은 네이티브 좌표, 커서는 X 기준 수평 오프셋입니다.
+
+## 데스크톱 플랫폼 서비스 (0.6.1)
+
+- **형식 지정 클립보드 (`PLAT-01`)**: `EClipboardFormat`(`Text`, `PngImage`, `FilePaths`)으로 UTF-8 텍스트, PNG 이미지, 파일 경로 목록(Windows `CF_HDROP`) 및 형식 가용성 조회를 지원합니다.
+- **창 상태, 혼합 DPI 및 다중 창 (`PLAT-02`, `PLAT-03`)**: `EWindowState`(`Normal`, `Minimized`, `Maximized`, `Fullscreen`), 최대화/복원/전체 화면 전환, 혼합 DPI `DisplayScale` 추적, 다중 창 이벤트/대화상자 라우팅을 지원합니다.
+- **시스템 테마 및 접근성 기본 설정 (`PLAT-04`, `PLAT-05`)**: `ESystemTheme`(`Unknown`, `Light`, `Dark`)과 `FAccessibilityPreferences`(`bHighContrast`, `bReducedMotion`)를 제공하며 Win64에서는 GUI 접근성 스냅샷이 UI Automation(`FWin32UiaBridge`)과 연결됩니다.
+- **로컬 파일, 인쇄, 트레이, 네이티브 메뉴, 알림, 외부 드래그 및 제스처 (`PLAT-06..12`)**: `OpenLocalFile` / `RevealLocalFile`, 선택적 `PrintFile`(`FPrintOptions`, `FPrintResult`, `EPrintStatus`), 시스템 트레이(`FTrayOptions`, `FTrayActivation`), 네이티브 메뉴 바(`FMenuItem`, `FMenuActivation`), 데스크톱 알림(`FNotificationOptions`, `FNotificationActivation`), 외부 파일 드래그(`EFileDragEffect`, `FFileDragOutResult`), 트랙패드 핀치(`PinchGesture`). 지원 여부는 OS와 공급자 기능 선언에 따릅니다.
 
 <!-- docs-navigation -->
 

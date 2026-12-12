@@ -12,6 +12,14 @@ import uuid
 
 STATUSES = {'passed', 'failed', 'not-run', 'not-applicable'}
 FIRST_TARGET_BOUND_RELEASE = (0, 4, 1)
+NON_EXECUTABLE_BUSINESSES = frozenset({'Resources'})
+
+
+def requires_target_runtime(business: str | None, target: str | None) -> bool:
+	"""Executable businesses on concrete desktop/mobile targets cannot claim target-runtime=not-applicable."""
+	if not business or not target or target == 'any':
+		return False
+	return business not in NON_EXECUTABLE_BUSINESSES
 
 
 def _requires_target_binding(references):
@@ -58,7 +66,7 @@ def bind_qualification(record, references, *, target=None, runtime_dependencies=
 	return result
 
 
-def verify_qualification(record, references, *, target=None):
+def verify_qualification(record, references, *, target=None, business=None):
 	if record is None:
 		return 'not-recorded'
 	required = {'schemaVersion', 'status', 'checks', 'manifests'}
@@ -78,11 +86,15 @@ def verify_qualification(record, references, *, target=None):
 	if bind_qualification({'checks': record['checks']}, references, target=record.get('target'),
 			runtime_dependencies=dependencies) != record:
 		raise ValueError('Qualification is stale or differs from its payload manifest references')
+	effective_target = target if target is not None else record.get('target')
+	if requires_target_runtime(business, effective_target) and record['checks']['target-runtime']['status'] == 'not-applicable':
+		raise ValueError(f'{business} target runtime acceptance is applicable to {effective_target}; use not-run when unexecuted')
 	return record['status']
 
 
 def target_qualification(businesses, complete, *, target=None):
-	statuses = [verify_qualification(entry.get('qualification'), entry['manifests'], target=target) for entry in businesses.values()]
+	statuses = [verify_qualification(entry.get('qualification'), entry['manifests'], target=target, business=business)
+		for business, entry in businesses.items()]
 	status = ('failed' if 'failed' in statuses else 'not-recorded' if 'not-recorded' in statuses
 		else 'not-run' if 'not-run' in statuses else 'passed' if statuses else 'not-recorded')
 	return {'qualificationStatus': status, 'qualified': bool(complete and statuses and status == 'passed')}
@@ -125,7 +137,7 @@ def update_index_qualifications(index, references, *, updates=None):
 		record = entry.get('qualification')
 		if record is None:
 			continue
-		verify_qualification(record, entry['manifests'], target=target)
+		verify_qualification(record, entry['manifests'], target=target, business=business)
 		runtime = record['checks']['target-runtime']['status']
 		if target == 'any' and business in LANGUAGE_DISTRIBUTIONS and runtime in ('passed', 'failed'):
 			raise ValueError('Shared language downloads cannot claim a target runtime result')

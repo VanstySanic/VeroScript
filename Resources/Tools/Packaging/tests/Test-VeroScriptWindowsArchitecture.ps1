@@ -30,6 +30,7 @@ try {
 	[IO.File]::WriteAllText($CMakeCachePath, "VEROSCRIPT_BUILD_APPLICATION:BOOL=OFF`n", [Text.UTF8Encoding]::new($false))
 	$Versions = @{ CoreSDK = '1.0.0' }
 	$Version = '1.0.0'
+	$NativeVersion = '1.0.0'
 	$CoreBuildId = 'a' * 64
 	$CoreHasAsmJit = 1
 	$CoreJitTestHooks = 0

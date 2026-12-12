@@ -2508,7 +2508,8 @@ int main()
 		{
 			// W1 definite assignment: reading an unassigned local reports at the read site and clears on fix.
 			Change(5, "void main() { int a; int b = a; }");
-			bCorrect = CheckPublication(5, "use of unassigned local variable 'a'", {}, "\"start\":{\"character\":29,\"line\":0}");
+			bCorrect = CheckPublication(5, "\"code\":\"diag.use_of_unassigned_local_variable\"",
+				"使用了未赋值的局部变量 'a'", "\"start\":{\"character\":29,\"line\":0}");
 		}
 		if (bCorrect)
 		{
@@ -4488,6 +4489,194 @@ int main()
 		        "cold/warm/type library navigation uses finalized processed source, UTF-16 and stale URI rejection"))
 		{
 			std::cerr << ModulePath << '\n' << Error << '\n' << Output << '\n';
+			return EXIT_FAILURE;
+		}
+	}
+
+	// TOOL-03: Versioned documentChanges & stale edit safety (codeAction/resolve + rename).
+	{
+		const auto TempDir = std::filesystem::temp_directory_path()
+			/ ("veroscript-tool03-lsp-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		std::filesystem::create_directories(TempDir);
+		{
+			std::ofstream DepOut(TempDir / "dep.vs", std::ios::binary);
+			DepOut << "export void DepFn() {}\n";
+		}
+		const auto ClosedFilePath = TempDir / "closed_action.vs";
+		{
+			std::ofstream ClosedOut(ClosedFilePath, std::ios::binary);
+			ClosedOut << "import \"dep.vs\";\nimport \"dep.vs\";\nvoid main(){int a=1;}\n";
+		}
+		const auto OpenFilePath = TempDir / "tool03_open.vs";
+		const std::string OpenUri = "file:///" + VeroScript::PathUtil::Normalize(VeroScript::PathUtil::ToUtf8(OpenFilePath));
+		const std::string ClosedUri = "file:///" + VeroScript::PathUtil::Normalize(VeroScript::PathUtil::ToUtf8(ClosedFilePath));
+		const std::string InitialOpenText = "import \"dep.vs\";\nimport \"dep.vs\";\nvoid main(){int alpha=1;print(alpha);}\n";
+		// Same-length change (alpha -> beta1): tests version N -> N+1 stale rejection.
+		const std::string EditedOpenText = "import \"dep.vs\";\nimport \"dep.vs\";\nvoid main(){int beta1=1;print(beta1);}\n";
+
+		FLspConversationBuffer Buffer;
+		std::istream ConvIn(&Buffer);
+		std::ostream ConvOut(&Buffer);
+		int Exit = -1;
+		FLspStdioRunOptions Opts;
+		Opts.DefaultImportPaths = {VeroScript::PathUtil::ToUtf8(TempDir)};
+		std::thread Server([&]()
+		{
+			Exit = VeroScript::Test::FLspStdio::Run(ConvIn, ConvOut, Opts);
+		});
+		const auto Send = [&](int Id, const std::string& Method, const std::string& Params = "{}") -> std::string
+		{
+			Buffer.Append(Request(Id, Method, Params));
+			if (!Buffer.WaitForResponse(Id))
+			{
+				return {};
+			}
+			return std::string(ResponseForId(Buffer.Str(), Id));
+		};
+
+		// Initialize WITH workspace.workspaceEdit.documentChanges = true.
+		const std::string InitResp = Send(1, "initialize",
+			R"({"locale":"en-US","capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}}})");
+		Buffer.Append(Notification("initialized"));
+		Buffer.Append(Notification("textDocument/didOpen",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri) + ",\"languageId\":\"veroscript\",\"version\":1,\"text\":"
+			+ JsonQuote(InitialOpenText) + "}}"));
+
+		// 1. Code actions emit versioned documentChanges with openGeneration + version + sourceSha256.
+		const std::string ActionResp = Send(2, "textDocument/codeAction",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri)
+			+ "},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"context\":{\"diagnostics\":[]}}");
+		// Extract the first codeAction object from result array [ { ... }, ... ]
+		const std::size_t ResultKeyPos = ActionResp.find("\"result\":[");
+		const std::size_t FirstObjStart = ResultKeyPos != std::string::npos ? ActionResp.find('{', ResultKeyPos + 9) : std::string::npos;
+		std::string FirstActionJson;
+		if (FirstObjStart != std::string::npos)
+		{
+			int Depth = 0;
+			bool bInString = false;
+			bool bEscaped = false;
+			for (std::size_t I = FirstObjStart; I < ActionResp.size(); ++I)
+			{
+				const char C = ActionResp[I];
+				if (bInString)
+				{
+					if (bEscaped) { bEscaped = false; }
+					else if (C == '\\') { bEscaped = true; }
+					else if (C == '"') { bInString = false; }
+				}
+				else
+				{
+					if (C == '"') { bInString = true; }
+					else if (C == '{') { ++Depth; }
+					else if (C == '}')
+					{
+						--Depth;
+						if (Depth == 0)
+						{
+							FirstActionJson = ActionResp.substr(FirstObjStart, I - FirstObjStart + 1);
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		// 2. Fresh resolve at version 1 succeeds!
+		const std::string FreshResolve = FirstActionJson.empty() ? std::string{} : Send(3, "codeAction/resolve", FirstActionJson);
+
+		// 3. Rename emits versioned documentChanges with version:1.
+		const std::string RenameResp = Send(4, "textDocument/rename",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri)
+			+ "},\"position\":{\"line\":2,\"character\":16},\"newName\":\"renamedVar\"}");
+
+		// 4. Edit document N=1 -> N=2 (same length): resolving the old v1 action MUST fail with -32801!
+		Buffer.Append(Notification("textDocument/didChange",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri) + ",\"version\":2},\"contentChanges\":[{\"text\":"
+			+ JsonQuote(EditedOpenText) + "}]}"));
+		const std::string StaleVersionResolve = FirstActionJson.empty() ? std::string{} : Send(5, "codeAction/resolve", FirstActionJson);
+
+		// 5. Close and reopen same URI at the SAME version 1 (new openGeneration): resolving old v1 action MUST fail with -32801!
+		Buffer.Append(Notification("textDocument/didClose",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri) + "}}"));
+		Buffer.Append(Notification("textDocument/didOpen",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(OpenUri) + ",\"languageId\":\"veroscript\",\"version\":1,\"text\":"
+			+ JsonQuote(InitialOpenText) + "}}"));
+		const std::string StaleGenResolve = FirstActionJson.empty() ? std::string{} : Send(6, "codeAction/resolve", FirstActionJson);
+
+		// 6. Closed file on disk: get codeAction, mutate file on disk, then resolve -> MUST fail with -32801!
+		const std::string ClosedActionResp = Send(7, "textDocument/codeAction",
+			"{\"textDocument\":{\"uri\":" + JsonQuote(ClosedUri)
+			+ "},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}},\"context\":{\"diagnostics\":[]}}");
+		const std::size_t ClosedResultPos = ClosedActionResp.find("\"result\":[");
+		const std::size_t ClosedObjStart = ClosedResultPos != std::string::npos ? ClosedActionResp.find('{', ClosedResultPos + 9) : std::string::npos;
+		std::string ClosedActionJson;
+		if (ClosedObjStart != std::string::npos)
+		{
+			int Depth = 0;
+			bool bInString = false;
+			bool bEscaped = false;
+			for (std::size_t I = ClosedObjStart; I < ClosedActionResp.size(); ++I)
+			{
+				const char C = ClosedActionResp[I];
+				if (bInString)
+				{
+					if (bEscaped) { bEscaped = false; }
+					else if (C == '\\') { bEscaped = true; }
+					else if (C == '"') { bInString = false; }
+				}
+				else
+				{
+					if (C == '"') { bInString = true; }
+					else if (C == '{') { ++Depth; }
+					else if (C == '}')
+					{
+						--Depth;
+						if (Depth == 0)
+						{
+							ClosedActionJson = ClosedActionResp.substr(ClosedObjStart, I - ClosedObjStart + 1);
+							break;
+						}
+					}
+				}
+			}
+		}
+		{
+			std::ofstream Out(ClosedFilePath, std::ios::binary | std::ios::trunc);
+			Out << "void main(){int b=2;}\n";
+		}
+		const std::string StaleDiskResolve = ClosedActionJson.empty() ? std::string{} : Send(8, "codeAction/resolve", ClosedActionJson);
+
+		Send(9, "shutdown");
+		Buffer.Append(Notification("exit"));
+		Buffer.Close();
+		Server.join();
+		std::error_code CleanupError;
+		std::filesystem::remove_all(TempDir, CleanupError);
+
+		if (!Expect(Exit == 0
+			&& !InitResp.empty()
+			&& Contains(ActionResp, "\"documentChanges\":[")
+			&& Contains(ActionResp, "\"version\":1")
+			&& Contains(ActionResp, "\"openGeneration\":")
+			&& !Contains(ActionResp, "\"changes\":")
+			&& !FirstActionJson.empty()
+			&& Contains(FreshResolve, "\"result\":{")
+			&& Contains(RenameResp, "\"documentChanges\":[")
+			&& Contains(RenameResp, "\"version\":1")
+			&& Contains(RenameResp, "\"newText\":\"renamedVar\"")
+			&& Contains(StaleVersionResolve, "\"code\":-32801")
+			&& Contains(StaleGenResolve, "\"code\":-32801")
+			&& !ClosedActionJson.empty()
+			&& Contains(ClosedActionResp, "\"version\":null")
+			&& Contains(StaleDiskResolve, "\"code\":-32801"),
+			"TOOL-03: versioned documentChanges and stale codeAction/resolve rejection (N->N+1, same-version reopen, closed disk edit)"))
+		{
+			std::cerr << "ActionResp: " << ActionResp << '\n'
+				<< "FreshResolve: " << FreshResolve << '\n'
+				<< "RenameResp: " << RenameResp << '\n'
+				<< "StaleVersionResolve: " << StaleVersionResolve << '\n'
+				<< "StaleGenResolve: " << StaleGenResolve << '\n'
+				<< "StaleDiskResolve: " << StaleDiskResolve << '\n';
 			return EXIT_FAILURE;
 		}
 	}

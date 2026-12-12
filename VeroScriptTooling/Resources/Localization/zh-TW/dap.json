@@ -62,5 +62,13 @@
   "dap.host_domain_refused_attach": "宿主偵錯執行域拒絕附加",
   "dap.host_domain_conditional_breakpoints_unsupported": "宿主偵錯執行域不支援條件中斷點",
   "dap.host_domain_bind_failed": "宿主偵錯執行域無法繫結待處理的中斷點",
-  "dap.host_domain_activation_failed": "啟用宿主偵錯執行域失敗"
+  "dap.host_domain_activation_failed": "啟用宿主偵錯執行域失敗",
+  "dap.evaluate_requires_stopped_frame": "evaluate 需要已暫停的堆疊框架",
+  "dap.unknown_or_expired_frame_id": "未知或已過期的 frameId",
+  "dap.set_variable_requires_stopped_frame": "setVariable 需要已暫停的堆疊框架",
+  "dap.unknown_variables_reference": "未知的 variablesReference",
+  "dap.unknown_container_child": "未知的容器子項目",
+  "dap.debug_session_is_running": "偵錯工作階段正在執行中",
+  "dap.cannot_rebind_const_local": "無法重新繫結 const 區域變數：{0}",
+  "dap.variable_not_editable_child": "此變數不是可編輯的子項目"
 }

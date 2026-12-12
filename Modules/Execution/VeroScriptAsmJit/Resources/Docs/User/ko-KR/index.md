@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++는 `SetJitBackendPath`, C는 `vs_interop_session_set_jit_backend`와 `vs_interop_session_get_jit_backend_info`, C#은 `SetJitBackend`와 `GetJitBackendInfo`, Python은 `set_jit_backend`와 `get_jit_backend_info`를 사용합니다. 실행 정책은 별도로 선택합니다. 팩터리, 인스턴스, 작업자나 보관 실행 산출물이 필요로 하는 동안 모듈을 유지합니다.
 
-공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.5.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
+공식 패키지 이름과 릴리스 아카이브 접두사는 `vs-asmjit`입니다(예: `vs-asmjit-0.6.1-win-x64.zip`). 이름으로 선택할 때 사용하는 서비스 백엔드 ID는 계속 `asmjit`입니다.
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -43,6 +43,10 @@ C++ 호스트에서는 실행 전에 `Diagnostics.MaxFunctions`를 양수로 설
 [실험적 모바일 임베딩 — 실행 제어를 적용한 네이티브 실행과 정적 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/ko-KR/index.md#mobile-jit-selection)을 참조하세요.
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
+
+## 0.6.1 AsmJit 핫스팟 최적화 (`JIT-01`)
+
+AsmJit이 활성화된 대상에서 0.6.1은 로컬 스칼라 인수(`int`, `uint`, `int64`, `uint64`, `float`, `double`)가 있는 동적 다형성 디스패치 고속 경로를 확장하고, 런타임 형식 색인 기반 직접 변환 메서드 캐시(`FDirectI32TransformMethodCache`)를 도입했으며, 동일 인덱스에 대한 간접 배열 읽기-수정-쓰기(RMW) 시 중복 경계/형식 검사 및 나머지 연산을 제거합니다. 이 최적화는 AsmJit 백엔드에만 적용되며 VM/Mixed/JIT 간 100% 의미 동등성을 유지합니다.
 
 <!-- docs-navigation -->
 

@@ -24,8 +24,8 @@ Release/
     Execution/{Jit,Vm}/<target>/<version>/
     Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
     Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
-    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
-    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
+    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui,Media,CEF,WebView,GuiMedia,GuiCEF,GuiWebView}/<target>/<version>/
+    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi,MediaGStreamer,WebViewBackend}/<target>/<version>/
   Extensions/
     Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
@@ -56,11 +56,11 @@ Runtime, CoreSDK, Interop, Resources는 루트, Cpp, CSharp, Python, JavaScript,
 
 ## 대상 범위와 공유 결과물
 
-네이티브 배포는 OS/아키텍처별로 구분한다. 예: `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`. 다른 등록 아키텍처도 실제 지원 프로필을 명시하며 등록만으로 전체 배포를 보장하지 않는다. `android`는 다중 ABI이고 `ios`는 실제 기기와 시뮬레이터를 포함하며 iPadOS도 같은 SDK를 사용한다. WebAssembly SDK는 `wasm32`, 네이티브 설치 프로그램은 호스트 대상으로 분류한다.
+네이티브 배포는 OS/아키텍처별로 구분한다. 예: `win-x64`, `win-x86`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`. 다른 등록 아키텍처도 실제 지원 프로필을 명시하며 등록만으로 전체 배포를 보장하지 않는다. `android`는 다중 ABI이고 `ios`는 실제 기기와 시뮬레이터를 포함하며 iPadOS도 같은 SDK를 사용한다. WebAssembly SDK는 `wasm32`, 네이티브 설치 프로그램은 호스트 대상으로 분류한다.
 
 `any`는 단일 네이티브 대상으로 나누지 않는 공유 배포 위치이다. 플랫폼 중립 파일 또는 여러 대상을 지원하는 같은 패키지에 사용할 수 있으나 `supportedTargets`, ABI, TFM, 런타임 의존성과 제한을 정확히 선언한다. 모든 플랫폼 지원을 뜻하지 않으며 Android 다중 ABI AAR와 iOS XCFramework는 각 플랫폼 범위를 유지한다.
 
-공유 배포는 제품/버전별 한 번 저장하고 매니페스트 참조로 재사용한다. 기존 네 편집기 플러그인, 중립 Resources, 정리된 Python sdist, 같은 Android/iOS C# NuGet은 공유 위치를 사용한다. 정규 JS/WASM SDK를 한 번 생성하고 네이티브 설치 프로그램을 범용으로 표시하지 않는다. 혼합 제품은 `any`와 네이티브 폴더를 함께 가질 수 있다. Python sdist는 `any`, wheel은 실제 플랫폼/ABI별이다.
+공유 배포는 제품/버전별 한 번 저장하고 매니페스트 참조로 재사용한다. 기존 네 편집기 플러그인, 중립 Resources, 정리된 Python sdist, 데스크톱 언어 생태계 배포(`JavaScript`, `TypeScript`, `Lua`, `Rust`, `VisualBasic`, `Java`), 같은 Android/iOS C# NuGet은 공유 위치 `any`를 사용하며 `Rust` 외 모바일 언어 배포는 OS별 모바일 범위(`android` 또는 `ios`)를 사용한다. 정규 JS/WASM SDK를 한 번 생성하고 네이티브 설치 프로그램을 범용으로 표시하지 않는다. 혼합 제품은 `any`와 네이티브 폴더를 함께 가질 수 있다. Python sdist는 `any`, wheel은 실제 플랫폼/ABI별이다.
 
 제품, 버전, 용도, 지원, 의존성, ABI 계약과 최종 해시가 모두 일치할 때만 통합한다. 같은 이름·확장자만으로는 부족하다. 명확한 생성 계약에 따라 정규 바이트를 먼저 만든 뒤 매니페스트, 서명과 해시를 생성한다. 자체 텍스트는 UTF-8/LF를 쓰되 필수 BOM·batch 예외를 보존한다. 바이너리, 서명, 제삼자 원문과 바이트 민감 입력은 기계적으로 변환하지 않는다. 정식 공유 참조는 디렉터리 간 심벌릭·하드 링크에 의존하지 않는다.
 
@@ -122,7 +122,7 @@ Android 주 SDK는 Core/Interop, 공통 Mobile 계층, JNI, AAR, 표준 라이�
 
 `Modules/<category-route>/<business>/<android|ios>/<version>/sdks/`는 선택적 네이티브 CMake 개발 배포이며 또 다른 주 SDK나 데스크톱 `.vspkg`가 아니다. 필수 헤더, CMake 내보내기와 선언한 의존 폐쇄를 보존하고 내장/외부 의존성을 구분하여 충돌·중복 링크를 막는다. 주 AAR가 있다고 독립 제공이 필요한 C++ API나 모듈 개발 지원을 삭제하지 않는다.
 
-완전한 모바일 배포는 플랫폼 어댑터, CoreSDK, Cpp, Interop, Vm, CSharp, Python과 선택 모듈의 계약을 충족한다. 일반 앱은 주 SDK와 필요한 모듈만 쓰며 모든 개발 키트를 내려받을 필요가 없다. Android는 현재 arm64-v8a/x86_64, iOS는 device-arm64, simulator-arm64, simulator-x86_64를 포함한다. 실제 바이너리와 소비자 링크를 슬라이스별 검증하며 같은 CPU가 같은 OS나 기기/시뮬레이터 ABI를 뜻하지 않는다. iOS에서 불가능한 네이티브 JIT는 명시 제외하고 이름 변경으로 지원을 가장하지 않는다.
+완전한 모바일 배포는 플랫폼 어댑터, CoreSDK, Cpp, Interop, Vm, CSharp, Python과 선택 모듈 또는 모바일 언어 배포(`JavaScript`, `TypeScript`, `Lua`, `Rust`, `VisualBasic`, Rust 외 모바일 언어 패키지는 OS별 `android`/`ios` 범위)의 계약을 충족한다. 일반 앱은 주 SDK와 필요한 모듈만 쓰며 모든 개발 키트를 내려받을 필요가 없다. Android는 현재 arm64-v8a/x86_64, iOS는 device-arm64, simulator-arm64, simulator-x86_64를 포함한다. 실제 바이너리와 소비자 링크를 슬라이스별 검증하며 같은 CPU가 같은 OS나 기기/시뮬레이터 ABI를 뜻하지 않는다. iOS에서 불가능한 네이티브 JIT는 명시 제외하고 이름 변경으로 지원을 가장하지 않는다.
 
 C#은 실제 TFM·네이티브 라이브러리·자원으로, Python은 선언된 CPython 행렬과 모바일 슬라이스로 선택한다. .NET, Xcode, NDK와 대상 의존성을 일치시키며 SDK 컴파일 버전과 최소 실행 OS를 따로 기록한다.
 

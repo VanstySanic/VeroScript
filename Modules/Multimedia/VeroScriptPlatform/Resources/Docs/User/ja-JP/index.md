@@ -9,7 +9,7 @@ Platform はウィンドウ、論理／ピクセル寸法、キーボード、�
 ## インストール済みネイティブ SDK の使用
 
 ```cmake
-find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -58,6 +58,13 @@ FWindowOptions.GraphicsApi または Service.CreateWindowForGraphics(title,width
 <a id="window-and-events"></a>
 
 ネイティブホストは `VeroScriptPlatformApi.h` を使い、`IService` がウィンドウとイベント、`IWindow` が状態、`FInputDevice` / `FInputState` が入力スナップショットを表します。ID は不透明な識別子で、ネイティブアドレスではありません。閉じる要求はイベントで、実際の終了時点はホストが決めます。`PollEvent` は成功とイベント有無を分け、空の結果を `None` にします。`WaitEvent` は 0..50 ミリ秒を受け付け、外部ポンプではホストが待機して `SubmitEvent` で渡します。テキスト／IME は所有された UTF-8 文字列ですが、IME 選択位置は Unicode 文字数です。`ScanCode` はキーボードページの USB HID usage、未対応ならゼロです。マウスボタンは 1=左、2=中央、3=右、4=戻る、5=進むで、マスクはビット N-1 です。入力領域はネイティブ座標、カーソルは X からの水平オフセットを使います。
+
+## デスクトッププラットフォームサービス（0.6.1）
+
+- **型付きクリップボード（`PLAT-01`）**: `EClipboardFormat`（`Text`, `PngImage`, `FilePaths`）により UTF-8 テキスト、PNG 画像、ファイルパス一覧（Windows では `CF_HDROP`）と形式有無照会に対応します。
+- **ウィンドウ状態・混在 DPI・マルチウィンドウ（`PLAT-02`, `PLAT-03`）**: `EWindowState`（`Normal`, `Minimized`, `Maximized`, `Fullscreen`）、最大化／復元／全画面切替、混在 DPI の `DisplayScale` 追跡、マルチウィンドウのイベント／ダイアログルーティングに対応します。
+- **システムテーマとアクセシビリティ設定（`PLAT-04`, `PLAT-05`）**: `ESystemTheme`（`Unknown`, `Light`, `Dark`）および `FAccessibilityPreferences`（`bHighContrast`, `bReducedMotion`）を提供し、Win64 では GUI アクセシビリティスナップショットを UI Automation（`FWin32UiaBridge`）へ橋渡しします。
+- **ローカルファイル・印刷・トレイ・ネイティブメニュー・通知・外部ドラッグ・ジェスチャー（`PLAT-06..12`）**: `OpenLocalFile` / `RevealLocalFile`、任意の `PrintFile`（`FPrintOptions`, `FPrintResult`, `EPrintStatus`）、システムトレイ（`FTrayOptions`, `FTrayActivation`）、ネイティブメニューバー（`FMenuItem`, `FMenuActivation`）、デスクトップ通知（`FNotificationOptions`, `FNotificationActivation`）、外部ファイルドラッグ（`EFileDragEffect`, `FFileDragOutResult`）、トラックパッドピンチ（`PinchGesture`）。利用可否は OS とプロバイダーの機能宣言に従います。
 
 <!-- docs-navigation -->
 

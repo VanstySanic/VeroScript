@@ -2,7 +2,7 @@
 
 데이터 계층은 DOM/텍스트/스트림을 소유합니다. Schema는 기록된 패치의 jsoncons 1.10.0과 독립 QuickJS-ng 0.17.0 regex/Unicode를 쓰며 JavaScript 런타임은 포함하지 않습니다. 정확한 수치 어댑터를 유지합니다. C++ 매핑은 Core 독립, 스크립트 매핑은 모듈 프로세서 소유입니다. 단순 구조체 모듈은 축소 지원을 쓰고 import/제네릭/상속/주석/실행 멤버/복잡한 기본값은 전체 지원을 사용합니다. 선언 순서, 범위와 닫힌 형식 식별자를 지킵니다.
 
-모듈 CMake를 사용합니다. 루트는 VEROSCRIPT_BUILD_JSON, 정적/동적 바인딩은 VEROSCRIPT_JSON_BUILD_BINDINGS로 제어합니다. 설치한 일치 Core SDK로 Core 재빌드 없이 바인딩을 만들 수 있습니다. 네이티브 대상은 VeroScript::Json, COMPONENTS Bindings는 VeroScript::JsonBindings입니다. Bindings 설치는 데이터와 라이선스에 추가되며 동적 모듈은 lib/veroscript/modules에 설치됩니다. 등록에는 제품 버전뿐 아니라 구현 식별자가 필요합니다.
+모듈 CMake를 사용합니다. 루트는 VEROSCRIPT_BUILD_JSON, 정적/동적 바인딩은 VEROSCRIPT_JSON_BUILD_BINDINGS, JSON Schema 검증 지원은 VEROSCRIPT_JSON_BUILD_SCHEMA(기본값 ON)로 제어하며 VeroScript::Json에 VEROSCRIPT_JSON_HAS_SCHEMA=1/0을 내보냅니다(JSON-02). 설치한 일치 Core SDK로 Core 재빌드 없이 바인딩을 만들 수 있습니다. 네이티브 대상은 VeroScript::Json, COMPONENTS Bindings는 VeroScript::JsonBindings입니다. Bindings 설치는 데이터와 라이선스에 추가되며 동적 모듈은 lib/veroscript/modules에 설치됩니다. 등록에는 제품 버전뿐 아니라 구현 식별자가 필요합니다.
 
 [네트워크: 소스 구성 — 빌드와 네이티브 모듈 등록](../../../../../VeroScriptNetwork/Resources/Docs/Developer/ko-KR/index.md#network-execution-assembly)을 참조하세요.
 

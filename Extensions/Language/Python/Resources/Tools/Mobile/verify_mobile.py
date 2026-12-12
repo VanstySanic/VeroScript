@@ -14,7 +14,36 @@ import struct
 import sys
 
 from mobile_sdk import ROOT, checked, ios_binary, product_version, read_json, verify_android_elf
-from veroscript_mobile import verify_mobile_no_debug
+from veroscript_mobile import (MOBILE_PYTHON_VERSIONS, mobile_python_minor_pattern, mobile_python_tag_pattern,
+	source_interop_abi, verify_mobile_no_debug)
+
+MIN_DEVICE_SMOKE_TESTS = 4
+EXECUTION_ENVIRONMENTS = frozenset({"device", "emulator", "simulator"})
+
+
+def expected_interop_abi() -> int:
+	return int(source_interop_abi(ROOT), 16)
+
+
+def report_execution_environment(report: dict) -> str | None:
+	"""Return the verified runtime environment ('device', 'emulator', or 'simulator'), or None if absent/invalid."""
+	if not isinstance(report, dict):
+		return None
+	if report.get("isEmulator") is True or report.get("emulator") is True:
+		return "emulator"
+	if report.get("isSimulator") is True or report.get("simulator") is True:
+		return "simulator"
+	for alias in ("runtimeEnvironment", "deviceType", "environment"):
+		value = report.get(alias)
+		if isinstance(value, str) and value.strip().lower() in {"emulator", "simulator"}:
+			return value.strip().lower()
+	env = report.get("executionEnvironment")
+	if not isinstance(env, str):
+		return None
+	normalized = env.strip().lower()
+	if normalized not in EXECUTION_ENVIRONMENTS:
+		return None
+	return normalized
 
 
 def directory_entries(directory: Path, expected: set[str]) -> None:
@@ -145,7 +174,7 @@ def validate_record(record: dict) -> None:
 	if record.get("minimumVersion") != ("26" if platform == "android" else "15.0"):
 		raise ValueError("Invalid mobile minimum version")
 	version = record.get("pythonVersion")
-	if not isinstance(version, str) or not re.fullmatch(r"3\.(?:13|14)\.\d+", version):
+	if not isinstance(version, str) or not re.fullmatch(rf"3\.{mobile_python_minor_pattern()}\.\d+", version):
 		raise ValueError("Invalid mobile CPython version")
 	product_version = record.get("productVersion")
 	if not isinstance(product_version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", product_version):
@@ -353,7 +382,9 @@ def verify_package(root: Path, evidence: list[Path] | None = None, *, require_de
 		if not isinstance(record, dict) or not re.fullmatch(r"[0-9a-f]{64}", str(record.get("buildId", ""))):
 			raise ValueError("Invalid mobile slice metadata")
 		target = record.get("target")
-		if not isinstance(target, str) or not re.fullmatch(r"(?:android|ios)-(?:device|simulator)-(?:arm64-v8a|arm64|x86_64)-cp31[34]", target) or target in targets:
+		if not isinstance(target, str) or not re.fullmatch(
+			rf"(?:android|ios)-(?:device|simulator)-(?:arm64-v8a|arm64|x86_64)-{mobile_python_tag_pattern()}", target
+		) or target in targets:
 			raise ValueError("Invalid or duplicate mobile target")
 		targets.add(target)
 		audit_slice(root / "slices" / target, record)
@@ -373,16 +404,21 @@ def verify_package(root: Path, evidence: list[Path] | None = None, *, require_de
 					  ({"VeroScriptPython.xcframework"} if platform == "ios" else {"ANDROID-NDK-NOTICE.txt"}))
 	audit_native_inventory(root, records)
 	reports = [read_json(path) for path in evidence or []]
+	abi_version = expected_interop_abi()
 	for record in records:
-		matches = [report for report in reports if type(report.get("schemaVersion")) is int and report.get("schemaVersion") == 1
-				   and report.get("buildId") == record["buildId"] and report.get("passed") is True
-				   and report.get("compilerNestingChecked") is True
-				   and report.get("platform") == record["platform"] and report.get("architecture") == record["architecture"]
-				   and report.get("variant") == record["variant"] and report.get("pythonVersion") == record["pythonVersion"]
-				   and report.get("productVersion") == record["productVersion"]
-				   and type(report.get("testCount")) is int and report.get("testCount") == 4
-				   and type(report.get("abiVersion")) is int and report.get("abiVersion") == 0x102]
+		expected_env = "simulator" if record["variant"] == "simulator" else "device"
+		structural = [report for report in reports if type(report.get("schemaVersion")) is int and report.get("schemaVersion") == 1
+					  and report.get("buildId") == record["buildId"] and report.get("passed") is True
+					  and report.get("compilerNestingChecked") is True
+					  and report.get("platform") == record["platform"] and report.get("architecture") == record["architecture"]
+					  and report.get("variant") == record["variant"] and report.get("pythonVersion") == record["pythonVersion"]
+					  and report.get("productVersion") == record["productVersion"]
+					  and type(report.get("testCount")) is int and report.get("testCount") >= MIN_DEVICE_SMOKE_TESTS
+					  and type(report.get("abiVersion")) is int and report.get("abiVersion") == abi_version]
+		matches = [report for report in structural if report_execution_environment(report) == expected_env]
 		if require_devices and not matches:
+			if structural:
+				raise ValueError(f"Emulator/simulator or missing runtime environment evidence cannot satisfy device tests: {record['target']}")
 			raise ValueError(f"Missing matching device test evidence: {record['target']}")
 		if require_devices and platform == "android" and record["architecture"] == "arm64-v8a" and not {4096, 16384}.issubset({r.get("pageSize") for r in matches}):
 			raise ValueError("Android arm64 release requires successful 4 KB and 16 KB page device runs")

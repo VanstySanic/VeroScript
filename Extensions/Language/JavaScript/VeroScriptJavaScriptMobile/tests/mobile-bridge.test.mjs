@@ -95,7 +95,12 @@ test('64-bit signed/unsigned integers round-trip losslessly beyond IEEE-754 safe
 	assert.equal(maxVal.value, UINT64_MAX);
 });
 
-test('Base64 byte payload round-trips arbitrary binary data', () => {
+test('Base64 byte payload round-trips arbitrary binary data and distinguishes strings', () => {
+	const empty = new Uint8Array(0);
+	const mvEmpty = MobileValue.fromBytes(empty);
+	assert.equal(mvEmpty.kind, 'bytes');
+	assert.deepEqual(mvEmpty.bytes, empty);
+
 	const payload = new Uint8Array([0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff, 0x42]);
 	const encoded = encodeBytesBase64(payload);
 	const decoded = decodeBytesBase64(encoded);
@@ -104,6 +109,11 @@ test('Base64 byte payload round-trips arbitrary binary data', () => {
 	const mv = MobileValue.fromBytes(payload);
 	assert.equal(mv.kind, 'bytes');
 	assert.deepEqual(mv.bytes, payload);
+
+	const textLookingLikeBase64 = MobileValue.from(encoded);
+	assert.equal(textLookingLikeBase64.kind, 'string');
+	assert.equal(textLookingLikeBase64.value, encoded);
+	assert.throws(() => textLookingLikeBase64.bytes, TypeError);
 });
 
 test('Session enforces synchronous callback reentrancy guard and clean teardown', () => {

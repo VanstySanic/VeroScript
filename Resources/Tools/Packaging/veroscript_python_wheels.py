@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from email.parser import BytesParser
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,7 @@ import sys
 import tarfile
 import tempfile
 import tomllib
+import zipfile
 
 from veroscript_locale_registry import LOCALIZATION_CMAKE, read_archived_locale_registry
 from veroscript_paths import module_root
@@ -128,8 +130,200 @@ def verify_source_distribution(path: Path) -> None:
 					raise ValueError('Python source distribution is missing desktop cross-build tools')
 
 
+def _pe_exports(data: bytes) -> set[str]:
+	"""Extract exported symbol names from a PE/PE32+ DLL image, or empty set if no export table."""
+	if len(data) < 64 or data[:2] != b'MZ':
+		return set()
+	pe_off = struct.unpack_from('<I', data, 60)[0]
+	if pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b'PE\0\0':
+		return set()
+	num_sections = struct.unpack_from('<H', data, pe_off + 6)[0]
+	opt_size = struct.unpack_from('<H', data, pe_off + 20)[0]
+	opt_off = pe_off + 24
+	if opt_size < 112 or opt_off + opt_size > len(data):
+		return set()
+	magic = struct.unpack_from('<H', data, opt_off)[0]
+	dir_off = opt_off + (112 if magic == 0x20b else 96 if magic == 0x10b else -1)
+	if dir_off < opt_off or dir_off + 8 > opt_off + opt_size:
+		return set()
+	export_rva, export_size = struct.unpack_from('<II', data, dir_off)
+	if not export_rva or not export_size:
+		return set()
+	sec_off = opt_off + opt_size
+	sections = []
+	for i in range(num_sections):
+		pos = sec_off + i * 40
+		if pos + 40 > len(data):
+			break
+		vsize, vaddr, rsize, roff = struct.unpack_from('<IIII', data, pos + 8)
+		sections.append((vaddr, max(vsize, rsize), roff, rsize))
+
+	def rva_to_off(rva: int) -> int | None:
+		for vaddr, span, roff, rsize in sections:
+			if vaddr <= rva < vaddr + span:
+				delta = rva - vaddr
+				if delta < rsize and roff + delta < len(data):
+					return roff + delta
+		return None
+
+	exp_off = rva_to_off(export_rva)
+	if exp_off is None or exp_off + 40 > len(data):
+		return set()
+	num_names = struct.unpack_from('<I', data, exp_off + 24)[0]
+	names_rva = struct.unpack_from('<I', data, exp_off + 32)[0]
+	names_off = rva_to_off(names_rva)
+	if names_off is None:
+		return set()
+	exports = set()
+	for i in range(min(num_names, 4096)):
+		if names_off + (i + 1) * 4 > len(data):
+			break
+		name_rva = struct.unpack_from('<I', data, names_off + i * 4)[0]
+		name_off = rva_to_off(name_rva)
+		if name_off is None:
+			continue
+		end = data.find(b'\0', name_off, min(len(data), name_off + 256))
+		if end > name_off:
+			exports.add(data[name_off:end].decode('ascii', errors='ignore'))
+	return exports
+
+
+def _elf_exports(data: bytes) -> set[str]:
+	"""Extract exported dynamic symbol names from a 64-bit ELF shared library."""
+	if len(data) < 64 or data[:4] != b'\x7fELF' or data[4] != 2:
+		return set()
+	endian = '<' if data[5] == 1 else '>'
+	shoff = struct.unpack_from(endian + 'Q', data, 40)[0]
+	shentsize, shnum = struct.unpack_from(endian + 'HH', data, 58)
+	if shentsize != 64 or not shnum or shoff + shnum * 64 > len(data):
+		return set()
+	sections = [struct.unpack_from(endian + 'IIQQQQIIQQ', data, shoff + i * 64) for i in range(shnum)]
+	exports = set()
+	for sec in sections:
+		sh_type, sh_offset, sh_size, sh_link, sh_entsize = sec[1], sec[4], sec[5], sec[6], sec[9]
+		if sh_type != 11 or sh_entsize != 24 or not (0 <= sh_link < len(sections)) or sh_offset + sh_size > len(data):
+			continue
+		str_sec = sections[sh_link]
+		if str_sec[1] != 3 or str_sec[4] + str_sec[5] > len(data):
+			continue
+		strtab = data[str_sec[4]:str_sec[4] + str_sec[5]]
+		for pos in range(sh_offset, sh_offset + sh_size, 24):
+			st_name, st_info, st_other, st_shndx, _val, _sz = struct.unpack_from(endian + 'IBBHQQ', data, pos)
+			if st_shndx and (st_info >> 4) in {1, 2} and (st_other & 3) in {0, 3} and 0 <= st_name < len(strtab):
+				end = strtab.find(b'\0', st_name)
+				if end > st_name:
+					exports.add(strtab[st_name:end].decode('ascii', errors='ignore'))
+	return exports
+
+
+def _macho_exports(data: bytes) -> set[str]:
+	"""Extract exported symbol names from a 64-bit Mach-O dylib."""
+	if len(data) < 32 or data[:4] not in {b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf'}:
+		return set()
+	endian = '<' if data[0] == 0xcf else '>'
+	ncmds, sizeofcmds = struct.unpack_from(endian + 'II', data, 16)
+	if 32 + sizeofcmds > len(data):
+		return set()
+	cursor = 32
+	exports = set()
+	for _ in range(ncmds):
+		if cursor + 8 > 32 + sizeofcmds:
+			break
+		cmd, cmdsize = struct.unpack_from(endian + 'II', data, cursor)
+		if cmdsize < 8 or cursor + cmdsize > 32 + sizeofcmds:
+			break
+		if cmd == 2 and cmdsize == 24:  # LC_SYMTAB
+			symoff, nsyms, stroff, strsize = struct.unpack_from(endian + 'IIII', data, cursor + 8)
+			if stroff + strsize <= len(data) and symoff + nsyms * 16 <= len(data):
+				strtab = data[stroff:stroff + strsize]
+				for i in range(nsyms):
+					n_strx, n_type, n_sect, _desc, _val = struct.unpack_from(endian + 'IBBHQ', data, symoff + i * 16)
+					if (n_type & 0xE0) == 0 and not (n_type & 0x10) and (n_type & 1) and (n_type & 0xE) == 0xE and n_sect:
+						if 0 <= n_strx < len(strtab):
+							end = strtab.find(b'\0', n_strx)
+							if end > n_strx:
+								exports.add(strtab[n_strx:end].decode('ascii', errors='ignore').lstrip('_'))
+		cursor += cmdsize
+	return exports
+
+
+def _expected_interop_abi_int(repo: Path | None) -> int:
+	if repo is not None:
+		header = module_root(repo) / 'VeroScriptInterop/Public/VeroScriptInterop.h'
+		if header.is_file():
+			from veroscript_mobile import interop_header_abi
+			return int(interop_header_abi(header.read_bytes()), 16)
+	return 0x102
+
+
+def verify_wheel_interop(interop_data: bytes, entries: dict, path: Path, target: str, *,
+						 repo: Path | None = None, expected_native_version: str | None = None,
+						 expected_interop_sha256: str | None = None,
+						 expected_build_id: str | None = None,
+						 require_identity: bool = False) -> None:
+	"""Verify embedded VeroScriptInterop ABI, native version, and build/digest identity inside a wheel."""
+	actual_sha256 = hashlib.sha256(interop_data).hexdigest()
+	if expected_interop_sha256 is not None and actual_sha256 != expected_interop_sha256.lower():
+		raise ValueError(f'Python wheel Interop library digest differs from the published Interop SDK: {path.name}')
+	expected_abi = _expected_interop_abi_int(repo)
+	abi_tag = f'abi{expected_abi:x}'
+	if target.startswith('win-'):
+		exports = _pe_exports(interop_data)
+	elif target.startswith('macos-'):
+		exports = _macho_exports(interop_data)
+	else:
+		exports = _elf_exports(interop_data)
+	interop_exports = {name for name in exports if name.startswith('vs_interop_')}
+	if interop_exports:
+		expected_create = f'vs_interop_session_create_{abi_tag}'
+		if expected_create not in interop_exports or 'vs_interop_session_create' in interop_exports:
+			raise ValueError(f'Python wheel bundles an incompatible Interop ABI (expected 0x{expected_abi:x}): {path.name}')
+	identity_members = [data for name, (data, _) in entries.items()
+		if name == 'veroscript/interop-identity.json' or name.endswith('.dist-info/veroscript-interop.json')]
+	if len(identity_members) > 1:
+		raise ValueError(f'Ambiguous Interop identity metadata in wheel: {path.name}')
+	if require_identity and not identity_members:
+		raise ValueError(f'Missing Interop identity metadata in wheel: {path.name}')
+	if not identity_members:
+		return
+	try:
+		meta = json.loads(identity_members[0].decode('utf-8-sig'))
+	except (UnicodeDecodeError, json.JSONDecodeError) as error:
+		raise ValueError(f'Invalid Interop identity metadata in wheel: {path.name}') from error
+	if not isinstance(meta, dict) or meta.get('schemaVersion') != 1:
+		raise ValueError(f'Unsupported Interop identity metadata schema in wheel: {path.name}')
+	raw_abi = meta.get('abiVersion')
+	parsed_abi = (raw_abi if type(raw_abi) is int
+		else int(raw_abi, 16) if isinstance(raw_abi, str) and re.fullmatch(r'0x[0-9a-fA-F]+', raw_abi)
+		else None)
+	if parsed_abi != expected_abi:
+		raise ValueError(f'Python wheel Interop ABI mismatch (expected 0x{expected_abi:x}, got {raw_abi!r}): {path.name}')
+	recorded_sha = meta.get('interopSha256')
+	if not isinstance(recorded_sha, str) or recorded_sha.lower() != actual_sha256:
+		raise ValueError(f'Python wheel Interop metadata digest disagrees with embedded binary: {path.name}')
+	if 'target' in meta and meta['target'] != target:
+		raise ValueError(f'Python wheel Interop metadata target mismatch: {path.name}')
+	recorded_native = meta.get('nativeVersion')
+	if not isinstance(recorded_native, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', recorded_native):
+		raise ValueError(f'Invalid Interop nativeVersion in wheel metadata: {path.name}')
+	if expected_native_version is not None and recorded_native != expected_native_version:
+		raise ValueError(f'Python wheel Interop native version mismatch (expected {expected_native_version}, got {recorded_native}): {path.name}')
+	recorded_build = meta.get('buildId')
+	if recorded_build is not None:
+		if not isinstance(recorded_build, str) or not re.fullmatch(r'[0-9a-f]{64}', recorded_build):
+			raise ValueError(f'Invalid Interop buildId in wheel metadata: {path.name}')
+		if expected_build_id is not None and recorded_build != expected_build_id:
+			raise ValueError(f'Python wheel Interop build identity mismatch: {path.name}')
+	elif expected_build_id is not None:
+		raise ValueError(f'Missing Interop build identity in wheel metadata: {path.name}')
+
+
 def verify_matrix(paths: list[Path], repo: Path | None, target: str, package_version: str,
-				  versions: tuple[str, ...] | None = None, *, require_complete: bool = True) -> None:
+				  versions: tuple[str, ...] | None = None, *, require_complete: bool = True,
+				  expected_native_version: str | None = None,
+				  expected_interop_sha256: str | None = None,
+				  expected_build_id: str | None = None,
+				  require_interop_identity: bool = False) -> None:
 	from veroscript_business_release import distribution_identity, distribution_targets
 	from veroscript_release import TARGETS, archive_entries, native_identity, verify_windows_runtime
 	if versions is None:
@@ -169,21 +363,28 @@ def verify_matrix(paths: list[Path], repo: Path | None, target: str, package_ver
 		if not valid_abi:
 			raise ValueError(f'Python wheel extension ABI mismatch: {path.name}')
 		if target in WINDOWS_WHEEL_TAGS:
-			interop = [data for name, (data, _) in entries.items() if Path(name).name == 'VeroScriptInterop.dll']
+			interop_members = [name for name in entries if Path(name).name == 'VeroScriptInterop.dll']
 		else:
 			suffix = '.dylib' if target.startswith('macos-') else '.so'
-			interop = [data for name, (data, _) in entries.items()
+			interop_members = [name for name in entries
 				if Path(name).name.startswith('libVeroScriptInterop') and name.endswith(suffix)]
-		if len(interop) != 1:
+		if len(interop_members) != 1:
 			raise ValueError(f'Python wheel must contain exactly one Interop runtime: {path.name}')
-		if native_identity(interop[0][:4096]) != TARGETS[target]:
+		with zipfile.ZipFile(path) as archive:
+			interop_data = archive.read(interop_members[0])
+		if native_identity(interop_data[:4096]) != TARGETS[target]:
 			raise ValueError(f'Python wheel Interop architecture mismatch: {path.name}')
+		verify_wheel_interop(interop_data, entries, path, target, repo=repo,
+			expected_native_version=expected_native_version,
+			expected_interop_sha256=expected_interop_sha256,
+			expected_build_id=expected_build_id,
+			require_identity=require_interop_identity)
 		if target.startswith('macos-'):
 			platforms = [re.fullmatch(r'macosx_(\d+)_(\d+)_(?:x86_64|arm64)', value) for value in match[3].split('.')]
 			if not all(platforms):
 				raise ValueError(f'Invalid macOS wheel deployment tag: {path.name}')
 			oldest = min((int(value[1]), int(value[2]), 0) for value in platforms)
-			if any(macos_deployment_version(data) > oldest for data in [entries[extensions[0]][0], *interop]):
+			if any(macos_deployment_version(data) > oldest for data in [entries[extensions[0]][0], interop_data]):
 				raise ValueError(f'Python wheel macOS deployment tag is older than its libraries: {path.name}')
 		notices = [data for name, (data, _) in entries.items() if name.endswith('.dist-info/licenses/LICENSE')]
 		if len(notices) != 1 or not notices[0].strip():

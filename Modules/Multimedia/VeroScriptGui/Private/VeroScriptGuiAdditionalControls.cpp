@@ -100,12 +100,33 @@ namespace VeroScript::Gui
 					}
 					return false;
 				});
+				bool bAnchorFocused = false;
+				if (O.bOpenOnFocus && Anchor && Eligible(Anchor, false, false))
+				{
+					for (auto FocusedNode = Focus.lock(); FocusedNode; FocusedNode = FocusedNode->Parent.lock())
+					{
+						if (FocusedNode == Anchor)
+						{
+							bAnchorFocused = true;
+							break;
+						}
+						if (IsFloatingControl(FocusedNode->Control.Kind))
+						{
+							break;
+						}
+					}
+				}
+				if (!bAnchorFocused)
+				{
+					State.bFocusDismissed = false;
+				}
+				State.bFocusActive = bAnchorFocused && !State.bFocusDismissed;
 				if (bHovered && !State.bHovered)
 				{
 					State.HoverSince = Time;
 				}
 				State.bHovered = bHovered;
-				O.bOpen = bHovered && Time - State.HoverSince >= O.Delay;
+				O.bOpen = State.bFocusActive || (bHovered && Time - State.HoverSince >= O.Delay);
 			}
 			if (O.bOpen && !State.bOpen)
 			{
@@ -234,6 +255,28 @@ namespace VeroScript::Gui
 					return NotifyControl(Popup, Change, Error);
 				}
 				break;
+			}
+			if (I.Type == EEventType::KeyDown && I.Key == EKey::Escape && !bHandled)
+			{
+				for (auto &Entry : FloatingStates)
+				{
+					auto &State = Entry.second;
+					const auto Tip = State.Widget.lock();
+					if (Tip && Tip->Control.Kind == EControlKind::ToolTip && Tip->Control.bOpen &&
+					    Tip->Control.bOpenOnFocus && State.bFocusActive)
+					{
+						State.bFocusDismissed = true;
+						State.bFocusActive = false;
+						Tip->Control.bOpen = false;
+						State.bOpen = false;
+						Tip->MarkDirty();
+						bHandled = true;
+					}
+				}
+				if (bHandled)
+				{
+					return true;
+				}
 			}
 		}
 		const auto W = Event.Target;

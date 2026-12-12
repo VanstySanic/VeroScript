@@ -11,7 +11,7 @@ FTextLayout::Create(service,text,direction,error) の最初に ITextLayoutServic
 ## SDK と統合
 
 ```cmake
-find_package(VeroScriptFont 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptFont 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Font)
 ```
 
@@ -24,7 +24,12 @@ ShapeLine は表示する各クラスターの最後のグリフで字間を一�
 
 <a id="font-layout-boundaries"></a>
 
-自動段落方向は最初の強い文字を使い、明示的な左右方向は基底方向を固定します。折り返し後の視覚ランは UAX #9 L1/L2 に従います。`FTextLine` は視覚順グリフ、論理バイトクラスタ範囲とキャレットを返し、方向境界の二つの位置は affinity で選びます。不可視の書式制御だけのクラスタはグリフや字間なしで論理キャレット端点を残します。クリップボード文字列とオフセットは論理順に保ちます。合字内部の精密なキャレット、完全な書記素移動、折り返しと配置はホスト側の責務です。
+自動段落方向は最初の強い文字を使い、明示的な左右方向は基底方向を固定します。折り返し後の視覚ランは UAX #9 L1/L2 に従います。`FTextLine` は視覚順グリフ、論理バイトクラスタ範囲とキャレットを返し、方向境界の二つの位置は affinity で選びます。不可視の書式制御だけのクラスタはグリフや字間なしで論理キャレット端点を残します。クリップボード文字列とオフセットは論理順に保ちます。`VeroScriptFontGrapheme.h` が O(1) の UAX #29 書記素境界クエリを提供する一方（`FONT-01`）、合字内部の精密なキャレット、折り返しと配置はホスト側の責務です。
+
+## 局所 O(1) 書記素境界と Unicode 17.0.0 通知（0.6.1）
+
+- **O(1) 局所 UAX #29 書記素クエリ（`FONT-01`）**: `VeroScriptFontGrapheme.h` は `kGraphemeUnicodeVersion`（`"17.0.0"`）、`FindGraphemeBoundaries`、`IsGraphemeBoundary`、`NextGraphemeBoundary`、`PrevGraphemeBoundary`、`SnapToGraphemeBoundary` を提供し、局所コンテキスト走査により大容量テキスト（最大 1 MiB）でもカーソル／編集境界判定を O(1) で実行します。固定 UTF-8 スナップショットへの反復照会には O(log N) の `FGraphemeBoundaryIndex` を利用できます。
+- **Unicode 17.0.0 著作権・ライセンス通知（`REL-02`）**: 生成済み Unicode 17.0.0 書記素テーブルを含むソースアーカイブおよび Font バイナリ SDK には、Unicode の完全な著作権・ライセンス通知が同梱されます。
 
 <!-- docs-navigation -->
 

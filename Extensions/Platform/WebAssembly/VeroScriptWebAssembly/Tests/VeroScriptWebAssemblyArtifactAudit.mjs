@@ -33,10 +33,11 @@ const sizeBudgets = new Map([
 	// and the core module/resource contracts, in addition to managed memory.
 	// This baseline also includes exact numerics and nested/local/generic type scopes.
 	// Includes Core reference ownership, bounded reentry/cleanup, updated VM dispatch,
-	// and 0.5.1 CFG definite assignment, generic type aliases, and two-level const.
-	["veroscript-engine.wasm", 17 * 1024 * 1024 + 512 * 1024],
-	// Per-query indexed-type reuse plus 0.5.1 Core language and VM optimizations.
-	["veroscript-engine-fast.wasm", 11 * 1024 * 1024 + 512 * 1024],
+	// 0.5.1 CFG definite assignment / generic type aliases / two-level const, and
+	// 0.6.1 incremental compilation / relocatable emission / fine-grained proofs / 6-locale diagnostics.
+	["veroscript-engine.wasm", 18 * 1024 * 1024 + 512 * 1024],
+	// Per-query indexed-type reuse plus 0.5.1/0.6.1 Core compiler/VM and localization updates.
+	["veroscript-engine-fast.wasm", 12 * 1024 * 1024 + 512 * 1024],
 ]);
 
 const sizes = {};

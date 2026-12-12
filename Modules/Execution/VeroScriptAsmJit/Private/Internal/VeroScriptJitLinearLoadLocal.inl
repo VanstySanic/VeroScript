@@ -5717,6 +5717,132 @@
 										{
 											return FailVm();
 										}
+										// Binary direct-scalar recurrence loop:
+										//   while (i < limit) { total = op.add(total, rhs); i++; }
+										// Covers int64/uint64/float/double/int/uint pure binary
+										// virtual/interface methods without per-iteration boxing.
+										if (DirectArgumentCount == 2
+											&& !bDirectTransformCall
+											&& Vm->JitCanUseDirectScalarMethod()
+											&& NextIp + Bytecode::InstructionSize(EOpcode::IncLocal) <= CodeSize
+											&& static_cast<EOpcode>(Code[NextIp]) == EOpcode::IncLocal)
+										{
+											const EOpcode Arg0Op = static_cast<EOpcode>(Code[AfterIp]);
+											const std::size_t Arg0End = AfterIp + Bytecode::InstructionSize(Arg0Op);
+											const EOpcode Arg1Op = Arg0End < CodeSize
+												? static_cast<EOpcode>(Code[Arg0End])
+												: EOpcode::Nop;
+											const std::size_t Arg1End = Arg0End + Bytecode::InstructionSize(Arg1Op);
+											const bool bArg0IsDest = Arg0Op == EOpcode::LoadLocal
+												&& Bytecode::ReadU16LE(Code.data() + AfterIp + 1) == DestSlot;
+											const bool bArg1IsDest = Arg1Op == EOpcode::LoadLocal
+												&& Bytecode::ReadU16LE(Code.data() + Arg0End + 1) == DestSlot;
+											const std::uint16_t CounterSlot =
+												Bytecode::ReadU16LE(Code.data() + NextIp + 1);
+											if (Arg1End == DirectCallIp
+												&& bArg0IsDest != bArg1IsDest
+												&& Slot != CounterSlot
+												&& Slot != DestSlot)
+											{
+												const EOpcode OtherOp = bArg0IsDest ? Arg1Op : Arg0Op;
+												const std::size_t OtherIp = bArg0IsDest ? Arg0End : AfterIp;
+												const std::uint16_t OtherSlot = OtherOp == EOpcode::LoadLocal
+													? Bytecode::ReadU16LE(Code.data() + OtherIp + 1)
+													: static_cast<std::uint16_t>(0xFFFF);
+												const FValue& OtherValue = DirectArguments[bArg0IsDest ? 1u : 0u];
+												FCanonicalI32Loop Loop;
+												FValue* const RecurrenceDest = BorrowLocal(DestSlot);
+												if (RecurrenceDest
+													&& RecurrenceDest->index() == OtherValue.index()
+													&& (OtherSlot == 0xFFFF || (OtherSlot != DestSlot && OtherSlot != CounterSlot))
+													&& TryMatchCanonicalI32Loop(Ip, NextIp, CounterSlot, Loop)
+													&& Slot != Loop.LimitSlot
+													&& LoopDoesNotAliasMutatedLocal(Loop, DestSlot))
+												{
+													FExecutionContext::FDirectScalarMethodInfo MethodInfo;
+													bool bBorrowed = false;
+													if (!Vm->JitBorrowDirectScalarMethod(
+															Slot,
+															Bytecode::ReadU16LE(Code.data() + DirectCallIp + 1),
+															2,
+															static_cast<std::uint32_t>(DirectCallIp),
+															MethodInfo,
+															bBorrowed))
+													{
+														return FailVm();
+													}
+													const bool bPureBinaryAdd = bBorrowed
+														&& MethodInfo.Opcode == EOpcode::Add
+														&& (MethodInfo.DirectKind == EJitDirectScalarKind::BinaryI32
+															|| MethodInfo.DirectKind == EJitDirectScalarKind::BinaryU32
+															|| MethodInfo.DirectKind == EJitDirectScalarKind::BinaryI64
+															|| MethodInfo.DirectKind == EJitDirectScalarKind::BinaryU64
+															|| MethodInfo.DirectKind == EJitDirectScalarKind::BinaryF32
+															|| MethodInfo.DirectKind == EJitDirectScalarKind::BinaryF64);
+													if (bPureBinaryAdd)
+													{
+														const std::int32_t FirstCounter = *Loop.Counter;
+														if (static_cast<std::int64_t>(FirstCounter) + 1 < Loop.Limit)
+														{
+															const std::size_t RemainingCount = static_cast<std::size_t>(
+																static_cast<std::int64_t>(Loop.Limit)
+																- static_cast<std::int64_t>(FirstCounter) - 1);
+															if (auto* const FloatDest = std::get_if<float>(RecurrenceDest))
+															{
+																const float Step = std::get<float>(OtherValue);
+																float Acc = *FloatDest;
+																for (std::size_t StepIdx = 0; StepIdx < RemainingCount; ++StepIdx)
+																{
+																	Acc = static_cast<float>(Acc + Step);
+																}
+																if (!Vm->JitCommitDirectScalarMethod(EJitScalarValueKind::F32, RemainingCount))
+																{
+																	return FailVm();
+																}
+																*FloatDest = Acc;
+																*Loop.Counter = Loop.Limit;
+																NextIp = Loop.ExitIp;
+															}
+															else if (auto* const DoubleDest = std::get_if<double>(RecurrenceDest))
+															{
+																const double Step = std::get<double>(OtherValue);
+																double Acc = *DoubleDest;
+																for (std::size_t StepIdx = 0; StepIdx < RemainingCount; ++StepIdx)
+																{
+																	Acc += Step;
+																}
+																if (!Vm->JitCommitDirectScalarMethod(EJitScalarValueKind::F64, RemainingCount))
+																{
+																	return FailVm();
+																}
+																*DoubleDest = Acc;
+																*Loop.Counter = Loop.Limit;
+																NextIp = Loop.ExitIp;
+															}
+															else
+															{
+																FValue Reduced = *RecurrenceDest;
+																EJitScalarValueKind ReducedKind = EJitScalarValueKind::None;
+																bool bWouldOverflow = false;
+																if (TryAddExactIntegerRepeated(
+																		Reduced, OtherValue, RemainingCount,
+																		ReducedKind, bWouldOverflow)
+																	&& !bWouldOverflow)
+																{
+																	if (!Vm->JitCommitDirectScalarMethod(MethodInfo.ReturnKind, RemainingCount))
+																	{
+																		return FailVm();
+																	}
+																	*RecurrenceDest = std::move(Reduced);
+																	*Loop.Counter = Loop.Limit;
+																	NextIp = Loop.ExitIp;
+																}
+															}
+														}
+													}
+												}
+											}
+										}
 										Ip = NextIp;
 										break;
 									}
@@ -5915,6 +6041,8 @@
 								// two separate checked additions required by source semantics.
 								if (MethodArgumentCount == 1)
 								{
+									bool bFirstCallSucceeded = false;
+									FValue FirstReturnValue;
 									std::int32_t DirectResult = 0;
 									bool bDirectTransform = false;
 									if (!TryInvokeDirectTransformMethod(
@@ -5934,7 +6062,275 @@
 										{
 											return FailVmAt(CallIp);
 										}
-										Ip = StoreIp + Bytecode::InstructionSize(EOpcode::StoreLocal);
+										FirstReturnValue = DirectResult;
+										bFirstCallSucceeded = true;
+									}
+									else
+									{
+										if (!Vm->JitTryCallScalarMethodOnLocal(ReceiverSlot,
+													MethodNameIndex,
+													MethodArguments.data(),
+													1,
+													static_cast<std::uint32_t>(CallIp),
+													FirstReturnValue,
+													bFirstCallSucceeded))
+										{
+											return FailVm();
+										}
+										if (bFirstCallSucceeded && !Vm->JitAddValueToLocal(Slot, FirstReturnValue))
+										{
+											return FailVm();
+										}
+									}
+									if (bFirstCallSucceeded)
+									{
+										std::size_t NextIp = StoreIp + Bytecode::InstructionSize(EOpcode::StoreLocal);
+										const EOpcode Arg1Op = static_cast<EOpcode>(Code[ArgumentIp]);
+										const std::uint16_t Arg1Slot = Arg1Op == EOpcode::LoadLocal
+											? Bytecode::ReadU16LE(Code.data() + ArgumentIp + 1)
+											: static_cast<std::uint16_t>(0xFFFF);
+										const bool bArg1Simple =
+											Arg1Op == EOpcode::ConstBool || Arg1Op == EOpcode::ConstI32
+											|| Arg1Op == EOpcode::ConstF64 || (Arg1Op == EOpcode::LoadLocal && Arg1Slot != Slot);
+										if (bArg1Simple && Vm->JitCanUseDirectScalarMethod())
+										{
+											bool bHasSecondCall = false;
+											std::uint16_t SecondReceiverSlot = 0xFFFF;
+											std::uint16_t SecondMethodNameIndex = 0xFFFF;
+											std::uint16_t Arg2Slot = 0xFFFF;
+											std::size_t SecondCallIp = 0;
+											FValue SecondReturnValue;
+											// Check for a paired accumulator call:
+											//   total = total + b.add(arg2);
+											const std::size_t SecondReceiverIp = NextIp + Bytecode::InstructionSize(EOpcode::LoadLocal);
+											const std::size_t SecondArgIp = SecondReceiverIp + Bytecode::InstructionSize(EOpcode::LoadLocal);
+											if (SecondArgIp < CodeSize
+												&& static_cast<EOpcode>(Code[NextIp]) == EOpcode::LoadLocal
+												&& Bytecode::ReadU16LE(Code.data() + NextIp + 1) == Slot
+												&& static_cast<EOpcode>(Code[SecondReceiverIp]) == EOpcode::LoadLocal)
+											{
+												const EOpcode Arg2Op = static_cast<EOpcode>(Code[SecondArgIp]);
+												const bool bArg2Supported =
+													Arg2Op == EOpcode::ConstBool || Arg2Op == EOpcode::ConstI32
+													|| Arg2Op == EOpcode::ConstF64 || Arg2Op == EOpcode::LoadLocal;
+												const std::size_t CandidateCallIp = bArg2Supported
+													? SecondArgIp + Bytecode::InstructionSize(Arg2Op)
+													: CodeSize;
+												const std::size_t CandidateAddIp = CandidateCallIp + Bytecode::InstructionSize(EOpcode::CallMethod);
+												const std::size_t CandidateStoreIp = CandidateAddIp + Bytecode::InstructionSize(EOpcode::Add);
+												const std::size_t CandidateTailIp = CandidateStoreIp + Bytecode::InstructionSize(EOpcode::StoreLocal);
+												if (bArg2Supported && CandidateTailIp <= CodeSize
+													&& static_cast<EOpcode>(Code[CandidateCallIp]) == EOpcode::CallMethod
+													&& Code[CandidateCallIp + 3] == 1
+													&& static_cast<EOpcode>(Code[CandidateAddIp]) == EOpcode::Add
+													&& static_cast<EOpcode>(Code[CandidateStoreIp]) == EOpcode::StoreLocal
+													&& Bytecode::ReadU16LE(Code.data() + CandidateStoreIp + 1) == Slot)
+												{
+													FValue SecondArgValue;
+													bool bSecondArgAvailable = false;
+													std::size_t SecondArgEnd = SecondArgIp;
+													if (!TryReadLinearScalarOperand(*Vm, *Module, Code, SecondArgIp, SecondArgValue, bSecondArgAvailable, SecondArgEnd))
+													{
+														return FailVm();
+													}
+													if (bSecondArgAvailable && SecondArgEnd == CandidateCallIp)
+													{
+														SecondReceiverSlot = Bytecode::ReadU16LE(Code.data() + SecondReceiverIp + 1);
+														SecondMethodNameIndex = Bytecode::ReadU16LE(Code.data() + CandidateCallIp + 1);
+														SecondCallIp = CandidateCallIp;
+														Arg2Slot = Arg2Op == EOpcode::LoadLocal
+															? Bytecode::ReadU16LE(Code.data() + SecondArgIp + 1)
+															: static_cast<std::uint16_t>(0xFFFF);
+														bool bSecondSucceeded = false;
+														std::int32_t SecondDirect = 0;
+														bool bSecondDirect = false;
+														if (!TryInvokeDirectTransformMethod(
+																SecondReceiverSlot, SecondMethodNameIndex, 0xFFFF,
+																SecondCallIp, SecondArgValue, SecondDirect, bSecondDirect))
+														{
+															return FailVm();
+														}
+														if (bSecondDirect)
+														{
+															if (!Vm->JitAddLocalImm(Slot, SecondDirect))
+															{
+																return FailVmAt(SecondCallIp);
+															}
+															SecondReturnValue = SecondDirect;
+															bSecondSucceeded = true;
+														}
+														else
+														{
+															if (!Vm->JitTryCallScalarMethodOnLocal(
+																	SecondReceiverSlot, SecondMethodNameIndex,
+																	&SecondArgValue, 1,
+																	static_cast<std::uint32_t>(SecondCallIp),
+																	SecondReturnValue, bSecondSucceeded))
+															{
+																return FailVm();
+															}
+															if (bSecondSucceeded && !Vm->JitAddValueToLocal(Slot, SecondReturnValue))
+															{
+																return FailVm();
+															}
+														}
+														if (bSecondSucceeded)
+														{
+															bHasSecondCall = true;
+															NextIp = CandidateTailIp;
+														}
+													}
+												}
+											}
+											if (NextIp + Bytecode::InstructionSize(EOpcode::IncLocal) <= CodeSize
+												&& static_cast<EOpcode>(Code[NextIp]) == EOpcode::IncLocal)
+											{
+												const std::uint16_t CounterSlot = Bytecode::ReadU16LE(Code.data() + NextIp + 1);
+												FCanonicalI32Loop Loop;
+												FValue* const Dest = BorrowLocal(Slot);
+												const bool bSlotsInvariant =
+													Dest != nullptr
+													&& Dest->index() == FirstReturnValue.index()
+													&& (!bHasSecondCall || Dest->index() == SecondReturnValue.index())
+													&& ReceiverSlot != Slot && ReceiverSlot != CounterSlot
+													&& (Arg1Slot == 0xFFFF || Arg1Slot != CounterSlot)
+													&& (!bHasSecondCall || (SecondReceiverSlot != Slot
+														&& SecondReceiverSlot != CounterSlot
+														&& (Arg2Slot == 0xFFFF || (Arg2Slot != Slot && Arg2Slot != CounterSlot))));
+												if (bSlotsInvariant
+													&& TryMatchCanonicalI32Loop(Ip, NextIp, CounterSlot, Loop)
+													&& ReceiverSlot != Loop.LimitSlot
+													&& (!bHasSecondCall || SecondReceiverSlot != Loop.LimitSlot)
+													&& LoopDoesNotAliasMutatedLocal(Loop, Slot))
+												{
+													FExecutionContext::FDirectScalarMethodInfo FirstInfo;
+													FExecutionContext::FDirectScalarMethodInfo SecondInfo;
+													bool bFirstBorrowed = false;
+													bool bSecondBorrowed = !bHasSecondCall;
+													if (!Vm->JitBorrowDirectScalarMethod(
+															ReceiverSlot, MethodNameIndex, 1,
+															static_cast<std::uint32_t>(CallIp),
+															FirstInfo, bFirstBorrowed))
+													{
+														return FailVm();
+													}
+													if (bFirstBorrowed && bHasSecondCall
+														&& !Vm->JitBorrowDirectScalarMethod(
+															SecondReceiverSlot, SecondMethodNameIndex, 1,
+															static_cast<std::uint32_t>(SecondCallIp),
+															SecondInfo, bSecondBorrowed))
+													{
+														return FailVm();
+													}
+													if (bFirstBorrowed && bSecondBorrowed)
+													{
+														const std::int32_t FirstCounter = *Loop.Counter;
+														if (static_cast<std::int64_t>(FirstCounter) + 1 < Loop.Limit)
+														{
+															const std::size_t RemainingCount = static_cast<std::size_t>(
+																static_cast<std::int64_t>(Loop.Limit)
+																- static_cast<std::int64_t>(FirstCounter) - 1);
+															if (auto* const FloatDest = std::get_if<float>(Dest))
+															{
+																float Acc = *FloatDest;
+																const float V1 = std::get<float>(FirstReturnValue);
+																const float V2 = bHasSecondCall ? std::get<float>(SecondReturnValue) : 0.0f;
+																for (std::size_t StepIdx = 0; StepIdx < RemainingCount; ++StepIdx)
+																{
+																	Acc = static_cast<float>(Acc + V1);
+																	if (bHasSecondCall)
+																	{
+																		Acc = static_cast<float>(Acc + V2);
+																	}
+																}
+																if (!Vm->JitCommitDirectScalarMethod(FirstInfo.ReturnKind, RemainingCount)
+																	|| (bHasSecondCall && !Vm->JitCommitDirectScalarMethod(SecondInfo.ReturnKind, RemainingCount)))
+																{
+																	return FailVm();
+																}
+																*FloatDest = Acc;
+																*Loop.Counter = Loop.Limit;
+																NextIp = Loop.ExitIp;
+															}
+															else if (auto* const DoubleDest = std::get_if<double>(Dest))
+															{
+																double Acc = *DoubleDest;
+																const double V1 = std::get<double>(FirstReturnValue);
+																const double V2 = bHasSecondCall ? std::get<double>(SecondReturnValue) : 0.0;
+																for (std::size_t StepIdx = 0; StepIdx < RemainingCount; ++StepIdx)
+																{
+																	Acc += V1;
+																	if (bHasSecondCall)
+																	{
+																		Acc += V2;
+																	}
+																}
+																if (!Vm->JitCommitDirectScalarMethod(FirstInfo.ReturnKind, RemainingCount)
+																	|| (bHasSecondCall && !Vm->JitCommitDirectScalarMethod(SecondInfo.ReturnKind, RemainingCount)))
+																{
+																	return FailVm();
+																}
+																*DoubleDest = Acc;
+																*Loop.Counter = Loop.Limit;
+																NextIp = Loop.ExitIp;
+															}
+															else
+															{
+																bool bReduced = false;
+																FValue Reduced = *Dest;
+																EJitScalarValueKind ReducedKind = EJitScalarValueKind::None;
+																bool bWouldOverflow = false;
+																if (!bHasSecondCall)
+																{
+																	bReduced = TryAddExactIntegerRepeated(
+																		Reduced, FirstReturnValue, RemainingCount,
+																		ReducedKind, bWouldOverflow) && !bWouldOverflow;
+																}
+																else
+																{
+																	bool bMonotonicPair = true;
+																	if (const auto* const I1 = std::get_if<std::int32_t>(&FirstReturnValue))
+																	{
+																		const auto I2 = std::get<std::int32_t>(SecondReturnValue);
+																		bMonotonicPair = (*I1 >= 0 && I2 >= 0) || (*I1 <= 0 && I2 <= 0);
+																	}
+																	else if (const auto* const L1 = std::get_if<std::int64_t>(&FirstReturnValue))
+																	{
+																		const auto L2 = std::get<std::int64_t>(SecondReturnValue);
+																		bMonotonicPair = (*L1 >= 0 && L2 >= 0) || (*L1 <= 0 && L2 <= 0);
+																	}
+																	if (bMonotonicPair)
+																	{
+																		FValue PairValue = FirstReturnValue;
+																		EJitScalarValueKind PairKind = EJitScalarValueKind::None;
+																		bool bPairOverflow = false;
+																		if (TryAddExactScalar(PairValue, SecondReturnValue, PairKind, bPairOverflow)
+																			&& !bPairOverflow)
+																		{
+																			bReduced = TryAddExactIntegerRepeated(
+																				Reduced, PairValue, RemainingCount,
+																				ReducedKind, bWouldOverflow) && !bWouldOverflow;
+																		}
+																	}
+																}
+																if (bReduced)
+																{
+																	if (!Vm->JitCommitDirectScalarMethod(FirstInfo.ReturnKind, RemainingCount)
+																		|| (bHasSecondCall && !Vm->JitCommitDirectScalarMethod(SecondInfo.ReturnKind, RemainingCount)))
+																	{
+																		return FailVm();
+																	}
+																	*Dest = std::move(Reduced);
+																	*Loop.Counter = Loop.Limit;
+																	NextIp = Loop.ExitIp;
+																}
+															}
+														}
+													}
+												}
+											}
+										}
+										Ip = NextIp;
 										break;
 									}
 								}

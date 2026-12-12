@@ -4,12 +4,14 @@
 #pragma once
 
 #include "VeroScriptGuiScript.h"
+#include "VeroScriptGuiSelection.h"
 #include "VeroScriptNativeExtension.h"
 #include "VeroScriptValueRoot.h"
 #include <array>
 #include <map>
 #include <mutex>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace VeroScript::Gui::ScriptBindings
 {
@@ -56,6 +58,9 @@ namespace VeroScript::Gui::ScriptBindings
 		std::int64_t BindingRevision = 1;
 		std::int64_t NextBindingWatch = 1;
 		unsigned BindingBatchDepth = 0;
+		const std::vector<std::string>* ActiveFileDialogPaths = nullptr;
+		std::unordered_map<std::uint64_t, FMultiSelectionModel> MultiSelections;
+		FSelectionCandidate LastSelectionCandidate;
 	};
 
 	struct FBridge

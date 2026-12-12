@@ -502,7 +502,8 @@
 					{
 						Job->Result = {};
 						Job->Result.ErrorCode = "environment-timeout";
-						Job->Result.ErrorMessage = "Project package analysis exceeded its preparation budget.";
+						Job->Result.ErrorMessage = Locale::FormatDiagnosticMessage(
+						    "lsp.project_package_analysis_timeout", {}, "Project package analysis exceeded its preparation budget.");
 					}
 					catch (const std::exception& Error)
 					{

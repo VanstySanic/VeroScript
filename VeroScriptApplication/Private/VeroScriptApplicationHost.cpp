@@ -3,6 +3,7 @@
 
 #include "VeroScriptApplication.h"
 #include "ApplicationInternal.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptNativeExtension.h"
 #include "VeroScriptVmModule.h"
 #include "VeroScriptPlatform.h"
@@ -15,6 +16,13 @@
 
 namespace VeroScript::Application
 {
+	namespace
+	{
+		std::string AppMsg(std::string_view Id, std::string_view Fallback)
+		{
+			return Locale::FormatDiagnosticMessage(Id, {}, Fallback);
+		}
+	}
 	bool ValidateApplicationTarget(std::string_view Json, FDiagnostic& Error, const FLimits& Limits)
 	{
 		try
@@ -24,40 +32,40 @@ namespace VeroScript::Application
 			static const std::regex Id("[A-Za-z_][A-Za-z0-9_.-]{0,254}"), Digest("[0-9a-f]{64}");
 			if (T.at("core") != FormatVersion(VEROSCRIPT_VERSION) || !std::regex_match(T.at("coreBuild").get<std::string>(), Digest))
 			{
-				Detail::Fail("application-target", "target requires the exact Core version and a canonical Core build identity");
+				Detail::Fail("application-target", AppMsg("app.target_requires_core_version_and_build", "target requires the exact Core version and a canonical Core build identity"));
 			}
 			for (const auto* K : {"os", "arch", "environment"})
 			{
 				if (!std::regex_match(T.at(K).get<std::string>(), Id))
 				{
-					Detail::Fail("application-target", "invalid platform identifier", K);
+					Detail::Fail("application-target", AppMsg("app.invalid_platform_identifier", "invalid platform identifier"), K);
 				}
 			}
 			for (const auto* K : {"abis", "minimumVersions"})
 			{
 				if (!T.at(K).is_object() || T.at(K).size() > 4096)
 				{
-					Detail::Fail("application-target", "invalid target requirement map", K);
+					Detail::Fail("application-target", AppMsg("app.invalid_target_requirement_map", "invalid target requirement map"), K);
 				}
 				for (auto I = T.at(K).begin(); I != T.at(K).end(); ++I)
 				{
 					if (!std::regex_match(I.key(), Id) || !I.value().is_string() || I.value().get<std::string>().empty() ||
 					    I.value().get_ref<const std::string&>().size() > 65536 || I.value().get_ref<const std::string&>().find('\0') != std::string::npos)
 					{
-						Detail::Fail("application-target", "invalid ABI or minimum version requirement", K);
+						Detail::Fail("application-target", AppMsg("app.invalid_abi_or_min_version", "invalid ABI or minimum version requirement"), K);
 					}
 				}
 			}
 			if (!T.at("capabilities").is_array() || T.at("capabilities").size() > 4096)
 			{
-				Detail::Fail("application-target", "invalid target capabilities");
+				Detail::Fail("application-target", AppMsg("app.invalid_target_capabilities", "invalid target capabilities"));
 			}
 			std::set<std::string> Seen;
 			for (const auto& C : T.at("capabilities"))
 			{
 				if (!C.is_string() || !std::regex_match(C.get<std::string>(), Id) || !Seen.insert(C.get<std::string>()).second)
 				{
-					Detail::Fail("application-target", "invalid or duplicate capability identifier");
+					Detail::Fail("application-target", AppMsg("app.invalid_or_duplicate_capability", "invalid or duplicate capability identifier"));
 				}
 			}
 			Error = {};
@@ -70,7 +78,7 @@ namespace VeroScript::Application
 		}
 		catch (const std::exception&)
 		{
-			Error = {"application-target", "incomplete or incorrectly typed application target", {}, {}};
+			Error = {"application-target", AppMsg("app.incomplete_application_target", "incomplete or incorrectly typed application target"), {}, {}};
 			return false;
 		}
 	}
@@ -162,14 +170,14 @@ namespace VeroScript::Application
 				const auto Expected = Detail::Parse(HostApplicationTargetJson(), {});
 				if (Actual != Expected)
 				{
-					Error = "application target or native ABI does not match this Runtime";
+					Error = AppMsg("app.target_or_abi_mismatch", "application target or native ABI does not match this Runtime");
 					return false;
 				}
 				return true;
 			}
 			catch (...)
 			{
-				Error = "invalid application target descriptor";
+				Error = AppMsg("app.invalid_application_target_descriptor", "invalid application target descriptor");
 				return false;
 			}
 		};
@@ -180,7 +188,7 @@ namespace VeroScript::Application
 				const auto Requirements = Detail::Parse(Text, {});
 				if (!Requirements.is_array())
 				{
-					Error = "application requirements must be an array";
+					Error = AppMsg("app.requirements_must_be_array", "application requirements must be an array");
 					return false;
 				}
 				std::vector<FExternalDependency> Required;
@@ -193,7 +201,7 @@ namespace VeroScript::Application
 			}
 			catch (...)
 			{
-				Error = "invalid application dependency identity";
+				Error = AppMsg("app.invalid_dependency_identity", "invalid application dependency identity");
 				return false;
 			}
 		};

@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "语义分析已停止",
   "lsp.host_bindings_current": "VeroScript 宿主绑定目录已更新",
   "lsp.host_bindings_last_snapshot": "VeroScript 宿主绑定目录不可用；继续使用上次有效快照。{0}",
-  "lsp.host_bindings_unavailable": "VeroScript 宿主绑定目录不可用；尚未加载宿主绑定。{0}"
+  "lsp.host_bindings_unavailable": "VeroScript 宿主绑定目录不可用；尚未加载宿主绑定。{0}",
+  "lsp.project_package_analysis_timeout": "项目包分析超出了准备时间预算。"
 }

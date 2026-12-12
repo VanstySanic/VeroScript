@@ -4,7 +4,9 @@
 #pragma once
 
 #include "VeroScriptJson.h"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 #include "VeroScriptJsonSchema.h"
+#endif
 #include "VeroScriptJsonModule.h"
 #include <algorithm>
 #include <functional>
@@ -120,6 +122,7 @@ namespace VeroScript::Json::Binding
 	{
 		return "VS::Json::write_options";
 	}
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 	template <>
 	inline const char* TypeName<FSchema>()
 	{
@@ -140,6 +143,7 @@ namespace VeroScript::Json::Binding
 	{
 		return "VS::Json::schema_report_options";
 	}
+#endif
 
 	template <class T>
 	bool Wrap(FState& S, T Value, VeroScript::FValue& Out, std::string& Error)
@@ -266,7 +270,9 @@ namespace VeroScript::Json::Binding
 	bool RegisterBuilderTry(FState&, FHostTypeId, std::string&);
 	bool RegisterStreams(FState& S, std::string& Error);
 	bool RegisterOptions(FState& S, std::string& Error);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 	bool RegisterSchema(FState& S, std::string& Error);
+#endif
 	bool RegisterMappingContext(FState& S, std::string& Error);
 	bool RegisterMappingProcessor(FState& S, std::string& Error);
 	bool RegisterValueQueries(FState& S, FHostTypeId Id, std::string& Error);

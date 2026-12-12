@@ -35,7 +35,10 @@ All source positions returned by the C++ query API are one-based. Open document
 overlays have priority over disk files, so a workspace query sees unsaved
 imports. `FWorkspaceOptions` carries import paths, standard-library search roots,
 defines, predefined macros, implicit imports, project-wide access, and optional
-host-binding metadata.
+host-binding metadata. Both `FAnalyzeOptions` and `FWorkspaceOptions` also expose
+`IncrementalCacheDirectory` (to enable local `VSIC v1` disk incremental caching)
+and `MaxParallelCompileThreads` (`0` uses the default bounded core policy, `1`
+forces single-threaded compilation).
 
 `FWorkspaceSymbolsOptions.WorkspaceRoots` supplies roots for closed-file symbol
 indexing and is deliberately separate from `ImportPaths`: indexing a project

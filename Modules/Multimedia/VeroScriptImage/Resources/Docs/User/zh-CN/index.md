@@ -9,7 +9,7 @@
 ## SDK 与集成
 
 ```cmake
-find_package(VeroScriptImage 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 
@@ -17,6 +17,11 @@ target_link_libraries(app PRIVATE VeroScript::Image)
 
 - [Image](index.md) · [Font](../../../../../VeroScriptFont/Resources/Docs/User/zh-CN/index.md)
 - [GUI](../../../../../VeroScriptGui/Resources/Docs/User/zh-CN/index.md)
+
+## 宿主静态 SVG 解码与有界动画图像（0.6.1）
+
+- **宿主静态 SVG RGBA8 解码（`IMG-01`）**：宿主可通过自定义 `FImageDecoder` 回调（接入 GUI/RmlUi 的 `DecodeImage` 路径）在 `FDecodeOptions` 限制内将静态 SVG 栅格化为直通 Alpha sRGB RGBA8；返回 `false` 且错误为空时将未识别格式交回默认 `IService` 解码器。
+- **有界多帧动画解码（`IMG-02`）**：`IService::DecodeAnimated` 将动画图像解码为 `FDecodedAnimatedImage`（包含 `Width`、`Height`、`LoopCount`、`bAnimated` 及含 RGBA8 与 `DelayMilliseconds` 的 `Frames`），并由 `Image::ValidateAnimated` 按 `FAnimatedDecodeOptions`（`FrameOptions`、`MaxFrames = 1024`、`MaxTotalBytes = 128 MiB`）校验。失败时保留原输出；GUI 通过 `Gui::FAnimatedImagePlayer` 驱动播放时钟。
 
 <!-- docs-navigation -->
 

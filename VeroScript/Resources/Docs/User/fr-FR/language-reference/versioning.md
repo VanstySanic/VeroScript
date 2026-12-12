@@ -32,9 +32,14 @@ Utilisez la version du paquet SDK installé dans `find_package(VeroScript ...)`.
 
 Les liaisons d'hôte dépendent non seulement des noms de fonctions, mais également des types de paramètres, des types de retour, des types d'éléments de conteneur, des types de clé/valeur et de la durée de vie de l'objet hôte. Lorsque ces limites changent, mettez à jour ensemble le catalogue de liaisons, le code hôte et les appelants de script, puis répétez la vérification et la validation d'exécution.
 
-## Frontière de format d'artefact 0.5.1
+## Frontières de formats d'artefacts, d'images et de caches
 
-VeroScript 0.5.1 conserve l'en-tête fixe permanent `VSBC`, incrémente la version indépendante du bytecode à `0.5.1` et fait passer le format de paquet binaire de `1.0` à `1.1`. Les anciens artefacts 0.4.1 (`.vslib`, `.vsapp`) sont rejetés au chargement et doivent être reconstruits depuis les sources ; les anciens caches `.vsbc` s'invalident et se reconstruisent automatiquement.
+Distinguez quatre couches lors d'une mise à niveau ou d'un déploiement :
+
+- **Conteneur ZIP externe `.vsapp`** : validé par `veroscript-app.json` et `veroscript-app.files.json`, y compris la correspondance exacte de `requirements.coreVersion` et l'identité de verrouillage. Une entrée `source` compile avec ce Core ; une entrée `compiled-image` (`program/entry.bin`) valide en plus l'image `VSPK` intégrée.
+- **Image de paquet binaire `VSPK`** : en-tête fixe `VSPK` (`1.1`) utilisé par `.vslib` et les entrées compilées `.vsapp`. Les anciens artefacts incompatibles sont rejetés au chargement et doivent être reconstruits depuis les sources.
+- **Cache de démarrage géré `.vsbc`** : en-tête fixe `VSBC` avec version indépendante (`0.5.1`). Les caches `.vsbc` obsolètes s'invalident et se reconstruisent automatiquement.
+- **Cache incrémental disque local `VSIC v1`** : cache compilateur optionnel par module (`mod_<sha256_24>.vsic`, lié à `VEROSCRIPT_CORE_IMPLEMENTATION_ID` et à un condensat SHA-256). Toute incompatibilité, corruption, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire sans modifier `VSBC`, `VSPK` ni l'ABI C `0x102`.
 
 <!-- docs-navigation -->
 

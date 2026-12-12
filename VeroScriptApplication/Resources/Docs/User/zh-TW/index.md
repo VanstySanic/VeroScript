@@ -12,7 +12,7 @@ C++ 使用 `VeroScriptSession::LoadApplication`，或 `CreateApplicationServices
 
 可選 libsodium 提供 XChaCha20-Poly1305 IETF 與 Ed25519；外層 ZIP 保持可讀。信任金鑰與獨立簽章門檻由消費端指定，失敗不退回明文。目錄與單檔程式使用內容簽章，平台程式碼簽章另行處理；金鑰不得放入發行物。原生委託至多一次並轉送參數、輸出和退出碼。
 
-`VeroScriptSession::ReloadApplication` 同時暫存程式碼與環境，失敗回復。遵循 Session 所屬執行緒及資源生命週期；取消無法強制中斷阻塞的宿主回呼。SDK 以 `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)` 接入。
+`VeroScriptSession::ReloadApplication` 同時暫存程式碼與環境，失敗回復。遵循 Session 所屬執行緒及資源生命週期；取消無法強制中斷阻塞的宿主回呼。SDK 以 `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` 接入。
 
 重新組裝已簽章應用時，必須明確指定新產物的簽章政策。
 
@@ -42,6 +42,25 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 應用描述元中的 `requirements.coreVersion` 為數字組成的 `major.minor.patch` 字串。Schema 檢查格式，應用載入器另要求該值與所用的 Core 完全一致。應為目標 Core 重建應用，避免直接修改現有封存檔的版本欄位。
 
 使用 `bundle.environment = {"mode": "external", "provision": "locked"}` 建置的桌面應用支援由 `VeroScriptApplication` 執行首次執行外置相依鎖定準備：熱路徑直接開啟唯讀租約快照而不取得準備鎖；冷啟動或復原路徑僅在應用私有獨佔準備鎖保護下依鎖定環境精確安裝。
+
+## 外置鎖定相依執行與匯出流程
+
+使用 `bundle.environment = {"mode": "external", "provision": "locked"}` 建置的桌面應用程式會在 open、prepare、reopen 以及引導程式移交至 Runtime 的全流程中嚴格綁定鎖身分（`APP-01`）。
+
+- `--check` 與 `--no-install` 皆為唯讀模式，絕不向 `--application-data-root` 寫入內容；環境尚未準備時會直接回傳非 0 且不建立資料根目錄。
+- 首次冷啟動會在可寫的 `--application-data-root` 中依鎖檔精確安裝環境（隨包離線封存可加 `--offline`）；後續暖啟動直接重用唯讀租約快照，此時 `--check` 回傳 `0`。
+- 不含安裝能力的純消費 Runtime 可先匯出相依並手動鎖定安裝後再執行：
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+
+# 純消費 Runtime 手動匯出與鎖定安裝：
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
 
 <!-- docs-navigation -->
 

@@ -166,6 +166,115 @@ int main()
 		{
 			return 87;
 		}
+
+		// PLAT-02: Window state events
+		for (auto StateType : {Platform::EEventType::Maximized, Platform::EEventType::EnterFullscreen,
+							   Platform::EEventType::LeaveFullscreen})
+		{
+			Platform::FEvent StateEvt;
+			StateEvt.Type = StateType;
+			StateEvt.WindowId = 1;
+			if (!Platform::ValidateEvent(StateEvt, Error))
+			{
+				return 88;
+			}
+			StateEvt.WindowId = 0;
+			if (Platform::ValidateEvent(StateEvt, Error))
+			{
+				return 89;
+			}
+		}
+
+		// PLAT-04: ThemeChanged event
+		Platform::FEvent ThemeEvt;
+		ThemeEvt.Type = Platform::EEventType::ThemeChanged;
+		ThemeEvt.WindowId = 0;
+		ThemeEvt.SystemTheme = Platform::ESystemTheme::Dark;
+		if (!Platform::ValidateEvent(ThemeEvt, Error))
+		{
+			return 90;
+		}
+		ThemeEvt.WindowId = 1;
+		if (Platform::ValidateEvent(ThemeEvt, Error))
+		{
+			return 91;
+		}
+
+		// PLAT-12: PinchGesture event
+		Platform::FEvent PinchEvt;
+		PinchEvt.Type = Platform::EEventType::PinchGesture;
+		PinchEvt.WindowId = 1;
+		PinchEvt.GesturePhase = Platform::EGesturePhase::Update;
+		PinchEvt.GestureScale = 1.25;
+		PinchEvt.X = 100.0;
+		PinchEvt.Y = 50.0;
+		if (!Platform::ValidateEvent(PinchEvt, Error))
+		{
+			return 92;
+		}
+		PinchEvt.GestureScale = 0.0;
+		if (Platform::ValidateEvent(PinchEvt, Error))
+		{
+			return 93;
+		}
+		PinchEvt.GestureScale = 1.25;
+		PinchEvt.WindowId = 0;
+		if (Platform::ValidateEvent(PinchEvt, Error))
+		{
+			return 94;
+		}
+
+		// PLAT-06..PLAT-10: Option validators
+		if (Platform::ValidateLocalFilePath("", Error) || Platform::ValidateLocalFilePath("bad\npath", Error) ||
+			!Platform::ValidateLocalFilePath("C:/valid/file.pdf", Error))
+		{
+			return 95;
+		}
+		Platform::FPrintOptions PrintOpts;
+		PrintOpts.Copies = 1;
+		if (!Platform::ValidatePrintOptions("doc.pdf", PrintOpts, Error))
+		{
+			return 96;
+		}
+		PrintOpts.Copies = 0;
+		if (Platform::ValidatePrintOptions("doc.pdf", PrintOpts, Error))
+		{
+			return 97;
+		}
+		Platform::FTrayOptions TrayOpts;
+		TrayOpts.Tooltip = "App";
+		TrayOpts.IconWidth = 1;
+		TrayOpts.IconHeight = 1;
+		TrayOpts.IconRgba = {255, 0, 0, 255};
+		TrayOpts.MenuItems = {{"quit", "Quit"}};
+		if (!Platform::ValidateTrayOptions(TrayOpts, Error))
+		{
+			return 98;
+		}
+		TrayOpts.IconRgba.pop_back();
+		if (Platform::ValidateTrayOptions(TrayOpts, Error))
+		{
+			return 99;
+		}
+		std::vector<Platform::FMenuItem> MenuItems = {{"file", "File", "", true, false, false, false,
+													   {{"open", "Open", "Ctrl+O"}}}};
+		if (!Platform::ValidateMenuItems(MenuItems, Error))
+		{
+			return 100;
+		}
+		Platform::FNotificationOptions NotifyOpts;
+		NotifyOpts.Title = "Build Done";
+		NotifyOpts.Body = "Succeeded";
+		NotifyOpts.Actions = {{"open", "Open"}};
+		if (!Platform::ValidateNotificationOptions(NotifyOpts, Error))
+		{
+			return 101;
+		}
+		NotifyOpts.Title.clear();
+		if (Platform::ValidateNotificationOptions(NotifyOpts, Error))
+		{
+			return 102;
+		}
 	}
 	#if VS_TEST_GRAPHICS
 	Graphics::FTextureOptions Texture;

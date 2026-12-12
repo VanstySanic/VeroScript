@@ -87,12 +87,295 @@ namespace VeroScript::RmlUi
 				if (Parent->Control.Kind == Gui::EControlKind::Grid)
 				{
 					const auto &O = Parent->Control;
-					const double Width = std::max(0.0, (Size.x - Parent->Properties.Gap * (O.Columns - 1)) / O.Columns);
+					const float Scale = static_cast<float>(Viewport.DisplayScale);
 					auto &Element = *Elements.at(Parent->Id);
-					// Literal image/text content participates in the same cell flow as authored children.
-					for (int Index = 0; Index < Element.GetNumChildren(); ++Index)
+					std::vector<Gui::FGridTrack> ActiveTracks;
+					std::int64_t ActiveColumns = O.Columns;
+					if (!O.ResponsiveBreakpoints.empty())
 					{
-						bChanged = SetDimension(*Element.GetChild(Index), Rml::PropertyId::Width, Width) || bChanged;
+						for (const auto &Bp : O.ResponsiveBreakpoints)
+						{
+							if (Bp.MinWidth <= static_cast<double>(Size.x) + 1e-6)
+							{
+								if (!Bp.ColumnTracks.empty())
+								{
+									ActiveTracks = Bp.ColumnTracks;
+									ActiveColumns = static_cast<std::int64_t>(ActiveTracks.size());
+								}
+								else if (Bp.Columns > 0)
+								{
+									ActiveTracks.clear();
+									ActiveColumns = Bp.Columns;
+								}
+							}
+						}
+					}
+					if (ActiveTracks.empty() && !O.ColumnTracks.empty() && O.ResponsiveBreakpoints.empty())
+					{
+						ActiveTracks = O.ColumnTracks;
+						ActiveColumns = static_cast<std::int64_t>(ActiveTracks.size());
+					}
+					std::vector<const Gui::FBackendNode *> VisibleChildren;
+					bool bHasSpan = false;
+					for (const auto *Child : Children[Parent->Id])
+					{
+						if (Gui::IsFloatingControl(Child->Control.Kind) ||
+						    Child->Properties.Visibility == Gui::EVisibility::Collapsed)
+						{
+							continue;
+						}
+						VisibleChildren.push_back(Child);
+						if (Child->Control.ColumnSpan > 1 || Child->Control.RowSpan > 1)
+						{
+							bHasSpan = true;
+						}
+					}
+					const bool bAdvanced = !ActiveTracks.empty() || !O.RowTracks.empty() || bHasSpan || !O.ResponsiveBreakpoints.empty();
+					if (!bAdvanced)
+					{
+						const double Width = std::max(0.0, (Size.x - Parent->Properties.Gap * (ActiveColumns - 1)) / ActiveColumns);
+						// Literal image/text content participates in the same cell flow as authored children.
+						for (int Index = 0; Index < Element.GetNumChildren(); ++Index)
+						{
+							bChanged = SetDimension(*Element.GetChild(Index), Rml::PropertyId::Width, Width) || bChanged;
+						}
+						continue;
+					}
+					if (ActiveTracks.empty())
+					{
+						ActiveTracks.assign(static_cast<std::size_t>(std::max<std::int64_t>(1, ActiveColumns)),
+						    Gui::FGridTrack{Gui::EGridTrackUnit::Fractional, 1.0});
+					}
+					const std::size_t NumCols = ActiveTracks.size();
+					const double Gap = Parent->Properties.Gap;
+					struct FPlacement
+					{
+						const Gui::FBackendNode *Node = nullptr;
+						std::size_t Row = 0, Col = 0, ColSpan = 1, RowSpan = 1;
+					};
+					std::vector<FPlacement> Placements;
+					Placements.reserve(VisibleChildren.size());
+					std::vector<std::vector<bool>> Occupied;
+					const auto EnsureRows = [&](std::size_t Count)
+					{
+						while (Occupied.size() < Count)
+						{
+							Occupied.emplace_back(NumCols, false);
+						}
+					};
+					std::size_t CursorRow = 0, CursorCol = 0;
+					for (const auto *Child : VisibleChildren)
+					{
+						const std::size_t CSpan = static_cast<std::size_t>(
+						    std::clamp<std::int64_t>(Child->Control.ColumnSpan, 1, static_cast<std::int64_t>(NumCols)));
+						const std::size_t RSpan = static_cast<std::size_t>(std::max<std::int64_t>(1, Child->Control.RowSpan));
+						while (true)
+						{
+							if (CursorCol + CSpan > NumCols)
+							{
+								CursorCol = 0;
+								++CursorRow;
+							}
+							EnsureRows(CursorRow + RSpan);
+							bool bFree = true;
+							for (std::size_t R = CursorRow; R < CursorRow + RSpan && bFree; ++R)
+							{
+								for (std::size_t C = CursorCol; C < CursorCol + CSpan && bFree; ++C)
+								{
+									if (Occupied[R][C]) bFree = false;
+								}
+							}
+							if (bFree)
+							{
+								for (std::size_t R = CursorRow; R < CursorRow + RSpan; ++R)
+								{
+									for (std::size_t C = CursorCol; C < CursorCol + CSpan; ++C)
+									{
+										Occupied[R][C] = true;
+									}
+								}
+								Placements.push_back({Child, CursorRow, CursorCol, CSpan, RSpan});
+								CursorCol += CSpan;
+								break;
+							}
+							++CursorCol;
+						}
+					}
+					const std::size_t NumRows = Occupied.size();
+					std::vector<double> ColWidths(NumCols, 0.0);
+					double FixedAutoSum = 0.0;
+					double TotalFr = 0.0;
+					for (std::size_t C = 0; C < NumCols; ++C)
+					{
+						if (ActiveTracks[C].Unit == Gui::EGridTrackUnit::Pixel)
+						{
+							ColWidths[C] = ActiveTracks[C].Value;
+							FixedAutoSum += ColWidths[C];
+						}
+						else if (ActiveTracks[C].Unit == Gui::EGridTrackUnit::Auto)
+						{
+							double MaxW = 0.0;
+							for (const auto &P : Placements)
+							{
+								if (P.Col == C && P.ColSpan == 1)
+								{
+									double W = 0.0;
+									if (P.Node->Properties.Width.Unit == Gui::ELengthUnit::Pixel)
+									{
+										W = P.Node->Properties.Width.Value;
+									}
+									else
+									{
+										W = Elements.at(P.Node->Id)->GetBox().GetSize(Rml::BoxArea::Border).x / Scale;
+									}
+									MaxW = std::max(MaxW, W);
+								}
+							}
+							ColWidths[C] = MaxW;
+							FixedAutoSum += ColWidths[C];
+						}
+						else
+						{
+							TotalFr += ActiveTracks[C].Value;
+						}
+					}
+					const double TotalColGap = NumCols > 1 ? Gap * static_cast<double>(NumCols - 1) : 0.0;
+					const double RemainingW = std::max(0.0, static_cast<double>(Size.x) - TotalColGap - FixedAutoSum);
+					if (TotalFr > 0.0)
+					{
+						for (std::size_t C = 0; C < NumCols; ++C)
+						{
+							if (ActiveTracks[C].Unit == Gui::EGridTrackUnit::Fractional)
+							{
+								ColWidths[C] = RemainingW * (ActiveTracks[C].Value / TotalFr);
+							}
+						}
+					}
+					std::vector<double> ColX(NumCols, Parent->Properties.Padding.Left);
+					for (std::size_t C = 1; C < NumCols; ++C)
+					{
+						ColX[C] = ColX[C - 1] + ColWidths[C - 1] + Gap;
+					}
+					// Assign widths first; if wrapping/text height depends on width, settle once before row heights.
+					bool bWidthChanged = false;
+					for (const auto &P : Placements)
+					{
+						double SpanW = Gap * static_cast<double>(P.ColSpan - 1);
+						for (std::size_t C = P.Col; C < P.Col + P.ColSpan; ++C)
+						{
+							SpanW += ColWidths[C];
+						}
+						bWidthChanged = SetDimension(*Elements.at(P.Node->Id), Rml::PropertyId::Width, SpanW) || bWidthChanged;
+					}
+					if (bWidthChanged)
+					{
+						if (!Settle(Context, true, Error)) return false;
+					}
+					std::vector<double> RowHeights(NumRows, 0.0);
+					double FixedRowSum = 0.0;
+					double TotalRowFr = 0.0;
+					for (std::size_t R = 0; R < NumRows; ++R)
+					{
+						const Gui::FGridTrack Track = R < O.RowTracks.size()
+						    ? O.RowTracks[R]
+						    : Gui::FGridTrack{Gui::EGridTrackUnit::Auto, 0.0};
+						if (Track.Unit == Gui::EGridTrackUnit::Pixel)
+						{
+							RowHeights[R] = Track.Value;
+							FixedRowSum += RowHeights[R];
+						}
+						else if (Track.Unit == Gui::EGridTrackUnit::Auto)
+						{
+							double MaxH = 0.0;
+							for (const auto &P : Placements)
+							{
+								if (P.Row == R && P.RowSpan == 1)
+								{
+									double H = 0.0;
+									if (P.Node->Properties.Height.Unit == Gui::ELengthUnit::Pixel)
+									{
+										H = P.Node->Properties.Height.Value;
+									}
+									else
+									{
+										H = Elements.at(P.Node->Id)->GetBox().GetSize(Rml::BoxArea::Border).y / Scale;
+									}
+									MaxH = std::max(MaxH, H);
+								}
+							}
+							RowHeights[R] = MaxH;
+							FixedRowSum += RowHeights[R];
+						}
+						else
+						{
+							TotalRowFr += Track.Value;
+						}
+					}
+					const double TotalRowGap = NumRows > 1 ? Gap * static_cast<double>(NumRows - 1) : 0.0;
+					if (TotalRowFr > 0.0)
+					{
+						const double RemainingH = std::max(0.0, static_cast<double>(Size.y) - TotalRowGap - FixedRowSum);
+						for (std::size_t R = 0; R < NumRows; ++R)
+						{
+							if (R < O.RowTracks.size() && O.RowTracks[R].Unit == Gui::EGridTrackUnit::Fractional)
+							{
+								RowHeights[R] = RemainingH * (O.RowTracks[R].Value / TotalRowFr);
+							}
+						}
+					}
+					// Ensure multi-row spanned children fit inside their spanned rows.
+					for (const auto &P : Placements)
+					{
+						if (P.RowSpan > 1)
+						{
+							double NeededH = P.Node->Properties.Height.Unit == Gui::ELengthUnit::Pixel
+							    ? P.Node->Properties.Height.Value
+							    : Elements.at(P.Node->Id)->GetBox().GetSize(Rml::BoxArea::Border).y / Scale;
+							double SpanH = Gap * static_cast<double>(P.RowSpan - 1);
+							for (std::size_t R = P.Row; R < P.Row + P.RowSpan; ++R) SpanH += RowHeights[R];
+							if (NeededH > SpanH)
+							{
+								RowHeights[P.Row + P.RowSpan - 1] += (NeededH - SpanH);
+							}
+						}
+					}
+					std::vector<double> RowY(NumRows, Parent->Properties.Padding.Top);
+					for (std::size_t R = 1; R < NumRows; ++R)
+					{
+						RowY[R] = RowY[R - 1] + RowHeights[R - 1] + Gap;
+					}
+					const double TotalContentH = NumRows > 0
+					    ? (RowY.back() - Parent->Properties.Padding.Top + RowHeights.back())
+					    : 0.0;
+					const Rml::Property RelPos(Rml::Style::Position::Relative);
+					const auto *PrevGridPos = Element.GetLocalProperty(Rml::PropertyId::Position);
+					if (!PrevGridPos || *PrevGridPos != RelPos)
+					{
+						Element.SetProperty(Rml::PropertyId::Position, RelPos);
+						bChanged = true;
+					}
+					bChanged = SetDimension(Element, Rml::PropertyId::MinHeight, TotalContentH) || bChanged;
+					const Rml::Property AbsPos(Rml::Style::Position::Absolute);
+					for (const auto &P : Placements)
+					{
+						auto &ChildEl = *Elements.at(P.Node->Id);
+						const auto *PrevPos = ChildEl.GetLocalProperty(Rml::PropertyId::Position);
+						if (!PrevPos || *PrevPos != AbsPos)
+						{
+							ChildEl.SetProperty(Rml::PropertyId::Position, AbsPos);
+							bChanged = true;
+						}
+						double SpanW = Gap * static_cast<double>(P.ColSpan - 1);
+						for (std::size_t C = P.Col; C < P.Col + P.ColSpan; ++C) SpanW += ColWidths[C];
+						double SpanH = Gap * static_cast<double>(P.RowSpan - 1);
+						for (std::size_t R = P.Row; R < P.Row + P.RowSpan; ++R) SpanH += RowHeights[R];
+						bChanged = SetDimension(ChildEl, Rml::PropertyId::Left, ColX[P.Col]) || bChanged;
+						bChanged = SetDimension(ChildEl, Rml::PropertyId::Top, RowY[P.Row]) || bChanged;
+						bChanged = SetDimension(ChildEl, Rml::PropertyId::Width, SpanW) || bChanged;
+						if (P.RowSpan > 1 || (P.Row < O.RowTracks.size() && O.RowTracks[P.Row].Unit != Gui::EGridTrackUnit::Auto))
+						{
+							bChanged = SetDimension(ChildEl, Rml::PropertyId::Height, SpanH) || bChanged;
+						}
 					}
 					continue;
 				}

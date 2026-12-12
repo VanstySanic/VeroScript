@@ -67,6 +67,8 @@ VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
 Animal copy=VS::Json::converter<Animal>::read(data);
 ```
 
+Consultez l'exemple complet exécutable dans [polymorphic.vs](../../../../Examples/polymorphic.vs).
+
 <!-- docs-navigation -->
 
 ---

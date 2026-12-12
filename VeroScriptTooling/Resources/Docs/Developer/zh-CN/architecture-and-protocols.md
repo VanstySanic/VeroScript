@@ -100,6 +100,10 @@ stdio 接受 `program`/内联 `source`、`fileLabel`、`workspace`、`cwd`/`work
 
 Darwin 上 `Private/Internal/VeroScriptLspThread.h` 为协议与语义工作线程配置 8 MiB pthread 栈，其他平台使用 `std::thread`。保持 join 与所有权约定；增大线程栈不代表提高解析器或分析上限。JSON 浮点输出使用 [Core 十进制转换](../../../../../VeroScript/Resources/Docs/Developer/zh-CN/architecture-and-pipeline.md#floating-formatting-support)说明的私有格式化辅助。
 
+## 准备会话共享与增量复用
+
+`FPreparedQuerySession` 负责协调 LSP 工作线程间的在途/已完成准备结果共享、跨文件快照复用、锁外验证（`CORE-04`）以及可安全取消的生成声明解析。复用任意缓存程序或语义快照前，都会同时校验磁盘依赖的元数据与内容摘要，确保同大小同修改时间改写也能准确触发失效。当配置了增量缓存目录时（`CORE-11`），`FCompileReuseSession` 结合成员级依赖证明（`FSymbolProofIndex`、`CompileInputProofVersion = 2`）与 `VSIC v1` 模块分片执行复用，并在不匹配、损坏、告警、`Cacheable = false` 处理器或不可写目录时静默降级为内存编译。
+
 <!-- docs-navigation -->
 
 ---

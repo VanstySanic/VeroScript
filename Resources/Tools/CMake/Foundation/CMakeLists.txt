@@ -62,6 +62,59 @@ if(VEROSCRIPT_BUILD_SDL3)
 	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/Backend/VeroScriptSdl3" Sdl3)
 endif()
 
+option(VEROSCRIPT_BUILD_MEDIA "Build VeroScriptMedia playback service SDK" OFF)
+option(VEROSCRIPT_BUILD_MEDIA_GSTREAMER "Build VeroScriptMediaGStreamer provider" OFF)
+option(VEROSCRIPT_BUILD_CEF "Build VeroScriptCEF off-screen browser service SDK" OFF)
+option(VEROSCRIPT_BUILD_WEBVIEW "Build VeroScriptWebView native service SDK" OFF)
+option(VEROSCRIPT_BUILD_WEBVIEW_BACKEND "Build VeroScriptWebViewBackend native platform provider" OFF)
+option(VEROSCRIPT_BUILD_GUI_MEDIA "Build VeroScriptGuiMedia GUI extension (vs-gui-media)" OFF)
+option(VEROSCRIPT_BUILD_GUI_CEF "Build VeroScriptGuiCEF GUI extension (vs-gui-cef)" OFF)
+option(VEROSCRIPT_BUILD_GUI_WEBVIEW "Build VeroScriptGuiWebView GUI extension (vs-gui-webview)" OFF)
+
+if((VEROSCRIPT_BUILD_MEDIA OR VEROSCRIPT_BUILD_MEDIA_GSTREAMER OR VEROSCRIPT_BUILD_GUI_MEDIA) AND NOT TARGET VeroScriptMedia)
+	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptMedia" Media)
+endif()
+if(VEROSCRIPT_BUILD_MEDIA_GSTREAMER AND NOT TARGET VeroScriptMediaGStreamer)
+	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/Backend/VeroScriptMediaGStreamer" MediaGStreamer)
+endif()
+if((VEROSCRIPT_BUILD_CEF OR VEROSCRIPT_BUILD_GUI_CEF) AND NOT TARGET VeroScriptCEF)
+	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptCEF" CEF)
+endif()
+if((VEROSCRIPT_BUILD_WEBVIEW OR VEROSCRIPT_BUILD_WEBVIEW_BACKEND OR VEROSCRIPT_BUILD_GUI_WEBVIEW) AND NOT TARGET VeroScriptWebView)
+	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptWebView" WebView)
+endif()
+if(VEROSCRIPT_BUILD_WEBVIEW_BACKEND AND NOT TARGET VeroScriptWebViewBackend)
+	add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/Backend/VeroScriptWebViewBackend" WebViewBackend)
+endif()
+
+if(VEROSCRIPT_BUILD_GUI_MEDIA OR VEROSCRIPT_BUILD_GUI_CEF OR VEROSCRIPT_BUILD_GUI_WEBVIEW)
+	if(NOT TARGET VeroScript::Gui AND NOT VEROSCRIPT_BUILD_GUI)
+		message(FATAL_ERROR "Opt-in GUI extensions (VEROSCRIPT_BUILD_GUI_MEDIA/CEF/WEBVIEW) require VEROSCRIPT_BUILD_GUI=ON")
+	endif()
+	if(VEROSCRIPT_BUILD_GUI_MEDIA AND NOT TARGET VeroScriptGuiMedia)
+		add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptGuiMedia" GuiMedia)
+	endif()
+	if(VEROSCRIPT_BUILD_GUI_CEF AND NOT TARGET VeroScriptGuiCEF)
+		add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptGuiCEF" GuiCEF)
+	endif()
+	if(VEROSCRIPT_BUILD_GUI_WEBVIEW AND NOT TARGET VeroScriptGuiWebView)
+		add_subdirectory("${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptGuiWebView" GuiWebView)
+	endif()
+	if(BUILD_TESTING AND TARGET VeroScriptGuiMediaModule AND TARGET VeroScriptGuiCEFModule AND TARGET VeroScriptGuiWebViewModule)
+		add_executable(VeroScriptGuiExtensionsCombinedTests
+			"${VEROSCRIPT_MODULE_ROOT}/Modules/Multimedia/VeroScriptGuiWebView/Resources/Tests/GuiExtensionsCombinedTests.cpp")
+		target_link_libraries(VeroScriptGuiExtensionsCombinedTests PRIVATE VeroScriptGui)
+		add_dependencies(VeroScriptGuiExtensionsCombinedTests
+			VeroScriptGuiMediaModule VeroScriptGuiCEFModule VeroScriptGuiWebViewModule)
+		vs_apply_cxx_defaults(VeroScriptGuiExtensionsCombinedTests)
+		add_test(NAME VeroScriptGuiExtensionsCombinedTests COMMAND VeroScriptGuiExtensionsCombinedTests
+			"$<TARGET_FILE:VeroScriptGuiMediaModule>"
+			"$<TARGET_FILE:VeroScriptGuiCEFModule>"
+			"$<TARGET_FILE:VeroScriptGuiWebViewModule>")
+		set_tests_properties(VeroScriptGuiExtensionsCombinedTests PROPERTIES TIMEOUT 60)
+	endif()
+endif()
+
 # Export contracts, script adapters and backend independently so selecting a
 # public service never imports or validates an unrelated backend's libraries.
 set(VEROSCRIPT_VISUAL_COMPONENTS)
@@ -317,7 +370,11 @@ if(BUILD_TESTING)
 			VeroScriptAudioBindingTests VeroScriptSdl3AudioTests
 			VeroScriptImageTests VeroScriptImageNoTlsTests VeroScriptImageBindingsTests
 			VeroScriptFontContractTests VeroScriptFontLayoutContractTests VeroScriptFontLayoutTests
-			VeroScriptFontTests VeroScriptFontBackendProviderTests VeroScriptFontBackendScriptBindingsTests)
+			VeroScriptFontTests VeroScriptFontBackendProviderTests VeroScriptFontBackendScriptBindingsTests
+			VeroScriptMediaContractTests VeroScriptMediaGStreamerTests VeroScriptCefTests
+			VeroScriptWebViewContractTests VeroScriptWebViewBackendTests
+			VeroScriptGuiMediaTests VeroScriptGuiCefTests VeroScriptGuiWebViewTests
+			VeroScriptGuiExtensionsCombinedTests)
 		if(TARGET ${_vs_test})
 			add_dependencies(VeroScriptVisualTests ${_vs_test})
 		endif()

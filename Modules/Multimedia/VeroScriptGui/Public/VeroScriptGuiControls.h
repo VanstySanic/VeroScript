@@ -42,6 +42,34 @@ namespace VeroScript::Gui
 		SelectionChanged,
 		OpenChanged
 	};
+	enum class EGridTrackUnit : std::uint8_t
+	{
+		Auto,
+		Pixel,
+		Fractional
+	};
+
+	struct FGridTrack
+	{
+		bool operator==(const FGridTrack &Other) const noexcept
+		{
+			return Unit == Other.Unit && Value == Other.Value;
+		}
+		EGridTrackUnit Unit = EGridTrackUnit::Fractional;
+		double Value = 1.0;
+	};
+
+	struct FGridBreakpoint
+	{
+		bool operator==(const FGridBreakpoint &Other) const noexcept
+		{
+			return MinWidth == Other.MinWidth && Columns == Other.Columns && ColumnTracks == Other.ColumnTracks;
+		}
+		double MinWidth = 0.0;
+		std::int64_t Columns = 0;
+		std::vector<FGridTrack> ColumnTracks;
+	};
+
 	/** Values cross the backend boundary as snapshots; callbacks run only on the GUI owner thread. */
 	struct FControlOptions
 	{
@@ -54,17 +82,21 @@ namespace VeroScript::Gui
 
 		bool operator==(const FControlOptions &Other) const noexcept;
 		EControlKind Kind = EControlKind::None;
-		bool bChecked = false, bVertical = false, bReadOnly = false;
+		bool bChecked = false, bIndeterminate = false, bThreeState = false, bVertical = false, bReadOnly = false;
 		double Value = 0, Minimum = 0, Maximum = 1, Step = 0.01;
 		double ScrollX = 0, ScrollY = 0, PageSize = 0.1;
 		/** Editable text, or the selected key for RadioGroup. */
 		std::string Text, Placeholder;
 		/** Grid owns child widths; Splitter owns both pane dimensions. */
 		std::int64_t Columns = 2;
+		std::vector<FGridTrack> ColumnTracks;
+		std::vector<FGridTrack> RowTracks;
+		std::vector<FGridBreakpoint> ResponsiveBreakpoints;
+		std::int64_t ColumnSpan = 1, RowSpan = 1;
 		double DividerSize = 6;
 		std::string ChoiceKey;
 		/** Floating children anchor to their logical parent while escaping its render clip. */
-		bool bOpen = false, bDismissOnOutside = true, bAutoOpen = true;
+		bool bOpen = false, bDismissOnOutside = true, bAutoOpen = true, bOpenOnFocus = false;
 		double OffsetX = 0, OffsetY = 0, Delay = 0.5;
 		/** Modal input is enforced by Gui; providers keep its portal above ordinary content. */
 		bool bModal = false, bDismissOnEscape = true, bMatchAnchorWidth = false;
@@ -78,12 +110,14 @@ namespace VeroScript::Gui
 		std::optional<std::int32_t> TabIndex;
 		/** Optional target widget Id for form label focus transfer within the same scope/tree. */
 		std::string LabelFor;
+		/** Optional accessible/semantic description shared with ToolTip and accessibility (GUI-12/GUI-24). */
+		std::string Description;
 	};
 
 	struct FControlChange
 	{
 		EControlAction Action = EControlAction::Clicked;
-		bool bChecked = false;
+		bool bChecked = false, bIndeterminate = false;
 		double Value = 0, X = 0, Y = 0;
 		std::string Text;
 	};
@@ -105,6 +139,8 @@ namespace VeroScript::Gui
 	};
 
 	bool ValidateControlOptions(const FControlOptions &Value, std::string &Error);
+	bool ParseGridTracks(std::string_view Spec, std::vector<FGridTrack> &Out, std::string &Error);
+	bool ParseGridBreakpoints(std::string_view Spec, std::vector<FGridBreakpoint> &Out, std::string &Error);
 	double NormalizeControlValue(const FControlOptions &Options, double Value) noexcept;
 	bool IsTextControl(EControlKind Kind) noexcept;
 	bool IsFloatingControl(EControlKind Kind) noexcept;

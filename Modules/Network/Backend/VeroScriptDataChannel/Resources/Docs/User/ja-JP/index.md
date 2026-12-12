@@ -16,7 +16,7 @@ ICE URL とリレーポリシーはピアのオプションで指定します。
 
 接続確立後に `path()` を確認します。`1` は直接接続（STUN で見つかった直接経路を含む）、`2` はリレー、`0` は不明です。再接続と送信容量の扱いについては [P2P ガイド](../../../../../../VeroScriptP2P/Resources/Docs/User/ja-JP/index.md)を参照してください。
 
-P2P と DataChannel はデスクトップ向けパッケージです。ネイティブモジュールと SDK を使うプログラムのテストは、Windows x64、WoW64 上の Windows x86、WSL 上の AlmaLinux 9.6 x64、macOS x64（Intel）で実行しました。Windows x64 と x86 の候補版では、パッケージのインストール、CLI、LSP のテストにも合格しています。Windows ARM64 ではクロスビルド、SDK のリンク、SDK アーカイブの検証を完了しています。Windows ARM64、Apple Silicon、およびその他のデスクトップアーキテクチャでの実行テストは今後行います。STUN と TURN のテストではローカルサービスを使用しました。公衆インターネット上の NAT を経由する構成は未検証です。 これらの結果は実際にテストしたビルドに適用されます。
+P2P と DataChannel はデスクトップ向けパッケージとして提供され、0.6.1 では Android および iOS 向けの任意モバイル SDK も利用できます（後述）。ネイティブモジュールと SDK を使うプログラムのテストは、Windows x64、WoW64 上の Windows x86、WSL 上の AlmaLinux 9.6 x64、macOS x64（Intel）で実行しました。Windows x64 と x86 の候補版では、パッケージのインストール、CLI、LSP のテストにも合格しています。Windows ARM64 ではクロスビルド、SDK のリンク、SDK アーカイブの検証を完了しています。Windows ARM64、Apple Silicon、およびその他のデスクトップアーキテクチャでの実行テストは今後行います。STUN と TURN のテストではローカルサービスを使用しました。公衆インターネット上の NAT を経由する構成は未検証です。 これらの結果は実際にテストしたビルドに適用されます。
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 CMake ターゲットには P2P SDK への依存関係が含まれます。配布時に、プロセスからインストール済み DataChannel 共有ライブラリとその実行時依存ライブラリを読み込めるようにしてください。スクリプトバインディングもロードするホストでは、該当するバインディングコンポーネントを使用します。
+
+## モバイル任意 SDK 対応（0.6.1）
+
+DataChannel は Android および iOS 向けの正式な任意モバイル SDK としても提供されます（`MOBILE-01`、基本モバイル SDK では既定で OFF）。Android 16 KiB ページサイズ ABI ビルドおよび iOS 実機／シミュレータースライスを含みます。
 
 <!-- docs-navigation -->
 

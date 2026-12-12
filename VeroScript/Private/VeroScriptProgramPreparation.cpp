@@ -1567,38 +1567,55 @@ namespace VeroScript
 					Prepared->bCacheable = false;
 				}
 
-				for (auto& Source : P->PackageSourceModules)
 				{
-					if (!Source.bFromPackage)
+					FAnalysisStage GroupStage("prepare.initial-metadata-group");
+					std::unordered_map<std::string_view, std::vector<const FSourceDocument*>> DocsByModule;
+					std::unordered_map<std::string_view, std::vector<const FSourceNodeMetadata*>> NodesByModule;
+					const auto& AllDocs = P->CompileProcessingSession->Metadata->Documents;
+					const auto& AllNodes = P->CompileProcessingSession->Metadata->Nodes;
+					DocsByModule.reserve(P->PackageSourceModules.size());
+					NodesByModule.reserve(P->PackageSourceModules.size());
+					for (const auto& D : AllDocs)
 					{
-						auto Initial = std::make_shared<FSourceMetadataSnapshot>();
-						Initial->Retention = P->CompileProcessingSession->Options.CommentRetention;
-						// Replay resolves generated annotations against the producer's active
-						// registrations, independently of imported or consumer definitions.
-						Initial->Definitions = P->CompileProcessingSession->Options.AnnotationDefinitions;
-						for (const auto& D : P->CompileProcessingSession->Metadata->Documents)
+						DocsByModule[D.ModuleId].push_back(&D);
+					}
+					for (const auto& Node : AllNodes)
+					{
+						NodesByModule[Node.ModuleId].push_back(&Node);
+					}
+					for (auto& Source : P->PackageSourceModules)
+					{
+						if (!Source.bFromPackage)
 						{
-							if (D.ModuleId == Source.ModulePath)
+							auto Initial = std::make_shared<FSourceMetadataSnapshot>();
+							Initial->Retention = P->CompileProcessingSession->Options.CommentRetention;
+							// Replay resolves generated annotations against the producer's active
+							// registrations, independently of imported or consumer definitions.
+							Initial->Definitions = P->CompileProcessingSession->Options.AnnotationDefinitions;
+							if (const auto DocIt = DocsByModule.find(Source.ModulePath); DocIt != DocsByModule.end())
 							{
-								FSourceDocument LeanDocument;
-								LeanDocument.Id = D.Id;
-								LeanDocument.ModuleId = D.ModuleId;
-								LeanDocument.LineOffsets = D.LineOffsets;
-								LeanDocument.Mappings = D.Mappings;
-								LeanDocument.Comments = D.Comments;
-								Initial->Documents.push_back(std::move(LeanDocument));
+								Initial->Documents.reserve(DocIt->second.size());
+								for (const FSourceDocument* D : DocIt->second)
+								{
+									FSourceDocument LeanDocument;
+									LeanDocument.Id = D->Id;
+									LeanDocument.ModuleId = D->ModuleId;
+									LeanDocument.LineOffsets = D->LineOffsets;
+									LeanDocument.Mappings = D->Mappings;
+									LeanDocument.Comments = D->Comments;
+									Initial->Documents.push_back(std::move(LeanDocument));
+								}
 							}
-						}
-
-						for (const auto& Node : P->CompileProcessingSession->Metadata->Nodes)
-						{
-							if (Node.ModuleId == Source.ModulePath)
+							if (const auto NodeIt = NodesByModule.find(Source.ModulePath); NodeIt != NodesByModule.end())
 							{
-								Initial->Nodes.push_back(Node);
+								Initial->Nodes.reserve(NodeIt->second.size());
+								for (const FSourceNodeMetadata* Node : NodeIt->second)
+								{
+									Initial->Nodes.push_back(*Node);
+								}
 							}
+							Source.InitialSourceMetadata = std::move(Initial);
 						}
-
-						Source.InitialSourceMetadata = std::move(Initial);
 					}
 				}
 

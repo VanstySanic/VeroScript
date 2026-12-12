@@ -219,6 +219,10 @@ Use a host endpoint that has already selected the program. After `initialize`, r
 
 Set breakpoints and send `configurationDone` to activate debugging. If the capabilities or identities do not match, report the rejection and keep the host’s target selection. Send `disconnect` with `terminateDebuggee: false` to detach and leave the program under host control.
 
+## Two-level `const`, PC-scoped slots, and exact function identity (`TOOL-02`)
+
+DAP variable inspection uses Core's exact function identity, PC-scoped local slot metadata, and two-level `const` descriptors. Only locals active at the current program counter are shown in a frame, immutable handle targets and non-rebindable slots accurately surface read-only attributes (`presentationHint.attributes = ["readOnly"]`), and edits to read-only slots or targets are rejected consistently by the debugger.
+
 <!-- docs-navigation -->
 
 ---

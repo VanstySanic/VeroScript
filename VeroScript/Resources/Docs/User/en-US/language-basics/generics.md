@@ -145,7 +145,7 @@ After the first default, all remaining own parameters need defaults. Defaults bi
 
 `identity<int>`, `box.echo<string>`, and static method references form callables; an explicit `fn(...) -> ...` target signature can assist inference. Dynamic string names never instantiate open method templates. Out-of-class definitions use a template header for each generic owner and for the method, mapping parameters by position without repeating defaults.
 
-See `method_templates.vs`, `value_template_parameters.vs`, and `template_methods_main.vs`. These features use Core VM/Mixed/JIT or Core AOT; independent source exporters diagnose unsupported templates before output. Compiled libraries retain open declarations for new consumer arguments without original sources. Reflecting open declarations does not instantiate executable bodies.
+See [method_templates.vs](../../../../Scripts/examples/method_templates.vs), [value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs), and [template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs). These features use Core VM/Mixed/JIT or Core AOT; independent source exporters diagnose unsupported templates before output. Compiled libraries retain open declarations for new consumer arguments without original sources. Reflecting open declarations does not instantiate executable bodies.
 
 <!-- docs-navigation -->
 

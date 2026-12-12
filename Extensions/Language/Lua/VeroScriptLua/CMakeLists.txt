@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 cmake_minimum_required(VERSION 3.25)
-set(_veroscript_lua_version 0.5.1)
+set(_veroscript_lua_version 0.6.1)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(VeroScriptLua VERSION "${_veroscript_lua_version}" LANGUAGES C CXX)
 	include(CTest)
@@ -20,7 +20,9 @@ option(VEROSCRIPT_LUA_STATIC "Build VeroScriptLua as a static module for mobile/
 if(VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER AND NOT VEROSCRIPT_LUA_SOURCE_DIR)
 	message(FATAL_ERROR "VEROSCRIPT_LUA_BUILD_SMOKE_INTERPRETER requires VEROSCRIPT_LUA_SOURCE_DIR")
 endif()
+set(_veroscript_lua_bundled OFF)
 if(VEROSCRIPT_LUA_SOURCE_DIR)
+	set(_veroscript_lua_bundled ON)
 	enable_language(C)
 	set(_lua_include "${VEROSCRIPT_LUA_SOURCE_DIR}")
 	if(NOT EXISTS "${_lua_include}/lua.h" OR NOT EXISTS "${_lua_include}/lua.c")
@@ -117,11 +119,18 @@ if(VEROSCRIPT_LUA_STATIC)
 	target_include_directories(VeroScriptLua
 		PUBLIC
 			$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>
+			$<BUILD_INTERFACE:${_lua_include}>
 			$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/VeroScriptLua>
-		PRIVATE
-			"${_lua_include}"
 	)
-	target_link_libraries(VeroScriptLua PUBLIC ${_interop_target} ${_lua_library})
+	if(_veroscript_lua_bundled)
+		target_link_libraries(VeroScriptLua PUBLIC ${_interop_target} ${_lua_library})
+	else()
+		target_link_libraries(VeroScriptLua PUBLIC
+			${_interop_target}
+			$<BUILD_INTERFACE:${_lua_library}>
+			$<INSTALL_INTERFACE:VeroScript::LuaExternal>
+		)
+	endif()
 	set_target_properties(VeroScriptLua PROPERTIES
 		OUTPUT_NAME VeroScriptLua
 		POSITION_INDEPENDENT_CODE ON

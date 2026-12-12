@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptJsonMapping.h"
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 #include "VeroScriptJsonSchema.h"
+#endif
 #include <iostream>
 #include <stdexcept>
 
@@ -61,6 +63,7 @@ static J::FJsonValue Parse(const std::string& Text)
 	CHECK(J::TryParse(Text, V, E));
 	return V;
 }
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 static bool Valid(const J::FSchema& S, const J::FJsonValue& V)
 {
 	bool Result = false;
@@ -68,6 +71,7 @@ static bool Valid(const J::FSchema& S, const J::FJsonValue& V)
 	CHECK(S.TryIsValid(V, Result, E));
 	return Result;
 }
+#endif
 static bool Equal(const J::FJsonValue& A, const J::FJsonValue& B)
 {
 	bool Result = false;
@@ -137,9 +141,12 @@ int main()
 		CHECK(J::TryDecode(Encoded, Copy, E, R));
 		CHECK(dynamic_cast<FCat*>(Copy.get()) && dynamic_cast<FCat*>(Copy.get())->Lives == 9);
 		CHECK(J::TryMappingSchema<std::shared_ptr<FBase>>(J::EMappingDirection::Input, Definition, E, R));
+		CHECK(Definition.Kind() == J::EKind::Object);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 		J::FSchema Input;
 		CHECK(J::FSchema::TryCompile(Definition, Input, E));
 		CHECK(Valid(Input, Encoded) && Valid(Input, Parse("null")));
+#endif
 		for (const auto& Text : {"{}",
 		         "{\"kind\":\"cat\"}",
 		         "{\"kind\":7,\"value\":{}}",
@@ -150,7 +157,10 @@ int main()
 		{
 			const auto Value = Parse(Text);
 			auto Before = Copy;
-			CHECK(!J::TryDecode(Value, Copy, E, R) && Copy == Before && !Valid(Input, Value));
+			CHECK(!J::TryDecode(Value, Copy, E, R) && Copy == Before);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+			CHECK(!Valid(Input, Value));
+#endif
 		}
 		CHECK(!J::TryDecode(Parse("{\"kind\":7,\"value\":{}}"), Copy, E, R) && E.InstancePointer == "/kind");
 		CHECK(!J::TryDecode(Parse("{\"kind\":\"cat\",\"value\":{\"lives\":2147483648}}"), Copy, E, R) &&
@@ -161,7 +171,10 @@ int main()
 		auto Recursive = std::make_shared<FCat>();
 		Recursive->Next = std::make_shared<FDog>();
 		Animal = Recursive;
-		CHECK(J::TryEncode(Animal, Encoded, E, R) && Valid(Input, Encoded) && J::TryDecode(Encoded, Copy, E, R));
+		CHECK(J::TryEncode(Animal, Encoded, E, R) && J::TryDecode(Encoded, Copy, E, R));
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+		CHECK(Valid(Input, Encoded));
+#endif
 		CHECK(dynamic_cast<FDog*>(dynamic_cast<FCat*>(Copy.get())->Next.get()));
 		Recursive->Next = Recursive;
 		auto Before = Encoded;
@@ -178,12 +191,19 @@ int main()
 		J::FMappingOptions Options;
 		Options.bIgnoreUnknownFields = true;
 		CHECK(J::TryMappingSchema<std::shared_ptr<FBase>>(J::EMappingDirection::Input, Definition, E, R, Options));
-		CHECK(J::FSchema::TryCompile(Definition, Input, E));
+		CHECK(Definition.Kind() == J::EKind::Object);
 		const auto UnknownField = Parse("{\"kind\":\"dog\",\"value\":{\"name\":\"d\"},\"extra\":0}");
-		CHECK(Valid(Input, UnknownField) && J::TryDecode(UnknownField, Copy, E, R, Options));
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+		CHECK(J::FSchema::TryCompile(Definition, Input, E));
+		CHECK(Valid(Input, UnknownField));
+#endif
+		CHECK(J::TryDecode(UnknownField, Copy, E, R, Options));
 		CHECK(J::TryMappingSchema<std::shared_ptr<FBase>>(J::EMappingDirection::Output, Definition, E, R, Options));
+		CHECK(Definition.Kind() == J::EKind::Object);
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 		J::FSchema Output;
 		CHECK(J::FSchema::TryCompile(Definition, Output, E) && !Valid(Output, UnknownField));
+#endif
 		J::FWork Cancel;
 		Cancel.Check = [](void*, std::uint64_t)
 		{

@@ -9,7 +9,7 @@ A provider such as `stb` supplies the decoder. With Image Bindings registered, u
 ## SDK and integration
 
 ```cmake
-find_package(VeroScriptImage 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 
@@ -17,6 +17,11 @@ The native SDK is usable without Core. Script bindings and native providers are 
 
 - [Image](index.md) · [Font](../../../../../VeroScriptFont/Resources/Docs/User/en-US/index.md)
 - [GUI](../../../../../VeroScriptGui/Resources/Docs/User/en-US/index.md)
+
+## Static SVG host decoding & bounded animated images (0.6.1)
+
+- **Host static SVG RGBA8 decoding (`IMG-01`)**: Hosts may supply a custom `FImageDecoder` callback (used by GUI/RmlUi `DecodeImage` paths) to rasterize static SVG assets into straight-alpha sRGB RGBA8 within `FDecodeOptions` limits; returning `false` with an empty error delegates unrecognized formats to the default `IService` decoder.
+- **Bounded multi-frame animated decoding (`IMG-02`)**: `IService::DecodeAnimated` decodes animated images into `FDecodedAnimatedImage` (`Width`, `Height`, `LoopCount`, `bAnimated`, `Frames` with RGBA8 + `DelayMilliseconds`), validated by `Image::ValidateAnimated` against `FAnimatedDecodeOptions` (`FrameOptions`, `MaxFrames = 1024`, `MaxTotalBytes = 128 MiB`). Failure preserves the output parameter; GUI plays decoded frames via `Gui::FAnimatedImagePlayer`.
 
 <!-- docs-navigation -->
 

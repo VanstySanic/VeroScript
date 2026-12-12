@@ -31,8 +31,10 @@
 			return false;
 		}
 		RegistrationId = NextCommandId++;
-		Binding.bHasScope = !Binding.Scope.expired();
-		CommandBindings.emplace(RegistrationId, std::move(Binding));
+		const std::weak_ptr<FWidget> EmptyScope;
+		Binding.bHasScope = Binding.bHasScope ||
+		    Binding.Scope.owner_before(EmptyScope) || EmptyScope.owner_before(Binding.Scope);
+		CommandBindings.emplace(RegistrationId, std::make_shared<FCommandBinding>(std::move(Binding)));
 		Error.clear();
 		return true;
 	}
@@ -49,6 +51,146 @@
 		return true;
 	}
 
+	bool FContext::DispatchCommand(const std::function<bool(const FCommandBinding&)>& Matches, const bool bForShortcut,
+	    bool& bHandled, std::string& Error)
+	{
+		const auto IsWithinNode = [](std::shared_ptr<FWidget> Node, const std::shared_ptr<FWidget>& Ancestor)
+		{
+			for (; Node; Node = Node->Parent.lock())
+			{
+				if (Node == Ancestor) return true;
+			}
+			return false;
+		};
+		const auto BuildScopeChain = [&](const std::shared_ptr<FWidget>& Focused,
+		                                 const std::shared_ptr<FWidget>& Modal)
+		{
+			std::vector<std::shared_ptr<FWidget>> Chain;
+			for (auto Cursor = Focused; Cursor; Cursor = Cursor->Parent.lock())
+			{
+				if (!Modal || IsWithinNode(Cursor, Modal))
+				{
+					Chain.push_back(Cursor);
+				}
+				if (Cursor == Modal) break;
+			}
+			if (Modal && (Chain.empty() || Chain.back() != Modal))
+			{
+				Chain.push_back(Modal);
+			}
+			return Chain;
+		};
+		const auto IsEligibleNow = [&](const FCommandBinding& Binding, const std::shared_ptr<FWidget>& RequiredScope,
+		                               const bool bWindowScope)
+		{
+			if (!IsOpen() || !Backend)
+			{
+				return false;
+			}
+			const auto LiveFocused = GetFocus();
+			if (bForShortcut && LiveFocused && Backend->IsTextComposing(LiveFocused->Identity))
+			{
+				return false;
+			}
+			const auto LiveModal = GetModalRoot();
+			if (bWindowScope)
+			{
+				return !Binding.bHasScope && !LiveModal;
+			}
+			if (!Binding.bHasScope || !RequiredScope || Binding.Scope.lock() != RequiredScope)
+			{
+				return false;
+			}
+			const auto LiveChain = BuildScopeChain(LiveFocused, LiveModal);
+			return std::find(LiveChain.begin(), LiveChain.end(), RequiredScope) != LiveChain.end();
+		};
+
+		const auto InitialFocused = GetFocus();
+		if (bForShortcut && InitialFocused && Backend && Backend->IsTextComposing(InitialFocused->Identity))
+		{
+			return true;
+		}
+		const auto InitialModal = GetModalRoot();
+		const auto InitialChain = BuildScopeChain(InitialFocused, InitialModal);
+
+		struct FCandidate
+		{
+			std::uint64_t Id = 0;
+			std::shared_ptr<FCommandBinding> Record;
+			std::shared_ptr<FWidget> RequiredScope;
+			bool bWindowScope = false;
+		};
+		std::vector<FCandidate> Candidates;
+		for (const auto& ScopeWidget : InitialChain)
+		{
+			for (const auto& Entry : CommandBindings)
+			{
+				const auto& Record = Entry.second;
+				if (!Record || !Matches(*Record) || !Record->bHasScope) continue;
+				if (Record->Scope.lock() != ScopeWidget) continue;
+				Candidates.push_back({Entry.first, Record, ScopeWidget, false});
+			}
+		}
+		if (!InitialModal)
+		{
+			for (const auto& Entry : CommandBindings)
+			{
+				const auto& Record = Entry.second;
+				if (!Record || !Matches(*Record) || Record->bHasScope) continue;
+				Candidates.push_back({Entry.first, Record, {}, true});
+			}
+		}
+
+		for (const auto& Candidate : Candidates)
+		{
+			if (!IsOpen() || !Backend)
+			{
+				Error.clear();
+				return true;
+			}
+			const auto FoundBefore = CommandBindings.find(Candidate.Id);
+			if (FoundBefore == CommandBindings.end() || FoundBefore->second != Candidate.Record)
+			{
+				continue;
+			}
+			if (!IsEligibleNow(*Candidate.Record, Candidate.RequiredScope, Candidate.bWindowScope))
+			{
+				continue;
+			}
+			if (Candidate.Record->CanExecute)
+			{
+				if (!Candidate.Record->CanExecute())
+				{
+					continue;
+				}
+				if (!IsOpen() || !Backend)
+				{
+					Error.clear();
+					return true;
+				}
+				const auto FoundAfter = CommandBindings.find(Candidate.Id);
+				if (FoundAfter == CommandBindings.end() || FoundAfter->second != Candidate.Record)
+				{
+					continue;
+				}
+				if (!IsEligibleNow(*Candidate.Record, Candidate.RequiredScope, Candidate.bWindowScope))
+				{
+					continue;
+				}
+			}
+			if (bForShortcut)
+			{
+				bHandled = true;
+			}
+			return Candidate.Record->Execute(Error);
+		}
+		if (!bForShortcut)
+		{
+			Error.clear();
+		}
+		return true;
+	}
+
 	bool FContext::ExecuteCommand(const std::string& Command, std::string& Error)
 	{
 		const auto KeepAlive = weak_from_this().lock();
@@ -61,62 +203,11 @@
 			Error = "gui.invalid_command";
 			return false;
 		}
-		const auto Modal = GetModalRoot();
-		const auto IsWithinNode = [](std::shared_ptr<FWidget> Node, const std::shared_ptr<FWidget>& Ancestor)
+		bool bIgnoredHandled = false;
+		return DispatchCommand([&](const FCommandBinding& Binding)
 		{
-			for (; Node; Node = Node->Parent.lock())
-			{
-				if (Node == Ancestor) return true;
-			}
-			return false;
-		};
-		const auto Focused = GetFocus();
-		std::vector<std::shared_ptr<FWidget>> ScopeChain;
-		for (auto Cursor = Focused; Cursor; Cursor = Cursor->Parent.lock())
-		{
-			if (!Modal || IsWithinNode(Cursor, Modal))
-			{
-				ScopeChain.push_back(Cursor);
-			}
-			if (Cursor == Modal) break;
-		}
-		if (Modal && (ScopeChain.empty() || ScopeChain.back() != Modal))
-		{
-			ScopeChain.push_back(Modal);
-		}
-		auto TryRun = [&](const std::shared_ptr<FWidget>& RequiredScope, bool bWindowScope) -> int
-		{
-			for (const auto& Entry : CommandBindings)
-			{
-				const auto& Binding = Entry.second;
-				if (Binding.Command != Command) continue;
-				const auto ScopeWidget = Binding.Scope.lock();
-				if (bWindowScope)
-				{
-					if (Binding.bHasScope || Modal) continue;
-				}
-				else
-				{
-					if (!Binding.bHasScope || ScopeWidget != RequiredScope) continue;
-				}
-				if (Binding.CanExecute && !Binding.CanExecute()) continue;
-				auto Action = Binding.Execute;
-				return Action(Error) ? 1 : -1;
-			}
-			return 0;
-		};
-		for (const auto& ScopeWidget : ScopeChain)
-		{
-			const int Status = TryRun(ScopeWidget, false);
-			if (Status != 0) return Status > 0;
-		}
-		if (!Modal)
-		{
-			const int Status = TryRun(nullptr, true);
-			if (Status != 0) return Status > 0;
-		}
-		Error.clear();
-		return true;
+			return Binding.Command == Command;
+		}, false, bIgnoredHandled, Error);
 	}
 
 	bool FContext::TryExecuteShortcut(const Platform::FEvent& Input, bool& bHandled, std::string& Error)
@@ -125,28 +216,15 @@
 		{
 			return true;
 		}
-		const auto Focused = GetFocus();
-		if (Focused && Backend->IsTextComposing(Focused->Identity))
-		{
-			return true;
-		}
-		const auto Modal = GetModalRoot();
-		const auto IsWithinNode = [](std::shared_ptr<FWidget> Node, const std::shared_ptr<FWidget>& Ancestor)
-		{
-			for (; Node; Node = Node->Parent.lock())
-			{
-				if (Node == Ancestor) return true;
-			}
-			return false;
-		};
 		constexpr std::uint32_t PrimaryMask =
 #if defined(__APPLE__)
 		    8u;
 #else
 		    2u;
 #endif
-		const auto MatchesShortcut = [&](const FShortcut& Shortcut)
+		const auto MatchesShortcut = [&](const FCommandBinding& Binding)
 		{
+			const auto& Shortcut = Binding.Shortcut;
 			if (Shortcut.Key == Platform::EKey::Unknown || Shortcut.Key != Input.Key)
 			{
 				return false;
@@ -162,53 +240,7 @@
 			}
 			return (Input.Modifiers & 0xFu) == ExpectedMods;
 		};
-
-		std::vector<std::shared_ptr<FWidget>> ScopeChain;
-		for (auto Cursor = Focused; Cursor; Cursor = Cursor->Parent.lock())
-		{
-			if (!Modal || IsWithinNode(Cursor, Modal))
-			{
-				ScopeChain.push_back(Cursor);
-			}
-			if (Cursor == Modal) break;
-		}
-		if (Modal && (ScopeChain.empty() || ScopeChain.back() != Modal))
-		{
-			ScopeChain.push_back(Modal);
-		}
-		auto TryScope = [&](const std::shared_ptr<FWidget>& RequiredScope, bool bWindowScope) -> int
-		{
-			for (const auto& Entry : CommandBindings)
-			{
-				const auto& Binding = Entry.second;
-				if (!MatchesShortcut(Binding.Shortcut)) continue;
-				const auto ScopeWidget = Binding.Scope.lock();
-				if (bWindowScope)
-				{
-					if (Binding.bHasScope || Modal) continue;
-				}
-				else
-				{
-					if (!Binding.bHasScope || ScopeWidget != RequiredScope) continue;
-				}
-				if (Binding.CanExecute && !Binding.CanExecute()) continue;
-				auto Action = Binding.Execute;
-				bHandled = true;
-				return Action(Error) ? 1 : -1;
-			}
-			return 0;
-		};
-		for (const auto& ScopeWidget : ScopeChain)
-		{
-			const int Status = TryScope(ScopeWidget, false);
-			if (Status != 0) return Status > 0;
-		}
-		if (!Modal)
-		{
-			const int Status = TryScope(nullptr, true);
-			if (Status != 0) return Status > 0;
-		}
-		return true;
+		return DispatchCommand(MatchesShortcut, true, bHandled, Error);
 	}
 
 	bool FContext::TryExecuteModalKeyAction(const Platform::FEvent& Input, bool& bHandled, std::string& Error)
@@ -506,6 +538,22 @@
 	{
 		const auto Modal = bInputActive ? GetModalRoot() : nullptr;
 		if (!Modal || Eligible(Focus.lock(), false, true)) return true;
+		if (const auto DesiredFocus = Modal->InitialFocus.lock())
+		{
+			bool bWithin = false;
+			for (auto Cursor = DesiredFocus; Cursor; Cursor = Cursor->Parent.lock())
+			{
+				if (Cursor == Modal)
+				{
+					bWithin = true;
+					break;
+				}
+			}
+			if (bWithin && Eligible(DesiredFocus, false, true))
+			{
+				return SetFocusTarget(DesiredFocus, false, Error);
+			}
+		}
 		for (const auto& Weak : LayoutNodes)
 		{
 			const auto Node = Weak.lock();

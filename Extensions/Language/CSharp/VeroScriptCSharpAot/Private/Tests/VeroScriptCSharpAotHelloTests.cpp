@@ -250,7 +250,7 @@ namespace
 				}
 				return true;
 			};
-			if (!Run(Quote(DotNet) + " build " + Quote(Project) + " --configuration Release --nologo",
+			if (!Run(Quote(DotNet) + " build " + Quote(Project) + " --configuration Release -p:NuGetAudit=false --nologo",
 			        "build initialization case")
 			    || !VerifyOutput(Quote(DotNet) + " run --no-build --project " + Quote(Project)
 			        + " --configuration Release", "managed"))
@@ -261,7 +261,7 @@ namespace
 			const auto Publish = Directory / "publish";
 			if (!Run(Quote(DotNet) + " publish " + Quote(Project)
 			        + " --configuration Release --runtime " VEROSCRIPT_CSHARP_AOT_RID
-			        + " --self-contained true -p:PublishAot=true --output " + Quote(Publish) + " --nologo",
+			        + " --self-contained true -p:PublishAot=true -p:NuGetAudit=false --output " + Quote(Publish) + " --nologo",
 			        "publish initialization case"))
 			{
 				return false;
@@ -1581,7 +1581,7 @@ internal static class ConsoleCleanupFallbackChecks
 
 	const std::filesystem::path DotNet(VEROSCRIPT_CSHARP_AOT_DOTNET);
 	const std::string RunCommand = Quote(DotNet) + " run --project " + Quote(Project)
-		+ " --configuration Release -- alpha beta > " + Quote(Output);
+		+ " --configuration Release -p:NuGetAudit=false -- alpha beta > " + Quote(Output);
 	if (!Run(RunCommand, "run generated C#"))
 	{
 		return EXIT_FAILURE;
@@ -1634,7 +1634,7 @@ internal static class ConsoleCleanupFallbackChecks
 	#if VEROSCRIPT_CSHARP_AOT_TEST_NATIVE
 	const std::string PublishCommand = Quote(DotNet) + " publish " + Quote(Project)
 		+ " --configuration Release --runtime " VEROSCRIPT_CSHARP_AOT_RID
-		+ " --self-contained true -p:PublishAot=true --output " + Quote(Publish)
+		+ " --self-contained true -p:PublishAot=true -p:NuGetAudit=false --output " + Quote(Publish)
 		+ " --nologo";
 	if (!Run(PublishCommand, "publish generated C# with NativeAOT"))
 	{
@@ -1682,7 +1682,7 @@ internal static class ConsoleCleanupFallbackChecks
 	}
 	const std::filesystem::path PairOutput = PairRoot / "output.txt";
 	if (!Run(Quote(DotNet) + " run --project " + Quote(PairRoot / "Pair.csproj")
-			+ " --configuration Release > " + Quote(PairOutput), "run user pair template")
+			+ " --configuration Release -p:NuGetAudit=false > " + Quote(PairOutput), "run user pair template")
 		|| !ReadText(PairOutput, Actual) || Actual != "7\nuser\n7\n")
 	{
 		std::cerr << "FAIL: user pair template and map value iteration: " << Actual << '\n';

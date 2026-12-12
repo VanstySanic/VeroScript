@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+find_dependency(VeroScriptGui @_vs_gui_webview_gui_version@ EXACT CONFIG)
+find_dependency(VeroScriptWebView @_vs_gui_webview_webview_version@ EXACT CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptGuiWebViewRelease.cmake" OPTIONAL)
+if(DEFINED VeroScriptGuiWebView_FOUND AND NOT VeroScriptGuiWebView_FOUND)
+	return()
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptGuiWebViewTargets.cmake")
+check_required_components(VeroScriptGuiWebView)

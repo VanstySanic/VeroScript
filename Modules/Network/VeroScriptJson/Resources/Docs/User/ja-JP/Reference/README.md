@@ -10,7 +10,7 @@ VeroScriptJson.h は VeroScript::Json にリンクする独立 C++17 データ A
 
 FReader::Feed は消費バイト数を返し、未消費 suffix は保持して再送します。EventReady を一つずつ読み、最後のチャンクを示して Done まで処理します。非最終の `1` と続く `2 ` は数値 `12` です。Visit は同期的に通知し、false は現在イベントの後で停止して再通知せず、例外時は reset まで Failed になります。visitor/work は呼び出し中のみ借用します。FWriter::Write の bAccepted が真になったら同じイベントを再送せず Resume します。`0 + NeedOutput` は通常の backpressure、`0 + Progress` はエラーです。Finish は中断でき、完了後も繰り返せます。ソートには DOM の TryWrite を使います。
 
-スクリプトの VS::Json::limits/parse_options/write_options は値コピーです。返された limits を変更したら set_limits で戻します。input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units と setter を提供します。数量は非負 int64、深度を増やしても 256 を超えません。duplicate_keys は 0 Reject、1 KeepFirst、2 KeepLast、3 ReportAll（reader/SAX のみ）です。allow_leading_bom、pretty/sort_keys/indent（0–16）も設定できます。入口は parse_with_options、try_parse_with_options、write_with_options、make_reader_with_options、make_writer_with_options です。
+スクリプトの VS::Json::limits/parse_options/write_options は値コピーです。返された limits を変更したら set_limits で戻します。input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units と setter を提供します。数量は非負 int64、深度を増やしても 256 を超えません。duplicate_keys は 0 Reject、1 KeepFirst、2 KeepLast、3 ReportAll です（ReportAll は reader/SAX 専用、KeepFirst/KeepLast は DOM 専用でストリーミング FReader は最初のイベント前に拒否し、TokenBytes は数値の最初の桁も含みます、JSON-01）。allow_leading_bom、pretty/sort_keys/indent（0–16）も設定できます。入口は parse_with_options、try_parse_with_options、write_with_options、make_reader_with_options、make_writer_with_options です。
 
 非例外入口は try_parse、try_write、try_write_with_options、try_number、`try_from_string`、`try_from_double`、try_compile_pointer、try_as_int64/uint64/double/double_exact/bool/string、try_resolve、try_patch、try_merge_patch です。結果参照は最後の error 参照より前に置き、options 付きは公開宣言に従います。通常のデータエラーは false、結果保持、VS::Json::error を返しますが、取消や wrapper を返せない失敗は native 呼び出し自体が失敗します。code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation を取得できます。
 
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

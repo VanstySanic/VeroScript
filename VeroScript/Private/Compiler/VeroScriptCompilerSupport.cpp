@@ -1179,6 +1179,10 @@ namespace VeroScript
 				return 0;
 			}
 			Scopes.back().Locals.emplace(Name, Slot);
+			if (CurrentFunction)
+			{
+				Scopes.back().LocalStartOffsets[Slot] = static_cast<std::uint32_t>(CurrentFunction->Code.size());
+			}
 		}
 		if (CurrentFunction && Slot >= CurrentFunction->LocalCount)
 		{
@@ -1256,6 +1260,38 @@ namespace VeroScript
 	{
 		if (!Scopes.empty())
 		{
+			if (CurrentFunction)
+			{
+				const std::uint32_t ScopeEnd = static_cast<std::uint32_t>(CurrentFunction->Code.size());
+				for (const auto& [LocalName, Slot] : Scopes.back().Locals)
+				{
+					if (LocalName.empty() || LocalName[0] == '$')
+					{
+						continue;
+					}
+					FBytecodeFunction::FLocalDebugInfo Info;
+					Info.Slot = Slot;
+					const auto StartIt = Scopes.back().LocalStartOffsets.find(Slot);
+					Info.StartOffset = StartIt != Scopes.back().LocalStartOffsets.end() ? StartIt->second : 0u;
+					Info.EndOffset = ScopeEnd >= Info.StartOffset ? ScopeEnd : Info.StartOffset;
+					Info.Name = LocalName;
+					const bool bInLocalConsts = Scopes.back().LocalConsts.count(LocalName) > 0;
+					const auto TypeIt = Scopes.back().LocalTypes.find(LocalName);
+					if (TypeIt != Scopes.back().LocalTypes.end() && !TypeIt->second.empty())
+					{
+						Info.TypeName = TypeIt->second;
+						const auto Norm = NormalizeTypeQualifiers(Info.TypeName, bInLocalConsts, CurrentModulePath);
+						Info.bSlotConst = Norm.bSlotConst;
+						Info.bTargetConst = Norm.bIsObjectHandle ? Norm.bObjectConst : Norm.bSlotConst;
+					}
+					else
+					{
+						Info.bSlotConst = bInLocalConsts;
+						Info.bTargetConst = bInLocalConsts;
+					}
+					CurrentFunction->LocalDebugInfos.push_back(std::move(Info));
+				}
+			}
 			if (CurrentFunction && !Scopes.back().StaticLocals.empty())
 			{
 				for (auto& Initializer : CurrentFunction->LocalStaticInitializers)

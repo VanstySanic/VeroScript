@@ -4,7 +4,7 @@
 
 このページは `Extensions/Language/Python/Resources/Tools/Mobile` で Python モバイルパッケージをビルドして公開する保守担当者向けです。対象の CPython SDK を明示的に指定します。ホストのインタープリターやデスクトップ/macOS バイナリは対象リソースの代わりにはなりません。新しいディレクトリでビルドし、完全なファイル一覧を検証して対象プラットフォームの証拠を収集してから安定版を公開します。
 
-Python：同じ major/minor のホスト CPython、CMake 3.25 以上、Android NDK/Ninja または macOS と完全な Xcode を使用します。対象は GIL 有効の CPython 3.13/3.14 release。minor ごとに別 package とし、全 slice の完全版番号を一致させます。debug/free-threaded は拒否します。SDK descriptor の相対パスはそのディレクトリを越えてはいけません。フィールドは `schemaVersion`、`platform`、`architecture`、`variant`、`minimumVersion`、`includeDirectory`、`library`、`sysconfigData`。対象ヘッダーと `build_time_vars` リテラルを AST で読み、対象 interpreter は実行しません。プラットフォーム、CPU、最低 OS、Python ABI、iOS install name を照合します。Android は arm64-v8a/x86_64（API 26）、iOS は実機 arm64 とシミュレーター arm64/x86_64（15.0）です。
+Python：同じ major/minor のホスト CPython、CMake 3.25 以上、Android NDK/Ninja または macOS と完全な Xcode を使用します。対象は GIL 有効の CPython 3.13/3.14/3.15 release。minor ごとに別 package とし、全 slice の完全版番号を一致させます。debug/free-threaded は拒否します。SDK descriptor の相対パスはそのディレクトリを越えてはいけません。フィールドは `schemaVersion`、`platform`、`architecture`、`variant`、`minimumVersion`、`includeDirectory`、`library`、`sysconfigData`。対象ヘッダーと `build_time_vars` リテラルを AST で読み、対象 interpreter は実行しません。プラットフォーム、CPU、最低 OS、Python ABI、iOS install name を照合します。Android は arm64-v8a/x86_64（API 26）、iOS は実機 arm64 とシミュレーター arm64/x86_64（15.0）です。
 
 Python package は拡張、facade、資源を所有し、CPython と依存はアプリが所有します。Android は展開された JNI パス、iOS は署名した動的 Python 拡張 framework と `.fwork`/`.origin` を使います。静的 C ABI XCFramework や禁止された native JIT とは別です。slice ごとに新規 build nonce/identity を持ち、`python-mobile.json` に全 hash、版、ABI、SDK 指紋、実機検証待ち状態を記録します。
 

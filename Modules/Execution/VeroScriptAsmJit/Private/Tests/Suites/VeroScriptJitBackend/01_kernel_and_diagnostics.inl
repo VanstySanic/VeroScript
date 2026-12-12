@@ -702,9 +702,8 @@
 			"void main() { array<int> a = array<int>(); a.push(2); a.push(5); "
 				"a[1] = a[0] + a[1]; print(a[1]); }\n",
 			"struct ReadonlyCounter { int value = 1; void set(int next) { value = next; } };\n"
-				"void main() { readonly<ReadonlyCounter> view = "
-				"readonly<ReadonlyCounter>(ReadonlyCounter()); "
-				"const_cast<ReadonlyCounter>(view.get()).set(12); print(view.get().value); "
+				"void main() { const ReadonlyCounter view = ReadonlyCounter(); "
+				"const_cast<ReadonlyCounter>(view).set(12); print(view.value); "
 				"const array<int> values = {1}; const_cast<array<int>>(values).push(2); "
 				"print(len(values)); }\n",
 			"class Tracked { public: ~Tracked() { print(\"destroyed\"); } }\n"

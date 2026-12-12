@@ -4,7 +4,7 @@ Materialize header subdirectories: directory symlinks and Windows junction/repar
 
 This page is for maintainers building and publishing Python mobile packages with `Extensions/Language/Python/Resources/Tools/Mobile`. Supply the target CPython SDK explicitly; a host interpreter or desktop/macOS binary does not substitute for target assets. Build in a new directory, validate the complete inventory and collect target-platform acceptance evidence before stable publication.
 
-Python: use host CPython matching the target major/minor, CMake 3.25+, Android NDK/Ninja or macOS/full Xcode. Target release/GIL CPython 3.13/3.14; one package per minor, identical full version across all slices. Reject debug/free-threaded builds. SDK descriptor paths are relative to its directory and cannot escape it. Fields: `schemaVersion`, `platform`, `architecture`, `variant`, `minimumVersion`, `includeDirectory`, `library`, `sysconfigData`. The inspector reads target headers and literal `build_time_vars` through AST; it never runs the target interpreter. Validate platform, architecture, minimum OS, Python ABI and iOS framework install name. Android needs arm64-v8a/x86_64 (API 26); iOS needs arm64 device and arm64/x86_64 simulator (15.0).
+Python: use host CPython matching the target major/minor, CMake 3.25+, Android NDK/Ninja or macOS/full Xcode. Target release/GIL CPython 3.13/3.14/3.15; one package per minor, identical full version across all slices. Reject debug/free-threaded builds. SDK descriptor paths are relative to its directory and cannot escape it. Fields: `schemaVersion`, `platform`, `architecture`, `variant`, `minimumVersion`, `includeDirectory`, `library`, `sysconfigData`. The inspector reads target headers and literal `build_time_vars` through AST; it never runs the target interpreter. Validate platform, architecture, minimum OS, Python ABI and iOS framework install name. Android needs arm64-v8a/x86_64 (API 26); iOS needs arm64 device and arm64/x86_64 simulator (15.0).
 
 Python packages own the extension plus facade/resources; the application owns CPython/dependencies. Android requires extracted JNI paths; iOS uses signed dynamic Python extension frameworks and preserved `.fwork`/`.origin`. This is separate from the static C ABI XCFramework and from prohibited native JIT. Each slice has a fresh build nonce and native identity. `python-mobile.json` records exact file hashes, versions, platform/ABI, SDK fingerprint and pending device status.
 
@@ -19,8 +19,8 @@ The mobile build and deployment path is implemented in
 
 | Target | CPython | Slices | Minimum OS | Native payload |
 |---|---|---|---|---|
-| Android | 3.13 or 3.14, release build with GIL | arm64-v8a, x86_64 | API 26 | libveroscript_python.so, libc++_shared.so |
-| iOS | 3.13 or 3.14, release build with GIL | arm64 device, arm64 and x86_64 simulator | iOS 15.0 | VeroScriptPython.xcframework |
+| Android | 3.13, 3.14, or 3.15, release build with GIL | arm64-v8a, x86_64 | API 26 | libveroscript_python.so, libc++_shared.so |
+| iOS | 3.13, 3.14, or 3.15, release build with GIL | arm64 device, arm64 and x86_64 simulator | iOS 15.0 | VeroScriptPython.xcframework |
 
 Produce a separate package for each CPython minor version. All slices within a
 package must use the same full CPython version. Debug and free-threaded Python

@@ -92,8 +92,9 @@ class MobileNativeStaticTests(unittest.TestCase):
 			for business in MOBILE_SDK_MODULE_BUSINESSES:
 				self.assertEqual(coverage[business]['status'], 'optional-native-sdk')
 			for business in ('P2P', 'DataChannel'):
-				self.assertEqual(coverage[business]['status'], 'excluded')
-				self.assertNotIn(business, target_businesses(target, optional=True))
+				self.assertEqual(coverage[business]['status'], 'optional-native-sdk')
+				self.assertIn(business, target_businesses(target, optional=True))
+				self.assertNotIn(business, target_businesses(target))
 			self.assertEqual(coverage['Runtime']['status'], 'excluded')
 		self.assertEqual(mobile_coverage('ios')['Jit']['status'], 'excluded')
 
@@ -146,6 +147,8 @@ class MobileNativeStaticTests(unittest.TestCase):
 		self.assertEqual(set(sdk_closure('RmlUi')), {'Platform', 'Graphics', 'Image', 'Font', 'Gui', 'RmlUi'})
 		self.assertEqual(set(sdk_closure('FontBackend')), {'Font', 'FontBackend'})
 		self.assertEqual(set(sdk_closure('Curl')), {'Network', 'Http', 'Curl'})
+		self.assertEqual(set(sdk_closure('P2P')), {'Network', 'P2P'})
+		self.assertEqual(set(sdk_closure('DataChannel')), {'Network', 'P2P', 'DataChannel'})
 		boost = sdk_closure('Boost', {'VEROSCRIPT_BOOST_HAS_HTTP_SERVER': 'ON', 'VEROSCRIPT_BOOST_HAS_WEBSOCKET': 'ON'})
 		self.assertEqual(set(boost), {'Network', 'Http', 'WebSocket', 'Boost'})
 

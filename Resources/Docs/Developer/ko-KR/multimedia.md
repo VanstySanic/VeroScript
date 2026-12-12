@@ -24,6 +24,14 @@
 | VeroScriptStb | [사용자](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/Developer/ko-KR/index.md) |
 | VeroScriptFontBackend | [사용자](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/Developer/ko-KR/index.md) |
 | VeroScriptRmlUi | [사용자](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptMedia | [사용자](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptMediaGStreamer | [사용자](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptCEF | [사용자](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptWebView | [사용자](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptWebViewBackend | [사용자](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptGuiMedia | [사용자](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptGuiCEF | [사용자](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/Developer/ko-KR/index.md) |
+| VeroScriptGuiWebView | [사용자](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/User/ko-KR/index.md) | [개발자](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/Developer/ko-KR/index.md) |
 
 GUI/foundation 집계 구성 요소 설치는 CMake 3.25+ `block(SCOPE_FOR VARIABLES ...)` 범위를 사용합니다. 중첩된 구성 요소 선택은 복원하고 `CMAKE_INSTALL_MANIFEST_FILES`, `CMAKE_ABSOLUTE_DESTINATION_FILES`는 전파하여 Gui/RmlUi/리소스 간 의존성 설치와 파일 목록을 보존합니다. 설치 SDK 소비자와 최종 배포 필터는 별도 검사입니다.
 

@@ -49,5 +49,19 @@
   "No VeroScript Runtime for version {0} was found on PATH.": "No VeroScript Runtime for version {0} was found on PATH.",
   "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.",
   "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}",
-  "Unknown": "Unknown"
+  "Unknown": "Unknown",
+  "{0}: expected a string without NUL.": "{0}: expected a string without NUL.",
+  "{0}: expected an array of strings.": "{0}: expected an array of strings.",
+  "{0}: expected a boolean.": "{0}: expected a boolean.",
+  "Unresolved variable: {0}": "Unresolved variable: {0}",
+  "A path must not be empty.": "A path must not be empty.",
+  "env: expected an object of strings.": "env: expected an object of strings.",
+  "Invalid environment variable name.": "Invalid environment variable name.",
+  "Use VeroScript path settings instead of {0}.": "Use VeroScript path settings instead of {0}.",
+  "predefinedMacros: expected an array.": "predefinedMacros: expected an array.",
+  "Invalid predefined macro.": "Invalid predefined macro.",
+  "Invalid or duplicate predefined macro: {0}": "Invalid or duplicate predefined macro: {0}",
+  "backend: expected vm, mixed or jit.": "backend: expected vm, mixed or jit.",
+  "workspaceFolder requires an owning workspace folder.": "workspaceFolder requires an owning workspace folder.",
+  "{0}: expected an integer in {1}..{2}.": "{0}: expected an integer in {1}..{2}."
 }

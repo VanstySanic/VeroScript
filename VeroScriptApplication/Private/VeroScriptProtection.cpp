@@ -3,6 +3,7 @@
 
 #include "VeroScriptProtection.h"
 #include "ApplicationInternal.h"
+#include "VeroScriptLocale.h"
 
 #include <algorithm>
 #include <cstring>
@@ -14,6 +15,10 @@ namespace VeroScript::Application
 	using namespace Detail;
 	namespace
 	{
+		std::string AppMsg(std::string_view Id, std::string_view Fallback)
+		{
+			return Locale::FormatDiagnosticMessage(Id, {}, Fallback);
+		}
 		constexpr char Alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 		std::string Base64(const std::vector<std::uint8_t>& Bytes)
 		{
@@ -34,7 +39,7 @@ namespace VeroScript::Application
 		{
 			if (S.size() % 4 || S.size() > 1024 * 1024)
 			{
-				Fail("base64", "invalid or oversized Base64 data");
+				Fail("base64", AppMsg("app.base64_invalid_or_oversized", "invalid or oversized Base64 data"));
 			}
 			std::vector<std::uint8_t> Out;
 			for (std::size_t I = 0; I < S.size(); I += 4)
@@ -45,7 +50,7 @@ namespace VeroScript::Application
 					const auto* P = std::strchr(Alphabet, S[I + K]);
 					if ((!P || S[I + K] == '\0') && S[I + K] != '=')
 					{
-						Fail("base64", "invalid Base64 character");
+						Fail("base64", AppMsg("app.base64_invalid_character", "invalid Base64 character"));
 					}
 					V = (V << 6) | (S[I + K] == '=' ? 0 : static_cast<std::uint32_t>(P - Alphabet));
 				}
@@ -61,7 +66,7 @@ namespace VeroScript::Application
 			}
 			if (Base64(Out) != S)
 			{
-				Fail("base64", "noncanonical Base64 data");
+				Fail("base64", AppMsg("app.base64_noncanonical", "noncanonical Base64 data"));
 			}
 			return Out;
 		}
@@ -70,7 +75,7 @@ namespace VeroScript::Application
 			static const std::regex Pattern("[A-Za-z0-9][A-Za-z0-9_.-]{0,254}");
 			if (!std::regex_match(S, Pattern))
 			{
-				Fail("key-identity", "invalid protection identity");
+				Fail("key-identity", AppMsg("app.invalid_protection_identity", "invalid protection identity"));
 			}
 		}
 		void Erase(std::vector<std::uint8_t>& S)
@@ -96,7 +101,7 @@ namespace VeroScript::Application
 				return (C >= '0' && C <= '9') || (C >= 'a' && C <= 'f');
 			}))
 			{
-				Fail("digest", "expected a canonical SHA-256 digest");
+				Fail("digest", AppMsg("app.expected_sha256_digest", "expected a canonical SHA-256 digest"));
 			}
 			std::vector<std::uint8_t> Out;
 			for (std::size_t I = 0; I < S.size(); I += 2)
@@ -127,7 +132,7 @@ namespace VeroScript::Application
 			const auto I = std::find(Kinds.begin(), Kinds.end(), Kind);
 			if (I == Kinds.end())
 			{
-				Fail("signature-kind", "unsupported signature subject kind");
+				Fail("signature-kind", AppMsg("app.unsupported_signature_subject_kind", "unsupported signature subject kind"));
 			}
 			Out.push_back(static_cast<std::uint8_t>(I - Kinds.begin() + 1));
 			for (const char* Field : {"algorithm", "keyId", "keyVersion"})
@@ -156,7 +161,7 @@ namespace VeroScript::Application
 				if (I == Records.end() || !I->second.Purposes.count(Purpose) ||
 				    (Purpose == "verify" && !I->second.Trusted))
 				{
-					Error = "key is missing or not authorized for the requested purpose";
+					Error = AppMsg("app.key_missing_or_unauthorized", "key is missing or not authorized for the requested purpose");
 					return false;
 				}
 				Result = I->second.Key;
@@ -197,7 +202,7 @@ namespace VeroScript::Application
 			if (Root.value("format", "") != "veroscript-keyring" || Root.value("formatVersion", "") != "0.1.1" ||
 			    !Root.at("keys").is_array() || Root.at("keys").size() > 4096)
 			{
-				Fail("keyring-format", "invalid protection keyring");
+				Fail("keyring-format", AppMsg("app.invalid_protection_keyring", "invalid protection keyring"));
 			}
 			auto Ring = std::make_shared<FKeyring>();
 			Ring->Identity = "keyring:" + ContentSha256(Data);
@@ -217,29 +222,29 @@ namespace VeroScript::Application
 					const auto Purpose = P.get<std::string>();
 					if (Purpose != "encrypt" && Purpose != "decrypt" && Purpose != "sign" && Purpose != "verify")
 					{
-						Fail("key-purpose", "unknown key purpose");
+						Fail("key-purpose", AppMsg("app.unknown_key_purpose", "unknown key purpose"));
 					}
 					if (!Record.Purposes.insert(Purpose).second)
 					{
-						Fail("key-purpose", "duplicate key purpose");
+						Fail("key-purpose", AppMsg("app.duplicate_key_purpose", "duplicate key purpose"));
 					}
 				}
 				if ((Record.Purposes.count("encrypt") || Record.Purposes.count("decrypt")) && Record.Key.Secret.size() != 32)
 				{
-					Fail("key-size", "encryption keys must contain 32 bytes");
+					Fail("key-size", AppMsg("app.encryption_key_size", "encryption keys must contain 32 bytes"));
 				}
 				if (Record.Purposes.count("sign") && Record.Key.Secret.size() != 64)
 				{
-					Fail("key-size", "signing keys must contain 64 bytes");
+					Fail("key-size", AppMsg("app.signing_key_size", "signing keys must contain 64 bytes"));
 				}
 				if (Record.Purposes.count("verify") && Record.Key.Public.size() != 32)
 				{
-					Fail("key-size", "verification keys must contain 32 bytes");
+					Fail("key-size", AppMsg("app.verification_key_size", "verification keys must contain 32 bytes"));
 				}
 				const auto Id = std::make_pair(Record.Key.Id, Record.Key.Version);
 				if (!Ring->Records.emplace(Id, std::move(Record)).second)
 				{
-					Fail("duplicate-key", "duplicate key identity");
+					Fail("duplicate-key", AppMsg("app.duplicate_key_identity", "duplicate key identity"));
 				}
 			}
 			Erase(Data);
@@ -248,12 +253,12 @@ namespace VeroScript::Application
 		}
 		catch (const FFailure& E)
 		{
-			Error = {E.Diagnostic.Code, "invalid protection keyring", Path, {}};
+			Error = {E.Diagnostic.Code, AppMsg("app.invalid_protection_keyring", "invalid protection keyring"), Path, {}};
 			return {};
 		}
 		catch (const std::exception&)
 		{
-			Error = {"keyring-format", "invalid protection keyring", Path, {}};
+			Error = {"keyring-format", AppMsg("app.invalid_protection_keyring", "invalid protection keyring"), Path, {}};
 			return {};
 		}
 	}
@@ -288,7 +293,7 @@ namespace VeroScript::Application
 				}
 				if (Records.empty())
 				{
-					Fail("signature-set", "an existing artifact signature cannot be empty");
+					Fail("signature-set", AppMsg("app.empty_artifact_signature", "an existing artifact signature cannot be empty"));
 				}
 				FDiagnostic Diagnostic;
 				if (!Verify(Data.Bytes, Request.Kind, Records, Diagnostic, Limits))
@@ -301,11 +306,11 @@ namespace VeroScript::Application
 			if (Data.Bytes.size() < 4 || std::memcmp(Data.Bytes.data(), "VSAE", 4) != 0) return true;
 			if (!Crypto || !Keys)
 			{
-				Fail("protection-service", "protected artifact requires crypto and key services");
+				Fail("protection-service", AppMsg("app.protected_requires_crypto_and_key", "protected artifact requires crypto and key services"));
 			}
 			if (Data.Bytes.size() < 8)
 			{
-				Fail("envelope", "truncated artifact envelope");
+				Fail("envelope", AppMsg("app.truncated_artifact_envelope", "truncated artifact envelope"));
 			}
 			std::uint32_t Length = 0;
 			for (unsigned I = 0; I < 4; ++I)
@@ -314,7 +319,7 @@ namespace VeroScript::Application
 			}
 			if (Length > 65536 || Length > Data.Bytes.size() - 8)
 			{
-				Fail("envelope-limit", "invalid artifact envelope header length");
+				Fail("envelope-limit", AppMsg("app.invalid_envelope_header_length", "invalid artifact envelope header length"));
 			}
 			const auto Header = Parse(std::string_view(reinterpret_cast<const char*>(Data.Bytes.data() + 8), Length), Limits);
 			Detail::Keys(Header, {"format", "formatVersion", "kind", "algorithm", "keyId", "keyVersion", "nonce", "plaintextBytes"}, "envelope");
@@ -324,7 +329,7 @@ namespace VeroScript::Application
 			    PlainSize > Work.MaxBytes || Data.Bytes.size() - 8 - Length < 16 ||
 			    PlainSize != Data.Bytes.size() - 8 - Length - 16)
 			{
-				Fail("envelope", "artifact envelope kind, algorithm or size differs");
+				Fail("envelope", AppMsg("app.envelope_mismatch", "artifact envelope kind, algorithm or size differs"));
 			}
 			FProtectionKey Key;
 			FSecretScope Eraser{Key};
@@ -334,14 +339,14 @@ namespace VeroScript::Application
 			Token(Version);
 			if (!Keys->Get(Id, Version, "decrypt", Key, Error) || Key.Id != Id || Key.Version != Version)
 			{
-				Fail("decryption-key", "decryption key is missing or unauthorized");
+				Fail("decryption-key", AppMsg("app.decryption_key_missing_or_unauthorized", "decryption key is missing or unauthorized"));
 			}
 			std::vector<std::uint8_t> Associated(Data.Bytes.begin(), Data.Bytes.begin() + 8 + Length);
 			std::vector<std::uint8_t> Cipher(Data.Bytes.begin() + 8 + Length, Data.Bytes.end()), Plain;
 			const auto Nonce = Unbase64(Header.at("nonce").get<std::string>());
 			if (!Crypto->Decrypt(Cipher, Associated, Nonce, Key.Secret, Plain, Error) || Plain.size() != PlainSize)
 			{
-				Fail("authentication", "protected artifact authentication failed");
+				Fail("authentication", AppMsg("app.protected_authentication_failed", "protected artifact authentication failed"));
 			}
 			Check(Limits);
 			Data.Bytes = std::move(Plain);
@@ -354,7 +359,7 @@ namespace VeroScript::Application
 		}
 		catch (const J::exception&)
 		{
-			Error = "invalid artifact envelope metadata";
+			Error = AppMsg("app.invalid_envelope_metadata", "invalid artifact envelope metadata");
 			return false;
 		}
 	}
@@ -382,25 +387,25 @@ namespace VeroScript::Application
 			Check(Limits);
 			if (!Crypto || !Keys || Plain.size() > Limits.MaxFileBytes)
 			{
-				Fail("protection-service", "encryption services are missing or input exceeds budget");
+				Fail("protection-service", AppMsg("app.encryption_services_or_budget", "encryption services are missing or input exceeds budget"));
 			}
 			if (Kind != "application-image" && Kind != "library" && Kind != "resource")
 			{
-				Fail("encryption-kind", "unsupported encryption subject kind");
+				Fail("encryption-kind", AppMsg("app.unsupported_encryption_subject_kind", "unsupported encryption subject kind"));
 			}
 			FProtectionKey Key;
 			FSecretScope Eraser{Key};
 			std::string Failure;
 			if (!Keys->Get(Reference, Version, "encrypt", Key, Failure))
 			{
-				Fail("encryption-key", "encryption key is missing or unauthorized");
+				Fail("encryption-key", AppMsg("app.encryption_key_missing_or_unauthorized", "encryption key is missing or unauthorized"));
 			}
 			Token(Key.Id);
 			Token(Key.Version);
 			std::vector<std::uint8_t> Nonce(24);
 			if (!Crypto->Random(Nonce, Failure))
 			{
-				Fail("random", "cannot obtain a cryptographic nonce");
+				Fail("random", AppMsg("app.crypto_nonce_failed", "cannot obtain a cryptographic nonce"));
 			}
 			const auto Header = J{{"format", "veroscript-artifact-envelope"}, {"formatVersion", "0.1.1"},
 			    {"kind", Kind}, {"algorithm", "xchacha20poly1305-ietf"}, {"keyId", Key.Id},
@@ -412,12 +417,12 @@ namespace VeroScript::Application
 			if (Out.size() > Limits.MaxFileBytes || Plain.size() > Limits.MaxFileBytes - Out.size() ||
 			    Limits.MaxFileBytes - Out.size() - Plain.size() < 16)
 			{
-				Fail("envelope-budget", "encrypted artifact exceeds its stored byte budget");
+				Fail("envelope-budget", AppMsg("app.encrypted_artifact_exceeds_budget", "encrypted artifact exceeds its stored byte budget"));
 			}
 			std::vector<std::uint8_t> Cipher;
 			if (!Crypto->Encrypt(Plain, Out, Nonce, Key.Secret, Cipher, Failure))
 			{
-				Fail("encryption", "artifact encryption failed");
+				Fail("encryption", AppMsg("app.artifact_encryption_failed", "artifact encryption failed"));
 			}
 			Out.insert(Out.end(), Cipher.begin(), Cipher.end());
 			Check(Limits);
@@ -441,18 +446,18 @@ namespace VeroScript::Application
 			Check(Limits);
 			if (Data.size() > ((Kind == "application" || Kind == "distribution" || Kind == "generic") ? Limits.MaxArchiveBytes : Limits.MaxFileBytes))
 			{
-				Fail("signature-budget", "signature subject exceeds its byte budget");
+				Fail("signature-budget", AppMsg("app.signature_subject_exceeds_budget", "signature subject exceeds its byte budget"));
 			}
 			if (!Crypto || !Keys)
 			{
-				Fail("protection-service", "signing requires crypto and key services");
+				Fail("protection-service", AppMsg("app.signing_requires_crypto_and_key", "signing requires crypto and key services"));
 			}
 			FProtectionKey Key;
 			FSecretScope Eraser{Key};
 			std::string Failure;
 			if (!Keys->Get(Reference, Version, "sign", Key, Failure))
 			{
-				Fail("signing-key", "signing key is missing or unauthorized");
+				Fail("signing-key", AppMsg("app.signing_key_missing_or_unauthorized", "signing key is missing or unauthorized"));
 			}
 			J Record{{"format", "veroscript-artifact-signature"}, {"formatVersion", "0.1.1"},
 			    {"kind", Kind}, {"algorithm", "ed25519"}, {"keyId", Key.Id}, {"keyVersion", Key.Version},
@@ -460,13 +465,13 @@ namespace VeroScript::Application
 			std::vector<std::uint8_t> Signature;
 			if (!Crypto->Sign(SignatureMessage(Record), Key.Secret, Signature, Failure))
 			{
-				Fail("signing", "artifact signing failed");
+				Fail("signing", AppMsg("app.artifact_signing_failed", "artifact signing failed"));
 			}
 			Record["signature"] = Base64(Signature);
 			Records = J::array({Record}).dump();
 			if (Records.size() > Limits.MaxMetadataBytes)
 			{
-				Fail("signature-budget", "signature records exceed metadata budget");
+				Fail("signature-budget", AppMsg("app.signature_records_exceed_budget", "signature records exceed metadata budget"));
 			}
 			Check(Limits);
 			Error = {};
@@ -486,25 +491,25 @@ namespace VeroScript::Application
 			Check(Limits);
 			if (Data.size() > ((Kind == "application" || Kind == "distribution" || Kind == "generic") ? Limits.MaxArchiveBytes : Limits.MaxFileBytes))
 			{
-				Fail("signature-budget", "signature subject exceeds its byte budget");
+				Fail("signature-budget", AppMsg("app.signature_subject_exceeds_budget", "signature subject exceeds its byte budget"));
 			}
 			if (RecordsJson.empty())
 			{
 				if (Policy.RequireSignature)
 				{
-					Fail("signature-required", "a trusted signature is required");
+					Fail("signature-required", AppMsg("app.trusted_signature_required", "a trusted signature is required"));
 				}
 				Error = {};
 				return true;
 			}
 			if (!Crypto || !Keys)
 			{
-				Fail("protection-service", "signature verification requires crypto and trusted key services");
+				Fail("protection-service", AppMsg("app.signature_verify_requires_crypto_and_key", "signature verification requires crypto and trusted key services"));
 			}
 			const auto Records = Parse(RecordsJson, Limits);
 			if (!Records.is_array() || Records.empty() || Records.size() > 16)
 			{
-				Fail("signature-set", "expected between one and sixteen signature records");
+				Fail("signature-set", AppMsg("app.signature_records_count_range", "expected between one and sixteen signature records"));
 			}
 			const auto Hash = ContentSha256(Data);
 			std::set<std::string> Seen, Verified, PublicKeys;
@@ -521,7 +526,7 @@ namespace VeroScript::Application
 				    R.value("formatVersion", "") != "0.1.1" || R.at("kind") != Kind ||
 				    Count(R.at("bytes"), "signature.bytes") != Data.size() || R.at("sha256") != Hash)
 				{
-					Fail("signature-subject", "duplicate signature or signature subject differs");
+					Fail("signature-subject", AppMsg("app.duplicate_or_mismatched_signature_subject", "duplicate signature or signature subject differs"));
 				}
 				const auto Signature = Unbase64(R.at("signature").get<std::string>());
 				if (Algorithm != "ed25519")
@@ -542,7 +547,7 @@ namespace VeroScript::Application
 			if (PublicKeys.size() < std::max<std::size_t>(1, Policy.MinimumSignatures) ||
 			    !std::includes(Verified.begin(), Verified.end(), Policy.RequiredKeys.begin(), Policy.RequiredKeys.end()))
 			{
-				Fail("signature-trust", "artifact signatures do not satisfy the host trust policy");
+				Fail("signature-trust", AppMsg("app.signatures_fail_trust_policy", "artifact signatures do not satisfy the host trust policy"));
 			}
 			Error = {};
 			return true;
@@ -554,7 +559,7 @@ namespace VeroScript::Application
 		}
 		catch (const J::exception&)
 		{
-			Error = {"signature-format", "invalid signature record structure", {}, {}};
+			Error = {"signature-format", AppMsg("app.invalid_signature_record_structure", "invalid signature record structure"), {}, {}};
 			return false;
 		}
 	}

@@ -349,6 +349,16 @@ namespace VeroScript::Build
 			}
 		}
 
+		bool HasAllCacheableProcessors(const std::shared_ptr<const FCompileProcessorRegistry>& Registry)
+		{
+			if (!Registry) return true;
+			for (const auto& Processor : Registry->GetProcessors())
+			{
+				if (!Processor.Cacheable) return false;
+			}
+			return true;
+		}
+
 		bool HasStableCompileInputs(const FServices& Services)
 		{
 			const auto& O = Services.Compile;
@@ -411,26 +421,48 @@ namespace VeroScript::Build
 			return Snapshot.AreResolutionsCurrent();
 		}
 
-		J EncodeSnapshot(const FCompileInputSnapshot& Snapshot)
+		J EncodeSnapshot(const FCompileInputSnapshot& Snapshot, bool ProgramCacheable)
 		{
 			J Files = J::array(), Resolutions = J::array();
 			for (const auto& F : Snapshot.Files)
 			{
-				Files.push_back({F.PhysicalPath, F.Sha256, F.Size});
+				Files.push_back({F.PhysicalPath, F.Sha256, F.Size, F.PurposeMask});
 			}
 			for (const auto& R : Snapshot.Resolutions)
 			{
 				Resolutions.push_back({R.RequestedPath, R.PhysicalPath});
 			}
-			return {{"fingerprint", Snapshot.ModuleResolutionFingerprint}, {"files", Files}, {"resolutions", Resolutions}};
+			return {
+			    {"proofVersion", Snapshot.ProofVersion},
+			    {"includesGenerationPhases", Snapshot.bIncludesGenerationPhases},
+			    {"complete", Snapshot.bComplete},
+			    {"cacheable", Snapshot.bCacheable},
+			    {"programCacheable", ProgramCacheable},
+			    {"fingerprint", Snapshot.ModuleResolutionFingerprint},
+			    {"files", Files},
+			    {"resolutions", Resolutions}
+			};
 		}
 
 		std::optional<FCompileInputSnapshot> ReadSnapshot(const J& Value, const J& Inputs, const FLimits& Limits,
-		    const std::function<void()>& Check)
+		    const std::function<void()>& Check, bool bForProgramEntry = false)
 		{
 			try
 			{
+				if (!Value.is_object() ||
+				    Value.value("proofVersion", std::uint32_t{0}) != CompileInputProofVersion ||
+				    !Value.value("includesGenerationPhases", false) ||
+				    !Value.value("complete", false))
+				{
+					return std::nullopt;
+				}
+				const bool bSnapshotCacheable = Value.value("cacheable", false);
+				const bool bProgramCacheable = Value.value("programCacheable", false);
 				FCompileInputSnapshot Snapshot;
+				Snapshot.ProofVersion = CompileInputProofVersion;
+				Snapshot.bIncludesGenerationPhases = true;
+				Snapshot.bComplete = true;
+				Snapshot.bCacheable = bForProgramEntry ? bProgramCacheable : bSnapshotCacheable;
 				Snapshot.ModuleResolutionFingerprint = Value.at("fingerprint").get<std::uint64_t>();
 				const auto& Files = Value.at("files");
 				const auto& Resolutions = Value.at("resolutions");
@@ -447,7 +479,15 @@ namespace VeroScript::Build
 				for (const auto& File : Files)
 				{
 					Check();
-					FCompileFileInput Input{File.at(0).get<std::string>(), File.at(1).get<std::string>(), File.at(2).get<std::uint64_t>()};
+					if (!File.is_array() || File.size() < 4)
+					{
+						return std::nullopt;
+					}
+					FCompileFileInput Input{
+					    File.at(0).get<std::string>(),
+					    File.at(1).get<std::string>(),
+					    File.at(2).get<std::uint64_t>(),
+					    File.at(3).get<std::uint32_t>()};
 					const auto Path = PathUtil::FromUtf8(Input.PhysicalPath);
 					const auto Digest = Digests.find(PhysicalIdentity(Path));
 					if (!Path.is_absolute() || Input.Size > Limits.Content.MaxFileBytes || Input.Sha256.size() != 64 ||
@@ -467,7 +507,11 @@ namespace VeroScript::Build
 					}
 					Snapshot.Resolutions.push_back(std::move(Input));
 				}
-				Snapshot.bCacheable = true;
+				if (!Snapshot.HasGenerationPhaseProof())
+				{
+					return std::nullopt;
+				}
+				Snapshot.bCacheable = bSnapshotCacheable;
 				return Snapshot;
 			}
 			catch (const J::exception&)
@@ -608,7 +652,8 @@ namespace VeroScript::Build
 		template<typename FCompile>
 		auto Compile(const FArtifact& Entry, const J& T, const FBuildPlan::FImpl& P,
 		    const std::map<std::string, std::map<std::string, FArtifact>>& Produced,
-		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check, FCompile Invoke)
+		    std::map<std::string, std::string>& Inputs, const std::function<void()>& Check, FCompile Invoke,
+		    bool* OutProgramCacheable = nullptr)
 		{
 			auto O = P.Services.Compile;
 			if (!O.ReuseSession && P.Services.ReuseSession)
@@ -751,6 +796,11 @@ namespace VeroScript::Build
 			auto C = Invoke(Entry.Path, O);
 			if (C.bSuccess)
 			{
+				if (OutProgramCacheable)
+				{
+					*OutProgramCacheable = C.InputSnapshot && C.InputSnapshot->HasGenerationPhaseProof() &&
+					    (!C.PreparedProgram || C.PreparedProgram->IsCacheable());
+				}
 				RecordCompilationInputs(C.InputSnapshot, Inputs, P.Request.Limits, HasStableCompileInputs(P.Services));
 			}
 			return C;
@@ -866,6 +916,7 @@ namespace VeroScript::Build
 			    O.CompileProcessing.PrepareSource || O.CompileProcessing.ReadDependency || O.AnnotationProcessing.ReadDependency ||
 			    !O.CompileProcessing.InitialDependencies.empty() ||
 			    !O.SourceOverlays.empty() || !O.CompileProcessing.bCacheable ||
+			    !HasAllCacheableProcessors(O.CompileProcessing.Registry) ||
 			    (Services.Identity.empty() && (O.Bindings || O.Natives || !O.CompileProcessing.AnnotationDefinitions.empty())))
 			{
 				return false;
@@ -879,7 +930,8 @@ namespace VeroScript::Build
 			return (!E.Bindings || !Services.Identity.empty()) &&
 			    !E.ArtifactReader && !E.ArtifactDecoder &&
 			    !E.CompileProcessing.PrepareSource && !E.CompileProcessing.ReadDependency &&
-			    E.CompileProcessing.InitialDependencies.empty() && E.CompileProcessing.bCacheable;
+			    E.CompileProcessing.InitialDependencies.empty() && E.CompileProcessing.bCacheable &&
+			    HasAllCacheableProcessors(E.CompileProcessing.Registry);
 		}
 
 		J ComputeProgramCompileTarget(const J& T)
@@ -916,6 +968,7 @@ namespace VeroScript::Build
 		{
 			if (!HasVerifiableProgramCompileInputs(P.Services) || Previous.is_null() ||
 			    !Previous.value("programInputsVerifiable", false) ||
+			    !Previous.value("programCacheable", false) ||
 			    Previous.value("programCompileKey", "") != ProgramCompileKey ||
 			    !Previous.contains("compileInputs") || !Previous.contains("programEntrySha256") ||
 			    !Previous.at("programEntrySha256").is_string())
@@ -939,17 +992,25 @@ namespace VeroScript::Build
 					}
 				}
 			}
-			auto Candidate = ReadSnapshot(Previous.at("compileInputs"), Previous.at("inputs"), P.Request.Limits, Check);
-			if (!Candidate || !Candidate->bComplete)
+			auto Candidate = ReadSnapshot(Previous.at("compileInputs"), Previous.at("inputs"), P.Request.Limits, Check, true);
+			if (!Candidate || !Candidate->bComplete || !Candidate->bIncludesGenerationPhases ||
+			    Candidate->ProofVersion != CompileInputProofVersion)
 			{
 				return false;
 			}
 			// Verify every physical file read during compilation still matches its canonical digest on disk.
 			// Dual-purpose files (read by compile AND listed in archive files) automatically invalidate here.
+			// Exception (GUI-27): External .vswcss files recorded strictly with ECompileInputPurpose::Resource
+			// (not ScriptSource/ProcessorDependency/etc.) may change independently without recompiling program/entry.bin.
+			const std::uint32_t PureResourcePurpose = CompileInputPurposeMask(ECompileInputPurpose::Resource);
 			for (const auto& File : Candidate->Files)
 			{
 				Check();
 				const auto Path = PathUtil::FromUtf8(File.PhysicalPath);
+				if (File.PurposeMask == PureResourcePurpose && Path.extension() == ".vswcss")
+				{
+					continue;
+				}
 				if (!fs::exists(Path) || Fingerprint(Path, P.Request.Limits) != File.Sha256)
 				{
 					return false;
@@ -990,9 +1051,14 @@ namespace VeroScript::Build
 			{
 				return false;
 			}
-			for (const auto& File : Candidate->Files)
+			for (auto& File : Candidate->Files)
 			{
-				RecordInput(PathUtil::FromUtf8(File.PhysicalPath), File.Sha256, Inputs, P.Request.Limits);
+				const auto Path = PathUtil::FromUtf8(File.PhysicalPath);
+				if (File.PurposeMask == PureResourcePurpose && Path.extension() == ".vswcss" && fs::exists(Path))
+				{
+					File.Sha256 = Fingerprint(Path, P.Request.Limits);
+				}
+				RecordInput(Path, File.Sha256, Inputs, P.Request.Limits);
 			}
 			if (Previous.contains("writerInputs"))
 			{
@@ -1181,7 +1247,8 @@ namespace VeroScript::Build
 			}
 			else
 			{
-				auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check, VeroScriptCompile::CompileFile);
+				bool bCoreProgramCacheable = false;
+				auto Compiled = Compile(Entry, T, P, Produced, Inputs, Check, VeroScriptCompile::CompileFile, &bCoreProgramCacheable);
 				if (!Compiled.bSuccess)
 				{
 					Check();
@@ -1190,10 +1257,11 @@ namespace VeroScript::Build
 				}
 				Result.InputSnapshot = std::move(Compiled.InputSnapshot);
 				Result.ReuseStatistics = Compiled.ReuseStatistics;
-				Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->bCacheable &&
+				Cacheable = Cacheable && Result.InputSnapshot && Result.InputSnapshot->HasGenerationPhaseProof() &&
+				    (!Compiled.PreparedProgram || Compiled.PreparedProgram->IsCacheable()) &&
 				    Compiled.CompileExtensionDependencies.empty();
 				ProgramInputsVerifiable = K == "application" && HasVerifiableProgramCompileInputs(P.Services) &&
-				    Result.InputSnapshot && Result.InputSnapshot->bComplete;
+				    bCoreProgramCacheable && Compiled.CompileExtensionDependencies.empty();
 				Image = WriteModulePackage(*Compiled.Module, Options, Target, Stage, P, Inputs, WriterInputs, Check);
 				Result.ReusedProgramEntry = false;
 				Result.ProgramEmitCount = 1;
@@ -1973,6 +2041,7 @@ namespace VeroScript::Build
 				{
 					Receipt["programCompileKey"] = ProgramCompileKey;
 					Receipt["programInputsVerifiable"] = true;
+					Receipt["programCacheable"] = true;
 					if (!WriterInputs.empty())
 					{
 						Receipt["writerInputs"] = WriterInputs;
@@ -1981,7 +2050,7 @@ namespace VeroScript::Build
 				auto ReceiptText = Receipt.dump();
 				if ((Cacheable || (CompiledApp && ProgramInputsVerifiable)) && R.InputSnapshot)
 				{
-					Receipt["compileInputs"] = EncodeSnapshot(*R.InputSnapshot);
+					Receipt["compileInputs"] = EncodeSnapshot(*R.InputSnapshot, CompiledApp && ProgramInputsVerifiable);
 					auto WithSnapshot = Receipt.dump();
 					if (WithSnapshot.size() <= Limits.Content.MaxMetadataBytes)
 					{
@@ -1992,6 +2061,7 @@ namespace VeroScript::Build
 						Receipt.erase("compileInputs");
 						Receipt["cacheable"] = false;
 						Receipt["programInputsVerifiable"] = false;
+						Receipt["programCacheable"] = false;
 						ReceiptText = Receipt.dump();
 					}
 				}
@@ -2144,7 +2214,7 @@ namespace VeroScript::Build
 	    const FCompileInputSnapshot& Snapshot)
 	{
 		const auto& P = *Plan.Impl;
-		if (P.Identity != Identity || !Snapshot.bCacheable || !HasStableCompileInputs(P.Services) ||
+		if (P.Identity != Identity || !Snapshot.HasGenerationPhaseProof() || !HasStableCompileInputs(P.Services) ||
 		    !CanInspectDeclarations(P))
 		{
 			return false;

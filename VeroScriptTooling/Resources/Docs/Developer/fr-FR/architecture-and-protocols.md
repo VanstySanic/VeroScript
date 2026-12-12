@@ -121,6 +121,10 @@ Les réglages exclusivement protocole (budgets, traces, limites de résultats) c
 
 Sur Darwin, `Private/Internal/VeroScriptLspThread.h` crée les workers de protocole et d’analyse sémantique avec des piles pthread de 8 Mio. Les autres plateformes utilisent `std::thread`. Préservez join et propriété ; cette pile n’augmente pas les limites du parseur ou de l’analyse. Les flottants JSON utilisent le helper privé décrit dans [la conversion décimale Core](../../../../../VeroScript/Resources/Docs/Developer/fr-FR/architecture-and-pipeline.md#floating-formatting-support).
 
+## Partage de préparations et réutilisation incrémentale
+
+`FPreparedQuerySession` coordonne le partage des préparations en cours et terminées, la réutilisation inter-fichiers des instantanés, la validation hors verrou (`CORE-04`) et l'analyse annulable des déclarations générées entre workers LSP. Avant toute réutilisation, les dépendances disque sont validées par métadonnées et condensat de contenu afin que les réécritures à taille et heure de modification identiques invalident les résultats dépendants. Lorsqu'un répertoire de cache incrémental est configuré (`CORE-11`), `FCompileReuseSession` exploite les preuves par membre (`FSymbolProofIndex`, `CompileInputProofVersion = 2`) et les fragments `VSIC v1` avec repli silencieux en mémoire en cas d'incompatibilité, corruption, avertissement, processeur `Cacheable = false` ou répertoire non accessible en écriture.
+
 <!-- docs-navigation -->
 
 ---

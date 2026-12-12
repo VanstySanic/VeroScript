@@ -15,6 +15,21 @@ namespace VS::Gui
 	public:
 		CollectionItem()
 		{
+			Subscribe("PointerDown", [](Widget sender, Event input) -> void
+			{
+				CollectionItem item = cast<CollectionItem>(sender);
+				item.lastModifiers = input.Modifiers;
+				item.hasModifiers = true;
+			}, true);
+			Subscribe("KeyDown", [](Widget sender, Event input) -> void
+			{
+				if (input.Key == cast<int>(VS::Gui::Key::Space) || input.Key == cast<int>(VS::Gui::Key::Enter))
+				{
+					CollectionItem item = cast<CollectionItem>(sender);
+					item.lastModifiers = input.Modifiers;
+					item.hasModifiers = true;
+				}
+			}, true);
 			cast<Button>(this).AddClicked([](Button sender) -> void
 			{
 				CollectionItem item = cast<CollectionItem>(sender); VS::Gui::Internal::SelectionView view = item.selectionOwner.lock(); if (view != nullptr)
@@ -22,6 +37,13 @@ namespace VS::Gui
 					view.VsguiActivateItem(item);
 				}
 			});
+		}
+		unsigned int VsguiTakeActivationModifiers()
+		{
+			unsigned int result = hasModifiers ? lastModifiers : 0u;
+			lastModifiers = 0u;
+			hasModifiers = false;
+			return result;
 		}
 
 		@ GuiMethod bool IsSelected() const
@@ -118,6 +140,8 @@ namespace VS::Gui
 		string effectiveKey;
 		bool selected = false;
 		bool skinReady = false;
+		unsigned int lastModifiers = 0u;
+		bool hasModifiers = false;
 	};
 
 	// Shared selection bookkeeping; all scene objects remain ordinary widgets.
@@ -239,12 +263,25 @@ namespace VS::Gui
 						item.VsguiSetSelectionOwner(this, key);
 						items.push(weak<CollectionItem>(item));
 					}
-					string key = GetSelectedKey();
-					if (key != "" && !VsguiHasItemKey(key) && !IsSelectedKeyBound())
+					if (VsguiIsMultiSelect())
 					{
-						SetSelectedKey("");
+						array<string> modelKeys = GetSelectedKeys();
+						if (this.__GetNativeHandle().GetSelectedKeyCount() == 0 && len(modelKeys) > 0)
+						{
+							string primary = modelKeys[0];
+							this.__GetNativeHandle().CommitSelection(modelKeys, primary, primary);
+						}
+						VsguiReconcileMultiSelection();
 					}
-					VsguiApplySelection(GetSelectedKey());
+					else
+					{
+						string key = GetSelectedKey();
+						if (key != "" && !VsguiHasItemKey(key) && !IsSelectedKeyBound())
+						{
+							SetSelectedKey("");
+						}
+						VsguiApplySelection(GetSelectedKey());
+					}
 					VsguiItemsChanged();
 					// Only a real notification during the hook requests another
 					// refresh. A nested manual refresh or Clear(nil) remains a no-op.
@@ -276,6 +313,170 @@ namespace VS::Gui
 			@ GuiMethod string GetActualSelectedKey() const
 			{
 				return actualKey;
+			}
+			@ GuiMethod array<string> GetActualSelectedKeys() const
+			{
+				array<string> result = array<string>();
+				if (VsguiIsMultiSelect())
+				{
+					int64 count = this.__GetNativeHandle().GetSelectedKeyCount();
+					for (int64 index = 0; index < count; index++)
+					{
+						result.push(this.__GetNativeHandle().GetSelectedKeyAt(index));
+					}
+				}
+				else if (actualKey != "")
+				{
+					result.push(actualKey);
+				}
+				return result;
+			}
+			@ GuiMethod string GetFocusedKey() const
+			{
+				return VsguiIsMultiSelect() ? this.__GetNativeHandle().GetFocusedSelectionKey() : actualKey;
+			}
+			@ GuiMethod string GetAnchorKey() const
+			{
+				return VsguiIsMultiSelect() ? this.__GetNativeHandle().GetAnchorSelectionKey() : actualKey;
+			}
+			@ GuiMethod bool IsKeySelected(string key) const
+			{
+				if (key == "") return false;
+				return VsguiIsMultiSelect() ? this.__GetNativeHandle().IsKeySelected(key) : actualKey == key;
+			}
+			@ GuiMethod void SelectKeys(array<string> nextKeys)
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+				if (!VsguiIsMultiSelect())
+				{
+					Select(len(nextKeys) > 0 ? nextKeys[0] : "");
+					return;
+				}
+				array<string> logical = VsguiCollectLogicalKeys();
+				array<string> blocked = VsguiCollectNonSelectableKeys();
+				array<string> filtered = array<string>();
+				for (string k : nextKeys)
+				{
+					if (VsguiHasItemKey(k))
+					{
+						filtered.push(k);
+					}
+				}
+				string primary = len(filtered) > 0 ? filtered[0] : "";
+				if (!IsSelectedKeysBound())
+				{
+					SetSelectedKeys(filtered);
+				}
+				if (!IsSelectedKeyBound())
+				{
+					SetSelectedKey(primary);
+				}
+				this.__GetNativeHandle().CommitSelection(filtered, primary, primary);
+				this.__GetNativeHandle().ReconcileSelection(logical, blocked);
+				VsguiSyncMultiSelectionVisuals();
+				VsguiSelectedKeysChanged(GetActualSelectedKeys());
+				if (actualKey != primary)
+				{
+					actualKey = this.__GetNativeHandle().GetPrimarySelectedKey();
+					VsguiSelectionChanged(actualKey);
+				}
+			}
+			@ GuiMethod void ToggleSelection(string key)
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+				if (!VsguiIsMultiSelect())
+				{
+					Select(key);
+					return;
+				}
+				VsguiApplySelectionIntent(key, true, false);
+			}
+			@ GuiMethod void SelectRange(string fromKey, string toKey)
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+				if (!VsguiIsMultiSelect())
+				{
+					Select(toKey);
+					return;
+				}
+				if (fromKey != "" && VsguiHasItemKey(fromKey))
+				{
+					array<string> current = GetActualSelectedKeys();
+					this.__GetNativeHandle().CommitSelection(current, fromKey, fromKey);
+				}
+				VsguiApplySelectionIntent(toKey, false, true);
+			}
+			@ GuiMethod void ClearSelection()
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+				if (!VsguiIsMultiSelect())
+				{
+					Select("");
+					return;
+				}
+				array<string> empty = array<string>();
+				if (!IsSelectedKeysBound())
+				{
+					SetSelectedKeys(empty);
+				}
+				if (!IsSelectedKeyBound())
+				{
+					SetSelectedKey("");
+				}
+				bool hadAny = this.__GetNativeHandle().GetSelectedKeyCount() > 0;
+				string prevPrimary = actualKey;
+				this.__GetNativeHandle().CommitSelection(empty, "", "");
+				VsguiSyncMultiSelectionVisuals();
+				if (hadAny)
+				{
+					VsguiSelectedKeysChanged(empty);
+				}
+				if (prevPrimary != "")
+				{
+					VsguiSelectionChanged("");
+				}
+			}
+			@ GuiMethod void SelectAll()
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+				if (!VsguiIsMultiSelect()) return;
+				array<string> logical = VsguiCollectLogicalKeys();
+				array<string> blocked = VsguiCollectNonSelectableKeys();
+				map<string, bool> blockedMap = map<string, bool>();
+				for (string b : blocked)
+				{
+					blockedMap[b] = true;
+				}
+				array<string> allSelectable = array<string>();
+				for (string k : logical)
+				{
+					if (!blockedMap.has(k))
+					{
+						allSelectable.push(k);
+					}
+				}
+				string primary = len(allSelectable) > 0 ? allSelectable[0] : "";
+				string last = len(allSelectable) > 0 ? allSelectable[len(allSelectable) - 1] : "";
+				bool changed = !VsguiArraysEqual(allSelectable, GetActualSelectedKeys());
+				if (!IsSelectedKeysBound())
+				{
+					SetSelectedKeys(allSelectable);
+					this.__GetNativeHandle().CommitSelection(allSelectable, last, primary);
+					VsguiSyncMultiSelectionVisuals();
+				}
+				if (!IsSelectedKeyBound())
+				{
+					SetSelectedKey(primary);
+				}
+				if (changed)
+				{
+					VsguiSelectedKeysChanged(allSelectable);
+					if (actualKey != primary)
+					{
+						actualKey = primary;
+						VsguiSelectionChanged(primary);
+					}
+				}
 			}
 			@ GuiMethod int64 GetItemCount() const
 			{
@@ -365,10 +566,37 @@ namespace VS::Gui
 				}
 			}
 		public:
+			@ GuiMethod void BindVirtualData(fn() -> array<string> keysGetter, double rowHeight, int64 overscan, fn(string, CollectionItem) -> CollectionItem factory)
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0 && !IsDisposed(), "Invalid virtual binding mutation");
+				VS::Gui::Internal::VirtualRows::ValidateExtent(0, rowHeight, overscan);
+				boundVirtualKeysGetter = optional<fn() -> array<string>>(keysGetter);
+				boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>(factory);
+				boundVirtualRowHeight = rowHeight;
+				boundVirtualOverscan = overscan;
+				VsguiSyncBoundVirtualData();
+			}
+			void VsguiSyncBoundVirtualData()
+			{
+				if (!boundVirtualKeysGetter.has_value() || !boundVirtualFactory.has_value() || IsDisposed() || VsguiApplyingVirtualRows()) return;
+				array<string> nextKeys = boundVirtualKeysGetter.get()();
+				if (virtualRows == nullptr)
+				{
+					VsguiSetVirtualSource(nextKeys, boundVirtualRowHeight, boundVirtualFactory.get(), boundVirtualOverscan, false);
+				}
+				else if (!VsguiArraysEqual(virtualRows.GetKeys(), nextKeys))
+				{
+					virtualRows.SetKeys(nextKeys);
+					virtualRows.Update();
+					RefreshItems();
+				}
+			}
 			@ GuiMethod void ClearVirtualSource()
 			{
 				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
 				assert(!VsguiApplyingVirtualRows(), "A virtual source cannot be cleared during realization");
+				boundVirtualKeysGetter = optional<fn() -> array<string>>();
+				boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>();
 				virtualSourceRevision++;
 				if (virtualRows == nullptr) return;
 				VS::Gui::Internal::VirtualRows previous = virtualRows;
@@ -401,6 +629,62 @@ namespace VS::Gui
 				assert(virtualRows != nullptr, "No virtual row source");
 				virtualRows.Reorder(source);
 			}
+			@ GuiMethod void SetVariableVirtualSource(array<string> source, double estimatedRowHeight, fn(string, CollectionItem) -> CollectionItem factory, int64 overscan = 2)
+			{
+				VsguiSetVirtualSource(source, estimatedRowHeight, factory, overscan, false);
+				if (virtualRows != nullptr)
+				{
+					virtualRows.EnableVariableHeight();
+					virtualRows.Update();
+				}
+			}
+			@ GuiMethod void SetVariableVirtualSourceWithEstimator(array<string> source, double estimatedRowHeight, fn(string) -> double estimator, fn(string, CollectionItem) -> CollectionItem factory, int64 overscan = 2)
+			{
+				VsguiSetVirtualSource(source, estimatedRowHeight, factory, overscan, false);
+				if (virtualRows != nullptr)
+				{
+					virtualRows.EnableVariableHeightWithEstimator(estimator);
+					virtualRows.Update();
+				}
+			}
+			@ GuiMethod void SetVirtualRowMeasuredHeight(string key, double height)
+			{
+				assert(VS::Gui::PropertyEvaluation::Depth == 0 && !IsDisposed(), "Invalid virtual row height mutation");
+				assert(virtualRows != nullptr, "No virtual row source");
+				virtualRows.SetMeasuredHeight(key, height);
+			}
+			@ GuiMethod int64 GetVirtualVisibleBegin() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetVisibleBegin() : 0i64;
+			}
+			@ GuiMethod int64 GetVirtualVisibleEnd() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetVisibleEnd() : 0i64;
+			}
+			@ GuiMethod int64 GetRealizedRowCount() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetRealizedCount() : len(GetItems());
+			}
+			@ GuiMethod int64 GetVirtualOverscan() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetOverscan() : 0i64;
+			}
+			@ GuiMethod int64 GetVirtualMeasureCount() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetMeasureCount() : 0i64;
+			}
+			@ GuiMethod string GetVirtualScrollAnchorKey() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetScrollAnchorKey() : "";
+			}
+			@ GuiMethod double GetVirtualScrollAnchorOffset() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetScrollAnchorOffset() : 0.0;
+			}
+			@ GuiMethod double GetVirtualTotalHeight() const
+			{
+				return virtualRows != nullptr ? virtualRows.GetTotalHeight() : 0.0;
+			}
 			void VsguiSetSelectionModel(string key)
 			{
 				SetSelectedKey(key);
@@ -413,13 +697,43 @@ namespace VS::Gui
 		protected:
 			void VsguiSynchronizeSelection()
 			{
+				if (boundVirtualKeysGetter.has_value())
+				{
+					VsguiSyncBoundVirtualData();
+				}
 				if (IsInitialized() && itemsDirty)
 				{
 					RefreshItems();
 				}
 				VsguiSynchronizeScrolling();
-				// A bound selection remains authoritative after an input candidate.
-				VsguiApplySelection(GetSelectedKey());
+				if (VsguiIsMultiSelect())
+				{
+					this.__GetNativeHandle().SetSelectionMode(1);
+					if (IsInitialized())
+					{
+						array<string> modelKeys = GetSelectedKeys();
+						array<string> current = GetActualSelectedKeys();
+						if (IsSelectedKeysBound() || !VsguiArraysEqual(modelKeys, current))
+						{
+							string focused = this.__GetNativeHandle().GetFocusedSelectionKey();
+							string anchor = this.__GetNativeHandle().GetAnchorSelectionKey();
+							if (focused == "" && len(modelKeys) > 0) focused = modelKeys[0];
+							if (anchor == "" && len(modelKeys) > 0) anchor = modelKeys[0];
+							this.__GetNativeHandle().CommitSelection(modelKeys, focused, anchor);
+							VsguiReconcileMultiSelection();
+						}
+						else
+						{
+							VsguiSyncMultiSelectionVisuals();
+						}
+					}
+				}
+				else
+				{
+					this.__GetNativeHandle().SetSelectionMode(0);
+					// A bound selection remains authoritative after an input candidate.
+					VsguiApplySelection(GetSelectedKey());
+				}
 			}
 		public:
 			@ GuiMethod CollectionItem FindItem(string key) const
@@ -434,6 +748,18 @@ namespace VS::Gui
 				assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
 				CollectionItem item = FindItem(key);
 				assert(key == "" || VsguiHasItemKey(key), "Invalid collection selection");
+				if (VsguiIsMultiSelect())
+				{
+					if (key == "")
+					{
+						ClearSelection();
+					}
+					else
+					{
+						VsguiApplySelectionIntent(key, false, false);
+					}
+					return;
+				}
 				if (actualKey == key) return;
 				if (!IsSelectedKeyBound())
 				{
@@ -461,9 +787,19 @@ namespace VS::Gui
 			void VsguiActivateItem(CollectionItem item)
 			{
 				if (item == nullptr || item.IsDisposed() || !VS::Gui::Internal::IsInteractive(item)) return;
+				unsigned int mods = item.VsguiTakeActivationModifiers();
 				string key = item.GetEffectiveKey();
 				if (FindItem(key) != item) return;
-				Select(key);
+				if (VsguiIsMultiSelect())
+				{
+					bool toggle = ((mods & 2u) != 0u) || ((mods & 8u) != 0u);
+					bool range = (mods & 1u) != 0u;
+					VsguiApplySelectionIntent(key, toggle, range);
+				}
+				else
+				{
+					Select(key);
+				}
 				if (!IsDisposed() && !item.IsDisposed() && FindItem(key) == item)
 				{
 					VsguiItemActivated(key);
@@ -523,15 +859,188 @@ namespace VS::Gui
 			virtual void VsguiSelectionChanged(string key)
 			{
 			}
+			virtual void VsguiSelectedKeysChanged(array<string> selectedKeys)
+			{
+			}
 			virtual void VsguiItemActivated(string key)
 			{
 			}
 			virtual void VsguiItemsChanged()
 			{
 			}
+			bool VsguiIsMultiSelect() const
+			{
+				string mode = GetSelectionMode();
+				return mode == "multiple" || mode == "Multiple";
+			}
+			bool VsguiArraysEqual(array<string> a, array<string> b) const
+			{
+				if (len(a) != len(b)) return false;
+				for (int64 index = 0; index < len(a); index++)
+				{
+					if (a[index] != b[index]) return false;
+				}
+				return true;
+			}
+			array<string> VsguiCollectLogicalKeys() const
+			{
+				if (virtualRows != nullptr)
+				{
+					return virtualRows.GetKeys();
+				}
+				array<string> logical = array<string>();
+				for (CollectionItem item : GetItems())
+				{
+					logical.push(item.GetEffectiveKey());
+				}
+				return logical;
+			}
+			array<string> VsguiCollectNonSelectableKeys() const
+			{
+				array<string> blocked = array<string>();
+				for (CollectionItem item : GetItems())
+				{
+					if (!VS::Gui::Internal::IsInteractive(item))
+					{
+						blocked.push(item.GetEffectiveKey());
+					}
+				}
+				return blocked;
+			}
+			void VsguiSyncMultiSelectionVisuals()
+			{
+				for (CollectionItem item : GetItems())
+				{
+					bool isSel = this.__GetNativeHandle().IsKeySelected(item.GetEffectiveKey());
+					item.VsguiSetSelected(this, isSel);
+				}
+				actualKey = this.__GetNativeHandle().GetPrimarySelectedKey();
+				selected = weak<CollectionItem>(FindItem(actualKey));
+			}
+			void VsguiReconcileMultiSelection()
+			{
+				array<string> logical = VsguiCollectLogicalKeys();
+				array<string> blocked = VsguiCollectNonSelectableKeys();
+				string prevPrimary = actualKey;
+				bool changed = this.__GetNativeHandle().ReconcileSelection(logical, blocked);
+				array<string> nextKeys = GetActualSelectedKeys();
+				string nextPrimary = this.__GetNativeHandle().GetPrimarySelectedKey();
+				if (!IsSelectedKeysBound() && !VsguiArraysEqual(GetSelectedKeys(), nextKeys))
+				{
+					SetSelectedKeys(nextKeys);
+				}
+				if (!IsSelectedKeyBound() && GetSelectedKey() != nextPrimary)
+				{
+					SetSelectedKey(nextPrimary);
+				}
+				VsguiSyncMultiSelectionVisuals();
+				if (changed && !refreshing)
+				{
+					VsguiSelectedKeysChanged(nextKeys);
+					if (prevPrimary != nextPrimary)
+					{
+						VsguiSelectionChanged(nextPrimary);
+					}
+				}
+			}
+			void VsguiApplySelectionIntent(string targetKey, bool toggle, bool range)
+			{
+				array<string> logical = VsguiCollectLogicalKeys();
+				array<string> blocked = VsguiCollectNonSelectableKeys();
+				bool changed = this.__GetNativeHandle().ComputeSelectionCandidate(targetKey, toggle, range, logical, blocked);
+				if (!changed) return;
+				array<string> candidate = array<string>();
+				int64 count = this.__GetNativeHandle().GetCandidateKeyCount();
+				for (int64 index = 0; index < count; index++)
+				{
+					candidate.push(this.__GetNativeHandle().GetCandidateKeyAt(index));
+				}
+				string candidateFocus = this.__GetNativeHandle().GetCandidateFocusedKey();
+				string candidateAnchor = this.__GetNativeHandle().GetCandidateAnchorKey();
+				string candidatePrimary = len(candidate) > 0 ? candidate[0] : "";
+				string prevPrimary = actualKey;
+				if (!IsSelectedKeysBound())
+				{
+					SetSelectedKeys(candidate);
+					this.__GetNativeHandle().CommitSelection(candidate, candidateFocus, candidateAnchor);
+					if (!IsSelectedKeyBound())
+					{
+						SetSelectedKey(candidatePrimary);
+					}
+					VsguiSyncMultiSelectionVisuals();
+				}
+				VsguiSelectedKeysChanged(candidate);
+				if (prevPrimary != candidatePrimary)
+				{
+					VsguiSelectionChanged(candidatePrimary);
+				}
+			}
+			void OnSelectionModeChanged()
+			{
+				if (!IsInitialized())
+				{
+					this.__GetNativeHandle().SetSelectionMode(VsguiIsMultiSelect() ? 1 : 0);
+					return;
+				}
+				if (VsguiIsMultiSelect())
+				{
+					this.__GetNativeHandle().SetSelectionMode(1);
+					array<string> initKeys = GetSelectedKeys();
+					if (len(initKeys) == 0 && actualKey != "")
+					{
+						initKeys.push(actualKey);
+					}
+					string primary = len(initKeys) > 0 ? initKeys[0] : "";
+					this.__GetNativeHandle().CommitSelection(initKeys, primary, primary);
+					VsguiReconcileMultiSelection();
+				}
+				else
+				{
+					string primary = this.__GetNativeHandle().GetPrimarySelectedKey();
+					this.__GetNativeHandle().SetSelectionMode(0);
+					if (primary == "") primary = GetSelectedKey();
+					array<string> single = array<string>();
+					if (primary != "" && VsguiHasItemKey(primary))
+					{
+						single.push(primary);
+					}
+					else
+					{
+						primary = "";
+					}
+					this.__GetNativeHandle().CommitSelection(single, primary, primary);
+					if (!IsSelectedKeyBound())
+					{
+						SetSelectedKey(primary);
+					}
+					if (!IsSelectedKeysBound())
+					{
+						SetSelectedKeys(single);
+					}
+					for (CollectionItem item : GetItems())
+					{
+						item.VsguiSetSelected(this, item.GetEffectiveKey() == primary);
+					}
+					VsguiApplySelection(primary);
+				}
+			}
+			void OnSelectedKeysChanged()
+			{
+				if (!VsguiIsMultiSelect() || !IsInitialized()) return;
+				array<string> modelKeys = GetSelectedKeys();
+				string focused = this.__GetNativeHandle().GetFocusedSelectionKey();
+				string anchor = this.__GetNativeHandle().GetAnchorSelectionKey();
+				if (focused == "" && len(modelKeys) > 0) focused = modelKeys[0];
+				if (anchor == "" && len(modelKeys) > 0) anchor = modelKeys[0];
+				this.__GetNativeHandle().CommitSelection(modelKeys, focused, anchor);
+				VsguiReconcileMultiSelection();
+			}
 			void OnSelectedKeyChanged()
 			{
-				VsguiApplySelection(GetSelectedKey());
+				if (!VsguiIsMultiSelect())
+				{
+					VsguiApplySelection(GetSelectedKey());
+				}
 			}
 
 			void VsguiApplySelection(string key)
@@ -566,16 +1075,39 @@ namespace VS::Gui
 				SelectionView nearest = VS::Gui::Internal::FindAncestorOrSelf<SelectionView>(input.Target);
 				if (nearest != this) return;
 				int key = input.Key;
+				bool multi = VsguiIsMultiSelect();
+				bool shiftMod = (input.Modifiers & 1u) != 0u;
+				bool primaryMod = ((input.Modifiers & 2u) != 0u) || ((input.Modifiers & 8u) != 0u);
+				if (multi && primaryMod && key == 65)
+				{
+					SelectAll();
+					input.PreventDefault();
+					input.StopPropagation();
+					return;
+				}
 				if (virtualRows != nullptr)
 				{
 					if (key == cast<int>(Key::Enter) || key == cast<int>(Key::Space))
 					{
+						if (multi && key == cast<int>(Key::Space) && primaryMod)
+						{
+							string focusKey = GetFocusedKey();
+							if (focusKey == "") focusKey = actualKey;
+							if (focusKey != "" && virtualRows.Has(focusKey))
+							{
+								VsguiApplySelectionIntent(focusKey, true, false);
+							}
+							input.PreventDefault();
+							input.StopPropagation();
+							return;
+						}
 						// A focused row keeps Button's key-down/key-up activation,
 						// including its Clicked handlers and collection selection.
 						CollectionItem target = VS::Gui::Internal::FindAncestorOrSelf<CollectionItem>(input.Target);
 						if (target != nullptr && FindItem(target.GetEffectiveKey()) == target) return;
 						VS::Gui::Internal::VirtualRows source = virtualRows;
-						string selectedKey = actualKey;
+						string selectedKey = multi ? GetFocusedKey() : actualKey;
+						if (selectedKey == "") selectedKey = actualKey;
 						if (FindItem(selectedKey) == nullptr && source.Has(selectedKey))
 						{
 							source.ScrollToIndex(source.IndexOf(selectedKey), true);
@@ -584,13 +1116,13 @@ namespace VS::Gui
 								source.Update();
 							}
 						}
-						if (IsDisposed() || virtualRows != source || actualKey != selectedKey)
+						if (IsDisposed() || virtualRows != source)
 						{
 							input.PreventDefault();
 							input.StopPropagation();
 							return;
 						}
-						CollectionItem selected = FindItem(actualKey);
+						CollectionItem selected = FindItem(selectedKey);
 						if (selected != nullptr && VS::Gui::Internal::IsInteractive(selected))
 						{
 							selected.Click();
@@ -599,7 +1131,9 @@ namespace VS::Gui
 						input.StopPropagation();
 						return;
 					}
-					int64 index = virtualRows.IndexOf(actualKey);
+					string navKey = multi ? GetFocusedKey() : actualKey;
+					if (navKey == "") navKey = actualKey;
+					int64 index = virtualRows.IndexOf(navKey);
 					if (key == cast<int>(Key::Home))
 					{
 						index = 0;
@@ -635,7 +1169,19 @@ namespace VS::Gui
 							}
 							if (item != nullptr && VS::Gui::Internal::IsInteractive(item))
 							{
-								Select(selectedKey);
+								if (multi && primaryMod && !shiftMod)
+								{
+									array<string> cur = GetActualSelectedKeys();
+									this.__GetNativeHandle().CommitSelection(cur, selectedKey, GetAnchorKey());
+								}
+								else if (multi)
+								{
+									VsguiApplySelectionIntent(selectedKey, primaryMod, shiftMod);
+								}
+								else
+								{
+									Select(selectedKey);
+								}
 								if (!IsDisposed() && virtualRows == source && source.Has(selectedKey))
 								{
 									source.ScrollToIndex(source.IndexOf(selectedKey), true);
@@ -652,7 +1198,16 @@ namespace VS::Gui
 				CollectionItem current = VS::Gui::Internal::FindAncestorOrSelf<CollectionItem>(input.Target);
 				if (current == nullptr)
 				{
-					current = FindItem(actualKey);
+					string focusKey = multi ? GetFocusedKey() : actualKey;
+					if (focusKey == "") focusKey = actualKey;
+					current = FindItem(focusKey);
+				}
+				if (multi && primaryMod && key == cast<int>(VS::Gui::Key::Space) && current != nullptr)
+				{
+					VsguiApplySelectionIntent(current.GetEffectiveKey(), true, false);
+					input.PreventDefault();
+					input.StopPropagation();
+					return;
 				}
 				if (current != nullptr && (key == cast<int>(VS::Gui::Key::Left) || key == cast<int>(VS::Gui::Key::Right)) && current.VsguiNavigate(cast<VS::Gui::Key>(key)))
 				{
@@ -705,7 +1260,19 @@ namespace VS::Gui
 				}
 				if (!IsDisposed() && !item.IsDisposed() && FindItem(selectedKey) == item)
 				{
-					Select(selectedKey);
+					if (multi && primaryMod && !shiftMod)
+					{
+						array<string> cur = GetActualSelectedKeys();
+						this.__GetNativeHandle().CommitSelection(cur, selectedKey, GetAnchorKey());
+					}
+					else if (multi)
+					{
+						VsguiApplySelectionIntent(selectedKey, primaryMod, shiftMod);
+					}
+					else
+					{
+						Select(selectedKey);
+					}
 				}
 				input.PreventDefault();
 				input.StopPropagation();
@@ -714,6 +1281,8 @@ namespace VS::Gui
 			VS::Gui::Internal::ContentHost content;
 		private:
 			@ GuiProperty(Mark = "selected-key") std::attribute<string> SelectedKey = std::attribute<string>("");
+			@ GuiProperty(Mark = "selection-mode") std::attribute<string> SelectionMode = std::attribute<string>("single");
+			@ GuiProperty(Mark = "selected-keys") std::attribute<array<string>> SelectedKeys = std::attribute<array<string>>(array<string>());
 			array<weak<CollectionItem>> items;
 			map<string, weak<CollectionItem>> keys;
 			weak<CollectionItem> selected;
@@ -722,6 +1291,10 @@ namespace VS::Gui
 			bool itemsDirty = true;
 			int64 virtualSourceRevision = 0;
 			VS::Gui::Internal::VirtualRows virtualRows;
+			optional<fn() -> array<string>> boundVirtualKeysGetter = optional<fn() -> array<string>>();
+			optional<fn(string, CollectionItem) -> CollectionItem> boundVirtualFactory = optional<fn(string, CollectionItem) -> CollectionItem>();
+			double boundVirtualRowHeight = 28.0;
+			int64 boundVirtualOverscan = 2i64;
 		};
 	}
 
@@ -837,6 +1410,10 @@ namespace VS::Gui
 		{
 			SelectionChanged.broadcast(this, key);
 		}
+		void VsguiSelectedKeysChanged(array<string> selectedKeys) override
+		{
+			SelectedKeysChanged.broadcast(this, selectedKeys);
+		}
 		void VsguiItemActivated(string key) override
 		{
 			ItemActivated.broadcast(this, key);
@@ -845,6 +1422,7 @@ namespace VS::Gui
 		weak<VS::Gui::Internal::VirtualListData> virtualData;
 		bool virtualDefaults = false;
 		@ GuiEvent(Mark = "selection-changed") std::multicast_delegate<VS::Gui::ListView, string> SelectionChanged = std::multicast_delegate<VS::Gui::ListView, string>();
+		@ GuiEvent(Mark = "selected-keys-changed") std::multicast_delegate<VS::Gui::ListView, array<string>> SelectedKeysChanged = std::multicast_delegate<VS::Gui::ListView, array<string>>();
 		@ GuiEvent(Mark = "item-activated") std::multicast_delegate<VS::Gui::ListView, string> ItemActivated = std::multicast_delegate<VS::Gui::ListView, string>();
 	};
 
@@ -890,6 +1468,15 @@ namespace VS::Gui
 		@ GuiMethod void RequestExpanded(bool value)
 		{
 			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (virtualTreeMode)
+			{
+				TreeView ownerTree = virtualTreeOwner.lock();
+				if (ownerTree != nullptr && !ownerTree.IsDisposed())
+				{
+					ownerTree.SetNodeExpanded(virtualNodeKey, value);
+				}
+				return;
+			}
 			if (actualExpanded == value) return;
 			if (!IsExpandedBound())
 			{
@@ -900,10 +1487,30 @@ namespace VS::Gui
 			branch.__GetNativeHandle().SetContentVisible(value);
 			SetClass("gui-expanded", value);
 			this.__GetNativeHandle().ConfigureItem(IsSelected(), VsguiExpandable(), value, GetSelectionColor(), true);
+			if (!value)
+			{
+				VsguiNotifyItemsChanged();
+			}
 			ExpandedChanged.broadcast(this, value);
+		}
+		void VsguiBindVirtualTreeNode(TreeView tree, string nodeKey, bool hasChildren, bool expanded, int64 depth)
+		{
+			virtualTreeMode = true;
+			virtualTreeOwner = weak<TreeView>(tree);
+			virtualNodeKey = nodeKey;
+			virtualHasChildren = hasChildren;
+			actualExpanded = expanded;
+			if (!IsExpandedBound())
+			{
+				SetExpanded(expanded);
+			}
+			SetClass("gui-expanded", expanded);
+			SetPadding(Insets(2, 4, 2, 4 + cast<double>(depth) * 16.0));
+			this.__GetNativeHandle().ConfigureItem(IsSelected(), hasChildren, expanded, GetSelectionColor(), true);
 		}
 		bool VsguiExpandable() const override
 		{
+			if (virtualTreeMode) return virtualHasChildren;
 			return len(branch.GetChildren()) != 0;
 		}
 		bool VsguiHasIndicator() const override
@@ -987,21 +1594,191 @@ namespace VS::Gui
 		VS::Gui::Internal::ContentHost branch;
 		bool actualExpanded = true;
 		bool pendingExpansion = true;
+		bool virtualTreeMode = false;
+		weak<TreeView> virtualTreeOwner;
+		string virtualNodeKey = "";
+		bool virtualHasChildren = false;
 	};
+
+	export struct VirtualTreeNode
+	{
+		string Key = "";
+		string ParentKey = "";
+		string Text = "";
+		bool Expanded = true;
+		bool Selectable = true;
+	};
+
+	namespace Internal
+	{
+		export class VirtualTreeData
+		{
+		public:
+			array<string> RootKeys;
+			map<string, array<string>> Children;
+			map<string, string> Labels;
+			map<string, bool> Expanded;
+			map<string, bool> Selectable;
+			map<string, int64> Depths;
+			array<string> VisibleKeys;
+		};
+	}
 
 	@ GuiWidget(Mark = "tree-view") export class TreeView : public VS::Gui::Internal::SelectionView
 	{
+	public:
+		@ GuiMethod void SetVirtualTree(array<VirtualTreeNode> nodes, double rowHeight = 28, int64 overscan = 2, bool variableHeight = false)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0 && !IsDisposed() && !VsguiApplyingVirtualRows(), "Invalid virtual tree mutation");
+			VS::Gui::Internal::VirtualTreeData data = VS::Gui::Internal::VirtualTreeData();
+			map<string, bool> seen = map<string, bool>();
+			for (VirtualTreeNode node : nodes)
+			{
+				assert(node.Key != "" && !seen.has(node.Key), "Virtual tree keys must be nonempty and unique");
+				seen[node.Key] = true;
+				data.Labels[node.Key] = node.Text;
+				data.Expanded[node.Key] = node.Expanded;
+				data.Selectable[node.Key] = node.Selectable;
+				data.Children[node.Key] = array<string>();
+			}
+			for (VirtualTreeNode node : nodes)
+			{
+				if (node.ParentKey == "")
+				{
+					data.RootKeys.push(node.Key);
+				}
+				else
+				{
+					assert(seen.has(node.ParentKey), "Unknown parent key in virtual tree: " + node.ParentKey);
+					data.Children[node.ParentKey].push(node.Key);
+				}
+			}
+			VsguiFlattenVirtualTree(data);
+			virtualTreeData = data;
+			weak<TreeView> selfWeak = weak<TreeView>(this);
+			VsguiSetVirtualSource(data.VisibleKeys, rowHeight, [selfWeak, data](string key, CollectionItem previous) mutable -> CollectionItem
+			{
+				TreeItem item = nullptr;
+				if (previous != nullptr)
+				{
+					item = cast<TreeItem>(previous);
+				}
+				else
+				{
+					item = TreeItem::Create();
+				}
+				TreeView ownerTree = selfWeak.lock();
+				bool hasChildren = data.Children.has(key) && len(data.Children[key]) > 0;
+				bool expanded = data.Expanded.has(key) && data.Expanded[key];
+				int64 depth = data.Depths.has(key) ? data.Depths[key] : 0i64;
+				item.SetText(data.Labels.has(key) ? data.Labels[key] : key);
+				item.SetEnabled(!data.Selectable.has(key) || data.Selectable[key]);
+				if (ownerTree != nullptr)
+				{
+					item.VsguiBindVirtualTreeNode(ownerTree, key, hasChildren, expanded, depth);
+				}
+				return item;
+			}, overscan, true);
+			if (variableHeight && VsguiGetVirtualRows() != nullptr)
+			{
+				VsguiGetVirtualRows().EnableVariableHeight();
+				VsguiGetVirtualRows().Update();
+			}
+		}
+		@ GuiMethod void SetNodeExpanded(string key, bool expanded)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0 && !IsDisposed(), "Invalid virtual tree mutation");
+			if (virtualTreeData == nullptr || !virtualTreeData.Expanded.has(key)) return;
+			if (virtualTreeData.Expanded[key] == expanded) return;
+			virtualTreeData.Expanded[key] = expanded;
+			VsguiFlattenVirtualTree(virtualTreeData);
+			if (VsguiGetVirtualRows() != nullptr)
+			{
+				VsguiGetVirtualRows().SetKeys(virtualTreeData.VisibleKeys);
+				VsguiGetVirtualRows().Update();
+			}
+			RefreshItems();
+			NodeExpandedChanged.broadcast(this, key, expanded);
+		}
+		@ GuiMethod void ToggleNodeExpanded(string key)
+		{
+			if (virtualTreeData == nullptr || !virtualTreeData.Expanded.has(key)) return;
+			SetNodeExpanded(key, !virtualTreeData.Expanded[key]);
+		}
+		@ GuiMethod bool IsNodeExpanded(string key) const
+		{
+			return virtualTreeData != nullptr && virtualTreeData.Expanded.has(key) && virtualTreeData.Expanded[key];
+		}
+		@ GuiMethod int64 GetVisibleNodeCount() const
+		{
+			return virtualTreeData != nullptr ? len(virtualTreeData.VisibleKeys) : len(GetItems());
+		}
+		@ GuiMethod array<string> GetVisibleNodeKeys() const
+		{
+			if (virtualTreeData != nullptr)
+			{
+				array<string> copy = array<string>();
+				for (string k : virtualTreeData.VisibleKeys) copy.push(k);
+				return copy;
+			}
+			return VsguiCollectLogicalKeys();
+		}
 	protected:
+		bool VsguiSupportsVirtualRows() const override
+		{
+			return true;
+		}
+		bool VsguiAcceptVirtualRow(CollectionItem row) const override
+		{
+			return try_cast<TreeItem>(row).has_value();
+		}
 		void VsguiSelectionChanged(string key) override
 		{
 			SelectionChanged.broadcast(this, key);
+		}
+		void VsguiSelectedKeysChanged(array<string> selectedKeys) override
+		{
+			SelectedKeysChanged.broadcast(this, selectedKeys);
 		}
 		void VsguiItemActivated(string key) override
 		{
 			ItemActivated.broadcast(this, key);
 		}
 	private:
+		void VsguiFlattenVirtualTree(VS::Gui::Internal::VirtualTreeData data)
+		{
+			array<string> result = array<string>();
+			array<string> stackKeys = array<string>();
+			array<int64> stackDepths = array<int64>();
+			for (int64 i = len(data.RootKeys); i > 0; i--)
+			{
+				stackKeys.push(data.RootKeys[i - 1]);
+				stackDepths.push(0i64);
+			}
+			while (len(stackKeys) > 0)
+			{
+				string k = stackKeys[len(stackKeys) - 1];
+				int64 d = stackDepths[len(stackDepths) - 1];
+				stackKeys.remove_at(len(stackKeys) - 1);
+				stackDepths.remove_at(len(stackDepths) - 1);
+				data.Depths[k] = d;
+				result.push(k);
+				if (data.Expanded.has(k) && data.Expanded[k] && data.Children.has(k))
+				{
+					array<string> kids = data.Children[k];
+					for (int64 i = len(kids); i > 0; i--)
+					{
+						stackKeys.push(kids[i - 1]);
+						stackDepths.push(d + 1);
+					}
+				}
+			}
+			data.VisibleKeys = result;
+		}
+		VS::Gui::Internal::VirtualTreeData virtualTreeData;
 		@ GuiEvent(Mark = "selection-changed") std::multicast_delegate<VS::Gui::TreeView, string> SelectionChanged = std::multicast_delegate<VS::Gui::TreeView, string>();
+		@ GuiEvent(Mark = "selected-keys-changed") std::multicast_delegate<VS::Gui::TreeView, array<string>> SelectedKeysChanged = std::multicast_delegate<VS::Gui::TreeView, array<string>>();
 		@ GuiEvent(Mark = "item-activated") std::multicast_delegate<VS::Gui::TreeView, string> ItemActivated = std::multicast_delegate<VS::Gui::TreeView, string>();
+		@ GuiEvent(Mark = "node-expanded-changed") std::multicast_delegate<VS::Gui::TreeView, string, bool> NodeExpandedChanged = std::multicast_delegate<VS::Gui::TreeView, string, bool>();
 	};
 }

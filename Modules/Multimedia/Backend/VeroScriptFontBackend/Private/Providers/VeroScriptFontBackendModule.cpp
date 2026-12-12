@@ -179,6 +179,10 @@ namespace VeroScript::FontBackend
 		}
 	} // namespace
 } // namespace VeroScript::FontBackend
+#ifndef VEROSCRIPT_FONT_BACKEND_MODULE_VERSION
+#define VEROSCRIPT_FONT_BACKEND_MODULE_VERSION "0.6.1"
+#endif
+
 extern "C" VEROSCRIPT_FONT_BACKEND_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL
 veroscript_font_backend_query(std::uint32_t Version, std::uint32_t Size, void *Output)
 {
@@ -200,7 +204,9 @@ veroscript_font_backend_query(std::uint32_t Version, std::uint32_t Size, void *O
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-font-backend", sizeof("veroscript-font-backend"));
-		std::memcpy(Descriptor.Version, "0.5.1", sizeof("0.5.1"));
+		static_assert(sizeof(VEROSCRIPT_FONT_BACKEND_MODULE_VERSION) <= sizeof(Descriptor.Version),
+			"FontBackend module version exceeds descriptor capacity");
+		std::memcpy(Descriptor.Version, VEROSCRIPT_FONT_BACKEND_MODULE_VERSION, sizeof(VEROSCRIPT_FONT_BACKEND_MODULE_VERSION));
 		Descriptor.Roles =
 		    NativeExtensionRole(ENativeExtensionRole::Provider) | NativeExtensionRole(ENativeExtensionRole::Bindings);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;

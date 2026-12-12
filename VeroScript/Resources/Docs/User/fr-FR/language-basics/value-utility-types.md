@@ -144,7 +144,7 @@ Ne considérez pas un `pair` renvoyé par `entries()` comme une référence vers
 
 ## Nommage et compatibilité
 
-`optional`, `readonly`, `weak` et les types d’information de réflexion sont des noms de types intégrés strictement réservés. Un script ne peut pas les redéclarer.
+`optional`, `weak`, `shared` et les types d’information de réflexion sont des noms de types intégrés strictement réservés qu’un script ne peut pas redéclarer. `readonly` reste également réservé uniquement pour émettre un diagnostic de migration après la suppression de `readonly<T>`.
 
 `pair<T, U>` et `handle<T>` sont des génériques intégrés souples. Le compilateur fournit `pair` avec deux paramètres et `handle` avec un paramètre uniquement lorsqu’aucune déclaration utilisateur de même nom et de même arité générique n’existe. Un `pair` ou `handle` non générique, ou une déclaration d’une autre arité, peut coexister avec la forme générique souple correspondante.
 
@@ -159,12 +159,13 @@ Les alias de l’espace de noms standard sont `std::optional`, `std::weak`, `std
 
 Pour un objet script, le début de la destruction termine sa durée de vie faible : lock() renvoie null et expired() renvoie true pendant et après la destruction. Faire échapper this depuis le destructeur ne réactive pas l’objet ; les accès ultérieurs aux champs et méthodes sont refusés. Les objets hôtes conservent leur contrat de durée de vie.
 
-## Règles de propriété et `const` (0.5.1)
+## Règles de propriété et `const`
 
 - `shared<T>` et `handle<T>` exigent une construction explicite (`shared<T>(value)` / `handle<T>(...)`).
 - `get()` renvoie une vraie référence vers le `struct` encapsulé et `handle<T>` / `shared<T>` transfèrent directement les appels de méthodes.
+- Un `const` externe sur une enveloppe (`const shared<C>`, `const optional<T>`, `const weak<T>`) verrouille l’emplacement de l’enveloppe elle-même (interdisant réaffectation et `reset()`), tandis qu’un `const` interne (`shared<const C>`, `weak<const C>`) rend la cible en lecture seule via cette enveloppe.
 - `weak<C>` s'élargit vers `weak<const C>`, et `reset()` est interdit sur les emplacements `const optional<T>` et `const weak<T>`.
-- `readonly<T>` est supprimé ; utilisez `const` à deux niveaux (`const T` / `weak<const C>`).
+- `readonly<T>` est supprimé ; utilisez `const` à deux niveaux (`const C`, `C const`, `const C const`, `shared<const C>`, `weak<const C>`).
 
 <!-- docs-navigation -->
 

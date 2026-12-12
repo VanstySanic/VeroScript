@@ -106,6 +106,24 @@ Core 바인딩 카탈로그 JSON과 Tooling LSP/DAP JSON도 같은 변환을 사
 
 `Shared/Private/VeroScriptFloatFormatting.h`는 패키지 매크로 직렬화, 애플리케이션 i18n, Tooling JSON, Json, GUI 숫자 컨트롤에 `ToCharsDecimal`과 `ToCharsGeneral`을 제공합니다. 부동소수점 `std::to_chars` 오버로드가 있으면 사용하며, 호환 경로는 C 숫자 로캘과 원래 float/double 폭으로 왕복 변환 가능한 표기를 고르고 호출자의 errno와 반올림 상태를 복원합니다. 공개 SDK API가 아닌 내부 구현 지원입니다. Core/대상 AOT, Json 바인딩, GUI 컴파일 지문과 소스 배포에 포함하고 charconv와 별도로 대체 경로를 검증하세요.
 
+## 확정 대입 CFG 및 2단계 `const`
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp`는 명시적 타입의 지연 가변 지역 변수에 대해 전체 CFG 분석을 수행합니다. 오버로드 연산자 예외 간선, 선언 순서 기반 타입 지정 `catch`, 중첩 `try`/`finally` 초기화 경로, 역방향 `goto` 체인을 모델링합니다. 지연 구조체 지역 변수의 첫 완전 대입은 생성으로 낮추어지며 이후 대입은 대입 연산자를 사용합니다. 회귀 테스트는 `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp`에 있습니다.
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp`는 일반 클래스/인터페이스 핸들(`const C`, `C const`, `const C const`)과 래퍼 값 타입(`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`)을 분리하여 처리합니다. `readonly<T>`는 마이그레이션 진단을 출력하기 위해서만 `Private/VeroScriptParser.cpp`에 유지됩니다.
+
+## 증분 재사용, 병렬 컴파일 및 `VSIC v1` 디스크 캐시
+
+- **3단계 증명 및 멤버 단위 의존성 그래프(`CORE-03..10`)**: `FCompileReuseSession`은 `Types`/`Members`/`Bodies`(`CompileInputProofVersion = 2`)와 `FSymbolProofIndex`를 추적하여 메모리 레이아웃에 영향을 주는 멤버와 미참조 비가상 메서드를 구분하며, `BytecodeRemap::RemapCode`로 재배치 가능 함수를 재생합니다.
+- **말단 추가 전용 `FCompileOptions` 필드**: `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, `IncrementalCacheMaxBytes`(기본 64 MiB)는 기본값과 함께 구조체 끝에 추가되어 집계 초기화와 C Interop ABI `0x102`를 유지합니다.
+- **제어된 병렬 컴파일(`CORE-09`)**: `FCompileThreadArena`와 `ResolveEffectiveCompileThreads`(기본 `<= min(75% cores, 8)`, `<= 1` 또는 WASM은 오버헤드 없는 단일 스레드 경로)가 독립 소스의 어휘/구문 분석, 증명 사전 계산 및 함수별 최적화를 병렬화하면서도 100% 결정론적 바이트코드와 진단 순서를 보장합니다.
+- **영구 디스크 증분 캐시(`CORE-11`)**: 모듈별 샤드 `mod_<sha256_24>.vsic`(`Magic="VSIC"`, `FormatVersion=1`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, SHA-256 페이로드 다이제스트, 원시 포인터 없는 `FRelocatableFunctionRecord`, 임시 파일 원자적 이름 변경 쓰기, 수정 시각 기반 용량 축출)는 계약/버전 불일치, 손상, `Cacheable=false` 프로세서, 경고 발생 또는 쓰기 불가 디렉터리 시 조용히 메모리 내 컴파일로 폴백합니다. 동결된 `VSBC`, `.vsapp`/`.vslib`, C Interop ABI `0x102`는 변경하지 않습니다.
+- **`Declarations` 모드 지연 함수 본문(`CORE-12`)**: `EDeclarationInspectionMode::Declarations`에서만 비필수 함수 본문 생성을 생략하며 `FullCompile` 진단을 약화시키지 않습니다.
+
+## AsmJit 핫패스 경계(`JIT-01`)
+
+`Modules/Execution/VeroScriptAsmJit`이 활성화된 대상에만 적용됩니다. 스칼라 인수(`int`/`uint`/`int64`/`uint64`/`float`/`double`) 동적 다형 디스패치 고속 경로, 런타임 타입 인덱스 `FDirectI32TransformMethodCache`, 동일 인덱스 간접 배열 접근의 중복 경계/타입/나머지 검사 제거를 수행하며 할당, 예외, 거버넌스 및 핫 리로드 의미론을 유지합니다.
+
 <!-- docs-navigation -->
 
 ---

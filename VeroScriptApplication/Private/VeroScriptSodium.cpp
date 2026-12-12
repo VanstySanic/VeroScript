@@ -3,6 +3,7 @@
 
 #include "VeroScriptProtection.h"
 #include "ApplicationInternal.h"
+#include "VeroScriptLocale.h"
 
 #include <limits>
 
@@ -19,6 +20,10 @@ namespace VeroScript::Application
 {
 	namespace
 	{
+		std::string AppMsg(std::string_view Id, std::string_view Fallback)
+		{
+			return Locale::FormatDiagnosticMessage(Id, {}, Fallback);
+		}
 		class FSodium final : public ICryptoProvider
 		{
 		public:
@@ -37,7 +42,7 @@ namespace VeroScript::Application
 			{
 				if (Key.size() != 32 || Nonce.size() != 24 || Plain.size() > std::numeric_limits<std::size_t>::max() - 16)
 				{
-					Error = "invalid XChaCha20-Poly1305 key, nonce or message size";
+					Error = AppMsg("app.crypto_invalid_aead_encrypt_size", "invalid XChaCha20-Poly1305 key, nonce or message size");
 					return false;
 				}
 				Out.resize(Plain.size() + 16);
@@ -46,7 +51,7 @@ namespace VeroScript::Application
 					nullptr, Nonce.data(), Key.data()) != 0 || Length != Out.size())
 				{
 					Out.clear();
-					Error = "XChaCha20-Poly1305 encryption failed";
+					Error = AppMsg("app.crypto_aead_encrypt_failed", "XChaCha20-Poly1305 encryption failed");
 					return false;
 				}
 				return true;
@@ -57,7 +62,7 @@ namespace VeroScript::Application
 			{
 				if (Key.size() != 32 || Nonce.size() != 24 || Cipher.size() < 16)
 				{
-					Error = "invalid XChaCha20-Poly1305 key, nonce or ciphertext size";
+					Error = AppMsg("app.crypto_invalid_aead_decrypt_size", "invalid XChaCha20-Poly1305 key, nonce or ciphertext size");
 					return false;
 				}
 				Out.resize(Cipher.size() - 16);
@@ -70,7 +75,7 @@ namespace VeroScript::Application
 						Zero(Out.data(), Out.size());
 					}
 					Out.clear();
-					Error = "protected artifact authentication failed";
+					Error = AppMsg("app.protected_authentication_failed", "protected artifact authentication failed");
 					return false;
 				}
 				return true;
@@ -80,7 +85,7 @@ namespace VeroScript::Application
 			{
 				if (Key.size() != 64)
 				{
-					Error = "Ed25519 requires a 64-byte secret key";
+					Error = AppMsg("app.crypto_ed25519_key_size", "Ed25519 requires a 64-byte secret key");
 					return false;
 				}
 				Signature.resize(64);
@@ -88,7 +93,7 @@ namespace VeroScript::Application
 				if (SignDetached(Signature.data(), &Length, Message.data(), Message.size(), Key.data()) != 0 || Length != 64)
 				{
 					Signature.clear();
-					Error = "Ed25519 signing failed";
+					Error = AppMsg("app.crypto_ed25519_sign_failed", "Ed25519 signing failed");
 					return false;
 				}
 				return true;
@@ -99,7 +104,7 @@ namespace VeroScript::Application
 				if (Key.size() != 32 || Signature.size() != 64 ||
 					VerifyDetached(Signature.data(), Message.data(), Message.size(), Key.data()) != 0)
 				{
-					Error = "Ed25519 signature verification failed";
+					Error = AppMsg("app.crypto_ed25519_verify_failed", "Ed25519 signature verification failed");
 					return false;
 				}
 				return true;
@@ -114,7 +119,7 @@ namespace VeroScript::Application
 				#endif
 				if (!Module)
 				{
-					Detail::Fail("crypto-load", "cannot load the explicit libsodium implementation", Path);
+					Detail::Fail("crypto-load", AppMsg("app.crypto_load_failed", "cannot load the explicit libsodium implementation"), Path);
 				}
 			}
 			~FSodium() override
@@ -136,7 +141,7 @@ namespace VeroScript::Application
 				const auto Init = Symbol<int(*)()>("sodium_init");
 				if (Init() < 0)
 				{
-					Detail::Fail("crypto-init", "libsodium could not initialize");
+					Detail::Fail("crypto-init", AppMsg("app.crypto_init_failed", "libsodium could not initialize"));
 				}
 				Identity = "libsodium:" + std::move(Hash);
 			}
@@ -150,7 +155,7 @@ namespace VeroScript::Application
 				#endif
 				if (!Address)
 				{
-					Detail::Fail("crypto-symbol", "libsodium is missing a required symbol", Name);
+					Detail::Fail("crypto-symbol", AppMsg("app.crypto_missing_symbol", "libsodium is missing a required symbol"), Name);
 				}
 				return reinterpret_cast<T>(Address);
 			}

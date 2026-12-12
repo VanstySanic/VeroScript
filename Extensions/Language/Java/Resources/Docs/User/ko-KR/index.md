@@ -76,23 +76,65 @@ public final class QuickStart {
 
 ## 소스 및 AOT 도구 (`VeroScriptJavaTools`)
 
-호스트용 `VeroScriptJavaTools` 아카이브(`veroscript-java-tools-<version>.jar`, 메인 클래스 `org.veroscript.tools.JavaTools`, 외부 Java 의존성 없음)는 세 가지 CLI 하위 명령(`--help`, `--version` 포함)을 제공합니다.
+호스트용 `VeroScriptJavaTools` 아카이브(`veroscript-java-tools-<version>.jar`, 메인 클래스 `org.veroscript.tools.JavaTools`, 외부 Java 의존성 없음)는 세 가지 단일 하위 명령(`--help`, `--version` 포함)을 제공합니다. 한 번에 하나의 하위 명령을 실행하며, `--classpath`에 여러 경로를 지정할 때 Windows는 `;`, Linux/macOS는 `:`로 구분합니다.
 
 ```sh
-java -cp "veroscript-java-0.5.1.jar:veroscript-java-tools-0.5.1.jar" org.veroscript.tools.JavaTools \
-  frontend|bindgen|transpile [options] sources.java...
+# 1. frontend: Java 17 선언을 JSON 의미 모델로 파싱
+java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+
+# 2. bindgen: bindings.json 및 <name>.java 생성 (--out <dir> 필수)
+java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+
+# 3. transpile: VeroScript 소스 및 <out>.map.json 생성
+java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`** (`--out path`, `--classpath paths`): 지원되는 Java 17 선언을 파싱해 JSON 의미 모델을 출력합니다.
-- **`bindgen`** (`--out dir`, `--classpath paths`, `--package name`, `--name name`): `--out` 디렉터리에 `bindings.json`과 `<name>.java`(기본값 `VeroScriptBindings`) JNI 등록 도우미를 생성합니다.
-- **`transpile`** (`--out path`, `--classpath paths`, `--entry class`, `--host-types qualified,names`): 지원되는 Java 부분집합을 VeroScript 0.5.1 소스로 변환합니다(`--out` 지정 시 `<out>.map.json`도 함께 생성).
+- **`bindgen`** (`--out dir` 필수, `--classpath paths`, `--package name`, `--name name`): `--out` 디렉터리에 `bindings.json`과 `<name>.java`(기본값 `VeroScriptBindings`) JNI 등록 도우미를 생성합니다.
+- **`transpile`** (`--out path`, `--classpath paths`, `--entry class`, `--host-types qualified,names`): 지원되는 Java 부분집합을 VeroScript 소스로 변환합니다(`--out` 지정 시 `<out>.map.json` 생성). `String` 대상 문맥에서 지원되지 않는 `null` 값(필드/지역 초기화, 배열 원소, 대입, 삼항 연산자, 인수, 반환)은 Java 소스 위치와 함께 `VSJT1001` 진단으로 변환 단계에서 거부되며 스크립트 및 소스맵 출력을 억제합니다(`new String[n]`도 거부, 일반 `String` 및 nullable 클래스는 유지).
 
-Core 네이티브 AOT의 경우 호스트 도구 `VeroScriptJavaAotGenerate`가 VeroScript 프로그램을 대상 네이티브 라이브러리와 일치하는 `.vsapp` 패키지로 컴파일합니다. 런타임에서는 `org.veroscript.AotProgram`으로 `Session`에 연결합니다.
+### 3단계 Core 네이티브 Java AOT 워크플로
+
+Core 네이티브 AOT는 호스트 생성, 대상 네이티브 빌드, Java 호스트 로드의 3단계로 나뉩니다. 데스크톱 배포판은 공통 JAR(`veroscript-java-<version>.jar`), 대상별 네이티브 classifier JAR(`veroscript-java-<version>-<target>.jar`), 호스트 네이티브 AOT 도구 아카이브(`VeroScriptJavaAotGenerate`)를 별도의 검증된 산출물로 제공합니다(`REL-06`).
+
+1. **호스트에서 AOT 소스 생성**(출력 디렉터리는 존재하지 않아야 함):
+
+```sh
+VeroScriptJavaAotGenerate main.vs --out build/aot-src
+```
+
+   `generated.cpp`, `bootstrap.cpp`, `program.vsbc`, `program.vsapp`, `aot.json`, `VeroScriptAotApplication.java`, `CMakeLists.txt`를 생성합니다.
+
+2. **대상 툴체인과 CMake로 네이티브 라이브러리 빌드**(일치하는 Core 및 Interop ABI `0x00000102` SDK 사용):
+
+```sh
+cmake -S build/aot-src -B build/aot-build -DCMAKE_PREFIX_PATH=/path/to/veroscript-sdk
+cmake --build build/aot-build --config Release
+```
+
+   대상 공유 라이브러리(`VeroScriptJavaAotProgram.dll` / `libVeroScriptJavaAotProgram.so` / `libVeroScriptJavaAotProgram.dylib`)가 생성됩니다.
+
+3. **Java 호스트에서 빌드된 라이브러리와 `program.vsapp` 로드**:
 
 ```java
-try (Session session = new Session()) {
-	AotProgram.loadApplication(session, Path.of("libprogram.so"), Path.of("program.vsapp")).orThrow();
-	session.run().orThrow();
+import java.nio.file.Path;
+import org.veroscript.AotProgram;
+import org.veroscript.Session;
+import org.veroscript.VeroScriptException;
+
+public final class AotHost {
+	public static void main(String[] args) {
+		try (Session session = new Session()) {
+			AotProgram.loadApplication(
+				session,
+				Path.of("build/aot-build/libVeroScriptJavaAotProgram.so"),
+				Path.of("build/aot-src/program.vsapp")
+			).orThrow();
+			session.run().orThrow();
+		} catch (VeroScriptException error) {
+			System.err.println("AOT execution failed: " + error.getMessage());
+		}
+	}
 }
 ```
 

@@ -41,7 +41,15 @@
     "$module/Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/manifest.json",
     "$module/Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/manifest.json",
     "$module/Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/manifest.json",
-    "$module/Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/manifest.json"
+    "$module/Modules/Execution/VeroScriptBytecodeVm/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptMedia/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptCEF/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptWebView/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/manifest.json"
   ],
   "resources": [
     {
@@ -295,6 +303,30 @@
     {
       "source": "$module/Modules/Network/VeroScriptJson/ThirdParty/idna/UNICODE_LICENSE.txt",
       "output": "_resources/licenses/json/UNICODE-LICENSE.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/VeroScriptFont/Resources/Licenses/LICENSE.Unicode-3.0.txt",
+      "output": "_resources/licenses/fonts/LICENSE.Unicode-3.0.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/VeroScriptFont/Resources/Licenses/NOTICE.Unicode-17.0.0.txt",
+      "output": "_resources/licenses/fonts/NOTICE.Unicode-17.0.0.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Licenses/NOTICE.txt",
+      "output": "_resources/licenses/gstreamer/NOTICE.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/VeroScriptCEF/Resources/Licenses/NOTICE.txt",
+      "output": "_resources/licenses/cef/NOTICE.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Licenses/NOTICE.WebView2.txt",
+      "output": "_resources/licenses/webview/NOTICE.WebView2.txt"
+    },
+    {
+      "source": "$module/Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Licenses/NOTICE.WebKitGTK.txt",
+      "output": "_resources/licenses/webview/NOTICE.WebKitGTK.txt"
     }
   ],
   "repositoryBaseUrl": "https://github.com/VanstySanic/VeroScript",
@@ -362,7 +394,15 @@
     "$module/Modules/Multimedia/VeroScriptFont/Resources/Docs/manifest.json",
     "$module/Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/manifest.json",
     "$module/Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/manifest.json",
-    "$module/Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/manifest.json"
+    "$module/Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptMedia/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptCEF/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptWebView/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/manifest.json",
+    "$module/Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/manifest.json"
   ],
   "dateFreeDocumentation": true
 }

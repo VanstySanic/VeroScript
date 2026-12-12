@@ -31,7 +31,7 @@ VeroScript 仍处于早期开发阶段，新版本可能引入向后不兼容的
 
 ## 文档
 
-[综合总览](../Overview/zh-CN/index.md) · [用户文档](../User/zh-CN/index.md) · [教程](../Tutorials/zh-CN/index.md) · [示例](../../../VeroScript/Resources/Scripts/examples/README.md) · [开发文档](../Developer/zh-CN/index.md) · [文档索引](../README.md) · [发行说明](../Releases/zh-CN/index.md)
+[综合总览](../Overview/zh-CN/index.md) · [用户文档](../User/zh-CN/index.md) · [教程](../Tutorials/zh-CN/index.md) · [示例](../../../VeroScript/Resources/Scripts/examples/README.md) · [开发文档](../Developer/zh-CN/index.md) · [文档索引](../README.md) · [发行说明](../Releases/zh-CN/index.md) · [VeroScript 0.6.1](../Releases/zh-CN/0.6.1.md)
 
 ## 仓库
 

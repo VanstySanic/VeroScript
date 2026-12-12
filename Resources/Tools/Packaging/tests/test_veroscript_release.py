@@ -953,6 +953,49 @@ class ReleaseContractTests(unittest.TestCase):
 		with self.assertRaises(ValueError):
 			native_identity(b"not a binary")
 
+	def test_release_plan_include_optional_emits_media_browser_sdks_and_packages(self):
+		from veroscript_business_release import load_versions
+		from veroscript_products import MEDIA_BROWSER_BUSINESSES, MEDIA_BROWSER_PACKAGE_NAMES, business_route
+		from veroscript_release_plan import release_plan
+		source_repo = Path(__file__).resolve().parents[4]
+		config = load_versions(source_repo)
+		default_plan = release_plan(source_repo, config, ['win-x64'])
+		for business in MEDIA_BROWSER_BUSINESSES:
+			self.assertNotIn(business, default_plan['indexSelections']['win-x64'])
+		optional_plan = release_plan(source_repo, config, ['win-x64'], include_optional=True)
+		for business in MEDIA_BROWSER_BUSINESSES:
+			self.assertIn(business, optional_plan['indexSelections']['win-x64'])
+			v = config['businesses'][business]
+			prefix = MEDIA_BROWSER_PACKAGE_NAMES[business]
+			node = optional_plan['directories']['Release']
+			for part in (*Path(business_route(business)).parts, 'win-x64', v):
+				node = node[part]
+			self.assertIn(f'{prefix}-{v}-win-x64.zip', node['sdks'])
+			self.assertIn(f'{prefix}-{v}-win-x64.vspkg', node['packages'])
+
+	def test_windows_native_names_includes_p2p_datachannel_and_media_browser_binaries(self):
+		from veroscript_release import WINDOWS_NATIVE_NAMES
+		for name in ('veroscriptp2pmodule.dll', 'veroscriptdatachannel.dll', 'veroscriptdatachannelmodule.dll',
+				'veroscriptcefhelper.exe', 'veroscriptguimediamodule.dll', 'veroscriptguicefmodule.dll',
+				'veroscriptguiwebviewmodule.dll'):
+			self.assertIn(name, WINDOWS_NATIVE_NAMES)
+
+	def test_candidate_verifier_enforces_locked_businesses_and_qualification(self):
+		root = self.make_release(self.repo / ".tmp/candidate-lock")
+		manifest_path = root / "release-manifest.json"
+		manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+		manifest["selectedBusinesses"] = ["Runtime", "CoreSDK"]
+		manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+		verifier = Path(__file__).resolve().parents[1] / "verify-veroscript-release.py"
+		missing_business = subprocess.run([sys.executable, str(verifier), "--release-directory", str(root),
+			"--target", "linux-x64", "--require-business", "Media"], capture_output=True, text=True)
+		self.assertNotEqual(missing_business.returncode, 0)
+		self.assertIn("Media", missing_business.stderr)
+		unqualified = subprocess.run([sys.executable, str(verifier), "--release-directory", str(root),
+			"--target", "linux-x64", "--require-qualified"], capture_output=True, text=True)
+		self.assertNotEqual(unqualified.returncode, 0)
+		self.assertIn("Unqualified candidate", unqualified.stderr)
+
 
 if __name__ == "__main__":
 	unittest.main()

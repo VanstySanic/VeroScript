@@ -30,6 +30,11 @@ RmlUi는 중첩/역 마스크, 레이어 캡처, 불투명도, 밝기, 대비, �
 
 글꼴 atlas는 1024 × 1024 픽셀이며 글리프/효과는 배치 여백을 포함해 들어가야 합니다. 실패하면 `rmlui.font_atlas_failed`를 보고하고 재생성 상태를 유지하므로 재시도도 텍스트를 조용히 누락하지 않고 실패를 보고합니다. 살아 있는 RmlUi context는 글꼴 레지스트리를 공유하며 동일한 글꼴/레이아웃 서비스 인스턴스를 써야 합니다. backend ID만 같아서는 충분하지 않습니다. 모든 context를 닫은 뒤 다른 인스턴스를 선택할 수 있습니다. `RmlUi::FOptions` 또는 GUI backend 옵션으로 제공하고 context 생존 중 교체하지 마세요.
 
+## 0.6.1 렌더링, 이미지 및 라이선스 업데이트
+
+- **외부 텍스처 및 이미지 형식 (`GUI-29`, `IMG-01/02`)**: RmlUi는 `FPaintContext::DrawTexture`로 제출된 외부 `Graphics::ITexture` 메시를 렌더링하고, `FImageDecoder`를 통한 호스트 정적 SVG RGBA8 디코딩과 `FAnimatedImagePlayer` 유휴 제어 기반 다중 프레임 GIF 재생을 지원합니다.
+- **2D 변환, 검사기 및 라이선스 고지 (`GUI-17`, `GUI-25`, `REL-02`)**: 2D `Transform` 애니메이션이 역변환 히트 테스트에 참여하며, `gui-preview --inspect`로 레이아웃/포커스/스타일 읽기 전용 스냅샷을 캡처할 수 있습니다. RmlUi SDK와 `vs-rmlui` 패키지에는 내장 자소 테이블에 대한 전체 Unicode 17.0.0 저작권 및 라이선스 고지가 함께 배포됩니다.
+
 <!-- docs-navigation -->
 
 ---

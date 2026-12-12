@@ -76,23 +76,65 @@ public final class QuickStart {
 
 ## ソースおよび AOT ツール（`VeroScriptJavaTools`）
 
-ホスト向け `VeroScriptJavaTools` アーカイブ（`veroscript-java-tools-<version>.jar`、メインクラス `org.veroscript.tools.JavaTools`、外部 Java 依存なし）は次の 3 つの CLI サブコマンド（および `--help` / `--version`）を提供します。
+ホスト向け `VeroScriptJavaTools` アーカイブ（`veroscript-java-tools-<version>.jar`、メインクラス `org.veroscript.tools.JavaTools`、外部 Java 依存なし）は次の 3 つの単独サブコマンド（および `--help` / `--version`）を提供します。1 回の実行につき 1 サブコマンドを指定し、`--classpath` で複数パスを渡す場合は Windows では `;`、Linux/macOS では `:` で区切ります。
 
 ```sh
-java -cp "veroscript-java-0.5.1.jar:veroscript-java-tools-0.5.1.jar" org.veroscript.tools.JavaTools \
-  frontend|bindgen|transpile [options] sources.java...
+# 1. frontend: Java 17 宣言を JSON 意味モデルへ解析
+java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+
+# 2. bindgen: bindings.json と <name>.java を出力（--out <dir> は必須）
+java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+
+# 3. transpile: VeroScript ソースと <out>.map.json を出力
+java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`**（`--out path`、`--classpath paths`）: 対応する Java 17 宣言を解析し JSON 意味モデルを出力します。
-- **`bindgen`**（`--out dir`、`--classpath paths`、`--package name`、`--name name`）: `--out` ディレクトリに `bindings.json` と `<name>.java`（既定 `VeroScriptBindings`）の JNI 登録補助コードを出力します。
-- **`transpile`**（`--out path`、`--classpath paths`、`--entry class`、`--host-types qualified,names`）: 対応する Java サブセットを VeroScript 0.5.1 ソースへ変換します（`--out` 指定時は `<out>.map.json` も出力）。
+- **`bindgen`**（`--out dir` 必須、`--classpath paths`、`--package name`、`--name name`）: `--out` ディレクトリに `bindings.json` と `<name>.java`（既定 `VeroScriptBindings`）の JNI 登録補助コードを出力します。
+- **`transpile`**（`--out path`、`--classpath paths`、`--entry class`、`--host-types qualified,names`）: 対応する Java サブセットを VeroScript ソースへ変換します（`--out` 指定時は `<out>.map.json` も出力）。`String` 型コンテキストでの未対応 `null` 値（フィールド／ローカル初期化、配列要素、代入、三項演算子、引数、戻り値）は Java ソース位置付きの診断 `VSJT1001` でトランスパイル時に失敗し、スクリプトとソースマップ出力を抑止します（`new String[n]` も拒否、通常の `String` や null 許容クラス型は維持）。
 
-Core ネイティブ AOT では、ホストの `VeroScriptJavaAotGenerate` が VeroScript プログラムからターゲット用ネイティブライブラリと対応する `.vsapp` パッケージを生成します。実行時は `org.veroscript.AotProgram` で `Session` に接続します。
+### 3 ステップ Core ネイティブ Java AOT フロー
+
+Core ネイティブ AOT は「ホスト生成」「ターゲットネイティブビルド」「Java ホスト読み込み」の 3 段階で構成されます。デスクトップ配布は共通 JAR（`veroscript-java-<version>.jar`）、ターゲット別ネイティブ classifier JAR（`veroscript-java-<version>-<target>.jar`）、およびホストネイティブ AOT ツールアーカイブ（`VeroScriptJavaAotGenerate`）を個別の検証済み成果物として提供します（`REL-06`）。
+
+1. **ホストで AOT ソースを生成する**（出力ディレクトリは未作成であること）:
+
+```sh
+VeroScriptJavaAotGenerate main.vs --out build/aot-src
+```
+
+   `generated.cpp`、`bootstrap.cpp`、`program.vsbc`、`program.vsapp`、`aot.json`、`VeroScriptAotApplication.java`、`CMakeLists.txt` が生成されます。
+
+2. **ターゲットツールチェーンと CMake でネイティブライブラリをビルドする**（一致する Core と Interop ABI `0x00000102` の SDK を使用）:
+
+```sh
+cmake -S build/aot-src -B build/aot-build -DCMAKE_PREFIX_PATH=/path/to/veroscript-sdk
+cmake --build build/aot-build --config Release
+```
+
+   Windows では `VeroScriptJavaAotProgram.dll`、Linux では `libVeroScriptJavaAotProgram.so`、macOS では `libVeroScriptJavaAotProgram.dylib` が生成されます。
+
+3. **Java ホストからネイティブライブラリと `program.vsapp` を読み込む**:
 
 ```java
-try (Session session = new Session()) {
-	AotProgram.loadApplication(session, Path.of("libprogram.so"), Path.of("program.vsapp")).orThrow();
-	session.run().orThrow();
+import java.nio.file.Path;
+import org.veroscript.AotProgram;
+import org.veroscript.Session;
+import org.veroscript.VeroScriptException;
+
+public final class AotHost {
+	public static void main(String[] args) {
+		try (Session session = new Session()) {
+			AotProgram.loadApplication(
+				session,
+				Path.of("build/aot-build/libVeroScriptJavaAotProgram.so"),
+				Path.of("build/aot-src/program.vsapp")
+			).orThrow();
+			session.run().orThrow();
+		} catch (VeroScriptException error) {
+			System.err.println("AOT execution failed: " + error.getMessage());
+		}
+	}
 }
 ```
 

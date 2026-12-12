@@ -115,12 +115,17 @@ namespace VeroScript
 			ReportErrorId("diag.variant_reserved_name", Declaration.Location);
 			return false;
 		}
+		const bool bEffectiveConst = Declaration.bIsConst || Scopes.back().LocalConsts.count(Temporary.Name) != 0;
 		GlobalVarTypes[GlobalName] = Type;
+		if (bEffectiveConst)
+		{
+			GlobalVarConsts.insert(GlobalName);
+		}
 		Module->GlobalTypeNames[GlobalSlot] = Type;
 		auto& Meta = Module->GlobalMetadata[GlobalSlot];
 		Meta.ModulePath = CurrentModulePath;
 		Meta.DeclaredTypeName = Declaration.TypeName;
-		Meta.bConst = Declaration.bIsConst;
+		Meta.bConst = bEffectiveConst;
 		Meta.bConstexpr = Declaration.bConstexpr;
 		if (const auto Constant = Scopes.back().TemplateConstants.find(Temporary.Name);
 		    Declaration.bConstexpr && Constant != Scopes.back().TemplateConstants.end())
@@ -128,7 +133,7 @@ namespace VeroScript
 			Meta.ConstantValue = Constant->second;
 			Scopes.back().TemplateConstants[Declaration.Name] = Constant->second;
 		}
-		if (Declaration.bIsConst && !Declaration.bConstexpr)
+		if (bEffectiveConst && !Declaration.bConstexpr)
 		{
 			// Reuse ordinary const evaluation, including its deferred constexpr calls.
 			// Keep this compiler-side: serialized ConstantValue is constexpr-only.
@@ -142,6 +147,7 @@ namespace VeroScript
 			    Pending != Scopes.back().ConstantInitializers.end())
 			{
 				Binding.Initializer = Pending->second;
+				Binding.Initializer.GlobalSlotBound = GlobalSlot;
 				Binding.Initializer.Identity = GlobalName;
 				Binding.OwnedExpression = std::move(Temporary.Initializer);
 				Binding.Initializer.Expression = Binding.OwnedExpression.get();

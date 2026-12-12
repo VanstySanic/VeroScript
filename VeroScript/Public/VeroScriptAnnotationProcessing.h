@@ -135,7 +135,7 @@ namespace VeroScript
 		std::shared_ptr<const FAnnotationProcessorRegistry> Registry;
 		std::function<void()> CheckCancelled;
 		std::function<bool(std::string_view, std::string &)> ReadDependency;
-		std::size_t MaxOperations = 4096, MaxSourceBytes = 16 * 1024 * 1024;
+		std::size_t MaxOperations = 16384, MaxSourceBytes = 16 * 1024 * 1024;
 		std::size_t MaxProcessorsPerAnnotation = 64;
 	};
 

@@ -31,4 +31,23 @@ namespace VeroScript::Font
 	 * Otherwise snaps forward (end of enclosing cluster) when bForward is true, or backward (start of cluster).
 	 */
 	std::size_t SnapToGraphemeBoundary(std::string_view Utf8, std::size_t ByteOffset, bool bForward) noexcept;
+
+	/** Precomputed Extended Grapheme Cluster boundary index for O(log N) repeated queries on a fixed text snapshot. */
+	class FGraphemeBoundaryIndex
+	{
+	public:
+		void Reset(std::string_view Utf8);
+		void Clear() noexcept;
+		bool Empty() const noexcept { return Size == 0; }
+		std::size_t TextSize() const noexcept { return Size; }
+		std::size_t BoundaryCount() const noexcept { return Boundaries.size(); }
+		bool IsBoundary(std::size_t ByteOffset) const noexcept;
+		std::size_t NextBoundary(std::size_t ByteOffset) const noexcept;
+		std::size_t PrevBoundary(std::size_t ByteOffset) const noexcept;
+		std::size_t SnapBoundary(std::size_t ByteOffset, bool bForward) const noexcept;
+
+	private:
+		std::size_t Size = 0;
+		std::vector<std::size_t> Boundaries;
+	};
 } // namespace VeroScript::Font

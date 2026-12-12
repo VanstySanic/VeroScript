@@ -145,7 +145,7 @@ struct Buffer
 
 `identity<int>`、`box.echo<string>` 和静态方法引用可以形成 callable；明确的 `fn(...) -> ...` 目标签名也可帮助推导。动态字符串名称不会自动实例化开放方法模板。类外定义可使用每层 owner 和方法各一组 `template<...>`，按位置映射参数，不能重复默认项。
 
-参见 `method_templates.vs`、`value_template_parameters.vs` 和 `template_methods_main.vs`。这些能力使用 Core VM／Mixed／JIT 或 Core AOT；独立源码导出器在输出前报告不支持的模板能力。编译库保留开放声明，消费者可在没有原始源码时使用新的实参；反射查询开放声明不会自动生成可执行实例。
+参见 [method_templates.vs](../../../../Scripts/examples/method_templates.vs)、[value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs) 和 [template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs)。这些能力使用 Core VM／Mixed／JIT 或 Core AOT；独立源码导出器在输出前报告不支持的模板能力。编译库保留开放声明，消费者可在没有原始源码时使用新的实参；反射查询开放声明不会自动生成可执行实例。
 
 <!-- docs-navigation -->
 

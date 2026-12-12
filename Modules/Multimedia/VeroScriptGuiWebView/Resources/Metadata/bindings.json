@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "package": "vs-gui-webview",
+  "moduleVersion": "0.6.1",
+  "entryPoint": "GuiWebView/VeroScriptGuiWebView.vs",
+  "widgets": [
+    {
+      "name": "WebView",
+      "namespace": "VS::Gui::WebView",
+      "extensionWidget": "WebView",
+      "properties": [
+        { "name": "Url", "type": "string" },
+        { "name": "Visible", "type": "bool" },
+        { "name": "ModalOccluded", "type": "bool" },
+        { "name": "ProviderId", "type": "string", "readOnly": true },
+        { "name": "Diagnostic", "type": "string", "readOnly": true }
+      ]
+    }
+  ]
+}

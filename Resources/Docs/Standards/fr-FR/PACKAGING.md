@@ -24,8 +24,8 @@ Release/
     Execution/{Jit,Vm}/<target>/<version>/
     Network/{Json,Network,Http,WebSocket,P2P}/<target>/<version>/
     Network/Backend/{Boost,Curl,DataChannel}/<target>/<version>/
-    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui}/<target>/<version>/
-    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi}/<target>/<version>/
+    Multimedia/{Platform,Graphics,Audio,Image,Font,Gui,Media,CEF,WebView,GuiMedia,GuiCEF,GuiWebView}/<target>/<version>/
+    Multimedia/Backend/{Sdl3,Stb,FontBackend,RmlUi,MediaGStreamer,WebViewBackend}/<target>/<version>/
   Extensions/
     Language/{Cpp,CSharp,Python,JavaScript,TypeScript,Lua,Rust,VisualBasic,Java}/<target>/<version>/
     Editor/VSCode/{VSCode,GuiVSCode}/<target>/<version>/
@@ -56,11 +56,11 @@ Noms fixes au pluriel : `archives`, `sdks`, `packages`, `installers`, `symbols`,
 
 ## Cibles et artefacts partagés
 
-Séparer les distributions natives par système et architecture : `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`. Les autres architectures enregistrées doivent préciser leurs profils réellement pris en charge ; leur enregistrement ne qualifie pas une publication complète. `android` est multi-ABI ; `ios` couvre appareils et simulateurs, avec le même SDK pour iPadOS. Le SDK WebAssembly utilise `wasm32`, ses installateurs gardent la cible hôte.
+Séparer les distributions natives par système et architecture : `win-x64`, `win-x86`, `win-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`. Les autres architectures enregistrées doivent préciser leurs profils réellement pris en charge ; leur enregistrement ne qualifie pas une publication complète. `android` est multi-ABI ; `ios` couvre appareils et simulateurs, avec le même SDK pour iPadOS. Le SDK WebAssembly utilise `wasm32`, ses installateurs gardent la cible hôte.
 
 `any` est l’emplacement commun d’une distribution non découpée par cible native : fichiers neutres ou même paquet couvrant plusieurs cibles. Déclarer exactement `supportedTargets`, ABI, TFM, dépendances runtime et limites ; `any` ne signifie pas toute plateforme. Les AAR multi-ABI Android et XCFramework iOS gardent leur périmètre plateforme.
 
-Conserver une seule distribution partagée par produit/version, référencée par les manifestes. Les quatre plugins actuels, Resources neutre, les sdists Python nettoyés et le même NuGet C# Android/iOS utilisent cet emplacement. Générer un SDK JS/WASM canonique, sans qualifier son installateur natif d’universel. Un produit mixte peut avoir `any` et des dossiers natifs : sdist Python dans `any`, wheels selon leur plateforme/ABI réelles.
+Conserver une seule distribution partagée par produit/version, référencée par les manifestes. Les quatre plugins actuels, Resources neutre, les sdists Python nettoyés, les distributions d’écosystème de langages de bureau (`JavaScript`, `TypeScript`, `Lua`, `Rust`, `VisualBasic`, `Java`) et le même NuGet C# Android/iOS utilisent l’emplacement partagé `any` ; les distributions de langages mobiles autres que `Rust` utilisent leur périmètre mobile par OS (`android` ou `ios`). Générer un SDK JS/WASM canonique, sans qualifier son installateur natif d’universel. Un produit mixte peut avoir `any` et des dossiers natifs : sdist Python dans `any`, wheels selon leur plateforme/ABI réelles.
 
 Fusionner seulement si produit, version, usage, support, dépendances, ABI et empreintes finales concordent ; nom ou extension ne suffisent pas. Former les octets canoniques suivant un contrat de génération explicite avant manifestes, signatures et empreintes. Texte propre en UTF-8/LF, avec exceptions BOM et batch requises ; ne pas réécrire mécaniquement binaires, signatures, originaux tiers ou fixtures sensibles aux octets. Les références formelles ne reposent pas sur des liens symboliques ou physiques entre dossiers.
 
@@ -122,7 +122,7 @@ Le SDK Android principal intègre Core/Interop, adaptation Mobile commune, JNI, 
 
 `Modules/<category-route>/<business>/<android|ios>/<version>/sdks/` est un développement CMake natif optionnel, ni autre SDK principal ni `.vspkg` de bureau. Garder en-têtes, exports CMake et fermeture déclarée, distinguer dépendances embarquées/externes et éviter conflits ou édition de liens double. L’AAR principal ne justifie pas la suppression d’API C++ ou de SDK de modules requis indépendamment.
 
-Une publication mobile complète couvre adaptation, CoreSDK, Cpp, Interop, Vm, CSharp, Python et modules optionnels sélectionnés. Une application ordinaire consomme le SDK principal et les modules nécessaires sans télécharger tous les kits. Android comprend actuellement arm64-v8a/x86_64 ; iOS device-arm64, simulator-arm64 et simulator-x86_64. Vérifier binaires et liens consommateurs par tranche ; même CPU ne signifie pas même système/ABI appareil-simulateur. Exclure explicitement le JIT natif indisponible sur iOS, sans renommage simulant un support.
+Une publication mobile complète couvre adaptation, CoreSDK, Cpp, Interop, Vm, CSharp, Python et les modules optionnels ou distributions de langages mobiles sélectionnés (`JavaScript`, `TypeScript`, `Lua`, `Rust`, `VisualBasic`, avec périmètre par OS `android`/`ios` pour les paquets mobiles hors Rust). Une application ordinaire consomme le SDK principal et les modules nécessaires sans télécharger tous les kits. Android comprend actuellement arm64-v8a/x86_64 ; iOS device-arm64, simulator-arm64 et simulator-x86_64. Vérifier binaires et liens consommateurs par tranche ; même CPU ne signifie pas même système/ABI appareil-simulateur. Exclure explicitement le JIT natif indisponible sur iOS, sans renommage simulant un support.
 
 Sélectionner C# selon TFM, bibliothèques et ressources effectifs, Python selon matrice CPython déclarée et tranches mobiles. Associer .NET, Xcode, NDK et dépendances cibles compatibles. Distinguer version SDK de compilation et système minimum d’exécution.
 

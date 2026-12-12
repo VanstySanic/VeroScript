@@ -105,10 +105,15 @@ def stage_extension(source, destination, settings, target, scratch):
 	return destination
 
 
-def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,windows_crt=None,*,interop_version):
+def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,windows_crt=None,*,interop_version,native_version=None):
+	from veroscript_mobile import source_interop_abi
 	settings=build_cache(build)
 	cmake=settings.get('CMAKE_COMMAND','cmake')
 	versions=supported_versions(repo)
+	abi_version=source_interop_abi(repo)
+	if native_version is None:
+		from veroscript_business_release import load_versions
+		native_version=load_versions(repo)['nativeVersion']
 	values={}
 	for path in sdks:
 		value=json.loads(Path(path).read_text(encoding='utf-8'))
@@ -145,6 +150,14 @@ def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,wi
 		library='VeroScriptInterop.dll' if target.startswith('win-') else 'libVeroScriptInterop.'+('dylib' if target.startswith('macos-') else 'so')
 		interop_library=next(p for p in (interop/'bin'/library,interop/'lib'/library) if p.is_file())
 		shutil.copy2(interop_library,package/library)
+		interop_sha256=digest(interop_library)
+		(package/'interop-identity.json').write_text(json.dumps({
+			'schemaVersion': 1,
+			'abiVersion': abi_version,
+			'nativeVersion': native_version,
+			'target': target,
+			'interopSha256': interop_sha256,
+		}, indent=2) + '\n', encoding='utf-8')
 		if target.startswith('win-'):
 			if windows_crt is None:
 				raise ValueError('Target Windows CRT is required for cross wheels')
@@ -196,6 +209,9 @@ def build_matrix(repo,build,interop,sdks,reference,output,work,target,version,wi
 					entry.compress_type=zipfile.ZIP_DEFLATED
 					archive.writestr(entry,file.read_bytes())
 		records.append({'python':minor,'wheel':wheel.name,'sha256':digest(wheel),'build':'passed','targetRuntime':'not-run'})
-	verify_matrix(list(output.iterdir()),repo,target,version)
+	verify_matrix(list(output.iterdir()),repo,target,version,
+		expected_native_version=native_version,
+		expected_interop_sha256=interop_sha256,
+		require_interop_identity=True)
 	(work/'python-wheel-matrix.json').write_text(json.dumps({'target':target,'wheels':records,'runtimeAcceptance':'not-run'},indent=2)+'\n')
 	return records

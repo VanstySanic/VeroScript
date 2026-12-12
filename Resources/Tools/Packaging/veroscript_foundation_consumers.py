@@ -4,6 +4,7 @@
 """Build and run consumers of independently unpacked foundation SDKs."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,11 +14,16 @@ import zipfile
 from veroscript_modules import build_cache
 from veroscript_release import scratch_directory
 from veroscript_business_release import artifact_business
-from veroscript_products import FOUNDATION_MODULE_DIRECTORIES
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_FOUNDATION_MODULE_DIRECTORIES,
+	FOUNDATION_BUSINESSES, FOUNDATION_MODULE_DIRECTORIES, MEDIA_BROWSER_BUSINESSES)
 from veroscript_foundation import foundation_dependencies
 
 
 def verify_foundation_consumers(repo, candidate, builds, selected, target, core_sdk=None, *, bindings=True, jobs=2, cpp_sdk=None):
+	selected = [name for name in selected if name in ALL_FOUNDATION_BUSINESSES]
+	if not selected:
+		return
+	has_bindings = bindings and any(name != 'Sdl3' and name not in MEDIA_BROWSER_BUSINESSES for name in selected)
 	with tempfile.TemporaryDirectory(prefix='veroscript-foundation-独立 SDK-', dir=scratch_directory(repo)) as temporary:
 		work = Path(temporary)
 		prefixes, package_prefixes, package_versions = [], {}, {}
@@ -37,7 +43,7 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 			package_prefixes[artifact_business(archive.name)] = prefix
 			metadata = json.loads((prefix / 'veroscript-module.json').read_text(encoding='utf-8'))
 			package_versions[metadata['business']] = metadata['version']
-		if bindings and any(name != 'Sdl3' for name in selected):
+		if has_bindings:
 			if core_sdk is None:
 				raise ValueError('Foundation script SDK consumption requires --core-sdk')
 			prefixes.append(Path(core_sdk).resolve())
@@ -62,7 +68,7 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 				command += ['-DVEROSCRIPT_TEST_GUI_FRAMEWORK_ONLY=ON']
 			if core_sdk is not None:
 				command += ['-DVEROSCRIPT_GUI_TEST_STDLIB=' + str(Path(core_sdk).resolve() / 'assets/stdlib')]
-			if script and set(modules).difference(('Image', 'Font', 'Stb', 'FontBackend')):
+			if script and set(modules).difference(('Image', 'Font', 'Stb', 'FontBackend', *MEDIA_BROWSER_BUSINESSES)):
 				info = json.loads((builds[selected[0]] / 'veroscript-foundation-Release.json').read_text(encoding='utf-8'))
 				vm = info.get('TestVmBackend') or settings.get('VEROSCRIPT_TEST_VM_LIBRARY')
 				if not vm or not Path(vm).is_file():
@@ -70,7 +76,11 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 				command += ['-DVEROSCRIPT_MODULE_ROOT=' + str(repo.resolve()),
 							'-DVEROSCRIPT_TEST_VM_LIBRARY=' + Path(vm).resolve().as_posix()]
 			command += ['-DVEROSCRIPT_FOUNDATION_SOURCE_' + name.upper() + '=' + str(repo / directory)
-						for name, directory in FOUNDATION_MODULE_DIRECTORIES.items()]
+						for name, directory in ALL_FOUNDATION_MODULE_DIRECTORIES.items()]
+			for sdk_root_key in ('VEROSCRIPT_GSTREAMER_ROOT', 'VEROSCRIPT_CEF_ROOT', 'VEROSCRIPT_WEBVIEW2_ROOT'):
+				sdk_root_val = settings.get(sdk_root_key)
+				if sdk_root_val:
+					command += [f'-D{sdk_root_key}:PATH={sdk_root_val}']
 			if settings.get('CMAKE_GENERATOR_PLATFORM'):
 				command += ['-A', settings['CMAKE_GENERATOR_PLATFORM']]
 			return command
@@ -79,7 +89,35 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 			subprocess.run(configure_command(label, modules, search, script), check=True)
 			build = work / label
 			subprocess.run([cmake, '--build', str(build), '--config', 'Release', '--parallel', str(jobs)], check=True)
-			subprocess.run([ctest, '--test-dir', str(build), '-C', 'Release', '--output-on-failure', '--no-tests=error'], check=True)
+			test_env = os.environ.copy()
+			if target.startswith('win-'):
+				extra_bins = [str(Path(prefix) / 'bin') for prefix in search if (Path(prefix) / 'bin').is_dir()]
+				gst_root = settings.get('VEROSCRIPT_GSTREAMER_ROOT')
+				if gst_root:
+					arch_tag = 'arm64' if target == 'win-arm64' else ('x86' if target == 'win-x86' else 'x86_64')
+					pfiles = 'PFiles' if arch_tag == 'x86' else 'PFiles64'
+					for cand_root in (
+						Path(gst_root) / '1.0' / f'msvc_{arch_tag}',
+						Path(gst_root) / pfiles / 'gstreamer' / '1.0' / f'msvc_{arch_tag}',
+						Path(gst_root) / f'msvc_{arch_tag}',
+						Path(gst_root),
+					):
+						if (cand_root / 'bin').is_dir():
+							extra_bins.append(str(cand_root / 'bin'))
+							plugin_dir = cand_root / 'lib' / 'gstreamer-1.0'
+							if plugin_dir.is_dir() and 'GST_PLUGIN_PATH' not in test_env:
+								test_env['GST_PLUGIN_PATH'] = str(plugin_dir)
+							scanner = cand_root / 'libexec' / 'gstreamer-1.0' / 'gst-plugin-scanner.exe'
+							if scanner.is_file() and 'GST_PLUGIN_SCANNER' not in test_env:
+								test_env['GST_PLUGIN_SCANNER'] = str(scanner)
+							break
+				cef_root = settings.get('VEROSCRIPT_CEF_ROOT')
+				if cef_root and (Path(cef_root) / 'Release').is_dir():
+					extra_bins.append(str(Path(cef_root) / 'Release'))
+				if extra_bins:
+					test_env['PATH'] = os.pathsep.join(extra_bins) + os.pathsep + test_env.get('PATH', '')
+			subprocess.run([ctest, '--test-dir', str(build), '-C', 'Release', '--output-on-failure', '--no-tests=error'],
+						   check=True, env=test_env)
 
 		if len(selected) > 1 or bindings:
 			for business in selected:
@@ -92,7 +130,7 @@ def verify_foundation_consumers(repo, candidate, builds, selected, target, core_
 						needed.update(dependencies)
 						pending.extend(dependencies)
 					consume('isolated ' + business, [business], [package_prefixes[name] for name in sorted(needed)], False)
-		consume('consumer build', selected, prefixes, bindings)
+		consume('consumer build', selected, prefixes, has_bindings)
 		if 'Gui' in selected and 'RmlUi' in selected:
 			subprocess.run(configure_command('legacy GUI discovery', ['Gui', 'RmlUi'], prefixes, bindings,
 											framework_only=True), check=True)

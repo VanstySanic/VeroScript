@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptApplicationPackages.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptPath.h"
 #include "json/json.hpp"
 #include <algorithm>
@@ -52,7 +53,9 @@ namespace VeroScript::Application
 			const auto Descriptor = nlohmann::json::parse(App.GetDescriptorJson());
 			if (!App.HasLockedProvisioning())
 			{
-				Error = "application does not declare locked external provisioning";
+				Error = Locale::FormatDiagnosticMessage(
+				    "app.locked_provisioning_not_declared", {},
+				    "application does not declare locked external provisioning");
 				return false;
 			}
 			const auto ReadText = [&](const std::string& Path, std::uint64_t MaxBytes, std::string& Text)
@@ -122,7 +125,9 @@ namespace VeroScript::Application
 		Error.clear();
 		if (DataRoot.empty())
 		{
-			Error = "locked provisioning requires an explicit writable application data root";
+			Error = Locale::FormatDiagnosticMessage(
+			    "app.locked_provisioning_requires_data_root", {},
+			    "locked provisioning requires an explicit writable application data root");
 			return false;
 		}
 		FDiagnostic PathDiag;
@@ -154,7 +159,9 @@ namespace VeroScript::Application
 			const auto ActualSha = ContentSha256(ArchiveData.Bytes);
 			if (ActualSha != Vendor.Sha256)
 			{
-				Error = "locked-vendor-digest: shipped vendor archive differs from veroscript.lock: " + Vendor.RelativePath;
+				Error = "locked-vendor-digest: " + Locale::FormatDiagnosticMessage(
+				    "app.locked_vendor_digest_mismatch", {Vendor.RelativePath},
+				    "shipped vendor archive differs from veroscript.lock: " + Vendor.RelativePath);
 				return false;
 			}
 			std::string SigSha;
@@ -236,7 +243,9 @@ namespace VeroScript::Application
 			{
 				if (!Installed)
 				{
-					Error = "application has no explicitly selected package environment";
+					Error = Locale::FormatDiagnosticMessage(
+					    "app.no_selected_package_environment", {},
+					    "application has no explicitly selected package environment");
 					return false;
 				}
 				auto Options = Base;
@@ -245,14 +254,18 @@ namespace VeroScript::Application
 				const auto Selections = nlohmann::json::parse(Services);
 				if (!Selections.is_object())
 				{
-					Error = "application service selections must be an object";
+					Error = Locale::FormatDiagnosticMessage(
+					    "app.service_selections_must_be_object", {},
+					    "application service selections must be an object");
 					return false;
 				}
 				for (auto I = Selections.begin(); I != Selections.end(); ++I)
 				{
 					if (!I.value().is_string())
 					{
-						Error = "application service selection must be a backend identifier";
+						Error = Locale::FormatDiagnosticMessage(
+						    "app.service_selection_must_be_backend_id", {},
+						    "application service selection must be a backend identifier");
 						return false;
 					}
 					if (!Options.SelectedBackends.count(I.key()))
@@ -300,7 +313,8 @@ namespace VeroScript::Application
 				if (Descriptor.at("format") != "veroscript-deployment" || Descriptor.at("formatVersion") != Packages::DeploymentFormatVersion ||
 				    !Descriptor.at("packages").is_array() || Descriptor.at("packages").size() > 4096)
 				{
-					Error = "invalid deployment descriptor";
+					Error = Locale::FormatDiagnosticMessage(
+					    "app.invalid_deployment_descriptor", {}, "invalid deployment descriptor");
 					return false;
 				}
 				if (Compile)
@@ -308,7 +322,9 @@ namespace VeroScript::Application
 					const auto Usage = Descriptor.at("usage").get<std::vector<std::string>>();
 					if (std::find(Usage.begin(), Usage.end(), "compile") == Usage.end())
 					{
-						Error = "source applications require a deployment retaining compile usage";
+						Error = Locale::FormatDiagnosticMessage(
+						    "app.source_app_requires_compile_deployment", {},
+						    "source applications require a deployment retaining compile usage");
 						return false;
 					}
 				}
@@ -337,7 +353,9 @@ namespace VeroScript::Application
 			}
 			catch (...)
 			{
-				Error = "cannot prepare declared deployment directories";
+				Error = Locale::FormatDiagnosticMessage(
+				    "app.cannot_prepare_deployment_directories", {},
+				    "cannot prepare declared deployment directories");
 				return false;
 			}
 			Packages::FDiagnostic E;

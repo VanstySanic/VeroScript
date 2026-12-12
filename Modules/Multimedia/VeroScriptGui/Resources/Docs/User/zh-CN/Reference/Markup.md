@@ -47,7 +47,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 文件路径字符串使用 UTF-8；MSVC 源码或生成宏包含非 ASCII 路径时，应以 `/utf-8` 编译这些源码。
 
-编译不创建窗口或 GPU。每次 `Create` 建立独立的控件和脚本状态；已创建实例保留其资源和状态，不因 Program 释放而失效。重新读取／编译资源由宿主显式执行，本阶段没有自动热更新或状态迁移。
+编译不创建窗口或 GPU。每次 `Create` 建立独立的控件和脚本状态；已创建实例保留其资源和状态，不因 Program 释放而失效。通过 `FMarkupProgram::Create` 重新读取／编译资源由宿主显式执行，不提供自动热更新或状态迁移；如需在不重编脚本的前提下对外部 `.vswcss` 执行热更新，请使用 `FContext::SwitchResourceSnapshotAtomic`。
 
 ## ML 规则
 
@@ -101,7 +101,7 @@ preview-card:hover { background-color: #4080c0; }
 
 长度支持无单位数、`px`／`dp`、百分比和 `auto`，具体合法性按属性检查。Padding 支持一到四个非负像素值。背景支持 `#rgb`／`#rgba`／`#rrggbb`／`#rrggbbaa`、`rgb`／`rgba` 及基础命名色；文件中的 sRGB 转换为 Graphics 的线性色。数值解析不改变宿主 locale。
 
-`--name` 变量继承其父节点已经计算的值，支持 `var(--name, fallback)` 和嵌套 fallback；未定义、循环、类型不符报出源文件位置。变量继承限于同一个 ML 运行时；分别创建后再挂载的树不会隐式共享变量。字体与文本属性按下文规则继承；其他普通属性不自动按 HTML 规则继承。暂不接受 `!important`、兄弟／属性选择器、`@` 规则、CSS 动画或任意原生 RCSS；不支持的语法报错。
+`--name` 变量继承其父节点已经计算的值，支持 `var(--name, fallback)` 和嵌套 fallback；未定义、循环、类型不符报出源文件位置。变量继承限于同一个 ML 运行时；分别创建后再挂载的树不会隐式共享变量。字体与文本属性按下文规则继承；其他普通属性不自动按 HTML 规则继承。暂不接受 `!important`、兄弟／属性选择器、`@` 规则、`@keyframes` 关键帧 CSS 动画或任意原生 RCSS（0.6.1 已支持声明式 VSWCSS `transition`）；不支持的语法报错。
 
 普通赋值和 getter 都是局部来源。`Set` 替换已有绑定；`Clear` 清除局部来源，恢复当前样式／默认值，不恢复旧 getter。getter 返回错误使更新失败，不静默退回默认值。
 
@@ -196,6 +196,12 @@ Image、BackgroundImage、MaskImage 的 Getter 对直接值和绑定值统一返
 参阅[GUI 框架约定 — 文本、字体、图片与绘制](Framework.md#native-resource-services)。
 
 Cursor：`VS::Gui::Cursor`；ML 使用 `Cursor="pointer"`，CSS 使用 `cursor: pointer`。该属性可继承并支持 Attribute 绑定。`Auto` 采用控件默认行为，`None` 隐藏光标。指针服务与窗口边界通知见 [Framework](Framework.md)。
+
+## 声明式集合、过渡与外置 CSS 热重载（0.6.1）
+
+- **声明式虚拟化集合**：`ListView`、`TableView` 与 `TreeView` 支持声明式 ML 集合属性 `bind:items`、`item-template`、`row-height` 与 `overscan`，以及多选属性（`selection-mode`、`selected-keys`、`on:selected-keys-changed`）。
+- **焦点、标签与模态属性**：控件支持 `label-for`、局部 `tab-index`，以及模态 `initial-focus`、`default-action`、`cancel-action`。`Grid` 在 ML 与 VSWCSS 中支持 `column-tracks`、`row-tracks` 与 `breakpoints`。
+- **声明式 VSWCSS 过渡与外置 CSS 热重载**：VSWCSS 支持针对可动画呈现属性（含 2D `transform`）的 `transition`（`FStyleTransition`）。由 `<style src="..." />` 引用的独立外置 `.vswcss` 可通过 `FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic` 在单个或多个 Context 上原子热重载，无需重新编译脚本。
 
 <!-- docs-navigation -->
 

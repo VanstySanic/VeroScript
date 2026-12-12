@@ -33,6 +33,10 @@ namespace VeroScript::Gui
 			return false;
 		}
 		auto Next = Options;
+		if (Next.MaxOperations == 4096 || Next.MaxOperations == 8192)
+		{
+			Next.MaxOperations = 16384;
+		}
 		for (const auto* Name : GuiAnnotationNames)
 		{
 			const auto Found =

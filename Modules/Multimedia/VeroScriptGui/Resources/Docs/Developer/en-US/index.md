@@ -132,6 +132,14 @@ The root GUI integration also enables `/LARGEADDRESSAWARE` for the 32-bit MSVC C
 
 The installed SDK and markup processor descriptor use the version in `Public/VeroScriptGuiVersion.h`. CMake checks that the configured version matches the header. It uses `VS_VEROSCRIPT_GUI_VERSION` when supplied and the Gui entry in `ReleaseVersions.json` by default. Update the public header and registry together when preparing a new Gui version.
 
+## 0.6.1 transaction, routing, selection & extension invariants
+
+- **Atomic snapshot & external CSS hot reload (`GUI-01`, `GUI-27`)**: `FContext::SwitchResourceSnapshot` and `FContext::SwitchResourceSnapshotAtomic` pre-validate every required resource and stylesheet candidate while mounted trees remain read-only; any validation or commit failure rolls back all contexts cleanly so external `.vswcss` edits hot-reload without recompiling scripts.
+- **Command lifecycle, file dialogs & service factories (`GUI-02..04`)**: Expired weak command `Scope` handles never degrade to window-global scope; file dialog completions verify provider generation, window ID, dialog kind, and `RequestId`; `MakeRegisteredServiceFactories` forwards `ServiceConfiguration`/`ServiceResources` and honors `ReadResource` priority.
+- **Virtualized multi-select, DnD, accessibility & extensions (`GUI-07`, `GUI-22..29`, `PLAT-05`)**: `FMultiSelectionModel` tracks logical keys across `ListView`, `TableView`, and `TreeView` recycling while preserving `SelectedKey` compatibility. `FInWindowDragDropSession` and `FCrossWindowPanelMigrator` enforce owner-thread invariants. `FAccessibilitySnapshot` masks password values and backs `FWin32UiaBridge`. `FGuiExtensionHostBridge` (`GuiExtensionBridgeAbiVersion = 1`) and `FExternalTextureSurface` share widget IDs, context scheduling, bounded frame queues, mount-generation late-frame discard, and `SetWakeupCallback` across dynamic `vs-gui-*` packages. Verify changes with `VeroScriptGuiTests`, `VeroScriptGuiMarkupTests`, `VeroScriptGuiScriptTests`, `VeroScriptRmlUiControlsTests`, `VeroScriptRmlUiFocusTests`, `VeroScriptRmlUiPointerTests`, and `VeroScriptRmlUiToolPreviewTests`.
+
+- **Optional GUI extension packages (`vs-gui-media`, `vs-gui-cef`, `vs-gui-webview`)**: Registered in `ReleaseVersions.json` (`GuiMedia`, `GuiCEF`, `GuiWebView`) and built via `VEROSCRIPT_BUILD_GUI_MEDIA`, `VEROSCRIPT_BUILD_GUI_CEF`, and `VEROSCRIPT_BUILD_GUI_WEBVIEW` (default `OFF`). Each extension binds to `FGuiExtensionHostBridge` (`GuiExtensionBridgeAbiVersion = 1`) and `FExternalTextureSurface` without coupling `VeroScriptGui` to GStreamer, CEF, or platform WebView SDKs.
+
 <!-- docs-navigation -->
 
 ---

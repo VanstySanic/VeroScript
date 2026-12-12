@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptRmlUi.h"
+#include "VeroScriptGuiAnimation.h"
 #include "VeroScriptFontGrapheme.h"
 #include "Elements/WidgetTextInput.h"
 #include "Font/VeroScriptRmlUiFontBridge.h"
@@ -196,9 +197,91 @@ namespace VeroScript::RmlUi
 					return false;
 				}
 				auto *Element = Found->second;
+				const auto ProjectPoint = [&](Rml::Element *Target, Rml::Vector2f &Pt) -> bool
+				{
+					// Compose 2D transforms along the ancestor chain directly from the synchronized snapshot
+					// so inverse hit-testing is exact immediately after Update() even before Render().
+					std::vector<std::pair<Rml::Element *, const Gui::FBackendNode *>> Chain;
+					bool bAnyTransform = false;
+					bool bAll2D = true;
+					for (auto *Cur = Target; Cur && Cur != Document; Cur = Cur->GetParentNode())
+					{
+						const auto CurId = static_cast<FGuiElement *>(Cur)->GetIdentity();
+						const auto Idx = SnapshotIndices.find(CurId);
+						if (Idx == SnapshotIndices.end())
+						{
+							return false;
+						}
+						const auto &N = Snapshot[Idx->second];
+						if (!N.Properties.Transform.empty() && N.Properties.Transform != "none")
+						{
+							bAnyTransform = true;
+						}
+						Chain.emplace_back(Cur, &N);
+					}
+					if (!bAnyTransform)
+					{
+						return true;
+					}
+					struct FMat2D
+					{
+						double A = 1, B = 0, C = 0, D = 1, Tx = 0, Ty = 0;
+						FMat2D operator*(const FMat2D &R) const noexcept
+						{
+							return {A * R.A + C * R.B, B * R.A + D * R.B,
+							    A * R.C + C * R.D, B * R.C + D * R.D,
+							    A * R.Tx + C * R.Ty + Tx, B * R.Tx + D * R.Ty + Ty};
+						}
+					};
+					FMat2D World;
+					const double Scale = Viewport.DisplayScale;
+					for (auto It = Chain.rbegin(); It != Chain.rend(); ++It)
+					{
+						const auto &TransformStr = It->second->Properties.Transform;
+						if (TransformStr.empty() || TransformStr == "none")
+						{
+							continue;
+						}
+						Gui::FTransform2D Parsed;
+						std::string Ignored;
+						if (!Gui::ParseTransform2D(TransformStr, Parsed, Ignored))
+						{
+							bAll2D = false;
+							break;
+						}
+						const auto Origin = It->first->GetAbsoluteOffset(Rml::BoxArea::Border);
+						const auto Size = It->first->GetBox().GetSize(Rml::BoxArea::Border);
+						const double Ox = Origin.x + Size.x * 0.5;
+						const double Oy = Origin.y + Size.y * 0.5;
+						const double Rad = Parsed.RotateDegrees * (3.14159265358979323846 / 180.0);
+						const double CosR = std::cos(Rad);
+						const double SinR = std::sin(Rad);
+						const FMat2D ToOrigin{1, 0, 0, 1, -Ox, -Oy};
+						const FMat2D ScaleM{Parsed.ScaleX, 0, 0, Parsed.ScaleY, 0, 0};
+						const FMat2D RotM{CosR, SinR, -SinR, CosR, 0, 0};
+						const FMat2D TransM{1, 0, 0, 1, Parsed.TranslateX * Scale, Parsed.TranslateY * Scale};
+						const FMat2D FromOrigin{1, 0, 0, 1, Ox, Oy};
+						const FMat2D Local = FromOrigin * TransM * RotM * ScaleM * ToOrigin;
+						World = World * Local;
+					}
+					if (!bAll2D)
+					{
+						return Target->Project(Pt);
+					}
+					const double Det = World.A * World.D - World.B * World.C;
+					if (std::abs(Det) < 1e-12)
+					{
+						return false;
+					}
+					const double Dx = Pt.x - World.Tx;
+					const double Dy = Pt.y - World.Ty;
+					Pt.x = static_cast<float>((World.D * Dx - World.C * Dy) / Det);
+					Pt.y = static_cast<float>((-World.B * Dx + World.A * Dy) / Det);
+					return true;
+				};
 				Rml::Vector2f Point(static_cast<float>(X * Viewport.DisplayScale),
 				    static_cast<float>(Y * Viewport.DisplayScale));
-				if (!Element->Project(Point) || !Element->IsPointWithinElement(Point))
+				if (!ProjectPoint(Element, Point) || !Element->IsPointWithinElement(Point))
 				{
 					return false;
 				}
@@ -217,7 +300,7 @@ namespace VeroScript::RmlUi
 					}
 					auto Local = Rml::Vector2f(static_cast<float>(X * Viewport.DisplayScale),
 					    static_cast<float>(Y * Viewport.DisplayScale));
-					if (!Ancestor->Project(Local) || !Ancestor->IsPointWithinElement(Local))
+					if (!ProjectPoint(Ancestor, Local) || !Ancestor->IsPointWithinElement(Local))
 					{
 						return false;
 					}
@@ -788,12 +871,22 @@ namespace VeroScript::RmlUi
 				Layout = std::move(Result);
 				Time = ElapsedSeconds;
 				bReady = true;
+				bool bAnimChanged = false;
+				if (!Renderer.UpdateAnimatedTextures(ElapsedSeconds, bAnimChanged, Error))
+				{
+					return false;
+				}
+				if (bAnimChanged)
+				{
+					bPresentationPending = true;
+				}
 				return true;
 			}
 
 			bool HasPendingFrameWork() const noexcept override
 			{
 				return !Context || !bReady || bPresentationPending ||
+				    Renderer.HasPendingAnimatedImages() ||
 				    Context->GetNextUpdateDelay() != std::numeric_limits<double>::infinity();
 			}
 
@@ -948,6 +1041,22 @@ namespace VeroScript::RmlUi
 					return false;
 				}
 				ReadResource = std::move(Reader);
+				return true;
+			}
+
+			bool SwitchResourceReader(Gui::FResourceReader Reader, bool bInvalidateCachedResources,
+			    std::string &Error) override
+			{
+				if (!Check(Error) || !Renderer.SwitchResourceReader(Reader, bInvalidateCachedResources, Error))
+				{
+					return false;
+				}
+				ReadResource = std::move(Reader);
+				if (bInvalidateCachedResources)
+				{
+					Rml::ReleaseTextures();
+					Renderer.ClearFailure();
+				}
 				return true;
 			}
 
@@ -1163,6 +1272,11 @@ namespace VeroScript::RmlUi
 			bool SetResourceReader(Gui::FResourceReader Reader, std::string &Error) override
 			{
 				return Backend->SetResourceReader(std::move(Reader), Error);
+			}
+			bool SwitchResourceReader(Gui::FResourceReader Reader, bool bInvalidateCachedResources,
+			    std::string &Error) override
+			{
+				return Backend->SwitchResourceReader(std::move(Reader), bInvalidateCachedResources, Error);
 			}
 
 			std::optional<bool> Contains(std::uint64_t Id, double X, double Y) const override

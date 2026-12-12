@@ -6,7 +6,7 @@ C++: register each derived converter, then `TPolymorphicMapping<Base>.Add<Derive
 
 TryDecode<T> returns a shared_ptr<T> owning a newly constructed T. Decoding a non-null Animal directly is TryDecode<Animal>; a nullable shared_ptr<Animal> target produces an outer shared_ptr<shared_ptr<Animal>>. Object fields of shared_ptr<Animal> are directly nullable. Generate Schema for the actual target type.
 
-Script: JsonPolymorphic(base, discriminator, payload, variants) marks a nontemplate table class and generates typed static create/encode/decode/schema. Register variants with `cat="Cat"` or `dog=(type="Dog",tag="good-dog")`; expanded tags allow Unicode. Tables may be module/namespace/local/nested classes without type/value parameters, including captured outer parameters. Bases/variants may be closed generics and follow ordinary access checks. Resolve type names in the table’s scope, aliases in their declaring module, and imported/re-exported visibility. Use custom_converter<Base,Table> if Base cannot be modified; JsonConverter/JsonFactory on Base makes ordinary converter<Base> use the table. Exported tables/types can cross modules and processor-built .vslib libraries; ordinary libraries do not acquire methods automatically.
+Script: JsonPolymorphic(base, discriminator, payload, variants) marks a nontemplate table class and generates typed static create/encode/decode/schema. Register variants with `cat="Cat"` or `dog=(type="Dog",tag="good-dog")`; expanded tags allow Unicode. Tables may be module, namespace, local, or nested classes, provided they declare no template type/value parameters and capture no enclosing template parameters. Bases/variants may be closed generics and follow ordinary access checks. Resolve type names in the table’s scope, aliases in their declaring module, and imported/re-exported visibility. Use custom_converter<Base,Table> if Base cannot be modified; JsonConverter/JsonFactory on Base makes ordinary converter<Base> use the table. Exported tables/types can cross modules and processor-built .vslib libraries; ordinary libraries do not acquire methods automatically.
 
 Input/output Schema uses oneOf and derived Schema, with $defs for recursion. Only input ignore_unknown can allow extra envelope keys; output always rejects them. Errors preserve escaped JSON Pointers for discriminator, payload and derived fields. Failure preserves output; budgets, cancellation and cycle detection share the context. External factory/converter effects do not roll back. Shared graphs serialize by repeated values; cycles report Cycle.
 
@@ -66,6 +66,8 @@ Animal source=Cat();
 VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
 Animal copy=VS::Json::converter<Animal>::read(data);
 ```
+
+See the complete runnable example in [polymorphic.vs](../../../../Examples/polymorphic.vs).
 
 <!-- docs-navigation -->
 

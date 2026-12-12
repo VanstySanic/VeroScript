@@ -26,7 +26,7 @@ veroscript --jit-backend="/path/to/backend-library" --backend=jit main.vs
 
 C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` 和 `vs_interop_session_get_jit_backend_info`；C# 使用 `SetJitBackend` 和 `GetJitBackendInfo`；Python 使用 `set_jit_backend` 和 `get_jit_backend_info`。執行策略單獨設定。只要工廠、執行個體、工作執行緒或保留的可執行成品仍需要模組，模組就維持載入。
 
-官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.5.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
+官方套件名稱與發布封存前綴統一為 `vs-asmjit`（例如 `vs-asmjit-0.6.1-win-x64.zip`）。依名稱選擇時使用的服務後端 ID 仍為 `asmjit`。
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -43,6 +43,10 @@ C++ 使用 `SetJitBackendPath`；C 使用 `vs_interop_session_set_jit_backend` �
 請參閱[實驗性行動嵌入 — 受控原生執行與靜態 AOT](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/zh-TW/index.md#mobile-jit-selection)。
 
 自動、明確選擇及停用的統一規則請參閱 [服務後端選擇](../../../../../../../VeroScript/Resources/Docs/User/zh-TW/introduction.md#backend-selection).
+
+## 0.6.1 AsmJit 熱點最佳化（`JIT-01`）
+
+在啟用 AsmJit 的目標上，0.6.1 擴充了帶局部純量參數（`int`、`uint`、`int64`、`uint64`、`float`、`double`）的動態多型分派快路徑，引入依執行期型別索引的直接變換方法快取（`FDirectI32TransformMethodCache`），並最佳化同一索引下間接陣列讀改寫（RMW）的重複邊界/型別檢查與取餘歸約。這些最佳化僅作用於 AsmJit 後端，並維持與 VM、Mixed、JIT 100% 語意等價。
 
 <!-- docs-navigation -->
 

@@ -41,6 +41,7 @@ public final class JavaTranspiler {
 	private final List<Mapping> mappings = new ArrayList<>();
 	private CompilationUnitTree unit;
 	private Map<Tree, TreePath> paths;
+	private TypeMirror currentReturnType;
 	private int indent;
 	private long line = 1;
 	private JavaTranspiler(JavaFrontend.Compilation compilation, Options options) {
@@ -145,7 +146,9 @@ public final class JavaTranspiler {
 				List<String> parameters = new ArrayList<>();
 				for (VariableTree parameter : method.getParameters()) parameters.add(type(parameter.getType()) + " " + ScriptNames.name(parameter.getName()));
 				line(method, (modifiers.contains(Modifier.STATIC) ? "static " : "") + result + name + "(" + String.join(", ", parameters) + ")");
-				statement(method.getBody());
+				TypeMirror previousReturnType = currentReturnType;
+				currentReturnType = method.getReturnType() == null ? null : mirror(method.getReturnType());
+				try { statement(method.getBody()); } finally { currentReturnType = previousReturnType; }
 			}
 			else if (member instanceof EmptyStatementTree)
 			{
@@ -165,7 +168,7 @@ public final class JavaTranspiler {
 			if (!safeStaticExpression(initializer))
 				throw new Unsupported(initializer, "Java static initializer may depend on class initialization timing");
 		}
-		return expression(initializer);
+		return converted(initializer, mirror(field.getType()));
 	}
 	private boolean safeStaticExpression(ExpressionTree tree) {
 		if (tree instanceof LiteralTree) return true;
@@ -219,7 +222,7 @@ public final class JavaTranspiler {
 	private String variable(VariableTree variable) {
 		String declaration = type(variable.getType()) + " " + ScriptNames.name(variable.getName());
 		if (variable.getInitializer() == null) return declaration;
-		return declaration + " = " + expression(variable.getInitializer());
+		return declaration + " = " + converted(variable.getInitializer(), mirror(variable.getType()));
 	}
 	private void statement(StatementTree tree) {
 		switch (tree.getKind()) {
@@ -230,7 +233,7 @@ public final class JavaTranspiler {
 				if (expr instanceof MethodInvocationTree call && call.getMethodSelect().toString().equals("super") && call.getArguments().isEmpty()) break;
 				line(tree, expression(expr) + ";");
 			}
-			case RETURN -> { ExpressionTree value = ((ReturnTree)tree).getExpression(); line(tree, value == null ? "return;" : "return " + expression(value) + ";"); }
+			case RETURN -> { ExpressionTree value = ((ReturnTree)tree).getExpression(); line(tree, value == null ? "return;" : "return " + converted(value, currentReturnType) + ";"); }
 			case IF -> { IfTree item = (IfTree)tree; line(tree, "if (" + expression(item.getCondition()) + ")"); controlled(item.getThenStatement()); if (item.getElseStatement() != null) { line(null, "else"); controlled(item.getElseStatement()); } }
 			case WHILE_LOOP -> { WhileLoopTree item = (WhileLoopTree)tree; line(tree, "while (" + expression(item.getCondition()) + ")"); controlled(item.getStatement()); }
 			case DO_WHILE_LOOP -> { DoWhileLoopTree item = (DoWhileLoopTree)tree; line(tree, "do"); controlled(item.getStatement()); line(null, "while (" + expression(item.getCondition()) + ");"); }
@@ -297,7 +300,7 @@ public final class JavaTranspiler {
 			}
 			String operator = operator(tree.getKind(), tree); return "(" + (postfix ? "" : operator) + expression(unary.getExpression()) + (postfix ? operator : "") + ")";
 		}
-		if (tree instanceof AssignmentTree assign) return "(" + expression(assign.getVariable()) + " = " + expression(assign.getExpression()) + ")";
+		if (tree instanceof AssignmentTree assign) return "(" + expression(assign.getVariable()) + " = " + converted(assign.getExpression(), mirror(assign.getVariable())) + ")";
 		if (tree instanceof CompoundAssignmentTree assign) {
 			if ((tree.getKind() == Tree.Kind.DIVIDE_ASSIGNMENT || tree.getKind() == Tree.Kind.REMAINDER_ASSIGNMENT) && !integer(mirror(tree)))
 				throw new Unsupported(tree, "Java IEEE floating division/remainder requires a host adapter");
@@ -379,7 +382,8 @@ public final class JavaTranspiler {
 				String initial = component.getKind() == javax.lang.model.type.TypeKind.BOOLEAN ? "false" : "cast<" + elementType + ">(0)";
 				return JavaArithmetic.PREFIX + "array < " + elementType + " > (" + expression(array.getDimensions().get(0)) + ", " + initial + ")";
 			}
-			return type(tree) + "{" + String.join(", ", array.getInitializers().stream().map(this::expression).toList()) + "}";
+			TypeMirror component = ((javax.lang.model.type.ArrayType)mirror(tree)).getComponentType();
+			return type(tree) + "{" + String.join(", ", array.getInitializers().stream().map(item -> converted(item, component)).toList()) + "}";
 		}
 		if (tree instanceof ArrayAccessTree access) return expression(access.getExpression()) + "[" + expression(access.getIndex()) + "]";
 		throw new Unsupported(tree, "Unsupported Java expression: " + tree.getKind());
@@ -417,9 +421,14 @@ public final class JavaTranspiler {
 			throw new Unsupported(tree, "Java static field requires a host binding: " + owner + "." + field.getSimpleName());
 		return ScriptNames.qualified(owner) + "." + ScriptNames.name(field.getSimpleName());
 	}
+	private static boolean isStringType(TypeMirror mirror) {
+		return mirror != null && JavaTypes.describe(mirror).javaName().equals("java.lang.String");
+	}
 	private String converted(ExpressionTree value, TypeMirror target) {
+		if (isStringType(target) && mirror(value).getKind() == javax.lang.model.type.TypeKind.NULL)
+			throw new Unsupported(value, "Java null cannot be represented as a VeroScript string value");
 		String emitted = expression(value);
-		if (target.getKind().isPrimitive() && target.getKind() != mirror(value).getKind())
+		if (target != null && target.getKind().isPrimitive() && target.getKind() != mirror(value).getKind())
 			return "cast<" + type(target, value) + ">(" + emitted + ")";
 		return emitted;
 	}

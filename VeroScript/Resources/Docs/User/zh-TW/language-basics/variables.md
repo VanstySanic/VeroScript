@@ -12,7 +12,7 @@ int limit = 10;
 string name = "VeroScript";
 ```
 
-區域變數和模組級變數必須初始化，`int count;` 是無效寫法。可以提供明確值、建構呼叫或大括號初始化。結構體和類別的欄位可以省略初始化運算式，此時使用對應型別的欄位預設值規則。
+模組級變數、`const` 變數、`auto` 變數和參考在宣告時必須提供明確初始化運算式。明確型別的可變區域變數可以省略初始化運算式（例如 `int count;`），只要在所有控制流程路徑首次讀取前完成賦值即可；容器類區域變數省略初始化運算式時會執行預設建構。結構體和類別的欄位可以省略初始化運算式，此時使用對應型別的欄位預設值規則。
 
 ## 初始化
 
@@ -78,10 +78,25 @@ auto text = "hello";
 
 `auto` 變數必須初始化。類型推導完成後，變數仍然是靜態類型變數，不能在後續賦值中變成另一種類型。
 
-## 確定賦值、雙層 `const` 與保留字 `null`（0.5.1）
+## 確定賦值、雙層 `const` 與保留字 `null`
 
-- **確定賦值**：明確型別的可變區域變數允許先宣告、於首次讀取前賦值。編譯器依完整控制流程圖（CFG）拒絕任意未賦值路徑上的讀取，並將結構體區域變數的首次完整賦值視為建構。
-- **雙層 `const`**：對於類別與控制碼型別（`class C`、`shared<T>`、`handle<T>`），`const C` 表示目標物件唯讀（槽位可重繫結），`C const` 表示槽位不可重繫結（目標可變），`const C const` 表示雙層唯讀。`readonly<T>` 已移除。
+- **確定賦值**：明確型別的可變區域變數允許先宣告、於首次讀取前賦值。編譯器依完整控制流程圖（CFG）拒絕任意未賦值路徑上的讀取，涵蓋分支、可能零次執行的迴圈、多載運算子擲出例外邊、具型別 `catch` 順序、巢狀 `try`/`finally` 與反向 `goto` 鏈；結構體區域變數的首次完整賦值視為建構，後續賦值呼叫賦值運算子。完整範例見 [examples/definite_assignment.vs](../../../../Scripts/examples/definite_assignment.vs)。
+- **雙層 `const`（裸控制碼與包裝值型別）**：
+  - 對於**裸類別或介面控制碼**（`class C`、`interface I`）：`const C` 表示目標物件唯讀（控制碼槽位可重繫結），`C const` 表示控制碼槽位不可重繫結（目標物件可變），`const C const` 表示槽位與目標皆不可變。
+  - 對於**包裝值型別**（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）：外層 `const` 限定包裝值槽位本身，內層 `const` 限定所包裝載荷。例如 `const shared<C>` 禁止重繫結包裝槽位（目標物件 `C` 仍可變），`shared<const C>` 禁止透過該包裝修改目標物件（槽位仍可重繫結），`const shared<const C>` 則同時固定槽位與目標。
+  - `readonly<T>` 已移除，該名稱僅保留用於輸出遷移診斷。
+
+```VeroScript
+// 裸類別控制碼：
+const Node view = Node();         // 目標唯讀，槽位可重繫結
+Node const fixed = Node();        // 槽位固定，目標可變
+const Node const locked = Node(); // 槽位與目標皆唯讀
+
+// 包裝值型別：
+const shared<Node> fixed_wrapper = shared<Node>(Node());          // 包裝槽位固定，目標可變
+shared<const Node> readonly_payload = shared<const Node>(Node()); // 目標唯讀，槽位可重繫結
+```
+
 - **保留字 `null`**：`null` 是與 `nullptr` 等價的空控制碼字面量保留字，不再允許作為識別字使用。
 
 <!-- docs-navigation -->

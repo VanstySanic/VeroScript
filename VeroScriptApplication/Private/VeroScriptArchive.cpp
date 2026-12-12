@@ -3,6 +3,7 @@
 
 #include "VeroScriptArchive.h"
 #include "ApplicationInternal.h"
+#include "VeroScriptLocale.h"
 #include "miniz/miniz.h"
 #include "sha256/picosha2.h"
 
@@ -27,6 +28,10 @@ namespace VeroScript::Application
 	using namespace Detail;
 	namespace
 	{
+		std::string AppMsg(std::string_view Id, std::string_view Fallback)
+		{
+			return Locale::FormatDiagnosticMessage(Id, {}, Fallback);
+		}
 		class FArchiveOutput
 		{
 		public:
@@ -37,7 +42,7 @@ namespace VeroScript::Application
 				if (_wsopen_s(&Descriptor, Path.c_str(), _O_CREAT | _O_EXCL | _O_BINARY | _O_WRONLY,
 				        _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0)
 				{
-					Fail("archive-create", "cannot exclusively create archive", PathUtil::ToUtf8(Path));
+					Fail("archive-create", AppMsg("app.archive_create_failed", "cannot exclusively create archive"), PathUtil::ToUtf8(Path));
 				}
 				File = _fdopen(Descriptor, "wb");
 				if (!File)
@@ -48,7 +53,7 @@ namespace VeroScript::Application
 				const int Descriptor = ::open(Path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
 				if (Descriptor < 0)
 				{
-					Fail("archive-create", "cannot exclusively create archive", PathUtil::ToUtf8(Path));
+					Fail("archive-create", AppMsg("app.archive_create_failed", "cannot exclusively create archive"), PathUtil::ToUtf8(Path));
 				}
 				File = ::fdopen(Descriptor, "wb");
 				if (!File)
@@ -60,7 +65,7 @@ namespace VeroScript::Application
 				{
 					std::error_code E;
 					fs::remove(Path, E);
-					Fail("archive-create", "cannot open archive stream", PathUtil::ToUtf8(Path));
+					Fail("archive-create", AppMsg("app.archive_open_stream_failed", "cannot open archive stream"), PathUtil::ToUtf8(Path));
 				}
 			}
 			~FArchiveOutput()
@@ -114,7 +119,7 @@ namespace VeroScript::Application
 				auto* Header = Out.data() + Position;
 				if (Size - Position < 46 || std::memcmp(Header, "PK\1\2", 4))
 				{
-					Fail("archive-directory", "invalid generated ZIP directory");
+					Fail("archive-directory", AppMsg("app.archive_invalid_generated_zip_directory", "invalid generated ZIP directory"));
 				}
 				const auto Word = [&](unsigned N)
 				{
@@ -123,7 +128,7 @@ namespace VeroScript::Application
 				const auto NameSize = Word(28), Length = 46 + NameSize + Word(30) + Word(32);
 				if (Length > Size - Position)
 				{
-					Fail("archive-directory", "truncated generated ZIP directory");
+					Fail("archive-directory", AppMsg("app.archive_truncated_generated_zip_directory", "truncated generated ZIP directory"));
 				}
 				const std::string Name(reinterpret_cast<const char*>(Header + 46), NameSize);
 				const std::uint32_t Attributes = (0100000u | (Modes.at(Name) ? 0755u : 0644u)) << 16;
@@ -153,7 +158,7 @@ namespace VeroScript::Application
 		{
 			if (Files.size() > Limits.MaxFiles)
 			{
-				Fail("file-count", "content exceeds its file count budget");
+				Fail("file-count", AppMsg("app.content_exceeds_file_count_budget", "content exceeds its file count budget"));
 			}
 			std::set<std::string> Names;
 			std::uint64_t Total = 0;
@@ -163,11 +168,11 @@ namespace VeroScript::Application
 				Path(File.Path);
 				if (!Names.insert(Fold(File.Path)).second)
 				{
-					Fail("duplicate-path", "duplicate or case-ambiguous content", File.Path);
+					Fail("duplicate-path", AppMsg("app.content_duplicate_path", "duplicate or case-ambiguous content"), File.Path);
 				}
 				if (File.Bytes.size() > Limits.MaxFileBytes || File.Bytes.size() > Limits.MaxExpandedBytes - Total)
 				{
-					Fail("content-limit", "content exceeds its expanded byte budget", File.Path);
+					Fail("content-limit", AppMsg("app.content_exceeds_expanded_budget", "content exceeds its expanded byte budget"), File.Path);
 				}
 				Total += File.Bytes.size();
 			}
@@ -177,7 +182,7 @@ namespace VeroScript::Application
 				{
 					if (Names.count(PathUtil::ToUtf8(P)))
 					{
-						Fail("prefix-path", "file and directory paths overlap", Name);
+						Fail("prefix-path", AppMsg("app.content_paths_overlap", "file and directory paths overlap"), Name);
 					}
 				}
 			}
@@ -190,14 +195,14 @@ namespace VeroScript::Application
 		// miniz header validation represents filenames in a fixed 512-byte field.
 		if (S.empty() || S.size() > 511 || S.front() == '/' || S.back() == '/' || !ValidUtf8(S))
 		{
-			Error = "invalid UTF-8 relative content path";
+			Error = AppMsg("app.content_invalid_utf8_path", "invalid UTF-8 relative content path");
 			return false;
 		}
 		for (const unsigned char C : S)
 		{
 			if (C < 32 || C == 127 || C == '\\' || C == ':' || C == '*' || C == '?' || C == '"' || C == '<' || C == '>' || C == '|')
 			{
-				Error = "unsafe character in content path";
+				Error = AppMsg("app.content_unsafe_path_character", "unsafe character in content path");
 				return false;
 			}
 		}
@@ -211,7 +216,7 @@ namespace VeroScript::Application
 			    Base == "con" || Base == "nul" || Base == "prn" || Base == "aux" ||
 			    (Base.size() == 4 && (Base.substr(0, 3) == "com" || Base.substr(0, 3) == "lpt") && Base[3] >= '0' && Base[3] <= '9'))
 			{
-				Error = "unsafe or ambiguous content path component";
+				Error = AppMsg("app.content_unsafe_path_component", "unsafe or ambiguous content path component");
 				return false;
 			}
 			if (End == std::string_view::npos)
@@ -238,7 +243,7 @@ namespace VeroScript::Application
 			std::ifstream In(PathUtil::FromUtf8(Path), std::ios::binary);
 			if (!In)
 			{
-				Fail("hash-read", "cannot open content for hashing", Path);
+				Fail("hash-read", AppMsg("app.hash_cannot_open_content", "cannot open content for hashing"), Path);
 			}
 			std::array<char, 65536> Buffer;
 			std::uint64_t Total = 0;
@@ -250,14 +255,14 @@ namespace VeroScript::Application
 				const auto Count = static_cast<std::size_t>(In.gcount());
 				if (Count > Limits.MaxArchiveBytes - Total)
 				{
-					Fail("hash-limit", "content exceeds its byte budget", Path);
+					Fail("hash-limit", AppMsg("app.hash_exceeds_byte_budget", "content exceeds its byte budget"), Path);
 				}
 				Total += Count;
 				Hash.process(Buffer.begin(), Buffer.begin() + Count);
 			}
 			if (!In.eof())
 			{
-				Fail("hash-read", "content could not be hashed", Path);
+				Fail("hash-read", AppMsg("app.hash_failed", "content could not be hashed"), Path);
 			}
 			Hash.finish();
 			Result = picosha2::get_hash_hex_string(Hash);
@@ -332,7 +337,7 @@ namespace VeroScript::Application
 			const auto End = Impl->Input ? Impl->Input.tellg() : std::streampos{-1};
 			if (End < 22 || static_cast<std::uint64_t>(End) > Limits.MaxArchiveBytes)
 			{
-				Fail("archive-limit", "invalid archive size", Name);
+				Fail("archive-limit", AppMsg("app.archive_invalid_size", "invalid archive size"), Name);
 			}
 			Impl->Size = static_cast<std::uint64_t>(End);
 			return Initialize(std::move(Impl), Name, Error, Limits);
@@ -388,12 +393,12 @@ namespace VeroScript::Application
 			const auto I = Impl->Indices.find(Path);
 			if (I == Impl->Indices.end())
 			{
-				Fail("content-missing", "archive entry is missing", Path);
+				Fail("content-missing", AppMsg("app.archive_entry_missing", "archive entry is missing"), Path);
 			}
 			mz_zip_archive_file_stat S{};
 			if (!mz_zip_reader_file_stat(&Impl->Zip, I->second, &S) || S.m_uncomp_size > Work.MaxBytes)
 			{
-				Fail("read-limit", "archive entry exceeds the read budget", Path);
+				Fail("read-limit", AppMsg("app.archive_entry_exceeds_read_budget", "archive entry exceeds the read budget"), Path);
 			}
 			Bytes.resize(static_cast<std::size_t>(S.m_uncomp_size));
 			struct FOutput
@@ -430,7 +435,7 @@ namespace VeroScript::Application
 			}
 			if (!Ok)
 			{
-				Fail("archive-integrity", "archive entry is truncated or corrupt", Path);
+				Fail("archive-integrity", AppMsg("app.archive_entry_corrupt", "archive entry is truncated or corrupt"), Path);
 			}
 			Error = {};
 			return true;
@@ -451,25 +456,25 @@ namespace VeroScript::Application
 			Impl->Limits = Limits;
 			if (Impl->Size < 22 || Impl->Size > Limits.MaxArchiveBytes)
 			{
-				Fail("archive-limit", "invalid archive size", Name);
+				Fail("archive-limit", AppMsg("app.archive_invalid_size", "invalid archive size"), Name);
 			}
 
 			std::array<std::uint8_t, 4> Magic{};
 			if (FImpl::ReadAt(Impl.get(), 0, Magic.data(), Magic.size()) != Magic.size() ||
 			    Magic[0] != 'P' || Magic[1] != 'K')
 			{
-				Fail("archive-format", "expected a standard ZIP archive", Name);
+				Fail("archive-format", AppMsg("app.archive_expected_standard_zip", "expected a standard ZIP archive"), Name);
 			}
 			Impl->Zip.m_pRead = FImpl::ReadAt;
 			Impl->Zip.m_pIO_opaque = Impl.get();
 			if (!mz_zip_reader_init(&Impl->Zip, Impl->Size, 0))
 			{
-				Fail("archive-format", "invalid ZIP directory", Name);
+				Fail("archive-format", AppMsg("app.archive_invalid_zip_directory", "invalid ZIP directory"), Name);
 			}
 			const auto Count = mz_zip_reader_get_num_files(&Impl->Zip);
 			if (Count > Limits.MaxFiles)
 			{
-				Fail("file-count", "archive exceeds its entry budget", Name);
+				Fail("file-count", AppMsg("app.archive_exceeds_entry_budget", "archive exceeds its entry budget"), Name);
 			}
 			std::set<std::string> Names, FileNames;
 			std::vector<std::pair<std::uint64_t, std::uint64_t>> Ranges;
@@ -480,12 +485,12 @@ namespace VeroScript::Application
 				mz_zip_archive_file_stat S{};
 				if (!mz_zip_reader_file_stat(&Impl->Zip, I, &S))
 				{
-					Fail("archive-entry", "invalid ZIP entry", Name);
+					Fail("archive-entry", AppMsg("app.archive_invalid_zip_entry", "invalid ZIP entry"), Name);
 				}
 				const auto N = mz_zip_reader_get_filename(&Impl->Zip, I, nullptr, 0);
 				if (N < 2 || N > 4097)
 				{
-					Fail("archive-name", "invalid ZIP entry name", Name);
+					Fail("archive-name", AppMsg("app.archive_invalid_zip_entry_name", "invalid ZIP entry name"), Name);
 				}
 				std::string Entry(N, '\0');
 				mz_zip_reader_get_filename(&Impl->Zip, I, Entry.data(), N);
@@ -500,35 +505,35 @@ namespace VeroScript::Application
 				// Validate local/central agreement through miniz, without eagerly inflating payloads.
 				if (!mz_zip_validate_file(&Impl->Zip, I, MZ_ZIP_FLAG_VALIDATE_HEADERS_ONLY))
 				{
-					Fail("archive-local-header", "ZIP local header differs from its directory", Entry);
+					Fail("archive-local-header", AppMsg("app.archive_local_header_differs", "ZIP local header differs from its directory"), Entry);
 				}
 				std::array<std::uint8_t, 30> Local{};
 				if (FImpl::ReadAt(Impl.get(), S.m_local_header_ofs, Local.data(), Local.size()) != Local.size())
 				{
-					Fail("archive-local-header", "ZIP local header is truncated", Entry);
+					Fail("archive-local-header", AppMsg("app.archive_local_header_truncated", "ZIP local header is truncated"), Entry);
 				}
 				const auto Length = static_cast<std::uint64_t>(30 + Local[26] + (Local[27] << 8) + Local[28] + (Local[29] << 8));
 				if (S.m_local_header_ofs > Impl->Zip.m_central_directory_file_ofs ||
 				    Length > Impl->Zip.m_central_directory_file_ofs - S.m_local_header_ofs ||
 				    S.m_comp_size > Impl->Zip.m_central_directory_file_ofs - S.m_local_header_ofs - Length)
 				{
-					Fail("archive-range", "ZIP entry overlaps its central directory", Entry);
+					Fail("archive-range", AppMsg("app.archive_entry_overlaps_directory", "ZIP entry overlaps its central directory"), Entry);
 				}
 				Ranges.emplace_back(S.m_local_header_ofs, S.m_local_header_ofs + Length + S.m_comp_size);
 				if (S.m_is_encrypted || (S.m_bit_flag & 1u) || !S.m_is_supported ||
 				    (S.m_method != 0 && S.m_method != 8) ||
 				    (Kind && Kind != (Directory ? 0040000u : 0100000u)))
 				{
-					Fail("archive-type", "encrypted, linked or unsupported ZIP entry", Entry);
+					Fail("archive-type", AppMsg("app.archive_unsupported_entry_type", "encrypted, linked or unsupported ZIP entry"), Entry);
 				}
 				if (!Names.insert(Fold(Entry)).second)
 				{
-					Fail("archive-duplicate", "duplicate or case-ambiguous archive path", Entry);
+					Fail("archive-duplicate", AppMsg("app.archive_duplicate_path", "duplicate or case-ambiguous archive path"), Entry);
 				}
 				if (S.m_uncomp_size > Limits.MaxFileBytes || S.m_uncomp_size > Limits.MaxExpandedBytes - Total ||
 				    (S.m_uncomp_size && (!S.m_comp_size || (S.m_uncomp_size / S.m_comp_size > Limits.MaxExpansionRatio || (S.m_uncomp_size / S.m_comp_size == Limits.MaxExpansionRatio && S.m_uncomp_size % S.m_comp_size)))))
 				{
-					Fail("archive-limit", "archive entry exceeds its expanded budget", Entry);
+					Fail("archive-limit", AppMsg("app.archive_entry_exceeds_expanded_budget", "archive entry exceeds its expanded budget"), Entry);
 				}
 				Total += S.m_uncomp_size;
 				if (!Directory)
@@ -544,7 +549,7 @@ namespace VeroScript::Application
 				{
 					if (FileNames.count(PathUtil::ToUtf8(Parent)))
 					{
-						Fail("archive-prefix", "file and directory paths overlap", File);
+						Fail("archive-prefix", AppMsg("app.content_paths_overlap", "file and directory paths overlap"), File);
 					}
 				}
 			}
@@ -553,7 +558,7 @@ namespace VeroScript::Application
 			{
 				if (Ranges[I].first < Ranges[I - 1].second)
 				{
-					Fail("archive-range", "ZIP entries overlap");
+					Fail("archive-range", AppMsg("app.archive_entries_overlap", "ZIP entries overlap"));
 				}
 			}
 			std::sort(Impl->Entries.begin(), Impl->Entries.end(), [](const auto& A, const auto& B)
@@ -568,7 +573,7 @@ namespace VeroScript::Application
 				const auto Size = static_cast<std::size_t>(std::min<std::uint64_t>(Buffer.size(), Impl->Size - Offset));
 				if (FImpl::ReadAt(Impl.get(), Offset, Buffer.data(), Size) != Size)
 				{
-					Fail("archive-read", "archive changed while hashing", Name);
+					Fail("archive-read", AppMsg("app.archive_changed_while_hashing", "archive changed while hashing"), Name);
 				}
 				Hasher.process(Buffer.begin(), Buffer.begin() + Size);
 				Offset += Size;
@@ -603,7 +608,7 @@ namespace VeroScript::Application
 			Physical(PathUtil::FromUtf8(Name), true);
 			if (fs::exists(PathUtil::FromUtf8(Name)))
 			{
-				Fail("output-exists", "archive output already exists", Name);
+				Fail("output-exists", AppMsg("app.archive_output_exists", "archive output already exists"), Name);
 			}
 			fs::create_directories(PathUtil::FromUtf8(Name).parent_path());
 			FArchiveOutput Out{PathUtil::FromUtf8(Name)};
@@ -646,7 +651,7 @@ namespace VeroScript::Application
 			};
 			if (!mz_zip_writer_init(&Zip, 0))
 			{
-				Fail("archive-write", "cannot initialize archive", Name);
+				Fail("archive-write", AppMsg("app.archive_init_failed", "cannot initialize archive"), Name);
 			}
 			struct FEnd
 			{
@@ -682,12 +687,12 @@ namespace VeroScript::Application
 					{
 						std::rethrow_exception(Writer.Failure);
 					}
-					Fail("archive-write", "cannot write archive entry", F->Path);
+					Fail("archive-write", AppMsg("app.archive_write_entry_failed", "cannot write archive entry"), F->Path);
 				}
 			}
 			if (!mz_zip_writer_finalize_archive(&Zip) || !Out.Complete())
 			{
-				Fail("archive-write", "cannot finalize archive", Name);
+				Fail("archive-write", AppMsg("app.archive_finalize_failed", "cannot finalize archive"), Name);
 			}
 			Error = {};
 			return true;
@@ -765,7 +770,7 @@ namespace VeroScript::Application
 			};
 			if (!mz_zip_writer_init(&Zip, 0))
 			{
-				Fail("archive-write", "cannot initialize memory archive");
+				Fail("archive-write", AppMsg("app.memory_archive_init_failed", "cannot initialize memory archive"));
 			}
 			std::vector<const FContentFile*> Sorted;
 			for (const auto& F : Files)
@@ -789,12 +794,12 @@ namespace VeroScript::Application
 					{
 						std::rethrow_exception(Output.Failure);
 					}
-					Fail("archive-write", "cannot write memory archive", F->Path);
+					Fail("archive-write", AppMsg("app.memory_archive_write_failed", "cannot write memory archive"), F->Path);
 				}
 			}
 			if (!mz_zip_writer_finalize_archive(&Zip))
 			{
-				Fail("archive-write", "cannot finalize memory archive");
+				Fail("archive-write", AppMsg("app.memory_archive_finalize_failed", "cannot finalize memory archive"));
 			}
 			Error = {};
 			return true;
@@ -831,13 +836,13 @@ namespace VeroScript::Application
 				}
 				if (!Item.is_regular_file())
 				{
-					Fail("content-type", "unsupported content file type", PathUtil::ToUtf8(Item.path()));
+					Fail("content-type", AppMsg("app.content_unsupported_file_type", "unsupported content file type"), PathUtil::ToUtf8(Item.path()));
 				}
 				const auto Name = PathUtil::ToUtf8(Item.path().lexically_relative(Base));
 				Path(Name);
 				if (Files.size() >= Limits.MaxFiles || Item.file_size() > Limits.MaxExpandedBytes - Total)
 				{
-					Fail("content-limit", "content tree exceeds its budget", Name);
+					Fail("content-limit", AppMsg("app.content_tree_exceeds_budget", "content tree exceeds its budget"), Name);
 				}
 				auto Data = ReadFile(Item.path(), Limits);
 				Total += Data.size();
@@ -875,13 +880,13 @@ namespace VeroScript::Application
 			Physical(Base, true);
 			if (fs::exists(Base))
 			{
-				Fail("output-exists", "content output already exists", Root);
+				Fail("output-exists", AppMsg("app.content_output_exists", "content output already exists"), Root);
 			}
 			fs::create_directories(Base.parent_path());
 			Physical(Base.parent_path());
 			if (!fs::create_directory(Base))
 			{
-				Fail("output-exists", "content output was created concurrently", Root);
+				Fail("output-exists", AppMsg("app.content_output_created_concurrently", "content output was created concurrently"), Root);
 			}
 			FContentTreeWriter Writer(Base);
 			for (const auto& File : Files)

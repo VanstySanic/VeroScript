@@ -24,7 +24,7 @@ virtual default method の override は継承 member の override として分�
 detail に signature を1行ずつ表示します。LSP は生成候補を明示的な text edit として返し、
 snippet 非対応 client には通常の method text を送ります。
 
-C++ クエリ API の位置は 1 始まりです。開いている文書はディスク上のファイルより優先されます。`FWorkspaceOptions` はインポートパス、標準ライブラリーの検索ルート、定義、事前定義マクロ、暗黙のインポート、プロジェクト全体へのアクセスとホストバインディングのメタデータを保持します。
+C++ クエリ API の位置は 1 始まりです。開いている文書はディスク上のファイルより優先されます。`FWorkspaceOptions` はインポートパス、標準ライブラリーの検索ルート、定義、事前定義マクロ、暗黙のインポート、プロジェクト全体へのアクセスとホストバインディングのメタデータを保持します。`FAnalyzeOptions` と `FWorkspaceOptions` は、ローカル `VSIC v1` ディスクインクリメンタルキャッシュを有効化する `IncrementalCacheDirectory` と並列コンパイル上限を指定する `MaxParallelCompileThreads`（`0` で既定の上限ポリシー、`1` で単一スレッド）も公開しています。
 
 ネイティブホストはクエリ・ワークスペースのオプション、`FLspStdioRunOptions`、`FDapStdioRunOptions`/`FDapLaunchArgs` に `AnnotationProcessing` を指定できます。コンパイルと同じ凍結済みプロセッサーレジストリーを使ってください。LSP のファクトリーと依存関係リーダーは、プロトコルと解析ワーカーからの同時呼び出しに対応する必要があります。再利用前に依存内容と存在を確認し、`Cacheable=false` の結果は通常どおり返しますがキャッシュしません。
 

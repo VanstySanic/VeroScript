@@ -112,6 +112,8 @@ namespace VeroScript::Cli
 			    << "      --manifest <path>     C# bundle manifest path (default: output directory)\n"
 			    << "      --target <name>       AOT target: cpp (default), csharp, or python\n"
 			    << "      --check               Compile script only (no execution)\n"
+			    << "      --incremental-cache <path>  With --check on source files: local VSIC v1 cache dir\n"
+			    << "      --compile-threads <N> With --check on source files: max parallel compile threads\n"
 			    << "      --debug               DAP stdio debug host (same as veroscript-dap)\n"
 			    << "      --dap-port=<N>        With --debug: TCP DAP on port N (1..65535)\n"
 			    << "      --dap-bind=<addr>     With --dap-port: bind address (default 127.0.0.1)\n"
@@ -168,7 +170,7 @@ namespace VeroScript::Cli
 			    << "  default/variadic params, void/int main() with optional string[] args,\n"
 			    << "  array/map/multimap/set/multiset, ordered variants,\n"
 			    << "  queue/priority_queue/stack/deque, control flow, using/alias, enum,\n"
-			    << "  explicit constructors, mutable fields, readonly<T>, cast/try_cast/const_cast,\n"
+			    << "  explicit constructors, mutable fields, two-level const, cast/try_cast/const_cast,\n"
 			    << "  switch, foreach, try/catch/finally, throw/rethrow, goto/label, ++/--,\n"
 			    << "  builtins, stdlib __* (math/string/io/path),\n"
 			    << "  ref params, imports.\n"
@@ -1342,6 +1344,8 @@ namespace VeroScript::Cli
 		std::vector<std::string> OwnedImplicitImportPaths;
 		std::vector<std::string_view> ImplicitImportPaths;
 		std::vector<std::string_view> StdlibSearchPaths;
+		std::string IncrementalCacheDirectory;
+		std::size_t MaxParallelCompileThreads = 0;
 		std::vector<std::string> OwnedDefines;
 		std::vector<std::string_view> Defines;
 		std::vector<FPredefinedMacro> PredefinedMacros;
@@ -1895,6 +1899,56 @@ namespace VeroScript::Cli
 				}
 				StdlibSearchPaths.push_back(argv[ScriptArgIndex + 1]);
 				ScriptArgIndex += 2;
+				continue;
+			}
+			if (Arg == "--incremental-cache")
+			{
+				if (ScriptArgIndex + 1 >= argc)
+				{
+					std::cerr << "VeroScript: missing path for --incremental-cache\n";
+					return 2;
+				}
+				IncrementalCacheDirectory = ResolveCliFilePath(argv[ScriptArgIndex + 1]);
+				ScriptArgIndex += 2;
+				continue;
+			}
+			if (Arg.rfind("--incremental-cache=", 0) == 0)
+			{
+				IncrementalCacheDirectory = ResolveCliFilePath(Arg.substr(std::string_view("--incremental-cache=").size()));
+				++ScriptArgIndex;
+				continue;
+			}
+			if (Arg == "--compile-threads")
+			{
+				if (ScriptArgIndex + 1 >= argc)
+				{
+					std::cerr << "VeroScript: missing count for --compile-threads\n";
+					return 2;
+				}
+				const std::string_view Value(argv[ScriptArgIndex + 1]);
+				std::size_t Parsed = 0;
+				const auto [Ptr, Ec] = std::from_chars(Value.data(), Value.data() + Value.size(), Parsed);
+				if (Ec != std::errc{} || Ptr != Value.data() + Value.size())
+				{
+					std::cerr << "VeroScript: invalid count for --compile-threads\n";
+					return 2;
+				}
+				MaxParallelCompileThreads = Parsed;
+				ScriptArgIndex += 2;
+				continue;
+			}
+			if (Arg.rfind("--compile-threads=", 0) == 0)
+			{
+				const std::string_view Value = Arg.substr(std::string_view("--compile-threads=").size());
+				std::size_t Parsed = 0;
+				const auto [Ptr, Ec] = std::from_chars(Value.data(), Value.data() + Value.size(), Parsed);
+				if (Ec != std::errc{} || Ptr != Value.data() + Value.size())
+				{
+					std::cerr << "VeroScript: invalid count for --compile-threads\n";
+					return 2;
+				}
+				MaxParallelCompileThreads = Parsed;
+				++ScriptArgIndex;
 				continue;
 			}
 			if (Arg == "--application-options" || Arg.rfind("--application-options=", 0) == 0)
@@ -2985,6 +3039,33 @@ namespace VeroScript::Cli
 				std::cerr << "VeroScript application [" << E.Code << "]: " << E.Message << '\n';
 				return 2;
 			}
+			if (App->HasLockedProvisioning())
+			{
+				#if defined(VEROSCRIPT_WITH_PACKAGE_MANAGER)
+				if (!InstalledPackages)
+				{
+					std::cerr << "VeroScript: locked application requires veroscript-runtime "
+					             "(or an explicit verified environment via --path <dir> after veroscript install --path <dir> --locked)\n";
+					return 2;
+				}
+				Packages::FClientOptions PackageOptions;
+				PackageOptions.VmBackendPath = VmBackendPath.empty() ? ProductVmPath : VmBackendPath;
+				std::string VerifyError;
+				if (!Application::VerifyExternalEnvironmentForLockedApplication(
+				        *App, *InstalledPackages, VerifyError, PackageOptions))
+				{
+					std::cerr << "VeroScript: "
+					          << (VerifyError.empty()
+					              ? "external environment does not match locked application; run veroscript install --path <dir> --locked"
+					              : VerifyError)
+					          << '\n';
+					return 2;
+				}
+				#else
+				std::cerr << "VeroScript: locked application requires veroscript-runtime\n";
+				return 2;
+				#endif
+			}
 			FStreamEngineHost Host(std::cout, std::cerr);
 			VeroScriptSession Session(Host);
 			auto Config = MakeExecutionConfig();
@@ -3113,6 +3194,37 @@ namespace VeroScript::Cli
 
 		if (bCheckOnly)
 		{
+			if ((!IncrementalCacheDirectory.empty() || MaxParallelCompileThreads != 0) &&
+			    !IsPackagePath(ScriptPath))
+			{
+				auto ExecConfig = MakeExecutionConfig();
+				FCompileOptions CompileOpts;
+				CompileOpts.ImportPaths = ExecConfig.ImportPaths;
+				CompileOpts.Defines = ExecConfig.Defines;
+				CompileOpts.StdlibSearchPaths = ExecConfig.StdlibSearchPaths;
+				CompileOpts.ImplicitImportPaths = ExecConfig.ImplicitImportPaths;
+				CompileOpts.bAllowCircularImports = ExecConfig.bAllowCircularImports;
+				CompileOpts.bAllowProjectWideAccess = ExecConfig.bAllowProjectWideAccess;
+				CompileOpts.ScriptCompileExtensions = ExecConfig.ScriptCompileExtensions;
+				CompileOpts.ModuleEnvironment = ExecConfig.ModuleEnvironment;
+				CompileOpts.Bindings = Bindings;
+				CompileOpts.IncrementalCacheDirectory = IncrementalCacheDirectory;
+				CompileOpts.MaxParallelCompileThreads = MaxParallelCompileThreads;
+				const FCompileResult Compiled = VeroScriptCompile::CompileFile(ScriptPath, CompileOpts);
+				if (!Compiled.bSuccess)
+				{
+					for (const auto& Diag : Compiled.Diagnostics)
+					{
+						std::cerr << Diag.Message << '\n';
+					}
+					if (Compiled.Diagnostics.empty() && !Compiled.Error.Message.empty())
+					{
+						std::cerr << Compiled.Error.Message << '\n';
+					}
+					return 1;
+				}
+				return 0;
+			}
 			FStreamEngineHost Host(std::cout, std::cerr);
 			VeroScriptSession Session(Host);
 			auto Config = MakeExecutionConfig();

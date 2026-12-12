@@ -86,6 +86,10 @@ int main()
 
 用 `find_package(VeroScriptP2P CONFIG REQUIRED)` 查找 SDK，链接 `VeroScript::P2P` 并包含 `<VeroScriptP2P.h>`。将兼容的 `std::shared_ptr<const VeroScript::P2P::IService>` 及可选的 `FPeerOptions` 传给 `VeroScript::P2P::CreatePeer`。使用 `IPeer`、`FSignal` 和 `IChannel` 完成同样的提议、信令交换和通道操作。队列为空时，`NextSignal()` 和 `Receive()` 返回空的 optional，`AcceptChannel()` 返回空指针。`TrySend()` 的容量返回值与脚本接口一致。具体后端接入见 [DataChannel SDK 示例](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/zh-CN/index.md#cpp-sdk)。
 
+## 移动端可选 SDK 支持（0.6.1）
+
+除桌面目标外，P2P 现提供正式的 Android 与 iOS 可选移动 SDK（`MOBILE-01`）。它在基础移动 SDK 中默认关闭（OFF），按需与匹配的 DataChannel 移动 SDK 一并启用。
+
 <!-- docs-navigation -->
 
 ---

@@ -9,7 +9,7 @@ Créez les services sur le thread principal. Traitez la file native partagée un
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptPlatform 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptPlatform 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Platform)
 ```
 
@@ -58,6 +58,13 @@ Vérifiez `SupportsControllers()` et les capacités de retour de chaque périph�
 <a id="window-and-events"></a>
 
 Les hôtes natifs incluent `VeroScriptPlatformApi.h` : `IService` gère fenêtres/événements, `IWindow` leur état, et `FInputDevice` / `FInputState` les instantanés d’entrée. Les ID sont opaques, pas des adresses natives. Une demande de fermeture est un événement ; l’hôte décide quand fermer. `PollEvent` sépare réussite et disponibilité, avec `None` pour une lecture vide. `WaitEvent` accepte 0..50 millisecondes ; en pompage externe, l’hôte attend puis transmet via `SubmitEvent`. Les textes/IME sont des chaînes UTF-8 possédées ; les sélections IME comptent les caractères Unicode. `ScanCode` est un usage USB HID de page clavier, ou zéro sans correspondance. Les boutons souris valent 1=gauche, 2=milieu, 3=droite, 4=retour, 5=suivant ; le masque utilise le bit N-1. Les zones de saisie utilisent les coordonnées natives et un curseur horizontal relatif à X.
+
+## Services plateforme bureau (0.6.1)
+
+- **Presse-papiers typé (`PLAT-01`)** : `EClipboardFormat` (`Text`, `PngImage`, `FilePaths`) prend en charge le texte UTF-8, les images PNG et les listes de chemins de fichiers (`CF_HDROP` sous Windows) avec interrogation de disponibilité.
+- **État de fenêtre, DPI mixte et multi-fenêtre (`PLAT-02`, `PLAT-03`)** : `EWindowState` (`Normal`, `Minimized`, `Maximized`, `Fullscreen`), transitions agrandir/restaurer/plein écran, suivi `DisplayScale` multi-DPI et routage multi-fenêtre.
+- **Thème système et préférences d’accessibilité (`PLAT-04`, `PLAT-05`)** : `ESystemTheme` (`Unknown`, `Light`, `Dark`) et `FAccessibilityPreferences` (`bHighContrast`, `bReducedMotion`) ; les instantanés d’accessibilité GUI s’interfacent avec UI Automation Win64 (`FWin32UiaBridge`).
+- **Fichiers locaux, impression, zone de notification, menus natifs, notifications, glisser-déposer sortant et gestes (`PLAT-06..12`)** : `OpenLocalFile` / `RevealLocalFile`, `PrintFile` optionnel (`FPrintOptions`, `FPrintResult`, `EPrintStatus`), icône de zone de notification (`FTrayOptions`, `FTrayActivation`), barre de menus native (`FMenuItem`, `FMenuActivation`), notifications bureau (`FNotificationOptions`, `FNotificationActivation`), glisser-déposer sortant (`EFileDragEffect`, `FFileDragOutResult`) et gestes de pincement trackpad (`PinchGesture`). La disponibilité dépend du système et du fournisseur.
 
 <!-- docs-navigation -->
 

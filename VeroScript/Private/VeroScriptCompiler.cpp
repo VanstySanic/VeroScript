@@ -16,6 +16,8 @@
 #include "ExecutionSupport/VeroScriptInstructionCosts.h"
 
 #include "VeroScriptAst.h"
+#include "VeroScriptCompileArena.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 #include "TypeSupport/VeroScriptRuntimeTypeScope.h"
 #include "VeroScriptMemberAccess.h"
 #include "VeroScriptMethodKey.h"
@@ -82,6 +84,10 @@ namespace VeroScript
 			}
 		}
 		MethodBindingCodegenInfo.clear();
+		ParallelCompiledFunctions = 0;
+		SkippedLazyFunctionBodies = 0;
+		PrecomputedFunctionProofs.clear();
+		SymbolProofIndex.reset();
 		if (Program.bDeclarationsPrepared &&
 		    !VeroScriptProgramPreparation::MatchesHost(Program, Natives, Bindings))
 		{
@@ -2405,6 +2411,53 @@ namespace VeroScript
 			}
 		}
 
+		// CORE-09: Precompute free-function semantic hashes & symbol proofs in parallel when reuse cache is active.
+		if (!bInspectDeclarations &&
+		    FCompileEmissionScope::Current && FCompileEmissionScope::Current->Cache &&
+		    CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) > 1)
+		{
+			std::vector<const FFunctionDecl*> ProofCandidates;
+			ProofCandidates.reserve(Program.Functions.size());
+			for (const FFunctionDecl& Function : Program.Functions)
+			{
+				if (TemplateParameterNames(Function).empty() && !Function.bPrecompiledPackage &&
+				    !Function.bDeleted && Function.Body)
+				{
+					ProofCandidates.push_back(&Function);
+				}
+			}
+			if (ProofCandidates.size() >= 4)
+			{
+				EnsureSymbolProofIndex();
+				std::vector<std::pair<std::uint64_t, std::uint64_t>> Results(ProofCandidates.size());
+				CompileConcurrency::ParallelForBounded(ProofCandidates.size(), MaxParallelCompileThreads,
+				    [&](const std::size_t Idx)
+				{
+					const FFunctionDecl& Fn = *ProofCandidates[Idx];
+					std::uint64_t BodyHash = ComputeCallableSemanticIdentity(Fn.Body.get());
+					for (const auto& P : Fn.Parameters)
+					{
+						BodyHash = Runtime::Fnv1a64(BodyHash, P.Name);
+						BodyHash = Runtime::Fnv1a64(BodyHash, ":");
+						BodyHash = Runtime::Fnv1a64(BodyHash, P.TypeName);
+						if (P.DefaultValue)
+						{
+							BodyHash = Runtime::Fnv1a64(BodyHash, "=");
+							BodyHash = Runtime::Fnv1a64(BodyHash, std::to_string(ComputeCallableSemanticIdentity(nullptr, P.DefaultValue.get())));
+						}
+					}
+					const std::uint64_t Proof = ComputeFunctionSymbolProofDigest(*Fn.Body, Fn.ModulePath, {});
+					Results[Idx] = {BodyHash, Proof};
+				});
+				PrecomputedFunctionProofs.reserve(ProofCandidates.size());
+				for (std::size_t I = 0; I < ProofCandidates.size(); ++I)
+				{
+					PrecomputedFunctionProofs.emplace(ProofCandidates[I]->Body.get(), Results[I]);
+				}
+				ParallelCompiledFunctions += ProofCandidates.size();
+			}
+		}
+
 		for (const FFunctionDecl& Function : Program.Functions)
 		{
 			const bool bEntryMain = Function.Name == "main" && (Program.EntryModulePath.empty() || Function.ModulePath == Program.EntryModulePath);
@@ -2648,9 +2701,22 @@ namespace VeroScript
 		OptimizeInitBytecode();
 		OptimizeModuleCalls();
 		// Re-run local arithmetic fusion so Call→Add inlining can become IncLocal.
-		for (FBytecodeFunction& Function : Module->Functions)
+		if (CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) > 1 &&
+		    Module->Functions.size() >= 4)
 		{
-			OptimizeFunctionBytecode(Function);
+			CompileConcurrency::ParallelForBounded(Module->Functions.size(), MaxParallelCompileThreads,
+			    [&](const std::size_t Index)
+			{
+				OptimizeFunctionBytecode(Module->Functions[Index]);
+			});
+			ParallelCompiledFunctions += Module->Functions.size();
+		}
+		else
+		{
+			for (FBytecodeFunction& Function : Module->Functions)
+			{
+				OptimizeFunctionBytecode(Function);
+			}
 		}
 		OptimizeInitBytecode();
 

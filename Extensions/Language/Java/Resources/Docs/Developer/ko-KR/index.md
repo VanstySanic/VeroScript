@@ -22,7 +22,7 @@
 
 ## 패키징 및 릴리스 인벤토리
 
-- `Java`는 `Resources/Tools/Packaging/veroscript_products.py`의 `LANGUAGE_DISTRIBUTIONS`(40번째 공식 제품) 및 `MOBILE_EXCLUSIONS`에 등록되어 있습니다.
+- `Java`는 `Resources/Tools/Packaging/veroscript_products.py`의 `LANGUAGE_DISTRIBUTIONS`(전체 48개 등록 제품 중 하나) 및 `MOBILE_EXCLUSIONS`에 등록되어 있습니다.
 - `Extensions/Language/Java/Resources/Tools/Packaging/package_java.py`를 통해 데스크톱 SDK와 `VeroScriptJavaTools` 아카이브를 스테이징하고 `verify_bound_interop`로 바인딩된 Interop 메타데이터를 검증합니다.
 
 ---

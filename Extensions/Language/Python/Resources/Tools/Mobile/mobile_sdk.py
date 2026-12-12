@@ -18,7 +18,8 @@ import sysconfig
 
 ROOT = Path(__file__).resolve().parents[6]
 sys.path.insert(0, str(ROOT / "Resources/Tools/Packaging"))
-from veroscript_mobile import checked, verify_android_elf as _verify_android_elf  # noqa: E402
+from veroscript_mobile import (MOBILE_PYTHON_VERSIONS, checked, mobile_python_version_tuples,
+	verify_android_elf as _verify_android_elf)  # noqa: E402
 
 
 def verify_android_elf(data: bytes, abi: str, min_sdk: int = 26) -> dict:
@@ -213,8 +214,8 @@ def inspect_sdk(descriptor: Path, *, check_host: bool = False, build_nonce: str 
 		if match is None:
 			raise ValueError("Cannot read target CPython version")
 		version.append(int(match[1]))
-	if version[:2] not in ([3, 13], [3, 14]):
-		raise ValueError("Mobile extensions require CPython 3.13 or 3.14")
+	if tuple(version[:2]) not in mobile_python_version_tuples():
+		raise ValueError(f"Mobile extensions require CPython {' or '.join(MOBILE_PYTHON_VERSIONS)}")
 	values = sysconfig_values(config)
 	if values.get("Py_DEBUG", 0) or values.get("Py_GIL_DISABLED", 0):
 		raise ValueError("Debug and free-threaded target CPython builds are unsupported")

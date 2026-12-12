@@ -37,6 +37,8 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConf
 	VERSION "${_vs_font_sdk_version}" COMPATIBILITY ExactVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/VeroScriptFontConfigVersion.cmake" DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/VeroScriptFont" COMPONENT VeroScriptFont)
 install(FILES Resources/Assets/Fonts/LICENSE.txt DESTINATION licenses/Fonts RENAME LICENSE.Lato.txt COMPONENT VeroScriptFont)
+install(FILES Resources/Licenses/LICENSE.Unicode-3.0.txt Resources/Licenses/NOTICE.Unicode-17.0.0.txt
+	DESTINATION licenses/Unicode COMPONENT VeroScriptFont)
 install(FILES "${VEROSCRIPT_MODULE_ROOT}/LICENSE" DESTINATION licenses/VeroScript COMPONENT VeroScriptFont)
 install(FILES README.md DESTINATION share/VeroScriptFont COMPONENT VeroScriptFont)
 

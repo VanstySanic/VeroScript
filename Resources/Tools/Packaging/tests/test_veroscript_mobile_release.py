@@ -157,10 +157,11 @@ class MobileReleaseTests(unittest.TestCase):
 
 	def test_public_cli_collects_inputs_and_verifies_a_copied_collection(self):
 		inputs = self.inputs['ios']
+		python_args = [arg for directory in inputs['Python'] for arg in ('--python-sdk-directory', str(directory))]
 		result = subprocess.run([sys.executable, '-B', str(TOOLS / 'package-veroscript-mobile-release.py'), 'ios',
 			'--native-sdk', str(inputs['iOS'][0]), '--csharp-package', str(inputs['CSharp'][0]),
 			'--native-cmake-sdk', str(inputs['Cpp'][0].parent),
-			'--python-sdk-directory', str(inputs['Python'][0]), '--python-sdk-directory', str(inputs['Python'][1]),
+			*python_args,
 			'--out-root', str(self.output)], capture_output=True, text=True, encoding='utf-8', errors='replace')
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		copied = self.root / 'copied and renamed'
@@ -179,14 +180,16 @@ class MobileReleaseTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'partial'):
 			verify_collection(self.output, 'android', require_complete=True)
 		complete = self.stage(name='complete')
-		new_abi = self.root / 'new-abi'
-		new_abi.mkdir()
-		file = next((complete / 'mobile').glob('*cp314.zip'))
-		shutil.copy2(file, new_abi / file.name)
-		publish_component(REPO, new_abi, self.output, 'Python', BUSINESS_VERSIONS['Python'], 'android')
+		for minor in MOBILE_PYTHON_VERSIONS[1:]:
+			new_abi = self.root / ('new-abi-' + minor)
+			new_abi.mkdir()
+			tag = 'cp' + minor.replace('.', '')
+			file = next((complete / 'mobile').glob(f'*{tag}.zip'))
+			shutil.copy2(file, new_abi / file.name)
+			publish_component(REPO, new_abi, self.output, 'Python', BUSINESS_VERSIONS['Python'], 'android')
 		index = verify_collection(self.output, 'android', REPO, require_complete=True)
 		leaf = business_root(self.output, 'Python', 'android') / index['businesses']['Python']['version']
-		self.assertEqual(len(read_business(leaf, 'android')['artifacts']), 2)
+		self.assertEqual(len(read_business(leaf, 'android')['artifacts']), len(MOBILE_PYTHON_VERSIONS))
 
 	def test_independent_business_versions_and_platforms_and_obsolete_pruning(self):
 		publish_businesses(REPO, self.stage(), self.output)
@@ -430,11 +433,12 @@ class MobileReleaseTests(unittest.TestCase):
 
 	def test_host_interpreters_are_selected_separately_for_each_target_minor(self):
 		def identity(executable):
-			minor = '3.13' if executable == 'host-3.13' else '3.14'
+			minor = executable.removeprefix('host-') if executable.startswith('host-') else '3.14'
 			return {'version': minor, 'executable': executable, 'implementation': 'cpython', 'debug': False, 'freeThreaded': False}
+		hosts = ['host-' + minor for minor in MOBILE_PYTHON_VERSIONS]
 		with patch('veroscript_python_wheels.interpreter_identity', side_effect=identity), patch('veroscript_mobile_release.shutil.which', return_value=None):
-			self.assertEqual(host_interpreters(MOBILE_PYTHON_VERSIONS, ['host-3.13', 'host-3.14']),
-				{'3.13': 'host-3.13', '3.14': 'host-3.14'})
+			self.assertEqual(host_interpreters(MOBILE_PYTHON_VERSIONS, hosts),
+				{minor: 'host-' + minor for minor in MOBILE_PYTHON_VERSIONS})
 			with self.assertRaisesRegex(ValueError, 'Missing matching HOST CPython'):
 				host_interpreters(MOBILE_PYTHON_VERSIONS, ['host-3.14'])
 
@@ -462,7 +466,8 @@ class MobileReleaseTests(unittest.TestCase):
 		candidate = self.root / 'built-candidate'
 		arguments += ['--ndk', str(ndk), '--candidate-directory', str(candidate)]
 		def identity(executable):
-			return {'version': '3.13' if executable == 'host-3.13' else '3.14', 'executable': executable,
+			minor = executable.removeprefix('host-') if executable.startswith('host-') else '3.14'
+			return {'version': minor, 'executable': executable,
 				'implementation': 'cpython', 'debug': False, 'freeThreaded': False}
 		seen = []
 		def producer(*command):

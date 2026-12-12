@@ -32,6 +32,11 @@ namespace VeroScript::Stb
 			{
 				return Service->Decode(Bytes, Result, Error, Options);
 			}
+			bool DecodeAnimated(const std::vector<std::uint8_t> &Bytes, Image::FDecodedAnimatedImage &Result,
+								std::string &Error, const Image::FAnimatedDecodeOptions &Options) const override
+			{
+				return Service->DecodeAnimated(Bytes, Result, Error, Options);
+			}
 
 		private:
 			std::shared_ptr<Image::IService> Service;
@@ -97,6 +102,10 @@ namespace VeroScript::Stb
 		}
 	} // namespace
 } // namespace VeroScript::Stb
+#ifndef VEROSCRIPT_STB_MODULE_VERSION
+#define VEROSCRIPT_STB_MODULE_VERSION "0.6.1"
+#endif
+
 extern "C" VEROSCRIPT_STB_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL veroscript_stb_query(std::uint32_t Version,
 																								  std::uint32_t Size,
 																								  void *Output)
@@ -119,7 +128,9 @@ extern "C" VEROSCRIPT_STB_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL ver
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-stb", sizeof("veroscript-stb"));
-		std::memcpy(Descriptor.Version, "0.5.1", sizeof("0.5.1"));
+		static_assert(sizeof(VEROSCRIPT_STB_MODULE_VERSION) <= sizeof(Descriptor.Version),
+			"Stb module version exceeds descriptor capacity");
+		std::memcpy(Descriptor.Version, VEROSCRIPT_STB_MODULE_VERSION, sizeof(VEROSCRIPT_STB_MODULE_VERSION));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::Provider);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = Stb::Register;

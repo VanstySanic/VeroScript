@@ -30,6 +30,11 @@ Les identités de ressources chargées sont immuables. Les images absentes ou in
 
 Les atlas de police mesurent 1024 × 1024 pixels ; glyphes/effets doivent tenir avec leur marge de rangement. Un échec produit `rmlui.font_atlas_failed` et reste à régénérer : les nouvelles demandes signalent aussi l’échec au lieu d’omettre du texte. Les contextes RmlUi vivants partagent le registre de polices et doivent utiliser les mêmes instances de services police et layout ; des ID de backend identiques ne suffisent pas. Choisissez de nouvelles instances après fermeture de tous les contextes. Fournissez-les via `RmlUi::FOptions` ou les options GUI et ne les remplacez pas pendant la vie des contextes.
 
+## Mises à jour 0.6.1 de rendu, d’images et de licences
+
+- **Textures externes et formats d’image (`GUI-29`, `IMG-01/02`)** : RmlUi restitue les maillages `Graphics::ITexture` externes soumis via `FPaintContext::DrawTexture`, consomme les images SVG statiques RGBA8 décodées par l’hôte via `FImageDecoder`, et pilote l’affichage des GIF animés multi-images avec l’horloge `FAnimatedImagePlayer`.
+- **Transformations 2D, inspection et notices (`GUI-17`, `GUI-25`, `REL-02`)** : Les animations `Transform` 2D participent au test d’impact inverse ; `gui-preview --inspect` capture des instantanés lecture seule de mise en page/focus/style ; le SDK RmlUi et `vs-rmlui` livrent la notice complète de droit d’auteur et de licence Unicode 17.0.0 accompagnant les tables de graphèmes intégrées.
+
 <!-- docs-navigation -->
 
 ---

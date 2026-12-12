@@ -4,6 +4,7 @@
 #include "VeroScriptModuleLoader.h"
 #include "ModuleSupport/VeroScriptCompileInputTracking.h"
 #include "VeroScriptAnalysisControl.h"
+#include "VeroScriptCompileArena.h"
 #include "Processing/VeroScriptProcessingSession.h"
 #include "Processing/VeroScriptScriptExtensionsInternal.h"
 #include "Processing/VeroScriptSourceMetadataIO.h"
@@ -14,6 +15,8 @@
 #include "ModuleSupport/VeroScriptPhysicalImportOverlay.h"
 
 #include "Parser/VeroScriptParserDetail.h"
+#include "Parser/VeroScriptParserLookup.h"
+#include "VeroScriptModuleAnalysisInternal.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptAstClone.h"
@@ -38,6 +41,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <list>
 #include <mutex>
 #include <new>
 #include <sstream>
@@ -220,11 +224,25 @@ namespace VeroScript
 		std::string Preprocessed;
 		std::vector<FToken> Tokens;
 		std::vector<FImportDecl> Imports;
+		std::vector<FPreprocessImport> DeferredImportEdges;
 		std::unique_ptr<FPreprocessorSession> Preprocessor;
 		std::vector<FPublicMacro> PublicMacros;
 		FPreprocessLineMap LineMap;
 		bool bReady = false;
 		bool bChargedSource = false;
+		bool bNeedsDeferredLex = false;
+	};
+
+	struct VeroScriptModuleLoader::FPreParsedModule
+	{
+		std::unique_ptr<FProgram> Program;
+		std::shared_ptr<const VeroScriptParser::FLookupProof> LookupProof;
+		std::vector<FScriptError> Diagnostics;
+		FScriptError Error;
+		std::unordered_set<std::string> VisibleModules;
+		bool bInternalBuiltins = false;
+		bool bDeclarationOutline = false;
+		bool bHasError = false;
 	};
 
 	struct FModuleAnalysisSession::FImpl
@@ -246,6 +264,7 @@ namespace VeroScript
 		{
 			std::shared_ptr<const FParserConfiguration> Configuration;
 			std::shared_ptr<const FProgram> Syntax;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> LookupProof;
 			std::vector<std::string> ResolvedImports;
 			std::unordered_set<std::string> VisibleModules;
 			std::string Path, Source;
@@ -271,12 +290,47 @@ namespace VeroScript
 			std::vector<std::string> Defines;
 			std::vector<FPredefinedMacro> PredefinedMacros;
 			bool bLineMaps = false;
+			bool bDeclarationOutline = false;
+			std::size_t TotalWeight = 0;
 		};
+
+		struct FDeferredFragmentEntry
+		{
+			std::string Key;
+			std::shared_ptr<const FBlockStmt> Body;
+			std::shared_ptr<const FExpr> Expr;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<std::shared_ptr<const void>> Anchors;
+			std::size_t Weight = 0;
+		};
+
+		static constexpr std::size_t MaxStageSnapshots = 4;
+		static constexpr std::size_t MaxDeferredFragments = 512;
+		static constexpr std::size_t MaxDeferredWeight = 8u * 1024u * 1024u;
 
 		std::mutex Mutex;
 		std::shared_ptr<const FArtifacts> Artifacts;
+		std::vector<std::shared_ptr<const FArtifacts>> StageSnapshots;
+		std::list<FDeferredFragmentEntry> DeferredLru;
+		std::unordered_map<std::string, std::list<FDeferredFragmentEntry>::iterator> DeferredIndex;
+		std::size_t DeferredWeight = 0;
+		std::size_t CurrentMemoryBytes = 0;
+		std::size_t PeakMemoryBytes = 0;
 		std::uint64_t Started = 0, Published = 0;
 		std::atomic<std::uint64_t> NextModuleId{1};
+		std::atomic<std::size_t> ActiveDeferredParsed{0};
+		std::atomic<std::size_t> ActiveDeferredReused{0};
+
+		void RecomputeMemoryLocked()
+		{
+			std::size_t Bytes = DeferredWeight;
+			for (const auto& Snap : StageSnapshots)
+			{
+				if (Snap) Bytes += Snap->TotalWeight;
+			}
+			CurrentMemoryBytes = Bytes;
+			if (Bytes > PeakMemoryBytes) PeakMemoryBytes = Bytes;
+		}
 	};
 
 	struct VeroScriptModuleLoader::FAnalysisLoad
@@ -302,6 +356,7 @@ namespace VeroScript
 		static constexpr std::size_t MaxLeafWeight = 8u * 1024u * 1024u;
 		std::shared_ptr<FModuleAnalysisSession> Session;
 		std::shared_ptr<const FModuleAnalysisSession::FImpl::FArtifacts> Previous;
+		std::vector<std::shared_ptr<const FModuleAnalysisSession::FImpl::FArtifacts>> PreviousSnapshots;
 		FModuleAnalysisSession::FImpl::FArtifacts Current;
 		std::shared_ptr<const FModuleAnalysisSession::FImpl::FParserConfiguration> Configuration;
 		std::shared_ptr<const FParserBacking> ParserBacking;
@@ -311,6 +366,7 @@ namespace VeroScript
 		bool bMatchingPreprocessorConfiguration = false;
 		bool bUnrecordedModule = false;
 		bool bCyclicGraph = false;
+		bool bSawDeclarationOutline = false;
 	};
 
 	FModuleAnalysisSession::FModuleAnalysisSession() : Impl(std::make_unique<FImpl>())
@@ -318,6 +374,345 @@ namespace VeroScript
 	}
 
 	FModuleAnalysisSession::~FModuleAnalysisSession() = default;
+
+	struct FModuleAnalysisInternalAccess
+	{
+		static FModuleAnalysisSession::FImpl* ActiveImpl()
+		{
+			const auto* Scope = FModuleAnalysisScope::Current;
+			return (Scope && Scope->Session) ? Scope->Session->Impl.get() : nullptr;
+		}
+
+		static std::string BuildDeferredKey(const ModuleAnalysisInternal::FDeferredFragmentRequest& Req)
+		{
+			const auto& D = *Req.Deferred;
+			std::string Key;
+			Key.reserve(D.Source.size() + D.ModulePath.size() + D.Namespace.size() + 128);
+			Key += Req.bBody ? "B|" : "E|";
+			Key += Req.bOutlineOnly ? "1|" : "0|";
+			Key += D.bAllowInternalBuiltins ? "1|" : "0|";
+			Key += D.bVariableInitializer ? "1|" : "0|";
+			Key += D.ModulePath;
+			Key += '|';
+			Key += D.Namespace;
+			Key += '|';
+			Key += D.Range.SourceId;
+			Key += '|';
+			Key += std::to_string(D.Range.Position.Begin.Line);
+			Key += ':';
+			Key += std::to_string(D.Range.Position.Begin.Column);
+			Key += ':';
+			Key += std::to_string(D.Range.Begin);
+			Key += '|';
+			Key += D.InitializerType;
+			Key += '|';
+			Key += D.TypeOwner;
+			Key += '|';
+			Key += D.ScopeId;
+			Key += '|';
+			Key += D.ParentScopeId;
+			Key += '|';
+			Key += D.FunctionOwner;
+			Key += '|';
+			for (const auto& Tp : D.TypeParameters)
+			{
+				Key += Tp;
+				Key += ',';
+			}
+			Key += '|';
+			for (const auto& [Name, Param] : D.ValueParameters)
+			{
+				Key += Name;
+				Key += '=';
+				Key += Param.ValueTypeName;
+				Key += ',';
+			}
+			Key += '|';
+			Key += D.Source;
+			return Key;
+		}
+
+		static bool TryReuseDeferredBody(
+		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FBlockStmt>& OutBody,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || !Request.Deferred || !Request.Program || !Request.HostNames) return false;
+			const std::string Key = BuildDeferredKey(Request);
+			std::shared_ptr<const FBlockStmt> CachedBody;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<std::shared_ptr<const void>> Anchors;
+			{
+				const std::lock_guard Lock(Cache->Mutex);
+				const auto It = Cache->DeferredIndex.find(Key);
+				if (It == Cache->DeferredIndex.end() || !It->second->Body || !It->second->Proof)
+				{
+					return false;
+				}
+				CachedBody = It->second->Body;
+				Proof = It->second->Proof;
+				Anchors = It->second->Anchors;
+				Cache->DeferredLru.splice(Cache->DeferredLru.begin(), Cache->DeferredLru, It->second);
+			}
+			static const std::unordered_set<std::string> EmptyVisible;
+			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
+			        *Request.HostNames, true, Request.ImportIndex))
+			{
+				return false;
+			}
+			try
+			{
+				OutBody = CloneBlockStatement(*CachedBody);
+				if (!OutBody) return false;
+				OutAnchors = std::move(Anchors);
+				return true;
+			}
+			catch (const std::runtime_error&)
+			{
+				return false;
+			}
+		}
+
+		static bool TryReuseDeferredExpr(
+		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FExpr>& OutExpr,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || !Request.Deferred || !Request.Program || !Request.HostNames) return false;
+			const std::string Key = BuildDeferredKey(Request);
+			std::shared_ptr<const FExpr> CachedExpr;
+			std::shared_ptr<const VeroScriptParser::FLookupProof> Proof;
+			std::vector<std::shared_ptr<const void>> Anchors;
+			{
+				const std::lock_guard Lock(Cache->Mutex);
+				const auto It = Cache->DeferredIndex.find(Key);
+				if (It == Cache->DeferredIndex.end() || !It->second->Expr || !It->second->Proof)
+				{
+					return false;
+				}
+				CachedExpr = It->second->Expr;
+				Proof = It->second->Proof;
+				Anchors = It->second->Anchors;
+				Cache->DeferredLru.splice(Cache->DeferredLru.begin(), Cache->DeferredLru, It->second);
+			}
+			static const std::unordered_set<std::string> EmptyVisible;
+			if (!VerifyParserLookupProof(*Proof, Request.Program, Request.Deferred->ModulePath, EmptyVisible,
+			        *Request.HostNames, true, Request.ImportIndex))
+			{
+				return false;
+			}
+			try
+			{
+				OutExpr = CloneExpression(*CachedExpr);
+				if (!OutExpr) return false;
+				OutAnchors = std::move(Anchors);
+				return true;
+			}
+			catch (const std::runtime_error&)
+			{
+				return false;
+			}
+		}
+
+		static void StoreDeferredBody(
+		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
+		    const FBlockStmt& Body,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || !Request.Deferred || !Proof || !Proof->bComplete) return;
+			std::shared_ptr<const FBlockStmt> Cloned;
+			try
+			{
+				Cloned = CloneBlockStatement(Body);
+				if (!Cloned) return;
+			}
+			catch (const std::runtime_error&)
+			{
+				return;
+			}
+			std::string Key = BuildDeferredKey(Request);
+			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + 512;
+			if (Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight) return;
+			const std::lock_guard Lock(Cache->Mutex);
+			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
+			{
+				Cache->DeferredWeight -= Existing->second->Weight;
+				Cache->DeferredLru.erase(Existing->second);
+				Cache->DeferredIndex.erase(Existing);
+			}
+			while (!Cache->DeferredLru.empty() &&
+			    (Cache->DeferredLru.size() >= FModuleAnalysisSession::FImpl::MaxDeferredFragments ||
+			        Cache->DeferredWeight + Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight))
+			{
+				Cache->DeferredWeight -= Cache->DeferredLru.back().Weight;
+				Cache->DeferredIndex.erase(Cache->DeferredLru.back().Key);
+				Cache->DeferredLru.pop_back();
+			}
+			FModuleAnalysisSession::FImpl::FDeferredFragmentEntry Entry;
+			Entry.Key = Key;
+			Entry.Body = std::move(Cloned);
+			Entry.Proof = std::move(Proof);
+			Entry.Anchors = std::move(Anchors);
+			Entry.Weight = Weight;
+			Cache->DeferredWeight += Weight;
+			Cache->DeferredLru.push_front(std::move(Entry));
+			Cache->DeferredIndex.emplace(std::move(Key), Cache->DeferredLru.begin());
+			Cache->RecomputeMemoryLocked();
+		}
+
+		static void StoreDeferredExpr(
+		    const ModuleAnalysisInternal::FDeferredFragmentRequest& Request,
+		    const FExpr& Expr,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			auto* Cache = ActiveImpl();
+			if (!Cache || !Request.Deferred || !Proof || !Proof->bComplete) return;
+			std::shared_ptr<const FExpr> Cloned;
+			try
+			{
+				Cloned = CloneExpression(Expr);
+				if (!Cloned) return;
+			}
+			catch (const std::runtime_error&)
+			{
+				return;
+			}
+			std::string Key = BuildDeferredKey(Request);
+			const std::size_t Weight = Key.size() + Request.Deferred->Source.size() * 4 + 256;
+			if (Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight) return;
+			const std::lock_guard Lock(Cache->Mutex);
+			if (const auto Existing = Cache->DeferredIndex.find(Key); Existing != Cache->DeferredIndex.end())
+			{
+				Cache->DeferredWeight -= Existing->second->Weight;
+				Cache->DeferredLru.erase(Existing->second);
+				Cache->DeferredIndex.erase(Existing);
+			}
+			while (!Cache->DeferredLru.empty() &&
+			    (Cache->DeferredLru.size() >= FModuleAnalysisSession::FImpl::MaxDeferredFragments ||
+			        Cache->DeferredWeight + Weight > FModuleAnalysisSession::FImpl::MaxDeferredWeight))
+			{
+				Cache->DeferredWeight -= Cache->DeferredLru.back().Weight;
+				Cache->DeferredIndex.erase(Cache->DeferredLru.back().Key);
+				Cache->DeferredLru.pop_back();
+			}
+			FModuleAnalysisSession::FImpl::FDeferredFragmentEntry Entry;
+			Entry.Key = Key;
+			Entry.Expr = std::move(Cloned);
+			Entry.Proof = std::move(Proof);
+			Entry.Anchors = std::move(Anchors);
+			Entry.Weight = Weight;
+			Cache->DeferredWeight += Weight;
+			Cache->DeferredLru.push_front(std::move(Entry));
+			Cache->DeferredIndex.emplace(std::move(Key), Cache->DeferredLru.begin());
+			Cache->RecomputeMemoryLocked();
+		}
+
+		static void RecordDeferredFragmentParsed()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveDeferredParsed.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static void RecordDeferredFragmentReused()
+		{
+			if (auto* Cache = ActiveImpl())
+			{
+				Cache->ActiveDeferredReused.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+
+		static ModuleAnalysisInternal::FDeferredFragmentStats ConsumeActiveDeferredStats()
+		{
+			ModuleAnalysisInternal::FDeferredFragmentStats Out;
+			if (auto* Cache = ActiveImpl())
+			{
+				Out.ParsedFragments = Cache->ActiveDeferredParsed.exchange(0, std::memory_order_relaxed);
+				Out.ReusedFragments = Cache->ActiveDeferredReused.exchange(0, std::memory_order_relaxed);
+			}
+			return Out;
+		}
+
+		static void GetActiveSessionMemory(std::size_t& OutCurrentBytes, std::size_t& OutPeakBytes)
+		{
+			OutCurrentBytes = 0;
+			OutPeakBytes = 0;
+			if (auto* Cache = ActiveImpl())
+			{
+				const std::lock_guard Lock(Cache->Mutex);
+				OutCurrentBytes = Cache->CurrentMemoryBytes;
+				OutPeakBytes = Cache->PeakMemoryBytes;
+			}
+		}
+	};
+
+	namespace ModuleAnalysisInternal
+	{
+		bool HasActiveSession()
+		{
+			return FModuleAnalysisInternalAccess::ActiveImpl() != nullptr;
+		}
+
+		bool TryReuseDeferredBody(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FBlockStmt>& OutBody,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			return FModuleAnalysisInternalAccess::TryReuseDeferredBody(Request, OutBody, OutAnchors);
+		}
+
+		bool TryReuseDeferredExpr(
+		    const FDeferredFragmentRequest& Request,
+		    std::unique_ptr<FExpr>& OutExpr,
+		    std::vector<std::shared_ptr<const void>>& OutAnchors)
+		{
+			return FModuleAnalysisInternalAccess::TryReuseDeferredExpr(Request, OutExpr, OutAnchors);
+		}
+
+		void StoreDeferredBody(
+		    const FDeferredFragmentRequest& Request,
+		    const FBlockStmt& Body,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			FModuleAnalysisInternalAccess::StoreDeferredBody(Request, Body, std::move(Proof), std::move(Anchors));
+		}
+
+		void StoreDeferredExpr(
+		    const FDeferredFragmentRequest& Request,
+		    const FExpr& Expr,
+		    std::shared_ptr<const VeroScriptParser::FLookupProof> Proof,
+		    std::vector<std::shared_ptr<const void>> Anchors)
+		{
+			FModuleAnalysisInternalAccess::StoreDeferredExpr(Request, Expr, std::move(Proof), std::move(Anchors));
+		}
+
+		void RecordDeferredFragmentParsed()
+		{
+			FModuleAnalysisInternalAccess::RecordDeferredFragmentParsed();
+		}
+
+		void RecordDeferredFragmentReused()
+		{
+			FModuleAnalysisInternalAccess::RecordDeferredFragmentReused();
+		}
+
+		FDeferredFragmentStats ConsumeActiveDeferredStats()
+		{
+			return FModuleAnalysisInternalAccess::ConsumeActiveDeferredStats();
+		}
+
+		void GetActiveSessionMemory(std::size_t& OutCurrentBytes, std::size_t& OutPeakBytes)
+		{
+			FModuleAnalysisInternalAccess::GetActiveSessionMemory(OutCurrentBytes, OutPeakBytes);
+		}
+	}
 
 	thread_local const FPhysicalImportOverlayScope* FPhysicalImportOverlayScope::Current = nullptr;
 
@@ -379,19 +774,32 @@ namespace VeroScript
 			const std::lock_guard Lock(Cache.Mutex);
 			Analysis->Transaction = ++Cache.Started;
 			Analysis->Previous = Cache.Artifacts;
+			Analysis->PreviousSnapshots = Cache.StageSnapshots;
 		}
-		if (const auto& Previous = Analysis->Previous)
+		const auto PreprocessorMatches = [&](const FModuleAnalysisSession::FImpl::FArtifacts& Candidate)
 		{
-			Analysis->bMatchingPreprocessorConfiguration =
-			    Previous->bLineMaps == bBuildPreprocessLineMaps &&
-			    Previous->Defines == PreprocessorDefines &&
-			    std::equal(Previous->PredefinedMacros.begin(), Previous->PredefinedMacros.end(),
+			return Candidate.bLineMaps == bBuildPreprocessLineMaps &&
+			    Candidate.Defines == PreprocessorDefines &&
+			    std::equal(Candidate.PredefinedMacros.begin(), Candidate.PredefinedMacros.end(),
 			        PredefinedMacros.begin(), PredefinedMacros.end(),
 			        [](const FPredefinedMacro& A, const FPredefinedMacro& B)
 			        {
 				        return A.Name == B.Name && A.Parameters == B.Parameters && A.Body == B.Body &&
 				            A.bVariadic == B.bVariadic && A.SourceName == B.SourceName;
 			        });
+		};
+		for (const auto& Snap : Analysis->PreviousSnapshots)
+		{
+			if (Snap && PreprocessorMatches(*Snap))
+			{
+				Analysis->Previous = Snap;
+				Analysis->bMatchingPreprocessorConfiguration = true;
+				break;
+			}
+		}
+		if (!Analysis->bMatchingPreprocessorConfiguration && Analysis->Previous && PreprocessorMatches(*Analysis->Previous))
+		{
+			Analysis->bMatchingPreprocessorConfiguration = true;
 		}
 	}
 
@@ -410,14 +818,42 @@ namespace VeroScript
 		Load->Current.Defines = PreprocessorDefines;
 		Load->Current.PredefinedMacros = PredefinedMacros;
 		Load->Current.bLineMaps = bBuildPreprocessLineMaps;
+		Load->Current.bDeclarationOutline = Load->bSawDeclarationOutline;
+		Load->Current.TotalWeight = Load->Weight + Load->LeafWeight;
 		auto Artifacts = std::make_shared<const FModuleAnalysisSession::FImpl::FArtifacts>(
 		    std::move(Load->Current));
 		auto& Cache = *Load->Session->Impl;
 		const std::lock_guard Lock(Cache.Mutex);
 		if (Load->Transaction > Cache.Published)
 		{
-			Cache.Artifacts.swap(Artifacts);
+			const auto SameStage = [](const FModuleAnalysisSession::FImpl::FArtifacts& A,
+			                          const FModuleAnalysisSession::FImpl::FArtifacts& B)
+			{
+				return A.bLineMaps == B.bLineMaps && A.bDeclarationOutline == B.bDeclarationOutline &&
+				    A.Defines == B.Defines &&
+				    std::equal(A.PredefinedMacros.begin(), A.PredefinedMacros.end(),
+				        B.PredefinedMacros.begin(), B.PredefinedMacros.end(),
+				        [](const FPredefinedMacro& X, const FPredefinedMacro& Y)
+				        {
+					        return X.Name == Y.Name && X.Parameters == Y.Parameters && X.Body == Y.Body &&
+					            X.bVariadic == Y.bVariadic && X.SourceName == Y.SourceName;
+				        });
+			};
+			Cache.StageSnapshots.erase(
+			    std::remove_if(Cache.StageSnapshots.begin(), Cache.StageSnapshots.end(),
+			        [&](const auto& Existing)
+			        {
+				        return !Existing || SameStage(*Existing, *Artifacts);
+			        }),
+			    Cache.StageSnapshots.end());
+			Cache.StageSnapshots.insert(Cache.StageSnapshots.begin(), Artifacts);
+			if (Cache.StageSnapshots.size() > FModuleAnalysisSession::FImpl::MaxStageSnapshots)
+			{
+				Cache.StageSnapshots.resize(FModuleAnalysisSession::FImpl::MaxStageSnapshots);
+			}
+			Cache.Artifacts = Artifacts;
 			Cache.Published = Load->Transaction;
+			Cache.RecomputeMemoryLocked();
 		}
 	}
 
@@ -767,7 +1203,7 @@ namespace VeroScript
 				EntrySource = Buffer.str();
 				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 				{
-					Inputs->Read(StableMainPath, EntrySource);
+					Inputs->Read(StableMainPath, EntrySource, ECompileInputPurpose::ScriptSource);
 				}
 			}
 		}
@@ -800,6 +1236,10 @@ namespace VeroScript
 		{
 			return nullptr;
 		}
+		if (!LexDeferredPreparedModules())
+		{
+			return nullptr;
+		}
 		for (const auto& [Identity, Module] : PreparedModules)
 		{
 			(void)Identity;
@@ -818,6 +1258,7 @@ namespace VeroScript
 				return nullptr;
 			}
 		}
+		PreParseIndependentLeafModules();
 		if (!LoadModule(StableMainPath, StableMainPath, true))
 		{
 			return nullptr;
@@ -888,6 +1329,10 @@ namespace VeroScript
 		{
 			return nullptr;
 		}
+		if (!LexDeferredPreparedModules())
+		{
+			return nullptr;
+		}
 		for (const auto& [Identity, Module] : PreparedModules)
 		{
 			(void)Identity;
@@ -906,6 +1351,7 @@ namespace VeroScript
 				return nullptr;
 			}
 		}
+		PreParseIndependentLeafModules();
 		if (!LoadModuleFromSource(StableLabel, StableLabel, EntrySource))
 		{
 			return nullptr;
@@ -1023,6 +1469,9 @@ namespace VeroScript
 		PreparedGraphIdentities.clear();
 		ImplicitForwardTypeNames.clear();
 		ImplicitForwardInterfaceNames.clear();
+		PreParsedModules.clear();
+		DeferredLexIdentities.clear();
+		ParallelCompiledModules = 0;
 		bDefinesFoldedIntoFingerprint = false;
 		bModuleGraphPrepared = false;
 		bImplicitMacroInterfacesReady = false;
@@ -1689,7 +2138,7 @@ namespace VeroScript
 					Source = B.str();
 					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 					{
-						Inputs->Read(Item.first, Source);
+						Inputs->Read(Item.first, Source, ECompileInputPurpose::ScriptSource);
 					}
 				}
 				Module = PrepareModuleSource(Item.first, std::move(Source));
@@ -1881,7 +2330,7 @@ namespace VeroScript
 				Source = Buffer.str();
 				if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 				{
-					Inputs->Read(ResolvedPath, Source);
+					Inputs->Read(ResolvedPath, Source, ECompileInputPurpose::ScriptSource);
 				}
 			}
 
@@ -1984,7 +2433,7 @@ namespace VeroScript
 					Source = Buffer.str();
 					if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 					{
-						Inputs->Read(Stable, Source);
+						Inputs->Read(Stable, Source, ECompileInputPurpose::ScriptSource);
 					}
 				}
 				Module = PrepareModuleSource(Stable, std::move(Source));
@@ -2207,33 +2656,42 @@ namespace VeroScript
 				Module.LineMap.PreprocessedSource = Module.Preprocessed;
 				MergedProgram->PreprocessLineMaps[Frame.Identity] = Module.LineMap;
 			}
-			VeroScriptLexer Lexer(Module.Preprocessed, Module.ResolvedPath);
-			Module.Tokens = Lexer.Tokenize();
-			if (Lexer.HasError())
-			{
-				const auto Location = Module.Tokens.empty() ? FSourceLocation{InternPath(Frame.Path), 1, 1}
-				                                            : Module.Tokens.back().Location;
-				return Fail(Lexer.GetErrorMessage(), Location, false);
-			}
-			Module.Imports = Detail::ExtractImportDecls(Module.Tokens);
 			const auto& Edges = Module.Preprocessor->Result().Imports;
-			if (Edges.size() != Module.Imports.size())
+			if (CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) > 1)
 			{
-				return Fail(
-				    "preprocessor and parser import boundaries disagree", {InternPath(Frame.Path), 1, 1});
+				Module.DeferredImportEdges = Edges;
+				Module.bNeedsDeferredLex = true;
+				DeferredLexIdentities.push_back(Frame.Identity);
 			}
-
-			for (std::size_t I = 0; I < Edges.size(); ++I)
+			else
 			{
-				if (Edges[I].Path != Module.Imports[I].Path ||
-				    Edges[I].bReExport != Module.Imports[I].bReExport)
+				VeroScriptLexer Lexer(Module.Preprocessed, Module.ResolvedPath);
+				Module.Tokens = Lexer.Tokenize();
+				if (Lexer.HasError())
+				{
+					const auto Location = Module.Tokens.empty() ? FSourceLocation{InternPath(Frame.Path), 1, 1}
+					                                            : Module.Tokens.back().Location;
+					return Fail(Lexer.GetErrorMessage(), Location, false);
+				}
+				Module.Imports = Detail::ExtractImportDecls(Module.Tokens);
+				if (Edges.size() != Module.Imports.size())
 				{
 					return Fail(
 					    "preprocessor and parser import boundaries disagree", {InternPath(Frame.Path), 1, 1});
 				}
 
-				Module.Imports[I].ResolvedPath = Edges[I].ResolvedPath;
-				Module.Imports[I].ImporterModulePath = Frame.Path;
+				for (std::size_t I = 0; I < Edges.size(); ++I)
+				{
+					if (Edges[I].Path != Module.Imports[I].Path ||
+					    Edges[I].bReExport != Module.Imports[I].bReExport)
+					{
+						return Fail(
+						    "preprocessor and parser import boundaries disagree", {InternPath(Frame.Path), 1, 1});
+					}
+
+					Module.Imports[I].ResolvedPath = Edges[I].ResolvedPath;
+					Module.Imports[I].ImporterModulePath = Frame.Path;
+				}
 			}
 
 			// Replay only modules with no explicit or implicit macro inputs. The
@@ -3054,6 +3512,7 @@ namespace VeroScript
 		}
 
 		std::vector<FImportDecl> PendingImports = Prepared->Imports;
+		PreParseReadyImportSiblings(PendingImports);
 		for (FImportDecl& ImportDecl : PendingImports)
 		{
 			ImportDecl.ImporterModulePath = StableResolvedPath;
@@ -3145,6 +3604,394 @@ namespace VeroScript
 		return true;
 	}
 
+	bool VeroScriptModuleLoader::LexDeferredPreparedModules()
+	{
+		if (DeferredLexIdentities.empty())
+		{
+			return true;
+		}
+		std::vector<std::shared_ptr<FPreparedModule>> Modules;
+		Modules.reserve(DeferredLexIdentities.size());
+		for (const std::string& Identity : DeferredLexIdentities)
+		{
+			const auto It = PreparedModules.find(Identity);
+			if (It != PreparedModules.end() && It->second && It->second->bNeedsDeferredLex)
+			{
+				Modules.push_back(It->second);
+			}
+		}
+		DeferredLexIdentities.clear();
+		if (Modules.empty())
+		{
+			return true;
+		}
+
+		struct FLexResult
+		{
+			std::vector<FToken> Tokens;
+			std::vector<FImportDecl> Imports;
+			std::string ErrorMessage;
+			FSourceLocation ErrorLocation;
+			bool bHasError = false;
+			bool bBoundaryError = false;
+		};
+		std::vector<FLexResult> Results(Modules.size());
+		CompileConcurrency::ParallelForBounded(Modules.size(), MaxParallelCompileThreads,
+		    [&](const std::size_t Index)
+		{
+			const FPreparedModule& Mod = *Modules[Index];
+			FLexResult& Out = Results[Index];
+			VeroScriptLexer Lexer(Mod.Preprocessed, Mod.ResolvedPath);
+			Out.Tokens = Lexer.Tokenize();
+			if (Lexer.HasError())
+			{
+				Out.bHasError = true;
+				Out.ErrorMessage = Lexer.GetErrorMessage();
+				Out.ErrorLocation = Out.Tokens.empty()
+				    ? FSourceLocation{Mod.ResolvedPath, 1, 1}
+				    : Out.Tokens.back().Location;
+				return;
+			}
+			Out.Imports = Detail::ExtractImportDecls(Out.Tokens);
+			const auto& Edges = Mod.DeferredImportEdges;
+			if (Edges.size() != Out.Imports.size())
+			{
+				Out.bHasError = true;
+				Out.bBoundaryError = true;
+				Out.ErrorMessage = "preprocessor and parser import boundaries disagree";
+				Out.ErrorLocation = FSourceLocation{Mod.ResolvedPath, 1, 1};
+				return;
+			}
+			for (std::size_t I = 0; I < Edges.size(); ++I)
+			{
+				if (Edges[I].Path != Out.Imports[I].Path ||
+				    Edges[I].bReExport != Out.Imports[I].bReExport)
+				{
+					Out.bHasError = true;
+					Out.bBoundaryError = true;
+					Out.ErrorMessage = "preprocessor and parser import boundaries disagree";
+					Out.ErrorLocation = FSourceLocation{Mod.ResolvedPath, 1, 1};
+					return;
+				}
+				Out.Imports[I].ResolvedPath = Edges[I].ResolvedPath;
+				Out.Imports[I].ImporterModulePath = Mod.ResolvedPath;
+			}
+		});
+
+		// Apply results in deterministic DFS order so diagnostics are 100% identical to single-threaded.
+		for (std::size_t I = 0; I < Modules.size(); ++I)
+		{
+			auto& Mod = *Modules[I];
+			auto& Res = Results[I];
+			Mod.bNeedsDeferredLex = false;
+			Mod.DeferredImportEdges.clear();
+			if (Res.bHasError)
+			{
+				bHasError = true;
+				FillFromEnglishMessage(Error, Res.ErrorMessage, Res.ErrorLocation);
+				Diagnostics = {Error};
+				return false;
+			}
+			Mod.Tokens = std::move(Res.Tokens);
+			Mod.Imports = std::move(Res.Imports);
+		}
+		return true;
+	}
+
+	void VeroScriptModuleLoader::PreParseIndependentLeafModules()
+	{
+		if (CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) <= 1 ||
+		    !PreparedPackages.empty())
+		{
+			return;
+		}
+		std::vector<std::pair<std::string, std::shared_ptr<FPreparedModule>>> Candidates;
+		for (const auto& [Identity, Mod] : PreparedModules)
+		{
+			if (!Mod || !Mod->bReady || LoadedIdentities.count(Identity) != 0 ||
+			    PreParsedModules.count(Identity) != 0)
+			{
+				continue;
+			}
+			bool bAllImportsLoaded = true;
+			for (const auto& Imp : Mod->Imports)
+			{
+				const std::string ImpId = PathUtil::IdentityKey(Imp.ResolvedPath);
+				if (LoadedIdentities.count(ImpId) == 0 && !IsImplicitModule(Imp.ResolvedPath))
+				{
+					bAllImportsLoaded = false;
+					break;
+				}
+			}
+			if (!bAllImportsLoaded)
+			{
+				continue;
+			}
+			// Skip modules that already have a matching preprocessed entry in the analysis cache.
+			bool bLikelyCached = false;
+			if (Analysis && !Analysis->bCyclicGraph && !Analysis->bUnrecordedModule)
+			{
+				for (const auto& Snap : Analysis->PreviousSnapshots)
+				{
+					if (!Snap) continue;
+					const auto It = Snap->Parsed.find(Identity);
+					if (It != Snap->Parsed.end() && It->second && It->second->Source == Mod->Preprocessed)
+					{
+						bLikelyCached = true;
+						break;
+					}
+				}
+				if (!bLikelyCached && Analysis->Previous)
+				{
+					const auto It = Analysis->Previous->Parsed.find(Identity);
+					if (It != Analysis->Previous->Parsed.end() && It->second && It->second->Source == Mod->Preprocessed)
+					{
+						bLikelyCached = true;
+					}
+				}
+			}
+			if (bLikelyCached)
+			{
+				continue;
+			}
+			Candidates.emplace_back(Identity, Mod);
+		}
+		if (Candidates.size() < 2)
+		{
+			return;
+		}
+		std::sort(Candidates.begin(), Candidates.end(),
+		    [](const auto& A, const auto& B) { return A.first < B.first; });
+
+		const bool PackageGeneratesTypes = std::any_of(MergedProgram->PackageSourceModules.begin(),
+		    MergedProgram->PackageSourceModules.end(),
+		    [](const auto& M)
+		{
+			return std::any_of(M.CompileGeneratedOperations.begin(), M.CompileGeneratedOperations.end(),
+			    [](const auto& O)
+			{
+				return O.Phase == ECompileProcessingPhase::Types &&
+				    (O.Kind == ECompileOperation::AddDeclaration ||
+				        O.Kind == ECompileOperation::ReplaceDeclaration);
+			});
+		});
+		const bool bDeclarationOutline = PackageGeneratesTypes ||
+		    (ProcessingOptions.Registry && ProcessingOptions.Registry->HasPhase(ECompileProcessingPhase::Types));
+		const bool bCanReuse = Analysis && !Analysis->bCyclicGraph &&
+		    !Analysis->bUnrecordedModule && PreparedPackages.empty();
+
+		std::vector<std::shared_ptr<FPreParsedModule>> Results(Candidates.size());
+		CompileConcurrency::ParallelForBounded(Candidates.size(), MaxParallelCompileThreads,
+		    [&](const std::size_t Index)
+		{
+			const auto& Mod = *Candidates[Index].second;
+			const bool bInternalBuiltins = IsStdlibModulePath(Mod.ResolvedPath);
+			std::vector<FImportDecl> PendingImports = Mod.Imports;
+			AppendImplicitImports(Mod.ResolvedPath, PendingImports);
+			std::vector<FImportDecl> VisibilityImports = MergedProgram->Imports;
+			VisibilityImports.insert(VisibilityImports.end(), PendingImports.begin(), PendingImports.end());
+			std::unordered_set<std::string> VisibleModulePaths;
+			ModuleVisibility::CollectVisibleModulePaths(VisibilityImports, Mod.ResolvedPath, VisibleModulePaths);
+			for (const std::string& ProjectPath : MergedProgram->ProjectVisibleModulePaths)
+			{
+				VisibleModulePaths.insert(ModuleVisibility::ProjectVisibilityKey(ProjectPath));
+			}
+
+			auto Out = std::make_shared<FPreParsedModule>();
+			Out->VisibleModules = VisibleModulePaths;
+			Out->bInternalBuiltins = bInternalBuiltins;
+			Out->bDeclarationOutline = bDeclarationOutline;
+
+			auto ParserStorage = std::make_unique<VeroScriptParser>(
+			    Mod.Tokens, Mod.ResolvedPath, MergedProgram.get(), std::move(VisibleModulePaths));
+			auto& Parser = *ParserStorage;
+			Parser.SetAllowInternalBuiltins(bInternalBuiltins);
+			Parser.SetCollectMultipleErrors(true);
+			if (!HostTypeNames.empty())
+			{
+				Parser.SetHostTypeNames(HostTypeNames);
+			}
+			if (!ImplicitForwardTypeNames.empty())
+			{
+				Parser.SetAdditionalForwardTypeNames(ImplicitForwardTypeNames, ImplicitForwardInterfaceNames);
+			}
+			Parser.SetSourceText(Mod.Preprocessed);
+			Parser.SetDeclarationOutline(bDeclarationOutline, Mod.Preprocessed);
+			if (bCanReuse)
+			{
+				Parser.EnableLookupProofRecording();
+			}
+			Out->Program = Parser.ParseProgram();
+			if (Parser.HasError() || !Out->Program)
+			{
+				Out->bHasError = true;
+				Out->Diagnostics = Parser.GetDiagnostics();
+				if (Out->Diagnostics.empty() && Parser.HasError())
+				{
+					Out->Diagnostics.push_back(Parser.GetError());
+				}
+				Out->Error = !Out->Diagnostics.empty() ? Out->Diagnostics.front() : Parser.GetError();
+			}
+			else if (bCanReuse)
+			{
+				Out->LookupProof = Parser.GetLookupProof();
+			}
+			Results[Index] = std::move(Out);
+		});
+
+		for (std::size_t I = 0; I < Candidates.size(); ++I)
+		{
+			if (Results[I])
+			{
+				PreParsedModules.emplace(Candidates[I].first, std::move(Results[I]));
+			}
+		}
+		ParallelCompiledModules += Candidates.size();
+	}
+
+	void VeroScriptModuleLoader::PreParseReadyImportSiblings(const std::vector<FImportDecl>& PendingImports)
+	{
+		if (PendingImports.size() < 2 ||
+		    CompileConcurrency::ResolveEffectiveCompileThreads(MaxParallelCompileThreads) <= 1 ||
+		    !PreparedPackages.empty())
+		{
+			return;
+		}
+		std::vector<std::pair<std::string, std::shared_ptr<FPreparedModule>>> Candidates;
+		std::unordered_set<std::string> Seen;
+		for (const auto& Imp : PendingImports)
+		{
+			const std::string ImpId = PathUtil::IdentityKey(Imp.ResolvedPath);
+			if (!Seen.insert(ImpId).second) continue;
+			if (LoadedIdentities.count(ImpId) != 0 || LoadingIdentities.count(ImpId) != 0 ||
+			    PreParsedModules.count(ImpId) != 0 || IsImplicitModule(Imp.ResolvedPath))
+			{
+				continue;
+			}
+			const auto ModIt = PreparedModules.find(ImpId);
+			if (ModIt == PreparedModules.end() || !ModIt->second || !ModIt->second->bReady)
+			{
+				continue;
+			}
+			bool bAllDepsLoaded = true;
+			for (const auto& SubImp : ModIt->second->Imports)
+			{
+				const std::string SubId = PathUtil::IdentityKey(SubImp.ResolvedPath);
+				if (LoadedIdentities.count(SubId) == 0 && !IsImplicitModule(SubImp.ResolvedPath))
+				{
+					bAllDepsLoaded = false;
+					break;
+				}
+			}
+			if (!bAllDepsLoaded) continue;
+			bool bLikelyCached = false;
+			if (Analysis && !Analysis->bCyclicGraph && !Analysis->bUnrecordedModule)
+			{
+				for (const auto& Snap : Analysis->PreviousSnapshots)
+				{
+					if (!Snap) continue;
+					const auto It = Snap->Parsed.find(ImpId);
+					if (It != Snap->Parsed.end() && It->second && It->second->Source == ModIt->second->Preprocessed)
+					{
+						bLikelyCached = true;
+						break;
+					}
+				}
+			}
+			if (bLikelyCached) continue;
+			Candidates.emplace_back(ImpId, ModIt->second);
+		}
+		if (Candidates.size() < 2)
+		{
+			return;
+		}
+
+		const bool PackageGeneratesTypes = std::any_of(MergedProgram->PackageSourceModules.begin(),
+		    MergedProgram->PackageSourceModules.end(),
+		    [](const auto& M)
+		{
+			return std::any_of(M.CompileGeneratedOperations.begin(), M.CompileGeneratedOperations.end(),
+			    [](const auto& O)
+			{
+				return O.Phase == ECompileProcessingPhase::Types &&
+				    (O.Kind == ECompileOperation::AddDeclaration ||
+				        O.Kind == ECompileOperation::ReplaceDeclaration);
+			});
+		});
+		const bool bDeclarationOutline = PackageGeneratesTypes ||
+		    (ProcessingOptions.Registry && ProcessingOptions.Registry->HasPhase(ECompileProcessingPhase::Types));
+		const bool bCanReuse = Analysis && !Analysis->bCyclicGraph &&
+		    !Analysis->bUnrecordedModule && PreparedPackages.empty();
+
+		std::vector<std::shared_ptr<FPreParsedModule>> Results(Candidates.size());
+		CompileConcurrency::ParallelForBounded(Candidates.size(), MaxParallelCompileThreads,
+		    [&](const std::size_t Index)
+		{
+			const auto& Mod = *Candidates[Index].second;
+			const bool bInternalBuiltins = IsStdlibModulePath(Mod.ResolvedPath);
+			std::vector<FImportDecl> ModImports = Mod.Imports;
+			AppendImplicitImports(Mod.ResolvedPath, ModImports);
+			std::vector<FImportDecl> VisibilityImports = MergedProgram->Imports;
+			VisibilityImports.insert(VisibilityImports.end(), ModImports.begin(), ModImports.end());
+			std::unordered_set<std::string> VisibleModulePaths;
+			ModuleVisibility::CollectVisibleModulePaths(VisibilityImports, Mod.ResolvedPath, VisibleModulePaths);
+			for (const std::string& ProjectPath : MergedProgram->ProjectVisibleModulePaths)
+			{
+				VisibleModulePaths.insert(ModuleVisibility::ProjectVisibilityKey(ProjectPath));
+			}
+
+			auto Out = std::make_shared<FPreParsedModule>();
+			Out->VisibleModules = VisibleModulePaths;
+			Out->bInternalBuiltins = bInternalBuiltins;
+			Out->bDeclarationOutline = bDeclarationOutline;
+
+			auto ParserStorage = std::make_unique<VeroScriptParser>(
+			    Mod.Tokens, Mod.ResolvedPath, MergedProgram.get(), std::move(VisibleModulePaths));
+			auto& Parser = *ParserStorage;
+			Parser.SetAllowInternalBuiltins(bInternalBuiltins);
+			Parser.SetCollectMultipleErrors(true);
+			if (!HostTypeNames.empty())
+			{
+				Parser.SetHostTypeNames(HostTypeNames);
+			}
+			if (!ImplicitForwardTypeNames.empty())
+			{
+				Parser.SetAdditionalForwardTypeNames(ImplicitForwardTypeNames, ImplicitForwardInterfaceNames);
+			}
+			Parser.SetSourceText(Mod.Preprocessed);
+			Parser.SetDeclarationOutline(bDeclarationOutline, Mod.Preprocessed);
+			if (bCanReuse)
+			{
+				Parser.EnableLookupProofRecording();
+			}
+			Out->Program = Parser.ParseProgram();
+			if (Parser.HasError() || !Out->Program)
+			{
+				Out->bHasError = true;
+				Out->Diagnostics = Parser.GetDiagnostics();
+				if (Out->Diagnostics.empty() && Parser.HasError())
+				{
+					Out->Diagnostics.push_back(Parser.GetError());
+				}
+				Out->Error = !Out->Diagnostics.empty() ? Out->Diagnostics.front() : Parser.GetError();
+			}
+			else if (bCanReuse)
+			{
+				Out->LookupProof = Parser.GetLookupProof();
+			}
+			Results[Index] = std::move(Out);
+		});
+
+		for (std::size_t I = 0; I < Candidates.size(); ++I)
+		{
+			if (Results[I])
+			{
+				PreParsedModules.emplace(Candidates[I].first, std::move(Results[I]));
+			}
+		}
+		ParallelCompiledModules += Candidates.size();
+	}
+
 	std::unique_ptr<FProgram> VeroScriptModuleLoader::ParsePreparedModule(
 	    const FPreparedModule& Module,
 	    std::unordered_set<std::string> VisibleModulePaths,
@@ -3173,6 +4020,10 @@ namespace VeroScript
 		std::vector<std::string> ResolvedImports;
 		if (bCanReuse)
 		{
+			if (bDeclarationOutline)
+			{
+				Analysis->bSawDeclarationOutline = true;
+			}
 			if (!Analysis->Configuration)
 			{
 				Analysis->Configuration = std::make_shared<FCache::FParserConfiguration>(
@@ -3187,71 +4038,147 @@ namespace VeroScript
 				ResolvedImports.push_back(Import.ResolvedPath);
 			}
 
-			// The parser reads the already merged program as well as the current
-			// module. The preceding artifact ID represents the exact ordered parse
-			// prefix, including its resolved edges. No byte hash can alias it.
-			if (Analysis->Previous)
+			// Search stage-scoped snapshots (preferring same bDeclarationOutline stage first).
+			// Fast path checks exact ordered prefix + exact config; proof-verified path
+			// allows safe reuse across unrelated host additions or unrelated module changes.
+			const auto TryMatchSnapshot = [&](const std::shared_ptr<const FCache::FArtifacts>& Snap) -> std::unique_ptr<FProgram>
 			{
-				const auto Found = Analysis->Previous->Parsed.find(Identity);
-				if (Found != Analysis->Previous->Parsed.end())
+				if (!Snap) return nullptr;
+				const auto Found = Snap->Parsed.find(Identity);
+				if (Found == Snap->Parsed.end()) return nullptr;
+				const auto& Cached = *Found->second;
+				if (Cached.Path != Module.ResolvedPath ||
+				    Cached.Source != Module.Preprocessed ||
+				    Cached.ResolvedImports != ResolvedImports ||
+				    Cached.VisibleModules != VisibleModulePaths ||
+				    Cached.bInternalBuiltins != bInternalBuiltins ||
+				    Cached.bDeclarationOutline != bDeclarationOutline ||
+				    Analysis->Current.Parsed.size() >= FAnalysisLoad::MaxModules ||
+				    Cached.Weight > FAnalysisLoad::MaxWeight - Analysis->Weight)
 				{
-					const auto& Cached = *Found->second;
-					if (Cached.Previous == Analysis->Prefix && Cached.Path == Module.ResolvedPath &&
-					    Cached.Source == Module.Preprocessed && Cached.ResolvedImports == ResolvedImports &&
-					    Cached.VisibleModules == VisibleModulePaths && Cached.bInternalBuiltins == bInternalBuiltins &&
-					    Cached.bDeclarationOutline == bDeclarationOutline &&
-					    *Cached.Configuration == *Analysis->Configuration &&
-					    Analysis->Current.Parsed.size() < FAnalysisLoad::MaxModules &&
-					    Cached.Weight <= FAnalysisLoad::MaxWeight - Analysis->Weight)
+					return nullptr;
+				}
+				bool bExactMatch = (Cached.Previous == Analysis->Prefix && *Cached.Configuration == *Analysis->Configuration);
+				if (!bExactMatch)
+				{
+					if (!Cached.LookupProof || !Cached.LookupProof->bComplete ||
+					    Cached.Configuration->EntryPath != Analysis->Configuration->EntryPath ||
+					    Cached.Configuration->ProjectPaths != Analysis->Configuration->ProjectPaths ||
+					    Cached.Configuration->ForwardTypes != Analysis->Configuration->ForwardTypes ||
+					    Cached.Configuration->ForwardInterfaces != Analysis->Configuration->ForwardInterfaces)
 					{
-						FAnalysisStage Stage("module.parse.reused");
-						auto Program = CloneProgram(*Cached.Syntax);
-						Analysis->ParserBacking = std::make_shared<FAnalysisLoad::FParserBacking>(
-						    FAnalysisLoad::FParserBacking{Analysis->ParserBacking, Program->LifetimeAnchors});
-						Analysis->Current.Parsed.emplace(std::move(Identity), Found->second);
-						Analysis->Weight += Cached.Weight;
-						Analysis->Prefix = Cached.Id;
-						++AnalysisStatistics.ReusedParsedModules;
-						return Program;
+						return nullptr;
 					}
+					if (!VerifyParserLookupProof(*Cached.LookupProof, MergedProgram.get(), Module.ResolvedPath,
+					        VisibleModulePaths, HostTypeNames, false, nullptr))
+					{
+						return nullptr;
+					}
+				}
+				FAnalysisStage Stage("module.parse.reused");
+				auto Program = CloneProgram(*Cached.Syntax);
+				Analysis->ParserBacking = std::make_shared<FAnalysisLoad::FParserBacking>(
+				    FAnalysisLoad::FParserBacking{Analysis->ParserBacking, Program->LifetimeAnchors});
+				Analysis->Current.Parsed.emplace(std::move(Identity), Found->second);
+				Analysis->Weight += Cached.Weight;
+				Analysis->Prefix = Cached.Id;
+				++AnalysisStatistics.ReusedParsedModules;
+				return Program;
+			};
+
+			for (int Pass = 0; Pass < 2; ++Pass)
+			{
+				const bool bRequireSameStage = (Pass == 0);
+				for (const auto& Snap : Analysis->PreviousSnapshots)
+				{
+					if (!Snap) continue;
+					if (bRequireSameStage && Snap->bDeclarationOutline != bDeclarationOutline) continue;
+					if (!bRequireSameStage && Snap->bDeclarationOutline == bDeclarationOutline) continue;
+					if (auto Reused = TryMatchSnapshot(Snap))
+					{
+						return Reused;
+					}
+				}
+			}
+			if (Analysis->PreviousSnapshots.empty() && Analysis->Previous)
+			{
+				if (auto Reused = TryMatchSnapshot(Analysis->Previous))
+				{
+					return Reused;
 				}
 			}
 		}
 
 		auto VisibleInputs = bCanReuse ? VisibleModulePaths : std::unordered_set<std::string>{};
 		++AnalysisStatistics.ParsedModules;
-		// Keep suspended import frames small enough for the supported combined
-		// import/syntax depth, even as parser template environments grow.
-		auto ParserStorage = std::make_unique<VeroScriptParser>(Module.Tokens, Module.ResolvedPath,
-		    MergedProgram.get(), std::move(VisibleModulePaths));
-		auto& Parser = *ParserStorage;
-		Parser.SetAllowInternalBuiltins(bInternalBuiltins);
-		Parser.SetCollectMultipleErrors(true);
-		if (!HostTypeNames.empty())
+		std::unique_ptr<FProgram> Program;
+		std::shared_ptr<const VeroScriptParser::FLookupProof> CapturedLookupProof;
+		const std::string LookupIdentity = Identity.empty() ? PathUtil::IdentityKey(Module.ResolvedPath) : Identity;
+		if (const auto PreIt = PreParsedModules.find(LookupIdentity);
+		    PreIt != PreParsedModules.end() && PreIt->second &&
+		    PreIt->second->VisibleModules == VisibleModulePaths &&
+		    PreIt->second->bInternalBuiltins == bInternalBuiltins &&
+		    PreIt->second->bDeclarationOutline == bDeclarationOutline)
 		{
-			Parser.SetHostTypeNames(HostTypeNames);
-		}
-		if (!ImplicitForwardTypeNames.empty())
-		{
-			Parser.SetAdditionalForwardTypeNames(
-			    ImplicitForwardTypeNames,
-			    ImplicitForwardInterfaceNames);
-		}
-		Parser.SetSourceText(Module.Preprocessed);
-		// Package replay registers generated types during preparation too. Consumers
-		// must defer their bodies until those types exist, without producer callbacks.
-		Parser.SetDeclarationOutline(bDeclarationOutline, Module.Preprocessed);
-		std::unique_ptr<FProgram> Program = Parser.ParseProgram();
-		if (Parser.HasError() || !Program)
-		{
-			bHasError = true;
-			Diagnostics = Parser.GetDiagnostics();
-			if (Diagnostics.empty() && Parser.HasError())
+			auto Pre = std::move(PreIt->second);
+			PreParsedModules.erase(PreIt);
+			if (Pre->bHasError || !Pre->Program)
 			{
-				Diagnostics.push_back(Parser.GetError());
+				bHasError = true;
+				Diagnostics = std::move(Pre->Diagnostics);
+				Error = std::move(Pre->Error);
+				if (Diagnostics.empty())
+				{
+					Diagnostics.push_back(Error);
+				}
+				return nullptr;
 			}
-			Error = !Diagnostics.empty() ? Diagnostics.front() : Parser.GetError();
-			return nullptr;
+			Program = std::move(Pre->Program);
+			CapturedLookupProof = std::move(Pre->LookupProof);
+		}
+		else
+		{
+			// Keep suspended import frames small enough for the supported combined
+			// import/syntax depth, even as parser template environments grow.
+			auto ParserStorage = std::make_unique<VeroScriptParser>(Module.Tokens, Module.ResolvedPath,
+			    MergedProgram.get(), std::move(VisibleModulePaths));
+			auto& Parser = *ParserStorage;
+			Parser.SetAllowInternalBuiltins(bInternalBuiltins);
+			Parser.SetCollectMultipleErrors(true);
+			if (!HostTypeNames.empty())
+			{
+				Parser.SetHostTypeNames(HostTypeNames);
+			}
+			if (!ImplicitForwardTypeNames.empty())
+			{
+				Parser.SetAdditionalForwardTypeNames(
+				    ImplicitForwardTypeNames,
+				    ImplicitForwardInterfaceNames);
+			}
+			Parser.SetSourceText(Module.Preprocessed);
+			// Package replay registers generated types during preparation too. Consumers
+			// must defer their bodies until those types exist, without producer callbacks.
+			Parser.SetDeclarationOutline(bDeclarationOutline, Module.Preprocessed);
+			if (bCanReuse)
+			{
+				Parser.EnableLookupProofRecording();
+			}
+			Program = Parser.ParseProgram();
+			if (Parser.HasError() || !Program)
+			{
+				bHasError = true;
+				Diagnostics = Parser.GetDiagnostics();
+				if (Diagnostics.empty() && Parser.HasError())
+				{
+					Diagnostics.push_back(Parser.GetError());
+				}
+				Error = !Diagnostics.empty() ? Diagnostics.front() : Parser.GetError();
+				return nullptr;
+			}
+			if (bCanReuse)
+			{
+				CapturedLookupProof = Parser.GetLookupProof();
+			}
 		}
 
 		if (!bCanReuse)
@@ -3300,6 +4227,7 @@ namespace VeroScript
 			return Program;
 		}
 		Cached->Configuration = Analysis->Configuration;
+		Cached->LookupProof = std::move(CapturedLookupProof);
 		Cached->ResolvedImports = std::move(ResolvedImports);
 		Cached->VisibleModules = std::move(VisibleInputs);
 		Cached->Path = Module.ResolvedPath;

@@ -51,10 +51,31 @@ Windows Runtime の一覧には、配置済みの MSVC 再頒布可能ライブ�
 
 パッケージの書き込み処理は `FServices::WriteModulePackage` で指定します。標準の Core ライブラリまたはアプリケーションイメージは、指定された一時 `OutputPath` にのみ書き込みます。指定された `Options` を使用し、追加入力を読む前にその絶対パスを `TrackInput` に渡します。コールバックの状態は `Owners` に保持します。Build はイメージを検証し、指定された Application サービスで一時アプリケーションを準備してから公開します。決定的な書き込みでビルドの記録を再利用するには `bModulePackageWriterDeterministic` を有効にし、書き込み処理とプロバイダー設定を表す安定した `Identity` を指定します。
 
-## デスクトップ外部依存のロック導入とアーカイブ資源の増分更新（0.5.1）
+## デスクトップ外部依存のロック導入とアーカイブ資源の増分更新
 
-- **外部依存の初回ロック導入（`bundle.environment`）**: デスクトップビルドで `bundle.environment = {"mode": "external", "provision": "locked"}` に対応し、読み取り専用リーススナップショット、排他プロビジョニングロック、オフライン／並行復旧、手動エクスポート、および `extensions.lockedProvisioning` 機能宣言をサポートします。
-- **アーカイブ資源の増分更新**: 検証済みコンパイル入力が変化していない場合、`files` 配下の純粋なアーカイブ資源は `program/entry.bin` を再コンパイルせずに `.vsapp` を更新し、二重用途ファイルや未検証の読み取りでは自動的にフルリビルドへフォールバックします。
+- **外部依存の初回ロック導入（`bundle.environment`）**: 非 portable の具体ターゲット（例: `"platform": "host"`）で `"environment": {"mode": "external", "provision": "locked"}` を使用できます。プロジェクトルートに `veroscript-project.json` と `veroscript.lock` が必要であり、オフライン同梱アーカイブはビルド時にダイジェスト検証されます。
+
+```json
+{
+	"format": "veroscript-build",
+	"formatVersion": "0.1.1",
+	"platform": "host",
+	"defaultTargets": ["ext_locked"],
+	"targets": {
+		"app": { "kind": "application", "entry": "main.vs", "packageName": "demo.locked.app", "output": "app.vsapp" },
+		"ext_locked": {
+			"kind": "bundle",
+			"application": { "target": "app", "output": "main" },
+			"runtime": { "mode": "external" },
+			"environment": { "mode": "external", "provision": "locked" },
+			"layout": "vsapp",
+			"output": "ext-locked.vsapp"
+		}
+	}
+}
+```
+
+- **アーカイブ資源の増分更新（`BUILD-01`）**: 3 段階コンパイル入力証明（`CompileInputProofVersion = 2`）が変化しておらず、`Cacheable = false` プロセッサが有効でない場合に限り、`files` 配下の純粋なアーカイブ資源は `program/entry.bin` を再コンパイルせず `.vsapp` を更新します。二重用途ファイルや未検証読み取り、非キャッシュ可能プロセッサでは自動的にフルリビルドへフォールバックします。
 
 <!-- docs-navigation -->
 

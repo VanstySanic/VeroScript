@@ -891,6 +891,38 @@ namespace
 		}
 		Require(Observed.expired(), "recreating an unusable Session releases its pending cyclic host graph");
 	}
+	void ScalarArgDispatchReload(const EExecutionBackend Backend)
+	{
+		FHost Host;
+		VeroScriptSession Session(Host);
+		Configure(Session, Backend);
+		Check(Session.LoadSource(
+			"interface I { virtual int add(int x) = 0; }\n"
+			"class A : I { public: int add(int x) { return x + 1; } }\n"
+			"class B : I { public: int add(int x) { return x + 2; } }\n"
+			"int work() {\n"
+			"\tI a = A(); I b = B(); int total = 0; int i = 0; int step = 1;\n"
+			"\twhile (i < 100) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() {}\n", "scalar-dispatch-reload.vs"), "load scalar dispatch v1");
+		Check(Session.Run(), "run scalar dispatch v1");
+		Require(Call(Session, "work") == 500, "scalar-arg polymorphic dispatch v1 returns 500");
+		auto Replacement = VeroScriptCompile::CompileSource(
+			"interface I { virtual int add(int x) = 0; }\n"
+			"class A : I { public: int add(int x) { return x + 10; } }\n"
+			"class B : I { public: int add(int x) { return x + 20; } }\n"
+			"int work() {\n"
+			"\tI a = A(); I b = B(); int total = 0; int i = 0; int step = 1;\n"
+			"\twhile (i < 100) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() {}\n", "scalar-dispatch-reload.vs", Test::MakeCompileOptions());
+		Require(Replacement.bSuccess, "compile scalar dispatch v2: " + Replacement.Error.Message);
+		Check(Session.ReloadCompiledModule(Replacement.Module, "scalar-dispatch-reload.vs"), "reload scalar dispatch v2");
+		Check(Session.Run(), "commit scalar dispatch v2");
+		Require(Call(Session, "work") == 3200, "scalar-arg polymorphic dispatch v2 invalidates IC and returns 3200");
+	}
 }
 int main(int Argc, char** Argv)
 {
@@ -919,6 +951,7 @@ int main(int Argc, char** Argv)
 			ReloadCleanupFailures(Backend);
 			ReloadReset(Backend);
 			ResetMigrationReleasesGraph(Backend);
+			ScalarArgDispatchReload(Backend);
 		}
 	}
 	catch (const std::exception& Error)

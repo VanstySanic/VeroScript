@@ -31,7 +31,7 @@ VeroScript 仍處於早期開發階段，新版本可能包含與舊版不相容
 
 ## 文件
 
-[綜合總覽](../Overview/zh-TW/index.md) · [使用者文件](../User/zh-TW/index.md) · [教學](../Tutorials/zh-TW/index.md) · [範例](../../../VeroScript/Resources/Scripts/examples/README.md) · [開發文件](../Developer/zh-TW/index.md) · [文件索引](../README.md) · [發行說明](../Releases/zh-TW/index.md)
+[綜合總覽](../Overview/zh-TW/index.md) · [使用者文件](../User/zh-TW/index.md) · [教學](../Tutorials/zh-TW/index.md) · [範例](../../../VeroScript/Resources/Scripts/examples/README.md) · [開發文件](../Developer/zh-TW/index.md) · [文件索引](../README.md) · [發行說明](../Releases/zh-TW/index.md) · [VeroScript 0.6.1](../Releases/zh-TW/0.6.1.md)
 
 ## 儲存庫
 

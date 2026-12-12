@@ -108,6 +108,24 @@ Core 绑定目录 JSON 与 Tooling 的 LSP／DAP JSON 也使用这一转换。`v
 
 `Shared/Private/VeroScriptFloatFormatting.h` 为包宏序列化、应用 i18n、Tooling JSON、Json 和 GUI 数字控件提供 `ToCharsDecimal`／`ToCharsGeneral`。存在浮点 `std::to_chars` 重载时使用该重载；兼容路径使用 C 数字区域设置，按原始 float／double 位宽选择可往返的表示，并恢复调用者的 errno 与舍入状态。这是私有实现支持，不是公开 SDK API。将其纳入 Core／目标 AOT、Json 绑定、GUI 编译指纹及源码发行，并独立验证兼容路径与标准库 charconv。
 
+## 确定赋值 CFG 与双层 `const`
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp` 对显式类型的延迟初始化可变局部变量执行完整控制流图（CFG）数据流分析，覆盖重载运算符抛异常边、按声明顺序匹配的带类型 `catch`、嵌套 `try`/`finally` 初始化路径与反向 `goto` 链。延迟结构体局部变量的首次完整赋值下沉为构造，后续赋值调用赋值运算符；回归用例位于 `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp`。
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp` 将裸类/接口句柄的目标与槽位限定（`const C`、`C const`、`const C const`）与包装值类型（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）的槽位/载荷限定严格分开。`readonly<T>` 仅保留在 `Private/VeroScriptParser.cpp` 中用于发出迁移诊断。
+
+## 增量复用、并行编译与 `VSIC v1` 磁盘缓存
+
+- **三阶段证明与成员级跨模块依赖图（`CORE-03..10`）**：`FCompileReuseSession` 追踪 `Types`/`Members`/`Bodies`（`CompileInputProofVersion = 2`）与 `FSymbolProofIndex`，区分影响对象内存布局的成员与未被引用的非虚冷门方法，精确追踪跨模块重载、默认参数与反射注解，并通过 `BytecodeRemap::RemapCode` 重放模块边界可重定位函数。
+- **`FCompileOptions` 末尾追加字段**：`MaxParallelCompileThreads`、`IncrementalCacheDirectory` 与 `IncrementalCacheMaxBytes`（默认 64 MiB）均带默认值严格追加于结构体末尾，保持聚合初始化与 C Interop ABI（`0x102`）不变。
+- **受控多核并行编译（`CORE-09`）**：`FCompileThreadArena` 与 `ResolveEffectiveCompileThreads`（默认 `<= min(75% cores, 8)`，`<= 1` 或 WebAssembly 零开销直走单线程）并行化无依赖多源文件词法/语法解析、函数证明预计算及每函数字节码优化，并保证单/多线程序列化字节码与诊断顺序 100% 确定性等价。
+- **磁盘持久化增量缓存（`CORE-11`）**：按模块分片 `mod_<sha256_24>.vsic`（`Magic="VSIC"`、`FormatVersion=1`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` 契约串、SHA-256 负载摘要、无裸指针 `FRelocatableFunctionRecord`、临时文件原子重命名写入、按 mtime 有界淘汰）；遇契约/版本不匹配、文件损坏、`Cacheable=false` 处理器、编译警告或不可写目录时静默降级为内存编译，且不改变已冻结的 `VSBC` 字节码、`.vsapp`/`.vslib` 或 C Interop ABI `0x102`。
+- **`Declarations` 模式延迟函数体（`CORE-12`）**：仅在 `EDeclarationInspectionMode::Declarations` 下跳过非必需函数体发码，不影响 `FullCompile` 的静态与确定赋值诊断完整性。
+
+## AsmJit 热点优化边界（`JIT-01`）
+
+仅适用于启用 `Modules/Execution/VeroScriptAsmJit` 的目标平台。扩展带局部标量参数（`int`/`uint`/`int64`/`uint64`/`float`/`double`）的动态多态分发快路径，引入按运行时类型索引的 `FDirectI32TransformMethodCache`，并消除间接数组读写同一索引的重复边界/类型检查与取模归约，同时严格保持对象分配、异常、受控治理与热重载语义。
+
 <!-- docs-navigation -->
 
 ---

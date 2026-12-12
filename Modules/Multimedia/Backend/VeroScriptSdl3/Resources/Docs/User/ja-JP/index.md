@@ -9,7 +9,7 @@ SDL3 バックエンドは SDL 3.4.18 とプロバイダー ID `sdl3` を使用�
 ## インストール済みネイティブ SDK の使用
 
 ```cmake
-find_package(VeroScriptSdl3 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ CreateDevice と CreateDeviceAsync は既定 API の選択を共有します。�
 
 ## 音声
 
-音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.5.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
+音声対応が含まれる場合、SDL は `audio/sdl3`（`veroscript.audio`、0.6.1）を提供します。`CreateAudio` は共有 SDL ランタイムで音声だけを初期化します。`VS::Audio` は再生／録音ストリーム、機器スナップショット、集約可能な接続変更、有界 PCM キュー、音量／一時停止を提供します。SDL がサンプルレートとチャンネルを変換し、公共 Audio モジュールは機器なしで非圧縮 PCM／浮動小数点 RIFF/WAVE を復号します。
 
 ストリームは一時停止状態で開始し、それぞれ独立しています。録音のオーバーフローは未読データを破棄してフラグを保持し、音声スレッドでスクリプトコールバックは実行しません。ストリームを閉じ、所有スレッドで遅延解放を完了します。Linux の配布 SDK には ALSA/PulseAudio などの実ドライバーが必要です。マイク権限とブラウザーのユーザー操作はホストの責任であり、機器の利用可否は実ターゲットで確認します。
 
@@ -76,6 +76,12 @@ CreateDevice と CreateDeviceAsync は既定 API の選択を共有します。�
 <a id="uikit-device-recovery"></a>
 
 iOS／iPadOS／tvOS の `opengles` デバイスは `bDeviceRecovery == false`（スクリプトでは `SupportsDeviceRecovery()`）を返します。ウィンドウが保持できる EAGL コンテキストは一つなので、旧デバイスを残したまま RecoverDevice／RecoverDeviceAsync で置換を準備してはいけません。旧サーフェス・資源・デバイスを閉じて参照を解放し、所有スレッドの遅延解放を完了してから新規デバイスを作り、資源を再アップロードします。他のドライバーは個別の能力を持ち、Android EGL の置換規則は UIKit の復旧対応を意味しません。
+
+## デスクトップ機能と Android ホスト統合（0.6.1）
+
+- **クリップボード・ウィンドウ・テーマ・ファイル（`PLAT-01..04`, `PLAT-06/07`）**: 型付きクリップボード（UTF-8 テキスト、PNG、Windows `CF_HDROP`）、最大化／復元／全画面と混在 DPI `DisplayScale`、マルチウィンドウのイベント／ダイアログルーティング、システムテーマ・モーション軽減／ハイコントラスト検出、`OpenLocalFile`/`RevealLocalFile`、任意の `PrintFile`（macOS Cocoa PDF `NSPrintOperation` を含む）を実装します。
+- **Win64 トレイ・ネイティブメニューバー・通知・OLE ドラッグ（`PLAT-08..11`）**: Win64 で `SDL_tray` トレイアイコン、Win32 ネイティブメニューバー、デスクトップ通知、OLE `DoDragDrop` 外部ファイルドラッグを提供します。
+- **Cocoa トラックパッドピンチと Android SDL3 ホスト（`PLAT-12`, `MOBILE-03`）**: macOS Cocoa トラックパッドのピンチジェスチャーを `PinchGesture` イベントへ変換します。Android GUI アプリは SDL3 の Java `SDLActivity` ホストソースを利用します。
 
 <!-- docs-navigation -->
 

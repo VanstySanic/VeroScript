@@ -2,6 +2,15 @@
 
 Fichier du module : `random.vs`
 
+```VeroScript
+import "random.vs";
+
+array<unsigned int> engine = std::random::make_engine(123u);
+unsigned int bits = std::random::next_uint(engine);
+double unit = std::random::next_double(engine); // [0, 1)
+bool coin = std::random::next_bool(engine);
+```
+
 Créez un état indépendant avec `std::random::make_engine(seed)`, puis
 transmettez-le aux fonctions du module. Aucun générateur global au processus
 n'est utilisé, ce qui rend les tests reproductibles et évite la contention

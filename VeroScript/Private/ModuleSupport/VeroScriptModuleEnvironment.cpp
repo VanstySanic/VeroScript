@@ -679,7 +679,7 @@ namespace VeroScript
 			}
 			else
 			{
-				Inputs->Read(Value.PhysicalPath, {reinterpret_cast<const char*>(Value.Bytes.data()), Value.Bytes.size()});
+				Inputs->Read(Value.PhysicalPath, {reinterpret_cast<const char*>(Value.Bytes.data()), Value.Bytes.size()}, ECompileInputPurpose::Resource);
 			}
 		}
 		if (Value.bExists && Description.ArtifactDecoder)
@@ -832,11 +832,23 @@ namespace VeroScript
 		    O.CompileProcessing.AnnotationDefinitions.begin(),
 		    O.CompileProcessing.AnnotationDefinitions.end());
 		Processing.WritableModules.insert(Processing.WritableModules.end(), O.CompileProcessing.WritableModules.begin(), O.CompileProcessing.WritableModules.end());
-		Processing.MaxOperations = std::min(Processing.MaxOperations, O.CompileProcessing.MaxOperations);
-		Processing.MaxSourceBytes = std::min(Processing.MaxSourceBytes, O.CompileProcessing.MaxSourceBytes);
-		Processing.MaxInputBytes = std::min(Processing.MaxInputBytes, O.CompileProcessing.MaxInputBytes);
-		Processing.MaxEvents = std::min(Processing.MaxEvents, O.CompileProcessing.MaxEvents);
-		Processing.MaxDependencies = std::min(Processing.MaxDependencies, O.CompileProcessing.MaxDependencies);
+		const FCompileProcessingOptions Defaults;
+		const auto MergeLimit = [](std::size_t EnvValue, std::size_t CallerValue, std::size_t DefaultValue)
+		{
+			if (CallerValue == DefaultValue) return EnvValue;
+			if (EnvValue == DefaultValue) return CallerValue;
+			return std::min(EnvValue, CallerValue);
+		};
+		Processing.MaxOperations =
+		    MergeLimit(Processing.MaxOperations, O.CompileProcessing.MaxOperations, Defaults.MaxOperations);
+		Processing.MaxSourceBytes =
+		    MergeLimit(Processing.MaxSourceBytes, O.CompileProcessing.MaxSourceBytes, Defaults.MaxSourceBytes);
+		Processing.MaxInputBytes =
+		    MergeLimit(Processing.MaxInputBytes, O.CompileProcessing.MaxInputBytes, Defaults.MaxInputBytes);
+		Processing.MaxEvents =
+		    MergeLimit(Processing.MaxEvents, O.CompileProcessing.MaxEvents, Defaults.MaxEvents);
+		Processing.MaxDependencies =
+		    MergeLimit(Processing.MaxDependencies, O.CompileProcessing.MaxDependencies, Defaults.MaxDependencies);
 		Processing.bCacheable = Processing.bCacheable && O.CompileProcessing.bCacheable;
 		Processing.CommentRetention = O.CompileProcessing.CommentRetention;
 		Processing.InitialDependencies.insert(Processing.InitialDependencies.end(),
@@ -952,7 +964,7 @@ namespace VeroScript
 			}
 			if (auto* Inputs = CompileInputs::FTrackingScope::Current())
 			{
-				Inputs->Read(Name, Content);
+				Inputs->Read(Name, Content, ECompileInputPurpose::ProcessorDependency);
 			}
 
 			if (Work.CheckCancelled)

@@ -31,11 +31,16 @@ See [Reflection — Structured reflection](reflection.md#reflection-metadata-con
 
 ## Annotation name matching
 
-Names are case-sensitive by default. An extension can set `annotation_definition.case_sensitive = false` before registration to make `@GuiWidget`, `@guiWidget`, `@guiwidget` and `@GUIWIDGET` resolve to one definition. Processor subscriptions, `has_annotation`, `find_annotations` and `annotation_info.matches_name(name)` use that definition policy. `name()` and `raw_text()` retain source spelling; `definition().name()` returns the registered name, and `definition().case_sensitive()` reports the policy. Argument names and metadata keys remain case-sensitive. `has_annotation`, `find_annotations`, and `matches_name` all accept an optional leading `@` prefix. Unregistered annotations remain case-sensitive.
+Names are case-sensitive by default. An extension can set `annotation_definition.case_sensitive = false` before registration to make `@GuiWidget`, `@guiWidget`, `@guiwidget` and `@GUIWIDGET` resolve to one definition. Processor subscriptions, `has_annotation`, `find_annotations` and `annotation_info.matches_name(name)` use that definition policy. `name()` and `raw_text()` retain source spelling; `definition().name()` returns the registered name, and `definition().case_sensitive()` reports the policy. Argument names and metadata keys remain case-sensitive. Unregistered annotations remain case-sensitive.
 
-## Enum member & parameter annotations (0.5.1)
+Leading `@` prefix boundaries differ by query method:
 
-Annotations also attach to enum members (`@Display Ready`) and as prefix annotations on parameters of free functions, methods, interfaces, constructors, operators, and generic declarations (`@Tag`, `@Tag()`, `@Tag(...)`, or `Tag(...)`). `has_annotation`, `find_annotations`, and `annotation_info.matches_name(name)` all accept an optional leading `@` prefix.
+- `has_annotation(name)` accepts an optional leading `@` prefix (for example, both `has_annotation("@GuiWidget")` and `has_annotation("GuiWidget")` match `@GuiWidget`).
+- `find_annotations(name)` and `annotation_info.matches_name(name)` require the query to match the stored `@` prefix form: for `@GuiWidget` (stored with `@`), `find_annotations("@guiwidget")` and `matches_name("@gUIwIDGET")` match under `case_sensitive = false`, while `find_annotations("guiwidget")` returns an empty array. Macro-style annotations registered without `@` (such as `guimeta(...)`) are matched without `@`.
+
+## Enum member & parameter annotations
+
+Annotations also attach to enum members (`@Display Ready`) and as prefix annotations on parameters of free functions, methods, interfaces, constructors, operators, and generic declarations (`@Tag`, `@Tag()`, `@Tag(...)`, or `Tag(...)`).
 
 <!-- docs-navigation -->
 

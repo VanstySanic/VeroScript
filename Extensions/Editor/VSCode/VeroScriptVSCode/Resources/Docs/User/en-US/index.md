@@ -36,10 +36,6 @@ Use **VeroScript: Attach to Host** from the Command Palette or a .vs file's Expl
 
 Connect to a compatible TCP DAP endpoint supplied by the host application. Use its matching `bindingCatalogPaths`, imports, macros and standard-library version for editing. Symbol metadata does not make host APIs executable in a local Runtime. Set explicit compile overrides in `launch.json` when required and save dependencies outside the configured source/import paths yourself. Addresses resolve on the extension host, including remote sessions. Use the native debugger for native code; this plugin debugs scripts.
 
-### Memory types and debug inspection
-
-With a matching Runtime, `std::memory` types and generic calls use native completion, hover and signature help. Debugging exposes buffer/view inspection children in Variables. These fields are readonly and their handles expire after resuming or stepping. Host-provided memory metadata is forwarded unchanged; arbitrary memory read/write requests and a dedicated memory editor are not supported.
-
 ### Debugging a prepared host program
 
 Choose **VeroScript: Launch Prepared Program** or **VeroScript: Attach to Prepared Program** when adding a configuration to `launch.json`. Use the prepared DAP endpoint's `host`, `port`, `ownerId` and `programId`. Copy both IDs exactly. Use `request: "launch"` with `launchMode: "prepared"` to start the prepared entry, or `request: "attach"` with `attachMode: "program"` to debug the selected program.
@@ -99,6 +95,8 @@ Exact numeric types such as `std::bigint`, `std::rational` and `std::numeric::ro
 Install the optional [VeroScript GUI extension](../../../../../VeroScriptGuiVSCode/Resources/Docs/User/en-US/index.md) alongside this extension for `.vswml`/`.vswcss` editing and explicit native check/compile/preview tasks. It depends on this extension's tools API 1. Install matching local builds together. GUI-enabled Runtime/providers are separate; this extension continues to own `.vs`, LSP and DAP.
 
 Keep the extracted Runtime directory complete, including the shipped `Vm/` interpreter module and its dependencies. CLI, LSP and DAP use the Runtime's default VM assembly; selecting `run.backend: "vm"` chooses an execution policy. Move or update the matching Runtime files together, then restart the language server.
+
+Run, check, and debug commands detect and prompt to save modified entry scripts after expanding path variables, regardless of the editor's current `languageId` (`TOOL-05`).
 
 <!-- docs-navigation -->
 

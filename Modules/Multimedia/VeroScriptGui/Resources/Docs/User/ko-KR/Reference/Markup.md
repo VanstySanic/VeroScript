@@ -43,7 +43,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 반환된 루트를 `SetRoot`로 기존 `FContext`에 연결하고 `Update`가 성공한 뒤 렌더링하세요. 로딩 함수 자체는 창, 장치 또는 백엔드를 만들지 않습니다.
 
-호스트가 진입 경로를 선택합니다. 내부 `src` 참조는 작업 디렉터리와 무관하게 선언 파일 기준으로 해석합니다. 사용자 `FMarkupReader`는 불투명한 모듈·리소스 ID를 사용할 수 있습니다. `GetDependencies`는 프런트엔드가 직접 읽은 소스의 불변 스냅샷을 공개하며 전이적 VS import는 Core가 관리합니다. 컴파일에 창이나 GPU가 필요하지 않습니다. `Create`마다 독립적인 위젯과 스크립트 상태가 생성되며 컴파일된 Program이 해제된 뒤에도 인스턴스는 유지됩니다. 다시 로드와 다시 컴파일은 명시적으로 요청하며 자동 핫 리로드나 상태 이전은 제공하지 않습니다.
+호스트가 진입 경로를 선택합니다. 내부 `src` 참조는 작업 디렉터리와 무관하게 선언 파일 기준으로 해석합니다. 사용자 `FMarkupReader`는 불투명한 모듈·리소스 ID를 사용할 수 있습니다. `GetDependencies`는 프런트엔드가 직접 읽은 소스의 불변 스냅샷을 공개하며 전이적 VS import는 Core가 관리합니다. 컴파일에 창이나 GPU가 필요하지 않습니다. `Create`마다 독립적인 위젯과 스크립트 상태가 생성되며 컴파일된 Program이 해제된 뒤에도 인스턴스는 유지됩니다. `FMarkupProgram::Create`를 통한 다시 로드와 다시 컴파일은 명시적이며 자동 핫 리로드나 상태 이전은 제공하지 않습니다. 스크립트 재컴파일 없이 외부 `.vswcss`를 핫 리로드하려면 `FContext::SwitchResourceSnapshotAtomic`을 사용하세요.
 
 문자열로 전달하는 파일 시스템 경로는 UTF-8입니다. MSVC 소스나 생성된 매크로 정의에 비 ASCII 경로가 포함되면 `/utf-8`로 컴파일하세요.
 
@@ -98,7 +98,7 @@ preview-card:hover { background-color: #4080c0; }
 
 길이는 숫자, `px`/`dp`, 백분율, `auto`를 허용하며 각 속성의 검증을 따릅니다. Padding은 음수가 아닌 1~4개 픽셀 길이를 받습니다. Background는 16진수 RGB/RGBA, `rgb`/`rgba`, 기본 색상 이름을 받으며 sRGB를 네이티브 선형 RGBA로 변환합니다. 파싱은 프로세스 로캘을 바꾸지 않습니다. 사용자 정의 속성은 부모의 계산된 값을 상속하며 중첩 대체를 포함한 `var(--name, fallback)`을 지원합니다. 누락된 변수, 순환, 잘못된 결과 형식은 소스 위치와 함께 보고됩니다. 변수 상속은 같은 ML 런타임 안에서만 이루어지며 타이포그래피는 아래 규칙대로 상속하고 다른 일반 속성에는 HTML 상속 규칙을 적용하지 않습니다.
 
-미지원 선택자, 임의 RCSS, `!important`, `@` 규칙, CSS 애니메이션은 진단됩니다. 알 수 없는 컨트롤/속성/이벤트와 원시 텍스트 노드는 오류입니다. `Set`은 로컬 getter를 교체하고 `Clear`는 로컬 소스를 제거해 이전 getter를 복원하지 않고 현재 스타일/기본값을 드러냅니다. getter 오류는 업데이트를 실패시킵니다.
+미지원 선택자, 임의 RCSS, `!important`, `@` 규칙 및 `@keyframes` 기반 키프레임 CSS 애니메이션은 진단됩니다(0.6.1에서는 선언적 VSWCSS `transition`을 지원합니다). 알 수 없는 컨트롤/속성/이벤트와 원시 텍스트 노드는 오류입니다. `Set`은 로컬 getter를 교체하고 `Clear`는 로컬 소스를 제거해 이전 getter를 복원하지 않고 현재 스타일/기본값을 드러냅니다. getter 오류는 업데이트를 실패시킵니다.
 
 ## 선택적 VS 스크립트
 
@@ -190,6 +190,12 @@ Cursor의 형식은 `VS::Gui::Cursor`입니다. ML에서는 `Cursor="pointer"`, 
 	gap: var(--space, 4px);
 }
 ```
+
+## 선언적 컬렉션, 트랜지션 및 외부 CSS 핫 리로드 (0.6.1)
+
+- **선언적 가상화 컬렉션**: `ListView`, `TableView`, `TreeView`는 ML 속성 `bind:items`, `item-template`, `row-height`, `overscan` 및 다중 선택 속성(`selection-mode`, `selected-keys`, `on:selected-keys-changed`)을 지원합니다.
+- **포커스, 레이블 및 모달 속성**: 위젯은 `label-for`, 로컬 `tab-index`, 모달 `initial-focus` / `default-action` / `cancel-action`을 지원합니다. `Grid`는 ML과 VSWCSS에서 `column-tracks`, `row-tracks`, `breakpoints`를 지원합니다.
+- **선언적 VSWCSS 트랜지션 및 외부 CSS 핫 리로드**: VSWCSS는 애니메이션 가능한 프레젠테이션 속성(2D `transform` 포함)에 대해 `transition`(`FStyleTransition`)을 지원합니다. `<style src="..." />`로 참조된 외부 `.vswcss` 파일은 `FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic`을 통해 스크립트 재컴파일 없이 하나 이상의 컨텍스트에 원자적으로 교체할 수 있습니다.
 
 <!-- docs-navigation -->
 

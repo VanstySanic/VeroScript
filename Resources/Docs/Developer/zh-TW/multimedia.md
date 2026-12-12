@@ -24,6 +24,14 @@
 | VeroScriptStb | [使用者](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/Backend/VeroScriptStb/Resources/Docs/Developer/zh-TW/index.md) |
 | VeroScriptFontBackend | [使用者](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/Backend/VeroScriptFontBackend/Resources/Docs/Developer/zh-TW/index.md) |
 | VeroScriptRmlUi | [使用者](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/Backend/VeroScriptRmlUi/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptMedia | [使用者](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptMedia/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptMediaGStreamer | [使用者](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/Backend/VeroScriptMediaGStreamer/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptCEF | [使用者](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptCEF/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptWebView | [使用者](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptWebView/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptWebViewBackend | [使用者](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/Backend/VeroScriptWebViewBackend/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptGuiMedia | [使用者](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptGuiMedia/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptGuiCEF | [使用者](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptGuiCEF/Resources/Docs/Developer/zh-TW/index.md) |
+| VeroScriptGuiWebView | [使用者](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/User/zh-TW/index.md) | [開發](../../../../Modules/Multimedia/VeroScriptGuiWebView/Resources/Docs/Developer/zh-TW/index.md) |
 
 GUI／foundation 彙總元件安裝使用 CMake 3.25+ 的 `block(SCOPE_FOR VARIABLES ...)` 作用域。還原巢狀元件選擇，同時傳遞 `CMAKE_INSTALL_MANIFEST_FILES` 與 `CMAKE_ABSOLUTE_DESTINATION_FILES`，保留 Gui／RmlUi／資源相依安裝及檔案清單。已安裝 SDK 消費端與最終發行篩選仍須分別檢查。
 

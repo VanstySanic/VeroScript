@@ -16,7 +16,7 @@ ICE URL과 릴레이 정책은 피어별 옵션으로 지정합니다. 제공자
 
 연결이 성립한 후 `path()`를 확인합니다. `1`은 직접 연결(STUN을 통해 찾은 직접 경로 포함), `2`는 릴레이, `0`은 알 수 없는 경로입니다. 연결 복구와 전송 용량 관리는 [P2P 안내](../../../../../../VeroScriptP2P/Resources/Docs/User/ko-KR/index.md)를 참조하세요.
 
-P2P와 DataChannel은 데스크톱용 패키지입니다. 네이티브 모듈 및 SDK 사용 프로그램 테스트는 Windows x64, WoW64의 Windows x86, WSL의 AlmaLinux 9.6 x64, macOS x64(Intel)에서 실행했습니다. Windows x64와 x86 후보는 패키지 설치, CLI 및 LSP 테스트도 통과했습니다. Windows ARM64는 교차 빌드, SDK 링크 및 SDK 아카이브 검증을 마쳤습니다. Windows ARM64, Apple Silicon과 나머지 데스크톱 아키텍처에서의 실행 검증은 아직 남아 있습니다. STUN과 TURN 테스트에는 로컬 서비스를 사용했습니다. 공용 인터넷의 NAT를 경유하는 배포는 아직 검증되지 않았습니다. 이 결과는 실제로 테스트한 빌드에 적용됩니다.
+P2P와 DataChannel은 데스크톱용 패키지로 제공되며, 0.6.1에서는 Android 및 iOS용 선택 모바일 SDK도 제공됩니다(아래 참조). 네이티브 모듈 및 SDK 사용 프로그램 테스트는 Windows x64, WoW64의 Windows x86, WSL의 AlmaLinux 9.6 x64, macOS x64(Intel)에서 실행했습니다. Windows x64와 x86 후보는 패키지 설치, CLI 및 LSP 테스트도 통과했습니다. Windows ARM64는 교차 빌드, SDK 링크 및 SDK 아카이브 검증을 마쳤습니다. Windows ARM64, Apple Silicon과 나머지 데스크톱 아키텍처에서의 실행 검증은 아직 남아 있습니다. STUN과 TURN 테스트에는 로컬 서비스를 사용했습니다. 공용 인터넷의 NAT를 경유하는 배포는 아직 검증되지 않았습니다. 이 결과는 실제로 테스트한 빌드에 적용됩니다.
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 CMake 타깃을 링크하면 P2P SDK 의존성이 포함됩니다. 배포 시 프로세스에서 설치한 DataChannel 공유 라이브러리와 런타임 의존성을 로드할 수 있게 하세요. 호스트에서 스크립트 바인딩도 로드하는 경우에만 해당 바인딩 구성 요소가 필요합니다.
+
+## 모바일 선택 SDK 지원 (0.6.1)
+
+DataChannel은 Android 및 iOS용 공식 선택 모바일 SDK로도 제공됩니다(`MOBILE-01`, 기본 모바일 SDK에서는 기본값 OFF). Android 16 KiB 페이지 크기 ABI 빌드와 iOS 기기/시뮬레이터 슬라이스를 포함합니다.
 
 <!-- docs-navigation -->
 

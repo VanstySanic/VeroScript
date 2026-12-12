@@ -67,6 +67,8 @@ VS::Json::value data=VS::Json::converter<Animal>::write(ref source);
 Animal copy=VS::Json::converter<Animal>::read(data);
 ```
 
+완전한 실행 예제는 [polymorphic.vs](../../../../Examples/polymorphic.vs)를 참조하세요.
+
 <!-- docs-navigation -->
 
 ---

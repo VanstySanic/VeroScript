@@ -7,8 +7,8 @@ VeroScript peut être intégré dans un hôte C++. Les hôtes utilisent généra
 Core ne fournit pas d’interpréteur implicite. Les exemples ci-dessous utilisent la VM de bytecode statique distribuée séparément : recherchez les deux SDK, liez les deux cibles et configurez explicitement chaque configuration moteur ou Session. L’édition de liens seule ne sélectionne aucun backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -519,6 +519,11 @@ Le démarrage capture les limites d’exécution et le jeton d’annulation. Les
 `ObserveContainerField(object, field, error)` attribue les mutations via les alias du conteneur partagé à ce champ tant que son propriétaire est vivant. Appelez-le sur le thread propriétaire d’une Session inactive. Un conteneur partagé ne peut être observé que par un champ à la fois. Les tableaux fixes gardent leur sémantique de valeur.
 
 `RemapHostKeyIdentity(current, replacement, error)` réindexe une clé hôte dans les conteneurs persistants. Il exige une Session chargée et inactive, sans coroutine active ni annulation en attente. Gardez les deux clés intactes pendant la validation. Les références ordinaires à l’ancien objet restent valides. Utilisez un remplacement du même type enregistré, avec le même protocole de clé. Une collision de clés fait échouer la modification avant sa publication.
+
+## Clé de cache bytecode (`CPP-01`) et options de compilation incrémentale
+
+- **Cache bytecode fichier (`vs-env-vsbc-v2`)** : La clé de cache du SDK C++ (`vs-env-vsbc-v2`) intègre l'ensemble de la politique de compilation effective (définitions, macros prédéfinies, racines d'import/stdlib, politiques d'import circulaire/accès projet et extensions actives). Lorsque la compilation émet des avertissements, le moteur recompile depuis la source afin de préserver les avertissements (`CPP-01`).
+- **Réutilisation incrémentale et compilation parallèle (`FCompileReuseSession` / `FCompileOptions`)** : `FCompileOptions` ajoute `MaxParallelCompileThreads`, `IncrementalCacheDirectory` et `IncrementalCacheMaxBytes` (64 Mio par défaut) strictement en fin de structure avec valeurs par défaut, préservant l'initialisation agrégée et l'ABI C `0x102`. Toute incompatibilité `VSIC v1`, corruption, processeur `Cacheable = false`, avertissement ou répertoire non accessible en écriture bascule silencieusement en compilation mémoire.
 
 <!-- docs-navigation -->
 

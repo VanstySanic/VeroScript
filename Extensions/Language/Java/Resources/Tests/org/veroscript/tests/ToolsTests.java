@@ -374,6 +374,52 @@ public final class ToolsTests {
 		try (var unassigned = analyze("Unassigned.java", "public class Unassigned { public static int bad() { int x; return x; } }")) {
 			check(!unassigned.model().success(), "unassigned Java local read is rejected");
 		}
+		nullableStrings();
+	}
+	private static void nullableStrings() throws Exception {
+		record Case(String name, String source, int expectedLine) {}
+		List<Case> cases = List.of(
+			new Case("FieldNull.java", "public class FieldNull {\n\tString s = null;\n}", 2),
+			new Case("StaticFieldNull.java", "public class StaticFieldNull {\n\tstatic String s = null;\n}", 2),
+			new Case("LocalNull.java", "public class LocalNull {\n\tpublic static void f() {\n\t\tString s = null;\n\t}\n}", 3),
+			new Case("ArrayNull.java", "public class ArrayNull {\n\tpublic static void f() {\n\t\tString[] s = {null};\n\t}\n}", 3),
+			new Case("AssignNull.java", "public class AssignNull {\n\tpublic static void f() {\n\t\tString s = \"ok\";\n\t\ts = null;\n\t}\n}", 4),
+			new Case("TernaryTrueNull.java", "public class TernaryTrueNull {\n\tpublic static String f(boolean b) {\n\t\treturn b ? null : \"ok\";\n\t}\n}", 3),
+			new Case("TernaryFalseNull.java", "public class TernaryFalseNull {\n\tpublic static String f(boolean b) {\n\t\treturn b ? \"ok\" : null;\n\t}\n}", 3),
+			new Case("MethodArgNull.java", "public class MethodArgNull {\n\tstatic void take(String s) {}\n\tpublic static void f() {\n\t\ttake(null);\n\t}\n}", 4),
+			new Case("CtorArgNull.java", "public class CtorArgNull {\n\tString s = \"\";\n\tCtorArgNull(String s) { this.s = s; }\n\tpublic static CtorArgNull f() {\n\t\treturn new CtorArgNull(null);\n\t}\n}", 5),
+			new Case("ReturnNull.java", "public class ReturnNull {\n\tpublic static String f() {\n\t\treturn null;\n\t}\n}", 3),
+			new Case("SizedStringArray.java", "public class SizedStringArray {\n\tpublic static void f(int n) {\n\t\tString[] s = new String[n];\n\t}\n}", 3)
+		);
+		for (Case item : cases) {
+			try (var compilation = analyze(item.name(), item.source())) {
+				check(compilation.model().success(), item.name() + ": " + compilation.model().toJson());
+				var emitted = JavaTranspiler.generate(compilation, "");
+				check(!emitted.success() && emitted.source().isEmpty() && emitted.mappings().isEmpty(),
+					item.name() + " must fail and suppress source/mappings");
+				check(emitted.diagnostics().stream().anyMatch(d -> d.code().equals("VSJT1001")
+					&& d.location().line() == item.expectedLine()),
+					item.name() + " must emit VSJT1001 at line " + item.expectedLine() + ": " + emitted.diagnostics());
+			}
+		}
+		try (var compilation = analyze("ValidStringsAndNullableClass.java", """
+			public class ValidStringsAndNullableClass {
+				static class Node {
+					String label = "";
+					Node next = null;
+					Node(String label) { this.label = label; }
+				}
+				public static Node maybe(boolean ok) {
+					String s = ok ? "hello" : "world";
+					return ok ? new Node(s) : null;
+				}
+			}
+			""")) {
+			check(compilation.model().success(), compilation.model().toJson());
+			var emitted = JavaTranspiler.generate(compilation, "");
+			check(emitted.success() && !emitted.source().isEmpty() && !emitted.mappings().isEmpty(),
+				"ordinary strings and nullable classes remain supported: " + emitted.diagnostics());
+		}
 	}
 	private static void removeTemporary(Path root) throws Exception {
 		// Only this test's freshly created directory; never user-supplied paths.

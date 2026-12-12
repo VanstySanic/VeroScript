@@ -76,23 +76,65 @@ public final class QuickStart {
 
 ## Outils source et AOT (`VeroScriptJavaTools`)
 
-L’archive hôte `VeroScriptJavaTools` (`veroscript-java-tools-<version>.jar`, classe principale `org.veroscript.tools.JavaTools`, sans dépendance Java externe) fournit trois sous-commandes CLI (`--help` et `--version` sont également pris en charge) :
+L’archive hôte `VeroScriptJavaTools` (`veroscript-java-tools-<version>.jar`, classe principale `org.veroscript.tools.JavaTools`, sans dépendance Java externe) fournit trois sous-commandes indépendantes (`--help` et `--version` sont aussi pris en charge). Appelez une seule sous-commande par ligne ; pour plusieurs entrées `--classpath`, utilisez `;` sous Windows et `:` sous Linux/macOS :
 
 ```sh
-java -cp "veroscript-java-0.5.1.jar:veroscript-java-tools-0.5.1.jar" org.veroscript.tools.JavaTools \
-  frontend|bindgen|transpile [options] sources.java...
+# 1. frontend : analyser les déclarations Java 17 en modèle JSON
+java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+
+# 2. bindgen : générer bindings.json et <name>.java (--out <dir> obligatoire)
+java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+
+# 3. transpile : produire le source VeroScript et <out>.map.json
+java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`** (`--out path`, `--classpath paths`) : Analyse les déclarations Java 17 prises en charge en un modèle sémantique JSON.
-- **`bindgen`** (`--out dir`, `--classpath paths`, `--package name`, `--name name`) : Génère `bindings.json` et `<name>.java` (par défaut `VeroScriptBindings`) dans `--out`.
-- **`transpile`** (`--out path`, `--classpath paths`, `--entry class`, `--host-types qualified,names`) : Convertit le sous-ensemble Java pris en charge en source VeroScript 0.5.1 (et écrit `<out>.map.json` lorsque `--out` est défini).
+- **`bindgen`** (`--out dir` obligatoire, `--classpath paths`, `--package name`, `--name name`) : Génère `bindings.json` et `<name>.java` (par défaut `VeroScriptBindings`) dans `--out`.
+- **`transpile`** (`--out path`, `--classpath paths`, `--entry class`, `--host-types qualified,names`) : Convertit le sous-ensemble Java pris en charge en source VeroScript (et écrit `<out>.map.json` lorsque `--out` est défini). Toute valeur `null` non prise en charge dans un contexte cible `String` échoue dès la transpilation avec le diagnostic `VSJT1001` à l'emplacement source Java et supprime la sortie script et source-map (`new String[n]` reste également rejeté ; les chaînes `String` normales et classes nullables restent prises en charge).
 
-Pour l’AOT natif Core, l’outil hôte `VeroScriptJavaAotGenerate` compile un programme VeroScript en bibliothèque native cible et paquet `.vsapp` correspondant. Attachez la sortie AOT à une `Session` avec `org.veroscript.AotProgram` :
+### Flux AOT natif Core en 3 étapes
+
+Le flux AOT sépare la génération hôte, la compilation native cible et le chargement dans l'hôte Java. La distribution bureau fournit le JAR commun (`veroscript-java-<version>.jar`), le JAR natif par cible (`veroscript-java-<version>-<target>.jar`) et l'archive hôte `VeroScriptJavaAotGenerate` comme artefacts distincts vérifiés (`REL-06`).
+
+1. **Générer les sources AOT sur l'hôte** (le dossier de sortie ne doit pas exister) :
+
+```sh
+VeroScriptJavaAotGenerate main.vs --out build/aot-src
+```
+
+   Génère `generated.cpp`, `bootstrap.cpp`, `program.vsbc`, `program.vsapp`, `aot.json`, `VeroScriptAotApplication.java` et `CMakeLists.txt`.
+
+2. **Compiler la bibliothèque native cible avec CMake** contre la chaîne d'outils cible et le SDK VeroScript correspondant (Core + ABI Interop `0x00000102`) :
+
+```sh
+cmake -S build/aot-src -B build/aot-build -DCMAKE_PREFIX_PATH=/path/to/veroscript-sdk
+cmake --build build/aot-build --config Release
+```
+
+   Produit `VeroScriptJavaAotProgram.dll` (Windows), `libVeroScriptJavaAotProgram.so` (Linux) ou `libVeroScriptJavaAotProgram.dylib` (macOS).
+
+3. **Charger la bibliothèque compilée et `program.vsapp` depuis l'hôte Java** :
 
 ```java
-try (Session session = new Session()) {
-	AotProgram.loadApplication(session, Path.of("libprogram.so"), Path.of("program.vsapp")).orThrow();
-	session.run().orThrow();
+import java.nio.file.Path;
+import org.veroscript.AotProgram;
+import org.veroscript.Session;
+import org.veroscript.VeroScriptException;
+
+public final class AotHost {
+	public static void main(String[] args) {
+		try (Session session = new Session()) {
+			AotProgram.loadApplication(
+				session,
+				Path.of("build/aot-build/libVeroScriptJavaAotProgram.so"),
+				Path.of("build/aot-src/program.vsapp")
+			).orThrow();
+			session.run().orThrow();
+		} catch (VeroScriptException error) {
+			System.err.println("AOT execution failed: " + error.getMessage());
+		}
+	}
 }
 ```
 

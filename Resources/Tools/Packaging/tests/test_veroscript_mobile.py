@@ -784,6 +784,77 @@ class MobileBuildEntryTests(unittest.TestCase):
 				package_mobile.stage_aot_headers(root, [generated], root / "stale-sdk")
 			self.assertFalse((root / "stale-sdk").exists())
 
+	def test_mobile_native_font_sdk_enforces_unicode_notice_content_markers(self):
+		from veroscript_mobile_native import CAPABILITY_OPTIONS, SLICES, selector, verify_native_cmake_sdk
+		from veroscript_mobile_release import payload_files
+		with tempfile.TemporaryDirectory() as temporary:
+			sdk = Path(temporary) / "font-sdk"
+			sdk.mkdir()
+			(sdk / "LICENSE").write_text("MIT\n", encoding="utf-8")
+			(sdk / "lib/cmake/VeroScriptFont").mkdir(parents=True)
+			(sdk / "lib/cmake/VeroScriptFont/VeroScriptFontConfig.cmake").write_text(
+				selector("VeroScriptFont", "ios"), encoding="utf-8"
+			)
+			version_cmake = 'set(PACKAGE_VERSION "0.6.1")\n'
+			(sdk / "lib/cmake/VeroScriptFont/VeroScriptFontConfigVersion.cmake").write_text(version_cmake, encoding="utf-8")
+			slices_meta = {}
+			headers_meta = {}
+			for slice_name, (arch, variant) in SLICES["ios"].items():
+				prefix = sdk / "slices" / slice_name
+				(prefix / "lib/cmake/VeroScriptFont").mkdir(parents=True)
+				(prefix / "include/Font").mkdir(parents=True)
+				(prefix / "licenses/Fonts").mkdir(parents=True)
+				(prefix / "licenses/Unicode").mkdir(parents=True)
+				cpu = 0x1000007 if arch == "x64" else 0x100000C
+				obj = macho(cpu=cpu, platform=7 if variant == "simulator" else 2)
+				(prefix / "lib/libVeroScriptFont.a").write_bytes(ar(obj))
+				(prefix / "include/Font/VeroScriptFont.h").write_text("#pragma once\n", encoding="utf-8")
+				(prefix / "lib/cmake/VeroScriptFont/VeroScriptFontConfig.cmake").write_text("# cfg\n", encoding="utf-8")
+				(prefix / "lib/cmake/VeroScriptFont/VeroScriptFontConfigVersion.cmake").write_text(version_cmake, encoding="utf-8")
+				(prefix / "licenses/Fonts/LICENSE.Lato.txt").write_text("SIL OFL\n", encoding="utf-8")
+				(prefix / "licenses/Unicode/LICENSE.Unicode-3.0.txt").write_text(
+					"UNICODE LICENSE V3\nCopyright Unicode, Inc.\n", encoding="utf-8"
+				)
+				(prefix / "licenses/Unicode/NOTICE.Unicode-17.0.0.txt").write_text(
+					"Unicode 17.0.0 UCD under Unicode-3.0\n", encoding="utf-8"
+				)
+				slices_meta[slice_name] = {"lib/libVeroScriptFont.a": {"kind": "static", "objects": 1}}
+				headers_meta[slice_name] = {"include/Font/VeroScriptFont.h": "Modules/Foundation/VeroScriptFont/Public/VeroScriptFont.h"}
+
+			def seal():
+				meta_path = sdk / "mobile-native-sdk.json"
+				meta_path.unlink(missing_ok=True)
+				meta = {
+					"schemaVersion": 1,
+					"product": "VeroScript Mobile Native SDK",
+					"business": "Font",
+					"target": "ios",
+					"nativeVersion": "0.6.1",
+					"profile": "native-data-sdk",
+					"bundledBusinesses": ["Font"],
+					"packages": ["VeroScriptFont"],
+					"slices": slices_meta,
+					"sourceHeaders": headers_meta,
+					"capabilities": dict.fromkeys(CAPABILITY_OPTIONS, False),
+					"bundledNativeVersions": {"Font": "0.6.1"},
+					"externalDependencies": [],
+					"minimumApi": None,
+					"minimumOS": "15.0",
+					"toolchain": "xcode-ios",
+					"targetAcceptance": "required",
+					"files": payload_files(sdk),
+				}
+				meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+			seal()
+			verify_native_cmake_sdk(sdk, "Font", "ios", "0.6.1", require_consumer=False)
+
+			# Replace Unicode-3.0 license with a stub lacking required REL-02 markers.
+			(sdk / "slices/ios-arm64/licenses/Unicode/LICENSE.Unicode-3.0.txt").write_text("stub\n", encoding="utf-8")
+			seal()
+			with self.assertRaisesRegex(ValueError, "Invalid Unicode-3.0 license text"):
+				verify_native_cmake_sdk(sdk, "Font", "ios", "0.6.1", require_consumer=False)
+
 
 if __name__ == "__main__":
 	unittest.main()

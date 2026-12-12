@@ -441,6 +441,10 @@ namespace VeroScript::Gui
 			{
 				return false;
 			}
+			if (Next.CompileProcessing.MaxOperations == 4096 || Next.CompileProcessing.MaxOperations == 8192)
+			{
+				Next.CompileProcessing.MaxOperations = Description.CompileProcessing.MaxOperations;
+			}
 			// The immutable environment owns each GUI processor and definition once.
 			// Keep independent caller processors while removing a repeated GUI installation.
 			if (Next.CompileProcessing.Registry)

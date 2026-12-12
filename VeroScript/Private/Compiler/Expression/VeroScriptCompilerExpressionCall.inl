@@ -607,9 +607,7 @@
 					    !IsBuiltinHandleTypeName(BareSource) &&
 					    BareSource != "nullptr")
 					{
-						ReportError(
-						    "implicit/cast wrapping into handle<T>/shared<T> is removed; construct explicitly with shared<T>(value) or handle<T>(value)",
-						    Expression.Location);
+						ReportErrorId("diag.compiler_explicit_handle_construction_required", Expression.Location);
 						return false;
 					}
 					if (!bTryCast && IsWeakReadOnlyWidening(BareRuntimeTarget, BareSource))

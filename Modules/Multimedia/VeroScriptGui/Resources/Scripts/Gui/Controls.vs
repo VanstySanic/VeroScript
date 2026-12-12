@@ -38,6 +38,325 @@ namespace VS::Gui
 		}
 	};
 
+	namespace Internal
+	{
+		double GestureSqrt(double v)
+		{
+			if (v <= 0.0) return 0.0;
+			double x = v;
+			for (int i = 0; i < 20; i++)
+			{
+				x = 0.5 * (x + v / x);
+			}
+			return x;
+		}
+		double GestureAtanUnit(double z)
+		{
+			// Exact minimax / continued-fraction style rational approximation for |z| <= 1
+			double z2 = z * z;
+			double term = z;
+			double sum = z;
+			double sign = -1.0;
+			for (int k = 1; k <= 12; k++)
+			{
+				term = term * z2;
+				sum += sign * term / cast<double>(2 * k + 1);
+				sign = -sign;
+			}
+			return sum;
+		}
+		double GestureAtan2Degrees(double y, double x)
+		{
+			double pi = 3.14159265358979323846;
+			double rad = 0.0;
+			if (x == 0.0 && y == 0.0) return 0.0;
+			double ax = x < 0.0 ? -x : x;
+			double ay = y < 0.0 ? -y : y;
+			if (ax >= ay)
+			{
+				rad = VS::Gui::Internal::GestureAtanUnit(y / x);
+				if (x < 0.0) rad += (y >= 0.0 ? pi : -pi);
+			}
+			else
+			{
+				rad = (y >= 0.0 ? pi * 0.5 : -pi * 0.5) - VS::Gui::Internal::GestureAtanUnit(x / y);
+			}
+			return rad * (180.0 / pi);
+		}
+	}
+
+	@ GuiWidget(Mark = "image-preview") export class ImagePreview : public VS::Gui::Image
+	{
+	public:
+		ImagePreview()
+		{
+			SetClipContent(true);
+			Subscribe("PointerDown", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				if (!view.GetGestureEnabled() || input.PointerKind != 1 || input.DefaultPrevented) return;
+				int64 pid = input.PointerId;
+				if (!view.touchX.has(pid))
+				{
+					view.touchIds.push(pid);
+				}
+				view.touchX[pid] = input.X;
+				view.touchY[pid] = input.Y;
+				if (len(view.touchIds) >= 2 && !view.gestureActive)
+				{
+					view.VsguiBeginTwoFingerGesture(input);
+					input.PreventDefault();
+					input.StopPropagation();
+				}
+			});
+			Subscribe("PointerMove", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				if (!view.GetGestureEnabled() || input.PointerKind != 1) return;
+				int64 pid = input.PointerId;
+				if (!view.touchX.has(pid)) return;
+				view.touchX[pid] = input.X;
+				view.touchY[pid] = input.Y;
+				if (view.gestureActive && len(view.touchIds) >= 2)
+				{
+					view.VsguiUpdateTwoFingerGesture();
+					input.PreventDefault();
+					input.StopPropagation();
+				}
+			});
+			Subscribe("PointerUp", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				if (input.PointerKind != 1) return;
+				view.VsguiRemoveTouchPointer(input.PointerId, input);
+			});
+			Subscribe("PointerCancelled", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				if (input.PointerKind != 1) return;
+				view.VsguiCancelAllTouches(input);
+			});
+			Subscribe("FocusLost", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				view.VsguiResetGestureSession();
+			});
+			Subscribe("PinchGesture", [](Widget sender, Event input) -> void
+			{
+				ImagePreview view = cast<ImagePreview>(sender);
+				if (!view.GetGestureEnabled() || input.DefaultPrevented) return;
+				int phase = input.GesturePhase;
+				if (phase == 1)
+				{
+					view.trackpadActive = true;
+					view.trackpadStartScale = view.GetZoomScale();
+					view.trackpadStartPanX = view.GetPanX();
+					view.trackpadStartPanY = view.GetPanY();
+					view.VsguiApplyPinchScale(view.trackpadStartScale * input.GestureScale, input.HasPosition, input.X, input.Y);
+				}
+				else if (phase == 2)
+				{
+					if (!view.trackpadActive)
+					{
+						view.trackpadActive = true;
+						view.trackpadStartScale = view.GetZoomScale();
+						view.trackpadStartPanX = view.GetPanX();
+						view.trackpadStartPanY = view.GetPanY();
+					}
+					view.VsguiApplyPinchScale(view.GetZoomScale() * input.GestureScale, input.HasPosition, input.X, input.Y);
+				}
+				else if (phase == 3)
+				{
+					view.trackpadActive = false;
+				}
+				else if (phase == 4)
+				{
+					if (view.trackpadActive)
+					{
+						view.trackpadActive = false;
+						view.VsguiCommitGestureTransform(view.trackpadStartScale, view.GetRotationDegrees(), view.trackpadStartPanX, view.trackpadStartPanY);
+					}
+				}
+				input.PreventDefault();
+				input.StopPropagation();
+			});
+		}
+		@ GuiMethod void ResetTransform()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			VsguiResetGestureSession();
+			VsguiCommitGestureTransform(1.0, 0.0, 0.0, 0.0);
+		}
+		@ GuiMethod bool IsGestureActive() const
+		{
+			return gestureActive || trackpadActive;
+		}
+		@ GuiMethod int64 GetActiveTouchCount() const
+		{
+			return len(touchIds);
+		}
+	protected:
+		void OnUnmounted() override
+		{
+			VsguiResetGestureSession();
+		}
+	private:
+		void VsguiBeginTwoFingerGesture(Event input)
+		{
+			int64 id0 = touchIds[0];
+			int64 id1 = touchIds[1];
+			double x0 = touchX[id0];
+			double y0 = touchY[id0];
+			double x1 = touchX[id1];
+			double y1 = touchY[id1];
+			double dx = x1 - x0;
+			double dy = y1 - y0;
+			double dist = VS::Gui::Internal::GestureSqrt(dx * dx + dy * dy);
+			gestureActive = true;
+			startDist = dist < 4.0 ? 4.0 : dist;
+			lastAngle = VS::Gui::Internal::GestureAtan2Degrees(dy, dx);
+			startMidX = (x0 + x1) * 0.5;
+			startMidY = (y0 + y1) * 0.5;
+			startScale = GetZoomScale();
+			startRotation = GetRotationDegrees();
+			accumRotation = startRotation;
+			startPanX = GetPanX();
+			startPanY = GetPanY();
+			if (IsMounted())
+			{
+				this.__GetNativeHandle().GetContext().CapturePointer(input, this.__GetNativeHandle());
+			}
+		}
+		void VsguiUpdateTwoFingerGesture()
+		{
+			int64 id0 = touchIds[0];
+			int64 id1 = touchIds[1];
+			double x0 = touchX[id0];
+			double y0 = touchY[id0];
+			double x1 = touchX[id1];
+			double y1 = touchY[id1];
+			double dx = x1 - x0;
+			double dy = y1 - y0;
+			double dist = VS::Gui::Internal::GestureSqrt(dx * dx + dy * dy);
+			double midX = (x0 + x1) * 0.5;
+			double midY = (y0 + y1) * 0.5;
+			double nextScale = GetZoomScale();
+			double nextRot = accumRotation;
+			if (dist >= 4.0 && startDist >= 4.0)
+			{
+				double rawScale = startScale * (dist / startDist);
+				nextScale = min(GetMaxScale(), max(GetMinScale(), rawScale));
+				double curAngle = VS::Gui::Internal::GestureAtan2Degrees(dy, dx);
+				double deltaAngle = curAngle - lastAngle;
+				while (deltaAngle > 180.0) deltaAngle -= 360.0;
+				while (deltaAngle < -180.0) deltaAngle += 360.0;
+				accumRotation += deltaAngle;
+				lastAngle = curAngle;
+				nextRot = accumRotation;
+			}
+			double ratio = startScale > 0.0 ? (nextScale / startScale) : 1.0;
+			double bx = this.__GetNativeHandle().HasLayout() ? this.__GetNativeHandle().GetLayoutValue(0) : 0.0;
+			double by = this.__GetNativeHandle().HasLayout() ? this.__GetNativeHandle().GetLayoutValue(1) : 0.0;
+			double bw = this.__GetNativeHandle().HasLayout() ? this.__GetNativeHandle().GetLayoutValue(2) : 0.0;
+			double bh = this.__GetNativeHandle().HasLayout() ? this.__GetNativeHandle().GetLayoutValue(3) : 0.0;
+			double cx = bx + bw * 0.5;
+			double cy = by + bh * 0.5;
+			double nextPanX = startPanX + (midX - startMidX) + (startMidX - cx - startPanX) * (1.0 - ratio);
+			double nextPanY = startPanY + (midY - startMidY) + (startMidY - cy - startPanY) * (1.0 - ratio);
+			VsguiCommitGestureTransform(nextScale, nextRot, nextPanX, nextPanY);
+		}
+		void VsguiApplyPinchScale(double targetScale, bool hasPos, double anchorX, double anchorY)
+		{
+			double clamped = min(GetMaxScale(), max(GetMinScale(), targetScale));
+			double curScale = GetZoomScale();
+			double ratio = curScale > 0.0 ? (clamped / curScale) : 1.0;
+			double nextPanX = GetPanX();
+			double nextPanY = GetPanY();
+			if (hasPos && this.__GetNativeHandle().HasLayout())
+			{
+				double cx = this.__GetNativeHandle().GetLayoutValue(0) + this.__GetNativeHandle().GetLayoutValue(2) * 0.5;
+				double cy = this.__GetNativeHandle().GetLayoutValue(1) + this.__GetNativeHandle().GetLayoutValue(3) * 0.5;
+				nextPanX = nextPanX + (anchorX - cx - nextPanX) * (1.0 - ratio);
+				nextPanY = nextPanY + (anchorY - cy - nextPanY) * (1.0 - ratio);
+			}
+			VsguiCommitGestureTransform(clamped, GetRotationDegrees(), nextPanX, nextPanY);
+		}
+		void VsguiCommitGestureTransform(double scale, double rot, double panX, double panY)
+		{
+			if (!IsZoomScaleBound()) SetZoomScale(scale);
+			if (!IsRotationDegreesBound()) SetRotationDegrees(rot);
+			if (!IsPanXBound()) SetPanX(panX);
+			if (!IsPanYBound()) SetPanY(panY);
+			string t = "translate(" + to_string(panX) + "px, " + to_string(panY) + "px) rotate(" + to_string(rot) + "deg) scale(" + to_string(scale) + ", " + to_string(scale) + ")";
+			SetTransform(t);
+			GestureChanged.broadcast(this, scale, rot);
+		}
+		void VsguiRemoveTouchPointer(int64 pid, Event input)
+		{
+			bool wasActive = gestureActive;
+			for (int64 i = 0; i < len(touchIds); i++)
+			{
+				if (touchIds[i] == pid)
+				{
+					touchIds.remove_at(i);
+					break;
+				}
+			}
+			if (touchX.has(pid)) touchX.remove(pid);
+			if (touchY.has(pid)) touchY.remove(pid);
+			if (wasActive && len(touchIds) < 2)
+			{
+				gestureActive = false;
+				if (IsMounted())
+				{
+					this.__GetNativeHandle().GetContext().ReleasePointer(input);
+				}
+			}
+		}
+		void VsguiCancelAllTouches(Event input)
+		{
+			bool wasActive = gestureActive;
+			VsguiResetGestureSession();
+			if (wasActive && IsMounted())
+			{
+				this.__GetNativeHandle().GetContext().ReleasePointer(input);
+			}
+		}
+		void VsguiResetGestureSession()
+		{
+			gestureActive = false;
+			trackpadActive = false;
+			touchIds = array<int64>();
+			touchX = map<int64, double>();
+			touchY = map<int64, double>();
+		}
+		@ GuiProperty(Mark = "gesture-enabled") std::attribute<bool> GestureEnabled = std::attribute<bool>(true);
+		@ GuiProperty(Mark = "min-scale") std::attribute<double> MinScale = std::attribute<double>(0.25);
+		@ GuiProperty(Mark = "max-scale") std::attribute<double> MaxScale = std::attribute<double>(8.0);
+		@ GuiProperty(Mark = "zoom-scale") std::attribute<double> ZoomScale = std::attribute<double>(1.0);
+		@ GuiProperty(Mark = "rotation-degrees") std::attribute<double> RotationDegrees = std::attribute<double>(0.0);
+		@ GuiProperty(Mark = "pan-x") std::attribute<double> PanX = std::attribute<double>(0.0);
+		@ GuiProperty(Mark = "pan-y") std::attribute<double> PanY = std::attribute<double>(0.0);
+		@ GuiEvent(Mark = "gesture-changed") std::multicast_delegate<VS::Gui::ImagePreview, double, double> GestureChanged = std::multicast_delegate<VS::Gui::ImagePreview, double, double>();
+		array<int64> touchIds;
+		map<int64, double> touchX;
+		map<int64, double> touchY;
+		bool gestureActive = false;
+		bool trackpadActive = false;
+		double startDist = 1.0;
+		double lastAngle = 0.0;
+		double startMidX = 0.0;
+		double startMidY = 0.0;
+		double startScale = 1.0;
+		double startRotation = 0.0;
+		double accumRotation = 0.0;
+		double startPanX = 0.0;
+		double startPanY = 0.0;
+		double trackpadStartScale = 1.0;
+		double trackpadStartPanX = 0.0;
+		double trackpadStartPanY = 0.0;
+	};
+
 	@ GuiWidget(Mark = "border") export class Border : public VS::Gui::Widget
 	{
 	public:
@@ -118,18 +437,32 @@ namespace VS::Gui
 		void VsguiSynchronizeControl() override
 		{
 			if (!VsguiNeedsControlConfiguration()) return;
+			bool ind = GetIndeterminate();
 			this.__GetNativeHandle().ConfigureControl(GetChecked(), 0, 0, 1, 0, false, false, "", "", 0, 0, 0);
+			this.__GetNativeHandle().SetControlTriState(GetThreeState(), ind);
+			SetClass("gui-indeterminate", ind);
 			VsguiCommitControlConfiguration();
 		}
 		void VsguiControlAction(int action, bool checkedValue, double number, string text, double x, double y) override
 		{
 			if (action == 1)
 			{
+				bool nextIndeterminate = number > 0.5;
+				bool prevIndeterminate = GetIndeterminate();
 				if (!IsCheckedBound())
 				{
 					SetChecked(checkedValue);
 				}
+				if (!IsIndeterminateBound())
+				{
+					SetIndeterminate(nextIndeterminate);
+				}
+				SetClass("gui-indeterminate", nextIndeterminate);
 				CheckedChanged.broadcast(this, checkedValue);
+				if (prevIndeterminate != nextIndeterminate && !IsDisposed())
+				{
+					IndeterminateChanged.broadcast(this, nextIndeterminate);
+				}
 			}
 		}
 		//~ End VS::Gui::Widget Interface
@@ -147,15 +480,55 @@ namespace VS::Gui
 		{
 			this.__GetNativeHandle().FocusControl();
 		}
+		@ GuiMethod string GetCheckState() const
+		{
+			if (this.__GetNativeHandle().GetControlIndeterminate() || GetIndeterminate())
+			{
+				return "indeterminate";
+			}
+			return GetChecked() ? "checked" : "unchecked";
+		}
+		@ GuiMethod void SetCheckState(string state)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (state == "indeterminate" || state == "Indeterminate")
+			{
+				SetChecked(false);
+				SetIndeterminate(true);
+			}
+			else if (state == "checked" || state == "Checked")
+			{
+				SetIndeterminate(false);
+				SetChecked(true);
+			}
+			else if (state == "unchecked" || state == "Unchecked")
+			{
+				SetIndeterminate(false);
+				SetChecked(false);
+			}
+			else
+			{
+				throw "Invalid check state: " + state;
+			}
+		}
 
 	private:
 		@ GuiProperty(Mark = "checked") std::attribute<bool> Checked = std::attribute<bool>(false);
+		@ GuiProperty(Mark = "indeterminate") std::attribute<bool> Indeterminate = std::attribute<bool>(false);
+		@ GuiProperty(Mark = "three-state") std::attribute<bool> ThreeState = std::attribute<bool>(false);
 		@ GuiEvent(Mark = "checked-changed") std::multicast_delegate<VS::Gui::CheckBox, bool> CheckedChanged = std::multicast_delegate<VS::Gui::CheckBox, bool>();
+		@ GuiEvent(Mark = "indeterminate-changed") std::multicast_delegate<VS::Gui::CheckBox, bool> IndeterminateChanged = std::multicast_delegate<VS::Gui::CheckBox, bool>();
 	};
 
 	@ GuiWidget(Mark = "toggle-switch") export class ToggleSwitch : public VS::Gui::CheckBox
 	{
 	public:
+		void VsguiSynchronizeControl() override
+		{
+			if (!VsguiNeedsControlConfiguration()) return;
+			this.__GetNativeHandle().ConfigureControl(GetChecked(), 0, 0, 1, 0, false, false, "", "", 0, 0, 0);
+			VsguiCommitControlConfiguration();
+		}
 		ToggleSwitch()
 		{
 			this.__GetNativeHandle().InitializeControl(3);
@@ -170,7 +543,10 @@ namespace VS::Gui
 		{
 			if (!VsguiNeedsControlConfiguration()) return;
 			bool snapshot = VsguiCanUseControlSnapshot();
+			bool ind = GetIndeterminate();
 			double actual = this.__GetNativeHandle().ConfigureControlAndGetValue(false, snapshot ? VsguiPropertyValueReadValue : GetValue(), snapshot ? VsguiPropertyMinimumReadValue : GetMinimum(), snapshot ? VsguiPropertyMaximumReadValue : GetMaximum(), snapshot ? VsguiPropertyStepReadValue : GetStep(), snapshot ? VsguiPropertyVerticalReadValue : GetVertical(), false, "", "", 0, 0, snapshot ? VsguiPropertyPageSizeReadValue : GetPageSize());
+			this.__GetNativeHandle().SetControlTriState(false, ind);
+			SetClass("gui-indeterminate", ind);
 			if (!IsValueBound() && GetValue() != actual)
 			{
 				SetValue(actual);
@@ -199,6 +575,7 @@ namespace VS::Gui
 		@ GuiProperty(Mark = "step") std::attribute<double> Step = std::attribute<double>(0);
 		@ GuiProperty(Mark = "page-size") std::attribute<double> PageSize = std::attribute<double>(0.1);
 		@ GuiProperty(Style, Mark = "vertical") std::attribute<bool> Vertical = std::attribute<bool>(false);
+		@ GuiProperty(Mark = "indeterminate") std::attribute<bool> Indeterminate = std::attribute<bool>(false);
 	};
 
 	@ GuiWidget(Mark = "slider") export class Slider : public VS::Gui::Widget
@@ -455,6 +832,7 @@ namespace VS::Gui
 		{
 			if (!VsguiNeedsControlConfiguration()) return;
 			this.__GetNativeHandle().ConfigureLayout(GetColumns(), 6);
+			this.__GetNativeHandle().ConfigureGridTracks(GetColumnTracks(), GetRowTracks(), GetBreakpoints());
 			VsguiCommitControlConfiguration();
 		}
 		//~ End VS::Gui::Widget Interface
@@ -465,6 +843,9 @@ namespace VS::Gui
 		}
 	private:
 		@ GuiProperty(Style, Mark = "columns") std::attribute<int64> Columns = std::attribute<int64>(2);
+		@ GuiProperty(Style, Mark = "column-tracks") std::attribute<string> ColumnTracks = std::attribute<string>("");
+		@ GuiProperty(Style, Mark = "row-tracks") std::attribute<string> RowTracks = std::attribute<string>("");
+		@ GuiProperty(Style, Mark = "breakpoints") std::attribute<string> Breakpoints = std::attribute<string>("");
 	};
 
 	@ GuiWidget(Mark = "wrap") export class Wrap : public VS::Gui::Widget
@@ -767,6 +1148,7 @@ namespace VS::Gui
 			assert(!GetModal(), "ToolTip cannot be modal");
 			this.__GetNativeHandle().ConfigureFloating(GetOpen(), false, GetAutoOpen(), GetOffsetX(), GetOffsetY(), GetDelay());
 			this.__GetNativeHandle().ConfigurePopup(false, false, GetMatchAnchorWidth(), GetPlacement());
+			this.__GetNativeHandle().SetToolTipOpenOnFocus(GetOpenOnFocus());
 			VsguiCommitControlConfiguration();
 		}
 		//~ End VS::Gui::Widget Interface
@@ -777,7 +1159,202 @@ namespace VS::Gui
 		}
 	private:
 		@ GuiProperty(Mark = "auto-open") std::attribute<bool> AutoOpen = std::attribute<bool>(true);
+		@ GuiProperty(Mark = "open-on-focus") std::attribute<bool> OpenOnFocus = std::attribute<bool>(false);
 		@ GuiProperty(Style, Mark = "delay") std::attribute<double> Delay = std::attribute<double>(0.5);
+	};
+
+	@ GuiWidget(Mark = "form-field") export class FormField : public VS::Gui::Stack
+	{
+	public:
+		FormField()
+		{
+			SetGap(4);
+			labelWidget = Text::Create().Text("").Visibility(Visibility::Collapsed);
+			errorWidget = Text::Create().Text("").TextColor(Color(0.95, 0.30, 0.30, 1)).Visibility(Visibility::Collapsed);
+			AddInternalChild(labelWidget);
+			AddInternalChild(errorWidget);
+		}
+		void VsguiSynchronizeControl() override
+		{
+			string labelText = GetLabel();
+			if (labelWidget.GetText() != labelText)
+			{
+				labelWidget.SetText(labelText);
+			}
+			Visibility wantLabelVis = labelText != "" ? Visibility::Visible : Visibility::Collapsed;
+			if (labelWidget.GetVisibility() != wantLabelVis)
+			{
+				labelWidget.SetVisibility(wantLabelVis);
+			}
+			string err = GetErrorText();
+			bool invalid = !GetValid() || err != "";
+			if (errorWidget.GetText() != err)
+			{
+				errorWidget.SetText(err);
+			}
+			Visibility wantErrVis = err != "" ? Visibility::Visible : Visibility::Collapsed;
+			if (errorWidget.GetVisibility() != wantErrVis)
+			{
+				errorWidget.SetVisibility(wantErrVis);
+			}
+			SetClass("gui-invalid", invalid);
+			SetClass("gui-dirty", GetDirty());
+			if (!GetDirty() && GetDraftValue() != GetValue())
+			{
+				if (!IsDraftValueBound())
+				{
+					SetDraftValue(GetValue());
+				}
+			}
+		}
+		@ GuiMethod Text GetLabelWidget() const
+		{
+			return labelWidget;
+		}
+		@ GuiMethod Text GetErrorWidget() const
+		{
+			return errorWidget;
+		}
+		@ GuiMethod void SetValidator(fn(string) -> string fnValidator)
+		{
+			validator = optional<fn(string) -> string>(fnValidator);
+		}
+		@ GuiMethod void BindControl(Widget target)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			boundControl = weak<Widget>(target);
+			labelWidget.SetLabelTarget(target);
+			if (target != nullptr)
+			{
+				optional<TextBox> box = try_cast<TextBox>(target);
+				if (box.has_value())
+				{
+					weak<FormField> selfWeak = weak<FormField>(this);
+					box.get().AddTextChanged([selfWeak](TextBox sender, string text) -> void
+					{
+						FormField field = selfWeak.lock();
+						if (field != nullptr && !field.IsDisposed())
+						{
+							field.SetDraft(text);
+						}
+					});
+					box.get().AddSubmitted([selfWeak](TextBox sender, string text) -> void
+					{
+						FormField field = selfWeak.lock();
+						if (field != nullptr && !field.IsDisposed())
+						{
+							field.SetDraft(text);
+							field.Commit();
+						}
+					});
+				}
+			}
+		}
+		@ GuiMethod void SetDraft(string candidate)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (!IsDraftValueBound())
+			{
+				SetDraftValue(candidate);
+			}
+			if (!IsDirtyBound())
+			{
+				SetDirty(candidate != GetValue());
+			}
+			SetClass("gui-dirty", candidate != GetValue());
+		}
+		@ GuiMethod bool Validate()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			string err = "";
+			if (validator.has_value())
+			{
+				err = validator.get()(GetDraftValue());
+			}
+			bool ok = (err == "");
+			if (!IsValidBound())
+			{
+				SetValid(ok);
+			}
+			if (!IsErrorTextBound())
+			{
+				SetErrorText(err);
+			}
+			errorWidget.SetText(err);
+			errorWidget.SetVisibility(err != "" ? Visibility::Visible : Visibility::Collapsed);
+			SetClass("gui-invalid", !ok);
+			ValidationChanged.broadcast(this, ok, err);
+			return ok;
+		}
+		@ GuiMethod bool Commit()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (!Validate())
+			{
+				return false;
+			}
+			string committed = GetDraftValue();
+			if (!IsValueBound())
+			{
+				SetValue(committed);
+			}
+			if (!IsDirtyBound())
+			{
+				SetDirty(false);
+			}
+			SetClass("gui-dirty", false);
+			Committed.broadcast(this, committed);
+			return true;
+		}
+		@ GuiMethod void Cancel()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			string original = GetValue();
+			if (!IsDraftValueBound())
+			{
+				SetDraftValue(original);
+			}
+			if (!IsDirtyBound())
+			{
+				SetDirty(false);
+			}
+			if (!IsValidBound())
+			{
+				SetValid(true);
+			}
+			if (!IsErrorTextBound())
+			{
+				SetErrorText("");
+			}
+			errorWidget.SetText("");
+			errorWidget.SetVisibility(Visibility::Collapsed);
+			SetClass("gui-invalid", false);
+			SetClass("gui-dirty", false);
+			Widget target = boundControl.lock();
+			if (target != nullptr && !target.IsDisposed())
+			{
+				optional<TextBox> box = try_cast<TextBox>(target);
+				if (box.has_value() && !box.get().IsValueBound())
+				{
+					box.get().SetValue(original);
+				}
+			}
+			Cancelled.broadcast(this);
+		}
+	private:
+		@ GuiProperty(Mark = "label") std::attribute<string> Label = std::attribute<string>("");
+		@ GuiProperty(Mark = "value") std::attribute<string> Value = std::attribute<string>("");
+		@ GuiProperty(Mark = "draft-value") std::attribute<string> DraftValue = std::attribute<string>("");
+		@ GuiProperty(Mark = "error-text") std::attribute<string> ErrorText = std::attribute<string>("");
+		@ GuiProperty(Mark = "valid") std::attribute<bool> Valid = std::attribute<bool>(true);
+		@ GuiProperty(Mark = "dirty") std::attribute<bool> Dirty = std::attribute<bool>(false);
+		@ GuiEvent(Mark = "committed") std::multicast_delegate<VS::Gui::FormField, string> Committed = std::multicast_delegate<VS::Gui::FormField, string>();
+		@ GuiEvent(Mark = "validation-changed") std::multicast_delegate<VS::Gui::FormField, bool, string> ValidationChanged = std::multicast_delegate<VS::Gui::FormField, bool, string>();
+		@ GuiEvent(Mark = "cancelled") std::multicast_delegate<VS::Gui::FormField> Cancelled = std::multicast_delegate<VS::Gui::FormField>();
+		Text labelWidget;
+		Text errorWidget;
+		weak<Widget> boundControl;
+		optional<fn(string) -> string> validator = optional<fn(string) -> string>();
 	};
 
 } // namespace VS::Gui

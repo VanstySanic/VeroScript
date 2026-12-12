@@ -186,6 +186,10 @@ CLI TCP 宿主默认服务一个客户端会话。SDK 宿主可以使用 `VeroSc
 
 设置断点后发送 `configurationDone`，激活调试。能力或标识不匹配时，报告请求被拒绝，保留宿主选定的目标。用带 `terminateDebuggee: false` 的 `disconnect` 断开调试器，程序继续由宿主管理。
 
+## 双层 `const`、PC 作用域槽位与精确函数身份（`TOOL-02`）
+
+DAP 变量检视直接接入 Core 精确函数身份、PC 作用域局部变量槽位与双层 `const` 元数据：仅展示当前指令位置活跃的局部变量，不可重绑槽位与只读目标均准确暴露 `presentationHint.attributes = ["readOnly"]`，且任何只读写入尝试都会被调试器一致拒绝。
+
 <!-- docs-navigation -->
 
 ---

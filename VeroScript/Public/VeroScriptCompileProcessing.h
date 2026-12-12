@@ -147,7 +147,7 @@ namespace VeroScript
 		std::vector<std::string> WritableModules;
 		std::vector<FAnnotationDefinition> AnnotationDefinitions;
 		ECommentRetention CommentRetention = ECommentRetention::Full;
-		std::size_t MaxOperations = 4096, MaxSourceBytes = 16 * 1024 * 1024;
+		std::size_t MaxOperations = 16384, MaxSourceBytes = 16 * 1024 * 1024;
 		std::size_t MaxInputBytes = 64 * 1024 * 1024, MaxEvents = 262144, MaxDependencies = 4096;
 		// Immutable implementation/profile identity, including script extensions.
 		std::string ImplementationFingerprint;

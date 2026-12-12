@@ -12,7 +12,7 @@ int limit = 10;
 string name = "VeroScript";
 ```
 
-Les variables locales et au niveau du module doivent être initialisées ; `int count;` est invalide. Fournissez une valeur explicite, un appel de constructeur ou une initialisation par accolades. Les champs de structure ou de classe peuvent omettre l’initialiseur ; les règles de valeur par défaut des champs s’appliquent alors.
+Les variables au niveau du module, les variables `const`, les variables `auto` et les références doivent recevoir un initialiseur explicite à la déclaration. Une variable locale mutable explicitement typée peut omettre son initialiseur (par exemple `int count;`) à condition d’être affectée sur chaque chemin de contrôle avant sa première lecture ; les conteneurs locaux sont construits par défaut lorsqu’ils sont déclarés sans initialiseur. Les champs de structure ou de classe peuvent omettre l’initialiseur ; les règles de valeur par défaut des champs s’appliquent alors.
 
 ## Initialisation
 
@@ -78,11 +78,26 @@ auto text = "hello";
 
 Une variable `auto` doit être initialisée. Une fois déduite, elle reste une variable typée statiquement et ne peut pas se voir attribuer un type différent ultérieurement.
 
-## Affectation définie, `const` à deux niveaux et `null` (0.5.1)
+## Affectation avant lecture, `const` à deux niveaux et `null`
 
-- **Affectation définie** : Les variables locales mutables explicitement typées peuvent être déclarées sans initialiseur puis affectées avant leur première lecture. L'analyse complète du graphe de flot de contrôle (CFG) rejette toute lecture sur un chemin non affecté et traite la première affectation complète d'un `struct` local comme une construction.
-- **`const` à deux niveaux** : Pour les handles (`class C`, `shared<T>`, `handle<T>`), `const C` rend l'objet cible immuable (emplacement réaffectable), `C const` rend l'emplacement non réaffectable (cible mutable) et `const C const` rend les deux immuables. `readonly<T>` est supprimé au profit de `const` à deux niveaux.
-- **Mot réservé `null`** : `null` est un littéral nul réservé équivalent à `nullptr` et ne peut plus servir d'identifiant.
+- **Affectation avant première lecture** : les variables locales mutables explicitement typées peuvent être déclarées sans initialiseur puis affectées avant leur première lecture. L’analyse complète du graphe de flot de contrôle (CFG) rejette toute lecture sur un chemin non affecté — y compris les branches, les boucles pouvant s’exécuter zéro fois, les arcs d’exception des opérateurs surchargés, l’ordre des blocs `catch` typés, les blocs `try`/`finally` imbriqués et les chaînes de `goto` arrière. La première affectation complète d’une `struct` locale différée est traitée comme une construction, tandis que les suivantes appellent l’opérateur d’affectation. Voir [examples/definite_assignment.vs](../../../../Scripts/examples/definite_assignment.vs).
+- **`const` à deux niveaux (handles nus vs types enveloppes)** :
+  - Pour les **handles nus de classe ou d’interface** (`class C`, `interface I`) : `const C` rend l’objet cible immuable (l’emplacement peut être réaffecté), `C const` rend l’emplacement non réaffectable (la cible reste mutable) et `const C const` rend les deux immuables.
+  - Pour les **types valeurs enveloppes** (`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`) : le `const` externe qualifie l’emplacement de l’enveloppe elle-même, tandis que le `const` interne qualifie la charge utile. Par exemple, `const shared<C>` interdit de réaffecter l’enveloppe (la cible `C` reste mutable), `shared<const C>` interdit de modifier la cible via cette enveloppe (l’emplacement reste réaffectable) et `const shared<const C>` bloque les deux.
+  - `readonly<T>` a été supprimé au profit du `const` à deux niveaux ; le nom reste réservé uniquement pour émettre un diagnostic de migration.
+
+```VeroScript
+// Handle nu de classe :
+const Node view = Node();         // cible en lecture seule ; emplacement réaffectable
+Node const fixed = Node();        // emplacement fixe ; cible mutable
+const Node const locked = Node(); // emplacement fixe et cible en lecture seule
+
+// Type valeur enveloppe :
+const shared<Node> fixed_wrapper = shared<Node>(Node());          // enveloppe fixe ; cible mutable
+shared<const Node> readonly_payload = shared<const Node>(Node()); // cible en lecture seule ; emplacement réaffectable
+```
+
+- **Mot réservé `null`** : `null` est un littéral nul réservé équivalent à `nullptr` et ne peut plus servir d’identifiant.
 
 <!-- docs-navigation -->
 

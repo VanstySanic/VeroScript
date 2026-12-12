@@ -102,6 +102,10 @@ semantic token は独立 analysis worker を使います。順序付き protocol
 
 Darwin では `Private/Internal/VeroScriptLspThread.h` がプロトコルと意味解析ワーカーを 8 MiB の pthread スタックで作成し、他のプラットフォームは `std::thread` を使います。join と所有権を維持し、スタック拡大をパーサー／解析上限の拡大として扱わないでください。JSON の浮動小数点出力は [Core の十進変換](../../../../../VeroScript/Resources/Docs/Developer/ja-JP/architecture-and-pipeline.md#floating-formatting-support)にある非公開ヘルパーを使います。
 
+## 準備済みクエリ共有とインクリメンタル再利用
+
+`FPreparedQuerySession` は、LSP ワーカー間での実行中・完了済み準備結果の共有、ファイル間スナップショット再利用、ロック外検証（`CORE-04`）、およびキャンセル安全な生成宣言パースを統括します。キャッシュ再利用前にはディスク依存のメタデータと内容ダイジェストを検証し、同一サイズ・同一更新時刻の書き換えも確実に無効化します。インクリメンタルキャッシュディレクトリが設定されている場合（`CORE-11`）、`FCompileReuseSession` はメンバー粒度証明（`FSymbolProofIndex`、`CompileInputProofVersion = 2`）と `VSIC v1` シャードを活用し、不一致・破損・警告・`Cacheable = false` プロセッサ・書き込み不可ディレクトリ時は無音でメモリ内コンパイルへフォールバックします。
+
 <!-- docs-navigation -->
 
 ---

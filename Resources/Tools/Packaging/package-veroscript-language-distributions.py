@@ -42,6 +42,9 @@ def stage_languages(repo, output, collection, artifacts, target, config, qualifi
 		raise ValueError('Qualification does not belong to the language downloads')
 	for business, files in businesses.items():
 		verify_language_inventory(business, versions[business], (file.name for file in files))
+		if business == 'Java':
+			from veroscript_language_distributions import verify_java_bundle
+			verify_java_bundle(files, versions[business])
 		if not any(target in language_support(file.name, business, versions[business]) for file in files):
 			raise ValueError(f'{business} does not support the publishing desktop target {target}')
 	typescript = bind_qualification(qualifications.get('TypeScript'), ())

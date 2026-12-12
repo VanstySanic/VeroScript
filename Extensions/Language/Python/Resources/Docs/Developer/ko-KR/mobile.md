@@ -4,7 +4,7 @@
 
 이 페이지는 `Extensions/Language/Python/Resources/Tools/Mobile`로 Python 모바일 패키지를 빌드하고 배포하는 유지보수자를 위한 문서입니다. 대상 CPython SDK를 명시적으로 제공하세요. 호스트 인터프리터나 데스크톱/macOS 바이너리는 대상 리소스를 대신할 수 없습니다. 새 디렉터리에서 빌드하고 전체 파일 목록을 검증하며 대상 플랫폼의 검증 증거를 수집한 뒤 안정 버전을 배포하세요.
 
-Python: 같은 major/minor의 호스트 CPython, CMake 3.25+, Android NDK/Ninja 또는 macOS/전체 Xcode가 필요합니다. 대상은 GIL을 사용하는 CPython 3.13/3.14 release입니다. minor별 package를 나누고 모든 slice의 전체 버전을 맞춥니다. debug/free-threaded는 거부합니다. SDK descriptor의 상대 경로는 그 디렉터리 안에 있어야 합니다. 필드는 `schemaVersion`, `platform`, `architecture`, `variant`, `minimumVersion`, `includeDirectory`, `library`, `sysconfigData`입니다. 대상 헤더와 리터럴 `build_time_vars`를 AST로 읽고 대상 interpreter를 실행하지 않습니다. 플랫폼, CPU, 최소 OS, Python ABI, iOS install name을 검사합니다. Android는 arm64-v8a/x86_64(API 26), iOS는 기기 arm64 및 시뮬레이터 arm64/x86_64(15.0)입니다.
+Python: 같은 major/minor의 호스트 CPython, CMake 3.25+, Android NDK/Ninja 또는 macOS/전체 Xcode가 필요합니다. 대상은 GIL을 사용하는 CPython 3.13/3.14/3.15 release입니다. minor별 package를 나누고 모든 slice의 전체 버전을 맞춥니다. debug/free-threaded는 거부합니다. SDK descriptor의 상대 경로는 그 디렉터리 안에 있어야 합니다. 필드는 `schemaVersion`, `platform`, `architecture`, `variant`, `minimumVersion`, `includeDirectory`, `library`, `sysconfigData`입니다. 대상 헤더와 리터럴 `build_time_vars`를 AST로 읽고 대상 interpreter를 실행하지 않습니다. 플랫폼, CPU, 최소 OS, Python ABI, iOS install name을 검사합니다. Android는 arm64-v8a/x86_64(API 26), iOS는 기기 arm64 및 시뮬레이터 arm64/x86_64(15.0)입니다.
 
 Python package는 확장/facade/리소스를 제공하며 앱이 CPython과 의존성을 제공합니다. Android는 추출된 JNI 경로, iOS는 서명된 동적 Python 확장 framework와 `.fwork`/`.origin`을 사용합니다. 정적 C ABI XCFramework 및 금지된 native JIT와 구별합니다. slice별 새 build nonce/identity를 만들고 `python-mobile.json`에 전체 hash, 버전, ABI, SDK 지문 및 기기 검증 대기 상태를 기록합니다.
 

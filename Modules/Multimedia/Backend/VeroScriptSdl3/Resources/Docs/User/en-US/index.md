@@ -9,7 +9,7 @@ Registration does not initialize SDL. Create and operate services on the applica
 ## Use the installed native SDK
 
 ```cmake
-find_package(VeroScriptSdl3 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ See [VeroScriptPlatform — Foundation — Controllers and feedback](../../../..
 
 ## Audio
 
-When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.5.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
+When audio is included, the SDL provider supplies `audio/sdl3` (`veroscript.audio`, 0.6.1). `CreateAudio` initializes audio only, sharing the existing SDL runtime. `VS::Audio` supplies playback/recording streams, device snapshots and coalesced topology changes, bounded PCM queues and gain/pause control. Native stream conversion handles sample rates and channels; the public Audio module decodes uncompressed PCM/float RIFF/WAVE without a device.
 
 Streams start paused and are independent. Recording overflow clears unread data and retains its flag; the audio thread runs no script callbacks. Close streams and drain retirement on the owner thread. A deployed Linux SDK needs a real driver such as ALSA/PulseAudio. Microphone permissions and browser user gestures belong to the host; device availability must be checked on the actual target.
 
@@ -76,6 +76,12 @@ Call `PollEvent()` or `GetDevices()` regularly on the owner thread. The SDL3 ada
 <a id="uikit-device-recovery"></a>
 
 On iOS/iPadOS/tvOS, the `opengles` device reports `bDeviceRecovery == false` (`SupportsDeviceRecovery()` in scripts). Its window permits one retained EAGL context, so do not prepare a replacement beside the old device with RecoverDevice/RecoverDeviceAsync. Close and release the old surfaces, resources and device, drain owner-thread retirement, then create a fresh device and upload assets again. Other drivers have their own device capabilities; Android EGL replacement rules do not establish UIKit recovery support.
+
+## Desktop capabilities & Android host integration (0.6.1)
+
+- **Clipboard, windows, theme & files (`PLAT-01..04`, `PLAT-06/07`)**: Implements typed clipboard (UTF-8 text, PNG images, Windows `CF_HDROP` file paths), window maximize/restore/fullscreen and mixed-DPI `DisplayScale` tracking, multi-window event/dialog routing, system theme & reduced-motion/high-contrast detection, `OpenLocalFile`/`RevealLocalFile`, and optional `PrintFile` (including Cocoa PDF `NSPrintOperation` on macOS).
+- **Win64 tray, native menu bar, notifications & OLE drag-out (`PLAT-08..11`)**: Provides Win64 `SDL_tray` system tray icons, native Win32 window menu bars, desktop notifications, and Win64 OLE `DoDragDrop` outbound file drag-out.
+- **Cocoa trackpad pinch & Android SDL3 host (`PLAT-12`, `MOBILE-03`)**: Translates macOS Cocoa trackpad pinch gestures into `PinchGesture` events. Android GUI apps consume SDL3's Java `SDLActivity` host directly from the vendored/installed SDL3 Java sources.
 
 <!-- docs-navigation -->
 

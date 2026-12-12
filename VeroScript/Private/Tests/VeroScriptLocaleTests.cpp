@@ -3,6 +3,7 @@
 
 #include "VeroScriptLocale.h"
 #include "VeroScriptAst.h"
+#include "VeroScriptCompile.h"
 #include "VeroScriptModuleLoader.h"
 
 #include "VeroScriptTestTemporaryDirectory.h"
@@ -135,6 +136,158 @@ int main(int argc, char** argv)
 		std::cerr << Error << '\n';
 		return EXIT_FAILURE;
 	}
+	// L10N-01: diag.logical_not_requires_bool_operand must have positive polarity and mention `!` and `bool` across all 6 locales.
+	{
+		for (const char* Culture : {"en-US", "fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+		{
+			if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-01 locale"))
+			{
+				return EXIT_FAILURE;
+			}
+			const std::string Msg = TranslateId("diag.logical_not_requires_bool_operand");
+			if (!Expect(Msg != "diag.logical_not_requires_bool_operand" &&
+			            Msg.find("!") != std::string::npos &&
+			            Msg.find("bool") != std::string::npos,
+			        "L10N-01 logical_not_requires_bool_operand must mention ! and bool"))
+			{
+				std::cerr << Culture << ": " << Msg << '\n';
+				return EXIT_FAILURE;
+			}
+			if (!Expect(Msg.find("ne n\xC3\xA9""cessite pas") == std::string::npos &&
+			            Msg.find("\xE5\xBF\x85\xE8\xA6\x81\xE3\x81\x82\xE3\x82\x8A\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93") == std::string::npos &&
+			            Msg.find("\xED\x95\x84\xEC\x9A\x94\xED\x95\x98\xEC\xA7\x80 \xEC\x95\x8A\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4") == std::string::npos,
+			        "L10N-01 logical_not_requires_bool_operand must not have inverted polarity"))
+			{
+				std::cerr << Culture << ": " << Msg << '\n';
+				return EXIT_FAILURE;
+			}
+			const auto Compiled = VeroScript::VeroScriptCompile::CompileSource(
+			    "void main() { int x = 1; bool b = !x; }\n", "l10n01.vs", {});
+			const std::string Formatted = FormatDiagnosticMessage(
+			    Compiled.Error.MessageId, Compiled.Error.MessageArgs, Compiled.Error.Message);
+			if (!Expect(!Compiled.bSuccess &&
+			            Compiled.Error.MessageId == "diag.logical_not_requires_bool_operand" &&
+			            Formatted == Msg,
+			        "L10N-01 compiler diagnostic must match active locale catalog"))
+			{
+				std::cerr << Culture << ": id=" << Compiled.Error.MessageId << " msg=" << Formatted << '\n';
+				return EXIT_FAILURE;
+			}
+		}
+		(void)TrySetLanguageFromTag("en-US");
+	}
+
+	// L10N-02: Verify Core & Application newly localized diagnostics across all 6 locales (catalog + real compilation presentation).
+	{
+		struct FL10n02CompileCase
+		{
+			const char* Label;
+			const char* Source;
+			const char* ExpectedId;
+			const char* PreservedToken;
+		};
+		const FL10n02CompileCase Cases[] = {
+			{
+				"definite-assignment",
+				"int main() { int unassigned_var; return unassigned_var; }\n",
+				"diag.use_of_unassigned_local_variable",
+				"unassigned_var",
+			},
+			{
+				"legacy-typedef",
+				"typedef Alias = int;\nint main() { return 0; }\n",
+				"diag.parser_legacy_typedef_syntax_removed",
+				"typedef Type Alias;",
+			},
+			{
+				"removed-readonly",
+				"void f(readonly<int> x) {}\nint main() { return 0; }\n",
+				"diag.parser_readonly_type_removed",
+				"readonly<T>",
+			},
+			{
+				"explicit-handle-construction",
+				"struct Box { int v = 0; }\nint main() { Box b = Box(); handle<Box> h = cast<handle<Box>>(b); return 0; }\n",
+				"diag.compiler_explicit_handle_construction_required",
+				"shared<T>(value)",
+			},
+		};
+		for (const auto& Case : Cases)
+		{
+			(void)TrySetLanguageFromTag("en-US");
+			const auto EnCompiled = VeroScript::VeroScriptCompile::CompileSource(Case.Source, "l10n02.vs", {});
+			if (!Expect(!EnCompiled.bSuccess && EnCompiled.Error.MessageId == Case.ExpectedId,
+			        "L10N-02 compile case must emit expected MessageId"))
+			{
+				std::cerr << Case.Label << ": id=" << EnCompiled.Error.MessageId
+				          << " msg=" << EnCompiled.Error.Message << '\n';
+				return EXIT_FAILURE;
+			}
+			const std::string EnFormatted = FormatDiagnosticMessage(
+				EnCompiled.Error.MessageId, EnCompiled.Error.MessageArgs, EnCompiled.Error.Message);
+			for (const char* Culture : {"fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+			{
+				if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-02 locale"))
+				{
+					return EXIT_FAILURE;
+				}
+				const std::string Formatted = FormatDiagnosticMessage(
+					EnCompiled.Error.MessageId, EnCompiled.Error.MessageArgs, EnCompiled.Error.Message);
+				if (!Expect(Formatted != EnFormatted &&
+				            Formatted.find(Case.PreservedToken) != std::string::npos,
+				        "L10N-02 Core diagnostic must translate and preserve tokens"))
+				{
+					std::cerr << Case.Label << " [" << Culture << "]: " << Formatted << '\n';
+					return EXIT_FAILURE;
+				}
+			}
+		}
+
+		// Verify Application catalog keys translate across all 6 locales while preserving CLI flags and placeholders.
+		struct FL10n02AppKeyCase
+		{
+			const char* Key;
+			std::vector<std::string_view> Args;
+			const char* PreservedToken;
+		};
+		const FL10n02AppKeyCase AppCases[] = {
+			{"app.locked_check_unprovisioned", {}, "--check"},
+			{"app.locked_install_disabled", {}, "veroscript install --path <dir> --locked"},
+			{"app.locked_installer_unavailable", {}, "--path <dir>"},
+			{"app.locked_vendor_digest_mismatch", {"vendor/demo.vspkg"}, "vendor/demo.vspkg"},
+			{"app.backend_unavailable", {"graphics", "sdl3"}, "graphics=sdl3"},
+			{"app.locked_dependencies_missing_files", {}, "dependencies/veroscript.lock"},
+		};
+		for (const auto& AppCase : AppCases)
+		{
+			(void)TrySetLanguageFromTag("en-US");
+			const std::string EnMsg = TranslateId(AppCase.Key, AppCase.Args);
+			if (!Expect(EnMsg != AppCase.Key && EnMsg.find(AppCase.PreservedToken) != std::string::npos,
+			        "L10N-02 en-US application catalog key must resolve"))
+			{
+				std::cerr << AppCase.Key << ": " << EnMsg << '\n';
+				return EXIT_FAILURE;
+			}
+			for (const char* Culture : {"fr-FR", "ja-JP", "ko-KR", "zh-CN", "zh-TW"})
+			{
+				if (!Expect(TrySetLanguageFromTag(Culture), "select L10N-02 app locale"))
+				{
+					return EXIT_FAILURE;
+				}
+				const std::string Localized = TranslateId(AppCase.Key, AppCase.Args);
+				if (!Expect(Localized != AppCase.Key &&
+				            Localized != EnMsg &&
+				            Localized.find(AppCase.PreservedToken) != std::string::npos,
+				        "L10N-02 application diagnostic must translate and preserve tokens"))
+				{
+					std::cerr << AppCase.Key << " [" << Culture << "]: " << Localized << '\n';
+					return EXIT_FAILURE;
+				}
+			}
+		}
+		(void)TrySetLanguageFromTag("en-US");
+	}
+
 	for (const char* Culture : {"en-US", "zh-CN", "zh-TW", "fr-FR", "ja-JP", "ko-KR"})
 	{
 		if (!Expect(TrySetLanguageFromTag(Culture), "select size diagnostic locale"))

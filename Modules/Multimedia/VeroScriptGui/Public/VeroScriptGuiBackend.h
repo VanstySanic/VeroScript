@@ -65,6 +65,13 @@ namespace VeroScript::Gui
 			Error.clear();
 			return true;
 		}
+		/** Hot-reload resource reader switch (GUI-27). When bInvalidateCachedResources is true,
+		 * backends may swap the active reader and invalidate cached resource textures cleanly. */
+		virtual bool SwitchResourceReader(FResourceReader Reader, bool bInvalidateCachedResources, std::string& Error)
+		{
+			(void)bInvalidateCachedResources;
+			return SetResourceReader(std::move(Reader), Error);
+		}
 		virtual bool LoadFont(const FFontFace&, std::string& Error)
 		{
 			Error = "gui.fonts_unavailable";

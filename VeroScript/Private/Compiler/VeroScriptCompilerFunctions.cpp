@@ -700,6 +700,7 @@ namespace VeroScript
 			Function.DeclMeta = Constructor.DeclMeta;
 			Function.Code.clear();
 			Function.LocalNames.clear();
+			Function.LocalDebugInfos.clear();
 			Function.DebugLines.clear();
 			Function.ExceptionRegions.clear();
 			Function.LocalCount = 0;

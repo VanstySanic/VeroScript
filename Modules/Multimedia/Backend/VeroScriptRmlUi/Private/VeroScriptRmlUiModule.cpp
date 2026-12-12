@@ -105,6 +105,10 @@ namespace VeroScript::RmlUi
 	} // namespace
 } // namespace VeroScript::RmlUi
 
+#ifndef VEROSCRIPT_RMLUI_MODULE_VERSION
+#define VEROSCRIPT_RMLUI_MODULE_VERSION "0.6.1"
+#endif
+
 extern "C" VEROSCRIPT_RMLUI_MODULE_API std::uint32_t VEROSCRIPT_EXTENSION_CALL
 veroscript_rmlui_query(std::uint32_t Version, std::uint32_t Size, void* Output)
 {
@@ -126,7 +130,9 @@ veroscript_rmlui_query(std::uint32_t Version, std::uint32_t Size, void* Output)
 		std::memcpy(Descriptor.CoreBuild, VEROSCRIPT_CORE_IMPLEMENTATION_ID, sizeof(VEROSCRIPT_CORE_IMPLEMENTATION_ID));
 		std::memcpy(Descriptor.Platform, Platform, std::strlen(Platform) + 1);
 		std::memcpy(Descriptor.Id, "veroscript-rmlui", sizeof("veroscript-rmlui"));
-		std::memcpy(Descriptor.Version, "0.5.1", sizeof("0.5.1"));
+		static_assert(sizeof(VEROSCRIPT_RMLUI_MODULE_VERSION) <= sizeof(Descriptor.Version),
+			"RmlUi module version exceeds descriptor capacity");
+		std::memcpy(Descriptor.Version, VEROSCRIPT_RMLUI_MODULE_VERSION, sizeof(VEROSCRIPT_RMLUI_MODULE_VERSION));
 		Descriptor.Roles = NativeExtensionRole(ENativeExtensionRole::Provider);
 		Descriptor.Flags = NativeExtensionParallelRegistrations;
 		Descriptor.Create = RmlUi::Register;

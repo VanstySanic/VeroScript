@@ -94,6 +94,8 @@ VeroScript 檔案在索引標籤和檔案總管中提供簡潔的 V 圖示，支
 
 請完整保留解壓縮後的 Runtime，包括隨附的 `Vm/` 直譯器模組及其相依檔案。CLI、LSP、DAP 使用 Runtime 組裝的預設 VM；`run.backend: "vm"` 選擇的是執行策略。搬移或更新時一併處理相符的 Runtime 檔案，然後重新啟動語言伺服器。
 
+執行、檢查與除錯命令會在路徑變數展開後偵測入口指令碼儲存狀態，不受編輯器目前 `languageId` 限制（`TOOL-05`）。
+
 <!-- docs-navigation -->
 
 ---

@@ -614,6 +614,11 @@ namespace VeroScript
 						if (const auto Static = Scope.StaticLocals.find(std::string(WrittenName));
 						    Static != Scope.StaticLocals.end() && !Scope.Locals.count(std::string(WrittenName)))
 						{
+							const auto StaticGlobal = Module->GlobalSlots.find(Static->second);
+							if (LocalEnvironment && (StaticGlobal == Module->GlobalSlots.end() || StaticGlobal->second >= LocalEnvironment->GlobalSlotBound))
+							{
+								continue;
+							}
 							if (const auto Binding = LocalStaticConstants.find(Static->second); Binding != LocalStaticConstants.end())
 							{
 								if (Binding->second.Value)

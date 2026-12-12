@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(VeroScriptMedia @_vs_media_gst_media_version@ EXACT CONFIG)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptMediaGStreamerTargets.cmake")
+
+if(@_vs_media_gst_has_sdk@ AND TARGET VeroScript::MediaGStreamer)
+	set(_vs_gst_consumer_libs "")
+	if(WIN32)
+		set(_vs_gst_win_arch "x86_64")
+		set(_vs_gst_win_env "GSTREAMER_1_0_ROOT_MSVC_X86_64")
+		set(_vs_gst_win_pfiles "PFiles64")
+		if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^(ARM64|arm64)$" OR
+		   CMAKE_GENERATOR_PLATFORM MATCHES "^(ARM64|arm64)$" OR
+		   CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+			set(_vs_gst_win_arch "arm64")
+			set(_vs_gst_win_env "GSTREAMER_1_0_ROOT_MSVC_ARM64")
+			set(_vs_gst_win_pfiles "PFiles64")
+		elseif(CMAKE_SIZEOF_VOID_P EQUAL 4 OR
+		       CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^(X86|x86|Win32|i[3-6]86)$" OR
+		       CMAKE_GENERATOR_PLATFORM MATCHES "^(Win32|x86)$")
+			set(_vs_gst_win_arch "x86")
+			set(_vs_gst_win_env "GSTREAMER_1_0_ROOT_MSVC_X86")
+			set(_vs_gst_win_pfiles "PFiles")
+		endif()
+		set(_vs_gst_candidates "")
+		if(DEFINED VEROSCRIPT_GSTREAMER_ROOT AND NOT VEROSCRIPT_GSTREAMER_ROOT STREQUAL "")
+			list(APPEND _vs_gst_candidates
+				"${VEROSCRIPT_GSTREAMER_ROOT}/1.0/msvc_${_vs_gst_win_arch}"
+				"${VEROSCRIPT_GSTREAMER_ROOT}/${_vs_gst_win_pfiles}/gstreamer/1.0/msvc_${_vs_gst_win_arch}"
+				"${VEROSCRIPT_GSTREAMER_ROOT}/msvc_${_vs_gst_win_arch}")
+			if(NOT VEROSCRIPT_GSTREAMER_ROOT MATCHES "msvc_(x86_64|x86|arm64)" OR
+			   CMAKE_MATCH_1 STREQUAL "${_vs_gst_win_arch}")
+				list(APPEND _vs_gst_candidates "${VEROSCRIPT_GSTREAMER_ROOT}")
+			endif()
+		endif()
+		if(DEFINED ENV{${_vs_gst_win_env}} AND NOT "$ENV{${_vs_gst_win_env}}" STREQUAL "")
+			list(APPEND _vs_gst_candidates "$ENV{${_vs_gst_win_env}}")
+		endif()
+		foreach(_cand IN LISTS _vs_gst_candidates)
+			if(EXISTS "${_cand}/lib/gstreamer-1.0.lib")
+				set(_vs_gst_consumer_libs
+					"${_cand}/lib/gstreamer-1.0.lib"
+					"${_cand}/lib/gstapp-1.0.lib"
+					"${_cand}/lib/gstvideo-1.0.lib"
+					"${_cand}/lib/gstaudio-1.0.lib"
+					"${_cand}/lib/gstpbutils-1.0.lib"
+					"${_cand}/lib/gobject-2.0.lib"
+					"${_cand}/lib/glib-2.0.lib")
+				break()
+			endif()
+		endforeach()
+		unset(_vs_gst_candidates)
+		unset(_vs_gst_win_arch)
+		unset(_vs_gst_win_env)
+		unset(_vs_gst_win_pfiles)
+	else()
+		find_package(PkgConfig QUIET)
+		if(PkgConfig_FOUND)
+			pkg_check_modules(_vs_gst_consumer_pkg QUIET gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0 gstreamer-audio-1.0 gstreamer-pbutils-1.0)
+			if(_vs_gst_consumer_pkg_FOUND)
+				set(_vs_gst_consumer_libs ${_vs_gst_consumer_pkg_LINK_LIBRARIES})
+			endif()
+		endif()
+		if(NOT _vs_gst_consumer_libs AND APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+			if(EXISTS "/Library/Frameworks/GStreamer.framework")
+				set(_vs_gst_consumer_libs "-F/Library/Frameworks" "-framework GStreamer")
+			else()
+				foreach(_brew_prefix "/opt/homebrew" "/usr/local")
+					if(EXISTS "${_brew_prefix}/lib/libgstreamer-1.0.dylib")
+						set(_vs_gst_consumer_libs
+							"${_brew_prefix}/lib/libgstreamer-1.0.dylib"
+							"${_brew_prefix}/lib/libgstapp-1.0.dylib"
+							"${_brew_prefix}/lib/libgstvideo-1.0.dylib"
+							"${_brew_prefix}/lib/libgstaudio-1.0.dylib"
+							"${_brew_prefix}/lib/libgstpbutils-1.0.dylib"
+							"${_brew_prefix}/lib/libgobject-2.0.dylib"
+							"${_brew_prefix}/lib/libglib-2.0.dylib")
+						break()
+					endif()
+				endforeach()
+			endif()
+		endif()
+	endif()
+	if(_vs_gst_consumer_libs)
+		set_property(TARGET VeroScript::MediaGStreamer APPEND PROPERTY INTERFACE_LINK_LIBRARIES ${_vs_gst_consumer_libs})
+	else()
+		set(VeroScriptMediaGStreamer_FOUND FALSE)
+		set(VeroScriptMediaGStreamer_NOT_FOUND_MESSAGE
+			"VeroScriptMediaGStreamer was built with the GStreamer SDK, but the GStreamer libraries were not found. Set VEROSCRIPT_GSTREAMER_ROOT or configure pkg-config.")
+		return()
+	endif()
+	unset(_vs_gst_consumer_libs)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptMediaGStreamerRelease.cmake" OPTIONAL)
+if(DEFINED VeroScriptMediaGStreamer_FOUND AND NOT VeroScriptMediaGStreamer_FOUND)
+	return()
+endif()
+check_required_components(VeroScriptMediaGStreamer)

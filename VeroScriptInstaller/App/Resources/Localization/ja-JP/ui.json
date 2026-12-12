@@ -1,7 +1,6 @@
 {
   "Title": "VeroScript のセットアップ",
   "Heading": "VeroScript をインストールする",
-  "UpdateHeading": "VeroScript を更新する",
   "Subtitle": "コンポーネントとインストール先を選択します。",
   "Language": "言語",
   "Runtime": "VeroScript ランタイムおよびコマンドライン ツール",
@@ -18,11 +17,7 @@
   "Repair": "修復",
   "Cancel": "キャンセル",
   "SelectComponent": "少なくとも 1 つのコンポーネントを選択します。",
-  "SdkTitle": "VeroScript SDK のセットアップ",
-  "SdkHeading": "VeroScript SDK をインストールする",
-  "SdkUpdateHeading": "VeroScript SDK を更新する",
   "SdkSubtitle": "インストールする開発者コンポーネントを選択します。",
-  "SdkComponents": "開発者向けコンポーネント",
   "SdkDescription": "コンポーネントは、バージョン管理された 1 つの SDK ルートの下の個別のフォルダーにインストールされます。",
   "SdkCore": "Core SDK",
   "SdkCoreDescription": "言語コアと Tooling のヘッダー／ライブラリ、CMake 統合、CLI、開発用アセットを含みます。言語統合とサンプルは独立したモジュールです。",
@@ -32,8 +27,6 @@
   "WebAssemblySdkDescription": "UI フリーの WebAssembly モジュールと JavaScript/TypeScript API 宣言。",
   "Symbols": "デバッグシンボル",
   "SymbolsDescription": "ネイティブおよびマネージドのクラッシュとスタック トレースを診断するための PDB ファイル。",
-  "SdkInstallRoot": "SDK インストールルート",
-  "SdkInstallRootDescription": "各 SDK 製品は、選択したモジュールを独立したバージョン別ルートにインストールします。",
   "Docs": "ドキュメント",
   "DocsDescription": "開発者向けのVeroScriptドキュメントとMarkdownリファレンス。"
 }

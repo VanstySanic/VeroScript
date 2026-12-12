@@ -678,6 +678,47 @@ namespace VeroScript::EngineInternal
 			return Out;
 		}
 
+		void MixAnnotationArgumentDefinitions(
+		    const std::function<void(std::string_view)>& Mix,
+		    const std::vector<FAnnotationArgumentDefinition>& Args)
+		{
+			Mix(std::to_string(Args.size()));
+			for (const auto& Arg : Args)
+			{
+				Mix(Arg.Name);
+				Mix(Arg.Detail);
+				Mix(Arg.Documentation);
+				MixAnnotationArgumentDefinitions(Mix, Arg.Children);
+			}
+		}
+
+		bool HasStableVmBackendFactoryIdentity(const std::shared_ptr<const IVmBackendFactory>& Factory)
+		{
+			if (!Factory) return true;
+			const auto& Desc = Factory->GetDescription();
+			return !Desc.Id.empty() && !Desc.ImplementationId.empty();
+		}
+
+		bool AreCompileProcessorsCacheable(const std::shared_ptr<const FCompileProcessorRegistry>& Registry)
+		{
+			if (!Registry) return true;
+			for (const auto& Processor : Registry->GetProcessors())
+			{
+				if (!Processor.Cacheable) return false;
+			}
+			return true;
+		}
+
+		bool AreAnnotationProcessorsCacheable(const std::shared_ptr<const FAnnotationProcessorRegistry>& Registry)
+		{
+			if (!Registry) return true;
+			for (const auto& Processor : Registry->GetProcessors())
+			{
+				if (!Processor.Cacheable) return false;
+			}
+			return true;
+		}
+
 		std::string ComputeEnvironmentCacheKey(
 		    std::string_view FilePath,
 		    const FCompileOptions& O)
@@ -689,7 +730,8 @@ namespace VeroScript::EngineInternal
 				H1 = HashStringFnv1a(H1, S);
 				H2 = HashStringFnv1a(H2, S);
 			};
-			Mix("vs-env-vsbc-v1");
+			Mix("vs-env-vsbc-v2");
+			Mix(std::to_string(CompileInputProofVersion));
 			Mix(VEROSCRIPT_CORE_IMPLEMENTATION_ID);
 			std::error_code Ec;
 			const auto Canonical = std::filesystem::weakly_canonical(PathUtil::FromUtf8(FilePath), Ec);
@@ -727,19 +769,86 @@ namespace VeroScript::EngineInternal
 			{
 				Mix(O.CompileProcessing.Registry->GetFingerprint());
 			}
+			Mix("|");
+			for (const auto& W : O.CompileProcessing.WritableModules) Mix(W);
+			Mix("|");
+			for (const auto& Def : O.CompileProcessing.AnnotationDefinitions)
+			{
+				Mix(Def.Id);
+				Mix(Def.ProviderId);
+				Mix(Def.Name);
+				Mix(Def.Detail);
+				Mix(Def.Documentation);
+				Mix(std::to_string(Def.Targets));
+				Mix(Def.CaseSensitive ? "1" : "0");
+				MixAnnotationArgumentDefinitions(Mix, Def.Arguments);
+			}
+			Mix("|");
+			Mix(std::to_string(static_cast<int>(O.CompileProcessing.CommentRetention)));
 			Mix(O.CompileProcessing.ImplementationFingerprint);
 			Mix(std::to_string(O.CompileProcessing.MaxOperations));
 			Mix(std::to_string(O.CompileProcessing.MaxSourceBytes));
+			Mix(std::to_string(O.CompileProcessing.MaxInputBytes));
+			Mix(std::to_string(O.CompileProcessing.MaxEvents));
+			Mix(std::to_string(O.CompileProcessing.MaxDependencies));
+			Mix("|");
+			if (O.AnnotationProcessing.Registry)
+			{
+				Mix("ann-reg=1");
+				for (const auto& P : O.AnnotationProcessing.Registry->GetProcessors())
+				{
+					Mix(P.Name);
+					Mix(P.ProcessorId);
+					Mix(P.Version);
+					Mix(P.ConfigurationKey);
+					Mix(std::to_string(P.Targets));
+					Mix(std::to_string(P.Operations));
+					Mix(std::to_string(P.Order));
+					Mix(P.Cacheable ? "1" : "0");
+				}
+			}
+			else
+			{
+				Mix("ann-reg=0");
+			}
 			Mix(std::to_string(O.AnnotationProcessing.MaxOperations));
 			Mix(std::to_string(O.AnnotationProcessing.MaxSourceBytes));
 			Mix(std::to_string(O.AnnotationProcessing.MaxProcessorsPerAnnotation));
+			Mix("|");
+			Mix(O.ScriptCompileExtensions.bAllowSourceImports ? "1" : "0");
+			for (const auto& AllowedRoot : O.ScriptCompileExtensions.AllowedRoots) Mix(AllowedRoot);
+			Mix("|");
 			for (const auto& [K, V] : O.ScriptCompileExtensions.Configuration)
 			{
 				Mix(K);
 				Mix(V);
 			}
 			Mix("|");
+			Mix(O.ScriptCompileExtensions.Bindings ? "1" : "0");
+			Mix(O.ScriptCompileExtensions.bBindingsDeterministic ? "1" : "0");
 			Mix(O.ScriptCompileExtensions.BindingConfiguration);
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxInstructions));
+			Mix(std::to_string(O.ScriptCompileExtensions.TimeoutMilliseconds));
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxRoots));
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxDependencyDepth));
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxRegistrations));
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxBridgeBytes));
+			Mix(std::to_string(O.ScriptCompileExtensions.MaxBridgeValues));
+			if (O.ScriptCompileExtensions.VmBackendFactory)
+			{
+				const auto& Desc = O.ScriptCompileExtensions.VmBackendFactory->GetDescription();
+				Mix("vm-factory=1");
+				Mix(Desc.Id);
+				Mix(Desc.Version);
+				Mix(Desc.Target);
+				Mix(Desc.ImplementationId);
+				Mix(std::to_string(Desc.CoreVersion));
+				Mix(std::to_string(Desc.Capabilities));
+			}
+			else
+			{
+				Mix("vm-factory=0");
+			}
 			Mix(O.ScriptCompileExtensions.VmBackendPath);
 			Mix(O.ScriptCompileExtensions.bDisableVmBackend ? "1" : "0");
 			for (const auto& R : O.ScriptCompileExtensions.Roots)
@@ -756,12 +865,15 @@ namespace VeroScript::EngineInternal
 		{
 			std::uint64_t H = 14695981039346656037ull;
 			H = HashStringFnv1a(H, EnvKey);
+			H = HashStringFnv1a(H, std::to_string(Snapshot.ProofVersion));
+			H = HashStringFnv1a(H, Snapshot.bIncludesGenerationPhases ? "1" : "0");
 			H = HashStringFnv1a(H, std::to_string(Snapshot.ModuleResolutionFingerprint));
 			for (const auto& File : Snapshot.Files)
 			{
 				H = HashStringFnv1a(H, File.PhysicalPath);
 				H = HashStringFnv1a(H, File.Sha256);
 				H = HashStringFnv1a(H, std::to_string(File.Size));
+				H = HashStringFnv1a(H, std::to_string(File.PurposeMask));
 			}
 			return H ? H : 1ull;
 		}
@@ -784,15 +896,31 @@ namespace VeroScript::EngineInternal
 			std::ifstream In(Path, std::ios::binary);
 			if (!In) return false;
 			std::string Line;
-			if (!std::getline(In, Line) || Line != "vs-env-proof-v1") return false;
+			if (!std::getline(In, Line)) return false;
+			if (!Line.empty() && Line.back() == '\r') Line.pop_back();
+			if (Line != "vs-env-proof-v1") return false;
 			std::string EnvKey;
-			bool bHasRes = false, bHasFp = false;
+			bool bHasRes = false, bHasFp = false, bHasVer = false, bHasGen = false;
 			while (std::getline(In, Line))
 			{
 				if (!Line.empty() && Line.back() == '\r') Line.pop_back();
 				if (Line.rfind("env=", 0) == 0)
 				{
 					EnvKey = Line.substr(4);
+				}
+				else if (Line.rfind("ver=", 0) == 0)
+				{
+					const auto V = Line.substr(4);
+					const auto P = std::from_chars(V.data(), V.data() + V.size(), OutSnapshot.ProofVersion);
+					if (P.ec != std::errc{} || P.ptr != V.data() + V.size()) return false;
+					bHasVer = true;
+				}
+				else if (Line.rfind("gen=", 0) == 0)
+				{
+					const auto V = Line.substr(4);
+					if (V != "1") return false;
+					OutSnapshot.bIncludesGenerationPhases = true;
+					bHasGen = true;
 				}
 				else if (Line.rfind("res=", 0) == 0)
 				{
@@ -815,12 +943,17 @@ namespace VeroScript::EngineInternal
 					if (Sp1 == std::string_view::npos) return false;
 					const auto Sp2 = Rest.find(' ', Sp1 + 1);
 					if (Sp2 == std::string_view::npos) return false;
+					const auto Sp3 = Rest.find(' ', Sp2 + 1);
+					if (Sp3 == std::string_view::npos) return false;
 					FCompileFileInput File;
 					const auto SizeStr = Rest.substr(0, Sp1);
-					const auto P = std::from_chars(SizeStr.data(), SizeStr.data() + SizeStr.size(), File.Size);
-					if (P.ec != std::errc{} || P.ptr != SizeStr.data() + SizeStr.size()) return false;
-					File.Sha256 = std::string(Rest.substr(Sp1 + 1, Sp2 - Sp1 - 1));
-					File.PhysicalPath = std::string(Rest.substr(Sp2 + 1));
+					const auto PSize = std::from_chars(SizeStr.data(), SizeStr.data() + SizeStr.size(), File.Size);
+					if (PSize.ec != std::errc{} || PSize.ptr != SizeStr.data() + SizeStr.size()) return false;
+					const auto PurposeStr = Rest.substr(Sp1 + 1, Sp2 - Sp1 - 1);
+					const auto PPurpose = std::from_chars(PurposeStr.data(), PurposeStr.data() + PurposeStr.size(), File.PurposeMask);
+					if (PPurpose.ec != std::errc{} || PPurpose.ptr != PurposeStr.data() + PurposeStr.size()) return false;
+					File.Sha256 = std::string(Rest.substr(Sp2 + 1, Sp3 - Sp2 - 1));
+					File.PhysicalPath = std::string(Rest.substr(Sp3 + 1));
 					if (File.Sha256.size() != 64 || File.PhysicalPath.empty()) return false;
 					OutSnapshot.Files.push_back(std::move(File));
 				}
@@ -840,13 +973,15 @@ namespace VeroScript::EngineInternal
 					return false;
 				}
 			}
-			if (EnvKey != ExpectedEnvKey || !bHasRes || !bHasFp || OutSnapshot.Files.empty())
+			if (EnvKey != ExpectedEnvKey || !bHasVer || !bHasGen || !bHasRes || !bHasFp ||
+			    OutSnapshot.ProofVersion != CompileInputProofVersion || OutSnapshot.Files.empty())
 			{
 				return false;
 			}
 			OutSnapshot.bComplete = true;
 			OutSnapshot.bCacheable = true;
-			return ComputeEnvironmentBytecodeFingerprint(ExpectedEnvKey, OutSnapshot) == OutBytecodeFp;
+			return OutSnapshot.HasGenerationPhaseProof() &&
+			    ComputeEnvironmentBytecodeFingerprint(ExpectedEnvKey, OutSnapshot) == OutBytecodeFp;
 		}
 
 		bool WriteEnvironmentProofFile(
@@ -855,9 +990,15 @@ namespace VeroScript::EngineInternal
 		    const FCompileInputSnapshot& Snapshot,
 		    std::uint64_t BytecodeFp)
 		{
+			if (!Snapshot.HasGenerationPhaseProof())
+			{
+				return false;
+			}
 			std::ostringstream Out;
 			Out << "vs-env-proof-v1\n";
 			Out << "env=" << EnvKey << '\n';
+			Out << "ver=" << Snapshot.ProofVersion << '\n';
+			Out << "gen=" << (Snapshot.bIncludesGenerationPhases ? "1" : "0") << '\n';
 			Out << "res=" << Snapshot.ModuleResolutionFingerprint << '\n';
 			Out << "fp=" << BytecodeFp << '\n';
 			for (const auto& File : Snapshot.Files)
@@ -866,7 +1007,7 @@ namespace VeroScript::EngineInternal
 				{
 					return false;
 				}
-				Out << "f=" << File.Size << ' ' << File.Sha256 << ' ' << File.PhysicalPath << '\n';
+				Out << "f=" << File.Size << ' ' << File.PurposeMask << ' ' << File.Sha256 << ' ' << File.PhysicalPath << '\n';
 			}
 			for (const auto& Res : Snapshot.Resolutions)
 			{
@@ -984,11 +1125,15 @@ namespace VeroScript::EngineInternal
 			    (!SourceOverlays || SourceOverlays->empty()) &&
 			    (bEnvOwnedBindings || bNoCustomBindings) &&
 			    O.CompileProcessing.bCacheable &&
+			    AreCompileProcessorsCacheable(O.CompileProcessing.Registry) &&
+			    AreCompileProcessorsCacheable(Environment->GetDescription().CompileProcessing.Registry) &&
+			    AreAnnotationProcessorsCacheable(O.AnnotationProcessing.Registry) &&
 			    !O.CompileProcessing.PrepareSource &&
 			    !O.CompileProcessing.ReadDependency &&
 			    O.CompileProcessing.InitialDependencies.empty() &&
 			    !O.AnnotationProcessing.ReadDependency &&
-			    (!O.ScriptCompileExtensions.Bindings || O.ScriptCompileExtensions.bBindingsDeterministic);
+			    (!O.ScriptCompileExtensions.Bindings || O.ScriptCompileExtensions.bBindingsDeterministic) &&
+			    HasStableVmBackendFactoryIdentity(O.ScriptCompileExtensions.VmBackendFactory);
 
 			std::string ResolvedCacheDirectory(BytecodeCacheDirectory);
 			if (bCacheEligible && ResolvedCacheDirectory.empty() && !GetHostPlatformInfo().bMobile)
@@ -1045,8 +1190,8 @@ namespace VeroScript::EngineInternal
 			{
 				WriteError(ErrorStream, D);
 			}
-			if (bAllowEnvCache && R.bSuccess && OutModule && C.InputSnapshot &&
-			    C.InputSnapshot->bComplete && C.InputSnapshot->bCacheable &&
+			if (bAllowEnvCache && R.bSuccess && OutModule && R.Diagnostics.empty() && C.InputSnapshot &&
+			    C.InputSnapshot->HasGenerationPhaseProof() &&
 			    (!C.PreparedProgram || C.PreparedProgram->IsCacheable()) &&
 			    C.InputSnapshot->AreInputsCurrent())
 			{
@@ -1056,6 +1201,11 @@ namespace VeroScript::EngineInternal
 				{
 					(void)WriteEnvironmentProofFile(ProofPath, EnvKey, *C.InputSnapshot, BytecodeFp);
 				}
+			}
+			else if (bAllowEnvCache && !ProofPath.empty() && !R.Diagnostics.empty())
+			{
+				std::error_code RemoveEc;
+				std::filesystem::remove(PathUtil::FromUtf8(ProofPath), RemoveEc);
 			}
 			return R;
 		}

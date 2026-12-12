@@ -34,7 +34,7 @@
   "diag.ceil_expects_numeric_argument": "__ceil은 숫자 인수를 기대합니다.",
   "diag.channel_capacity_exceeds_int64_range": "채널 용량이 int64 범위를 초과합니다",
   "diag.channel_capacity_must_be_positive_int64": "채널 용량은 양의 int64여야 합니다.",
-  "diag.channel_close_expects_channel_t": "__channel_close는 채널<T>을 예상합니다.",
+  "diag.channel_close_expects_channel_t": "__channel_close는 channel<T>를 예상합니다.",
   "diag.channel_receive_timeout_must_be_a_non_negative_int": "채널 수신 제한 시간은 음수가 아닌 int여야 합니다",
   "diag.channel_recv_failed": "channel_recv 실패",
   "diag.channel_send_expects_channel_t_t_runtime": "채널 전송에는 (channel<T>, T)가 필요합니다",

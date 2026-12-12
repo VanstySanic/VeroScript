@@ -43,7 +43,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 Rattachez la racine renvoyée à un `FContext` existant avec `SetRoot`, puis effectuez un `Update` réussi avant le rendu. La fonction de chargement ne crée ni fenêtre, ni périphérique, ni backend.
 
-L’hôte choisit le chemin d’entrée. Les références `src` internes se résolvent relativement au fichier déclarant, indépendamment du répertoire de travail ; un `FMarkupReader` personnalisé peut employer des identités de modules ou de ressources opaques. `GetDependencies` expose les instantanés immuables des sources directement lues ; Core gère les imports VS transitifs. La compilation ne nécessite ni fenêtre ni GPU. Chaque `Create` produit des widgets et un état script indépendants. Les instances survivent au programme compilé. Rechargement et recompilation sont explicites ; aucune migration automatique d’état n’est fournie.
+L’hôte choisit le chemin d’entrée. Les références `src` internes se résolvent relativement au fichier déclarant, indépendamment du répertoire de travail ; un `FMarkupReader` personnalisé peut employer des identités de modules ou de ressources opaques. `GetDependencies` expose les instantanés immuables des sources directement lues ; Core gère les imports VS transitifs. La compilation ne nécessite ni fenêtre ni GPU. Chaque `Create` produit des widgets et un état script indépendants. Les instances survivent au programme compilé. Le rechargement et la recompilation via `FMarkupProgram::Create` sont explicites, sans rechargement à chaud ni migration automatique d’état ; pour le rechargement à chaud de feuilles `.vswcss` externes sans recompiler les scripts, utilisez `FContext::SwitchResourceSnapshotAtomic`.
 
 Les chemins de fichiers passés en chaînes sont en UTF-8. Lorsque des sources MSVC ou des macros générées contiennent des chemins non-ASCII, compilez ces sources avec `/utf-8`.
 
@@ -98,7 +98,7 @@ Priorité : défaut → thème → styles du modèle → styles d’utilisation 
 
 Les longueurs acceptent nombres, `px`/`dp`, pourcentages et `auto`, selon la validation de la propriété. Padding accepte une à quatre longueurs en pixels positives ou nulles. Background accepte le RGB/RGBA hexadécimal, `rgb`/`rgba` et les couleurs nommées de base, convertissant le sRGB en RGBA linéaire natif. L’analyse ne modifie pas la locale du processus. Les propriétés personnalisées héritent des valeurs calculées du parent et prennent en charge `var(--name, fallback)` avec replis imbriqués. Variables manquantes, cycles et types résultants invalides indiquent leur position source. L’héritage des variables reste dans un même runtime ML ; la typographie hérite comme décrit ci-dessous, tandis que les autres propriétés ordinaires n’adoptent pas les règles d’héritage HTML.
 
-Sélecteurs non pris en charge, RCSS arbitraire, `!important`, règles `@` et animations CSS sont diagnostiqués. Contrôles/propriétés/événements inconnus et nœuds texte bruts sont des erreurs. `Set` remplace un getter local ; `Clear` supprime la source locale et révèle le style/défaut courant sans restaurer un ancien getter. Les erreurs de getter font échouer la mise à jour.
+Sélecteurs non pris en charge, RCSS arbitraire, `!important`, règles `@` et animations CSS à images clés (`@keyframes`) sont diagnostiqués (les propriétés déclaratives `transition` VSWCSS sont prises en charge en 0.6.1). Contrôles/propriétés/événements inconnus et nœuds texte bruts sont des erreurs. `Set` remplace un getter local ; `Clear` supprime la source locale et révèle le style/défaut courant sans restaurer un ancien getter. Les erreurs de getter font échouer la mise à jour.
 
 ## Scripts VS facultatifs
 
@@ -190,6 +190,12 @@ Les propriétés personnalisées commencent par `--`. `var(--name, fallback)` ut
 	gap: var(--space, 4px);
 }
 ```
+
+## Collections déclaratives, transitions et rechargement CSS externe (0.6.1)
+
+- **Collections virtualisées déclaratives** : `ListView`, `TableView` et `TreeView` prennent en charge les attributs ML `bind:items`, `item-template`, `row-height` et `overscan`, ainsi que la sélection multiple (`selection-mode`, `selected-keys`, `on:selected-keys-changed`).
+- **Focus, étiquettes et attributs modaux** : Les widgets acceptent `label-for`, `tab-index` local, ainsi que `initial-focus`, `default-action` et `cancel-action` modaux. `Grid` accepte `column-tracks`, `row-tracks` et `breakpoints` en ML et VSWCSS.
+- **Transitions VSWCSS déclaratives et rechargement à chaud CSS externe** : VSWCSS prend en charge `transition` (`FStyleTransition`) pour les propriétés de présentation animables (y compris `transform` 2D). Les feuilles `.vswcss` externes référencées par `<style src="..." />` peuvent être recompilées et échangées sur un ou plusieurs contextes via `FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic` sans recompiler les scripts.
 
 <!-- docs-navigation -->
 

@@ -39,7 +39,14 @@ add_subdirectory(ThirdParty/SDL3 "${CMAKE_CURRENT_BINARY_DIR}/SDL3")
 
 set(_vs_sdl_sources Private/VeroScriptSdl3.cpp Private/VeroScriptSdl3Runtime.cpp
 	Private/VeroScriptSdl3Platform.cpp Private/VeroScriptSdl3WindowInteraction.cpp
+	Private/VeroScriptSdl3Desktop.cpp
 	Private/VeroScriptSdl3Input.cpp Private/VeroScriptSdl3Controllers.cpp Private/VeroScriptSdl3Audio.cpp)
+if(WIN32)
+	list(APPEND _vs_sdl_sources Private/VeroScriptSdl3Win32.cpp)
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+	list(APPEND _vs_sdl_sources Private/VeroScriptSdl3Cocoa.mm)
+	set_source_files_properties(Private/VeroScriptSdl3Cocoa.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
 if(VEROSCRIPT_SDL3_AUDIO)
 	list(APPEND _vs_sdl_sources Private/VeroScriptSdl3AudioDevices.cpp)
 endif()
@@ -118,6 +125,15 @@ target_compile_definitions(VeroScriptSdl3 PRIVATE VEROSCRIPT_SDL3_GRAPHICS=$<BOO
 target_compile_definitions(VeroScriptSdl3 PRIVATE VEROSCRIPT_SDL3_D3D11=$<BOOL:${VEROSCRIPT_SDL3_D3D11}>
 	VEROSCRIPT_SDL3_OPENGL=$<BOOL:${VEROSCRIPT_SDL3_OPENGL}> VEROSCRIPT_SDL3_WEBGPU=$<BOOL:${VEROSCRIPT_SDL3_WEBGPU}>)
 target_link_libraries(VeroScriptSdl3 PUBLIC VeroScriptPlatform PRIVATE SDL3::SDL3 Threads::Threads)
+if(WIN32)
+	target_link_libraries(VeroScriptSdl3 PRIVATE ole32 shell32 comctl32)
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+	set_target_properties(VeroScriptSdl3 PROPERTIES
+		OBJCXX_STANDARD 17
+		OBJCXX_STANDARD_REQUIRED ON
+		OBJCXX_EXTENSIONS OFF)
+	target_link_libraries(VeroScriptSdl3 PRIVATE "-framework Cocoa" "-framework PDFKit")
+endif()
 target_compile_definitions(VeroScriptSdl3 PRIVATE VEROSCRIPT_SDL3_AUDIO=$<BOOL:${VEROSCRIPT_SDL3_AUDIO}>)
 if(VEROSCRIPT_SDL3_AUDIO)
 	target_link_libraries(VeroScriptSdl3 PUBLIC VeroScriptAudio)

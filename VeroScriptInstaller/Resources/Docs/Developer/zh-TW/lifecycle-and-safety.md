@@ -26,6 +26,15 @@ repair 要求 record 的 product version/platform/architecture/manifest fingerpr
 
 operation active 或等待 recovery 時，不要手動 delete transaction journal、stage directory、backup。應以 original record/root reopen 同一 product operation。recovery 再次 failure 時保留檔案，inspect reported filesystem/PATH error 後再 retry。
 
+## Unix Shell 設定檔安全契約（`INSTALL-01`）
+
+在 Linux 與 macOS 上，Shell 設定檔的 `PATH` 更新嚴格執行以下交易契約：
+
+- **真實路徑正規化鎖定**：在取得鎖與寫入前先對符號連結做真實路徑正規化（例如 macOS 的 `/var` -> `/private/var`），防止鎖分裂或符號連結越界。
+- **日誌持久化**：設定檔修改與復原診斷統一落盤至持久化安裝日誌，而不僅停留於暫時終端輸出。
+- **合併外部編輯**：寫入前重讀並保留安裝程式託管區塊以外的使用者外部修改，不覆蓋使用者自訂設定。
+- **跨 `$SHELL` 變更的解除安裝還原**：解除安裝時依據安裝紀錄中保存的實際設定檔路徑還原，並僅移除安裝程式託管的 `PATH` 區塊，即使 `$SHELL` 已切換亦能準確清理。
+
 ## 迴歸測試涵蓋範圍
 
 test suite 覆蓋 install、update、relocation、optional-component removal、repair、uninstall、user-file preservation、PATH ownership。recovery case 包括 multi-parent journal reconciliation、stale terminal journal、GUI startup 前 record loading、透過 old record root retry relocation。依[發行驗收流程](release-validation.md)驗證候選產物並記錄結果，區分引擎測試與人工 GUI 測試。

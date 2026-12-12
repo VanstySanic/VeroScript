@@ -403,7 +403,10 @@ namespace VeroScript::Json
 					   "VS::Json::value",
 					   {"VS::Json::document"}) &&
 				   RegisterOptions(S, Error) && RegisterReferences(S, P, D, Error) && RegisterStreams(S, Error) &&
-				   RegisterSchema(S, Error) && RegisterMappingContext(S, Error) && RegisterMappingProcessor(S, Error) &&
+#if VEROSCRIPT_JSON_HAS_SCHEMA
+				   RegisterSchema(S, Error) &&
+#endif
+				   RegisterMappingContext(S, Error) && RegisterMappingProcessor(S, Error) &&
 				   Function<Call<EAction::Null>>(S, "from_null", T::HostObject, {}, Error) &&
 				   Function<Call<EAction::Parse>>(S, "parse", T::HostObject, {T::String}, Error) &&
 				   Function<Call<EAction::Parse>>(S,

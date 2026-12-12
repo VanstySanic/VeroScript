@@ -12,7 +12,7 @@ int limit = 10;
 string name = "VeroScript";
 ```
 
-Local and module-level variables require initialization; `int count;` is invalid. Use an explicit value, constructor call or brace initializer. Struct and class fields may omit an initializer and then use their type’s field-default rules.
+Module-level variables, `const` variables, `auto` variables, and references require an explicit initializer at declaration. Explicitly typed mutable local variables may omit an initializer (for example, `int count;`) as long as every control-flow path assigns a value before the first read; container locals default-construct when declared without an initializer. Struct and class fields may omit an initializer and then use their type's field-default rules.
 
 ## Initialization
 
@@ -78,10 +78,25 @@ auto text = "hello";
 
 An `auto` variable must be initialized. Once inferred, it remains a statically typed variable and cannot be assigned a different type later.
 
-## Definite assignment, two-level `const`, and `null` (0.5.1)
+## Definite assignment, two-level `const`, and `null`
 
-- **Definite assignment**: Explicitly typed mutable local variables may be declared without an initializer and assigned before first read. Full control-flow graph (CFG) analysis rejects reads along any path where the variable is not definitely assigned, and treats first complete assignment to a struct local as construction.
-- **Two-level `const`**: For reference-like handles (`class C`, `shared<T>`, `handle<T>`), `const C` makes the target object immutable (rebindable slot), `C const` makes the slot non-rebindable (mutable target), and `const C const` makes both immutable. `readonly<T>` has been removed in favor of two-level `const`.
+- **Definite assignment**: Explicitly typed mutable local variables may be declared without an initializer and assigned before first read. Full control-flow graph (CFG) analysis rejects reads along any path where the variable is not definitely assigned — including branches, loops that may execute zero times, overloaded-operator throw edges, typed `catch` handler order, nested `try`/`finally` blocks, and backward `goto` chains. First complete assignment to a deferred struct local is treated as construction, while subsequent assignments invoke assignment operators. See [examples/definite_assignment.vs](../../../../Scripts/examples/definite_assignment.vs).
+- **Two-level `const` (bare handles vs wrapper types)**:
+  - For **bare class or interface handles** (`class C`, `interface I`): `const C` makes the target object immutable while allowing the handle slot to be rebound; `C const` makes the handle slot non-rebindable while the target object remains mutable; `const C const` makes both immutable.
+  - For **wrapper value types** (`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`): outer `const` qualifies the wrapper slot itself, while inner `const` qualifies the payload. For example, `const shared<C>` prevents rebinding the wrapper slot (the payload `C` remains mutable), `shared<const C>` prevents mutating the target through that wrapper (the wrapper slot can still be rebound), and `const shared<const C>` prevents both.
+  - `readonly<T>` has been removed in favor of two-level `const`; the name remains reserved solely to report a migration diagnostic.
+
+```VeroScript
+// Bare class handle:
+const Node view = Node();   // target read-only; slot can be rebound
+Node const fixed = Node();  // slot fixed; target mutable
+const Node const locked = Node(); // both fixed and read-only
+
+// Wrapper value type:
+const shared<Node> fixed_wrapper = shared<Node>(Node()); // wrapper slot fixed; target mutable
+shared<const Node> readonly_payload = shared<const Node>(Node()); // target read-only; slot rebindable
+```
+
 - **Reserved `null`**: `null` is a reserved null-handle literal equivalent to `nullptr` and can no longer be used as an identifier.
 
 <!-- docs-navigation -->

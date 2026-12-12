@@ -28,6 +28,28 @@ veroscript /absolute/hello/dist/release/portable/application/sample.vsapp
 - [package/veroscript-package.json](../../../../../VeroScriptBuild/Resources/Examples/hello/package/veroscript-package.json)
 - [package/scripts/library.vs](../../../../../VeroScriptBuild/Resources/Examples/hello/package/scripts/library.vs)
 
+## Locked external dependencies workflow
+
+To package a desktop application whose dependencies install on first run from a locked manifest:
+
+1. Use a concrete non-portable target (`"platform": "host"`) in `veroscript-build.json`, keep `veroscript-project.json` and `veroscript.lock` in the project root, and add a bundle target with `"environment": {"mode": "external", "provision": "locked"}`.
+2. Build the bundle (`veroscript build --path /absolute/project`).
+3. Verify read-only behavior before first launch (`--check` and `--no-install` exit non-zero without creating `--application-data-root`), then run cold launch, warm launch, and manual export for pure-consumer Runtime:
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+
+# Pure-consumer Runtime manual export:
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
+
+Expected results: the first `--check` exits non-zero without writing `/absolute/data-root`; cold launch provisions the exact locked environment and runs the app; warm launch and the second `--check` succeed without re-installing; `--export-dependencies` writes `veroscript-project.json` and `veroscript.lock` for offline locked installation.
+
 <!-- docs-navigation -->
 
 ---

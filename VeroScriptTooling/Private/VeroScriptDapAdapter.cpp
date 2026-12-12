@@ -1084,13 +1084,15 @@ namespace VeroScript::Tooling
 		FDapEvaluateResult Result;
 		if (!State->bStopped)
 		{
-			Result.Error = "evaluate requires a stopped frame";
+			Result.Error = Locale::FormatDiagnosticMessage(
+				"dap.evaluate_requires_stopped_frame", {}, "evaluate requires a stopped frame");
 			return Result;
 		}
 		const auto Frame = State->FrameIndices.find(FrameId);
 		if (Frame == State->FrameIndices.end())
 		{
-			Result.Error = "unknown or expired frameId";
+			Result.Error = Locale::FormatDiagnosticMessage(
+				"dap.unknown_or_expired_frame_id", {}, "unknown or expired frameId");
 			return Result;
 		}
 		const FDebugEvaluateResult Eval =
@@ -1139,18 +1141,23 @@ namespace VeroScript::Tooling
 		FDapSetVariableResult Result;
 		if (!State->bStopped || VariablesReference <= 0)
 		{
-			Result.Error = "setVariable requires a stopped frame";
+			Result.Error = Locale::FormatDiagnosticMessage(
+				"dap.set_variable_requires_stopped_frame", {}, "setVariable requires a stopped frame");
 			return Result;
 		}
 		const auto Locals = State->LocalsIndices.find(VariablesReference);
+		const bool bIsLocalScope = Locals != State->LocalsIndices.end();
 		std::size_t FrameIndex = 0;
+		bool bChildTargetReadOnly = false;
+		bool bChildHasMutability = false;
 		FDebugEvaluateResult Set;
-		if (Locals == State->LocalsIndices.end())
+		if (!bIsLocalScope)
 		{
 			const auto Page = State->VariablePages.find(VariablesReference);
 			if (Page == State->VariablePages.end())
 			{
-				Result.Error = "unknown variablesReference";
+				Result.Error = Locale::FormatDiagnosticMessage(
+					"dap.unknown_variables_reference", {}, "unknown variablesReference");
 				return Result;
 			}
 			const auto Child = std::find_if(
@@ -1162,11 +1169,14 @@ namespace VeroScript::Tooling
 				});
 			if (Child == Page->second.Variables.end())
 			{
-				Result.Error = "unknown container child";
+				Result.Error = Locale::FormatDiagnosticMessage(
+					"dap.unknown_container_child", {}, "unknown container child");
 				return Result;
 			}
-			// Capture the frame before ClearChildren invalidates Page and Child.
+			// Capture the frame and const metadata before ClearChildren invalidates Page and Child.
 			FrameIndex = Page->second.FrameIndex;
+			bChildTargetReadOnly = Child->bTargetReadOnly;
+			bChildHasMutability = Child->bHasMutabilityMetadata;
 			Set = State->Session.SetChild(
 				*Child,
 				Value,
@@ -1186,10 +1196,28 @@ namespace VeroScript::Tooling
 			if (Set.bHasRawValue)
 			{
 				FDebugVariable Variable;
-				Variable.Name = std::string(Name);
-				Variable.Value = Set.Value;
-				Variable.RawValue = Set.RawValue;
-				Variable.bHasRawValue = true;
+				bool bMatchedUpdatedLocal = false;
+				if (bIsLocalScope)
+				{
+					for (const auto& Updated : State->Session.GetLocals(FrameIndex))
+					{
+						if (Updated.Name == Name)
+						{
+							Variable = Updated;
+							bMatchedUpdatedLocal = true;
+							break;
+						}
+					}
+				}
+				if (!bMatchedUpdatedLocal)
+				{
+					Variable.Name = std::string(Name);
+					Variable.Value = Set.Value;
+					Variable.RawValue = Set.RawValue;
+					Variable.bHasRawValue = true;
+					Variable.bTargetReadOnly = bChildTargetReadOnly;
+					Variable.bHasMutabilityMetadata = bChildHasMutability;
+				}
 				std::vector<FDebugVariable> Children = State->Session.GetChildren(Variable);
 				if (!Children.empty())
 				{

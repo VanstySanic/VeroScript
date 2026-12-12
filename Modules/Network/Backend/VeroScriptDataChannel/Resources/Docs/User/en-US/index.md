@@ -16,7 +16,7 @@ This backend accepts up to one STUN and two TURN servers. TURN over TCP and TLS 
 
 Read `path()` after the connection is established. A value of `1` means direct (including a direct path found with STUN), `2` means relayed, and `0` means the path is unknown. For recovery and flow control, follow the [P2P guide](../../../../../../VeroScriptP2P/Resources/Docs/User/en-US/index.md).
 
-P2P and DataChannel are desktop packages. Native module and SDK consumer tests ran on Windows x64, Windows x86 under WoW64, AlmaLinux 9.6 x64 under WSL, and macOS x64 (Intel). The Windows x64 and x86 candidates also passed package installation, CLI, and LSP checks. Windows ARM64 passed cross-build, SDK link, and SDK archive checks. Target execution on Windows ARM64, Apple Silicon, and the remaining desktop architectures is pending. STUN and TURN tests used local services. Public NAT deployment is still unverified. The results apply to the specific builds tested.
+P2P and DataChannel ship as desktop packages, with optional Android and iOS mobile SDKs available in 0.6.1 (see below). Native module and SDK consumer tests ran on Windows x64, Windows x86 under WoW64, AlmaLinux 9.6 x64 under WSL, and macOS x64 (Intel). The Windows x64 and x86 candidates also passed package installation, CLI, and LSP checks. Windows ARM64 passed cross-build, SDK link, and SDK archive checks. Target execution on Windows ARM64, Apple Silicon, and the remaining desktop architectures is pending. STUN and TURN tests used local services. Public NAT deployment is still unverified. The results apply to the specific builds tested.
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 The CMake target carries the P2P SDK dependency. When deploying the application, keep the installed DataChannel shared library and its runtime dependencies available to the process. The script binding components are needed only if the host also loads those bindings.
+
+## Mobile optional SDK availability (0.6.1)
+
+DataChannel is also available as an optional Android and iOS mobile SDK (`MOBILE-01`, disabled by default in base mobile SDKs), including Android 16 KiB page-size ABI builds and iOS device/simulator slices.
 
 <!-- docs-navigation -->
 

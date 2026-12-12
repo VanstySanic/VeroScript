@@ -613,6 +613,11 @@ namespace VeroScript
 		{
 			return false;
 		}
+		RecordHostSignatureQueries(Function.ReturnType);
+		for (const auto& Param : Function.Parameters)
+		{
+			RecordHostSignatureQueries(Param.TypeName);
+		}
 		ParserDetail::PreserveDeclaredHostSignature(
 		    Function.DeclMeta,
 		    Function.ReturnType,
@@ -2749,8 +2754,7 @@ namespace VeroScript
 			if (Check(ETokenKind::Identifier) && Current + 1 < Tokens.size() &&
 			    Tokens[Current + 1].Kind == ETokenKind::Symbol && Tokens[Current + 1].Lexeme == "=")
 			{
-				ReportErrorAt(Peek(),
-				    "legacy 'typedef Alias = Type;' syntax is removed; use 'typedef Type Alias;' or 'using Alias = Type;'");
+				ReportErrorId(Peek(), "diag.parser_legacy_typedef_syntax_removed");
 				return false;
 			}
 			TargetTypeName = ParseTypeName();
@@ -2758,19 +2762,19 @@ namespace VeroScript
 			{
 				if (!bHasError)
 				{
-					ReportErrorAt(Peek(), "expected target type after typedef");
+					ReportErrorId(Peek(), "diag.parser_expected_target_type_after_typedef");
 				}
 				return false;
 			}
 			if (!Match(ETokenKind::Identifier))
 			{
-				ReportErrorAt(Peek(), "expected type alias name after target type in typedef declaration");
+				ReportErrorId(Peek(), "diag.parser_expected_type_alias_name_after_target_type_in_typedef");
 				return false;
 			}
 			SimpleAliasName.assign(Previous().Lexeme);
 			if (CheckSymbol("<"))
 			{
-				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				ReportErrorId(Peek(), "diag.parser_generic_parameters_for_type_alias_require_template_header");
 				return false;
 			}
 		}
@@ -4098,8 +4102,7 @@ namespace VeroScript
 			if (Check(ETokenKind::Identifier) && Current + 1 < Tokens.size() &&
 			    Tokens[Current + 1].Kind == ETokenKind::Symbol && Tokens[Current + 1].Lexeme == "=")
 			{
-				ReportErrorAt(Peek(),
-				    "legacy 'typedef Alias = Type;' syntax is removed; use 'typedef Type Alias;' or 'using Alias = Type;'");
+				ReportErrorId(Peek(), "diag.parser_legacy_typedef_syntax_removed");
 				return nullptr;
 			}
 			TargetTypeName = ParseTypeName();
@@ -4107,19 +4110,19 @@ namespace VeroScript
 			{
 				if (!bHasError)
 				{
-					ReportErrorAt(Peek(), "expected target type after typedef");
+					ReportErrorId(Peek(), "diag.parser_expected_target_type_after_typedef");
 				}
 				return nullptr;
 			}
 			if (!Match(ETokenKind::Identifier))
 			{
-				ReportErrorAt(Peek(), "expected type alias name after target type in typedef declaration");
+				ReportErrorId(Peek(), "diag.parser_expected_type_alias_name_after_target_type_in_typedef");
 				return nullptr;
 			}
 			AliasName.assign(Previous().Lexeme);
 			if (CheckSymbol("<"))
 			{
-				ReportErrorAt(Peek(), "generic parameters for type alias must appear in a leading 'template<...>' header");
+				ReportErrorId(Peek(), "diag.parser_generic_parameters_for_type_alias_require_template_header");
 				return nullptr;
 			}
 		}

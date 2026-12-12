@@ -12,7 +12,7 @@ int limit = 10;
 string name = "VeroScript";
 ```
 
-局部变量和模块级变量必须初始化，`int count;` 是无效写法。可以提供显式值、构造调用或花括号初始化。结构体和类的字段可以省略初始化表达式，此时使用对应类型的字段默认值规则。
+模块级变量、`const` 变量、`auto` 变量和引用在声明时必须提供显式初始化表达式。显式类型的可变局部变量可以省略初始化表达式（例如 `int count;`），但必须在任意控制流路径首次读取前完成赋值；容器类局部变量省略初始化表达式时会执行默认构造。结构体和类的字段可以省略初始化表达式，此时使用对应类型的字段默认值规则。
 
 ## 初始化
 
@@ -78,10 +78,25 @@ auto text = "hello";
 
 `auto` 变量必须初始化。类型推导完成后，变量仍然是静态类型变量，不能在后续赋值中变成另一种类型。
 
-## 确定赋值、双层 `const` 与保留字 `null`（0.5.1）
+## 确定赋值、双层 `const` 与保留字 `null`
 
-- **确定赋值**：显式类型的可变局部变量允许先声明、后在首次读取前赋值。编译器基于完整控制流图（CFG）拒绝任意未赋值路径上的读取，并将结构体局部变量的首次完整赋值视为构造。
-- **双层 `const`**：对于类与句柄类型（`class C`、`shared<T>`、`handle<T>`），`const C` 表示指向对象只读（槽位可重绑），`C const` 表示槽位不可重绑（目标可变），`const C const` 表示双层只读。`readonly<T>` 已移除。
+- **确定赋值**：显式类型的可变局部变量允许先声明、后在首次读取前赋值。编译器基于完整控制流图（CFG）拒绝任意未赋值路径上的读取，覆盖分支、可能零次执行的循环、重载运算符抛异常边、带类型 `catch` 顺序、嵌套 `try`/`finally` 与反向 `goto` 链；结构体局部变量的首次完整赋值视为构造，后续赋值调用赋值运算符。完整示例见 [examples/definite_assignment.vs](../../../../Scripts/examples/definite_assignment.vs)。
+- **双层 `const`（裸句柄与包装值类型）**：
+  - 对于**裸类或接口句柄**（`class C`、`interface I`）：`const C` 表示目标对象只读（句柄槽位可重绑），`C const` 表示句柄槽位不可重绑（目标对象可变），`const C const` 表示槽位与目标均不可变。
+  - 对于**包装值类型**（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）：外层 `const` 限定包装值槽位本身，内层 `const` 限定所包装载荷。例如 `const shared<C>` 禁止重绑包装槽位（目标对象 `C` 仍可变），`shared<const C>` 禁止通过该包装修改目标对象（槽位仍可重绑），`const shared<const C>` 则同时固定槽位与目标。
+  - `readonly<T>` 已移除，该名称仅保留用于输出迁移诊断。
+
+```VeroScript
+// 裸类句柄：
+const Node view = Node();         // 目标只读，槽位可重绑
+Node const fixed = Node();        // 槽位固定，目标可变
+const Node const locked = Node(); // 槽位与目标均只读
+
+// 包装值类型：
+const shared<Node> fixed_wrapper = shared<Node>(Node());          // 包装槽位固定，目标可变
+shared<const Node> readonly_payload = shared<const Node>(Node()); // 目标只读，槽位可重绑
+```
+
 - **保留字 `null`**：`null` 是与 `nullptr` 等价的空句柄字面量保留字，不再允许作为标识符使用。
 
 <!-- docs-navigation -->

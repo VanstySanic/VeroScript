@@ -96,7 +96,10 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 				}
 				catch
 				{
-					program = active?.scheme === 'file' ? active.fsPath : undefined;
+					// Defer saving when config.program or cwd still contains unresolved
+					// launch variables (such as ${input:...} or ${command:...}) so we
+					// check the final substituted local .vs path instead of guessing.
+					program = undefined;
 				}
 				if (program) {
 					const context = sourceContext(vscode.Uri.file(program));
@@ -193,6 +196,7 @@ export class VeroDebugger implements vscode.DebugConfigurationProvider, vscode.D
 				throw new Error(vscode.l10n.t('Use VeroScript: Run File to run without debugging.'));
 			}
 			this.rejectUnsupported(config);
+			if (!await saveDocuments(context, options)) return undefined;
 			if (vscode.workspace.textDocuments.some(document => document.isDirty && participating(document, context, options))) {
 				throw new Error(vscode.l10n.t('VeroScript files changed during debug preparation. Save them and start again.'));
 			}

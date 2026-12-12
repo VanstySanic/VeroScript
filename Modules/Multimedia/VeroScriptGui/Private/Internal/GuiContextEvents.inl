@@ -130,6 +130,12 @@
 				return false;
 			}
 		}
+		if (Input.Type == EEventType::ThemeChanged)
+		{
+			CachedSystemTheme = Input.SystemTheme;
+			bDirty = true;
+			RequestFrame();
+		}
 		if (Input.Type == EEventType::MouseLeft)
 		{
 			bMouseInside = false;
@@ -154,6 +160,7 @@
 		const bool bKeyboard = Input.Type == EEventType::KeyDown || Input.Type == EEventType::KeyUp ||
 		    Input.Type == EEventType::TextInput || Input.Type == EEventType::TextEditing;
 		const bool bDrop = Input.Type >= EEventType::DropPosition && Input.Type <= EEventType::DropCancelled;
+		const bool bGesture = Input.Type == EEventType::PinchGesture;
 		if (Input.Type == EEventType::FocusGained || Input.Type == EEventType::Foreground ||
 		    Input.Type == EEventType::PointerDown || Input.Type == EEventType::KeyDown ||
 		    Input.Type == EEventType::Shown || Input.Type == EEventType::Restored)
@@ -180,7 +187,7 @@
 		}
 		// Input uses the last completed layout. Event handlers may dirty properties while a host drains its event
 		// queue.
-		if ((bPointer || bKeyboard || (bDrop && Input.bHasPosition)) && Root && !Root->bHasLayout)
+		if ((bPointer || bKeyboard || (bDrop && Input.bHasPosition) || (bGesture && Input.bHasPosition)) && Root && !Root->bHasLayout)
 		{
 			Error = "gui.update_required";
 			return false;
@@ -325,6 +332,43 @@
 					{
 						Event.Target.reset();
 					}
+				}
+			}
+		}
+		else if (bGesture)
+		{
+			const auto Modal = GetModalRoot();
+			const auto IsWithinModal = [&](const std::shared_ptr<FWidget>& Candidate)
+			{
+				if (!Modal) return true;
+				auto Within = Candidate;
+				while (Within && Within != Modal) Within = Within->Parent.lock();
+				return Within != nullptr;
+			};
+			if (Input.bHasPosition)
+			{
+				Event.Input.X *= WindowScaleX / Viewport.DisplayScale;
+				Event.Input.Y *= WindowScaleY / Viewport.DisplayScale;
+				Event.Target = HitTest(Event.Input.X, Event.Input.Y);
+				if (Event.Target && (!Eligible(Event.Target, true, false) || !IsWithinModal(Event.Target)))
+				{
+					Event.Target.reset();
+				}
+			}
+			else
+			{
+				auto Candidate = Focus.lock();
+				if (!Candidate || !Eligible(Candidate, false, false) || !IsWithinModal(Candidate))
+				{
+					Candidate = MouseHit.lock();
+				}
+				if (!Candidate || !Eligible(Candidate, false, false) || !IsWithinModal(Candidate))
+				{
+					Candidate = Modal ? Modal : Root;
+				}
+				if (Candidate && Eligible(Candidate, false, false) && IsWithinModal(Candidate))
+				{
+					Event.Target = std::move(Candidate);
 				}
 			}
 		}

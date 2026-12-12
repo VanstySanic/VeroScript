@@ -11,6 +11,7 @@
 #include "VeroScriptGuiScript.h"
 #include "VeroScriptGuiServices.h"
 #include "VeroScriptGuiTools.h"
+#include "VeroScriptResources.h"
 #include "VeroScriptSession.h"
 #endif
 
@@ -1191,7 +1192,293 @@ void main()
 		Require(DialogApp->Close(Error), Error);
 		Require(DialogState->DialogCancelCount >= 1 && !bLateInvoked,
 		    "closing application did not cancel pending file dialog requests");
+
+		// GUI-03: Provider generation, window, kind, duplicate ID, and re-entrant Show ownership isolation.
+		{
+			auto GuardState = std::make_shared<FState>();
+			GuardState->bFileDialogs = false;
+			auto GuardPlatform = std::make_shared<FPlatform>(GuardState);
+			auto GuardApp = FApplication::Create(Settings, Factories(GuardState, GuardPlatform), Error);
+			Require(GuardApp != nullptr, Error);
+			auto Ctx = GuardApp->GetContext();
+
+			// 1. Two providers with distinct generations issuing identical RequestId=1 on same window/kind.
+			int CancelACount = 0, CallbackACount = 0, CallbackBCount = 0;
+			FFileDialogServices ServiceA;
+			ServiceA.ProviderGeneration = 10;
+			ServiceA.Show = [](const Platform::FFileDialogOptions&, std::uint64_t& OutId, std::string&)
+			{
+				OutId = 1;
+				return true;
+			};
+			ServiceA.CancelAll = [&](std::string&) { ++CancelACount; return true; };
+			Require(Ctx->SetFileDialogServices(ServiceA, Error) && Ctx->GetFileDialogProviderGeneration() == 10, Error);
+
+			std::uint64_t ReqA = 0;
+			DialogOptions.Kind = Platform::EFileDialogKind::OpenFile;
+			Require(Ctx->ShowFileDialog(DialogOptions,
+			            [&](const Platform::FFileDialogResult&) { ++CallbackACount; }, ReqA, Error) && ReqA == 1, Error);
+
+			// Duplicate RequestId in same generation must be rejected without overwriting original callback.
+			std::uint64_t DupId = 0;
+			Require(!Ctx->ShowFileDialog(DialogOptions, [&](const Platform::FFileDialogResult&) {}, DupId, Error) &&
+			        Error == "gui.duplicate_file_dialog_request",
+			    "duplicate file dialog RequestId in same generation was not rejected: " + Error);
+
+			// Replacing with untagged provider while requests are pending must be rejected.
+			FFileDialogServices Untagged;
+			Untagged.Show = [](const Platform::FFileDialogOptions&, std::uint64_t& OutId, std::string&) { OutId = 1; return true; };
+			Require(!Ctx->SetFileDialogServices(Untagged, Error) && Error.find("gui.file_dialog_busy") != std::string::npos,
+			    "untagged provider replacement during pending dialog was not rejected: " + Error);
+
+			// Replacing with distinct ProviderGeneration=20 cancels ServiceA and isolates stale results.
+			FFileDialogServices ServiceB;
+			ServiceB.ProviderGeneration = 20;
+			ServiceB.Show = [](const Platform::FFileDialogOptions&, std::uint64_t& OutId, std::string&)
+			{
+				OutId = 1;
+				return true;
+			};
+			Require(Ctx->SetFileDialogServices(ServiceB, Error) && CancelACount == 1 &&
+			        Ctx->GetFileDialogProviderGeneration() == 20, Error);
+
+			std::uint64_t ReqB = 0;
+			Require(Ctx->ShowFileDialog(DialogOptions,
+			            [&](const Platform::FFileDialogResult&) { ++CallbackBCount; }, ReqB, Error) && ReqB == 1, Error);
+
+			// Stale result from ServiceA (gen 10), untagged (gen 0), wrong window (99), wrong kind (SaveFile) must ALL be ignored.
+			Platform::FFileDialogResult StaleA;
+			StaleA.RequestId = 1; StaleA.WindowId = 1; StaleA.ProviderGeneration = 10;
+			StaleA.Kind = Platform::EFileDialogKind::OpenFile; StaleA.Status = Platform::EFileDialogStatus::Success;
+			Require(Ctx->CompleteFileDialog(StaleA, Error) && CallbackACount == 0 && CallbackBCount == 0,
+			    "stale provider generation result consumed active callback");
+
+			Platform::FFileDialogResult UntaggedRes = StaleA;
+			UntaggedRes.ProviderGeneration = 0;
+			Require(Ctx->CompleteFileDialog(UntaggedRes, Error) && CallbackBCount == 0,
+			    "untagged result matched generation-tagged provider");
+
+			Platform::FFileDialogResult WrongWindow = StaleA;
+			WrongWindow.ProviderGeneration = 20; WrongWindow.WindowId = 99;
+			Require(Ctx->CompleteFileDialog(WrongWindow, Error) && CallbackBCount == 0,
+			    "wrong-window result matched active callback");
+
+			Platform::FFileDialogResult WrongKind = StaleA;
+			WrongKind.ProviderGeneration = 20; WrongKind.Kind = Platform::EFileDialogKind::SaveFile;
+			Require(Ctx->CompleteFileDialog(WrongKind, Error) && CallbackBCount == 0,
+			    "wrong-kind result matched active callback");
+
+			// Matching ServiceB result delivers exactly once.
+			Platform::FFileDialogResult MatchB = StaleA;
+			MatchB.ProviderGeneration = 20;
+			Require(Ctx->CompleteFileDialog(MatchB, Error) && CallbackBCount == 1 && CallbackACount == 0,
+			    "matching provider generation result did not deliver once");
+			Require(Ctx->CompleteFileDialog(MatchB, Error) && CallbackBCount == 1,
+			    "duplicate completion delivered twice");
+
+			// 2. Re-entrant Show callback switching provider must reject stale registration.
+			FFileDialogServices ReentrantSwitch;
+			ReentrantSwitch.ProviderGeneration = 30;
+			ReentrantSwitch.Show = [&](const Platform::FFileDialogOptions&, std::uint64_t& OutId, std::string&)
+			{
+				std::string SwapErr;
+				FFileDialogServices Replacement;
+				Replacement.ProviderGeneration = 31;
+				(void)Ctx->SetFileDialogServices(std::move(Replacement), SwapErr);
+				OutId = 7;
+				return true;
+			};
+			Require(Ctx->SetFileDialogServices(ReentrantSwitch, Error), Error);
+			std::uint64_t StaleReq = 0;
+			Require(!Ctx->ShowFileDialog(DialogOptions, [&](const Platform::FFileDialogResult&) {}, StaleReq, Error) &&
+			        Error == "gui.file_dialog_provider_changed" && StaleReq == 0,
+			    "re-entrant provider change during Show did not reject stale request: " + Error);
+
+			Require(GuardApp->Close(Error), Error);
+		}
 	}
+
+	#if VEROSCRIPT_GUI_SCRIPTING_TESTS
+	void CheckRegisteredProviderContextAndReaderPriority()
+	{
+		// GUI-04: MakeRegisteredServiceFactories forwards per-service ServiceConfiguration and ServiceResources,
+		// preserves assembly-environment SelectedBackends, and preserves explicit FBackendOptions::ReadResource.
+		std::string Error;
+		struct FStaticResourceProvider final : IResourceProvider
+		{
+			std::string Payload;
+			bool Read(const FResourceRequest& Req, const FResourceWork&, FResourceData& Out, std::string&) const override
+			{
+				if (Req.Path == "shared.txt")
+				{
+					Out.bExists = true;
+					Out.Bytes.assign(Payload.begin(), Payload.end());
+					Out.ContentIdentity = Payload;
+				}
+				return true;
+			}
+		};
+
+		const FResourceRequest SharedReq{"res-prov", "res.mod", "data", "shared.txt"};
+		const std::string SharedDepId = MakeResourceDependencyId(SharedReq, "entry");
+		auto ResOwner = std::make_shared<int>(1);
+
+		auto ResProvider = std::make_shared<FStaticResourceProvider>();
+		ResProvider->Payload = "from-service-resources";
+		FModuleEnvironmentDesc ResDesc;
+		ResDesc.EntryOwnerId = "entry";
+		ResDesc.Scopes = {{"entry", {"res-owner"}}, {"res-owner", {}}};
+		ResDesc.SelectedBackends = {{Platform::ServiceId, "wrong-backend"}};
+		ResDesc.Resources.push_back({ResOwner, ResProvider, "res-prov", "res-owner", "v1", {"res.mod"}});
+		auto ServiceResourcesEnv = FModuleEnvironment::Create(std::move(ResDesc), Error);
+		Require(ServiceResourcesEnv != nullptr, Error);
+
+		auto AsmProvider = std::make_shared<FStaticResourceProvider>();
+		AsmProvider->Payload = "from-assembly-env";
+		FModuleEnvironmentDesc AssemblyDesc;
+		AssemblyDesc.EntryOwnerId = "entry";
+		AssemblyDesc.Scopes = {{"entry", {"res-owner"}}, {"res-owner", {}}};
+		AssemblyDesc.SelectedBackends = {
+		    {Platform::ServiceId, "cfg-plat"},
+		    {Graphics::ServiceId, "cfg-gfx"},
+		    {Gui::ServiceId, "cfg-gui"},
+		};
+		AssemblyDesc.ServiceConfiguration[Platform::ServiceId] = {{"pump-mode", "external"}, {"svc", "plat"}};
+		AssemblyDesc.ServiceConfiguration[Graphics::ServiceId] = {{"svc", "gfx"}};
+		AssemblyDesc.ServiceConfiguration[Gui::ServiceId] = {{"svc", "gui"}};
+		AssemblyDesc.ServiceResources = ServiceResourcesEnv;
+		AssemblyDesc.Resources.push_back({ResOwner, AsmProvider, "res-prov", "res-owner", "v1", {"res.mod"}});
+		auto AssemblyEnv = FModuleEnvironment::Create(std::move(AssemblyDesc), Error);
+		Require(AssemblyEnv != nullptr, Error);
+
+		struct FCaptureState
+		{
+			std::shared_ptr<FState> State = std::make_shared<FState>();
+			FResourceRequest SharedReq;
+			std::string SharedDepId;
+			std::map<std::string, std::string> ObservedPlatCfg, ObservedGfxCfg, ObservedGuiCfg;
+			std::string ObservedPlatRes, ObservedGuiRes;
+		};
+		FCaptureState Capture;
+		Capture.State->bSurface = true;
+		Capture.State->bDevice = true;
+		Capture.SharedReq = SharedReq;
+		Capture.SharedDepId = SharedDepId;
+
+		struct FGuiCaptureBackend final : IBackendService
+		{
+			FCaptureState* Capture = nullptr;
+			std::unique_ptr<IBackendContext> Create(const FBackendOptions& Opts, std::string&) override
+			{
+				if (Opts.ReadResource && Capture)
+				{
+					std::vector<std::uint8_t> Bytes;
+					std::string ReadErr;
+					if (Opts.ReadResource(Capture->SharedDepId, Bytes, ReadErr))
+					{
+						Capture->ObservedGuiRes.assign(Bytes.begin(), Bytes.end());
+					}
+				}
+				return std::make_unique<FBackend>(Capture->State);
+			}
+		};
+
+		std::vector<FNativeServiceProviderDesc> Providers;
+		{
+			FNativeServiceProviderDesc P;
+			P.ServiceId = Platform::ServiceId; P.BackendId = "cfg-plat";
+			P.ContractId = Platform::ContractId; P.ContractVersion = Platform::ContractVersion;
+			P.Owner = ResOwner;
+			P.UserData = &Capture;
+			P.Create = [](const FNativeServiceCreateContext& Ctx, void* User, std::string&) -> void*
+			{
+				auto* Cap = static_cast<FCaptureState*>(User);
+				Cap->ObservedPlatCfg = Ctx.Configuration;
+				if (Ctx.Environment)
+				{
+					FResourceData Data;
+					std::string ReadErr;
+					if (Ctx.Environment->ReadResource(Cap->SharedReq, "entry", {}, Data, ReadErr) && Data.bExists)
+					{
+						Cap->ObservedPlatRes.assign(Data.Bytes.begin(), Data.Bytes.end());
+					}
+				}
+				return new FPlatform(Cap->State);
+			};
+			P.Destroy = [](void* Ptr, void*) { delete static_cast<FPlatform*>(Ptr); };
+			Providers.push_back(P);
+		}
+		{
+			FNativeServiceProviderDesc G;
+			G.ServiceId = Graphics::ServiceId; G.BackendId = "cfg-gfx";
+			G.ContractId = Graphics::ContractId; G.ContractVersion = Graphics::ContractVersion;
+			G.Owner = ResOwner;
+			G.UserData = &Capture;
+			G.Create = [](const FNativeServiceCreateContext& Ctx, void* User, std::string&) -> void*
+			{
+				auto* Cap = static_cast<FCaptureState*>(User);
+				Cap->ObservedGfxCfg = Ctx.Configuration;
+				return new FGraphics(Cap->State);
+			};
+			G.Destroy = [](void* Ptr, void*) { delete static_cast<FGraphics*>(Ptr); };
+			Providers.push_back(G);
+		}
+		{
+			FNativeServiceProviderDesc B;
+			B.ServiceId = Gui::ServiceId; B.BackendId = "cfg-gui";
+			B.ContractId = Gui::ContractId; B.ContractVersion = Gui::ContractVersion;
+			B.Owner = ResOwner;
+			B.UserData = &Capture;
+			B.Create = [](const FNativeServiceCreateContext& Ctx, void* User, std::string&) -> void*
+			{
+				auto* Cap = static_cast<FCaptureState*>(User);
+				Cap->ObservedGuiCfg = Ctx.Configuration;
+				auto* Svc = new FGuiCaptureBackend();
+				Svc->Capture = Cap;
+				return static_cast<IBackendService*>(Svc);
+			};
+			B.Destroy = [](void* Ptr, void*) { delete static_cast<IBackendService*>(Ptr); };
+			Providers.push_back(B);
+		}
+
+		auto RegFactories = MakeRegisteredServiceFactories(Providers, AssemblyEnv);
+		Require(RegFactories.DefaultBackend(Platform::ServiceId) == "cfg-plat",
+		    "DefaultBackend did not use assembly environment SelectedBackends");
+		auto Plat = RegFactories.Platform("auto", Error);
+		Require(Plat != nullptr, Error);
+		Require(Capture.ObservedPlatCfg.count("pump-mode") && Capture.ObservedPlatCfg["pump-mode"] == "external" &&
+		        Capture.ObservedPlatCfg["svc"] == "plat",
+		    "Platform provider did not receive per-service ServiceConfiguration");
+		Require(Capture.ObservedPlatRes == "from-service-resources",
+		    "Platform provider did not receive ServiceResources environment: " + Capture.ObservedPlatRes);
+
+		auto Gfx = RegFactories.Graphics("auto", Error);
+		Require(Gfx != nullptr && Capture.ObservedGfxCfg.size() == 1 && Capture.ObservedGfxCfg["svc"] == "gfx",
+		    "Graphics provider did not receive isolated ServiceConfiguration");
+
+		// Default Gui ReadResource falls back to ServiceResources.
+		FBackendOptions DefaultOpts;
+		auto GuiDefault = RegFactories.Gui("auto", DefaultOpts, Error);
+		Require(GuiDefault != nullptr && Capture.ObservedGuiCfg["svc"] == "gui" &&
+		        Capture.ObservedGuiRes == "from-service-resources",
+		    "Gui factory did not use ServiceResources for default ReadResource: " + Capture.ObservedGuiRes);
+		Require(GuiDefault->Close(Error), Error);
+
+		// Explicit caller FBackendOptions::ReadResource MUST be preserved (never silently overwritten).
+		Capture.ObservedGuiRes.clear();
+		FBackendOptions ExplicitOpts;
+		ExplicitOpts.ReadResource = [](const std::string&, std::vector<std::uint8_t>& Bytes, std::string&)
+		{
+			const std::string Payload = "from-explicit-caller";
+			Bytes.assign(Payload.begin(), Payload.end());
+			return true;
+		};
+		auto GuiExplicit = RegFactories.Gui("auto", ExplicitOpts, Error);
+		Require(GuiExplicit != nullptr && Capture.ObservedGuiRes == "from-explicit-caller",
+		    "Gui factory overwrote explicit caller FBackendOptions::ReadResource: " + Capture.ObservedGuiRes);
+		Require(GuiExplicit->Close(Error), Error);
+	}
+	#endif
 } // namespace
 
 int main()
@@ -1208,6 +1495,7 @@ int main()
 		CheckFramePacing();
 		CheckDesktopDropAndFileDialogs();
 		#if VEROSCRIPT_GUI_SCRIPTING_TESTS
+		CheckRegisteredProviderContextAndReaderPriority();
 		CheckOptionalRegisteredResources();
 		CheckScriptApplication();
 		#endif

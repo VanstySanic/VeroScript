@@ -41,6 +41,11 @@ namespace VeroScript
 		std::uint32_t Line = 1;
 		std::uint32_t Column = 1;
 		std::size_t InstructionPointer = 0;
+		// Exact compiled function identity for overload and module disambiguation.
+		std::string ModulePath;
+		std::string Signature;
+		std::uint32_t FunctionIndex = static_cast<std::uint32_t>(-1);
+		bool bHasLocalDebugMetadata = false;
 	};
 
 	struct FDebugVariable
@@ -90,6 +95,11 @@ namespace VeroScript
 		FValue RawValue = std::int32_t{0};
 		bool bHasRawValue = false;
 		bool bReadOnly = false;
+		// Two-level const: true when the referenced target object/fields are read-only
+		// (e.g. `const C` has bReadOnly=false, bTargetReadOnly=true; `C const` has bReadOnly=true, bTargetReadOnly=false).
+		bool bTargetReadOnly = false;
+		bool bHasMutabilityMetadata = false;
+		std::string DeclaredTypeName;
 		// Mutation descriptor for setVariable. OwnerValue contains a shared handle.
 		ETargetKind TargetKind = ETargetKind::None;
 		FValue OwnerValue = std::int32_t{0};

@@ -2310,6 +2310,219 @@ int main()
 			"void main(){int left[1]={0};int right[1]={0};int hits=0;for(int i=0;i<3;i++){"
 			"if(left==right){hits++;}left[0]++;}assert(hits==1);print(hits);}",
 			"native array equality keeps observing element changes")
+		// JIT-01: Polymorphic scalar-arg dispatch (int, uint, int64, float, megamorphic,
+		// overflow, null receiver, throwing callee, replaced receiver).
+		&& ExpectEquivalent(
+			"interface I { virtual int add(int x) = 0; }\n"
+			"class A : I { int add(int x) { return x + 1; } }\n"
+			"class B : I { int add(int x) { return x + 2; } }\n"
+			"class C : I { int add(int x) { return x + 3; } }\n"
+			"class D : I { int add(int x) { return x + 4; } }\n"
+			"class E : I { int add(int x) { return x + 5; } }\n"
+			"class F : I { int add(int x) { return x + 6; } }\n"
+			"int pair_work(I a, I b, int limit) {\n"
+			"\tint total = 0; int i = 0; int step = 3;\n"
+			"\twhile (i < limit) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"int mega_work(int limit) {\n"
+			"\tarray<I> ops = {A(), B(), C(), D(), E(), F()};\n"
+			"\tint total = 0; int step = 2;\n"
+			"\tfor (int i = 0; i < limit; i++) { I op = ops[i % 6]; total = total + op.add(step); }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { A a = A(); B b = B(); print(pair_work(a, b, 50)); print(mega_work(60)); }\n",
+			"polymorphic and megamorphic int scalar-arg dispatch parity")
+		&& ExpectEquivalent(
+			"interface IU { virtual unsigned int add(unsigned int x) = 0; }\n"
+			"class UA : IU { unsigned int add(unsigned int x) { return x + 1u; } }\n"
+			"class UB : IU { unsigned int add(unsigned int x) { return x + 4294967295u; } }\n"
+			"unsigned int work(IU a, IU b, int limit) {\n"
+			"\tunsigned int total = 4294967290u; int i = 0; unsigned int step = 5u;\n"
+			"\twhile (i < limit) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { UA a = UA(); UB b = UB(); print(work(a, b, 25)); }\n",
+			"polymorphic uint scalar-arg dispatch wrapping parity")
+		&& ExpectEquivalent(
+			"interface I64Op { virtual int64 add(int64 a, int64 b) = 0; }\n"
+			"class I64Add : I64Op { int64 add(int64 a, int64 b) { return a + b; } }\n"
+			"int64 work(I64Op op, int64 init, int64 step, int limit) {\n"
+			"\tint64 total = init; int i = 0;\n"
+			"\twhile (i < limit) { total = op.add(total, step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { I64Add op = I64Add(); print(work(op, 10i64, 3i64, 100)); }\n",
+			"polymorphic int64 binary dispatch parity")
+		&& ExpectEquivalent(
+			"interface I64Op { virtual int64 add(int64 a, int64 b) = 0; }\n"
+			"class I64Add : I64Op { int64 add(int64 a, int64 b) { return a + b; } }\n"
+			"int64 work(I64Op op, int limit) {\n"
+			"\tint64 total = 9223372036854775800i64; int i = 0;\n"
+			"\twhile (i < limit) { total = op.add(total, 5i64); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { I64Add op = I64Add(); print(work(op, 10)); }\n",
+			"polymorphic int64 binary dispatch overflow parity")
+		&& ExpectEquivalent(
+			"interface F32Op { virtual float add(float a, float b) = 0; }\n"
+			"class F32Add : F32Op { float add(float a, float b) { return a + b; } }\n"
+			"float work(F32Op op, float init, int limit) {\n"
+			"\tfloat total = init; int i = 0;\n"
+			"\twhile (i < limit) { total = op.add(total, 1.f); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { F32Add op = F32Add(); print(to_int(work(op, 16777210.f, 20))); }\n",
+			"polymorphic float binary dispatch IEEE-754 rounding parity")
+		&& ExpectEquivalent(
+			"interface I { virtual int add(int x) = 0; }\n"
+			"class A : I { int add(int x) { return x + 1; } }\n"
+			"int work(I a, I b, int limit) {\n"
+			"\tint total = 0; int i = 0; int step = 1;\n"
+			"\twhile (i < limit) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { A a = A(); I b = null; print(work(a, b, 5)); }\n",
+			"polymorphic scalar-arg dispatch null receiver parity")
+		&& ExpectEquivalent(
+			"interface I { virtual int add(int x) = 0; }\n"
+			"class A : I { int add(int x) { return x + 1; } }\n"
+			"class Bomb : I { int add(int x) { if (x > 0) throw \"boom\"; return x; } }\n"
+			"int work(I a, I b, int limit) {\n"
+			"\tint total = 0; int i = 0; int step = 1;\n"
+			"\twhile (i < limit) { total = total + a.add(step); total = total + b.add(step); i++; }\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() {\n"
+			"\tA a = A(); Bomb b = Bomb();\n"
+			"\ttry { print(work(a, b, 5)); } catch (string e) { print(e); }\n"
+			"}\n",
+			"polymorphic scalar-arg dispatch throwing callee parity")
+		&& ExpectEquivalent(
+			"interface IOp { virtual int step(int v) = 0; }\n"
+			"class S1 : IOp { public: int step(int v) { return (v + 3) % 1000000007; } }\n"
+			"class S2 : IOp { public: int step(int v) { return (v + 5) % 1000000007; } }\n"
+			"class S3 : IOp { public: int step(int v) { return (v + 7) % 1000000007; } }\n"
+			"class S4 : IOp { public: int step(int v) { return (v + 11) % 1000000007; } }\n"
+			"class S5 : IOp { public: int step(int v) { return (v + 13) % 1000000007; } }\n"
+			"int work(int limit) {\n"
+			"\tIOp op = S1(); int total = 0;\n"
+			"\tfor (int i = 0; i < limit; i++) {\n"
+			"\t\tint c = i % 5;\n"
+			"\t\tif (c == 0) op = S1(); else if (c == 1) op = S2();\n"
+			"\t\telse if (c == 2) op = S3(); else if (c == 3) op = S4(); else op = S5();\n"
+			"\t\ttotal = op.step(total);\n"
+			"\t}\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { print(work(250)); }\n",
+			"replaced receiver megamorphic transform dispatch parity")
+		// JIT-01: Indirect array read-modify-write edge cases (aliasing, OOB, negative,
+		// mid-expression resize, exception unwind).
+		&& ExpectEquivalent(
+			"int work(int limit) {\n"
+			"\tarray<int> a = {1, 2, 3, 4};\n"
+			"\tarray<int> b = a;\n"
+			"\tarray<int> idx = {2, 0, 3, 1};\n"
+			"\tint total = 0;\n"
+			"\tfor (int i = 0; i < limit; i++) {\n"
+			"\t\tint k = idx[i & 3];\n"
+			"\t\ta[k] = a[k] + 5;\n"
+			"\t\tb[k] = b[k] + 10;\n"
+			"\t\ttotal = total + a[k];\n"
+			"\t}\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { print(work(40)); }\n",
+			"indirect array read-modify-write aliasing parity")
+		&& ExpectEquivalent(
+			"int work() {\n"
+			"\tarray<int> a = {10, 20, 30};\n"
+			"\tarray<int> idx = {0, 1, 5};\n"
+			"\tint total = 0;\n"
+			"\tfor (int i = 0; i < 3; i++) {\n"
+			"\t\tint k = idx[i];\n"
+			"\t\ta[k] = a[k] + 1;\n"
+			"\t\ttotal = total + a[k];\n"
+			"\t}\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { print(work()); }\n",
+			"indirect array read-modify-write out-of-bounds index parity")
+		&& ExpectEquivalent(
+			"int work() {\n"
+			"\tarray<int> a = {10, 20, 30};\n"
+			"\tarray<int> idx = {0, -1, 2};\n"
+			"\tint total = 0;\n"
+			"\tfor (int i = 0; i < 3; i++) {\n"
+			"\t\tint k = idx[i];\n"
+			"\t\ta[k] = a[k] + 1;\n"
+			"\t\ttotal = total + a[k];\n"
+			"\t}\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { print(work()); }\n",
+			"indirect array read-modify-write negative index parity")
+		&& ExpectEquivalent(
+			"int grow(array<int> arr, int v) { arr.push(v); return v; }\n"
+			"int work(int limit) {\n"
+			"\tarray<int> a = {1, 2, 3, 4};\n"
+			"\tarray<int> idx = {0, 1, 2, 3};\n"
+			"\tint total = 0;\n"
+			"\tfor (int i = 0; i < limit; i++) {\n"
+			"\t\tint k = idx[i & 3];\n"
+			"\t\ta[k] = a[k] + grow(a, i);\n"
+			"\t\ttotal = total + a[k];\n"
+			"\t}\n"
+			"\treturn total + len(a);\n"
+			"}\n"
+			"void main() { print(work(32)); }\n",
+			"indirect array read-modify-write mid-expression array resize parity")
+		&& ExpectEquivalent(
+			"int maybe_throw(int i) { if (i == 5) throw \"arr_boom\"; return 2; }\n"
+			"int work() {\n"
+			"\tarray<int> a = {1, 2, 3, 4};\n"
+			"\tarray<int> idx = {3, 2, 1, 0};\n"
+			"\tint total = 0;\n"
+			"\ttry {\n"
+			"\t\tfor (int i = 0; i < 10; i++) {\n"
+			"\t\t\tint k = idx[i & 3];\n"
+			"\t\t\ta[k] = a[k] + maybe_throw(i);\n"
+			"\t\t\ttotal = total + a[k];\n"
+			"\t\t}\n"
+			"\t} catch (string e) {\n"
+			"\t\tprint(e);\n"
+			"\t}\n"
+			"\treturn total + a[0] + a[1] + a[2] + a[3];\n"
+			"}\n"
+			"void main() { print(work()); }\n",
+			"indirect array read-modify-write exception unwind parity")
+		&& ExpectEquivalent(
+			"int work() {\n"
+			"\tarray<int> a = {10, 20, 30, 40, 50};\n"
+			"\tint total = 0;\n"
+			"\tfor (int step = 0; step < 3; step++) {\n"
+			"\t\tint i = step;\n"
+			"\t\ta[i] = ++i;\n"
+			"\t\ttotal = total + a[i];\n"
+			"\t}\n"
+			"\treturn total + a[0] + a[1] + a[2];\n"
+			"}\n"
+			"void main() { print(work()); }\n",
+			"indirect array set-index rhs mutates index local parity")
+		&& ExpectEquivalent(
+			"int work() {\n"
+			"\tarray<int> a = {10, 20};\n"
+			"\tint total = 0;\n"
+			"\tfor (int step = 0; step < 2; step++) {\n"
+			"\t\tint i = step;\n"
+			"\t\ta[i] = ++i;\n"
+			"\t\ttotal = total + a[i];\n"
+			"\t}\n"
+			"\treturn total;\n"
+			"}\n"
+			"void main() { print(work()); }\n",
+			"indirect array set-index rhs mutates index local out-of-bounds parity")
 		? EXIT_SUCCESS
 		: EXIT_FAILURE;
 }

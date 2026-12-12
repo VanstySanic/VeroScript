@@ -22,7 +22,7 @@
 
 ## Empaquetage et inventaire de publication
 
-- `Java` est enregistré dans `LANGUAGE_DISTRIBUTIONS` (40e produit officiel) et `MOBILE_EXCLUSIONS` dans `Resources/Tools/Packaging/veroscript_products.py`.
+- `Java` est enregistré dans `LANGUAGE_DISTRIBUTIONS` (parmi les 48 produits enregistrés) et `MOBILE_EXCLUSIONS` dans `Resources/Tools/Packaging/veroscript_products.py`.
 - Préparez les archives SDK de bureau et `VeroScriptJavaTools` via `Extensions/Language/Java/Resources/Tools/Packaging/package_java.py` et vérifiez l’Interop lié avec `verify_bound_interop`.
 
 ---

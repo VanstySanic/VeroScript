@@ -49,12 +49,14 @@ Le groupe Python possède le projet PEP 517 dans `Extensions/Language/Python/pyp
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## Contrôle des métadonnées de distribution
 
 Les bornes `Requires-Python` des wheels et de la distribution source doivent correspondre à toute la matrice déclarée, actuellement `>=3.11,<3.16`. Chaque artefact fourni est contrôlé, même lors d’une publication partielle. Le suffixe de l’extension Windows doit correspondre à `win32`, `win_amd64` ou `win_arm64` et à l’ABI CPython choisie. La version minimale indiquée par le tag d’un wheel macOS doit couvrir celle de l’extension et de sa bibliothèque Interop. L’assemblage croisé conserve les paramètres du compilateur, de la chaîne, de la plateforme du générateur et du déploiement, et contrôle les en-têtes CPython cibles avant compilation.
+
+Les wheels de bureau et issus d’une compilation croisée intègrent également `veroscript/interop-identity.json` (ou `.dist-info/veroscript-interop.json`, `REL-05`) consignant `schemaVersion`, `abiVersion`, `nativeVersion`, `target` et `interopSha256`. La validation de publication vérifie que l’ABI exportée, la version native, la cible et l’empreinte SHA-256 du binaire Interop embarqué correspondent exactement à ces métadonnées.
 
 <!-- docs-navigation -->
 

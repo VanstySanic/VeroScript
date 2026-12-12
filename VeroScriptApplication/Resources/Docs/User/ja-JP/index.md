@@ -12,7 +12,7 @@ C++ は `VeroScriptSession::LoadApplication`、または `CreateApplicationServi
 
 任意の libsodium アダプターは XChaCha20-Poly1305 IETF と Ed25519 を提供します。外側の ZIP は暗号化しません。信頼する公開鍵と独立署名数は利用側で設定し、失敗しても平文へ切り替えません。ディレクトリーと単一実行ファイルには内容署名を使い、OS のコード署名は別工程です。鍵ファイルを配布物へ入れないでください。
 
-Runtime への委譲は一度だけで、引数、出力、終了コードを転送します。`VeroScriptSession::ReloadApplication` はコードと環境を同時更新し、失敗時に戻します。Session の所有スレッドと寿命契約に従ってください。停止中のネイティブコールバックは強制中断できません。SDK は `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)` を使います。
+Runtime への委譲は一度だけで、引数、出力、終了コードを転送します。`VeroScriptSession::ReloadApplication` はコードと環境を同時更新し、失敗時に戻します。Session の所有スレッドと寿命契約に従ってください。停止中のネイティブコールバックは強制中断できません。SDK は `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` を使います。
 
 署名済みアプリを再構成する場合、新しい内容の署名ポリシーを明示してください。
 
@@ -42,6 +42,25 @@ veroscript-runtime --vm-backend auto --jit-backend none /absolute/application.vs
 アプリケーション記述子の `requirements.coreVersion` は数値の `major.minor.patch` 文字列です。スキーマは形式を検査し、ローダーはインストール済み Core と完全に一致することを要求します。既存アーカイブのバージョン欄を書き替えず、使用する Core 向けに再ビルドします。
 
 `bundle.environment = {"mode": "external", "provision": "locked"}` でビルドされたデスクトップアプリケーションは、`VeroScriptApplication` による初回起動時の外部依存ロック導入に対応します。ウォーム起動ではプロビジョニングロックを取得せず読み取り専用リーススナップショットを開き、コールド起動や復旧時のみアプリ専用の排他プロビジョニングロックを取得してロック済み環境を厳密に導入します。
+
+## ロック済み外部依存の運用フロー
+
+`bundle.environment = {"mode": "external", "provision": "locked"}` で構築されたアプリは、open／prepare／reopen およびブートストラップから Runtime への引き渡し全体でロック識別子を厳密に結合します（`APP-01`）。
+
+- `--check` と `--no-install` は読み取り専用であり、`--application-data-root` へ一切書き込みません。未導入の状態ではディレクトリを作成せずに非 0 で終了します。
+- 初回起動は書き込み可能な `--application-data-root` へロック済み環境を導入します（同梱アーカイブ使用時は `--offline` を指定）。以降のウォーム起動は読み取り専用リースを再利用し、`--check` は `0` を返します。
+- インストール機能を持たない純消費 Runtime では、依存をエクスポートして手動導入できます。
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+
+# 純消費 Runtime 向けの手動エクスポートとロック導入:
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
 
 <!-- docs-navigation -->
 

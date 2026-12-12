@@ -86,6 +86,10 @@ La méthode `close()` ferme le canal auquel elle est appliquée ou, sur un pair,
 
 Incluez `<VeroScriptP2P.h>` et liez à `VeroScript::P2P`, fourni par `find_package(VeroScriptP2P CONFIG REQUIRED)`. Passez à `VeroScript::P2P::CreatePeer` un `std::shared_ptr<const VeroScript::P2P::IService>` compatible et, si nécessaire, des `FPeerOptions`. Effectuez les mêmes opérations d’offre, de signalisation et de canal avec `IPeer`, `FSignal` et `IChannel`. Lorsque les files sont vides, `NextSignal()` et `Receive()` renvoient des optionnels vides et `AcceptChannel()` renvoie un pointeur nul. Le résultat de `TrySend()` indique la même limite de capacité que dans le script. Voir l’[exemple du SDK DataChannel](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/fr-FR/index.md#cpp-sdk).
 
+## Disponibilité du SDK mobile optionnel (0.6.1)
+
+En plus des cibles bureau, P2P est disponible en tant que SDK mobile optionnel pour Android et iOS (`MOBILE-01`). Il reste désactivé par défaut dans les SDK mobiles de base et s’active séparément avec le SDK mobile DataChannel correspondant.
+
 <!-- docs-navigation -->
 
 ---

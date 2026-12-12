@@ -40,7 +40,8 @@ namespace VeroScript::Gui
 		    {Platform::EEventType::DropPosition, "DropPosition", "drop-position"},
 		    {Platform::EEventType::DropFiles, "DropFiles", "drop-files"},
 		    {Platform::EEventType::DropText, "DropText", "drop-text"},
-		    {Platform::EEventType::DropCancelled, "DropCancelled", "drop-cancelled"}};
+		    {Platform::EEventType::DropCancelled, "DropCancelled", "drop-cancelled"},
+		    {Platform::EEventType::PinchGesture, "PinchGesture", "pinch-gesture"}};
 		return Definitions;
 	}
 	const FEventDefinition* FindEventDefinition(std::string_view Name)

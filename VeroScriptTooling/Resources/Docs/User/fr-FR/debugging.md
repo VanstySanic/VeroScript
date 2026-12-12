@@ -224,6 +224,10 @@ Utilisez un point d’accès dont l’hôte a déjà sélectionné le programme.
 
 Définissez les points d’arrêt et envoyez `configurationDone` pour activer le débogage. Si les capacités ou les identifiants ne correspondent pas, signalez le rejet et conservez la cible choisie par l’hôte. Envoyez `disconnect` avec `terminateDebuggee: false` pour vous détacher et laisser le programme sous le contrôle de l’hôte.
 
+## `const` à deux niveaux, emplacements liés au PC et identité de fonction (`TOOL-02`)
+
+L'inspection des variables DAP s'appuie sur l'identité exacte de fonction Core, les emplacements locaux liés au compteur de programme (PC) et les descripteurs `const` à deux niveaux. Seules les variables locales actives au PC courant apparaissent dans la trame, les emplacements non réaffectables et cibles immuables exposent `presentationHint.attributes = ["readOnly"]`, et toute modification interdite est rejetée par le débogueur.
+
 <!-- docs-navigation -->
 
 ---

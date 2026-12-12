@@ -314,7 +314,7 @@
   "diag.len_expects_string_wstring_or_array": "len 期望 string、wstring 或 array",
   "diag.local_variable_requires_an_initializer": "局部变量必须在声明时初始化",
   "diag.local_slot_overflow": "local slot 溢出",
-  "diag.logical_not_requires_bool_operand": "逻辑非需要 bool 操作数",
+  "diag.logical_not_requires_bool_operand": "逻辑非 (!) 需要 bool 操作数",
   "diag.logical_operators_require_bool_operands": "逻辑运算符需要 bool 操作数",
   "diag.main_parameter_must_be_string": "main 参数必须是 string[]",
   "diag.map_constructor_expects_no_arguments": "map 构造函数不接受参数",
@@ -809,5 +809,13 @@
   "diag.lambda_capture_value_type": "Lambda 捕获需要值类型：{0}",
   "diag.lambda_capture_not_transferable": "可调用任务的捕获不能转移：{0}",
   "diag.local_static_requires_value": "static 需要非引用局部变量",
-  "diag.local_static_self_initialization": "局部静态变量不能在初始化完成前访问自身：{0}"
+  "diag.local_static_self_initialization": "局部静态变量不能在初始化完成前访问自身：{0}",
+  "diag.use_of_unassigned_local_variable": "使用了未赋值的局部变量 '{0}'",
+  "diag.parser_legacy_typedef_syntax_removed": "旧版 'typedef Alias = Type;' 语法已移除；请改用 'typedef Type Alias;' 或 'using Alias = Type;'",
+  "diag.parser_expected_target_type_after_typedef": "typedef 后需要目标类型",
+  "diag.parser_expected_type_alias_name_after_target_type_in_typedef": "typedef 声明中目标类型后需要类型别名名称",
+  "diag.parser_generic_parameters_for_type_alias_require_template_header": "类型别名的泛型参数必须位于前置的 'template<...>' 声明头中",
+  "diag.parser_readonly_type_removed": "readonly<T> 已在 VeroScript 0.5.1 中移除；请改用 'const C'、'const S' 或 'weak<const C>'",
+  "diag.compiler_explicit_handle_construction_required": "向 handle<T>/shared<T> 的隐式包装或强制转换包装已移除；请使用 shared<T>(value) 或 handle<T>(value) 显式构造",
+  "diag.compiler_value_type_method_binding_requires_handle": "值类型方法绑定需要 shared<T> 或 handle<T>"
 }

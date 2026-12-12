@@ -56,6 +56,14 @@ namespace VeroScript
 		std::vector<FPendingFragmentMetadata> PendingFragmentMetadata;
 		bool bReplaying = false;
 
+		// CORE-06: incremental metadata dirty tracking & preparation telemetry
+		bool bMetadataCollected = false;
+		bool bMetadataDirty = true;
+		std::size_t RebuiltMetadataGroups = 0;
+		std::size_t ReusedMetadataGroups = 0;
+		std::size_t ReusedOutlinePrimitives = 0;
+		std::size_t ReusedProcessorPhases = 0;
+
 	private:
 		std::vector<std::unique_ptr<ICompileProcessor>> Instances;
 		bool Active = false;

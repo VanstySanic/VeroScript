@@ -86,6 +86,10 @@ Use channel `close()` to close one channel or peer `close()` to end the connecti
 
 Include `<VeroScriptP2P.h>` and link `VeroScript::P2P` from `find_package(VeroScriptP2P CONFIG REQUIRED)`. Pass a compatible `std::shared_ptr<const VeroScript::P2P::IService>` to `VeroScript::P2P::CreatePeer` with optional `FPeerOptions`. Follow the same offer, signal and channel sequence with `IPeer`, `FSignal` and `IChannel`. `NextSignal()` and `Receive()` return empty optionals when their queues are empty. `AcceptChannel()` returns a null pointer when there is no pending channel. `TrySend()` uses the same capacity result. See the [DataChannel SDK example](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/en-US/index.md#cpp-sdk) for a concrete provider.
 
+## Mobile optional SDK availability (0.6.1)
+
+In addition to desktop targets, P2P is available as an optional Android and iOS mobile SDK (`MOBILE-01`). It remains disabled by default in base mobile SDKs and is opted in separately alongside the matching DataChannel mobile SDK.
+
 <!-- docs-navigation -->
 
 ---

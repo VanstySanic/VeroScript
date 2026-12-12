@@ -148,6 +148,28 @@ Une condition vraie continue sans sortie. Une condition fausse signale une
 erreur d'exécution et arrête l'exécution en cours ; ce n'est pas une exception
 de script et `catch (...)` ne peut donc pas la traiter.
 
+## Étape 7 : déclarer avant d'affecter (affectation avant lecture)
+
+Une variable locale mutable explicitement typée peut être déclarée sans initialiseur lorsque chaque chemin de contrôle lui affecte une valeur avant la première lecture :
+
+```VeroScript
+int select_grade(int total)
+{
+	int tier;
+	if (total >= 15)
+	{
+		tier = 1;
+	}
+	else
+	{
+		tier = 2;
+	}
+	return tier; // valide : les deux branches affectent tier
+}
+```
+
+Si une branche laisse `tier` non affectée (par exemple en omettant le bloc `else` avant de lire `tier`), la compilation échoue avec une erreur d'affectation avant lecture. Les variables `const`, `auto` et références exigent toujours un initialiseur à la déclaration. Voir [`examples/definite_assignment.vs`](../../../../../VeroScript/Resources/Scripts/examples/definite_assignment.vs) pour les branches constantes et la première construction de `struct`.
+
 ## Les idées de flux de contrôle que vous avez utilisées
 
 - `if` choisit un chemin en fonction d'une condition.

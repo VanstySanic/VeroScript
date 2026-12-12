@@ -48,7 +48,7 @@ VM 선택은 `ExecutionBackend` 및 JIT와 독립적입니다. `FSessionOptions.
 C++, Android, iOS 네이티브 호스트 외에도 다음 호스트 언어에서 모바일 임베딩을 지원합니다.
 
 - **C# / MAUI**: [Android 및 iOS용 C# / MAUI](../../../../../../../Language/CSharp/Resources/Docs/User/ko-KR/mobile.md)(`net10.0-android` 및 `net10.0-ios`용 `VeroScript.CSharp`).
-- **Python**: [Android 및 iOS용 Python](../../../../../../../Language/Python/Resources/Docs/User/ko-KR/mobile.md)(CPython 3.13/3.14 모바일 임베딩 SDK).
+- **Python**: [Android 및 iOS용 Python](../../../../../../../Language/Python/Resources/Docs/User/ko-KR/mobile.md)(CPython 3.13/3.14/3.15 모바일 임베딩 SDK).
 - **JavaScript / TypeScript, Lua, Rust, Visual Basic**: [언어 어댑터](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md)(`veroscript-react-native` 기반 [JavaScript](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#javascript) / [TypeScript](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#typescript), 정적 CMake [Lua](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#lua), `veroscript-sys` [Rust](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#rust), `net10.0-android` / `net10.0-ios` [Visual Basic](../../../../../../../../Resources/Docs/User/ko-KR/toolchain/source-adapters.md#visual-basic)).
 - **Java**: 데스크톱 Java SDK는 모바일 배포판이 아닙니다. Android에서는 [VeroScriptAndroid](../../../../../VeroScriptAndroid/Resources/Docs/User/ko-KR/index.md)를 사용하며, iOS에는 JVM 런타임이 없습니다.
 

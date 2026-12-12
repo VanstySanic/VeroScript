@@ -101,17 +101,33 @@ namespace VeroScript::CompileInputs
 		FTrackingScope& operator=(const FTrackingScope&) = delete;
 
 		static FTrackingScope* Current();
-		std::optional<FCompileInputSnapshot> Finish(bool Success, std::uint64_t ResolutionFingerprint);
+		FCompileInputSnapshot SnapshotView(bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const;
+		std::optional<FCompileInputSnapshot> Finish(bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases = true);
 
 		void Incomplete(std::string Reason);
 		const std::string* Resolve(std::string_view Path, bool Found);
-		void Read(std::string_view Path, std::string_view Bytes);
+		void Read(std::string_view Path, std::string_view Bytes,
+		    ECompileInputPurpose Purpose = ECompileInputPurpose::Unknown);
 		void Supplied(std::string_view Path, std::string_view Bytes);
+		void Merge(const FCompileInputSnapshot& Other);
 
 	private:
 		bool OwnsRequest;
 		FCompileInputSnapshot Snapshot;
 		std::unordered_map<std::string, std::size_t> Files;
 		std::unordered_map<std::string, std::size_t> Resolutions;
+	};
+
+	// Temporarily suspends active input tracking (e.g. while validating cached entries).
+	class FTrackingSuspendScope
+	{
+	public:
+		FTrackingSuspendScope() noexcept;
+		~FTrackingSuspendScope() noexcept;
+		FTrackingSuspendScope(const FTrackingSuspendScope&) = delete;
+		FTrackingSuspendScope& operator=(const FTrackingSuspendScope&) = delete;
+
+	private:
+		FTrackingScope* Previous;
 	};
 }

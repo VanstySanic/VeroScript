@@ -97,7 +97,8 @@ def main() -> None:
 	parser.add_argument('--rust-artifact', type=Path, action='append', default=[], help='Cross-target Rust SDK/crate archive; repeat for zip and all 3 .crate files')
 	parser.add_argument('--visualbasic-package', type=Path, help='Cross-target VeroScript.VisualBasic.<version>.nupkg')
 	parser.add_argument('--visualbasic-symbols', type=Path, help='Optional matching VeroScript.VisualBasic.<version>.snupkg')
-	parser.add_argument('--python-sdk-directory', type=Path, action='append', default=[], help='Reuse one complete CPython minor deployment; repeat for 3.13 and 3.14')
+	versions_label = '/'.join(MOBILE_PYTHON_VERSIONS)
+	parser.add_argument('--python-sdk-directory', type=Path, action='append', default=[], help=f'Reuse one complete CPython minor deployment; repeat for {versions_label}')
 	parser.add_argument('--python-target-sdk', type=Path, action='append', default=[], help='Target CPython SDK descriptors for all selected slices; repeat')
 	parser.add_argument('--partial-python', action='store_true', help='Allow an explicitly partial CPython minor matrix; fails --require-complete')
 	parser.add_argument('--with-asmjit', action='store_true', help='Also publish the optional Android backend as Modules/Jit')
@@ -111,7 +112,7 @@ def main() -> None:
 	parser.add_argument('--gradle', default='gradle')
 	parser.add_argument('--cmake', default='cmake')
 	parser.add_argument('--dotnet', default='dotnet')
-	parser.add_argument('--host-python', action='append', default=[], help='HOST CPython executable; repeat for each target minor (3.13 and 3.14)')
+	parser.add_argument('--host-python', action='append', default=[], help=f'HOST CPython executable; repeat for each target minor ({versions_label})')
 	parser.add_argument('--ndk', type=Path)
 	parser.add_argument('--plan', action='store_true', help='Display layout and required inputs without building or writing')
 	args = parser.parse_args()
@@ -144,9 +145,9 @@ def main() -> None:
 		plan = release_plan(repo, config, [args.platform], selected)
 		plan['requiredInputs'] = {
 			'native': 'Existing --native-sdk, or Gradle/Android SDK/NDK for Android; macOS/Xcode/CMake for iOS.',
-			'nativeCMake': '--native-cmake-sdk, complete --native-build-directory matrices, or --native-ndk / macOS Xcode source builds. Curl and TLS-enabled Boost need target OpenSSL dependency prefixes.',
+			'nativeCMake': '--native-cmake-sdk, complete --native-build-directory matrices, or --native-ndk / macOS Xcode source builds. Curl, DataChannel, and TLS-enabled Boost need target OpenSSL dependency prefixes.',
 			'CSharp': '--csharp-package, or --csharp-native-root with .NET 10 Android/iOS workloads on macOS.',
-			'Python': 'Repeated --python-sdk-directory or --python-target-sdk; complete 3.13/3.14 platform slice matrices.',
+			'Python': f'Repeated --python-sdk-directory or --python-target-sdk; complete {versions_label} platform slice matrices.',
 			'JavaScript': 'Shared React Native mobile npm package veroscript-react-native-<version>.tgz built against mobile VeroScriptInterop.',
 			'TypeScript': 'Shared React Native mobile npm package veroscript-react-native-<version>.tgz (desktop TS tools remain separate).',
 			'Lua': 'Static PUC Lua 5.4 mobile CMake SDK VeroScriptLuaMobileSDK-<version>-<target>.zip.',
@@ -189,8 +190,8 @@ def main() -> None:
 	if native_selected and not args.native_cmake_sdk and not native_builds:
 		if args.platform == 'android' and (args.native_ndk is None or not (args.native_ndk / 'build/cmake/android.toolchain.cmake').is_file()):
 			parser.error('Native Android SDK builds require --native-ndk, or existing native SDK/build inputs')
-		if ('Curl' in native_selected or args.native_network_tls) and not native_prefixes:
-			parser.error('Native Curl / Boost TLS builds require --native-dependency-prefix target OpenSSL SDKs')
+		if ('Curl' in native_selected or 'DataChannel' in native_selected or args.native_network_tls) and not native_prefixes:
+			parser.error('Native Curl / DataChannel / Boost TLS builds require --native-dependency-prefix target OpenSSL SDKs')
 	from veroscript_mobile_native import guard_build_input, validate_ndk
 	for path in [*native_builds.values(), *native_prefixes.values(), *([args.native_ndk] if args.native_ndk else [])]:
 		guard_build_input(path)
@@ -228,7 +229,7 @@ def main() -> None:
 			minor = '.'.join(record['pythonVersion'].split('.')[:2])
 			python_groups.setdefault(minor, []).append((descriptor, record))
 		if not set(python_groups).issubset(MOBILE_PYTHON_VERSIONS) or not args.partial_python and set(python_groups) != set(MOBILE_PYTHON_VERSIONS):
-			parser.error('Python builds require both 3.13/3.14 target matrices unless --partial-python is explicit')
+			parser.error(f'Python builds require complete {versions_label} target matrices unless --partial-python is explicit')
 		expected = ({('arm64-v8a', 'device'), ('x86_64', 'device')} if args.platform == 'android' else
 			{('arm64', 'device'), ('arm64', 'simulator'), ('x86_64', 'simulator')})
 		for minor, records in python_groups.items():

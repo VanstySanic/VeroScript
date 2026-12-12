@@ -42,7 +42,9 @@ function(vs_write_foundation_release)
 	set(_vs_core_target "")
 	foreach(_vs_component Platform Graphics Audio Sdl3 Image Font Stb FontBackend Gui RmlUi
 			PlatformBindings GraphicsBindings AudioBindings ImageBindings FontBindings
-			StbModule FontBackendModule GuiScript GuiToolsModule RmlUiModule)
+			StbModule FontBackendModule GuiScript GuiToolsModule RmlUiModule
+			Media MediaGStreamer CEF WebView WebViewBackend GuiMedia GuiCEF GuiWebView
+			GuiMediaModule GuiCEFModule GuiWebViewModule)
 		if(TARGET VeroScript${_vs_component})
 			string(APPEND _vs_build_info "\"${_vs_component}\": \"$<TARGET_FILE:VeroScript${_vs_component}>\",\n")
 		endif()

@@ -148,7 +148,7 @@ namespace VeroScript
 			{
 				return false;
 			}
-			if (ActiveTypeParams.count(Name) || HostTypeNames.count(Name)) return false;
+			if (ActiveTypeParams.count(Name) || HasHostTypeName(Name)) return false;
 			for (const auto& Scope : LocalTypeAliasScopes)
 			{
 				if (Scope.count(Name)) return false;

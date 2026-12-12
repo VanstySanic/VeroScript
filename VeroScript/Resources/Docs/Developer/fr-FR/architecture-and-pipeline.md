@@ -106,6 +106,24 @@ Le JSON des catalogues de liaisons Core et le JSON LSP/DAP de Tooling utilisent 
 
 `Shared/Private/VeroScriptFloatFormatting.h` fournit `ToCharsDecimal` et `ToCharsGeneral` à la sérialisation des macros de paquets, à l’i18n applicative, au JSON Tooling, à Json et aux contrôles numériques GUI. Utilisez la surcharge flottante `std::to_chars` lorsqu’elle existe ; le chemin de compatibilité utilise la locale numérique C, conserve la largeur float/double pour choisir une représentation avec aller-retour exact et restaure errno et le mode d’arrondi. Ce support privé n’est pas une API SDK publique. Incluez-le dans les empreintes Core/AOT cible, des bindings Json, de compilation GUI et dans les distributions source ; vérifiez le repli séparément de charconv.
 
+## CFG d'affectation avant lecture et `const` à deux niveaux
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp` exécute une analyse complète du graphe de flot de contrôle (CFG) pour les variables locales mutables différées : arcs d'exception des opérateurs surchargés, ordre des `catch` typés, chemins `try`/`finally` imbriqués et chaînes de `goto` arrière. La première affectation complète d'une `struct` locale différée est abaissée en construction ; les suivantes utilisent l'opérateur d'affectation. Tests de régression : `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp`.
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp` distingue les handles nus de classe/interface (`const C`, `C const`, `const C const`) des types valeurs enveloppes (`shared<T>`, `handle<T>`, `weak<T>`, `optional<T>`), où le `const` externe verrouille l'enveloppe et le `const` interne qualifie la charge utile. `readonly<T>` n'est conservé dans `Private/VeroScriptParser.cpp` que pour émettre un diagnostic de migration.
+
+## Réutilisation incrémentale, compilation parallèle et cache disque `VSIC v1`
+
+- **Preuve en trois phases et graphe de dépendances par membre (`CORE-03..10`)** : `FCompileReuseSession` suit `Types`, `Members` et `Bodies` (`CompileInputProofVersion = 2`) avec `FSymbolProofIndex`, distinguant les membres impactant la disposition mémoire des méthodes non virtuelles non référencées, et rejoue les fonctions relogeables via `BytecodeRemap::RemapCode`.
+- **Champs ajoutés en fin de `FCompileOptions`** : `MaxParallelCompileThreads`, `IncrementalCacheDirectory` et `IncrementalCacheMaxBytes` (64 Mio par défaut) sont strictement ajoutés en fin de structure avec valeurs par défaut, préservant l'initialisation agrégée et l'ABI C Interop `0x102`.
+- **Compilation parallèle contrôlée (`CORE-09`)** : `FCompileThreadArena` et `ResolveEffectiveCompileThreads` (par défaut `<= min(75% cores, 8)` ; `<= 1` ou WebAssembly emprunte directement le chemin mono-thread sans surcoût) parallélisent l'analyse lexicale/syntaxique, le précalcul de preuves et l'optimisation par fonction tout en garantissant un bytecode et un ordre de diagnostics 100 % déterministes.
+- **Cache incrémental disque (`CORE-11`)** : Les fragments par module `mod_<sha256_24>.vsic` (`Magic="VSIC"`, `FormatVersion=1`, `VEROSCRIPT_CORE_IMPLEMENTATION_ID`, condensat SHA-256, `FRelocatableFunctionRecord` sans pointeur brut, écriture atomique temporaire+renommage, éviction par heure de modification) basculent silencieusement en compilation mémoire en cas d'incompatibilité, de corruption, de processeur `Cacheable=false`, d'avertissements ou de répertoire non accessible en écriture. Aucun impact sur `VSBC`, `.vsapp`/`.vslib` ni l'ABI C `0x102`.
+- **Corps différés en mode `Declarations` (`CORE-12`)** : `EDeclarationInspectionMode::Declarations` ignore l'émission des corps de fonctions non essentiels sans alléger les diagnostics de `FullCompile`.
+
+## Limites des chemins rapides AsmJit (`JIT-01`)
+
+S'applique uniquement aux cibles compilées avec `Modules/Execution/VeroScriptAsmJit`. Étend les chemins rapides de répartition polymorphique avec arguments scalaires (`int`/`uint`/`int64`/`uint64`/`float`/`double`), ajoute `FDirectI32TransformMethodCache` indexé par type d'exécution et élimine les vérifications redondantes d'accès tableau indirect, tout en préservant allocations, exceptions, gouvernance et rechargement à chaud.
+
 <!-- docs-navigation -->
 
 ---

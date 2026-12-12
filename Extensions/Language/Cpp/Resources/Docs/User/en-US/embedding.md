@@ -7,8 +7,8 @@ VeroScript can be embedded in a C++ host. Hosts commonly use `VeroScriptEngine` 
 Core does not provide an implicit interpreter. The examples below use the separately distributed static bytecode VM: find both SDK packages, link both targets, and explicitly configure each engine configuration or Session. Linking alone does not select a backend.
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -567,6 +567,11 @@ The start captures the execution limits and cancellation token. Instructions acc
 `ObserveContainerField(object, field, error)` reports mutations made through aliases of the shared container as mutations of that field while its owner is live. Call it on the idle Session owner thread. A shared container can have one observed field owner at a time. Fixed arrays retain value semantics.
 
 `RemapHostKeyIdentity(current, replacement, error)` reindexes a stored host key in persistent containers. It requires an idle loaded Session without active coroutines or pending rollback. Preserve both key payloads during validation. Ordinary references to the old object are unaffected. Use a replacement with the same registered type and key protocol. A key collision rejects the change before publication.
+
+## Bytecode cache key (`CPP-01`) and incremental compilation options
+
+- **File bytecode cache (`vs-env-vsbc-v2`)**: The C++ SDK file cache key (`vs-env-vsbc-v2`) incorporates the complete effective compile policy (defines, predefined macros, import/stdlib roots, circular-import and project-access policies, and active compile extensions). When compilation produces warnings, the engine falls back to compiling from source so warnings are never silently lost across cached runs (`CPP-01`).
+- **Incremental reuse and parallel compile (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions` appends `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, and `IncrementalCacheMaxBytes` (default 64 MiB) strictly at the tail with defaults, preserving aggregate initialization and C Interop ABI `0x102`. Any `VSIC v1` cache mismatch, corruption, `Cacheable = false` processor, warning, or unwritable directory silently falls back to in-memory compilation.
 
 <!-- docs-navigation -->
 

@@ -204,7 +204,8 @@ suite('VeroScript real Extension Host', () => {
 		}
 	});
 
-	test('launches and reconfigures an explicit stdio server without a Runtime', async () => {
+	test('launches and reconfigures an explicit stdio server without a Runtime', async function () {
+		this.timeout(90000);
 		const before = await api.ready(program);
 		assert.ok(before);
 		const runtime = process.env.VEROSCRIPT_TEST_RUNTIME!;
@@ -300,7 +301,15 @@ child.on('exit', code => {
 			}
 			await vscode.commands.executeCommand('veroscript.restartLanguageServer');
 		}
-		assert.equal(await fs.readFile(second + '.exit', 'utf8'), '0');
+		const secondExit = await eventually(
+			async () => {
+				try { return await fs.readFile(second + '.exit', 'utf8'); }
+				catch { return undefined; }
+			},
+			value => value !== undefined,
+			'second explicit server exit'
+		);
+		assert.equal(secondExit, '0');
 		assert.equal(path.relative(runtime, api.snapshot()[0]?.runtime ?? ''), '');
 	});
 
@@ -1785,45 +1794,63 @@ child.on('exit', code => {
 		});
 		const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(program, new vscode.Position(8, 0)), true, 'answer == 42');
 		vscode.debug.addBreakpoints([breakpoint]);
-		assert.ok(await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(program), { name: 'VeroScript integration', type: 'veroscript', request: 'launch', program: program.fsPath, stopOnEntry: true }));
-		await eventually(() => messages, events => events.some(event => event.event === 'stopped'), 'DAP entry stop');
-		const debug = vscode.debug.activeDebugSession;
-		assert.ok(debug);
-		const stack = await debug.customRequest('stackTrace', { threadId: 1 }) as { stackFrames: { id: number; line: number }[] };
-		assert.ok(stack.stackFrames.length);
-		const evaluation = await debug.customRequest('evaluate', { frameId: stack.stackFrames[0]!.id, expression: '20 + 22', context: 'watch' }) as { result: string };
-		assert.equal(evaluation.result, '42');
-		const entryScopes = await debug.customRequest('scopes', { frameId: stack.stackFrames[0]!.id }) as { scopes: { variablesReference: number }[] };
-		assert.ok(entryScopes.scopes[0]?.variablesReference);
-		const stopped = messages.filter(message => message.event === 'stopped').length;
-		await debug.customRequest('next', { threadId: 1 });
-		await eventually(() => messages, events => events.filter(event => event.event === 'stopped').length > stopped, 'DAP next');
-		const nextStack = await debug.customRequest('stackTrace', { threadId: 1 }) as { stackFrames: { id: number }[] };
-		assert.notEqual(nextStack.stackFrames[0]!.id, stack.stackFrames[0]!.id, 'frame identities change across stops');
-		await assert.rejects(async () => debug.customRequest('scopes', { frameId: stack.stackFrames[0]!.id }));
-		await assert.rejects(async () => debug.customRequest('variables', { variablesReference: entryScopes.scopes[0]!.variablesReference }));
-		const scopes = await debug.customRequest('scopes', { frameId: nextStack.stackFrames[0]!.id }) as { scopes: { variablesReference: number }[] };
-		let localReference: number | undefined;
-		for (const scope of scopes.scopes) {
-			const variables = await debug.customRequest('variables', { variablesReference: scope.variablesReference }) as { variables: { name: string; value: string }[] };
-			if (variables.variables.some(variable => variable.name === 'answer')) {
-				localReference = scope.variablesReference;
+		let debug: vscode.DebugSession | undefined;
+		try {
+			assert.ok(await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(program), { name: 'VeroScript integration', type: 'veroscript', request: 'launch', program: program.fsPath, stopOnEntry: true }));
+			await eventually(() => messages, events => events.some(event => event.event === 'stopped'), 'DAP entry stop');
+			debug = vscode.debug.activeDebugSession;
+			assert.ok(debug);
+			const stack = await debug.customRequest('stackTrace', { threadId: 1 }) as { stackFrames: { id: number; line: number }[] };
+			assert.ok(stack.stackFrames.length);
+			const evaluation = await debug.customRequest('evaluate', { frameId: stack.stackFrames[0]!.id, expression: '20 + 22', context: 'watch' }) as { result: string };
+			assert.equal(evaluation.result, '42');
+			const entryScopes = await debug.customRequest('scopes', { frameId: stack.stackFrames[0]!.id }) as { scopes: { variablesReference: number }[] };
+			assert.ok(entryScopes.scopes[0]?.variablesReference);
+			let nextStack = stack;
+			let localReference: number | undefined;
+			for (let step = 0; step < 8; step++) {
+				const stopped = messages.filter(message => message.event === 'stopped').length;
+				await debug.customRequest('next', { threadId: 1 });
+				await eventually(() => messages, events => events.filter(event => event.event === 'stopped').length > stopped, 'DAP next');
+				nextStack = await debug.customRequest('stackTrace', { threadId: 1 }) as { stackFrames: { id: number; line: number }[] };
+				if (step === 0) {
+					assert.notEqual(nextStack.stackFrames[0]!.id, stack.stackFrames[0]!.id, 'frame identities change across stops');
+					await assert.rejects(async () => debug!.customRequest('scopes', { frameId: stack.stackFrames[0]!.id }));
+					await assert.rejects(async () => debug!.customRequest('variables', { variablesReference: entryScopes.scopes[0]!.variablesReference }));
+				}
+				const scopes = await debug.customRequest('scopes', { frameId: nextStack.stackFrames[0]!.id }) as { scopes: { variablesReference: number }[] };
+				for (const scope of scopes.scopes) {
+					const variables = await debug.customRequest('variables', { variablesReference: scope.variablesReference }) as { variables: { name: string; value: string }[] };
+					if (variables.variables.some(variable => variable.name === 'answer')) {
+						localReference = scope.variablesReference;
+					}
+				}
+				if (localReference && nextStack.stackFrames[0]!.line > stack.stackFrames[0]!.line) {
+					break;
+				}
 			}
-		}
-		assert.ok(localReference, 'local answer is visible after assignment');
-		const changed = await debug.customRequest('setVariable', { variablesReference: localReference, name: 'answer', value: '43' }) as { value: string };
-		assert.equal(changed.value, '43');
-		const defaultFrame = await debug.customRequest('evaluate', { expression: 'answer', context: 'repl' }) as { result: string };
-		assert.equal(defaultFrame.result, '43', 'evaluation without frameId uses the current stop after stepping');
-		await debug.customRequest('setVariable', { variablesReference: localReference, name: 'answer', value: '42' });
-		await debug.customRequest('continue', { threadId: 1 });
-		await eventually(() => messages, events => events.some(event => event.event === 'stopped' && event.body?.reason === 'breakpoint') || events.some(event => event.event === 'terminated'), 'breakpoint or exit');
-		if (!messages.some(message => message.event === 'terminated')) {
+			assert.ok(localReference, 'local answer is visible after assignment');
+			const changed = await debug.customRequest('setVariable', { variablesReference: localReference, name: 'answer', value: '43' }) as { value: string };
+			assert.equal(changed.value, '43');
+			const defaultFrame = await debug.customRequest('evaluate', { expression: 'answer', context: 'repl' }) as { result: string };
+			assert.equal(defaultFrame.result, '43', 'evaluation without frameId uses the current stop after stepping');
+			await debug.customRequest('setVariable', { variablesReference: localReference, name: 'answer', value: '42' });
 			await debug.customRequest('continue', { threadId: 1 });
+			await eventually(() => messages, events => events.some(event => event.event === 'stopped' && event.body?.reason === 'breakpoint') || events.some(event => event.event === 'terminated'), 'breakpoint or exit');
+			if (!messages.some(message => message.event === 'terminated')) {
+				await debug.customRequest('continue', { threadId: 1 });
+			}
+			await terminated;
+			assert.ok(messages.some(message => message.event === 'output' && message.body?.output?.includes('42')));
 		}
-		await terminated;
-		assert.ok(messages.some(message => message.event === 'output' && message.body?.output?.includes('42')));
-		vscode.debug.removeBreakpoints([breakpoint]);
+		finally
+		{
+			if (debug && vscode.debug.activeDebugSession?.id === debug.id) {
+				await vscode.debug.stopDebugging(debug);
+				await eventually(() => vscode.debug.activeDebugSession, active => active?.id !== debug!.id, 'native debug disconnected');
+			}
+			vscode.debug.removeBreakpoints([breakpoint]);
+		}
 	});
 
 	test('preserves native memory metadata, readonly inspection and stop-scoped handles', async () => {

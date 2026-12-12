@@ -34,6 +34,11 @@ Voir [Intégration mobile expérimentale — Exécution native contrôlée et AO
 
 Android accepte `ExecutionBackend`, `jitBackendPath`, un catalogue `AotPrograms` créé par l’application et `aotProgramId` ; utilisez `executePackage` pour les applications générées. L’amorçage natif utilise `VeroScriptAndroid.h`. Les catalogues conservent les programmes ; le code généré reste lié statiquement et les ID ne contiennent jamais d’adresses de fonctions.
 
+## SDK mobiles optionnels P2P, DataChannel et GUI
+
+- **P2P et DataChannel (`MOBILE-01`)** : Le SDK mobile Android optionnel fournit des tranches natives 2-ABI (`arm64-v8a` / `x86_64`) alignées sur 16 Kio compatibles avec le SDK Android de base et la Bytecode VM.
+- **Mobile GUI / RmlUi / SDL3 (`MOBILE-03`)** : Les applications GUI Android associent les tranches natives RmlUi/SDL3 aux sources Java hôtes `SDLActivity` (`org.libsdl.app`) dans un APK aligné sur 16 Kio. La compilation croisée, l'émulateur et l'appareil physique sont suivis séparément (`MOBILE-02`).
+
 <!-- docs-navigation -->
 
 ---

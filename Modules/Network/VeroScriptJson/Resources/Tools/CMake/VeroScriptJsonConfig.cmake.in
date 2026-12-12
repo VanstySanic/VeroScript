@@ -6,6 +6,12 @@
 include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptJsonTargets.cmake")
 set(VeroScriptJson_MODULE_DIR "${PACKAGE_PREFIX_DIR}/lib/veroscript/modules")
 set(VeroScriptJson_Json_FOUND TRUE)
+set(VeroScriptJson_HAS_SCHEMA @VEROSCRIPT_JSON_BUILD_SCHEMA@)
+if(VeroScriptJson_HAS_SCHEMA)
+	set(VeroScriptJson_Schema_FOUND TRUE)
+else()
+	set(VeroScriptJson_Schema_FOUND FALSE)
+endif()
 set(VeroScriptJson_Bindings_FOUND FALSE)
 if("Bindings" IN_LIST VeroScriptJson_FIND_COMPONENTS AND
 		EXISTS "${CMAKE_CURRENT_LIST_DIR}/VeroScriptJsonBindingsTargets.cmake")

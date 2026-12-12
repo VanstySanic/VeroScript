@@ -147,6 +147,28 @@ A true condition continues without output. A false condition reports a runtime
 error and stops the current execution; it is not a script exception, so
 `catch (...)` cannot handle it.
 
+## Step 7: declare before assign (definite assignment)
+
+An explicitly typed mutable local variable can be declared without an initializer when every control-flow path assigns a value before the first read:
+
+```VeroScript
+int select_grade(int total)
+{
+	int tier;
+	if (total >= 15)
+	{
+		tier = 1;
+	}
+	else
+	{
+		tier = 2;
+	}
+	return tier; // valid: both branches assign tier
+}
+```
+
+If any branch leaves `tier` unassigned (for example, omitting the `else` branch and reading `tier`), compilation fails with a definite-assignment error. `const`, `auto`, and reference locals still require an initializer at declaration. See [`examples/definite_assignment.vs`](../../../../../VeroScript/Resources/Scripts/examples/definite_assignment.vs) for constant-branch and struct first-assignment construction examples.
+
 ## The control-flow ideas you used
 
 - `if` chooses a path based on a condition.

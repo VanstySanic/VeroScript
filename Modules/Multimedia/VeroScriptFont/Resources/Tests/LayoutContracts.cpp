@@ -4,6 +4,7 @@
 #include "VeroScriptFontGrapheme.h"
 #include "VeroScriptFontLayout.h"
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -195,9 +196,79 @@ namespace
 				Offset = PrevGraphemeBoundary(Text, Offset);
 				Require(Offset == Expected[Index - 1], "PrevGraphemeBoundary mismatch");
 			}
+			// Verify IsGraphemeBoundary, SnapToGraphemeBoundary, and FGraphemeBoundaryIndex at every byte offset.
+			FGraphemeBoundaryIndex IndexCache;
+			IndexCache.Reset(Text);
+			Require(IndexCache.TextSize() == Text.size() && IndexCache.BoundaryCount() == Expected.size(),
+			    "FGraphemeBoundaryIndex metadata mismatch");
+			for (std::size_t Pos = 0; Pos <= Text.size(); ++Pos)
+			{
+				const bool bExpectedBoundary = std::binary_search(Expected.begin(), Expected.end(), Pos);
+				Require(IsGraphemeBoundary(Text, Pos) == bExpectedBoundary, "IsGraphemeBoundary mismatch");
+				Require(IndexCache.IsBoundary(Pos) == bExpectedBoundary, "FGraphemeBoundaryIndex::IsBoundary mismatch");
+				Require(NextGraphemeBoundary(Text, Pos) == IndexCache.NextBoundary(Pos),
+				    "NextGraphemeBoundary vs FGraphemeBoundaryIndex mismatch");
+				Require(PrevGraphemeBoundary(Text, Pos) == IndexCache.PrevBoundary(Pos),
+				    "PrevGraphemeBoundary vs FGraphemeBoundaryIndex mismatch");
+				Require(SnapToGraphemeBoundary(Text, Pos, false) == IndexCache.SnapBoundary(Pos, false),
+				    "SnapToGraphemeBoundary(backward) mismatch");
+				Require(SnapToGraphemeBoundary(Text, Pos, true) == IndexCache.SnapBoundary(Pos, true),
+				    "SnapToGraphemeBoundary(forward) mismatch");
+			}
 			++Executed;
 		}
 		Require(Executed >= 700, "expected >= 700 official Unicode 17.0.0 GraphemeBreakTest vectors");
+
+		// Complex clusters (ZWJ family, combining marks, CRLF, RTL/Bidi, long RI chains, Indic conjuncts, malformed UTF-8)
+		const std::string Complex =
+		    "hello\r\n"
+		    "e\xCC\x81\xCC\x82\xCC\x83"
+		    "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6"
+		    "\xD7\xA9\xD6\xB8\xD7\x9C\xD7\x95\xD6\xB9\xD7\x9D"
+		    "\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8\xF0\x9F\x87\xA8\xF0\x9F\x87\xB3\xF0\x9F\x87\xAF\xF0\x9F\x87\xB5"
+		    "\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7"
+		    "\x80\xFF\xE0\x80\x80"
+		    "tail";
+		FGraphemeBoundaryIndex ComplexIndex;
+		ComplexIndex.Reset(Complex);
+		for (std::size_t Pos = 0; Pos <= Complex.size(); ++Pos)
+		{
+			Require(IsGraphemeBoundary(Complex, Pos) == ComplexIndex.IsBoundary(Pos), "complex IsGraphemeBoundary mismatch");
+			Require(NextGraphemeBoundary(Complex, Pos) == ComplexIndex.NextBoundary(Pos), "complex NextGraphemeBoundary mismatch");
+			Require(PrevGraphemeBoundary(Complex, Pos) == ComplexIndex.PrevBoundary(Pos), "complex PrevGraphemeBoundary mismatch");
+			Require(SnapToGraphemeBoundary(Complex, Pos, false) == ComplexIndex.SnapBoundary(Pos, false), "complex Snap(back) mismatch");
+			Require(SnapToGraphemeBoundary(Complex, Pos, true) == ComplexIndex.SnapBoundary(Pos, true), "complex Snap(fwd) mismatch");
+		}
+
+		// FONT-01 1 MiB tail query latency check (was ~22.97 ms/op with O(N) full scan; must be O(1) < 1 ms/op).
+		{
+			using Clock = std::chrono::steady_clock;
+			std::string Large(1048576u, 'x');
+			Large.append("\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x91\xA7\xE2\x80\x8D\xF0\x9F\x91\xA6");
+			constexpr std::size_t Rounds = 20;
+			const std::size_t Stop = 1048576u - 128u;
+			volatile std::size_t Acc = 0;
+			const auto Start = Clock::now();
+			for (std::size_t I = 0; I != Rounds; ++I)
+			{
+				const std::size_t Pos = Stop + I;
+				const auto P = PrevGraphemeBoundary(Large, Pos);
+				const auto N = NextGraphemeBoundary(Large, Pos);
+				Require(P == Pos - 1 && N == Pos + 1 && IsGraphemeBoundary(Large, Pos),
+				    "1 MiB ASCII tail grapheme boundary mismatch");
+				Acc = Acc + P + N;
+			}
+			const auto Finished = Clock::now();
+			const double AvgMs = std::chrono::duration<double, std::milli>(Finished - Start).count() / Rounds;
+			Require(AvgMs < 1.0, "FONT-01 1 MiB tail grapheme query regressed to O(N)");
+			// Verify ZWJ family cluster at the very end of the 1 MiB string.
+			const std::size_t TailEnd = Large.size();
+			Require(PrevGraphemeBoundary(Large, TailEnd) == 1048576u,
+			    "PrevGraphemeBoundary at 1 MiB + ZWJ tail split emoji cluster");
+			Require(NextGraphemeBoundary(Large, 1048576u) == TailEnd,
+			    "NextGraphemeBoundary at 1 MiB + ZWJ tail split emoji cluster");
+			std::cout << "FONT-01 1 MiB tail 3-query avg: " << AvgMs << " ms (checksum=" << Acc << ")\n";
+		}
 	}
 
 	void CheckClusterSpacing()

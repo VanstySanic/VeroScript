@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: VanstySanic
 # SPDX-License-Identifier: MIT
 
-"""Offline inputs and evidence for the private mobile P2P profile."""
+"""Offline inputs, dependency closure, and evidence for mobile P2P and DataChannel SDKs."""
 import hashlib
 from pathlib import Path
 import re

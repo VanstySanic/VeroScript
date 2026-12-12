@@ -154,7 +154,7 @@ Windows／Linux 验证不等于 macOS、Android、iOS 或浏览器认证；这�
 
 ## 命令与宿主接入
 
-在已启用 `vs-gui` 的项目中使用配套 Runtime。可用的 GUI 命令为 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。检查与编译使用完整编译链但不执行初始化器、不创建窗口／GPU；预览才创建服务。`--frames` 仅用于 ML 自动生成的循环；普通 VS 入口由自身控制退出。
+在已启用 `vs-gui` 的项目中使用配套 Runtime。可用的 GUI 命令为 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp`、`gui-preview INPUT [--frames N] [--inspect] [-- SCRIPT_ARGS]`。检查与编译使用完整编译链但不执行初始化器、不创建窗口／GPU；预览才创建服务。`--frames` 仅用于 ML 自动生成的循环；普通 VS 入口由自身控制退出。
 
 模块参数 `--platform-backend`、`--graphics-backend`、`--gui-backend` 位于命令或脚本名前，对普通 VS 应用同样生效。脚本选项显式设置优先于本次调用／环境配置；空值表示继承，`auto` 交由工厂选择可用提供者，`none` 禁用服务。禁用窗口、GUI 或启用绘制时所需的图形服务会报错。原生宿主未为该服务提供默认选择时，仍以 sdl3／sdl3／rmlui 作为常规回退。执行后端 `--backend` 继续用于 VM／JIT。
 
@@ -263,7 +263,7 @@ auto result = session.CallFunction("UpdateGui", {elapsedSeconds});
 
 ## 布局、单选、数值输入与浮层
 
-`Grid` 按声明顺序使用等宽列，Columns 为 int64，范围 1–4096；Gap 同时控制行列间距。子项宽度由 Grid 决定，行高取该行最高子项，Collapsed 子项不占格。它提供等宽网格，不提供 CSS Grid 的轨道和跨格语法。`Wrap` 默认横向排列，在内容宽度内换行；设置 Layout=Vertical 并限制 Height 可纵向换列。两者复用 Widget 的内容区、Padding 和子控件归属。
+`Grid` 按声明顺序使用等宽列，Columns 为 int64，范围 1–4096；Gap 同时控制行列间距。子项宽度由 Grid 决定，行高取该行最高子项，Collapsed 子项不占格。除等宽列（`Columns`）外，0.6.1 还支持响应式轨道与跨格（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`breakpoints`、`ColumnSpan`/`RowSpan`）。`Wrap` 默认横向排列，在内容宽度内换行；设置 Layout=Vertical 并限制 Height 可纵向换列。两者复用 Widget 的内容区、Padding 和子控件归属。
 
 `Splitter` 接受最多两个普通子控件；额外浮层不算面板。Value 表示扣除 DividerSize 后第一区域所占比例，默认 0.5；Minimum/Maximum 约束在 [0,1] 内，Step 默认 0.01，DividerSize 默认 6。Vertical=false 左右分割，true 上下分割。分割轴覆盖子项尺寸，另一轴填满内容区。分隔条支持鼠标／触摸捕获拖动和范围控件键盘操作，发出 ValueChanged(Splitter,double)；ReadOnly 禁止用户修改。
 
@@ -385,7 +385,7 @@ VS::Gui::Text label = VS::Gui::Text::Create().Text(caption);
 
 `Popup` 默认仍为非模态。Placement 使用 below／right／center；MatchAnchorWidth 可匹配锚点宽度，DismissOnEscape 可禁用 Escape 关闭。GetDismissReason() 返回 escape、outside，或显式请求时的空字符串。`Dialog` 默认 Modal=true、居中、DismissOnOutside=false。通过 Show()、Close(result) 在现有应用循环中使用，Closed(Dialog,string) 报告关闭请求及结果；限制背景指针／键盘焦点，约束 Tab 导航，并恢复仍有效的先前焦点，不启动嵌套循环。Open 绑定保留来源，候选状态在后续同步时服从模型。
 
-所有控件继续使用既有 Builder、attribute、事件和 ML／CSS。Builder 使用 .OnClicked(handler)，实例使用 .AddClicked(handler) 及对应 AddXxx 方法。组合控件的 SetChildren 面向用户内容；GetChildren／父级查询仍返回真实元素树，GetContentChildren 返回用户内容容器的子项。结构变更应在 getter／更新钩子之外执行，或使用 Context.Post。参见[完整示例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml) 和 [CSS](../../../../Examples/CompositeControls/page.vswcss)。Grid 按设计保持等宽；需要独立列宽的表格使用 TableColumn.ColumnWidth。
+所有控件继续使用既有 Builder、attribute、事件和 ML／CSS。Builder 使用 .OnClicked(handler)，实例使用 .AddClicked(handler) 及对应 AddXxx 方法。组合控件的 SetChildren 面向用户内容；GetChildren／父级查询仍返回真实元素树，GetContentChildren 返回用户内容容器的子项。结构变更应在 getter／更新钩子之外执行，或使用 Context.Post。参见[完整示例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml) 和 [CSS](../../../../Examples/CompositeControls/page.vswcss)。Grid 默认按 `Columns` 提供等宽列，并在 0.6.1 支持响应式轨道与跨格（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`ColumnSpan`/`RowSpan`）；需要独立列宽的表格使用 TableColumn.ColumnWidth。
 
 `MenuItem.IsActuallyChecked()` 读取当前勾选候选状态；连续请求基于候选状态切换，下次同步恢复绑定的 Checked 模型。Dialog 的 Closed 使用 OpenChanged 回调之前保存的结果快照，回调中重新打开也不会覆盖该次关闭结果。
 
@@ -405,13 +405,19 @@ VS::Gui::Text label = VS::Gui::Text::Create().Text(caption);
 
 替换主题、帧服务、指针服务或文本输入服务时，不应在其触发的回调中修改 Context 配置；同一 Context 的递归配置会被拒绝。通过 `Post` 将后续工作安排到所有者线程。
 
-## 桌面交互、多选与资源快照切换（0.5.1）
+## 桌面交互、控件体系、多窗口与扩展能力（0.6.1）
 
-- **桌面文件拖放与原生文件对话框**：Platform、SDL3 与 GUI 支持多文件桌面拖放（可选逻辑坐标、窗口级回退、模态作用域隔离及独立文本拖放），并提供异步关联父窗口的打开／保存／选择文件夹原生文件对话框。
-- **命令、快捷键、右键菜单与焦点顺序**：窗口内命令与快捷键遵循按键消费、活动 IME 组合与模态作用域；控件支持右键与键盘上下文菜单、表单标签（`LabelFor`／`SetLabelTarget`）、局部 `TabIndex` 顺序，以及模态 `Dialog` 初始焦点与默认／取消动作。
-- **虚拟化多选模型**：`ListView`、`TableView` 与 `TreeView` 共享虚拟化多选模型，行复用时保留逻辑键选中状态。
-- **Unicode 17.0.0 扩展字素簇编辑**：`TextBox` 与 `TextArea` 按 Unicode 17.0.0 UAX #29 扩展字素簇（与 SheenBidi 3.0.0 对齐）执行光标导航与编辑，同时保持 `Select(start, end)` 的逻辑码点区间语义。
-- **原子资源快照切换**：`FContext::SwitchResourceSnapshot` 原子校验并切换资源快照，失败时干净回滚。
+- **公开入口、资源快照与平台服务（`GUI-01..06`、`PLAT-01..12`）**：
+  - **C++ 与宿主**：`FContext::SwitchResourceSnapshot` 与 `FContext::SwitchResourceSnapshotAtomic` 在提交前预校验必需资源与样式表替换，失败时完整回滚，支持零脚本重编的外置 `.vswcss` 热重载（`GUI-27`）。`FContext::SetFileDialogServices` 按提供者代次、窗口 ID、对话框类型与 `RequestId` 路由异步文件对话框，规范处理取消、窗口关闭与提供者不可用。`MakeRegisteredServiceFactories` 透传 `ServiceConfiguration`/`ServiceResources` 并遵守 `ReadResource` 优先级。`FContext::RegisterCommand` 严格管理命令回调生命周期，过期弱 `Scope` 不会退化为窗口全局作用域。
+  - **脚本（`VS::Gui`）**：`Context::ShowFileDialog(FileDialogOptions, callback)` 交付 `FileDialogResult`（`RequestId`、`Kind`、`Status`、`Paths`、`FilterIndex`、`Error`）；控件接收多文件 `DropFiles`。`Context` 同时公开 `RegisterCommand`、`UnregisterCommand`、`ExecuteCommand`、`OpenContextMenu`、`GetContextMenuTarget` 及桌面服务方法（`HasClipboardFormat`、`SetClipboardFiles`/`GetClipboardFiles`、`GetWindowState`、`MaximizeWindow`、`RestoreWindow`、`SetWindowFullscreen`、`GetDisplayScale`、`GetSystemTheme`、`IsReducedMotionEnabled`/`IsHighContrastEnabled`、`OpenLocalFile`、`RevealLocalFile`、`GetSupportedPrintFormats`、`PrintFile`、`ShowNotification`、`DismissNotification`、`StartFileDragOut`、`CaptureInspectorSnapshotJson`）。
+- **已验证多选、焦点、动画与表单控件（`GUI-07..12`）**：
+  - `ListView`、`TableView` 与 `TreeView` 均已接通并验证基于 `FMultiSelectionModel` 的虚拟化多选（`SelectionMode`、`SelectedKeys`、`GetActualSelectedKeys()`、`SelectedKeysChanged`），同时保持单选 `SelectedKey` 兼容。
+  - 支持 `label-for`（`LabelFor`）、局部 `tab-index`（`TabIndex`）、模态 `initial-focus`/`default-action`/`cancel-action`、`ResolveDescription`、键盘焦点 `ToolTip`（`OpenOnFocus`）、三态 `CheckBox`（`ThreeState`、`Indeterminate`、`IndeterminateChanged`）、不确定态 `ProgressBar`、可搜索 `ComboBox`（`Searchable`）、`FormField`，以及动画 `OnComplete`（`Completed`/`Cancelled`/`Replaced`）。
+- **表格、虚拟化、响应式网格、手势与工作台（`GUI-13..21`）**：
+  - `TableView` 新增列宽调整/重排、单元格行内编辑（`Editable`、`TableCellEditEvent`）、类型化排序、筛选（`SetFilterText`、`SetRowFilter`、`ClearFilter`、`GetFilteredRowCount`）、分组（`GroupBy`、`TableGroupHeader`）与固定列（`Pinned`、`PinColumn`、`IsColumnPinned`、`GetPinnedColumns`）。
+  - 支持不定高虚拟行、`TreeView` 虚拟化（`SetVirtualTree`、`VirtualTreeNode`、`VirtualTreeData`）、声明式 ML 集合入口（`bind:items`、`item-template`、`row-height`、`overscan`）、响应式表单 `Grid`（`FGridTrack`、`FGridBreakpoint`、`ColumnSpan`/`RowSpan`）、带逆变换命中测试的 2D `FTransform2D` 动画、`ImagePreview` 触控捏合/双指旋转（`PinchGesture`）、声明式 VSWCSS `transition`（`FStyleTransition`）、`DatePicker`/`TimePicker`/`ColorPicker`/`RichText`（`TextSpan`），以及 `ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`（`SerializeLayout`/`RestoreLayout`）。
+- **多窗口、拖放、无障碍、工具链、图像与扩展（`GUI-22..29`、`PLAT-03/05`、`IMG-01/02`）**：
+  - 多窗口 `Gui::FApplication`（`CreateWindow`、`CloseWindow`、`GetContext(windowId)`、`GetWindowCount`、`CreateTrayIcon`）、窗内指针/键盘拖放（`FInWindowDragDropSession`、`MoveItemByKey`）、跨窗口面板迁移（`FCrossWindowPanelMigrator`）、无障碍语义快照（`CaptureAccessibilitySnapshot`/`PerformAccessibilityAction`）与 Win64 COM UIA 桥接（`FWin32UiaBridge`，非 Windows 返回 `gui.uia_unavailable`）、只读检查器快照（`gui-preview --inspect`、`FInspectorSnapshot`）、确定性回归录制/回放（`FGuiRecorder`/`FGuiReplayer`）、动态 `vs-gui-*` 扩展桥接（`VeroScriptGuiExtensionBridge.h`）、共享外部纹理绘制（`FExternalTextureSurface`、`FPaintContext::DrawTexture`）、休眠循环唤醒（`FContext::SetWakeupCallback`）、宿主静态 SVG 解码（`IMG-01`）、动画 GIF 播放时钟（`FAnimatedImagePlayer`、`IMG-02`）及 Unicode 17.0.0 UAX #29 O(1) 字素簇编辑（`FONT-01`）。
 
 <!-- docs-navigation -->
 

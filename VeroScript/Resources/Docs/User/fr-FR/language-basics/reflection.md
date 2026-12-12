@@ -109,6 +109,13 @@ Les informations sur la méthode fournissent :
 
 Après avoir choisi un descripteur, utilisez `field_info<T>.get<V>(objet)`, `set<V>(objet, valeur)`, `method_info<T>.invoke<R>(objet, arguments...)` ou `invoke_static<R>(arguments...)`. `V` et `R` sont explicites et doivent correspondre exactement au type du membre ; `R` peut être `void`. Les arguments sont évalués une seule fois dans l'ordre, puis vérifiés contre la signature fixe. Pour les surcharges, examinez `parameter_count()` et `parameter_type(i)`.
 
+```VeroScript
+field.set<int>(counter, 10);
+int before = field.get<int>(counter);
+int after = add.invoke<int>(counter, 5);
+int doubled = twice.invoke_static<int>(21);
+```
+
 Les champs d'instance publics du script et les méthodes publiques déclarées sur des classes ou interfaces du script sont exécutables. Une méthode abstraite d'interface est résolue vers l'implémentation du récepteur ; les méthodes d'interface publiques avec corps et les méthodes statiques publiques sont également prises en charge. L'appel virtuel conserve sa répartition dynamique et l'écriture d'un champ de structure modifie l'objet d'origine. Un descripteur invalide, forgé, périmé, étranger ou inaccessible échoue à l'exécution. Les membres privés ou protégés, les membres hôtes, les champs statiques, les constructeurs et destructeurs, les méthodes supprimées restent consultables mais non exécutables ici. Les AOT C++, Python et C# rejettent actuellement ces opérations à la compilation. Les paquets de bytecode des anciennes versions de développement ne sont pas pris en charge. Reconstruisez-les depuis les sources avec le compilateur actuel . Voir l'[exemple complet](../../../../Scripts/examples/reflection_executable.vs).
 
 `invoke` et `invoke_static` acceptent les paramètres et retours par référence. Passez explicitement `&value` ou `ref value` ; les types doivent correspondre exactement, et une référence modifiable ne peut pas cibler un stockage en lecture seule. Utilisez `invoke<int&>(receiver, ...)` ou `invoke<const int&>(receiver, ...)`, avec les mêmes types pour `invoke_static`. Les retours préservent l'alias et la qualification const ; une lecture par valeur déréférence le résultat. Le stockage utilise les cellules de référence gérées des appels ordinaires, sans copie simulant une réécriture. Tous les arguments sont vérifiés avant l'entrée dans la méthode ; les modifications précédant une exception suivent les règles des appels ordinaires.

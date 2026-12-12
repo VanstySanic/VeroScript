@@ -227,6 +227,28 @@ if(NOT VEROSCRIPT_INTEROP_STATIC)
 	install(FILES "$<TARGET_FILE:VeroScriptInterop>"
 		DESTINATION "${VEROSCRIPT_PYTHON_INSTALL_DIR}"
 		COMPONENT VeroScriptPython)
+	include("${VEROSCRIPT_MODULE_ROOT}/Resources/Tools/CMake/VeroScriptNativeVersion.cmake")
+	vs_read_native_version(_vs_python_native_version)
+	set(_vs_interop_header "${VEROSCRIPT_MODULE_ROOT}/VeroScriptInterop/Public/VeroScriptInterop.h")
+	file(READ "${_vs_interop_header}" _vs_interop_header_source)
+	string(REGEX MATCH "VS_INTEROP_ABI_VERSION[ \t]+UINT32_C\\((0x[0-9A-Fa-f]+)\\)" _vs_interop_abi_match "${_vs_interop_header_source}")
+	if(NOT _vs_interop_abi_match)
+		message(FATAL_ERROR "Cannot read VS_INTEROP_ABI_VERSION from ${_vs_interop_header}")
+	endif()
+	set(_vs_interop_abi_hex "${CMAKE_MATCH_1}")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_vs_interop_header}")
+	install(CODE "
+		set(_vs_interop_file \"$<TARGET_FILE:VeroScriptInterop>\")
+		file(SHA256 \"\${_vs_interop_file}\" _vs_interop_sha256)
+		if(IS_ABSOLUTE \"${VEROSCRIPT_PYTHON_INSTALL_DIR}\")
+			set(_vs_identity_dir \"\$ENV{DESTDIR}${VEROSCRIPT_PYTHON_INSTALL_DIR}\")
+		else()
+			set(_vs_identity_dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${VEROSCRIPT_PYTHON_INSTALL_DIR}\")
+		endif()
+		file(MAKE_DIRECTORY \"\${_vs_identity_dir}\")
+		file(WRITE \"\${_vs_identity_dir}/interop-identity.json\"
+			\"{\\n  \\\"schemaVersion\\\": 1,\\n  \\\"abiVersion\\\": \\\"${_vs_interop_abi_hex}\\\",\\n  \\\"nativeVersion\\\": \\\"${_vs_python_native_version}\\\",\\n  \\\"interopSha256\\\": \\\"\${_vs_interop_sha256}\\\"\\n}\\n\")
+	" COMPONENT VeroScriptPython)
 endif()
 
 if(TARGET VeroScriptApplication)

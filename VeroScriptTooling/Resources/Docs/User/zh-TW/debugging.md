@@ -186,6 +186,10 @@ CLI TCP 宿主預設服務一個用戶端工作階段。SDK 宿主可以使用 `
 
 設定中斷點後傳送 `configurationDone`，啟用偵錯。能力或識別碼不符時，回報要求遭拒，保留宿主選定的目標。用帶有 `terminateDebuggee: false` 的 `disconnect` 中斷偵錯工具連線，程式繼續由宿主管理。
 
+## 雙層 `const`、PC 作用域槽位與精確函式身分（`TOOL-02`）
+
+DAP 變數檢視直接接入 Core 精確函式身分、PC 作用域區域變數槽位與雙層 `const` 中繼資料：僅顯示目前指令位置活躍的區域變數，不可重繫結槽位與唯讀目標皆準確暴露 `presentationHint.attributes = ["readOnly"]`，且任何唯讀寫入嘗試均由除錯器一致拒絕。
+
 <!-- docs-navigation -->
 
 ---

@@ -10,6 +10,11 @@
 - [Schema formats and dialects](Reference/schema-formats.md)
 - [Diagnostics and localization](Reference/diagnostics.md)
 
+## Streaming reader contract & optional Schema build (0.6.1)
+
+- **Streaming `JsonReader` strictness (`JSON-01`)**: Public streaming `FReader` and script stream readers accept `Reject` and `ReportAll` duplicate-key policies and explicitly reject DOM-only `KeepFirst` and `KeepLast` before the first event (DOM parsing retains `Reject`, `KeepFirst`, and `KeepLast`). Token byte-budget checks (`TokenBytes`) also include the first byte of numbers (`TokenBytes = 0` rejects `"0"`).
+- **Optional Schema validation build (`JSON-02`)**: `VEROSCRIPT_JSON_BUILD_SCHEMA` defaults to `ON` (official `vs-json` packages and SDKs ship full Schema validation). Source/embedded builds may set `VEROSCRIPT_JSON_BUILD_SCHEMA=OFF` to omit Schema validation (`compile_schema` and its validator dependencies) while preserving JSON values, parsing, serialization, streaming, Pointer/Patch, C++/script mapping, and JSON Schema document generation (`TryMappingSchema` and `converter<T>::schema()`).
+
 <!-- docs-navigation -->
 
 ---

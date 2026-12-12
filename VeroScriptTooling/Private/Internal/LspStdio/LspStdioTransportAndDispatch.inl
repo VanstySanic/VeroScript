@@ -703,8 +703,10 @@
 				}
 				const auto* RoutedDocument = Method.rfind("textDocument/", 0) == 0 ? Params.Find("textDocument") : nullptr;
 				const auto* HierarchyItem = Method.rfind("typeHierarchy/", 0) == 0 ? Params.Find("item") : nullptr;
+				const auto* CodeActionData = Method == "codeAction/resolve" ? Params.Find("data") : nullptr;
 				const auto Uri = RoutedDocument ? RoutedDocument->GetString("uri") :
-				    HierarchyItem ? HierarchyItem->GetString("uri") : std::string{};
+				    HierarchyItem ? HierarchyItem->GetString("uri") :
+				    CodeActionData ? CodeActionData->GetString("uri") : std::string{};
 				const bool bClosingDocument = Method == "textDocument/didClose";
 				const bool bDocumentSync = !bIsRequest && (Method == "textDocument/didOpen" ||
 				    Method == "textDocument/didChange" || Method == "textDocument/didSave");

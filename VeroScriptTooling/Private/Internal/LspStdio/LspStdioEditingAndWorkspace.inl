@@ -226,6 +226,95 @@
 				WriteResponseResult(Id, FJson::Array(std::move(Highlights)));
 			}
 
+			bool TryGetOpenDocumentState(
+			    const std::string& Uri,
+			    std::int64_t& OutVersion,
+			    std::uint64_t& OutGeneration) const
+			{
+				const auto VersionIt = DocumentVersions.find(Uri);
+				const auto GenIt = DocumentOpenGenerations.find(Uri);
+				if (VersionIt == DocumentVersions.end() || GenIt == DocumentOpenGenerations.end())
+				{
+					return false;
+				}
+				OutVersion = VersionIt->second;
+				OutGeneration = GenIt->second;
+				return true;
+			}
+
+			static bool ReadDiskFileExact(const std::string& Path, std::string& OutContent)
+			{
+				if (Path.empty())
+				{
+					return false;
+				}
+				std::ifstream Input(PathUtil::FromUtf8(Path), std::ios::binary);
+				if (!Input)
+				{
+					return false;
+				}
+				std::ostringstream Buffer;
+				Buffer << Input.rdbuf();
+				if (!Input.good() && !Input.eof())
+				{
+					return false;
+				}
+				OutContent = Buffer.str();
+				return true;
+			}
+
+			static std::string ContentSha256Hex(const std::string_view Content)
+			{
+				std::string Hex;
+				VeroScript::ExecutionSupport::Sha256(
+				    reinterpret_cast<const std::uint8_t*>(Content.data()), Content.size(), Hex);
+				return Hex;
+			}
+
+			FJson MakeWorkspaceEditForSingleDocument(
+			    const std::string& Uri,
+			    FJson::FArray Edits,
+			    const std::optional<std::int64_t>& Version) const
+			{
+				if (bClientSupportsDocumentChanges)
+				{
+					FJson::FObject TextDocumentId;
+					TextDocumentId["uri"] = FJson::String(Uri);
+					TextDocumentId["version"] = Version
+					    ? FJson::Number(static_cast<double>(*Version))
+					    : FJson::Null();
+					FJson::FObject TextDocumentEdit;
+					TextDocumentEdit["textDocument"] = FJson::Object(std::move(TextDocumentId));
+					TextDocumentEdit["edits"] = FJson::Array(std::move(Edits));
+					return FJson::Object(
+					    {{"documentChanges", FJson::Array({FJson::Object(std::move(TextDocumentEdit))})}});
+				}
+				FJson::FObject Changes;
+				Changes[Uri] = FJson::Array(std::move(Edits));
+				return FJson::Object({{"changes", FJson::Object(std::move(Changes))}});
+			}
+
+			static FJson::FObject MakeCodeActionSnapshotData(
+			    const std::string& ActionName,
+			    const std::string& Uri,
+			    const bool bOpen,
+			    const std::int64_t Version,
+			    const std::uint64_t OpenGeneration,
+			    const std::string& SourceSha256)
+			{
+				FJson::FObject Data;
+				Data["veroscriptAction"] = FJson::String(ActionName);
+				Data["uri"] = FJson::String(Uri);
+				Data["isOpen"] = FJson::Bool(bOpen);
+				if (bOpen)
+				{
+					Data["version"] = FJson::Number(static_cast<double>(Version));
+					Data["openGeneration"] = FJson::Number(static_cast<double>(OpenGeneration));
+				}
+				Data["sourceSha256"] = FJson::String(SourceSha256);
+				return Data;
+			}
+
 			void HandleRename(const FJson& Id, const FJson& Params)
 			{
 				std::string Path;
@@ -259,10 +348,16 @@
 				struct FRenameDocument
 				{
 					std::string Uri;
+					std::string DiskPath;
 					std::string Source;
+					std::string SourceSha256;
+					bool bOpen = false;
+					std::int64_t Version = 0;
+					std::uint64_t OpenGeneration = 0;
 				};
 				std::unordered_map<std::string, FRenameDocument> Documents;
 				std::map<std::string, FJson::FArray> EditsByUri;
+				std::map<std::string, std::optional<std::int64_t>> VersionsByUri;
 				for (const FTextEdit& Edit : Result.Edits)
 				{
 					CheckAnalysisCancellation();
@@ -276,12 +371,38 @@
 							WriteResponseError(Id, -32602, "Rename target has no unambiguous current document URI.");
 							return;
 						}
-						if (IsGuiMarkupDocument(Edit.FileLabel) || IsGuiMarkupDocument(DocumentPath(Document.Uri)))
+						Document.DiskPath = DocumentPath(Document.Uri);
+						if (IsGuiMarkupDocument(Edit.FileLabel) || IsGuiMarkupDocument(Document.DiskPath))
 						{
 							WriteResponseError(Id, -32602, "Script rename cannot modify GUI markup.");
 							return;
 						}
-						Document.Source = Edit.FileLabel == Path ? std::move(EntrySource) : SourceForPath(Edit.FileLabel);
+						Document.bOpen = TryGetOpenDocumentState(
+						    Document.Uri, Document.Version, Document.OpenGeneration);
+						if (Document.bOpen)
+						{
+							Document.Source = Edit.FileLabel == Path
+							    ? EntrySource
+							    : SourceForPath(Edit.FileLabel);
+						}
+						else
+						{
+							std::string DiskSource;
+							if (ReadDiskFileExact(Document.DiskPath, DiskSource))
+							{
+								Document.Source = std::move(DiskSource);
+							}
+							else
+							{
+								Document.Source = Edit.FileLabel == Path
+								    ? EntrySource
+								    : SourceForPath(Edit.FileLabel);
+							}
+						}
+						Document.SourceSha256 = ContentSha256Hex(Document.Source);
+						VersionsByUri[Document.Uri] = Document.bOpen
+						    ? std::optional<std::int64_t>(Document.Version)
+						    : std::nullopt;
 						// Decline the entire rename if any target uses a newline that shifts AST positions.
 						if (HasBareCarriageReturn(Document.Source))
 						{
@@ -295,14 +416,63 @@
 					EditsByUri[Document.Uri].push_back(FJson::Object(std::move(TextEdit)));
 				}
 
-				FJson::FObject Changes;
-				for (auto& [Uri, Edits] : EditsByUri)
+				// Re-verify open document state and closed-file disk contents before returning edits.
+				for (const auto& [FileLabel, Document] : Documents)
 				{
-					Changes[Uri] = FJson::Array(std::move(Edits));
+					std::int64_t CurrentVersion = 0;
+					std::uint64_t CurrentGen = 0;
+					const bool bCurrentlyOpen = TryGetOpenDocumentState(
+					    Document.Uri, CurrentVersion, CurrentGen);
+					if (Document.bOpen)
+					{
+						if (!bCurrentlyOpen || CurrentVersion != Document.Version
+						    || CurrentGen != Document.OpenGeneration)
+						{
+							WriteResponseError(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+							return;
+						}
+					}
+					else
+					{
+						std::string CurrentDisk;
+						if (bCurrentlyOpen || !ReadDiskFileExact(Document.DiskPath, CurrentDisk)
+						    || ContentSha256Hex(CurrentDisk) != Document.SourceSha256)
+						{
+							WriteResponseError(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+							return;
+						}
+					}
 				}
 
 				FJson::FObject WorkspaceEdit;
-				WorkspaceEdit["changes"] = FJson::Object(std::move(Changes));
+				if (bClientSupportsDocumentChanges)
+				{
+					FJson::FArray DocumentChanges;
+					DocumentChanges.reserve(EditsByUri.size());
+					for (auto& [Uri, Edits] : EditsByUri)
+					{
+						FJson::FObject TextDocumentId;
+						TextDocumentId["uri"] = FJson::String(Uri);
+						const auto VerIt = VersionsByUri.find(Uri);
+						TextDocumentId["version"] = (VerIt != VersionsByUri.end() && VerIt->second)
+						    ? FJson::Number(static_cast<double>(*VerIt->second))
+						    : FJson::Null();
+						FJson::FObject TextDocumentEdit;
+						TextDocumentEdit["textDocument"] = FJson::Object(std::move(TextDocumentId));
+						TextDocumentEdit["edits"] = FJson::Array(std::move(Edits));
+						DocumentChanges.push_back(FJson::Object(std::move(TextDocumentEdit)));
+					}
+					WorkspaceEdit["documentChanges"] = FJson::Array(std::move(DocumentChanges));
+				}
+				else
+				{
+					FJson::FObject Changes;
+					for (auto& [Uri, Edits] : EditsByUri)
+					{
+						Changes[Uri] = FJson::Array(std::move(Edits));
+					}
+					WorkspaceEdit["changes"] = FJson::Object(std::move(Changes));
+				}
 				WriteResponseResult(Id, FJson::Object(std::move(WorkspaceEdit)));
 			}
 
@@ -569,8 +739,37 @@
 						}
 					}
 				}
-				const std::string Path = DocumentPath(TextDocument->GetString("uri"));
-				const std::string Source = SourceForPath(Path);
+				const std::string RequestUri = TextDocument->GetString("uri");
+				const std::string Path = DocumentPath(RequestUri);
+				std::string TargetUri = RequestUri;
+				if (TargetUri.empty())
+				{
+					if (const auto OpenIt = OpenDocumentUris.find(DocumentKey(Path));
+					    OpenIt != OpenDocumentUris.end())
+					{
+						TargetUri = OpenIt->second;
+					}
+					else
+					{
+						TargetUri = PathToUri(Path);
+					}
+				}
+				std::int64_t OpenVersion = 0;
+				std::uint64_t OpenGeneration = 0;
+				const bool bTargetOpen = TryGetOpenDocumentState(TargetUri, OpenVersion, OpenGeneration);
+				const std::optional<std::int64_t> TargetVersion = bTargetOpen
+				    ? std::optional<std::int64_t>(OpenVersion)
+				    : std::nullopt;
+				std::string Source;
+				if (bTargetOpen)
+				{
+					Source = SourceForPath(Path);
+				}
+				else if (!ReadDiskFileExact(Path, Source))
+				{
+					Source = SourceForPath(Path);
+				}
+				const std::string SourceSha256 = ContentSha256Hex(Source);
 				// Structural actions use Core coordinates, which count lines by LF.
 				if ((bOverrideRequested || bOrganizeImportsRequested) && HasBareCarriageReturn(Source))
 				{
@@ -578,14 +777,13 @@
 					bOrganizeImportsRequested = false;
 				}
 				FJson::FArray Actions;
-				const auto MakeFullDocumentEdit = [&Path, &Source](const std::string& NewText)
+				const auto MakeFullDocumentEdit = [&](const std::string& NewText)
 				{
 					FJson::FObject TextEdit;
 					TextEdit["range"] = FullDocumentRangeToJson(Source);
 					TextEdit["newText"] = FJson::String(NewText);
-					FJson::FObject Changes;
-					Changes[PathToUri(Path)] = FJson::Array({FJson::Object(std::move(TextEdit))});
-					return FJson::Object({{"changes", FJson::Object(std::move(Changes))}});
+					return MakeWorkspaceEditForSingleDocument(
+					    TargetUri, FJson::FArray({FJson::Object(std::move(TextEdit))}), TargetVersion);
 				};
 				if (bOverrideRequested)
 				{
@@ -624,8 +822,6 @@
 									FJson::FObject TextEdit;
 									TextEdit["range"] = RangeToJson(InsertRange, Source);
 									TextEdit["newText"] = FJson::String(std::move(NewText));
-									FJson::FObject Changes;
-									Changes[PathToUri(Path)] = FJson::Array({FJson::Object(std::move(TextEdit))});
 									FJson::FObject Action;
 									Action["title"] = FJson::String(
 									    Locale::TranslateId(Item.bImplementsInterfaceMember
@@ -633,7 +829,17 @@
 									            : "lsp.code_action.override_inherited_member",
 									        {Item.Detail}));
 									Action["kind"] = FJson::String("refactor.rewrite");
-									Action["edit"] = FJson::Object({{"changes", FJson::Object(std::move(Changes))}});
+									Action["edit"] = MakeWorkspaceEditForSingleDocument(
+									    TargetUri,
+									    FJson::FArray({FJson::Object(std::move(TextEdit))}),
+									    TargetVersion);
+									Action["data"] = FJson::Object(MakeCodeActionSnapshotData(
+									    "overrideMember",
+									    TargetUri,
+									    bTargetOpen,
+									    OpenVersion,
+									    OpenGeneration,
+									    SourceSha256));
 									Actions.push_back(FJson::Object(std::move(Action)));
 								}
 							}
@@ -650,8 +856,13 @@
 						    Locale::TranslateId("lsp.code_action.format_document"));
 						Action["kind"] = FJson::String("source.formatDocument");
 						Action["edit"] = MakeFullDocumentEdit(Format.FormattedSource);
-						Action["data"] = FJson::Object(
-						    {{"veroscriptAction", FJson::String("formatDocument")}});
+						Action["data"] = FJson::Object(MakeCodeActionSnapshotData(
+						    "formatDocument",
+						    TargetUri,
+						    bTargetOpen,
+						    OpenVersion,
+						    OpenGeneration,
+						    SourceSha256));
 						Actions.push_back(FJson::Object(std::move(Action)));
 					}
 				}
@@ -669,12 +880,26 @@
 						Action["title"] = FJson::String(
 						    Locale::TranslateId("lsp.code_action.remove_duplicate_imports"));
 						Action["kind"] = FJson::String("source.organizeImports");
-						FJson::FObject Changes;
-						Changes[PathToUri(Path)] = FJson::Array(std::move(Edits));
-						Action["edit"] = FJson::Object({{"changes", FJson::Object(std::move(Changes))}});
-						Action["data"] = FJson::Object(
-						    {{"veroscriptAction", FJson::String("removeDuplicateImports")}});
+						Action["edit"] = MakeWorkspaceEditForSingleDocument(
+						    TargetUri, std::move(Edits), TargetVersion);
+						Action["data"] = FJson::Object(MakeCodeActionSnapshotData(
+						    "removeDuplicateImports",
+						    TargetUri,
+						    bTargetOpen,
+						    OpenVersion,
+						    OpenGeneration,
+						    SourceSha256));
 						Actions.push_back(FJson::Object(std::move(Action)));
+					}
+				}
+				if (!bTargetOpen && !Actions.empty())
+				{
+					std::string CurrentDisk;
+					if (!ReadDiskFileExact(Path, CurrentDisk)
+					    || ContentSha256Hex(CurrentDisk) != SourceSha256)
+					{
+						WriteResponseError(Id, -32801, Locale::TranslateId("lsp.content_modified"));
+						return;
 					}
 				}
 				WriteResponseResult(Id, FJson::Array(std::move(Actions)));
@@ -682,8 +907,8 @@
 
 			void HandleCodeActionResolve(const FJson& Id, const FJson& Params)
 			{
-				// We return edits eagerly. Reject an action sent back with a GUI
-				// edit target, for example after its document language changed.
+				// Reject an action sent back with a GUI edit target, for example
+				// after its document language changed.
 				if (const auto* Edit = Params.Find("edit"))
 				{
 					const auto IsMarkupUri = [&](const std::string& Uri)
@@ -711,6 +936,65 @@
 							    IsMarkupUri(Change.GetString("newUri")))
 							{
 								WriteResponseError(Id, -32602, "Script code actions cannot modify GUI markup.");
+								return;
+							}
+							if (Document)
+							{
+								const std::string DocUri = Document->GetString("uri");
+								const FJson* const VersionNode = Document->Find("version");
+								if (VersionNode && std::holds_alternative<double>(VersionNode->Value))
+								{
+									const std::int64_t ExpectedVersion = Document->GetInt("version", -1);
+									std::int64_t CurrentVersion = 0;
+									std::uint64_t CurrentGeneration = 0;
+									if (!TryGetOpenDocumentState(DocUri, CurrentVersion, CurrentGeneration)
+									    || CurrentVersion != ExpectedVersion)
+									{
+										WriteResponseError(
+										    Id, -32801, Locale::TranslateId("lsp.content_modified"));
+										return;
+									}
+								}
+							}
+						}
+					}
+				}
+				if (const FJson* const Data = Params.Find("data"); Data && Data->ObjectPtr())
+				{
+					const std::string TargetUri = Data->GetString("uri");
+					const std::string ExpectedSha = Data->GetString("sourceSha256");
+					if (!TargetUri.empty() && !ExpectedSha.empty())
+					{
+						const bool bWasOpen = Data->GetBool("isOpen", false);
+						std::int64_t CurrentVersion = 0;
+						std::uint64_t CurrentGeneration = 0;
+						const bool bCurrentlyOpen = TryGetOpenDocumentState(
+						    TargetUri, CurrentVersion, CurrentGeneration);
+						const std::string TargetPath = DocumentPath(TargetUri);
+						if (bWasOpen)
+						{
+							const std::int64_t ExpectedVersion = Data->GetInt("version", -1);
+							const std::int64_t ExpectedGen = Data->GetInt("openGeneration", -1);
+							if (!bCurrentlyOpen
+							    || CurrentVersion != ExpectedVersion
+							    || ExpectedGen < 0
+							    || CurrentGeneration != static_cast<std::uint64_t>(ExpectedGen)
+							    || ContentSha256Hex(SourceForPath(TargetPath)) != ExpectedSha)
+							{
+								WriteResponseError(
+								    Id, -32801, Locale::TranslateId("lsp.content_modified"));
+								return;
+							}
+						}
+						else
+						{
+							std::string CurrentDisk;
+							if (bCurrentlyOpen
+							    || !ReadDiskFileExact(TargetPath, CurrentDisk)
+							    || ContentSha256Hex(CurrentDisk) != ExpectedSha)
+							{
+								WriteResponseError(
+								    Id, -32801, Locale::TranslateId("lsp.content_modified"));
 								return;
 							}
 						}

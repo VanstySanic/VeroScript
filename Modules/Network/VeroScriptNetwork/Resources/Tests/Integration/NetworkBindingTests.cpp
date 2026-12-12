@@ -790,7 +790,27 @@ VS::Network::operation op=VS::Network::resolve(c,"localhost",80,5000);
 op.on_complete([](VS::Network::operation completed)->void{});
 op.on_complete([](VS::Network::operation completed)->void{});return 0;})VS",
 		        "int main(){VS::Network::upgrade_source "
-		        "missing=nullptr;VS::WebSocket::accept_upgrade(missing,VS::WebSocket::make_options());return 0;}"})
+		        "missing=nullptr;VS::WebSocket::accept_upgrade(missing,VS::WebSocket::make_options());return 0;}",
+		        R"VS(int main(){
+VS::Network::context c=VS::Network::create_context(false);
+VS::Http::server_options o=VS::Http::make_server_options();
+o.set_backend("none");
+VS::Http::listen_with_options(c,"127.0.0.1",0,o);return 0;})VS",
+		        R"VS(int main(){
+VS::Network::context c=VS::Network::create_context(false);
+VS::Http::client_options o=VS::Http::make_client_options();
+o.set_backend("none");
+VS::Http::create_client_with_options(c,o);return 0;})VS",
+		        R"VS(int main(){
+VS::Network::context c=VS::Network::create_context(false);
+VS::Http::sse_options o=VS::Http::make_sse_options();
+o.set_backend("none");
+VS::Http::connect_sse_with_options(c,"http://127.0.0.1:1/",o);return 0;})VS",
+		        R"VS(int main(){
+VS::Network::context c=VS::Network::create_context(false);
+VS::WebSocket::options o=VS::WebSocket::make_options();
+o.set_backend("none");
+VS::WebSocket::listen_with_options(c,"127.0.0.1",0,o);return 0;})VS"})
 		{
 			auto NegativeCode = VeroScriptCompile::CompileSource(Negative, Root + "/network-null-argument.vs", Options);
 			if (!NegativeCode.bSuccess)
@@ -807,6 +827,79 @@ op.on_complete([](VS::Network::operation completed)->void{});return 0;})VS",
 				std::cerr << "Null network objects must fail as script errors\n";
 				return false;
 			}
+		}
+		const char* AutoBackendSource = R"VS(
+int main()
+{
+	VS::Network::context context = VS::Network::create_context(false);
+	VS::Http::server_options server_options = VS::Http::make_server_options();
+	server_options.set_backend("auto");
+	VS::Http::server http_server = VS::Http::listen_with_options(context, "127.0.0.1", 0, server_options);
+	VS::Http::operation http_accept = http_server.accept(5000);
+	VS::Http::client_options client_options = VS::Http::make_client_options();
+	client_options.set_backend("auto");
+	VS::Http::client http_client = VS::Http::create_client_with_options(context, client_options);
+	VS::Http::request req = VS::Http::create_request("GET", "http://127.0.0.1:" + to_string(http_server.port()) + "/auto");
+	VS::Http::operation http_sent = http_client.send(req);
+	if (http_accept.wait(5000) != 0) return 1;
+	VS::Http::exchange ex = http_accept.exchange();
+	VS::Http::operation replied = ex.reply(200, "auto-ok", 5000);
+	if (replied.wait(5000) != 0 || http_sent.wait(5000) != 0 || http_sent.response().body() != "auto-ok") return 2;
+
+	VS::Http::operation sse_accept = http_server.accept(5000);
+	VS::Http::sse_options sse_options = VS::Http::make_sse_options();
+	sse_options.set_backend("auto");
+	VS::Http::sse_client sse_client = VS::Http::connect_sse_with_options(context, "http://127.0.0.1:" + to_string(http_server.port()) + "/sse", sse_options);
+	if (sse_accept.wait(5000) != 0) return 3;
+	VS::Http::response_builder sse_resp = VS::Http::create_response(200, "");
+	sse_resp.set_header("Content-Type", "text/event-stream");
+	VS::Network::byte_pipe sse_pipe = VS::Network::create_byte_pipe(context, 64);
+	VS::Network::writable_stream sse_writer = sse_pipe.writer();
+	VS::Http::response_stream_operation sse_replied = sse_accept.exchange().reply_stream(sse_resp, sse_pipe.reader(), -1, 5000);
+	sse_writer.write("data: hi\n\n");
+	sse_writer.finish();
+	if (sse_replied.operation().wait(5000) != 0) return 4;
+	sse_client.close();
+
+	VS::Http::operation upgrade_accept = http_server.accept(5000);
+	VS::WebSocket::options ws_options = VS::WebSocket::make_options();
+	ws_options.set_backend("auto");
+	VS::WebSocket::operation upgrade_connect = VS::WebSocket::connect_with_options(context, "ws://127.0.0.1:" + to_string(http_server.port()) + "/ws", ws_options);
+	if (upgrade_accept.wait(5000) != 0) return 5;
+	VS::Network::upgrade_source source = upgrade_accept.exchange().prepare_upgrade();
+	VS::WebSocket::operation upgraded = VS::WebSocket::accept_upgrade(source, ws_options);
+	if (upgraded.wait(5000) != 0 || upgrade_connect.wait(5000) != 0) return 6;
+	upgraded.connection().close(1000, "ok", 5000).wait(5000);
+	upgrade_connect.connection().close(1000, "ok", 5000).wait(5000);
+	http_server.close();
+
+	VS::WebSocket::server ws_server = VS::WebSocket::listen_with_options(context, "127.0.0.1", 0, ws_options);
+	VS::WebSocket::operation ws_accept = ws_server.accept(5000);
+	VS::WebSocket::reconnect_policy policy = VS::WebSocket::make_reconnect_policy();
+	VS::WebSocket::reconnect_task retry_task = VS::WebSocket::connect_with_retry(context, "ws://127.0.0.1:" + to_string(ws_server.port()), ws_options, policy);
+	if (ws_accept.wait(5000) != 0 || retry_task.operation().wait(5000) != 0) return 7;
+	ws_accept.connection().close(1000, "ok", 5000).wait(5000);
+	retry_task.operation().connection().close(1000, "ok", 5000).wait(5000);
+	ws_server.close();
+	context.shutdown();
+	return 0;
+}
+)VS";
+		auto AutoCode = VeroScriptCompile::CompileSource(AutoBackendSource, Root + "/network-auto-backend.vs", Options);
+		if (!AutoCode.bSuccess)
+		{
+			std::cerr << AutoCode.Error.Location.Line << ':' << AutoCode.Error.Message << '\n';
+			return false;
+		}
+		std::ostringstream AutoOutput;
+		VeroScriptVm AutoVm(AutoOutput);
+		VeroScript::Test::Configure(AutoVm);
+		if (!ConfigureVm(AutoVm) || !AutoVm.SetModuleEnvironment(Environment, Error) ||
+		    !AutoVm.Execute(*AutoCode.Module, ERunMode::Script, {}) || AutoVm.GetProcessExitCode() != 0)
+		{
+			std::cerr << "Auto backend script failed: " << AutoVm.GetError().Location.Line << ':'
+			          << AutoVm.GetError().Message << " exit=" << AutoVm.GetProcessExitCode() << '\n';
+			return false;
 		}
 		const auto Network = PathUtil::FromUtf8(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
 		const auto ExampleBase = PathUtil::ToUtf8(FileRoot);

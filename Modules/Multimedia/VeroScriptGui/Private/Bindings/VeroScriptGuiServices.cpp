@@ -109,11 +109,71 @@ namespace VeroScript::Gui
 			return Found;
 		}
 
+		FNativeServiceCreateContext MakeServiceCreateContext(
+		    const std::shared_ptr<const FModuleEnvironment> &AssemblyEnvironment, const std::string_view Service)
+		{
+			FNativeServiceCreateContext Result;
+			if (!AssemblyEnvironment)
+			{
+				return Result;
+			}
+			const auto &Description = AssemblyEnvironment->GetDescription();
+			Result.Environment = Description.ServiceResources ? Description.ServiceResources : AssemblyEnvironment;
+			const auto Configured = Description.ServiceConfiguration.find(std::string(Service));
+			if (Configured != Description.ServiceConfiguration.end())
+			{
+				Result.Configuration = Configured->second;
+			}
+			return Result;
+		}
+
 		std::shared_ptr<FNativeServiceInstance> CreateService(const std::vector<FNativeServiceProviderDesc> &Providers,
 		    const char *Service, const std::string &Backend, const char *Contract, const char *Version,
-		    const FNativeServiceCreateContext &Context, std::string &Error)
+		    const std::shared_ptr<const FModuleEnvironment> &AssemblyEnvironment, std::string &Error)
 		{
-			auto Instance = CreateNativeService(Providers, Service, Backend, Contract, Version, Context, Error);
+			const auto *AssemblyDesc = AssemblyEnvironment ? &AssemblyEnvironment->GetDescription() : nullptr;
+			const auto Request = AssemblyDesc
+			    ? ResolveBackendSelection(Service, Backend, AssemblyDesc->SelectedBackends)
+			    : ResolveBackendSelection(Service, Backend);
+			const auto ServiceContext = MakeServiceCreateContext(AssemblyEnvironment, Service);
+			std::vector<std::string> Candidates;
+			for (const auto &Provider : Providers)
+			{
+				if (Provider.ServiceId == Service)
+				{
+					Candidates.push_back(Provider.BackendId);
+				}
+			}
+			std::shared_ptr<FNativeServiceInstance> Instance;
+			auto Selection = SelectServiceBackend(Service, Request, std::move(Candidates),
+			    [&](const std::string_view Id, std::string &Failure)
+			{
+				const auto *Found = FindNativeServiceProvider(Providers, Service, Id, Contract, Version, Failure);
+				if (!Found)
+				{
+					return false;
+				}
+				Instance = CreateNativeService(*Found, ServiceContext, Failure);
+				return Instance != nullptr;
+			}, ServiceContext.CheckCancelled);
+			if (Request == AutomaticBackend && AssemblyDesc)
+			{
+				const auto Found = AssemblyDesc->BackendDiagnostics.find(std::string(Service));
+				if (Found != AssemblyDesc->BackendDiagnostics.end())
+				{
+					Selection.Rejected.insert(Selection.Rejected.end(), Found->second.begin(), Found->second.end());
+					if (Selection.State == EBackendSelectionState::Unavailable)
+					{
+						for (const auto &Rejected : Found->second)
+						{
+							Selection.Error += "\n" + Rejected.BackendId + ": " + Rejected.Error;
+						}
+					}
+				}
+			}
+			Error = Selection.State == EBackendSelectionState::Disabled
+			    ? "service is disabled: " + std::string(Service)
+			    : Selection.Error;
 			if (!Instance)
 			{
 				Error = std::string(Error.find("contract mismatch") != std::string::npos
@@ -128,7 +188,8 @@ namespace VeroScript::Gui
 		// Weak entries keep live RmlUi contexts compatible without extending service/module lifetimes.
 		template <class T>
 		auto ResourceFactory(std::shared_ptr<const std::vector<FNativeServiceProviderDesc>> Providers,
-		    FNativeServiceCreateContext Context, const char *ServiceId, const char *ContractId, const char *Version)
+		    std::shared_ptr<const FModuleEnvironment> AssemblyEnvironment, const char *ServiceId,
+		    const char *ContractId, const char *Version)
 		{
 			struct FCache
 			{
@@ -136,10 +197,13 @@ namespace VeroScript::Gui
 				std::map<std::string, std::weak_ptr<T>> Instances;
 			};
 			auto Cache = std::make_shared<FCache>();
-			return [Providers = std::move(Providers), Context = std::move(Context), Cache, ServiceId, ContractId, Version](const std::string &Backend, std::string &Error) -> std::shared_ptr<T>
+			return [Providers = std::move(Providers), AssemblyEnvironment = std::move(AssemblyEnvironment), Cache,
+			           ServiceId, ContractId, Version](const std::string &Backend, std::string &Error) -> std::shared_ptr<T>
 			{
 				Error.clear();
-				const auto Request = ResolveBackendSelection(ServiceId, Backend, Context.Environment ? Context.Environment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
+				const auto Request = ResolveBackendSelection(ServiceId, Backend,
+				    AssemblyEnvironment ? AssemblyEnvironment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
+				const auto ServiceContext = MakeServiceCreateContext(AssemblyEnvironment, ServiceId);
 				{
 					std::lock_guard<std::mutex> Guard(Cache->Mutex);
 					const auto Cached = Cache->Instances.find(Request);
@@ -171,7 +235,7 @@ namespace VeroScript::Gui
 							if (Service) return true;
 						}
 					}
-					auto Instance = CreateNativeService(*Provider, Context, Failure);
+					auto Instance = CreateNativeService(*Provider, ServiceContext, Failure);
 					if (!Instance) return false;
 					auto *Pointer = static_cast<T *>(Instance->Get());
 					Service = std::shared_ptr<T>(std::move(Instance), Pointer);
@@ -188,7 +252,7 @@ namespace VeroScript::Gui
 						}
 					}
 					return true;
-				}, Context.CheckCancelled);
+				}, ServiceContext.CheckCancelled);
 				if (!Service)
 				{
 					Error = Selection.State == EBackendSelectionState::Disabled
@@ -280,17 +344,15 @@ namespace VeroScript::Gui
 	    std::shared_ptr<const FModuleEnvironment> Environment)
 	{
 		auto Shared = std::make_shared<const std::vector<FNativeServiceProviderDesc>>(std::move(Providers));
-		FNativeServiceCreateContext Context;
-		Context.Environment = std::move(Environment);
 		FApplicationFactories Result;
-		Result.DefaultBackend = [Context](const std::string_view Service)
+		Result.DefaultBackend = [Environment](const std::string_view Service)
 		{
-			return ResolveBackendSelection(Service, {}, Context.Environment ? Context.Environment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
+			return ResolveBackendSelection(Service, {}, Environment ? Environment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
 		};
-		Result.Platform = [Shared, Context](const auto &Backend, auto &Error) -> std::shared_ptr<Platform::IService>
+		Result.Platform = [Shared, Environment](const auto &Backend, auto &Error) -> std::shared_ptr<Platform::IService>
 		{
 			auto Instance = CreateService(*Shared, Platform::ServiceId, Backend,
-			    Platform::ContractId, Platform::ContractVersion, Context, Error);
+			    Platform::ContractId, Platform::ContractVersion, Environment, Error);
 			if (!Instance)
 			{
 				return {};
@@ -298,10 +360,10 @@ namespace VeroScript::Gui
 			auto *Service = static_cast<Platform::IService *>(Instance->Get());
 			return std::shared_ptr<Platform::IService>(std::move(Instance), Service);
 		};
-		Result.Graphics = [Shared, Context](const auto &Backend, auto &Error) -> std::shared_ptr<Graphics::IService>
+		Result.Graphics = [Shared, Environment](const auto &Backend, auto &Error) -> std::shared_ptr<Graphics::IService>
 		{
 			auto Instance = CreateService(*Shared, Graphics::ServiceId, Backend,
-			    Graphics::ContractId, Graphics::ContractVersion, Context, Error);
+			    Graphics::ContractId, Graphics::ContractVersion, Environment, Error);
 			if (!Instance)
 			{
 				return {};
@@ -315,10 +377,10 @@ namespace VeroScript::Gui
 			return Item.ServiceId == Image::ServiceId;
 		}))
 		{
-			Result.Image = [Shared, Context](const auto &Backend, auto &Error) -> std::shared_ptr<Image::IService>
+			Result.Image = [Shared, Environment](const auto &Backend, auto &Error) -> std::shared_ptr<Image::IService>
 			{
 				auto Instance = CreateService(*Shared, Image::ServiceId, Backend,
-				    Image::ContractId, Image::ContractVersion, Context, Error);
+				    Image::ContractId, Image::ContractVersion, Environment, Error);
 				if (!Instance)
 				{
 					return {};
@@ -333,7 +395,7 @@ namespace VeroScript::Gui
 			return Item.ServiceId == Font::ServiceId;
 		}))
 		{
-			Result.Font = ResourceFactory<Font::IService>(Shared, Context, Font::ServiceId,
+			Result.Font = ResourceFactory<Font::IService>(Shared, Environment, Font::ServiceId,
 			    Font::ContractId, Font::ContractVersion);
 		}
 		if (std::any_of(Shared->begin(), Shared->end(),
@@ -342,10 +404,10 @@ namespace VeroScript::Gui
 			return Item.ServiceId == Font::TextLayoutServiceId;
 		}))
 		{
-			Result.TextLayout = ResourceFactory<Font::ITextLayoutService>(Shared, Context, Font::TextLayoutServiceId,
+			Result.TextLayout = ResourceFactory<Font::ITextLayoutService>(Shared, Environment, Font::TextLayoutServiceId,
 			    Font::TextLayoutContractId, Font::TextLayoutContractVersion);
 		}
-		Result.Gui = [Shared, Context](const auto &Backend, const FBackendOptions &Input,
+		Result.Gui = [Shared, Environment](const auto &Backend, const FBackendOptions &Input,
 		                 auto &Error) -> std::unique_ptr<IBackendContext>
 		{
 			std::vector<std::string> Candidates;
@@ -357,7 +419,8 @@ namespace VeroScript::Gui
 				}
 			}
 			std::unique_ptr<IBackendContext> Created;
-			const auto Request = ResolveBackendSelection(ServiceId, Backend, Context.Environment ? Context.Environment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
+			const auto Request = ResolveBackendSelection(ServiceId, Backend, Environment ? Environment->GetDescription().SelectedBackends : std::map<std::string, std::string>{});
+			const auto ServiceContext = MakeServiceCreateContext(Environment, ServiceId);
 			const auto Selection = SelectServiceBackend(ServiceId, Request, std::move(Candidates),
 			    [&](const std::string_view Id, std::string &Failure)
 			{
@@ -367,10 +430,13 @@ namespace VeroScript::Gui
 					return false;
 				}
 				auto Options = Input;
-				Options.ReadResource = MakeGuiResourceReader(Context.Environment);
-				Created = CreateRegisteredGuiBackend(*Provider, std::move(Options), Context, Failure);
+				if (!Options.ReadResource)
+				{
+					Options.ReadResource = MakeGuiResourceReader(ServiceContext.Environment);
+				}
+				Created = CreateRegisteredGuiBackend(*Provider, std::move(Options), ServiceContext, Failure);
 				return Created != nullptr;
-			}, Context.CheckCancelled);
+			}, ServiceContext.CheckCancelled);
 			Error = Selection.State == EBackendSelectionState::Disabled ? "gui.provider_unavailable: gui/none"
 			    : Created                                               ? std::string{}
 			                                                            : "gui.provider_unavailable: " + Selection.Error;

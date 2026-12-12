@@ -154,7 +154,7 @@ Windows／Linux 驗證不保證 macOS、Android、iOS 或瀏覽器執行；各�
 
 ## 命令與宿主接入
 
-在已啟用 `vs-gui` 的專案中使用相符的 Runtime。可用的 GUI 命令為 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限。
+在已啟用 `vs-gui` 的專案中使用相符的 Runtime。可用的 GUI 命令為 `gui-check INPUT`、`gui-compile INPUT --output app.vsapp` 和 `gui-preview INPUT [--frames N] [--inspect] [-- SCRIPT_ARGS]`。檢查與編譯不執行初始化，也不建立 UI 服務。`--frames N` 僅限制自動產生的 ML 預覽迴圈；VS 入口自行控制執行期限。
 
 模組參數 `--platform-backend`、`--graphics-backend`、`--gui-backend` 位於命令或指令碼前，亦適用於一般 VS 應用程式。指令碼明確設定優先於本次呼叫／環境設定；空值表示繼承，`auto` 由工廠選擇可用提供者，`none` 停用服務。停用視窗、GUI 或啟用繪製時所需的圖形服務會報錯。原生宿主未為該服務提供預設選擇時，仍以 sdl3／sdl3／rmlui 作為一般回退。執行後端 `--backend` 繼續用於 VM／JIT。
 
@@ -248,7 +248,7 @@ ScrollWidth/Height 表示不含 Padding 的內容範圍，減去內容視口尺�
 
 ## 新增佈局、輸入與浮層
 
-Grid 使用等寬列，Columns 為 int64（1–4096），Gap 控制行列間距；行高依最高子項，Collapsed 不佔格。子項寬度由 Grid 決定，不提供跨格或 CSS Grid 軌道。Wrap 預設橫向換行；縱向換列使用 Layout=Vertical 並限制 Height。Splitter 最多兩個普通子項（浮層不計），Value 為扣除 DividerSize 後第一區域比例。Minimum/Maximum 必須在 [0,1]，Step 預設 0.01，DividerSize 預設 6；Vertical 切換上下分割。拖曳與鍵盤發出 ValueChanged(Splitter,double)，ReadOnly 禁止修改。
+Grid 使用等寬列，Columns 為 int64（1–4096），Gap 控制行列間距；行高依最高子項，Collapsed 不佔格。子項寬度由 Grid 決定；除等寬列（`Columns`）外，0.6.1 亦支援響應式軌道與跨格（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`breakpoints`、`ColumnSpan`/`RowSpan`）。Wrap 預設橫向換行；縱向換列使用 Layout=Vertical 並限制 Height。Splitter 最多兩個普通子項（浮層不計），Value 為扣除 DividerSize 後第一區域比例。Minimum/Maximum 必須在 [0,1]，Step 預設 0.01，DividerSize 預設 6；Vertical 切換上下分割。拖曳與鍵盤發出 ValueChanged(Splitter,double)，ReadOnly 禁止修改。
 
 RadioGroup.SelectedKey 管理最近組內非空且唯一的 RadioButton.Key；巢狀組獨立。未匹配時不選取。RadioButton 提供 IsChecked/Select/Focus 與 Selected(RadioButton)；組發出 SelectionChanged(RadioGroup,string)。方向鍵循環選擇，Space/Enter 與指標可啟用。綁定保留 Getter 並回報候選值，程式設定不發出使用者事件。
 
@@ -360,13 +360,13 @@ Menu／MenuItem 支援巢狀子選單、Command、Checkable／Checked、Invoked�
 
 Popup 預設非模態，Placement=below／right／center，MatchAnchorWidth 可選，DismissOnEscape 控制 Escape。GetDismissReason 為 escape／outside／空字串。Dialog 預設 Modal=true、置中、DismissOnOutside=false；Show／Close(result) 和 Closed(Dialog,string) 使用現有迴圈。它攔截背景輸入、限制 Tab 焦點並恢復先前有效焦點，不建立巢狀迴圈；Open 繫結保留來源，後續同步恢復模型值。
 
-Builder 用 OnXxx，實例用 AddXxx。組合元件的 SetChildren 指向使用者內容；GetChildren／父級查詢保留實際樹，GetContentChildren 讀取內容子項。結構變更在 getter／更新鉤子之外執行，或透過 Context.Post。Grid 仍為等寬；表格獨立列寬用 TableColumn。參見[範例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml)、[CSS](../../../../Examples/CompositeControls/page.vswcss)。
+Builder 用 OnXxx，實例用 AddXxx。組合元件的 SetChildren 指向使用者內容；GetChildren／父級查詢保留實際樹，GetContentChildren 讀取內容子項。結構變更在 getter／更新鉤子之外執行，或透過 Context.Post。Grid 預設以 `Columns` 提供等寬列，並在 0.6.1 支援響應式軌道與跨格（`FGridTrack`、`FGridBreakpoint`、`column-tracks`/`row-tracks`、`ColumnSpan`/`RowSpan`）；表格獨立列寬用 TableColumn。參見[範例](../../../../Examples/CompositeControls/main.vs)、[ML](../../../../Examples/CompositeControls/page.vswml)、[CSS](../../../../Examples/CompositeControls/page.vswcss)。
 
 `MenuItem.IsActuallyChecked()` 讀取目前勾選候選狀態；連續請求依候選值切換，下次同步恢復已繫結的 Checked 模型。Dialog 的 Closed 使用 OpenChanged 回呼前的結果快照，回呼重新開啟也不覆寫該次關閉結果。
 
 資料清單和表格支援自動定高虛擬化：`ListView.SetVirtualItems(labels,rowHeight=28,overscan=2)`、`TableView.SetVirtualRows(rows,rowHeight=28,overscan=2)` 只建立及重用可視區域附近的列。`SetVirtualItemText(index,text)`、`SetCellText(key,column,text)` 可修改離屏資料。自訂列使用 `SetVirtualSource(keys,rowHeight,factory,overscan=2)`；工廠接收 `(string key, CollectionItem recycled)`，回傳該列或尚未掛載的新列，表格要求 TableRow。重用時必須重設舊鍵對應的狀態。`RefreshVirtualItems()` 重新綁定可見列；`SetVirtualOrder(keys)` 以完整鍵序列調整順序。內建虛擬表格保留穩定文字排序；自訂來源自行回應 ColumnClicked 並提供順序。
 
-`GetItemCount()` 計算邏輯列數；`GetItems()`、`GetRealizedItemCount()`、`FindItem()` 只反映已實例化的列。選取保留邏輯鍵，`ScrollToItem(key)` 可顯示離屏列；擁有焦點、按下狀態或指標捕獲的列暫不回收。實例化在 Context.Update 的安全延後階段執行，版面配置階段才發現的變更於下次更新處理。列採固定邊框盒高度並裁切內容，自訂內距須符合此高度。鍵須非空且唯一，overscan 為 0..256，總高度上限為 16,777,216 邏輯像素。工廠或 getter 中不可替換、排序來源。工廠錯誤向上傳播，後續更新可重試；視圖負責釋放回傳的列。原有手寫子元件、SetItems、SetRows 保留原生命週期；暫不包含變高列與樹虛擬化。
+`GetItemCount()` 計算邏輯列數；`GetItems()`、`GetRealizedItemCount()`、`FindItem()` 只反映已實例化的列。選取保留邏輯鍵，`ScrollToItem(key)` 可顯示離屏列；擁有焦點、按下狀態或指標捕獲的列暫不回收。實例化在 Context.Update 的安全延後階段執行，版面配置階段才發現的變更於下次更新處理。列採固定邊框盒高度並裁切內容，自訂內距須符合此高度。鍵須非空且唯一，overscan 為 0..256，總高度上限為 16,777,216 邏輯像素。工廠或 getter 中不可替換、排序來源。工廠錯誤向上傳播，後續更新可重試；視圖負責釋放回傳的列。原有手寫子元件、SetItems、SetRows 保留原生命週期；同時支援不定高虛擬列與 `TreeView` 虛擬化（`SetVirtualTree`）。
 
 首次版面配置前呼叫 ScrollToItem，會在實際視口可用後校正定位；隨後明確設定的捲動位置優先。
 
@@ -380,13 +380,19 @@ Builder 用 OnXxx，實例用 AddXxx。組合元件的 SetChildren 指向使用�
 
 取代主題、框架服務、指標服務或文字輸入服務時，不應在其觸發的回呼中修改 Context 設定；同一 Context 的遞迴設定會被拒絕。透過 `Post` 將後續工作安排到擁有者執行緒。
 
-## 桌面互動、多選與資源快照切換（0.5.1）
+## 桌面互動、控制項體系、多視窗與擴充能力（0.6.1）
 
-- **桌面檔案拖放與原生檔案對話框**：Platform、SDL3 與 GUI 支援多檔案桌面拖放（可選邏輯座標、視窗層級回退、模態作用域隔離及獨立文字拖放），並提供非同步關聯父視窗的開啟／儲存／選擇資料夾原生檔案對話框。
-- **命令、快速鍵、右鍵選單與焦點順序**：視窗內命令與快速鍵遵循按鍵消費、使用中 IME 組合與模態作用域；控制項支援右鍵與鍵盤快顯選單、表單標籤（`LabelFor`／`SetLabelTarget`）、局部 `TabIndex` 順序，以及模態 `Dialog` 初始焦點與預設／取消動作。
-- **虛擬化多選模型**：`ListView`、`TableView` 與 `TreeView` 共用虛擬化多選模型，行重複使用時保留邏輯鍵選取狀態。
-- **Unicode 17.0.0 擴展字素簇編輯**：`TextBox` 與 `TextArea` 依 Unicode 17.0.0 UAX #29 擴展字素簇（與 SheenBidi 3.0.0 對齊）執行游標導覽與編輯，同時維持 `Select(start, end)` 的邏輯碼點區間語意。
-- **原子資源快照切換**：`FContext::SwitchResourceSnapshot` 原子驗證並切換資源快照，失敗時乾淨回復。
+- **公開入口、資源快照與平台服務（`GUI-01..06`、`PLAT-01..12`）**：
+  - **C++ 與宿主**：`FContext::SwitchResourceSnapshot` 與 `FContext::SwitchResourceSnapshotAtomic` 在提交前預驗證必需資源與樣式表取代，失敗時完整回復，支援零腳本重編的外置 `.vswcss` 熱重載（`GUI-27`）。`FContext::SetFileDialogServices` 依提供者代次、視窗 ID、對話方塊類型與 `RequestId` 路由非同步檔案對話方塊。`MakeRegisteredServiceFactories` 透傳 `ServiceConfiguration`/`ServiceResources` 並遵守 `ReadResource` 優先權。`FContext::RegisterCommand` 嚴格管理命令回呼生命週期，過期弱 `Scope` 不會退化為視窗全域作用域。
+  - **腳本（`VS::Gui`）**：`Context::ShowFileDialog(FileDialogOptions, callback)` 交付 `FileDialogResult`；控制項接收多檔案 `DropFiles`。`Context` 亦公開 `RegisterCommand`、`UnregisterCommand`、`ExecuteCommand`、`OpenContextMenu`、`GetContextMenuTarget` 及桌面服務方法（`HasClipboardFormat`、`SetClipboardFiles`/`GetClipboardFiles`、`GetWindowState`、`MaximizeWindow`、`RestoreWindow`、`SetWindowFullscreen`、`GetDisplayScale`、`GetSystemTheme`、`IsReducedMotionEnabled`/`IsHighContrastEnabled`、`OpenLocalFile`、`RevealLocalFile`、`GetSupportedPrintFormats`、`PrintFile`、`ShowNotification`、`DismissNotification`、`StartFileDragOut`、`CaptureInspectorSnapshotJson`）。
+- **已驗證多選、焦點、動畫與表單控制項（`GUI-07..12`）**：
+  - `ListView`、`TableView` 與 `TreeView` 皆已接通並驗證基於 `FMultiSelectionModel` 的虛擬化多選（`SelectionMode`、`SelectedKeys`、`GetActualSelectedKeys()`、`SelectedKeysChanged`），同時維持單選 `SelectedKey` 相容。
+  - 支援 `label-for`（`LabelFor`）、局部 `tab-index`（`TabIndex`）、模態 `initial-focus`/`default-action`/`cancel-action`、`ResolveDescription`、鍵盤焦點 `ToolTip`（`OpenOnFocus`）、三態 `CheckBox`（`ThreeState`、`Indeterminate`、`IndeterminateChanged`）、不確定態 `ProgressBar`、可搜尋 `ComboBox`（`Searchable`）、`FormField`，以及動畫 `OnComplete`（`Completed`/`Cancelled`/`Replaced`）。
+- **表格、虛擬化、響應式網格、手勢與工作台（`GUI-13..21`）**：
+  - `TableView` 新增欄寬調整/重排、儲存格行內編輯（`Editable`、`TableCellEditEvent`）、型別化排序、篩選（`SetFilterText`、`SetRowFilter`、`ClearFilter`、`GetFilteredRowCount`）、分組（`GroupBy`、`TableGroupHeader`）與固定欄（`Pinned`、`PinColumn`、`IsColumnPinned`、`GetPinnedColumns`）。
+  - 支援不定高虛擬列、`TreeView` 虛擬化（`SetVirtualTree`、`VirtualTreeNode`、`VirtualTreeData`）、宣告式 ML 集合入口（`bind:items`、`item-template`、`row-height`、`overscan`）、響應式表單 `Grid`（`FGridTrack`、`FGridBreakpoint`、`ColumnSpan`/`RowSpan`）、具逆變換命中測試的 2D `FTransform2D` 動畫、`ImagePreview` 觸控捏合/雙指旋轉（`PinchGesture`）、宣告式 VSWCSS `transition`（`FStyleTransition`）、`DatePicker`/`TimePicker`/`ColorPicker`/`RichText`（`TextSpan`），以及 `ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`（`SerializeLayout`/`RestoreLayout`）。
+- **多視窗、拖放、無障礙、工具鏈、影像與擴充（`GUI-22..29`、`PLAT-03/05`、`IMG-01/02`）**：
+  - 多視窗 `Gui::FApplication`（`CreateWindow`、`CloseWindow`、`GetContext(windowId)`、`GetWindowCount`、`CreateTrayIcon`）、視窗內指標/鍵盤拖放（`FInWindowDragDropSession`、`MoveItemByKey`）、跨視窗面板遷移（`FCrossWindowPanelMigrator`）、無障礙語意快照（`CaptureAccessibilitySnapshot`/`PerformAccessibilityAction`）與 Win64 COM UIA 橋接（`FWin32UiaBridge`，非 Windows 回傳 `gui.uia_unavailable`）、唯讀檢查器快照（`gui-preview --inspect`、`FInspectorSnapshot`）、確定性回歸錄製/重播（`FGuiRecorder`/`FGuiReplayer`）、動態 `vs-gui-*` 擴充橋接（`VeroScriptGuiExtensionBridge.h`）、共享外部紋理繪製（`FExternalTextureSurface`、`FPaintContext::DrawTexture`）、休眠迴圈喚醒（`FContext::SetWakeupCallback`）、宿主靜態 SVG 解碼（`IMG-01`）、動畫 GIF 播放時鐘（`FAnimatedImagePlayer`、`IMG-02`）及 Unicode 17.0.0 UAX #29 O(1) 字素簇編輯（`FONT-01`）。
 
 <!-- docs-navigation -->
 

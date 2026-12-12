@@ -152,6 +152,57 @@ class FoundationInstallableTests(unittest.TestCase):
 			with self.assertRaisesRegex(ValueError, 'escapes'):
 				shared_files(sdk)
 
+	def test_cef_installable_supports_both_stub_and_full_sdk_runtime(self):
+		from veroscript_foundation import payload_id
+		with tempfile.TemporaryDirectory() as temporary:
+			repo = Path(temporary)
+			context = {'os': 'linux', 'arch': 'x64', 'environment': 'desktop', 'core': '0.6.1',
+					   'coreBuild': 'b' * 64, 'abis': {'native-extension': 'matched-extension'}}
+			def pack(command, *, check):
+				stage = Path(command[3])
+				output = Path(command[4].removeprefix('--output='))
+				output.parent.mkdir(parents=True, exist_ok=True)
+				with zipfile.ZipFile(output, 'w') as archive:
+					for path in stage.rglob('*'):
+						if path.is_file():
+							archive.write(path, path.relative_to(stage).as_posix())
+			for full_sdk in (False, True):
+				with self.subTest(full_sdk=full_sdk):
+					sdk = repo / f'cef-sdk-{full_sdk}'
+					(sdk / 'licenses/CEF').mkdir(parents=True)
+					(sdk / 'LICENSE').write_bytes(b'MIT')
+					(sdk / 'licenses/CEF/NOTICE.txt').write_bytes(b'CEF notice')
+					if full_sdk:
+						(sdk / 'bin/locales').mkdir(parents=True)
+						(sdk / 'bin/VeroScriptCefHelper').write_bytes(elf())
+						(sdk / 'bin/libcef.so').write_bytes(elf())
+						(sdk / 'bin/icudtl.dat').write_bytes(b'icu')
+						(sdk / 'bin/resources.pak').write_bytes(b'pak')
+						(sdk / 'bin/v8_context_snapshot.bin').write_bytes(b'v8')
+						(sdk / 'bin/locales/en-US.pak').write_bytes(b'en')
+					meta = {'schemaVersion': 1, 'business': 'CEF', 'name': 'vs-cef', 'version': '0.6.1',
+							'target': 'linux-x64', 'profile': 'native-sdk', 'dependencies': {},
+							'dependencyBuildIds': {}, 'payloadFiles': {'LICENSE': digest(sdk / 'LICENSE'),
+							'licenses/CEF/NOTICE.txt': digest(sdk / 'licenses/CEF/NOTICE.txt')}}
+					meta['payloadId'] = payload_id(meta)
+					(sdk / 'veroscript-module.json').write_text(json.dumps(meta), encoding='utf-8')
+					out = repo / f'out-{full_sdk}'
+					with patch('veroscript_foundation_packages.subprocess.check_output', return_value=json.dumps(context)), \
+							patch('veroscript_foundation_packages.subprocess.run', side_effect=pack):
+						create_installable_foundation(repo, {'CEF': sdk}, out, {'CEF': '0.6.1'}, 'linux-x64', repo / 'tool')
+					vspkg = out / 'modules/vs-cef-0.6.1-linux-x64.vspkg'
+					entries = archive_entries(vspkg)
+					verify_installable_foundation(entries, 'CEF', '0.6.1', 'linux-x64')
+					if full_sdk:
+						for expected in ('bin/VeroScriptCefHelper', 'bin/libcef.so', 'bin/icudtl.dat',
+										 'bin/resources.pak', 'bin/v8_context_snapshot.bin', 'bin/locales/en-US.pak'):
+							self.assertIn(expected, entries)
+						missing_helper = {k: v for k, v in entries.items() if k != 'bin/VeroScriptCefHelper'}
+						with self.assertRaisesRegex(ValueError, 'requires bin/VeroScriptCefHelper'):
+							verify_installable_foundation(missing_helper, 'CEF', '0.6.1', 'linux-x64')
+					else:
+						self.assertNotIn('bin/VeroScriptCefHelper', entries)
+
 
 if __name__ == '__main__':
 	unittest.main()

@@ -652,6 +652,165 @@ namespace
 			}
 		)", "deleted");
 	}
+
+	void TestCompleteCfgExceptionFinallyAndGoto()
+	{
+		// CORE-01: overloaded binary operator+ throw edge must not bypass definite assignment.
+		ExpectCompileError("overloaded-binary-plus-throw-edge", R"(
+			struct X {
+				int operator+(X other) { throw 4; }
+			};
+			void main() {
+				X a();
+				X b();
+				int x;
+				try {
+					int ignored = a + b;
+					x = 9;
+				} catch (int _) {}
+				print(x);
+			}
+		)", "use of unassigned local variable 'x'");
+
+		// CORE-01: overloaded unary operator- throw edge must not bypass definite assignment.
+		ExpectCompileError("overloaded-unary-minus-throw-edge", R"(
+			struct X {
+				int operator-() { throw 4; }
+			};
+			void main() {
+				X a();
+				int x;
+				try {
+					int ignored = -a;
+					x = 9;
+				} catch (int _) {}
+				print(x);
+			}
+		)", "use of unassigned local variable 'x'");
+
+		// CORE-01: built-in non-throwing int arithmetic must not produce false-positive throw edges.
+		ExpectRun("builtin-int-arithmetic-no-false-throw", R"(
+			void main() {
+				int a = 3;
+				int b = 4;
+				int x;
+				try {
+					int c = -a + b;
+					x = c + 41;
+				} catch (int _) {}
+				print(x);
+			}
+		)", "42\n");
+
+		// CORE-01: typed catch dispatch order separates disjoint known throw types.
+		ExpectRun("typed-catch-disjoint-known-types", R"(
+			int f(bool failInt) {
+				int x;
+				try {
+					if (failInt) { throw 1; }
+					x = 42;
+					throw "ok";
+				} catch (string s) {
+					print(x);
+					return 0;
+				} catch (int e) {
+					return 0;
+				}
+			}
+			void main() {
+				print(f(false));
+			}
+		)", "42\n0\n");
+
+		// CORE-01: unknown throw type from function call conservatively joins into typed catch.
+		ExpectCompileError("unknown-throw-type-conservative-catch", R"(
+			void mightThrow() { throw "oops"; }
+			void main() {
+				int x;
+				try {
+					mightThrow();
+					x = 42;
+				} catch (string s) {
+					print(x);
+				}
+			}
+		)", "use of unassigned local variable 'x'");
+
+		// CORE-01: nested try/finally with return propagates inner finally assignment to outer finally.
+		ExpectRun("nested-return-finally-assignment", R"(
+			int f() {
+				int x;
+				try {
+					try { return 1; }
+					finally { x = 42; }
+				} finally { print(x); }
+				return 0;
+			}
+			void main() { print(f()); }
+		)", "42\n1\n");
+
+		// CORE-01: inner try/catch without finally must not block outer try/finally for break/continue.
+		ExpectRun("through-nested-catch-break-and-continue", R"(
+			void main() {
+				int x;
+				while (true) {
+					try {
+						try { break; } catch (int _) {}
+					} finally { x = 42; }
+				}
+				print(x);
+			}
+		)", "42\n");
+
+		// CORE-01: throw inside finally replaces pending return and propagates to outer catch.
+		ExpectRun("finally-throw-replaces-return", R"(
+			int f() {
+				int x;
+				try {
+					try { return 1; }
+					finally { x = 42; throw "boom"; }
+				} catch (string s) {
+					return x;
+				}
+			}
+			void main() { print(f()); }
+		)", "42\n");
+
+		// CORE-01: 64, 65, and 72-level backward goto chains must converge completely.
+		auto MakeReverseGotoChain = [](const int Depth, const bool bAssignBeforeJump) -> std::string
+		{
+			std::ostringstream Src;
+			Src << "void main() {\n";
+			Src << "  int x;\n";
+			if (bAssignBeforeJump)
+			{
+				Src << "  x = 42;\n";
+			}
+			Src << "  goto L0;\n";
+			Src << "  L" << Depth << ": print(x); return;\n";
+			for (int I = Depth - 1; I >= 0; --I)
+			{
+				Src << "  L" << I << ": goto L" << (I + 1) << ";\n";
+			}
+			Src << "}\n";
+			return Src.str();
+		};
+		ExpectCompileError("reverse-goto-chain-64-unassigned", MakeReverseGotoChain(64, false), "use of unassigned local variable 'x'");
+		ExpectCompileError("reverse-goto-chain-65-unassigned", MakeReverseGotoChain(65, false), "use of unassigned local variable 'x'");
+		ExpectCompileError("reverse-goto-chain-72-unassigned", MakeReverseGotoChain(72, false), "use of unassigned local variable 'x'");
+		ExpectRun("reverse-goto-chain-72-assigned", MakeReverseGotoChain(72, true), "42\n");
+
+		// CORE-01: deep nested finally (17 levels) must deduplicate identical input states cleanly.
+		{
+			std::ostringstream Src;
+			Src << "void main() { int x; ";
+			for (int I = 0; I < 17; ++I) { Src << "try { "; }
+			Src << "x = 7; ";
+			for (int I = 0; I < 17; ++I) { Src << "} finally { int t" << I << " = " << I << "; } "; }
+			Src << "print(x); }\n";
+			ExpectRun("deep-nested-finally-17", Src.str(), "7\n");
+		}
+	}
 }
 
 int main()
@@ -661,5 +820,6 @@ int main()
 	TestControlFlowAndBranches();
 	TestConstantBranches();
 	TestStructFirstAssignmentSemantics();
+	TestCompleteCfgExceptionFinallyAndGoto();
 	return Failures == 0 ? 0 : 1;
 }

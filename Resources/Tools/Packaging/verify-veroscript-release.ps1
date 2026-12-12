@@ -13,6 +13,9 @@ param(
 	[string]$SigningCertificateThumbprint = $env:VEROSCRIPT_SIGNING_CERTIFICATE_THUMBPRINT,
 	[hashtable]$SignedBusinessVersions = @{},
 	[switch]$RequireComplete,
+	[string[]]$RequireBusiness = @(),
+	[switch]$RequireAllOptional,
+	[switch]$RequireQualified,
 	[switch]$CheckSource
 )
 $ErrorActionPreference = 'Stop'
@@ -58,6 +61,21 @@ if ($Collection -or $PSBoundParameters.ContainsKey('Target'))
 if ($RequireComplete)
 {
 	$AuditArguments += '--require-complete'
+}
+foreach ($Business in $RequireBusiness)
+{
+	if ($Business)
+	{
+		$AuditArguments += @('--require-business', $Business)
+	}
+}
+if ($RequireAllOptional)
+{
+	$AuditArguments += '--require-all-optional'
+}
+if ($RequireQualified)
+{
+	$AuditArguments += '--require-qualified'
 }
 if ($CheckSource)
 {

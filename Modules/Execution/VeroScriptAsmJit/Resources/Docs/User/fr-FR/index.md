@@ -26,7 +26,7 @@ Ces règles du chargeur fichier/répertoire concernent les chemins explicites, d
 
 C++ utilise `SetJitBackendPath` ; C utilise `vs_interop_session_set_jit_backend` et `vs_interop_session_get_jit_backend_info` ; C# utilise `SetJitBackend` et `GetJitBackendInfo` ; Python utilise `set_jit_backend` et `get_jit_backend_info`. Choisissez séparément la stratégie. Le module reste chargé tant que fabriques, instances, workers ou artefacts exécutables conservés en ont besoin.
 
-Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.5.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
+Le nom officiel du paquet et le préfixe des archives sont `vs-asmjit` (par exemple `vs-asmjit-0.6.1-win-x64.zip`). L’identifiant du backend utilisé pour la sélection par nom reste `asmjit`.
 
 <a id="jit-execution-diagnostics"></a>
 
@@ -43,6 +43,10 @@ Core garde les limites, l’annulation, les permissions, les cadres et les valeu
 Voir [Intégration mobile expérimentale — Exécution native contrôlée et AOT statique](../../../../../../../Extensions/Platform/Mobile/VeroScriptMobile/Resources/Docs/User/fr-FR/index.md#mobile-jit-selection).
 
 Les règles communes de sélection automatique, explicite et désactivée sont décrites dans [Sélection des backends de service](../../../../../../../VeroScript/Resources/Docs/User/fr-FR/introduction.md#backend-selection).
+
+## Optimisations de points chauds AsmJit 0.6.1 (`JIT-01`)
+
+Sur les cibles activant AsmJit, la version 0.6.1 étend le chemin rapide de répartition polymorphe dynamique aux arguments scalaires locaux (`int`, `uint`, `int64`, `uint64`, `float`, `double`), introduit un cache direct indexé par type d’exécution (`FDirectI32TransformMethodCache`) et optimise les accès lecture-modification-écriture (RMW) sur tableaux indirects au même indice afin d’éliminer les vérifications redondantes de bornes/type et réductions modulo. Ces optimisations s’appliquent uniquement au backend AsmJit tout en préservant une parité sémantique complète entre VM, Mixed et JIT.
 
 <!-- docs-navigation -->
 

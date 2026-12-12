@@ -17,7 +17,7 @@ namespace VeroScript::RmlUi
 	{
 		bool SamePaintState(const Gui::FPaintMesh& A, const Gui::FPaintMesh& B)
 		{
-			return A.Image == B.Image && A.bClip == B.bClip &&
+			return A.Image == B.Image && A.ExternalTexture == B.ExternalTexture && A.bClip == B.bClip &&
 			    (!A.bClip || (A.Clip.X == B.Clip.X && A.Clip.Y == B.Clip.Y && A.Clip.Width == B.Clip.Width && A.Clip.Height == B.Clip.Height));
 		}
 		bool SamePaintMesh(const Gui::FPaintMesh& A, const Gui::FPaintMesh& B)
@@ -261,7 +261,9 @@ namespace VeroScript::RmlUi
 				continue;
 			}
 			// Geometry animation does not change the image resource's identity.
-			const auto Texture = bReady && Cache.Meshes[I].Image == Meshes[I].Image
+			const auto Texture =
+			    bReady && Cache.Meshes[I].Image == Meshes[I].Image &&
+			        Cache.Meshes[I].ExternalTexture == Meshes[I].ExternalTexture
 			    ? std::exchange(Cache.Resources[I].Texture, 0)
 			    : 0;
 			ReleasePaintResource(Cache.Resources[I]);
@@ -316,7 +318,18 @@ namespace VeroScript::RmlUi
 					Geometries.emplace(ClipHandle, std::move(ClipGeometry));
 					Cache.Resources[I].Clip = ClipHandle;
 				}
-				if (!Mesh.Image.empty() && !Cache.Resources[I].Texture)
+				if (Mesh.ExternalTexture && !Cache.Resources[I].Texture)
+				{
+					if (!Mesh.ExternalTexture->IsOpen())
+					{
+						Fail("rmlui.external_texture_closed");
+						return false;
+					}
+					const auto Handle = NextHandle++;
+					BorrowedTextures.emplace(Handle, Mesh.ExternalTexture);
+					Cache.Resources[I].Texture = Handle;
+				}
+				else if (!Mesh.Image.empty() && !Cache.Resources[I].Texture)
 				{
 					Rml::Vector2i Dimensions;
 					const auto Image = LoadTexture(Dimensions, Mesh.Image);

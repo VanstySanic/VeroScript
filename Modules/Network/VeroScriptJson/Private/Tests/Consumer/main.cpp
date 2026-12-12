@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include <VeroScriptJson.h>
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 #include <VeroScriptJsonSchema.h>
+#endif
 #include <VeroScriptJsonMapping.h>
 
 struct FAnimal
@@ -72,6 +74,13 @@ int main()
 	{
 		return 6;
 	}
+	FJsonValue MappingSchemaDoc;
+	if (!TryMappingSchema<std::shared_ptr<FAnimal>>(EMappingDirection::Input, MappingSchemaDoc, Error, Mapping) ||
+		MappingSchemaDoc.Kind() != EKind::Object)
+	{
+		return 13;
+	}
+#if VEROSCRIPT_JSON_HAS_SCHEMA
 	FSchema Schema;
 	bool Valid = false;
 	if (!TryParse(R"({"type":"string","pattern":"^\\p{Letter}+$"})", Value, Error) ||
@@ -100,5 +109,6 @@ int main()
 	{
 		return 11;
 	}
+#endif
 	return 0;
 }

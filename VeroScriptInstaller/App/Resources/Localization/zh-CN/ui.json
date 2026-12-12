@@ -1,7 +1,6 @@
 {
   "Title": "VeroScript 安装程序",
   "Heading": "安装 VeroScript",
-  "UpdateHeading": "更新 VeroScript",
   "Subtitle": "请选择需要安装的组件及其安装位置。",
   "Language": "语言",
   "Runtime": "VeroScript 运行环境和命令行工具",
@@ -18,11 +17,7 @@
   "Repair": "修复",
   "Cancel": "取消",
   "SelectComponent": "请至少选择一个组件。",
-  "SdkTitle": "VeroScript SDK 安装程序",
-  "SdkHeading": "安装 VeroScript SDK",
-  "SdkUpdateHeading": "更新 VeroScript SDK",
   "SdkSubtitle": "请选择需要安装的开发组件。",
-  "SdkComponents": "开发组件",
   "SdkDescription": "所选组件会安装到同一个带版本号的 SDK 根目录下，并使用各自独立的子目录。",
   "SdkCore": "Core SDK",
   "SdkCoreDescription": "包含语言核心与 Tooling 的头文件和库、CMake 集成、CLI 及开发资源。语言集成和样例是独立模块。",
@@ -32,8 +27,6 @@
   "WebAssemblySdkDescription": "包含无 UI 的 WebAssembly 模块以及 JavaScript/TypeScript API 声明。",
   "Symbols": "调试符号",
   "SymbolsDescription": "包含用于诊断原生和托管崩溃及调用栈的 PDB 文件。",
-  "SdkInstallRoot": "SDK 安装根目录",
-  "SdkInstallRootDescription": "每个 SDK 产品会将所选模块安装到独立的版本化根目录下。",
   "Docs": "文档",
   "DocsDescription": "用于开发者的 VeroScript 文档和 Markdown 参考。"
 }

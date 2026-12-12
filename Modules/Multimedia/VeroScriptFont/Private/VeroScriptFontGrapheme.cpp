@@ -44,6 +44,23 @@ namespace VeroScript::Font
 
 		FCodePointProps LookupProperties(std::uint32_t CodePoint) noexcept
 		{
+			if (CodePoint < 0x80u)
+			{
+				FCodePointProps Props;
+				if (CodePoint == 0x0Au)
+				{
+					Props.Gcb = EGcb::LF;
+				}
+				else if (CodePoint == 0x0Du)
+				{
+					Props.Gcb = EGcb::CR;
+				}
+				else if (CodePoint < 0x20u || CodePoint == 0x7Fu)
+				{
+					Props.Gcb = EGcb::Control;
+				}
+				return Props;
+			}
 			const auto* Begin = GraphemeDetail::kGraphemeRanges;
 			const auto* End = Begin + std::size(GraphemeDetail::kGraphemeRanges);
 			const auto* It = std::lower_bound(Begin, End, CodePoint,
@@ -257,6 +274,95 @@ namespace VeroScript::Font
 				bHasPrev = true;
 			}
 		};
+
+		// A clean reset anchor unconditionally resets EmojiState, IndicState, and RiCount to 0,
+		// and two consecutive clean reset anchors (A1, A2) guarantee a GB999 break (Other ÷ Other)
+		// at Offset(A2) with state completely independent of any prefix before A1.
+		bool IsResetAnchor(const FCodePointProps& Props) noexcept
+		{
+			return Props.Gcb == EGcb::Other && Props.Incb == EIncb::None && !Props.bExtPic;
+		}
+
+		// Steps backward one code point before Pos (0 < Pos <= Utf8.size()), matching forward DecodeUtf8
+		// boundaries even in the presence of malformed UTF-8 sequences.
+		void StepBackCodePoint(std::string_view Utf8, std::size_t Pos, std::size_t& OutStart,
+		    std::size_t& OutEnd, std::uint32_t& OutCp) noexcept
+		{
+			const unsigned char PrevByte = static_cast<unsigned char>(Utf8[Pos - 1]);
+			if (PrevByte < 0x80u)
+			{
+				OutStart = Pos - 1;
+				OutEnd = Pos;
+				OutCp = PrevByte;
+				return;
+			}
+			std::size_t Lead = Pos - 1;
+			while (Lead > 0 && (static_cast<unsigned char>(Utf8[Lead]) & 0xC0u) == 0x80u)
+			{
+				--Lead;
+			}
+			std::size_t Cursor = Lead;
+			std::size_t LastStart = Lead;
+			std::size_t LastEnd = Lead;
+			std::uint32_t LastCp = 0xFFFDu;
+			while (Cursor < Pos)
+			{
+				LastStart = Cursor;
+				LastCp = DecodeUtf8(Utf8, Cursor);
+				LastEnd = Cursor;
+			}
+			OutStart = LastStart;
+			OutEnd = LastEnd;
+			OutCp = LastCp;
+		}
+
+		// Finds a provably exact grapheme boundary SyncOffset <= Target (or < Target when bStrictlyBefore)
+		// such that starting FGraphemeState fresh at SyncOffset produces identical boundaries for all
+		// offsets >= SyncOffset as scanning from byte 0.
+		std::size_t FindSyncBoundary(std::string_view Utf8, std::size_t Target, bool bStrictlyBefore) noexcept
+		{
+			if (Target == 0)
+			{
+				return 0;
+			}
+			std::size_t Cursor = Target;
+			bool bHaveNextResetAnchor = false;
+			std::size_t NextResetAnchorOffset = 0;
+
+			while (Cursor > 0)
+			{
+				std::size_t Start = 0;
+				std::size_t End = 0;
+				std::uint32_t Cp = 0;
+				StepBackCodePoint(Utf8, Cursor, Start, End, Cp);
+				const FCodePointProps Props = LookupProperties(Cp);
+
+				// GB4: (Control | LF) ÷ Any, and Control/LF resets EmojiState, IndicState, and RiCount.
+				if ((Props.Gcb == EGcb::LF || Props.Gcb == EGcb::Control) &&
+				    (bStrictlyBefore ? (End < Target) : (End <= Target)))
+				{
+					return End;
+				}
+
+				if (IsResetAnchor(Props))
+				{
+					if (bHaveNextResetAnchor &&
+					    (bStrictlyBefore ? (NextResetAnchorOffset < Target) : (NextResetAnchorOffset <= Target)))
+					{
+						return NextResetAnchorOffset;
+					}
+					bHaveNextResetAnchor = true;
+					NextResetAnchorOffset = Start;
+				}
+				else
+				{
+					bHaveNextResetAnchor = false;
+				}
+
+				Cursor = Start;
+			}
+			return 0;
+		}
 	} // namespace
 
 	std::vector<std::size_t> FindGraphemeBoundaries(std::string_view Utf8)
@@ -294,8 +400,13 @@ namespace VeroScript::Font
 		{
 			return false;
 		}
+		const std::size_t SyncOffset = FindSyncBoundary(Utf8, ByteOffset, false);
+		if (SyncOffset == ByteOffset)
+		{
+			return true;
+		}
 		FGraphemeState State;
-		std::size_t Offset = 0;
+		std::size_t Offset = SyncOffset;
 		while (Offset < Utf8.size())
 		{
 			const std::size_t Start = Offset;
@@ -321,8 +432,9 @@ namespace VeroScript::Font
 		{
 			return Utf8.size();
 		}
+		const std::size_t SyncOffset = FindSyncBoundary(Utf8, ByteOffset, false);
 		FGraphemeState State;
-		std::size_t Offset = 0;
+		std::size_t Offset = SyncOffset;
 		while (Offset < Utf8.size())
 		{
 			const std::size_t Start = Offset;
@@ -344,9 +456,10 @@ namespace VeroScript::Font
 			return 0;
 		}
 		const std::size_t Target = std::min(ByteOffset, Utf8.size());
-		std::size_t LastBoundary = 0;
+		const std::size_t SyncOffset = FindSyncBoundary(Utf8, Target, true);
+		std::size_t LastBoundary = SyncOffset;
 		FGraphemeState State;
-		std::size_t Offset = 0;
+		std::size_t Offset = SyncOffset;
 		while (Offset < Utf8.size())
 		{
 			const std::size_t Start = Offset;
@@ -375,9 +488,14 @@ namespace VeroScript::Font
 		{
 			return Utf8.size();
 		}
-		std::size_t LastBoundary = 0;
+		const std::size_t SyncOffset = FindSyncBoundary(Utf8, ByteOffset, false);
+		if (SyncOffset == ByteOffset)
+		{
+			return ByteOffset;
+		}
+		std::size_t LastBoundary = SyncOffset;
 		FGraphemeState State;
-		std::size_t Offset = 0;
+		std::size_t Offset = SyncOffset;
 		while (Offset < Utf8.size())
 		{
 			const std::size_t Start = Offset;
@@ -398,5 +516,77 @@ namespace VeroScript::Font
 			State.Advance(Props);
 		}
 		return bForward ? Utf8.size() : LastBoundary;
+	}
+
+	void FGraphemeBoundaryIndex::Reset(std::string_view Utf8)
+	{
+		Size = Utf8.size();
+		Boundaries = FindGraphemeBoundaries(Utf8);
+	}
+
+	void FGraphemeBoundaryIndex::Clear() noexcept
+	{
+		Size = 0;
+		Boundaries.clear();
+	}
+
+	bool FGraphemeBoundaryIndex::IsBoundary(std::size_t ByteOffset) const noexcept
+	{
+		if (ByteOffset == 0 || ByteOffset == Size)
+		{
+			return true;
+		}
+		if (ByteOffset > Size)
+		{
+			return false;
+		}
+		return std::binary_search(Boundaries.begin(), Boundaries.end(), ByteOffset);
+	}
+
+	std::size_t FGraphemeBoundaryIndex::NextBoundary(std::size_t ByteOffset) const noexcept
+	{
+		if (ByteOffset >= Size)
+		{
+			return Size;
+		}
+		const auto It = std::upper_bound(Boundaries.begin(), Boundaries.end(), ByteOffset);
+		return It != Boundaries.end() ? *It : Size;
+	}
+
+	std::size_t FGraphemeBoundaryIndex::PrevBoundary(std::size_t ByteOffset) const noexcept
+	{
+		if (ByteOffset == 0 || Size == 0)
+		{
+			return 0;
+		}
+		const std::size_t Target = std::min(ByteOffset, Size);
+		const auto It = std::lower_bound(Boundaries.begin(), Boundaries.end(), Target);
+		if (It == Boundaries.begin())
+		{
+			return 0;
+		}
+		return *std::prev(It);
+	}
+
+	std::size_t FGraphemeBoundaryIndex::SnapBoundary(std::size_t ByteOffset, bool bForward) const noexcept
+	{
+		if (ByteOffset == 0)
+		{
+			return 0;
+		}
+		if (ByteOffset >= Size)
+		{
+			return Size;
+		}
+		const auto It = std::lower_bound(Boundaries.begin(), Boundaries.end(), ByteOffset);
+		if (It != Boundaries.end() && *It == ByteOffset)
+		{
+			return ByteOffset;
+		}
+		if (bForward)
+		{
+			return It != Boundaries.end() ? *It : Size;
+		}
+		return It != Boundaries.begin() ? *std::prev(It) : 0;
 	}
 } // namespace VeroScript::Font

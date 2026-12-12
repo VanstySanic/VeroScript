@@ -1,4 +1,4 @@
-// SPDX-FileCopyrightText: VanstySanic
+﻿// SPDX-FileCopyrightText: VanstySanic
 // SPDX-License-Identifier: MIT
 
 import "composite.vswml";
@@ -1666,4 +1666,672 @@ void VerifyMarkup()
 void CloseMarkup()
 {
 	gui.Close();
+}
+
+// =========================================================================
+// Wave 2 GUI-05..12 comprehensive script + RmlUi verification
+// =========================================================================
+Context w2Gui = nullptr;
+int w2FileDialogCount = 0;
+string w2FileDialogStatus = "";
+string w2FileDialogFirstPath = "";
+int w2FileDialogPathCount = 0;
+int w2CmdCount = 0;
+bool w2CmdEnabled = true;
+int w2DropCount = 0;
+string w2DropFirstPath = "";
+int w2AnimCompleted = 0;
+int w2AnimReplaced = 0;
+int w2AnimCancelled = 0;
+ListView w2List = nullptr;
+TableView w2Table = nullptr;
+TreeView w2Tree = nullptr;
+CheckBox w2TriCheck = nullptr;
+ToggleSwitch w2Toggle = nullptr;
+ProgressBar w2Progress = nullptr;
+ComboBox w2SearchCombo = nullptr;
+FormField w2FormField = nullptr;
+Button w2TipAnchor = nullptr;
+ToolTip w2FocusTip = nullptr;
+Popup w2ContextMenu = nullptr;
+
+void PrepareWave2FileDialogsAndDrop()
+{
+	w2FileDialogCount = 0;
+	w2FileDialogStatus = "";
+	w2FileDialogFirstPath = "";
+	w2FileDialogPathCount = 0;
+	w2DropCount = 0;
+	w2DropFirstPath = "";
+	w2Gui = Context("test", 640, 480);
+	Stack root = Stack::Create().Id("w2-drop-root").Width(Length(640)).Height(Length(480));
+	root.Subscribe("DropFiles", [](Widget sender, Event input) -> void
+	{
+		w2DropCount++;
+		if (input.PathCount > 0)
+		{
+			w2DropFirstPath = input.GetPath(0);
+		}
+	});
+	w2Gui.SetRoot(root);
+	w2Gui.Update(0.0);
+
+	// Unavailable provider synchronously reports RequestId == 0 and Unavailable status.
+	FileDialogOptions opts = FileDialogOptions();
+	opts.Kind = FileDialogKind::OpenFile;
+	opts.Title = "Open Document";
+	opts.AllowMultiple = true;
+	FileDialogFilter f = FileDialogFilter();
+	f.Name = "Text";
+	f.Pattern = "txt;md";
+	opts.Filters.push(f);
+	int64 req0 = w2Gui.ShowFileDialog(opts, [](FileDialogResult res) -> void
+	{
+		w2FileDialogCount++;
+		w2FileDialogStatus = res.Status == FileDialogStatus::Unavailable ? "unavailable" : "other";
+		w2FileDialogPathCount = cast<int>(len(res.Paths));
+	});
+	assert(req0 == 0 && w2FileDialogCount == 1 && w2FileDialogStatus == "unavailable",
+		"GUI-05 unavailable file dialog did not synchronously report RequestId 0 + Unavailable");
+}
+
+void LaunchWave2FileDialog()
+{
+	w2FileDialogCount = 0;
+	w2FileDialogStatus = "";
+	w2FileDialogFirstPath = "";
+	w2FileDialogPathCount = 0;
+	FileDialogOptions opts = FileDialogOptions();
+	opts.Kind = FileDialogKind::OpenFile;
+	opts.Title = "Pick Files";
+	opts.AllowMultiple = true;
+	int64 req = w2Gui.ShowFileDialog(opts, [](FileDialogResult res) -> void
+	{
+		w2FileDialogCount++;
+		if (res.Status == FileDialogStatus::Success) w2FileDialogStatus = "success";
+		else if (res.Status == FileDialogStatus::Cancelled) w2FileDialogStatus = "cancelled";
+		else if (res.Status == FileDialogStatus::Error) w2FileDialogStatus = "error";
+		else w2FileDialogStatus = "unavailable";
+		w2FileDialogPathCount = cast<int>(len(res.Paths));
+		if (len(res.Paths) > 0)
+		{
+			w2FileDialogFirstPath = res.Paths[0];
+		}
+	});
+	assert(req > 0 && w2FileDialogCount == 0, "GUI-05 async file dialog did not return positive RequestId");
+}
+
+void VerifyWave2FileDialogAndDropResult()
+{
+	assert(w2FileDialogCount == 1 && w2FileDialogStatus == "success" && w2FileDialogPathCount == 2 &&
+		w2FileDialogFirstPath == "C:/docs/测试_αβγ.txt",
+		"GUI-05 async file dialog result delivery failed");
+	assert(w2DropCount == 1 && w2DropFirstPath == "C:/drop/file1.txt",
+		"GUI-05 file drop script regression failed");
+	w2Gui.Close();
+}
+
+void VerifyWave2CommandsAndControls()
+{
+	w2CmdCount = 0;
+	w2CmdEnabled = true;
+	w2AnimCompleted = 0;
+	w2AnimReplaced = 0;
+	w2AnimCancelled = 0;
+
+	w2Gui = Context("test", 700, 600);
+	Stack root = Stack::Create().Id("w2-root").Gap(4);
+
+	// GUI-06: Commands, shortcuts, menu command binding, context menu, TabIndex, LabelFor.
+	Button cmdBtn = Button::Create().Id("cmd-btn").Text("Cmd");
+	cmdBtn.SetTabIndex(2);
+	Button firstTab = Button::Create().Id("first-tab").Text("First");
+	firstTab.SetTabIndex(0);
+	Button skippedTab = Button::Create().Id("skip-tab").Text("Skip");
+	skippedTab.SetTabIndex(-1);
+	Text lbl = Text::Create().Id("lbl").Text("Label");
+	lbl.SetLabelFor("first-tab");
+	lbl.SetLabelTarget(firstTab);
+	assert(cmdBtn.HasTabIndex() && cmdBtn.GetTabIndex() == 2 && lbl.GetLabelFor() == "first-tab" && lbl.GetLabelTarget() == firstTab,
+		"GUI-06 TabIndex / LabelFor getters failed");
+	w2ContextMenu = Popup::Create().Id("w2-ctx-menu")[{MenuItem::Create().Text("Run").Command("app.run")}];
+	cmdBtn.SetContextMenu(w2ContextMenu);
+	assert(cmdBtn.GetContextMenu() == w2ContextMenu, "GUI-06 SetContextMenu/GetContextMenu failed");
+
+	Shortcut sc = Shortcut();
+	sc.Key = 83; // 'S'
+	sc.PrimaryModifier = true;
+	int64 cmdId = w2Gui.RegisterCommand("app.run", sc, nullptr, []() -> bool { return w2CmdEnabled; }, []() -> void { w2CmdCount++; });
+	assert(cmdId > 0, "GUI-06 RegisterCommand failed");
+
+	// GUI-07: ListView multi-select + single-select compatibility.
+	w2List = ListView::Create().Id("w2-list").Height(Length(120)).SelectionMode("multiple")[{
+		ListItem::Create().Key("k0").Text("Zero"),
+		ListItem::Create().Key("k1").Text("One"),
+		ListItem::Create().Key("k2").Text("Two").Enabled(false),
+		ListItem::Create().Key("k3").Text("Three"),
+		ListItem::Create().Key("k4").Text("Four")
+	}];
+
+	// GUI-09: TableView & TreeView multi-select.
+	w2Table = TableView::Create().Id("w2-table").Height(Length(100)).SelectionMode("multiple");
+	array<TableColumn> cols = {TableColumn::Create().Key("name").Text("Name").ColumnWidth(120)};
+	w2Table.SetColumns(cols);
+	array<array<string>> trows = {{"Charlie"}, {"Alpha"}, {"Bravo"}};
+	w2Table.SetRows(trows);
+
+	w2Tree = TreeView::Create().Id("w2-tree").Height(Length(100)).SelectionMode("multiple")[{
+		TreeItem::Create().Key("parent").Text("Parent").Expanded(true)[{
+			TreeItem::Create().Key("child1").Text("Child 1"),
+			TreeItem::Create().Key("child2").Text("Child 2")
+		}],
+		TreeItem::Create().Key("sibling").Text("Sibling")
+	}];
+
+	// GUI-10: Tri-state CheckBox, 2-state ToggleSwitch, indeterminate ProgressBar.
+	w2TriCheck = CheckBox::Create().Id("w2-tricheck").ThreeState(true);
+	w2Toggle = ToggleSwitch::Create().Id("w2-toggle");
+	w2Progress = ProgressBar::Create().Id("w2-progress").Indeterminate(true);
+
+	// GUI-11: Searchable ComboBox & FormField.
+	w2SearchCombo = ComboBox::Create().Id("w2-scombo").Searchable(true).EmptyText("Nothing found");
+	array<string> comboItems = {"Apple", "Apricot", "Banana", "Cherry"};
+	w2SearchCombo.SetItems(comboItems);
+
+	TextBox fieldInput = TextBox::Create().Id("w2-field-input");
+	w2FormField = FormField::Create().Id("w2-form").Label("Username").Value("alice")[{fieldInput}];
+	w2FormField.BindControl(fieldInput);
+	w2FormField.SetValidator([](string candidate) -> string
+	{
+		return len(candidate) < 3 ? "Too short" : "";
+	});
+
+	// GUI-12: Focus ToolTip & shared description.
+	w2FocusTip = ToolTip::Create().Id("w2-ftip").OpenOnFocus(true).Text("Helpful hint");
+	w2TipAnchor = Button::Create().Id("w2-tip-anchor").Text("Hover or Focus")[{w2FocusTip}];
+
+	array<Widget> rootChildren = {firstTab, skippedTab, cmdBtn, lbl, w2ContextMenu, w2List, w2Table, w2Tree, w2TriCheck, w2Toggle, w2Progress, w2SearchCombo, w2FormField, w2TipAnchor};
+	root.SetChildren(rootChildren);
+	w2Gui.SetRoot(root);
+	w2Gui.Update(0.0);
+
+	// Verify GUI-06 command execution, CanExecute gating, context menu open, and Unregister.
+	w2Gui.ExecuteCommand("app.run");
+	assert(w2CmdCount == 1, "GUI-06 ExecuteCommand failed");
+	w2CmdEnabled = false;
+	w2Gui.ExecuteCommand("app.run");
+	assert(w2CmdCount == 1, "GUI-06 CanExecute=false did not gate ExecuteCommand");
+	w2CmdEnabled = true;
+	w2Gui.OpenContextMenu(w2ContextMenu, cmdBtn, 10, 10);
+	assert(w2Gui.GetContextMenuTarget() == cmdBtn && w2ContextMenu.IsActuallyOpen(), "GUI-06 OpenContextMenu failed");
+	cast<MenuItem>(w2ContextMenu.GetContentChildren()[0]).Invoke();
+	assert(w2CmdCount == 2, "GUI-06 MenuItem command binding did not invoke registered command");
+	w2Gui.UnregisterCommand(cmdId);
+	w2Gui.ExecuteCommand("app.run");
+	assert(w2CmdCount == 2, "GUI-06 UnregisterCommand did not remove command");
+
+	// Verify GUI-07 ListView multi-select: Select, Toggle, Range (skipping disabled k2), SelectAll, mode switch.
+	w2List.Select("k0");
+	w2List.ToggleSelection("k3");
+	assert(len(w2List.GetActualSelectedKeys()) == 2 && w2List.IsKeySelected("k0") && w2List.IsKeySelected("k3"),
+		"GUI-07 ListView ToggleSelection failed");
+	w2List.SelectRange("k0", "k4");
+	array<string> rangeKeys = w2List.GetActualSelectedKeys();
+	assert(len(rangeKeys) == 4 && !w2List.IsKeySelected("k2") && w2List.IsKeySelected("k4"),
+		"GUI-07 ListView SelectRange did not skip disabled item k2");
+	w2List.SetSelectionMode("single");
+	w2Gui.Update(0.01);
+	assert(len(w2List.GetActualSelectedKeys()) == 1 && w2List.GetActualSelectedKey() == "k0",
+		"GUI-07 switching ListView back to single mode did not preserve primary key");
+
+	// Verify GUI-09 TableView multi-select + SortBy reconciliation.
+	w2Table.Select("0");
+	w2Table.ToggleSelection("2");
+	assert(len(w2Table.GetActualSelectedKeys()) == 2 && w2Table.IsKeySelected("0") && w2Table.IsKeySelected("2"),
+		"GUI-09 TableView multi-select failed");
+	w2Table.SortBy("name", true); // Alpha(1), Bravo(2), Charlie(0)
+	w2Gui.Update(0.02);
+	array<string> sortedSel = w2Table.GetActualSelectedKeys();
+	assert(len(sortedSel) == 2 && sortedSel[0] == "2" && sortedSel[1] == "0",
+		"GUI-09 TableView SortBy did not preserve and reorder selected keys");
+
+	// Verify GUI-09 TreeView multi-select + collapse reconciliation.
+	w2Tree.Select("parent");
+	w2Tree.ToggleSelection("child1");
+	w2Tree.ToggleSelection("sibling");
+	assert(len(w2Tree.GetActualSelectedKeys()) == 3, "GUI-09 TreeView multi-select failed");
+	cast<TreeItem>(w2Tree.FindItem("parent")).RequestExpanded(false);
+	w2Gui.Update(0.03);
+	assert(w2Tree.IsKeySelected("parent") && w2Tree.IsKeySelected("sibling") && !w2Tree.IsKeySelected("child1"),
+		"GUI-09 TreeView collapse did not reconcile hidden child out of selection");
+
+	// Verify GUI-10 Tri-state CheckBox + ToggleSwitch + ProgressBar.
+	assert(w2TriCheck.GetCheckState() == "unchecked", "GUI-10 initial CheckBox state");
+	w2TriCheck.Toggle();
+	assert(w2TriCheck.GetCheckState() == "checked", "GUI-10 CheckBox step 1");
+	w2TriCheck.Toggle();
+	assert(w2TriCheck.GetCheckState() == "indeterminate", "GUI-10 CheckBox step 2");
+	w2TriCheck.Toggle();
+	assert(w2TriCheck.GetCheckState() == "unchecked", "GUI-10 CheckBox step 3");
+	w2Toggle.Toggle();
+	assert(w2Toggle.GetChecked(), "GUI-10 ToggleSwitch 2-state toggle failed");
+	w2Progress.SetIndeterminate(false);
+	w2Progress.SetValue(0.6);
+	w2Gui.Update(0.04);
+	assert(!w2Progress.GetIndeterminate() && w2Progress.GetActualValue() > 0.59, "GUI-10 ProgressBar determinate restore failed");
+
+	// Verify GUI-11 Searchable ComboBox filtering, empty state, and confirmation.
+	w2SearchCombo.RequestOpen(true);
+	w2Gui.Update(0.05);
+	w2SearchCombo.SetSearchText("ap");
+	w2Gui.Update(0.06);
+	assert(w2SearchCombo.GetVisibleMatchCount() == 2, "GUI-11 searchable ComboBox filter count mismatch");
+	w2SearchCombo.SetSearchText("zzz");
+	w2Gui.Update(0.07);
+	assert(w2SearchCombo.GetVisibleMatchCount() == 0, "GUI-11 searchable ComboBox empty state mismatch");
+	w2SearchCombo.SetSearchText("cher");
+	w2Gui.Update(0.08);
+	assert(w2SearchCombo.GetVisibleMatchCount() == 1, "GUI-11 searchable ComboBox single match mismatch");
+	w2SearchCombo.RequestOpen(false);
+	w2Gui.Update(0.09);
+	assert(w2SearchCombo.GetVisibleMatchCount() == 4, "GUI-11 closing ComboBox did not reset filter");
+
+	// Verify GUI-11 FormField validation, explicit Commit write-back, and Cancel.
+	int commits = 0;
+	w2FormField.AddCommitted([&commits](FormField sender, string value) -> void { commits++; });
+	w2FormField.SetDraft("a");
+	assert(!w2FormField.Commit() && !w2FormField.GetValid() && w2FormField.GetErrorText() == "Too short" && commits == 0,
+		"GUI-11 FormField invalid input should fail Commit");
+	w2FormField.Cancel();
+	assert(w2FormField.GetValid() && w2FormField.GetErrorText() == "" && w2FormField.GetDraftValue() == "alice" && !w2FormField.GetDirty(),
+		"GUI-11 FormField Cancel did not revert draft and clear error");
+	w2FormField.SetDraft("bob");
+	assert(w2FormField.Commit() && w2FormField.GetValid() && w2FormField.GetValue() == "bob" && commits == 1,
+		"GUI-11 FormField valid Commit failed");
+
+	// Verify GUI-08 Script animation OnComplete (Completed, Replaced, Cancelled).
+	AnimationOptions animOpt = AnimationOptions();
+	animOpt.Duration = 0.2;
+	animOpt.MaxStep = 0.2;
+	animOpt.OnComplete = optional<fn(AnimationEvent) -> void>([](AnimationEvent ev) -> void
+	{
+		if (ev.Outcome == AnimationOutcome::Completed) w2AnimCompleted++;
+		else if (ev.Outcome == AnimationOutcome::Replaced) w2AnimReplaced++;
+		else if (ev.Outcome == AnimationOutcome::Cancelled) w2AnimCancelled++;
+	});
+	cmdBtn.AnimateOpacity(0.5, animOpt);
+	w2Gui.Update(0.10);
+	cmdBtn.AnimateOpacity(0.9, animOpt);
+	w2Gui.Update(0.11);
+	assert(w2AnimReplaced == 1, "GUI-08 script Replaced callback failed");
+	cmdBtn.StopOpacityAnimation();
+	w2Gui.Update(0.12);
+	assert(w2AnimCancelled == 1, "GUI-08 script Cancelled callback failed");
+	cmdBtn.AnimateOpacity(0.8, animOpt);
+	w2Gui.Update(0.13);
+	w2Gui.Update(0.35);
+	assert(w2AnimCompleted == 1, "GUI-08 script Completed callback failed");
+
+	// Verify GUI-12 focus ToolTip & ResolveDescription in script.
+	assert(!w2FocusTip.IsActuallyOpen() && w2TipAnchor.ResolveDescription() == "Helpful hint",
+		"GUI-12 ResolveDescription from closed ToolTip failed in script");
+	w2TipAnchor.Focus();
+	w2Gui.Update(0.40);
+	assert(w2FocusTip.IsActuallyOpen() && w2Gui.GetFocus() == w2TipAnchor,
+		"GUI-12 focus ToolTip did not open on focus in script");
+
+	w2Gui.Close();
+}
+
+// ==================== Wave 2B GUI-13, GUI-14, GUI-17, GUI-18, GUI-20, GUI-21 ====================
+ImagePreview w2bPreview = nullptr;
+TableView w2bDragTable = nullptr;
+Context w2bGestureCtx = nullptr;
+int w2bGestureChanges = 0;
+
+void PrepareWave2BPointerAndGestures()
+{
+	w2bDragTable = TableView::Create().Id("w2b-table").Width(Length(500)).Height(Length(180));
+	TableColumn c1 = TableColumn::Create().Id("w2b-col-name").Key("name").Text("Name").ColumnWidth(140).MinWidth(60).MaxWidth(300);
+	TableColumn c2 = TableColumn::Create().Id("w2b-col-score").Key("score").Text("Score").ColumnWidth(120).SortType("number");
+	TableColumn c3 = TableColumn::Create().Id("w2b-col-group").Key("group").Text("Group").ColumnWidth(120);
+	array<TableColumn> dragCols = array<TableColumn>();
+	dragCols.push(c1);
+	dragCols.push(c2);
+	dragCols.push(c3);
+	w2bDragTable.SetColumns(dragCols);
+	array<array<string>> dragRows = array<array<string>>();
+	array<string> dr0 = array<string>(); dr0.push("Beta"); dr0.push("10"); dr0.push("A"); dragRows.push(dr0);
+	array<string> dr1 = array<string>(); dr1.push("Alpha"); dr1.push("2"); dr1.push("B"); dragRows.push(dr1);
+	array<string> dr2 = array<string>(); dr2.push("Gamma"); dr2.push("30"); dr2.push("A"); dragRows.push(dr2);
+	w2bDragTable.SetRows(dragRows);
+
+	w2bPreview = ImagePreview::Create().Id("w2b-preview").Width(Length(300)).Height(Length(200)).MinScale(0.5).MaxScale(4.0);
+	w2bGestureChanges = 0;
+	w2bPreview.AddGestureChanged([](ImagePreview sender, double scale, double rot) -> void
+	{
+		w2bGestureChanges++;
+	});
+
+	Stack root = Stack::Create().Width(Length(600)).Height(Length(500))[{w2bDragTable, w2bPreview}];
+	w2bGestureCtx = Context("test", 600, 500);
+	w2bGestureCtx.SetRoot(root);
+	w2bGestureCtx.Update(0.0);
+}
+
+void VerifyWave2BPointerAndGesturesResult()
+{
+	// Verify GUI-13 header drag resize worked without triggering sort.
+	assert(w2bDragTable.GetColumns()[0].GetColumnWidth() > 165.0, "GUI-13 header drag resize did not widen column");
+	// Verify GUI-18 two-finger pinch zoom + rotation + clamping + trackpad pinch.
+	assert(w2bGestureChanges > 0, "GUI-18 gesture-changed events not broadcast");
+	assert(w2bPreview.GetZoomScale() > 1.1 && w2bPreview.GetZoomScale() <= 4.0, "GUI-18 pinch zoom scale out of expected range");
+	assert(w2bPreview.GetRotationDegrees() > 15.0 || w2bPreview.GetRotationDegrees() < -15.0, "GUI-18 two-finger rotation not applied");
+	assert(!w2bPreview.IsGestureActive() && w2bPreview.GetActiveTouchCount() == 0, "GUI-18 gesture did not clean up after finger release");
+	w2bPreview.ResetTransform();
+	assert(w2bPreview.GetZoomScale() == 1.0 && w2bPreview.GetRotationDegrees() == 0.0, "GUI-18 ResetTransform failed");
+	w2bGestureCtx.Close();
+}
+
+void VerifyWave2BAdvancedGui()
+{
+	Context ctx = Context("test", 700, 500);
+
+	// ---------- GUI-13: TableView resize, reorder, inline edit, typed sort, filter, group ----------
+	TableView tbl = TableView::Create().Width(Length(500)).Height(Length(220)).SelectionMode("multiple");
+	TableColumn colName = TableColumn::Create().Key("name").Text("Name").ColumnWidth(150).MinWidth(50).MaxWidth(300).Pinned(true);
+	TableColumn colNum = TableColumn::Create().Key("score").Text("Score").ColumnWidth(120).SortType("number");
+	TableColumn colCat = TableColumn::Create().Key("cat").Text("Category").ColumnWidth(140).Editable(false);
+	array<TableColumn> tblCols = array<TableColumn>();
+	tblCols.push(colName);
+	tblCols.push(colNum);
+	tblCols.push(colCat);
+	tbl.SetColumns(tblCols);
+	array<array<string>> tblRows = array<array<string>>();
+	array<string> tr0 = array<string>(); tr0.push("Delta"); tr0.push("10"); tr0.push("TeamA"); tblRows.push(tr0);
+	array<string> tr1 = array<string>(); tr1.push("Alpha"); tr1.push("2"); tr1.push("TeamB"); tblRows.push(tr1);
+	array<string> tr2 = array<string>(); tr2.push("Charlie"); tr2.push("100"); tr2.push("TeamA"); tblRows.push(tr2);
+	array<string> tr3 = array<string>(); tr3.push("Bravo"); tr3.push("20"); tr3.push("TeamB"); tblRows.push(tr3);
+	tbl.SetRows(tblRows);
+
+	// Resize + clamp
+	int resizeCount = 0;
+	tbl.AddColumnResized([&resizeCount](TableView sender, string key, double w) -> void { resizeCount++; });
+	tbl.ResizeColumn("name", 200);
+	assert(colName.GetColumnWidth() == 200 && resizeCount == 1, "GUI-13 ResizeColumn failed");
+	tbl.ResizeColumn("name", 10);
+	assert(colName.GetColumnWidth() == 50, "GUI-13 MinWidth clamping failed");
+
+	// Reorder columns & verify cell text follows column keys
+	int reorderCount = 0;
+	tbl.AddColumnsReordered([&reorderCount](TableView sender, array<string> order) -> void { reorderCount++; });
+	tbl.MoveColumn("score", 0);
+	array<string> ord = tbl.GetColumnOrder();
+	assert(len(ord) == 3 && ord[0] == "score" && ord[1] == "name" && ord[2] == "cat" && reorderCount == 1,
+		"GUI-13 MoveColumn order mismatch");
+	assert(tbl.GetCellText("1", "name") == "Alpha" && tbl.GetCellText("1", "score") == "2",
+		"GUI-13 cell text misaligned after column reorder");
+
+	// Typed numeric sort (2 < 10 < 20 < 100) with selection preservation
+	array<string> initSel = array<string>();
+	initSel.push("1");
+	initSel.push("2");
+	tbl.SelectKeys(initSel);
+	tbl.SortBy("score", true);
+	assert(tbl.IsKeySelected("1") && tbl.IsKeySelected("2"), "GUI-13 sort lost selection");
+	array<CollectionItem> sortedItems = tbl.GetItems();
+	assert(len(sortedItems) == 4 && sortedItems[0].GetEffectiveKey() == "1" && sortedItems[1].GetEffectiveKey() == "0" &&
+		sortedItems[2].GetEffectiveKey() == "3" && sortedItems[3].GetEffectiveKey() == "2",
+		"GUI-13 numeric typed sort failed");
+
+	// Inline cell editing: Editable(false) rejected, validator fails -> retry -> commit, cancel
+	assert(!tbl.BeginEdit("1", "cat"), "GUI-13 non-editable column allowed BeginEdit");
+	int editFailCount = 0;
+	int editCommitCount = 0;
+	int editCancelCount = 0;
+	tbl.SetCellValidator([](string rowKey, string colKey, string candidate) -> string
+	{
+		if (candidate == "") return "Required";
+		return "";
+	});
+	tbl.AddCellEditValidationFailed([&editFailCount](TableView sender, TableCellEditEvent ev) -> void { editFailCount++; });
+	tbl.AddCellEditCommitted([&editCommitCount](TableView sender, TableCellEditEvent ev) -> void { editCommitCount++; });
+	tbl.AddCellEditCancelled([&editCancelCount](TableView sender, string r, string c) -> void { editCancelCount++; });
+	assert(tbl.BeginEdit("1", "name") && tbl.IsEditing() && tbl.GetEditingRowKey() == "1" && tbl.GetEditingColumnKey() == "name",
+		"GUI-13 BeginEdit failed");
+	tbl.SetEditDraft("");
+	assert(!tbl.CommitEdit() && tbl.IsEditing() && tbl.GetEditingError() == "Required" && editFailCount == 1,
+		"GUI-13 validation failure should keep editor open");
+	tbl.SetEditDraft("AlphaEdited");
+	assert(tbl.CommitEdit() && !tbl.IsEditing() && editCommitCount == 1 && tbl.GetCellText("1", "name") == "AlphaEdited",
+		"GUI-13 CommitEdit retry failed");
+	assert(tbl.BeginEdit("0", "name"), "GUI-13 second BeginEdit failed");
+	tbl.SetEditDraft("WillCancel");
+	tbl.CancelEdit();
+	string afterCancel = tbl.GetCellText("0", "name");
+	assert(!tbl.IsEditing() && editCancelCount == 1 && afterCancel == "Delta",
+		"GUI-13 CancelEdit did not restore cell text: editing=" + to_string(tbl.IsEditing()) + " cancelCount=" + to_string(editCancelCount) + " text=" + afterCancel);
+
+	// Filter & Group with selection preservation
+	tbl.SetFilterText("TeamA");
+	assert(tbl.GetFilteredRowCount() == 2 && tbl.IsKeySelected("2") && !tbl.IsKeySelected("1"),
+		"GUI-13 filter did not update rows and reconcile selection");
+	tbl.ClearFilter();
+	assert(tbl.GetFilteredRowCount() == 4, "GUI-13 ClearFilter did not restore all rows");
+	tbl.GroupBy("cat");
+	assert(len(tbl.GetGroupValues()) == 2 && tbl.IsGroupExpanded("TeamA"), "GUI-13 GroupBy failed");
+	tbl.ToggleGroup("TeamA");
+	assert(!tbl.IsGroupExpanded("TeamA") && tbl.GetFilteredRowCount() == 2, "GUI-13 ToggleGroup collapse failed");
+	tbl.ClearGroup();
+	assert(tbl.GetFilteredRowCount() == 4, "GUI-13 ClearGroup failed");
+
+	// Pinned columns (GUI-14)
+	tbl.PinColumn("name", true);
+	assert(tbl.IsColumnPinned("name") && len(tbl.GetPinnedColumns()) == 1, "GUI-14 PinColumn failed");
+	tbl.SetScrollX(45.0);
+	tbl.VsguiApplyPinnedColumns();
+	assert(colName.GetTransform() != "", "GUI-14 pinned column header did not track ScrollX");
+
+	// ---------- GUI-14: Variable-height virtual rows & TreeView virtualization ----------
+	ListView varList = ListView::Create().Width(Length(300)).Height(Length(150));
+	array<string> varKeys = array<string>();
+	for (int64 i = 0; i < 200; i++) varKeys.push("row-" + to_string(i));
+	varList.SetVariableVirtualSourceWithEstimator(varKeys, 30.0, [](string key) -> double
+	{
+		return key == "row-0" || key == "row-5" ? 60.0 : 30.0;
+	}, [](string key, CollectionItem prev) -> CollectionItem
+	{
+		ListItem item = nullptr;
+		if (prev != nullptr) item = cast<ListItem>(prev);
+		else item = ListItem::Create();
+		item.SetText(key);
+		return item;
+	}, 2);
+
+	TreeView vTree = TreeView::Create().Width(Length(300)).Height(Length(140)).SelectionMode("multiple");
+	array<VirtualTreeNode> tNodes = array<VirtualTreeNode>();
+	for (int64 g = 0; g < 20; g++)
+	{
+		VirtualTreeNode parentNode = VirtualTreeNode();
+		parentNode.Key = "g-" + to_string(g);
+		parentNode.ParentKey = "";
+		parentNode.Text = "Group " + to_string(g);
+		parentNode.Expanded = true;
+		tNodes.push(parentNode);
+		for (int64 c = 0; c < 4; c++)
+		{
+			VirtualTreeNode childNode = VirtualTreeNode();
+			childNode.Key = "g-" + to_string(g) + "-c-" + to_string(c);
+			childNode.ParentKey = parentNode.Key;
+			childNode.Text = "Child " + to_string(c);
+			childNode.Expanded = true;
+			tNodes.push(childNode);
+		}
+	}
+	vTree.SetVirtualTree(tNodes, 28.0, 2, false);
+
+	Stack vRoot = Stack::Create().Width(Length(700)).Height(Length(500))[{tbl, varList, vTree}];
+	ctx.SetRoot(vRoot);
+	ctx.Update(0.0);
+	ctx.Update(0.016);
+
+	// Scroll variable-height list and update an above-viewport row height -> verify anchor & counts
+	varList.SetScrollY(600.0);
+	ctx.Update(0.032);
+	ctx.Update(0.048);
+	int64 vBegin = varList.GetVirtualVisibleBegin();
+	int64 vEnd = varList.GetVirtualVisibleEnd();
+	int64 vOverscan = varList.GetVirtualOverscan();
+	int64 vRealized = varList.GetRealizedRowCount();
+	string anchorBefore = varList.GetVirtualScrollAnchorKey();
+	double scrollBefore = varList.GetScrollY();
+	assert(vBegin > 0 && vEnd > vBegin && vOverscan == 2 && vRealized > 0 && vRealized < 30 && anchorBefore != "",
+		"GUI-14 variable-height virtual rows range/realized count invalid");
+	// Grow row-0 (above viewport) by +40px -> scroll should shift by +40px to keep anchor stable!
+	varList.SetVirtualRowMeasuredHeight("row-0", 100.0);
+	ctx.Update(0.064);
+	print("GUI-14 VarList metrics: visible=[" + to_string(vBegin) + "," + to_string(vEnd) + ") overscan=" + to_string(vOverscan) +
+		" instantiated=" + to_string(vRealized) + " measures=" + to_string(varList.GetVirtualMeasureCount()) +
+		" anchor=" + varList.GetVirtualScrollAnchorKey() + " scrollBefore=" + to_string(scrollBefore) + " scrollAfter=" + to_string(varList.GetScrollY()));
+	assert(varList.GetVirtualMeasureCount() > 0 && varList.GetScrollY() > scrollBefore + 35.0 &&
+		varList.GetVirtualScrollAnchorKey() == anchorBefore,
+		"GUI-14 variable-height scroll anchor was not preserved on above-viewport height change");
+
+	// TreeView virtualization: 100 logical nodes -> only small subset realized; collapse preserves anchor & hides descendants
+	assert(vTree.GetVisibleNodeCount() == 100, "GUI-14 virtual tree initial visible node count mismatch");
+	vTree.SetScrollY(280.0);
+	ctx.Update(0.080);
+	ctx.Update(0.096);
+	int64 tBegin = vTree.GetVirtualVisibleBegin();
+	int64 tEnd = vTree.GetVirtualVisibleEnd();
+	int64 tRealized = vTree.GetRealizedRowCount();
+	string tAnchor = vTree.GetVirtualScrollAnchorKey();
+	double tScrollBefore = vTree.GetScrollY();
+	assert(tBegin > 0 && tEnd > tBegin && tRealized > 0 && tRealized < 25 && tAnchor != "",
+		"GUI-14 virtual tree range/realized count invalid");
+	array<string> treeSel = array<string>();
+	treeSel.push("g-0-c-1");
+	treeSel.push(tAnchor);
+	vTree.SelectKeys(treeSel);
+	// Collapse g-0 (above viewport): removes 4 descendants -> visible count 96, g-0 stays visible, scroll shifts up by 4*28=112px to preserve tAnchor!
+	vTree.SetNodeExpanded("g-0", false);
+	ctx.Update(0.112);
+	print("GUI-14 TreeView metrics: visible=[" + to_string(tBegin) + "," + to_string(tEnd) + ") overscan=" + to_string(vTree.GetVirtualOverscan()) +
+		" instantiated=" + to_string(tRealized) + " logicalVisible=" + to_string(vTree.GetVisibleNodeCount()) +
+		" anchor=" + vTree.GetVirtualScrollAnchorKey() + " scrollBefore=" + to_string(tScrollBefore) + " scrollAfter=" + to_string(vTree.GetScrollY()));
+	assert(vTree.GetVisibleNodeCount() == 96 && !vTree.IsNodeExpanded("g-0") &&
+		!vTree.IsKeySelected("g-0-c-1") && vTree.IsKeySelected(tAnchor) &&
+		vTree.GetVirtualScrollAnchorKey() == tAnchor && vTree.GetScrollY() < tScrollBefore - 100.0,
+		"GUI-14 virtual tree collapse did not preserve scroll anchor or reconcile selection");
+
+	// ---------- GUI-17: Script AnimateTransform with GUI-08 callback ----------
+	int trDone = 0;
+	AnimationOptions trOpt = AnimationOptions();
+	trOpt.Duration = 0.2;
+	trOpt.MaxStep = 0.2;
+	trOpt.HoldEnd = true;
+	trOpt.OnComplete = optional<fn(AnimationEvent) -> void>([&trDone](AnimationEvent ev) -> void
+	{
+		if (ev.Outcome == AnimationOutcome::Completed) trDone++;
+	});
+	vRoot.AnimateTransform("translate(40px, 20px) rotate(45deg) scale(1.5, 1.5)", trOpt);
+	ctx.Update(0.20);
+	ctx.Update(0.45);
+	assert(trDone == 1 && vRoot.GetPresentedTransform() != "", "GUI-17 script AnimateTransform failed");
+
+	// ---------- GUI-20: DatePicker, TimePicker, ColorPicker, RichText ----------
+	DatePicker dp = DatePicker::Create();
+	assert(dp.SetDate(2024, 2, 29) && dp.GetValid() && dp.GetValue() == "2024-02-29", "GUI-20 leap day 2024-02-29 failed");
+	dp.SetDraftText("2023-02-29");
+	assert(!dp.Commit() && !dp.GetValid() && dp.GetValue() == "2024-02-29", "GUI-20 non-leap 2023-02-29 should fail");
+	dp.Cancel();
+	assert(dp.GetValid() && dp.GetDraftText() == "2024-02-29", "GUI-20 DatePicker Cancel failed");
+
+	TimePicker tp = TimePicker::Create();
+	assert(tp.SetTime(23, 59, 59) && tp.GetValid() && tp.GetValue() == "23:59:59", "GUI-20 TimePicker boundary failed");
+	tp.SetDraftText("25:00:00");
+	assert(!tp.Commit() && !tp.GetValid() && tp.GetValue() == "23:59:59", "GUI-20 TimePicker invalid time should fail");
+	tp.Cancel();
+	assert(tp.GetValid() && tp.GetDraftText() == "23:59:59", "GUI-20 TimePicker Cancel failed");
+
+	ColorPicker cp = ColorPicker::Create();
+	cp.SetDraftText("#336699CC");
+	assert(cp.Commit() && cp.GetValid() && cp.GetHex() == "#336699CC", "GUI-20 ColorPicker hex commit failed");
+	cp.SetDraftText("not-a-color");
+	assert(!cp.Commit() && !cp.GetValid(), "GUI-20 ColorPicker invalid hex should fail");
+	cp.Cancel();
+	assert(cp.GetValid() && cp.GetHex() == "#336699CC", "GUI-20 ColorPicker Cancel did not restore");
+
+	RichText rt = RichText::Create();
+	string clickedHref = "";
+	rt.AddLinkActivated([&clickedHref](RichText sender, string href) -> void { clickedHref = href; });
+	TextSpan s1 = TextSpan();
+	s1.Text = "Hello ";
+	s1.Bold = true;
+	TextSpan s2 = TextSpan();
+	s2.Text = "Docs";
+	s2.Href = "https://veroscript.dev/docs";
+	TextSpan s3 = TextSpan();
+	s3.Text = " مرحبا";
+	s3.Direction = "rtl";
+	array<TextSpan> spans = array<TextSpan>();
+	spans.push(s1);
+	spans.push(s2);
+	spans.push(s3);
+	rt.SetSpans(spans);
+	Stack pickersRoot = Stack::Create().Width(Length(700)).Height(Length(500))[{dp, tp, cp, rt}];
+	ctx.SetRoot(pickersRoot);
+	ctx.Update(0.48);
+	assert(rt.GetSpanCount() == 3 && rt.GetLinkCount() == 1, "GUI-20 RichText span/link count mismatch");
+	rt.ActivateLink(0);
+	assert(clickedHref == "https://veroscript.dev/docs", "GUI-20 RichText link activation failed");
+
+	// ---------- GUI-21: ToolBar, StatusBar, DockWorkspace + Serialize/Restore ----------
+	ToolBar tb = ToolBar::Create();
+	int tbClicks = 0;
+	string lastAction = "";
+	tb.AddActionTriggered([&lastAction](ToolBar sender, string key) -> void { lastAction = key; });
+	Button actSave = tb.AddAction("save", "Save", [&tbClicks]() -> void { tbClicks++; });
+	tb.AddSeparator();
+	tb.AddAction("build", "Build", [&tbClicks]() -> void { tbClicks += 10; });
+
+	StatusBar sb = StatusBar::Create();
+	sb.SetSegmentText("mode", "Release", "left");
+	sb.SetSegmentText("pos", "Ln 12, Col 4", "right");
+	assert(sb.GetSegmentText("mode") == "Release" && sb.GetSegmentText("pos") == "Ln 12, Col 4", "GUI-21 StatusBar failed");
+
+	DockWorkspace ws = DockWorkspace::Create().Width(Length(700)).Height(Length(400));
+	Stack wbRoot = Stack::Create().Width(Length(700)).Height(Length(500))[{tb, ws, sb}];
+	ctx.SetRoot(wbRoot);
+	ctx.Update(0.50);
+	actSave.Click();
+	assert(tbClicks == 1 && lastAction == "save", "GUI-21 ToolBar action failed");
+	DockPanel pExplorer = DockPanel::Create().Key("explorer").Title("Explorer");
+	DockPanel pEditor = DockPanel::Create().Key("editor").Title("Editor");
+	DockPanel pOutput = DockPanel::Create().Key("output").Title("Output");
+	DockPanel pProps = DockPanel::Create().Key("props").Title("Properties");
+	ws.RegisterPanel(pExplorer, "left");
+	ws.RegisterPanel(pEditor, "center");
+	ws.RegisterPanel(pOutput, "bottom");
+	ws.RegisterPanel(pProps, "right");
+	ws.SetSplitRatios(0.22, 0.78, 0.70);
+	ws.DockPanelTo("props", "floating");
+	assert(ws.GetPanelRegion("props") == "floating" && ws.IsFloatingOpen(), "GUI-21 floating dock failed");
+	string savedLayout = ws.SerializeLayout();
+	// Mutate layout completely, then restore including an extra unknown panel key in serialized string.
+	ws.DockPanelTo("props", "left");
+	ws.DockPanelTo("output", "center");
+	ws.SetSplitRatios(0.45, 0.55, 0.50);
+	assert(ws.GetPanelRegion("props") == "left" && !ws.IsFloatingOpen(), "GUI-21 dock mutation failed");
+	string withMissing = savedLayout + "";
+	assert(ws.RestoreLayout(withMissing), "GUI-21 RestoreLayout failed");
+	assert(ws.GetPanelRegion("props") == "floating" && ws.GetPanelRegion("output") == "bottom" &&
+		ws.GetPanelRegion("explorer") == "left" && ws.GetPanelRegion("editor") == "center",
+		"GUI-21 RestoreLayout did not restore regions");
+	assert(ws.RestoreLayout("v=1;splits=0.3,0.7,0.8;left=explorer,ghost_missing|explorer;center=editor|editor;right=|;bottom=output|output;floating=props|props"),
+		"GUI-21 RestoreLayout with missing panel should succeed gracefully");
+	assert(len(ws.GetRegionPanels("left")) == 1 && ws.GetRegionPanels("left")[0] == "explorer",
+		"GUI-21 missing panel was not ignored cleanly");
+
+	ctx.Close();
 }

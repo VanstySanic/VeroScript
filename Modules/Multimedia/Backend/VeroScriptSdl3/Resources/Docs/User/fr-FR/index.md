@@ -9,7 +9,7 @@ L’enregistrement seul n’initialise pas SDL. Créez et utilisez les services 
 ## Utiliser le SDK natif installé
 
 ```cmake
-find_package(VeroScriptSdl3 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptSdl3 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Sdl3)
 ```
 
@@ -65,7 +65,7 @@ Voir [VeroScriptPlatform — Fondations — Manettes, joysticks et vibration](..
 
 ## Audio
 
-Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.5.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
+Si l’audio est inclus, le fournisseur SDL fournit `audio/sdl3` (`veroscript.audio`, 0.6.1). `CreateAudio` initialise uniquement l’audio dans le même runtime SDL. `VS::Audio` fournit des flux de lecture/enregistrement, des instantanés de périphériques, des changements de topologie regroupables, des files PCM bornées et le contrôle du gain/de la pause. SDL convertit fréquence et canaux ; le module Audio décode le RIFF/WAVE PCM/flottant non compressé sans périphérique.
 
 Les flux démarrent en pause et sont indépendants. Un débordement d’enregistrement vide les données non lues et conserve son indicateur ; le thread audio n’exécute aucun rappel script. Fermez les flux et terminez leur retrait sur le thread propriétaire. Le SDK Linux déployé doit inclure un pilote réel, par exemple ALSA/PulseAudio. Permissions du microphone, gestes utilisateur du navigateur et disponibilité matérielle restent à vérifier sur la cible.
 
@@ -76,6 +76,12 @@ Appelez régulièrement `PollEvent()` ou `GetDevices()` sur le thread propriéta
 <a id="uikit-device-recovery"></a>
 
 Sur iOS/iPadOS/tvOS, le périphérique `opengles` annonce `bDeviceRecovery == false` (`SupportsDeviceRecovery()` en script). Sa fenêtre ne permet qu’un contexte EAGL conservé : ne préparez pas de remplacement à côté de l’ancien périphérique avec RecoverDevice/RecoverDeviceAsync. Fermez et libérez surfaces, ressources et périphérique anciens, videz le retrait différé sur le thread propriétaire, puis créez un nouveau périphérique et rechargez les données. Les autres pilotes ont leurs propres capacités ; les règles EGL Android ne prouvent pas la récupération UIKit.
+
+## Capacités bureau et intégration hôte Android (0.6.1)
+
+- **Presse-papiers, fenêtres, thème et fichiers (`PLAT-01..04`, `PLAT-06/07`)** : Implémente le presse-papiers typé (texte UTF-8, PNG, `CF_HDROP` Windows), l’état agrandi/restauré/plein écran et `DisplayScale` multi-DPI, le routage multi-fenêtre, la détection du thème système et des préférences réduction d’animations/contraste élevé, `OpenLocalFile`/`RevealLocalFile` et `PrintFile` optionnel (y compris PDF Cocoa `NSPrintOperation` sous macOS).
+- **Zone de notification, barre de menus native, notifications et OLE Win64 (`PLAT-08..11`)** : Fournit sous Win64 `SDL_tray`, la barre de menus native Win32, les notifications bureau et le glisser-déposer sortant OLE `DoDragDrop`.
+- **Pincement trackpad Cocoa et hôte Android SDL3 (`PLAT-12`, `MOBILE-03`)** : Convertit les gestes de pincement trackpad Cocoa macOS en événements `PinchGesture`. Les applications GUI Android utilisent les sources Java `SDLActivity` d’SDL3.
 
 <!-- docs-navigation -->
 

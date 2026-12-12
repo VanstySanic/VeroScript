@@ -314,7 +314,7 @@
   "diag.len_expects_string_wstring_or_array": "len expects string, wstring, or array",
   "diag.local_variable_requires_an_initializer": "local variable requires an initializer at its declaration",
   "diag.local_slot_overflow": "local slot overflow",
-  "diag.logical_not_requires_bool_operand": "logical not requires bool operand",
+  "diag.logical_not_requires_bool_operand": "logical not (!) requires bool operand",
   "diag.logical_operators_require_bool_operands": "logical operators require bool operands",
   "diag.main_parameter_must_be_string": "main parameter must be string[]",
   "diag.map_constructor_expects_no_arguments": "map constructor expects no arguments",
@@ -809,5 +809,13 @@
   "diag.lambda_capture_value_type": "a lambda capture requires a value type: {0}",
   "diag.lambda_capture_not_transferable": "callable task capture is not transferable: {0}",
   "diag.local_static_requires_value": "static requires a non-reference local variable",
-  "diag.local_static_self_initialization": "a local static cannot access itself before initialization completes: {0}"
+  "diag.local_static_self_initialization": "a local static cannot access itself before initialization completes: {0}",
+  "diag.use_of_unassigned_local_variable": "use of unassigned local variable '{0}'",
+  "diag.parser_legacy_typedef_syntax_removed": "legacy 'typedef Alias = Type;' syntax is removed; use 'typedef Type Alias;' or 'using Alias = Type;'",
+  "diag.parser_expected_target_type_after_typedef": "expected target type after typedef",
+  "diag.parser_expected_type_alias_name_after_target_type_in_typedef": "expected type alias name after target type in typedef declaration",
+  "diag.parser_generic_parameters_for_type_alias_require_template_header": "generic parameters for type alias must appear in a leading 'template<...>' header",
+  "diag.parser_readonly_type_removed": "readonly<T> was removed in VeroScript 0.5.1; use 'const C', 'const S', or 'weak<const C>' instead",
+  "diag.compiler_explicit_handle_construction_required": "implicit/cast wrapping into handle<T>/shared<T> is removed; construct explicitly with shared<T>(value) or handle<T>(value)",
+  "diag.compiler_value_type_method_binding_requires_handle": "value-type method binding requires shared<T> or handle<T>"
 }

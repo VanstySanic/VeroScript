@@ -75,9 +75,9 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 	if dependency_prefix:
 		settings.update(CMAKE_PREFIX_PATH=str(dependency_prefix), CMAKE_FIND_ROOT_PATH=str(dependency_prefix),
 			CMAKE_FIND_ROOT_PATH_MODE_PACKAGE='ONLY')
-	if qa_p2p:
+	if qa_p2p or 'DataChannel' in needed:
 		if dependency_prefix is None:
-			raise ValueError('Private mobile P2P requires a target OpenSSL dependency prefix')
+			raise ValueError('Mobile DataChannel builds require a target OpenSSL dependency prefix')
 		settings.update(openssl_settings(dependency_prefix))
 	return ['-S', str(module_root(repo)), '-B', str(build), '-G', generator,
 		*['-D' + key + '=' + value for key, value in settings.items()]]
@@ -86,7 +86,7 @@ def build_arguments(repo, build, target, slice_name, selected, *, ndk=None, depe
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument('platform', choices=tuple(SLICES))
-	parser.add_argument('--business', choices=(*MOBILE_NATIVE_BUSINESSES, 'DataChannel'), action='append')
+	parser.add_argument('--business', choices=MOBILE_NATIVE_BUSINESSES, action='append')
 	parser.add_argument('--qa-p2p', action='store_true',
 		help='Build the private DataChannel CMake SDK with its Network and P2P dependencies')
 	parser.add_argument('--repo-root', type=Path, default=repository_root())
@@ -100,7 +100,7 @@ def main():
 	parser.add_argument('--plan', action='store_true')
 	args = parser.parse_args()
 	selected = args.business or (['DataChannel'] if args.qa_p2p else list(MOBILE_EMBEDDING_BUSINESSES))
-	if (args.qa_p2p and selected != ['DataChannel']) or ('DataChannel' in selected and not args.qa_p2p):
+	if args.qa_p2p and selected != ['DataChannel']:
 		parser.error('The private --qa-p2p profile selects only DataChannel')
 	if len(selected) != len(set(selected)):
 		parser.error('Select unique mobile native SDK businesses')
@@ -121,7 +121,7 @@ def main():
 		print(json.dumps({'previewOnly': True, 'platform': args.platform, 'businesses': selected,
 			'profile': P2P_PROFILE if args.qa_p2p else 'C++ static embedding / module native-data SDK', 'slices': SLICES[args.platform],
 			'inputs': ('Complete recorded build matrix with target OpenSSL, or Android NDK r28c / macOS full Xcode and per-slice OpenSSL prefixes.'
-				if args.qa_p2p else 'Complete recorded build matrix, or Android NDK r28c / macOS full Xcode. Curl / Boost TLS source builds require target OpenSSL SDK prefixes.'),
+				if args.qa_p2p or 'DataChannel' in selected else 'Complete recorded build matrix, or Android NDK r28c / macOS full Xcode. Curl, DataChannel, and Boost TLS source builds require target OpenSSL SDK prefixes.'),
 			'outputs': {business: str(args.out_root / business) for business in selected}}, indent=2))
 		return
 	if config['nativeVersion'] != source_native_version(repo):
@@ -131,7 +131,7 @@ def main():
 	if not builds:
 		if args.platform == 'android' and (args.ndk is None or not (args.ndk / 'build/cmake/android.toolchain.cmake').is_file()):
 			parser.error('Android source builds require --ndk with the pinned NDK toolchain')
-		if ('Curl' in selected or args.network_tls or args.qa_p2p) and not prefixes:
+		if ('Curl' in selected or 'DataChannel' in selected or args.network_tls or args.qa_p2p) and not prefixes:
 			parser.error('This source build requires complete --dependency-prefix target OpenSSL SDKs')
 	for path in [*builds.values(), *prefixes.values(), *([args.ndk] if args.ndk else [])]:
 		guard_build_input(path)
@@ -139,7 +139,7 @@ def main():
 		validate_ndk(args.ndk)
 	for name, build in builds.items():
 		check_build(repo, build, args.platform, name, qa_p2p=args.qa_p2p)
-	if args.qa_p2p and not builds:
+	if (args.qa_p2p or 'DataChannel' in selected) and not builds:
 		openssl = openssl_matrix(prefixes, args.platform)
 	output = safe_output(repo, repo / args.out_root, component=True)
 	if args.qa_p2p and not output.is_relative_to(repo / '.tmp'):
@@ -162,7 +162,7 @@ def main():
 				targets = set().union(*(sdk_closure(business, qa_p2p=args.qa_p2p) for business in selected))
 				targets = {'VeroScript' if b == 'CoreSDK' else 'VeroScriptBytecodeVm' if b == 'Vm' else 'VeroScript' + b for b in targets}
 				subprocess.run([args.cmake, '--build', str(build), '--config', 'Release', '--target', *sorted(targets)], check=True)
-			if args.qa_p2p and openssl != openssl_matrix(prefixes, args.platform):
+			if (args.qa_p2p or 'DataChannel' in selected) and openssl != openssl_matrix(prefixes, args.platform):
 				raise ValueError('Mobile P2P OpenSSL inputs changed during the build')
 		staged = work / 'SDKs'
 		for business in selected:

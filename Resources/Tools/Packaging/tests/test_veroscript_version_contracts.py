@@ -42,6 +42,57 @@ class VersionContractsTests(unittest.TestCase):
 		self.assertIsNotNone(m_cap)
 		self.assertEqual(m_cap.group(1), native)
 
+	def test_layer1_native_backend_descriptor_versions(self):
+		versions = load_versions(REPO)['businesses']
+		macro_backed = {
+			'Modules/Network/Backend/VeroScriptBoost/Private/Binding/VeroScriptBoostModule.cpp': 'VEROSCRIPT_FEATURE_MODULE_VERSION',
+			'Modules/Network/Backend/VeroScriptCurl/Private/Binding/VeroScriptCurlModule.cpp': 'VEROSCRIPT_FEATURE_MODULE_VERSION',
+			'Modules/Network/Backend/VeroScriptDataChannel/Private/Binding/VeroScriptDataChannelModule.cpp': 'VEROSCRIPT_FEATURE_MODULE_VERSION',
+			'Modules/Execution/VeroScriptAsmJit/Private/VeroScriptAsmJitModule.cpp': 'VEROSCRIPT_ASMJIT_MODULE_VERSION',
+			'Modules/Execution/VeroScriptBytecodeVm/Private/VeroScriptBytecodeVmModule.cpp': 'VEROSCRIPT_VM_VERSION',
+			'Modules/Multimedia/Backend/VeroScriptFontBackend/Private/Providers/VeroScriptFontBackendModule.cpp': 'VEROSCRIPT_FONT_BACKEND_MODULE_VERSION',
+			'Modules/Multimedia/Backend/VeroScriptRmlUi/Private/VeroScriptRmlUiModule.cpp': 'VEROSCRIPT_RMLUI_MODULE_VERSION',
+			'Modules/Multimedia/Backend/VeroScriptStb/Private/VeroScriptStbModule.cpp': 'VEROSCRIPT_STB_MODULE_VERSION',
+		}
+		for rel, macro in macro_backed.items():
+			text = (REPO / rel).read_text(encoding='utf-8')
+			self.assertRegex(
+				text,
+				r'std::memcpy\(\s*Descriptor\.Version\s*,\s*' + re.escape(macro) + r'\b',
+				f'{rel} must populate Descriptor.Version from {macro} rather than a hardcoded literal',
+			)
+			self.assertNotRegex(
+				text,
+				r'std::memcpy\(\s*Descriptor\.Version\s*,\s*"[0-9]+\.[0-9]+\.[0-9]+"',
+				f'{rel} must not hardcode Descriptor.Version',
+			)
+
+		sdl3_hdr = (REPO / 'Modules/Multimedia/Backend/VeroScriptSdl3/Public/VeroScriptSdl3.h').read_text(encoding='utf-8')
+		m_sdl3 = re.search(r'ModuleVersion\[\]\s*=\s*"([^"]+)"', sdl3_hdr)
+		self.assertIsNotNone(m_sdl3)
+		self.assertEqual(m_sdl3.group(1), versions['Sdl3'])
+		sdl3_mod = (REPO / 'Modules/Multimedia/Backend/VeroScriptSdl3/Private/VeroScriptSdl3Module.cpp').read_text(encoding='utf-8')
+		self.assertRegex(sdl3_mod, r'std::memcpy\(\s*Descriptor\.Version\s*,\s*Sdl3::ModuleVersion\b')
+
+		media_browser_cmakes = {
+			'Media': 'Modules/Multimedia/VeroScriptMedia/CMakeLists.txt',
+			'MediaGStreamer': 'Modules/Multimedia/Backend/VeroScriptMediaGStreamer/CMakeLists.txt',
+			'CEF': 'Modules/Multimedia/VeroScriptCEF/CMakeLists.txt',
+			'WebView': 'Modules/Multimedia/VeroScriptWebView/CMakeLists.txt',
+			'WebViewBackend': 'Modules/Multimedia/Backend/VeroScriptWebViewBackend/CMakeLists.txt',
+			'GuiMedia': 'Modules/Multimedia/VeroScriptGuiMedia/CMakeLists.txt',
+			'GuiCEF': 'Modules/Multimedia/VeroScriptGuiCEF/CMakeLists.txt',
+			'GuiWebView': 'Modules/Multimedia/VeroScriptGuiWebView/CMakeLists.txt',
+		}
+		for business, rel in media_browser_cmakes.items():
+			cmake_text = (REPO / rel).read_text(encoding='utf-8')
+			self.assertRegex(
+				cmake_text,
+				r'vs_read_product_version\(\s*"?' + re.escape(business) + r'"?\b',
+				f'{rel} must read {business} version via vs_read_product_version',
+			)
+			self.assertNotRegex(cmake_text, r'set\(_vs_[a-z_]+_version\s+"0\.1\.0"\)', f'{rel} must not hardcode placeholder 0.1.0')
+
 	def test_layer2_bytecode_magic_fixed_vsbc_and_version_separate(self):
 		bc_hdr = (REPO / 'VeroScript/Public/VeroScriptBytecode.h').read_text(encoding='utf-8')
 		m_magic = re.search(r'VEROSCRIPT_BC_MAGIC\s*=\s*(0x[0-9A-Fa-f]+)', bc_hdr)

@@ -12,6 +12,7 @@
 #include <tuple>
 #include <typeinfo>
 #include <unordered_map>
+#include <utility>
 
 namespace VeroScript::Gui
 {
@@ -228,6 +229,21 @@ namespace VeroScript::Gui
 		std::string LifecycleError;
 		if (Previous)
 		{
+			if (!PendingFileDialogs.empty())
+			{
+				PendingFileDialogs.clear();
+				if (FileDialogServices.CancelAll)
+				{
+					std::string Ignored;
+					try
+					{
+						FileDialogServices.CancelAll(Ignored);
+					}
+					catch (...)
+					{
+					}
+				}
+			}
 			Previous->Unmount(LifecycleError);
 		}
 		if (Root)
@@ -321,6 +337,43 @@ namespace VeroScript::Gui
 	{
 		if (Thread == std::this_thread::get_id() && bValidatingCandidate) return;
 		bFrameRequested.store(true, std::memory_order_release);
+		std::function<void()> Wakeup;
+		{
+			std::lock_guard<std::mutex> Lock(WakeupMutex);
+			Wakeup = WakeupCallback;
+		}
+		if (Wakeup)
+		{
+			try
+			{
+				Wakeup();
+			}
+			catch (...)
+			{
+			}
+		}
+	}
+
+	bool FContext::SetWakeupCallback(std::function<void()> Callback, std::string& Error)
+	{
+		if (!Check(Error))
+		{
+			return false;
+		}
+		std::lock_guard<std::mutex> Lock(WakeupMutex);
+		WakeupCallback = std::move(Callback);
+		Error.clear();
+		return true;
+	}
+
+	std::uint64_t FContext::GetWindowId() const noexcept
+	{
+		return Thread == std::this_thread::get_id() ? WindowId : 0;
+	}
+
+	const FViewport& FContext::GetViewport() const noexcept
+	{
+		return Viewport;
 	}
 
 	bool FContext::NeedsUpdate() const noexcept
@@ -329,6 +382,7 @@ namespace VeroScript::Gui
 		if (!IsOpen()) return false;
 		if (!bIdleFrameReuseEnabled || !bUpdateComplete || !bReady || bDirty || bNextFrameDirty ||
 		    bUpdating || bDraining || bDispatching || bRendering || bHasPollingWidgets ||
+		    !PendingAnimationEvents.empty() ||
 		    bFrameRequested.load(std::memory_order_acquire))
 		{
 			return true;
@@ -368,6 +422,8 @@ namespace VeroScript::Gui
 		for (const auto& Node : Nodes)
 		{
 			if (Node->PaintCallback || typeid(*Node) != typeid(FWidget) ||
+			    (Node->Control.Kind == EControlKind::ProgressBar && Node->Control.bIndeterminate &&
+			        Node->bContentVisible && Node->ResolvedProperties.Visibility == EVisibility::Visible) ||
 			    (Node->LifecycleObserver && !Node->LifecycleActivity) ||
 			    std::any_of(Node->Properties.begin(), Node->Properties.end(), [](const auto& Cell)
 			    {
@@ -454,6 +510,7 @@ namespace VeroScript::Gui
 					}
 				}
 			}
+				{
 			FFlagGuard Guard(bUpdating);
 			for (const auto& Service : FrameServices)
 			{
@@ -680,7 +737,7 @@ namespace VeroScript::Gui
 				if (Node->Control.Kind != EControlKind::None || Node->Control.bSelected || Node->Control.bExpandable ||
 				    Node->PaintCallback || typeid(*Node) != typeid(FWidget))
 				{
-					Item.Paint = [Weak = std::weak_ptr<FWidget>(Node)](FPaintContext& Canvas, std::string& Failure)
+					Item.Paint = [Weak = std::weak_ptr<FWidget>(Node), ElapsedSeconds](FPaintContext& Canvas, std::string& Failure)
 					{
 						const auto Widget = Weak.lock();
 						if (!Widget || Widget->bDisposed)
@@ -697,7 +754,8 @@ namespace VeroScript::Gui
 							FPropertyValue Color;
 							if (!Widget->Get(EProperty::TextColor, Color, Failure) ||
 							    !PaintControl(Widget->Control, std::get<Graphics::FColor>(Color),
-							        Widget->ResolvedProperties.LineHeight > 0 ? Widget->ResolvedProperties.LineHeight : Widget->ResolvedProperties.FontSize * 1.2, Canvas, Failure))
+							        Widget->ResolvedProperties.LineHeight > 0 ? Widget->ResolvedProperties.LineHeight : Widget->ResolvedProperties.FontSize * 1.2,
+							        ElapsedSeconds, Canvas, Failure))
 							{
 								return false;
 							}
@@ -710,18 +768,37 @@ namespace VeroScript::Gui
 				{
 					Item.Parent = Parent->Identity;
 				}
-				for (auto& Cell : Node->Properties)
+				const bool bReducedMotion = IsReducedMotionEnabled();
+				for (std::size_t PropIndex = 0; PropIndex < Node->Properties.size(); ++PropIndex)
 				{
+					auto& Cell = Node->Properties[PropIndex];
 					Node->bResolvedPropertiesDirty = Node->bResolvedPropertiesDirty || Cell.Animation.has_value();
-					if (Cell.Animation && !Cell.Animation->Sample(ElapsedSeconds, Cell.Presentation, Error))
+					if (Cell.Animation)
 					{
-						return false;
+						if (bReducedMotion)
+						{
+							Cell.Animation->CompleteImmediately(Cell.Presentation);
+						}
+						else if (!Cell.Animation->Sample(ElapsedSeconds, Cell.Presentation, Error))
+						{
+							return false;
+						}
 					}
 					// A held endpoint belongs to the presentation layer. The completed
 					// track has no further samples, even while that endpoint remains visible.
 					if (Cell.Animation && Cell.Animation->IsFinished())
 					{
+						if (Cell.AnimationCallback)
+						{
+							PendingAnimationEvents.push_back({
+							    Node, Node->MountGeneration,
+							    FAnimationEvent{static_cast<EProperty>(PropIndex), Cell.AnimationPlayId,
+							        EAnimationOutcome::Completed},
+							    std::move(Cell.AnimationCallback)});
+						}
 						Cell.Animation.reset();
+						Cell.AnimationPlayId = 0;
+						Cell.AnimationCallback = {};
 					}
 				}
 				if (Node->bResolvedPropertiesDirty)
@@ -812,6 +889,7 @@ namespace VeroScript::Gui
 				}
 				Node->Layout = Next;
 				Node->bHasLayout = true;
+				Node->bTransitionBaselineReady = true;
 			}
 			{
 				FFlagGuard LayoutGuard(bNotifyingLayout);
@@ -882,6 +960,11 @@ namespace VeroScript::Gui
 				CaptureFrameActivity(Nodes);
 			}
 			bReady = bUpdateComplete = true;
+			}
+			if (!FlushAnimationEvents(Error))
+			{
+				return false;
+			}
 			return true;
 		}
 		catch (const std::exception& Exception)
@@ -962,6 +1045,73 @@ namespace VeroScript::Gui
 #include "Internal/GuiContextDesktop.inl"
 #include "Internal/GuiContextInteractions.inl"
 
+	void FContext::QueueAnimationEvent(std::weak_ptr<FWidget> Widget, std::uint64_t MountGeneration,
+	    FAnimationEvent Event, FAnimationCallback Callback)
+	{
+		if (!Callback || !IsOpen())
+		{
+			return;
+		}
+		PendingAnimationEvents.push_back({std::move(Widget), MountGeneration, Event, std::move(Callback)});
+		RequestFrame();
+	}
+
+	bool FContext::FlushAnimationEvents(std::string& Error)
+	{
+		if (PendingAnimationEvents.empty())
+		{
+			return true;
+		}
+		std::vector<FPendingAnimationEvent> Batch;
+		Batch.swap(PendingAnimationEvents);
+		for (std::size_t Index = 0; Index < Batch.size(); ++Index)
+		{
+			if (!IsOpen() || !Backend)
+			{
+				Error.clear();
+				return true;
+			}
+			auto Entry = std::move(Batch[Index]);
+			const auto Widget = Entry.Widget.lock();
+			if (!Widget || Widget->IsDisposed() || !Widget->IsMounted() ||
+			    Widget->GetMountGeneration() != Entry.MountGeneration || Widget->GetContext().get() != this ||
+			    !Entry.Callback)
+			{
+				continue;
+			}
+			bool bOk = false;
+			try
+			{
+				bOk = Entry.Callback(Entry.Event, Error);
+			}
+			catch (const std::exception& Exception)
+			{
+				Error = std::string("gui.callback_exception: ") + Exception.what();
+				bOk = false;
+			}
+			catch (...)
+			{
+				Error = "gui.callback_exception";
+				bOk = false;
+			}
+			if (!bOk)
+			{
+				if (Error.empty())
+				{
+					Error = "gui.animation_callback_failed";
+				}
+				if (IsOpen() && Index + 1 < Batch.size())
+				{
+					PendingAnimationEvents.insert(PendingAnimationEvents.begin(),
+					    std::make_move_iterator(Batch.begin() + static_cast<std::ptrdiff_t>(Index + 1)),
+					    std::make_move_iterator(Batch.end()));
+				}
+				return false;
+			}
+		}
+		return true;
+	}
+
 	bool FContext::Close(std::string& Error)
 	{
 		const auto KeepAlive = weak_from_this().lock();
@@ -997,7 +1147,16 @@ namespace VeroScript::Gui
 		Hovered.clear();
 		DropHovered.reset();
 		PendingFileDialogs.clear();
+		PendingAnimationEvents.clear();
 		CommandBindings.clear();
+		TrayCallbacks.clear();
+		MenuCallback = {};
+		NotificationCallbacks.clear();
+		DesktopServices = {};
+		{
+			std::lock_guard<std::mutex> Lock(WakeupMutex);
+			WakeupCallback = {};
+		}
 		ActiveContextMenu.reset();
 		ContextMenuTarget.reset();
 		if (FileDialogServices.CancelAll)
@@ -1006,6 +1165,8 @@ namespace VeroScript::Gui
 			FileDialogServices.CancelAll(Ignored);
 		}
 		FileDialogServices = {};
+		FileDialogProviderGeneration = NextFileDialogProviderGeneration++;
+		bRequireFileDialogProviderGeneration = false;
 		MousePositions.clear();
 		LastMouse.reset();
 		MouseHit.reset();

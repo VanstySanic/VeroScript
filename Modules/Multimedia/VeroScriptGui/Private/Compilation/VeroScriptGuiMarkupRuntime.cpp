@@ -753,7 +753,7 @@ namespace VeroScript::Gui
 								continue;
 							}
 							std::string Key = Declaration.Name;
-							if (Key.compare(0, 2, "--") != 0)
+							if (Key.compare(0, 2, "--") != 0 && Key != "transition")
 							{
 								EProperty Property;
 								if (Declaration.Literal)
@@ -853,6 +853,7 @@ namespace VeroScript::Gui
 		using FValues = std::array<std::optional<FPropertyValue>, static_cast<std::size_t>(EProperty::Count)>;
 		std::vector<FValues> Values(Nodes.size());
 		std::vector<std::map<std::string, FStyleValue>> CustomValues(Nodes.size());
+		std::vector<std::vector<FStyleTransition>> Transitions(Nodes.size());
 		for (std::size_t Index = 0; Index < Nodes.size(); ++Index)
 		{
 			if (!ResolveVariables(ResolveVariables, Index))
@@ -866,6 +867,18 @@ namespace VeroScript::Gui
 					continue;
 				}
 				const auto& Declaration = *Winner.second.Declaration;
+				if (Winner.first == "transition")
+				{
+					std::string Expanded;
+					std::set<std::string> Stack;
+					if (!ExpandVariables(Declaration.Value, Variables[Index], Stack, Expanded, Error) ||
+					    !ParseStyleTransitions(Expanded, Transitions[Index], Error))
+					{
+						Error = FMarkupDiagnostic{Declaration.Location, Error}.Format();
+						return false;
+					}
+					continue;
+				}
 				const auto Widget = Nodes[Index].Widget.lock();
 				const auto Custom = Widget ? Widget->StyleProfile.find(Winner.first)
 				                           : std::map<std::string, FStyleProperty>::const_iterator{};
@@ -925,6 +938,7 @@ namespace VeroScript::Gui
 			{
 				continue;
 			}
+			Widget->StyleTransitions = std::move(Transitions[Index]);
 			for (std::size_t Property = 0; Property < Values[Index].size(); ++Property)
 			{
 				if (GetPropertyDefinition(static_cast<EProperty>(Property)).bStyle &&

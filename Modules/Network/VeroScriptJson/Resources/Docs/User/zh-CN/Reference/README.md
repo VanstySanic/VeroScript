@@ -50,7 +50,7 @@ limits 支持 `input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exp
 脚本数量为非负 `int64`；设置更高深度不会取消数据层 256 的硬上限。
 
 解析选项提供 `duplicate_keys/set_duplicate_keys`（0 Reject、1 KeepFirst、2 KeepLast、3 ReportAll）和
-`allow_leading_bom/set_allow_leading_bom`。ReportAll 仅用于 reader/SAX，DOM 不接受该策略。
+`allow_leading_bom/set_allow_leading_bom`。ReportAll 仅用于 reader/SAX，DOM 不接受该策略；KeepFirst/KeepLast 仅用于 DOM，流式 `FReader` 会在首个事件前拒绝它们，且 `TokenBytes` 覆盖数字的首位字符（`JSON-01`）。
 写入选项提供 `pretty/sort_keys/indent` 和对应 setter，缩进为 0–16。
 
 带选项的入口为 `VS::Json::parse_with_options(text, options)`、
@@ -149,7 +149,7 @@ Json 不自行下载引用。内置 Draft 2020-12 元 Schema 和八种标准词�
 `try_compile_pointer_with_limits(text, uri_fragment, ref pointer, ref error, limits)` 检查当前编译额度。
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

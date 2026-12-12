@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptApplicationPackageInstaller.h"
+#include "VeroScriptLocale.h"
 #include "VeroScriptPath.h"
 #include "json/json.hpp"
 #include <chrono>
@@ -40,7 +41,10 @@ namespace VeroScript::Application
 				fs::create_directories(LockFile.parent_path(), Ec);
 				if (Ec)
 				{
-					Error = "provision-lock: cannot create lock directory: " + Ec.message();
+					const std::string EcMsg = Ec.message();
+					Error = "provision-lock: " + Locale::FormatDiagnosticMessage(
+					    "app.provision_lock_directory_failed", {EcMsg},
+					    "cannot create lock directory: " + EcMsg);
 					return false;
 				}
 				#if defined(_WIN32)
@@ -49,14 +53,16 @@ namespace VeroScript::Application
 				    FILE_ATTRIBUTE_NORMAL, nullptr);
 				if (Handle == INVALID_HANDLE_VALUE)
 				{
-					Error = "provision-lock: cannot open provisioning lock";
+					Error = "provision-lock: " + Locale::FormatDiagnosticMessage(
+					    "app.provision_lock_open_failed", {}, "cannot open provisioning lock");
 					return false;
 				}
 				#else
 				Handle = ::open(LockFile.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
 				if (Handle < 0)
 				{
-					Error = "provision-lock: cannot open provisioning lock";
+					Error = "provision-lock: " + Locale::FormatDiagnosticMessage(
+					    "app.provision_lock_open_failed", {}, "cannot open provisioning lock");
 					return false;
 				}
 				#endif
@@ -80,7 +86,9 @@ namespace VeroScript::Application
 					#endif
 					if (std::chrono::steady_clock::now() - Started > std::chrono::seconds(120))
 					{
-						Error = "provision-busy: timed out waiting for application environment provisioning lock";
+						Error = "provision-busy: " + Locale::FormatDiagnosticMessage(
+						    "app.provision_lock_timeout", {},
+						    "timed out waiting for application environment provisioning lock");
 						return false;
 					}
 					std::this_thread::sleep_for(std::chrono::milliseconds(15));
@@ -149,7 +157,10 @@ namespace VeroScript::Application
 			fs::create_directories(Path.parent_path(), Ec);
 			if (Ec)
 			{
-				Error = "provision-write: cannot create directory: " + Ec.message();
+				const std::string EcMsg = Ec.message();
+				Error = "provision-write: " + Locale::FormatDiagnosticMessage(
+				    "app.provision_create_directory_failed", {EcMsg},
+				    "cannot create directory: " + EcMsg);
 				return false;
 			}
 			const auto Temp = PathUtil::MakeTemporarySiblingPath(Path);
@@ -159,7 +170,10 @@ namespace VeroScript::Application
 				                                   static_cast<std::streamsize>(Bytes.size()))))
 				{
 					fs::remove(Temp, Ec);
-					Error = "provision-write: cannot write file " + PathUtil::ToUtf8(Path);
+					const std::string PathUtf8 = PathUtil::ToUtf8(Path);
+					Error = "provision-write: " + Locale::FormatDiagnosticMessage(
+					    "app.provision_write_file_failed", {PathUtf8},
+					    "cannot write file " + PathUtf8);
 					return false;
 				}
 			}
@@ -173,7 +187,11 @@ namespace VeroScript::Application
 			if (Ec)
 			{
 				fs::remove(Temp, Ec);
-				Error = "provision-write: cannot publish file " + PathUtil::ToUtf8(Path) + ": " + Ec.message();
+				const std::string PathUtf8 = PathUtil::ToUtf8(Path);
+				const std::string EcMsg = Ec.message();
+				Error = "provision-write: " + Locale::FormatDiagnosticMessage(
+				    "app.provision_publish_file_failed", {PathUtf8, EcMsg},
+				    "cannot publish file " + PathUtf8 + ": " + EcMsg);
 				return false;
 			}
 			return true;
@@ -205,7 +223,9 @@ namespace VeroScript::Application
 		}
 		if (!Policy.AllowInstall)
 		{
-			Error = "locked-install-disabled: locked application environment is not installed and installation is disabled by host policy; manually run veroscript install --path <dir> --locked and pass --path";
+			Error = "locked-install-disabled: " + Locale::FormatDiagnosticMessage(
+			    "app.locked_install_disabled", {},
+			    "locked application environment is not installed and installation is disabled by host policy; manually run veroscript install --path <dir> --locked and pass --path");
 			return false;
 		}
 
@@ -241,7 +261,10 @@ namespace VeroScript::Application
 		fs::create_directories(EnvPath, Ec);
 		if (Ec)
 		{
-			Error = "provision-directory: cannot create private environment directory: " + Ec.message();
+			const std::string EcMsg = Ec.message();
+			Error = "provision-directory: " + Locale::FormatDiagnosticMessage(
+			    "app.provision_private_env_directory_failed", {EcMsg},
+			    "cannot create private environment directory: " + EcMsg);
 			return false;
 		}
 		constexpr std::string_view Prefix = "dependencies/";

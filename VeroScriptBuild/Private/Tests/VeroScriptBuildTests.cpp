@@ -1236,6 +1236,428 @@ namespace
 		          TargetRes2.ReuseStatistics.ReusedParsedModules >= 2,
 		    "binding change must re-prepare declarations while still reusing parsed modules");
 	}
+	void ProgramEntryReuseCacheabilityAndProof(const fs::path& Root)
+	{
+		// BUILD-01: non-cacheable Types processor (direct & environment-registered),
+		// legacy receipt invalidation, and deterministic processor generation-phase proof.
+		struct FDynamicTypesProcessor final : ICompileProcessor
+		{
+			std::shared_ptr<std::atomic<int>> OutputValue;
+			std::shared_ptr<std::atomic<int>> Calls;
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+			{
+				if (Context.Phase != ECompileProcessingPhase::Types || Context.Event != ECompileProcessingEvent::Module)
+				{
+					return;
+				}
+				Calls->fetch_add(1);
+				Output.AddDeclaration({Context.ModuleId, {}, {}, Context.Snapshot},
+				    "struct Generated { static int value = " + std::to_string(OutputValue->load()) + "; };\n");
+			}
+		};
+
+		const auto RunAppExitCode = [](const std::string& AppPath) -> int
+		{
+			A::FDiagnostic AppErr;
+			const auto App = A::FApplication::Open(AppPath, A::CreateApplicationServices(), AppErr);
+			Check(bool(App), "open built application: " + AppErr.Message);
+			FArtifactData EntryBytes;
+			Check(App->Read("program/entry.bin", EntryBytes, AppErr, {}, "application-image"),
+			    "read program/entry.bin: " + AppErr.Message);
+			FPackageData Package;
+			std::string PkgErr;
+			Check(ReadPackage(FByteView(EntryBytes.Bytes), Package, PkgErr), "decode package: " + PkgErr);
+			std::ostringstream Out, Err;
+			VeroScriptVm Vm(Out, std::cin, Err);
+			std::string VmErr;
+			Check(Vm.SetVmBackendFactory(VeroScript::Test::VmFactory(), VmErr), "attach test VM: " + VmErr);
+			Check(Vm.Execute(*Package.Module, ERunMode::Script, {}, nullptr), "execute built app: " + Err.str());
+			return Vm.GetProcessExitCode();
+		};
+
+		// 1. Direct non-cacheable Types processor: changing output 13 -> 28 and an archive resource
+		// must NOT reuse stale program/entry.bin; both incremental and clean builds return 30.
+		{
+			const auto Dir = Root / "noncacheable-direct";
+			Write(Dir / "main.vs", "int main() { return Generated.value + 2; }\n");
+			Write(Dir / "assets/info.txt", "v1");
+			const J Config = {
+			    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+			    {"defaultTargets", {"app"}},
+			    {"targets", {{"app", {
+			        {"kind", "application"},
+			        {"entry", "main.vs"},
+			        {"packageName", "build01.noncacheable.direct"},
+			        {"options", {{"version", "1.0.0"}}},
+			        {"output", "app.vsapp"},
+			        {"files", {{{"from", "assets"}, {"to", "resources/assets"}}}}
+			    }}}}};
+			Write(Dir / "veroscript-build.json", Config.dump());
+
+			auto OutputValue = std::make_shared<std::atomic<int>>(13);
+			auto Calls = std::make_shared<std::atomic<int>>(0);
+			auto Registry = std::make_shared<FCompileProcessorRegistry>();
+			FCompileProcessorDesc Desc;
+			Desc.ProcessorId = "build01.dynamic.types";
+			Desc.Version = "1.0.0";
+			Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+			Desc.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+			Desc.Subscriptions.push_back({ECompileProcessingEvent::Module, AnnotationAllTargets, {}, {}, std::nullopt,
+			    CompilePhaseMask(ECompileProcessingPhase::Types)});
+			Desc.Cacheable = false;
+			Desc.Factory = [OutputValue, Calls]()
+			{
+				auto P = std::make_unique<FDynamicTypesProcessor>();
+				P->OutputValue = OutputValue;
+				P->Calls = Calls;
+				return P;
+			};
+			std::string RegErr;
+			Check(Registry->Register(std::move(Desc), RegErr), "register non-cacheable processor: " + RegErr);
+			Registry->Freeze();
+
+			B::FServices S;
+			S.Application = A::CreateApplicationServices();
+			S.Compile.CompileProcessing.Registry = Registry;
+
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Dir);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			B::FBuildResult First;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 direct plan 1");
+			CheckBuild(B::FBuilder::Execute(*Plan, First, E), E, "build01 direct exec 1");
+			const auto& T1 = First.Targets.front();
+			Check(!T1.ReusedProgramEntry && Calls->load() >= 1, "first build must invoke non-cacheable processor");
+			Check(RunAppExitCode(T1.Artifacts.front().Path) == 15, "first build must execute with value 13+2=15");
+			const int CallsAfterFirst = Calls->load();
+			const std::string FirstSha = T1.ProgramEntrySha256;
+			First = {};
+
+			// Change independent archive resource AND processor output 13 -> 28.
+			Write(Dir / "assets/info.txt", "v2");
+			OutputValue->store(28);
+			B::FBuildResult Second;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 direct plan 2");
+			CheckBuild(B::FBuilder::Execute(*Plan, Second, E), E, "build01 direct exec 2");
+			const auto& T2 = Second.Targets.front();
+			Check(!T2.ReusedProgramEntry && Calls->load() > CallsAfterFirst && T2.ProgramEntrySha256 != FirstSha,
+			    "non-cacheable processor must not reuse stale program/entry.bin");
+			Check(RunAppExitCode(T2.Artifacts.front().Path) == 30, "incremental build must execute with updated value 28+2=30");
+			const std::string SecondSha = T2.ProgramEntrySha256;
+			Second = {};
+
+			// Clean build in a separate output dir must match digest and exit code 30.
+			B::FBuildRequest CleanQ = Q;
+			CleanQ.OutputDirectory = PathUtil::ToUtf8(Dir / "clean-out");
+			B::FBuildResult Clean;
+			CheckBuild(B::FBuilder::Plan(CleanQ, S, Plan, E), E, "build01 direct clean plan");
+			CheckBuild(B::FBuilder::Execute(*Plan, Clean, E), E, "build01 direct clean exec");
+			Check(Clean.Targets.front().ProgramEntrySha256 == SecondSha &&
+			          RunAppExitCode(Clean.Targets.front().Artifacts.front().Path) == 30,
+			    "incremental build must match clean build for non-cacheable processor");
+		}
+
+		// 2. Environment-registered non-cacheable processor must also prevent program/entry.bin reuse.
+		{
+			const auto Dir = Root / "noncacheable-env";
+			Write(Dir / "main.vs", "int main() { return Generated.value + 2; }\n");
+			Write(Dir / "assets/info.txt", "v1");
+			const J Config = {
+			    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+			    {"defaultTargets", {"app"}},
+			    {"targets", {{"app", {
+			        {"kind", "application"},
+			        {"entry", "main.vs"},
+			        {"packageName", "build01.noncacheable.env"},
+			        {"options", {{"version", "1.0.0"}}},
+			        {"output", "app.vsapp"},
+			        {"files", {{{"from", "assets"}, {"to", "resources/assets"}}}}
+			    }}}}};
+			Write(Dir / "veroscript-build.json", Config.dump());
+
+			auto OutputValue = std::make_shared<std::atomic<int>>(13);
+			auto Calls = std::make_shared<std::atomic<int>>(0);
+			auto Registry = std::make_shared<FCompileProcessorRegistry>();
+			FCompileProcessorDesc Desc;
+			Desc.ProcessorId = "build01.env.dynamic.types";
+			Desc.Version = "1.0.0";
+			Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+			Desc.Operations = CompileOperationMask(ECompileOperation::AddDeclaration);
+			Desc.Subscriptions.push_back({ECompileProcessingEvent::Module, AnnotationAllTargets, {}, {}, std::nullopt,
+			    CompilePhaseMask(ECompileProcessingPhase::Types)});
+			Desc.Cacheable = false;
+			Desc.Factory = [OutputValue, Calls]()
+			{
+				auto P = std::make_unique<FDynamicTypesProcessor>();
+				P->OutputValue = OutputValue;
+				P->Calls = Calls;
+				return P;
+			};
+			std::string RegErr;
+			Check(Registry->Register(std::move(Desc), RegErr), "register env non-cacheable processor: " + RegErr);
+			Registry->Freeze();
+
+			FModuleEnvironmentDesc EnvDesc;
+			EnvDesc.EntryOwnerId = "build01.env";
+			EnvDesc.Scopes.push_back({EnvDesc.EntryOwnerId, {}, false});
+			EnvDesc.CompileProcessing.Registry = Registry;
+			std::string EnvErr;
+			auto Env = FModuleEnvironment::Create(std::move(EnvDesc), EnvErr);
+			Check(bool(Env), "create env for build01: " + EnvErr);
+
+			B::FServices S;
+			S.Application = A::CreateApplicationServices();
+			S.Compile.ModuleEnvironment = Env;
+
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Dir);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			B::FBuildResult First;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 env plan 1");
+			CheckBuild(B::FBuilder::Execute(*Plan, First, E), E, "build01 env exec 1");
+			Check(RunAppExitCode(First.Targets.front().Artifacts.front().Path) == 15, "env first build returns 15");
+			First = {};
+
+			Write(Dir / "assets/info.txt", "v2");
+			OutputValue->store(28);
+			B::FBuildResult Second;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 env plan 2");
+			CheckBuild(B::FBuilder::Execute(*Plan, Second, E), E, "build01 env exec 2");
+			Check(!Second.Targets.front().ReusedProgramEntry &&
+			          RunAppExitCode(Second.Targets.front().Artifacts.front().Path) == 30,
+			    "env-registered non-cacheable processor must not reuse stale program/entry.bin");
+		}
+
+		// 3. Legacy receipt lacking full generation-phase proof (v1 format) must be invalidated,
+		// while valid v2 receipts continue reusing program/entry.bin on pure-archive resource edits.
+		{
+			const auto Dir = Root / "legacy-receipt";
+			Write(Dir / "main.vs", "int main() { return 42; }\n");
+			Write(Dir / "assets/data.txt", "one");
+			const J Config = {
+			    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+			    {"defaultTargets", {"app"}},
+			    {"targets", {{"app", {
+			        {"kind", "application"},
+			        {"entry", "main.vs"},
+			        {"packageName", "build01.legacy.receipt"},
+			        {"options", {{"version", "1.0.0"}}},
+			        {"output", "app.vsapp"},
+			        {"files", {{{"from", "assets"}, {"to", "resources/assets"}}}}
+			    }}}}};
+			Write(Dir / "veroscript-build.json", Config.dump());
+
+			B::FServices S;
+			S.Application = A::CreateApplicationServices();
+			B::FBuildRequest Q;
+			Q.ProjectRoot = PathUtil::ToUtf8(Dir);
+			B::FDiagnostic E;
+			std::shared_ptr<const B::FBuildPlan> Plan;
+			B::FBuildResult First;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 legacy plan 1");
+			CheckBuild(B::FBuilder::Execute(*Plan, First, E), E, "build01 legacy exec 1");
+			const auto ReceiptPath = PathUtil::FromUtf8(First.Targets.front().Artifacts.front().Path).parent_path() / ".veroscript-build.json";
+			Check(fs::exists(ReceiptPath), "receipt must exist");
+			First = {};
+
+			// Mutate receipt into legacy pre-0.6.1 format (strip proofVersion/includesGenerationPhases/programCacheable).
+			J Legacy = J::parse(Read(ReceiptPath));
+			Legacy.erase("programCacheable");
+			Legacy["compileInputs"].erase("proofVersion");
+			Legacy["compileInputs"].erase("includesGenerationPhases");
+			Legacy["compileInputs"].erase("programCacheable");
+			Legacy["compileInputs"].erase("cacheable");
+			Legacy["compileInputs"].erase("complete");
+			for (auto& FileEntry : Legacy["compileInputs"]["files"])
+			{
+				if (FileEntry.is_array() && FileEntry.size() > 3)
+				{
+					FileEntry.erase(3);
+				}
+			}
+			Write(ReceiptPath, Legacy.dump());
+
+			Write(Dir / "assets/data.txt", "two");
+			B::FBuildResult AfterLegacy;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 legacy plan 2");
+			CheckBuild(B::FBuilder::Execute(*Plan, AfterLegacy, E), E, "build01 legacy exec 2");
+			Check(!AfterLegacy.Targets.front().ReusedProgramEntry,
+			    "legacy receipt lacking generation-phase proof must be invalidated");
+			const std::string AfterLegacySha = AfterLegacy.Targets.front().ProgramEntrySha256;
+			AfterLegacy = {};
+
+			// Next pure-archive resource change must reuse program/entry.bin cleanly.
+			Write(Dir / "assets/data.txt", "three");
+			B::FBuildResult Reused;
+			CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "build01 legacy plan 3");
+			CheckBuild(B::FBuilder::Execute(*Plan, Reused, E), E, "build01 legacy exec 3");
+			Check(Reused.Targets.front().ReusedProgramEntry &&
+			          Reused.Targets.front().ProgramEntrySha256 == AfterLegacySha,
+			    "fresh v2 receipt must reuse program/entry.bin on pure-archive resource update");
+		}
+	}
+	void ExternalCssHotReloadReuse(const fs::path& Root)
+	{
+		// GUI-27: External .vswcss file tagged with ECompileInputPurpose::Resource skips script recompile
+		// on CSS-only edits (program/entry.bin bytes remain identical) while archive carries new CSS bytes!
+		struct FStyleFileProvider final : IResourceProvider
+		{
+			fs::path RootDir;
+			bool Read(const FResourceRequest& Req, const FResourceWork&, FResourceData& Out, std::string& Err) const override
+			{
+				const auto Full = RootDir / PathUtil::FromUtf8(Req.Path);
+				if (!fs::exists(Full))
+				{
+					Out.bExists = false;
+					Err = "not found";
+					return false;
+				}
+				std::ifstream In(Full, std::ios::binary);
+				std::string Str((std::istreambuf_iterator<char>(In)), std::istreambuf_iterator<char>());
+				Out.Bytes.assign(Str.begin(), Str.end());
+				Out.PhysicalPath = PathUtil::ToUtf8(Full);
+				Out.ContentIdentity = A::ContentSha256(Out.Bytes);
+				Out.bExists = true;
+				Err.clear();
+				return true;
+			}
+		};
+
+		struct FStyleResourceProcessor final : ICompileProcessor
+		{
+			std::string StylePath;
+			bool bAlsoReadAsDependency = false;
+			void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput&) override
+			{
+				if (Context.Phase != ECompileProcessingPhase::Types || Context.Event != ECompileProcessingEvent::Module)
+				{
+					return;
+				}
+				if (bAlsoReadAsDependency && Context.ReadDependency)
+				{
+					std::string Content;
+					Context.ReadDependency(StylePath, Content);
+				}
+				else if (Context.ReadResource)
+				{
+					FResourceRequest Req;
+					Req.ProviderId = "gui27.styles";
+					Req.ModuleId = "app";
+					Req.Group = "styles";
+					Req.Path = StylePath;
+					FResourceData Data;
+					Context.ReadResource(Req, Data);
+				}
+			}
+		};
+
+		const auto Dir = Root / "css-only";
+		const auto CssPath = Dir / "styles/theme.vswcss";
+		Write(Dir / "main.vs", "int main() { return 7; }\n");
+		Write(CssPath, ".card { gap: 8px; }\n");
+
+		const J Config = {
+		    {"format", "veroscript-build"}, {"formatVersion", "0.1.1"}, {"platform", "host"},
+		    {"defaultTargets", {"app"}},
+		    {"targets", {{"app", {
+		        {"kind", "application"},
+		        {"entry", "main.vs"},
+		        {"packageName", "gui27.css.hotreload"},
+		        {"options", {{"version", "1.0.0"}}},
+		        {"files", J::array({J{{"from", "styles/theme.vswcss"}, {"to", "resources/theme.vswcss"}}})},
+		        {"output", "app.vsapp"}
+		    }}}}};
+		Write(Dir / "veroscript-build.json", Config.dump());
+
+		auto Registry = std::make_shared<FCompileProcessorRegistry>();
+		FCompileProcessorDesc Desc;
+		Desc.ProcessorId = "gui27.style.reader";
+		Desc.Version = "1.0.0";
+		Desc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+		Desc.Subscriptions.push_back({ECompileProcessingEvent::Module, AnnotationAllTargets, {}, {}, std::nullopt,
+		    CompilePhaseMask(ECompileProcessingPhase::Types)});
+		Desc.Cacheable = true;
+		const std::string CssPathStr = "styles/theme.vswcss";
+		Desc.Factory = [CssPathStr]()
+		{
+			auto P = std::make_unique<FStyleResourceProcessor>();
+			P->StylePath = CssPathStr;
+			return P;
+		};
+		std::string RegErr;
+		Check(Registry->Register(std::move(Desc), RegErr), "register gui27 style processor: " + RegErr);
+		Registry->Freeze();
+
+		auto Provider = std::make_shared<FStyleFileProvider>();
+		Provider->RootDir = Dir;
+		FModuleEnvironmentDesc EnvDesc;
+		EnvDesc.EntryOwnerId = "gui27.app";
+		EnvDesc.bStrictSources = false;
+		EnvDesc.bAllowAmbientSearch = true;
+		EnvDesc.Scopes.push_back({"gui27.styles", {}, false});
+		EnvDesc.Scopes.push_back({"gui27.app", {"gui27.styles"}, false});
+		FResourceProviderBinding Binding;
+		Binding.Owner = Provider;
+		Binding.Provider = Provider;
+		Binding.Id = "gui27.styles";
+		Binding.OwnerId = "gui27.styles";
+		Binding.ContractIdentity = "gui27.styles/1.0";
+		Binding.ModuleIds = {"app"};
+		EnvDesc.Resources.push_back(std::move(Binding));
+		std::string EnvErr;
+		auto Env = FModuleEnvironment::Create(std::move(EnvDesc), EnvErr);
+		Check(bool(Env), "create gui27 module env: " + EnvErr);
+
+		B::FServices S;
+		S.Application = A::CreateApplicationServices();
+		S.Identity = "gui27-css-hotreload";
+		S.Compile.ModuleEnvironment = Env;
+		S.Compile.CompileProcessing.Registry = Registry;
+
+		B::FBuildRequest Q;
+		Q.ProjectRoot = PathUtil::ToUtf8(Dir);
+		B::FDiagnostic E;
+		std::shared_ptr<const B::FBuildPlan> Plan;
+		B::FBuildResult ColdRes;
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "gui27 cold plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, ColdRes, E), E, "gui27 cold exec");
+		const std::string ColdSha = ColdRes.Targets.front().ProgramEntrySha256;
+		const std::string ColdAppPath = ColdRes.Targets.front().Artifacts.front().Path;
+
+		A::FDiagnostic AppErr;
+		std::vector<std::uint8_t> ColdEntryBytes;
+		{
+			const auto ColdApp = A::FApplication::Open(ColdAppPath, A::CreateApplicationServices(), AppErr);
+			FArtifactData EntryData;
+			Check(bool(ColdApp) && ColdApp->Read("program/entry.bin", EntryData, AppErr), "read cold entry.bin");
+			ColdEntryBytes = EntryData.Bytes;
+		}
+		ColdRes = {};
+
+		// Edit ONLY external .vswcss -> must reuse program/entry.bin with identical bytes!
+		Write(CssPath, ".card { gap: 24px; }\n");
+		B::FBuildResult HotRes;
+		CheckBuild(B::FBuilder::Plan(Q, S, Plan, E), E, "gui27 hot plan");
+		CheckBuild(B::FBuilder::Execute(*Plan, HotRes, E), E, "gui27 hot exec");
+		Check(HotRes.Targets.front().ReusedProgramEntry &&
+		          HotRes.Targets.front().ProgramEmitCount == 0 &&
+		          HotRes.Targets.front().ProgramEntrySha256 == ColdSha,
+		    "GUI-27 CSS-only edit must skip script recompile and reuse program/entry.bin");
+		{
+			const auto HotApp = A::FApplication::Open(HotRes.Targets.front().Artifacts.front().Path,
+			    A::CreateApplicationServices(), AppErr);
+			FArtifactData HotEntryBytes, HotCssBytes;
+			Check(bool(HotApp) && HotApp->Read("program/entry.bin", HotEntryBytes, AppErr) &&
+			          HotEntryBytes.Bytes == ColdEntryBytes,
+			    "GUI-27 program/entry.bin bytes must remain byte-for-byte identical");
+			Check(HotApp->Read("resources/theme.vswcss", HotCssBytes, AppErr) &&
+			          std::string(HotCssBytes.Bytes.begin(), HotCssBytes.Bytes.end()).find("24px") != std::string::npos,
+			    "GUI-27 archive must carry updated .vswcss content");
+		}
+		std::cout << "[PASS] GUI-27 external CSS-only hot reload skips script recompile\n";
+	}
 }
 int main(int Count, char** Values)
 {
@@ -1258,6 +1680,8 @@ int main(int Count, char** Values)
 		CrossTargetLayoutsAndMacOsApp(Root / "cross-layouts");
 		ArchiveOnlyResourceRefresh(Root / "w14-resource-refresh");
 		CompileReuseSessionSharing(Root / "w10-reuse-session");
+		ProgramEntryReuseCacheabilityAndProof(Root / "build01-program-entry-proof");
+		ExternalCssHotReloadReuse(Root / "gui27-css-hotreload");
 		std::cout << "Build graph, references, source trees, cache and output ownership: passed\n";
 		return 0;
 	}

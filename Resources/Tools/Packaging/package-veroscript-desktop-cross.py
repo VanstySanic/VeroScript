@@ -28,6 +28,7 @@ from veroscript_cmake_exports import set_interop_sdk_version
 from veroscript_cpp_host import contains_cpp_host, stage_cpp_runtime
 from veroscript_cross_context import CrossPackagingContext
 from veroscript_csharp_packages import stage_csharp_packages
+from veroscript_foundation import expand_optional_media_browser_businesses
 from veroscript_icons import stage_runtime_icons,verify_runtime_bundle
 from veroscript_installer import (export_installer_maintenance,installer_bundle_property,
 	linux_installer_publish_can_retry,linux_uses_external_installer_payload,package_unix_installer,verify_apphost)
@@ -35,7 +36,7 @@ from veroscript_jit import stage_backend,pack_backend as pack_jit,build_cache,cm
 from veroscript_modules import assemble_modules
 from veroscript_msvc_dependencies import verify_msvc_dependencies
 from veroscript_packages import stage_package_client,stage_package_manager_sdk,finalize_package_manager_sdk
-from veroscript_products import DESKTOP_BUSINESSES,SDK_MODULE_BUSINESSES,clean_functional_payload,installer_filename
+from veroscript_products import DESKTOP_BUSINESSES,MEDIA_BROWSER_BUSINESSES,SDK_MODULE_BUSINESSES,clean_functional_payload,installer_filename
 from veroscript_python_wheels import verify_matrix
 from veroscript_release import TARGETS,archive_tree,binary_prefix,copy_tree,digest,native_identity,safe_output,stage_localization,verify_release,write_manifest
 from veroscript_vm import stage_runtime,stage_sdk,stage_backend as stage_vm,pack_backend as pack_vm
@@ -127,6 +128,7 @@ class DesktopCrossRelease:
 		if self.context.target!=self.target:
 			raise ValueError('Compiled metadata and requested target differ')
 		self.jit={'backend':'none','target':'none','nativeCode':False}
+		self.optional_businesses=tuple(expand_optional_media_browser_businesses(getattr(args,'optional_business',None)))
 		self.build_ids={}
 		self.module_symbol_status={}
 		self.components={}
@@ -154,6 +156,17 @@ class DesktopCrossRelease:
 		if self.native_symbols:
 			self.native_symbols.prepare_tree(root,symbols)
 
+	def find_windows_pdb(self,source):
+		pdb=source.with_suffix('.pdb')
+		if pdb.is_file():
+			return pdb
+		target_name=source.stem+'.pdb'
+		# Single-config Ninja MSVC builds emit static-library compile PDBs under CMakeFiles/<target>.dir/.
+		matches=[p for p in self.build.rglob('*.pdb') if p.is_file() and p.name==target_name]
+		if len(matches)>1 and source.suffix.lower()=='.lib':
+			matches=[p for p in matches if p.parent.name==source.stem+'.dir']
+		return matches[0] if len(matches)==1 else None
+
 	def symbols(self,destination,sources):
 		destination.mkdir(parents=True,exist_ok=True)
 		for source in sources:
@@ -163,9 +176,9 @@ class DesktopCrossRelease:
 				self.native_symbols.export_symbols(source,destination)
 			elif self.platform=='macos' and source.suffix!='.a':
 				run('dsymutil',source,'-o',destination/(source.name+'.dSYM'))
-			elif self.windows and source.suffix.lower() in {'.exe','.dll','.pyd'}:
-				pdb=source.with_suffix('.pdb')
-				if pdb.is_file():
+			elif self.windows and source.suffix.lower() in {'.exe','.dll','.pyd','.lib'}:
+				pdb=self.find_windows_pdb(source)
+				if pdb is not None:
 					self.copy(pdb,destination/pdb.name)
 			else:
 				self.copy(source,destination/source.name)
@@ -436,7 +449,13 @@ class DesktopCrossRelease:
 		interop=self.work/'interop'
 		self.install('VeroScriptInterop',interop)
 		self.crt(interop)
-		self.prepare(interop,self.work/'interop-symbols')
+		interop_symbols=self.work/'interop-symbols'
+		self.prepare(interop,interop_symbols)
+		self.symbols(interop_symbols,[self.interop])
+		if self.windows and not (interop_symbols/'VeroScriptInterop.pdb').is_file():
+			pdb=next((p for p in (self.build/'VeroScriptInterop').rglob('VeroScriptInterop.pdb') if p.is_file()),None)
+			if pdb is not None:
+				self.copy(pdb,interop_symbols/pdb.name)
 		run(self.cmake,'-DOUTPUT_FILE:FILEPATH='+str(interop/'lib/cmake/VeroScriptInterop/VeroScriptInteropConfigVersion.cmake'),'-DPACKAGE_SEMANTIC_VERSION:STRING='+self.versions['Interop'],'-DPACKAGE_POINTER_SIZE:STRING='+str(self.pointer),'-P',self.repo/'Resources/Tools/CMake/write-cmake-package-version.cmake')
 		set_interop_sdk_version(interop, self.versions['Interop'])
 		self.archive('interop','VeroScriptInteropSDK',interop)
@@ -446,14 +465,15 @@ class DesktopCrossRelease:
 				self.copy(path,self.root/path.relative_to(shared))
 		symbols=self.work/'symbols'
 		symbols.mkdir(exist_ok=True)
-		self.symbols(symbols,[self.lib/self.static(module) for module in ('VeroScript','VeroScriptTooling')]+[self.bin/self.exe(name) for name in ('veroscript','veroscript-lsp','veroscript-dap','veroscript-runtime','veroscript-launcher')])
 		if self.windows:
-			for path in self.build.rglob('*.pdb'):
-				self.copy(path,symbols/'native'/path.relative_to(self.build))
+			self.symbols(symbols/'bin',[self.bin/self.exe(name) for name in ('veroscript','veroscript-lsp','veroscript-dap')])
+			self.symbols(symbols/'lib',[self.lib/self.static(module) for module in ('VeroScript','VeroScriptTooling')])
+		else:
+			self.symbols(symbols,[self.lib/self.static(module) for module in ('VeroScript','VeroScriptTooling')]+[self.bin/self.exe(name) for name in ('veroscript','veroscript-lsp','veroscript-dap','veroscript-runtime','veroscript-launcher')])
 		self.archive('symbols','VeroScriptSymbols',symbols)
 		self.installer('Runtime','runtime',{'runtime':runtime})
 		self.installer('CoreSDK','core-sdk',{'sdk':sdk,'symbols':symbols})
-		self.installer('Interop','interop',{'interop-sdk':interop})
+		self.installer('Interop','interop',{'interop-sdk':interop,'symbols':interop_symbols})
 		for language in ('cpp','csharp','python'):
 			self.components[language]=self.language(language)
 		web=self.work/'web'
@@ -475,32 +495,36 @@ class DesktopCrossRelease:
 		from veroscript_module_symbols import assemble_module_symbols
 		self.module_symbol_status.update(assemble_module_symbols(self.repo,{b:self.build for b in ('Jit','Vm')},
 			self.root,self.versions,self.target,['Jit','Vm']))
-		self.build_ids=assemble_modules(self.repo,{b:self.build for b in SDK_MODULE_BUSINESSES},self.root,self.versions,self.target,SDK_MODULE_BUSINESSES,core_sdk=sdk,cpp_sdk=self.components['cpp']['Runtime'],package_tool=self.context,symbol_status=self.module_symbol_status)
+		sdk_modules=(*SDK_MODULE_BUSINESSES,*getattr(self,'optional_businesses',()))
+		self.build_ids=assemble_modules(self.repo,{b:self.build for b in sdk_modules},self.root,self.versions,self.target,sdk_modules,core_sdk=sdk,cpp_sdk=self.components['cpp']['Runtime'],package_tool=self.context,symbol_status=self.module_symbol_status)
 		self.complete(interop,shared)
 
 	def complete(self,interop,shared):
 		self.wheels(interop,shared/'python-reference.whl')
+		optional_businesses=tuple(getattr(self,'optional_businesses',()))
+		selected_businesses=(*DESKTOP_BUSINESSES,*optional_businesses)
+		installable_modules=['Jit','Vm',*SDK_MODULE_BUSINESSES,*optional_businesses]
 		write_manifest(self.root,self.versions['CoreSDK'],self.target,self.build_id,business_versions=self.versions,native_version=self.native_version,
 			build_environment={'configuration':'Release','crossCompiled':True,'targetContract':self.context.contract,'runtimeAcceptance':'not-run','catalogMethod':'source-identical independently matching native declarations; target compiler ABI'})
 		file=self.root/'release-manifest.json'
 		manifest=json.loads(file.read_text(encoding='utf-8'))
 		from veroscript_module_symbols import portable_symbol_status
-		manifest.update(selectedBusinesses=list(DESKTOP_BUSINESSES),businessBuildIds=self.build_ids,moduleSymbolStatus=portable_symbol_status(self.module_symbol_status),
-			functionalPayloadBusinesses=list(DESKTOP_BUSINESSES),installableModuleBusinesses=['Jit','Vm',*SDK_MODULE_BUSINESSES],
+		manifest.update(selectedBusinesses=list(selected_businesses),businessBuildIds=self.build_ids,moduleSymbolStatus=portable_symbol_status(self.module_symbol_status),
+			functionalPayloadBusinesses=list(selected_businesses),installableModuleBusinesses=installable_modules,
 			ideDependencies=json.loads((shared/'shared-metadata.json').read_text(encoding='utf-8'))['ideDependencies'])
 		file.write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
-		verify_release(self.root,self.repo,businesses=set(DESKTOP_BUSINESSES))
+		verify_release(self.root,self.repo,businesses=set(selected_businesses))
 		manifest['businessQualifications']={business:{'checks':{
 			'build':{'status':'passed','reason':'Target build and candidate package integrity/source audits passed.'},
 			'target-runtime':{'status':'not-run','reason':'This cross assembly did not execute the target runtime or installer.'}}}
-			for business in DESKTOP_BUSINESSES}
+			for business in selected_businesses}
 		file.write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
 
 	def wheels(self,interop,reference):
 		from veroscript_desktop_cross_wheels import build_matrix
 		build_matrix(self.repo,self.build,interop,self.args.python_sdk,reference,self.root/'distributions/python',
 			self.work/'python-wheels',self.target,self.versions['Python'],self.args.windows_crt,
-			interop_version=self.versions['Interop'])
+			interop_version=self.versions['Interop'],native_version=self.native_version)
 
 
 def main():
@@ -509,6 +533,7 @@ def main():
 		parser.add_argument('--'+name,type=Path,required=True)
 	parser.add_argument('--target',choices=tuple(TARGETS),required=True)
 	parser.add_argument('--python-sdk',type=Path,action='append',required=True)
+	parser.add_argument('--optional-business',action='append',choices=MEDIA_BROWSER_BUSINESSES,help='Optional 0.6.1 media/browser module business to include')
 	parser.add_argument('--target-tool',action='append',help='Target metadata tool command; repeat for emulator arguments')
 	parser.add_argument('--windows-crt',type=Path)
 	parser.add_argument('--require-signed-installers', action='store_true')

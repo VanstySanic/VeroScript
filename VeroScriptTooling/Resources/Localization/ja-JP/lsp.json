@@ -18,5 +18,6 @@
   "lsp.semantic_analysis_stopped": "セマンティック解析を停止しました",
   "lsp.host_bindings_current": "VeroScript のホストバインディングカタログは最新です",
   "lsp.host_bindings_last_snapshot": "VeroScript のホストバインディングカタログを利用できません。最後に有効だったスナップショットを使用します。{0}",
-  "lsp.host_bindings_unavailable": "VeroScript のホストバインディングカタログを利用できません。ホストバインディングは読み込まれていません。{0}"
+  "lsp.host_bindings_unavailable": "VeroScript のホストバインディングカタログを利用できません。ホストバインディングは読み込まれていません。{0}",
+  "lsp.project_package_analysis_timeout": "プロジェクトパッケージの解析が準備時間の予算を超過しました。"
 }

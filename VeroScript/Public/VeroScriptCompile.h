@@ -35,6 +35,40 @@ namespace VeroScript
 		std::size_t ReusedPreparedPrograms = 0;
 		std::size_t EmittedModules = 0;
 		std::size_t CacheEvictions = 0;
+
+		// CORE-05: deferred fragment reuse
+		std::size_t ParsedDeferredFragments = 0;
+		std::size_t ReusedDeferredFragments = 0;
+
+		// CORE-06: incremental declaration & source metadata prep
+		std::size_t RebuiltMetadataGroups = 0;
+		std::size_t ReusedMetadataGroups = 0;
+		std::size_t ReusedOutlinePrimitives = 0;
+		std::size_t ReusedProcessorPhases = 0;
+
+		// CORE-07 / CORE-08: relocatable function emission replay & fine-grained invalidation
+		std::size_t EmittedFunctions = 0;
+		std::size_t ReusedFunctions = 0;
+		std::size_t RelocatedIndices = 0;
+		std::size_t ReplayedSideEffects = 0;
+
+		// CORE-08: categorized fallback counts & cache memory telemetry
+		std::size_t FallbackQuery = 0;
+		std::size_t FallbackTypeOrLayout = 0;
+		std::size_t FallbackPool = 0;
+		std::size_t FallbackSideEffect = 0;
+		std::size_t FallbackRollback = 0;
+		std::size_t CacheMemoryBytes = 0;
+		std::size_t PeakCacheMemoryBytes = 0;
+
+		// CORE-09 / CORE-11 / CORE-12: parallel compile, disk incremental cache, lazy body telemetry
+		std::size_t ParallelCompiledModules = 0;
+		std::size_t ParallelCompiledFunctions = 0;
+		std::size_t DiskCacheHits = 0;
+		std::size_t DiskCacheMisses = 0;
+		std::size_t DiskCacheWrites = 0;
+		std::size_t DiskCacheInvalidations = 0;
+		std::size_t SkippedLazyFunctionBodies = 0;
 	};
 
 	// Explicit, opt-in, bounded in-process reuse session shared across consecutive
@@ -105,6 +139,12 @@ namespace VeroScript
 		bool bEmitCoroutineBytecode = false;
 		// Optional explicit in-process reuse session (preprocessing, AST, prepared declarations/types).
 		std::shared_ptr<FCompileReuseSession> ReuseSession;
+		// CORE-09: Maximum parallel compilation threads (0 = auto bounded to host capacity, 1 = strict single-thread).
+		std::size_t MaxParallelCompileThreads = 0;
+		// CORE-11: Optional directory for disk-persistent fine-grained incremental compilation cache (opt-in).
+		std::string IncrementalCacheDirectory;
+		// CORE-11: Configurable maximum disk cache size in bytes (0 = default 64 MiB).
+		std::size_t IncrementalCacheMaxBytes = 64u * 1024u * 1024u;
 	};
 
 	struct FCompileResult

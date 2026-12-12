@@ -2,9 +2,16 @@
 // SPDX-License-Identifier: MIT
 
 #include "VeroScriptSdl3Platform.h"
+#include "VeroScriptSdl3Desktop.h"
 #include "VeroScriptSdl3Input.h"
+#if defined(_WIN32)
+#include "VeroScriptSdl3Win32.h"
+#elif defined(__APPLE__)
+#include "VeroScriptSdl3Cocoa.h"
+#endif
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <limits>
 #include <unordered_map>
@@ -123,6 +130,19 @@ namespace VeroScript::Sdl3
 			return Result;
 		}
 
+		Platform::ESystemTheme TranslateSystemTheme(SDL_SystemTheme Native) noexcept
+		{
+			switch (Native)
+			{
+			case SDL_SYSTEM_THEME_LIGHT:
+				return Platform::ESystemTheme::Light;
+			case SDL_SYSTEM_THEME_DARK:
+				return Platform::ESystemTheme::Dark;
+			default:
+				return Platform::ESystemTheme::Unknown;
+			}
+		}
+
 		bool Translate(FRuntime& Runtime, const SDL_Event& Native, Platform::FEvent& Result)
 		{
 			Platform::FEvent Event;
@@ -188,9 +208,87 @@ namespace VeroScript::Sdl3
 					Event.Type = EEventType::Minimized;
 					break;
 				}
+			case SDL_EVENT_WINDOW_MAXIMIZED:
+				{
+					Event.Type = EEventType::Maximized;
+					break;
+				}
 			case SDL_EVENT_WINDOW_RESTORED:
 				{
 					Event.Type = EEventType::Restored;
+					break;
+				}
+			case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+				{
+					Event.Type = EEventType::EnterFullscreen;
+					break;
+				}
+			case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+				{
+					Event.Type = EEventType::LeaveFullscreen;
+					break;
+				}
+			case SDL_EVENT_SYSTEM_THEME_CHANGED:
+				{
+					Event.Type = EEventType::ThemeChanged;
+					Event.WindowId = 0;
+					Event.SystemTheme = TranslateSystemTheme(SDL_GetSystemTheme());
+					break;
+				}
+			case SDL_EVENT_PINCH_BEGIN:
+			case SDL_EVENT_PINCH_UPDATE:
+			case SDL_EVENT_PINCH_END:
+				{
+					SDL_WindowID ResolvedNativeId = Native.pinch.windowID;
+					if (!ResolvedNativeId)
+					{
+#if defined(__APPLE__)
+						ResolvedNativeId = ResolveCocoaPinchWindowId();
+#endif
+						if (!ResolvedNativeId)
+						{
+							if (SDL_Window* Focus = SDL_GetMouseFocus())
+							{
+								ResolvedNativeId = SDL_GetWindowID(Focus);
+							}
+							else if (SDL_Window* KeyFocus = SDL_GetKeyboardFocus())
+							{
+								ResolvedNativeId = SDL_GetWindowID(KeyFocus);
+							}
+						}
+					}
+					if (!ResolvedNativeId)
+					{
+						return false;
+					}
+					const auto Entry = Runtime.Windows.find(ResolvedNativeId);
+					if (Entry == Runtime.Windows.end())
+					{
+						return false;
+					}
+					Window = Entry->second.lock();
+					if (!Window || !Window->bOpen.load())
+					{
+						return false;
+					}
+					if (Native.common.timestamp && Native.common.timestamp < Window->CreatedNanoseconds)
+					{
+						return false;
+					}
+					Event.Type = EEventType::PinchGesture;
+					Event.WindowId = Window->Id;
+					Event.GesturePhase = Native.type == SDL_EVENT_PINCH_BEGIN ? Platform::EGesturePhase::Begin
+						: Native.type == SDL_EVENT_PINCH_END ? Platform::EGesturePhase::End
+															 : Platform::EGesturePhase::Update;
+					const double RawScale = static_cast<double>(Native.pinch.scale);
+					Event.GestureScale = (std::isfinite(RawScale) && RawScale > 0.0) ? RawScale : 1.0;
+					float MouseX = 0.0f, MouseY = 0.0f;
+					if (SDL_GetMouseFocus() == Window->Retirement->Native)
+					{
+						SDL_GetMouseState(&MouseX, &MouseY);
+						Event.X = MouseX;
+						Event.Y = MouseY;
+					}
 					break;
 				}
 			case SDL_EVENT_WINDOW_MOUSE_ENTER:
@@ -371,7 +469,7 @@ namespace VeroScript::Sdl3
 			}
 			if (!Event.WindowId && Event.Type != EEventType::Quit && Event.Type != EEventType::Background &&
 			    Event.Type != EEventType::Foreground && Event.Type != EEventType::InputDeviceAdded &&
-			    Event.Type != EEventType::InputDeviceRemoved)
+			    Event.Type != EEventType::InputDeviceRemoved && Event.Type != EEventType::ThemeChanged)
 			{
 				return false;
 			}
@@ -544,6 +642,13 @@ namespace VeroScript::Sdl3
 			}
 		}
 
+		struct FNotificationQueue
+		{
+			std::mutex Mutex;
+			std::deque<Platform::FNotificationActivation> Activations;
+			std::atomic<bool> bAlive{true};
+		};
+
 		class FPlatformService final : public Platform::IService
 		{
 		public:
@@ -554,6 +659,27 @@ namespace VeroScript::Sdl3
 					Dialogs->bAlive.store(false);
 					Dialogs->InvalidateWindow(0);
 				}
+				if (Trays)
+				{
+					Trays->bAlive.store(false);
+					std::lock_guard<std::mutex> Lock(Trays->Mutex);
+					Trays->Activations.clear();
+				}
+				if (MenuQueue)
+				{
+					MenuQueue->bAlive.store(false);
+					std::lock_guard<std::mutex> Lock(MenuQueue->Mutex);
+					MenuQueue->Activations.clear();
+				}
+				if (Notifications)
+				{
+					Notifications->bAlive.store(false);
+					std::lock_guard<std::mutex> Lock(Notifications->Mutex);
+					Notifications->Activations.clear();
+				}
+#if defined(_WIN32)
+				DestroyWin32NotificationManager(Win32Notifications);
+#endif
 				Runtime->Retire(std::move(Lease));
 			}
 			//~ Begin Platform::IService Interface
@@ -571,12 +697,53 @@ namespace VeroScript::Sdl3
 				Result.bSystemCursor = bSystemCursorSupported;
 				// The bundled SDL implements explicit capture only in these native video drivers.
 				const auto* Driver = SDL_GetCurrentVideoDriver();
+				const bool bNativeDesktop = Driver && SDL_strcmp(Driver, "dummy") != 0 && SDL_strcmp(Driver, "offscreen") != 0;
+#if defined(_WIN32)
+				const bool bWindowsDriver = Driver && SDL_strcmp(Driver, "windows") == 0;
+#elif defined(__APPLE__)
+				const bool bCocoaDriver = Driver && SDL_strcmp(Driver, "cocoa") == 0;
+#endif
 				Result.bMouseCapture = Driver && (!SDL_strcmp(Driver, "windows") || !SDL_strcmp(Driver, "cocoa") || !SDL_strcmp(Driver, "x11"));
 				Result.bBorrowedWindows = true;
 				Result.bControllers = Mode == Platform::EEventPumpMode::External || VEROSCRIPT_SDL3_CONTROLLERS;
 				Result.bRumble = Mode == Platform::EEventPumpMode::Owned && VEROSCRIPT_SDL3_CONTROLLERS;
 				Result.bFileDrop = true;
-				Result.bFileDialogs = Driver && SDL_strcmp(Driver, "dummy") != 0 && SDL_strcmp(Driver, "offscreen") != 0;
+				Result.bFileDialogs = bNativeDesktop;
+				Result.bClipboardPng = bNativeDesktop;
+				Result.bClipboardFiles = bNativeDesktop;
+				Result.bWindowState = true;
+				Result.bSystemTheme = true;
+#if defined(_WIN32)
+				Result.bAccessibilityPreferences = bWindowsDriver;
+				Result.bOpenLocalFile = bNativeDesktop;
+				Result.bRevealLocalFile = bWindowsDriver;
+				Result.bPrintFile = false;
+				Result.bSystemTray = bWindowsDriver;
+				Result.bNativeMenuBar = bWindowsDriver;
+				Result.bNotifications = bWindowsDriver;
+				Result.bFileDragOut = bWindowsDriver;
+				Result.bTrackpadPinch = false;
+#elif defined(__APPLE__)
+				Result.bAccessibilityPreferences = bCocoaDriver;
+				Result.bOpenLocalFile = bNativeDesktop;
+				Result.bRevealLocalFile = bCocoaDriver;
+				Result.bPrintFile = bCocoaDriver && IsCocoaPrintSupported();
+				Result.bSystemTray = bCocoaDriver;
+				Result.bNativeMenuBar = false;
+				Result.bNotifications = false;
+				Result.bFileDragOut = false;
+				Result.bTrackpadPinch = bCocoaDriver;
+#else
+				Result.bAccessibilityPreferences = false;
+				Result.bOpenLocalFile = bNativeDesktop;
+				Result.bRevealLocalFile = false;
+				Result.bPrintFile = false;
+				Result.bSystemTray = bNativeDesktop;
+				Result.bNativeMenuBar = false;
+				Result.bNotifications = false;
+				Result.bFileDragOut = false;
+				Result.bTrackpadPinch = false;
+#endif
 				return Result;
 			}
 
@@ -594,6 +761,7 @@ namespace VeroScript::Sdl3
 					return {};
 				}
 				auto State = std::make_shared<FWindowState>(Runtime, Id);
+				State->MenuQueue = MenuQueue;
 				SDL_WindowFlags Flags = Options.bVisible ? 0 : SDL_WINDOW_HIDDEN;
 				if (Options.bResizable)
 				{
@@ -709,6 +877,27 @@ namespace VeroScript::Sdl3
 				{
 					std::lock_guard<std::mutex> Lock(Dialogs->Mutex);
 					if (!Dialogs->Completed.empty())
+					{
+						return true;
+					}
+				}
+				{
+					std::lock_guard<std::mutex> Lock(Trays->Mutex);
+					if (!Trays->Activations.empty())
+					{
+						return true;
+					}
+				}
+				{
+					std::lock_guard<std::mutex> Lock(MenuQueue->Mutex);
+					if (!MenuQueue->Activations.empty())
+					{
+						return true;
+					}
+				}
+				{
+					std::lock_guard<std::mutex> Lock(Notifications->Mutex);
+					if (!Notifications->Activations.empty())
 					{
 						return true;
 					}
@@ -1037,6 +1226,7 @@ namespace VeroScript::Sdl3
 					return {};
 				}
 				auto State = std::make_shared<FWindowState>(Runtime, Id);
+				State->MenuQueue = MenuQueue;
 				State->Retirement->Native = Native;
 				State->Retirement->NativeId = NativeId;
 				State->Retirement->bBorrowed = true;
@@ -1047,12 +1237,513 @@ namespace VeroScript::Sdl3
 				return std::make_shared<FWindow>(std::move(State));
 			}
 
+			bool HasClipboardFormat(Platform::EClipboardFormat Format, bool& bAvailable, std::string& Error) override
+			{
+				bAvailable = false;
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				switch (Format)
+				{
+				case Platform::EClipboardFormat::Text:
+					bAvailable = SDL_HasClipboardText();
+					Error.clear();
+					return true;
+				case Platform::EClipboardFormat::PngImage:
+					if (!GetCapabilities().bClipboardPng)
+					{
+						Error.clear();
+						return true;
+					}
+					return HasSdlClipboardPng(bAvailable, Error);
+				case Platform::EClipboardFormat::FilePaths:
+					if (!GetCapabilities().bClipboardFiles)
+					{
+						Error.clear();
+						return true;
+					}
+#if defined(_WIN32)
+					return HasWin32ClipboardFiles(bAvailable, Error);
+#else
+					bAvailable = SDL_HasClipboardData("text/uri-list");
+					Error.clear();
+					return true;
+#endif
+				default:
+					Error = "platform.invalid_clipboard: unknown clipboard format";
+					return false;
+				}
+			}
+
+			bool SetClipboardPng(const std::vector<std::uint8_t>& PngBytes, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bClipboardPng)
+				{
+					Error = "platform.unsupported_clipboard: PNG clipboard format is unavailable for the current video driver";
+					return false;
+				}
+				return SetSdlClipboardPng(PngBytes, Error);
+			}
+
+			bool GetClipboardPng(std::vector<std::uint8_t>& PngBytes, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bClipboardPng)
+				{
+					Error = "platform.unsupported_clipboard: PNG clipboard format is unavailable for the current video driver";
+					return false;
+				}
+				return GetSdlClipboardPng(PngBytes, Error);
+			}
+
+			bool SetClipboardFiles(const std::vector<std::string>& Paths, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bClipboardFiles)
+				{
+					Error = "platform.unsupported_clipboard: file list clipboard format is unavailable for the current video driver";
+					return false;
+				}
+#if defined(_WIN32)
+				return SetWin32ClipboardFiles(Paths, Error);
+#else
+				if (Paths.empty())
+				{
+					Error = "platform.invalid_clipboard: file path list must be non-empty";
+					return false;
+				}
+				std::string UriList;
+				for (const auto& Path : Paths)
+				{
+					if (!Platform::ValidateLocalFilePath(Path, Error))
+					{
+						return false;
+					}
+					UriList.append(BuildFileUri(Path));
+					UriList.append("\r\n");
+				}
+				auto* Payload = new std::string(std::move(UriList));
+				static const char* const MimeTypes[] = {"text/uri-list"};
+				auto Callback = [](void* UserData, const char* MimeType, size_t* Size) noexcept -> const void*
+				{
+					auto* Text = static_cast<std::string*>(UserData);
+					if (Text && Size && MimeType && std::strcmp(MimeType, "text/uri-list") == 0)
+					{
+						*Size = Text->size();
+						return Text->data();
+					}
+					if (Size)
+					{
+						*Size = 0;
+					}
+					return nullptr;
+				};
+				auto Cleanup = [](void* UserData) noexcept
+				{
+					delete static_cast<std::string*>(UserData);
+				};
+				if (!SDL_SetClipboardData(Callback, Cleanup, Payload, MimeTypes, 1))
+				{
+					delete Payload;
+					return SdlError("set clipboard file list", Error);
+				}
+				Error.clear();
+				return true;
+#endif
+			}
+
+			bool GetClipboardFiles(std::vector<std::string>& Paths, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bClipboardFiles)
+				{
+					Error = "platform.unsupported_clipboard: file list clipboard format is unavailable for the current video driver";
+					return false;
+				}
+#if defined(_WIN32)
+				return GetWin32ClipboardFiles(Paths, Error);
+#else
+				if (!SDL_HasClipboardData("text/uri-list"))
+				{
+					Error = "platform.clipboard_unavailable: clipboard does not contain file paths";
+					return false;
+				}
+				size_t Size = 0;
+				std::unique_ptr<void, decltype(&SDL_free)> Data(SDL_GetClipboardData("text/uri-list", &Size), SDL_free);
+				if (!Data || Size == 0)
+				{
+					return SdlError("get clipboard file list", Error);
+				}
+				const std::string UriList(static_cast<const char*>(Data.get()), Size);
+				std::vector<std::string> Parsed;
+				if (!ParseFileUriList(UriList, Parsed))
+				{
+					Error = "platform.clipboard_unavailable: clipboard URI list contains no local files";
+					return false;
+				}
+				Paths.swap(Parsed);
+				Error.clear();
+				return true;
+#endif
+			}
+
+			bool GetSystemTheme(Platform::ESystemTheme& Result, std::string& Error) const override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Result = TranslateSystemTheme(SDL_GetSystemTheme());
+				Error.clear();
+				return true;
+			}
+
+			bool GetAccessibilityPreferences(Platform::FAccessibilityPreferences& Result,
+			    std::string& Error) const override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				if (!GetCapabilities().bAccessibilityPreferences)
+				{
+					Result = {};
+					Error = "platform.unsupported_accessibility: accessibility preference query is unavailable for the current video driver";
+					return false;
+				}
+#if defined(_WIN32)
+				return GetWin32AccessibilityPreferences(Result, Error);
+#elif defined(__APPLE__)
+				return GetCocoaAccessibilityPreferences(Result, Error);
+#else
+				Result = {};
+				Error = "platform.unsupported_accessibility: accessibility preference query is unavailable";
+				return false;
+#endif
+			}
+
+			bool OpenLocalFile(const std::string& Path, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bOpenLocalFile)
+				{
+					Error = "platform.unsupported_desktop: opening local files is unavailable for the current video driver";
+					return false;
+				}
+				return OpenLocalFileWithSdl(Path, Error);
+			}
+
+			bool RevealLocalFile(const std::string& Path, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bRevealLocalFile)
+				{
+					Error = "platform.unsupported_desktop: revealing local files is unavailable for the current video driver";
+					return false;
+				}
+#if defined(_WIN32)
+				return RevealWin32LocalFile(Path, Error);
+#elif defined(__APPLE__)
+				return RevealCocoaLocalFile(Path, Error);
+#else
+				Error = "platform.unsupported_desktop: revealing local files is unavailable";
+				return false;
+#endif
+			}
+
+			bool GetSupportedPrintFormats(std::vector<std::string>& Extensions, std::string& Error) const override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Extensions.clear();
+#if defined(__APPLE__)
+				if (GetCapabilities().bPrintFile)
+				{
+					GetCocoaSupportedPrintFormats(Extensions);
+				}
+#endif
+				Error.clear();
+				return true;
+			}
+
+			bool PrintFile(const std::string& Path, const Platform::FPrintOptions& Options,
+			    Platform::FPrintResult& Result, std::string& Error) override
+			{
+				Result = {};
+				if (!Runtime->CheckThread(Error))
+				{
+					Result.Status = Platform::EPrintStatus::Failed;
+					Result.Error = Error;
+					return false;
+				}
+				Runtime->Drain();
+				if (!Platform::ValidatePrintOptions(Path, Options, Error))
+				{
+					Result.Status = Platform::EPrintStatus::Failed;
+					Result.Error = Error;
+					return false;
+				}
+				if (!GetCapabilities().bPrintFile)
+				{
+					Result.Status = Platform::EPrintStatus::Unavailable;
+					Result.Error = "platform.unsupported_print: native printing is unavailable on this platform";
+					Error = Result.Error;
+					return false;
+				}
+#if defined(__APPLE__)
+				SDL_Window* ParentWindow = nullptr;
+				if (Options.WindowId != 0)
+				{
+					const auto WindowState = FindLiveWindow(Options.WindowId);
+					if (!WindowState || !WindowState->Retirement || !WindowState->Retirement->Native)
+					{
+						Result.Status = Platform::EPrintStatus::Failed;
+						Error = "platform.invalid_window: print parent window is closed or invalid";
+						Result.Error = Error;
+						return false;
+					}
+					ParentWindow = WindowState->Retirement->Native;
+				}
+				return PrintCocoaPdfFile(ParentWindow, Path, Options, Result, Error);
+#else
+				Result.Status = Platform::EPrintStatus::Unavailable;
+				Result.Error = "platform.unsupported_print: native printing is unavailable on this platform";
+				Error = Result.Error;
+				return false;
+#endif
+			}
+
+			std::shared_ptr<Platform::ITrayIcon> CreateTrayIcon(const Platform::FTrayOptions& Options,
+			    std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return {};
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bSystemTray)
+				{
+					Error = "platform.unsupported_tray: system tray is unavailable for the current video driver";
+					return {};
+				}
+				return CreateSdlTrayIcon(Runtime, Trays, Options, Error);
+			}
+
+			bool PollTrayActivation(Platform::FTrayActivation& Result, bool& bAvailable, std::string& Error) override
+			{
+				Result = {};
+				bAvailable = false;
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (GetCapabilities().bSystemTray)
+				{
+					SDL_UpdateTrays();
+				}
+				std::lock_guard<std::mutex> Lock(Trays->Mutex);
+				if (!Trays->Activations.empty())
+				{
+					Result = std::move(Trays->Activations.front());
+					Trays->Activations.pop_front();
+					bAvailable = true;
+				}
+				Error.clear();
+				return true;
+			}
+
+			bool PollMenuActivation(Platform::FMenuActivation& Result, bool& bAvailable, std::string& Error) override
+			{
+				Result = {};
+				bAvailable = false;
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				std::lock_guard<std::mutex> Lock(MenuQueue->Mutex);
+				while (!MenuQueue->Activations.empty())
+				{
+					auto Candidate = std::move(MenuQueue->Activations.front());
+					MenuQueue->Activations.pop_front();
+					if (FindLiveWindow(Candidate.WindowId))
+					{
+						Result = std::move(Candidate);
+						bAvailable = true;
+						break;
+					}
+				}
+				Error.clear();
+				return true;
+			}
+
+			bool ShowNotification(const Platform::FNotificationOptions& Options, std::uint64_t& NotificationId,
+			    std::string& Error) override
+			{
+				NotificationId = 0;
+				if (!Runtime->CheckThread(Error) || !Platform::ValidateNotificationOptions(Options, Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bNotifications)
+				{
+					Error = "platform.unsupported_notification: desktop notifications are unavailable for the current video driver";
+					return false;
+				}
+				if (Options.WindowId != 0 && !FindLiveWindow(Options.WindowId))
+				{
+					Error = "platform.invalid_window: notification refers to a closed or foreign window";
+					return false;
+				}
+#if defined(_WIN32)
+				if (!Win32Notifications)
+				{
+					auto Queue = Notifications;
+					auto Rt = Runtime;
+					Win32Notifications = CreateWin32NotificationManager(
+						[Queue = std::move(Queue), Rt = std::move(Rt)](const Platform::FNotificationActivation& Act)
+						{
+							if (Queue && Queue->bAlive.load())
+							{
+								std::lock_guard<std::mutex> Lock(Queue->Mutex);
+								if (Queue->bAlive.load())
+								{
+									Queue->Activations.push_back(Act);
+								}
+							}
+							if (Rt)
+							{
+								PushWakeEvent(*Rt);
+							}
+						},
+						Error);
+					if (!Win32Notifications)
+					{
+						return false;
+					}
+				}
+				return ShowWin32Notification(*Win32Notifications, Options, NotificationId, Error);
+#else
+				Error = "platform.unsupported_notification: desktop notifications are unavailable";
+				return false;
+#endif
+			}
+
+			bool DismissNotification(std::uint64_t NotificationId, std::string& Error) override
+			{
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+#if defined(_WIN32)
+				if (Win32Notifications)
+				{
+					return DismissWin32Notification(*Win32Notifications, NotificationId, Error);
+				}
+#endif
+				Error.clear();
+				return true;
+			}
+
+			bool PollNotificationActivation(Platform::FNotificationActivation& Result, bool& bAvailable,
+			    std::string& Error) override
+			{
+				Result = {};
+				bAvailable = false;
+				if (!Runtime->CheckThread(Error))
+				{
+					return false;
+				}
+				Runtime->Drain();
+				std::lock_guard<std::mutex> Lock(Notifications->Mutex);
+				while (!Notifications->Activations.empty())
+				{
+					auto Candidate = std::move(Notifications->Activations.front());
+					Notifications->Activations.pop_front();
+					if (!Candidate.WindowId || FindLiveWindow(Candidate.WindowId))
+					{
+						Result = std::move(Candidate);
+						bAvailable = true;
+						break;
+					}
+				}
+				Error.clear();
+				return true;
+			}
+
+			bool StartFileDragOut(std::uint64_t WindowId, const std::vector<std::string>& Paths,
+			    std::uint32_t AllowedEffects, Platform::FFileDragOutResult& Result, std::string& Error) override
+			{
+				Result = {};
+				if (!Runtime->CheckThread(Error))
+				{
+					Result.Error = Error;
+					return false;
+				}
+				Runtime->Drain();
+				if (!GetCapabilities().bFileDragOut)
+				{
+					Error = "platform.unsupported_drag_out: outbound file drag is unavailable for the current video driver";
+					Result.Error = Error;
+					return false;
+				}
+				const auto WindowState = FindLiveWindow(WindowId);
+				if (!WindowId || !WindowState || !WindowState->Retirement || !WindowState->Retirement->Native)
+				{
+					Error = "platform.invalid_window: outbound file drag requires an open window";
+					Result.Error = Error;
+					return false;
+				}
+#if defined(_WIN32)
+				return StartWin32FileDragOut(WindowState->Retirement->Native, Paths, AllowedEffects, Result, Error);
+#else
+				Error = "platform.unsupported_drag_out: outbound file drag is unavailable";
+				Result.Error = Error;
+				return false;
+#endif
+			}
+
 			//~ End Platform::IService Interface
 
 			FPlatformService(std::shared_ptr<FRuntime> InRuntime, Platform::EEventPumpMode InMode)
 			    : Runtime(std::move(InRuntime)), Lease(MakeServiceLease(Runtime)), Mode(InMode),
 			      Input(std::make_shared<FInputStore>(Runtime, InMode == Platform::EEventPumpMode::Owned)),
-			      Dialogs(std::make_shared<FDialogManager>())
+			      Dialogs(std::make_shared<FDialogManager>()),
+			      Trays(std::make_shared<FTrayManager>()),
+			      MenuQueue(std::make_shared<FMenuActivationQueue>()),
+			      Notifications(std::make_shared<FNotificationQueue>())
 			{
 			}
 
@@ -1319,6 +2010,12 @@ namespace VeroScript::Sdl3
 			Platform::EEventPumpMode Mode;
 			std::shared_ptr<FInputStore> Input;
 			std::shared_ptr<FDialogManager> Dialogs;
+			std::shared_ptr<FTrayManager> Trays;
+			std::shared_ptr<FMenuActivationQueue> MenuQueue;
+			std::shared_ptr<FNotificationQueue> Notifications;
+#if defined(_WIN32)
+			std::shared_ptr<FWin32NotificationManager> Win32Notifications;
+#endif
 			std::unordered_map<std::uint64_t, FDropBatch> ActiveDrops;
 			bool bSystemCursorSupported = false;
 		};
@@ -1326,6 +2023,7 @@ namespace VeroScript::Sdl3
 
 	void FWindowRetirement::Release() noexcept
 	{
+		MenuBar.reset();
 		if (bCaptureRequested)
 		{
 			const auto Current = Runtime->CaptureOwner.lock();

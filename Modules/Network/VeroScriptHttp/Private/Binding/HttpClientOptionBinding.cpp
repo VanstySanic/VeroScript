@@ -203,11 +203,12 @@ namespace VeroScript::NetworkBinding
 			{
 				return false;
 			}
-			auto Backend = HttpClientBackend(S, C, Object<O>(C, 1).BackendId, E);
+			auto Options = Object<O>(C, 1);
+			auto Backend = HttpClientBackend(S, C, Options.BackendId, E, &Options.BackendId);
 			if (!Backend) return false;
 			return Make(S,
 			    "VS::Http::client",
-			    FHandle<Http::FClient>{Owner, std::make_shared<Http::FClient>(Context(Owner), std::move(Backend), Object<O>(C, 1))},
+			    FHandle<Http::FClient>{Owner, std::make_shared<Http::FClient>(Context(Owner), std::move(Backend), std::move(Options))},
 			    Out,
 			    E);
 		},

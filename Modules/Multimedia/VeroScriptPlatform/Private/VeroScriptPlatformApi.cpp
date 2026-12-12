@@ -109,7 +109,32 @@ namespace VeroScript::Platform
 			Error.clear();
 			return true;
 		}
-		if (Event.Type <= EEventType::None || Event.Type > EEventType::DropCancelled ||
+		if (Event.Type == EEventType::ThemeChanged)
+		{
+			if (Event.WindowId || Event.DeviceKind != EInputDeviceKind::Unknown || Event.DeviceId || Event.PointerId ||
+				Event.SystemTheme > ESystemTheme::Dark || !Event.Paths.empty() || !Event.Text.empty() ||
+				Event.bHasPosition)
+			{
+				Error = "platform.invalid_event: theme changed must be global with valid theme";
+				return false;
+			}
+			Error.clear();
+			return true;
+		}
+		if (Event.Type == EEventType::PinchGesture)
+		{
+			if (!Event.WindowId || Event.GesturePhase == EGesturePhase::None ||
+				Event.GesturePhase > EGesturePhase::Cancel || !std::isfinite(Event.GestureScale) ||
+				Event.GestureScale <= 0.0 || !std::isfinite(Event.X) || !std::isfinite(Event.Y) ||
+				!Event.Paths.empty() || !Event.Text.empty())
+			{
+				Error = "platform.invalid_event: pinch gesture requires target window, phase, and positive scale";
+				return false;
+			}
+			Error.clear();
+			return true;
+		}
+		if (Event.Type <= EEventType::None || Event.Type > EEventType::PinchGesture ||
 			((Event.Type == EEventType::MouseEntered || Event.Type == EEventType::MouseLeft) &&
 			 (!Event.WindowId || Event.DeviceId || Event.PointerId || Kind != EInputDeviceKind::Mouse ||
 			  Event.PointerKind != EPointerKind::Mouse)) ||
@@ -254,6 +279,160 @@ namespace VeroScript::Platform
 		Error.clear();
 		return true;
 	}
+
+	bool ValidateLocalFilePath(const std::string& Path, std::string& Error)
+	{
+		if (Path.empty() || Path.find('\0') != std::string::npos)
+		{
+			Error = "platform.invalid_path: path must be non-empty without NUL";
+			return false;
+		}
+		for (const unsigned char Ch : Path)
+		{
+			if (Ch < 0x20 || Ch == 0x7F)
+			{
+				Error = "platform.invalid_path: path contains control characters";
+				return false;
+			}
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool ValidatePrintOptions(const std::string& Path, const FPrintOptions& Options, std::string& Error)
+	{
+		if (!ValidateLocalFilePath(Path, Error))
+		{
+			return false;
+		}
+		if (Options.JobName.find('\0') != std::string::npos)
+		{
+			Error = "platform.invalid_print: job name contains NUL";
+			return false;
+		}
+		if (Options.Copies < 1 || Options.Copies > 9999)
+		{
+			Error = "platform.invalid_print: copies must be in 1..9999";
+			return false;
+		}
+		Error.clear();
+		return true;
+	}
+
+	namespace
+	{
+		bool ValidateTrayItemsRecursive(const std::vector<FTrayMenuItem>& Items, std::size_t Depth, std::string& Error)
+		{
+			if (Depth > 16)
+			{
+				Error = "platform.invalid_tray: menu nesting depth exceeded";
+				return false;
+			}
+			for (const auto& Item : Items)
+			{
+				if (Item.Id.find('\0') != std::string::npos || Item.Label.find('\0') != std::string::npos)
+				{
+					Error = "platform.invalid_tray: menu item text contains NUL";
+					return false;
+				}
+				if (!Item.bSeparator && Item.Label.empty())
+				{
+					Error = "platform.invalid_tray: non-separator menu item requires a label";
+					return false;
+				}
+				if (!Item.Children.empty() && !ValidateTrayItemsRecursive(Item.Children, Depth + 1, Error))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool ValidateMenuItemsRecursive(const std::vector<FMenuItem>& Items, std::size_t Depth, std::string& Error)
+		{
+			if (Depth > 16)
+			{
+				Error = "platform.invalid_menu: menu nesting depth exceeded";
+				return false;
+			}
+			for (const auto& Item : Items)
+			{
+				if (Item.Id.find('\0') != std::string::npos || Item.Label.find('\0') != std::string::npos ||
+					Item.Accelerator.find('\0') != std::string::npos)
+				{
+					Error = "platform.invalid_menu: menu item text contains NUL";
+					return false;
+				}
+				if (!Item.bSeparator && Item.Label.empty())
+				{
+					Error = "platform.invalid_menu: non-separator menu item requires a label";
+					return false;
+				}
+				if (!Item.Children.empty() && !ValidateMenuItemsRecursive(Item.Children, Depth + 1, Error))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+	} // namespace
+
+	bool ValidateTrayOptions(const FTrayOptions& Options, std::string& Error)
+	{
+		if (Options.Tooltip.find('\0') != std::string::npos)
+		{
+			Error = "platform.invalid_tray: tooltip contains NUL";
+			return false;
+		}
+		if (!Options.IconRgba.empty() || Options.IconWidth != 0 || Options.IconHeight != 0)
+		{
+			if (Options.IconWidth <= 0 || Options.IconHeight <= 0 || Options.IconWidth > 1024 ||
+				Options.IconHeight > 1024 ||
+				Options.IconRgba.size() !=
+					static_cast<std::size_t>(Options.IconWidth) * static_cast<std::size_t>(Options.IconHeight) * 4)
+			{
+				Error = "platform.invalid_tray: icon dimensions or RGBA buffer size invalid";
+				return false;
+			}
+		}
+		if (!ValidateTrayItemsRecursive(Options.MenuItems, 0, Error))
+		{
+			return false;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool ValidateMenuItems(const std::vector<FMenuItem>& Items, std::string& Error)
+	{
+		if (!ValidateMenuItemsRecursive(Items, 0, Error))
+		{
+			return false;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool ValidateNotificationOptions(const FNotificationOptions& Options, std::string& Error)
+	{
+		if (Options.Title.empty() || Options.Title.find('\0') != std::string::npos ||
+			Options.Body.find('\0') != std::string::npos)
+		{
+			Error = "platform.invalid_notification: title must be non-empty without NUL";
+			return false;
+		}
+		for (const auto& Action : Options.Actions)
+		{
+			if (Action.Id.empty() || Action.Label.empty() || Action.Id.find('\0') != std::string::npos ||
+				Action.Label.find('\0') != std::string::npos)
+			{
+				Error = "platform.invalid_notification: action id and label must be non-empty without NUL";
+				return false;
+			}
+		}
+		Error.clear();
+		return true;
+	}
 	bool IService::GetInputDevices(std::vector<FInputDevice>&, std::string& Error)
 	{
 		Error = "platform.unsupported_input: device enumeration is unavailable";
@@ -286,6 +465,47 @@ namespace VeroScript::Platform
 	bool IWindow::HasMouseCapture() const noexcept
 	{
 		return false;
+	}
+	bool IWindow::GetWindowState(EWindowState&, std::string& Error) const
+	{
+		Error = "platform.unsupported_window_state: window state queries are unavailable";
+		return false;
+	}
+	bool IWindow::Maximize(std::string& Error)
+	{
+		Error = "platform.unsupported_window_state: window maximize is unavailable";
+		return false;
+	}
+	bool IWindow::Restore(std::string& Error)
+	{
+		Error = "platform.unsupported_window_state: window restore is unavailable";
+		return false;
+	}
+	bool IWindow::SetFullscreen(bool, std::string& Error)
+	{
+		Error = "platform.unsupported_window_state: window fullscreen is unavailable";
+		return false;
+	}
+	bool IWindow::GetDisplayScale(double& Scale, std::string& Error) const
+	{
+		FWindowMetrics Metrics;
+		if (!GetMetrics(Metrics, Error))
+		{
+			return false;
+		}
+		Scale = Metrics.DisplayScale;
+		Error.clear();
+		return true;
+	}
+	bool IWindow::SetMenuBar(const std::vector<FMenuItem>&, std::string& Error)
+	{
+		Error = "platform.unsupported_menu_bar: native menu bar is unavailable";
+		return false;
+	}
+	bool IWindow::ClearMenuBar(std::string& Error)
+	{
+		Error.clear();
+		return true;
 	}
 	std::shared_ptr<IWindow> IService::AttachWindow(const FBorrowedWindowOptions&, std::string& Error)
 	{
@@ -323,6 +543,142 @@ namespace VeroScript::Platform
 	{
 		Error.clear();
 		return true;
+	}
+
+	bool IService::HasClipboardFormat(EClipboardFormat Format, bool& bAvailable, std::string& Error)
+	{
+		bAvailable = false;
+		if (Format == EClipboardFormat::Text)
+		{
+			std::string Text;
+			if (!GetClipboardText(Text, Error))
+			{
+				return false;
+			}
+			bAvailable = !Text.empty();
+			Error.clear();
+			return true;
+		}
+		Error.clear();
+		return true;
+	}
+
+	bool IService::SetClipboardPng(const std::vector<std::uint8_t>&, std::string& Error)
+	{
+		Error = "platform.unsupported_clipboard: PNG clipboard format is unavailable";
+		return false;
+	}
+
+	bool IService::GetClipboardPng(std::vector<std::uint8_t>&, std::string& Error)
+	{
+		Error = "platform.unsupported_clipboard: PNG clipboard format is unavailable";
+		return false;
+	}
+
+	bool IService::SetClipboardFiles(const std::vector<std::string>&, std::string& Error)
+	{
+		Error = "platform.unsupported_clipboard: file list clipboard format is unavailable";
+		return false;
+	}
+
+	bool IService::GetClipboardFiles(std::vector<std::string>&, std::string& Error)
+	{
+		Error = "platform.unsupported_clipboard: file list clipboard format is unavailable";
+		return false;
+	}
+
+	bool IService::GetSystemTheme(ESystemTheme& Result, std::string& Error) const
+	{
+		Result = ESystemTheme::Unknown;
+		Error = "platform.unsupported_theme: system theme query is unavailable";
+		return false;
+	}
+
+	bool IService::GetAccessibilityPreferences(FAccessibilityPreferences& Result, std::string& Error) const
+	{
+		Result = {};
+		Error = "platform.unsupported_accessibility: accessibility preference query is unavailable";
+		return false;
+	}
+
+	bool IService::OpenLocalFile(const std::string&, std::string& Error)
+	{
+		Error = "platform.unsupported_desktop: opening local files is unavailable";
+		return false;
+	}
+
+	bool IService::RevealLocalFile(const std::string&, std::string& Error)
+	{
+		Error = "platform.unsupported_desktop: revealing local files is unavailable";
+		return false;
+	}
+
+	bool IService::GetSupportedPrintFormats(std::vector<std::string>& Extensions, std::string& Error) const
+	{
+		Extensions.clear();
+		Error.clear();
+		return true;
+	}
+
+	bool IService::PrintFile(const std::string&, const FPrintOptions&, FPrintResult& Result, std::string& Error)
+	{
+		Result = {};
+		Result.Status = EPrintStatus::Unavailable;
+		Result.Error = "platform.unsupported_print: native printing is unavailable";
+		Error = Result.Error;
+		return false;
+	}
+
+	std::shared_ptr<ITrayIcon> IService::CreateTrayIcon(const FTrayOptions&, std::string& Error)
+	{
+		Error = "platform.unsupported_tray: system tray is unavailable";
+		return {};
+	}
+
+	bool IService::PollTrayActivation(FTrayActivation& Result, bool& bAvailable, std::string& Error)
+	{
+		Result = {};
+		bAvailable = false;
+		Error.clear();
+		return true;
+	}
+
+	bool IService::PollMenuActivation(FMenuActivation& Result, bool& bAvailable, std::string& Error)
+	{
+		Result = {};
+		bAvailable = false;
+		Error.clear();
+		return true;
+	}
+
+	bool IService::ShowNotification(const FNotificationOptions&, std::uint64_t& NotificationId, std::string& Error)
+	{
+		NotificationId = 0;
+		Error = "platform.unsupported_notification: desktop notifications are unavailable";
+		return false;
+	}
+
+	bool IService::DismissNotification(std::uint64_t, std::string& Error)
+	{
+		Error.clear();
+		return true;
+	}
+
+	bool IService::PollNotificationActivation(FNotificationActivation& Result, bool& bAvailable, std::string& Error)
+	{
+		Result = {};
+		bAvailable = false;
+		Error.clear();
+		return true;
+	}
+
+	bool IService::StartFileDragOut(std::uint64_t, const std::vector<std::string>&, std::uint32_t,
+									FFileDragOutResult& Result, std::string& Error)
+	{
+		Result = {};
+		Result.Error = "platform.unsupported_drag_out: outbound file drag is unavailable";
+		Error = Result.Error;
+		return false;
 	}
 
 }

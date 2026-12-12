@@ -23,8 +23,17 @@ FOUNDATION_PACKAGE_NAMES = {'Platform': 'vs-platform', 'Graphics': 'vs-graphics'
 							'Image': 'vs-image', 'Font': 'vs-font', 'Stb': 'vs-stb',
 							'FontBackend': 'vs-font-backend', 'Gui': 'vs-gui', 'RmlUi': 'vs-rmlui'}
 FOUNDATION_BUSINESSES = tuple(FOUNDATION_PACKAGE_NAMES)
+MEDIA_BROWSER_PACKAGE_NAMES = {'Media': 'vs-media', 'MediaGStreamer': 'vs-media-gstreamer',
+							   'CEF': 'vs-cef', 'WebView': 'vs-webview',
+							   'WebViewBackend': 'vs-webview-backend',
+							   'GuiMedia': 'vs-gui-media', 'GuiCEF': 'vs-gui-cef',
+							   'GuiWebView': 'vs-gui-webview'}
+MEDIA_BROWSER_BUSINESSES = tuple(MEDIA_BROWSER_PACKAGE_NAMES)
+ALL_FOUNDATION_PACKAGE_NAMES = {**FOUNDATION_PACKAGE_NAMES, **MEDIA_BROWSER_PACKAGE_NAMES}
+ALL_FOUNDATION_BUSINESSES = tuple(ALL_FOUNDATION_PACKAGE_NAMES)
 INSTALLABLE_PACKAGE_NAMES = {'Jit': ASMJIT_PACKAGE_NAME, 'Vm': BYTECODE_VM_PACKAGE_NAME,
-							 **MODULE_PACKAGE_NAMES, **FOUNDATION_PACKAGE_NAMES}
+							 **MODULE_PACKAGE_NAMES, **FOUNDATION_PACKAGE_NAMES,
+							 **MEDIA_BROWSER_PACKAGE_NAMES}
 
 
 def installable_archive(business, version, target):
@@ -42,15 +51,27 @@ FOUNDATION_MODULE_DIRECTORIES = {'Platform': 'Modules/Multimedia/VeroScriptPlatf
 								 'FontBackend': 'Modules/Multimedia/Backend/VeroScriptFontBackend',
 								 'Gui': 'Modules/Multimedia/VeroScriptGui',
 								 'RmlUi': 'Modules/Multimedia/Backend/VeroScriptRmlUi'}
+MEDIA_BROWSER_MODULE_DIRECTORIES = {'Media': 'Modules/Multimedia/VeroScriptMedia',
+									'MediaGStreamer': 'Modules/Multimedia/Backend/VeroScriptMediaGStreamer',
+									'CEF': 'Modules/Multimedia/VeroScriptCEF',
+									'WebView': 'Modules/Multimedia/VeroScriptWebView',
+									'WebViewBackend': 'Modules/Multimedia/Backend/VeroScriptWebViewBackend',
+									'GuiMedia': 'Modules/Multimedia/VeroScriptGuiMedia',
+									'GuiCEF': 'Modules/Multimedia/VeroScriptGuiCEF',
+									'GuiWebView': 'Modules/Multimedia/VeroScriptGuiWebView'}
+ALL_FOUNDATION_MODULE_DIRECTORIES = {**FOUNDATION_MODULE_DIRECTORIES, **MEDIA_BROWSER_MODULE_DIRECTORIES}
 MODULE_SOURCE_DIRECTORIES = {
 	'Jit': 'Modules/Execution/VeroScriptAsmJit', 'Vm': 'Modules/Execution/VeroScriptBytecodeVm',
 	**{name: 'Modules/Network/VeroScript' + name for name in ('Json', 'Network', 'Http', 'WebSocket', 'P2P')},
 	**{name: 'Modules/Network/Backend/VeroScript' + name for name in FEATURE_BACKEND_BUSINESSES},
 	**FOUNDATION_MODULE_DIRECTORIES,
+	**MEDIA_BROWSER_MODULE_DIRECTORIES,
 }
 SDK_MODULE_BUSINESSES = (*FEATURE_MODULE_BUSINESSES, *FOUNDATION_BUSINESSES)
-MODULE_BUSINESSES = ('Jit', 'Vm', *SDK_MODULE_BUSINESSES)
-BUSINESSES = ('Runtime', 'CoreSDK', 'Interop', 'Cpp', 'CSharp', 'Python', 'WebAssembly', 'Resources', *MODULE_BUSINESSES)
+OPTIONAL_SDK_MODULE_BUSINESSES = MEDIA_BROWSER_BUSINESSES
+ALL_SDK_MODULE_BUSINESSES = (*SDK_MODULE_BUSINESSES, *MEDIA_BROWSER_BUSINESSES)
+MODULE_BUSINESSES = ('Jit', 'Vm', *SDK_MODULE_BUSINESSES, *MEDIA_BROWSER_BUSINESSES)
+BUSINESSES = ('Runtime', 'CoreSDK', 'Interop', 'Cpp', 'CSharp', 'Python', 'WebAssembly', 'Resources', 'Jit', 'Vm', *SDK_MODULE_BUSINESSES)
 IDE_PRODUCTS = {
 	'VSCode': {'family': 'vscode', 'source': 'Extensions/Editor/VSCode/VeroScriptVSCode',
 			   'artifact': 'VeroScriptVSCode', 'package': 'veroscript', 'id': 'VanstySanic.veroscript'},
@@ -66,17 +87,19 @@ IDE_PRODUCTS = {
 }
 IDE_BUSINESSES = tuple(IDE_PRODUCTS)
 DESKTOP_BUSINESSES = (*BUSINESSES, *IDE_BUSINESSES)
+OPTIONAL_DESKTOP_BUSINESSES = MEDIA_BROWSER_BUSINESSES
+SELECTABLE_DESKTOP_BUSINESSES = (*DESKTOP_BUSINESSES, *OPTIONAL_DESKTOP_BUSINESSES)
 # Ecosystem packages are collected separately from the desktop CMake installer set.
 LANGUAGE_DISTRIBUTIONS = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'VisualBasic', 'Java')
 MOBILE_PRODUCTS = {'android': 'Android', 'ios': 'iOS'}
 MOBILE_SOURCE_DIRECTORIES = {'Android': 'Extensions/Platform/Mobile/VeroScriptAndroid',
 	'iOS': 'Extensions/Platform/Mobile/VeroScriptIOS'}
 MOBILE_BUSINESSES = tuple(MOBILE_PRODUCTS.values())
-ALL_BUSINESSES = (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS, *MOBILE_BUSINESSES)
+ALL_BUSINESSES = (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS, *MEDIA_BROWSER_BUSINESSES, *MOBILE_BUSINESSES)
 MOBILE_EMBEDDING_BUSINESSES = ('CoreSDK', 'Cpp', 'Interop', 'Vm')
 # Mobile modules expose their native CMake SDKs. Desktop dynamic script/package
 # formats are not valid substitutes for iOS static registration or Android ABIs.
-MOBILE_SDK_MODULE_BUSINESSES = tuple(name for name in SDK_MODULE_BUSINESSES if name not in ('P2P', 'DataChannel'))
+MOBILE_SDK_MODULE_BUSINESSES = tuple(SDK_MODULE_BUSINESSES)
 MOBILE_NATIVE_BUSINESSES = (*MOBILE_EMBEDDING_BUSINESSES, *MOBILE_SDK_MODULE_BUSINESSES)
 MOBILE_NATIVE_PREFIXES = {name: 'VeroScript' + name + 'MobileSDK' for name in MOBILE_NATIVE_BUSINESSES}
 MOBILE_NATIVE_PREFIXES['CoreSDK'] = 'VeroScriptCoreMobileSDK'
@@ -84,11 +107,10 @@ MOBILE_LANGUAGE_BUSINESSES = ('JavaScript', 'TypeScript', 'Lua', 'Rust', 'Visual
 MOBILE_EXCLUSIONS = {
 	'Runtime': 'The desktop CLI/launcher is replaced by an application embedding the native platform SDK.',
 	'Resources': 'Authored documentation/assets have no mobile executable ABI; use the Resources distribution.',
-	'P2P': 'The P2P SDK is currently distributed for desktop targets.',
-	'DataChannel': 'The bundled DataChannel provider is currently distributed for desktop targets.',
 	'WebAssembly': 'The WebAssembly SDK targets a WebAssembly host, not the Android/iOS native ABI.',
 	'Java': 'Desktop Java SDK targets desktop JVMs; Android uses VeroScriptAndroid and iOS has no JVM runtime.',
 	**{name: 'Editor plugins run in desktop VS Code/JetBrains hosts.' for name in IDE_BUSINESSES},
+	**{name: 'Optional desktop media/browser service or GUI extension.' for name in MEDIA_BROWSER_BUSINESSES},
 }
 EXTENSION_BUSINESSES = ('Cpp', 'CSharp', 'Python', 'WebAssembly', *LANGUAGE_DISTRIBUTIONS, *IDE_BUSINESSES, *MOBILE_BUSINESSES)
 # Product packages carry functionality and legal notices; authored guides and
@@ -100,8 +122,8 @@ BUSINESS_ROUTES = {
 	**{name: 'Modules/Execution/' + name for name in ('Jit', 'Vm')},
 	**{name: 'Modules/Network/' + name for name in ('Json', 'Network', 'Http', 'WebSocket', 'P2P')},
 	**{name: 'Modules/Network/Backend/' + name for name in FEATURE_BACKEND_BUSINESSES},
-	**{name: 'Modules/Multimedia/' + name for name in ('Platform', 'Graphics', 'Audio', 'Image', 'Font', 'Gui')},
-	**{name: 'Modules/Multimedia/Backend/' + name for name in ('Sdl3', 'Stb', 'FontBackend', 'RmlUi')},
+	**{name: 'Modules/Multimedia/' + name for name in ('Platform', 'Graphics', 'Audio', 'Image', 'Font', 'Gui', 'Media', 'CEF', 'WebView', 'GuiMedia', 'GuiCEF', 'GuiWebView')},
+	**{name: 'Modules/Multimedia/Backend/' + name for name in ('Sdl3', 'Stb', 'FontBackend', 'RmlUi', 'MediaGStreamer', 'WebViewBackend')},
 	**{name: 'Extensions/Language/' + name for name in ('Cpp', 'CSharp', 'Python', *LANGUAGE_DISTRIBUTIONS)},
 	**{name: 'Extensions/Editor/VSCode/' + name for name in ('VSCode', 'GuiVSCode')},
 	**{name: 'Extensions/Editor/JetBrains/' + name for name in ('JetBrains', 'GuiJetBrains')},
@@ -135,8 +157,23 @@ def target_businesses(target: str, *, optional: bool = False) -> tuple[str, ...]
 			*(MOBILE_LANGUAGE_BUSINESSES if optional else ()),
 			*(('Jit',) if optional and target == 'android' else ()))
 	if target in NATIVE_TARGETS:
-		return (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS) if optional else DESKTOP_BUSINESSES
+		return (*DESKTOP_BUSINESSES, *LANGUAGE_DISTRIBUTIONS, *MEDIA_BROWSER_BUSINESSES) if optional else DESKTOP_BUSINESSES
 	raise ValueError(f'Unknown release target: {target}')
+
+
+def locked_target_businesses(target: str, *, include_optional: bool = False, extra_businesses=()) -> tuple[str, ...]:
+	"""Return the locked required businesses for a target, validating optional deliverables."""
+	supported = target_businesses(target, optional=True)
+	extra = tuple(extra_businesses or ())
+	unknown = sorted(set(extra) - set(supported))
+	if unknown:
+		raise ValueError(f'Locked businesses not supported on target {target}: {", ".join(unknown)}')
+	base = target_businesses(target, optional=include_optional)
+	ordered = list(base)
+	for business in extra:
+		if business not in ordered:
+			ordered.append(business)
+	return tuple(ordered)
 
 
 def mobile_coverage(target: str) -> dict:
@@ -227,6 +264,19 @@ def verify_functional_payload(paths) -> None:
 			raise ValueError(f'Non-functional content in product package: {name}')
 
 
+def _is_internal_framework_dir_symlink(path, root) -> bool:
+	if getattr(path, 'is_junction', lambda: False)() or not (path.is_symlink() and path.is_dir()):
+		return False
+	relative = path.relative_to(root)
+	if not any('.framework' in part for part in relative.parts[:-1]):
+		return False
+	try:
+		resolved = path.resolve(strict=True)
+	except OSError:
+		return False
+	return resolved.is_relative_to(root)
+
+
 def clean_functional_payload(root) -> None:
 	"""Clean a dedicated packaging stage after consumer tests, never source inputs."""
 	from pathlib import Path
@@ -234,7 +284,9 @@ def clean_functional_payload(root) -> None:
 	if not root.is_dir() or (root / 'CMakeCache.txt').exists() or (root / '.git').exists():
 		raise ValueError(f'Not a packaging stage: {root}')
 	paths = list(root.rglob('*'))
-	if any(getattr(path, 'is_junction', lambda: False)() or (path.is_symlink() and path.is_dir()) for path in paths):
+	if any(getattr(path, 'is_junction', lambda: False)()
+		   or (path.is_symlink() and path.is_dir() and not _is_internal_framework_dir_symlink(path, root))
+		   for path in paths):
 		raise ValueError('Linked directory in packaging stage')
 	if any(path.is_symlink() for path in paths):
 		# Native .so links are functional and are retained; never follow them.

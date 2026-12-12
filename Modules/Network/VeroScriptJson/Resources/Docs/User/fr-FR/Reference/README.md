@@ -10,7 +10,7 @@ FBuilder évite les copies répétées des grands conteneurs. Ses copies partage
 
 FReader::Feed rend le nombre d’octets consommés : conservez et resoumettez le suffixe, lisez chaque EventReady, marquez le dernier bloc et continuez jusqu’à Done. Un bloc non final `1` puis `2 ` produit `12`. Visit appelle le visiteur synchroniquement ; false suspend après l’événement courant sans le répéter ; une exception impose un reset de Failed. Les contextes sont empruntés pendant l’appel. FWriter::Write indique bAccepted : après acceptation, appelez Resume, sans resoumettre. `0 + NeedOutput` est une contre-pression, `0 + Progress` une erreur. Finish peut se suspendre et se répéter après la fin. Le flux conserve l’ordre ; triez avec TryWrite du DOM.
 
-Les options de script VS::Json::limits/parse_options/write_options sont copiées par valeur ; modifiez une copie retournée puis set_limits. Limites : input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units et setters. Les quantités sont des int64 non négatifs ; augmenter depth ne dépasse pas 256. duplicate_keys : 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll (reader/SAX seulement). allow_leading_bom contrôle le BOM ; pretty/sort_keys/indent (0–16) contrôlent l’écriture. Entrées : parse_with_options, try_parse_with_options, write_with_options, make_reader_with_options, make_writer_with_options.
+Les options de script VS::Json::limits/parse_options/write_options sont copiées par valeur ; modifiez une copie retournée puis set_limits. Limites : input_bytes/output_bytes/token_bytes/nodes/depth/number_bytes/exponent/work_units et setters. Les quantités sont des int64 non négatifs ; augmenter depth ne dépasse pas 256. duplicate_keys : 0 Reject, 1 KeepFirst, 2 KeepLast, 3 ReportAll (ReportAll est réservé au reader/SAX, tandis que KeepFirst/KeepLast sont réservés au DOM et rejetés par FReader en flux avant le premier événement ; TokenBytes couvre le premier chiffre des nombres, JSON-01). allow_leading_bom contrôle le BOM ; pretty/sort_keys/indent (0–16) contrôlent l’écriture. Entrées : parse_with_options, try_parse_with_options, write_with_options, make_reader_with_options, make_writer_with_options.
 
 Fonctions contrôlées : try_parse, try_write, try_write_with_options, try_number, `try_from_string`, `try_from_double`, try_compile_pointer, try_as_int64/uint64/double/double_exact/bool/string, try_resolve, try_patch, try_merge_patch. Les références de résultat précèdent celle d’erreur ; les variantes avec options suivent les déclarations publiques. Une erreur de données rend false et conserve le résultat, avec VS::Json::error ; annulation et impossibilité de livrer les objets échouent toujours au niveau natif. Accesseurs : code/message/message_id/has_source/byte_offset/line/column/instance_pointer/patch_operation.
 
@@ -37,7 +37,7 @@ print(report.issue(0).get("keyword").as_string());
 ```
 
 ```cmake
-find_package(VeroScriptJson 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptJson 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Json)
 ```
 

@@ -32,9 +32,14 @@ Use the installed SDK package version in `find_package(VeroScript ...)`. Precomp
 
 Host bindings depend not only on function names but also on parameter types, return types, container-element types, key/value types, and host-object lifetime. When these boundaries change, update the binding catalog, host code, and script callers together, then repeat checking and runtime validation.
 
-## 0.5.1 artifact format boundary
+## Artifact, image, and cache format boundaries
 
-VeroScript 0.5.1 keeps the permanently fixed `VSBC` bytecode magic, increments the independent bytecode version to `0.5.1`, and upgrades the binary package format from `1.0` to `1.1`. Older 0.4.1 `.vslib` and `.vsapp` artifacts are rejected at load time and must be rebuilt from source; stale 0.4.1 `.vsbc` caches automatically invalidate and rebuild.
+Distinguish four separate layers when upgrading or deploying artifacts:
+
+- **Outer `.vsapp` ZIP container**: Validated by `veroscript-app.json` and `veroscript-app.files.json`, including exact `requirements.coreVersion` target Core matching and dependency lock identity. A `source` entry compiles under that target Core; a `compiled-image` entry (`program/entry.bin`) additionally validates the embedded `VSPK` image.
+- **Embedded `VSPK` binary package image**: Permanently fixed `VSPK` magic (`1.1`) used by `.vslib` libraries and compiled `.vsapp` entry images. Older incompatible `.vslib` and compiled `.vsapp` artifacts are rejected before load and must be rebuilt from source.
+- **Managed `.vsbc` startup cache**: Permanently fixed `VSBC` magic with independent bytecode version (`0.5.1`). Stale `.vsbc` startup caches automatically invalidate and rebuild from source.
+- **Local `VSIC v1` disk incremental cache**: Optional per-module compiler cache (`mod_<sha256_24>.vsic`, keyed by `VEROSCRIPT_CORE_IMPLEMENTATION_ID` and SHA-256 payload digest). Any mismatch, corruption, warning, or unwritable directory silently falls back to in-memory compilation without affecting `VSBC`, `VSPK`, or C Interop ABI `0x102`.
 
 <!-- docs-navigation -->
 

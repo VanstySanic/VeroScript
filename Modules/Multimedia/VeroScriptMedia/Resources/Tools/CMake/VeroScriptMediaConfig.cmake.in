@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: VanstySanic
+# SPDX-License-Identifier: MIT
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptMediaRelease.cmake" OPTIONAL)
+if(DEFINED VeroScriptMedia_FOUND AND NOT VeroScriptMedia_FOUND)
+	return()
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/VeroScriptMediaTargets.cmake")
+check_required_components(VeroScriptMedia)

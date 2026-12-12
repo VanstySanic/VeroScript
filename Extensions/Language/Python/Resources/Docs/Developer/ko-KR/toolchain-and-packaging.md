@@ -49,12 +49,14 @@ Python 그룹은 `Extensions/Language/Python/pyproject.toml`의 PEP 517 프로�
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## 배포 메타데이터 검증
 
 wheel과 소스 배포본의 `Requires-Python` 범위는 선언된 전체 매트릭스와 일치해야 하며 현재는 `>=3.11,<3.16`입니다. 부분 게시에서도 제공된 모든 산출물을 검사합니다. Windows 확장 접미사는 `win32`, `win_amd64`, `win_arm64` 및 선택한 CPython ABI와 일치해야 합니다. macOS wheel의 최소 버전 태그는 확장과 포함된 Interop 라이브러리 양쪽의 최소 OS 요구 사항을 만족해야 합니다. 교차 조립은 컴파일러, 도구 체인, 생성기 플랫폼 및 배포 설정을 유지하고 확장을 컴파일하기 전에 대상 CPython 헤더를 확인합니다.
+
+데스크톱 및 교차 빌드 wheel은 `schemaVersion`, `abiVersion`, `nativeVersion`, `target`, `interopSha256`을 기록하는 `veroscript/interop-identity.json`(또는 `.dist-info/veroscript-interop.json`, `REL-05`)도 포함합니다. 릴리스 검증은 포함된 Interop 바이너리의 내보낸 ABI, 네이티브 버전, 대상 및 SHA-256 해시가 이 메타데이터와 정확히 일치하는지 확인합니다.
 
 <!-- docs-navigation -->
 

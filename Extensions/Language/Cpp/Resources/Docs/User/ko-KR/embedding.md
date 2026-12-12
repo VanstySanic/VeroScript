@@ -7,8 +7,8 @@ VeroScript는 C++ 호스트에 내장될 수 있습니다. 호스트는 일반�
 Core는 암시적 인터프리터를 제공하지 않습니다. 아래 예제는 별도로 배포되는 정적 바이트코드 VM을 사용합니다. 두 SDK 패키지를 찾고 두 대상을 링크한 뒤 각 엔진 설정 또는 Session을 명시적으로 구성하세요. 링크만으로는 백엔드가 선택되지 않습니다.
 
 ```cmake
-find_package(VeroScriptCpp 0.5.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
-find_package(VeroScriptBytecodeVm 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptCpp 0.6.1 EXACT CONFIG REQUIRED COMPONENTS Runtime)
+find_package(VeroScriptBytecodeVm 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE
 	VeroScript::VeroScriptCpp VeroScript::VeroScriptBytecodeVm)
 ```
@@ -494,6 +494,11 @@ Core, C++ 임베딩, Application 소스는 `PathUtil::FromUtf8` / `ToUtf8`로 C+
 `ObserveContainerField(object, field, error)`는 소유자가 살아 있는 동안 공유 컨테이너의 별칭을 통한 변경을 해당 필드의 변경으로 보고합니다. 유휴 Session의 소유 스레드에서 호출합니다. 공유 컨테이너를 관찰하는 필드는 한 번에 하나입니다. 고정 배열의 값 의미론은 유지됩니다.
 
 `RemapHostKeyIdentity(current, replacement, error)`는 영속 컨테이너에 저장된 호스트 키를 다시 인덱싱합니다. 프로그램이 로드되었고 활성 코루틴이나 보류된 롤백이 없는 유휴 Session이 필요합니다. 검증 중 두 키의 내용을 유지합니다. 이전 객체에 대한 일반 참조에는 영향을 주지 않습니다. 같은 등록 타입과 키 프로토콜의 대체 키를 사용합니다. 키 충돌이 있으면 변경을 반영하기 전에 거부됩니다.
+
+## 바이트코드 캐시 키 (`CPP-01`) 및 증분 컴파일 옵션
+
+- **파일 바이트코드 캐시 (`vs-env-vsbc-v2`)**: C++ SDK 파일 캐시 키(`vs-env-vsbc-v2`)는 전체 유효 컴파일 정책(매크로 정의, 사전 정의 매크로, import/stdlib 경로, 순환 import 및 프로젝트 접근 정책, 활성 확장)을 모두 포함합니다. 컴파일 경고가 발생하면 소스 컴파일로 폴백하여 경고가 누락되지 않도록 보존합니다(`CPP-01`).
+- **증분 재사용 및 병렬 컴파일 (`FCompileReuseSession` / `FCompileOptions`)**: `FCompileOptions`는 기본값을 가진 `MaxParallelCompileThreads`, `IncrementalCacheDirectory`, `IncrementalCacheMaxBytes`(기본 64 MiB)를 구조체 끝에만 추가하여 집계 초기화와 C Interop ABI `0x102`를 유지합니다. `VSIC v1` 불일치·손상·`Cacheable = false` 프로세서·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백합니다.
 
 <!-- docs-navigation -->
 

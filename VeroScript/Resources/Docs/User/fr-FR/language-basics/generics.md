@@ -125,7 +125,7 @@ Après la première valeur par défaut, tous les paramètres propres suivants do
 
 `identity<int>`, `box.echo<string>` et les références statiques créent des callables ; une signature fn explicite aide aussi la déduction. Les noms sous forme de chaînes dynamiques n’instancient pas les modèles ouverts. Une définition externe utilise un en-tête template par propriétaire générique et pour la méthode, avec correspondance positionnelle et sans répéter les valeurs par défaut.
 
-Voir `method_templates.vs`, `value_template_parameters.vs` et `template_methods_main.vs`. Ces fonctions utilisent Core VM/Mixed/JIT ou Core AOT. Les exporteurs source indépendants signalent les modèles non pris en charge avant toute sortie. Une bibliothèque compilée conserve les déclarations ouvertes pour de nouveaux arguments sans sources originales. La réflexion seule ne génère pas de corps exécutable.
+Voir [method_templates.vs](../../../../Scripts/examples/method_templates.vs), [value_template_parameters.vs](../../../../Scripts/examples/value_template_parameters.vs) et [template_methods_main.vs](../../../../Scripts/examples/template_methods_main.vs). Ces fonctions utilisent Core VM/Mixed/JIT ou Core AOT. Les exporteurs source indépendants signalent les modèles non pris en charge avant toute sortie. Une bibliothèque compilée conserve les déclarations ouvertes pour de nouveaux arguments sans sources originales. La réflexion seule ne génère pas de corps exécutable.
 
 <!-- docs-navigation -->
 

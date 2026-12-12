@@ -32,9 +32,14 @@ Core 字节码格式有独立版本，`veroscript --version` 会同时显示原�
 
 宿主绑定不仅依赖函数名称，还依赖参数类型、返回类型、容器元素类型、键值类型和宿主对象生命周期。修改这些边界时，应同时更新绑定目录、宿主代码和脚本调用方，并进行完整的检查和运行验证。
 
-## 0.5.1 制品格式边界
+## 制品、映像与缓存格式边界
 
-VeroScript 0.5.1 保持永久固定的 `VSBC` 字节码魔数，将独立字节码版本递增至 `0.5.1`，并将二进制包格式由 `1.0` 升级为 `1.1`。0.4.1 及更早版本的 `.vslib` 与 `.vsapp` 制品会在加载前被拒绝，必须从源码迁移并重新构建；旧 `.vsbc` 缓存会自动失效并重建。
+升级与部署时需区分四个独立层次：
+
+- **外层 `.vsapp` ZIP 容器**：由 `veroscript-app.json` 与 `veroscript-app.files.json` 描述并校验 `requirements.coreVersion` 目标 Core 精确匹配及外置锁身份。`source` 入口按目标 Core 编译，`compiled-image` 入口（`program/entry.bin`）还会校验内嵌 `VSPK` 映像。
+- **内嵌 `VSPK` 二进制包映像**：永久固定魔数 `VSPK`（`1.1`），用于 `.vslib` 库与已编译 `.vsapp` 入口映像。旧版不兼容 `.vslib` 与已编译 `.vsapp` 在加载前即被拒绝，必须从源码重建。
+- **受管 `.vsbc` 启动缓存**：永久固定魔数 `VSBC` 及独立字节码版本（`0.5.1`）。过期 `.vsbc` 启动缓存会自动失效并按新版本重建。
+- **本地 `VSIC v1` 磁盘增量缓存**：可选的按模块编译缓存（`mod_<sha256_24>.vsic`，校验 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 与 SHA-256 负载摘要）。遇不匹配、损坏、警告或不可写目录时静默降级为内存编译，不影响 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
 
 <!-- docs-navigation -->
 

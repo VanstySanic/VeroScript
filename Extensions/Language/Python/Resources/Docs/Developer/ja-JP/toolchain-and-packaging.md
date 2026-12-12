@@ -49,12 +49,14 @@ Python グループは `Extensions/Language/Python/pyproject.toml` の PEP 517 �
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## 配布メタデータの確認
 
 wheel とソース配布の `Requires-Python` は宣言した行列全体と一致させます。現在の範囲は `>=3.11,<3.16` です。一部だけの公開でも、渡された全成果物を確認します。Windows 拡張の接尾辞は `win32`、`win_amd64`、`win_arm64` と選択した CPython ABI に一致させます。macOS wheel の最小バージョンタグは、拡張と同梱 Interop ライブラリーの両方が要求する OS 版を満たす必要があります。別ターゲット向けの組み立てはコンパイラー、ツールチェーン、ジェネレーターのプラットフォーム、デプロイ設定を保持し、拡張のコンパイル前に対象 CPython のヘッダーを確認します。
+
+デスクトップおよびクロスビルドの wheel には、`schemaVersion`、`abiVersion`、`nativeVersion`、`target`、`interopSha256` を記録した `veroscript/interop-identity.json`（または `.dist-info/veroscript-interop.json`、`REL-05`）も同梱されます。リリース検証では、同梱された Interop バイナリのエクスポート ABI、ネイティブバージョン、ターゲット、および SHA-256 ダイジェストがこのメタデータと完全に一致することを確認します。
 
 <!-- docs-navigation -->
 

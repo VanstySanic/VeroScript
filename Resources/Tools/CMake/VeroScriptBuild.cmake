@@ -120,7 +120,10 @@ function(vs_get_veroscript_subdirectories result examples_result module_root)
 			list(INSERT subdirs ${_build_cli_index} "${module_root}/VeroScriptBuild")
 		endif()
 	endif()
-	if(VEROSCRIPT_BUILD_AUDIO OR VEROSCRIPT_BUILD_PLATFORM OR VEROSCRIPT_BUILD_GRAPHICS OR VEROSCRIPT_BUILD_SDL3 OR VEROSCRIPT_BUILD_IMAGE OR VEROSCRIPT_BUILD_FONT OR VEROSCRIPT_BUILD_STB OR VEROSCRIPT_BUILD_FONT_BACKEND)
+	if(VEROSCRIPT_BUILD_AUDIO OR VEROSCRIPT_BUILD_PLATFORM OR VEROSCRIPT_BUILD_GRAPHICS OR VEROSCRIPT_BUILD_SDL3 OR VEROSCRIPT_BUILD_IMAGE OR VEROSCRIPT_BUILD_FONT OR VEROSCRIPT_BUILD_STB OR VEROSCRIPT_BUILD_FONT_BACKEND
+			OR VEROSCRIPT_BUILD_MEDIA OR VEROSCRIPT_BUILD_MEDIA_GSTREAMER OR VEROSCRIPT_BUILD_CEF
+			OR VEROSCRIPT_BUILD_WEBVIEW OR VEROSCRIPT_BUILD_WEBVIEW_BACKEND
+			OR VEROSCRIPT_BUILD_GUI_MEDIA OR VEROSCRIPT_BUILD_GUI_CEF OR VEROSCRIPT_BUILD_GUI_WEBVIEW)
 		list(APPEND subdirs "${module_root}/Resources/Tools/CMake/Foundation")
 	endif()
 	if(VEROSCRIPT_BUILD_JSON)
@@ -195,6 +198,17 @@ function(vs_get_veroscript_native_targets result)
 		VeroScriptFontBackendModule
 		VeroScriptImageBindings
 		VeroScriptFontBindings
+		VeroScriptMedia
+		VeroScriptMediaGStreamer
+		VeroScriptCEF
+		VeroScriptWebView
+		VeroScriptWebViewBackend
+		VeroScriptGuiMedia
+		VeroScriptGuiMediaModule
+		VeroScriptGuiCEF
+		VeroScriptGuiCEFModule
+		VeroScriptGuiWebView
+		VeroScriptGuiWebViewModule
 		VeroScriptJson
 		VeroScriptJsonBindings
 		VeroScriptJsonModule

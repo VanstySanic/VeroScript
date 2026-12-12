@@ -49,5 +49,19 @@
   "No VeroScript Runtime for version {0} was found on PATH.": "バージョン {0} の VeroScript Runtime が PATH に見つかりませんでした。",
   "The VeroScript Runtime at {0} reports version {1}. Version {2} is required.": "{0} にある VeroScript Runtime のバージョンは {1} です。バージョン {2} が必要です。",
   "Cannot use the VeroScript Runtime at {0} (version {1}). Version {2} is required. {3}": "{0} にある VeroScript Runtime（バージョン {1}）を使用できません。バージョン {2} が必要です。{3}",
-  "Unknown": "不明"
+  "Unknown": "不明",
+  "{0}: expected a string without NUL.": "{0}: NUL 文字を含まない文字列が必要です。",
+  "{0}: expected an array of strings.": "{0}: 文字列の配列が必要です。",
+  "{0}: expected a boolean.": "{0}: ブール値が必要です。",
+  "Unresolved variable: {0}": "未解決の変数: {0}",
+  "A path must not be empty.": "パスを空にすることはできません。",
+  "env: expected an object of strings.": "env: 文字列のオブジェクトが必要です。",
+  "Invalid environment variable name.": "無効な環境変数名です。",
+  "Use VeroScript path settings instead of {0}.": "{0} の代わりに VeroScript のパス設定を使用してください。",
+  "predefinedMacros: expected an array.": "predefinedMacros: 配列が必要です。",
+  "Invalid predefined macro.": "無効な事前定義マクロです。",
+  "Invalid or duplicate predefined macro: {0}": "無効または重複した事前定義マクロ: {0}",
+  "backend: expected vm, mixed or jit.": "backend: vm、mixed、または jit が必要です。",
+  "workspaceFolder requires an owning workspace folder.": "workspaceFolder には所有ワークスペース フォルダーが必要です。",
+  "{0}: expected an integer in {1}..{2}.": "{0}: {1}..{2} の範囲の整数が必要です。"
 }

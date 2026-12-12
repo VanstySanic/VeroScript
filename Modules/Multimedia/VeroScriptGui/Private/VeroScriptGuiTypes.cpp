@@ -43,7 +43,7 @@ namespace VeroScript::Gui
 			 {"BackdropFilter", "backdrop-filter", std::string{}, true},
 			 {"BackgroundImage", "background-image", std::string{}, true},
 			 {"BoxShadow", "box-shadow", std::string{}, true},
-			 {"Transform", "transform", std::string{}, true},
+			 {"Transform", "transform", std::string{}, true, "transform"},
 			 {"MaskImage", "mask-image", std::string{}, true},
 			 {"BorderWidth", "border-width", 0.0, true},
 			 {"BorderColor", "border-color", Graphics::FColor{.4f, .4f, .4f, 1}, true},

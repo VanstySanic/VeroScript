@@ -28,7 +28,7 @@ Platform code signing remains a platform build step. Append single-file content 
 
 `VeroScriptSession::ReloadApplication` stages script state and the content environment together and rolls both back if initialization fails. A changed native binding catalog requires `LoadApplication` and a fresh application lifetime. Release external script value roots before replacing code. Use the existing owning-thread Session contract; cancellation cannot interrupt an arbitrary blocking host callback.
 
-Install SDK targets with `find_package(VeroScriptApplication 0.5.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
+Install SDK targets with `find_package(VeroScriptApplication 0.6.1 EXACT CONFIG REQUIRED)` and link `VeroScript::VeroScriptApplication`. Package-runtime and build services have separate exported CMake packages. The runtime component descriptor identifies the actual Core build, OS, CPU, environment and ABI; it is independent of package installation's component-root descriptor.
 
 Source entries retain owned `compile` defaults (defines, function macros, safe implicit import paths and visibility flags). Use `FPreparedApplication::CompileSource` for the common compilation entry; `VeroScriptSession::LoadApplication` calls it automatically. Directory and single-file application signatures use content scope; native platform signing remains separate.
 
@@ -52,6 +52,25 @@ Application content and cache paths must use physical filesystem entries. On mac
 The application descriptor’s `requirements.coreVersion` uses a numeric `major.minor.patch` string. The schema checks its shape. The application loader requires an exact match with the installed Core when it validates the descriptor. Rebuild an application for the selected Core instead of changing the version field in an existing archive.
 
 Desktop applications built with `bundle.environment = {"mode": "external", "provision": "locked"}` support first-run locked external dependency provisioning through `VeroScriptApplication`: warm launches open a read-only lease snapshot without taking the provisioning lock, while cold or recovery runs acquire an application-private exclusive provisioning lock to install the exact locked environment.
+
+## Locked external dependencies workflow
+
+Applications built with `bundle.environment = {"mode": "external", "provision": "locked"}` bind their lock identity across open, prepare, reopen, and bootstrap-to-Runtime handoff (`APP-01`).
+
+- `--check` and `--no-install` are strictly read-only and never write to `--application-data-root`; on an unprovisioned locked app they exit non-zero without creating the data root.
+- Cold launch installs the exact locked environment into the writable `--application-data-root` (add `--offline` when vendored archives are bundled). Subsequent warm launches reuse the read-only lease snapshot and `--check` returns `0`.
+- Pure-consumer Runtime hosts without installer capability can export the locked project and install it manually:
+
+```sh
+veroscript-runtime --check --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp
+veroscript-runtime --offline --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+veroscript-runtime --offline --no-install --application-data-root /absolute/data-root /absolute/ext-locked.vsapp -- arg1
+
+# Manual export and locked install for pure-consumer Runtime:
+veroscript-runtime --export-dependencies /absolute/export-dir /absolute/ext-locked.vsapp
+veroscript install --path /absolute/export-dir --locked --offline
+veroscript-runtime --path /absolute/export-dir /absolute/ext-locked.vsapp -- arg1
+```
 
 <!-- docs-navigation -->
 

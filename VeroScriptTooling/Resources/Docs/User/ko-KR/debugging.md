@@ -205,6 +205,10 @@ tag를 지정하십시오. client는 번역된 message text가 아니라 DAP suc
 
 중단점을 설정하고 `configurationDone`을 보내 디버깅을 활성화합니다. 기능이나 ID가 일치하지 않으면 거부를 알리고 호스트가 선택한 대상을 유지합니다. `terminateDebuggee: false`가 포함된 `disconnect`로 연결을 해제하면 프로그램은 호스트의 제어 아래에 남습니다.
 
+## 2단계 `const`, PC 범위 슬롯 및 정확한 함수 식별자 (`TOOL-02`)
+
+DAP 변수 검사는 Core의 정확한 함수 식별자, PC 범위 지역 슬롯 메타데이터 및 2단계 `const` 정보를 사용합니다. 현재 프로그램 카운터에서 활성 상태인 지역 변수만 프레임에 표시되며, 재바인딩 불가 슬롯과 불변 대상은 `presentationHint.attributes = ["readOnly"]`로 노출되고 수정 시도는 일관되게 거부됩니다.
+
 <!-- docs-navigation -->
 
 ---

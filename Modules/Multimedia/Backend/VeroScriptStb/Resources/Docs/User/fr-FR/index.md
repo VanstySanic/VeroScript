@@ -11,7 +11,7 @@ Les appels concurrents utilisent sorties/erreurs séparées et une entrée incha
 ## SDK et intégration
 
 ```cmake
-find_package(VeroScriptStb 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptStb 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Stb)
 ```
 
@@ -19,6 +19,10 @@ Le SDK natif fonctionne sans Core. Les liaisons de script et fournisseurs natifs
 
 - [Image](../../../../../../VeroScriptImage/Resources/Docs/User/fr-FR/index.md) · [Font](../../../../../../VeroScriptFont/Resources/Docs/User/fr-FR/index.md)
 - [GUI](../../../../../../VeroScriptGui/Resources/Docs/User/fr-FR/index.md)
+
+## Décodage GIF animé borné (0.6.1)
+
+`DecodeAnimated` décode les GIF multi-images dans `Image::FDecodedAnimatedImage` (images RGBA8 sRGB alpha droit avec délais par image en millisecondes et compteur de boucles) en appliquant `FAnimatedDecodeOptions` (`MaxFrames`, `MaxTotalBytes` et `FrameOptions`). `Decode` continue de renvoyer la première image GIF.
 
 <!-- docs-navigation -->
 

@@ -20,8 +20,8 @@ namespace VeroScript::Gui
 		return std::min(Extent, std::max(8.0, Extent * Fraction));
 	}
 
-	bool PaintControl(const FControlOptions &O, const Graphics::FColor &Color, double LineHeight, FPaintContext &Canvas,
-					  std::string &Error)
+	bool PaintControl(const FControlOptions &O, const Graphics::FColor &Color, double LineHeight, double ElapsedSeconds,
+					  FPaintContext &Canvas, std::string &Error)
 	{
 		const auto B = Canvas.GetBounds();
 		const auto W = B.Width, H = B.Height;
@@ -87,6 +87,12 @@ namespace VeroScript::Gui
 			{
 				return false;
 			}
+			if (O.bIndeterminate)
+			{
+				const double DashHeight = std::max(2.0, std::min(3.0, Size * 0.25));
+				return Canvas.FillRect({-17, (Size - DashHeight) * 0.5, std::max(0.0, Size - 6), DashHeight}, Color,
+									   Error);
+			}
 			return !O.bChecked ||
 				   Canvas.FillRect({-17, 3, std::max(0.0, Size - 6), std::max(0.0, Size - 6)}, Color, Error);
 		}
@@ -95,6 +101,22 @@ namespace VeroScript::Gui
 			const auto Ratio = O.Maximum > O.Minimum ? (O.Value - O.Minimum) / (O.Maximum - O.Minimum) : 0;
 			if (O.Kind == EControlKind::ProgressBar)
 			{
+				if (O.bIndeterminate)
+				{
+					const double Phase = std::fmod(std::max(0.0, ElapsedSeconds) * 0.75, 1.0);
+					const double Extent = O.bVertical ? H : W;
+					const double Bar = Extent * 0.3;
+					const double Start = (Extent + Bar) * Phase - Bar;
+					const double ClampedStart = std::clamp(Start, 0.0, Extent);
+					const double ClampedEnd = std::clamp(Start + Bar, 0.0, Extent);
+					const double Span = std::max(0.0, ClampedEnd - ClampedStart);
+					if (Span <= 0.0)
+					{
+						return true;
+					}
+					return Canvas.FillRect(
+						O.bVertical ? FRect{0, H - ClampedEnd, W, Span} : FRect{ClampedStart, 0, Span, H}, Color, Error);
+				}
 				return Canvas.FillRect(
 					O.bVertical ? FRect{0, H * (1 - Ratio), W, H * Ratio} : FRect{0, 0, W * Ratio, H}, Color, Error);
 			}

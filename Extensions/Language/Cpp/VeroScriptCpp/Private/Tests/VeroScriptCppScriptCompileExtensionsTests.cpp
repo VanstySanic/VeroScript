@@ -318,13 +318,14 @@ namespace
 		Require(Env != nullptr, "create W9 budget test environment: " + EnvError);
 		if (!Env) return;
 
+		const std::string CacheDirUtf8 = PathUtil::ToUtf8(CacheDir);
 		std::ostringstream Out, Err;
 		FStreamEngineHost Host(Out, Err);
 		FEngineConfig Loose;
 		VeroScript::Test::Configure(Loose);
 		Loose.ModuleEnvironment = Env;
 		Loose.bUseBytecodeCache = true;
-		Loose.BytecodeCacheDirectory = PathUtil::ToUtf8(CacheDir);
+		Loose.BytecodeCacheDirectory = CacheDirUtf8;
 		Loose.StdlibSearchPaths = {VEROSCRIPT_CPP_STDLIB_DIR};
 		Loose.ScriptCompileExtensions.Roots = {{PathUtil::ToUtf8(ExtPath), "register_extension"}};
 		Loose.ScriptCompileExtensions.Configuration["amount"] = "10";
@@ -353,6 +354,116 @@ namespace
 		Err.clear();
 		const auto R3 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, Tight);
 		Require(!R3.bSuccess, "W9 tightened CompileProcessing.MaxOperations must invalidate looser .vsbc cache");
+
+		// 4. CPP-01: Tightening ScriptCompileExtensions.MaxInstructions must NOT hit the looser .vsbc.
+		auto TightInstr = Loose;
+		TightInstr.ScriptCompileExtensions.MaxInstructions = 1;
+		Err.str("");
+		Err.clear();
+		const auto R4 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, TightInstr);
+		Require(!R4.bSuccess, "CPP-01 tightened ScriptCompileExtensions.MaxInstructions must invalidate cache");
+
+		// 5. CPP-01: Tightening CompileProcessing.MaxEvents to 0 must NOT hit the looser .vsbc.
+		auto TightEvents = Loose;
+		TightEvents.CompileProcessing.MaxEvents = 0;
+		Err.str("");
+		Err.clear();
+		const auto R5 = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(MainPath), Host, TightEvents);
+		Require(!R5.bSuccess, "CPP-01 tightened CompileProcessing.MaxEvents must invalidate cache");
+
+		// 6. CPP-01: Source-import policy (bAllowSourceImports=false) must NOT reuse a cache built with bAllowSourceImports=true.
+		{
+			const auto SrcImportMain = Work / "src_import_main.vs";
+			{
+				std::ofstream Main(SrcImportMain, std::ios::binary);
+				Main << "import compiler \"./ext.vs\";\n@Gen class Holder {}\nint main() { return Holder::answer() == 42 ? 0 : 1; }\n";
+			}
+			auto AllowImport = Loose;
+			AllowImport.ScriptCompileExtensions.Roots.clear();
+			AllowImport.ScriptCompileExtensions.bAllowSourceImports = true;
+			Err.str("");
+			Err.clear();
+			const auto AllowRes = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(SrcImportMain), Host, AllowImport);
+			Require(AllowRes.bSuccess, "CPP-01 source import allowed run succeeds: " + Err.str());
+
+			auto DenyImport = AllowImport;
+			DenyImport.ScriptCompileExtensions.bAllowSourceImports = false;
+			Err.str("");
+			Err.clear();
+			const auto DenyRes = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(SrcImportMain), Host, DenyImport);
+			Require(!DenyRes.bSuccess, "CPP-01 bAllowSourceImports=false must invalidate cache and reject source import");
+
+			auto WrongRoot = AllowImport;
+			WrongRoot.ScriptCompileExtensions.AllowedRoots = {PathUtil::ToUtf8(Work / "other_root")};
+			Err.str("");
+			Err.clear();
+			const auto WrongRootRes = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(SrcImportMain), Host, WrongRoot);
+			Require(!WrongRootRes.bSuccess, "CPP-01 changed AllowedRoots must invalidate cache");
+		}
+
+		// 7. CPP-01: Warnings emitted during compilation must never be silently lost on warm cache runs.
+		{
+			struct FWarningProcessor final : ICompileProcessor
+			{
+				void Process(const FCompileProcessingContext& Context, FCompileProcessingOutput& Output) override
+				{
+					if (Context.Phase == ECompileProcessingPhase::Types && Context.Event == ECompileProcessingEvent::Module)
+					{
+						FScriptError Warning;
+						Warning.Severity = ECompileDiagnosticSeverity::Warning;
+						Warning.Message = "cpp01.cache.warning";
+						Warning.Location.FileLabel = Context.ModuleId;
+						Warning.Location.Line = 1;
+						Warning.Location.Column = 1;
+						Output.ReportDiagnostic(std::move(Warning));
+					}
+				}
+			};
+			auto WarnRegistry = std::make_shared<FCompileProcessorRegistry>();
+			FCompileProcessorDesc WarnDesc;
+			WarnDesc.ProcessorId = "cpp01.warning.processor";
+			WarnDesc.Version = "1.0.0";
+			WarnDesc.Phases = CompilePhaseMask(ECompileProcessingPhase::Types);
+			WarnDesc.Subscriptions.push_back({ECompileProcessingEvent::Module, AnnotationAllTargets, {}, {}, std::nullopt,
+			    CompilePhaseMask(ECompileProcessingPhase::Types)});
+			WarnDesc.Cacheable = true;
+			WarnDesc.Factory = []() { return std::make_unique<FWarningProcessor>(); };
+			std::string RegErr;
+			Require(WarnRegistry->Register(std::move(WarnDesc), RegErr), "register warning processor: " + RegErr);
+			WarnRegistry->Freeze();
+
+			const auto WarnMain = Work / "warn_main.vs";
+			{
+				std::ofstream Main(WarnMain, std::ios::binary);
+				Main << "int main() { return 0; }\n";
+			}
+			auto WarnCfg = Loose;
+			WarnCfg.ScriptCompileExtensions.Roots.clear();
+			WarnCfg.CompileProcessing.Registry = WarnRegistry;
+			WarnCfg.bUseBytecodeCache = true;
+
+			Err.str("");
+			Err.clear();
+			const auto W1 = VeroScript::Test::FEngine::CheckFile(PathUtil::ToUtf8(WarnMain), Host, WarnCfg);
+			Require(W1.bSuccess && !W1.Diagnostics.empty() &&
+			            W1.Diagnostics.front().Severity == ECompileDiagnosticSeverity::Warning &&
+			            W1.Diagnostics.front().Message == "cpp01.cache.warning",
+			    "CPP-01 cold check emits warning");
+
+			Err.str("");
+			Err.clear();
+			const auto W2 = VeroScript::Test::FEngine::CheckFile(PathUtil::ToUtf8(WarnMain), Host, WarnCfg);
+			Require(W2.bSuccess && !W2.Diagnostics.empty() &&
+			            W2.Diagnostics.front().Severity == ECompileDiagnosticSeverity::Warning &&
+			            W2.Diagnostics.front().Message == "cpp01.cache.warning",
+			    "CPP-01 warm check preserves warning without silent loss");
+
+			Err.str("");
+			Err.clear();
+			const auto WR = VeroScript::Test::FEngine::RunFile(PathUtil::ToUtf8(WarnMain), Host, WarnCfg);
+			Require(WR.bSuccess && Err.str().find("cpp01.cache.warning") != std::string::npos,
+			    "CPP-01 warm run preserves warning on error stream");
+		}
 	}
 }
 int main(int Argc, char** Argv)

@@ -128,6 +128,14 @@ L’intégration GUI à la racine ajoute `/LARGEADDRESSAWARE` aux cibles CLI et 
 
 Le SDK installé et le descripteur du processeur de balisage utilisent la version de `Public/VeroScriptGuiVersion.h`. CMake vérifie que la version configurée correspond à cet en-tête. Il utilise `VS_VEROSCRIPT_GUI_VERSION` lorsqu’elle est renseignée, et l’entrée Gui de `ReleaseVersions.json` par défaut. Pour préparer une nouvelle version de Gui, mettez à jour l’en-tête public et le registre ensemble.
 
+## Invariants 0.6.1 de transaction, routage, sélection et extensions
+
+- **Instantanés atomiques et rechargement CSS externe (`GUI-01`, `GUI-27`)** : `FContext::SwitchResourceSnapshot` et `FContext::SwitchResourceSnapshotAtomic` pré-valident toutes les ressources requises et feuilles de style candidates pendant que les arbres montés restent en lecture seule ; tout échec annule proprement l’ensemble des contextes et permet le rechargement à chaud `.vswcss` sans recompilation de script.
+- **Cycle de vie des commandes, boîtes de dialogue et fabriques (`GUI-02..04`)** : Une portée faible expirée de commande ne bascule jamais en portée fenêtre globale ; les résultats de boîtes de dialogue vérifient la génération du fournisseur, l’ID fenêtre, le type et `RequestId` ; `MakeRegisteredServiceFactories` transmet `ServiceConfiguration`/`ServiceResources` et respecte la priorité de `ReadResource`.
+- **Sélection multiple, glisser-déposer, accessibilité et extensions (`GUI-07`, `GUI-22..29`, `PLAT-05`)** : `FMultiSelectionModel` suit les clés logiques pour `ListView`, `TableView` et `TreeView` tout en préservant `SelectedKey`. `FInWindowDragDropSession` et `FCrossWindowPanelMigrator` appliquent les invariants du thread propriétaire. `FAccessibilitySnapshot` masque les mots de passe et alimente `FWin32UiaBridge`. `FGuiExtensionHostBridge` (`GuiExtensionBridgeAbiVersion = 1`) et `FExternalTextureSurface` partagent l’allocation d’ID, l’ordonnancement, les files bornées, le rejet par génération de montage et `SetWakeupCallback` entre paquets `vs-gui-*`. Vérifiez avec `VeroScriptGuiTests`, `VeroScriptGuiMarkupTests`, `VeroScriptGuiScriptTests` et les suites `VeroScriptRmlUi*`.
+
+- **Paquets d'extension GUI optionnels (`vs-gui-media`, `vs-gui-cef`, `vs-gui-webview`)** : Enregistrés dans `ReleaseVersions.json` (`GuiMedia`, `GuiCEF`, `GuiWebView`) et activés par `VEROSCRIPT_BUILD_GUI_MEDIA`, `VEROSCRIPT_BUILD_GUI_CEF` et `VEROSCRIPT_BUILD_GUI_WEBVIEW` (`OFF` par défaut). Chaque extension se raccorde à `FGuiExtensionHostBridge` (`GuiExtensionBridgeAbiVersion = 1`) et `FExternalTextureSurface` sans coupler `VeroScriptGui` à GStreamer, CEF ou aux SDK WebView natifs.
+
 <!-- docs-navigation -->
 
 ---

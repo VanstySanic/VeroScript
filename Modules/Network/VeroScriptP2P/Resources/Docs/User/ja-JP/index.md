@@ -86,6 +86,10 @@ int main()
 
 `find_package(VeroScriptP2P CONFIG REQUIRED)` で取得した `VeroScript::P2P` をリンクし、`<VeroScriptP2P.h>` をインクルードします。互換性のある `std::shared_ptr<const VeroScript::P2P::IService>` と、必要に応じて `FPeerOptions` を `VeroScript::P2P::CreatePeer` に渡します。`IPeer`、`FSignal`、`IChannel` で同じオファー、シグナリング、チャネルの操作を行います。キューが空なら `NextSignal()` と `Receive()` は空の optional を、`AcceptChannel()` はヌルポインターを返します。`TrySend()` の容量に関する戻り値はスクリプトと同じです。具体例は [DataChannel SDK の例](../../../../../Backend/VeroScriptDataChannel/Resources/Docs/User/ja-JP/index.md#cpp-sdk)を参照してください。
 
+## モバイル任意 SDK 対応（0.6.1）
+
+デスクトップ対象に加え、P2P は Android および iOS 向けの正式な任意モバイル SDK として提供されます（`MOBILE-01`）。基本モバイル SDK では既定で無効（OFF）であり、対応する DataChannel モバイル SDK と組み合わせて明示的に導入します。
+
 <!-- docs-navigation -->
 
 ---

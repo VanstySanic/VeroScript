@@ -32,9 +32,14 @@ Core 位元組碼格式有獨立版本，`veroscript --version` 會同時顯示�
 
 宿主綁定不僅依賴函式名稱，還依賴參數類型、傳回類型、容器元素類型、鍵值類型和宿主物件生命週期。修改這些邊界時，應同時更新綁定目錄、宿主程式碼和腳本呼叫方，並進行完整的檢查和執行驗證。
 
-## 0.5.1 製品格式邊界
+## 製品、映像與快取格式邊界
 
-VeroScript 0.5.1 維持永久固定的 `VSBC` 位元組碼魔數，將獨立位元組碼版本遞增至 `0.5.1`，並將二進位套件格式由 `1.0` 升級為 `1.1`。0.4.1 及更早版本的 `.vslib` 與 `.vsapp` 製品會在載入前被拒絕，必須自原始碼遷移並重新建置；舊 `.vsbc` 快取會自動失效並重建。
+升級與部署時需區分四個獨立層次：
+
+- **外層 `.vsapp` ZIP 容器**：由 `veroscript-app.json` 與 `veroscript-app.files.json` 描述並校驗 `requirements.coreVersion` 目標 Core 精確匹配與外置鎖身分。`source` 入口依目標 Core 編譯，`compiled-image` 入口（`program/entry.bin`）亦會校驗內嵌 `VSPK` 映像。
+- **內嵌 `VSPK` 二進位套件映像**：永久固定魔數 `VSPK`（`1.1`），用於 `.vslib` 函式庫與已編譯 `.vsapp` 入口映像。舊版不相容 `.vslib` 與已編譯 `.vsapp` 在載入前即被拒絕，必須自原始碼重建。
+- **受管 `.vsbc` 啟動快取**：永久固定魔數 `VSBC` 及獨立位元組碼版本（`0.5.1`）。過期 `.vsbc` 啟動快取會自動失效並依新版本重建。
+- **本機 `VSIC v1` 磁碟增量快取**：可選的依模組編譯快取（`mod_<sha256_24>.vsic`，校驗 `VEROSCRIPT_CORE_IMPLEMENTATION_ID` 與 SHA-256 載荷摘要）。遇不符、損毀、警告或不可寫目錄時靜默降級為記憶體編譯，不影響 `VSBC`、`VSPK` 或 C Interop ABI `0x102`。
 
 <!-- docs-navigation -->
 

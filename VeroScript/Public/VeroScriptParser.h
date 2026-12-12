@@ -131,6 +131,18 @@ namespace VeroScript
 		 */
 		void SetHostTypeNames(std::unordered_set<std::string> TypeNames);
 
+		struct FLookupProof;
+		void EnableLookupProofRecording();
+		std::shared_ptr<const FLookupProof> GetLookupProof() const;
+		static bool VerifyLookupProof(
+			const FLookupProof& Proof,
+			const FProgram* ExternalProgram,
+			const std::string& CurrentModulePath,
+			const std::unordered_set<std::string>& VisibleModulePaths,
+			const std::unordered_set<std::string>& HostTypeNames,
+			bool bFragmentForwardLookup,
+			const ModuleVisibility::FImportIndex* ImportIndex = nullptr);
+
 	private:
 		friend class FParserLookupContext;
 		struct FParsedTypeLookup;
@@ -142,6 +154,8 @@ namespace VeroScript
 		FTypeMemberLookupView GetTypeMemberLookupView() const;
 		bool IsForwardTypeName(const std::string& Name) const;
 		bool IsForwardInterfaceName(const std::string& Name) const;
+		bool HasHostTypeName(const std::string& Name) const;
+		void RecordHostSignatureQueries(std::string_view TypeName) const;
 
 
 		FSourceRange CaptureSourceRange(std::size_t Begin, std::size_t End) const;
@@ -508,6 +522,7 @@ namespace VeroScript
 		std::unordered_set<std::string> AdditionalForwardTypeNames;
 		std::unordered_set<std::string> AdditionalForwardInterfaceNames;
 		std::unordered_set<std::string> HostTypeNames;
+		mutable std::shared_ptr<FLookupProof> LookupProof;
 		std::unordered_set<std::string> ActiveTypeParams;
 		std::unordered_map<std::string, FTemplateParameter> ActiveValueParams;
 		std::vector<std::unordered_map<std::string, std::string>> LocalTypeAliasScopes;

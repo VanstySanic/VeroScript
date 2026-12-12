@@ -9,7 +9,7 @@
 ## SDK と統合
 
 ```cmake
-find_package(VeroScriptImage 0.5.1 EXACT CONFIG REQUIRED)
+find_package(VeroScriptImage 0.6.1 EXACT CONFIG REQUIRED)
 target_link_libraries(app PRIVATE VeroScript::Image)
 ```
 
@@ -17,6 +17,11 @@ target_link_libraries(app PRIVATE VeroScript::Image)
 
 - [Image](index.md) · [Font](../../../../../VeroScriptFont/Resources/Docs/User/ja-JP/index.md)
 - [GUI](../../../../../VeroScriptGui/Resources/Docs/User/ja-JP/index.md)
+
+## ホスト静的 SVG デコードと有界アニメーション画像（0.6.1）
+
+- **ホスト静的 SVG RGBA8 デコード（`IMG-01`）**: ホストは GUI/RmlUi の `DecodeImage` 経路向けに `FImageDecoder` コールバックを提供でき、`FDecodeOptions` の上限内で静的 SVG をストレートアルファ sRGB RGBA8 にラスタライズできます。空のエラーで `false` を返すと未対応形式を既定の `IService` デコーダーへ委譲します。
+- **有界複数フレームアニメーションデコード（`IMG-02`）**: `IService::DecodeAnimated` はアニメーション画像を `FDecodedAnimatedImage`（`Width`, `Height`, `LoopCount`, `bAnimated`, RGBA8＋`DelayMilliseconds` を持つ `Frames`）へデコードし、`Image::ValidateAnimated` が `FAnimatedDecodeOptions`（`FrameOptions`, `MaxFrames = 1024`, `MaxTotalBytes = 128 MiB`）で検証します。失敗時は出力を保持し、GUI は `Gui::FAnimatedImagePlayer` で再生クロックを制御します。
 
 <!-- docs-navigation -->
 

@@ -60,8 +60,8 @@ class FollowupTests(unittest.TestCase):
 			(self.root / 'Extensions/Language' / name).mkdir(parents=True)
 		with patch('veroscript_paths.module_root', return_value=self.root):
 			self.assertEqual(check_product_inventory(self.root),
-				{'businesses': len(ALL_BUSINESSES), 'moduleSources': 20, 'editorSources': 4})
-		self.assertEqual(len(ALL_BUSINESSES), 40)
+				{'businesses': len(ALL_BUSINESSES), 'moduleSources': 28, 'editorSources': 4})
+		self.assertEqual(len(ALL_BUSINESSES), 48)
 		for name in languages:
 			with self.subTest(name=name):
 				self.assertEqual(business_route(name), 'Extensions/Language/' + name)
@@ -73,7 +73,7 @@ class FollowupTests(unittest.TestCase):
 				check_product_inventory(self.root)
 
 	def test_real_inventory_and_gui_routes_are_complete(self):
-		self.assertEqual(check_product_inventory(REPO), {'businesses': len(ALL_BUSINESSES), 'moduleSources': 20, 'editorSources': 4})
+		self.assertEqual(check_product_inventory(REPO), {'businesses': len(ALL_BUSINESSES), 'moduleSources': 28, 'editorSources': 4})
 		for business in ('GuiVSCode', 'GuiJetBrains'):
 			family = 'VSCode' if business == 'GuiVSCode' else 'JetBrains'
 			self.assertEqual(business_route(business), 'Extensions/Editor/' + family + '/' + business)

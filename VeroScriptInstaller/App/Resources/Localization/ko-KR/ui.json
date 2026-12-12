@@ -1,7 +1,6 @@
 {
   "Title": "VeroScript 설치 프로그램",
   "Heading": "VeroScript 설치",
-  "UpdateHeading": "VeroScript 업데이트",
   "Subtitle": "구성요소와 설치 위치를 선택합니다.",
   "Language": "언어",
   "Runtime": "VeroScript 런타임 및 명령줄 도구",
@@ -18,11 +17,7 @@
   "Repair": "복구",
   "Cancel": "취소",
   "SelectComponent": "구성요소를 하나 이상 선택하세요.",
-  "SdkTitle": "VeroScript SDK 설치 프로그램",
-  "SdkHeading": "VeroScript SDK 설치",
-  "SdkUpdateHeading": "VeroScript SDK 업데이트",
   "SdkSubtitle": "설치할 개발자 구성 요소를 선택합니다.",
-  "SdkComponents": "개발자 구성 요소",
   "SdkDescription": "구성 요소는 버전이 지정된 하나의 SDK 루트 아래 별도의 폴더에 설치됩니다.",
   "SdkCore": "Core SDK",
   "SdkCoreDescription": "언어 코어 및 Tooling 헤더와 라이브러리, CMake 통합, CLI와 개발 자산을 포함합니다. 언어 통합과 예제는 별도 모듈입니다.",
@@ -32,8 +27,6 @@
   "WebAssemblySdkDescription": "UI가 없는 WebAssembly 모듈 및 JavaScript/TypeScript API 선언.",
   "Symbols": "디버그 기호",
   "SymbolsDescription": "네이티브 및 관리형 충돌과 스택 추적을 진단하기 위한 PDB 파일입니다.",
-  "SdkInstallRoot": "SDK 설치 루트",
-  "SdkInstallRootDescription": "각 SDK 제품은 선택한 모듈을 독립적인 버전별 루트에 설치합니다.",
   "Docs": "문서",
   "DocsDescription": "개발자를 위한 VeroScript 문서와 Markdown 참조입니다."
 }

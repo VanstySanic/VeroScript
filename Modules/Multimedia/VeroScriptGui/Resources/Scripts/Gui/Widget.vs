@@ -23,6 +23,18 @@ namespace VS::Gui
 		EaseOut,
 		EaseInOut
 	};
+	export enum class AnimationOutcome
+	{
+		Completed,
+		Cancelled,
+		Replaced
+	};
+	export struct AnimationEvent
+	{
+		string Property = "";
+		int64 PlayId = 0;
+		AnimationOutcome Outcome = VS::Gui::AnimationOutcome::Completed;
+	};
 	// The duration overloads forward these defaults without copying a script struct.
 	export struct AnimationOptions
 	{
@@ -31,7 +43,16 @@ namespace VS::Gui
 		double MaxStep = 0.25;
 		Easing Easing = VS::Gui::Easing::Linear;
 		bool HoldEnd = false;
+		optional<fn(AnimationEvent) -> void> OnComplete = optional<fn(AnimationEvent) -> void>();
 	};
+
+	namespace Internal
+	{
+		export void DispatchAnimationEvent(fn(string, int64, int) -> void callback, string propertyName, int64 playId, int outcome)
+		{
+			callback(propertyName, playId, outcome);
+		}
+	}
 
 	// Each widget owns its caches. Snapshot writes are outputs, not input changes.
 	namespace Internal
@@ -495,7 +516,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimateWidth(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateWidthWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateWidth(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimateWidth(Length value, double duration)
 		{
@@ -523,7 +559,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimateHeight(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateHeightWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateHeight(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimateHeight(Length value, double duration)
 		{
@@ -551,7 +602,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimatePadding(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimatePaddingWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimatePadding(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimatePadding(Insets value, double duration)
 		{
@@ -579,7 +645,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimateGap(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateGapWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateGap(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimateGap(double value, double duration)
 		{
@@ -607,7 +688,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimateOpacity(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateOpacityWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateOpacity(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimateOpacity(double value, double duration)
 		{
@@ -635,7 +731,22 @@ namespace VS::Gui
 			{
 				Initialize();
 			}
-			handle.AnimateBackground(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateBackgroundWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateBackground(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
 		}
 		void AnimateBackground(Color value, double duration)
 		{
@@ -655,9 +766,176 @@ namespace VS::Gui
 		{
 			return handle.GetPresentedBackground();
 		}
+		void AnimateTransform(string value, AnimationOptions options)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			if (options.OnComplete.has_value())
+			{
+				fn(AnimationEvent) -> void cb = options.OnComplete.get();
+				handle.AnimateTransformWithCallback(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd, [cb](string prop, int64 playId, int outcome) -> void
+				{
+					AnimationEvent ev = AnimationEvent();
+					ev.Property = prop;
+					ev.PlayId = playId;
+					ev.Outcome = cast<AnimationOutcome>(outcome);
+					cb(ev);
+				});
+			}
+			else
+			{
+				handle.AnimateTransform(value, options.Duration, options.Delay, options.MaxStep, cast<int>(options.Easing), options.HoldEnd);
+			}
+		}
+		void AnimateTransform(string value, double duration)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI animation is not allowed in a getter");
+			if (!initialized)
+			{
+				Initialize();
+			}
+			handle.AnimateTransform(value, duration, 0.0, 0.25, cast<int>(VS::Gui::Easing::Linear), false);
+		}
+		void StopTransformAnimation()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.StopTransformAnimation();
+		}
+		string GetPresentedTransform() const
+		{
+			return handle.GetPresentedTransform();
+		}
 		void VsguiPaint(VS::Gui::PaintContext canvas)
 		{
 			OnPaint(canvas);
+		}
+		void SetTabIndex(int value)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.SetTabIndex(true, value);
+		}
+		void ClearTabIndex()
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.SetTabIndex(false, 0);
+		}
+		bool HasTabIndex() const
+		{
+			return handle.HasTabIndex();
+		}
+		int GetTabIndex() const
+		{
+			return handle.GetTabIndex();
+		}
+		void SetLabelFor(string targetId)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.SetLabelFor(targetId);
+		}
+		string GetLabelFor() const
+		{
+			return handle.GetLabelFor();
+		}
+		void SetLabelTarget(Widget target)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (target == nullptr)
+			{
+				handle.SetLabelTarget(nullptr);
+			}
+			else
+			{
+				handle.SetLabelTarget(target.__GetNativeHandle());
+			}
+		}
+		Widget GetLabelTarget() const
+		{
+			return VS::Gui::Widget::VsguiWrap(handle.GetLabelTarget());
+		}
+		void SetInitialFocus(Widget target)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (target == nullptr)
+			{
+				handle.SetInitialFocus(nullptr);
+			}
+			else
+			{
+				handle.SetInitialFocus(target.__GetNativeHandle());
+			}
+		}
+		Widget GetInitialFocus() const
+		{
+			return VS::Gui::Widget::VsguiWrap(handle.GetInitialFocus());
+		}
+		void SetDefaultAction(Widget target)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (target == nullptr)
+			{
+				handle.SetDefaultAction(nullptr);
+			}
+			else
+			{
+				handle.SetDefaultAction(target.__GetNativeHandle());
+			}
+		}
+		Widget GetDefaultAction() const
+		{
+			return VS::Gui::Widget::VsguiWrap(handle.GetDefaultAction());
+		}
+		void SetCancelAction(Widget target)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (target == nullptr)
+			{
+				handle.SetCancelAction(nullptr);
+			}
+			else
+			{
+				handle.SetCancelAction(target.__GetNativeHandle());
+			}
+		}
+		Widget GetCancelAction() const
+		{
+			return VS::Gui::Widget::VsguiWrap(handle.GetCancelAction());
+		}
+		void SetContextMenu(Widget menuPopup)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			if (menuPopup == nullptr)
+			{
+				handle.SetContextMenu(nullptr);
+			}
+			else
+			{
+				handle.SetContextMenu(menuPopup.__GetNativeHandle());
+			}
+		}
+		Widget GetContextMenu() const
+		{
+			return VS::Gui::Widget::VsguiWrap(handle.GetContextMenu());
+		}
+		void SetDescription(string value)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.SetDescription(value);
+		}
+		string GetDescription() const
+		{
+			return handle.GetDescription();
+		}
+		void SetGridSpan(int64 columnSpan, int64 rowSpan = 1)
+		{
+			assert(VS::Gui::PropertyEvaluation::Depth == 0, "GUI mutation is not allowed in a getter");
+			handle.SetGridSpan(columnSpan, rowSpan);
+		}
+		string ResolveDescription() const
+		{
+			return handle.ResolveDescription();
 		}
 
 		Widget()

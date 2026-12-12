@@ -8,6 +8,7 @@
 #include "VeroScriptLocale.h"
 #include "VeroScriptSession.h"
 #include "VeroScriptBytecode.h"
+#include "../VeroScriptHotReloadInternal.h"
 #include "../VeroScriptModuleMetaInternal.h"
 #include "VeroScriptValue.h"
 
@@ -4960,6 +4961,85 @@ class Other { public: int Value = 9; }
 		{
 			std::cerr << Host.DiagnosticText;
 			return Fail("saved callable should remap to a compatible hot reload");
+		}
+	}
+
+	// CORE-02: FOrderedMap rollback must atomically swap both Entries and KeyOrder without allocation.
+	{
+		for (const bool bKeepTombstone : {false, true})
+		{
+			FOrderedMap Table;
+			Table.IntEntries.emplace(1, FValue(std::int32_t{10}));
+			Table.IntEntries.emplace(2, FValue(std::int32_t{20}));
+			Table.IntKeyOrder = {1, 2};
+
+			FHotReloadRollback Rollback;
+			Rollback.OrderedMaps.push_back({&Table, Table});
+			Table.IntEntries.erase(1);
+			if (!bKeepTombstone)
+			{
+				Table.IntKeyOrder = {2};
+			}
+
+			FHotReloadState State;
+			Rollback.RestorePreparedState(State);
+			if (Table.IntEntries.size() != 2 ||
+			    Table.IntEntries.count(1) != 1 ||
+			    Table.IntEntries.count(2) != 1 ||
+			    Table.IntKeyOrder != std::vector<std::int32_t>{1, 2})
+			{
+				return Fail("ordered_map hot-reload rollback corrupted IntKeyOrder or entries");
+			}
+		}
+
+		// End-to-end Session hot reload with ordered_map: rollback preserves order and identity; commit applies new order.
+		const std::filesystem::path ScriptPath = TemporaryRoot / "ordered-map-reload.vs";
+		{
+			std::ofstream(ScriptPath)
+			    << "ordered_map<int, int> table = ordered_map<int, int>();\n"
+			    << "int init_table() { table[1] = 10; table[2] = 20; return 2; }\n"
+			    << "string dump_keys() {\n"
+			    << "    string out = \"\";\n"
+			    << "    for (auto [k, v] : table) { out = out + to_string(k) + \":\" + to_string(v) + \",\"; }\n"
+			    << "    return out;\n"
+			    << "}\n"
+			    << "void mutate_after() { table[3] = 30; }\n"
+			    << "void main() {}\n";
+		}
+		FCaptureHost Host;
+		VeroScriptSession Session(Host);
+		VeroScript::Test::Configure(Session);
+		Session.SetHotReloadEnabled(true);
+		FValue Ret;
+		if (!Session.LoadFile(ScriptPath.generic_string()).bSuccess ||
+		    !Session.Run(ERunMode::Eval).bSuccess ||
+		    !Session.CallFunction("init_table", {}, &Ret).bSuccess)
+		{
+			std::cerr << Host.DiagnosticText;
+			return Fail("ordered_map hot-reload setup failed");
+		}
+		// Failed reload (incompatible global type change) must preserve ordered_map lookup + iteration order.
+		{
+			std::ofstream(ScriptPath)
+			    << "ordered_map<string, int> table = ordered_map<string, int>();\n"
+			    << "void main() {}\n";
+		}
+		if (Session.Reload().bSuccess)
+		{
+			return Fail("incompatible ordered_map key type reload should fail");
+		}
+		if (!Session.CallFunction("dump_keys", {}, &Ret).bSuccess ||
+		    !std::holds_alternative<std::string>(Ret) ||
+		    std::get<std::string>(Ret) != "1:10,2:20,")
+		{
+			return Fail("ordered_map iteration order was not preserved after failed reload");
+		}
+		if (!Session.CallFunction("mutate_after", {}, &Ret).bSuccess ||
+		    !Session.CallFunction("dump_keys", {}, &Ret).bSuccess ||
+		    !std::holds_alternative<std::string>(Ret) ||
+		    std::get<std::string>(Ret) != "1:10,2:20,3:30,")
+		{
+			return Fail("ordered_map failed to accept subsequent writes after rollback");
 		}
 	}
 

@@ -119,7 +119,11 @@ test('extracts native URL references once with escapes, quoted delimiters and ca
 test('native metadata retains inherited property flags and excludes ambiguous tag aliases', async () => {
 	const builtin = readSchema(JSON.parse(await fs.readFile('Resources/Schemas/builtin.json', 'utf8')));
 	const index = new SchemaIndex([builtin]);
-	assert.equal(builtin.types.length, 42);
+	assert.equal(builtin.types.length, 53);
+	for (const name of ['ColorPicker', 'DatePicker', 'DockPanel', 'DockWorkspace', 'FormField', 'ImagePreview',
+		'RichText', 'StatusBar', 'TableGroupHeader', 'TimePicker', 'ToolBar']) {
+		assert.ok(builtin.types.some(type => type.name === `VS::Gui::${name}`), name);
+	}
 	assert.ok(builtin.types.some(type => type.name === 'VS::Gui::Internal::ContentHost'));
 	assert.ok(builtin.types.some(type => type.name === 'VS::Gui::Internal::SelectionView'));
 	assert.ok(!builtin.types.some(type => type.name.includes('Vsgui')));

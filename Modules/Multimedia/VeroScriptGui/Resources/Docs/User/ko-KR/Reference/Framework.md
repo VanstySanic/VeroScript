@@ -154,7 +154,7 @@ Windows/Linux 검증은 macOS, Android, iOS 또는 브라우저 실행을 보증
 
 ## CLI와 호스트 작업
 
-`vs-gui`가 활성화된 프로젝트에서 일치하는 Runtime을 사용합니다. 사용할 수 있는 GUI 명령은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [-- SCRIPT_ARGS]`입니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한하며 VS 진입점은 자체 수명을 제어합니다.
+`vs-gui`가 활성화된 프로젝트에서 일치하는 Runtime을 사용합니다. 사용할 수 있는 GUI 명령은 `gui-check INPUT`, `gui-compile INPUT --output app.vsapp`, `gui-preview INPUT [--frames N] [--inspect] [-- SCRIPT_ARGS]`입니다. 검사와 컴파일은 초기화 코드를 실행하거나 UI 서비스를 만들지 않습니다. `--frames N`은 생성된 ML 미리보기 루프만 제한하며 VS 진입점은 자체 수명을 제어합니다.
 
 `--platform-backend`, `--graphics-backend`, `--gui-backend`는 명령이나 스크립트 앞에 지정하며 일반 VS 애플리케이션에도 적용됩니다. 스크립트의 명시적 설정이 호출/환경 설정보다 우선합니다. 빈 값은 상속, `auto`는 사용 가능한 공급자 선택, `none`은 서비스 비활성화를 뜻합니다. 창, GUI 또는 렌더링에 필요한 Graphics를 비활성화하면 오류입니다. 해당 서비스의 기본 선택이 없는 네이티브 호스트는 sdl3/sdl3/rmlui를 기존 대체값으로 사용합니다. `--backend`는 계속 VM/JIT 용도입니다.
 
@@ -248,7 +248,7 @@ ScrollWidth/Height는 Padding을 제외한 콘텐츠 범위이며 콘텐츠 뷰�
 
 ## 추가 레이아웃, 입력 및 부동 요소
 
-Grid는 Columns(int64, 1–4096)의 같은 너비 열과 Gap을 사용합니다. 행 높이는 가장 큰 자식에 맞추고 Collapsed는 셀을 차지하지 않습니다. 자식 너비는 Grid가 정하며 트랙/셀 병합은 제공하지 않습니다. Wrap은 기본 가로 줄바꿈이며 세로는 Layout=Vertical과 제한된 Height를 사용합니다. Splitter는 일반 자식 최대 두 개를 받으며 부동 자식은 제외합니다. Value는 DividerSize를 뺀 첫 영역 비율입니다. Minimum/Maximum은 [0,1], Step 기본 0.01, DividerSize 기본 6입니다. Vertical은 위아래 분할을 선택합니다. 드래그와 키보드는 ValueChanged(Splitter,double)를 보내고 ReadOnly는 변경을 막습니다.
+Grid는 Columns(int64, 1–4096)의 같은 너비 열과 Gap을 사용합니다. 행 높이는 가장 큰 자식에 맞추고 Collapsed는 셀을 차지하지 않습니다. 자식 너비는 Grid가 정하며, 동일 너비 열(`Columns`) 외에도 0.6.1 반응형 트랙과 스팬(`FGridTrack`, `FGridBreakpoint`, `column-tracks`/`row-tracks`, `breakpoints`, `ColumnSpan`/`RowSpan`)을 지원합니다. Wrap은 기본 가로 줄바꿈이며 세로는 Layout=Vertical과 제한된 Height를 사용합니다. Splitter는 일반 자식 최대 두 개를 받으며 부동 자식은 제외합니다. Value는 DividerSize를 뺀 첫 영역 비율입니다. Minimum/Maximum은 [0,1], Step 기본 0.01, DividerSize 기본 6입니다. Vertical은 위아래 분할을 선택합니다. 드래그와 키보드는 ValueChanged(Splitter,double)를 보내고 ReadOnly는 변경을 막습니다.
 
 RadioGroup.SelectedKey는 가장 가까운 그룹 안의 비어 있지 않고 고유한 RadioButton.Key를 선택합니다. 중첩 그룹은 독립적이며 일치하지 않으면 선택이 없습니다. RadioButton은 IsChecked/Select/Focus와 Selected(RadioButton), 그룹은 SelectionChanged(RadioGroup,string)를 제공합니다. 방향키는 순환 이동하고 Space/Enter와 포인터로 선택합니다. 바인딩은 Getter를 유지하고 후보를 알리며 프로그램 설정은 사용자 이벤트를 발생시키지 않습니다.
 
@@ -360,13 +360,13 @@ Menu/MenuItem은 중첩 메뉴, Command, Checkable/Checked, Invoked, Invoke/Open
 
 Popup 기본값은 비모달입니다. Placement=below/right/center, MatchAnchorWidth, DismissOnEscape, GetDismissReason(escape/outside/빈 문자열)을 제공합니다. Dialog는 Modal=true, 가운데, DismissOnOutside=false이며 기존 루프에서 Show/Close(result), Closed(Dialog,string)를 사용합니다. 배경 입력과 Tab 초점을 제한하고 이전 유효 초점을 복구합니다. Open 바인딩 원본은 보존되고 다음 동기화에서 모델로 복원됩니다.
 
-Builder는 OnXxx, 인스턴스는 AddXxx입니다. 복합 위젯 SetChildren은 사용자 콘텐츠로 삽입하고 GetChildren/부모 조회는 실제 트리, GetContentChildren은 콘텐츠 자식을 반환합니다. 구조 변경은 getter/업데이트 밖이나 Context.Post로 수행합니다. Grid는 동일 너비이며 독립 열 너비는 TableColumn을 사용합니다. [예제](../../../../Examples/CompositeControls/main.vs), [ML](../../../../Examples/CompositeControls/page.vswml), [CSS](../../../../Examples/CompositeControls/page.vswcss).
+Builder는 OnXxx, 인스턴스는 AddXxx입니다. 복합 위젯 SetChildren은 사용자 콘텐츠로 삽입하고 GetChildren/부모 조회는 실제 트리, GetContentChildren은 콘텐츠 자식을 반환합니다. 구조 변경은 getter/업데이트 밖이나 Context.Post로 수행합니다. Grid는 기본적으로 `Columns`로 동일 너비 열을 배치하며 0.6.1 반응형 트랙과 스팬(`FGridTrack`, `FGridBreakpoint`, `column-tracks`/`row-tracks`, `ColumnSpan`/`RowSpan`)을 지원합니다. 독립 테이블 열 너비는 TableColumn을 사용합니다. [예제](../../../../Examples/CompositeControls/main.vs), [ML](../../../../Examples/CompositeControls/page.vswml), [CSS](../../../../Examples/CompositeControls/page.vswcss).
 
 `MenuItem.IsActuallyChecked()`는 현재 체크 후보를 반환합니다. 연속 요청은 후보를 전환하며 다음 동기화에서 바인딩된 Checked 모델을 복원합니다. Closed는 OpenChanged 콜백 전의 결과를 보존하므로 콜백에서 대화 상자를 다시 열어도 이전 종료 결과가 바뀌지 않습니다.
 
 데이터 목록과 표는 고정 행 높이의 자동 가상화를 지원합니다. `ListView.SetVirtualItems(labels,rowHeight=28,overscan=2)`와 `TableView.SetVirtualRows(rows,rowHeight=28,overscan=2)`는 보이는 범위의 행만 생성하고 재사용합니다. `SetVirtualItemText(index,text)`와 `SetCellText(key,column,text)`로 화면 밖 데이터도 바꿀 수 있습니다. 사용자 행은 `SetVirtualSource(keys,rowHeight,factory,overscan=2)`를 사용합니다. factory는 `(string key, CollectionItem recycled)`를 받아 같은 행 또는 연결되지 않은 새 행을 반환하며, 표에는 TableRow가 필요합니다. 이전 키의 상태를 초기화해야 합니다. `RefreshVirtualItems()`는 보이는 행을 다시 바인딩하고, `SetVirtualOrder(keys)`는 모든 키의 순서를 바꿉니다. 내장 가상 표는 안정적인 문자열 정렬을 유지합니다. 사용자 소스는 ColumnClicked를 처리해 순서를 제공합니다.
 
-`GetItemCount()`는 논리 행 수이며, `GetItems()`, `GetRealizedItemCount()`, `FindItem()`는 실체화한 행만 다룹니다. 선택 키는 유지되며 `ScrollToItem(key)`로 화면 밖 행을 표시합니다. 포커스·누름·포인터 캡처를 가진 행은 재사용하지 않습니다. 실체화는 Context.Update의 안전한 지연 단계에서 실행하며 레이아웃 중 발견한 변경은 다음 업데이트에서 처리합니다. 행은 고정 border-box 높이로 내용을 자르고, padding은 해당 높이 안에 들어가야 합니다. 키는 비어 있지 않고 고유해야 하며 overscan은 0..256, 전체 행 높이는 16,777,216 논리 픽셀 이내입니다. factory나 getter 안에서 소스를 교체하거나 재정렬할 수 없습니다. factory 오류는 전파되고 후속 업데이트에서 재시도할 수 있습니다. 반환한 행의 소유권은 뷰에 이전됩니다. 기존 자식 위젯, SetItems, SetRows의 수명은 유지됩니다. 가변 높이 행과 트리 가상화는 포함되지 않습니다.
+`GetItemCount()`는 논리 행 수이며, `GetItems()`, `GetRealizedItemCount()`, `FindItem()`는 실체화한 행만 다룹니다. 선택 키는 유지되며 `ScrollToItem(key)`로 화면 밖 행을 표시합니다. 포커스·누름·포인터 캡처를 가진 행은 재사용하지 않습니다. 실체화는 Context.Update의 안전한 지연 단계에서 실행하며 레이아웃 중 발견한 변경은 다음 업데이트에서 처리합니다. 행은 고정 border-box 높이로 내용을 자르고, padding은 해당 높이 안에 들어가야 합니다. 키는 비어 있지 않고 고유해야 하며 overscan은 0..256, 전체 행 높이는 16,777,216 논리 픽셀 이내입니다. factory나 getter 안에서 소스를 교체하거나 재정렬할 수 없습니다. factory 오류는 전파되고 후속 업데이트에서 재시도할 수 있습니다. 반환한 행의 소유권은 뷰에 이전됩니다. 기존 자식 위젯, SetItems, SetRows의 수명은 유지됩니다. 가변 높이 가상 행과 `TreeView` 가상화(`SetVirtualTree`)도 지원됩니다.
 
 첫 레이아웃 전에 호출한 ScrollToItem은 실제 표시 영역이 확인되면 보정합니다. 이후 명시적으로 지정한 스크롤 위치가 우선합니다.
 
@@ -380,13 +380,19 @@ Builder는 OnXxx, 인스턴스는 AddXxx입니다. 복합 위젯 SetChildren은 
 
 테마, 프레임 서비스, 포인터 서비스 또는 텍스트 입력 서비스를 교체하는 동안 호출되는 콜백에서는 Context 구성을 변경하지 마세요. 같은 Context를 재귀적으로 구성하면 거부됩니다. 소유 스레드에서 나중에 수행할 작업은 `Post`로 예약하세요.
 
-## 데스크톱 상호작용, 다중 선택 및 리소스 스냅샷 (0.5.1)
+## 데스크톱 상호작용, 컨트롤, 다중 창 및 확장성 (0.6.1)
 
-- **데스크톱 파일 드롭 및 네이티브 파일 대화 상자**: Platform, SDL3 및 GUI는 다중 파일 데스크톱 드롭(선택적 논리 좌표, 창 수준 대체, 모달 범위 격리 및 별도 텍스트 드롭)과 부모 창에 연결된 비동기 열기/저장/폴더 선택 네이티브 파일 대화 상자를 지원합니다.
-- **명령, 단축키, 컨텍스트 메뉴 및 포커스 순서**: 창 내 명령과 키보드 단축키는 키 소비, 활성 IME 조합 및 모달 범위를 준수합니다. 위젯은 우클릭/키보드 컨텍스트 메뉴, 폼 레이블(`LabelFor`/`SetLabelTarget`), 로컬 `TabIndex` 순서, 모달 `Dialog` 초기 포커스 및 기본/취소 동작을 지원합니다.
-- **가상화 다중 선택**: `ListView`, `TableView` 및 `TreeView`는 행 재사용 중에도 논리 키 선택 상태를 유지하는 공유 가상화 다중 선택 모델을 제공합니다.
-- **Unicode 17.0.0 확장 문자소 클러스터 편집**: `TextBox`와 `TextArea`는 논리 코드 포인트 범위의 `Select(start, end)`를 유지하면서 Unicode 17.0.0 UAX #29 확장 문자소 클러스터(SheenBidi 3.0.0 기준) 단위로 커서 탐색과 편집을 수행합니다.
-- **원자적 리소스 스냅샷 전환**: `FContext::SwitchResourceSnapshot`은 리소스 스냅샷을 원자적으로 검증하고 교체하며 실패 시 안전하게 롤백합니다.
+- **공개 진입점, 리소스 스냅샷 및 플랫폼 서비스 (`GUI-01..06`, `PLAT-01..12`)**:
+  - **C++ 및 호스트**: `FContext::SwitchResourceSnapshot`과 `FContext::SwitchResourceSnapshotAtomic`은 필수 리소스와 스타일시트 교체를 사전 검증한 뒤 원자적으로 커밋(실패 시 완전 롤백)하여 스크립트 재컴파일 없는 외부 `.vswcss` 핫 리로드(`GUI-27`)를 지원합니다. `FContext::SetFileDialogServices`는 공급자 세대, 창 ID, 대화상자 종류, `RequestId` 기준으로 비동기 파일 대화상자를 라우팅합니다. `MakeRegisteredServiceFactories`는 `ServiceConfiguration`/`ServiceResources`를 전달하고 `ReadResource` 우선순위를 따릅니다. `FContext::RegisterCommand`는 콜백 수명을 관리하며 만료된 약한 `Scope`가 창 전역 스코프로 퇴화하지 않도록 보장합니다.
+  - **스크립트 (`VS::Gui`)**: `Context::ShowFileDialog(FileDialogOptions, callback)`가 `FileDialogResult`를 전달하며 위젯은 다중 파일 `DropFiles`를 수신합니다. `Context`는 `RegisterCommand`, `UnregisterCommand`, `ExecuteCommand`, `OpenContextMenu`, `GetContextMenuTarget` 및 데스크톱 서비스 API(`HasClipboardFormat`, `SetClipboardFiles`/`GetClipboardFiles`, `GetWindowState`, `MaximizeWindow`, `RestoreWindow`, `SetWindowFullscreen`, `GetDisplayScale`, `GetSystemTheme`, `IsReducedMotionEnabled`/`IsHighContrastEnabled`, `OpenLocalFile`, `RevealLocalFile`, `GetSupportedPrintFormats`, `PrintFile`, `ShowNotification`, `DismissNotification`, `StartFileDragOut`, `CaptureInspectorSnapshotJson`)를 제공합니다.
+- **검증된 다중 선택, 포커스, 애니메이션 및 폼 컨트롤 (`GUI-07..12`)**:
+  - `ListView`, `TableView`, `TreeView` 모두 `FMultiSelectionModel` 기반의 가상화 다중 선택(`SelectionMode`, `SelectedKeys`, `GetActualSelectedKeys()`, `SelectedKeysChanged`)을 제공하며 단일 선택 `SelectedKey` 호환성을 유지합니다.
+  - `label-for`(`LabelFor`), 로컬 `tab-index`(`TabIndex`), 모달 `initial-focus`/`default-action`/`cancel-action`, `ResolveDescription`, 키보드 포커스 `ToolTip`(`OpenOnFocus`), 3상태 `CheckBox`(`ThreeState`, `Indeterminate`, `IndeterminateChanged`), 불확정 `ProgressBar`, 검색 가능 `ComboBox`(`Searchable`), `FormField`, 애니메이션 `OnComplete`(`Completed`/`Cancelled`/`Replaced`)를 지원합니다.
+- **테이블, 가상화, 반응형 그리드, 제스처 및 워크벤치 (`GUI-13..21`)**:
+  - `TableView`는 열 크기 조절/재정렬, 인라인 셀 편집(`Editable`, `TableCellEditEvent`), 형식 기반 정렬, 필터링(`SetFilterText`, `SetRowFilter`, `ClearFilter`, `GetFilteredRowCount`), 그룹화(`GroupBy`, `TableGroupHeader`), 고정 열(`Pinned`, `PinColumn`, `IsColumnPinned`, `GetPinnedColumns`)을 지원합니다.
+  - 가변 높이 가상 행, `TreeView` 가상화(`SetVirtualTree`, `VirtualTreeNode`, `VirtualTreeData`), 선언적 ML(`bind:items`, `item-template`, `row-height`, `overscan`), 반응형 `Grid`(`FGridTrack`, `FGridBreakpoint`, `ColumnSpan`/`RowSpan`), 역변환 히트 테스트가 포함된 2D `FTransform2D` 애니메이션, `ImagePreview` `PinchGesture`, 선언적 VSWCSS `transition`(`FStyleTransition`), `DatePicker`/`TimePicker`/`ColorPicker`/`RichText`(`TextSpan`), `ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`(`SerializeLayout`/`RestoreLayout`).
+- **다중 창, DnD, 접근성, 도구, 이미지 및 확장 (`GUI-22..29`, `PLAT-03/05`, `IMG-01/02`)**:
+  - 다중 창 `Gui::FApplication`(`CreateWindow`, `CloseWindow`, `GetContext(windowId)`, `GetWindowCount`, `CreateTrayIcon`), `FInWindowDragDropSession`, `FCrossWindowPanelMigrator`, `CaptureAccessibilitySnapshot`/`PerformAccessibilityAction` 및 Win64 UIA 브리지(`FWin32UiaBridge`, 비 Windows에서 `gui.uia_unavailable`), `gui-preview --inspect`(`FInspectorSnapshot`), `FGuiRecorder`/`FGuiReplayer`, 동적 `vs-gui-*` 확장 브리지(`VeroScriptGuiExtensionBridge.h`), 공유 외부 텍스처 그리기(`FExternalTextureSurface`, `FPaintContext::DrawTexture`), `FContext::SetWakeupCallback`, 호스트 정적 SVG(`IMG-01`), 애니메이션 GIF 재생 시계(`FAnimatedImagePlayer`, `IMG-02`), Unicode 17.0.0 UAX #29 O(1) 자소 편집(`FONT-01`).
 
 <!-- docs-navigation -->
 

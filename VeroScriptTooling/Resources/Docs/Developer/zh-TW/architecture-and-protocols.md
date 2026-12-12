@@ -102,6 +102,10 @@ server advertise completion/resolve、hover、definition/declaration/type defini
 
 Darwin 上 `Private/Internal/VeroScriptLspThread.h` 為協定與語意工作執行緒設定 8 MiB pthread 堆疊，其他平台使用 `std::thread`。保持 join 與擁有權約定；增大執行緒堆疊不代表提高剖析器或分析上限。JSON 浮點輸出使用 [Core 十進位轉換](../../../../../VeroScript/Resources/Docs/Developer/zh-TW/architecture-and-pipeline.md#floating-formatting-support)說明的私有格式化輔助。
 
+## 準備工作階段共用與增量重用
+
+`FPreparedQuerySession` 負責協調 LSP 工作執行緒間的進行中／已完成準備結果共用、跨檔快照重用、鎖外驗證（`CORE-04`）以及可安全取消的產生宣告剖析。重用任何快取程式或語意快照前，皆會同時校驗磁碟相依的中繼資料與內容摘要，確保同大小同修改時間改寫亦能準確觸發失效。設定增量快取目錄時（`CORE-11`），`FCompileReuseSession` 結合成員級相依證明（`FSymbolProofIndex`、`CompileInputProofVersion = 2`）與 `VSIC v1` 模組分片執行重用，並於不符、損毀、警告、`Cacheable = false` 處理器或不可寫目錄時靜默降級為記憶體編譯。
+
 <!-- docs-navigation -->
 
 ---

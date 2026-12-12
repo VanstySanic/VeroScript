@@ -117,6 +117,38 @@ class PythonWheelMatrixTests(unittest.TestCase):
 		with self.assertRaisesRegex(ValueError, 'exactly one Interop runtime'):
 			verify_matrix([path], self.repo, 'win-x64', '1.0.0', require_complete=False)
 
+	def test_large_interop_dll_hashes_full_binary_beyond_1mib(self):
+		import hashlib
+		large_dll = pe(0x8664) + (b'\x00' * (1024 * 1024 + 4096)) + b'VeroScriptInteropTail'
+		full_sha256 = hashlib.sha256(large_dll).hexdigest()
+		truncated_sha256 = hashlib.sha256(large_dll[:1024 * 1024]).hexdigest()
+		self.assertNotEqual(full_sha256, truncated_sha256)
+		identity = {
+			'schemaVersion': 1,
+			'abiVersion': '0x102',
+			'nativeVersion': '1.0.0',
+			'target': 'win-x64',
+			'interopSha256': full_sha256,
+		}
+		path = self.output / 'veroscript-1.0.0-cp315-cp315-win_amd64.whl'
+		with zipfile.ZipFile(path, 'w') as archive:
+			archive.writestr('veroscript-1.0.0.dist-info/METADATA', METADATA)
+			archive.writestr('veroscript-1.0.0.dist-info/WHEEL', 'Tag: cp315-cp315-win_amd64\n')
+			archive.writestr('veroscript-1.0.0.dist-info/licenses/LICENSE', 'Project license notice\n')
+			archive.writestr('veroscript/_veroscript.cp315-win_amd64.pyd', pe(0x8664))
+			archive.writestr('veroscript/VeroScriptInterop.dll', large_dll)
+			archive.writestr('veroscript/interop-identity.json', json.dumps(identity))
+			for name in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'):
+				archive.writestr('veroscript/' + name, pe())
+			archive.writestr('veroscript/licenses/MicrosoftVisualCpp/NOTICE.txt', 'Microsoft runtime notice')
+		verify_matrix([path], self.repo, 'win-x64', '1.0.0', require_complete=False,
+					  expected_native_version='1.0.0', expected_interop_sha256=full_sha256,
+					  require_interop_identity=True)
+		with self.assertRaisesRegex(ValueError, 'digest differs'):
+			verify_matrix([path], self.repo, 'win-x64', '1.0.0', require_complete=False,
+						  expected_native_version='1.0.0', expected_interop_sha256=truncated_sha256,
+						  require_interop_identity=True)
+
 	def test_windows_wheel_requires_the_importable_target_extension_suffix(self):
 		path = self.wheel(15, tag='win_arm64', machine=0xAA64)
 		with self.assertRaisesRegex(ValueError, 'extension ABI mismatch'):

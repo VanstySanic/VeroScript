@@ -91,6 +91,9 @@ public sealed class InstallationRecord
 	[JsonPropertyName("pathComponentId")]
 	public string? PathComponentId { get; set; }
 
+	[JsonPropertyName("pathProfilePath")]
+	public string? PathProfilePath { get; set; }
+
 	// Optional registration receipts never imply ownership when absent.
 	[JsonPropertyName("maintenanceExecutableSha256")]
 	public string? MaintenanceExecutableSha256 { get; set; }

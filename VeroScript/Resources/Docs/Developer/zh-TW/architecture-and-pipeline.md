@@ -108,6 +108,24 @@ Core 繫結目錄 JSON 與 Tooling 的 LSP／DAP JSON 亦使用這項轉換。`v
 
 `Shared/Private/VeroScriptFloatFormatting.h` 為套件巨集序列化、應用程式 i18n、Tooling JSON、Json 和 GUI 數字控制項提供 `ToCharsDecimal`／`ToCharsGeneral`。存在浮點 `std::to_chars` 多載時使用該多載；相容路徑使用 C 數字地區設定，按原始 float／double 位元寬度選擇可往返的表示，並還原呼叫端的 errno 與捨入狀態。這是私有實作支援，不是公開 SDK API。將其納入 Core／目標 AOT、Json 繫結、GUI 編譯指紋及原始碼發行，並分別驗證相容路徑與標準函式庫 charconv。
 
+## 確定賦值 CFG 與雙層 `const`
+
+`Private/Compiler/VeroScriptLocalDefiniteAssignment.cpp` 對明確型別的延遲初始化可變區域變數執行完整控制流程圖（CFG）資料流分析，涵蓋多載運算子擲出例外邊、依宣告順序比對的具型別 `catch`、巢狀 `try`/`finally` 初始化路徑與反向 `goto` 鏈。延遲結構體區域變數的首次完整賦值會下沉為建構，後續賦值呼叫賦值運算子；回歸測試位於 `Private/Tests/VeroScriptLocalDefiniteAssignmentTests.cpp`。
+
+`Private/Compiler/VeroScriptCompilerTypeSystem.cpp` 將裸類別／介面控制碼的目標與槽位限定（`const C`、`C const`、`const C const`）與包裝值型別（`shared<T>`、`handle<T>`、`weak<T>`、`optional<T>`）的槽位／載荷限定嚴格區分。`readonly<T>` 僅保留於 `Private/VeroScriptParser.cpp` 中用以輸出遷移診斷。
+
+## 增量重用、平行編譯與 `VSIC v1` 磁碟快取
+
+- **三階段證明與成員級跨模組相依圖（`CORE-03..10`）**：`FCompileReuseSession` 追蹤 `Types`/`Members`/`Bodies`（`CompileInputProofVersion = 2`）與 `FSymbolProofIndex`，區分影響物件記憶體配置之成員與未被參照的非虛擬冷門方法，精確追蹤跨模組多載、預設引數與反射註記，並透過 `BytecodeRemap::RemapCode` 重放模組邊界可重定位函式。
+- **`FCompileOptions` 尾端追加欄位**：`MaxParallelCompileThreads`、`IncrementalCacheDirectory` 與 `IncrementalCacheMaxBytes`（預設 64 MiB）均附預設值嚴格追加於結構體尾端，維持聚合初始化與 C Interop ABI（`0x102`）不變。
+- **受控多核心平行編譯（`CORE-09`）**：`FCompileThreadArena` 與 `ResolveEffectiveCompileThreads`（預設 `<= min(75% cores, 8)`，`<= 1` 或 WebAssembly 零開銷直走單執行緒）平行化無相依多來源檔詞法／語法剖析、函式證明預計算與每函式位元組碼最佳化，並保證單／多執行緒序列化位元組碼與診斷順序 100% 決定性等價。
+- **磁碟持久化增量快取（`CORE-11`）**：依模組分片 `mod_<sha256_24>.vsic`（`Magic="VSIC"`、`FormatVersion=1`、`VEROSCRIPT_CORE_IMPLEMENTATION_ID` 契約字串、SHA-256 載荷摘要、無裸指標 `FRelocatableFunctionRecord`、暫存檔原子重新命名寫入、依 mtime 有界淘汰）；遇契約／版本不符、檔案損毀、`Cacheable=false` 處理器、編譯警告或唯讀／不可寫目錄時靜默降級為記憶體編譯，且不改變已凍結的 `VSBC` 位元組碼、`.vsapp`/`.vslib` 或 C Interop ABI `0x102`。
+- **`Declarations` 模式延遲函式本體（`CORE-12`）**：僅於 `EDeclarationInspectionMode::Declarations` 下略過非必需函式本體發碼，不影響 `FullCompile` 的靜態與確定賦值診斷完整性。
+
+## AsmJit 熱點最佳化邊界（`JIT-01`）
+
+僅適用於啟用 `Modules/Execution/VeroScriptAsmJit` 的目標平台。擴充帶區域純量引數（`int`/`uint`/`int64`/`uint64`/`float`/`double`）的動態多型分派快路徑，引入依執行期型別索引的 `FDirectI32TransformMethodCache`，並消除間接陣列讀寫同一索引的重複邊界／型別檢查與取模歸約，同時嚴格維持物件配置、例外、受控治理與熱重載語意。
+
 <!-- docs-navigation -->
 
 ---

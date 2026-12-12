@@ -6,6 +6,7 @@
 #include "VeroScriptRmlUi.h"
 #include "VeroScriptRmlUiComposition.h"
 #include "VeroScriptRmlUiGradient.h"
+#include "VeroScriptGuiAnimatedImage.h"
 #include <RmlUi/Core/RenderInterface.h>
 #include <map>
 #include <vector>
@@ -63,7 +64,15 @@ namespace VeroScript::RmlUi
 			EffectFailure.clear();
 			Failure.clear();
 		}
+		void ClearFailure() noexcept
+		{
+			EffectFailure.clear();
+			Failure.clear();
+		}
 		bool SetResourceReader(Gui::FResourceReader Reader, std::string& Error);
+		bool SwitchResourceReader(Gui::FResourceReader Reader, bool bInvalidateCachedResources, std::string& Error);
+		bool UpdateAnimatedTextures(double ElapsedSeconds, bool& bAnyChanged, std::string& Error);
+		bool HasPendingAnimatedImages() const noexcept;
 		bool CheckResources(const std::vector<Gui::FBackendNode>& Nodes, std::string& Error) const;
 		void RenderPaint(std::uint64_t Identity, const Gui::FPaintCallback& Callback, const Gui::FRect& Bounds,
 						 Rml::Vector2f Offset, double Scale);
@@ -113,6 +122,8 @@ namespace VeroScript::RmlUi
 		std::map<Rml::CompiledShaderHandle, FShader> Shaders;
 		std::map<std::uint64_t, FPainter> Painters;
 		std::map<Rml::TextureHandle, std::shared_ptr<Graphics::ITexture>> Textures;
+		std::map<Rml::TextureHandle, std::shared_ptr<Graphics::ITexture>> BorrowedTextures;
+		std::map<Rml::TextureHandle, Gui::FAnimatedImagePlayer> AnimatedTextures;
 		std::set<Rml::TextureHandle> MetadataTextures;
 		std::map<std::string, std::string> ResourceFailures;
 		std::vector<std::shared_ptr<Graphics::IGeometry2D>> ReleasedGeometries;

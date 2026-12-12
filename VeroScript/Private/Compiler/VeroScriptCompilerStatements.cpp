@@ -10,6 +10,7 @@
 #include "VeroScriptCompilerAnalysis.h"
 #include "VeroScriptLocalDefiniteAssignment.h"
 #include "VeroScriptBytecodeLinker.h"
+#include "Compiler/VeroScriptEmissionCache.h"
 
 #include "VeroScriptAst.h"
 #include "VeroScriptBuiltins.h"
@@ -2667,6 +2668,7 @@ namespace VeroScript
 			Function.ClosureTypeName = ClosureTypeName;
 			Function.Code.clear();
 			Function.LocalNames.clear();
+			Function.LocalDebugInfos.clear();
 			Function.DebugLines.clear();
 			Function.ExceptionRegions.clear();
 			Function.LocalStaticInitializers.clear();
@@ -2893,6 +2895,7 @@ namespace VeroScript
 		}
 		if (bInspectDeclarations && !bConstexpr && !CurrentFunction->bDefaulted && !CaptureLocals)
 		{
+			++SkippedLazyFunctionBodies;
 			RestoreOuterFunctionState();
 			return true;
 		}
@@ -2946,6 +2949,67 @@ namespace VeroScript
 			return true;
 		}
 		CurrentFunctionSourceBody = &Body;
+
+		// CORE-07 / CORE-08: relocatable function emission replay & capture.
+		const bool bCanReplayOrCapture = FCompileEmissionScope::Current &&
+		    FCompileEmissionScope::Current->Cache &&
+		    !CaptureLocals && !bInspectDeclarations && !CurrentFunction->bDefaulted &&
+		    PreviousFunction == nullptr;
+		std::uint64_t ReplayBodyHash = 0;
+		std::uint64_t ReplayHostFp = 0;
+		std::uint64_t ReplaySymbolProof = 0;
+		std::string ReplayOwnerTypeName;
+		std::size_t ReplayFunctionsBefore = 0;
+		std::size_t ReplayGlobalsBefore = 0;
+		std::size_t ReplayConstantsBefore = 0;
+		std::size_t ReplayTypesBefore = 0;
+		std::size_t ReplayMethodBindingsBefore = 0;
+		bool bReplayCoroutineBefore = false;
+		std::uint64_t ReplayConstexprWorkBefore = 0;
+		if (bCanReplayOrCapture)
+		{
+			ReplayOwnerTypeName = (bIsMethod && OwnerTypeIndex < Module->Types.size())
+			    ? Module->Types[OwnerTypeIndex].Name
+			    : std::string{};
+			if (const auto PreIt = PrecomputedFunctionProofs.find(&Body);
+			    !bIsMethod && PreIt != PrecomputedFunctionProofs.end())
+			{
+				ReplayBodyHash = PreIt->second.first;
+				ReplaySymbolProof = PreIt->second.second;
+			}
+			else
+			{
+				ReplayBodyHash = ComputeCallableSemanticIdentity(&Body);
+				for (const auto& P : Parameters)
+				{
+					ReplayBodyHash = Runtime::Fnv1a64(ReplayBodyHash, P.Name);
+					ReplayBodyHash = Runtime::Fnv1a64(ReplayBodyHash, ":");
+					ReplayBodyHash = Runtime::Fnv1a64(ReplayBodyHash, P.TypeName);
+					if (P.DefaultValue)
+					{
+						ReplayBodyHash = Runtime::Fnv1a64(ReplayBodyHash, "=");
+						ReplayBodyHash = Runtime::Fnv1a64(ReplayBodyHash, std::to_string(ComputeCallableSemanticIdentity(nullptr, P.DefaultValue.get())));
+					}
+				}
+				ReplaySymbolProof = ComputeFunctionSymbolProofDigest(Body, OwnerModulePath, ReplayOwnerTypeName);
+			}
+			ReplayHostFp = ComputeEmissionHostFingerprint();
+			if (TryReplayCachedFunction(FunctionIndex, Name, OwnerModulePath, ReplayOwnerTypeName,
+			        OwnerTypeIndex, Location, Body, ReplayBodyHash, ReplayHostFp, ReplaySymbolProof,
+			        bIsMethod, bIsVirtual, bIsConstMethod, bConstexpr, bAllowImplicitZeroReturn))
+			{
+				RestoreOuterFunctionState();
+				return true;
+			}
+			ReplayFunctionsBefore = Module->Functions.size();
+			ReplayGlobalsBefore = Module->GlobalNames.size();
+			ReplayConstantsBefore = Module->Constants.size();
+			ReplayTypesBefore = Module->Types.size();
+			ReplayMethodBindingsBefore = MethodBindingCodegenInfo.size();
+			bReplayCoroutineBefore = bEmittedCoroutineBytecode;
+			ReplayConstexprWorkBefore = ConstantEvaluationState ? ConstantEvaluationState->Work : 0u;
+		}
+
 		if (!RunBlockDefiniteAssignment(Body) || !CompileBlock(Body))
 		{
 			RestoreOuterFunctionState();
@@ -2982,6 +3046,10 @@ namespace VeroScript
 			return false;
 		}
 
+		// Close the function parameter/capture scope so LocalDebugInfos records
+		// parameter and capture PC ranges before bytecode optimization remaps offsets.
+		EndScope();
+
 		// Exception region offsets are part of the executable format. The current
 		// peephole optimizer does not expose a relocation map, so preserve bytecode
 		// offsets for protected functions rather than risk stale handlers.
@@ -2992,6 +3060,27 @@ namespace VeroScript
 		if (!CurrentFunction->LocalStaticInitializers.empty())
 		{
 			CurrentFunction->LocalStaticSemanticIdentity = ComputeCallableSemanticIdentity(&Body);
+		}
+
+		if (bCanReplayOrCapture)
+		{
+			++FCompileEmissionScope::Current->Stats.EmittedFunctions;
+			if (!HasError() &&
+			    ReplayTypesBefore == Module->Types.size() &&
+			    ReplayMethodBindingsBefore == MethodBindingCodegenInfo.size() &&
+			    bReplayCoroutineBefore == bEmittedCoroutineBytecode)
+			{
+				const std::uint64_t WorkAfter = ConstantEvaluationState ? ConstantEvaluationState->Work : 0u;
+				const std::uint64_t WorkDelta = WorkAfter >= ReplayConstexprWorkBefore ? (WorkAfter - ReplayConstexprWorkBefore) : 0u;
+				CaptureRelocatableFunctionRecord(FunctionIndex, OwnerModulePath, ReplayOwnerTypeName,
+				    OwnerTypeIndex, Location, ReplayBodyHash, ReplayHostFp, ReplaySymbolProof,
+				    bIsMethod, bIsVirtual, bIsConstMethod, bConstexpr, bAllowImplicitZeroReturn,
+				    ReplayFunctionsBefore, ReplayGlobalsBefore, ReplayConstantsBefore, WorkDelta);
+			}
+			else if (!HasError())
+			{
+				++FCompileEmissionScope::Current->Stats.FallbackSideEffect;
+			}
 		}
 
 		RestoreOuterFunctionState();
@@ -3133,113 +3222,245 @@ namespace VeroScript
 	bool VeroScriptCompiler::RunBlockDefiniteAssignment(const FBlockStmt& Block)
 	{
 		const std::size_t InitialScopeCount = Scopes.size();
-		FDefiniteAssignmentCallbacks Callbacks;
-		Callbacks.IsDefaultInitializedLocal = [this](const FVarDeclStmt& Decl) -> bool
+		auto BuildCallbacks = [this, InitialScopeCount]() -> FDefiniteAssignmentCallbacks
 		{
-			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
-			if (EffectiveType == "auto")
+			FDefiniteAssignmentCallbacks Callbacks;
+			auto CanonicalizeType = [this](const std::string& TypeName) -> std::string
 			{
-				return true;
-			}
-			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
-			return Runtime::IsNativeArrayTypeName(Qualified) ||
-				Runtime::IsDynamicArrayTypeName(Qualified) ||
-				Runtime::IsSetTypeName(Qualified) ||
-				Runtime::IsMultiSetTypeName(Qualified) ||
-				Runtime::IsOrderedMultiSetTypeName(Qualified) ||
-				Runtime::IsDequeTypeName(Qualified) ||
-				Runtime::IsQueueTypeName(Qualified) ||
-				Runtime::IsStackTypeName(Qualified) ||
-				Runtime::IsChannelTypeName(Qualified) ||
-				Runtime::IsMapTypeName(Qualified) ||
-				Runtime::IsOrderedMapTypeName(Qualified) ||
-				Qualified == "variant";
-		};
-		Callbacks.NeedsInitFlagType = [this](const FVarDeclStmt& Decl) -> bool
-		{
-			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
-			if (EffectiveType == "auto")
+				const std::string Effective = SubstituteTypeName(TypeName);
+				if (Effective.empty() || Effective == "auto" || Effective == "const auto")
+				{
+					return {};
+				}
+				return CanonicalTypeNameForCoercion(
+					QualifyTypeName(std::string(Runtime::StripAllConstQualifiers(Effective)), CurrentModulePath));
+			};
+			auto IsExactValueType = [this](const std::string& CanonicalType) -> bool
 			{
-				return false;
-			}
-			const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
-			return IsStructType(Qualified) || TypeSupportsOperatorOverload(Qualified);
-		};
-		Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
-		{
-			const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
-				Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
-			if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
+				if (CanonicalType.empty())
+				{
+					return false;
+				}
+				return Runtime::IsPrimitiveValueTypeName(CanonicalType) ||
+					CanonicalType == "string" ||
+					CanonicalType == "wstring" ||
+					IsStructType(CanonicalType);
+			};
+
+			Callbacks.IsDefaultInitializedLocal = [this](const FVarDeclStmt& Decl) -> bool
 			{
-				return std::nullopt;
-			}
-			return Value.Value.Bits != 0;
-		};
-		Callbacks.IsExhaustiveSwitch = [](const FSwitchStmt& SwitchStmt) -> bool
-		{
-			for (const FSwitchCase& Case : SwitchStmt.Cases)
-			{
-				if (Case.bIsDefault)
+				const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+				if (EffectiveType == "auto")
 				{
 					return true;
 				}
-			}
-			return false;
-		};
-		Callbacks.PushConstantScope = [this]()
-		{
-			Scopes.emplace_back();
-		};
-		Callbacks.PopConstantScope = [this, InitialScopeCount]()
-		{
-			if (Scopes.size() > InitialScopeCount)
+				const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+				return Runtime::IsNativeArrayTypeName(Qualified) ||
+					Runtime::IsDynamicArrayTypeName(Qualified) ||
+					Runtime::IsSetTypeName(Qualified) ||
+					Runtime::IsMultiSetTypeName(Qualified) ||
+					Runtime::IsOrderedMultiSetTypeName(Qualified) ||
+					Runtime::IsDequeTypeName(Qualified) ||
+					Runtime::IsQueueTypeName(Qualified) ||
+					Runtime::IsStackTypeName(Qualified) ||
+					Runtime::IsChannelTypeName(Qualified) ||
+					Runtime::IsMapTypeName(Qualified) ||
+					Runtime::IsOrderedMapTypeName(Qualified) ||
+					Qualified == "variant";
+			};
+			Callbacks.NeedsInitFlagType = [this](const FVarDeclStmt& Decl) -> bool
 			{
-				Scopes.pop_back();
-			}
-		};
-		Callbacks.BindLocalShadow = [this](const std::string& Name)
-		{
-			if (!Scopes.empty() && !Name.empty())
+				const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+				if (EffectiveType == "auto")
+				{
+					return false;
+				}
+				const std::string Qualified = NormalizeTypeAlias(QualifyTypeName(EffectiveType, CurrentModulePath));
+				return IsStructType(Qualified) || TypeSupportsOperatorOverload(Qualified);
+			};
+			Callbacks.TryEvaluateConstantBool = [this](const FExpr& Expression) -> std::optional<bool>
 			{
-				Scopes.back().Locals[Name] = 0;
-				Scopes.back().TemplateConstants.erase(Name);
-			}
-		};
-		Callbacks.RegisterLocalConstant = [this](const FVarDeclStmt& Decl)
-		{
-			if (Scopes.empty() || !Decl.Initializer || !Decl.bIsConst || Decl.bIsRef)
+				const FTemplateEvaluationResult Value = EvaluateTemplateExpression(
+					Expression, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
+				if (!Value.Succeeded() || Value.Value.Type.bScopedEnum)
+				{
+					return std::nullopt;
+				}
+				return Value.Value.Bits != 0;
+			};
+			Callbacks.IsExhaustiveSwitch = [](const FSwitchStmt& SwitchStmt) -> bool
 			{
-				return;
-			}
-			Scopes.back().Locals[Decl.Name] = 0;
-			FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
-				*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
-			if (!Constant.Succeeded())
+				for (const FSwitchCase& Case : SwitchStmt.Cases)
+				{
+					if (Case.bIsDefault)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			Callbacks.PushConstantScope = [this]()
 			{
-				return;
-			}
-			const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
-			if (EffectiveType != "auto")
+				Scopes.emplace_back();
+			};
+			Callbacks.PopConstantScope = [this, InitialScopeCount]()
 			{
-				FTemplateValueType ScalarType;
-				if (!ResolveTemplateValueType(EffectiveType, CurrentModulePath, ActiveTypeSubst, ScalarType))
+				if (Scopes.size() > InitialScopeCount)
+				{
+					Scopes.pop_back();
+				}
+			};
+			Callbacks.BindLocalShadow = [this](const std::string& Name)
+			{
+				if (!Scopes.empty() && !Name.empty())
+				{
+					Scopes.back().Locals[Name] = 0;
+					Scopes.back().LocalTypes.erase(Name);
+					Scopes.back().TemplateConstants.erase(Name);
+				}
+			};
+			Callbacks.BindLocalType = [this, CanonicalizeType](const std::string& Name, const std::string& TypeName)
+			{
+				if (!Scopes.empty() && !Name.empty())
+				{
+					const std::string Canonical = CanonicalizeType(TypeName);
+					if (!Canonical.empty())
+					{
+						Scopes.back().LocalTypes[Name] = Canonical;
+					}
+				}
+			};
+			Callbacks.RegisterLocalConstant = [this](const FVarDeclStmt& Decl)
+			{
+				if (Scopes.empty() || !Decl.Initializer || !Decl.bIsConst || Decl.bIsRef)
 				{
 					return;
 				}
-				Constant = ConvertTemplateConstant(Constant.Value, ScalarType);
+				Scopes.back().Locals[Decl.Name] = 0;
+				FTemplateEvaluationResult Constant = EvaluateTemplateExpression(
+					*Decl.Initializer, CurrentModulePath, ActiveTypeSubst, CurrentNamespacePrefix, true, nullptr, true);
 				if (!Constant.Succeeded())
 				{
 					return;
 				}
-			}
-			Scopes.back().TemplateConstants[Decl.Name] = Constant.Value;
+				const std::string EffectiveType = SubstituteTypeName(Decl.TypeName);
+				if (EffectiveType != "auto")
+				{
+					FTemplateValueType ScalarType;
+					if (!ResolveTemplateValueType(EffectiveType, CurrentModulePath, ActiveTypeSubst, ScalarType))
+					{
+						return;
+					}
+					Constant = ConvertTemplateConstant(Constant.Value, ScalarType);
+					if (!Constant.Succeeded())
+					{
+						return;
+					}
+				}
+				Scopes.back().TemplateConstants[Decl.Name] = Constant.Value;
+			};
+			Callbacks.CanUnaryThrow = [this](const FExpr& Expression) -> bool
+			{
+				if (Expression.Kind != EExprKind::Unary)
+				{
+					return true;
+				}
+				const auto& Unary = static_cast<const FUnaryExpr&>(Expression);
+				if (!Unary.Operand)
+				{
+					return false;
+				}
+				std::string OperandType;
+				if (!TryResolveExprTypeName(*Unary.Operand, OperandType) || OperandType.empty())
+				{
+					return true;
+				}
+				const std::string Canonical = CanonicalTypeNameForCoercion(
+					std::string(Runtime::StripAllConstQualifiers(OperandType)));
+				return TypeSupportsOperatorOverload(Canonical);
+			};
+			Callbacks.CanBinaryThrow = [this](const FExpr& Expression) -> bool
+			{
+				if (Expression.Kind != EExprKind::Binary)
+				{
+					return true;
+				}
+				const auto& Binary = static_cast<const FBinaryExpr&>(Expression);
+				if (Binary.Op == EBinaryOp::Divide || Binary.Op == EBinaryOp::Modulo)
+				{
+					return true;
+				}
+				auto OperandMayOverload = [this](const FExpr* Operand) -> bool
+				{
+					if (!Operand)
+					{
+						return false;
+					}
+					std::string Type;
+					if (!TryResolveExprTypeName(*Operand, Type) || Type.empty())
+					{
+						return true;
+					}
+					const std::string Canonical = CanonicalTypeNameForCoercion(
+						std::string(Runtime::StripAllConstQualifiers(Type)));
+					return TypeSupportsOperatorOverload(Canonical);
+				};
+				return OperandMayOverload(Binary.Left.get()) || OperandMayOverload(Binary.Right.get());
+			};
+			Callbacks.TryResolveThrowType = [this](const FExpr& Expression) -> std::string
+			{
+				std::string Type;
+				if (!TryResolveExprTypeName(Expression, Type) || Type.empty())
+				{
+					return {};
+				}
+				return CanonicalTypeNameForCoercion(
+					std::string(Runtime::StripAllConstQualifiers(Type)));
+			};
+			Callbacks.ResolveCatchType = [CanonicalizeType](const std::string& TypeName) -> std::string
+			{
+				return CanonicalizeType(TypeName);
+			};
+			Callbacks.ClassifyCatchMatch = [this, IsExactValueType](const std::string& ThrowType, const std::string& CatchType) -> ECatchTypeMatch
+			{
+				if (ThrowType.empty() || CatchType.empty() || ThrowType == "auto" || ThrowType == "variant")
+				{
+					return ECatchTypeMatch::Maybe;
+				}
+				if (CatchType == "variant")
+				{
+					return ECatchTypeMatch::Always;
+				}
+				if (ThrowType == CatchType)
+				{
+					return ECatchTypeMatch::Always;
+				}
+				if (IsExactValueType(ThrowType) || IsExactValueType(CatchType))
+				{
+					return ECatchTypeMatch::Never;
+				}
+				if (CanAssignBetweenTypes(CatchType, ThrowType))
+				{
+					return ECatchTypeMatch::Always;
+				}
+				return ECatchTypeMatch::Maybe;
+			};
+			Callbacks.IsExactValueCatchType = IsExactValueType;
+			return Callbacks;
 		};
 
-		FDefiniteAssignmentResult Analysis = AnalyzeBlockDefiniteAssignment(Block, Callbacks);
+		FDefiniteAssignmentResult Analysis = AnalyzeBlockDefiniteAssignment(Block, BuildCallbacks());
 		Scopes.resize(InitialScopeCount);
 		if (Analysis.bHasError)
 		{
-			ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			if (!Analysis.Error.MessageId.empty() && Analysis.Error.MessageArgs.size() == 1)
+			{
+				ReportErrorId(Analysis.Error.MessageId, Analysis.Error.Location.AsSourceLocation(), {Analysis.Error.MessageArgs[0]});
+			}
+			else
+			{
+				ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			}
 			return false;
 		}
 		ActiveDefiniteAssignment = std::make_shared<FDefiniteAssignmentResult>(std::move(Analysis));
@@ -3249,6 +3470,27 @@ namespace VeroScript
 	bool VeroScriptCompiler::RunStatementDefiniteAssignment(const FStmt& Statement)
 	{
 		const std::size_t InitialScopeCount = Scopes.size();
+		auto CanonicalizeType = [this](const std::string& TypeName) -> std::string
+		{
+			const std::string Effective = SubstituteTypeName(TypeName);
+			if (Effective.empty() || Effective == "auto" || Effective == "const auto")
+			{
+				return {};
+			}
+			return CanonicalTypeNameForCoercion(
+				QualifyTypeName(std::string(Runtime::StripAllConstQualifiers(Effective)), CurrentModulePath));
+		};
+		auto IsExactValueType = [this](const std::string& CanonicalType) -> bool
+		{
+			if (CanonicalType.empty())
+			{
+				return false;
+			}
+			return Runtime::IsPrimitiveValueTypeName(CanonicalType) ||
+				CanonicalType == "string" ||
+				CanonicalType == "wstring" ||
+				IsStructType(CanonicalType);
+		};
 		FDefiniteAssignmentCallbacks Callbacks;
 		Callbacks.IsDefaultInitializedLocal = [this](const FVarDeclStmt& Decl) -> bool
 		{
@@ -3318,7 +3560,19 @@ namespace VeroScript
 			if (!Scopes.empty() && !Name.empty())
 			{
 				Scopes.back().Locals[Name] = 0;
+				Scopes.back().LocalTypes.erase(Name);
 				Scopes.back().TemplateConstants.erase(Name);
+			}
+		};
+		Callbacks.BindLocalType = [this, CanonicalizeType](const std::string& Name, const std::string& TypeName)
+		{
+			if (!Scopes.empty() && !Name.empty())
+			{
+				const std::string Canonical = CanonicalizeType(TypeName);
+				if (!Canonical.empty())
+				{
+					Scopes.back().LocalTypes[Name] = Canonical;
+				}
 			}
 		};
 		Callbacks.RegisterLocalConstant = [this](const FVarDeclStmt& Decl)
@@ -3350,12 +3604,106 @@ namespace VeroScript
 			}
 			Scopes.back().TemplateConstants[Decl.Name] = Constant.Value;
 		};
+		Callbacks.CanUnaryThrow = [this](const FExpr& Expression) -> bool
+		{
+			if (Expression.Kind != EExprKind::Unary)
+			{
+				return true;
+			}
+			const auto& Unary = static_cast<const FUnaryExpr&>(Expression);
+			if (!Unary.Operand)
+			{
+				return false;
+			}
+			std::string OperandType;
+			if (!TryResolveExprTypeName(*Unary.Operand, OperandType) || OperandType.empty())
+			{
+				return true;
+			}
+			const std::string Canonical = CanonicalTypeNameForCoercion(
+				std::string(Runtime::StripAllConstQualifiers(OperandType)));
+			return TypeSupportsOperatorOverload(Canonical);
+		};
+		Callbacks.CanBinaryThrow = [this](const FExpr& Expression) -> bool
+		{
+			if (Expression.Kind != EExprKind::Binary)
+			{
+				return true;
+			}
+			const auto& Binary = static_cast<const FBinaryExpr&>(Expression);
+			if (Binary.Op == EBinaryOp::Divide || Binary.Op == EBinaryOp::Modulo)
+			{
+				return true;
+			}
+			auto OperandMayOverload = [this](const FExpr* Operand) -> bool
+			{
+				if (!Operand)
+				{
+					return false;
+				}
+				std::string Type;
+				if (!TryResolveExprTypeName(*Operand, Type) || Type.empty())
+				{
+					return true;
+				}
+				const std::string Canonical = CanonicalTypeNameForCoercion(
+					std::string(Runtime::StripAllConstQualifiers(Type)));
+				return TypeSupportsOperatorOverload(Canonical);
+			};
+			return OperandMayOverload(Binary.Left.get()) || OperandMayOverload(Binary.Right.get());
+		};
+		Callbacks.TryResolveThrowType = [this](const FExpr& Expression) -> std::string
+		{
+			std::string Type;
+			if (!TryResolveExprTypeName(Expression, Type) || Type.empty())
+			{
+				return {};
+			}
+			return CanonicalTypeNameForCoercion(
+				std::string(Runtime::StripAllConstQualifiers(Type)));
+		};
+		Callbacks.ResolveCatchType = [CanonicalizeType](const std::string& TypeName) -> std::string
+		{
+			return CanonicalizeType(TypeName);
+		};
+		Callbacks.ClassifyCatchMatch = [this, IsExactValueType](const std::string& ThrowType, const std::string& CatchType) -> ECatchTypeMatch
+		{
+			if (ThrowType.empty() || CatchType.empty() || ThrowType == "auto" || ThrowType == "variant")
+			{
+				return ECatchTypeMatch::Maybe;
+			}
+			if (CatchType == "variant")
+			{
+				return ECatchTypeMatch::Always;
+			}
+			if (ThrowType == CatchType)
+			{
+				return ECatchTypeMatch::Always;
+			}
+			if (IsExactValueType(ThrowType) || IsExactValueType(CatchType))
+			{
+				return ECatchTypeMatch::Never;
+			}
+			if (CanAssignBetweenTypes(CatchType, ThrowType))
+			{
+				return ECatchTypeMatch::Always;
+			}
+			return ECatchTypeMatch::Maybe;
+		};
+		Callbacks.IsExactValueCatchType = IsExactValueType;
 
 		FDefiniteAssignmentResult Analysis = AnalyzeStatementDefiniteAssignment(Statement, Callbacks);
 		Scopes.resize(InitialScopeCount);
 		if (Analysis.bHasError)
 		{
-			ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			if (!Analysis.Error.MessageId.empty() && Analysis.Error.MessageArgs.size() == 1)
+			{
+				ReportErrorId(Analysis.Error.MessageId, Analysis.Error.Location.AsSourceLocation(), {Analysis.Error.MessageArgs[0]});
+			}
+			else
+			{
+				ReportError(Analysis.Error.Message, Analysis.Error.Location.AsSourceLocation());
+			}
 			return false;
 		}
 		ActiveDefiniteAssignment = std::make_shared<FDefiniteAssignmentResult>(std::move(Analysis));

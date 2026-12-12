@@ -66,7 +66,11 @@ namespace VeroScript
 
 	bool FCompileInputSnapshot::AreInputsCurrent() const
 	{
-		if (!bComplete || !bCacheable || Files.empty() || !ReuseFailures.empty() || !AreResolutionsCurrent()) return false;
+		if (ProofVersion != CompileInputProofVersion || !bIncludesGenerationPhases ||
+		    !bComplete || !bCacheable || Files.empty() || !ReuseFailures.empty() || !AreResolutionsCurrent())
+		{
+			return false;
+		}
 		for (const auto& File : Files)
 		{
 			CheckAnalysisCancellation();
@@ -143,11 +147,27 @@ namespace VeroScript
 			return Active;
 		}
 
-		std::optional<FCompileInputSnapshot> FTrackingScope::Finish(bool Success, std::uint64_t ResolutionFingerprint)
+		FCompileInputSnapshot FTrackingScope::SnapshotView(
+		    bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases) const
+		{
+			FCompileInputSnapshot Copy = Snapshot;
+			Copy.ModuleResolutionFingerprint = ResolutionFingerprint;
+			Copy.ProofVersion = CompileInputProofVersion;
+			Copy.bIncludesGenerationPhases = bIncludesGenerationPhases;
+			Copy.bCacheable = Success && Copy.bComplete && Copy.bIncludesGenerationPhases &&
+			    !Copy.Files.empty() && Copy.ReuseFailures.empty();
+			return Copy;
+		}
+
+		std::optional<FCompileInputSnapshot> FTrackingScope::Finish(
+		    bool Success, std::uint64_t ResolutionFingerprint, bool bIncludesGenerationPhases)
 		{
 			if (!OwnsRequest) return std::nullopt;
 			Snapshot.ModuleResolutionFingerprint = ResolutionFingerprint;
-			Snapshot.bCacheable = Success && Snapshot.bComplete && !Snapshot.Files.empty();
+			Snapshot.ProofVersion = CompileInputProofVersion;
+			Snapshot.bIncludesGenerationPhases = bIncludesGenerationPhases;
+			Snapshot.bCacheable = Success && Snapshot.bComplete && Snapshot.bIncludesGenerationPhases &&
+			    !Snapshot.Files.empty() && Snapshot.ReuseFailures.empty();
 			Active = nullptr;
 			OwnsRequest = false;
 			return std::move(Snapshot);
@@ -199,22 +219,79 @@ namespace VeroScript
 			return &Snapshot.Resolutions[Entry.first->second].PhysicalPath;
 		}
 
-		void FTrackingScope::Read(std::string_view Path, std::string_view Bytes)
+		void FTrackingScope::Read(std::string_view Path, std::string_view Bytes, ECompileInputPurpose Purpose)
 		{
 			const auto* PhysicalPath = Resolve(Path, true);
 			if (!PhysicalPath) return;
 			// Hashing can poll a host callback that synchronously reads another input.
 			auto Canonical = *PhysicalPath;
 			auto Hash = InputDigest(Bytes);
+			const std::uint32_t Mask = CompileInputPurposeMask(Purpose);
 			const auto Entry = Files.emplace(PathUtil::IdentityKey(Canonical), Snapshot.Files.size());
 			if (Entry.second)
 			{
-				Snapshot.Files.push_back({std::move(Canonical), std::move(Hash), Bytes.size()});
+				Snapshot.Files.push_back({std::move(Canonical), std::move(Hash), Bytes.size(), Mask});
 			}
 			else if (Snapshot.Files[Entry.first->second].Sha256 != Hash)
 			{
 				throw FInputChanged("compile input bytes changed during compilation: " + Canonical);
 			}
+			else
+			{
+				Snapshot.Files[Entry.first->second].PurposeMask |= Mask;
+			}
+		}
+
+		void FTrackingScope::Merge(const FCompileInputSnapshot& Other)
+		{
+			if (Other.ProofVersion != CompileInputProofVersion || !Other.bIncludesGenerationPhases || !Other.bComplete)
+			{
+				Incomplete("cached prepared input proof is incomplete or legacy");
+				return;
+			}
+			for (const auto& Failure : Other.ReuseFailures)
+			{
+				Incomplete(Failure);
+			}
+			for (const auto& Res : Other.Resolutions)
+			{
+				const auto Entry = Resolutions.emplace(PathUtil::IdentityKey(Res.RequestedPath), Snapshot.Resolutions.size());
+				if (Entry.second)
+				{
+					Snapshot.Resolutions.push_back(Res);
+				}
+				else if (!PathUtil::Equal(Snapshot.Resolutions[Entry.first->second].PhysicalPath, Res.PhysicalPath))
+				{
+					throw FInputChanged("compile input resolution changed during compilation: " + Res.RequestedPath);
+				}
+			}
+			for (const auto& File : Other.Files)
+			{
+				const auto Entry = Files.emplace(PathUtil::IdentityKey(File.PhysicalPath), Snapshot.Files.size());
+				if (Entry.second)
+				{
+					Snapshot.Files.push_back(File);
+				}
+				else if (Snapshot.Files[Entry.first->second].Sha256 != File.Sha256 ||
+				         Snapshot.Files[Entry.first->second].Size != File.Size)
+				{
+					throw FInputChanged("compile input bytes changed during compilation: " + File.PhysicalPath);
+				}
+				else
+				{
+					Snapshot.Files[Entry.first->second].PurposeMask |= File.PurposeMask;
+				}
+			}
+		}
+
+		FTrackingSuspendScope::FTrackingSuspendScope() noexcept : Previous(Active)
+		{
+			Active = nullptr;
+		}
+
+		FTrackingSuspendScope::~FTrackingSuspendScope() noexcept
+		{
+			Active = Previous;
 		}
 
 		void FTrackingScope::Supplied(std::string_view Path, std::string_view Bytes)

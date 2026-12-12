@@ -1,0 +1,11 @@
+Third-Party Notice: GStreamer
+
+VeroScriptMediaGStreamer optionally integrates with the external GStreamer SDK
+(https://gstreamer.freedesktop.org/) when supplied at configure/build time via
+VEROSCRIPT_GSTREAMER_ROOT or pkg-config.
+
+GStreamer core and plugins are licensed primarily under the GNU Lesser General
+Public License (LGPL-2.1-or-later), with certain optional plugin sets under
+other open-source licenses. Users distributing applications linked against or
+shipping GStreamer binaries must comply with the license terms of the specific
+GStreamer distribution they bundle.

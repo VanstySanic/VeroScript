@@ -19,7 +19,10 @@ REPO = SOURCE.parents[2]
 sys.path.insert(0, str(REPO / 'Resources/Tools/Packaging'))
 from veroscript_business_release import guard_tree, verify_business_inventory
 from veroscript_language_distributions import verify_language_artifact
-from veroscript_products import NATIVE_TARGETS
+from veroscript_mobile import strip_mobile_debug
+from veroscript_mobile_native import SLICES, selector, validate_ndk
+from veroscript_mobile_release import verify_lua_mobile_sdk
+from veroscript_products import MOBILE_TARGETS, NATIVE_TARGETS
 from veroscript_release import (
 	archive_entries, archive_tree, binary_prefix, digest, host_target, native_identity, source_native_version,
 )
@@ -192,14 +195,176 @@ def resolve_program(name: str) -> Path:
 	return Path(shutil.which(name) or name).resolve(strict=True)
 
 
+def resolve_mobile_interop(interop_path: Path, destination: Path, version: str, target: str) -> tuple[Path, str]:
+	expected_name = f'VeroScriptInteropMobileSDK-{version}-{target}.zip'
+	if interop_path.is_file():
+		if interop_path.name != expected_name:
+			raise ValueError(f'Expected {expected_name}, got: {interop_path.name}')
+		return unpack(interop_path, destination, interop_path.stem), digest(interop_path)
+	if (interop_path / 'release-manifest.json').is_file():
+		return release_input(interop_path, destination, 'Interop', 'sdks', version, target)
+	candidate = interop_path / expected_name
+	if candidate.is_file():
+		return unpack(candidate, destination, candidate.stem), digest(candidate)
+	if (interop_path / 'lib/cmake/VeroScriptInterop/VeroScriptInteropConfig.cmake').is_file():
+		return interop_path.resolve(strict=True), ''
+	raise ValueError(f'Expected {expected_name} or unpacked mobile Interop SDK: {interop_path}')
+
+
+def mobile_slice_cmake_args(
+	target: str,
+	slice_name: str,
+	interop_sdk: Path,
+	lua_source_dir: Path,
+	*,
+	ndk: Path | None = None,
+	generator: str | None = None,
+) -> list[str]:
+	if target not in MOBILE_TARGETS or slice_name not in SLICES[target]:
+		raise ValueError(f'Unsupported mobile Lua target/slice: {target}/{slice_name}')
+	arch, variant = SLICES[target][slice_name]
+	if target == 'android':
+		if ndk is None:
+			raise ValueError('Android mobile Lua builds require --ndk')
+		flags = [
+			'-G', generator or 'Ninja',
+			f'-DCMAKE_TOOLCHAIN_FILE={ndk / "build/cmake/android.toolchain.cmake"}',
+			f'-DCMAKE_ANDROID_NDK={ndk}',
+			'-DCMAKE_SYSTEM_NAME=Android',
+			f'-DANDROID_ABI={arch}',
+			'-DANDROID_PLATFORM=android-26',
+			'-DANDROID_STL=c++_shared',
+		]
+	else:
+		sysroot = 'iphonesimulator' if variant == 'simulator' else 'iphoneos'
+		osx_arch = 'x86_64' if arch == 'x64' else arch
+		flags = [
+			'-G', generator or 'Xcode',
+			'-DCMAKE_SYSTEM_NAME=iOS',
+			f'-DCMAKE_OSX_SYSROOT={sysroot}',
+			f'-DCMAKE_OSX_ARCHITECTURES={osx_arch}',
+			'-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0',
+			'-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO',
+			'-DCMAKE_XCODE_ATTRIBUTE_ENABLE_BITCODE=NO',
+		]
+	flags += [
+		f'-DCMAKE_PREFIX_PATH={interop_sdk}',
+		f'-DCMAKE_FIND_ROOT_PATH={interop_sdk}',
+		'-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY',
+		f'-DVEROSCRIPT_LUA_SOURCE_DIR={lua_source_dir}',
+		'-DVEROSCRIPT_LUA_STATIC=ON',
+		'-DBUILD_TESTING=OFF',
+		'-DCMAKE_BUILD_TYPE=Release',
+		'-DCMAKE_INSTALL_LIBDIR=lib',
+		'-DCMAKE_INSTALL_BINDIR=bin',
+		'-DCMAKE_INSTALL_DATADIR=share',
+	]
+	return flags
+
+
+def find_ndk_strip(ndk: Path) -> Path:
+	candidates = sorted(
+		path for pattern in (
+			'toolchains/llvm/prebuilt/*/bin/llvm-strip.exe',
+			'toolchains/llvm/prebuilt/*/bin/llvm-strip',
+		)
+		for path in ndk.glob(pattern)
+		if path.is_file()
+	)
+	if not candidates:
+		raise ValueError(f'Missing llvm-strip in Android NDK: {ndk}')
+	return candidates[0]
+
+
+def package_mobile(parser: argparse.ArgumentParser, args: argparse.Namespace, version: str) -> None:
+	target = args.mobile
+	if args.runtime is not None:
+		parser.error('--runtime is not used with --mobile')
+	if args.toolchain or args.sysroot or args.dumpbin:
+		parser.error('--toolchain, --sysroot and --dumpbin are desktop cross options; use --ndk for --mobile android')
+	if target == 'android':
+		if args.ndk is None:
+			parser.error('--mobile android requires --ndk')
+		ndk = validate_ndk(args.ndk)
+		strip_tool = find_ndk_strip(ndk)
+	else:
+		if args.ndk is not None:
+			parser.error('--ndk belongs to --mobile android')
+		ndk = None
+		strip_tool = None
+	cmake = resolve_program(args.cmake)
+	stem = f'VeroScriptLuaMobileSDK-{version}-{target}'
+	archive_name = stem + '.zip'
+	output = args.out_root.absolute()
+	guard_tree(output)
+	if any((parent / 'release-index.json').exists() for parent in (output, *output.parents)):
+		raise ValueError('Use a separate staging directory for the Lua artifact')
+	output.mkdir(parents=True, exist_ok=True)
+	artifact = output / archive_name
+	if artifact.exists():
+		raise FileExistsError(artifact)
+	with tempfile.TemporaryDirectory(prefix='lua-mobile-release-', dir=output.parent, ignore_cleanup_errors=True) as directory:
+		work = Path(directory)
+		interop, interop_sha = resolve_mobile_interop(args.interop, work / 'interop', version, target)
+		with tarfile.open(args.lua_source, 'r:gz') as archive:
+			archive.extractall(work, filter='data')
+		lua_src = work / 'lua-5.4.9/src'
+		prefix = work / stem
+		prefix.mkdir(parents=True, exist_ok=True)
+		slices = tuple(SLICES[target])
+		for slice_name in slices:
+			build = work / 'build' / slice_name
+			slice_prefix = prefix / 'slices' / slice_name
+			cmake_args = mobile_slice_cmake_args(
+				target, slice_name, interop, lua_src, ndk=ndk, generator=args.generator,
+			)
+			subprocess.run([cmake, '-S', SOURCE / 'VeroScriptLua', '-B', build, *cmake_args], check=True)
+			subprocess.run([cmake, '--build', build, '--config', 'Release', '--parallel', str(args.jobs)], check=True)
+			subprocess.run([cmake, '--install', build, '--config', 'Release', '--component', 'VeroScriptLua',
+				'--prefix', slice_prefix], check=True)
+			for static_lib in sorted((slice_prefix / 'lib').rglob('*.a')):
+				strip_mobile_debug(static_lib, target, strip_tool)
+		first_slice = prefix / 'slices' / slices[0]
+		shutil.copy2(REPO / 'LICENSE', prefix / 'LICENSE')
+		shutil.copytree(first_slice / 'include', prefix / 'include')
+		cmake_dir = prefix / 'lib/cmake/VeroScriptLua'
+		cmake_dir.mkdir(parents=True, exist_ok=True)
+		(cmake_dir / 'VeroScriptLuaConfig.cmake').write_text(selector('VeroScriptLua', target), encoding='utf-8')
+		shutil.copy2(first_slice / 'lib/cmake/VeroScriptLua/VeroScriptLuaConfigVersion.cmake',
+			cmake_dir / 'VeroScriptLuaConfigVersion.cmake')
+		candidate = work / archive_name
+		archive_tree(prefix, candidate)
+		audit = verify_lua_mobile_sdk(candidate, target, version)
+		artifact.hardlink_to(candidate)
+	print(json.dumps({
+		'artifact': artifact.name,
+		'sha256': digest(artifact),
+		'target': target,
+		'version': version,
+		'interopArchiveSha256': interop_sha,
+		'mobile': True,
+		'slices': list(slices),
+		'archives': audit['archives'],
+		'objects': audit['objects'],
+	}))
+
+
 def cross_options(
 	parser: argparse.ArgumentParser, args: argparse.Namespace, host: str,
 ) -> tuple[str, list[str], tuple[str | Path, ...], Path | None]:
+	if getattr(args, 'ndk', None):
+		parser.error('--ndk requires --mobile android')
 	if (args.toolchain and not (args.cross_windows_arm64 or args.cross_linux_arm64)
 		or args.sysroot and not args.cross_linux_arm64
 		or args.dumpbin and not args.cross_windows_arm64):
 		parser.error('Cross toolchain, sysroot and dumpbin options require the matching cross mode')
 	flags = ['-G', args.generator] if args.generator else []
+	if getattr(args, 'cross_windows_x86', False):
+		if host != 'win-x64':
+			parser.error('--cross-windows-x86 requires an x64 Windows host')
+		if args.generator and 'Visual Studio' not in args.generator:
+			parser.error('--cross-windows-x86 requires a Visual Studio generator (supports -A Win32)')
+		return 'win-x86', [*flags, '-A', 'Win32'], (), None
 	if args.cross_windows_arm64:
 		if host != 'win-x64' or args.generator not in (None, 'Ninja'):
 			parser.error('--cross-windows-arm64 requires an x64 Windows host and the Ninja generator')
@@ -224,8 +389,9 @@ def cross_options(
 
 def main() -> None:
 	parser = argparse.ArgumentParser(description=__doc__)
-	parser.add_argument('--interop', required=True, type=Path, help='Published Interop business version directory')
-	parser.add_argument('--runtime', required=True, type=Path, help='Matching published Runtime business version directory')
+	parser.add_argument('--interop', required=True, type=Path,
+		help='Published Interop business version directory (or VeroScriptInteropMobileSDK zip/dir with --mobile)')
+	parser.add_argument('--runtime', type=Path, help='Matching published Runtime business version directory (desktop only)')
 	parser.add_argument('--lua-source', required=True, type=Path, help='Official lua-5.4.9.tar.gz source archive')
 	parser.add_argument('--out-root', required=True, type=Path, help='Dedicated artifact staging directory')
 	parser.add_argument('--cmake', default='cmake')
@@ -233,12 +399,17 @@ def main() -> None:
 	parser.add_argument('--generator')
 	parser.add_argument('--jobs', type=int, default=1)
 	cross = parser.add_mutually_exclusive_group()
+	cross.add_argument('--mobile', choices=('android', 'ios'),
+		help='Build static PUC Lua 5.4 + VeroScriptLua mobile SDK for all Android or iOS slices')
 	cross.add_argument('--cross-macos-arm64', action='store_true',
 		help='Build the Apple Silicon archive on Intel macOS and verify linkage without execution')
+	cross.add_argument('--cross-windows-x86', action='store_true',
+		help='Build the 32-bit Windows (win-x86) archive on x64 Windows using -A Win32')
 	cross.add_argument('--cross-windows-arm64', action='store_true',
 		help='Use an activated x64-hosted ARM64 MSVC environment and verify the archive without execution')
 	cross.add_argument('--cross-linux-arm64', action='store_true',
 		help='Cross-build on x64 Linux and run the installed smoke under qemu-aarch64 from PATH')
+	parser.add_argument('--ndk', type=Path, help='Pinned Android NDK r28c directory (required for --mobile android)')
 	parser.add_argument('--toolchain', type=Path, help='CMake toolchain file for Windows or Linux ARM64')
 	parser.add_argument('--sysroot', type=Path, help='ARM64 Linux sysroot passed to QEMU')
 	parser.add_argument('--dumpbin', help='Path to dumpbin for Windows ARM64 linkage checks (default: from PATH)')
@@ -247,13 +418,19 @@ def main() -> None:
 		parser.error('--jobs must be positive')
 	if digest(args.lua_source) != LUA_SOURCE_SHA256:
 		raise ValueError('The PUC Lua 5.4.9 input SHA-256 differs from the pinned archive')
+	version = source_native_version(REPO)
+	if args.mobile:
+		package_mobile(parser, args, version)
+		return
+	if args.runtime is None:
+		parser.error('--runtime is required for desktop packaging')
 	host = host_target()
 	target, flags, runner, dumpbin = cross_options(parser, args, host)
 	cross_linked = host != target
-	execution = 'qemu-user' if runner else ('none' if cross_linked else 'native')
+	native_runnable = not cross_linked or (host == 'win-x64' and target == 'win-x86')
+	execution = 'qemu-user' if runner else ('native' if native_runnable else 'none')
 	cmake = resolve_program(args.cmake)
 	ctest = args.ctest or cmake.with_name('ctest' + cmake.suffix)
-	version = source_native_version(REPO)
 	stem = f'VeroScriptLuaSDK-{version}-{target}'
 	archive_name = stem + ('.zip' if target.startswith('win-') else '.tar.gz')
 	output = args.out_root.absolute()

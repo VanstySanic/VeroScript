@@ -16,7 +16,7 @@
 
 连接建立后读取 `path()`。值 `1` 为直连（包括借助 STUN 找到的直连），`2` 为中继，`0` 为未知。恢复连接及处理发送容量见 [P2P 指南](../../../../../../VeroScriptP2P/Resources/Docs/User/zh-CN/index.md)。
 
-P2P 和 DataChannel 是桌面端模块包。原生模块与 SDK 消费测试已在 Windows x64、WoW64 下的 Windows x86、WSL 中的 AlmaLinux 9.6 x64 和 macOS x64（Intel）实际运行。Windows x64 和 x86 的候选包还通过了安装、CLI 和 LSP 检查。Windows ARM64 已通过交叉构建、SDK 链接和归档检查。Windows ARM64、Apple Silicon 和其余桌面架构的设备运行仍待验证。STUN 与 TURN 测试使用本地服务，公网 NAT 部署尚未验证。 这些结果仅适用于实际测试过的构建。
+P2P 和 DataChannel 默认作为桌面端模块包发布，0.6.1 另提供可选的 Android 与 iOS 移动 SDK（见下文）。原生模块与 SDK 消费测试已在 Windows x64、WoW64 下的 Windows x86、WSL 中的 AlmaLinux 9.6 x64 和 macOS x64（Intel）实际运行。Windows x64 和 x86 的候选包还通过了安装、CLI 和 LSP 检查。Windows ARM64 已通过交叉构建、SDK 链接和归档检查。Windows ARM64、Apple Silicon 和其余桌面架构的设备运行仍待验证。STUN 与 TURN 测试使用本地服务，公网 NAT 部署尚未验证。 这些结果仅适用于实际测试过的构建。
 
 <a id="cpp-sdk"></a>
 
@@ -49,6 +49,10 @@ int main()
 ```
 
 CMake 目标会带入 P2P SDK 依赖。部署时应确保进程能加载已安装的 DataChannel 共享库及其运行时依赖。宿主需要加载脚本绑定时，再使用相应的绑定组件。
+
+## 移动端可选 SDK 支持（0.6.1）
+
+DataChannel 现亦提供正式的 Android 与 iOS 可选移动 SDK（`MOBILE-01`，在基础移动 SDK 中默认关闭），包含 Android 16 KiB 页对齐 ABI 与 iOS 真机/模拟器切片。
 
 <!-- docs-navigation -->
 

@@ -33,6 +33,11 @@
 		<p><a href="https://github.com/VanstySanic/VeroScript">VeroScript project repository</a></p>
 	]]></description>
 	<change-notes><![CDATA[
+		<h3>0.6.1</h3>
+		<ul>
+			<li>Align the plugin, language services and Runtime verification with VeroScript 0.6.1 (<code>TOOL-05</code>, <code>L10N-02</code>).</li>
+			<li>Integrate with Runtime 0.6.1 LSP/DAP tooling, diagnostics and synchronized release workflows.</li>
+		</ul>
 		<h3>0.5.1</h3>
 		<ul>
 			<li>Align the lexer, language services and Runtime verification with VeroScript 0.5.1 (<code>typedef Type Alias;</code>, generic type aliases, two-level <code>const</code>, <code>null</code>, explicit <code>handle</code>/<code>shared</code> construction, and enum member/parameter annotations).</li>

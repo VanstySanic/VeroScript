@@ -223,6 +223,17 @@ veroscript --cli-module ./my-cli-module.dll --my-option=value my-command arg
 veroscript --cli-module ./my-cli-module.dll my-command --help
 ```
 
+## 병렬 컴파일 및 디스크 증분 캐시 (`CORE-09`, `CORE-11`)
+
+이 옵션들은 패키지가 아닌 소스 파일에 대한 `--check` 실행 시 적용됩니다.
+
+- `--compile-threads <n>`: 멀티코어 컴파일 병렬 스레드 수를 제어합니다(기본 `<= min(75% cores, 8)`, `<= 1` 또는 WebAssembly는 오버헤드 없는 단일 스레드 경로). 단일/병렬 실행 모두 바이트코드와 진단 순서가 100% 결정론적으로 동일합니다.
+- `--incremental-cache <dir>`: 프로세스 간 재사용(예: `veroscript --check --incremental-cache <dir> main.vs`)을 위한 로컬 `VSIC v1` 디스크 캐시(`mod_<sha256_24>.vsic`, 기본 64 MiB·수정 시각 기준 축출·원자적 임시 파일 이름 변경 쓰기)를 활성화합니다. 계약 불일치·손상·`Cacheable = false` 프로세서·경고·쓰기 불가 시 조용히 메모리 내 컴파일로 폴백하며 `VSBC`, `.vsapp`/`.vslib`, C Interop ABI `0x102`는 변경하지 않습니다.
+
+```sh
+veroscript --check --compile-threads 4 --incremental-cache /absolute/vsic-cache main.vs
+```
+
 <!-- docs-navigation -->
 
 ---

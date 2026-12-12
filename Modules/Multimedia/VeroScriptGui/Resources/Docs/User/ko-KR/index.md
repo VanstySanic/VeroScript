@@ -15,12 +15,14 @@ Gui는 위젯 트리, 빌더, 속성, 이벤트와 ML/CSS를 제공합니다. Rm
 
 자동 선택, 명시 선택 및 비활성화의 공통 규칙은 다음을 참조하세요: [서비스 백엔드 선택](../../../../../../../VeroScript/Resources/Docs/User/ko-KR/introduction.md#backend-selection).
 
-## 데스크톱 상호작용, 기본 컨트롤 및 Unicode 17.0.0 텍스트 편집 (0.5.1)
+## 데스크톱 상호작용, 컨트롤, 다중 창 및 확장성 (0.6.1)
 
-- **파일 드롭 및 네이티브 파일 대화상자**: Platform / SDL3 / GUI에서 다중 파일 드롭(선택적 논리 좌표, 모달 범위 준수)과 비동기 열기/저장/폴더 선택 네이티브 대화상자를 지원합니다.
-- **기본 키보드 및 다중 선택**: 창 내 명령 및 단축키, 컨텍스트 메뉴, 폼 레이블 및 로컬 `TabIndex`, 모달 `Dialog` 초기 포커스 및 기본/취소 동작, `ListView`/`TableView`/`TreeView` 가상화 다중 선택 모델을 추가했습니다.
-- **Unicode 17.0.0 UAX #29 확장 자소 클러스터 편집**: `TextBox`/`TextArea` 편집과 커서 이동이 SheenBidi 3.0.0과 일치하는 Unicode 17.0.0 확장 자소 클러스터 경계를 사용합니다.
-- **원자적 리소스 스냅샷 전환**: `FContext::SwitchResourceSnapshot`이 사전 검증과 실패 시 롤백을 포함한 원자적 전환을 제공합니다.
+- **파일 드롭, 비동기 파일 대화상자 및 데스크톱 서비스**: Platform / SDL3 / GUI에서 다중 파일 `DropFiles`(선택적 논리 좌표, 창 폴백, 모달 범위, 텍스트 드롭 분리), 공급자 세대/창/종류/`requestId` 라우팅을 지원하는 비동기 네이티브 파일 대화상자(`Context::ShowFileDialog`, `FileDialogOptions`, `FileDialogResult`), 그리고 `Context` 데스크톱 서비스 연동(형식 지정 클립보드, 창 상태, 디스플레이 배율, 시스템 테마, 모션 감소/고대비, 로컬 파일 열기/표시/인쇄, 트레이, 네이티브 메뉴 바, 알림, 외부 파일 드래그)을 지원합니다.
+- **명령, 포커스, 컨트롤 및 검증된 다중 선택**: 창 내 명령 및 단축키(키 소비, IME, 만료된 약한 스코프, 모달 범위 준수), 우클릭/키보드 컨텍스트 메뉴, `label-for`, 로컬 `tab-index`, 모달 `initial-focus`/`default-action`/`cancel-action`, `ListView`/`TableView`/`TreeView`에서 검증된 가상화 다중 선택(`SelectionMode`, `SelectedKeys`, `SelectedKeysChanged`, 단일 선택 `SelectedKey` 호환 유지), 애니메이션 `OnComplete`(`Completed`/`Cancelled`/`Replaced`), 3상태 `CheckBox`, 불확정 `ProgressBar`, 검색 가능 `ComboBox`, `FormField`, 키보드 포커스 `ToolTip`(`OpenOnFocus`), `ResolveDescription`.
+- **테이블, 가상화, 반응형 그리드, 제스처 및 워크벤치 컨트롤**: `TableView` 열 크기 조절/재정렬/인라인 셀 편집/형식 기반 정렬·필터·그룹화 및 고정 열, 가변 높이 가상 행, `TreeView` 가상화(`SetVirtualTree`), 선언적 ML `bind:items`/`item-template`/`row-height`/`overscan`, 반응형 폼 `Grid`(`FGridTrack`, `FGridBreakpoint`, `ColumnSpan`/`RowSpan`), 2D `Transform` 애니메이션과 역변환 히트 테스트, `ImagePreview` 터치 핀치/회전(`PinchGesture`), 선언적 VSWCSS `transition`, `DatePicker`/`TimePicker`/`ColorPicker`/`RichText`, `ToolBar`/`StatusBar`/`DockPanel`/`DockWorkspace`(`SerializeLayout`/`RestoreLayout`).
+- **다중 창, DnD, 접근성, 도구, 외부 CSS 및 확장**: 다중 창 `Gui::FApplication`, 창 내 포인터/키보드 DnD(`FInWindowDragDropSession`)와 창 간 패널 이동(`FCrossWindowPanelMigrator`), 접근성 시맨틱 스냅샷(`CaptureAccessibilitySnapshot`) 및 Win64 UIA 브리지(`FWin32UiaBridge`), `gui-preview --inspect` 및 JetBrains GUI 동기화, 결정론적 녹화/재생(`FGuiRecorder`/`FGuiReplayer`), 스크립트 재컴파일 없는 외부 `.vswcss` 핫 리로드와 원자적 스냅샷 전환(`SwitchResourceSnapshot` / `SwitchResourceSnapshotAtomic`), 동적 `vs-gui-*` 확장 브리지(`VeroScriptGuiExtensionBridge.h`), 공유 외부 텍스처 그리기(`FExternalTextureSurface`, `FPaintContext::DrawTexture`)와 `FContext::SetWakeupCallback`, 그리고 Unicode 17.0.0 UAX #29 O(1) 자소 편집.
+
+- **선택적 GUI 확장 모듈 (`vs-gui-media`, `vs-gui-cef`, `vs-gui-webview`)**: 동적 `vs-gui-*` 확장 브리지 위에 독립 패키지로 설치되며(CMake 기본값 `OFF`, 기본 GUI 빌드에 영향 없음), `vs-gui-media`(`VeroScriptGuiMedia`, `VeroScriptMedia` + `VeroScriptMediaGStreamer` 연동)는 미디어 재생 위젯을, `vs-gui-cef`(`VeroScriptGuiCEF`, `VeroScriptCEF` 연동)는 공유 외부 텍스처 렌더링 및 JS 브리지 기반 오프스크린 Chromium을, `vs-gui-webview`(`VeroScriptGuiWebView`, `VeroScriptWebView` + `VeroScriptWebViewBackend` 연동)는 네이티브 OS 웹뷰(Windows WebView2, macOS WKWebView, Linux WebKitGTK)를 제공합니다.
 
 <!-- docs-navigation -->
 

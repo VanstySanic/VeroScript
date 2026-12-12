@@ -1145,6 +1145,7 @@ namespace VeroScript
 			return false;
 		}
 
+		const FNativeTypeArgumentScope NativeArguments(*this, ConcreteTypes, InterfaceDecl.ModulePath);
 		if (!CheckTypeParamBounds(
 		        TemplateParameterNames(InterfaceDecl),
 		        InterfaceDecl.Bounds,

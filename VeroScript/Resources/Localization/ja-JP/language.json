@@ -207,7 +207,7 @@
   "diag.expected_type_name": "期待される型名",
   "diag.expected_type_parameter_in_where_clause": "「where」句の型パラメータが予期されています",
   "diag.expects_a_format_string": "{0} には format 文字列が必要です",
-  "diag.expects_channel_t": "{0} はチャネル<T>を予期します",
+  "diag.expects_channel_t": "{0} は channel<T> を予期します",
   "diag.expects_numeric_argument": "{0} には数値引数が必要です",
   "diag.expects_numeric_arguments": "{0} は数値引数を必要とします",
   "diag.expects_numeric_or_bool_argument": "{0} には数値またはブール値の引数が必要です",
@@ -314,7 +314,7 @@
   "diag.len_expects_string_wstring_or_array": "len には文字列、wstring、または配列が必要です",
   "diag.local_variable_requires_an_initializer": "ローカル変数は宣言時に初期化する必要があります",
   "diag.local_slot_overflow": "ローカルスロットのオーバーフロー",
-  "diag.logical_not_requires_bool_operand": "論理演算にはブールオペランドは必要ありません",
+  "diag.logical_not_requires_bool_operand": "論理否定演算子 (!) には bool オペランドが必要です",
   "diag.logical_operators_require_bool_operands": "論理演算子にはブールオペランドが必要です",
   "diag.main_parameter_must_be_string": "main パラメーターは string[] である必要があります",
   "diag.map_constructor_expects_no_arguments": "マップ コンストラクターは引数を必要としません",
@@ -809,5 +809,13 @@
   "diag.lambda_capture_value_type": "Lambda キャプチャには値型が必要です: {0}",
   "diag.lambda_capture_not_transferable": "タスクのキャプチャを転送できません: {0}",
   "diag.local_static_requires_value": "static には参照でないローカル変数が必要です",
-  "diag.local_static_self_initialization": "ローカル static は初期化完了前に自身へアクセスできません: {0}"
+  "diag.local_static_self_initialization": "ローカル static は初期化完了前に自身へアクセスできません: {0}",
+  "diag.use_of_unassigned_local_variable": "未代入のローカル変数 '{0}' が使用されています",
+  "diag.parser_legacy_typedef_syntax_removed": "従来の 'typedef Alias = Type;' 構文は削除されました。'typedef Type Alias;' または 'using Alias = Type;' を使用してください",
+  "diag.parser_expected_target_type_after_typedef": "typedef の後にターゲット型が必要です",
+  "diag.parser_expected_type_alias_name_after_target_type_in_typedef": "typedef 宣言のターゲット型の後に型エイリアス名が必要です",
+  "diag.parser_generic_parameters_for_type_alias_require_template_header": "型エイリアスのジェネリック パラメーターは先頭の 'template<...>' ヘッダーに記述する必要があります",
+  "diag.parser_readonly_type_removed": "readonly<T> は VeroScript 0.5.1 で削除されました。代わりに 'const C'、'const S'、または 'weak<const C>' を使用してください",
+  "diag.compiler_explicit_handle_construction_required": "handle<T>/shared<T> への暗黙的およびキャストによるラップは削除されました。shared<T>(value) または handle<T>(value) で明示的に構築してください",
+  "diag.compiler_value_type_method_binding_requires_handle": "値型のメソッド バインドには shared<T> または handle<T> が必要です"
 }

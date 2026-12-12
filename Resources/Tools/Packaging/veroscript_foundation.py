@@ -17,11 +17,34 @@ import tempfile
 import tarfile
 import zipfile
 
-from veroscript_products import FOUNDATION_BUSINESSES, FOUNDATION_PACKAGE_NAMES, FOUNDATION_MODULE_DIRECTORIES, clean_functional_payload, verify_module_payload
+from veroscript_products import (ALL_FOUNDATION_BUSINESSES, ALL_FOUNDATION_MODULE_DIRECTORIES,
+	ALL_FOUNDATION_PACKAGE_NAMES, FOUNDATION_BUSINESSES, FOUNDATION_MODULE_DIRECTORIES,
+	FOUNDATION_PACKAGE_NAMES, MEDIA_BROWSER_BUSINESSES, clean_functional_payload, verify_module_payload)
 from veroscript_cmake_exports import sdk_package_version
 from veroscript_cpp_host import CPP_HOST_HEADER
 from veroscript_native_symbols import strip_linux_debug, strip_linux_tree
 from veroscript_release import TARGETS, archive_tree, binary_prefix, core_public_abi, digest, native_identity, scratch_directory, verify_windows_runtime, version
+
+
+UNICODE_DATA_NOTICES = (
+	'licenses/Unicode/LICENSE.Unicode-3.0.txt',
+	'licenses/Unicode/NOTICE.Unicode-17.0.0.txt',
+)
+
+
+def verify_unicode_notices(entries, *, label: str = '') -> None:
+	"""Verify that Unicode 17.0.0 UCD / Unicode-3.0 notices are present and non-empty."""
+	suffix = f' ({label})' if label else ''
+	for path in UNICODE_DATA_NOTICES:
+		data = entries.get(path, (b'', 0))[0]
+		if not data or not data.strip():
+			raise ValueError(f'Missing Unicode 17 UCD / Unicode-3.0 license notice{suffix}: {path}')
+	license_text = entries['licenses/Unicode/LICENSE.Unicode-3.0.txt'][0].decode('utf-8-sig', errors='replace')
+	notice_text = entries['licenses/Unicode/NOTICE.Unicode-17.0.0.txt'][0].decode('utf-8-sig', errors='replace')
+	if 'UNICODE LICENSE V3' not in license_text or 'Unicode, Inc.' not in license_text:
+		raise ValueError(f'Invalid Unicode-3.0 license text{suffix}')
+	if '17.0.0' not in notice_text or 'Unicode-3.0' not in notice_text:
+		raise ValueError(f'Invalid Unicode 17.0.0 UCD notice text{suffix}')
 
 
 def archive_digests(path):
@@ -51,9 +74,13 @@ def archive_digests(path):
 
 
 def foundation_dependencies(business, settings, bindings, *, windows=False):
-	if business in {'Gui', 'RmlUi', 'Stb', 'FontBackend'}:
+	if business in {'Gui', 'RmlUi', 'Stb', 'FontBackend', 'MediaGStreamer', 'WebViewBackend', 'GuiMedia', 'GuiCEF', 'GuiWebView'}:
 		return {'Gui': ['Platform', 'Graphics', 'Image', 'Font'], 'RmlUi': ['Gui'],
-				'Stb': ['Image'], 'FontBackend': ['Font']}[business]
+				'Stb': ['Image'], 'FontBackend': ['Font'],
+				'MediaGStreamer': ['Media'], 'WebViewBackend': ['WebView'],
+				'GuiMedia': ['Gui', 'Media', 'Graphics'],
+				'GuiCEF': ['Gui', 'CEF', 'Graphics'],
+				'GuiWebView': ['Gui', 'WebView']}[business]
 	if business == 'Graphics' and bindings:
 		return ['Platform']
 	if business == 'Sdl3':
@@ -105,6 +132,31 @@ def native_extension_contract(library, target, public_abi, implementation, packa
 			_ctypes.dlclose(backend._handle)
 
 
+MEDIA_BROWSER_BUILD_OPTIONS = {
+	'Media': 'VEROSCRIPT_BUILD_MEDIA',
+	'MediaGStreamer': 'VEROSCRIPT_BUILD_MEDIA_GSTREAMER',
+	'CEF': 'VEROSCRIPT_BUILD_CEF',
+	'WebView': 'VEROSCRIPT_BUILD_WEBVIEW',
+	'WebViewBackend': 'VEROSCRIPT_BUILD_WEBVIEW_BACKEND',
+	'GuiMedia': 'VEROSCRIPT_BUILD_GUI_MEDIA',
+	'GuiCEF': 'VEROSCRIPT_BUILD_GUI_CEF',
+	'GuiWebView': 'VEROSCRIPT_BUILD_GUI_WEBVIEW',
+}
+
+
+def expand_optional_media_browser_businesses(selected) -> list[str]:
+	"""Expand selected optional 0.6.1 media/browser businesses to include transitive optional base modules."""
+	expanded = {b for b in (selected or ()) if b in MEDIA_BROWSER_BUSINESSES}
+	pending = list(expanded)
+	while pending:
+		business = pending.pop()
+		for dep in foundation_dependencies(business, {}, False):
+			if dep in MEDIA_BROWSER_BUSINESSES and dep not in expanded:
+				expanded.add(dep)
+				pending.append(dep)
+	return [b for b in MEDIA_BROWSER_BUSINESSES if b in expanded]
+
+
 def foundation_selection(selected, builds, bindings, target):
 	from veroscript_modules import build_cache
 	selected = set(selected)
@@ -115,15 +167,23 @@ def foundation_selection(selected, builds, bindings, target):
 		dependencies = set(foundation_dependencies(business, settings, bindings, windows=target.startswith('win-'))) - selected
 		selected.update(dependencies)
 		pending.extend(dependencies)
-	return [name for name in FOUNDATION_BUSINESSES if name in selected]
+	return [name for name in ALL_FOUNDATION_BUSINESSES if name in selected]
 
 
 def foundation_script_targets(business):
-	if business == 'Sdl3':
+	if business == 'Sdl3' or business in MEDIA_BROWSER_BUSINESSES:
 		return []
 	if business == 'Gui':
 		return ['GuiScript', 'GuiToolsModule']
 	return [business + ('Module' if business in {'Stb', 'FontBackend', 'RmlUi'} else 'Bindings')]
+
+
+def foundation_extra_targets(business):
+	if business in {'GuiMedia', 'GuiCEF', 'GuiWebView'}:
+		return [business + 'Module']
+	if business == 'CEF':
+		return ['CefHelper']
+	return []
 
 
 def cpp_contract(repo, info, sdk, target, core, *, objcopy='objcopy'):
@@ -251,15 +311,18 @@ def assemble_foundation(repo, builds, destination, versions, target, selected, *
 				raise ValueError('Missing foundation target: ' + business)
 			if business == 'Sdl3' and not enabled(settings.get('SDL_SHARED', 'OFF')):
 				raise ValueError('Official desktop SDL3 packages require SDL_SHARED=ON for one shared runtime')
-			script = bindings and business != 'Sdl3'
+			script = bindings and business != 'Sdl3' and business not in MEDIA_BROWSER_BUSINESSES
 			if script and any(name not in info for name in foundation_script_targets(business)):
 				raise ValueError('Script SDK requested from a native-only foundation build')
-			name = f'{FOUNDATION_PACKAGE_NAMES[business]}-{versions[business]}-{target}'
+			name = f'{ALL_FOUNDATION_PACKAGE_NAMES[business]}-{versions[business]}-{target}'
 			package = Path(temporary) / name
 			cmake = settings.get('CMAKE_COMMAND', 'cmake')
 			for component in [('GuiNative' if business == 'Gui' else business)] + ([business + 'Bindings'] if script else []):
 				subprocess.run([cmake, '--install', str(build), '--config', 'Release', '--component',
 								'VeroScript' + component, '--prefix', str(package)], check=True)
+			if business in MEDIA_BROWSER_BUSINESSES and not (package / 'LICENSE').is_file():
+				import shutil
+				shutil.copy2(repo / 'LICENSE', package / 'LICENSE')
 			clean_functional_payload(package)
 			for config_file in package.rglob('*.cmake'):
 				text = config_file.read_text(encoding='utf-8-sig').replace('\\', '/').casefold()
@@ -275,7 +338,7 @@ def assemble_foundation(repo, builds, destination, versions, target, selected, *
 				from veroscript_native_symbols import strip_macos_tree
 				strip_macos_tree(package, settings.get('CMAKE_STRIP','strip'))
 			dependencies = foundation_dependencies(business, settings, bindings, windows=target.startswith('win-'))
-			meta = {'schemaVersion': 1, 'business': business, 'name': FOUNDATION_PACKAGE_NAMES[business],
+			meta = {'schemaVersion': 1, 'business': business, 'name': ALL_FOUNDATION_PACKAGE_NAMES[business],
 					'version': versions[business], 'target': target,
 					'profile': 'native-script-sdk' if script else 'native-data-sdk',
 					'dependencies': {key: metadata[key]['version'] for key in dependencies},
@@ -366,12 +429,14 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 	except (KeyError, ValueError) as error:
 		raise ValueError('Missing/invalid foundation module manifest') from error
 	if (not isinstance(meta, dict) or meta.get('schemaVersion') != 1 or meta.get('business') != business or
-			meta.get('name') != FOUNDATION_PACKAGE_NAMES[business] or meta.get('version') != package_version or
+			meta.get('name') != ALL_FOUNDATION_PACKAGE_NAMES[business] or meta.get('version') != package_version or
 			meta.get('target') != target or meta.get('profile') not in {'native-data-sdk', 'native-script-sdk'} or
 			not re.fullmatch('[0-9a-f]{64}', meta.get('payloadId', ''))):
 		raise ValueError('Foundation module identity mismatch')
 	dependencies, pins = meta.get('dependencies'), meta.get('dependencyBuildIds')
 	script = meta['profile'] == 'native-script-sdk'
+	if business in MEDIA_BROWSER_BUSINESSES and script:
+		raise ValueError('Media/browser foundation modules use native-data-sdk profile')
 	expected = {'CoreSDK'} if script else set()
 	expected.update(foundation_dependencies(business, {}, script))
 	if business == 'Gui' and script:
@@ -415,15 +480,25 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 			raise ValueError('Foundation payload checksum mismatch: ' + path)
 	exports = ('lib/cmake/VeroScriptVisual/VeroScriptVisual' + business if business in {'Platform', 'Graphics', 'Audio', 'Sdl3'}
 			   else cmake + base)
+	include_dir = f'include/{base}/' if business in MEDIA_BROWSER_BUSINESSES else 'include/VeroScriptVisual/'
 	headers = {'Platform': ['VeroScriptPlatformApi.h'], 'Graphics': ['VeroScriptGraphics.h', 'VeroScriptGraphics2D.h'],
 			   'Audio': ['VeroScriptAudio.h'], 'Sdl3': ['VeroScriptSdl3.h', 'VeroScriptSdl3Module.h'],
 			   'Image': ['VeroScriptImage.h'], 'Font': ['VeroScriptFont.h', 'VeroScriptFontLayout.h'],
 			   'Stb': ['VeroScriptStb.h'], 'FontBackend': ['VeroScriptFontBackend.h'],
 			   'Gui': ['VeroScriptGuiVersion.h', 'VeroScriptGuiWidget.h', 'VeroScriptGuiContext.h', 'VeroScriptGuiApplication.h'],
-			   'RmlUi': ['VeroScriptRmlUi.h']}[business]
+			   'RmlUi': ['VeroScriptRmlUi.h'],
+			   'Media': ['VeroScriptMedia.h'], 'MediaGStreamer': ['VeroScriptMediaGStreamer.h'],
+			   'CEF': ['VeroScriptCef.h'], 'WebView': ['VeroScriptWebView.h'],
+			   'WebViewBackend': ['VeroScriptWebViewBackend.h'],
+			   'GuiMedia': ['VeroScriptGuiMedia.h'], 'GuiCEF': ['VeroScriptGuiCef.h'],
+			   'GuiWebView': ['VeroScriptGuiWebView.h']}[business]
 	required = ['LICENSE', cmake + base + 'Config.cmake', cmake + base + 'ConfigVersion.cmake',
 				cmake + base + 'Release.cmake', exports + 'Targets.cmake']
-	required += ['include/VeroScriptVisual/' + header for header in headers]
+	required += [include_dir + header for header in headers]
+	if business in {'GuiMedia', 'GuiCEF', 'GuiWebView'}:
+		module = base + 'Module'
+		required += ['bin/' + module + '.dll' if system == 'windows' else
+					 'lib/lib' + module + ('.dylib' if system == 'macos' else '.so')]
 	if business != 'Sdl3':
 		required.append('lib/' + (base + '.lib' if system == 'windows' else 'lib' + base + '.a'))
 		if script and business not in {'Gui', 'Stb', 'FontBackend', 'RmlUi'}:
@@ -457,7 +532,7 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 	if business == 'Stb':
 		required += ['licenses/stb/LICENSE', 'licenses/stb/stb.version.json']
 	if business == 'Font':
-		required += ['licenses/Fonts/LICENSE.Lato.txt']
+		required += ['licenses/Fonts/LICENSE.Lato.txt', *UNICODE_DATA_NOTICES]
 	if business == 'FontBackend':
 		required += ['licenses/FreeType/FTL.TXT', 'licenses/FreeType/LICENSE.TXT', 'licenses/FreeType/FreeType.version.json',
 					 'licenses/HarfBuzz/COPYING', 'licenses/HarfBuzz/HarfBuzz.version.json',
@@ -470,11 +545,14 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 	if business == 'RmlUi':
 		required += ['licenses/RmlUi/LICENSE.txt', 'licenses/RmlUi/RmlUi.version.json', 'licenses/RmlUi/NOTICES.md',
 					 'licenses/RmlUi/LICENSE.Containers.txt', 'licenses/RmlUi/LICENSE.Debugger.txt',
+					 *UNICODE_DATA_NOTICES,
 					 'lib/cmake/RmlUi/RmlUiConfig.cmake', 'lib/cmake/RmlUi/RmlUiTargets.cmake',
 					 'lib/' + ('rmlui.lib' if system == 'windows' else 'librmlui.a')]
 	for path in required:
 		if not entries.get(path, (b'', 0))[0]:
 			raise ValueError('Missing foundation module payload: ' + path)
+	if business in {'Font', 'RmlUi'}:
+		verify_unicode_notices(entries, label=business + ' SDK')
 	version_export = entries[cmake + base + 'ConfigVersion.cmake'][0].decode('utf-8-sig')
 	if sdk_package_version(version_export, 'PACKAGE_VERSION') != package_version:
 		raise ValueError('Foundation SDK version does not match package version: ' + business)
@@ -489,14 +567,15 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 		if data.startswith((b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa\xcf')) and native_identity(data[:4096]) != (system, architecture):
 			raise ValueError('Foundation native target mismatch: ' + path)
 		if path.startswith('lib/'):
-			library = re.fullmatch(r'(?:lib)?VeroScript(Platform|Graphics|Audio|Image|Font|Gui|RmlUi|Stb|FontBackend)(?:Bindings|Script)?\.(?:a|lib)',
-								   PurePosixPath(path).name)
+			library = re.fullmatch(
+				r'(?:lib)?VeroScript(Platform|Graphics|Audio|Image|Font|Gui|RmlUi|Stb|FontBackend|MediaGStreamer|Media|CEF|WebViewBackend|WebView|GuiMedia|GuiCEF|GuiWebView)(?:Bindings|Script)?\.(?:a|lib)',
+				PurePosixPath(path).name)
 			if library and library.group(1) != business:
 				raise ValueError('Foundation package contains another business library: ' + path)
 	if system == 'windows':
 		verify_windows_runtime(entries, (system, architecture))
 	if repo:
-		public = repo / FOUNDATION_MODULE_DIRECTORIES[business] / 'Public'
+		public = repo / ALL_FOUNDATION_MODULE_DIRECTORIES[business] / 'Public'
 		for header in public.glob('*.h'):
 			if header.name.endswith('Bindings.h') and not script:
 				continue
@@ -505,7 +584,7 @@ def verify_foundation_entries(entries, business, package_version, target, repo=N
 					'VeroScriptGuiLocalization.h', 'VeroScriptGuiTools.h', 'VeroScriptGuiServices.h',
 					'VeroScriptGuiCommandLine.h', 'VeroScriptGuiModule.h'}:
 				continue
-			relative = 'include/VeroScriptVisual/' + header.name
+			relative = include_dir + header.name
 			if entries.get(relative, (b'', 0))[0] != header.read_bytes():
 				raise ValueError('Stale foundation public header: ' + relative)
 	return meta

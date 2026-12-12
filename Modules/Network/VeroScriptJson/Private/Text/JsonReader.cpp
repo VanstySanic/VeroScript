@@ -282,6 +282,11 @@ namespace VeroScript::Json
 				{
 					Fail(EError::State, "Unknown duplicate-key policy");
 				}
+				if (S.Options.DuplicateKeys == EDuplicateKeys::KeepFirst ||
+					S.Options.DuplicateKeys == EDuplicateKeys::KeepLast)
+				{
+					Fail(EError::State, "KeepFirst and KeepLast are DOM-only duplicate-key policies");
+				}
 				if (!CheckWork(Work, 0))
 				{
 					Fail(EError::Cancelled, "Parsing cancelled");
@@ -318,6 +323,15 @@ namespace VeroScript::Json
 						S.Bom = (S.Bom + 1) % 3;
 						continue;
 					}
+					auto AppendTokenByte = [&](unsigned char Byte)
+					{
+						if (S.Token.size() >= S.Options.Limits.TokenBytes ||
+							(S.TokenKind == 1 && S.Token.size() >= S.Options.Limits.NumberBytes))
+						{
+							Fail(EError::Limit, "Token limit exceeded");
+						}
+						S.Token.push_back(static_cast<char>(Byte));
+					};
 					if (S.TokenKind)
 					{
 						if (S.TokenKind <= 2)
@@ -332,12 +346,7 @@ namespace VeroScript::Json
 								return;
 							}
 						}
-						if (S.Token.size() >= S.Options.Limits.TokenBytes ||
-							(S.TokenKind == 1 && S.Token.size() >= S.Options.Limits.NumberBytes))
-						{
-							Fail(EError::Limit, "Token limit exceeded");
-						}
-						S.Token += static_cast<char>(C);
+						AppendTokenByte(C);
 						Consume();
 						if (S.TokenKind >= 3)
 						{
@@ -427,7 +436,8 @@ namespace VeroScript::Json
 					{
 						Fail(EError::Syntax, "Expected JSON value");
 					}
-					S.Token.assign(1, static_cast<char>(C));
+					S.Token.clear();
+					AppendTokenByte(C);
 					S.bEscape = false;
 					Consume();
 				}
@@ -567,7 +577,13 @@ namespace VeroScript::Json
 						}
 					}
 				};
-				FReader Reader(Options);
+				FParseOptions ReaderOptions = Options;
+				if (ReaderOptions.DuplicateKeys == EDuplicateKeys::KeepFirst ||
+					ReaderOptions.DuplicateKeys == EDuplicateKeys::KeepLast)
+				{
+					ReaderOptions.DuplicateKeys = EDuplicateKeys::ReportAll;
+				}
+				FReader Reader(std::move(ReaderOptions));
 				std::size_t Offset = 0;
 				for (;;)
 				{

@@ -14,37 +14,26 @@
 
 namespace VeroScript::Gui
 {
-	bool FContext::ReplaceStyleSheet(const std::uint64_t Scope, const std::string_view SourceIdentity,
-	    std::shared_ptr<const FStyleSheet> Replacement, std::string& Error)
+	bool FContext::FindStyleSheetSlot(const std::vector<std::shared_ptr<FWidget>>& Widgets, const std::uint64_t Scope,
+	    const std::string_view SourceIdentity, FStyleSheetSlot& Slot, std::string& Error) const
 	{
-		const auto KeepAlive = weak_from_this().lock();
-		if (!Check(Error)) return false;
-		if (!Scope || SourceIdentity.empty() || !Replacement || Replacement->Data->Source.Identity != SourceIdentity)
-		{
-			Error = "gui.invalid_style_scope: replacement requires the attached scope and source identity";
-			return false;
-		}
-		std::vector<std::shared_ptr<FWidget>> Widgets;
-		if (!Gather(Widgets, Error)) return false;
-		std::shared_ptr<const FStyleSheet>* Attached = nullptr;
-		std::shared_ptr<const FStyleSheetData>* Scoped = nullptr;
-		FMarkupRuntime* Markup = nullptr;
+		Slot = {};
 		for (const auto& Widget : Widgets)
 		{
 			if (const auto Found = Widget->StyleSheets.find(Scope); Found != Widget->StyleSheets.end())
 			{
 				for (auto& Sheet : Found->second)
 				{
-					if (Sheet->Data->Source.Identity != SourceIdentity)
+					if (!Sheet || !Sheet->Data || Sheet->Data->Source.Identity != SourceIdentity)
 					{
 						continue;
 					}
-					if (Attached || Scoped)
+					if (Slot.Attached || Slot.Scoped)
 					{
 						Error = "gui.invalid_style_scope: ambiguous attached stylesheet";
 						return false;
 					}
-					Attached = &Sheet;
+					Slot.Attached = &Sheet;
 				}
 			}
 			if (!Widget->Markup)
@@ -59,26 +48,44 @@ namespace VeroScript::Gui
 				}
 				for (auto& Sheet : Definition->Styles)
 				{
-					if (Sheet->Source.Identity != SourceIdentity)
+					if (!Sheet || Sheet->Source.Identity != SourceIdentity)
 					{
 						continue;
 					}
-					if (Attached || Scoped)
+					if (Slot.Attached || Slot.Scoped)
 					{
 						Error = "gui.invalid_style_scope: ambiguous attached stylesheet";
 						return false;
 					}
-					Scoped = &Sheet;
-					Markup = Widget->Markup.get();
+					Slot.Scoped = &Sheet;
+					Slot.Markup = Widget->Markup.get();
 				}
 			}
 		}
-		if (!Attached && !Scoped)
+		if (!Slot.Attached && !Slot.Scoped)
 		{
 			Error = "gui.invalid_style_scope: stylesheet is not attached in this scope";
 			return false;
 		}
-		const auto ValidateReplacement = [&](auto& Slot, auto Candidate)
+		return true;
+	}
+
+	bool FContext::ReplaceStyleSheet(const std::uint64_t Scope, const std::string_view SourceIdentity,
+	    std::shared_ptr<const FStyleSheet> Replacement, std::string& Error)
+	{
+		const auto KeepAlive = weak_from_this().lock();
+		if (!Check(Error)) return false;
+		if (!Scope || SourceIdentity.empty() || !Replacement || !Replacement->Data ||
+		    Replacement->Data->Source.Identity != SourceIdentity)
+		{
+			Error = "gui.invalid_style_scope: replacement requires the attached scope and source identity";
+			return false;
+		}
+		std::vector<std::shared_ptr<FWidget>> Widgets;
+		if (!Gather(Widgets, Error)) return false;
+		FStyleSheetSlot Slot;
+		if (!FindStyleSheetSlot(Widgets, Scope, SourceIdentity, Slot, Error)) return false;
+		const auto ValidateReplacement = [&](auto& TargetSlot, auto Candidate)
 		{
 			// Candidate sheets are visible only to a fresh style evaluation. A
 			// decoder cannot modify the live tree during this synchronous check.
@@ -92,31 +99,31 @@ namespace VeroScript::Gui
 				decltype(Candidate)& Slot;
 				decltype(Candidate) Previous;
 			};
-			FRestore Restore{Slot, std::exchange(Slot, std::move(Candidate))};
+			FRestore Restore{TargetSlot, std::exchange(TargetSlot, std::move(Candidate))};
 			return ValidateCandidate([&](std::string& Failure)
 			{
-				if (Markup)
+				if (Slot.Markup)
 				{
 					FMarkupRuntime Preview;
-					Preview.Nodes = Markup->Nodes;
-					Preview.Scopes = Markup->Scopes;
-					Preview.Theme = Markup->Theme;
+					Preview.Nodes = Slot.Markup->Nodes;
+					Preview.Scopes = Slot.Markup->Scopes;
+					Preview.Theme = Slot.Markup->Theme;
 					return Preview.Apply(*this, Round, Failure, true);
 				}
 				return FMarkupRuntime::BuildScene(Widgets, Theme)->Apply(*this, Round, Failure, true);
 			}, Error);
 		};
-		if (Attached)
+		if (Slot.Attached)
 		{
-			if (!ValidateReplacement(*Attached, Replacement)) return false;
-			*Attached = std::move(Replacement);
+			if (!ValidateReplacement(*Slot.Attached, Replacement)) return false;
+			*Slot.Attached = std::move(Replacement);
 			SceneStyles.reset();
 		}
 		else
 		{
-			if (!ValidateReplacement(*Scoped, Replacement->Data)) return false;
-			*Scoped = Replacement->Data;
-			Markup->LastContext.reset();
+			if (!ValidateReplacement(*Slot.Scoped, Replacement->Data)) return false;
+			*Slot.Scoped = Replacement->Data;
+			Slot.Markup->LastContext.reset();
 		}
 		bDirty = true;
 		bReady = false;

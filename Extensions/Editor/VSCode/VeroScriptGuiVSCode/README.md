@@ -5,9 +5,9 @@ The GUI companion for VeroScript. Install **VeroScript** first.
 ## Features
 
 - Editing support for `.vswml` markup and `.vswcss` styles.
-- Widget, property, event, binding and enum hints from native GUI metadata.
+- Widget, property, event, binding and enum hints covering all 53 built-in GUI controls (including `ImagePreview`, `FormField`, `TableGroupHeader`, `DatePicker`, `TimePicker`, `ColorPicker`, `RichText`, `ToolBar`, `StatusBar`, `DockPanel`, and `DockWorkspace`) from native GUI metadata.
 - Hover, outline, folding, matching tags, file links and six/eight-digit color editing.
-- Explicit native GUI check, application compilation and preview tasks.
+- Explicit native GUI check, application compilation and preview tasks (the matching Runtime also supports `gui-preview --inspect` read-only inspector snapshots and external `.vswcss` hot reload without script recompilation).
 - UI translations for English, French, Japanese, Korean, Simplified Chinese and Traditional Chinese. Colors follow the selected VS Code theme.
 
 The base extension continues to own `.vs`, LSP, DAP and Runtime selection. GUI editing starts no native process. Structural hints are informational; native compilation determines correctness.

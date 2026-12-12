@@ -43,7 +43,7 @@ bool LoadMarkupUi(const std::string& Entry,
 
 返されたルートを `SetRoot` で既存の `FContext` へ設定し、`Update` が成功してから描画してください。読み込み関数自体はウィンドウ、デバイス、バックエンドを作成しません。
 
-ホストがエントリーパスを指定します。内部の `src` 参照は作業ディレクトリに依存せず宣言ファイル基準で解決します。カスタム `FMarkupReader` は不透明なモジュール・リソース ID を使用できます。`GetDependencies` はフロントエンドが直接読み込んだソースの不変スナップショットを公開し、推移的な VS import は Core が管理します。コンパイルにウィンドウや GPU は不要です。`Create` ごとに独立したウィジェットとスクリプト状態が生成され、コンパイル済み Program の破棄後もインスタンスは存続します。再読み込み・再コンパイルは明示的であり、自動ホットリロードや状態移行は提供されません。
+ホストがエントリーパスを指定します。内部の `src` 参照は作業ディレクトリに依存せず宣言ファイル基準で解決します。カスタム `FMarkupReader` は不透明なモジュール・リソース ID を使用できます。`GetDependencies` はフロントエンドが直接読み込んだソースの不変スナップショットを公開し、推移的な VS import は Core が管理します。コンパイルにウィンドウや GPU は不要です。`Create` ごとに独立したウィジェットとスクリプト状態が生成され、コンパイル済み Program の破棄後もインスタンスは存続します。`FMarkupProgram::Create` による再読み込み・再コンパイルは明示的であり、自動ホットリロードや状態移行は提供されません。スクリプトを再コンパイルせずに外部 `.vswcss` をホットリロードするには `FContext::SwitchResourceSnapshotAtomic` を使用します。
 
 文字列として渡すファイルパスは UTF-8 です。MSVC ソースや生成マクロに非 ASCII パスが含まれる場合は `/utf-8` でコンパイルしてください。
 
@@ -98,7 +98,7 @@ preview-card:hover { background-color: #4080c0; }
 
 長さは数値、`px`/`dp`、パーセント、`auto` を受け付けます（各プロパティの検証に従います）。Padding は 1〜4 個の非負ピクセル長です。Background は 16 進 RGB/RGBA、`rgb`/`rgba`、基本色名を受け付け、sRGB をネイティブ線形 RGBA に変換します。パースはプロセスロケールを変更しません。カスタムプロパティは親の計算済み値を継承し、入れ子フォールバック付きの `var(--name, fallback)` に対応します。未定義変数・循環・型不一致はソース位置付きで診断します。変数継承は同一 ML ランタイム内のみで、フォントとテキストは後述の規則に従って継承し、他の通常プロパティに HTML 継承は適用されません。
 
-未対応セレクタ、任意 RCSS、`!important`、`@` 規則、CSS アニメーションは診断されます。不明なコントロール／プロパティ／イベントと生テキストノードはエラーです。`Set` はローカル getter を置換し、`Clear` はローカル設定を削除して現在のスタイル／既定値を表に出します（古い getter は復元しません）。getter エラーは更新を失敗させます。
+未対応セレクタ、任意 RCSS、`!important`、`@` 規則、`@keyframes` などのキーフレーム CSS アニメーションは診断されます（0.6.1 では宣言的な VSWCSS `transition` に対応しています）。不明なコントロール／プロパティ／イベントと生テキストノードはエラーです。`Set` はローカル getter を置換し、`Clear` はローカル設定を削除して現在のスタイル／既定値を表に出します（古い getter は復元しません）。getter エラーは更新を失敗させます。
 
 ## 任意の VS スクリプト
 
@@ -190,6 +190,12 @@ Cursor は `VS::Gui::Cursor` 型です。ML では `Cursor="pointer"`、CSS で�
 	gap: var(--space, 4px);
 }
 ```
+
+## 宣言的コレクション・トランジション・外部 CSS ホットリロード（0.6.1）
+
+- **宣言的仮想化コレクション**: `ListView`、`TableView`、`TreeView` は ML 属性 `bind:items`、`item-template`、`row-height`、`overscan` および複数選択属性（`selection-mode`, `selected-keys`, `on:selected-keys-changed`）に対応します。
+- **フォーカス・ラベル・モーダル属性**: ウィジェットは `label-for`、局所 `tab-index`、モーダル `initial-focus` / `default-action` / `cancel-action` を受け付けます。`Grid` は ML と VSWCSS で `column-tracks`、`row-tracks`、`breakpoints` を指定できます。
+- **宣言的 VSWCSS トランジションと外部 CSS ホットリロード**: VSWCSS はアニメーション可能なプレゼンテーションプロパティ（2D `transform` を含む）向けに `transition`（`FStyleTransition`）をサポートします。`<style src="..." />` で参照する外部 `.vswcss` は、`FContext::SwitchResourceSnapshot` / `FContext::SwitchResourceSnapshotAtomic` によりスクリプト再コンパイルなしで単一または複数コンテキストへアトミック切替できます。
 
 <!-- docs-navigation -->
 

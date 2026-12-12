@@ -51,12 +51,14 @@ Python 工具组维护 `Extensions/Language/Python/pyproject.toml` 中的 PEP 51
 ```sh
 python -m pip install build
 python -m build Extensions/Language/Python --outdir .tmp/python-dist
-python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.5.1
+python Extensions/Language/Python/VeroScriptPython/Resources/Tools/Packaging/validate_distribution.py .tmp/python-dist --expected-version 0.6.1
 ```
 
 ## 分发元数据核验
 
 wheel 和源码分发包的 `Requires-Python` 上下界须匹配完整声明矩阵，当前为 `>=3.11,<3.16`。部分发布也会校验每个已提供的产物。Windows 扩展后缀须与 `win32`、`win_amd64` 或 `win_arm64` 及选定 CPython ABI 一致。macOS wheel 的最低版本标签须满足扩展和随包 Interop 库各自要求的最低 OS 版本。跨目标组包保留已配置的编译器、工具链、生成器平台及部署设置，并在编译扩展前核对目标 CPython 头文件。
+
+桌面与交叉构建的 wheel 还会嵌入 `veroscript/interop-identity.json`（或 `.dist-info/veroscript-interop.json`，`REL-05`），记录 `schemaVersion`、`abiVersion`、`nativeVersion`、`target` 与 `interopSha256`。发布校验会核对随包 Interop 二进制的导出 ABI、原生版本、目标平台及 SHA-256 摘要是否与该元数据完全一致。
 
 <!-- docs-navigation -->
 

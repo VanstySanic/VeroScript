@@ -76,23 +76,65 @@ public final class QuickStart {
 
 ## 源码与 AOT 工具（`VeroScriptJavaTools`）
 
-主机工具归档 `VeroScriptJavaTools`（`veroscript-java-tools-<version>.jar`，主类 `org.veroscript.tools.JavaTools`，无外部 Java 依赖）提供三个 CLI 子命令（同时支持 `--help` 与 `--version`）：
+主机工具归档 `VeroScriptJavaTools`（`veroscript-java-tools-<version>.jar`，主类 `org.veroscript.tools.JavaTools`，无外部 Java 依赖）提供三个独立 CLI 子命令（同时支持 `--help` 与 `--version`）。每次调用传入单个子命令；当 `--classpath` 传入多个路径时，Windows 使用 `;` 分隔，Linux/macOS 使用 `:` 分隔：
 
 ```sh
-java -cp "veroscript-java-0.5.1.jar:veroscript-java-tools-0.5.1.jar" org.veroscript.tools.JavaTools \
-  frontend|bindgen|transpile [options] sources.java...
+# 1. frontend：解析 Java 17 声明并输出 JSON 语义模型
+java -jar veroscript-java-tools-0.6.1.jar frontend --out build/model.json src/Example.java
+
+# 2. bindgen：生成 bindings.json 与 <name>.java（--out <dir> 为必填项）
+java -jar veroscript-java-tools-0.6.1.jar bindgen --out build/bindings --package com.example --name VeroScriptBindings src/Example.java
+
+# 3. transpile：转译为 VeroScript 源码并写出 <out>.map.json
+java -jar veroscript-java-tools-0.6.1.jar transpile --out build/example.vs --entry Example src/Example.java
 ```
 
 - **`frontend`**（`--out path`、`--classpath paths`）：解析受支持的 Java 17 声明并输出 JSON 语义模型。
-- **`bindgen`**（`--out dir`、`--classpath paths`、`--package name`、`--name name`）：在 `--out` 目录中生成 `bindings.json` 和 `<name>.java`（默认 `VeroScriptBindings`）JNI 注册辅助代码。
-- **`transpile`**（`--out path`、`--classpath paths`、`--entry class`、`--host-types qualified,names`）：将受支持的 Java 子集转译为 VeroScript 0.5.1 源码（指定 `--out` 时同步写出 `<out>.map.json`）。
+- **`bindgen`**（`--out dir` 必填、`--classpath paths`、`--package name`、`--name name`）：在 `--out` 目录中生成 `bindings.json` 和 `<name>.java`（默认 `VeroScriptBindings`）JNI 注册辅助代码。
+- **`transpile`**（`--out path`、`--classpath paths`、`--entry class`、`--host-types qualified,names`）：将受支持的 Java 子集转译为 VeroScript 源码（指定 `--out` 时同步写出 `<out>.map.json`）。对具有明确 `String` 目标类型且当前子集无法表示的 `null` 值（字段/局部初始化、数组元素、赋值、三元表达式、实参或返回），转译阶段会在 Java 源位置直接报错 `VSJT1001` 并抑制脚本与源码映射输出（`new String[n]` 同样拒绝；普通 `String` 与可空类句柄保持支持）。
 
-对于 Core 原生 AOT，主机工具 `VeroScriptJavaAotGenerate` 会将 VeroScript 程序编译为目标原生库及配套的 `.vsapp` 包。运行时使用 `org.veroscript.AotProgram` 将产物绑定到 `Session`：
+### Core 原生 Java AOT 三步流程
+
+Core 原生 AOT 分为主机生成、目标原生构建与 Java 宿主加载三步。桌面分发将通用 JAR（`veroscript-java-<version>.jar`）、目标原生 classifier JAR（`veroscript-java-<version>-<target>.jar`）与主机原生 AOT 工具归档（`VeroScriptJavaAotGenerate`）作为各自校验的独立制品提供（`REL-06`）。
+
+1. **在主机上生成 AOT 源码与工程**（输出目录必须尚不存在）：
+
+```sh
+VeroScriptJavaAotGenerate main.vs --out build/aot-src
+```
+
+   该命令生成 `generated.cpp`、`bootstrap.cpp`、`program.vsbc`、`program.vsapp`、`aot.json`、`VeroScriptAotApplication.java` 与 `CMakeLists.txt`。
+
+2. **使用目标工具链和 CMake 编译目标原生库**（匹配同批 Core 与 Interop ABI `0x00000102` SDK）：
+
+```sh
+cmake -S build/aot-src -B build/aot-build -DCMAKE_PREFIX_PATH=/path/to/veroscript-sdk
+cmake --build build/aot-build --config Release
+```
+
+   产物为目标共享库（Windows 为 `VeroScriptJavaAotProgram.dll`，Linux 为 `libVeroScriptJavaAotProgram.so`，macOS 为 `libVeroScriptJavaAotProgram.dylib`）。
+
+3. **在 Java 宿主中加载目标原生库与 `program.vsapp`**：
 
 ```java
-try (Session session = new Session()) {
-	AotProgram.loadApplication(session, Path.of("libprogram.so"), Path.of("program.vsapp")).orThrow();
-	session.run().orThrow();
+import java.nio.file.Path;
+import org.veroscript.AotProgram;
+import org.veroscript.Session;
+import org.veroscript.VeroScriptException;
+
+public final class AotHost {
+	public static void main(String[] args) {
+		try (Session session = new Session()) {
+			AotProgram.loadApplication(
+				session,
+				Path.of("build/aot-build/libVeroScriptJavaAotProgram.so"),
+				Path.of("build/aot-src/program.vsapp")
+			).orThrow();
+			session.run().orThrow();
+		} catch (VeroScriptException error) {
+			System.err.println("AOT execution failed: " + error.getMessage());
+		}
+	}
 }
 ```
 

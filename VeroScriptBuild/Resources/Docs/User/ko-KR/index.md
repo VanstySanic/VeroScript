@@ -51,10 +51,31 @@ Windows Runtime 목록에는 준비된 MSVC 재배포 라이브러리와 라이�
 
 패키지 작성기를 제공하려면 `FServices::WriteModulePackage`를 설정합니다. 표준 Core 라이브러리 또는 애플리케이션 이미지를 제공된 임시 `OutputPath`에만 씁니다. 제공된 `Options`를 사용하고 추가 입력을 읽기 전에 절대 경로를 `TrackInput`으로 전달합니다. 콜백 상태는 `Owners`에 유지합니다. Build는 이미지를 검증하고 게시 전에 제공된 Application 서비스로 임시 애플리케이션을 준비합니다. 결정적 작성기의 빌드 기록을 재사용하려면 `bModulePackageWriterDeterministic`을 활성화하고 작성기와 공급자 구성을 포함하는 안정적인 `Identity`를 사용합니다.
 
-## 데스크톱 외부 의존성 잠금 프로비저닝 및 증분 리소스 갱신 (0.5.1)
+## 데스크톱 외부 의존성 잠금 프로비저닝 및 증분 리소스 갱신
 
-- **잠금 외부 프로비저닝 (`bundle.environment`)**: 데스크톱 빌드에서 `bundle.environment = {"mode": "external", "provision": "locked"}`를 지원하여 읽기 전용 리스 스냅샷, 배타적 프로비저닝 잠금, 오프라인/동시 복구, 수동 내보내기 및 `extensions.lockedProvisioning` 기능을 제공합니다.
-- **증분 아카이브 리소스 갱신**: 검증된 컴파일 입력이 동일할 때 `files`의 순수 아카이브 리소스는 `program/entry.bin`을 다시 컴파일하지 않고 `.vsapp`을 갱신하며, 이중 용도 파일이나 미검증 읽기에서는 자동으로 전체 재빌드로 대체됩니다.
+- **잠금 외부 프로비저닝(`bundle.environment`)**: 비 portable 구체 대상(예: `"platform": "host"`)에서 `"environment": {"mode": "external", "provision": "locked"}`를 지원합니다. 프로젝트 루트에 `veroscript-project.json`과 `veroscript.lock`이 있어야 하며 오프라인용 vendored 아카이브는 빌드 시 다이제스트를 검증합니다.
+
+```json
+{
+	"format": "veroscript-build",
+	"formatVersion": "0.1.1",
+	"platform": "host",
+	"defaultTargets": ["ext_locked"],
+	"targets": {
+		"app": { "kind": "application", "entry": "main.vs", "packageName": "demo.locked.app", "output": "app.vsapp" },
+		"ext_locked": {
+			"kind": "bundle",
+			"application": { "target": "app", "output": "main" },
+			"runtime": { "mode": "external" },
+			"environment": { "mode": "external", "provision": "locked" },
+			"layout": "vsapp",
+			"output": "ext-locked.vsapp"
+		}
+	}
+}
+```
+
+- **증분 아카이브 리소스 갱신(`BUILD-01`)**: 전체 3단계 컴파일 입력 증명(`CompileInputProofVersion = 2`)이 동일하고 `Cacheable = false` 컴파일 프로세서가 활성화되지 않은 경우에만 `files`의 순수 아카이브 리소스가 `program/entry.bin` 재컴파일 없이 `.vsapp`을 갱신합니다. 이중 용도 파일, 미검증 읽기, 비캐시 프로세서에서는 자동으로 전체 재빌드로 대체됩니다.
 
 <!-- docs-navigation -->
 
